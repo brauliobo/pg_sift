@@ -7,6 +7,7 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "storage/ipc.h"
+#include "storage/procnumber.h"
 
 #include <sys/mman.h>
 
@@ -16,6 +17,7 @@
 
 bool		IsUnderPostmaster = true;
 BackendType MyBackendType = B_BACKEND;
+ProcNumber	MyProcNumber = 0;
 int			ParallelWorkerNumber = -1;
 int			max_parallel_workers_per_gather = 3;
 int			max_parallel_workers = 64;
@@ -56,6 +58,13 @@ void
 before_shmem_exit(pg_on_exit_callback function, Datum arg)
 {
 	before_exit[nbefore++] = (ExitCb) {function, arg};
+}
+
+/* The pool registers its drain through the multiplexed exit of core/shm/budget.c: here it is one more callback of the backend */
+void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
 }
 
 void

@@ -8,12 +8,12 @@
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
 
-struct SiftCachePin
+typedef struct SiftSlotPin
 {
-	MemoryContextCallback cb;
+	SiftCachePin pin;
 	const SiftPinCache *cache;
-	SiftCacheSlot *slot;		/* NULL once released */
-};
+	SiftCacheSlot *slot;
+} SiftSlotPin;
 
 static SiftCacheSlot *
 sift_pin_cache_at(const SiftPinCache *c, int i)
@@ -134,13 +134,11 @@ sift_pin_cache_fill(SiftCacheSlot *s, MemoryContext cx)
 }
 
 static void
-unpin(SiftCachePin *pin)
+release_slot(void *arg)
 {
+	SiftSlotPin *pin = arg;
 	SiftCacheSlot *s = pin->slot;
 
-	if (s == NULL)
-		return;
-	pin->slot = NULL;
 	SIFT_INVARIANT(s->pins > 0, "sift: a cache entry unpinned more often than pinned");
 	if (--s->pins == 0 && s->stale)
 		sift_pin_cache_drop(pin->cache, s);
@@ -149,23 +147,37 @@ unpin(SiftCachePin *pin)
 static void
 pin_gone(void *arg)
 {
-	unpin(arg);
+	sift_pin_cache_unpin(arg);
+}
+
+void
+sift_cache_pin_register(SiftCachePin *pin, MemoryContext reader, void (*release) (void *), void *arg)
+{
+	*pin = (SiftCachePin) {.cb = {.func = pin_gone,.arg = pin},.release = release,.arg = arg};
+	MemoryContextRegisterResetCallback(reader, &pin->cb);
 }
 
 SiftCachePin *
 sift_pin_cache_pin(const SiftPinCache *c, SiftCacheSlot *s, MemoryContext reader)
 {
-	SiftCachePin *pin = MemoryContextAlloc(reader, sizeof(*pin));
+	SiftSlotPin *pin = MemoryContextAlloc(reader, sizeof(*pin));
 
-	*pin = (SiftCachePin) {.cb = {.func = pin_gone,.arg = pin},.cache = c,.slot = s};
-	MemoryContextRegisterResetCallback(reader, &pin->cb);
+	pin->cache = c;
+	pin->slot = s;
+	sift_cache_pin_register(&pin->pin, reader, release_slot, pin);
 	s->pins++;
 	s->used = sift_cache_tick();
-	return pin;
+	return &pin->pin;
 }
 
 void
 sift_pin_cache_unpin(SiftCachePin *pin)
 {
-	unpin(pin);
+	void		(*release) (void *) = pin->release;
+
+	if (release != NULL)
+	{
+		pin->release = NULL;
+		release(pin->arg);
+	}
 }

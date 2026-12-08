@@ -39,16 +39,21 @@
 #define SIFT_TERM_SPARSE		0x01	/* LIST codec blob (no group scores) */
 #define SIFT_TERM_INLINE		0x02	/* postings in inline_keys/inline_tf */
 #define SIFT_TERM_ALL_TF1		0x04	/* every tf == 1: no tf stream */
-#define SIFT_TERM_POS2			0x10	/* not stored: SIFT_TERM_POS of a block with SIFT_DICT_POS2, blob not inline */
 #define SIFT_TERM_POS			0x08	/* the postings have position records (bm25/posting/posting.h): at the end of the term blob, or inline */
+#define SIFT_TERM_POS2			0x10	/* not stored: SIFT_TERM_POS of a block with SIFT_DICT_POS2, blob not inline */
+#define SIFT_TERM_BMW128		0x20	/* not stored: Format 2.1 term with 128-doc BMW sidecar (df >= 128, non-inline) */
+#define SIFT_TERM_POS64			0x40	/* not stored: Format 2.1 term with 64-bit position checkpoints */
 
-/* A segment's DICT section starts its last block within this many bytes (offsets are uint32); sift.test_dict_max lowers it in SIFT_TESTING builds */
+/* A segment's DICT section starts its last block within this many bytes (32-bit in formats 1..9, 64-bit in Format 2.1) */
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_dict_max;
-#define SIFT_DICT_MAX	((uint64) (sift_test_dict_max > 0 ? sift_test_dict_max : PG_UINT32_MAX))
+#define SIFT_DICT_MAX		((uint64) (sift_test_dict_max > 0 ? sift_test_dict_max : PG_UINT32_MAX))
+#define SIFT_DICT_MAX_64	((uint64) (sift_test_dict_max > 0 ? sift_test_dict_max : (UINT64CONST(256) << 30)))
 #else
-#define SIFT_DICT_MAX	((uint64) PG_UINT32_MAX)
+#define SIFT_DICT_MAX		((uint64) PG_UINT32_MAX)
+#define SIFT_DICT_MAX_64	(UINT64CONST(256) << 30)
 #endif
+#define sift_dict_max(fmt64)	((fmt64) ? SIFT_DICT_MAX_64 : SIFT_DICT_MAX)
 
 /* The key of an inline posting in a PACKED block: blk << 9 | off - 1 (offsets are at most 291), 2 bytes fewer as a varint once the table has 4,096 blocks */
 static inline uint64
@@ -68,10 +73,10 @@ typedef struct SiftTermInfo
 	uint32		df;
 	uint32		ldf;			/* df of the live docs: the dictionary's df until sift_seg_term_stats takes the vacuumed postings off */
 	uint64		post_off;		/* term blob in the POSTINGS section */
-	uint32		post_len;
-	uint32		codec_len;		/* codec blob at the start of the term blob */
+	uint64		post_len;
+	uint64		codec_len;		/* codec blob at the start of the term blob */
 	uint32		nnib;			/* L1 members (tf > 1) */
-	uint32		pos_len;		/* SIFT_TERM_POS: bytes at the end of the term blob, or of inline_pos */
+	uint64		pos_len;		/* SIFT_TERM_POS: bytes at the end of the term blob, or of inline_pos */
 	const uint8 *inline_pos;	/* inline term: its records back to back, in the dictionary block or the writer */
 	SiftKey		inline_keys[SIFT_INLINE_MAX];
 	uint8		inline_tf[SIFT_INLINE_MAX];
@@ -80,13 +85,22 @@ typedef struct SiftTermInfo
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
 
-/* On-disk DICTIDX entry */
+/* On-disk DICTIDX entry (formats 1..9) */
 typedef struct SiftDictIdx
 {
 	uint64		prefix;			/* first term's first 8 bytes, big-endian, zero padded */
 	uint32		block_off;		/* from the DICT section start */
 	uint32		slot_base;		/* terms with a slot before the block (0 before segment format 2) */
 } SiftDictIdx;
+
+/* On-disk DICTIDX entry (Format 2.1: 64-bit block_off) */
+typedef struct SiftDictIdx64
+{
+	uint64		prefix;
+	uint64		block_off;
+	uint32		slot_base;
+	uint32		pad;
+} SiftDictIdx64;
 
 /*
  * Writer: terms must arrive in strictly increasing byte order, right after
@@ -97,18 +111,20 @@ typedef struct SiftDictIdx
 typedef struct SiftDictWriter SiftDictWriter;
 
 extern SiftDictWriter *sift_dict_writer_begin(SiftStreamWriter *sw, bool packed, bool pos2);
+extern SiftDictWriter *sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64);
 extern void sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *info);
 
 /* Terms added so far that are not inline: each has a slot (0, 1, ...) in dictionary order */
 extern uint32 sift_dict_writer_nslots(const SiftDictWriter *w);
 
-/* Writes DICT then DICTIDX then the root array into sw; fills the header fields */
+/* Writes DICT then DICTIDX then the root array (and FST in Format 2.1) into sw; fills the header fields */
 extern void sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr);
 
 /* Reader, opened per segment by sift_seg_open() (allocates in mcxt) */
 typedef struct SiftDict SiftDict;
 
 extern SiftDict *sift_dict_open(SiftStreamReader *sr, const SiftSegHeaderData *hdr, MemoryContext mcxt);
+extern SiftDict *sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt64, MemoryContext mcxt);
 extern bool sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info);
 
 /*
@@ -154,6 +170,8 @@ extern void sift_dict_samples(SiftDict *d, int max_samples, SiftDictSample fn, v
  */
 extern void sift_dict_scan_skipping(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
 									SiftDictSkip skip, SiftDictVisit fn, void *arg);
+/* Format 2.1: bytes of FST trailer (header + payload) in the stream, 0 if absent */
+extern uint64 sift_dict_fst_bytes(const SiftDict *d);
 
 /*
  * Term matchers for expansion leaves (SQ_PREFIX, SQ_WILDCARD, SQ_REGEX,
@@ -165,6 +183,9 @@ extern void sift_dict_scan_skipping(SiftDict *d, const char *lo, int lolen, cons
 extern uint64 sift_dict_probes;
 /* Blocks the dictionary scans decoded */
 extern uint64 sift_dict_scan_blocks;
+/* Format 2.1 FST queries handled by automaton and max FST trailer bytes seen */
+extern uint64 sift_dict_fst_queries;
+extern uint64 sift_dict_fst_bytes_seen;
 #endif
 
 typedef struct SiftTermMatcher SiftTermMatcher;
@@ -176,5 +197,7 @@ extern bool sift_matcher_match(const SiftTermMatcher *m, const char *term, int l
 /* The leaf rules out the terms that start with a prefix (fuzzy): sift_dict_scan_skipping asks sift_matcher_skip for it */
 extern bool sift_matcher_skips(const SiftTermMatcher *m);
 extern bool sift_matcher_skip(SiftTermMatcher *m, const char *term, int len, const char **next, int *nextlen);
+/* Visits matching terms using the Format 2.1 FST automaton when available, else falls back to range scan */
+extern void sift_dict_scan_matcher(SiftDict *d, SiftTermMatcher *m, SiftDictVisit fn, void *arg);
 
 #endif							/* SIFT_DICT_H */

@@ -45,6 +45,8 @@ static SiftMaintShmem *table;
 static bool table_tried;
 static SiftMaintStepFn stepper;
 static bool launcher_registered;
+static Oid	worker_db;
+static SiftMaintTicket worker_ticket;
 
 StaticAssertDecl(sizeof(SiftMaintTicket) <= BGW_EXTRALEN, "bgw_extra holds the reservation of a worker");
 
@@ -462,8 +464,6 @@ sift_maint_open(Oid relid, LOCKMODE lock)
 	}
 }
 
-static Oid	worker_db;
-static SiftMaintTicket worker_ticket;
 static bool worker_connected;
 static volatile sig_atomic_t worker_terminated;
 

@@ -1,7 +1,7 @@
 /*
  * core/shm/manifest.h - the one registry of the manifests of the indexes in shared memory.
  *
- * A table of 8192 slots of two cache lines, in a table of the dynamic shared memory registry (col/dsmreg.h: no shared_preload_libraries is needed). Line 0 of a slot is the
+ * A table of 8192 slots of two cache lines, in a table of the dynamic shared memory registry (core/shm/dsmreg.h: no shared_preload_libraries is needed). Line 0 of a slot is the
  * meta of the index in a seqlock: a reader copies it without a lock and without reading Block 0 (sift_shm_manifest_peek). Line 1 anchors an immutable snapshot
  * (the partition entries, the lazily loaded partition lists, the scope entries) in a shared dsa_area. The snapshot is counted by its readers and the registry, and freed by the last one
  * that lets go; its bytes are charged to the manifest pool of the ledger (core/shm/budget.h), so a snapshot that does not fit is not made and the caller reads the manifest itself.
@@ -124,6 +124,7 @@ typedef struct SiftShmManifestSnap
 	char		pad_mutable[PG_CACHE_LINE_SIZE - 2 * sizeof(pg_atomic_uint32) - sizeof(pg_atomic_uint64)];
 	RelFileLocator locator;		/* the index it is the snapshot of: a slot that was given to another index while a reader looked it up hands that reader this one's */
 	uint32		flags;
+	uint64		snap_uid;		/* monotonic cluster-wide UID preventing ABA UAF on DSA address reuse */
 	uint64		retire_epoch;	/* the epoch it was retired in (retire_lock) */
 	dsa_pointer retire_next;	/* the next snapshot retired and not freed yet (retire_lock) */
 	uint64		manifest_version;
@@ -217,6 +218,15 @@ extern void sift_shm_manifest_pin_totals(uint64 *hits, uint64 *misses);
 extern const SiftShmManifestSnap *sift_shm_snap_pin(const RelFileLocator *locator);
 extern const SiftShmManifestSnap *sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version);
 extern void sift_shm_snap_unpin(const SiftShmManifestSnap *snap);
+
+/* Cache-lifetime pin (not bound to CurrentResourceOwner; drained automatically on backend exit before dsa_detach) for zero-copy SiftPlanSnapshot reads */
+extern const SiftShmManifestSnap *sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version);
+extern void sift_shm_snap_unpin_cache(const SiftShmManifestSnap *snap);
+
+/* Invalidation listener hooks (e.g. unified block_cache invalidation on DROP/REINDEX/DROP DATABASE without circular link deps) */
+typedef void (*SiftShmInvalidateRelFn) (const RelFileLocator *locator);
+typedef void (*SiftShmInvalidateDbFn) (Oid db);
+extern void sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
 
 /* The partition entries, the scope entries and the lists of a pinned snapshot, as addresses of this backend */
 extern const void *sift_shm_snap_part_entries(const SiftShmManifestSnap *snap);

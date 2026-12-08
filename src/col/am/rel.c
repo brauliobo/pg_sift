@@ -17,7 +17,7 @@
 #include "core/quarantine/quarantine.h"
 #include "col/api/ident.h"
 #include "col/am/int.h"
-#include "core/cachebudget.h"
+#include "core/memtrack.h"
 #include "core/catalog.h"
 #include "col/scope/scope.h"
 
@@ -499,6 +499,15 @@ static uint64 leaf_plan_seq;
 
 static MemoryContext plan_memo;
 
+static void
+plan_memo_reset(void *arg pg_attribute_unused())
+{
+	plan_memo = NULL;
+	am_leaf_plan = 0;
+}
+
+static MemoryContextCallback plan_memo_cb = {.func = plan_memo_reset};
+
 bool
 sift_col_plan_begin(void)
 {
@@ -515,10 +524,7 @@ sift_col_plan_end(bool started)
 		return;
 	am_leaf_plan = 0;
 	if (plan_memo != NULL)
-	{
-		sift_cache_delete_context(plan_memo);
-		plan_memo = NULL;
-	}
+		MemoryContextDelete(plan_memo);
 }
 
 /* memory that lives as long as the planning that is open (NULL outside one; deleted when it ends, a context that stays is a leak at backend exit), and the number of that planning: what a caller keeps in it is stale when the number changes */
@@ -528,7 +534,10 @@ sift_col_plan_memo(uint64 *plan)
 	if (am_leaf_plan == 0)
 		return NULL;
 	if (plan_memo == NULL)
-		plan_memo = sift_cache_create_context("sift planning memo");
+	{
+		plan_memo = sift_mem_allocset_create(TopTransactionContext, "sift planning memo");
+		MemoryContextRegisterResetCallback(plan_memo, &plan_memo_cb);
+	}
 	*plan = am_leaf_plan;
 	return plan_memo;
 }

@@ -105,7 +105,7 @@ static void
 w_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 {
 	World	   *w = arg;
-	SiftScopeRows r;
+	SiftScopeRows r = {0};
 	const SiftScopeDictMap *map;
 	SiftScopeCubeAcc *all = palloc0(sizeof(*all));
 	SiftScopeMonthTable *months = palloc0(sizeof(*months));

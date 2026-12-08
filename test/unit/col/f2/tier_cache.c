@@ -91,6 +91,7 @@ recorded_open(const char *path, int flags, ...)
 #define MemoryContextAllocExtended test_mcxt_alloc_ext
 
 #include "col/f2/tier/cache.c"
+#include "col/f2/tier/cache_io.c"
 
 #undef opendir
 #undef pread
@@ -404,7 +405,7 @@ test_fd_hygiene_on_error_and_context_reset(void)
 
 	external_fds_live = 0;
 	SIFT_CHECKF(sift_tier_cache_read(c, &be, "k", &ref, 0, CHUNK, buf, &err) == SIFT_TIER_OK, "prime chunk");
-	e = find(c, ref.obj_hash[0], ref.obj_hash[1], 0);
+	e = sift_tier_cache_find(c, ref.obj_hash[0], ref.obj_hash[1], 0);
 	SIFT_CHECK(e != NULL);
 
 	/* OOM while allocating verification scratch must close fd and release external FD before ereport(ERROR). */
@@ -425,7 +426,7 @@ test_fd_hygiene_on_error_and_context_reset(void)
 	/* Damage the cached chunk file on disk, which was read whole before: chunk_fd() checks it again each time it opens it and fails the CRC. */
 	close_chunk(c, e);
 	SIFT_CHECKF(external_fds_live == 0, "closing chunk releases external fd (live=%d)", external_fds_live);
-	chunk_path(c, e, path, sizeof(path));
+	sift_tier_cache_chunk_path(c, e, path, sizeof(path));
 	fd = open(path, O_WRONLY);
 	SIFT_CHECK(fd >= 0);
 	buf[0] ^= 0xff;

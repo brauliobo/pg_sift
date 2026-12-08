@@ -47,6 +47,7 @@ SELECT g.kind, g.n, g.n = w.n AS same FROM (SELECT row_number() OVER () rn, * FR
  a    | 4260 | t
 (4 rows)
 
+SET enable_nestloop = off;
 SELECT plan(q) ~ 'Parallel Custom Scan \(Sift Join Filter\)' AS parallel_filter, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5) s) AS limited
 FROM (SELECT $$SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5$$ AS q) x;
  parallel_filter | limited 
@@ -54,6 +55,7 @@ FROM (SELECT $$SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE 
  t               |       5
 (1 row)
 
+RESET enable_nestloop;
 SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = (SELECT o.kind) LIMIT 3) s) AS limited
 FROM (VALUES ('x'), ('a'), ('b'), ('a')) o(kind);
  kind | limited 

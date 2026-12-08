@@ -312,7 +312,7 @@ unpack_avx512(const uint8 *src, uint32 bits, uint32 n, uint32 *dst)
 		unpack_tmpl(src, bits, n, dst, false);
 }
 
-/* The sum (wrapping), minimum and maximum of a[idx[i]]: 8 rows a step, the last step masked; VPMINSQ and VPMAXSQ are one instruction where AVX2 compares and blends */
+/* The wrapping sum, minimum and maximum of a[idx[i]], 8 rows a step with the last step masked */
 F5 void
 gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
 {

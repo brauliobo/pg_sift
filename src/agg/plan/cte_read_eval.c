@@ -371,12 +371,12 @@ sift_cte_from_has_full_join(const Node *n)
 	check_stack_depth();
 	if (IsA(n, JoinExpr))
 	{
-		const JoinExpr *j = castNode(JoinExpr, n);
+		const JoinExpr *j = sift_cast_const(JoinExpr, n);
 
 		return j->jointype == JOIN_FULL || sift_cte_from_has_full_join(j->larg) || sift_cte_from_has_full_join(j->rarg);
 	}
 	if (IsA(n, FromExpr))
-		foreach_ptr(Node, child, castNode(FromExpr, n)->fromlist)
+		foreach_ptr(Node, child, sift_cast_const(FromExpr, n)->fromlist)
 			if (sift_cte_from_has_full_join(child))
 				return true;
 	return false;
@@ -388,12 +388,12 @@ full_join_leaves(Query *q, const Node *n, Bitmapset **leaves)
 	check_stack_depth();
 	if (IsA(n, RangeTblRef))
 	{
-		*leaves = bms_add_member(*leaves, castNode(RangeTblRef, n)->rtindex);
+		*leaves = bms_add_member(*leaves, sift_cast_const(RangeTblRef, n)->rtindex);
 		return true;
 	}
 	if (IsA(n, JoinExpr))
 	{
-		const JoinExpr *j = castNode(JoinExpr, n);
+		const JoinExpr *j = sift_cast_const(JoinExpr, n);
 
 		return j->jointype == JOIN_FULL && !agg_node_has_outer_ref(j->quals, 0) &&
 			!sift_cte_planner_replaces(j->quals, NULL) && !contain_volatile_functions(j->quals) &&
@@ -421,17 +421,17 @@ merged_key_leaves(const Query *q, const Node *n, const Bitmapset *leaves, Bitmap
 	if (n == NULL)
 		return false;
 	if (IsA(n, RelabelType))
-		return merged_key_leaves(q, (Node *) castNode(RelabelType, n)->arg, leaves, covered);
+		return merged_key_leaves(q, (Node *) sift_cast_const(RelabelType, n)->arg, leaves, covered);
 	if (IsA(n, CoalesceExpr))
 	{
-		foreach_ptr(Node, arg, castNode(CoalesceExpr, n)->args)
+		foreach_ptr(Node, arg, sift_cast_const(CoalesceExpr, n)->args)
 			if (!merged_key_leaves(q, arg, leaves, covered))
 				return false;
 		return true;
 	}
 	if (IsA(n, Var))
 	{
-		const Var  *v = castNode(Var, n);
+		const Var  *v = sift_cast_const(Var, n);
 		const RangeTblEntry *rte;
 
 		if (v->varlevelsup != 0 || v->varattno <= 0)

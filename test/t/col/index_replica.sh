@@ -17,7 +17,7 @@ max_wal_senders = 4
 wal_keep_size = $(knob SIFT_WAL_KEEP 1GB 256MB)
 autovacuum = off"
 node_start primary || bail "primary start failed"
-sql primary "CREATE EXTENSION pg_sift_test CASCADE" \
+sql primary "CREATE EXTENSION pg_sift_test CASCADE" "CREATE EXTENSION pg_visibility" \
 	"${COL_WEIGHT_FUNCS[@]}" \
 	"CREATE TABLE orders (id bigserial PRIMARY KEY, tenant_id int, status text, qty bigint, gone bigint, doc jsonb)" \
 	"CREATE TABLE check_found (at timestamptz DEFAULT now(), index regclass, segment bigint, problem text, detail text)" \
@@ -112,9 +112,10 @@ CHECKS="SELECT (SELECT count(*) FROM sift._test_col_tids('o_col', '')) || ' ' ||
 check "standby answers the column source as the primary does" test "$(sql standby "$CHECKS")" == "$(sql primary "$CHECKS")"
 check "the standby computes the groups of the elements from the element cubes as the primary does" \
 	test "$(elem_groups standby on)" == "$(elem_groups primary off)"
-# The units of the merged segment are answered net of exceptions only when the pages of the table are all-visible. VACUUM leaves a page that holds dead items out of it, and with
+# The units of the merged segment are answered net of exceptions only when the pages of their rows are all-visible. VACUUM leaves a page that holds dead items out of it, and with
 # few such pages (under 2%) it bypasses the index cleanup of its own accord: index_cleanup on makes it remove them. A snapshot of the primary older than the churn (a session that
 # has not closed, a maintenance worker) keeps the dead tuples and the newest pages out of it as well: the VACUUM repeats until it is past it, and the log names the holder
+# The pages of no row are not asked for: VACUUM never sets the new pages that concurrent inserts extend the table by in bulk all-visible
 held=
 ACTIVITY="SELECT format('%s pid %s xmin %s since %s', backend_type, pid, backend_xmin, xact_start) AS holder
 	FROM pg_stat_activity WHERE backend_xmin IS NOT NULL AND pid <> pg_backend_pid()"
@@ -130,17 +131,17 @@ holders() {
 }
 vacuumed() {
 	vac=$(sql primary "SET client_min_messages = info" "VACUUM (disable_page_skipping, index_cleanup on, verbose) orders" 2>&1)
-	[[ $(sql primary "SELECT relallvisible = relpages FROM pg_class WHERE oid = 'orders'::regclass") == t ]] || { held=${held:-$(holders)}; return 1; }
+	[[ $(sql primary "SELECT bool_and(all_visible) FROM pg_visibility_map('orders') WHERE blkno IN (SELECT (ctid::text::point)[0]::int8 FROM orders)") == t ]] || { held=${held:-$(holders)}; return 1; }
 }
 feedback_past || bail "standby feedback did not advance past the churn; primary holders: $(holders)"
 if ! wait_for vacuumed 120; then
 	last=$(holders)
 	standby_holders=$(sql standby "SELECT coalesce(string_agg(holder, '; ' ORDER BY holder), 'none') FROM ($ACTIVITY) AS holders")
 	visibility=$(sql primary "SELECT relallvisible || '/' || relpages FROM pg_class WHERE oid = 'orders'::regclass")
-	bail "the VACUUM of the primary leaves pages that are not all-visible; held: $held; last: $last; standby: $standby_holders;" \
+	bail "the VACUUM of the primary leaves pages of rows that are not all-visible; held: $held; last: $last; standby: $standby_holders;" \
 		"relallvisible/relpages: $visibility; $(grep -E 'pages:|tuples:|removable cutoff:|frozen:|index scan|visibility map' <<<"$vac" | tr '\n' ' ')"
 fi
-[[ -z $held ]] || diag "the first VACUUM left pages that are not all-visible; held by: $held"
+[[ -z $held ]] || diag "the first VACUUM left pages of rows that are not all-visible; held by: $held"
 sql primary "SELECT sift.col_merge('o_col', true)" >/dev/null
 catchup primary standby
 GONE="SELECT status, count(*), sum(qty) FROM orders WHERE gone IS NULL GROUP BY 1 ORDER BY 1"

@@ -322,6 +322,13 @@ read_src_cell(const UnParPlan *plan, const UnParSlot *sl, const UnParSrc *s, uin
 
 		*str_out = (SiftStrRef) {(const uint8 *) sift_vstr_bytes(sv), sv->len};
 	}
+	else if (v->type == SVEC_DICT32)
+	{
+		const SiftGranuleDict *d = v->dict;
+		const uint32 code = ((const uint32 *) v->data)[idx];
+
+		*str_out = (SiftStrRef) {(const uint8 *) (d->bytes + d->off[code]), d->off[code + 1] - d->off[code]};
+	}
 	else if (v->type == SVEC_F64)
 		*f_out = ((const double *) v->data)[idx];
 	else if (v->type == SVEC_I32)

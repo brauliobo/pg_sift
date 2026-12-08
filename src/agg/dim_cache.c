@@ -467,7 +467,8 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 MemoryContext
 sift_dimcache_read_cx(SiftDimTry *t)
 {
-	t->rcx = sift_cache_create_context_in(t->mcx, "sift cache dimension");
+	if (t->rcx == NULL)
+		t->rcx = sift_cache_create_context_in(t->mcx, "sift cache dimension");
 	return t->rcx;
 }
 

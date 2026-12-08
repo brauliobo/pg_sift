@@ -67,6 +67,15 @@ SELECT * FROM why($q$ SELECT a.grp, count(*) FROM ew a JOIN ew_plain b ON a.id =
  single | f    | cost | t             | t               | f
 (1 row)
 
+-- a table joined through another joined table, past its share of work_mem, is read in chunks: the scan wins on cost
+SET work_mem = '64kB';
+SELECT * FROM why($q$ SELECT a.grp, count(*) FROM ew a JOIN ew_plain b ON a.id = b.id JOIN ew_plain c ON c.id = b.k GROUP BY 1 $q$);
+  arm   | used | slug | has_scan_cost | has_normal_cost | scan_below_normal 
+--------+------+------+---------------+-----------------+-------------------
+ single | t    |      | t             | t               | t
+(1 row)
+
+RESET work_mem;
 -- an aggregate over a join of more tables than the scan looks up: the arm says join
 SELECT * FROM why($q$ SELECT count(*) FROM ew e $q$ || (SELECT string_agg(format(' JOIN ew_plain p%s ON p%s.id = e.id', i, i), '') FROM generate_series(1, 17) i));
   arm   | used | slug | has_scan_cost | has_normal_cost | scan_below_normal 

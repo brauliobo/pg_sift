@@ -3,16 +3,20 @@
  * (layout in bm25/dict/dict.h).
  */
 #include "bm25/dict/int.h"
+#include "bm25/dict/fst.h"
 #include "core/limits.h"
 
 SiftDictWriter *
-sift_dict_writer_begin(SiftStreamWriter *sw, bool packed, bool pos2)
+sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64)
 {
 	SiftDictWriter *w = palloc0(sizeof(SiftDictWriter));
 
 	w->sw = sw;
 	w->packed = packed;
 	w->pos2 = pos2;
+	w->fmt64 = fmt64;
+	if (fmt64)
+		w->fst = sift_fst_builder_begin();
 	w->spool = sift_spool_begin();
 	w->post_end = sift_sw_tell(sw);
 	w->prevlen = -1;
@@ -21,6 +25,12 @@ sift_dict_writer_begin(SiftStreamWriter *sw, bool packed, bool pos2)
 	w->root = palloc(w->maxroot * sizeof(uint64));
 	initStringInfo(&w->blk);
 	return w;
+}
+
+SiftDictWriter *
+sift_dict_writer_begin(SiftStreamWriter *sw, bool packed, bool pos2)
+{
+	return sift_dict_writer_begin_fmt(sw, packed, pos2, false);
 }
 
 /* STOR[STOR-BM25-12]: DICT front-coded block fill + df=3..7 non-inline overhead (ALIGN4 + 2-4B varints) */
@@ -69,7 +79,7 @@ put_entry(StringInfo b, const char *term, int len, int shared, const SiftTermInf
 			*p++ = suffix - 1;
 		memcpy(p, term + shared, suffix);
 		p += suffix;
-		*p++ = (info->flags & ~SIFT_TERM_POS2) | Min(info->df, 15) << 4;
+		*p++ = (info->flags & ~(SIFT_TERM_POS2 | SIFT_TERM_BMW128 | SIFT_TERM_POS64)) | Min(info->df, 15) << 4;
 		if (info->df >= 15)
 			p = sift_put_varint(p, info->df - 15);
 		*p++ = info->max_bound;
@@ -137,12 +147,12 @@ sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *
 				   (unsigned long long) info->post_off, (unsigned long long) ALIGN4(w->post_end));
 	if (w->nblk == 0)
 	{
-		SiftDictIdx e = {prefix8(term, len), (uint32) w->dict_len, w->nslots};
+		uint64		pfx = prefix8(term, len);
 
-		if (w->dict_len > SIFT_DICT_MAX)
+		if (w->dict_len > sift_dict_max(w->fmt64))
 			ereport(ERROR,
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-					 errmsg("sift: segment dictionary exceeds 4 GB"),
+					 errmsg("sift: segment dictionary exceeds %s", w->fmt64 ? "256 GB" : "4 GB"),
 					 errhint("Partition the table so that each index holds fewer distinct terms.")));
 		if (w->nidx % SIFT_DICT_ROOT_FANOUT == 0)
 		{
@@ -151,9 +161,20 @@ sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *
 				w->maxroot *= 2;
 				w->root = repalloc(w->root, w->maxroot * sizeof(uint64));
 			}
-			w->root[w->nidx / SIFT_DICT_ROOT_FANOUT] = e.prefix;
+			w->root[w->nidx / SIFT_DICT_ROOT_FANOUT] = pfx;
 		}
-		sift_spool_write(w->idx, &e, sizeof(e));
+		if (w->fmt64)
+		{
+			SiftDictIdx64 e64 = {pfx, w->dict_len, w->nslots, 0};
+
+			sift_spool_write(w->idx, &e64, sizeof(e64));
+		}
+		else
+		{
+			SiftDictIdx e = {pfx, (uint32) w->dict_len, w->nslots};
+
+			sift_spool_write(w->idx, &e, sizeof(e));
+		}
 		w->nidx++;
 		w->blk_post = ALIGN4(w->post_end);
 	}
@@ -161,6 +182,8 @@ sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *
 		while (shared < Min(len, w->prevlen) && term[shared] == w->prev[shared])
 			shared++;
 	put_entry(&w->blk, term, len, shared, info, w->packed);
+	if (w->fst)
+		sift_fst_builder_add(w->fst, term, len, w->nidx - 1);
 	if (!inl)
 		w->post_end = info->post_off + info->post_len;
 	memcpy(w->prev, term, len);
@@ -186,11 +209,25 @@ sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr)
 	hdr->sections[SIFT_SEC_DICT].len = w->dict_len;
 	sift_sw_write_spool(w->sw, w->spool);
 	hdr->sections[SIFT_SEC_DICTIDX].off = sift_sw_tell(w->sw);
-	hdr->sections[SIFT_SEC_DICTIDX].len = w->nidx * sizeof(SiftDictIdx);
+	hdr->sections[SIFT_SEC_DICTIDX].len = w->nidx * (w->fmt64 ? sizeof(SiftDictIdx64) : sizeof(SiftDictIdx));
 	sift_sw_write_spool(w->sw, w->idx);
 	hdr->dictroot_off = sift_sw_tell(w->sw);
 	hdr->dictroot_n = (w->nidx + SIFT_DICT_ROOT_FANOUT - 1) / SIFT_DICT_ROOT_FANOUT;
 	sift_sw_write(w->sw, w->root, hdr->dictroot_n * sizeof(uint64));
+	if (w->fst)
+	{
+		/* Skip persisting FST when high-entropy terms (e.g., random hashes) make it larger than the dictionary itself */
+		if (sift_fst_builder_bytes(w->fst) <= w->dict_len)
+			sift_fst_builder_finish(w->fst, w->sw);
+		else
+		{
+			SiftFstHeader empty = {SIFT_FST_MAGIC, SIFT_FST_VERSION, 0};
+
+			sift_fst_builder_abort(w->fst);
+			sift_sw_write(w->sw, &empty, sizeof(empty));
+		}
+		w->fst = NULL;
+	}
 	pfree(w->root);
 	pfree(w->blk.data);
 }

@@ -22,6 +22,7 @@ typedef struct SiftPlanPartList
 	uint64		part_id;
 	uint64		manifest_gen;	/* the manifest_gen of the partition entry the parts were read at */
 	int			nparts;
+	bool		shm_borrowed;	/* true when parts points directly into shm_snap (zero-copy, do not pfree) */
 	SiftPartDesc *parts;
 } SiftPlanPartList;
 
@@ -67,6 +68,11 @@ typedef struct SiftPlanSnapshot
 	SiftPlanCardPart card_sampled[16];	/* the parts sampled in card_view, which opens them again for a leaf it has not folded yet */
 	uint64		checked_plan;		/* am_leaf_plan sequence that last validated this snapshot */
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
+	const SiftShmManifestSnap *shm_snap;	/* actively pinned SHM snapshot while pins > 0 (or private build); NULL when idle */
+	const SiftShmManifestSnap *last_shm_snap;	/* last SHM snapshot address bound to borrowed pointers for O(1) re-pin validation */
+	uint64		last_shm_snap_uid;	/* monotonic snap_uid paired with last_shm_snap to prevent DSA address reuse ABA */
+	bool		shm_owned_arrays;	/* true when partitions & scopes point directly into SHM snapshot (do not pfree) */
+	MemoryContextCallback shm_cb;	/* unpins shm_snap if cx is deleted while pinned */
 	MemoryContext cx;
 	Size		size;
 	int			pins;

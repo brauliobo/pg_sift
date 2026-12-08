@@ -34,6 +34,7 @@
 #include "agg/cost/card.h"
 #include "agg/datum.h"
 #include "agg/sip_int.h"
+#include "agg/cost/model.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
 #include "core/compat.h"
@@ -464,7 +465,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	dim_cost = sift_agg_rel_read_cost(j->dim);
 	total = scan + dim_cost + cpu_operator_cost * rel->rows;
 	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
-	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
+	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open + dim_cost, total, rows, NIL, priv, NIL);
 	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
 		max_parallel_workers_per_gather > 0 && sift_agg_rel_par_ok(src->reloid, src->is_table))
 	{
@@ -474,7 +475,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 		{
 			double		div = 1.0 + 0.5 * (nworkers + Max(1.0 - 0.3 * nworkers, 0.0) * parallel_leader_participation - 1.0);
 
-			add_partial_path(rel, sift_agg_make_parallel_path(rel, &sift_agg_sip_path_methods, open,
+			add_partial_path(rel, sift_agg_make_parallel_path(rel, &sift_agg_sip_path_methods, open + dim_cost,
 				open + dim_cost + (total - dim_cost - open) / div, rows / div, nworkers, NIL, priv, NIL));
 		}
 	}

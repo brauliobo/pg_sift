@@ -499,7 +499,7 @@ if [[ $MODE == --selftest ]]; then
 			grep -qE '^installcheck-batch1 ' <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan has no regression batch"; bad=1; }
 			for t in table/basic agg/plan/lateral_parallel; do grep -qE " $t( |\$)" <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in release-library-regress hardened isa-baseline tools-build format-isolation regress-batch difftest-col difftest-col-tbl difftest-col-selftest tap-col/f2/wal tap-col/f2/minimal_wal tap-compat/v51_full \
-				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal tap-shell-col/f2/standby \
+				tap-compat/dump_restore_tablespace tap-shell-compat/pg_upgrade/basic tap-shell-compat/matrix tap-shell-compat/old_lib_refusal-1 tap-shell-col/f2/standby \
 				tap-shell-col/f2/fsm_slab_chain tap-shell-col/f2/unique_build tap-shell-table/f2/col_delta_batch compat-f1-fast-gate difftest difftest-bm25 difftest-mutants difftest-nopos tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash tap-shell-bm25/vacuum/agg_snapshot; do
 				! grep -q "^$j " <<<"$f1" || { echo "FAIL: formats: the Format 1.0 $m plan queues $j"; bad=1; }
 			done
@@ -599,7 +599,7 @@ if [[ $MODE == --selftest ]]; then
 					history no "shard $k/$ns of PG18 F2 fetches release history" 2 18 "$k/$ns"
 					toolchain no "shard $k/$ns of PG18 F2 asks for a toolchain" 2 18 "$k/$ns"
 				fi
-				if [[ $PLAN_OUT == *'tap-shell-compat/old_lib_refusal '* || $PLAN_OUT == *'tap-shell-compat/matrix '* ||
+				if [[ $PLAN_OUT == *'tap-shell-compat/old_lib_refusal-'* || $PLAN_OUT == *'tap-shell-compat/matrix '* ||
 				      $PLAN_OUT == *'tap-shell-compat/pg_upgrade/v3'* ]]; then
 					history yes "shard $k/$ns builds a tagged release but does not fetch its history" 2 18 "$k/$ns"
 				fi

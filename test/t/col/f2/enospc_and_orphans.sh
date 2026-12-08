@@ -81,12 +81,12 @@ check "a CREATE INDEX that met a full disk in a savepoint leaves no extension lo
 check "sift.check finds nothing in either index at the end" test "$(sql en "SELECT count(*) FROM sift.check('h_idx2')")" == 0 -a "$(problems)" == 0
 
 sql en "CREATE FUNCTION wide(int) RETURNS text LANGUAGE sql AS \$\$ SELECT string_agg(md5(random()::text || \$1 || k), '') FROM generate_series(1, 300) k \$\$" \
-	"CREATE TABLE w (id int, body text) USING sift_table" "INSERT INTO w SELECT g, wide(g) FROM generate_series(1, 50) g" "VACUUM w" >/dev/null || bail "setup of w failed"
+	"SET sift.async_maintenance = off" "CREATE TABLE w (id int, body text) USING sift_table" "INSERT INTO w SELECT g, wide(g) FROM generate_series(1, 50) g" "VACUUM w" >/dev/null || bail "setup of w failed"
 wdata() {
 	sql en "SELECT used_blocks - substring(sift._test_f2_fsm('w') FROM 'meta_free=[0-9]+/([0-9]+)$')::bigint FROM sift.space('w')"
 }
 before=$(wdata)
-out=$(sql en "SET sift.test_disk_blocks = $(sql en "SELECT relation_blocks FROM sift.space('w')")" "INSERT INTO w SELECT g, wide(g) FROM generate_series(1, 400) g" 2>&1) || true
+out=$(sql en "SET sift.async_maintenance = off" "SET sift.test_disk_blocks = $(sql en "SELECT relation_blocks FROM sift.space('w')")" "INSERT INTO w SELECT g, wide(g) FROM generate_series(1, 400) g" 2>&1) || true
 check "an INSERT of wide values into a sift_table fails as a full disk does" fails_full "$out"
 after=$(wdata)
 check "and gives the extents of its values back ($before -> $after data blocks in use)" test "$after" -le "$before"

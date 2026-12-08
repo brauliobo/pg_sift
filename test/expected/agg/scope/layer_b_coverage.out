@@ -73,7 +73,7 @@ SELECT pg_temp.check('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY DISTINCT
 distinct_sets_alike
 summary
 (1 row)
-SELECT pg_temp.same('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id), ()) ORDER BY 1 NULLS FIRST') AS two_sets;
+SELECT pg_temp.same('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id), ()) ORDER BY 1 NULLS FIRST, GROUPING(f.dim_id)') AS two_sets;
 two_sets
 t
 (1 row)

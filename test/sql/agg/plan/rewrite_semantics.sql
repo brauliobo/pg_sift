@@ -2,11 +2,7 @@
 -- changes it: each statement is run with the aggregate scan off and on (same), and scan says whether a Sift node answers it.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
--- Format 2: Format 1 tables have no Lookup Joins and no jsonb_typeof in the scan
-SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
-\if :testing
-SET sift.test_create_format1 = off;
-\endif
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 \ir test/common/sql/agg/base.sql
 
 \ir test/common/sql/agg/same.sql
@@ -99,12 +95,12 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('distinct per key', $$SELECT k COLLATE "C" AS k, count(*), count(DISTINCT v) FROM rs_p GROUP BY k$$)
 ) v(name, q);
 
--- a stored generated column of a partition whose columns are in another order than its partitioned table's; rows enough for the scan to be cheaper, as PostgreSQL 18.6 ranks
--- the disabled scan of the lone partition by its cost alone
+-- a stored generated column of a partition whose columns are in another order than its partitioned table's, beside one in the same order
 CREATE TABLE rs_g (id int, x int, g int GENERATED ALWAYS AS (x * 2) STORED) PARTITION BY RANGE (id);
 CREATE TABLE rs_g1 (g int GENERATED ALWAYS AS (x * 2) STORED, x int, id int) USING sift_table;
-ALTER TABLE rs_g ATTACH PARTITION rs_g1 FOR VALUES FROM (0) TO (100000);
-INSERT INTO rs_g (id, x) SELECT i, i % 17 FROM generate_series(1, 20000) i;
+ALTER TABLE rs_g ATTACH PARTITION rs_g1 FOR VALUES FROM (0) TO (1000);
+CREATE TABLE rs_g2 PARTITION OF rs_g FOR VALUES FROM (1000) TO (2000) USING sift_table;
+INSERT INTO rs_g (id, x) SELECT i, i % 17 FROM generate_series(1, 1500) i;
 ANALYZE rs_g;
 SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('generated expr', $$SELECT sum(x * 2), sum(id), count(*) FROM rs_g$$),

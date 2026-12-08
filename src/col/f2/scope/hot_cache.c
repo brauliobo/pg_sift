@@ -11,6 +11,9 @@
 #include "col/f2/store/store.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
+#ifndef PGSHIM_H
+#include "core/shm/block_cache.h"
+#endif
 #include "core/visibility/snapkey.h"
 
 /* What every entry of the pools below keeps beside its slot: the relation it reads, for invalidation and forget */
@@ -144,16 +147,9 @@ sub_lru_unlink(int16 idx)
 {
 	SubChunkSlot *s = &sub_slots[idx];
 
-	if (s->lru_prev != HOT_SUB_NONE)
-		sub_slots[s->lru_prev].lru_next = s->lru_next;
-	else
-		sub_lru_head = s->lru_next;
-	if (s->lru_next != HOT_SUB_NONE)
-		sub_slots[s->lru_next].lru_prev = s->lru_prev;
-	else
-		sub_lru_tail = s->lru_prev;
-	s->lru_prev = HOT_SUB_NONE;
-	s->lru_next = HOT_SUB_NONE;
+	*(s->lru_prev != HOT_SUB_NONE ? &sub_slots[s->lru_prev].lru_next : &sub_lru_head) = s->lru_next;
+	*(s->lru_next != HOT_SUB_NONE ? &sub_slots[s->lru_next].lru_prev : &sub_lru_tail) = s->lru_prev;
+	s->lru_prev = s->lru_next = HOT_SUB_NONE;
 }
 
 static void
@@ -163,10 +159,7 @@ sub_lru_push_head(int16 idx)
 
 	s->lru_prev = HOT_SUB_NONE;
 	s->lru_next = sub_lru_head;
-	if (sub_lru_head != HOT_SUB_NONE)
-		sub_slots[sub_lru_head].lru_prev = idx;
-	else
-		sub_lru_tail = idx;
+	*(sub_lru_head != HOT_SUB_NONE ? &sub_slots[sub_lru_head].lru_prev : &sub_lru_tail) = idx;
 	sub_lru_head = idx;
 }
 
@@ -409,6 +402,48 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 	return sub_slots[idx].bytes;
 }
 
+#ifndef PGSHIM_H
+static inline void
+sub_bc_key(const ScopeHotSubKey *key, SiftShmBlockKey *out)
+{
+	sift_shm_block_key_init(out, &key->locator, key->part_gen, key->stream_id, key->sub_idx,
+							SIFT_SHM_BLK_RAW, SIFT_SHM_BLK_F_F21 | SIFT_SHM_BLK_F_DECODED);
+}
+#endif
+
+bool
+sift_scope_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst)
+{
+	uint32		clen = 0;
+	const char *cached;
+
+#ifndef PGSHIM_H
+	if (sift_shm_block_cache_enabled())
+	{
+		SiftShmBlockKey bkey;
+		SiftShmBlockPin pin;
+
+		sub_bc_key(key, &bkey);
+		if (sift_shm_block_cache_get(&bkey, &pin))
+		{
+			bool		ok = (pin.bytes == expect_total && off <= pin.bytes && len <= pin.bytes - off);
+
+			if (ok && len > 0)
+				memcpy(dst, (const char *) pin.data + off, len);
+			sift_shm_block_cache_unpin(&pin);
+			if (ok)
+				return true;
+		}
+	}
+#endif
+	cached = sift_scope_hot_sub_get(key, &clen);
+	if (cached == NULL || clen != expect_total || off > clen || len > clen - off)
+		return false;
+	if (len > 0)
+		memcpy(dst, cached + off, len);
+	return true;
+}
+
 bool
 sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
 {
@@ -417,6 +452,16 @@ sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *by
 	int16		idx;
 	uint32		b;
 
+#ifndef PGSHIM_H
+	if (sift_shm_block_cache_enabled())
+	{
+		SiftShmBlockKey bkey;
+
+		sub_bc_key(key, &bkey);
+		if (sift_shm_block_cache_put(&bkey, bytes, len, 0, 0, NULL))
+			return true;
+	}
+#endif
 	ensure_registered();
 	sub_ensure_init();
 	idx = sub_find(key);
@@ -527,10 +572,23 @@ dv_same(const SiftCacheSlot *s, const void *key)
 	return dv_key_base_eq(&((const DvSlot *) s)->key, key);
 }
 
-static Size
-dv_entry_bytes(const SiftDvDeltaEntry *v)
+static inline void *
+pack_copy(char **p, const void *src, Size bytes)
 {
-	Size		per_row = sizeof(int64) + (v->has_time ? sizeof(int64) + 1 : 0);
+	void	   *dst = *p;
+
+	if (src != NULL)
+		memcpy(dst, src, bytes);
+	else
+		memset(dst, 0, bytes);
+	*p += bytes;
+	return dst;
+}
+
+static Size
+dv_data_bytes(const SiftDvDeltaEntry *v)
+{
+	Size		per_row = sizeof(int64) + ((v->has_time && v->time != NULL) ? sizeof(int64) + 1 : 0);
 
 	for (uint16 d = 0; d < v->ndims; d++)
 		if (v->dim[d] != NULL)
@@ -538,19 +596,21 @@ dv_entry_bytes(const SiftDvDeltaEntry *v)
 	for (uint16 m = 0; m < v->nmeas; m++)
 		if (v->meas[m] != NULL)
 			per_row += sizeof(int64) + 1;
-	return sizeof(*v) + (Size) v->nrows * per_row;
-}
-
-/* n rows of width bytes, copied into the current context; NULL stays NULL */
-static void *
-dup_rows(const void *src, uint32 n, Size width)
-{
-	return src != NULL ? memcpy(palloc((Size) n * width), src, (Size) n * width) : NULL;
+	return (Size) v->nrows * per_row;
 }
 
 const SiftDvDeltaEntry *
 sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
+#ifndef PGSHIM_H
+	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin, pin);
+
+	if (shm != NULL)
+	{
+		SIFT_XS_CACHE(dv_delta, true);
+		return shm;
+	}
+#endif
 	DvSlot	   *hit = NULL;
 
 	for (int i = 0; hit == NULL && i < HOT_DV_SLOTS; i++)
@@ -567,6 +627,8 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 void
 sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val)
 {
+	const Size	dbytes = dv_data_bytes(val);
+	const Size	sz = MAXALIGN(sizeof(*val)) + dbytes;
 	const uint32 n = val->nrows;
 	MemoryContext cx,
 				old;
@@ -574,29 +636,40 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	HotVis		mv;
 	DvSlot	   *e;
 
-	if (!sift_cache_room(dv_entry_bytes(val)))
+#ifndef PGSHIM_H
+	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes))
+		return;
+#endif
+	if (!sift_cache_room(sz))
 		return;
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope dv delta");
 	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
-	v = palloc0(sizeof(*v));
-	*v = (SiftDvDeltaEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.has_time = val->has_time};
-	if (n > 0)
 	{
-		v->member = dup_rows(val->member, n, sizeof(int64));
-		if (val->has_time)
+		char	   *buf = palloc(sz);
+		char	   *p = buf + MAXALIGN(sizeof(*v));
+
+		v = (SiftDvDeltaEntry *) buf;
+		*v = (SiftDvDeltaEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.has_time = val->has_time};
+		if (n > 0)
 		{
-			v->time = dup_rows(val->time, n, sizeof(int64));
-			v->time_null = val->time != NULL ? dup_rows(val->time_null, n, 1) : NULL;
+			const Size	n8 = (Size) n * sizeof(int64);
+
+			v->member = pack_copy(&p, val->member, n8);
+			if (val->has_time && val->time != NULL)
+				v->time = pack_copy(&p, val->time, n8);
+			for (uint16 d = 0; d < val->ndims; d++)
+				if (val->dim[d] != NULL)
+					v->dim[d] = pack_copy(&p, val->dim[d], n8);
+			for (uint16 m = 0; m < val->nmeas; m++)
+				if (val->meas[m] != NULL)
+					v->meas[m] = pack_copy(&p, val->meas[m], n8);
+			if (val->has_time && val->time != NULL)
+				v->time_null = pack_copy(&p, val->time_null, n);
+			for (uint16 m = 0; m < val->nmeas; m++)
+				if (val->meas[m] != NULL)
+					v->meas_null[m] = pack_copy(&p, val->meas_null[m], n);
 		}
-		for (uint16 d = 0; d < val->ndims; d++)
-			v->dim[d] = dup_rows(val->dim[d], n, sizeof(int64));
-		for (uint16 m = 0; m < val->nmeas; m++)
-			if (val->meas[m] != NULL)
-			{
-				v->meas[m] = dup_rows(val->meas[m], n, sizeof(int64));
-				v->meas_null[m] = dup_rows(val->meas_null[m], n, 1);
-			}
 	}
 	MemoryContextSwitchTo(old);
 	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, key, cx)) == NULL)
@@ -625,10 +698,10 @@ slab_same(const SiftCacheSlot *s, const void *key)
 }
 
 static Size
-slab_entry_bytes(const SiftSlabCacheEntry *v)
+slab_data_bytes(const SiftSlabCacheEntry *v)
 {
 	Size		per_row = sizeof(int64) + sizeof(uint64) + sizeof(uint32) +
-		(v->has_time ? sizeof(int64) + 1 : 0);
+		((v->has_time && v->time != NULL) ? sizeof(int64) + 1 : 0);
 
 	for (uint8 q = 1; q < v->nrings; q++)
 		if (v->ring[q - 1] != NULL)
@@ -639,12 +712,21 @@ slab_entry_bytes(const SiftSlabCacheEntry *v)
 	for (uint16 m = 0; m < v->nmeas; m++)
 		if (v->meas[m] != NULL)
 			per_row += sizeof(int64) + 1;
-	return sizeof(*v) + (Size) v->nrows * per_row;
+	return (Size) v->nrows * per_row;
 }
 
 const SiftSlabCacheEntry *
 sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
+#ifndef PGSHIM_H
+	const SiftSlabCacheEntry *shm = sift_scope_slab_shm_get(key, snap_xmin, pin);
+
+	if (shm != NULL)
+	{
+		SIFT_XS_CACHE(slab, true);
+		return shm;
+	}
+#endif
 	SlabSlot   *hit = NULL;
 
 	for (int i = 0; hit == NULL && i < HOT_SLAB_SLOTS; i++)
@@ -661,6 +743,8 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 void
 sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftSlabCacheEntry *val)
 {
+	const Size	dbytes = slab_data_bytes(val);
+	const Size	sz = MAXALIGN(sizeof(*val)) + dbytes;
 	const uint32 n = val->nrows;
 	MemoryContext cx,
 				old;
@@ -668,39 +752,50 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	HotVis		mv;
 	SlabSlot   *e;
 
-	if (!sift_cache_room(slab_entry_bytes(val)))
+#ifndef PGSHIM_H
+	if (settled && sift_scope_slab_shm_put(key, settled_after, val, dbytes))
+		return;
+#endif
+	if (!sift_cache_room(sz))
 		return;
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope slab delta");
 	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
-	v = palloc0(sizeof(*v));
-	*v = (SiftSlabCacheEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.nrings = val->nrings,.has_time = val->has_time,
-		.is_href = val->is_href,.exact = val->exact,.time_min = val->time_min,.time_max = val->time_max};
-	if (n > 0)
 	{
-		v->member = dup_rows(val->member, n, sizeof(int64));
-		v->tid = dup_rows(val->tid, n, sizeof(uint64));
 		/* check-memory: allow bounded by SIFT_SLAB_CACHE_MAX_ROWS and sift_cache_room */
-		v->raw_row = dup_rows(val->raw_row, n, sizeof(uint32));
-		if (val->has_time)
+		char	   *buf = palloc(sz);
+		char	   *p = buf + MAXALIGN(sizeof(*v));
+
+		v = (SiftSlabCacheEntry *) buf;
+		*v = (SiftSlabCacheEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.nrings = val->nrings,.has_time = val->has_time,
+			.is_href = val->is_href,.exact = val->exact,.time_min = val->time_min,.time_max = val->time_max};
+		if (n > 0)
 		{
-			v->time = dup_rows(val->time, n, sizeof(int64));
-			v->time_null = val->time != NULL ? dup_rows(val->time_null, n, 1) : NULL;
+			const Size	n8 = (Size) n * sizeof(int64);
+
+			v->member = pack_copy(&p, val->member, n8);
+			v->tid = pack_copy(&p, val->tid, n8);
+			if (val->has_time && val->time != NULL)
+				v->time = pack_copy(&p, val->time, n8);
+			for (uint8 q = 1; q < val->nrings; q++)
+				if (val->ring[q - 1] != NULL)
+					v->ring[q - 1] = pack_copy(&p, val->ring[q - 1], n8);
+			for (uint16 d = 0; d < val->ndims; d++)
+				if (val->dim[d] != NULL)
+					v->dim[d] = pack_copy(&p, val->dim[d], n8);
+			for (uint16 m = 0; m < val->nmeas; m++)
+				if (val->meas[m] != NULL)
+					v->meas[m] = pack_copy(&p, val->meas[m], n8);
+			v->raw_row = pack_copy(&p, val->raw_row, (Size) n * sizeof(uint32));
+			if (val->has_time && val->time != NULL)
+				v->time_null = pack_copy(&p, val->time_null, n);
+			for (uint8 q = 1; q < val->nrings; q++)
+				if (val->ring[q - 1] != NULL)
+					v->ring_null[q - 1] = pack_copy(&p, val->ring_null[q - 1], n);
+			for (uint16 m = 0; m < val->nmeas; m++)
+				if (val->meas[m] != NULL)
+					v->meas_null[m] = pack_copy(&p, val->meas_null[m], n);
 		}
-		for (uint8 q = 1; q < val->nrings; q++)
-			if (val->ring[q - 1] != NULL)
-			{
-				v->ring[q - 1] = dup_rows(val->ring[q - 1], n, sizeof(int64));
-				v->ring_null[q - 1] = dup_rows(val->ring_null[q - 1], n, 1);
-			}
-		for (uint16 d = 0; d < val->ndims; d++)
-			v->dim[d] = dup_rows(val->dim[d], n, sizeof(int64));
-		for (uint16 m = 0; m < val->nmeas; m++)
-			if (val->meas[m] != NULL)
-			{
-				v->meas[m] = dup_rows(val->meas[m], n, sizeof(int64));
-				v->meas_null[m] = dup_rows(val->meas_null[m], n, 1);
-			}
 	}
 	MemoryContextSwitchTo(old);
 	if ((e = (SlabSlot *) hot_claim(&slab_cache, slab_same, key, cx)) == NULL)
@@ -718,6 +813,7 @@ live_key_base_eq(const SiftLiveCubeKey *a, const SiftLiveCubeKey *b)
 		a->meta_gen == b->meta_gen && a->dv_sig == b->dv_sig &&
 		a->ord == b->ord && a->excl_leaf == b->excl_leaf &&
 		a->unfiltered_excl == b->unfiltered_excl &&
+		a->distinct == b->distinct &&
 		a->scope_key == b->scope_key && a->month_id == b->month_id;
 }
 
@@ -793,4 +889,7 @@ sift_scope_hot_cache_forget(const RelFileLocator *locator)
 	}
 	for (int i = 0; i < lengthof(pools); i++)
 		sift_pin_cache_drop_if(pools[i], head_of_rel, locator);
+#ifndef PGSHIM_H
+	sift_shm_block_cache_invalidate_rel(locator);
+#endif
 }

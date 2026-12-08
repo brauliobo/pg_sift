@@ -389,7 +389,9 @@ read_granule_ranges(Relation rel, const SiftPart *part, SiftByteRange *ranges, i
 		SiftByteRange *prev = nr > 0 ? &ranges[nr - 1] : NULL;
 		uint64		prev_end = prev != NULL ? prev->off + prev->len : 0;
 
-		if (prev != NULL && (ranges[i].off <= prev_end || SIFT_PAYLOAD_PAGE(ranges[i].off) == SIFT_PAYLOAD_PAGE(prev_end - 1)))
+		if (prev != NULL && (ranges[i].off <= prev_end ||
+							 (part->wide == NULL && part->remote == NULL &&
+							  SIFT_PAYLOAD_PAGE(ranges[i].off) == SIFT_PAYLOAD_PAGE(prev_end - 1))))
 			prev->len = Max(prev_end, ranges[i].off + ranges[i].len) - prev->off;
 		else
 			ranges[nr++] = ranges[i];
@@ -431,7 +433,7 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
 	base = gs->off + d->data_off;
 	prefix = want == NULL ? d->data_len : hdrlen;
-	if (want != NULL && part->remote == NULL)
+	if (want != NULL && part->remote == NULL && part->wide == NULL)
 		prefix = granule_prefix_len(base, hdrlen, d->data_len);
 	sift_part_read_bytes(rel, part, base, prefix, rec);
 	h = (const SiftGranuleHeader *) rec;
@@ -489,7 +491,8 @@ lazy_granule_init(Relation rel, const SiftPart *part, const SiftSecDirEntry *gs,
 	lg->part = part;
 	lg->gd = *gd;
 	lg->base = gs->off + gd->data_off;
-	lg->prefix_len = gd->data_len <= SIFT_PAGE_PAYLOAD * 2 ? gd->data_len : granule_prefix_len(lg->base, hdrlen, gd->data_len);
+	lg->prefix_len = (part->remote != NULL || part->wide != NULL) ? hdrlen
+		: (gd->data_len <= SIFT_PAGE_PAYLOAD * 2 ? gd->data_len : granule_prefix_len(lg->base, hdrlen, gd->data_len));
 	lg->nchunks = nchunks;
 	lg->loaded = palloc0(nchunks);
 }

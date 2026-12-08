@@ -159,7 +159,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- f      | t        |           0
+ f      | f        |           0
 (1 row)
 
 -- EXPLAIN: the test, the lookup it resolves per element, and what the scan runs.

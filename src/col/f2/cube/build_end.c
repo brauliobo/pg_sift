@@ -169,6 +169,7 @@ static void
 decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char *blk, uint32 blk_len,
 				 SiftScopeCubeAcc *c_all, SiftScopeMonthTable *c_months, SiftScopeDayTable *c_days, KeyExclAcc **c_excl)
 {
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
 	SiftScopeCubeAcc c;
 
 	if (c_all != NULL)
@@ -196,7 +197,7 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 			SIFT_INVARIANT(cell.cube_off <= blk_len && cell.cube_len <= blk_len - cell.cube_off &&
 						   sift_scube_read(blk + cell.cube_off, cell.cube_len, &c),
 						   "scope build: damaged L1 month cube during coalesce");
-			sift_smonth_merge_cube(c_months, b->spec.shape, cell.month_id, &c, NULL);
+			sift_smonth_merge_cube(c_months, l1_sh, cell.month_id, &c, NULL);
 			sift_scube_free(&c);
 		}
 	}
@@ -220,14 +221,14 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 		if (*c_excl == NULL)
 		{
 			*c_excl = palloc0(sizeof(KeyExclAcc));
-			sift_scube_init(&(*c_excl)->all, b->spec.shape);
+			sift_scube_init(&(*c_excl)->all, l1_sh);
 			sift_smonth_init(&(*c_excl)->months);
 			sift_sday_init(&(*c_excl)->days);
 		}
 		if (c_all != NULL)
 			sift_scube_merge(&(*c_excl)->all, &ea, NULL);
-		sift_smonth_merge(&(*c_excl)->months, b->spec.shape, &em, NULL);
-		sift_sday_merge(&(*c_excl)->days, b->spec.shape, &ed, NULL);
+		sift_smonth_merge(&(*c_excl)->months, l1_sh, &em, NULL);
+		sift_sday_merge(&(*c_excl)->days, l1_sh, &ed, NULL);
 		sift_scube_free(&ea);
 		sift_smonth_free(&em);
 		sift_sday_free(&ed);
@@ -275,7 +276,7 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	KeyExclAcc *c_excl = NULL;
 
 	memset(d, 0, sizeof(*d));
-	sift_scube_init(&c_all, b->spec.shape);
+	sift_scube_init(&c_all, sift_sbld_l1_shape(b));
 	sift_smonth_init(&c_months);
 	sift_sday_init(&c_days);
 	d->flags = SIFT_L1_ALL_PURE;
@@ -578,13 +579,14 @@ static void
 rehome_key_to_cur_cx(const SiftScopeBuild *b, KeyAcc *k)
 {
 	const SiftScopeShape sh = b->spec.shape;
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
 
 	if (k->nrefs > 0)
 	{
-		rehome_cube(&k->l1_all, sh);
-		rehome_months(&k->l1_months, sh);
-		rehome_days(&k->l1_days, sh);
-		rehome_excl(k->l1_excl, sh);
+		rehome_cube(&k->l1_all, l1_sh);
+		rehome_months(&k->l1_months, l1_sh);
+		rehome_days(&k->l1_days, l1_sh);
+		rehome_excl(k->l1_excl, l1_sh);
 	}
 	rehome_cube(&k->l2_all, sh);
 	rehome_months(&k->l2_months, sh);
@@ -765,6 +767,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		ev_n = n - first;
 		if (k->l2_from_l1)
 			l2_from_nodes(b, k, &l1_sec, &b->nodes[first], ev_n);
+		sift_sbld_unspill(b, k);
 		if (k->nrefs > 0)
 		{
 			has_final = true;
@@ -959,6 +962,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	PG_END_TRY();
 	pfree(em_pool);
+	sift_buffile_close(&b->spills);
 	if (stats != NULL)
 		*stats = b->stats;
 	b->closed = true;
@@ -971,6 +975,7 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 	if (b->closed)
 		return;
 	b->closed = true;
+	close_file(&b->spills);
 	close_file(&b->l0pool.file);
 	close_file(&b->l1pool.file);
 	drop_em(b->em);

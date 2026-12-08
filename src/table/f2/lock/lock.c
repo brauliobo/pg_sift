@@ -56,7 +56,7 @@ tier1_ready(void)
 	return rows != NULL;
 }
 
-static LWLock *stripe_lock(int si) { return &rows->hdr[si].lock; }
+static inline LWLock *stripe_lock(int si) { return &rows->hdr[si].lock; }
 static void stripe_unlock(int si) { LWLockRelease(stripe_lock(si)); sift_rowlock_free_emptied(); }
 
 /* ---- the entries ---- */
@@ -72,7 +72,7 @@ key_of(const RelFileLocator *loc, uint64 tid)
 	return k;
 }
 
-static TransactionId updater_of(const SiftRowLockEntry *e) { return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId; }
+static inline TransactionId updater_of(const SiftRowLockEntry *e) { return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId; }
 
 static void
 clear_updater(SiftRowLockEntry *e)
@@ -110,11 +110,7 @@ reap_prepared(SiftRowLockEntry *e, const SiftMxMembers *seen, SiftXidAsk *a)
 	e->flags &= ~SIFT_ROWLOCK_PREPARE_HELD;
 }
 
-static bool
-removable(const SiftRowLockEntry *e, SiftXidAsk *a)
-{
-	return (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && sift_ask_gone(a, e->updater_fxid);
-}
+static inline bool removable(const SiftRowLockEntry *e, SiftXidAsk *a) { return (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && sift_ask_gone(a, e->updater_fxid); }
 
 /* Asks every answer that judging the entry for the mode needs: a try that has one outstanding lets go of the stripe and comes back with it */
 static void
@@ -158,19 +154,15 @@ typedef struct Outside
 	SiftMxMembers seen;			/* the members of the overflow of an entry of a prepared transaction that a full stripe would reclaim */
 	MultiXactId wants_mx;		/* the overflow to read into seen: the oldest after swept, so that a stripe of several reads each once, in order */
 	MultiXactId swept;
-	bool		wants_horizon;
-	bool		wants_chunk;
-	bool		wants_answers;
-	bool		no_memory;
+	bool		wants_horizon,
+				wants_chunk,
+				wants_answers,
+				no_memory;
 } Outside;
 
 #define OUTSIDE_INIT(a) {.horizon = InvalidFullTransactionId,.ask = (a),.seen = SIFT_MX_NONE}
 
-static bool
-needs_outside(const Outside *o)
-{
-	return o->wants_horizon || o->wants_chunk || o->wants_answers || MultiXactIdIsValid(o->wants_mx);
-}
+static inline bool needs_outside(const Outside *o) { return o->wants_horizon || o->wants_chunk || o->wants_answers || MultiXactIdIsValid(o->wants_mx); }
 
 static void
 provide(Outside *o)
@@ -278,7 +270,7 @@ static void
 reclaim_kept(void)
 {
 	Outside		o = OUTSIDE_INIT(NULL);
-	bool		touched = sift_touched_count() > 0;
+	bool		touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
 
 	for (int si = 0; sift_rowlock_area_mapped() && si < SIFT_ROWLOCK_PARTITIONS; si++)
 	{
@@ -292,9 +284,8 @@ reclaim_kept(void)
 	}
 }
 
-/* The MultiXactId of the entry of the row names no running holder: it goes, and the entry with it when nothing else keeps it (the entry may have changed since the caller read the members) */
-static void
-clear_overflow(const SiftRowLockKey *k, MultiXactId mx)
+void
+sift_tbl_rowlock_clear_overflow(const SiftRowLockKey *k, MultiXactId mx)
 {
 	int			si = sift_rowlock_stripe_of(k);
 	uint8	   *tag = NULL;
@@ -319,7 +310,7 @@ retire_overflow(const SiftRowLockKey *k, MultiXactId mx)
 
 	sift_mx_read(&members, mx);
 	if (!sift_mx_live(&members, true))
-		clear_overflow(k, mx);
+		sift_tbl_rowlock_clear_overflow(k, mx);
 	sift_mx_free(&members);
 }
 
@@ -402,21 +393,33 @@ settle(const SiftTouched *t, bool commit, bool keep_staged)
  * The rows touched[at[0..n)] given back stripe by stripe, each stripe locked once for all of them (at: NULL for touched[base, base + n)): the end of a transaction takes no memory, so the order of the
  * window is on the stack. settled[j]: the row of at[j] went (an insert staged or in flight keeps it where keep_staged)
  */
-static void
-settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_staged, bool *settled)
+typedef struct SpillSettleArg
 {
+	bool		commit,
+				keep_staged;
+	const RelFileLocator *esc_loc;
+} SpillSettleArg;
+
+/* Settle a batch of SiftTouched records stripe by stripe (shared by in-memory windows and spilled runs). */
+static void
+settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_staged, bool *settled,
+			 const RelFileLocator *esc_loc)
+{
+	uint16		first[SIFT_ROWLOCK_PARTITIONS + 1] = {0};
 	uint16		order[SETTLE_WINDOW];
-	MultiXactId overflow[SETTLE_WINDOW];
-	uint32		pos[SETTLE_WINDOW];
 	int16		stripe[SETTLE_WINDOW];
+	MultiXactId overflow[SETTLE_WINDOW];
 
-	sift_touched_by_stripe(at, base, n, order);
+	if (n == 0)
+		return;
+	for (uint32 i = 0; i < n; i++)
+		first[sift_rowlock_stripe_of(&recs[i].key) + 1]++;
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+		first[si + 1] += first[si];
+	for (uint32 i = 0; i < n; i++)
+		order[first[sift_rowlock_stripe_of(&recs[i].key)]++] = (uint16) i;
 	for (uint32 j = 0; j < n; j++)
-	{
-		const SiftRowLockKey k = sift_touched_key(pos[j] = at != NULL ? at[order[j]] : base + order[j]);
-
-		stripe[j] = (int16) sift_rowlock_stripe_of(&k);
-	}
+		stripe[j] = (int16) sift_rowlock_stripe_of(&recs[order[j]].key);
 	for (uint32 lo = 0, hi; lo < n; lo = hi)
 	{
 		int			si = stripe[lo];
@@ -424,20 +427,67 @@ settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_st
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		for (hi = lo; hi < n && stripe[hi] == si; hi++)
 		{
-			const SiftTouched t = sift_touched_at(pos[hi]);
+			const SiftTouched *t = &recs[order[hi]];
+			bool		done;
 
 			overflow[hi] = InvalidMultiXactId;
-			settled[order[hi]] = settle_locked(&t, si, commit, keep_staged, &overflow[hi]);
+			done = settle_locked(t, si, commit, keep_staged, &overflow[hi]);
+			if (settled != NULL)
+				settled[order[hi]] = done;
+			if (done && esc_loc != NULL)
+				sift_esc_note_tier1_release(esc_loc, t->part_id, 1);
 		}
 		stripe_unlock(si);
 		for (uint32 j = lo; commit && j < hi; j++)
 			if (MultiXactIdIsValid(overflow[j]))
-			{
-				const SiftRowLockKey k = sift_touched_key(pos[j]);
-
-				retire_overflow(&k, overflow[j]);
-			}
+				retire_overflow(&recs[order[j]].key, overflow[j]);
 	}
+}
+
+static void
+settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_staged, bool *settled)
+{
+	SiftTouched recs[SETTLE_WINDOW];
+
+	for (uint32 j = 0; j < n; j++)
+		recs[j] = sift_touched_at(at != NULL ? at[j] : base + j);
+	settle_batch(recs, n, commit, keep_staged, settled, NULL);
+}
+
+static void
+spill_settle_cb(const SiftTouched *recs, uint32 n, void *arg)
+{
+	const SpillSettleArg *a = arg;
+
+	settle_batch(recs, n, a->commit, a->keep_staged, NULL, a->esc_loc);
+}
+
+static void
+sweep_all(bool (*fn) (SiftRowLockEntry *, void *), void *arg)
+{
+	if (!tier1_ready())
+		return;
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+	{
+		if (sift_rowlock_stripe_empty(rows, si))
+			continue;
+		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+		sift_rowlock_sweep(rows, si, fn, arg);
+		stripe_unlock(si);
+	}
+}
+
+static bool
+abort_sweep_entry(SiftRowLockEntry *e, void *arg pg_attribute_unused())
+{
+	for (int i = 0; i < e->nholders;)
+		if (TransactionIdIsCurrentTransactionId(e->holders[i].xid))
+			sift_hold_drop(e, i);
+		else
+			i++;
+	if (TransactionIdIsCurrentTransactionId(updater_of(e)))
+		resolve_updater(e, false);
+	return idle(e);
 }
 
 static void
@@ -448,6 +498,13 @@ settle_all(bool commit)
 
 	for (uint32 base = 0; base < n; base += SETTLE_WINDOW)
 		settle_window(NULL, base, Min(SETTLE_WINDOW, n - base), commit, false, settled);
+	if (sift_rowlock_spill_has_runs())
+	{
+		SpillSettleArg a = {.commit = commit,.keep_staged = false,.esc_loc = NULL};
+
+		if (!sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, !commit, spill_settle_cb, &a) && !commit)
+			sweep_all(abort_sweep_entry, NULL);
+	}
 }
 
 /* A subtransaction released: its holder is its parent's, and one of the transaction that the parent has of the row already takes its mode (a loop of savepoints is one holder, not one for each) */
@@ -514,7 +571,20 @@ sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransac
 	}
 	if (at != NULL)
 		pfree(at);
+	if (sift_rowlock_spill_has_runs())
+	{
+		SpillSettleArg a = {.commit = false,.keep_staged = true,.esc_loc = loc};
+
+		sift_rowlock_spill_consume_batches(loc, part_id, subxid, spill_settle_cb, &a);
+	}
 	sift_touched_trim();
+}
+
+static void
+spill_prepare_cb(const SiftTouched *recs, uint32 n, void *arg pg_attribute_unused())
+{
+	for (uint32 i = 0; i < n; i++)
+		sift_lock_2pc_prepare_row(&recs[i]);
 }
 
 void
@@ -534,6 +604,8 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 
 			sift_lock_2pc_prepare_row(&t);
 		}
+		if (sift_rowlock_spill_has_runs())
+			(void) sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, false, spill_prepare_cb, NULL);
 		sift_esc_prepared();
 		return;
 	}
@@ -546,6 +618,7 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 	sift_rowlock_chunks_release();
 	if (rows != NULL && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT))
 		reclaim_kept();
+	sift_rowlock_spill_reset();
 	sift_touched_reset();
 	sift_esc_xact_end(event);
 }
@@ -658,7 +731,7 @@ try_acquire(Relation rel, const SiftRowLockKey *k, int si, uint64 part_id, LockT
 		r.prev_mode = own_mode(e, &o->seen);
 	if (r.result == TM_Ok && e != NULL && sift_hold_add(e, mode, o))
 	{
-		r.added = sift_touched_add(k, part_id);
+		r.added = (r.prev_mode >= 0 && GetCurrentSubTransactionId() == TopSubTransactionId) ? false : sift_touched_add(k, part_id);
 		sift_esc_note_tier1_acquire(&rel->rd_locator, part_id, mode, r.added);
 	}
 	return r;
@@ -826,7 +899,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		e = sift_rowlock_find(rows, si, &k);
 		if (e == NULL && sift_touched_staged_count() < (uint32) sift_limit(rowlock_staged, SIFT_ROWLOCK_STAGED_CAP))
-			e = slot_for_write(si, &k, &out, false);
+			e = slot_for_write(si, &k, &out, bounds != 0);
 		if (e != NULL && (bounds == 0 || stage_range(e, xid, bounds)))
 		{
 			sift_xact_touch();
@@ -884,16 +957,7 @@ static bool last_locker_in(SiftRowLockEntry *e, void *loc) { return (e->flags & 
 void
 sift_tbl_rowlock_clear_lockers(Relation rel)
 {
-	if (!tier1_ready())
-		return;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, last_locker_in, &rel->rd_locator);
-		stripe_unlock(si);
-	}
+	sweep_all(last_locker_in, &rel->rd_locator);
 }
 
 bool sift_tbl_rowlock_is_escalated(Relation rel) { return sift_esc_rel_is_escalated(&rel->rd_locator); }
@@ -902,80 +966,5 @@ void
 sift_tbl_rowlock_drop_rel(const RelFileLocator *loc)
 {
 	sift_esc_drop_rel(loc);
-	if (!tier1_ready())
-		return;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, in_relation, (void *) loc);
-		stripe_unlock(si);
-	}
+	sweep_all(in_relation, (void *) loc);
 }
-
-typedef struct OverflowRef
-{
-	SiftRowLockKey key;
-	MultiXactId mx;
-} OverflowRef;
-
-typedef struct OverflowRefs
-{
-	const RelFileLocator *loc;
-	OverflowRef *refs;
-	int			n;
-	int			cap;
-} OverflowRefs;
-
-static bool
-collect_overflow(SiftRowLockEntry *e, void *arg)
-{
-	OverflowRefs *r = arg;
-
-	if (!MultiXactIdIsValid(e->overflow_mxid) || !RelFileLocatorEquals(e->key.locator, *r->loc))
-		return false;
-	if (r->n == r->cap)
-	{
-		/* check-memory: allow the overflows of one stripe, the entries of a stripe and of its chunks that hold more holders than an entry has room for */
-		r->cap = Max(16, r->cap * 2);
-		r->refs = r->refs == NULL ? palloc(sizeof(OverflowRef) * r->cap) : repalloc(r->refs, sizeof(OverflowRef) * r->cap);
-	}
-	r->refs[r->n++] = (OverflowRef) {e->key, e->overflow_mxid};
-	return false;
-}
-
-MultiXactId
-sift_tbl_rowlock_vacuum_mxid(Relation rel, MultiXactId oldest_mxact)
-{
-	MultiXactId floor = oldest_mxact;
-	OverflowRefs found = {.loc = &rel->rd_locator};
-
-	if (!tier1_ready())
-		return floor;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		found.n = 0;
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, collect_overflow, &found);
-		stripe_unlock(si);
-		for (int i = 0; i < found.n; i++)
-		{
-			SiftMxMembers members = SIFT_MX_NONE;
-
-			sift_mx_read(&members, found.refs[i].mx);
-			if (!sift_mx_live(&members, false))
-				clear_overflow(&found.refs[i].key, found.refs[i].mx);
-			else if (MultiXactIdPrecedes(found.refs[i].mx, floor))
-				floor = found.refs[i].mx;
-			sift_mx_free(&members);
-		}
-	}
-	if (found.refs != NULL)
-		pfree(found.refs);
-	return floor;
-}
-

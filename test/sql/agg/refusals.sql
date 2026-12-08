@@ -74,7 +74,7 @@ INSERT INTO shapes VALUES
  ('unnest leaf', 'single', 'SELECT x->>''k'', count(*) FROM events e, jsonb_array_elements(e.doc->''nope'') x GROUP BY 1'),
  ('where', 'single', 'SELECT kind, count(*) FROM events WHERE length(doc::text) > 3 GROUP BY 1'),
  ('volatile', 'single', 'SELECT kind, count(*) FROM events WHERE random() < 0.5 GROUP BY 1'),
- ('join condition', 'index', 'SELECT count(*) FROM events e, plain p, dims d WHERE p.id = d.id'),
+ ('join condition', 'single', 'SELECT count(*) FROM events e, plain p, dims d WHERE p.id = d.id'),
  ('join child', 'single', 'SELECT count(*) FROM events e JOIN LATERAL (SELECT 1 FROM plain p WHERE p.id = e.id LIMIT 1 FOR UPDATE) s ON true'),
  ('volatile child', 'single', 'SELECT count(*) FROM events e JOIN LATERAL (SELECT 1 FROM plain p WHERE p.id = e.id ORDER BY random() LIMIT 1) s ON true'),
  ('group key', 'single', 'SELECT length(doc::text), count(*) FROM events GROUP BY 1'),

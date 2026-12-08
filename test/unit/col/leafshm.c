@@ -68,19 +68,22 @@ sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
 	}
 }
 
+static LWLock *hook_target_lock;
+
 /* in_copy runs where the writer has copied its record and comes back for the write lock: the next acquire of it after the first one */
 static void
 copy_done(void)
 {
-	stub_hook_lock = &lshm->write_lock.lock;
+	stub_hook_lock = hook_target_lock;
 	stub_hook = in_copy;
 }
 
 static void
-write_copying(void (*fn) (void))
+write_copying(RelFileNumber rel, void (*fn) (void))
 {
 	in_copy = fn;
-	stub_hook_lock = &lshm->write_lock.lock;
+	hook_target_lock = &lshm->shard[lshm_shard_idx(lshm, rel)].write_lock.lock;
+	stub_hook_lock = hook_target_lock;
 	stub_hook = copy_done;
 }
 
@@ -114,7 +117,7 @@ test_overtaken_writer(void)
 	while (lshm_bucket(other_rel) != lshm_bucket(REL))
 		other_rel++;
 	SIFT_CHECK(lshm_get() != NULL);
-	write_copying(overtake);
+	write_copying(REL, overtake);
 	pre_write(REL, 1);
 	SIFT_CHECKF(stub_hook == NULL, "the other writers came between the two halves");
 	entries(REL, &n, &stamp);
@@ -164,7 +167,7 @@ test_wrap_onto_copy(void)
 	free(lshm);
 	lshm = NULL;
 	SIFT_CHECK(lshm_get() != NULL);
-	write_copying(wrapping_writer);
+	write_copying(REL + 100, wrapping_writer);
 	marked_write(REL + 100);
 	SIFT_CHECKF(stub_hook == NULL, "the second writer came between and the directory was looked at before the first one entered it");
 	entries_whole();
@@ -201,9 +204,11 @@ test_failed_note_frees_flight(void)
 	SIFT_CHECK(lshm_get() != NULL);
 	note_fails = true;
 	SIFT_CHECKF(write_raises(REL + 200), "the note of the evictions fails");
-	for (int i = 0; i < LSHM_FLIGHTS; i++)
-		SIFT_CHECKF(lshm->flight[i].len == 0, "a writer that failed holds flight %d of the ring for ever", i);
-	lshm->head = 0;
+	for (int s = 0; s < lshm->nshards; s++)
+		for (int i = 0; i < LSHM_FLIGHTS; i++)
+			SIFT_CHECKF(lshm->shard[s].flight[i].len == 0, "a writer that failed holds flight %d of shard %d for ever", i, s);
+	for (int s = 0; s < lshm->nshards; s++)
+		lshm->shard[s].head = lshm->shard[s].base;
 	SIFT_CHECK(!write_raises(REL + 201));
 	entries(REL + 201, &n, &stamp);
 	SIFT_CHECKF(n == 1, "the place a failed writer copied into is taken by the next writer (%d entries)", n);
@@ -296,6 +301,57 @@ test_readers_race_wrapping_writers(void)
 	lshm = NULL;
 }
 
+static RelFileNumber ooo_second_rel;
+
+static void
+ooo_second_writer(void)
+{
+	marked_write(ooo_second_rel);
+}
+
+/* Writer A reserves first, pauses while copying; Writer B in the same shard reserves second and publishes first; Writer A finishes second.
+ * Ring order MUST remain strictly monotonic in (gen, off) so eviction never breaks early past an older entry. */
+static void
+test_out_of_order_ring_monotonic(void)
+{
+	RelFileNumber rel_a = REL + 300;
+	uint32		sa;
+
+	pool_bytes = 1 << 20;
+	SIFT_CHECK(lshm_get() != NULL);
+	sa = lshm_shard_idx(lshm, rel_a);
+	ooo_second_rel = rel_a + 1;
+	while (lshm_shard_idx(lshm, ooo_second_rel) != sa)
+		ooo_second_rel++;
+
+	write_copying(rel_a, ooo_second_writer);
+	marked_write(rel_a);
+	SIFT_CHECKF(stub_hook == NULL, "second writer finished while first writer was copying");
+	entries_whole();
+
+	/* Walk shard ring list and confirm strict monotonic (gen, off) ordering */
+	for (int16 cur = lshm->shard[sa].list_head; cur >= 0; cur = lshm->link[cur].next)
+	{
+		int16		nxt = lshm->link[cur].next;
+
+		SIFT_CHECK(!lshm->link[cur].inflight);
+		if (nxt >= 0)
+		{
+			const LshmEnt *e1 = &lshm->dir[cur];
+			const LshmEnt *e2 = &lshm->dir[nxt];
+			uint64		g1 = lshm->link[cur].gen;
+			uint64		g2 = lshm->link[nxt].gen;
+
+			SIFT_CHECKF(g1 < g2 || (g1 == g2 && e1->off < e2->off),
+						"leafshm ring order violated: (%llu,%zu) before (%llu,%zu)",
+						(unsigned long long) g1, (size_t) e1->off,
+						(unsigned long long) g2, (size_t) e2->off);
+		}
+	}
+	free(lshm);
+	lshm = NULL;
+}
+
 int
 main(void)
 {
@@ -307,5 +363,6 @@ main(void)
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_note_frees_flight();
 #endif
+	test_out_of_order_ring_monotonic();
 	return sift_check_summary();
 }

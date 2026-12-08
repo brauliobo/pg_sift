@@ -53,7 +53,8 @@ enum
 	PRIV_FUNCS = 4,
 	PRIV_BOUND = 5,				/* the bounds of the run conditions: pairs of (a Const int8 or an external Param, a Const 1 when the condition is strict), or NIL */
 	PRIV_FRAME = 6,				/* when custom frame: 2 Const INT8OID (start_off, end_off); else NIL */
-	PRIV_QUALS = 7
+	PRIV_QUALS = 7,
+	PRIV_ROLLING = 8
 };
 
 /* How the rows of a partition reach the engine: the parts are sorted by the keys and the order, by the keys only (each partition is sorted), or by neither (the partitions are put together, then sorted) */
@@ -149,6 +150,7 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 	const List *part = list_nth(priv, PRIV_PART), *ord = list_nth(priv, PRIV_ORD);
 	const List *bound = list_nth(priv, PRIV_BOUND);
 	const List *flist = list_nth(priv, PRIV_FRAME);
+	const List *frames = list_nth(priv, PRIV_ROLLING);
 	const int	topk_func = list_nth_int(ints, 3);
 	const int	mode = list_nth_int(ints, 5);
 	const int	fbits = list_nth_int(ints, 7);
@@ -164,7 +166,7 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 		out->win.frame = (SiftWinFrame) {.mode = (fbits >> 1) & 3,.start_kind = (fbits >> 3) & 7,.end_kind = (fbits >> 6) & 7,
 			.exclude = (fbits >> 9) & 3,.start_off = DatumGetInt64(((const Const *) linitial(flist))->constvalue),
 			.end_off = DatumGetInt64(((const Const *) lsecond(flist))->constvalue)};
-	if (sift_agg_winx_wanted(funcs, out->win.has_frame))
+	if (sift_agg_winx_wanted(funcs, out->win.has_frame || frames != NIL))
 		out->winx = palloc0(sizeof(SiftAggWinx));
 	sift_agg_window_alloc(out, list_length(part), list_length(ord), list_length(funcs));
 	if (!add_keys(in, part, out->part_slot, &out->win.n_part, out->part_collid, ps, rg) ||
@@ -184,7 +186,16 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 	ps_order(ints, out);
 	foreach_node(WindowFunc, wf, funcs)
 	{
-		if (!sift_agg_win_func_spec(in, wf, list_nth_int(ints, 4) != 0, out, f++))
+		SiftWinFrameSpec fr = {.range = list_nth_int(ints, 4) != 0};
+
+		if (4 * f + 3 < list_length(frames))
+		{
+			fr.range = list_nth_int(frames, 4 * f) != 0;
+			fr.rows_frame = list_nth_int(frames, 4 * f + 1) != 0;
+			fr.frame_start = list_nth_int(frames, 4 * f + 2);
+			fr.frame_end = list_nth_int(frames, 4 * f + 3);
+		}
+		if (!sift_agg_win_func_spec(in, wf, &fr, out, f++))
 			return false;
 	}
 	out->win.n_funcs = f;
@@ -192,7 +203,7 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 	{
 		const SiftWinFuncKind k = out->win.funcs[topk_func].kind;
 
-		if (bound == NIL || sift_win_needs_frame_buf(&out->win) ||
+		if (bound == NIL || frames != NIL || sift_win_needs_frame_buf(&out->win) ||
 			(k != SWIN_ROW_NUMBER && k != SWIN_RANK && k != SWIN_DENSE_RANK))
 			return false;
 		out->win.topk = (SiftWinTopK) {.active = true,.func = topk_func,.k = (uint64) Max(bound_value(bound, params), 1)};
@@ -215,6 +226,7 @@ typedef struct WinPlan
 	List	   *scan_tlist;
 	List	   *quals;
 	List	   *bound;
+	List	   *frames;
 	int			mode;
 	int			topk_func;
 	int			range;
@@ -281,77 +293,6 @@ int_vars(const List *vars)
 }
 
 static bool
-frame_off_const(const Node *n, int64 *out)
-{
-	const Const *c = (const Const *) n;
-	int64		v;
-
-	if (!IsA(n, Const) || c->constisnull)
-		return false;
-	if (c->consttype == INT8OID)
-		v = DatumGetInt64(c->constvalue);
-	else if (c->consttype == INT4OID)
-		v = DatumGetInt32(c->constvalue);
-	else
-		return false;
-	if (v < 0)
-		return false;
-	*out = v;
-	return true;
-}
-
-static bool
-frame_bound(int o, int unb_p, int cur, int unb_f, int off_p, int off_f, const Node *off_n,
-			SiftWinBoundKind *kind, int64 *off)
-{
-	if (o & unb_p)
-		*kind = SWIN_BND_UNBOUNDED_PRECEDING;
-	else if (o & cur)
-		*kind = SWIN_BND_CURRENT_ROW;
-	else if (o & unb_f)
-		*kind = SWIN_BND_UNBOUNDED_FOLLOWING;
-	else if (o & (off_p | off_f))
-	{
-		*kind = (o & off_p) ? SWIN_BND_OFFSET_PRECEDING : SWIN_BND_OFFSET_FOLLOWING;
-		return frame_off_const(off_n, off);
-	}
-	else
-		return false;
-	return true;
-}
-
-static bool
-frame_ok(const WindowClause *wc, int *range, bool *has_frame, SiftWinFrame *fr)
-{
-	const int	o = wc->frameOptions;
-	const int	excl = FRAMEOPTION_EXCLUDE_CURRENT_ROW | FRAMEOPTION_EXCLUDE_GROUP | FRAMEOPTION_EXCLUDE_TIES;
-	const int	offs = FRAMEOPTION_START_OFFSET_PRECEDING | FRAMEOPTION_START_OFFSET_FOLLOWING |
-					   FRAMEOPTION_END_OFFSET_PRECEDING | FRAMEOPTION_END_OFFSET_FOLLOWING;
-
-	*fr = (SiftWinFrame) {0};
-	*range = (o & FRAMEOPTION_RANGE) != 0;
-	if ((o & (FRAMEOPTION_RANGE | FRAMEOPTION_ROWS)) != 0 && (o & FRAMEOPTION_START_UNBOUNDED_PRECEDING) &&
-		(o & FRAMEOPTION_END_CURRENT_ROW) && !(o & excl) && wc->startOffset == NULL && wc->endOffset == NULL)
-	{
-		*has_frame = false;
-		return true;
-	}
-	if (!(o & (FRAMEOPTION_RANGE | FRAMEOPTION_ROWS | FRAMEOPTION_GROUPS)) ||
-		(*range && ((o & offs) || wc->startOffset != NULL || wc->endOffset != NULL)))
-		return false;
-	*has_frame = true;
-	fr->mode = (o & FRAMEOPTION_ROWS) ? SWIN_FRAME_ROWS : (o & FRAMEOPTION_GROUPS) ? SWIN_FRAME_GROUPS : SWIN_FRAME_RANGE;
-	fr->exclude = (o & FRAMEOPTION_EXCLUDE_CURRENT_ROW) ? SWIN_EXCL_CURRENT_ROW :
-				  (o & FRAMEOPTION_EXCLUDE_GROUP) ? SWIN_EXCL_GROUP :
-				  (o & FRAMEOPTION_EXCLUDE_TIES) ? SWIN_EXCL_TIES : SWIN_EXCL_NONE;
-	return frame_bound(o, FRAMEOPTION_START_UNBOUNDED_PRECEDING, FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
-					   FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_OFFSET_FOLLOWING, wc->startOffset, &fr->start_kind, &fr->start_off) &&
-		   frame_bound(o, FRAMEOPTION_END_UNBOUNDED_PRECEDING, FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
-					   FRAMEOPTION_END_OFFSET_PRECEDING, FRAMEOPTION_END_OFFSET_FOLLOWING, wc->endOffset, &fr->end_kind, &fr->end_off);
-}
-
-/* A count in a run condition: an int4 or int8 constant, or an external parameter of those types (its value is that of the execution) */
-static bool
 count_node(const Node *n, int64 *plan_value)
 {
 	const Const *c = (const Const *) n;
@@ -407,7 +348,7 @@ private_of(const WinPlan *p)
 
 	ints = lappend_int(lappend_int(lappend_int(ints, p->part_mode), p->src->is_table), fbits);
 	ints = list_concat(ints, list_copy(p->ord_flags));
-	return lappend(lappend(lappend(list_make5(ints, p->scan_tlist, p->part, p->ord, p->funcs), p->bound), flist), p->quals);
+	return lappend(lappend(lappend(lappend(list_make5(ints, p->scan_tlist, p->part, p->ord, p->funcs), p->bound), flist), p->quals), p->frames);
 }
 
 const CustomPathMethods sift_agg_window_path_methods = {"Sift Window", sift_agg_window_plan_path, NULL};
@@ -495,17 +436,35 @@ common_shape(PlannerInfo *root)
 		q->setOperations == NULL && q->rowMarks == NIL;
 }
 
-/* the scan tlist of a window: the Vars the node outputs (plain columns of the table) and the functions of the one window; false for anything else */
+static const WindowClause *
+find_wc(const List *wcs, Index winref)
+{
+	foreach_node(WindowClause, wc, (List *) wcs)
+		if (wc->winref == winref)
+			return wc;
+	return NULL;
+}
+
 static bool
-collect_funcs(WinPlan *p, const WindowClause *wc)
+collect_funcs(WinPlan *p, const List *wcs)
 {
 	p->scan_tlist = sift_agg_scan_tlist(p->out->reltarget->exprs, p->rel->relid, T_WindowFunc);
 	foreach_node(TargetEntry, te, p->scan_tlist)
 	{
 		if (IsA(te->expr, WindowFunc))
 		{
-			if (((WindowFunc *) te->expr)->winref != wc->winref)
+			const WindowFunc *wf = (const WindowFunc *) te->expr;
+			const WindowClause *wc = find_wc(wcs, wf->winref);
+			SiftWinFrameSpec fr;
+
+			if (wc == NULL)
 				return false;
+			if (list_length(wcs) > 1)
+			{
+				if (!sift_agg_win_rolling_frame(wc, &fr))
+					return false;
+				p->frames = lappend_int(lappend_int(lappend_int(lappend_int(p->frames, fr.range), fr.rows_frame), fr.frame_start), fr.frame_end);
+			}
 			p->funcs = lappend(p->funcs, te->expr);
 		}
 		else if (((Var *) te->expr)->varattno <= 0)
@@ -553,15 +512,16 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags, bool exact_
  * neither (the rows of a partition are put together first, and the rows leave in no order: a path with no pathkeys, so that PostgreSQL sorts them when the statement wants them sorted).
  */
 static bool
-window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *src, const WindowClause *wc, WinPartMode mode)
+window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *src, const List *wcs, WinPartMode mode)
 {
+	const WindowClause *wc = linitial(wcs);
 	WinPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.src = src,.mode = SWIN_MODE_WINDOW,.part_mode = mode};
 
-	if (!frame_ok(wc, &p.range, &p.has_frame, &p.frame) ||
+	if ((list_length(wcs) == 1 && !sift_agg_win_frame(wc, &p.range, &p.has_frame, &p.frame)) ||
 		(mode == WIN_EXACT ? !(vars_of(&p, wc->partitionClause, false, &p.part) && vars_of(&p, wc->orderClause, false, &p.ord) && int_vars(p.part) && int_vars(p.ord)) :
 		 ((wc->partitionClause == NIL && mode == WIN_REGROUP) || !vars_any(&p, wc->partitionClause, &p.part, NULL, mode == WIN_PARTSORT) || !vars_any(&p, wc->orderClause, &p.ord, &p.ord_flags, false))))
 		return false;
-	return collect_funcs(&p, wc) && run_condition(&p) && window_finish(&p, streamed_pathkeys(root, wc, mode), input_rel->rows);
+	return collect_funcs(&p, wcs) && run_condition(&p) && window_finish(&p, streamed_pathkeys(root, wc, mode), input_rel->rows);
 }
 
 /* a window function of the statement is cut by a condition on it (WHERE rn <= N): the first rows of each group are asked */
@@ -575,30 +535,39 @@ cut_asked(const RelOptInfo *output_rel)
 	return cut;
 }
 
+static bool
+windows_same_order(const List *wcs)
+{
+	const WindowClause *w0 = linitial(wcs);
+
+	foreach_node(WindowClause, wc, (List *) wcs)
+		if (!equal(wc->partitionClause, w0->partitionClause) || !equal(wc->orderClause, w0->orderClause))
+			return false;
+	return true;
+}
+
 static void
 window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
 	const Query *q = root->parse;
-	const WindowClause *wc;
 	SiftAggRelSource *src;
 	int			nsrc;
 
-	if (!q->hasWindowFuncs || q->distinctClause != NIL)
+	if (!q->hasWindowFuncs || q->distinctClause != NIL || q->windowClause == NIL)
 		return;
-	if (list_length(q->windowClause) != 1)
+	if (list_length(q->windowClause) > 1 && !windows_same_order(q->windowClause))
 	{
 		if (cut_asked(output_rel))
 			sift_agg_arm_refused_by("window", AGG_REFUSE_WINDOW_FIRST, "the sub-select has another window function");
 		return;
 	}
-	wc = linitial(q->windowClause);
 	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
 		if (!sift_agg_source_usable(&src[i]))
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
-			if (window_try(root, input_rel, output_rel, &src[i], wc, mode))
+			if (window_try(root, input_rel, output_rel, &src[i], q->windowClause, mode))
 				break;
 	}
 }

@@ -30,7 +30,12 @@ typedef struct SiftPinCache
 
 #define SIFT_PIN_CACHE(arr, release) {(arr), sizeof((arr)[0]), lengthof(arr), (release)}
 
-typedef struct SiftCachePin SiftCachePin;
+typedef struct SiftCachePin
+{
+	MemoryContextCallback cb;
+	void		(*release) (void *arg);
+	void	   *arg;
+} SiftCachePin;
 
 static inline bool
 sift_cache_slot_live(const SiftCacheSlot *s)
@@ -61,6 +66,7 @@ extern SiftCacheSlot *sift_pin_cache_replace(const SiftPinCache *c, bool (*same)
 extern void sift_pin_cache_fill(SiftCacheSlot *s, MemoryContext cx);
 
 extern SiftCachePin *sift_pin_cache_pin(const SiftPinCache *c, SiftCacheSlot *s, MemoryContext reader);
+extern void sift_cache_pin_register(SiftCachePin *pin, MemoryContext reader, void (*release) (void *), void *arg);
 extern void sift_pin_cache_unpin(SiftCachePin *pin);
 
 #endif

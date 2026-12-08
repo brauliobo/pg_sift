@@ -22,7 +22,7 @@ sift_codec_corrupt(const char *what)
 static bool fail_on_read;
 
 static const uint8_t *
-throwing_group_read(sift_cur *c, uint32_t off, uint32_t len)
+throwing_group_read(sift_cur *c, uint64_t off, uint32_t len)
 {
 	if (fail_on_read)
 		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("simulated cancel inside sift_seek_eq")));

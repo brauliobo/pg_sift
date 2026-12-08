@@ -69,12 +69,16 @@ LIB_agg/star/exec = agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/p
 LIB_agg/dictseen  = agg/kern/hash.c
 FX_agg/par/scan   = $(HOST)
 
-TESTS    += agg/ht/core agg/ht/dist agg/ht/spill
-AUTOSTUB += agg/ht/core agg/ht/dist agg/ht/spill
+TESTS    += agg/ht/core agg/ht/dist agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
+AUTOSTUB += agg/ht/core agg/ht/dist agg/ht/spill agg/ht/twolevel agg/order/bsort agg/osa/tdigest
 LIB_agg/ht/core  = agg/ht/ht.c agg/kern/hash.c
 XFLAGS_agg/ht/dist = -Wno-unused-function
 LIB_agg/ht/dist  = agg/kern/hash.c
-LIB_agg/ht/spill = agg/ht/spill.c agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c
+LIB_agg/ht/spill = agg/ht/spill.c agg/ht/rec.c agg/ht/ht.c agg/kern/hash.c agg/order/bsort.c agg/order/bsort_merge.c
+LIB_agg/ht/twolevel = agg/ht/twolevel.c $(LIB_agg/ht/spill)
+LIB_agg/order/bsort = $(POOL_LIB) agg/order/bsort.c agg/order/bsort_merge.c
+FX_agg/order/bsort  = $(HOST)
+LIB_agg/osa/tdigest = agg/osa/tdigest.c
 
 TESTS += core/par/group
 LIB_core/par/group = $(POOL_LIB) $(GROUP_LIB)

@@ -8,12 +8,12 @@
 
 #include "nodes/extensible.h"
 #include "utils/sortsupport.h"
-#include "utils/tuplesort.h"
+#include "varatt.h"
+
+#include "agg/order/bsort.h"
 
 /* a key with more than this share distinct, seen at RANK_SAMPLE*2^k or EOF, is demoted to RK_RAW */
 #define RANK_SAMPLE 4096
-/* ... and one that has read this many rows hands them to the tuplesort: the ranks are kept in memory */
-#define RANK_MAX_ROWS 40000000
 /* the Sort stays above this many keys */
 #define RANK_MAX_KEYS 8
 /* the rows come out in an order that is not the order in memory: the next ones are fetched ahead */
@@ -76,7 +76,7 @@ typedef struct RankExec
 	int			prefix_keys;	/* leading non-RK_RAW keys packed in Phase 1 */
 	uint64		ntie_groups;	/* tie-groups with m > 1 sorted in Phase 2 */
 	bool		done;			/* the rows are sorted */
-	Tuplesortstate *ts;			/* the tuplesort they went to */
+	SiftBlockSort *ts;			/* the tuplesort they went to */
 	const char *why;			/* ... and why */
 	bool		random;			/* backward, mark and restore: the plan needs a sort that can */
 	uint64		current;

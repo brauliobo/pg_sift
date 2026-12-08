@@ -126,6 +126,7 @@ forget_file(Relation rel)
 	sift_f2_forget_file(rel);
 	sift_f2_gcache_forget(&rel->rd_locator);
 	sift_col_delta_foreign_forget(&rel->rd_locator);
+	sift_tbl_vm_recycle_drop_rel(&rel->rd_locator);
 }
 
 void

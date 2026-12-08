@@ -38,6 +38,15 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 	p->ndrop = p->ndead = 0;
 	if (p->old == NULL)
 		return;
+	if ((old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && p->dirty_node != NULL)
+	{
+		bool		any = false;
+
+		for (uint32 i = 0; i < p->old->l1_count; i++)
+			any |= p->dirty_node[i];
+		if (any)
+			memset(p->dirty_node, true, p->old->l1_count);
+	}
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
@@ -71,11 +80,11 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 
 static bool
 join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
-				const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
+				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	const SiftJoinSrc src[2] = {
-		{.meta = job->old,.root = plan->old,.dirty_node = plan->dirty_node,.drop = plan->drop,.ndrop = plan->ndrop},
-		{.meta = fresh,.root = froot}
+		{.meta = job->old,.root = plan->old,.root_ord = o_ord,.dirty_node = plan->dirty_node,.drop = plan->drop,.ndrop = plan->ndrop},
+		{.meta = fresh,.root = froot,.root_ord = UINT32_MAX}
 	};
 
 	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, NULL, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
@@ -586,10 +595,10 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 			pfree(affected);
 			return false;
 		}
-		if (rebuilt_pool.len > 0)
+		if (rebuilt_pool.len > 0 && nextras < 2)
 			extras[nextras++] = sift_scpool_section(&rebuilt_pool);
 	}
-	if (added_grans > 0 && fresh->entity_month.len > 0)
+	if (added_grans > 0 && fresh->entity_month.len > 0 && nextras < 2)
 		extras[nextras++] = fresh->entity_month;
 	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
 	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
@@ -696,6 +705,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
 	bs.slice_base = base;
+	bs.flags |= old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY;
 	if (job->nretired_gens == 0 && job->all_lo == job->all_hi)
 		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	else if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
@@ -816,7 +826,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 			if (same && f == NULL && pl->ndrop == 0)
 				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
 			else
-				(void) join_key_stream(st, job, &fresh, pl, f, wide, ref_fn, &sr);
+				(void) join_key_stream(st, job, &fresh, pl, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr);
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);

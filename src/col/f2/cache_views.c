@@ -1,0 +1,182 @@
+#include "core/host.h"
+
+#include "col/f2/cache_int.h"
+#include "core/cachebudget.h"
+
+/* Another statement may still read the view: it joins card_old, which the last unpin frees */
+static void
+retire_card(SiftPlanSnapshot *s)
+{
+	if (s->card_old == NULL)
+		s->card_old = s->card_cx;
+	else
+		sift_cache_adopt_in(s->card_cx, s->card_old);
+}
+
+bool
+sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash)
+{
+	return snap->card_built && snap->card_schema_hash == schema_hash;
+}
+
+const struct SiftCardStatsView *
+sift_plan_card_get(const SiftPlanSnapshot *snap)
+{
+	return snap->card_view;
+}
+
+void
+sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
+				   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+
+	if (card_cx != NULL)
+		sift_cache_adopt_in(card_cx, s->cx);
+	if (s->card_cx != NULL && s->pins > 1)
+		retire_card(s);
+	else
+		sift_cache_delete_context(s->card_cx);
+	s->card_view = view;
+	s->card_cx = card_cx;
+	s->card_built = true;
+	s->card_schema_hash = schema_hash;
+	s->card_version = s->manifest_version;
+	s->card_live_rows = s->total_rows - Min(s->total_dead, s->total_rows);
+	s->card_nparts = 0;
+	for (int i = 0; i < s->npartitions; i++)
+		s->card_nparts += s->partlists[i].nparts;
+	s->card_nsampled = Min(nsampled, (int) lengthof(s->card_sampled));
+	if (s->card_nsampled > 0)
+		memcpy(s->card_sampled, sampled, s->card_nsampled * sizeof(SiftPlanCardPart));
+	sift_plan_snapshot_account(s);
+}
+
+bool
+sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, SiftScopeBaseBins *base_bins_out)
+{
+	if (snap->scope_maps == NULL)
+		return false;
+	for (int i = 0; i < snap->nscope_maps; i++)
+	{
+		const SiftPlanScopeMap *m = &snap->scope_maps[i];
+
+		if (m->loaded && m->scope_ord == ord && m->meta_gen == meta_gen)
+		{
+			*schema_hash = m->schema_hash;
+			*out = m->maps;
+			if (dims_out != NULL)
+			{
+				dims_out->has_entity_month = m->has_entity_month;
+				dims_out->ndims = m->ndims;
+				memcpy(dims_out->dims, m->dims, sizeof(m->dims));
+				dims_out->nrollups = m->nrollups;
+				memcpy(dims_out->rollups, m->rollups, sizeof(m->rollups));
+			}
+			if (has_base_bins_out != NULL)
+				*has_base_bins_out = m->has_base_bins;
+			if (base_bins_out != NULL)
+				*base_bins_out = m->base_bins;
+			return true;
+		}
+	}
+	return false;
+}
+
+void
+sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims, bool has_base_bins, const SiftScopeBaseBins *base_bins)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+
+	if (s->nscopes <= 0)
+		return;
+	if (s->scope_maps == NULL)
+	{
+		s->scope_maps = MemoryContextAllocZero(s->cx, s->nscopes * sizeof(SiftPlanScopeMap));
+		s->nscope_maps = s->nscopes;
+		sift_plan_snapshot_account(s);
+	}
+	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
+		if (s->scopes[i].scope_ord == ord)
+		{
+			s->scope_maps[i] = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
+			.schema_hash = schema_hash,.maps = *maps,.has_base_bins = has_base_bins};
+			if (base_bins != NULL)
+				s->scope_maps[i].base_bins = *base_bins;
+			if (dims != NULL)
+			{
+				s->scope_maps[i].has_entity_month = dims->has_entity_month;
+				s->scope_maps[i].ndims = dims->ndims;
+				memcpy(s->scope_maps[i].dims, dims->dims, sizeof(dims->dims));
+				s->scope_maps[i].nrollups = dims->nrollups;
+				memcpy(s->scope_maps[i].rollups, dims->rollups, sizeof(dims->rollups));
+			}
+			return;
+		}
+}
+
+bool
+sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+					 int nphys, int *ncubes, const SiftPreaggCubeDesc **cubes, const int16 **phys,
+					 uint64 *cov_loaded, const double **cov)
+{
+	const SiftPlanPreagg *pa = snap->preagg;
+
+	if (pa == NULL || pa->part_gen != part_gen || pa->header_blk != header_blk || pa->schema_hash != schema_hash ||
+		(pa->phys != NULL && pa->nphys != nphys))
+		return false;
+	*ncubes = pa->ncubes;
+	*cubes = pa->cube;
+	*phys = pa->phys;
+	*cov_loaded = pa->cov_loaded;
+	*cov = pa->cov;
+	return true;
+}
+
+void
+sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+					 int ncubes, const SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
+					 uint64 cov_loaded, const double *cov)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+	SiftPlanPreagg *old = s->preagg;
+	SiftPlanPreagg *pa;
+
+	pa = MemoryContextAllocZero(s->cx, sizeof(*pa));
+	pa->part_gen = part_gen;
+	pa->header_blk = header_blk;
+	pa->schema_hash = schema_hash;
+	pa->ncubes = Min(ncubes, SIFT_PREAGG_MAX_CUBES);
+	pa->cov_loaded = cov_loaded;
+	if (pa->ncubes > 0 && cubes != NULL)
+		memcpy(pa->cube, cubes, (Size) pa->ncubes * sizeof(*cubes));
+	if (cov != NULL)
+		memcpy(pa->cov, cov, sizeof(pa->cov));
+	if (phys != NULL && nphys > 0)
+	{
+		pa->nphys = nphys;
+		pa->phys = MemoryContextAlloc(s->cx, (Size) nphys * sizeof(int16));
+		memcpy(pa->phys, phys, (Size) nphys * sizeof(int16));
+	}
+	s->preagg = pa;
+	if (old != NULL)
+	{
+		if (old->phys != NULL)
+			pfree(old->phys);
+		pfree(old);
+	}
+	sift_plan_snapshot_account(s);
+}
+
+void
+sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash, int cube, double cov)
+{
+	SiftPlanPreagg *pa = snap->preagg;
+
+	if (pa != NULL && pa->part_gen == part_gen && pa->header_blk == header_blk && pa->schema_hash == schema_hash &&
+		cube >= 0 && cube < pa->ncubes)
+	{
+		pa->cov[cube] = cov;
+		pa->cov_loaded |= UINT64_C(1) << cube;
+	}
+}

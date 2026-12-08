@@ -180,6 +180,7 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	shared->common = (SiftParCommon) {InvalidOid, RelationGetRelid(index), false};
 	shared->nparticipants = nworkers + 1;
 	shared->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+	shared->f21 = sift_wt_bm25_f21(wt);
 	ConditionVariableInit(&shared->ranges.cv);
 	SharedFileSetInit(&shared->fileset, ldr->pcxt->seg);
 	SpinLockInit(&shared->mutex);

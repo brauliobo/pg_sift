@@ -51,6 +51,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
 #define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
 #define SIFT_SMETA_LIST_MEAS	(1U << 20)
+#define SIFT_SMETA_L1_MEAS_ONLY		(1U << 21)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -265,6 +266,8 @@ typedef struct SiftScopeCubeAcc
 	SiftScopeDSet *dset[SIFT_SCOPE_DSETS_CAP];
 } SiftScopeCubeAcc;
 
+extern void sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
+
 /* part-local dictionary code -> canonical code, for the dims that are dictionary-coded text (NULL entry: the key is a value) */
 typedef struct SiftScopeDictMap
 {
@@ -431,6 +434,7 @@ extern void sift_sday_init(SiftScopeDayTable *t);
 extern void sift_sday_free(SiftScopeDayTable *t);
 extern void sift_sday_clear(SiftScopeDayTable *t);
 extern void sift_sday_sort(const SiftScopeDayTable *t);
+extern void sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out);
 extern void sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
 extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDayTable *src, const SiftScopeDictMap *map);
@@ -734,7 +738,6 @@ typedef enum SiftScopeGone { SIFT_GONE_NONE, SIFT_GONE_ROWS, SIFT_GONE_MANY, SIF
 typedef struct SiftScopeSpan { bool all; bool hi_open; int64 lo; int64 hi; } SiftScopeSpan;
 #define SIFT_SPAN_ALL	((SiftScopeSpan) {.all = true})
 static inline SiftScopeSpan sift_scope_span_month(int32 month) { return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_first(month),.hi = sift_scope_month_end(month),.hi_open = month >= sift_scope_month_of(PG_INT64_MAX)}; }
-static inline bool sift_scope_ends_by(int64 end, int64 hi) { return end < PG_INT64_MAX && end <= hi; }
 static inline bool sift_scope_span_empty(SiftScopeSpan s) { return !s.all && !s.hi_open && s.lo >= s.hi; }
 
 /* The smallest span that holds a and b */

@@ -10,6 +10,7 @@
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/tableam.h"
+#include "access/transam.h"
 #include "access/visibilitymap.h"
 #include "access/xact.h"
 #include "executor/tuptable.h"
@@ -38,6 +39,13 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, Ful
 	SiftVisClass c = sift_vis_part_class(d, false, xmin);
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
 	.heap_host = h->heap != NULL,.sort_kind = kind == SIFT_PROJ_SORT,.has_envelope = d->tid_max != 0};
+
+	if (!in.inserts_settled && !in.heap_host && kind == SIFT_PROJ_AGG && !in.has_dv &&
+		FullTransactionIdIsValid(xmin) && FullTransactionIdIsValid(d->max_xid) &&
+		FullTransactionIdEquals(d->min_xid, d->max_xid) &&
+		FullTransactionIdPrecedes(d->max_xid, xmin) &&
+		TransactionIdDidCommit(XidFromFullTransactionId(d->max_xid)))
+		in.inserts_settled = true;
 
 	if (in.inserts_settled && in.heap_host && !in.sort_kind && in.has_envelope)
 	{

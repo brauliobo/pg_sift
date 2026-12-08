@@ -64,6 +64,7 @@ typedef struct SiftAggPipe
 	const struct SiftAggFound *found[SIFT_STAR_MAX_DIMS];	/* a dimension the found flag answers (agg/join/found.h): the fact rows are kept by the flag in found_slot, no table is probed */
 	int			found_slot[SIFT_STAR_MAX_DIMS];
 	uint32		nparts[SIFT_STAR_MAX_DIMS];	/* a dimension too big for the memory of a join is read in this many parts of its keys, one after the other */
+	uint32		held;
 	uint32		part[SIFT_STAR_MAX_DIMS];	/* the part of the key the current pass joins */
 	int			fslot[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];	/* the slots of the fact keys of each dimension */
 	SiftAggKeyExpr *kexpr[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];	/* the keys that are expressions (NULL: the slot of fslot) */
@@ -80,7 +81,6 @@ typedef struct SiftAggPipe
 	int16	   *typlen;			/* [nslots]: of a payload slot of SVEC_DATUM, its type's length and passing */
 	bool	   *typbyval;
 	SiftAggResid *resid;			/* the conditions of the join no key says, run on the pairs that went through every dimension (NULL: none) */
-	uint32		held;			/* the dimensions (bit d) whose rows no fact row matched a later pass sends: sift_agg_pipe_finish keeps them */
 	int			rslot[SIFT_AGG_RESID_COLS];	/* the slot of each of their columns */
 	int			resid_below[SIFT_STAR_MAX_DIMS];	/* of dimension d, the first of them, which read no dimension from d on: PostgreSQL tests them below its join (none beside a RIGHT or FULL join) */
 	int		   *key_slot;		/* [nkeys] */

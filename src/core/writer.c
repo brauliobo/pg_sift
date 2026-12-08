@@ -22,6 +22,7 @@
 #include "core/f1/dirchain/dirchain.h"
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
+#include "core/meta_peek.h"
 #include "core/visibility/visibility.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
@@ -64,6 +65,16 @@ Relation
 sift_wt_index(const SiftWriteTarget *wt)
 {
 	return wt->index;
+}
+
+bool
+sift_wt_bm25_f21(const SiftWriteTarget *wt)
+{
+	if (wt == NULL)
+		return false;
+	if (wt->have_meta)
+		return (wt->meta.flags & SIFT_META_BM25_64BIT) != 0;
+	return wt->index != NULL && sift_store_meta_has_flag(wt->index, SIFT_META_BM25_64BIT);
 }
 
 SiftWriteTarget *
@@ -150,7 +161,15 @@ extents_subtract(SiftWriteTarget *wt, SiftExtent *a, int *na, SiftExtent *b, int
 void
 sift_store_init_meta(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)
 {
-	sift_store_init_meta_ex(wt, (float4) opts->k1, (float4) opts->b, analyzer_hash, SIFT_META_LONG_WORDS);
+	uint32		flags = SIFT_META_LONG_WORDS;
+
+#ifdef SIFT_TESTING
+	if (sift_format_version >= SIFT_F2_FMT_2_1 && sift_test_segfmt == 0 && !sift_test_create_format1)
+#else
+	if (sift_format_version >= SIFT_F2_FMT_2_1)
+#endif
+		flags |= SIFT_META_BM25_64BIT;
+	sift_store_init_meta_ex(wt, (float4) opts->k1, (float4) opts->b, analyzer_hash, flags);
 	strlcpy(wt->meta.analyzer_config, analyzer_config, sizeof(wt->meta.analyzer_config));
 	if (analyzer_config[0])
 		wt->meta.format_minor = SIFT_FORMAT_MINOR_CONFIG;

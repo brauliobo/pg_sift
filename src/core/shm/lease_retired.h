@@ -7,9 +7,17 @@
 #include "storage/lwlock.h"
 
 #include "core/shm/lease.h"
+#ifndef SIFT_S49_STANDALONE
+#include "core/shm/dhash.h"
+#endif
 
 #define SIFT_RETIRED_SLOTS		1024
+#define SIFT_RETIRED_SHARDS		16
+#define SIFT_RETIRED_PER_SHARD	(SIFT_RETIRED_SLOTS / SIFT_RETIRED_SHARDS)
 #define SIFT_RETIRED_PROBES		32
+
+StaticAssertDecl(SIFT_RETIRED_SLOTS == SIFT_RETIRED_SHARDS * SIFT_RETIRED_PER_SHARD,
+				 "retired slots divide evenly into shards");
 
 typedef struct SiftRetiredPool
 {
@@ -19,11 +27,20 @@ typedef struct SiftRetiredPool
 	BlockNumber pages[SIFT_LEASE_PAGES];
 } SiftRetiredPool;
 
-typedef struct SiftRetiredPools
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRetiredShard
 {
 	LWLock		lock;
-	pg_atomic_uint32 count;
 	uint32		seq;
+} SiftRetiredShard;
+
+typedef struct SiftRetiredPools
+{
+	SiftRetiredShard shard[SIFT_RETIRED_SHARDS];
+	pg_atomic_uint32 count;
+	pg_atomic_uint32 overflow_count;
+#ifndef SIFT_S49_STANDALONE
+	SiftShmDHashCtrl overflow;
+#endif
 	SiftRetiredPool slot[SIFT_RETIRED_SLOTS];
 } SiftRetiredPools;
 

@@ -7,6 +7,9 @@
 #include "core/cmp.h"
 #include "core/varint.h"
 #include "bm25/runs/int.h"
+#ifdef SIFT_HAVE_LZ4
+#include <lz4.h>
+#endif
 
 /* Read buffer of each of nruns readers: what half the budget leaves after their file buffers, at most IO_BUF */
 static int
@@ -16,36 +19,138 @@ reader_buf(Size budget, int nruns)
 }
 
 void
+io_init_write(RunIO *io, BufFile *file, bool compress)
+{
+	memset(io, 0, sizeof(*io));
+	io->file = file;
+	io->buf = palloc(IO_BUF);
+#ifdef SIFT_HAVE_LZ4
+	if (compress)
+	{
+		uint32		magic = RUN_LZ4_MAGIC;
+
+		io->lz4 = true;
+		io->cbuf = palloc(LZ4_compressBound(IO_BUF));
+		BufFileWrite(io->file, &magic, sizeof(magic));
+		io->phys_off = sizeof(magic);
+	}
+#else
+	(void) compress;
+#endif
+}
+
+void
 io_flush(RunIO *io)
 {
+	if (io->len == 0)
+		return;
+#ifdef SIFT_HAVE_LZ4
+	if (io->lz4)
+	{
+		uint32		hdr[2];
+		int			clen = LZ4_compress_default((const char *) io->buf, (char *) io->cbuf,
+												  io->len, LZ4_compressBound(IO_BUF));
+
+		hdr[0] = (uint32) io->len;
+		if (clen > 0 && clen < io->len)
+		{
+			hdr[1] = (uint32) clen;
+			BufFileWrite(io->file, hdr, sizeof(hdr));
+			BufFileWrite(io->file, io->cbuf, clen);
+			io->phys_off += sizeof(hdr) + (uint64) clen;
+		}
+		else
+		{
+			hdr[1] = 0;			/* stored uncompressed */
+			BufFileWrite(io->file, hdr, sizeof(hdr));
+			BufFileWrite(io->file, io->buf, io->len);
+			io->phys_off += sizeof(hdr) + (uint64) io->len;
+		}
+		io->off += io->len;
+		io->len = 0;
+		return;
+	}
+#endif
 	BufFileWrite(io->file, io->buf, io->len);
 	io->off += io->len;
+	io->phys_off += io->len;
 	io->len = 0;
+}
+
+void
+io_seek_phys(RunIO *io, uint64 phys_off)
+{
+	SIFT_INVARIANT(BufFileSeek(io->file, 0, (off_t) phys_off, SEEK_SET) == 0, "sift: could not seek in a build run");
+	io->pos = io->len = 0;
+	io->phys_off = phys_off;
+}
+
+uint8
+io_refill(RunIO *io)
+{
+#ifdef SIFT_HAVE_LZ4
+	if (io->lz4)
+	{
+		uint32		hdr[2];
+		size_t		got = BufFileRead(io->file, hdr, sizeof(hdr));
+
+		SIFT_INVARIANT(got == sizeof(hdr) && hdr[0] > 0 && hdr[0] <= IO_BUF,
+					   "sift: unexpected end or corrupt chunk in compressed build run");
+		if (hdr[1] == 0)
+		{
+			BufFileReadExact(io->file, io->buf, hdr[0]);
+			io->phys_off += sizeof(hdr) + hdr[0];
+		}
+		else
+		{
+			int			dec;
+
+			SIFT_INVARIANT(hdr[1] <= (uint32) LZ4_compressBound(IO_BUF), "sift: corrupt compressed build run chunk");
+			BufFileReadExact(io->file, io->cbuf, hdr[1]);
+			dec = LZ4_decompress_safe((const char *) io->cbuf, (char *) io->buf, (int) hdr[1], (int) hdr[0]);
+			SIFT_INVARIANT(dec == (int) hdr[0], "sift: LZ4 decompression failed in build run");
+			io->phys_off += sizeof(hdr) + hdr[1];
+		}
+		io->len = (int) hdr[0];
+		io->pos = 1;
+		return io->buf[0];
+	}
+#endif
+	io->len = BufFileRead(io->file, io->buf, io->cap);
+	io->pos = 0;
+	SIFT_INVARIANT(io->len != 0, "sift: unexpected end of a build run");
+	return io->buf[io->pos++];
 }
 
 /*
  * A run ends with a varint 0 (no more terms), then the samples of its terms: varint number of samples, varint offset of the 0, and
- * for each sample varint length, the term, varint offset of its record. A sample is taken at the first term and once SAMPLE_BYTES of the run
- * passed since the last one: a reader that wants the terms from one on (a range of a parallel build) starts at the last sample before it.
+ * for each sample varint length, the term, varint offset of its record (plus logical offset when compressed). A sample is taken at the
+ * first term and once SAMPLE_BYTES of the run passed since the last one.
  */
 #define SAMPLE_BYTES	TEST_KNOB(sift_test_range_bytes, 65536)
 
 void
 run_sample(RunIO *io, const char *term, int len)
 {
-	uint64		at = io_tell(io);
+	uint64		at = io_tell(io),
+				phys;
 	uint8	   *p;
 
 	if (io->nsmp > 0 && at - io->smp_at < SAMPLE_BYTES)
 		return;
-	if (io->smp_len + len + 2 * 10 > io->smp_cap)
+	if (io->lz4)
+		io_flush(io);
+	phys = io->lz4 ? io->phys_off : at;
+	if (io->smp_len + len + 3 * 10 > io->smp_cap)
 	{
 		io->smp_cap = Max(4096, io->smp_cap * 2);
 		SIFT_REGROW(io->smp, io->smp_cap);
 	}
 	p = sift_put_varint(io->smp + io->smp_len, len);
 	memcpy(p, term, len);
-	p = sift_put_varint(p + len, at);
+	p = sift_put_varint(p + len, phys);
+	if (io->lz4)
+		p = sift_put_varint(p, at);
 	io->smp_len = p - io->smp;
 	io->smp_at = at;
 	io->nsmp++;
@@ -58,7 +163,9 @@ run_finish(SiftRun *run, RunIO *io)
 	uint64		end = io_tell(io);
 
 	io_varint(io, 0);
-	run->trailer = io_tell(io);
+	if (io->lz4)
+		io_flush(io);
+	run->trailer = io->lz4 ? io->phys_off : io_tell(io);
 	io_varint(io, io->nsmp);
 	io_varint(io, end);
 	if (io->smp_len > 0)
@@ -224,9 +331,31 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 	{
 		rd[i].idx = i;
 		rd[i].io.file = runs_run_open(runs[i]);
+		SIFT_INVARIANT(BufFileSeek(rd[i].io.file, 0, 0, SEEK_SET) == 0, "sift: could not rewind a build run");
+#ifdef SIFT_HAVE_LZ4
+		{
+			uint32		magic = 0;
+			size_t		got = BufFileRead(rd[i].io.file, &magic, sizeof(magic));
+
+			if (got == sizeof(magic) && magic == RUN_LZ4_MAGIC)
+			{
+				rd[i].io.lz4 = true;
+				rd[i].io.cap = IO_BUF;
+				rd[i].io.buf = palloc(IO_BUF);
+				rd[i].io.cbuf = palloc(LZ4_compressBound(IO_BUF));
+				rd[i].io.phys_off = sizeof(magic);
+			}
+			else
+			{
+				SIFT_INVARIANT(BufFileSeek(rd[i].io.file, 0, 0, SEEK_SET) == 0, "sift: could not rewind a build run");
+				rd[i].io.cap = reader_buf(budget, nruns);
+				rd[i].io.buf = palloc(rd[i].io.cap);
+			}
+		}
+#else
 		rd[i].io.cap = reader_buf(budget, nruns);
 		rd[i].io.buf = palloc(rd[i].io.cap);
-		SIFT_INVARIANT(BufFileSeek(rd[i].io.file, 0, 0, SEEK_SET) == 0, "sift: could not rewind a build run");
+#endif
 		rd[i].dleft = io_get_varint(&rd[i].io);
 		rd[i].haspos = io_get_varint(&rd[i].io);
 		rd[i].nf = io_get_varint(&rd[i].io);

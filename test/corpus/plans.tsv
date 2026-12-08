@@ -214,13 +214,13 @@ c2_cal_quarter_kind	Sift Aggregate	single:t
 c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	Sift Aggregate	single:t
 c2_cohort_first_month	Sift Aggregate	single:t,two_level:f:two_arms
-c2_retention_cohort_activity	Sift Aggregate,Sift Sort	single:t,two_level:f:two_arms
-c2_returning_two_months	~	cost-borderline across majors
+c2_retention_cohort_activity	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
+c2_returning_two_months	Sift Aggregate,Sift Sort	single:t
 c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
 c2_union_arms_filters	Sift Aggregate	single:t
-c2_union_all_sources_daily	Sift Aggregate	single:t,two_level:f:two_arms
+c2_union_all_sources_daily	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c2_cte_twice_selfjoin	Sift Aggregate	single:t
 c2_cte_two_levels	Sift Aggregate	single:t,two_level:f:two_arms
 c2_scalar_total_in_select	Sift Aggregate	single:t

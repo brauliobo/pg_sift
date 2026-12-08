@@ -117,6 +117,8 @@ sift_shm_backoff(int tries)
 #include "storage/procnumber.h"
 #include "utils/wait_event.h"
 
+#include "core/shm/budget.h"
+
 typedef LWLock SiftShmLock;
 
 #define SIFT_SHM_BACKEND_LOCAL	static
@@ -203,7 +205,7 @@ sift_shm_check_interrupts(void)
 static inline void
 sift_shm_before_exit(void (*fn) (int code, Datum arg))
 {
-	before_shmem_exit(fn, (Datum) 0);
+	sift_shm_register_before_exit(fn, (Datum) 0);
 }
 
 /* ResetLatch above may have swallowed a wake-up meant for the interrupt handlers: hand it back */

@@ -18,6 +18,8 @@
 #include "agg/plan/int.h"
 #include "agg/source_rel.h"
 #include "col/scope/scope.h"
+#include "agg/plan_id.h"
+#include "agg/settings.h"
 #include "core/compat.h"
 
 Cost
@@ -232,6 +234,25 @@ dim_price(const PlannerInfo *root, const Path *child, bool keyed, Index fact_rel
 	}
 	if ((fact_relid != 0 && rel->relid == fact_relid) || (fact != NULL && rel->relid == fact->relid))
 		return child->total_cost;
+	if (IsA(child, CustomPath))
+	{
+		const CustomPath *cp = (const CustomPath *) child;
+		const Cost	own = sift_is_agg_path(cp) ? sift_agg_unforced(child->total_cost) : child->total_cost;
+
+		if (cp->custom_paths != NIL)
+		{
+			Cost		sum = 0,
+						raw = 0;
+
+			foreach_ptr(Path, p, cp->custom_paths)
+			{
+				sum += dim_price(root, p, keyed, fact_relid, fact);
+				raw += p->total_cost;
+			}
+			return sum + Max(own - raw, 0.0);
+		}
+		return own;
+	}
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
 	if (ip != NULL && whole_index_only(ip))

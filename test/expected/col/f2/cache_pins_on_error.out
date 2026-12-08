@@ -105,7 +105,7 @@ SELECT count(*) AS rows FROM sh;
    51
 (1 row)
 
--- Reloads of the plan snapshot of 202 partitions that fail while they read: the snapshot is no larger after the next reload than after the last good one
+-- Failed reloads of a 202-partition plan snapshot leave its cache no larger before the next successful reload
 CREATE TABLE pc (v int);
 CREATE INDEX pc_idx ON pc USING sift_store_test (v);
 SELECT sift._test_f2_init('pc_idx');
@@ -170,16 +170,16 @@ SET sift.test_dsm_fail = 'part_list_install';
 SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
 ERROR:  sift test: the list of a partition cannot be put in the area (part_list_install)
 RESET sift.test_dsm_fail;
+SELECT cache_total <= :before_reloads AS nothing_left_behind FROM sift._test_col_dict_cache();
+ nothing_left_behind 
+---------------------
+ t
+(1 row)
+
 SELECT partitions, parts FROM sift._test_f2_plan_snapshot('pc_idx');
  partitions | parts 
 ------------+-------
         202 |     4
-(1 row)
-
-SELECT cache_total - :before_reloads < 16384 AS nothing_left_behind FROM sift._test_col_dict_cache();
- nothing_left_behind 
----------------------
- t
 (1 row)
 
 -- Index fetches from 80 partitions in one statement: the backend keeps the indexes of 64 of them

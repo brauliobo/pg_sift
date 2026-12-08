@@ -86,6 +86,8 @@ BEGIN
 	IF tight_mem THEN
 		SET LOCAL work_mem = '64kB';
 		SET LOCAL hash_mem_multiplier = 1;
+		SET LOCAL enable_hashjoin = on;
+		SET LOCAL sift.agg_force = on;
 	END IF;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF l ~ ('Custom Scan \(' || want_provider || '\)') THEN
@@ -108,6 +110,7 @@ BEGIN
 	IF tight_mem THEN
 		RESET work_mem;
 		RESET hash_mem_multiplier;
+		RESET sift.agg_force;
 	END IF;
 	RESET enable_material;
 	RESET enable_mergejoin;

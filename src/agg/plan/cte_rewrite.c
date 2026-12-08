@@ -12,6 +12,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
+#include "agg/plan/mark_join.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
 #include "agg/safety.h"
@@ -68,6 +69,12 @@ query_features(Node *node, uint8 *features)
 	return expression_tree_walker(node, query_features, features);
 }
 
+static bool
+mark_joins(Query *q)
+{
+	return sift_agg_mark_join_unnest(q, true);
+}
+
 CteRewrites
 sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 {
@@ -84,6 +91,7 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 		{sift_agg_inline_mappings, PRICED, LATERAL | SUBQUERY | LEFT_JOIN},
 		{sift_agg_place_dimension_unnests, PRICED, LATERAL | LEFT_JOIN},
 		{sift_agg_flat_decorrelate, PRICED, 0},
+		{mark_joins, PRICED, SUBLINK},
 		{sift_agg_exists_lookup_rewrite, PRICED, SUBLINK},
 		{sift_agg_invert_parents, PRICED, SUBLINK},
 		{sift_agg_left_join_partials, PRICED, LEFT_JOIN},

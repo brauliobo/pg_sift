@@ -749,7 +749,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.ord = p->sc->ord,
 			.meta_gen = p->pair_gen,
 			.excl_key = excl_key,
-			.need = p->need
+			.need = decode_need
 		};
 		if ((cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin, &pin)) != NULL)
 		{
@@ -832,7 +832,7 @@ ensure_live_sig(SiftF2ScopeParts *p)
 }
 
 bool
-sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, SiftScopeCubeAcc *out, bool *have)
+sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, SiftScopeCubeAcc *out, bool *have)
 {
 	SiftLiveCubeKey key;
 	bool		is_empty = false;
@@ -848,6 +848,7 @@ sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, boo
 		.ord = p->sc->ord,
 		.excl_leaf = p->excl_leaf,
 		.unfiltered_excl = unfiltered_excl,
+		.distinct = distinct,
 		.scope_key = scope_key,
 		.month_id = month,
 		.need = p->need
@@ -859,7 +860,7 @@ sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, boo
 }
 
 void
-sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, const SiftScopeCubeAcc *cube)
+sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, const SiftScopeCubeAcc *cube)
 {
 	SiftLiveCubeKey key;
 
@@ -874,6 +875,7 @@ sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool
 		.ord = p->sc->ord,
 		.excl_leaf = p->excl_leaf,
 		.unfiltered_excl = unfiltered_excl,
+		.distinct = distinct,
 		.scope_key = scope_key,
 		.month_id = month,
 		.need = p->need

@@ -53,6 +53,8 @@ struct SiftGranuleView;
 /* Writes the wide values the rows hold raw into extents and turns their cells into references; called when a stage is written, before its parts */
 extern void sift_tbl_blob_spill_rows(Relation rel, SiftRowBuf *rb);
 
+/* Releases any wide blob extents already spilled into rb when the stage write fails before manifest commit */
+
 /* The raw value of a stored reference as a datum of the type, in dst_cx */
 extern Datum sift_tbl_blob_read(Relation rel, const char *ref_bytes, uint32 ref_len, Oid typid, int16 typlen, MemoryContext dst_cx);
 

@@ -210,18 +210,13 @@ sift_matcher_match(const SiftTermMatcher *m, const char *term, int len)
 }
 
 void
-sift_dict_scan_skipping(SiftDict *dict, const char *lo, int lolen, const char *hi, int hilen,
-						SiftDictSkip skip, SiftDictVisit visit, void *arg)
+sift_dict_scan_matcher(SiftDict *dict, SiftTermMatcher *matcher, SiftDictVisit visit, void *arg)
 {
 	static const char *const terms[4] = {"t0", "t1", "t2", "t3"};
 	SiftTermInfo info = {.df = 10, .ldf = 10, .max_bound = 1};
 
 	(void) dict;
-	(void) lo;
-	(void) lolen;
-	(void) hi;
-	(void) hilen;
-	(void) skip;
+	(void) matcher;
 	for (int i = 0; i < 4; i++)
 		if (!visit(arg, terms[i], 2, &info))
 			break;

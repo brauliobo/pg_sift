@@ -20,15 +20,17 @@
 #include "core/dispatch.h"
 #include "core/host.h"
 #include "core/memtrack.h"
+#include "core/shm/budget.h"
 
 #define CACHE_BLOCK_MAX				(64 * 1024)
 #define CACHE_TRIM_BYTES			((Size) 256 * 1024)
 #define CACHE_IDLE_TRIM_FREE_BYTES	((Size) 2 * 1024 * 1024)
 #define CACHE_MAX_CONTAINERS		(SIFT_CACHE_MAX_KINDS + 16)
-#define CACHE_AUTO_MIN_KB			256
 #define CACHE_UNSEEN_SYNC_COMMITS	256
+#define CACHE_SHM_REPORT_STEP		((Size) 64 * 1024)
 
-int			sift_backend_cache_kb = 32 * 1024;
+/* Shrunk to 4 MB per-backend L1 handle table; hot columnar data/dicts/manifests live in unified SHM cache. */
+int			sift_backend_cache_kb = 4 * 1024;
 
 #ifdef SIFT_TESTING
 bool		sift_cache_stress;
@@ -83,6 +85,7 @@ static Size reclaimed,
 			total_bytes,
 			unseen_room;
 static uint32 unseen_commits;
+static Size reported_shm_bytes;
 static MemoryContextCallback charged_cb;
 
 static void resolve_pending_resets_slow(void);
@@ -504,77 +507,27 @@ cache_reconcile(void)
 	unseen_room = unseen_commits = 0;
 }
 
-#ifdef __linux__
-static uint64
-read_cgroup_mem_limit(const char *path)
-{
-	FILE	   *f = fopen(path, "r");
-	char		buf[64],
-			   *end = NULL;
-	unsigned long long v;
-
-	if (f == NULL)
-		return 0;
-	if (fgets(buf, sizeof(buf), f) == NULL || strncmp(buf, "max", 3) == 0)
-	{
-		fclose(f);
-		return 0;
-	}
-	fclose(f);
-	v = strtoull(buf, &end, 10);
-	return (end != buf && v >= (16ULL << 20)) ? (uint64) v : 0;
-}
-#endif
-
-static uint64
-host_ram_bytes(void)
-{
-	static uint64 cached_ram;
-	static bool probed;
-
-	if (!probed)
-	{
-		long		pages = sysconf(_SC_PHYS_PAGES),
-					psize = sysconf(_SC_PAGE_SIZE);
-		uint64		ram = (pages > 0 && psize > 0) ? (uint64) pages * (uint64) psize : 0;
-
-#ifdef __linux__
-		uint64		cg = read_cgroup_mem_limit("/sys/fs/cgroup/memory.max");
-
-		if (cg == 0)
-			cg = read_cgroup_mem_limit("/sys/fs/cgroup/memory/memory.limit_in_bytes");
-		if (cg > 0 && (ram == 0 || cg < ram))
-			ram = cg;
-#endif
-		cached_ram = ram;
-		probed = true;
-	}
-	return cached_ram;
-}
-
-int
-sift_cache_auto_cap_kb(int default_kb, uint64 ram_bytes, int max_conns)
-{
-	uint64		per_conn_kb;
-
-	if (default_kb <= 0 || ram_bytes == 0 || max_conns <= 0)
-		return default_kb;
-	per_conn_kb = (ram_bytes / 4) / (uint64) max_conns / 1024;
-	if (per_conn_kb >= (uint64) default_kb)
-		return default_kb;
-	return (int) Max(per_conn_kb, (uint64) Min(default_kb, CACHE_AUTO_MIN_KB));
-}
-
 static Size
 effective_limit_bytes(int configured_kb)
 {
 	int			kb = (!backend_cache_explicit && configured_kb > 0)
-		? sift_cache_auto_cap_kb(configured_kb, host_ram_bytes(), MaxConnections) : configured_kb;
+		? sift_cache_auto_cap_kb(configured_kb, sift_cache_host_ram_bytes(), MaxConnections) : configured_kb;
 
 	return (Size) kb * 1024;
 }
 
 Size sift_cache_limit_bytes(void) { return effective_limit_bytes(sift_backend_cache_kb); }
+
+static void
+sync_cluster_memory(Size now)
+{
+	if (sift_max_server_memory_usage == 0)
+		return;
+	if (now >= reported_shm_bytes + CACHE_SHM_REPORT_STEP)
+		sift_shm_backend_cache_note((int64) (now - reported_shm_bytes)), reported_shm_bytes = now;
+	else if (reported_shm_bytes >= now + CACHE_SHM_REPORT_STEP)
+		sift_shm_backend_cache_note(-((int64) (reported_shm_bytes - now))), reported_shm_bytes = now;
+}
 
 MemoryContext
 sift_cache_root_context(void)
@@ -590,11 +543,10 @@ sift_cache_root_context(void)
 }
 
 /* MEM[MEM-CORE-12]: cachebudget child ctx factory (1 KB init / 256 KB max; small sizes) */
-MemoryContext
-sift_cache_create_context_in(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX);
-}
+MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name) { return AllocSetContextCreateInternal(parent, name, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX); }
+#ifndef SIFT_TEST_CHECK_H
+MemoryContext sift_shm_create_context(const char *name) { return AllocSetContextCreateInternal(TopMemoryContext, name, ALLOCSET_SMALL_SIZES); }
+#endif
 
 MemoryContext
 sift_cache_create_context(const char *name)
@@ -749,19 +701,32 @@ sift_cache_charge(MemoryContext cx)
 }
 
 Size sift_cache_total_bytes(void) { (void) cache_sync_fast(); return total_bytes; }
+bool sift_cache_budget_explicit(void) { return backend_cache_explicit; }
 
 void
 sift_cache_delete_context(MemoryContext cx)
 {
 	bool		was_evicting = evicting;
 	MemoryContext prev_deleting = deleting_cx;
-	TrackedEntry *ate = NULL;
+	TrackedEntry *ate = NULL,
+			   *te;
+	CacheContainer *c,
+			   *pc;
 
 	if (cx == NULL)
 		return;
 	RESOLVE_RESETS();
-	if (in_budget(cx) && find_container_raw(cx) == NULL && find_tracked_entry(cx) == NULL)
+	c = find_container_raw(cx);
+	te = c == NULL ? find_tracked_entry(cx) : NULL;
+	if (in_budget(cx) && c == NULL && te == NULL)
 		ate = ancestor_tracked_entry(cx->parent);
+	if (te != NULL && te->owner != NULL && te->owner->cx != NULL && te->owner->last_head == cx)
+		te->owner->last_head = (cx->parent == te->owner->cx) ? cx->nextchild : NULL;
+	else if (c != NULL && c->cx != cache_root && (pc = find_container_raw(cx->parent)) != NULL && pc->last_head == cx)
+		pc->last_head = cx->nextchild;
+	/* Unlink before deleting so nested evictions during reset callbacks never see a dying child or re-track it. */
+	if (cx != cache_root && cx->parent != NULL)
+		MemoryContextSetParent(cx, NULL);
 	evicting = false;
 	deleting_cx = cx;
 	MemoryContextDelete(cx);
@@ -799,7 +764,16 @@ sift_cache_destroy_hash(HTAB *hash)
 		sift_cache_resync_context(survivor);
 }
 
-Size sift_cache_scan_bytes(void) { return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes()); }
+Size
+sift_cache_scan_bytes(void)
+{
+	Size		cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes());
+	SiftMemAdmitState p = sift_shm_mem_pressure(0);
+
+	return p == SIFT_ADMIT_DENY ? Min(cap, SIFT_MEM_MIN_QUERY_BYTES) :
+		p == SIFT_ADMIT_SPILL ? Min(cap, Max(cap / 2, SIFT_MEM_MIN_QUERY_BYTES)) : cap;
+}
+
 uint64 sift_cache_tick(void) { sift_xact_touch(); return ++clock_now; }
 bool sift_cache_used_in_xact(uint64 tick) { return tick > xact_floor; }
 
@@ -824,14 +798,8 @@ Size sift_cache_cx_bytes(MemoryContext cx) { return cx == NULL ? 0 : MemoryConte
 /* The kinds' oldest ticks, read once for a run of evictions: dropping an entry of one kind changes that kind's oldest alone */
 typedef struct EvictRun { uint64 oldest[SIFT_CACHE_MAX_KINDS]; } EvictRun;
 
-static void
-note_reclaimed(Size before, Size after)
-{
-	Size		freed = before - Min(before, after);
-
-	reclaimed += freed;
-	sift_mem_note_freed(freed);
-}
+static void note_reclaimed(Size before, Size after) { Size f = before - Min(before, after); reclaimed += f; sift_mem_note_freed(f); }
+static void trim_reclaimed(void) { if (reclaimed >= CACHE_TRIM_BYTES) sift_mem_release_os(reclaimed), reclaimed = 0; }
 
 static bool
 evict_oldest(EvictRun *run, uint64 keep_from)
@@ -849,13 +817,6 @@ evict_oldest(EvictRun *run, uint64 keep_from)
 	run->oldest[victim] = kinds[victim]->oldest(kinds[victim]->ctx);
 	note_reclaimed(before, total_bytes);
 	return true;
-}
-
-static void
-trim_reclaimed(void)
-{
-	if (reclaimed >= CACHE_TRIM_BYTES)
-		sift_mem_release_os(reclaimed), reclaimed = 0;
 }
 
 static bool
@@ -890,9 +851,15 @@ static bool
 make_room(Size need, uint64 keep_from)
 {
 	Size		limit = sift_cache_limit_bytes();
-	bool		fits = need <= limit;
+	SiftMemAdmitState pressure = sift_shm_mem_pressure(need);
+	bool		fits;
 	Size		gained = cache_sync_fast();
 
+	if (pressure == SIFT_ADMIT_DENY)
+		limit = 0;
+	else if (pressure == SIFT_ADMIT_SPILL)
+		limit /= 2;
+	fits = need <= limit;
 	if (need == 0)
 		unseen_commits = gained > 0 ? 0 : unseen_commits + 1;
 	if ((unseen_room > 0 && fits && total_bytes + unseen_room > limit - need) || unseen_commits >= CACHE_UNSEEN_SYNC_COMMITS)
@@ -903,8 +870,11 @@ make_room(Size need, uint64 keep_from)
 #endif
 	if (fits && total_bytes > limit - need)
 		fits = evict_to(limit - need, keep_from);
+	else if (pressure == SIFT_ADMIT_DENY && total_bytes > 0)
+		(void) evict_to(0, keep_from);
 	if (fits && need > 0)
 		unseen_room += need;
+	sync_cluster_memory(total_bytes);
 	trim_reclaimed();
 	return fits;
 }
@@ -922,6 +892,7 @@ cache_xact_event(XactEvent event, void *arg)
 	if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE &&
 		event != XACT_EVENT_PARALLEL_COMMIT && event != XACT_EVENT_PARALLEL_ABORT)
 		return;
+	sift_colz_cctx_release();
 	used = clock_now != xact_floor;
 	xact_floor = clock_now;
 	if (used && cache_root != NULL)
@@ -956,6 +927,7 @@ sift_cache_discard_all(void)
 	if (cache_root == NULL)
 		return;
 	evict_all_kinds();
+	sync_cluster_memory(sift_cache_total_bytes());
 	sift_mem_trim_os();
 	reclaimed = 0;
 }
@@ -995,6 +967,6 @@ sift_cache_budget_define_gucs(void)
 	DefineCustomIntVariable("sift.backend_cache_kb",
 							"Memory per backend that every cache of the extension keeps together for the next statement (0: no cache is kept).",
 							"The least recently used entry that no statement holds is dropped from whichever cache has it when another needs room; an entry that alone is larger than the total is not kept.",
-							&sift_backend_cache_kb, 32 * 1024, 0, MAX_KILOBYTES,
+							&sift_backend_cache_kb, 4 * 1024, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, backend_cache_check, backend_cache_assign, NULL);
 }

@@ -62,7 +62,7 @@ typedef struct PartSort
 	PsChunk    *chunks;
 	SiftWinSpill *sp;			/* the partition read is more than max_bytes: its rows are here, and one (the first) is held */
 	MemoryContext bcx;			/* what a batch of the spill points to */
-	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
+	uint8	   *ostate[SIFT_AGG_MAX_COLS];
 	int64		(*speer)[SIFT_VEC_LEN];
 	int64	  **spill_peer;
 	uint32	   *perm;
@@ -743,6 +743,8 @@ ps_close(SiftAggSource *s)
 	pfree(ps->obuf);
 	pfree(ps->ovalid);
 	pfree(ps->onan);
+	for (int c = 0; c < ps->spec.ncols; c++)
+		pfree(ps->ostate[c]);
 	pfree(ps);
 }
 
@@ -783,6 +785,7 @@ sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec 
 				ps->col[c].cmp_set = true;
 			}
 		}
+		ps->ostate[c] = MemoryContextAllocZero(cx, SIFT_VEC_LEN);
 		ps->row_bytes += ps->col[c].esz + 1;
 	}
 	for (int i = 0; i < spec->ncols + 1 + spec->n_ord; i++)

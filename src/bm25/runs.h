@@ -67,6 +67,7 @@ struct SiftRun
  * the segments written from the buffer keep.
  */
 extern SiftInvBuf *sift_inv_create(Size budget, MemoryContext mcxt, bool positions);
+extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
 
 /*
  * Adds a document (nterms = 0 and dl = 0 for text without tokens: it still

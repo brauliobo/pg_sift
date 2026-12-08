@@ -293,6 +293,13 @@ sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool
 		SIFT_CORRUPT(rel, "The metapage magic 0x%08x does not match 0x%08x.", hdr->magic, SIFT_MAGIC);
 	if (hdr->format_major != SIFT_FORMAT2_MAJOR)
 		refuse_other_major(rel, hdr);
+	if (hdr->format_minor > SIFT_FORMAT2_MINOR)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("%s \"%s\" uses on-disk format %u.%u, but this pg_sift reads up to %u.%u",
+						rel_is_table(rel) ? "sift_table" : "sift index", RelationGetRelationName(rel),
+						hdr->format_major, hdr->format_minor, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR),
+				 errhint("Install the pg_sift release that wrote the relation.")));
 	if (hdr->am_kind != am)
 		SIFT_CORRUPT(rel, "The metapage is of access method %u, not %u.", hdr->am_kind, am);
 	if (SiftPageGetUsed(page) != hdr->struct_size || hdr->struct_size < sizeof(SiftMetaCommon))

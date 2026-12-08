@@ -542,7 +542,6 @@ clip_to_tid_range(SiftTblF2Scan *s)
 			s->sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
 }
 
-/* The granule at ordinal G made current; false when the TID range or the snapshot leaves no row of it */
 static bool
 load_granule(SiftTblF2Scan *s, int64 G)
 {
@@ -551,8 +550,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	const ScanPartRef *p = &s->parts[u->part_idx];
 	uint32		g = u->first + (uint32) (G - (int64) s->prefix[i]);
 	SiftF2PartPin *pin;
-	uint16		inserted,
-				n;
+	uint16		inserted, n;
 
 	drop_granule(s);
 	s->deleted = 0;
@@ -562,7 +560,9 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	if (s->prune != NULL && sift_tbl_f2_prune_granule(s->prune, s->base.rs_rd, s->store, pin, g, sift_col_delta_scan_granule(s->delta, &p->entry, pin, g)))
 		return false;
 	s->unit = i;
-	s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
+	s->gb = (s->base.rs_flags & SO_TYPE_ANALYZE) != 0
+		? sift_f2_gbuf_load_maint(s->base.rs_rd, sift_f2_gbuf_hold(sift_f2_gbuf_open_sliced(s->base.rs_rd, s->store, pin, g, s->cx)))
+		: sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
 	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
 	select_pending(s, &p->entry);
 	inserted = sift_tbl_f2_vis_inserts(&s->vis, s->gb, s->sel);

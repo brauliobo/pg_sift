@@ -8,6 +8,11 @@
 #include "col/pg.h"
 
 
+/* Register DROP/TRUNCATE/REINDEX/DROP DATABASE invalidators at library load (_PG_init). */
+extern void sift_col_leafshm_init(void);
+extern void sift_col_leafshm_invalidate_rel(const RelFileLocator *loc);
+extern void sift_col_leafshm_invalidate_db(Oid db);
+
 /* sift.shared_memory(): what the ring holds and how its reads went; false where the table is not made */
 struct SiftShmStat;
 extern bool sift_col_leafshm_stat(struct SiftShmStat *st);

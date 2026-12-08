@@ -23,7 +23,6 @@
 #include "utils/lsyscache.h"
 #include "utils/ruleutils.h"
 #include "utils/rel.h"
-#include "utils/tuplesort.h"
 #include "agg/plan_id.h"
 #include "agg/test_gucs.h"
 

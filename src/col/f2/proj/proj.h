@@ -350,6 +350,7 @@ typedef struct SiftProjRefreshPlan
 
 /* What a refresh of the base parts given has to write: the base parts of one partition, with the projection's parts and links */
 extern SiftProjRefreshPlan sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p);
+extern SiftProjRefreshPlan sift_proj_refresh_plan_inline(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p, bool allow_single_xid);
 extern void sift_proj_refresh_plan_free(SiftProjRefreshPlan *plan);
 
 /* ---- the host (f2_proj_build.c, f2_proj_sql.c) ---- */
@@ -430,6 +431,9 @@ extern void sift_proj_cursor_stats(const SiftProjCursor *c, uint32 *skipped, uin
 
 /* Builds the projection parts of every base part that has no link and may be projected, in one commit for each partition, and makes the projections READY; returns the parts built */
 extern int	sift_proj_refresh(Relation rel, const struct SiftF2Store *store);
+
+/* Maintains READY SIFT_PROJ_AGG projections inline on one partition after a write or merge; never called while holding SIFT_PART_LOCK_BLKNO(part_id). */
+extern int	sift_proj_refresh_agg_inline(Relation rel, uint64 part_id, const uint8 *key_lo, bool allow_single_xid);
 
 /*
  * The part of generation proj_gen of a projection is copied as it is (no row decoded) into the blocks the caller prefers (sift_part_prefer_extents) and the directory points at the copy; false

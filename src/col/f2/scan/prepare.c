@@ -17,6 +17,7 @@
 #include "col/f2/view.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/scope/route.h"
+#include "core/shm/block_cache.h"
 
 /* The attributes an index-only scan returns: those its plan node reads (every one the index can return when no node was seen), and the leaf each is held in */
 static void
@@ -177,6 +178,7 @@ sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 	if (s->possible && s->router == NULL)
 		s->router = sift_f2_scope_member_router(scan->indexRelation, scan->xs_snapshot, s->preds, s->npreds, s->cx);
 	return_columns(scan, s);
+	(void) sift_shm_block_cache_prepare();
 	s->recheck_all = ck.recheck;
 	s->prepared = true;
 	MemoryContextSwitchTo(old);

@@ -59,6 +59,7 @@ typedef struct SiftF2PartPin
 	SiftVariantExcSummary *exc;
 	int			nexc;
 	bool		exc_read;
+	void	   *exc_class;		/* Format 2.1 per-exc typed/blob classifier cache (col/f2/part/pin_scan.c) */
 	const struct SiftRangeZone *range_zones;
 	int			nrange_zones;
 	bool		range_zones_read;
@@ -68,6 +69,8 @@ typedef struct SiftF2PartPin
 	struct SiftTidDir *tdir;	/* the granule of every address of the part, made when a lookup finds the envelopes of no use (f2_tid_dir.c); lives in cx */
 	bool		tdir_denied;	/* the budget had no room for it: the lookups use the envelopes */
 	struct SiftRescanPart *rescan;	/* the granules an ordered scan decoded (scan/rescan_cache.c) */
+	struct SiftDynPart *dyn;	/* SEC_DYN_JSONB: automatic Format 2.1 dynamic JSONB subcolumns; lives in cx */
+	bool		dyn_read;
 } SiftF2PartPin;
 
 typedef struct SiftF2PinSlot
@@ -128,6 +131,7 @@ typedef struct SiftF2GranuleBuf
 	CommandId	single_cmin;
 	bool		is_single_xact;
 	bool		is_all_frozen;
+	bool		maint_io;		/* true for ANALYZE / maintenance scans: skip SHM block-cache insertion */
 
 	uint16		point_reads;	/* the cells read alone from a granule of the point cache (sift_f2_gbuf_cell) */
 	bool	   *col_decoded;
@@ -193,6 +197,8 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store
 extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 /* Load any missing chunks into per-column slices in gb->cx; returns bytes read from storage. */
 extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks);
+/* Every chunk of a sliced gb read as maintenance I/O (an ANALYZE sample): gb */
+extern SiftF2GranuleBuf *sift_f2_gbuf_load_maint(Relation rel, SiftF2GranuleBuf *gb);
 struct SiftRowBuf;
 extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);

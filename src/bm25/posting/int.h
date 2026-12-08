@@ -73,6 +73,7 @@ typedef struct SiftPostStream
 {
 	uint64		groups;
 	uint64		blkrows;
+	uint64		bmw;			/* Format 2.1: stream offset of SiftBmw128[nbmw] */
 	uint64		l1;
 	uint64		nib;
 	uint64		esc;
@@ -96,6 +97,8 @@ struct SiftPostingCursor
 	const SiftGroupScore *gs;	/* GROUPED */
 	uint32		ng;
 	const uint8 *blkrows;
+	const SiftBmw128 *bmw;		/* Format 2.1: 128-doc BMW headers (in-memory blob or loaded lazily for stream) */
+	uint32		nbmw;
 	const uint8 *l1;
 	const uint8 *nib;
 	const uint8 *esc;
@@ -103,7 +106,7 @@ struct SiftPostingCursor
 	SiftStreamReader *sr;		/* the position stream is read on demand */
 	bool		uncached;		/* a segment read once: its bytes are not kept by the backend */
 	uint64		posoff;			/* its offset in the segment stream */
-	uint32		poslen;
+	uint64		poslen;
 	uint32		nck;
 	PosWin		win;
 	uint32		cblk;			/* position blocks: the block open in bk, + 1 (0 = none) */

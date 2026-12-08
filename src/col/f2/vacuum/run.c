@@ -21,6 +21,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
+#include "col/compress.h"
 #include "col/f2/journal.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
@@ -385,6 +386,7 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 	if (tmp != NULL)
 	{
 		MemoryContextDelete(tmp);
+		sift_colz_cctx_release();
 		sift_mem_trim_os();
 	}
 	return true;

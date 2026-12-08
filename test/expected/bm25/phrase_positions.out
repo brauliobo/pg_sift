@@ -150,7 +150,7 @@ SELECT * FROM diffs();
 SELECT heap_checks('po', '"red running"') > 0 AS wbuf_rechecked;
  wbuf_rechecked 
 ----------------
- t
+ f
 (1 row)
 
 SELECT sift.promote('po_idx') IS NOT NULL AS promoted, sift.promote('pf_idx') IS NOT NULL AS promoted_plain;

@@ -3,9 +3,9 @@
  *
  * Keys whose comparator is an integer/unsigned datum comparator (int4, date, int8, timestamp, oid) are stored directly as order-preserving unsigned bits in columnar arrays
  * without hash-interning. Low-cardinality keys of other types are hash-interned by bytes and mapped to distinct-value ranks. Any high-cardinality ranked key is individually
- * demoted to RK_RAW without aborting prefix keys; only if key[0] becomes RK_RAW (or rows exceed work_mem) does the node hand off to a PostgreSQL tuplesort.
+ * demoted to RK_RAW without aborting prefix keys; only if key[0] becomes RK_RAW (or rows exceed work_mem) does the node hand off to SiftBlockSort.
  */
-/* check-memory: allow-allocs a rank sort takes at most RANK_MAX_ROWS rows (40 million) and its bytes up to work_mem, then hands over to a tuplesort */
+/* check-memory: allow-allocs a rank sort keeps distinct key ranks up to work_mem, then streams into SiftBlockSort */
 #include "postgres.h"
 
 #include "common/hashfn.h"
@@ -19,8 +19,8 @@
 #include "utils/memutils.h"
 #include "utils/ruleutils.h"
 #include "utils/sortsupport.h"
-#include "utils/tuplesort.h"
 
+#include "agg/order/bsort.h"
 #include "agg/order/order.h"
 #include "agg/order/rank_int.h"
 #include "agg/cscan.h"
@@ -437,7 +437,7 @@ rank_free(RankExec *ex)
 }
 
 static void
-rank_to_tuplesort(RankExec *ex, const char *why)
+rank_to_bsort(RankExec *ex, const char *why)
 {
 	TupleTableSlot *slot = ex->css.ss.ss_ScanTupleSlot;
 	AttrNumber *att = MemoryContextAlloc(ex->cxt, ex->nkeys * sizeof(AttrNumber));
@@ -453,13 +453,14 @@ rank_to_tuplesort(RankExec *ex, const char *why)
 		coll[i] = ex->key[i].collation;
 		nf[i] = ex->key[i].nulls_first;
 	}
-	ex->ts = tuplesort_begin_heap(slot->tts_tupleDescriptor, ex->nkeys, att, op, coll, nf, work_mem, NULL, ex->random ? TUPLESORT_RANDOMACCESS : TUPLESORT_NONE);
+	ex->ts = sift_bsort_begin_tuple(ex->pcxt, slot->tts_tupleDescriptor, ex->nkeys, att, op, coll, nf,
+									(uint64) work_mem * 1024, -1, ex->random);
 	MemoryContextSwitchTo(old);
 	ex->why = why;
 	for (uint64 i = 0; i < ex->nrows; i++)
 	{
 		ExecStoreMinimalTuple(ex->tup[i], slot, false);
-		tuplesort_puttupleslot(ex->ts, slot);
+		sift_bsort_put_slot(ex->ts, slot);
 	}
 	ExecClearTuple(slot);
 	rank_free(ex);
@@ -553,7 +554,7 @@ rank_fill(RankExec *ex)
 {
 	PlanState  *child = outerPlanState(ex);
 	const Size	row_width = Max(Max(sizeof(PackedRow128), sizeof(IdVal)), (Size) ex->nkeys * sizeof(uint32));
-	const uint64 max_rows = Min(RANK_MAX_ROWS, MaxAllocSize / row_width - 1);
+	const uint64 max_rows = MaxAllocSize / row_width - 1;
 	uint64		sample = RANK_SAMPLE;
 	int			maxatt = 0;
 
@@ -568,23 +569,23 @@ rank_fill(RankExec *ex)
 		CHECK_FOR_INTERRUPTS();
 		if (ex->ts)
 		{
-			tuplesort_puttupleslot(ex->ts, in);
+			sift_bsort_put_slot(ex->ts, in);
 			continue;
 		}
 		slot_getsomeattrs(in, maxatt);
 		rank_put(ex, in, max_rows);
 		if (ex->bytes + ex->key_bytes > (Size) work_mem * 1024L || ex->nrows >= max_rows)
-			rank_to_tuplesort(ex, "memory");
+			rank_to_bsort(ex, "memory");
 		else if (ex->nrows == sample)
 		{
 			rank_demote_varied(ex);
 			if (ex->key[0].kind == RK_RAW)
-				rank_to_tuplesort(ex, "distinct values");
+				rank_to_bsort(ex, "distinct values");
 			sample *= 2;
 		}
 	}
 	if (ex->ts)
-		tuplesort_performsort(ex->ts);
+		sift_bsort_finish(ex->ts);
 	else if (ex->nrows <= 1)
 	{
 		if (ex->nrows == 1)
@@ -603,8 +604,8 @@ rank_fill(RankExec *ex)
 		rank_demote_varied(ex);
 		if (ex->key[0].kind == RK_RAW)
 		{
-			rank_to_tuplesort(ex, "distinct values");
-			tuplesort_performsort(ex->ts);
+			rank_to_bsort(ex, "distinct values");
+			sift_bsort_finish(ex->ts);
 		}
 		else
 			rank_sort(ex);
@@ -623,7 +624,7 @@ rank_exec(CustomScanState *node)
 		rank_fill(ex);
 	if (ex->ts)
 	{
-		(void) tuplesort_gettupleslot(ex->ts, forward, false, slot, NULL);
+		(void) sift_bsort_get_slot(ex->ts, forward, slot);
 		return slot;
 	}
 	ExecClearTuple(slot);
@@ -682,7 +683,7 @@ rank_end(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 
 	if (ex->ts)
-		tuplesort_end(ex->ts);
+		sift_bsort_end(ex->ts);
 	ExecEndNode(outerPlanState(node));
 	MemoryContextDelete(ex->cxt);
 	MemoryContextDelete(ex->tupcxt);
@@ -701,13 +702,13 @@ rank_rescan(CustomScanState *node)
 	if (ex->done && ex->random && child->chgParam == NULL && !bms_overlap(node->ss.ps.chgParam, child->plan->allParam))
 	{
 		if (ex->ts)
-			tuplesort_rescan(ex->ts);
+			sift_bsort_rescan(ex->ts);
 		ex->current = 0;
 		ex->eof = false;
 		return;
 	}
 	if (ex->ts)
-		tuplesort_end(ex->ts);
+		sift_bsort_end(ex->ts);
 	ex->ts = NULL;
 	rank_free(ex);
 	ex->done = false;
@@ -722,7 +723,7 @@ rank_mark(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 
 	if (ex->ts)
-		tuplesort_markpos(ex->ts);
+		sift_bsort_mark(ex->ts);
 	ex->mark = ex->current;
 	ex->mark_eof = ex->eof;
 }
@@ -733,7 +734,7 @@ rank_restore(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 
 	if (ex->ts)
-		tuplesort_restorepos(ex->ts);
+		sift_bsort_restore(ex->ts);
 	ex->current = ex->mark;
 	ex->eof = ex->mark_eof;
 }
@@ -771,14 +772,9 @@ rank_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		return;
 	if (ex->ts)
 	{
-		TuplesortInstrumentation stats;
-
-		tuplesort_get_stats(ex->ts, &stats);
-		ExplainPropertyText("Sort Method", "PostgreSQL sort", es);
+		ExplainPropertyText("Sort Method", sift_bsort_spilled(ex->ts) ? "External block sort" : "Block sort", es);
 		ExplainPropertyText("Sort Fallback", ex->why, es);
-		ExplainPropertyText("Sort Algorithm", tuplesort_method_name(stats.sortMethod), es);
-		ExplainPropertyText("Sort Space Type", tuplesort_space_type_name(stats.spaceType), es);
-		ExplainPropertyInteger("Sort Space Used", "kB", stats.spaceUsed, es);
+		ExplainPropertyUInteger("Sort Spill Bytes", NULL, sift_bsort_spilled_bytes(ex->ts), es);
 		return;
 	}
 	if (ex->prefix_keys < ex->nkeys)

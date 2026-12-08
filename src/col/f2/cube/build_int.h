@@ -8,7 +8,14 @@
 #include "storage/buffile.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/wire.h"
+
+typedef struct SpillAt
+{
+	int			file;
+	off_t		off;
+} SpillAt;
 
 typedef struct KeyExclAcc
 {
@@ -50,6 +57,7 @@ typedef struct KeyAcc
 	Size		est_base;		/* the bytes the accumulators of the key hold, in three parts: what stays, the open node, the month cubes of level 2 */
 	Size		est_open;
 	Size		est_l2m;
+	SpillAt		spill;
 	bool		l2_from_l1;		/* the month/day cubes of level 2 left memory: the end sums them from the key's level-1 nodes */
 } KeyAcc;
 
@@ -79,6 +87,7 @@ struct SiftScopeBuild
 	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap l2m_heap;		/* keys with level-2 month/day cubes in memory, largest est_l2m on top */
+	BufFile	   *spills;
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
 	SiftScopeL0SliceEntry *slices;
@@ -114,17 +123,33 @@ struct SiftScopeBuild
 		MemoryContextSwitchTo(o_); \
 	} while (0)
 
+static inline bool
+sift_sbld_l1_meas_only(const SiftScopeBuild *b)
+{
+	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+}
+
+static inline SiftScopeShape
+sift_sbld_l1_shape(const SiftScopeBuild *b)
+{
+	return sift_sbld_l1_meas_only(b) ? sift_scope_meas_only_shape(b->spec.shape) : b->spec.shape;
+}
+
 /* Encodes the open L1 node of a key into *n and *blk (in CurrentMemoryContext) without appending to l1pool/nodes */
 extern void sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo blk);
 /* Folds a key's open L1 cubes into its running L2 cubes (in CurrentMemoryContext) */
 extern void sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k);
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
+extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
+extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 /* Buffers impure rows in compact form until L1 flush (or fold cap) */
 extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the accumulators back under the budget: flushes open nodes, then drops month cubes that the level-1 nodes hold */
 extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
 /* MemoryContext reset callback closing pool BufFiles and entity-month state on abort */

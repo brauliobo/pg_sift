@@ -10,7 +10,6 @@ and it ends the postmaster by its data directory (`pg_ctl -D DATA -m immediate s
 """
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import unittest
@@ -38,9 +37,7 @@ def start(cls, prefix, options='', root=None):
     except RuntimeError as e:
         raise unittest.SkipTest(str(e))
     cls.addClassCleanup(stop, path)
-    with socket.socket() as sk:
-        sk.bind(('127.0.0.1', 0))
-        port = sk.getsockname()[1]
+    port = int(os.environ.get('SIFT_PORT', '5432'))
     data = os.path.join(path, 'data')
     subprocess.run([which('initdb'), '-D', data, '-U', 'postgres', '-A', 'trust', '--locale=C'], check=True, capture_output=True)
     subprocess.run([which('pg_ctl'), '-D', data, '-w', '-l', os.path.join(path, 'log'), '-o', "-p %d -k %s -c listen_addresses='' -c fsync=off %s" % (port, path, options), 'start'],

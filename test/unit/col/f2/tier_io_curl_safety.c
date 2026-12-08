@@ -38,6 +38,7 @@ eintr_pread(int fd, void *dst, size_t bytes, off_t off)
 #define pread eintr_pread
 
 #include "col/f2/tier/cache.c"
+#include "col/f2/tier/cache_io.c"
 
 #undef pread
 

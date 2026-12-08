@@ -189,10 +189,17 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 			continue;
 		if (group_is_gen(a))
 		{
-			uint32		r;
+			AggGenAgg  *ga = g->gen->agg[j];
 
-			AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
-				agg_gen_fold(g->gen, j, acc, argvec, (uint16) r);
+			if (ga->hll_vec)
+				sift_approx_fold_vec_plain(ga, acc, argvec[ga->col[ga->arg[0].col].vec], mk, bs->n_raw);
+			else
+			{
+				uint32		r;
+
+				AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
+					agg_gen_fold(g->gen, j, acc, argvec, (uint16) r);
+			}
 			continue;
 		}
 		if (a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN)
@@ -426,7 +433,10 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 		for (int i = 0; i < set->nk; i++)
 			kvs[i] = keyvec[set->kidx[i]];
 		sift_pack_batch(&set->pack, kvs, g->sel, n, g->hash, g->ikey);
-		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
+		if (set->tlht != NULL)
+			sift_tlht_upsert_batch(set->tlht, g->hash, g->ikey, n, g->slots);
+		else
+			sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}
 	else if (set->wide && set->nk == 1 && keyvec[set->kidx[0]]->type == SVEC_STRVIEW)
 		sift_str_batch_upsert(&set->ht, keyvec[set->kidx[0]], g->sel, n, g->hash, g->slots);
@@ -452,7 +462,10 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 			g->ikey[k].i64[1] = !valid;
 			g->hash[k] = sift_aggk_hash1((uint64) x);
 		}
-		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
+		if (set->tlht != NULL)
+			sift_tlht_upsert_batch(set->tlht, g->hash, g->ikey, n, g->slots);
+		else
+			sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}
 	return g->hash;
 }
@@ -511,7 +524,7 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 		memcpy(saved, g->sel, n * sizeof(uint16));
 		for (uint16 off = 0; off < n;)
 		{
-			const uint64 arena_cap = g->tx.cap, ht_bytes = sift_ht_bytes(&set->ht);
+			const uint64 arena_cap = g->tx.cap, ht_bytes = agg_set_bytes(set);
 			const bool	unfrozen = !set->frozen && !group_set_locked(set);
 			const uint16 lim = unfrozen ? Min(row_cap, (uint16) (n - off)) : (uint16) (n - off);
 			const bool	was_near = unfrozen && set->ht.count + row_cap > set->ht.grow_at;
@@ -583,7 +596,7 @@ update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *
 		}
 		else
 		{
-			const uint64 ht_bytes = sift_ht_bytes(&g->set[s].ht);
+			const uint64 ht_bytes = agg_set_bytes(&g->set[s]);
 			const bool	was_near = !g->set[s].frozen && !group_set_locked(&g->set[s]) && g->set[s].ht.count + chunk_cap > g->set[s].ht.grow_at;
 			const uint64 tx_before = g->tx.cap;
 
@@ -848,13 +861,15 @@ finish_in_cx(SiftAggGroup *g)
 	{
 		AggSet	   *set = &g->set[s];
 
-		Assert(set->cmp == NULL || (set->ht.count == 0 && !g->spilled && !g->frozen));
+		Assert(set->cmp == NULL || (set->ht.count == 0 && set->tlht == NULL && !g->spilled && !g->frozen));
 		set->emit_at = 0;
+		set->tlht_bucket = 0;
 		set->emitted = false;
 	}
 	if (g->spilled)
 		group_spill_all(g);
 	raise_overflow(g);
+	group_note_peak(g);
 	if (!g->spilled)
 		return;
 	/* MEM[MEM-AGG-02]: SiftAggGroup spill-emit peak (the tables are destroyed before the partitions are read, a budget * 3/4 table at a time; no store of the groups: each partition's are returned, and its file is gone) */
@@ -877,6 +892,8 @@ next_group(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 		set->emitted = true;
 		return set->plain;
 	}
+	if (set->tlht != NULL)
+		return group_tlht_next(g, set, values, isnull);
 	for (;;)
 	{
 		if (ht != NULL)
@@ -934,30 +951,6 @@ group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull)
 	return false;
 }
 
-uint64
-sift_agg_group_bytes(const SiftAggGroup *g)
-{
-	uint64		bytes = group_bulk_bytes(g) + group_dist_bytes(g);
-
-	for (int s = 0; s < g->nsets; s++)
-		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return bytes;
-}
-
-void
-sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
-{
-	*puts = g->dist_spill_puts;
-	*bytes = g->dist_spill_bytes;
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].spill != NULL)
-		{
-			*puts += sift_gspill_puts(g->set[s].spill);
-			*bytes += sift_gspill_bytes(g->set[s].spill);
-		}
-	group_rows_stats(g, puts, bytes);
-}
-
 void
 sift_agg_group_free(SiftAggGroup *g)
 {
@@ -972,20 +965,22 @@ sift_agg_group_free(SiftAggGroup *g)
 	if (g->wb.buf != NULL)
 		sift_wide_batch_free(&g->wb);
 	for (int s = 0; s < g->nsets; s++)
+	{
+		if (g->set[s].tlht != NULL)
+		{
+			sift_tlht_destroy(g->set[s].tlht);
+			pfree(g->set[s].tlht);
+			g->set[s].tlht = NULL;
+		}
 		if (g->set[s].spill != NULL)
 		{
 			if (g->set[s].it != NULL)
 				sift_gspill_iter_end(g->set[s].it);
 			sift_gspill_free(g->set[s].spill);
 		}
+	}
 	if (g->tx.chunks != NULL)
 		MemoryContextDelete(g->tx.chunks);
 	if (g->gkeys != NULL)
 		sift_agg_genkeys_free(g->gkeys);
-}
-
-const char *
-sift_agg_group_mode(const SiftAggGroup *g)
-{
-	return g->spec->nkeys == 0 ? "Global accumulator" : "Hash table";
 }

@@ -83,6 +83,7 @@ agg/hybrid/hybrid.h
 agg/hybrid/int.h
 agg/hybrid/par.c
 agg/hybrid/par.h
+agg/hybrid/par_plan.c
 agg/hybrid/plan.c
 agg/hybrid/quals.c
 agg/hybrid/quals.h
@@ -255,6 +256,8 @@ bm25/doctext.c
 bm25/doctext.h
 bm25/estimate.c
 bm25/estimate.h
+bm25/facet/f2_facet.c
+bm25/facet/f2_facet.h
 bm25/facet/facet.c
 bm25/facet/rls.c
 bm25/facet/rls.h
@@ -583,6 +586,8 @@ col/f2/build/stream_write.c
 col/f2/build/stream_write.h
 col/f2/cache.c
 col/f2/cache.h
+col/f2/cache_int.h
+col/f2/cache_views.c
 col/f2/check.c
 col/f2/check_aux.c
 col/f2/check_aux.h
@@ -630,6 +635,7 @@ col/f2/compact/plan.c
 col/f2/compact/reorder.c
 col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
+col/f2/compact/tiered.c
 col/f2/compact/wide.c
 col/f2/compact/wide.h
 col/f2/connect.c
@@ -660,6 +666,7 @@ col/f2/cube/inspect.c
 col/f2/cube/int.h
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
+col/f2/cube/l1_meas.h
 col/f2/cube/list_meas.c
 col/f2/cube/list_meas.h
 col/f2/cube/map_meas.c
@@ -717,6 +724,7 @@ col/f2/del/delvec_write.c
 col/f2/del/pend.c
 col/f2/del/pend.h
 col/f2/del/pend_test.c
+col/f2/del/pend_xlog.c
 col/f2/del/route.c
 col/f2/del/slab.c
 col/f2/del/slab.h
@@ -727,6 +735,7 @@ col/f2/dv_join.c
 col/f2/dv_join.h
 col/f2/enc_test.c
 col/f2/f2.h
+col/f2/format_test.c
 col/f2/gbuf/dv.c
 col/f2/gbuf/gbuf.c
 col/f2/gbuf/gbuf.h
@@ -764,6 +773,7 @@ col/f2/l0/shard_dir.h
 col/f2/l0/shard_io.c
 col/f2/l0/slab.c
 col/f2/l0/slab.h
+col/f2/l0/slab_flush.c
 col/f2/l0/stage.c
 col/f2/l0/stage.h
 col/f2/l0/stage_del.c
@@ -772,6 +782,7 @@ col/f2/l0/stage_int.h
 col/f2/l0/stage_part.c
 col/f2/l0/stage_test.c
 col/f2/l0/stats_test.c
+col/f2/l0/xlog.c
 col/f2/locate.c
 col/f2/maint.c
 col/f2/marks.c
@@ -782,9 +793,11 @@ col/f2/ops.c
 col/f2/order.c
 col/f2/pack.c
 col/f2/par.c
+col/f2/part/dyn_part.c
 col/f2/part/format.c
 col/f2/part/format.h
 col/f2/part/idx.h
+col/f2/part/packed.c
 col/f2/part/pin_scan.c
 col/f2/part/pin_scan.h
 col/f2/part/preferred.c
@@ -792,6 +805,11 @@ col/f2/part/read.c
 col/f2/part/tags.h
 col/f2/part/vis.c
 col/f2/part/vis.h
+col/f2/part/wide.c
+col/f2/part/wide.h
+col/f2/part/wide_int.h
+col/f2/part/wide_test.c
+col/f2/part/wide_write.c
 col/f2/pending.c
 col/f2/pin_win.c
 col/f2/pin_win.h
@@ -824,6 +842,7 @@ col/f2/prefetch/pg.c
 col/f2/proj/agg.c
 col/f2/proj/build.c
 col/f2/proj/fresh.c
+col/f2/proj/move.c
 col/f2/proj/overlay.c
 col/f2/proj/overlay.h
 col/f2/proj/proj.h
@@ -890,6 +909,7 @@ col/f2/scope/ent.c
 col/f2/scope/ent_batch.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
+col/f2/scope/hot_cache_shm.c
 col/f2/scope/int.h
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
@@ -967,9 +987,13 @@ col/f2/tid/hash.c
 col/f2/tid/hash.h
 col/f2/tid/offsets_test.c
 col/f2/tier/cache.c
+col/f2/tier/cache_int.h
+col/f2/tier/cache_io.c
 col/f2/tier/check.c
 col/f2/tier/curl.c
 col/f2/tier/curlabi.h
+col/f2/tier/filecache.c
+col/f2/tier/filecache.h
 col/f2/tier/hash.c
 col/f2/tier/host.c
 col/f2/tier/host.h
@@ -988,6 +1012,8 @@ col/f2/ttl.c
 col/f2/ttl.h
 col/f2/uniq/parts.c
 col/f2/uniq/parts.h
+col/f2/uniq/persist.c
+col/f2/uniq/persist.h
 col/f2/uniq/shm.c
 col/f2/uniq/shm.h
 col/f2/uniq/slab.c
@@ -1069,6 +1095,11 @@ col/scope/parse.c
 col/scope/scope.h
 col/shape.c
 col/shmstatus.c
+col/shred/dyn.c
+col/shred/dyn.h
+col/shred/dyn_int.h
+col/shred/dyn_io.c
+col/shred/dyn_test.c
 col/shred/pg.c
 col/shred/pg.h
 col/shred/recheck.c
@@ -1093,12 +1124,14 @@ core/cache_slot.c
 core/cache_slot.h
 core/cachebudget.c
 core/cachebudget_test.c
+core/cachelimit.c
 core/catalog.h
 core/catmemo.h
 core/catname.h
 core/check.c
 core/check.h
 core/compat.h
+core/compat_plan.h
 core/crash_point.h
 core/crash_point_test.c
 core/dispatch.c
@@ -1177,6 +1210,7 @@ core/f2/manifest/check.c
 core/f2/manifest/combine.c
 core/f2/manifest/counters.c
 core/f2/manifest/int.h
+core/f2/manifest/log.c
 core/f2/manifest/manifest.c
 core/f2/manifest/manifest.h
 core/f2/manifest/many.c
@@ -1237,6 +1271,7 @@ core/maint/pace.h
 core/maint/pacer.c
 core/maint/pacer.h
 core/maint/pacer_test.c
+core/maint/pool.h
 core/maint/sched.c
 core/maint/sched.h
 core/maint/sched_pg.c
@@ -1263,6 +1298,7 @@ core/ops.c
 core/ops.h
 core/owner_sql.c
 core/owner_sql.h
+core/par/budget.h
 core/par/morsel.c
 core/par/morsel.h
 core/par/morsel_test.c
@@ -1295,11 +1331,15 @@ core/restrict_test.c
 core/retired.c
 core/ring_test.c
 core/scan_types.h
+core/shm/block_cache.c
+core/shm/block_cache.h
 core/shm/budget.c
 core/shm/budget.h
 core/shm/budget_test.c
 core/shm/combiner.c
 core/shm/combiner.h
+core/shm/dhash.c
+core/shm/dhash.h
 core/shm/dsmreg.c
 core/shm/dsmreg.h
 core/shm/lease.c
@@ -1311,9 +1351,13 @@ core/shm/lease_test.c
 core/shm/manifest.c
 core/shm/manifest.h
 core/shm/manifest_int.h
+core/shm/manifest_pins.c
 core/shm/manifest_pub.c
+core/shm/manifest_stats.c
 core/shm/manifest_test.c
 core/shm/port.h
+core/shm/tid_dyn.c
+core/shm/tid_dyn.h
 core/shrink.c
 core/sortruns.c
 core/sortruns.h

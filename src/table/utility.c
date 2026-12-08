@@ -179,7 +179,7 @@ has_brin_index(Relation rel)
 static void
 check_brin_guard(Node *parse)
 {
-	if (!sift_db_has_extension())
+	if ((!IsA(parse, IndexStmt) && !IsA(parse, AlterTableStmt)) || !sift_db_has_extension())
 		return;
 	if (IsA(parse, IndexStmt))
 	{

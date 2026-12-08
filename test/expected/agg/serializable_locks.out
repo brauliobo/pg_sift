@@ -36,9 +36,9 @@ SELECT engine($$SELECT sum(bal) FROM acct WHERE grp = 1$$) AS table_aggregate,
 	engine($$SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY grp ORDER BY bal) rn FROM acct) s WHERE rn <= 2$$) AS table_window,
 	engine($$SELECT sum(bal) FROM hacct WHERE grp = 1$$) AS col_aggregate,
 	engine($$SELECT count(*) FROM hacct WHERE grp IN (SELECT grp FROM adim WHERE tier = 1)$$) AS col_semi_join;
- table_aggregate |    table_top_n    | table_window | col_aggregate  |      col_semi_join      
------------------+-------------------+--------------+----------------+-------------------------
- Sift Aggregate  | Sift Ordered Scan | Sift Window  | Sift Aggregate | Sift Join Key Aggregate
+ table_aggregate |    table_top_n    |           table_window           | col_aggregate  |      col_semi_join      
+-----------------+-------------------+----------------------------------+----------------+-------------------------
+ Sift Aggregate  | Sift Ordered Scan | Sift Batch Aggregate,Sift Window | Sift Aggregate | Sift Join Key Aggregate
 (1 row)
 
 BEGIN ISOLATION LEVEL SERIALIZABLE;

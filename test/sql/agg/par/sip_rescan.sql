@@ -36,8 +36,10 @@ FROM (SELECT $$SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JO
 CREATE TEMP TABLE got AS
 SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = (SELECT o.kind) OFFSET 0) s) AS n FROM (VALUES ('x'), ('a'), ('b'), ('a')) o(kind);
 SELECT g.kind, g.n, g.n = w.n AS same FROM (SELECT row_number() OVER () rn, * FROM got) g JOIN (SELECT row_number() OVER () rn, * FROM want) w USING (rn) ORDER BY g.rn;
+SET enable_nestloop = off;
 SELECT plan(q) ~ 'Parallel Custom Scan \(Sift Join Filter\)' AS parallel_filter, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5) s) AS limited
 FROM (SELECT $$SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5$$ AS q) x;
+RESET enable_nestloop;
 SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = (SELECT o.kind) LIMIT 3) s) AS limited
 FROM (VALUES ('x'), ('a'), ('b'), ('a')) o(kind);
 

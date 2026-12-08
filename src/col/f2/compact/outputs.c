@@ -10,6 +10,7 @@
 #include "col/f2/part/idx.h"
 #include "col/f2/preagg/v2.h"
 #include "core/cmp.h"
+#include "core/part_lock.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "core/sift.h"

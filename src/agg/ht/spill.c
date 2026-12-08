@@ -1,48 +1,59 @@
 /*
- * agg/ht/spill.c - the spill of agg/ht/spill.h.
+ * agg/ht/spill.c - single-file 256-bucket partitioned group spill (agg/ht/spill.h).
+ *
+ * Each SpillSet writes all 256 buckets into ONE temporary BufFile using per-bucket backward
+ * offset chains ([prev_fileno, len, prev_offset][records...]), matching ClickHouse's
+ * TemporaryDataOnDisk layout and avoiding per-bucket file descriptor overhead.
  */
 #include "core/host.h"
 
-#include "access/tupdesc.h"
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
-#include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "storage/buffile.h"
-#include "utils/tuplesort.h"
 
 #include "agg/bytes.h"
 #include "agg/ht/spill.h"
+#include "agg/order/bsort.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
-/* One level of partitions, selected by the hash bits at the level's shift. */
+#define PART_BITS	8
+StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits match SIFT_SPILL_PARTS");
+
+#define SPILL_STAGE_MIN	512
+
+typedef struct SpillChunkHdr
+{
+	int32		prev_fn;
+	uint32		len;
+	int64		prev_off;
+} SpillChunkHdr;
+
+/* One level of partitions: per-partition BufFiles for <= 32 parts (sequential 1x reads), or one BufFile with chunk chains for > 32 */
 typedef struct SpillSet
 {
 	uint8		depth;
 	uint32		nparts;
-	uint32		stage_bytes;
+	uint32		stage_cap;
 	uint64		parent_records;
+	bool		per_part;
+	BufFile    *file;
+	BufFile   **files;
 	uint64		records[SIFT_SPILL_PARTS];
-	BufFile    *files[SIFT_SPILL_PARTS];
+	int32		tail_fn[SIFT_SPILL_PARTS];
+	off_t		tail_off[SIFT_SPILL_PARTS];
 	uint8	   *stage[SIFT_SPILL_PARTS];
 	uint32		used[SIFT_SPILL_PARTS];
 	bool		sealed;
 } SpillSet;
 
-/* the records of a partition that the levels cannot make smaller, sorted by hash: they come back a run of one hash at a time, in the memory of the budget */
+/* Skew fallback: external columnar block sort by hash (never PG Tuplesort) */
 typedef struct SortRun
 {
-	Tuplesortstate *sort;
-	TupleDesc	desc;
-	TupleTableSlot *put;
-	TupleTableSlot *get;
+	SiftBlockSort *sort;
 	const SiftRadixShape *shape;
-	SiftRecBuf	key;
-	SiftRecBuf	value;
-	SiftRecBuf	datum;			/* the record as the bytea that is sorted */
-	bool		pending;		/* the record in the iterator's buffer is the first of the next table */
+	bool		dist;
+	bool		pending;
 } SortRun;
 
 struct SiftGroupSpill
@@ -50,18 +61,15 @@ struct SiftGroupSpill
 	const SiftRadixShape *shape;
 	MemoryContext cxt;
 	SpillSet	top;
-	SpillSet   *open[SIFT_SPILL_MAX_DEPTH + 1];	/* the levels below that a scan has files of, so that an error in it leaves none open */
-	SortRun    *run;			/* the sort of the partition in hand, if the levels did not make it fit */
+	SpillSet   *open[SIFT_SPILL_MAX_DEPTH + 1];
+	SortRun    *run;
 	SiftRecBuf	rec;
 	uint64		bytes;
 	uint32		puts;
 };
 
-#define PART_BITS	5
-StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits are those of the partitions");
-
-/* the bits of the hash the first levels partition by: the top ones (those of SIFT_HASH_RADIX), then ones neither the slot probe (0..31), the salt (48..54) nor the radix (56..63) of the table use; the levels below mix the hash again */
-static const uint8 LEVEL_SHIFT[] = {64 - PART_BITS, 37, 32, 42};
+/* Top 8 bits at depth 0 match SIFT_HASH_RADIX(hash, 8) and SiftTwoLevelHT buckets 0..255 */
+static const uint8 LEVEL_SHIFT[] = {64 - PART_BITS, 40, 32, 24};
 
 static inline uint32
 part_of(uint64 hash, const SpillSet *ss)
@@ -72,51 +80,82 @@ part_of(uint64 hash, const SpillSet *ss)
 	return (uint32) bits & (ss->nparts - 1);
 }
 
-/* MEM[MEM-AGG-11]: Top-level stage and BufFile buffers share the grouping sets' budget.
- * At a deeper level only the partition being read can open another set of spill files. */
 static void
-set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_bytes)
+set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_cap)
 {
 	memset(ss, 0, sizeof(*ss));
 	ss->depth = (uint8) depth;
 	ss->nparts = nparts;
-	ss->stage_bytes = stage_bytes;
+	ss->stage_cap = Max(stage_cap, (uint32) SPILL_STAGE_MIN);
+	ss->per_part = (nparts <= 32);
+	if (ss->per_part)
+		ss->files = palloc0(nparts * sizeof(BufFile *));
+	for (uint32 p = 0; p < SIFT_SPILL_PARTS; p++)
+		ss->tail_fn[p] = -1;
+}
+
+static void
+write_chunk(SpillSet *ss, uint32 p, const uint8 *data, uint32 len, uint64 *bytes)
+{
+	SpillChunkHdr hdr;
+	int			fn;
+	off_t		off;
+
+	if (len == 0)
+		return;
+	if (ss->file == NULL)
+		ss->file = BufFileCreateTemp(false);
+	BufFileTell(ss->file, &fn, &off);
+	hdr.prev_fn = ss->tail_fn[p];
+	hdr.len = len;
+	hdr.prev_off = (int64) ss->tail_off[p];
+	BufFileWrite(ss->file, &hdr, sizeof(hdr));
+	BufFileWrite(ss->file, data, len);
+	ss->tail_fn[p] = fn;
+	ss->tail_off[p] = off;
+	*bytes += sizeof(hdr) + len;
 }
 
 static void
 stage_flush(SpillSet *ss, uint32 p, uint64 *bytes)
 {
-	if (ss->used[p] == 0)
+	if (ss->per_part || ss->used[p] == 0)
 		return;
-	if (ss->files[p] == NULL)
-		ss->files[p] = BufFileCreateTemp(false);
-	BufFileWrite(ss->files[p], ss->stage[p], ss->used[p]);
-	*bytes += ss->used[p];
+	write_chunk(ss, p, ss->stage[p], ss->used[p], bytes);
 	ss->used[p] = 0;
 }
 
 static void
-set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
+set_put_part(SpillSet *ss, uint32 p, const uint8 *rec, uint32 len, uint64 *bytes)
 {
-	const uint32 p = part_of(hash, ss);
-
-	Assert(!ss->sealed);
+	Assert(!ss->sealed && p < ss->nparts);
 	ss->records[p]++;
-	if (len > ss->stage_bytes)
+	if (ss->per_part)
 	{
-		stage_flush(ss, p, bytes);
 		if (ss->files[p] == NULL)
 			ss->files[p] = BufFileCreateTemp(false);
 		BufFileWrite(ss->files[p], rec, len);
 		*bytes += len;
 		return;
 	}
-	if (ss->used[p] + len > ss->stage_bytes)
+	if (len > ss->stage_cap)
+	{
+		stage_flush(ss, p, bytes);
+		write_chunk(ss, p, rec, len, bytes);
+		return;
+	}
+	if (ss->used[p] + len > ss->stage_cap)
 		stage_flush(ss, p, bytes);
 	if (ss->stage[p] == NULL)
-		ss->stage[p] = palloc(ss->stage_bytes);
+		ss->stage[p] = palloc(ss->stage_cap);
 	memcpy(ss->stage[p] + ss->used[p], rec, len);
 	ss->used[p] += len;
+}
+
+static void
+set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
+{
+	set_put_part(ss, part_of(hash, ss), rec, len, bytes);
 }
 
 static void
@@ -143,29 +182,63 @@ set_seal(SpillSet *ss, uint64 *bytes)
 static void
 set_free(SpillSet *ss)
 {
-	for (uint32 p = 0; p < ss->nparts; p++)
+	if (ss->files != NULL)
 	{
-		if (ss->files[p] != NULL)
-			BufFileClose(ss->files[p]);
+		for (uint32 p = 0; p < ss->nparts; p++)
+			if (ss->files[p] != NULL)
+				BufFileClose(ss->files[p]);
+		pfree(ss->files);
+		ss->files = NULL;
+	}
+	for (uint32 p = 0; p < ss->nparts; p++)
 		if (ss->stage[p] != NULL)
+		{
 			pfree(ss->stage[p]);
+			ss->stage[p] = NULL;
+		}
+	if (ss->file != NULL)
+	{
+		BufFileClose(ss->file);
+		ss->file = NULL;
 	}
 }
 
+static uint32
+spill_partitions(uint64 budget)
+{
+	const uint64 stage_total = budget / 2;
+	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 : budget / BLCKSZ;
+
+	return pg_prevpower2_32((uint32) Max(16, Min((uint64) SIFT_SPILL_PARTS, choices)));
+}
+
+static uint32
+spill_stage_cap(uint64 budget, uint32 nparts)
+{
+	return (uint32) Max((uint64) SPILL_STAGE_MIN, Min((uint64) SIFT_SPILL_STAGE_BYTES, budget / 2 / nparts));
+}
+
+uint64
+sift_gspill_buffer_bytes(uint64 budget)
+{
+	const uint32 nparts = spill_partitions(budget);
+
+	return nparts <= 32 ? (uint64) nparts * BLCKSZ : nparts * (uint64) spill_stage_cap(budget, nparts) + BLCKSZ;
+}
+
+/* MEM[MEM-AGG-11]: Per-partition BufFiles for <= 32 parts (1x sequential reads); single BufFile with >=4KB chunks for 64..256 */
 SiftGroupSpill *
 sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
-	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buffer_budget / 2, 1024));
-	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
-	const uint32 nparts = pg_prevpower2_32((uint32) Max(1, Min(SIFT_SPILL_PARTS, buffer_budget / per_partition)));
-	MemoryContext cxt = AllocSetContextCreateInternal(CurrentMemoryContext, "group spill",
-													  ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
+	const uint32 nparts = spill_partitions(buffer_budget);
+	const uint32 stage_cap = spill_stage_cap(buffer_budget, nparts);
+	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftGroupSpill *sp = palloc0(sizeof(SiftGroupSpill));
 
 	sp->shape = shape;
 	sp->cxt = cxt;
-	set_init(&sp->top, 0, nparts, stage_bytes);
+	set_init(&sp->top, 0, nparts, stage_cap);
 	MemoryContextSwitchTo(old);
 	return sp;
 }
@@ -174,6 +247,7 @@ typedef struct PutArg
 {
 	SpillSet   *ss;
 	uint64	   *bytes;
+	int32		fixed_part;		/* >= 0: write directly into this bucket */
 } PutArg;
 
 static void
@@ -181,18 +255,48 @@ put_cb(void *arg, uint64 hash, const uint8 *rec, uint32 len)
 {
 	PutArg	   *a = arg;
 
-	set_put(a->ss, hash, rec, len, a->bytes);
+	if (a->fixed_part >= 0)
+		set_put_part(a->ss, (uint32) a->fixed_part, rec, len, a->bytes);
+	else
+		set_put(a->ss, hash, rec, len, a->bytes);
 }
 
 void
 sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht)
 {
-	PutArg		a = {&sp->top, &sp->bytes};
+	PutArg		a = {&sp->top, &sp->bytes, -1};
 	MemoryContext old = MemoryContextSwitchTo(sp->cxt);
 
 	sift_rec_flush_ht(ht, sp->shape, &sp->rec, put_cb, &a);
 	MemoryContextSwitchTo(old);
 	sp->puts++;
+}
+
+void
+sift_gspill_put_bucket_ht(SiftGroupSpill *sp, uint32 bucket, const SiftSaltedHT *ht)
+{
+	const uint32 part = bucket & (sp->top.nparts - 1);
+	PutArg		a = {&sp->top, &sp->bytes, (int32) part};
+	MemoryContext old = MemoryContextSwitchTo(sp->cxt);
+
+	sift_rec_flush_ht(ht, sp->shape, &sp->rec, put_cb, &a);
+	stage_flush(&sp->top, part, &sp->bytes);
+	if (sp->top.stage[part] != NULL)
+	{
+		pfree(sp->top.stage[part]);
+		sp->top.stage[part] = NULL;
+	}
+	MemoryContextSwitchTo(old);
+	sp->puts++;
+}
+
+void
+sift_gspill_put_rec(SiftGroupSpill *sp, uint64 hash, const uint8 *rec, uint32 len)
+{
+	MemoryContext old = MemoryContextSwitchTo(sp->cxt);
+
+	set_put(&sp->top, hash, rec, len, &sp->bytes);
+	MemoryContextSwitchTo(old);
 }
 
 void
@@ -204,29 +308,28 @@ sift_gspill_flush(SiftGroupSpill *sp)
 	MemoryContextSwitchTo(old);
 }
 
+uint32
+sift_gspill_nparts(const SiftGroupSpill *sp)
+{
+	return sp->top.nparts;
+}
+
+bool
+sift_gspill_has_bucket(const SiftGroupSpill *sp, uint32 bucket)
+{
+	const uint32 p = bucket & (sp->top.nparts - 1);
+
+	return sp->top.per_part ? sp->top.files[p] != NULL : (sp->top.tail_fn[p] >= 0 || sp->top.used[p] > 0);
+}
+
 static void
 buf_fit(SiftRecBuf *buf, uint32 len)
 {
 	if (len <= buf->cap)
 		return;
 	buf->cap = Max(len, 1024);
-	/* check-memory: allow single spill record buffer bounded by uint32 record length */
+	/* check-memory: allow single spill record/chunk buffer bounded by uint32 length */
 	buf->p = buf->p ? repalloc_huge(buf->p, buf->cap) : MemoryContextAllocHuge(CurrentMemoryContext, buf->cap);
-}
-
-/* The next record of the file into buf (grown), false at the end */
-static bool
-read_record(BufFile *f, SiftRecBuf *buf)
-{
-	uint32		len;
-
-	buf_fit(buf, 8);
-	if (BufFileReadMaybeEOF(f, buf->p, 8, true) == 0)
-		return false;
-	len = sift_rec_len(buf->p);
-	buf_fit(buf, len);
-	BufFileReadExact(f, buf->p + 8, len - 8);
-	return true;
 }
 
 typedef struct Frame
@@ -235,13 +338,13 @@ typedef struct Frame
 	uint32		next;
 } Frame;
 
-/* the partitions of the levels a scan is in: the explicit stack of the recursion into the levels below */
 struct SiftGroupSpillIter
 {
 	SiftGroupSpill *sp;
 	uint64		budget;
 	bool		consume;
 	SiftRecBuf	rec;
+	SiftRecBuf	chunk;
 	Frame		stack[SIFT_SPILL_MAX_DEPTH + 1];
 	int			top;
 	SiftSaltedHT ht;
@@ -278,18 +381,14 @@ table_drop(SiftGroupSpillIter *it)
 	values_release(it->sp->shape);
 }
 
-/* The table into the next level: its groups leave it, and the records that follow go there */
+/* Split an oversized bucket into a deeper SpillSet (16 sequential per-partition BufFiles) */
 static SpillSet *
 split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 {
-	const uint64 buf_budget = Max(it->budget / 2, (uint64) 2 * (1024 + BLCKSZ));
-	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buf_budget / 8, 1024));
-	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
-	const uint32 nparts = pg_prevpower2_32((uint32) Max(2, Min(SIFT_SPILL_PARTS, buf_budget / per_partition)));
 	SpillSet   *sub = palloc(sizeof(SpillSet));
-	PutArg		a = {sub, bytes};
+	PutArg		a = {sub, bytes, -1};
 
-	set_init(sub, depth + 1, nparts, stage_bytes);
+	set_init(sub, depth + 1, 16, SPILL_STAGE_MIN);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
@@ -297,42 +396,43 @@ split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 	return sub;
 }
 
-/* the sort of the records by their hash: the partition has no level left to be split by, and the groups of one hash are the most a table must hold */
-static Datum
-sort_bytes(SiftRecBuf *b, const void *prefix, uint32 plen, const void *bytes, uint32 len)
+static int
+sort_run_cmp(const uint8 *a, uint32 alen, uint64 ak0,
+			 const uint8 *b, uint32 blen, uint64 bk0, void *arg)
 {
-	const Size	total = (Size) VARHDRSZ + plen + len;
+	const SortRun *run = arg;
 
-	if (total > MaxAllocSize)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("a spilled group record of %zu bytes is over 1 GB", (size_t) total),
-						errhint("Use shorter or fewer key and aggregate columns, or raise work_mem.")));
-	buf_fit(b, (uint32) total);
-	SET_VARSIZE(b->p, (uint32) total);
-	if (plen > 0)
-		memcpy(VARDATA(b->p), prefix, plen);
-	if (len > 0)
-		memcpy(VARDATA(b->p) + plen, bytes, len);
-	return PointerGetDatum(b->p);
+	(void) alen;
+	(void) blen;
+	if (ak0 != bk0)
+		return ak0 < bk0 ? -1 : 1;
+	if (!run->dist)
+		return 0;
+	{
+		const SiftRecOrderKey ka = sift_rec_order_key(run->shape, a);
+		const SiftRecOrderKey kb = sift_rec_order_key(run->shape, b);
+		int			c;
+
+		if (ka.nulls != kb.nulls)
+			return ka.nulls < kb.nulls ? -1 : 1;
+		c = Min(ka.klen, kb.klen) > 0 ? memcmp(ka.key, kb.key, Min(ka.klen, kb.klen)) : 0;
+		if (c != 0)
+			return c;
+		if (ka.klen != kb.klen)
+			return ka.klen < kb.klen ? -1 : 1;
+		if (ka.kind != kb.kind)
+			return ka.kind < kb.kind ? -1 : 1;
+		c = Min(ka.vlen, kb.vlen) > 0 ? memcmp(ka.value, kb.value, Min(ka.vlen, kb.vlen)) : 0;
+		if (c != 0)
+			return c;
+		return ka.vlen < kb.vlen ? -1 : (ka.vlen > kb.vlen ? 1 : 0);
+	}
 }
 
 static void
 sort_put(SortRun *run, uint64 hash, const uint8 *rec, uint32 len)
 {
-	ExecClearTuple(run->put);
-	run->put->tts_values[0] = Int64GetDatum((int64) hash);
-	if (run->desc->natts == 5)
-	{
-		const SiftRecOrderKey k = sift_rec_order_key(run->shape, rec);
-
-		run->put->tts_values[1] = sort_bytes(&run->key, &k.nulls, sizeof(k.nulls), k.key, k.klen);
-		run->put->tts_values[2] = Int32GetDatum(k.kind);
-		run->put->tts_values[3] = sort_bytes(&run->value, NULL, 0, k.value, k.vlen);
-	}
-	run->put->tts_values[run->desc->natts - 1] = sort_bytes(&run->datum, NULL, 0, rec, len);
-	memset(run->put->tts_isnull, 0, run->desc->natts * sizeof(bool));
-	ExecStoreVirtualTuple(run->put);
-	tuplesort_puttupleslot(run->sort, run->put);
+	sift_bsort_put_raw(run->sort, hash, rec, len);
 }
 
 static void
@@ -341,34 +441,15 @@ sort_put_cb(void *arg, uint64 hash, const uint8 *rec, uint32 len)
 	sort_put(arg, hash, rec, len);
 }
 
-/* The groups of the table go to a sort in the memory of the budget, and the records that follow go there */
 static void
 sort_begin(SiftGroupSpillIter *it)
 {
 	SiftGroupSpill *sp = it->sp;
 	SortRun    *run = palloc0(sizeof(SortRun));
-	const bool	dist = sp->shape->ext_dist_off != SIFT_HT_NO_EXT;
-	const int	ncols = dist ? 5 : 2;
-	AttrNumber	cols[] = {1, 2, 3, 4};
-	Oid			ops[] = {Int8LessOperator, ByteaLessOperator, Int4LessOperator, ByteaLessOperator};
-	Oid			coll[lengthof(cols)] = {0};
-	bool		nulls_first[lengthof(cols)] = {0};
 
 	run->shape = sp->shape;
-	run->desc = CreateTemplateTupleDesc(ncols);
-	TupleDescInitEntry(run->desc, 1, "hash", INT8OID, -1, 0);
-	if (dist)
-	{
-		TupleDescInitEntry(run->desc, 2, "key", BYTEAOID, -1, 0);
-		TupleDescInitEntry(run->desc, 3, "kind", INT4OID, -1, 0);
-		TupleDescInitEntry(run->desc, 4, "value", BYTEAOID, -1, 0);
-	}
-	TupleDescInitEntry(run->desc, ncols, "rec", BYTEAOID, -1, 0);
-	sift_tupdesc_finalize(run->desc);
-	run->sort = tuplesort_begin_heap(run->desc, dist ? lengthof(cols) : 1, cols, ops, coll, nulls_first,
-									(int) Max(it->budget / 1024, 64), NULL, TUPLESORT_NONE);
-	run->put = MakeSingleTupleTableSlot(run->desc, &TTSOpsVirtual);
-	run->get = MakeSingleTupleTableSlot(run->desc, &TTSOpsMinimalTuple);
+	run->dist = sp->shape->ext_dist_off != SIFT_HT_NO_EXT;
+	run->sort = sift_bsort_begin_raw(sp->cxt, it->budget, -1, false, true, sort_run_cmp, run);
 	sp->run = run;
 	sift_rec_flush_ht(&it->ht, sp->shape, &it->rec, sort_put_cb, run);
 	table_drop(it);
@@ -379,32 +460,21 @@ sort_end(SiftGroupSpill *sp)
 {
 	SortRun    *run = sp->run;
 
-	tuplesort_end(run->sort);
-	ExecDropSingleTupleTableSlot(run->put);
-	ExecDropSingleTupleTableSlot(run->get);
-	FreeTupleDesc(run->desc);
-	if (run->datum.p)
-		pfree(run->datum.p);
-	if (run->key.p != NULL)
-		pfree(run->key.p);
-	if (run->value.p != NULL)
-		pfree(run->value.p);
+	sift_bsort_end(run->sort);
 	pfree(run);
 	sp->run = NULL;
 }
 
-/* The next record of the sort into buf (grown), false at the end */
 static bool
 sort_read(SortRun *run, SiftRecBuf *buf)
 {
-	bool		isnull;
-	bytea	   *rec;
+	const uint8 *rec;
+	uint32		len;
 
-	if (!tuplesort_gettupleslot(run->sort, true, false, run->get, NULL))
+	if (!sift_bsort_next_raw(run->sort, &rec, &len))
 		return false;
-	rec = DatumGetByteaPP(slot_getattr(run->get, run->desc->natts, &isnull));
-	buf_fit(buf, VARSIZE_ANY_EXHDR(rec));
-	memcpy(buf->p, VARDATA_ANY(rec), VARSIZE_ANY_EXHDR(rec));
+	buf_fit(buf, len);
+	memcpy(buf->p, rec, len);
 	return true;
 }
 
@@ -473,7 +543,6 @@ sort_load_distinct(SiftGroupSpillIter *it)
 	return false;
 }
 
-/* The next table of the sorted records: the groups of one hash at a time into it->ht until it takes more than the budget, whose records are the same group wherever they are; false at the end of the sort */
 static bool
 sort_load(SiftGroupSpillIter *it)
 {
@@ -509,7 +578,6 @@ sort_load(SiftGroupSpillIter *it)
 	return false;
 }
 
-/* The table over its budget: its groups go to the next level of partitions, and from the last level to the sort */
 static void
 spill_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, bool skew, SpillSet **sub, uint64 *bytes)
 {
@@ -519,11 +587,29 @@ spill_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, bool skew, Spi
 		sort_begin(it);
 }
 
-/* The partition of the file into it->ht; one that takes more than the budget is split by the bits of the next level, which is then the next to read (false), or sorted at the last level */
+static void
+fold_rec(SiftGroupSpillIter *it, SiftRecMerge *m, uint32 depth, uint64 records, bool skew,
+		 SpillSet **sub, uint64 *bytes, uint32 *n, uint64 *rec_bytes, const uint8 *rec, uint32 rlen)
+{
+	if (++(*n) % 64 == 0)
+		CHECK_FOR_INTERRUPTS();
+	if (it->sp->run)
+		sort_put(it->sp->run, sift_rec_hash(rec), rec, rlen);
+	else if (*sub)
+		set_put(*sub, sift_rec_hash(rec), rec, rlen, bytes);
+	else
+	{
+		sift_rec_merge(m, rec);
+		*rec_bytes += rlen;
+		if ((*n % 64 == 0 || *rec_bytes >= 16 * 1024) && (*rec_bytes = 0, over_budget(it, m)))
+			spill_table(it, depth, records, skew, sub, bytes);
+	}
+}
+
+/* Read partition `part` (sequential per-partition BufFile or chunk chain in set->file) */
 static bool
 iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 {
-	BufFile    *f = set->files[part];
 	const uint32 depth = set->depth;
 	const uint64 records = set->records[part];
 	const bool	skew = depth > 0 && it->sp->shape->ext_dist_off != SIFT_HT_NO_EXT &&
@@ -535,23 +621,50 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 	uint32		n = 0;
 
 	table_init(it);
-	if (BufFileSeek(f, 0, 0, SEEK_SET) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind a spill file of the groups"),
-						errhint("Check the free space of the temporary tablespace.")));
-	while (read_record(f, &it->rec))
+	if (set->per_part)
 	{
-		if (++n % 64 == 0)
-			CHECK_FOR_INTERRUPTS();
-		if (it->sp->run)
-			sort_put(it->sp->run, sift_rec_hash(it->rec.p), it->rec.p, sift_rec_len(it->rec.p));
-		else if (sub)
-			set_put(sub, sift_rec_hash(it->rec.p), it->rec.p, sift_rec_len(it->rec.p), &bytes);
-		else
+		BufFile    *pf = set->files[part];
+		uint32		rlen;
+
+		if (BufFileSeek(pf, 0, 0, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
+							errhint("Check the free space of the temporary tablespace.")));
+		while (BufFileReadMaybeEOF(pf, &rlen, sizeof(rlen), true) == sizeof(rlen))
 		{
-			sift_rec_merge(&m, it->rec.p);
-			rec_bytes += sift_rec_len(it->rec.p);
-			if ((n % 64 == 0 || rec_bytes >= 16 * 1024) && (rec_bytes = 0, over_budget(it, &m)))
-				spill_table(it, depth, records, skew, &sub, &bytes);
+			buf_fit(&it->rec, rlen);
+			memcpy(it->rec.p, &rlen, sizeof(rlen));
+			if (rlen > sizeof(rlen))
+				BufFileReadExact(pf, it->rec.p + sizeof(rlen), rlen - sizeof(rlen));
+			fold_rec(it, &m, depth, records, skew, &sub, &bytes, &n, &rec_bytes, it->rec.p, rlen);
+		}
+	}
+	else
+	{
+		BufFile    *f = set->file;
+		int32		fn = set->tail_fn[part];
+		off_t		off = set->tail_off[part];
+
+		while (fn >= 0)
+		{
+			SpillChunkHdr hdr;
+			uint32		pos = 0;
+
+			if (BufFileSeek(f, fn, off, SEEK_SET) != 0)
+				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
+								errhint("Check the free space of the temporary tablespace.")));
+			BufFileReadExact(f, &hdr, sizeof(hdr));
+			buf_fit(&it->chunk, hdr.len);
+			BufFileReadExact(f, it->chunk.p, hdr.len);
+			fn = hdr.prev_fn;
+			off = (off_t) hdr.prev_off;
+			while (pos < hdr.len)
+			{
+				const uint8 *rec = it->chunk.p + pos;
+				const uint32 rlen = sift_rec_len(rec);
+
+				pos += rlen;
+				fold_rec(it, &m, depth, records, skew, &sub, &bytes, &n, &rec_bytes, rec, rlen);
+			}
 		}
 	}
 	if (!sub && !it->sp->run && over_budget(it, &m))
@@ -561,7 +674,7 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 	if (!sub && !it->sp->run)
 		return true;
 	if (it->sp->run)
-		tuplesort_performsort(it->sp->run->sort);
+		sift_bsort_finish(it->sp->run->sort);
 	else
 	{
 		set_seal(sub, &bytes);
@@ -607,8 +720,7 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 			out = it->live ? &it->ht : NULL;
 			continue;
 		}
-
-		while (p < set->nparts && set->files[p] == NULL)
+		while (p < set->nparts && (set->per_part ? set->files[p] == NULL : set->tail_fn[p] < 0))
 			p++;
 		if (p == set->nparts)
 		{
@@ -618,6 +730,11 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 				set_free(set);
 				pfree(set);
 			}
+			else if (it->consume && set->file != NULL)
+			{
+				BufFileClose(set->file);
+				set->file = NULL;
+			}
 			it->top--;
 			continue;
 		}
@@ -625,8 +742,13 @@ sift_gspill_iter_next(SiftGroupSpillIter *it)
 		it->live = iter_load(it, set, p);
 		if (it->consume || set->depth > 0)
 		{
-			BufFileClose(set->files[p]);
-			set->files[p] = NULL;
+			if (set->per_part && set->files[p] != NULL)
+			{
+				BufFileClose(set->files[p]);
+				set->files[p] = NULL;
+			}
+			else
+				set->tail_fn[p] = -1;
 		}
 		if (it->live)
 			out = &it->ht;
@@ -644,6 +766,8 @@ sift_gspill_iter_end(SiftGroupSpillIter *it)
 		sort_end(it->sp);
 	if (it->rec.p)
 		pfree(it->rec.p);
+	if (it->chunk.p)
+		pfree(it->chunk.p);
 	pfree(it);
 }
 

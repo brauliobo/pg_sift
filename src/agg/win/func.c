@@ -205,7 +205,7 @@ int4_arg(SiftAggInput *in, const Node *n, SiftWinFuncSpec *fs, int *slot_out)
 }
 
 bool
-sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAggWindowSpec *s, int f)
+sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, const SiftWinFrameSpec *fr, SiftAggWindowSpec *s, int f)
 {
 	SiftWinFuncSpec *fs = &s->win.funcs[f];
 	const int	nargs = list_length(wf->args);
@@ -220,6 +220,13 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 	if (kind == SWIN_COUNT && wf->winstar)
 		kind = SWIN_COUNT_STAR;
 	fs->kind = kind;
+	if (kind >= SWIN_COUNT_STAR || kind == SWIN_FIRST_VALUE || kind == SWIN_LAST_VALUE || kind == SWIN_NTH_VALUE)
+	{
+		fs->range_frame = fr->range;
+		fs->rows_frame = fr->rows_frame;
+		fs->frame_start = fr->frame_start;
+		fs->frame_end = fr->frame_end;
+	}
 
 	if (kind == SWIN_NTILE)
 	{
@@ -240,8 +247,6 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 	{
 		if (!no_arg_kind || nargs > 0)
 			return false;
-		if (kind == SWIN_COUNT_STAR)
-			fs->range_frame = range;
 		s->res_typid[f] = result_type(kind, InvalidOid);
 		return wf->wintype == s->res_typid[f];
 	}
@@ -264,8 +269,6 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 		if (!arg_type_ok(kind, in->col[slot].typid))
 			return false;
 	}
-	if (kind >= SWIN_COUNT_STAR)
-		fs->range_frame = range;
 	if (kind == SWIN_NTH_VALUE && !int4_arg(in, lsecond(wf->args), fs, &s->arg2_slot[f]))
 		return false;
 	if (kind == SWIN_LAG || kind == SWIN_LEAD)
@@ -283,4 +286,60 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 	}
 	s->res_typid[f] = result_type(kind, s->arg_typid[f]);
 	return wf->wintype == s->res_typid[f];
+}
+
+SiftVecType
+sift_win_result_type(const SiftWinFuncSpec *f)
+{
+	switch (f->kind)
+	{
+		case SWIN_ROW_NUMBER:
+		case SWIN_RANK:
+		case SWIN_DENSE_RANK:
+		case SWIN_NTILE:
+		case SWIN_COUNT_STAR:
+		case SWIN_COUNT:
+			return SVEC_I64;
+		case SWIN_PERCENT_RANK:
+		case SWIN_CUME_DIST:
+			return SVEC_F64;
+		case SWIN_SUM:
+			return f->arg_type == SVEC_F64 ? SVEC_F64 : SVEC_NUM128;
+		case SWIN_AVG:
+			return f->arg_type == SVEC_F64 ? SVEC_F64 : SVEC_NUM128;
+		default:
+			return f->arg_type;
+	}
+}
+
+uint32
+sift_win_tail_tie_first(const SiftWinZone *zones, uint32 n)
+{
+	uint32		lo = 0,
+				hi = n - 1;
+
+	Assert(n >= 1);
+	if (zones[n - 1].has_null)
+	{
+		while (lo < hi)
+		{
+			const uint32 mid = lo + (hi - lo) / 2;
+
+			if (zones[mid].has_null)
+				hi = mid;
+			else
+				lo = mid + 1;
+		}
+		return lo;
+	}
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (zones[mid].max >= zones[n - 1].max)
+			hi = mid;
+		else
+			lo = mid + 1;
+	}
+	return lo;
 }

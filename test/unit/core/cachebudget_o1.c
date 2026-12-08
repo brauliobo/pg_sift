@@ -220,6 +220,7 @@ fake_hash_destroy(HTAB *hash)
 #define sift_cache_delete_context unit_sift_cache_delete_context
 #define sift_cache_free unit_sift_cache_free
 
+#include "core/cachelimit.c"
 #include "core/cachebudget.c"
 
 #undef AllocSetContextCreateInternal
@@ -241,6 +242,9 @@ void sift_mem_trim_if_free(Size min_free) {}
 void sift_mem_trim_os(void) {}
 void sift_colz_thread_fini(void) {}
 Size sift_mem_budget_bytes(SiftBudgetClass cls, int np, int no) { return 4 * 1024 * 1024; }
+int sift_max_server_memory_usage = 0;
+void sift_shm_backend_cache_note(int64 delta_bytes) { (void) delta_bytes; }
+SiftMemAdmitState sift_shm_mem_pressure(Size extra) { (void) extra; return SIFT_ADMIT_OK; }
 void DefineCustomIntVariable(const char *name, const char *short_desc, const char *long_desc,
 							 int *valueAddr, int bootValue, int minValue, int maxValue,
 							 GucContext context, int flags, GucIntCheckHook check_hook,
@@ -665,6 +669,45 @@ test_register_many_kinds(void)
 	sift_cache_discard_all();
 }
 
+typedef struct NestedDelArg
+{
+	MemoryContext sibling;
+	MemoryContextCallback cb;
+} NestedDelArg;
+
+static void
+nested_del_cb(void *arg)
+{
+	NestedDelArg *nd = arg;
+
+	if (nd->sibling != NULL)
+	{
+		MemoryContext s = nd->sibling;
+
+		nd->sibling = NULL;
+		sift_cache_delete_context(s);
+	}
+}
+
+static void
+test_nested_delete_during_reset_cb(void)
+{
+	MemoryContext cont = sift_cache_create_context("nested_del_cont");
+	MemoryContext e1 = fake_create_ctx(TopMemoryContext, "nd_e1", 0, 4096, 65536);
+	MemoryContext e2 = fake_create_ctx(TopMemoryContext, "nd_e2", 0, 4096, 65536);
+	NestedDelArg nd = {.sibling = e2};
+
+	sift_cache_adopt_in(e1, cont);
+	sift_cache_adopt_in(e2, cont);	/* e2 is cont->last_head, e2->nextchild == e1 */
+	nd.cb = (MemoryContextCallback) {nested_del_cb, &nd, NULL};
+	/* Registered after entry_reset_cb so it fires first during delete, mimicking gbuf_gone -> evict. */
+	fake_register_cb(e1, &nd.cb);
+	sift_cache_delete_context(e1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after nested delete in reset cb: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_delete_context(cont);
+}
+
 int
 main(void)
 {
@@ -677,5 +720,6 @@ main(void)
 	test_failed_adopt_leaves_context();
 	test_auto_cap_and_explicit_override();
 	test_register_many_kinds();
+	test_nested_delete_during_reset_cb();
 	return sift_check_summary();
 }

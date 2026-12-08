@@ -116,6 +116,36 @@ put_tick(SiftRecPut put, void *arg, uint64 hash, const uint8 *rec, uint32 len, u
 	put(arg, hash, rec, len);
 }
 
+static void
+flush_slot(const SiftSaltedHT *ht, const SiftRadixShape *sh, const SiftAggSlot64 *s,
+		   SiftRecBuf *buf, SiftRecPut put, void *arg, uint32 *recs)
+{
+	uint32		len = build_state(buf, ht, sh, s);
+
+	put_tick(put, arg, s->hash64, buf->p, len, recs);
+	if (sh->ext_dist_off != SIFT_HT_NO_EXT)
+	{
+		const SiftDistSet *set = *(SiftDistSet **) (sift_ht_ext(ht, s) + sh->ext_dist_off);
+		uint32		pos = 0,
+					vlen;
+		const uint8 *vbytes;
+		uint64		v;
+
+		if (set && set->wide)
+			while (sift_dist_next_bytes(set, &pos, &vbytes, &vlen))
+			{
+				len = build_distinct(buf, ht, s, REC_DISTINCT_BYTES, vlen, vbytes, vlen);
+				put_tick(put, arg, s->hash64, buf->p, len, recs);
+			}
+		else
+			while (set && sift_dist_next(set, &pos, &v))
+			{
+				len = build_distinct(buf, ht, s, REC_DISTINCT, v, NULL, 0);
+				put_tick(put, arg, s->hash64, buf->p, len, recs);
+			}
+	}
+}
+
 void
 sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *sh, SiftRecBuf *buf, SiftRecPut put, void *arg)
 {
@@ -128,31 +158,23 @@ sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *sh, SiftRecBuf *
 		return;
 	}
 	SIFT_HT_FOREACH(ht, s)
+		flush_slot(ht, sh, s, buf, put, arg, &recs);
+}
+
+void
+sift_rec_flush_ht_mask(const SiftSaltedHT *ht, const SiftRadixShape *sh, SiftRecBuf *buf,
+					   const uint64 bucket_mask[4], SiftRecPut put, void *arg)
+{
+	SiftAggSlot64 *s;
+	uint32		recs = 0;
+
+	Assert(sh->flush == NULL);
+	SIFT_HT_FOREACH(ht, s)
 	{
-		uint32		len = build_state(buf, ht, sh, s);
+		const uint32 b = SIFT_HASH_RADIX(s->hash64, 8);
 
-		put_tick(put, arg, s->hash64, buf->p, len, &recs);
-		if (sh->ext_dist_off != SIFT_HT_NO_EXT)
-		{
-			const SiftDistSet *set = *(SiftDistSet **) (sift_ht_ext(ht, s) + sh->ext_dist_off);
-			uint32		pos = 0,
-						vlen;
-			const uint8 *vbytes;
-			uint64		v;
-
-			if (set && set->wide)
-				while (sift_dist_next_bytes(set, &pos, &vbytes, &vlen))
-				{
-					len = build_distinct(buf, ht, s, REC_DISTINCT_BYTES, vlen, vbytes, vlen);
-					put_tick(put, arg, s->hash64, buf->p, len, &recs);
-				}
-			else
-				while (set && sift_dist_next(set, &pos, &v))
-				{
-					len = build_distinct(buf, ht, s, REC_DISTINCT, v, NULL, 0);
-					put_tick(put, arg, s->hash64, buf->p, len, &recs);
-				}
-		}
+		if (((bucket_mask[b >> 6] >> (b & 63)) & 1) != 0)
+			flush_slot(ht, sh, s, buf, put, arg, &recs);
 	}
 }
 

@@ -19,6 +19,7 @@
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
 #include "agg/star/row.h"
+#include "agg/star/radix.h"
 #include "agg/star/run.h"
 #include "agg/star/cost.h"
 #include "agg/star/dense.h"
@@ -51,14 +52,11 @@ struct SiftAggStarRun
 	bool		chunk_more[SIFT_STAR_MAX_DIMS];	/* streaming chunks of part[d]: more rows remain in the open cursor or pend_row[d] */
 	bool		keyed[SIFT_STAR_MAX_DIMS];	/* a chunked outer, semi or anti dim also runs a distinct-keys pass */
 	bool		in_keys[SIFT_STAR_MAX_DIMS];	/* currently on the distinct-keys pass of chunked part[d] */
-	bool		has_pending[SIFT_STAR_MAX_DIMS];	/* one overflow row held in pend_row[d] / pend_cx[d] */
-	uint32		nulls_seen[SIFT_STAR_MAX_DIMS];	/* NULL-key rows skipped across a chunk stream of part 0 */
-	SiftStarRow pend_row[SIFT_STAR_MAX_DIMS];
-	MemoryContext pend_cx[SIFT_STAR_MAX_DIMS];
+	SiftStarRadix *radix[SIFT_STAR_MAX_DIMS];
 	bool		dirty[SIFT_STAR_MAX_DIMS];	/* the part or chunk of the pass is not the one the table holds */
 	int			deferred;
 	uint32		passes;
-	uint32		nulls;			/* the rows of a NULL key the read of a dimension in hand passed over (take_row) */
+	uint32		nulls[SIFT_STAR_MAX_DIMS];
 	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
 	uint32		scans_left;		/* the scans of the fact table the pass still has to read */
 	uint64		budget;			/* total hash_mem/2 budget shared dynamically across dimensions */
@@ -173,36 +171,7 @@ rewind_dim(SiftAggStarRun *r, int d)
 	}
 	r->read[d] = true;
 	r->any_row[d] = false;
-	r->nulls = 0;
-}
-
-/* The next row of the plan of dimension d that is of the part, or with nulls of a NULL key (its cells in the memory of the row, until the next call): false at the end */
-static bool
-next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row)
-{
-	TupleTableSlot *slot;
-	bool		keep = false;
-
-	while (!keep && (slot = next_row(r, d)) != NULL && !TupIsNull(slot))
-	{
-		MemoryContext old;
-
-		r->any_row[d] = true;
-		CHECK_FOR_INTERRUPTS();
-		MemoryContextReset(r->rowcx);
-		old = MemoryContextSwitchTo(r->rowcx);
-		*row = (SiftStarRow) {0};
-		keep = sift_star_take_row(r->x, d, rd, slot, nparts, part, nulls, row, &r->nulls);
-		MemoryContextSwitchTo(old);
-	}
-	return keep;
-}
-
-static void
-row_too_big(void)
-{
-	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a row of a dimension of the star join does not fit one allocation"),
-					errhint("Run the statement with sift.enable_agg = off.")));
+	r->nulls[d] = 0;
 }
 
 /*
@@ -219,82 +188,6 @@ pass_mode(const SiftAggStarRun *r, int d)
 	if (r->in_keys[d])
 		return mode == SAGG_J_SEMI_EQUI ? SAGG_J_SEMI_EQUI : SAGG_J_ANTI_EQUI;
 	return sift_star_preserves_dim(mode) ? SAGG_J_RIGHT_EQUI : SAGG_J_INNER_EQUI;
-}
-
-/* Copy the single overflow row that ended a chunk so the next chunk resumes without rewinding */
-static void
-save_pending(SiftAggStarRun *r, int d, const SiftStarShape *sh, const SiftStarRow *row)
-{
-	MemoryContext old;
-
-	r->pend_cx[d] = r->pend_cx[d] ? (MemoryContextReset(r->pend_cx[d]), r->pend_cx[d]) : sift_mem_allocset_create(r->cx, "sift agg star pending");
-	old = MemoryContextSwitchTo(r->pend_cx[d]);
-	r->pend_row[d] = *row;
-	for (int k = 0; k < sh->nkeys; k++)
-		if (sh->kcls[k] == SSC_STR && !row->key_null[k] && row->key_len[k] > 0)
-			r->pend_row[d].key_p[k] = memcpy(palloc(row->key_len[k]), row->key_p[k], row->key_len[k]);
-	for (int c = 0; c < sh->npay; c++)
-		if (sh->pcls[c] == SSC_STR && !row->pay_null[c] && row->pay_len[c] > 0)
-			r->pend_row[d].pay_p[c] = memcpy(palloc(row->pay_len[c]), row->pay_p[c], row->pay_len[c]);
-	MemoryContextSwitchTo(old);
-	r->has_pending[d] = true;
-}
-
-/* Reads the plan of the dimension into its table (whole part, distinct keys, or one streamed chunk); false when non-chunked read exceeds budget */
-static bool
-read_dim(SiftAggStarRun *r, int d, uint32 nparts, uint32 part, uint64 budget, bool chunked, bool rewind)
-{
-	StarRead	sh;
-	SiftStarDim *dim = &r->dim[d];
-	SiftStarRow row;
-	bool		fits = true;
-
-	sift_star_read_of(r->x, d, budget, &sh);
-	sh.shape.mode = pass_mode(r, d);
-	if (rewind)
-	{
-		rewind_dim(r, d);
-		r->has_pending[d] = false;
-		r->nulls_seen[d] = 0;
-	}
-	sift_star_dim_init(dim, &sh.shape);
-	if (chunked)
-	{
-		if (r->has_pending[d] && !(r->has_pending[d] = false, sift_star_dim_add(dim, &r->pend_row[d])))
-			row_too_big();
-		r->chunk_more[d] = false;
-		while (next_taken(r, d, &sh, nparts, part, false, &row))
-		{
-			r->nulls_seen[d] += r->nulls;
-			r->nulls = 0;
-			if (!sift_star_dim_add(dim, &row))
-			{
-				if (dim->nrows == 0)
-					row_too_big();
-				save_pending(r, d, &sh.shape, &row);
-				r->chunk_more[d] = true;
-				break;
-			}
-		}
-		r->nulls_seen[d] += r->nulls;
-		r->nulls = 0;
-		sift_star_dim_finish(dim);
-		dim->nnull = r->nulls_seen[d];
-		return true;
-	}
-	if (rewind && nparts == 1 && r->leaves[d] == NULL)
-		r->keyed_read = sift_dimcache_keyed_open(r->ps[d], r->qcx);
-	while (fits && next_taken(r, d, &sh, nparts, part, false, &row))
-		fits = r->in_keys[d] ? sift_star_dim_add_key(dim, &row) : sift_star_dim_add(dim, &row);
-	if (r->keyed_read != NULL)
-	{
-		sift_dimcache_keyed_close(r->keyed_read);
-		r->keyed_read = NULL;
-	}
-	if (fits)
-		sift_star_dim_finish(dim);
-	dim->nnull = r->nulls;
-	return fits;
 }
 
 static void
@@ -363,16 +256,83 @@ skip_dim(SiftAggStarRun *r, int d)
 	MemoryContextSwitchTo(old);
 }
 
-/* Reads dimension d for the pass; in the first pass, with the classes of keys it needs to fit, or as the cache holds it when it need not be read. A table that fits whole and is not kept for later statements is the statement's: a node that joins the same relation takes it */
+/* Load current partition (or next chunk / distinct-keys pass) from radix spill set without any ExecReScan */
+static void
+load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
+{
+	SiftStarRadix *rx = r->radix[d];
+	StarRead	rd;
+	bool		fits;
+
+	sift_star_read_of(r->x, d, budget, &rd);
+	if (r->chunk[d] > 0 || r->in_keys[d])
+	{
+		rd.shape.mode = pass_mode(r, d);
+		fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], !r->in_keys[d], r->in_keys[d],
+									r->in_keys[d], &r->chunk_more[d]);
+		if (!fits)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("the keys of a dimension of a star join do not fit work_mem"),
+							errhint("Increase work_mem.")));
+		return;
+	}
+	rd.shape.mode = r->x->dim[d].mode;
+	fits = sift_star_radix_fit(rx, r->part[d], &rd.shape, &r->dim[d], (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS), r->part[d] == 0 && pass == 0, &r->nparts[d], &r->chunk_more[d]);
+	if (fits)
+		return;
+
+	/* Partition still exceeds budget (skew or single-part range join): stream chunks from local spill file */
+	{
+		const SiftAggJoinMode mode = r->x->dim[d].mode;
+
+		sift_star_dim_free(&r->dim[d]);
+		if (!sift_star_chunks(mode, r->x->on[d] != NIL))
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("a dimension of a star join does not fit work_mem and no chunks of it answer the join"),
+							errdetail("A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."),
+							errhint("Increase work_mem.")));
+		r->keyed[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || sift_star_keeps_fact(mode);
+		r->chunk[d] = 0;
+		r->in_keys[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI;
+		rd.shape.mode = pass_mode(r, d);
+		fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], !r->in_keys[d], true,
+									r->in_keys[d], &r->chunk_more[d]);
+		if (!fits)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("the keys of a dimension of a star join do not fit work_mem"),
+							errhint("Increase work_mem.")));
+	}
+}
+
+/*
+ * Single-pass dimension build: reads child PlanState r->ps[d] strictly ONCE.
+ * If the dimension fits in budget, builds directly into r->dim[d] (supporting dim_cache & shared_dim).
+ * On first overflow, spills buffered + remaining rows into radix partitions (agg/star/radix.h) in that
+ * same pass and loads part 0 from local BufFile (zero ExecReScan calls!).
+ */
 static void
 build_dim(SiftAggStarRun *r, int d, uint32 pass)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->cx);
+	MemoryContext dim_cx;
 	const uint64 budget = dim_budget(r, d);
-	bool		settled = false;
+	const bool	preserves = sift_star_preserves_dim(r->x->dim[d].mode);
+	StarRead	rd;
+	SiftStarShape sh;
+	SiftAggSharedDim *share = NULL;
+	bool		keep = false;
+	bool		hit = false;
+	bool		spilled = false;
+	TupleTableSlot *slot;
 
 	free_dim(r, d);
 	r->dc[d] = NULL;
+	if (pass == 0)
+	{
+		sift_star_radix_free(r->radix[d]);
+		r->radix[d] = NULL;
+	}
+
 	if (pass == 0 && r->fact.ops != NULL && !(r->x->ntests > 0 && !r->x->quals_first) &&
 		(guard_mask(r, false) & (UINT32_C(1) << d)) == 0)
 		r->found[d] = sift_agg_found_open(&r->fact, r->x, d, r->ps[d], r->cx, &r->fstats);
@@ -382,102 +342,146 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (r->chunk[d] > 0 || r->in_keys[d])
+	/* Already radix-partitioned on pass 0: load next partition / chunk from BufFile (zero ExecReScan!) */
+	if (r->radix[d] != NULL && r->radix[d]->parts != NULL)
 	{
-		if (!read_dim(r, d, r->nparts[d], r->part[d], budget, !r->in_keys[d], r->in_keys[d]))
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the keys of a dimension of a star join do not fit work_mem"),
-							errhint("Increase work_mem.")));
+		load_from_radix(r, d, budget, pass);
+		r->dim[d].nnull = r->nulls[d];
+		r->any_row[d] = true;
 		r->have[d] = true;
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && r->nparts[d] == 1 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 && find_kept(r, d, budget))
+	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 && find_kept(r, d, budget))
 	{
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	do
-	{
-		const bool	keep = pass == 0 && r->nparts[d] == 1 && r->dc[d] != NULL;
-		SiftStarShape sh;
-		bool		hit = false;
-		SiftAggSharedDim *share = NULL;
-		bool		fits,
-					small,
-					last,
-					whole = true;
 
-		if (pass == 0 && r->nparts[d] == 1 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0)
+	keep = (pass == 0 && r->dc[d] != NULL);
+	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0)
+	{
+		sift_star_shape_of(r->x, d, budget, &sh);
+		share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
+		if (keep && !hit && share != NULL)
 		{
-			sift_star_shape_of(r->x, d, budget, &sh);
-			share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
-			if (keep && !hit && share != NULL)
+			sift_agg_shared_dim_abort(share);
+			share = NULL;
+		}
+	}
+	if (hit)
+	{
+		r->shared[d] = true;
+		r->nshared++;
+		r->have[d] = true;
+		r->dirty[d] = false;
+		MemoryContextSwitchTo(old);
+		return;
+	}
+
+	rewind_dim(r, d);
+	if (r->leaves[d] == NULL)
+		r->keyed_read = sift_dimcache_keyed_open(r->ps[d], r->qcx);
+	sift_star_read_of(r->x, d, budget, &rd);
+	dim_cx = keep ? sift_dimcache_read_cx(r->dc[d]) : (share != NULL ? sift_agg_shared_dim_cx(share) : r->cx);
+	MemoryContextSwitchTo(dim_cx);
+	sift_star_dim_init(&r->dim[d], &rd.shape);
+
+	/* Single pass over the dimension PlanState */
+	while ((slot = next_row(r, d)) != NULL && !TupIsNull(slot))
+	{
+		MemoryContext save_cx;
+		SiftStarRow row = {0};
+		bool		anynull;
+
+		r->any_row[d] = true;
+
+		CHECK_FOR_INTERRUPTS();
+		MemoryContextReset(r->rowcx);
+		save_cx = MemoryContextSwitchTo(r->rowcx);
+		anynull = sift_star_take_row(r->x, d, &rd, slot, preserves, &row);
+		MemoryContextSwitchTo(save_cx);
+
+		if (anynull)
+		{
+			r->nulls[d]++;
+			if (preserves)
+			{
+				MemoryContext cur = MemoryContextSwitchTo(r->cx);
+
+				if (r->radix[d] == NULL)
+					r->radix[d] = sift_star_radix_new(r->cx);
+				sift_star_radix_put(r->radix[d], &rd.shape, &row, true);
+				MemoryContextSwitchTo(cur);
+			}
+			continue;
+		}
+		if (spilled)
+		{
+			sift_star_radix_put(r->radix[d], &rd.shape, &row, false);
+			continue;
+		}
+		if (!sift_star_dim_add(&r->dim[d], &row))
+		{
+			uint32		nparts = 1;
+
+			/* Switch to single-pass radix spill without ever rescanning r->ps[d] */
+			MemoryContextSwitchTo(r->cx);
+			if (sift_star_parts_split(&rd.shape) && sift_star_dim_splits(&r->dim[d], 2))
+			{
+				const uint64 est_rows = (uint64) Max(r->ps[d]->plan->plan_rows, (double) r->dim[d].nrows);
+				const uint64 est_bytes = Max(r->dim[d].bytes * 2, est_rows * (uint64) Max(r->ps[d]->plan->plan_width + 48, 64));
+				uint32		n = 2;
+
+				while (n < (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS) && est_bytes * 2 > budget * (uint64) n)
+					n <<= 1;
+				nparts = n;
+			}
+			if (r->radix[d] == NULL)
+				r->radix[d] = sift_star_radix_new(r->cx);
+			sift_star_radix_spill_dim(r->radix[d], &r->dim[d], nparts);
+			sift_star_dim_free(&r->dim[d]);
+			if (share != NULL)
 			{
 				sift_agg_shared_dim_abort(share);
 				share = NULL;
 			}
+			keep = false;
+			sift_star_radix_put(r->radix[d], &rd.shape, &row, false);
+			r->nparts[d] = nparts;
+			r->part[d] = 0;
+			spilled = true;
 		}
-		if (hit)
-		{
-			r->shared[d] = true;
-			r->nshared++;
-			break;
-		}
-		if (keep)
-			MemoryContextSwitchTo(sift_dimcache_read_cx(r->dc[d]));
-		else if (share != NULL)
-			MemoryContextSwitchTo(sift_agg_shared_dim_cx(share));
-		fits = read_dim(r, d, r->nparts[d], r->part[d], budget, false, true);
+	}
+
+	if (r->keyed_read != NULL)
+	{
+		sift_dimcache_keyed_close(r->keyed_read);
+		r->keyed_read = NULL;
+	}
+	MemoryContextSwitchTo(r->cx);
+	if (spilled)
+		load_from_radix(r, d, budget, pass);
+	else
+	{
+		MemoryContextSwitchTo(dim_cx);
+		sift_star_dim_finish(&r->dim[d]);
+		r->dim[d].nnull = r->nulls[d];
 		MemoryContextSwitchTo(r->cx);
-		{
-			const uint64 min_bytes = r->dim[d].dense ? 0 : dim_min_hash_bytes(r, d);
-			const uint64 var_budget = budget > min_bytes ? min_bytes + (budget - min_bytes) / 2 : min_bytes;
-
-			small = fits && (r->nparts[d] == 1 || r->dim[d].bytes <= Max(budget / 2, var_budget));
-		}
-		last = small || pass > 0 || r->nparts[d] >= (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS) || !sift_star_parts_split(&r->dim[d].shape) ||
-			!sift_star_dim_splits(&r->dim[d], r->nparts[d] * 2);
-		if (!fits && last)
-		{
-			const SiftAggJoinMode mode = r->x->dim[d].mode;
-
-			whole = false;
-			sift_star_dim_free(&r->dim[d]);
-			if (share != NULL)
-				sift_agg_shared_dim_abort(share);
-			share = NULL;
-			if (!sift_star_chunks(mode, r->x->on[d] != NIL))
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a dimension of a star join does not fit work_mem and no chunks of it answer the join"),
-								errdetail("A range semi, anti or left join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
-			r->keyed[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || sift_star_keeps_fact(mode);
-			r->chunk[d] = 0;
-			r->in_keys[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI;
-			fits = read_dim(r, d, r->nparts[d], r->part[d], budget, !r->in_keys[d], true);
-			if (!fits)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the keys of a dimension of a star join do not fit work_mem"),
-								errhint("Increase work_mem.")));
-		}
-		settled = fits && last;
-		if (keep && fits && whole)
+		if (keep)
 		{
 			r->built++;
 			r->kept[d] = sift_dimcache_keep(r->dc[d], &r->dim[d]);
 		}
-		else if (settled && share != NULL)
+		else if (share != NULL)
 		{
 			sift_agg_shared_dim_publish(share, &r->dim[d]);
 			r->shared[d] = true;
 		}
-		if (settled)
-			continue;
-		sift_star_dim_free(&r->dim[d]);
-		if (share != NULL)
-			sift_agg_shared_dim_abort(share);
-		r->nparts[d] *= 2;
-		r->part[d] = 0;
-	} while (!settled);
+	}
+	r->dim[d].nnull = r->nulls[d];
 	r->have[d] = true;
 	r->dirty[d] = false;
 	MemoryContextSwitchTo(old);
@@ -487,7 +491,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 static bool
 streams_nulls(const SiftAggStarRun *r, int d)
 {
-	return sift_star_preserves_dim(r->x->dim[d].mode) && r->found[d] == NULL && r->part[d] == 0 && !r->chunk_more[d] && !r->in_keys[d] && r->dim[d].nnull > 0;
+	return sift_star_preserves_dim(r->x->dim[d].mode) && r->found[d] == NULL && r->part[d] == 0 && !r->chunk_more[d] && !r->in_keys[d] && r->radix[d] != NULL && r->radix[d]->nnull > 0;
 }
 
 /* dimension d starts at the first chunk of the part: read again when reread */
@@ -499,8 +503,7 @@ reset_dim(SiftAggStarRun *r, int d, uint32 part, bool reread)
 		r->any_row[d] = false;
 	r->part[d] = part;
 	r->chunk[d] = 0;
-	r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-	r->nulls_seen[d] = 0;
+	r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = false;
 }
 
 static bool
@@ -714,36 +717,19 @@ sift_agg_star_next_raw(SiftAggStarRun *r)
 	return true;
 }
 
-/* The rows of a NULL key of preserved dimension d, read from its plan in tables of a budget each, come out as rows no fact row matched */
+static void
+emit_nulls(void *ctx, int d, const SiftStarDim *batch)
+{
+	sift_agg_pipe_unmatched(ctx, d, batch);
+}
+
 static void
 stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 {
-	MemoryContext cx = sift_mem_allocset_create(r->cx, "sift agg star NULL keys");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	StarRead	rd;
-	SiftStarDim batch;
-	SiftStarRow row;
-	bool		more;
+	SiftStarShape sh;
 
-	sift_star_read_of(r->x, d, dim_budget(r, d), &rd);
-	rewind_dim(r, d);
-	sift_star_dim_init(&batch, &rd.shape);
-	do
-	{
-		more = next_taken(r, d, &rd, 1, 0, true, &row);
-		if (more && sift_star_dim_add(&batch, &row))
-			continue;
-		sift_star_dim_finish(&batch);
-		MemoryContextSwitchTo(old);
-		sift_agg_pipe_unmatched(p, d, &batch);
-		MemoryContextSwitchTo(cx);
-		MemoryContextReset(cx);
-		sift_star_dim_init(&batch, &rd.shape);
-		if (more && !sift_star_dim_add(&batch, &row))
-			row_too_big();
-	} while (more);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
+	sift_star_shape_of(r->x, d, dim_budget(r, d), &sh);
+	sift_star_radix_stream_nulls(r->radix[d], &sh, d, emit_nulls, p);
 }
 
 void
@@ -864,7 +850,7 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 		r->have[d] = r->shared[d] = r->found[d] == NULL;
 		r->part[d] = r->chunk[d] = 0;
 		r->nparts[d] = 1;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = r->dirty[d] = r->any_row[d] = false;
+		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->dirty[d] = r->any_row[d] = false;
 	}
 	r->passes = 1;
 }
@@ -975,11 +961,11 @@ sift_agg_star_close(SiftAggStarRun *r)
 		free_dim(r, d);
 		r->dc[d] = NULL;
 		r->found[d] = NULL;
-		r->pend_cx[d] = NULL;
+		sift_star_radix_free(r->radix[d]);
+		r->radix[d] = NULL;
+		r->nparts[d] = 1;
 		reset_dim(r, d, 0, true);
 	}
-	if (r->deferred >= 0)
-		r->nparts[r->deferred] = 1;
 	r->deferred = -1;
 	MemoryContextReset(r->cx);
 	sift_mem_release_os(r->bytes);

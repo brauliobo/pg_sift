@@ -21,7 +21,7 @@ static SiftWbufReader *r;
 static void
 grow_past_1gb(void *arg)
 {
-	asm_piece(r, arg);
+	asm_piece(r, arg, NULL);
 }
 
 /* A reader whose doc has nasm terms in asmbytes bytes, its arrays full; then one more piece of one term */

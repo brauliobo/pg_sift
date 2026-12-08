@@ -20,6 +20,12 @@ sift_agg_forced(Cost c)
 	return sift_agg_force ? c * FORCE_SCALE : c;
 }
 
+Cost
+sift_agg_unforced(Cost c)
+{
+	return sift_agg_force ? c / FORCE_SCALE : c;
+}
+
 void
 sift_agg_force_price(Path *p)
 {

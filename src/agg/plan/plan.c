@@ -47,6 +47,7 @@
 #include "agg/plan/rows.h"
 #include "agg/plan/unnest.h"
 #include "agg/par/pg.h"
+#include "agg/join/batch_agg.h"
 #include "agg/join/push.h"
 #include "agg/expr/num.h"
 #include "agg/argext/argext.h"
@@ -763,8 +764,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		NIL, NIL, pg_path != NULL ? (child_paths != NIL ? list_concat_copy(child_paths, list_make1(pg_path)) : list_make1(pg_path)) : child_paths);
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
-	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres &&
-		sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
+	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres && sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
 		p->spec.proj = proj_name;
 	else
 		scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
@@ -891,6 +891,7 @@ sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *inp
 	if (stage != UPPERREL_GROUP_AGG)
 		return;
 	group_agg_paths(root, input_rel, output_rel, extra);
+	sift_agg_batch_agg_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra);
 	sift_agg_order_paths(root, output_rel);
 }
 

@@ -86,6 +86,9 @@ sift_rec_len(const uint8 *rec)
 
 /* Every group of the table, as its state record and a value record for each value of its set, to put */
 extern void sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf, SiftRecPut put, void *arg);
+/* Flush only groups whose 8-bit hash bucket (hash >> 56) has its bit set in bucket_mask[4] */
+extern void sift_rec_flush_ht_mask(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf,
+								   const uint64 bucket_mask[4], SiftRecPut put, void *arg);
 
 typedef struct SiftRecOrderKey
 {

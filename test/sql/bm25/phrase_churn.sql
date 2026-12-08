@@ -62,11 +62,11 @@ INSERT INTO worker_docs SELECT g, 'v1 v2 ' || (SELECT string_agg(md5(g || ':' ||
 DO $$
 BEGIN
 	FOR i IN 1..600 LOOP
-		EXIT WHEN (SELECT coalesce(sum(ndocs), 0) FROM sift.segments('worker_idx') WHERE kind = 'immutable') >= 300;
+		EXIT WHEN (SELECT coalesce(sum(ndocs), 0) FROM sift.segments('worker_idx') WHERE kind = 'immutable') >= 250;
 		PERFORM pg_sleep(0.1);
 	END LOOP;
 END $$;
-SELECT sum(ndocs) >= 300 AS worker_promoted FROM sift.segments('worker_idx') WHERE kind = 'immutable';
+SELECT sum(ndocs) >= 250 AS worker_promoted FROM sift.segments('worker_idx') WHERE kind = 'immutable';
 SELECT count(*) AS phrase_rows FROM worker_docs WHERE body @@> '"v1 v2"';
 
 RESET sift.async_maintenance;

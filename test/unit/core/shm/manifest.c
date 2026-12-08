@@ -41,231 +41,12 @@ sub_fetch_then(volatile pg_atomic_uint32 *ptr, int32 sub)
 #define pg_atomic_sub_fetch_u32(ptr, sub) sub_fetch_then((ptr), (sub))
 
 #include "core/shm/manifest.c"
+#include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
+#include "core/shm/manifest_pins.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
-
-int			MaxBackends = 128;
-int			sift_shared_cache_kb = 1024;
-char	   *sift_test_dsm_fail;
-volatile uint32 InterruptHoldoffCount;
-ErrorContextCallback *error_context_stack;
-sigjmp_buf *PG_exception_stack;
-
-static uint64 allocs;
-static uint64 addresses;
-static int64 reserved;
-static bool reserve_fails;
-static int64 reserve_cap;
-static bool enlarge_fails;
-static pg_on_exit_callback exit_cb[4];
-static int	nexit;
-static bool exit_in_alloc;
-static bool alloc_fails;
-static sigjmp_buf exit_jmp;
-
-/* What errfinish does in the server: the error goes to the innermost PG_TRY */
-void
-pg_re_throw(void)
-{
-	siglongjmp(*PG_exception_stack, 1);
-}
-
-static void
-throw_error(void)
-{
-	pg_re_throw();
-}
-
-/* Whether fn raised an ERROR, caught as the caller of the code under test would catch it */
-static bool
-raises(void (*fn) (void *), void *arg)
-{
-	sigjmp_buf	jb;
-	sigjmp_buf *outer = PG_exception_stack;
-
-	if (sigsetjmp(jb, 0) != 0)
-	{
-		PG_exception_stack = outer;
-		return true;
-	}
-	PG_exception_stack = &jb;
-	fn(arg);
-	PG_exception_stack = outer;
-	return false;
-}
-
-/* What proc_exit does on FATAL: the exit callbacks run, last registered first, and no PG_CATCH does */
-static void
-exit_now(void)
-{
-	exit_in_alloc = false;
-	while (nexit > 0)
-		exit_cb[--nexit] (1, (Datum) 0);
-	siglongjmp(exit_jmp, 1);
-}
-
-void *
-sift_dsm_try(const char *name, Size size, SiftDsmInit init)
-{
-	return stub_segment(size, init);
-}
-
-void
-before_shmem_exit(pg_on_exit_callback function, Datum arg)
-{
-	SIFT_CHECK(nexit < lengthof(exit_cb));
-	exit_cb[nexit++] = function;
-}
-
-void
-AbortOutOfAnyTransaction(void)
-{
-}
-
-void
-dsa_detach(dsa_area *a)
-{
-}
-
-bool
-RecoveryInProgress(void)
-{
-	return false;
-}
-
-MemoryContext
-sift_cache_create_context(const char *name)
-{
-	return AllocSetContextCreate(CurrentMemoryContext, "test manifest area", ALLOCSET_SMALL_SIZES);
-}
-
-bool
-sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes)
-{
-	if (reserve_fails)
-	{
-		reserve_fails = false;
-		throw_error();
-	}
-	if (reserve_cap > 0 && reserved + (int64) bytes > reserve_cap)
-		return false;
-	reserved += bytes;
-	return true;
-}
-
-void
-sift_shm_release_shared(SiftShmPoolId pool, Size bytes)
-{
-	reserved -= bytes;
-}
-
-static uint64 evictions;
-
-void
-sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
-{
-	evictions += count;
-}
-
-void
-ResourceOwnerEnlarge(ResourceOwner owner)
-{
-	if (enlarge_fails)
-	{
-		enlarge_fails = false;
-		throw_error();
-	}
-}
-
-void
-ResourceOwnerRemember(ResourceOwner owner, Datum value, const ResourceOwnerDesc *kind)
-{
-}
-
-void
-ResourceOwnerForget(ResourceOwner owner, Datum value, const ResourceOwnerDesc *kind)
-{
-}
-
-void
-sift_lease_invalidate(const RelFileLocator *loc)
-{
-}
-
-void
-sift_lease_invalidate_db(Oid db)
-{
-}
-
-void
-sift_xact_track_file(const RelFileLocator *loc)
-{
-}
-
-/* The area is mappings of their own: a dsa_pointer is the address, and a read of a freed snapshot faults */
-dsa_area *
-dsa_create_ext(int tranche_id, size_t init_segment_size, size_t max_segment_size)
-{
-	return (dsa_area *) &allocs;
-}
-
-dsa_handle
-dsa_get_handle(dsa_area *a)
-{
-	return 1;
-}
-
-static bool attach_fails;
-
-dsa_area *
-dsa_attach(dsa_handle handle)
-{
-	if (attach_fails)
-		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("stub: the area cannot be attached")));
-	return (dsa_area *) &allocs;
-}
-
-void
-dsa_pin_mapping(dsa_area *a)
-{
-}
-
-dsa_pointer
-dsa_allocate_extended(dsa_area *a, size_t size, int flags)
-{
-	char	   *raw;
-
-	if (exit_in_alloc)
-		exit_now();
-	if (alloc_fails)
-	{
-		alloc_fails = false;
-		return InvalidDsaPointer;
-	}
-	allocs++;
-	size += MAXIMUM_ALIGNOF;
-	raw = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	SIFT_CHECK(raw != MAP_FAILED);
-	*(size_t *) raw = size;
-	return (dsa_pointer) (uintptr_t) (raw + MAXIMUM_ALIGNOF);
-}
-
-void
-dsa_free(dsa_area *a, dsa_pointer dp)
-{
-	char	   *raw = (char *) (uintptr_t) dp - MAXIMUM_ALIGNOF;
-
-	munmap(raw, *(size_t *) raw);
-}
-
-void *
-dsa_get_address(dsa_area *a, dsa_pointer dp)
-{
-	SIFT_CHECKF(a != NULL, "a snapshot is read outside an area this backend has attached");
-	addresses++;
-	return (void *) (uintptr_t) dp;
-}
+#include "test/unit/core/shm/stub_area.h"
 
 static const uint64 entries[3][4];
 
@@ -360,7 +141,9 @@ test_retire_is_fifo(void)
 				pg_atomic_read_u32(&table->snaps_live), live);
 	snap_decref(area, held);
 	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == live - 1, "the held snapshot goes with its last reader");
-	SIFT_CHECKF(table->retired_head == InvalidDsaPointer && table->retired_tail == InvalidDsaPointer, "the retired list is empty");
+	for (int sh = 0; sh < SIFT_SHM_RETIRE_SHARDS; sh++)
+		SIFT_CHECKF(table->retire[sh].head == InvalidDsaPointer && table->retire[sh].tail == InvalidDsaPointer,
+					"retired shard %d is empty", sh);
 }
 
 static void
@@ -672,8 +455,9 @@ static bool
 claim_held(void)
 {
 	for (int i = 0; i < stub_nheld; i++)
-		if (stub_held[i] == &table->claim_lock)
-			return true;
+		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
+			if (stub_held[i] == &table->claim[sh].lock)
+				return true;
 	return false;
 }
 
@@ -928,7 +712,8 @@ test_hold_evicts_victim_snapshot(void)
 		RelFileLocator loc = {.spcOid = 1,.dbOid = 1,.relNumber = candidate++};
 		uint32		lh = hash_bytes((const unsigned char *) &loc, sizeof(RelFileLocator));
 
-		if (((lh - h) & (SIFT_SHM_MANIFEST_SLOTS - 1)) < SIFT_SHM_MANIFEST_PROBES &&
+		if ((lh & (SIFT_SHM_CLAIM_SHARDS - 1)) == (h & (SIFT_SHM_CLAIM_SHARDS - 1)) &&
+			(((lh >> 6) - (h >> 6)) & (SIFT_SHM_SLOTS_PER_SHARD - 1)) < SIFT_SHM_MANIFEST_PROBES &&
 			sift_shm_slot_at(table, &loc, 0)->meta.state_flags == SIFT_SHM_SLOT_EMPTY)
 		{
 			SiftShmIndexMeta m = {.locator = loc,.manifest_version = 1,.scope_dir_gen = 1,.npartitions = 2};
@@ -951,6 +736,50 @@ test_hold_evicts_victim_snapshot(void)
 	SIFT_CHECK(reserved == before_reserved);
 }
 
+static int	inv_rel_calls;
+static int	inv_db_calls;
+
+static void
+test_inv_rel(const RelFileLocator *loc)
+{
+	inv_rel_calls++;
+}
+
+static void
+test_inv_db(Oid db)
+{
+	inv_db_calls++;
+}
+
+/* Rapid rebuilds of the same locator/version must assign strictly increasing snap_uid (preventing ABA UAF on DSA address reuse) and invoke registered invalidators. */
+static void
+test_snap_uid_monotonic_aba(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 21000, 1);
+	SiftShmSnapSpec spec = spec_of(1);
+	uint64		prev_uid = 0;
+
+	inv_rel_calls = inv_db_calls = 0;
+	sift_shm_manifest_register_invalidator(test_inv_rel, test_inv_db);
+	for (int round = 0; round < 16; round++)
+	{
+		SiftShmManifestSnap *s;
+		uint64		uid;
+
+		SIFT_CHECK(sift_shm_manifest_publish(&m, NULL) && sift_shm_manifest_publish(&m, &spec));
+		s = dsa_get_address(area, snap_of(&m.locator));
+		SIFT_CHECK(s != NULL);
+		uid = s->snap_uid;
+		SIFT_CHECKF(uid > prev_uid, "rebuilt manifest snapshot must have strictly increasing snap_uid (%llu > %llu)",
+					(unsigned long long) uid, (unsigned long long) prev_uid);
+		prev_uid = uid;
+		sift_shm_manifest_invalidate(&m.locator, false);
+	}
+	SIFT_CHECKF(inv_rel_calls >= 16, "registered rel invalidator ran on invalidate (%d)", inv_rel_calls);
+	sift_shm_manifest_invalidate_db(23);
+	SIFT_CHECKF(inv_db_calls >= 1, "registered db invalidator ran on invalidate_db (%d)", inv_db_calls);
+}
+
 int
 main(void)
 {
@@ -969,6 +798,7 @@ main(void)
 	test_meta_keeps_snapshot();
 	test_oom_build_released();
 	test_hold_evicts_victim_snapshot();
+	test_snap_uid_monotonic_aba();
 	test_list_install_evicts_when_full();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */

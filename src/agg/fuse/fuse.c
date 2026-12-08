@@ -194,7 +194,7 @@ sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm)
 static bool
 excluded(const SiftAggFuseArm *a)
 {
-	return a->parallel || a->param_exec || a->cube_served || a->dependency;
+	return a->param_exec || a->cube_served || a->dependency;
 }
 
 typedef struct FuseVisit
@@ -282,7 +282,7 @@ same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 static bool
 may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b, bool cursor_exec)
 {
-	return b != lead && !b->started && !b->detached && !excluded(b) &&
+	return b != lead && !b->started && !b->detached && !excluded(b) && b->parallel == lead->parallel &&
 		!(cursor_exec && b->raise_mask != 0) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&

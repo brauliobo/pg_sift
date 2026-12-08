@@ -1204,3 +1204,32 @@ src/agg/unnest/cells_two.c	src/agg/unnest/cells.c
 src/agg/two/disjoint.c	src/agg/two/plan.c	sift_two_
 src/agg/two/exec_join.c	src/agg/two/exec.c	sift_two_
 src/agg/star/cost.c	src/agg/star/run.c	sift_agg_star_
+src/col/f2/cache_views.c	src/col/f2/cache.c	
+src/col/f2/cache_views.c	src/col/f2/f2_cache.c	
+src/col/f2/l0/slab_flush.c	src/col/f2/l0/slab.c	
+src/col/f2/l0/slab_flush.c	src/col/f2/l0_slab.c	
+src/col/f2/part/packed.c	src/col/f2/part/format.c	
+src/col/f2/part/packed.c	src/col/f2/part_format.c	
+src/col/f2/proj/move.c	src/col/f2/proj/build.c	
+src/col/f2/proj/move.c	src/col/f2/f2_proj_build.c	
+src/col/f2/tier/cache_io.c	src/col/f2/tier/cache.c	
+src/col/f2/tier/cache_io.c	src/col/f2/f2_tier_cache.c	
+src/core/cachelimit.c	src/core/cachebudget.c	
+src/core/compat_plan.h	src/core/compat.h	
+src/core/shm/manifest_stats.c	src/core/shm/manifest.c	
+src/core/shm/manifest_stats.c	src/core/shm_manifest.c	
+src/core/shm/manifest_pub.c	src/core/shm/manifest.c	
+src/table/f2/lock/vacuum_mxid.c	src/table/f2/lock/lock.c	
+src/table/f2/vm/lease.c	src/table/f2/vm/vm.c	
+src/bm25/rank/rank.c	src/bm25/rank/search.c	
+src/core/f2/manifest/release.c	src/core/f2/manifest/manifest.c	
+src/table/f2/lock/ovf_hash.h	src/table/f2/lock/ovf.c	
+src/col/f2/tier/cache.c	src/col/f2/tier/cache.c	sift_tier_cache_
+src/agg/gen/plan.c	src/agg/gen/gen.c	
+src/agg/group/summary.c	src/agg/group/group.c	
+src/agg/group/summary.c	src/agg/group/spill.c	
+src/agg/join/path.c	src/agg/join/join.c	
+src/agg/join/rels.c	src/agg/join/join.c	
+src/agg/plan/part_price.c	src/agg/plan/part.c	
+src/agg/win/frame_plan.c	src/agg/win/window.c	
+src/agg/win/func.c	src/agg/window.c	

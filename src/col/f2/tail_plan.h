@@ -202,7 +202,7 @@ sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, Bl
 			}
 	}
 	*cut = c;
-	return c < hw && hw - c >= min_gap && (uint64) (hw - c) * 100 >= (uint64) hw * SIFT_TAIL_PIECES_PCT;
+	return c < hw && hw - c >= Max(min_gap, (uint64) hw * SIFT_TAIL_PIECES_PCT / 100);
 }
 
 #endif							/* SIFT_F2_TAIL_PLAN_H */

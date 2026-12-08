@@ -223,7 +223,7 @@ ORDER BY tag, t;
  case_order     | jo_repro_f2 | same 5
  coalesce_order | jo_repro_f1 | same 5
  coalesce_order | jo_repro_f2 | same 5
- inner_join     | jo_repro_f1 | same 5
+ inner_join     | jo_repro_f1 | same+sift 5
  inner_join     | jo_repro_f2 | same+sift 5
  multi_ab       | jo_repro_f1 | same error 22P02+sift 
  multi_ab       | jo_repro_f2 | same error 22P02+sift 

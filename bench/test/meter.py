@@ -21,13 +21,16 @@ class Tree(unittest.TestCase):
         self.assertEqual(meter.stat(os.getpid())[0], os.getppid())
 
     def test_cpu_of_a_child_that_ended_is_in_its_parent(self):
-        sh = subprocess.Popen(['sh', '-c', f'{sys.executable} -c "sum(range(4 * 10**6))"; sleep 3'])
+        sh = subprocess.Popen(['sh', '-c', '"$1" -c "sum(range(4 * 10**6))"; echo ready; read -r hold', 'sh', sys.executable],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         try:
-            while not meter.stat(sh.pid)[2]:   # the child is waited for: its time moves to the parent's
-                pass
-            self.assertGreater(meter.cpu_ms(sh.pid), 20)
+            self.assertEqual(sh.stdout.readline(), b'ready\n')
+            parent = meter.stat(sh.pid)
+            self.assertGreater(parent[2], 0)
+            self.assertEqual(meter.cpu_ms(sh.pid), (parent[1] + parent[2]) * 1000 / meter.TICK)
         finally:
-            sh.kill()
+            sh.stdin.close()
+            sh.stdout.close()
             sh.wait()
 
     def test_per_query(self):

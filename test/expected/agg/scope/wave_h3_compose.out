@@ -296,18 +296,17 @@ GROUP BY 1, 2;
    Scope Source: Summary or join
    ->  HashAggregate
          Group Key: date_trunc('month'::text, f.event_date), g.tier
-         ->  Hash Join
-               Hash Cond: (f.entity_id = m.entity_id)
-               ->  Seq Scan on facts f
-               ->  Hash
-                     ->  Hash Join
-                           Hash Cond: (m.group_id = g.id)
+         ->  Result
+               ->  Custom Scan (Sift Hash Join)
+                     Join Type: Inner
+                     ->  Custom Scan (Sift Hash Join)
+                           Join Type: Inner
+                           ->  Seq Scan on facts f
                            ->  Seq Scan on members m
                                  Filter: (deleted_at IS NULL)
-                           ->  Hash
-                                 ->  Seq Scan on groups g
+                     ->  Seq Scan on groups g
    ->  Seq Scan on groups g
-(19 rows)
+(18 rows)
 
 RESET sift.agg_force;
 EXPLAIN (COSTS OFF)

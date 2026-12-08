@@ -5,6 +5,7 @@
 
 #include "access/xact.h"
 #include "catalog/pg_class.h"
+#include "miscadmin.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -16,7 +17,7 @@
 char *
 sift_errctx_name(Oid relid)
 {
-	char	   *name = IsTransactionState() ? get_rel_name(relid) : NULL;
+	char	   *name = CritSectionCount == 0 && IsTransactionState() ? get_rel_name(relid) : NULL;
 	char	   *schema = name ? get_namespace_name(get_rel_namespace(relid)) : NULL;
 	char	   *full;
 
@@ -42,7 +43,7 @@ sift_index_ident(Relation index)
 static char *
 errctx_describe(Oid relid, const char **what)
 {
-	char		kind = IsTransactionState() ? get_rel_relkind(relid) : '\0';
+	char		kind = CritSectionCount == 0 && IsTransactionState() ? get_rel_relkind(relid) : '\0';
 
 	*what = kind == RELKIND_INDEX || kind == '\0' ? "index" : "table";
 	return sift_errctx_name(relid);

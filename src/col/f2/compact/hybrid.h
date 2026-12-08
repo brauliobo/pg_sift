@@ -118,6 +118,8 @@ typedef struct SiftHybridCtx
 	bool		has_tstride;
 	bool		any_tid_hash;
 	SiftExtVec	wide;			/* the extents of the wide values of the rows the rewrites drop, released with the inputs */
+	MemoryContext out_cx;
+	int			out_cap;
 } SiftHybridCtx;
 
 /* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */
@@ -146,9 +148,13 @@ extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPa
 									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 									  SiftPartDesc **out, int *nout);
 
+extern bool sift_hybrid_granule_xid_passable(const SiftHybridCtx *hx, const SiftGranuleDesc *gd);
+extern void sift_hybrid_pass_freeze_gd(const SiftHybridCtx *hx, SiftGranuleDesc *gd, SiftCompactResult *res);
 extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
 
+extern uint32 sift_hybrid_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
+extern uint32 *sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv);
 extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);
 extern uint32 sift_hybrid_union_code(const SiftHybridCtx *hx, int p, int c, uint64 code);

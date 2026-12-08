@@ -23,6 +23,7 @@
 #include "col/f2/key_sig.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "core/cmp.h"
 #include "core/compat.h"
@@ -307,10 +308,6 @@ sink_take(Sink *sink, SiftRowBuf *one)
 	sift_rowbuf_free(one);
 }
 
-/*
- * A granule whose rows take no more than the flush share (as the last slice measured a row) is read whole, so that the parts are written in whole granules of the inputs; a larger one is
- * read in slices that each fill the room sink_flush_due leaves before it writes, so that it is never in memory whole
- */
 static bool
 granule_sliced(const Sink *s, int nrows)
 {
@@ -705,7 +702,6 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	return true;
 }
 
-/* A share publishes only when all of its outputs fit in its slot. */
 SiftCompactParResult
 sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
 						 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout)
@@ -835,6 +831,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SiftPartGenIndex by_gen = {0};
 	void	   *fold;
 	bool		packed, bounds_hold, did_join = false;
+	uint64		slack;
 
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
@@ -847,7 +844,9 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
 	fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
-	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, keep_dead, &hc, fold, sift_compact_preagg_slack(parts, nparts, gens, ngens), res, &rel_ext, &nrel, mem, (SiftPartDesc **) out_uncommitted, (int *) nout_uncommitted, &did_join))
+	slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
+	pfree(parts);
+	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, keep_dead, &hc, fold, slack, res, &rel_ext, &nrel, mem, (SiftPartDesc **) out_uncommitted, (int *) nout_uncommitted, &did_join))
 	{
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 		return false;
@@ -984,6 +983,8 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	SIFT_COMPACT_NOTE(res, join_only, done);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
+	if (done && res->nparts_out > 0 && sift_proj_relation_has(rel))
+		sift_proj_refresh_agg_inline(rel, part_id, key_lo, false);
 	return done;
 }
 

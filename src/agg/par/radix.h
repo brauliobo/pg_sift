@@ -34,14 +34,16 @@
 #include "storage/sharedfileset.h"
 
 #define SIFT_MIN_RADIX_PARTS	4
-#define SIFT_MAX_RADIX_PARTS	128
+#define SIFT_MAX_RADIX_PARTS	256
+#define SIFT_RADIX_MAX_WORKERS	256
 #define SIFT_RADIX_CHUNK_SIZE	(64 * 1024)
 #define SIFT_RADIX_NO_CHUNK		UINT32_MAX
-/* Hard cap on the upfront DSM chunk pool: /dev/shm is finite and shared across backends; excess blocks spill to BufFile */
+/* Hard cap on the upfront DSM chunk pool: /dev/shm is finite and shared across backends; excess blocks spill to single per-worker BufFile */
 #define SIFT_RADIX_DSM_POOL_MAX_BYTES	((Size) 64 << 20)
 #define SIFT_RADIX_DSM_POOL_MAX_CHUNKS	((uint32) (SIFT_RADIX_DSM_POOL_MAX_BYTES / SIFT_RADIX_CHUNK_SIZE))
-/* a participant stages this much per partition before it appends a block to the partition */
+/* a participant stages up to this much per partition before it appends a block to the partition (dynamically scaled down for 256 buckets / tight work_mem) */
 #define SIFT_RADIX_STAGE		8192
+#define SIFT_RADIX_STAGE_MIN	512
 #define SIFT_RADIX_MQ_SIZE		(64 * 1024)
 /* the queue of a worker when there are this many workers: the leader reads them in turn, and a full queue stalls its worker */
 #define SIFT_RADIX_MQ_WIDE_WORKERS	8
@@ -74,6 +76,13 @@ typedef struct SiftRadixChunk
 StaticAssertDecl(sizeof(SiftRadixPart) == PG_CACHE_LINE_SIZE, "a radix partition is one cache line");
 StaticAssertDecl(sizeof(SiftRadixChunk) == PG_CACHE_LINE_SIZE, "the header of a radix chunk is one cache line");
 
+typedef struct SiftRadixSpillDir
+{
+	int32		fn;				/* -1 when this participant wrote no spill file */
+	uint32		pad;
+	int64		off;
+} SiftRadixSpillDir;
+
 /* The hot words of the coordinator are each on a cache line */
 typedef struct SiftParCoord
 {
@@ -94,6 +103,7 @@ typedef struct SiftParCoord
 	pg_atomic_uint64 total_groups_out pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SharedFileSet spill_files pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SiftRadixPart parts[SIFT_MAX_RADIX_PARTS];
+	SiftRadixSpillDir spill_dir[SIFT_RADIX_MAX_WORKERS];
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParCoord;
 
 StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord, next_part) >= PG_CACHE_LINE_SIZE &&
@@ -160,7 +170,7 @@ extern uint8 *sift_radix_local_ext(SiftRadixLocal *l, SiftAggSlot64 *slot);
 extern void sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v);
 /* Empties the table and the stages into the partitions and closes the spill files; the local table is freed */
 extern void sift_radix_local_finish(SiftRadixLocal *l);
-/* Closes any open spill files and frees local state without flushing or publishing to shared memory */
+/* Closes any open spill file and frees local state without flushing or publishing to shared coord or spill_dir */
 extern void sift_radix_local_abort(SiftRadixLocal *l);
 
 /* Phase 2: claims the next partition, false when none is left */

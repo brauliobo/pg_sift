@@ -287,10 +287,6 @@ sift_hll_check(const uint8 *blob, uint32 len)
 	}
 }
 
-static uint64 sift_hll_hash_i32(int32 v);
-static uint64 sift_hll_hash_i64(int64 v);
-static uint64 sift_hll_hash_bytes(const void *p, int len);
-
 bool
 sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const SiftCDict *dict, StringInfo out)
 {
@@ -319,13 +315,13 @@ sift_hll_build(const SiftColDef *def, const SiftCPaggCol *c, const SiftCDict *di
 	return built;
 }
 
-static uint64
+uint64
 sift_hll_hash_i32(int32 v)
 {
 	return hash_bytes_uint32_extended((uint32) v, 0);
 }
 
-static uint64
+uint64
 sift_hll_hash_i64(int64 v)
 {
 	uint32		lo = (uint32) v,
@@ -334,7 +330,7 @@ sift_hll_hash_i64(int64 v)
 	return hash_bytes_uint32_extended(lo ^ (v >= 0 ? hi : ~hi), 0);
 }
 
-static uint64
+uint64
 sift_hll_hash_bytes(const void *p, int len)
 {
 	return hash_bytes_extended((const unsigned char *) p, len, 0);

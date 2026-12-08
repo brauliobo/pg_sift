@@ -1,17 +1,12 @@
 /*
- * agg/ht/spill.h - the groups of a table (agg/ht/ht.h) that outgrew its memory, on disk: its records (agg/ht/rec.h, the ones of the parallel
- * merge of agg/par/radix.h) in temporary files, a file for each partition of the top bits of the hash kept in every slot, so that a table
- * that is spilled is scattered with no key hashed again. The same group always goes to the same partition, from whichever table it comes: a table that is
- * spilled and filled again with the groups of the rows that follow, and spilled again, writes the partial states of a group to one file.
+ * agg/ht/spill.h - the groups of a table (agg/ht/ht.h) that outgrew its memory, on disk:
+ * 256-bucket partitioned spill stored in a SINGLE temporary BufFile per spill level
+ * (ClickHouse TemporaryDataOnDisk pattern), eliminating per-partition file descriptor explosion
+ * while preserving fine-grained bucket-by-bucket merge and re-spill.
  *
- * Reading is a scan: each partition is merged into a table of its own, state by state and value by value, and handed to the caller as final groups, then
- * freed, so that one partition is in memory at a time. A partition that would take more than the budget goes to partitions one level deeper, by other bits of the
- * hash (the levels are SIFT_SPILL_MAX_DEPTH): the records read so far leave the table for them and the ones still to read go straight to them. A partition
- * whose groups all have the same bits in every level is one group (or a few of one hash, or one set of distinct values): it has no way to be smaller, so its records
- * are sorted by hash in the memory of the budget (a tuplesort, which writes its runs to temporary files) and merged one hash at a time: a table never holds
- * more than the groups of one hash and what the budget leaves, and no statement ends for the size of its groups.
- *
- * The tier of a table is one of those of SiftGroupTier; the spill is the last, and nothing is below it.
+ * Records (agg/ht/rec.h) are routed by the top 8 bits of the hash (SIFT_HASH_RADIX(hash, 8))
+ * at depth 0, matching SiftTwoLevelHT buckets 0..255. Skewed partitions that still exceed
+ * budget re-partition deeper or fall back to SiftBlockSort (agg/order/bsort.h), never PG Tuplesort.
  */
 #ifndef SIFT_AGG_GROUP_SPILL_H
 #define SIFT_AGG_GROUP_SPILL_H
@@ -19,30 +14,40 @@
 #include "agg/ht/rec.h"
 #include "core/limits.h"
 
-#define SIFT_SPILL_PARTS		32
-#define SIFT_SPILL_LOCAL_CAP	4096	/* slots of the table that gathers the groups of the rows while the rest are in the files: 256 KB, in the cache */
-#define SIFT_SPILL_STAGE_BYTES	(16 * 1024)	/* what a partition collects before it writes */
+#define SIFT_SPILL_PARTS		256
+#define SIFT_SPILL_LOCAL_CAP	4096	/* minimum slots of the active combining cache table */
+#define SIFT_SPILL_STAGE_BYTES	(8 * 1024)	/* max per-bucket staging buffer before chunk write */
 #define SIFT_SPILL_MAX_DEPTH	8
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
-#define SIFT_SPILL_SOFT_PERCENT	80		/* of its memory a table goes to the files */
+#define SIFT_SPILL_SOFT_PERCENT	80		/* of its memory a table spills cold buckets */
 
 typedef struct SiftGroupSpill SiftGroupSpill;
 
-/* An empty spill for the records of tables of shape (the shape lives as long as the spill) */
+/* An empty single-file partitioned spill for records of shape (shape lives as long as spill) */
+extern uint64 sift_gspill_buffer_bytes(uint64 budget);
 extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
-/* Every group of the table (its states and its values) to the files; the table is not changed */
+/* Flush every group of ht into the partitioned single spill file; ht is unchanged */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
+/* Flush a single pre-partitioned bucket table (bucket 0..255) into sp */
+extern void sift_gspill_put_bucket_ht(SiftGroupSpill *sp, uint32 bucket, const SiftSaltedHT *ht);
+/* Put one pre-encoded record directly into sp (routed by hash) */
+extern void sift_gspill_put_rec(SiftGroupSpill *sp, uint64 hash, const uint8 *rec, uint32 len);
 extern void sift_gspill_flush(SiftGroupSpill *sp);
+
+/* Bucket inspection for two-level combining cache */
+extern uint32 sift_gspill_nparts(const SiftGroupSpill *sp);
+extern bool sift_gspill_has_bucket(const SiftGroupSpill *sp, uint32 bucket);
+
 /*
- * Every partition merged into a table of its own, as a pull: budget is the bytes a table may take before its partition is split. The next partition is merged into a table (final groups), NULL
- * after the last; the table is the iterator's until the next call, which frees it. A partition that is read is closed and its file gone when consume (the scan is not repeated), whatever the
- * level; one of a level below is always. A scan ended early leaves the files to sift_gspill_free. The spill is sealed (nothing may be put after).
+ * Pull iterator: merges each non-empty bucket into a table of its own, bounded by budget.
+ * Returns NULL after the last bucket. Seals the spill on begin.
  */
 typedef struct SiftGroupSpillIter SiftGroupSpillIter;
 extern SiftGroupSpillIter *sift_gspill_iter_begin(SiftGroupSpill *sp, uint64 budget, bool consume);
 extern const SiftSaltedHT *sift_gspill_iter_next(SiftGroupSpillIter *it);
 extern void sift_gspill_iter_end(SiftGroupSpillIter *it);
-/* The bytes written to the files, and the tables put, for EXPLAIN */
+
+/* Diagnostics for EXPLAIN */
 extern uint64 sift_gspill_bytes(const SiftGroupSpill *sp);
 extern uint32 sift_gspill_puts(const SiftGroupSpill *sp);
 extern void sift_gspill_free(SiftGroupSpill *sp);

@@ -52,3 +52,14 @@ BEGIN
 END $$;
 
 DROP TABLE items_f2, items_heap;
+
+BEGIN;
+CREATE TEMP TABLE rollback_brin_guard (id int);
+CREATE INDEX ON rollback_brin_guard USING sift (id);
+SELECT 1 / 0;
+ROLLBACK;
+DO $$ BEGIN
+	IF to_regclass('rollback_brin_guard') IS NOT NULL THEN
+		RAISE EXCEPTION 'temporary table survived rollback';
+	END IF;
+END $$;

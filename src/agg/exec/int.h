@@ -64,6 +64,7 @@ extern void exec_text_end(SiftAggText *text);
 /* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
 extern void exec_star_finish(SiftAggState *st);
 /* The scan of the node's sources into its groups */
+extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es);
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
 extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
 extern void exec_agg_use_postgres(SiftAggState *st);

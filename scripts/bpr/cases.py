@@ -225,5 +225,5 @@ CASES = (
     BprCase('f2_vs_f1_parity_matrix', 'col', N, 't_ix', setup=EMPTY_IDX, dual_format=True,
             op=f"{COPY_WIDE}; {batches((4096,))}; {per_tx(100, 'INSERT INTO t SELECT * FROM bpr_base_wide WHERE id = i')}; "
                f"UPDATE t SET v2 = v2 + 1 WHERE id <= 4096; {wide_index('t_ix2')}; VACUUM t",
-            open='HIST-34', limits=Ceilings(grow_bpr=24.15, sift_wal_bpr=122.45)),
+            limits=Ceilings(grow_bpr=24.15, sift_wal_bpr=122.45)),
 )

@@ -12,6 +12,12 @@
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
+bool
+sift_maint_here_available(void)
+{
+	return false;
+}
+
 static PGAlignedBlock dir_page;
 static bool fail_read;
 static const RelFileLocator *noted;

@@ -171,13 +171,14 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  vk_host_max_bytes      | SIFT_VK_HOST_MAX_BYTES          |            67108864 | t         | f
  wide_dict_bytes        | -                               |          1073741823 | t         | t
  wide_digits            | SIFT_COL_MAX_WIDE_SCALE         |                  38 | t         | t
+ wide_part_min_cols     | SIFT_WIDE_MIN_COLS              |                  32 | t         | t
  win_offset             | SIFT_WIN_MAX_OFFSET             |                4096 | t         | t
  win_regroup_groups     | RG_MAX_GROUPS                   |            33554431 | t         | t
  win_regroup_rows       | RG_MAX_ROWS                     |            67108863 | t         | t
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(174 rows)
+(175 rows)
 
 DO $$
 BEGIN

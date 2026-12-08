@@ -9,6 +9,7 @@
 #include "funcapi.h"
 #include "bm25/kernels/kernels.h"
 #include "bm25/posting/int.h"
+#include "bm25/wbuf.h"
 #include "core/varint.h"
 #include "common/pg_prng.h"
 #include "core/sql/sql.h"
@@ -271,6 +272,28 @@ sift_test_segment_formats(PG_FUNCTION_ARGS)
 	}
 	index_close(index, AccessShareLock);
 	return (Datum) 0;
+}
+
+PG_FUNCTION_INFO_V1(sift_test_bm25_upgrade_format);
+
+/* sift._test_bm25_upgrade_format(index): sets persisted SIFT_META_BM25_64BIT and raises format_minor to 10 in-place */
+Datum
+sift_test_bm25_upgrade_format(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	bool		upgraded;
+
+	if (index->rd_rel->relam != sift_catalog()->am)
+	{
+		index_close(index, RowExclusiveLock);
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+						errmsg("\"%s\" is not a sift BM25 index", RelationGetRelationName(index))));
+	}
+	upgraded = sift_store_meta_upgrade_bm25_f21(index);
+	if (upgraded)
+		sift_wbuf_rotate(index);
+	index_close(index, RowExclusiveLock);
+	PG_RETURN_BOOL(upgraded);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_term_blob);

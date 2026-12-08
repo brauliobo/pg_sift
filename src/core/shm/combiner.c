@@ -135,9 +135,12 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 	ld->handoff = -1;
 }
 
-/* A hot queue gives the writers that are about to commit the time of a few pauses to join the batch; a window nobody joined cools the queue, so that a writer alone pays nothing for it */
+/*
+ * Track queue cooling when no followers waited on entry, without busy-spinning inside q->lock
+ * (spinning inside an LWLock burns CPU across 64 cores and blocks unrelated waiters on the lock).
+ */
 static void
-gather(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops)
+gather(const SiftCombArena *a pg_attribute_unused(), SiftCombQueue *q)
 {
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_gather") != NULL)
@@ -158,11 +161,7 @@ gather(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops)
 		pg_atomic_write_u32(&q->test_gathering, 0);
 	}
 #endif
-	if (ops->gather_spins == 0 || !sift_comb_queue_hot(q))
-		return;
-	for (uint32 i = 0; i < ops->gather_spins; i++)
-		pg_spin_delay();
-	if (pg_atomic_read_u32(&q->wait_head) == SIFT_COMB_NONE)
+	if (sift_comb_queue_hot(q) && pg_atomic_read_u32(&q->wait_head) == SIFT_COMB_NONE)
 		sift_comb_queue_cool(q);
 }
 
@@ -254,7 +253,7 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 	uint32		sel[SIFT_COMB_BATCH_MAX];
 	uint32		nb;
 
-	gather(a, q, ops);
+	gather(a, q);
 	detach(a, q, ld);
 	nb = select_group(a, ld, ops, key, batch, sel, key_local ? 1 : 0);
 	if (!holds(batch, nb, key))

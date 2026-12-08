@@ -10,6 +10,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/overlay.h"
+#include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/span.h"
 
 typedef enum OldMember
@@ -170,6 +171,8 @@ outside_rows(SiftScopeCubeAcc *all, const SiftScopeCubeAcc *counted, bool minmax
 static bool
 nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shape, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *out)
 {
+	const bool	l1_meas = (m->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const bool	l1_ok = sift_scope_l1_can_serve(m, q);
 	SiftScopeCubeAcc *own_rows = palloc(sizeof(SiftScopeCubeAcc) * Max(ed->nown, 1));
 	bool		ok = true;
 
@@ -181,11 +184,14 @@ nodes_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shap
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeCubeAcc c;
 
-		if (node_touched(m, nd, ed) || node_has_dead(m, nd, e))
+		if (!l1_ok || node_touched(m, nd, ed) || node_has_dead(m, nd, e))
 			scan_node(m, r, nd, q, e, ed, own_rows, out);
 		else if (sift_scope_node_gross_cube(m, nd, q, &c))
 		{
-			sift_scube_merge(out, &c, NULL);
+			if (l1_meas)
+				sift_scube_merge_leaves(out, &c);
+			else
+				sift_scube_merge(out, &c, NULL);
 			sift_scube_free(&c);
 		}
 	}

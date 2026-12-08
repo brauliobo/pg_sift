@@ -299,7 +299,7 @@ sift_agg_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qu
 	CountBar	bar;
 
 	count_bar(r, &bar);
-	if (g->spilled || g->frozen || set->nk == 0)
+	if (g->spilled || g->frozen || set->nk == 0 || set->tlht != NULL)
 	{
 		while (sift_agg_group_next(g, r->values, r->isnull))
 		{

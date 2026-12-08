@@ -345,7 +345,7 @@ SELECT major, minor, struct_size, npartitions, manifest_version, next_gen, total
 FROM sift._test_f2_meta('t_idx');
  major | minor | struct_size | npartitions | manifest_version | next_gen | total_rows | partdir_level | data_zone_blocks 
 -------+-------+-------------+-------------+------------------+----------+------------+---------------+------------------
-     2 |     0 |         432 |           1 |                1 |        1 |          0 |             0 |                0
+     2 |     1 |         432 |           1 |                1 |        1 |          0 |             0 |                0
 (1 row)
 
 SELECT sift._test_f2_check('t_idx');
@@ -1714,7 +1714,7 @@ SELECT partitions, parts, total_rows FROM sift._test_f2_plan_snapshot('pc_idx');
 SELECT sift._test_f2_plan_cache(true) AS "served,reloaded,built,private,lists_read";
  served,reloaded,built,private,lists_read 
 ------------------------------------------
- {0,0,1,0,42}
+ {0,0,1,0,1}
 (1 row)
 
 SELECT partitions, parts, total_rows FROM sift._test_f2_plan_snapshot('pc_idx');

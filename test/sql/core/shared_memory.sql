@@ -6,6 +6,7 @@ WHERE p.pronamespace = 'sift'::regnamespace AND p.proname = 'shared_memory' AND 
 ORDER BY a.ord;
 
 -- tables are made by what runs: a column index read in a session that builds its dictionaries
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'on', false); END IF; END $$;
 CREATE TABLE sm (id int PRIMARY KEY, k int, url text);
 INSERT INTO sm SELECT g, g % 40, 'https://example.com/' || md5((g % 500)::text) FROM generate_series(1, 20000) g;
 CREATE INDEX sm_col ON sm USING sift_col (id, k, url);

@@ -32,9 +32,9 @@ typedef struct SegLimits
 } SegLimits;
 
 static SegLimits
-seg_limits(Size budget)
+seg_limits(Size budget, bool f21)
 {
-	return (SegLimits) {sift_seg_postings(budget), SIFT_BLOB_MAX, SIFT_DICT_MAX};
+	return (SegLimits) {sift_seg_postings(budget), sift_blob_max(f21), sift_dict_max(f21)};
 }
 
 /* What the runs of a segment add up to, an upper bound of what the merged run takes */
@@ -124,7 +124,7 @@ void
 spill(BuildState *bs)
 {
 	int			fanin = sift_merge_fanin(bs->budget);
-	SegLimits	lim = seg_limits(bs->budget);
+	SegLimits	lim = seg_limits(bs->budget, bs->f21);
 	SiftRun    *run;
 	int			m;
 	int			phase = bs->phase;
@@ -195,7 +195,7 @@ end_segment(BuildState *bs)
 	int			first = 0;
 	uint64		gen;
 	SiftSegEntry *entry;
-	SegLimits	lim = seg_limits(bs->budget);
+	SegLimits	lim = seg_limits(bs->budget, bs->f21);
 	/* the entries the segments still to come (one per forced boundary, and the last) leave */
 	int			policy_max = Max(1, (int) sift_limit(max_segments, SIFT_DIR_POLICY_MAX));
 	int			room = policy_max - bs->nsegs - (bs->nbounds - bs->nextbound);

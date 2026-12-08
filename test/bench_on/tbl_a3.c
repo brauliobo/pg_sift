@@ -29,6 +29,17 @@ sift_cache_room(Size need)
 	return true;
 }
 
+bool
+sift_rowlock_spill_can_write(void)
+{
+	return false;
+}
+
+void
+sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n)
+{
+}
+
 SubTransactionId
 GetCurrentSubTransactionId(void)
 {

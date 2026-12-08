@@ -277,7 +277,7 @@ sub_fixed_entry(const DirEnt *e, const char *build, uint64 deferred[SIFT_SHM_NPO
 static void
 apply_fixed_deferred(const char *name, const uint64 deferred[SIFT_SHM_NPOOL])
 {
-	if (strcmp(name, "sift_shm_ledger") == 0)
+	if (strncmp(name, "sift_shm_ledger", 15) == 0)
 		return;
 	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
 		if (deferred[p] > 0)
@@ -354,7 +354,19 @@ map_entry(DirEnt *e)
 
 	if (seg == NULL)
 	{
-		seg = dsm_attach(e->handle);
+		/* hold() pins the mapping for the session; detach from CurrentResourceOwner so mapping during abort/exit release cannot hit ResourceOwnerEnlarge(). */
+		ResourceOwner volatile saved = CurrentResourceOwner;
+
+		CurrentResourceOwner = NULL;
+		PG_TRY();
+		{
+			seg = dsm_attach(e->handle);
+		}
+		PG_FINALLY();
+		{
+			CurrentResourceOwner = saved;
+		}
+		PG_END_TRY();
 		SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
 		hold(seg, e);
 	}
@@ -499,6 +511,79 @@ sift_dsm_find(const char *name, Size *size)
 	return seg ? dsm_segment_address(seg) : NULL;
 }
 
+/* Dynamic DSA mapped-byte side-table (outside Dir so DirEnt binary layout stays frozen forever). */
+#define DSM_DYN_MAX 8
+
+typedef struct DsmDynBytes
+{
+	char		name[SIFT_DSM_NAME_LEN];
+	pg_atomic_uint64 bytes;
+} DsmDynBytes;
+
+static DsmDynBytes *
+dsm_dyn_table(bool create)
+{
+	static DsmDynBytes *dyn;
+	static bool tried;
+	bool		found;
+
+	if (dyn == NULL && (create || !tried))
+	{
+		tried = true;
+		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+		dyn = ShmemInitStruct("pg_sift_dsm_dyn_bytes", sizeof(DsmDynBytes) * DSM_DYN_MAX, &found);
+		if (!found && dyn != NULL)
+		{
+			memset(dyn, 0, sizeof(DsmDynBytes) * DSM_DYN_MAX);
+			for (int i = 0; i < DSM_DYN_MAX; i++)
+				pg_atomic_init_u64(&dyn[i].bytes, 0);
+		}
+		LWLockRelease(AddinShmemInitLock);
+	}
+	return dyn;
+}
+
+void
+sift_dsm_note_mapped_bytes(const char *name, uint64 bytes)
+{
+	DsmDynBytes *dyn = dsm_dyn_table(true);
+
+	if (dyn == NULL || name == NULL || name[0] == '\0')
+		return;
+	for (int i = 0; i < DSM_DYN_MAX; i++)
+	{
+		if (dyn[i].name[0] != '\0' && strcmp(dyn[i].name, name) == 0)
+		{
+			pg_atomic_write_u64(&dyn[i].bytes, bytes);
+			return;
+		}
+	}
+	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+	for (int i = 0; i < DSM_DYN_MAX; i++)
+	{
+		if (dyn[i].name[0] == '\0' || strcmp(dyn[i].name, name) == 0)
+		{
+			strlcpy(dyn[i].name, name, sizeof(dyn[i].name));
+			pg_atomic_write_u64(&dyn[i].bytes, bytes);
+			break;
+		}
+	}
+	LWLockRelease(AddinShmemInitLock);
+}
+
+static uint64
+dsm_dyn_lookup(const char *raw_name)
+{
+	DsmDynBytes *dyn = dsm_dyn_table(false);
+
+	if (dyn == NULL)
+		return 0;
+	for (int i = 0; i < DSM_DYN_MAX; i++)
+		if (dyn[i].name[0] != '\0' && strncmp(raw_name, dyn[i].name, strlen(dyn[i].name)) == 0)
+			return pg_atomic_read_u64(&dyn[i].bytes);
+	return 0;
+}
+
 /* The name and size of entry i of the tables of this library (false past the last, an empty name for an entry that is free or another library's) */
 bool
 sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
@@ -512,8 +597,15 @@ sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	if (e->handle != DSM_HANDLE_INVALID && strcmp(e->build, build_id()) == 0)
 	{
+		uint64		dyn_bytes;
+
 		strlcpy(name, e->name, SIFT_DSM_NAME_LEN);
 		*size = e->size;
+		LWLockRelease(AddinShmemInitLock);
+		dyn_bytes = dsm_dyn_lookup(name);
+		if (dyn_bytes > *size)
+			*size = dyn_bytes;
+		return true;
 	}
 	else
 		name[0] = '\0';

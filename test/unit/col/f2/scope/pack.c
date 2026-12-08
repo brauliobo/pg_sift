@@ -119,6 +119,12 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 }
 
 bool
+sift_scope_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst)
+{
+	return false;
+}
+
+bool
 sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
 {
 	return false;
@@ -159,6 +165,7 @@ mock_pool_worker(void *p)
 	MockPoolArg *a = p;
 
 	sift_test_in_worker = true;
+	sift_colz_thread_init();
 	a->fn(a->worker, a->ctx);
 	sift_colz_thread_fini();
 	return NULL;

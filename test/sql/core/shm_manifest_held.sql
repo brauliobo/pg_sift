@@ -23,6 +23,7 @@ SELECT count(*) FROM hd WHERE id > 0;
 SELECT sift._test_shm_manifest_served('hd_i') AS served_after_failed_commit;
 SELECT sift.col_maintain('hd_i');
 SELECT count(*) FROM hd WHERE id > 0;
+SELECT count(*) AS check_issues FROM sift.check('hd_i');
 
 -- Pre-WAL manifest_reserve failure inside an explicit SAVEPOINT in a single transaction:
 -- buf0 and partition locks must be released cleanly so subsequent writes and reads in the

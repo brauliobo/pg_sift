@@ -13,6 +13,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
@@ -346,7 +347,7 @@ inner_join_tree(const Node *n)
 	if (!IsA(n, JoinExpr))
 		return false;
 
-	const JoinExpr *j = castNode(JoinExpr, n);
+	const JoinExpr *j = sift_cast_const(JoinExpr, n);
 
 	check_stack_depth();
 	return j->jointype == JOIN_INNER && inner_join_tree(j->larg) && inner_join_tree(j->rarg);
@@ -357,7 +358,7 @@ projection_sources(const Query *q, const List *stack, const Node *n, bool cross,
 {
 	if (IsA(n, RangeTblRef))
 	{
-		const Index rti = castNode(RangeTblRef, n)->rtindex;
+		const Index rti = sift_cast_const(RangeTblRef, n)->rtindex;
 
 		if (!sift_cte_projection_source(q, stack, rti, cross))
 			return false;
@@ -367,7 +368,7 @@ projection_sources(const Query *q, const List *stack, const Node *n, bool cross,
 	if (!IsA(n, JoinExpr))
 		return false;
 
-	const JoinExpr *j = castNode(JoinExpr, n);
+	const JoinExpr *j = sift_cast_const(JoinExpr, n);
 	Index		r;
 	check_stack_depth();
 	if (j->jointype == JOIN_INNER && j->quals == NULL)
@@ -505,7 +506,7 @@ keep_bounded_join_inputs(FilterProjectionWalk *w, const JoinExpr *join)
 	for (int i = 0; i < lengthof(sides); i++)
 		if (IsA(sides[i], RangeTblRef))
 		{
-			const Index rti = castNode(RangeTblRef, sides[i])->rtindex;
+			const Index rti = sift_cast_const(RangeTblRef, sides[i])->rtindex;
 			CommonTableExpr *cte = materialized_filter(w->scope, rt_fetch(rti, w->scope->query->rtable));
 
 			if (cte != NULL && castNode(Query, cte->ctequery)->limitCount != NULL)

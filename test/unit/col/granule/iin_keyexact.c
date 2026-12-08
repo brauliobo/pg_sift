@@ -155,12 +155,12 @@ test_iin_dict_and_raw(void)
 	{
 		SiftColValue vals[] = {{.v.s = "alpha",.len = 5}, {.v.s = "caf\xc3\xa9",.len = 5}};
 		SiftColPred p = {.col = 0,.op = SIFT_COLOP_IIN,.nvals = 2,.vals = vals};
-		uint64		yes[2],
-					maybe[2];
+		uint64		yes[1],
+					maybe[1];
 		uint32		found = sift_f2_iin_dict(&p, n, off, bytes, yes, maybe);
 
 		SIFT_CHECK(found == n);
-		SIFT_CHECK(yes[0] == 0 && yes[1] == 0);
+		SIFT_CHECK(yes[0] == 0);
 		SIFT_CHECK(maybe[0] == (UINT64CONST(1) << n) - 1);
 	}
 }

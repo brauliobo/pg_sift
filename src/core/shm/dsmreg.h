@@ -33,6 +33,8 @@ extern void *sift_dsm_find(const char *name, Size *size);
 /* Entry i of the tables of this library, for sift.shared_memory(): false past the last, an empty name where the entry is free or another library's */
 #define SIFT_DSM_NAME_LEN	40
 extern bool sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size);
+/* Records dynamic DSA backing bytes for a named control table so sift.shared_memory() reflects real mapped bytes without altering DirEnt layout */
+extern void sift_dsm_note_mapped_bytes(const char *name, uint64 bytes);
 /* What one table of the directory says of its use for sift.shared_memory(): the bytes in use and the reads that found and that missed; what a table does not keep is left out */
 typedef struct SiftShmStat
 {

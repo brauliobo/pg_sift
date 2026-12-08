@@ -13,10 +13,11 @@
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
 
-#define LEASE_NAME		"sift_shm_lease_2"
+#define LEASE_NAME		"sift_shm_lease_3"
 #define LEASE_TRANCHE	"sift_shm_lease"
 #define LEASE_EVICTING PG_UINT32_MAX
 #define SIFT_LEASE_SCALE_CAP	32768U
+#define SIFT_LEASE_CLAIM_SHARDS	64U
 #define SIFT_TID_SHARDS			128
 #define SIFT_TID_PER_SHARD		(SIFT_SHM_TID_LEASES / SIFT_TID_SHARDS)
 #define SIFT_UNLEASED_CAP		1024
@@ -61,12 +62,18 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMetaLeaseSlot
 	pg_atomic_uint64 tick pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* when the slot last asked Block 0 for a chunk or took a page: the one the claim of a full probe window gives up is the oldest */
 } SiftMetaLeaseSlot;
 
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftLeaseClaimShard
+{
+	LWLock		lock;
+} SiftLeaseClaimShard;
+
 typedef struct SiftMetaLeaseTable
 {
 	int			tranche;
 	uint32		nslots;			/* power of two >= SIFT_LEASE_SLOTS */
-	LWLock		claim_lock;		/* the claims of slots: a backend that finds no slot of its file looks again under it */
+	LWLock		claim_lock;		/* kept in line 0 for layout compatibility; real claims use claim[] shards */
 	SiftMetaLeaseSlot slot[SIFT_LEASE_SLOTS];
+	SiftLeaseClaimShard claim[SIFT_LEASE_CLAIM_SHARDS];
 	SiftRetiredPools retired;
 	SiftTidLeaseIdx tid_idx;
 	SiftMetaLeaseSlot extra[FLEXIBLE_ARRAY_MEMBER];

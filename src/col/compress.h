@@ -28,8 +28,12 @@ extern bool sift_colz_decompress(int alg, const void *src, Size clen, void *dst,
 
 /*
  * Frees the zstd contexts the calling thread made (one for each thread that compressed or decompressed, kept for the life of the thread).
- * A thread of a pool calls it before it exits; the backend thread keeps its own.
+ * A thread of a pool calls init when it starts (it has no memory context) and fini before it exits; the backend thread keeps its own.
  */
+extern void sift_colz_thread_init(void);
+
+/* Frees the compression context of the calling thread: the backend gives its workspace back to the cache budget at the end of every transaction */
+extern void sift_colz_cctx_release(void);
 extern void sift_colz_thread_fini(void);
 
 #define SIFT_ZSTD_DICT_MIN_BYTES	1024u
@@ -43,7 +47,7 @@ extern void sift_colz_thread_fini(void);
  * the build has no zstd, there are too few samples or the training fails. The handles below are opaque (NULL: none), made by the build that has zstd and freed by their owner.
  */
 extern Size sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Size *sample_sizes, unsigned nsamples);
-extern void *sift_colz_zstd_create_cdict(const void *dict, Size dict_len, int level);
+extern void *sift_colz_zstd_create_cdict(const void *dict, Size dict_len);
 extern void sift_colz_zstd_free_cdict(void *cdict);
 extern const void *sift_colz_zstd_create_ddict(MemoryContext cx, const void *dict, Size dict_len);
 

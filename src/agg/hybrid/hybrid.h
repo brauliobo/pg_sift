@@ -62,6 +62,7 @@ typedef struct SiftHybridEst
 	double		bm25_dict_cost;			/* the text index's dictionary lookups, which every direction and the standard plan pay */
 	double		allvisfrac;				/* fraction of the heap's pages that are all-visible: the rows of those pages need no heap check */
 	double		heap_blocks;			/* blocks of the heap's pages that the ranker scores one at a time (SIFT_BLK_PAGES) */
+	bool		wide_scan;				/* Format 2.1 expanded covered scan (partitions, joins, multi-@@> without structured quals) */
 } SiftHybridEst;
 
 typedef struct SiftHybridCosts
@@ -154,6 +155,8 @@ typedef bool (*SiftHybridHeapCheck) (void *arg, SiftKey key, bool quals);
 typedef void (*SiftHybridBatchCheck) (void *arg, const SiftHybridBatch *b, uint64 *live);
 /* B: the next hit of the text scan */
 typedef bool (*SiftHybridHitFn) (void *arg, SiftKey *key, float4 *score);
+/* B: the next whole page of unscored hits from the text scan (SIFT_OFFMASK_WORDS words) */
+typedef bool (*SiftHybridPageFn) (void *arg, BlockNumber *blk, uint64 *offmask);
 
 typedef struct SiftHybridRun
 {
@@ -193,6 +196,8 @@ extern bool sift_hybrid_a_accept(SiftHybridRun *run, SiftKey key);
 
 /* B: the next chunk of hits as a finalized bridge; false when the text scan has no hit left */
 extern bool sift_hybrid_b_chunk(SiftHybridRun *run, SiftHybridHitFn next, void *arg, bool with_scores);
+/* B: the next chunk of unscored page masks as a compact finalized bridge; scales to millions of hits in one chunk */
+extern bool sift_hybrid_b_chunk_pages(SiftHybridRun *run, SiftHybridPageFn next, void *arg);
 
 /* B: the rows of the chunk that the store keeps, to the sink (every row visible: the store's or the heap's judgment) */
 extern void sift_hybrid_b_emit(SiftHybridRun *run, SiftHybridSink sink, void *sink_arg);

@@ -390,7 +390,7 @@ inner_sources(const Node *n)
 		return true;
 	if (IsA(n, JoinExpr))
 	{
-		const JoinExpr *j = castNode(JoinExpr, n);
+		const JoinExpr *j = sift_cast_const(JoinExpr, n);
 
 		return j->jointype == JOIN_INNER && inner_sources(j->larg) && inner_sources(j->rarg);
 	}

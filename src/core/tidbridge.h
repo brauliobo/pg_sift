@@ -27,7 +27,8 @@ typedef enum SiftTidBridgeFlags
 	SIFT_TBR_HAS_LOSSY = 1u << 2,		/* a page was kept lossy under the byte budget (set by the bridge) */
 	SIFT_TBR_HAS_SCORES = 1u << 3,		/* a float4 score is kept for every exact TID */
 	SIFT_TBR_HAS_ROWLOC = 1u << 4,		/* a SiftTidRowLoc is kept for every exact TID */
-	SIFT_TBR_HAS_HOT_CHAINS = 1u << 5	/* the heap may hold HOT chains */
+	SIFT_TBR_HAS_HOT_CHAINS = 1u << 5,	/* the heap may hold HOT chains */
+	SIFT_TBR_COMPACT = 1u << 6			/* store whole-page bitmaps directly without array_pool overhead */
 } SiftTidBridgeFlags;
 
 typedef enum SiftTidPageKind
@@ -157,6 +158,9 @@ extern void sift_tidbridge_reset(SiftTidBridge *br);
 
 /* Adds a TID (a duplicate changes nothing); keys in any order; the offset is 1..SIFT_TIDB_MAX_OFFSET */
 extern void sift_tidbridge_add_tid(SiftTidBridge *br, SiftKey key);
+
+/* Adds all set offsets of one heap page (SIFT_OFFMASK_WORDS words) directly into a bitmap page (no side payload) */
+extern void sift_tidbridge_add_page_mask(SiftTidBridge *br, BlockNumber blk, const uint64 *offmask);
 
 /* Adds a TID and its score (the last score of a key wins); the bridge has SIFT_TBR_HAS_SCORES. The score of a page that goes lossy is dropped */
 extern void sift_tidbridge_add_score(SiftTidBridge *br, SiftKey key, float4 score);

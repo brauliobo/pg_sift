@@ -4,6 +4,7 @@ CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = on;
 SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_bitmapscan = off;
 SET sift.async_maintenance = off;
+SET sift.backend_cache_kb = '64MB';
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 

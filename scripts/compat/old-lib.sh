@@ -5,9 +5,9 @@
 #
 #   scripts/compat/old-lib.sh build                      build the older library (git archive of SIFT_OLD_REF, installed under a root of its
 #                                                       own, cached); prints the root. REF+patch is REF with scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
-#   scripts/compat/old-lib.sh cases                      the cases of test/t/compat/old_lib_refusal.sh, one a line: LABEL MODE [SIFT_OLD_REF=REF | SIFT_META_REFS=REF,...]; `-` waits
-#                                                       for the cases before it. A case that names no release reads the default one, in SIFT_OLD_DIR when it is set
-#   scripts/compat/old-lib.sh warm                       build every release the cases read into the cache, one after the other with SIFT_MAKE_JOBS: CI runs it before the
+#   scripts/compat/old-lib.sh cases [K/N]                the cases of test/t/compat/old_lib_refusal.sh that read a release of the Kth of N slices of RELEASES (default 1/1), one a line:
+#                                                       LABEL MODE RELEASE [VAR=VALUE]. scripts/ci/plan.sh runs each slice in a CI job of its own
+#   scripts/compat/old-lib.sh warm [K/N...]              build the releases of the slices named (default 1/1) into the cache, one after the other with SIFT_MAKE_JOBS: CI runs it before the
 #                                                       tests on a miss of its cache, so that no test builds a release in a lane that shares the runner with tests that time themselves
 #   scripts/compat/old-lib.sh check DATADIR PORT SOCKDIR the checks against the data directory of a stopped cluster (tables ctl, unf, unf_v,
 #                                                       unf_f of `run`) with a server that loads the older library
@@ -757,41 +757,48 @@ present() {
 	"$PG" stop >/dev/null || fail "the cluster of this tree stops cleanly"
 }
 
+RELEASES=(v3.0.1 v3.2.3 v3.6.0 v3.7.0 v4.0.4 v4.1.0 v4.1.4 v4.3.0 v4.3.0+patch v4.3.5 v4.3.6 v5.0.0)
+
+# slice K/N: the releases of the Kth of N runs of RELEASES, one a line
+slice() {
+	local k n
+	IFS=/ read -r k n <<<"$1"
+	printf '%s\n' "${RELEASES[@]:(k - 1) * ${#RELEASES[@]} / n:k * ${#RELEASES[@]} / n - (k - 1) * ${#RELEASES[@]} / n}"
+}
+
 cases() {
-	cat <<-'EOF'
-	run run
-	upgrade upgrade
-	cycles cycles SIFT_OLD_REF=v3.6.0
-	include include SIFT_OLD_REF=v3.7.0
-	track track SIFT_OLD_REF=v4.1.0
-	present-v3.2.3 present SIFT_OLD_REF=v3.2.3
-	present-v4.0.4 present SIFT_OLD_REF=v4.0.4
-	present-v4.1.4 present SIFT_OLD_REF=v4.1.4
-	scopes scopes SIFT_OLD_REF=v4.3.0+patch
-	minors minors51 SIFT_OLD_REF=v5.0.0
-	-
-	meta meta SIFT_META_REFS=v3.2.3,v3.6.0,v4.1.4,v4.3.0,v4.3.5,v4.3.6,v4.3.0+patch
-	-
-	EOF
+	local mine release
+	mine=" $(slice "${1:-1/1}" | paste -sd ' ') "
+	{
+		cat <<-'EOF'
+		run run v3.0.1
+		upgrade upgrade v3.0.1
+		cycles cycles v3.6.0
+		include include v3.7.0
+		track track v4.1.0
+		present-v3.2.3 present v3.2.3
+		present-v4.0.4 present v4.0.4
+		present-v4.1.4 present v4.1.4
+		scopes scopes v4.3.0+patch
+		minors minors51 v5.0.0
+		EOF
+		for release in v3.2.3 v3.6.0 v4.1.4 v4.3.0 v4.3.5 v4.3.6 v4.3.0+patch; do echo "meta-$release meta $release SIFT_META_REFS=$release"; done
+	} | while read -r label mode release var; do [[ $mine != *" $release "* ]] || echo "$label $mode $release${var:+ $var}"; done
 }
 
 warm() {
-	local label mode var item rc
-	while read -r label mode var; do
-		[[ $label != - ]] || continue
-		if [[ $var == SIFT_META_REFS=* ]]; then var=$(SIFT_META_REFS=${var#*=} meta_refs); else var=${var#SIFT_OLD_REF=}; fi
-		for item in ${var:-$OLD_REF}; do
-			rc=0
-			( OLD_REF=$item SIFT_OLD_DIR= SIFT_OLD_PATCH= build >/dev/null ) || rc=$?
-			((rc == 0 || rc == 77)) || { echo "FAIL building $item" >&2; exit 1; }
-		done
-	done < <(cases)
+	local item rc
+	for item in $(for k in "${@:-1/1}"; do slice "$k"; done | sort -u); do
+		rc=0
+		( OLD_REF=$item SIFT_OLD_DIR= SIFT_OLD_PATCH= build >/dev/null ) || rc=$?
+		((rc == 0 || rc == 77)) || { echo "FAIL building $item" >&2; exit 1; }
+	done
 }
 
 case ${1:-} in
 	build) build ;;
-	cases) cases ;;
-	warm) warm ;;
+	cases) cases "${2:-}" ;;
+	warm) shift; warm "$@" ;;
 	check) shift; check "$@"; exit $FAILED ;;
 	run) run; exit $FAILED ;;
 	upgrade) upgrade; exit $FAILED ;;

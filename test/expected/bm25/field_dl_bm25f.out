@@ -29,7 +29,7 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable';
   idx   | format 
 --------+--------
- bf_idx |      9
+ bf_idx |     10
  bl_idx |      4
 (2 rows)
 
@@ -152,8 +152,8 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable' ORDER BY 1, 2;
   idx   | format 
 --------+--------
- bf_idx |      9
- bf_idx |      9
+ bf_idx |     10
+ bf_idx |     10
  bl_idx |      4
  bl_idx |      9
 (4 rows)
@@ -219,7 +219,7 @@ SELECT 'bf_idx' AS idx, format FROM sift._test_segment_formats('bf_idx') WHERE k
 UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHERE kind = 'immutable' ORDER BY 1, 2;
   idx   | format 
 --------+--------
- bf_idx |      9
+ bf_idx |     10
  bl_idx |      9
 (2 rows)
 
@@ -258,7 +258,7 @@ CREATE INDEX bn_idx ON bn USING sift (body);
 SELECT format FROM sift._test_segment_formats('bn_idx') WHERE kind = 'immutable';
  format 
 --------
-      4
+     10
 (1 row)
 
 SELECT sift.verify('bn_idx', true);

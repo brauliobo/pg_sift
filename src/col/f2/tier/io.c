@@ -309,13 +309,72 @@ file_list(SiftTierBackend *be, const char *prefix, void (*fn) (void *arg, const 
 	return SIFT_TIER_OK;
 }
 
+static SiftTierStatus
+file_get_batch(SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierErr *err)
+{
+	const FileBe *b = (const FileBe *) be;
+	char		cur_key[160] = "";
+	int			fd = -1;
+	SiftTierStatus st = SIFT_TIER_OK;
+
+	for (int i = 0; i < n && st == SIFT_TIER_OK; i++)
+	{
+		const SiftTierRangeGet *g = &gets[i];
+		char	   *out = g->dst;
+		uint64		off = g->off,
+					len = g->len;
+
+		if (fd < 0 || strcmp(cur_key, g->key) != 0)
+		{
+			char		path[1024];
+
+			if (fd >= 0)
+			{
+				close(fd);
+				fd = -1;
+			}
+			if (file_path(b, g->key, path, sizeof(path)) < 0)
+			{
+				st = sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", g->key);
+				break;
+			}
+			fd = open(path, O_RDONLY);
+			if (fd < 0)
+			{
+				st = sift_tier_fail(err, errno == ENOENT ? SIFT_TIER_E_NOT_FOUND : SIFT_TIER_E_IO, "object %s: %m", g->key);
+				break;
+			}
+			snprintf(cur_key, sizeof(cur_key), "%s", g->key);
+		}
+		while (len > 0)
+		{
+			ssize_t		r = pread(fd, out, Min(len, SIFT_TIER_CHUNK), off);
+
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r <= 0)
+			{
+				st = r < 0 ? sift_tier_fail(err, SIFT_TIER_E_IO, "reading object %s: %m", g->key)
+					: sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", g->key, (unsigned long long) off);
+				break;
+			}
+			out += r;
+			off += r;
+			len -= r;
+		}
+	}
+	if (fd >= 0)
+		close(fd);
+	return st;
+}
+
 static void
 file_close(SiftTierBackend *be)
 {
 	pfree(be);
 }
 
-static const SiftTierBackendOps file_ops = {file_put, file_head, file_get, file_del, file_list, file_close, NULL, NULL};
+static const SiftTierBackendOps file_ops = {file_put, file_head, file_get, file_del, file_list, file_close, NULL, file_get_batch};
 
 static SiftTierBackend *
 sift_tier_file_open(const char *dir, SiftTierErr *err)

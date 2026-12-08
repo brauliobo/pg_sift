@@ -1,0 +1,251 @@
+/*
+ * agg/join/rels.c - per-planning relation ownership cache and target-list lookup helpers (agg/join/join.h).
+ */
+#include "postgres.h"
+
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+
+#include "agg/join/batch_agg.h"
+#include "agg/join/join.h"
+#include "agg/join/pairs.h"
+#include "agg/plan/ast.h"
+#include "agg/plan/int.h"
+#include "agg/plan_id.h"
+#include "agg/vexpr.h"
+#include "core/catalog.h"
+
+typedef struct PlanRels
+{
+	MemoryContextCallback gone;
+	PlannerInfo *root;
+	Relids		decided;
+	Relids		owned;
+	Relids		touched;
+	bool		join_quals_checked;
+	bool		join_quals_raise;
+} PlanRels;
+
+static PlanRels *plan_rels;
+
+static void
+plan_rels_gone(void *arg)
+{
+	if (plan_rels == arg)
+		plan_rels = NULL;
+}
+
+static PlanRels *
+plan_rels_of(PlannerInfo *root)
+{
+	PlanRels   *pr = plan_rels;
+
+	if (pr == NULL || pr->root != root)
+	{
+		pr = MemoryContextAllocZero(root->planner_cxt, sizeof(PlanRels));
+		pr->root = root;
+		pr->gone = (MemoryContextCallback) {.func = plan_rels_gone, .arg = pr};
+		MemoryContextRegisterResetCallback(root->planner_cxt, &pr->gone);
+		plan_rels = pr;
+	}
+	return pr;
+}
+
+bool
+sift_agg_join_search_quals_raise(PlannerInfo *root)
+{
+	PlanRels   *pr = plan_rels_of(root);
+
+	if (!pr->join_quals_checked)
+	{
+		pr->join_quals_raise = sift_agg_join_dim_quals_raise(root, root->all_baserels);
+		pr->join_quals_checked = true;
+	}
+	return pr->join_quals_raise;
+}
+
+static void
+decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(i, pr->root);
+	const Oid	am = sift_catalog()->am;
+	bool		owner = rte->rtekind == RTE_RELATION && sift_agg_rel_owned(rte->relid, true),
+				sifted = false;
+	MemoryContext old = MemoryContextSwitchTo(pr->root->planner_cxt);
+
+	foreach_ptr(IndexOptInfo, ix, r->indexlist)
+	{
+		owner |= sift_agg_index_owned(ix);
+		sifted |= ix->relam == am;
+	}
+	pr->decided = bms_add_member(pr->decided, i);
+	if (owner && r->reloptkind == RELOPT_BASEREL)
+		pr->owned = bms_add_member(pr->owned, i);
+	if (owner || sifted)
+		pr->touched = bms_add_member(pr->touched, i);
+	MemoryContextSwitchTo(old);
+}
+
+static bool
+decidable(const RelOptInfo *r)
+{
+	return r != NULL && (r->reloptkind == RELOPT_BASEREL || r->reloptkind == RELOPT_OTHER_MEMBER_REL);
+}
+
+bool
+sift_agg_rels_have_index(PlannerInfo *root, Relids relids)
+{
+	PlanRels   *pr;
+	int			i = -1;
+
+	if (!sift_db_has_extension() || !sift_store_ops_any())
+		return false;
+	pr = plan_rels_of(root);
+	if (!bms_is_subset(relids, pr->decided))
+		while ((i = bms_next_member(relids, i)) >= 0)
+		{
+			RelOptInfo *r = root->simple_rel_array[i];
+
+			if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
+				decide_rel(pr, i, r);
+		}
+	return bms_overlap(relids, pr->owned);
+}
+
+bool
+sift_query_touches_sift(PlannerInfo *root)
+{
+	PlanRels   *pr;
+
+	if (!sift_db_has_extension())
+		return false;
+	pr = plan_rels_of(root);
+	for (int i = 1; i < root->simple_rel_array_size; i++)
+	{
+		RelOptInfo *r = root->simple_rel_array[i];
+
+		if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
+			decide_rel(pr, i, r);
+	}
+	return !bms_is_empty(pr->touched);
+}
+
+int
+sift_agg_child_resno(const List *tlist, const Var *v)
+{
+	foreach_node(TargetEntry, te, (List *) tlist)
+		if (IsA(te->expr, Var) && ((Var *) te->expr)->varno == v->varno && ((Var *) te->expr)->varattno == v->varattno)
+			return te->resno;
+	return 0;
+}
+
+bool
+sift_agg_target_has(const PathTarget *target, const Var *v)
+{
+	foreach_ptr(Expr, e, target->exprs)
+		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
+			return true;
+	return false;
+}
+
+bool
+sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids)
+{
+	int			rti = -1;
+
+	while ((rti = bms_next_member(relids, rti)) >= 0)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(rti, root);
+
+		if (rte->rtekind == RTE_SUBQUERY && contain_volatile_functions((Node *) rte->subquery))
+			return true;
+		if (rte->rtekind == RTE_VALUES && contain_volatile_functions((Node *) rte->values_lists))
+			return true;
+		if (rte->rtekind == RTE_FUNCTION && contain_volatile_functions((Node *) rte->functions))
+			return true;
+	}
+	return false;
+}
+
+typedef struct JoinVarCheck
+{
+	const PathTarget *ot;
+	const PathTarget *it;
+	bool		allow_inner;
+	bool		ok;
+} JoinVarCheck;
+
+static bool
+join_expr_vars_walker(Node *n, JoinVarCheck *vc)
+{
+	if (n == NULL || !vc->ok)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup != 0)
+		{
+			vc->ok = false;
+			return false;
+		}
+		if (!sift_agg_target_has(vc->ot, v) && (!vc->allow_inner || !sift_agg_target_has(vc->it, v)))
+			vc->ok = false;
+		return false;
+	}
+	if (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar) ||
+		(IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC))
+	{
+		vc->ok = false;
+		return false;
+	}
+	return expression_tree_walker(n, join_expr_vars_walker, vc);
+}
+
+bool
+sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner)
+{
+	JoinVarCheck vc = {.ot = ot, .it = it, .allow_inner = allow_inner, .ok = true};
+
+	if (n == NULL)
+		return true;
+	if (contain_volatile_functions(n))
+		return false;
+	join_expr_vars_walker(n, &vc);
+	return vc.ok;
+}
+
+/* Match the execution puller's producers and unprojected SubqueryScan and Append wrappers. */
+double
+sift_agg_batch_path_rows(const Path *path)
+{
+	if (IsA(path, CustomPath))
+	{
+		const CustomPathMethods *m = sift_cast_const(CustomPath, path)->methods;
+
+		return m == &sift_agg_batch_agg_path_methods || m == &sift_agg_join_path_methods ||
+			m == &sift_agg_group_path_methods ? path->rows : 0;
+	}
+	if (IsA(path, SubqueryScanPath) && path->parent->baserestrictinfo == NIL)
+	{
+		const Path *sub = sift_cast_const(SubqueryScanPath, path)->subpath;
+		const List *exprs = path->pathtarget->exprs;
+
+		if (list_length(exprs) != list_length(sub->pathtarget->exprs))
+			return 0;
+		foreach_ptr(Expr, e, exprs)
+			if (!IsA(e, Var) || sift_cast_const(Var, e)->varattno != foreach_current_index(e) + 1)
+				return 0;
+		return Min(path->rows, sift_agg_batch_path_rows(sub));
+	}
+	if (IsA(path, AppendPath) && !path->parallel_aware)
+	{
+		double		rows = 0;
+
+		foreach_ptr(Path, sub, sift_cast_const(AppendPath, path)->subpaths)
+			rows += sift_agg_batch_path_rows(sub);
+		return Min(rows, path->rows);
+	}
+	return 0;
+}

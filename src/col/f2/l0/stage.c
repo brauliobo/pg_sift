@@ -389,6 +389,7 @@ same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
 		same_bytes(a->hints, b->hints, (size_t) a->ncols) &&
 		same_bytes(a->scales, b->scales, (size_t) a->ncols) &&
 		same_bytes(a->key_leaf, b->key_leaf, (size_t) a->ncols * sizeof(bool)) &&
+		same_bytes(a->map_key, b->map_key, (size_t) a->ncols * sizeof(bool)) &&
 		same_bytes(a->parent, b->parent, (size_t) a->ncols * sizeof(int16)) &&
 		same_bytes(a->col_ids, b->col_ids, (size_t) a->ncol_ids * sizeof(SiftPartColIdentity)) &&
 		same_bytes(a->defaults, b->defaults, (size_t) a->defaults_len);

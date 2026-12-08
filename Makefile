@@ -63,7 +63,9 @@ SHLIB_LINK += -ldl
 endif
 EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(SRC) $(SIFT_OUT)/gen .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp src/*/*.d src/*/*/*.d src/*/*/*/*.d src/*/*/*/*/*.d .build-flavor test/results test/regression.diffs test/regression.out)
 ifdef SANITIZE
-PG_CFLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer
+# no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte boundary these frames
+# have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15; test/common/rules.mk does the same for the harnesses)
+PG_CFLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,--param=asan-use-after-return=0)
 SHLIB_LINK += -fsanitize=address,undefined
 endif
 

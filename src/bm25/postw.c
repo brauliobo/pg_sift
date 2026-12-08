@@ -1,5 +1,4 @@
-/*
- * bm25/postw.c - term blob writer: encodes the postings of a term, staging large terms in temporary files
+/* bm25/postw.c - term blob writer: encodes the postings of a term, staging large terms in temporary files
  * (layout in bm25/posting/posting.h).
  */
 #include "core/host.h"
@@ -9,7 +8,6 @@
 #include "bm25/posting/int.h"
 #include "core/cmp.h"
 #include "core/spill_gate.h"
-
 
 int			sift_grouped_min_df = SIFT_GROUPED_MIN_DF;
 #ifdef SIFT_TESTING
@@ -30,6 +28,7 @@ typedef struct TermSpool
 	BufFile    *esc;
 	BufFile    *ckpt;
 	BufFile    *pos;
+	BufFile    *bmw;			/* Format 2.1: completed SiftBmw128 blocks */
 	uint64		npayload;
 	uint64		nstaged;		/* postings staged */
 	uint32		nnib;			/* L1 members and escape bytes of the groups staged */
@@ -40,11 +39,12 @@ typedef struct TermSpool
 	uint32		ng;
 	uint32		maxg;
 	uint32	   *key;			/* the codec index of the blob, ng entries (poff and base ng + 1 once complete) */
-	uint32	   *poff;
+	uint64	   *poff;
 	uint32	   *base;
 	SiftGroupScore *gs;
 	uint8	   *rows;			/* the block bound rows of the groups that have one */
 	uint32		nrows;
+	uint32		nbmw;			/* SiftBmw128 blocks written to sp->bmw */
 	uint8		max_bound;
 } TermSpool;
 
@@ -72,9 +72,15 @@ struct SiftPostingWriter
 	uint8	   *pos;			/* position records of the term's postings, back to back (not with sp) */
 	Size		poslen;			/* their bytes so far, staged or not */
 	Size		poscap;
-	uint32	   *ckpt;			/* offset in pos of every SIFT_POS_EVERY-th posting (not with sp) */
+	uint64	   *ckpt;			/* offset in pos of every SIFT_POS_EVERY-th posting (not with sp) */
 	bool		haspos;
 	bool		posblk;			/* the position stream of a term is written in blocks (segment format 4) */
+	bool		fmt64;			/* Format 2.1: 64-bit poff/ckpt + 128-doc BMW headers */
+	SiftBmw128 *bmw;			/* completed 128-doc BMW blocks in memory (not with sp) */
+	uint32		nbmw;
+	uint32		bmwcap;
+	SiftBmw128	bmw_cur;		/* open 128-doc BMW block being accumulated */
+	uint32		bmw_in;			/* postings in bmw_cur (0..127) */
 	SiftPosBytes blk;
 	uint8	   *bound1;			/* bound for tf 1 by dl, for the dls up to nbound1; 0 = not computed */
 	uint32		nbound1;
@@ -139,32 +145,83 @@ static void spool_begin(SiftPostingWriter *w);
 static void spool_stage(SiftPostingWriter *w, uint32 upto);
 
 static void
-blob_too_big(void)
+blob_too_big(bool fmt64)
 {
 	ereport(ERROR,
 			(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-			 errmsg("sift: postings of one term exceed 4 GB"),
+			 errmsg("sift: postings of one term exceed %s", fmt64 ? "256 GB" : "4 GB"),
 			 errhint("Partition the table so that each index holds fewer documents with the term.")));
 }
 
 static inline void
-check_blob_size(uint64 bytes)
+check_blob_size(const SiftPostingWriter *w, uint64 bytes)
 {
-	if (unlikely(bytes > SIFT_BLOB_MAX))
-		blob_too_big();
+	if (unlikely(bytes > sift_blob_max(w->fmt64)))
+		blob_too_big(w->fmt64);
+}
+
+static pg_attribute_always_inline void
+bmw_put(SiftPostingWriter *w, uint8 tf, uint16 dl, bool staged)
+{
+	if (w->bmw_in == 0)
+		w->bmw_cur = (SiftBmw128) {.max_tf = tf, .flags = 0, .min_dl = dl};
+	else
+	{
+		if (tf > w->bmw_cur.max_tf)
+			w->bmw_cur.max_tf = tf;
+		if (dl < w->bmw_cur.min_dl)
+			w->bmw_cur.min_dl = dl;
+	}
+	if (++w->bmw_in == SIFT_BMW128_SIZE)
+	{
+		if (staged && w->sp)
+		{
+			BufFileWrite(w->sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
+			w->sp->nbmw++;
+		}
+		else
+		{
+			if (w->nbmw == w->bmwcap)
+			{
+				const uint32 cap = Max(64, w->bmwcap * 2);
+				sift_regrow_safe(w->mcxt, w->bmw, w->bmwcap, cap, sizeof(SiftBmw128));
+			}
+			w->bmw[w->nbmw++] = w->bmw_cur;
+		}
+		w->bmw_in = 0;
+	}
+}
+
+static inline void
+ckpt_write_one(BufFile *f, uint64 v, bool fmt64)
+{
+	uint32		v32 = (uint32) v;
+
+	BufFileWrite(f, fmt64 ? (const void *) &v : (const void *) &v32, fmt64 ? sizeof(uint64) : sizeof(uint32));
+}
+
+static inline uint64
+ckpt_read_one(BufFile *f, bool fmt64)
+{
+	uint64		v64 = 0;
+	uint32		v32 = 0;
+
+	if (fmt64)
+	{
+		BufFileReadExact(f, &v64, sizeof(v64));
+		return v64;
+	}
+	BufFileReadExact(f, &v32, sizeof(v32));
+	return v32;
 }
 
 /* The checkpoint of the posting at rank (a multiple of SIFT_POS_EVERY) in the term: the record bytes before it */
 static pg_attribute_always_inline void
 ckpt_put(SiftPostingWriter *w, uint64 rank, uint64 at, bool staged)
 {
-	check_blob_size(at);
+	check_blob_size(w, at);
 	if (staged && w->sp)
-	{
-		uint32		v = at;
-
-		BufFileWrite(w->sp->ckpt, &v, sizeof(v));
-	}
+		ckpt_write_one(w->sp->ckpt, at, w->fmt64);
 	else
 		w->ckpt[rank / SIFT_POS_EVERY] = at;
 }
@@ -178,7 +235,7 @@ pos_put(SiftPostingWriter *w, const uint8 *pos, const uint32 *poslen, int n, uin
 	for (int i = 0; i < n; len += poslen[i++])
 		if ((rank + i) % SIFT_POS_EVERY == 0)
 			ckpt_put(w, rank + i, (uint64) w->poslen + len, staged);
-	check_blob_size((uint64) w->poslen + len);
+	check_blob_size(w, (uint64) w->poslen + len);
 	if (staged && w->sp)
 		BufFileWrite(w->sp->pos, pos, len);
 	else
@@ -231,7 +288,7 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 		w->keys = sift_regrow_to(w->mcxt, w->keys, (Size) cap * sizeof(SiftKey));
 		w->tf = sift_regrow_to(w->mcxt, w->tf, cap);
 		w->bound = sift_regrow_to(w->mcxt, w->bound, cap);
-		w->ckpt = sift_regrow_to(w->mcxt, w->ckpt, (((Size) cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
+		w->ckpt = sift_regrow_to(w->mcxt, w->ckpt, (((Size) cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint64));
 		w->cap = cap;
 	}
 	if (w->n == 0)
@@ -240,10 +297,14 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 		SIFT_INVARIANT(w->haspos == (pos != NULL), "sift: postings of a term must all have positions or none");
 	for (int i = 0; i < n; i++)
 	{
+		uint16		edl = w->field_length_unknown ? 0 : dl[i];
+
 		SIFT_INVARIANT(!((w->n > 0 || i > 0) && keys[i] <= (i > 0 ? keys[i - 1] : w->keys[w->n - 1])),
 					   "sift: postings of a term must arrive in ascending key order");
 		SIFT_INVARIANT(tf[i] != 0, "sift: posting with tf 0");
-		w->bound[w->n + i] = bound_of(w, tf[i], w->field_length_unknown ? 0 : dl[i]);
+		w->bound[w->n + i] = bound_of(w, tf[i], edl);
+		if (w->fmt64)
+			bmw_put(w, tf[i], edl, staged);
 		if (staged && w->n + i > 0 && SIFT_GID(keys[i]) != SIFT_GID(i > 0 ? keys[i - 1] : w->keys[w->n - 1]))
 			w->open_start = w->n + i;
 	}
@@ -376,7 +437,7 @@ pos_blocks(SiftPostingWriter *w, Size base)
 
 		w->blk.len = 0;
 		sift_posblk_put(w->pos + from, to - from, Min(SIFT_POS_EVERY, w->n - b * SIFT_POS_EVERY), &w->blk);
-		check_blob_size((uint64) at + w->blk.len);
+		check_blob_size(w, (uint64) at + w->blk.len);
 		w->ckpt[b] = at - base;
 		out_grow(w, at + w->blk.len);
 		memcpy(w->out + at, w->blk.data, w->blk.len);
@@ -463,53 +524,68 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 		return NULL;
 	}
 	opts.ctype = w->ctype;
+	opts.poff64 = 0;
 	/* STOR[STOR-BM25-01]: cost-based LIST vs GROUPED selection (avoids 24-40B/SB metadata on sparse df>=8192) */
 	opts.kind = n >= w->grouped_min && grouped_pays(w, n, &opts, &ng, &nrows) ? SIFT_GROUPED : SIFT_LIST;
 	if (opts.kind == SIFT_LIST)
 		info->flags |= SIFT_TERM_SPARSE, ng = nrows = 0;
 	clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
-	side = (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB +
-		(info->nnib ? ((uint64) n + 7) / 8 + ((uint64) info->nnib + 1) / 2 + nesc : 0);
-	total = side ? ALIGN4(clen) + side : clen;
-	if (w->haspos)
+	if (opts.kind == SIFT_GROUPED && w->fmt64 && clen > PG_UINT32_MAX)
 	{
-		posoff = total;
-		nck = ((uint64) n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * sizeof(uint32);
-		total += nck + (w->posblk ? 0 : w->poslen);
+		opts.poff64 = 1;
+		clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
 	}
-	check_blob_size(total);
-	out = out_buf(w, total);
-	SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
-	if (side)
+	if (w->fmt64 && n >= SIFT_BMW128_SIZE)
+		info->flags |= SIFT_TERM_BMW128;
 	{
-		uint8	   *p = out + ALIGN4(clen);
+		uint64		nbmw = (info->flags & SIFT_TERM_BMW128) ? SIFT_BMW128_COUNT(n) : 0;
+		uint64		ckpt_sz = w->fmt64 ? sizeof(uint64) : sizeof(uint32);
 
-		if (ng)
+		side = (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + nbmw * sizeof(SiftBmw128) +
+			(info->nnib ? ((uint64) n + 7) / 8 + ((uint64) info->nnib + 1) / 2 + nesc : 0);
+		total = side ? ALIGN4(clen) + side : clen;
+		if (w->haspos)
+			posoff = total, nck = ((uint64) n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * ckpt_sz, total += nck + (w->posblk ? 0 : w->poslen);
+		check_blob_size(w, total);
+		out = out_buf(w, total);
+		SIFT_INVARIANT(sift_encode(w->keys, NULL, NULL, n, &opts, out) == clen, "sift: codec size mismatch");
+		if (side)
 		{
-			fill_groups(w, (SiftGroupScore *) p, p + ng * sizeof(SiftGroupScore));
-			p += ng * sizeof(SiftGroupScore) + nrows * SIFT_BLKS_PER_SB;
-		}
-		if (info->nnib)
-		{
-			SiftTfPos	pos = {0};
-			uint8	   *nib = p + (n + 7) / 8;
+			uint8	   *p = out + ALIGN4(clen);
 
-			sift_kern_tf_encode(p, nib, nib + (info->nnib + 1) / 2, &pos, w->tf, n);
+			if (ng)
+				fill_groups(w, (SiftGroupScore *) p, p + ng * sizeof(SiftGroupScore)), p += ng * sizeof(SiftGroupScore) + nrows * SIFT_BLKS_PER_SB;
+			if (nbmw > 0)
+			{
+				if (w->nbmw > 0)
+					memcpy(p, w->bmw, (Size) w->nbmw * sizeof(SiftBmw128)), p += (Size) w->nbmw * sizeof(SiftBmw128);
+				if (w->bmw_in > 0)
+					memcpy(p, &w->bmw_cur, sizeof(SiftBmw128)), p += sizeof(SiftBmw128);
+			}
+			if (info->nnib)
+			{
+				SiftTfPos	pos = {0};
+				uint8	   *nib = p + (n + 7) / 8;
+
+				sift_kern_tf_encode(p, nib, nib + (info->nnib + 1) / 2, &pos, w->tf, n);
+			}
 		}
-	}
-	if (w->haspos)
-	{
-		info->flags |= SIFT_TERM_POS;
-		if (w->posblk)
+		if (w->haspos)
 		{
-			total = pos_blocks(w, total);
-			out = w->out;
-			info->flags |= SIFT_TERM_POS2;
+			uint32		nc = ((uint64) n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+
+			info->flags |= SIFT_TERM_POS | (w->fmt64 ? SIFT_TERM_POS64 : 0);
+			if (w->posblk)
+				total = pos_blocks(w, total), out = w->out, info->flags |= SIFT_TERM_POS2;
+			else
+				memcpy(out + posoff + nck, w->pos, w->poslen);
+			if (w->fmt64)
+				memcpy(out + posoff, w->ckpt, nck);
+			else
+				for (uint32 i = 0; i < nc; i++)
+					memcpy(out + posoff + (Size) i * sizeof(uint32), &(uint32) {(uint32) w->ckpt[i]}, sizeof(uint32));
+			info->pos_len = total - posoff;
 		}
-		else
-			memcpy(out + posoff + nck, w->pos, w->poslen);
-		memcpy(out + posoff, w->ckpt, nck);
-		info->pos_len = total - posoff;
 	}
 	info->post_len = total;
 	info->codec_len = clen;
@@ -522,6 +598,13 @@ sift_postw_posblk(SiftPostingWriter *w)
 {
 	w->posblk = true;
 	w->blk.mcxt = w->mcxt;
+}
+
+/* Format 2.1: 64-bit poff/ckpt + 128-doc BMW headers */
+void
+sift_postw_f21(SiftPostingWriter *w)
+{
+	w->fmt64 = true;
 }
 
 /* The containers of the GROUPED terms may be PACKED (segment format 3) */
@@ -555,15 +638,25 @@ spool_begin(SiftPostingWriter *w)
 	w->sp = sp;
 	for (w->open_start = w->n - 1; w->open_start > 0 && SIFT_GID(w->keys[w->open_start - 1]) == SIFT_GID(w->keys[w->n - 1]);)
 		w->open_start--;
+	if (w->fmt64)
+	{
+		sp->bmw = BufFileCreateTemp(false);
+		if (w->nbmw > 0)
+			BufFileWrite(sp->bmw, w->bmw, (Size) w->nbmw * sizeof(SiftBmw128)), sp->nbmw = w->nbmw, w->nbmw = 0;
+	}
 	if (w->haspos)
 	{
+		uint32		nc = (w->n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+
 		sp->ckpt = BufFileCreateTemp(false);
 		sp->pos = BufFileCreateTemp(false);
-		BufFileWrite(sp->ckpt, w->ckpt, (Size) ((w->n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
+		if (w->fmt64)
+			BufFileWrite(sp->ckpt, w->ckpt, (Size) nc * sizeof(uint64));
+		else
+			for (uint32 i = 0; i < nc; i++)
+				ckpt_write_one(sp->ckpt, w->ckpt[i], false);
 		BufFileWrite(sp->pos, w->pos, w->poslen);
-		pfree(w->pos);
-		w->pos = NULL;
-		w->poscap = 0;
+		pfree(w->pos), w->pos = NULL, w->poscap = 0;
 	}
 }
 
@@ -641,14 +734,13 @@ spool_group(SiftPostingWriter *w, uint32 i, uint32 j)
 		const uint32 maxg = Max(64, sp->maxg * 2);
 
 		sp->key = sift_regrow_to(w->mcxt, sp->key, (Size) maxg * sizeof(uint32));
-		sp->poff = sift_regrow_to(w->mcxt, sp->poff, (Size) (maxg + 1) * sizeof(uint32));
+		sp->poff = sift_regrow_to(w->mcxt, sp->poff, ((Size) maxg + 1) * sizeof(uint64));
 		sp->base = sift_regrow_to(w->mcxt, sp->base, (Size) (maxg + 1) * sizeof(uint32));
 		sp->gs = sift_regrow_to(w->mcxt, sp->gs, (Size) maxg * sizeof(SiftGroupScore));
 		sp->rows = sift_regrow_to(w->mcxt, sp->rows, (Size) maxg * SIFT_BLKS_PER_SB);
 		sp->maxg = maxg;
 	}
-	if (20 + 12 * (uint64) (sp->ng + 1) + sp->npayload + plen > SIFT_BLOB_MAX)
-		blob_too_big();
+	check_blob_size(w, (w->fmt64 ? SIFT_GROUPED64_TABLE_BYTES(sp->ng + 1) : SIFT_GROUPED_TABLE_BYTES(sp->ng + 1)) + sp->npayload + plen);
 	memcpy(&sp->key[sp->ng], blob + 12, sizeof(uint32));
 	sp->poff[sp->ng] = sp->npayload;
 	sp->base[sp->ng] = sp->nstaged + i;
@@ -683,8 +775,8 @@ static void
 spool_blocks(SiftPostingWriter *w)
 {
 	TermSpool  *sp = w->sp;
-	uint32		nck = (sp->nstaged + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY,
-				from,
+	uint32		nck = (sp->nstaged + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+	uint64		from,
 				next = 0;
 	BufFile    *blocks = BufFileCreateTemp(false),
 			   *ckpt = BufFileCreateTemp(false);
@@ -694,17 +786,16 @@ spool_blocks(SiftPostingWriter *w)
 	SiftPosBytes out = {.mcxt = w->mcxt};
 
 	SIFT_INVARIANT(BufFileSeek(sp->ckpt, 0, 0, SEEK_SET) == 0, "sift: could not rewind the checkpoints of a spooled term");
-	BufFileReadExact(sp->ckpt, &from, sizeof(from));
+	from = ckpt_read_one(sp->ckpt, w->fmt64);
 	SIFT_INVARIANT(from == 0 && BufFileSeek(sp->pos, 0, 0, SEEK_SET) == 0, "sift: could not rewind the positions of a spooled term");
 	w->poslen = 0;
 	for (uint32 b = 0; b < nck; b++)
 	{
-		uint32		at;
-		Size		to;
+		uint64		to;
 
 		CHECK_FOR_INTERRUPTS();
 		if (b + 1 < nck)
-			BufFileReadExact(sp->ckpt, &next, sizeof(next));
+			next = ckpt_read_one(sp->ckpt, w->fmt64);
 		to = b + 1 < nck ? next : rawlen;
 		if (to - from > rawcap)
 		{
@@ -715,9 +806,8 @@ spool_blocks(SiftPostingWriter *w)
 		BufFileReadExact(sp->pos, raw, to - from);
 		out.len = 0;
 		sift_posblk_put(raw, to - from, Min(SIFT_POS_EVERY, sp->nstaged - (uint64) b * SIFT_POS_EVERY), &out);
-		check_blob_size((uint64) w->poslen + out.len);
-		at = w->poslen;
-		BufFileWrite(ckpt, &at, sizeof(at));
+		check_blob_size(w, (uint64) w->poslen + out.len);
+		ckpt_write_one(ckpt, w->poslen, w->fmt64);
 		BufFileWrite(blocks, out.data, out.len);
 		w->poslen += out.len;
 		from = next;
@@ -749,11 +839,16 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 				clen,
 				total,
 				posoff,
-				nck;
-	uint8		hdr[3 * sizeof(uint32)] = {SIFT_GROUPED};
+				nck,
+				nbmw = 0,
+				ckpt_sz = w->fmt64 ? sizeof(uint64) : sizeof(uint32);
+	bool		poff64;
+	uint8		hdr[3 * sizeof(uint32)] = {0};
 
 	spool_stage(w, w->n);
 	sp = w->sp;
+	poff64 = w->fmt64 && sp->npayload > PG_UINT32_MAX;
+	hdr[0] = SIFT_GROUPED | (poff64 ? (SIFT_F_POFF64 << 4) : 0);
 	n = sp->nstaged;
 	nck = (n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
 	if (w->haspos && w->posblk)
@@ -764,16 +859,29 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	info->nnib = sp->nnib;
 	if (sp->nnib == 0)
 		info->flags |= SIFT_TERM_ALL_TF1;
-	clen = 20 + 12 * (uint64) sp->ng + sp->npayload;
+	if (w->fmt64 && n >= SIFT_BMW128_SIZE)
+	{
+		nbmw = SIFT_BMW128_COUNT(n);
+		info->flags |= SIFT_TERM_BMW128;
+		if (w->bmw_in > 0)
+		{
+			BufFileWrite(sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
+			sp->nbmw++;
+			w->bmw_in = 0;
+		}
+		SIFT_INVARIANT(sp->nbmw == nbmw, "sift: spooled BMW128 count mismatch %u != %llu", sp->nbmw, (unsigned long long) nbmw);
+	}
+	clen = (poff64 ? SIFT_GROUPED64_TABLE_BYTES(sp->ng) : SIFT_GROUPED_TABLE_BYTES(sp->ng)) + sp->npayload;
 	total = ALIGN4(clen) + (uint64) sp->ng * sizeof(SiftGroupScore) + (uint64) sp->nrows * SIFT_BLKS_PER_SB +
+		nbmw * sizeof(SiftBmw128) +
 		(sp->nnib ? (n + 7) / 8 + (sp->nnib + 1) / 2 + sp->nesc : 0);
 	posoff = total;
 	if (w->haspos)
 	{
-		total += nck * sizeof(uint32) + w->poslen;
-		info->flags |= SIFT_TERM_POS | (w->posblk ? SIFT_TERM_POS2 : 0);
+		total += nck * ckpt_sz + w->poslen;
+		info->flags |= SIFT_TERM_POS | (w->posblk ? SIFT_TERM_POS2 : 0) | (w->fmt64 ? SIFT_TERM_POS64 : 0);
 	}
-	check_blob_size(total);
+	check_blob_size(w, total);
 	info->pos_len = total - posoff;
 	info->post_len = total;
 	info->codec_len = clen;
@@ -785,12 +893,27 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	sp->base[sp->ng] = n;
 	sift_sw_write(w->sw, hdr, sizeof(hdr));
 	sift_sw_write(w->sw, sp->key, (Size) sp->ng * sizeof(uint32));
-	sift_sw_write(w->sw, sp->poff, (Size) (sp->ng + 1) * sizeof(uint32));
-	sift_sw_write(w->sw, sp->base, (Size) (sp->ng + 1) * sizeof(uint32));
+	if (poff64)
+	{
+		sift_sw_write(w->sw, sp->base, (Size) (sp->ng + 1) * sizeof(uint32));
+		sift_sw_write(w->sw, sp->poff, (Size) (sp->ng + 1) * sizeof(uint64));
+	}
+	else
+	{
+		uint32	   *poff32 = palloc((Size) (sp->ng + 1) * sizeof(uint32));
+
+		for (uint32 i = 0; i <= sp->ng; i++)
+			poff32[i] = (uint32) sp->poff[i];
+		sift_sw_write(w->sw, poff32, (Size) (sp->ng + 1) * sizeof(uint32));
+		pfree(poff32);
+		sift_sw_write(w->sw, sp->base, (Size) (sp->ng + 1) * sizeof(uint32));
+	}
 	sift_sw_write_file(w->sw, sp->payload, sp->npayload);
 	sift_sw_write(w->sw, "\0\0\0", ALIGN4(clen) - clen);
 	sift_sw_write(w->sw, sp->gs, (Size) sp->ng * sizeof(SiftGroupScore));
 	sift_sw_write(w->sw, sp->rows, (Size) sp->nrows * SIFT_BLKS_PER_SB);
+	if (nbmw > 0)
+		sift_sw_write_file(w->sw, sp->bmw, nbmw * sizeof(SiftBmw128));
 	if (sp->nnib)
 	{
 		if (n % 8)
@@ -803,21 +926,13 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	}
 	if (w->haspos)
 	{
-		sift_sw_write_file(w->sw, sp->ckpt, nck * sizeof(uint32));
+		sift_sw_write_file(w->sw, sp->ckpt, nck * ckpt_sz);
 		sift_sw_write_file(w->sw, sp->pos, w->poslen);
 	}
 	BufFileClose(sp->payload);
-	spool_close(sp->l1);
-	spool_close(sp->nib);
-	spool_close(sp->esc);
-	spool_close(sp->ckpt);
-	spool_close(sp->pos);
-	pfree(sp->key);
-	pfree(sp->poff);
-	pfree(sp->base);
-	pfree(sp->gs);
-	pfree(sp->rows);
-	pfree(sp);
+	spool_close(sp->l1), spool_close(sp->nib), spool_close(sp->esc);
+	spool_close(sp->ckpt), spool_close(sp->pos), spool_close(sp->bmw);
+	pfree(sp->key), pfree(sp->poff), pfree(sp->base), pfree(sp->gs), pfree(sp->rows), pfree(sp);
 	w->sp = NULL;
 }
 
@@ -835,33 +950,18 @@ term_done(SiftPostingWriter *w)
 		pfree(w->tf);
 		pfree(w->bound);
 		pfree(w->ckpt);
-		w->keys = NULL;
-		w->tf = w->bound = NULL;
-		w->ckpt = NULL;
-		w->cap = 0;
+		w->keys = NULL, w->tf = w->bound = NULL, w->ckpt = NULL, w->cap = 0;
 	}
 	if (w->poscap > POSTW_KEEP * 4 && w->pos)
-	{
-		pfree(w->pos);
-		w->pos = NULL;
-		w->poscap = 0;
-	}
+		pfree(w->pos), w->pos = NULL, w->poscap = 0;
 	if (w->outcap > POSTW_KEEP * 4)
-	{
-		pfree(w->out);
-		w->out = NULL;
-		w->outcap = 0;
-	}
+		pfree(w->out), w->out = NULL, w->outcap = 0;
 	if (w->blk.cap > POSTW_KEEP * 4 && w->blk.data)
-	{
-		pfree(w->blk.data);
-		w->blk.data = NULL;
-		w->blk.cap = 0;
-	}
-	w->blk.len = 0;
-	w->n = 0;
-	w->poslen = 0;
-	w->expected = 0;
+		pfree(w->blk.data), w->blk.data = NULL, w->blk.cap = 0;
+	if (w->bmwcap > POSTW_KEEP / SIFT_BMW128_SIZE && w->bmw)
+		pfree(w->bmw), w->bmw = NULL, w->bmwcap = 0;
+	w->nbmw = w->bmw_in = 0;
+	w->blk.len = w->n = w->poslen = w->expected = 0;
 }
 
 void

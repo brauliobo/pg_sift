@@ -22,6 +22,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
@@ -777,12 +778,12 @@ sift_cte_series_column_ref(const Query *q, Index r1, Index r2, const List *value
 static bool
 nonnull_series_column(const Node *n, Index rti)
 {
-	const FuncExpr *f = IsA(n, FuncExpr) ? castNode(FuncExpr, n) : NULL;
+	const FuncExpr *f = IsA(n, FuncExpr) ? sift_cast_const(FuncExpr, n) : NULL;
 
 	if (f != NULL && f->funcid == F_DATE_TIMESTAMP)
 		n = linitial(f->args);
-	return IsA(n, Var) && castNode(Var, n)->varno == rti &&
-		castNode(Var, n)->varattno == 1 && castNode(Var, n)->varlevelsup == 0;
+	return IsA(n, Var) && sift_cast_const(Var, n)->varno == rti &&
+		sift_cast_const(Var, n)->varattno == 1 && sift_cast_const(Var, n)->varlevelsup == 0;
 }
 
 bool

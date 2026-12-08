@@ -1,6 +1,9 @@
 # one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
 TESTING_REGRESS += compat/f1/%
+TESTING_REGRESS += compat/format_20_21
+TESTING_REGRESS += compat/format_20_21_wide
 TESTING_REGRESS += compat/format_f1_f2
+TESTING_REGRESS += compat/hybrid_20_21_par
 TESTING_REGRESS += core/cache_budget
 TESTING_REGRESS += core/cache_discard_all
 TESTING_REGRESS += core/cache_eviction_safety

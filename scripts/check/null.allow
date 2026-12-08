@@ -34,7 +34,6 @@ src/agg/hybrid/store.c	init_quals	list-first	custom_private was made by sift_hyb
 src/agg/hybrid/store.c	sift_hybrid_open	list-first	custom_private and custom_exprs were made by sift_hybrid_plan_path or sift_hybrid_agg_plan_path: ints, qinfo, estimate; the query is the first expression
 src/bm25/planner/ties.c	tie_hybrid_scan	list-first	custom_private of a SiftHybridScan starts with its ints (agg/hybrid/int.h)
 src/agg/hybrid/plan.c	sift_hybrid_plan_path	list-first	custom_private of the path is list_make4(ints, list_make1(query), store quals, quals), built by the path creation of this file
-src/agg/join/join.c	join_begin	list-first	custom_private is list_make1(ints), built by the plan of this file from the ints of its path
 src/agg/join/asof_run.c	asof_plan_path	list-first	custom_private of the path is list_make3(ints, vars, sub_attno), built by the path creation of this file
 src/agg/join/asof_run.c	asof_begin	list-first	custom_private is list_make1(ints), built by the plan of this file from the ints of its path
 src/agg/plan/flat_rewrite.c	decorrelate	list-first	group_by_ties gives g a key column for each equality, and decor_subselect kept the sub-select only with one

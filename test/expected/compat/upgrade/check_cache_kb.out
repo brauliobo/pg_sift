@@ -27,7 +27,7 @@ SELECT quote_literal(value) AS value, statuses FROM found ORDER BY ctid;
  '1GB'    | none
 (7 rows)
 
-SELECT DISTINCT advice ~ '\(32768 is the default\)' AS names_default FROM found WHERE statuses = 'blocker';
+SELECT DISTINCT advice ~ '\(4096 is the default\)' AS names_default FROM found WHERE statuses = 'blocker';
  names_default 
 ---------------
  t
@@ -36,7 +36,7 @@ SELECT DISTINCT advice ~ '\(32768 is the default\)' AS names_default FROM found 
 SELECT boot_val FROM pg_settings WHERE name = 'sift.backend_cache_kb';
  boot_val 
 ----------
- 32768
+ 4096
 (1 row)
 
 DROP ROLE cache_kb_role;

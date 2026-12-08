@@ -25,6 +25,9 @@ sift_par_win_func_ok(const SiftWinFuncSpec *fn)
 {
 	const bool	flt = fn->arg_type == SVEC_F64;
 
+	if (fn->rows_frame && (fn->kind == SWIN_MIN || fn->kind == SWIN_MAX) &&
+		fn->frame_start != SIFT_WIN_FRAME_UNBOUNDED && (fn->frame_end - fn->frame_start) > 256)
+		return false;
 	switch (fn->kind)
 	{
 		case SWIN_ROW_NUMBER:
@@ -376,14 +379,157 @@ framed(const Part *p, int f, SiftErr *err)
 }
 
 static bool
+framed_rows_bounded(const Part *p, int f, SiftErr *err)
+{
+	const SiftWinFuncSpec *fn = &p->sp->func[f];
+	const bool	flt = fn->arg_type == SVEC_F64;
+	const uint32 plen = p->hi - p->lo;
+	uint32		dq[512];
+	uint32		dq_head = 0,
+				dq_tail = 0;
+	uint32		win_lo = 0,
+				win_hi = 0;
+	WinFold		s = {0};
+
+	for (uint32 i = 0; i < plen; i++)
+	{
+		int64		s_lo = fn->frame_start == SIFT_WIN_FRAME_UNBOUNDED ? 0 : (int64) i + fn->frame_start;
+		int64		s_hi = (int64) i + fn->frame_end;
+		uint32		lo,
+					hi;
+		SiftWinVal	v;
+		bool		have = false;
+		bool		ok = true;
+
+		memset(&v, 0, sizeof(v));
+		if (s_lo < 0)
+			s_lo = 0;
+		if (s_hi >= (int64) plen)
+			s_hi = (int64) plen - 1;
+		if (s_lo > s_hi)
+		{
+			if (fn->kind == SWIN_COUNT_STAR || fn->kind == SWIN_COUNT)
+			{
+				v.i = 0;
+				put(p, p->lo + i, f, v, false);
+			}
+			else
+				put(p, p->lo + i, f, v, true);
+			continue;
+		}
+		lo = (uint32) s_lo;
+		hi = (uint32) s_hi;
+		if (fn->kind == SWIN_COUNT_STAR)
+		{
+			v.i = (int64) (hi - lo + 1);
+			put(p, p->lo + i, f, v, false);
+			continue;
+		}
+		if (fn->kind == SWIN_FIRST_VALUE)
+		{
+			const uint32 row = p->it->perm[p->lo + lo];
+
+			if (p->it->arg_null[f][row])
+				put(p, p->lo + i, f, v, true);
+			else
+				put(p, p->lo + i, f, val_of(fn, p->it->arg[f][row]), false);
+			continue;
+		}
+		if (flt && (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG) && fn->frame_start != SIFT_WIN_FRAME_UNBOUNDED)
+		{
+			WinFold		fs = {0};
+
+			for (uint32 k = lo; k <= hi; k++)
+				if (!fold_row(p, f, &fs, p->it->perm[p->lo + k]))
+					return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "a float8 sum overflows: the backend raises it"), false;
+			have = snapshot(fn, &fs, &v, &ok);
+			put(p, p->lo + i, f, v, !have);
+			continue;
+		}
+		if (win_hi < lo)
+		{
+			s = (WinFold) {0};
+			dq_head = dq_tail = 0;
+			win_lo = win_hi = lo;
+		}
+		while (win_hi <= hi)
+		{
+			const uint32 k = win_hi++;
+			const uint32 row = p->it->perm[p->lo + k];
+
+			if (p->it->arg_null[f][row])
+				continue;
+			if ((fn->kind == SWIN_MIN || fn->kind == SWIN_MAX) && fn->frame_start != SIFT_WIN_FRAME_UNBOUNDED)
+			{
+				const SiftWinVal cur = val_of(fn, p->it->arg[f][row]);
+				const bool	mn = fn->kind == SWIN_MIN;
+
+				while (dq_tail > dq_head)
+				{
+					const uint32 br = p->it->perm[p->lo + dq[(dq_tail - 1) & 511]];
+					const SiftWinVal bv = val_of(fn, p->it->arg[f][br]);
+					const bool	beats = flt ? (mn ? sift_f8_cmp(bv.f, cur.f) >= 0 : sift_f8_cmp(bv.f, cur.f) <= 0)
+					: (mn ? cur.i <= bv.i : cur.i >= bv.i);
+
+					if (beats)
+						dq_tail--;
+					else
+						break;
+				}
+				dq[dq_tail++ & 511] = k;
+				s.count++;
+			}
+			else if (!fold_row(p, f, &s, row))
+				return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "a float8 sum overflows: the backend raises it"), false;
+		}
+		while (win_lo < lo)
+		{
+			const uint32 k = win_lo++;
+			const uint32 row = p->it->perm[p->lo + k];
+
+			if (p->it->arg_null[f][row])
+				continue;
+			if (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG)
+				s.sum -= (u128) (__int128) p->it->arg[f][row];
+			else if (fn->kind == SWIN_MIN || fn->kind == SWIN_MAX)
+			{
+				if (dq_head < dq_tail && dq[dq_head & 511] == k)
+					dq_head++;
+			}
+			s.count--;
+		}
+		if ((fn->kind == SWIN_MIN || fn->kind == SWIN_MAX) && fn->frame_start != SIFT_WIN_FRAME_UNBOUNDED)
+		{
+			have = s.count > 0;
+			if (have)
+				v = val_of(fn, p->it->arg[f][p->it->perm[p->lo + dq[dq_head & 511]]]);
+		}
+		else
+		{
+			have = snapshot(fn, &s, &v, &ok);
+			if (!ok)
+				return sift_err_fill(err, SIFT_ERR_CORRUPT, 0, 0, "the average of integers does not fit"), false;
+		}
+		put(p, p->lo + i, f, v, !have);
+	}
+	return true;
+}
+
+static bool
 run_funcs(const Part *p, SiftErr *err)
 {
 	for (int f = 0; f < p->sp->nfuncs; f++)
 	{
-		const SiftWinFuncKind kind = p->sp->func[f].kind;
+		const SiftWinFuncSpec *fn = &p->sp->func[f];
+		const SiftWinFuncKind kind = fn->kind;
 
 		if (kind <= SWIN_DENSE_RANK)
 			ranks(p, f);
+		else if (fn->rows_frame)
+		{
+			if (!framed_rows_bounded(p, f, err))
+				return false;
+		}
 		else if (kind <= SWIN_FIRST_VALUE)
 			shifted(p, f);
 		else if (!framed(p, f, err))

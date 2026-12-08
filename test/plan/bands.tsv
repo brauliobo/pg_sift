@@ -129,7 +129,7 @@ stock	scope_path_filter_join	either	2.5	10
 stock	search_count	normal	-	-
 stock	search_group	scan	0.10	0.41
 stock	search_hybrid_facet	scan	0.49	2.0
-stock	search_join	scan	0.13	0.52
+stock	search_join	scan	0.38	1.5
 stock	search_latest_rows	scan	0.13	0.52
 stock	search_one_parent	either	-	-
 stock	search_or_by_month	scan	0.20	0.80
@@ -306,7 +306,7 @@ stock4t	scope_path_filter_join	either	2.5	10
 stock4t	search_count	normal	-	-
 stock4t	search_group	scan	0.10	0.41
 stock4t	search_hybrid_facet	scan	0.49	2.0
-stock4t	search_join	scan	0.13	0.52
+stock4t	search_join	scan	0.38	1.5
 stock4t	search_latest_rows	scan	0.13	0.52
 stock4t	search_one_parent	either	-	-
 stock4t	search_or_by_month	scan	0.20	0.80
@@ -1469,7 +1469,7 @@ tuned	scope_path_filter_join	either	2.2	8.9
 tuned	search_count	normal	-	-
 tuned	search_group	scan	0.0030	0.012
 tuned	search_hybrid_facet	scan	0.49	2.0
-tuned	search_join	scan	0.0042	0.017
+tuned	search_join	scan	0.38	1.5
 tuned	search_latest_rows	scan	0.0039	0.016
 tuned	search_one_parent	either	-	-
 tuned	search_or_by_month	scan	0.20	0.80

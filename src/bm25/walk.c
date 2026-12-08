@@ -244,7 +244,7 @@ check_record(Walk *w, SiftPosReader *pr, const char *term, int len, uint32 rank,
 
 /* The bytes of one term in the parts of SiftPartStats, as the writers lay them out (bm25/dict/dict.h, bm25/posting/posting.h) */
 static void
-account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTermInfo *info, const SiftPostingCursor *c)
+account_term(SiftPartStats *ps, bool packed, bool fmt64, int shared, int len, const SiftTermInfo *info, const SiftPostingCursor *c)
 {
 	uint64		df = info->df;
 	bool		pos = (info->flags & SIFT_TERM_POS) != 0;
@@ -283,16 +283,20 @@ account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTerm
 			ps->list_codec += info->codec_len;
 		else
 		{
-			ps->grouped_dir += 20 + 12 * (uint64) ng;
-			ps->grouped_payload += info->codec_len - 20 - 12 * (uint64) ng;
+			uint64		gdir = fmt64 ? SIFT_GROUPED64_TABLE_BYTES(ng) : SIFT_GROUPED_TABLE_BYTES(ng);
+
+			ps->grouped_dir += gdir;
+			ps->grouped_payload += info->codec_len - gdir;
 		}
 		if (side > 0)
 		{
+			uint64		bmw_bytes = (info->flags & SIFT_TERM_BMW128) ? SIFT_BMW128_COUNT(df) * sizeof(SiftBmw128) : 0;
+
 			ps->align_pad += ALIGN4(info->codec_len) - info->codec_len;
 			side -= ALIGN4(info->codec_len) - info->codec_len;
 			ps->gscore += (uint64) ng * sizeof(SiftGroupScore);
-			ps->blkbound += (uint64) nrows * SIFT_BLKS_PER_SB;
-			side -= (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB;
+			ps->blkbound += (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes;
+			side -= (uint64) ng * sizeof(SiftGroupScore) + (uint64) nrows * SIFT_BLKS_PER_SB + bmw_bytes;
 			if (!tf1)
 			{
 				ps->tf_l1 += (df + 7) / 8;
@@ -302,8 +306,10 @@ account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTerm
 		}
 		if (pos)
 		{
-			ps->pos_ckpt += (df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * sizeof(uint32);
-			ps->pos_records += info->pos_len - (df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * sizeof(uint32);
+			uint64		ckpt_sz = (info->flags & SIFT_TERM_POS64) ? sizeof(uint64) : sizeof(uint32);
+
+			ps->pos_ckpt += (df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * ckpt_sz;
+			ps->pos_records += info->pos_len - (df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY * ckpt_sz;
 		}
 	}
 }
@@ -344,7 +350,7 @@ walk_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 	if (w->verify && (info->flags & SIFT_TERM_POS))
 		pr = sift_post_pos_reader(c, w->tcxt);
 	b = sift_post_bounds(c, &nb);
-	account_term(&w->st->parts, seg->fmt >= SIFT_SEGFMT_PACKED, shared, len, info, c);
+	account_term(&w->st->parts, seg->fmt >= SIFT_SEGFMT_PACKED, seg->fmt >= SIFT_SEGFMT_F21, shared, len, info, c);
 	for (const sift_grp *g = sift_next(sift_post_cursor(c)); g; g = sift_next(sift_post_cursor(c)))
 	{
 		uint32		k = sift_grp_tids(g, NULL, w->tids);
@@ -446,14 +452,15 @@ sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegSta
 	w.gtf = palloc(SIFT_GRP_MAXTIDS + SIFT_KERN_PAD);
 	w.gdl = palloc(SIFT_GRP_MAXTIDS * sizeof(uint16));
 	doccache_init(&w.dc, seg, CurrentMemoryContext, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2);
-	st->dict_bytes = s[SIFT_SEC_DICT].len + s[SIFT_SEC_DICTIDX].len + seg->hdr->dictroot_n * sizeof(uint64);
+	st->dict_bytes = s[SIFT_SEC_DICT].len + s[SIFT_SEC_DICTIDX].len + seg->hdr->dictroot_n * sizeof(uint64) +
+		sift_dict_fst_bytes(seg->dict);
 	walk_docs(&w);
 	if (verify && seg->fmt >= SIFT_SEGFMT_LIVEROWS)
 		verify_live2(&w);
 	else if (verify)
 		verify_live(&w);
 	sift_dict_scan(seg->dict, NULL, 0, NULL, 0, walk_term, &w);
-	if (verify && seg->fmt >= SIFT_SEGFMT_FIELDDL)
+	if (verify && sift_seg_nfields(seg) > 0)
 		sift_seg_verify_fields(seg);
 	if (st->nterms != seg->hdr->nterms)
 		corrupt(seg, "Dictionary holds %llu terms, the header %llu.", ULL(st->nterms), ULL(seg->hdr->nterms));
@@ -463,7 +470,8 @@ sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegSta
 		st->parts.docmap_attr = dm->dir_off - dm->recs_end;
 		st->parts.docmap_dir = s[SIFT_SEC_DOCMAP].off + s[SIFT_SEC_DOCMAP].len - dm->dir_off;
 	}
-	st->parts.dictidx = s[SIFT_SEC_DICTIDX].len + seg->hdr->dictroot_n * sizeof(uint64);
+	st->parts.dictidx = s[SIFT_SEC_DICTIDX].len + seg->hdr->dictroot_n * sizeof(uint64) +
+		sift_dict_fst_bytes(seg->dict);
 	st->parts.dict_blocks = s[SIFT_SEC_DICT].len - st->parts.dict_terms - st->parts.dict_entries - st->parts.dict_inline_keys -
 		st->parts.dict_inline_pos;
 	if (verify && seg->fmt >= SIFT_SEGFMT_LIVEROWS)

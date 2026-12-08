@@ -204,8 +204,8 @@ sift_mf_key_cut(Relation rel, const SiftColMetaPageData *read, Change *ch)
  * A commit that adds parts of another key than the metapage names makes it that key's from its cut on (a first commit says the parts before it are in its key). A commit that writes again
  * the list of every partition, when each part it lists is of the cut or above, says every part is in the key.
  */
-void
-sift_mf_stamp_key(SiftColMetaPageData *m, const Change *ch)
+static void
+mf_stamp_key(SiftColMetaPageData *m, const Change *ch)
 {
 	if (key_moves(m, ch))
 	{
@@ -215,4 +215,26 @@ sift_mf_stamp_key(SiftColMetaPageData *m, const Change *ch)
 	}
 	else if (m->key_order_change_gen != 0 && ch->key_lists == (int) m->npartitions && ch->key_least_gen >= m->key_order_change_gen)
 		m->key_order_change_gen = 0;
+}
+
+/* The counters, directories, flags, tier and key of the metapage after the commit of the change */
+void
+sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
+{
+	m->npartitions += ch->d_partitions;
+	m->total_rows += ch->d_rows;
+	m->total_dead += ch->d_dead;
+	m->total_bytes += ch->d_bytes;
+	if (ch->set_scopes)
+		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
+	if (ch->set_projs)
+	{
+		m->proj_dir_blk = ch->proj_dir_blk, m->nprojs = ch->nprojs, m->proj_dir_gen = ch->proj_dir_gen;
+		m->common.ro_compat_flags = ch->nprojs > 0 ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_PROJECTIONS) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_PROJECTIONS);
+	}
+	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) | (sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
+	if (ch->set_tier)
+		sift_mf_apply_tier(m, ch);
+	m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
+	mf_stamp_key(m, ch);
 }

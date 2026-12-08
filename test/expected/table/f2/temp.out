@@ -43,7 +43,7 @@ INSERT INTO tmp_empty SELECT g, 'x' || g FROM generate_series(1, 100) g;
 SELECT format_major, format_minor, format_note FROM sift.status('tmp_empty');
  format_major | format_minor | format_note 
 --------------+--------------+-------------
-            2 |            0 | Format 2.0
+            2 |            1 | Format 2.0
 (1 row)
 
 SELECT busy, dead_rows, promoted, merged FROM sift.maintain('tmp_empty');
@@ -83,7 +83,7 @@ INSERT INTO tmp_empty SELECT g, 'z' || g FROM generate_series(1, 10) g;
 SELECT format_major, format_minor, format_note FROM sift.status('tmp_empty');
  format_major | format_minor | format_note 
 --------------+--------------+-------------
-            2 |            0 | Format 2.0
+            2 |            1 | Format 2.0
 (1 row)
 
 SELECT count(*) FROM tmp_empty;

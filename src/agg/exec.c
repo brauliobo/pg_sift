@@ -27,6 +27,7 @@
 #include "agg/gpu.h"
 #include "agg/group/order.h"
 #include "agg/group/topk.h"
+#include "agg/join/batch_pipe.h"
 #include "agg/sweep.h"
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
@@ -150,7 +151,7 @@ agg_fusable(SiftAggState *st, uint8 *raise_mask)
 	if (IsParallelWorker() || st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
 		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, &st->css.ss.ps, st->eflags, raise_mask) ||
 		!fusable_source(st) ||
-		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
+		OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
 		return false;
 	for (int k = 0; k < st->nsources; k++)
 	{
@@ -190,6 +191,8 @@ begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 	st->par = sift_agg_par_node_begin(st->spec, node->ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->sources, st->nsources, st->star, estate->es_snapshot, estate->es_query_cxt,
 									 node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
 }
+
+static bool agg_batch_next(void *ctx, SiftPipeBatch *out);
 
 static void
 agg_begin(CustomScanState *node, EState *estate, int eflags)
@@ -247,6 +250,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)
 		begin_par(st, node, estate);
+	sift_batch_register(estate, &node->ss.ps, "SiftAgg", agg_batch_next, NULL, st);
 }
 
 static bool
@@ -756,11 +760,32 @@ agg_run_end(SiftAggState *st)
 	return peak;
 }
 
+static bool
+agg_batch_next(void *ctx, SiftPipeBatch *out)
+{
+	SiftAggState *st = (SiftAggState *) ctx;
+
+	sift_pipe_batch_reset(out);
+	while (out->nrows < SIFT_VEC_LEN)
+	{
+		TupleTableSlot *slot = agg_exec(&st->css);
+
+		if (TupIsNull(slot))
+			break;
+		sift_pipe_batch_append_slot(out, slot);
+	}
+	if (out->nrows == 0)
+		return false;
+	sift_pipe_batch_finalize(out);
+	return true;
+}
+
 static void
 agg_end(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
+	sift_batch_unregister(node->ss.ps.state, &node->ss.ps);
 	agg_fold_stats(st);
 	/* MEM[MEM-AGG-06]: agg_end teardown (the heap the groups of the query peaked at goes back to the system: sift_mem_release_os with the bytes of the groups context; was never trimmed) */
 	sift_mem_release_os(agg_run_end(st));
@@ -812,113 +837,6 @@ agg_rescan(CustomScanState *node)
 	sift_cscan_rescan(node);
 }
 
-/* the groups the heaps of the top-N left out: the node's, or those of every participant of a parallel run */
-static uint64
-topk_dropped(const SiftAggState *st)
-{
-	SiftAggParSummary ps = {0};
-
-	if (st->par != NULL)
-		sift_agg_par_node_summary(st->par, &ps);
-	return ps.ran ? ps.topk_dropped : st->topk != NULL ? sift_agg_topk_run_dropped(st->topk) : 0;
-}
-
-static void
-agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
-{
-	SiftAggState    *st = (SiftAggState *) node;
-	SiftAggExplainStats ex = {0};
-	uint32		dim_hits,
-				dim_built;
-
-	if (st->fallback != NULL && (es->analyze || !(st->eflags & EXEC_FLAG_EXPLAIN_ONLY)))
-	{
-		ExplainPropertyText("Aggregate Source", "PostgreSQL", es);
-		return;
-	}
-
-	sift_agg_explain_index(es, sift_agg_spec_part_oid(st->spec, 0), sift_agg_spec_part_is_table(st->spec, 0));
-	sift_agg_explain_parts(st->spec, es);
-	if (st->nsources > 0)
-		sift_agg_explain_reads(st->sources[0].spec, st->sources[0].heap, st->sources[0].index, es);
-	if (st->spec->rows)
-		sift_agg_rows_explain(es, st->spec);
-	if (es->analyze && st->stats.global_order_reads > 0)
-	{
-		ExplainPropertyText("Read Order", "Global index order", es);
-		sift_agg_topn_explain_fetches(es, st->stats.global_order_fetches);
-	}
-	if (es->analyze && st->stats.run_heads > 0)
-		ExplainPropertyUInteger("Storage Units Answered From Ordered Run Heads", NULL, st->stats.run_heads, es);
-	if (es->analyze && st->rows != NULL && sift_agg_rows_coded_out(st->rows) > 0)
-		ExplainPropertyUInteger("Rows Skipped Using Encoded Sort Keys", NULL, sift_agg_rows_coded_out(st->rows), es);
-	if (!st->spec->rows)
-	{
-		sift_agg_explain_group_keys(node, ancestors, sift_agg_spec_of_source(st->spec, 0), es);
-		sift_agg_explain_sets(st->spec, es);
-		if (st->spec->topk > 0)
-			sift_agg_explain_topn_groups(st->spec, es);
-		sift_agg_explain_pushed_aggs(node, ancestors, es);
-		if (es->verbose && !st->star_multipass)
-			sift_agg_explain_rows_counted(st->spec, es);
-		if (es->analyze && (st->topk != NULL || (st->par != NULL && st->spec->topk > 0)))
-			ExplainPropertyUInteger("Groups Dropped By Top-N", NULL, topk_dropped(st), es);
-	}
-	if (OidIsValid(st->spec->text_indexoid) && es->analyze)
-	{
-		ExplainPropertyInteger("Candidate Row Batches", NULL, st->stats.chunks, es);
-		ExplainPropertyInteger("Candidate Tuple IDs", NULL, st->stats.bridge_tids, es);
-		ExplainPropertyInteger("Candidate Rows Read", NULL, st->stats.bridge_rows, es);
-	}
-	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || st->stats.heap_reread_rows > 0))
-		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
-	sift_agg_fuse_explain(&st->arm, es);
-	sift_agg_explain_proj(st->spec, &st->proj, es);
-	if (st->group != NULL)
-	{
-		ex.group_mode = sift_agg_group_mode(st->group);
-		ex.peak_mem_bytes = sift_agg_group_bytes(st->group);
-		sift_agg_group_spill_stats(st->group, &ex.spill_count, &ex.spill_bytes);
-	}
-	sift_agg_explain_groups(st->spec, st->order, ex.spill_count, es);
-	sift_agg_explain_dist_sweep(&st->stats, es);
-	if (st->spec->ext != NULL && st->spec->ext->ndims > 0)
-	{
-		if (es->verbose)
-			ExplainPropertyInteger("Lookup Relation Count", NULL, st->spec->ext->ndims, es);
-		sift_agg_explain_lookup_joins(&st->css, st->spec->ext, st->par != NULL ? sift_agg_par_node_lookup_rows(st->par) : 0, es);
-	}
-	if (st->nsources > 0)
-		sift_agg_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
-	if (st->star_passes > 1)
-		ExplainPropertyInteger("Lookup Passes", NULL, st->star_passes, es);
-	if (st->star != NULL && sift_agg_star_key_filters(st->star) > 0)
-		ExplainPropertyInteger("Join Key Filters", NULL, sift_agg_star_key_filters(st->star), es);
-	if (st->star != NULL && sift_agg_star_cache(st->star, &dim_hits, &dim_built))
-		ExplainPropertyText("Lookup Cache", psprintf("%u hit, %u built", dim_hits, dim_built), es);
-	if (st->star_shared > 0)
-		ExplainPropertyInteger("Shared Lookup Relations", NULL, st->star_shared, es);
-	if (st->star != NULL)
-		sift_agg_found_explain(sift_agg_star_found_stats(st->star), es);
-	if (st->star != NULL && sift_agg_star_leaf_reads(st->star) > 0)
-		ExplainPropertyInteger("Parent Index Leaf Reads", NULL, (int64) sift_agg_star_leaf_reads(st->star), es);
-	sift_agg_gpu_explain(&st->gpu, es);
-	sift_agg_explain_scan_stats(&st->stats, &ex);
-	ex.dict_shared_hits = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS] - st->dict_shared0[0];
-	ex.dict_shared_misses = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES] - st->dict_shared0[1];
-	if (st->par != NULL)
-	{
-		sift_agg_par_node_explain(st->par, &ex);
-		ex.par_strategy = sift_agg_explain_parallel_strategy(st->spec->par_strategy);
-	}
-	if (st->par != NULL)
-		ExplainPropertyText("Parallel Strategy", sift_agg_explain_parallel_strategy(st->spec->par_strategy), es);
-	if (es->verbose && st->spec->serial_because != NULL)
-		ExplainPropertyText("Parallel Restriction", st->spec->serial_because, es);
-	if (es->analyze)
-		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
-}
-
 static Size
 agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
@@ -933,7 +851,11 @@ agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 static void
 agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_agg_par_node_initialize(((SiftAggState *) node)->par, pcxt, coordinate);
+	SiftAggState *st = (SiftAggState *) node;
+
+	sift_agg_par_node_initialize(st->par, pcxt, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void
@@ -948,6 +870,8 @@ agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
 	}
 	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void
@@ -957,6 +881,8 @@ agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 
 	bind_params(st);
 	sift_agg_par_node_worker(st->par, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void
@@ -976,7 +902,7 @@ static const CustomExecMethods agg_exec_methods = {
 	.ExecCustomScan = agg_exec,
 	.EndCustomScan = agg_end,
 	.ReScanCustomScan = agg_rescan,
-	.ExplainCustomScan = agg_explain,
+	.ExplainCustomScan = exec_agg_explain,
 	.EstimateDSMCustomScan = agg_par_estimate,
 	.InitializeDSMCustomScan = agg_par_initialize,
 	.ReInitializeDSMCustomScan = agg_par_reinitialize,

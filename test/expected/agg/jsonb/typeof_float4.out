@@ -35,18 +35,18 @@ SELECT t, k, same(replace(q, '@T', t)), runs_in_scan(replace(q, '@T', t)) FROM (
 -----+---+------+--------------
  jf  | 1 | same | f
  jf  | 2 | same | f
- jf  | 3 | same | f
- jf  | 4 | same | f
- jf  | 5 | same | f
+ jf  | 3 | same | t
+ jf  | 4 | same | t
+ jf  | 5 | same | t
  jf  | 6 | same | t
  jf  | 7 | same | t
  jf1 | 1 | same | f
  jf1 | 2 | same | f
- jf1 | 3 | same | f
- jf1 | 4 | same | f
- jf1 | 5 | same | f
- jf1 | 6 | same | f
- jf1 | 7 | same | f
+ jf1 | 3 | same | t
+ jf1 | 4 | same | t
+ jf1 | 5 | same | t
+ jf1 | 6 | same | t
+ jf1 | 7 | same | t
 (14 rows)
 
 DROP TABLE jf, jf1, dd;

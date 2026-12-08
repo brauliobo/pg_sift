@@ -90,7 +90,7 @@ typedef struct Regroup
 	uint32	   *order;			/* the rows by partition */
 	uint32		pos;
 	SiftWinSpill *sp;			/* the rows are more than max_bytes: they are here, sorted by the partition keys */
-	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
+	uint8	   *ostate[SIFT_AGG_MAX_COLS];
 	int64		opart[SIFT_VEC_LEN];
 	int64	  (*opeer)[SIFT_VEC_LEN];
 	int64	  **spill_peer;
@@ -514,7 +514,7 @@ keep_best(Regroup *g)
 	uint32		before;
 	uint32		n = 0;
 
-	if (g->spec.keep == 0)
+	if (g->spec.keep == 0 || g->n == 0)
 		return false;
 	perm = MemoryContextAlloc(g->cx, (Size) g->n * sizeof(uint32));
 	take = MemoryContextAllocZero(g->cx, g->n);
@@ -881,6 +881,7 @@ regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec
 		if (spec->type[c] == SVEC_DATUM && OidIsValid(spec->typid[c]))
 			get_typlenbyval(getBaseType(spec->typid[c]), &g->typlen[c], &g->typbyval[c]);
 		g->obuf[c] = MemoryContextAllocAligned(cx, g->esz[c] * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		g->ostate[c] = MemoryContextAllocZero(cx, SIFT_VEC_LEN);
 	}
 	for (int k = 0; k < spec->n_part; k++)
 	{

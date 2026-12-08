@@ -12,3 +12,8 @@ LIB_col/shred/dec = col/shred/dec.c
 TESTS    += col/shred/held_int
 AUTOSTUB += col/shred/held_int
 LIB_col/shred/held_int = col/shred/pg.c core/par/arena.c
+
+TESTS += col/shred/dyn_jsonb
+AUTOSTUB += col/shred/dyn_jsonb
+XFLAGS_col/shred/dyn_jsonb = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+LIB_col/shred/dyn_jsonb = col/shred/dyn.c col/shred/dyn_io.c col/compress.c

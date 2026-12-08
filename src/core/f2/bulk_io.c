@@ -57,3 +57,14 @@ sift_bulk_end(SiftPartBulkWriter *w)
 	if (n > 0)
 		sift_f2_pace_pages(n);
 }
+
+void
+sift_bulk_abort(SiftPartBulkWriter *w)
+{
+	for (int i = 0; i < w->n; i++)
+		UnlockReleaseBuffer(w->buf[i]);
+	w->n = 0;
+	if (w->page != NULL)
+		pfree(w->page);
+	w->page = NULL;
+}

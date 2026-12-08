@@ -6,23 +6,6 @@
 #include "core/f2/walk.h"
 #include "core/page_io.h"
 
-/* The anchor the first page of a list keeps behind its parts: none when the page does not say it has one */
-static SiftColDeltaAnchor
-partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
-{
-	SiftColDeltaAnchor a = sift_col_delta_anchor_none();
-	uint32		at = offsetof(SiftPartListPageData, parts) + l->nparts * sift_partlist_stride(l);
-
-	if ((l->flags & SIFT_PARTLIST_FLAG_COL_DELTA) == 0)
-		return a;
-	if (SiftPageGetUsed(page) < at + sizeof(a))
-		SIFT_CORRUPT(rel, "The part list of partition %llu says it has a column delta anchor and is too short to hold it.", (unsigned long long) l->part_id);
-	memcpy(&a, SiftPageGetData(page) + at, sizeof(a));
-	if (!sift_col_delta_anchor_sane(&a))
-		SIFT_CORRUPT(rel, "The column delta anchor of partition %llu is not one of this format.", (unsigned long long) l->part_id);
-	return a;
-}
-
 typedef struct PartReadArg
 {
 	const SiftPartitionEntry *entry;
@@ -42,7 +25,7 @@ partlist_page(Relation rel, BlockNumber blk, Page p, void *arg)
 		SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) a->entry->part_id, l->nparts, a->entry->nparts);
 	sift_mf_decode_parts(rel, p, a->out + a->n);
 	if (a->n == 0 && a->anchor != NULL)
-		*a->anchor = partlist_anchor(rel, l, p);
+		*a->anchor = sift_mf_partlist_anchor(rel, l, p);
 	a->n += l->nparts;
 	if (a->blocks != NULL)
 		sift_mf_blk_add(a->blocks, blk);
@@ -57,6 +40,18 @@ sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *npa
 	if (entry->nparts > PG_INT32_MAX ||
 		(entry->nparts > SIFT_PARTLIST_CAP * SIFT_WALK_EAGER && entry->nparts / SIFT_PARTLIST_CAP >= RelationGetNumberOfBlocks(rel)))
 		SIFT_CORRUPT(rel, "The directory says partition %llu has %u parts, more than its part list pages can hold.", (unsigned long long) entry->part_id, entry->nparts);
+	if (entry->manifest_blk != InvalidBlockNumber)
+	{
+		Page first = sift_mf_read_page(rel, entry->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, NULL);
+
+		if ((PLIST(first)->flags & SIFT_PARTLIST_FLAG_DELTA) != 0)
+		{
+			if (pages != NULL)
+				(*pages)++;
+			return sift_mf_read_delta_chain(rel, entry, first, nparts, blocks, pages, anchor);
+		}
+		pfree(first);
+	}
 	/* check-memory: allow one huge array of part descriptors for one partition */
 	a.out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	if (anchor != NULL)
@@ -95,7 +90,7 @@ sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry)
 	if (sift_mf_anchor_get(&rel->rd_locator, entry, &a))
 		return a;
 	p = sift_mf_read_page(rel, entry->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, NULL);
-	a = partlist_anchor(rel, PLIST(p), p);
+	a = sift_mf_partlist_anchor(rel, PLIST(p), p);
 	pfree(p);
 	sift_mf_anchor_put(&rel->rd_locator, entry, a);
 	return a;

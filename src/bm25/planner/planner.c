@@ -19,6 +19,7 @@
 
 #include "agg/agg.h"
 #include "agg/engine.h"
+#include "agg/join/batch_agg.h"
 #include "agg/join/push.h"
 #include "agg/join/join.h"
 #include "agg/live.h"
@@ -279,10 +280,18 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{
-		sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
-		sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		if (join_scores(root, joinrel, sources->scored) == NIL)
+		{
+			sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+			sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		}
 		sift_agg_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
+	else if (sift_store_ops_any() && sift_db_has_extension() &&
+			 join_scores(root, joinrel, sources->scored) == NIL &&
+			 (sift_agg_path_has_sift_op(root, outerrel->cheapest_total_path) ||
+			  sift_agg_path_has_sift_op(root, innerrel->cheapest_total_path)))
+		sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	if (sources->scored != NIL && !holds_all_rels(root, joinrel))
 		carry_join_scores(root, joinrel, sources->scored);
 }

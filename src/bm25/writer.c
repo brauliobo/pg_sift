@@ -75,6 +75,18 @@ sw_pad4(SiftStreamWriter *sw)
 	sift_sw_write(sw, "\0\0\0", ALIGN4(sift_sw_tell(sw)) - sift_sw_tell(sw));
 }
 
+static int
+write_segfmt(bool f21)
+{
+	int			fmt = f21 ? SIFT_SEGFMT_F21 : SIFT_WRITE_SEGFMT;
+
+#ifdef SIFT_TESTING
+	if (sift_test_segfmt > 0)
+		fmt = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT);
+#endif
+	return fmt;
+}
+
 SiftSegmentWriter *
 sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions)
 {
@@ -83,11 +95,7 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 
 	w->wt = wt;
 	w->gen = gen;
-	w->fmt = SIFT_WRITE_SEGFMT;
-#ifdef SIFT_TESTING
-	if (sift_test_segfmt > 0)
-		w->fmt = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT);
-#endif
+	w->fmt = write_segfmt(sift_wt_bm25_f21(wt));
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->positions = positions;
@@ -524,6 +532,8 @@ postw_open(SiftSegmentWriter *w)
 		sift_postw_pack(w->pw);
 	if (w->fmt >= SIFT_SEGFMT_POSBLK)
 		sift_postw_posblk(w->pw);
+	if (w->fmt >= SIFT_SEGFMT_F21)
+		sift_postw_f21(w->pw);
 }
 
 /* Appends the spooled records of one kind to the stream, where the directory entries that point into them (ref, each of stride bytes) get their offsets */
@@ -541,7 +551,7 @@ write_trailer(SiftSegmentWriter *w)
 	uint64		recs_end = sift_sw_tell(w->sw),
 				start = recs_end;
 	uint32		nc = w->attr.ncols,
-				colflags = nc ? nc | SIFT_ATTR_ZONES : 0;
+				colflags = (nc ? nc | SIFT_ATTR_ZONES : 0) | (w->fmt >= SIFT_SEGFMT_F21 && w->nf > 0 ? SIFT_ATTR_HAS_FIELDDL : 0);
 
 	for (uint32 c = 0; c < nc; c++)
 	{
@@ -604,7 +614,8 @@ start_terms(SiftSegmentWriter *w)
 	w->hdr.sections[SIFT_SEC_POSTINGS].off = sift_sw_tell(w->sw);
 	w->ref = sift_segw_score_ref(w);
 	postw_open(w);
-	w->dw = sift_dict_writer_begin(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK);
+	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
+									   w->fmt >= SIFT_SEGFMT_F21);
 	pfree(w->offmask);
 	pfree(w->dl);
 	if (w->fdl)
@@ -648,16 +659,12 @@ sift_segw_end_term(SiftSegmentWriter *w)
 }
 
 SiftSegmentWriter *
-sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt)
+sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftSegmentWriter *w = palloc0(sizeof(SiftSegmentWriter));
 
-	w->fmt = SIFT_WRITE_SEGFMT;
-#ifdef SIFT_TESTING
-	if (sift_test_segfmt > 0)
-		w->fmt = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT);
-#endif
+	w->fmt = write_segfmt(f21);
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->sw = post;
@@ -734,7 +741,8 @@ sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry)
 	ext = sift_sw_finish(w->sw, &n);
 	if (w->liverows)
 	{
-		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows, w->fmt >= SIFT_SEGFMT_FIELDLIVE,
+		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows,
+						 w->fmt >= SIFT_SEGFMT_FIELDLIVE && w->nf > 0,
 						 &w->hdr.live_first, &w->hdr.live_npages);
 		pfree(w->reg);
 		w->liverows = NULL;

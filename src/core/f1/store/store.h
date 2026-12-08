@@ -169,6 +169,10 @@ sift_dir_bytes(const SiftDirSnapshot *dir)
 /* The caller holds no buffer lock: the metapage comes first in lock order */
 /* The flags of the metapage, read alone: what the planner asks of each index it may use. An index whose file is empty is being built (a statement the build runs plans it): it has no flags */
 extern uint32 sift_store_meta_flags(Relation index);
+/* Whether the metapage holds the flag, read as it is: a page that is not a metapage holds none, and no error is raised for it (the report of the flags of an index that may be damaged) */
+extern bool sift_store_meta_has_flag(Relation index, uint32 flag);
+/* Atomically sets SIFT_META_BM25_64BIT and raises format_minor monotonically to SIFT_FORMAT_MINOR without rewriting existing 1.x segments; returns true if upgraded */
+extern bool sift_store_meta_upgrade_bm25_f21(Relation index);
 extern SiftDirSnapshot *sift_dir_read(Relation index);
 /* The directory of the partitions that may hold a key of the range, and the entries that are no partition's (core/range.h sift_range_span) */
 extern SiftDirSnapshot *sift_dir_read_range(Relation index, const SiftKeyRange *keys);
@@ -431,6 +435,8 @@ typedef enum SiftWriteMode
 } SiftWriteMode;
 
 extern SiftWriteTarget *sift_wt_begin(Relation index, SiftWriteMode mode);
+/* Whether a write target should emit Format 2.1 64-bit BM25 segments (persisted metapage flag, never session GUC) */
+extern bool sift_wt_bm25_f21(const SiftWriteTarget *wt);
 /* The index a target writes */
 extern Relation sift_wt_index(const SiftWriteTarget *wt);
 extern void sift_wt_finish(SiftWriteTarget *wt);	/* flush + WAL-log all pages */

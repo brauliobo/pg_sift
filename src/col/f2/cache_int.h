@@ -1,0 +1,40 @@
+#ifndef SIFT_COL_F2_CACHE_INT_H
+#define SIFT_COL_F2_CACHE_INT_H
+
+#include "col/f2/cache.h"
+#include "col/f2/cube/map_meas.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/scope/scope.h"
+
+typedef struct SiftPlanScopeMap
+{
+	uint16		scope_ord;
+	bool		loaded;
+	bool		has_entity_month;
+	uint64		meta_gen;
+	uint32		schema_hash;
+	SiftScopeMapMeasures maps;
+	bool		has_base_bins;
+	SiftScopeBaseBins base_bins;
+	int			ndims;
+	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
+	int			nrollups;
+	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+} SiftPlanScopeMap;
+
+typedef struct SiftPlanPreagg
+{
+	uint64		part_gen;
+	BlockNumber header_blk;
+	uint32		schema_hash;
+	int			ncubes;
+	uint64		cov_loaded;
+	int			nphys;
+	int16	   *phys;
+	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+	double		cov[SIFT_PREAGG_MAX_CUBES];
+} SiftPlanPreagg;
+
+extern void sift_plan_snapshot_account(SiftPlanSnapshot *s);
+
+#endif

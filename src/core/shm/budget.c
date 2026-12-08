@@ -9,18 +9,22 @@
 #include "port/atomics.h"
 #include "storage/ipc.h"
 #include "utils/guc.h"
+#include "utils/memutils.h"
+#include "utils/resowner.h"
 
 #include "core/dispatch.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/budget.h"
 #include "core/shm/port.h"
 
-#define LEDGER_NAME		"sift_shm_ledger"
+#define LEDGER_NAME		"sift_shm_ledger_2"
+#define EVICTORS_MAX	8
+#define ADMIT_SOFT_PCT	80
 
 int			sift_shared_cache_kb = 128 * 1024;
+int			sift_max_server_memory_usage = 0;
 
-/* the share of the limit of each pool, in percent */
-/* MEM[MEM-SHM-21]: shm_ledger 3-pool split (42/42/16% of sift.shared_cache_kb) */
+/* Legacy proportional shares for sift.shared_memory() reporting; all pools share 100% of sift.shared_cache_kb dynamically. */
 static const int pool_pct[SIFT_SHM_NPOOL] = {
 	[SIFT_SHM_MANIFEST] = 42,
 	[SIFT_SHM_COL_DICT] = 42,
@@ -39,7 +43,7 @@ typedef struct SiftShmPoolSlot
 	pg_atomic_uint64 peak_bytes;
 	pg_atomic_uint64 refusals;
 	pg_atomic_uint64 evictions;
-	pg_atomic_uint64 fixed_bytes;	/* fixed DSM rings (dictshm/leafshm) mapped in dsmreg */
+	pg_atomic_uint64 fixed_bytes;	/* legacy fixed DSM rings mapped in dsmreg */
 	pg_atomic_uint64 standby_bypassed;	/* reads that went past the pool because the server is in recovery */
 	char		pad[PG_CACHE_LINE_SIZE - 6 * sizeof(pg_atomic_uint64)];
 } SiftShmPoolSlot;
@@ -51,7 +55,10 @@ typedef struct SiftShmLedger
 	SiftShmPoolSlot pool[SIFT_SHM_NPOOL];
 	pg_atomic_uint64 total;
 	pg_atomic_uint64 fixed_total;
-	char		pad[PG_CACHE_LINE_SIZE - 2 * sizeof(pg_atomic_uint64)];
+	pg_atomic_uint64 backend_mem;	/* cluster-wide backend cache + admitted query reservations */
+	pg_atomic_uint64 admit_spills;
+	pg_atomic_uint64 admit_denials;
+	char		pad[PG_CACHE_LINE_SIZE - 5 * sizeof(pg_atomic_uint64)];
 } SiftShmLedger;
 
 StaticAssertDecl(sizeof(SiftShmLedger) == (SIFT_SHM_NPOOL + 1) * PG_CACHE_LINE_SIZE, "the ledger is one cache line per pool and one for the limit");
@@ -60,16 +67,133 @@ static SiftShmLedger *ledger;
 static bool ledger_tried;
 static int64 local_credit[SIFT_SHM_NPOOL];
 static uint64 local_bypassed[SIFT_SHM_NPOOL];
+static int64 local_admitted;
+static int64 local_backend_cache;
 static bool exit_registered;
+static SiftShmEvictFn evictors[EVICTORS_MAX];
+static int	nevictors;
+static bool in_evict_cb;
+
+#define SHM_EXIT_CBS_MAX	32
+
+typedef struct ShmExitCb
+{
+	pg_on_exit_callback fn;
+	Datum		arg;
+} ShmExitCb;
+
+static ShmExitCb before_exit_cbs[SHM_EXIT_CBS_MAX];
+static int	nbefore_exit_cbs;
+static ShmExitCb dsa_exit_cbs[SHM_EXIT_CBS_MAX];
+static int	ndsa_exit_cbs;
+static bool before_exit_hooked;
+static bool shm_exiting;
+
+static void return_credits(int code, Datum arg);
+
+static void
+shm_before_exit_dispatch(int code, Datum arg)
+{
+	/* A backend exiting from an aborted transaction still has CurrentResourceOwner
+	 * pointing to a releasing owner; clear it so exit-time DSM/DSA teardown never
+	 * triggers ResourceOwnerEnlarge() and aborts before clearing area_handle. */
+	ResourceOwner volatile saved = CurrentResourceOwner;
+
+	CurrentResourceOwner = NULL;
+	PG_TRY();
+	{
+		for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
+			before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
+		/* Prevent late DSA re-attaches during ShutdownPostgres / AbortOutOfAnyTransaction after DSA detach. */
+		shm_exiting = true;
+		for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
+			dsa_exit_cbs[i].fn(code, dsa_exit_cbs[i].arg);
+		return_credits(code, BoolGetDatum(true));
+	}
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+	}
+	PG_END_TRY();
+}
+
+bool
+sift_shm_is_exiting(void)
+{
+	return shm_exiting;
+}
+
+static void
+shm_ensure_exit_hook(void)
+{
+	if (!before_exit_hooked)
+	{
+		before_shmem_exit(shm_before_exit_dispatch, 0);
+		before_exit_hooked = true;
+	}
+}
+
+void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	for (int i = 0; i < nbefore_exit_cbs; i++)
+		if (before_exit_cbs[i].fn == fn && before_exit_cbs[i].arg == arg)
+			return;
+	shm_ensure_exit_hook();
+	Assert(nbefore_exit_cbs < SHM_EXIT_CBS_MAX);
+	if (nbefore_exit_cbs < SHM_EXIT_CBS_MAX)
+		before_exit_cbs[nbefore_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
+}
+
+void
+sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
+{
+	for (int i = 0; i < ndsa_exit_cbs; i++)
+		if (dsa_exit_cbs[i].fn == fn && dsa_exit_cbs[i].arg == arg)
+			return;
+	shm_ensure_exit_hook();
+	Assert(ndsa_exit_cbs < SHM_EXIT_CBS_MAX);
+	if (ndsa_exit_cbs < SHM_EXIT_CBS_MAX)
+		dsa_exit_cbs[ndsa_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
+}
 
 void
 sift_shm_budget_define_gucs(void)
 {
 	DefineCustomIntVariable("sift.shared_cache_kb",
-							"Dynamic shared memory, for all backends together, that the shared caches of the extension keep (write-buffer references, parsed dictionaries and index statistics) (0: none is shared).",
-							"Manifests, parsed dictionaries and index statistics can use any unreserved bytes in the shared budget.",
+							"Unified dynamic shared memory cap across manifests, columnar blocks, marks, zone maps, and dictionaries (0: none is shared).",
+							"All shared pools dynamically share this unified budget and cross-evict cold unpinned entries when full.",
 							&sift_shared_cache_kb, 128 * 1024, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+	DefineCustomIntVariable("sift.max_server_memory_usage",
+							"Cluster-wide memory admission cap across shared caches and per-backend caches/operators (0: unbounded).",
+							"Triggers cross-pool eviction and spill/backpressure above 80% and refuses new cache growth at 100% before OOM.",
+							&sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES,
+							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+}
+
+void
+sift_shm_register_evictor(SiftShmEvictFn fn)
+{
+	for (int i = 0; i < nevictors; i++)
+		if (evictors[i] == fn)
+			return;
+	if (nevictors < EVICTORS_MAX)
+		evictors[nevictors++] = fn;
+}
+
+static Size
+run_evictors(Size want)
+{
+	Size		freed = 0;
+
+	if (in_evict_cb || nevictors == 0)
+		return 0;
+	in_evict_cb = true;
+	for (int i = 0; i < nevictors && freed < want; i++)
+		freed += evictors[i] (want - freed);
+	in_evict_cb = false;
+	return freed;
 }
 
 Size
@@ -106,6 +230,9 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 	}
 	pg_atomic_init_u64(&l->total, 0);
 	pg_atomic_init_u64(&l->fixed_total, 0);
+	pg_atomic_init_u64(&l->backend_mem, 0);
+	pg_atomic_init_u64(&l->admit_spills, 0);
+	pg_atomic_init_u64(&l->admit_denials, 0);
 }
 
 static SiftShmLedger *
@@ -204,13 +331,34 @@ ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	SiftShmPoolSlot *s = &l->pool[pool];
 	Size		limit = sift_shm_limit_bytes();
+	Size		srv_limit = sift_shm_server_memory_limit();
 	uint64		fixed = pg_atomic_read_u64(&l->fixed_total);
 	uint64		used = pg_atomic_read_u64(&l->total);
+	bool		evicted = false;
 
 	for (uint32 spins = 0;;)
 	{
-		if (bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes)
+		bool		over_shm = bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes;
+		bool		over_srv = false;
+
+		if (!over_shm && srv_limit > 0)
+		{
+			uint64		bm = pg_atomic_read_u64(&l->backend_mem);
+			uint64		srv_used = used + fixed + bm;
+
+			over_srv = bytes > srv_limit || srv_used > srv_limit - bytes;
+		}
+		if (over_shm || over_srv)
+		{
+			if (!evicted && run_evictors(Max(bytes, (Size) 256 * 1024)) > 0)
+			{
+				evicted = true;
+				fixed = pg_atomic_read_u64(&l->fixed_total);
+				used = pg_atomic_read_u64(&l->total);
+				continue;
+			}
 			return false;
+		}
 		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
 			break;
 		sift_spin_backoff_no_cfi(&spins);
@@ -231,6 +379,8 @@ ledger_give(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 static void
 return_credits(int code, Datum arg)
 {
+	if (ledger == NULL)
+		return;
 	for (int i = 0; i < SIFT_SHM_NPOOL; i++)
 	{
 		if (local_credit[i] > 0)
@@ -244,6 +394,16 @@ return_credits(int code, Datum arg)
 			local_bypassed[i] = 0;
 		}
 	}
+	if (local_admitted > 0)
+	{
+		atomic_sub_sat(&ledger->backend_mem, (Size) local_admitted);
+		local_admitted = 0;
+	}
+	if (DatumGetBool(arg) && local_backend_cache > 0)
+	{
+		atomic_sub_sat(&ledger->backend_mem, (Size) local_backend_cache);
+		local_backend_cache = 0;
+	}
 }
 
 static void
@@ -251,15 +411,15 @@ budget_xact_end(XactEvent event, void *arg)
 {
 	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT ||
 		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE)
-		return_credits(0, (Datum) 0);
+		return_credits(0, BoolGetDatum(false));
 }
 
 static void
-register_exit(void)
+ensure_exit_hooks(void)
 {
 	if (!exit_registered)
 	{
-		before_shmem_exit(return_credits, 0);
+		sift_shm_register_before_exit(return_credits, BoolGetDatum(true));
 		sift_xact_callback(budget_xact_end, NULL);
 		exit_registered = true;
 	}
@@ -269,8 +429,127 @@ register_exit(void)
 static int64
 credit(SiftShmPoolId pool, int64 bytes)
 {
-	register_exit();
+	ensure_exit_hooks();
 	return local_credit[pool] += bytes;
+}
+
+Size
+sift_shm_server_memory_limit(void)
+{
+	return sift_max_server_memory_usage > 0 ? (Size) sift_max_server_memory_usage * 1024 : 0;
+}
+
+Size
+sift_shm_server_memory_used(void)
+{
+	SiftShmLedger *l = ledger_get();
+
+	if (l == NULL)
+		return 0;
+	return (Size) (pg_atomic_read_u64(&l->total) + pg_atomic_read_u64(&l->fixed_total) +
+				   pg_atomic_read_u64(&l->backend_mem));
+}
+
+SiftMemAdmitState
+sift_shm_mem_pressure(Size extra)
+{
+	Size		limit = sift_shm_server_memory_limit();
+	Size		used;
+
+	if (limit == 0)
+		return SIFT_ADMIT_OK;
+	used = sift_shm_server_memory_used();
+	if (extra > limit || used > limit - extra)
+		return SIFT_ADMIT_DENY;
+	if (used + extra >= (limit / 100) * ADMIT_SOFT_PCT)
+		return SIFT_ADMIT_SPILL;
+	return SIFT_ADMIT_OK;
+}
+
+bool
+sift_shm_mem_admit(Size bytes)
+{
+	SiftShmLedger *l;
+	Size		limit = sift_shm_server_memory_limit();
+	bool		evicted = false;
+
+	if (limit == 0 || bytes == 0)
+		return true;
+	l = ledger_get();
+	if (l == NULL)
+		return true;
+	ensure_exit_hooks();
+	for (;;)
+	{
+		uint64		bm = pg_atomic_read_u64(&l->backend_mem);
+		uint64		shm = pg_atomic_read_u64(&l->total) + pg_atomic_read_u64(&l->fixed_total);
+
+		if (bytes > limit || shm + bm > limit - bytes)
+		{
+			if (!evicted && run_evictors(Max(bytes, (Size) 512 * 1024)) > 0)
+			{
+				evicted = true;
+				pg_atomic_fetch_add_u64(&l->admit_spills, 1);
+				continue;
+			}
+			pg_atomic_fetch_add_u64(&l->admit_denials, 1);
+			return false;
+		}
+		if (pg_atomic_compare_exchange_u64(&l->backend_mem, &bm, bm + bytes))
+		{
+			local_admitted += (int64) bytes;
+			if (shm + bm + bytes >= (limit / 100) * ADMIT_SOFT_PCT)
+			{
+				pg_atomic_fetch_add_u64(&l->admit_spills, 1);
+				(void) run_evictors(Max(bytes, (Size) 256 * 1024));
+			}
+			return true;
+		}
+	}
+}
+
+void
+sift_shm_mem_release(Size bytes)
+{
+	SiftShmLedger *l;
+
+	if (bytes == 0 || local_admitted <= 0)
+		return;
+	l = ledger_get();
+	if (l == NULL)
+		return;
+	{
+		Size		give = Min(bytes, (Size) local_admitted);
+
+		local_admitted -= (int64) give;
+		atomic_sub_sat(&l->backend_mem, give);
+	}
+}
+
+void
+sift_shm_backend_cache_note(int64 delta)
+{
+	SiftShmLedger *l;
+
+	if (delta == 0 || sift_max_server_memory_usage == 0)
+		return;
+	l = ledger_get();
+	if (l == NULL)
+		return;
+	ensure_exit_hooks();
+	if (delta > 0)
+	{
+		local_backend_cache += delta;
+		pg_atomic_fetch_add_u64(&l->backend_mem, (uint64) delta);
+	}
+	else
+	{
+		Size		sub = Min((Size) (-delta), (Size) Max(local_backend_cache, (int64) 0));
+
+		local_backend_cache -= (int64) sub;
+		if (sub > 0)
+			atomic_sub_sat(&l->backend_mem, sub);
+	}
 }
 
 static bool
@@ -393,7 +672,7 @@ sift_shm_note_standby_bypass(SiftShmPoolId pool)
 {
 	if (ledger_get() == NULL)
 		return;
-	register_exit();
+	ensure_exit_hooks();
 	local_bypassed[pool]++;
 }
 
@@ -404,4 +683,21 @@ sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
 
 	if (l != NULL)
 		pg_atomic_fetch_add_u64(&l->pool[pool].evictions, count);
+}
+
+void
+sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp)
+{
+	ResourceOwner volatile saved = CurrentResourceOwner;
+
+	CurrentResourceOwner = NULL;
+	PG_TRY();
+	{
+		fn(a, dp);
+	}
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+	}
+	PG_END_TRY();
 }
