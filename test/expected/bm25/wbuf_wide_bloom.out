@@ -9,7 +9,7 @@ SET max_parallel_workers_per_gather = 0;
 CREATE FUNCTION ww_doc(i int) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT 'common ' || (SELECT string_agg('t' || ((i * 7 + k * 13) % 4001), ' ') FROM generate_series(1, 120) k) || ' ' || (ARRAY['red', 'green', 'blue'])[1 + i % 3] $$;
 CREATE TABLE ww (id int, body text) WITH (autovacuum_enabled = false);
-CREATE INDEX ww_body ON ww USING sift (body);
+CREATE INDEX ww_body ON ww USING sift (body) WITH (write_buffer_limit = 6144);
 INSERT INTO ww SELECT i, ww_doc(i) FROM generate_series(1, 2100) i;
 SET sift.test_wbuf_narrow = on;
 CREATE TABLE wn (id int, body text) WITH (autovacuum_enabled = false);
@@ -22,7 +22,7 @@ SELECT 'ww' AS tbl, format, ndocs = 2100 AS all_in_the_buffer FROM sift._test_wb
  tbl | format | all_in_the_buffer 
 -----+--------+-------------------
  wn  |      0 | t
- ww  |      6 | t
+ ww  |     10 | t
 (2 rows)
 
 -- a term in no document: the wide bloom reads the pages being appended to and a few false ones, the small one nearly all
@@ -121,7 +121,7 @@ INSERT INTO wn SELECT i, ww_doc(i) FROM generate_series(3001, 3400) i;
 SELECT format FROM sift._test_wbuf_reads('wn_body');
  format 
 --------
-      6
+     10
 (1 row)
 
 SELECT n, ww_rows('ww', q) = ww_rows('wn', q) AS same_as_narrow FROM ww_q ORDER BY n;

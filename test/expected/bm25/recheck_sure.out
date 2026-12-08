@@ -225,18 +225,18 @@ INSERT INTO s SELECT 3000 + i, (ARRAY['quick fox', 'fox quick', 'dog'])[1 + i % 
 SELECT * FROM report();
                           q                          | matches | same | rechecked 
 -----------------------------------------------------+---------+------+-----------
- "quick fox"                                         |     213 | t    |        60
+ "quick fox"                                         |     213 | t    |         0
  dog OR "quick fox"                                  |     582 | t    |        90
  quick OR "quick fox"                                |     894 | t    |        60
  "quick fox" OR "fox quick"                          |     425 | t    |        60
- quick AND NOT "quick fox"                           |     681 | t    |        60
- fox AND NOT "quick fox"                             |     524 | t    |        60
+ quick AND NOT "quick fox"                           |     681 | t    |         0
+ fox AND NOT "quick fox"                             |     524 | t    |         0
  (dog OR "quick fox") AND w1                         |      95 | t    |         0
  "quick fox" AND w1                                  |      32 | t    |         0
  (brown OR "quick fox") AND NOT ("quick fox" AND w2) |     495 | t    |        60
  dog OR ("fox quick" AND w3)                         |     400 | t    |        30
  quick fox                                           |     737 | t    |         0
- fox NOT "quick red"                                 |     581 | t    |        60
+ fox NOT "quick red"                                 |     581 | t    |         0
 (12 rows)
 
 VACUUM s;

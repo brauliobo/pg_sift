@@ -43,6 +43,12 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	return (Size) 64 * 1024 * 1024;
 }
 
+bool
+sift_store_meta_has_flag(Relation index, uint32 flag)
+{
+	return false;
+}
+
 SiftDirSnapshot *
 sift_dir_read(Relation index)
 {

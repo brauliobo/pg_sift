@@ -12,6 +12,7 @@
 
 #include "access/genam.h"
 #include "bm25/dict/dict.h"
+#include "bm25/facet/f2_facet.h"
 #include "core/maint/maint.h"
 #include "bm25/wbuf.h"
 #include "bm25/semi_cache.h"
@@ -32,6 +33,10 @@ Datum
 sift_test_read_stats(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	uint64		uniq_stores = 0,
+				uniq_hits = 0;
+
+	sift_uniq_persist_stats(&uniq_stores, &uniq_hits);
 	const struct
 	{
 		const char *key;
@@ -39,6 +44,12 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 	}			stats[] = {
 		{"dict_block_probes", sift_dict_probes},
 		{"dict_scan_blocks", sift_dict_scan_blocks},
+		{"dict_fst_queries", sift_dict_fst_queries},
+		{"dict_fst_bytes", sift_dict_fst_bytes_seen},
+		{"f2_facets", sift_facet_f2_hits},
+		{"f2_facet_fallbacks", sift_facet_f2_fallbacks},
+		{"uniq_bloom_stores", uniq_stores},
+		{"uniq_bloom_hits", uniq_hits},
 		{"docdir_loads", sift_docdir_stats.loads},
 		{"docdir_hits", sift_docdir_stats.hits},
 		{"docdir_bytes_read", sift_docdir_stats.bytes_read},
@@ -88,6 +99,10 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		sift_semi_cache_hits = 0;
 		sift_dict_probes = 0;
 		sift_dict_scan_blocks = 0;
+		sift_dict_fst_queries = 0;
+		sift_dict_fst_bytes_seen = 0;
+		sift_facet_f2_hits = 0;
+		sift_facet_f2_fallbacks = 0;
 		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
 		memset(&sift_segcache_stats, 0, sizeof(sift_segcache_stats));
 	}

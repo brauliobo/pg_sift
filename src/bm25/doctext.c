@@ -57,7 +57,11 @@ sift_doc_next(DocCursor *c)
 	{
 		const char *p;
 		const char *text;
+		const uint8 *pos = NULL;
 		uint64		key;
+		uint32		raw_nterms;
+		bool		has_pos;
+		Size		stride;
 
 		if (!tuplesort_getdatum(c->sort, true, false, &val, &isnull, NULL))
 			return false;
@@ -70,18 +74,35 @@ sift_doc_next(DocCursor *c)
 		c->key = key;
 		p += sizeof(key) + sizeof(uint32);
 		memcpy(&c->dl, p, sizeof(c->dl));
-		memcpy(&c->nterms, p += sizeof(c->dl), sizeof(c->nterms));
-		p += sizeof(c->nterms);
+		memcpy(&raw_nterms, p += sizeof(c->dl), sizeof(raw_nterms));
+		has_pos = (raw_nterms & PACK_FLAG_POS) != 0;
+		c->nterms = raw_nterms & ~PACK_FLAG_POS;
+		p += sizeof(raw_nterms);
 		if (c->nterms > c->maxterms)
 			c->terms = repalloc_huge(c->terms, (c->maxterms = c->nterms) * sizeof(SiftTermFreq));
-		text = p + c->nterms * PACK_TERM;
-		for (uint32 i = 0; i < c->nterms; i++, p += PACK_TERM)
+		stride = has_pos ? PACK_TERM_POS : PACK_TERM;
+		text = p + (Size) c->nterms * stride;
+		if (has_pos)
+		{
+			Size		tbytes = 0;
+
+			for (uint32 i = 0; i < c->nterms; i++)
+				tbytes += (uint8) p[i * stride];
+			pos = (const uint8 *) (text + tbytes);
+		}
+		for (uint32 i = 0; i < c->nterms; i++, p += stride)
 		{
 			uint32		hash;
+			uint16		plen = 0;
 
 			memcpy(&hash, p + 2, sizeof(hash));
-			c->terms[i] = (SiftTermFreq) {text, (uint8) p[0], (uint8) p[1], hash};
+			if (has_pos)
+				memcpy(&plen, p + 6, sizeof(plen));
+			c->terms[i] = (SiftTermFreq) {text, (uint8) p[0], (uint8) p[1], hash,
+										  plen > 0 ? pos : NULL, plen};
 			text += (uint8) p[0];
+			if (plen > 0)
+				pos += plen;
 		}
 		return true;
 	}
@@ -154,7 +175,7 @@ sift_doctext_writers_busy(Relation index)
  * promotion); a merge hands out the docs of a segment in its own order, with no cursor to read ahead.
  */
 DocText *
-sift_doctext_open(Relation index, bool windowed)
+sift_doctext_open(Relation index, bool settle, bool windowed)
 {
 	SiftAnalyzerConfig cfg;
 	DocText    *d;
@@ -173,7 +194,7 @@ sift_doctext_open(Relation index, bool windowed)
 	sift_analyzer_set_positions(d->an, true);
 	sift_bm25_doc_keys(index, &d->keys, CurrentMemoryContext);
 	d->nblocks = sift_vis_nblocks(d->heap);
-	d->settle = windowed && stages_rows(d->heap) && !TransactionIdIsValid(GetTopTransactionIdIfAny());
+	d->settle = settle && stages_rows(d->heap) && !TransactionIdIsValid(GetTopTransactionIdIfAny());
 	if (windowed && index->rd_index->indnkeyatts == 1 && sift_tbl_is_table(d->heap) && sift_tbl_ops(d->heap)->fetch_order != NULL)
 	{
 		d->wcx = sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window");
@@ -242,6 +263,12 @@ doctext_fetch(DocText *d, const ItemPointerData *tid)
 	other_writers(RelationGetRelid(d->heap), true);
 	d->nblocks = sift_vis_nblocks(d->heap);
 	return doctext_fetch_any(d, tid);
+}
+
+bool
+sift_doctext_exists(DocText *d, const ItemPointerData *tid)
+{
+	return doctext_fetch(d, tid);
 }
 
 /* The text and unique key of the doc at tid, detoasted, valid until the next call; NULL when its row or its doc is gone */

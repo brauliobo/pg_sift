@@ -19,7 +19,7 @@ check_export_huge(void *arg)
 	SiftDirSnapshot dir = {0};
 	SiftIndexState st = {.dir = &dir};
 	int64		nmhit = (int64) (MaxAllocSize / sizeof(SharedHit)) + 1;
-	WbufHit    *mhit = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nmhit * sizeof(WbufHit));
+	WbufHit    *mhit = MemoryContextAllocExtended(CurrentMemoryContext, (Size) nmhit * sizeof(WbufHit), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	SiftPlan	plan = {.st = &st, .mcxt = CurrentMemoryContext, .nmhit = nmhit, .mhit = mhit, .nleaves = 0};
 	Size		len = 0;
 	void	   *out;

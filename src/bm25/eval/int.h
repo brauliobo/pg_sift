@@ -76,6 +76,7 @@ typedef struct WbufHit
 {
 	SiftKey		key;
 	float4		score;
+	bool		needs_heap;		/* true when a phrase was not decided by inline wbuf positions */
 	WbufTfs    *tfs;
 } WbufHit;
 
@@ -148,6 +149,7 @@ struct SiftPlan
 	int			npleaf;
 	bool	   *phok;			/* [nsegs * nphr] the segment holds the positions of all terms of the phrase */
 	bool	   *segheap;		/* [nsegs] some phrase is not decided by the segment's positions */
+	bool		wbuf_heap;		/* some write buffer match needs heap phrase recheck */
 	bool		heap;			/* some candidates need the heap recheck */
 	EvalNode   *score_root;
 	bool		complement;		/* a branch matches documents that no leaf hits (NOT x alone, a NOT under an OR): the ranker also walks zero-score matches */
@@ -180,6 +182,7 @@ typedef struct SharedHit
 {
 	SiftKey		key;
 	float4		score;
+	bool		needs_heap;
 } SharedHit;
 
 /* What follows the header: the directory snapshot (dir_len bytes), then nmhit SharedHit, then for every leaf a count and that many WbufTermEnt */
@@ -299,6 +302,7 @@ typedef struct RkTerm
 	int			ngb;
 	float4		ubw;				/* bound weight: ub = ubw * blk_bound */
 	float4		tub;				/* the largest ub of the term in the segment */
+	float4		blk_ub;				/* refined block upper bound (128-doc BMW or u8 blk_bound) */
 	const SiftGroupBounds *bb;		/* bounds in the unit's SB, NULL when the term has no posting there (valid once located) */
 	bool		located;			/* bb is known for the unit's SB */
 	bool		sought;				/* the term's group of the unit's SB was looked up: g is it, or NULL for none */
@@ -417,6 +421,7 @@ struct SiftRanker
 	float4	   *group_floor;		/* the first search starts above this k-th score, which the scans of the other partitions of the LIMIT raised (sift_rank_group_floor) */
 	SiftPar    *par;				/* parallel: the first search is shared with the other participants */
 	bool		par_active;			/* ... and is running now */
+	bool		par_seg;			/* Format 2.1: per-segment/superblock-range dispatch without DSA Unit[] */
 	PosCtx	   *phrpos;
 	int			verify_seg;
 	bool		posok;				/* the phrase walkers sit on the current unit's groups */

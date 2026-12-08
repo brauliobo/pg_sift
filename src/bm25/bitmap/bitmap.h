@@ -58,7 +58,7 @@ typedef uint64_t sift_tid;
 #define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
 
 enum { SIFT_LIST = 1, SIFT_GROUPED = 2 };
-enum { SIFT_F_TF = 1 };
+enum { SIFT_F_TF = 1, SIFT_F_POFF64 = 2 };
 /* the ranks of an architecture's levels: NEON is the first level of AArch64, as AVX2 is of x86-64 (core/cpu.h) */
 enum { SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512, SIFT_NISA, SIFT_ISA_NEON = SIFT_ISA_AVX2 };
 /* SIFT_CT_PACKED: as AUTO, but a group that would be an ARRAY is PACKED when that is smaller (segment format 3) */
@@ -78,6 +78,7 @@ typedef struct {
 	int ctype;           /* SIFT_CT_*: container choice inside GROUPED */
 	double bias;         /* pick GROUPED when its size <= bias * LIST size (0 = 1.0) */
 	int tf;              /* store tf nibbles (requires tf input) */
+	int poff64;          /* GROUPED: 64-bit payload offsets (SIFT_F_POFF64) */
 } sift_enc_opts;
 
 typedef struct sift_cur sift_cur;
@@ -87,10 +88,10 @@ struct sift_cur {
 	int state;           /* 0 unpositioned, 1 positioned, 2 exhausted */
 	uint8_t *buf;        /* SIFT_CUR_BUF bytes, caller owned */
 	const uint8_t *tf, *ub, *blk;  /* ub: per-group bounds, blk: 16-page block nibbles (GROUPED) */
-	const uint8_t *(*group_read)(sift_cur *c, uint32_t off, uint32_t len);
+	const uint8_t *(*group_read)(sift_cur *c, uint64_t off, uint32_t len);
 	uint32_t ub1;               /* term bound (LIST), 255 if unknown */
 	union {
-		struct { const uint8_t *payload; const uint32_t *key, *poff, *base; uint32_t ng, i, plen, pi; } gr;	/* pi: the group sift_cur_peek_gid found */
+		struct { const uint8_t *payload, *poff64; const uint32_t *key, *poff, *base; uint64_t plen; uint32_t ng, i, pi; uint8_t poff_is_64; } gr;	/* pi: the group sift_cur_peek_gid found */
 		struct {
 			const sift_tid *t;          /* raw tids, or NULL for a LIST blob */
 			const uint8_t *p;           /* next LIST block */
@@ -147,8 +148,10 @@ extern void sift_codec_corrupt(const char *what) __attribute__((noreturn));
  * check that sift.verify runs); the blob is followed by SIFT_KERN_PAD zero bytes.
  */
 #define SIFT_GROUPED_TABLE_BYTES(groups) (12 + sizeof(uint32_t) * (3 * (uint64_t) (groups) + 2))
+#define SIFT_GROUPED64_TABLE_BYTES(groups) (24 + 16 * (uint64_t) (groups))
+#define SIFT_GROUPED_BLOB_TABLE_BYTES(blob, groups) ((((const uint8_t *)(blob))[0] >> 4 & SIFT_F_POFF64) ? SIFT_GROUPED64_TABLE_BYTES(groups) : SIFT_GROUPED_TABLE_BYTES(groups))
 void sift_cur_grouped(sift_cur *c, const uint8_t *tables, size_t len, uint8_t *buf,
-							 const uint8_t *(*read)(sift_cur *, uint32_t, uint32_t));
+							 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
 void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf);
 void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf);
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);

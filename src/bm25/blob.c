@@ -127,26 +127,30 @@ static const char *check_packed(const uint8_t *p, size_t len, uint32_t n, uint32
 static const char *check_grouped(const uint8_t *blob, size_t len)
 {
 	uint64_t n, ng, tables, plen;
-	int wtf = blob[0] >> 4 & SIFT_F_TF;
+	int wtf = blob[0] >> 4 & SIFT_F_TF, p64 = (blob[0] >> 4 & SIFT_F_POFF64) != 0;
 	if (len < 12) return "GROUPED header overruns the blob";
 	n = ld32(blob + 4), ng = ld32(blob + 8);
 	if (n == 0 || ng == 0 || ng > n) return "GROUPED group count is out of range";
-	tables = 12 + 4 * (3 * ng + 2);
+	tables = p64 ? SIFT_GROUPED64_TABLE_BYTES(ng) : SIFT_GROUPED_TABLE_BYTES(ng);
 	if (tables > len) return "GROUPED tables overrun the blob";
-	const uint8_t *key = blob + 12, *poff = key + 4 * ng, *base = poff + 4 * (ng + 1), *payload = blob + tables;
-	plen = ld32(poff + 4 * ng);
+	const uint8_t *key = blob + 12;
+	const uint8_t *base = p64 ? key + 4 * ng : key + 4 * ng + 4 * (ng + 1);
+	const uint8_t *poff = p64 ? base + 4 * (ng + 1) : key + 4 * ng;
+	const uint8_t *payload = blob + tables;
+	plen = p64 ? ld64u(poff + 8 * ng) : ld32(poff + 4 * ng);
 	if (plen > len - tables || (wtf && len - tables - plen < 9 * ng + (n + 1) / 2)) return "GROUPED payload overruns the blob";
-	if (ld32(poff) != 0 || ld32(base) != 0 || ld32(base + 4 * ng) != n) return "GROUPED offsets do not start at zero and end at the count";
+	if ((p64 ? ld64u(poff) : ld32(poff)) != 0 || ld32(base) != 0 || ld32(base + 4 * ng) != n) return "GROUPED offsets do not start at zero and end at the count";
 	for (uint64_t g = 0; g < ng; g++) {
-		uint32_t k = ld32(key + 4 * g), packed = (k & 0xff) >= PACKED_TYPE, w = packed ? packed_w_of(k) : k & 0x7f,
-			lo = ld32(poff + 4 * g), hi = ld32(poff + 4 * (g + 1));
+		uint32_t k = ld32(key + 4 * g), packed = (k & 0xff) >= PACKED_TYPE, w = packed ? packed_w_of(k) : k & 0x7f;
+		uint64_t lo = p64 ? ld64u(poff + 8 * g) : ld32(poff + 4 * g);
+		uint64_t hi = p64 ? ld64u(poff + 8 * (g + 1)) : ld32(poff + 4 * (g + 1));
 		uint32_t cnt = ld32(base + 4 * (g + 1)) - ld32(base + 4 * g);
 		if (g > 0 && k >> 8 <= ld32(key + 4 * (g - 1)) >> 8) return "GROUPED groups are out of order";
 		if (!(w == 1 || w == 2 || w == 4 || (w % 8 == 0 && w > 0 && w <= SIFT_MAX_W))) return "GROUPED group width is invalid";
-		if (lo > hi || hi > plen || cnt == 0 || cnt > n || ld32(base + 4 * (g + 1)) > n || ld32(base + 4 * (g + 1)) < ld32(base + 4 * g))
+		if (lo > hi || hi > plen || hi - lo > UINT32_MAX || cnt == 0 || cnt > n || ld32(base + 4 * (g + 1)) > n || ld32(base + 4 * (g + 1)) < ld32(base + 4 * g))
 			return "GROUPED group extents are out of order";
 		if (packed) {
-			const char *bad = check_packed(payload + lo, hi - lo, cnt, w);
+			const char *bad = check_packed(payload + lo, (size_t)(hi - lo), cnt, w);
 			if (bad) return bad;
 		} else if (k & 0x80) {
 			uint32_t es = w <= 32 ? 2 : 4;
@@ -173,7 +177,8 @@ static const char *check_grouped(const uint8_t *blob, size_t len)
 
 const char *sift_blob_check(const uint8_t *blob, size_t len)
 {
-	if (len < 4 || blob[0] >> 4 & ~SIFT_F_TF) return "blob header is invalid";
+	if (len < 4 || (blob[0] >> 4 & ~(SIFT_F_TF | SIFT_F_POFF64))) return "blob header is invalid";
+	if (sift_blob_kind(blob) == SIFT_LIST && (blob[0] >> 4 & SIFT_F_POFF64)) return "blob header is invalid";
 	return sift_blob_kind(blob) == SIFT_LIST ? check_list(blob, len) : sift_blob_kind(blob) == SIFT_GROUPED ? check_grouped(blob, len) : "blob kind is unknown";
 }
 
@@ -215,13 +220,13 @@ static uint8_t *write_list(const sift_tid *t, uint32_t n, uint32_t ob, uint8_t *
 	return p;
 }
 
-static size_t grouped_size(const sift_tid *t, uint32_t n, int ctype, uint32_t *ng)
+static size_t grouped_size(const sift_tid *t, uint32_t n, int ctype, int poff64, uint32_t *ng)
 {
-	size_t s = 20;
+	size_t s = poff64 ? 24 : 20;
 	*ng = 0;
 	for (uint32_t i = 0; i < n;) {
 		grp_info g = grp_scan(t, i, n, ctype);
-		s += 12 + grp_bytes(&g);
+		s += (poff64 ? 16 : 12) + grp_bytes(&g);
 		(*ng)++;
 		i = g.j;
 	}
@@ -285,13 +290,14 @@ size_t sift_encode(const sift_tid *t, const uint8_t *tf, const uint8_t *ub, uint
 	static const sift_enc_opts dflt = { 0 };
 	if (!o) o = &dflt;
 	uint32_t ng = 0;
-	size_t gs = o->kind == SIFT_LIST ? 0 : grouped_size(t, n, o->ctype, &ng);
+	int p64 = o->poff64 != 0;
+	size_t gs = o->kind == SIFT_LIST ? 0 : grouped_size(t, n, o->ctype, p64, &ng);
 	size_t ls = o->kind == SIFT_GROUPED ? 0 : list_size(t, n);
 	int kind = o->kind ? o->kind : (double)gs <= (o->bias > 0 ? o->bias : 1.0) * (double)ls ? SIFT_GROUPED : SIFT_LIST;
 	int wtf = o->tf && tf;
 	if (!out) return (kind == SIFT_LIST ? ls : gs) + (wtf ? (kind == SIFT_GROUPED ? 9 * ng : 1) + (n + 1) / 2 : 0);
 	uint8_t *p;
-	out[0] = (uint8_t)(kind | (wtf ? SIFT_F_TF << 4 : 0));
+	out[0] = (uint8_t)(kind | ((wtf ? SIFT_F_TF : 0) | (kind == SIFT_GROUPED && p64 ? SIFT_F_POFF64 : 0)) << 4);
 	if (kind == SIFT_LIST) {
 		uint32_t ob = list_ob(t, n);
 		out[1] = (uint8_t)ob;
@@ -306,19 +312,24 @@ size_t sift_encode(const sift_tid *t, const uint8_t *tf, const uint8_t *ub, uint
 		out[1] = out[2] = out[3] = 0;
 		st32(out + 4, n);
 		p = out + 8;
-		uint8_t *key = p + 4, *poff = key + 4 * ng, *base = poff + 4 * (ng + 1), *payload = base + 4 * (ng + 1);
+		uint8_t *key = p + 4;
+		uint8_t *base = p64 ? key + 4 * ng : key + 4 * ng + 4 * (ng + 1);
+		uint8_t *poff = p64 ? base + 4 * (ng + 1) : key + 4 * ng;
+		uint8_t *payload = p64 ? poff + 8 * (ng + 1) : base + 4 * (ng + 1);
 		uint32_t gi = 0;
 		st32(p, ng);
 		p = payload;
 		for (uint32_t i = 0; i < n; gi++) {
 			grp_info g = grp_scan(t, i, n, o->ctype);
 			st32(key + 4 * gi, SIFT_GID(t[i]) << 8 | (g.packed ? packed_type(g.w) : g.w | (g.array ? 0x80 : 0)));
-			st32(poff + 4 * gi, (uint32_t)(p - payload));
+			if (p64) st64u(poff + 8 * gi, (uint64_t)(p - payload));
+			else st32(poff + 4 * gi, (uint32_t)(p - payload));
 			st32(base + 4 * gi, i);
 			p = write_group(t, &g, p);
 			i = g.j;
 		}
-		st32(poff + 4 * ng, (uint32_t)(p - payload));
+		if (p64) st64u(poff + 8 * ng, (uint64_t)(p - payload));
+		else st32(poff + 4 * ng, (uint32_t)(p - payload));
 		st32(base + 4 * ng, n);
 		if (wtf) {
 			uint8_t *bq = p + ng;

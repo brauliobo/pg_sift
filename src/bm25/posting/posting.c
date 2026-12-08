@@ -127,9 +127,11 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 	}
 	if (info->flags & SIFT_TERM_POS)
 	{
+		uint64		ckpt_sz = (info->flags & SIFT_TERM_POS64) ? sizeof(uint64) : sizeof(uint32);
+
 		c->poslen = info->pos_len;
 		c->nck = ((uint64) info->df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
-		if ((uint64) c->nck * sizeof(uint32) > info->pos_len)
+		if ((uint64) c->nck * ckpt_sz > info->pos_len)
 			corrupt_blob(info);
 	}
 	c->bloblen = blob_len(info);
@@ -165,6 +167,16 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 				corrupt_blob(info);
 			p = c->blkrows + blk_bytes;
 		}
+		if (info->flags & SIFT_TERM_BMW128)
+		{
+			uint64		nbmw = SIFT_BMW128_COUNT(info->df);
+
+			if (p > blob + c->bloblen || nbmw * sizeof(SiftBmw128) > (uint64) (blob + c->bloblen - p))
+				corrupt_blob(info);
+			c->bmw = (const SiftBmw128 *) p;
+			c->nbmw = (uint32) nbmw;
+			p += nbmw * sizeof(SiftBmw128);
+		}
 		c->l1 = p;
 		c->nib = p + L1_BYTES(info);
 		c->esc = c->nib + NIB_BYTES(info);
@@ -174,7 +186,7 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 			 (info->nnib == 0 || (uint64) (blob + c->bloblen - p) < L1_BYTES(info) + NIB_BYTES(info))))
 			corrupt_blob(info);
 	}
-	else if (!(info->flags & SIFT_TERM_SPARSE) || !(info->flags & SIFT_TERM_ALL_TF1))
+	else if (!(info->flags & SIFT_TERM_SPARSE) || !(info->flags & SIFT_TERM_ALL_TF1) || (info->flags & SIFT_TERM_BMW128))
 		corrupt_blob(info);
 	sift_post_rewind(c);
 	return c;
@@ -259,8 +271,8 @@ post_read(SiftStreamReader *sr, uint64 off, Size bytes, void *out)
 	sift_sr_unlock(sr);
 }
 
-static const uint8 *
-post_group_read(sift_cur *cur, uint32 off, uint32 len)
+static const uint8_t *
+post_group_read(sift_cur *cur, uint64_t off, uint32_t len)
 {
 	SiftPostingCursor *c = (SiftPostingCursor *) ((char *) cur - offsetof(SiftPostingCursor, cur));
 	SiftPostStream *s = c->stream;
@@ -291,8 +303,8 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	if (info->codec_len > len)
 		corrupt_blob(info);
 	post_read(sr, info->post_off, sizeof(head), head);
-	tables = SIFT_GROUPED_TABLE_BYTES(head[2]);
-	if (sift_blob_kind((const uint8 *) head) != SIFT_GROUPED || ((const uint8 *) head)[0] >> 4 ||
+	tables = SIFT_GROUPED_BLOB_TABLE_BYTES(head, head[2]);
+	if (sift_blob_kind((const uint8 *) head) != SIFT_GROUPED || (((const uint8 *) head)[0] >> 4 & ~SIFT_F_POFF64) ||
 		head[1] != info->df || head[2] > Min(info->df, (UINT32_MAX >> SIFT_GROUP_SHIFT) + 1) || tables > info->codec_len ||
 		ALIGN4(info->codec_len) + (uint64) head[2] * sizeof(SiftGroupScore) > len)
 		corrupt_blob(info);
@@ -315,6 +327,12 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	s->l1 = s->blkrows;
 	for (uint32 i = 0; i < c->ng; i++)
 		s->l1 += (c->gs[i].flags & SIFT_GS_BLKBOUND) ? SIFT_BLKS_PER_SB : 0;
+	if (info->flags & SIFT_TERM_BMW128)
+	{
+		s->bmw = s->l1;
+		c->nbmw = (uint32) SIFT_BMW128_COUNT(info->df);
+		s->l1 += (uint64) c->nbmw * sizeof(SiftBmw128);
+	}
 	s->nib = s->l1 + L1_BYTES(info);
 	s->esc = s->nib + NIB_BYTES(info);
 	s->end = c->posoff = info->post_off + len;
@@ -322,9 +340,11 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 		corrupt_blob(info);
 	if (info->flags & SIFT_TERM_POS)
 	{
+		uint64		ckpt_sz = (info->flags & SIFT_TERM_POS64) ? sizeof(uint64) : sizeof(uint32);
+
 		c->poslen = info->pos_len;
 		c->nck = ((uint64) info->df + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
-		if ((uint64) c->nck * sizeof(uint32) > c->poslen)
+		if ((uint64) c->nck * ckpt_sz > c->poslen)
 			corrupt_blob(info);
 	}
 	sift_post_rewind(c);
@@ -347,7 +367,7 @@ sift_post_clone(const SiftPostingCursor *src, MemoryContext mcxt)
 		const SiftPostStream *s = src->stream;
 
 		c->stream = MemoryContextAlloc(mcxt, sizeof(SiftPostStream));
-		*c->stream = (SiftPostStream) {.groups = s->groups,.blkrows = s->blkrows,.l1 = s->l1,
+		*c->stream = (SiftPostStream) {.groups = s->groups,.blkrows = s->blkrows,.bmw = s->bmw,.l1 = s->l1,
 			.nib = s->nib,.esc = s->esc,.end = s->end};
 	}
 	sift_post_rewind(c);
@@ -367,6 +387,50 @@ sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows)
 	*nrows = 0;
 	for (uint32 i = 0; c->gs && i < c->ng; i++)
 		*nrows += (c->gs[i].flags & SIFT_GS_BLKBOUND) != 0;
+}
+
+bool
+sift_post_has_bmw128(const SiftPostingCursor *c)
+{
+	return c->nbmw > 0;
+}
+
+float4
+sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
+					float4 k1, float4 b, float4 avgdl, float4 w_scale)
+{
+	uint32		blo,
+				bhi;
+	float4		best = 0.0f,
+				k1_1mb = k1 * (1.0f - b),
+				k1_b_inv = avgdl > 0.0f ? (k1 * b / avgdl) : 0.0f;
+
+	if (c->nbmw == 0 || rank_lo >= rank_hi || rank_lo >= c->info.df)
+		return -1.0f;
+	if (rank_hi > c->info.df)
+		rank_hi = c->info.df;
+	blo = rank_lo >> SIFT_BMW128_SHIFT;
+	bhi = (rank_hi - 1) >> SIFT_BMW128_SHIFT;
+	if (bhi >= c->nbmw)
+		bhi = c->nbmw - 1;
+	for (uint32 i = blo; i <= bhi; i++)
+	{
+		SiftBmw128	hdr;
+		float4		tf,
+					denom,
+					s;
+
+		if (c->bmw)
+			hdr = c->bmw[i];
+		else
+			post_read(c->sr, c->stream->bmw + (uint64) i * sizeof(SiftBmw128), sizeof(SiftBmw128), &hdr);
+		tf = (float4) hdr.max_tf;
+		denom = tf + k1_1mb + k1_b_inv * (float4) hdr.min_dl;
+		s = denom > 0.0f ? (w_scale * tf / denom) : w_scale;
+		if (s > best)
+			best = s;
+	}
+	return best > 0.0f ? best * (1.0f + 1e-5f) : 0.0f;
 }
 
 void
@@ -725,7 +789,7 @@ sift_post_check(SiftPostingCursor *c)
 {
 	const SiftTermInfo *info = &c->info;
 	const uint8 *end = c->blob + c->bloblen;
-	const uint32 *base = c->gs ? BLOB_KEYS(c->blob) + 2 * c->ng + 1 : NULL;
+	const uint32 *base = c->gs ? (BLOB_KEYS(c->blob) + ((c->blob[0] >> 4 & SIFT_F_POFF64) ? c->ng : 2 * c->ng + 1)) : NULL;
 	uint32		nib = 0,
 				esc = 0;
 

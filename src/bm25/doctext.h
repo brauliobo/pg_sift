@@ -15,6 +15,8 @@
 #include "bm25/wbuf.h"
 
 #define PACK_TERM	(2 + sizeof(uint32))
+#define PACK_TERM_POS	(2 + sizeof(uint32) + sizeof(uint16))
+#define PACK_FLAG_POS	0x80000000U	/* high bit of packed nterms: term entries include uint16 poslen + pos bytes */
 
 typedef struct DocCursor
 {
@@ -53,9 +55,10 @@ typedef struct DocText
 } DocText;
 
 extern bool sift_doc_next(DocCursor *c);
-extern DocText *sift_doctext_open(Relation index, bool windowed);
+extern DocText *sift_doctext_open(Relation index, bool settle, bool windowed);
 extern void sift_doctext_close(DocText *d);
 extern bool sift_doctext_writers_busy(Relation index);
+extern bool sift_doctext_exists(DocText *d, const ItemPointerData *tid);
 extern void sift_doctext_prime(DocText *d, DocCursor *c);
 extern bool sift_doctext_terms(DocText *d, const ItemPointerData *tid, SiftTermFreq **terms, int *nterms, uint32 *dl, int *len);
 

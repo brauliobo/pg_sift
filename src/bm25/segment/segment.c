@@ -53,7 +53,7 @@ seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool onc
 			h->dictroot_off + (uint64) h->dictroot_n * sizeof(uint64) > size)
 			corrupt(seg, "Sections do not tile the %llu-byte stream.", ULL(size));
 	}
-	seg->dict = sift_dict_open(&seg->sr, h, mcxt);
+	seg->dict = sift_dict_open_fmt(&seg->sr, h, seg->fmt >= SIFT_SEGFMT_F21, mcxt);
 	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS && (entry->flags & SIFT_SEG_DIRTY))
 		sift_dict_track_slots(seg->dict);
 	MemoryContextSwitchTo(old);
@@ -178,6 +178,7 @@ docmap(SiftSegment *seg)
 		uint64		adirlen,
 					fdirlen = 0,
 					extra = sizeof(tail);
+		bool		has_fielddl;
 
 		if (s->len < sizeof(tail))
 			corrupt(seg, "DOCMAP of %llu bytes has no INCLUDE trailer.", ULL(s->len));
@@ -185,8 +186,10 @@ docmap(SiftSegment *seg)
 		memcpy(&dm->recs_end, tail, sizeof(uint64));
 		memcpy(&dm->ncols, tail + 8, sizeof(uint32));
 		dm->azones = (dm->ncols & SIFT_ATTR_ZONES) != 0;
-		dm->ncols &= ~SIFT_ATTR_ZONES;
-		if (seg->fmt >= SIFT_SEGFMT_FIELDDL)
+		has_fielddl = (seg->fmt >= SIFT_SEGFMT_FIELDDL && seg->fmt < SIFT_SEGFMT_F21) ||
+			(seg->fmt >= SIFT_SEGFMT_F21 && (dm->ncols & SIFT_ATTR_HAS_FIELDDL) != 0);
+		dm->ncols &= ~(SIFT_ATTR_ZONES | SIFT_ATTR_HAS_FIELDDL);
+		if (has_fielddl)
 		{
 			dm->ft = MemoryContextAlloc(seg->mcxt, sizeof(SiftFieldDlTrailer));
 			if (s->len < sizeof(tail) + sizeof(SiftFieldDlTrailer))
@@ -493,7 +496,7 @@ sift_seg_block_dl(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 wa
 int
 sift_seg_nfields(SiftSegment *seg)
 {
-	return seg->fmt >= SIFT_SEGFMT_FIELDDL ? (int) docmap(seg)->ft->nfields : 0;
+	return (seg->fmt >= SIFT_SEGFMT_FIELDDL && docmap(seg)->ft != NULL) ? (int) docmap(seg)->ft->nfields : 0;
 }
 
 void

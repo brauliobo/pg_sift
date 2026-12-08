@@ -46,8 +46,8 @@ typedef struct MergeOut
 /* The samples of a run (see run_sample), read through the reader's file: where its terms end, and the sample at index i starts and stops */
 typedef struct RunSample
 {
-	uint64		off;
-	uint64		vol;			/* bytes up to the next sample, or the end of the terms */
+	uint64		off;			/* physical file offset of chunk start (or byte offset when !lz4) */
+	uint64		vol;			/* uncompressed bytes up to the next sample, or the end of the terms */
 	int			len;
 	const char *term;
 } RunSample;
@@ -84,11 +84,7 @@ static inline uint8
 io_byte(RunIO *io)
 {
 	if (io->pos == io->len)
-	{
-		io->len = BufFileRead(io->file, io->buf, io->cap);
-		io->pos = 0;
-		SIFT_INVARIANT(io->len != 0, "sift: unexpected end of a build run");
-	}
+		return io_refill(io);
 	return io->buf[io->pos++];
 }
 

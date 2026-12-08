@@ -208,7 +208,7 @@ init_bounds(BuildState *bs, Relation heap, int nsegments)
 
 /* Allocates the build state; the caller switches to bs->cxt for the scan */
 static BuildState *
-build_begin(Relation index, Size budget)
+build_begin(Relation index, Size budget, bool f21)
 {
 	BuildState *bs = palloc0(sizeof(BuildState));
 	SiftAnalyzerConfig cfg;
@@ -216,6 +216,7 @@ build_begin(Relation index, Size budget)
 
 	sift_analyzer_config_from_index(index, &cfg);
 	bs->index = index;
+	bs->f21 = f21;
 	bs->analyzer_hash = cfg.hash;
 	strlcpy(bs->analyzer_config, cfg.tsconfig, sizeof(bs->analyzer_config));
 	bs->cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift build");
@@ -226,6 +227,7 @@ build_begin(Relation index, Size budget)
 	sift_analyzer_set_positions(bs->an, bs->positions);
 	bs->budget = budget;
 	bs->inv = sift_inv_create(bs->budget, bs->cxt, bs->positions);
+	sift_inv_f21(bs->inv, f21);
 	if (cfg.nfields)
 		sift_inv_fields(bs->inv, cfg.nfields);
 	bs->small_doc = sift_inv_small_doc(bs->inv);
@@ -271,7 +273,7 @@ init_scan(Relation heap, SiftBuildShared *shared, Snapshot snapshot)
 
 /* NULL when no worker could be started: the leader then builds alone */
 static SiftParLeader *
-begin_parallel(Relation heap, Relation index, IndexInfo *info)
+begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21)
 {
 	int			nworkers = info->ii_ParallelWorkers;
 	SiftParLeader *ldr = sift_par_enter(info->ii_Concurrent);
@@ -285,6 +287,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info)
 	shared->common = (SiftParCommon) {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent};
 	shared->nparticipants = nworkers + 1;
 	shared->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+	shared->f21 = f21;
 	ConditionVariableInit(&shared->ranges.cv);
 	SharedFileSetInit(&shared->fileset, ldr->pcxt->seg);
 	SpinLockInit(&shared->mutex);
@@ -344,7 +347,7 @@ add_counts(SiftBuildShared *shared, double reltuples, double indexed)
 
 /* End of the runs from first on that one segment holds together, as end_segment groups them: what their largest terms and dictionaries add up to fits its limits */
 static int
-segment_group_end(SiftRun **runs, int first, int nruns, Size budget)
+segment_group_end(SiftRun **runs, int first, int nruns, Size budget, bool f21)
 {
 	uint64		df = runs[first]->maxdf,
 				blob = runs[first]->maxblob,
@@ -356,7 +359,7 @@ segment_group_end(SiftRun **runs, int first, int nruns, Size budget)
 		df += runs[last]->maxdf;
 		blob += runs[last]->maxblob;
 		dict += runs[last]->dict;
-		if (df > sift_seg_postings(budget) || blob > SIFT_BLOB_MAX || dict > SIFT_DICT_MAX)
+		if (df > sift_seg_postings(budget) || blob > sift_blob_max(f21) || dict > sift_dict_max(f21))
 			break;
 	}
 	return last;
@@ -367,18 +370,18 @@ segment_group_end(SiftRun **runs, int first, int nruns, Size budget)
  * at least one run per group so that runs never cross segment boundaries here.
  */
 static int
-shrink_by_group(SiftRun **runs, int nruns, int target, Size budget, RunHome *home)
+shrink_by_group(SiftRun **runs, int nruns, int target, Size budget, RunHome *home, bool f21)
 {
 	int			ngroups = 0,
 				kept = 0;
 
-	for (int first = 0; first < nruns; first = segment_group_end(runs, first, nruns, budget))
+	for (int first = 0; first < nruns; first = segment_group_end(runs, first, nruns, budget, f21))
 		ngroups++;
 	for (int first = 0, last; first < nruns; first = last)
 	{
 		int			n;
 
-		last = segment_group_end(runs, first, nruns, budget);
+		last = segment_group_end(runs, first, nruns, budget, f21);
 		n = sift_shrink_runs(runs + first, last - first, Max(1, target / ngroups), budget, home);
 		memmove(runs + kept, runs + first, n * sizeof(SiftRun *));
 		kept += n;
@@ -399,7 +402,7 @@ hand_over_runs(BuildState *bs, int nparticipants)
 
 	if (!sift_inv_empty(bs->inv))
 		spill(bs);
-	bs->nruns = shrink_by_group(bs->runs, bs->nruns, target, bs->budget, &bs->home);
+	bs->nruns = shrink_by_group(bs->runs, bs->nruns, target, bs->budget, &bs->home, bs->f21);
 	if (bs->nruns > 0)
 	{
 		manifest = BufFileCreateFileSet(&bs->home.fileset->fs, sift_run_file(bs->home.worker, -1));
@@ -437,7 +440,7 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	shared = w.shared;
 	parts = w.parts;
 	SharedFileSetAttach(&shared->fileset, seg);
-	bs = build_begin(w.index, shared->budget);
+	bs = build_begin(w.index, shared->budget, shared->f21);
 	bs->home = (RunHome) {.fileset = &shared->fileset,.worker = ParallelWorkerNumber};
 	/* a worker's budget is a slice of the maintenance memory: the floor is what its buffers (the inverted buffer, the tuple and the runs) take at their smallest */
 	sift_mem_init_sub(&mt_bm25_build_worker, "bm25_build_worker", bs->cxt, false, Max(shared->budget, BUILD_WORKER_FLOOR));
@@ -496,6 +499,8 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	MemoryContext old;
 	TimestampTz began = GetCurrentTimestamp();
 
+	bool		f21 = sift_format_version >= SIFT_F2_FMT_2_1;
+
 	if (heap->rd_tableam != GetHeapamTableAmRoutine() && !sift_tbl_is_table(heap))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -508,9 +513,9 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 
 		/* the options are refused here: a worker that refuses them first reports the error to the leader with the context of the worker */
 		sift_analyzer_config_from_index(index, &cfg);
-		ldr = begin_parallel(heap, index, info);
+		ldr = begin_parallel(heap, index, info, f21);
 	}
-	bs = build_begin(index, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, ldr ? ((SiftBuildShared *) ldr->shared)->nparticipants : 1, 1));
+	bs = build_begin(index, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, ldr ? ((SiftBuildShared *) ldr->shared)->nparticipants : 1, 1), f21);
 	old = MemoryContextSwitchTo(bs->cxt);
 	SiftMemTracker mt_bm25_build;
 
@@ -527,6 +532,7 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 		bs->home = (RunHome) {.fileset = &bs->shared->fileset,.worker = ldr->pcxt->nworkers_launched};
 	}
 	bs->wt = sift_wt_begin(index, SIFT_WRITE_BULK);
+	sift_store_init_meta(bs->wt, sift_index_options(index), bs->analyzer_hash, bs->analyzer_config);
 	if (heap->rd_rel->reltuples > 0)
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
 	progress_phase(bs, PHASE_SCAN);
@@ -551,7 +557,6 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_par_wait(ldr);
 		sift_par_end(ldr);
 	}
-	sift_store_init_meta(bs->wt, sift_index_options(index), bs->analyzer_hash, bs->analyzer_config);
 	sift_wt_finish(bs->wt);
 	if (bs->nsegs > 0)
 		sift_dir_update(index, &(SiftDirChange) {.fn = publish,.arg = bs,.nadd = bs->nsegs,.extra = InvalidBuffer});
