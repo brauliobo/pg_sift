@@ -330,7 +330,8 @@ build_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan *e
 
 	ext->dead_left_dim = d;
 
-	memset(out->jexpr_dead_pay, -1, sizeof(out->jexpr_dead_pay));
+	out->jexpr_dead_pay = palloc_array(int8, ext->njexpr);
+	memset(out->jexpr_dead_pay, -1, ext->njexpr * sizeof(*out->jexpr_dead_pay));
 	memset(out->resid_dead_pay, -1, sizeof(out->resid_dead_pay));
 	if (d < 0 || mapped_rcol < 0)
 		return;
@@ -366,8 +367,6 @@ build_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan *e
 		const Node *other;
 		const SiftAggCol *col;
 
-		if (s >= SIFT_TWO_MAX_JEXPR)
-			break;
 		if (mapped_elem(x, mapped_rcol, expr, &other, true) == NULL)
 			continue;
 		col = direct_col(x, other);

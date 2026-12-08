@@ -11,7 +11,6 @@
 #include "commands/explain.h"
 #include "lib/stringinfo.h"
 #include "executor/nodeIndexscan.h"
-#include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -319,8 +318,8 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
 	const SiftAggScanSrc *src = &st->sources[0];
 	SiftAggScanArm *arms = palloc(c->narms * sizeof(SiftAggScanArm));
-	bool		alone[SIFT_AGG_FUSE_MAX_ARMS];
-	uint32		keep = 0;
+	bool	   *alone = palloc_array(bool, c->narms);
+	Bitmapset  *keep = NULL;
 
 	for (int i = 0; i < c->narms; i++)
 	{
@@ -331,9 +330,11 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	finish_arms(c, arms);
 	for (int i = 0; i < c->narms; i++)
 		if (!alone[i])
-			keep |= UINT32_C(1) << i;
+			keep = bms_add_member(keep, i);
 	if (sift_agg_fuse_keep(c, keep))
 		c->ran = true;
+	bms_free(keep);
+	pfree(alone);
 }
 
 static void bind_params(SiftAggState *st);
@@ -342,11 +343,11 @@ static void bind_params(SiftAggState *st);
 static void
 agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
-	SiftAggState *alone[SIFT_AGG_FUSE_MAX_ARMS];
+	SiftAggState **alone = palloc_array(SiftAggState *, c->narms);
 	SiftAggScanArm *arms;
 	int			nkeys,
 				nalone = 0;
-	uint32		keep = 0;
+	Bitmapset  *keep = NULL;
 	bool		fused;
 
 	for (int i = 0; i < c->narms; i++)
@@ -356,13 +357,15 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		if (!star_fits_pass(owner) || !sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
 			alone[nalone++] = owner;
 		else
-			keep |= UINT32_C(1) << i;
+			keep = bms_add_member(keep, i);
 	}
 	if (c->narms - nalone == 1)
-		alone[nalone++] = c->arms[pg_rightmost_one_pos32(keep)]->owner;
+		alone[nalone++] = c->arms[bms_singleton_member(keep)]->owner;
 	fused = sift_agg_fuse_keep(c, keep);
+	bms_free(keep);
 	for (int i = 0; i < nalone; i++)
 		run_alone(alone[i], estate);
+	pfree(alone);
 	if (!fused)
 		return;
 	if (st->spec->ext != NULL && st->spec->ext->unnest)

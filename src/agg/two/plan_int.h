@@ -10,7 +10,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
-#include "agg/fuse/fuse.h"
+#include "agg/two/int.h"
 
 typedef struct TwoArm
 {
@@ -20,13 +20,6 @@ typedef struct TwoArm
 	List	   *id;				/* the group expression of the arm that is the unique row id */
 	Path	   *path;			/* the subquery scan of the arm over its Sift Aggregate path, whose tuple is a cell */
 } TwoArm;
-
-typedef enum TwoDimKind
-{
-	TWO_DIM_INNER = 0,
-	TWO_DIM_SPINE_LEFT = 1,
-	TWO_DIM_LEFT = 2
-} TwoDimKind;
 
 /* One outer dimension relation (or combined preserved spine) joined to the arms */
 typedef struct TwoDim
@@ -50,11 +43,12 @@ typedef struct TwoPlan
 	RelOptInfo *rel;			/* the FROM item of the arms */
 	Index		srti;
 	int			ndims;
-	TwoDim		dim[SIFT_STAR_MAX_DIMS];
+	TwoDim	   *dim;
 	List	   *post_quals;		/* the WHERE above LEFT JOINs: tested on each joined row */
 	int			ncols;
 	int			narms;
-	TwoArm		arm[SIFT_AGG_FUSE_MAX_ARMS];
+	int			arm_capacity;
+	TwoArm	   *arm;
 	SiftAggSpec *spec;			/* the outer aggregate: its columns are the inputs */
 	List	   *inputs;			/* the expression of each input over the columns of the FROM item */
 	List	   *scan_tlist;		/* the keys, then the aggregates */
@@ -76,8 +70,8 @@ extern bool sift_two_optional_left_join(const PlannerInfo *sub, Index rti);
 extern List *sift_two_row_id(PlannerInfo *sub);
 /* 1-based output column of arm_idx that is a single non-null unique row id, or 0 (agg/two/disjoint.c) */
 extern int	sift_two_arm_id_attno(const TwoPlan *t, int arm_idx);
-/* Bitmask of arms provably outer-group-disjoint from all other arms; fills *arm_id_attnos (agg/two/disjoint.c) */
-extern uint32 sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos);
+/* Arms provably outer-group-disjoint from all other arms; fills *arm_id_attnos (agg/two/disjoint.c) */
+extern Bitmapset *sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos);
 /* the Vars of e are columns of the FROM item (0), of dim k (k + 1), or -1 if mixed / unknown */
 extern int	sift_two_side(const TwoPlan *t, Node *e);
 /* Rewrite plan references to outer dim Vars into OUTER_VAR / INNER_VAR slots and pack dims private list (agg/two/spine.c) */

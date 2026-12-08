@@ -139,27 +139,25 @@ cell_target(PlannerInfo *root, List *vars)
 static bool
 add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 {
-	TwoArm	   *a = &t->arm[t->narms];
+	TwoArm		a = {.rel = rel,.sub = rel->subroot};
 	const Query *q;
 	Path	   *path;
 
-	if (t->narms == SIFT_AGG_FUSE_MAX_ARMS || rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
+	if (rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
 		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
-	a->rel = rel;
-	a->sub = rel->subroot;
-	q = a->sub->parse;
+	q = a.sub->parse;
 	if (q->groupClause == NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return refused(t, psprintf("arm %d is not a plain aggregate (it has DISTINCT, ORDER BY, LIMIT, windows, grouping sets or no GROUP BY)", t->narms + 1));
-	if ((path = arm_agg_path(a->sub)) == NULL)
+	if ((path = arm_agg_path(a.sub)) == NULL)
 		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
 	t->candidate = true;
-	if ((a->id = sift_two_row_id(a->sub)) == NIL)
+	if ((a.id = sift_two_row_id(a.sub)) == NIL)
 		return refused(t, psprintf("arm %d groups by no unique row id", t->narms + 1));
 	if (t->narms > 0)
 	{
-		const uint8 m = (equal(arm_tables(a->sub, false), arm_tables(t->arm[0].sub, false)) ? 1 : 0) |
-						(equal(arm_tables(a->sub, true), arm_tables(t->arm[0].sub, true)) ? 2 : 0);
+		const uint8 m = (equal(arm_tables(a.sub, false), arm_tables(t->arm[0].sub, false)) ? 1 : 0) |
+						(equal(arm_tables(a.sub, true), arm_tables(t->arm[0].sub, true)) ? 2 : 0);
 
 		if ((t->tables_mode &= m) == 0)
 			return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
@@ -170,12 +168,17 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 
 		if (te == NULL)
 			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
-		a->cols = lappend(a->cols, te->expr);
+		a.cols = lappend(a.cols, te->expr);
 	}
-	a->path = &create_subqueryscan_path(t->root, rel, path, list_length(a->sub->processed_tlist) == t->ncols, NIL, NULL)->path;
-	a->path->pathtarget = cell_target(t->root, vars);
-	a->path->rows = path->rows;
-	t->narms++;
+	a.path = &create_subqueryscan_path(t->root, rel, path, list_length(a.sub->processed_tlist) == t->ncols, NIL, NULL)->path;
+	a.path->pathtarget = cell_target(t->root, vars);
+	a.path->rows = path->rows;
+	if (t->narms == t->arm_capacity)
+	{
+		t->arm_capacity = Max(t->arm_capacity * 2, 1);
+		t->arm = t->arm != NULL ? repalloc_array(t->arm, TwoArm, t->arm_capacity) : palloc_array(TwoArm, t->arm_capacity);
+	}
+	t->arm[t->narms++] = a;
 	return true;
 }
 
@@ -195,12 +198,14 @@ arm_vars(TwoPlan *t)
 }
 
 static bool
-collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, int depth)
+collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, Bitmapset **visited)
 {
 	bool		found = false;
 
-	if (depth > 8)
-		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+	check_stack_depth();
+	if (bms_is_member(parent_rti, *visited))
+		return refused(t, pstrdup("the UNION ALL arms contain a cycle"));
+	*visited = bms_add_member(*visited, parent_rti);
 	foreach_node(AppendRelInfo, ai, t->root->append_rel_list)
 	{
 		const RangeTblEntry *child_rte;
@@ -245,7 +250,7 @@ collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, int depth)
 		}
 		if (child_rte->inh)
 		{
-			if (!collect_arms(t, ai->child_relid, child_vars, depth + 1))
+			if (!collect_arms(t, ai->child_relid, child_vars, visited))
 				return false;
 		}
 		else if (!add_arm(t, child, child_vars))
@@ -258,11 +263,15 @@ static bool
 arms_of(TwoPlan *t)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(t->srti, t->root);
+	Bitmapset  *visited = NULL;
+	bool		found;
 
 	t->ncols = list_length(rte->eref->colnames);
 	if (!rte->inh)
 		return add_arm(t, t->rel, arm_vars(t));
-	return collect_arms(t, t->srti, NIL, 0);
+	found = collect_arms(t, t->srti, NIL, &visited);
+	bms_free(visited);
+	return found;
 }
 
 /* e with each placeholder that no outer join nulls (one the grouping sets mark) as its expression: the node computes it for every cell and the sets null the keys themselves */
@@ -862,12 +871,15 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
 	{
 		List	   *arm_id_attnos = NIL;
-		const uint32 disjoint_mask = sift_two_disjoint_arms(t, &arm_id_attnos);
+		Bitmapset  *disjoint = sift_two_disjoint_arms(t, &arm_id_attnos);
 		const int	single_id = t->narms == 1 ? linitial_int(arm_id_attnos) : 0;
-		List	   *rest = lappend(lappend(list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
-													  makeInteger(single_id)),
-										   makeInteger((int64) disjoint_mask)),
-								   arm_id_attnos);
+		List	   *disjoint_arms = NIL;
+		List	   *rest;
+
+		for (int a = -1; (a = bms_next_member(disjoint, a)) >= 0;)
+			disjoint_arms = lappend_int(disjoint_arms, a);
+		bms_free(disjoint);
+		rest = lappend(list_make5(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t), makeInteger(single_id), disjoint_arms), arm_id_attnos);
 
 		cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
 			groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL,

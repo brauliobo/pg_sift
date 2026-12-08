@@ -372,10 +372,9 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 	int			mapped_rcol = -1;
 	uint64		raw_elem_keys = 0;
 	uint32		shifted_derive_mask = 0;
-	uint32		shifted_jexpr_mask = 0;
 	uint32		ext_derive_mask = 0;
-	uint32		ext_jexpr_mask = 0;
-	uint32		elem_jexpr_mask = 0;
+	Bitmapset  *jexpr_keys = NULL;
+	Bitmapset  *covered_jexprs = NULL;
 
 	if ((!allow_ext && inner->nfilters != 0) || inner->nbins > (allow_month ? 1 : 0) || inner->nfuncs != 0 ||
 		(!allow_ext && inner->nderive != 0) || inner->nderive > 32 || inner->nsets != 0 ||
@@ -432,12 +431,12 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 			Interval	const_iv = {0};
 			SiftMonthUnit munit = SIFT_MUNIT_MONTH;
 
-			if (k->slot < 0 || k->slot >= 32 || k->slot >= list_length(x->jexpr))
+			if (k->slot < 0 || k->slot >= list_length(x->jexpr))
 				return false;
 			if (allow_month && nmonth == 0 && k->scale == 0 && k->typid == DATEOID &&
 				sift_agg_month_expr_jexpr(inner, k->slot, rdim, false, &munit, &date_rcol, &iv_pay, &const_iv))
 			{
-				shifted_jexpr_mask |= UINT32_C(1) << k->slot;
+				covered_jexprs = bms_add_member(covered_jexprs, k->slot);
 				nmonth++;
 				set_ext_month(ext, true, munit, x->rcol[date_rcol], date_rcol, iv_pay, const_iv);
 				continue;
@@ -448,12 +447,13 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 					return false;
 				*elem_dims |= UINT64CONST(1) << elem_slot;
 				ext->jexpr_elem_slot[k->slot] = (int8) elem_slot;
-				elem_jexpr_mask |= UINT32_C(1) << k->slot;
+				covered_jexprs = bms_add_member(covered_jexprs, k->slot);
 				continue;
 			}
 			if (sift_agg_cells_jexpr_inputs_ok(inner, (const Expr *) list_nth(x->jexpr, k->slot), lookup_dims, &key_lookup_dims))
 			{
-				ext_jexpr_mask |= UINT32_C(1) << k->slot;
+				jexpr_keys = bms_add_member(jexpr_keys, k->slot);
+				covered_jexprs = bms_add_member(covered_jexprs, k->slot);
 				continue;
 			}
 			return false;
@@ -491,9 +491,24 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 	for (int d = 0; d < inner->nderive; d++)
 		if (!(((shifted_derive_mask | ext_derive_mask) >> d) & 1))
 			return false;
-	if (list_length(x->jexpr) > SIFT_TWO_MAX_JEXPR ||
-		(uint32) list_length(x->jexpr) != (uint32) pg_popcount32(shifted_jexpr_mask | ext_jexpr_mask | elem_jexpr_mask))
+	/* An outer COUNT can use the non-null result of an inner COUNT without evaluating its argument. */
+	for (int j = 0; j < inner->naggs && bms_num_members(covered_jexprs) < list_length(x->jexpr); j++)
+	{
+		const SiftAggCall *a = &inner->agg[j];
+		const SiftAggCol *c = &a->arg;
+
+		if (a->kind == SAGG_COUNT && a->fclause == 0 && a->nxcols == 0 && c->derive == 0 &&
+			c->src == SAGG_SRC_DIM && c->dim == SIFT_AGG_JOINED_DIM && !bms_is_member(c->slot, covered_jexprs))
+		{
+			Node	   *e = list_nth(x->jexpr, c->slot);
+
+			if (agg_node_alone(e) && !agg_node_may_raise(e))
+				covered_jexprs = bms_add_member(covered_jexprs, c->slot);
+		}
+	}
+	if (list_length(x->jexpr) != bms_num_members(covered_jexprs))
 		return false;
+	bms_free(covered_jexprs);
 	if (!allow_ext ? sift_agg_cells_may_raise(inner) : two_inner_raises(inner, shifted_derive_mask | ext_derive_mask))
 		return false;
 	if (!allow_ext && *elem_dims == 0)
@@ -513,7 +528,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 		ext->lookup_dims = lookup_dims;
 		sift_agg_two_classify_mapping_dim(ext, key_lookup_dims);
 		ext->mapped_raw_leaf = mapped_rcol >= 0 ? x->rcol[mapped_rcol].jleaf - 1 : -1;
-		ext->jexpr_mask = ext_jexpr_mask;
+		ext->jexpr_keys = jexpr_keys;
 		ext->derive_mask = ext_derive_mask;
 	}
 	return (!allow_month || inner->nbins == 0 || nmonth == 1);
@@ -782,7 +797,7 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		return (*key_ecol_out = slot, cov->elem |= UINT64CONST(1) << slot), true;
 	}
 	if (allow_ext && ext != NULL && !has_bin && ik->derive == 0 && ik->src == SAGG_SRC_DIM &&
-		ik->dim == SIFT_AGG_JOINED_DIM && ((ext->jexpr_mask >> ik->slot) & 1))
+		ik->dim == SIFT_AGG_JOINED_DIM && bms_is_member(ik->slot, ext->jexpr_keys))
 	{
 		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_JEXPR,.idx = ik->slot,.attno = (AttrNumber) sub_attno};
 		*key_ecol_out = -1;
@@ -846,7 +861,9 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 	if (ext_out != NULL)
 	{
 		*ext_out = (SiftTwoExtPlan) {.base = {.month_key_idx = -1},.magic = SIFT_TWO_EXT_MAGIC,.month_date_rcol = -1,.month_iv_pay = -1,.filter_ecol = -1,.mapping_entity_dim = -1,.dead_left_dim = -1,.mapped_raw_leaf = -1,.pair_disjoint_ecol = -1,.outer_inputs = outer_inputs,.spine_cell_keys = spine_cell_keys};
-		memset(ext_out->jexpr_elem_slot, -1, sizeof(ext_out->jexpr_elem_slot));
+		ext_out->njexpr = inner->ext != NULL ? list_length(inner->ext->jexpr) : 0;
+		ext_out->jexpr_elem_slot = palloc_array(int8, ext_out->njexpr);
+		memset(ext_out->jexpr_elem_slot, -1, ext_out->njexpr * sizeof(*ext_out->jexpr_elem_slot));
 	}
 	else
 		*base_out = (SiftTwoCellsPlan) {.month_key_idx = -1};
@@ -873,7 +890,7 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 								 (allow_ext && ext_out != NULL && ext_out->has_month && ext_out->month_shifted &&
 								  ((inner->key[i].derive > 0 && ((ext_out->derive_mask >> (inner->key[i].derive - 1)) & 1) == 0) ||
 								   (inner->key[i].src == SAGG_SRC_DIM && inner->key[i].dim == SIFT_AGG_JOINED_DIM &&
-									((ext_out->jexpr_mask >> inner->key[i].slot) & 1) == 0)))))
+									!bms_is_member(inner->key[i].slot, ext_out->jexpr_keys))))))
 			inner_cov.month = true;
 	for (int i = 0; i < outer->nkeys; i++)
 	{

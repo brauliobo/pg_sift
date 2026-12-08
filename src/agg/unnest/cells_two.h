@@ -14,7 +14,6 @@
 struct TwoHash;
 
 #define SIFT_TWO_EXT_MAGIC UINT32_C(0x54574F32)
-#define SIFT_TWO_MAX_JEXPR 32
 
 struct SiftAggGroup;
 struct SiftAggPgExpr;
@@ -64,7 +63,7 @@ typedef struct SiftTwoDeadLookup
 	uint32		key_mask;
 	uint64		raw_elem_cols;
 	int8		resid_dead_pay[SIFT_AGG_XELEM_COLS];
-	int8		jexpr_dead_pay[SIFT_TWO_MAX_JEXPR];
+	int8	   *jexpr_dead_pay;
 	const List *dim_states;
 	SiftTwoDeadLookupPlan plan;
 } SiftTwoDeadLookup;
@@ -94,7 +93,7 @@ typedef struct SiftTwoExtPlan
 	uint32		lookup_group_pay[SIFT_STAR_MAX_DIMS];
 	uint32		lookup_common_pay[SIFT_STAR_MAX_DIMS];
 	bool		bail_no_cube;
-	uint32		jexpr_mask;
+	Bitmapset  *jexpr_keys;
 	uint32		derive_mask;
 	struct TwoHash *spine_hash;
 	TupleDesc	arm_desc;
@@ -106,7 +105,8 @@ typedef struct SiftTwoExtPlan
 	SiftTwoDeadLookup dead_lookup;
 	int			mapped_raw_leaf;	/* raw schema leaf for jsonb_exists(doc, 'mapped') (-1: none) */
 	uint64		mapped_notnull_elem_mask;	/* elem cols tested IS NOT NULL in x->resid via mapped guard */
-	int8		jexpr_elem_slot[SIFT_TWO_MAX_JEXPR];	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
+	int			njexpr;
+	int8	   *jexpr_elem_slot;	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
 	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
 	struct TwoGranSet *pair_ok_grans;	/* granules accepted by Arm 0 */
 	struct TwoGranSet *pair_check_grans;	/* granules Arm 1 must also restrict to */
@@ -135,8 +135,8 @@ extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpe
 											  uint64 rewrite_mask);
 extern void sift_two_id_map_apply(const struct TwoIdMap *m, Datum *vals, bool *isnull);
 extern bool sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
-										const int *dim_kind, int narms, uint32 disjoint_mask,
-										uint32 eligible_mask, const SiftTwoExtPlan *plans,
+										const int *dim_kind, const Bitmapset *non_disjoint,
+										const Bitmapset *eligible, const SiftTwoExtPlan *plans,
 										int *a0_out, int *a1_out, int *sub_ecol_out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_TWO_H */

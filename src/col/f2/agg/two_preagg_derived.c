@@ -154,7 +154,7 @@ output_for_pay(const SiftTwoExtPlan *ext, const SiftDerivedListHdr *h, int pay)
 static int
 output_for_col(const SiftTwoExtPlan *ext, const SiftDerivedListHdr *h, int col)
 {
-	for (int j = 0; j < SIFT_TWO_MAX_JEXPR; j++)
+	for (int j = 0; j < ext->njexpr; j++)
 		if (ext->jexpr_elem_slot[j] == col)
 			return output_for_pay(ext, h, ext->dead_lookup.jexpr_dead_pay[j]);
 	return output_for_pay(ext, h, ext->dead_lookup.resid_dead_pay[col]);
@@ -166,7 +166,7 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 	const SiftTwoExtPlan *ext = ctx->ext;
 	const SiftAggXElem *e = &ctx->u->x->elem;
 
-	for (int j = 0; j < SIFT_TWO_MAX_JEXPR; j++)
+	for (int j = 0; j < ext->njexpr; j++)
 		if (ext->jexpr_elem_slot[j] >= 0)
 		{
 			const int col = ext->jexpr_elem_slot[j];

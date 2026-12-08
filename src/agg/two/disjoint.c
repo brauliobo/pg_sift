@@ -11,7 +11,6 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
-#include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -333,17 +332,11 @@ consts_differ(const Const *a, const Const *b, Oid collid)
 }
 
 static bool
-spine_join_keys_in_common(const TwoPlan *t, uint32 common_mask)
+spine_join_keys_in_common(const TwoPlan *t, const TwoDim *d, uint32 common_mask)
 {
-	const TwoDim *d;
-	bool		ok = true;
-
-	if (t->ndims != 1 || t->dim[0].kind != TWO_DIM_SPINE_LEFT ||
-		t->dim[0].match_quals != NIL || t->post_quals != NIL ||
-		t->dim[0].spine_keys == NIL)
-		return ok = false;
-	d = &t->dim[0];
-	for (int s = 0; ok && s < list_length(d->spine_keys); s++)
+	if (d->match_quals != NIL || t->post_quals != NIL || d->spine_keys == NIL)
+		return false;
+	for (int s = 0; s < list_length(d->spine_keys); s++)
 	{
 		const Node *sk = (const Node *) list_nth(d->spine_keys, s);
 		const Oid	sk_type = getBaseType(exprType(sk));
@@ -357,10 +350,7 @@ spine_join_keys_in_common(const TwoPlan *t, uint32 common_mask)
 			!get_compatible_hash_operators(op, NULL, &rhs_eq) ||
 			rhs_eq != lookup_type_cache(sk_type, TYPECACHE_EQ_OPR)->eq_opr ||
 			(OidIsValid(sk_coll) && !get_collation_isdeterministic(sk_coll)))
-		{
-			ok = false;
-			break;
-		}
+			return false;
 		sk_norm = strip_nulling_mutator((Node *) sk, NULL);
 		for (int k = 0; k < t->spec->nkeys; k++)
 		{
@@ -383,9 +373,10 @@ spine_join_keys_in_common(const TwoPlan *t, uint32 common_mask)
 				break;
 			}
 		}
-		ok = found;
+		if (!found)
+			return false;
 	}
-	return ok;
+	return true;
 }
 
 static bool
@@ -458,18 +449,19 @@ sift_two_arm_id_attno(const TwoPlan *t, int arm_idx)
 	return 0;
 }
 
-uint32
+Bitmapset *
 sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 {
 	uint32		common_mask;
-	uint32		disjoint_mask = 0;
+	Bitmapset  *disjoint = NULL;
 	bool		has_spine_left = false;
+	bool		allow_null_disjoint = true;
 
 	*arm_id_attnos = NIL;
 	for (int a = 0; a < t->narms; a++)
 		*arm_id_attnos = lappend_int(*arm_id_attnos, sift_two_arm_id_attno(t, a));
 	if (t->narms <= 1 || t->spec->nkeys == 0)
-		return 0;
+		return NULL;
 	if (t->spec->nsets == 0)
 		common_mask = t->spec->nkeys == 32 ? ~UINT32_C(0) : (UINT32_C(1) << t->spec->nkeys) - 1;
 	else
@@ -479,38 +471,33 @@ sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 			common_mask &= t->spec->set_mask[s];
 	}
 	if (common_mask == 0)
-		return 0;
+		return NULL;
 	for (int d = 0; d < t->ndims; d++)
-		has_spine_left |= (t->dim[d].kind == TWO_DIM_SPINE_LEFT);
-	{
-		const bool	allow_null_disjoint = !has_spine_left || spine_join_keys_in_common(t, common_mask);
-
-		for (int k = 0; k < t->spec->nkeys; k++)
+		if (t->dim[d].kind == TWO_DIM_SPINE_LEFT)
 		{
-			const SiftAggCol *ok = &t->spec->key[k];
-			const Node *ke;
-			const Var  *kv;
-
-			if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
-				continue;
-			ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
-			if (ke == NULL || !IsA(ke, Var))
-				continue;
-			kv = (const Var *) ke;
-			if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols)
-				continue;
-			if (has_spine_left ? bms_num_members(kv->varnullingrels) > 1 : !bms_is_empty(kv->varnullingrels))
-				continue;
-			for (int a = 0; a < t->narms; a++)
-			{
-				if (((disjoint_mask >> a) & 1))
-					continue;
-				if (arm_disjoint_via_key(t, a, kv->varattno, ok->collid, allow_null_disjoint))
-					disjoint_mask |= UINT32_C(1) << a;
-			}
+			has_spine_left = true;
+			allow_null_disjoint &= spine_join_keys_in_common(t, &t->dim[d], common_mask);
 		}
+	for (int k = 0; k < t->spec->nkeys; k++)
+	{
+		const SiftAggCol *ok = &t->spec->key[k];
+		const Node *ke;
+		const Var  *kv;
+
+		if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
+			continue;
+		ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
+		if (ke == NULL || !IsA(ke, Var))
+			continue;
+		kv = (const Var *) ke;
+		if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols ||
+			bms_num_members(kv->varnullingrels) > (has_spine_left ? 1 : 0))
+			continue;
+		for (int a = 0; a < t->narms; a++)
+			if (!bms_is_member(a, disjoint) && arm_disjoint_via_key(t, a, kv->varattno, ok->collid, allow_null_disjoint))
+				disjoint = bms_add_member(disjoint, a);
 	}
-	return disjoint_mask;
+	return disjoint;
 }
 
 typedef struct TwoIdEnt
@@ -688,20 +675,18 @@ exec_spine_keys_in_common(const SiftAggSpec *spec, List *inputs, List *dims, int
 
 bool
 sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
-							const int *dim_kind, int narms, uint32 disjoint_mask,
-							uint32 eligible_mask, const SiftTwoExtPlan *plans,
+							const int *dim_kind, const Bitmapset *non_disjoint,
+							const Bitmapset *eligible, const SiftTwoExtPlan *plans,
 							int *a0_out, int *a1_out, int *sub_ecol_out)
 {
-	const uint32 all_mask = narms == 32 ? ~UINT32_C(0) : (UINT32_C(1) << narms) - 1;
-	const uint32 non_disj = all_mask & ~disjoint_mask;
 	int			x0,
 				x1;
 	uint32		common_mask;
 
-	if (pg_popcount32(non_disj) != 2 || (eligible_mask & non_disj) != non_disj || spec->nkeys == 0)
+	if (bms_num_members(non_disjoint) != 2 || !bms_is_subset(non_disjoint, eligible) || spec->nkeys == 0)
 		return false;
-	x0 = pg_rightmost_one_pos32(non_disj);
-	x1 = pg_rightmost_one_pos32(non_disj & ~(UINT32_C(1) << x0));
+	x0 = bms_next_member(non_disjoint, -1);
+	x1 = bms_next_member(non_disjoint, x0);
 	if (spec->nsets > 1 && (plans[x0].base.rewrite_dist_id != 0 || plans[x1].base.rewrite_dist_id != 0))
 		return false;
 	if (spec->nsets == 0)

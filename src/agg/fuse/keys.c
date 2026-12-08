@@ -403,13 +403,13 @@ sift_agg_fuse_gates_fit(const SiftAggFuseCohort *c)
 }
 
 static List *
-source_common(const List *const *arm_quals, int narms)
+source_common(const SiftAggScanArm *arms, int narms)
 {
-	const SiftAggQualSet *qsets[SIFT_AGG_FUSE_MAX_ARMS];
+	const SiftAggQualSet **qsets = palloc_array(const SiftAggQualSet *, narms);
 	List	   *common = NIL;
 
 	for (int i = 0; i < narms; i++)
-		qsets[i] = qual_set(arm_quals[i]);
+		qsets[i] = qual_set(arms[i].spec->indexqual);
 	for (int e = 0; e < qsets[0]->n; e++)
 	{
 		bool		all = true;
@@ -419,6 +419,7 @@ source_common(const List *const *arm_quals, int narms)
 		if (all)
 			common = lappend(common, (void *) qsets[0]->ent[e].q);
 	}
+	pfree(qsets);
 	return common;
 }
 
@@ -489,7 +490,6 @@ fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const
 ScanKey
 sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const SiftAggScanSrc *src, bool is_part, int *nkeys)
 {
-	const List *arm_quals[SIFT_AGG_FUSE_MAX_ARMS];
 	List	   *common = NIL,
 			   *quals = NIL;
 	ScanKey		keys;
@@ -499,11 +499,7 @@ sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *p
 		if (!is_part)
 			quals = sift_agg_fuse_union_quals(c, src->index != NULL ? src->index : src->heap, src->index == NULL, &common);
 		else
-		{
-			for (int i = 0; i < c->narms; i++)
-				arm_quals[i] = arms[i].spec->indexqual;
-			quals = common = source_common(arm_quals, c->narms);
-		}
+			quals = common = source_common(arms, c->narms);
 	}
 	keys = fuse_pass_keys(ps, cx, src, src->spec, c->same_keys, quals, nkeys);
 	for (int i = 0; i < c->narms; i++)
@@ -514,7 +510,7 @@ sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *p
 
 		arms[i].gate = NULL;
 		if (!c->same_keys && (!is_part ? fuse_gate(cx, c->arms[i], common, sp, &pass_spec, &gate)
-									   : source_gate(cx, arm_quals[i], common, sp, &pass_spec, &gate)))
+									   : source_gate(cx, sp->indexqual, common, sp, &pass_spec, &gate)))
 		{
 			arms[i].spec = pass_spec;
 			arms[i].gate = gate;

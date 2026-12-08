@@ -46,7 +46,6 @@ static planner_hook_type prev_planner_hook;
 
 /*
  * the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level.
- * Single-level fanout allows up to SIFT_AGG_FUSE_MAX_ARMS (32) sibling readers; nested chains remain capped at CTE_MAX_NESTED_COPIES (8) to prevent exponential expansion.
  */
 #define CTE_MAX_NESTED_COPIES	8
 

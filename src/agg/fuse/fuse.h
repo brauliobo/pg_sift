@@ -23,8 +23,6 @@
 struct SiftAggSpec;
 struct SiftAggQualSet;
 
-#define SIFT_AGG_FUSE_MAX_ARMS	32
-
 struct SiftAggFuseCohort;
 
 typedef struct SiftAggFuseArm
@@ -59,7 +57,6 @@ typedef struct SiftAggFuseArm
 typedef struct SiftAggFuseCohort
 {
 	int			narms;
-	SiftAggFuseArm *arms[SIFT_AGG_FUSE_MAX_ARMS];	/* the leader first */
 	bool		same_keys;		/* every arm has the scan keys of the leader */
 	SiftScanSpans union_keys;
 	SiftF2TimeWin union_time;
@@ -67,6 +64,7 @@ typedef struct SiftAggFuseCohort
 	uint64		granules_pruned;
 	uint64		rows_shared_vetted;
 	bool		ran;
+	SiftAggFuseArm *arms[FLEXIBLE_ARRAY_MEMBER];	/* the leader first */
 } SiftAggFuseCohort;
 
 typedef struct SiftAggFuseReg
@@ -113,7 +111,7 @@ extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
 extern SiftAggFuseCohort *sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only);
 
 /* Keep the arms of a candidate cohort that share the pass. A cohort with fewer than two arms is discarded. */
-extern bool sift_agg_fuse_keep(SiftAggFuseCohort *c, uint32 keep);
+extern bool sift_agg_fuse_keep(SiftAggFuseCohort *c, const Bitmapset *keep);
 
 /* Exclude an unstarted arm from fusion. */
 extern void sift_agg_fuse_detach(SiftAggFuseArm *arm);

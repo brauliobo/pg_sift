@@ -9,7 +9,6 @@
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
-#include "port/pg_bitutils.h"
 #include "utils/hsearch.h"
 
 #include "agg/engine.h"
@@ -303,7 +302,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 		arm->started = true;
 		return NULL;
 	}
-	c = MemoryContextAllocZero(estate->es_query_cxt, sizeof(SiftAggFuseCohort));
+	c = MemoryContextAllocZero(estate->es_query_cxt, offsetof(SiftAggFuseCohort, arms) + list_length(r->arms) * sizeof(*c->arms));
 	c->arms[c->narms++] = arm;
 	c->same_keys = true;
 	c->union_keys = arm->key_set;
@@ -314,8 +313,6 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 		SiftF2TimeWin time;
 		const bool	different = b->scan_sig != arm->scan_sig;
 
-		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
-			break;
 		if (!may_join(arm, b, cursor_exec))
 			continue;
 		if (different && !arm->unnest &&
@@ -342,6 +339,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 		pfree(c);
 		return NULL;
 	}
+	c = repalloc(c, offsetof(SiftAggFuseCohort, arms) + c->narms * sizeof(*c->arms));
 	for (int i = 0; i < c->narms; i++)
 	{
 		c->arms[i]->started = true;
@@ -351,15 +349,15 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 }
 
 bool
-sift_agg_fuse_keep(SiftAggFuseCohort *c, uint32 keep)
+sift_agg_fuse_keep(SiftAggFuseCohort *c, const Bitmapset *keep)
 {
 	int			n = 0;
 
 	Assert(!c->ran);
-	if (pg_popcount32(keep) < 2)
-		keep = 0;
+	if (bms_membership(keep) != BMS_MULTIPLE)
+		keep = NULL;
 	for (int i = 0; i < c->narms; i++)
-		if ((keep >> i) & 1)
+		if (bms_is_member(i, keep))
 			c->arms[n++] = c->arms[i];
 		else
 		{

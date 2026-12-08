@@ -7,6 +7,7 @@
 
 #include "access/transam.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -149,7 +150,7 @@ strip_proj(const Path *p)
 }
 
 static bool
-decompose_join(const TwoPlan *t, const Path *p, JoinStep *steps, int *nsteps, int depth)
+decompose_join(const TwoPlan *t, const Path *p, List **steps)
 {
 	const JoinPath *jp;
 	bool		in_outer,
@@ -157,11 +158,13 @@ decompose_join(const TwoPlan *t, const Path *p, JoinStep *steps, int *nsteps, in
 	const Path *arms_child,
 			   *dim_child;
 	TwoDimKind	kind;
+	JoinStep   *step;
 
+	check_stack_depth();
 	p = strip_proj(p);
 	if (p->parent == t->rel)
 		return true;
-	if (!(IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) || *nsteps >= SIFT_STAR_MAX_DIMS)
+	if (!(IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)))
 		return false;
 	jp = (const JoinPath *) p;
 	in_outer = bms_is_subset(t->rel->relids, jp->outerjoinpath->parent->relids);
@@ -174,15 +177,15 @@ decompose_join(const TwoPlan *t, const Path *p, JoinStep *steps, int *nsteps, in
 		kind = TWO_DIM_INNER;
 	else if ((jp->jointype == JOIN_LEFT && in_outer) || (jp->jointype == JOIN_RIGHT && in_inner))
 		kind = TWO_DIM_LEFT;
-	else if (depth == 0 && strip_proj(arms_child)->parent == t->rel &&
+	else if (strip_proj(arms_child)->parent == t->rel &&
 			 ((jp->jointype == JOIN_LEFT && in_inner) || (jp->jointype == JOIN_RIGHT && in_outer)))
 		kind = TWO_DIM_SPINE_LEFT;
 	else
 		return false;
-	if (!decompose_join(t, arms_child, steps, nsteps, depth + 1))
-		return false;
-	steps[(*nsteps)++] = (JoinStep) {.jp = jp,.dim = dim_child->parent,.kind = kind};
-	return true;
+	step = palloc(sizeof(*step));
+	*step = (JoinStep) {.jp = jp,.dim = dim_child->parent,.kind = kind};
+	*steps = lcons(step, *steps);
+	return decompose_join(t, arms_child, steps);
 }
 
 static bool
@@ -211,27 +214,29 @@ dim_join(TwoPlan *t, int dim_idx, const JoinPath *jp)
 static bool
 try_join_path(TwoPlan *t, const Path *p)
 {
-	JoinStep	steps[SIFT_STAR_MAX_DIMS];
-	int			nsteps = 0;
+	List	   *steps = NIL;
+	int			attrs = 0;
 	double		total_bytes = 0;
 
-	if (!decompose_join(t, p, steps, &nsteps, 0) || nsteps == 0)
+	if (!decompose_join(t, p, &steps) || steps == NIL)
 		return false;
-	t->ndims = nsteps;
+	t->ndims = list_length(steps);
+	t->dim = palloc0_array(TwoDim, t->ndims);
 	t->post_quals = NIL;
-	for (int d = 0; d < nsteps; d++)
+	foreach_ptr(JoinStep, step, steps)
 	{
+		const int	d = foreach_current_index(step);
 		TwoDim	   *dim = &t->dim[d];
 
-		memset(dim, 0, sizeof(*dim));
-		dim->rel = steps[d].dim;
+		dim->rel = step->dim;
 		dim->rels = sift_agg_plan_base_relids(t->root, dim->rel);
 		dim->path = dim->rel->cheapest_total_path;
-		dim->kind = steps[d].kind;
+		dim->kind = step->kind;
 		if (dim->path == NULL || dim->path->param_info != NULL || dim->rel->lateral_relids != NULL)
 			return false;
+		attrs += list_length(dim->path->pathtarget->exprs);
 		total_bytes += dim->path->rows * (dim->path->pathtarget->width + 64);
-		if (total_bytes > (double) sift_hash_budget() || !dim_join(t, d, steps[d].jp))
+		if (attrs > PG_INT16_MAX || total_bytes > (double) sift_hash_budget() || !dim_join(t, d, step->jp))
 			return false;
 	}
 	return true;
@@ -390,7 +395,7 @@ sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs)
 {
 	List	   *raw_list;
 	Node	   *post;
-	DimSlotMap	map[SIFT_STAR_MAX_DIMS] = {0};
+	DimSlotMap *map;
 	int			ndims,
 				offset = 0;
 	List	   *packed = NIL;
@@ -401,6 +406,7 @@ sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs)
 	raw_list = linitial(dims_raw);
 	post = lsecond(dims_raw);
 	ndims = list_length(raw_list);
+	map = palloc_array(DimSlotMap, ndims);
 	for (int d = 0; d < ndims; d++)
 	{
 		List	   *entry = list_nth(raw_list, d);
