@@ -13,6 +13,7 @@ Manifests (no PostgreSQL, no build):
     so the test reads the plan through regexp_replace(..., 'SubPlan ([a-z]+_)?\\d+', 'SubPlan', 'g') (InitPlan alike), or an alternate NAME_N.out holds the other spelling;
   - a `# tap: pooled` shell test (test/t) that runs CREATE DATABASE pins no sift. setting in node_init: the pool sets it on the database of the node alone, never on the ones the test creates.
   - a `# tap: pooled` shell test connects through $(node_sock NAME), never $(dir NAME)/sock: a pooled node is a database of the cluster of the lane, its directory holds no socket.
+  - a `# tap: pooled` shell test neither reads cluster-wide row-lock counts nor changes server configuration with ALTER SYSTEM.
   - a test/t compare never calls a SQL function after set_config in the same call: the function runs the plan it cached under the settings before (EXECUTE the query text).
 High-level harnesses (test/{corpus,col,plan,fuzz,matrix}/, scripts/{corpus,coldiff,plangate,coverage,fast-gate}.sh) run on Format 1, Format 2.0 and the release library:
   - match aggregate providers by their names as a family, matching each JSON provider value individually.
@@ -97,6 +98,8 @@ def check_weights(root):
 
 POOLED_PIN = re.compile(r'node_init \S+ \d+ "([^"]*)"')
 POOLED_SOCK = re.compile(r'\$\(dir [^)]+\)/sock')
+POOLED_ROWLOCK_STATS = re.compile(r'\bsift\._test_rowlock_stats\s*\(', re.I)
+POOLED_ALTER_SYSTEM = re.compile(r'\bALTER\s+SYSTEM\s+(?:SET|RESET)\b', re.I)
 
 
 def tap_scripts(root, suffixes=('.sh',)):
@@ -118,6 +121,10 @@ def check_pooled_taps(root):
             continue
         errs += [f"{rel}:{line_of(text, m)}: a pooled node has no socket in its directory (it is a database of the cluster of the lane): connect through $(node_sock NAME)"
                  for m in POOLED_SOCK.finditer(text)]
+        errs += [f"{rel}:{line_of(text, m)}: row-lock counts are cluster-wide: drop `# tap: pooled` to isolate the counts and transaction horizon"
+                 for m in POOLED_ROWLOCK_STATS.finditer(text)]
+        errs += [f"{rel}:{line_of(text, m)}: ALTER SYSTEM changes the entire cluster: drop `# tap: pooled` to isolate its configuration"
+                 for m in POOLED_ALTER_SYSTEM.finditer(text)]
         for m in POOLED_PIN.finditer(text):
             if 'CREATE DATABASE' in text and re.search(r'^sift\.[a-z0-9_]+ = ', m.group(1), re.M):
                 errs.append(f"{rel}:{line_of(text, m)}: a pooled node pins a sift. setting and the test runs CREATE DATABASE, where the pool never sets it: "
@@ -282,6 +289,12 @@ def selftest():
          ['test/t/x.sh:3: a pooled node has no socket in its directory']),
         ('a pooled test that connects through node_sock is fine', {'test/t/x.sh': '#!/bin/bash\n# tap: pooled\npsql -h "$(node_sock rd)" -p "$(port rd)"\n'}, False, {}, []),
         ('a server of its own may use the socket of its directory', {'test/t/x.sh': '#!/bin/bash\npsql -h "$(dir rd)/sock"\n'}, False, {}, []),
+        ('a pooled test reads cluster-wide row-lock statistics',
+         {'test/t/x.sh': '#!/bin/bash\n# tap: pooled\nq "SELECT chunks FROM sift._test_rowlock_stats()"\n'}, False, {},
+         ['test/t/x.sh:3: row-lock counts are cluster-wide']),
+        ('a pooled test changes server configuration',
+         {'test/t/x.sh': '#!/bin/bash\n# tap: pooled\nq "ALTER SYSTEM SET sift.async_maintenance = off"\n'}, False, {},
+         ['test/t/x.sh:3: ALTER SYSTEM changes the entire cluster']),
         ('a compare that calls a SQL function after set_config',
          {'test/t/x.sh': "#!/bin/bash\nq \"BEGIN\n PERFORM set_config('sift.enable_agg', 'off', true); n := answers(); END\"\n"}, False, {},
          ['test/t/x.sh:3: a SQL function called after set_config runs the plan it cached']),

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # Online SIFT_MK_TRACK_SEAL respects active writer/snapshot horizon before sealing DELETES_HEARD,
 # seals automatically without manual VACUUM once older snapshots clear, and reports dirty_granules.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }

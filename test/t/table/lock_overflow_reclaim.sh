@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The chunks of the row lock stripes of a sift_table (sift._test_rowlock_stats: chunks counts every chunk the area gave and got no back) outlive no transaction that needs them:
 #   1 the committed updates a chunked stripe keeps for an open snapshot go when that snapshot ends, though the transaction that holds it touched no row of the stripes
