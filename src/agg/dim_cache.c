@@ -6,6 +6,7 @@
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/detoast.h"
+#include "access/transam.h"
 #include "access/tupdesc.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
@@ -55,6 +56,7 @@ typedef struct DimEnt
 	SiftStarDim *dim;
 	HTAB	   *probes;
 	uint64		expr_epoch;
+	uint64		type_epoch;
 	MemoryContext cx;			/* the table: the arrays of dim, this entry */
 	uint64		used;
 	int			pins;
@@ -72,6 +74,7 @@ struct SiftDimTry
 	RelFileLocator index_loc;
 	SiftConnStamp stamp;
 	char	   *key;
+	bool		type_sensitive;
 };
 
 typedef struct DimPin
@@ -83,6 +86,7 @@ typedef struct DimPin
 static MemoryContext cache_cx;
 static List *entries;
 static uint64 keyed_expr_epoch;
+static uint64 dim_type_epoch;
 
 static void
 ent_drop(DimEnt *e)
@@ -133,6 +137,18 @@ static void
 keyed_expr_inval(Datum arg, int cacheid, uint32 hash)
 {
 	keyed_expr_epoch++;
+}
+
+static void
+dim_type_inval(Datum arg, int cacheid, uint32 hash)
+{
+	dim_type_epoch++;
+}
+
+static bool
+expr_changed(const DimEnt *e, const SiftDimTry *t)
+{
+	return e->expr_epoch != keyed_expr_epoch || (t->type_sensitive && e->type_epoch != dim_type_epoch);
 }
 
 /* the table and the index of the try are those of the entry, with the storage and the columns they had when it was kept */
@@ -286,20 +302,58 @@ renumber_varno(Node *n, const Index *scanrelid)
 	return expression_tree_mutator(n, renumber_varno, (void *) scanrelid);
 }
 
+static bool
+type_sensitive(Node *n, void *ctx)
+{
+	Oid			type;
+
+	if (n == NULL)
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_List:
+			return expression_tree_walker(n, type_sensitive, ctx);
+		case T_Var:
+		case T_Const:
+			break;
+		case T_OpExpr:
+			if (((const OpExpr *) n)->opno >= FirstNormalObjectId)
+				return true;
+			break;
+		case T_ScalarArrayOpExpr:
+			if (((const ScalarArrayOpExpr *) n)->opno >= FirstNormalObjectId)
+				return true;
+			break;
+		default:
+			return true;
+	}
+	type = exprType(n);
+	return type >= FirstNormalObjectId || type == RECORDOID || type == RECORDARRAYOID ||
+		expression_tree_walker(n, type_sensitive, ctx);
+}
+
+static char *
+identity_expr(Node *expr, const Index *scanrelid, bool *uses_types)
+{
+	*uses_types |= type_sensitive(expr, NULL);
+	return nodeToString(renumber_varno(expr, scanrelid));
+}
+
 /* the rows a table stands for: the table and the user, the plan's filters and index, and the columns it is read into (what a statement may find for it) */
 static char *
-identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const SiftStarShape *sh)
+identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const SiftStarShape *sh, bool *uses_types)
 {
 	StringInfoData id;
 	const Index scanrelid = ((const Scan *) s->scan->plan)->scanrelid;
 
+	*uses_types = type_sensitive((Node *) s->filters, NULL);
 	initStringInfo(&id);
 	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d:%d%d%d%d:%u:%u:%u", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay, sh->on, sh->lo_inc,
 					 sh->hi_inc, sh->sparse, sh->null_safe, sh->date_to_ts_mask, sh->dim_date_to_ts_mask);
 	for (int k = 0; k < sh->nkeys; k++)
-		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(renumber_varno(scan_expr(ps, xd->kcol[k]), &scanrelid)));
+		appendStringInfo(&id, "|%d:%s", sh->kcls[k], identity_expr(scan_expr(ps, xd->kcol[k]), &scanrelid, uses_types));
 	for (int c = 0; c < sh->npay; c++)
-		appendStringInfo(&id, "|%d:%d:%s", sh->pcls[c], sh->pwidth[c], nodeToString(renumber_varno(scan_expr(ps, xd->pcol[c]), &scanrelid)));
+		appendStringInfo(&id, "|%d:%d:%s", sh->pcls[c], sh->pwidth[c], identity_expr(scan_expr(ps, xd->pcol[c]), &scanrelid, uses_types));
 	appendStringInfo(&id, "|%s", nodeToString(renumber_varno((Node *) s->filters, &scanrelid)));
 	return id.data;
 }
@@ -355,7 +409,7 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 		unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
 		!journal_try(&t, s.heap, ps->state->es_snapshot))
 		return NULL;
-	t.key = MemoryContextStrdup(mcx, identity(ps, &s, xd, sh));
+	t.key = MemoryContextStrdup(mcx, identity(ps, &s, xd, sh, &t.type_sensitive));
 	out = MemoryContextAlloc(mcx, sizeof(t));
 	*out = t;
 	return out;
@@ -376,7 +430,7 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 	DimEnt	   *found = ent_find(t);
 	DimPin	   *pin;
 
-	if (found == NULL || found->expr_epoch != keyed_expr_epoch || found->dim->bytes > budget || !same_storage(found, t))
+	if (found == NULL || expr_changed(found, t) || found->dim->bytes > budget || !same_storage(found, t))
 		return false;
 	pin = ent_pin(found, t->mcx);
 	if (!readable(t, &found->stamp) || found->dead)
@@ -413,6 +467,7 @@ ent_new(const SiftDimTry *t)
 	e->stamp = t->stamp;
 	e->cx = t->rcx;
 	e->expr_epoch = keyed_expr_epoch;
+	e->type_epoch = dim_type_epoch;
 	MemoryContextSwitchTo(old);
 	return e;
 }
@@ -431,7 +486,7 @@ ent_publish(SiftDimTry *t, DimEnt *e)
 		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
 		sift_syscache_register(PROCOID, keyed_expr_inval, (Datum) 0);
 		sift_syscache_register(OPEROID, keyed_expr_inval, (Datum) 0);
-		sift_syscache_register(TYPEOID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(TYPEOID, dim_type_inval, (Datum) 0);
 		sift_syscache_register(COLLOID, keyed_expr_inval, (Datum) 0);
 	}
 	ent_retire(match_key, t->key);
@@ -629,7 +684,7 @@ keyed_open(PlanState *ps, SiftKeyedDim *k)
 	if (e != NULL)
 	{
 		k->pin = ent_pin(e, k->t.mcx);
-		if (e->expr_epoch != keyed_expr_epoch || !same_storage(e, &k->t) || !readable(&k->t, &e->stamp))
+		if (expr_changed(e, &k->t) || !same_storage(e, &k->t) || !readable(&k->t, &e->stamp))
 		{
 			e->dead = true;
 			pin_release(k->pin);
@@ -674,6 +729,7 @@ sift_dimcache_keyed_open(PlanState *ps, MemoryContext parent)
 	old = MemoryContextSwitchTo(cx);
 	k = palloc0(sizeof(SiftKeyedDim));
 	k->t.mcx = cx;
+	k->t.type_sensitive = true;
 	ok = keyed_open(ps, k);
 	MemoryContextSwitchTo(old);
 	if (ok)
@@ -834,7 +890,7 @@ sift_dimcache_keyed_close(SiftKeyedDim *k)
 	ExecDropSingleTupleTableSlot(k->key_slot);
 	if (k->dirty && !e->dead)
 	{
-		if (e->expr_epoch != keyed_expr_epoch || !readable(&k->t, &e->stamp))
+		if (expr_changed(e, &k->t) || !readable(&k->t, &e->stamp))
 			e->dead = true;
 		else if (k->pin == NULL)
 			(void) ent_publish(&k->t, e);
