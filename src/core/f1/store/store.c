@@ -45,7 +45,6 @@ int			sift_test_crash_dir = 0;
 int			sift_test_crash_kind = 0;
 bool		sift_test_crash_worker = false;
 bool		sift_test_crash_chain = false;
-bool		sift_test_cut_with_standby = false;
 int			sift_test_dir_updates = 0;
 int			sift_test_crash_clear = 0;
 int			sift_test_clears = 0;

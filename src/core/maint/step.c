@@ -13,6 +13,7 @@
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
+#include "core/compat.h"
 #include "core/derived.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
@@ -60,18 +61,23 @@ step_of(Relation rel, const SiftMaintClaim *claim)
 
 /* The locks of the table of the claim and of its index, in that order and without waiting: a step that waited for a VACUUM, an ALTER TABLE or a REINDEX would hold the slot of its database the while */
 static bool
-lock_table(const SiftMaintClaim *claim)
+lock_claim_relations(const SiftMaintClaim *claim)
 {
 	Oid			heapoid = IndexGetRelation(claim->rel, true);
 	LOCKMODE	mode = step_lock(claim);
 
-	if (!OidIsValid(heapoid))
-		return ConditionalLockRelationOid(claim->rel, mode);
-	if (!ConditionalLockRelationOid(heapoid, mode))
+	SIFT_POINT("sift-maint-f2-before-table-lock");
+	if (OidIsValid(heapoid) && !ConditionalLockRelationOid(heapoid, mode))
 		return false;
+	SIFT_POINT("sift-maint-f2-after-table-lock");
 	if (ConditionalLockRelationOid(claim->rel, mode))
-		return true;
-	UnlockRelationOid(heapoid, mode);
+	{
+		if (IndexGetRelation(claim->rel, true) == heapoid)
+			return true;
+		UnlockRelationOid(claim->rel, mode);
+	}
+	if (OidIsValid(heapoid))
+		UnlockRelationOid(heapoid, mode);
 	return false;
 }
 
@@ -80,11 +86,22 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 {
 	Relation	rel;
 	SiftMaintStep step = SIFT_MSTEP_GONE;
+	uint64		lag;
 
 	SiftMaintShmem *m = sift_maint_table();
 
 	if (m != NULL && sift_maint_rel_held_locked(m, claim->db, claim->rel))
 		return SIFT_MSTEP_BUSY;
+	if (claim->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
+	{
+		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
+		return SIFT_MSTEP_DONE;
+	}
+	if (claim->tier >= SIFT_TIER_P2 && sift_maint_standby_lag(&lag) && lag >= SIFT_STANDBY_DEFER_LAG)
+	{
+		sift_maint_skip(SIFT_SKIP_STANDBY_LAG);
+		return SIFT_MSTEP_DEFERRED;
+	}
 	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US &&
 		sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
 		return SIFT_MSTEP_DEFERRED;
@@ -97,13 +114,13 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		CommitTransactionCommand();
 		return step;
 	}
-	if (!lock_table(claim))
+	if (!lock_claim_relations(claim))
 	{
 		sift_pacer_note_lock_yield(claim->rel);
 		CommitTransactionCommand();
 		return SIFT_MSTEP_BUSY;
 	}
-	rel = sift_maint_open(claim->rel, step_lock(claim));
+	rel = try_relation_open(claim->rel, NoLock);
 	if (rel != NULL)
 	{
 		if (claim->kind == SIFT_MK_BM25_MERGE)
@@ -129,7 +146,7 @@ sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err)
 	if (claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE)
 		return;
 	StartTransactionCommand();
-	if (lock_table(claim))
+	if (lock_claim_relations(claim))
 	{
 		rel = try_relation_open(claim->rel, NoLock);
 		if (rel != NULL)

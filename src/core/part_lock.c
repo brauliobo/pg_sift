@@ -3,6 +3,10 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+
 #include "core/shm/dsmreg.h"
 #include "core/part_lock.h"
 #include "core/hash.h"
@@ -114,6 +118,31 @@ sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_
 	LWLockRelease(&t->stripe[Min(sa, sb)].lock);
 	if (sa != sb)
 		LWLockRelease(&t->stripe[Max(sa, sb)].lock);
+}
+
+bool
+sift_part_lock_held(void)
+{
+	if (InterruptHoldoffCount > 0)
+		return true;
+	for (int i = 0; i < NUM_LOCK_PARTITIONS; i++)
+	{
+		dlist_iter	iter;
+
+		dlist_foreach(iter, &MyProc->myProcLocks[i])
+		{
+			const PROCLOCK *lock = dlist_container(PROCLOCK, procLink, iter.cur);
+			const LOCKTAG *tag = &lock->tag.myLock->tag;
+			BlockNumber blk = tag->locktag_field3;
+
+			if (lock->holdMask != 0 && tag->locktag_type == LOCKTAG_PAGE &&
+				((blk >= SIFT_PART_LOCK_BASE && blk < SIFT_PART_LOCK_BASE + SIFT_PART_LOCK_SLOTS) ||
+				 (blk >= SIFT_SLAB_FLUSH_LOCK_BASE && blk < SIFT_SLAB_FLUSH_LOCK_BASE + SIFT_PART_LOCK_SLOTS &&
+				  (lock->holdMask & LOCKBIT_ON(ExclusiveLock)) != 0)))
+				return true;
+		}
+	}
+	return false;
 }
 
 void

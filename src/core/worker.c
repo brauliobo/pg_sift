@@ -156,7 +156,7 @@ refused_level(SiftJob job)
 #define SLOT_STARTED		1
 #define SLOT_START_LEASE_US	(30 * USECS_PER_SEC)
 
-static int	sift_max_maint_workers = 4;
+static int	sift_max_maint_workers = 2;
 
 #ifdef SIFT_TESTING
 int			sift_test_worker_lease_ms = 0;
@@ -436,7 +436,7 @@ sift_worker_init(void)
 							"The most background workers of sift (promotion, merge, tracking, rollup, table and quarantine workers) that run at once in the server.",
 							"A request that finds that many running is refused with a LOG line at most once an hour for its job, and its work is left to the inserting sessions, VACUUM and the next request. "
 							"The server's own max_worker_processes still bounds the sum.",
-							&sift_max_maint_workers, 4, 0, SIFT_MAINT_MAX_WORKERS, PGC_SIGHUP, 0, NULL, sift_maint_assign_max_workers, NULL);
+							&sift_max_maint_workers, 2, 0, SIFT_MAINT_MAX_WORKERS, PGC_SIGHUP, 0, NULL, sift_maint_assign_max_workers, NULL);
 }
 
 /* The type of this worker is "sift <job>": the job is what follows, the subject what follows the type in its name */

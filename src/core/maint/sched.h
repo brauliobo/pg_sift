@@ -97,7 +97,9 @@ typedef enum SiftMaintKind
 	SIFT_MK_TRACK_SEAL,
 	SIFT_MK_DERIVED_REFRESH,
 	SIFT_MK_COMPACT_L2,
-	SIFT_MK_N
+	SIFT_MK_TRACK_PROBE,
+	SIFT_MK_N,
+	SIFT_MK_BUILD = SIFT_MK_N
 } SiftMaintKind;
 
 typedef enum SiftMaintPhase
@@ -107,7 +109,14 @@ typedef enum SiftMaintPhase
 	SIFT_PHASE_WRITE,
 	SIFT_PHASE_RELOCATE,
 	SIFT_PHASE_TRUNCATE,
-	SIFT_PHASE_WAITING_PACE
+	SIFT_PHASE_WAITING_PACE,
+	SIFT_PHASE_LOOKUP,
+	SIFT_PHASE_PREAGG,
+	SIFT_PHASE_MERGE_NEIGHBOURS,
+	SIFT_PHASE_PROJ_REFRESH,
+	SIFT_PHASE_PACK_TAILS,
+	SIFT_PHASE_SCOPE_REFRESH,
+	SIFT_PHASE_TRACK_SEAL
 } SiftMaintPhase;
 
 typedef enum SiftMaintState
@@ -148,6 +157,8 @@ typedef enum SiftMaintSkip
 	SIFT_SKIP_DB_CONNECT_BACKOFF,
 	SIFT_SKIP_QUARANTINED,
 	SIFT_SKIP_PREPARED_XACT,
+	SIFT_SKIP_STANDBY_STREAM,
+	SIFT_SKIP_STANDBY_LAG,
 	SIFT_SKIP_N
 } SiftMaintSkip;
 
@@ -239,6 +250,25 @@ typedef struct SiftMaintSlot
 	uint8		last_skip;		/* SiftMaintSkip: why the last step of the slot did not end well */
 	uint8		pad1[2];
 } SiftMaintSlot;
+
+typedef struct SiftMaintLive
+{
+	uint64		wal_bytes;
+	uint64		object_bytes;
+	uint8		pool;
+	int			aux_workers;
+} SiftMaintLive;
+
+#define SIFT_MAINT_RECENT 4096
+
+typedef struct SiftMaintRecent
+{
+	Oid			db;
+	Oid			rel;
+	TimestampTz at;
+	SiftMaintKind kind;
+	SiftMaintSkip skip;
+} SiftMaintRecent;
 
 typedef struct SiftMaintWorkerSlot
 {
@@ -377,10 +407,13 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	uint32		bgw_pad;
 	pg_atomic_uint64 heat_decayed_us;	/* when the heat counters last lost half, by the first request that finds a naptime gone (0 until then) */
 	pg_atomic_uint64 last_reap_us;
+	pg_atomic_uint64 wal_next;
 	int32		hash_idx[SIFT_MAINT_HASH_SIZE];	/* open addressing over khash: the slot of a key, -1 where empty */
 	uint64		free_bits[SIFT_MAINT_FREE_WORDS];	/* 1 for a free slot */
 	uint16		queued[SIFT_MAINT_SLOTS];
 	uint16		claimed[SIFT_MAINT_SLOTS];
+	SiftMaintLive live[SIFT_MAINT_MAX_WORKERS];
+	SiftMaintRecent recent[SIFT_MAINT_RECENT];
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
 	bool		rescan_needed;
@@ -421,6 +454,7 @@ typedef struct SiftMaintRow
 	uint64		done;
 	uint64		total;
 	uint64		bytes_written;
+	SiftMaintLive live;
 	TimestampTz started_at;
 	bool		queued;
 	SiftMaintSkip last_skip;
@@ -484,7 +518,9 @@ extern SiftMaintEnq sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *h
 /* The best runnable request of db (InvalidOid: any), as a claim of the caller; false when there is none. allow_cold: P2 and P3 may start */
 extern bool sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out);
 extern bool sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim, SiftMaintStep result);
-extern void sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes);
+extern void sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live);
+extern SiftMaintRecent *sift_maint_recent(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
+extern TimestampTz sift_maint_debounce(SiftMaintShmem *m, const SiftMaintSlot *s, TimestampTz now);
 /* Claim, run and complete until there is no runnable request, max_steps steps ran or the pacer asks the worker to leave (*yielded): the loop of a worker and of sift.maintain() */
 extern int	sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_steps, SiftMaintStepFn step, void *arg, bool *yielded);
 extern bool sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold);
@@ -609,7 +645,6 @@ extern const SiftMaintHost sift_maint_server_host;
  * How a step of a worker opens its relation: the table locked first, as a statement does (DROP TABLE locks the table and then its indexes), then the relation itself;
  * NULL when it is gone (the step answers SIFT_MSTEP_GONE). The points sift-maint-f2-before-table-lock and sift-maint-f2-after-table-lock stop a worker here in test/t/maint/lock_order.sh
  */
-extern Relation sift_maint_open(Oid relid, LOCKMODE lock);
 /* The table of this backend: the dynamic shared memory registry makes it for the first one; NULL where the registry has no room */
 extern SiftMaintShmem *sift_maint_table(void);
 /* sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime as the GUC hooks of worker.c give them */
@@ -622,6 +657,24 @@ extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold)
 
 /* Can this backend submit work to the shared scheduler? */
 extern bool sift_maint_here_available(void);
+extern const char *sift_maint_blocker_reason(void);
+extern bool sift_maint_workers_disabled(void);
+extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
+extern void sift_maint_written(uint64 bytes);
+extern void sift_maint_objects(uint64 bytes);
+extern void sift_maint_aux_workers(int change);
+extern bool sift_maint_step_begin(void);
+extern void sift_maint_step_end(void);
+extern bool sift_maint_step_spent(uint64 budget);
+extern bool sift_maint_step_active(void);
+extern uint64 sift_maint_step_bytes(void);
+extern bool sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible);
+/* The indivisible write includes its preparation (such as a slab seal or a generation lease). */
+extern bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
+extern uint64 sift_maint_page_write_cost(Relation rel, uint64 pages);
+extern void sift_maint_waiting_pace(bool waiting);
+extern TimestampTz sift_maint_last_run(Oid rel, SiftMaintKind kind);
+extern void sift_maint_record_build(Oid rel);
 
 typedef struct SiftMaintDiag
 {
@@ -662,7 +715,7 @@ extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData 
 extern void sift_maint_skip(SiftMaintSkip why);
 extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);
 extern void sift_maint_rescan_db(void);
-extern int	sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms);
+extern int	sift_pacer_wal_rate_kbps(void);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
 #endif
 

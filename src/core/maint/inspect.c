@@ -14,6 +14,7 @@
 #include "utils/rel.h"
 
 #include "core/inspect.h"
+#include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/sql/sql.h"
@@ -22,6 +23,7 @@
 PG_FUNCTION_INFO_V1(sift_maint_queue);
 PG_FUNCTION_INFO_V1(sift_maint_pacer);
 PG_FUNCTION_INFO_V1(sift_maint_worker_blocker_sql);
+PG_FUNCTION_INFO_V1(sift_maint_blocker);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -39,11 +41,15 @@ enum QueueCol
 	MQ_QUEUED,
 	MQ_LAST_SKIP,
 	MQ_LAST_SQLSTATE,
+	MQ_WAL_BYTES,
+	MQ_OBJECT_BYTES,
+	MQ_POOL,
+	MQ_AUX_WORKERS,
 	MQ_NCOLS
 };
 
 static const Oid queue_types[MQ_NCOLS] = {
-	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID
+	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID, INT8OID, INT8OID, TEXTOID, INT4OID
 };
 
 /* columns of sift_internal.maint_pacer, in the order of sql/6.0/15-unified-api.sql */
@@ -95,7 +101,7 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 
 		if (q->db != MyDatabaseId || !sift_may_inspect_rel(q->rel))
 			continue;
-		nulls[MQ_PID] = q->queued;
+		nulls[MQ_PID] = q->pid == 0;
 		v[MQ_PID] = Int32GetDatum(q->pid);
 		v[MQ_RELATION] = ObjectIdGetDatum(q->rel);
 		v[MQ_PART_ID] = Int64GetDatum((int64) q->part_id);
@@ -111,9 +117,25 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 		v[MQ_LAST_SKIP] = CStringGetTextDatum(sift_maint_skip_name(q->last_skip));
 		nulls[MQ_LAST_SQLSTATE] = q->last_sqlstate == 0;
 		v[MQ_LAST_SQLSTATE] = CStringGetTextDatum(unpack_sql_state((int) q->last_sqlstate));
+		v[MQ_WAL_BYTES] = Int64GetDatum((int64) q->live.wal_bytes);
+		v[MQ_OBJECT_BYTES] = Int64GetDatum((int64) q->live.object_bytes);
+		v[MQ_POOL] = CStringGetTextDatum((q->pid != 0 ? q->live.pool == 0 : q->tier == SIFT_TIER_P0) ? "fast" : "heavy");
+		v[MQ_AUX_WORKERS] = Int32GetDatum(q->live.aux_workers);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
 	return (Datum) 0;
+}
+
+Datum
+sift_maint_blocker(PG_FUNCTION_ARGS)
+{
+	const char *blocker = sift_maint_blocker_reason();
+
+	if (blocker != NULL)
+		PG_RETURN_TEXT_P(cstring_to_text(blocker));
+	if (sift_maint_standby_blocks_tail())
+		PG_RETURN_TEXT_P(cstring_to_text(sift_maint_skip_name(SIFT_SKIP_STANDBY_STREAM)));
+	PG_RETURN_NULL();
 }
 
 Datum

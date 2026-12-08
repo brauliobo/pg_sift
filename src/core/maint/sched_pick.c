@@ -4,11 +4,13 @@
 #include "port/pg_bitutils.h"
 
 #include "core/hash.h"
+#include "core/maint/pool.h"
 
 #define CLAIM_SLOTS (4 * SIFT_MAINT_MAX_WORKERS)
 #define DB_SLOTS (2 * SIFT_MAINT_DBSTATE)
 #define CLAIM_RELATION 0x80000000U
-#define CLAIM_INDEX_MASK (CLAIM_RELATION - 1)
+#define CLAIM_HEAVY 0x40000000U
+#define CLAIM_INDEX_MASK (CLAIM_HEAVY - 1)
 #define PICK_FRONTIER_CAP 512
 
 StaticAssertDecl((SIFT_MAINT_MAX_WORKERS & (SIFT_MAINT_MAX_WORKERS - 1)) == 0, "max workers is a power of two");
@@ -144,75 +146,6 @@ heap_remove_at(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 *n, uint32 po
 		heap_sift_down(m, kind, h, last, pos);
 }
 
-int
-sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db)
-{
-	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		p = sift_fmix32(db) & mask;
-
-	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
-	{
-		int			idx = m->db_dir_hash[p];
-
-		if (m->db_dir[idx].db == db)
-			return idx;
-	}
-	return -1;
-}
-
-static int
-idx_db_dir_acquire(SiftMaintShmem *m, Oid db)
-{
-	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		p = sift_fmix32(db) & mask;
-	int			free_idx = -1;
-
-	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
-	{
-		int			idx = m->db_dir_hash[p];
-
-		if (m->db_dir[idx].db == db)
-			return idx;
-	}
-	for (int w = 0; w < SIFT_MAINT_DB_DIR_WORDS; w++)
-	{
-		if (m->db_dir_free[w] != 0)
-		{
-			free_idx = w * 64 + pg_rightmost_one_pos64(m->db_dir_free[w]);
-			m->db_dir_free[w] &= ~(UINT64CONST(1) << (free_idx % 64));
-			break;
-		}
-	}
-	if (free_idx < 0)
-		return -1;
-	m->db_dir[free_idx] = (SiftMaintDbDir) {.db = db,.count = 0,.cold_count = 0,.head = -1};
-	m->db_dir_hash[p] = (int16) free_idx;
-	return free_idx;
-}
-
-static void
-idx_db_dir_release(SiftMaintShmem *m, int idx)
-{
-	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		hole = sift_fmix32(m->db_dir[idx].db) & mask;
-
-	while (m->db_dir_hash[hole] != idx)
-		hole = (hole + 1) & mask;
-	for (uint32 p = (hole + 1) & mask; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
-	{
-		uint32		home = sift_fmix32(m->db_dir[m->db_dir_hash[p]].db) & mask;
-
-		if (((p - home) & mask) >= ((p - hole) & mask))
-		{
-			m->db_dir_hash[hole] = m->db_dir_hash[p];
-			hole = p;
-		}
-	}
-	m->db_dir_hash[hole] = -1;
-	m->db_dir[idx] = (SiftMaintDbDir) {.db = InvalidOid,.head = -1};
-	m->db_dir_free[idx / 64] |= UINT64CONST(1) << (idx % 64);
-}
-
 void
 sift_maint_idx_init(SiftMaintShmem *m)
 {
@@ -246,7 +179,7 @@ sift_maint_idx_insert(SiftMaintShmem *m, int i)
 	m->rel_head[rb] = i;
 
 	/* Link into per-db directory dlist. */
-	d = idx_db_dir_acquire(m, s->db);
+	d = sift_maint_db_dir_acquire(m, s->db);
 	if (d >= 0)
 	{
 		SiftMaintDbDir *dir = &m->db_dir[d];
@@ -318,7 +251,7 @@ sift_maint_idx_remove(SiftMaintShmem *m, int i)
 		if (cold)
 			dir->cold_count--;
 		if (dir->count == 0)
-			idx_db_dir_release(m, d);
+			sift_maint_db_dir_release(m, d);
 		s->db_dir_idx = SIFT_MAINT_NO_POS;
 		s->db_prev = s->db_next = -1;
 	}
@@ -451,17 +384,17 @@ part_key(const SiftMaintSlot *s)
 }
 
 static int
-claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s, uint64 part, bool whole)
+claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMaintSlot *s, uint64 part, uint32 flags)
 {
 	uint64		rel = ((uint64) s->db << 32) | s->rel;
-	uint32		i = sift_fmix64(sift_fold64(rel, part) ^ whole) & mask;
+	uint32		i = sift_fmix64(sift_fold64(rel, part) ^ flags) & mask;
 
 	for (; claims[i] != 0; i = (i + 1) & mask)
 	{
 		uint32		entry = claims[i];
 		const SiftMaintSlot *c = &m->slot[(entry & CLAIM_INDEX_MASK) - 1];
 
-		if (c->db == s->db && c->rel == s->rel && ((entry & CLAIM_RELATION) != 0) == whole && (whole || part_key(c) == part))
+		if (c->db == s->db && c->rel == s->rel && (entry & ~CLAIM_INDEX_MASK) == flags && (flags != 0 || part_key(c) == part))
 			break;
 	}
 	return i;
@@ -483,8 +416,10 @@ index_claims(const SiftMaintShmem *m, uint32 *claims)
 		uint16		i = m->claimed[k];
 		const SiftMaintSlot *s = &m->slot[i];
 
-		claims[claim_index(m, claims, mask, s, part_key(s), false)] = i + 1;
-		claims[claim_index(m, claims, mask, s, 0, true)] = (i + 1) | CLAIM_RELATION;
+		claims[claim_index(m, claims, mask, s, part_key(s), 0)] = i + 1;
+		claims[claim_index(m, claims, mask, s, 0, CLAIM_RELATION)] = (i + 1) | CLAIM_RELATION;
+		if (m->live[k].pool == SIFT_MPOOL_HEAVY)
+			claims[claim_index(m, claims, mask, s, 0, CLAIM_HEAVY)] = (i + 1) | CLAIM_HEAVY;
 	}
 	return mask;
 }
@@ -496,9 +431,11 @@ stepped(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const SiftMa
 
 	if (mask == 0)
 		return false;
+	if (sift_maint_pool_of_tier(s->tier) == SIFT_MPOOL_HEAVY && claims[claim_index(m, claims, mask, s, 0, CLAIM_HEAVY)] != 0)
+		return true;
 	if (part == 0)
-		return claims[claim_index(m, claims, mask, s, 0, true)] != 0;
-	return claims[claim_index(m, claims, mask, s, 0, false)] != 0 || claims[claim_index(m, claims, mask, s, part, false)] != 0;
+		return claims[claim_index(m, claims, mask, s, 0, CLAIM_RELATION)] != 0;
+	return claims[claim_index(m, claims, mask, s, 0, 0)] != 0 || claims[claim_index(m, claims, mask, s, part, 0)] != 0;
 }
 
 static int

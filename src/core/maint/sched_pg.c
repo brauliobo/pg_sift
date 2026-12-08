@@ -4,10 +4,10 @@
  */
 #include "core/maint/sched.h"
 
-#include "access/relation.h"
 #include "access/xact.h"
-#include "catalog/index.h"
+#include "access/xlogrecord.h"
 #include "datatype/timestamp.h"
+#include "executor/instrument.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
@@ -15,7 +15,6 @@
 #include "storage/condition_variable.h"
 #include "storage/ipc.h"
 #include "storage/latch.h"
-#include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
 #include "tcop/tcopprot.h"
@@ -25,6 +24,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"
@@ -71,6 +71,7 @@ sift_maint_table(void)
 		if ((table = sift_dsm_try(TABLE_NAME, sift_maint_shmem_size(), table_init)) != NULL)
 		{
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
+			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
 			sift_standby_horizon_attach(&table->horizon);
 		}
 	}
@@ -295,6 +296,56 @@ bool
 sift_maint_here_available(void)
 {
 	return maint_mode(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC;
+}
+
+bool
+sift_maint_workers_disabled(void)
+{
+	return cfg.max_workers == 0;
+}
+
+const char *
+sift_maint_blocker_reason(void)
+{
+	SiftMaintShmem *m;
+
+	if (cfg.max_workers == 0)
+		return "workers_disabled";
+	if (!cfg.async)
+		return "async_disabled";
+	m = sift_maint_table();
+	if (m == NULL || (launcher_registered && pg_atomic_read_u32(&m->launcher) == 0))
+		return "launcher_unavailable";
+	if (sift_maint_effective_max(cfg.max_workers, max_worker_processes, cached_other_bgworkers(m)) <= 0)
+		return "worker_capacity";
+	return NULL;
+}
+
+TimestampTz
+sift_maint_last_run(Oid rel, SiftMaintKind kind)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintRecent r;
+
+	if (m == NULL)
+		return 0;
+	sift_shm_lock(&m->lock);
+	r = *sift_maint_recent(m, MyDatabaseId, rel, kind);
+	sift_shm_unlock(&m->lock);
+	return r.db == MyDatabaseId && r.rel == rel && r.kind == kind ? r.at : 0;
+}
+
+void
+sift_maint_record_build(Oid rel)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m == NULL)
+		return;
+	sift_maint_begin(m);
+	*sift_maint_recent(m, MyDatabaseId, rel, SIFT_MK_BUILD) =
+		(SiftMaintRecent) {MyDatabaseId, rel, GetCurrentTimestamp(), SIFT_MK_BUILD, SIFT_SKIP_NONE};
+	sift_maint_end(m);
 }
 
 /* The entry of every trigger (a commit, a delete, a scan that finds maintenance due) */
@@ -527,25 +578,6 @@ sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold)
 	}
 }
 
-Relation
-sift_maint_open(Oid relid, LOCKMODE lock)
-{
-	for (;;)
-	{
-		Oid			heapoid = IndexGetRelation(relid, true);
-		Relation	rel;
-
-		SIFT_POINT("sift-maint-f2-before-table-lock");
-		if (OidIsValid(heapoid))
-			LockRelationOid(heapoid, lock);
-		SIFT_POINT("sift-maint-f2-after-table-lock");
-		rel = try_relation_open(relid, lock);
-		if (rel == NULL || !OidIsValid(heapoid) || rel->rd_index->indrelid == heapoid)
-			return rel;
-		relation_close(rel, lock);
-	}
-}
-
 static bool worker_connected;
 static volatile sig_atomic_t worker_terminated;
 
@@ -622,7 +654,156 @@ reload_config(void)
 /* The claim whose step runs now (stepping), and the reason it gave for its end (sift_maint_skip) */
 static SiftMaintClaim step_claim;
 static bool stepping;
+static bool step_accounting;
+static bool step_write_deferred;
+static bool step_oversize_admitted;
 static SiftMaintSkip step_skip;
+static SiftMaintPhase step_phase;
+static uint64 step_done;
+static uint64 step_total;
+static uint64 step_written;
+static uint64 step_objects;
+static uint64 step_wal_at;
+static int step_aux_workers;
+#ifdef SIFT_TESTING
+static int step_peak_aux_workers;
+#endif
+
+static void
+step_progress(SiftMaintPhase phase)
+{
+	SiftMaintLive live = {.wal_bytes = pgWalUsage.wal_bytes - step_wal_at,.object_bytes = step_objects,.aux_workers = step_aux_workers};
+
+	sift_maint_progress(table, &step_claim, phase, step_done, step_total, step_written, &live);
+}
+
+void
+sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
+{
+	if (!stepping)
+		return;
+	step_phase = phase;
+	step_done = done;
+	step_total = total;
+	step_progress(phase);
+}
+
+void
+sift_maint_written(uint64 bytes)
+{
+	if (step_accounting)
+		step_written += bytes;
+}
+
+void
+sift_maint_objects(uint64 bytes)
+{
+	if (stepping)
+	{
+		step_objects += bytes;
+		step_progress(step_phase);
+	}
+}
+
+void
+sift_maint_aux_workers(int change)
+{
+	if (!step_accounting || change == 0)
+		return;
+	step_aux_workers += change;
+	Assert(step_aux_workers >= 0);
+#ifdef SIFT_TESTING
+	step_peak_aux_workers = Max(step_peak_aux_workers, step_aux_workers);
+#endif
+	if (stepping)
+		step_progress(step_phase);
+}
+
+bool
+sift_maint_step_begin(void)
+{
+	if (step_accounting)
+		return false;
+	step_accounting = true;
+	step_write_deferred = step_oversize_admitted = false;
+	step_wal_at = pgWalUsage.wal_bytes;
+	step_written = step_objects = 0;
+	step_aux_workers = 0;
+#ifdef SIFT_TESTING
+	step_peak_aux_workers = 0;
+#endif
+	sift_f2_pace_begin();
+	return true;
+}
+
+void
+sift_maint_step_end(void)
+{
+#ifdef SIFT_TESTING
+	if (step_accounting && AmAutoVacuumWorkerProcess())
+		elog(DEBUG1, "sift test: autovacuum step peak aux_workers=%d", step_peak_aux_workers);
+#endif
+	step_accounting = false;
+}
+
+bool
+sift_maint_step_active(void)
+{
+	return step_accounting;
+}
+
+uint64
+sift_maint_step_bytes(void)
+{
+	return step_written + (pgWalUsage.wal_bytes - step_wal_at);
+}
+
+bool
+sift_maint_step_spent(uint64 budget)
+{
+	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget);
+}
+
+bool
+sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible)
+{
+	return sift_maint_step_can_write_since(budget, bytes, indivisible, sift_maint_step_bytes());
+}
+
+bool
+sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started)
+{
+	const uint64 spent = sift_maint_step_bytes();
+
+	if (!step_accounting)
+		return true;
+	if (step_write_deferred || spent >= budget)
+		return false;
+	if (bytes <= budget - spent)
+		return true;
+	if (indivisible && !step_oversize_admitted && started == 0)
+	{
+		step_oversize_admitted = true;
+		return true;
+	}
+	step_write_deferred = true;
+	return false;
+}
+
+uint64
+sift_maint_page_write_cost(Relation rel, uint64 pages)
+{
+	const uint64 image = BLCKSZ + SizeOfXLogRecord + MaxSizeOfXLogRecordBlockHeader;
+
+	return pages * (BLCKSZ + (RelationNeedsWAL(rel) ? image : 0));
+}
+
+void
+sift_maint_waiting_pace(bool waiting)
+{
+	if (stepping)
+		step_progress(waiting ? SIFT_PHASE_WAITING_PACE : step_phase);
+}
 
 void
 sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor)
@@ -665,11 +846,15 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	}
 	sift_worker_queue_tier(claim->tier);
 	sift_pacer_queue_relation(claim->rel);
-	sift_f2_pace_begin();
+	(void) sift_maint_step_begin();
 	step_claim = *claim;
 	step_skip = SIFT_SKIP_NONE;
 	stepping = true;
+	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
+	sift_f2_pace_pay();
+	step_progress(step_phase);
+	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
 	return r;
@@ -724,6 +909,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		ErrorData  *err;
 		bool		was_stepping = stepping;
 
+		sift_maint_step_end();
 		stepping = false;
 		MemoryContextSwitchTo(cx);
 		err = CopyErrorData();

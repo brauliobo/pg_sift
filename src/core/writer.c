@@ -24,7 +24,7 @@
 #include "core/f1/store/int.h"
 #include "core/meta_peek.h"
 #include "core/visibility/visibility.h"
-#include "core/maint/pacer.h"
+#include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -257,33 +257,10 @@ wt_spare(SiftWriteTarget *wt, BlockNumber start, uint32 n)
 	wt->spare[wt->nspare++] = (SiftExtent) {start, n};
 }
 
-#define THROTTLE_PAGES	16		/* pages (128 kB) of I/O that earn one delay */
-
-static void sift_wt_pace(SiftWriteTarget *wt, int tier);
-static void sift_wt_wal_rate(SiftWriteTarget *wt, int kb_per_sec);
-
 void
 sift_wt_pace_worker(SiftWriteTarget *wt)
 {
-	if (!sift_worker_paced())
-		return;
-	sift_wt_pace(wt, sift_worker_tier());
-	sift_wt_wal_rate(wt, sift_maintenance_wal_rate);
-}
-
-static void
-sift_wt_pace(SiftWriteTarget *wt, int tier)
-{
-	wt->paced = true;
-	wt->tier = tier;
-}
-
-static void
-sift_wt_wal_rate(SiftWriteTarget *wt, int kb_per_sec)
-{
-	wt->wal_kbps = kb_per_sec;
-	wt->wal_base = pgWalUsage.wal_bytes;
-	wt->wal_t0 = GetCurrentTimestamp();
+	wt->paced = sift_worker_paced();
 }
 
 void
@@ -292,74 +269,11 @@ sift_nap(long ms)
 	sift_wait(SIFT_WAIT_NAP, ms);
 }
 
-/* Sleeps until the WAL the backend wrote since the target was limited is within what its rate allows for the time that went by */
-static void
-wt_wal_wait(SiftWriteTarget *wt)
-{
-	if (wt->wal_t0 == 0)
-	{
-		wt->wal_t0 = GetCurrentTimestamp();
-		wt->wal_base = pgWalUsage.wal_bytes;
-		return;
-	}
-	for (;;)
-	{
-		TimestampTz now;
-		uint64		wal_bytes;
-		int64		elapsed_ms;
-		int			kbps;
-		uint64		due_ms;
-		int64		ahead;
-
-		if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
-		{
-			ConfigReloadPending = false;
-			ProcessConfigFile(PGC_SIGHUP);
-			if (wt->paced)
-				wt->wal_kbps = sift_maintenance_wal_rate;
-		}
-		now = GetCurrentTimestamp();
-		wal_bytes = pgWalUsage.wal_bytes - wt->wal_base;
-		elapsed_ms = Max((now - wt->wal_t0) / 1000, 0);
-		kbps = wt->wal_kbps > 0 ? wt->wal_kbps : (wt->paced ? sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms) : 0);
-
-		if (kbps <= 0)
-		{
-			wt->wal_t0 = now;
-			wt->wal_base = pgWalUsage.wal_bytes;
-			return;
-		}
-		due_ms = wal_bytes * 1000 / ((uint64) kbps * 1024);
-		ahead = (int64) due_ms - elapsed_ms;
-		if (ahead <= 0)
-		{
-			uint64		earned = (uint64) elapsed_ms * (uint64) kbps * 1024 / 1000;
-
-			if (elapsed_ms > 0 && wal_bytes <= earned)
-			{
-				wt->wal_t0 = now;
-				wt->wal_base = pgWalUsage.wal_bytes;
-			}
-			return;
-		}
-		sift_wait(SIFT_WAIT_MAINT_PACE, Min(ahead, 1000));
-	}
-}
-
-/* pages charged since the last sleep, whatever the target: a rewrite by partitions opens a target for each, and the pages under THROTTLE_PAGES of each would never sleep */
-static uint64 charged;
-
-/* Counts pages of I/O of a paced target and sleeps what the pacer says for every THROTTLE_PAGES, interruptibly; a WAL rate sleeps before the page that would exceed it */
 void
 sift_wt_charge(SiftWriteTarget *wt, uint64 pages)
 {
-	if (wt->wal_kbps > 0 || wt->paced)
-		wt_wal_wait(wt);
-	if (!wt->paced)
-		return;
-	charged += pages;
-	for (; charged >= THROTTLE_PAGES; charged -= THROTTLE_PAGES)
-		sift_pacer_pause(wt->tier, RelationGetRelid(wt->index));
+	if (wt->paced)
+		sift_f2_pace_pages(pages);
 }
 
 /* Writes n complete pages, at most SW_BATCH_PAGES, in one WAL record */

@@ -10,8 +10,6 @@
 #include "commands/defrem.h"
 #include "nodes/parsenodes.h"
 #include "postmaster/autovacuum.h"
-#include "replication/walsender.h"
-#include "replication/walsender_private.h"
 #include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "tcop/pquery.h"
@@ -87,22 +85,7 @@ sift_maint_orphan_sweep(Relation index)
 bool
 sift_maint_standby_streams(void)
 {
-#ifdef SIFT_TESTING
-	if (sift_test_cut_with_standby)
-		return false;
-#endif
-	for (int i = 0; i < max_wal_senders; i++)
-	{
-		WalSnd	   *w = &WalSndCtl->walsnds[i];
-		bool		streams;
-
-		SpinLockAcquire(&w->mutex);
-		streams = w->pid != 0 && w->kind == REPLICATION_KIND_PHYSICAL && w->state != WALSNDSTATE_BACKUP;
-		SpinLockRelease(&w->mutex);
-		if (streams)
-			return true;
-	}
-	return false;
+	return sift_maint_standby_lag(NULL);
 }
 
 /* The file of this relation was made by this transaction (CREATE INDEX, REINDEX): no query of a standby can hold it before the commit */

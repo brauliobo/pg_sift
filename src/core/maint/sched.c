@@ -54,6 +54,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	pg_atomic_init_u32(&m->active_workers, 0);
 	pg_atomic_init_u32(&m->max_workers, Min(max_workers, (uint32) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)));
 	pg_atomic_init_u32(&m->launcher, 0);
+	pg_atomic_init_u64(&m->wal_next, 0);
 	pg_atomic_init_u64(&m->fg_write_ops, 0);
 	pg_atomic_init_u64(&m->fg_read_ops, 0);
 	for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
@@ -163,6 +164,7 @@ dequeue(SiftMaintShmem *m, SiftMaintSlot *s)
 void
 sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s)
 {
+	m->live[s->active_pos] = m->live[m->nclaimed - 1];
 	remove_active(m, s, m->claimed, &m->nclaimed);
 }
 
@@ -417,7 +419,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	s->score = score;
 	s->part_id = eff.part_id;
 	s->enqueued_at = now;
-	sift_maint_requeue(m, s, 0);
+	sift_maint_requeue(m, s, sift_maint_debounce(m, s, now));
 	m->stats.enqueued++;
 	return res;
 }
@@ -517,6 +519,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->done = s->total = s->bytes_written = 0;
 	dequeue(m, s);
 	s->active_pos = m->nclaimed;
+	m->live[m->nclaimed] = (SiftMaintLive) {.pool = sift_maint_pool_of_tier(s->tier)};
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
 	m->stats.claimed++;
@@ -548,15 +551,17 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	switch (result)
 	{
 		case SIFT_MSTEP_DONE:
+			if (s->kind == SIFT_MK_MERGE_PART || s->kind == SIFT_MK_SCOPE_REFRESH || s->kind == SIFT_MK_TAIL_SHRINK)
+				*sift_maint_recent(m, s->db, s->rel, s->kind) = (SiftMaintRecent) {s->db, s->rel, now, s->kind, s->last_skip};
 			m->stats.completed++;
 			s->failures = s->crashes = 0;
-			if (!s->rerun)
+			if (!s->rerun || s->last_skip == SIFT_SKIP_STANDBY_STREAM)
 			{
 				slot_free(m, claim->slot);
 				break;
 			}
 			s->enqueued_at = now;
-			sift_maint_requeue(m, s, 0);
+			sift_maint_requeue(m, s, sift_maint_debounce(m, s, now));
 			break;
 		case SIFT_MSTEP_MORE:
 			m->stats.completed++;
@@ -860,7 +865,6 @@ sift_maint_spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, 
 
 SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host) { return sift_maint_kick_but(m, host, InvalidOid); }
 
-/* Wake the workers of the best request, and give unserved databases first claim on spare workers. */
 SiftMaintKick
 sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 {

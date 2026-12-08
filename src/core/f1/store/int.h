@@ -40,11 +40,7 @@ struct SiftWriteTarget
 	int			ntaken;
 	int			maxtaken;
 	uint64		expect;			/* SHARED: blocks the streams are expected to need, 0 = unknown */
-	bool		paced;			/* sift_wt_pace: sleep per THROTTLE_PAGES charged as the pacer says for tier */
-	int			tier;
-	int			wal_kbps;		/* sift_wt_wal_rate: kB of WAL this backend may write per second since wal_t0, 0 = no limit */
-	uint64		wal_base;		/* the WAL bytes of the backend (pgWalUsage) at wal_t0 */
-	TimestampTz wal_t0;
+	bool		paced;
 #ifdef SIFT_TESTING
 	int			npages;			/* SHARED: pages written, for sift_test_fail_pages */
 #endif

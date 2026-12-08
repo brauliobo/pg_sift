@@ -268,7 +268,6 @@ extern PGDLLIMPORT int sift_test_crash_dir;
 extern PGDLLIMPORT int sift_test_crash_kind;
 extern PGDLLIMPORT bool sift_test_crash_worker;
 extern PGDLLIMPORT bool sift_test_crash_chain;
-extern PGDLLIMPORT bool sift_test_cut_with_standby;
 extern PGDLLIMPORT int sift_test_dir_updates;
 extern void sift_store_dir_test_point(bool after);
 extern void sift_store_dir_test_chain_point(void);

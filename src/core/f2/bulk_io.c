@@ -5,6 +5,7 @@
 
 #include "core/f2/bulk_io.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/extlock.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
@@ -55,7 +56,10 @@ sift_bulk_end(SiftPartBulkWriter *w)
 		pfree(w->page);
 	w->page = NULL;
 	if (n > 0)
+	{
+		sift_maint_written((uint64) n * BLCKSZ);
 		sift_f2_pace_pages(n);
+	}
 }
 
 void

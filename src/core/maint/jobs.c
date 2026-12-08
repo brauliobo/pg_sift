@@ -29,6 +29,7 @@ static const struct
 	[SIFT_MK_TAIL_SHRINK] = {"tail_shrink", SIFT_TIER_P3, 0},
 	[SIFT_MK_DERIVED_REFRESH] = {"derived_refresh", SIFT_TIER_P1, 0},
 	[SIFT_MK_TRACK_SEAL] = {"track_seal", SIFT_TIER_P0, 0},
+	[SIFT_MK_TRACK_PROBE] = {"track_probe", SIFT_TIER_P2, 0},
 };
 
 SiftPacerTier
@@ -66,7 +67,8 @@ sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier pg_attribute_unused()
 const char *
 sift_maint_phase_name(SiftMaintPhase phase)
 {
-	static const char *const names[] = {"queued", "scan", "write", "relocate", "truncate", "waiting_pace"};
+	static const char *const names[] = {"queued", "scan", "compact_write", "relocate", "truncate", "waiting_pace",
+		"lookup", "preagg", "merge_neighbours", "proj_refresh", "pack_tails", "scope_refresh", "track_seal"};
 
 	return names[phase];
 }

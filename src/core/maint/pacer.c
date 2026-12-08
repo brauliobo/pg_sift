@@ -18,6 +18,7 @@
 
 #include "core/shm/dsmreg.h"
 #include "core/maint/pacer.h"
+#include "core/maint/maint.h"
 #include "core/maint/sched.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -519,7 +520,7 @@ sift_pacer_note_rel_write(Oid rel, uint64 bytes)
 	SpinLockRelease(&rw->lock);
 }
 
-/* Per-table adaptive WAL multiplier (1..4x): active high-ingest tables get proportionally more WAL budget. */
+
 static int
 rel_wal_boost_pct(SiftPacerTelemetry *t, Oid rel)
 {
@@ -543,10 +544,8 @@ rel_wal_boost_pct(SiftPacerTelemetry *t, Oid rel)
 	if (bytes == 0)
 		return 100;
 	rate_kbps = (bytes * 1000) / ((uint64) elapsed_us);
-	if (rate_kbps >= 32768)
-		return 400;
 	if (rate_kbps >= 8192)
-		return 250;
+		return 200;
 	if (rate_kbps >= 2048)
 		return 150;
 	return 100;
@@ -638,12 +637,13 @@ sift_pacer_pause(SiftPacerTier tier, Oid rel)
 
 	if (ms < 0)
 		ms = sift_pacer_delay_ms(&d, SIFT_TIER_P1, sift_maintenance_cost_delay);
-	if (ms == 0)
-		return;
+	ms = Max(ms, 2);
 #ifdef SIFT_TESTING
 	elog(LOG, "sift test: throttle nap");	/* maint_cost_delay counts the naps of the worker: they follow from the pages it wrote, not from the clock */
 #endif
+	sift_maint_waiting_pace(true);
 	sift_wait(SIFT_WAIT_MAINT_PACE, ms);
+	sift_maint_waiting_pace(false);
 }
 
 void
@@ -666,36 +666,24 @@ sift_maint_ring_open(void)
 	MemoryContextSwitchTo(old);
 }
 
-#define SIFT_DEFAULT_WAL_STEADY_KBPS	16384
-#define SIFT_DEFAULT_WAL_MIN_KBPS		4096
-
 int
-sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
+sift_pacer_wal_rate_kbps(void)
 {
 	SiftPacerTelemetry *t = telemetry();
-	SiftPaceDecision d;
-	int			base,
-				boost;
+	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
+	int			ceiling = d.mode == SIFT_PACE_FULL ? 8192 : d.mode == SIFT_PACE_MODERATE ? 4096 : 1024;
+	uint64		lag;
 
 	if (sift_maintenance_wal_rate > 0)
-		return sift_maintenance_wal_rate;
-	d = current_for_db(t, MyDatabaseId, false);
-	boost = rel_wal_boost_pct(t, queue_rel);
-	switch (d.mode)
+		ceiling = Min(ceiling, sift_maintenance_wal_rate);
+	if (sift_maint_standby_lag(&lag))
 	{
-		case SIFT_PACE_FULL:
-			return 0;
-		case SIFT_PACE_MODERATE:
-			base = lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
-			/* Taper write boost smoothly down to 1x as load approaches THROTTLED. */
-			boost = 100 + ((boost - 100) * (1000 - d.share_pm)) / 1000;
-			return (base * boost) / 100;
-		case SIFT_PACE_THROTTLED:
-		case SIFT_PACE_DEFERRED:
-			/* Never boost background WAL while throttled/deferred: protect foreground read p99. */
-			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
+		ceiling = Max(1, ceiling / 2);
+		return lag >= SIFT_STANDBY_SLOW_LAG ? Min(ceiling, 1024) : ceiling;
 	}
-	return 0;
+	if (sift_maintenance_wal_rate == 0 && d.mode == SIFT_PACE_MODERATE && sift_worker_paced() && sift_worker_tier() == SIFT_TIER_P0)
+		return ceiling * rel_wal_boost_pct(t, queue_rel) / 100;
+	return ceiling;
 }
 
 Size

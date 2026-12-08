@@ -25,6 +25,7 @@
 #include "core/catname.h"
 #include "core/extlock.h"
 #include "core/inspect.h"
+#include "core/maint/maint.h"
 #include "core/f1/dirchain/dirchain.h"
 #include "core/test_guc.h"
 

@@ -81,6 +81,8 @@ extern void sift_maint_idx_insert(SiftMaintShmem *m, int i);
 extern void sift_maint_idx_remove(SiftMaintShmem *m, int i);
 extern int sift_maint_evict_victim(const SiftMaintShmem *m, uint32 score);
 extern uint32 sift_maint_rel_bucket(Oid db, Oid rel);
+extern int sift_maint_db_dir_acquire(SiftMaintShmem *m, Oid db);
+extern void sift_maint_db_dir_release(SiftMaintShmem *m, int idx);
 extern int sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db);
 extern bool sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon);
 

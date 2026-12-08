@@ -97,6 +97,7 @@ extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator,
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
 
 /* The heavy tier: the page lock of the partition */
+extern bool sift_part_lock_held(void);
 extern void sift_part_page_lock(Relation rel, uint32 part_id, LOCKMODE mode);
 extern void sift_part_page_unlock(Relation rel, uint32 part_id, LOCKMODE mode);
 extern bool sift_part_page_lock_held(Relation rel, uint32 part_id, LOCKMODE mode);

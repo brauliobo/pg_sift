@@ -220,7 +220,7 @@ define_gucs(void)
 							PGC_SUSET, GUC_UNIT_MS, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.maintenance_wal_rate",
 							"Kilobytes of WAL per second the merges of the maintenance worker may write, 0 for adaptive ceiling.",
-							"When 0, maintenance uses an adaptive WAL rate ceiling (32 MB/s burst, 16 MB/s steady, scaling down under OLTP pressure) so its WAL leaves room for foreground queries and standbys.",
+							"When 0, the shared adaptive WAL ceiling is 8 MB/s at full pace, 4 MB/s under moderate load and 1 MB/s when throttled, with further standby backoff.",
 							&sift_maintenance_wal_rate, 0, 0, 1048576,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.vacuum_rewrite_limit",

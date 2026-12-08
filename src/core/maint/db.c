@@ -503,3 +503,72 @@ sift_maint_rel_has_other(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind,
 	sift_shm_unlock(&m->lock);
 	return found;
 }
+
+int
+sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+
+	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		int			idx = m->db_dir_hash[p];
+
+		if (m->db_dir[idx].db == db)
+			return idx;
+	}
+	return -1;
+}
+
+int
+sift_maint_db_dir_acquire(SiftMaintShmem *m, Oid db)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+	int			free_idx = -1;
+
+	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		int			idx = m->db_dir_hash[p];
+
+		if (m->db_dir[idx].db == db)
+			return idx;
+	}
+	for (int w = 0; w < SIFT_MAINT_DB_DIR_WORDS; w++)
+	{
+		if (m->db_dir_free[w] != 0)
+		{
+			free_idx = w * 64 + pg_rightmost_one_pos64(m->db_dir_free[w]);
+			m->db_dir_free[w] &= ~(UINT64CONST(1) << (free_idx % 64));
+			break;
+		}
+	}
+	if (free_idx < 0)
+		return -1;
+	m->db_dir[free_idx] = (SiftMaintDbDir) {.db = db,.count = 0,.cold_count = 0,.head = -1};
+	m->db_dir_hash[p] = (int16) free_idx;
+	return free_idx;
+}
+
+void
+sift_maint_db_dir_release(SiftMaintShmem *m, int idx)
+{
+	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		hole = sift_fmix32(m->db_dir[idx].db) & mask;
+
+	while (m->db_dir_hash[hole] != idx)
+		hole = (hole + 1) & mask;
+	for (uint32 p = (hole + 1) & mask; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
+	{
+		uint32		home = sift_fmix32(m->db_dir[m->db_dir_hash[p]].db) & mask;
+
+		if (((p - home) & mask) >= ((p - hole) & mask))
+		{
+			m->db_dir_hash[hole] = m->db_dir_hash[p];
+			hole = p;
+		}
+	}
+	m->db_dir_hash[hole] = -1;
+	m->db_dir[idx] = (SiftMaintDbDir) {.db = InvalidOid,.head = -1};
+	m->db_dir_free[idx / 64] |= UINT64CONST(1) << (idx % 64);
+}

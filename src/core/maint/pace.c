@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "port/atomics.h"
+
 #include "core/maint/pace.h"
 
 /* A reader that loads a slot a writer stored also sees the odd version the writer set before it, on a weakly ordered CPU too, and discards its copy */
@@ -104,15 +106,21 @@ sift_f2_pace_units(uint64 *acc, uint64 npages)
 	return units;
 }
 
-int64
-sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
+/* The shared deadline carries at most one batch of idle credit. */
+static uint64
+wal_reserve(pg_atomic_uint64 *bucket, uint64 now, uint64 bytes, int kbps)
 {
-	int64		due_ms;
+	uint64		rate = (uint64) kbps * 1024;
+	uint64		burst = (uint64) SIFT_F2_PACE_UNIT_PAGES * BLCKSZ * USECS_PER_SEC / rate;
+	uint64		cost = (bytes * USECS_PER_SEC + rate - 1) / rate;
+	uint64		next = pg_atomic_read_u64(bucket);
+	uint64		due;
 
-	if (kbps <= 0)
-		return 0;
-	due_ms = (int64) (wal_bytes * 1000 / ((uint64) kbps * 1024));
-	return Max(due_ms - elapsed_ms, 0);
+	do
+	{
+		due = Max(next, now - Min(burst, now)) + cost;
+	} while (!pg_atomic_compare_exchange_u64(bucket, &next, due));
+	return due;
 }
 
 #ifndef SIFT_S49_STANDALONE
@@ -132,11 +140,10 @@ sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
+#include "core/part_lock.h"
 #include "core/wal_conflict.h"
 #include "core/waits.h"
 #include "core/worker.h"
-
-extern PGDLLIMPORT int sift_maintenance_wal_rate;
 
 static SiftStandbyHorizon local_ring;
 static SiftStandbyHorizon *ring = &local_ring;
@@ -195,9 +202,14 @@ sift_standby_horizon_heartbeat(void)
 																	 GetOldestNonRemovableTransactionId(NULL)));
 }
 
-/* The WAL a paced worker wrote since it began is held to sift.maintenance_wal_rate (or the adaptive default ceiling when 0): it sleeps, interruptibly, for what it is ahead of the rate */
+uint64
+sift_f2_step_budget(void)
+{
+	return (sift_maint_standby_streams() ? UINT64CONST(32) : UINT64CONST(64)) << 20;
+}
+
 static uint64 wal_base;
-static TimestampTz wal_t0;
+static bool wal_started;
 
 static bool
 pace_active(void)
@@ -220,47 +232,29 @@ reload_pending(void)
 static void
 wal_pace(void)
 {
+	SiftMaintShmem *m;
+	uint64		bytes = pgWalUsage.wal_bytes - wal_base;
+	uint64		due;
 	int64		wait;
+	instr_time now;
 
-	if (wal_t0 == 0)
-	{
-		wal_t0 = GetCurrentTimestamp();
-		wal_base = pgWalUsage.wal_bytes;
+	wal_base = pgWalUsage.wal_bytes;
+	if (bytes == 0)
 		return;
-	}
-	for (;;)
+	m = sift_maint_table();
+	if (m == NULL)
+		return;
+	INSTR_TIME_SET_CURRENT(now);
+	due = wal_reserve(&m->wal_next, INSTR_TIME_GET_MICROSEC(now), bytes, sift_pacer_wal_rate_kbps());
+	if ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) <= 0)
+		return;
+	sift_maint_waiting_pace(true);
+	do
 	{
-		TimestampTz now;
-		uint64		wal_bytes;
-		int64		elapsed_ms;
-		int			kbps;
-
-		reload_pending();
-		now = GetCurrentTimestamp();
-		wal_bytes = pgWalUsage.wal_bytes - wal_base;
-		elapsed_ms = Max((now - wal_t0) / 1000, 0);
-		kbps = sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms);
-
-		if (kbps <= 0)
-		{
-			wal_t0 = now;
-			wal_base = pgWalUsage.wal_bytes;
-			return;
-		}
-		wait = sift_f2_wal_deficit_ms(wal_bytes, kbps, elapsed_ms);
-		if (wait <= 0)
-		{
-			uint64		earned = (uint64) elapsed_ms * (uint64) kbps * 1024 / 1000;
-
-			if (elapsed_ms > 0 && wal_bytes <= earned)
-			{
-				wal_t0 = now;
-				wal_base = pgWalUsage.wal_bytes;
-			}
-			break;
-		}
-		sift_wait(SIFT_WAIT_MAINT_PACE, (long) Min(wait, 1000));
-	}
+		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, 1000));
+		INSTR_TIME_SET_CURRENT(now);
+	} while ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) > 0);
+	sift_maint_waiting_pace(false);
 }
 
 static uint64 charged;
@@ -269,9 +263,9 @@ static uint32 owed;
 void
 sift_f2_pace_begin(void)
 {
-	if (pace_active() && wal_t0 == 0)
+	if (pace_active() && !wal_started)
 	{
-		wal_t0 = GetCurrentTimestamp();
+		wal_started = true;
 		wal_base = pgWalUsage.wal_bytes;
 	}
 }
@@ -281,7 +275,7 @@ sift_f2_pace_reset(void)
 {
 	charged = 0;
 	owed = 0;
-	wal_t0 = 0;
+	wal_started = false;
 	wal_base = 0;
 }
 
@@ -290,8 +284,9 @@ sift_f2_pace_pay(void)
 {
 	SiftPacerTier tier;
 
-	if (!pace_active())
+	if (!pace_active() || sift_part_lock_held())
 		return;
+	sift_f2_pace_begin();
 	reload_pending();
 	wal_pace();
 	tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
@@ -305,7 +300,6 @@ sift_f2_pace_pages(uint64 npages)
 	if (!pace_active())
 		return;
 	owed += sift_f2_pace_units(&charged, npages);
-	if (!sift_worker_in_queue() && !AmAutoVacuumWorkerProcess())
-		sift_f2_pace_pay();
+	sift_f2_pace_pay();
 }
 #endif

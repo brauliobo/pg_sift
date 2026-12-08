@@ -170,7 +170,14 @@ extern int64 sift_maint_orphan_sweep(Relation index);
  */
 extern void sift_maint_truncate(Relation index, int elevel);
 /* Why the last cut of the file left blocks that the shrink target leaves out (the metapage keeps it for sift.col_space) */
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT bool sift_test_cut_with_standby;
+#endif
 extern bool sift_maint_standby_streams(void);
+extern bool sift_maint_standby_blocks_tail(void);
+extern bool sift_maint_standby_lag(uint64 *lag_bytes);
+#define SIFT_STANDBY_SLOW_LAG (UINT64CONST(16) << 20)
+#define SIFT_STANDBY_DEFER_LAG (UINT64CONST(64) << 20)
 extern bool sift_maint_file_is_new(Relation rel);
 
 extern uint64 sift_maint_shrink(Relation rel, int elevel);

@@ -1013,6 +1013,8 @@ col/f2/store/schema.h
 col/f2/store/store.c
 col/f2/store/store.h
 col/f2/tail.c
+col/f2/tail_collect.c
+col/f2/tail_int.h
 col/f2/test_int.h
 col/f2/tid/dir.c
 col/f2/tid/dir.h
@@ -1322,6 +1324,7 @@ core/maint/sched_pick.c
 core/maint/sched_pick.h
 core/maint/sched_reap.c
 core/maint/snapshot.c
+core/maint/standby.c
 core/maint/sql.c
 core/maint/step.c
 core/maint/step_test.c

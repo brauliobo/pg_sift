@@ -5,6 +5,31 @@
 
 #include "datatype/timestamp.h"
 
+#include "core/hash.h"
+
+SiftMaintRecent *
+sift_maint_recent(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind)
+{
+	uint32		i = sift_fmix64(sift_fold64(((uint64) db << 32) | rel, kind)) & (SIFT_MAINT_RECENT - 1);
+
+	return &m->recent[i];
+}
+
+TimestampTz
+sift_maint_debounce(SiftMaintShmem *m, const SiftMaintSlot *s, TimestampTz now)
+{
+	const SiftMaintRecent *r;
+	TimestampTz until;
+
+	if (s->kind != SIFT_MK_TAIL_SHRINK)
+		return 0;
+	r = sift_maint_recent(m, s->db, s->rel, s->kind);
+	if (r->skip != SIFT_SKIP_STANDBY_STREAM)
+		return 0;
+	until = r->at + 60 * USECS_PER_SEC;
+	return r->db == s->db && r->rel == s->rel && r->kind == s->kind && until > now ? until : 0;
+}
+
 static int
 row_order(const void *a, const void *b)
 {
@@ -31,7 +56,7 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 		rows[(*n)++] = (SiftMaintRow) {
 			.pid = s->pid, .db = s->db, .rel = s->rel, .part_id = s->part_id, .kind = (SiftMaintKind) s->kind,
 			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
-			.bytes_written = s->bytes_written, .queued = s->state == SIFT_SLOT_QUEUED,
+			.bytes_written = s->bytes_written, .live = s->state == SIFT_SLOT_CLAIMED ? m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS] : (SiftMaintLive) {0}, .queued = s->state == SIFT_SLOT_QUEUED,
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
 			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at, .last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate};
 	}
@@ -59,6 +84,14 @@ copy_rows(SiftMaintShmem *m, TimestampTz now, SiftMaintRow *rows, SiftMaintStatu
 	for (uint32 at = 0; at < nc; at++)
 		if (copy_slot(m, m->claimed[at], now, rows, st, &n) < 0)
 			return -1;
+	for (int i = 0; rows != NULL && n < SIFT_MAINT_SLOTS && i < SIFT_MAINT_RECENT; i++)
+	{
+		const SiftMaintRecent *r = &m->recent[i];
+
+		if (r->skip == SIFT_SKIP_STANDBY_STREAM)
+			rows[n++] = (SiftMaintRow) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = SIFT_TIER_P3,
+				.phase = SIFT_PHASE_TRUNCATE,.started_at = r->at,.last_skip = r->skip};
+	}
 	st->stats = m->stats;
 	for (int i = 0; i < SIFT_MAINT_COALESCED_SHARDS; i++)
 		st->stats.coalesced += pg_atomic_read_u64(&m->coalesced[i].n);
@@ -102,6 +135,7 @@ sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 {
 	SiftMaintRelState st = {0};
 	TimestampTz last = 0;
+	const SiftMaintRecent *r;
 
 	sift_shm_lock(&m->lock);
 	for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)]; i >= 0; i = m->slot[i].rel_next)
@@ -120,6 +154,12 @@ sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 			st.last_sqlstate = s->last_sqlstate;
 		}
 	}
+	r = sift_maint_recent(m, db, rel, SIFT_MK_TAIL_SHRINK);
+	if (r->db == db && r->rel == rel && r->kind == SIFT_MK_TAIL_SHRINK && r->at >= last && r->skip != SIFT_SKIP_NONE)
+	{
+		st.last_skip = r->skip;
+		st.last_sqlstate = 0;
+	}
 	sift_shm_unlock(&m->lock);
 	return st;
 }
@@ -129,7 +169,8 @@ sift_maint_skip_name(SiftMaintSkip why)
 {
 	static const char *const names[SIFT_SKIP_N] = {
 		[SIFT_SKIP_NONE] = "none", [SIFT_SKIP_LOCK_BUSY] = "lock_busy", [SIFT_SKIP_PACER_OLTP] = "pacer_oltp", [SIFT_SKIP_UNSETTLED_DV] = "unsettled_dv",
-		[SIFT_SKIP_ERROR] = "error", [SIFT_SKIP_DB_CONNECT_BACKOFF] = "db_connect_backoff", [SIFT_SKIP_QUARANTINED] = "quarantined", [SIFT_SKIP_PREPARED_XACT] = "prepared_xact"
+		[SIFT_SKIP_ERROR] = "error", [SIFT_SKIP_DB_CONNECT_BACKOFF] = "db_connect_backoff", [SIFT_SKIP_QUARANTINED] = "quarantined",
+		[SIFT_SKIP_PREPARED_XACT] = "prepared_xact", [SIFT_SKIP_STANDBY_STREAM] = "standby_stream", [SIFT_SKIP_STANDBY_LAG] = "standby_lag"
 	};
 
 	return (unsigned) why < SIFT_SKIP_N ? names[why] : "unknown";
@@ -150,7 +191,7 @@ sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, Si
 }
 
 void
-sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes)
+sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live)
 {
 	SiftMaintSlot *s = &m->slot[claim->slot];
 
@@ -161,6 +202,9 @@ sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPha
 		s->done = done;
 		s->total = total;
 		s->bytes_written = bytes;
+		m->live[s->active_pos].wal_bytes = live->wal_bytes;
+		m->live[s->active_pos].object_bytes = live->object_bytes;
+		m->live[s->active_pos].aux_workers = live->aux_workers;
 	}
 	sift_maint_end(m);
 }
