@@ -19,7 +19,7 @@ typedef struct SiftWinSpillOut
 	char	   *col[SIFT_AGG_MAX_COLS];
 	uint8	   *state[SIFT_AGG_MAX_COLS];
 	uint64	   *tag;
-	int64	   *peer[SIFT_WIN_SORT_KEYS];
+	int64	   **peer;
 } SiftWinSpillOut;
 
 /* The sort for a partition, of at most bytes of memory, in a context of parent */

@@ -585,8 +585,9 @@ window_qual_cols_distinct(Node *quals, Index rti, const Query *const *wraps, con
 bool
 sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache)
 {
-	const Query *cur_q = f, *win_sub = NULL, *wraps[8];
-	Index		wrap_rtis[8];
+	const Query *cur_q = f, *win_sub = NULL, **wraps = NULL;
+	Index	   *wrap_rtis = NULL;
+	int			cap = 0;
 	int			rti, cur_rti, nwrap = 0;
 	List	   *cur_stack = list_copy(stack);
 	bool		any_push = false, ok = false;
@@ -598,12 +599,13 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 		!window_quals_safe(f->jointree->quals))
 		return (list_free(cur_stack), false);
 	cur_rti = rti = linitial_node(RangeTblRef, f->jointree->fromlist)->rtindex;
-	for (int hop = 0; hop <= 8 && cur_rti >= 1 && cur_rti <= list_length(cur_q->rtable); hop++)
+	while (cur_rti >= 1 && cur_rti <= list_length(cur_q->rtable))
 	{
 		const RangeTblEntry *rte = rt_fetch(cur_rti, cur_q->rtable);
 		const Query *sub = NULL, *fsub;
 		List	   *next_stack = NIL;
 
+		check_stack_depth();
 		if (rte->securityQuals != NIL || rte->lateral)
 			break;
 		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
@@ -634,13 +636,19 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 			win_sub = sub;
 			break;
 		}
-		if (hop == 8 || sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL ||
+		if (sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL ||
 			fsub->havingQual != NULL || sub->hasWindowFuncs || sub->distinctClause != NIL ||
 			sub->hasTargetSRFs || sub->hasSubLinks || fsub->jointree == NULL ||
 			list_length(fsub->jointree->fromlist) != 1 || !IsA(linitial(fsub->jointree->fromlist), RangeTblRef) ||
 			(fsub->jointree->quals != NULL && !window_quals_safe(fsub->jointree->quals)))
 			break;
 		cur_rti = linitial_node(RangeTblRef, fsub->jointree->fromlist)->rtindex;
+		if (nwrap == cap)
+		{
+			cap = cap == 0 ? 8 : 2 * cap;
+			wraps = wraps == NULL ? palloc_array(const Query *, cap) : repalloc_array(wraps, const Query *, cap);
+			wrap_rtis = wrap_rtis == NULL ? palloc_array(Index, cap) : repalloc_array(wrap_rtis, Index, cap);
+		}
 		wraps[nwrap] = fsub;
 		wrap_rtis[nwrap++] = (Index) cur_rti;
 		cur_q = fsub;
@@ -659,6 +667,11 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 					window_qual_cols_distinct(wraps[i]->jointree->quals, wrap_rtis[i], wraps, wrap_rtis, i + 1, nwrap, win_sub, &seen_atts, &seen_exprs);
 		bms_free(seen_atts);
 		list_free(seen_exprs);
+	}
+	if (nwrap != 0)
+	{
+		pfree(wraps);
+		pfree(wrap_rtis);
 	}
 	if (!ok || any_push)
 		return false;

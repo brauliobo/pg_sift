@@ -48,7 +48,6 @@ typedef enum SiftShapeVerdict
 	SSV_WIN_FUNC,				/* a function SiftWinx does not have */
 	SSV_WIN_TYPE,
 	SSV_WIN_FRAME,				/* a frame that is not from the start of the partition to the current row */
-	SSV_WIN_TOO_MANY,
 	SSV_WIN_NO_NEED				/* every function is of the executor of agg/window.h: it stays */
 } SiftShapeVerdict;
 

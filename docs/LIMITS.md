@@ -9,8 +9,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts | `65,536 parts` | ERROR 54000 naming work_mem and hash_mem_multiplier | `work_mem, hash_mem_multiplier` | `agg/star/cost.h` `STAR_MAX_PARTS` |
-| PARTITION BY keys, and ORDER BY keys, of a window the window operator runs | `4 keys` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_KEYS` |
-| window functions of one window the window operator runs | `8 functions` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_FUNCS` |
 | LAG and LEAD offset the window operator reads | `4,096 rows` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_OFFSET` |
 | rows a window of a SiftAgg scan holds while it puts them together by PARTITION BY (no array of them passes 1 GB; work_mem bounds them sooner at its default) | `67,108,863 rows` | ERROR 54000 naming work_mem | `work_mem` | `agg/win/par.c` `RG_MAX_ROWS` |
 | partitions a window of a SiftAgg scan holds while it puts its rows together by PARTITION BY (no array of their keys passes 1 GB; work_mem bounds them sooner at its default) | `33,554,431 partitions` | ERROR 54000 naming work_mem | `work_mem` | `agg/win/par.c` `RG_MAX_GROUPS` |
@@ -24,18 +22,12 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | arms of the search of a SiftAgg scan: the product of the branches of its ANDed search clauses on one text index ((a OR b) AND (c OR d) has four) | `16 arms` | normal plan (where) | — | `agg/engine.h` `SIFT_AGG_TEXT_MAX_ARMS` |
 | LIMIT + OFFSET of the Top-K of the groups of a SiftAgg scan (ORDER BY .. LIMIT) | `65,536 rows` | normal plan (a Sort of the groups) | — | `agg/group/topk.h` `SIFT_TOPK_MAX_K` |
 | LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them | `4,096 rows` | the table takes every group, as without a LIMIT | — | `agg/plan/rewrite.h` `SIFT_LOCK_MAX_K` |
-| PARTITION BY keys, and ORDER BY keys, of a window of a SiftAgg scan | `4 keys` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_KEYS` |
-| window functions of a window of a SiftAgg scan | `16 functions` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_FUNCS` |
-| FILTER clauses of the window functions of a SiftAgg scan | `64 filters` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_FILTERS` |
 | LAG and LEAD offset of a window of a SiftAgg scan | `4,096 rows` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_OFFSET` |
 | value registers of a compiled expression | `16 registers` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_REGS` |
 | boolean slots of a compiled expression | `16 masks` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_MASKS` |
 | operations of a compiled expression | `1,024 operations` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_OPS` |
 | arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
-| aggregates one stream node folds | `16 aggregates` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_AGGS` |
-| distinct FILTER clauses one stream node folds | `4 filters` | normal plan | — | `agg/stream.h` `SIFT_AGG_STREAM_MAX_FILTERS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/filter/pivot.h` `SIFT_PIVOT_MAX_FILTERS` |
-| equality column pairs of a join of two SiftAgg scans | `8 columns` | normal plan | — | `agg/join/join.c` `JOIN_MAX_KEYS` |
 | count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `65,535 aggregates` | the scan runs without parallel workers | — | `agg/par/par.h` `SIFT_PAR_MAX_DIST` |
 | GROUP BY keys of a scan that a parallel plan groups | `32 keys` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | 64-bit accumulator words after the row count, for the aggregates of one grouped scan on compute threads | `64 words` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_SUM` |

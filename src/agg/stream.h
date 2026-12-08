@@ -15,8 +15,6 @@
 #include "agg/stream_exec.h"
 #include "agg/vexpr.h"
 
-#define SIFT_AGG_STREAM_MAX_AGGS	16
-#define SIFT_AGG_STREAM_MAX_FILTERS	4
 
 /* An aggregate slot of the engine: the column it folds (an input slot, -1: it counts rows) under a FILTER (an index of the spec's filters, -1: none); aggregates of one column and filter share it */
 typedef struct SiftAggStreamVal
@@ -48,16 +46,16 @@ typedef struct SiftAggStreamSpec
 	Oid			indexoid;
 	Index		rti;
 	int			nkeys;
-	int			key_slot[SIFT_STREAM_MAX_KEYS];	/* the column of the key (the timestamp of a bucket) */
-	Oid			key_typid[SIFT_STREAM_MAX_KEYS];
+	int			*key_slot;	/* the column of the key (the timestamp of a bucket) */
+	Oid			*key_typid;
 	int			nbins;
-	SiftAggStreamBin bin[SIFT_STREAM_MAX_KEYS];
+	SiftAggStreamBin *bin;
 	int			nfilters;
-	const Node *filter[SIFT_AGG_STREAM_MAX_FILTERS];
+	const Node **filter;
 	int			nvals;
-	SiftAggStreamVal val[SIFT_STREAM_MAX_VALS];
+	SiftAggStreamVal *val;
 	int			naggs;
-	SiftAggStreamAgg agg[SIFT_AGG_STREAM_MAX_AGGS];
+	SiftAggStreamAgg *agg;
 } SiftAggStreamSpec;
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_stream_plan_methods;

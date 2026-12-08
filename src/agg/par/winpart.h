@@ -27,9 +27,9 @@ typedef struct SiftParWinKey
 typedef struct SiftParWinSpec
 {
 	int			n_ord;
-	SiftParWinKey ord[SIFT_WIN_MAX_KEYS];
+	SiftParWinKey *ord;
 	int			nfuncs;
-	SiftWinFuncSpec func[SIFT_WIN_MAX_FUNCS];
+	SiftWinFuncSpec *func;
 } SiftParWinSpec;
 
 /* The kinds and types of the arguments this file computes: false for others, which stay with agg/window.c */
@@ -41,16 +41,16 @@ typedef struct SiftParWinItem
 	uint32		nparts;
 	const uint32 *pstart;		/* nparts + 1: the first row of each partition, then n */
 	const uint64 *tag;
-	const int64 *ord[SIFT_WIN_MAX_KEYS];	/* the value of the order key of each row: an int32 sign-extended, an int64, the bits of a float8 */
-	const uint8 *ord_null[SIFT_WIN_MAX_KEYS];	/* 1: NULL */
-	const int64 *arg[SIFT_WIN_MAX_FUNCS];	/* the same for the argument of each function that has one */
-	const uint8 *arg_null[SIFT_WIN_MAX_FUNCS];
+	const int64 *const *ord;	/* the value of the order key of each row: an int32 sign-extended, an int64, the bits of a float8 */
+	const uint8 *const *ord_null;	/* 1: NULL */
+	const int64 *const *arg;	/* the same for the argument of each function that has one */
+	const uint8 *const *arg_null;
 	uint32	   *perm;			/* scratch, n entries */
 	uint32	   *tmp;			/* scratch, n entries */
 	uint8	   *peer;			/* scratch, n entries */
 	uint64	   *otag;			/* out: the tag of the o-th row of the sorted partitions */
 	SiftWinVal *res;			/* out: n * nfuncs values, the function f of row o at o * nfuncs + f */
-	uint16	   *res_nulls;		/* out: bit f: the result of function f is NULL */
+	bool	   *res_nulls;		/* out: nfuncs NULL flags per row */
 } SiftParWinItem;
 
 /* true; false with SIFT_ERR_SERIAL for a float8 sum that overflows (the leader raises it) */

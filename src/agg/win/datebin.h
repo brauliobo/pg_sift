@@ -73,9 +73,6 @@ extern bool sift_numavg_exact(SiftI128 sum, uint64 count, int sum_scale, SiftNum
 
 /* ---- SiftWinx ---- */
 
-#define SIFT_WINX_MAX_KEYS		4
-#define SIFT_WINX_MAX_FUNCS		16
-#define SIFT_WINX_MAX_FILTERS	64
 
 typedef enum SiftWinxKind
 {
@@ -129,7 +126,7 @@ typedef struct SiftWinxFunc
 	SiftWinxKind kind;
 	SiftVecType arg_type;		/* SVEC_I32, SVEC_I64, SVEC_F64, SVEC_NUM64, SVEC_NUM128 */
 	int			scale;			/* of a numeric argument */
-	int			filter;			/* the filter 0 .. SIFT_WINX_MAX_FILTERS - 1, or -1 */
+	int			filter;			/* the filter slot, or -1 */
 	uint32		offset;			/* LAG, LEAD: 0 .. SIFT_WINX_MAX_OFFSET (1 where the SQL has none) */
 	bool		has_default;	/* LAG, LEAD: def_i or def_f is the value of a row outside the partition, NULL otherwise */
 	int64		def_i;			/* LAG, LEAD: the default of an integer, a date, a timestamp or a numeric of at most 18 digits; the 16-aligned SiftWinxVal does not live in what palloc gives */
@@ -143,18 +140,19 @@ typedef struct SiftWinxSpec
 	int			n_part;
 	int			n_ord;
 	int			nfuncs;
+	int			nfilters;
 	bool		range_frame;	/* the default frame with an ORDER BY: the peers of the row are in it; with no ORDER BY every row is a peer of every other */
-	SiftWinxFunc func[SIFT_WINX_MAX_FUNCS];
+	SiftWinxFunc *func;
 	uint64		max_pending;	/* the most rows of a peer group held in memory: the rest wait in a temp file, and LEAD's look-ahead is bounded by it */
 } SiftWinxSpec;
 
 typedef struct SiftWinxBatch
 {
 	uint32		n;
-	const SiftVec *part[SIFT_WINX_MAX_KEYS];	/* SVEC_I32 or SVEC_I64 */
-	const SiftVec *ord[SIFT_WINX_MAX_KEYS];
-	const SiftVec *arg[SIFT_WINX_MAX_FUNCS];	/* of each function that has an argument */
-	const uint64 *filter[SIFT_WINX_MAX_FILTERS];	/* of each filter that a function names: SIFT_VEC_WORDS words */
+	const SiftVec **part;	/* SVEC_I32 or SVEC_I64 */
+	const SiftVec **ord;
+	const SiftVec **arg;	/* of each function that has an argument */
+	const uint64 **filter;	/* of each filter that a function names: SIFT_VEC_WORDS words */
 	const uint64 *tag;			/* a number for each row, given back with its results */
 	const uint64 *mask;			/* the rows taken, NULL = all n */
 } SiftWinxBatch;

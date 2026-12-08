@@ -23,16 +23,27 @@
 #include "agg/win/frame.h"
 #include "core/memtrack.h"
 
+typedef struct FrameCell
+{
+	SiftWinVal arg;
+	int64		nth;
+	bool		null, nan, nth_null;
+} FrameCell;
+
 typedef struct FrameRow
 {
-	uint64		tag;
-	uint64		peer_grp;
-	uint16		arg_nulls;		/* bit f: argument missing / NULL */
-	uint16		arg_nans;		/* bit f: argument is numeric NaN */
-	uint16		arg2_nulls;		/* bit f: NTH_VALUE 2nd argument is NULL */
-	int64		nth[SIFT_WIN_MAX_FUNCS];
-	SiftWinVal	arg[SIFT_WIN_MAX_FUNCS];
+	uint64		tag, peer_grp;
+	FrameCell	cell[FLEXIBLE_ARRAY_MEMBER];
 } FrameRow;
+
+typedef struct FrameFunc
+{
+	int16		typlen;
+	bool		typbyval, is_varlena, ntile_null, full_null;
+	int64		ntile_n;
+	uint64		ntile_start;
+	SiftWinVal full_val;
+} FrameFunc;
 
 typedef struct PeerSpan
 {
@@ -53,11 +64,11 @@ struct SiftWinFrameBuf
 	MemoryContext part_cx;
 	MemoryContext emit_cx;
 	uint64		max_bytes;
-	int16		typlen[SIFT_WIN_MAX_FUNCS];
-	bool		typbyval[SIFT_WIN_MAX_FUNCS];
-	bool		is_varlena[SIFT_WIN_MAX_FUNCS];
 
-	FrameRow   *rows;
+	FrameFunc  *func;
+	Size		row_size;
+	char	   *rows;
+	FrameRow   *cur, *scratch;
 	uint64		nrows;
 	uint64		cap;
 	PeerSpan   *peers;
@@ -72,13 +83,6 @@ struct SiftWinFrameBuf
 
 	bool		finished;
 	uint64		emit_pos;
-	bool		ntile_null[SIFT_WIN_MAX_FUNCS];
-	int64		ntile_n[SIFT_WIN_MAX_FUNCS];
-	uint64		ntile_start[SIFT_WIN_MAX_FUNCS];
-
-	bool		full_cached;
-	SiftWinVal	full_val[SIFT_WIN_MAX_FUNCS];
-	bool		full_null[SIFT_WIN_MAX_FUNCS];
 };
 
 bool
@@ -112,14 +116,18 @@ sift_win_frame_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_
 	fb->cxt = cxt;
 	fb->part_cx = sift_mem_allocset_create(cxt, "sift window frame");
 	fb->emit_cx = AllocSetContextCreate(cxt, "sift window frame emit", ALLOCSET_SMALL_SIZES);
-	fb->max_bytes = Max(max_bytes, (uint64) 64 * sizeof(FrameRow));
+	fb->row_size = offsetof(FrameRow, cell) + spec->n_funcs * sizeof(FrameCell);
+	fb->max_bytes = Max(max_bytes, (uint64) 64 * fb->row_size);
+	fb->func = MemoryContextAllocAligned(cxt, spec->n_funcs * sizeof(FrameFunc), _Alignof(FrameFunc), MCXT_ALLOC_ZERO);
+	fb->cur = MemoryContextAllocAligned(cxt, fb->row_size, _Alignof(FrameRow), 0);
+	fb->scratch = MemoryContextAllocAligned(cxt, fb->row_size, _Alignof(FrameRow), 0);
 	for (int f = 0; f < spec->n_funcs; f++)
 	{
 		const SiftWinFuncSpec *fn = &spec->funcs[f];
 
 		if (fn->arg_type == SVEC_DATUM && OidIsValid(fn->arg_typid))
-			get_typlenbyval(fn->arg_typid, &fb->typlen[f], &fb->typbyval[f]);
-		fb->is_varlena[f] = fn->arg_type == SVEC_STRVIEW || (fn->arg_type == SVEC_DATUM && !fb->typbyval[f]);
+			get_typlenbyval(fn->arg_typid, &fb->func[f].typlen, &fb->func[f].typbyval);
+		fb->func[f].is_varlena = fn->arg_type == SVEC_STRVIEW || (fn->arg_type == SVEC_DATUM && !fb->func[f].typbyval);
 	}
 	return fb;
 }
@@ -143,7 +151,6 @@ sift_win_frame_reset(SiftWinFrameBuf *fb)
 	fb->nrows = fb->cap = fb->npeers = fb->peer_cap = 0;
 	fb->finished = false;
 	fb->emit_pos = 0;
-	fb->full_cached = false;
 	MemoryContextReset(fb->emit_cx);
 	MemoryContextReset(fb->part_cx);
 }
@@ -156,6 +163,9 @@ sift_win_frame_free(SiftWinFrameBuf *fb)
 	sift_win_frame_reset(fb);
 	MemoryContextDelete(fb->emit_cx);
 	MemoryContextDelete(fb->part_cx);
+	pfree(fb->func);
+	pfree(fb->cur);
+	pfree(fb->scratch);
 	pfree(fb);
 }
 
@@ -195,16 +205,16 @@ spill_start(SiftWinFrameBuf *fb)
 	fb->row_spill = BufFileCreateTemp(false);
 	for (uint64 i = 0; i < fb->nrows; i++)
 	{
-		FrameRow	r = fb->rows[i];
+		FrameRow   *r = (FrameRow *) (fb->rows + i * fb->row_size);
 
 		for (int f = 0; f < fb->spec.n_funcs; f++)
 		{
-			if (!fb->is_varlena[f] || (((r.arg_nulls | r.arg_nans) >> f) & 1))
+			if (!fb->func[f].is_varlena || (r->cell[f].null || r->cell[f].nan))
 				continue;
 			if (fb->var_spill == NULL)
 				fb->var_spill = BufFileCreateTemp(false);
 			{
-				const Datum d = (Datum) r.arg[f].i;
+				const Datum d = (Datum) r->cell[f].arg.i;
 				Size		sz;
 				char	   *buf;
 				char	   *at;
@@ -219,10 +229,10 @@ spill_start(SiftWinFrameBuf *fb)
 				}
 				else
 				{
-					sz = datumEstimateSpace(d, false, fb->typbyval[f], fb->typlen[f]);
+					sz = datumEstimateSpace(d, false, fb->func[f].typbyval, fb->func[f].typlen);
 					buf = palloc(sz);
 					at = buf;
-					datumSerialize(d, false, fb->typbyval[f], fb->typlen[f], &at);
+					datumSerialize(d, false, fb->func[f].typbyval, fb->func[f].typlen, &at);
 					sz = (Size) (at - buf);
 				}
 				loc = (VarLoc) {.off = fb->var_off,.len = (uint32) sz};
@@ -230,10 +240,10 @@ spill_start(SiftWinFrameBuf *fb)
 				if (fb->spec.funcs[f].arg_type != SVEC_STRVIEW)
 					pfree(buf);
 				fb->var_off += (int64) sz;
-				memcpy(&r.arg[f], &loc, sizeof(VarLoc));
+				memcpy(&r->cell[f].arg, &loc, sizeof(VarLoc));
 			}
 		}
-		BufFileWrite(fb->row_spill, &r, sizeof(FrameRow));
+		BufFileWrite(fb->row_spill, r, fb->row_size);
 	}
 	MemoryContextSwitchTo(old);
 	if (fb->rows != NULL)
@@ -271,10 +281,10 @@ append_var_spilled(SiftWinFrameBuf *fb, int f, const SiftWinVal *in_val, SiftWin
 		const Datum d = (Datum) in_val->i;
 		char	   *at;
 
-		sz = datumEstimateSpace(d, false, fb->typbyval[f], fb->typlen[f]);
+		sz = datumEstimateSpace(d, false, fb->func[f].typbyval, fb->func[f].typlen);
 		buf = palloc(sz);
 		at = buf;
-		datumSerialize(d, false, fb->typbyval[f], fb->typlen[f], &at);
+		datumSerialize(d, false, fb->func[f].typbyval, fb->func[f].typlen, &at);
 		sz = (Size) (at - buf);
 	}
 	BufFileSeek(fb->var_spill, 0, fb->var_off, SEEK_SET);
@@ -298,14 +308,14 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 	if (sift_vec_nan_at(v, r))
 	{
 		if (v->type == SVEC_F64)
-			fr->arg[f].f = NAN;
+			fr->cell[f].arg.f = NAN;
 		else
-			fr->arg_nans |= (uint16) (1u << f);
+			fr->cell[f].nan = true;
 		return;
 	}
 	if (!sift_vec_valid_at(v, r))
 	{
-		fr->arg_nulls |= (uint16) (1u << f);
+		fr->cell[f].null = true;
 		return;
 	}
 	switch (v->type)
@@ -314,13 +324,13 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 		case SVEC_I64:
 		case SVEC_BOOL:
 		case SVEC_NUM64:
-			fr->arg[f].i = vec_int_at(v, r);
+			fr->cell[f].arg.i = vec_int_at(v, r);
 			break;
 		case SVEC_F64:
-			fr->arg[f].f = ((const double *) v->data)[r];
+			fr->cell[f].arg.f = ((const double *) v->data)[r];
 			break;
 		case SVEC_NUM128:
-			fr->arg[f].w = ((const SiftI128 *) v->data)[r];
+			fr->cell[f].arg.w = ((const SiftI128 *) v->data)[r];
 			break;
 		case SVEC_STRVIEW:
 			{
@@ -328,7 +338,7 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 				const uint8 *p = sv->len > 12 ? (const uint8 *) sv->u.ptr : sv->prefix;
 
 				old = MemoryContextSwitchTo(fb->spilled ? fb->emit_cx : fb->part_cx);
-				fr->arg[f].i = (int64) PointerGetDatum(cstring_to_text_with_len((const char *) p, sv->len));
+				fr->cell[f].arg.i = (int64) PointerGetDatum(cstring_to_text_with_len((const char *) p, sv->len));
 				MemoryContextSwitchTo(old);
 				if (!fb->spilled)
 					fb->mem_bytes += VARHDRSZ + sv->len;
@@ -339,10 +349,10 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 				const Datum d = ((const Datum *) v->data)[r];
 
 				old = MemoryContextSwitchTo(fb->spilled ? fb->emit_cx : fb->part_cx);
-				fr->arg[f].i = (int64) datumCopy(d, fb->typbyval[f], fb->typlen[f]);
+				fr->cell[f].arg.i = (int64) datumCopy(d, fb->func[f].typbyval, fb->func[f].typlen);
 				MemoryContextSwitchTo(old);
-				if (!fb->spilled && !fb->typbyval[f])
-					fb->mem_bytes += datumGetSize(d, fb->typbyval[f], fb->typlen[f]);
+				if (!fb->spilled && !fb->func[f].typbyval)
+					fb->mem_bytes += datumGetSize(d, fb->func[f].typbyval, fb->func[f].typlen);
 			}
 			break;
 		default:
@@ -359,15 +369,18 @@ arg_cell_bytes(const SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r
 		return 0;
 	if (v->type == SVEC_STRVIEW)
 		return VARHDRSZ + ((const SiftStrView *) v->data)[r].len;
-	if (v->type == SVEC_DATUM && !fb->typbyval[f])
-		return datumGetSize(((const Datum *) v->data)[r], fb->typbyval[f], fb->typlen[f]);
+	if (v->type == SVEC_DATUM && !fb->func[f].typbyval)
+		return datumGetSize(((const Datum *) v->data)[r], fb->func[f].typbyval, fb->func[f].typlen);
 	return 0;
 }
 
 void
 sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, uint64 tag, bool peer_start)
 {
-	FrameRow	fr = {.tag = tag};
+	FrameRow   *fr = fb->cur;
+
+	memset(fr, 0, fb->row_size);
+	fr->tag = tag;
 
 	if (fb->npeers == 0 || peer_start)
 	{
@@ -384,9 +397,8 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 	}
 	else
 		fb->peers[fb->npeers - 1].end = fb->nrows;
-	fr.peer_grp = fb->npeers - 1;
+	fr->peer_grp = fb->npeers - 1;
 
-	/* Spill/grow before read_arg_cell so spill_start cannot reset part_cx out from under fr.arg[f]. */
 	if (!fb->spilled)
 	{
 		uint64		row_bytes = 0;
@@ -395,21 +407,22 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 			row_bytes += arg_cell_bytes(fb, f, b, orig_r);
 		{
 			const uint64 next_mem = fb->mem_bytes + row_bytes;
-			const uint64 next_bytes = next_mem + (fb->nrows + 1) * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan);
+			const uint64 next_bytes = next_mem + (fb->nrows + 1) * fb->row_size + fb->npeers * sizeof(PeerSpan);
 
-			if (next_mem + fb->nrows * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan) > fb->max_bytes ||
+			if (next_mem + fb->nrows * fb->row_size + fb->npeers * sizeof(PeerSpan) > fb->max_bytes ||
 				fb->nrows == fb->cap)
 			{
 				const uint64 new_cap = fb->nrows < fb->cap ? fb->cap : Max(fb->cap * 2, 128);
 
-				if (new_cap * sizeof(FrameRow) > fb->max_bytes || next_bytes > fb->max_bytes || new_cap * sizeof(FrameRow) > MaxAllocSize)
+				if (new_cap * fb->row_size > fb->max_bytes || next_bytes > fb->max_bytes || new_cap * fb->row_size > MaxAllocSize)
 					spill_start(fb);
 				else if (fb->nrows == fb->cap)
 				{
 					MemoryContext old = MemoryContextSwitchTo(fb->part_cx);
 
 					fb->cap = new_cap;
-					SIFT_REGROW(fb->rows, (Size) fb->cap * sizeof(FrameRow));
+					fb->rows = fb->rows ? repalloc(fb->rows, (Size) fb->cap * fb->row_size) :
+						MemoryContextAllocAligned(fb->part_cx, fb->cap * fb->row_size, _Alignof(FrameRow), 0);
 					MemoryContextSwitchTo(old);
 				}
 			}
@@ -421,15 +434,15 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 		const SiftWinFuncSpec *fn = &fb->spec.funcs[f];
 
 		if (b->arg[f] != NULL)
-			read_arg_cell(fb, f, b, orig_r, &fr);
+			read_arg_cell(fb, f, b, orig_r, fr);
 		if (fn->kind == SWIN_NTH_VALUE && !fn->nth_const)
 		{
 			const SiftVec *v2 = b->arg2[f];
 
 			if (v2 == NULL || !sift_vec_valid_at(v2, orig_r))
-				fr.arg2_nulls |= (uint16) (1u << f);
+				fr->cell[f].nth_null = true;
 			else
-				fr.nth[f] = vec_int_at(v2, orig_r);
+				fr->cell[f].nth = vec_int_at(v2, orig_r);
 		}
 	}
 	if (fb->spilled)
@@ -437,18 +450,18 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 		MemoryContext tmp = MemoryContextSwitchTo(fb->emit_cx);
 
 		for (int f = 0; f < fb->spec.n_funcs; f++)
-			if (fb->is_varlena[f] && !(((fr.arg_nulls | fr.arg_nans) >> f) & 1))
+			if (fb->func[f].is_varlena && !(fr->cell[f].null || fr->cell[f].nan))
 			{
-				SiftWinVal	tmp_v = fr.arg[f];
+				SiftWinVal	tmp_v = fr->cell[f].arg;
 
-				append_var_spilled(fb, f, &tmp_v, &fr.arg[f]);
+				append_var_spilled(fb, f, &tmp_v, &fr->cell[f].arg);
 			}
-		BufFileWrite(fb->row_spill, &fr, sizeof(FrameRow));
+		BufFileWrite(fb->row_spill, fr, fb->row_size);
 		MemoryContextSwitchTo(tmp);
 		MemoryContextReset(fb->emit_cx);
 	}
 	else
-		fb->rows[fb->nrows] = fr;
+		memcpy(fb->rows + fb->nrows * fb->row_size, fr, fb->row_size);
 	fb->nrows++;
 	if ((fb->nrows & 1023) == 0)
 		CHECK_FOR_INTERRUPTS();
@@ -458,13 +471,10 @@ static void
 load_row_meta(SiftWinFrameBuf *fb, uint64 idx, FrameRow *out)
 {
 	if (!fb->spilled)
-	{
-		*out = fb->rows[idx];
-		return;
-	}
-	SIFT_INVARIANT(BufFileSeek(fb->row_spill, 0, (int64) idx * (int64) sizeof(FrameRow), SEEK_SET) == 0,
+		return (void) memcpy(out, fb->rows + idx * fb->row_size, fb->row_size);
+	SIFT_INVARIANT(BufFileSeek(fb->row_spill, 0, (int64) idx * (int64) fb->row_size, SEEK_SET) == 0,
 				   "window: could not seek frame spill");
-	BufFileReadExact(fb->row_spill, out, sizeof(FrameRow));
+	BufFileReadExact(fb->row_spill, out, fb->row_size);
 }
 
 static void
@@ -479,22 +489,22 @@ load_row(SiftWinFrameBuf *fb, uint64 idx, FrameRow *out, MemoryContext tmp_cx)
 		char	   *buf;
 		MemoryContext old;
 
-		if (!fb->is_varlena[f] || (((out->arg_nulls | out->arg_nans) >> f) & 1))
+		if (!fb->func[f].is_varlena || (out->cell[f].null || out->cell[f].nan))
 			continue;
-		memcpy(&loc, &out->arg[f], sizeof(VarLoc));
+		memcpy(&loc, &out->cell[f].arg, sizeof(VarLoc));
 		SIFT_INVARIANT(BufFileSeek(fb->var_spill, 0, loc.off, SEEK_SET) == 0,
 					   "window: could not seek frame varlena spill");
 		old = MemoryContextSwitchTo(tmp_cx);
 		buf = palloc(loc.len);
 		BufFileReadExact(fb->var_spill, buf, loc.len);
 		if (fb->spec.funcs[f].arg_type == SVEC_STRVIEW)
-			out->arg[f].i = (int64) PointerGetDatum(buf);
+			out->cell[f].arg.i = (int64) PointerGetDatum(buf);
 		else
 		{
 			bool		isnull = false;
 			char	   *p = buf;
 
-			out->arg[f].i = (int64) datumRestore(&p, &isnull);
+			out->cell[f].arg.i = (int64) datumRestore(&p, &isnull);
 			pfree(buf);
 		}
 		MemoryContextSwitchTo(old);
@@ -717,10 +727,10 @@ eval_nav(SiftWinFrameBuf *fb, int f, int64 target, FrameRow *scratch, MemoryCont
 	*isnan_out = false;
 	if (target < 0) { *isnull = true; return; }
 	load_row(fb, (uint64) target, scratch, rcx);
-	if ((scratch->arg_nulls >> f) & 1) { *isnull = true; return; }
+	if (scratch->cell[f].null) { *isnull = true; return; }
 	*isnull = false;
-	if ((scratch->arg_nans >> f) & 1) { *isnan_out = true; return; }
-	*out = scratch->arg[f];
+	if (scratch->cell[f].nan) { *isnan_out = true; return; }
+	*out = scratch->cell[f].arg;
 }
 
 static void
@@ -743,25 +753,25 @@ eval_agg_range(SiftWinFrameBuf *fb, int f, const SiftWinFuncSpec *fn, SiftWinExc
 			continue;
 		if (fn->kind == SWIN_COUNT_STAR) { cnt++; continue; }
 		load_row_meta(fb, j, scratch);
-		if ((scratch->arg_nulls >> f) & 1) continue;
+		if (scratch->cell[f].null) continue;
 		if (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG)
 		{
-			if (flt) sum_f = cnt ? float8_pl(sum_f, scratch->arg[f].f) : scratch->arg[f].f;
-			else sum_i = ak_i128_of(ak_u128_of(sum_i) + (ak_u128) (__int128) scratch->arg[f].i);
+			if (flt) sum_f = cnt ? float8_pl(sum_f, scratch->cell[f].arg.f) : scratch->cell[f].arg.f;
+			else sum_i = ak_i128_of(ak_u128_of(sum_i) + (ak_u128) (__int128) scratch->cell[f].arg.i);
 		}
 		else if (fn->kind == SWIN_MIN || fn->kind == SWIN_MAX)
 		{
 			const bool	mn = fn->kind == SWIN_MIN;
 
-			if (!cnt) mm = scratch->arg[f];
+			if (!cnt) mm = scratch->cell[f].arg;
 			else if (flt)
 			{
-				const int	c = sift_f8_cmp(mm.f, scratch->arg[f].f);
+				const int	c = sift_f8_cmp(mm.f, scratch->cell[f].arg.f);
 
-				if (mn ? !(c < 0) : !(c > 0)) mm = scratch->arg[f];
+				if (mn ? !(c < 0) : !(c > 0)) mm = scratch->cell[f].arg;
 			}
-			else if (mn ? scratch->arg[f].i < mm.i : scratch->arg[f].i > mm.i)
-				mm = scratch->arg[f];
+			else if (mn ? scratch->cell[f].arg.i < mm.i : scratch->cell[f].arg.i > mm.i)
+				mm = scratch->cell[f].arg;
 		}
 		cnt++;
 	}
@@ -795,59 +805,55 @@ init_ntile(SiftWinFrameBuf *fb, int f, const SiftWinFuncSpec *fn, const FrameRow
 {
 	if (fn->nth_const)
 	{
-		fb->ntile_null[f] = fn->nth_null;
-		fb->ntile_n[f] = fn->nth_val;
-		fb->ntile_start[f] = 0;
+		fb->func[f].ntile_null = fn->nth_null;
+		fb->func[f].ntile_n = fn->nth_val;
+		fb->func[f].ntile_start = 0;
 	}
 	else
 	{
-		FrameRow	cur = *row0;
+		FrameRow   *cur = fb->scratch;
 		uint64		pos = 0;
 
-		while (pos < fb->nrows && ((cur.arg_nulls >> f) & 1))
+		memcpy(cur, row0, fb->row_size);
+		while (pos < fb->nrows && cur->cell[f].null)
 			if (++pos < fb->nrows)
-				load_row_meta(fb, pos, &cur);
-		fb->ntile_null[f] = pos >= fb->nrows;
-		fb->ntile_start[f] = pos;
-		fb->ntile_n[f] = fb->ntile_null[f] ? 0 : cur.arg[f].i;
+				load_row_meta(fb, pos, cur);
+		fb->func[f].ntile_null = pos >= fb->nrows;
+		fb->func[f].ntile_start = pos;
+		fb->func[f].ntile_n = fb->func[f].ntile_null ? 0 : cur->cell[f].arg.i;
 	}
-	if (!fb->ntile_null[f] && fb->ntile_n[f] <= 0)
+	if (!fb->func[f].ntile_null && fb->func[f].ntile_n <= 0)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_NTILE), errmsg("argument of ntile must be greater than zero")));
 }
 
 void
 sift_win_frame_finish(SiftWinFrameBuf *fb)
 {
-	FrameRow	row0;
-	FrameRow	scratch;
+	FrameRow   *row0 = fb->cur, *scratch = fb->scratch;
 
-	if (fb->finished || fb->nrows == 0)
-	{
-		fb->finished = true;
+	if (fb->finished)
 		return;
-	}
-	load_row(fb, 0, &row0, fb->part_cx);
+	fb->finished = true;
+	if (fb->nrows == 0)
+		return;
+	load_row(fb, 0, row0, fb->part_cx);
 	for (int f = 0; f < fb->spec.n_funcs; f++)
 	{
 		const SiftWinFuncSpec *fn = &fb->spec.funcs[f];
 		const SiftWinFrame fr = effective_frame(&fb->spec, fn);
 
 		if (fn->kind == SWIN_NTILE)
-			init_ntile(fb, f, fn, &row0);
+			init_ntile(fb, f, fn, row0);
 		if (is_full_partition_agg(&fr, fn))
-			eval_agg_range(fb, f, fn, SWIN_EXCL_NONE, 0, (int64) fb->nrows - 1, 0, 0, &scratch, &fb->full_val[f], &fb->full_null[f]);
+			eval_agg_range(fb, f, fn, SWIN_EXCL_NONE, 0, (int64) fb->nrows - 1, 0, 0, scratch, &fb->func[f].full_val, &fb->func[f].full_null);
 	}
-	fb->finished = true;
-	fb->emit_pos = 0;
 }
 
 bool
 sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 {
-	FrameRow	cur;
-	FrameRow	scratch;
-	uint64		r;
-	uint64		g;
+	FrameRow   *cur = fb->cur, *scratch = fb->scratch;
+	uint64		r, g;
 	uint64		P = fb->nrows;
 	MemoryContext rcx = fb->spilled ? fb->emit_cx : fb->part_cx;
 
@@ -858,12 +864,11 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 	if (fb->spilled)
 		MemoryContextReset(fb->emit_cx);
 	r = fb->emit_pos++;
-	load_row(fb, r, &cur, rcx);
-	g = cur.peer_grp;
-	out_row->tag = cur.tag;
+	load_row(fb, r, cur, rcx);
+	g = cur->peer_grp;
+	out_row->tag = cur->tag;
 	out_row->part_idx = r;
-	out_row->res_nulls = 0;
-	out_row->res_nans = 0;
+	bool	   *flags = sift_win_row_flags(out_row, fb->spec.n_funcs);
 
 	for (int f = 0; f < fb->spec.n_funcs; f++)
 	{
@@ -890,12 +895,12 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 				val.f = (double) (fb->peers[g].end + 1) / (double) P;
 				break;
 			case SWIN_NTILE:
-				if (fb->ntile_null[f] || r < fb->ntile_start[f])
+				if (fb->func[f].ntile_null || r < fb->func[f].ntile_start)
 					isnull = true;
 				else
 				{
-					const uint64 k = r - fb->ntile_start[f];
-					const uint64 nb = (uint64) fb->ntile_n[f];
+					const uint64 k = r - fb->func[f].ntile_start;
+					const uint64 nb = (uint64) fb->func[f].ntile_n;
 					const uint64 q = P / nb;
 					const uint64 rem = P % nb;
 					const uint64 cutoff = q == 0 ? rem : rem * (q + 1);
@@ -914,7 +919,7 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 						val = fn->default_val;
 				}
 				else
-					eval_nav(fb, f, (int64) (r - fn->offset), &scratch, rcx, &val, &isnull, &isnan_res);
+					eval_nav(fb, f, (int64) (r - fn->offset), scratch, rcx, &val, &isnull, &isnan_res);
 				break;
 			case SWIN_LEAD:
 				if (r + fn->offset >= P)
@@ -924,7 +929,7 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 						val = fn->default_val;
 				}
 				else
-					eval_nav(fb, f, (int64) (r + fn->offset), &scratch, rcx, &val, &isnull, &isnan_res);
+					eval_nav(fb, f, (int64) (r + fn->offset), scratch, rcx, &val, &isnull, &isnan_res);
 				break;
 			case SWIN_FIRST_VALUE:
 				{
@@ -933,7 +938,7 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 
 					frame_bounds(fb, &fr, r, g, &lo, &hi);
 					target = kth_included(fb, fr.exclude, lo, hi, r, g, 0);
-					eval_nav(fb, f, target, &scratch, rcx, &val, &isnull, &isnan_res);
+					eval_nav(fb, f, target, scratch, rcx, &val, &isnull, &isnan_res);
 				}
 				break;
 			case SWIN_LAST_VALUE:
@@ -943,13 +948,13 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 
 					frame_bounds(fb, &fr, r, g, &lo, &hi);
 					target = last_included(fb, fr.exclude, lo, hi, r, g);
-					eval_nav(fb, f, target, &scratch, rcx, &val, &isnull, &isnan_res);
+					eval_nav(fb, f, target, scratch, rcx, &val, &isnull, &isnan_res);
 				}
 				break;
 			case SWIN_NTH_VALUE:
 				{
-					const bool	n_null = fn->nth_const ? fn->nth_null : ((cur.arg2_nulls >> f) & 1);
-					const int64 n_val = fn->nth_const ? fn->nth_val : cur.nth[f];
+					const bool	n_null = fn->nth_const ? fn->nth_null : cur->cell[f].nth_null;
+					const int64 n_val = fn->nth_const ? fn->nth_val : cur->cell[f].nth;
 
 					if (n_null)
 						isnull = true;
@@ -963,7 +968,7 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 
 						frame_bounds(fb, &fr, r, g, &lo, &hi);
 						target = kth_included(fb, fr.exclude, lo, hi, r, g, (uint64) (n_val - 1));
-						eval_nav(fb, f, target, &scratch, rcx, &val, &isnull, &isnan_res);
+						eval_nav(fb, f, target, scratch, rcx, &val, &isnull, &isnan_res);
 					}
 				}
 				break;
@@ -973,22 +978,22 @@ sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row)
 
 					if (is_full_partition_agg(&fr, fn))
 					{
-						val = fb->full_val[f];
-						isnull = fb->full_null[f];
+						val = fb->func[f].full_val;
+						isnull = fb->func[f].full_null;
 					}
 					else
 					{
 						int64		lo, hi;
 
 						frame_bounds(fb, &fr, r, g, &lo, &hi);
-						eval_agg_range(fb, f, fn, fr.exclude, lo, hi, r, g, &scratch, &val, &isnull);
+						eval_agg_range(fb, f, fn, fr.exclude, lo, hi, r, g, scratch, &val, &isnull);
 					}
 				}
 				break;
 		}
 		out_row->res[f] = val;
-		out_row->res_nulls |= (uint16) ((isnull ? 1u : 0u) << f);
-		out_row->res_nans |= (uint16) ((isnan_res ? 1u : 0u) << f);
+		flags[f] = isnull;
+		flags[fb->spec.n_funcs + f] = isnan_res;
 	}
 	return true;
 }

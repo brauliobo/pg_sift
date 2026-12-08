@@ -63,13 +63,13 @@ struct SiftWinSpill
 	int16		typlen[SIFT_AGG_MAX_COLS];
 	bool		typbyval[SIFT_AGG_MAX_COLS];
 	bool		have_prev;
-	int16		prev_code[SIFT_WIN_SORT_KEYS];
-	Datum		prev_val[SIFT_WIN_SORT_KEYS];
-	int64		changes[SIFT_WIN_SORT_KEYS];
-	Oid			ktype[SIFT_WIN_SORT_KEYS];
-	Oid			klt[SIFT_WIN_SORT_KEYS];
-	Oid			kgt[SIFT_WIN_SORT_KEYS];
-	FmgrInfo	keq[SIFT_WIN_SORT_KEYS];
+	int16		*prev_code;
+	Datum		*prev_val;
+	int64		*changes;
+	Oid			*ktype;
+	Oid			*klt;
+	Oid			*kgt;
+	FmgrInfo	*keq;
 };
 
 static KeyKind
@@ -291,13 +291,19 @@ sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 byt
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftWinSpill *sp = palloc0(sizeof(SiftWinSpill));
 	const int	nkeys = 2 * spec->n_ord + 1;
-	AttrNumber	att[2 * SIFT_WIN_SORT_KEYS + 1];
-	Oid			op[2 * SIFT_WIN_SORT_KEYS + 1];
-	Oid			coll[2 * SIFT_WIN_SORT_KEYS + 1] = {InvalidOid};
-	bool		nulls_first[2 * SIFT_WIN_SORT_KEYS + 1] = {false};
+	AttrNumber *att = palloc_array(AttrNumber, nkeys);	/* check-memory: allow ORDER BY clause count */
+	Oid		   *op = palloc_array(Oid, nkeys), *coll = palloc_array(Oid, nkeys);	/* check-memory: allow ORDER BY clause count */
+	bool	   *nulls_first = palloc0_array(bool, nkeys);	/* check-memory: allow ORDER BY clause count */
 
 	sp->cx = cx;
 	sp->spec = *spec;
+	sp->keq = palloc0_array(FmgrInfo, spec->n_ord);
+	sp->kgt = palloc0_array(Oid, spec->n_ord);
+	sp->klt = palloc0_array(Oid, spec->n_ord);
+	sp->ktype = palloc0_array(Oid, spec->n_ord);
+	sp->changes = palloc0_array(int64, spec->n_ord);
+	sp->prev_val = palloc0_array(Datum, spec->n_ord);
+	sp->prev_code = palloc0_array(int16, spec->n_ord);
 	sp->row_cx = AllocSetContextCreate(cx, "sift window spill row", ALLOCSET_SMALL_SIZES);
 	sp->prev_cx = AllocSetContextCreate(cx, "sift window spill peer", ALLOCSET_SMALL_SIZES);
 	for (int c = 0; c < spec->ncols; c++)
@@ -501,21 +507,18 @@ static void
 count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
 {
 	const int	n = sp->spec.n_ord;
-	int16		code[SIFT_WIN_SORT_KEYS];
-	Datum		val[SIFT_WIN_SORT_KEYS];
-	bool		null[SIFT_WIN_SORT_KEYS];
 	MemoryContext old;
 
 	for (int k = 0; k < n; k++)
 	{
 		if (out->peer[k] == NULL)
 			continue;
-		code[k] = DatumGetInt16(sp->out->tts_values[2 * k]);
-		val[k] = sp->out->tts_values[2 * k + 1];
-		null[k] = sp->out->tts_isnull[2 * k + 1];
+		const int16 code = DatumGetInt16(sp->out->tts_values[2 * k]);
+		const Datum val = sp->out->tts_values[2 * k + 1];
+		const bool null = sp->out->tts_isnull[2 * k + 1];
 		if (sp->have_prev &&
-			(code[k] != sp->prev_code[k] ||
-			 (!null[k] && code[k] == value_code(&sp->spec.ord[k]) && !key_same(sp, k, val[k], sp->prev_val[k]))))
+			(code != sp->prev_code[k] ||
+			 (!null && code == value_code(&sp->spec.ord[k]) && !key_same(sp, k, val, sp->prev_val[k]))))
 			sp->changes[k]++;
 		out->peer[k][i] = sp->changes[k];
 	}
@@ -524,18 +527,20 @@ count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
 	for (int k = 0; k < n; k++)
 	{
 		const KeyKind kind = ord_kind(sp, k);
+		const Datum val = sp->out->tts_values[2 * k + 1];
+		const bool null = sp->out->tts_isnull[2 * k + 1];
 
 		if (out->peer[k] == NULL)
 			continue;
-		sp->prev_code[k] = code[k];
-		if (null[k])
+		sp->prev_code[k] = DatumGetInt16(sp->out->tts_values[2 * k]);
+		if (null)
 			sp->prev_val[k] = (Datum) 0;
 		else if (kind == KEY_BYTEA || kind == KEY_TEXT || kind == KEY_NUMERIC)
-			sp->prev_val[k] = datumCopy(val[k], false, -1);
+			sp->prev_val[k] = datumCopy(val, false, -1);
 		else if (kind == KEY_DATUM)
-			sp->prev_val[k] = datumCopy(val[k], sp->typbyval[sp->spec.ord[k].slot], sp->typlen[sp->spec.ord[k].slot]);
+			sp->prev_val[k] = datumCopy(val, sp->typbyval[sp->spec.ord[k].slot], sp->typlen[sp->spec.ord[k].slot]);
 		else
-			sp->prev_val[k] = val[k];
+			sp->prev_val[k] = val;
 	}
 	MemoryContextSwitchTo(old);
 	sp->have_prev = true;

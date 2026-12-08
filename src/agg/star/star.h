@@ -19,7 +19,7 @@
 #include "agg/vec.h"
 
 #define SIFT_STAR_MAX_DIMS		16
-#define SIFT_STAR_MAX_KEYS		4
+#define SIFT_STAR_MAX_KEYS		8
 #define SIFT_STAR_MAX_PAY		16
 #define SIFT_STAR_EXACT_MAX		1024	/* default key-list cap when budget is unset; scaled from budget by sift_star_exact_max() */
 #define SIFT_STAR_EXACT_KEY_BYTES	(2 * sizeof(int64))	/* a key of SiftStarDim.exact: on the table, and in the push of a scan of the fact table (agg/star/keys.h) */

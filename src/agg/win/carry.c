@@ -18,7 +18,9 @@ struct SiftWinCarry
 	uint64		live;
 	uint64	   *tag;
 	uint8	   *used;
-	uint8	   *nulls;			/* bit i: variable i of the row is NULL */
+	bool	   *nulls;
+	bool	   *row_nulls;
+	Datum	   *row_vals;
 	Datum	   *val;			/* slots * nvars */
 };
 
@@ -51,7 +53,7 @@ slot_of(const SiftWinCarry *c, uint64 tag)
 static inline size_t
 slot_bytes(int nvars)
 {
-	return sizeof(uint64) + 2 * sizeof(uint8) + nvars * sizeof(Datum);
+	return sizeof(uint64) + sizeof(uint8) + nvars * (sizeof(Datum) + sizeof(bool));
 }
 
 static void
@@ -60,7 +62,7 @@ table_alloc(SiftWinCarry *c, uint64 slots)
 	c->slots = slots;
 	c->tag = MemoryContextAllocZero(c->cx, slots * sizeof(uint64));
 	c->used = MemoryContextAllocZero(c->cx, slots);
-	c->nulls = MemoryContextAllocZero(c->cx, slots);
+	c->nulls = MemoryContextAlloc(c->cx, slots * c->spec.nvars * sizeof(bool));
 	c->val = MemoryContextAllocZero(c->cx, slots * c->spec.nvars * sizeof(Datum));
 }
 
@@ -72,6 +74,8 @@ sift_win_carry_create(MemoryContext cx, const SiftWinCarrySpec *spec)
 
 	c->cx = cx;
 	c->spec = *spec;
+	c->row_vals = MemoryContextAlloc(cx, spec->nvars * sizeof(Datum));
+	c->row_nulls = MemoryContextAlloc(cx, spec->nvars * sizeof(bool));
 	while ((max_slots << 1) * slot_bytes(spec->nvars) <= spec->max_bytes && (max_slots << 1) * spec->nvars * sizeof(Datum) <= MaxAllocSize)
 		max_slots <<= 1;
 	c->max_slots = max_slots;
@@ -85,8 +89,10 @@ sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, 
 	SiftWinCarrySpec cs = {.nvars = nvars,.max_bytes = max_bytes};
 	SiftAggInput candidate = *in;
 
-	if (nvars == 0 || nvars > SIFT_WIN_CARRY_MAX_VARS)
+	if (nvars == 0)
 		return NULL;
+	cs.slot = MemoryContextAlloc(cx, nvars * sizeof(int));
+	cs.typid = MemoryContextAlloc(cx, nvars * sizeof(Oid));
 	for (int i = 0; i < nvars; i++)
 	{
 		SiftAggInCol col;
@@ -103,7 +109,7 @@ sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, 
 }
 
 static void
-insert_slot(SiftWinCarry *c, uint64 tag, const Datum *vals, uint8 nulls)
+insert_slot(SiftWinCarry *c, uint64 tag, const Datum *vals, const bool *nulls)
 {
 	uint64		i = slot_of(c, tag);
 
@@ -112,7 +118,7 @@ insert_slot(SiftWinCarry *c, uint64 tag, const Datum *vals, uint8 nulls)
 	c->live += !c->used[i];
 	c->used[i] = 1;
 	c->tag[i] = tag;
-	c->nulls[i] = nulls;
+	memcpy(&c->nulls[i * c->spec.nvars], nulls, c->spec.nvars * sizeof(bool));
 	memcpy(&c->val[i * c->spec.nvars], vals, c->spec.nvars * sizeof(Datum));
 }
 
@@ -122,14 +128,14 @@ grow(SiftWinCarry *c)
 	const uint64 old_slots = c->slots;
 	uint64	   *old_tag = c->tag;
 	uint8	   *old_used = c->used;
-	uint8	   *old_nulls = c->nulls;
+	bool	   *old_nulls = c->nulls;
 	Datum	   *old_val = c->val;
 
 	c->live = 0;
 	table_alloc(c, old_slots << 1);
 	for (uint64 i = 0; i < old_slots; i++)
 		if (old_used[i])
-			insert_slot(c, old_tag[i], &old_val[i * c->spec.nvars], old_nulls[i]);
+			insert_slot(c, old_tag[i], &old_val[i * c->spec.nvars], &old_nulls[i * c->spec.nvars]);
 	pfree(old_tag);
 	pfree(old_used);
 	pfree(old_nulls);
@@ -157,12 +163,11 @@ void
 sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b)
 {
 	const int	nvars = c->spec.nvars;
-	Datum		vals[SIFT_WIN_CARRY_MAX_VARS];
+	Datum	   *vals = c->row_vals;
+	bool	   *nulls = c->row_nulls;
 
 	for (uint32 r = 0; r < b->n; r++)
 	{
-		uint8		nulls = 0;
-
 		if (b->mask != NULL && !((b->mask[r >> 6] >> (r & 63)) & 1))
 			continue;
 		if (c->live * 4 >= c->slots * 3)
@@ -176,7 +181,7 @@ sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b)
 			const SiftVec *v = &b->col[c->spec.slot[i]];
 			const bool	valid = sift_vec_valid_at(v, r);
 
-			nulls |= (uint8) (!valid << i);
+			nulls[i] = !valid;
 			vals[i] = valid ? datum_at(c->spec.typid[i], v, r) : (Datum) 0;
 		}
 		insert_slot(c, b->tag[r], vals, nulls);
@@ -198,7 +203,7 @@ sift_win_carry_take(SiftWinCarry *c, uint64 tag, Datum *values, bool *isnull)
 	for (int k = 0; k < c->spec.nvars; k++)
 	{
 		values[k] = c->val[i * c->spec.nvars + k];
-		isnull[k] = (c->nulls[i] >> k) & 1;
+		isnull[k] = c->nulls[i * c->spec.nvars + k];
 	}
 	hole = i;
 	for (j = (i + 1) & mask; c->used[j]; j = (j + 1) & mask)
@@ -208,7 +213,7 @@ sift_win_carry_take(SiftWinCarry *c, uint64 tag, Datum *values, bool *isnull)
 		if (((j - home) & mask) >= ((j - hole) & mask))
 		{
 			c->tag[hole] = c->tag[j];
-			c->nulls[hole] = c->nulls[j];
+			memcpy(&c->nulls[hole * c->spec.nvars], &c->nulls[j * c->spec.nvars], c->spec.nvars * sizeof(bool));
 			memcpy(&c->val[hole * c->spec.nvars], &c->val[j * c->spec.nvars], c->spec.nvars * sizeof(Datum));
 			hole = j;
 		}
@@ -221,6 +226,8 @@ sift_win_carry_take(SiftWinCarry *c, uint64 tag, Datum *values, bool *isnull)
 void
 sift_win_carry_free(SiftWinCarry *c)
 {
+	pfree(c->row_vals);
+	pfree(c->row_nulls);
 	pfree(c->tag);
 	pfree(c->used);
 	pfree(c->nulls);

@@ -30,7 +30,7 @@ test_table_fits_budget(void)
 static void
 test_table_fits_one_palloc(void)
 {
-	const int	nvars = SIFT_WIN_CARRY_MAX_VARS;
+	const int	nvars = 12;
 
 	SIFT_CHECK(max_slots_at(nvars, (uint64) 4 << 30) * nvars * sizeof(Datum) <= MaxAllocSize);
 }

@@ -176,8 +176,6 @@ SIFT_SPILL_MAX_PARTS	tuning bound of an algorithm (memory, batch or radix size, 
 SIFT_STAR_MAX_DIMS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STAR_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STAR_MAX_PAY	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_STREAM_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_STREAM_MAX_VALS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STREAM_NO_LIMIT	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_TBL_LOG_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_TIDB_MAX_OFFSET	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
@@ -240,7 +238,6 @@ OUT_SLOTS	size of the arrays of output vectors of an unnest group scan (col/f2/a
 RG_FIRST_SLOTS	partitions (1024) a regrouped window of a SiftAgg scan starts with (agg/win/par.c): the table doubles up to the room work_mem leaves, at most RG_MAX_GROUPS
 SEMI_ENTRIES	key sets (16) of the small tables a ranked scan tests an INCLUDE column against that a backend keeps for the next statement (bm25/semi_cache.c): past it the least recently used set is dropped and read again; the rows are the same
 SIFT_DICT_MAX_VALUES	distinct values (65,536) of a text key up to which the cost model of the parallel plan prices the key as dictionary codes, not as strings (agg/par/path.c): it changes the price of a plan, not its rows
-SIFT_WIN_CARRY_MAX_VARS	columns (8) a window of a SiftAgg scan carries from its batches to its output rows (agg/win/carry.h): past it nothing is carried and the columns of each row are fetched from the table; the rows are the same
 SORT_LOOKUP_MAX_ROWS	rows (10,000) a statement with no ORDER BY and no LIMIT may be estimated to return for a projection sort to seek them (col/f2/agg/proj/sort_plan.c): above it the projection sort is not planned for the statement; the rows are the same
 STAT_SLOTS	slots (1024) of the backend cache of the column totals of the parts, direct-mapped by part and column (col/f2/agg/colstat.c): the entry a new one replaces is read from the part again; the rows are the same
 ENC_SLOTS	the size of the table of the encodings of a column (col/f2/choices.c): the enumeration of the encodings plus one; no count is refused

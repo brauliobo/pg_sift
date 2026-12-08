@@ -105,7 +105,7 @@ struct SiftAggSource
 	/* the next batch, valid until the next call; false at the end. The rows come in the order of the parts when the operator asked for a sorted scan */
 	bool		(*next) (SiftAggSource *s, SiftAggBatch *out);
 	/* the rows of the partition of this key that have not been given are not wanted (NULL: the source cannot pass over them) */
-	void		(*skip) (SiftAggSource *s, const int64 *part_key, uint8 part_nulls);
+	void		(*skip) (SiftAggSource *s, const int64 *part_key, const bool *part_nulls);
 	/* the columns attnos[0 .. n-1] of the table for the row of the tag, as the Datums of their types */
 	bool		(*fetch) (SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 	void		(*close) (SiftAggSource *s);

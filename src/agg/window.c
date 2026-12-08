@@ -47,18 +47,18 @@ struct SiftWindowExec
 	void	   *emit_arg;
 
 	bool		has_cur;
-	int64		cur_part[SIFT_WIN_MAX_KEYS];
-	int64		cur_ord[SIFT_WIN_MAX_KEYS];
-	uint8		cur_pnull;
-	uint8		cur_onull;
+	int64		*cur_part;
+	int64		*cur_ord;
+	bool	   *cur_pnull;
+	bool	   *cur_onull;
 	uint64		n_recv;			/* rows of the partition taken so far = the index of the next one */
 	uint64		pend_first;		/* the index of the first row in the ring */
 	uint64		group_first;	/* the index of the first row of the open peer group */
 	BufFile    *spill;			/* the rows of the open peer group that left the ring, in order: they are the rows before pend_first */
 	uint64		n_spilled;
 	bool		spill_rewound;
-	SiftWinVal	range_val[SIFT_WIN_MAX_FUNCS];
-	uint16		range_nulls;
+	SiftWinVal	*range_val;
+	bool	   *range_nulls;
 	bool		skipping;
 	uint32		max_lead;
 	bool		has_range;
@@ -66,7 +66,7 @@ struct SiftWindowExec
 	SiftWinRow *replay;
 	Size		row_size;
 	uint32		cap;
-	FuncState	fs[SIFT_WIN_MAX_FUNCS];
+	FuncState	*fs;
 	SiftWinRow *distinct_row;	/* the row DISTINCT ON emits; SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
 	SiftWinFrameBuf *fb;		/* partition buffer for general frames / whole-partition / navigation funcs */
 	SiftWinRow *frame_row;
@@ -153,8 +153,18 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	SiftWindowExec *w = alloc_i128(cxt, sizeof(SiftWindowExec));
 	const int	ncols = spec->n_part + spec->n_ord + spec->n_funcs;
 
-	Assert(spec->n_part <= SIFT_WIN_MAX_KEYS && spec->n_ord <= SIFT_WIN_MAX_KEYS && spec->n_funcs <= SIFT_WIN_MAX_FUNCS);
 	w->spec = *spec;
+	w->cur_part = MemoryContextAlloc(cxt, spec->n_part * sizeof(int64));
+	w->cur_ord = MemoryContextAllocZero(cxt, spec->n_ord * sizeof(int64));
+	w->cur_pnull = MemoryContextAlloc(cxt, spec->n_part * sizeof(bool));
+	w->cur_onull = MemoryContextAllocZero(cxt, spec->n_ord * sizeof(bool));
+	w->range_val = alloc_i128(cxt, spec->n_funcs * sizeof(SiftWinVal));
+	w->range_nulls = MemoryContextAlloc(cxt, spec->n_funcs * sizeof(bool));
+	w->fs = alloc_i128(cxt, spec->n_funcs * sizeof(FuncState));
+	w->batch.part = MemoryContextAlloc(cxt, spec->n_part * sizeof(SiftVec *));
+	w->batch.ord = MemoryContextAlloc(cxt, spec->n_ord * sizeof(SiftVec *));
+	w->batch.arg = MemoryContextAllocZero(cxt, spec->n_funcs * sizeof(SiftVec *));
+	w->batch.arg2 = MemoryContextAllocZero(cxt, spec->n_funcs * sizeof(SiftVec *));
 	w->fixed_bytes = fixed_bytes(spec);
 	w->done = spec->limit == 0;
 	w->cxt = cxt;
@@ -166,7 +176,7 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	w->col = MemoryContextAllocAligned(cxt, (Size) ncols * SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	w->colv = MemoryContextAllocAligned(cxt, (Size) ncols * SIFT_VEC_WORDS * sizeof(uint64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	w->sel = MemoryContextAllocAligned(cxt, (SIFT_VEC_LEN + SIFT_SEL_SLACK) * sizeof(uint16), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	w->row_size = offsetof(SiftWinRow, res) + spec->n_funcs * sizeof(SiftWinVal);
+	w->row_size = sift_win_row_size(spec->n_funcs);
 	if (sift_win_needs_frame_buf(spec))
 	{
 		if (spec->topk.active)
@@ -204,7 +214,6 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	w->cap = 64;
 	while (w->cap < w->max_lead + 2)
 		w->cap *= 2;
-	w->row_size = offsetof(SiftWinRow, res) + spec->n_funcs * sizeof(SiftWinVal);
 	w->max_bytes = Max(max_bytes, w->fixed_bytes + (uint64) w->cap * w->row_size);
 	w->ring = alloc_i128(cxt, (Size) w->cap * w->row_size);
 	if (spec->mode != SWIN_MODE_WINDOW)
@@ -234,6 +243,17 @@ sift_window_free(SiftWindowExec *w)
 		pfree(w->distinct_row);
 	if (w->ring)
 		pfree(w->ring);
+	pfree(w->cur_part);
+	pfree(w->cur_ord);
+	pfree(w->cur_pnull);
+	pfree(w->cur_onull);
+	pfree(w->range_val);
+	pfree(w->range_nulls);
+	pfree(w->fs);
+	pfree(w->batch.part);
+	pfree(w->batch.ord);
+	pfree(w->batch.arg);
+	pfree(w->batch.arg2);
 	pfree(w->col);
 	pfree(w->colv);
 	pfree(w->sel);
@@ -266,19 +286,19 @@ slot_of(SiftWindowExec *w, uint64 idx)
 }
 
 static void
-set_res(SiftWinRow *r, int f, SiftWinVal v, bool null)
+set_res(const SiftWindowExec *w, SiftWinRow *r, int f, SiftWinVal v, bool null)
 {
 	r->res[f] = v;
-	r->res_nulls = (uint16) ((r->res_nulls & ~(1u << f)) | ((null ? 1u : 0u) << f));
+	sift_win_row_flags(r, w->spec.n_funcs)[f] = null;
 }
 
 static void
-default_of(const SiftWinFuncSpec *fn, SiftWinRow *r, int f)
+default_of(const SiftWindowExec *w, const SiftWinFuncSpec *fn, SiftWinRow *r, int f)
 {
 	SiftWinVal	z;
 
 	memset(&z, 0, sizeof(z));
-	set_res(r, f, fn->has_default ? fn->default_val : z, !fn->has_default);
+	set_res(w, r, f, fn->has_default ? fn->default_val : z, !fn->has_default);
 }
 
 /* The result cell of a LEAD holds its argument until the row is emitted. Its target is still pending. */
@@ -293,9 +313,9 @@ resolve_lead(SiftWindowExec *w, SiftWinRow *r, uint64 idx)
 		if (fn->kind != SWIN_LEAD)
 			continue;
 		if (target < w->n_recv)
-			set_res(r, f, slot_of(w, target)->res[f], (slot_of(w, target)->res_nulls >> f) & 1);
+			set_res(w, r, f, slot_of(w, target)->res[f], sift_win_row_flags(slot_of(w, target), w->spec.n_funcs)[f]);
 		else
-			default_of(fn, r, f);
+			default_of(w, fn, r, f);
 	}
 }
 
@@ -455,7 +475,7 @@ replay_spill(SiftWindowExec *w)
 		BufFileReadExact(w->spill, r, w->row_size);
 		for (int f = 0; f < w->spec.n_funcs; f++)
 			if (is_range_func(&w->spec.funcs[f]))
-				set_res(r, f, w->range_val[f], (w->range_nulls >> f) & 1);
+				set_res(w, r, f, w->range_val[f], w->range_nulls[f]);
 		w->n_spilled--;
 		emit_row(w, r);
 	}
@@ -472,15 +492,14 @@ finish_peer(SiftWindowExec *w)
 {
 	if (w->group_first == w->n_recv)
 		return;
-	w->range_nulls = 0;
 	for (int f = 0; f < w->spec.n_funcs; f++)
 		if (is_range_func(&w->spec.funcs[f]))
 		{
 			const bool	null = !snapshot(w, f, &w->range_val[f]);
 
-			w->range_nulls |= (uint16) (null << f);
+			w->range_nulls[f] = null;
 			for (uint64 i = Max(w->group_first, w->pend_first); i < w->n_recv; i++)
-				set_res(slot_of(w, i), f, w->range_val[f], null);
+				set_res(w, slot_of(w, i), f, w->range_val[f], null);
 		}
 	w->group_first = w->n_recv;
 	if (w->spill)
@@ -607,13 +626,13 @@ val_at(const SiftWindowExec *w, int f, uint16 i, bool *null)
 }
 
 static bool
-key_differs(const SiftWindowExec *w, int c0, int n, uint16 i, const int64 *cur, uint8 cur_nulls)
+key_differs(const SiftWindowExec *w, int c0, int n, uint16 i, const int64 *cur, const bool *cur_nulls)
 {
 	for (int k = 0; k < n; k++)
 	{
 		const bool	isnull = !BIT(COLV(w, c0 + k), i);
 
-		if (isnull != (bool) ((cur_nulls >> k) & 1) || (!isnull && COL(w, c0 + k)[i] != cur[k]))
+		if (isnull != cur_nulls[k] || (!isnull && COL(w, c0 + k)[i] != cur[k]))
 			return true;
 	}
 	return false;
@@ -646,7 +665,7 @@ fill_row(const SiftWindowExec *w, uint16 i, SiftWinRow *row)
 {
 	row->tag = w->batch.tag ? w->batch.tag[w->batch.mask ? w->sel[i] : i] : 0;
 	row->part_idx = w->n_recv;
-	row->res_nulls = 0;
+	memset(sift_win_row_flags(row, w->spec.n_funcs), 0, 2 * w->spec.n_funcs * sizeof(bool));
 }
 
 /* the rank-like value the top-K of a partition tests for the row that is about to be taken */
@@ -700,36 +719,36 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 		{
 			case SWIN_ROW_NUMBER:
 				v.i = (int64) w->n_recv + 1;
-				set_res(r, f, v, false);
+				set_res(w, r, f, v, false);
 				break;
 			case SWIN_RANK:
 				if (peer_start)
 					s->rank = (int64) w->n_recv + 1;
 				v.i = s->rank;
-				set_res(r, f, v, false);
+				set_res(w, r, f, v, false);
 				break;
 			case SWIN_DENSE_RANK:
 				s->dense += peer_start;
 				v.i = s->dense;
-				set_res(r, f, v, false);
+				set_res(w, r, f, v, false);
 				break;
 			case SWIN_LAG:
 				if (fn->offset == 0)
-					set_res(r, f, arg, null);
+					set_res(w, r, f, arg, null);
 				else
 				{
 					const uint32 at = (uint32) (w->n_recv % fn->offset);
 
 					if (w->n_recv >= fn->offset)
-						set_res(r, f, s->hist[at], s->hist_null[at]);
+						set_res(w, r, f, s->hist[at], s->hist_null[at]);
 					else
-						default_of(fn, r, f);
+						default_of(w, fn, r, f);
 					s->hist[at] = arg;
 					s->hist_null[at] = null;
 				}
 				break;
 			case SWIN_LEAD:
-				set_res(r, f, arg, null);
+				set_res(w, r, f, arg, null);
 				break;
 			case SWIN_FIRST_VALUE:
 				if (!w->n_recv)
@@ -737,7 +756,7 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 					s->first = arg;
 					s->first_null = null;
 				}
-				set_res(r, f, s->first, s->first_null);
+				set_res(w, r, f, s->first, s->first_null);
 				break;
 			default:
 				accumulate(w, f, arg, null);
@@ -745,7 +764,7 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 				{
 					const bool	ok = snapshot(w, f, &v);
 
-					set_res(r, f, v, !ok);
+					set_res(w, r, f, v, !ok);
 				}
 		}
 	}
@@ -758,9 +777,9 @@ reset_partition(SiftWindowExec *w, uint16 i)
 {
 	for (int k = 0; k < w->spec.n_part; k++)
 		w->cur_part[k] = COL(w, PCOL(k))[i];
-	w->cur_pnull = 0;
+
 	for (int k = 0; k < w->spec.n_part; k++)
-		w->cur_pnull |= (uint8) (!BIT(COLV(w, PCOL(k)), i) << k);
+		w->cur_pnull[k] = !BIT(COLV(w, PCOL(k)), i);
 	w->has_cur = true;
 	w->skipping = false;
 	for (int f = 0; f < w->spec.n_funcs; f++)
@@ -797,18 +816,18 @@ row_step(SiftWindowExec *w, uint16 i, bool pstart, bool ostart)
 	}
 	if (peer_start)
 	{
-		w->cur_onull = 0;
+
 		for (int k = 0; k < w->spec.n_ord; k++)
 		{
 			w->cur_ord[k] = COL(w, OCOL(w, k))[i];
-			w->cur_onull |= (uint8) (!BIT(COLV(w, OCOL(w, k)), i) << k);
+			w->cur_onull[k] = !BIT(COLV(w, OCOL(w, k)), i);
 		}
 	}
 	w->st.rows_looked++;
 	if (w->spec.mode != SWIN_MODE_WINDOW)
 	{
 		fill_row(w, i, w->distinct_row);
-		w->distinct_row->res_nulls = (uint16) ((1u << w->spec.n_funcs) - 1);
+		memset(sift_win_row_flags(w->distinct_row, w->spec.n_funcs), true, w->spec.n_funcs * sizeof(bool));
 		if (w->spec.mode == SWIN_MODE_DISTINCT_FIRST)
 		{
 			emit_row(w, w->distinct_row);
@@ -910,7 +929,7 @@ sift_window_step(SiftWindowExec *w)
 		else
 		{
 			CHECK_FOR_INTERRUPTS();
-			w->batch = (SiftWinBatch) {0};
+			w->batch.n = 0;
 			w->pos = 0;
 			w->eof = !w->next(w->src, &w->batch);
 			prepare_batch(w);

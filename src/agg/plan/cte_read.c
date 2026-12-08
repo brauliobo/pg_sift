@@ -281,8 +281,9 @@ lateral_nonempty_rarg(const Query *q, const Node *larg, const Node *n, ReadWalk 
 	rte = rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable);
 	if ((lhs = lhs_rels(larg)) == NULL)
 		return false;
-	for (int depth = 0; depth <= 2; depth++)
+	for (int depth = 0;; depth++)
 	{
+		check_stack_depth();
 		if (rte->rtekind == RTE_FUNCTION)
 			return lateral_func_ok(q, rte, depth, lhs, rw);
 		if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->securityQuals != NIL || (sub = sift_cte_folded_query_cached(rw->folded_cache, rte->subquery)) == NULL ||
@@ -299,7 +300,6 @@ lateral_nonempty_rarg(const Query *q, const Node *larg, const Node *n, ReadWalk 
 		if (rte->rtekind != RTE_FUNCTION && sub->jointree->quals != NULL)
 			return false;
 	}
-	return false;
 }
 
 static bool

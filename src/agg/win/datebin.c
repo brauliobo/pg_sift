@@ -215,6 +215,12 @@ typedef struct WinxState
 	WinxCell   *ring;			/* LAG: the arguments of the last offset rows of the partition, row j in slot j % offset */
 } WinxState;
 
+typedef struct WinxKey
+{
+	int64		value;
+	bool		null;
+} WinxKey;
+
 struct SiftWinx
 {
 	MemoryContext cx;
@@ -228,16 +234,14 @@ struct SiftWinx
 	uint32		pos;
 	bool		eof;
 	bool		have_prev;
-	int64		prev_part[SIFT_WINX_MAX_KEYS];
-	uint8		prev_part_null;
-	int64		prev_ord[SIFT_WINX_MAX_KEYS];
-	uint8		prev_ord_null;
+	WinxKey    *prev_part;
+	WinxKey    *prev_ord;
 	uint64		part_idx;
 	uint64		rank;
 	uint64		dense;
-	WinxState	fs[SIFT_WINX_MAX_FUNCS];
+	WinxState	*fs;
 	int			ncells;			/* the LAG and LEAD functions: each has a cell per row */
-	int			cell_of_func[SIFT_WINX_MAX_FUNCS];
+	int			*cell_of_func;
 	uint32		max_lead;
 	bool		has_lead;
 	uint64	   *ptag;
@@ -255,6 +259,8 @@ struct SiftWinx
 	uint64	   *ltag;
 	SiftWinxVal *lres;
 	WinxCell   *lcells;
+	WinxCell   *cells;
+	SiftWinxVal *res;
 };
 
 static inline bool
@@ -313,9 +319,16 @@ sift_winx_create(MemoryContext cx, const SiftWinxSpec *spec, SiftWinxNext next, 
 {
 	SiftWinx   *w = MemoryContextAllocAligned(cx, sizeof(SiftWinx), _Alignof(SiftWinx), MCXT_ALLOC_ZERO);
 
-	SIFT_INVARIANT(spec->n_part <= SIFT_WINX_MAX_KEYS && spec->n_ord <= SIFT_WINX_MAX_KEYS && spec->nfuncs <= SIFT_WINX_MAX_FUNCS, "window: too many keys or functions");
 	w->cx = cx;
 	w->spec = *spec;
+	w->prev_part = MemoryContextAlloc(cx, spec->n_part * sizeof(WinxKey));
+	w->prev_ord = MemoryContextAlloc(cx, spec->n_ord * sizeof(WinxKey));
+	w->batch.part = MemoryContextAlloc(cx, spec->n_part * sizeof(SiftVec *));
+	w->batch.ord = MemoryContextAlloc(cx, spec->n_ord * sizeof(SiftVec *));
+	w->batch.arg = MemoryContextAllocZero(cx, spec->nfuncs * sizeof(SiftVec *));
+	w->batch.filter = MemoryContextAlloc(cx, spec->nfilters * sizeof(uint64 *));
+	w->fs = MemoryContextAllocAligned(cx, spec->nfuncs * sizeof(WinxState), _Alignof(WinxState), MCXT_ALLOC_ZERO);
+	w->cell_of_func = MemoryContextAlloc(cx, spec->nfuncs * sizeof(int));
 	w->next = next;
 	w->src = src;
 	w->emit = emit;
@@ -336,6 +349,8 @@ sift_winx_create(MemoryContext cx, const SiftWinxSpec *spec, SiftWinxNext next, 
 			w->max_lead = Max(w->max_lead, fn->offset);
 		}
 	}
+	w->cells = MemoryContextAlloc(cx, Max(w->ncells, 1) * sizeof(WinxCell));
+	w->res = MemoryContextAllocAligned(cx, spec->nfuncs * sizeof(SiftWinxVal), _Alignof(SiftWinxVal), 0);
 	w->spec.max_pending = Min(spec->max_pending, MaxAllocSize / (sizeof(WinxCell) * Max(w->ncells, 1)));
 	if (w->has_lead)
 	{
@@ -723,12 +738,10 @@ winx_lead_drain(SiftWinx *w, uint64 until)
 static void
 winx_emit_row(SiftWinx *w, uint64 tag, uint64 row_number, const WinxCell *cells)
 {
-	SiftWinxVal res[SIFT_WINX_MAX_FUNCS];
-
 	if (!w->has_lead)
 	{
-		winx_row_result(w, row_number, cells, res);
-		w->emit(w->emit_arg, tag, res);
+		winx_row_result(w, row_number, cells, w->res);
+		w->emit(w->emit_arg, tag, w->res);
 		w->st.rows++;
 		return;
 	}
@@ -779,7 +792,7 @@ winx_flush(SiftWinx *w, uint64 until)
 	}
 	while (w->nspilled && w->st.rows < until)
 	{
-		WinxCell	cells[SIFT_WINX_MAX_FUNCS];
+		WinxCell   *cells = w->cells;
 		uint64		head[2];
 
 		BufFileReadExact(w->pspill, head, sizeof(head));
@@ -838,25 +851,39 @@ winx_new_partition(SiftWinx *w)
 }
 
 static bool
+keys_match(const SiftVec *const *vec, const WinxKey *keys, int n, uint32 r)
+{
+	int k = 0;
+
+	for (; k < n; k++)
+	{
+		int64		value;
+		const bool	null = !vec_i64(vec[k], r, &value);
+
+		if (null != keys[k].null || (!null && value != keys[k].value))
+			break;
+	}
+	return k == n;
+}
+
+static void
+read_keys(const SiftVec *const *vec, WinxKey *keys, int n, uint32 r)
+{
+	for (int k = 0; k < n; k++)
+		keys[k].null = !vec_i64(vec[k], r, &keys[k].value);
+}
+
+static bool
 winx_row(SiftWinx *w, const SiftWinxBatch *b, uint32 r, uint64 until)
 {
-	int64		part[SIFT_WINX_MAX_KEYS], ord[SIFT_WINX_MAX_KEYS];
-	uint8		part_null = 0, ord_null = 0;
 	bool		new_part, new_peer = false;
 	uint64		tag = b->tag != NULL ? b->tag[r] : w->st.rows_in;
-	WinxCell	cells[SIFT_WINX_MAX_FUNCS];
+	WinxCell   *cells = w->cells;
 
 	if (b->mask != NULL && !mask_bit(b->mask, r))
 		return true;
-	for (int k = 0; k < w->spec.n_part; k++)
-		if (!vec_i64(b->part[k], r, &part[k]))
-			part_null |= (uint8) (1 << k), part[k] = 0;
-	for (int k = 0; k < w->spec.n_ord; k++)
-		if (!vec_i64(b->ord[k], r, &ord[k]))
-			ord_null |= (uint8) (1 << k), ord[k] = 0;
-	new_part = !w->have_prev || part_null != w->prev_part_null || memcmp(part, w->prev_part, sizeof(int64) * (size_t) w->spec.n_part) != 0;
-	if (!new_part)
-		new_peer = ord_null != w->prev_ord_null || memcmp(ord, w->prev_ord, sizeof(int64) * (size_t) w->spec.n_ord) != 0;
+	new_part = !w->have_prev || !keys_match(b->part, w->prev_part, w->spec.n_part, r);
+	new_peer = !new_part && !keys_match(b->ord, w->prev_ord, w->spec.n_ord, r);
 	if ((new_part || new_peer) && !winx_flush(w, until))
 		return false;
 	if (new_part)
@@ -871,10 +898,10 @@ winx_row(SiftWinx *w, const SiftWinxBatch *b, uint32 r, uint64 until)
 		w->dense++;
 	}
 	w->have_prev = true;
-	memcpy(w->prev_part, part, sizeof(int64) * (size_t) w->spec.n_part);
-	memcpy(w->prev_ord, ord, sizeof(int64) * (size_t) w->spec.n_ord);
-	w->prev_part_null = part_null;
-	w->prev_ord_null = ord_null;
+	if (new_part)
+		read_keys(b->part, w->prev_part, w->spec.n_part, r);
+	if (new_part || new_peer)
+		read_keys(b->ord, w->prev_ord, w->spec.n_ord, r);
 	w->part_idx++;
 	w->st.rows_in++;
 	winx_row_cells(w, b, r, cells);
@@ -896,7 +923,7 @@ sift_winx_step(SiftWinx *w)
 		if (w->pos == w->batch.n)
 		{
 			CHECK_FOR_INTERRUPTS();
-			w->batch = (SiftWinxBatch) {0};
+			w->batch.n = 0;
 			w->pos = 0;
 			w->eof = !w->next(w->src, &w->batch);
 			continue;
@@ -935,5 +962,15 @@ sift_winx_free(SiftWinx *w)
 		pfree(w->lres);
 		pfree(w->lcells);
 	}
+	pfree(w->prev_part);
+	pfree(w->prev_ord);
+	pfree(w->batch.part);
+	pfree(w->batch.ord);
+	pfree(w->batch.arg);
+	pfree(w->batch.filter);
+	pfree(w->fs);
+	pfree(w->cell_of_func);
+	pfree(w->cells);
+	pfree(w->res);
 	pfree(w);
 }

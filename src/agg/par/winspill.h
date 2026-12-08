@@ -13,7 +13,7 @@
 typedef struct SiftParWinSpill SiftParWinSpill;
 
 /* The sort of one partition of at most max_bytes of memory, in a context of cx; arg_slot[f] >= 0: function f has an argument */
-extern SiftParWinSpill *sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *arg_slot, uint64 max_bytes);
+extern SiftParWinSpill *sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *ord_slot, const int *arg_slot, uint64 max_bytes);
 
 /* A row: its tag, the value and NULL flag of each order key, and of the argument of each function that has one (the layout of a SiftParWinItem) */
 extern void sift_par_win_spill_put(SiftParWinSpill *s, uint64 tag, const int64 *ord, const uint8 *ord_null, const int64 *arg, const uint8 *arg_null);

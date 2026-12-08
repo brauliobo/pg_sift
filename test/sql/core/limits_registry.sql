@@ -3,6 +3,14 @@ CREATE EXTENSION pg_sift_test;
 
 SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_limits() ORDER BY id;
 
+DO $$
+BEGIN
+	IF EXISTS (SELECT FROM sift._test_limits()
+	           WHERE id IN ('agg_join_keys', 'stream_aggs', 'stream_filters', 'win_keys', 'win_funcs', 'winx_keys', 'winx_funcs', 'winx_filters')) THEN
+		RAISE EXCEPTION 'retired clause limits are still registered';
+	END IF;
+END $$;
+
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
 SELECT id, dflt, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;

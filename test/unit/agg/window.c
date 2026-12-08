@@ -29,6 +29,7 @@ range_window(uint64 max_bytes)
 {
 	SiftWindowSpec spec = {.mode = SWIN_MODE_WINDOW,.n_part = 1,.n_ord = 1,.n_funcs = 1,.limit = SIFT_WIN_NO_LIMIT};
 
+	spec.funcs = MemoryContextAllocAligned(CurrentMemoryContext, spec.n_funcs * sizeof(SiftWinFuncSpec), _Alignof(SiftWinFuncSpec), 0);
 	spec.funcs[0] = (SiftWinFuncSpec) {.kind = SWIN_COUNT_STAR,.range_frame = true};
 	return sift_window_create(CurrentMemoryContext, &spec, max_bytes, NULL, NULL, NULL, NULL, NULL);
 }
@@ -65,7 +66,8 @@ test_frame_wide_varlena_spill(void)
 	char		buf[4][12000];
 	SiftStrView sv[4];
 	const SiftVec arg_vec = {.data = sv,.all_valid = true,.dense = true,.len = 4,.type = SVEC_STRVIEW};
-	const SiftWinBatch batch = {.n = 4,.arg = {&arg_vec, &arg_vec}};
+	const SiftVec *args[] = {&arg_vec, &arg_vec};
+	const SiftWinBatch batch = {.n = 4,.arg = args};
 
 	for (int r = 0; r < 4; r++)
 	{
@@ -79,8 +81,9 @@ test_frame_wide_varlena_spill(void)
 			.frame = {.mode = SWIN_FRAME_ROWS,.start_kind = SWIN_BND_OFFSET_PRECEDING,.start_off = 1,
 					  .end_kind = SWIN_BND_OFFSET_FOLLOWING,.end_off = 1}};
 		SiftWinFrameBuf *fb;
-		SiftWinRow *out = palloc0(offsetof(SiftWinRow, res) + sizeof(SiftWinVal));
+		SiftWinRow *out = MemoryContextAllocAligned(CurrentMemoryContext, sift_win_row_size(spec.n_funcs), _Alignof(SiftWinRow), MCXT_ALLOC_ZERO);
 
+		spec.funcs = MemoryContextAllocAligned(CurrentMemoryContext, spec.n_funcs * sizeof(SiftWinFuncSpec), _Alignof(SiftWinFuncSpec), 0);
 		spec.funcs[0] = (SiftWinFuncSpec) {.kind = SWIN_LAST_VALUE,.arg_type = SVEC_STRVIEW};
 		fb = sift_win_frame_create(CurrentMemoryContext, &spec, 16384);
 		for (uint32 r = 0; r < 4; r++)
@@ -92,7 +95,7 @@ test_frame_wide_varlena_spill(void)
 			const text *t;
 
 			SIFT_CHECK(sift_win_frame_next(fb, out));
-			SIFT_CHECK(out->res_nulls == 0);
+			SIFT_CHECK(!sift_win_row_flags(out, spec.n_funcs)[0] && (spec.n_funcs == 1 || !sift_win_row_flags(out, spec.n_funcs)[1]));
 			t = (const text *) DatumGetPointer((Datum) out->res[0].i);
 			SIFT_CHECK(VARSIZE_ANY_EXHDR(t) == sizeof(buf[want]));
 			SIFT_CHECK(memcmp(VARDATA_ANY(t), buf[want], sizeof(buf[want])) == 0);
@@ -108,8 +111,9 @@ test_frame_wide_varlena_spill(void)
 			.frame = {.mode = SWIN_FRAME_ROWS,.start_kind = SWIN_BND_OFFSET_PRECEDING,.start_off = 1,
 					  .end_kind = SWIN_BND_OFFSET_FOLLOWING,.end_off = 1}};
 		SiftWinFrameBuf *fb;
-		SiftWinRow *out = palloc0(offsetof(SiftWinRow, res) + 2 * sizeof(SiftWinVal));
+		SiftWinRow *out = MemoryContextAllocAligned(CurrentMemoryContext, sift_win_row_size(spec.n_funcs), _Alignof(SiftWinRow), MCXT_ALLOC_ZERO);
 
+		spec.funcs = MemoryContextAllocAligned(CurrentMemoryContext, spec.n_funcs * sizeof(SiftWinFuncSpec), _Alignof(SiftWinFuncSpec), 0);
 		spec.funcs[0] = (SiftWinFuncSpec) {.kind = SWIN_FIRST_VALUE,.arg_type = SVEC_STRVIEW};
 		spec.funcs[1] = (SiftWinFuncSpec) {.kind = SWIN_LAST_VALUE,.arg_type = SVEC_STRVIEW};
 		fb = sift_win_frame_create(CurrentMemoryContext, &spec, 16384);
@@ -124,7 +128,7 @@ test_frame_wide_varlena_spill(void)
 			const text *t1;
 
 			SIFT_CHECK(sift_win_frame_next(fb, out));
-			SIFT_CHECK(out->res_nulls == 0);
+			SIFT_CHECK(!sift_win_row_flags(out, spec.n_funcs)[0] && (spec.n_funcs == 1 || !sift_win_row_flags(out, spec.n_funcs)[1]));
 			t0 = (const text *) DatumGetPointer((Datum) out->res[0].i);
 			t1 = (const text *) DatumGetPointer((Datum) out->res[1].i);
 			SIFT_CHECK(VARSIZE_ANY_EXHDR(t0) == sizeof(buf[want0]) && memcmp(VARDATA_ANY(t0), buf[want0], sizeof(buf[want0])) == 0);

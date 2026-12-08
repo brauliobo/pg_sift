@@ -14,8 +14,8 @@
 #include "agg/win/window.h"
 #include "agg/win/carry.h"
 
-/* The row of a result: its tag and the value of each function (NULL where the bit f of res_nulls is set) */
-typedef void (*SiftAggParWinEmit) (void *arg, uint64 tag, const SiftWinVal *res, uint16 res_nulls);
+/* The row of a result: its tag and the value of each function (with its NULL flag) */
+typedef void (*SiftAggParWinEmit) (void *arg, uint64 tag, const SiftWinVal *res, const bool *res_nulls);
 
 /* Whether the threads run the window of spec over the input in (before sift_agg_window_partsort changes the slots of the keys) */
 extern bool sift_agg_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in);

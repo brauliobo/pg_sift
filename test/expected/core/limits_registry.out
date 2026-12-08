@@ -5,7 +5,6 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
 ------------------------+---------------------------------+---------------------+-----------+--------
  agg_case_conds         | SIFT_AGG_MAX_CASE               |                   4 | t         | t
  agg_derived            | SIFT_AGG_MAX_DERIVE             |                  64 | t         | t
- agg_join_keys          | JOIN_MAX_KEYS                   |                   8 | t         | t
  agg_lock_k             | SIFT_LOCK_MAX_K                 |                4096 | t         | t
  agg_pattern_bytes      | PATTERN_MAX                     |                4096 | t         | t
  agg_text_arms          | SIFT_AGG_TEXT_MAX_ARMS          |                  16 | t         | t
@@ -151,8 +150,6 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  skip_pending           | GORD_PEND_MAX                   |             1048576 | t         | t
  stage_fanin_cap        | SIFT_STAGE_FANIN_CAP            |                  64 | t         | t
  star_join_parts        | STAR_MAX_PARTS                  |               65536 | t         | t
- stream_aggs            | SIFT_AGG_STREAM_MAX_AGGS        |                  16 | t         | t
- stream_filters         | SIFT_AGG_STREAM_MAX_FILTERS     |                   4 | t         | t
  string_bytes           | SIFT_COL_MAX_VALUE              |          1073741823 | t         | t
  super_fan_max          | SIFT_SUPER_MAX_FAN              |                 256 | t         | t
  table_vblocks          | -                               |          4294967294 | t         | t
@@ -173,19 +170,21 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  vk_host_max_bytes      | SIFT_VK_HOST_MAX_BYTES          |            67108864 | t         | f
  wide_dict_bytes        | -                               |          1073741823 | t         | t
  wide_digits            | SIFT_COL_MAX_WIDE_SCALE         |                  38 | t         | t
- win_funcs              | SIFT_WIN_MAX_FUNCS              |                   8 | t         | t
- win_keys               | SIFT_WIN_MAX_KEYS               |                   4 | t         | t
  win_offset             | SIFT_WIN_MAX_OFFSET             |                4096 | t         | t
  win_regroup_groups     | RG_MAX_GROUPS                   |            33554431 | t         | t
  win_regroup_rows       | RG_MAX_ROWS                     |            67108863 | t         | t
- winx_filters           | SIFT_WINX_MAX_FILTERS           |                  64 | t         | t
- winx_funcs             | SIFT_WINX_MAX_FUNCS             |                  16 | t         | t
- winx_keys              | SIFT_WINX_MAX_KEYS              |                   4 | t         | t
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(181 rows)
+(173 rows)
 
+DO $$
+BEGIN
+	IF EXISTS (SELECT FROM sift._test_limits()
+	           WHERE id IN ('agg_join_keys', 'stream_aggs', 'stream_filters', 'win_keys', 'win_funcs', 'winx_keys', 'winx_funcs', 'winx_filters')) THEN
+		RAISE EXCEPTION 'retired clause limits are still registered';
+	END IF;
+END $$;
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
 SELECT id, dflt, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;

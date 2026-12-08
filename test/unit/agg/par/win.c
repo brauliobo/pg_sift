@@ -17,6 +17,8 @@
 
 #define MAX_THREADS	4
 #define NCFG		60
+#define TEST_WIN_FUNCS 20
+#define TEST_WIN_KEYS 6
 #define NITEMS		12
 
 static int	nchecks;
@@ -42,20 +44,20 @@ typedef struct WItem
 	SiftParWinItem it;
 	uint32	   *pstart;
 	uint64	   *tag;
-	int64	   *ord[SIFT_WIN_MAX_KEYS];
-	uint8	   *ord_null[SIFT_WIN_MAX_KEYS];
-	int64	   *arg[SIFT_WIN_MAX_FUNCS];
-	uint8	   *arg_null[SIFT_WIN_MAX_FUNCS];
+	int64	   *ord[TEST_WIN_KEYS];
+	uint8	   *ord_null[TEST_WIN_KEYS];
+	int64	   *arg[TEST_WIN_FUNCS];
+	uint8	   *arg_null[TEST_WIN_FUNCS];
 	uint32	   *perm,
 			   *tmp;
 	uint8	   *peer;
 	uint64	   *otag;
 	SiftWinVal *res;
-	uint16	   *res_nulls;
+	bool	   *res_nulls;
 	SiftWinVal *want;
 	uint64	   *want_cnt;		/* AVG of integers: the rows folded */
 	uint64	   *want_tag;
-	uint16	   *want_nulls;
+	bool	   *want_nulls;
 	bool		ok;
 	SiftErr		err;
 } WItem;
@@ -115,11 +117,12 @@ pick_type(bool no_i64)
 static void
 make_spec(SiftParWinSpec *sp, SiftVecType *argtype)
 {
-	memset(sp, 0, sizeof(*sp));
-	sp->n_ord = rnd(4);
+	sp->ord = calloc(TEST_WIN_KEYS, sizeof(SiftParWinKey));
+	sp->func = aligned_alloc(_Alignof(SiftWinFuncSpec), TEST_WIN_FUNCS * sizeof(SiftWinFuncSpec));
+	sp->n_ord = rnd(TEST_WIN_KEYS + 1);
 	for (int k = 0; k < sp->n_ord; k++)
 		sp->ord[k] = (SiftParWinKey) {.desc = rnd(2),.nulls_first = rnd(2),.f64 = rnd(3) == 0};
-	sp->nfuncs = SIFT_WIN_MAX_FUNCS;
+	sp->nfuncs = TEST_WIN_FUNCS;
 	for (int f = 0; f < sp->nfuncs; f++)
 	{
 		SiftWinFuncSpec *fn = &sp->func[f];
@@ -243,7 +246,7 @@ ref_put(const WItem *it, uint32 o, int f, const SiftWinVal *v, bool null, int nf
 {
 	((WItem *) it)->want[(size_t) o * nf + f] = *v;
 	if (null)
-		((WItem *) it)->want_nulls[o] |= (uint16) (1u << f);
+		((WItem *) it)->want_nulls[(size_t) o * nf + f] = true;
 }
 
 static void
@@ -403,14 +406,14 @@ check_item(const SiftParWinSpec *sp, const WItem *it)
 	for (uint32 o = 0; o < it->it.n; o++)
 	{
 		PASS(it->otag[o] == it->want_tag[o]);
-		PASS(it->res_nulls[o] == it->want_nulls[o]);
 		for (int f = 0; f < nf; f++)
 		{
 			const SiftWinFuncSpec *fn = &sp->func[f];
 			const SiftWinVal *got = &it->res[(size_t) o * nf + f],
 					   *want = &it->want[(size_t) o * nf + f];
 
-			if ((it->want_nulls[o] >> f) & 1)
+			PASS(it->res_nulls[(size_t) o * nf + f] == it->want_nulls[(size_t) o * nf + f]);
+			if (it->want_nulls[(size_t) o * nf + f])
 				continue;
 			if (fn->kind == SWIN_AVG && fn->arg_type != SVEC_F64)
 			{
@@ -490,24 +493,15 @@ make_item(const SiftParWinSpec *sp, const SiftVecType *argtype, WItem *it, bool 
 	it->otag = alloc0(sizeof(uint64) * n);
 	it->res = aligned_alloc(16, ((sizeof(SiftWinVal) * nf * n + 15) / 16) * 16 + 16);
 	memset(it->res, 0, sizeof(SiftWinVal) * nf * n);
-	it->res_nulls = alloc0(sizeof(uint16) * n);
+	it->res_nulls = alloc0(sizeof(bool) * sp->nfuncs * n);
 	it->want = aligned_alloc(16, ((sizeof(SiftWinVal) * nf * n + 15) / 16) * 16 + 16);
 	memset(it->want, 0, sizeof(SiftWinVal) * nf * n);
 	it->want_cnt = alloc0(sizeof(uint64) * nf * n);
 	it->want_tag = alloc0(sizeof(uint64) * n);
-	it->want_nulls = alloc0(sizeof(uint16) * n);
+	it->want_nulls = alloc0(sizeof(bool) * sp->nfuncs * n);
 	it->it = (SiftParWinItem) {.n = n,.nparts = np,.pstart = it->pstart,.tag = it->tag,.perm = it->perm,.tmp = it->tmp,.peer = it->peer,.otag = it->otag,.res = it->res,
-		.res_nulls = it->res_nulls};
-	for (int k = 0; k < sp->n_ord; k++)
-	{
-		it->it.ord[k] = it->ord[k];
-		it->it.ord_null[k] = it->ord_null[k];
-	}
-	for (int f = 0; f < nf; f++)
-	{
-		it->it.arg[f] = it->arg[f];
-		it->it.arg_null[f] = it->arg_null[f];
-	}
+		.res_nulls = it->res_nulls,.ord = (const int64 *const *) it->ord,.ord_null = (const uint8 *const *) it->ord_null,
+		.arg = (const int64 *const *) it->arg,.arg_null = (const uint8 *const *) it->arg_null};
 	idx = alloc0(sizeof(uint32) * n);
 	for (uint32 p = 0; p < np; p++)
 		ref_partition(&(Ref) {sp, it}, it->pstart[p], it->pstart[p + 1], idx);
@@ -520,12 +514,12 @@ free_item(WItem *it)
 {
 	free(it->pstart);
 	free(it->tag);
-	for (int k = 0; k < SIFT_WIN_MAX_KEYS; k++)
+	for (int k = 0; k < TEST_WIN_KEYS; k++)
 	{
 		free(it->ord[k]);
 		free(it->ord_null[k]);
 	}
-	for (int f = 0; f < SIFT_WIN_MAX_FUNCS; f++)
+	for (int f = 0; f < TEST_WIN_FUNCS; f++)
 	{
 		free(it->arg[f]);
 		free(it->arg_null[f]);
@@ -562,7 +556,7 @@ static void
 run_cfg(int c)
 {
 	static Cfg	cfg;
-	SiftVecType argtype[SIFT_WIN_MAX_FUNCS];
+	SiftVecType argtype[TEST_WIN_FUNCS];
 	const int	nthreads = 1 + c % MAX_THREADS;
 	Work		w = {&cfg, nthreads};
 
@@ -576,6 +570,8 @@ run_cfg(int c)
 		check_item(&cfg.sp, &cfg.item[i]);
 		free_item(&cfg.item[i]);
 	}
+	free(cfg.sp.ord);
+	free(cfg.sp.func);
 }
 
 /* a float8 sum that overflows is for the backend, one of infinities is not */
@@ -588,7 +584,7 @@ overflow_cases(void)
 	const double big[3] = {DBL_MAX, DBL_MAX, 1.0},
 				inf[3] = {INFINITY, DBL_MAX, 1.0};
 	const double *cases[2] = {big, inf};
-	SiftParWinSpec sp = {.n_ord = 0,.nfuncs = 1};
+	SiftParWinSpec sp = {.n_ord = 0,.nfuncs = 1,.func = (SiftWinFuncSpec[1]) {{0}}};
 
 	sp.func[0] = (SiftWinFuncSpec) {.kind = SWIN_SUM,.arg_type = SVEC_F64};
 	for (int c = 0; c < 2; c++)
@@ -599,14 +595,14 @@ overflow_cases(void)
 		uint8		peer[3];
 		uint64		otag[3];
 		SiftWinVal	res[3];
-		uint16		nulls[3];
+		bool			nulls[3];
 		SiftErr		err = {0};
 		SiftParWinItem it = {.n = 3,.nparts = 1,.pstart = pstart,.tag = tag,.perm = perm,.tmp = tmp,.peer = peer,.otag = otag,.res = res,.res_nulls = nulls};
 
 		for (int i = 0; i < 3; i++)
 			arg[i] = bits_of(cases[c][i]);
-		it.arg[0] = arg;
-		it.arg_null[0] = none;
+		it.arg = (const int64 *[]) {arg};
+		it.arg_null = (const uint8 *[]) {none};
 		PASS(sift_par_win_run(&sp, &it, &err) == (c == 1));
 		PASS(c == 1 || err.code == SIFT_ERR_SERIAL);
 	}
@@ -627,8 +623,8 @@ big_partition(void)
 	uint32	   *perm = alloc0(sizeof(uint32) * n),
 			   *tmp = alloc0(sizeof(uint32) * n);
 	SiftWinVal *res = aligned_alloc(16, sizeof(SiftWinVal) * 3 * n);
-	uint16	   *nulls = alloc0(sizeof(uint16) * n);
-	SiftParWinSpec sp = {.n_ord = 1,.nfuncs = 3};
+	bool	   *nulls = alloc0(sizeof(bool) * 3 * n);
+	SiftParWinSpec sp = {.n_ord = 1,.nfuncs = 3,.ord = (SiftParWinKey[1]) {{0}},.func = (SiftWinFuncSpec[3]) {{0}}};
 	SiftParWinItem it = {.n = n,.nparts = 1,.pstart = pstart,.tag = tag,.perm = perm,.tmp = tmp,.peer = peer,.otag = otag,.res = res,.res_nulls = nulls};
 	SiftErr		err = {0};
 
@@ -642,12 +638,10 @@ big_partition(void)
 		ord[i] = (int64) ((i * 7919u) % n);
 		arg[i] = 1;
 	}
-	it.ord[0] = ord;
-	it.ord_null[0] = none;
-	it.arg[1] = arg;
-	it.arg_null[1] = none;
-	it.arg[2] = ord;
-	it.arg_null[2] = none;
+	it.ord = (const int64 *[]) {ord};
+	it.ord_null = (const uint8 *[]) {none};
+	it.arg = (const int64 *[]) {NULL, arg, ord};
+	it.arg_null = (const uint8 *[]) {NULL, none, none};
 	PASS(sift_par_win_run(&sp, &it, &err));
 	for (uint32 o = 0; o < n; o++)
 	{

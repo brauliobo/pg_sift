@@ -14,6 +14,8 @@ lags(int nfuncs, uint64 max_pending)
 {
 	SiftWinxSpec spec = {.n_ord = 1,.nfuncs = nfuncs,.range_frame = true,.max_pending = max_pending};
 
+	spec.func = palloc0(nfuncs * sizeof(SiftWinxFunc));
+
 	for (int f = 0; f < nfuncs; f++)
 		spec.func[f] = (SiftWinxFunc) {.kind = SWX_LAG,.arg_type = SVEC_I64,.filter = -1,.offset = 1};
 	return sift_winx_create(CurrentMemoryContext, &spec, NULL, NULL, NULL, NULL);
@@ -22,17 +24,18 @@ lags(int nfuncs, uint64 max_pending)
 static void
 pend_one(void *arg)
 {
-	static const WinxCell cells[SIFT_WINX_MAX_FUNCS];
+	SiftWinx *w = arg;
 
-	winx_pend(arg, 1, 1, cells);
+	winx_pend(w, 1, 1, w->cells);
 }
 
-/* a budget of 8M rows of 16 cells, more than one palloc of their cells holds: the row past those goes to the temp file */
+/* a budget of 8M rows of 20 cells, more than one palloc of their cells holds: the row past those goes to the temp file */
 static void
 test_pending_past_max_alloc_spills(void)
 {
-	SiftWinx   *w = lags(SIFT_WINX_MAX_FUNCS, UINT64CONST(1) << 23);
-	const uint64 held = MaxAllocSize / (sizeof(WinxCell) * SIFT_WINX_MAX_FUNCS) + 1;
+	const int nfuncs = 20;
+	SiftWinx   *w = lags(nfuncs, UINT64CONST(1) << 23);
+	const uint64 held = MaxAllocSize / (sizeof(WinxCell) * nfuncs) + 1;
 
 	w->npend = w->pcap = held;
 	SIFT_CHECK(pgshim_try(pend_one, w));

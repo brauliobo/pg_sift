@@ -43,9 +43,7 @@
 #include "agg/scan_src.h"
 #include "agg/vexpr.h"
 #include "agg/settings.h"
-#include "core/limits.h"
 
-#define JOIN_MAX_KEYS	8
 
 /*
  * What the relations of one planning are to the library, decided once for each: a join search asks for every pair of relations it builds, and every hook of a statement asks whether
@@ -220,8 +218,6 @@ key_pair_ok(Oid l, Oid r, Oid collation)
 static void
 classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *restrictlist, SiftJoinShape *shape, List **okeys, List **ikeys)
 {
-	const int	max_keys = (int) sift_limit(agg_join_keys, JOIN_MAX_KEYS);
-
 	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
 		const OpExpr *op = (const OpExpr *) ri->clause;
@@ -248,7 +244,7 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 			shape->nother++;
 			continue;
 		}
-		if (!IsA(l, Var) || !IsA(r, Var) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid) || list_length(*okeys) >= max_keys)
+		if (!IsA(l, Var) || !IsA(r, Var) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid))
 		{
 			shape->nunhashable++;
 			continue;
@@ -422,8 +418,10 @@ typedef struct AggJoin
 	SiftJoinType type;
 	uint64		est_build_bytes;
 	int			nkeys;
-	AttrNumber	key[2][JOIN_MAX_KEYS];	/* of the outer child, then of the inner one: a key's two columns may be of two types of one family */
-	Oid			ktyp[2][JOIN_MAX_KEYS];
+	AttrNumber	*key[2];	/* of the outer child, then of the inner one: a key's two columns may be of two types of one family */
+	Oid			*ktyp[2];
+	Datum	   *key_values;
+	bool	   *key_nulls;
 	int			nout;
 	bool	   *inner;			/* of each column of the scan tuple: its child is the inner one */
 	AttrNumber *resno;
@@ -459,6 +457,13 @@ join_begin(CustomScanState *node, EState *estate, int eflags)
 	st->type = (SiftJoinType) list_nth_int(ints, 0);
 	st->est_build_bytes = ((uint64) (uint32) list_nth_int(ints, 2) << 32) | (uint32) list_nth_int(ints, 1);
 	st->nkeys = list_nth_int(ints, 3);
+	for (int side = 0; side < 2; side++)
+	{
+		st->key[side] = palloc_array(AttrNumber, st->nkeys);
+		st->ktyp[side] = palloc_array(Oid, st->nkeys);
+	}
+	st->key_values = palloc_array(Datum, st->nkeys);
+	st->key_nulls = palloc_array(bool, st->nkeys);
 	for (int k = 0; k < st->nkeys; k++, at += 4)
 		for (int side = 0; side < 2; side++)
 		{
@@ -523,8 +528,8 @@ join_project(AggJoin *st, const SiftJoinPair *pair)
 static bool
 key_of(AggJoin *st, TupleTableSlot *slot, int side)
 {
-	Datum		d[JOIN_MAX_KEYS];
-	bool		n[JOIN_MAX_KEYS];
+	Datum		*d = st->key_values;
+	bool		*n = st->key_nulls;
 	bool		any_null = false;
 
 	for (int k = 0; k < st->nkeys; k++)

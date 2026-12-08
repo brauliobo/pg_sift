@@ -1,6 +1,8 @@
 -- Boundary tests for SiftAgg planner, expression, window, join, parallel and scope limits (at_limit vs over_limit)
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
+SELECT current_setting('sift.test_create_format1') AS fmt1 \gset
+SET sift.test_create_format1 = off;
 \set VERBOSITY terse
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;
@@ -110,8 +112,8 @@ EXPLAIN (COSTS OFF) SELECT k1, sum(((e->>'x')::float8 + (e->>'y')::float8) * ((e
 SELECT k1, sum(((e->>'x')::float8 + (e->>'y')::float8) * ((e->>'z')::float8 + 1.0)) FROM agg_b, jsonb_array_elements(arr) e GROUP BY k1 ORDER BY k1;
 RESET sift.test_limits;
 
--- agg_topk_items, agg_topk_k, agg_lock_k, agg_text_arms, stream_aggs, stream_filters, pivot_filters, first_cols
-SET sift.test_limits = 'agg_topk_items=2,agg_topk_k=3,agg_lock_k=3,agg_text_arms=2,stream_aggs=2,stream_filters=1,pivot_filters=2,first_cols=2';
+-- agg_topk_items, agg_topk_k, agg_lock_k, agg_text_arms, pivot_filters, first_cols
+SET sift.test_limits = 'agg_topk_items=2,agg_topk_k=3,agg_lock_k=3,agg_text_arms=2,pivot_filters=2,first_cols=2';
 EXPLAIN (COSTS OFF) SELECT k1, k2, count(*) FROM agg_b GROUP BY k1, k2 ORDER BY k1, k2 LIMIT 3;
 EXPLAIN (COSTS OFF) SELECT k1, k2, k3, count(*) FROM agg_b GROUP BY k1, k2, k3 ORDER BY k1, k2, k3 LIMIT 4;
 EXPLAIN (COSTS OFF) SELECT k3, count(*) FROM agg_b GROUP BY k3 ORDER BY k3 LIMIT 3;
@@ -124,10 +126,6 @@ EXPLAIN (COSTS OFF) SELECT k1, count(*) FROM agg_b WHERE (txt @@> 'alpha' OR txt
 EXPLAIN (COSTS OFF) SELECT k1, count(*) FROM agg_b WHERE (txt @@> 'alpha' OR txt @@> 'beta') AND (txt @@> 'alpha' OR txt @@> 'gamma') GROUP BY k1 ORDER BY k1;
 RESET seq_page_cost;
 RESET random_page_cost;
-EXPLAIN (COSTS OFF) SELECT k1, k2, count(*), sum(k3) FROM agg_b GROUP BY k1, k2 ORDER BY k1, k2;
-EXPLAIN (COSTS OFF) SELECT k1, k2, count(*), sum(k3), max(k3) FROM agg_b GROUP BY k1, k2 ORDER BY k1, k2;
-EXPLAIN (COSTS OFF) SELECT k1, k2, count(*) FILTER (WHERE k3 = 1) FROM agg_b GROUP BY k1, k2 ORDER BY k1, k2;
-EXPLAIN (COSTS OFF) SELECT k1, k2, count(*) FILTER (WHERE k3 = 1), count(*) FILTER (WHERE k3 = 2) FROM agg_b GROUP BY k1, k2 ORDER BY k1, k2;
 EXPLAIN (COSTS OFF) SELECT k1, count(*) FILTER (WHERE k2 = 1), sum(k3) FILTER (WHERE k2 = 2) FROM agg_b GROUP BY k1 ORDER BY k1;
 EXPLAIN (COSTS OFF) SELECT k1, count(*) FILTER (WHERE k2 = 0), count(*) FILTER (WHERE k2 = 1), count(*) FILTER (WHERE k2 = 2) FROM agg_b GROUP BY k1 ORDER BY k1;
 
@@ -138,14 +136,10 @@ EXPLAIN (COSTS OFF) SELECT DISTINCT ON (b.k1) b.k1, b.k2, d.v FROM agg_b b JOIN 
 EXPLAIN (COSTS OFF) SELECT DISTINCT ON (b.k1) b.k1, b.k2, d.v FROM agg_b b JOIN agg_dim d ON d.k1 = b.k1 ORDER BY b.k1, b.k2, b.k3;
 RESET sift.test_limits;
 
--- winx_keys, win_keys, winx_filters, winx_offset, win_offset
-SET sift.test_limits = 'winx_keys=1,win_keys=1,winx_filters=1,winx_offset=2,win_offset=2';
-EXPLAIN (COSTS OFF) SELECT id, count(*) OVER (PARTITION BY k1 ORDER BY k2) FROM agg_b ORDER BY id LIMIT 4;
-EXPLAIN (COSTS OFF) SELECT id, count(*) OVER (PARTITION BY k1, k3 ORDER BY k2) FROM agg_b ORDER BY id LIMIT 4;
+-- winx_offset, win_offset
+SET sift.test_limits = 'winx_offset=2,win_offset=2';
 EXPLAIN (COSTS OFF) SELECT id, lag(k1, 2) OVER (PARTITION BY k2 ORDER BY id) FROM agg_b ORDER BY id LIMIT 6;
 EXPLAIN (COSTS OFF) SELECT id, lag(k1, 3) OVER (PARTITION BY k2 ORDER BY id) FROM agg_b ORDER BY id LIMIT 6;
-EXPLAIN (COSTS OFF) SELECT id, count(*) FILTER (WHERE k3 = 1) OVER (PARTITION BY k1 ORDER BY id) FROM agg_b ORDER BY id LIMIT 6;
-EXPLAIN (COSTS OFF) SELECT id, count(*) FILTER (WHERE k3 = 1) OVER (PARTITION BY k1 ORDER BY id), count(*) FILTER (WHERE k3 = 2) OVER (PARTITION BY k1 ORDER BY id) FROM agg_b ORDER BY id LIMIT 6;
 RESET sift.test_limits;
 
 -- win_regroup_rows, win_regroup_groups: genuine live spill boundary (at_limit stays in memory, over_limit spills with parity)
@@ -165,8 +159,8 @@ SELECT sum(f) FROM agg_b WHERE id <= 9;
 SELECT sum(f) FROM agg_b WHERE id <= 12;
 RESET sift.test_limits;
 
--- agg_join_keys, star_join_parts
-SET sift.test_limits = 'agg_join_keys=2,star_join_parts=2';
+-- star_join_parts
+SET sift.test_limits = 'star_join_parts=2';
 EXPLAIN (COSTS OFF) SELECT d.v, count(*) FROM agg_b b JOIN agg_dim d ON b.k1 = d.k1 AND b.k2 = d.k2 GROUP BY d.v ORDER BY d.v;
 EXPLAIN (COSTS OFF) SELECT d.v, count(*) FROM agg_b b JOIN agg_dim d ON b.k1 = d.k1 AND b.k2 = d.k2 AND b.k3 = d.k3 GROUP BY d.v ORDER BY d.v;
 SELECT d.v, count(*) FROM agg_b b JOIN agg_dim d ON b.k1 = d.k1 AND b.k2 = d.k2 GROUP BY d.v ORDER BY d.v;
@@ -352,6 +346,107 @@ $q$, l.cols, p.rows)) r;
 RESET sift.test_create_format1;
 RESET sift.agg_force;
 RESET jit;
+
+CREATE FUNCTION pg_temp.check_rows(q text, node text, want bool DEFAULT true)
+RETURNS TABLE (plan_ok bool, same_rows bool) LANGUAGE plpgsql AS $$
+DECLARE plan json; a jsonb; b jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
+	plan_ok := (strpos(plan::text, node) > 0) = want;
+	EXECUTE 'SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM (' || q || ') r' INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM (' || q || ') r' INTO b;
+	SET LOCAL sift.enable_agg = on;
+	same_rows := a IS NOT DISTINCT FROM b;
+	RETURN NEXT;
+END $$;
+
+SET sift.test_create_format1 = :'fmt1';
+\pset format unaligned
+SET sift.agg_force = on;
+SET jit = off;
+CREATE TABLE t1 (id int PRIMARY KEY, k1 int, k2 int, k3 int, k4 int, k5 int, k6 int, k7 int, k8 int, k9 int, k10 int, v int) USING sift_table;
+SELECT sift.table_set_option('t1', 'key_order', 'k1, k2, k3, k4, k5, k6') IS NOT NULL;
+INSERT INTO t1
+SELECT i, i / 24 % 2, i / 12 % 2, i / 6 % 2, i / 3 % 2, i % 2, NULLIF(i / 2 % 2, 1),
+       i % 5, i % 7, i % 11, i % 13, i % 6
+FROM generate_series(0, 1535) i;
+CREATE TABLE t2 AS SELECT * FROM t1 WHERE id % 2 = 0;
+CREATE TABLE t3 AS SELECT DISTINCT k1, k2, k3, k4, k5, k6, (k1 + k2) AS v FROM t1;
+SELECT sift.table_maintain('t1') IS NOT NULL;
+CREATE INDEX t2_idx ON t2 USING sift_col (id, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, v);
+VACUUM (FREEZE, ANALYZE) t1, t2, t3;
+
+-- Six grouping keys, twenty value slots, and six filters. Format 1 provides unsorted batches.
+SELECT r.* FROM pg_temp.check_rows(
+	'SELECT k1,k2,k3,k4,k5,k6,' ||
+	(SELECT string_agg(format('sum(k%s) FILTER (WHERE v = %s) AS c%s', 7 + (i - 1) / 6, (i - 1) % 6, i), ',')
+	 FROM generate_series(1, 20) i) ||
+	' FROM t1 GROUP BY k1,k2,k3,k4,k5,k6', 'Sift Streaming Aggregate', NOT :'fmt1'::bool) r;
+
+-- Wide partitions, ordering, output tuples, and window functions, including framed and filtered functions.
+WITH q AS (
+	SELECT 'SELECT t1.*,' || string_agg(format('lag(v,%s) OVER w AS c%s', i, i), ',') AS a,
+	       'SELECT t1.*,' || string_agg(format('nth_value(v,%s) OVER w AS c%s', i, i), ',') AS b,
+	       'SELECT t1.*,' || string_agg(format('count(*) FILTER (WHERE v <= %s) OVER w AS c%s', i % 7, i), ',') AS c
+	FROM generate_series(1, 20) i
+), w AS (
+	SELECT ' FROM t1 WINDOW w AS (PARTITION BY k1,k2,k3,k4,k5,k6 ORDER BY k7,k8,k9,k10,v,id' AS s
+)
+SELECT v.n, r.* FROM q, w, LATERAL (VALUES (1, a || s || ')'),
+	(2, b || s || ' ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING)'),
+	(3, c || s || ')'), (4, replace(c || s || ')', 't1', 't2'))) v(n, query), pg_temp.check_rows(v.query, 'Sift Window') r ORDER BY v.n;
+
+SELECT r.* FROM pg_temp.check_rows(
+	'SELECT id,' || (SELECT string_agg(format('count(*) FILTER (WHERE id <= %s) OVER w AS c%s', i, i), ',')
+	 FROM generate_series(1, 65) i) ||
+	' FROM t1 WINDOW w AS (PARTITION BY k1 ORDER BY id)', 'Sift Window') r;
+
+SET work_mem = '64kB';
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SET enable_nestloop = off;
+SELECT r.* FROM pg_temp.check_rows(
+	'SELECT a.id, b.id AS id2 FROM t1 a JOIN t2 b USING (k1,k2,k3,k4,k5,k6,k7,k8,k9,k10)', 'Sift Hash Join') r;
+RESET work_mem;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+RESET enable_nestloop;
+
+SELECT r.* FROM pg_temp.check_rows(
+	'SELECT b.v, count(*), sum(a.id) FROM t1 a JOIN t3 b USING (k1,k2,k3,k4,k5,k6) GROUP BY b.v', 'Lookup Joins') r;
+
+CREATE TABLE t4 (id int PRIMARY KEY, k1 int NOT NULL, j jsonb NOT NULL) USING sift_table;
+INSERT INTO t4 SELECT id, k1, jsonb_build_array(jsonb_build_object('k', k2::text, 'v', id)) FROM agg_b;
+VACUUM (FREEZE, ANALYZE) t4;
+
+-- Eleven subquery wrappers before a window, with a predicate on a non-partition column.
+SELECT r.* FROM pg_temp.check_rows(
+	'WITH c AS MATERIALIZED (SELECT k1, x.k, x.v FROM t4 CROSS JOIN LATERAL jsonb_to_recordset(j) AS x(k text, v int)), ' ||
+	'g AS (SELECT k1,k,sum(v) AS v FROM c GROUP BY k1,k UNION ALL SELECT k1,NULL,sum(v) FROM c GROUP BY k1) ' ||
+	'SELECT * FROM (' || repeat('SELECT * FROM (', 11) ||
+	'SELECT k1,k,v,jsonb_agg(v) OVER (PARTITION BY k1 ORDER BY k NULLS FIRST ' ||
+	'ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s FROM g' ||
+	repeat(') q', 12) || ' WHERE k IS NULL', '"CTE Name": "c"', false) r;
+
+-- Four lateral subquery wrappers around a correlated set returning function.
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+WITH q AS (
+	SELECT ' FROM c INNER JOIN LATERAL (' || repeat('SELECT * FROM LATERAL (', 3) ||
+	       'SELECT k, v FROM jsonb_to_recordset(c.j) AS x(k text, v int) WHERE v IS NOT NULL' ||
+	       repeat(') q', 4) || ' ON true' AS s
+)
+SELECT r.* FROM q, pg_temp.check_rows(
+	'WITH c AS MATERIALIZED (SELECT id, k1, j FROM t4 WHERE (j -> 0 ->> ''v'')::int > 0) ' ||
+	'SELECT q.k, count(c.k1)' || s || ' GROUP BY q.k UNION ALL SELECT NULL::text, count(c.k1)' || s, '"CTE Name": "c"', false) r;
+RESET seq_page_cost;
+RESET random_page_cost;
+
+\pset format aligned
+RESET jit;
+RESET sift.agg_force;
+DROP TABLE t1, t2, t3, t4;
 
 RESET enable_seqscan;
 RESET enable_indexscan;

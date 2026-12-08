@@ -27,17 +27,17 @@ typedef struct WinSlot
 	uint32		n;
 	uint32		nparts;
 	uint64	   *tag;
-	int64	   *ord[SIFT_WIN_MAX_KEYS];
-	uint8	   *ord_null[SIFT_WIN_MAX_KEYS];
-	int64	   *arg[SIFT_WIN_MAX_FUNCS];
-	uint8	   *arg_null[SIFT_WIN_MAX_FUNCS];
+	int64	   **ord;
+	uint8	   **ord_null;
+	int64	   **arg;
+	uint8	   **arg_null;
 	uint32	   *pstart;
 	uint32	   *perm;
 	uint32	   *tmp;
 	uint8	   *peer;
 	uint64	   *otag;
 	SiftWinVal *res;
-	uint16	   *res_nulls;
+	bool	   *res_nulls;
 	SiftParWinSpill *spill;		/* the last partition of the item is more than max_part_bytes: its rows are here, and the leader runs them when the item is released */
 	SiftParWinItem item;
 } WinSlot;
@@ -51,9 +51,9 @@ struct SiftAggParWinRun
 	SiftAggParWinEmit emit;
 	void	   *emit_arg;
 	int			n_part;
-	int			part_slot[SIFT_WIN_MAX_KEYS];
-	int			ord_slot[SIFT_WIN_MAX_KEYS];
-	int			arg_slot[SIFT_WIN_MAX_FUNCS];
+	int			*part_slot;
+	int			*ord_slot;
+	int			*arg_slot;
 	WinSlot    *slot;
 	uint32		nslots;
 	int			nthreads;
@@ -67,8 +67,10 @@ struct SiftAggParWinRun
 	bool		cur_live;
 	bool		src_done;
 	bool		have_prev;
-	int64		prev[SIFT_WIN_MAX_KEYS];
-	uint8		prev_null[SIFT_WIN_MAX_KEYS];
+	int64		*prev;
+	uint8		*prev_null;
+	int64	   *spill_ord, *spill_arg;
+	uint8	   *spill_ord_null, *spill_arg_null;
 	uint64		part_bytes;
 	uint64		serial_row_bytes;	/* what agg/win/partsort.c counts for a row whose every column holds a value */
 	uint64		max_part_bytes;
@@ -192,25 +194,25 @@ out_reserve(ParWin *w, WinSlot *s, uint32 n)
 	s->peer = MemoryContextAlloc(w->cx, n);
 	s->otag = MemoryContextAlloc(w->cx, sizeof(uint64) * n);
 	s->res = MemoryContextAllocAligned(w->cx, sizeof(SiftWinVal) * w->ws.nfuncs * n, _Alignof(SiftWinVal), 0);
-	s->res_nulls = MemoryContextAlloc(w->cx, sizeof(uint16) * n);
+	s->res_nulls = MemoryContextAlloc(w->cx, sizeof(bool) * w->ws.nfuncs * n);
 	s->ocap = n;
 }
 
 static void
-slot_free(WinSlot *s)
+slot_free(const ParWin *w, WinSlot *s)
 {
 	if (s->cap > 0)
 	{
 		pfree(s->tag);
 		s->tag = NULL;
-		for (int k = 0; k < SIFT_WIN_MAX_KEYS; k++)
+		for (int k = 0; k < w->ws.n_ord; k++)
 			if (s->ord[k] != NULL)
 			{
 				pfree(s->ord[k]);
 				pfree(s->ord_null[k]);
 				s->ord[k] = NULL;
 			}
-		for (int f = 0; f < SIFT_WIN_MAX_FUNCS; f++)
+		for (int f = 0; f < w->ws.nfuncs; f++)
 			if (s->arg[f] != NULL)
 			{
 				pfree(s->arg[f]);
@@ -277,10 +279,8 @@ open_partition(ParWin *w, WinSlot *s, uint32 r)
 static void
 spill_put_item_row(const ParWin *w, WinSlot *s, uint32 i)
 {
-	int64		ord[SIFT_WIN_MAX_KEYS],
-				arg[SIFT_WIN_MAX_FUNCS] = {0};
-	uint8		ord_null[SIFT_WIN_MAX_KEYS],
-				arg_null[SIFT_WIN_MAX_FUNCS] = {0};
+	int64	   *ord = w->spill_ord, *arg = w->spill_arg;
+	uint8	   *ord_null = w->spill_ord_null, *arg_null = w->spill_arg_null;
 
 	for (int k = 0; k < w->ws.n_ord; k++)
 	{
@@ -299,10 +299,8 @@ spill_put_item_row(const ParWin *w, WinSlot *s, uint32 i)
 static void
 spill_put_batch_row(const ParWin *w, WinSlot *s, uint32 r)
 {
-	int64		ord[SIFT_WIN_MAX_KEYS],
-				arg[SIFT_WIN_MAX_FUNCS] = {0};
-	uint8		ord_null[SIFT_WIN_MAX_KEYS],
-				arg_null[SIFT_WIN_MAX_FUNCS] = {0};
+	int64	   *ord = w->spill_ord, *arg = w->spill_arg;
+	uint8	   *ord_null = w->spill_ord_null, *arg_null = w->spill_arg_null;
 
 	for (int k = 0; k < w->ws.n_ord; k++)
 		ord[k] = win_cell(&w->cur.col[w->ord_slot[k]], r, &ord_null[k]);
@@ -318,7 +316,7 @@ open_spill(ParWin *w, WinSlot *s)
 {
 	const uint32 from = s->pstart[s->nparts - 1];
 
-	s->spill = sift_par_win_spill_open(w->cx, &w->ws, w->arg_slot, w->max_part_bytes);
+	s->spill = sift_par_win_spill_open(w->cx, &w->ws, w->ord_slot, w->arg_slot, w->max_part_bytes);
 	w->has_spill = true;
 	for (uint32 i = from; i < s->n; i++)
 		spill_put_item_row(w, s, i);
@@ -398,17 +396,8 @@ seal(ParWin *w, WinSlot *s)
 	s->pstart[s->nparts] = s->n;
 	out_reserve(w, s, s->n);
 	s->item = (SiftParWinItem) {.n = s->n,.nparts = s->nparts,.pstart = s->pstart,.tag = s->tag,.perm = s->perm,.tmp = s->tmp,.peer = s->peer,.otag = s->otag,.res = s->res,
-		.res_nulls = s->res_nulls};
-	for (int k = 0; k < w->ws.n_ord; k++)
-	{
-		s->item.ord[k] = s->ord[k];
-		s->item.ord_null[k] = s->ord_null[k];
-	}
-	for (int f = 0; f < w->ws.nfuncs; f++)
-	{
-		s->item.arg[f] = s->arg[f];
-		s->item.arg_null[f] = s->arg_null[f];
-	}
+		.res_nulls = s->res_nulls,.ord = (const int64 *const *) s->ord,.ord_null = (const uint8 *const *) s->ord_null,
+		.arg = (const int64 *const *) s->arg,.arg_null = (const uint8 *const *) s->arg_null};
 	w->inflight_bytes += (uint64) s->n * w->row_bytes;
 }
 
@@ -458,7 +447,7 @@ spill_emit(void *arg, const SiftWinRow *row)
 {
 	const ParWin *w = arg;
 
-	w->emit(w->emit_arg, row->tag, row->res, row->res_nulls);
+	w->emit(w->emit_arg, row->tag, row->res, sift_win_row_flags(row, w->ws.nfuncs));
 }
 
 static void
@@ -506,22 +495,36 @@ win_open(ParWin *w, const SiftAggWindowSpec *spec, const SiftAggInput *in)
 
 	w->ws.n_ord = win->n_ord;
 	w->ws.nfuncs = win->n_funcs;
-	memcpy(w->ws.func, win->funcs, sizeof(SiftWinFuncSpec) * win->n_funcs);
+	w->ws.func = win->funcs;
+	w->ws.ord = MemoryContextAlloc(w->cx, win->n_ord * sizeof(SiftParWinKey));
 	w->n_part = win->n_part;
-	memcpy(w->part_slot, spec->part_slot, sizeof(int) * win->n_part);
-	memcpy(w->ord_slot, spec->ord_slot, sizeof(int) * win->n_ord);
+	w->part_slot = spec->part_slot;
+	w->ord_slot = spec->ord_slot;
+	w->arg_slot = spec->arg_slot;
+	w->prev = MemoryContextAlloc(w->cx, win->n_part * sizeof(int64));
+	w->prev_null = MemoryContextAlloc(w->cx, win->n_part * sizeof(uint8));
+	w->spill_ord = MemoryContextAlloc(w->cx, win->n_ord * sizeof(int64));
+	w->spill_arg = MemoryContextAlloc(w->cx, win->n_funcs * sizeof(int64));
+	w->spill_ord_null = MemoryContextAlloc(w->cx, win->n_ord * sizeof(uint8));
+	w->spill_arg_null = MemoryContextAlloc(w->cx, win->n_funcs * sizeof(uint8));
+	for (uint32 i = 0; i < w->nslots; i++)
+	{
+		WinSlot *s = &w->slot[i];
+
+		s->ord = MemoryContextAllocZero(w->cx, win->n_ord * sizeof(int64 *));
+		s->ord_null = MemoryContextAllocZero(w->cx, win->n_ord * sizeof(uint8 *));
+		s->arg = MemoryContextAllocZero(w->cx, win->n_funcs * sizeof(int64 *));
+		s->arg_null = MemoryContextAllocZero(w->cx, win->n_funcs * sizeof(uint8 *));
+	}
 	for (int k = 0; k < win->n_ord; k++)
 		w->ws.ord[k] = (SiftParWinKey) {.desc = spec->ps.ord[k].desc,.nulls_first = spec->ps.ord[k].nulls_first,.f64 = in->col[spec->ord_slot[k]].type == SVEC_F64};
 	for (int f = 0; f < win->n_funcs; f++)
-	{
-		w->arg_slot[f] = spec->arg_slot[f];
 		nargs += spec->arg_slot[f] >= 0;
-	}
 	for (int c = 0; c < in->ncols; c++)
 		w->serial_row_bytes += elem_size(in->col[c].type) + 1;
 	w->serial_row_bytes += sizeof(uint64) + sizeof(uint32) + sizeof(int64) * win->n_ord;
 	w->max_part_bytes = Min((uint64) work_mem * 1024 / 4, MaxAllocSize / 2);
-	w->row_bytes = sizeof(uint64) * 2 + 9 * (uint64) (win->n_ord + nargs) + 2 * sizeof(uint32) + 1 + sizeof(uint16) + sizeof(SiftWinVal) * win->n_funcs;
+	w->row_bytes = sizeof(uint64) * 2 + 9 * (uint64) (win->n_ord + nargs) + 2 * sizeof(uint32) + 1 + (sizeof(bool) + sizeof(SiftWinVal)) * win->n_funcs;
 	w->budget = (uint64) work_mem * 1024 / 2;
 	w->target = (uint32) Min(ITEM_ROWS_MAX, Max(ITEM_ROWS_MIN, w->budget / (w->nslots * w->row_bytes)));
 }
@@ -569,7 +572,7 @@ sift_agg_par_win_step(ParWin *w)
 		{
 			const uint32 o = w->out_row++;
 
-			w->emit(w->emit_arg, s->otag[o], s->res + (size_t) o * w->ws.nfuncs, s->res_nulls[o]);
+			w->emit(w->emit_arg, s->otag[o], s->res + (size_t) o * w->ws.nfuncs, s->res_nulls + (size_t) o * w->ws.nfuncs);
 			w->stats.rows_out++;
 			return true;
 		}
@@ -591,7 +594,7 @@ sift_agg_par_win_step(ParWin *w)
 			w->spill_started = false;
 		}
 		if (s->cap > 2 * w->target)
-			slot_free(s);
+			slot_free(w, s);
 		w->out_slot++;
 		w->out_row = 0;
 	}

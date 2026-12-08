@@ -65,7 +65,7 @@ static void
 test_keep_near_cap_spills_without_thrash(void)
 {
 	SiftAggSource dummy = {.next = dummy_next,.close = dummy_close};
-	SiftWinPsSpec spec = {.ncols = 1,.n_ord = 1,.type = {SVEC_I64},.keep = PS_MIN_CAP - 1,.max_bytes = 200000};
+	SiftWinPsSpec spec = {.ncols = 1,.n_ord = 1,.ord = (SiftWinPsKey[1]) {{0}},.type = {SVEC_I64},.keep = PS_MIN_CAP - 1,.max_bytes = 200000};
 	PartSort   *ps;
 
 	spec.ord[0] = (SiftWinPsKey) {.slot = 0};
@@ -89,7 +89,7 @@ static void
 test_keep_half_cap_stays_in_memory(void)
 {
 	SiftAggSource dummy = {.next = dummy_next,.close = dummy_close};
-	SiftWinPsSpec spec = {.ncols = 1,.n_ord = 1,.type = {SVEC_I64},.keep = PS_MIN_CAP / 2,.max_bytes = 200000};
+	SiftWinPsSpec spec = {.ncols = 1,.n_ord = 1,.ord = (SiftWinPsKey[1]) {{0}},.type = {SVEC_I64},.keep = PS_MIN_CAP / 2,.max_bytes = 200000};
 	PartSort   *ps;
 
 	spec.ord[0] = (SiftWinPsKey) {.slot = 0};

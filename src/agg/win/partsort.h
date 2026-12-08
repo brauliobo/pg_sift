@@ -15,7 +15,6 @@
 #include "agg/window.h"
 #include "agg/vexpr.h"
 
-#define SIFT_WIN_SORT_KEYS (2 * SIFT_WIN_MAX_KEYS)
 
 typedef struct SiftWinPsKey
 {
@@ -34,9 +33,9 @@ typedef struct SiftWinPsSpec
 	Oid			typid[SIFT_AGG_MAX_COLS];
 	Oid			collid[SIFT_AGG_MAX_COLS];
 	int			n_part;			/* 0: the whole input is one partition */
-	int			part_slot[SIFT_WIN_MAX_KEYS];
+	int			*part_slot;
 	int			n_ord;
-	SiftWinPsKey ord[SIFT_WIN_SORT_KEYS];
+	SiftWinPsKey *ord;
 	uint64		max_bytes;
 	uint64		keep;
 } SiftWinPsSpec;

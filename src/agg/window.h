@@ -31,8 +31,6 @@
 
 #include "agg/kern/kern.h"
 
-#define SIFT_WIN_MAX_KEYS		4
-#define SIFT_WIN_MAX_FUNCS		8
 #define SIFT_WIN_MAX_OFFSET		4096
 #define SIFT_WIN_NO_LIMIT		UINT64_MAX
 
@@ -146,17 +144,17 @@ typedef struct SiftWinFuncSpec
 typedef struct SiftWinTopK
 {
 	bool		active;
-	uint16		func;			/* the ROW_NUMBER, RANK or DENSE_RANK function */
+	int			func;			/* the ROW_NUMBER, RANK or DENSE_RANK function */
 	int64		k;				/* rows (ranks) <= k are wanted */
 } SiftWinTopK;
 
 typedef struct SiftWindowSpec
 {
 	SiftWinMode mode;
-	uint8		n_part;
-	uint8		n_ord;
-	uint16		n_funcs;
-	SiftWinFuncSpec funcs[SIFT_WIN_MAX_FUNCS];
+	int			n_part;
+	int			n_ord;
+	int			n_funcs;
+	SiftWinFuncSpec *funcs;
 	SiftWinTopK topk;
 	bool		has_frame;
 	SiftWinFrame frame;
@@ -167,10 +165,10 @@ typedef struct SiftWindowSpec
 typedef struct SiftWinBatch
 {
 	uint16		n;
-	const SiftVec *part[SIFT_WIN_MAX_KEYS];
-	const SiftVec *ord[SIFT_WIN_MAX_KEYS];
-	const SiftVec *arg[SIFT_WIN_MAX_FUNCS];	/* the argument column of each function that has one, NULL for the others */
-	const SiftVec *arg2[SIFT_WIN_MAX_FUNCS];	/* NTH_VALUE: non-constant second argument column, NULL when constant */
+	const SiftVec **part;
+	const SiftVec **ord;
+	const SiftVec **arg;	/* the argument column of each function that has one, NULL for the others */
+	const SiftVec **arg2;	/* NTH_VALUE: non-constant second argument column, NULL when constant */
 	const uint64 *tag;			/* a number per row, given back with it (the row of the input, a row id): NULL = none */
 	const uint64 *mask;			/* the rows taken, NULL = all n */
 } SiftWinBatch;
@@ -179,15 +177,25 @@ typedef struct SiftWinRow
 {
 	uint64		tag;
 	uint64		part_idx;		/* the row's place in its partition, from 0 */
-	uint16		res_nulls;
-	uint16		res_nans;
 	SiftWinVal	res[FLEXIBLE_ARRAY_MEMBER];
 } SiftWinRow;
 
+static inline bool *
+sift_win_row_flags(const SiftWinRow *row, int nfuncs)
+{
+	return (bool *) (row->res + nfuncs);
+}
+
+static inline Size
+sift_win_row_size(int nfuncs)
+{
+	return TYPEALIGN(_Alignof(SiftWinRow), offsetof(SiftWinRow, res) + nfuncs * (sizeof(SiftWinVal) + 2 * sizeof(bool)));
+}
+
 /* Fills the next batch (valid until the next call); false at the end of the input */
 typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);
-/* The rows of the partition of this key (nulls: bit k, key column k is NULL) that have not been delivered are not wanted: the source may pass over them, a granule of that partition only */
-typedef void (*SiftWinSkip) (void *src, const int64 *part_key, uint8 part_nulls);
+/* The rows of the partition of this key (with the NULL flag of each key column) that have not been delivered are not wanted: the source may pass over them, a granule of that partition only */
+typedef void (*SiftWinSkip) (void *src, const int64 *part_key, const bool *part_nulls);
 typedef void (*SiftWinEmit) (void *arg, const SiftWinRow *row);
 
 typedef struct SiftWinStats

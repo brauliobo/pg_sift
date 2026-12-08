@@ -185,7 +185,7 @@ put(const Part *p, uint32 o, int f, SiftWinVal v, bool null)
 	const SiftParWinItem *it = p->it;
 
 	it->res[(size_t) o * p->sp->nfuncs + f] = v;
-	it->res_nulls[o] = (uint16) (it->res_nulls[o] | ((uint16) null << f));
+	it->res_nulls[(size_t) o * p->sp->nfuncs + f] = null;
 }
 
 static inline void
@@ -395,7 +395,6 @@ run_funcs(const Part *p, SiftErr *err)
 bool
 sift_par_win_run(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err)
 {
-	memset(it->res_nulls, 0, sizeof(uint16) * it->n);
 	for (uint32 i = 0; i < it->nparts; i++)
 	{
 		const Part	p = {.sp = sp,.it = it,.lo = it->pstart[i],.hi = it->pstart[i + 1]};

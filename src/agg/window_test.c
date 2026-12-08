@@ -49,7 +49,8 @@ typedef struct WSrc
 			   *afn,
 			   *act;
 	bool		keys_i32;
-	bool		use[SIFT_WIN_MAX_FUNCS][2];	/* the function reads arg, argf */
+	bool	  (*use)[2];
+	int			nfuncs;	/* the function reads arg, argf */
 	int64	   *pk_min,
 			   *pk_max;			/* the zone of the part key of each granule */
 	bool	   *pk_has_null;
@@ -124,11 +125,10 @@ wsrc_next(void *p, SiftWinBatch *out)
 		s->mask[i >> 6] |= (uint64) (!s->act || s->act[r]) << (i & 63);
 		s->tag[i] = (uint64) r;
 	}
-	memset(out, 0, sizeof(*out));
 	out->n = (uint16) n;
 	out->part[0] = &s->pv;
 	out->ord[0] = &s->ov;
-	for (int f = 0; f < SIFT_WIN_MAX_FUNCS; f++)
+	for (int f = 0; f < s->nfuncs; f++)
 		out->arg[f] = s->use[f][0] ? &s->av : s->use[f][1] ? &s->afv : NULL;
 	out->tag = s->tag;
 	out->mask = s->mask;
@@ -140,11 +140,11 @@ wsrc_next(void *p, SiftWinBatch *out)
 
 /* a partition that is not wanted: the granules that are all of that partition are not read */
 static void
-wsrc_skip(void *p, const int64 *part_key, uint8 part_nulls)
+wsrc_skip(void *p, const int64 *part_key, const bool *part_nulls)
 {
 	WSrc	   *s = p;
 
-	if (!s->granule || part_nulls)
+	if (!s->granule || part_nulls[0])
 		return;
 	while (s->pos < s->n)
 	{
@@ -303,7 +303,7 @@ sink_row(void *arg, const SiftWinRow *r)
 
 	for (int f = 0; f < k->nf; f++)
 	{
-		en[f] = (r->res_nulls >> f) & 1;
+		en[f] = sift_win_row_flags(r, k->nf)[f];
 		el[f] = en[f] ? (Datum) 0 : CStringGetTextDatum(val_text(&k->funcs[f], r->res[f]));
 	}
 	row[0] = Int64GetDatum((int64) r->tag);
@@ -432,7 +432,9 @@ sift_test_window(PG_FUNCTION_ARGS)
 	spec.mode = !strcmp(mode, "first") ? SWIN_MODE_DISTINCT_FIRST : !strcmp(mode, "last") ? SWIN_MODE_DISTINCT_LAST : SWIN_MODE_WINDOW;
 	spec.n_part = 1;
 	spec.n_ord = 1;
-	spec.n_funcs = (uint16) nft;
+	spec.n_funcs = s->nfuncs = nft;
+	spec.funcs = palloc_aligned(nft * sizeof(SiftWinFuncSpec), _Alignof(SiftWinFuncSpec), 0);
+	s->use = palloc(nft * sizeof(*s->use));
 	for (int f = 0; f < nft; f++)
 		parse_func(TextDatumGetCString(ft[f]), &spec.funcs[f], &s->use[f][0], &s->use[f][1]);
 	if (!PG_ARGISNULL(7) && PG_GETARG_INT64(7) > 0)

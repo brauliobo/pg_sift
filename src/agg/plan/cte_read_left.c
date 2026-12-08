@@ -908,8 +908,11 @@ sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmaps
 		lat_rti < 1 || lat_rti > list_length(q->rtable) || !lat_join_after_uncond_ok((const Node *) q->jointree, lat_rti, true))
 		return false;
 	rte = rt_fetch(lat_rti, q->rtable);
-	for (int peel = 0; peel < 2; peel++)
+	for (;;)
 	{
+		int			larg_rti;
+
+		check_stack_depth();
 		if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->securityQuals != NIL || rte->subquery == NULL)
 			return false;
 		sub = sift_cte_folded_query_cached(folded_cache, rte->subquery);
@@ -928,17 +931,11 @@ sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmaps
 			linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex == 1 && linitial_node(RangeTblEntry, sub->rtable)->rtekind == RTE_FUNCTION)
 			return lat_fn_rte_ok(q, linitial_node(RangeTblEntry, sub->rtable), sub, var_depth, uncond_reach_rtis,
 								 stack, parents_top_first, owner, body, name, safe_queries, where_raises, is_jsonb_srf_out);
-		if (peel == 0)
-		{
-			int			larg_rti = 0;
-
-			if (!lat_sub_left_spine_ok(linitial(sub->jointree->fromlist), sub, &larg_rti))
-				return false;
-			rte = rt_fetch(larg_rti, sub->rtable);
-			var_depth++;
-		}
+		if (!lat_sub_left_spine_ok(linitial(sub->jointree->fromlist), sub, &larg_rti))
+			return false;
+		rte = rt_fetch(larg_rti, sub->rtable);
+		var_depth++;
 	}
-	return false;
 }
 
 bool

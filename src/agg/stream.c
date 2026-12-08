@@ -2,6 +2,7 @@
  * agg/stream.c - the path and the node of Sift Streaming Aggregate. As in agg/win/window.c the plan's private list describes the node and sift_agg_stream_spec makes the spec of the engine
  * (agg/stream_exec.h) from it, in the planner to know that the engine runs the query and in the node to run it.
  */
+/* check-memory: allow-allocs clause counts and one vector batch bound these arrays */
 #include "postgres.h"
 
 #include "access/genam.h"
@@ -43,7 +44,6 @@
 #include "agg/stream.h"
 #include "agg/settings.h"
 #include "col/api/rel.h"
-#include "core/limits.h"
 
 enum
 {
@@ -123,8 +123,6 @@ filter_slot(SiftAggStreamSpec *s, const Node *f)
 	for (int i = 0; i < s->nfilters; i++)
 		if (equal(s->filter[i], f))
 			return i;
-	if (s->nfilters >= sift_limit(stream_filters, SIFT_AGG_STREAM_MAX_FILTERS))
-		return -2;
 	s->filter[s->nfilters] = f;
 	return s->nfilters++;
 }
@@ -135,8 +133,6 @@ val_slot(SiftAggStreamSpec *s, int slot, int filter, const SiftAggInCol *c)
 	for (int i = 0; i < s->nvals; i++)
 		if (s->val[i].slot == slot && s->val[i].filter == filter)
 			return i;
-	if (s->nvals == SIFT_STREAM_MAX_VALS)
-		return -1;
 	s->val[s->nvals] = (SiftAggStreamVal) {.slot = slot,.filter = filter,.typid = c != NULL ? c->typid : InvalidOid,.scale = c != NULL ? c->scale : 0,
 	.is_f64 = c != NULL && c->type == SVEC_F64};
 	return s->nvals++;
@@ -151,7 +147,7 @@ add_agg(SiftAggInput *in, const Aggref *a, SiftAggStreamSpec *s)
 	int			slot = -1,
 				filter = filter_slot(s, (const Node *) a->aggfilter);
 
-	if (s->naggs >= sift_limit(stream_aggs, SIFT_AGG_STREAM_MAX_AGGS) || filter == -2 || !agg_kind(a, &g->kind))
+	if (!agg_kind(a, &g->kind))
 		return false;
 	g->restype = a->aggtype;
 	g->val = -1;
@@ -160,8 +156,8 @@ add_agg(SiftAggInput *in, const Aggref *a, SiftAggStreamSpec *s)
 		if (list_length(a->args) != 0 || g->restype != INT8OID)
 			return false;
 		g->val = filter < 0 ? -1 : val_slot(s, -1, filter, NULL);
-		s->naggs += g->val >= -1;
-		return g->val >= -1 && (filter < 0 || g->val >= 0);
+		s->naggs++;
+		return true;
 	}
 	arg = list_length(a->args) == 1 ? (Node *) ((TargetEntry *) linitial(a->args))->expr : NULL;
 	if (arg == NULL || !IsA(arg, Var) || (slot = sift_agg_input_add_var(in, (Var *) arg)) < 0 || !value_type(&in->col[slot]))
@@ -170,8 +166,8 @@ add_agg(SiftAggInput *in, const Aggref *a, SiftAggStreamSpec *s)
 	if (result_type(g->kind, c) != g->restype)
 		return false;
 	g->val = val_slot(s, slot, filter, c);
-	s->naggs += g->val >= 0;
-	return g->val >= 0;
+	s->naggs++;
+	return true;
 }
 
 static bool
@@ -205,7 +201,6 @@ bin_of(SiftAggInput *in, const Expr *e, SiftAggStreamSpec *s, int *slot)
 		shape.source_ok = (v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID) && origin->consttype == v->vartype;
 		if (sift_shape_datebin(&shape, &bin) != SSV_OK)
 			return false;
-		SIFT_INVARIANT(s->nbins < SIFT_STREAM_MAX_KEYS, "a stream has more bins than keys");
 		s->bin[s->nbins++] = (SiftAggStreamBin) {.key = s->nkeys,.stride_us = bin.stride_us,.origin = bin.origin};
 		return true;
 	}
@@ -223,7 +218,6 @@ bin_of(SiftAggInput *in, const Expr *e, SiftAggStreamSpec *s, int *slot)
 			strcmp(u, "day") == 0 ? USECS_PER_DAY : strcmp(u, "week") == 0 ? 7 * USECS_PER_DAY : 0;
 		if (stride == 0)
 			return false;
-		SIFT_INVARIANT(s->nbins < SIFT_STREAM_MAX_KEYS, "a stream has more bins than keys");
 		s->bin[s->nbins++] = (SiftAggStreamBin) {.key = s->nkeys,.stride_us = stride,.origin = strcmp(u, "week") == 0 ? 366 * USECS_PER_DAY : 0};
 		return true;
 	}
@@ -237,8 +231,17 @@ sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 	const List *keys = list_nth(priv, PRIV_KEYS);
 
 	*out = (SiftAggStreamSpec) {.indexoid = (Oid) list_nth_int(ints, 0),.rti = (Index) list_nth_int(ints, 1)};
-	if (list_length(keys) < 1 || list_length(keys) > SIFT_STREAM_MAX_KEYS)
+	const List *aggs = list_nth(priv, PRIV_AGGS);
+	const int nkeys = list_length(keys), naggs = list_length(aggs);
+
+	if (nkeys == 0 || naggs == 0)
 		return false;
+	out->key_slot = palloc_array(int, nkeys);
+	out->key_typid = palloc_array(Oid, nkeys);
+	out->bin = palloc_array(SiftAggStreamBin, nkeys);
+	out->filter = palloc_array(const Node *, naggs);
+	out->val = palloc_aligned(naggs * sizeof(SiftAggStreamVal), _Alignof(SiftAggStreamVal), 0);
+	out->agg = palloc_array(SiftAggStreamAgg, naggs);
 	foreach_ptr(Expr, k, (List *) keys)
 	{
 		int			slot;
@@ -255,7 +258,7 @@ sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 	for (int b = 0; b < out->nbins; b++)
 		if (out->bin[b].key != out->nkeys - 1)
 			return false;
-	foreach_node(Aggref, a, list_nth(priv, PRIV_AGGS))
+	foreach_node(Aggref, a, (List *) aggs)
 		if (!add_agg(in, a, out))
 			return false;
 	return out->naggs > 0;
@@ -351,6 +354,8 @@ sift_agg_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *
 	return true;
 }
 
+typedef uint64 StreamFilterBits[SIFT_VEC_WORDS];
+
 typedef struct Feed
 {
 	SiftAggSource *src;
@@ -359,11 +364,13 @@ typedef struct Feed
 	SiftVexprCtx *vctx;
 	SiftAggBatch b;
 	SiftBatchSel bs;
-	SiftDateBin bin[SIFT_STREAM_MAX_KEYS];
-	SiftVec		binvec[SIFT_STREAM_MAX_KEYS];
-	int64	   *binout[SIFT_STREAM_MAX_KEYS];
-	const SiftVec *keyvec[SIFT_STREAM_MAX_KEYS];
-	uint64		fbits[SIFT_AGG_STREAM_MAX_FILTERS][SIFT_VEC_WORDS];
+	SiftDateBin *bin;
+	SiftVec		*binvec;
+	int64	   **binout;
+	const SiftVec **keyvec;
+	StreamFilterBits *fbits;
+	const SiftVec **valvec;
+	const uint64 **valfilter;
 } Feed;
 
 static void
@@ -420,13 +427,12 @@ feed_next(void *p, SiftStreamBatch *out)
 	bin_keys(fd);
 	for (int f = 0; f < s->nfilters; f++)
 		sift_agg_vexpr_filter(fd->vctx, &fd->filters[f], &fd->b, fd->fbits[f]);
-	*out = (SiftStreamBatch) {.n = fd->b.n,.mask = fd->b.mask,.nvals = (uint8) s->nvals};
-	for (int i = 0; i < s->nkeys; i++)
-		out->keys[i] = fd->keyvec[i];
+	*out = (SiftStreamBatch) {.n = fd->b.n,.mask = fd->b.mask,.nvals = s->nvals,.keys = fd->keyvec,
+		.val = fd->valvec,.filter = fd->valfilter};
 	for (int j = 0; j < s->nvals; j++)
 	{
-		out->val[j] = s->val[j].slot >= 0 ? &fd->b.col[s->val[j].slot] : NULL;
-		out->filter[j] = s->val[j].filter >= 0 ? fd->fbits[s->val[j].filter] : NULL;
+		fd->valvec[j] = s->val[j].slot >= 0 ? &fd->b.col[s->val[j].slot] : NULL;
+		fd->valfilter[j] = s->val[j].filter >= 0 ? fd->fbits[s->val[j].filter] : NULL;
 	}
 	return true;
 }
@@ -445,15 +451,22 @@ sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSp
 
 	fd->src = src;
 	fd->spec = spec;
-	fd->filters = spec->nfilters > 0 ? memcpy(MemoryContextAlloc(cx, spec->nfilters * sizeof(SiftAggVexpr)), filters, spec->nfilters * sizeof(SiftAggVexpr)) : NULL;
+	fd->filters = filters;
 	fd->vctx = sift_vexpr_ctx_new(cx);
+	fd->bin = palloc_array(SiftDateBin, spec->nbins);
+	fd->binvec = palloc_array(SiftVec, spec->nbins);
+	fd->binout = palloc_array(int64 *, spec->nbins);
+	fd->keyvec = palloc_array(const SiftVec *, spec->nkeys);
+	fd->fbits = palloc_array(StreamFilterBits, spec->nfilters);
+	fd->valvec = palloc_array(const SiftVec *, spec->nvals);
+	fd->valfilter = palloc_array(const uint64 *, spec->nvals);
 	for (int k = 0; k < spec->nbins; k++)
 	{
 		fd->bin[k] = (SiftDateBin) {.stride_us = spec->bin[k].stride_us,.origin = spec->bin[k].origin,.stride_status = SDB_OK};
 		fd->binout[k] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
 	r->fd = fd;
-	sift_stream_init(&r->se, (uint8) spec->nkeys, false, false, 0, SIFT_STREAM_NO_LIMIT, emit, NULL, emit_arg);
+	sift_stream_init(&r->se, spec->nkeys, spec->nvals, false, false, 0, SIFT_STREAM_NO_LIMIT, emit, NULL, emit_arg);
 	sift_stream_add_source(&r->se, feed_next, fd);
 	return r;
 }
@@ -592,10 +605,9 @@ stream_try(StreamPlan *p)
 {
 	SiftAggInput in = p->src->input;
 	SiftAggStreamSpec spec;
-	SiftAggVexpr probe,
-				filters[SIFT_AGG_STREAM_MAX_FILTERS];
+	SiftAggVexpr probe, *filters;
 	List	   *priv;
-	int			atts[SIFT_STREAM_MAX_KEYS];
+	int		   *atts;
 	double		groups;
 	Cost		open,
 				scan;
@@ -605,9 +617,13 @@ stream_try(StreamPlan *p)
 		return;
 	priv = list_make5(list_make3_int((int) p->src->reloid, (int) p->rel->relid, p->src->is_table), p->scan_tlist, p->keys, p->aggs, (List *) p->extra->havingQual);
 	priv = lappend(priv, p->quals);
-	if (!sift_agg_stream_spec(priv, &in, &spec) || !sift_agg_stream_filters(CurrentMemoryContext, &spec, NULL, &in, filters) ||
+	if (!sift_agg_stream_spec(priv, &in, &spec))
+		return;
+	filters = palloc_array(SiftAggVexpr, spec.nfilters);
+	if (!sift_agg_stream_filters(CurrentMemoryContext, &spec, NULL, &in, filters) ||
 		!sift_agg_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &in, &probe))
 		return;
+	atts = palloc_array(int, spec.nkeys);
 	for (int i = 0; i < spec.nkeys; i++)
 		atts[i] = in.col[spec.key_slot[i]].attno;
 	if (!sift_agg_rel_sorted_by(p->src->reloid, p->src->is_table, atts, spec.nkeys))
@@ -737,7 +753,7 @@ stream_emit(void *arg, const SiftStreamGroup *g)
 
 		if (e >= 0)
 		{
-			st->nulls[i] = (g->key_nulls >> e) & 1;
+			st->nulls[i] = g->key_nulls[e];
 			st->vals[i] = st->nulls[i] ? (Datum) 0 : sift_agg_stream_key_datum(&st->spec, e, g);
 		}
 		else
@@ -752,8 +768,8 @@ static void
 stream_start(StreamState *st, EState *estate)
 {
 	SiftAggInput in;
-	SiftAggVexpr quals,
-				filters[SIFT_AGG_STREAM_MAX_FILTERS];
+	SiftAggVexpr quals, *filters;
+	MemoryContext old;
 	bool		compiled;
 	List	   *where = list_nth(st->priv, PRIV_QUALS);
 	const bool	is_table = list_nth_int(linitial(st->priv), 2);
@@ -763,11 +779,18 @@ stream_start(StreamState *st, EState *estate)
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg run");
 	sift_agg_input_bind(&in, estate);
 	sift_agg_source_close(source, is_table, NoLock);
-	compiled = sift_agg_stream_spec(st->priv, &in, &st->spec) && sift_agg_stream_filters(st->cx, &st->spec, estate->es_param_list_info, &in, filters) &&
+	old = MemoryContextSwitchTo(st->cx);
+	compiled = sift_agg_stream_spec(st->priv, &in, &st->spec);
+	SIFT_INVARIANT(compiled, "the stream spec of relation %u is invalid", st->spec.indexoid);
+	filters = palloc_array(SiftAggVexpr, st->spec.nfilters);
+	compiled = sift_agg_stream_filters(st->cx, &st->spec, estate->es_param_list_info, &in, filters) &&
 		sift_agg_vexpr_quals(st->cx, where, st->spec.rti, estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the stream of groups of relation %u is not compiled", st->spec.indexoid);
+	MemoryContextSwitchTo(old);
 	st->src = sift_agg_rel_open(estate, &in, where == NIL ? NULL : &quals, true);
+	MemoryContextSwitchTo(st->cx);
 	st->run = sift_agg_stream_open(st->cx, st->src, &st->spec, filters, stream_emit, st);
+	MemoryContextSwitchTo(old);
 	st->groups = 0;
 	st->started = true;
 }

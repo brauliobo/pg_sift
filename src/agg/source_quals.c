@@ -122,7 +122,7 @@ qual_next(SiftAggSource *s, SiftAggBatch *out)
 }
 
 static void
-qual_skip(SiftAggSource *s, const int64 *part_key, uint8 part_nulls)
+qual_skip(SiftAggSource *s, const int64 *part_key, const bool *part_nulls)
 {
 	QualSource *q = (QualSource *) s;
 

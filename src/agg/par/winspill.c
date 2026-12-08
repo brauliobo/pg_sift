@@ -19,18 +19,18 @@ struct SiftParWinSpill
 	SiftWindowExec *engine;
 	SiftWindowSpec win;
 	int			ncols;
-	int			arg_col[SIFT_WIN_MAX_FUNCS];
+	int		   *arg_col, *ord_col;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 	SiftWinSpillOut out;
 	uint8		state[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
-	int64		peer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
+	int64		(*peer)[SIFT_VEC_LEN];
 	char	   *buf[SIFT_AGG_MAX_COLS];
 	uint64		valid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
 	uint64		nan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
 	int64		zero[SIFT_VEC_LEN];
 	uint64		tag[SIFT_VEC_LEN];
 	SiftVec		part;
-	SiftVec		ord[SIFT_WIN_MAX_KEYS];
+	SiftVec		*ord;
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
 };
 
@@ -40,36 +40,54 @@ column_type(SiftVecType t)
 	return t == SVEC_I32 || t == SVEC_F64 ? t : SVEC_I64;
 }
 
+static int
+spill_col(SiftParWinSpill *s, int *cols, int slot, SiftVecType type)
+{
+	if (cols[slot] < 0)
+	{
+		SIFT_INVARIANT(s->ncols < SIFT_AGG_MAX_COLS, "window: too many columns to spill");
+		cols[slot] = s->ncols;
+		s->type[s->ncols++] = type;
+	}
+	return cols[slot];
+}
+
 SiftParWinSpill *
-sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *arg_slot, uint64 max_bytes)
+sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *ord_slot, const int *arg_slot, uint64 max_bytes)
 {
 	SiftParWinSpill *s = MemoryContextAllocAligned(cx, sizeof(SiftParWinSpill), _Alignof(SiftParWinSpill), MCXT_ALLOC_ZERO);
 	SiftWinPsSpec ps = {.n_ord = ws->n_ord,.max_bytes = max_bytes};
+	int			cols[SIFT_AGG_MAX_COLS];
 
 	s->cx = sift_mem_allocset_create(cx, "sift agg window spill");
 	s->bcx = sift_mem_allocset_create(s->cx, "sift agg window spill batch");
-	s->win = (SiftWindowSpec) {.mode = SWIN_MODE_WINDOW,.n_part = 1,.n_ord = (uint8) ws->n_ord,.n_funcs = (uint16) ws->nfuncs,.limit = SIFT_WIN_NO_LIMIT};
-	memcpy(s->win.funcs, ws->func, sizeof(SiftWinFuncSpec) * ws->nfuncs);
-	for (int k = 0; k < ws->n_ord; k++)
-	{
-		SIFT_INVARIANT(s->ncols < SIFT_AGG_MAX_COLS, "window: too many columns to spill");
-		s->type[s->ncols] = ws->ord[k].f64 ? SVEC_F64 : SVEC_I64;
-		ps.ord[k] = (SiftWinPsKey) {.slot = s->ncols,.desc = ws->ord[k].desc,.nulls_first = ws->ord[k].nulls_first};
-		s->ncols++;
-	}
+	s->win = (SiftWindowSpec) {.mode = SWIN_MODE_WINDOW,.n_part = 1,.n_ord = ws->n_ord,.n_funcs = ws->nfuncs,
+		.funcs = ws->func,.limit = SIFT_WIN_NO_LIMIT};
+	s->arg_col = MemoryContextAlloc(s->cx, ws->nfuncs * sizeof(int));
+	s->ord_col = MemoryContextAlloc(s->cx, ws->n_ord * sizeof(int));
+	s->ord = MemoryContextAlloc(s->cx, ws->n_ord * sizeof(SiftVec));
+	s->peer = MemoryContextAlloc(s->cx, ws->n_ord * sizeof(*s->peer));
+	ps.ord = MemoryContextAlloc(s->cx, ws->n_ord * sizeof(SiftWinPsKey));
+	for (int c = 0; c < lengthof(cols); c++)
+		cols[c] = -1;
 	for (int f = 0; f < ws->nfuncs; f++)
 	{
-		s->arg_col[f] = arg_slot[f] >= 0 ? s->ncols : -1;
-		if (arg_slot[f] < 0)
-			continue;
-		SIFT_INVARIANT(s->ncols < SIFT_AGG_MAX_COLS, "window: too many columns to spill");
-		s->type[s->ncols++] = column_type(ws->func[f].arg_type);
+		const int slot = arg_slot[f];
+
+		s->arg_col[f] = slot < 0 ? -1 : spill_col(s, cols, slot, column_type(ws->func[f].arg_type));
+	}
+	for (int k = 0; k < ws->n_ord; k++)
+	{
+		const int col = spill_col(s, cols, ord_slot[k], ws->ord[k].f64 ? SVEC_F64 : SVEC_I64);
+
+		s->ord_col[k] = col;
+		ps.ord[k] = (SiftWinPsKey) {.slot = col,.desc = ws->ord[k].desc,.nulls_first = ws->ord[k].nulls_first};
 	}
 	ps.ncols = s->ncols;
 	memcpy(ps.type, s->type, sizeof(ps.type));
 	for (int c = 0; c < s->ncols; c++)
 		s->buf[c] = MemoryContextAllocAligned(s->cx, sift_win_ps_elem_size(s->type[c]) * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	s->out = (SiftWinSpillOut) {.cx = s->bcx,.tag = s->tag};
+	s->out = (SiftWinSpillOut) {.cx = s->bcx,.tag = s->tag,.peer = MemoryContextAlloc(s->cx, ws->n_ord * sizeof(int64 *))};
 	for (int c = 0; c < s->ncols; c++)
 	{
 		s->out.col[c] = s->buf[c];
@@ -103,14 +121,17 @@ sift_par_win_spill_put(SiftParWinSpill *s, uint64 tag, const int64 *ord, const u
 	uint8		state[SIFT_AGG_MAX_COLS];
 	int64		cell[SIFT_AGG_MAX_COLS];
 	const char *cp[SIFT_AGG_MAX_COLS];
-	int			c = 0;
 
-	for (int k = 0; k < s->win.n_ord; k++, c++)
+	for (int k = 0; k < s->win.n_ord; k++)
+	{
+		const int c = s->ord_col[k];
+
 		state[c] = cell_of(s->type[c], ord[k], ord_null[k], &cell[c]);
+	}
 	for (int f = 0; f < s->win.n_funcs; f++)
 		if (s->arg_col[f] >= 0)
 			state[s->arg_col[f]] = cell_of(s->type[s->arg_col[f]], arg[f], arg_null[f], &cell[s->arg_col[f]]);
-	for (c = 0; c < s->ncols; c++)
+	for (int c = 0; c < s->ncols; c++)
 		cp[c] = (const char *) &cell[c];
 	sift_win_spill_put(s->sp, tag, state, cp);
 }
@@ -141,7 +162,8 @@ spill_next(void *p, SiftWinBatch *out)
 	m = sift_win_spill_read(s->sp, SIFT_VEC_LEN, &s->out);
 	if (m == 0)
 		return false;
-	*out = (SiftWinBatch) {.n = m,.tag = s->tag};
+	out->n = m;
+	out->tag = s->tag;
 	s->part = (SiftVec) {.data = s->zero,.len = m,.all_valid = true,.dense = true,.type = SVEC_I64};
 	out->part[0] = &s->part;
 	for (int k = 0; k < s->win.n_ord; k++)

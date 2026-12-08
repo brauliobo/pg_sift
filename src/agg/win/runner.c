@@ -17,6 +17,28 @@
 #include "agg/win/x_glue.h"
 
 void
+sift_agg_window_alloc(SiftAggWindowSpec *spec, int npart, int nord, int nfuncs)
+{
+	spec->part_slot = palloc_array(int, Max(npart, 1));
+	spec->ord_slot = palloc_array(int, nord);
+	spec->part_collid = palloc_array(Oid, npart);
+	spec->ord_collid = palloc_array(Oid, nord);
+	if (spec->partsort)
+	{
+		spec->ps.ord = palloc_array(SiftWinPsKey, nord);
+		spec->ps.part_slot = palloc_array(int, npart);
+	}
+	if (spec->winx != NULL)
+		return;
+	spec->win.funcs = palloc_aligned(nfuncs * sizeof(SiftWinFuncSpec), _Alignof(SiftWinFuncSpec), 0);
+	spec->arg_slot = palloc_array(int, nfuncs);
+	spec->arg2_slot = palloc_array(int, nfuncs);
+	spec->arg_typid = palloc_array(Oid, nfuncs);
+	spec->res_typid = palloc_array(Oid, nfuncs);
+	spec->arg_scale = palloc_array(int16, nfuncs);
+}
+
+void
 sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	SiftWinPsSpec *ps = &spec->ps;
@@ -37,7 +59,7 @@ sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 		ps->collid[ps->ord[k].slot] = spec->ord_collid[k];
 	}
 	ps->n_part = spec->win.n_part;
-	memcpy(ps->part_slot, spec->part_slot, sizeof(spec->part_slot));
+	memcpy(ps->part_slot, spec->part_slot, ps->n_part * sizeof(int));
 	ps->n_ord = spec->win.n_ord;
 	ps->max_bytes = (uint64) work_mem * 1024 / 4;
 	ps->keep = sift_agg_window_keep(spec);
@@ -139,7 +161,9 @@ feed_next(void *p, SiftWinBatch *out)
 		return false;
 	if (fd->carry != NULL)
 		sift_win_carry_put(fd->carry, &fd->b);
-	*out = (SiftWinBatch) {.n = fd->b.n,.tag = fd->b.tag,.mask = fd->b.mask};
+	out->n = fd->b.n;
+	out->tag = fd->b.tag;
+	out->mask = fd->b.mask;
 	for (int i = 0; i < s->win.n_part; i++)
 		out->part[i] = &fd->b.col[s->part_slot[i]];
 	for (int i = 0; i < s->win.n_ord; i++)
@@ -153,7 +177,7 @@ feed_next(void *p, SiftWinBatch *out)
 }
 
 static void
-feed_skip(void *p, const int64 *part_key, uint8 part_nulls)
+feed_skip(void *p, const int64 *part_key, const bool *part_nulls)
 {
 	Feed	   *fd = p;
 

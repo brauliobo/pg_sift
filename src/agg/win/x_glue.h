@@ -22,11 +22,9 @@
 typedef struct SiftAggWinx
 {
 	SiftWinxSpec spec;
-	int			arg_slot[SIFT_WINX_MAX_FUNCS];	/* the slot of the input of each function's argument (-1: none) */
-	Oid			arg_typid[SIFT_WINX_MAX_FUNCS];
-	Oid			res_typid[SIFT_WINX_MAX_FUNCS];
-	int			nfilters;
-	int			filter_func[SIFT_WINX_MAX_FILTERS];	/* the function whose FILTER each clause is */
+	int			*arg_slot;	/* the slot of the input of each function's argument (-1: none) */
+	Oid			*arg_typid;
+	Oid			*res_typid;
 } SiftAggWinx;
 
 /* True when any function uses FILTER, variance/stddev, or numeric arithmetic (only when no custom frame or unsupported function prevents SiftWinx). */

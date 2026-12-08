@@ -1,6 +1,7 @@
 /*
  * agg/stream_exec.c - the sorted GROUP BY and Top-N of agg/stream_exec.h.
  */
+/* check-memory: allow-allocs scratch is sized by the query clauses and source cursors */
 #include "core/host.h"
 
 #include <math.h>
@@ -11,12 +12,21 @@
 #include "agg/stream_exec.h"
 
 void
-sift_stream_init(SiftStreamExec *se, uint8 nkeys, bool descending, bool rows_mode, uint64 offset, uint64 limit,
+sift_stream_init(SiftStreamExec *se, int nkeys, int nvals, bool descending, bool rows_mode, uint64 offset, uint64 limit,
 				 void (*emit_group) (void *, const SiftStreamGroup *), void (*emit_row) (void *, const SiftStreamRow *), void *arg)
 {
-	Assert(nkeys >= 1 && nkeys <= SIFT_STREAM_MAX_KEYS);
+	Assert(nkeys >= 1);
 	memset(se, 0, sizeof(*se));
 	se->nkeys = nkeys;
+	se->nvals = nvals;
+	se->cur_group.key = palloc_array(int64, nkeys);
+	se->cur_group.key_nulls = palloc_array(bool, nkeys);
+	se->cur_group.v = palloc_aligned(sizeof(SiftStreamVal) * nvals, _Alignof(SiftStreamVal), 0);
+	for (int i = 0; i < lengthof(se->scratch); i++)
+	{
+		se->scratch[i].key = palloc_array(int64, nkeys);
+		se->scratch[i].key_nulls = palloc_array(bool, nkeys);
+	}
 	se->descending = descending;
 	se->rows_mode = rows_mode;
 	se->offset_count = offset;
@@ -41,6 +51,14 @@ sift_stream_free(SiftStreamExec *se)
 {
 	if (se->cursors)
 		pfree(se->cursors);
+	pfree(se->cur_group.key);
+	pfree(se->cur_group.key_nulls);
+	pfree(se->cur_group.v);
+	for (int i = 0; i < lengthof(se->scratch); i++)
+	{
+		pfree(se->scratch[i].key);
+		pfree(se->scratch[i].key_nulls);
+	}
 	se->cursors = NULL;
 	se->n_parts = 0;
 }
@@ -64,14 +82,13 @@ row_active(const SiftStreamBatch *b, uint32 r)
 }
 
 static void
-batch_row(const SiftStreamBatch *b, uint8 nkeys, uint32 r, SiftStreamRow *out)
+batch_row(const SiftStreamBatch *b, int nkeys, uint32 r, SiftStreamRow *out)
 {
-	out->key_nulls = 0;
-	for (uint8 i = 0; i < nkeys; i++)
+	for (int i = 0; i < nkeys; i++)
 	{
 		const bool	isnull = vec_null(b->keys[i], r);
 
-		out->key_nulls |= (uint32) isnull << i;
+		out->key_nulls[i] = isnull;
 		out->key[i] = isnull ? 0 : vec_i64(b->keys[i], r);
 	}
 	out->val_null = b->nvals == 0 || b->val[0] == NULL || b->val[0]->type == SVEC_F64 || vec_null(b->val[0], r);
@@ -84,10 +101,10 @@ row_cmp(const SiftStreamExec *se, const SiftStreamRow *a, const SiftStreamRow *b
 {
 	int			r = 0;
 
-	for (uint8 i = 0; i < se->nkeys && r == 0; i++)
+	for (int i = 0; i < se->nkeys && r == 0; i++)
 	{
-		const bool	an = (a->key_nulls >> i) & 1,
-					bn = (b->key_nulls >> i) & 1;
+		const bool	an = a->key_nulls[i],
+					bn = b->key_nulls[i];
 
 		if (an != bn)
 			r = an ? 1 : -1;
@@ -121,10 +138,10 @@ group_is(const SiftStreamExec *se, const SiftStreamRow *r)
 {
 	const SiftStreamGroup *g = &se->cur_group;
 
-	for (uint8 i = 0; i < se->nkeys; i++)
-		if (g->key[i] != r->key[i])
+	for (int i = 0; i < se->nkeys; i++)
+		if (g->key[i] != r->key[i] || g->key_nulls[i] != r->key_nulls[i])
 			return false;
-	return g->key_nulls == r->key_nulls;
+	return true;
 }
 
 static void
@@ -132,10 +149,10 @@ group_open(SiftStreamExec *se, const SiftStreamRow *r)
 {
 	SiftStreamGroup *g = &se->cur_group;
 
-	memset(g, 0, sizeof(*g));
-	for (uint8 i = 0; i < se->nkeys; i++)
-		g->key[i] = r->key[i];
-	g->key_nulls = r->key_nulls;
+	g->rows = 0;
+	memset(g->v, 0, sizeof(*g->v) * se->nvals);
+	memcpy(g->key, r->key, sizeof(*g->key) * se->nkeys);
+	memcpy(g->key_nulls, r->key_nulls, sizeof(*g->key_nulls) * se->nkeys);
 	se->has_cur_group = true;
 }
 
@@ -181,7 +198,7 @@ fold_nan(SiftStreamVal *v)
 static void
 fold_slots(SiftStreamGroup *g, const SiftStreamBatch *b, uint32 r)
 {
-	for (uint8 s = 0; s < b->nvals; s++)
+	for (int s = 0; s < b->nvals; s++)
 	{
 		const SiftVec *v = b->val[s];
 
@@ -244,27 +261,25 @@ cursor_head(SiftStreamExec *se, SiftPartCursor *c, SiftStreamRow *head)
 
 /* Feeds the rows of the part up to bound (inclusive; NULL: to the end of its batch) */
 static void
-cursor_consume(SiftStreamExec *se, SiftPartCursor *c, const SiftStreamRow *bound)
+cursor_consume(SiftStreamExec *se, SiftPartCursor *c, const SiftStreamRow *bound, SiftStreamRow *row)
 {
 	for (; c->pos < c->batch.n && !se->done; c->pos++)
 	{
-		SiftStreamRow r;
-
 		if (!row_active(&c->batch, c->pos))
 			continue;
-		batch_row(&c->batch, se->nkeys, c->pos, &r);
-		if (bound && row_cmp(se, &r, bound) > 0)
+		batch_row(&c->batch, se->nkeys, c->pos, row);
+		if (bound && row_cmp(se, row, bound) > 0)
 			return;
-		feed(se, &c->batch, c->pos, &r);
+		feed(se, &c->batch, c->pos, row);
 	}
 }
 
 bool
 sift_stream_step(SiftStreamExec *se)
 {
-	SiftStreamRow head,
-				best,
-				second;
+	SiftStreamRow head = se->scratch[0],
+				best = se->scratch[1],
+				second = se->scratch[2];
 	SiftPartCursor *first = NULL;
 	bool		have_second = false;
 
@@ -278,17 +293,20 @@ sift_stream_step(SiftStreamExec *se)
 			continue;
 		if (first == NULL || row_cmp(se, &head, &best) < 0)
 		{
-			if (first)
-			{
-				second = best;
-				have_second = true;
-			}
+			SiftStreamRow spare = second;
+
+			have_second = first != NULL;
 			first = c;
+			second = best;
 			best = head;
+			head = spare;
 		}
 		else if (!have_second || row_cmp(se, &head, &second) < 0)
 		{
+			SiftStreamRow spare = second;
+
 			second = head;
+			head = spare;
 			have_second = true;
 		}
 	}
@@ -298,7 +316,7 @@ sift_stream_step(SiftStreamExec *se)
 		se->done = true;
 		return false;
 	}
-	cursor_consume(se, first, have_second ? &second : NULL);
+	cursor_consume(se, first, have_second ? &second : NULL, &head);
 	return true;
 }
 

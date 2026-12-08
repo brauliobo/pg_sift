@@ -244,12 +244,6 @@
 	X(defaults_total_bytes, "SIFT_DEFAULTS_MAX_BYTES", "col/f2/defaults.h", SIFT_DEFAULTS_MAX_BYTES, "bytes", \
 	  "total value bytes across all defaults of a Format 2.0 table in SEC_SCHEMA_DEFAULTS", \
 	  "the defaults section is refused (SIFT_DEFAULTS_TOO_BIG)", "-", 1) \
-	X(win_keys, "SIFT_WIN_MAX_KEYS", "agg/window.h", 4, "keys", \
-	  "PARTITION BY keys, and ORDER BY keys, of a window the window operator runs", \
-	  "normal plan", "-", 1) \
-	X(win_funcs, "SIFT_WIN_MAX_FUNCS", "agg/window.h", 8, "functions", \
-	  "window functions of one window the window operator runs", \
-	  "normal plan", "-", 1) \
 	X(win_offset, "SIFT_WIN_MAX_OFFSET", "agg/window.h", 4096, "rows", \
 	  "LAG and LEAD offset the window operator reads", \
 	  "normal plan", "-", 1) \
@@ -295,15 +289,6 @@
 	X(agg_lock_k, "SIFT_LOCK_MAX_K", "agg/plan/rewrite.h", 4096, "rows", \
 	  "LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them", \
 	  "the table takes every group, as without a LIMIT", "-", 1) \
-	X(winx_keys, "SIFT_WINX_MAX_KEYS", "agg/win/datebin.h", SIFT_WINX_MAX_KEYS, "keys", \
-	  "PARTITION BY keys, and ORDER BY keys, of a window of a SiftAgg scan", \
-	  "normal plan", "-", 1) \
-	X(winx_funcs, "SIFT_WINX_MAX_FUNCS", "agg/win/datebin.h", SIFT_WINX_MAX_FUNCS, "functions", \
-	  "window functions of a window of a SiftAgg scan", \
-	  "normal plan", "-", 1) \
-	X(winx_filters, "SIFT_WINX_MAX_FILTERS", "agg/win/datebin.h", SIFT_WINX_MAX_FILTERS, "filters", \
-	  "FILTER clauses of the window functions of a SiftAgg scan", \
-	  "normal plan", "-", 1) \
 	X(winx_offset, "SIFT_WINX_MAX_OFFSET", "agg/win/datebin.h", SIFT_WINX_MAX_OFFSET, "rows", \
 	  "LAG and LEAD offset of a window of a SiftAgg scan", \
 	  "normal plan", "-", 1) \
@@ -319,17 +304,8 @@
 	X(vexpr_args, "SIFT_VEXPR_MAX_ARGS", "agg/vexpr/vexpr.h", 255, "arguments", \
 	  "arguments of a call, and arms of a CASE, in a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 1) \
-	X(stream_aggs, "SIFT_AGG_STREAM_MAX_AGGS", "agg/stream.h", 16, "aggregates", \
-	  "aggregates one stream node folds", \
-	  "normal plan", "-", 1) \
-	X(stream_filters, "SIFT_AGG_STREAM_MAX_FILTERS", "agg/stream.h", 4, "filters", \
-	  "distinct FILTER clauses one stream node folds", \
-	  "normal plan", "-", 1) \
 	X(pivot_filters, "SIFT_PIVOT_MAX_FILTERS", "agg/filter/pivot.h", SIFT_PIVOT_MAX_FILTERS, "filters", \
 	  "distinct FILTER clauses of the aggregates of one scan, evaluated once per batch", \
-	  "normal plan", "-", 1) \
-	X(agg_join_keys, "JOIN_MAX_KEYS", "agg/join/join.c", 8, "columns", \
-	  "equality column pairs of a join of two SiftAgg scans", \
 	  "normal plan", "-", 1) \
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
 	  "background maintenance workers the scheduler runs at one time", \

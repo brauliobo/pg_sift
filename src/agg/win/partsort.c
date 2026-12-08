@@ -63,15 +63,16 @@ typedef struct PartSort
 	SiftWinSpill *sp;			/* the partition read is more than max_bytes: its rows are here, and one (the first) is held */
 	MemoryContext bcx;			/* what a batch of the spill points to */
 	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
-	int64		speer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
+	int64		(*speer)[SIFT_VEC_LEN];
+	int64	  **spill_peer;
 	uint32	   *perm;
-	int64	   *peer[SIFT_WIN_MAX_KEYS];
+	int64	   **peer;
 	uint32		opos;
 	int64		part_no;
-	SiftVec		ovec[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
-	char	   *obuf[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
-	uint64		ovalid[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
-	uint64		onan[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS][SIFT_VEC_WORDS];
+	SiftVec		*ovec;
+	char	   **obuf;
+	uint64		(*ovalid)[SIFT_VEC_WORDS];
+	uint64		(*onan)[SIFT_VEC_WORDS];
 	uint64		otag[SIFT_VEC_LEN];
 } PartSort;
 
@@ -629,7 +630,7 @@ memory_batch(PartSort *ps)
 static uint16
 spill_batch(PartSort *ps)
 {
-	SiftWinSpillOut o = {.cx = ps->bcx,.tag = ps->otag};
+	SiftWinSpillOut o = {.cx = ps->bcx,.tag = ps->otag,.peer = ps->spill_peer};
 	uint16		m;
 
 	MemoryContextReset(ps->bcx);
@@ -735,6 +736,13 @@ ps_close(SiftAggSource *s)
 	}
 	for (int i = 0; i < ps->spec.ncols + 1 + ps->spec.n_ord; i++)
 		pfree(ps->obuf[i]);
+	pfree(ps->spill_peer);
+	pfree(ps->speer);
+	pfree(ps->peer);
+	pfree(ps->ovec);
+	pfree(ps->obuf);
+	pfree(ps->ovalid);
+	pfree(ps->onan);
 	pfree(ps);
 }
 
@@ -743,10 +751,19 @@ sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec 
 {
 	PartSort   *ps = MemoryContextAllocZero(cx, sizeof(PartSort));
 
-	SIFT_INVARIANT(spec->ncols <= SIFT_AGG_MAX_COLS && spec->n_ord <= SIFT_WIN_MAX_KEYS && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to sort");
+	SIFT_INVARIANT(spec->ncols <= SIFT_AGG_MAX_COLS, "window: too many columns to sort");
 	ps->in = in;
 	ps->cx = cx;
 	ps->spec = *spec;
+	const int nout = spec->ncols + 1 + spec->n_ord;
+
+	ps->spill_peer = MemoryContextAlloc(cx, spec->n_ord * sizeof(int64 *));
+	ps->speer = MemoryContextAlloc(cx, spec->n_ord * sizeof(*ps->speer));
+	ps->peer = MemoryContextAllocZero(cx, spec->n_ord * sizeof(*ps->peer));
+	ps->ovec = MemoryContextAlloc(cx, nout * sizeof(*ps->ovec));
+	ps->obuf = MemoryContextAlloc(cx, nout * sizeof(*ps->obuf));
+	ps->ovalid = MemoryContextAlloc(cx, nout * sizeof(*ps->ovalid));
+	ps->onan = MemoryContextAlloc(cx, nout * sizeof(*ps->onan));
 	ps->row_bytes = sizeof(uint64) + sizeof(uint32) + sizeof(int64) * spec->n_ord;
 	ps->bcx = AllocSetContextCreate(cx, "sift window spill batch", ALLOCSET_SMALL_SIZES);
 	ps->part_mem = sift_mem_allocset_create(cx, "sift window partsort mem");

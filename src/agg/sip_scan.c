@@ -99,7 +99,7 @@ wrap_next(SiftAggSource *s, SiftAggBatch *out)
 }
 
 static void
-wrap_skip(SiftAggSource *s, const int64 *part_key, uint8 part_nulls)
+wrap_skip(SiftAggSource *s, const int64 *part_key, const bool *part_nulls)
 {
 	SiftAggSource *in = ((SipSource *) s)->inner;
 

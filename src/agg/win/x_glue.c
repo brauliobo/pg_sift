@@ -231,9 +231,7 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 		return false;
 	if (shape->has_filter)
 	{
-		if (w->nfilters >= sift_limit(winx_filters, SIFT_WINX_MAX_FILTERS))
-			return false;
-		fs->filter = w->nfilters++;
+		fs->filter = w->spec.nfilters++;
 	}
 	w->res_typid[f] = result_type(kind, w->arg_typid[f]);
 	return wf->wintype == w->res_typid[f];
@@ -255,13 +253,15 @@ sift_agg_winx_order_free(const SiftWinxSpec *s)
 bool
 sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out)
 {
-	SiftWinShapeFunc shape[SIFT_WINX_MAX_FUNCS];
+	SiftWinShapeFunc *shape = palloc_array(SiftWinShapeFunc, list_length(funcs));
 	SiftWinShape s = {.nfuncs = list_length(funcs),.func = shape,.frame_from_start = true,.window_mode = true};
 	int			f = 0;
 
 	*out = (SiftAggWinx) {0};
-	if (s.nfuncs > sift_limit(winx_funcs, SIFT_WINX_MAX_FUNCS))
-		return false;
+	out->spec.func = palloc0_array(SiftWinxFunc, s.nfuncs);
+	out->arg_slot = palloc_array(int, s.nfuncs);
+	out->arg_typid = palloc_array(Oid, s.nfuncs);
+	out->res_typid = palloc_array(Oid, s.nfuncs);
 	out->spec.nfuncs = s.nfuncs;
 	out->spec.range_frame = range;
 	foreach_node(WindowFunc, wf, (List *) funcs)
@@ -368,7 +368,7 @@ struct SiftAggWinxRun
 	const SiftAggVexpr *filters;
 	SiftVexprCtx *vctx;
 	SiftAggBatch b;
-	uint64		bits[SIFT_WINX_MAX_FILTERS][SIFT_VEC_WORDS];
+	uint64		(*bits)[SIFT_VEC_WORDS];
 };
 
 static bool
@@ -379,7 +379,9 @@ feed_next(void *p, SiftWinxBatch *out)
 
 	if (!fd->src->next(fd->src, &fd->b))
 		return false;
-	*out = (SiftWinxBatch) {.n = fd->b.n,.tag = fd->b.tag,.mask = fd->b.mask};
+	out->n = fd->b.n;
+	out->tag = fd->b.tag;
+	out->mask = fd->b.mask;
 	for (int i = 0; i < s->n_part; i++)
 		out->part[i] = &fd->b.col[fd->part_slot[i]];
 	for (int i = 0; i < s->n_ord; i++)
@@ -406,6 +408,7 @@ sift_agg_winx_open(MemoryContext cx, const SiftAggWinx *w, const int *part_slot,
 	fd->part_slot = part_slot;
 	fd->ord_slot = ord_slot;
 	fd->filters = filters;
+	fd->bits = MemoryContextAlloc(cx, w->spec.nfilters * sizeof(*fd->bits));
 	fd->vctx = sift_vexpr_ctx_new(cx);
 	fd->engine = sift_winx_create(cx, &w->spec, feed_next, fd, emit, emit_arg);
 	return fd;
@@ -426,5 +429,6 @@ sift_agg_winx_close(SiftAggWinxRun *fd)
 {
 	sift_winx_free(fd->engine);
 	sift_vexpr_ctx_free(fd->vctx);
+	pfree(fd->bits);
 	pfree(fd);
 }

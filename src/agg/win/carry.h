@@ -15,13 +15,11 @@
 
 #include "agg/vexpr.h"
 
-#define SIFT_WIN_CARRY_MAX_VARS	8
-
 typedef struct SiftWinCarrySpec
 {
 	int			nvars;
-	int			slot[SIFT_WIN_CARRY_MAX_VARS];	/* the column of the batch of each variable */
-	Oid			typid[SIFT_WIN_CARRY_MAX_VARS];
+	int			*slot;	/* the column of the batch of each variable */
+	Oid			*typid;
 	uint64		max_bytes;
 } SiftWinCarrySpec;
 

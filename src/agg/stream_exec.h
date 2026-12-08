@@ -4,12 +4,12 @@
  * order, equal keys are adjacent, and a group is finished, and emitted, as soon as the key changes: no hash table, no spill.
  *
  * Input: one source per part that overlaps the others in the key range (usually 1 to 4), each a function giving its next batch of up
- * to SIFT_VEC_LEN rows in key order. The sources are merged by their next row; with one source the merge costs nothing. A key is one or
- * two columns of int4 or int8 (SVEC_I32, SVEC_I64, dense vectors of the batch's rows) with NULLs last in the order of the parts, or
+ * to SIFT_VEC_LEN rows in key order. The sources are merged by their next row; with one source the merge costs nothing. A key consists of
+ * columns of int4 or int8 (SVEC_I32, SVEC_I64, dense vectors of the batch's rows) with NULLs last in the order of the parts, or
  * first when descending (the PostgreSQL defaults of ASC and DESC). Rows not in the batch mask are skipped.
  *
- * GROUP BY: a group is a SiftStreamGroup: count(*) in rows, the key and its null flags (bit i: key column i is NULL, its key 0), and for each of up to
- * SIFT_STREAM_MAX_VALS aggregate slots a SiftStreamVal: count(value) in n, the exact 128-bit sum, min and max of an integer column, the sum, min and max of a float8 column (min
+ * GROUP BY: a group is a SiftStreamGroup: count(*) in rows, the key and its null flags, and for each
+ * aggregate slot a SiftStreamVal: count(value) in n, the exact 128-bit sum, min and max of an integer column, the sum, min and max of a float8 column (min
  * and max in the order of float8, NaN above everything), its NULLs ignored (n 0: sum, min and max are NULL, whatever their fields hold). A slot has its own FILTER bitmap, and a
  * slot with no column counts the rows that pass its filter (count(*) FILTER (WHERE ..)). Top-N: the rows themselves, in order, with the first slot's column as the value. Either
  * stops reading the parts when offset + limit of them are out.
@@ -19,17 +19,15 @@
 
 #include "agg/kern/kern.h"
 
-#define SIFT_STREAM_MAX_KEYS	4
-#define SIFT_STREAM_MAX_VALS	16
 #define SIFT_STREAM_NO_LIMIT	UINT64_MAX
 
 typedef struct SiftStreamBatch
 {
 	uint16		n;
-	const SiftVec *keys[SIFT_STREAM_MAX_KEYS];
-	uint8		nvals;			/* the aggregate slots */
-	const SiftVec *val[SIFT_STREAM_MAX_VALS];	/* SVEC_I32, SVEC_I64 or SVEC_F64; NULL: the slot counts rows */
-	const uint64 *filter[SIFT_STREAM_MAX_VALS];	/* the rows that pass the slot's FILTER, NULL: every row */
+	const SiftVec *const *keys;
+	int			nvals;			/* the aggregate slots */
+	const SiftVec *const *val;	/* SVEC_I32, SVEC_I64 or SVEC_F64; NULL: the slot counts rows */
+	const uint64 *const *filter;	/* the rows that pass the slot's FILTER, NULL: every row */
 	const uint64 *mask;			/* the active rows, NULL: all n */
 } SiftStreamBatch;
 
@@ -51,16 +49,16 @@ typedef struct SiftStreamVal
 
 typedef struct SiftStreamGroup
 {
-	int64		key[SIFT_STREAM_MAX_KEYS];
-	uint32		key_nulls;
+	int64		   *key;
+	bool	   *key_nulls;
 	uint64		rows;
-	SiftStreamVal v[SIFT_STREAM_MAX_VALS];
+	SiftStreamVal *v;
 } SiftStreamGroup;
 
 typedef struct SiftStreamRow
 {
-	int64		key[SIFT_STREAM_MAX_KEYS];
-	uint32		key_nulls;
+	int64		   *key;
+	bool	   *key_nulls;
 	int64		val;
 	bool		val_null;
 } SiftStreamRow;
@@ -78,7 +76,9 @@ typedef struct SiftStreamExec
 {
 	SiftPartCursor *cursors;
 	uint32		n_parts;
-	uint8		nkeys;
+	int			nkeys;
+	int			nvals;
+	SiftStreamRow scratch[3];
 	bool		descending;
 	bool		rows_mode;		/* Top-N: every row is emitted, not grouped */
 	bool		done;
@@ -92,7 +92,7 @@ typedef struct SiftStreamExec
 	void	   *arg;
 } SiftStreamExec;
 
-extern void sift_stream_init(SiftStreamExec *se, uint8 nkeys, bool descending, bool rows_mode, uint64 offset, uint64 limit,
+extern void sift_stream_init(SiftStreamExec *se, int nkeys, int nvals, bool descending, bool rows_mode, uint64 offset, uint64 limit,
 							 void (*emit_group) (void *, const SiftStreamGroup *), void (*emit_row) (void *, const SiftStreamRow *),
 							 void *arg);
 extern void sift_stream_add_source(SiftStreamExec *se, SiftStreamNext next, void *src);

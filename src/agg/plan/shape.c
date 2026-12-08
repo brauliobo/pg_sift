@@ -166,8 +166,6 @@ sift_shape_winx(const SiftWinShape *s)
 {
 	bool		needed = false;
 
-	if (s->nfuncs > sift_limit(winx_funcs, SIFT_WINX_MAX_FUNCS))
-		return SSV_WIN_TOO_MANY;
 	if (!s->window_mode || s->topk || !s->frame_from_start)
 		return SSV_WIN_FRAME;
 	for (int i = 0; i < s->nfuncs; i++)
