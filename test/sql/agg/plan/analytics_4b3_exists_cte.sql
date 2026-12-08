@@ -542,6 +542,68 @@ SET LOCAL enable_hashagg = off;
 SELECT has_cte_scan(:'mixed_float_query', 'base_facts') AS keeps_cte,
        err_state(:'mixed_float_query', false) AS pg_state,
        err_state(:'mixed_float_query', true) AS sift_state;
+
+CREATE TEMP TABLE pa_facts (id int, bucket int, score float8, tag text);
+INSERT INTO pa_facts VALUES (1, 1, 1, '1'), (2, 1, 2, 'bad');
+ANALYZE pa_facts;
+CREATE INDEX ON pa_facts USING sift_col (id, bucket, score, tag);
+
+CREATE FUNCTION pg_temp.barrier_state(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE q;
+  RETURN '00000';
+EXCEPTION WHEN data_exception THEN
+  RETURN SQLSTATE;
+END $$;
+
+CREATE TEMP TABLE barrier_cases AS
+SELECT * FROM (VALUES
+  (1, 'float rollup', 'base_facts', 'mapped_items', $q$
+    WITH base_facts AS (
+      SELECT bucket, score FROM mixed_facts WHERE (payload->>'v')::float8 = 10
+    ), mapped_items AS (SELECT bucket, score FROM base_facts)
+    SELECT avg(score) FROM mapped_items GROUP BY bucket
+    UNION ALL SELECT avg(score) FROM mapped_items GROUP BY bucket
+    UNION ALL SELECT count(*)::float8 FROM base_facts
+  $q$),
+  (2, 'post-aggregate division', 'base', 'mapped', $q$
+    WITH base AS (SELECT id, bucket, score FROM pa_facts WHERE tag::int > 0),
+         mapped AS (SELECT id, bucket, score FROM base)
+    SELECT 1 / count(*) FROM mapped WHERE id < 0
+    UNION ALL SELECT count(*) FROM mapped
+    UNION ALL SELECT count(*) FROM base
+  $q$),
+  (3, 'ranking filter', 'base', 'mapped', $q$
+    WITH base AS (
+      SELECT id, bucket, score FROM pa_facts WHERE bucket IN (
+        SELECT bucket FROM (
+          SELECT bucket, row_number() OVER (ORDER BY bucket) AS rn, sum(tag::int) AS total
+          FROM pa_facts GROUP BY bucket
+        ) ranked WHERE rn = 1 AND total > 0
+      )
+    ), mapped AS (SELECT id, bucket, score FROM base)
+    SELECT 1 / count(*) FROM mapped WHERE id < 0
+    UNION ALL SELECT count(*) FROM mapped
+    UNION ALL SELECT count(*) FROM base
+  $q$),
+  (4, 'post-aggregate scalar subquery', 'base', 'mapped', $q$
+    WITH base AS (SELECT id, bucket, score FROM pa_facts WHERE tag::int > 0),
+         mapped AS (SELECT id, bucket, score FROM base)
+    SELECT (1 / (SELECT 0))::bigint, count(*) FROM mapped
+    UNION ALL SELECT 0, count(*) FROM mapped
+    UNION ALL SELECT 0, count(*) FROM base
+  $q$)
+) AS cases(n, label, source, barrier, q);
+
+SET LOCAL enable_hashagg = on;
+SELECT label, has_cte_scan(q, source) AS source_scan, has_cte_scan(q, barrier) AS barrier_scan,
+       pg_temp.barrier_state(q, false) AS pg_state, pg_temp.barrier_state(q, true) AS sift_state
+FROM barrier_cases ORDER BY n;
+SET LOCAL enable_hashagg = off;
+SELECT label, has_cte_scan(q, source) AS source_scan, has_cte_scan(q, barrier) AS barrier_scan,
+       pg_temp.barrier_state(q, false) AS pg_state, pg_temp.barrier_state(q, true) AS sift_state
+FROM barrier_cases ORDER BY n;
 ROLLBACK;
 
 RESET search_path;

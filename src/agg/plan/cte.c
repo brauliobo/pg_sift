@@ -476,7 +476,7 @@ struct CteWalk
 	ScanMemo   *memo;
 	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
 	List	   *hoist_reads;	/* CteRead entries */
-	List	   *keep_materialized;	/* materialized CTEs relied on as outer-WHERE barriers */
+	List	   *keep_materialized;	/* materialized CTEs relied on by reader proofs */
 	List	   *fence_rtes;		/* RangeTblEntry *s to fence with OFFSET 0 */
 	List	   *deferred_fence_rtes;
 	bool		scope_dimensions;

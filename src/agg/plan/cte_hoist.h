@@ -37,9 +37,9 @@ extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *ow
 extern void sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr *target, const List *deps,
 											 int *hoisted);
 
-/* Propagate unconditional reachability across materialized CTE chains and verify every group in need_uncond_groups is covered */
-extern bool sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge_ctes,
-											   const List *mat_edge_deps, const List *need_uncond_groups);
+/* Propagate unconditional reachability across materialized CTE chains and record one path per required group */
+extern bool sift_cte_resolve_uncond_reach_ctes(const List *uncond_reach_ctes, const List *mat_edge_ctes,
+											   const List *mat_edge_deps, const List *need_uncond_groups, List **barriers);
 
 /* Free a List of Lists without touching element nodes */
 extern void sift_cte_free_list_of_lists(List *lists);

@@ -617,19 +617,42 @@ sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr 
 	list_free(ancestors);
 }
 
-bool
-sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge_ctes,
-								   const List *mat_edge_deps, const List *need_uncond_groups)
+typedef struct UncondReach
 {
-	List	   *reach = list_copy(uncond_reach_ctes);
+	CommonTableExpr *cte;
+	const struct UncondReach *via;
+} UncondReach;
+
+static const UncondReach *
+find_uncond_reach(const List *reach, const CommonTableExpr *cte)
+{
+	foreach_ptr(UncondReach, entry, reach)
+		if (entry->cte == cte)
+			return entry;
+	return NULL;
+}
+
+static List *
+add_uncond_reach(List *reach, CommonTableExpr *cte, const UncondReach *via)
+{
+	UncondReach *entry = palloc(sizeof(*entry));
+
+	*entry = (UncondReach) {.cte = cte,.via = via};
+	return lappend(reach, entry);
+}
+
+bool
+sift_cte_resolve_uncond_reach_ctes(const List *uncond_reach_ctes, const List *mat_edge_ctes,
+								   const List *mat_edge_deps, const List *need_uncond_groups, List **barriers)
+{
+	List	   *reach = NIL;
 	bool		grew = true;
 	bool		ok = true;
 
 	if (need_uncond_groups == NIL)
-	{
-		list_free(reach);
 		return true;
-	}
+	foreach_ptr(CommonTableExpr, cte, uncond_reach_ctes)
+		reach = add_uncond_reach(reach, cte, NULL);
 	while (grew)
 	{
 		const ListCell *lc_cte,
@@ -641,13 +664,15 @@ sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge
 			CommonTableExpr *cte = lfirst(lc_cte);
 			const List *deps = lfirst(lc_deps);
 
-			if (list_member_ptr(reach, cte))
+			if (find_uncond_reach(reach, cte) != NULL)
 				continue;
 			foreach_ptr(CommonTableExpr, d, deps)
 			{
-				if (list_member_ptr(reach, d))
+				const UncondReach *via = find_uncond_reach(reach, d);
+
+				if (via != NULL)
 				{
-					reach = lappend(reach, cte);
+					reach = add_uncond_reach(reach, cte, via);
 					grew = true;
 					break;
 				}
@@ -656,23 +681,20 @@ sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge
 	}
 	foreach_ptr(List, grp, need_uncond_groups)
 	{
-		bool		hit = false;
+		const UncondReach *entry = NULL;
 
-		foreach_ptr(CommonTableExpr, c, grp)
-		{
-			if (list_member_ptr(reach, c))
-			{
-				hit = true;
+		foreach_ptr(CommonTableExpr, cte, grp)
+			if ((entry = find_uncond_reach(reach, cte)) != NULL)
 				break;
-			}
-		}
-		if (!hit)
+		if (entry == NULL)
 		{
 			ok = false;
 			break;
 		}
+		for (; entry != NULL; entry = entry->via)
+			*barriers = list_append_unique_ptr(*barriers, entry->cte);
 	}
-	list_free(reach);
+	list_free_deep(reach);
 	return ok;
 }
 

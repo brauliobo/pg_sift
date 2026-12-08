@@ -55,7 +55,7 @@ typedef struct ReadWalk
 	List	   *need_uncond_groups; /* list of List * (CommonTableExpr *) for post-scan raises */
 	List	   *materialized_readers; /* materialized CTEs read unconditionally whose bodies read this CTE */
 	List	   *fold_inputs;		/* materialized inputs to readers whose only raises are quiet-input float folds */
-	List	   *mat_barriers;	/* non-inlined materialized CTEs relied on via outer-WHERE barrier */
+	List	   *mat_barriers;	/* materialized CTEs relied on by reader proofs */
 	List	   *fence_rtes;		/* RangeTblEntry *s to wrap in OFFSET 0 on inlined raising-LATERAL arms */
 	List	   *deferred_fence_rtes; /* RangeTblEntry *s to wrap if JSONB SRF survives SiftAgg */
 	HTAB	   *folded_cache;	/* Query * -> sift_cte_folded_query(q) (or NULL if folding raised) */
@@ -830,15 +830,11 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			{
 				/* Quiet body is isolated behind materialized CTEs or query-level barriers. */
 			}
-			else if (rw->only_hoist_where && !pre_scan_raises && q->limitCount == NULL && q->limitOffset == NULL)
+			else if (rw->only_hoist_where && !pre_scan_raises && q->limitCount == NULL && q->limitOffset == NULL &&
+					 (uncond_reach || local_mat_deps != NIL))
 			{
 				if (!uncond_reach)
-				{
-					if (local_mat_deps == NIL)
-						own_unexcused = true;
-					else
-						rw->need_uncond_groups = lappend(rw->need_uncond_groups, list_copy(local_mat_deps));
-				}
+					rw->need_uncond_groups = lappend(rw->need_uncond_groups, list_copy(local_mat_deps));
 			}
 			else if (!reads && !pre_scan_raises && f->hasAggs && f->jointree != NULL &&
 					 list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef))
@@ -927,13 +923,18 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
 		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
 		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
-		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups)));
+		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups, &rw.mat_barriers)));
 	foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
 		ok &= list_member_ptr(rw.materialized_readers, source);
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
-	if (ok && mat_barriers_out != NULL && (rw.raising != NULL || rw.where_raises || rw.rest_raises))
+	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
+	{
+		foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
+			if (source->ctematerialized == CTEMaterializeDefault)
+				rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
 		*mat_barriers_out = rw.mat_barriers;
+	}
 	else
 		list_free(rw.mat_barriers);
 	if (ok && fence_rtes_out != NULL)
