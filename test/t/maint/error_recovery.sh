@@ -4,7 +4,7 @@
 # stays up (restart_after_crash = off: a worker that died of an assertion or a PANIC stops it), no lock is reported leaked, and once the failures stop the workers complete their steps again.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 6
+plan 7
 node_init mr 7 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
@@ -36,6 +36,10 @@ c0=$(completed)
 load w2
 check "the workers complete steps once the failures stop" wait_for "[[ \$(completed) -gt $c0 ]]" 60
 check "the index of the failed step is consistent" test "$(sql mr "SELECT count(*) FROM sift.check('w1_col', true)")" == 0
+idle() {
+	test "$(sql mr "SELECT pending = 0 AND queue = 0 FROM sift._test_maint_stats(), sift._test_maint_workers()")" = t
+}
+check "the maintenance queue drains and every worker exits" wait_for idle 60
 out=$(node_log mr | grep -E "leaked|you don't own|TRAP|PANIC|terminated by signal" || true)
 check "no lock, pin or process was lost" test -z "$out"
 finish
