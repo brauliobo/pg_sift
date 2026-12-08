@@ -33,7 +33,7 @@ name: ci
 # No scheduled run is enabled in this repository: dispatch the workflow to run it.
 on:
   push:
-    branches: [main, '6.1', 'integration/**']
+    branches: [main, '6.0', 'integration/**']
   pull_request:
     types: [opened, reopened, synchronize, labeled]
   workflow_dispatch:
