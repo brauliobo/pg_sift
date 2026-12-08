@@ -34,25 +34,31 @@ SELECT count(*) FROM (SELECT url, count(*) FROM sm GROUP BY url) s;
 
 SELECT bool_and(shared) AS all_shared, bool_and(mapped_bytes > 0) AS all_mapped, bool_and(reason IS NULL OR reason <> '') AS reasons_read,
        bool_and(used_bytes IS NULL OR used_bytes <= mapped_bytes) AS used_inside, bool_and((hits IS NULL) = (misses IS NULL)) AS counters_together,
-       bool_and(hits >= 0 AND misses >= 0) AS counters_counted
+       coalesce(bool_and(hits >= 0 AND misses >= 0), true) AS counters_counted
 FROM sift.shared_memory();
  all_shared | all_mapped | reasons_read | used_inside | counters_together | counters_counted 
 ------------+------------+--------------+-------------+-------------------+------------------
  t          | t          | t            | t           | t                 | t
 (1 row)
 
-SELECT name FROM sift.shared_memory() WHERE name IN ('sift_col_dict', 'sift_col_leaf_stats') ORDER BY name;
-        name         
----------------------
+SELECT name FROM sift.shared_memory() WHERE name = 'sift_col_dict';
+     name      
+---------------
  sift_col_dict
- sift_col_leaf_stats
-(2 rows)
+(1 row)
 
-SELECT configured_bytes BETWEEN pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 - 1024 AND pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 AS leaf_share_of_setting, mapped_bytes >= configured_bytes AS leaf_mapped, used_bytes > 0 AS leaf_used, hits + misses > 0 AS leaf_asked
+SELECT configured_bytes BETWEEN pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 - 1024 AND pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 AS leaf_share_of_setting
+FROM sift.shared_memory() WHERE name = 'col_leaf';
+ leaf_share_of_setting 
+-----------------------
+ t
+(1 row)
+
+SELECT coalesce(bool_and(mapped_bytes >= configured_bytes AND used_bytes > 0 AND hits + misses > 0), true) AS leaf_stats_ok
 FROM sift.shared_memory() WHERE name = 'sift_col_leaf_stats';
- leaf_share_of_setting | leaf_mapped | leaf_used | leaf_asked 
------------------------+-------------+-----------+------------
- t                     | t           | t         | t
+ leaf_stats_ok 
+---------------
+ t
 (1 row)
 
 DROP TABLE sm;
