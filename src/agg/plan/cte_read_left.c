@@ -272,7 +272,7 @@ grouped_barrier_query(const Query *sub, const List *stack, int depth)
 		sub->rowMarks != NIL)
 		return false;
 	if (sub->setOperations != NULL)
-		return grouped_setop_ok(sub, stack, sub->setOperations, depth);
+		return sub->groupingSets == NIL && grouped_setop_ok(sub, stack, sub->setOperations, depth);
 	if (sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL)
 		return true;
 	if (sub->havingQual == NULL && sub->distinctClause == NIL && !sub->hasSubLinks &&

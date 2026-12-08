@@ -814,7 +814,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			((!direct && all_bar && has_bar) ||
 			 ((q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) && no_where_conds &&
 			  q->limitCount == NULL && q->limitOffset == NULL &&
-			  (q->groupingSets == NIL || whole) && q->setOperations == NULL));
+			  q->setOperations == NULL));
 		vnode->qbar = *qbar_out = reads && !sw.reads &&
 			((!direct && all_qbar && has_qbar) ||
 			 q->limitCount != NULL || q->limitOffset != NULL ||
@@ -879,7 +879,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		ok &= list_member_ptr(rw.materialized_readers, source);
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
-	if (full_join_order_needed != NULL)
+	if (ok && full_join_order_needed != NULL)
 		*full_join_order_needed |= rw.full_join_order_needed;
 	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
 	{
