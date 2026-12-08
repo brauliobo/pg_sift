@@ -39,8 +39,21 @@ typedef struct ColRefs
 	int			depth;
 	List	   *qstack;
 	bool		all;
+	struct HTAB *folded_cache;
 	Bitmapset  *cols;
 } ColRefs;
+
+static bool col_refs_walker(Node *n, ColRefs *c);
+
+static bool
+kept_col_refs_walker(Node *n, ColRefs *c)
+{
+	if (n == NULL || sift_const_list(n))
+		return false;
+	if (IsA(n, List) || IsA(n, FromExpr) || IsA(n, JoinExpr) || IsA(n, TargetEntry) || IsA(n, CommonTableExpr))
+		return expression_tree_walker(n, kept_col_refs_walker, c);
+	return (IsA(n, Query) || !sift_cte_planner_replaces(n, NULL)) && col_refs_walker(n, c);
+}
 
 static bool
 col_refs_walker(Node *n, ColRefs *c)
@@ -87,27 +100,37 @@ col_refs_walker(Node *n, ColRefs *c)
 		return false;
 	}
 	if (!IsA(n, Query)) return expression_tree_walker(n, col_refs_walker, c);
+	if (c->folded_cache != NULL && (n = (Node *) sift_cte_folded_query_cached(c->folded_cache, (Query *) n)) == NULL)
+		return false;
 	c->depth++; c->qstack = lcons(n, c->qstack);
-	r = query_tree_walker((Query *) n, col_refs_walker, c, QTW_IGNORE_JOINALIASES);
+	r = query_tree_walker((Query *) n, c->folded_cache != NULL ? kept_col_refs_walker : col_refs_walker, c, QTW_IGNORE_JOINALIASES);
 	c->qstack = list_delete_first(c->qstack); c->depth--;
 	return r;
 }
 
 /* the output columns of the subquery at rti that q reads in the parts of it the planner keeps (*all_out: the whole row) */
 Bitmapset *
-sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out)
+sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out,
+						struct HTAB *folded_cache)
 {
-	ColRefs		c = {.varno = rti,.qstack = list_make1(q)};
+	ColRefs		c = {.varno = rti,.qstack = list_make1(q),.folded_cache = folded_cache};
+	bool		(*walk)(Node *, ColRefs *) = folded_cache != NULL ? kept_col_refs_walker : col_refs_walker;
 	Query		rest = *q;
 
 	foreach_node(TargetEntry, te, q->targetList)
 		if (sift_cte_kept(te, all, used))
-			col_refs_walker((Node *) te->expr, &c);
+			walk((Node *) te->expr, &c);
 	rest.targetList = NIL;
-	query_tree_walker(&rest, col_refs_walker, &c, QTW_IGNORE_JOINALIASES);
+	query_tree_walker(&rest, walk, &c, QTW_IGNORE_JOINALIASES);
 	list_free(c.qstack);
 	*all_out = c.all;
 	return c.cols;
+}
+
+Bitmapset *
+sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out)
+{
+	return sift_cte_child_cols_read(q, rti, all, used, all_out, NULL);
 }
 
 bool

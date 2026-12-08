@@ -510,6 +510,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			   *read_reach_rtis = NULL,
 			   *all_read_rtis = NULL,
 			   *read_rtis = NULL;
+	HTAB	   *read_cache = rw->raising != NULL ? rw->folded_cache : NULL;
 	VisitedNode *vnode;
 	SublinkWalk sw;
 
@@ -642,7 +643,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
-			sub = sift_cte_cols_read(f, rti, all, used, &sall);
+			sub = sift_cte_child_cols_read(f, rti, all, used, &sall, read_cache);
 			uncovered |= walk_level(rte->subquery, sall, sub, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
 									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
 			if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
@@ -665,7 +666,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			{
 				List	   *trimmed = list_copy_tail(stack, rte->ctelevelsup);
 
-				sub = sift_cte_cols_read(f, rti, all, used, &sall);
+				sub = sift_cte_child_cols_read(f, rti, all, used, &sall, read_cache);
 				rw->stack = trimmed;
 				uncovered |= walk_level(castNode(Query, mcte->ctequery), sall, sub, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
 										&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);

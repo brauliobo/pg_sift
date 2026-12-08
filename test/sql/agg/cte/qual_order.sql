@@ -240,6 +240,25 @@ CROSS JOIN LATERAL (SELECT format(template, 'spine_fold_' || am) AS q) stmt
 ORDER BY am, n;
 RESET sift.agg_force;
 
+SELECT am, label, pg_temp.spine_result(q, false, arg) AS postgres, pg_temp.spine_result(q, true, arg) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'dead LEFT JOIN ON', 'mid.c', 'GROUP BY grp',
+	 'LEFT JOIN (VALUES (1)) v(k) ON CASE WHEN true THEN true ELSE mid.sx > 0 END', NULL),
+	(2, 'dead lateral unnest', 'mid.c', '',
+	 'CROSS JOIN LATERAL unnest(ARRAY[CASE WHEN true THEN 1 ELSE mid.sx END]) u', NULL),
+	(3, 'dead lateral VALUES', 'mid.c', '',
+	 'CROSS JOIN LATERAL (VALUES (CASE WHEN true THEN 1 ELSE mid.sx END)) v(k)', NULL),
+	(4, 'parameter WHERE', 'mid.c', '', 'WHERE CASE WHEN $1 THEN true ELSE mid.sx > 0 END', 'true'),
+	(5, 'parameter SELECT', '(CASE WHEN $1 THEN mid.c ELSE mid.sx END)::text', 'GROUP BY grp', '', 'true')
+) cases(n, label, output, grouping, reader, arg)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH base_facts AS MATERIALIZED (SELECT grp, 1 / val AS x FROM %I),
+	mid AS (SELECT sum(x) AS sx, count(*) AS c FROM base_facts %s)
+	SELECT %s FROM mid %s
+$q$, 'spine_fold_' || am, grouping, output, reader) AS q) stmt
+ORDER BY am, n;
+
 CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN

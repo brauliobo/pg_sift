@@ -3,7 +3,6 @@
 #include "access/parallel.h"
 #include "access/transam.h"
 #include "access/xact.h"
-#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 
@@ -75,19 +74,40 @@ bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, FOLD
 bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth) { return fold_consts(n, out, FOLD_SPINE, depth); }
 bool sift_cte_fold_spine_expr(Node *n, Node **out) { return sift_cte_fold_spine_expr_at_depth(n, out, 0); }
 
-/* Fold the outputs, WHERE and HAVING before proving what a reader evaluates. */
 Query *
 sift_cte_folded_query(const Query *q)
 {
 	Query	   *f;
 	List	   *parts;
+	ListCell   *lc;
 
-	if (!fold_consts((Node *) list_make3(q->targetList, q->jointree->quals, q->havingQual), (Node **) &parts, FOLD_REQUIRED, 0))
+	if (!fold_consts((Node *) list_make3(q->targetList, q->jointree, q->havingQual), (Node **) &parts, FOLD_REQUIRED, 0))
 		return NULL;
 	f = palloc(sizeof(Query));
 	*f = *q;
 	f->targetList = linitial(parts);
-	f->jointree = makeFromExpr(q->jointree->fromlist, lsecond(parts));
+	f->jointree = lsecond(parts);
 	f->havingQual = lthird(parts);
+	f->rtable = list_copy(q->rtable);
+	foreach(lc, f->rtable)
+	{
+		const RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
+		RangeTblEntry *frte;
+
+		if (rte->values_lists == NIL && rte->functions == NIL && rte->securityQuals == NIL &&
+			rte->tablesample == NULL && rte->tablefunc == NULL)
+			continue;
+		if (!fold_consts((Node *) list_make5(rte->values_lists, rte->functions, rte->securityQuals,
+											rte->tablesample, rte->tablefunc), (Node **) &parts, FOLD_REQUIRED, 0))
+			return NULL;
+		frte = palloc(sizeof(RangeTblEntry));
+		*frte = *rte;
+		frte->values_lists = linitial(parts);
+		frte->functions = lsecond(parts);
+		frte->securityQuals = lthird(parts);
+		frte->tablesample = lfourth(parts);
+		frte->tablefunc = list_nth(parts, 4);
+		lfirst(lc) = frte;
+	}
 	return f;
 }

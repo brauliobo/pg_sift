@@ -68,6 +68,8 @@ extern bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth);
 extern Query *sift_cte_folded_query(const Query *q);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
 extern Bitmapset *sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out);
+extern Bitmapset *sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out,
+										   struct HTAB *folded_cache);
 extern bool sift_cte_col_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmapset *used);
 extern bool sift_cte_planner_replaces(Node *n, void *cx);
 extern List *sift_cte_reader_conds(const Query *q);
