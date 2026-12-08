@@ -193,7 +193,8 @@ bgworker_but(const SiftBackendActivity *s, void *arg)
 static int
 host_bgworkers_in_use(void)
 {
-	uint32		launcher = pg_atomic_read_u32(&table->launcher);
+	SiftMaintShmem *m = sift_maint_table();
+	uint32		launcher = m != NULL ? pg_atomic_read_u32(&m->launcher) : 0;
 	int			launcher_pid = launcher != 0 ? GetPGProcByNumber(launcher - 1)->pid : 0;
 
 	return sift_backends_visit(bgworker_but, &launcher_pid);

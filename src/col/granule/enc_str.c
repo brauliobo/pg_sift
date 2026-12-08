@@ -783,27 +783,34 @@ sift_chunk_put_inline(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, 
 	ref->enc |= SIFT_CENC_STR_INLINE;
 }
 
+static inline void
+chunk_splice_add(StringInfo s, SiftChunkSplices *sp, const char *p, uint32 len)
+{
+	sp->v[sp->n++] = (SiftChunkSplice) {.at = s->len,.len = len,.p = p};
+	sp->bytes += len;
+}
+
 void
 sift_chunk_bytes(StringInfo s, SiftChunkSplices *sp, const char *p, uint32 len)
 {
 	if (sp == NULL)
 		sift_sb_append(s, p, len);
 	else
-	{
-		sp->v[sp->n++] = (SiftChunkSplice) {.at = s->len,.len = len,.p = p};
-		sp->bytes += len;
-	}
+		chunk_splice_add(s, sp, p, len);
 }
 
 void
 sift_chunk_pad8(StringInfo s, SiftChunkSplices *sp)
 {
-	uint32		pad = (uint32) (-(s->len + (sp != NULL ? sp->bytes : 0)) & 7);
-
 	if (sp == NULL)
 		sift_sb_pad8(s);
-	else if (pad > 0)
-		sift_chunk_bytes(s, sp, NULL, pad);
+	else
+	{
+		uint32		pad = (uint32) (-(s->len + sp->bytes) & 7);
+
+		if (pad > 0)
+			chunk_splice_add(s, sp, NULL, pad);
+	}
 }
 
 void
