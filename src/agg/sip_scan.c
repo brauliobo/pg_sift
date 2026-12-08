@@ -465,7 +465,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	dim_cost = sift_agg_rel_read_cost(j->dim);
 	total = scan + dim_cost + cpu_operator_cost * rel->rows;
 	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
-	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
+	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open + dim_cost, total, rows, NIL, priv, NIL);
 	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
 		max_parallel_workers_per_gather > 0 && sift_agg_rel_par_ok(src->reloid, src->is_table))
 	{
