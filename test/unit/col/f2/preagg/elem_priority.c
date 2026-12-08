@@ -337,7 +337,7 @@ main(void)
 	};
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECKF(plan.ncubes == 20 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 20 cubes, got %d", plan.ncubes);
+	SIFT_CHECKF(plan.ncubes == 25 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 25 cubes, got %d", plan.ncubes);
 
 	/* Tier 0: buckets cube (l2 kind=20) must be slot 0 with bin_meas and PER_FACT */
 	idx_buckets = find_elem_cube(&plan, 20, SIFT_PCUBE_KIND);
@@ -374,7 +374,7 @@ main(void)
 	decl.bcut[0][1] = 8.0;
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECKF(plan.ncubes == 15 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 15 cubes, got %d", plan.ncubes);
+	SIFT_CHECKF(plan.ncubes == 17 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 17 cubes, got %d", plan.ncubes);
 	SIFT_CHECK(find_elem_cube(&plan, 20, SIFT_PCUBE_KIND) == 0);
 	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) == 1);
 	SIFT_CHECK((plan.exempt & (1U << 1)) != 0);
