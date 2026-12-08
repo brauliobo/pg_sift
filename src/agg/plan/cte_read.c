@@ -812,9 +812,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		vnode->reads = *reads_out = reads;
 		vnode->bar = *bar_out = reads && !uncovered && !sw.reads &&
 			((!direct && all_bar && has_bar) ||
-			 ((q->hasAggs || q->groupClause != NIL) && no_where_conds &&
+			 ((q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) && no_where_conds &&
 			  q->limitCount == NULL && q->limitOffset == NULL &&
-			  q->groupingSets == NIL && q->setOperations == NULL));
+			  (q->groupingSets == NIL || whole) && q->setOperations == NULL));
 		vnode->qbar = *qbar_out = reads && !sw.reads &&
 			((!direct && all_qbar && has_qbar) ||
 			 q->limitCount != NULL || q->limitOffset != NULL ||

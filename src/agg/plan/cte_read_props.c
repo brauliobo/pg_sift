@@ -376,7 +376,26 @@ series_fn_ok(Node *fexpr, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d,
 	name = get_func_name(fn->funcid);
 	is_gs = get_func_namespace(fn->funcid) == PG_CATALOG_NAMESPACE && name != NULL && strcmp(name, "generate_series") == 0;
 	if (name != NULL) pfree(name);
-	return is_gs && series_args_nonempty(fn, has_date_bounds, lo_d, hi_d, multi_out, c0_out, c1_out, clean_empty_out);
+	if (!is_gs)
+		return false;
+	{
+		FuncExpr	folded_fn = *fn;
+		List	   *args = NIL;
+		bool		ok;
+
+		foreach_ptr(Node, a, fn->args)
+		{
+			Node	   *af;
+
+			if (!sift_cte_fold_values_expr(a, &af))
+				return (list_free(args), false);
+			args = lappend(args, af);
+		}
+		folded_fn.args = args;
+		ok = series_args_nonempty(&folded_fn, has_date_bounds, lo_d, hi_d, multi_out, c0_out, c1_out, clean_empty_out);
+		list_free(args);
+		return ok;
+	}
 }
 
 static bool
@@ -429,20 +448,7 @@ sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSp
 bool
 sift_cte_func_series_nonempty(const RangeTblFunction *rtf)
 {
-	Node	   *fexpr = NULL;
-	bool		ok = false;
-
-	if (rtf != NULL && sift_cte_fold_spine_expr(rtf->funcexpr, &fexpr) && fexpr != NULL && IsA(fexpr, FuncExpr))
-	{
-		const FuncExpr *fn = (const FuncExpr *) fexpr;
-		char	   *name = get_func_name(fn->funcid);
-
-		ok = get_func_namespace(fn->funcid) == PG_CATALOG_NAMESPACE && name != NULL && strcmp(name, "generate_series") == 0 &&
-			series_args_nonempty(fn, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-		if (name != NULL)
-			pfree(name);
-	}
-	return ok;
+	return rtf != NULL && series_fn_ok(rtf->funcexpr, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 }
 
 bool
@@ -523,7 +529,8 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 			SeriesVarCtx ctx = {.varno = r1,.keep_varno = r2,.row = row,.ok = true};
 			Node	   *e = sift_cte_series_subst_mutator((Node *) te->expr, &ctx);
 
-			if (!ctx.ok || !sift_cte_fold_spine_expr(e, &e) || !series_expr_safe(e, r2, lo_d, hi_d))
+			if (!ctx.ok || !(contain_var_clause(e) ? sift_cte_fold_spine_expr(e, &e) : sift_cte_fold_values_expr(e, &e)) ||
+				!series_expr_safe(e, r2, lo_d, hi_d))
 				return false;
 		}
 	}

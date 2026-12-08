@@ -269,11 +269,11 @@ grouped_barrier_query(const Query *sub, const List *stack, int depth)
 {
 	if (depth > 16 || sub == NULL || sub->commandType != CMD_SELECT || sub->hasTargetSRFs ||
 		sub->hasWindowFuncs || sub->limitCount != NULL || sub->limitOffset != NULL ||
-		sub->rowMarks != NIL || sub->groupingSets != NIL)
+		sub->rowMarks != NIL)
 		return false;
 	if (sub->setOperations != NULL)
 		return grouped_setop_ok(sub, stack, sub->setOperations, depth);
-	if (sub->hasAggs || sub->groupClause != NIL)
+	if (sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL)
 		return true;
 	if (sub->havingQual == NULL && sub->distinctClause == NIL && !sub->hasSubLinks &&
 		sub->jointree != NULL && sub->jointree->quals == NULL &&
@@ -348,8 +348,8 @@ sift_cte_projection_source(const Query *q, const List *stack, Index rti, bool cr
 		return false;
 	sub_stack = list_delete_first(sub_stack);
 	ok = sift_cte_series_nonempty(sub, sub_stack) ||
-		(cross ? sift_cte_target_series_nonempty(sub, sub_stack) && sift_cte_values_query_quiet(sub, sub_stack) :
-		 sub->hasTargetSRFs);
+		(sift_cte_target_series_nonempty(sub, sub_stack) && sift_cte_values_query_quiet(sub, sub_stack)) ||
+		(!cross && sub->hasTargetSRFs);
 	list_free(sub_stack);
 	return ok;
 }
@@ -435,15 +435,26 @@ resolve_const_var(const Query *q, const List *stack, const Var *v, Const **out, 
 		return false;
 	if (rte->rtekind == RTE_VALUES)
 	{
-		const List *row;
+		Const	   *first = NULL;
 
-		if (list_length(rte->values_lists) != 1)
+		if (rte->values_lists == NIL)
 			return false;
-		row = linitial_node(List, rte->values_lists);
-		if (v->varattno > list_length(row))
-			return false;
-		return sift_cte_fold_spine_expr((Node *) list_nth(row, v->varattno - 1), &folded) && IsA(folded, Const) &&
-			(*out = (Const *) folded, true);
+		foreach_node(List, row, rte->values_lists)
+		{
+			Const	   *c;
+
+			if (v->varattno > list_length(row) ||
+				!sift_cte_fold_spine_expr((Node *) list_nth(row, v->varattno - 1), &folded) ||
+				!IsA(folded, Const))
+				return false;
+			c = (Const *) folded;
+			if (first == NULL)
+				first = c;
+			else if (first->constisnull != c->constisnull ||
+					 (first->constisnull ? first->consttype != c->consttype : !equal(first, c)))
+				return false;
+		}
+		return (*out = first, true);
 	}
 	if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
 	{
@@ -508,12 +519,14 @@ resolve_const_col(const Query *q, const List *stack, AttrNumber attno, Const **o
 {
 	const TargetEntry *te;
 
-	if (depth > 16 || q == NULL || q->commandType != CMD_SELECT || q->groupingSets != NIL)
+	if (depth > 16 || q == NULL || q->commandType != CMD_SELECT)
 		return false;
 	if (q->setOperations != NULL)
-		return resolve_const_setop(q, stack, q->setOperations, attno, out, depth);
+		return q->groupingSets == NIL && resolve_const_setop(q, stack, q->setOperations, attno, out, depth);
 	te = get_tle_by_resno(q->targetList, attno);
-	return te != NULL && !te->resjunk && resolve_const_expr(q, stack, (const Node *) te->expr, out, depth);
+	if (te == NULL || te->resjunk || !resolve_const_expr(q, stack, (const Node *) te->expr, out, depth))
+		return false;
+	return q->groupingSets == NIL || (*out)->constisnull;
 }
 
 static bool

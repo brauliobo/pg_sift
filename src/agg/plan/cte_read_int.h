@@ -65,6 +65,8 @@ extern bool sift_cte_check_body(Query *top, const Query *owner, const CommonTabl
 extern bool sift_cte_fold_consts(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth);
+extern bool sift_cte_fold_values_expr(Node *n, Node **out);
+extern bool sift_cte_resolve_rte_values_rows(const Query *q, const RangeTblEntry *rte, const List *outer_queries, int depth, List **rows_out);
 extern Query *sift_cte_folded_query(const Query *q);
 extern struct HTAB *sift_cte_folded_cache(void);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);

@@ -239,8 +239,8 @@ eval_expr_cb(void *arg)
 	ctx->out = (Node *) evaluate_expr(e, exprType((Node *) e), exprTypmod((Node *) e), exprCollation((Node *) e));
 }
 
-static bool
-fold_values_expr(Node *n, Node **out)
+bool
+sift_cte_fold_values_expr(Node *n, Node **out)
 {
 	Node	   *folded;
 
@@ -467,7 +467,7 @@ eval_values_targetlist(const Query *q, Index rti, const List *inner_rows, List *
 			if (te->resjunk)
 				continue;
 			sub = subst_values_row_rti((Node *) te->expr, &scx);
-			if (!scx.ok || !fold_values_expr(sub, &folded) || agg_node_may_raise(folded))
+			if (!scx.ok || !sift_cte_fold_values_expr(sub, &folded) || agg_node_may_raise(folded))
 				return false;
 			mrow = lappend(mrow, folded);
 		}
@@ -490,15 +490,15 @@ simple_values_query(const Query *q, bool allow_srfs)
 		!agg_node_has_outer_ref((Node *) q->targetList, 0);
 }
 
-static bool
-resolve_rte_values_rows(const Query *q, const RangeTblEntry *rte, const List *outer_queries, int depth, List **rows_out)
+bool
+sift_cte_resolve_rte_values_rows(const Query *q, const RangeTblEntry *rte, const List *outer_queries, int depth, List **rows_out)
 {
 	const Query *cq = NULL;
 	List	   *sub_outer = NIL, *inner_rows = NIL;
 	bool		ok = false;
 
 	*rows_out = NIL;
-	if (depth >= 16 || rte->securityQuals != NIL || rte->lateral)
+	if (depth >= 16 || rte->securityQuals != NIL || rte->security_barrier || rte->lateral)
 		return false;
 	if (rte->rtekind == RTE_VALUES)
 	{
@@ -528,12 +528,13 @@ resolve_rte_values_rows(const Query *q, const RangeTblEntry *rte, const List *ou
 	}
 	else
 		return false;
-	if (simple_values_query(cq, false) && list_length(cq->jointree->fromlist) == 1)
+	if (simple_values_query(cq, false) && list_length(cq->jointree->fromlist) == 1 &&
+		(cq->sortClause == NIL || !agg_query_sorts_raise(unconstify(Query *, cq))))
 	{
 		const int	crti = linitial_node(RangeTblRef, cq->jointree->fromlist)->rtindex;
 
 		if (crti >= 1 && crti <= list_length(cq->rtable) &&
-			resolve_rte_values_rows(cq, rt_fetch(crti, cq->rtable), sub_outer, depth + 1, &inner_rows))
+			sift_cte_resolve_rte_values_rows(cq, rt_fetch(crti, cq->rtable), sub_outer, depth + 1, &inner_rows))
 			ok = eval_values_targetlist(cq, (Index) crti, inner_rows, rows_out);
 	}
 	list_free(sub_outer);
@@ -586,7 +587,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 	if (!simple_values_query(q, true) || list_length(q->jointree->fromlist) != 1)
 		return;
 	rti = linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex;
-	if (rti < 1 || rti > list_length(q->rtable) || !resolve_rte_values_rows(q, rt_fetch(rti, q->rtable), outer_queries, 0, &values_rows))
+	if (rti < 1 || rti > list_length(q->rtable) || !sift_cte_resolve_rte_values_rows(q, rt_fetch(rti, q->rtable), outer_queries, 0, &values_rows))
 		return;
 	find_srf_walker((Node *) q->targetList, &s);
 	if (s.bad || (q->hasTargetSRFs && (s.count != 1 || s.series == NULL)))
@@ -638,7 +639,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 			{
 				Node	   *af;
 
-				if (!fold_values_expr(a, &af))
+				if (!sift_cte_fold_values_expr(a, &af))
 					goto cleanup_fail;
 				args_folded = lappend(args_folded, af);
 			}
@@ -673,7 +674,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 			else
 			{
 				sub = subst_values_row_rti(expr, &scx);
-				if (!scx.ok || !fold_values_expr(sub, &folded))
+				if (!scx.ok || !sift_cte_fold_values_expr(sub, &folded))
 					goto cleanup_fail;
 				if (agg_node_may_raise(folded))
 					all_quiet = false;
@@ -704,7 +705,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 						expr = replace_ptr_mutator(expr, &rcx);
 					}
 					sub = subst_values_row_rti(expr, &scx);
-					if (!scx.ok || !fold_values_expr(sub, &folded) || agg_node_may_raise(folded))
+					if (!scx.ok || !sift_cte_fold_values_expr(sub, &folded) || agg_node_may_raise(folded))
 					{
 						multi_ok = false;
 						break;
@@ -848,7 +849,7 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 
 				if (!sift_cte_series_eval_fn((Node *) tes[i]->expr, rti, row, fn_varno, fn,
 											 pass == 0 ? c0 : c1, NULL, NULL, NULL, NULL, &folded) ||
-					!fold_values_expr(folded, &folded))
+					!sift_cte_fold_values_expr(folded, &folded))
 				{ ok = false; break; }
 				add_series_distinct_const(&vals[i], folded);
 			}

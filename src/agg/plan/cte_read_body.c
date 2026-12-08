@@ -311,12 +311,13 @@ sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset
 	Bitmapset  *cols = NULL;
 	int			col = -1;
 
-	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL ||
+	if (!(q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) ||
+		(!whole && (q->groupClause != NIL || q->groupingSets != NIL)) ||
 		q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || sift_cte_planner_replaces((Node *) q->targetList, NULL) ||
 		sift_cte_planner_replaces(q->havingQual, NULL) || list_length(from) != 1 ||
 		!IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
-		(conds != NIL && !(bms_is_subset(raising, folded) && sift_cte_conds_on_folded(conds, rti, folded))))
+		(conds != NIL && (q->groupingSets != NIL || !(bms_is_subset(raising, folded) && sift_cte_conds_on_folded(conds, rti, folded)))))
 		return NULL;
 	while ((col = bms_next_member(raising, col)) >= 0)
 		if (conds != NIL ? sall || bms_is_member(col, read) : sift_cte_col_evaluated(q, rti, col, all, used))

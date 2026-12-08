@@ -196,6 +196,15 @@ full_join_may_reduce(const JoinExpr *j, const ProjectionWalk *w)
 	return reduces;
 }
 
+static const OpExpr *
+join_eq_op(const Node *c)
+{
+	const bool	ns = is_notclause(c);
+	const Node *inner = ns ? (const Node *) get_notclausearg((Expr *) unconstify(Node *, c)) : c;
+
+	return (ns ? IsA(inner, DistinctExpr) : IsA(inner, OpExpr)) ? (const OpExpr *) inner : NULL;
+}
+
 static bool
 join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 {
@@ -211,6 +220,7 @@ join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
 	{
+		const OpExpr *op;
 		const List *args;
 		const Var  *left;
 		List	   *stack;
@@ -218,9 +228,9 @@ join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 
 		if (!predicate_reads_column(c, w))
 			continue;
-		if (!IsA(c, OpExpr))
+		if ((op = join_eq_op(c)) == NULL)
 			return true;
-		args = castNode(OpExpr, c)->args;
+		args = op->args;
 		left = linitial_node(Var, args);
 		if (!bms_is_member(left->varno, w->spine))
 			left = lsecond_node(Var, args);
@@ -369,7 +379,7 @@ projection_sources(const Query *q, const List *stack, const Node *n, bool cross,
 	r = castNode(RangeTblRef, j->rarg)->rtindex;
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
 	{
-		const OpExpr *op = IsA(c, OpExpr) ? castNode(OpExpr, c) : NULL;
+		const OpExpr *op = join_eq_op(c);
 		const Var  *a, *b;
 
 		if (op == NULL || op->opno >= FirstNormalObjectId || list_length(op->args) != 2 ||
