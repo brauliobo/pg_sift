@@ -264,6 +264,7 @@ extern uint32 sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe 
 
 /* match[r] = the 1-based first dimension row of the key of fact row r (0: none) for the rows of active; returns the rows that matched. An equi join only */
 /* Probe a single key in its stored form, after any dimension-side conversion. */
+extern uint32 sift_star_probe_i64(const SiftStarDim *d, int64 key, bool valid);
 extern uint32 sift_star_probe_key(const SiftStarDim *d, const SiftStarDim *src, uint32 row);
 extern uint32 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match);
 /*

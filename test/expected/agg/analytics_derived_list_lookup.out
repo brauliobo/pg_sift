@@ -203,6 +203,7 @@ DECLARE
   diff bigint;
 BEGIN
   SET LOCAL sift.enable_agg = on;
+  SET LOCAL sift.parallel_scan = off;
   SELECT seq_scan + coalesce(idx_scan, 0) INTO before_scans
   FROM pg_stat_xact_user_tables WHERE relid = 't_lmap'::regclass;
   EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
@@ -213,7 +214,13 @@ BEGIN
   SET LOCAL sift.enable_agg = off;
   EXECUTE 'CREATE TEMP TABLE t_off ON COMMIT DROP AS ' || q;
   SELECT count(*) INTO diff FROM ((TABLE t_on EXCEPT ALL TABLE t_off) UNION ALL (TABLE t_off EXCEPT ALL TABLE t_on)) d;
-  DROP TABLE t_on, t_off;
+  SET LOCAL sift.enable_agg = on;
+  SET LOCAL sift.parallel_scan = on;
+  SET LOCAL max_parallel_workers_per_gather = 3;
+  EXECUTE 'CREATE TEMP TABLE t_par ON COMMIT DROP AS ' || q;
+  SELECT diff + count(*) INTO diff FROM
+    ((TABLE t_par EXCEPT ALL TABLE t_off) UNION ALL (TABLE t_off EXCEPT ALL TABLE t_par)) d;
+  DROP TABLE t_on, t_off, t_par;
   IF diff <> 0 THEN
     RAISE EXCEPTION '% parity failed: %', label, diff;
   END IF;

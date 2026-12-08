@@ -304,10 +304,9 @@ static SiftF2GranVis
 granule_vis(const SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
-
-	if (s->tvis.serializable || s->o->snap->snapshot_type != SNAPSHOT_MVCC)
-		return SIFT_GVIS_PER_ROW;
-	return sift_vis_granule_inserts_settled(p->d, &p->pin->gdir[g], sift_vis_snap_xmin(s->o->snap)) ? SIFT_GVIS_SETTLED : SIFT_GVIS_PER_ROW;
+	const bool settled = !s->tvis.serializable && s->o->snap->snapshot_type == SNAPSHOT_MVCC &&
+		sift_vis_granule_inserts_settled(p->d, &p->pin->gdir[g], sift_vis_snap_xmin(s->o->snap));
+	return settled ? SIFT_GVIS_SETTLED : SIFT_GVIS_PER_ROW;
 }
 
 /* The zone and the exception of granule g of the leaf of each predicate, as the part holds the leaf */
@@ -531,19 +530,22 @@ static bool
 part_load_granule(SiftStorePart *p)
 {
 	uint32		g;
+	bool		loaded = false;
 
-	if (!p->started)
-		part_open_pin(p);
+	if (!p->started) part_open_pin(p);
 	while (p->r != NULL && part_next_granule_id(p, &g))
 	{
 		CHECK_FOR_INTERRUPTS();
 		if (p->r->order == NULL && (p->r->pf_span < p->r->span || (p->r->pf_span == p->r->span && g >= p->r->pf_g)))
 			sift_store_prefetch_window(p, g);
-		if (granule_wanted(p, g) && granule_load(p, g))
-			return true;
+		if ((loaded = granule_wanted(p, g) && granule_load(p, g)))
+			break;
 	}
-	part_release_pin(p);
-	return false;
+	if (p->s->o->gran_flush != NULL)
+		p->s->o->gran_flush(p->s->o->gran_arg);
+	if (!loaded)
+		part_release_pin(p);
+	return loaded;
 }
 
 bool

@@ -157,17 +157,23 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 }
 
 uint8 *
-sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref)
+sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len)
 {
 	uint8	   *out;
 
-	if (ref->len == 0)
+	if (len == 0)
 		return NULL;
-	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, ref->off, ref->len, pp->sec_len) || !AllocSizeIsValid(ref->len))
+	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, off, len, pp->sec_len) || !AllocSizeIsValid(len))
 		CORRUPT(rel, pp->part, "a set of distinct values");
-	out = palloc(ref->len);
-	preagg_read(rel, pp, pp->hdr.dist_off + ref->off, ref->len, out);
+	out = palloc(len);
+	preagg_read(rel, pp, pp->hdr.dist_off + off, len, out);
 	return out;
+}
+
+uint8 *
+sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref)
+{
+	return sift_preagg_dist_span_read(rel, pp, ref->off, ref->len);
 }
 
 uint8 *
@@ -182,7 +188,7 @@ sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftP
 }
 
 uint32
-sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)
+sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)
 {
 	uint32		n = 0;
 
@@ -205,7 +211,7 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 				const uint32 mb = (count + 3) / 4;
 
 				if (count > SIFT_PAG_DIST_LIST_MAX || (uint64) count * sizeof(int64) + mb > ref->len)
-					SIFT_FAIL_CORRUPT("sift: a list of distinct values is longer than its bytes");
+					return UINT32_MAX;
 				for (uint32 i = 0; i < count; i++)
 				{
 					const uint8 m = (bytes[count * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;
@@ -230,6 +236,16 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 		default:
 			break;
 	}
+	return n;
+}
+
+uint32
+sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)
+{
+	const uint32 n = sift_preagg_dist_decode(ref, bytes, out, cap);
+
+	if (n == UINT32_MAX)
+		SIFT_FAIL_CORRUPT("sift: a list of distinct values is longer than its bytes");
 	return n;
 }
 

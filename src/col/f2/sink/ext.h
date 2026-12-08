@@ -83,6 +83,7 @@ typedef struct SiftF2PullSpec
 	const SiftColPred *elem_pred;
 	/* A sink offered each granule of a part the predicates leave, before a byte of it is read (f2_sink.h): when it answers the granule from what the part stores it returns true and the pull skips it */
 	SiftF2GranSink gran_sink;
+	void		(*gran_flush) (void *arg);	/* completes offered answers while their part is open */
 	void	   *gran_arg;
 	/* The granules of a scope's keys that its summary names (col/f2/scope/route.h): the parts and granules it does not want are not read; NULL: every one */
 	const struct SiftScopeRouter *router;

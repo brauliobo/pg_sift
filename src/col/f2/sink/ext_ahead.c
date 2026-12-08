@@ -76,6 +76,8 @@ sift_f2_pull_next_granule(SiftF2Pull *p)
 		while (p->ahead_n < SIFT_PF_WINDOW_GRANULES && sift_f2_pull_prune_next(&p->prune, &g, &p->stats))
 			if (!granule_answered(p, g))
 				p->ahead[p->ahead_n++] = g;
+		if (p->spec.gran_flush != NULL)
+			p->spec.gran_flush(p->spec.gran_arg);
 		if (p->ahead_n == 0)
 			return false;
 		read_ahead(p);

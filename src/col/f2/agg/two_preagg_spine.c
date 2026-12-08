@@ -83,13 +83,6 @@ two_preagg_shifted_month_safe(int32 d0, const Interval *iv)
 		(int64) d0 + m_hi <= SIFT_DATEBIN_MONTH_DAY_MAX;
 }
 
-DateADT
-two_preagg_shift_month_date(int32 d0, const Interval *iv)
-{
-	return DatumGetDateADT(DirectFunctionCall1(timestamp_date,
-											   DirectFunctionCall2(date_pl_interval, DateADTGetDatum(d0), IntervalPGetDatum(iv))));
-}
-
 const Interval *
 two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull)
 {
@@ -655,42 +648,60 @@ void
 two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n)
 {
 	const SiftMonthUnit unit = ctx->ext != NULL ? ctx->ext->month_unit : SIFT_MUNIT_MONTH;
-	int32		d0;
-	bool		ok = false;
+	int32		month;
 
 	if (ctx->has_const_month)
-		d0 = unit == SIFT_MUNIT_MONTH ? ctx->const_month :
-			two_preagg_month_unit_start_date(sift_pag_date_month(ctx->const_month), unit, &ok);
+		month = sift_pag_date_month(ctx->const_month);
 	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)
 		return;
 	else
-		d0 = two_preagg_month_unit_start_date((int32) grp->keys[ctx->pb.eb.month_key_dim], unit, &ok);
-	SIFT_INVARIANT(ctx->has_const_month && unit == SIFT_MUNIT_MONTH ? true : ok,
-				   "sift: preagg month is outside the verified month-date range");
+		month = (int32) grp->keys[ctx->pb.eb.month_key_dim];
+	month = two_preagg_month_unit_id(month, unit);
 	if (ctx->ext != NULL && ctx->ext->month_shifted)
 	{
-		const Interval *iv;
+		const Interval *iv = &ctx->ext->month_const_iv;
 
 		if (ctx->ext->month_iv_pay >= 0)
 		{
-			bool		isnull = false;
+			bool		isnull;
 
 			iv = two_preagg_rdim_interval_at(ctx->u->pipe->dim[ctx->range_dim], ctx->ext->month_iv_pay,
 											 ctx->period_row, &isnull);
 			if (isnull)
 				return;
 		}
-		else
-			iv = &ctx->ext->month_const_iv;
-		d0 = (int32) two_preagg_shift_month_date(d0, iv);
+		month += iv->month;
 	}
-	((int32 *) v->data)[n] = d0;
+	((int32 *) v->data)[n] = sift_pag_month_first_day(month);
 	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 }
 
 void
+two_preagg_const_keys(TwoPreaggCtx *ctx)
+{
+	for (int i = 0; ctx->ext != NULL && i < ctx->outer_spec->nkeys; i++)
+	{
+		const SiftTwoKeyPlan *kp = &ctx->ext->keys[i];
+
+		if (kp->kind == STWO_KEY_CONST)
+		{
+			const Const *c = ctx->ext->consts[kp->idx];
+			uint64		valid = 0;
+			SiftVec		key = *ctx->keyvec[i];
+
+			if (c->constisnull)
+				continue;
+			key.data = &ctx->sp.const_key[i];
+			key.valid = &valid;
+			put_datum_to_vec(&key, 0, ctx->outer_spec->key[i].typid, c->constvalue);
+			ctx->sp.const_valid |= UINT32_C(1) << i;
+		}
+	}
+}
+
+void
 two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
-						TupleTableSlot *sp_slot, uint32 n)
+						TupleTableSlot *sp_slot, uint32 n, uint32 staged)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 
@@ -699,6 +710,8 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 		const SiftTwoKeyPlan *kp = &ext->keys[i];
 		SiftVec    *v = ctx->keyvec[i];
 
+		if ((staged >> i) & 1)
+			continue;
 		switch (kp->kind)
 		{
 			case STWO_KEY_SPINE:
@@ -717,16 +730,12 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 				}
 				break;
 			case STWO_KEY_CONST:
+				if ((ctx->sp.const_valid >> i) & 1)
 				{
-					const Const *c = ext->consts[kp->idx];
+					const Size width = sift_vec_cell_size(v->type);
 
-					if (!c->constisnull)
-					{
-						MemoryContext old = MemoryContextSwitchTo(ctx->sp.batch_cx);
-
-						put_datum_to_vec(v, n, ctx->outer_spec->key[i].typid, c->constvalue);
-						MemoryContextSwitchTo(old);
-					}
+					memcpy((char *) v->data + n * width, &ctx->sp.const_key[i], width);
+					v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 				}
 				break;
 			case STWO_KEY_MONTH:
@@ -752,11 +761,6 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 					MemoryContextSwitchTo(old);
 				}
 				break;
-			case STWO_KEY_RDIM_PAY:
-				if (ctx->has_period_row)
-					sift_agg_preagg_range_set_period_row(ctx->u->pipe->dim[ctx->range_dim], ctx->period_row,
-														 ctx->rpay, ctx->outer_spec->nkeys, ctx->rvec, ctx->rvalid, n);
-				break;
 			case STWO_KEY_ELEM:
 				if (v == &ctx->kv_buf[i])
 				{
@@ -770,6 +774,9 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 				break;
 		}
 	}
+	if (ctx->has_period_row)
+		sift_agg_preagg_range_set_period_row(ctx->u->pipe->dim[ctx->range_dim], ctx->period_row,
+											 ctx->rpay, ctx->outer_spec->nkeys, ctx->rvec, ctx->rvalid, n);
 }
 
 static void

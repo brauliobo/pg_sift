@@ -565,16 +565,10 @@ lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOf
 {
 	const int	k = bind->dim;
 	const SiftZone *z = k < 0 ? &bind->zones[o->g] : NULL;
-	uint64		valid = k >= 0 ? !((grp->dim_null_mask >> k) & 1) : z->nnull != o->gd->nrows;
-	int64		key = valid ? (k >= 0 ? grp->keys[k] : z->min) : 0;
-	SiftVec		kv = {.data = &key,.valid = &valid,.len = 1,.all_valid = valid,.dense = true,.type = SVEC_I64};
-	SiftStarProbe probe = {.key = {&kv},.n = 1};
-	uint32		row;
+	const bool valid = k >= 0 ? !((grp->dim_null_mask >> k) & 1) : z->nnull != o->gd->nrows;
+	const int64 key = valid ? (k >= 0 ? grp->keys[k] : z->min) : 0;
 
-	if (dim->dense)
-		return valid ? sift_star_dense_row(dim, key) : 0;
-	sift_star_probe(dim, &probe, &row);
-	return row;
+	return sift_star_probe_i64(dim, key, valid);
 }
 
 bool
@@ -584,13 +578,14 @@ two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, con
 }
 
 bool
-two_preagg_lookup_first(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, uint32 *first)
+two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
+						const SiftPreaggGroupHdr *grp, uint32 *first)
 {
 	for (uint32 m = ctx->ext != NULL ? ctx->ext->lookup_dims : 0; m != 0; m &= m - 1)
 	{
 		const int	d = pg_rightmost_one_pos32(m);
 
-		first[d] = ctx->lookup_row[d] = lookup_head(ctx->u->pipe->dim[d], &ctx->pb.lookup[d], o, grp);
+		first[d] = lookup_head(ctx->u->pipe->dim[d], &pb->lookup[d], o, grp);
 		if (first[d] == 0)
 			return false;
 	}
@@ -613,11 +608,10 @@ two_preagg_lookup_next(TwoPreaggCtx *ctx, const uint32 *first)
 }
 
 uint64
-two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, int agg)
+two_preagg_comp_count(const TwoPartBind *pb, const TwoCompIndex *ix, const SiftPreaggGroupHdr *grp, int agg)
 {
-	const TwoPartBind *pb = &ctx->pb;
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
-	const SiftPreaggCubeDesc *ccd = ctx->comp_ix.cd;
+	const SiftPreaggCubeDesc *ccd = ix->cd;
 	const int64 fval = pb->filter_code[agg];
 	uint32		at;
 
@@ -632,12 +626,12 @@ two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, in
 		return 0;
 	}
 
-	if ((pb->comp_is_str && fval == -2) || ctx->comp_ix.slots == NULL)
+	if ((pb->comp_is_str && fval == -2) || ix->slots == NULL)
 		return 0;
-	at = (uint32) comp_hash(cd, grp->dim_null_mask, grp->keys, fval) & ctx->comp_ix.mask;
-	for (; ctx->comp_ix.slots[at] >= 0; at = (at + 1) & ctx->comp_ix.mask)
+	at = (uint32) comp_hash(cd, grp->dim_null_mask, grp->keys, fval) & ix->mask;
+	for (; ix->slots[at] >= 0; at = (at + 1) & ix->mask)
 	{
-		const SiftPreaggGroupHdr *cgrp = sift_pag_group(ccd, ctx->comp_ix.gran->cells, (uint32) ctx->comp_ix.slots[at]);
+		const SiftPreaggGroupHdr *cgrp = sift_pag_group(ccd, ix->gran->cells, (uint32) ix->slots[at]);
 		bool		same = cgrp->keys[pb->comp_filter_dim] == fval;
 
 		for (int d = 0; same && d < cd->ndims; d++)
@@ -838,6 +832,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 		while ((b = sift_f2_pull_next(u->pull)) != NULL)
 		{
+			two_preagg_batch_flush(ctx);
 			if (!*used_fallback)
 			{
 				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0)
@@ -854,6 +849,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 			}
 			sift_f2_unnest_batch(u, b);
 		}
+		two_preagg_batch_flush(ctx);
 		sift_f2_unnest_pull_end(u);
 		if (!*used_fallback || u->star == NULL || !sift_agg_star_next_raw(u->star))
 			break;
@@ -861,24 +857,29 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		sift_f2_unnest_dict_close(u);
 		sift_f2_unnest_dict_open(u);
 		u->ps.gran_sink = gran_set_skip;
+		u->ps.gran_flush = NULL;
 		u->ps.gran_arg = ctx->served;
 	} while (true);
 	return true;
 }
 
 int32
-two_preagg_month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
+two_preagg_month_unit_id(int32 month_id, SiftMonthUnit unit)
 {
-	int64		fm;
-	int32		m_coarsen,
-				target;
+	const int64 year = sift_pag_floor_div(month_id, 12) * 12;
 
 	if (unit == SIFT_MUNIT_MONTH)
-		return sift_agg_preagg_month_start_date(month_id, ok);
-	fm = sift_pag_floor_div(month_id, 12);
-	m_coarsen = unit == SIFT_MUNIT_YEAR ? (int32) (fm * 12) :
-		month_id - (int32) ((month_id - fm * 12) % 3);
-	target = sift_pag_month_first_day(m_coarsen);
+		return month_id;
+	if (unit == SIFT_MUNIT_YEAR)
+		return (int32) year;
+	return month_id - (int32) ((month_id - year) % 3);
+}
+
+static int32
+month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
+{
+	const int32 target = sift_pag_month_first_day(two_preagg_month_unit_id(month_id, unit));
+
 	*ok = sift_agg_month_unit_dst_ok(unit, sift_pag_month_first_day(month_id),
 									 sift_pag_month_first_day(month_id + 1) - 1, target);
 	return *ok ? target : 0;
@@ -903,11 +904,11 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 		if (grp->row_count == 0)
 			continue;
 		if (ctx->has_const_month)
-			d0 = two_preagg_month_unit_start_date(sift_pag_date_month(ctx->const_month), ext->month_unit, &ok);
+			d0 = month_unit_start_date(sift_pag_date_month(ctx->const_month), ext->month_unit, &ok);
 		else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
 			continue;
 		else
-			d0 = two_preagg_month_unit_start_date((int32) grp->keys[pb->eb.month_key_dim], ext->month_unit, &ok);
+			d0 = month_unit_start_date((int32) grp->keys[pb->eb.month_key_dim], ext->month_unit, &ok);
 		if (!ok)
 			return false;
 		if (!ext->month_shifted)

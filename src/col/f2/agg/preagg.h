@@ -38,6 +38,7 @@ extern void sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, R
 /* Whether every row of the granule is known to the snapshot without a look at the row: the heap pages of a sift_col index are all-visible, the inserters of a sift_table are settled */
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
 /* The state of the aggregate a from the measure of a cell */
+extern bool sift_agg_preagg_try_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
 extern void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
 
 /* preagg_elem.c: the element functions whose elements a cube of elements or kinds keeps; the measure or distinct set of a leaf in a cube (-1: none) */

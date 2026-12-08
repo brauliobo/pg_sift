@@ -437,37 +437,39 @@ float_sum_lost(const SiftAggCall *a, const SiftPreaggMeasure *pm)
 		!(pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF)) && !(isfinite(pm->u.f.sum_hi) && isfinite(pm->u.f.sum_lo));
 }
 
-static AggAcc
-float_sum_acc(const SiftPreaggMeasure *pm)
+static bool
+float_sum_acc(const SiftPreaggMeasure *pm, AggAcc *out)
 {
 	if ((pm->flags & SIFT_PM_HAS_NAN) || ((pm->flags & SIFT_PM_HAS_PINF) && (pm->flags & SIFT_PM_HAS_NINF)))
-		return group_acc_of_f64_sum(get_float8_nan(), 0, pm->count_nonnull);
-	if (pm->flags & SIFT_PM_HAS_PINF)
-		return group_acc_of_f64_sum(get_float8_infinity(), 0, pm->count_nonnull);
-	if (pm->flags & SIFT_PM_HAS_NINF)
-		return group_acc_of_f64_sum(-get_float8_infinity(), 0, pm->count_nonnull);
-	if (!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo))
-		float_overflow_error();
-	return group_acc_of_f64_sum(pm->u.f.sum_hi, pm->u.f.sum_lo, pm->count_nonnull);
+		*out = group_acc_of_f64_sum(get_float8_nan(), 0, pm->count_nonnull);
+	else if (pm->flags & SIFT_PM_HAS_PINF)
+		*out = group_acc_of_f64_sum(get_float8_infinity(), 0, pm->count_nonnull);
+	else if (pm->flags & SIFT_PM_HAS_NINF)
+		*out = group_acc_of_f64_sum(-get_float8_infinity(), 0, pm->count_nonnull);
+	else if (!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo))
+		return false;
+	else
+		*out = group_acc_of_f64_sum(pm->u.f.sum_hi, pm->u.f.sum_lo, pm->count_nonnull);
+	return true;
 }
 
-void
-sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)
+bool
+sift_agg_preagg_try_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)
 {
 	const bool	is_float = sift_agg_class(a->arg.typid) == SAGG_C_F64;
 
 	out->n = pm->count_nonnull;
 	if (a->kind == SAGG_COUNT || pm->count_nonnull == 0)
-		return;
+		return true;
 	if (a->kind == SAGG_BOOL_OR || a->kind == SAGG_BOOL_AND)
 	{
 		out->v0 = (uint64) ((a->kind == SAGG_BOOL_OR ? pm->u.i.max_i : pm->u.i.min_i) != 0);
-		return;
+		return true;
 	}
 	if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 	{
 		if (is_float)
-			*out = float_sum_acc(pm);
+			return float_sum_acc(pm, out);
 		else
 			acc_set_i128(out, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi});
 	}
@@ -477,6 +479,14 @@ sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggA
 		acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NAN) ? get_float8_nan() : pm->u.f.max_f);
 	else
 		acc_set_f64(out, (pm->flags & SIFT_PM_HAS_NONNAN) ? pm->u.f.min_f : get_float8_nan());
+	return true;
+}
+
+void
+sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)
+{
+	if (!sift_agg_preagg_try_meas_acc(a, pm, out))
+		float_overflow_error();
 }
 
 /* The state of the sum of a line of a measure: false when the line may leave its type on a row of the cell */
