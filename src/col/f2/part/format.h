@@ -225,6 +225,7 @@ typedef struct SiftPart
 	struct SiftPartDicts *dicts;	/* SEC_DICTS directory and loaded entries */
 	void	   *key_marks;		/* SEC_KEY_MARKS opened (col/f2/marks.c), once key_marks_read; NULL: the part has none */
 	bool		key_marks_read;
+	bool		read_uncached;
 	struct PartAux *aux;
 	SiftPartReadPage *read_page;
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */

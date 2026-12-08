@@ -212,7 +212,10 @@ sift_f2_check_part(Relation rel, const SiftPartSpec *current, const SiftPartitio
 {
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	uint16		sort_cols[SIFT_KEY_ORDER_MAX];
-	SiftPartSpec own = part_spec(rel, current, part, sort_cols);
+	SiftPartSpec own;
+
+	part->read_uncached = true;
+	own = part_spec(rel, current, part, sort_cols);
 	const SiftPartSpec *spec = &own;
 	SiftCell   *cells = palloc0(Max(spec->ncols, 1) * sizeof(SiftCell));
 	MemoryContext granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check granule");

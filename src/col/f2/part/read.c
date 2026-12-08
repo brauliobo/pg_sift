@@ -28,7 +28,7 @@ bc_count_data_hit(Relation rel)
 static inline bool
 part_bc_eligible(Relation rel, const SiftPart *part)
 {
-	return sift_shm_block_cache_enabled() && rel != NULL &&
+	return !part->read_uncached && sift_shm_block_cache_enabled() && rel != NULL &&
 		rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP &&
 		part->header_blk != InvalidBlockNumber && part->hdr.part_gen != 0 &&
 		part->remote == NULL && (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) == 0;

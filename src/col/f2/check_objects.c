@@ -79,6 +79,7 @@ check_scopes(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_c
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
 
 			CHECK_FOR_INTERRUPTS();
+			part->read_uncached = true;
 			sift_f2_check_section_sums(rel, part);
 			sift_scope_ctree_verify(rel, part);
 			MemoryContextSwitchTo(old);
@@ -116,7 +117,12 @@ check_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *
 		if (def != NULL)
 			sift_f2_check_part(rel, &pps.spec, &whole, &parts.parts[k], &granules, &rows);
 		else
-			sift_f2_check_section_sums(rel, sift_part_open(rel, parts.parts[k].header_blk, parts.parts[k].part_gen, SIFT_PROJ_PART_ID));
+		{
+			SiftPart *part = sift_part_open_desc(rel, &parts.parts[k], SIFT_PROJ_PART_ID);
+
+			part->read_uncached = true;
+			sift_f2_check_section_sums(rel, part);
+		}
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(part_cx);
 	}
