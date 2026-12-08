@@ -7,9 +7,12 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
+#include "agg/join/batch_agg.h"
 #include "agg/join/join.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan_id.h"
 #include "agg/vexpr.h"
 #include "core/catalog.h"
 
@@ -211,4 +214,38 @@ sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *i
 		return false;
 	join_expr_vars_walker(n, &vc);
 	return vc.ok;
+}
+
+/* Match the execution puller's producers and unprojected SubqueryScan and Append wrappers. */
+double
+sift_agg_batch_path_rows(const Path *path)
+{
+	if (IsA(path, CustomPath))
+	{
+		const CustomPathMethods *m = sift_cast_const(CustomPath, path)->methods;
+
+		return m == &sift_agg_batch_agg_path_methods || m == &sift_agg_join_path_methods ||
+			m == &sift_agg_group_path_methods ? path->rows : 0;
+	}
+	if (IsA(path, SubqueryScanPath) && path->parent->baserestrictinfo == NIL)
+	{
+		const Path *sub = sift_cast_const(SubqueryScanPath, path)->subpath;
+		const List *exprs = path->pathtarget->exprs;
+
+		if (list_length(exprs) != list_length(sub->pathtarget->exprs))
+			return 0;
+		foreach_ptr(Expr, e, exprs)
+			if (!IsA(e, Var) || sift_cast_const(Var, e)->varattno != foreach_current_index(e) + 1)
+				return 0;
+		return Min(path->rows, sift_agg_batch_path_rows(sub));
+	}
+	if (IsA(path, AppendPath) && !path->parallel_aware)
+	{
+		double		rows = 0;
+
+		foreach_ptr(Path, sub, sift_cast_const(AppendPath, path)->subpaths)
+			rows += sift_agg_batch_path_rows(sub);
+		return Min(rows, path->rows);
+	}
+	return 0;
 }

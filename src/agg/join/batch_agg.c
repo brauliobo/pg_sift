@@ -22,6 +22,7 @@
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/selfuncs.h"
 
 #include "agg/agg.h"
 #include "agg/batch.h"
@@ -433,8 +434,8 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	List	   *key_list = NIL;
 	List	   *agg_items = NIL;
 	double		groups;
-	Cost		startup,
-				total;
+	Cost		startup;
+	double		direct_rows;
 	CustomPath *cp;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
@@ -492,10 +493,10 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 		agg_items = lappend(agg_items, list_make4(meta, copyObject(it->arg), copyObject(it->filter), copyObject(it->ref)));
 	}
 
-	groups = bp.keys == NIL ? 1.0 : clamp_row_est(Min(in_path->rows, Max(output_rel->rows, 1.0)));
-	/* Vectorized batch aggregation avoids per-tuple PG HashAgg overhead */
-	startup = in_path->total_cost + (cpu_operator_cost * Max(list_length(bp.keys) + bp.naggs, 1) * 0.4) * in_path->rows;
-	total = startup + cpu_tuple_cost * 0.5 * groups;
+	groups = estimate_num_groups(root, bp.keys, in_path->rows, NULL, NULL);
+	direct_rows = sift_agg_batch_path_rows(in_path);
+	startup = in_path->total_cost + cpu_operator_cost * Max(list_length(bp.keys) + bp.naggs, 1) * 0.4 * in_path->rows +
+		(cpu_tuple_cost + cpu_operator_cost * list_length(in_path->pathtarget->exprs)) * (in_path->rows - direct_rows);
 
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
@@ -504,14 +505,14 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 #if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = in_path->disabled_nodes;
 #endif
-	cp->path.rows = clamp_row_est(output_rel->rows > 0 ? output_rel->rows : groups);
+	cp->path.rows = groups;
 	cp->path.startup_cost = startup;
-	cp->path.total_cost = total;
+	cp->path.total_cost = startup + cpu_tuple_cost * 0.5 * groups;
 	cp->path.parallel_safe = false;
 	cp->custom_paths = list_make1((Path *) in_path);
 	cp->custom_private = list_make4(scan_tlist, key_list, agg_items, copyObject(having));
 	cp->methods = &sift_agg_batch_agg_path_methods;
-	sift_agg_force_price(&cp->path);
+	if (direct_rows > 0) sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }
 

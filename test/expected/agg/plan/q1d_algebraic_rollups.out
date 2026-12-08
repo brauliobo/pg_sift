@@ -120,8 +120,8 @@ SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT region, avg(price) FROM (SELECT region, price FROM q1 WHERE tier = 0 UNION ALL SELECT region, price FROM q1 WHERE tier = 2) u GROUP BY 1;
                      QUERY PLAN                     
 ----------------------------------------------------
- HashAggregate
-   Group Key: region
+ Custom Scan (Sift Batch Aggregate)
+   Batch Input: SiftUnion
    ->  Append
          ->  Custom Scan (Sift Aggregate)
                Index: q1_col
