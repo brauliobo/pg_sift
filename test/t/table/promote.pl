@@ -11,6 +11,7 @@ use Test::More;
 
 my $rows = knob('SIFT_ROWS', 30000, 6000);
 my $kinds = "SELECT string_agg(kind || ' x' || n, ', ' ORDER BY kind) FROM (SELECT kind, count(*) n FROM sift.table_segments('%s') GROUP BY kind) x";
+my $stats = 'FROM pg_stat_user_tables WHERE relid = $$a$$::regclass';
 my $sum = 'SELECT count(*) || $$:$$ || sum(id) || $$:$$ || sum(length(note)) FROM %s';
 
 my $primary = sift_node('primary', allows_streaming => 1);
@@ -26,16 +27,18 @@ $standby->start;
 subtest 'autovacuum promotes the rows of an insert-only table' => sub {
 	$primary->safe_psql('postgres', "CREATE TABLE a (id int PRIMARY KEY, note text) USING sift_table; INSERT INTO a SELECT g, 'row ' || g FROM generate_series(1, $rows) g");
 	my $before = $primary->safe_psql('postgres', sprintf($sum, 'a'));
-	ok($primary->poll_query_until('postgres', "SELECT count(*) > 0 FROM sift.table_segments('a') WHERE kind = 'columns'"), 'a column segment appears');
+	ok($primary->poll_query_until('postgres', "SELECT autovacuum_count > 0 AND EXISTS "
+		. "(SELECT FROM sift.table_segments('a') WHERE kind = 'columns') $stats"), 'autovacuum finishes and a column segment appears');
 	is($primary->safe_psql('postgres', sprintf($sum, 'a')), $before, 'the same rows after promotion');
 	like($primary->safe_psql('postgres', sprintf($kinds, 'a')), qr/columns x\d+/, 'segments: ' . $primary->safe_psql('postgres', sprintf($kinds, 'a')));
 };
 
 subtest 'autovacuum reclaims what updates and deletes leave' => sub {
-	$primary->safe_psql('postgres', 'UPDATE a SET note = $$u$$ WHERE id % 3 = 0; DELETE FROM a WHERE id % 5 = 0');
-	my $before = $primary->safe_psql('postgres', sprintf($sum, 'a'));
-	ok($primary->poll_query_until('postgres', "SELECT sum(dead_rows) > 0 OR count(*) FILTER (WHERE kind = 'columns') > 1 FROM sift.table_segments('a')"),
-		'dead rows are cleared in the column segments');
+	my $vacuums = $primary->safe_psql('postgres', "SELECT autovacuum_count $stats");
+	my $before = $primary->safe_psql('postgres', 'BEGIN; UPDATE a SET note = $$u$$ WHERE id % 3 = 0; DELETE FROM a WHERE id % 5 = 0; '
+		. sprintf($sum, 'a') . '; COMMIT');
+	ok($primary->poll_query_until('postgres', "SELECT autovacuum_count > $vacuums AND n_dead_tup = 0 "
+		. "AND (SELECT sum(dead_rows) = 0 FROM sift.table_segments('a')) $stats"), 'autovacuum reclaims the dead rows');
 	is($primary->safe_psql('postgres', sprintf($sum, 'a')), $before, 'the same rows after the vacuum');
 };
 
