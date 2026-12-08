@@ -72,6 +72,7 @@ BEGIN
 END $$;
 SELECT pg_temp.check_parts('t_facts_col', 'first build');
 
+\set ECHO none
 CREATE FUNCTION pg_temp.item_ctes(shared boolean) RETURNS text LANGUAGE sql AS $body$
 SELECT format($query$
 WITH periods AS (
@@ -197,6 +198,7 @@ FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k
 $blend$ ELSE '' END;
 $body$;
 
+\set ECHO all
 CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1,
                                      want_metrics bool DEFAULT false, inlined_cte text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
@@ -257,7 +259,7 @@ SELECT id + 768 * n AS id, entity_id, date_trunc('month', event_date::timestamp)
 FROM t_facts CROSS JOIN generate_series(0, 15) n;
 ALTER TABLE t_order_facts ADD PRIMARY KEY (id);
 VACUUM (FREEZE, ANALYZE) t_order_facts;
-CREATE INDEX ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+CREATE INDEX t_order_facts_col ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
 WITH (key_order = 'entity_id, event_date',
       paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
       buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
@@ -386,6 +388,7 @@ FROM (VALUES (1, 'summary', false, false, false), (2, 'monthly', true, false, fa
 CROSS JOIN (VALUES (false, false), (true, false), (false, true), (true, true)) AS inputs(bad_metrics, bad_items)
 CROSS JOIN LATERAL pg_temp.full_rollup_errors(monthly, bad_metrics, bad_items, period_union, flipped)
 ORDER BY n, bad_metrics, bad_items;
+\set ECHO none
 CREATE FUNCTION pg_temp.full_join_branches(shape text, shared boolean, nonnull boolean) RETURNS text LANGUAGE sql AS $body$
 SELECT replace(q, 'SELECT a.*, r.k', format($query$
 , branch_c AS (
@@ -417,6 +420,7 @@ FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOI
 ) roots;
 $body$;
 
+\set ECHO all
 UPDATE t_order_facts f SET doc = original.doc, metrics = original.metrics
 FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
 SELECT pg_temp.check_rollup('three branches, two readers', pg_temp.full_join_branches('explicit', false, true), NULL, want_metrics => true);
@@ -433,39 +437,51 @@ BEGIN
   RETURN plan;
 END $$;
 
+CREATE FUNCTION pg_temp.check_full_join_errors(shape text, shared boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.full_join_branches(shape, shared, shared);
+  baseline text;
+  actual text;
+BEGIN
+  FOR mask IN 1..7 LOOP
+    UPDATE t_order_facts f
+    SET doc = CASE WHEN (mask & 1) <> 0 THEN '{"items":{}}' ELSE original.doc END,
+        metrics = CASE WHEN (mask & 2) <> 0 THEN '{"metric_b":"invalid"}' ELSE original.metrics END,
+        composition = CASE WHEN (mask & 4) <> 0 THEN 3 ELSE original.composition END
+    FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+    baseline := pg_temp.full_rollup_state(q, false);
+    actual := pg_temp.full_rollup_state(q, true);
+    IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
+       (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
+      RAISE EXCEPTION 'full join SQLSTATE (shape %, hash %, mask %): PostgreSQL %, Sift %',
+        shape, current_setting('enable_hashjoin'), mask, baseline, actual;
+    END IF;
+  END LOOP;
+END $$;
+
 DO $$
 DECLARE
   hashjoin boolean;
   shared boolean;
-  mask int;
+  shape text;
   q text;
-  baseline text;
-  actual text;
 BEGIN
   FOREACH hashjoin IN ARRAY ARRAY[true, false] LOOP
     PERFORM set_config('enable_hashjoin', hashjoin::text, true);
     FOREACH shared IN ARRAY ARRAY[false, true] LOOP
-      q := pg_temp.full_join_branches(CASE WHEN shared THEN 'left' ELSE 'explicit' END, shared, shared);
+      shape := CASE WHEN shared THEN 'left' ELSE 'explicit' END;
+      q := pg_temp.full_join_branches(shape, shared, shared);
       IF jsonb_path_exists(pg_temp.full_join_plan(q, false), '$.** ? (@."Node Type" == "Hash Join" && @."Join Type" == "Full")')
          IS DISTINCT FROM hashjoin THEN
         RAISE EXCEPTION 'unexpected full join method (enable_hashjoin %, shared %)', hashjoin, shared;
       END IF;
-      FOR mask IN 1..7 LOOP
-        UPDATE t_order_facts f
-        SET doc = CASE WHEN (mask & 1) <> 0 THEN '{"items":{}}' ELSE original.doc END,
-            metrics = CASE WHEN (mask & 2) <> 0 THEN '{"metric_b":"invalid"}' ELSE original.metrics END,
-            composition = CASE WHEN (mask & 4) <> 0 THEN 3 ELSE original.composition END
-        FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
-        baseline := pg_temp.full_rollup_state(q, false);
-        actual := pg_temp.full_rollup_state(q, true);
-        IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
-           (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
-          RAISE EXCEPTION 'full join SQLSTATE (hash %, shared %, mask %): PostgreSQL %, Sift %',
-            hashjoin, shared, mask, baseline, actual;
-        END IF;
-      END LOOP;
+      PERFORM pg_temp.check_full_join_errors(shape, shared);
     END LOOP;
   END LOOP;
+END $$;
+
+DO $$ BEGIN
+  PERFORM pg_temp.check_full_join_errors('bushy', true);
 END $$;
 
 DO $$
@@ -484,6 +500,27 @@ BEGIN
     RAISE EXCEPTION 'right-deep full join changed error order';
   END IF;
 END $$;
+
+SET sift.test_create_format1 = on;
+DROP INDEX t_order_facts_col;
+UPDATE t_order_facts f SET doc = original.doc, metrics = original.metrics, composition = original.composition
+FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+VACUUM (FREEZE, ANALYZE) t_order_facts;
+CREATE INDEX t_order_facts_col ON t_order_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT format_major FROM sift.status('t_order_facts_col');
+SELECT pg_temp.check_rollup('Format 1 three branches', pg_temp.full_join_branches('left', true, true), NULL, want_metrics => true);
+SET enable_mergejoin = off;
+SELECT pg_temp.check_rollup('Format 1 bushy full join', pg_temp.full_join_branches('bushy', true, true), NULL, want_metrics => true);
+DO $$ BEGIN
+  PERFORM pg_temp.check_full_join_errors('left', true);
+  PERFORM pg_temp.check_full_join_errors('bushy', true);
+END $$;
+RESET enable_mergejoin;
+SET sift.test_create_format1 = off;
 
 DROP TABLE t_order_facts, t_metric_map;
 

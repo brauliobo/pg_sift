@@ -69,129 +69,7 @@ SELECT pg_temp.check_parts('t_facts_col', 'first build');
 check_parts
 first build: ok
 (1 row)
-CREATE FUNCTION pg_temp.item_ctes(shared boolean) RETURNS text LANGUAGE sql AS $body$
-SELECT format($query$
-WITH periods AS (
-  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
-                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
-),
-all_dates AS (SELECT period FROM periods),
-base_facts AS %1$s(
-  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc, f.source_id, f.composition, %2$s
-  FROM t_facts f
-  JOIN periods p ON f.event_date <@ p.rng
-  JOIN t_entities e ON e.entity_id = f.entity_id
-  WHERE f.deleted_at IS NULL
-    AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)
-    AND f.event_date BETWEEN '2025-01-01' AND '2025-12-31'
-),
-mapped_items AS %3$s(
-  SELECT bf.id, bf.entity_id, bf.bperiod, bf.source_id, bf.composition%4$s, mi.cat, mi.sub, mi.pol, mi.score
-  FROM base_facts bf
-  JOIN LATERAL (
-    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
-           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
-           it.pol, it.score
-    FROM LATERAL (
-      SELECT cat AS src_cat, sub AS src_sub, pol, score
-      FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
-      WHERE it.score IS NOT NULL
-    ) it
-    LEFT JOIN LATERAL (
-      SELECT mapped_cat, mapped_sub
-      FROM t_lmap
-      WHERE mapped_cat IS NOT NULL AND COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL
-        AND t_lmap.etype = bf.etype
-        AND t_lmap.cat = it.src_cat
-        AND t_lmap.sub = it.src_sub
-        AND NOT jsonb_exists(bf.doc, 'mapped')
-      LIMIT 1
-    ) rm ON true
-  ) mi ON true
-  %5$s
-)
-$query$,
-CASE WHEN NOT shared THEN 'NOT MATERIALIZED ' END,
-CASE WHEN shared THEN 'f.metrics' ELSE 'date_trunc(''month'', f.event_date::timestamptz)::date AS month' END,
-CASE WHEN shared THEN 'MATERIALIZED ' ELSE 'NOT MATERIALIZED ' END,
-CASE WHEN NOT shared THEN ', bf.month' END,
-CASE WHEN NOT shared THEN 'WHERE mi.cat IS NOT NULL' END);
-$body$;
-CREATE FUNCTION pg_temp.rollup(shared boolean DEFAULT false, blended boolean DEFAULT false,
-                               overall_only boolean DEFAULT false, rating_spine boolean DEFAULT false)
-RETURNS text LANGUAGE sql AS $body$
-SELECT pg_temp.item_ctes(shared) || $query$,
-arms AS (
-  SELECT * FROM (
-$query$ || CASE WHEN overall_only THEN '' ELSE format($categories$
-    SELECT * FROM (
-      SELECT id, entity_id, bperiod, cat, sub,
-             avg(score) AS score,
-             count(*) FILTER (WHERE pol = 'positive') AS pos_cnt,
-             count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
-             count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
-             count(*) AS items_cnt
-      FROM mapped_items %1$s
-      GROUP BY id, entity_id, bperiod, cat, sub
-      UNION ALL
-      (SELECT id, entity_id, bperiod, cat, NULL::text AS sub,
-              avg(score) AS score,
-              count(*) FILTER (WHERE pol = 'positive') AS pos_cnt,
-             count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
-             count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
-              count(*) AS items_cnt
-       FROM mapped_items %1$s
-       GROUP BY id, entity_id, bperiod, cat)
-    ) AS t1
-    UNION ALL
-$categories$, CASE WHEN shared THEN 'WHERE cat IS NOT NULL' END) END || format($overall$
-    (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text AS cat, NULL::text AS sub,
-            avg(%1$s.score) AS score,
-            count(*) FILTER (WHERE %1$s.pol = 'positive') AS pos_cnt,
-            count(*) FILTER (WHERE %1$s.pol = 'negative') AS neg_cnt,
-            count(*) FILTER (WHERE %1$s.pol = 'neutral') AS neu_cnt,
-            count(*) AS items_cnt
-     FROM %2$s
-     GROUP BY bf.id, bf.entity_id, bf.bperiod)
-  ) AS t1
-)
-$overall$, CASE WHEN shared THEN 'bf' ELSE 'it' END,
-CASE WHEN shared THEN 'mapped_items bf' ELSE $source$base_facts bf
-     JOIN LATERAL (
-       SELECT pol, score
-       FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
-       WHERE it.score IS NOT NULL
-     ) it ON true$source$ END) || CASE WHEN blended THEN $metrics$
-, parsed_metrics AS (
-  SELECT bperiod, k, CAST(v AS float8) AS val
-  FROM base_facts JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true
-)
-$metrics$ || CASE WHEN rating_spine THEN $spine$
-, ratings AS (
-  SELECT coalesce(a.k, 'overall') AS k, ad.period AS bperiod, a.score
-  FROM all_dates ad LEFT JOIN (
-    SELECT k, bperiod, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod
-  ) a ON ad.period = a.bperiod
-)
-$spine$ ELSE $ratings$
-, ratings AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2)
-$ratings$ END || ', rollup AS (' ELSE '' END || $query$
-SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
-       round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt) AS pos_cnt, sum(a.neg_cnt) AS neg_cnt, sum(a.neu_cnt) AS neu_cnt, sum(a.items_cnt) AS items_cnt,
-       coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
-       count(DISTINCT a.id) FILTER (WHERE a.score >= 8.0) AS c_hi,
-       count(DISTINCT a.id) FILTER (WHERE a.score < 6.0) AS c_lo,
-       count(DISTINCT a.id) FILTER (WHERE a.score >= 6.0 AND a.score < 8.0) AS c_mid
-FROM all_dates ad
-LEFT JOIN arms a ON ad.period = a.bperiod
-GROUP BY a.cat, a.sub, ad.period
-ORDER BY 1, 2 NULLS FIRST, 3
-$query$ || CASE WHEN blended THEN $blend$
-)
-SELECT a.*, r.k, r.bperiod AS rating_period, r.score AS rating_score
-FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k
-$blend$ ELSE '' END;
-$body$;
+\set ECHO none
 CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1,
                                      want_metrics bool DEFAULT false, inlined_cte text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
@@ -251,7 +129,7 @@ SELECT id + 768 * n AS id, entity_id, date_trunc('month', event_date::timestamp)
 FROM t_facts CROSS JOIN generate_series(0, 15) n;
 ALTER TABLE t_order_facts ADD PRIMARY KEY (id);
 VACUUM (FREEZE, ANALYZE) t_order_facts;
-CREATE INDEX ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+CREATE INDEX t_order_facts_col ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
 WITH (key_order = 'entity_id, event_date',
       paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
       buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
@@ -407,36 +285,7 @@ flipped union|f|t|22023|22023
 flipped union|t|f|22P02|22P02
 flipped union|t|t|22023|22023
 (20 rows)
-CREATE FUNCTION pg_temp.full_join_branches(shape text, shared boolean, nonnull boolean) RETURNS text LANGUAGE sql AS $body$
-SELECT replace(q, 'SELECT a.*, r.k', format($query$
-, branch_c AS (
-  SELECT jsonb_build_array(jsonb_build_array(entity_id, 'metric_c')) AS merged_key,
-         1 / min(CASE WHEN composition = 3 THEN 0 ELSE 1 END) AS metric_c
-  FROM %s GROUP BY entity_id ORDER BY merged_key
-), branch_d AS (
-  SELECT jsonb_build_array(jsonb_build_array(entity_id, 'metric_d')) AS merged_key, count(*) AS metric_d
-  FROM t_entities GROUP BY entity_id
-)
-SELECT a.*, c.metric_c, r.k$query$, CASE WHEN shared THEN 'base_facts' ELSE 't_order_facts' END) ||
-  CASE WHEN shape = 'bushy' THEN ', d.metric_d' ELSE '' END)
-FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key',
-  'FROM ' || CASE shape
-    WHEN 'explicit' THEN 'finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key
-      FULL JOIN branch_c c ON coalesce(a.sort_key, r.join_key) = c.merged_key'
-    WHEN 'left' THEN format('(%s FULL JOIN %s USING (merged_key)) FULL JOIN branch_c c USING (merged_key)', branch_a, branch_b)
-    WHEN 'right' THEN format('%s FULL JOIN (%s FULL JOIN branch_c c USING (merged_key)) USING (merged_key)', branch_a, branch_b)
-    WHEN 'bushy' THEN format('(%s FULL JOIN %s USING (merged_key)) FULL JOIN
-      (branch_c c FULL JOIN branch_d d USING (merged_key)) USING (merged_key)', branch_a, branch_b)
-  END || CASE WHEN nonnull THEN CASE shape
-    WHEN 'explicit' THEN ' WHERE coalesce(a.sort_key, r.join_key, c.merged_key) IS NOT NULL'
-    ELSE ' WHERE merged_key IS NOT NULL' END ELSE '' END) AS q
-  FROM (VALUES (
-    'finished_items a(cat, sub, period, join_key, avg_s, pos_cnt, neg_cnt, neu_cnt, items_cnt,
-      c_id, c_ent, c_hi, c_lo, c_mid, rounded_score, merged_key)',
-    'ratings r(k, bperiod, score, merged_key)'
-  )) AS branches(branch_a, branch_b)
-) roots;
-$body$;
+\set ECHO none
 UPDATE t_order_facts f SET doc = original.doc, metrics = original.metrics
 FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
 SELECT pg_temp.check_rollup('three branches, two readers', pg_temp.full_join_branches('explicit', false, true), NULL, want_metrics => true);
@@ -460,39 +309,49 @@ BEGIN
   EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
   RETURN plan;
 END $$;
+CREATE FUNCTION pg_temp.check_full_join_errors(shape text, shared boolean) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.full_join_branches(shape, shared, shared);
+  baseline text;
+  actual text;
+BEGIN
+  FOR mask IN 1..7 LOOP
+    UPDATE t_order_facts f
+    SET doc = CASE WHEN (mask & 1) <> 0 THEN '{"items":{}}' ELSE original.doc END,
+        metrics = CASE WHEN (mask & 2) <> 0 THEN '{"metric_b":"invalid"}' ELSE original.metrics END,
+        composition = CASE WHEN (mask & 4) <> 0 THEN 3 ELSE original.composition END
+    FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+    baseline := pg_temp.full_rollup_state(q, false);
+    actual := pg_temp.full_rollup_state(q, true);
+    IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
+       (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
+      RAISE EXCEPTION 'full join SQLSTATE (shape %, hash %, mask %): PostgreSQL %, Sift %',
+        shape, current_setting('enable_hashjoin'), mask, baseline, actual;
+    END IF;
+  END LOOP;
+END $$;
 DO $$
 DECLARE
   hashjoin boolean;
   shared boolean;
-  mask int;
+  shape text;
   q text;
-  baseline text;
-  actual text;
 BEGIN
   FOREACH hashjoin IN ARRAY ARRAY[true, false] LOOP
     PERFORM set_config('enable_hashjoin', hashjoin::text, true);
     FOREACH shared IN ARRAY ARRAY[false, true] LOOP
-      q := pg_temp.full_join_branches(CASE WHEN shared THEN 'left' ELSE 'explicit' END, shared, shared);
+      shape := CASE WHEN shared THEN 'left' ELSE 'explicit' END;
+      q := pg_temp.full_join_branches(shape, shared, shared);
       IF jsonb_path_exists(pg_temp.full_join_plan(q, false), '$.** ? (@."Node Type" == "Hash Join" && @."Join Type" == "Full")')
          IS DISTINCT FROM hashjoin THEN
         RAISE EXCEPTION 'unexpected full join method (enable_hashjoin %, shared %)', hashjoin, shared;
       END IF;
-      FOR mask IN 1..7 LOOP
-        UPDATE t_order_facts f
-        SET doc = CASE WHEN (mask & 1) <> 0 THEN '{"items":{}}' ELSE original.doc END,
-            metrics = CASE WHEN (mask & 2) <> 0 THEN '{"metric_b":"invalid"}' ELSE original.metrics END,
-            composition = CASE WHEN (mask & 4) <> 0 THEN 3 ELSE original.composition END
-        FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
-        baseline := pg_temp.full_rollup_state(q, false);
-        actual := pg_temp.full_rollup_state(q, true);
-        IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
-           (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
-          RAISE EXCEPTION 'full join SQLSTATE (hash %, shared %, mask %): PostgreSQL %, Sift %',
-            hashjoin, shared, mask, baseline, actual;
-        END IF;
-      END LOOP;
+      PERFORM pg_temp.check_full_join_errors(shape, shared);
     END LOOP;
   END LOOP;
+END $$;
+DO $$ BEGIN
+  PERFORM pg_temp.check_full_join_errors('bushy', true);
 END $$;
 DO $$
 DECLARE
@@ -510,6 +369,35 @@ BEGIN
     RAISE EXCEPTION 'right-deep full join changed error order';
   END IF;
 END $$;
+SET sift.test_create_format1 = on;
+DROP INDEX t_order_facts_col;
+UPDATE t_order_facts f SET doc = original.doc, metrics = original.metrics, composition = original.composition
+FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+VACUUM (FREEZE, ANALYZE) t_order_facts;
+CREATE INDEX t_order_facts_col ON t_order_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT format_major FROM sift.status('t_order_facts_col');
+format_major
+1
+(1 row)
+SELECT pg_temp.check_rollup('Format 1 three branches', pg_temp.full_join_branches('left', true, true), NULL, want_metrics => true);
+check_rollup
+Format 1 three branches: ok
+(1 row)
+SET enable_mergejoin = off;
+SELECT pg_temp.check_rollup('Format 1 bushy full join', pg_temp.full_join_branches('bushy', true, true), NULL, want_metrics => true);
+check_rollup
+Format 1 bushy full join: ok
+(1 row)
+DO $$ BEGIN
+  PERFORM pg_temp.check_full_join_errors('left', true);
+  PERFORM pg_temp.check_full_join_errors('bushy', true);
+END $$;
+RESET enable_mergejoin;
+SET sift.test_create_format1 = off;
 DROP TABLE t_order_facts, t_metric_map;
 -- Each arm can serve at most the 4 granules occupied by the two selected entities.
 SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);

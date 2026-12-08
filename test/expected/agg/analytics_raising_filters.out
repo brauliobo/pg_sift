@@ -102,7 +102,7 @@ BEGIN
     WHEN 'items' THEN 'SELECT * FROM items_rollup'
     ELSE 'SELECT a.*, m.p AS mp, m.cat AS mc, m.score AS ms FROM items_rollup a FULL JOIN metrics_rollup m ON a.p = m.p AND a.cat = m.cat' END;
 END $$;
-CREATE FUNCTION pg_temp.check_rollup(q text, shape text, want_scans bool) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_rollup(q text, shape text, want_scans bool, want_stored_map bool DEFAULT false) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   plan jsonb;
   enabled bool;
@@ -115,12 +115,17 @@ BEGIN
     PERFORM set_config('sift.enable_agg', enabled::text, true);
     PERFORM set_config('sift.enable_col_scan', enabled::text, true);
     IF enabled AND want_scans THEN
-      EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
+      EXECUTE CASE WHEN want_stored_map THEN 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) '
+                   ELSE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' END || q INTO plan;
       IF (shape <> 'items' AND NOT jsonb_path_exists(plan,
             '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" || @."Custom Plan Provider" == "Sift Scope Aggregate")'))
          OR (shape <> 'metrics' AND NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")'))
          OR jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "base_facts" || @."CTE Name" == "mapped_items")') THEN
         RAISE EXCEPTION 'unexpected % plan: %', shape, plan;
+      END IF;
+      IF want_stored_map AND NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" &&
+          @."Expanded Value Source" == "metrics.*.value" && @."Actual Loops" > 0 && @."Rows Reread From Heap" == 0)') THEN
+        RAISE EXCEPTION 'stored map lane did not execute for %: %', shape, plan;
       END IF;
     END IF;
     BEGIN
@@ -169,7 +174,7 @@ RESET sift.agg_force;
 RESET enable_memoize;
 RESET enable_nestloop;
 RESET max_parallel_workers_per_gather;
-SELECT shape, pred, pg_temp.check_rollup(pg_temp.rollup(shape, pred), shape, true) AS state
+SELECT shape, pred, pg_temp.check_rollup(pg_temp.rollup(shape, pred), shape, true, want_stored_map => true) AS state
 FROM (VALUES ('both'), ('metrics')) shapes(shape)
 CROSS JOIN (VALUES ('lang'), ('composition')) preds(pred)
 ORDER BY shape, pred;
