@@ -259,8 +259,6 @@ typedef struct Fold
 	SiftColDeltaHorizon hz;
 	uint64	   *gens;			/* of the parts rewritten, ascending */
 	int			ngens;
-	uint64	   *live;			/* of every part of the partition, ascending */
-	int			nlive;
 	SiftPartDesc *parts;		/* of the partition */
 	int			nparts;
 	MemoryContext cx;			/* of the fold: what it keeps lives as long as it */
@@ -347,9 +345,10 @@ note_rec_leaves(Fold *f, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 
 /* One pass over the chain as open reads it: its records, the counts per part and granule, and the leaves and parts they fold into */
 static void
-survey(Fold *f)
+survey(Fold *f, const SiftPartDesc *parts, int nparts)
 {
-	SiftColDeltaPass *pass = sift_col_delta_pass_begin(f->gens, f->ngens, f->live, f->nlive, &f->hz, UINT32_MAX);
+	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
+	SiftColDeltaPass *pass = sift_col_delta_pass_begin(f->gens, f->ngens, live, nparts, &f->hz, UINT32_MAX);
 
 	f->idx = sift_col_delta_fold_idx_new(f->gens, f->ngens, f->trail.npages);
 	for (int i = 0; i < f->trail.npages; i++)
@@ -367,6 +366,7 @@ survey(Fold *f)
 			}
 	}
 	sift_col_delta_pass_end(pass);
+	pfree(live);
 	f->folded_gens = palloc(sizeof(uint64) * Max(f->ngens, 1));
 	for (int g = 0; g < f->ngens; g++)
 		if (sift_col_delta_fold_idx_has_part(f->idx, g))
@@ -379,14 +379,17 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	Fold	   *f = palloc0(sizeof(Fold));
 
 	*f = (Fold) {.rel = rel,.store = sift_f2_store_open(rel),.gens = memcpy(palloc(sizeof(uint64) * Max(ngens, 1)), gens, sizeof(uint64) * ngens),
-		.ngens = ngens,.live = sift_col_delta_sorted_gens(parts, nparts),.nlive = nparts,.nparts = nparts,.cx = CurrentMemoryContext,
-		.parts = memcpy(palloc(sizeof(SiftPartDesc) * Max(nparts, 1)), parts, sizeof(SiftPartDesc) * nparts)};
+		.ngens = ngens,.cx = CurrentMemoryContext};
 	sift_xid_horizon_init(&f->hc, horizon);
 	f->hz = (SiftColDeltaHorizon) {.ctx = &f->hc,.status = sift_col_delta_horizon_status};
 	qsort(f->gens, ngens, sizeof(uint64), gen_cmp);
-	f->folded_leaf = palloc0(sizeof(bool) * Max(f->store->ncols, 1));
 	if ((f->had_chain = trail_open(&f->trail, rel, entry, NULL)))
-		survey(f);
+	{
+		f->nparts = nparts;
+		f->parts = memcpy(palloc(sizeof(SiftPartDesc) * Max(nparts, 1)), parts, sizeof(SiftPartDesc) * nparts);
+		f->folded_leaf = palloc0(sizeof(bool) * Max(f->store->ncols, 1));
+		survey(f, parts, nparts);
+	}
 	f->nrecords = f->trail.nrecords;
 	return f;
 }
@@ -788,7 +791,6 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	Fold	   *f = fold;
 	Trail		t;
 	FullTransactionId next = ReadNextFullTransactionId();
-	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
 	int			nfreed;
 	SiftExtent *freed;
 	bool		has_chain,
@@ -799,16 +801,22 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	trail_free(&f->trail);
 	has_chain = trail_open(&t, f->rel, entry, f->out != NULL ? &f->pre : NULL);
 	SIFT_INVARIANT(f->nfolded_gens == 0 || has_chain, "the chain of a partition went while its compaction held the lock");
-	if (!has_chain || (f->out != NULL && !prepared_holds(f, &t, live, nparts)))
+	if (!has_chain)
+	{
+		fold_forget(f);
+		return true;
+	}
+	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
+
+	if (f->out != NULL && !prepared_holds(f, &t, live, nparts))
 		fold_forget(f);
 	sift_xid_horizon_init(&f->hc, f->hc.horizon);
-	rewritten = has_chain && commit_records(f, &t, entry, live, nparts, out, nout, next, &placed);
+	rewritten = commit_records(f, &t, entry, live, nparts, out, nout, next, &placed);
 	pfree(live);
 	if (!rewritten || !placed)
 	{
 		fold_forget(f);
-		if (has_chain)
-			trail_free(&t);
+		trail_free(&t);
 		return placed;
 	}
 	sift_col_delta_chain_out_end(f->out);
