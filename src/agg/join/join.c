@@ -302,7 +302,7 @@ sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *o
 	List	   *materialized = NIL;
 	ListCell   *lc;
 
-	if (!enable_material)
+	if (!sift_nestloop_materialize_allowed(extra))
 		return;
 	foreach(lc, joinrel->pathlist)
 	{
@@ -320,9 +320,9 @@ sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *o
 			outer->parent != outerrel || inner->parent != innerrel || inner->param_info != NULL || !gathers_sift_groups(inner))
 			continue;
 		nest = memcpy(palloc(sizeof(*nest)), nest, sizeof(*nest));
-		inner = &create_material_path(innerrel, inner)->path;
+		inner = &sift_create_material_path(innerrel, inner)->path;
 		nest->jpath.innerjoinpath = inner;
-		initial_cost_nestloop(root, &cost, jointype, outer, inner, extra);
+		sift_initial_cost_materialized_nestloop(root, &cost, jointype, outer, inner, extra);
 		final_cost_nestloop(root, nest, &cost, extra);
 		materialized = lappend(materialized, nest);
 		joinrel->pathlist = foreach_delete_current(joinrel->pathlist, lc);
