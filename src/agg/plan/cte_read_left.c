@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"

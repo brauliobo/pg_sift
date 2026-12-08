@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/catalog.h"
 #include "catalog/pg_am_d.h"
 #include "miscadmin.h"

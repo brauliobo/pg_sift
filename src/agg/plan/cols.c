@@ -10,6 +10,7 @@
 #include "access/genam.h"
 #include "access/attmap.h"
 #include "access/table.h"
+#include "access/transam.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"
