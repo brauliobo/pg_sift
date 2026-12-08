@@ -1,6 +1,5 @@
 /*
  * agg/plan/cte_read.c - the readers of a shared CTE evaluate the columns of its body that may raise on every row (agg/plan/cte_read.h).
- *
  * The columns a query level keeps are those its parent reads (all of them at the top, and of a UNION ALL arm those of the union): PostgreSQL replaces an output no level above reads
  * with a NULL, and an aggregate there is not computed at all. A CTE PostgreSQL inlines is a level of the query that reads it, a kept one a level of its own. A reader evaluates a column
  * on every row when it has no WHERE, no LIMIT and no other relation (it takes every row of the CTE), it groups only when it runs whole (PostgreSQL pushes a condition of the query

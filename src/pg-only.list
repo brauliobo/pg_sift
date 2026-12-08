@@ -545,6 +545,7 @@ col/f2/agg/unnest/run.c
 col/f2/agg/unnest/run.h
 col/f2/agg/unnest/two_stream.c
 col/f2/agg/unnest/two_stream.h
+col/f2/agg/unnest/two_stream_dates.c
 col/f2/agg/unnest/two_stream_outer.c
 col/f2/agg/unnest/two_stream_outer.h
 col/f2/agg/unnest/two_stream_par.c

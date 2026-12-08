@@ -10,7 +10,6 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
-#include "utils/fmgrprotos.h"
 #include "utils/float.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -167,7 +166,7 @@ struct TwoDirectInput
 	TwoDirectTest test[SIFT_TWO_BIN_MAX_CLAUSES];
 	int ntests;
 	bool any;
-	Oid cast;
+	bool spine_expr;
 };
 
 static bool
@@ -301,8 +300,19 @@ sift_two_fold_direct_inputs(List *inputs, int natts)
 			if ((fn->funcid != F_DATE_TIMESTAMP && fn->funcid != F_DATE_TIMESTAMPTZ) || list_length(fn->args) != 1 ||
 				!IsA(linitial(fn->args), Var) || linitial_node(Var, fn->args)->varno != OUTER_VAR)
 				return NULL;
-			in->cast = fn->funcid;
+			in->spine_expr = true;
 			n = linitial(fn->args);
+		}
+		else if (IsA(n, CoerceViaIO))
+		{
+			const CoerceViaIO *cast = (const CoerceViaIO *) n;
+
+			if ((cast->resulttype != DATEOID && cast->resulttype != JSONBOID) ||
+				!IsA(cast->arg, Var) || ((const Var *) cast->arg)->varno != OUTER_VAR ||
+				exprType((const Node *) cast->arg) != TEXTOID)
+				return NULL;
+			in->spine_expr = true;
+			n = (const Node *) cast->arg;
 		}
 		if (IsA(n, CoalesceExpr))
 		{
@@ -333,7 +343,7 @@ sift_two_fold_direct_attno(const TwoDirectInput *inputs, int input, bool key)
 {
 	const TwoDirectInput *in = &inputs[input];
 
-	if (OidIsValid(in->cast) || (in->var != NULL && (in->var->varno == OUTER_VAR || in->otherwise != NULL)) ||
+	if ((in->var != NULL && (in->var->varno == OUTER_VAR || in->otherwise != NULL)) ||
 		(key && (in->ntests != 0 || in->var == NULL)))
 		return -1;
 	return in->var == NULL ? 0 : in->var->varattno;
@@ -486,6 +496,7 @@ sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *valu
 {
 	MemoryContext old = MemoryContextSwitchTo(f->bcx);
 
+	f->econtext->ecxt_outertuple = spine;
 	for (int i = 0; i < f->ninputs; i++)
 	{
 		const TwoDirectInput *in = &inputs[i];
@@ -493,15 +504,15 @@ sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *valu
 		Datum d = 0;
 		bool isnull = true;
 
-		if (v != NULL && v->varno == OUTER_VAR && spine != NULL)
+		if (in->spine_expr && spine != NULL)
+			d = ExecEvalExpr(f->in[i].expr, f->econtext, &isnull);
+		else if (v != NULL && v->varno == OUTER_VAR && spine != NULL)
 			d = slot_getattr(spine, v->varattno, &isnull);
 		else if (v != NULL && v->varno != OUTER_VAR && values != NULL && direct_keeps(in, values, nulls))
 		{
 			d = values[v->varattno - 1];
 			isnull = nulls[v->varattno - 1];
 		}
-		if (!isnull && OidIsValid(in->cast))
-			d = DirectFunctionCall1(in->cast == F_DATE_TIMESTAMP ? timestamp_date : timestamptz_date, d);
 		if (isnull && in->otherwise != NULL && (v != NULL || direct_keeps(in, values, nulls)))
 		{
 			d = in->otherwise->constvalue;

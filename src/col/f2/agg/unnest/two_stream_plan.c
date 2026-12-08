@@ -6,7 +6,6 @@
 #include "optimizer/clauses.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
-#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
@@ -17,7 +16,6 @@
 #include "agg/star/dense.h"
 #include "agg/unique_key.h"
 #include "agg/unnest/cells_int.h"
-#include "agg/win/datebin.h"
 #include "col/f2/agg/unnest/run.h"
 #include "col/f2/agg/unnest/two_stream.h"
 
@@ -593,122 +591,6 @@ same_dim_keys(const SiftStarDim *a, const SiftStarDim *b)
 	return true;
 }
 
-static const FuncExpr *
-as_call(const Node *n, Oid funcid, int nargs)
-{
-	if (n == NULL || !IsA(n, FuncExpr))
-		return NULL;
-	const FuncExpr *f = (const FuncExpr *) n;
-
-	return f->funcid == funcid && list_length(f->args) == nargs ? f : NULL;
-}
-
-static const Node *
-date_base(const Node *n, const Node **shift)
-{
-	const FuncExpr *date = as_call(n, F_DATE_TIMESTAMP, 1);
-	const Node *arg = date != NULL ? linitial(date->args) : NULL;
-
-	if (arg != NULL && IsA(arg, OpExpr) && list_length(((const OpExpr *) arg)->args) == 2)
-	{
-		const OpExpr *op = (const OpExpr *) arg;
-
-		if (op->opfuncid == F_DATE_PL_INTERVAL || op->opfuncid == F_INTERVAL_PL_DATE)
-		{
-			const bool date_first = op->opfuncid == F_DATE_PL_INTERVAL;
-
-			*shift = date_first ? lsecond(op->args) : linitial(op->args);
-			return date_first ? linitial(op->args) : lsecond(op->args);
-		}
-	}
-	return n;
-}
-
-static bool
-date_range_safe(const SiftStarDim *dim, const Interval *iv)
-{
-	if (INTERVAL_NOT_FINITE(iv))
-		return false;
-	const int64 days = llabs(iv->month) * 31 + llabs(iv->day) + llabs(iv->time / USECS_PER_DAY) + 35;
-
-	return dim->hull_min >= SIFT_DATEBIN_MONTH_DAY_MIN + days &&
-		dim->hull_max <= SIFT_DATEBIN_MONTH_DAY_MAX - days;
-}
-
-static bool
-bounded_shift(const SiftAggExt *x, int d, const SiftStarDim *dim, const Node *shift)
-{
-	if (!date_range_safe(dim, &(Interval) {0}))
-		return false;
-	if (shift == NULL)
-		return true;
-	if (IsA(shift, Const))
-	{
-		const Const *k = (const Const *) shift;
-
-		return k->consttype == INTERVALOID && (k->constisnull || date_range_safe(dim, DatumGetIntervalP(k->constvalue)));
-	}
-	if (!IsA(shift, Var) || ((const Var *) shift)->varattno <= 0 || ((const Var *) shift)->varattno > x->nrcol)
-		return false;
-	const SiftAggCol *c = &x->rcol[((const Var *) shift)->varattno - 1];
-
-	if (c->src != SAGG_SRC_DIM || c->dim != d || c->typid != INTERVALOID)
-		return false;
-	for (uint32 i = 0; i < dim->nrows; i++)
-		if (!sift_star_pay_null(dim, c->slot, i))
-		{
-			Interval iv;
-
-			memcpy(&iv, dim->arena + sift_star_pay_bits(dim, c->slot, i), sizeof(iv));
-			if (!date_range_safe(dim, &iv))
-				return false;
-		}
-	return true;
-}
-
-static bool
-bounded_date_key(const StreamArm *arm, const Node *n, const SiftAggPipe *dims)
-{
-	const SiftAggExt *x = arm->state->spec->ext;
-	const Node *shift = NULL;
-	const Node *base = date_base(n, &shift);
-	const FuncExpr *date = as_call(base, F_DATE_TIMESTAMPTZ, 1);
-	const bool tz = date != NULL;
-
-	if (!tz)
-		date = as_call(base, F_DATE_TIMESTAMP, 1);
-	const Oid trunc_fn = tz ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP;
-	const FuncExpr *trunc = date != NULL ? as_call(linitial(date->args), trunc_fn, 2) : NULL;
-	const FuncExpr *ts = trunc != NULL ? as_call(lsecond(trunc->args), tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE, 1) : NULL;
-
-	if (ts == NULL || !IsA(linitial(trunc->args), Const) || !IsA(linitial(ts->args), Var))
-		return false;
-	const Const *unit = linitial_node(Const, trunc->args);
-	const Var *v = linitial_node(Var, ts->args);
-
-	if (unit->constisnull || v->varattno <= 0 || v->varattno > x->nrcol)
-		return false;
-	char *name = TextDatumGetCString(unit->constvalue);
-	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "week") == 0 || pg_strcasecmp(name, "month") == 0;
-
-	pfree(name);
-	if (!supported)
-		return false;
-	for (int d = 0; d < x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &x->dim[d];
-		const SiftStarDim *dim = dims->dim[d];
-
-		if (xd->mode != SAGG_J_RANGE_SMALL || xd->kx[0] != 0 || xd->ftype[0] != DATEOID)
-			continue;
-		const SiftAggCol c = sift_agg_xdim_key_col(xd, 0);
-
-		if (sift_agg_col_same(&x->rcol[v->varattno - 1], &c) && bounded_shift(x, d, dim, shift))
-			return true;
-	}
-	return false;
-}
-
 static bool
 bind_dim(StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d, const SiftStarDim *b, int j)
 {
@@ -831,7 +713,7 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
 	SiftAggPipe ap = {0}, bp = {0};
 	bool live_lookup = false;
-	uint32 used = 0;
+	uint32 used = 0, empty = 0;
 
 	if (arm->state->star != NULL)
 		sift_agg_star_attach(arm->state->star, &ap);
@@ -849,6 +731,11 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 
 		if (a == NULL || ap.found[d] != NULL || !a->finished)
 			return false;
+		if (arm != base && x->dim[d].mode == SAGG_J_LEFT_EQUI && x->dim[d].npay == 0 && a->nrows == 0)
+		{
+			empty |= UINT32_C(1) << d;
+			continue;
+		}
 		while (j < y->ndims && (((used >> j) & 1) || !bind_dim(arm, base, a, d, bp.dim[j], j)))
 			j++;
 		if (j < y->ndims)
@@ -859,6 +746,8 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 	if (x->ndims < y->ndims)
 		for (int d = 0; d < x->ndims; d++)
 		{
+			if ((empty >> d) & 1)
+				continue;
 			const int j = arm->dim[d];
 			const uint32 matched = j < 0 ? 0 : UINT32_C(1) << j;
 			const uint32 group = bind_intersection(arm, base, ap.dim[d], d, &bp, used & ~matched);
@@ -882,7 +771,7 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 	if (!live_lookup) return false;
 	foreach_ptr(Node, q, x->jexpr)
 		if ((!sift_agg_cells_pgexpr_ok(q) || (contain_subplans(q) && !same_expr(arm, q, q))) &&
-			!(agg_node_alone(q) && bounded_date_key(arm, q, &ap)))
+			!(agg_node_alone(q) && sift_two_stream_date_key(x, q, &ap)))
 			return false;
 	return true;
 }

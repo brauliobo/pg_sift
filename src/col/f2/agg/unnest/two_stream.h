@@ -38,6 +38,9 @@ typedef struct StreamPlan
 	SiftClause filter[STREAM_MAX_AGGS];
 } StreamPlan;
 
+struct SiftAggPipe;
+
+extern bool sift_two_stream_date_key(const SiftAggExt *x, const Node *n, const struct SiftAggPipe *dims);
 extern bool sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout);
 extern bool sift_two_stream_match(StreamPlan *plan);
 extern bool sift_two_stream_bind(StreamPlan *plan);
