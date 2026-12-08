@@ -34,7 +34,7 @@
 #define POLICY_SELECT \
 	"SELECT policy_id, uri, endpoint, (extract(epoch FROM move_after) * 1000000)::int8, cache_mb, scope_id, db_oid FROM sift.tier_policies WHERE "
 
-static Oid	policies_relid;		/* sift.tier_policies, as last read */
+static uint32 policies_hash;	/* sift.tier_policies, as last read */
 
 /* The SQL of an extension that is not yet updated to 6.0 has no policy tables: no relation of it has a policy, and only the functions of 6.0 write one */
 static void
@@ -47,7 +47,7 @@ owner_execute(const SiftOwnerSql *q)
 		SIFT_INVARIANT(q->read_only, "sift: a policy write without sift.tier_policies");
 		return;
 	}
-	policies_relid = relid;
+	policies_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(relid));
 	sift_owner_sql(relid, q);
 	if (!q->read_only)
 		sift_f2_rel_invalidate(relid);
@@ -258,7 +258,7 @@ static const SiftCacheKind policies_kind = {"tier_policies", policies_oldest, po
 static void
 policies_invalidated(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unused(), uint32 hashvalue)
 {
-	if (hashvalue == 0 || hashvalue == GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(policies_relid)))
+	if (hashvalue == 0 || hashvalue == policies_hash)
 		policies_changes++;
 }
 
