@@ -7,7 +7,7 @@
 # triggers of the index that stays, a drop that times out waiting for a writer leaves a valid-looking tracked table (the index invalid, its triggers in place) that drops on the next try,
 # and no run leaves a trigger that no index depends on.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 9
+plan 13
 
 SECS=$(knob SIFT_DC_SECS 12 3)
 ROWS=$(knob SIFT_DC_ROWS 20000 4000)
@@ -75,4 +75,26 @@ check "... writes on the table still work" test "$?" -eq 0
 tap_tx_release writer
 sql n "DROP INDEX CONCURRENTLY h_y" >/dev/null 2>&1
 check "the next DROP INDEX CONCURRENTLY works: no index, no trigger" test "$(sql n "SELECT count(*) FROM pg_index WHERE indrelid = 'h'::regclass AND NOT indisprimary")|$(ntrig)|$(orphans)" == "0|0|0"
+
+# 4. Phase 1 commits the invalid index before Phase 2 can get past the writer.
+tap_tx_hold n writer "BEGIN; LOCK TABLE h IN ROW EXCLUSIVE MODE"
+out=$(sql n "SET lock_timeout = '300ms'" "CREATE INDEX CONCURRENTLY h_y ON h USING sift_col (id, g, v) WITH (track_changes = 'off')" 2>&1)  # timeout-ok: fail the concurrent build before the AM initializes the file
+tap_tx_release writer
+check "the concurrent build fails before writing its metapage" grep -q 'lock timeout' <<<"$out"
+check "the failed build leaves an invalid, unready, zero-byte index" \
+	test "$(sql n "SELECT NOT indisvalid AND NOT indisready AND pg_relation_size(indexrelid) = 0 FROM pg_index WHERE indexrelid = 'h_y'::regclass")" = t
+unset out
+enable_failed_tracking() {
+	sql n "ALTER INDEX h_y SET (track_changes = 'ctid')" && test "$(ntrig)" = 0
+}
+check "enabling tracking on the failed index succeeds without adding triggers" enable_failed_tracking
+sql n "CREATE TRIGGER sift_track_stray AFTER DELETE ON h FOR EACH ROW EXECUTE FUNCTION sift.col_track_old_rows()" \
+	"INSERT INTO pg_depend SELECT 'pg_class'::regclass, 'h_y'::regclass, 0, 'pg_trigger'::regclass, oid, 0, 'n'
+	 FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname = 'sift_track_stray'" >/dev/null || bail "stray trigger setup failed"
+drop_failed_index() {
+	sql n "ALTER INDEX IF EXISTS h_y SET (track_changes = 'off')" &&
+		test "$(ntrig)" = 0 &&
+		sql n "DROP INDEX CONCURRENTLY h_y"
+}
+check "disabling tracking on the failed index removes its stray trigger, then concurrent drop succeeds" drop_failed_index
 finish

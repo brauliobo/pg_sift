@@ -656,9 +656,9 @@ sift_col_track_rechain(Oid relid)
 
 /* The option is off: no trigger and no completeness */
 static void
-sift_col_track_remove(Relation heap, Relation index)
+sift_col_track_remove(Relation index)
 {
-	SiftTombLog *log = sift_col_log(index);
+	SiftTombLog *log = RelationGetNumberOfBlocks(index) != 0 ? sift_col_log(index) : NULL;
 
 	sift_col_hear_remove(index);
 	if (log != NULL && log->chan.flags != 0)
@@ -669,16 +669,15 @@ sift_col_track_remove(Relation heap, Relation index)
 void
 sift_col_f1_track_reconcile(Relation index)
 {
-	bool		present[2],
-				ok[2];
-	uint32		witness[2];
 	Relation	heap;
 	bool		done;
 
 	/* an ALTER INDEX of any other option must not hold the writers of the table out: lock it only to install or to drop */
-	heap = sift_col_open_heap_briefly(index, AccessShareLock, "read its track_changes triggers");
 	if (sift_col_track_on(index))
 	{
+		if (RelationGetNumberOfBlocks(index) == 0)
+			return;
+		heap = sift_col_open_heap_briefly(index, AccessShareLock, "read its track_changes triggers");
 		done = channel_as_asked(heap, index, sift_col_log(index));
 		table_close(heap, AccessShareLock);
 		if (done)
@@ -692,13 +691,10 @@ sift_col_f1_track_reconcile(Relation index)
 							 errhint("Before a huge UPDATE or DELETE: ALTER INDEX %s SET (track_changes = 'off'), then 'ctid' again.", sift_col_index_ref(index))));
 		return;
 	}
-	channel_read(heap, index, present, ok, witness);
-	done = !present[0] && !present[1];
-	table_close(heap, AccessShareLock);
-	if (done)
+	if (sift_col_hear_find(index, false) == NIL)
 		return;
 	heap = sift_col_open_heap_briefly(index, AccessExclusiveLock, "change its track_changes triggers");
-	sift_col_track_remove(heap, index);
+	sift_col_track_remove(index);
 	table_close(heap, NoLock);
 }
 

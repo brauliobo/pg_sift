@@ -5,6 +5,7 @@
 #include "col/f2/lookup/decl.h"
 #include "access/reloptions.h"
 #include "access/table.h"
+#include "storage/bufmgr.h"
 #include "col/am/int.h"
 #include "col/f1/am.h"
 #include "col/am/conn_route.h"
@@ -131,7 +132,11 @@ sift_col_track_ctid(Relation index)
 void
 sift_col_alter_check(Relation index, Datum before)
 {
-	if (sift_col_is_index(index))
+	if (!sift_col_is_index(index))
+		return;
+	if (RelationGetNumberOfBlocks(index) == 0)
+		sift_col_track_reconcile(index);
+	else
 		sift_col_ops(index)->alter_check(index, before);
 }
 

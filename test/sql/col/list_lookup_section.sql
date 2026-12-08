@@ -22,8 +22,12 @@ SET sift.test_create_format1 = on;
 CREATE INDEX t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = :'lookup');
 SET sift.test_create_format1 = off;
-CREATE INDEX t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
+CREATE INDEX CONCURRENTLY t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = :'lookup');
+SELECT NOT indisvalid AND NOT indisready AND pg_relation_size(indexrelid) = 0 AS empty_invalid
+FROM pg_index WHERE indexrelid = 't_missing'::regclass;
+ALTER INDEX IF EXISTS t_missing SET (track_changes = 'off');
+DROP INDEX CONCURRENTLY t_missing;
 
 CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
 CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');

@@ -802,10 +802,11 @@ sift_f2_track_reconcile(Relation index)
 	Relation	heap;
 	uint32		witness;
 	SiftColMetaPageData m;
+	bool		initialized = RelationGetNumberOfBlocks(index) != 0;
 
 	if (!sift_col_track_on(index))
 	{
-		if (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
+		if (initialized && (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED)))
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 		if (sift_col_hear_find(index, false) == NIL)
 			return;
@@ -814,6 +815,8 @@ sift_f2_track_reconcile(Relation index)
 		table_close(heap, NoLock);
 		return;
 	}
+	if (!initialized)
+		return;
 	heap = sift_col_open_heap_briefly(index, ShareRowExclusiveLock, "change its track_changes triggers");
 	sift_f2_track_install(heap, index, false);
 	m = sift_col_meta_read(index);
