@@ -24,6 +24,7 @@
 
 #define LOOKUP_CACHE_MAX 262144
 #define LOOKUP_CACHE_BYTES (DERIVED_DICT_BYTES + (UINT64CONST(2) << 20))
+#define LOOKUP_HEAP_CACHE_BYTES (DERIVED_DICT_BYTES + (UINT64CONST(4) << 20))
 
 typedef struct BtreeCand
 {
@@ -179,6 +180,26 @@ run_in_owner_ctx(SiftDerivedListCache *c, void (*fn)(void *), void *arg)
 }
 
 static bool
+lookup_qual_fits(const SiftDerivedListCache *c)
+{
+	TupleDesc	desc = c->slot->tts_tupleDescriptor;
+
+	foreach_ptr(Var, v, c->r.where_columns)
+	{
+		AttrNumber	att = v->varattno;
+		bool		null;
+		Datum		value;
+
+		if (TupleDescAttr(desc, att - 1)->attlen != -1)
+			continue;
+		value = slot_getattr(c->slot, att, &null);
+		if (!null && toast_raw_datum_size(value) > DERIVED_DICT_BYTES)
+			return false;
+	}
+	return true;
+}
+
+static bool
 lookup_qual_exec(SiftDerivedListCache *c)
 {
 	ExprContext *ec;
@@ -199,10 +220,10 @@ slot_col_matches(TupleTableSlot *slot, AttrNumber att, const char *p, uint32 len
 	text	   *t;
 	bool		eq;
 
-	if (null)
+	if (null || toast_raw_datum_size(v) - VARHDRSZ != len)
 		return false;
 	t = DatumGetTextPP(v);
-	eq = (uint32) VARSIZE_ANY_EXHDR(t) == len && (len == 0 || memcmp(VARDATA_ANY(t), p, len) == 0);
+	eq = len == 0 || memcmp(VARDATA_ANY(t), p, len) == 0;
 	if ((Pointer) t != DatumGetPointer(v))
 		pfree(t);
 	return eq;
@@ -252,19 +273,19 @@ sift_derived_lookup_cache_reset(SiftDerivedListCache *c)
 }
 
 static SiftDerivedLookupEntry *
-lookup_entry_alloc(SiftDerivedListCache *c, Size need)
+lookup_entry_alloc(SiftDerivedListCache *c, Size need, Size budget)
 {
 	lookup_table_hash *lookup = c->lookup;
 	SiftDerivedLookupEntry *e;
 
-	if (lookup->members >= LOOKUP_CACHE_MAX || !sift_derived_cache_room(c->lookup_cx, need, LOOKUP_CACHE_BYTES))
+	if (lookup->members >= LOOKUP_CACHE_MAX || !sift_derived_cache_room(c->lookup_cx, need, budget))
 		return NULL;
 	e = MemoryContextAlloc(c->lookup_cx, need);
 	if (lookup->members >= lookup->grow_threshold)
 	{
 		uint64		newsize = lookup->size * 2;
 
-		if (!sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize, LOOKUP_CACHE_BYTES))
+		if (!sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize, budget))
 		{
 			pfree(e);
 			return NULL;
@@ -275,9 +296,10 @@ lookup_entry_alloc(SiftDerivedListCache *c, Size need)
 }
 
 static SiftDerivedLookupEntry *
-cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const SiftDerivedLookupEntry *value, bool allow_reset)
+cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const SiftDerivedLookupEntry *value)
 {
 	uint64		need = MAXALIGN(sizeof(SiftDerivedLookupEntry));
+	Size		budget = c->btree ? LOOKUP_CACHE_BYTES : LOOKUP_HEAP_CACHE_BYTES;
 	Size		out_size[2] = {0};
 	SiftDerivedLookupEntry *e;
 	char	   *data;
@@ -295,13 +317,13 @@ cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const
 			need += MAXALIGN(out_size[i]);
 		}
 	}
-	if (need > LOOKUP_CACHE_BYTES)
+	if (need > budget)
 		return NULL;
-	e = lookup_entry_alloc(c, need);
-	if (!e && allow_reset && c->lookup->members > 0)
+	e = lookup_entry_alloc(c, need, budget);
+	if (!e && c->btree && c->lookup->members > 0)
 	{
 		sift_derived_lookup_cache_reset(c);
-		e = lookup_entry_alloc(c, need);
+		e = lookup_entry_alloc(c, need, budget);
 	}
 	if (!e)
 		return NULL;
@@ -324,7 +346,7 @@ cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const
 	}
 	lookup_table_insert(c->lookup, e, &found);
 	Assert(!found);
-	Assert(MemoryContextMemAllocated(c->lookup_cx, true) <= LOOKUP_CACHE_BYTES);
+	Assert(MemoryContextMemAllocated(c->lookup_cx, true) <= budget);
 	return e;
 }
 
@@ -365,14 +387,14 @@ scan_lookup_cb(void *raw)
 			key.len[i] = toast_raw_datum_size(vals[i]) - VARHDRSZ;
 			need += (Size) key.len[i] + 1;
 		}
-		if (need > DERIVED_DICT_BYTES)
+		if (need > DERIVED_DICT_BYTES || !lookup_qual_fits(c))
 		{
 			skip = true;
 			break;
 		}
 		if (!lookup_qual_exec(c))
 			continue;
-		if (!sift_derived_cache_room(c->lookup_cx, need, LOOKUP_CACHE_BYTES))
+		if (!sift_derived_cache_room(c->lookup_cx, need, LOOKUP_HEAP_CACHE_BYTES))
 		{
 			skip = true;
 			break;
@@ -388,7 +410,7 @@ scan_lookup_cb(void *raw)
 		else
 		{
 			lookup_add(c, &value);
-			skip = value.invalid || !cache_key_insert(c, &key, &value, false);
+			skip = value.invalid || !cache_key_insert(c, &key, &value);
 		}
 		for (int i = 0; i < nk; i++)
 			if ((Pointer) texts[i] != DatumGetPointer(vals[i]))
@@ -504,9 +526,18 @@ match_const_scankey(Relation idx, int col, AttrNumber att, Node *expr, List *qua
 }
 
 static int
-lookup_key_number(const SiftDerivedListCache *c, AttrNumber att)
+lookup_btree_key(const SiftDerivedListCache *c, Relation idx, int col)
 {
-	return att <= 0 ? -1 : att == c->r.lk_attr ? 0 : att == c->r.key[0] ? 1 : att == c->r.key[1] ? 2 : -1;
+	AttrNumber	att = idx->rd_index->indkey.values[col];
+	int			key = att <= 0 ? -1 : att == c->r.lk_attr ? 0 : att == c->r.key[0] ? 1 : att == c->r.key[1] ? 2 : -1;
+	Oid			op;
+
+	if (key < 0)
+		return -1;
+	op = get_opfamily_member(idx->rd_opfamily[col], TEXTOID, TEXTOID, BTEqualStrategyNumber);
+	if (!OidIsValid(op) || get_opcode(op) != F_TEXTEQ || !get_collation_isdeterministic(idx->rd_indcollation[col]))
+		return -1;
+	return key;
 }
 
 static bool
@@ -515,6 +546,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	int			nind = IndexRelationGetNumberOfKeyAttributes(idx);
 	int			nprefix = Min(nind, DERIVED_LOOKUP_MAX_KEYS);
 	int			last_key = -1;
+	int			keys[DERIVED_LOOKUP_MAX_KEYS];
 	unsigned	seen_mask = 0;
 	unsigned	want = c->r.key[1] ? 7U : 3U;
 	bool		partial = sift_derived_has_index_predicate(idx);
@@ -524,8 +556,9 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 
 	for (int i = 0; i < nprefix; i++)
 	{
-		int			k = lookup_key_number(c, idx->rd_index->indkey.values[i]);
+		int			k = lookup_btree_key(c, idx, i);
 
+		keys[i] = k;
 		if (k >= 0 && !(seen_mask & (1U << k)))
 		{
 			seen_mask |= 1U << k;
@@ -539,7 +572,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	{
 		AttrNumber	a = idx->rd_index->indkey.values[i];
 		Node	   *expr = NULL;
-		int			k = lookup_key_number(c, a);
+		int			k = keys[i];
 
 		if (a == 0)
 		{
@@ -561,19 +594,14 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 
 		if (k >= 0 && !(cand->mask & (1U << k)))
 		{
-			Oid			op = get_opfamily_member(idx->rd_opfamily[i], TEXTOID, TEXTOID, BTEqualStrategyNumber);
-
-			if (OidIsValid(op) && get_opcode(op) == F_TEXTEQ && get_collation_isdeterministic(idx->rd_indcollation[i]))
-			{
-				cand->mask |= 1U << k;
-				cand->dyn[cand->nprobe] = (int8) k;
-				ScanKeyEntryInitialize(&cand->sk[cand->nprobe], 0, i + 1, BTEqualStrategyNumber, TEXTOID,
-									   idx->rd_indcollation[i], F_TEXTEQ, (Datum) 0);
-				cand->nprobe++;
-				if (cand->mask == want)
-					break;
-				continue;
-			}
+			cand->mask |= 1U << k;
+			cand->dyn[cand->nprobe] = (int8) k;
+			ScanKeyEntryInitialize(&cand->sk[cand->nprobe], 0, i + 1, BTEqualStrategyNumber, TEXTOID,
+								   idx->rd_indcollation[i], F_TEXTEQ, (Datum) 0);
+			cand->nprobe++;
+			if (cand->mask == want)
+				break;
+			continue;
 		}
 		if (c->r.qual != NIL && match_const_scankey(idx, i, a, expr, c->r.qual,
 													&cand->sk[cand->nprobe],
@@ -698,6 +726,11 @@ probe_scan_cb(void *raw)
 	{
 		if (!probe_tuple_matches_keys(c, arg->key))
 			continue;
+		if (!lookup_qual_fits(c))
+		{
+			arg->e->invalid = true;
+			break;
+		}
 		if (lookup_qual_exec(c))
 		{
 			lookup_add(c, arg->e);
@@ -744,6 +777,6 @@ sift_derived_cache_probe(SiftDerivedListCache *c, const SiftDerivedLookupKey *ke
 	run_in_owner_ctx(c, probe_scan_cb, &arg);
 	if (scratch->invalid)
 		return scratch;
-	e = cache_key_insert(c, key, scratch, true);
+	e = cache_key_insert(c, key, scratch);
 	return e ? e : scratch;
 }

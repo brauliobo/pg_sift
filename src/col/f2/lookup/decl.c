@@ -647,8 +647,12 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 	}
 	if (ddl)
 		r->qual = owner_predicate(index, r->heap[1], d->where, &r->where_columns);
-	else if (!sift_list_lookup_predicate(index, r->heap[1], d->where, &r->qual))
-		return false;
+	else
+	{
+		if (!sift_list_lookup_predicate(index, r->heap[1], d->where, &r->qual))
+			return false;
+		r->where_columns = pull_var_clause((Node *) r->qual, 0);
+	}
 	r->where = d->where;
 	first = RelationGetRelid(r->heap[0]) > RelationGetRelid(r->heap[1]);
 

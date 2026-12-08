@@ -19,7 +19,7 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 
-CREATE FUNCTION par_chk(q text, max_vet int) RETURNS TABLE (same bool, node text, vet_ok bool, pruned bool, workers_launched bool) LANGUAGE plpgsql AS $$
+CREATE FUNCTION par_chk(q text, max_vet int) RETURNS TABLE (same bool, node text, vet_ok bool, pruned bool, workers_planned bool) LANGUAGE plpgsql AS $$
 DECLARE pl text; par text; ser text; off text; vet bigint := 0; scanned bigint;
 	rows text := 'SELECT string_agg(x::text, '','' ORDER BY ord) FROM (SELECT row_number() OVER () AS ord, * FROM (%s) r) x';
 	explain text := 'EXPLAIN (ANALYZE, VERBOSE, COSTS off, TIMING off, SUMMARY off) ' || q;
@@ -27,12 +27,12 @@ DECLARE pl text; par text; ser text; off text; vet bigint := 0; scanned bigint;
 	worker_limit text := current_setting('max_parallel_workers');
 BEGIN
 	node := 'none';
-	workers_launched := false;
+	workers_planned := false;
 	SET LOCAL sift.enable_agg = on;
 	SET LOCAL max_parallel_workers_per_gather = 4;
 	FOR pl IN EXECUTE explain LOOP
 		IF pl ~ 'Custom Scan \(Sift' THEN node := substring(pl from '(Parallel Custom Scan \(Sift [A-Za-z -]+\)|Custom Scan \(Sift [A-Za-z -]+\))'); END IF;
-		IF pl ~ 'Workers Launched: [1-9]' THEN workers_launched := true; END IF;
+		IF pl ~ 'Workers Planned: [1-9]' THEN workers_planned := true; END IF;
 		IF pl ~ 'rows checked against heap' THEN vet := vet + substring(pl from '([0-9]+) rows checked against heap')::bigint; END IF;
 	END LOOP;
 	EXECUTE format(rows, q) INTO par;

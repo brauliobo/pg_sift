@@ -185,10 +185,12 @@ CREATE INDEX t_rules_unrelated_idx ON t_rules (id, (pg_temp.index_probe_ok(1))) 
 CREATE INDEX t_rules_unusable_expr_idx ON t_rules ((pg_temp.index_probe_ok(3)), cat);
 CREATE INDEX t_rules_unusable_partial_idx ON t_rules (cat) WHERE pg_temp.index_probe_ok(4);
 CREATE INDEX t_rules_dup_key_idx ON t_rules (cat, (pg_temp.index_probe_ok(1)), cat);
+CREATE COLLATION pg_temp.lookup_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE INDEX t_rules_nondet_key_idx ON t_rules (cat, (pg_temp.index_probe_ok(1)), sub COLLATE pg_temp.lookup_ci);
 SET lookup_scale.reject_index_probe = 'on';
 SET max_parallel_maintenance_workers = 2;
 REINDEX INDEX t_facts_col;
-DROP INDEX t_rules_unrelated_idx, t_rules_unusable_expr_idx, t_rules_unusable_partial_idx, t_rules_dup_key_idx;
+DROP INDEX t_rules_unrelated_idx, t_rules_unusable_expr_idx, t_rules_unusable_partial_idx, t_rules_dup_key_idx, t_rules_nondet_key_idx;
 SET lookup_scale.reject_index_probe = 'off';
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
@@ -254,7 +256,7 @@ SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_numscans('wide_entities_pkey'::regclass) AS entity_scans_before \gset
 CREATE INDEX wide_facts_col ON wide_facts USING sift_col (id, entity_id, doc)
   WITH (key_order = 'entity_id, id', paths = 'doc.items[]{raw astext, score float8}',
-        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where raw ~ ''^k''');
+        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where raw ~ ''^k'' AND mapped_cat ~ ''^a''');
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_numscans('wide_entities_pkey'::regclass) - :entity_scans_before BETWEEN 2 AND 3 AS wide_entity_reused,
@@ -281,7 +283,17 @@ SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_output_toast AS oversized_indexed_output_toast_unread,
        count(*) = 0 AS compressed_indexed_output_skipped FROM pg_temp.derived('wide_facts_col');
 
-UPDATE wide_rules SET mapped_cat = 'short';
+UPDATE wide_rules SET mapped_cat = 'a';
+INSERT INTO wide_rules VALUES (2, repeat('e', 64 * 1024 * 1024), 'k', 'a', 'short');
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_residual_toast \gset
+REINDEX INDEX wide_facts_col;
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_residual_toast AS oversized_residual_toast_unread,
+       sum(facts) FILTER (WHERE cat = 'a') = 4 AS matching_indexed_output_preserved FROM pg_temp.derived('wide_facts_col');
+DELETE FROM wide_rules WHERE id = 2;
 UPDATE wide_entities SET kind = repeat('e', 64 * 1024 * 1024) WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS oversized_indexed_entity_skipped FROM pg_temp.derived('wide_facts_col');
@@ -298,18 +310,27 @@ UPDATE wide_rules SET mapped_cat = repeat('a', 17 * 1024 * 1024);
 SELECT sum(facts) = 4 AS wide_heap_output_preserved FROM pg_temp.derived('wide_facts_col', true)
 WHERE octet_length(cat) = 17 * 1024 * 1024 AND sub = 'short';
 UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024 - 4);
+UPDATE wide_entities SET kind = repeat('e', 3 * 1024 * 1024) WHERE id = 2;
+UPDATE wide_rules SET kind = repeat('e', 3 * 1024 * 1024) WHERE id = 1;
 REINDEX INDEX wide_facts_col;
-SELECT sum(facts) = 4 AS limit_heap_output_preserved FROM pg_temp.derived('wide_facts_col', true)
+SELECT sum(facts) = 4 AS limit_heap_output_with_wide_key_preserved FROM pg_temp.derived('wide_facts_col', true)
 WHERE octet_length(cat) = 32 * 1024 * 1024 - 4 AND sub = 'short';
-INSERT INTO wide_rules SELECT g, 'small', 'k' || g, 'short', 'short' FROM generate_series(2, 15001) g;
+INSERT INTO wide_rules SELECT g, 'small', 'k' || g, 'a', 'short' FROM generate_series(2, 15001) g;
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS heap_cache_overhead_counted FROM pg_temp.derived('wide_facts_col');
 DELETE FROM wide_rules WHERE id > 1;
-UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024);
+UPDATE wide_entities SET kind = 'small' WHERE id = 2;
+UPDATE wide_rules SET kind = 'small', mapped_cat = repeat('a', 32 * 1024 * 1024);
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_heap_output_toast \gset
 REINDEX INDEX wide_facts_col;
-SELECT count(*) = 0 AS oversized_heap_output_skipped FROM pg_temp.derived('wide_facts_col');
-UPDATE wide_rules SET mapped_cat = 'short';
-INSERT INTO wide_rules VALUES (2, 'small', repeat('k', 128 * 1024 * 1024), 'short', 'short');
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_heap_output_toast AS oversized_heap_output_toast_unread,
+       count(*) = 0 AS oversized_heap_output_skipped FROM pg_temp.derived('wide_facts_col');
+UPDATE wide_rules SET mapped_cat = 'a';
+INSERT INTO wide_rules VALUES (2, 'small', repeat('k', 128 * 1024 * 1024), 'a', 'short');
 SELECT pg_column_size(raw) < 2 * 1024 * 1024 AS oversized_heap_key_compressed FROM wide_rules WHERE id = 2;
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
@@ -320,10 +341,10 @@ SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_key_toast AS oversized_heap_key_toast_unread,
        count(*) = 0 AS oversized_heap_key_skipped FROM pg_temp.derived('wide_facts_col');
 DELETE FROM wide_rules WHERE id = 2;
-INSERT INTO wide_rules SELECT 2, kind, 'kmissing', 'wide entity', 'short' FROM wide_entities WHERE id = 1;
+INSERT INTO wide_rules SELECT 2, kind, 'kmissing', 'a wide entity', 'short' FROM wide_entities WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT sum(facts) = 20 AS wide_heap_entity_preserved FROM pg_temp.derived('wide_facts_col', true)
-WHERE cat = 'wide entity';
+WHERE cat = 'a wide entity';
 DELETE FROM wide_rules WHERE id = 2;
 UPDATE wide_entities SET kind = repeat('e', 64 * 1024 * 1024) WHERE id = 1;
 REINDEX INDEX wide_facts_col;
