@@ -121,13 +121,15 @@ str_intern(SiftDerivedListCache *c, const char *p, uint32 len, MemoryContext fal
 const SiftDerivedStr *
 sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget)
 {
+	uint32		len = toast_raw_datum_size(value) - VARHDRSZ;
 	text	   *t;
 	const SiftDerivedStr *s;
 
-	if (budget && toast_raw_datum_size(value) > budget)
+	if ((Size) len + sizeof(uint32) > DERIVED_DICT_BYTES ||
+		(!fallback_cx && sift_derived_str_size(len) > STR_POOL_BYTES))
 		return NULL;
 	t = DatumGetTextPP(value);
-	s = str_intern(c, VARDATA_ANY(t), (uint32) VARSIZE_ANY_EXHDR(t), fallback_cx, budget);
+	s = str_intern(c, VARDATA_ANY(t), len, fallback_cx, budget);
 	if ((Pointer) t != DatumGetPointer(value))
 		pfree(t);
 	return s;
@@ -427,7 +429,7 @@ entity_probe_one(SiftDerivedListCache *c, int64 key)
 			attr = sift_derived_str_intern_datum(c, attr_val, c->entity_wide_cx, 0);
 	}
 	MemoryContextSwitchTo(old);
-	if (attr == ENTITY_ATTR_NULL || GetMemoryChunkContext((void *) attr) != c->entity_wide_cx)
+	if (attr && (attr == ENTITY_ATTR_NULL || GetMemoryChunkContext((void *) attr) != c->entity_wide_cx))
 		entity_cache_put(c, key, attr);
 	return attr;
 }
@@ -478,14 +480,8 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 			continue;
 		miss[nmiss++] = key;
 	}
-	if (nmiss == 0)
+	if (nmiss < 2)
 	{
-		MemoryContextSwitchTo(old);
-		return;
-	}
-	if (nmiss == 1)
-	{
-		(void) sift_derived_cache_entity(c, miss[0]);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -495,7 +491,6 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 			miss[m++] = miss[i];
 	if (m == 1)
 	{
-		(void) sift_derived_cache_entity(c, miss[0]);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -550,22 +545,26 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 	MemoryContextSwitchTo(old);
 }
 
-const SiftDerivedStr *
-sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk)
+bool
+sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk, const SiftDerivedStr **out)
 {
 	const SiftDerivedStr *attr;
 
 	if (c->last_fk_valid && c->last_fk == fk)
-		return c->last_attr == ENTITY_ATTR_NULL ? NULL : c->last_attr;
-	if (c->entity_idx)
-		MemoryContextReset(c->entity_wide_cx);
-	attr = entity_cache_find(c, fk);
-	if (attr == NULL)
-		attr = entity_probe_one(c, fk);
-	c->last_fk = fk;
-	c->last_attr = attr;
-	c->last_fk_valid = true;
-	return attr == ENTITY_ATTR_NULL ? NULL : attr;
+		attr = c->last_attr;
+	else
+	{
+		if (c->entity_idx)
+			MemoryContextReset(c->entity_wide_cx);
+		attr = entity_cache_find(c, fk);
+		if (attr == NULL)
+			attr = entity_probe_one(c, fk);
+		c->last_fk = fk;
+		c->last_attr = attr;
+		c->last_fk_valid = true;
+	}
+	*out = attr == ENTITY_ATTR_NULL ? NULL : attr;
+	return attr != NULL;
 }
 
 static SiftConnWhy

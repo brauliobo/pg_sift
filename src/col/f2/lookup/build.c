@@ -264,8 +264,10 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 	{
 		uint8		tag = flag && flag->tag ? flag->tag[row] : 0;
 		bool		bypass = flag && sift_key_row_present(flag->isnull && flag->isnull[row], tag);
-		const SiftDerivedStr *attr = bypass || (fk->isnull && fk->isnull[row])
-			? NULL : sift_derived_cache_entity(c, fk->i[row]);
+		const SiftDerivedStr *attr = NULL;
+
+		if (!bypass && !(fk->isnull && fk->isnull[row]) && !sift_derived_cache_entity(c, fk->i[row], &attr))
+			return false;
 
 		for (uint32 e = list->eoff[row] - base; e < list->eoff[row + 1] - base; e++)
 		{
@@ -282,7 +284,7 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 				(void) element_str(&cols[c->r.raw[i]], dicts[c->r.raw[i]], e, &key.p[i + 1], &key.len[i + 1]);
 			if (key.p[0] && key.p[1] && (!c->r.key[1] || key.p[2]))
 				entry = sift_derived_cache_probe(c, &key, &scratch);
-			if (entry && entry->duplicate)
+			if (entry && entry->invalid)
 				return false;
 			if (!bypass && entry && entry != &scratch)
 			{

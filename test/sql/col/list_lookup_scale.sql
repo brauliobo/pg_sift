@@ -184,10 +184,11 @@ CREATE INDEX t_rules_expr_idx
 CREATE INDEX t_rules_unrelated_idx ON t_rules (id, (pg_temp.index_probe_ok(1))) WHERE pg_temp.index_probe_ok(2);
 CREATE INDEX t_rules_unusable_expr_idx ON t_rules ((pg_temp.index_probe_ok(3)), cat);
 CREATE INDEX t_rules_unusable_partial_idx ON t_rules (cat) WHERE pg_temp.index_probe_ok(4);
+CREATE INDEX t_rules_dup_key_idx ON t_rules (cat, (pg_temp.index_probe_ok(1)), cat);
 SET lookup_scale.reject_index_probe = 'on';
 SET max_parallel_maintenance_workers = 2;
 REINDEX INDEX t_facts_col;
-DROP INDEX t_rules_unrelated_idx, t_rules_unusable_expr_idx, t_rules_unusable_partial_idx;
+DROP INDEX t_rules_unrelated_idx, t_rules_unusable_expr_idx, t_rules_unusable_partial_idx, t_rules_dup_key_idx;
 SET lookup_scale.reject_index_probe = 'off';
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
@@ -241,9 +242,9 @@ CREATE TABLE wide_entities (id int PRIMARY KEY, kind text);
 CREATE TABLE wide_rules (id int PRIMARY KEY, kind text, raw text, mapped_cat text, mapped_sub text);
 CREATE TABLE wide_facts (id int PRIMARY KEY, entity_id int, doc jsonb);
 INSERT INTO wide_entities VALUES (1, repeat('e', 17 * 1024 * 1024)), (2, 'small');
-INSERT INTO wide_rules VALUES (1, 'small', 'x', repeat('a', 17 * 1024 * 1024), repeat('b', 17 * 1024 * 1024));
-INSERT INTO wide_facts SELECT g, 1, '{"items":[{"raw":"missing","score":5}]}' FROM generate_series(1, 20) g;
-INSERT INTO wide_facts SELECT 20 + g, 2, '{"items":[{"raw":"x","score":5}]}' FROM generate_series(1, 4) g;
+INSERT INTO wide_rules VALUES (1, 'small', 'k', repeat('a', 17 * 1024 * 1024), repeat('b', 17 * 1024 * 1024));
+INSERT INTO wide_facts SELECT g, 1, '{"items":[{"raw":"kmissing","score":5}]}' FROM generate_series(1, 20) g;
+INSERT INTO wide_facts SELECT 20 + g, 2, '{"items":[{"raw":"k","score":5}]}' FROM generate_series(1, 4) g;
 CREATE INDEX wide_entities_journal ON wide_entities USING sift_col (id) WITH (track_changes = 'id');
 CREATE INDEX wide_rules_journal ON wide_rules USING sift_col (id) WITH (track_changes = 'id');
 CREATE INDEX wide_rule_probe ON wide_rules (raw);
@@ -253,7 +254,7 @@ SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_numscans('wide_entities_pkey'::regclass) AS entity_scans_before \gset
 CREATE INDEX wide_facts_col ON wide_facts USING sift_col (id, entity_id, doc)
   WITH (key_order = 'entity_id, id', paths = 'doc.items[]{raw astext, score float8}',
-        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub)');
+        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where raw ~ ''^k''');
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
 SELECT pg_stat_get_numscans('wide_entities_pkey'::regclass) - :entity_scans_before BETWEEN 2 AND 3 AS wide_entity_reused,
@@ -261,39 +262,70 @@ SELECT pg_stat_get_numscans('wide_entities_pkey'::regclass) - :entity_scans_befo
 SELECT sum(facts) = 4 AS wide_outputs_preserved FROM pg_temp.derived('wide_facts_col', true)
 WHERE octet_length(cat) = 17 * 1024 * 1024 AND octet_length(sub) = 17 * 1024 * 1024;
 
+UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024 - 4), mapped_sub = 'short';
+REINDEX INDEX wide_facts_col;
+SELECT sum(facts) = 4 AS limit_indexed_output_preserved FROM pg_temp.derived('wide_facts_col', true)
+WHERE octet_length(cat) = 32 * 1024 * 1024 - 4 AND sub = 'short';
+UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024);
+REINDEX INDEX wide_facts_col;
+SELECT count(*) = 0 AS oversized_indexed_output_skipped FROM pg_temp.derived('wide_facts_col');
+UPDATE wide_rules SET mapped_cat = repeat('a', 64 * 1024 * 1024);
+SELECT pg_column_size(mapped_cat) < 1024 * 1024 AS oversized_indexed_output_compressed FROM wide_rules;
+SELECT reltoastrelid AS rules_toast FROM pg_class WHERE oid = 'wide_rules'::regclass \gset
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_output_toast \gset
+REINDEX INDEX wide_facts_col;
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_output_toast AS oversized_indexed_output_toast_unread,
+       count(*) = 0 AS compressed_indexed_output_skipped FROM pg_temp.derived('wide_facts_col');
+
+UPDATE wide_rules SET mapped_cat = 'short';
+UPDATE wide_entities SET kind = repeat('e', 64 * 1024 * 1024) WHERE id = 1;
+REINDEX INDEX wide_facts_col;
+SELECT count(*) = 0 AS oversized_indexed_entity_skipped FROM pg_temp.derived('wide_facts_col');
+UPDATE wide_entities SET kind = repeat('e', 17 * 1024 * 1024) WHERE id = 1;
+
 -- The fallback can keep a wide entity and a wide output within their respective budgets.
 SELECT pg_get_indexdef('wide_facts_col'::regclass) AS wide_build \gset
 DROP INDEX wide_facts_col;
 ALTER TABLE wide_entities DROP CONSTRAINT wide_entities_pkey;
 CREATE UNIQUE INDEX wide_entities_unique ON wide_entities USING sift_col (id);
 DROP INDEX wide_rule_probe;
-UPDATE wide_rules SET mapped_sub = 'short';
+UPDATE wide_rules SET mapped_cat = repeat('a', 17 * 1024 * 1024);
 :wide_build;
 SELECT sum(facts) = 4 AS wide_heap_output_preserved FROM pg_temp.derived('wide_facts_col', true)
 WHERE octet_length(cat) = 17 * 1024 * 1024 AND sub = 'short';
-UPDATE wide_rules SET mapped_cat = repeat('a', 31 * 1024 * 1024);
+UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024 - 4);
 REINDEX INDEX wide_facts_col;
-SELECT sum(facts) = 4 AS near_limit_heap_output_preserved FROM pg_temp.derived('wide_facts_col', true)
-WHERE octet_length(cat) = 31 * 1024 * 1024 AND sub = 'short';
-INSERT INTO wide_rules SELECT g, 'small', g::text, 'short', 'short' FROM generate_series(2, 15001) g;
+SELECT sum(facts) = 4 AS limit_heap_output_preserved FROM pg_temp.derived('wide_facts_col', true)
+WHERE octet_length(cat) = 32 * 1024 * 1024 - 4 AND sub = 'short';
+INSERT INTO wide_rules SELECT g, 'small', 'k' || g, 'short', 'short' FROM generate_series(2, 15001) g;
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS heap_cache_overhead_counted FROM pg_temp.derived('wide_facts_col');
 DELETE FROM wide_rules WHERE id > 1;
-UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024 + 1);
+UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024);
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS oversized_heap_output_skipped FROM pg_temp.derived('wide_facts_col');
 UPDATE wide_rules SET mapped_cat = 'short';
 INSERT INTO wide_rules VALUES (2, 'small', repeat('k', 128 * 1024 * 1024), 'short', 'short');
 SELECT pg_column_size(raw) < 2 * 1024 * 1024 AS oversized_heap_key_compressed FROM wide_rules WHERE id = 2;
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_key_toast \gset
 REINDEX INDEX wide_facts_col;
-SELECT count(*) = 0 AS oversized_heap_key_skipped FROM pg_temp.derived('wide_facts_col');
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_key_toast AS oversized_heap_key_toast_unread,
+       count(*) = 0 AS oversized_heap_key_skipped FROM pg_temp.derived('wide_facts_col');
 DELETE FROM wide_rules WHERE id = 2;
-INSERT INTO wide_rules SELECT 2, kind, 'missing', 'wide entity', 'short' FROM wide_entities WHERE id = 1;
+INSERT INTO wide_rules SELECT 2, kind, 'kmissing', 'wide entity', 'short' FROM wide_entities WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT sum(facts) = 20 AS wide_heap_entity_preserved FROM pg_temp.derived('wide_facts_col', true)
 WHERE cat = 'wide entity';
 DELETE FROM wide_rules WHERE id = 2;
-UPDATE wide_entities SET kind = repeat('e', 32 * 1024 * 1024 + 1) WHERE id = 1;
+UPDATE wide_entities SET kind = repeat('e', 64 * 1024 * 1024) WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS oversized_heap_entity_skipped FROM pg_temp.derived('wide_facts_col');
 DROP TABLE wide_facts, wide_rules, wide_entities;
