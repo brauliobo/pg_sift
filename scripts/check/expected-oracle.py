@@ -102,6 +102,7 @@ def selftest():
         (' pushed | same |  result  \n--------+------+----------\n t      |      | (0,2000)+\n        |      | (1,2000)\n(1 row)\n', 1),
         (' q   | same | got\n-----+------+-----\n a  +| t    | 1\n b   |      | \n(1 row)\n', 0),                       # a wrapped cell of a column not the last
         (' q   | same | got\n-----+------+-----\n a  +| f    | 1\n b   |      | \n(1 row)\n', 1),
+        ('  q   | same \n------+------\n a+   | t\n b    | \n(2 rows)\n', 1),       # a value that ends with + is no wrap
     ]
     bad = 0
     for n, (text, want) in enumerate(cases):

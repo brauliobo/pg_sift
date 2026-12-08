@@ -114,7 +114,7 @@ tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
 tap-shell-table/rowlock_uniq_conc
 tap-shell-compat/2x_fixture tap-shell-compat/30_fixture tap-shell-compat/31_column tap-shell-compat/matrix
-tap-shell-compat/old_lib_refusal tap-shell-compat/patch_chain
+tap-shell-compat/old_lib_refusal-* tap-shell-compat/patch_chain
 
 # the shell tests that set the format by themselves (they run the same on both runs)
 tap-shell-maint/bgw_database_lifecycle tap-shell-core/ext_lifecycle
@@ -173,7 +173,7 @@ tap-shell-agg/par_cancel_and_manifest_err
 
 # Format 2.0 core SHM/lease tests (Batch 12A).
 installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
-tap-shell-core/shm_multitenant_registry_f20
+tap-shell-core/shm_multitenant_registry_f20 tap-shell-core/shm_tid_dyn_overflow
 
 # Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
 installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread

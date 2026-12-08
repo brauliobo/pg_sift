@@ -198,7 +198,6 @@ src/table/f2/col_delta/foreign.c	runs_push	flog->cap
 src/table/f2/col_delta/overlay.c	collect_slot	c->cap
 src/table/f2/fetch.c	snap_key_set	k->cap
 src/table/f2/fetch.c	snap_key_set	k->xids
-src/table/f2/lock/lock.c	collect_overflow	r->cap
 src/table/f2/scan.c	page_cb	pg->cap
 src/table/f2/vacuum.c	grow_tids	vc->cap
 src/table/f2/vm/vm.c	partial_add	p->cap

@@ -7,6 +7,7 @@ src/agg/order/latest.c	row_bound	guarded	the result of get_opname is assigned an
 src/agg/plan/key_push.c	join_equality	guarded	the type is the type of a column of a relation of the statement being planned, which the parser resolved; lookup_type_cache never returns NULL (a type that does not exist is its own error) and its eq_opr is compared with the operator of the clause
 src/agg/refuse.c	tables_have_source	guarded	the OID is the relid of an RTE of the statement being planned or executed: the parser locked the relation, so it cannot be dropped before the statement ends
 src/bm25/facet/facet.c	sift_facet_counts	guarded	the heap is the heap of the facet index, which open_index checked (sift_rel_must_exist) and holds open
+src/bm25/facet/f2_facet.c	find_f2_store	guarded	the index OID comes from RelationGetIndexList of a heap the caller holds open with a lock; DROP INDEX waits for the lock on the heap
 src/bm25/funcs.c	keyed_indexes	guarded	the OID is the relid of an RTE of the statement being planned or executed: the parser locked the relation, so it cannot be dropped before the statement ends
 src/bm25/funcs.c	match_selectivity	guarded	the index OID is a member of the relation's index list in the planner (the relation is locked by the parser)
 src/col/am/conn_route.c	major_of	guarded	the OID is the parent index of a connection of an index being built or altered, found by serving_index in the relation list of its parent table, which this statement holds open with a lock: DROP INDEX waits for that lock; index_open raises for a missing one

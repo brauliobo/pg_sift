@@ -35,6 +35,7 @@ TESTING_REGRESS += table/f2/esc_stripe_cap
 TESTING_REGRESS += table/f2/fast_fetch
 TESTING_REGRESS += table/f2/fetch_dv
 TESTING_REGRESS += table/f2/generated_alter_part_col_delta
+TESTING_REGRESS += table/f2/htap_parity
 TESTING_REGRESS += table/f2/index_fetch_l0_slabs
 TESTING_REGRESS += table/f2/join_parts
 TESTING_REGRESS += table/f2/key_order_check

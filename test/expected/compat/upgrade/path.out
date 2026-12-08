@@ -20,9 +20,9 @@ FROM pg_class c, LATERAL sift.index_format(c.oid) f
 WHERE c.relname IN ('up_text', 'up_keyword', 'up_col', 'up_tbl') ORDER BY c.relname;
   relname   | major | minor | long_words | reads 
 ------------+-------+-------+------------+-------
- up_col     |     2 | f     |            | t
+ up_col     |     2 | t     |            | t
  up_keyword |     1 | t     | t          | 
- up_tbl     |     2 | f     |            | t
+ up_tbl     |     2 | t     |            | t
  up_text    |     1 | t     | t          | 
 (4 rows)
 

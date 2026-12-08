@@ -23,7 +23,7 @@ tap-shell-col/unit_floor	880
 installcheck-batch1	840
 tap-shell-col/build/exact_memory	830
 tap-shell-col/cut_lock_wait	830
-tap-shell-compat/old_lib_refusal	830
+tap-shell-compat/old_lib_refusal-1	560
 installcheck-batch5	790
 difftest-fuzz-having	770
 installcheck-batch20	760
@@ -87,6 +87,7 @@ hardened	220
 installcheck-batch16	220
 tap-shell-col/build/slices	220
 tap-shell-col/wbuf/crash	220
+tap-shell-compat/old_lib_refusal-3	220
 tap-shell-maint/memory	210
 installcheck-table/writepath	190
 tap-shell-col/auto_merge/slices	190
@@ -103,3 +104,5 @@ tap-table/hot_update	170
 tap-shell-table/load_workers	170
 tap-shell-bm25/store/concurrency	160
 tap-shell-table/options_cluster	160
+tap-shell-compat/old_lib_refusal-2	160
+tap-shell-compat/old_lib_refusal-4	150

@@ -2,6 +2,7 @@
 -- read path gives rows that differ from the heap's, with no error, so nothing is recorded; sift.check and heapallindexed report the blob, and REINDEX gives the rows of the heap
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
+SET sift.format_version = '2.0';
 SET sift.on_corruption = quarantine;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE t (id int PRIMARY KEY, v int, g int, s text, body text);
