@@ -348,7 +348,7 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, Multi
 			sift_rowlock_keep(rows, si, e->updater_fxid);
 		if (idle(e) && e->nholders < nholders)
 		{
-			SiftRowLockEntry *dst = e;
+			SiftRowLockEntry *dst = in_table(si, e) ? e : NULL;
 
 			if (!in_table(si, e))
 			{

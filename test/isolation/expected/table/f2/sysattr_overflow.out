@@ -69,3 +69,23 @@ t
 (1 row)
 
 step s2_commit: COMMIT;
+
+starting permutation: s2_lock20k s1_lock_ovf s2_stage20 s1_rollback s3_ins_dup s2_commit
+step s2_lock20k: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id <= 20000 FOR UPDATE) s;
+count
+-----
+20000
+(1 row)
+
+step s1_lock_ovf: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id BETWEEN 20001 AND 22500 FOR UPDATE) s;
+count
+-----
+ 2500
+(1 row)
+
+step s2_stage20: INSERT INTO ovf_t SELECT g, g FROM generate_series(30001, 30020) g;
+step s1_rollback: ROLLBACK;
+step s3_ins_dup: INSERT INTO ovf_t VALUES (30001, 1); <waiting ...>
+step s2_commit: COMMIT;
+step s3_ins_dup: <... completed>
+ERROR:  duplicate key value violates unique constraint "ovf_t_pkey"

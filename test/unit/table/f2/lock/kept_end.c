@@ -99,6 +99,11 @@ TransactionIdPrecedes(TransactionId id1, TransactionId id2)
 	return (int32) (id1 - id2) < 0;
 }
 
+void
+sift_hold_drop_ended(SiftRowLockEntry *e, SiftXidAsk *a)
+{
+}
+
 bool
 IsTransactionState(void)
 {
@@ -229,6 +234,50 @@ test_last_locker_stripe(void)
 	SIFT_CHECKF(e != NULL && in_table(si, e) && rows->hdr[si].overflow == InvalidDsaPointer, "full LAST_LOCKER stripe reuses 1 slot without chunk");
 	SIFT_CHECKF(find_id(si, 10001) == NULL && find_id(si, 10002) != NULL,
 				"slot_for_write evicts oldest LAST_LOCKER and keeps remaining 63");
+
+	/* 5. Removing an overflow entry (rollback or full-active-primary commit) must never corrupt a chunk sibling swapped into *e */
+	si = 10;
+	for (uint64 i = 1; i <= SIFT_ROWLOCK_BUCKETS; i++)
+	{
+		k = kof(20000 + i);
+		e = sift_rowlock_add(rows, si, &k);
+		e->nholders = 1;
+		e->holders[0] = (SiftRowLockHolder) {910, 1};
+	}
+	SIFT_CHECK(sift_rowlock_spare_take(rows));
+	{
+		SiftRowLockEntry *e_rb = sift_rowlock_add(rows, si, &(SiftRowLockKey[]){kof(29001)}[0]);
+		SiftRowLockEntry *e_cm = sift_rowlock_add(rows, si, &(SiftRowLockKey[]){kof(29002)}[0]);
+		SiftRowLockEntry *sib_staged = sift_rowlock_add(rows, si, &(SiftRowLockKey[]){kof(29003)}[0]);
+		SiftRowLockEntry *sib_prep = sift_rowlock_add(rows, si, &(SiftRowLockKey[]){kof(29004)}[0]);
+		SiftTouched t_rb = {.key = kof(29001),.xid = 911};
+		SiftTouched t_cm = {.key = kof(29002),.xid = 912};
+
+		e_rb->nholders = 1;
+		e_rb->holders[0] = (SiftRowLockHolder) {911, 1};
+		e_cm->nholders = 1;
+		e_cm->holders[0] = (SiftRowLockHolder) {912, 1};
+		sib_staged->flags = SIFT_ROWLOCK_STAGED_INSERT;
+		sib_staged->updater_fxid = FullTransactionIdFromU64(913);
+		sib_prep->flags = SIFT_ROWLOCK_PREPARE_HELD;
+		sib_prep->nholders = 1;
+		sib_prep->holders[0] = (SiftRowLockHolder) {914, 1};
+
+		settle_locked(&t_rb, si, false, false, &ov);
+		settle_locked(&t_cm, si, true, false, &ov);
+		e = find_id(si, 29003);
+		SIFT_CHECKF(e != NULL && e->flags == SIFT_ROWLOCK_STAGED_INSERT && XidFromFullTransactionId(e->updater_fxid) == 913,
+					"chunk sibling STAGED_INSERT stays intact after overflow settle_locked");
+		e = find_id(si, 29004);
+		SIFT_CHECKF(e != NULL && e->flags == SIFT_ROWLOCK_PREPARE_HELD && e->nholders == 1 && e->holders[0].xid == 914,
+					"chunk sibling PREPARE_HELD stays intact after overflow settle_locked");
+		SIFT_CHECK(find_id(si, 29001) == NULL && find_id(si, 29002) == NULL);
+		find_id(si, 29003)->flags = 0;
+		e = find_id(si, 29004);
+		e->flags = 0;
+		e->nholders = 0;
+		sift_rowlock_sweep(rows, si, reclaimable, &o);
+	}
 	sift_rowlock_chunks_release();
 }
 
