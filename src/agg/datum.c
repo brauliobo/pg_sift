@@ -618,12 +618,18 @@ sift_agg_genkeys_vec_hash(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
 	return hash;
 }
 
+Datum
+sift_agg_genkeys_datum(const SiftAggGenKeys *g, int k, int64 code)
+{
+	return sift_genkey_datum(g->gen[k], (uint32) code);
+}
+
 void
 sift_agg_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isnull, uint32 want)
 {
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL && ((want >> i) & 1) && !isnull[i])
-			values[i] = sift_genkey_datum(g->gen[i], (uint32) DatumGetInt64(values[i]));
+			values[i] = sift_agg_genkeys_datum(g, i, DatumGetInt64(values[i]));
 }
 
 /* the bytes interning row r of the generic keys takes: the native bytes and the datum built from them */

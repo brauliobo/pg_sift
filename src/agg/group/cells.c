@@ -69,6 +69,7 @@ static void
 cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, const AggAcc *acc, bool filters)
 {
 	const int	naggs = g->spec->naggs;
+	const uint32 disjoint = g->dist_count_pieces;
 	const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	const uint16 row_cap = group_batch_chunk_cap(g);
 	uint16		saved[SIFT_VEC_LEN];
@@ -82,7 +83,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 			uint16		taken;
 			const uint64 *take;
 
-			if (sift_agg_kind_distinct(a->kind))
+			if (sift_agg_kind_distinct(a->kind) && (j >= 32 || !((disjoint >> j) & 1)))
 				continue;
 			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < n; k++)
@@ -117,7 +118,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 			uint16		taken;
 			const uint64 *take;
 
-			if (sift_agg_kind_distinct(a->kind))
+			if (sift_agg_kind_distinct(a->kind) && (j >= 32 || !((disjoint >> j) & 1)))
 				continue;
 			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < chunk; k++)
@@ -150,6 +151,7 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 		group_filter_use(g, bs, argvec);
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
+	g->codes_in_flight = g->gkeys != NULL;
 	if (g->fold >= 0 && !g->fold_off)
 	{
 		only = g->fold;
@@ -166,6 +168,7 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 				group_set_needs_check(g, &g->set[s], ht_bytes, was_near, chunk_cap))
 				group_spill_if_over(g);
 		}
+	g->codes_in_flight = false;
 	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
@@ -216,6 +219,7 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 		g->frows = NULL;
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
+	g->codes_in_flight = g->gkeys != NULL;
 	for (int s = 0; s < g->nsets; s++)
 	{
 		AggSet	   *set = &g->set[s];
@@ -264,6 +268,7 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 				group_spill_if_over(g);
 		}
 	}
+	g->codes_in_flight = false;
 	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }

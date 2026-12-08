@@ -298,22 +298,26 @@ read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 
 }
 
 static void
-stream_serial(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+stream_serial(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, const uint64 (*keep)[SIFT_VEC_WORDS])
 {
 	StreamFold *f = arg;
 	const StreamPlan *p = f->plan;
 	const SiftAggSpec *spec = p->base->state->spec;
 	const int id = p->base->id;
 	const int64 max_rows = sift_limit(float_sum_rows, SIFT_AGG_FSUM_MAX_ROWS);
-	uint64 keep[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
+	uint64 eval[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
 	uint32 strings = 0, jsonb = 0, r;
 	SiftBatchIter it;
 
 	if (f->rejected)
 		return;
-	for (int j = 0; j < spec->naggs; j++)
-		if (p->filter[j].npred > 0)
-			sift_clause_eval(&p->filter[j], args + sift_agg_spec_fvec(spec), bs->n_raw, bs->mask, keep[j]);
+	if (keep == NULL)
+	{
+		for (int j = 0; j < spec->naggs; j++)
+			if (p->filter[j].npred > 0)
+				sift_clause_eval(&p->filter[j], args + sift_agg_spec_fvec(spec), bs->n_raw, bs->mask, eval[j]);
+		keep = eval;
+	}
 	for (int k = 0; k < spec->nkeys; k++)
 		if (sift_agg_class(spec->key[k].typid) == SAGG_C_TEXT)
 			strings |= UINT32_C(1) << k;
@@ -385,9 +389,10 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 	StreamFold *f = arg;
 
 	if (!f->rejected && f->par != NULL &&
-		sift_two_stream_par_batch(f->par, bs, keys, args, stream_serial, finish_fact, stream_par_emit, f, &f->rejected))
+		sift_two_stream_par_batch(f->par, bs, keys, args))
 		return;
-	stream_serial(f, bs, keys, args);
+	sift_two_stream_par_flush(f->par);
+	stream_serial(f, bs, keys, args, NULL);
 }
 
 static void
@@ -403,7 +408,7 @@ stream_lookup_codes(UnRun *u)
 
 static bool
 stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs, TwoHash *spine, TupleTableSlot *probe,
-			const List *spine_keys, MemoryContext cx)
+			const List *spine_keys, bool complete, MemoryContext cx)
 {
 	SiftAggState *st = plan->base->state;
 	const SiftAggScanSrc *src = st->sources;
@@ -439,16 +444,25 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	u->ps.router = src->router;
 	sift_f2_unnest_xtest_open(u);
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
-	int batches = 0;
-	while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
+	/* Each ID belongs to one visible fact. Unfused arms and routed scans can revisit it. */
+	f.par = sift_two_stream_par_new(plan, f.budget, stream_serial, finish_fact, stream_par_emit, &f, &f.rejected,
+										spine == NULL ? fold : NULL, inputs, complete && src->router == NULL);
+	PG_TRY();
 	{
-		CHECK_FOR_INTERRUPTS();
-		if (++batches == 2)
-			f.par = sift_two_stream_par_new(plan, f.budget);
-		sift_f2_unnest_batch(u, b);
+		while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			sift_f2_unnest_batch(u, b);
+		}
+		sift_two_stream_par_flush(f.par);
 		if (f.have_fact && !f.rejected)
 			finish_fact(&f);
 	}
+	PG_FINALLY();
+	{
+		sift_two_stream_par_close(f.par);
+	}
+	PG_END_TRY();
 	sift_two_fold_set_stream_parallel_batches(fold, sift_two_stream_par_batches(f.par));
 	sift_f2_unnest_pull_end(u);
 	sift_f2_unnest_close(u);
@@ -545,7 +559,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 			if (hash == NULL || !sift_two_hash_spilled(hash))
 			{
 				fold = sift_two_fold_new(spec, inputs, fold_cx, plan_cx, desc);
-				if (stream_scan(plan, fold, in, hash, probe, dim == NIL ? NIL : lsecond(dim), plan_cx))
+				if (stream_scan(plan, fold, in, hash, probe, dim == NIL ? NIL : lsecond(dim), plan->narms == n, plan_cx))
 				{
 					close_stars(plan, opened);
 					opened = 0;

@@ -413,7 +413,7 @@ group_rows_cheaper(const SiftAggGroup *g)
 		slots = !group_is_text_mm(&g->spec->agg[j]);
 		row_order |= group_acc_op(&g->spec->agg[j]) == AGGA_SUM_F64_ROW;
 	}
-	return slots && rows_only(g->spec, row_order) && group_can_freeze(g);
+	return slots && !g->merge_cells && rows_only(g->spec, row_order) && group_can_freeze(g);
 }
 
 /* The groups of the compact tables move to the group tables first: the lock is the groups a table holds, and a frozen state has no compact table to fill or spill */

@@ -458,7 +458,8 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	if (c->fid >= FirstNormalObjectId)
 		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, cur_query) &&
 			((ext = agg_ext_call_raises(c->fid, c->args, c->type, c->inputcollid, c->inlinable, quals, rtable, queries, w->ignore_bc_trunc)) >= 0 ? ext != 0 : user_call_raises(c, w));
-	if (!c->inlinable && (c->fid == F_JSON_BUILD_OBJECT_ANY || c->fid == F_JSONB_BUILD_OBJECT_ANY))
+	if (!c->inlinable && (c->fid == F_JSON_BUILD_OBJECT_ANY || c->fid == F_JSONB_BUILD_OBJECT_ANY ||
+						  c->fid == F_JSON_BUILD_ARRAY_ANY || c->fid == F_JSONB_BUILD_ARRAY_ANY))
 		return true;
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);

@@ -281,6 +281,61 @@ build_object_raises(List *args, bool is_jsonb)
 	return false;
 }
 
+static bool
+jsonb_array_input_raises(Node *n)
+{
+	const Oid type = exprType(n);
+
+	if (type != JSONBOID)
+		return !agg_json_value_type_safe(type, true);
+	if (IsA(n, Const))
+	{
+		const Const *c = (const Const *) n;
+
+		if (c->constisnull)
+			return false;
+		Jsonb *j = DatumGetJsonbP(c->constvalue);
+		const bool raises = !JB_ROOT_IS_SCALAR(j);
+
+		if ((Pointer) j != DatumGetPointer(c->constvalue))
+			pfree(j);
+		return raises;
+	}
+	if (IsA(n, CaseExpr))
+	{
+		const CaseExpr *c = (const CaseExpr *) n;
+
+		foreach_node(CaseWhen, w, c->args)
+			if (jsonb_array_input_raises((Node *) w->result))
+				return true;
+		return jsonb_array_input_raises((Node *) c->defresult);
+	}
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+
+		if (f->funcid == F_JSONB_BUILD_OBJECT_ || f->funcid == F_JSONB_BUILD_ARRAY_)
+			return false;
+		if (!f->funcvariadic && (f->funcid == F_JSONB_BUILD_OBJECT_ANY || f->funcid == F_JSONB_BUILD_ARRAY_ANY))
+		{
+			foreach_ptr(Node, a, f->args)
+				if (jsonb_array_input_raises(a))
+					return true;
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool
+build_array_raises(List *args, bool is_jsonb)
+{
+	foreach_ptr(Node, a, args)
+		if (is_jsonb ? jsonb_array_input_raises(a) : !agg_json_value_type_safe(exprType(a), false))
+			return true;
+	return false;
+}
+
 /* extract(field FROM date)::int for NULL-on-infinity fields or finite-proven date operands cannot overflow int4 */
 static bool
 safe_extract_date_int4(List *args, Node *quals, List *rtable)
@@ -411,6 +466,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
 		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args, strcmp(name, "jsonb_build_object") == 0)) ||
+		((strcmp(name, "jsonb_build_array") == 0 || strcmp(name, "json_build_array") == 0) && build_array_raises(args, strcmp(name, "jsonb_build_array") == 0)) ||
 		((strcmp(name, "timestamp_trunc") == 0 || strcmp(name, "timestamptz_trunc") == 0 || strcmp(name, "timestamptz_trunc_zone") == 0 ||
 		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false, quals, rtable, queries, ignore_bc_trunc)) ||
 		((strcmp(name, "timestamp_part") == 0 || strcmp(name, "timestamptz_part") == 0 || strcmp(name, "interval_part") == 0 ||

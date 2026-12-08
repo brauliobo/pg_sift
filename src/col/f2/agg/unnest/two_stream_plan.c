@@ -879,10 +879,10 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 			for (int k = 0; k < yd->nkeys; k++)
 				live_lookup |= yd->fsrc[k] == SAGG_SRC_ELEM;
 	}
-	if (!live_lookup)
-		return false;
+	if (!live_lookup) return false;
 	foreach_ptr(Node, q, x->jexpr)
-		if (!agg_node_alone(q) || (!sift_agg_cells_pgexpr_ok(q) && !bounded_date_key(arm, q, &ap)))
+		if ((!sift_agg_cells_pgexpr_ok(q) || (contain_subplans(q) && !same_expr(arm, q, q))) &&
+			!(agg_node_alone(q) && bounded_date_key(arm, q, &ap)))
 			return false;
 	return true;
 }

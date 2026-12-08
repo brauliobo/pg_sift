@@ -28,6 +28,19 @@ typedef struct TwoDirectInput TwoDirectInput;
 
 extern TwoDirectInput *sift_two_fold_direct_inputs(List *inputs, int natts);
 extern void sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *values, const bool *nulls, TupleTableSlot *spine);
+extern int sift_two_fold_direct_attno(const TwoDirectInput *inputs, int input, bool key);
+extern bool sift_two_fold_direct_value(const TwoDirectInput *inputs, int input, const Datum *values, const bool *nulls, Datum *out);
+typedef struct TwoPartialKey
+{
+	SiftStrView text;
+	Datum datum;
+	bool isnull;
+} TwoPartialKey;
+
+typedef void (*TwoPartialRow) (void *arg, uint16 row, TwoPartialKey *keys, Datum *distinct);
+extern void sift_two_fold_partials(TwoFold *f, uint32 disjoint);
+extern void sift_two_fold_merge(TwoFold *f, const SiftAggSpec *spec, const AggAcc *acc, uint16 n, int distinct,
+							   uint64 cells, TwoPartialRow read, void *arg);
 extern TwoFold *sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
                                ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash, int *streamed);
 extern bool sift_two_fold_arm_projection_raises(PlanState *arm);

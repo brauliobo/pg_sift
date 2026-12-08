@@ -17,6 +17,7 @@
 
 #include "agg/datum.h"
 #include "agg/exec/int.h"
+#include "agg/group/int.h"
 #include "agg/safety.h"
 #include "agg/two/fold.h"
 #include "agg/two/hash.h"
@@ -255,7 +256,7 @@ direct_compare(const TwoDirectTest *t, const Datum *values, const bool *nulls)
 		return !isnull;
 	if (isnull)
 		return false;
-	const int cmp = float8_cmp_internal(DatumGetFloat8(values[k]), t->cutoff);
+	const int cmp = sift_f8_cmp(DatumGetFloat8(values[k]), t->cutoff);
 
 	switch (t->op)
 	{
@@ -290,7 +291,7 @@ sift_two_fold_direct_inputs(List *inputs, int natts)
 		if (IsA(n, CaseExpr))
 		{
 			n = direct_case(in, (const CaseExpr *) n, natts);
-			if (n == NULL || !IsA(n, Var) || ((const Var *) n)->varno == OUTER_VAR)
+			if (n == NULL || (!IsA(n, Const) && (!IsA(n, Var) || ((const Var *) n)->varno == OUTER_VAR)))
 				return NULL;
 		}
 		if (IsA(n, FuncExpr))
@@ -327,6 +328,48 @@ sift_two_fold_direct_inputs(List *inputs, int natts)
 	return out;
 }
 
+int
+sift_two_fold_direct_attno(const TwoDirectInput *inputs, int input, bool key)
+{
+	const TwoDirectInput *in = &inputs[input];
+
+	if (OidIsValid(in->cast) || (in->var != NULL && (in->var->varno == OUTER_VAR || in->otherwise != NULL)) ||
+		(key && (in->ntests != 0 || in->var == NULL)))
+		return -1;
+	return in->var == NULL ? 0 : in->var->varattno;
+}
+
+bool
+sift_two_fold_direct_value(const TwoDirectInput *inputs, int input, const Datum *values, const bool *nulls, Datum *out)
+{
+	const TwoDirectInput *in = &inputs[input];
+
+	if (in->var != NULL)
+	{
+		const int k = in->var->varattno - 1;
+
+		if (nulls[k] || !direct_keeps(in, values, nulls))
+			return false;
+		*out = values[k];
+		return true;
+	}
+	if (in->otherwise->constisnull || !direct_keeps(in, values, nulls))
+		return false;
+	*out = in->otherwise->constvalue;
+	return true;
+}
+
+static void
+input_vec(TwoFold *f, int i, uint16 n)
+{
+	TwoIn *in = &f->in[i];
+	const bool datum = in->type == SVEC_DATUM;
+
+	f->vec[i] = (SiftVec) {.data = in->data,.valid = in->all_valid ? NULL : in->valid,.len = n,.all_valid = in->all_valid,
+		.dense = true,.type = in->type,.typid = datum ? in->typid : InvalidOid,.typlen = datum ? in->typlen : 0,
+		.typbyval = datum && in->typbyval};
+}
+
 static void
 flush(TwoFold *f)
 {
@@ -344,21 +387,15 @@ flush(TwoFold *f)
 	bs->all_active = true;
 	bs->has_sel = false;
 	for (int i = 0; i < f->ninputs; i++)
-	{
-		TwoIn	   *in = &f->in[i];
-		const bool	datum = in->type == SVEC_DATUM;
-
-		f->vec[i] = (SiftVec) {.data = in->data,.valid = in->all_valid ? NULL : in->valid,.len = n,.all_valid = in->all_valid,.dense = true,.type = in->type,
-		.typid = datum ? in->typid : InvalidOid,.typlen = datum ? in->typlen : 0,.typbyval = datum && in->typbyval};
-	}
+		input_vec(f, i, n);
 	sift_agg_group_update(f->group, bs, f->keyvec, f->argvec);
 	f->n = 0;
 	MemoryContextReset(f->bcx);
 	ResetExprContext(f->econtext);
 }
 
-static void
-put_input(TwoIn *in, uint16 row, Datum d, bool isnull)
+static bool
+input_valid(TwoIn *in, uint16 row, bool isnull)
 {
 	if (row == 0)
 	{
@@ -367,9 +404,29 @@ put_input(TwoIn *in, uint16 row, Datum d, bool isnull)
 	}
 	in->all_valid &= !isnull;
 	if (isnull)
-		return;
+		return false;
 	in->valid[row >> 6] |= UINT64CONST(1) << (row & 63);
-	put(in, row, d);
+	return true;
+}
+
+static void
+put_input(TwoIn *in, uint16 row, Datum d, bool isnull)
+{
+	if (input_valid(in, row, isnull))
+		put(in, row, d);
+}
+
+static void
+put_partial_key(TwoIn *in, uint16 row, const TwoPartialKey *key)
+{
+	if (!input_valid(in, row, key->isnull))
+		return;
+	if (in->type == SVEC_STRVIEW)
+		((SiftStrView *) in->data)[row] = key->text;
+	else if (in->type == SVEC_DATUM)
+		((Datum *) in->data)[row] = key->datum;
+	else
+		put(in, row, key->datum);
 }
 
 static void
@@ -379,6 +436,49 @@ advance(TwoFold *f, MemoryContext old)
 	f->cells++;
 	if (++f->n == SIFT_VEC_LEN)
 		flush(f);
+}
+
+void
+sift_two_fold_partials(TwoFold *f, uint32 disjoint)
+{
+	Assert(f->cells == 0 && f->group->spec->nsets == 0 && f->group->spec->nkeys > 0);
+	f->group->merge_cells = true;
+	f->group->dist_count_pieces = disjoint;
+}
+
+void
+sift_two_fold_merge(TwoFold *f, const SiftAggSpec *spec, const AggAcc *acc, uint16 n, int distinct,
+					uint64 cells, TwoPartialRow read, void *arg)
+{
+	if (n == 0)
+		return;
+	flush(f);
+	const int di = distinct < 0 ? -1 : spec->agg[distinct].arg.attno - 1;
+	MemoryContext old = MemoryContextSwitchTo(f->bcx);
+
+	for (uint16 r = 0; r < n; r++)
+	{
+		TwoPartialKey keys[SIFT_AGG_MAX_KEYS];
+		Datum value;
+
+		read(arg, r, keys, &value);
+		for (int k = 0; k < spec->nkeys; k++)
+			put_partial_key(&f->in[spec->key[k].attno - 1], r, &keys[k]);
+		if (di >= 0)
+			put_input(&f->in[di], r, value, false);
+	}
+	for (int k = 0; k < spec->nkeys; k++)
+		input_vec(f, spec->key[k].attno - 1, n);
+	if (di >= 0)
+	{
+		input_vec(f, di, n);
+		sift_agg_group_merge_dist(f->group, distinct, f->keyvec, &f->vec[di], n);
+	}
+	else
+		sift_agg_group_merge_cells(f->group, f->keyvec, acc, n);
+	f->cells += cells;
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(f->bcx);
 }
 
 void
@@ -402,7 +502,7 @@ sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *valu
 		}
 		if (!isnull && OidIsValid(in->cast))
 			d = DirectFunctionCall1(in->cast == F_DATE_TIMESTAMP ? timestamp_date : timestamptz_date, d);
-		if (isnull && in->otherwise != NULL)
+		if (isnull && in->otherwise != NULL && (v != NULL || direct_keeps(in, values, nulls)))
 		{
 			d = in->otherwise->constvalue;
 			isnull = in->otherwise->constisnull;

@@ -145,6 +145,7 @@ struct SiftAggGroup
 	const SiftAggSpec *spec;
 	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (agg/datum.h) */
 	bool		codes_in_flight;	/* a batch whose keys are codes of gkeys is being folded: a spill in its middle keeps the values the codes stand for */
+	bool		merge_cells;		/* the input includes partial states, so spill states instead of raw rows */
 	MemoryContext cx;
 	int			nsets;
 	AggSet	   *set;
@@ -160,6 +161,7 @@ struct SiftAggGroup
 	uint64	   *dvalued;		/* bit k: the slot k is a DISTINCT sum or average, whose values the set hands to the group's state */
 	uint32		dvalued_words;
 	bool		dist_only;		/* the one aggregate is a COUNT(DISTINCT) of integers: a group has no state until the set of pairs is finished, and the set is where its existence is kept (slot ndist) */
+	uint32		dist_count_pieces;	/* exact counts from disjoint inputs sharing the group with distinct values */
 	bool		dist_done;		/* the sets of pairs are finished and have handed their counts to the groups */
 	int		   *dslot;			/* the slot of each aggregate in a distinct set (-1 for the others) */
 	int			nfused;			/* fused COUNT(DISTINCT) groups sharing a target column */
@@ -474,7 +476,7 @@ group_dist_valued(const SiftAggGroup *g, uint32 slot)
 static inline bool
 group_dist_tiers(const SiftAggGroup *g)
 {
-	return g->dist_put == NULL && !g->dist_done;
+	return g->dist_put == NULL && !g->dist_done && g->dist_count_pieces == 0;
 }
 
 /* the distinct path of a set of keys folds the NaN rows of the aggregate itself (agg/group/dist_tiered.c: a tiered state keeps them in its tag, a fused one in aux), so no other fold may */
