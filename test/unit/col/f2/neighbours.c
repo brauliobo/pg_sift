@@ -2,6 +2,8 @@
  * test/unit/col/f2/neighbours.c - the merge of small neighbours (col/f2/compact/neighbours.c) under a writer: a writer that puts rows in a partition between the look at the pair and the
  * locks of the merge (it holds them while it commits) leaves the pair alone, and the VACUUM that runs the merge goes on, not stopped by the error of a merge of a partition that holds rows.
  */
+#define SIFT_S49_STANDALONE 1
+
 #include "postgres.h"
 
 #include "col/f2/compact/neighbours.c"
@@ -13,6 +15,17 @@
 
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
+
+bool
+sift_maint_step_spent(uint64 budget)
+{
+	return false;
+}
+
+void
+sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
+{
+}
 
 enum { NPARTS = 3 };
 

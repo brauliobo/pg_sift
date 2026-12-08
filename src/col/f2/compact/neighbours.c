@@ -9,6 +9,7 @@
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
 #include "core/horizon.h"
+#include "core/maint/sched.h"
 
 static bool
 partition_idle(const SiftPartitionEntry *e)
@@ -21,7 +22,23 @@ partition_idle(const SiftPartitionEntry *e)
 static bool
 can_join(const SiftPartitionEntry *a, const SiftPartitionEntry *b)
 {
-	return partition_idle(a) && partition_idle(b) && a->total_bytes + b->total_bytes < SIFT_PARTITION_MERGE_BYTES;
+	return partition_idle(a) && partition_idle(b) && a->total_bytes + b->total_bytes < SIFT_PARTITION_MERGE_BYTES &&
+		memcmp(a->key_hi, b->key_lo, SIFT_BOUND_BYTES) == 0;
+}
+
+static int
+first_pair(const SiftManifestRead *mr)
+{
+	for (int i = 0; i + 1 < mr->n; i++)
+		if (can_join(&mr->entries[i], &mr->entries[i + 1]))
+			return i;
+	return -1;
+}
+
+bool
+sift_compact_neighbours_due(const SiftManifestRead *mr)
+{
+	return first_pair(mr) >= 0;
 }
 
 bool
@@ -63,13 +80,15 @@ merge_pairs(Relation rel, SiftManifestRead *mr, int i)
 
 	for (int k = i; k < mr->n; k++)
 		next[k] = k + 1 < mr->n ? k + 1 : -1;
-	while (next[i] >= 0)
+	while (next[i] >= 0 && !sift_maint_step_spent(sift_f2_step_budget()))
 	{
 		SiftPartitionEntry *a = &mr->entries[i],
 				   *b = &mr->entries[next[i]];
 		bool		join;
 
 		CHECK_FOR_INTERRUPTS();
+		sift_maint_stage(SIFT_PHASE_MERGE_NEIGHBOURS, i, mr->n);
+		sift_maint_stage(SIFT_PHASE_MERGE_NEIGHBOURS, i, mr->n);
 		if (!can_join(a, b))
 		{
 			i = next[i];
@@ -110,11 +129,9 @@ sift_compact_merge_neighbours(Relation rel)
 	PG_TRY();
 	{
 		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-		int			first = 0;
+		int			first = first_pair(&mr);
 
-		while (first + 1 < mr.n && !can_join(&mr.entries[first], &mr.entries[first + 1]))
-			first++;
-		if (first + 1 < mr.n && ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
+		if (first >= 0 && ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
 		{
 			merged = merge_pairs(rel, &mr, first);
 			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);

@@ -18,6 +18,7 @@
 #include "core/f2/fsm/release_guard.h"
 #include "core/horizon.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "utils/memutils.h"
@@ -417,11 +418,14 @@ pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 	SiftLivePackedSet live = {0};
 	bool		live_valid = false;
 
-	for (int b = 0, at = 0; b < nbins; at += bins[b++].n)
+	uint64		budget = sift_f2_step_budget();
+
+	for (int b = 0, at = 0; b < nbins && !sift_maint_step_spent(budget); at += bins[b++].n)
 		if (bins[b].n >= SIFT_PACKED_MIN_BATCH && source_pages(cands + at, bins[b].n) >= 2)
 		{
 			MemoryContext old;
 
+			sift_maint_stage(SIFT_PHASE_PACK_TAILS, b, nbins);
 			old = MemoryContextSwitchTo(tmp);
 			packed += pack_bin(rel, cands + at, bins[b].n, &live, &live_valid, live_cx);
 			MemoryContextSwitchTo(old);

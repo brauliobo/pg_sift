@@ -109,13 +109,13 @@ extern void sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, Si
 extern void sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid);
 
 /* Writes rb (the rows of the slab, in any order) as a sorted L0 part and commits it with the release of the pages of the chain, under the lock of the partition the caller holds; no part when rb is empty */
-extern void sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, SiftRowBuf *rb, const BlockNumber *pages, int npages);
+extern bool sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, SiftRowBuf *rb, const BlockNumber *pages, int npages, const uint64 *started);
 
 /* Flushes a cold chain under the caller's partition lock, without routing any writers to shared shards. */
-extern void sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head);
+extern bool sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head, const uint64 *started);
 
-/* The rows of rb (in any order) as a sorted L0 part, written and not committed; false, with no part, when rb is empty */
-extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d);
+/* An invalid header denotes an empty slab on success. False means the write was deferred. */
+extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const uint64 *started);
 
 /* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);

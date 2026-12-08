@@ -212,11 +212,11 @@ sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartit
 		{
 			SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-			for (int i = 0; i < mr.n; i++)
+			for (int i = 0; i < mr.n && !sift_maint_step_spent(sift_f2_step_budget()); i++)
 				seal_partition(rel, &mr.entries[i], &hc);
 			pfree(mr.entries);
 		}
-		else if (sift_manifest_find_entry(rel, target->part_id, target->key_lo, &fresh))
+		else if (!sift_maint_step_spent(sift_f2_step_budget()) && sift_manifest_find_entry(rel, target->part_id, target->key_lo, &fresh))
 			seal_partition(rel, &fresh, &hc);
 	}
 	PG_FINALLY();
@@ -231,8 +231,9 @@ static void
 settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	const uint64 budget = sift_f2_step_budget();
 
-	for (int i = 0; i < mr.n; i++)
+	for (int i = 0; i < mr.n && !sift_maint_step_spent(budget); i++)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
 
@@ -241,12 +242,25 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 		sift_vacuum_delay_point();
 		if (l0_head != InvalidBlockNumber && sift_l0_href_flush_due(rel, l0_head, horizon))
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
-		if (sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
+		if (!sift_maint_step_spent(budget) && sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
-		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
+		if (!sift_maint_step_spent(budget))
+			(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
 		sift_f2_pace_pay();
 	}
 	pfree(mr.entries);
+}
+
+uint64
+sift_f2_vac_output_budget(void)
+{
+	return sift_maint_step_active() ? sift_f2_step_budget() / 2 - BLCKSZ : UINT64_MAX;
+}
+
+bool
+sift_f2_vac_can_rewrite(uint64 output, int nparts)
+{
+	return sift_maint_step_can_write_est(sift_f2_step_budget(), 2 * (output + BLCKSZ), nparts == 1);
 }
 
 /* Small chains can be settled as patches. A base rewrite has the same size test as absorbing an overlapping L2 run, with a ceiling on retained patch pages. */
@@ -259,17 +273,28 @@ fold_index_deltas(const SiftPartitionEntry *e, uint16 npages)
 }
 
 static SiftCompactGroup *
-plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, SiftCompactCut cut, bool fold_short, bool all, bool keep_dead, SiftCompactMode mode, int *ngroups, bool *settle_deltas)
+plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, SiftCompactCut cut, bool fold_short, bool all, bool keep_dead, SiftCompactMode mode, uint64 budget, int *ngroups, bool *settle_deltas)
 {
 	uint64	   *folds;
 	SiftCompactChain chain;
 	SiftCompactGroup *groups;
+	const uint64 output_budget = sift_f2_vac_output_budget();
+	const uint64 mem_budget = sift_maint_worker_budget_bytes(4, 1);
 
 	*settle_deltas = false;
 	if (all)
-		return sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, ngroups);
+		return sift_compact_plan_all_cut(parts, np, mem_budget, &cut, ngroups);
 	folds = palloc(Max(np, 1) * sizeof(uint64));
 	chain = (SiftCompactChain) {.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && sift_f2_l0_crowded(rel),.keep_dead = keep_dead,.mode = mode};
+	if (sift_worker_paced() || AmAutoVacuumWorkerProcess())
+	{
+		double		dead_share = e->total_rows > 0 ? (double) e->total_dead / e->total_rows : 0;
+		TimestampTz built = sift_maint_last_run(RelationGetRelid(rel), SIFT_MK_BUILD);
+
+		chain.defer_l2_tiered = e->total_bytes >= 4 * 1024 * 1024 &&
+			(dead_share < 0.10 || e->total_bytes * dead_share < 4 * 1024 * 1024 ||
+			 GetCurrentTimestamp() - built < 60 * USECS_PER_SEC);
+	}
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
@@ -281,7 +306,7 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
 	chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
-	groups = sift_compact_plan_chained_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &chain, ngroups);
+	groups = sift_compact_plan_chained_cut(parts, np, Min(Min(mem_budget, budget), output_budget), &cut, &chain, ngroups);
 	sift_compact_ranges_end(chain.ranges);
 	pfree(folds);
 	return groups;
@@ -295,7 +320,7 @@ planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		settle_deltas;
-	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, false, false, keep_dead, mode, &ngroups, &settle_deltas);
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, false, false, keep_dead, mode, UINT64_MAX, &ngroups, &settle_deltas);
 
 	for (int k = 0; k < ngroups; k++)
 		pfree(groups[k].gens);
@@ -477,7 +502,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	bool		settle_deltas;
 	const SiftCompactMode mode = paced != NULL ? (paced->kind == SIFT_MK_COMPACT_L2 ? SIFT_COMPACT_BACKGROUND : SIFT_COMPACT_LIGHT) :
 		AmAutoVacuumWorkerProcess() ? SIFT_COMPACT_AUTOVACUUM : SIFT_COMPACT_FOREGROUND;
-	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, mode == SIFT_COMPACT_FOREGROUND, all, keep_dead, mode, &ngroups, &settle_deltas);
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, mode == SIFT_COMPACT_FOREGROUND, all, keep_dead, mode, budget, &ngroups, &settle_deltas);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
 	const bool	scoped = sift_f2_scoped(rel);
@@ -495,9 +520,11 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				r = SIFT_MSTEP_DEFERRED;
 			continue;
 		}
-		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
+		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())) ||
+			!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))
 			return SIFT_MSTEP_MORE;
 		sift_vacuum_delay_point();
+		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
 		ok = sift_f2_vac_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
 		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
@@ -599,31 +626,34 @@ relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_
 SiftTailShrinkResult
 sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut)
 {
-	(void) sift_fsm_tail_shrink(rel, false);
-	if (sift_standby_conflicts && sift_maint_standby_streams())
-		return (SiftTailShrinkResult) {0};
+	sift_maint_stage(SIFT_PHASE_TRUNCATE, 0, 2);
+	SiftTailShrinkResult shrink = sift_fsm_tail_shrink(rel, false);
+
+	if (shrink.standby_skipped)
+		return shrink;
+	sift_maint_stage(SIFT_PHASE_RELOCATE, 0, 0);
 	relocate_tail(rel, horizon, hot_cut, false);
+	sift_maint_stage(SIFT_PHASE_TRUNCATE, 1, 2);
 	return sift_fsm_tail_shrink(rel, false);
 }
 
 /* Requests what the rewriting of the index needs; false when the queue is not there (nothing is left half asked: the caller does it) */
 static bool
-hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut)
+hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, bool backpressure)
 {
-	if (!sift_async_maintenance || !AmAutoVacuumWorkerProcess())
+	if (!AmAutoVacuumWorkerProcess() || !sift_maint_here_available())
 		return false;
 	for (int i = 0; i < mr->n; i++)
 	{
 		const SiftPartitionEntry *e = &mr->entries[i];
-		int			ngroups = planned_groups(rel, &f->spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM);
+		int			ngroups = planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM);
 
 		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
 		if ((ngroups > 0 || sift_f2_vac_has_high_cd(rel, e)) && !sift_f2_vac_request_compact(rel, e, true))
 			return false;
 	}
-	return sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0) && (!sift_f2_scoped(rel) || sift_f2_scope_request_refresh(rel)) &&
-		sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	return sift_f2_maint_queue_rewrites(rel, mr, backpressure);
 }
 
 /* The tail of the file a VACUUM in parallel mode owed to the end of its transaction: the scope refresh, relocation and cuts it could not run (core/maint/vacuum.h) */
@@ -685,11 +715,11 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		return stats;
 	if (!sift_worker_paced())
 		VacuumUpdateCosts();
-	if (AmAutoVacuumWorkerProcess())
-		sift_f2_pace_begin();
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	prev_ring = sift_maint_ring;
 	sift_maint_ring_open();
+	const bool budget_owner = AmAutoVacuumWorkerProcess() && sift_maint_step_begin();
+
 	PG_TRY();
 	{
 		bool sweep_completed = false;
@@ -721,9 +751,9 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_f2_trace_phase(&tr, "seal");
 			sift_f2_vac_seal_parts(rel, horizon, NULL);
 			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
-				(void) sift_f2_track_seal_step(rel, false, true, 0);
+				(void) sift_f2_track_seal_step(rel, false, !AmAutoVacuumWorkerProcess(), 0);
 			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon, false);
-			here = full || !hand_off(rel, f, &mr, horizon, cut);
+			here = full || !hand_off(rel, &f->spec, &mr, horizon, cut, backpressure);
 			sift_horizon_vacuum_read_end(rel);
 			vac_read = false;
 			if (here)
@@ -757,7 +787,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				sift_u64set_free(&finished);
 				SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_COMPACTED);
 				sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
-				within = written < budget && compacted;
+				within = written < budget && compacted && !sift_maint_step_spent(sift_f2_step_budget());
 				sweep_completed = within && !backpressure;
 				if (within && !backpressure)
 					(void) sift_compact_merge_neighbours(rel);
@@ -774,15 +804,18 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 					else
 					{
 						sift_f2_trace_phase(&tr, "scope");
-						scopes_refreshed = sift_f2_scope_refresh(rel);
+						scopes_refreshed = mode == SIFT_F2_VACUUM_MERGE_ALL
+							? sift_f2_scope_refresh_merged(rel)
+							: sift_f2_scope_refresh(rel);
 					}
 				}
 				if (within && !backpressure)
 					(void) sift_compact_pack_tails(rel);
 			}
 		}
+		within &= !sift_maint_step_spent(sift_f2_step_budget());
 		if (here && within)
-			relocate_tail(rel, horizon, hot_cut, scopes_refreshed > 0);
+			relocate_tail(rel, horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0);
 		if (here)
 		{
 			vac_owed = sift_vacuum_owes(info, owed_tail, NULL);
@@ -807,6 +840,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_f2_say_vacuum(&tr, info->message_level, stats->tuples_removed, shrink.lock_skipped);
 		sift_f2_trace_end(&tr);
 		vac_done = sweep_completed;
+		sift_f2_pace_pay();
 	}
 	PG_FINALLY();
 	{
@@ -814,8 +848,11 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_horizon_vacuum_read_end(rel);
 		if (vac_hold)
 			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_done, vac_owed);
-		if (AmAutoVacuumWorkerProcess())
+		if (budget_owner)
+		{
+			sift_maint_step_end();
 			sift_f2_pace_reset();
+		}
 		sift_maint_ring = prev_ring;
 		sift_colz_cctx_release();
 		MemoryContextDelete(cx);

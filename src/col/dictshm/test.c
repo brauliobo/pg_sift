@@ -505,9 +505,10 @@ sift_test_dsm_entries(PG_FUNCTION_ARGS)
 	uint64		size;
 	dsm_handle	handle;
 	uint32		users;
+	const bool exclude_self = PG_NARGS() > 0 && PG_GETARG_BOOL(0);
 
 	InitMaterializedSRF(fcinfo, 0);
-	for (int i = 0; sift_dsm_entry(i, PG_GETARG_BOOL(0), &name, &build, &size, &handle, &users); i++)
+	for (int i = 0; sift_dsm_entry(i, exclude_self, &name, &build, &size, &handle, &users); i++)
 	{
 		Datum		v[5] = {CStringGetTextDatum(name), CStringGetTextDatum(build), Int64GetDatum(size), Int64GetDatum(handle), Int32GetDatum(users)};
 		bool		n[5] = {false};

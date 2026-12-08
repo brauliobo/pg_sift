@@ -22,6 +22,7 @@
 #include "core/visibility/visibility.h"
 #include "core/parbuild.h"
 #include "col/am.h"
+#include "col/f2/compact/par.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/tbl.h"
 #include "table/f1/table.h"
@@ -73,6 +74,7 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_rank_mode", "Testing: how a ranked search walks its units (-1 = by the query, 0 = best bounds first in ordered batches, 1 = seeded sweep, 2 = seeded sweep of a conjunction).", &sift_test_rank_mode, -1, -1, 2},
 	{"sift.test_docdir_min_sb", "Testing: superblocks from which a segment's docmap directory is kept for the next query.", &sift_docdir_min_sb, 128, 1},
 	{"sift.test_run_docs", "Testing: documents a CREATE INDEX run holds before it is spilled (0 = by memory).", &sift_test_run_docs},
+	{"sift.test_compact_parallel_workers", "Testing: minimum participants requested for a Format 2 compaction.", &sift_test_compact_parallel_workers, 0, 0, 16},
 	{"sift.test_par_workers", "Testing: parallel workers the last CREATE INDEX of this session launched (a test sets it to 0 before the build).", &sift_test_par_workers},
 	{"sift.test_range_pieces", "Testing: ranges of terms the participants of the last parallel CREATE INDEX of this session wrote (a test sets it to 0 before the build).", &sift_test_range_pieces},
 	{"sift.test_range_bytes", "Testing: bytes of runs under which a range of terms of a parallel CREATE INDEX is not cut (0 = the default).", &sift_test_range_bytes},

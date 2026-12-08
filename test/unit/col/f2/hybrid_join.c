@@ -35,6 +35,11 @@ int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
 #include "col/f2/compact/hybrid_write.c"
 
+void
+sift_maint_objects(uint64 bytes)
+{
+}
+
 /* ---- Mock storage/part harness ---- */
 typedef struct MockPart
 {

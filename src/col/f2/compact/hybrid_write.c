@@ -13,6 +13,7 @@
 #include "col/f2/kll/kll.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 
 typedef struct HybFill
@@ -622,6 +623,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	res->new_gen = res->new_gen == 0 ? gen : res->new_gen;
 	res->granules_written += ng;
 	res->bytes_out += d.nbytes;
+	sift_maint_objects(d.nbytes);
 	res->rows_out += nrows;
 	return d;
 }

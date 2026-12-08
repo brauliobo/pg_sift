@@ -5,11 +5,14 @@
 
 #include "col/f2/del/pend.h"
 #include "col/f2/l0/href_fetch.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/vacuum/run.h"
 #include "core/damage.h"
 #include "core/derived.h"
 #include "core/f2/gate.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 
@@ -28,8 +31,8 @@ sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry)
 	return true;
 }
 
-void
-sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
+bool
+sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head, const uint64 *started)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift l0 slab flush");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -38,14 +41,16 @@ sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const
 	BlockNumber *pages;
 	int			npages;
 	Size		freed;
+	bool		admitted;
 
 	sift_l0_slab_read(rel, part_id, head, rb, spec, NULL, &pages, &npages);
-	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, npages);
+	admitted = sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, npages, started);
 	sift_rowbuf_free(rb);
 	freed = MemoryContextMemAllocated(cx, true);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	sift_mem_release_os(freed);
+	return admitted;
 }
 
 bool
@@ -55,12 +60,15 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	BlockNumber head;
 	BlockNumber first_seen = expect_head;
 	BlockNumber flush_lock;
+	bool		flushed;
+	const uint64 started = sift_maint_step_bytes();
+	const uint64 *admission = sift_maint_step_active() ? &started : NULL;
 	const uint8 *start = key_lo;
 	const uint64 requested = part_id;
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock))
+	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget()))
 		return false;
 	for (;;)
 	{
@@ -84,11 +92,16 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	}
 	PG_TRY();
 	{
-		SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
-		SIFT_L0_NOTE_IF(sift_l0_slab_is_href(rel, part_id, head), SIFT_L0_EV_HREF_FLUSH);
-		if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
-			sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
-		sift_manifest_find_key(rel, key_lo, &entry);
+		const bool href = sift_l0_slab_is_href(rel, part_id, head);
+
+		flushed = sift_l0_slab_is_dir(rel, part_id, head) ? sift_l0_hot_flush(rel, part_id, key_lo, spec, head, admission) :
+			sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head, admission);
+		if (flushed)
+		{
+			SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
+			SIFT_L0_NOTE_IF(href, SIFT_L0_EV_HREF_FLUSH);
+			sift_manifest_find_key(rel, key_lo, &entry);
+		}
 	}
 	PG_FINALLY();
 	{
@@ -97,6 +110,9 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		UnlockPage(rel, flush_lock, ExclusiveLock);
 	}
 	PG_END_TRY();
+	sift_f2_pace_pay();
+	if (!flushed)
+		return false;
 	sift_pend_del_request_ready(rel, entry.part_id, entry.key_lo);
 	sift_f2_maint_note_flushes(rel, &entry, 1);
 	sift_derived_request_for_base(rel);

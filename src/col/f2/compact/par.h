@@ -26,4 +26,8 @@ extern SiftCompactParResult sift_compact_par_write(Relation rel, uint64 part_id,
 extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
 									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout);
 
+#ifdef SIFT_TESTING
+extern int sift_test_compact_parallel_workers;
+#endif
+
 #endif							/* SIFT_COMPACT_PAR_H */

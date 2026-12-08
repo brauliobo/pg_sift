@@ -176,7 +176,7 @@ sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
 		l0 += entries[i].l0_count;
 		pair |= entries[i].l0_count >= 2;
 	}
-	return pair && l0 >= sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX);
+	return pair && l0 >= Max(2 * n, sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX));
 }
 
 static int
@@ -247,6 +247,7 @@ typedef struct Strays
 {
 	const SiftPartDesc *parts;
 	int			nparts;
+	uint64		budget;
 	const PartEpoch *pe;
 	bool		epoch_mode;
 	bool	   *stray;
@@ -284,10 +285,10 @@ part_is_stray(const SiftPartDesc *parts, int nparts, int s)
 }
 
 static Strays
-strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before, const PartEpoch *pe, bool epoch_mode)
+strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before, const PartEpoch *pe, bool epoch_mode, uint64 budget)
 {
 	Size		bytes = Max(nparts, 1) * sizeof(bool);
-	Strays		sx = {parts, nparts, pe, epoch_mode, palloc(bytes), palloc(bytes), palloc0(bytes)};
+	Strays		sx = {parts, nparts, budget, pe, epoch_mode, palloc(bytes), palloc(bytes), palloc0(bytes)};
 
 	for (int i = 0; i < nparts; i++)
 		sx.stray[i] = sx.free[i] = sift_part_gen_idx_find(before, parts[i].part_gen) != NULL && part_is_stray(parts, nparts, i);
@@ -310,6 +311,7 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 {
 	SiftCompactGroup *g;
 	int			hosted = 0;
+	uint64		bytes = 0;
 
 	if (*ngroups == *cap)
 	{
@@ -317,23 +319,33 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 		*out = repalloc(*out, (Size) *cap * sizeof(SiftCompactGroup));
 	}
 	g = &(*out)[(*ngroups)++];
+	for (int i = 0; i < taken; i++)
+		bytes += at[i]->nbytes;
 	for (int s = 0; sx != NULL && s < sx->nparts; s++)
-		hosted += sx->free[s] && hosts(at, taken, &sx->parts[s], sx);
+		if (sx->free[s] && bytes + sx->parts[s].nbytes <= sx->budget && hosts(at, taken, &sx->parts[s], sx))
+		{
+			bytes += sx->parts[s].nbytes;
+			hosted++;
+		}
 	g->gens = palloc((taken + hosted) * sizeof(uint64));
+	g->output_bytes = 0;
+	g->join = join && hosted == 0;
 	for (int i = 0; i < taken; i++)
 	{
 		g->gens[i] = at[i]->part_gen;
+		g->output_bytes += g->join ? (uint64) (1 + at[i]->dv_nblocks) * BLCKSZ : at[i]->nbytes;
 		if (sx != NULL)
 			sx->planned[at[i] - sx->parts] = true;
 	}
 	g->n = taken;
 	for (int s = 0; hosted > 0 && s < sx->nparts; s++)
-		if (sx->free[s] && hosts(at, taken, &sx->parts[s], sx))
+		if (sx->free[s] && g->output_bytes + sx->parts[s].nbytes <= sx->budget && hosts(at, taken, &sx->parts[s], sx))
 		{
 			g->gens[g->n++] = sx->parts[s].part_gen;
+			g->output_bytes += sx->parts[s].nbytes;
 			sx->free[s] = false;
+			hosted--;
 		}
-	g->join = join && hosted == 0;
 	g->keep_level = keep_level;
 }
 
@@ -597,7 +609,8 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	bool		rewrites = sx != NULL;
 	bool		keep_dead = chain != NULL && chain->keep_dead;
 	SiftCompactMode mode = chain != NULL ? chain->mode : SIFT_COMPACT_FOREGROUND;
-	bool		dead_only = (mode != SIFT_COMPACT_FOREGROUND && level == SIFT_MAX_PART_LEVEL) || (mode == SIFT_COMPACT_BACKGROUND && level == 0);
+	bool		dead_only = ((mode == SIFT_COMPACT_AUTOVACUUM || mode == SIFT_COMPACT_LIGHT) && level == SIFT_MAX_PART_LEVEL) ||
+					(mode == SIFT_COMPACT_BACKGROUND && level == 0);
 	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	int			count = 0,
 				small = 0,
@@ -625,7 +638,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	if (dead_only)
 	{
 		all = false;
-		small = aged = chained = straddle = 0;
+		small = aged = straddle = 0;
 	}
 	else if (level == 0)
 		all = l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded);
@@ -644,7 +657,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			if (!taken[i] && plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]) &&
 				((all && (level == 1 || !part_is_consolidated(&parts[i]))) || (!rewrites && !keep_dead && bucket_part_is_dead(&parts[i], mode)) ||
 				 (!rewrites && !dead_only && sift_epoch_part_aged(&parts[i], cut, bounds_hold)) ||
-				 (!rewrites && !dead_only && part_has_long_delta_chain(&parts[i], chain)) ||
+				 (!rewrites && part_has_long_delta_chain(&parts[i], chain)) ||
 				 (!dead_only && ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles) ||
 				 (small >= 2 && (rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i])))))
 			{
@@ -668,7 +681,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
 			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, ef);
-		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join && (chain == NULL || !chain->defer_l2_tiered))
 			plan_l2_tiered(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 	}
 }
@@ -690,7 +703,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
 	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
-	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode) : (Strays) {0};
+	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode, budget) : (Strays) {0};
 	Strays	   *sx = rewrites ? &strays : NULL;
 
 	int			nu_eps = 0;

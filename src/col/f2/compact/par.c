@@ -8,6 +8,10 @@
  */
 #include "postgres.h"
 
+#include "core/worker.h"
+
+#include "postmaster/autovacuum.h"
+
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "port/atomics.h"
@@ -28,6 +32,10 @@
 
 /* testing: a participant has written a share and takes the next (the gates of core/f2/gate.h are 10 to 15) */
 #define COMPACT_PAR_GATE_SHARE	16
+
+#ifdef SIFT_TESTING
+int			sift_test_compact_parallel_workers;
+#endif
 
 /* A participant is worth this many granules of the inputs: a group of fewer than two granules for each is compacted by one */
 #define SIFT_COMPACT_PAR_MIN_GRANULES	2
@@ -343,9 +351,13 @@ slot_cap(Relation rel, const SiftCompactCut *cut, uint64 total, uint32 nshares)
 static uint32
 participants_of(Relation rel, uint64 granules)
 {
-	if (sift_vacuum_parallel_workers < 2 || IsInParallelMode() || RelationUsesLocalBuffers(rel) || max_parallel_workers < 1)
+	int			workers = sift_vacuum_parallel_workers;
+#ifdef SIFT_TESTING
+	workers = Max(workers, sift_test_compact_parallel_workers);
+#endif
+	if (sift_worker_paced() || AmAutoVacuumWorkerProcess() || workers < 2 || IsInParallelMode() || RelationUsesLocalBuffers(rel) || max_parallel_workers < 1)
 		return 0;
-	return (uint32) Min(Min((uint64) sift_vacuum_parallel_workers, (uint64) max_parallel_maintenance_workers + 1), granules / SIFT_COMPACT_PAR_MIN_GRANULES);
+	return (uint32) Min(Min((uint64) workers, (uint64) max_parallel_maintenance_workers + 1), granules / SIFT_COMPACT_PAR_MIN_GRANULES);
 }
 
 /* The outputs of the shares of one side or epoch joined into fewer parts where there are more than SIFT_L2_TARGET_PARTS of them */
@@ -420,8 +432,7 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	memcpy(inputs_of(sh), in, nin * sizeof(SiftPartDesc));
 	memcpy(granules_of(sh), granules, nin * sizeof(uint32));
 	memset(ldr->parts, 0, mul_size(slot_size(cap), nshares));
-	LaunchParallelWorkers(ldr->pcxt);
-	if (ldr->pcxt->nworkers_launched == 0)
+	if (sift_par_launch_workers(ldr) == 0)
 	{
 		sift_par_end(ldr);
 		return SIFT_COMPACT_PAR_OFF;

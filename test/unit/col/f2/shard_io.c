@@ -139,7 +139,7 @@ sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb
 }
 
 bool
-sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d)
+sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const uint64 *started)
 {
 	if (fail_write_part)
 		pg_re_throw();

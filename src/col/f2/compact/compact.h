@@ -143,6 +143,7 @@ extern void sift_dict_merge_finish(const SiftDictMerge *m, const SiftRowBuf *rb,
 typedef struct SiftCompactGroup
 {
 	uint64	   *gens;
+	uint64		output_bytes;
 	int			n;
 	bool		join;			/* the parts are joined as they are (sift_partition_join_cut_online), their rows not read */
 	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
@@ -211,6 +212,7 @@ typedef struct SiftCompactChain
 	int			nfold;
 	uint16		dirty_time;
 	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
+	bool		defer_l2_tiered;
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
 	SiftCompactMode mode;
 	SiftCompactRanges *ranges;
@@ -293,6 +295,7 @@ extern bool sift_partition_join_cut_at_level(Relation rel, uint64 part_id, const
  */
 extern int	sift_compact_merge_neighbours(Relation rel);
 extern bool sift_compact_merge_due(Relation rel, const SiftPartitionEntry *e);
+extern bool sift_compact_neighbours_due(const SiftManifestRead *mr);
 
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);

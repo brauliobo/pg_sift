@@ -8,6 +8,7 @@
 #include "col/f2/key_sig.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/preagg/v2.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/memtrack.h"
 #include "core/xid_cache.h"
@@ -158,6 +159,7 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 	res->granules_copied = res->granules_written = ngranules;
 	res->writer_bytes = writer_bytes;
 	res->bytes_out = out->nbytes;
+	sift_maint_objects(out->nbytes);
 	return true;
 }
 

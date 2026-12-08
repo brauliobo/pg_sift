@@ -549,6 +549,7 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm, uint32 limit)
 	uint64		rows = 0;
 	uint32		pages = 0;
 	uint32		flush_now = limit != 0 ? limit : SIFT_L0_SLAB_WATCHDOG_PAGES;
+	uint32		flush_async = Min(512, flush_now / 4);
 	uint32		want,
 				cur;
 
@@ -558,7 +559,7 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm, uint32 limit)
 		pages += d->slab_pages[s];
 	}
 	want = pages >= flush_now ? SIFT_L0_FLUSH_NOW :
-		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_WATCHDOG_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
+		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= flush_async) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
 	cur = pg_atomic_read_u32(&shm->flush_wanted);
 	while (cur < SIFT_L0_FLUSH_RUNNING && want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
 		;
@@ -932,17 +933,31 @@ sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_drai
 }
 
 void
-sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
+sift_l0_flush_pause(SiftL0Flush *f)
 {
 	uint32		held[SIFT_L0_SHARD_ABS_MAX], nheld = lock_shards(f, held);
-	SiftL0ShardDirData live;
-	bool		cold;
-	BlockNumber v2 = NO_BLOCK;
 
 	f->pub_v2 = NO_BLOCK;
 	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == f->active_dir);
 	sift_l0_shm_unload(f->shm);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
+}
+
+void
+sift_l0_flush_resume(SiftL0Flush *f)
+{
+	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == NO_BLOCK);
+	pg_atomic_write_membarrier_u32(&f->shm->dir_blk, f->active_dir);
+}
+
+void
+sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
+{
+	SiftL0ShardDirData live;
+	bool		cold;
+	BlockNumber v2 = NO_BLOCK;
+
+	sift_l0_flush_pause(f);
 	live = sift_l0_dir_read(f->io, f->active_dir);
 	cold = dir_empty(f->io, &live);
 	if (!cold)

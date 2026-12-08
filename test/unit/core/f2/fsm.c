@@ -40,11 +40,8 @@ bool		sift_standby_conflicts = true;
 static bool	streaming;
 static int	lock_attempts;
 
-bool
-sift_maint_standby_streams(void)
-{
-	return streaming;
-}
+bool sift_maint_standby_streams(void) { return streaming; }
+bool sift_maint_standby_blocks_tail(void) { return sift_standby_conflicts && sift_maint_standby_streams(); }
 
 bool
 sift_horizon_vacuum_reading(Relation rel)
@@ -75,7 +72,9 @@ test_standby_connects_during_retry(void)
 {
 	RelationData rel = {0};
 
-	SIFT_CHECK(!try_lock_truncate(&rel, true));
+	const SiftTailShrinkResult result = try_lock_truncate(&rel, true);
+
+	SIFT_CHECK(result.standby_skipped && !result.lock_skipped);
 	SIFT_CHECK(lock_attempts == 1);
 }
 

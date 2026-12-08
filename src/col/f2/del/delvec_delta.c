@@ -18,6 +18,8 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/popcount.h"
 #include "core/horizon.h"
@@ -524,6 +526,7 @@ write_queued_try(Relation rel, const SiftDvQPage *q, int nq, SiftXlog *x, uint32
 			SiftPageSetUsed(pg, q[i].n);
 		}
 		sift_xlog_done(x);
+		sift_maint_written((uint64) nq * BLCKSZ);
 	}
 	PG_CATCH();
 	{
@@ -787,7 +790,7 @@ folds_flush_try(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftP
 }
 
 static int
-folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n, MemoryContext held)
+folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n)
 {
 	SiftPartitionEntry entry;
 	int			out = 0;
@@ -837,7 +840,8 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 		pfree(streams);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	MemoryContextResetOnly(held);
+	for (int i = 0; i < n; i++)
+		pfree(folds[i].stream.bytes);
 	return out;
 }
 
@@ -886,6 +890,9 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 	int			np,
 				n = 0;
 	volatile int total = 0;
+	const uint64 budget = sift_f2_step_budget();
+	const uint64 batch_limit = sift_maint_step_active() ? budget / 4 : UINT64_MAX;
+	uint64		bytes = 0;
 
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
@@ -896,22 +903,30 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 			folds = palloc(Max(np, 1) * sizeof(*folds));
 			sift_mem_init(&mem, "f2_dv_consolidate", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 			scratch = AllocSetContextCreate(mem.root_cx, "sift deletion vector fold", ALLOCSET_SMALL_SIZES);
-			for (int p = 0; p < np; p++)
+			for (int p = 0; p < np && !sift_maint_step_spent(budget); p++)
 			{
-				bool		flush;
 
-				if (!tail_stamp(rel, &parts[p], &folds[n].stamp))
+				Fold		next;
+				uint64		size;
+
+				if (!tail_stamp(rel, &parts[p], &next.stamp))
 					continue;
-				fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx, scratch);
-				flush = sift_mem_pressure(&mem, true) != SIFT_MEM_OK;
+				fold_prepare(rel, part_id, &parts[p], &next, mem.root_cx, scratch);
+				size = 2 * (2 + SIFT_PAYLOAD_PAGES((uint64) next.stream.len)) * BLCKSZ;
 				MemoryContextReset(scratch);
-				if (flush)
+				if (n > 0 && (bytes + size > batch_limit || sift_mem_pressure(&mem, true) != SIFT_MEM_OK))
 				{
-					total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
-					n = 0;
+					if (!sift_maint_step_can_write_est(budget, bytes, n == 1))
+						break;
+					total += folds_flush(rel, part_id, key_lo, folds, n);
+					n = bytes = 0;
+					sift_f2_pace_pay();
 				}
+				folds[n++] = next;
+				bytes += size;
 			}
-			total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
+			if (n > 0 && sift_maint_step_can_write_est(budget, bytes, n == 1))
+				total += folds_flush(rel, part_id, key_lo, folds, n);
 			sift_mem_end(&mem);
 			pfree(folds);
 			pfree(parts);

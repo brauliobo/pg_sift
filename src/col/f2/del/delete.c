@@ -18,6 +18,7 @@
 #include "core/hash.h"
 #include "core/horizon.h"
 #include "core/limits.h"
+#include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -456,9 +457,9 @@ drop_aborted(SiftPendDelRec *recs, int n)
  * deleter is running, whose row is in a part its writer has not published yet. The others have nothing left to do: their row was compacted away with its part, or its inserter aborted
  */
 static int
-unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, uint16 wait, SiftPendDelRec **out)
+unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, uint16 wait, bool budget_spent, SiftPendDelRec **out)
 {
-	bool		keep_all = (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
+	bool		keep_all = budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
 	SiftXidHorizonCache hc;
 	int			nun = 0,
 				k = 0;
@@ -616,7 +617,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	sift_cd_remap_free(rm);
 	uint16 wait = sift_pend_del_wait_reason(rel, false);
 
-	nwaiting = unresolved_waiting(recs, n, done, wait, &waiting);
+	nwaiting = unresolved_waiting(recs, n, done, wait, false, &waiting);
 
 	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO: what was read without it is validated under it, so the reclaim is let back in first */
 	sift_horizon_vacuum_read_end(rel);
@@ -705,6 +706,8 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	int			nparts, n = n_in, nupdated = 0, nrel = 0, npend = 0, npend_pages = 0, nsettled_pages = 0;
 	int			nkeep, nsettle, npin, nin_recs, nwaiting, remaining = 0;
 	int volatile resolved = 0;
+	const bool budgeted = n_in == 0 && sift_maint_step_active();
+	const uint64 budget = budgeted ? sift_f2_step_budget() : 0;
 	BlockNumber settled = InvalidBlockNumber, *pend_pages = NULL, *settled_pages = NULL;
 	SiftPendDelRec *recs, *keep, *waiting = NULL, *pend = NULL;
 	bool	   *done, slab_busy = false;
@@ -772,7 +775,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 		sift_u64_set_init(&remapped, rm != NULL ? rm->n : 0);
 		for (int i = 0; rm != NULL && i < rm->n; i++) sift_u64_set_add(&remapped, rm->slot[i].part_gen);
 		for (int i = 0; i < n; i++) remaining += !done[i];
-		for (int p = 0; p < nparts && remaining > 0; p++)
+		for (int p = 0; p < nparts && remaining > 0 && (!budgeted || !sift_maint_step_spent(budget)); p++)
 		{
 			MemoryContext outer;
 			SiftPartDesc *d = &parts[p];
@@ -811,7 +814,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 		sift_u64_set_free(&remapped); sift_cd_remap_free(rm);
 		uint16 wait = sift_pend_del_wait_reason(rel, slab_busy);
 
-		nwaiting = unresolved_waiting(recs, n, done, wait, &waiting);
+		nwaiting = unresolved_waiting(recs, n, done, wait, budgeted && sift_maint_step_spent(budget), &waiting);
 		e.update_parts = updated; e.nupdate = nupdated;
 		if (fold)
 		{
@@ -944,7 +947,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(cx);
-		if (flush == InvalidBlockNumber)
+		if (flush == InvalidBlockNumber || (n_in == 0 && sift_maint_step_spent(sift_f2_step_budget())))
 			return resolved;
 		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, flush);
 	}

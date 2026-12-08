@@ -15,6 +15,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
+#include "core/maint/sched.h"
 #include "core/xlog.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -34,6 +35,7 @@ static FormData_pg_class rel_form = {.relkind = RELKIND_INDEX};
 static RelationData fake_rel = {.rd_rel = &rel_form};
 static Buffer registered[MAX_GENERIC_XLOG_PAGES];
 static int	nregistered;
+static uint64 written;
 static BlockNumber mock_next_blk = STREAM_BASE_BLK;
 static bool mock_seq_alloc = false;
 static bool mock_alloc_stream_fail = false;
@@ -144,6 +146,12 @@ sift_xlog_done(SiftXlog *x)
 {
 	x->n = 0;
 	x->state = NULL;
+}
+
+void
+sift_maint_written(uint64 bytes)
+{
+	written += bytes;
 }
 
 void
@@ -440,7 +448,10 @@ run_delta_spans_pages(void *arg)
 	bg.rows = &brow;
 	bg.xmax = &bxmax;
 	*base = (SiftDv) {.part_gen = 22,.dv_gen = 32,.ngranules = ng,.ndirty = 1,.gran = &bg};
+	const uint64 before = written;
+
 	sift_dv_write(&fake_rel, base, 1, &desc);
+	SIFT_CHECK(written - before == (uint64) desc.dv_nblocks * BLCKSZ);
 	desc.dv_nblocks = 4;
 	for (uint32 p = 1; p < desc.dv_nblocks; p++)
 		sift_page_init_part(BufferGetPage((Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1 + p)), SIFT_PT_DELVEC, desc.dv_gen, 1);

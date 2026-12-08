@@ -272,9 +272,27 @@ test_l0_crowded_needs_a_pair(void)
 		e[i].l0_count = 1;
 	SIFT_CHECKF(!sift_compact_l0_crowded(e, n), "%d partitions of one level-0 part each are crowded", n);
 	e[n - 1].l0_count = 2;
+	SIFT_CHECK(!sift_compact_l0_crowded(e, n));
+	for (int i = 0; i < n; i++)
+		e[i].l0_count = 2;
 	SIFT_CHECK(sift_compact_l0_crowded(e, n));
-	SIFT_CHECK(!sift_compact_l0_crowded(e + n - SIFT_COMPACT_L0_MAX / 2, SIFT_COMPACT_L0_MAX / 2));
-	SIFT_CHECK(sift_compact_l0_crowded(e + n - SIFT_COMPACT_L0_MAX + 1, SIFT_COMPACT_L0_MAX - 1));
+	SIFT_CHECK(!sift_compact_l0_crowded(e, SIFT_COMPACT_L0_MAX / 2 - 1));
+	SIFT_CHECK(sift_compact_l0_crowded(e, SIFT_COMPACT_L0_MAX / 2));
+}
+
+static void
+test_strays_fit_budget(void)
+{
+	Parts		ps = {0};
+	const SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	int			ng;
+	const SiftCompactGroup *g;
+
+	add_part(&ps, 2, 16 * MB, 0, 999);
+	add_part(&ps, 2, BLCKSZ, 10, 19)->flags = 0;
+	add_part(&ps, 2, BLCKSZ, 30, 39)->flags = 0;
+	g = sift_compact_plan_rewrites_cut(ps.d, ps.n, ps.d, ps.n, 16 * MB + BLCKSZ, &cut, &ng);
+	SIFT_CHECK(ng == 1 && g[0].n == 2 && g[0].output_bytes == 16 * MB + BLCKSZ);
 }
 
 static void
@@ -382,6 +400,7 @@ main(void)
 	test_chain_of_no_fold();
 	test_group_share();
 	test_gap_between_inputs();
+	test_strays_fit_budget();
 	test_stream_write_amp();
 	return sift_check_summary();
 }

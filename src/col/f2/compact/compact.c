@@ -5,7 +5,6 @@
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "storage/procarray.h"
-
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
@@ -32,6 +31,7 @@
 #include "core/f2/gate.h"
 #include "core/maint/pace.h"
 #include "core/page_io.h"
+#include "core/tempfile.h"
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
@@ -484,6 +484,7 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
 	s->res->granules_written += d.ngranules;
 	s->res->bytes_out += d.nbytes;
+	sift_maint_objects(d.nbytes);
 	return d;
 }
 
@@ -645,9 +646,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,
-		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024};
-	sink.sources = at;
-	sink.source_rows = !slice && !mapped && !sink.folding ? total_rows : 0;
+		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
+		.sources = at,.source_rows = !slice && !mapped && !folding ? total_rows : 0};
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));
@@ -947,7 +947,6 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	return true;
 }
 
-/* The compaction keeps half of the maintenance budget for the part writer and commit. */
 bool
 sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res)
@@ -969,9 +968,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	}
 	PG_CATCH();
 	{
-		MemoryContextSwitchTo(old);
-		ErrorData *edata = CopyErrorData();
-		FlushErrorState();
+		ErrorData *edata = sift_error_take(old);
 		HOLD_INTERRUPTS();
 		if (!committed)
 		{

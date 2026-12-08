@@ -29,6 +29,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/limits.h"
+#include "core/maint/sched.h"
 #include "core/xlog.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -95,6 +96,11 @@ sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, ui
 	if (!sift_page_layout_ok(page) || o->type != type || (gen != 0 && o->gen != gen) ||
 		(part_id != SIFT_PART_ID_ANY && o->part_id != part_id))
 		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("unexpected page %u", blk)));
+}
+
+void
+sift_maint_written(uint64 bytes)
+{
 }
 
 /* ---- Mock paged block store for C13 multi-extent delvec ---- */

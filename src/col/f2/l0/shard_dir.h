@@ -187,6 +187,8 @@ typedef struct SiftL0Flush
  * still take appends. The shard stripes are held only for the install, after the directory has been allocated and written.
  */
 extern void sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx);
+extern void sift_l0_flush_pause(SiftL0Flush *f);
+extern void sift_l0_flush_resume(SiftL0Flush *f);
 /*
  * Phase 3: the writers leave v1 (they wait for the lock of the partition, which the caller holds), then a directory v2 with the live slabs of v1 and no draining one; publish(v2) commits
  * the part and the anchor atomically (InvalidBlockNumber when v1 holds nothing: the partition is cold again), v2 is installed and the pages of the drained slabs are released
@@ -231,7 +233,7 @@ extern bool sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo
 extern SiftL0Route sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartitionEntry *e, bool href, bool busy);
 
 /* Under the lock of the partition: the copy-on-write flush of the directory the entry names; the part and the live directory are committed together */
-extern bool sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber anchor);
+extern bool sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber anchor, const uint64 *started);
 
 /* Whether the block is a directory */
 extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);

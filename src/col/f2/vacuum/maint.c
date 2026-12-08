@@ -77,6 +77,8 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 		{
 			SiftMaintEnq res;
 
+			if (req->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
+				continue;
 			if (event == XACT_EVENT_PREPARE)
 				req->prepared_xid = GetTopTransactionIdIfAny();
 			res = sift_maint_enqueue_here(req);
@@ -123,6 +125,8 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
 		return false;
+	if (kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
+		return true;
 	sift_xact_touch();
 	if (!registered)
 	{
@@ -260,22 +264,45 @@ sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n,
 			(void) sift_f2_vac_request_compact(rel, &entries[i], false);
 }
 
+static SiftManifestRead
+maint_read_all(Relation rel)
+{
+	return sift_manifest_read_range(rel, NULL, NULL);
+}
+
 void
 sift_f2_rescan_rel(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	bool		index = rel->rd_rel->relkind == RELKIND_INDEX;
 
-	if (meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0)
+	if ((index && !rel->rd_index->indisvalid) ||
+		(meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0))
 		return;
-	if (!(rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisvalid))
-		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_SLAB_FLUSH,.tier = SIFT_MAINT_TIER_DEFAULT});
-	if (meta.total_rows > 0 || meta.total_dead > 0)
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
 	{
-		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_MAINT_TIER_DEFAULT});
-		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT});
+		SiftManifestRead mr = maint_read_all(rel);
+		for (int i = 0; i < mr.n; i++)
+		{
+			const SiftPartitionEntry *e = &mr.entries[i];
+
+			if (e->l0_slab_blk != InvalidBlockNumber)
+				(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id);
+			if (e->pend_del_blk != InvalidBlockNumber)
+				(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id);
+			(void) sift_f2_vac_request_compact(rel, e, false);
+		}
+		(void) sift_f2_maint_queue_rewrites(rel, &mr, sift_fsm_quarantine_backpressure(rel));
+		pfree(mr.entries);
 	}
-	if (rel->rd_rel->relkind == RELKIND_INDEX && sift_col_track_on(rel) && !(meta.state_flags & SIFT_META_FLAG_DELETES_HEARD))
-		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (index && sift_col_track_on(rel) && !(meta.state_flags & SIFT_META_FLAG_DELETES_HEARD))
+		(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
 }
 
 /* Requests of two partitions coalesce into one of part_id 0, the whole relation (core/maint/sched.h) */
@@ -291,7 +318,33 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 	return claimed(claim, e);
 }
 
-/* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
+bool
+sift_f2_maint_tail_due(Relation rel)
+{
+	if (sift_maint_standby_blocks_tail())
+		return false;
+	BlockNumber hw = sift_col_meta_read(rel).high_water;
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	SiftFsmStats fs = sift_fsm_stats_fast(rel);
+	uint64		free_blocks = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + (nblocks > hw ? nblocks - hw : 0);
+
+	return free_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free_blocks * 20 >= nblocks;
+}
+
+bool
+sift_f2_maint_queue_rewrites(Relation rel, const SiftManifestRead *mr, bool backpressure)
+{
+	bool		ok = true;
+
+	if (!backpressure && sift_compact_neighbours_due(mr))
+		ok = sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
+	if (sift_f2_scoped(rel))
+		ok &= sift_f2_scope_request_refresh(rel);
+	if (!backpressure && sift_f2_maint_tail_due(rel))
+		ok &= sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	return ok;
+}
+
 static void
 chain_after_compaction(Relation rel, bool merge_due, bool backpressure)
 {
@@ -301,7 +354,8 @@ chain_after_compaction(Relation rel, bool merge_due, bool backpressure)
 		sift_derived_request_for_base(rel);
 	if (sift_f2_scoped(rel))
 		(void) sift_f2_scope_request_refresh(rel);
-	(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	if (!backpressure && sift_f2_maint_tail_due(rel))
+		(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 
 /* The step that must come again (the budget or the pacer stopped it) before the one that waits for a quieter moment, before the one that is done */
@@ -313,12 +367,6 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	if (a == SIFT_MSTEP_BUSY || b == SIFT_MSTEP_BUSY)
 		return SIFT_MSTEP_BUSY;
 	return a == SIFT_MSTEP_DEFERRED ? a : b;
-}
-
-static SiftManifestRead
-maint_read_all(Relation rel)
-{
-	return sift_manifest_read_range(rel, NULL, NULL);
 }
 
 static SiftMaintStep
@@ -333,13 +381,16 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 
 		for (int i = 0; i < mr.n; i++)
 		{
+			SiftPartitionEntry fresh;
 			const SiftPartitionEntry *e = &mr.entries[i];
 			uint64		before = *written;
 			bool		here = false;
 			SiftMaintStep step;
 
-			if (!claimed(claim, e) || e->nparts == 0)
+			if (!claimed(claim, e) || !sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) || fresh.nparts == 0)
 				continue;
+			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
+			e = &fresh;
 			if (claim->kind == SIFT_MK_COMPACT_PART && sift_f2_vac_has_high_cd(rel, e))
 			{
 				uint64		cd_written = 0;
@@ -354,7 +405,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 			else if (backpressure && claim->kind == SIFT_MK_COMPACT_L2)
 				step = SIFT_MSTEP_DEFERRED;
 			else
-				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here);
+				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(), written, claim, false, backpressure, keep_dead, &here);
 			*progress |= here;
 			if (*written > before || here)
 				*target = *e;
@@ -432,6 +483,7 @@ job_of(SiftMaintKind kind)
 		case SIFT_MK_SCOPE_REFRESH:
 			return SIFT_JOB_ROLLUP;
 		case SIFT_MK_TRACK_SEAL:
+		case SIFT_MK_TRACK_PROBE:
 			return SIFT_JOB_TRACK;
 		case SIFT_MK_PEND_DEL_FOLD:
 		case SIFT_MK_TAIL_SHRINK:
@@ -473,8 +525,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(caller, "sift compaction");
 	SiftManifestRead mr;
-	SiftTailShrinkResult shrink;
+	SiftTailShrinkResult shrink = {0};
 	uint64		written = 0;
+	uint64		budget = sift_f2_step_budget();
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	bool		progress = false;
 	BufferAccessStrategy prev_ring = sift_maint_ring;
@@ -492,10 +545,18 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
+						sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
+						if (sift_maint_step_spent(budget))
+						{
+							r = SIFT_MSTEP_MORE;
+							break;
+						}
 						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
 						sift_vacuum_delay_point();
 						sift_f2_pace_pay();
 					}
+				if (sift_maint_step_spent(budget))
+					r = SIFT_MSTEP_MORE;
 				pfree(mr.entries);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:
@@ -503,10 +564,18 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
+						sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
+						if (sift_maint_step_spent(budget))
+						{
+							r = SIFT_MSTEP_MORE;
+							break;
+						}
 						(void) sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec);
 						sift_vacuum_delay_point();
 						sift_f2_pace_pay();
 					}
+				if (sift_maint_step_spent(budget))
+					r = SIFT_MSTEP_MORE;
 				pfree(mr.entries);
 				(void) sift_fsm_reclaim(rel);
 				note_pend_del_parts(rel, claim);
@@ -523,9 +592,13 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				}
 				(void) sift_compact_merge_neighbours(rel);
 				sift_f2_pace_pay();
-				sift_derived_request_for_base(rel);
+				if (!sift_maint_step_spent(budget))
+					sift_derived_request_for_base(rel);
 				sift_f2_pace_pay();
-				(void) sift_compact_pack_tails(rel);
+				if (!sift_maint_step_spent(budget))
+					(void) sift_compact_pack_tails(rel);
+				if (sift_maint_step_spent(budget))
+					r = SIFT_MSTEP_MORE;
 				break;
 			case SIFT_MK_SCOPE_REFRESH:
 				if (sift_fsm_quarantine_backpressure(rel))
@@ -533,12 +606,17 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
-				if (sift_f2_scope_refresh(rel) > 0)
+				if (sift_f2_scope_refresh(rel) > 0 && sift_f2_maint_tail_due(rel))
 					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+				if (sift_maint_step_spent(budget))
+					r = SIFT_MSTEP_MORE;
 				break;
 			case SIFT_MK_TAIL_SHRINK:
-				if (sift_standby_conflicts && sift_maint_standby_streams())
+				if (sift_maint_standby_blocks_tail())
+				{
+					shrink.standby_skipped = true;
 					break;
+				}
 				if (sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(rel)))
 				{
 					r = SIFT_MSTEP_DEFERRED;
@@ -549,16 +627,23 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
 				{
 					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut);
-					if (shrink.lock_skipped && !(sift_standby_conflicts && sift_maint_standby_streams()))
+					if (shrink.standby_skipped)
+						break;
+					if (shrink.lock_skipped)
 					{
 						if (sift_worker_paced())
 							sift_pacer_note_lock_yield(RelationGetRelid(rel));
 						r = SIFT_MSTEP_BUSY;
 					}
+					else if (sift_maint_step_spent(budget))
+						r = SIFT_MSTEP_MORE;
 				}
 				break;
 			case SIFT_MK_TRACK_SEAL:
-				r = sift_f2_track_seal_step(rel, true, true, claim->enqueued_at);
+			case SIFT_MK_TRACK_PROBE:
+				sift_maint_stage(SIFT_PHASE_TRACK_SEAL, 0, 1);
+				r = sift_f2_track_seal_step(rel, true, claim->kind == SIFT_MK_TRACK_PROBE, claim->enqueued_at);
+				sift_maint_stage(SIFT_PHASE_TRACK_SEAL, r == SIFT_MSTEP_DONE, 1);
 				break;
 			default:
 				break;
@@ -573,7 +658,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	}
 	PG_END_TRY();
 	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
-	if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (!index || rel->rd_index->indisvalid))
+	if (shrink.standby_skipped)
+		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
+	else if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (written > 0 || progress || sift_maint_step_spent(1)) && (!index || rel->rd_index->indisvalid))
 		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);
 	return r;
 }
