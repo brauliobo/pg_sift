@@ -708,13 +708,25 @@ sift_cache_delete_context(MemoryContext cx)
 {
 	bool		was_evicting = evicting;
 	MemoryContext prev_deleting = deleting_cx;
-	TrackedEntry *ate = NULL;
+	TrackedEntry *ate = NULL,
+			   *te;
+	CacheContainer *c,
+			   *pc;
 
 	if (cx == NULL)
 		return;
 	RESOLVE_RESETS();
-	if (in_budget(cx) && find_container_raw(cx) == NULL && find_tracked_entry(cx) == NULL)
+	c = find_container_raw(cx);
+	te = c == NULL ? find_tracked_entry(cx) : NULL;
+	if (in_budget(cx) && c == NULL && te == NULL)
 		ate = ancestor_tracked_entry(cx->parent);
+	if (te != NULL && te->owner != NULL && te->owner->cx != NULL && te->owner->last_head == cx)
+		te->owner->last_head = (cx->parent == te->owner->cx) ? cx->nextchild : NULL;
+	else if (c != NULL && c->cx != cache_root && (pc = find_container_raw(cx->parent)) != NULL && pc->last_head == cx)
+		pc->last_head = cx->nextchild;
+	/* Unlink before deleting so nested evictions during reset callbacks never see a dying child or re-track it. */
+	if (cx != cache_root && cx->parent != NULL)
+		MemoryContextSetParent(cx, NULL);
 	evicting = false;
 	deleting_cx = cx;
 	MemoryContextDelete(cx);
