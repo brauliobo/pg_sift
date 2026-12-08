@@ -140,7 +140,7 @@ extern bool sift_wide_should_write(Relation rel, const SiftPartIn *in, const Sif
  * relation extents, insert inline SEC_WIDE_STREAMS, and return the allocated extents
  * and optional extlist block so sift_part_write can seal SIFT_PT_PARTHDR.
  */
-extern void sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
+extern bool sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
 							int *nsec, uint32 *inline_bytes, uint64 stream_bytes, uint64 chunk,
 							SiftExtent *volatile *ext_out, volatile int *next_out, volatile int *taken_out,
 							volatile BlockNumber *extlist_out, volatile uint32 *ninline_out, SiftWideMeta *meta_out);

@@ -381,7 +381,7 @@ insert_wide_sec(SiftSecInput *secs, SiftSecDirEntry *dir, int *nsec, uint32 *inl
 	*nsec = n + 1;
 }
 
-void
+bool
 sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
 				int *nsec, uint32 *inline_bytes, uint64 stream_bytes, uint64 chunk,
 				SiftExtent *volatile *ext_out, volatile int *next_out, volatile int *taken_out,
@@ -421,6 +421,7 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 	pg_crc32c	gran_crc;
 	WideSpool	spool = {0};
 	WidePageEmitter wpe;
+	volatile bool admitted = false;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift wide write");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 
@@ -627,14 +628,17 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 
 		/* Pass 2: allocate WAL-logged PG extents in caller context & stream blocks sequentially */
 		npages = SIFT_PAYLOAD_PAGES(phys_bytes);
+		ninline = (SIFT_PAGE_PAYLOAD - fixed - *inline_bytes) / sizeof(SiftExtent);
+		if (in->inline_extent_cap >= 0)
+			ninline = Min(ninline, (uint32) in->inline_extent_cap);
+		admitted = sift_part_admit(rel, in, npages, ninline);
+		if (!admitted)
+			goto close_spool;
 		MemoryContextSwitchTo(old);
 		*ext_out = palloc((npages + 1) * sizeof(SiftExtent));
 		*next_out = 0;
 		sift_part_alloc(rel, in, npages, chunk, *ext_out, next_out, taken_out, &pre_extended);
-		ninline = (SIFT_PAGE_PAYLOAD - fixed - *inline_bytes) / sizeof(SiftExtent);
 		ninline = Min(ninline, (uint32) (*next_out));
-		if (in->inline_extent_cap >= 0)
-			ninline = Min(ninline, (uint32) in->inline_extent_cap);
 		*ninline_out = ninline;
 		if ((int) ninline < *next_out)
 			*extlist_out = sift_extlist_write(rel, in->part_gen, in->part_id, *ext_out + ninline, *next_out - (int) ninline);
@@ -672,6 +676,7 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 			sift_bulk_run_end(wpe.run);
 			wpe.run = NULL;
 		}
+close_spool:
 		if (spool.file != NULL)
 		{
 			BufFileClose(spool.file);
@@ -699,4 +704,5 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
+	return admitted;
 }

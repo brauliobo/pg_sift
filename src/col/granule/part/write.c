@@ -19,6 +19,9 @@
 #include "col/f2/preagg/v2.h"
 #include "col/skip/skip.h"
 #include "core/limits.h"
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+#include "core/maint/sched.h"
+#endif
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "table/f2/row/pack.h"
@@ -658,10 +661,24 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		dir[g].data_off = gdata.len;
 		sift_part_buf_append(&gdata, granule.data, gran_len);
 		if (pa != NULL)
+		{
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+			sift_maint_stage(SIFT_PHASE_PREAGG, g, ng);
+#endif
 			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
+		}
 		MemoryContextReset(granule_cx);
 		granule = (SiftPartBuf) {0};
-		sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len, NULL);
+		if (dl != NULL)
+		{
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+			sift_maint_stage(SIFT_PHASE_LOOKUP, g, ng);
+#endif
+			sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len, NULL);
+		}
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+		sift_maint_stage(SIFT_PHASE_WRITE, g + 1, ng);
+#endif
 		sift_granule_summarize((uint32) g, cnt, nc, &gi, gcols, gdata.data + dir[g].data_off,
 							   &dir[g], &tix[g], &tid_end[g], &zones[g], (Size) ng,
 							   range_types, rows->time_col, &tstride_off[g],
@@ -791,6 +808,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	in.nsections = nsec;
 	in.inline_extent_cap = -1;
 	in.bulk_tail = rows->bulk_tail;
+	in.write_started = rows->write_started;
 	if (memory != NULL)
 		*memory = sift_part_in_memory(rel, &in, &d);
 	else

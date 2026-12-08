@@ -18,6 +18,8 @@
 #include "core/f2/chain_io.h"
 #include "core/f2/io_stream.h"
 #include "core/maint/maint.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "col/f2/tier/tier.h"
 #include "core/hash.h"
 #include "core/meta_peek.h"
@@ -236,6 +238,7 @@ sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn 
 	x = sift_xlog_start(rel);
 	memcpy(sift_xlog_register(&x, sift_blk_new(rel, hdr_blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
 	sift_xlog_done(&x);
+	sift_maint_written(BLCKSZ);
 }
 
 static void
@@ -374,6 +377,21 @@ part_abandon_quiet(Relation rel, const SiftPartIn *in, const SiftExtent *ext, in
 	SIFT_PG_END_TRY_QUIET();
 }
 
+uint64
+sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline)
+{
+	const uint64 listed = pages - Min(pages, ninline);
+
+	return sift_maint_page_write_cost(rel, 1 + pages + (listed + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP);
+}
+
+bool
+sift_part_admit(Relation rel, const SiftPartIn *in, uint64 pages, uint32 ninline)
+{
+	return in->write_started == NULL || sift_maint_step_can_write_since(sift_f2_step_budget(),
+															  sift_part_write_cost(rel, pages, ninline), true, *in->write_started);
+}
+
 SiftPartDesc
 sift_part_write(Relation rel, const SiftPartIn *in)
 {
@@ -386,7 +404,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	SiftWideMeta wmeta;
 	uint32		fmt21_flags = in->fmt21_flags;
 	SiftExtent *volatile ext = NULL;
-	volatile bool pre_extended = false;
+	volatile bool pre_extended = false, admitted = true;
 	volatile uint32 ninline = 0;
 	volatile int next = 0, taken = 0;
 	uint64		chunk = in->max_extent_blocks > 0 ? in->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
@@ -437,8 +455,15 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	else
 	{
 		npages = SIFT_PAYLOAD_PAGES(stream_bytes);
-		ext = palloc((npages + 1) * sizeof(SiftExtent));
 		ninline = Min((SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent), in->inline_extent_cap >= 0 ? (uint32) in->inline_extent_cap : UINT32_MAX);
+		admitted = sift_part_admit(rel, in, npages, ninline);
+		if (!admitted)
+		{
+			pfree(secs);
+			pfree(dir);
+			return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
+		}
+		ext = palloc((npages + 1) * sizeof(SiftExtent));
 	}
 	cx = CurrentMemoryContext;
 	PG_TRY();
@@ -449,8 +474,8 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 			ninline = Min(ninline, (uint32) next);
 			if ((int) ninline < next)
 				extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
+			hdr_blk = sift_fsm_alloc_meta_page(rel);
 		}
-		hdr_blk = sift_fsm_alloc_meta_page(rel);
 	}
 	PG_CATCH();
 	{
@@ -471,16 +496,21 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		if (wide_mode)
 		{
-			sift_wide_write(rel, in, secs, dir, &nsec, &inline_bytes, stream_bytes, chunk,
-							&ext, &next, &taken, &extlist, &ninline, &wmeta);
+			admitted = sift_wide_write(rel, in, secs, dir, &nsec, &inline_bytes, stream_bytes, chunk,
+									   &ext, &next, &taken, &extlist, &ninline, &wmeta);
 			fixed = sizeof(SiftPartHeaderData) + nsec * sizeof(SiftSecDirEntry);
+			if (admitted)
+				hdr_blk = sift_fsm_alloc_meta_page(rel);
 		}
 		else if (npages > 0)
 			write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next, pre_extended);
-		SiftPartIn actual = *in;
+		if (admitted)
+		{
+			SiftPartIn actual = *in;
 
-		actual.fmt21_flags = fmt21_flags;
-		sift_part_write_header_page(rel, hdr_blk, &actual, secs, dir, nsec, stream_bytes, ext, ninline, next, extlist, inline_bytes, inline_stream);
+			actual.fmt21_flags = fmt21_flags;
+			sift_part_write_header_page(rel, hdr_blk, &actual, secs, dir, nsec, stream_bytes, ext, ninline, next, extlist, inline_bytes, inline_stream);
+		}
 	}
 	PG_CATCH();
 	{
@@ -498,6 +528,12 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	}
 	PG_END_TRY();
 
+	if (!admitted)
+	{
+		pfree(secs);
+		pfree(dir);
+		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
+	}
 	if (rel != NULL && hdr_ver >= SIFT_PARTHDR_VERSION_2_1 &&
 		(fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB)) != 0 &&
 		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))

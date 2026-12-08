@@ -139,6 +139,7 @@ typedef struct SiftPartIn
 	uint32		max_extent_blocks;	/* the most blocks one extent of the stream takes; 0: the largest class */
 	bool		bulk_tail;		/* the pages of the stream past the end of the file are written with smgr_bulk_write (core/extlock.h): a part that is written once, whole, by one backend */
 	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 for default */
+	const uint64 *write_started;	/* maintenance bytes at the start of an indivisible write, NULL for an unconditional write */
 } SiftPartIn;
 
 /* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */
@@ -168,6 +169,8 @@ extern void sift_part_discard_preferred(const RelFileLocator *locator);
 
 /* Writes the stream, the extent list and the header page of a part; fills in the descriptor of everything but the sort key range and returns the header block in it */
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
+extern uint64 sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline);
+extern bool sift_part_admit(Relation rel, const SiftPartIn *in, uint64 pages, uint32 ninline);
 
 /*
  * A part of at most SIFT_PACKED_SLOT_MAX_BYTES with every section inline is a slot of a SIFT_PT_PACKED_PART page: the bytes of its header page payload, kept next to those of up to 15 others
