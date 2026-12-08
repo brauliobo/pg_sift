@@ -1,7 +1,7 @@
 /*
  * test/unit/core/maint/l1_safety.c - Wave L-1 Part A unit tests:
  *   1. SIFT_MSTEP_MORE fair-share scheduling & non-saturation (K=1 vs K=20 scale ratio)
- *   2. WAL pacer first-burst charging, stale post-nap credit elimination, SIFT_PACE_FULL transitions (K=1 vs K=10 rate ratio)
+ *   2. Heavy compaction claims for different partitions serialize per relation
  *   3. SIFT_MK_QUARANTINE_MARK preservation on 65,536-slot queue saturation & refused[64] overflow boundaries
  */
 #define SIFT_SHM_STANDALONE 1
@@ -21,6 +21,7 @@
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
 #include "core/maint/sched_reap.c"
+#include "core/maint/snapshot.c"
 
 sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
 __thread int sift_shm_procno;
@@ -122,126 +123,6 @@ test_mstep_more_fairness_and_scale(void)
 	SIFT_CHECKF(c20 <= 20 + SIFT_MAINT_FAIR_EVERY + 2, "K=20 served linearly without starvation (%d claims)", c20);
 }
 
-/* 2. WAL pacer first-burst & stale post-nap credit via standalone mirror of wal_pace math */
-typedef struct FakeWalPacer
-{
-	TimestampTz wal_t0;
-	uint64		wal_base;
-	uint64		wal_written;
-	TimestampTz now;
-	int			kbps;
-} FakeWalPacer;
-
-static void
-fake_pace_begin(FakeWalPacer *p)
-{
-	if (p->wal_t0 == 0)
-	{
-		p->wal_t0 = p->now;
-		p->wal_base = p->wal_written;
-	}
-}
-
-static void
-fake_pace_reset(FakeWalPacer *p)
-{
-	p->wal_t0 = 0;
-	p->wal_base = 0;
-}
-
-static void
-fake_wal_pace(FakeWalPacer *p)
-{
-	if (p->wal_t0 == 0)
-	{
-		p->wal_t0 = p->now;
-		p->wal_base = p->wal_written;
-		return;
-	}
-	for (;;)
-	{
-		uint64		wal_bytes = p->wal_written - p->wal_base;
-		int64		elapsed_ms = Max((p->now - p->wal_t0) / 1000, 0);
-		int			kbps = p->kbps;
-		int64		wait;
-
-		if (kbps <= 0)
-		{
-			p->wal_t0 = p->now;
-			p->wal_base = p->wal_written;
-			return;
-		}
-		wait = Max((int64) (wal_bytes * 1000 / ((uint64) kbps * 1024)) - elapsed_ms, 0);
-		if (wait <= 0)
-		{
-			uint64		earned = (uint64) elapsed_ms * (uint64) kbps * 1024 / 1000;
-
-			if (elapsed_ms > 0 && wal_bytes <= earned)
-			{
-				p->wal_t0 = p->now;
-				p->wal_base = p->wal_written;
-			}
-			break;
-		}
-		p->now += Min(wait, 1000) * 1000;
-	}
-}
-
-static void
-test_wal_pacer_credit_and_scale(void)
-{
-	FakeWalPacer p = {.now = 1000000,.kbps = 4096};
-	TimestampTz t_start,
-				t1,
-				t10;
-
-	/* First burst after begin() is fully charged (not skipped by wal_t0 == 0) */
-	fake_pace_begin(&p);
-	t_start = p.now;
-	p.wal_written += 1024 * 1024;	/* K=1: 1 MiB at 4 MiB/s -> ~250 ms */
-	fake_wal_pace(&p);
-	t1 = (p.now - t_start) / 1000;
-	SIFT_CHECKF(t1 >= 240 && t1 <= 260, "K=1 first burst took %lld ms (expected ~250 ms)", (long long) t1);
-
-	/* K=10: 10 MiB at 4 MiB/s -> ~2500 ms (10x growth ratio) */
-	t_start = p.now;
-	p.wal_written += 10 * 1024 * 1024;
-	fake_wal_pace(&p);
-	t10 = (p.now - t_start) / 1000;
-	SIFT_CHECKF(t10 >= 9 * t1 && t10 <= 11 * t1, "K=10 scale ratio out of bounds: t1=%lld ms t10=%lld ms", (long long) t1, (long long) t10);
-
-	/* Stale post-nap credit: nap 30s -> reset + begin -> 4 MiB burst must sleep full ~1000 ms */
-	p.now += 30 * USECS_PER_SEC;
-	fake_pace_reset(&p);
-	fake_pace_begin(&p);
-	t_start = p.now;
-	p.wal_written += 4 * 1024 * 1024;
-	fake_wal_pace(&p);
-	SIFT_CHECKF((p.now - t_start) / 1000 >= 950, "post-nap burst had stale credit (%lld ms)", (long long) (p.now - t_start) / 1000);
-
-	/* Sub-window idle gap (5s < 10s window) with small write must NOT bank credit for subsequent 4 MiB burst */
-	p.wal_written += 1024;
-	p.now += 5 * USECS_PER_SEC;
-	fake_wal_pace(&p);
-	t_start = p.now;
-	p.wal_written += 4 * 1024 * 1024;
-	fake_wal_pace(&p);
-	SIFT_CHECKF((p.now - t_start) / 1000 >= 950, "sub-window idle gap banked credit (%lld ms)", (long long) (p.now - t_start) / 1000);
-
-	/* SIFT_PACE_FULL (kbps == 0) writes 32 MiB with 0 delay, then transition to 4096 kbps does not inherit debt or credit */
-	p.kbps = 0;
-	t_start = p.now;
-	p.wal_written += 32 * 1024 * 1024;
-	fake_wal_pace(&p);
-	SIFT_CHECK(p.now == t_start);
-	p.kbps = 4096;
-	t_start = p.now;
-	p.wal_written += 4 * 1024 * 1024;
-	fake_wal_pace(&p);
-	SIFT_CHECKF((p.now - t_start) / 1000 >= 950 && (p.now - t_start) / 1000 <= 1050,
-				"SIFT_PACE_FULL transition must neither charge idle debt nor grant credit (%lld ms)", (long long) (p.now - t_start) / 1000);
-}
-
 /* 3. Queue saturation (65,536 + refused[64]) preserves SIFT_MK_QUARANTINE_MARK */
 static void
 test_quarantine_mark_queue_saturation(void)
@@ -279,11 +160,37 @@ test_quarantine_mark_queue_saturation(void)
 	SIFT_CHECK(m->nrefused == SIFT_MAINT_REFUSED - 1);
 }
 
+static void
+test_heavy_claims_are_serial_per_relation(void)
+{
+	SiftMaintReq r = {.db = 5,.rel = 1,.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT};
+	SiftMaintClaim a, b, c;
+
+	fresh(4);
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	r.part_id = 2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &a));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &b));
+	r.part_id = a.part_id;
+	r.tier = SIFT_TIER_P0;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &b));
+	r.rel = 2;
+	r.tier = SIFT_TIER_P1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &b) && b.rel == 2);
+	SIFT_CHECK(sift_maint_complete(m, &host, &a, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 1 && c.tier == SIFT_TIER_P0 && c.part_id == a.part_id);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &b) && b.rel == 1 && b.part_id != a.part_id);
+}
+
 int
 main(void)
 {
+	test_heavy_claims_are_serial_per_relation();
 	test_mstep_more_fairness_and_scale();
-	test_wal_pacer_credit_and_scale();
 	test_quarantine_mark_queue_saturation();
 	free(m);
 	return sift_check_summary();

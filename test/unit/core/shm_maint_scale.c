@@ -33,6 +33,7 @@ count_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, Time
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
 #include "core/maint/sched_reap.c"
+#include "core/maint/snapshot.c"
 
 sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
 __thread int sift_shm_procno;

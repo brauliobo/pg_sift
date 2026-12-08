@@ -1,5 +1,5 @@
 /*
- * test/unit/core/pacer_scale.c - T4-2: pacer global maintenance RSS budget scales from maintenance_work_mem (no hardcoded 256 MB cap) and SIFT_PACE_FULL unthrottles idle WAL rate.
+ * test/unit/core/pacer_scale.c - T4-2: pacer global maintenance RSS budget scales from maintenance_work_mem (no hardcoded 256 MB cap) and the adaptive WAL ceiling applies while idle.
  */
 #include "postgres.h"
 
@@ -23,6 +23,8 @@ int			sift_maintenance_wal_rate = 0;
 
 static Size stub_maint_mem_bytes = (Size) 64 * 1024 * 1024;
 static bool stub_paced = true;
+static bool stub_streams;
+static uint64 stub_replay_lag;
 static int	stub_active_workers = 1;
 static TimestampTz stub_now = 1000000;
 
@@ -58,6 +60,19 @@ sift_maint_active_workers(void)
 	return stub_active_workers;
 }
 
+bool
+sift_maint_standby_lag(uint64 *lag)
+{
+	*lag = stub_replay_lag;
+	return stub_streams;
+}
+
+int
+sift_worker_tier(void)
+{
+	return SIFT_TIER_P0;
+}
+
 static void
 test_rss_cap_scales_from_maint_work_mem(void)
 {
@@ -89,35 +104,39 @@ test_rss_cap_scales_from_maint_work_mem(void)
 }
 
 static void
-test_wal_rate_unthrottled_when_idle(void)
+test_wal_rate_by_load_and_standby(void)
 {
 	SiftPacerTelemetry *t = telemetry();
 	int			kbps;
 
-	/* Idle cluster (SIFT_PACE_FULL) with sift_maintenance_wal_rate = 0 must be unthrottled (0). */
 	sift_maintenance_wal_rate = 0;
 	pg_atomic_write_u64(&t->w.last_sample_ts, (uint64) stub_now);
 	pg_atomic_write_u32(&t->w.pacer_mode, SIFT_PACE_FULL);
 	pg_atomic_write_u32(&t->w.share_pm, 0);
 
-	kbps = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
-	SIFT_CHECKF(kbps == 0, "SIFT_PACE_FULL idle WAL rate must be unthrottled (0), got %d kB/s", kbps);
+	kbps = sift_pacer_wal_rate_kbps();
+	SIFT_CHECKF(kbps == 8192, "idle WAL rate is 8 MiB/s, got %d KiB/s", kbps);
 
 	/* Explicit GUC override is still honored even when idle. */
-	sift_maintenance_wal_rate = 8192;
-	kbps = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
-	SIFT_CHECKF(kbps == 8192, "explicit sift.maintenance_wal_rate must be honored (got %d)", kbps);
+	stub_streams = true;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
+	stub_replay_lag = SIFT_STANDBY_SLOW_LAG;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 1024);
+	stub_streams = false;
+	sift_maintenance_wal_rate = 2048;
+	kbps = sift_pacer_wal_rate_kbps();
+	SIFT_CHECKF(kbps == 2048, "explicit sift.maintenance_wal_rate must be honored (got %d)", kbps);
 
 	/* Under MODERATE / THROTTLED load with auto rate (0), WAL rate remains paced (> 0). */
 	sift_maintenance_wal_rate = 0;
 	pg_atomic_write_u32(&t->w.pacer_mode, SIFT_PACE_MODERATE);
 	pg_atomic_write_u32(&t->w.share_pm, 500);
-	kbps = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
+	kbps = sift_pacer_wal_rate_kbps();
 	SIFT_CHECKF(kbps > 0, "SIFT_PACE_MODERATE WAL rate must stay paced (> 0), got %d", kbps);
 
 	pg_atomic_write_u32(&t->w.pacer_mode, SIFT_PACE_THROTTLED);
 	pg_atomic_write_u32(&t->w.share_pm, 500);
-	kbps = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
+	kbps = sift_pacer_wal_rate_kbps();
 	SIFT_CHECKF(kbps > 0, "SIFT_PACE_THROTTLED WAL rate must stay paced (> 0), got %d", kbps);
 
 	/* Heavy per-relation ingest must NOT boost WAL rate while SIFT_PACE_THROTTLED. */
@@ -133,7 +152,7 @@ test_wal_rate_unthrottled_when_idle(void)
 		pg_atomic_write_u32(&w->share_pm, 500);
 		sift_pacer_queue_relation(777);
 		sift_pacer_note_rel_write(777, (uint64) 64 * 1024 * 1024);
-		boosted = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
+		boosted = sift_pacer_wal_rate_kbps();
 		SIFT_CHECKF(boosted == kbps,
 					"SIFT_PACE_THROTTLED WAL rate must ignore write boost (got %d vs %d kB/s)",
 					boosted, kbps);
@@ -146,6 +165,6 @@ int
 main(void)
 {
 	test_rss_cap_scales_from_maint_work_mem();
-	test_wal_rate_unthrottled_when_idle();
+	test_wal_rate_by_load_and_standby();
 	return sift_check_summary();
 }

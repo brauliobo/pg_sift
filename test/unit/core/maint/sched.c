@@ -15,13 +15,13 @@
 #undef qsort
 
 #include "test/common/bench.h"
-
 #include "core/maint/sched.c"
 #include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
 #include "core/maint/sched_reap.c"
+#include "core/maint/snapshot.c"
 
 sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
 __thread int sift_shm_procno;

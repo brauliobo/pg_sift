@@ -6,6 +6,8 @@
 
 #ifdef SIFT_TESTING
 
+#include "access/relation.h"
+#include "executor/instrument.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
@@ -14,6 +16,8 @@
 #include "utils/wait_event.h"
 #include "utils/builtins.h"
 
+#include "core/derived.h"
+#include "core/inspect.h"
 #include "core/maint/sched.h"
 #include "core/sql/sql.h"
 #include "core/worker.h"
@@ -21,6 +25,8 @@
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue);
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);
 PG_FUNCTION_INFO_V1(sift_test_maint_stats);
+PG_FUNCTION_INFO_V1(sift_test_maint_can_write);
+PG_FUNCTION_INFO_V1(sift_test_maint_budgeted_step);
 PG_FUNCTION_INFO_V1(sift_test_maint_queue_diag);
 PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
@@ -90,7 +96,7 @@ sift_test_maint_enqueue_part(PG_FUNCTION_ARGS)
 {
 	SiftMaintReq req = {
 		.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),
-		.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = (uint64) PG_GETARG_INT64(2)
+		.tier = PG_NARGS() == 4 ? PG_GETARG_INT32(3) : SIFT_MAINT_TIER_DEFAULT,.part_id = (uint64) PG_GETARG_INT64(2)
 	};
 
 	if (req.kind < 0 || req.kind >= SIFT_MK_N)
@@ -134,6 +140,63 @@ sift_test_maint_stats(PG_FUNCTION_ARGS)
 	v[2] = Int64GetDatum(st.stats.completed);
 	v[3] = Int64GetDatum(st.stats.spawned);
 	v[4] = Int32GetDatum(st.queued[0] + st.queued[1] + st.queued[2] + st.queued[3] + st.claimed);
+	return sift_result_row(fcinfo, v, n);
+}
+
+Datum
+sift_test_maint_can_write(PG_FUNCTION_ARGS)
+{
+	const uint64 budget = (uint64) PG_GETARG_INT32(0) << 20;
+	const uint64 bytes = (uint64) PG_GETARG_INT32(3) << 20;
+	const bool	indivisible = PG_GETARG_BOOL(4);
+	uint64		wal = pgWalUsage.wal_bytes;
+	bool		allowed;
+
+	(void) sift_maint_step_begin();
+	pgWalUsage.wal_bytes += (uint64) PG_GETARG_INT32(1) << 10;
+	sift_maint_written((uint64) PG_GETARG_INT32(2) << 20);
+	allowed = sift_maint_step_can_write_est(budget, bytes, indivisible);
+	if (allowed && PG_GETARG_BOOL(5))
+		allowed = sift_maint_step_can_write_est(budget, bytes, indivisible);
+	pgWalUsage.wal_bytes = wal;
+	sift_maint_step_end();
+	PG_RETURN_BOOL(allowed);
+}
+
+Datum
+sift_test_maint_budgeted_step(PG_FUNCTION_ARGS)
+{
+	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),.tier = SIFT_TIER_P1};
+	const uint64 seed = PG_GETARG_INT32(2);
+	const uint64 wal_at = pgWalUsage.wal_bytes;
+	Datum		v[3];
+	bool		n[3] = {0};
+
+	(void) sift_maint_step_begin();
+	pgWalUsage.wal_bytes += seed;
+	PG_TRY();
+	{
+		SiftMaintStep step;
+
+		if (claim.kind == SIFT_MK_DERIVED_REFRESH)
+			step = sift_derived_step(claim.rel);
+		else
+		{
+			Relation	rel = sift_open_target(claim.rel, ShareUpdateExclusiveLock, ACL_MAINTAIN);
+
+			step = sift_maint_storage_step(rel, &claim);
+			relation_close(rel, NoLock);
+		}
+		v[0] = BoolGetDatum(step == SIFT_MSTEP_MORE);
+		v[1] = Int64GetDatum(sift_maint_step_bytes());
+		v[2] = Int64GetDatum(pgWalUsage.wal_bytes - wal_at - seed);
+	}
+	PG_FINALLY();
+	{
+		sift_maint_step_end();
+		pgWalUsage.wal_bytes -= seed;
+	}
+	PG_END_TRY();
 	return sift_result_row(fcinfo, v, n);
 }
 
