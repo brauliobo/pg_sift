@@ -8,6 +8,7 @@
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_inherits.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
@@ -359,7 +360,8 @@ window_agg_may_raise(const WindowAgg *wa)
 static bool
 plan_expr_unsafe(const PlanRaiseWalk *w, const Node *n)
 {
-	return w->reject_volatile ? !agg_node_quiet(unconstify(Node *, n)) : sift_agg_fuse_virtual_expr_may_raise(NULL, n);
+	return w->reject_volatile ? !agg_node_quiet(unconstify(Node *, n)) || agg_node_has_extern_param(n) :
+		sift_agg_fuse_virtual_expr_may_raise(NULL, n);
 }
 
 static bool
@@ -446,6 +448,22 @@ single_child_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_ma
 	}
 }
 
+static bool
+scan_relation_unsafe(const PlanRaiseWalk *w, Index rel)
+{
+	if (w->reject_volatile)
+	{
+		const RangeTblEntry *rte = rt_fetch(rel, w->planned->rtable);
+
+		if (rte->relkind == RELKIND_FOREIGN_TABLE || (rte->inh && has_subclass(rte->relid)))
+			return true;
+		foreach_node(AppendRelInfo, app, w->planned->appendRelations)
+			if (app->child_relid == rel && OidIsValid(app->parent_reloid))
+				return true;
+	}
+	return false;
+}
+
 bool
 sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 {
@@ -478,7 +496,7 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const IndexScan *is = (const IndexScan *) plan;
 
-				raises = index_oid_may_raise(is->indexid) ||
+				raises = scan_relation_unsafe(w, is->scan.scanrelid) || index_oid_may_raise(is->indexid) ||
 					plan_expr_unsafe(w, (const Node *) is->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) is->indexqualorig) ||
 					plan_expr_unsafe(w, (const Node *) is->indexorderby) ||
@@ -493,7 +511,7 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const IndexOnlyScan *ios = (const IndexOnlyScan *) plan;
 
-				raises = index_oid_may_raise(ios->indexid) ||
+				raises = scan_relation_unsafe(w, ios->scan.scanrelid) || index_oid_may_raise(ios->indexid) ||
 					plan_expr_unsafe(w, (const Node *) ios->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) ios->recheckqual) ||
 					plan_expr_unsafe(w, (const Node *) ios->indexorderby);
@@ -503,13 +521,14 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const BitmapIndexScan *bis = (const BitmapIndexScan *) plan;
 
-				raises = index_oid_may_raise(bis->indexid) ||
+				raises = scan_relation_unsafe(w, bis->scan.scanrelid) || index_oid_may_raise(bis->indexid) ||
 					plan_expr_unsafe(w, (const Node *) bis->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) bis->indexqualorig);
 				break;
 			}
 		case T_BitmapHeapScan:
-			raises = plan_expr_unsafe(w, (const Node *) ((const BitmapHeapScan *) plan)->bitmapqualorig);
+			raises = scan_relation_unsafe(w, ((const Scan *) plan)->scanrelid) ||
+				plan_expr_unsafe(w, (const Node *) ((const BitmapHeapScan *) plan)->bitmapqualorig);
 			break;
 		case T_BitmapAnd:
 		case T_BitmapOr:
@@ -518,7 +537,8 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			break;
 		case T_TidScan:
 		case T_TidRangeScan:
-			raises = plan_expr_unsafe(w, IsA(plan, TidScan) ?
+			raises = scan_relation_unsafe(w, ((const Scan *) plan)->scanrelid) ||
+				plan_expr_unsafe(w, IsA(plan, TidScan) ?
 														  (const Node *) ((const TidScan *) plan)->tidquals :
 														  (const Node *) ((const TidRangeScan *) plan)->tidrangequals);
 			break;
@@ -616,6 +636,8 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				break;
 			}
 		case T_SeqScan:
+			raises = scan_relation_unsafe(w, ((const Scan *) plan)->scanrelid);
+			break;
 		case T_Material:
 		case T_Gather:
 		case T_NamedTuplestoreScan:
@@ -633,23 +655,15 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 	return raises || sift_agg_fuse_plan_may_raise(w, plan->lefttree, target_raise_mask) ||
 		sift_agg_fuse_plan_may_raise(w, plan->righttree, target_raise_mask);
 }
-bool
-agg_plan_skip_unsafe(const Plan *plan)
-{
-	PlanRaiseWalk w = {.reject_volatile = true};
-
-	return (plan != NULL && !bms_is_empty(plan->extParam)) || sift_agg_fuse_plan_may_raise(&w, plan, 0);
-}
 
 static bool
-probed_join_skip_unsafe(const NestLoop *loop)
+probed_join_skip_unsafe(PlanRaiseWalk *w, const NestLoop *loop, const struct SiftAggScanSrc *fact)
 {
 	const Plan *join = &loop->join.plan;
 	const Plan *outer = outerPlan(loop);
 	const Plan *inner = innerPlan(loop);
 	const CustomScan *keys;
 	Bitmapset  *params = NULL;
-	PlanRaiseWalk w = {.reject_volatile = true};
 	bool		local_params;
 
 	if (loop->join.jointype != JOIN_INNER || loop->join.joinqual != NIL ||
@@ -660,11 +674,10 @@ probed_join_skip_unsafe(const NestLoop *loop)
 		return true;
 	keys = (const CustomScan *) outer;
 	if (keys->custom_private == NIL ||
-		sift_agg_fuse_spec_may_raise(sift_agg_spec_unpack(keys->custom_private, NULL), 0, NULL) ||
 		sift_agg_packed_has_volatile((Node *) keys->custom_private) ||
 		contain_volatile_functions((Node *) keys->custom_exprs) ||
 		contain_volatile_functions((Node *) keys->custom_scan_tlist) ||
-		plan_list_may_raise(&w, keys->custom_plans, 0))
+		plan_list_may_raise(w, keys->custom_plans, 0))
 		return true;
 	foreach_node(NestLoopParam, p, loop->nestParams)
 		if (!agg_node_quiet((Node *) p->paramval))
@@ -673,25 +686,39 @@ probed_join_skip_unsafe(const NestLoop *loop)
 		params = bms_add_member(params, p->paramno);
 	local_params = bms_is_subset(inner->extParam, params);
 	bms_free(params);
-	return !local_params || sift_agg_fuse_plan_may_raise(&w, inner, 0);
+	return !local_params || sift_agg_fuse_plan_may_raise(w, inner, 0) ||
+		sift_agg_fuse_probe_spec_may_raise(sift_agg_spec_unpack(keys->custom_private, NULL), fact);
 }
 
-bool
-agg_probed_lookup_skip_unsafe(const Plan *plan, bool probed)
+static bool
+lookup_skip_unsafe(PlanRaiseWalk *w, const Plan *plan, bool probed, const struct SiftAggScanSrc *fact)
 {
 	const Plan *lookup = plan;
 
-	if (plan == NULL || !probed)
-		return agg_plan_skip_unsafe(plan);
 	if (!bms_is_empty(plan->extParam))
 		return true;
-	while (lookup != NULL && IsA(lookup, SubqueryScan))
+	if (probed)
 	{
-		if (lookup->qual != NIL || lookup->initPlan != NIL || !agg_node_quiet((Node *) lookup->targetlist))
-			return true;
-		lookup = ((const SubqueryScan *) lookup)->subplan;
+		while (lookup != NULL && IsA(lookup, SubqueryScan))
+		{
+			if (lookup->qual != NIL || lookup->initPlan != NIL || !agg_node_quiet((Node *) lookup->targetlist))
+				return true;
+			lookup = ((const SubqueryScan *) lookup)->subplan;
+		}
+		if (lookup != NULL && IsA(lookup, NestLoop))
+			return probed_join_skip_unsafe(w, (const NestLoop *) lookup, fact);
 	}
-	return lookup != NULL && IsA(lookup, NestLoop) ? probed_join_skip_unsafe((const NestLoop *) lookup) : agg_plan_skip_unsafe(plan);
+	return sift_agg_fuse_plan_may_raise(w, plan, 0);
+}
+
+bool
+agg_lookup_skip_unsafe(const PlanState *state, bool probed, const struct SiftAggScanSrc *fact)
+{
+	PlanRaiseWalk w = {.planned = state->state->es_plannedstmt,.reject_volatile = true};
+	const bool unsafe = lookup_skip_unsafe(&w, state->plan, probed, fact);
+
+	bms_free(w.visiting);
+	return unsafe;
 }
 
 bool

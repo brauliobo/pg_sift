@@ -18,6 +18,7 @@ struct TwoHash;
 
 struct SiftAggGroup;
 struct SiftAggPgExpr;
+struct SiftAggScanSrc;
 struct TwoGranSet;
 
 typedef enum SiftTwoKeyKind
@@ -125,8 +126,8 @@ extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
 										uint32 *lookup_dims_out, int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
-extern bool sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out);
-extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDeadLookup *lookup, MemoryContext cx);
+extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
+										  SiftTwoDeadLookup *lookup, MemoryContext cx);
 
 struct TwoIdMap;
 extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,

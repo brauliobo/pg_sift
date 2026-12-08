@@ -14,7 +14,8 @@
 #include "nodes/primnodes.h"
 #include "utils/lsyscache.h"
 
-struct Plan;
+struct PlanState;
+struct SiftAggScanSrc;
 
 /* A policy, a security barrier or FORCE ROW LEVEL SECURITY applies to the relation or the sub-select the entry reads, for the invoking role or for the owner of the view it is read through */
 extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
@@ -67,8 +68,7 @@ extern bool agg_node_may_raise(Node *n);
 extern bool agg_unplanned_node_may_raise(Node *n);
 /* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
-extern bool agg_plan_skip_unsafe(const struct Plan *plan);
-extern bool agg_probed_lookup_skip_unsafe(const struct Plan *plan, bool probed);
+extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
 /* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
 extern bool agg_cte_query_may_raise(Node *n);
 extern bool agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes);

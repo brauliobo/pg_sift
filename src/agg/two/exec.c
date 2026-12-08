@@ -19,6 +19,7 @@
 #include "agg/exec/int.h"
 #include "agg/explain.h"
 #include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "agg/star/run.h"
 #include "agg/two/fold.h"
 #include "agg/unnest/cells.h"
@@ -363,6 +364,9 @@ arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan)
 	for (int g = 0; d >= 0 && g < x->ndims; g++)
 		if ((x->dim[g].guard_dims >> d) & 1)
 			d = -1;
+	if (d >= 0 && !OidIsValid(plan->dead_lookup.plan.lookup_relid) &&
+		agg_lookup_skip_unsafe(list_nth(ist->css.custom_ps, d), x->dim[d].probed, NULL))
+		d = -1;
 	return sift_agg_star_open_deferred(ist->star, ist->nsources, d) == SSO_SCAN &&
 		sift_agg_star_one_pass(ist->star) &&
 		ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, plan);
@@ -420,7 +424,8 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	plan_out->dead_lookup.dim_states = css->custom_ps;
 	if (plan_out->mapped_raw_leaf >= 0)
 		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],
-									  list_nth(css->custom_ps, plan_out->dead_left_dim), &plan_out->dead_lookup, st->gcx);
+									  list_nth(css->custom_ps, plan_out->dead_left_dim),
+									  ist->nsources == 1 ? &ist->sources[0] : NULL, &plan_out->dead_lookup, st->gcx);
 	*sub_out = sub;
 	*css_out = css;
 	*ist_out = ist;

@@ -591,6 +591,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.array_length = true,
 	.unnest_keys = true,
 	.paths_exact = sift_f2_jsonb_paths_exact,
+	.recordset_exact = sift_f2_jsonb_recordset_exact,
 	.float8_paths_bounded = sift_f2_jsonb_float8_paths_bounded,
 	.int_casts = true,
 	.path_casts = true,

@@ -515,7 +515,7 @@ BEGIN
   PERFORM set_config('sift.enable_agg', enabled::text, true);
   EXECUTE q;
   RETURN '00000';
-EXCEPTION WHEN division_by_zero OR invalid_text_representation THEN
+EXCEPTION WHEN division_by_zero OR invalid_parameter_value OR invalid_text_representation THEN
   RETURN SQLSTATE;
 END $$;
 BEGIN;
@@ -586,7 +586,7 @@ BEGIN;
 SET LOCAL seq_page_cost = 100;
 SET LOCAL sift.agg_force = on;
 SET LOCAL enable_memoize = off;
-SELECT pg_temp.check_rollup('parameterized lookup with unnest keys', pg_temp.rollup(), true, 4);
+SELECT pg_temp.check_rollup('parameterized lookup with unnest keys', pg_temp.rollup(), false, 12);
 check_rollup
 parameterized lookup with unnest keys: ok
 (1 row)
@@ -623,6 +623,50 @@ unused lookup qual|AS NOT MATERIALIZED|22012|22012
 unused lookup InitPlan|AS MATERIALIZED|22012|22012
 unused lookup InitPlan|AS NOT MATERIALIZED|22012|22012
 (4 rows)
+DO $$
+DECLARE
+  c record;
+  q text := pg_temp.rollup();
+  sealed bool;
+  enabled bool;
+  actual text;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+    (1, '{}'::jsonb, '22023'),
+    (1, 'null'::jsonb, '22023'),
+    (1, '[null]'::jsonb, '22023'),
+    (1, '[{"cat":"x","sub":"a","score":"invalid"}]'::jsonb, '22P02'),
+    (2, '{}'::jsonb, '00000')
+  ) AS cases(id, items, expected) LOOP
+    BEGIN
+      UPDATE t_facts SET doc = jsonb_set(doc, '{items}', c.items) WHERE id = c.id;
+      FOREACH sealed IN ARRAY ARRAY[false, true] LOOP
+        IF sealed THEN
+          REINDEX INDEX t_facts_col;
+        END IF;
+        FOREACH enabled IN ARRAY ARRAY[false, true] LOOP
+          actual := pg_temp.query_state(q, enabled);
+          IF actual <> c.expected THEN
+            RAISE EXCEPTION 'recordset returned SQLSTATE %, expected % (agg %, sealed %, id %, items %)',
+              actual, c.expected, enabled, sealed, c.id, c.items;
+          END IF;
+        END LOOP;
+      END LOOP;
+      RAISE SQLSTATE 'ZX001';
+    EXCEPTION WHEN SQLSTATE 'ZX001' THEN
+      NULL;
+    END;
+  END LOOP;
+END $$;
+SAVEPOINT duplicate_key;
+INSERT INTO t_lmap
+SELECT 6, etype, cat, sub, mapped_cat, mapped_sub, scope_ids, bad_div FROM t_lmap WHERE id = 1;
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('parameterized duplicate lookup key', pg_temp.rollup(), true);
+check_rollup
+parameterized duplicate lookup key: ok
+(1 row)
+ROLLBACK TO duplicate_key;
 COMMIT;
 SELECT count(*) AS errors FROM sift.check('t_facts_col');
 errors

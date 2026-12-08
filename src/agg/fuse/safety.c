@@ -306,8 +306,8 @@ sift_agg_group_order_may_raise(const SiftAggSpec *spec)
 	return false;
 }
 
-bool
-sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids)
+static bool
+spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool unnest_covered, bool *skip_kids)
 {
 	Bitmapset  *f8_paths = NULL;
 	bool		dr = false;
@@ -320,13 +320,73 @@ sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, b
 		spec->rows || spec->prune != NULL || spec->prune_array != NULL ||
 		OidIsValid(spec->text_indexoid) ||
 		!spec_cols_cast_ok(spec, &f8_paths) || f8_paths != NULL ||
-		(spec->ext != NULL && spec->ext->unnest))
+		(spec->ext != NULL && spec->ext->unnest && !unnest_covered))
 		return (bms_free(f8_paths), true);
 	if (spec->date_range_raises || dr)
 		mask |= FUSE_RAISE_DATE;
 	if (spec_has_agg_overflow(spec))
 		mask |= FUSE_RAISE_OVF;
 	return (mask & ~target_raise_mask) != 0;
+}
+
+bool
+sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids)
+{
+	return spec_may_raise(spec, target_raise_mask, false, skip_kids);
+}
+
+static bool
+probe_recordset_safe(const SiftAggSpec *keys, const SiftAggScanSrc *fact)
+{
+	const SiftAggExt *x = keys->ext;
+	const SiftAggExt *outer = fact->spec->ext;
+	const SiftAggXElem *el = &x->elem;
+	const SiftAggXElem *covered = &outer->elem;
+	Relation host = fact->index != NULL ? fact->index : fact->heap;
+	Bitmapset *paths;
+	bool safe;
+
+	if (keys->nparts != 0 || keys->relid != RelationGetRelid(host) || keys->is_table != (fact->index == NULL) ||
+		el->fn != SAGG_E_RECORDSET || covered->fn != el->fn || el->attno != covered->attno ||
+		el->group_leaf < 0 || el->group_leaf != covered->group_leaf || el->ncols != covered->ncols ||
+		el->left != covered->left || el->semi != covered->semi ||
+		(el->key == NULL) != (covered->key == NULL) || (el->key != NULL && strcmp(el->key, covered->key) != 0) ||
+		x->ntests != 0 || x->nstreams != 0 || fact->ops->jsonb->recordset_exact == NULL ||
+		!equal(x->elem_names, outer->elem_names))
+		return false;
+	for (int c = 0; c < el->ncols; c++)
+		if (el->col_leaf[c] < 0 || el->col_leaf[c] != covered->col_leaf[c] ||
+			el->col_type[c] != covered->col_type[c] || el->col_kind[c] != covered->col_kind[c] ||
+			el->col_valid_type[c] != covered->col_valid_type[c])
+			return false;
+
+	/* The arm can prune rows before unnest, so the proof includes the entire probe source. */
+	paths = bms_make_singleton(el->group_leaf);
+	for (int c = 0; c < el->ncols; c++)
+		paths = bms_add_member(paths, el->col_leaf[c]);
+	safe = fact->ops->jsonb->recordset_exact(host, keys->is_table, el->group_leaf, paths);
+	bms_free(paths);
+	return safe;
+}
+
+bool
+sift_agg_fuse_probe_spec_may_raise(const SiftAggSpec *spec, const SiftAggScanSrc *fact)
+{
+	const SiftAggExt *x = spec->ext;
+	Bitmapset *f8_paths = NULL;
+
+	if (spec_may_raise(spec, 0, fact != NULL, NULL))
+		return true;
+	if (x == NULL)
+		return false;
+	if (x->key_raises || x->jexpr_row || x->late_joined || x->test_inits != NIL ||
+		sift_agg_fuse_expr_may_raise(NULL, (const Node *) x->first_quals) ||
+		sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) x->late_probe))
+		return true;
+	for (int c = 0; c < x->nrcol; c++)
+		if (!col_cast_ok(&x->rcol[c], &f8_paths) || f8_paths != NULL)
+			return (bms_free(f8_paths), true);
+	return x->unnest && !probe_recordset_safe(spec, fact);
 }
 
 static void

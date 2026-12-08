@@ -41,7 +41,7 @@ typedef struct JpathKey
 	uint32		total_parts;
 	bool		is_table;
 	bool		has_limit;
-	uint8		pad[2];
+	uint16		strict_leaf1;
 } JpathKey;
 
 typedef struct JpathLocalEntry
@@ -98,7 +98,7 @@ jpath_shm_get(Relation rel)
 
 static bool
 jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const SiftPlanSnapshot *plan,
-			   const Bitmapset *paths, const double *limit, JpathKey *out)
+			   const Bitmapset *paths, const double *limit, int strict_leaf, JpathKey *out)
 {
 	uint32		total_parts = 0;
 	uint64		first_gen = 0;
@@ -133,6 +133,7 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 	out->total_parts = total_parts;
 	out->is_table = is_table;
 	out->has_limit = limit != NULL;
+	out->strict_leaf1 = strict_leaf + 1;
 	if (limit != NULL)
 		memcpy(&out->limit_bits, limit, sizeof(double));
 	return true;
@@ -352,23 +353,23 @@ sift_f2_path_granule_exact(Relation rel, const SiftPart *part, const SiftGranule
 	bool	   *want = palloc0(part->hdr.ncols * sizeof(bool));
 	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);	/* check-memory: allow bounded to one granule record */
 	SiftGranuleView v;
-	uint8		tags[SIFT_GRANULE_ROWS];
-	int			n;
+	SiftExcReader reader;
+	bool exact = true;
 
 	want[exc->col] = true;
 	sift_part_read_granule_into(rel, part, exc->granule, want, gd, rec);
 	v = sift_granule_open_part(rel, part, rec, gd->data_len, gd);
-	n = sift_granule_tags(&v, exc->col, tags);
+	sift_exc_reader_open(&v, exc->col, &reader);
+	for (uint32 i = 0; exact && i < reader.n_entries; i++)
+		exact = sift_f2_path_tag_exact(reader.entries[i].reserved);
+	sift_exc_reader_close(&reader);
 	pfree(rec);
 	pfree(want);
-	for (int r = 0; r < n; r++)
-		if (!sift_f2_path_tag_exact(tags[r]))
-			return false;
-	return true;
+	return exact;
 }
 
 static bool
-part_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id, const Bitmapset *paths)
+part_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id, const Bitmapset *paths, int strict_leaf)
 {
 	SiftPart   *part = sift_part_open_desc(rel, d, part_id);
 	uint64		len;
@@ -384,7 +385,7 @@ part_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, 
 		if (col < 0 || col >= part->hdr.ncols)
 			return false;
 		for (uint64 i = 0; exc != NULL && i < len / sizeof(*exc); i++)
-			if (exc[i].col == col && !sift_f2_path_granule_exact(rel, part, dir, &exc[i]))
+			if (exc[i].col == col && (leaf == strict_leaf || !sift_f2_path_granule_exact(rel, part, dir, &exc[i])))
 				return false;
 	}
 	return true;
@@ -438,7 +439,7 @@ part_float8_paths_bounded(Relation rel, SiftF2Store *store, const SiftPartDesc *
 }
 
 static bool
-sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *limit)
+sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *limit, int strict_leaf)
 {
 	SiftF2Store *store;
 	const SiftPlanSnapshot *plan;
@@ -451,7 +452,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		return false;
 	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
 	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, &key);
+	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, strict_leaf, &key);
 	if (cacheable)
 	{
 		if (jpath_local_lookup(&key, &covered))
@@ -476,7 +477,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 			MemoryContext old = MemoryContextSwitchTo(cx);
 
 			covered = !BlockNumberIsValid(d->col_delta_blk) && (limit == NULL ?
-				part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths) :
+				part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths, strict_leaf) :
 				part_float8_paths_bounded(rel, store, d, (uint32) e->part_id, paths, *limit));
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
@@ -494,11 +495,17 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 bool
 sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths)
 {
-	return sealed_paths(rel, is_table, paths, NULL);
+	return sealed_paths(rel, is_table, paths, NULL, -1);
+}
+
+bool
+sift_f2_jsonb_recordset_exact(Relation rel, bool is_table, int group_leaf, const Bitmapset *paths)
+{
+	return sealed_paths(rel, is_table, paths, NULL, group_leaf);
 }
 
 bool
 sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit)
 {
-	return sealed_paths(rel, is_table, paths, &limit);
+	return sealed_paths(rel, is_table, paths, &limit, -1);
 }

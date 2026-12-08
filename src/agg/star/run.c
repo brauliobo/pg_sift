@@ -15,7 +15,6 @@
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
-#include "agg/safety.h"
 #include "agg/star/first_row.h"
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
@@ -682,8 +681,6 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 SiftStarOpen
 sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d)
 {
-	if (d >= 0 && agg_probed_lookup_skip_unsafe(r->ps[d]->plan, r->x->dim[d].probed))
-		d = -1;
 	r->deferred = d;
 	if (d >= 0)
 		r->nparts[d] = 1;

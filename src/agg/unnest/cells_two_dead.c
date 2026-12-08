@@ -168,7 +168,7 @@ sift_two_unused_left_dim(const SiftAggExt *x, const List *states)
 		const SiftAggXDim *xd = &x->dim[d];
 		/* Every read by the join, an expression or another dimension uses a payload slot. */
 		if (xd->at_most_one && xd->npay == 0 && !(guards & (UINT32_C(1) << d)) && x->on[d] == NIL &&
-			!agg_probed_lookup_skip_unsafe(((const PlanState *) list_nth(states, d))->plan, xd->probed))
+			!agg_lookup_skip_unsafe(list_nth(states, d), xd->probed, NULL))
 			return d;
 	}
 	return -1;
@@ -550,8 +550,8 @@ collect_key_qual(SiftTwoDeadLookupPlan *out, PlanState *root, PlanState *join, c
 	return false;
 }
 
-bool
-sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
+static bool
+inspect_dead_lookup_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookupPlan *out)
 {
 	PlanState *join = NULL;
 	PlanState *unique_ps = NULL;
@@ -607,7 +607,7 @@ sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 			return false;
 	}
 	out->parameterized = join != NULL;
-	if (agg_probed_lookup_skip_unsafe(dim_ps->plan, out->parameterized))
+	if (agg_lookup_skip_unsafe(dim_ps, out->parameterized, fact))
 		return false;
 	if (IsA(inner->plan, IndexScan))
 	{
@@ -672,7 +672,8 @@ lookup_attnum(AttrNumber slot, const AttrNumber *slots, const AttrNumber *attnum
 }
 
 void
-sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDeadLookup *lookup, MemoryContext cx)
+sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
+						   SiftTwoDeadLookup *lookup, MemoryContext cx)
 {
 	SiftTwoDeadLookupPlan scan;
 	SiftTwoDeadLookupPlan bound = {0};
@@ -682,7 +683,7 @@ sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDea
 	if (lookup->key_mask != (UINT32_C(1) << dim->nkeys) - 1)
 		return;
 	old = MemoryContextSwitchTo(cx);
-	ok = sift_two_inspect_dead_lookup_plan(ps, &scan);
+	ok = inspect_dead_lookup_plan(ps, fact, &scan);
 	MemoryContextSwitchTo(old);
 	if (!ok || scan.parameterized != dim->probed || (scan.parameterized && !scan.has_limit_one))
 		return;
