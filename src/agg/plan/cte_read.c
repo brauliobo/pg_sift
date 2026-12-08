@@ -148,7 +148,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
-query_own_raises(const Query *q, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
+query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
 	Query		no_quals;
@@ -167,8 +167,8 @@ query_own_raises(const Query *q, bool rest_covered, bool skip_tlist, bool *pre_s
 																	rte->tablefunc)) ||
 			(sift_rte_groupexprs(rte) != NIL &&
 			 agg_query_expr_may_raise(&no_quals, (Node *) sift_rte_groupexprs(rte)) &&
-			 !(rest_covered && rw->rest_raises && !rw->where_raises &&
-			   sift_cte_groups_quiet_after_input(q, sift_rte_groupexprs(rte), rw->body))))
+			 !(direct && rest_covered && !rw->where_raises &&
+			   sift_cte_groups_quiet_after_input(q, sift_rte_groupexprs(rte), rw->body, direct))))
 			return (*pre_scan_raises = true), true;
 	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
 	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
@@ -493,12 +493,12 @@ static bool
 walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, ReadWalk *rw,
 		   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out)
 {
-	Index		rti = 0;
+	Index		rti = 0, direct = 0;
 	Query	   *f;
 	const int	nrtable = list_length(q->rtable);
 	uint8	   *rt_flags, q_flags = 0;
 	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
-	bool		direct = false, reads = false, rtable_reads = false, all_bar = true, has_bar = false, all_qbar = true, has_qbar = false;
+	bool		reads = false, rtable_reads = false, all_bar = true, has_bar = false, all_qbar = true, has_qbar = false;
 	bool		uncond_reach = false, independent_raises = false, sub_excused = false;
 	const bool	is_union_all = q->setOperations != NULL && sift_cte_union_all(q->setOperations) &&
 							   q->limitCount == NULL && q->limitOffset == NULL;
@@ -587,7 +587,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				q->limitCount == NULL && q->limitOffset == NULL &&
 				list_length(from) == 1 && IsA(linitial(from), RangeTblRef) && linitial_node(RangeTblRef, from)->rtindex == (int) rti;
 
-			direct = reads = rtable_reads = true;
+			direct = rti;
+			reads = rtable_reads = true;
 			rw->rest_whole &= whole_reader;
 			rw->rest_uncond |= u && whole_reader;
 			rw->all_uncond &= u;
@@ -796,7 +797,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		all_qbar &= !sw.reads;
 		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
-			query_own_raises(f, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
+			query_own_raises(f, direct, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
 							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
 		if (own_raises)
 		{

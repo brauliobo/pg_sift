@@ -123,6 +123,7 @@ SELECT * FROM pg_temp.check_comp('cte_union_all', $q$
         SELECT f.event_date, f.kind, f.amount
         FROM sc_facts f JOIN sc_groups g ON g.entity_id = f.entity_id
         WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND f.deleted_at IS NULL
+          AND f.event_date >= DATE '2024-01-01' AND f.event_date < DATE '2025-01-01'
     )
     SELECT 'month'::text AS grain, date_trunc('month', event_date)::text AS bucket, count(*) AS n, sum(amount) AS total FROM base GROUP BY 2
     UNION ALL

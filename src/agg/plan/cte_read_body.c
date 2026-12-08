@@ -253,16 +253,14 @@ sift_cte_remap_reader_expr(Node *expr, const Query *body, Index rti, int depth, 
 }
 
 bool
-sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body)
+sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body, Index rti)
 {
 	const List *from = q->jointree->fromlist;
-	Index		rti;
 
 	if (body->jointree->quals == NULL || body->setOperations != NULL || body->groupClause != NIL ||
 		body->groupingSets != NIL || body->hasAggs ||
-		list_length(from) != 1 || !IsA(linitial(from), RangeTblRef))
+		list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti)
 		return false;
-	rti = linitial_node(RangeTblRef, from)->rtindex;
 	foreach_ptr(Node, key, groups)
 	{
 		Node	   *input;
