@@ -767,6 +767,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		ev_n = n - first;
 		if (k->l2_from_l1)
 			l2_from_nodes(b, k, &l1_sec, &b->nodes[first], ev_n);
+		sift_sbld_unspill(b, k);
 		if (k->nrefs > 0)
 		{
 			has_final = true;
@@ -961,6 +962,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	PG_END_TRY();
 	pfree(em_pool);
+	sift_buffile_close(&b->spills);
 	if (stats != NULL)
 		*stats = b->stats;
 	b->closed = true;
@@ -973,6 +975,7 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 	if (b->closed)
 		return;
 	b->closed = true;
+	close_file(&b->spills);
 	close_file(&b->l0pool.file);
 	close_file(&b->l1pool.file);
 	drop_em(b->em);

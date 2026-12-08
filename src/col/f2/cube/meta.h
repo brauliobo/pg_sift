@@ -434,6 +434,7 @@ extern void sift_sday_init(SiftScopeDayTable *t);
 extern void sift_sday_free(SiftScopeDayTable *t);
 extern void sift_sday_clear(SiftScopeDayTable *t);
 extern void sift_sday_sort(const SiftScopeDayTable *t);
+extern void sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out);
 extern void sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
 extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDayTable *src, const SiftScopeDictMap *map);

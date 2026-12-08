@@ -467,7 +467,7 @@ sift_syear_free(SiftScopeYearTable *y)
  * 3. Packed DayBlock wire serialization & query merge
  * ------------------------------------------------------------------------- */
 
-static void
+void
 sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 {
 	const SiftScopeDayEntry *de = &t->e[idx];

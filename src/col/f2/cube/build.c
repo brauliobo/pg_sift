@@ -226,6 +226,7 @@ key_acc(SiftScopeBuild *b, uint32 ord)
 			k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
 		k->ord = ord;
 		k->scope_key = b->pm->scope_keys[ord];
+		k->spill.file = -1;
 		sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
 		sift_scube_init(&k->l2_all, sh);
 		sift_smonth_init(&k->l1_months);
