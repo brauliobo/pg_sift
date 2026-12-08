@@ -22,6 +22,8 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_L0_SHARD		18	/* a writer pauses before entering the hot-shard combiner */
 #define SIFT_F2_GATE_SCOPE_NEXT	23	/* a build wrote the summary of a scope it summarized with its parts and not the next one's (20 to 22 are col/scope/scope.h and col/f2) */
 
+#define SIFT_F2_GATE_SCOPE_EM	24	/* a scope build opened the output file for entity-month spill compaction */
+
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)
 #else
 #define SIFT_F2_GATE(phase)		((void) 0)

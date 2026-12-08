@@ -146,13 +146,8 @@ dim_grow(const SiftScopeShape *s, SiftScopeDim *d, uint32 need)
 void
 sift_sdim_overflow(SiftScopeDim *d)
 {
+	sift_sdim_release(d);
 	d->overflow = true;
-	d->ngroups = 0;
-	d->unsorted = false;
-	if (d->ht != NULL)
-		pfree(d->ht);
-	d->ht = NULL;
-	d->ht_cap = 0;
 }
 
 /* The record of key, created empty when it is new; NULL when the table has overflowed */
@@ -226,6 +221,12 @@ sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, S
 	sift_sdim_sort(s, sd);
 	if (sd->ngroups == 0)
 		return;
+	if (sd->ngroups == 1 && dd->ngroups == 1 &&
+		key_cmp(sift_rec_key(dd->groups), sift_rec_key(sd->groups), dd->nk) == 0)
+	{
+		fn(a, dd->groups, sd->groups, dd->nk);
+		return;
+	}
 	out = palloc((Size) (dd->ngroups + sd->ngroups) * gs);
 	while (i < dd->ngroups || j < sd->ngroups)
 	{

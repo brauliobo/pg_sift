@@ -361,6 +361,8 @@
 	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
+	X(scope_em_budget, "-", "col/f2/cube/ent_month.c", 2097152, "bytes", \
+	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
 	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1) \
 	X(preagg_off_max, "SIFT_PREAGG_MAX_OFF", "col/f2/preagg/v2.h", SIFT_PREAGG_MAX_OFF, "bytes", \

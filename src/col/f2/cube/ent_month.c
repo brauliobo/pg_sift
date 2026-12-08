@@ -1,8 +1,5 @@
 /*
- * col/f2/cube/ent_month.c - shared per-entity monthly summary accumulator
- * (SEC_SCOPE_ENTITY_MONTH): compact flat slots, fixed 2 KiB HyperLogLog early
- * sparse-cardinality drop, optional cross-worker atomic abort, unconditional
- * 64 KiB LZ4-framed spill runs merged into one every EM_MAX_RUNS spills, and early BufFileClose during k-way merge.
+ * col/f2/cube/ent_month.c - entity-month summaries with sparse-cardinality rejection and binary compaction of LZ4-framed spills.
  */
 /* check-memory: allow-allocs entity-month accumulator spills sorted LZ4 runs to BufFile past budget */
 #include "core/host.h"
@@ -15,11 +12,13 @@
 #include "col/f2/cube/ent_month_int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/f2/gate.h"
+#include "core/limits.h"
 #include "core/tempfile.h"
 
 #define EM_FRAME_BLK	(64 * 1024)
 #define EM_CHECK_STRIDE	256
-#define EM_MAX_RUNS		8
+#define EM_MAX_RUNS		64
 #define EM_HLL_BITS		11
 #define EM_HLL_M		(1U << EM_HLL_BITS)
 
@@ -86,7 +85,7 @@ typedef struct EmFrameHdr
 typedef struct EmSpillRun
 {
 	BufFile    *f;
-	uint32		n;
+	uint64		n;
 } EmSpillRun;
 
 struct SiftEntityMonthAcc
@@ -96,7 +95,6 @@ struct SiftEntityMonthAcc
 	bool		has_cut;		/* bin_cut holds the cuts of shape.bin_meas: else no bin is known */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	Size		budget;
-	Size		bytes;
 	Size		slot_size;
 	int8		bin_slot[SIFT_SCOPE_MEAS_CAP];
 	uint8		nbins;
@@ -114,9 +112,9 @@ struct SiftEntityMonthAcc
 	uint32		cap;
 	uint32	   *ht;
 	uint32		ht_cap;
-	EmSpillRun *runs;
+	EmSpillRun runs[EM_MAX_RUNS];
 	uint32		nruns;
-	uint32		cap_runs;
+	uint64		spills;
 };
 
 static inline SiftScopeShape
@@ -147,6 +145,7 @@ static inline uint64 em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->
 static inline uint32 em_hash(const EmKey *k) { uint64 h = em_hash64(k); return (uint32) (h ^ (h >> 32)); }
 static inline bool em_too_sparse(const SiftEntityMonthAcc *a) { return a->max_entries != UINT32_MAX && em_hll_estimate(a->hll) > (double) a->max_entries + (double) (a->max_entries / 4); }
 static int em_slot_cmp(const void *a, const void *b) { return em_key_cmp(&((const EmSlotHdr *) a)->k, &((const EmSlotHdr *) b)->k); }
+static inline Size em_slot_width(const SiftEntityMonthAcc *a) { return a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim); }
 static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return a->slots + (Size) idx * a->slot_size; }
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
 static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5; }
@@ -188,10 +187,7 @@ em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
 
 		/* Sort slot dims in place before shallow-copying into dst so sift_sdim_sort frees sd->ht here, not in a local copy later double-freed by em_release_dims. */
 		for (uint32 i = 0; i < a->ndim_all; i++)
-		{
-			a->dim_bytes -= Min(a->dim_bytes, (Size) sd[i].ht_cap * sizeof(uint16));
 			sift_sdim_sort(&a->shape, &sd[i]);
-		}
 		for (uint32 d = 0; d < a->shape.ndims; d++)
 			dst->dim[d] = sd[d];
 		for (uint32 r = 0; r < a->shape.nrollups; r++)
@@ -368,11 +364,12 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 		a->shape.dim_bins = false;
 	else
 		memcpy(a->bin_cut, bin_cut, sizeof(a->bin_cut));
-	a->budget = Max(budget, (Size) (2 * 1024 * 1024));
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
 	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
 		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
 	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
+	a->budget = Max((Size) sift_limit_or(scope_em_budget, Max(budget, (Size) (2 * 1024 * 1024))),
+					256 * sizeof(uint32) + em_slot_width(a));
 	return a;
 }
 
@@ -389,6 +386,7 @@ em_close_runs(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 	for (uint32 r = 0; r < a->nruns; r++)
 		close_file(&a->runs[r].f);
 	a->nruns = 0;
+	a->spills = 0;
 }
 
 static void
@@ -398,7 +396,6 @@ em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 		return;
 	em_release_dims(a, true);
 	a->n = 0;
-	a->bytes = 0;
 	em_close_runs(a, close_file);
 	if (a->slots != NULL)
 	{
@@ -424,6 +421,7 @@ void sift_em_drop_unwind(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close_
 static inline bool
 em_aborted(SiftEntityMonthAcc *a)
 {
+	CHECK_FOR_INTERRUPTS();
 	if (a->abort_flag != NULL && __atomic_load_n(a->abort_flag, __ATOMIC_RELAXED) != 0)
 	{
 		sift_em_drop(a);
@@ -442,6 +440,7 @@ em_flush_frame(BufFile *f, StringInfo fbuf)
 
 	if (fbuf->len == 0)
 		return;
+	CHECK_FOR_INTERRUPTS();
 	fh.raw_len = (uint32) fbuf->len;
 	fh.comp_len = 0;
 	if (sift_colz_available(SIFT_CC_ALG_LZ4))
@@ -502,34 +501,46 @@ em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 }
 
 static void
-em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w)
+em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w, uint32 first)
 {
-	em_flush_frame(w->run.f, &w->fbuf);
-	if (a->nruns == a->cap_runs)
-	{
-		a->cap_runs = a->cap_runs == 0 ? EM_MAX_RUNS : a->cap_runs * 2;
-		a->runs = a->runs == NULL ? palloc(a->cap_runs * sizeof(EmSpillRun)) : repalloc(a->runs, a->cap_runs * sizeof(EmSpillRun));
-	}
-	a->runs[a->nruns++] = w->run;
+	Assert(first < EM_MAX_RUNS);
+	a->runs[first] = w->run;
+	a->nruns = first + 1;
 	w->run.f = NULL;
 	pfree(w->fbuf.data);
 	pfree(w->cb.data);
 }
 
 typedef bool (*EmEmitFn) (void *arg, const EmKey *k, const SiftScopeCubeAcc *cube);
-static bool em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg);
+static bool em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg);
+static void em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w);
 
-/* A run written by fill: the writer is not a local of the PG_TRY, and its file is closed quietly when the write raises */
+/* A run written from slots or compacted runs: the writer is not a local of the PG_TRY, and its file is closed quietly when the write raises */
 static void
-em_write_run(SiftEntityMonthAcc *a, void (*fill) (SiftEntityMonthAcc *a, EmRunWriter *w), MemoryContext cx)
+em_write_run(SiftEntityMonthAcc *a, uint32 first, MemoryContext cx)
 {
 	EmRunWriter *w = palloc0(sizeof(EmRunWriter));
 
 	PG_TRY();
 	{
 		em_run_begin(w);
-		fill(a, w);
-		em_run_end(a, w);
+		if (first == a->nruns)
+			em_fill_slots(a, w);
+		else
+		{
+			SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_EM);
+			(void) em_merge(a, first, em_run_put, w);
+		}
+		em_flush_frame(w->run.f, &w->fbuf);
+#ifdef SIFT_TESTING
+		int			fileno;
+		off_t		offset;
+
+		BufFileTell(w->run.f, &fileno, &offset);
+		elog(DEBUG1, "sift entity-month spill: " UINT64_FORMAT " records, %d segments, %lld bytes",
+			 w->run.n, fileno, (long long) offset);
+#endif
+		em_run_end(a, w, first);
 	}
 	PG_CATCH();
 	{
@@ -542,14 +553,10 @@ em_write_run(SiftEntityMonthAcc *a, void (*fill) (SiftEntityMonthAcc *a, EmRunWr
 	pfree(w);
 }
 
-static void em_fill_merged(SiftEntityMonthAcc *a, EmRunWriter *w) { (void) em_merge(a, em_run_put, w); em_close_runs(a, sift_buffile_close); }
-
-/* The runs merged into one, equal entries summed, once there are EM_MAX_RUNS of them: the build never holds more temporary files than that */
-static void em_compact_runs(SiftEntityMonthAcc *a) { Assert(a->n == 0); em_write_run(a, em_fill_merged, CurrentMemoryContext); }
-
 static void
 em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 {
+	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 	for (uint32 i = 0; i < a->n; i++)
 	{
 		const char *slot = em_slot_at(a, i);
@@ -575,15 +582,12 @@ em_spill(SiftEntityMonthAcc *a)
 		return;
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
-	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-	em_write_run(a, em_fill_slots, old);
+	/* The runs represent the set bits of spills, largest first. A carry merges the slots and the suffix it replaces. */
+	em_write_run(a, a->nruns - pg_rightmost_one_pos64(++a->spills), old);
 	em_release_dims(a, false);
 	a->n = 0;
-	a->bytes = 0;
 	if (a->ht != NULL)
 		memset(a->ht, 0, sizeof(uint32) * a->ht_cap);
-	if (a->nruns >= EM_MAX_RUNS)
-		em_compact_runs(a);
 	MemoryContextSwitchTo(old);
 }
 
@@ -592,7 +596,7 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 {
 	EmKey		k = {entity_id, month_id, is_excl};
 	uint64		h64;
-	uint32		at;
+	uint32		at, cap = a->cap;
 	char	   *slot;
 
 	if (a->sparse)
@@ -623,27 +627,29 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 	}
 	if (a->n == a->cap || (uint64) (a->n + 1) * 2 > a->ht_cap)
 	{
-		uint32		next_cap = a->n == a->cap ?
-			Min(a->cap == 0 ? 128U : (a->cap > UINT32_MAX / 2 ? UINT32_MAX : a->cap * 2), a->max_entries) :
-			a->cap;
-		uint32		next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
-		Size		proj = (Size) next_cap * (a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim)) +
-			(Size) next_ht * sizeof(uint32) + a->dim_bytes;
+		const Size width = em_slot_width(a);
+		const uint32 next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
+		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes;
 
-		if (temp_file_limit != 0 && a->n > 0 && proj > a->budget)
+		if (a->n == a->cap)
+			cap = Min(a->cap == 0 ? 128U : (uint64) a->cap * 2, a->max_entries);
+		if (temp_file_limit != 0)
+			cap = Max(a->cap, Min(cap, (a->budget - Min(a->budget, overhead)) / width));
+		if (temp_file_limit != 0 && a->n > 0 &&
+			(cap == a->n || (Size) cap * width + overhead > a->budget))
 		{
 			em_spill(a);
 			if (a->sparse)
 				return NULL;
 			at = (uint32) (h64 ^ (h64 >> 32)) & (a->ht_cap - 1);
+			cap = a->cap;
 		}
 	}
-	if (a->n == a->cap)
+	if (cap > a->cap)
 	{
-		Size		sz;
+		Size		sz = (Size) cap * a->slot_size;
 
-		a->cap = Min(a->cap == 0 ? 128U : (a->cap > UINT32_MAX / 2 ? UINT32_MAX : a->cap * 2), a->max_entries);
-		sz = (Size) a->cap * a->slot_size;
+		a->cap = cap;
 		/* check-memory: allow bounded by a->budget (spills via em_spill before doubling past budget) */
 		a->slots = a->slots == NULL ? MemoryContextAllocHuge(a->mcxt, sz) : repalloc_huge(a->slots, sz);
 		if (a->ndim_all > 0)
@@ -665,7 +671,6 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 		memset(ds, 0, sizeof(SiftScopeDim) * a->ndim_all);
 		sift_scube_dim_init_arr(&a->shape, ds);
 	}
-	a->bytes += a->slot_size;
 	a->n++;
 	if ((uint64) a->n * 2 > a->ht_cap)
 		em_rehash(a, a->ht_cap * 2);
@@ -677,7 +682,7 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 static inline Size
 em_mem_used(const SiftEntityMonthAcc *a)
 {
-	return (Size) a->cap * (a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim)) +
+	return (Size) a->cap * em_slot_width(a) +
 		(Size) a->ht_cap * sizeof(uint32) + a->dim_bytes;
 }
 
@@ -791,7 +796,7 @@ typedef struct EmCursor
 	SiftEntityMonthAcc *acc;
 	BufFile   **run_f;			/* points to a->runs[r].f for early BufFileClose */
 	uint32		mem_pos;
-	uint32		rem;
+	uint64		rem;
 	EmKey		k;
 	SiftScopeCubeAcc cube;
 	char	   *fbuf;
@@ -841,6 +846,7 @@ em_cursor_next(EmCursor *c)
 	{
 		EmFrameHdr	fh;
 
+		CHECK_FOR_INTERRUPTS();
 		BufFileReadExact(*c->run_f, &fh, sizeof(fh));
 		if (fh.raw_len > c->fcap)
 		{
@@ -882,11 +888,12 @@ em_cur_before(const EmCursor *cur, const uint32 *a, const uint32 *b)
 
 SIFT_DEFINE_HEAP(em_heap, uint32, const EmCursor *, em_cur_before)
 
-/* The runs and the slots in memory merged in key order, equal entries summed, each sum passed to emit until it says stop; closes every run */
+/* Merge the run suffix and in-memory slots in key order, consuming the inputs and summing equal keys. */
 static bool
-em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
+em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 {
-	uint32		nc = a->nruns + (a->n > 0 ? 1 : 0);
+	uint32		nruns = a->nruns - first;
+	uint32		nc = nruns + (a->n > 0 ? 1 : 0);
 	EmCursor   *cur = palloc0(Max(nc, 1) * sizeof(EmCursor));
 	uint32	   *heap = palloc(Max(nc, 1) * sizeof(uint32));
 	uint32		hsize = 0;
@@ -895,19 +902,20 @@ em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
 
 	if (a->n > 0)
 		qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-	for (uint32 r = 0; r < a->nruns; r++)
+	for (uint32 r = 0; r < nruns; r++)
 	{
-		SIFT_INVARIANT(BufFileSeek(a->runs[r].f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
-		cur[r].acc = a;
-		cur[r].run_f = &a->runs[r].f;
-		cur[r].rem = a->runs[r].n;
+		EmSpillRun *run = &a->runs[first + r];
+
+		SIFT_INVARIANT(BufFileSeek(run->f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
+		cur[r].run_f = &run->f;
+		cur[r].rem = run->n;
 		em_cursor_next(&cur[r]);
 		if (cur[r].valid)
 			em_heap_push(heap, (size_t) hsize++, r, cur);
 	}
 	if (a->n > 0)
 	{
-		uint32		mr = a->nruns;
+		uint32		mr = nruns;
 
 		cur[mr].acc = a;
 		cur[mr].rem = a->n;
@@ -979,7 +987,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	if (a->n == 0 && a->nruns == 0)
 		return true;
 	sift_em_out_init(&f.eo, out);
-	ok = em_merge(a, em_out_put, &f);
+	ok = em_merge(a, 0, em_out_put, &f);
 	em_release_dims(a, true);
 	a->n = 0;
 	em_close_runs(a, sift_buffile_close);

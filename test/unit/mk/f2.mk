@@ -194,3 +194,7 @@ XFLAGS_table/f2/dirty_skew = $(XFLAGS_BASE)
 TESTS += col/f2/defaults_and_paths_guards
 AUTOSTUB += col/f2/defaults_and_paths_guards
 XFLAGS_col/f2/defaults_and_paths_guards = $(XFLAGS_BASE)
+
+TESTS += col/f2/cube/ent_month
+AUTOSTUB += col/f2/cube/ent_month
+LIB_col/f2/cube/ent_month = $(filter-out col/f2/cube/ent_month.c,$(LIB_col/f2/cube/merge))
