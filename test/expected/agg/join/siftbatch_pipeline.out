@@ -177,15 +177,16 @@ $q$, 'Custom Scan (Sift Hash Join)')).*;
  join_expr_key | t            |         0
 (1 row)
 
--- 3. Multi-join feeding Sift Batch Aggregate directly over SiftBatch (verifying Batch Input: SiftHashJoin, Direct Batches > 0)
+-- 3. Sift Batch Aggregate reads joined pre-aggregates directly over SiftBatch.
 SET work_mem = '64kB';
-SELECT 'siftbatch_agg_over_hash_join' AS case_name, (pg_temp.check_parity($q$
-    SELECT e.label AS e_label, count(*) AS n, sum(f.metrics) AS total
-    FROM facts f
-    JOIN entities e ON e.id = f.entity_id
-    JOIN entity_groups g ON g.id = f.group_id
-    GROUP BY e.label
-$q$, 'Custom Scan (Sift Batch Aggregate)')).*;
+SELECT $q$
+    SELECT g.tier, sum(f.n)
+    FROM entity_groups g
+    JOIN (SELECT group_id, count(*) AS n FROM facts GROUP BY group_id OFFSET 0) f ON f.group_id = g.id
+    GROUP BY g.tier
+$q$ AS batch_join \gset
+SELECT 'siftbatch_agg_over_hash_join' AS case_name,
+       (pg_temp.check_parity(:'batch_join', 'Custom Scan (Sift Batch Aggregate)')).*;
           case_name           | matched_node | diff_rows 
 ------------------------------+--------------+-----------
  siftbatch_agg_over_hash_join | t            |         0
@@ -205,13 +206,7 @@ RETURNS SETOF text LANGUAGE plpgsql AS $$
 BEGIN
     RETURN QUERY EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q;
 END $$;
-SELECT pg_temp.direct_batches($q$
-    SELECT e.label AS e_label, count(*) AS n
-    FROM facts f
-    JOIN entities e ON e.id = f.entity_id
-    JOIN entity_groups g ON g.id = f.group_id
-    GROUP BY e.label
-$q$) > 0 AS direct_siftbatch_exchange;
+SELECT pg_temp.direct_batches(:'batch_join') > 0 AS direct_siftbatch_exchange;
  direct_siftbatch_exchange 
 ---------------------------
  t
@@ -324,12 +319,12 @@ $q$) r;
 -- RIGHT and FULL join spill under tight work_mem in standalone Sift Hash Join
 SELECT 'sift_hash_join_right_spill' AS case_name,
        (pg_temp.check_parity($q$
-           SELECT f.id, e.id AS eid FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id AND f.id <= 100
+           SELECT f.id, e.id AS eid, e.label, f.metrics FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id
        $q$, 'Custom Scan (Sift Hash Join)')).*,
        r.spill_active,
        r.max_dim_loops <= 1 AS single_pass_no_rescan
 FROM pg_temp.check_radix_spill($q$
-    SELECT f.id, e.id AS eid FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id AND f.id <= 100
+    SELECT f.id, e.id AS eid, e.label, f.metrics FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id
 $q$) r;
          case_name          | matched_node | diff_rows | spill_active | single_pass_no_rescan 
 ----------------------------+--------------+-----------+--------------+-----------------------
@@ -338,14 +333,12 @@ $q$) r;
 
 SELECT 'sift_hash_join_full_spill' AS case_name,
        (pg_temp.check_parity($q$
-           SELECT f.id, e.id AS eid FROM (SELECT id, entity_id FROM facts WHERE id <= 200) f
-           FULL JOIN entities e ON f.entity_id = e.id
+           SELECT f.id, e.id AS eid, e.label, f.metrics FROM facts f FULL JOIN entities e ON f.entity_id = e.id
        $q$, 'Custom Scan (Sift Hash Join)')).*,
        r.spill_active,
        r.max_dim_loops <= 1 AS single_pass_no_rescan
 FROM pg_temp.check_radix_spill($q$
-    SELECT f.id, e.id AS eid FROM (SELECT id, entity_id FROM facts WHERE id <= 200) f
-    FULL JOIN entities e ON f.entity_id = e.id
+    SELECT f.id, e.id AS eid, e.label, f.metrics FROM facts f FULL JOIN entities e ON f.entity_id = e.id
 $q$) r;
          case_name         | matched_node | diff_rows | spill_active | single_pass_no_rescan 
 ---------------------------+--------------+-----------+--------------+-----------------------
