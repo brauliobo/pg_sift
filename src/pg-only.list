@@ -727,6 +727,7 @@ col/f2/del/delvec_delta.h
 col/f2/del/delvec_write.c
 col/f2/del/pend.c
 col/f2/del/pend.h
+col/f2/del/pend_ready.c
 col/f2/del/pend_test.c
 col/f2/del/pend_xlog.c
 col/f2/del/route.c
@@ -1217,13 +1218,16 @@ core/f2/extent.c
 core/f2/extent.h
 core/f2/fsm/cache.c
 core/f2/fsm/chain.c
+core/f2/fsm/coalesce.c
 core/f2/fsm/check.c
 core/f2/fsm/fsm.c
 core/f2/fsm/fsm.h
 core/f2/fsm/int.h
 core/f2/fsm/lists.c
+core/f2/fsm/quarantine.c
 core/f2/fsm/reclaim.c
 core/f2/fsm/rehome.c
+core/f2/fsm/release.c
 core/f2/fsm/release_guard.c
 core/f2/fsm/release_guard.h
 core/f2/fsm/slab.c

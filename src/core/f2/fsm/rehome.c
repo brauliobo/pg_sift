@@ -146,6 +146,7 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 				m->quarantine_head = to;
 			else
 				m->class_head[cls] = to;
+			sift_fsm_window_forget(root, cls);
 			if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
 				m->quarantine_tail = to;
 			freed = sift_fsm_dir_fits(&d, blk);

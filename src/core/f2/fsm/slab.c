@@ -37,7 +37,7 @@ sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap)
 }
 
 /* In address order after the first slab, so that the slabs a quiet relation keeps are the lowest ones and the empty slab given back first is the highest */
-void
+SiftFsmSlab *
 sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks)
 {
 	uint32		at = t->nslabs;
@@ -47,6 +47,7 @@ sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks)
 	memmove(&t->slab[at + 1], &t->slab[at], (t->nslabs - at) * sizeof(SiftFsmSlab));
 	sift_fsm_slab_init(&t->slab[at], start, nblocks);
 	t->nslabs++;
+	return &t->slab[at];
 }
 
 void
@@ -104,7 +105,7 @@ slab_start_desc(const void *a, const void *b)
 void
 sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, bool trim_inner, ExtVec *out)
 {
-	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS];
+	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS_LEGACY];
 	int			n = 0;
 	uint32		left = t->nslabs;
 

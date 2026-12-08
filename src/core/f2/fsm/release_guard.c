@@ -89,7 +89,7 @@ sift_fsm_release_guard(Relation rel, Page root, const SiftExtent *ext, int n)
 void
 sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
-	if (rel == NULL || ext == NULL || n <= 0)
+	if (rel == NULL || n <= 0)
 		return;
 	HOLD_INTERRUPTS();
 	SIFT_PG_TRY_QUIET();
@@ -106,29 +106,9 @@ sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransacti
 }
 
 void
-sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n)
+sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blocks, int n)
 {
-	SiftExtent * volatile ext = NULL;
-
-	if (rel == NULL || blks == NULL || n <= 0)
-		return;
-	HOLD_INTERRUPTS();
-	SIFT_PG_TRY_QUIET();
-	{
-		ext = palloc((Size) n * sizeof(SiftExtent));
-		for (int i = 0; i < n; i++)
-			ext[i] = (SiftExtent) {blks[i], 1};
-		sift_fsm_release(rel, ext, n, InvalidFullTransactionId);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-		sift_fsm_note_orphans(&rel->rd_locator);
-	}
-	SIFT_PG_END_TRY_QUIET();
-	if (ext != NULL)
-		pfree(ext);
-	RESUME_INTERRUPTS();
+	sift_fsm_release_unpublished_blocks_quiet(rel, blocks, &n);
 }
 
 void
@@ -143,7 +123,7 @@ sift_fsm_release_part_quiet(Relation rel, BlockNumber header_blk, uint64 part_ge
 		SiftExtent *blocks = sift_part_blocks(sift_part_open(rel, header_blk, part_gen, part_id), &nb);
 
 		if (nb > 0)
-			sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
+			sift_fsm_release_unpublished(rel, blocks, &nb);
 		if (blocks != NULL)
 			pfree(blocks);
 	}
@@ -274,7 +254,7 @@ sift_uncommitted_guard_abort_quiet(SiftUncommittedGuard *g)
 	if (g->may_orphan && g->rel != NULL)
 		sift_fsm_note_orphans(&g->rel->rd_locator);
 	if (g->next > 0)
-		sift_fsm_release_quiet(g->rel, g->ext, g->next, InvalidFullTransactionId);
+		sift_fsm_release_unpublished_quiet(g->rel, g->ext, &g->next);
 	for (int i = 0; i < g->nparts; i++)
 		sift_fsm_release_part_quiet(g->rel, g->parts[i].desc.header_blk, g->parts[i].desc.part_gen, g->parts[i].part_id);
 	sift_uncommitted_guard_disarm(g);

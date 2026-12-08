@@ -158,6 +158,12 @@ refused_level(SiftJob job)
 
 static int	sift_max_maint_workers = 4;
 
+int
+sift_maint_workers_configured(void)
+{
+	return sift_max_maint_workers;
+}
+
 #ifdef SIFT_TESTING
 int			sift_test_worker_lease_ms = 0;
 #endif

@@ -128,6 +128,15 @@ sift_part_page_unlock(Relation rel, uint32 part_id, LOCKMODE mode)
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), mode);
 }
 
+bool
+sift_part_page_lock_held(Relation rel, uint32 part_id, LOCKMODE mode)
+{
+	LOCKTAG		tag;
+
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
+	return LockHeldByMe(&tag, mode, false);
+}
+
 /* ---- the counts of the writes in place of the newest page of a chain ---- */
 
 #define APPENDS_TABLE_NAME	"sift_part_appends"

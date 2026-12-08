@@ -261,16 +261,11 @@ collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftE
 	}
 	else
 	{
-		BlockNumber *pages;
-		int			npages;
-		SiftExtent *ext = sift_extlist_read(rel, d->release_blk, 0, (uint32) d->part_id, d->nrelease, &pages, &npages);
+		SiftExtent *ext = sift_extlist_read(rel, d->release_blk, 0, (uint32) d->part_id, d->nrelease, NULL, NULL);
 
 		memcpy(freed + ch->nrelease, ext, d->nrelease * sizeof(SiftExtent));
 		ch->nrelease += d->nrelease;
-		for (int j = 0; j < npages; j++)
-			sift_mf_blk_add(&ch->old, pages[j]);
 		pfree(ext);
-		pfree(pages);
 	}
 }
 
@@ -407,14 +402,15 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 	volatile bool local_committed = false;
 	volatile bool *committed = combined_committed != NULL ? combined_committed : &local_committed;
 	CombineCtx	ctx = {.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = committed};
-	SiftUncommittedGuard guard;
+	SiftUncommittedGuard *guard;
 	MemoryContext old_cx = CurrentMemoryContext;
 
 	if (t == NULL)
 		return false;
 	memcpy(d.entry, &ch->ents[sift_mf_find_entry_idx(ch, part_id, key_lo)], sizeof(SiftPartitionEntry));
 	d.nrelease = ch->old.n + ch->nrelease;
-	sift_uncommitted_guard_init(&guard, rel);
+	guard = palloc(sizeof(*guard));
+	sift_uncommitted_guard_init(guard, rel);
 	if (d.nrelease <= SIFT_MC_MAX_RELEASE)
 	{
 		for (int i = 0; i < ch->old.n; i++)
@@ -422,52 +418,46 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 		for (int i = 0; i < ch->nrelease; i++)
 			d.release[ch->old.n + i] = (SiftManifestExtent) {ch->release[i].start, ch->release[i].nblocks};
 	}
-	else
-	{
-		SiftExtent *ext = palloc(d.nrelease * sizeof(SiftExtent));
-		BlockNumber *pages;
-		int			npages;
-		SiftExtent *read_ext;
-
-		for (int i = 0; i < ch->old.n; i++)
-			ext[i] = (SiftExtent) {ch->old.v[i], 1};
-		if (ch->nrelease > 0)
-			memcpy(ext + ch->old.n, ch->release, ch->nrelease * sizeof(SiftExtent));
-		d.release_blk = sift_extlist_write(rel, 0, (uint32) part_id, ext, d.nrelease);
-		pfree(ext);
-		read_ext = sift_extlist_read(rel, d.release_blk, 0, (uint32) part_id, d.nrelease, &pages, &npages);
-		sift_uncommitted_guard_track_blocks(&guard, pages, npages);
-		pfree(read_ext);
-		pfree(pages);
-	}
 	PG_TRY();
 	{
-			SiftShmDHashPin qpin;
+		SiftShmDHashPin qpin;
 
-			if (mc_queue_pin(t, &rel->rd_locator, &qpin))
+		if (d.nrelease > SIFT_MC_MAX_RELEASE)
+		{
+			SiftExtent *ext = palloc(d.nrelease * sizeof(SiftExtent));
+
+			for (int i = 0; i < ch->old.n; i++)
+				ext[i] = (SiftExtent) {ch->old.v[i], 1};
+			if (ch->nrelease > 0)
+				memcpy(ext + ch->old.n, ch->release, ch->nrelease * sizeof(SiftExtent));
+			d.release_blk = sift_extlist_write_guarded(rel, 0, (uint32) part_id, ext, d.nrelease, guard);
+			pfree(ext);
+		}
+
+		if (mc_queue_pin(t, &rel->rd_locator, &qpin))
+		{
+			SiftCombArena arena = {.pool = &t->dyn_pool,.slots = (char *) t->dyn_slots,.stride = sizeof(SiftMcSlot)};
+			McDynCtx	cctx = {.publish = publish_batch,.ctx = &ctx};
+			SiftMcSlot	req;
+
+			memset(&req, 0, sizeof(req));
+			req.h.locator = rel->rd_locator;
+			req.delta = d;
+			PG_TRY(dynamic_queue);
 			{
-				SiftCombArena arena = {.pool = &t->dyn_pool,.slots = (char *) t->dyn_slots,.stride = sizeof(SiftMcSlot)};
-				McDynCtx	cctx = {.publish = publish_batch,.ctx = &ctx};
-				SiftMcSlot	req;
-
-				memset(&req, 0, sizeof(req));
-				req.h.locator = rel->rd_locator;
-				req.delta = d;
-				PG_TRY(dynamic_queue);
-				{
-					sift_comb_submit(&arena, mc_queue_ptr(qpin.val), &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
-					*version = req.h.hdr.out;
-				}
-				PG_FINALLY(dynamic_queue);
-				{
-					sift_shm_dhash_unpin(&mc_qdir_loc, &qpin);
-				}
-				PG_END_TRY(dynamic_queue);
+				sift_comb_submit(&arena, mc_queue_ptr(qpin.val), &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
+				*version = req.h.hdr.out;
 			}
-			else
-				*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
+			PG_FINALLY(dynamic_queue);
+			{
+				sift_shm_dhash_unpin(&mc_qdir_loc, &qpin);
+			}
+			PG_END_TRY(dynamic_queue);
+		}
+		else
+			*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
 		*committed = true;
-		sift_uncommitted_guard_disarm(&guard);
+		sift_uncommitted_guard_abort_quiet(guard);
 	}
 	PG_CATCH();
 	{
@@ -477,14 +467,12 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 		edata = CopyErrorData();
 		FlushErrorState();
 		HOLD_INTERRUPTS();
-		if (*committed)
-			sift_uncommitted_guard_disarm(&guard);
-		else
-			sift_uncommitted_guard_abort_quiet(&guard);
+		sift_uncommitted_guard_abort_quiet(guard);
 		RESUME_INTERRUPTS();
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	pfree(guard);
 	if (ch->committed != NULL)
 		*ch->committed = true;
 	if (created != NULL)

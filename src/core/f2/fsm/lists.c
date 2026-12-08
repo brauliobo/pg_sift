@@ -3,6 +3,7 @@
 #include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
+#include "core/damage.h"
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
 
@@ -40,13 +41,22 @@ sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsm
 
 	if (head != InvalidBlockNumber)
 	{
-		Buffer		hbuf = sift_fsm_lock_list_page(c->rel, head, cls);
+		for (int i = 0; i < x->n; i++)
+			if (BufferGetBlockNumber(x->buf[i]) == head)
+				page = x->page[i];
+		if (page == NULL)
+		{
+			Buffer		hbuf = sift_fsm_lock_list_page(c->rel, head, cls);
 
-		room = SIFT_FSM_PAGE_CAP - FSMP(BufferGetPage(hbuf))->nentries;
-		if (room > 0)
-			page = sift_xlog_register(x, hbuf, 0);
-		else
-			UnlockReleaseBuffer(hbuf);
+			if (FSMP(BufferGetPage(hbuf))->nentries < SIFT_FSM_PAGE_CAP)
+				page = sift_xlog_register(x, hbuf, 0);
+			else
+				UnlockReleaseBuffer(hbuf);
+		}
+		if (page != NULL)
+			room = SIFT_FSM_PAGE_CAP - FSMP(page)->nentries;
+		if (room == 0)
+			page = NULL;
 	}
 	if (page == NULL)
 	{
@@ -198,14 +208,24 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 			if (!keep[k])
 			{
 				m->class_head[k] = heads[k];
+				sift_fsm_window_forget(wroot, k);
 				m->class_free_extents[k] = (uint32) byclass[k].n;
 			}
 		m->quarantine_head = qhead;
 		m->quarantine_tail = qtail;
 		m->quarantine_extents = (uint32) pending->n;
 		m->quarantine_blocks = 0;
+		if (sift_fsm_root_v2(wroot))
+		{
+			FSMV2(wroot)->quarantine_min_safexid = InvalidFullTransactionId;
+			FSMV2(wroot)->quarantine_min_count = 0;
+		}
 		for (Size i = 0; i < pending->n; i++)
+		{
 			m->quarantine_blocks += pending->v[i].nblocks;
+			if (sift_fsm_root_v2(wroot))
+				sift_fsm_quarantine_note(FSMV2(wroot), pending->v[i].safexid);
+		}
 		sift_fsm_root_seal(wroot);
 		if (new_hw != NULL && cut != InvalidBlockNumber)
 			sift_fsm_set_high_water(c, x, cut);
@@ -335,4 +355,28 @@ sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint3
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+}
+
+/* Every entry of the list that starts at head, with the blocks of its pages; the pages are checked as they are read */
+void
+sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages)
+{
+	BlockNumber left = RelationGetNumberOfBlocks(rel);
+
+	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	{
+		Buffer		buf;
+		Page		page;
+
+		CHECK_FOR_INTERRUPTS();
+		if (left-- == 0)
+			SIFT_CORRUPT(rel, "An allocator list loops.");
+		buf = sift_fsm_share_list_page(rel, blk, size_class);
+		page = BufferGetPage(buf);
+		for (uint32 i = 0; i < FSMP(page)->nentries; i++)
+			sift_fsm_extvec_add(out, FSMP(page)->ext[i].start, FSMP(page)->ext[i].nblocks, FSMP(page)->ext[i].safexid);
+		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
+		blk = FSMP(page)->next_blk;
+		UnlockReleaseBuffer(buf);
+	}
 }

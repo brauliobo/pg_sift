@@ -338,6 +338,7 @@ write_deletes(SiftTblRewrite *r)
 	{
 		SiftPartitionEntry e;
 		bool		locked;
+		BlockNumber blocked_slab;
 
 		CHECK_FOR_INTERRUPTS();
 		while (m + 1 < mr.n && memcmp(mr.entries[m + 1].key_lo, r->dead[i].key, SIFT_BOUND_BYTES) <= 0)
@@ -346,8 +347,9 @@ write_deletes(SiftTblRewrite *r)
 			recs[j - i] = r->dead[j].rec;
 		locked = sift_l0_lock_range(rel, mr.entries[m].part_id, mr.entries[m].key_lo, m + 1 < mr.n ? mr.entries[m + 1].key_lo : NULL, &e);
 		SIFT_INVARIANT(locked, "partition " UINT64_FORMAT " of the new table \"%s\" changed during its rewrite", mr.entries[m].part_id, RelationGetRelationName(rel));
-		sift_del_route(rel, e.part_id, e.key_lo, recs, j - i, &r->bulk.store->spec);
+		blocked_slab = sift_del_route(rel, e.part_id, e.key_lo, recs, j - i, &r->bulk.store->spec);
 		sift_part_page_unlock(rel, e.part_id, ExclusiveLock);
+		sift_del_route_finish(rel, e.part_id, e.key_lo, &r->bulk.store->spec, blocked_slab);
 	}
 	r->recently_dead += r->ndead;
 	r->ndead = 0;

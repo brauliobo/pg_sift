@@ -16,7 +16,10 @@ sql cs "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTENS
 
 fsm() { sql cs "SELECT sift._test_f2_fsm('s_idx')"; }
 pages=0
-meta_alloc() { pages=$((pages + 1)); out=$(sql cs "SELECT sift._test_f2_meta_alloc('s_idx')" 2>&1); }
+meta_alloc() {
+	out=$(sql cs "SELECT sift._test_f2_meta_alloc('s_idx')" 2>&1) || return
+	pages=$((pages + 1))
+}
 
 # a free extent of 16 blocks, the class of the third slab; the metadata pages are taken (from the slabs or the pool of the file) until the slabs fall under their reserve and the claim runs
 hole=$(sql cs "SELECT (sift._test_f2_alloc('s_idx', 16)).start")

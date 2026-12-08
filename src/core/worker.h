@@ -84,6 +84,7 @@ extern bool sift_worker_stays(SiftWorkerKind kind);
 
 /* sift.max_maint_workers: the workers of sift that run at once in the server */
 extern void sift_worker_init(void);
+extern int sift_maint_workers_configured(void);
 
 /* The job of this process when it is a worker of sift, else SIFT_JOB_NONE; and whether the writes of its steps are paced (every job but the rollup refresh) */
 extern bool sift_worker_paced(void);

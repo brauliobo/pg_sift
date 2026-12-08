@@ -12,6 +12,55 @@
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
 #define SLABS(page)	((SiftFsmSlabTable *) (SiftPageGetData(page) + SIFT_FSM_SLABS_OFF))
 #define FSMP(page)	((SiftFsmPageData *) SiftPageGetData(page))
+#define FSMV2(page)	((SiftFsmRootV2 *) (SiftPageGetData(page) + SIFT_FSM_ROOT_V2_OFF))
+
+static inline bool
+sift_fsm_root_v2(Page root)
+{
+	return FSMM(root)->version == SIFT_FSM_VERSION;
+}
+
+static inline uint32
+sift_fsm_root_slabs(Page root)
+{
+	return sift_fsm_root_v2(root) ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_LEGACY;
+}
+
+static inline int
+sift_fsm_window_slot(Page root, int cls)
+{
+	int			slot = cls - FSMM(root)->window_first;
+
+	return sift_fsm_root_v2(root) && slot >= 0 && slot < SIFT_FSM_WINDOW_CLASSES ? slot : -1;
+}
+
+static inline void
+sift_fsm_window_forget(Page root, int cls)
+{
+	int			slot = sift_fsm_window_slot(root, cls);
+
+	if (slot >= 0)
+		FSMV2(root)->window_prev[slot] = InvalidBlockNumber;
+}
+
+static inline bool
+sift_fsm_root_layout_ok(Page root)
+{
+	return FSMM(root)->magic == SIFT_FSM_MAGIC &&
+		(FSMM(root)->version == SIFT_FSM_VERSION_LEGACY ||
+		 (sift_fsm_root_v2(root) && SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD));
+}
+
+static inline void
+sift_fsm_window_popped(Page root, int cls, BlockNumber head)
+{
+	int			slot = sift_fsm_window_slot(root, cls);
+
+	if (slot >= 0 && FSMV2(root)->window_prev[slot] == head)
+		FSMV2(root)->window_prev[slot] = InvalidBlockNumber;
+}
+
+extern void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary);
 
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 #define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept in the slabs: a step that writes a list page never finds none, and no slab is given back that would leave fewer */
@@ -108,7 +157,19 @@ extern void sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
-extern bool sift_fsm_coalesce_lists(FsmCtx *c);
+extern void sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid);
+typedef struct SiftFsmQuarantineTail
+{
+	SiftFsmRootV2 summary;
+	bool		scanned;
+} SiftFsmQuarantineTail;
+
+extern void sift_fsm_quarantine_refresh(Relation rel, SiftFsmRootV2 *v2, const SiftFsmPageData *queue, SiftFsmQuarantineTail *tail);
+extern void sift_fsm_quarantine_upgrade(FsmCtx *c);
+extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root);
+extern bool sift_fsm_coalesce_lists(FsmCtx *c, int target);
+extern bool sift_fsm_coalesce_window(FsmCtx *c, int target);
+extern void sift_fsm_coalesce_classes(Relation rel, ExtVec *data, ExtVec *byclass);
 extern uint64 sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
@@ -116,7 +177,7 @@ extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 extern void sift_fsm_slab_init(SiftFsmSlab *s, BlockNumber start, uint32 nblocks);
 /* At most cap slabs, each of 1 to SIFT_FSM_META_SLAB blocks inside the relation's block numbers */
 extern bool sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap);
-extern void sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks);
+extern SiftFsmSlab *sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks);
 extern void sift_fsm_slab_add(Page root, BlockNumber start, uint32 nblocks);
 extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, BlockNumber end);
 extern uint32 sift_fsm_slab_used(const SiftFsmSlab *s);
@@ -145,10 +206,10 @@ extern void sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, ui
 static inline uint64 *
 sift_fsm_chain_stamp(Page root)
 {
-	return (uint64 *) (SiftPageGetData(root) + SIFT_PAGE_PAYLOAD - sizeof(uint64));
+	return (uint64 *) (SiftPageGetData(root) + SIFT_FSM_STAMP_OFF);
 }
 
-extern bool sift_fsm_slab_contains(Relation rel, Page root, BlockNumber blk);
+extern bool sift_fsm_slab_contains_in(Relation rel, Page root, SiftXlog *x, BlockNumber blk);
 extern BlockNumber sift_fsm_slab_take(Relation rel, SiftXlog *x, Page root);
 extern bool sift_fsm_slab_can_put(Relation rel, Page root, SiftXlog *x, BlockNumber blk);
 extern void sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk);

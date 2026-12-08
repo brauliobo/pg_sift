@@ -30,23 +30,11 @@ sift_manifest_waits_own_xid(Relation rel, int nrel)
 void
 sift_mf_free_created(Relation rel, BlkVec *created)
 {
-	SiftExtent *e;
-
-	if (created->n == 0)
-		return;
-	e = palloc_extended((Size) created->n * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
-	for (int i = 0; i < created->n; i++)
-		e[i] = (SiftExtent) {created->v[i], 1};
-	sift_fsm_release(rel, e, created->n, InvalidFullTransactionId);
-	pfree(e);
-	created->n = 0;
+	sift_fsm_release_unpublished_blocks(rel, created->v, &created->n);
 }
 
 void
 sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 {
-	if (created->n == 0)
-		return;
-	sift_fsm_release_blocks_quiet(rel, created->v, created->n);
-	created->n = 0;
+	sift_fsm_release_unpublished_blocks_quiet(rel, created->v, &created->n);
 }
