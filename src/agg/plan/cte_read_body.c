@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -122,6 +123,20 @@ body_where_allows_col(const ColRelCx *cx, Node *folded, int hop)
 }
 
 static bool
+union_col_reaches_rel(const Query *q, const List *stack, const Node *n, AttrNumber attno, const ColRelCx *cx, int hop)
+{
+	const SetOperationStmt *set;
+
+	check_stack_depth();
+	if (IsA(n, RangeTblRef))
+		return col_reaches_rel_walk(q, stack, castNode(RangeTblRef, n)->rtindex, attno, cx, hop + 1);
+	set = castNode(SetOperationStmt, n);
+	return set->op == SETOP_UNION && set->all &&
+		union_col_reaches_rel(q, stack, set->larg, attno, cx, hop) &&
+		union_col_reaches_rel(q, stack, set->rarg, attno, cx, hop);
+}
+
+static bool
 col_reaches_rel_walk(const Query *q, const List *stack, Index varno, AttrNumber attno,
 					 const ColRelCx *cx, int hop)
 {
@@ -179,16 +194,19 @@ col_reaches_rel_walk(const Query *q, const List *stack, Index varno, AttrNumber 
 	}
 	else if (cx->below_body || q == cx->body)
 		sub_cx.below_body = true;
-	if (src != NULL && src->commandType == CMD_SELECT && src->setOperations == NULL &&
-		src->limitCount == NULL && src->limitOffset == NULL &&
-		!(sub_cx.below_body && cx->where_raises &&
-		  (list_length(src->rtable) != 1 || src->jointree == NULL || src->jointree->quals != NULL ||
-		   src->havingQual != NULL || src->hasAggs || src->groupClause != NIL ||
-		   src->groupingSets != NIL || src->hasWindowFuncs || src->distinctClause != NIL)) &&
-		(te = get_tle_by_resno(src->targetList, attno)) != NULL && !te->resjunk &&
-		sift_cte_fold_spine_expr((Node *) te->expr, &folded) &&
-		(!entering_body || !cx->where_raises || cx->body->jointree == NULL || body_where_allows_col(cx, folded, hop)))
-		ok = expr_reaches_rel_walk(src, sub_stack, folded, &sub_cx, hop);
+	if (src != NULL && src->commandType == CMD_SELECT && src->limitCount == NULL && src->limitOffset == NULL)
+	{
+		if (src->setOperations != NULL)
+			ok = !cx->where_raises && union_col_reaches_rel(src, sub_stack, src->setOperations, attno, &sub_cx, hop);
+		else if (!(sub_cx.below_body && cx->where_raises &&
+				   (list_length(src->rtable) != 1 || src->jointree == NULL || src->jointree->quals != NULL ||
+					src->havingQual != NULL || src->hasAggs || src->groupClause != NIL ||
+					src->groupingSets != NIL || src->hasWindowFuncs || src->distinctClause != NIL)) &&
+				 (te = get_tle_by_resno(src->targetList, attno)) != NULL && !te->resjunk &&
+				 sift_cte_fold_spine_expr((Node *) te->expr, &folded) &&
+				 (!entering_body || !cx->where_raises || cx->body->jointree == NULL || body_where_allows_col(cx, folded, hop)))
+			ok = expr_reaches_rel_walk(src, sub_stack, folded, &sub_cx, hop);
+	}
 	list_free(sub_stack);
 	return ok;
 }

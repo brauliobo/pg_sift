@@ -451,6 +451,8 @@ collapse_union(Query *q, const List *parents)
 
 	body = makeNode(Query);
 	*body = *q;
+	/* The surviving range table belongs to the first arm. */
+	body->queryId = first->queryId;
 	body->setOperations = NULL;
 	body->rteperminfos = first->rteperminfos;
 	body->rtable = lappend(list_copy(first->rtable), u.values);

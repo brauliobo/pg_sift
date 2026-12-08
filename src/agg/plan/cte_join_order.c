@@ -7,6 +7,8 @@
 
 #include "agg/agg.h"
 #include "agg/plan/cte_join_order.h"
+#include "agg/plan/cte_read.h"
+#include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
 
 #define ORIGIN_PREFIX "pg_sift full join input origin (planner metadata, never an SQL identifier) "
@@ -17,6 +19,8 @@ typedef struct ScanOrigin
 {
 	const RangeTblEntry *rte;
 	const CommonTableExpr *cte;
+	const Query *cte_owner;
+	List	   *cte_ancestors;
 	int			id, cte_id;
 } ScanOrigin;
 
@@ -77,6 +81,9 @@ scan_description(const RangeTblEntry *rte, SiftJoinOrigins *origins)
 
 				origins->ctes = list_append_unique_ptr(origins->ctes, cte);
 				origin->cte = cte;
+				origin->cte_owner = owner;
+				for (int i = 0; i <= at; i++)
+					origin->cte_ancestors = lcons(list_nth(origins->stack, i), origin->cte_ancestors);
 				foreach(lc, origins->ctes)
 					if (lfirst(lc) == cte)
 					{
@@ -131,13 +138,21 @@ sift_cte_mark_join_origins(Query *query)
 }
 
 static bool
-same_rte(const RangeTblEntry *a, const RangeTblEntry *b)
+same_rte(const RangeTblEntry *a, const ScanOrigin *origin, const List *stack)
 {
+	const RangeTblEntry *b = origin->rte;
+
 	if (a->rtekind != b->rtekind || a->relid != b->relid || a->lateral != b->lateral ||
 		strcmp(a->eref->aliasname, b->eref->aliasname) != 0 || !equal(a->alias, b->alias))
 		return false;
 	if (a->rtekind == RTE_CTE)
-		return a->ctelevelsup == b->ctelevelsup && strcmp(a->ctename, b->ctename) == 0;
+	{
+		const int	level = list_length(stack) - 1 - (int) a->ctelevelsup;
+
+		return origin->cte_owner != NULL && level >= 0 && strcmp(a->ctename, b->ctename) == 0 &&
+			(list_length(origin->cte_ancestors) == 1 ? level == 0 :
+			 list_nth_node(Query, stack, level)->queryId == origin->cte_owner->queryId);
+	}
 	if (a->rtekind == RTE_SUBQUERY)
 		return a->subquery->queryId == b->subquery->queryId;
 	return true;
@@ -146,7 +161,7 @@ same_rte(const RangeTblEntry *a, const RangeTblEntry *b)
 typedef struct TagWalk
 {
 	const SiftJoinOrigins *origins;
-	bool		root;
+	List	   *stack;
 } TagWalk;
 
 static bool
@@ -159,16 +174,16 @@ tag_inputs(Node *n, TagWalk *walk)
 	if (IsA(n, Query))
 	{
 		Query	   *q = castNode(Query, n);
-		const int64 id = walk->root ? 0 : q->queryId < 0 ? -(q->queryId + 1) : -1;
+		const int64 id = walk->stack == NIL ? 0 : q->queryId < 0 ? -(q->queryId + 1) : -1;
 		const List *scans = id >= 0 && id < list_length(walk->origins->queries) ? list_nth(walk->origins->queries, id) : NIL;
 
-		walk->root = false;
+		walk->stack = lappend(walk->stack, q);
 		foreach_node(RangeTblEntry, rte, q->rtable)
 		{
 			const ScanOrigin *match = NULL;
 
 			foreach_ptr(ScanOrigin, origin, scans)
-				if (same_rte(rte, origin->rte))
+				if (same_rte(rte, origin, walk->stack))
 				{
 					if (match != NULL)
 					{
@@ -180,7 +195,9 @@ tag_inputs(Node *n, TagWalk *walk)
 			if (match != NULL)
 				rte->alias = makeAlias(psprintf(ORIGIN_PREFIX "%d", match->id), rte->alias != NULL ? rte->alias->colnames : NIL);
 		}
-		return query_tree_walker(q, tag_inputs, walk, 0);
+		query_tree_walker(q, tag_inputs, walk, 0);
+		walk->stack = list_delete_last(walk->stack);
+		return false;
 	}
 	return expression_tree_walker(n, tag_inputs, walk);
 }
@@ -188,7 +205,7 @@ tag_inputs(Node *n, TagWalk *walk)
 void
 sift_cte_tag_join_inputs(Query *query, const SiftJoinOrigins *origins)
 {
-	TagWalk		walk = {.origins = origins,.root = true};
+	TagWalk		walk = {.origins = origins};
 
 	/* Install scan origins after query rewrites so they never affect parse-tree equality. */
 	tag_inputs((Node *) query, &walk);
@@ -262,6 +279,34 @@ sort_drains_input(const Plan *p)
 	return IsA(p, Sort);
 }
 
+static bool
+cte_body_raises(Query *q, const List *ancestors)
+{
+	check_stack_depth();
+	if (q->setOperations == NULL || !sift_cte_union_all(q->setOperations))
+		return sift_cte_body_may_raise(sift_cte_resolve_values_rtes(q, ancestors)) &&
+			!sift_cte_values_query_quiet(q, ancestors) &&
+			!sift_cte_series_query_safe(q, ancestors);
+
+	Query		shell = *q;
+	List	   *outer;
+	bool		raises = false;
+
+	shell.rtable = NIL;
+	if (agg_cte_query_may_raise((Node *) &shell))
+		return true;
+	outer = lcons(q, list_copy(ancestors));
+	foreach_node(RangeTblEntry, rte, q->rtable)
+		if (rte->rtekind != RTE_SUBQUERY || rte->security_barrier || rte->securityQuals != NIL ||
+			cte_body_raises(rte->subquery, outer))
+		{
+			raises = true;
+			break;
+		}
+	list_free(outer);
+	return raises;
+}
+
 static bool inspect_plan(const Plan *p, JoinOrder *order, JoinInput *input);
 
 static bool
@@ -308,7 +353,7 @@ inspect_plan(const Plan *p, JoinOrder *order, JoinInput *input)
 			return false;
 		if (!bms_is_member(plan_id, input->subplans))
 		{
-			if (agg_cte_query_may_raise(origin->cte->ctequery))
+			if (cte_body_raises(castNode(Query, origin->cte->ctequery), origin->cte_ancestors))
 				input->raising_ctes = bms_add_member(input->raising_ctes, origin->cte_id);
 			input->subplans = bms_add_member(input->subplans, plan_id);
 			return inspect_plan(list_nth(order->stmt->subplans, plan_id - 1), order, input);

@@ -142,6 +142,36 @@ sift_cte_union_all(const Node *n)
 	return IsA(n, RangeTblRef) || (s->op == SETOP_UNION && s->all && sift_cte_union_all(s->larg) && sift_cte_union_all(s->rarg));
 }
 
+bool
+sift_cte_full_join_reads_both(Node *n, const Bitmapset *readers)
+{
+	check_stack_depth();
+	if (IsA(n, FromExpr))
+	{
+		foreach_ptr(Node, item, castNode(FromExpr, n)->fromlist)
+			if (sift_cte_full_join_reads_both(item, readers))
+				return true;
+	}
+	else if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *join = castNode(JoinExpr, n);
+
+		if (join->jointype == JOIN_FULL)
+		{
+			Relids		left = get_relids_in_jointree(join->larg, false, false);
+			Relids		right = get_relids_in_jointree(join->rarg, false, false);
+			const bool	both = bms_overlap(left, readers) && bms_overlap(right, readers);
+
+			bms_free(left);
+			bms_free(right);
+			if (both)
+				return true;
+		}
+		return sift_cte_full_join_reads_both(join->larg, readers) || sift_cte_full_join_reads_both(join->rarg, readers);
+	}
+	return false;
+}
+
 static bool
 is_col(const Node *e, Index rti, AttrNumber col)
 {

@@ -208,17 +208,35 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 		}
 		if ((cl->consttype == TIMESTAMPOID || cl->consttype == TIMESTAMPTZOID) && cs != NULL && cs->consttype == INTERVALOID)
 		{
+			const Timestamp start = DatumGetTimestamp(cl->constvalue);
+			const Timestamp stop = DatumGetTimestamp(ch->constvalue);
+			const Interval *iv = DatumGetIntervalP(cs->constvalue);
 			const int	ss = interval_sign(cs->constvalue);
-			const int	cmp = DatumGetInt32(DirectFunctionCall2(timestamp_cmp, cl->constvalue, ch->constvalue));
+			const int	cmp = timestamp_cmp_internal(start, stop);
+			int64		days;
+			DateADT		lower, upper;
 
-			if (ss == 0 || TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) ||
-				TIMESTAMP_NOT_FINITE(DatumGetTimestamp(ch->constvalue)) ||
-				INTERVAL_NOT_FINITE(DatumGetIntervalP(cs->constvalue)))
+			if (ss == 0 || TIMESTAMP_NOT_FINITE(start) || TIMESTAMP_NOT_FINITE(stop) || INTERVAL_NOT_FINITE(iv) ||
+				((iv->month > 0 || iv->day > 0 || iv->time > 0) && (iv->month < 0 || iv->day < 0 || iv->time < 0)) ||
+				!interval_max_days(iv, &days))
 				return false;
 			if (ss > 0 ? cmp > 0 : cmp < 0)
 			{
 				if (clean_empty_out != NULL) *clean_empty_out = true;
 				return false;
+			}
+			lower = DatumGetDateADT(DirectFunctionCall1(timestamp_date, cmp <= 0 ? cl->constvalue : ch->constvalue));
+			upper = DatumGetDateADT(DirectFunctionCall1(timestamp_date, cmp <= 0 ? ch->constvalue : cl->constvalue));
+			if ((int64) lower - days < DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE ||
+				(int64) upper + days >= TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE)
+				return false;
+			if (has_date_bounds != NULL)
+			{
+				const int	margin = cl->consttype == TIMESTAMPTZOID;
+
+				*has_date_bounds = true;
+				*lo_d = lower - margin;
+				*hi_d = upper + margin;
 			}
 			if (c0_out != NULL) *c0_out = (Const *) cl;
 			if ((multi_out != NULL || c1_out != NULL) && ss > 0)
@@ -418,7 +436,7 @@ static bool
 series_expr_safe(Node *n, Index r2, DateADT lo_d, DateADT hi_d)
 {
 	const DateADT min_d = (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + 2;
-	const DateADT max_d = (DATE_END_JULIAN - POSTGRES_EPOCH_JDATE) - 2;
+	const DateADT max_d = (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE) - 2;
 
 	if (n == NULL)
 		return true;

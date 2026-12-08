@@ -440,37 +440,6 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 	return expression_tree_walker(n, reads_scannable_walker, w);
 }
 
-/*
- * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
- * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
- * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
- */
-static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, bool *serial_append_needed, bool *dual_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
-{
-	const Query *body = castNode(Query, cte->ctequery);
-	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
-	List	   *eval_safe = NIL;
-	bool		force_where_raises = false;
-	bool		ok,
-				need_serial = false;
-
-	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
-		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable ||
-		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
-		return false;
-	if (sift_agg_scope && sift_cte_dimension_candidate(cte, top) != CTE_DIMENSION_NONE)
-		return false;
-	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
-		return false;
-	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE_OR_EVALUATE, eval_safe, force_where_raises,
-									 &need_serial, dual_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
-	if (ok && serial_append_needed != NULL)
-		*serial_append_needed |= need_serial;
-	list_free(eval_safe);
-	return ok;
-}
-
 struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
@@ -490,6 +459,42 @@ struct CteWalk
 	const SiftJoinOrigins *join_origins;
 };
 
+/*
+ * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
+ * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
+ * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
+ */
+static bool
+shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, CteWalk *w,
+		   List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+{
+	const Query *body = castNode(Query, cte->ctequery);
+	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
+	List	   *eval_safe = NIL;
+	bool		force_where_raises = false;
+	bool		ok,
+				need_serial = false;
+
+	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
+		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable ||
+		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
+		return false;
+	if (sift_agg_scope && sift_cte_dimension_candidate(cte, w->top))
+		return false;
+	if (!sift_cte_prepare_safe_queries(w->top, owner, body, read->deps, read->raises_below, w->safe_queries, &eval_safe, &force_where_raises))
+		return false;
+	const bool	union_body = w->union_collapsed || (body->setOperations != NULL && sift_cte_union_all(body->setOperations));
+	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
+
+	ok = sift_cte_readers_raise_alike(w->top, owner, cte, proof, eval_safe, force_where_raises,
+									 &need_serial, w->join_origins != NULL ? &w->dual_join_order_needed : NULL,
+									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+	if (ok)
+		w->serial_append_needed |= need_serial;
+	list_free(eval_safe);
+	return ok;
+}
+
 /* Each body is visited after earlier siblings and its own nested WITH dependencies. */
 static void
 mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
@@ -502,9 +507,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	if (list_member_ptr(w->keep_materialized, cte))
 		return;
 
-	const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries,
-													  &w->serial_append_needed,
-													  w->join_origins != NULL ? &w->dual_join_order_needed : NULL, &barriers, &fence, &deferred);
+	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
 
 	if (shared || scope_key)

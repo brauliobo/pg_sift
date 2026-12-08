@@ -64,7 +64,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
-	bool		evaluate_all, inline_dimension, dual_join_order_needed;
+	bool		evaluate_all, inline_dimension, union_body, dual_join_order_needed;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -486,7 +486,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	Bitmapset  *uncond_reach_rtis = NULL,
 			   *read_reach_rtis = NULL,
 			   *all_read_rtis = NULL,
-			   *read_rtis = NULL;
+			   *read_rtis = NULL,
+			   *raising_readers = NULL;
 	HTAB	   *read_cache = rw->raising != NULL ? rw->folded_cache : NULL;
 	VisitedNode *vnode;
 	SublinkWalk sw;
@@ -692,6 +693,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		sub_excused |= child_raises == READER_RAISES_EXCUSED;
 		if (child_reads)
 		{
+			if (rw->union_body && child_raises != READER_QUIET)
+				raising_readers = bms_add_member(raising_readers, rti);
 			if (child_raises == READER_RAISES_EXCUSED)
 				excused_reader = rti;
 			reads = rtable_reads = true;
@@ -848,6 +851,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			else
 				rw->other_raises = true;
 		}
+		if (!rw->dual_join_order_needed && bms_num_members(raising_readers) > 1)
+			rw->dual_join_order_needed = sift_cte_full_join_reads_both((Node *) f->jointree, raising_readers);
 		rw->union_sibling_raises |= union_sib_raises && reads;
 		sub_raises |= union_sib_raises;
 		vnode->uncovered = uncovered;
@@ -876,6 +881,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		uncovered = true, *raises_out = READER_RAISES, *reads_out = true, *bar_out = *qbar_out = false;
 	}
 	bms_free(uncond_reach_rtis); bms_free(read_reach_rtis); bms_free(all_read_rtis); bms_free(read_rtis);
+	bms_free(raising_readers);
 	list_free(lat_raising_rtis);
 	list_free(read_ctes);
 	list_free(rconds);
@@ -956,7 +962,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
 	CteBodyRaises raises = {0};
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,
-		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.all_covered = true,.all_uncond = true,.rest_whole = true};
+		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.union_body = proof == SIFT_CTE_READERS_UNION,.all_covered = true,.all_uncond = true,.rest_whole = true};
 	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
 	bool		ok = sift_cte_check_body(top, owner, cte, ancestors, parents_top_first, safe_queries, force_where_raises, &raises);
 
@@ -973,7 +979,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		ok = (rw.quiet_body || (!rw.inline_dimension && !sift_cte_drops_rows((Node *) owner, body))) &&
 			try_readers(top, cte, rw, serial_append_needed, dual_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
-		if (!ok && proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE)
+		if (!ok && (proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE || proof == SIFT_CTE_READERS_UNION))
 		{
 			rw.evaluate_all = true;
 			ok = try_readers(top, cte, rw, serial_append_needed, dual_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
