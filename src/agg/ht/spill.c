@@ -203,14 +203,35 @@ set_free(SpillSet *ss)
 	}
 }
 
+static uint32
+spill_partitions(uint64 budget)
+{
+	const uint64 stage_total = budget / 2;
+	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 : budget / BLCKSZ;
+
+	return pg_prevpower2_32((uint32) Max(16, Min((uint64) SIFT_SPILL_PARTS, choices)));
+}
+
+static uint32
+spill_stage_cap(uint64 budget, uint32 nparts)
+{
+	return (uint32) Max((uint64) SPILL_STAGE_MIN, Min((uint64) SIFT_SPILL_STAGE_BYTES, budget / 2 / nparts));
+}
+
+uint64
+sift_gspill_buffer_bytes(uint64 budget)
+{
+	const uint32 nparts = spill_partitions(budget);
+
+	return nparts <= 32 ? (uint64) nparts * BLCKSZ : nparts * (uint64) spill_stage_cap(budget, nparts) + BLCKSZ;
+}
+
 /* MEM[MEM-AGG-11]: Per-partition BufFiles for <= 32 parts (1x sequential reads); single BufFile with >=4KB chunks for 64..256 */
 SiftGroupSpill *
 sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
-	const uint64 stage_total = buffer_budget / 2;
-	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 : buffer_budget / BLCKSZ;
-	const uint32 nparts = pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
-	const uint32 stage_cap = (uint32) Max((uint64) SPILL_STAGE_MIN, Min((uint64) SIFT_SPILL_STAGE_BYTES, stage_total / nparts));
+	const uint32 nparts = spill_partitions(buffer_budget);
+	const uint32 stage_cap = spill_stage_cap(buffer_budget, nparts);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftGroupSpill *sp = palloc0(sizeof(SiftGroupSpill));
@@ -364,14 +385,10 @@ table_drop(SiftGroupSpillIter *it)
 static SpillSet *
 split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 {
-	const uint64 buf_budget = Max(it->budget / 2, (uint64) 2 * (1024 + BLCKSZ));
-	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buf_budget / 8, 1024));
-	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
-	const uint32 nparts = pg_prevpower2_32((uint32) Max(2, Min(SIFT_SPILL_PARTS, buf_budget / per_partition)));
 	SpillSet   *sub = palloc(sizeof(SpillSet));
 	PutArg		a = {sub, bytes, -1};
 
-	set_init(sub, depth + 1, nparts, stage_bytes);
+	set_init(sub, depth + 1, 16, SPILL_STAGE_MIN);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);

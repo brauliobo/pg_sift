@@ -24,6 +24,7 @@
 typedef struct SiftGroupSpill SiftGroupSpill;
 
 /* An empty single-file partitioned spill for records of shape (shape lives as long as spill) */
+extern uint64 sift_gspill_buffer_bytes(uint64 budget);
 extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
 /* Flush every group of ht into the partitioned single spill file; ht is unchanged */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);

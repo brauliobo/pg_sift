@@ -611,8 +611,7 @@ group_spill_own(SiftAggGroup *g)
 }
 
 /*
- * Per-set buffer budget passed to the single-BufFile SiftGroupSpill (actual staging RAM is
- * Max(buffer_budget / 2, 64KB) + BLCKSZ, bounded to ~264KB per set).
+ * Divide the spill I/O allowance among the keyed sets that can spill simultaneously.
  */
 static inline int
 spill_active_sets(const SiftAggGroup *g)
@@ -625,10 +624,7 @@ spill_io_budget(const SiftAggGroup *g)
 {
 	const int	active = spill_active_sets(g);
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 io_per_set = Min((avail / 2) / active,
-								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
-
-	return (uint64) active * io_per_set;
+	return avail / 2 / active;
 }
 
 /*
@@ -640,7 +636,7 @@ static uint64
 spill_cache_budget(const SiftAggGroup *g)
 {
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 total_io = spill_io_budget(g);
+	const uint64 total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * spill_active_sets(g);
 
 	return avail > total_io + (avail / 4) ? avail - total_io : avail / 2;
 }
@@ -651,7 +647,7 @@ spill_local_cap(const SiftAggGroup *g)
 	const int	active = spill_active_sets(g);
 	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 total_io = spill_io_budget(g);
+	const uint64 total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * spill_active_sets(g);
 	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / active : avail / active / 4;
 	const uint64 floor = active == 1 || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP ? SIFT_SPILL_LOCAL_CAP : SIFT_HT_MIN_SLOTS;
 	const uint64 slots = Max(floor, Min(bytes / per_slot, (uint64) 1 << 30));
@@ -712,7 +708,7 @@ group_spill_twolevel(SiftAggGroup *g, AggSet *set)
 	{
 		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g) / spill_active_sets(g));
+		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
 		MemoryContextSwitchTo(old);
 	}
 	sift_tlht_evict_coldest(set->tlht, set->spill, target);
@@ -750,7 +746,7 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 		{
 			MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-			set->spill = sift_gspill_new(&set->shape, spill_io_budget(g) / spill_active_sets(g));
+			set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
 			MemoryContextSwitchTo(old);
 		}
 		sift_tlht_flush_to_spill(set->tlht, set->spill, false);
@@ -770,7 +766,7 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 	{
 		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g) / spill_active_sets(g));
+		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
 		MemoryContextSwitchTo(old);
 	}
 	g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
