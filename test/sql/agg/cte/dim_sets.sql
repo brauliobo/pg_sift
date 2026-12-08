@@ -210,6 +210,20 @@ FROM cases, LATERAL pg_temp.checked(format(
    SELECT count(*), NULL::%s FROM facts f JOIN dim_scope d ON d.id = f.dim_id
    UNION ALL SELECT 0, %s FROM dim_scope', projection, :'members', result_type, aggregate))
 ORDER BY name;
+-- PG 18 stores GROUP BY expressions in RTE_GROUP->groupexprs rather than targetList.
+SELECT name, same_result, result_state
+FROM (VALUES
+  ('group by expr dim CTE',
+   format('WITH dim_scope AS (SELECT d.id, 0 AS z FROM dims d WHERE d.id > 40 AND d.id IN (%s))
+           SELECT count(*) FROM facts f JOIN dim_scope k ON k.id = f.dim_id
+           UNION ALL SELECT count(*) FROM dim_scope GROUP BY 1 / (z + 0)', :'members')),
+  ('group by expr shared_cte',
+   'WITH f AS (SELECT id, 0 AS z FROM facts WHERE id > 999999)
+    SELECT count(*) FROM f
+    UNION ALL SELECT count(*) FROM f GROUP BY 1 / (z + 0)')
+) AS cases(name, q),
+LATERAL pg_temp.checked(q)
+ORDER BY name;
 DROP INDEX dims_journal;
 INSERT INTO dims VALUES (1000, 'outer match', 1);
 \set correlated_cte 'WITH dim_scope AS (SELECT d.id FROM dims d WHERE d.id = t0.id AND d.id > 999) '

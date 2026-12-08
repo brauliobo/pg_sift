@@ -128,7 +128,6 @@ reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, co
 
 typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool raises; } StripAggCx;
 
-/* Replace level-0 Aggrefs with NULL constants of their type after checking the Aggref itself and its sort/distinct/args/filter for raising expressions. */
 static Node *
 strip_aggs_mutator(Node *n, StripAggCx *cx)
 {
@@ -142,7 +141,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 			((!cx->rest_only && agg_aggref_raises(a)) ||
 			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
 			cx->raises = true;
-		return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
+		return sift_cte_agg_result_param(a);
 	}
 	return expression_tree_mutator(n, strip_aggs_mutator, cx);
 }
@@ -165,7 +164,9 @@ query_own_raises(const Query *q, bool rest_covered, bool skip_tlist, bool *pre_s
 	foreach_node(RangeTblEntry, rte, chk->rtable)
 		if (agg_query_expr_may_raise(&no_quals, (Node *) list_make5(rte->functions, rte->values_lists,
 																	rte->securityQuals, rte->tablesample,
-																	rte->tablefunc)))
+																	rte->tablefunc)) ||
+			(sift_rte_groupexprs(rte) != NIL &&
+			 agg_query_expr_may_raise(&no_quals, (Node *) sift_rte_groupexprs(rte))))
 			return (*pre_scan_raises = true), true;
 	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
 	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
@@ -764,7 +765,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	{
 		const bool	skip_tlist = !direct && !uncovered && all_bar && has_bar;
 		bool		pre_scan_raises = true;
-		bool		own_unexcused = false;
+		bool		own_unexcused = false, quiet_barrier;
 
 		foreach_int(lrti, lat_raising_rtis)
 		{
@@ -791,6 +792,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		reads |= sw.reads;
 		all_bar &= !sw.reads;
 		all_qbar &= !sw.reads;
+		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
 							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
@@ -824,7 +826,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				else if (where_float_fold)
 					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
-			else if (rw->quiet_body && reads && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar)))
+			else if (reads && quiet_barrier)
 			{
 				/* Quiet body is isolated behind materialized CTEs or query-level barriers. */
 			}
@@ -838,14 +840,27 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 						rw->need_uncond_groups = lappend(rw->need_uncond_groups, list_copy(local_mat_deps));
 				}
 			}
+			else if (!reads && !pre_scan_raises && f->hasAggs && f->jointree != NULL &&
+					 list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef))
+			{
+				const Index drti = linitial_node(RangeTblRef, f->jointree->fromlist)->rtindex;
+				CommonTableExpr *mcte = drti >= 1 && drti <= list_length(f->rtable)
+					? cte_target(rt_fetch(drti, f->rtable), rw) : NULL;
+
+				if (mcte != NULL && !sift_cte_inlined(mcte) && !mcte->cterecursive &&
+					sift_cte_postagg_mat_dep_ok(f, rw->stack, rw->owner, rw->body, rw->name, rw->where_raises))
+					rw->need_uncond_groups = lappend(rw->need_uncond_groups, list_make1(mcte));
+				else
+					own_unexcused = true;
+			}
 			else
 				own_unexcused = true;
 		}
-		if ((own_unexcused || sub_unexcused || (independent_raises && (own_raises || sub_raises || sub_excused))) &&
-			reads && !(rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar))))
+		if (reads && (((own_unexcused || sub_unexcused) && !quiet_barrier) ||
+					  (independent_raises && (own_raises || sub_raises || sub_excused))))
 			rw->other_raises = true;
 		rw->union_sibling_raises |= union_sib_raises && reads;
-		sub_raises |= union_sib_raises && !reads;
+		sub_raises |= union_sib_raises;
 		vnode->uncovered = uncovered;
 		vnode->raises = *raises_out = (own_unexcused || sub_raises || sub_unexcused || independent_raises) ? READER_RAISES :
 			(own_raises || sub_excused) ? READER_RAISES_EXCUSED : READER_QUIET;

@@ -982,4 +982,11 @@ sift_ts_to_tz(Timestamp ts, int *ovf)
 #define ReorderBufferAllocTupleBuf(rb, len)	ReorderBufferGetTupleBuf(rb, len)
 #endif
 
+/* PostgreSQL 18 adds RTE_GROUP for GROUP BY expressions */
+#if PG_VERSION_NUM >= 180000
+#define sift_rte_groupexprs(rte)	((rte)->rtekind == RTE_GROUP ? (rte)->groupexprs : NIL)
+#else
+#define sift_rte_groupexprs(rte)	NIL
+#endif
+
 #endif							/* SIFT_COMPAT_H */

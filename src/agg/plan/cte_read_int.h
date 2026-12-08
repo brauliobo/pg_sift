@@ -19,6 +19,26 @@ sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 	return all || te->ressortgroupref != 0 || bms_is_member(te->resno, used);
 }
 
+static inline Node *
+sift_cte_placeholder_param(Oid type, int32 typmod, Oid collid)
+{
+	Param	   *p = makeNode(Param);
+
+	p->paramkind = PARAM_EXTERN;
+	p->paramid = 1;
+	p->paramtype = type;
+	p->paramtypmod = typmod;
+	p->paramcollid = collid;
+	p->location = -1;
+	return (Node *) p;
+}
+
+static inline Node *
+sift_cte_agg_result_param(const Aggref *a)
+{
+	return sift_cte_placeholder_param(a->aggtype, -1, a->aggcollid);
+}
+
 #define EC_ALLOW_EXPR_EQ		1
 #define EC_LEVEL0_ONLY			2
 #define EC_ALLOW_IS_NULL		4
@@ -166,6 +186,8 @@ extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool un
 										 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,
 										 const Query *body, const char *name, const List *safe_queries,
 										 List **fence_rtes, List **deferred_fence_rtes, bool *where_float_fold);
+extern bool sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owner,
+										const Query *body, const char *name, bool where_raises);
 extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
 									  const Query *body, bool only_hoist_where, bool is_jsonb,
 									  List **fence_rtes, List **deferred_fence_rtes);
