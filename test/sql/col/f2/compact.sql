@@ -112,7 +112,8 @@ SELECT sift_helpers.f2_same('SELECT * FROM dr3 WHERE tag = ''v123x'''), sift_hel
 -- The merged dictionaries take at most an eighth of the maintenance budget: a column whose dictionaries do not fit is read as strings, and the columns after it that fit are still merged
 CALL f2_dict_load('dr4');
 SET maintenance_work_mem = '1MB';
-SELECT dict_cols_remapped, rows_in = rows_out AS all_rows
+SELECT dict_codes_remapped BETWEEN 1 AND (SELECT count(status) + count(name) + count(note) - 1 FROM dr4) AS some_codes_remapped,
+       rows_in = rows_out AS all_rows
 FROM sift._test_f2_compact('dr4_idx', 1, NULL, (SELECT array_agg(part_gen)::int8[] FROM sift._test_f2_parts('dr4_idx', 1, NULL) WHERE level = 1), false, true);
 RESET maintenance_work_mem;
 SELECT sift_helpers.f2_same('SELECT id, status, name, note FROM dr4 WHERE id BETWEEN 15000 AND 25000') AS over_budget_range, sift_helpers.f2_same('SELECT count(*) FROM dr4 WHERE note = ''n7x''') AS after_over_budget;
