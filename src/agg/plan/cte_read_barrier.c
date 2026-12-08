@@ -40,13 +40,13 @@ barrier_filters(Node *quals)
 }
 
 static bool
-barrier_op_args_ok(Oid opno, const Node *a0, const Node *a1, Oid expected_t1)
+barrier_op_args_ok(Oid opno, const Node *a0, const Node *a1, Oid expected_t1, bool same_type)
 {
 	const Node *u0 = a0,
 			   *u1 = a1;
 
 	if (opno >= FirstNormalObjectId || op_volatile(opno) != PROVOLATILE_IMMUTABLE ||
-		exprType(a0) != expected_t1)
+		(same_type && exprType(a0) != expected_t1))
 		return false;
 	while (IsA(u0, RelabelType))
 		u0 = (const Node *) ((const RelabelType *) u0)->arg;
@@ -57,7 +57,7 @@ barrier_op_args_ok(Oid opno, const Node *a0, const Node *a1, Oid expected_t1)
 }
 
 static bool
-barrier_quals_ok(Node *quals)
+barrier_quals_ok(Node *quals, bool same_type)
 {
 	List	   *seen = NIL;
 	bool		ok = true;
@@ -76,7 +76,7 @@ barrier_quals_ok(Node *quals)
 				lhs = (const Node *) ((const RelabelType *) lhs)->arg;
 			if (!sa->useOr || rhs == NULL || !IsA(rhs, Const) || ((const Const *) rhs)->constisnull ||
 				!OidIsValid((elem_type = get_base_element_type(((const Const *) rhs)->consttype))) ||
-				!barrier_op_args_ok(sa->opno, linitial(sa->args), rhs, elem_type) ||
+				!barrier_op_args_ok(sa->opno, linitial(sa->args), rhs, elem_type, same_type) ||
 				agg_node_may_raise(c) || lhs == NULL || !IsA(lhs, Var) ||
 				((const Var *) lhs)->varlevelsup != 0 || ((const Var *) lhs)->varattno <= 0 ||
 				ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP(((const Const *) rhs)->constvalue)),
@@ -91,7 +91,7 @@ barrier_quals_ok(Node *quals)
 				  (list_length(((const OpExpr *) c)->args) != 2 ||
 				   !barrier_op_args_ok(((const OpExpr *) c)->opno, linitial(((const OpExpr *) c)->args),
 									   lsecond(((const OpExpr *) c)->args),
-									   exprType(lsecond(((const OpExpr *) c)->args))))) ||
+									   exprType(lsecond(((const OpExpr *) c)->args)), same_type))) ||
 				 !sift_cte_quals_ec_safe_seen(c, EC_ALLOW_IS_NULL | EC_ALLOW_NON_HASH_OP, &seen))
 		{ ok = false; break; }
 	}
@@ -124,7 +124,7 @@ barrier_post_agg_qual_ok(const Query *q, Node *mapped, List **seen_post)
 		const Const *k;
 
 		if (list_length(op->args) != 2 ||
-			!barrier_op_args_ok(op->opno, linitial(op->args), lsecond(op->args), exprType(lsecond(op->args))))
+			!barrier_op_args_ok(op->opno, linitial(op->args), lsecond(op->args), exprType(lsecond(op->args)), true))
 			return false;
 		a = linitial(op->args);
 		b = lsecond(op->args);
@@ -198,6 +198,42 @@ cte_uncond_mat_barrier(CommonTableExpr *cte, Index rti, const List *stack, int r
 }
 
 static bool
+has_const_walker(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Const))
+		return true;
+	return expression_tree_walker(n, has_const_walker, ctx);
+}
+
+static bool
+expr_const_free_in_rels(Node *n, Relids rels)
+{
+	List	   *vars;
+	Relids		cvars = NULL;
+	bool		ok = true;
+
+	if (n == NULL || has_const_walker(n, NULL) || contain_volatile_functions(n) || agg_node_may_raise(n) ||
+		agg_node_has_outer_ref(n, 0) || agg_node_has_param(n) || sift_cte_planner_replaces(n, NULL) ||
+		contain_subplans(n))
+		return false;
+	vars = pull_var_clause(n, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_node(Var, v, vars)
+	{
+		if (v->varlevelsup != 0 || v->varattno <= 0 || !bms_is_member(v->varno, rels))
+		{ ok = false; break; }
+		cvars = bms_add_member(cvars, v->varno);
+	}
+	ok = ok && !bms_is_empty(cvars);
+	list_free(vars);
+	bms_free(cvars);
+	return ok;
+}
+
+static bool
 join_on_pure_equijoin(const Query *q, const List *stack, const Node *rarg, Node *quals, Relids lrels, Relids rrels)
 {
 	Node	   *folded = quals;
@@ -210,7 +246,29 @@ join_on_pure_equijoin(const Query *q, const List *stack, const Node *rarg, Node 
 	if (!sift_cte_fold_consts(quals, &folded))
 		return false;
 	clauses = barrier_filters(folded);
-	if (list_length(clauses) > 1 && !from_is_mat_cte_ref(q, stack, rarg))
+	if (list_length(clauses) == 1)
+	{
+		Node	   *c = linitial(clauses);
+		const OpExpr *op;
+		Node	   *lhs,
+				   *rhs;
+		Oid			ltype;
+
+		ok = IsA(c, OpExpr) && list_length((op = (const OpExpr *) c)->args) == 2 && !agg_node_may_raise(c);
+		if (ok)
+		{
+			lhs = linitial(op->args);
+			rhs = lsecond(op->args);
+			ltype = exprType(lhs);
+			ok = barrier_op_args_ok(op->opno, lhs, rhs, exprType(rhs), true) &&
+				op_hashjoinable(op->opno, ltype) &&
+				((expr_const_free_in_rels(lhs, lrels) && expr_const_free_in_rels(rhs, rrels)) ||
+				 (expr_const_free_in_rels(lhs, rrels) && expr_const_free_in_rels(rhs, lrels)));
+		}
+		list_free(clauses);
+		return ok;
+	}
+	if (!from_is_mat_cte_ref(q, stack, rarg))
 	{
 		list_free(clauses);
 		return false;
@@ -229,7 +287,7 @@ join_on_pure_equijoin(const Query *q, const List *stack, const Node *rarg, Node 
 		lhs = linitial(op->args);
 		rhs = lsecond(op->args);
 		ltype = exprType(lhs);
-		if (!barrier_op_args_ok(op->opno, lhs, rhs, exprType(rhs)) ||
+		if (!barrier_op_args_ok(op->opno, lhs, rhs, exprType(rhs), true) ||
 			!op_hashjoinable(op->opno, ltype))
 		{ ok = false; break; }
 		while (IsA(lhs, RelabelType))
@@ -388,6 +446,22 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 	return NULL;
 }
 
+static bool
+clauses_share_var(Node *a, Node *b)
+{
+	List	   *va = pull_var_clause(a, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS),
+			   *vb = pull_var_clause(b, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+	bool		shared = false;
+
+	foreach_node(Var, xa, va)
+		foreach_node(Var, xb, vb)
+			if (equal(xa, xb))
+			{ shared = true; break; }
+	list_free(va);
+	list_free(vb);
+	return shared;
+}
+
 static CommonTableExpr *
 find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Query *owner, const char *name,
 						CommonTableExpr *want, int depth, const List *inherited)
@@ -406,7 +480,7 @@ find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Quer
 	if (quals != NULL && (agg_node_has_outer_ref(quals, 0) || agg_node_has_param(quals) ||
 						  sift_cte_planner_replaces(quals, NULL) || contain_volatile_functions(quals) ||
 						  agg_node_may_raise(quals) || !sift_cte_fold_consts(quals, &quals) ||
-						  !barrier_quals_ok(quals)))
+						  !barrier_quals_ok(quals, false)))
 		return NULL;
 	filters = barrier_filters(quals);
 	if (inherited != NIL &&
@@ -421,6 +495,7 @@ find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Quer
 	foreach_ptr(Node, clause, inherited)
 	{
 		Node	   *mapped;
+		bool		same_var = false;
 
 		if (!sift_cte_remap_reader_expr(clause, q, rti, 0, false, &mapped) ||
 			!sift_cte_fold_consts(mapped, &mapped))
@@ -439,7 +514,18 @@ find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Quer
 			}
 			continue;
 		}
-		if (!barrier_quals_ok(mapped))
+		foreach_ptr(Node, prev, filters)
+			if (clauses_share_var(mapped, prev))
+			{
+				same_var = true;
+				if (!barrier_quals_ok(prev, true))
+				{
+					list_free(seen_post);
+					list_free(filters);
+					return NULL;
+				}
+			}
+		if (!barrier_quals_ok(mapped, same_var))
 		{
 			list_free(seen_post);
 			list_free(filters);
@@ -530,7 +616,7 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 		return;
 	ec_direct = sift_cte_quals_ec_safe(quals, EC_ALLOW_IS_NULL);
 	if ((!ec_direct && !sift_cte_quals_ec_safe(quals, EC_ALLOW_IS_NULL | EC_ALLOW_NON_HASH_OP)) ||
-		!barrier_quals_ok(quals))
+		!barrier_quals_ok(quals, false))
 		return;
 	filters = barrier_filters(quals);
 	qvars = pull_varnos(NULL, quals);
