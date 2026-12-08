@@ -458,7 +458,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const Cte
 		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable ||
 		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
 		return false;
-	if (sift_agg_scope && sift_cte_dimension_candidate(cte, top))
+	if (sift_agg_scope && sift_cte_dimension_candidate(cte, top) != CTE_DIMENSION_NONE)
 		return false;
 	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
 		return false;
@@ -480,6 +480,7 @@ struct CteWalk
 	List	   *fence_rtes;		/* RangeTblEntry *s to fence with OFFSET 0 */
 	List	   *deferred_fence_rtes;
 	bool		scope_dimensions;
+	bool		plain_dimension;
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
@@ -532,11 +533,15 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 		const CteKey key = {q, cte};
 		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
 
-		if (read == NULL || list_member_ptr(w->keep_materialized, cte) ||
-			!sift_cte_priced_dimension(cte, w->top, q, w->safe_queries))
+		if (read == NULL || list_member_ptr(w->keep_materialized, cte))
+			continue;
+		const CteDimension kind = sift_cte_quiet_dimension(cte, w->top, q, w->safe_queries);
+
+		if (kind == CTE_DIMENSION_NONE)
 			continue;
 		if (!mark)
 			return true;
+		w->plain_dimension |= kind == CTE_DIMENSION_PLAIN;
 		cte->ctematerialized = CTEMaterializeNever;
 		w->found++;
 		found = true;
@@ -813,11 +818,11 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 								 &saved, plain->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
 	const bool	new_scope = sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best);
+	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&
+		!no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ);
 
 	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-		(new_scope ||
-		 (runs_agg_scan(rewritten) && (w->union_collapsed ||
-		   (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ))))) &&
+		(new_scope || ((w->union_collapsed || cheaper_union) && runs_agg_scan(rewritten))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
 		return rewritten;
