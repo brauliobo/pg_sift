@@ -295,19 +295,25 @@ scan_lookup(SiftDerivedListBuild *b)
 	MemoryContextReset(b->granule);
 }
 
-static Relation
+static bool
 lookup_btree(SiftDerivedListBuild *b)
 {
 	List	   *oids = RelationGetIndexList(b->r.heap[1]);
-	Relation	result = NULL;
 	int			n = b->r.key[1] ? 3 : 2;
 
 	foreach_oid(oid, oids)
 	{
-		Relation	idx = try_index_open(oid, AccessShareLock);
-		bool		ok = idx && idx->rd_rel->relam == BTREE_AM_OID && idx->rd_index->indisvalid &&
-			RelationGetIndexPredicate(idx) == NIL && IndexRelationGetNumberOfKeyAttributes(idx) >= n;
+		Relation	idx;
+		bool		ok;
 		unsigned	mask = 0;
+
+		if (!sift_list_lookup_open_index(oid, false, &idx))
+		{
+			list_free(oids);
+			return false;
+		}
+		ok = idx && idx->rd_rel->relam == BTREE_AM_OID && idx->rd_index->indisvalid &&
+			RelationGetIndexPredicate(idx) == NIL && IndexRelationGetNumberOfKeyAttributes(idx) >= n;
 
 		for (int i = 0; ok && i < n; i++)
 		{
@@ -325,14 +331,14 @@ lookup_btree(SiftDerivedListBuild *b)
 		}
 		if (ok)
 		{
-			result = idx;
+			b->btree = idx;
 			break;
 		}
 		if (idx)
 			index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
-	return result;
+	return true;
 }
 
 static LookupEntry *
@@ -379,6 +385,32 @@ stamp(const SiftListLookupResolved *r, Snapshot snap, bool latest, SiftConnStamp
 	return SIFT_CONN_OK;
 }
 
+static SiftDerivedListBuildView
+prepare_view(const SiftListLookupResolved *r)
+{
+	SiftDerivedListBuildView view = {0};
+	Snapshot	snap;
+	SiftConnWhy why;
+
+	if (agg_relid_has_rls(RelationGetRelid(r->heap[0])) || agg_relid_has_rls(RelationGetRelid(r->heap[1])))
+		return view;
+	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	sift_f2_journal_flush();
+	why = stamp(r, snap, false, view.stamps.stamp);
+	if (why == SIFT_CONN_TRIMMED)
+	{
+		snap = GetLatestSnapshot();
+		why = stamp(r, snap, true, view.stamps.stamp);
+	}
+	if (why == SIFT_CONN_OK)
+	{
+		view.snapshot = RegisterSnapshot(snap);
+		for (int i = 0; i < 2; i++)
+			view.stamps.journal[i] = RelationGetRelid(r->journal[i]);
+	}
+	return view;
+}
+
 SiftDerivedListBuildView
 sift_derived_list_prepare(Relation index)
 {
@@ -390,27 +422,9 @@ sift_derived_list_prepare(Relation index)
 		return view;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
-	if (sift_list_lookup_resolve(index, sift_col_rel(index)->schema, &r, false, NULL) &&
-		!agg_relid_has_rls(RelationGetRelid(r.heap[0])) && !agg_relid_has_rls(RelationGetRelid(r.heap[1])))
-	{
-		Snapshot	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
-		SiftConnWhy why;
-
-		sift_f2_journal_flush();
-		why = stamp(&r, snap, false, view.stamps.stamp);
-		if (why == SIFT_CONN_TRIMMED)
-		{
-			snap = GetLatestSnapshot();
-			why = stamp(&r, snap, true, view.stamps.stamp);
-		}
-		if (why == SIFT_CONN_OK)
-		{
-			view.snapshot = RegisterSnapshot(snap);
-			for (int i = 0; i < 2; i++)
-				view.stamps.journal[i] = RelationGetRelid(r.journal[i]);
-		}
-	}
-	sift_list_lookup_resolved_close(&r);
+	if (sift_list_lookup_resolve(index, sift_col_rel(index)->schema, &r, false, NULL))
+		view = prepare_view(&r);
+	sift_list_lookup_resolved_close(&r, view.snapshot ? NoLock : AccessShareLock);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return view;
@@ -457,12 +471,7 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, c
 	SiftColSchema stored;
 	HASHCTL		ctl;
 
-	if (!view)
-	{
-		local = sift_derived_list_prepare(index);
-		view = &local;
-	}
-	if (!view->snapshot)
+	if (view ? !view->snapshot : IsParallelWorker() || !sift_list_lookup_option(index))
 		return NULL;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived list build");
 	old = MemoryContextSwitchTo(cx);
@@ -472,14 +481,22 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, c
 	b->schema = sift_col_rel(index)->schema;
 	b->decl = decl;
 	b->ncols = ncols;
-	b->row_card = derived_row_card(index, b->schema, ncols, int_card, rows);
 	b->owner = index->rd_rel->relowner;
-	b->snap = view == &local ? local.snapshot : RegisterSnapshot(view->snapshot);
 	r = &b->r;
 	stored = *b->schema;
 	stored.ncols = ncols;
-	if (!sift_list_lookup_resolve(index, &stored, r, false, view->stamps.journal))
+	if (!sift_list_lookup_resolve(index, &stored, r, false, view ? view->stamps.journal : NULL))
 		goto skip;
+	if (view)
+		b->snap = RegisterSnapshot(view->snapshot);
+	else
+	{
+		local = prepare_view(r);
+		view = &local;
+		b->snap = local.snapshot;
+		if (!b->snap)
+			goto skip;
+	}
 	b->h = (SiftDerivedListHdr) {
 		.magic = SIFT_DERIVED_MAGIC,.version = SIFT_DERIVED_VERSION,
 		.entity_relid = RelationGetRelid(r->heap[0]),.entity_jrnl_oid = RelationGetRelid(r->journal[0]),
@@ -491,14 +508,14 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, c
 		.entity_pk_attnum = r->entity_pk,.entity_attr_attnum = r->entity_attr,.lk_attr_attnum = r->lk_attr,
 		.lk_key_attnum = {r->key[0], r->key[1]},
 	};
-	b->btree = lookup_btree(b);
-	if (!b->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES)
+	if (!lookup_btree(b) || (!b->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES))
 		goto skip;
 	ctl = (HASHCTL) {.keysize = sizeof(int64),.entrysize = sizeof(EntityEntry),.hcxt = cx};
 	b->entity = hash_create("sift list entities", 128, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	scan_entity(b);
 	if (b->skip)
 		goto skip;
+	b->row_card = derived_row_card(index, b->schema, ncols, int_card, rows);
 	b->lookup = lookup_hash_create(cx, "sift list lookup keys", sizeof(LookupEntry));
 	for (int i = 0; i < b->h.n_out; i++)
 		b->dict[i] = lookup_hash_create(cx, "sift derived dictionary", sizeof(DictEntry));
@@ -511,10 +528,11 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, c
 	return b;
 
 skip:
-	UnregisterSnapshot(b->snap);
+	if (b->snap)
+		UnregisterSnapshot(b->snap);
 	if (b->btree)
 		index_close(b->btree, AccessShareLock);
-	sift_list_lookup_resolved_close(r);
+	sift_list_lookup_resolved_close(r, AccessShareLock);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return NULL;
@@ -755,18 +773,24 @@ virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint32 **rank)
 	}
 }
 
-void
-sift_derived_list_abort(SiftDerivedListBuild *b)
+static void
+close_build(SiftDerivedListBuild *b, LOCKMODE lock)
 {
 	if (!b)
 		return;
 	ExecResetTupleTable(b->estate->es_tupleTable, false);
 	FreeExecutorState(b->estate);
 	if (b->btree)
-		index_close(b->btree, NoLock);
-	sift_list_lookup_resolved_close(&b->r);
+		index_close(b->btree, lock);
+	sift_list_lookup_resolved_close(&b->r, lock);
 	UnregisterSnapshot(b->snap);
 	MemoryContextDelete(b->cx);
+}
+
+void
+sift_derived_list_abort(SiftDerivedListBuild *b)
+{
+	close_build(b, AccessShareLock);
 }
 
 void *
@@ -810,7 +834,7 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len)
 			pfree(pa);
 		}
 	}
-	sift_derived_list_abort(b);
+	close_build(b, out.data ? NoLock : AccessShareLock);
 	*len = out.len;
 	return out.data;
 }

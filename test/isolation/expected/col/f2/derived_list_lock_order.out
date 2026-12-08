@@ -1,4 +1,4 @@
-Parsed test spec with 2 sessions
+Parsed test spec with 3 sessions
 
 starting permutation: read_derived fact_lock entity_lock read_derived fact_ddl reader_end ddl_end
 step read_derived: SELECT bool_and(current)::int AS current FROM dl_derived('dl_facts_col');
@@ -101,3 +101,207 @@ step fact_ddl: LOCK TABLE dl_facts IN ACCESS EXCLUSIVE MODE; <waiting ...>
 step reader_end: COMMIT;
 step fact_ddl: <... completed>
 step ddl_end: ROLLBACK;
+
+starting permutation: insert_l1 parts delete_facts compact parts facts
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|        6144
+    2| 256|         256
+(2 rows)
+
+step delete_facts: DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0;
+step compact: VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    2|3328|        3328
+(1 row)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 3328
+(1 row)
+
+
+starting permutation: entity_lock insert_l1 ddl_end parts facts
+step entity_lock: BEGIN; LOCK TABLE dl_entities IN ACCESS EXCLUSIVE MODE;
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|           0
+    2| 256|         256
+(2 rows)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 6400
+(1 row)
+
+
+starting permutation: lookup_lock insert_l1 ddl_end parts facts
+step lookup_lock: BEGIN; LOCK TABLE dl_labels IN ACCESS EXCLUSIVE MODE;
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|           0
+    2| 256|         256
+(2 rows)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 6400
+(1 row)
+
+
+starting permutation: journal_lock insert_l1 ddl_end parts facts
+step journal_lock: BEGIN; REINDEX INDEX dl_labels_journal;
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|           0
+    2| 256|         256
+(2 rows)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 6400
+(1 row)
+
+
+starting permutation: key_lock insert_l1 ddl_end parts facts
+step key_lock: BEGIN; REINDEX INDEX dl_labels_key;
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|           0
+    2| 256|         256
+(2 rows)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 6400
+(1 row)
+
+
+starting permutation: insert_l1 parts delete_facts journal_lock compact ddl_end parts facts
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    1|6144|        6144
+    2| 256|         256
+(2 rows)
+
+step delete_facts: DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0;
+step journal_lock: BEGIN; REINDEX INDEX dl_labels_journal;
+step compact: VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    2|3328|         256
+(1 row)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 3328
+(1 row)
+
+
+starting permutation: insert_l1 delete_facts entity_lock compact ddl_end parts facts
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step delete_facts: DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0;
+step entity_lock: BEGIN; LOCK TABLE dl_entities IN ACCESS EXCLUSIVE MODE;
+step compact: VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    2|3328|         256
+(1 row)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 3328
+(1 row)
+
+
+starting permutation: insert_l1 delete_facts lookup_lock compact ddl_end parts facts
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step delete_facts: DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0;
+step lookup_lock: BEGIN; LOCK TABLE dl_labels IN ACCESS EXCLUSIVE MODE;
+step compact: VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    2|3328|         256
+(1 row)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 3328
+(1 row)
+
+
+starting permutation: insert_l1 delete_facts key_lock compact ddl_end parts facts
+step insert_l1: INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256;
+step delete_facts: DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0;
+step key_lock: BEGIN; REINDEX INDEX dl_labels_key;
+step compact: VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts;
+step ddl_end: ROLLBACK;
+step parts: SELECT * FROM dl_parts() ORDER BY level;
+level|rows|derived_rows
+-----+----+------------
+    2|3328|         256
+(1 row)
+
+step facts: SELECT count(*) AS facts FROM dl_facts;
+facts
+-----
+ 3328
+(1 row)
+
+
+starting permutation: format1
+step format1: SET LOCAL sift.test_create_format1 = on;
+  CREATE INDEX dl_facts_f1 ON dl_facts USING sift_col (entity_id, doc)
+  WITH (paths = 'doc.items[].cat astext, doc.items[].sub astext',
+        list_lookup = 'doc.items: entity_id -> dl_entities(id, class) | dl_labels(class, cat=cat, sub=sub) -> (label, detail)');
+ERROR:  list_lookup requires Format 2

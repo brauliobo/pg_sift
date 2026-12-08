@@ -408,6 +408,25 @@ sift_list_lookup_journal(Relation idx, Oid heap)
 	return journal_index(idx, heap) && sift_jrnl_on(idx);
 }
 
+bool
+sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index)
+{
+	Relation	rel;
+
+	if (ddl)
+		rel = try_index_open(oid, AccessShareLock);
+	else
+	{
+		if (!ConditionalLockRelationOid(oid, AccessShareLock))
+			return false;
+		rel = try_index_open(oid, NoLock);
+	}
+	if (!rel && !ddl)
+		UnlockRelationOid(oid, AccessShareLock);
+	*index = rel;
+	return true;
+}
+
 static Relation
 find_journal(Relation heap, bool ddl)
 {
@@ -418,8 +437,10 @@ find_journal(Relation heap, bool ddl)
 
 	foreach_oid(oid, oids)
 	{
-		Relation	j = try_index_open(oid, AccessShareLock);
+		Relation	j;
 
+		if (!sift_list_lookup_open_index(oid, ddl, &j))
+			break;
 		if (!j)
 			continue;
 		if (journal_index(j, heap_oid) && !sift_index_quarantined(j))
@@ -516,15 +537,36 @@ leaf(Relation index, const SiftColSchema *s, const char *name, int parent)
 }
 
 void
-sift_list_lookup_resolved_close(SiftListLookupResolved *r)
+sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock)
 {
 	for (int i = 0; i < 2; i++)
 	{
 		if (r->journal[i])
-			index_close(r->journal[i], NoLock);
+			index_close(r->journal[i], lock);
 		if (r->heap[i])
-			relation_close(r->heap[i], NoLock);
+			relation_close(r->heap[i], lock);
 	}
+}
+
+static Relation
+open_heap(Oid fact, const char *schema, const char *name, bool ddl)
+{
+	Oid			oid;
+
+	if (ddl)
+		oid = sift_conn_relation_oid(fact, schema, name, AccessShareLock, false);
+	else
+	{
+		oid = sift_conn_relation_oid(fact, schema, name, NoLock, true);
+		if (!OidIsValid(oid) || !ConditionalLockRelationOid(oid, AccessShareLock))
+			return NULL;
+		if (sift_conn_relation_oid(fact, schema, name, NoLock, true) != oid)
+		{
+			UnlockRelationOid(oid, AccessShareLock);
+			return NULL;
+		}
+	}
+	return relation_open(sift_rel_must_exist(oid), NoLock);
 }
 
 bool
@@ -558,10 +600,12 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 
 	for (int i = 0; i < 2; i++)
 	{
-		Oid			oid = sift_conn_relation_oid(index->rd_index->indrelid, d->schema[i], d->relation[i], AccessShareLock, !ddl);
+		Oid			oid;
 
-		if (!OidIsValid(oid))
+		r->heap[i] = open_heap(index->rd_index->indrelid, d->schema[i], d->relation[i], ddl);
+		if (!r->heap[i])
 			return false;
+		oid = RelationGetRelid(r->heap[i]);
 		if (oid == index->rd_index->indrelid)
 		{
 			if (ddl)
@@ -574,7 +618,6 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 				return false;
 			aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, d->relation[i]);
 		}
-		r->heap[i] = relation_open(sift_rel_must_exist(oid), NoLock);
 		if (r->heap[i]->rd_rel->relkind != RELKIND_RELATION || r->heap[i]->rd_rel->relam != HEAP_TABLE_AM_OID)
 		{
 			if (ddl)
@@ -614,7 +657,10 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 		Relation	journal;
 
 		if (journals)
-			journal = try_index_open(journals[i], AccessShareLock);
+		{
+			if (!sift_list_lookup_open_index(journals[i], ddl, &journal))
+				return false;
+		}
 		else
 			journal = find_journal(r->heap[i], ddl);
 		if (!journal)
@@ -706,7 +752,7 @@ sift_list_lookup_ddl(Relation index)
 		clear_lookup_columns(index, NULL);
 		depend_on_lookup(index, &r);
 	}
-	sift_list_lookup_resolved_close(&r);
+	sift_list_lookup_resolved_close(&r, NoLock);
 }
 
 static Node *

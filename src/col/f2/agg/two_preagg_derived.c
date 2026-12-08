@@ -242,9 +242,12 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	if (h->lookup_relid == ext->dead_lookup.plan.lookup_relid &&
 		h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
 		h->bypass_leaf == sift_f2_offer_leaf(o, ext->mapped_raw_leaf) &&
-		keys_match(ctx, o, h) && outputs_match(ctx, o, h) && sift_derived_list_mvcc_ok(dlp, o->snap) &&
-		quals_match(o->rel, dlp, ext->dead_lookup.plan.static_quals))
-		return dlp;
+		keys_match(ctx, o, h) && outputs_match(ctx, o, h) && sift_derived_list_mvcc_ok(dlp, o->snap))
+	{
+		if (quals_match(o->rel, dlp, ext->dead_lookup.plan.static_quals))
+			return dlp;
+		sift_derived_list_unlock(dlp);
+	}
 	sift_derived_list_close(dlp);
 	return NULL;
 }

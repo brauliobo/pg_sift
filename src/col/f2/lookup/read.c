@@ -182,3 +182,14 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 	UnlockRelationOid(h->entity_relid, AccessShareLock);
 	return false;
 }
+
+void
+sift_derived_list_unlock(const SiftDerivedListPart *dlp)
+{
+	const SiftDerivedListHdr *h = &dlp->hdr;
+
+	UnlockRelationOid(h->lookup_jrnl_oid, AccessShareLock);
+	UnlockRelationOid(h->lookup_relid, AccessShareLock);
+	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
+	UnlockRelationOid(h->entity_relid, AccessShareLock);
+}

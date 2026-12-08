@@ -74,6 +74,8 @@ struct SiftDimTry
 	RelFileLocator index_loc;
 	SiftConnStamp stamp;
 	char	   *key;
+	uint64		expr_epoch;
+	uint64		type_epoch;
 	bool		type_sensitive;
 };
 
@@ -381,6 +383,21 @@ sift_dimcache_whole_table(PlanState *ps, int col, AttrNumber *att)
 	return s.heap;
 }
 
+static void
+dimcache_init(void)
+{
+	if (cache_cx == NULL)
+	{
+		cache_cx = sift_cache_create_context("sift cache dimensions");
+		sift_cache_register(&dimcache_kind);
+		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
+		sift_syscache_register(PROCOID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(OPEROID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(TYPEOID, dim_type_inval, (Datum) 0);
+		sift_syscache_register(COLLOID, keyed_expr_inval, (Datum) 0);
+	}
+}
+
 static bool
 journal_try(SiftDimTry *t, Relation heap, Snapshot snap)
 {
@@ -389,6 +406,9 @@ journal_try(SiftDimTry *t, Relation heap, Snapshot snap)
 
 	if (agg_relid_has_rls(RelationGetRelid(heap)) || !OidIsValid(t->index = journal_index(heap)))
 		return false;
+	dimcache_init();
+	t->expr_epoch = keyed_expr_epoch;
+	t->type_epoch = dim_type_epoch;
 	t->snap = snap;
 	t->heap = heap;
 	index = index_open(t->index, NoLock);
@@ -433,7 +453,7 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 	if (found == NULL || expr_changed(found, t) || found->dim->bytes > budget || !same_storage(found, t))
 		return false;
 	pin = ent_pin(found, t->mcx);
-	if (!readable(t, &found->stamp) || found->dead)
+	if (!readable(t, &found->stamp) || found->dead || expr_changed(found, t))
 	{
 		pin_release(pin);
 		return false;
@@ -466,8 +486,8 @@ ent_new(const SiftDimTry *t)
 	e->index_loc = t->index_loc;
 	e->stamp = t->stamp;
 	e->cx = t->rcx;
-	e->expr_epoch = keyed_expr_epoch;
-	e->type_epoch = dim_type_epoch;
+	e->expr_epoch = t->expr_epoch;
+	e->type_epoch = t->type_epoch;
 	MemoryContextSwitchTo(old);
 	return e;
 }
@@ -477,18 +497,8 @@ ent_publish(SiftDimTry *t, DimEnt *e)
 {
 	MemoryContext old;
 
-	if (!sift_cache_room(MemoryContextMemAllocated(e->cx, true)))
+	if (expr_changed(e, t) || !sift_cache_room(MemoryContextMemAllocated(e->cx, true)))
 		return false;
-	if (cache_cx == NULL)
-	{
-		cache_cx = sift_cache_create_context("sift cache dimensions");
-		sift_cache_register(&dimcache_kind);
-		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
-		sift_syscache_register(PROCOID, keyed_expr_inval, (Datum) 0);
-		sift_syscache_register(OPEROID, keyed_expr_inval, (Datum) 0);
-		sift_syscache_register(TYPEOID, dim_type_inval, (Datum) 0);
-		sift_syscache_register(COLLOID, keyed_expr_inval, (Datum) 0);
-	}
 	ent_retire(match_key, t->key);
 	e->used = sift_cache_tick();
 	old = MemoryContextSwitchTo(cache_cx);

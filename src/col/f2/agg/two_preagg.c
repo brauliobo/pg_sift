@@ -249,7 +249,10 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		else
 		{
 			if (derived != NULL)
+			{
+				sift_derived_list_unlock(derived);
 				sift_derived_list_close(derived);
+			}
 			bind_cubes(ctx, o, sift_preagg_part_open(o->rel, o->part), NULL);
 		}
 	}

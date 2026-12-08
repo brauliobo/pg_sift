@@ -49,6 +49,7 @@ typedef struct SiftDerivedListPart
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
+extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
 extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);
 extern const char *sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict);
 

@@ -34,7 +34,8 @@ typedef struct SiftListLookupResolved
 } SiftListLookupResolved;
 
 extern bool sift_list_lookup_resolve(Relation index, const SiftColSchema *schema, SiftListLookupResolved *r, bool ddl, const Oid *journals);
-extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r);
+extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock);
+extern bool sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index);
 extern void sift_list_lookup_ddl(Relation index);
 extern void sift_list_lookup_reset(Relation index, Datum before);
 extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);

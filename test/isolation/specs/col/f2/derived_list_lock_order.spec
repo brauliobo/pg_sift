@@ -36,6 +36,14 @@ setup
   CREATE FUNCTION dl_derived(regclass)
     RETURNS TABLE(label text, facts bigint, score float8, bins int[], current boolean, has_enum boolean)
     AS '$libdir/pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
+  CREATE FUNCTION dl_cubes(regclass)
+    RETURNS TABLE(part_gen bigint, granules int, covered int, core boolean, bytes bigint)
+    AS '$libdir/pg_sift', 'sift_test_derived_list_cubes' LANGUAGE C STRICT;
+  CREATE FUNCTION dl_parts() RETURNS TABLE(level smallint, rows numeric, derived_rows numeric) LANGUAGE sql AS $$
+    SELECT p.level, sum(p.rows), coalesce(sum(p.rows) FILTER (
+      WHERE EXISTS (SELECT FROM dl_cubes('dl_facts_col') c WHERE c.part_gen = p.part_gen)), 0)
+    FROM sift.parts('dl_facts_col') p GROUP BY p.level;
+  $$;
   CREATE FUNCTION dl_preaggregated() RETURNS int LANGUAGE plpgsql AS $$
   DECLARE plan text;
   BEGIN
@@ -49,7 +57,7 @@ setup
 
 teardown
 {
-    DROP FUNCTION dl_derived(regclass), dl_preaggregated();
+    DROP FUNCTION dl_derived(regclass), dl_cubes(regclass), dl_parts(), dl_preaggregated();
     DROP TABLE dl_facts, dl_labels, dl_entities;
 }
 
@@ -57,6 +65,7 @@ session ddl
 step entity_lock { BEGIN; LOCK TABLE dl_entities IN ACCESS EXCLUSIVE MODE; }
 step lookup_lock { BEGIN; LOCK TABLE dl_labels IN ACCESS EXCLUSIVE MODE; }
 step journal_lock { BEGIN; REINDEX INDEX dl_labels_journal; }
+step key_lock { BEGIN; REINDEX INDEX dl_labels_key; }
 step fact_ddl { LOCK TABLE dl_facts IN ACCESS EXCLUSIVE MODE; }
 step ddl_end { ROLLBACK; }
 
@@ -113,8 +122,39 @@ step read_derived { SELECT bool_and(current)::int AS current FROM dl_derived('dl
 step reader_end { COMMIT; }
 teardown { DEALLOCATE dl_rollup; }
 
+session writer
+setup
+{
+  SET sift.async_maintenance = off;
+  SET sift.test_limits = 'f2_granule_rows=128';
+  SET max_parallel_maintenance_workers = 0;
+}
+step insert_l1 { INSERT INTO dl_facts
+  SELECT id + 1000 * g, entity_id, event_date, deleted_at, doc, kind_code
+  FROM dl_facts CROSS JOIN generate_series(1, 24) g WHERE id < 256; }
+step delete_facts { DELETE FROM dl_facts WHERE id >= 1000 AND id % 2 = 0; }
+step compact { VACUUM (INDEX_CLEANUP ON, TRUNCATE OFF) dl_facts; }
+step parts { SELECT * FROM dl_parts() ORDER BY level; }
+step facts { SELECT count(*) AS facts FROM dl_facts; }
+
+step format1 { SET LOCAL sift.test_create_format1 = on;
+  CREATE INDEX dl_facts_f1 ON dl_facts USING sift_col (entity_id, doc)
+  WITH (paths = 'doc.items[].cat astext, doc.items[].sub astext',
+        list_lookup = 'doc.items: entity_id -> dl_entities(id, class) | dl_labels(class, cat=cat, sub=sub) -> (label, detail)'); }
+
 # The probe reaches the derived validator without SQL taking the dimension locks first.
 permutation read_derived fact_lock entity_lock read_derived fact_ddl reader_end ddl_end
 permutation read_derived fact_lock lookup_lock read_derived fact_ddl reader_end ddl_end
 # Reuse the same plan while its lookup journal is exclusively locked.
 permutation rollup results fact_lock journal_lock rollup results fact_ddl reader_end ddl_end
+
+permutation insert_l1 parts delete_facts compact parts facts
+permutation entity_lock insert_l1 ddl_end parts facts
+permutation lookup_lock insert_l1 ddl_end parts facts
+permutation journal_lock insert_l1 ddl_end parts facts
+permutation key_lock insert_l1 ddl_end parts facts
+permutation insert_l1 parts delete_facts journal_lock compact ddl_end parts facts
+permutation insert_l1 delete_facts entity_lock compact ddl_end parts facts
+permutation insert_l1 delete_facts lookup_lock compact ddl_end parts facts
+permutation insert_l1 delete_facts key_lock compact ddl_end parts facts
+permutation format1
