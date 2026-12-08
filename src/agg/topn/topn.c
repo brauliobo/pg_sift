@@ -491,7 +491,7 @@ index_total(TopNPlan *p, double k, double page)
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + (cpu_tuple_cost + sift_agg_fetch_cost(p->spec.is_table)) * k +
-		cpu_operator_cost * read * ((p->spec.is_table ? sel : 1.0) * p->spec.nkeys + list_length(p->quals)) +
+		cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 
