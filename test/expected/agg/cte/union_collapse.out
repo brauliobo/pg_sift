@@ -268,4 +268,88 @@ DROP FUNCTION union_check(text, bool, int, text), union_error(text, bool);
 DROP TABLE union_events, union_dims;
 RESET enable_nestloop;
 RESET timezone;
+CREATE TEMP TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, day date NOT NULL, items jsonb NOT NULL);
+INSERT INTO events
+SELECT g, 1 + g % 50, date '2025-01-01' + (g * 7919 % 360),
+       jsonb_build_array(jsonb_build_object('category', chr(97 + g % 3), 'label', chr(97 + g % 7)),
+                         jsonb_build_object('category', chr(97 + g % 5), 'label', chr(97 + g % 11)))
+FROM generate_series(1, 20000) g;
+CREATE INDEX events_col ON events USING sift_col (id, entity_id, day, items)
+WITH (paths = 'items[]{category astext, label astext}');
+VACUUM (FREEZE, ANALYZE) events;
+CREATE TEMP TABLE entities (id int PRIMARY KEY, active bool NOT NULL);
+INSERT INTO entities SELECT g, g % 8 <> 0 FROM generate_series(1, 50) g;
+CREATE INDEX entities_col ON entities USING sift_col (id, active);
+VACUUM (FREEZE, ANALYZE) entities;
+CREATE FUNCTION pg_temp.check_ranked_rollup(q text)
+RETURNS TABLE (three_arms bool, ranked_once bool, rank_aggregates bool, parity bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  plan jsonb;
+  ranked jsonb;
+  sift_rows jsonb;
+  pg_rows jsonb;
+BEGIN
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+  plan := plan->0->'Plan';
+  SELECT node INTO STRICT ranked FROM jsonb_array_elements(plan->'Plans') node
+  WHERE node->>'Subplan Name' = 'CTE top_entities';
+  three_arms := plan @> '{"Custom Plan Provider":"Sift Two-Level Aggregate","Input Aggregate Count":3}';
+  ranked_once := ranked @> '{"Node Type":"Limit","Actual Rows":5,"Actual Loops":1}';
+  rank_aggregates := 2 = (SELECT count(*) FROM jsonb_path_query(ranked,
+    'strict $.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @."Actual Loops" == 1)'));
+
+  EXECUTE format('SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM (%s) r', q) INTO sift_rows;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE format('SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM (%s) r', q) INTO pg_rows;
+  parity := sift_rows IS NOT DISTINCT FROM pg_rows;
+  RETURN NEXT;
+END $$;
+-- Both ranking branches run once; the three rollup arms share the collapsed fact scan.
+SELECT * FROM pg_temp.check_ranked_rollup($q$
+WITH rank_input AS NOT MATERIALIZED (SELECT entity_id, day FROM events),
+current_counts AS (
+  SELECT entity_id, count(*) AS n FROM rank_input
+  WHERE day >= DATE '2025-07-01' GROUP BY entity_id
+),
+previous_counts AS (
+  SELECT entity_id, count(*) AS n FROM rank_input
+  WHERE day < DATE '2025-07-01' GROUP BY entity_id
+),
+top_entities AS MATERIALIZED (
+  SELECT cur.entity_id
+  FROM current_counts cur JOIN previous_counts prev USING (entity_id)
+  ORDER BY row_number() OVER (ORDER BY cur.n DESC, prev.n DESC, cur.entity_id)
+  LIMIT 5
+),
+active_entities AS (SELECT id FROM entities WHERE active),
+base_facts AS (
+  SELECT e.id, e.items, 'current' AS period FROM events e JOIN active_entities a ON a.id = e.entity_id
+  WHERE entity_id IN (SELECT entity_id FROM top_entities)
+    AND day >= DATE '2025-07-01' AND day <= DATE '2025-12-31'
+  UNION ALL
+  SELECT e.id, e.items, 'previous' AS period FROM events e JOIN active_entities a ON a.id = e.entity_id
+  WHERE entity_id IN (SELECT entity_id FROM top_entities)
+    AND day >= DATE '2025-01-01' AND day <= DATE '2025-06-30'
+),
+mapped_rows AS MATERIALIZED (
+  SELECT b.id, b.period, i.category, i.label
+  FROM base_facts b
+  INNER JOIN LATERAL jsonb_to_recordset(b.items) AS i(category text, label text) ON true
+),
+per_event AS (
+  SELECT period, id, category, label, count(*) AS item_count FROM mapped_rows GROUP BY 1, 2, 3, 4
+  UNION ALL
+  SELECT period, id, category, NULL::text, count(*) FROM mapped_rows GROUP BY 1, 2, 3
+  UNION ALL
+  SELECT period, id, NULL::text, NULL::text, count(*) FROM mapped_rows GROUP BY 1, 2
+)
+SELECT period, category, label, count(*) AS event_count, sum(item_count) AS item_count
+FROM per_event GROUP BY 1, 2, 3
+$q$);
+three_arms|ranked_once|rank_aggregates|parity
+t|t|t|t
+(1 row)
+\pset format aligned
 RESET max_parallel_workers_per_gather;
+RESET client_min_messages;

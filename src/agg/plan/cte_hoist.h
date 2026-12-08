@@ -33,9 +33,9 @@ extern bool sift_cte_has_agg_or_window(const Query *q);
 /* A nonvolatile aggregate/window or restated IN sub-select that can move from target to just before it in owner's WITH */
 extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target);
 
-/* Hoist eligible ANY_SUBLINKs from body and its inlined dependencies (same or outer WITH), returning the updated ctes list for owner */
-extern List *sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, const CommonTableExpr *target, const List *deps,
-											 List *ctes, int *hoisted, List **hoisted_ctes);
+/* Hoist eligible ANY_SUBLINKs from body and its inlined dependencies (same or outer WITH) */
+extern void sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr *target, const List *deps,
+											 int *hoisted, List **hoisted_ctes);
 
 /* Propagate unconditional reachability across materialized CTE chains and verify every group in need_uncond_groups is covered */
 extern bool sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge_ctes,

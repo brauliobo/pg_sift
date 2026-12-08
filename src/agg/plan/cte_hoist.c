@@ -607,24 +607,26 @@ next_hoisted_id(const Query *top, const List *hoisted_ctes, int *hoisted)
 	}
 }
 
-List *
-sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, const CommonTableExpr *target, const List *deps,
-								List *ctes, int *hoisted, List **hoisted_ctes)
+void
+sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr *target, const List *deps,
+								 int *hoisted, List **hoisted_ctes)
 {
 	Query	   *body = castNode(Query, target->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
+	List	   *target_hoists = NIL;
 
 	if (body->jointree != NULL)
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
 			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual,
-													  body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes),
+													  body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, owner->cteList),
 													  owner, target))
 			{
 				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
 
-				ctes = lappend(ctes, h);
+				target_hoists = lappend(target_hoists, h);
 				*hoisted_ctes = lappend(*hoisted_ctes, h);
 			}
+	owner->cteList = insert_ctes_before(owner->cteList, target, target_hoists);
 	foreach_ptr(CommonTableExpr, dep, deps)
 	{
 		Query	   *dq = IsA(dep->ctequery, Query) ? (Query *) dep->ctequery : NULL;
@@ -643,15 +645,9 @@ sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, const CommonTabl
 				added = lappend(added, h);
 				*hoisted_ctes = lappend(*hoisted_ctes, h);
 			}
-		if (added == NIL)
-			continue;
-		if (dep_owner == owner)
-			ctes = insert_ctes_before(ctes, dep, added);
-		else
-			dep_owner->cteList = insert_ctes_before(dep_owner->cteList, dep, added);
+		dep_owner->cteList = insert_ctes_before(dep_owner->cteList, dep, added);
 	}
 	list_free(ancestors);
-	return ctes;
 }
 
 bool
