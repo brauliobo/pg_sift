@@ -262,35 +262,6 @@ hoistable_where_sublink(const List *parents_top_first, const CommonTableExpr *ta
 }
 
 static bool
-hoisted_cte_ref(const List *parents_top_first, Query *body, Node *qual, const List *safe_queries, const List *hoisted_ctes, bool *raises)
-{
-	const SubLink *sl = IsA(qual, SubLink) ? (const SubLink *) qual : NULL;
-	const Query *dep_owner = llast(parents_top_first);
-	const Query *sub;
-	const RangeTblEntry *rte;
-
-	if (sl == NULL || sl->subLinkType != ANY_SUBLINK || !IsA(sl->subselect, Query))
-		return false;
-	sub = (const Query *) sl->subselect;
-	if (list_length(sub->rtable) != 1)
-		return false;
-	rte = linitial_node(RangeTblEntry, sub->rtable);
-	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup != 2)
-		return false;
-	foreach_node(CommonTableExpr, c, dep_owner->cteList)
-	{
-		if (list_member_ptr(hoisted_ctes, c) && strcmp(c->ctename, rte->ctename) == 0)
-		{
-			if (agg_cte_body_expr_may_raise_stack(parents_top_first, body, sl->testexpr, safe_queries, false))
-				return false;
-			*raises |= agg_cte_query_may_raise_except(c->ctequery, safe_queries);
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool
 rte_unnullable_in_from(const Node *n, Index rti)
 {
 	if (n == NULL)
@@ -424,7 +395,7 @@ body_reads_cte_unnullable(const List *ancestors, const Query *body, const Common
  */
 static bool
 inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExpr *dep, const List *deps,
-				  const List *safe_queries, const List *hoisted_ctes, bool *hoist_raises)
+				  const List *safe_queries, bool *hoist_raises)
 {
 	const Query *dq = IsA(dep->ctequery, Query) ? (const Query *) dep->ctequery : NULL;
 	int			dist = 0;
@@ -456,8 +427,6 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 			has_hoist = true;
 			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries, false);
 		}
-		else if (hoisted_cte_ref(dep_parents, chk_dq, qual, safe_queries, hoisted_ctes, &raises))
-			has_hoist = true;
 		else
 			keep = lappend(keep, qual);
 	}
@@ -483,7 +452,7 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 
 bool
 sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query *body, const List *deps,
-							  bool raises_below, const List *safe_queries, const List *hoisted_ctes,
+							  bool raises_below, const List *safe_queries,
 							  List **eval_safe, bool *force_where_raises)
 {
 	List	   *ancestors = sift_cte_ancestors(top, owner);
@@ -499,7 +468,7 @@ sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query 
 			if (list_member_ptr(safe_queries, dep->ctequery) ||
 				!agg_cte_query_may_raise_except(dep->ctequery, safe_queries))
 				continue;
-			if (!inlined_hoist_dep(ancestors, body, dep, deps, safe_queries, hoisted_ctes, &hoist_raises))
+			if (!inlined_hoist_dep(ancestors, body, dep, deps, safe_queries, &hoist_raises))
 			{
 				list_free(extra);
 				list_free(ancestors);
@@ -592,13 +561,13 @@ cte_name_used_in_list(const List *ctes, NameUsedCtx *ctx)
 }
 
 static int
-next_hoisted_id(const Query *top, const List *hoisted_ctes, int *hoisted)
+next_hoisted_id(const Query *top, const List *pending, int *hoisted)
 {
 	for (;;)
 	{
 		char	   *name = psprintf("sift_hoisted_%d", ++(*hoisted));
 		NameUsedCtx ctx = {.name = name};
-		const bool	used = cte_name_used_in_list(hoisted_ctes, &ctx) ||
+		const bool	used = cte_name_used_in_list(pending, &ctx) ||
 			(top != NULL && cte_name_used_walker((Node *) unconstify(Query *, top), &ctx));
 
 		pfree(name);
@@ -609,7 +578,7 @@ next_hoisted_id(const Query *top, const List *hoisted_ctes, int *hoisted)
 
 void
 sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr *target, const List *deps,
-								 int *hoisted, List **hoisted_ctes)
+								 int *hoisted)
 {
 	Query	   *body = castNode(Query, target->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
@@ -621,10 +590,9 @@ sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr 
 													  body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, owner->cteList),
 													  owner, target))
 			{
-				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
+				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, target_hoists, hoisted));
 
 				target_hoists = lappend(target_hoists, h);
-				*hoisted_ctes = lappend(*hoisted_ctes, h);
 			}
 	owner->cteList = insert_ctes_before(owner->cteList, target, target_hoists);
 	foreach_ptr(CommonTableExpr, dep, deps)
@@ -640,10 +608,9 @@ sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr 
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
 			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, false, dep_owner, dep))
 			{
-				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
+				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, added, hoisted));
 
 				added = lappend(added, h);
-				*hoisted_ctes = lappend(*hoisted_ctes, h);
 			}
 		dep_owner->cteList = insert_ctes_before(dep_owner->cteList, dep, added);
 	}

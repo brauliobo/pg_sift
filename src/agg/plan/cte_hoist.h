@@ -21,7 +21,7 @@ extern List *sift_cte_parents_top_first(const List *ancestors);
  * adding those inlined CTE bodies to *eval_safe and setting *force_where_raises when any hoisted sub-select may raise.
  */
 extern bool sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query *body, const List *deps,
-										  bool raises_below, const List *safe_queries, const List *hoisted_ctes,
+										  bool raises_below, const List *safe_queries,
 										  List **eval_safe, bool *force_where_raises);
 
 /* True when body's only raising expressions are hoistable uncorrelated WHERE ANY_SUBLINKs (with quiet testexpr) */
@@ -35,7 +35,7 @@ extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *ow
 
 /* Hoist eligible ANY_SUBLINKs from body and its inlined dependencies (same or outer WITH) */
 extern void sift_cte_hoist_in_body_and_deps(Query *top, Query *owner, const CommonTableExpr *target, const List *deps,
-											 int *hoisted, List **hoisted_ctes);
+											 int *hoisted);
 
 /* Propagate unconditional reachability across materialized CTE chains and verify every group in need_uncond_groups is covered */
 extern bool sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge_ctes,

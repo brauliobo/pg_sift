@@ -445,7 +445,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, const List *hoisted_ctes, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
@@ -460,7 +460,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const Cte
 		return false;
 	if (sift_agg_scope && sift_cte_dimension_candidate(cte, top))
 		return false;
-	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, hoisted_ctes, &eval_safe, &force_where_raises))
+	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
 		return false;
 	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE_OR_EVALUATE, eval_safe, force_where_raises,
 									 &need_serial, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
@@ -475,7 +475,7 @@ struct CteWalk
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
 	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
-	List	   *hoisted_ctes;	/* CommonTableExpr *s created by sift_cte_hoist */
+	List	   *hoist_reads;	/* CteRead entries */
 	List	   *keep_materialized;	/* materialized CTEs relied on as outer-WHERE barriers */
 	List	   *fence_rtes;		/* RangeTblEntry *s to fence with OFFSET 0 */
 	List	   *deferred_fence_rtes;
@@ -483,7 +483,6 @@ struct CteWalk
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
-	int			hoisted;
 	bool		serial_append_needed, union_collapsed;
 };
 
@@ -499,7 +498,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	if (list_member_ptr(w->keep_materialized, cte))
 		return;
 
-	const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries, w->hoisted_ctes,
+	const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries,
 													  &w->serial_append_needed, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
 
@@ -514,7 +513,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 			w->keep_materialized = list_concat_unique_ptr(w->keep_materialized, barriers);
 			w->fence_rtes = list_concat_unique_ptr(w->fence_rtes, fence);
 			w->deferred_fence_rtes = list_concat_unique_ptr(w->deferred_fence_rtes, deferred);
-			sift_cte_hoist_in_body_and_deps(w->top, q, cte, read->deps, &w->hoisted, &w->hoisted_ctes);
+			w->hoist_reads = lappend(w->hoist_reads, read);
 		}
 	}
 	read->inlined = sift_cte_inlined(cte);
@@ -585,6 +584,13 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 	w->keep_materialized = NIL;
 	if (!scope_only)
 	{
+		int			hoisted = 0;
+
+		/* Prove readers with each filter still in the body whose evaluation it controls. */
+		foreach_ptr(CteRead, read, w->hoist_reads)
+			sift_cte_hoist_in_body_and_deps(q, unconstify(Query *, read->key.owner), read->key.cte, read->deps, &hoisted);
+		list_free(w->hoist_reads);
+		w->hoist_reads = NIL;
 		foreach_ptr(RangeTblEntry, rte, w->fence_rtes)
 			sift_cte_wrap_rte_offset_zero(rte);
 		list_free(w->fence_rtes);
