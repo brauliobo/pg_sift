@@ -159,6 +159,8 @@ extern bool sift_cte_lateral_fn_after_body_ok(const Query *q, const RangeTblEntr
 											  bool where_raises, bool *is_jsonb_srf_out);
 extern bool sift_cte_is_jsonb_srf_oid(Oid funcid);
 extern bool sift_cte_body_filters(const Query *body);
+extern bool sift_cte_rte_subquery(const Query *q, const List *stack, int rti, bool inline_only,
+								  const Query **sub_out, List **stack_out);
 extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 										 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
 										 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,

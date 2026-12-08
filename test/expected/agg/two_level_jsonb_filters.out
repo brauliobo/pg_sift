@@ -47,7 +47,8 @@ CREATE FUNCTION pg_temp.items(mapped bool) RETURNS text LANGUAGE sql AS $$
       ) m ON true
     $m$ ELSE '' END);
 $$;
-CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text DEFAULT 'score') RETURNS text LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text DEFAULT 'score',
+  direct_avg bool DEFAULT false) RETURNS text LANGUAGE sql AS $$
   SELECT format($q$
     WITH facts AS (
       SELECT f.id, f.doc FROM facts_data f WHERE %1$s
@@ -55,15 +56,15 @@ CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text
       SELECT f.id, i.* FROM facts f CROSS JOIN LATERAL (%2$s) i
       WHERE i.cat IS NOT NULL
     ), arms AS (
-      SELECT id, cat, sub, avg(%4$s) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
+      SELECT id, cat, sub, avg(%3$s) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
       UNION ALL
-      SELECT id, cat, NULL::text, avg(%4$s), count(*) FROM mapped_items GROUP BY 1, 2
+      SELECT id, cat, NULL::text, avg(%3$s), count(*) FROM mapped_items GROUP BY 1, 2
       UNION ALL
-      SELECT f.id, NULL::text, NULL::text, avg(%5$s), count(*) FROM facts f
-      CROSS JOIN LATERAL (%3$s) i GROUP BY 1
+      SELECT f.id, NULL::text, NULL::text, %4$s(%5$s), count(*) FROM facts f
+      CROSS JOIN LATERAL (%6$s) i GROUP BY 1
     )
-    SELECT cat, sub, count(DISTINCT id), avg(score), sum(n) FROM arms GROUP BY 1, 2
-  $q$, pred, pg_temp.items(true), pg_temp.items(false), arg, raw_arg);
+    SELECT cat, sub, count(DISTINCT id), max(score), sum(n) FROM arms GROUP BY 1, 2
+  $q$, pred, pg_temp.items(true), arg, CASE WHEN direct_avg THEN 'avg' ELSE 'max' END, raw_arg, pg_temp.items(false));
 $$;
 CREATE FUNCTION pg_temp.predicates() RETURNS TABLE (label text, pred text) LANGUAGE sql AS $$
   VALUES ('cast', $q$CAST(f.metrics->>'overall' AS float8) = 10$q$),
@@ -135,6 +136,11 @@ SELECT pg_temp.check_rollup('mapped EXISTS with polarity', pg_temp.rollup(format
   WHERE o.cat IN ('c1') AND o.polarity = 'neg')$q$, pg_temp.items(true))));
 check_rollup
 mapped EXISTS with polarity: ok
+(1 row)
+SELECT pg_temp.check_rollup('direct reader', pg_temp.rollup(pred, direct_avg => true), want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
+check_rollup
+direct reader: ok
 (1 row)
 SELECT pg_temp.check_rollup(arm || ': ' || arg,
   pg_temp.rollup(pred, CASE WHEN arm = 'mapped' THEN arg ELSE 'score' END, CASE WHEN arm = 'raw' THEN arg ELSE 'score' END),

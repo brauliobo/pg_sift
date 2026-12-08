@@ -203,8 +203,8 @@ sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n)
 	return left_nonempty_walk(q, stack, n, CTE_SPINE_NONEMPTY, NULL);
 }
 
-static bool
-rte_subquery(const Query *q, const List *stack, int rti, bool inline_only, const Query **sub_out, List **stack_out)
+bool
+sift_cte_rte_subquery(const Query *q, const List *stack, int rti, bool inline_only, const Query **sub_out, List **stack_out)
 {
 	const RangeTblEntry *rte;
 
@@ -252,7 +252,7 @@ grouped_setop_ok(const Query *parent, const List *stack, const Node *n, int dept
 		List	   *sub_stack = NIL;
 		bool		ok;
 
-		if (!rte_subquery(parent, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
+		if (!sift_cte_rte_subquery(parent, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
 			return false;
 		ok = grouped_barrier_query(sub, sub_stack, depth + 1);
 		list_free(sub_stack);
@@ -303,7 +303,7 @@ grouped_barrier_query(const Query *sub, const List *stack, int depth)
 		}
 		ok = tlist_ok && !bms_is_empty(seen);
 		bms_free(seen);
-		if (!ok || !rte_subquery(sub, stack, (int) inner_rti, true, &inner, &sub_stack))
+		if (!ok || !sift_cte_rte_subquery(sub, stack, (int) inner_rti, true, &inner, &sub_stack))
 			return false;
 		ok = grouped_barrier_query(inner, sub_stack, depth + 1);
 		list_free(sub_stack);
@@ -321,7 +321,7 @@ sift_cte_right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 
 	if (n == NULL || !IsA(n, RangeTblRef))
 		return false;
-	if (!rte_subquery(q, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
+	if (!sift_cte_rte_subquery(q, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
 		return false;
 	ok = grouped_barrier_query(sub, sub_stack, 0);
 	list_free(sub_stack);
@@ -343,7 +343,7 @@ sift_cte_projection_source(const Query *q, const List *stack, Index rti, bool cr
 		return cross && rte->securityQuals == NIL && !rte->lateral &&
 			sift_cte_fold_spine_expr((Node *) rte->values_lists, &folded) && !agg_node_may_raise(folded);
 	}
-	if (!rte_subquery(q, stack, rti, false, &sub, &sub_stack))
+	if (!sift_cte_rte_subquery(q, stack, rti, false, &sub, &sub_stack))
 		return false;
 	sub_stack = list_delete_first(sub_stack);
 	ok = sift_cte_series_nonempty(sub, sub_stack) ||

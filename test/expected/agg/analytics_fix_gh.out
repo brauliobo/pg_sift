@@ -752,7 +752,7 @@ rolled AS (
     FROM unpacked
     GROUP BY id, entity_id, cat
     UNION ALL
-    SELECT b.id, b.entity_id, NULL::text AS cat, NULL::text AS sub, avg(op.score) AS score, count(b.id) AS cnt
+    SELECT b.id, b.entity_id, NULL::text AS cat, NULL::text AS sub, max(op.score) AS score, count(b.id) AS cnt
     FROM base_facts b
     INNER JOIN LATERAL (
         SELECT score
@@ -761,7 +761,7 @@ rolled AS (
     ) op ON true
     GROUP BY b.id, b.entity_id
 )
-SELECT cat, sub, round(avg(score)::numeric, 4) AS val, sum(cnt) AS total_cnt
+SELECT cat, sub, round(max(score)::numeric, 4) AS val, sum(cnt) AS total_cnt
 FROM rolled
 GROUP BY GROUPING SETS ((cat, sub, entity_id), (cat, sub))
 ORDER BY cat NULLS LAST, sub NULLS LAST

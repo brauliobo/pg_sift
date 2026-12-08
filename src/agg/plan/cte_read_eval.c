@@ -705,21 +705,45 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, bool che
 }
 
 static bool
-cte_projects_derived_columns(const Query *body)
+cte_projects_plain_column(const Query *q, const List *stack, const TargetEntry *te, int depth)
 {
-	foreach_node(TargetEntry, te, body->targetList)
-	{
-		const Var  *var;
+	const Var  *var;
+	const Query *sub;
+	List	   *sub_stack;
+	bool		plain;
 
-		if (te->resjunk)
-			continue;
-		if (!IsA(te->expr, Var))
-			return true;
-		var = castNode(Var, te->expr);
-		if (var->varlevelsup != 0 || rt_fetch(var->varno, body->rtable)->rtekind != RTE_RELATION)
-			return true;
-	}
-	return false;
+	if (depth > 16 || te == NULL || te->resjunk || !IsA(te->expr, Var))
+		return false;
+	var = castNode(Var, te->expr);
+	if (var->varlevelsup != 0 || var->varno < 1 || var->varno > list_length(q->rtable))
+		return false;
+	if (rt_fetch(var->varno, q->rtable)->rtekind == RTE_RELATION)
+		return true;
+	if (var->varattno <= 0 || !sift_cte_rte_subquery(q, stack, var->varno, true, &sub, &sub_stack))
+		return false;
+	plain = sub->commandType == CMD_SELECT && sub->setOperations == NULL &&
+		cte_projects_plain_column(sub, sub_stack, get_tle_by_resno(sub->targetList, var->varattno), depth + 1);
+	list_free(sub_stack);
+	return plain;
+}
+
+static bool
+cte_projects_derived_columns(const Query *body, const List *parents_top_first)
+{
+	List	   *stack = NIL;
+	bool		derived = false;
+
+	foreach_ptr(Query, parent, parents_top_first)
+		stack = lcons(parent, stack);
+	stack = lcons(unconstify(Query *, body), stack);
+	foreach_node(TargetEntry, te, body->targetList)
+		if (!te->resjunk && !cte_projects_plain_column(body, stack, te, 0))
+		{
+			derived = true;
+			break;
+		}
+	list_free(stack);
+	return derived;
 }
 
 bool
@@ -736,7 +760,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	bool		ok = true;
 	const bool	filters = sift_cte_body_filters(body);
 	/* Pull-up can substitute a projected constant before the reader runs. */
-	const bool	check_plain_agg = inline_dimension || cte_projects_derived_columns(body);
+	const bool	check_plain_agg = inline_dimension || cte_projects_derived_columns(body, parents_top_first);
 	const bool	fence_raises = check_plain_agg || filters;
 
 	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)

@@ -301,7 +301,7 @@ SELECT c.* FROM cte_queries q, LATERAL check_case(q.id, q.q) c WHERE q.id = '4B-
 COMMIT;
 SELECT c.* FROM cte_queries q, LATERAL check_case(q.id, q.q) c WHERE q.id <> '4B-3A_cte_score_10' ORDER BY c.id;
 
--- 2b. Quiet avg(float8) arguments permit inlining under raising filters. Raising arguments keep the CTE.
+-- 2b. Direct avg(float8) readers retain the CTE under raising filters.
 BEGIN;
 SET LOCAL enable_bitmapscan = off;
 SET LOCAL enable_indexscan = off;
@@ -309,7 +309,7 @@ SELECT left(id, 5) || '_f8_' || variant AS tc,
        has_cte_scan(avg_query, 'base_facts') AS keeps_cte,
        (SELECT parity_ok FROM check_case(id, avg_query)) AS parity_ok
 FROM cte_queries
-CROSS JOIN (VALUES ('inline', 'avg(o.score)'), ('guard', 'avg(o.score + o.score)')) AS args(variant, arg)
+CROSS JOIN (VALUES ('direct', 'avg(o.score)'), ('guard', 'avg(o.score + o.score)')) AS args(variant, arg)
 CROSS JOIN LATERAL (SELECT replace(replace(q, 'max(', 'avg('), 'avg(o.score)', arg) AS avg_query) AS avg
 WHERE id IN ('4B-3A_cte_score_10', '4B-3C_cte_mapped_cat')
 ORDER BY tc;
@@ -516,5 +516,33 @@ SELECT id, parity_ok FROM check_case('4B-2C_f1_parity', $$
 $$);
 
 RESET sift.test_create_format1;
+\pset format unaligned
+
+BEGIN;
+SET LOCAL sift.agg_force = on;
+CREATE TEMP TABLE mixed_facts (id int, bucket int, payload jsonb, score float8);
+INSERT INTO mixed_facts VALUES (1, 1, '{"v":10}', 1e308), (2, 1, '{"v":10}', 1e308), (3, 1, '{"v":"invalid"}', 0);
+ANALYZE mixed_facts;
+CREATE INDEX ON mixed_facts USING sift_col (id, bucket, payload, score) WITH (paths = 'payload.v float8');
+
+SELECT $q$
+  WITH base_facts AS (
+    SELECT bucket, score FROM mixed_facts WHERE (payload->>'v')::float8 = 10
+  ), mapped_items AS MATERIALIZED (SELECT bucket, score FROM base_facts)
+  SELECT avg(f.score) FROM base_facts f GROUP BY f.bucket
+  UNION ALL
+  SELECT avg(score) FROM mapped_items GROUP BY bucket
+$q$ AS mixed_float_query \gset
+
+SET LOCAL enable_hashagg = on;
+SELECT has_cte_scan(:'mixed_float_query', 'base_facts') AS keeps_cte,
+       err_state(:'mixed_float_query', false) AS pg_state,
+       err_state(:'mixed_float_query', true) AS sift_state;
+SET LOCAL enable_hashagg = off;
+SELECT has_cte_scan(:'mixed_float_query', 'base_facts') AS keeps_cte,
+       err_state(:'mixed_float_query', false) AS pg_state,
+       err_state(:'mixed_float_query', true) AS sift_state;
+ROLLBACK;
+
 RESET search_path;
 DROP SCHEMA t4b3 CASCADE;

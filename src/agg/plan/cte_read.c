@@ -64,7 +64,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
-	bool		evaluate_all, inline_dimension, where_float_fold;
+	bool		evaluate_all, inline_dimension;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -819,8 +819,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 													  rw->body, rw->name, rw->safe_queries,
 													  &rw->fence_rtes, &rw->deferred_fence_rtes, &where_float_fold))
 			{
-				rw->where_float_fold |= where_float_fold;
-				if (plain_mat_reader && where_float_fold)
+				if (where_float_fold && !plain_mat_reader)
+					own_unexcused = true;
+				else if (where_float_fold)
 					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
 			else if (rw->quiet_body && reads && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar)))
@@ -905,8 +906,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, true, NULL, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
-	/* Ordinary readers must preserve the materialized CTE's streaming error order. */
-	ok = !rw.aborted && !rw.other_raises && (!rw.where_float_fold || rw.fold_inputs != NIL) &&
+	ok = !rw.aborted && !rw.other_raises &&
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
 		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
