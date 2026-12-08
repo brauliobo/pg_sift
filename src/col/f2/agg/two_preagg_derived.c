@@ -67,6 +67,13 @@ base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftD
 		return k->varno == ((SubqueryScan *) ps->plan)->scan.scanrelid &&
 			base_pair_matches(s->subplan, k->varattno, p->varattno, h);
 	}
+	if (IsA(ps, CteScanState))
+	{
+		const CteScanState *s = (const CteScanState *) ps;
+
+		return k->varno == ((const CteScan *) ps->plan)->scan.scanrelid &&
+			base_pair_matches(s->cteplanstate, k->varattno, p->varattno, h);
+	}
 	if (k->varno == OUTER_VAR)
 		child = outerPlanState(ps);
 	else if (k->varno == INNER_VAR)
@@ -104,9 +111,13 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	dim = &ctx->u->x->dim[key->dim];
 	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];
 	ps = list_nth(ctx->ext->dead_lookup.dim_states, key->dim);
-	return dim->mode == SAGG_J_INNER_EQUI && dim->nkeys == 1 && dim->null_safe == 0 && dim->kres[0] == 0 &&
-		fk->leaf >= 0 && sift_f2_offer_leaf(o, fk->leaf) == h->fk_leaf &&
-		base_pair_matches(ps, dim->kcol[0], dim->pcol[key->slot], h);
+	if (dim->mode != SAGG_J_INNER_EQUI || dim->null_safe != 0 || fk->leaf < 0 ||
+		sift_f2_offer_leaf(o, fk->leaf) != h->fk_leaf)
+		return false;
+	for (int k = 0; k < dim->nkeys; k++)
+		if (dim->kres[k] == 0 && base_pair_matches(ps, dim->kcol[k], dim->pcol[key->slot], h))
+			return true;
+	return false;
 }
 
 static bool

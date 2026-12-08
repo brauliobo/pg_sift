@@ -172,16 +172,22 @@ slot_first(const SiftStarDim *d, uint32 slot, const Cell *k)
 uint32
 sift_star_probe_i64(const SiftStarDim *d, int64 key, bool valid)
 {
+	Cell		cells[SIFT_STAR_MAX_KEYS];
+	uint64		hash = 0;
+
 	if (d->dense)
 		return valid ? sift_star_dense_row(d, key) : 0;
-	if (!valid && !(d->shape.null_safe & 1))
-		return 0;
-	if (valid && (d->shape.date_to_ts_mask & 1))
-		key = sift_star_date_to_ts_key((int32) key);
-	const Cell cell = {.i = key,.isnull = !valid};
-	const uint64 hash = valid ? sift_star_mix64(key) : SIFT_STAR_NULL_KEY_HASH;
+	for (int k = 0; k < d->shape.nkeys; k++)
+	{
+		const int64 value = valid && ((d->shape.date_to_ts_mask >> k) & 1) ? sift_star_date_to_ts_key((int32) key) : key;
 
-	return slot_first(d, (uint32) sift_star_mix64(hash) & (d->ht_cap - 1), &cell);
+		if (!valid && !((d->shape.null_safe >> k) & 1))
+			return 0;
+		Assert(d->shape.kcls[k] == SSC_INT);
+		cells[k] = (Cell) {.i = value,.isnull = !valid};
+		hash = sift_star_mix64(hash * 31 + (valid ? sift_star_mix64(value) : SIFT_STAR_NULL_KEY_HASH));
+	}
+	return slot_first(d, (uint32) hash & (d->ht_cap - 1), cells);
 }
 
 uint32

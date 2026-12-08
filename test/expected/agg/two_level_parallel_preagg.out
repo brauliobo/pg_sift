@@ -21,7 +21,7 @@ CREATE INDEX events_col ON events USING sift_col (id, entity_id, token, event_da
 WITH (key_order = 'entity_id, event_date',
       paths = 'doc.items[]{kind astext, score float8}',
       buckets = 'doc.items[].score: [6.0, 8.0]');
-CREATE FUNCTION pg_temp.check_rollup(q text) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_rollup(q text, expected_granules int DEFAULT NULL) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   oracle jsonb;
   answer jsonb;
@@ -40,8 +40,15 @@ BEGIN
     IF current_setting('sift.test_create_format1') = 'off' THEN
       EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
       node := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
-      IF coalesce((node->>'Pre-Aggregated Granules')::int, 0) < 8 THEN
-        RAISE EXCEPTION 'rollup did not use enough pre-aggregated granules: %', plan;
+      IF expected_granules IS NULL THEN
+        IF coalesce((node->>'Pre-Aggregated Granules')::int, 0) < 8 THEN
+          RAISE EXCEPTION 'rollup did not use enough pre-aggregated granules: %', plan;
+        END IF;
+      ELSIF (node->>'Input Aggregate Count')::int IS DISTINCT FROM 3
+          OR (node->>'Pre-Aggregated Granules')::int IS DISTINCT FROM expected_granules
+          OR coalesce((node->>'Streamed Arms')::int, 0) <> 0
+          OR NOT jsonb_path_exists(node, '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == "periods")') THEN
+        RAISE EXCEPTION 'expected % pre-aggregated granules: %', expected_granules, plan;
       END IF;
     END IF;
   END LOOP;
@@ -84,4 +91,102 @@ check_rollup
 ok
 (1 row)
 DROP TABLE events;
+CREATE TABLE t_entities (id bigint PRIMARY KEY, a text, b text);
+CREATE TABLE t_group_members (entity_id bigint, group_id int);
+CREATE TABLE t_channels (id int PRIMARY KEY);
+CREATE TABLE t_lmap (id int PRIMARY KEY, a text, cat text, sub text, mapped_cat text, mapped_sub text);
+CREATE TABLE t_facts (id bigint PRIMARY KEY, entity_id bigint, src_id int, day date, doc jsonb);
+INSERT INTO t_entities VALUES (1, 'x', 'p'), (2, 'x', NULL), (3, 'y', 'q'), (4, 'y', 'q');
+INSERT INTO t_group_members VALUES (1, 1), (1, 2), (2, 1), (3, 1), (4, 1);
+INSERT INTO t_channels VALUES (1), (3);
+INSERT INTO t_lmap
+SELECT row_number() OVER (), a, 'x', sub, 'y', sub
+FROM (VALUES ('x'), ('y')) t(a), (VALUES ('p'), ('q')) s(sub);
+CREATE INDEX t_lmap_key ON t_lmap (a, cat, sub);
+INSERT INTO t_facts
+SELECT g, 1 + g % 4, CASE WHEN g % 9 <> 0 THEN 1 + g % 3 END, date '2025-01-01' + g % 120,
+       jsonb_build_object('a', CASE g % 3 WHEN 0 THEN 'x' WHEN 1 THEN 'y' END, 'items',
+         jsonb_build_array(jsonb_build_object('cat', 'x', 'sub', 'p', 'pol', 'p', 'score', 4 + g % 7),
+                           jsonb_build_object('cat', 'x', 'sub', 'q', 'pol', 'q', 'score', 4 + g % 7)))
+FROM generate_series(1, 4096) g;
+VACUUM (FREEZE, ANALYZE) t_facts, t_entities, t_group_members, t_channels, t_lmap;
+SELECT current_setting('sift.test_create_format1') = 'off' AS format2 \gset
+\if :format2
+CREATE INDEX t_entities_journal ON t_entities USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
+SELECT $$, list_lookup = 'doc.items: entity_id -> t_entities(id, a) | t_lmap(a, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) where mapped_cat IS NOT NULL bypass doc.mapped'$$ AS lookup \gset
+\else
+\set lookup ''
+\endif
+CREATE INDEX t_facts_col ON t_facts USING sift_col (id, entity_id, src_id, day, doc)
+WITH (key_order = 'entity_id, day', paths = 'doc.a astext, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6, 8]' :lookup);
+CREATE FUNCTION pg_temp.rollup(dim text) RETURNS text LANGUAGE sql AS $body$
+SELECT format($q$
+WITH entities AS MATERIALIZED (
+  SELECT * FROM t_entities WHERE id IN (SELECT entity_id FROM t_group_members WHERE group_id = 1)
+),
+periods(period) AS MATERIALIZED (VALUES ('a'::text), ('b'), ('c')),
+base_facts AS (
+  SELECT f.id, f.entity_id, f.doc, e.a, %1$s AS dim, 'a'::text AS period
+  FROM t_facts f JOIN entities e ON e.id = f.entity_id WHERE f.day BETWEEN '2025-01-01' AND '2025-02-28'
+  UNION ALL
+  SELECT f.id, f.entity_id, f.doc, e.a, %1$s, 'b'::text
+  FROM t_facts f JOIN entities e ON e.id = f.entity_id WHERE f.day BETWEEN '2025-03-01' AND '2025-04-30'
+),
+mapped_items AS MATERIALIZED (
+  SELECT f.id, f.entity_id, f.period, f.dim, i.pol, i.score,
+         CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE m.mapped_cat END AS cat,
+         CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.sub ELSE m.mapped_sub END AS sub
+  FROM base_facts f
+  CROSS JOIN LATERAL (
+    SELECT * FROM jsonb_to_recordset(f.doc -> 'items') AS i(cat text, sub text, pol text, score float8)
+    WHERE i.score IS NOT NULL
+  ) i
+  LEFT JOIN LATERAL (
+    SELECT mapped_cat, mapped_sub FROM t_lmap
+    WHERE a = f.a AND cat = i.cat AND sub = i.sub AND mapped_cat IS NOT NULL AND NOT jsonb_exists(f.doc, 'mapped')
+    LIMIT 1
+  ) m ON true
+),
+arms AS (
+  SELECT id, entity_id, period, dim, cat, sub, avg(score) AS score, count(id) FILTER (WHERE pol = 'p') AS n
+  FROM mapped_items WHERE cat IS NOT NULL GROUP BY id, entity_id, period, dim, cat, sub
+  UNION ALL
+  SELECT id, entity_id, period, dim, cat, NULL::text, avg(score), count(id) FILTER (WHERE pol = 'p')
+  FROM mapped_items WHERE cat IS NOT NULL GROUP BY id, entity_id, period, dim, cat
+  UNION ALL
+  SELECT id, entity_id, period, dim, NULL::text, NULL::text, avg(score), count(id) FILTER (WHERE pol = 'p')
+  FROM mapped_items GROUP BY id, entity_id, period, dim
+),
+grouped AS (
+  SELECT p.period, coalesce(a.cat, 'overall') AS cat, a.sub, a.dim, avg(a.score) AS score,
+         sum(a.n), count(DISTINCT a.id) AS n, count(DISTINCT a.entity_id) AS entities,
+         count(DISTINCT a.id) FILTER (WHERE a.score >= 8) AS hi
+  FROM periods p LEFT JOIN arms a USING (period)
+  GROUP BY p.period, a.cat, a.sub, a.dim
+)
+SELECT g.*, p.period AS matched_period FROM grouped g FULL JOIN periods p ON g.period = p.period
+$q$, dim)
+$body$;
+\if :format2
+SELECT (3 * sum(granules))::int AS expected_granules FROM sift.parts('t_facts_col') \gset
+\else
+\set expected_granules 0
+\endif
+SELECT label, pg_temp.check_rollup(pg_temp.rollup(dim), :expected_granules)
+FROM (VALUES
+  (1, 'shared periods', 'NULL::jsonb'),
+  (2, 'lookup key', $$jsonb_build_object('a', e.a, 'b', e.b)$$),
+  (3, 'hashed key', $$CASE WHEN f.src_id IN (SELECT id FROM t_channels) THEN jsonb_build_object('id', f.src_id) END$$),
+  (4, 'document key', $$CASE WHEN f.doc->>'a' IS NOT NULL THEN jsonb_build_object('a', f.doc->>'a') END$$)
+) t(ord, label, dim)
+ORDER BY ord;
+label|check_rollup
+shared periods|ok
+lookup key|ok
+hashed key|ok
+document key|ok
+(4 rows)
+DROP TABLE t_facts, t_entities, t_group_members, t_channels, t_lmap;
 DROP EXTENSION pg_sift_test;

@@ -123,22 +123,22 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 		if (ext != NULL && d == ext->dead_left_dim)
 			continue;
 		if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 ||
-			dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
+			dim->shape.kcls[0] != SSC_INT ||
 			slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
 			u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 			return false;
-		if (ext != NULL && ((ext->lookup_dims >> d) & 1))
+		if (ext != NULL && (((ext->lookup_dims >> d) & 1) || d == ext->mapping_entity_dim))
 		{
-			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on)
+			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on ||
+				(d == ext->mapping_entity_dim && !sift_agg_ldim_keys_unique(dim)))
 				return false;
+			for (int k = 1; k < dim->shape.nkeys; k++)
+				if (p->fslot[d][k] != slot || dim->shape.kcls[k] != SSC_INT)
+					return false;
 			continue;
 		}
-		if (ext != NULL && d == ext->mapping_entity_dim)
-		{
-			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on || !sift_agg_ldim_keys_unique(dim))
-				return false;
-			continue;
-		}
+		if (dim->shape.nkeys != 1)
+			return false;
 		if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
 			continue;
 		if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))

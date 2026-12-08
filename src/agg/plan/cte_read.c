@@ -948,7 +948,6 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		hash_destroy(rw.folded_cache);
 	}
 	list_free(parents_top_first);
-	bms_free(raises.raising);
-	bms_free(raises.folded);
+	bms_free(raises.raising); bms_free(raises.folded);
 	return ok;
 }

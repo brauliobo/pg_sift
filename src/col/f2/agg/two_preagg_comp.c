@@ -233,7 +233,7 @@ zone_key_ok(const SiftF2GranOffer *o, MemoryContext pcx, int phys, const SiftZon
 		return false;
 	if (z->min == z->max)
 		return true;
-	if (membership != NULL)
+	if (membership != NULL && membership->shape.nkeys == 1)
 	{
 		const SiftStarPush push = sift_star_push(membership, 0);
 
