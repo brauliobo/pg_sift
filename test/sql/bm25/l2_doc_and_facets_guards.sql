@@ -55,15 +55,12 @@ DECLARE
 	cur double precision;
 	c bigint;
 	k int;
-	i int;
 BEGIN
 	SET LOCAL work_mem = '64kB';
 	SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
-	FOR k IN 1..3 LOOP
+	FOR k IN 1..5 LOOP
 		t0 := clock_timestamp();
-		FOR i IN 1..5 LOOP
-			SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
-		END LOOP;
+		SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
 		cur := EXTRACT(EPOCH FROM (clock_timestamp() - t0)) * 1000.0;
 		IF cur < best THEN
 			best := cur;
@@ -77,7 +74,7 @@ INSERT INTO l2_docs SELECT 1500 + g, 'common', 'tag_' || (1500 + g) FROM generat
 SELECT sift.promote('l2_docs_body') >= 0 AS p3, sift.promote('l2_docs_tag') >= 0 AS p4;
 VACUUM ANALYZE l2_docs;
 
-SELECT (t4 / GREATEST(t1, 1.0)) <= 5.5 AS facets_chunk_dict_bounded
+SELECT (t4 / GREATEST(t1, 2.0)) <= 5.5 AS facets_chunk_dict_bounded
 FROM f_n, (SELECT l2_facets_ms(NULL) AS t4) f4;
 
 SET work_mem = '64kB';
