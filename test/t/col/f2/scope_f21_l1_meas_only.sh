@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tap: pooled
 # Fast parity, size-reduction, and Format 2.0 backwards-compatibility gate for
-# Format 2.1 SIFT_SMETA_L1_MEAS_ONLY (bit 19 = 0x80000):
-#   1. Format 2.0 vs 2.1 gating & coexistence: 2.0 index keeps (flags & 0x80000) = 0
+# Format 2.1 SIFT_SMETA_L1_MEAS_ONLY (bit 21 = 0x200000):
+#   1. Format 2.0 vs 2.1 gating & coexistence: 2.0 index keeps (flags & 0x200000) = 0
 #      even after switching sift.format_version = '2.1', running DML, refresh, and VACUUM.
 #   2. Substantial L1 byte reduction (l1_21 * 3 < l1_20) with identical L2 payload (l2_21 = l2_20).
 #   3. Exact digest & check parity across fused parallel build, parallel rebuild, and serial rebuild.
@@ -188,8 +188,9 @@ dig_ser=$(parse_val DIG21_SER "$build_out")
 chk20=$(parse_val CHK20 "$build_out")
 chk21=$(parse_val CHK21 "$build_out")
 
-f20_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20', 8, '0'))::bit(32)::int & 524288) = 0)")
-f21_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & 524288) <> 0)")
+l1_meas_only=$((1 << 21))
+f20_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
+f21_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
 f21_dual=$(psql_fresh -c "SELECT ((('x' || lpad('$flags21', 8, '0'))::bit(32)::int & 16384) <> 0)")
 
 diag "F2.0: flags=$flags20 raw=${raw20}B packed=${pack20}B l1=${l1_20}B l2=${l2_20}B"
@@ -342,8 +343,8 @@ chk_ref2=$(parse_val CHK_REF2 "$ref_out")
 chk20_post=$(parse_val CHK20_POST "$ref_out")
 tmpdir_cnt=$(parse_val TMPDIR "$ref_out")
 
-f21_ref_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags_ref2', 8, '0'))::bit(32)::int & 524288) <> 0)")
-f20_post_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20_post', 8, '0'))::bit(32)::int & 524288) = 0)")
+f21_ref_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags_ref2', 8, '0'))::bit(32)::int & $l1_meas_only) <> 0)")
+f20_post_bit=$(psql_fresh -c "SELECT ((('x' || lpad('$flags20_post', 8, '0'))::bit(32)::int & $l1_meas_only) = 0)")
 
 d_post21=$(verify_parity facts) || bail "post-refresh 2.1 parity failed"
 d_post20=$(verify_parity facts_f20) || bail "post-refresh 2.0 parity failed"
