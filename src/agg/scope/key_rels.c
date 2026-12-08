@@ -21,8 +21,6 @@
 #include "agg/scope/scope.h"
 #include "core/compat.h"
 
-#define KEY_EDGES_MAX	8
-
 /* a = b of an equivalence class ec with no other member; b is NULL when a equals the column of the pairs, pairs_col */
 typedef struct KeyEdge
 {
@@ -34,8 +32,9 @@ typedef struct KeyEdge
 typedef struct KeySide
 {
 	Relids		rels;
+	int			nrels;
 	int			nedges;
-	KeyEdge		edge[KEY_EDGES_MAX];
+	KeyEdge		*edge;
 	const Var  *pairs_col;
 	const Var  *root;			/* the column of the key side equal to pairs_col */
 	const EquivalenceClass *root_ec;
@@ -77,7 +76,7 @@ add_edge(PlannerInfo *root, KeySide *k, const EquivalenceClass *ec, Index pairs)
 		return bms_membership(rels) == BMS_SINGLETON;
 	if (list_length(members) == 1)
 		return bms_is_subset(rels, k->rels);
-	if (list_length(members) != 2 || k->nedges == KEY_EDGES_MAX)
+	if (list_length(members) != 2 || k->nedges == k->nrels)
 		return false;
 	foreach_node(EquivalenceMember, em, members)
 	{
@@ -110,13 +109,14 @@ static bool
 side_is_tree(PlannerInfo *root, KeySide *k)
 {
 	Relids		reached;
-	bool		used[KEY_EDGES_MAX] = {0};
+	bool	   *used;
 	bool		grew = true;
 
-	if (k->root == NULL || root->simple_rel_array[k->root->varno] == NULL
+	if (k->nedges != k->nrels || k->root == NULL || root->simple_rel_array[k->root->varno] == NULL
 		|| !sift_agg_scope_unique_col(root->simple_rel_array[k->root->varno], k->root->varattno, k->root_ec))
 		return false;
 	reached = bms_make_singleton(k->root->varno);
+	used = palloc_array(bool, k->nedges);
 	for (int e = 0; e < k->nedges; e++)
 		used[e] = k->edge[e].b == NULL;
 	while (grew)
@@ -214,7 +214,7 @@ side_outputs_ok(PlannerInfo *root, const KeySide *k, ScopePlan *p, RelOptInfo *o
 			bms_free(vnos);
 			continue;
 		}
-		if (!bms_is_subset(vnos, k->rels) || list_length(ctx.grp_exprs) >= SCOPE_DIM_GROUPS_MAX ||
+		if (!bms_is_subset(vnos, k->rels) ||
 			!agg_node_quiet(g) || !sift_agg_scope_expr_hashable_det(g))
 		{
 			bms_free(vnos);
@@ -244,6 +244,8 @@ side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, Rel
 	while ((r = bms_next_member(k->rels, r)) >= 0)
 		if (root->simple_rel_array[r] == NULL || !side_rel_ok(root, root->simple_rel_array[r]))
 			return false;
+	k->nrels = bms_num_members(k->rels);
+	k->edge = palloc_array(KeyEdge, k->nrels);
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 		if (!add_edge(root, k, ec, pairs->relid))
 			return false;

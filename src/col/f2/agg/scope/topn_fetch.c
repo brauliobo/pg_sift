@@ -87,10 +87,10 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 	bool		ok = OidIsValid(eq);
 
 	for (int d = 0; d < f->sp->ntopk_dims; d++)
-		if (OidIsValid(f->sp->topk_dim_pk_index[d]) && f->sp->topk_dim_fk_col[d] == 0)
+		if (OidIsValid(f->sp->topk_dims[d].pk_index) && f->sp->topk_dims[d].fk_col == 0)
 		{
-			f->fk_vals[d] = palloc(Max(n, 1) * sizeof(Datum));
-			f->fk_nulls[d] = palloc0(Max(n, 1) * sizeof(bool));
+			f->dims[d].vals = palloc(Max(n, 1) * sizeof(Datum));
+			f->dims[d].nulls = palloc0(Max(n, 1) * sizeof(bool));
 		}
 	for (int k = 0; k < n && ok; k++)
 	{
@@ -109,13 +109,13 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 		{
 			fill_row(f, slot, vals[k], nulls[k]);
 			for (int d = 0; d < f->sp->ntopk_dims; d++)
-				if (f->fk_vals[d] != NULL)
+				if (f->dims[d].vals != NULL)
 				{
-					const AttrNumber att = f->sp->topk_dim_fk_att[d];
+					const AttrNumber att = f->sp->topk_dims[d].fk_att;
 					const Form_pg_attribute a = TupleDescAttr(slot->tts_tupleDescriptor, att - 1);
 
-					f->fk_nulls[d][k] = slot->tts_isnull[att - 1];
-					f->fk_vals[d][k] = f->fk_nulls[d][k] ? (Datum) 0 : datumCopy(slot->tts_values[att - 1], a->attbyval, a->attlen);
+					f->dims[d].nulls[k] = slot->tts_isnull[att - 1];
+					f->dims[d].vals[k] = f->dims[d].nulls[k] ? (Datum) 0 : datumCopy(slot->tts_values[att - 1], a->attbyval, a->attlen);
 				}
 		}
 	}
@@ -180,7 +180,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 
 	for (int d = 0; d < sp->ntopk_dims && ok; d++)
 	{
-		Oid			uix_oid = sp->topk_dim_pk_index[d];
+		Oid			uix_oid = sp->topk_dims[d].pk_index;
 		Relation	uix,
 					dim_heap;
 		Oid			ktype,
@@ -211,11 +211,11 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 		dim_slot = table_slot_create(dim_heap, NULL);
 		null_slot = table_slot_create(dim_heap, NULL);
 		ExecStoreAllNullTuple(null_slot);
-		foreach_ptr(Expr, q, sp->topk_dim_quals[d])
+		foreach_ptr(Expr, q, sp->topk_dims[d].quals)
 			qual_states = lappend(qual_states, ExecInitExpr(q, &css->ss.ps));
 		for (int j = 0; j < f->out->nkeys; j++)
 		{
-			const int	eidx = scope_col_topk_dim_idx(f->out->key[j].attno);
+			const int	eidx = scope_col_idx(f->out->key[j].attno, SCOPE_COL_TOPK_DIM);
 			const List *pair;
 
 			if (eidx < 0)
@@ -236,9 +236,9 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 			Datum		kdatum = (Datum) 0;
 			bool		matched = false;
 
-			if (sp->topk_dim_fk_col[d] > 0)
+			if (sp->topk_dims[d].fk_col > 0)
 			{
-				const SiftF2ScopeCell *c = &cells[r * nleaves + f->fk_leaf_pos[d]];
+				const SiftF2ScopeCell *c = &cells[r * nleaves + f->dims[d].leaf_pos];
 
 				if (c->isnull && c->tag != 0)
 				{
@@ -248,14 +248,14 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 				}
 				fk_null = c->isnull;
 				if (!fk_null)
-					fk_d = sift_f2_scope_cell_datum(&sch->cols[leaves[f->fk_leaf_pos[d]]], sp->topk_dim_fk_type[d], c);
+					fk_d = sift_f2_scope_cell_datum(&sch->cols[leaves[f->dims[d].leaf_pos]], sp->topk_dims[d].fk_type, c);
 			}
-			else if (f->fk_vals[d] != NULL)
+			else if (f->dims[d].vals != NULL)
 			{
-				fk_null = f->fk_nulls[d][r];
-				fk_d = f->fk_vals[d][r];
+				fk_null = f->dims[d].nulls[r];
+				fk_d = f->dims[d].vals[r];
 			}
-			if (!fk_null && convert_int_fk(sp->topk_dim_fk_type[d], fk_d, ktype, &kdatum))
+			if (!fk_null && convert_int_fk(sp->topk_dims[d].fk_type, fk_d, ktype, &kdatum))
 			{
 				ScanKeyData skey;
 
@@ -281,7 +281,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 					matched = pass;
 				}
 			}
-			if (!matched && !sp->topk_dim_left[d])
+			if (!matched && !sp->topk_dims[d].left)
 			{
 				*why = "a row of the ring has no matching dimension row";
 				ok = false;
@@ -360,13 +360,14 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	ScopeSpec	sp = *sp_in;
 	const int	nk = scan_spec->nkeys;
 	const int  *first = sp.is_table ? sift_f2_store_open(rel)->att_first : sift_col_rel(rel)->first;
-	int			leaves[SIFT_AGG_MAX_KEYS + SCOPE_DIM_JOINS_MAX + 3] = {0},
-				nleaves = 0,
+	int		   *leaves = palloc_array(int, nk + sp.ntopk_dims + 3);
+	int			nleaves = 0,
 				n = 0;
 	SiftF2ScopeCell *cells = NULL;
 	int64	   *row_keys = NULL;
 	SiftScopeFetch f = {.rel = rel,.sp = &sp,.out = scan_spec,.leaves = leaves,
-		.tlist = ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist,.snap = css->ss.ps.state->es_snapshot};
+		.tlist = ((CustomScan *) css->ss.ps.plan)->custom_scan_tlist,.snap = css->ss.ps.state->es_snapshot,
+		.dims = palloc0_array(SiftScopeFetchDim, sp.ntopk_dims)};
 
 	if (sp.excl_col == 0 && (sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED))
 	{
@@ -389,10 +390,10 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 		if (scan_spec->key[j].attno > 0)
 			leaves[nleaves++] = first[scan_spec->key[j].attno];
 	for (int d = 0; d < sp.ntopk_dims; d++)
-		if (OidIsValid(sp.topk_dim_pk_index[d]) && sp.topk_dim_fk_col[d] > 0)
+		if (OidIsValid(sp.topk_dims[d].pk_index) && sp.topk_dims[d].fk_col > 0)
 		{
-			f.fk_leaf_pos[d] = nleaves;
-			leaves[nleaves++] = first[sp.topk_dim_fk_col[d]];
+			f.dims[d].leaf_pos = nleaves;
+			leaves[nleaves++] = first[sp.topk_dims[d].fk_col];
 		}
 	if (OidIsValid(sp.fetch_index))
 		for (int j = 0; j < (sp.tie_col > 0 ? 3 : 2); j++)

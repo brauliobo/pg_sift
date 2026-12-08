@@ -4,7 +4,7 @@
  * columns of the VALUES, or a CASE of comparisons of the time leaf with constants (periods_case.c). The summary is read once a period (the window of the period and the windows of the WHERE),
  * and the tuples of a period carry its labels. A fact in two rows of the VALUES counts in both, as the join counts it; the arms of the OR count it once, as they never meet.
  */
-/* check-memory: allow-allocs the periods of one statement, at most SCOPE_PERIODS_MAX */
+/* check-memory: allow-allocs the spans and labels of one statement */
 #include "postgres.h"
 
 #include "access/nbtree.h"
@@ -23,7 +23,6 @@
 #include "agg/cost/card.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/periods_int.h"
-#include "core/limits.h"
 #include "core/opclass.h"
 
 bool
@@ -39,12 +38,12 @@ sift_agg_scope_period_col(ScopePlan *p, const Node *n)
 {
 	foreach_ptr(Node, e, p->period_exprs)
 		if (equal(e, n))
-			return SCOPE_COL_PERIOD - foreach_current_index(e);
-	if (p->spec.nperiods > 0 || list_length(p->period_exprs) == SCOPE_PERIOD_LABELS_MAX ||
+			return scope_col_slot(SCOPE_COL_PERIOD, foreach_current_index(e));
+	if (p->spec.nperiods > 0 ||
 		!((p->period_rel != NULL && sift_agg_scope_period_values_label(p, n)) || sift_agg_scope_period_case_label(p, n)))
 		return 0;
 	p->period_exprs = lappend(p->period_exprs, (Node *) n);
-	return SCOPE_COL_PERIOD - (list_length(p->period_exprs) - 1);
+	return scope_col_slot(SCOPE_COL_PERIOD, list_length(p->period_exprs) - 1);
 }
 
 void
@@ -53,7 +52,7 @@ sift_agg_scope_periods_begin(ScopePlan *p)
 	if (p->period_or != NULL)
 		return;
 	foreach_node(RestrictInfo, ri, p->fact->baserestrictinfo)
-		if (is_orclause(ri->clause) && list_length(((BoolExpr *) ri->clause)->args) <= SCOPE_PERIODS_MAX)
+		if (is_orclause(ri->clause))
 		{
 			p->period_or = ri->clause;
 			return;
@@ -361,7 +360,6 @@ static int
 refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_proc,
 			   List **refined_spans_out, List **refined_labels_out, List **refined_rows_out)
 {
-	const int	max_p = sift_limit(scope_periods, SCOPE_PERIODS_MAX);
 	const Oid	time_type = p->spec.time_type;
 	List	   *out_spans = NIL,
 			   *out_labels = NIL,
@@ -390,8 +388,7 @@ refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_
 		{
 			List	   *next_spans = NIL,
 					   *next_labels = NIL;
-			ListCell   *cs,
-					   *cl;
+			ListCell   *cl;
 
 			if (p->period_rel != NULL && sift_agg_scope_period_values_label(p, e))
 			{
@@ -399,15 +396,12 @@ refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_
 
 				if (c == NULL || !IsA(c, Const) || exprType(c) != exprType(e))
 					return 0;
-				forboth(cs, cur_spans, cl, cur_labels)
-				{
-					next_spans = lappend(next_spans, lfirst(cs));
-					next_labels = lappend(next_labels, lappend(list_copy((List *) lfirst(cl)), c));
-				}
+				foreach(cl, cur_labels)
+					lfirst(cl) = lappend((List *) lfirst(cl), c);
+				continue;
 			}
-			else if (sift_agg_scope_refine_case_label(p, vrow, e, time_type, cmp_proc, max_p,
-													  list_length(out_spans), cur_spans, cur_labels,
-													  &next_spans, &next_labels) == 0)
+			if (sift_agg_scope_refine_case_label(p, vrow, e, time_type, cmp_proc, cur_spans, cur_labels,
+												 &next_spans, &next_labels) == 0)
 				return 0;
 			cur_spans = next_spans;
 			cur_labels = next_labels;
@@ -416,8 +410,6 @@ refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_
 		out_labels = list_concat(out_labels, cur_labels);
 		for (int k = 0; k < list_length(cur_spans); k++)
 			out_rows = lappend(out_rows, unconstify(List *, vrow));
-		if (list_length(out_spans) > max_p)
-			return 0;
 	}
 	*refined_spans_out = out_spans;
 	*refined_labels_out = out_labels;
@@ -433,6 +425,7 @@ assign_period_shifts(ScopePlan *p, const List *period_rows)
 		return true;
 	if (p->period_rel == NULL || period_rows == NIL || list_length(period_rows) != p->spec.nperiods)
 		return false;
+	p->spec.period_shift = palloc_array(Interval, p->spec.nperiods);
 	for (int i = 0; i < p->spec.nperiods; i++)
 	{
 		const List *vrow = (const List *) list_nth(period_rows, i);
@@ -453,16 +446,10 @@ assign_period_shifts(ScopePlan *p, const List *period_rows)
 		{
 			if (raw->month == PG_INT32_MIN || raw->day == PG_INT32_MIN || raw->time == PG_INT64_MIN)
 				return false;
-			p->spec.period_shift_months[i] = -raw->month;
-			p->spec.period_shift_days[i] = -raw->day;
-			p->spec.period_shift_time[i] = -raw->time;
+			p->spec.period_shift[i] = (Interval) {.month = -raw->month,.day = -raw->day,.time = -raw->time};
 		}
 		else
-		{
-			p->spec.period_shift_months[i] = raw->month;
-			p->spec.period_shift_days[i] = raw->day;
-			p->spec.period_shift_time[i] = raw->time;
-		}
+			p->spec.period_shift[i] = *raw;
 	}
 	p->spec.has_period_shift = true;
 	p->spec.month_shifted = true;
@@ -517,7 +504,7 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 	if (p->period_rel != NULL)
 		rows = sift_agg_scope_period_rel_rows(p->root, p->period_rel);
 	periods = p->period_rel != NULL ? values_periods(p, rows) : or_periods(p);
-	if (periods == NIL || list_length(periods) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
+	if (periods == NIL)
 		return false;
 	foreach_ptr(Node, e, p->period_exprs)
 		if (!(p->period_rel != NULL && sift_agg_scope_period_values_label(p, e)))
@@ -613,7 +600,6 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 									  sift_agg_scope_folded_semi(root, bms_intersect(input_rel->relids, root->all_baserels)));
 	Index		folded = sift_agg_scope_folded_semi(root, bms_intersect(input_rel->relids, root->all_baserels));
 	RelOptInfo *values = NULL;
-	List	   *rows = NIL;
 	int			rti[2],
 				n = 0,
 				r = -1;
@@ -626,12 +612,11 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 		List	   *rrows = rel != NULL ? sift_agg_scope_period_rel_rows(root, rel) : NIL;
 
 		if (rrows != NIL && values == NULL)
-			values = rel, rows = rrows;
+			values = rel;
 		else if (n < 2)
 			rti[n++] = r;
 	}
-	if (values == NULL || n != 2 || values->baserestrictinfo != NIL || values->has_eclass_joins || values->lateral_relids != NULL ||
-		list_length(rows) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
+	if (values == NULL || n != 2 || values->baserestrictinfo != NIL || values->has_eclass_joins || values->lateral_relids != NULL)
 		return false;
 	for (int swap = 0; swap < 2; swap++)
 	{

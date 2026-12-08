@@ -2,7 +2,7 @@
  * agg/scope/periods_case.c - CASE WHEN / CoerceViaIO(CaseExpr) / companion JSONBOID
  * period label matching, span normalization/refinement, and constant evaluation.
  */
-/* check-memory: allow-allocs the periods of one statement, at most SCOPE_PERIODS_MAX */
+/* check-memory: allow-allocs the spans and labels of one statement */
 #include "postgres.h"
 
 #include "access/nbtree.h"
@@ -30,7 +30,6 @@
 #include "agg/scope/ext.h"
 #include "agg/scope/periods_int.h"
 #include "agg/session.h"
-#include "core/limits.h"
 #include "core/opclass.h"
 
 bool
@@ -389,10 +388,10 @@ unwrap_case_expr(const ScopePlan *p, const Node *n, CaseShiftSpec *out, bool all
 	return case_expr_ok(p, out->ce, out->text_to_date, false);
 }
 
-/* Refine span `in` by multi-arm CASE `ce` (SQL first-match wins); returns 1 ok, 0 invalid/limit */
+/* Refine span `in` by multi-arm CASE `ce` (SQL first-match wins); returns 1 ok, 0 invalid */
 static int
 refine_span_by_case(const ScopePlan *p, const PeriodSpan *in, const CaseExpr *ce, Oid time_type, Oid cmp_proc,
-					int max_p, List **spans_out, List **consts_out)
+					List **spans_out, List **consts_out)
 {
 	List	   *rem = list_make1(dup_span(in));
 
@@ -428,8 +427,6 @@ refine_span_by_case(const ScopePlan *p, const PeriodSpan *in, const CaseExpr *ce
 
 				*spans_out = lappend(*spans_out, dup_span(&inter));
 				*consts_out = lappend(*consts_out, w->result);
-				if (list_length(*spans_out) > max_p)
-					return 0;
 				if (arm.lo.has)
 				{
 					const Datum prev = step_bound(time_type, arm.lo.v, -1, &ok);
@@ -464,8 +461,6 @@ refine_span_by_case(const ScopePlan *p, const PeriodSpan *in, const CaseExpr *ce
 	{
 		*spans_out = lappend(*spans_out, r);
 		*consts_out = lappend(*consts_out, ce->defresult != NULL ? (Const *) ce->defresult : makeNullConst(ce->casetype, -1, ce->casecollid));
-		if (list_length(*spans_out) > max_p)
-			return 0;
 	}
 	return 1;
 }
@@ -748,7 +743,7 @@ eval_const_expr(Node *expr)
 
 static int
 refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const List *specs,
-					 Oid time_type, Oid cmp_proc, int max_p, int cur_out,
+					 Oid time_type, Oid cmp_proc,
 					 List *cur_spans, List *cur_labels, List **next_spans_out, List **next_labels_out)
 {
 	ListCell   *cs,
@@ -773,7 +768,7 @@ refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const 
 				ListCell   *rs,
 						   *rc;
 
-				if (refine_span_by_case(p, (const PeriodSpan *) lfirst(ss), sp->ce, time_type, cmp_proc, max_p, &r_spans, &r_consts) == 0)
+				if (refine_span_by_case(p, (const PeriodSpan *) lfirst(ss), sp->ce, time_type, cmp_proc, &r_spans, &r_consts) == 0)
 					return 0;
 				forboth(rs, r_spans, rc, r_consts)
 				{
@@ -783,8 +778,6 @@ refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const 
 						return 0;
 					next_ss = lappend(next_ss, lfirst(rs));
 					next_sv = lappend(next_sv, lappend(list_copy((const List *) lfirst(sv)), val));
-					if (cur_out + list_length(*next_spans_out) + list_length(next_ss) > max_p)
-						return 0;
 				}
 			}
 			sub_spans = next_ss;
@@ -805,8 +798,6 @@ refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const 
 				return 0;
 			*next_spans_out = lappend(*next_spans_out, lfirst(ss));
 			*next_labels_out = lappend(*next_labels_out, lappend(list_copy((const List *) lfirst(cl)), lbl));
-			if (cur_out + list_length(*next_spans_out) > max_p)
-				return 0;
 		}
 	}
 	return 1;
@@ -814,7 +805,7 @@ refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const 
 
 int
 sift_agg_scope_refine_case_label(const ScopePlan *p, const List *vrow, const Node *e,
-								 Oid time_type, Oid cmp_proc, int max_p, int cur_out,
+								 Oid time_type, Oid cmp_proc,
 								 List *cur_spans, List *cur_labels,
 								 List **next_spans_out, List **next_labels_out)
 {
@@ -834,7 +825,7 @@ sift_agg_scope_refine_case_label(const ScopePlan *p, const List *vrow, const Nod
 			ListCell   *ss,
 					   *sc;
 
-			if (refine_span_by_case(p, (const PeriodSpan *) lfirst(cs), spec.ce, time_type, cmp_proc, max_p, &sub_spans, &sub_consts) == 0)
+			if (refine_span_by_case(p, (const PeriodSpan *) lfirst(cs), spec.ce, time_type, cmp_proc, &sub_spans, &sub_consts) == 0)
 				return 0;
 			forboth(ss, sub_spans, sc, sub_consts)
 			{
@@ -844,14 +835,12 @@ sift_agg_scope_refine_case_label(const ScopePlan *p, const List *vrow, const Nod
 					return 0;
 				*next_spans_out = lappend(*next_spans_out, lfirst(ss));
 				*next_labels_out = lappend(*next_labels_out, lappend(list_copy((const List *) lfirst(cl)), lbl));
-				if (cur_out + list_length(*next_spans_out) > max_p)
-					return 0;
 			}
 		}
 		return 1;
 	}
 	if (!derived_case_label(p, e, &specs))
 		return 0;
-	return refine_derived_label(p, vrow, e, specs, time_type, cmp_proc, max_p, cur_out,
+	return refine_derived_label(p, vrow, e, specs, time_type, cmp_proc,
 								cur_spans, cur_labels, next_spans_out, next_labels_out);
 }

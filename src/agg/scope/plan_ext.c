@@ -673,40 +673,25 @@ sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dr
 static int
 register_dim_out_expr(ScopePlan *p, int k, int d, Expr *e, bool is_group_key)
 {
-	int			slot = -1;
-	int			out_pos = 0;
+	ScopeDimJoin *join = &p->spec.dim_joins[k];
+	int			slot;
 
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
-		if (equal(p->dim_group_exprs[i], e))
+		if (equal(p->spec.dim_groups[i].expr, e))
 			return i;
-	if (p->spec.ngroup_dims >= SCOPE_DIM_GROUPS_MAX)
-		return -1;
-	if (!is_group_key && p->spec.ngroup_key_dims != p->spec.ngroup_dims)
-	{
-		/* Keep all group keys contiguous at 0..ngroup_key_dims-1 */
-	}
-	foreach_ptr(Expr, oe, p->dim_out_exprs[k])
-	{
-		if (equal(oe, e))
-			break;
-		out_pos++;
-	}
-	if (out_pos == list_length(p->dim_out_exprs[k]))
-	{
-		p->dim_out_exprs[k] = lappend(p->dim_out_exprs[k], e);
-		if (p->dim_join_left[k])
-			p->dim_null_exprs = lappend(p->dim_null_exprs, sift_agg_scope_null_expr(p->root, p->dim_rels[k]->relid, e));
-	}
-	slot = p->spec.ngroup_dims++;
+	join->out_exprs = lappend(join->out_exprs, e);
+	if (p->dim_rels[k].left)
+		p->dim_null_exprs = lappend(p->dim_null_exprs, sift_agg_scope_null_expr(p->root, p->dim_rels[k].rel->relid, e));
+	slot = sift_agg_scope_add_dim_group(p);
 	if (is_group_key)
 		p->spec.ngroup_key_dims++;
-	p->spec.group_dims[slot] = d;
-	p->spec.group_dim_types[slot] = exprType((Node *) e);
-	p->spec.group_dim_colls[slot] = exprCollation((Node *) e);
-	p->spec.group_dim_joins[slot] = (int8) k;
-	p->spec.group_dim_attrs[slot] = (int16) (2 + out_pos);
+	p->spec.dim_groups[slot].dim = d;
+	p->spec.dim_groups[slot].type = exprType((Node *) e);
+	p->spec.dim_groups[slot].coll = exprCollation((Node *) e);
+	p->spec.dim_groups[slot].join = k;
+	p->spec.dim_groups[slot].attr = 1 + list_length(join->out_exprs);
 	p->spec.dim_mask |= UINT32_C(1) << d;
-	p->dim_group_exprs[slot] = e;
+	p->spec.dim_groups[slot].expr = e;
 	if (slot == 0)
 	{
 		p->spec.group_dim = d;
@@ -725,7 +710,7 @@ sift_agg_scope_dim_out_slot(ScopePlan *p, Node *n)
 	if (p->ndim_rels == 0 || n == NULL)
 		return -1;
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
-		if (p->spec.group_dim_joins[i] >= 0 && equal(p->dim_group_exprs[i], n))
+		if (p->spec.dim_groups[i].join >= 0 && equal(p->spec.dim_groups[i].expr, n))
 			return i;
 	vnos = base_expr_varnos(p->root, n);
 	if (bms_num_members(vnos) != 1)
@@ -739,9 +724,9 @@ sift_agg_scope_dim_out_slot(ScopePlan *p, Node *n)
 		return -1;
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		if (p->dim_rels[k]->relid == rid)
+		if (p->dim_rels[k].rel->relid == rid)
 		{
-			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
+			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_rels[k].fk_att};
 			const int	col = sift_agg_scope_index_col(p, &fv);
 			const int	d = col > 0 ? sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) : -1;
 
@@ -767,7 +752,7 @@ add_dim_out_walk(Node *n, AddDimOutCtx *ctx)
 	if (n == NULL || !ctx->ok || IsA(n, Aggref))
 		return false;
 	for (int i = 0; i < ctx->p->spec.ngroup_dims; i++)
-		if (equal(ctx->p->dim_group_exprs[i], n))
+		if (equal(ctx->p->spec.dim_groups[i].expr, n))
 			return false;
 	vnos = base_expr_varnos(ctx->p->root, n);
 	if (bms_num_members(vnos) == 1 && !IsA(n, List) && !IsA(n, TargetEntry))
@@ -775,9 +760,9 @@ add_dim_out_walk(Node *n, AddDimOutCtx *ctx)
 		const Index rid = bms_singleton_member(vnos);
 
 		for (int k = 0; k < ctx->p->ndim_rels; k++)
-			if (ctx->p->dim_rels[k]->relid == rid)
+			if (ctx->p->dim_rels[k].rel->relid == rid)
 			{
-				Var			fv = {.xpr.type = T_Var,.varno = ctx->p->fact->relid,.varattno = ctx->p->dim_fk_att[k]};
+				Var			fv = {.xpr.type = T_Var,.varno = ctx->p->fact->relid,.varattno = ctx->p->dim_rels[k].fk_att};
 				const int	col = sift_agg_scope_index_col(ctx->p, &fv);
 				const int	d = col > 0 ? sift_agg_scope_find_layout_dim(ctx->p, col, 0, SIFT_SLDIM_INT) : -1;
 
@@ -826,7 +811,7 @@ sift_agg_scope_topk_dim_expr(ScopePlan *p, const Expr *e, bool *dim_needed)
 		return -1;
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		if (p->dim_rels[k]->relid == rid)
+		if (p->dim_rels[k].rel->relid == rid)
 		{
 			Expr	   *rew = (Expr *) sift_agg_scope_strip_nullingrels((Node *) e);
 			int			idx = list_length(p->spec.topk_dim_exprs);
@@ -835,7 +820,7 @@ sift_agg_scope_topk_dim_expr(ScopePlan *p, const Expr *e, bool *dim_needed)
 			fix_opfuncids((Node *) rew);
 			dim_needed[k] = true;
 			p->spec.topk_dim_exprs = lappend(p->spec.topk_dim_exprs, list_make2(makeInteger(k), rew));
-			return SCOPE_COL_TOPK_DIM(idx);
+			return scope_col_slot(SCOPE_COL_TOPK_DIM, idx);
 		}
 	}
 	return -1;
@@ -850,15 +835,15 @@ sift_agg_scope_topk_collect_quals(ScopePlan *p, const bool *dim_needed)
 
 		if (!dim_needed[k])
 			continue;
-		foreach_node(RestrictInfo, ri, p->dim_rels[k]->baserestrictinfo)
+		foreach_node(RestrictInfo, ri, p->dim_rels[k].rel->baserestrictinfo)
 		{
 			Expr	   *q = copyObject(ri->clause);
 
-			ChangeVarNodes((Node *) q, p->dim_rels[k]->relid, 1, 0);
+			ChangeVarNodes((Node *) q, p->dim_rels[k].rel->relid, 1, 0);
 			fix_opfuncids((Node *) q);
 			quals = lappend(quals, q);
 		}
-		p->spec.topk_dim_quals[k] = quals;
+		p->spec.topk_dims[k].quals = quals;
 	}
 }
 
@@ -870,6 +855,7 @@ sift_agg_scope_topk_find_dims(ScopePlan *p, Relids brels, const PathTarget *targ
 
 	(void) target;
 	p->ndim_rels = 0;
+	p->dim_rels = palloc_array(ScopeDimRel, bms_num_members(brels) - 2);
 	while ((r = bms_next_member(brels, r)) >= 0)
 	{
 		RelOptInfo *dr = p->root->simple_rel_array[r];
@@ -882,7 +868,7 @@ sift_agg_scope_topk_find_dims(ScopePlan *p, Relids brels, const PathTarget *targ
 			continue;
 		if (dr == NULL || dr->reloptkind != RELOPT_BASEREL || dr->lateral_relids != NULL ||
 			!sift_agg_plain_table(planner_rt_fetch(dr->relid, p->root)) ||
-			!agg_rel_security_ok(p->root, dr) || p->ndim_rels >= SCOPE_DIM_JOINS_MAX)
+			!agg_rel_security_ok(p->root, dr))
 		{
 			bms_free(dim_relids);
 			return false;
@@ -899,12 +885,7 @@ sift_agg_scope_topk_find_dims(ScopePlan *p, Relids brels, const PathTarget *targ
 			return false;
 		}
 		k = p->ndim_rels++;
-		p->dim_rels[k] = dr;
-		p->dim_pk_att[k] = pk_att;
-		p->dim_fk_att[k] = fk_att;
-		p->dim_pk_type[k] = pk_type;
-		p->dim_pk_index[k] = pk_index;
-		p->dim_join_left[k] = is_left;
+		p->dim_rels[k] = (ScopeDimRel) {.rel = dr,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.pk_index = pk_index,.left = is_left};
 		dim_relids = bms_add_member(dim_relids, dr->relid);
 	}
 	if (!sift_agg_scope_facts_joininfo_ok(p->root, p->fact, dim_relids))
@@ -935,9 +916,9 @@ sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fc
 	bms_free(frels);
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		if (p->dim_rels[k]->relid == rid)
+		if (p->dim_rels[k].rel->relid == rid)
 		{
-			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
+			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_rels[k].fk_att};
 			const int	col = sift_agg_scope_index_col(p, &fv);
 			int			d = -1,
 						slot = 0;
@@ -948,25 +929,35 @@ sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fc
 					d = i;
 					break;
 				}
-			if (d < 0)
+			if (d < 0 || list_length(p->spec.join_filter_refs) >= 0x7FFF)
 				return false;
-			foreach_ptr(Expr, e, p->dim_filter_exprs[k])
+			foreach_ptr(Expr, e, p->spec.dim_joins[k].filter_exprs)
 			{
 				if (equal(e, filter))
-				{
-					p->spec.dim_mask |= UINT32_C(1) << d;
-					*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_JOIN_FLT, d, k, slot);
-					return true;
-				}
+					break;
 				slot++;
 			}
-			if (slot >= 0x7FFF)
-				return false;
-			p->dim_filter_exprs[k] = lappend(p->dim_filter_exprs[k], copyObjectImpl(filter));
-			if (p->dim_join_left[k])
-				p->dim_flt_null_exprs = lappend(p->dim_flt_null_exprs, sift_agg_scope_null_expr(p->root, rid, (const Expr *) filter));
+			if (slot == p->spec.dim_joins[k].nfilters)
+			{
+				p->spec.dim_joins[k].filter_exprs = lappend(p->spec.dim_joins[k].filter_exprs, copyObjectImpl(filter));
+				p->spec.dim_joins[k].nfilters++;
+				if (p->dim_rels[k].left)
+					p->dim_flt_null_exprs = lappend(p->dim_flt_null_exprs, sift_agg_scope_null_expr(p->root, rid, (const Expr *) filter));
+			}
 			p->spec.dim_mask |= UINT32_C(1) << d;
-			*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_JOIN_FLT, d, k, slot);
+			{
+				int			ref_idx = 0;
+
+				foreach_ptr(List, ref, p->spec.join_filter_refs)
+				{
+					if (linitial_int(ref) == k && lsecond_int(ref) == slot)
+						break;
+					ref_idx++;
+				}
+				if (ref_idx == list_length(p->spec.join_filter_refs))
+					p->spec.join_filter_refs = lappend(p->spec.join_filter_refs, list_make2_int(k, slot));
+				*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_JOIN_FLT, d, 0, ref_idx);
+			}
 			return true;
 		}
 	}

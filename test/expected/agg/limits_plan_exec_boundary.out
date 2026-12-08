@@ -682,174 +682,88 @@ RESET sift.test_limits;
 RESET sift.agg_force;
 RESET parallel_setup_cost;
 RESET max_parallel_workers_per_gather;
--- scope_periods, scope_dim_filters, scope_dim_joins on a real scope-indexed table
-SET sift.test_limits = 'f2_granule_rows=50';
-CREATE TABLE sc_mem (entity_id int NOT NULL, set_id int NOT NULL, deleted_at timestamp) WITH (autovacuum_enabled = false);
-CREATE UNIQUE INDEX sc_mem_live ON sc_mem (set_id, entity_id) WHERE deleted_at IS NULL;
-INSERT INTO sc_mem SELECT e, 1 + (e - 1) / 20, NULL FROM generate_series(1, 40) e;
-CREATE TABLE sc_d1 (id int PRIMARY KEY, enabled bool NOT NULL) WITH (autovacuum_enabled = false);
-INSERT INTO sc_d1 SELECT d, (d % 2 = 1) FROM generate_series(1, 10) d;
-CREATE TABLE sc_d2 (id int PRIMARY KEY, enabled bool NOT NULL) WITH (autovacuum_enabled = false);
-INSERT INTO sc_d2 SELECT d, (d % 2 = 0) FROM generate_series(1, 10) d;
-CREATE TABLE sc_f (id int PRIMARY KEY, entity_id int NOT NULL, d1_id int NOT NULL, d2_id int NOT NULL, dt date NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = false);
-INSERT INTO sc_f SELECT i, 1 + (i % 40), 1 + (i % 10), 1 + (i % 10), DATE '2025-01-01' + (i % 120), i % 50 FROM generate_series(1, 400) i;
-CREATE INDEX sc_f_idx ON sc_f USING sift_col (id, entity_id, d1_id, d2_id, dt, v)
-	WITH (key_order = 'entity_id, dt', scope = 'set_id: entity_id -> sc_mem(entity_id, set_id)');
-ANALYZE sc_mem, sc_d1, sc_d2, sc_f;
-RESET sift.test_limits;
-SET seq_page_cost = 10000;
-SET random_page_cost = 10000;
+-- Scope summaries size their query state from the filters, joins, groups and periods.
+SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
-SET sift.test_limits = 'scope_periods=2,scope_dim_filters=1,scope_dim_joins=1';
-EXPLAIN (COSTS OFF) SELECT p.n, count(*) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id
-	JOIN (VALUES (1, DATE '2025-01-01', DATE '2025-01-31'), (2, DATE '2025-02-01', DATE '2025-02-28')) p(n, s, e) ON f.dt BETWEEN p.s AND p.e
-	WHERE g.set_id = 1 AND g.deleted_at IS NULL GROUP BY p.n ORDER BY p.n;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
- Sort
-   Sort Key: "*VALUES*".column1
-   ->  Custom Scan (Sift Scope Summary)
-         Index: sc_f_idx
-         Scope Index: sc_f_idx (set_id)
-         Scope Key Count: 1
-         Scope Row Matching: Once per matching key and member
-         Scope Group Key: set_id
-         Scope Source: Summary or join
-         ->  HashAggregate
-               Group Key: "*VALUES*".column1
-               ->  Nested Loop
-                     ->  Nested Loop
-                           Join Filter: ((f.dt >= "*VALUES*".column2) AND (f.dt <= "*VALUES*".column3))
-                           ->  Seq Scan on sc_f f
-                                 Disabled: true
-                           ->  Materialize
-                                 ->  Values Scan on "*VALUES*"
-                     ->  Memoize
-                           Cache Key: f.entity_id
-                           Cache Mode: logical
-                           ->  Index Scan using sc_mem_live on sc_mem g
-                                 Disabled: true
-                                 Index Cond: ((set_id = 1) AND (entity_id = f.entity_id))
-(24 rows)
-
-EXPLAIN (COSTS OFF) SELECT p.n, count(*) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id
-	JOIN (VALUES (1, DATE '2025-01-01', DATE '2025-01-31'), (2, DATE '2025-02-01', DATE '2025-02-28'), (3, DATE '2025-03-01', DATE '2025-03-31')) p(n, s, e) ON f.dt BETWEEN p.s AND p.e
-	WHERE g.set_id = 1 AND g.deleted_at IS NULL GROUP BY p.n ORDER BY p.n;
-                       QUERY PLAN                        
----------------------------------------------------------
- Custom Scan (Sift Aggregate)
-   Index: sc_f_idx
-   Scope Route: sc_f_idx (set_id)
-   Scope Row Matching: Once per matching key and member
-   Strategy: Hashed
-   Aggregates: count(*)
-   Lookup Joins: g
-   ->  Seq Scan on sc_mem g
-         Disabled: true
-         Filter: ((deleted_at IS NULL) AND (set_id = 1))
-   ->  Values Scan on "*VALUES*"
-(11 rows)
-
-EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id WHERE g.set_id = 1 AND g.deleted_at IS NULL AND f.d1_id = 1;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Custom Scan (Sift Scope Summary)
-   Index: sc_f_idx
-   Scope Index: sc_f_idx (set_id)
-   Scope Key Count: 1
-   Scope Row Matching: Once per matching key and member
-   Scope Source: Summary or join
-   ->  Aggregate
-         ->  Nested Loop
-               Join Filter: (f.entity_id = g.entity_id)
-               ->  Seq Scan on sc_f f
-                     Disabled: true
-                     Filter: (d1_id = 1)
-               ->  Materialize
-                     ->  Seq Scan on sc_mem g
-                           Disabled: true
-                           Filter: ((deleted_at IS NULL) AND (set_id = 1))
-(16 rows)
-
-EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id WHERE g.set_id = 1 AND g.deleted_at IS NULL AND f.d1_id = 1 AND f.d2_id = 1;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Custom Scan (Sift Scope Scan)
-   Index: sc_f_idx
-   Scope Index: sc_f_idx (set_id)
-   Scope Key Count: 1
-   Scope Row Matching: Once per matching key and member
-   Scope Source: Member scan
-   ->  Aggregate
-         ->  Nested Loop
-               Join Filter: (f.entity_id = g.entity_id)
-               ->  Seq Scan on sc_f f
-                     Disabled: true
-                     Filter: ((d1_id = 1) AND (d2_id = 1))
-               ->  Materialize
-                     ->  Custom Scan (Sift Join Filter) on sc_mem g
-                           Filter: ((deleted_at IS NULL) AND (set_id = 1))
-                           Index: sc_mem_entity_id_set_id_sift_journal
-                           Lookup Joins: sc_f
-(17 rows)
-
-RESET seq_page_cost;
-RESET random_page_cost;
-EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id JOIN sc_d1 d1 ON d1.id = f.d1_id WHERE g.set_id = 1 AND g.deleted_at IS NULL AND d1.enabled = true;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
- Custom Scan (Sift Scope Summary)
-   Index: sc_f_idx
-   Scope Index: sc_f_idx (set_id)
-   Scope Key Count: 1
-   Scope Row Matching: Once per matching key and member
-   Scope Source: Summary or join
-   ->  Aggregate
-         ->  Hash Join
-               Hash Cond: (f.entity_id = g.entity_id)
-               ->  Hash Join
-                     Hash Cond: (f.d1_id = d1.id)
-                     ->  Seq Scan on sc_f f
-                           Disabled: true
-                     ->  Hash
-                           ->  Seq Scan on sc_d1 d1
-                                 Disabled: true
-                                 Filter: enabled
-               ->  Hash
-                     ->  Seq Scan on sc_mem g
-                           Disabled: true
-                           Filter: ((deleted_at IS NULL) AND (set_id = 1))
-   ->  Seq Scan on sc_d1 d1
-         Disabled: true
-         Filter: enabled
-(24 rows)
-
-EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM sc_f f JOIN sc_mem g ON g.entity_id = f.entity_id JOIN sc_d1 d1 ON d1.id = f.d1_id JOIN sc_d2 d2 ON d2.id = f.d2_id WHERE g.set_id = 1 AND g.deleted_at IS NULL AND d1.enabled = true AND d2.enabled = true;
-                       QUERY PLAN                        
----------------------------------------------------------
- Custom Scan (Sift Aggregate)
-   Index: sc_f_idx
-   Scope Route: sc_f_idx (set_id)
-   Scope Row Matching: Once per matching key and member
-   Strategy: Plain
-   Aggregates: count(*), sum(v)
-   Lookup Joins: g, d1, d2
-   ->  Seq Scan on sc_mem g
-         Disabled: true
-         Filter: ((deleted_at IS NULL) AND (set_id = 1))
-   ->  Seq Scan on sc_d1 d1
-         Disabled: true
-         Filter: enabled
-   ->  Seq Scan on sc_d2 d2
-         Disabled: true
-         Filter: enabled
-(16 rows)
-
-RESET sift.test_limits;
+SET jit = off;
+CREATE TABLE sc_p (k int NOT NULL, m int NOT NULL, PRIMARY KEY (k, m));
+INSERT INTO sc_p SELECT 1, i FROM generate_series(1, 20) i;
+CREATE TABLE sc_d (id int PRIMARY KEY, a int, b int, c int, d int, e int, f int, g int);
+INSERT INTO sc_d SELECT i, i % 2, i % 3, i % 4, i % 5, i % 6, i % 7, i % 8
+FROM generate_series(1, 4) i;
+CREATE TABLE sc_f (id int PRIMARY KEY, m int NOT NULL, d1 int, dt date NOT NULL, v int);
+INSERT INTO sc_f
+SELECT i, 1 + i % 20, 1 + i % 5, DATE '2025-01-01' + i % 120, i % 50
+FROM generate_series(1, 1200) i;
+CREATE INDEX sc_f_idx ON sc_f USING sift_col (id, m, d1, dt, v)
+	WITH (key_order = 'm, dt', scope = 'k: m -> sc_p(m, k)');
+VACUUM (FREEZE, ANALYZE) sc_p, sc_d, sc_f;
+CREATE FUNCTION pg_temp.scope_check(q text) RETURNS TABLE (summary bool, parity bool) LANGUAGE plpgsql AS $$
+DECLARE plan jsonb; a jsonb; b jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+	summary := jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Stored summary")');
+	EXECUTE 'SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM (' || q || ') r' INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM (' || q || ') r' INTO b;
+	SET LOCAL sift.enable_agg = on;
+	parity := a IS NOT DISTINCT FROM b;
+	RETURN NEXT;
+END $$;
+\pset format unaligned
+SELECT * FROM pg_temp.scope_check($q$
+	SELECT count(*), sum(f.v) FROM sc_f f JOIN sc_p p USING (m)
+	WHERE p.k = 1 AND f.d1 <> 0 AND f.d1 <> 4 AND f.d1 <> 5 AND f.d1 <> 6 AND f.d1 <> 7
+$q$);
+summary|parity
+t|t
+(1 row)
+SELECT * FROM pg_temp.scope_check($q$
+	SELECT a.a, a.b, a.c, a.d, a.e, a.f, a.g, count(*) AS n, count(*) FILTER (WHERE b.a = 1) AS n1, count(*) FILTER (WHERE coalesce(c.b, 1) = 1) AS n2, sum(f.v)
+	FROM sc_f f JOIN sc_p p USING (m)
+	LEFT JOIN sc_d a ON a.id = f.d1 LEFT JOIN sc_d b ON b.id = f.d1 LEFT JOIN sc_d c ON c.id = f.d1
+	WHERE p.k = 1 GROUP BY 1, 2, 3, 4, 5, 6, 7
+$q$);
+summary|parity
+t|t
+(1 row)
+SET join_collapse_limit = 16;
+SELECT * FROM pg_temp.scope_check($q$
+	SELECT d9.a, d9.b, d9.c, d9.d, d9.e, d9.f, d9.g, count(*), sum(f.v)
+	FROM sc_f f JOIN sc_p p USING (m)
+	JOIN sc_d d1 ON d1.id = p.k JOIN sc_d d2 ON d2.id = d1.a JOIN sc_d d3 ON d3.id = d2.a
+	JOIN sc_d d4 ON d4.id = d3.a JOIN sc_d d5 ON d5.id = d4.a JOIN sc_d d6 ON d6.id = d5.a
+	JOIN sc_d d7 ON d7.id = d6.a JOIN sc_d d8 ON d8.id = d7.a JOIN sc_d d9 ON d9.id = d8.a
+	GROUP BY 1, 2, 3, 4, 5, 6, 7
+$q$);
+summary|parity
+t|t
+(1 row)
+RESET join_collapse_limit;
+WITH labels AS (
+	SELECT string_agg('c' || i, ', ' ORDER BY i) AS cols FROM generate_series(1, 18) i
+), periods AS (
+	SELECT string_agg(format('(%s, %L::date, %L::date, %L::interval)',
+		(SELECT string_agg((i * j)::text, ', ' ORDER BY j) FROM generate_series(1, 18) j),
+		DATE '2025-01-01' + 3 * i, DATE '2025-01-04' + 3 * i, i || ' days'), ', ' ORDER BY i) AS rows
+	FROM generate_series(1, 21) i
+)
+SELECT r.* FROM labels l, periods p, LATERAL pg_temp.scope_check(format($q$
+	SELECT %1$s, date_trunc('month', f.dt::timestamp) + w.iv AS t, count(*), sum(f.v)
+	FROM sc_f f JOIN sc_p p USING (m)
+	JOIN (VALUES %2$s) w(%1$s, lo, hi, iv) ON f.dt >= w.lo AND f.dt < w.hi
+	WHERE p.k = 1 GROUP BY %1$s, t
+$q$, l.cols, p.rows)) r;
+summary|parity
+t|t
+(1 row)
+\pset format aligned
+RESET sift.test_create_format1;
 RESET sift.agg_force;
+RESET jit;
 RESET enable_seqscan;
 RESET enable_indexscan;
 RESET enable_bitmapscan;
 RESET enable_indexonlyscan;
-DROP TABLE sc_f, sc_d1, sc_d2, sc_mem, agg_pr, agg_dim, agg_b;
+DROP TABLE sc_f, sc_d, sc_p, agg_pr, agg_dim, agg_b;
 DROP EXTENSION pg_sift_test;

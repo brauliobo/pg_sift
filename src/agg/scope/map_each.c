@@ -28,7 +28,6 @@
 #include "agg/session.h"
 #include "col/api/rel.h"
 #include "core/compat.h"
-#include "core/limits.h"
 
 static bool
 is_int_oid(Oid t)
@@ -135,10 +134,9 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	RelOptInfo *map_rel = NULL;
 	RelOptInfo *period_rel = NULL;
 	Relids		no_mp;
-	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
+	int		   *rtis;
 	int			nr = 0,
 				r = -1;
-	const int	max_joins = (int) sift_limit(scope_dim_joins, SCOPE_DIM_JOINS_MAX);
 
 	rels = bms_del_member(bms_copy(rels), folded);
 	if (bms_num_members(rels) < 3)
@@ -146,7 +144,6 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	while ((r = bms_next_member(rels, r)) >= 0)
 	{
 		RelOptInfo *rel = root->simple_rel_array[r];
-		List	   *prows;
 
 		if (map_rel_fn(root, rel, NULL, NULL, NULL))
 		{
@@ -154,10 +151,10 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 				return false;
 			map_rel = rel;
 		}
-		else if (rel != NULL && (prows = sift_agg_scope_period_rel_rows(root, rel)) != NIL)
+		else if (rel != NULL && sift_agg_scope_period_rel_rows(root, rel) != NIL)
 		{
 			if (period_rel != NULL || rel->baserestrictinfo != NIL || rel->has_eclass_joins ||
-				rel->lateral_relids != NULL || list_length(prows) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
+				rel->lateral_relids != NULL)
 				return false;
 			period_rel = rel;
 		}
@@ -167,12 +164,13 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	no_mp = bms_del_member(bms_copy(rels), map_rel->relid);
 	if (period_rel != NULL)
 		no_mp = bms_del_member(no_mp, period_rel->relid);
-	if (bms_num_members(no_mp) < 2 || bms_num_members(no_mp) > 2 + max_joins)
+	if (bms_num_members(no_mp) < 2)
 		return false;
 	if (period_rel != NULL && (bms_num_members(no_mp) != 2 || sift_agg_scope_outer_join(root)))
 		return false;
-	if (list_length(root->join_info_list) > 1 + (period_rel == NULL ? max_joins : 0))
+	if (list_length(root->join_info_list) >= bms_num_members(no_mp))
 		return false;
+	rtis = palloc_array(int, bms_num_members(no_mp));
 	r = -1;
 	while ((r = bms_next_member(no_mp, r)) >= 0)
 		rtis[nr++] = r;
@@ -216,6 +214,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 			}
 			else if (nr > 2)
 			{
+				p.dim_rels = palloc_array(ScopeDimRel, nr - 2);
 				for (int di = 0; di < nr && dims_ok; di++)
 				{
 					RelOptInfo *dr;
@@ -237,12 +236,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 					{
 						const int	k = p.ndim_rels++;
 
-						p.dim_rels[k] = dr;
-						p.dim_pk_att[k] = pk_att;
-						p.dim_fk_att[k] = fk_att;
-						p.dim_pk_type[k] = pk_type;
-						p.dim_join_left[k] = is_left;
-						p.dim_join_check_dup[k] = check_dup;
+						p.dim_rels[k] = (ScopeDimRel) {.rel = dr,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.left = is_left,.check_dup = check_dup};
 						dim_relids = bms_add_member(dim_relids, dr->relid);
 					}
 				}
@@ -529,8 +523,6 @@ sift_agg_scope_map_each_group(ScopePlan *p, Node *g)
 	foreach_ptr(Node, e, p->map_out_exprs)
 		if (equal(e, g))
 			return true;
-	if (p->spec.nmap_groups >= SCOPE_DIM_GROUPS_MAX)
-		return false;
 	p->map_out_exprs = lappend(p->map_out_exprs, g);
 	p->spec.nmap_groups++;
 	return true;
@@ -544,8 +536,7 @@ sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n)
 	foreach_ptr(Node, e, p->map_out_exprs)
 		if (equal(e, n))
 			return foreach_current_index(e);
-	if (p->spec.nmap_active == 1 && map_key_expr_safe(p->root, p->map_rel->relid, n, true) &&
-		p->spec.nmap_groups < SCOPE_DIM_GROUPS_MAX)
+	if (p->spec.nmap_active == 1 && map_key_expr_safe(p->root, p->map_rel->relid, n, true))
 	{
 		p->map_out_exprs = lappend(p->map_out_exprs, n);
 		return p->spec.nmap_groups++;

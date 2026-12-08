@@ -216,9 +216,8 @@ sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 					   SiftScopeKrGroup **groups_out, uint32 *ngroups_out)
 {
 	const int	nkg = sp->nkey_rel_key_groups;
-	FmgrInfo   *eq[SCOPE_DIM_GROUPS_MAX];
-	FmgrInfo   *hash_fn[SCOPE_DIM_GROUPS_MAX];
-	Oid			colls[SCOPE_DIM_GROUPS_MAX];
+	TypeCacheEntry **types;
+	Oid		   *colls;
 	SiftScopeKrGroup *groups;
 	uint32	   *g_of;
 	uint32	   *g_pos;
@@ -232,13 +231,12 @@ sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 		*ngroups_out = 0;
 		return;
 	}
+	types = palloc_array(TypeCacheEntry *, nkg);
+	colls = palloc_array(Oid, nkg);
 	for (int c = 0; c < nkg; c++)
 	{
-		TypeCacheEntry *tc = lookup_type_cache(sp->key_rel_group_types[c], TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
-
-		eq[c] = &tc->eq_opr_finfo;
-		hash_fn[c] = &tc->hash_proc_finfo;
-		colls[c] = OidIsValid(sp->key_rel_group_colls[c]) ? sp->key_rel_group_colls[c] : DEFAULT_COLLATION_OID;
+		types[c] = lookup_type_cache(sp->key_rel_groups[c].type, TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
+		colls[c] = OidIsValid(sp->key_rel_groups[c].coll) ? sp->key_rel_groups[c].coll : DEFAULT_COLLATION_OID;
 	}
 	while (ht_cap < nkeys * 2)
 		ht_cap *= 2;
@@ -254,7 +252,7 @@ sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 		for (int c = 0; c < nkg; c++)
 		{
 			const uint32 ch = kr_nulls[i][c] ? UINT32_C(0x9e3779b9) :
-				DatumGetUInt32(FunctionCall1Coll(hash_fn[c], colls[c], kr_vals[i][c]));
+				DatumGetUInt32(FunctionCall1Coll(&types[c]->hash_proc_finfo, colls[c], kr_vals[i][c]));
 
 			hv ^= sift_fmix64((uint64) ch + (uint64) c * UINT64_C(0x9e3779b97f4a7c15));
 		}
@@ -266,7 +264,7 @@ sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 
 			for (int c = 0; c < nkg; c++)
 				if (groups[gi].nulls[c] != kr_nulls[i][c] ||
-					(!kr_nulls[i][c] && !DatumGetBool(FunctionCall2Coll(eq[c], colls[c], groups[gi].vals[c], kr_vals[i][c]))))
+					(!kr_nulls[i][c] && !DatumGetBool(FunctionCall2Coll(&types[c]->eq_opr_finfo, colls[c], groups[gi].vals[c], kr_vals[i][c]))))
 				{
 					same = false;
 					break;
@@ -300,6 +298,8 @@ sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 	pfree(g_pos);
 	pfree(g_of);
 	pfree(ht);
+	pfree(colls);
+	pfree(types);
 	*groups_out = groups;
 	*ngroups_out = ng;
 }

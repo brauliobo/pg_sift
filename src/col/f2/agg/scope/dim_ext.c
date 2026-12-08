@@ -34,10 +34,7 @@ typedef struct ExtDimOrder
 typedef struct DerivedDimCache
 {
 	CustomScanState *css;
-	ExprState  *state[SCOPE_DIM_GROUPS_MAX];
-	TupleTableSlot *slot[SCOPE_DIM_GROUPS_MAX];
-	ExprContext *ectx[SCOPE_DIM_GROUPS_MAX];
-	Oid			in_type[SCOPE_DIM_GROUPS_MAX];
+	SiftScopeDerivedDim *dims;
 	MemoryContextCallback cb;
 	struct DerivedDimCache *next;
 } DerivedDimCache;
@@ -97,7 +94,7 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 	bool		ok = true;
 
 	for (int s = 0; s < sp->ngroup_dims; s++)
-		if (sp->group_dim_joins[s] == -2)
+		if (sp->dim_groups[s].join == -2)
 			has_derived = true;
 	if (!has_derived)
 		return true;
@@ -113,20 +110,18 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 	{
 		for (int s = 0; s < sp->ngroup_dims; s++)
 		{
-			if (sp->group_dim_joins[s] != -2)
+			if (sp->dim_groups[s].join != -2)
 				continue;
-			if (cached->state[s] == NULL)
+			if (cached->dims[s].state == NULL)
 				return false;
-			ext->derived_state[s] = cached->state[s];
-			ext->derived_slot[s] = cached->slot[s];
-			ext->derived_ectx[s] = cached->ectx[s];
-			ext->derived_in_type[s] = cached->in_type[s];
 		}
+		ext->derived = cached->dims;
 		return true;
 	}
 	old = MemoryContextSwitchTo(estate->es_query_cxt);
 	cached = palloc0(sizeof(*cached));
 	cached->css = css;
+	cached->dims = palloc0_array(SiftScopeDerivedDim, sp->ngroup_dims);
 	cached->cb = (MemoryContextCallback) {.func = derived_dim_cache_gone,.arg = cached};
 	cached->next = derived_dim_cache;
 	derived_dim_cache = cached;
@@ -136,9 +131,9 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 		Expr	   *de;
 		InputVarFind iv = {0};
 		TupleDesc	desc;
-		const int	idx = sp->group_dim_attrs[s];
+		const int	idx = sp->dim_groups[s].attr;
 
-		if (sp->group_dim_joins[s] != -2)
+		if (sp->dim_groups[s].join != -2)
 			continue;
 		if (idx < 0 || idx >= list_length(sp->dim_strs))
 		{
@@ -157,16 +152,13 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 		if (OidIsValid(iv.collid))
 			TupleDescInitEntryCollation(desc, 1, iv.collid);
 		sift_tupdesc_finalize(desc);
-		cached->slot[s] = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-		cached->ectx[s] = CreateExprContext(estate);
-		cached->ectx[s]->ecxt_scantuple = cached->slot[s];
-		cached->state[s] = ExecInitExpr(de, &css->ss.ps);
-		cached->in_type[s] = iv.typid;
-		ext->derived_state[s] = cached->state[s];
-		ext->derived_slot[s] = cached->slot[s];
-		ext->derived_ectx[s] = cached->ectx[s];
-		ext->derived_in_type[s] = cached->in_type[s];
+		cached->dims[s].slot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+		cached->dims[s].ectx = CreateExprContext(estate);
+		cached->dims[s].ectx->ecxt_scantuple = cached->dims[s].slot;
+		cached->dims[s].state = ExecInitExpr(de, &css->ss.ps);
+		cached->dims[s].in_type = iv.typid;
 	}
+	ext->derived = cached->dims;
 	MemoryContextSwitchTo(old);
 	return ok;
 }
@@ -199,7 +191,7 @@ sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 	if (sp->map_each || sp->ndim_joins > 0 || sp->ngroup_dims > 1 || sp->nkey_rel_groups > 0)
 		return true;
 	for (int s = 0; s < sp->ngroup_dims; s++)
-		if (sp->group_dim_joins[s] == -2)
+		if (sp->dim_groups[s].join == -2)
 			return true;
 	for (int j = 0; j < sp->naggs; j++)
 	{
@@ -230,10 +222,10 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 					 SiftScopeDimExt *ext, int join_idx, bool retry_active)
 {
 	const int	max_keys = ext != NULL ? SIFT_SCOPE_DIM_EXT_MAX_KEYS : SIFT_SCOPE_DIM_JOIN_MAX_KEYS;
-	int			n_flt = 0;
+	const int	n_flt = ext != NULL ? sp->dim_joins[join_idx].nfilters : 0;
 	TupleDesc	td = ext != NULL ? ExecGetResultType(dps) : NULL;
 	const int	natts = td != NULL ? td->natts : 1;
-	const int	n_out = ext != NULL ? sp->dim_join_nout[join_idx] : 0;
+	const int	n_out = ext != NULL ? sp->dim_joins[join_idx].nout : 0;
 	const int	flt_base = 2 + n_out;
 	int64	   *keys = palloc((Size) max_keys * sizeof(int64));
 	ExtDimOrder *ord = ext != NULL ? palloc((Size) max_keys * sizeof(ExtDimOrder)) : NULL;
@@ -242,21 +234,13 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 	bool	  **row_match = NULL;
 	int64	  **fkeys = NULL;
 	int		   *fn = NULL;
-	int16		out_len[SCOPE_DIM_GROUPS_MAX];
-	bool		out_byval[SCOPE_DIM_GROUPS_MAX];
+	int16	   *out_len = n_out > 0 ? palloc_array(int16, n_out) : NULL;
+	bool	   *out_byval = n_out > 0 ? palloc_array(bool, n_out) : NULL;
 	int			n = 0,
 				u = 0;
 
 	if (ext != NULL)
 	{
-		for (int j = 0; j < sp->naggs; j++)
-		{
-			const int	fc = sp->agg[j].fclause;
-
-			if ((fc & SCOPE_FCLAUSE_DIM_TAG_MASK) == SCOPE_FCLAUSE_DIM_JOIN_FLT &&
-				SCOPE_FCLAUSE_DIM_NEG(fc) == join_idx)
-				n_flt = Max(n_flt, SCOPE_FCLAUSE_DIM_IDX(fc) + 1);
-		}
 		if (natts < 1 + n_out + n_flt)
 			return 0;
 		for (int c = 0; c < n_out; c++)
@@ -303,7 +287,7 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 		if (!int64_of_datum(typid, d, &v))
 			return 0;
 		if (ext != NULL && retry_active &&
-			!sift_f2_scope_sorted_has_i64(ext->active_fks[join_idx], ext->n_active_fks[join_idx], v))
+			!sift_f2_scope_sorted_has_i64(ext->joins[join_idx].active_fks, ext->joins[join_idx].n_active_fks, v))
 			continue;
 		if (n >= max_keys)
 			return (ext != NULL && !retry_active) ? -1 : 0;
@@ -349,24 +333,24 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 
 		while (cap < (uint32) Max(n, 1) * 2)
 			cap *= 2;
-		ext->n_out[join_idx] = n_out;
-		ext->pk_mask[join_idx] = cap - 1;
-		ext->pk_keys[join_idx] = palloc(cap * sizeof(int64));
-		ext->pk_used[join_idx] = palloc0(cap * sizeof(uint8));
-		ext->pk_vals[join_idx] = palloc0(cap * n_out * sizeof(Datum));
-		ext->pk_nulls[join_idx] = palloc0(cap * n_out * sizeof(bool));
+		ext->joins[join_idx].n_out = n_out;
+		ext->joins[join_idx].pk_mask = cap - 1;
+		ext->joins[join_idx].pk_keys = palloc(cap * sizeof(int64));
+		ext->joins[join_idx].pk_used = palloc0(cap * sizeof(uint8));
+		ext->joins[join_idx].pk_vals = palloc0(cap * n_out * sizeof(Datum));
+		ext->joins[join_idx].pk_nulls = palloc0(cap * n_out * sizeof(bool));
 		for (int i = 0; i < n; i++)
 		{
-			uint32		h = (uint32) sift_fmix64((uint64) keys[i]) & ext->pk_mask[join_idx];
+			uint32		h = (uint32) sift_fmix64((uint64) keys[i]) & ext->joins[join_idx].pk_mask;
 
-			while (ext->pk_used[join_idx][h] && ext->pk_keys[join_idx][h] != keys[i])
-				h = (h + 1) & ext->pk_mask[join_idx];
-			ext->pk_used[join_idx][h] = 1;
-			ext->pk_keys[join_idx][h] = keys[i];
+			while (ext->joins[join_idx].pk_used[h] && ext->joins[join_idx].pk_keys[h] != keys[i])
+				h = (h + 1) & ext->joins[join_idx].pk_mask;
+			ext->joins[join_idx].pk_used[h] = 1;
+			ext->joins[join_idx].pk_keys[h] = keys[i];
 			for (int c = 0; c < n_out; c++)
 			{
-				ext->pk_vals[join_idx][h * n_out + c] = vals[i * n_out + c];
-				ext->pk_nulls[join_idx][h * n_out + c] = nulls[i * n_out + c];
+				ext->joins[join_idx].pk_vals[h * n_out + c] = vals[i * n_out + c];
+				ext->joins[join_idx].pk_nulls[h * n_out + c] = nulls[i * n_out + c];
 			}
 		}
 	}
@@ -381,9 +365,8 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 			if (row_match[s][row] && (fn[s] == 0 || fkeys[s][fn[s] - 1] != pk))
 				fkeys[s][fn[s]++] = pk;
 	}
-	ext->njoin_flt[join_idx] = n_flt;
-	ext->join_flt_keys[join_idx] = fkeys;
-	ext->join_flt_nkeys[join_idx] = fn;
+	ext->joins[join_idx].filter_keys = fkeys;
+	ext->joins[join_idx].filter_nkeys = fn;
 	*keys_out = keys;
 	*nkeys_out = u;
 	return 1;
@@ -396,29 +379,18 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
 	int			n_sets = 0;
 	int			expr_at;
-	bool		done_out[SCOPE_DIM_JOINS_MAX][SCOPE_DIM_GROUPS_MAX];
-	Datum		done_val[SCOPE_DIM_JOINS_MAX][SCOPE_DIM_GROUPS_MAX];
-	bool		done_null[SCOPE_DIM_JOINS_MAX][SCOPE_DIM_GROUPS_MAX];
-	int			next_flt[SCOPE_DIM_JOINS_MAX] = {0};
 
-	if (ext == NULL || !retry_active)
+	if (!retry_active)
 	{
-		const SiftScopeMonthWindow *saved_w = ext != NULL ? ext->w_cur : NULL;
-
-		memset(dx, 0, sizeof(*dx));
+		dx->joins = palloc0_array(SiftScopeJoinKeys, sp->ndim_joins);
+		dx->filters = palloc0_array(SiftScopeFilterExec, sp->ndim_filters);
 		if (ext != NULL)
 		{
-			memset(ext, 0, sizeof(*ext));
-			ext->w_cur = saved_w;
+			ext->joins = palloc0_array(SiftScopeJoinExt, sp->ndim_joins);
+			ext->groups = palloc0_array(SiftScopeDimGroupExec, sp->ngroup_dims);
+			ext->use_ext = true;
 		}
 	}
-	else
-	{
-		memset(dx->join_keys, 0, sizeof(dx->join_keys));
-		memset(dx->njoin_keys, 0, sizeof(dx->njoin_keys));
-	}
-	if (ext != NULL)
-		ext->use_ext = true;
 	for (int k = 0; k < sp->ndim_joins; k++)
 	{
 		int			rc;
@@ -426,7 +398,7 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 		if (1 + k >= list_length(css->custom_ps))
 			return 0;
 		rc = prepare_one_dim_join((PlanState *) list_nth(css->custom_ps, 1 + k), sp,
-								  &dx->join_keys[k], &dx->njoin_keys[k], ext, k, retry_active);
+								  &dx->joins[k].keys, &dx->joins[k].nkeys, ext, k, retry_active);
 		if (rc <= 0)
 			return rc;
 	}
@@ -434,16 +406,15 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 	{
 		for (int s = 0; s < sp->ngroup_dims; s++)
 		{
-			TypeCacheEntry *tc = lookup_type_cache(sp->group_dim_types[s],
+			TypeCacheEntry *tc = lookup_type_cache(sp->dim_groups[s].type,
 												   TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
 
 			if (!OidIsValid(tc->eq_opr_finfo.fn_oid) || !OidIsValid(tc->hash_proc_finfo.fn_oid))
 				return 0;
-			ext->out_types[s] = sp->group_dim_types[s];
-			ext->out_colls[s] = sp->group_dim_colls[s];
-			get_typlenbyval(sp->group_dim_types[s], &ext->out_typlens[s], &ext->out_typbyvals[s]);
-			ext->out_eq[s] = &tc->eq_opr_finfo;
-			ext->out_hash[s] = &tc->hash_proc_finfo;
+			ext->groups[s].coll = sp->dim_groups[s].coll;
+			get_typlenbyval(sp->dim_groups[s].type, &ext->groups[s].typlen, &ext->groups[s].typbyval);
+			ext->groups[s].eq = &tc->eq_opr_finfo;
+			ext->groups[s].hash = &tc->hash_proc_finfo;
 		}
 	}
 	for (int f = 0; f < sp->ndim_filters; f++)
@@ -457,45 +428,30 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 			const char *s = strVal(list_nth(sp->dim_strs, flt->str_idx));
 			const int64 code = sift_scope_dict_find(&sc->meta, s, (uint32) strlen(s));
 
-			dx->str_code[f] = code >= 0 ? code : -1;
-			dx->str_missing[f] = code < 0;
+			dx->filters[f].str_code = code >= 0 ? code : -1;
+			dx->filters[f].str_missing = code < 0;
 		}
 	}
 	sift_f2_scope_dim_sets_prepare(css, sp, sc, dx);
 	if (ext != NULL)
 	{
 		expr_at = sp->key_given + sp->nlo + sp->nhi + n_sets;
-		memset(done_out, 0, sizeof(done_out));
 		for (int s = 0; s < sp->ngroup_dims; s++)
 		{
-			const int	jk = sp->group_dim_joins[s];
-			const int	attr_idx = sp->group_dim_attrs[s] - 2;
+			const int	jk = sp->dim_groups[s].join;
+			SiftScopeDimGroupExec *group = &ext->groups[s];
+			Expr	   *ne;
+			Datum		val;
 
-			if (jk < 0 || !sp->dim_join_left[jk] || attr_idx < 0 || attr_idx >= SCOPE_DIM_GROUPS_MAX)
+			if (jk < 0 || !sp->dim_joins[jk].left)
 				continue;
-			if (!done_out[jk][attr_idx])
-			{
-				Expr	   *ne = expr_at < list_length(exprs) ? (Expr *) list_nth(exprs, expr_at++) : NULL;
-
-				done_out[jk][attr_idx] = true;
-				if (ne != NULL)
-				{
-					bool		nn = false;
-					Datum		nv = ExecEvalExprSwitchContext(ExecInitExpr(ne, &css->ss.ps),
-																 css->ss.ps.ps_ExprContext, &nn);
-
-					done_null[jk][attr_idx] = nn;
-					done_val[jk][attr_idx] = nn ? (Datum) 0 : datumCopy(nv, ext->out_typbyvals[s], ext->out_typlens[s]);
-				}
-				else
-					done_null[jk][attr_idx] = true;
-			}
-			ext->null_nulls[s] = done_null[jk][attr_idx];
-			ext->null_vals[s] = done_val[jk][attr_idx];
+			ne = list_nth(exprs, expr_at++);
+			val = ExecEvalExprSwitchContext(ExecInitExpr(ne, &css->ss.ps), css->ss.ps.ps_ExprContext, &group->null_isnull);
+			group->null_val = group->null_isnull ? (Datum) 0 : datumCopy(val, group->typbyval, group->typlen);
 		}
 		for (int k = 0; k < sp->ndim_joins; k++)
-			if (sp->dim_join_left[k] && ext->njoin_flt[k] > 0)
-				ext->join_flt_null[k] = palloc0(ext->njoin_flt[k] * sizeof(bool));
+			if (sp->dim_joins[k].left && sp->dim_joins[k].nfilters > 0)
+				ext->joins[k].filter_nulls = palloc0_array(bool, sp->dim_joins[k].nfilters);
 		ext->fclause_code = palloc0(Max(sp->naggs, 1) * sizeof(int64));
 		ext->fclause_missing = palloc0(Max(sp->naggs, 1) * sizeof(bool));
 		for (int j = 0; j < sp->naggs; j++)
@@ -517,32 +473,25 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 
 				ext->fclause_code[j] = pg_strtoint64(s);
 			}
-			else if (tag == SCOPE_FCLAUSE_DIM_JOIN_FLT)
+		}
+		foreach_ptr(List, ref, sp->join_filter_refs)
+		{
+			const int	jk = linitial_int(ref);
+			const int	slot = lsecond_int(ref);
+			bool	   *nulls = ext->joins[jk].filter_nulls;
+
+			if (nulls != NULL)
 			{
-				const int	jk = SCOPE_FCLAUSE_DIM_NEG(fc);
-				const int	slot = SCOPE_FCLAUSE_DIM_IDX(fc);
+				Expr	   *fe = list_nth(exprs, expr_at++);
+				bool		fn;
+				Datum		fd = ExecEvalExprSwitchContext(ExecInitExpr(fe, &css->ss.ps), css->ss.ps.ps_ExprContext, &fn);
 
-				if (sp->dim_join_left[jk] && slot == next_flt[jk])
-				{
-					Expr	   *fe = expr_at < list_length(exprs) ? (Expr *) list_nth(exprs, expr_at++) : NULL;
-
-					if (fe != NULL)
-					{
-						bool		fn = false;
-						Datum		fd = ExecEvalExprSwitchContext(ExecInitExpr(fe, &css->ss.ps),
-																	 css->ss.ps.ps_ExprContext, &fn);
-
-						ext->join_flt_null[jk][slot] = (!fn && DatumGetBool(fd));
-					}
-					next_flt[jk]++;
-				}
+				nulls[slot] = !fn && DatumGetBool(fd);
 			}
 		}
 		if (!derived_dims_prepare(css, sp, ext))
 			return 0;
 	}
-	dx->prepared = true;
-	dx->ok = true;
 	return 1;
 }
 
@@ -562,29 +511,13 @@ sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2S
 static bool
 collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int ncubes, int k, SiftScopeDimExt *ext)
 {
-	int			dim = sp->dim_join_dim[k];
+	const int	dim = sp->dim_joins[k].dim;
 	int64	   *fks;
 	int			nfks = 0,
 				u = 0;
 
-	for (int f = 0; f < sp->ndim_filters && dim < 0; f++)
-		if (sp->dim_filters[f].op == SDFLT_JOIN_KEYS && sp->dim_filters[f].ival == k)
-			dim = sp->dim_filters[f].dim;
-	for (int s = 0; s < sp->ngroup_dims && dim < 0; s++)
-		if (sp->group_dim_joins[s] == k)
-			dim = sp->group_dims[s];
-	for (int j = 0; j < sp->naggs && dim < 0; j++)
-		if ((sp->agg[j].fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) == SCOPE_FCLAUSE_DIM_JOIN_FLT &&
-			SCOPE_FCLAUSE_DIM_NEG(sp->agg[j].fclause) == k)
-			dim = SCOPE_FCLAUSE_DIM_DIM(sp->agg[j].fclause);
-	if (dim < 0)
-	{
-		if (sp->dim_join_check_dup[k])
-			return false;
-		ext->active_fks[k] = NULL;
-		ext->n_active_fks[k] = 0;
+	if ((sp->dim_mask & (UINT32_C(1) << dim)) == 0)
 		return true;
-	}
 	fks = palloc(SIFT_SCOPE_DIM_EXT_MAX_KEYS * sizeof(int64));
 	for (int ci = 0; ci < ncubes; ci++)
 	{
@@ -637,8 +570,8 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 	for (int i = 0; i < nfks; i++)
 		if (u == 0 || fks[u - 1] != fks[i])
 			fks[u++] = fks[i];
-	ext->active_fks[k] = fks;
-	ext->n_active_fks[k] = u;
+	ext->joins[k].active_fks = fks;
+	ext->joins[k].n_active_fks = u;
 	return true;
 }
 

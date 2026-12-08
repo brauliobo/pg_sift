@@ -336,8 +336,8 @@ sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 	path->total_cost += cpu_tuple_cost * rows;
 	for (int k = 0; !p->spec.topk && k < p->ndim_rels; k++)
 	{
-		path->startup_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
-		path->total_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
+		path->startup_cost += p->dim_rels[k].rel->cheapest_total_path->total_cost;
+		path->total_cost += p->dim_rels[k].rel->cheapest_total_path->total_cost;
 	}
 	if (p->key_path != NULL)
 	{
@@ -377,7 +377,7 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 			continue;
 		}
 		for (int i = 0; i < p->spec.ngroup_key_dims; i++)
-			if (equal(expr, p->dim_group_exprs[i]))
+			if (equal(expr, p->spec.dim_groups[i].expr))
 			{
 				/* Rollup cells hold at most SIFT_SCOPE_ROLLUP_TUPLES (4096) groups. */
 				dim = Min(dim * sift_agg_card_group_estimate(p->root, p->fact, p->index, list_make1(expr), p->fact->rows), 4096.0);

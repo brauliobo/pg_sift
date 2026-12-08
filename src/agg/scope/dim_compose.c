@@ -32,7 +32,7 @@
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "col/api/rel.h"
-#include "core/limits.h"
+#include "core/host.h"
 
 #define SIFT_SCOPE_DIM_JOIN_PLAN_ROWS 1024.0
 
@@ -82,8 +82,11 @@ sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeL
 bool
 sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt)
 {
-	if (p->spec.ndim_filters >= sift_limit(scope_dim_filters, SCOPE_DIM_FILTERS_MAX))
-		return false;
+	if (p->spec.ndim_filters == p->cap_filters)
+	{
+		p->cap_filters = p->cap_filters == 0 ? 4 : p->cap_filters * 2;
+		SIFT_REGROW(p->spec.dim_filters, (Size) p->cap_filters * sizeof(ScopeDimFilter));
+	}
 	p->spec.dim_filters[p->spec.ndim_filters++] = flt;
 	p->spec.dim_mask |= UINT32_C(1) << flt.dim;
 	return true;
@@ -481,6 +484,17 @@ sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g)
 	return sift_agg_scope_dim_out_slot(p, g) >= 0;
 }
 
+int
+sift_agg_scope_add_dim_group(ScopePlan *p)
+{
+	if (p->spec.ngroup_dims == p->cap_groups)
+	{
+		p->cap_groups = p->cap_groups == 0 ? 4 : p->cap_groups * 2;
+		SIFT_REGROW(p->spec.dim_groups, (Size) p->cap_groups * sizeof(ScopeDimGroup));
+	}
+	return p->spec.ngroup_dims++;
+}
+
 bool
 sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 {
@@ -490,9 +504,9 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	bool		derived = false;
 
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
-		if (p->spec.group_dim_joins[i] < 0 && equal(p->dim_group_exprs[i], g))
+		if (p->spec.dim_groups[i].join < 0 && equal(p->spec.dim_groups[i].expr, g))
 			return true;
-	if (p->spec.ngroup_dims >= SCOPE_DIM_GROUPS_MAX || !sift_agg_scope_expr_hashable_det(g))
+	if (!sift_agg_scope_expr_hashable_det(g))
 		return false;
 	d = sift_agg_scope_scalar_dim(p, g, &kind);
 	if (d < 0)
@@ -501,15 +515,15 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 			return false;
 		derived = true;
 	}
-	slot = p->spec.ngroup_dims++;
+	slot = sift_agg_scope_add_dim_group(p);
 	p->spec.ngroup_key_dims++;
-	p->spec.group_dims[slot] = d;
-	p->spec.group_dim_types[slot] = exprType(g);
-	p->spec.group_dim_colls[slot] = exprCollation(g);
-	p->spec.group_dim_joins[slot] = derived ? -2 : -1;
-	p->spec.group_dim_attrs[slot] = 0;
+	p->spec.dim_groups[slot].dim = d;
+	p->spec.dim_groups[slot].type = exprType(g);
+	p->spec.dim_groups[slot].coll = exprCollation(g);
+	p->spec.dim_groups[slot].join = derived ? -2 : -1;
+	p->spec.dim_groups[slot].attr = 0;
 	p->spec.dim_mask |= UINT32_C(1) << d;
-	p->dim_group_exprs[slot] = (Expr *) g;
+	p->spec.dim_groups[slot].expr = (Expr *) g;
 	if (slot == 0)
 	{
 		p->spec.group_dim = d;
@@ -674,29 +688,24 @@ sift_agg_scope_compile_dim_joins(ScopePlan *p)
 {
 	p->spec.ndim_joins = 0;
 	p->dim_flt_null_exprs = NIL;
-	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
-	{
-		p->spec.dim_join_dim[k] = -1;
-		p->dim_filter_exprs[k] = NIL;
-	}
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
+		Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_rels[k].fk_att};
 		const int	col = sift_agg_scope_index_col(p, &fv);
 		const int	d = col > 0 ? find_layout_dim(p, col, 0, SIFT_SLDIM_INT) : -1;
 
 		if (d < 0)
 			return false;
-		p->spec.dim_join_dim[k] = d;
-		p->spec.dim_join_left[k] = p->dim_join_left[k];
-		p->spec.dim_join_check_dup[k] = p->dim_join_check_dup[k];
-		p->spec.dim_join_nout[k] = list_length(p->dim_out_exprs[k]);
-		if (!p->dim_join_left[k])
+		p->spec.dim_joins[k].dim = d;
+		p->spec.dim_joins[k].left = p->dim_rels[k].left;
+		p->spec.dim_joins[k].check_dup = p->dim_rels[k].check_dup;
+		p->spec.dim_joins[k].nout = list_length(p->spec.dim_joins[k].out_exprs);
+		if (!p->dim_rels[k].left)
 		{
 			if (!sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_JOIN_KEYS,.ival = k}))
 				return false;
 		}
-		else if (p->dim_join_check_dup[k])
+		else if (p->dim_rels[k].check_dup)
 			p->spec.dim_mask |= UINT32_C(1) << d;
 	}
 	p->spec.ndim_joins = p->ndim_rels;
@@ -710,15 +719,15 @@ sift_agg_scope_dim_join_paths(ScopePlan *p)
 
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		RelOptInfo *dr = p->dim_rels[k];
-		Var		   *v = makeVar(dr->relid, p->dim_pk_att[k], p->dim_pk_type[k], -1, InvalidOid, 0);
+		RelOptInfo *dr = p->dim_rels[k].rel;
+		Var		   *v = makeVar(dr->relid, p->dim_rels[k].pk_att, p->dim_rels[k].pk_type, -1, InvalidOid, 0);
 		PathTarget *pt = create_empty_pathtarget();
 		Path	   *proj;
 
 		add_column_to_pathtarget(pt, (Expr *) v, 0);
-		foreach_ptr(Expr, oe, p->dim_out_exprs[k])
+		foreach_ptr(Expr, oe, p->spec.dim_joins[k].out_exprs)
 			add_column_to_pathtarget(pt, (Expr *) sift_agg_scope_strip_nullingrels((Node *) oe), 0);
-		foreach_ptr(Expr, fe, p->dim_filter_exprs[k])
+		foreach_ptr(Expr, fe, p->spec.dim_joins[k].filter_exprs)
 			add_column_to_pathtarget(pt, (Expr *) sift_agg_scope_strip_nullingrels((Node *) fe), 0);
 		set_pathtarget_cost_width(p->root, pt);
 		proj = (Path *) create_projection_path(p->root, dr, dr->cheapest_total_path, pt);
@@ -775,13 +784,13 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 			return false;
 	}
 	for (int s = 0; s < p->spec.ngroup_dims; s++)
-		if (p->spec.group_dim_joins[s] == -2)
+		if (p->spec.dim_groups[s].join == -2)
 		{
-			Expr	   *re = sift_agg_scope_derived_dim_rewrite(p, p->dim_group_exprs[s]);
+			Expr	   *re = sift_agg_scope_derived_dim_rewrite(p, p->spec.dim_groups[s].expr);
 
 			if (re == NULL)
 				return false;
-			p->spec.group_dim_attrs[s] = (int16) list_length(p->spec.dim_strs);
+			p->spec.dim_groups[s].attr = list_length(p->spec.dim_strs);
 			p->spec.dim_strs = lappend(p->spec.dim_strs, re);
 		}
 	return true;
@@ -830,11 +839,15 @@ sift_agg_scope_dim_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make2_int((int) (uint32) (f->ival & UINT32_MAX), (int) (uint32) ((uint64) f->ival >> 32)));
 	}
 	for (int i = 0; i < s->ngroup_dims; i++)
-		ints = list_concat(ints, list_make5_int(s->group_dims[i], (int) s->group_dim_types[i], (int) s->group_dim_colls[i],
-												s->group_dim_joins[i], s->group_dim_attrs[i]));
+		ints = list_concat(ints, list_make5_int(s->dim_groups[i].dim, (int) s->dim_groups[i].type, (int) s->dim_groups[i].coll,
+												s->dim_groups[i].join, s->dim_groups[i].attr));
 	for (int k = 0; k < s->ndim_joins; k++)
-		ints = list_concat(ints, list_make4_int(s->dim_join_dim[k], s->dim_join_nout[k], s->dim_join_left[k] ? 1 : 0, s->dim_join_check_dup[k] ? 1 : 0));
-	return list_make2(ints, s->dim_strs);
+	{
+		const ScopeDimJoin *j = &s->dim_joins[k];
+
+		ints = list_concat(ints, list_make5_int(j->dim, j->nout, j->nfilters, j->left, j->check_dup));
+	}
+	return list_make3(ints, s->dim_strs, s->join_filter_refs);
 }
 
 void
@@ -845,14 +858,12 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 
 	s->group_dim = -1;
 	s->use_rollup = -1;
-	s->ngroup_dims = 0;
-	s->ngroup_key_dims = 0;
-	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
-		s->dim_join_dim[k] = -1;
 	if (packed == NIL)
 		return;
 	ints = linitial(packed);
 	s->dim_strs = lsecond(packed);
+	s->join_filter_refs = lthird(packed);
+	SIFT_INVARIANT(list_length(ints) >= at, "corrupt packed scope dimensions");
 	s->group_dim = list_nth_int(ints, 0);
 	s->group_dim_type = (Oid) list_nth_int(ints, 1);
 	s->use_rollup = list_nth_int(ints, 2);
@@ -862,6 +873,15 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 	s->has_dim_usage = list_nth_int(ints, 6) != 0;
 	s->ngroup_dims = list_nth_int(ints, 7);
 	s->ngroup_key_dims = list_nth_int(ints, 8);
+	SIFT_INVARIANT(s->ndim_filters >= 0 && s->ndim_joins >= 0 && s->ngroup_dims >= 0 &&
+				   at + (int64) s->ndim_filters * 6 + (int64) s->ngroup_dims * 5 + (int64) s->ndim_joins * 5 == list_length(ints),
+				   "corrupt packed scope dimensions");
+	if (s->ndim_filters > 0)
+		s->dim_filters = palloc_array(ScopeDimFilter, s->ndim_filters);
+	if (s->ngroup_dims > 0)
+		s->dim_groups = palloc_array(ScopeDimGroup, s->ngroup_dims);
+	if (s->ndim_joins > 0)
+		s->dim_joins = palloc_array(ScopeDimJoin, s->ndim_joins);
 	for (int i = 0; i < s->ndim_filters; i++, at += 6)
 	{
 		const uint32 lo = (uint32) list_nth_int(ints, at + 4);
@@ -876,20 +896,13 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 		};
 	}
 	for (int i = 0; i < s->ngroup_dims; i++, at += 5)
-	{
-		s->group_dims[i] = list_nth_int(ints, at);
-		s->group_dim_types[i] = (Oid) list_nth_int(ints, at + 1);
-		s->group_dim_colls[i] = (Oid) list_nth_int(ints, at + 2);
-		s->group_dim_joins[i] = (int8) list_nth_int(ints, at + 3);
-		s->group_dim_attrs[i] = (int16) list_nth_int(ints, at + 4);
-	}
-	for (int k = 0; k < s->ndim_joins; k++, at += 4)
-	{
-		s->dim_join_dim[k] = list_nth_int(ints, at);
-		s->dim_join_nout[k] = list_nth_int(ints, at + 1);
-		s->dim_join_left[k] = list_nth_int(ints, at + 2) != 0;
-		s->dim_join_check_dup[k] = list_nth_int(ints, at + 3) != 0;
-	}
+		s->dim_groups[i] = (ScopeDimGroup) {
+			.dim = list_nth_int(ints, at),.type = (Oid) list_nth_int(ints, at + 1),.coll = (Oid) list_nth_int(ints, at + 2),
+			.join = list_nth_int(ints, at + 3),.attr = list_nth_int(ints, at + 4)};
+	for (int k = 0; k < s->ndim_joins; k++, at += 5)
+		s->dim_joins[k] = (ScopeDimJoin) {
+			.dim = list_nth_int(ints, at),.nout = list_nth_int(ints, at + 1),.nfilters = list_nth_int(ints, at + 2),
+			.left = list_nth_int(ints, at + 3) != 0,.check_dup = list_nth_int(ints, at + 4) != 0};
 }
 
 bool
@@ -922,13 +935,12 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 {
 	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
 	int			nrels = bms_num_members(rels);
-	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
+	int		   *rtis;
 	int			nr = 0, r = -1;
 
-	const int	max_joins = (int) sift_limit(scope_dim_joins, SCOPE_DIM_JOINS_MAX);
-
-	if (list_length(root->join_info_list) > 1 + max_joins || nrels < 3 || nrels > 2 + max_joins)
+	if (nrels < 3 || list_length(root->join_info_list) >= nrels)
 		return false;
+	rtis = palloc_array(int, nrels);
 	while ((r = bms_next_member(rels, r)) >= 0)
 		rtis[nr++] = r;
 	for (int fi = 0; fi < nr; fi++)
@@ -946,6 +958,7 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 			if (pi == fi || p.pairs == NULL || p.pairs->joininfo != NIL ||
 				!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) || p.outer)
 				continue;
+			p.dim_rels = palloc_array(ScopeDimRel, nr - 2);
 			for (int di = 0; di < nr && dims_ok; di++)
 			{
 				RelOptInfo *dr;
@@ -963,12 +976,7 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 				{
 					int			k = p.ndim_rels++;
 
-					p.dim_rels[k] = dr;
-					p.dim_pk_att[k] = pk_att;
-					p.dim_fk_att[k] = fk_att;
-					p.dim_pk_type[k] = pk_type;
-					p.dim_join_left[k] = is_left;
-					p.dim_join_check_dup[k] = check_dup;
+					p.dim_rels[k] = (ScopeDimRel) {.rel = dr,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.left = is_left,.check_dup = check_dup};
 					dim_relids = bms_add_member(dim_relids, dr->relid);
 				}
 			}

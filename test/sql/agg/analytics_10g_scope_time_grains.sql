@@ -372,7 +372,7 @@ SELECT * FROM pg_temp.check_10g('N3b_overlapping_case_splits_fallback', 't_facts
 	ORDER BY 1, 2
 $$, false);
 
-SELECT * FROM pg_temp.check_10g('N3c_over_periods_max_fallback', 't_facts_10g_sift', $$
+SELECT * FROM pg_temp.check_10g('N3c_many_periods_from_summary', 't_facts_10g_sift', $$
 	WITH periods(period, rng) AS (
 		VALUES ('y25', daterange('2025-01-01', '2025-01-20', '[]'))
 	)
@@ -403,7 +403,7 @@ SELECT * FROM pg_temp.check_10g('N3c_over_periods_max_fallback', 't_facts_10g_si
 	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
 	GROUP BY 1, 2
 	ORDER BY 1, 2
-$$, false);
+$$, true);
 
 SELECT * FROM pg_temp.check_10g('N3d_unreachable_overflow_arm_summary', 't_facts_10g_sift', $$
 	WITH periods AS (

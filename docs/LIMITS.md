@@ -51,9 +51,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
 | DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 | LIMIT + OFFSET of an ordered row Top-N that a parallel plan runs on compute threads | `1,024 rows` | the scan runs serially (the rows are the same) | — | `agg/par/rows.h` `SIFT_PAR_ROWS_K_MAX` |
-| date periods in one scope summary period-bucketed scan | `16 periods` | normal plan (the rows are the same) | — | `agg/scope/scope.h` `SCOPE_PERIODS_MAX` |
-| dimension filters pushed into one scope summary scan | `4 filters` | normal plan (the rows are the same) | — | `agg/scope/scope.h` `SCOPE_DIM_FILTERS_MAX` |
-| small-dimension joins composed into one scope summary scan | `2 joins` | normal plan (the rows are the same) | — | `agg/scope/scope.h` `SCOPE_DIM_JOINS_MAX` |
 | regular expression pattern length assumed safe against compilation failure | `4,096 (4 KiB) bytes` | treated as potentially raising; normal plan when required | — | `agg/call_raises.c` `PATTERN_MAX` |
 
 ## Column index (`src/col`)

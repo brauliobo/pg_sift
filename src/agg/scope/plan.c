@@ -219,15 +219,15 @@ compile_walk(Node *n, ScopePlan *p)
 		return false;
 	}
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
-		if (equal(n, p->dim_group_exprs[i]))
+		if (equal(n, p->spec.dim_groups[i].expr))
 		{
-			add_col(p, (Expr *) n, SCOPE_COL_DIM_N(i));
+			add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_DIM, i));
 			return false;
 		}
 	foreach_ptr(Expr, ke, p->key_rel_group_exprs)
 		if (equal(n, ke))
 		{
-			add_col(p, (Expr *) n, SCOPE_COL_KEY_REL_GROUP(foreach_current_index(ke)));
+			add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_KEY_REL_GROUP, foreach_current_index(ke)));
 			return false;
 		}
 	if (sift_agg_scope_period_col(p, n) != 0)
@@ -241,7 +241,7 @@ compile_walk(Node *n, ScopePlan *p)
 
 		if (ms >= 0)
 		{
-			add_col(p, (Expr *) n, SCOPE_COL_MAP_KEY(ms));
+			add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_MAP_KEY, ms));
 			return false;
 		}
 	}
@@ -350,16 +350,16 @@ compile_groups(ScopePlan *p)
 			int			slot = p->spec.ngroup_dims - 1;
 
 			for (int i = 0; i < p->spec.ngroup_dims; i++)
-				if (equal(g, p->dim_group_exprs[i]))
+				if (equal(g, p->spec.dim_groups[i].expr))
 					slot = i;
-			add_col(p, (Expr *) g, SCOPE_COL_DIM_N(slot));
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_DIM, slot));
 		}
 		else if (kr_idx >= 0)
-			add_col(p, (Expr *) g, SCOPE_COL_KEY_REL_GROUP(kr_idx));
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_KEY_REL_GROUP, kr_idx));
 		else if (sift_agg_scope_period_col(p, g) != 0)
 			add_col(p, (Expr *) g, sift_agg_scope_period_col(p, g));
 		else if (p->spec.map_each && sift_agg_scope_map_each_group(p, g))
-			add_col(p, (Expr *) g, SCOPE_COL_MAP_KEY(p->spec.nmap_groups - 1));
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_MAP_KEY, p->spec.nmap_groups - 1));
 		else if (sift_agg_scope_runtime_stable_expr(g))
 			continue;
 		else
@@ -367,12 +367,13 @@ compile_groups(ScopePlan *p)
 		grouped = true;
 	}
 	p->spec.nkey_rel_groups = p->spec.nkey_rel_key_groups = list_length(p->key_rel_group_exprs);
+	if (p->spec.nkey_rel_groups > 0)
+		p->spec.key_rel_groups = palloc_array(ScopeKeyGroup, p->spec.nkey_rel_groups);
 	foreach_ptr(Expr, ke, p->key_rel_group_exprs)
 	{
 		const int	idx = foreach_current_index(ke);
 
-		p->spec.key_rel_group_types[idx] = exprType((Node *) ke);
-		p->spec.key_rel_group_colls[idx] = exprCollation((Node *) ke);
+		p->spec.key_rel_groups[idx] = (ScopeKeyGroup) {.type = exprType((Node *) ke),.coll = exprCollation((Node *) ke)};
 	}
 	p->spec.grouped_const = !grouped && p->root->parse->groupClause != NIL;
 	return true;
@@ -483,11 +484,10 @@ static void
 reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
-	p->cap_aggs = p->cap_cols = 0;
+	p->cap_aggs = p->cap_cols = p->cap_groups = p->cap_filters = 0;
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL; p->period_shift_var = NULL;
-	memset(p->dim_group_exprs, 0, sizeof(p->dim_group_exprs));
-	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
-		p->spec.dim_join_dim[k] = -1, p->dim_out_exprs[k] = NIL;
+	if (p->ndim_rels > 0)
+		p->spec.dim_joins = palloc0_array(ScopeDimJoin, p->ndim_rels);
 	p->dim_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
 	p->f8_aggs = NULL;
 	p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = p->period_shift_neg = false;
@@ -606,7 +606,7 @@ topk_limit_param(Node *limit)
 }
 
 static bool
-topk_shape_ok(PlannerInfo *root, RelOptInfo *input_rel)
+topk_shape_ok(PlannerInfo *root, int nrels)
 {
 	const Query *q = root->parse;
 	const bool	plain = !q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && !q->hasWindowFuncs && !q->hasDistinctOn && q->distinctClause == NIL && !q->hasTargetSRFs;
@@ -614,10 +614,9 @@ topk_shape_ok(PlannerInfo *root, RelOptInfo *input_rel)
 		root->limit_tuples >= 1 && root->limit_tuples <= SCOPE_TOPK_MAX;
 	const bool	parameter = topk_limit_param(q->limitCount) && q->limitOffset == NULL;
 	const bool	limited = (fixed || parameter) && q->limitOption == LIMIT_OPTION_COUNT && (list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
-	const int	nrels = bms_num_members(base_relids(root, input_rel));
 
 	return sift_enable_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL &&
-		list_length(root->join_info_list) <= 1 + SCOPE_DIM_JOINS_MAX && nrels >= 2 && nrels <= 2 + SCOPE_DIM_JOINS_MAX;
+		nrels >= 2 && list_length(root->join_info_list) < nrels;
 }
 
 /* ORDER BY leaf DESC of a leaf of the index that can be a ring, and whether the ring (NULLS LAST) serves the way the statement puts the NULLs */
@@ -680,7 +679,7 @@ topk_output(ScopePlan *p, const PathTarget *target)
 	const Oid	relid = RelationGetRelid(p->irel);
 	const Oid	fact_oid = planner_rt_fetch(p->fact->relid, p->root)->relid;
 	bool		fetch = false;
-	bool		dim_needed[SCOPE_DIM_JOINS_MAX] = {0};
+	bool	   *dim_needed = palloc0_array(bool, p->ndim_rels);
 
 	p->scan_spec = (SiftAggSpec) {.relid = relid,.is_table = p->index == NULL};
 	p->scan_spec.key = palloc(Max(list_length(target->exprs), 1) * sizeof(SiftAggCol));
@@ -711,23 +710,24 @@ topk_output(ScopePlan *p, const PathTarget *target)
 		sift_agg_tlist_add(&p->fact_tlist, copyObject(e), NULL, false);
 	}
 	p->spec.ntopk_dims = p->ndim_rels;
+	p->spec.topk_dims = palloc0_array(ScopeTopkDim, p->ndim_rels);
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
-		p->spec.topk_dim_left[k] = p->dim_join_left[k];
-		p->spec.topk_dim_pk_index[k] = dim_needed[k] ? p->dim_pk_index[k] : InvalidOid;
+		p->spec.topk_dims[k].left = p->dim_rels[k].left;
+		p->spec.topk_dims[k].pk_index = dim_needed[k] ? p->dim_rels[k].pk_index : InvalidOid;
 		if (dim_needed[k])
 		{
-			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
-			const Oid	ftype = get_atttype(fact_oid, p->dim_fk_att[k]);
+			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_rels[k].fk_att};
+			const Oid	ftype = get_atttype(fact_oid, p->dim_rels[k].fk_att);
 			const int	fcol = sift_agg_scope_index_col(p, &fv);
 
-			p->spec.topk_dim_fk_att[k] = p->dim_fk_att[k];
-			p->spec.topk_dim_fk_type[k] = ftype;
+			p->spec.topk_dims[k].fk_att = p->dim_rels[k].fk_att;
+			p->spec.topk_dims[k].fk_type = ftype;
 			if (fcol > 0 && p->ops->leaf_holds(relid, false, fcol, sift_agg_class(ftype)))
-				p->spec.topk_dim_fk_col[k] = fcol;
+				p->spec.topk_dims[k].fk_col = fcol;
 			else
 			{
-				p->spec.topk_dim_fk_col[k] = 0;
+				p->spec.topk_dims[k].fk_col = 0;
 				fetch = true;
 			}
 		}
@@ -807,12 +807,13 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 	PathTarget *target = root->upper_targets[UPPERREL_ORDERED];
 	const char *why = NULL;
 	Relids		brels;
-	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
+	int		   *rtis;
 	int			nr = 0, r = -1;
 
-	if (!sift_agg_scope || !topk_shape_ok(root, input_rel) || target == NULL)
-		return;
 	brels = base_relids(root, input_rel);
+	if (!sift_agg_scope || target == NULL || !topk_shape_ok(root, bms_num_members(brels)))
+		return;
+	rtis = palloc_array(int, bms_num_members(brels));
 	while ((r = bms_next_member(brels, r)) >= 0)
 		rtis[nr++] = r;
 	for (int fi = 0; fi < nr; fi++)
@@ -992,8 +993,8 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 			root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
 	}
 	for (int k = 0; k < spec->ntopk_dims; k++)
-		if (OidIsValid(spec->topk_dim_pk_index[k]))
-			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dim_pk_index[k]),
-												   IndexGetRelation(spec->topk_dim_pk_index[k], false));
+		if (OidIsValid(spec->topk_dims[k].pk_index))
+			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dims[k].pk_index),
+												   IndexGetRelation(spec->topk_dims[k].pk_index, false));
 	return &cs->scan.plan;
 }

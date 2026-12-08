@@ -19,6 +19,13 @@ extern bool sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, cons
 /* The value of a cell as a datum of typid */
 extern Datum sift_f2_scope_cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c);
 
+typedef struct SiftScopeFetchDim
+{
+	int			leaf_pos;
+	Datum	   *vals;
+	bool	   *nulls;
+} SiftScopeFetchDim;
+
 /* The rows of a ring whose columns no leaf holds: the index that keeps the summary, the spec, the columns of the tuples (out, tlist) and the leaves of the cells, whose last are the unique key, the
  * ring leaf and the tie leaf (topn_fetch.c) */
 typedef struct SiftScopeFetch
@@ -30,9 +37,7 @@ typedef struct SiftScopeFetch
 	int			nleaves;
 	const List *tlist;
 	Snapshot	snap;
-	int			fk_leaf_pos[SCOPE_DIM_JOINS_MAX];
-	Datum	   *fk_vals[SCOPE_DIM_JOINS_MAX];
-	bool	   *fk_nulls[SCOPE_DIM_JOINS_MAX];
+	SiftScopeFetchDim *dims;
 } SiftScopeFetch;
 
 /* Each of the n rows fetched by its unique key, the one the ring names when its order values are the cells': its columns of the heap into vals and nulls; false: *why */
@@ -71,39 +76,51 @@ sift_f2_scope_sorted_has_i64(const int64 *a, int n, int64 key)
 	return false;
 }
 
+typedef struct SiftScopeJoinExt
+{
+	int64	   *active_fks;
+	int			n_active_fks;
+	int			n_out;
+	uint32		pk_mask;
+	int64	   *pk_keys;
+	uint8	   *pk_used;
+	Datum	   *pk_vals;
+	bool	   *pk_nulls;
+	int64	  **filter_keys;
+	int		   *filter_nkeys;
+	bool	   *filter_nulls;
+} SiftScopeJoinExt;
+
+typedef struct SiftScopeDimGroupExec
+{
+	Oid			coll;
+	int16		typlen;
+	bool		typbyval;
+	FmgrInfo   *eq;
+	FmgrInfo   *hash;
+	Datum		null_val;
+	bool		null_isnull;
+} SiftScopeDimGroupExec;
+
+typedef struct SiftScopeDerivedDim
+{
+	ExprState  *state;
+	TupleTableSlot *slot;
+	ExprContext *ectx;
+	Oid			in_type;
+} SiftScopeDerivedDim;
+
 typedef struct SiftScopeDimExt
 {
 	bool		use_ext;
-	bool		active_filter;
-	int64	   *active_fks[SCOPE_DIM_JOINS_MAX];
-	int			n_active_fks[SCOPE_DIM_JOINS_MAX];
-	int			n_out[SCOPE_DIM_JOINS_MAX];
-	Oid			out_types[SCOPE_DIM_GROUPS_MAX];
-	Oid			out_colls[SCOPE_DIM_GROUPS_MAX];
-	int16		out_typlens[SCOPE_DIM_GROUPS_MAX];
-	bool		out_typbyvals[SCOPE_DIM_GROUPS_MAX];
-	FmgrInfo   *out_eq[SCOPE_DIM_GROUPS_MAX];
-	FmgrInfo   *out_hash[SCOPE_DIM_GROUPS_MAX];
-	Datum		null_vals[SCOPE_DIM_GROUPS_MAX];
-	bool		null_nulls[SCOPE_DIM_GROUPS_MAX];
-	uint32		pk_mask[SCOPE_DIM_JOINS_MAX];
-	int64	   *pk_keys[SCOPE_DIM_JOINS_MAX];
-	uint8	   *pk_used[SCOPE_DIM_JOINS_MAX];
-	Datum	   *pk_vals[SCOPE_DIM_JOINS_MAX];
-	bool	   *pk_nulls[SCOPE_DIM_JOINS_MAX];
-	int64	   *fclause_code;			/* per-agg resolved dict code or int64 value for SCOPE_FCLAUSE_DIM_* */
-	bool	   *fclause_missing;		/* per-agg dict string not found in canonical dict */
-	int			njoin_flt[SCOPE_DIM_JOINS_MAX];
-	int64	  **join_flt_keys[SCOPE_DIM_JOINS_MAX];
-	int		   *join_flt_nkeys[SCOPE_DIM_JOINS_MAX];
-	bool	   *join_flt_null[SCOPE_DIM_JOINS_MAX];
+	SiftScopeJoinExt *joins;
+	SiftScopeDimGroupExec *groups;
+	SiftScopeDerivedDim *derived;
+	int64	   *fclause_code;
+	bool	   *fclause_missing;
 	Datum	   *cur_kr_vals;
 	bool	   *cur_kr_nulls;
 	const SiftScopeMonthWindow *w_cur;
-	ExprState  *derived_state[SCOPE_DIM_GROUPS_MAX];
-	TupleTableSlot *derived_slot[SCOPE_DIM_GROUPS_MAX];
-	ExprContext *derived_ectx[SCOPE_DIM_GROUPS_MAX];
-	Oid			derived_in_type[SCOPE_DIM_GROUPS_MAX];
 } SiftScopeDimExt;
 
 extern bool sift_f2_scope_ext_cell_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,

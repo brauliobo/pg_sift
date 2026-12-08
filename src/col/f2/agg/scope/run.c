@@ -225,9 +225,11 @@ dim_push_row(void *arg, Datum *v, bool *n)
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
-		if (sp->nperiods > 0 && sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+		const int	label_idx = scope_col_idx(sp->col[i], SCOPE_COL_PERIOD);
+
+		if (label_idx >= 0)
 		{
-			const Const *l = list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]);
+			const Const *l = list_nth(list_nth(sp->period_labels, st->period), label_idx);
 
 			n[i] = l->constisnull;
 			v[i] = l->constvalue;
@@ -273,9 +275,9 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
-		const Const *label = sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX ?
-			list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]) : NULL;
-		const int	kridx = scope_col_key_rel_idx(sp->col[i]);
+		const int	label_idx = scope_col_idx(sp->col[i], SCOPE_COL_PERIOD);
+		const Const *label = label_idx >= 0 ? list_nth(list_nth(sp->period_labels, st->period), label_idx) : NULL;
+		const int	kridx = scope_col_idx(sp->col[i], SCOPE_COL_KEY_REL_GROUP);
 		uint64		dval = 0;
 		bool		is_dist = false;
 
@@ -833,6 +835,7 @@ static void
 scope_run(ScopeState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->rcx);
+	MemoryContext period_cx = st->spec->nperiods > 0 ? sift_mem_allocset_create(st->rcx, "sift agg scope period") : st->rcx;
 	SiftScopeMonthWindow w;
 
 	if (!st->mt_init)
@@ -846,6 +849,7 @@ scope_run(ScopeState *st, EState *estate)
 	st->from_summary = months_exact(st);
 	if (!st->from_summary)
 		st->fallback = "the months of the summary are those of UTC, not of the session time zone";
+	MemoryContextSwitchTo(period_cx);
 	for (st->period = 0; st->from_summary && st->period < Max(st->spec->nperiods, 1); st->period++)
 	{
 		const int	lo = st->period * st->spec->nlo, hi = st->period * st->spec->nhi;
@@ -859,11 +863,15 @@ scope_run(ScopeState *st, EState *estate)
 		}
 		else
 			st->from_summary = read_sources(st, estate, &w);
+		if (period_cx != st->rcx)
+			MemoryContextReset(period_cx);
 	}
 	if (!st->from_summary && st->fallback == NULL)
 		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
 	(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
+	if (period_cx != st->rcx)
+		MemoryContextDelete(period_cx);
 }
 
 static TupleTableSlot *

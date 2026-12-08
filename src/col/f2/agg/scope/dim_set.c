@@ -84,7 +84,7 @@ sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const 
 
 	for (int f = 0; f < sp->ndim_filters; f++)
 		if (sp->dim_filters[f].op == SDFLT_IN_SET)
-			prepare_set(ExecInitExpr(list_nth(exprs, base + (int) sp->dim_filters[f].ival), &css->ss.ps), css->ss.ps.ps_ExprContext, sc, &dx->sets[f]);
+			prepare_set(ExecInitExpr(list_nth(exprs, base + (int) sp->dim_filters[f].ival), &css->ss.ps), css->ss.ps.ps_ExprContext, sc, &dx->filters[f].set);
 }
 
 static bool

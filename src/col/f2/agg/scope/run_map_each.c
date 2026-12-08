@@ -42,8 +42,8 @@ typedef struct MapAggAcc
 typedef struct MapDimBucket
 {
 	int			grp_idx;
-	Datum		out_vals[SCOPE_DIM_GROUPS_MAX];
-	bool		out_nulls[SCOPE_DIM_GROUPS_MAX];
+	Datum	   *out_vals;
+	bool	   *out_nulls;
 	bool		has_rows;
 	MapAggAcc  *aggs;
 } MapDimBucket;
@@ -466,8 +466,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 		for (int i = 0; i < sp->ncols; i++)
 		{
 			const int	ci = sp->col[i];
-			const int	mkidx = scope_col_map_key_idx(ci);
-			const int	kridx = scope_col_key_rel_idx(ci);
+			const int	mkidx = scope_col_idx(ci, SCOPE_COL_MAP_KEY);
+			const int	kridx = scope_col_idx(ci, SCOPE_COL_KEY_REL_GROUP);
 
 			if (mkidx >= 0)
 				fill_map_key_col(sp, grp_rep[g], mkidx, &v[i], &n[i]);
@@ -476,7 +476,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 				n[i] = kr_nulls[kridx];
 				v[i] = kr_vals[kridx];
 			}
-			else if (ci <= SCOPE_COL_PERIOD && ci > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+			else if (scope_col_idx(ci, SCOPE_COL_PERIOD) >= 0)
 				n[i] = false;
 			else if (ci >= 0)
 			{
@@ -540,9 +540,9 @@ map_dim_bucket_hash(const ScopeSpec *sp, const SiftScopeDimExt *ext, int grp_idx
 
 	for (int i = 0; i < sp->ngroup_key_dims; i++)
 	{
-		const Oid	coll = OidIsValid(ext->out_colls[i]) ? ext->out_colls[i] : DEFAULT_COLLATION_OID;
+		const Oid	coll = OidIsValid(ext->groups[i].coll) ? ext->groups[i].coll : DEFAULT_COLLATION_OID;
 		const uint32 h = nulls[i] ? UINT32_C(0x9e3779b9) :
-			DatumGetUInt32(FunctionCall1Coll(ext->out_hash[i], coll, vals[i]));
+			DatumGetUInt32(FunctionCall1Coll(ext->groups[i].hash, coll, vals[i]));
 
 		hash ^= sift_fmix64((uint64) h + (uint64) (i + 1) * UINT64_C(0x9e3779b97f4a7c15));
 	}
@@ -564,10 +564,10 @@ find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucke
 
 		for (int i = 0; same && i < sp->ngroup_key_dims; i++)
 		{
-			const Oid	coll = OidIsValid(ext->out_colls[i]) ? ext->out_colls[i] : DEFAULT_COLLATION_OID;
+			const Oid	coll = OidIsValid(ext->groups[i].coll) ? ext->groups[i].coll : DEFAULT_COLLATION_OID;
 
 			if (b->out_nulls[i] != nulls[i] ||
-				(!nulls[i] && !DatumGetBool(FunctionCall2Coll(ext->out_eq[i], coll, b->out_vals[i], vals[i]))))
+				(!nulls[i] && !DatumGetBool(FunctionCall2Coll(ext->groups[i].eq, coll, b->out_vals[i], vals[i]))))
 				same = false;
 		}
 		if (same)
@@ -580,6 +580,8 @@ find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucke
 		MapDimBucket *b = &buckets[*nb];
 
 		b->grp_idx = grp_idx;
+		b->out_vals = palloc_array(Datum, sp->ngroup_dims);
+		b->out_nulls = palloc_array(bool, sp->ngroup_dims);
 		for (int i = 0; i < sp->ngroup_dims; i++)
 			b->out_vals[i] = vals[i], b->out_nulls[i] = nulls[i];
 		b->has_rows = false;
@@ -681,6 +683,8 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 	SiftScopeSpan span;
 	MemoryContext scratch;
 	MemoryContext old;
+	Datum	   *rvals = palloc_array(Datum, sp->ngroup_dims);
+	bool	   *rnulls = palloc_array(bool, sp->ngroup_dims);
 
 	if (!can_ent_month_dist(sp, sc, ext->w_cur, grain, bucket, cube, &mo_lo, &mo_hi, &ids, &nent))
 		return !(*inexact = true);
@@ -721,8 +725,8 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 			const int64 *ekeys = (const int64 *) rec;
 			const uint64 ecnt = *(const uint64 *) (rec + (Size) enk * sizeof(int64));
 			const SiftScopeGroupM *egm = (const SiftScopeGroupM *) (rec + (Size) (enk + 1) * sizeof(int64));
-			Datum		rvals[SCOPE_DIM_GROUPS_MAX];
-			bool		rnulls[SCOPE_DIM_GROUPS_MAX];
+
+
 
 			if (ecnt == 0 || !sift_f2_scope_ext_cell_matches(sp, sc, dx, ekeys, dim_slot, inexact) ||
 				!sift_f2_scope_resolve_dim_out(sp, sc, ext, ekeys, dim_slot, rvals, rnulls, inexact))
@@ -834,7 +838,7 @@ map_dim_setup(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftScopeCu
 		if (dim_slot[sp->dim_filters[f].dim] < 0)
 			return false;
 	for (int i = 0; i < sp->ngroup_dims; i++)
-		if (dim_slot[sp->group_dims[i]] < 0)
+		if (dim_slot[sp->dim_groups[i].dim] < 0)
 			return false;
 	for (int j = 0; j < sp->naggs; j++)
 	{
@@ -870,6 +874,8 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 	Size		rsz,
 				max_buckets;
 	bool		has_dist = false;
+	Datum	   *rvals = palloc_array(Datum, sp->ngroup_dims);
+	bool	   *rnulls = palloc_array(bool, sp->ngroup_dims);
 
 	if (sp->nmap_active == 0 || cube->row_count == 0)
 	{
@@ -898,8 +904,8 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		const SiftScopeGroupExt *ge = cube->shape.minmax ?
 			(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
 		const SiftScopeGroupBins *gb = cube->shape.dim_bins ? sift_rec_bins(&cube->shape, (char *) rec, nk) : NULL;
-		Datum		rvals[SCOPE_DIM_GROUPS_MAX];
-		bool		rnulls[SCOPE_DIM_GROUPS_MAX];
+
+
 
 		CHECK_FOR_INTERRUPTS();
 		if (cnt == 0 || !sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
@@ -942,7 +948,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		v = palloc0(Max(sp->ncols, 1) * sizeof(Datum)), n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 		for (int i = 0; i < sp->ncols; i++)
 		{
-			const int	c = sp->col[i], mkidx = scope_col_map_key_idx(c), didx = scope_col_dim_idx(c), kridx = scope_col_key_rel_idx(c);
+			const int	c = sp->col[i], mkidx = scope_col_idx(c, SCOPE_COL_MAP_KEY), didx = scope_col_idx(c, SCOPE_COL_DIM), kridx = scope_col_idx(c, SCOPE_COL_KEY_REL_GROUP);
 
 			if (mkidx >= 0)
 				fill_map_key_col(sp, grp_rep[b->grp_idx], mkidx, &v[i], &n[i]);
@@ -954,7 +960,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 				n[i] = b->out_nulls[didx], v[i] = b->out_vals[didx];
 			else if (kridx >= 0 && ext != NULL && ext->cur_kr_vals != NULL)
 				n[i] = ext->cur_kr_nulls[kridx], v[i] = ext->cur_kr_vals[kridx];
-			else if (c <= SCOPE_COL_PERIOD && c > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+			else if (scope_col_idx(c, SCOPE_COL_PERIOD) >= 0)
 				n[i] = false;
 			else
 			{

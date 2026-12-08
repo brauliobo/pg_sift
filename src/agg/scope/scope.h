@@ -7,6 +7,7 @@
 
 #include "postgres.h"
 
+#include "datatype/timestamp.h"
 #include "nodes/execnodes.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
@@ -17,59 +18,39 @@
 #include "col/scope/scope.h"
 #include "core/store/ops.h"
 
-/* The columns of the tuple the node leaves, in the order of its scan tlist: the scope key, the calendar month of the time leaf, a scope dim, or the aggregate of that number */
+/* Nonnegative columns name aggregates. Negative columns select the other scan outputs. */
 #define SCOPE_COL_KEY		(-1)
 #define SCOPE_COL_MONTH		(-2)
-#define SCOPE_COL_DIM		(-3)
-#define SCOPE_COL_KEYS		(-4)	/* count(DISTINCT key): the keys of the tuple that hold a row */
-#define SCOPE_COL_HEAP		(-5)	/* topk: a column of the facts the row fetched by its unique key holds */
-#define SCOPE_COL_MEMBER	(-6)	/* GROUP BY member_col */
-#define SCOPE_COL_PERIOD	(-8)	/* the label j of the period of the tuple is SCOPE_COL_PERIOD - j */
-#define SCOPE_DIM_GROUPS_MAX 6
-#define SCOPE_COL_DIM_N(i)	((i) == 0 ? SCOPE_COL_DIM : (-16 - (i)))
-#define SCOPE_COL_KEY_REL_GROUP(i) (-32 - (i))
-#define SCOPE_COL_TOPK_DIM(i) (-48 - (i))
-#define SCOPE_COL_MAP_KEY(i) (-64 - (i))
-#define SCOPE_PERIOD_LABELS_MAX 3
-#define SCOPE_PERIODS_MAX	16
+#define SCOPE_COL_KEYS		(-3)
+#define SCOPE_COL_HEAP		(-4)
+#define SCOPE_COL_MEMBER	(-5)
+
+typedef enum ScopeColKind
+{
+	SCOPE_COL_DIM,
+	SCOPE_COL_KEY_REL_GROUP,
+	SCOPE_COL_TOPK_DIM,
+	SCOPE_COL_MAP_KEY,
+	SCOPE_COL_PERIOD,
+	SCOPE_COL_KIND_COUNT
+} ScopeColKind;
 
 static inline int
-scope_col_dim_idx(int c)
+scope_col_slot(ScopeColKind kind, int idx)
 {
-	if (c == SCOPE_COL_DIM)
-		return 0;
-	if (c <= -16 && c > -16 - SCOPE_DIM_GROUPS_MAX)
-		return -16 - c;
-	return -1;
+	Assert(idx >= 0 && idx <= (PG_INT32_MAX - 6 - kind) / SCOPE_COL_KIND_COUNT);
+	return -6 - (int) kind - idx * SCOPE_COL_KIND_COUNT;
 }
 
 static inline int
-scope_col_key_rel_idx(int c)
+scope_col_idx(int col, ScopeColKind kind)
 {
-	if (c <= -32 && c > -32 - SCOPE_DIM_GROUPS_MAX)
-		return -32 - c;
-	return -1;
-}
+	const int64	slot = -6 - (int64) col;
 
-static inline int
-scope_col_topk_dim_idx(int c)
-{
-	if (c <= -48 && c > -48 - SIFT_AGG_MAX_KEYS)
-		return -48 - c;
-	return -1;
-}
-
-static inline int
-scope_col_map_key_idx(int c)
-{
-	if (c <= -64 && c > -64 - SCOPE_DIM_GROUPS_MAX)
-		return -64 - c;
-	return -1;
+	return slot >= 0 && slot % SCOPE_COL_KIND_COUNT == kind ? (int) (slot / SCOPE_COL_KIND_COUNT) : -1;
 }
 
 #define SCOPE_TOPK_MAX	1000
-#define SCOPE_DIM_FILTERS_MAX 4
-#define SCOPE_DIM_JOINS_MAX	2
 #define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
 
@@ -94,6 +75,43 @@ typedef struct ScopeDimFilter
 	int			str_idx;
 } ScopeDimFilter;
 
+typedef struct ScopeDimGroup
+{
+	Expr	   *expr;
+	int			dim;
+	Oid			type;
+	Oid			coll;
+	int			join;
+	int			attr;
+} ScopeDimGroup;
+
+typedef struct ScopeDimJoin
+{
+	int			dim;
+	int			nout;
+	int			nfilters;
+	bool		left;
+	bool		check_dup;
+	List	   *out_exprs;
+	List	   *filter_exprs;
+} ScopeDimJoin;
+
+typedef struct ScopeKeyGroup
+{
+	Oid			type;
+	Oid			coll;
+} ScopeKeyGroup;
+
+typedef struct ScopeTopkDim
+{
+	bool		left;
+	Oid			pk_index;
+	int			fk_col;
+	AttrNumber	fk_att;
+	Oid			fk_type;
+	List	   *quals;
+} ScopeTopkDim;
+
 typedef struct ScopeSpec
 {
 	Oid			relid;			/* the sift_col index, or the sift_table when is_table */
@@ -115,9 +133,7 @@ typedef struct ScopeSpec
 	int32		shift_days;
 	int64		shift_time;
 	bool		has_period_shift;
-	int32		period_shift_months[SCOPE_PERIODS_MAX];
-	int32		period_shift_days[SCOPE_PERIODS_MAX];
-	int64		period_shift_time[SCOPE_PERIODS_MAX];
+	Interval   *period_shift;
 	Oid			month_type;		/* date, timestamptz or timestamp */
 	bool		ranged;			/* a window [lo, hi) of the time leaf is the only other condition on the facts */
 	int			nlo;
@@ -143,33 +159,21 @@ typedef struct ScopeSpec
 	Oid			group_dim_type;
 	int			ngroup_dims;
 	int			ngroup_key_dims;
-	int			group_dims[SCOPE_DIM_GROUPS_MAX];
-	Oid			group_dim_types[SCOPE_DIM_GROUPS_MAX];
-	Oid			group_dim_colls[SCOPE_DIM_GROUPS_MAX];
-	int8		group_dim_joins[SCOPE_DIM_GROUPS_MAX];
-	int16		group_dim_attrs[SCOPE_DIM_GROUPS_MAX];
+	ScopeDimGroup *dim_groups;
 	int			use_rollup;		/* -1: single dim, else 0..SIFT_SCOPE_LAYOUT_ROLLUPS-1 */
 	int			ndim_filters;
-	ScopeDimFilter dim_filters[SCOPE_DIM_FILTERS_MAX];
+	ScopeDimFilter *dim_filters;
 	int			ndim_joins;
-	int			dim_join_dim[SCOPE_DIM_JOINS_MAX];
-	int			dim_join_nout[SCOPE_DIM_JOINS_MAX];
-	bool		dim_join_left[SCOPE_DIM_JOINS_MAX];
-	bool		dim_join_check_dup[SCOPE_DIM_JOINS_MAX];
+	ScopeDimJoin *dim_joins;
+	List	   *join_filter_refs;
 	uint32		dim_mask;
 	bool		has_dim_usage;
 	List	   *dim_strs;		/* List of String* for SDFLT_EQ_STR */
 	int			nkey_rel_groups;
 	int			nkey_rel_key_groups;
-	Oid			key_rel_group_types[SCOPE_DIM_GROUPS_MAX];
-	Oid			key_rel_group_colls[SCOPE_DIM_GROUPS_MAX];
+	ScopeKeyGroup *key_rel_groups;
 	int			ntopk_dims;
-	bool		topk_dim_left[SCOPE_DIM_JOINS_MAX];
-	Oid			topk_dim_pk_index[SCOPE_DIM_JOINS_MAX];
-	int			topk_dim_fk_col[SCOPE_DIM_JOINS_MAX];
-	AttrNumber	topk_dim_fk_att[SCOPE_DIM_JOINS_MAX];
-	Oid			topk_dim_fk_type[SCOPE_DIM_JOINS_MAX];
-	List	   *topk_dim_quals[SCOPE_DIM_JOINS_MAX];
+	ScopeTopkDim *topk_dims;
 	List	   *topk_dim_exprs;
 	int			nperiods;		/* the windows are nperiods slices of nlo + nhi bounds, one read each (0: one window) */
 	int			nlabels;
@@ -207,6 +211,17 @@ extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member
 								void *arg);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
+typedef struct ScopeDimRel
+{
+	RelOptInfo *rel;
+	AttrNumber	pk_att;
+	AttrNumber	fk_att;
+	Oid			pk_type;
+	Oid			pk_index;
+	bool		left;
+	bool		check_dup;
+} ScopeDimRel;
+
 typedef struct ScopePlan
 {
 	const SiftScopeOps *scope;	/* the scopes of the format the planner asks for */
@@ -236,6 +251,8 @@ typedef struct ScopePlan
 	SiftAggSpec	scan_top;		/* scan_spec by the attributes of the partitioned table, which the partitions that read alike share */
 	List	   *fact_tlist;
 	int			cap_aggs;
+	int			cap_groups;
+	int			cap_filters;
 	int			cap_cols;
 	Bitmapset  *f8_aggs;		/* the aggregates (by position) whose measure leaf holds floats: partitions that differ do not merge their cubes */
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
@@ -246,19 +263,10 @@ typedef struct ScopePlan
 	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
 	Index		folded;			/* the right side of a semi join the pairs make redundant (sift_agg_scope_folded_semi), 0: none */
 	Expr	   *dim_group_expr;
-	Expr	   *dim_group_exprs[SCOPE_DIM_GROUPS_MAX];
-	List	   *dim_out_exprs[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_null_exprs;
 	List	   *dim_flt_null_exprs;
 	int			ndim_rels;
-	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];
-	AttrNumber	dim_pk_att[SCOPE_DIM_JOINS_MAX];
-	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
-	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
-	Oid			dim_pk_index[SCOPE_DIM_JOINS_MAX];
-	bool		dim_join_left[SCOPE_DIM_JOINS_MAX];
-	bool		dim_join_check_dup[SCOPE_DIM_JOINS_MAX];
-	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
+	ScopeDimRel *dim_rels;
 	List	   *dim_set_exprs;	/* the arrays of SDFLT_IN_SET, in the plan's exprs after the window bounds */
 	List	   *key_rel_group_exprs;
 	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
@@ -368,6 +376,7 @@ extern bool sift_agg_scope_compile_arr_filter(ScopePlan *p, const Node *filter, 
 extern bool sift_agg_scope_is_dim_col(const ScopePlan *p, int col);
 extern bool sift_agg_scope_finalize_dims(ScopePlan *p);
 extern List *sift_agg_scope_dim_pack(const ScopeSpec *s);
+extern int sift_agg_scope_add_dim_group(ScopePlan *p);
 extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */

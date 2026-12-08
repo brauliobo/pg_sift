@@ -464,12 +464,6 @@
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
 	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "table/f2/lock/lock.c", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
-	X(scope_periods, "SCOPE_PERIODS_MAX", "agg/scope/scope.h", SCOPE_PERIODS_MAX, "periods", \
-	  "date periods in one scope summary period-bucketed scan", "normal plan (the rows are the same)", "-", 1) \
-	X(scope_dim_filters, "SCOPE_DIM_FILTERS_MAX", "agg/scope/scope.h", SCOPE_DIM_FILTERS_MAX, "filters", \
-	  "dimension filters pushed into one scope summary scan", "normal plan (the rows are the same)", "-", 1) \
-	X(scope_dim_joins, "SCOPE_DIM_JOINS_MAX", "agg/scope/scope.h", SCOPE_DIM_JOINS_MAX, "joins", \
-	  "small-dimension joins composed into one scope summary scan", "normal plan (the rows are the same)", "-", 1) \
 	X(agg_pattern_bytes, "PATTERN_MAX", "agg/call_raises.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
