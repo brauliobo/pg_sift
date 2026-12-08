@@ -116,12 +116,30 @@ check "the standby computes the groups of the elements from the element cubes as
 # few such pages (under 2%) it bypasses the index cleanup of its own accord: index_cleanup on makes it remove them. A snapshot of the primary older than the churn (a session that
 # has not closed, a maintenance worker) keeps the dead tuples and the newest pages out of it as well: the VACUUM repeats until it is past it, and the log names the holder
 held=
-holders() { sql primary "SELECT string_agg(backend_type || ' xmin ' || backend_xmin || ' since ' || coalesce(xact_start::text, '-'), '; ') FROM pg_stat_activity WHERE backend_xmin IS NOT NULL AND pid <> pg_backend_pid()"; }
+ACTIVITY="SELECT format('%s pid %s xmin %s since %s', backend_type, pid, backend_xmin, xact_start) AS holder
+	FROM pg_stat_activity WHERE backend_xmin IS NOT NULL AND pid <> pg_backend_pid()"
+holders() {
+	sql primary "SELECT coalesce(string_agg(holder, '; ' ORDER BY holder), 'none') FROM (
+		$ACTIVITY
+		UNION ALL
+		SELECT format('slot %s xmin %s catalog_xmin %s', slot_name, xmin, catalog_xmin)
+		FROM pg_replication_slots WHERE xmin IS NOT NULL OR catalog_xmin IS NOT NULL
+		UNION ALL
+		SELECT format('prepared transaction %s xid %s since %s', gid, transaction, prepared) FROM pg_prepared_xacts
+	) AS holders"
+}
 vacuumed() {
 	vac=$(sql primary "SET client_min_messages = info" "VACUUM (disable_page_skipping, index_cleanup on, verbose) orders" 2>&1)
 	[[ $(sql primary "SELECT relallvisible = relpages FROM pg_class WHERE oid = 'orders'::regclass") == t ]] || { held=${held:-$(holders)}; return 1; }
 }
-wait_for vacuumed 120 || bail "the VACUUM of the primary leaves pages that are not all-visible; held by: $held; $(grep -E 'tuples:|index scan|visibility map' <<<"$vac" | tr '\n' ' ')"
+feedback_past || bail "standby feedback did not advance past the churn; primary holders: $(holders)"
+if ! wait_for vacuumed 120; then
+	last=$(holders)
+	standby_holders=$(sql standby "SELECT coalesce(string_agg(holder, '; ' ORDER BY holder), 'none') FROM ($ACTIVITY) AS holders")
+	visibility=$(sql primary "SELECT relallvisible || '/' || relpages FROM pg_class WHERE oid = 'orders'::regclass")
+	bail "the VACUUM of the primary leaves pages that are not all-visible; held: $held; last: $last; standby: $standby_holders;" \
+		"relallvisible/relpages: $visibility; $(grep -E 'pages:|tuples:|removable cutoff:|frozen:|index scan|visibility map' <<<"$vac" | tr '\n' ' ')"
+fi
 [[ -z $held ]] || diag "the first VACUUM left pages that are not all-visible; held by: $held"
 sql primary "SELECT sift.col_merge('o_col', true)" >/dev/null
 catchup primary standby
