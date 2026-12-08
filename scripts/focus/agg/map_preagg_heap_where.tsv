@@ -1,0 +1,1 @@
+agg/map_preagg_heap_where	src/agg/unnest/cells.c:spec_ok src/agg/unnest/cells_two.c:two_inner_ok src/agg/unnest/plan.c:sift_agg_unnest_where src/col/f2/agg/map_preagg.c:sift_agg_map_preagg_begin src/col/f2/agg/two_preagg.c:sift_agg_unnest_two_level src/col/f2/agg/two_scope/plan.c:sift_agg_two_scope_level

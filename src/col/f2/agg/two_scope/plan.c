@@ -720,7 +720,7 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 		inner_spec->marker != NULL || inner_spec->ext->nstreams != 0 || inner_spec->ext->quals_first ||
 		inner_spec->ext->ntests != 0 || inner_spec->ext->nrcol != 0 || inner_spec->ext->jexpr != NIL ||
 		inner_spec->ext->kexpr != NIL || inner_spec->ext->resid != NIL || inner_spec->ext->late_probe != NIL ||
-		inner_spec->ext->late_where != NIL || inner_spec->ext->test_quals != NIL ||
+		inner_spec->ext->elem.group_leaf < 0 || inner_spec->ext->late_where != NIL || inner_spec->ext->test_quals != NIL ||
 		inner_spec->ext->first_quals != NIL ||
 		inner_spec->ext->series.lo != 0 || inner_spec->ext->late_joined ||
 		inner_spec->ext->elem.left || inner_spec->ext->elem.semi ||

@@ -382,7 +382,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 		inner->text_queries != NIL || inner->jsonqual != NIL || (!allow_vqual && inner->vqual != NIL) || inner->genref != NIL ||
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest ||
+	if (x == NULL || !x->unnest || x->elem.group_leaf < 0 ||
 		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, unused_left_dim, ext, &lookup_dims, &dead_left_dim, &mapped_rcol)) ||
 		(!allow_ext && (x->nrcol != 0 || x->jexpr != NIL)) ||
 		(x->jexpr == NIL && x->nrcol != 0 && dead_left_dim < 0) || (x->kexpr != NIL && dead_left_dim < 0) || x->ntests != 0 ||

@@ -873,7 +873,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 
 	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
 	*used_fallback = false;
-	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
+	if (inner_spec->ext->elem.group_leaf < 0 || !sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
 	for (int i = 0; i < outer_spec->nkeys; i++)
 		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]) &&

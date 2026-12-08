@@ -85,7 +85,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	uint64		dims;
 	uint32		common_mask = ~UINT32_C(0);
 
-	if (u->x->elem.image != 0 || u->pipe->sink != NULL || u->pipe->rows != NULL ||
+	if (u->x->elem.group_leaf < 0 || u->x->elem.image != 0 || u->pipe->sink != NULL || u->pipe->rows != NULL ||
 		!sift_agg_elem_cells_ok_f2(spec, eev, &dims, true, true) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
 		(u->x->where != NIL && !u->where_preds))
 		return NULL;

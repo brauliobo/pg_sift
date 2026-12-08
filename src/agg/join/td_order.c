@@ -381,7 +381,7 @@ preserved_exists_order(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, Si
 
 	if (paths == NIL || sh->dim[1].on != NIL || root->parent_root != NULL || root->parse->limitCount != NULL || root->tuple_fraction > 0.0)
 		return false;
-	if (upper->partial_pathlist == NIL && root->parse->sortClause == NIL && root->parse->distinctClause == NIL && !root->parse->hasWindowFuncs)
+	if (upper != NULL && upper->partial_pathlist == NIL && root->parse->sortClause == NIL && root->parse->distinctClause == NIL && !root->parse->hasWindowFuncs)
 		foreach_ptr(Path, path, upper->pathlist)
 			if (!sift_agg_join_has_custom_path(path) && (cheapest == NULL || compare_path_costs(path, cheapest, TOTAL_COST) < 0))
 				cheapest = path;

@@ -596,7 +596,7 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_o
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->tid_range || spec->indexqual != NIL ||
 		(spec->naggs == 0 && (!allow_month || spec->nkeys == 0)))
 		return false;
-	if (x == NULL || !x->unnest || x->ntests != 0 || x->resid != NIL || x->elem.left || x->elem.semi ||
+	if (x == NULL || !x->unnest || x->elem.group_leaf < 0 || x->ntests != 0 || x->resid != NIL || x->elem.left || x->elem.semi ||
 		sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	if (allow_month)

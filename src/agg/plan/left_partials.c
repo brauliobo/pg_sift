@@ -166,6 +166,7 @@ deep_var(const Var *v, Deep *d)
 	const RangeTblEntry *rte = rt_fetch(v->varno, linitial_node(Query, outer)->rtable);
 	List	   *saved = d->levels;
 	Query	   *body = NULL;
+	const TargetEntry *te;
 	Node	   *e;
 
 	if (rte->rtekind == RTE_SUBQUERY && pullable_sub(rte->subquery))
@@ -177,10 +178,11 @@ deep_var(const Var *v, Deep *d)
 	}
 	if (rte->rtekind != RTE_JOIN && body == NULL)
 		return NULL;
-	d->unsafe |= v->varattno <= 0;
+	te = body != NULL && v->varattno > 0 ? get_tle_by_resno(body->targetList, v->varattno) : NULL;
+	d->unsafe |= v->varattno <= 0 || (body != NULL && te == NULL);
 	if (d->unsafe)
 		return (Node *) v;
-	e = body != NULL ? (Node *) get_tle_by_resno(body->targetList, v->varattno)->expr : list_nth(rte->joinaliasvars, v->varattno - 1);
+	e = body != NULL ? (Node *) te->expr : list_nth(rte->joinaliasvars, v->varattno - 1);
 	d->levels = body != NULL ? lcons(body, outer) : outer;
 	e = deep_mutator(e, d);
 	d->levels = saved;
@@ -452,7 +454,7 @@ values_list(const RangeTblEntry *l)
 {
 	const Query *s = l->subquery;
 
-	return l->rtekind == RTE_SUBQUERY && !l->lateral && list_length(s->rtable) == 1 && linitial_node(RangeTblEntry, s->rtable)->rtekind == RTE_VALUES &&
+	return l->rtekind == RTE_SUBQUERY && !l->lateral && s != NULL && list_length(s->rtable) == 1 && linitial_node(RangeTblEntry, s->rtable)->rtekind == RTE_VALUES &&
 		!s->hasSubLinks && s->cteList == NIL && !contain_volatile_functions((Node *) s);
 }
 
