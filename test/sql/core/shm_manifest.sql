@@ -104,8 +104,8 @@ SELECT pg_backend_pid() AS old_pid \gset
 SELECT gone(:old_pid) AS previous_session_gone;
 SELECT sift._test_shm_manifest_stat('epochs_active') AS after_exit;
 
--- the stripe of a partition is the same every time and one of 1024; the page lock of a partition is at the top of the block numbers
-SELECT sift._test_part_lock_stripe(7, 5) = sift._test_part_lock_stripe(7, 5) AS stable, sift._test_part_lock_stripe(7, 5) BETWEEN 0 AND 1023 AS in_range,
+-- the stripe of a partition is the same every time and one of 4096; the page lock of a partition is at the top of the block numbers
+SELECT sift._test_part_lock_stripe(7, 5) = sift._test_part_lock_stripe(7, 5) AS stable, sift._test_part_lock_stripe(7, 5) BETWEEN 0 AND 4095 AS in_range,
   count(DISTINCT sift._test_part_lock_stripe(7, p)) > 100 AS spread FROM generate_series(0, 1023) AS p;
 SELECT sift._test_part_lock_blkno(0) AS first, sift._test_part_lock_blkno(4095) AS last, sift._test_part_lock_blkno(4096) AS wraps;
 
@@ -123,7 +123,7 @@ SELECT sift._test_part_lock_try(7, 5, true) AS first_free_while_held, sift._test
 SELECT sift._test_part_unlock_pair(7, 6, 5);
 SELECT sift._test_part_lock_try(7, 5, true) AS first_free, sift._test_part_lock_try(7, 6, true) AS second_free;
 SELECT sift._test_part_unlock(7, 5), sift._test_part_unlock(7, 6);
-SELECT min(p) AS same_stripe FROM generate_series(1, 4000) AS p WHERE sift._test_part_lock_stripe(7, p) = sift._test_part_lock_stripe(7, 0) \gset
+SELECT min(p) AS same_stripe FROM generate_series(1, 20000) AS p WHERE sift._test_part_lock_stripe(7, p) = sift._test_part_lock_stripe(7, 0) \gset
 SELECT sift._test_part_lock_pair(7, 0, :same_stripe);
 SELECT sift._test_part_lock_try(7, 0, true) AS free_while_held;
 SELECT sift._test_part_unlock_pair(7, 0, :same_stripe);

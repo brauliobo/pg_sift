@@ -487,18 +487,19 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 {
 	BlkVec		dead = {0};
 	BlockNumber root;
-	int			level;
+	int			level,
+				first_batch,
+				nrel = 0;
 	uint64		new_version = t->meta.manifest_version + 1;
 	SiftExtent *rel_ext;
-	int			nrel = 0;
 	FullTransactionId safexid;
 	uint64 volatile safexid_u64;
 	Buffer volatile buf0 = InvalidBuffer;
 	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
-	int			first_batch;
-	bool volatile matched = true, held = false;
+	bool volatile matched = true,
+				held = false;
 	uint32		holdoff;
 
 	if (ch->leaves != NULL)
@@ -600,33 +601,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			m->manifest_version = new_version;
 			m->partdir_root_blk = root;
 			m->partdir_level = level;
-			m->npartitions += ch->d_partitions;
 			sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
-			m->total_rows += ch->d_rows;
-			m->total_dead += ch->d_dead;
-			m->total_bytes += ch->d_bytes;
-			if (ch->set_scopes)
-			{
-				m->scope_dir_blk = ch->scope_dir_blk;
-				m->nscopes = ch->nscopes;
-				m->scope_dir_gen = ch->scope_dir_gen;
-			}
-			if (ch->set_projs)
-			{
-				m->proj_dir_blk = ch->proj_dir_blk;
-				m->nprojs = ch->nprojs;
-				m->proj_dir_gen = ch->proj_dir_gen;
-				if (ch->nprojs > 0)
-					m->common.ro_compat_flags |= SIFT_ROCOMPAT_PROJECTIONS;
-				else
-					m->common.ro_compat_flags &= ~SIFT_ROCOMPAT_PROJECTIONS;
-			}
-			if (ch->set_cd_dir)
-				m->common.compat_flags |= SIFT_COMPAT_COL_DELTA_DIR;
-			if (ch->set_tier)
-				sift_mf_apply_tier(m, ch);
-			m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
-			sift_mf_stamp_key(m, ch);
+			sift_mf_stamp_change(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);
 			committed = *m;
 			sift_fsm_release_in(rel, x, rel_ext, first_batch, sx);
@@ -671,30 +647,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	}
 	*version = new_version;
 	return true;
-}
-
-void
-sift_mf_free_created(Relation rel, BlkVec *created)
-{
-	SiftExtent *e;
-
-	if (created->n == 0)
-		return;
-	e = palloc_extended((Size) created->n * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
-	for (int i = 0; i < created->n; i++)
-		e[i] = (SiftExtent) {created->v[i], 1};
-	sift_fsm_release(rel, e, created->n, InvalidFullTransactionId);
-	pfree(e);
-	created->n = 0;
-}
-
-void
-sift_mf_free_created_quiet(Relation rel, BlkVec *created)
-{
-	if (created->n == 0)
-		return;
-	sift_fsm_release_blocks_quiet(rel, created->v, created->n);
-	created->n = 0;
 }
 
 /* The pages that lock the partitions (one or two), in the order of their blocks and once each: backends that lock two partitions at once (a split, a merge) take them in one order, whatever the ids of the partitions */
@@ -821,18 +773,55 @@ typedef struct EditedParts
 	SiftColDeltaAnchor anchor;
 	uint64	   *expire;
 	int			nexpire;
+	BlkVec		old_blks;
+	uint16		prev_depth;
+	bool		fast_add;
+	SiftPartDesc *merged_updates;
 } EditedParts;
 
 static void
 edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, const SiftManifestEdit *e, EditedParts *ep)
 {
 	SiftGenMap	map;
+	bool		f21 = sift_meta_is_f21(&t->meta.common);
+	bool		has_new_anchor = e->set_col_delta ? sift_col_delta_anchor_has_chain(&e->new_col_delta) : (ent->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 
-	ep->parts = sift_mf_read_parts_chain(rel, ent, &ep->n, &ch->old, &t->pages, &ep->anchor);
+	/* Format 2.1 O(1) ADD-only fast path: peek head page only once the partlist exceeds one page */
+	if (f21 && !e->relist && e->ndrop == 0 && e->nupdate == 0 && e->nadd > 0 &&
+		ent->manifest_blk != InvalidBlockNumber && ent->nparts > 0 &&
+		ent->nparts + (uint32) e->nadd > SIFT_PARTLIST_CAP && t->meta.key_order_change_gen == 0 &&
+		sift_mf_delta_fits(0, e->nadd, 0, has_new_anchor))
+	{
+		uint16		depth = sift_mf_peek_head(rel, ent, &ep->anchor, &t->pages);
+
+		if (depth + 1 < SIFT_PARTLIST_DELTA_MAX_DEPTH)
+		{
+			sift_mf_note_key(rel, ch, e);
+			for (int i = 0; i < e->nadd; i++)
+			{
+				sift_mf_check_added(rel, ent, &e->add_parts[i]);
+				ch->new_min_xid = sift_mf_older_active(ch->new_min_xid, e->add_parts[i].min_xid);
+			}
+			ep->prev_depth = depth;
+			ep->n = (int) ent->nparts + e->nadd;
+			ep->fast_add = true;
+			return;
+		}
+	}
+
+	if (f21 && !e->relist && ent->manifest_blk != InvalidBlockNumber)
+		ep->prev_depth = sift_mf_peek_head(rel, ent, NULL, NULL);
+	ep->parts = sift_mf_read_parts_chain(rel, ent, &ep->n, &ep->old_blks, &t->pages, &ep->anchor);
 	ep->parts = repalloc_extended(ep->parts, Max((Size) ep->n + e->nadd, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	ep->n = sift_mf_drop_parts(rel, ep->parts, ep->n, e, &ep->expire, &ep->nexpire);
 	sift_gen_map_init(&map, ep->parts, ep->n, e->nadd);
 	sift_mf_apply_updates(rel, ent, ep->parts, &map, e);
+	if (f21 && e->nupdate > 0)
+	{
+		ep->merged_updates = palloc(e->nupdate * sizeof(SiftPartDesc));
+		for (int i = 0; i < e->nupdate; i++)
+			ep->merged_updates[i] = ep->parts[sift_gen_map_find(&map, e->update_parts[i].part_gen)];
+	}
 	sift_mf_note_key(rel, ch, e);
 	for (int i = 0; i < e->nadd; i++)
 	{
@@ -848,8 +837,13 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 }
 
 static void
-write_edited_parts(Relation rel, Change *ch, BlkVec *created, SiftPartitionEntry *ent, const SiftManifestEdit *e, EditedParts *ep)
+write_edited_parts(Relation rel, const Tree *t, Change *ch, BlkVec *created, SiftPartitionEntry *ent, const SiftManifestEdit *e, EditedParts *ep)
 {
+	bool		has_anchor;
+	bool		use_delta;
+	BlockNumber prev_blk = ent->manifest_blk;
+	uint64		prev_gen = ent->manifest_gen;
+
 	if (e->set_col_delta)
 	{
 		ep->anchor = e->new_col_delta;
@@ -859,18 +853,36 @@ write_edited_parts(Relation rel, Change *ch, BlkVec *created, SiftPartitionEntry
 		ch->new_min_xid = sift_mf_older_active(ch->new_min_xid, ep->anchor.min_xid);
 		ch->set_cd_dir = (ep->anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
 	}
-	if (sift_col_delta_anchor_has_chain(&ep->anchor) && ep->n == 0)
+	has_anchor = sift_col_delta_anchor_has_chain(&ep->anchor);
+	if (has_anchor && ep->n == 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": partition %llu would keep a column delta chain and have no part", RelationGetRelationName(rel),
 																				 (unsigned long long) e->part_id),
 						errhint("The edit that drops the last part of a partition clears its chain.")));
-	sift_mf_fold_entry(ent, ep->parts, ep->n);
-	sift_mf_note_list(ch, sift_mf_least_gen(ep->parts, ep->n));
-	if (sift_col_delta_anchor_has_chain(&ep->anchor))
+	if (ep->fast_add)
+		sift_mf_fold_add(ent, e->add_parts, e->nadd);
+	else
+	{
+		sift_mf_fold_entry(ent, ep->parts, ep->n);
+		sift_mf_note_list(ch, sift_mf_least_gen(ep->parts, ep->n));
+	}
+	if (has_anchor)
 		ent->flags |= SIFT_PARTENTRY_HAS_COL_DELTA;
 	else
 		ent->flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
 	ent->manifest_gen = sift_manifest_new_gen(rel, 1);
-	ent->manifest_blk = sift_mf_write_partlist(rel, ent->part_id, ent->manifest_gen, ep->parts, ep->n, created, &ep->anchor);
+	use_delta = sift_meta_is_f21(&t->meta.common) && !e->relist && ep->n > (int) SIFT_PARTLIST_CAP &&
+		prev_blk != InvalidBlockNumber && ep->prev_depth + 1 < SIFT_PARTLIST_DELTA_MAX_DEPTH &&
+		sift_mf_delta_fits(e->ndrop, e->nadd, e->nupdate, has_anchor);
+	if (use_delta)
+		ent->manifest_blk = sift_mf_write_delta(rel, ent->part_id, ent->manifest_gen, prev_blk, prev_gen, (uint16) (ep->prev_depth + 1),
+												e->drop_gens, e->ndrop, e->add_parts, e->nadd,
+												ep->merged_updates, e->nupdate, created, &ep->anchor);
+	else
+	{
+		for (int i = 0; i < ep->old_blks.n; i++)
+			sift_mf_blk_add(&ch->old, ep->old_blks.v[i]);
+		ent->manifest_blk = sift_mf_write_partlist(rel, ent->part_id, ent->manifest_gen, ep->parts, ep->n, created, &ep->anchor);
+	}
 }
 
 void
@@ -890,7 +902,7 @@ sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const Sif
 		sift_mf_build_commit_projs(rel, t, ch, e->update_projs, e->drop_gens, e->ndrop, created);
 	sift_mf_build_tier(rel, t, ch, e, ep.expire, ep.nexpire, created);
 	if (relist)
-		write_edited_parts(rel, ch, created, ent, e, &ep);
+		write_edited_parts(rel, t, ch, created, ent, e, &ep);
 	if (e->set_l0_slab)
 		ent->l0_slab_blk = e->new_l0_slab_blk;
 	if (e->set_pend_del)

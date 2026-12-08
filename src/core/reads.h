@@ -29,5 +29,8 @@ extern uint64 sift_scans_paid(Relation index, const SiftMetaPageData *meta);
 extern bool sift_reads_pending(Oid index);
 extern void sift_reads_flush(Relation index, bool (*wbuf_met) (Relation), bool (*marks_met) (Relation), SiftMetaReads *scans);
 extern bool sift_col_marks_take(void);
+#ifdef SIFT_TESTING
+extern void sift_uniq_persist_stats(uint64 *stores, uint64 *hits);
+#endif
 
 #endif							/* SIFT_READS_H */

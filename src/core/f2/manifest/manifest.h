@@ -202,9 +202,28 @@ typedef struct SiftPartDesc
 #define SIFT_PART_DESC_EXACT_MASK (UINT32_C(1) << 2)
 #define SIFT_PART_DESC_MEMBER_BLOOM (UINT32_C(1) << 3)
 #define SIFT_PART_DESC_DV_META (UINT32_C(1) << 4)
+/* Format 2.1 per-part descriptor capability bits (0 on Format 2.0 parts; mixed 2.0 + 2.1 parts coexist in one manifest) */
+#define SIFT_PART_DESC_F21_FORMAT21 (UINT32_C(1) << 8)
+#define SIFT_PART_DESC_F21_WIDE (UINT32_C(1) << 9)
+#define SIFT_PART_DESC_F21_DYN_JSONB (UINT32_C(1) << 10)
+#define SIFT_PART_DESC_F21_COPART_HYBRID (UINT32_C(1) << 11)
 
 #define SIFT_PARTDESC_LEGACY_SIZE 224
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
+#define SIFT_PARTLIST_FLAG_DELTA	(UINT16_C(1) << 2)	/* Format 2.1 append-only manifest delta page (SIFT_F21_LOG_MANIFEST) */
+#define SIFT_PARTLIST_DELTA_MAX_DEPTH 64
+
+typedef struct SiftPartListDeltaHdr
+{
+	uint64		prev_gen;		/* manifest_gen of next_blk (0 when next_blk == InvalidBlockNumber) */
+	uint16		delta_depth;	/* 1 for first delta over checkpoint, +1 per prepended delta */
+	uint16		ndrop;			/* dropped part_gen count following this header */
+	uint16		nadd;			/* added SiftPartDesc count following drops */
+	uint16		nupdate;		/* updated SiftPartDesc count following adds */
+	uint32		pad[4];
+} SiftPartListDeltaHdr;
+
+StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must be 32 bytes");
 
 StaticAssertDecl(offsetof(SiftPartDesc, ngranules) == SIFT_PARTDESC_LEGACY_SIZE, "legacy part descriptor prefix");
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");
@@ -391,6 +410,6 @@ extern void sift_partdir_build_root(Page page);
 
 /* Walks the whole manifest and checks it: ranges tile the key space, counts and sums match the metapage; ERROR otherwise */
 extern uint64 sift_manifest_check(Relation rel);
-
+extern void sift_mf_combine_init(void);
 
 #endif							/* SIFT_MANIFEST_H */

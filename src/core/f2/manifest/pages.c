@@ -8,6 +8,7 @@
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/vm_xlog.h"
 #include "core/page_io.h"
 
 BlockNumber
@@ -36,5 +37,8 @@ image_fill(char *img, int p, const BlockNumber *blks, int n, void *arg)
 void
 sift_mf_write_image(Relation rel, BlockNumber blk, const char *image)
 {
-	sift_f2_pages_write(rel, &blk, 1, image_fill, (void *) image);
+	if (sift_vm_rmgr_active())
+		sift_mf_xlog_init_page(rel, blk, image);
+	else
+		sift_f2_pages_write(rel, &blk, 1, image_fill, (void *) image);
 }

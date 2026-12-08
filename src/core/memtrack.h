@@ -51,6 +51,8 @@ typedef struct SiftMemTracker
 	uint32		sample_mask;	/* a power of two minus one: an inexact check in a row loop walks the tree once in sample_mask + 1 calls */
 	uint32		sample_cnt;
 	Size		last_used;
+	Size		admitted_bytes;	/* bytes currently admitted to cluster-wide sift.max_server_memory_usage */
+	bool		admit_denied;	/* true when cluster-wide admission refused growth: spill immediately */
 	bool		owns_cx;		/* sift_mem_end() deletes root_cx */
 	struct SiftMemTracker *parent;	/* the tracker of the tree this one is part of: measured with it */
 	Size		base;			/* what the tree held when the tracker began (sift_mem_rebase): not counted */

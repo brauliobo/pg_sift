@@ -144,7 +144,8 @@ sift_index_format(PG_FUNCTION_ARGS)
 	SiftApiRel	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	bool		bm25 = r.am == SIFT_API_BM25;
 	bool		empty = r.peek.status == SIFT_FMT_EMPTY;
-	Datum		v[4] = {Int32GetDatum(empty ? sift_meta_resolve_major(r.rel) : r.peek.major), Int32GetDatum(empty ? 0 : r.peek.minor)};
+	Datum		v[4] = {Int32GetDatum(empty ? sift_meta_resolve_major(r.rel) : r.peek.major),
+						Int32GetDatum(empty ? sift_meta_resolve_minor(r.rel) : r.peek.minor)};
 	bool		nulls[4] = {false, false, !bm25, bm25};
 
 	if (bm25)

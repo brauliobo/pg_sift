@@ -116,4 +116,7 @@ typedef struct config_enum_entry SiftEnumEntry;
  */
 extern void sift_host_pin_heap(void);
 
+/* The context of the workspaces a codec keeps between its calls on the backend thread (col/compress.c), freed by their owner. PostgreSQL: a cache context (core/handler.c). The other hosts: their top one. */
+extern MemoryContext sift_host_codec_context(void);
+
 #endif							/* SIFT_HOST_H */

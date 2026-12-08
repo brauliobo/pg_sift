@@ -344,7 +344,7 @@ test_unconnected_kicks(void)
 	fresh(1);
 	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
 	sift_maint_worker_unconnected(m, &host, spawned, 5, false);
-	SIFT_CHECKF(spawns == 1 && workers_taken(m) == 0, "db 5 that cannot connect backs off instead of a loop of workers: %d spawns", spawns);
+	SIFT_CHECKF(spawns == 1 && sift_maint_workers_taken(m) == 0, "db 5 that cannot connect backs off instead of a loop of workers: %d spawns", spawns);
 }
 
 /*
@@ -820,10 +820,10 @@ test_defer_wake_and_covered(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
 	SIFT_CHECK(m->slot[c.slot].failures == 0 && m->slot[c.slot].not_before > clock_now);
 	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
-	r.tier = SIFT_TIER_P1;
+	r.tier = SIFT_TIER_P0;
 	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED, "tier upgrade clears defer timer when failures == 0");
 	SIFT_CHECK(m->slot[c.slot].not_before == 0 && m->slot[c.slot].backoff_hits == 0);
-	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.tier == SIFT_TIER_P1);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.tier == SIFT_TIER_P0);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 
 	/* wake_backoff bypasses covered() when not_before != 0 and clears defer timer when failures == 0 */
@@ -831,7 +831,7 @@ test_defer_wake_and_covered(void)
 	r.tier = SIFT_TIER_P1;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_BUSY));
 	SIFT_CHECK(m->slot[c.slot].not_before > clock_now);
 	/* Non-wake request at same tier is still covered() without touching seq */
 	seq0 = pg_atomic_read_u32(&m->seq);

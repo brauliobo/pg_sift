@@ -25,6 +25,9 @@
 #define SIFT_XLOG_VM_CLEAR			0x20	/* the bits of one vblock cleared, before the delete or the update that makes them untrue is logged */
 #define SIFT_XLOG_CD_APPEND			0x30	/* records of column deltas appended in place to the newest page of a chain (table/f2/col_delta/xlog.h) */
 #define SIFT_XLOG_CD_APPEND_ONE		0x40
+#define SIFT_XLOG_L0_APPEND			0x50	/* logical L0 micro-slab batch append / new slab page (col/f2/l0/xlog.c) */
+#define SIFT_XLOG_PD_APPEND			0x60	/* logical pending-delete append / new pend_del page (col/f2/del/pend_xlog.c) */
+#define SIFT_XLOG_MF_INIT			0x70	/* compact logical Format 2.1 manifest page init (core/f2/manifest/log.c) */
 
 #define SIFT_VM_MAPSIZE				(BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
 #define SIFT_VM_BLOCKS_PER_BYTE		(BITS_PER_BYTE / BITS_PER_HEAPBLOCK)
@@ -72,6 +75,14 @@ extern bool sift_vm_apply_set(Relation rel, Buffer vmbuf, uint8 flags, Transacti
 /* Clears the bits of the vblock in the page of the map, logging it (permanent relations) before the caller logs the change they stood for; false where no bit was set */
 extern bool sift_vm_apply_clear(Relation rel, Buffer vmbuf, BlockNumber vblock);
 extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *words);
+
+struct XLogReaderState;
+extern void sift_l0_xlog_redo(struct XLogReaderState *r);
+extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
+extern void sift_pd_xlog_redo(struct XLogReaderState *r);
+extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
+extern void sift_mf_xlog_redo(struct XLogReaderState *r);
+extern void sift_mf_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"

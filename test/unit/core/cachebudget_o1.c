@@ -220,6 +220,7 @@ fake_hash_destroy(HTAB *hash)
 #define sift_cache_delete_context unit_sift_cache_delete_context
 #define sift_cache_free unit_sift_cache_free
 
+#include "core/cachelimit.c"
 #include "core/cachebudget.c"
 
 #undef AllocSetContextCreateInternal
@@ -241,6 +242,9 @@ void sift_mem_trim_if_free(Size min_free) {}
 void sift_mem_trim_os(void) {}
 void sift_colz_thread_fini(void) {}
 Size sift_mem_budget_bytes(SiftBudgetClass cls, int np, int no) { return 4 * 1024 * 1024; }
+int sift_max_server_memory_usage = 0;
+void sift_shm_backend_cache_note(int64 delta_bytes) { (void) delta_bytes; }
+SiftMemAdmitState sift_shm_mem_pressure(Size extra) { (void) extra; return SIFT_ADMIT_OK; }
 void DefineCustomIntVariable(const char *name, const char *short_desc, const char *long_desc,
 							 int *valueAddr, int bootValue, int minValue, int maxValue,
 							 GucContext context, int flags, GucIntCheckHook check_hook,

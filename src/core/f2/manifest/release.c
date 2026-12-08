@@ -6,6 +6,7 @@
 #include "access/xact.h"
 #include "storage/proc.h"
 
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
 
 /*
@@ -24,4 +25,28 @@ sift_manifest_waits_own_xid(Relation rel, int nrel)
 {
 	return nrel > 0 && !sift_manifest_unshared(rel) && (MyProc->statusFlags & PROC_IN_VACUUM) == 0 && !IsInParallelMode() &&
 		FullTransactionIdIsValid(GetTopFullTransactionIdIfAny());
+}
+
+void
+sift_mf_free_created(Relation rel, BlkVec *created)
+{
+	SiftExtent *e;
+
+	if (created->n == 0)
+		return;
+	e = palloc_extended((Size) created->n * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
+	for (int i = 0; i < created->n; i++)
+		e[i] = (SiftExtent) {created->v[i], 1};
+	sift_fsm_release(rel, e, created->n, InvalidFullTransactionId);
+	pfree(e);
+	created->n = 0;
+}
+
+void
+sift_mf_free_created_quiet(Relation rel, BlkVec *created)
+{
+	if (created->n == 0)
+		return;
+	sift_fsm_release_blocks_quiet(rel, created->v, created->n);
+	created->n = 0;
 }

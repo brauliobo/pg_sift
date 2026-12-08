@@ -445,7 +445,9 @@
 	X(agg_pattern_bytes, "PATTERN_MAX", "agg/call_raises.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
-	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1)
+	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \
+	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "col/f2/part/wide.h", 32, "columns", \
+	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1)
 
 typedef enum SiftLimitId
 {

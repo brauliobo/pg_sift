@@ -17,7 +17,9 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_MAGIC				0x53494654	/* "SIFT" */
 #define SIFT_FORMAT_MAJOR		1
 #define SIFT_FORMAT2_MAJOR		2
-#define SIFT_FORMAT2_MINOR		0
+#define SIFT_F2_FMT_2_0			0
+#define SIFT_F2_FMT_2_1			1
+#define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_1
 /*
  * 1.1: term blobs may end with a position stream; indexes of 1.0 are read as before
  * 1.2: segments of segment format 2 (below); segments of 1.0 and 1.1 are read as before
@@ -33,10 +35,11 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
  *      SIFT_COL_FORMAT_WBUFKEY): an older library refuses the index instead of reading a page head longer than it knows as damage
  * 1.8: write-buffer pages of a fielded BM25 index hold field-length totals after the wide bloom.
  * 1.9: fielded BM25 segments store vacuumed field-length totals beside the liveness header.
+ * 1.10: Format 2.1 64-bit BM25 segments (SIFT_SEGFMT_F21: 64-bit offsets/poff/ckpt, 128-doc BMW, FST dict) and position-carrying write buffers (SIFT_WBUF_FORMAT_POS).
  * SIFT_FORMAT_MINOR is what this build reads; a metapage starts at SIFT_FORMAT_MINOR_BASE, so that an index or table with neither is still
  * read by the 3.0 library (a sift_col index is never raised: its segment formats are the column engine's own, col/col.h; only a chained directory or a write buffer with key ranges raises it)
  */
-#define SIFT_FORMAT_MINOR		9
+#define SIFT_FORMAT_MINOR		10
 #define SIFT_FORMAT_MINOR_DIRCHAIN	7	/* what a metapage with a chained directory needs */
 #define SIFT_FORMAT_MINOR_WBUFKEY	7	/* what a metapage of a sift_col index whose write buffer has the range of a key in its pages needs */
 #define SIFT_FORMAT_MINOR_CONFIG	5	/* what a metapage that names the text search configuration of the stemmer needs */
@@ -60,6 +63,8 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
  */
 #define SIFT_WBUF_FORMAT_WIDE	6
 #define SIFT_WBUF_FORMAT_FIELDS	8
+#define SIFT_WBUF_FORMAT_POS	10
+#define SIFT_WBUF_POS			0x0008	/* SiftWbufDocData.flags: delta-varint positions follow term bytes */
 
 #define SIFT_SEGFMT_RANKBITS	1
 #define SIFT_SEGFMT_LIVEROWS	2
@@ -68,6 +73,7 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_SEGFMT_ATTR		5
 #define SIFT_SEGFMT_FIELDDL		6
 #define SIFT_SEGFMT_FIELDLIVE	9
+#define SIFT_SEGFMT_F21			10
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_RANKBITS
 #else
@@ -217,6 +223,7 @@ extern PGDLLIMPORT int sift_maintenance_wal_rate;
 extern PGDLLIMPORT int sift_vacuum_rewrite_limit;
 extern PGDLLIMPORT bool sift_prefetch;
 extern PGDLLIMPORT bool sift_vis_page_cache;
+extern PGDLLIMPORT int sift_format_version;	/* SIFT_F2_FMT_2_0 or SIFT_F2_FMT_2_1 (sift.format_version) */
 
 /*
  * Catalog OIDs of extension objects, cached per backend and reset by syscache
@@ -266,6 +273,7 @@ extern void sift_relopt_alias_notice(const char *old, const char *new);
 extern void sift_relopt_removed_notice(const char *name);
 
 #ifdef SIFT_TESTING
+extern PGDLLIMPORT int sift_test_segfmt;
 extern void sift_leak_test_init(void);
 extern void sift_memcensus_init(void);
 extern void sift_handler_test_gucs(void);

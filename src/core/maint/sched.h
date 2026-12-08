@@ -229,7 +229,8 @@ typedef struct SiftMaintSlot
 typedef struct SiftMaintWorkerSlot
 {
 	uint8		state;			/* 0 free, 1 starting (the lease holds the slot), 2 running */
-	uint16		gen;			/* of the last reservation: kept when the slot is freed, the next one takes the one after (in the pad: a slot is 24 B) */
+	uint8		pool;			/* SIFT_MPOOL_FAST (0) or SIFT_MPOOL_HEAVY (1), fits in former pad byte */
+	uint16		gen;			/* of the last reservation: kept when the slot is freed, the next one takes the one after (a slot stays 24 B) */
 	int32		pid;
 	int32		procno;
 	Oid			db;
@@ -241,6 +242,7 @@ typedef struct SiftMaintTicket
 {
 	int32		worker;
 	uint16		gen;
+	uint8		pool;			/* SIFT_MPOOL_FAST or SIFT_MPOOL_HEAVY */
 } SiftMaintTicket;
 
 /* A database that gets no new worker while `holds` statements of the server wait for its workers to leave, or until `until`: it refused the connection of the last `failures` (a backoff of 2 s doubling to 60 s) */

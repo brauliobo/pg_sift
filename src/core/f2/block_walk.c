@@ -482,6 +482,7 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 	SiftColDeltaAnchor a;
 	int			np;
 	uint32		listed = 0;
+	bool		has_delta = false;
 	uint64		steps = 0,
 				nblocks = RelationGetNumberOfBlocks(w->rel);
 
@@ -489,6 +490,7 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 	{
 		Page		p;
 		const SiftPartListPageData *l;
+		bool		delta;
 
 		CHECK_FOR_INTERRUPTS();
 		if (++steps > nblocks)
@@ -501,19 +503,22 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 		if (p == NULL)
 			return false;
 		l = (const SiftPartListPageData *) SiftPageGetData(p);
-		if (l->part_id != e->part_id || l->nparts == 0 || l->nparts > e->nparts - listed)
+		delta = (l->flags & SIFT_PARTLIST_FLAG_DELTA) != 0;
+		has_delta |= delta;
+		if (l->part_id != e->part_id || (!delta && l->nparts == 0) || (!has_delta && l->nparts > e->nparts - listed))
 		{
 			pfree(p);
 			if (w->strict)
 				SIFT_CORRUPT(w->rel, "The part list page at block %u is not partition %llu's.", blk, (unsigned long long) e->part_id);
 			return fail_walk(w, "a part list page is not the partition's");
 		}
-		listed += l->nparts;
+		if (!has_delta)
+			listed += l->nparts;
 		emit_one(w, SIFT_BLK_LIST, 0, blk, 1);
 		blk = l->next_blk;
 		pfree(p);
 	}
-	if (listed != e->nparts)
+	if (!has_delta && listed != e->nparts)
 	{
 		if (w->strict)
 			SIFT_CORRUPT(w->rel, "Partition %llu lists %u parts and its entry counts %u.", (unsigned long long) e->part_id, listed, (unsigned) e->nparts);

@@ -15,6 +15,7 @@
 #include "port/atomics.h"
 
 #include "core/shm/manifest.c"
+#include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"

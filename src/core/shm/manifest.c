@@ -46,8 +46,42 @@ static dsa_area *area;
 static MemoryContext area_cx;
 static bool exit_registered;
 
+#define RO_PINS_INLINE	16
+static dsa_pointer ro_pins_inline[RO_PINS_INLINE];
+static dsa_pointer *ro_pins = ro_pins_inline;
+static int	ro_pins_n;
+static int	ro_pins_cap = RO_PINS_INLINE;
+
+static void
+ro_pin_add(dsa_pointer dp)
+{
+	if (ro_pins_n >= ro_pins_cap)
+	{
+		int			ncap = ro_pins_cap * 2;
+		/* check-memory: allow bounded by active transaction manifest pins in this backend */
+		dsa_pointer *nbuf = MemoryContextAlloc(area_cx, sizeof(dsa_pointer) * (Size) ncap);
+
+		memcpy(nbuf, ro_pins, sizeof(dsa_pointer) * (Size) ro_pins_n);
+		if (ro_pins != ro_pins_inline)
+			pfree(ro_pins);
+		ro_pins = nbuf;
+		ro_pins_cap = ncap;
+	}
+	ro_pins[ro_pins_n++] = dp;
+}
+
+static void
+ro_pin_del(dsa_pointer dp)
+{
+	for (int i = ro_pins_n - 1; i >= 0; i--)
+		if (ro_pins[i] == dp)
+		{
+			ro_pins[i] = ro_pins[--ro_pins_n];
+			return;
+		}
+}
+
 static void epoch_leave(int code, Datum arg);
-static void hits_flush(void);
 
 static void snap_pin_release(Datum res);
 static char *snap_pin_debug(Datum res);
@@ -85,11 +119,16 @@ table_init(SIFT_DSM_INIT_ARGS)
 
 	memset(t, 0, sizeof(Table));
 	t->tranche = sift_tranche_new(TRANCHE_NAME);
-	LWLockInitialize(&t->claim_lock, t->tranche);
+	for (int i = 0; i < SIFT_SHM_CLAIM_SHARDS; i++)
+		LWLockInitialize(&t->claim[i].lock, t->tranche);
 	LWLockInitialize(&t->area_lock, t->tranche);
-	LWLockInitialize(&t->retire_lock, t->tranche);
+	for (int i = 0; i < SIFT_SHM_RETIRE_SHARDS; i++)
+	{
+		LWLockInitialize(&t->retire[i].lock, t->tranche);
+		t->retire[i].head = t->retire[i].tail = InvalidDsaPointer;
+		pg_atomic_init_u32(&t->retire[i].count, 0);
+	}
 	pg_atomic_init_u64(&t->global_epoch, 1);
-	t->retired_head = t->retired_tail = InvalidDsaPointer;
 	for (int i = 0; i < MaxBackends; i++)
 		pg_atomic_init_u64(&t->epoch[i].epoch, 0);
 	for (int i = 0; i < epoch_words(); i++)
@@ -97,6 +136,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	t->area_handle = DSA_HANDLE_INVALID;
 	pg_atomic_init_u64(&t->clock, 1);
 	pg_atomic_init_u32(&t->evict_hand, 0);
+	pg_atomic_init_u64(&t->next_snap_uid, 1);
 	pg_atomic_init_u32(&t->snaps_live, 0);
 	pg_atomic_init_u64(&t->snap_bytes, 0);
 	pg_atomic_init_u64(&t->list_copies, 0);
@@ -146,7 +186,7 @@ sift_shm_registry(void)
 			return NULL;
 		table = table_base(raw);
 		sift_tranche_register(table->tranche, TRANCHE_NAME);
-		before_shmem_exit(epoch_leave, 0);
+		sift_shm_register_before_exit(epoch_leave, 0);
 	}
 	return table;
 }
@@ -155,7 +195,7 @@ sift_shm_registry(void)
 static void
 epoch_leave(int code, Datum arg)
 {
-	hits_flush();
+	sift_shm_manifest_hits_flush();
 	if ((uint32) MyProcNumber < (uint32) MaxBackends)
 	{
 		pg_atomic_write_u64(&table->epoch[MyProcNumber].epoch, 0);
@@ -175,12 +215,20 @@ epoch_register(Table *t)
 	registered = true;
 }
 
+uint32
+sift_shm_claim_shard(const RelFileLocator *loc)
+{
+	return hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator)) & (SIFT_SHM_CLAIM_SHARDS - 1);
+}
+
 SiftShmIndexSlot *
 sift_shm_slot_at(Table *t, const RelFileLocator *loc, int probe)
 {
 	uint32		h = hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator));
+	uint32		shard = h & (SIFT_SHM_CLAIM_SHARDS - 1);
+	uint32		off = ((h >> 6) + (uint32) probe) & (SIFT_SHM_SLOTS_PER_SHARD - 1);
 
-	return &t->slot[(h + probe) & (SIFT_SHM_MANIFEST_SLOTS - 1)];
+	return &t->slot[shard * SIFT_SHM_SLOTS_PER_SHARD + off];
 }
 
 /* ---------- the area ---------- */
@@ -191,6 +239,12 @@ static bool list_give_up(pg_atomic_uint64 *slot, Size reserved);
 /* The slot of a list this backend copies and the bytes it took: a backend that exits in the copy (FATAL runs no PG_CATCH) gives them back in area_leave */
 static pg_atomic_uint64 *installing;
 static Size installing_bytes;
+
+bool
+sift_shm_area_attached(void)
+{
+	return area != NULL;
+}
 
 /* The bytes a list found no room for: in an epoch nothing an eviction retires can be freed, so sift_shm_snap_with_epoch evicts for them once it has left the epoch, and runs again */
 static Size list_room_wanted;
@@ -208,9 +262,13 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 
 	if (area != NULL || mode == SIFT_SHM_AREA_HELD)
 		return area;
+	if (sift_shm_is_exiting())
+		return NULL;
+	if (mode != SIFT_SHM_AREA_CREATE && t->area_handle == DSA_HANDLE_INVALID)
+		return NULL;
 	if (area_cx == NULL)
-		/* MEM[MEM-IDLE-13]: cachebudget manifest dsa_area handle ctx (~42 KB per attached backend) */
-		area_cx = sift_cache_create_context("sift cache manifest area");
+		/* MEM[MEM-IDLE-13]: fixed SHM manifest dsa_area handle ctx (~42 KB per attached backend) */
+		area_cx = sift_shm_create_context("sift shm manifest area");
 	old = MemoryContextSwitchTo(area_cx);
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
@@ -249,6 +307,7 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&t->area_lock);
 		MemoryContextSwitchTo(old);
+		sift_shm_drop_context(&area_cx);
 		e = CopyErrorData();
 		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
 		FreeErrorData(e);
@@ -262,9 +321,11 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 		t->area_users++;
 	LWLockRelease(&t->area_lock);
 	MemoryContextSwitchTo(old);
+	if (a == NULL)
+		sift_shm_drop_context(&area_cx);
 	if (a != NULL && !exit_registered)
 	{
-		before_shmem_exit(area_leave, 0);
+		sift_shm_register_dsa_exit(area_leave, 0);
 		exit_registered = true;
 	}
 	area = a;
@@ -280,8 +341,8 @@ sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp)
 }
 
 /* The oldest epoch a reader is in (UINT64_MAX: none is) */
-static uint64
-oldest_epoch(Table *t)
+uint64
+sift_shm_oldest_epoch(Table *t)
 {
 	uint64		oldest = UINT64_MAX;
 
@@ -296,98 +357,27 @@ oldest_epoch(Table *t)
 	return oldest;
 }
 
-#define RECLAIM_BATCH	64
-
-/*
- * Takes off the retired list up to RECLAIM_BATCH snapshots that no reader can be reading (none is in an epoch up to the one they were retired in) or holds, all of them where nobody is
- * attached any more (retire_lock held). Their memory is given back by reclaim_now after the lock is let go: nothing else reaches a snapshot that is off the list. The list is oldest
- * first, so the walk ends at the first snapshot a reader's epoch may still see: the ones after it were retired later. It passes only the ones a reader holds a count of.
- */
-static int
-reclaim_unlink(Table *t, dsa_area *a, bool everything, dsa_pointer *batch)
+static inline uint32
+retire_shard_of(dsa_pointer dp)
 {
-	uint64		oldest = everything ? UINT64_MAX : oldest_epoch(t);
-	dsa_pointer *link = &t->retired_head,
-				prev = InvalidDsaPointer;
-	int			n = 0;
-
-	while (*link != InvalidDsaPointer && n < RECLAIM_BATCH)
-	{
-		SiftShmManifestSnap *snap = dsa_get_address(a, *link);
-
-		if (!everything && snap->retire_epoch >= oldest)
-			break;
-		if (everything || pg_atomic_read_u32(&snap->refcount) == 0)
-		{
-			batch[n++] = *link;
-			if ((*link = snap->retire_next) == InvalidDsaPointer)
-				t->retired_tail = prev;
-		}
-		else
-		{
-			prev = *link;
-			link = &snap->retire_next;
-		}
-	}
-	return n;
+	return (uint32) (((dp >> 6) ^ (dp >> 16)) & (SIFT_SHM_RETIRE_SHARDS - 1));
 }
 
-static void
-reclaim_free(dsa_area *a, const dsa_pointer *batch, int n)
-{
-	for (int i = 0; i < n; i++)
-		sift_shm_snap_free(a, dsa_get_address(a, batch[i]));
-}
-
-void
-sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything)
-{
-	dsa_pointer batch[RECLAIM_BATCH];
-	int			n;
-
-	do
-	{
-		LWLockAcquire(&t->retire_lock, LW_EXCLUSIVE);
-		n = reclaim_unlink(t, a, everything, batch);
-		LWLockRelease(&t->retire_lock);
-		reclaim_free(a, batch, n);
-	} while (n == RECLAIM_BATCH);
-}
-
-/* The snapshot is put on the list and the ones that nobody can read are taken off it in one hold of the retire_lock */
-void
-sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp)
-{
-	SiftShmManifestSnap *snap = dsa_get_address(a, dp);
-	dsa_pointer batch[RECLAIM_BATCH];
-	int			n;
-
-	pg_atomic_write_u32(&snap->retired, 1);
-	pg_memory_barrier();
-	LWLockAcquire(&t->retire_lock, LW_EXCLUSIVE);
-	snap->retire_epoch = pg_atomic_fetch_add_u64(&t->global_epoch, 1);
-	snap->retire_next = InvalidDsaPointer;
-	if (t->retired_tail == InvalidDsaPointer)
-		t->retired_head = dp;
-	else
-		((SiftShmManifestSnap *) dsa_get_address(a, t->retired_tail))->retire_next = dp;
-	t->retired_tail = dp;
-	pg_atomic_sub_fetch_u32(&snap->refcount, 1);
-	n = reclaim_unlink(t, a, false, batch);
-	LWLockRelease(&t->retire_lock);
-	reclaim_free(a, batch, n);
-	if (n == RECLAIM_BATCH)
-		sift_shm_reclaim_now(t, a, false);
-}
-
-/* A reader lets go of its count: the last one has the snapshot freed. The slot holds a count until it retires the snapshot, so a count of 0 is a retired one that another backend may free at once */
+/* A reader lets go of its count: the last one reclaims that snapshot's retire shard */
 static void
 snap_decref(dsa_area *a, dsa_pointer dp)
 {
 	SiftShmManifestSnap *snap = dsa_get_address(a, dp);
 
 	if (pg_atomic_sub_fetch_u32(&snap->refcount, 1) == 0)
-		sift_shm_reclaim_now(table, a, false);
+		sift_shm_reclaim_shard(table, a, retire_shard_of(dp), false, false);
+}
+
+void
+sift_shm_snap_decref_raw(dsa_pointer dp)
+{
+	if (area != NULL && dp != InvalidDsaPointer)
+		sift_shm_resowner_dsa_release(snap_decref, area, dp);
 }
 
 void
@@ -424,9 +414,10 @@ drop_snapshot(Table *t, SiftShmIndexSlot *s)
 }
 
 /*
- * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays. The pins of an open transaction are released with it,
- * which the exit of a backend would do only after this callback (the callbacks run last in, first out, and the abort is registered first). One that is not the last takes area_lock alone
- * and detaches with no lock held: the exits of parallel workers and pooled sessions do not queue the publishers of every index behind them
+ * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays.
+ * Drain both cache-lifetime pins and any ResourceOwner pins from an open transaction directly before detaching DSA, without calling
+ * AbortOutOfAnyTransaction() (which would clobber ExecutorState ahead of other before_shmem_exit callbacks such as parallel scan guards).
+ * One that is not the last takes area_lock alone and detaches with no lock held: the exits of parallel workers and pooled sessions do not queue the publishers of every index behind them
  */
 static void
 area_leave(int code, Datum arg)
@@ -436,7 +427,18 @@ area_leave(int code, Datum arg)
 
 	if (installing != NULL)
 		(void) list_give_up(installing, installing_bytes);
-	AbortOutOfAnyTransaction();
+	sift_shm_cache_pins_release_all();
+	if (area != NULL)
+		while (ro_pins_n > 0)
+			snap_decref(area, ro_pins[--ro_pins_n]);
+	else
+		ro_pins_n = 0;
+	if (ro_pins != ro_pins_inline)
+	{
+		pfree(ro_pins);
+		ro_pins = ro_pins_inline;
+		ro_pins_cap = RO_PINS_INLINE;
+	}
 	if (area == NULL)
 		return;
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
@@ -446,9 +448,10 @@ area_leave(int code, Datum arg)
 	LWLockRelease(&t->area_lock);
 	if (last)
 	{
-		LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
+			LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
 		LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-		if (--t->area_users == 0)
+		if (--t->area_users == 0 && !t->area_pinned)
 		{
 			for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
 				drop_snapshot(t, &t->slot[i]);
@@ -460,11 +463,11 @@ area_leave(int code, Datum arg)
 	if (last)
 	{
 		LWLockRelease(&t->area_lock);
-		LWLockRelease(&t->claim_lock);
+		for (int sh = SIFT_SHM_CLAIM_SHARDS - 1; sh >= 0; sh--)
+			LWLockRelease(&t->claim[sh].lock);
 	}
 	area = NULL;
-	sift_cache_delete_context(area_cx);
-	area_cx = NULL;
+	sift_shm_drop_context(&area_cx);
 }
 
 /* One free for the snapshot; the lists that queries installed are each an allocation, given back before it. No lock of the registry is held by the callers that matter (reclaim_now) */
@@ -505,8 +508,8 @@ sift_shm_snap_free(dsa_area *a, SiftShmManifestSnap *snap)
 /* ---------- readers ---------- */
 
 /* The slot of the locator, or NULL, found without a lock: the seqlock makes the copy of its meta whole */
-static SiftShmIndexSlot *
-slot_lookup(Table *t, const RelFileLocator *loc, SiftShmIndexMeta *meta)
+SiftShmIndexSlot *
+sift_shm_slot_lookup(Table *t, const RelFileLocator *loc, SiftShmIndexMeta *meta)
 {
 	for (int i = 0; i < SIFT_SHM_MANIFEST_PROBES; i++)
 	{
@@ -556,7 +559,7 @@ sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
 	}
 	if ((t = sift_shm_registry()) == NULL)
 		return false;
-	return slot_lookup(t, locator, out) != NULL && !(out->state_flags & SIFT_SHM_SLOT_STANDBY);
+	return sift_shm_slot_lookup(t, locator, out) != NULL && !(out->state_flags & SIFT_SHM_SLOT_STANDBY);
 }
 
 /* The snapshot of the slot, counted in its refcount, under the build_lock of the slot; NULL where it has none */
@@ -633,35 +636,6 @@ pin_in_epoch(Table *t, SiftShmIndexSlot *s, dsa_area *a)
 	return snap;
 }
 
-/* The pins that found a snapshot are counted by the backend and added to the slot in runs of HITS_EVERY: a pin writes no line that the readers of the slot share */
-#define HITS_EVERY		64
-
-static struct
-{
-	SiftShmIndexSlot *slot;
-	uint32		n;
-} pending_hits;
-
-static void
-hits_flush(void)
-{
-	if (pending_hits.n > 0)
-		pg_atomic_fetch_add_u64(&pending_hits.slot->snap_hits, pending_hits.n);
-	pending_hits.n = 0;
-}
-
-static void
-hits_note(SiftShmIndexSlot *s)
-{
-	if (pending_hits.slot != s)
-	{
-		hits_flush();
-		pending_hits.slot = s;
-	}
-	if (++pending_hits.n == HITS_EVERY)
-		hits_flush();
-}
-
 static const SiftShmManifestSnap *
 pin_missed(SiftShmIndexSlot *s)
 {
@@ -669,21 +643,31 @@ pin_missed(SiftShmIndexSlot *s)
 	return NULL;
 }
 
-SiftShmManifestSnap *
-sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a)
+static SiftShmManifestSnap *
+snap_ref_impl(Table *t, SiftShmIndexSlot *s, dsa_area *a, bool resowner)
 {
 	SiftShmManifestSnap *snap;
 
-	ResourceOwnerEnlarge(CurrentResourceOwner);
+	if (resowner)
+		ResourceOwnerEnlarge(CurrentResourceOwner);
 	snap = (uint32) MyProcNumber < (uint32) MaxBackends ? pin_in_epoch(t, s, a) : pin_locked(s, a);
-	if (snap != NULL)
+	if (resowner && snap != NULL)
+	{
+		ro_pin_add(snap->self_dp);
 		ResourceOwnerRemember(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
+	}
 	return snap;
+}
+
+SiftShmManifestSnap *
+sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a)
+{
+	return snap_ref_impl(t, s, a, true);
 }
 
 /* The snapshot of the slot that holds `looked_up`, pinned for the reader of `expected`: the slot may have been given to another index since the lookup, and then its snapshot is not the reader's */
 static const SiftShmManifestSnap *
-pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, uint64 version)
+pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, uint64 version, bool resowner)
 {
 	Table	   *t;
 	SiftShmIndexMeta meta;
@@ -693,7 +677,7 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, u
 
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return NULL;
-	s = slot_lookup(t, looked_up, &meta);
+	s = sift_shm_slot_lookup(t, looked_up, &meta);
 	if (s == NULL)
 		return NULL;
 	if (version == 0 && (meta.state_flags & SIFT_SHM_SLOT_STANDBY))
@@ -703,59 +687,38 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, u
 	}
 	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
 		return pin_missed(s);
-	snap = sift_shm_snap_ref(t, s, a);
+	snap = snap_ref_impl(t, s, a, resowner);
 	if (snap == NULL)
 		return pin_missed(s);
 	if ((version != 0 ? snap->manifest_version != version : snap->manifest_version < meta.manifest_version) ||
 		!RelFileLocatorEquals(snap->locator, *expected))
 	{
-		sift_shm_snap_unpin(snap);
+		if (resowner)
+			sift_shm_snap_unpin(snap);
+		else
+			snap_decref(a, snap->self_dp);
 		return NULL;
 	}
-	hits_note(s);
+	sift_shm_manifest_hits_note(s);
 	return snap;
-}
-
-bool
-sift_shm_manifest_pin_stat(const RelFileLocator *locator, uint64 *hits, uint64 *misses)
-{
-	Table	   *t;
-	SiftShmIndexMeta meta;
-	SiftShmIndexSlot *s;
-
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL || (s = slot_lookup(t, locator, &meta)) == NULL)
-		return false;
-	*hits = pg_atomic_read_u64(&s->snap_hits) + (pending_hits.slot == s ? pending_hits.n : 0);
-	*misses = pg_atomic_read_u64(&s->snap_misses);
-	return true;
-}
-
-void
-sift_shm_manifest_pin_totals(uint64 *hits, uint64 *misses)
-{
-	Table	   *t;
-
-	*hits = *misses = 0;
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
-		return;
-	for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
-	{
-		*hits += pg_atomic_read_u64(&t->slot[i].snap_hits);
-		*misses += pg_atomic_read_u64(&t->slot[i].snap_misses);
-	}
-	*hits += pending_hits.n;
 }
 
 const SiftShmManifestSnap *
 sift_shm_snap_pin(const RelFileLocator *locator)
 {
-	return pin_found_for(locator, locator, 0);
+	return pin_found_for(locator, locator, 0, true);
 }
 
 const SiftShmManifestSnap *
 sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version)
 {
-	return pin_found_for(locator, locator, version);
+	return pin_found_for(locator, locator, version, true);
+}
+
+const SiftShmManifestSnap *
+sift_shm_snap_pin_raw(const RelFileLocator *locator, uint64 version)
+{
+	return pin_found_for(locator, locator, version, false);
 }
 
 static bool
@@ -823,7 +786,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return false;
-	s = slot_lookup(t, locator, &meta);
+	s = sift_shm_slot_lookup(t, locator, &meta);
 	if (s == NULL)
 		return false;
 	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
@@ -839,7 +802,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 		ran = run_on(t, s, a, locator, version, fn, arg);
 	}
 	if (ran)
-		hits_note(s);
+		sift_shm_manifest_hits_note(s);
 	else
 		(void) pin_missed(s);
 	return ran;
@@ -849,7 +812,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 const SiftShmManifestSnap *
 sift_shm_snap_pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected)
 {
-	return pin_found_for(looked_up, expected, 0);
+	return pin_found_for(looked_up, expected, 0, true);
 }
 
 void
@@ -868,14 +831,20 @@ sift_shm_manifest_announce_epoch(void)
 void
 sift_shm_snap_unpin(const SiftShmManifestSnap *snap)
 {
+	if (snap == NULL || area == NULL)
+		return;
 	ResourceOwnerForget(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
-	snap_decref(area, snap->self_dp);
+	ro_pin_del(snap->self_dp);
+	sift_shm_resowner_dsa_release(snap_decref, area, snap->self_dp);
 }
 
 static void
 snap_pin_release(Datum res)
 {
-	snap_decref(area, (dsa_pointer) res);
+	if (area == NULL)
+		return;
+	ro_pin_del((dsa_pointer) res);
+	sift_shm_resowner_dsa_release(snap_decref, area, (dsa_pointer) res);
 }
 
 static char *

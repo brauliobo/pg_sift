@@ -63,6 +63,12 @@ SELECT count(*) FROM hd WHERE id > 0;
    200
 (1 row)
 
+SELECT count(*) AS check_issues FROM sift.check('hd_i');
+ check_issues 
+--------------
+            0
+(1 row)
+
 -- Pre-WAL manifest_reserve failure inside an explicit SAVEPOINT in a single transaction:
 -- buf0 and partition locks must be released cleanly so subsequent writes and reads in the
 -- same transaction succeed without self-deadlock and leave zero orphan blocks. The commit marked the slot held before it locked Block 0, and the failure lets the hold go: the

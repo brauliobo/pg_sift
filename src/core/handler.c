@@ -28,14 +28,18 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "col/dictshm/dictshm.h"
+#include "col/leafshm.h"
 #include "col/f2/agg/format.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/stage.h"
 #include "core/catalog.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
+#include "core/shm/block_cache.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
 #include "core/explain.h"
@@ -64,6 +68,7 @@
 #include "core/ops.h"
 #include "bm25/prefix.h"
 #include "table/f1/table.h"
+#include "table/f2/vm/vm.h"
 #include "core/visibility/visibility.h"
 #include "bm25/pushdown.h"
 #include "col/shred/shred.h"
@@ -126,6 +131,13 @@ int			sift_maintenance_naptime = 2000;
 int			sift_maintenance_cost_delay = 0;
 int			sift_maintenance_wal_rate = 0;
 int			sift_vacuum_rewrite_limit = 0;
+int			sift_format_version = SIFT_F2_FMT_2_1;
+
+static const struct config_enum_entry format_version_options[] = {
+	{"2.0", SIFT_F2_FMT_2_0, false},
+	{"2.1", SIFT_F2_FMT_2_1, false},
+	{NULL, 0, false}
+};
 
 static relopt_kind sift_relopt_kind;
 static SiftCatalog catalog;
@@ -215,6 +227,11 @@ define_gucs(void)
 							"into free blocks below it, which holds the table or index under an exclusive lock, copies at most this much.",
 							&sift_vacuum_rewrite_limit, 0, 0, INT_MAX,
 							PGC_SUSET, GUC_UNIT_MB, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_version",
+							 "On-disk Format Major 2 version written for new relations (2.1 or 2.0).",
+							 "Existing Format 2.0 relations preserve 2.0 on-disk until explicitly upgraded.",
+							 &sift_format_version, SIFT_F2_FMT_2_1, format_version_options,
+							 PGC_USERSET, 0, NULL, NULL, NULL);
 #ifdef SIFT_TESTING
 	sift_handler_test_gucs();
 #endif
@@ -310,6 +327,17 @@ sift_host_pin_heap(void)
 #endif
 }
 
+/* The workspaces of the codec contexts of the backend thread (col/compress.c) count in the cache budget until the end of the transaction (sift_colz_cctx_release) */
+MemoryContext
+sift_host_codec_context(void)
+{
+	static MemoryContext codec_cx;
+
+	if (codec_cx == NULL)
+		codec_cx = sift_cache_create_context("sift cache codec");
+	return codec_cx;
+}
+
 /*
  * A session keeps the library it loaded first. A second file of pg_sift (another path, or the same one replaced where the server resolves it again) would define the settings a
  * second time and fail with "attempt to redefine parameter": say what happened instead.
@@ -360,6 +388,11 @@ _PG_init(void)
 	sift_explain_init();
 	sift_agg_refuse_init();
 	sift_tbl_init();
+	sift_shm_block_cache_init();
+	sift_dictshm_init();
+	sift_col_leafshm_init();
+	sift_mf_combine_init();
+	sift_tbl_vm_recycle_init();
 	sift_vm_xlog_init();
 	sift_dispatch_end();
 #ifdef SIFT_TESTING

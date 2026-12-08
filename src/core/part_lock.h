@@ -32,7 +32,7 @@
 
 #define SIFT_PART_LOCK_BASE			0xFFFF6000U
 #define SIFT_PART_LOCK_SLOTS		4096U
-#define SIFT_PART_LOCK_STRIPES		1024U
+#define SIFT_PART_LOCK_STRIPES		4096U
 
 #define SIFT_SLAB_FLUSH_LOCK_BASE	0xFFFF7000U
 #define SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id) (SIFT_SLAB_FLUSH_LOCK_BASE + ((part_id) & (SIFT_PART_LOCK_SLOTS - 1)))
@@ -72,7 +72,7 @@ typedef struct SiftPartLockShm
 	SiftPartStripe stripe[SIFT_PART_LOCK_STRIPES];
 } SiftPartLockShm;
 
-StaticAssertDecl(sizeof(SiftPartLockShm) == 128 * 1024, "the partition lock stripes are 128 kB");
+StaticAssertDecl(sizeof(SiftPartLockShm) == 512 * 1024, "the partition lock stripes are 512 kB");
 
 /* The stripe of a shard of a partition of a relation: the partition lock is the stripe of its shard 0 */
 extern uint32 sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard);

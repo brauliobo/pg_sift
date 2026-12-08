@@ -9,6 +9,7 @@
 #define SIFT_SHMBUDGET_H
 
 #include "postgres.h"
+#include "storage/ipc.h"
 
 typedef enum SiftShmPoolId
 {
@@ -21,9 +22,29 @@ typedef enum SiftShmPoolId
 #define SIFT_SHM_BATCH_BYTES	((Size) 64 * 1024)
 
 extern PGDLLIMPORT int sift_shared_cache_kb;
+extern PGDLLIMPORT int sift_max_server_memory_usage;
 
 extern void sift_shm_budget_define_gucs(void);
 extern Size sift_shm_limit_bytes(void);
+
+/* Cluster-wide server memory admission tracker (sift.max_server_memory_usage, 0 = off). */
+typedef enum SiftMemAdmitState
+{
+	SIFT_ADMIT_OK = 0,			/* below 80% watermark */
+	SIFT_ADMIT_SPILL = 1,		/* >= 80% soft watermark: spill/evict aggressively */
+	SIFT_ADMIT_DENY = 2			/* >= 100% hard limit: refuse/backpressure before OOM */
+} SiftMemAdmitState;
+
+/* Cross-pool eviction hook registered by unified block cache and shared caches. */
+typedef Size (*SiftShmEvictFn) (Size target_bytes);
+extern void sift_shm_register_evictor(SiftShmEvictFn fn);
+
+extern Size sift_shm_server_memory_limit(void);
+extern Size sift_shm_server_memory_used(void);
+extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
+extern bool sift_shm_mem_admit(Size bytes);
+extern void sift_shm_mem_release(Size bytes);
+extern void sift_shm_backend_cache_note(int64 delta);
 
 /* the bytes a pool is sized at: its share of the limit */
 extern Size sift_shm_pool_bytes(SiftShmPoolId pool);
@@ -72,6 +93,8 @@ sift_shm_fixed_pool(const char *name)
 		return SIFT_SHM_COL_DICT;
 	if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
 		return SIFT_SHM_COL_LEAF;
+	if (strncmp(name, "sift_uniq_bloom", 15) == 0 && (name[15] == '\0' || name[15] == '_'))
+		return SIFT_SHM_MANIFEST;
 	return SIFT_SHM_NPOOL;
 }
 
@@ -81,5 +104,73 @@ extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
 extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
+
+/*
+ * Multiplexed SHM exit registration so all core/shm and dictshm subsystems share
+ * a single PostgreSQL before_shmem_exit slot (preventing MAX_ON_EXITS exhaustion).
+ * Non-DSA callbacks run first (LIFO), then DSA detach callbacks (LIFO, while DSM
+ * is still attached ahead of dsm_backend_shutdown), then ledger credit return.
+ */
+#ifdef SIFT_TEST_CHECK_H
+#include "utils/dsa.h"
+
+static inline void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+
+static inline void
+sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+
+static inline bool
+sift_shm_is_exiting(void)
+{
+	return false;
+}
+
+static inline void
+sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp)
+{
+	fn(a, dp);
+}
+
+static inline MemoryContext
+sift_shm_create_context(const char *name)
+{
+	(void) name;
+	return NULL;
+}
+
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	*cx = NULL;
+}
+#else
+#include "utils/dsa.h"
+#include "utils/memutils.h"
+
+extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
+extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
+extern bool sift_shm_is_exiting(void);
+/* Run a ResourceOwner DSA release callback with CurrentResourceOwner cleared so attaching a new DSM segment cannot hit ResourceOwnerEnlarge(). */
+extern void sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp);
+/* Fixed-overhead SHM/DSA control handle context outside SiftBackendCacheContext so it does not consume sift.backend_cache_kb. */
+extern MemoryContext sift_shm_create_context(const char *name);
+
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	if (*cx != NULL)
+	{
+		MemoryContextDelete(*cx);
+		*cx = NULL;
+	}
+}
+#endif
 
 #endif

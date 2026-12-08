@@ -229,6 +229,17 @@ extern void sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, c
 extern SiftPartDesc *sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *e, int *n, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor);
 extern BlockNumber sift_mf_write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartDesc *parts, int n, BlkVec *created, const SiftColDeltaAnchor *anchor);
 
+/* log.c: Format 2.1 log-structured manifest deltas and compact custom-RMGR manifest page WAL */
+extern bool sift_mf_delta_fits(int ndrop, int nadd, int nupdate, bool has_anchor);
+extern SiftColDeltaAnchor sift_mf_partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page);
+extern uint16 sift_mf_peek_head(Relation rel, const SiftPartitionEntry *entry, SiftColDeltaAnchor *anchor, int *pages);
+extern SiftPartDesc *sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page first_page, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor);
+extern BlockNumber sift_mf_write_delta(Relation rel, uint64 part_id, uint64 gen, BlockNumber prev_blk, uint64 prev_gen, uint16 depth,
+									   const uint64 *drop_gens, int ndrop, const SiftPartDesc *add_parts, int nadd,
+									   const SiftPartDesc *upd_parts, int nupdate, BlkVec *created, const SiftColDeltaAnchor *anchor);
+extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
+extern void sift_mf_fold_add(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
+
 extern bool sift_mf_anchor_get(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor *out);
 extern void sift_mf_anchor_put(const RelFileLocator *loc, const SiftPartitionEntry *entry, SiftColDeltaAnchor a);
 extern bool sift_mf_anchor_evict(void);
@@ -265,7 +276,7 @@ extern void sift_mf_note_key_sig(Change *ch, uint32 sig);
 extern void sift_mf_note_list(Change *ch, uint64 least_gen);
 extern uint64 sift_mf_least_gen(const SiftPartDesc *parts, int n);
 extern void sift_mf_key_cut(Relation rel, const SiftColMetaPageData *read, Change *ch);
-extern void sift_mf_stamp_key(SiftColMetaPageData *m, const Change *ch);
+extern void sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch);
 
 /* What the blocks a commit releases wait for (release.c) */
 extern bool sift_manifest_unshared(Relation rel);

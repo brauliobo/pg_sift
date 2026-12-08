@@ -30,12 +30,17 @@ extern bool sift_meta_is_f2(Relation rel);
 
 /* The format major of an existing relation: that of its metapage, that of a new relation while it has none; ERROR for a newer one, damage for a bad block 0 */
 extern uint16 sift_meta_resolve_major(Relation rel);
+/* The Format Major 2 minor version of an existing relation (0 for 2.0, 1 for 2.1), or sift_new_relation_format_minor() while empty */
+extern uint16 sift_meta_resolve_minor(Relation rel);
+/* Drops cached format major/minor for rel after an in-place minor upgrade */
+extern void sift_meta_memo_inval(Relation rel);
 
 /* The journal of the pairs of a scope is a key log of format major 1: the index a scope makes for one is of that format whatever a new index is */
 extern bool sift_new_format_journal;
 
-/* The format major a CREATE INDEX or a first write gives a relation */
+/* The format major and minor a CREATE INDEX or a first write gives a relation */
 extern uint16 sift_new_relation_format_major(void);
+extern uint16 sift_new_relation_format_minor(void);
 
 /*
  * The relations made until the matching pop get the major pushed, whatever the build would give them (sift.upgrade_table makes Format 2.0 when sift.test_create_format1 is on). The
