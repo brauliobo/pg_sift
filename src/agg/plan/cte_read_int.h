@@ -66,6 +66,7 @@ extern bool sift_cte_fold_consts(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth);
 extern Query *sift_cte_folded_query(const Query *q);
+extern struct HTAB *sift_cte_folded_cache(void);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
 extern Bitmapset *sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out);
 extern Bitmapset *sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out,
@@ -167,6 +168,8 @@ extern bool sift_cte_col_reaches_rel_ex(const Query *q, const List *stack, Index
 										Index reader_varno, const RangeTblEntry *fn_rte, int depth,
 										bool where_raises, bool require_body, int hop);
 extern bool sift_cte_series_query_safe(const Query *q, const List *outer_queries);
+extern bool sift_cte_trunc_unit_year_or_finer(const Node *n);
+extern bool sift_cte_calendar_endpoint(Node *n, int64 *lo, int64 *hi);
 extern bool sift_cte_ts_pl_interval_safe(Oid ts_type, Datum ts, Datum iv, Datum *out);
 extern bool sift_cte_rel_unnullable_in_from(const Node *n, Index rti);
 extern bool sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,

@@ -9,6 +9,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/prep.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
@@ -414,9 +415,10 @@ sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableEx
 	const FromExpr *from = body->jointree;
 	ProjectionWalk w = {.top = top, .owner = owner, .cte = cte, .column = column};
 
-	if (body->hasAggs || body->hasSubLinks || body->hasTargetSRFs || body->hasWindowFuncs || body->groupClause != NIL ||
+	if (body->hasAggs || body->hasTargetSRFs || body->hasWindowFuncs || body->groupClause != NIL ||
 		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->distinctClause != NIL ||
 		body->limitCount != NULL || body->limitOffset != NULL || from == NULL || list_length(from->fromlist) != 1 ||
+		(body->hasSubLinks && checkExprHasSubLink((Node *) from)) ||
 		!IsA(linitial(from->fromlist), JoinExpr) || !inner_join_tree(linitial(from->fromlist)))
 		return false;
 	return !projection_walk((Node *) top, &w);

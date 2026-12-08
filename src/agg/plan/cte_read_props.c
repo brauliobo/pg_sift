@@ -58,9 +58,10 @@ sift_cte_series_subst_mutator(Node *n, SeriesVarCtx *c)
 	return expression_tree_mutator(n, sift_cte_series_subst_mutator, c);
 }
 
-static bool
-trunc_unit_year_or_finer(const Const *uc)
+bool
+sift_cte_trunc_unit_year_or_finer(const Node *n)
 {
+	const Const *uc = (const Const *) n;
 	static const char *const units[] = {"microsecond", "microseconds", "millisecond", "milliseconds",
 		"second", "seconds", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks",
 		"month", "months", "quarter", "quarters", "year", "years"};
@@ -91,7 +92,7 @@ unwrap_date_trunc(const Node *n, Oid *trunc_fn, const Const **unit, const Const 
 		list_length(fn->args) != 2)
 		return false;
 	uc = (const Const *) linitial(fn->args);
-	if (!trunc_unit_year_or_finer(uc))
+	if (!sift_cte_trunc_unit_year_or_finer((const Node *) uc))
 		return false;
 	if (!IsA(lsecond(fn->args), FuncExpr))
 		return false;
@@ -277,6 +278,24 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 		if (c0_out != NULL) *c0_out = makeConst(ts_oid, -1, InvalidOid, sizeof(Timestamp), ts1, false, true);
 		if (c1_out != NULL && multi) *c1_out = makeConst(ts_oid, -1, InvalidOid, sizeof(Timestamp), nxt, false, true);
 		return true;
+	}
+	if (step != NULL && IsA(step, Const) && !castNode(Const, step)->constisnull &&
+		castNode(Const, step)->consttype == INTERVALOID && c0_out == NULL && c1_out == NULL &&
+		fn->funcid == F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL)
+	{
+		const Interval *iv = DatumGetIntervalP(castNode(Const, step)->constvalue);
+		int64		a_lo, a_hi, b_lo, b_hi, days;
+
+		if (!INTERVAL_NOT_FINITE(iv) && iv->month >= 0 && iv->day >= 0 && iv->time >= 0 &&
+			interval_sign(castNode(Const, step)->constvalue) > 0 && interval_max_days(iv, &days) &&
+			sift_cte_calendar_endpoint(unconstify(Node *, lo), &a_lo, &a_hi) &&
+			sift_cte_calendar_endpoint(unconstify(Node *, hi), &b_lo, &b_hi) && a_hi <= b_lo &&
+			b_hi + days < TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE)
+		{
+			if (has_date_bounds != NULL) { *has_date_bounds = true; *lo_d = a_lo; *hi_d = b_hi; }
+			if (multi_out != NULL) *multi_out = a_hi + days <= b_lo;
+			return true;
+		}
 	}
 	return false;
 }

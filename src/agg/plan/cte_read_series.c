@@ -541,7 +541,7 @@ resolve_rte_values_rows(const Query *q, const RangeTblEntry *rte, const List *ou
 }
 
 static bool
-series_distinct_vals_ok(List **vals, const bool *is_srf, int ntracked)
+series_distinct_vals_ok(List **vals, const bool *is_srf, int ntracked, const Bitmapset *nonnull)
 {
 	bool		any_multi = false;
 
@@ -551,7 +551,7 @@ series_distinct_vals_ok(List **vals, const bool *is_srf, int ntracked)
 	if (!any_multi)
 		return false;
 	for (int i = 0; i < ntracked; i++)
-		if (list_length(vals[i]) < (is_srf[i] ? 1 : 2))
+		if (!bms_is_member(i, nonnull) && list_length(vals[i]) < (is_srf[i] ? 1 : 2))
 			return false;
 	return true;
 }
@@ -718,7 +718,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 	*nonempty_out = (s.series != NULL) ? any_nonempty : true;
 	if (multi_ok_out != NULL)
 		*multi_ok_out = *nonempty_out && ((allow_series && ntracked == 1 && is_srf[0]) ||
-			(multi_ok && total_emitted >= 2 && series_distinct_vals_ok(vals, is_srf, ntracked)));
+			(multi_ok && total_emitted >= 2 && series_distinct_vals_ok(vals, is_srf, ntracked, NULL)));
 
 cleanup_fail:
 	if (vals != NULL)
@@ -773,6 +773,17 @@ sift_cte_series_column_ref(const Query *q, Index r1, Index r2, const List *value
 	return found;
 }
 
+static bool
+nonnull_series_column(const Node *n, Index rti)
+{
+	const FuncExpr *f = IsA(n, FuncExpr) ? castNode(FuncExpr, n) : NULL;
+
+	if (f != NULL && f->funcid == F_DATE_TIMESTAMP)
+		n = linitial(f->args);
+	return IsA(n, Var) && castNode(Var, n)->varno == rti &&
+		castNode(Var, n)->varattno == 1 && castNode(Var, n)->varlevelsup == 0;
+}
+
 bool
 sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, Index fn_varno,
 						 const FuncExpr *fn, const RangeTblFunction *rtf, const Bitmapset *tracked)
@@ -781,7 +792,8 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 	const TargetEntry **tes;
 	bool	   *is_srf;
 	List	  **vals;
-	bool		ok = true;
+	bool		ok = true, needs_sample = false, value_column = false;
+	Bitmapset  *nonnull = NULL;
 
 	if (tracked == NULL || bms_is_empty(tracked) || values_lists == NIL ||
 		contain_volatile_functions((Node *) values_lists) || sift_cte_planner_replaces((Node *) values_lists, NULL) ||
@@ -802,8 +814,19 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 		{ ok = false; break; }
 		vnos = pull_varnos(NULL, folded);
 		is_srf[idx] = fn_varno != 0 && bms_is_member(fn_varno, vnos);
+		value_column |= !is_srf[idx];
+		if (is_srf[idx] && nonnull_series_column(folded, fn_varno))
+			nonnull = bms_add_member(nonnull, idx);
+		else
+			needs_sample |= is_srf[idx];
 		bms_free(vnos);
 		tes[idx++] = te;
+	}
+	if (!value_column)
+	{
+		bms_free(nonnull);
+		nonnull = NULL;
+		needs_sample = true;
 	}
 	foreach_node(List, row, values_lists)
 	{
@@ -812,14 +835,14 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 
 		if (!ok) break;
 		if (!sift_cte_series_eval_fn(fn != NULL ? (Node *) fn : rtf->funcexpr, rti, row, 0, NULL, NULL,
-									 &row_multi, &c0, &c1, &clean_empty, NULL))
+									 &row_multi, needs_sample ? &c0 : NULL, needs_sample ? &c1 : NULL, &clean_empty, NULL))
 		{
 			if (clean_empty) continue;
 			ok = false; break;
 		}
 		total += row_multi ? 2 : 1;
 		for (int i = 0; i < ntracked && ok; i++)
-			for (int pass = 0; pass < (is_srf[i] && row_multi && c1 != NULL ? 2 : 1); pass++)
+			for (int pass = 0; !bms_is_member(i, nonnull) && pass < (is_srf[i] && row_multi && c1 != NULL ? 2 : 1); pass++)
 			{
 				Node	   *folded = NULL;
 
@@ -830,7 +853,8 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 				add_series_distinct_const(&vals[i], folded);
 			}
 	}
-	ok &= total >= 2 && series_distinct_vals_ok(vals, is_srf, ntracked);
+	ok &= total >= 2 && series_distinct_vals_ok(vals, is_srf, ntracked, nonnull);
+	bms_free(nonnull);
 	for (int i = 0; i < ntracked; i++)
 		list_free(vals[i]);
 	pfree(vals); pfree(is_srf); pfree(tes);
@@ -909,91 +933,4 @@ sift_cte_strip_sublinks(Node *n, bool strip_sublinks)
 	StripSublinkCx cx = {-1, strip_sublinks};
 
 	strip_sublink_ctes_walker(n, &cx);
-}
-
-typedef struct CteRefSearchCx
-{
-	const Query *root_q;
-	const char *name;
-	List	   *visited;
-	int			depth;
-	int			hop;
-} CteRefSearchCx;
-
-static bool
-cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
-{
-	if (n == NULL)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, RangeTblEntry))
-	{
-		const RangeTblEntry *rte = (const RangeTblEntry *) n;
-
-		if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup == cx->depth)
-		{
-			if (strcmp(rte->ctename, cx->name) == 0)
-				return true;
-			if (cx->hop >= 16)
-				return true;
-			foreach_node(CommonTableExpr, cte, cx->root_q->cteList)
-				if (strcmp(cte->ctename, rte->ctename) == 0 && IsA(cte->ctequery, Query) &&
-					!list_member_ptr(cx->visited, cte))
-				{
-					const int	saved = cx->depth;
-					bool		found;
-
-					cx->visited = lappend(cx->visited, cte);
-					cx->depth = 0;
-					cx->hop++;
-					found = cte_ref_search_walker(cte->ctequery, cx);
-					cx->hop--;
-					cx->depth = saved;
-					if (found)
-						return true;
-				}
-		}
-		return false;
-	}
-	if (IsA(n, Query))
-	{
-		bool		r;
-
-		cx->depth++;
-		r = query_tree_walker((Query *) n, cte_ref_search_walker, cx, QTW_EXAMINE_RTES_BEFORE);
-		cx->depth--;
-		return r;
-	}
-	return expression_tree_walker(n, cte_ref_search_walker, cx);
-}
-
-bool
-sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes)
-{
-	CteRefSearchCx cx = {q, name, NIL, 0, 0};
-	Query		rest = *q;
-	int			rti = 0;
-	bool		found = false;
-
-	foreach_node(RangeTblEntry, rte, q->rtable)
-	{
-		rti++;
-		if (bms_is_member(rti, read_rtis) && rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
-			cte_ref_search_walker((Node *) rte->subquery, &cx))
-		{ found = true; break; }
-	}
-	if (!found)
-		foreach_ptr(CommonTableExpr, cte, read_ctes)
-			if (cte_ref_search_walker(cte->ctequery, &cx))
-			{ found = true; break; }
-	if (!found)
-	{
-		rest.rtable = NIL;
-		rest.cteList = NIL;
-		rest.setOperations = NULL;
-		found = query_tree_walker(&rest, cte_ref_search_walker, &cx, QTW_IGNORE_RANGE_TABLE);
-	}
-	list_free(cx.visited);
-	return found;
 }

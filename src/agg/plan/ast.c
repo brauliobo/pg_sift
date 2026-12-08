@@ -115,3 +115,38 @@ sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt)
 	sgc->tleSortGroupRef = assignSortGroupRef(tle, tlist);
 	return sgc;
 }
+
+static bool
+plan_has_node(const Plan *p, bool (*pred) (const Plan *, const void *), const void *arg)
+{
+	if (p == NULL)
+		return false;
+	if (pred(p, arg))
+		return true;
+	if (IsA(p, CustomScan))
+		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
+			if (plan_has_node(c, pred, arg))
+				return true;
+	if (IsA(p, Append))
+		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
+			if (plan_has_node(c, pred, arg))
+				return true;
+	if (IsA(p, MergeAppend))
+		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
+			if (plan_has_node(c, pred, arg))
+				return true;
+	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred, arg))
+		return true;
+	return plan_has_node(p->lefttree, pred, arg) || plan_has_node(p->righttree, pred, arg);
+}
+
+bool
+sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg)
+{
+	if (plan_has_node(stmt->planTree, pred, arg))
+		return true;
+	foreach_ptr(Plan, sp, stmt->subplans)
+		if (plan_has_node(sp, pred, arg))
+			return true;
+	return false;
+}

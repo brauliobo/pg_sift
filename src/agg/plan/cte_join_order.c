@@ -1,13 +1,17 @@
 #include "postgres.h"
 
 #include "catalog/catalog.h"
+#include "catalog/pg_am_d.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 
 #include "agg/agg.h"
 #include "agg/call_raises.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_join_order.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
@@ -33,6 +37,7 @@ struct SiftJoinOrigins
 	List	   *queries;
 	List	   *stack;
 	Bitmapset  *raising_ctes;
+	Bitmapset  *quiet_lookups;
 };
 
 typedef struct JoinInput
@@ -138,6 +143,20 @@ describe_queries(Node *n, SiftJoinOrigins *origins)
 				scans = lappend(scans, scan_description(rte, origins));
 		origins->stack = list_delete_last(origins->stack);
 		lfirst(list_nth_cell(origins->queries, id)) = scans;
+		return false;
+	}
+	if (IsA(n, SubLink))
+	{
+		const SubLink *sl = castNode(SubLink, n);
+		int			id;
+
+		describe_queries(sl->testexpr, origins);
+		id = list_length(origins->queries);
+		describe_queries(sl->subselect, origins);
+		if (sl->subLinkType == ANY_SUBLINK && !sift_agg_has_outer_vars(sl->subselect, 0) &&
+			!contain_volatile_functions(n) && !agg_cte_body_expr_may_raise_stack(origins->stack, NULL, n, NIL, false))
+			foreach_ptr(ScanOrigin, origin, (List *) list_nth(origins->queries, id))
+				origins->quiet_lookups = bms_add_member(origins->quiet_lookups, origin->id);
 		return false;
 	}
 	return expression_tree_walker(n, describe_queries, origins);
@@ -305,6 +324,44 @@ static bool
 quiet_plan(const Plan *p)
 {
 	return agg_node_quiet((Node *) p->qual) && agg_node_quiet((Node *) p->targetlist);
+}
+
+static bool
+quiet_lookup_plan(const Plan *plan, const JoinOrder *order)
+{
+	const RangeTblEntry *rte;
+	int			id;
+	Oid			index = InvalidOid;
+
+	check_stack_depth();
+	if (!serial_plan(plan) || plan->initPlan != NIL || !bms_is_empty(plan->extParam) || !quiet_plan(plan))
+		return false;
+	if (IsA(plan, Material))
+		return quiet_lookup_plan(plan->lefttree, order);
+	if (IsA(plan, IndexScan))
+	{
+		const IndexScan *scan = castNode(IndexScan, plan);
+
+		if (scan->indexqual != NIL || scan->indexorderby != NIL)
+			return false;
+		index = scan->indexid;
+	}
+	else if (IsA(plan, IndexOnlyScan))
+	{
+		const IndexOnlyScan *scan = castNode(IndexOnlyScan, plan);
+
+		if (scan->indexqual != NIL || scan->indexorderby != NIL)
+			return false;
+		index = scan->indexid;
+	}
+	else if (!IsA(plan, SeqScan))
+		return false;
+	rte = rt_fetch(scan_relid(plan), order->stmt->rtable);
+	id = scan_origin(rte);
+
+	return id >= 0 && bms_is_member(id, order->origins->quiet_lookups) &&
+		get_rel_relam(rte->relid) == HEAP_TABLE_AM_OID && !agg_rte_raises_itself(rte) &&
+		(!OidIsValid(index) || get_rel_relam(index) == BTREE_AM_OID);
 }
 
 static bool
@@ -558,7 +615,10 @@ inspect_order(JoinOrder *order)
 		raising_ctes = bms_add_members(raising_ctes, input->raising_ctes);
 		subplans = bms_add_members(subplans, input->subplans);
 	}
-	return bms_num_members(subplans) == list_length(order->stmt->subplans);
+	foreach_ptr(Plan, sub, order->stmt->subplans)
+		if (!bms_is_member(foreach_current_index(sub) + 1, subplans) && !quiet_lookup_plan(sub, order))
+			return false;
+	return true;
 }
 
 bool

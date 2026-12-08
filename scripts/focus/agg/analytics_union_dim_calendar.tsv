@@ -1,0 +1,1 @@
+agg/analytics_union_dim_calendar	src/agg/plan/cte_join_order.c:sift_cte_same_join_order src/agg/plan/cte_projection.c:sift_cte_projects_after_join src/agg/plan/cte_read_body.c:sift_cte_calendar_endpoint src/agg/plan/cte_read_props.c:sift_cte_series_query_safe src/agg/plan/cte_read_series.c:sift_cte_series_multi_ok src/agg/plan/union_collapse.c:sift_agg_union_cte_collapse

@@ -1,12 +1,19 @@
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/date.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+#include "utils/timestamp.h"
 
+#include "agg/agg.h"
+#include "agg/int_bounds.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
@@ -518,4 +525,166 @@ sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_
 	chk->targetList = skip_tlist ? NIL : (List *) strip_aggs_mutator((Node *) chk->targetList, &cx);
 	chk->havingQual = strip_aggs_mutator(chk->havingQual, &cx);
 	return cx.raises || agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
+}
+
+/* Bounds in whole days, including time zone changes at both casts around truncation. */
+bool
+sift_cte_calendar_endpoint(Node *n, int64 *lo, int64 *hi)
+{
+	const int	timezone_days = 7;
+
+	check_stack_depth();
+	if (IsA(n, Const))
+	{
+		const Const *c = castNode(Const, n);
+		Timestamp	ts;
+
+		if (c->constisnull)
+			return false;
+		if (c->consttype == DATEOID && !DATE_NOT_FINITE(DatumGetDateADT(c->constvalue)))
+		{
+			*lo = *hi = DatumGetDateADT(c->constvalue);
+			return *lo >= DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE &&
+				*hi < TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE;
+		}
+		if (c->consttype != TIMESTAMPOID && c->consttype != TIMESTAMPTZOID)
+			return false;
+		ts = DatumGetTimestamp(c->constvalue);
+		if (TIMESTAMP_NOT_FINITE(ts))
+			return false;
+		*lo = ts / USECS_PER_DAY - (ts % USECS_PER_DAY < 0);
+		*hi = ts / USECS_PER_DAY + (ts % USECS_PER_DAY > 0);
+		return true;
+	}
+	if (IsA(n, OpExpr))
+	{
+		const OpExpr *op = castNode(OpExpr, n);
+		int64		dlo, dhi;
+
+		if (get_opcode(op->opno) != F_DATE_PL_INTERVAL || list_length(op->args) != 2 ||
+			!IsA(lsecond(op->args), Const) || castNode(Const, lsecond(op->args))->constisnull ||
+			!agg_interval_day_bounds(lsecond(op->args), NIL, NIL, &dlo, &dhi) ||
+			!sift_cte_calendar_endpoint(linitial(op->args), lo, hi))
+			return false;
+		*lo += dlo;
+		*hi += dhi;
+	}
+	else if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *fn = castNode(FuncExpr, n);
+		const Oid	fid = fn->funcid;
+
+		if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
+		{
+			if (!sift_cte_trunc_unit_year_or_finer(linitial(fn->args)) ||
+				!sift_cte_calendar_endpoint(lsecond(fn->args), lo, hi))
+				return false;
+			const int margin = fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ ? 2 * timezone_days : 0;
+
+			*lo -= 366 + margin;
+			*hi += margin;
+		}
+		else if (fid == F_DATE_TIMESTAMP || fid == F_TIMESTAMP_DATE || fid == F_DATE_TIMESTAMPTZ || fid == F_TIMESTAMPTZ_DATE)
+		{
+			const int margin = fid == F_DATE_TIMESTAMPTZ || fid == F_TIMESTAMPTZ_DATE ? timezone_days : 0;
+
+			if (!sift_cte_calendar_endpoint(linitial(fn->args), lo, hi))
+				return false;
+			*lo -= margin;
+			*hi += margin;
+		}
+		else
+			return false;
+	}
+	else
+		return false;
+	return *lo >= DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE &&
+		*hi < TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE;
+}
+
+typedef struct CteRefSearchCx
+{
+	const Query *root_q;
+	const char *name;
+	List	   *visited;
+	int			depth;
+	int			hop;
+} CteRefSearchCx;
+
+static bool
+cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = (const RangeTblEntry *) n;
+
+		if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup == cx->depth)
+		{
+			if (strcmp(rte->ctename, cx->name) == 0)
+				return true;
+			if (cx->hop >= 16)
+				return true;
+			foreach_node(CommonTableExpr, cte, cx->root_q->cteList)
+				if (strcmp(cte->ctename, rte->ctename) == 0 && IsA(cte->ctequery, Query) &&
+					!list_member_ptr(cx->visited, cte))
+				{
+					const int	saved = cx->depth;
+					bool		found;
+
+					cx->visited = lappend(cx->visited, cte);
+					cx->depth = 0;
+					cx->hop++;
+					found = cte_ref_search_walker(cte->ctequery, cx);
+					cx->hop--;
+					cx->depth = saved;
+					if (found)
+						return true;
+				}
+		}
+		return false;
+	}
+	if (IsA(n, Query))
+	{
+		bool		r;
+
+		cx->depth++;
+		r = query_tree_walker((Query *) n, cte_ref_search_walker, cx, QTW_EXAMINE_RTES_BEFORE);
+		cx->depth--;
+		return r;
+	}
+	return expression_tree_walker(n, cte_ref_search_walker, cx);
+}
+
+bool
+sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes)
+{
+	CteRefSearchCx cx = {q, name, NIL, 0, 0};
+	Query		rest = *q;
+	int			rti = 0;
+	bool		found = false;
+
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		rti++;
+		if (bms_is_member(rti, read_rtis) && rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
+			cte_ref_search_walker((Node *) rte->subquery, &cx))
+		{ found = true; break; }
+	}
+	if (!found)
+		foreach_ptr(CommonTableExpr, cte, read_ctes)
+			if (cte_ref_search_walker(cte->ctequery, &cx))
+			{ found = true; break; }
+	if (!found)
+	{
+		rest.rtable = NIL;
+		rest.cteList = NIL;
+		rest.setOperations = NULL;
+		found = query_tree_walker(&rest, cte_ref_search_walker, &cx, QTW_IGNORE_RANGE_TABLE);
+	}
+	list_free(cx.visited);
+	return found;
 }

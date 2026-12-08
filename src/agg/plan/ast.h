@@ -61,4 +61,6 @@ extern SortGroupClause *sift_agg_sort_clause(Query *q, TargetEntry *tle);
 /* SortGroupClause for tle using get_sort_group_operators and assignSortGroupRef against tlist */
 extern SortGroupClause *sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt);
 
-#endif							/* SIFT_AGG_PLAN_AST_H */
+extern bool sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg);
+
+#endif

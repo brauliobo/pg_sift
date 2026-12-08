@@ -5,6 +5,8 @@
 #include "access/xact.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "utils/hsearch.h"
+#include "utils/memutils.h"
 
 #include "agg/agg.h"
 #include "agg/plan/cte_read_int.h"
@@ -110,4 +112,25 @@ sift_cte_folded_query(const Query *q)
 		lfirst(lc) = frte;
 	}
 	return f;
+}
+
+typedef struct FoldedEntry { const Query *q; Query *folded; } FoldedEntry;
+
+HTAB *
+sift_cte_folded_cache(void)
+{
+	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
+
+	return hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+}
+
+Query *
+sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q)
+{
+	bool		found;
+	FoldedEntry *entry = hash_search(folded_cache, &q, HASH_ENTER, &found);
+
+	if (!found)
+		entry->folded = sift_cte_folded_query(q);
+	return entry->folded;
 }

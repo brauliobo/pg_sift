@@ -337,7 +337,7 @@ column_type(const Expr *e, const SetOperationStmt *set, int col)
 }
 
 static Expr *
-merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard)
+merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard, const List *parents)
 {
 	Expr	  **exprs = u->exprs;
 	Expr	  **constants = u->column;
@@ -350,7 +350,7 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 		TargetEntry *te = list_nth_node(TargetEntry, q->targetList, col);
 		Expr	   *e = te->expr;
 
-		if (te->resjunk || !column_type(e, set, col) || agg_query_expr_may_raise(q, (Node *) e))
+		if (te->resjunk || !column_type(e, set, col) || agg_cte_body_expr_may_raise_stack(parents, q, (Node *) e, NIL, true))
 			return NULL;
 		exprs[i] = e;
 		identical &= equal(e, exprs[0]);
@@ -364,7 +364,7 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 	if (identical)
 	{
 		/* A pulled-up outer filter can evaluate this before the join or its WHERE. */
-		if (agg_query_qual_may_raise(u->arms[0].query, (Node *) exprs[0]))
+		if (agg_cte_body_expr_may_raise_stack(parents, u->arms[0].query, (Node *) exprs[0], NIL, false))
 			return (Expr *) sift_agg_case_when(guard, (Node *) exprs[0]);
 		return exprs[0];
 	}
@@ -512,7 +512,6 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	range_qual = (Node *) make_orclause(bounds);
 	if (!guarded_quals(stack, first, &quals, range_qual, u.date->varno, raising_rel))
 		return NULL;
-	list_free(stack);
 	common = makeFromExpr(first->jointree->fromlist, (Node *) make_ands_explicit(quals));
 	guard = make_and_qual(range_qual, agg_inner_quals((Node *) common));
 
@@ -523,11 +522,12 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 
 		if (te->resjunk || col < 0 || col >= ncols)
 			return NULL;
-		te->expr = merge_column(&u, set, col, guard);
+		te->expr = merge_column(&u, set, col, guard, stack);
 		if (te->expr == NULL || !column_type(te->expr, set, col))
 			return NULL;
 		outputs = lappend(outputs, te);
 	}
+	list_free(stack);
 	for (int i = 0; i < u.narms; i++)
 		u.values->values_lists = lappend(u.values->values_lists, u.arms[i].values);
 
@@ -729,41 +729,10 @@ unsafe_union_scan(const Plan *plan, const void *arg)
 	}
 }
 
-static bool
-union_plan_has_unsafe(const Plan *p, const UnionScanCheck *check)
-{
-	if (p == NULL)
-		return false;
-	if (unsafe_union_scan(p, check))
-		return true;
-	if (IsA(p, CustomScan))
-		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (union_plan_has_unsafe(c, check))
-				return true;
-	if (IsA(p, Append))
-		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (union_plan_has_unsafe(c, check))
-				return true;
-	if (IsA(p, MergeAppend))
-		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (union_plan_has_unsafe(c, check))
-				return true;
-	if (IsA(p, SubqueryScan) && union_plan_has_unsafe(((const SubqueryScan *) p)->subplan, check))
-		return true;
-	return union_plan_has_unsafe(p->lefttree, check) || union_plan_has_unsafe(p->righttree, check);
-}
-
 bool
 sift_agg_union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
 {
 	const UnionScanCheck check = {stmt->rtable, relations, baseline};
 
-	if (relations == NIL)
-		return true;
-	if (union_plan_has_unsafe(stmt->planTree, &check))
-		return false;
-	foreach_ptr(Plan, sp, stmt->subplans)
-		if (union_plan_has_unsafe(sp, &check))
-			return false;
-	return true;
+	return relations == NIL || !sift_agg_stmt_has_node(stmt, unsafe_union_scan, &check);
 }

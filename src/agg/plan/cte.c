@@ -461,44 +461,9 @@ static bool is_agg_scan_node(const Plan *p, const void *arg) { return IsA(p, Cus
 static bool is_agg_family_node(const Plan *p, const void *arg) { return IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p); }
 static bool is_par_append_node(const Plan *p, const void *arg) { return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware; }
 
-static bool
-plan_has_node(const Plan *p, bool (*pred) (const Plan *, const void *), const void *arg)
-{
-	if (p == NULL)
-		return false;
-	if (pred(p, arg))
-		return true;
-	if (IsA(p, CustomScan))
-		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (plan_has_node(c, pred, arg))
-				return true;
-	if (IsA(p, Append))
-		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (plan_has_node(c, pred, arg))
-				return true;
-	if (IsA(p, MergeAppend))
-		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (plan_has_node(c, pred, arg))
-				return true;
-	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred, arg))
-		return true;
-	return plan_has_node(p->lefttree, pred, arg) || plan_has_node(p->righttree, pred, arg);
-}
-
-static bool
-stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg)
-{
-	if (plan_has_node(stmt->planTree, pred, arg))
-		return true;
-	foreach_ptr(Plan, sp, stmt->subplans)
-		if (plan_has_node(sp, pred, arg))
-			return true;
-	return false;
-}
-
-static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_par_append_node, NULL); }
-static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node, NULL); }
-static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node, NULL); }
+static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_par_append_node, NULL); }
+static bool runs_agg_scan(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_agg_scan_node, NULL); }
+static bool runs_agg_family(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_agg_family_node, NULL); }
 
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
 static bool

@@ -30,7 +30,6 @@
 #include "core/limits.h"
 #include "core/sift.h"
 
-typedef struct FoldedEntry { const Query *q; Query *folded; } FoldedEntry;
 typedef struct VisitedKey { const Query *q; uint64 stack_hash; uint32 flags; uint32 used_hash; } VisitedKey;
 typedef enum ReaderRaise { READER_QUIET, READER_RAISES_EXCUSED, READER_RAISES } ReaderRaise;
 typedef struct VisitedNode { List *stack; Bitmapset *used; ReaderRaise raises; bool done, uncovered, reads, bar, qbar, uncond_reaches; List *mat_deps; struct VisitedNode *next; } VisitedNode;
@@ -113,17 +112,6 @@ query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlis
 
 static bool walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, ReadWalk *rw,
 					   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out);
-
-Query *
-sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q)
-{
-	bool		found;
-	FoldedEntry *entry = hash_search(folded_cache, &q, HASH_ENTER, &found);
-
-	if (!found)
-		entry->folded = sift_cte_folded_query(q);
-	return entry->folded;
-}
 
 static CommonTableExpr *
 cte_target(const RangeTblEntry *rte, const ReadWalk *rw)
@@ -924,7 +912,6 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	CteBodyRaises raises = {0};
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,
 		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.union_body = proof == SIFT_CTE_READERS_UNION,.all_covered = true,.all_uncond = true,.rest_whole = true};
-	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
 	bool		ok = sift_cte_check_body(top, owner, cte, ancestors, parents_top_first, safe_queries, force_where_raises, &raises);
 
 	list_free(ancestors);
@@ -937,7 +924,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.quiet_body = raises.raising == NULL && !raises.where && !raises.rest;
 		rw.only_hoist_where = raises.only_hoist_where;
 		rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
-		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		rw.folded_cache = sift_cte_folded_cache();
 		ok = (rw.quiet_body || (!rw.inline_dimension && !sift_cte_drops_rows((Node *) owner, body))) &&
 			try_readers(top, cte, rw, serial_append_needed, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 		if (!ok && (proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE || proof == SIFT_CTE_READERS_UNION))
