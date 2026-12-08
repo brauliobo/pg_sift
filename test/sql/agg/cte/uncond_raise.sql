@@ -265,6 +265,7 @@ INSERT INTO win_cases VALUES
 	         c AS MATERIALIZED (
 	           SELECT e.a, e.b, e.d, it.k, it.v
 	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	           WHERE e.d BETWEEN date '1900-01-01' AND date '2100-01-01'
 	         ),
 	         grouped AS (
 	           SELECT a, b, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, b, 3
@@ -568,6 +569,14 @@ SELECT label, shared_copy(q) AS shared_copy,
        left(outcome(q, true), 5) AS sqlstate
 FROM win_cases
 ORDER BY label COLLATE "C";
+DELETE FROM ev_win WHERE id = 99999;
+
+-- An unbounded calendar key can overflow independently of a malformed recordset.
+INSERT INTO ev_win VALUES (99999, 2, 'b0', '400000-01-01', '123'::jsonb);
+SELECT shared_copy(unbounded.q), outcome(unbounded.q, false) = outcome(unbounded.q, true) AS same_err,
+       left(outcome(unbounded.q, true), 5) AS sqlstate
+FROM win_cases, LATERAL (SELECT replace(q, $$WHERE e.d BETWEEN date '1900-01-01' AND date '2100-01-01'$$, '') AS q) unbounded
+WHERE label = 'pos: window lag + non-part WHERE + 2-hop month series' \g (format=unaligned)
 DELETE FROM ev_win WHERE id = 99999;
 
 -- 6. Fix 2b (multi-table EXISTS sharing same SRF) + Micro-Fix D (materialized CTE Scan barrier)

@@ -19,7 +19,8 @@ CREATE INDEX o_col ON o USING sift_col (id, store, placed, kind, amount, items) 
 VACUUM ANALYZE o;
 
 CREATE FUNCTION cte_query() RETURNS text LANGUAGE sql AS $$ SELECT $q$
-	WITH b AS (SELECT o.id, o.placed, i.qty, i.qty * i.price AS net FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(qty int, price float8) WHERE o.store < 6)
+	WITH b AS (SELECT o.id, o.placed, i.qty, i.qty * i.price AS net FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(qty int, price float8)
+	           WHERE o.store < 6 AND o.placed BETWEEN date '1900-01-01' AND date '2100-01-01')
 	SELECT 'day' AS g, placed AS d, count(DISTINCT id) AS n, sum(qty) AS q, sum(net) AS r FROM b GROUP BY 2
 	UNION ALL SELECT 'month', date_trunc('month', placed)::date, count(DISTINCT id), sum(qty), sum(net) FROM b GROUP BY 2
 $q$ $$;

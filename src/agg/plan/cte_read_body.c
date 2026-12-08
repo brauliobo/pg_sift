@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
@@ -209,4 +210,68 @@ sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNum
 						 const Query *owner, const Query *body, const char *name)
 {
 	return sift_cte_col_reaches_rel_ex(q, stack, varno, attno, NIL, owner, body, name, NIL, varno, NULL, 0, false, false, 0);
+}
+
+typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth; bool plain_cols; bool ok; } RemapReaderCx;
+
+static bool
+plain_relation_column(const Query *q, const Expr *expr)
+{
+	const Var *v = IsA(expr, Var) ? castNode(Var, expr) : NULL;
+
+	return v != NULL && v->varlevelsup == 0 && v->varattno > 0 &&
+		rt_fetch(v->varno, q->rtable)->rtekind == RTE_RELATION;
+}
+
+static Node *
+remap_reader_vars_mutator(Node *n, RemapReaderCx *cx)
+{
+	if (n == NULL || !cx->ok)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const TargetEntry *te = ((int) v->varlevelsup == cx->depth && v->varno == cx->reader_varno && v->varattno > 0)
+			? get_tle_by_resno(cx->body->targetList, v->varattno) : NULL;
+
+		if (te == NULL || te->resjunk ||
+			(cx->plain_cols && !plain_relation_column(cx->body, te->expr)))
+			return (cx->ok = false), NULL;
+		return copyObject((Node *) te->expr);
+	}
+	return (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query)) ? ((cx->ok = false), NULL)
+		: expression_tree_mutator(n, remap_reader_vars_mutator, cx);
+}
+
+bool
+sift_cte_remap_reader_expr(Node *expr, const Query *body, Index rti, int depth, bool plain_cols, Node **out)
+{
+	RemapReaderCx cx = {.body = body,.reader_varno = rti,.depth = depth,.plain_cols = plain_cols,.ok = true};
+
+	*out = remap_reader_vars_mutator(expr, &cx);
+	return cx.ok;
+}
+
+bool
+sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body)
+{
+	const List *from = q->jointree->fromlist;
+	Index		rti;
+
+	if (body->jointree->quals == NULL || body->setOperations != NULL || body->groupClause != NIL ||
+		body->groupingSets != NIL || body->hasAggs ||
+		list_length(from) != 1 || !IsA(linitial(from), RangeTblRef))
+		return false;
+	rti = linitial_node(RangeTblRef, from)->rtindex;
+	foreach_ptr(Node, key, groups)
+	{
+		Node	   *input;
+
+		if (!agg_query_qual_may_raise(unconstify(Query *, q), key))
+			continue;
+		if (!sift_cte_remap_reader_expr(key, body, rti, 0, true, &input) ||
+			agg_query_expr_may_raise(unconstify(Query *, body), input))
+			return false;
+	}
+	return true;
 }

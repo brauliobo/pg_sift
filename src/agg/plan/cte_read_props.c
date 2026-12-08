@@ -672,25 +672,7 @@ sift_cte_rel_unnullable_in_from(const Node *n, Index rti)
 		 (((const JoinExpr *) n)->jointype == JOIN_RIGHT && sift_cte_rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti)));
 }
 
-typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth; bool ok; } RemapReaderCx;
 typedef struct ExistsVarsCx { int depth; bool ok; } ExistsVarsCx;
-
-static Node *
-remap_reader_vars_mutator(Node *n, RemapReaderCx *cx)
-{
-	if (n == NULL || !cx->ok)
-		return NULL;
-	if (IsA(n, Var))
-	{
-		const Var  *v = (const Var *) n;
-		const TargetEntry *te = ((int) v->varlevelsup == cx->depth && v->varno == cx->reader_varno && v->varattno > 0)
-			? get_tle_by_resno(cx->body->targetList, v->varattno) : NULL;
-
-		return (te == NULL || te->resjunk) ? ((cx->ok = false), NULL) : copyObject((Node *) te->expr);
-	}
-	return (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query)) ? ((cx->ok = false), NULL)
-		: expression_tree_mutator(n, remap_reader_vars_mutator, cx);
-}
 
 static bool
 exists_vars_at_depth_walker(Node *n, ExistsVarsCx *cx)
@@ -714,7 +696,6 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 {
 	const RangeTblFunction *rd_rtf, *er_rtf;
 	const FuncExpr *rd_fn, *er_fn;
-	RemapReaderCx rcx = {.body = body, .reader_varno = reader_varno, .depth = depth, .ok = true};
 	ExistsVarsCx ecx = {.depth = er_depth, .ok = true};
 	Node	   *remapped_args, *er_args;
 	Relids		rvars;
@@ -737,8 +718,8 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 	if (rd_fn->funcid != er_fn->funcid || rd_fn->funcresulttype != er_fn->funcresulttype ||
 		rd_fn->funccollid != er_fn->funccollid || rd_fn->inputcollid != er_fn->inputcollid || rd_fn->funcvariadic != er_fn->funcvariadic)
 		return false;
-	remapped_args = remap_reader_vars_mutator((Node *) rd_fn->args, &rcx);
-	if (!rcx.ok || !sift_cte_fold_spine_expr(remapped_args, &remapped_args))
+	if (!sift_cte_remap_reader_expr((Node *) rd_fn->args, body, reader_varno, depth, false, &remapped_args) ||
+		!sift_cte_fold_spine_expr(remapped_args, &remapped_args))
 		return false;
 	rvars = pull_varnos(NULL, remapped_args);
 	args_match = bms_is_subset(rvars, tvars);

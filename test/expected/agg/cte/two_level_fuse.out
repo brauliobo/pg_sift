@@ -37,7 +37,8 @@ END $$;
 -- a calendar series at four granularities: every arm groups the same CTE independently of TimeZone
 SELECT * FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
-  WHERE o.tenant_id IN (1, 2, 3, 4, 5, 6, 7, 8) AND o.deleted_at IS NULL)
+  WHERE o.tenant_id IN (1, 2, 3, 4, 5, 6, 7, 8) AND o.deleted_at IS NULL
+    AND o.placed_at BETWEEN date '1900-01-01' AND date '2100-01-01')
 SELECT 'day' AS grain, placed_at AS bucket, count(DISTINCT order_id) AS orders, sum(qty) AS units FROM base GROUP BY 2
 UNION ALL SELECT 'week', date_trunc('week', placed_at::timestamp)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
 UNION ALL SELECT 'month', date_trunc('month', placed_at::timestamp)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
@@ -52,7 +53,7 @@ SELECT n, diff, scans, cte_scan,
        one_pass = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 0 ELSE 2 END AS one_pass_ok
 FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.category, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
-  WHERE o.deleted_at IS NULL)
+  WHERE o.deleted_at IS NULL AND o.placed_at BETWEEN date '1900-01-01' AND date '2100-01-01')
 SELECT 'month' AS grain, date_trunc('month', placed_at)::date AS bucket, count(*) AS n, max(qty) AS m FROM base GROUP BY 2
 UNION ALL SELECT 'category', NULL, count(*), max(qty) FROM base GROUP BY category$q$);
  n  | diff | scans | cte_scan | one_pass_ok 

@@ -166,7 +166,9 @@ query_own_raises(const Query *q, bool rest_covered, bool skip_tlist, bool *pre_s
 																	rte->securityQuals, rte->tablesample,
 																	rte->tablefunc)) ||
 			(sift_rte_groupexprs(rte) != NIL &&
-			 agg_query_expr_may_raise(&no_quals, (Node *) sift_rte_groupexprs(rte))))
+			 agg_query_expr_may_raise(&no_quals, (Node *) sift_rte_groupexprs(rte)) &&
+			 !(rest_covered && rw->rest_raises && !rw->where_raises &&
+			   sift_cte_groups_quiet_after_input(q, sift_rte_groupexprs(rte), rw->body))))
 			return (*pre_scan_raises = true), true;
 	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
 	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
