@@ -84,7 +84,9 @@ extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_querie
 extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args);
 extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
 										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
-extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
+extern bool sift_cte_from_has_full_join(const Node *n);
+extern Bitmapset *sift_cte_full_join_leaves(const Query *q, const JoinExpr *j);
+extern bool sift_cte_full_join_merged_nonnull_ok(Query *q, const Bitmapset *leaves);
 extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v);
 extern bool sift_cte_full_join_reads_both(Node *n, const Bitmapset *readers);
 extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
@@ -93,7 +95,7 @@ extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const Join
 /* The join demands a separate grouped input. Its plan determines which input runs first. */
 static inline bool
 sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTblEntry *rte,
-							   const CommonTableExpr *cte, Index rti, uint8 flags)
+							   const CommonTableExpr *cte, Index rti, uint8 flags, const Bitmapset *full_join_leaves)
 {
 	const Query *sub = cte != NULL ? castNode(Query, cte->ctequery) : rte->subquery;
 	const JoinExpr *j;
@@ -102,13 +104,18 @@ sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTb
 
 	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
 		sub == NULL || sub->limitCount != NULL || sub->limitOffset != NULL || sub->hasTargetSRFs ||
-		q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
+		q->jointree == NULL || list_length(q->jointree->fromlist) != 1 ||
 		!IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	j = linitial_node(JoinExpr, q->jointree->fromlist);
-	if (!IsA(j->larg, RangeTblRef) || !IsA(j->rarg, RangeTblRef) ||
-		!(j->jointype == JOIN_FULL || (j->jointype == JOIN_LEFT && castNode(RangeTblRef, j->larg)->rtindex == rti) ||
-		  (j->jointype == JOIN_RIGHT && castNode(RangeTblRef, j->rarg)->rtindex == rti)))
+	if (j->jointype == JOIN_FULL)
+	{
+		if (!bms_is_member(rti, full_join_leaves))
+			return false;
+	}
+	else if (q->jointree->quals != NULL || !IsA(j->larg, RangeTblRef) || !IsA(j->rarg, RangeTblRef) ||
+			 !((j->jointype == JOIN_LEFT && castNode(RangeTblRef, j->larg)->rtindex == rti) ||
+			   (j->jointype == JOIN_RIGHT && castNode(RangeTblRef, j->rarg)->rtindex == rti)))
 		return false;
 	if (sub->hasAggs || sub->groupClause != NIL)
 		return true;

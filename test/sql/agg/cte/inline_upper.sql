@@ -1,7 +1,4 @@
--- A CTE that two aggregates read is planned inline when that puts the aggregates in the scan. Above the aggregates there can be a plan that costs
--- far more than they do (a FULL JOIN of the two on a key the planner cannot estimate, a window over its rows, 100 rows assumed for each call of a
--- set-returning function): it is the same in both plans, so it is not what decides the choice. Here the arms are a spine of buckets joined to the
--- rows of the CTE by a jsonb array of keys, the two documents of each row aggregated as two series, and the series combined with a window.
+-- Two aggregates read a shared CTE below a FULL JOIN and a window. Their input order can change when the CTE is inlined.
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE events (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, metrics jsonb NOT NULL, payload jsonb);
@@ -62,9 +59,23 @@ BEGIN
 	RETURN d;
 END $$;
 
--- The automatic rewrite keeps the guarded bucket calculation behind the shared CTE. A plain date column can inline.
+-- Both automatic plans retain the shared CTE. Explicit inlining still uses a Sift scan.
 SELECT scan_nodes(series_query('')) AS shared_cte_nodes, scan_nodes(series_query('NOT MATERIALIZED')) AS inline_nodes,
        scan_nodes(series_query('', 'e.ts')) AS plain_date_nodes;
 SELECT differences(series_query('')) AS shared_cte_differences, differences(series_query('NOT MATERIALIZED')) AS inline_differences;
+CREATE FUNCTION pg_temp.series_state(q text, enabled boolean) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE q;
+  RETURN '00000';
+EXCEPTION WHEN invalid_parameter_value OR invalid_text_representation THEN
+  RETURN SQLSTATE;
+END $$;
+UPDATE events SET payload = '{"parts":[{"cat":"metric_a","score":"invalid"}]}', metrics = '[]' WHERE id = 1;
+\pset format unaligned
+SELECT pg_temp.series_state(series_query('', 'e.ts'), false) AS postgres,
+       pg_temp.series_state(series_query('', 'e.ts'), true) AS sift,
+       pg_temp.series_state(series_query('NOT MATERIALIZED', 'e.ts'), true) AS inlined;
+
 DROP FUNCTION differences, scan_nodes, series_query;
 DROP TABLE events, dims;

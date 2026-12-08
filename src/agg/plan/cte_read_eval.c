@@ -468,73 +468,115 @@ sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, 
 	return true;
 }
 
-static bool
-coalesce_covers_both(const CoalesceExpr *ce, Relids lrels, Relids rrels)
+bool
+sift_cte_from_has_full_join(const Node *n)
 {
-	bool		has_l = false, has_r = false;
-
-	if (contain_volatile_functions((Node *) ce) || sift_cte_planner_replaces((Node *) ce, NULL) || agg_node_has_outer_ref((Node *) ce, 0))
-		return false;
-	foreach_ptr(Node, a, ce->args)
+	check_stack_depth();
+	if (IsA(n, JoinExpr))
 	{
-		const Var  *v;
+		const JoinExpr *j = castNode(JoinExpr, n);
 
-		while (a != NULL && IsA(a, RelabelType))
-			a = (Node *) ((const RelabelType *) a)->arg;
-		if (a == NULL || !IsA(a, Var))
-			return false;
-		v = (const Var *) a;
+		return j->jointype == JOIN_FULL || sift_cte_from_has_full_join(j->larg) || sift_cte_from_has_full_join(j->rarg);
+	}
+	if (IsA(n, FromExpr))
+		foreach_ptr(Node, child, castNode(FromExpr, n)->fromlist)
+			if (sift_cte_from_has_full_join(child))
+				return true;
+	return false;
+}
+
+static bool
+full_join_leaves(Query *q, const Node *n, Bitmapset **leaves)
+{
+	check_stack_depth();
+	if (IsA(n, RangeTblRef))
+	{
+		*leaves = bms_add_member(*leaves, castNode(RangeTblRef, n)->rtindex);
+		return true;
+	}
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = castNode(JoinExpr, n);
+
+		return j->jointype == JOIN_FULL && !agg_node_has_outer_ref(j->quals, 0) &&
+			!sift_cte_planner_replaces(j->quals, NULL) && !contain_volatile_functions(j->quals) &&
+			!agg_query_qual_may_raise(q, j->quals) &&
+			full_join_leaves(q, j->larg, leaves) && full_join_leaves(q, j->rarg, leaves);
+	}
+	return false;
+}
+
+Bitmapset *
+sift_cte_full_join_leaves(const Query *q, const JoinExpr *j)
+{
+	Bitmapset  *leaves = NULL;
+
+	if (j != NULL && full_join_leaves(unconstify(Query *, q), (const Node *) j, &leaves))
+		return leaves;
+	bms_free(leaves);
+	return NULL;
+}
+
+static bool
+merged_key_leaves(const Query *q, const Node *n, const Bitmapset *leaves, Bitmapset **covered)
+{
+	check_stack_depth();
+	if (n == NULL)
+		return false;
+	if (IsA(n, RelabelType))
+		return merged_key_leaves(q, (Node *) castNode(RelabelType, n)->arg, leaves, covered);
+	if (IsA(n, CoalesceExpr))
+	{
+		foreach_ptr(Node, arg, castNode(CoalesceExpr, n)->args)
+			if (!merged_key_leaves(q, arg, leaves, covered))
+				return false;
+		return true;
+	}
+	if (IsA(n, Var))
+	{
+		const Var  *v = castNode(Var, n);
+		const RangeTblEntry *rte;
+
 		if (v->varlevelsup != 0 || v->varattno <= 0)
 			return false;
-		if (bms_is_member(v->varno, lrels))
-			has_l = true;
-		else if (bms_is_member(v->varno, rrels))
-			has_r = true;
-		else
-			return false;
+		if (bms_is_member(v->varno, leaves))
+		{
+			*covered = bms_add_member(*covered, v->varno);
+			return true;
+		}
+		rte = rt_fetch(v->varno, q->rtable);
+		if (rte->rtekind == RTE_JOIN && rte->jointype == JOIN_FULL)
+			return merged_key_leaves(q, list_nth(rte->joinaliasvars, v->varattno - 1), leaves, covered);
 	}
-	return has_l && has_r;
+	return false;
 }
 
 bool
-sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j)
+sift_cte_full_join_merged_nonnull_ok(Query *q, const Bitmapset *leaves)
 {
-	const RangeTblEntry *rte;
-	Relids		lrels, rrels;
-	bool		ok = true;
+	Node	   *quals = q->jointree->quals;
 
-	if (j->jointype != JOIN_FULL || j->rtindex < 1 || j->rtindex > list_length(f->rtable))
+	if (bms_is_empty(leaves) || agg_node_has_outer_ref(quals, 0) || sift_cte_planner_replaces(quals, NULL) ||
+		contain_volatile_functions(quals) || agg_query_qual_may_raise(q, quals))
 		return false;
-	rte = rt_fetch(j->rtindex, f->rtable);
-	if (rte->rtekind != RTE_JOIN || rte->jointype != JOIN_FULL ||
-		agg_node_has_outer_ref(f->jointree->quals, 0) || sift_cte_planner_replaces(f->jointree->quals, NULL) ||
-		contain_volatile_functions(f->jointree->quals) || agg_query_qual_may_raise(unconstify(Query *, f), f->jointree->quals) ||
-		(j->quals != NULL && (agg_node_has_outer_ref(j->quals, 0) || sift_cte_planner_replaces(j->quals, NULL) || contain_volatile_functions(j->quals))))
-		return false;
-	lrels = get_relids_in_jointree(j->larg, true, true);
-	rrels = get_relids_in_jointree(j->rarg, true, true);
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) f->jointree->quals))
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
 	{
-		Node	   *arg = IsA(c, NullTest) ? (Node *) ((const NullTest *) c)->arg : NULL;
+		const NullTest *test;
+		Bitmapset  *covered = NULL;
+		bool		ok;
 
-		if (IsA(c, Const) && !((const Const *) c)->constisnull && DatumGetBool(((const Const *) c)->constvalue))
+		if (IsA(c, Const) && !castNode(Const, c)->constisnull && DatumGetBool(castNode(Const, c)->constvalue))
 			continue;
-		if (!IsA(c, NullTest) || ((const NullTest *) c)->nulltesttype != IS_NOT_NULL || ((const NullTest *) c)->argisrow)
-		{ ok = false; break; }
-		while (arg != NULL && IsA(arg, RelabelType))
-			arg = (Node *) ((const RelabelType *) arg)->arg;
-		if (arg != NULL && IsA(arg, Var))
-		{
-			const Var  *v = (const Var *) arg;
-
-			arg = (v->varlevelsup == 0 && v->varno == j->rtindex && v->varattno >= 1 && v->varattno <= list_length(rte->joinaliasvars))
-				? (Node *) list_nth(rte->joinaliasvars, v->varattno - 1) : NULL;
-		}
-		if (arg == NULL || !IsA(arg, CoalesceExpr) || !coalesce_covers_both((const CoalesceExpr *) arg, lrels, rrels))
-		{ ok = false; break; }
+		if (!IsA(c, NullTest))
+			return false;
+		test = castNode(NullTest, c);
+		ok = test->nulltesttype == IS_NOT_NULL && !test->argisrow &&
+			merged_key_leaves(q, (Node *) test->arg, leaves, &covered) && bms_equal(leaves, covered);
+		bms_free(covered);
+		if (!ok)
+			return false;
 	}
-	bms_free(lrels); bms_free(rrels);
-	return ok;
+	return true;
 }
 
 static bool

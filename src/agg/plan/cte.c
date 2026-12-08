@@ -487,7 +487,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
 
 	ok = sift_cte_readers_raise_alike(w->top, owner, cte, proof, eval_safe, force_where_raises,
-									 &need_serial, w->join_origins != NULL ? &w->dual_join_order_needed : NULL,
+									 &need_serial, w->join_origins != NULL ? &w->full_join_order_needed : NULL,
 									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok)
 		w->serial_append_needed |= need_serial;
@@ -696,7 +696,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 	Bitmapset  *hits;
 	PlannedStmt *rewritten;
 
-	if (w->dual_join_order_needed)
+	if (w->full_join_order_needed)
 		sift_cte_tag_join_inputs(parse, w->join_origins);
 	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 
@@ -719,7 +719,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 		}
 		bms_free(hits);
 		*rewrites = sift_cte_rewrite(plan_q, w->found, w->scope_keys, w->union_collapsed);
-		if (w->dual_join_order_needed)
+		if (w->full_join_order_needed)
 			sift_cte_tag_join_inputs(plan_q, w->join_origins);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
 		if (!partial)
@@ -767,7 +767,7 @@ static bool
 alternative_order_ok(const CteWalk *w, const PlannedStmt *plain, const PlannedStmt *rewritten)
 {
 	return (!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-		(!w->dual_join_order_needed || (w->hoisted == 0 && sift_cte_same_join_order(plain, rewritten, w->join_origins)));
+		(!w->full_join_order_needed || (w->hoisted == 0 && sift_cte_same_join_order(plain, rewritten, w->join_origins)));
 }
 
 static PlannedStmt *
@@ -938,8 +938,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		inline_ctes(dimensions, &dw, false, true);
 		MemoryContextSwitchTo(cx);
 	}
-	if (w.dual_join_order_needed || dw.dual_join_order_needed)
-		w.dual_join_order_needed = dw.dual_join_order_needed = true;
+	if (w.full_join_order_needed || dw.full_join_order_needed)
+		w.full_join_order_needed = dw.full_join_order_needed = true;
 	else
 		postgres = NULL;
 	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx, dimensions != NULL ? &plain : NULL, postgres);

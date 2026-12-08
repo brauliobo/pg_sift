@@ -356,7 +356,7 @@ BEGIN
   PERFORM set_config('sift.enable_agg', enabled::text, true);
   EXECUTE q;
   RETURN '00000';
-EXCEPTION WHEN invalid_parameter_value OR invalid_text_representation THEN
+EXCEPTION WHEN invalid_parameter_value OR invalid_text_representation OR division_by_zero THEN
   RETURN SQLSTATE;
 END $$;
 
@@ -379,6 +379,105 @@ FROM (VALUES (1, 'summary', false, false, false), (2, 'monthly', true, false, fa
 CROSS JOIN (VALUES (false, false), (true, false), (false, true), (true, true)) AS inputs(bad_metrics, bad_items)
 CROSS JOIN LATERAL pg_temp.full_rollup_errors(monthly, bad_metrics, bad_items, period_union, flipped)
 ORDER BY n, bad_metrics, bad_items;
+CREATE FUNCTION pg_temp.full_join_branches(shape text, shared boolean, nonnull boolean) RETURNS text LANGUAGE sql AS $body$
+SELECT replace(q, 'SELECT a.*, r.k', format($query$
+, branch_c AS (
+  SELECT jsonb_build_array(jsonb_build_array(entity_id, 'metric_c')) AS merged_key,
+         1 / min(CASE WHEN composition = 3 THEN 0 ELSE 1 END) AS metric_c
+  FROM %s GROUP BY entity_id ORDER BY merged_key
+), branch_d AS (
+  SELECT jsonb_build_array(jsonb_build_array(entity_id, 'metric_d')) AS merged_key, count(*) AS metric_d
+  FROM t_entities GROUP BY entity_id
+)
+SELECT a.*, c.metric_c, r.k$query$, CASE WHEN shared THEN 'base_facts' ELSE 't_order_facts' END) ||
+  CASE WHEN shape = 'bushy' THEN ', d.metric_d' ELSE '' END)
+FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key',
+  'FROM ' || CASE shape
+    WHEN 'explicit' THEN 'finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key
+      FULL JOIN branch_c c ON coalesce(a.sort_key, r.join_key) = c.merged_key'
+    WHEN 'left' THEN format('(%s FULL JOIN %s USING (merged_key)) FULL JOIN branch_c c USING (merged_key)', branch_a, branch_b)
+    WHEN 'right' THEN format('%s FULL JOIN (%s FULL JOIN branch_c c USING (merged_key)) USING (merged_key)', branch_a, branch_b)
+    WHEN 'bushy' THEN format('(%s FULL JOIN %s USING (merged_key)) FULL JOIN
+      (branch_c c FULL JOIN branch_d d USING (merged_key)) USING (merged_key)', branch_a, branch_b)
+  END || CASE WHEN nonnull THEN CASE shape
+    WHEN 'explicit' THEN ' WHERE coalesce(a.sort_key, r.join_key, c.merged_key) IS NOT NULL'
+    ELSE ' WHERE merged_key IS NOT NULL' END ELSE '' END) AS q
+  FROM (VALUES (
+    'finished_items a(cat, sub, period, join_key, avg_s, pos_cnt, neg_cnt, neu_cnt, items_cnt,
+      c_id, c_ent, c_hi, c_lo, c_mid, rounded_score, merged_key)',
+    'ratings r(k, bperiod, score, merged_key)'
+  )) AS branches(branch_a, branch_b)
+) roots;
+$body$;
+
+UPDATE t_order_facts f SET doc = original.doc, metrics = original.metrics
+FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+SELECT pg_temp.check_rollup('three branches, two readers', pg_temp.full_join_branches('explicit', false, true), NULL, want_metrics => true);
+SELECT pg_temp.check_rollup('three branches, three readers', pg_temp.full_join_branches('left', true, true), NULL, want_metrics => true);
+SET enable_mergejoin = off;
+SELECT pg_temp.check_rollup('bushy full join', pg_temp.full_join_branches('bushy', true, true), NULL, want_metrics => true);
+RESET enable_mergejoin;
+
+CREATE FUNCTION pg_temp.full_join_plan(q text, enabled boolean) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
+  RETURN plan;
+END $$;
+
+DO $$
+DECLARE
+  hashjoin boolean;
+  shared boolean;
+  mask int;
+  q text;
+  baseline text;
+  actual text;
+BEGIN
+  FOREACH hashjoin IN ARRAY ARRAY[true, false] LOOP
+    PERFORM set_config('enable_hashjoin', hashjoin::text, true);
+    FOREACH shared IN ARRAY ARRAY[false, true] LOOP
+      q := pg_temp.full_join_branches(CASE WHEN shared THEN 'left' ELSE 'explicit' END, shared, shared);
+      IF jsonb_path_exists(pg_temp.full_join_plan(q, false), '$.** ? (@."Node Type" == "Hash Join" && @."Join Type" == "Full")')
+         IS DISTINCT FROM hashjoin THEN
+        RAISE EXCEPTION 'unexpected full join method (enable_hashjoin %, shared %)', hashjoin, shared;
+      END IF;
+      FOR mask IN 1..7 LOOP
+        UPDATE t_order_facts f
+        SET doc = CASE WHEN (mask & 1) <> 0 THEN '{"items":{}}' ELSE original.doc END,
+            metrics = CASE WHEN (mask & 2) <> 0 THEN '{"metric_b":"invalid"}' ELSE original.metrics END,
+            composition = CASE WHEN (mask & 4) <> 0 THEN 3 ELSE original.composition END
+        FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+        baseline := pg_temp.full_rollup_state(q, false);
+        actual := pg_temp.full_rollup_state(q, true);
+        IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
+           (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
+          RAISE EXCEPTION 'full join SQLSTATE (hash %, shared %, mask %): PostgreSQL %, Sift %',
+            hashjoin, shared, mask, baseline, actual;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+END $$;
+
+DO $$
+DECLARE
+  q text := pg_temp.full_join_branches('right', true, true);
+  inlined text := replace(replace(q, 'base_facts AS (', 'base_facts AS NOT MATERIALIZED ('),
+                                  'mapped_items AS MATERIALIZED (', 'mapped_items AS NOT MATERIALIZED (');
+  baseline text;
+BEGIN
+  SET LOCAL sift.agg_force = on;
+  UPDATE t_order_facts SET doc = '{"items":{}}', metrics = '{"metric_b":"invalid"}', composition = 3 WHERE id = 1;
+  baseline := pg_temp.full_rollup_state(q, false);
+  IF baseline <> '22P02' OR pg_temp.full_rollup_state(inlined, true) <> '22023' OR
+     pg_temp.full_rollup_state(q, true) IS DISTINCT FROM baseline OR
+     NOT jsonb_path_exists(pg_temp.full_join_plan(q, true), '$.** ? (@."CTE Name" == "base_facts")') THEN
+    RAISE EXCEPTION 'right-deep full join changed error order';
+  END IF;
+END $$;
+
 DROP TABLE t_order_facts, t_metric_map;
 
 -- Each arm can serve at most the 4 granules occupied by the two selected entities.
