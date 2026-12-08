@@ -1,0 +1,35 @@
+#ifndef SIFT_COL_F2_TAIL_INT_H
+#define SIFT_COL_F2_TAIL_INT_H
+
+#include "col/f2/tail_plan.h"
+#include "core/f2/manifest/manifest.h"
+
+typedef struct TailItem
+{
+	const SiftPartitionEntry *entry;	/* TAIL_PART */
+	uint64		gen;			/* TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK */
+	int			scope_ord;		/* TAIL_SCOPE */
+	BlockNumber scope_header;	/* TAIL_SCOPE, TAIL_SCOPE_CHUNK */
+	uint32		inline_extents;
+	uint32		scope_slot;
+	uint64		scope_root_blocks;
+} TailItem;
+
+/* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
+typedef struct Tail
+{
+	MemoryContext cx;
+	MemoryContext scan;
+	BlockNumber high_water;
+	BlockNumber slab_lo;		/* the first block of the metadata slabs that end the file, high_water when none does */
+	bool		slab_pins;		/* slabs end the file and their pages in use do not fit in the free pages of the slabs below */
+	SiftTailSpan *span;
+	TailItem   *item;
+	SiftTailPart *part;			/* of each holder: what a move of the pieces of its stream needs */
+	int			n;
+	int			cap;
+} Tail;
+
+extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo);
+
+#endif

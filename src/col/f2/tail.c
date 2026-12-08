@@ -19,45 +19,21 @@
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
-#include "col/f2/tail_plan.h"
+#include "col/f2/tail_int.h"
 #include "col/f2/part/format.h"
 #include "core/compat.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/restrict.h"
+#include "core/wal_conflict.h"
 #include "core/worker.h"
-
-typedef struct TailItem
-{
-	const SiftPartitionEntry *entry;	/* TAIL_PART */
-	uint64		gen;			/* TAIL_PART, TAIL_SCOPE */
-	int			scope_ord;		/* TAIL_SCOPE */
-	BlockNumber scope_header;	/* TAIL_SCOPE */
-	uint32		inline_extents;
-	uint32		scope_slot;
-	uint64		scope_root_blocks;
-} TailItem;
-
-/* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
-typedef struct Tail
-{
-	MemoryContext cx;
-	MemoryContext scan;
-	BlockNumber high_water;
-	BlockNumber slab_lo;		/* the first block of the metadata slabs that end the file, high_water when none does */
-	bool		slab_pins;		/* slabs end the file and their pages in use do not fit in the free pages of the slabs below */
-	SiftTailSpan *span;
-	TailItem   *item;
-	SiftTailPart *part;			/* of each holder: what a move of the pieces of its stream needs */
-	int			n;
-	int			cap;
-} Tail;
 
 /* A slab goes back to the file when no page of it is in use, so a holder with a page in the slabs that end the file holds the end of the file, whatever block of them its page is */
 static BlockNumber
@@ -68,168 +44,6 @@ slab_run_start(Relation rel, BlockNumber high_water)
 	while (lo > 0 && sift_fsm_is_meta_block(rel, lo - 1))
 		lo--;
 	return lo;
-}
-
-/* The end of the blocks [start, start + nblocks) as the file is held by them: those of the slabs that end the file hold all of it */
-static BlockNumber
-holder_hi(const Tail *t, BlockNumber start, uint32 nblocks)
-{
-	return start >= t->slab_lo ? t->high_water : start + nblocks;
-}
-
-static void
-tail_add(Relation rel, Tail *t, SiftTailKind kind, TailItem it, const SiftExtent *ext, int n, uint64 reserve, SiftTailPart part)
-{
-	SiftTailSpan s = {.kind = kind,.lo = PG_UINT32_MAX};
-
-	for (int i = 0; i < n; i++)
-	{
-		s.lo = Min(s.lo, ext[i].start);
-		s.hi = Max(s.hi, holder_hi(t, ext[i].start, ext[i].nblocks));
-		if (!sift_fsm_is_meta_block(rel, ext[i].start))
-			s.blocks += ext[i].nblocks;
-	}
-	s.blocks = Max(s.blocks, reserve);
-	if (t->n == t->cap)
-	{
-		t->cap = Max(64, t->cap * 2);
-		t->span = t->n == 0 ? MemoryContextAlloc(t->cx, t->cap * sizeof(SiftTailSpan)) : repalloc(t->span, t->cap * sizeof(SiftTailSpan));
-		t->item = t->n == 0 ? MemoryContextAlloc(t->cx, t->cap * sizeof(TailItem)) : repalloc(t->item, t->cap * sizeof(TailItem));
-		t->part = t->n == 0 ? MemoryContextAlloc(t->cx, t->cap * sizeof(SiftTailPart)) : repalloc(t->part, t->cap * sizeof(SiftTailPart));
-	}
-	if (part.nstream > 0)
-		part.stream = memcpy(MemoryContextAlloc(t->cx, part.nstream * sizeof(SiftExtent)), part.stream, part.nstream * sizeof(SiftExtent));
-	t->span[t->n] = s;
-	t->part[t->n] = part;
-	t->item[t->n++] = it;
-}
-
-/* A part with a stream of its own in blocks can have the pieces of it moved: where its header and extent list lie, and its deletion vector, hold the file at the end they reach. A part with no stream (all of it in its header) has a header to move and no pieces */
-static SiftTailPart
-movable_part(const Tail *t, const SiftPart *p)
-{
-	SiftTailPart m = {0};
-
-	if (p == NULL || p->is_packed)
-		return m;
-	m.stream = p->extents;
-	m.nstream = (int) p->hdr.total_extents;
-	m.meta_hi = holder_hi(t, p->header_blk, 1);
-	for (int i = 0; i < p->nextlist_pages; i++)
-		m.meta_hi = Max(m.meta_hi, holder_hi(t, p->extlist_pages[i], 1));
-	return m;
-}
-
-static void
-add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc *d)
-{
-	MemoryContext old = MemoryContextSwitchTo(t->scan);
-	bool		remote = (d->ext_flags & SIFT_PART_EXT_REMOTE) != 0;
-	int			n = 0;
-	SiftPart   *p = remote ? NULL : sift_part_open_desc(rel, d, (uint32) e->part_id);
-	SiftExtent *ext = remote ? palloc(sizeof(SiftExtent)) : sift_part_blocks(p, &n);
-	SiftTailPart m = movable_part(t, p);
-
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		SiftExtent *dv;
-		int			ndv = sift_dv_extents(rel, d, &dv);
-
-		ext = repalloc(ext, (n + ndv) * sizeof(SiftExtent));
-		for (int i = 0; i < ndv; i++)
-		{
-			ext[n++] = dv[i];
-			m.dv_hi = Max(m.dv_hi, holder_hi(t, dv[i].start, dv[i].nblocks));
-		}
-		if (p != NULL && !p->is_packed)
-			m.dv_blocks = d->dv_nblocks;
-	}
-	MemoryContextSwitchTo(old);
-	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.gen = d->part_gen}, ext, n, 0, m);
-	MemoryContextReset(t->scan);
-}
-
-static void
-add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
-{
-	int			nrefs;
-	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, meta, &nrefs);
-
-	for (int i = 0; i < nrefs; i++)
-	{
-		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE) || refs[i].header_blk == InvalidBlockNumber)
-			continue;
-		{
-			int			n;
-			MemoryContext old = MemoryContextSwitchTo(t->scan);
-			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
-			SiftExtent *ext = sift_part_blocks(part, &n);
-			const SiftSecDirEntry *root = sift_part_section(part, SEC_SCOPE_ROOT);
-			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.scope_header = refs[i].header_blk,
-				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
-
-			MemoryContextSwitchTo(old);
-			tail_add(rel, t, TAIL_SCOPE, item, ext, n, 0, movable_part(t, part));
-			if (root != NULL)
-			{
-				ScopeChunkExtent *chunks;
-				uint32		count;
-
-				MemoryContextSwitchTo(t->scan);
-				(void) sift_scope_root_read(rel, part, root, &chunks, &count);
-				for (uint32 j = 0; j < part->hdr.total_extents; j++)
-					item.scope_root_blocks += part->extents[j].nblocks;
-				for (uint32 j = 0; j < count; j++)
-				{
-					SiftPart   *chunk;
-					TailItem	ci = item;
-					MemoryContext tmp;
-
-					if (chunks[j].len == 0)
-						continue;
-					tmp = sift_mem_allocset_create(t->scan, "sift tail scope chunk");
-					MemoryContextSwitchTo(tmp);
-					chunk = sift_scope_extent_open(rel, &chunks[j]);
-					ext = sift_part_blocks(chunk, &n);
-					ci.gen = chunks[j].chunk_gen;
-					ci.scope_header = chunk->header_blk;
-					ci.scope_slot = j;
-					ci.inline_extents = (SIFT_PAGE_PAYLOAD - chunk->hdr.extents_off - chunk->hdr.inline_meta_len) / sizeof(SiftExtent);
-					tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, ext, n, 0, movable_part(t, chunk));
-					MemoryContextSwitchTo(t->scan);
-					MemoryContextDelete(tmp);
-				}
-				MemoryContextSwitchTo(old);
-			}
-			MemoryContextReset(t->scan);
-		}
-	}
-	if (refs != NULL)
-		pfree(refs);
-}
-
-static Tail
-collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
-{
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
-		.high_water = meta->high_water,.slab_lo = slab_lo};
-
-	t.slab_pins = t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
-
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
-
-		for (int p = 0; p < np; p++)
-			add_part(rel, &t, &mr.entries[i], &parts[p]);
-		pfree(parts);
-	}
-	if (meta->nscopes > 0)
-		add_scopes(rel, &t, meta);
-	MemoryContextDelete(t.scan);
-	return t;
 }
 
 static bool
@@ -720,16 +534,20 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	{
 		meta = sift_col_meta_read(rel);
 		MemoryContextSwitchTo(pass);
-		t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
+		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water));
 		MemoryContextSwitchTo(move);
-		for (;;)
+		while (!sift_maint_standby_blocks_tail() && !sift_maint_step_spent(sift_f2_step_budget()))
 		{
 			uint64		free_blocks = sift_fsm_reusable_blocks(rel);
 			SiftTailPick pick;
 			bool		moved;
 
-			if (left < 0 && (pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks, skip_scope, move)))
-				break;
+			if (left < 0)
+			{
+				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks, skip_scope, move);
+				if (pieces)
+					break;
+			}
 			if (!sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
 				break;
 			if (left < 0)
@@ -765,7 +583,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			sift_vacuum_delay_point();
 			sift_f2_pace_pay();
 		}
-		if (any_rewritten && sift_f2_scoped(rel))
+		if (any_rewritten && sift_f2_scoped(rel) && !sift_maint_standby_blocks_tail())
 			(void) sift_f2_scope_request_refresh(rel);
 	}
 	PG_FINALLY();
@@ -825,8 +643,10 @@ static bool
 reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-	SiftFsmStats st = sift_fsm_stats_fast(rel);
-	uint64 reclaimable = sift_fsm_reusable_blocks(rel) + st.quarantine_blocks + st.struct_pending_blocks + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+	SiftFsmStats fs = sift_fsm_stats_fast(rel);
+	uint64		extra_meta = fs.meta_free > 2 * SIFT_FSM_SLAB_FIRST ? fs.meta_free - 2 * SIFT_FSM_SLAB_FIRST : 0;
+	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + fs.struct_pending_blocks + extra_meta +
+					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 
 	if (reclaimable == 0 || meta->high_water == 0)
 		return false;
@@ -856,7 +676,7 @@ rehome_run(Relation rel)
 			sift_pacer_note_lock_yield(RelationGetRelid(rel));
 		return;
 	}
-	if (sift_horizon_vacuum_reading(rel))
+	if (sift_maint_standby_streams() || sift_horizon_vacuum_reading(rel))
 	{
 		UnlockRelation(rel, AccessExclusiveLock);
 		return;
@@ -870,7 +690,7 @@ rehome_run(Relation rel)
 		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
 			sift_fsm_slab_room_below(rel, top))
 		{
-			t = collect(rel, &meta, top);
+			t = sift_tail_collect(rel, &meta, top);
 			sift_fsm_meta_move_set(rel);
 			rehome_headers(rel, &t);
 			sift_compact_rehome_packed(rel, top);
@@ -926,7 +746,7 @@ tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon,
 
 	keep_dead |= sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
 	/* The locks of the pass are WAL-logged for a standby, which takes a transaction id */
-	if (sift_xid_unassignable())
+	if (sift_xid_unassignable() || sift_maint_standby_blocks_tail())
 		return;
 	(void) sift_fsm_tail_shrink(rel, false);
 	meta = sift_col_meta_read(rel);
@@ -935,9 +755,15 @@ tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon,
 		return;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	if (tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope, keep_dead) && repeat)
-		while (tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope, keep_dead))
-			;
+	uint64 budget = sift_f2_step_budget();
+	uint64 done = 0;
+
+	while (!sift_maint_step_spent(budget) && !sift_maint_standby_blocks_tail())
+	{
+		sift_maint_stage(SIFT_PHASE_RELOCATE, done++, 0);
+		if (!tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope, keep_dead) || !repeat)
+			break;
+	}
 	Size freed = MemoryContextMemAllocated(pass, true);
 
 	MemoryContextSwitchTo(old);

@@ -31,7 +31,7 @@
 #include "core/page_io.h"
 #include "core/restrict.h"
 #include "core/shm/lease.h"
-#include "core/wal_conflict.h"
+#include "core/f2/gate.h"
 
 void
 sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactionId safexid)
@@ -121,7 +121,6 @@ sift_fsm_check_root(Relation rel, Buffer buf)
 	if (!sift_fsm_root_layout_ok(page) || !sift_page_sum_ok(page) || !sift_fsm_slabs_ok(SLABS(page), sift_fsm_root_slabs(page)))
 		SIFT_CORRUPT(rel, "The allocator root (block %u) is damaged.", BufferGetBlockNumber(buf));
 }
-
 static Buffer
 read_root(Relation rel, int mode)
 {
@@ -254,7 +253,6 @@ sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
 						errhint("Split the table, or partition it, so that each index is smaller.")));
 }
-
 static BlockNumber
 extend_high_water(FsmCtx *c, uint32 n)
 {
@@ -297,7 +295,6 @@ sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent 
 	sift_fsm_list_seal(hp);
 	return true;
 }
-
 static bool
 sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e)
 {
@@ -329,7 +326,6 @@ typedef struct FsmBestClass
 	bool		queued;
 	uint64		reusable;
 } FsmBestClass;
-
 static FsmBestClass
 lowest_class(FsmCtx *c, int cls)
 {
@@ -360,7 +356,6 @@ lowest_class(FsmCtx *c, int cls)
 	UnlockReleaseBuffer(rootbuf);
 	return found;
 }
-
 static int
 find_class(FsmCtx *c, int cls)
 {
@@ -836,35 +831,37 @@ note_shrink(Relation rel, bool done)
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 
 /* The lock of the cut is only ever tried, never queued for: a reader that arrives meanwhile never waits behind the cut, which slips into the first gap between the statements of the readers */
-static bool
+static SiftTailShrinkResult
 try_lock_truncate(Relation rel, bool foreground)
 {
 	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
-	bool		locked = false;
 
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
-		return false;
-	while (!(sift_standby_conflicts && sift_maint_standby_streams()) && !(locked = ConditionalLockRelation(rel, AccessExclusiveLock)))
+		return (SiftTailShrinkResult) {.lock_skipped = true};
+	for (;;)
 	{
+		if (sift_maint_standby_blocks_tail())
+			return (SiftTailShrinkResult) {.standby_skipped = true};
+		if (ConditionalLockRelation(rel, AccessExclusiveLock))
+			break;
 		if (--attempts == 0)
-			return false;
+			return (SiftTailShrinkResult) {.lock_skipped = true};
 		CHECK_FOR_INTERRUPTS();
 		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + (foreground ? 0 : pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
 		ResetLatch(MyLatch);
 	}
-	if (locked && (sift_horizon_vacuum_reading(rel) || (sift_standby_conflicts && sift_maint_standby_streams())))
-	{
+	SiftTailShrinkResult skip = {.standby_skipped = sift_maint_standby_blocks_tail(),.lock_skipped = sift_horizon_vacuum_reading(rel)};
+
+	if (skip.standby_skipped || skip.lock_skipped)
 		UnlockRelation(rel, AccessExclusiveLock);
-		return false;
-	}
-	return locked;
+	return skip;
 }
 
 /*
  * The main fork cut to nblocks as RelationTruncate cuts it, and no other fork: the visibility map of a table is indexed by the virtual block of a row, which the size of the file does not bound, so
  * the cut of RelationTruncate would clear the bits of the vblocks past it (and log a full image of its last page)
  */
-static void
+static bool
 truncate_main(Relation rel, BlockNumber nblocks)
 {
 	SMgrRelation reln = RelationGetSmgr(rel);
@@ -875,6 +872,9 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	for (int i = 0; i <= MAX_FORKNUM; i++)
 		reln->smgr_cached_nblocks[i] = InvalidBlockNumber;
 	old = smgrnblocks(reln, MAIN_FORKNUM);
+	SIFT_F2_GATE(SIFT_F2_GATE_TRUNCATE);
+	if (sift_maint_standby_blocks_tail())
+		return false;
 	RelationPreTruncate(rel);
 	Assert((MyProc->delayChkptFlags & (DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE)) == 0);
 	MyProc->delayChkptFlags |= DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE;
@@ -890,6 +890,7 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	sift_smgrtruncate(RelationGetSmgr(rel), &fork, 1, &old, &nblocks);
 	END_CRIT_SECTION();
 	MyProc->delayChkptFlags &= ~(DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE);
+	return true;
 }
 
 /* standby: the horizon a cut under the lock reclaims the quarantine at (invalid: all of it); the upper bound counts all of it */
@@ -933,9 +934,9 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw, nblocks;
 	FullTransactionId standby;
-	FsmCtx		c;
-
-	/* The locks of the sweep and of the cut are WAL-logged for a standby, which takes a transaction id */
+	SIFT_F2_GATE(SIFT_F2_GATE_TAIL_SHRINK);
+	if (sift_maint_standby_blocks_tail())
+		return (SiftTailShrinkResult) {.standby_skipped = true};
 	if (sift_xid_unassignable())
 		return res;
 	if (sift_fsm_sweep_due(rel))
@@ -947,9 +948,11 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	if (!has_shrink_work(rel, false, relocated, standby))
 		return res;
-	if (!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
+	res = try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL);
+	if (res.standby_skipped)
+		return res;
+	if (res.lock_skipped)
 	{
-		res.lock_skipped = true;
 		note_shrink(rel, false);
 		return res;
 	}
@@ -957,8 +960,7 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	{
 		uint32		holdoff = InterruptHoldoffCount;
 		ReclaimArg	a = {.new_hw = &new_hw};
-
-		c = sift_fsm_ctx_open(rel);
+		FsmCtx		c = sift_fsm_ctx_open(rel);
 		c.exclusive = true;
 		c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
 		c.standby_horizon = standby;
@@ -966,14 +968,12 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		sift_fsm_ctx_close(&c);
 	}
 	nblocks = RelationGetNumberOfBlocks(rel);
-	res.lock_skipped = nblocks > new_hw && sift_standby_conflicts && sift_maint_standby_streams();
-	if (nblocks > new_hw && !res.lock_skipped)
+	res.standby_skipped = nblocks > new_hw && !truncate_main(rel, new_hw);
+	if (nblocks > new_hw && !res.standby_skipped)
 	{
-		truncate_main(rel, new_hw);
 		res.blocks_truncated = nblocks - new_hw;
+		note_shrink(rel, true);
 	}
-	if (nblocks > new_hw)
-		note_shrink(rel, !res.lock_skipped);
 	UnlockRelation(rel, AccessExclusiveLock);
 	return res;
 }
