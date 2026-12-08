@@ -238,6 +238,96 @@ BEGIN
   END IF;
   RETURN label || ': ok';
 END $$;
+CREATE TABLE t_order_facts AS
+SELECT id + 768 * n AS id, entity_id, date_trunc('month', event_date::timestamp)::date AS event_date,
+       deleted_at, doc, source_id, composition, metrics
+FROM t_facts CROSS JOIN generate_series(0, 15) n;
+ALTER TABLE t_order_facts ADD PRIMARY KEY (id);
+VACUUM (FREEZE, ANALYZE) t_order_facts;
+CREATE INDEX ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
+      scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
+CREATE FUNCTION pg_temp.full_rollup(monthly boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.rollup(true, true, rating_spine => true);
+  month_key text := CASE WHEN monthly THEN ', ad.month' ELSE '' END;
+  spine text;
+BEGIN
+  q := replace(q, 'FROM t_facts f', 'FROM t_order_facts f');
+  IF monthly THEN
+    SELECT 'all_dates(period, month) AS (VALUES ' ||
+      string_agg(format('(%L, %L::date)', period, make_date(2025, m, 1)), ', ' ORDER BY period, m) || ')'
+    INTO spine FROM (VALUES ('cur'), ('prev')) p(period), generate_series(1, 12) m;
+    q := replace(q, 'all_dates AS (SELECT period FROM periods)', spine);
+    q := replace(q, 'f.source_id, f.composition, f.metrics', 'f.source_id, f.composition, f.metrics, f.event_date AS month');
+    q := replace(q, 'bf.composition, mi.cat', 'bf.composition, bf.month, mi.cat');
+    q := replace(q, 'entity_id, bperiod, cat', 'entity_id, bperiod, month, cat');
+    q := replace(q, 'bf.entity_id, bf.bperiod, NULL', 'bf.entity_id, bf.bperiod, bf.month, NULL');
+    q := replace(q, 'GROUP BY bf.id, bf.entity_id, bf.bperiod)', 'GROUP BY bf.id, bf.entity_id, bf.bperiod, bf.month)');
+    q := replace(q, 'SELECT bperiod, k, CAST', 'SELECT bperiod, month, k, CAST');
+    q := replace(q, 'SELECT k, bperiod, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod',
+                    'SELECT k, bperiod, month, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod, month');
+    q := replace(q, 'ON ad.period = a.bperiod', 'ON ad.period = a.bperiod AND ad.month = a.month');
+    q := replace(q, 'GROUP BY a.cat, a.sub, ad.period', 'GROUP BY a.cat, a.sub, ad.period, ad.month');
+  END IF;
+  q := replace(q, 'AS bperiod, a.score', format('AS bperiod, a.score,
+    jsonb_build_array(jsonb_build_array(ad.period%s, coalesce(a.k, ''overall''))) AS join_key', month_key));
+  q := replace(q, E'\n)\n, rollup AS (', E' ORDER BY join_key\n)\n, rollup AS (');
+  q := replace(q, E'ad.period,\n       round', format('ad.period,
+    jsonb_build_array(ad.period%s, coalesce(a.cat, ''overall'')) AS join_key, round', month_key));
+  q := replace(q, 'ORDER BY 1, 2 NULLS FIRST, 3', 'ORDER BY join_key');
+  q := replace(q, 'SELECT a.*, r.k', ', finished_items AS (
+    SELECT rollup.*, avg_s::int AS rounded_score, jsonb_build_array(join_key) AS sort_key FROM rollup
+    GROUP BY cat, sub, period, join_key, avg_s, pos_cnt, neg_cnt, neu_cnt, items_cnt, c_id, c_ent, c_hi, c_lo, c_mid
+    ORDER BY sort_key
+  ) SELECT a.*, r.k');
+  RETURN replace(q, 'FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k',
+                    'FROM finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key');
+END $$;
+SELECT pg_temp.check_rollup('summary full join', pg_temp.full_rollup(false), NULL, want_metrics => true);
+check_rollup
+summary full join: ok
+(1 row)
+SELECT pg_temp.check_rollup('monthly full join', pg_temp.full_rollup(true), NULL, want_metrics => true);
+check_rollup
+monthly full join: ok
+(1 row)
+CREATE FUNCTION pg_temp.full_rollup_state(q text, enabled boolean) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE q;
+  RETURN '00000';
+EXCEPTION WHEN invalid_parameter_value OR invalid_text_representation THEN
+  RETURN SQLSTATE;
+END $$;
+CREATE FUNCTION pg_temp.full_rollup_errors(monthly boolean, bad_metrics boolean, bad_items boolean)
+RETURNS TABLE(postgres text, sift text) LANGUAGE plpgsql AS $$
+DECLARE q text := pg_temp.full_rollup(monthly);
+BEGIN
+  UPDATE t_order_facts f
+  SET doc = CASE WHEN bad_items THEN '{"items":{}}' ELSE original.doc END,
+      metrics = CASE WHEN bad_metrics THEN '{"k":"invalid"}' ELSE original.metrics END
+  FROM t_facts original WHERE f.id = 1 AND original.id = f.id;
+  RETURN QUERY SELECT pg_temp.full_rollup_state(q, false), pg_temp.full_rollup_state(q, true);
+END $$;
+SELECT grain, bad_metrics, bad_items, postgres, sift
+FROM (VALUES ('summary', false), ('monthly', true)) AS shapes(grain, monthly)
+CROSS JOIN (VALUES (false, false), (true, false), (false, true), (true, true)) AS inputs(bad_metrics, bad_items)
+CROSS JOIN LATERAL pg_temp.full_rollup_errors(monthly, bad_metrics, bad_items)
+ORDER BY monthly, bad_metrics, bad_items;
+grain|bad_metrics|bad_items|postgres|sift
+summary|f|f|00000|00000
+summary|f|t|22023|22023
+summary|t|f|22P02|22P02
+summary|t|t|22023|22023
+monthly|f|f|00000|00000
+monthly|f|t|22023|22023
+monthly|t|f|22P02|22P02
+monthly|t|t|22023|22023
+(8 rows)
+DROP TABLE t_order_facts;
 -- Each arm can serve at most the 4 granules occupied by the two selected entities.
 SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);
 check_rollup

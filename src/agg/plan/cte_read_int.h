@@ -89,7 +89,7 @@ extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, 
 extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j);
 
-/* The join consumes a separate grouped input in full regardless of how its sibling is scanned. */
+/* The join demands a separate grouped input. Its plan determines which input runs first. */
 static inline bool
 sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTblEntry *rte,
 							   const CommonTableExpr *cte, Index rti, uint8 flags)
@@ -189,6 +189,7 @@ extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool un
 										 List **fence_rtes, List **deferred_fence_rtes, bool *where_float_fold);
 extern bool sift_cte_remap_reader_expr(Node *expr, const Query *body, Index rti, int depth, bool plain_cols, Node **out);
 extern bool sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body, Index rti);
+extern bool sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_fold);
 extern bool sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owner,
 										const Query *body, const char *name, bool where_raises);
 extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,

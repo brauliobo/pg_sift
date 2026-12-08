@@ -474,7 +474,7 @@ quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *c
 		list_free(scope.queries);
 	}
 	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_DIMENSION, independent, false,
-												NULL, NULL, &fences, &deferred) && fences == NIL && deferred == NIL;
+												NULL, NULL, NULL, &fences, &deferred) && fences == NIL && deferred == NIL;
 
 	list_free(independent);
 	list_free(fences);

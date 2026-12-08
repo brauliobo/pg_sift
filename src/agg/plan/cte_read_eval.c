@@ -871,6 +871,36 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	return ok;
 }
 
+typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool raises; } StripAggCx;
+
+static Node *
+strip_aggs_mutator(Node *n, StripAggCx *cx)
+{
+	if (n == NULL || cx->raises)
+		return NULL;
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (!(cx->float_fold && sift_cte_float_agg_ok(a, cx->q, false)) &&
+			((!cx->rest_only && agg_aggref_raises(a)) ||
+			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
+			cx->raises = true;
+		return sift_cte_agg_result_param(a);
+	}
+	return expression_tree_mutator(n, strip_aggs_mutator, cx);
+}
+
+bool
+sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_fold)
+{
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.float_fold = float_fold};
+
+	chk->targetList = skip_tlist ? NIL : (List *) strip_aggs_mutator((Node *) chk->targetList, &cx);
+	chk->havingQual = strip_aggs_mutator(chk->havingQual, &cx);
+	return cx.raises || agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
+}
+
 bool
 sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owner,
 							const Query *body, const char *name, bool where_raises)

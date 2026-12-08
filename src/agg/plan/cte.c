@@ -21,6 +21,7 @@
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
+#include "agg/plan/cte_join_order.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/plan/cte_rewrite.h"
@@ -445,7 +446,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, bool *serial_append_needed, bool *dual_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
@@ -463,7 +464,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const Cte
 	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
 		return false;
 	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE_OR_EVALUATE, eval_safe, force_where_raises,
-									 &need_serial, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+									 &need_serial, dual_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed |= need_serial;
 	list_free(eval_safe);
@@ -484,7 +485,9 @@ struct CteWalk
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
-	bool		serial_append_needed, union_collapsed;
+	int			hoisted;
+	bool		serial_append_needed, dual_join_order_needed, union_collapsed;
+	const SiftJoinOrigins *join_origins;
 };
 
 /* Each body is visited after earlier siblings and its own nested WITH dependencies. */
@@ -500,7 +503,8 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 		return;
 
 	const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries,
-													  &w->serial_append_needed, &barriers, &fence, &deferred);
+													  &w->serial_append_needed,
+													  w->join_origins != NULL ? &w->dual_join_order_needed : NULL, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
 
 	if (shared || scope_key)
@@ -589,11 +593,9 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 	w->keep_materialized = NIL;
 	if (!scope_only)
 	{
-		int			hoisted = 0;
-
 		/* Prove readers with each filter still in the body whose evaluation it controls. */
 		foreach_ptr(CteRead, read, w->hoist_reads)
-			sift_cte_hoist_in_body_and_deps(q, unconstify(Query *, read->key.owner), read->key.cte, read->deps, &hoisted);
+			sift_cte_hoist_in_body_and_deps(q, unconstify(Query *, read->key.owner), read->key.cte, read->deps, &w->hoisted);
 		list_free(w->hoist_reads);
 		w->hoist_reads = NIL;
 		foreach_ptr(RangeTblEntry, rte, w->fence_rtes)
@@ -687,9 +689,13 @@ static PlannedStmt *
 plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWalk *w,
 				 CteRewrites *rewrites, void **saved_io, double plain_cost)
 {
-	PlannedStmt *rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 	const int	n = list_length(fences);
 	Bitmapset  *hits;
+	PlannedStmt *rewritten;
+
+	if (w->dual_join_order_needed)
+		sift_cte_tag_join_inputs(parse, w->join_origins);
+	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 
 	for (int pass = 0; pass < 2 && fences != NIL && (hits = sift_cte_hit_deferred_fences(rewritten, n)) != NULL; pass++)
 	{
@@ -710,6 +716,8 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 		}
 		bms_free(hits);
 		*rewrites = sift_cte_rewrite(plan_q, w->found, w->scope_keys, w->union_collapsed);
+		if (w->dual_join_order_needed)
+			sift_cte_tag_join_inputs(plan_q, w->join_origins);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
 		if (!partial)
 			break;
@@ -735,15 +743,40 @@ prepare_fences(Query *alt, CteWalk *w, List **fences)
 }
 
 static PlannedStmt *
+plan_postgres(SIFT_PLANNER_PARAMS)
+{
+	PlannedStmt *stmt;
+
+	sift_enable_agg = false;
+	PG_TRY();
+	{
+		stmt = plan_query(SIFT_PLANNER_ARGS(parse));
+	}
+	PG_FINALLY();
+	{
+		sift_enable_agg = true;
+	}
+	PG_END_TRY();
+	return stmt;
+}
+
+static bool
+alternative_order_ok(const CteWalk *w, const PlannedStmt *plain, const PlannedStmt *rewritten)
+{
+	return (!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+		(!w->dual_join_order_needed || (w->hoisted == 0 && sift_cte_same_join_order(plain, rewritten, w->join_origins)));
+}
+
+static PlannedStmt *
 plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
-					 PlannedStmt **baseline)
+					 PlannedStmt **baseline, Query *postgres)
 {
 	List	   *fences;
 	Query	   *alt = prepare_fences(alt_orig, w, &fences);
 	PlannedStmt *plain, *rewritten;
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 
-	if (!rewrites.priced && rewrites.rows && !equal(alt, parse))
+	if (postgres == NULL && !rewrites.priced && rewrites.rows && !equal(alt, parse))
 	{
 		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
 
@@ -766,7 +799,12 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		return plain;
 	}
 	MemoryContextSwitchTo(caller);
-	plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
+	if (postgres != NULL)
+	{
+		postgres = copyObject(postgres);
+		sift_cte_tag_join_inputs(postgres, w->join_origins);
+	}
+	plain = postgres == NULL ? plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w) : plan_postgres(SIFT_PLANNER_ARGS(postgres));
 	if (baseline != NULL)
 		*baseline = plain;
 	if (!rewrites.priced || equal(alt, parse) ||
@@ -777,7 +815,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	}
 	{
 		void	   *saved = sift_agg_arms_save();
-		bool		agg_ok;
+		bool		agg_ok, order_ok;
 
 		MemoryContextSwitchTo(cx);
 		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w,
@@ -786,7 +824,8 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		MemoryContextSwitchTo(caller);
 		agg_ok = runs_agg_scan(rewritten) ||
 			(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
-		if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+		order_ok = alternative_order_ok(w, plain, rewritten);
+		if (order_ok &&
 			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
 			 ((!w->union_collapsed && (!rewrites.priced || sift_agg_force)) ||
 			  no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ)) :
@@ -794,10 +833,9 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
 			return rewritten;
 		{
-			const bool	par_ok = !w->serial_append_needed || !has_parallel_append_stmt(rewritten);
-			const char *cost_arm = par_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
+			const char *cost_arm = order_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
 				 agg_ok && !runs_agg_scan(plain) && (!rewrites.scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
-			sift_agg_arms_restore(saved, cost_arm, par_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
+			sift_agg_arms_restore(saved, cost_arm, order_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
 		}
 	}
 	MemoryContextDelete(cx);
@@ -821,7 +859,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&
 		!no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ);
 
-	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+	if (alternative_order_ok(w, plain, rewritten) &&
 		(new_scope || ((w->union_collapsed || cheaper_union) && runs_agg_scan(rewritten))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
@@ -839,7 +877,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	CteWalk		w = {.memo = &memo}, dw = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx, dcx = NULL;
-	Query	   *alt, *dimensions = NULL;
+	Query	   *alt, *dimensions = NULL, *postgres = NULL;
 	PlannedStmt *best, *plain = NULL;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
@@ -854,6 +892,16 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
 	const bool	has_cte = memo.ctes != NULL;
+
+	if (has_cte && parse->commandType == CMD_SELECT)
+	{
+		w.join_origins = dw.join_origins = sift_cte_mark_join_origins(parse);
+		if (w.join_origins != NULL)
+		{
+			postgres = parse;
+			parse = copyObject(parse);
+		}
+	}
 
 	if (parse->commandType == CMD_SELECT)
 	{
@@ -887,7 +935,11 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		inline_ctes(dimensions, &dw, false, true);
 		MemoryContextSwitchTo(cx);
 	}
-	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx, dimensions != NULL ? &plain : NULL);
+	if (w.dual_join_order_needed || dw.dual_join_order_needed)
+		w.dual_join_order_needed = dw.dual_join_order_needed = true;
+	else
+		postgres = NULL;
+	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx, dimensions != NULL ? &plain : NULL, postgres);
 	hash_destroy(memo.rels);
 	if (dimensions != NULL)
 	{
@@ -895,8 +947,10 @@ plan_statement(SIFT_PLANNER_PARAMS)
 
 		if (chosen != best && best != plain)
 			MemoryContextDelete(cx);
-		return chosen;
+		best = chosen;
 	}
+	if (w.join_origins != NULL)
+		sift_cte_restore_join_origins(best, w.join_origins);
 	return best;
 }
 
