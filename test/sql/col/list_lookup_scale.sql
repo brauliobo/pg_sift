@@ -157,10 +157,7 @@ DROP INDEX t_rules_bool_idx;
 REINDEX INDEX t_facts_col;
 SELECT pg_temp.check_derived('no_btree_over_128_pages');
 
--- 5. A parallel worker completes more than one entity prefetch batch in a single granule.
-CREATE UNIQUE INDEX t_rules_expr_idx
-  ON t_rules (COALESCE(scope_ids, '{}'::int[]), etype, cat, sub)
-  WHERE mapped_cat IS NOT NULL AND active;
+-- 5. A parallel build completes more than one entity prefetch batch in a single granule.
 SET sift.test_limits = 'f2_granule_rows=2048';
 ALTER TABLE t_facts SET (parallel_workers = 1);
 INSERT INTO t_facts
@@ -169,8 +166,8 @@ SELECT 1000 + g, 1 + ((g * 83) % 70000), DATE '2025-03-01' + (g % 30),
          jsonb_build_object('cat', 'x', 'sub', 'u', 'pol', 'p', 'score', 7)))
 FROM generate_series(1, 20000) g;
 VACUUM (FREEZE, ANALYZE) t_facts;
-CREATE FUNCTION pg_temp.worker_entity_batches() RETURNS int
-  AS '$libdir/pg_sift', 'sift_test_worker_entity_batches' LANGUAGE C;
+CREATE FUNCTION pg_temp.entity_batches() RETURNS int
+  AS '$libdir/pg_sift', 'sift_test_entity_batches' LANGUAGE C;
 -- Unusable candidates can contain expressions that fail during constant folding.
 CREATE FUNCTION pg_temp.index_probe_ok(int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
@@ -181,6 +178,9 @@ BEGIN
   RETURN true;
 END $$;
 SET lookup_scale.reject_index_probe = 'off';
+CREATE INDEX t_rules_expr_idx
+  ON t_rules (COALESCE(scope_ids, '{}'::int[]), cat, sub, (pg_temp.index_probe_ok(1)))
+  WHERE mapped_cat IS NOT NULL AND active;
 CREATE INDEX t_rules_unrelated_idx ON t_rules (id, (pg_temp.index_probe_ok(1))) WHERE pg_temp.index_probe_ok(2);
 CREATE INDEX t_rules_unusable_expr_idx ON t_rules ((pg_temp.index_probe_ok(3)), cat);
 CREATE INDEX t_rules_unusable_partial_idx ON t_rules (cat) WHERE pg_temp.index_probe_ok(4);
@@ -188,8 +188,12 @@ SET lookup_scale.reject_index_probe = 'on';
 SET max_parallel_maintenance_workers = 2;
 REINDEX INDEX t_facts_col;
 DROP INDEX t_rules_unrelated_idx, t_rules_unusable_expr_idx, t_rules_unusable_partial_idx;
+SET lookup_scale.reject_index_probe = 'off';
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
 SELECT current_setting('sift.test_col_workers')::int > 0 AS parallel_workers_launched,
-       pg_temp.worker_entity_batches() > 1 AS worker_prefetched_multiple_batches;
+       pg_temp.entity_batches() > 1 AS prefetched_multiple_batches,
+       pg_stat_get_numscans('t_rules_expr_idx'::regclass) > 0 AS trailing_expression_index_scanned;
 SET max_parallel_maintenance_workers = 0;
 SELECT pg_temp.check_derived('parallel_batch_20000_entities');
 SET sift.test_limits = 'f2_granule_rows=128';
@@ -279,6 +283,11 @@ UPDATE wide_rules SET mapped_cat = repeat('a', 32 * 1024 * 1024 + 1);
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS oversized_heap_output_skipped FROM pg_temp.derived('wide_facts_col');
 UPDATE wide_rules SET mapped_cat = 'short';
+INSERT INTO wide_rules VALUES (2, 'small', repeat('k', 128 * 1024 * 1024), 'short', 'short');
+SELECT pg_column_size(raw) < 2 * 1024 * 1024 AS oversized_heap_key_compressed FROM wide_rules WHERE id = 2;
+REINDEX INDEX wide_facts_col;
+SELECT count(*) = 0 AS oversized_heap_key_skipped FROM pg_temp.derived('wide_facts_col');
+DELETE FROM wide_rules WHERE id = 2;
 INSERT INTO wide_rules SELECT 2, kind, 'missing', 'wide entity', 'short' FROM wide_entities WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT sum(facts) = 20 AS wide_heap_entity_preserved FROM pg_temp.derived('wide_facts_col', true)

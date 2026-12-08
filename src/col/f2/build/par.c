@@ -402,7 +402,7 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 	res->heap_tuples = reltuples + sh->reltuples;
 	res->index_tuples = sh->indexed;
 #ifdef SIFT_TESTING
-	sift_test_derived_entity_batches = sh->worker_entity_batches;
+	sift_test_derived_entity_batches = Max(sift_test_derived_entity_batches, sh->worker_entity_batches);
 	sift_f2_build_set_stats(&sh->stage_stats, sh->range_count,
 							(int32) pg_atomic_read_u32(&sh->parts_written) + sift_f2_build_parts_written(leader), np - 1);
 #endif

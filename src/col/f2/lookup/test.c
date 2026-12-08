@@ -8,10 +8,10 @@
 
 PG_FUNCTION_INFO_V1(sift_test_derived_list);
 PG_FUNCTION_INFO_V1(sift_test_derived_list_cubes);
-PG_FUNCTION_INFO_V1(sift_test_worker_entity_batches);
+PG_FUNCTION_INFO_V1(sift_test_entity_batches);
 
 Datum
-sift_test_worker_entity_batches(PG_FUNCTION_ARGS)
+sift_test_entity_batches(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_INT32(sift_test_derived_entity_batches);
 }

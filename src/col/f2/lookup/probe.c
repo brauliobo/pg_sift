@@ -343,41 +343,46 @@ scan_lookup_cb(void *raw)
 	const AttrNumber atts[3] = {c->r.lk_attr, c->r.key[0], c->r.key[1]};
 	int			nk = c->r.key[1] ? 3 : 2;
 
+	Assert(c->lookup_cx->firstchild == NULL);
 	while (!skip && table_scan_getnextslot(arg->scan, ForwardScanDirection, c->slot))
 	{
 		SiftDerivedLookupKey key = {0};
 		bool		nulls[3] = {0};
 		Datum		vals[3] = {0};
 		text	   *texts[3] = {0};
-		bool		ok = true;
+		Size		need = MAXALIGN(sizeof(SiftDerivedLookupEntry));
+		SiftDerivedLookupEntry value = {0};
+		SiftDerivedLookupEntry *e;
 
 		MemoryContextReset(c->scratch_cx);
 		if (!lookup_qual_exec(c))
 			continue;
 		for (int i = 0; i < nk; i++)
-		{
 			vals[i] = slot_getattr(c->slot, atts[i], &nulls[i]);
-			if (nulls[i])
-			{
-				ok = false;
-				break;
-			}
-			texts[i] = DatumGetTextPP(vals[i]);
-			key.p[i] = VARDATA_ANY(texts[i]);
-			key.len[i] = (uint32) VARSIZE_ANY_EXHDR(texts[i]);
-		}
-		if (ok)
+		if (nulls[0] || nulls[1] || nulls[2])
+			continue;
+		for (int i = 0; i < nk; i++)
 		{
-			SiftDerivedLookupEntry value = {0};
-			SiftDerivedLookupEntry *e = lookup_find(c, &key);
-
-			if (e)
-				e->duplicate = true;
-			else
-				skip = !lookup_add(c, &value) || !cache_key_insert(c, &key, &value, false);
+			key.len[i] = toast_raw_datum_size(vals[i]) - VARHDRSZ;
+			need += (Size) key.len[i] + 1;
+		}
+		if (c->lookup_cx->mem_allocated + need > LOOKUP_CACHE_BYTES)
+		{
+			skip = true;
+			break;
 		}
 		for (int i = 0; i < nk; i++)
-			if (texts[i] && (Pointer) texts[i] != DatumGetPointer(vals[i]))
+		{
+			texts[i] = DatumGetTextPP(vals[i]);
+			key.p[i] = VARDATA_ANY(texts[i]);
+		}
+		e = lookup_find(c, &key);
+		if (e)
+			e->duplicate = true;
+		else
+			skip = !lookup_add(c, &value) || !cache_key_insert(c, &key, &value, false);
+		for (int i = 0; i < nk; i++)
+			if ((Pointer) texts[i] != DatumGetPointer(vals[i]))
 				pfree(texts[i]);
 	}
 	arg->ok = !skip;
@@ -489,39 +494,52 @@ match_const_scankey(Relation idx, int col, AttrNumber att, Node *expr, List *qua
 	return false;
 }
 
+static int
+lookup_key_number(const SiftDerivedListCache *c, AttrNumber att)
+{
+	return att <= 0 ? -1 : att == c->r.lk_attr ? 0 : att == c->r.key[0] ? 1 : att == c->r.key[1] ? 2 : -1;
+}
+
 static bool
 eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 {
 	int			nind = IndexRelationGetNumberOfKeyAttributes(idx);
+	int			nprefix = Min(nind, DERIVED_LOOKUP_MAX_KEYS);
+	int			last_key = nprefix - 1;
 	unsigned	want = c->r.key[1] ? 7U : 3U;
 	bool		partial = sift_derived_has_index_predicate(idx);
 	List	   *indexprs = NIL;
 	ListCell   *expr_lc = NULL;
 	int			nconst = 0;
 
-	if (partial && c->r.qual == NIL)
+	while (last_key >= 0 && lookup_key_number(c, idx->rd_index->indkey.values[last_key]) < 0)
+		last_key--;
+	if (last_key < 0 || (partial && c->r.qual == NIL))
 		return false;
 	*cand = (BtreeCand) {.idx = idx};
-	for (int i = 0; i < nind && i < DERIVED_LOOKUP_MAX_KEYS; i++)
+	for (int i = 0; i < nprefix; i++)
 	{
 		AttrNumber	a = idx->rd_index->indkey.values[i];
 		Node	   *expr = NULL;
-		int			k = -1;
+		int			k = lookup_key_number(c, a);
 
 		if (a == 0)
 		{
-			if (c->r.qual == NIL)
+			if (c->r.qual == NIL || i > last_key)
 				break;
 			if (indexprs == NIL)
 			{
-				indexprs = RelationGetIndexExpressions(idx);
+				Datum		d = SysCacheGetAttrNotNull(INDEXRELID, idx->rd_indextuple, Anum_pg_index_indexprs);
+				char	   *raw = TextDatumGetCString(d);
+
+				indexprs = (List *) stringToNode(raw);
+				pfree(raw);
 				expr_lc = list_head(indexprs);
 			}
-			expr = (Node *) lfirst(expr_lc);
+			expr = eval_const_expressions(NULL, lfirst(expr_lc));
+			fix_opfuncids(expr);
 			expr_lc = lnext(indexprs, expr_lc);
 		}
-		else
-			k = a == c->r.lk_attr ? 0 : a == c->r.key[0] ? 1 : a == c->r.key[1] ? 2 : -1;
 
 		if (k >= 0 && !(cand->mask & (1U << k)))
 		{
@@ -602,6 +620,7 @@ sift_derived_lookup_btree(SiftDerivedListCache *c)
 	List	   *oids = RelationGetIndexList(c->r.heap[1]);
 	BtreeCand	best = {0};
 	MemoryContext old = MemoryContextSwitchTo(c->scratch_cx);
+	bool		blocked = false;
 
 	foreach_oid(oid, oids)
 	{
@@ -610,12 +629,8 @@ sift_derived_lookup_btree(SiftDerivedListCache *c)
 
 		if (!sift_list_lookup_open_index(oid, false, &idx))
 		{
-			if (best.idx)
-				index_close(best.idx, AccessShareLock);
-			list_free(oids);
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(c->scratch_cx);
-			return false;
+			blocked = true;
+			continue;
 		}
 		if (lookup_btree_candidate(c, idx, &cand) && (!best.idx || cand.score > best.score))
 		{
@@ -643,7 +658,7 @@ sift_derived_lookup_btree(SiftDerivedListCache *c)
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(c->scratch_cx);
-	return true;
+	return best.idx || !blocked;
 }
 
 typedef struct ProbeLoopArg

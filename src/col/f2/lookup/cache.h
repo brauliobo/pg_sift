@@ -43,11 +43,17 @@ sift_derived_has_index_predicate(Relation idx)
 	return !heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL);
 }
 
+static inline Size
+sift_derived_cache_charge(Size need)
+{
+	/* AllocSet grows by at most one regular block or a dedicated aligned allocation with headers. */
+	return Max(SIFT_MEM_MAX_BLOCK, MAXALIGN(need) + SIFT_MEM_INIT_BLOCK);
+}
+
 static inline bool
 sift_derived_cache_room(MemoryContext cx, Size need, Size budget)
 {
-	/* AllocSet grows by at most one regular block or a dedicated aligned allocation with headers. */
-	return MemoryContextMemAllocated(cx, true) + Max(SIFT_MEM_MAX_BLOCK, MAXALIGN(need) + SIFT_MEM_INIT_BLOCK) <= budget;
+	return MemoryContextMemAllocated(cx, true) + sift_derived_cache_charge(need) <= budget;
 }
 
 typedef struct SiftDerivedLookupKey
@@ -87,8 +93,7 @@ struct SiftDerivedListCache
 	Bitmapset  *fact_pk;
 
 	/* Interned strings for entity_attr and lookup outputs */
-	HTAB	   *str_pool;
-	uint64		str_bytes;
+	struct str_pool_hash *str_pool;
 
 	/* Entity resolution: indexed probe + bounded 4-way cache (or small-table fallback) */
 	MemoryContext entity_wide_cx;

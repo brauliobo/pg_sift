@@ -41,6 +41,7 @@ typedef struct StrPoolEntry
 {
 	StrPoolKey	key;
 	SiftDerivedStr *atom;
+	uint8		status;
 } StrPoolEntry;
 
 uint32
@@ -49,22 +50,24 @@ sift_derived_str_hash(const char *p, uint32 len)
 	return hash_bytes((const unsigned char *) p, (int) len);
 }
 
-static uint32
-str_pool_hash(const void *key, Size size)
+static bool
+str_pool_equal(StrPoolKey a, StrPoolKey b)
 {
-	return ((const StrPoolKey *) key)->hash;
+	return a.hash == b.hash && a.len == b.len && memcmp(a.p, b.p, a.len) == 0;
 }
 
-static int
-str_pool_cmp(const void *left, const void *right, Size size)
-{
-	const StrPoolKey *a = left,
-			   *b = right;
-
-	if (a->len != b->len)
-		return a->len < b->len ? -1 : 1;
-	return a->len == 0 ? 0 : memcmp(a->p, b->p, a->len);
-}
+#define SH_PREFIX str_pool
+#define SH_ELEMENT_TYPE StrPoolEntry
+#define SH_KEY_TYPE StrPoolKey
+#define SH_KEY key
+#define SH_HASH_KEY(tb, value) ((value).hash)
+#define SH_EQUAL(tb, a, b) str_pool_equal(a, b)
+#define SH_FILLFACTOR 0.75
+#define SH_GROW_MIN_FILLFACTOR SH_FILLFACTOR
+#define SH_SCOPE static inline
+#define SH_DECLARE
+#define SH_DEFINE
+#include "lib/simplehash.h"
 
 static SiftDerivedStr *
 str_make(MemoryContext cx, const char *p, uint32 len, uint32 hash)
@@ -84,21 +87,30 @@ static const SiftDerivedStr *
 str_intern(SiftDerivedListCache *c, const char *p, uint32 len, MemoryContext fallback_cx, Size budget)
 {
 	StrPoolKey	k = {.p = p,.len = len,.hash = sift_derived_str_hash(p, len)};
-	bool		found;
-	StrPoolEntry *e = hash_search(c->str_pool, &k, HASH_FIND, &found);
-	Size		need;
+	str_pool_hash *pool = c->str_pool;
+	StrPoolEntry *e = str_pool_lookup(pool, k);
+	Size		need = sift_derived_str_size(len);
+	uint64		newsize;
+	Size		reserve;
 
-	if (found)
+	if (e)
 		return e->atom;
-	need = sift_derived_str_size(len);
-	if (need <= STR_POOL_BYTES - c->str_bytes)
+	newsize = pool->members >= pool->grow_threshold ? pool->size * 2 : 0;
+	reserve = sift_derived_cache_charge(need);
+	if (newsize)
+		reserve += sift_derived_cache_charge(newsize * sizeof(StrPoolEntry));
+	if (MemoryContextMemAllocated(c->str_cx, true) + reserve <= STR_POOL_BYTES)
 	{
 		SiftDerivedStr *atom = str_make(c->str_cx, p, len, k.hash);
+		bool		found;
 
+		if (newsize)
+			str_pool_grow(pool, newsize);
 		k.p = atom->data;
-		e = hash_search(c->str_pool, &k, HASH_ENTER, &found);
+		e = str_pool_insert(pool, k, &found);
 		e->atom = atom;
-		c->str_bytes += need;
+		Assert(!found);
+		Assert(MemoryContextMemAllocated(c->str_cx, true) <= STR_POOL_BYTES);
 		return atom;
 	}
 	if (!fallback_cx || (budget && !sift_derived_cache_room(fallback_cx, need, budget)))
@@ -285,6 +297,7 @@ entity_open_index(SiftDerivedListCache *c)
 {
 	Relation	idx;
 	List	   *oids;
+	bool		blocked = false;
 
 	c->entity_pk_type = getBaseType(get_atttype(RelationGetRelid(c->r.heap[0]), c->r.entity_pk));
 	get_typlenbyvalalign(c->entity_pk_type, &c->entity_pk_typlen, &c->entity_pk_byval, &c->entity_pk_align);
@@ -304,8 +317,8 @@ entity_open_index(SiftDerivedListCache *c)
 			continue;
 		if (!sift_list_lookup_open_index(oid, false, &idx))
 		{
-			list_free(oids);
-			return false;
+			blocked = true;
+			continue;
 		}
 		if (entity_btree_ok(c, idx))
 		{
@@ -316,7 +329,7 @@ entity_open_index(SiftDerivedListCache *c)
 			index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
-	return true;
+	return c->entity_idx || !blocked;
 }
 
 static bool
@@ -644,7 +657,6 @@ sift_derived_cache_open(Relation index, int ncols, const SiftDerivedListBuildVie
 	SiftDerivedListCache *c;
 	SiftListLookupResolved *r;
 	SiftColSchema stored;
-	HASHCTL		str_ctl;
 	Relation	fact_heap;
 
 	cx = sift_mem_allocset_create(parent_cx, "sift derived list cache");
@@ -688,8 +700,7 @@ sift_derived_cache_open(Relation index, int ncols, const SiftDerivedListBuildVie
 		goto fail;
 	if (!sift_derived_lookup_btree(c) || (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES))
 		goto fail;
-	str_ctl = (HASHCTL) {.keysize = sizeof(StrPoolKey),.entrysize = sizeof(StrPoolEntry),.hcxt = c->str_cx,.hash = str_pool_hash,.match = str_pool_cmp};
-	c->str_pool = hash_create("sift derived list strings", 64, &str_ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
+	c->str_pool = str_pool_create(c->str_cx, 64, NULL);
 	if (!c->entity_idx && !scan_entity_fallback(c))
 		goto fail;
 	fact_heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), AccessShareLock);
