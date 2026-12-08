@@ -406,9 +406,9 @@ SELECT regexp_replace(expect('SELECT sift._test_f2_sections(''t_idx'', true, 1, 
 (1 row)
 
 SELECT sift._test_f2_check('t_idx');
-             _test_f2_check              
------------------------------------------
- parts=0 quarantined=0/0 meta_free=23/32
+             _test_f2_check             
+----------------------------------------
+ parts=0 quarantined=0/0 meta_free=7/16
 (1 row)
 
 DROP TABLE legacy;

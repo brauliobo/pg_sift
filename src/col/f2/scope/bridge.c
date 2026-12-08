@@ -199,6 +199,7 @@ sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_
 		nnew = (uint32) res->nparts_out;
 
 	s = bridge_get(false);
+	Assert(s != NULL);
 	st = slot_stripe(s, slot, &e);
 	sift_shm_lock(&st->lock);
 	if (e->in_use && e->owner_pid == MyProcPid)
@@ -226,6 +227,7 @@ sift_f2s_bridge_abort(int slot)
 	if (slot < 0 || slot >= SIFT_BRIDGE_SLOTS)
 		return;
 	s = bridge_get(false);
+	Assert(s != NULL);
 	st = slot_stripe(s, slot, &e);
 	sift_shm_lock(&st->lock);
 	if (e->in_use && e->owner_pid == MyProcPid)

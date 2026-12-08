@@ -23,6 +23,7 @@
 #include "storage/lock.h"
 #include "storage/proc.h"
 #include "utils/rel.h"
+#include "col/f2/scope/bridge.h"
 #include "core/dispatch.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -30,6 +31,7 @@
 /* Mock PG lock manager and proc array before including horizon.c & reclaim.c */
 static FullTransactionId mock_next_xid;
 static FullTransactionId mock_oldest_xid;
+static FullTransactionId mock_bridge_fence;
 static bool mock_other_vac_read = false;
 static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
@@ -218,6 +220,7 @@ UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 bool IsInParallelMode(void) { return false; }
 bool sift_maint_standby_streams(void) { return false; }
 FullTransactionId sift_standby_safe_horizon(Relation rel pg_attribute_unused(), bool write_log pg_attribute_unused()) { return InvalidFullTransactionId; }
+FullTransactionId sift_f2s_bridge_fence(Relation rel pg_attribute_unused()) { return mock_bridge_fence; }
 
 /* Mock minimal buffer pool for reclaim.c */
 #define MOCK_NBLOCKS 256
@@ -510,6 +513,27 @@ test_vacuum_read_fence(void)
 	sift_horizon_vacuum_read_end(&mock_rel);
 	sift_horizon_vacuum_read_end(&mock_rel);
 	SIFT_CHECK(!sift_horizon_vacuum_reading(&mock_rel));
+}
+
+static void
+test_bridge_fence(void)
+{
+	FsmCtx c = {.rel = &mock_rel};
+
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 190);
+	mock_bridge_fence = FullTransactionIdFromEpochAndXid(0, 150);
+	setup_mock_fsm(200, 16, mock_bridge_fence);
+
+	sift_fsm_ctx_horizon(&c);
+	SIFT_CHECK(FullTransactionIdEquals(c.bridge_fence, mock_bridge_fence));
+	SIFT_CHECK(FullTransactionIdEquals(c.horizon, mock_oldest_xid));
+	SIFT_CHECK(!c.vacuum_reading);
+	for (TransactionId xid = 149; xid <= 151; xid++)
+		SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, xid), c.horizon,
+						   InvalidFullTransactionId, c.vacuum_reading) == (xid < 150));
+
+	mock_bridge_fence = InvalidFullTransactionId;
 }
 
 static void
@@ -950,6 +974,7 @@ int
 main(void)
 {
 	test_vacuum_read_fence();
+	test_bridge_fence();
 	test_vacuum_read_subxact_and_aborts();
 	test_quarantine_backpressure();
 	test_rotate_past_unmatured_head();

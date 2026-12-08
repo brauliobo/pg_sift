@@ -162,6 +162,7 @@ LIB_col/f2/preagg_hybrid_safety = core/par/arena.c col/f2/preagg/v2.c col/f2/pre
 TESTS += col/f2/cube/sdict_grow
 AUTOSTUB += col/f2/cube/sdict_grow
 
+LIB_core/f2/extlist_many_edge = core/f2/fsm/release_guard.c
 LIB_core/f2/fsm_corrupt_pages = core/f2/meta.c core/page_io.c
 LIB_core/f2/fsm_reclaim_horizon = core/f2/fsm/lists.c core/f2/meta.c core/page_io.c
 LIB_core/f2/manifest = core/f2/chain_io.c
