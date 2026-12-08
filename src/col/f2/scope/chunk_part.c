@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 
+#include "col/compress.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/scope/chunk_tree.h"
 
@@ -936,4 +937,29 @@ sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, ui
 			pfree(tmp);
 	}
 	return moved;
+}
+
+void
+sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out)
+{
+	const Size	cap = len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4) ? sift_colz_bound(SIFT_CC_ALG_LZ4, len) : 0;
+	Size		clen = 0;
+	char	   *packed = NULL;
+
+	if (len >= MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope summary hot header exceeds size limit"),
+						errhint("Use fewer keys per member or cluster the scope.")));
+	initStringInfo(out);
+	if (cap > 0 && cap <= MaxAllocSize)
+	{
+		packed = palloc(cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, len, packed, cap);
+	}
+	if (clen > 0 && clen < (Size) len)
+		appendBinaryStringInfo(out, packed, (int) clen);
+	else
+		appendBinaryStringInfo(out, raw, (int) len);
+	if (packed != NULL)
+		pfree(packed);
 }

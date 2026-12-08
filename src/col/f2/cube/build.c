@@ -823,13 +823,13 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			sift_scube_free(&thin);
 			continue;
 		}
-		if (s->n != h->nrows && s->n < sift_scope_min_slice_rows(h->nrows))
-			slice = SIFT_SCOPE_INLINE_SCAN;
 		if (stored)
 		{
 			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
 			slice = store_slice(b, gidx, &thin);
 		}
+		else if (s->n != h->nrows)
+			slice = SIFT_SCOPE_INLINE_SCAN;
 		sift_sbld_l1_push_rows(b, k, &rows, s->rows, s->n, map);
 		for (uint32 i = 0; i < s->n; i++)
 		{

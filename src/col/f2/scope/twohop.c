@@ -435,23 +435,17 @@ key_index(Relation rel, Oid btree, Form_pg_attribute key, AttrNumber cover)
 }
 
 #define PROBE_CACHE_COLLECT_MAX 65536U
-#define PROBE_META_CHECK_AT     4096U
 
 typedef struct ProbeBudget
 {
-	Relation	index;
-	int			ord;
 	uint64		limit;
 	uint64		emitted;
 	uint64		est;
 	bool		exceeded;
-	bool		checked_meta;
 } ProbeBudget;
 
-static bool key_members_over_budget(Relation index, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, uint64 *est_out);
-
 static inline bool
-probe_budget_hit(ProbeBudget *b, Snapshot snap, const int64 *keys, uint32 nkeys, uint64 add)
+probe_budget_hit(ProbeBudget *b, uint64 add)
 {
 	if (b == NULL)
 		return false;
@@ -461,15 +455,6 @@ probe_budget_hit(ProbeBudget *b, Snapshot snap, const int64 *keys, uint32 nkeys,
 		b->est = b->emitted;
 		b->exceeded = true;
 		return true;
-	}
-	if (!b->checked_meta && b->emitted >= PROBE_META_CHECK_AT)
-	{
-		b->checked_meta = true;
-		if (key_members_over_budget(b->index, b->ord, snap, keys, nkeys, &b->est))
-		{
-			b->exceeded = true;
-			return true;
-		}
 	}
 	return false;
 }
@@ -493,17 +478,15 @@ typedef struct Prober
 	int64	   *collected;
 	uint32		cap;
 	ProbeBudget *budget;
-	const int64 *keys;			/* the scope keys of the read, whose members the budget estimates */
-	uint32		nkeys;
 } Prober;
 
 typedef void (*ProbeSink) (void *arg, int64 b, int64 a);
 
 static void
 prober_init(Prober *pr, Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap,
-			ProbeBudget *budget, const int64 *keys, uint32 nkeys)
+			ProbeBudget *budget)
 {
-	*pr = (Prober) {.a = a,.b = b,.ma = ma,.mb = mb,.budget = budget,.keys = keys,.nkeys = nkeys,
+	*pr = (Prober) {.a = a,.b = b,.ma = ma,.mb = mb,.budget = budget,
 		.cacheable = ma == NULL && mb == NULL && snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC && !IsolationIsSerializable()};
 	sift_ixscan_init2(&pr->s, rel, ix, snap, 1, a->attnum, b->attnum);
 	sift_scope_key_eq_init(&pr->sk, 1, b->atttypid, b->attcollation, 0);
@@ -534,7 +517,7 @@ prober_cached(Prober *pr, int64 key, ProbeSink sink, void *arg, bool *over)
 
 	if (!pr->cacheable || !sift_f2s_probe_cache_get(pr->s.rel, pr->s.ix, pr->a->attnum, pr->b->attnum, key, pr->s.snap, &hit, &nhit, &pin))
 		return false;
-	*over = probe_budget_hit(pr->budget, pr->s.snap, pr->keys, pr->nkeys, nhit);
+	*over = probe_budget_hit(pr->budget, nhit);
 	for (uint32 i = 0; !*over && i < nhit; i++)
 		sink(arg, key, hit[i]);
 	sift_pin_cache_unpin(pin);
@@ -565,7 +548,7 @@ prober_key(Prober *pr, int64 key, ProbeSink sink, void *arg)
 		if (na || nb || sift_scope_key_code(pr->b->atttypid, pr->mb, y) != key)
 			continue;
 		code = sift_scope_key_code(pr->a->atttypid, pr->ma, x);
-		if ((over = probe_budget_hit(pr->budget, pr->s.snap, pr->keys, pr->nkeys, 1)))
+		if ((over = probe_budget_hit(pr->budget, 1)))
 			break;
 		sink(arg, key, code);
 		cache_this &= nc < PROBE_CACHE_COLLECT_MAX;
@@ -621,7 +604,7 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 	EmitArg		e = {.pairs = pairs,.filter = filter,.nfilter = nfilter,.reverse = reverse};
 	Prober		pr;
 
-	prober_init(&pr, rel, ix, a, b, ma, mb, snap, budget, keys, nkeys);
+	prober_init(&pr, rel, ix, a, b, ma, mb, snap, budget);
 	for (uint32 k = 0; k < nkeys; k++)
 		if (!prober_key(&pr, keys[k], emit_pair, &e))
 			break;
@@ -631,7 +614,7 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 /* The members of the groups of the (group, key) rows, paired with the keys of their group */
 static void
 probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute member, SiftKeyMap *mm, Snapshot snap, SiftScopeSpool *groups,
-		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, ProbeBudget *budget, const int64 *bkeys, uint32 nbkeys)
+		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, ProbeBudget *budget)
 {
 	EmitArg		e = {.pairs = pairs,.filter = filter,.nfilter = nfilter,.reverse = reverse};
 	Prober		pr;
@@ -643,7 +626,7 @@ probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute 
 	bool		more,
 				within = true;
 
-	prober_init(&pr, via, ix, member, group, mm, NULL, snap, budget, bkeys, nbkeys);
+	prober_init(&pr, via, ix, member, group, mm, NULL, snap, budget);
 	sift_scope_spool_sort(groups);
 	more = sift_scope_spool_next(groups, &next, &next_key);
 	while (more && within)
@@ -683,7 +666,7 @@ probe_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap 
 
 		probe_keys(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1), NULL, km, snap, keys, nkeys, groups, NULL, 0, false, budget);
 		if (!budget_exceeded(budget))
-			probe_via(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), mm, snap, groups, pairs, NULL, 0, false, budget, keys, nkeys);
+			probe_via(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), mm, snap, groups, pairs, NULL, 0, false, budget);
 		sift_scope_spool_free(groups);
 	}
 	if (jix != NULL)
@@ -835,7 +818,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	if (jix != NULL && edited_direct(p, direct, b0, member, key, mm, pairs) && edited_groups(p, via, b2, g2, m2, mm, groups))
 	{
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
-				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true, NULL, NULL, 0);
+				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true, NULL);
 		sift_scope_spool_free(groups);
 		map = spool_map(pairs, &mem, false);
 	}
@@ -923,8 +906,6 @@ sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, Sift
 	SiftScopePairMap *pm;
 	SiftKeyMap *mm;
 	ProbeBudget budget = {
-		.index = index,
-		.ord = ord,
 		.limit = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1)
 	};
 	SiftF2Store *store = sift_f2_store_open(index);

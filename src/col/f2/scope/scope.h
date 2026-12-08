@@ -71,12 +71,12 @@ extern bool sift_f2_scope_request_refresh(Relation rel);
 extern int sift_test_f2_scope_cas_misses;
 #endif
 /* True when any active scope summary on rel names a part generation no longer present in the manifest */
-extern bool sift_f2_scope_retired_named(Relation rel);
 
 /* Releases summaries built in refs[0..nrefs-1] that were never committed, disarming each entry and ignoring secondary errors */
 extern void sift_f2s_release_made_quiet(Relation rel, SiftManifestScopeRef *refs, int nrefs);
 /* After a compaction, an insert or an edit of the pairs: the summaries that no longer describe the parts or the pairs are built again; the number of them. A table the summary of whose scope cannot be built now (no journal of its pairs, a column delta, a part of another schema) is left as it is */
 extern int	sift_f2_scope_refresh(Relation rel);
+extern int	sift_f2_scope_refresh_merged(Relation rel);
 #ifdef SIFT_TESTING
 extern int	sift_f2_scope_refresh_stale(Relation rel);
 #endif

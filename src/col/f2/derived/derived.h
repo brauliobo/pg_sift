@@ -99,6 +99,7 @@ typedef struct SiftDerivedOps
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	bool        (*refresh_needed)(Relation index, const SiftDerivedLedger *previous);
+	/* A complete replacement, or true when admission deferred it. */
 	bool        (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);

@@ -28,6 +28,7 @@
 #include "core/horizon.h"
 #include "core/inspect.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/sql/inspect_ops.h"
@@ -288,32 +289,41 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{
-			bool		records_same;
+			const SiftDerivedLedger *old = same ? &previous : NULL;
+			const uint64 cap = more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX;
 
-			if (plan != NULL && (ops->build != NULL ? ops->build : build_parts)(heap, index, base, same ? &previous : NULL, plan, build, info,
-										   more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX))
+			if (plan != NULL && ops->build != NULL && ops->build(heap, index, base, old, plan, build, info, cap))
 			{
+				Assert(more != NULL);
 				*more = true;
-				header->synced_base_manifest_version = 0;
-				if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
-					header->derived_state = SIFT_DERIVED_BUILDING;
-			}
-			records_same = same && header->derived_state == previous.header.derived_state &&
-				header->link_mode == previous.header.link_mode && build->ledger.n == previous.n &&
-				(previous.n == 0 || memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) == 0);
-			if (ops->build == NULL && populate && previous.header.derived_state == SIFT_DERIVED_READY && records_same)
-				changed = false;
-			else
-				changed = !records_same || header->synced_base_manifest_version != previous.header.synced_base_manifest_version;
-			if (changed)
-			{
-				SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
-				sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
-			}
-			else
 				sift_uncommitted_guard_disarm(&build->guard);
-			if (build->base_rows_rescanned > 0)
-				sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, build->base_rows_rescanned);
+			}
+			else
+			{
+				bool		records_same;
+
+				if (plan != NULL && ops->build == NULL && build_parts(heap, index, base, old, plan, build, info, cap))
+				{
+					*more = true;
+					header->synced_base_manifest_version = 0;
+					if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
+						header->derived_state = SIFT_DERIVED_BUILDING;
+				}
+				records_same = same && header->derived_state == previous.header.derived_state &&
+					header->link_mode == previous.header.link_mode && build->ledger.n == previous.n &&
+					(previous.n == 0 || memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) == 0);
+				changed = !records_same || (header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
+					(ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
+				if (changed)
+				{
+					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
+					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
+				}
+				else
+					sift_uncommitted_guard_disarm(&build->guard);
+				if (build->base_rows_rescanned > 0)
+					sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, build->base_rows_rescanned);
+			}
 		}
 		else
 			sift_uncommitted_guard_disarm(&build->guard);
@@ -508,9 +518,11 @@ derived_step(Oid indexoid, MaintainResult *res)
 	if (!sift_index_quarantined(index))
 	{
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);
-		if (changed)
+		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
+
+		if (changed && !spent)
 			(void) sift_fsm_tail_shrink(index, false);
-		if (changed || sift_col_meta_read(index).failures_consec > 0)
+		if (changed || (!(more && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
 	if (res != NULL)

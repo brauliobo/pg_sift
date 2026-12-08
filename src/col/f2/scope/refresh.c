@@ -4,6 +4,10 @@
  */
 #include "postgres.h"
 
+#include "core/worker.h"
+
+#include "postmaster/autovacuum.h"
+
 #include "access/parallel.h"
 #include "access/table.h"
 #include "access/xact.h"
@@ -25,6 +29,7 @@
 #include "core/horizon.h"
 #include "core/limits.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -327,6 +332,8 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	uint64		gen;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 
+	const uint64 started = sift_maint_step_bytes();
+
 	sift_f2s_cfg_rings_of(&cfg, store, old);
 	sift_f2s_dims_of(&cfg, store, old);
 	gen = sift_manifest_new_gen(storage->summaries, 1);
@@ -362,8 +369,9 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		sift_spm_free(pm);
 		if (p->gcx != NULL)
 			MemoryContextDelete(p->gcx);
-		return false;
+		return SIFT_SCOPE_REFRESH_REBUILD;
 	}
+	spec.nrows = sift_f2s_parts_rows(p);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
@@ -376,8 +384,8 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 
 		sift_f2s_obj_close(&rebuilt);
-		*ref = sift_f2s_write_object(storage->summaries, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags,
-									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, storage->build);
+		*ref = sift_f2s_write_object(storage->summaries, cfg.ord, &out, gen, pm->nkeys, spec.flags,
+									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started, storage->build);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}
@@ -400,7 +408,7 @@ rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
 	 * non-indexes), single-user/recovery, subtransactions, nested parallel mode, local
 	 * buffers, leaders lacking either lock, and bgworkers without a DB connection.
 	 */
-	if (sift_f2s_is_table(store) ||
+	if (sift_worker_paced() || AmAutoVacuumWorkerProcess() || sift_f2s_is_table(store) ||
 		!IsUnderPostmaster ||
 		RecoveryInProgress() ||
 		IsInParallelMode() ||
@@ -433,12 +441,23 @@ rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeC
 	ref = sift_f2s_build_one(heap, rel, store, &cfg, mr, snap);
 	sift_f2_scope_refreshes.full++;
 	SIFT_SCOPE_NOTE("full", false);
+#ifdef SIFT_TESTING
+	if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+		elog(DEBUG1, "sift test: rebuilt scope %d in index \"%s\"", base->ord, RelationGetRelationName(rel));
+#endif
 	return ref;
 }
 
+typedef enum ScopeRefreshMode
+{
+	SCOPE_REFRESH_DUE,
+	SCOPE_REFRESH_FORCED,
+	SCOPE_REFRESH_MERGED
+} ScopeRefreshMode;
+
 static bool
 refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *base,
-					const SiftManifestRead *mr, Snapshot snap, SiftScopeMeta *old, bool defer, SiftManifestScopeRef *ref, SiftPartDesc *summary)
+					const SiftManifestRead *mr, Snapshot snap, SiftScopeMeta *old, ScopeRefreshMode mode, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
@@ -468,7 +487,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		return false;
 	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
-	if (defer && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
+	if (mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return true;
@@ -476,7 +496,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	return sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
 }
 
-bool
+SiftScopeRefreshResult
 sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
 						   const SiftManifestRead *mr, Snapshot snap, SiftPartDesc *summary)
 {
@@ -488,16 +508,18 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	bool		patched;
 
 	sift_f2_scope_open_ref(storage->summaries, &ref, &old, 0);
-	patched = refresh_incremental(storage, heap, store, cfg, mr, snap, &old, false, &ref, summary);
+	patched = refresh_incremental(storage, heap, store, cfg, mr, snap, &old, SCOPE_REFRESH_FORCED, &ref, summary);
 	sift_scope_meta_close(&old);
 	MemoryContextSwitchTo(parent);
 	MemoryContextDelete(cx);
-	return patched;
+	if (!patched)
+		return SIFT_SCOPE_REFRESH_REBUILD;
+	return ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
 }
 
 /* The summary of a scope after what changed since it was written: none when the overlay of the reads still serves what was added, else patched in one pass, or built again */
 static SiftManifestScopeRef
-refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool force)
+refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, ScopeRefreshMode mode)
 {
 	const SiftScopeStorage storage = {rel, rel};
 	SiftScopeMeta old;
@@ -508,7 +530,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		return ref;
 	if (!sift_f2s_object(rel, base->ord, &old, 0))
 		return rebuild_full(heap, rel, store, base, mr, snap);
-	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, !force, &ref, NULL);
+	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, &ref, NULL);
 	sift_scope_meta_close(&old);
 	return patched ? ref : rebuild_full(heap, rel, store, base, mr, snap);
 }
@@ -524,14 +546,20 @@ refresh_read_end(Relation rel, Snapshot snap)
 static SiftManifestScopeRef
 refresh_due(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
 {
-	return refresh_one(heap, rel, store, cfg, mr, snap, false);
+	return refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_DUE);
+}
+
+static SiftManifestScopeRef
+refresh_merged(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
+{
+	return refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_MERGED);
 }
 
 #ifdef SIFT_TESTING
 static SiftManifestScopeRef
 refresh_stale_for_test(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
 {
-	return refresh_one(heap, rel, store, cfg, mr, snap, true);
+	return refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_FORCED);
 }
 #endif
 
@@ -560,6 +588,8 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 	}
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	keystores_ensured = heap == rel;
+	uint64 budget = sift_f2_step_budget();
+
 	for (attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;
@@ -583,11 +613,10 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 				needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
 				stale += needs_refresh[s];
 			}
-			if (stale > 0)
+			if (stale > 0 && sift_f2_try_settled_manifest(rel, &store->spec, budget, &mr))
 			{
 				news = palloc(stale * sizeof(SiftManifestScopeRef));
 				expect = palloc(stale * sizeof(SiftManifestScopeRef));
-				mr = sift_f2_settled_manifest(rel, &store->spec);
 				snap = sift_f2s_fresh_snapshot();
 				expect_all = sift_f2s_expect_refs(rel, nscope);
 				if (!keystores_ensured)
@@ -595,13 +624,14 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 					sift_scope_keystores(heap, rel);
 					keystores_ensured = true;
 				}
-				for (int s = 0; s < nscope; s++)
+				for (int s = 0; s < nscope && !sift_maint_step_spent(budget); s++)
 				{
 					SiftF2ScopeCfg sc;
 					SiftManifestScopeRef ref;
 
 					if (!needs_refresh[s])
 						continue;
+					sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, s, nscope);
 					sift_vacuum_delay_point();
 					sift_f2s_cfg(rel, store, s, &sc);
 					ref = sift_f2s_build_scratch(build, heap, rel, store, &sc, &mr, snap);
@@ -643,17 +673,21 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		}
 #endif
 		applied = nbuilt == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nbuilt);
-		pfree(news);
-		pfree(expect);
+		if (news != NULL)
+		{
+			pfree(news);
+			pfree(expect);
+			pfree(expect_all);
+			pfree(mr.entries);
+		}
 		pfree(needs_refresh);
-		pfree(expect_all);
 		if (applied)
 		{
 			nnews = nbuilt;
 			break;
 		}
 	}
-	if (attempt == 16)
+	if (attempt == 16 || (AmAutoVacuumWorkerProcess() && sift_maint_step_spent(budget)))
 		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
 	sift_f2s_bridge_prune(rel);
 	sift_errctx_pop(&ctx);
@@ -667,6 +701,12 @@ int
 sift_f2_scope_refresh(Relation rel)
 {
 	return refresh_scopes(rel, refresh_due);
+}
+
+int
+sift_f2_scope_refresh_merged(Relation rel)
+{
+	return refresh_scopes(rel, refresh_merged);
 }
 
 #ifdef SIFT_TESTING
@@ -692,9 +732,8 @@ pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
 	return changed.n;
 }
 
-/* Inspect every active summary in one manifest scan: whether a refresh is requested and whether any summary names a retired part */
-static bool
-scope_check_due(Relation rel, bool enqueue, bool *retired_out)
+bool
+sift_f2_scope_request_refresh(Relation rel)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
@@ -702,21 +741,19 @@ scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 	MemoryContext old;
 	Snapshot	snap = NULL;
 	volatile SiftScopeDue due = SIFT_SCOPE_FRESH;
-	volatile bool retired = false;
 	bool		ok = true;
 
 	if (nscope == 0)
-		return enqueue;
+		return true;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due");
 	old = MemoryContextSwitchTo(cx);
-	if (enqueue)
-		snap = IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL) : RegisterSnapshot(GetLatestSnapshot());
+	snap = IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL) : RegisterSnapshot(GetLatestSnapshot());
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
 		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-		for (int s = 0; s < nscope && (!enqueue || due != SIFT_SCOPE_URGENT || !retired); s++)
+		for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
 		{
 			SiftScopeMeta m;
 			SiftF2PartDiff d;
@@ -729,9 +766,7 @@ scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 				continue;
 			}
 			sift_f2s_diff_parts(rel, &m, &mr, &d);
-			retired |= d.nretired > 0;
-			if (enqueue)
-				due = Max(due, sift_f2s_due(&d, snap != NULL ? pair_edits(rel, s, &m, snap) : 0));
+			due = Max(due, sift_f2s_due(&d, snap != NULL ? pair_edits(rel, s, &m, snap) : 0));
 			sift_scope_meta_close(&m);
 		}
 	}
@@ -744,25 +779,7 @@ scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
-	if (retired_out != NULL)
-		*retired_out = retired;
-	if (enqueue && due != SIFT_SCOPE_FRESH)
+	if (due != SIFT_SCOPE_FRESH)
 		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0);
 	return ok;
-}
-
-/* The request of a refresh after a compaction or a flush: none while every summary waits (sift_f2s_due), at the tier the most pressing one asks for; false when the queue is not there */
-bool
-sift_f2_scope_request_refresh(Relation rel)
-{
-	return scope_check_due(rel, true, NULL);
-}
-
-bool
-sift_f2_scope_retired_named(Relation rel)
-{
-	bool		retired = false;
-
-	(void) scope_check_due(rel, false, &retired);
-	return retired;
 }

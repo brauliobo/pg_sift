@@ -7,6 +7,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "core/span.h"
 #include "core/page_io.h"
+#include "core/maint/sched.h"
 
 #define SIFT_SCOPE_COW_VERSION 1
 
@@ -185,6 +186,7 @@ write_payload(Relation rel, SiftDerivedBuild *build, const ScopeCowSpan *s, CowI
 	}
 	d = sift_part_write(rel, &in);
 	sift_uncommitted_guard_track_part(&build->guard, &d, 0);
+	sift_maint_objects(d.nbytes);
 	if (sec.data != NULL)
 		pfree((void *) sec.data);
 	return d;
@@ -206,8 +208,8 @@ copy_local(const SiftScopeWrite *packed, SiftScopeWrite *local, uint64 from, uin
 }
 
 ScopeCowDir *
-sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, const ScopeChunkReader *old,
-					 const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local)
+sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, const ScopeChunkReader *old,
+					const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local, uint64 *cost)
 {
 	const ScopeCowDir *prior = old != NULL ? old->cow : NULL;
 	bool	   *used = prior != NULL ? palloc0_array(bool, prior->n) : NULL;
@@ -244,6 +246,28 @@ sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite
 		}
 		if (s->part_gen == 0)
 		{
+			const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
+			const uint64 pages = MAXALIGN(s->len) <= room ? 0 : SIFT_PAYLOAD_PAGES(s->len);
+
+			*cost += sift_part_write_cost(rel, pages, room / sizeof(SiftExtent));
+		}
+	}
+	copy_local(packed, local, at, packed->len);
+	if (used != NULL)
+		pfree(used);
+	return dir;
+}
+
+void
+sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir)
+{
+	for (uint32 i = 0; i < dir->n; i++)
+	{
+		ScopeCowSpan *s = &dir->spans[i];
+
+		if (s->part_gen == 0)
+		{
+			CowInput input = {packed, s->off};
 			const SiftPartDesc d = write_payload(rel, build, s, &input);
 
 			s->part_gen = d.part_gen;
@@ -251,8 +275,6 @@ sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite
 			s->header_blk = d.header_blk;
 		}
 	}
-	copy_local(packed, local, at, packed->len);
-	return dir;
 }
 
 static int

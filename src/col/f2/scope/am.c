@@ -268,6 +268,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
 	SiftDerivedRecord record = old != NULL ? *old : (SiftDerivedRecord) {.link = {.src_gen = 1}};
 	Snapshot snap = sift_f2s_fresh_snapshot();
+	SiftScopeRefreshResult result = SIFT_SCOPE_REFRESH_REBUILD;
 
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
 	if (!sift_f2s_buildable(heap, base->rel, base->store, &cfg, &parts, snap))
@@ -276,14 +277,21 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
 		return false;
 	}
-	if (old == NULL || !sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part))
+	if (old != NULL)
+		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part);
+	if (result == SIFT_SCOPE_REFRESH_REBUILD)
 	{
+		SiftManifestScopeRef ref;
+
 		cfg.run = run.workers > 0 ? &run : NULL;
-		(void) sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
-		if (old != NULL)
+		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
+		result = ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
+		if (old != NULL && result == SIFT_SCOPE_REFRESH_READY)
 			sift_f2_scope_refreshes.full++;
 	}
 	UnregisterSnapshot(snap);
+	if (result == SIFT_SCOPE_REFRESH_DEFERRED)
+		return true;
 	if (record.part.part_gen != record.link.derived_gen)
 	{
 		record.link.derived_gen = record.part.part_gen;

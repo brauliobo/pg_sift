@@ -5,6 +5,10 @@
  */
 #include "postgres.h"
 
+#include "core/worker.h"
+
+#include "postmaster/autovacuum.h"
+
 #include <stdatomic.h>
 
 #include "miscadmin.h"
@@ -128,7 +132,7 @@ pack_loop(int thread, void *arg)
 static int
 pack_threads(uint32 nsub)
 {
-	if (!sift_par_pool_usable() || sift_par_pool_busy() || nsub < 2)
+	if (!sift_par_pool_usable() || sift_par_pool_busy() || nsub < 2 || sift_worker_paced() || AmAutoVacuumWorkerProcess())
 		return 1;
 	return Max(1, Min(Min(max_parallel_maintenance_workers + 1, SIFT_PAR_MAX_THREADS), (int) nsub));
 }

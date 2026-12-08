@@ -26,8 +26,9 @@ typedef struct ScopeCowDir
 } ScopeCowDir;
 
 extern const ScopeCowDir *sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *sec);
-extern ScopeCowDir *sift_scope_cow_write(Relation rel, struct SiftDerivedBuild *build, const SiftScopeWrite *packed,
-										 const ScopeChunkReader *old, const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local);
+extern ScopeCowDir *sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, const ScopeChunkReader *old,
+										const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local, uint64 *cost);
+extern void sift_scope_cow_write(Relation rel, struct SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir);
 extern void sift_scope_cow_link(Relation rel, const SiftPartDesc *root, struct SiftDerivedBuild *build);
 extern uint64 sift_scope_cow_size(uint32 n);
 

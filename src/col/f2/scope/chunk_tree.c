@@ -659,12 +659,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	}
 	r->locator = rel->rd_locator;
 	r->relhash = sift_f2_rel_hash(rel);
-	if (nextents != 0)
-	{
-		if (nextents != SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks))
-			return false;
-		r->extent_parts = palloc0(nextents * sizeof(SiftPart *));
-	}
+	if (nextents != 0 && nextents != SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks))
+		return false;
 	r->hdr = hdr;
 	r->rawlen = hdr.raw_total_len;
 	r->chunks = palloc(hdr.nchunks * sizeof(ScopeKeyRangeChunk));

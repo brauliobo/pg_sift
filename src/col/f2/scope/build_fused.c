@@ -22,6 +22,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/limits.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/tempfile.h"
 
@@ -836,7 +837,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		merge_objects(fz, s, parts, (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);
-		ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt, NULL, NULL);
+		ref = sift_f2s_write_object(fz->index, fs->ord, &out, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt, NULL, sift_maint_step_bytes(), NULL);
 	}
 	PG_CATCH();
 	{

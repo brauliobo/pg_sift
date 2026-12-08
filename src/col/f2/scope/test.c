@@ -471,8 +471,8 @@ Datum
 sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	Datum		v[11];
-	bool		nulls[11] = {false};
+	Datum		v[12];
+	bool		nulls[12] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -487,6 +487,7 @@ sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 	v[8] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_hot_misses);
 	v[9] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_bytes_written);
 	v[10] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_decompressed_bytes);
+	v[11] = Int64GetDatum(sift_f2_scope_chunk_stats.root_payload_written);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};

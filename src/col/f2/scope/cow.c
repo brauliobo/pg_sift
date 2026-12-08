@@ -1,14 +1,260 @@
 #include "postgres.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
 #include "core/sift.h"
 #include "core/tempfile.h"
 #include "core/f2/meta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+
+/* Already ZSTD-packed chunk_tree output buffer: supports in-place write_at for header patching */
+typedef struct PackedObjectOutput
+{
+	StringInfoData bytes;
+	BufFile    *file;
+	uint64		limit;
+	ScopeCowSpan *spans;
+	uint32		nspans;
+	uint32		cap;
+} PackedObjectOutput;
+
+static void
+packed_mark(void *arg, uint64 off, uint64 len, uint16 tag)
+{
+	PackedObjectOutput *obj = arg;
+
+	if (obj->nspans == obj->cap)
+	{
+		obj->cap = sift_alloc_grow(obj->cap * sizeof(*obj->spans), (obj->nspans + 1) * sizeof(*obj->spans),
+								  "scope chunk directory") / sizeof(*obj->spans);
+		obj->spans = obj->spans == NULL ? palloc_array(ScopeCowSpan, obj->cap) :
+			repalloc_array(obj->spans, ScopeCowSpan, obj->cap);
+	}
+	obj->spans[obj->nspans++] = (ScopeCowSpan) {.off = off,.len = len,.tag = tag};
+}
+
+static void
+packed_append(void *arg, const void *bytes, uint64 len)
+{
+	PackedObjectOutput *obj = arg;
+
+	if (obj->file == NULL && (len > obj->limit || (uint64) obj->bytes.len > obj->limit - len))
+	{
+		obj->file = BufFileCreateTemp(false);
+		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);
+		pfree(obj->bytes.data);
+		obj->bytes = (StringInfoData) {0};
+	}
+	if (obj->file != NULL)
+		BufFileWrite(obj->file, bytes, len);
+	else
+		appendBinaryStringInfo(&obj->bytes, bytes, len);
+}
+
+static void
+packed_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	PackedObjectOutput *obj = arg;
+
+	if (obj->file != NULL)
+		sift_f2_scope_file_read(obj->file, off, len, dst);
+	else
+		memcpy(dst, obj->bytes.data + off, len);
+}
+
+static void
+packed_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
+{
+	PackedObjectOutput *obj = arg;
+
+	if (obj->file != NULL)
+	{
+		sift_f2_scope_file_seek(obj->file, off);
+		BufFileWrite(obj->file, bytes, (Size) n);
+	}
+	else
+		memcpy(obj->bytes.data + off, bytes, n);
+}
+
+void
+sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit)
+{
+	obj->limit = limit;
+	sift_scpool_init(&obj->pool, CurrentMemoryContext, limit);
+}
+
+void
+sift_f2s_obj_close(ScopeObjectOutput *obj)
+{
+	sift_scpool_close(&obj->pool);
+}
+
+void
+sift_f2s_obj_append(void *arg, const void *bytes, uint64 len)
+{
+	sift_scpool_append(&((ScopeObjectOutput *) arg)->pool, bytes, len);
+}
+
+void
+sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	sift_scpool_read(&((ScopeObjectOutput *) arg)->pool, off, len, dst);
+}
+
+uint64
+sift_f2s_obj_limit(void)
+{
+	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+}
+
+static void
+packed_close(PackedObjectOutput *packed, void (*close_file) (BufFile *volatile *))
+{
+	if (packed->file != NULL)
+		close_file(&packed->file);
+	else if (packed->bytes.data != NULL)
+		pfree(packed->bytes.data);
+	packed->bytes = (StringInfoData) {0};
+}
+
+static bool
+scope_write_spent(void)
+{
+	return sift_maint_step_spent(sift_f2_step_budget());
+}
+
+static bool
+scope_fits_inline(uint64 len)
+{
+	return MAXALIGN(len) <= SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(SiftSecDirEntry);
+}
+
+static uint64
+scope_part_cost(Relation rel, uint64 len, bool inline_section)
+{
+	const uint32 ninline = (SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(SiftSecDirEntry)) / sizeof(SiftExtent);
+
+	return sift_part_write_cost(rel, inline_section ? 0 : SIFT_PAYLOAD_PAGES(len), ninline);
+}
+
+static void
+enable_measure_only(Relation rel, uint32 smeta_flags)
+{
+	if ((smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel) &&
+		(sift_col_meta_read(rel).common.compat_flags & SIFT_F21_L1_MEAS_ONLY) == 0)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, SIFT_F21_L1_MEAS_ONLY);
+}
+
+static SiftManifestScopeRef write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen,
+									  uint32 nkeys, uint32 smeta_flags, SiftPartDesc *part, uint64 started, ScopeChunkTreeHdr tree);
+
+static SiftManifestScopeRef
+write_derived_root(Relation rel, int ord, SiftDerivedBuild *build, SiftScopeWrite *packed, const ScopeChunkReader *old,
+				   PackedObjectOutput *obj, PackedObjectOutput *local, uint64 gen, uint32 nkeys, uint32 flags,
+				   SiftPartDesc *part, uint64 started)
+{
+	SiftSecInput sections[2] = {{.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED}};
+	uint64		cost = 0;
+	SiftScopeWrite lw = {.append = packed_append,.arg = local};
+	ScopeCowDir *dir;
+
+	local->limit = obj->limit;
+	initStringInfo(&local->bytes);
+	dir = sift_scope_cow_plan(rel, packed, old, obj->spans, obj->nspans, &lw, &cost);
+	sections[0].len = lw.len;
+	sections[1] = (SiftSecInput) {.tag = SEC_SCOPE_COW_DIR,.flags = SIFT_SEC_FLAG_REQUIRED,
+		.data = dir,.len = sift_scope_cow_size(dir->n)};
+	if (local->file != NULL)
+		sections[0].fill = sift_f2_scope_file_read, sections[0].fill_arg = local->file;
+	else
+		sections[0].data = local->bytes.data;
+	const uint64 pages = SIFT_PAYLOAD_PAGES(lw.len + MAXALIGN(sections[1].len));
+	const uint32 ninline = (SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(sections)) / sizeof(SiftExtent);
+
+	cost += sift_part_write_cost(rel, pages, ninline);
+	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
+		return (SiftManifestScopeRef) {0};
+	enable_measure_only(rel, flags);
+	sift_scope_cow_write(rel, build, packed, dir);
+	return sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, part);
+}
+
+/* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
+SiftManifestScopeRef
+sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys,
+					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started, SiftDerivedBuild *build)
+{
+	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+	PackedObjectOutput *local = build != NULL ? palloc0(sizeof(*local)) : NULL;
+	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
+	SiftScopeSection raw = sift_scpool_section(&obj->pool);
+	SiftScopeWrite pw = {.append = packed_append, .arg = packed, .read = packed_read, .write_at = packed_write_at, .stop = scope_write_spent,
+		.mark = build != NULL ? packed_mark : NULL};
+	SiftManifestScopeRef ref = {0};
+	MemoryContext cx = CurrentMemoryContext;
+
+	const bool cow = build == NULL && rel->rd_rel->relam != sift_catalog()->scope_am && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1;
+
+	pw.reference_reused = cow;
+	packed->limit = obj->limit;
+	initStringInfo(&packed->bytes);
+	PG_TRY();
+	{
+		const bool complete = prebuilt ? sift_scope_ctree_pack_prebuilt(&raw, &pw) : sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
+
+		sift_f2s_obj_close(obj);
+		if (complete && local != NULL)
+			ref = write_derived_root(rel, ord, build, &pw, old_ctree, packed, local, gen, nkeys, smeta_flags, part, started);
+		else if (complete)
+		{
+			ScopeChunkTreeHdr tree;
+
+			pw.read(pw.arg, 0, sizeof(tree), &tree);
+			const uint64 header_bytes = (uint64) SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks) * BLCKSZ;
+
+			const uint64 root_min_bytes = prebuilt ? 2 * header_bytes : Min(2 * SIFT_SCOPE_COMPACT_BYTES, 2 * header_bytes);
+
+			if (cow && (pw.len >= Max(SIFT_SCOPE_COMPACT_BYTES, root_min_bytes) || (old_ctree != NULL && old_ctree->nextents != 0)))
+				ref = write_root(rel, ord, &pw, old_ctree, gen, nkeys, smeta_flags, part, started, tree);
+			else if (sift_maint_step_can_write_since(sift_f2_step_budget(),
+						   scope_part_cost(rel, pw.len, packed->file == NULL && scope_fits_inline(pw.len)), true, started))
+			{
+				enable_measure_only(rel, smeta_flags);
+				section.len = pw.len;
+				if (packed->file != NULL)
+					section.fill = sift_f2_scope_file_read, section.fill_arg = packed->file;
+				else
+					section.data = packed->bytes.data;
+				ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys, part);
+			}
+		}
+		if (local != NULL)
+			packed_close(local, sift_buffile_close);
+		packed_close(packed, sift_buffile_close);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scpool_close_unwind(&obj->pool);
+		if (local != NULL)
+			packed_close(local, sift_buffile_close_unwind);
+		packed_close(packed, sift_buffile_close_unwind);
+		ReThrowError(e);
+	}
+	PG_END_TRY();
+	if (local != NULL)
+		pfree(local);
+	pfree(packed);
+	return ref;
+}
 
 #define SIFT_SCOPE_ROOT_MAGIC	0x53435232U
 
@@ -82,18 +328,28 @@ sift_scope_extent_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
 {
 	const uint32 slot = sift_scope_extent_slot(off);
 	const uint32 local = (uint32) off;
+	ScopeExtentReader *reader = &r->extent_readers[slot % lengthof(r->extent_readers)];
 	SiftPart   *part;
 
 	if (slot >= r->nextents || r->extents[slot].len == 0 || !sift_range_within(local, len, r->extents[slot].len))
 		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope extent read out of range.");
-	if (r->extent_parts[slot] == NULL)
+	if (reader->part == NULL || reader->slot != slot)
 	{
-		MemoryContext old = MemoryContextSwitchTo(r->cx);
+		MemoryContext old;
 
-		r->extent_parts[slot] = sift_scope_extent_open(r->rel, &r->extents[slot]);
+		if (reader->cx == NULL)
+			reader->cx = sift_mem_allocset_create(r->cx, "sift scope extent reader");
+		else
+		{
+			reader->part = NULL;
+			MemoryContextReset(reader->cx);
+		}
+		old = MemoryContextSwitchTo(reader->cx);
+		reader->part = sift_scope_extent_open(r->rel, &r->extents[slot]);
+		reader->slot = slot;
 		MemoryContextSwitchTo(old);
 	}
-	part = r->extent_parts[slot];
+	part = reader->part;
 	part->read_uncached = r->verify;
 	sift_part_read_section_bytes(r->rel, part, sift_part_section(part, SEC_SCOPE_CHUNK), local, len, dst);
 }
@@ -152,7 +408,7 @@ store_extent(Relation rel, int ord, uint64 gen, uint32 slot, ScopeChunkExtent *e
 		SiftManifestScopeRef ref;
 		const SiftPart *part;
 
-		if (MAXALIGN(len) <= SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(SiftSecDirEntry))
+		if (scope_fits_inline(len))
 		{
 			char	   *bytes = palloc(len);
 
@@ -212,32 +468,45 @@ fill_root(void *arg, uint64 off, uint64 len, char *dst)
 		root->packed->read(root->packed->arg, off - prefix, len, dst);
 }
 
-static void
-store_aux_extent(Relation rel, int ord, uint64 gen, uint32 slot, ScopeChunkExtent *extents, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 at)
+static uint64
+new_extent_cost(Relation rel, uint64 off, uint64 len)
 {
-	uint64		image[2];
-
-	packed->read(packed->arg, at, sizeof(image), image);
-	store_extent(rel, ord, gen, slot, extents, packed, old, &image[0], image[1]);
-	packed->write_at(packed->arg, at, image, sizeof(image));
+	return len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 ? 0 : scope_part_cost(rel, len, scope_fits_inline(len));
 }
 
-SiftManifestScopeRef
-sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen, uint32 nkeys, SiftPartDesc *part)
+static SiftManifestScopeRef
+write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen,
+		   uint32 nkeys, uint32 smeta_flags, SiftPartDesc *part, uint64 started, ScopeChunkTreeHdr tree)
 {
-	ScopeChunkTreeHdr tree;
 	ScopeRootOutput root = {.hdr = {.magic = SIFT_SCOPE_ROOT_MAGIC},.packed = packed};
-	ScopeKeyRangeChunk *chunks;
-	uint64		aux_at;
+	ScopeKeyRangeChunk *chunks = palloc(tree.nchunks * sizeof(*chunks));
+	const uint64 aux_at = tree.chunks_off + tree.nchunks * sizeof(*chunks) + 5 * sizeof(uint64) + sizeof(int);
+	uint64		aux[2][2];
 	SiftSecInput sec = {.tag = SEC_SCOPE_ROOT,.flags = SIFT_SEC_FLAG_REQUIRED,.fill = fill_root,.fill_arg = &root};
 
-	packed->read(packed->arg, 0, sizeof(tree), &tree);
 	root.hdr.nextents = SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks);
+	sec.len = sizeof(root.hdr) + root.hdr.nextents * sizeof(*root.extents) + tree.hot_hdr_off + tree.hot_hdr_len;
+	packed->read(packed->arg, tree.chunks_off, tree.nchunks * sizeof(*chunks), chunks);
+	for (int i = 0; i < lengthof(aux); i++)
+		packed->read(packed->arg, aux_at + i * 3 * sizeof(uint64), sizeof(aux[i]), aux[i]);
+	if (sift_maint_step_active())
+	{
+		uint64		cost = scope_part_cost(rel, sec.len, false) + new_extent_cost(rel, tree.reserved[0], tree.reserved[1]);
+
+		for (uint32 c = 0; c < tree.nchunks; c++)
+			cost += new_extent_cost(rel, chunks[c].hot_off, chunks[c].hot_len) + new_extent_cost(rel, chunks[c].cold_off, chunks[c].cold_len);
+		for (int i = 0; i < lengthof(aux); i++)
+			cost += new_extent_cost(rel, aux[i][0], aux[i][1]);
+		if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
+		{
+			pfree(chunks);
+			return (SiftManifestScopeRef) {0};
+		}
+	}
+	enable_measure_only(rel, smeta_flags);
 	root.hdr.owner_gen = gen;
 	root.hdr.first_gen = sift_manifest_new_gen(rel, root.hdr.nextents);
-	root.extents = palloc0(root.hdr.nextents * sizeof(ScopeChunkExtent));
-	chunks = palloc(tree.nchunks * sizeof(*chunks));
-	packed->read(packed->arg, tree.chunks_off, tree.nchunks * sizeof(*chunks), chunks);
+	root.extents = palloc0(root.hdr.nextents * sizeof(*root.extents));
 	if (sift_meta_resolve_minor(rel) < SIFT_F2_FMT_2_2)
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_2, 0);
 	for (uint32 c = 0; c < tree.nchunks; c++)
@@ -248,16 +517,18 @@ sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkRea
 		store_extent(rel, ord, root.hdr.first_gen, 2 * c + 1, root.extents, packed, old, &ch->cold_off, ch->cold_len);
 	}
 	packed->write_at(packed->arg, tree.chunks_off, chunks, tree.nchunks * sizeof(*chunks));
-	aux_at = tree.chunks_off + tree.nchunks * sizeof(*chunks) + 5 * sizeof(uint64) + sizeof(int);
-	store_aux_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks, root.extents, packed, old, aux_at);
-	store_aux_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + 1, root.extents, packed, old, aux_at + 3 * sizeof(uint64));
+	for (int i = 0; i < lengthof(aux); i++)
+	{
+		store_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + i, root.extents, packed, old, &aux[i][0], aux[i][1]);
+		packed->write_at(packed->arg, aux_at + i * 3 * sizeof(uint64), aux[i], sizeof(aux[i]));
+	}
 	store_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + 2, root.extents, packed, old, &tree.reserved[0], tree.reserved[1]);
 	packed->write_at(packed->arg, 0, &tree, sizeof(tree));
 	root.hdr.crc = root_crc(&root.hdr, root.extents);
-	sec.len = sizeof(root.hdr) + root.hdr.nextents * sizeof(ScopeChunkExtent) + tree.hot_hdr_off + tree.hot_hdr_len;
 	SiftManifestScopeRef ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, part);
 
 #ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.root_payload_written += sec.len;
 	note_written_part(sift_part_open(rel, ref.header_blk, ref.meta_gen, 0));
 #endif
 	return ref;

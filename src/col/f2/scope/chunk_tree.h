@@ -148,10 +148,10 @@ extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint
 extern bool sift_scope_em_decode(const ScopeEmSpan *s, const char *encoded, SiftScopeEntityMonthEntry *entries);
 
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
-extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+extern bool sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 								  ScopeChunkReader *old_ctree, const bool *chunk_dirty);
-extern void sift_scope_ctree_pack_prebuilt(const SiftScopeSection *raw_obj, SiftScopeWrite *out);
-extern void sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+extern bool sift_scope_ctree_pack_prebuilt(const SiftScopeSection *raw_obj, SiftScopeWrite *out);
+extern bool sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 									 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
 									 uint64 chunk_max_raw);
 
@@ -199,6 +199,13 @@ typedef struct ScopeSubIdxWin
 	ScopeSubChunk entries[SIFT_SCOPE_IDX_WIN_LEN];
 } ScopeSubIdxWin;
 
+typedef struct ScopeExtentReader
+{
+	MemoryContext cx;
+	SiftPart   *part;
+	uint32		slot;
+} ScopeExtentReader;
+
 struct ScopeChunkReader
 {
 	Relation	rel;
@@ -212,7 +219,7 @@ struct ScopeChunkReader
 	uint32		root_prefix;
 	uint32		nextents;
 	ScopeChunkExtent *extents;
-	SiftPart  **extent_parts;
+	ScopeExtentReader extent_readers[2];
 	MemoryContext cx;
 	ScopeChunkTreeHdr hdr;
 	ScopeKeyRangeChunk *chunks;
@@ -374,6 +381,7 @@ typedef struct SiftScopeChunkStats
 	int64		extent_reuses;
 	int64		reused_bytes_written;
 	int64		extent_payload_written;
+	int64		root_payload_written;
 	int64		extent_bytes_written;
 	int64		reused_decompressed_bytes;
 	int64		reused_hot_hits;

@@ -62,6 +62,7 @@ typedef struct SiftScopeWrite
 	bool		reference_reused;
 	bool		(*borrow) (void *arg, const SiftScopeSection *section, uint64 off, uint64 len);
 	const void *borrow_source;
+	bool		(*stop) (void);
 } SiftScopeWrite;
 
 static inline void

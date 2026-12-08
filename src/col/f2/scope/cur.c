@@ -255,7 +255,7 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 	for (uint32 i = 0; i < changed.n; i++)
 		if (nkeys == 0 || changed.kept == NULL || !changed.kept[i])
 			changed.keys[n++] = changed.keys[i];
-	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS)
+	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS || (n > 0 && nkeys == 0 && rel->rd_rel->relam == sift_catalog()->scope_am))
 		refresh_for_edits(rel);
 	if (n > 0 && sift_scope_pairs_multiset(rel, sift_scope_specs(rel)->s[ord]))
 		return false;

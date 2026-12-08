@@ -362,6 +362,8 @@ stream_bytes(Relation rel, const SiftPart *part, Census *c)
 			got = c->exact ? granule_bytes(rel, part, c) : granule_bytes_fast(rel, part, s->len, c);
 		else if (s->tag == SEC_SCOPE_HDR || s->tag == SEC_SCOPE_ROOT)
 		{
+			uint64		inline_chunks = 0;
+
 			if (s->tag == SEC_SCOPE_ROOT)
 			{
 				ScopeChunkExtent *exts;
@@ -374,9 +376,12 @@ stream_bytes(Relation rel, const SiftPart *part, Census *c)
 						got += exts[j].len;
 						pages += SIFT_PAYLOAD_PAGES(exts[j].len);
 					}
+					else
+						inline_chunks += exts[j].len;
 				pfree(exts);
 			}
-			scope_bytes(rel, part, got, c);
+			scope_bytes(rel, part, got + inline_chunks, c);
+			c->inline_bytes += inline_chunks;
 		}
 		else
 			c->bytes[section_cat(s->tag)] += s->len;
