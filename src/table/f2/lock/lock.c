@@ -56,18 +56,8 @@ tier1_ready(void)
 	return rows != NULL;
 }
 
-static LWLock *
-stripe_lock(int si)
-{
-	return &rows->hdr[si].lock;
-}
-
-static void
-stripe_unlock(int si)
-{
-	LWLockRelease(stripe_lock(si));
-	sift_rowlock_free_emptied();
-}
+static LWLock *stripe_lock(int si) { return &rows->hdr[si].lock; }
+static void stripe_unlock(int si) { LWLockRelease(stripe_lock(si)); sift_rowlock_free_emptied(); }
 
 /* ---- the entries ---- */
 
@@ -82,11 +72,7 @@ key_of(const RelFileLocator *loc, uint64 tid)
 	return k;
 }
 
-static TransactionId
-updater_of(const SiftRowLockEntry *e)
-{
-	return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId;
-}
+static TransactionId updater_of(const SiftRowLockEntry *e) { return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId; }
 
 static void
 clear_updater(SiftRowLockEntry *e)
@@ -142,29 +128,26 @@ ask_entry(const SiftRowLockEntry *e, LockTupleMode mode, SiftXidAsk *a)
 }
 
 /* An entry of the table of its stripe, not of a chunk that the stripe took: a chunk is given back when it is empty, which a last locker would prevent */
-static bool
-in_table(int si, const SiftRowLockEntry *e)
-{
-	return e >= rows->stripes[si].entries && e < rows->stripes[si].entries + SIFT_ROWLOCK_BUCKETS;
-}
+static bool in_table(int si, const SiftRowLockEntry *e) { return e >= rows->stripes[si].entries && e < rows->stripes[si].entries + SIFT_ROWLOCK_BUCKETS; }
+static bool idle(const SiftRowLockEntry *e) { return (e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && sift_rowlock_unheld(e); }
+static bool in_relation(SiftRowLockEntry *e, void *arg) { return RelFileLocatorEquals(e->key.locator, *(const RelFileLocator *) arg); }
+static FullTransactionId oldest_needed(void) { return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL)); }
 
-static bool
-idle(const SiftRowLockEntry *e)
+static SiftRowLockEntry *
+table_idle_slot(int si)
 {
-	return (e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && sift_rowlock_unheld(e);
-}
+	SiftRowLockEntry *v = NULL;
 
-static bool
-in_relation(SiftRowLockEntry *e, void *arg)
-{
-	return RelFileLocatorEquals(e->key.locator, *(const RelFileLocator *) arg);
-}
+	for (int i = 0; i < rows->hdr[si].table_n; i++)
+	{
+		SiftRowLockEntry *s = &rows->stripes[si].entries[i];
+		TransactionId sx = XidFromFullTransactionId(s->updater_fxid),
+					vx = v != NULL ? XidFromFullTransactionId(v->updater_fxid) : InvalidTransactionId;
 
-/* The oldest transaction that a snapshot may still wait on, computed now: the committed update of an earlier one is known to every snapshot */
-static FullTransactionId
-oldest_needed(void)
-{
-	return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL));
+		if (idle(s) && (v == NULL || !TransactionIdIsValid(sx) || (TransactionIdIsValid(vx) && TransactionIdPrecedes(sx, vx))))
+			v = s;
+	}
+	return v;
 }
 
 /* What a request needs of the server and asks for with the stripe lock let go: the horizon of the entries that no snapshot waits for (it takes the lock of the process array), or the spare chunk of the backend for a full stripe (it may make a segment) */
@@ -250,6 +233,11 @@ slot_for_write(int si, const SiftRowLockKey *k, Outside *o, bool allow_chunk)
 {
 	SiftRowLockEntry *oldest = NULL;
 
+	if (rows->hdr[si].table_n >= SIFT_ROWLOCK_BUCKETS && sift_rowlock_has_room(rows, si) && (oldest = table_idle_slot(si)) != NULL)
+	{
+		sift_rowlock_reset(rows, si, oldest, k);
+		return oldest;
+	}
 	if (!sift_rowlock_has_room(rows, si))
 	{
 		if (!FullTransactionIdIsValid(o->horizon))
@@ -362,10 +350,24 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, Multi
 			resolve_updater(e, commit);
 		if ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e))
 			sift_rowlock_keep(rows, si, e->updater_fxid);
-		if (idle(e) && e->nholders < nholders && in_table(si, e))
+		if (idle(e) && e->nholders < nholders)
 		{
-			e->flags = SIFT_ROWLOCK_LAST_LOCKER;
-			e->updater_fxid = FullTransactionIdFromU64(t->xid);
+			SiftRowLockEntry *dst = in_table(si, e) ? e : table_idle_slot(si);
+
+			if (dst != NULL)
+			{
+				if (dst != e)
+				{
+					SiftRowLockKey k = t->key;
+
+					sift_rowlock_remove_tagged(rows, si, e, tag);
+					sift_rowlock_reset(rows, si, dst, &k);
+				}
+				dst->flags = SIFT_ROWLOCK_LAST_LOCKER;
+				dst->updater_fxid = FullTransactionIdFromU64(t->xid);
+			}
+			else
+				sift_rowlock_remove_tagged(rows, si, e, tag);
 		}
 		else if (idle(e))
 			sift_rowlock_remove_tagged(rows, si, e, tag);
@@ -840,14 +842,8 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 	return e != NULL;
 }
 
-bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId(), GetCurrentSubTransactionId()); }
-
-bool
-sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub)
-{
-	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid), sub);
-}
+bool sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId(), GetCurrentSubTransactionId()); }
+bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub) { return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid), sub); }
 
 SiftRowLockEntry *
 sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag)
@@ -865,17 +861,8 @@ sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si,
 	return e;
 }
 
-SiftRowLockTable *
-sift_tbl_rowlock_map(void)
-{
-	return tier1_ready() ? rows : NULL;
-}
-
-void
-sift_tbl_rowlock_unlock(int si)
-{
-	stripe_unlock(si);
-}
+SiftRowLockTable *sift_tbl_rowlock_map(void) { return tier1_ready() ? rows : NULL; }
+void sift_tbl_rowlock_unlock(int si) { stripe_unlock(si); }
 
 void
 sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionId xid)
@@ -888,11 +875,7 @@ sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionI
 	sift_touched_forget(&k, xid);
 }
 
-static bool
-last_locker_in(SiftRowLockEntry *e, void *loc)
-{
-	return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && idle(e) && in_relation(e, loc);
-}
+static bool last_locker_in(SiftRowLockEntry *e, void *loc) { return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && idle(e) && in_relation(e, loc); }
 
 void
 sift_tbl_rowlock_clear_lockers(Relation rel)
@@ -909,11 +892,7 @@ sift_tbl_rowlock_clear_lockers(Relation rel)
 	}
 }
 
-bool
-sift_tbl_rowlock_is_escalated(Relation rel)
-{
-	return sift_esc_rel_is_escalated(&rel->rd_locator);
-}
+bool sift_tbl_rowlock_is_escalated(Relation rel) { return sift_esc_rel_is_escalated(&rel->rd_locator); }
 
 void
 sift_tbl_rowlock_drop_rel(const RelFileLocator *loc)
