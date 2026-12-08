@@ -32,6 +32,7 @@ step wdel	{ DELETE FROM sg WHERE id = 8; }
 step wcommit	{ COMMIT; }
 step wmore	{ BEGIN; INSERT INTO sg_inserters SELECT 2, pg_current_xact_id()::xid; INSERT INTO sg SELECT x, repeat('z', 1000) || x FROM generate_series(80001, 90000) x; COMMIT; }
 step wupd	{ UPDATE sg SET v = 'updated' WHERE id = 7; }
+step widx	{ CREATE INDEX sg_id_idx ON sg (id); }
 
 session reader
 step rinserters	{ SELECT i.n AS inserter, count(*) AS rows, bool_and(g.xmin = i.x) AS xmin_is_inserter
@@ -40,8 +41,11 @@ step rsecond	{ SELECT count(*) AS rows, bool_and(g.xmin = i.x) AS xmin_is_insert
 step rlocker	{ SELECT id, xmax = (SELECT x FROM sg_inserters WHERE n = 1) AS locked_by_first FROM sg WHERE id IN (4, 5, 6) ORDER BY id; }
 step rversions	{ SELECT id, xmin = (SELECT x FROM sg_inserters WHERE n = 1) AS first_inserter FROM sg WHERE id IN (6, 7, 8, 9) ORDER BY id; }
 step rfrozen	{ SELECT count(*) AS rows, count(*) FILTER (WHERE xmin::text = '2') AS frozen FROM sg; }
+step rcur_open	{ BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmin::text = '2' AS xmin_frozen, cmin::text = '0' AS cmin_zero FROM sg WHERE id IN (1, 2) ORDER BY id; FETCH 1 FROM c; }
+step rcur_next	{ FETCH ALL FROM c; COMMIT; }
 
 session freezer
 step vfreeze	{ VACUUM FREEZE sg; }
 
 permutation wbegin wins1 wins2 wgroups wown wlock wlocked wcommit rinserters rlocker wupd wdel rversions wmore rsecond vfreeze rfrozen rlocker
+permutation wbegin wins1 wins2 wgroups wcommit widx rcur_open vfreeze rcur_next

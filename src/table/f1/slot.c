@@ -129,7 +129,6 @@ row_tomb(Relation rel, SiftTblRel *st, ItemPointer tid)
 	int			n;
 	const SiftTomb *e;
 
-	sift_tbl_refresh(rel, st);
 	sift_tomb_sync(rel, &st->tomb);
 	e = sift_tomb_find(&st->tomb, sift_key_from_tid(tid), &n);
 	return e ? &e[n - 1] : NULL;
@@ -156,6 +155,7 @@ sift_slot_getsysattr(TupleTableSlot *slot, int attnum, bool *isnull)
 		return (Datum) 0;
 	rel = sift_relation_get(slot->tts_tableOid);
 	st = sift_tbl_rel(rel);
+	sift_tbl_refresh(rel, st);
 	if (!sift_tbl_fetch_lazy(rel, st, &slot->tts_tid, &rv))
 		SIFT_TBL_RETRY("sift_table: the row (%u,%u) of \"%s\" is gone", ItemPointerGetBlockNumberNoCheck(&slot->tts_tid),
 					ItemPointerGetOffsetNumberNoCheck(&slot->tts_tid), RelationGetRelationName(rel));
