@@ -437,11 +437,14 @@ BEGIN
   RETURN plan;
 END $$;
 
-CREATE FUNCTION pg_temp.check_full_join_errors(shape text, shared boolean) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_full_join_errors(shape text, shared boolean, last_accelerated_mask int DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
   q text := pg_temp.full_join_branches(shape, shared, shared);
   baseline text;
   actual text;
+  plan jsonb;
+  accelerated boolean;
 BEGIN
   FOR mask IN 1..7 LOOP
     UPDATE t_order_facts f
@@ -452,9 +455,18 @@ BEGIN
     baseline := pg_temp.full_rollup_state(q, false);
     actual := pg_temp.full_rollup_state(q, true);
     IF actual IS DISTINCT FROM baseline OR baseline = '00000' OR
+       (last_accelerated_mask IS NOT NULL AND mask = 3 AND baseline <> '22P02') OR
        (mask IN (1, 2, 4) AND baseline <> (ARRAY['22023', '22P02', NULL, '22012'])[mask]) THEN
       RAISE EXCEPTION 'full join SQLSTATE (shape %, hash %, mask %): PostgreSQL %, Sift %',
         shape, current_setting('enable_hashjoin'), mask, baseline, actual;
+    END IF;
+    IF last_accelerated_mask IS NOT NULL THEN
+      plan := pg_temp.full_join_plan(q, true);
+      accelerated := mask <= last_accelerated_mask;
+      IF jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" starts with "Sift ")') <> accelerated OR
+         jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "base_facts" || @."CTE Name" == "mapped_items")') = accelerated THEN
+        RAISE EXCEPTION 'unexpected bushy full join plan (last accelerated mask %, mask %)', last_accelerated_mask, mask;
+      END IF;
     END IF;
   END LOOP;
 END $$;
@@ -481,7 +493,8 @@ BEGIN
 END $$;
 
 DO $$ BEGIN
-  PERFORM pg_temp.check_full_join_errors('bushy', true);
+  SET LOCAL enable_mergejoin = off;
+  PERFORM pg_temp.check_full_join_errors('bushy', true, 7);
 END $$;
 
 DO $$
@@ -516,8 +529,8 @@ SELECT pg_temp.check_rollup('Format 1 three branches', pg_temp.full_join_branche
 SET enable_mergejoin = off;
 SELECT pg_temp.check_rollup('Format 1 bushy full join', pg_temp.full_join_branches('bushy', true, true), NULL, want_metrics => true);
 DO $$ BEGIN
+  PERFORM pg_temp.check_full_join_errors('bushy', true, 4);
   PERFORM pg_temp.check_full_join_errors('left', true);
-  PERFORM pg_temp.check_full_join_errors('bushy', true);
 END $$;
 RESET enable_mergejoin;
 SET sift.test_create_format1 = off;
