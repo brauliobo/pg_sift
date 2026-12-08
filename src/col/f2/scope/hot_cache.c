@@ -603,14 +603,10 @@ const SiftDvDeltaEntry *
 sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
 #ifndef PGSHIM_H
-	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin);
+	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin, pin);
 
 	if (shm != NULL)
-	{
-		if (pin != NULL)
-			*pin = NULL;
 		return shm;
-	}
 #endif
 	DvSlot	   *hit = NULL;
 
@@ -720,14 +716,10 @@ const SiftSlabCacheEntry *
 sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
 #ifndef PGSHIM_H
-	const SiftSlabCacheEntry *shm = sift_scope_slab_shm_get(key, snap_xmin);
+	const SiftSlabCacheEntry *shm = sift_scope_slab_shm_get(key, snap_xmin, pin);
 
 	if (shm != NULL)
-	{
-		if (pin != NULL)
-			*pin = NULL;
 		return shm;
-	}
 #endif
 	SlabSlot   *hit = NULL;
 

@@ -15,19 +15,19 @@
 typedef struct DvShmWrap
 {
 	SiftDvDeltaEntry entry;
-	SiftShmBlockPin pin;
-	MemoryContextCallback cb;
+	SiftShmBlockPin block;
+	SiftCachePin pin;
 } DvShmWrap;
 
 typedef struct SlabShmWrap
 {
 	SiftSlabCacheEntry entry;
-	SiftShmBlockPin pin;
-	MemoryContextCallback cb;
+	SiftShmBlockPin block;
+	SiftCachePin pin;
 } SlabShmWrap;
 
 static void
-shm_pin_mcxt_cb(void *arg)
+release_block(void *arg)
 {
 	sift_shm_block_cache_unpin((SiftShmBlockPin *) arg);
 }
@@ -125,7 +125,7 @@ dv_bc_key(const SiftDvDeltaKey *k, SiftShmBlockKey *out)
 }
 
 const SiftDvDeltaEntry *
-sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin)
+sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin, SiftCachePin **out_pin)
 {
 	SiftShmBlockKey bkey;
 	SiftShmBlockPin pin;
@@ -155,10 +155,9 @@ sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin)
 		sift_shm_block_cache_unpin(&pin);
 		return NULL;
 	}
-	w->pin = pin;
-	w->cb.func = shm_pin_mcxt_cb;
-	w->cb.arg = &w->pin;
-	MemoryContextRegisterResetCallback(CurrentMemoryContext, &w->cb);
+	w->block = pin;
+	sift_cache_pin_register(&w->pin, CurrentMemoryContext, release_block, &w->block);
+	*out_pin = &w->pin;
 	e = &w->entry;
 	n = h->nrows;
 	n8 = (Size) n * sizeof(int64);
@@ -266,7 +265,7 @@ slab_bc_key(const SiftSlabCacheKey *k, SiftShmBlockKey *out)
 }
 
 const SiftSlabCacheEntry *
-sift_scope_slab_shm_get(const SiftSlabCacheKey *key, FullTransactionId snap_xmin)
+sift_scope_slab_shm_get(const SiftSlabCacheKey *key, FullTransactionId snap_xmin, SiftCachePin **out_pin)
 {
 	SiftShmBlockKey bkey;
 	SiftShmBlockPin pin;
@@ -295,10 +294,9 @@ sift_scope_slab_shm_get(const SiftSlabCacheKey *key, FullTransactionId snap_xmin
 		sift_shm_block_cache_unpin(&pin);
 		return NULL;
 	}
-	w->pin = pin;
-	w->cb.func = shm_pin_mcxt_cb;
-	w->cb.arg = &w->pin;
-	MemoryContextRegisterResetCallback(CurrentMemoryContext, &w->cb);
+	w->block = pin;
+	sift_cache_pin_register(&w->pin, CurrentMemoryContext, release_block, &w->block);
+	*out_pin = &w->pin;
 	e = &w->entry;
 	n = h->nrows;
 	n8 = (Size) n * sizeof(int64);
