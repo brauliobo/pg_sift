@@ -24,6 +24,7 @@
 
 #include "agg/agg.h"
 #include "agg/jsonb_check.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
@@ -279,15 +280,15 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 		if (c1_out != NULL && multi) *c1_out = makeConst(ts_oid, -1, InvalidOid, sizeof(Timestamp), nxt, false, true);
 		return true;
 	}
-	if (step != NULL && IsA(step, Const) && !castNode(Const, step)->constisnull &&
-		castNode(Const, step)->consttype == INTERVALOID && c0_out == NULL && c1_out == NULL &&
+	if (step != NULL && IsA(step, Const) && !sift_cast_const(Const, step)->constisnull &&
+		sift_cast_const(Const, step)->consttype == INTERVALOID && c0_out == NULL && c1_out == NULL &&
 		fn->funcid == F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL)
 	{
-		const Interval *iv = DatumGetIntervalP(castNode(Const, step)->constvalue);
+		const Interval *iv = DatumGetIntervalP(sift_cast_const(Const, step)->constvalue);
 		int64		a_lo, a_hi, b_lo, b_hi, days;
 
 		if (!INTERVAL_NOT_FINITE(iv) && iv->month >= 0 && iv->day >= 0 && iv->time >= 0 &&
-			interval_sign(castNode(Const, step)->constvalue) > 0 && interval_max_days(iv, &days) &&
+			interval_sign(sift_cast_const(Const, step)->constvalue) > 0 && interval_max_days(iv, &days) &&
 			sift_cte_calendar_endpoint(unconstify(Node *, lo), &a_lo, &a_hi) &&
 			sift_cte_calendar_endpoint(unconstify(Node *, hi), &b_lo, &b_hi) && a_hi <= b_lo &&
 			b_hi + days < TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE)

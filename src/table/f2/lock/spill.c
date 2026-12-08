@@ -18,6 +18,7 @@
 #include "core/cachebudget.h"
 #include "core/limits.h"
 #include "core/shm/budget.h"
+#include "core/sift.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
 
@@ -312,7 +313,7 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 		/* check-memory: allow bounded settle batch of SIFT_SPILL_BATCH records */
 		batch = palloc((Size) SIFT_SPILL_BATCH * sizeof(SiftTouched));
 	}
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		for (int i = 0; i < k; i++)
 		{
@@ -366,11 +367,10 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 		if (ok && nbatch > 0)
 			fn(batch, nbatch, arg);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		if (aborting)
 		{
-			MemoryContextSwitchTo(caller_cx);
 			FlushErrorState();
 			elog(LOG, "sift: rowlock spill read failed during abort; falling back to stripe sweep");
 			ok = false;
@@ -382,7 +382,7 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 			PG_RE_THROW();
 		}
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	pfree(batch);
 	pfree(cur);
 	return ok;

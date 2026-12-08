@@ -7,6 +7,7 @@ BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of re
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
 DAYBLOCK_LZ4_MAX_RATIO	bound of an on-disk record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read
+DYN_STR_DEDUP_SLOTS	slots in the transient per-part dynamic JSONB string deduplication table (bounded stack/scratch hash during part build)
 PROBE_CACHE_SLOTS	slots in the per-backend scope probe member cache (bounded by sift_backend_cache_kb; LRU eviction)
 PROBE_MEMO_SLOTS	entries in the batch-local star probe cache, with collisions resolved through the dimension hash table
 PROJ_LEAVES_SLOTS	indexes whose projected leaves a backend remembers at once (the indexes of a table an UPDATE stages in turn); LRU, 8 small entries
@@ -16,6 +17,11 @@ ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (boun
 SPARSE_PART_MAX_GRANULES	maximum kept granules per part for the sparse point-read fast path; parts with more take the full pin path
 ESTIMATE_MEMO_MAX_KEY	size of the key of a planner memo: an internal cache bound with no visible effect
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup
+MERGE_MAX_BYTES_F21	per-segment merge size cap for 64-bit Format 1.10 BM25 segments (16 GB): a compaction split threshold, the rows are the same
+FST_MAX_DEPTH	maximum trie depth of the FST dictionary builder (SIFT_MAX_TERM_BYTES + 1): a term cannot exceed SIFT_MAX_TERM_BYTES
+NFA_MAX_STATES	maximum states of an FST query automaton (256): queries with more states fall back to dictionary prefix or range scan, the rows are the same
+SIFT_BLOB_MAX_64	sanity bound on a 64-bit BM25 posting blob length (64 GB): a layout constant and corruption check, not a limit a user can reach
+SIFT_DICT_MAX_64	sanity bound on a 64-bit BM25 dictionary stream length (16 GB): a layout constant and corruption check, not a limit a user can reach
 ORDER_MAX_ROWS	the most rows of a key-cut unit, the maximum of sift.col_unit_rows (the directory of a unit is read with the head of its record)
 PAGG_MAX_TUPLES	decoder bound for a rollup blob (a corruption check), derived from rollup_tuples
 PD_MAX_RECS	the pending deletes one page stands for (col/f2/del/pend.c): its count is 16 bits, a run of pairs ends there and the next page holds the rest; no statement is refused
@@ -224,6 +230,8 @@ SIFT_DV_PART_CACHE_MAX_ROWS	rows (16384) of one dirty part's deletion vector cac
 SIFT_SLAB_CACHE_MAX_ROWS	rows (16384) of one L0 micro-slab cached per backend (col/f2/scope/over_delta.c): larger slabs read uncached; rows stay identical
 SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (128) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
 SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
+SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum dynamic work-stealing key-range shard items (256) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): larger key spaces partition into at most this many shards; output is byte-identical
+SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum parallel scope merge sources (64) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): merges with more sources fall back to serial merge; output is byte-identical
 SLOT_BATCH_MAX_GRANS	granules (64) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger scans read in consecutive 64-granule waves
 SLOT_BATCH_MAX_BYTES	bytes (8 MB) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger batches split across read waves
 INV_MAX_BUDGET	the most memory (256 MB) the bm25 build buffer takes, whatever maintenance_work_mem or the build budget say (bm25/inv.c): the buffer spills to a run at it, so that no array of it passes 1 GB; the index is the same
@@ -283,7 +291,6 @@ FOUND_MAX_KEYS	the keys the journal of a parent may name for a dimension of a st
 FOUND_MAX_PROBES	the changed keys the found flag answer probes in the btree of the parent (agg/join/found.c): more, and the dimension is read from its plan; the rows are the same
 SIFT_AGG_MAX_JMEMBERS	the members of documents one statement reads by a path (agg/vclass.h), each a pair of virtual attributes below the largest attribute number: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 RANK_MAX_KEYS	sort keys (8) past which the Sort of PostgreSQL is not replaced by SiftSort (agg/order/rank_plan.c): the Sort stays; the rows are the same
-RANK_MAX_ROWS	rows (40 million) a SiftSort ranks in memory (agg/order/rank.c): past them it hands what it read to a tuplesort; the rows are the same
 SPILL_STAGE_SLOTS	write buffers reused among the partitions of a spill set
 TOPN_MAX_OPEN_PARTS	max parts held pinned simultaneously in LRU order during Top-N scan (col/f2/agg/topn.c); evicted parts re-open on demand, no statement is refused
 SIFT_FUSED_MAX_ARMS	arms per fused distinct table (64 bits of uint64 mask); statements with more split into multiple fused tables, no statement is refused
@@ -322,9 +329,11 @@ CARD_SHM_MAX_ZCOLS	maximum per-column folded zone-map arrays cached inline per S
 CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): larger part counts compute zones locally without refusing statements
 JPATH_CACHE_SLOTS	backend and SHM JSONB path-classification cache slots (64 in col/f2/store/jsonb_member.c): evicts LRU entry on fill; misses rescan parts with identical results
 JPATH_MAX_LEAF	bitmask capacity (512 leaves) for cached JSONB path-classification results (col/f2/store/jsonb_member.c): wider tables bypass the cache and scan parts directly without refusing statements
+BC_MAX_BUCKETS	per-shard hash directory upper bound (65536 buckets x 64 shards = 4M buckets in core/shm/block_cache.c): bucket array doubles up to this cap; extra entries chain cleanly without refusing inserts
+SIFT_DHASH_MAX_BUCKETS	per-shard dynamic DSA hash table bucket ceiling (65536 buckets x 64 shards in core/shm/dhash.h): extra entries chain cleanly without refusing inserts
+SIFT_TID_DYN_CHUNK_SLOTS	slots per dynamic DSA chunk (4096 in core/shm/tid_dyn.h): internal allocation granularity of the overflow TID lease directory
+SIFT_TID_DYN_MAX_CHUNKS	chunk pointer directory cap (1024 chunks = 4M dynamic TID slots in core/shm/tid_dyn.h): relations past capacity fall back to unleased tracking without refusing writes
 SIFT_PF_COLS_MAX_GRANULES	maximum granules prefetched per batch in sift_f2_prefetch_cols (32 in col/f2/prefetch/pg.c): larger windows prefetch in consecutive batches without changing rows
-SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum skew-weighted key-range work-stealing items (256 in col/f2/cube/merge_par.h): larger scopes pack keys into at most 256 items, producing identical output
-SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum per-participant sources for parallel scope merge (64 in col/f2/cube/merge_par.h): wider builds fall back to serial merge with identical output
 EM_MAX_RUNS	64 binary spill tiers of the entity-month accumulator, one temporary file per tier
 CTE_MAX_COPIES	copies of a shared CTE body that inlining a chain of shared CTEs may make: a planning bound, the CTEs past it stay one shared copy as PostgreSQL plans them
 CTE_MAX_NESTED_COPIES	copies of a shared CTE body allowed when nested shared CTEs multiply readers: prevents exponential expansion across levels
@@ -343,3 +352,21 @@ STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the or
 STREAM_MAX_CELLS	Linear scratch slots per arm for one fact. Wider facts use the ordinary two-level executor.
 TWO_SCOPE_MAX_DIM_FILTERS	maximum compiled scope dimension filters (16 in col/f2/agg/two_scope/int.h) for two-level scope summary execution; queries with more fall back to two_preagg with identical results
 DERIVED_LOOKUP_MAX_KEYS	maximum leading B-tree key columns (8 in col/f2/lookup/cache.h) matched into ScanKeys during derived-list lookup probes; trailing keys and WHERE quals still filter every returned tuple
+BLOOM_MAX_BYTES	maximum per-part UNIQUE Bloom filter size (col/f2/uniq/parts.c): larger parts fall back to exact key scans without refusing writes
+SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
+SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/slab.h): slab flushes asynchronously into micro-parts before exceeding it, never refuses writes
+SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence
+BC_MAX_SECTION_BYTES	maximum single columnar part section size cached in sift_shm_block_cache (1 MB in col/f2/part/read.c): larger sections read directly from storage without refusing queries
+SIFT_SPILL_MAX_RUNS	maximum sorted-TID BufFile spill runs per transaction (64 in table/f2/lock/spill.c): prevents unbounded temporary file count; extra locks fall back to coarse lock escalation without refusing writes
+SIFT_VBLK_MAX_RESV	per-relation concurrent checkout reservations in vblock recycle pool (64 in table/f2/vm/recycle.c): overflow falls back to normal vblock extension without refusing writes
+UNIQ_PERSIST_MAX_BYTES	maximum cached serialized UNIQUE Bloom size in shared memory (col/f2/uniq/persist.c): larger filters compute on demand without refusing writes
+UNIQ_PERSIST_MAX_WORDS	word count derived from UNIQ_PERSIST_MAX_BYTES (col/f2/uniq/persist.c): internal layout constant
+WAL_REL_SLOTS	per-relation write-rate tracking slots in maintenance pacer (64 in core/maint/pacer.c): hash collisions conservatively share WAL boost state without refusing statements
+BAGG_MAX_AGGS	maximum aggregate slots in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
+BAGG_MAX_KEYS	maximum GROUP BY keys in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
+BSORT_INIT_ENTRIES	initial array capacity of an in-memory SiftBlockSort run before doubling (agg/order/bsort_int.h): grows dynamically or spills to runs, never refuses rows
+SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/par.h): larger build sides spill via parallel grace partitions without refusing statements
+SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
+SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather
+SCOPE_DELTA_SHM_MAX_BYTES	maximum single scope delta blob cached in sift_shm_block_cache (col/f2/scope/hot_cache_shm.c): larger deltas remain backend-local without refusing queries
+SIFT_WIDE_MEM_SPOOL_BYTES	in-memory spool threshold for Format 2.1 wide part writes (16 MB in col/f2/part/wide_write.c): larger wide parts spill compressed blocks to a PG BufFile without refusing writes

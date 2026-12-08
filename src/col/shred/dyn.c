@@ -143,7 +143,7 @@ builder_intern_key(SiftDynBuilder *b, const char *key, uint32 klen)
 	}
 	if (b->nkeys == b->keys_cap)
 	{
-		const uint32 cap = b->keys_cap ? b->keys_cap * 2 : 128;
+		const uint32 cap = Max(Min(MaxAllocSize / sizeof(DynKeyStat), Max(b->keys_cap * 2, 128)), b->nkeys + 1);
 
 		b->keys = b->keys ? repalloc(b->keys, (Size) cap * sizeof(DynKeyStat)) : palloc((Size) cap * sizeof(DynKeyStat));
 		b->keys_cap = cap;

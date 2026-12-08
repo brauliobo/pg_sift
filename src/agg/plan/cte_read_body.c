@@ -15,6 +15,7 @@
 #include "agg/agg.h"
 #include "agg/int_bounds.h"
 #include "agg/jsonb_check.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
@@ -137,8 +138,8 @@ union_col_reaches_rel(const Query *q, const List *stack, const Node *n, AttrNumb
 
 	check_stack_depth();
 	if (IsA(n, RangeTblRef))
-		return col_reaches_rel_walk(q, stack, castNode(RangeTblRef, n)->rtindex, attno, cx, hop + 1);
-	set = castNode(SetOperationStmt, n);
+		return col_reaches_rel_walk(q, stack, sift_cast_const(RangeTblRef, n)->rtindex, attno, cx, hop + 1);
+	set = sift_cast_const(SetOperationStmt, n);
 	return set->op == SETOP_UNION && set->all &&
 		union_col_reaches_rel(q, stack, set->larg, attno, cx, hop) &&
 		union_col_reaches_rel(q, stack, set->rarg, attno, cx, hop);
@@ -243,7 +244,7 @@ typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth;
 static bool
 plain_relation_column(const Query *q, const Expr *expr)
 {
-	const Var *v = IsA(expr, Var) ? castNode(Var, expr) : NULL;
+	const Var *v = IsA(expr, Var) ? sift_cast_const(Var, expr) : NULL;
 
 	return v != NULL && v->varlevelsup == 0 && v->varattno > 0 &&
 		rt_fetch(v->varno, q->rtable)->rtekind == RTE_RELATION;

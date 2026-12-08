@@ -241,7 +241,7 @@ static void
 run_dict_plan(void *arg)
 {
 	SiftHybEpochs he = {0};
-	bool		has_pass[1] = {false};
+	bool		has_pass[1] = {true};
 
 	sift_hybrid_build_dict_plan(&hyb_cur->hx, &he, false, has_pass);
 }

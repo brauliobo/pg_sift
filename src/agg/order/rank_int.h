@@ -8,6 +8,8 @@
 
 #include "nodes/extensible.h"
 #include "utils/sortsupport.h"
+#include "varatt.h"
+
 #include "agg/order/bsort.h"
 
 /* a key with more than this share distinct, seen at RANK_SAMPLE*2^k or EOF, is demoted to RK_RAW */

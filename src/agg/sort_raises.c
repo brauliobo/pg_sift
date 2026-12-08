@@ -116,7 +116,7 @@ float8_widened_input(const Node *arg)
 {
 	if (IsA(arg, FuncExpr))
 	{
-		const Oid	fn = castNode(FuncExpr, arg)->funcid;
+		const Oid	fn = ((const FuncExpr *) arg)->funcid;
 
 		return fn == F_FLOAT8_INT2 || fn == F_FLOAT8_INT4 || fn == F_FLOAT8_INT8 || fn == F_FLOAT8_FLOAT4;
 	}

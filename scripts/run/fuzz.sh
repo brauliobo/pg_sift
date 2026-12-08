@@ -30,6 +30,8 @@ if [[ ${SIFT_QUICK:-} == 1 ]]; then
 	: "${FZ_SECS:=2}" "${FZ_GQUANT_N:=10}" "${FZ_KERNELS_MILLIONS:=0.05}" "${FZ_GRID_STRIDE:=7}" "${FZ_CODEC_ITERS:=100}" "${FZ_ANALYZE_ITERS:=5000}"
 fi
 SAN='-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all'
+# no fake stack frames under gcc, whose ASan frames misalign the AVX-512 locals on them (test/common/rules.mk)
+[[ $(${CC:-cc} -dM -E -x c /dev/null) == *__clang__* ]] || SAN+=' --param=asan-use-after-return=0'
 while [[ ${1:-} == --* ]]; do
 	case $1 in --scale) SCALE=$2 ;; --seed) SEED=$2 ;; --budget) BUDGET=$2 ;; --build-only) BUILD_ONLY=$2 ;; *) sed -n '2,16p' "$0"; exit 1 ;; esac
 	shift 2

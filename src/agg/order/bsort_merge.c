@@ -73,8 +73,11 @@ bsort_spill_current_run(SiftBlockSort *s)
 	wbuf_flush(s, s->spill_file);
 	if (s->nruns == s->runs_cap)
 	{
-		s->runs_cap = s->runs_cap ? s->runs_cap * 2 : 16;
-		s->runs = s->runs ? repalloc(s->runs, s->runs_cap * sizeof(BsRun)) : palloc(s->runs_cap * sizeof(BsRun));
+		const Size bytes = sift_alloc_grow(s->runs_cap * sizeof(BsRun), Max(s->nruns + 1, 16U) * sizeof(BsRun),
+										  "block sort run directory");
+
+		s->runs = s->runs ? repalloc(s->runs, bytes) : palloc(bytes);
+		s->runs_cap = bytes / sizeof(BsRun);
 	}
 	s->runs[s->nruns++] = run;
 	s->spilled_bytes += run.bytes;

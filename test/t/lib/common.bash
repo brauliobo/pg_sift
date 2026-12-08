@@ -138,7 +138,13 @@ build_old() {
 }
 
 dir() { echo "$TAPDIR/$1"; }
-port() { if [[ -v POOL_DB[$1] ]]; then echo "$SIFT_PORT"; else echo $((SIFT_PORT + $(cat "$(dir "$1")/offset"))); fi; }
+port() {
+	if [[ -v POOL_DB[$1] || ${SIFT_PORT_MAX:-} == "$SIFT_PORT" ]]; then
+		echo "$SIFT_PORT"
+	else
+		echo $((SIFT_PORT + $(cat "$(dir "$1")/offset")))
+	fi
+}
 node_db() { echo "${POOL_DB[$1]:-postgres}"; }
 node_sock() { if [[ -v POOL_DB[$1] ]]; then echo "$POOL_SOCK"; else echo "$(dir "$1")/sock"; fi; }
 
@@ -227,7 +233,7 @@ node_init() {
 	echo "$offset" >"$d/offset"
 	NODES+=("$name")
 	"$TAP_SCRIPTS/pgtest.sh" new-data "$d/data" $kind >"$d/initdb.log" 2>&1 || bail "initdb $name failed"
-	node_conf "$name" "port = $((SIFT_PORT + offset))
+	node_conf "$name" "port = $(port "$name")
 listen_addresses = ''
 unix_socket_directories = '$d/sock'
 $("$TAP_SCRIPTS/pgtest.sh" conf)

@@ -11,6 +11,15 @@
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
 
+static inline const void *
+sift_const_node(NodeTag tag, const void *node)
+{
+	Assert(node == NULL || nodeTag(node) == tag);
+	return node;
+}
+
+#define sift_cast_const(type, node) ((const type *) sift_const_node(T_##type, (node)))
+
 static inline RangeTblRef *
 sift_agg_rtr(Index rtindex)
 {

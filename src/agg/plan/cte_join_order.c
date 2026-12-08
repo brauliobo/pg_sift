@@ -351,7 +351,7 @@ quiet_lookup_plan(const Plan *plan, const JoinOrder *order)
 		return quiet_lookup_plan(plan->lefttree, order);
 	if (IsA(plan, IndexScan))
 	{
-		const IndexScan *scan = castNode(IndexScan, plan);
+		const IndexScan *scan = sift_cast_const(IndexScan, plan);
 
 		if (scan->indexqual != NIL || scan->indexorderby != NIL)
 			return false;
@@ -359,7 +359,7 @@ quiet_lookup_plan(const Plan *plan, const JoinOrder *order)
 	}
 	else if (IsA(plan, IndexOnlyScan))
 	{
-		const IndexOnlyScan *scan = castNode(IndexOnlyScan, plan);
+		const IndexOnlyScan *scan = sift_cast_const(IndexOnlyScan, plan);
 
 		if (scan->indexqual != NIL || scan->indexorderby != NIL)
 			return false;
@@ -388,10 +388,10 @@ quiet_sort(const Sort *sort)
 static const Plan *
 quiet_wrapper_child(const Plan *p)
 {
-	if (IsA(p, Sort) && quiet_sort(castNode(Sort, p)))
+	if (IsA(p, Sort) && quiet_sort(sift_cast_const(Sort, p)))
 		return p->lefttree;
 	if (IsA(p, SubqueryScan) && p->qual == NIL && quiet_plan(p))
-		return castNode(SubqueryScan, p)->subplan;
+		return sift_cast_const(SubqueryScan, p)->subplan;
 	return NULL;
 }
 
@@ -400,18 +400,18 @@ expr_nonnull(const Node *n, const Plan *input)
 {
 	check_stack_depth();
 	if (IsA(n, Const))
-		return !castNode(Const, n)->constisnull;
+		return !sift_cast_const(Const, n)->constisnull;
 	if (IsA(n, RelabelType))
-		return expr_nonnull((const Node *) castNode(RelabelType, n)->arg, input);
+		return expr_nonnull((const Node *) sift_cast_const(RelabelType, n)->arg, input);
 	if (IsA(n, CoalesceExpr))
 	{
-		foreach_ptr(Node, arg, castNode(CoalesceExpr, n)->args)
+		foreach_ptr(Node, arg, sift_cast_const(CoalesceExpr, n)->args)
 			if (expr_nonnull(arg, input))
 				return true;
 	}
 	if (IsA(n, Var) && input != NULL)
 	{
-		const Var  *v = castNode(Var, n);
+		const Var  *v = sift_cast_const(Var, n);
 		const TargetEntry *te = v->varattno > 0 ? get_tle_by_resno(input->targetlist, v->varattno) : NULL;
 
 		if (te != NULL)
@@ -468,11 +468,11 @@ quiet_nonempty_spine(const Plan *p, JoinOrder *order, JoinInput *input)
 	check_stack_depth();
 	if (p == NULL || !serial_plan(p) || !quiet_plan(p))
 		return false;
-	if (IsA(p, Sort) && quiet_sort(castNode(Sort, p)))
+	if (IsA(p, Sort) && quiet_sort(sift_cast_const(Sort, p)))
 		return quiet_nonempty_spine(p->lefttree, order, input);
 	if (IsA(p, SubqueryScan))
-		return quiet_nonempty_spine(castNode(SubqueryScan, p)->subplan, order, input);
-	if (IsA(p, Result) && castNode(Result, p)->resconstantqual == NULL)
+		return quiet_nonempty_spine(sift_cast_const(SubqueryScan, p)->subplan, order, input);
+	if (IsA(p, Result) && sift_cast_const(Result, p)->resconstantqual == NULL)
 		return quiet_nonempty_spine(p->lefttree, order, input);
 	if (IsA(p, CteScan))
 	{
@@ -484,7 +484,7 @@ quiet_nonempty_spine(const Plan *p, JoinOrder *order, JoinInput *input)
 			!bms_is_member(origin->cte_id, order->origins->nonempty_quiet_ctes))
 			return false;
 		record_scan(order, input, rti);
-		input->subplans = bms_add_member(input->subplans, castNode(CteScan, p)->ctePlanId);
+		input->subplans = bms_add_member(input->subplans, sift_cast_const(CteScan, p)->ctePlanId);
 		return true;
 	}
 	return false;
@@ -496,15 +496,15 @@ incremental_merge_drains(const Plan *p, JoinOrder *order, JoinInput *input)
 	check_stack_depth();
 	if (p == NULL || !serial_plan(p) || !quiet_plan(p))
 		return false;
-	if (IsA(p, IncrementalSort) && quiet_sort(&castNode(IncrementalSort, p)->sort))
+	if (IsA(p, IncrementalSort) && quiet_sort(&sift_cast_const(IncrementalSort, p)->sort))
 		return incremental_merge_drains(p->lefttree, order, input);
 	if (IsA(p, SubqueryScan))
-		return incremental_merge_drains(castNode(SubqueryScan, p)->subplan, order, input);
-	if (IsA(p, Result) && castNode(Result, p)->resconstantqual == NULL)
+		return incremental_merge_drains(sift_cast_const(SubqueryScan, p)->subplan, order, input);
+	if (IsA(p, Result) && sift_cast_const(Result, p)->resconstantqual == NULL)
 		return incremental_merge_drains(p->lefttree, order, input);
 	if (IsA(p, MergeJoin) && ((const Join *) p)->jointype == JOIN_LEFT)
 	{
-		const MergeJoin *mj = castNode(MergeJoin, p);
+		const MergeJoin *mj = sift_cast_const(MergeJoin, p);
 		const Plan *right = mj->join.plan.righttree;
 		const Plan *blocking = right;
 		while (blocking != NULL && IsA(blocking, Material) && serial_plan(blocking) && quiet_plan(blocking))
@@ -514,9 +514,9 @@ incremental_merge_drains(const Plan *p, JoinOrder *order, JoinInput *input)
 			agg_node_quiet((Node *) mj->join.joinqual) &&
 			quiet_nonempty_spine(mj->join.plan.lefttree, order, input) &&
 			blocking != NULL && serial_plan(blocking) &&
-			((IsA(blocking, Sort) && quiet_sort(castNode(Sort, blocking))) ||
-			 (IsA(blocking, Agg) && castNode(Agg, blocking)->aggstrategy == AGG_PLAIN &&
-			  castNode(Agg, blocking)->groupingSets == NIL)) &&
+			((IsA(blocking, Sort) && quiet_sort(sift_cast_const(Sort, blocking))) ||
+			 (IsA(blocking, Agg) && sift_cast_const(Agg, blocking)->aggstrategy == AGG_PLAIN &&
+			  sift_cast_const(Agg, blocking)->groupingSets == NIL)) &&
 			inspect_plan_walk(right, order, input, false);
 	}
 	return false;
@@ -534,10 +534,10 @@ inspect_join(const Join *join, JoinOrder *order, bool *drains)
 	order->n_joins++;
 	if (IsA(join, HashJoin) && IsA(inner, Hash))
 	{
-		const HashJoin *hash = castNode(HashJoin, join);
+		const HashJoin *hash = sift_cast_const(HashJoin, join);
 
 		if (!serial_plan(inner) || inner->initPlan != NIL || !quiet_plan(inner) ||
-			!agg_node_quiet((Node *) castNode(Hash, inner)->hashkeys) ||
+			!agg_node_quiet((Node *) sift_cast_const(Hash, inner)->hashkeys) ||
 			!agg_node_quiet((Node *) hash->hashclauses) || !agg_node_quiet((Node *) hash->hashkeys) ||
 			!inspect_tree(inner->lefttree, order, &inner_drains) || !inspect_tree(outer, order, &outer_drains))
 			return false;
@@ -546,7 +546,7 @@ inspect_join(const Join *join, JoinOrder *order, bool *drains)
 	}
 	if (IsA(join, MergeJoin))
 	{
-		const MergeJoin *merge = castNode(MergeJoin, join);
+		const MergeJoin *merge = sift_cast_const(MergeJoin, join);
 
 		if (!agg_node_quiet((Node *) merge->mergeclauses) ||
 			!inspect_tree(outer, order, &outer_drains) || !outer_drains ||
@@ -580,10 +580,10 @@ inspect_tree(const Plan *p, JoinOrder *order, bool *drains)
 		if (IsA(p, Sort))
 			*drains = true;
 		else if (list_length(order->inputs) == before + 1)
-			record_scan(order, llast(order->inputs), castNode(SubqueryScan, p)->scan.scanrelid);
+			record_scan(order, llast(order->inputs), sift_cast_const(SubqueryScan, p)->scan.scanrelid);
 		return true;
 	}
-	if (IsA(p, IncrementalSort) && quiet_sort(&castNode(IncrementalSort, p)->sort))
+	if (IsA(p, IncrementalSort) && quiet_sort(&sift_cast_const(IncrementalSort, p)->sort))
 	{
 		input = palloc0(sizeof(*input));
 		if (!incremental_merge_drains(p, order, input))
@@ -592,7 +592,7 @@ inspect_tree(const Plan *p, JoinOrder *order, bool *drains)
 		order->inputs = lappend(order->inputs, input);
 		return true;
 	}
-	*drains = IsA(p, Agg) && castNode(Agg, p)->aggstrategy == AGG_PLAIN && castNode(Agg, p)->groupingSets == NIL;
+	*drains = IsA(p, Agg) && sift_cast_const(Agg, p)->aggstrategy == AGG_PLAIN && sift_cast_const(Agg, p)->groupingSets == NIL;
 	input = palloc0(sizeof(*input));
 	order->inputs = lappend(order->inputs, input);
 	return inspect_plan_walk(p, order, input, false);
@@ -626,7 +626,7 @@ inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_
 	rti = scan_relid(p);
 	if (IsA(p, CteScan))
 	{
-		const int	plan_id = castNode(CteScan, p)->ctePlanId;
+		const int	plan_id = sift_cast_const(CteScan, p)->ctePlanId;
 		const int	id = input != NULL ? record_scan(order, input, rti)
 									   : scan_origin(rt_fetch(rti, order->stmt->rtable));
 		const ScanOrigin *origin = id >= 0 ? list_nth(order->origins->scans, id) : NULL;
@@ -666,10 +666,10 @@ inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_
 			return false;
 	}
 	if (IsA(p, SubqueryScan))
-		return inspect_plan_walk(castNode(SubqueryScan, p)->subplan, order, input, quiet_only);
+		return inspect_plan_walk(sift_cast_const(SubqueryScan, p)->subplan, order, input, quiet_only);
 	if (IsA(p, CustomScan))
 	{
-		const CustomScan *cs = castNode(CustomScan, p);
+		const CustomScan *cs = sift_cast_const(CustomScan, p);
 		int			r = -1;
 
 		if (input != NULL)
@@ -678,13 +678,13 @@ inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_
 		children = cs->custom_plans;
 	}
 	else if (IsA(p, Append))
-		children = castNode(Append, p)->appendplans;
+		children = sift_cast_const(Append, p)->appendplans;
 	else if (IsA(p, MergeAppend))
-		children = castNode(MergeAppend, p)->mergeplans;
+		children = sift_cast_const(MergeAppend, p)->mergeplans;
 	else if (IsA(p, BitmapAnd))
-		children = castNode(BitmapAnd, p)->bitmapplans;
+		children = sift_cast_const(BitmapAnd, p)->bitmapplans;
 	else if (IsA(p, BitmapOr))
-		children = castNode(BitmapOr, p)->bitmapplans;
+		children = sift_cast_const(BitmapOr, p)->bitmapplans;
 	foreach_node(SubPlan, sp, p->initPlan)
 	{
 		if (input != NULL && sp->plan_id >= 1 && sp->plan_id <= list_length(order->stmt->subplans) &&
@@ -726,7 +726,7 @@ root_side_uses_root_ctes(const Plan *p, const JoinOrder *order, bool allow_cte_r
 		return false;
 	if (IsA(p, CteScan))
 	{
-		const int	plan_id = castNode(CteScan, p)->ctePlanId;
+		const int	plan_id = sift_cast_const(CteScan, p)->ctePlanId;
 		const int	id = scan_origin(rt_fetch(scan_relid(p), order->stmt->rtable));
 		const ScanOrigin *origin = id >= 0 ? list_nth(order->origins->scans, id) : NULL;
 
@@ -742,8 +742,8 @@ root_side_uses_root_ctes(const Plan *p, const JoinOrder *order, bool allow_cte_r
 			root_side_uses_root_ctes(list_nth(order->stmt->subplans, plan_id - 1), order, true);
 	}
 	if (IsA(p, SubqueryScan))
-		return root_side_uses_root_ctes(castNode(SubqueryScan, p)->subplan, order, allow_cte_raises);
-	if (IsA(p, Result) && castNode(Result, p)->resconstantqual != NULL)
+		return root_side_uses_root_ctes(sift_cast_const(SubqueryScan, p)->subplan, order, allow_cte_raises);
+	if (IsA(p, Result) && sift_cast_const(Result, p)->resconstantqual != NULL)
 		return false;
 	if (IsA(p, Hash) || IsA(p, Sort) || IsA(p, IncrementalSort) || IsA(p, Material) || IsA(p, Agg) ||
 		IsA(p, WindowAgg) || IsA(p, Result) || IsA(p, HashJoin) || IsA(p, MergeJoin) || IsA(p, NestLoop))
@@ -820,7 +820,7 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 		return !needs_sort && inspect_outer_join((const Join *) p, order, via_cte_out);
 	if (IsA(p, CteScan))
 	{
-		const int	plan_id = castNode(CteScan, p)->ctePlanId;
+		const int	plan_id = sift_cast_const(CteScan, p)->ctePlanId;
 
 		if (!needs_sort && plan_id >= 1 && plan_id <= list_length(order->stmt->subplans) &&
 			!bms_is_member(plan_id, order->root_subplans))
@@ -837,21 +837,21 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 		}
 		return false;
 	}
-	if (IsA(p, Sort) && quiet_sort(castNode(Sort, p)))
+	if (IsA(p, Sort) && quiet_sort(sift_cast_const(Sort, p)))
 		return inspect_root(p->lefttree, order, false, via_cte_out);
-	if (IsA(p, IncrementalSort) && quiet_sort(&castNode(IncrementalSort, p)->sort))
+	if (IsA(p, IncrementalSort) && quiet_sort(&sift_cast_const(IncrementalSort, p)->sort))
 		return inspect_root(p->lefttree, order, true, via_cte_out);
 	if (IsA(p, SubqueryScan))
 	{
 		bool		via_cte = false;
-		const bool	ok = inspect_root(castNode(SubqueryScan, p)->subplan, order,
+		const bool	ok = inspect_root(sift_cast_const(SubqueryScan, p)->subplan, order,
 										  needs_sort || p->qual != NIL || !quiet_plan(p), &via_cte);
 
 		if (via_cte_out != NULL)
 			*via_cte_out = via_cte;
 		return ok;
 	}
-	if (IsA(p, Result) && castNode(Result, p)->resconstantqual == NULL)
+	if (IsA(p, Result) && sift_cast_const(Result, p)->resconstantqual == NULL)
 	{
 		bool		via_cte = false;
 		const bool	ok = inspect_root(p->lefttree, order,
@@ -863,7 +863,7 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 	}
 	if (IsA(p, WindowAgg))
 	{
-		const WindowAgg *win = castNode(WindowAgg, p);
+		const WindowAgg *win = sift_cast_const(WindowAgg, p);
 
 		/* A sort below the window consumes the join before window expressions run. */
 		return win->startOffset == NULL && win->endOffset == NULL && inspect_root(p->lefttree, order, true, NULL);

@@ -220,7 +220,7 @@ BEGIN
 	LOOP
 		ord := 2; phase := 'pre_guc'; object := r.name; detected := format('%s = %s, set by %s', r.name, r.value, r.scope); status := 'blocker'; size_bytes := NULL;
 		kind := CASE WHEN r.name = ANY (test_only) OR r.name LIKE 'sift.test\_%' THEN 'test' ELSE 'setting' END;
-		advice := CASE WHEN r.name = 'sift.backend_cache_kb' THEN 'pg_sift 6.0 removes -1 (unlimited) for sift.backend_cache_kb: set a cap in kB (32768 is the default) or RESET it'
+		advice := CASE WHEN r.name = 'sift.backend_cache_kb' THEN 'pg_sift 6.0 removes -1 (unlimited) for sift.backend_cache_kb: set a cap in kB (4096 is the default) or RESET it'
 					   WHEN kind = 'test' THEN 'a setting of the test build only: remove it'
 					   ELSE format('pg_sift 6.0 removes this setting (%s); PostgreSQL refuses a SET of it and ignores it in the configuration with a warning', removed->>r.name) END;
 		action_sql := r.cmd;

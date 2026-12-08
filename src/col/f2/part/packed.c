@@ -139,7 +139,7 @@ sift_packed_unreferenced(Relation rel, BlockNumber blk, const SiftPartRef *leavi
 	return free;
 }
 
-static int pg_attribute_unused()
+pg_attribute_unused() static int
 sift_pack_fit(const SiftPackItem *items, int n)
 {
 	uint32		end = sizeof(SiftPackedPageData);

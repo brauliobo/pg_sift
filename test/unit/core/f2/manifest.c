@@ -37,8 +37,6 @@ typedef enum MockMode
 
 static MockMode mock_mode = MOCK_MEM;
 static uint32 mock_stream_total;
-static uint32 mock_stream_rem;
-static uint64 mock_stream_gen;
 
 static void
 reset_store(void)
@@ -272,7 +270,9 @@ sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 	if (mock_mode == MOCK_PARTLIST_STREAM)
 	{
 		char	   *pg = BufferBlocks;
-		uint32		cnt = Min(mock_stream_rem, (uint32) SIFT_PARTLIST_CAP);
+		uint32		start = (blk - 1) * SIFT_PARTLIST_CAP;
+		uint32		remain = mock_stream_total - start;
+		uint32		cnt = Min(remain, (uint32) SIFT_PARTLIST_CAP);
 		SiftPartListPageData *l = (SiftPartListPageData *) SiftPageGetData(pg);
 
 		sift_page_init_part(pg, SIFT_PT_PARTLIST, 1, 1);
@@ -281,18 +281,17 @@ sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
 		l->part_id = 1;
 		l->manifest_gen = 1;
-		l->next_blk = mock_stream_rem > cnt ? blk + 1 : InvalidBlockNumber;
+		l->next_blk = remain > cnt ? blk + 1 : InvalidBlockNumber;
 		for (uint32 i = 0; i < cnt; i++)
 		{
 			l->parts[i] = (SiftPartDesc) {
-				.part_gen = mock_stream_gen++,
+				.part_gen = start + i + 1,
 				.header_blk = 100,
 				.nrows = 1,
 				.nbytes = 16
 			};
 		}
 		SiftPageSetUsed(pg, offsetof(SiftPartListPageData, parts) + cnt * sizeof(SiftPartDesc));
-		mock_stream_rem -= cnt;
 		return 1;
 	}
 	return (Buffer) (blk + 1);
@@ -355,8 +354,6 @@ run_tier_read(void *arg)
 	SiftTierPartRef *refs;
 
 	mock_mode = MOCK_TIER_STREAM;
-	mock_stream_rem = meta->ntier_parts;
-	mock_stream_gen = 1;
 	refs = sift_manifest_read_tier(NULL, meta, &ntier);
 	SIFT_CHECK(ntier == (int) meta->ntier_parts);
 	SIFT_CHECK(refs[0].part_gen == 1 && refs[ntier - 1].part_gen == (uint64) ntier);
@@ -374,8 +371,6 @@ run_tier_edit(void *arg)
 	SiftManifestEdit e = {.drop_tier_gens = &drop, .ndrop_tier = 1};
 
 	mock_mode = MOCK_TIER_STREAM;
-	mock_stream_rem = meta->ntier_parts;
-	mock_stream_gen = 1;
 	build_tier_edit(NULL, &t, &ch, &e, NULL, 0, &created);
 	SIFT_CHECK(ch.set_tier && ch.ntier_parts == meta->ntier_parts - 1);
 	pfree(created.v);
@@ -516,8 +511,7 @@ run_partlist_huge(void *arg)
 
 	(void) arg;
 	mock_mode = MOCK_PARTLIST_STREAM;
-	mock_stream_rem = ent.nparts;
-	mock_stream_gen = 1;
+	mock_stream_total = ent.nparts;
 	parts = sift_manifest_read_parts(NULL, &ent, &nparts);
 	SIFT_CHECK(nparts == (int) ent.nparts);
 	SIFT_CHECK(parts[0].part_gen == 1 && parts[nparts - 1].part_gen == (uint64) nparts);

@@ -21,10 +21,11 @@ regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]]; }
 regress_pack() {
 	local t
 	for t in "$@"; do printf '%s\t%s\n' "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"; done | sort -t$'\t' -k1,1nr -k2,2 |
-		awk -F'\t' -v cap="$REGRESS_BATCH_SECS" '
+		awk -F'\t' -v cap="$REGRESS_BATCH_SECS" -v multiple="${REGRESS_BATCH_MULTIPLE:-1}" '
 			{ sec[NR] = $1; name[NR] = $2; total += $1 }
 			END {
 				bins = int(total / cap); if (bins * cap < total) bins++; if (bins < 1) bins = 1
+				bins = int((bins + multiple - 1) / multiple) * multiple
 				for (i = 1; i <= NR; i++) {
 					b = 1; for (j = 2; j <= bins; j++) if (load[j] < load[b]) b = j
 					load[b] += sec[i]; of[i] = b

@@ -23,7 +23,7 @@ manifest-unbounded	src/col/f2/inspect.c	1	maintenance or inspection of a whole r
 manifest-unbounded	src/col/f2/kll/sql.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/maint.c	4	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/pack.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/part/packed.c	1	live packed-slot ownership must include every partition that can reference the same block
 manifest-unbounded	src/col/f2/proj/build.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
 manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
@@ -40,7 +40,6 @@ manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole rel
 manifest-unbounded	src/table/f2/vacuum.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vm/vm.c	1	maintenance or inspection of a whole relation
 mem-alloc-hot	src/agg/gen/gen.c	1	child contexts are sampled every 64 budget checks; local byte counters are read directly
-mem-alloc-hot	src/col/f2/cache.c	1	a census or a budget check; the call is not per row
 mem-alloc-hot	src/col/f2/gbuf/gbuf.c	1	a census or a budget check; the call is not per row
 mem-alloc-hot	src/col/f2/scan/rescan_cache.c	1	once for each granule the cache fills (a miss that decodes the granule), not for each row
 mem-alloc-hot	src/col/f1/build/run.c	2	a census or a budget check; the call is not per row

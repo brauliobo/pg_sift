@@ -1225,3 +1225,11 @@ src/bm25/rank/rank.c	src/bm25/rank/search.c
 src/core/f2/manifest/release.c	src/core/f2/manifest/manifest.c	
 src/table/f2/lock/ovf_hash.h	src/table/f2/lock/ovf.c	
 src/col/f2/tier/cache.c	src/col/f2/tier/cache.c	sift_tier_cache_
+src/agg/gen/plan.c	src/agg/gen/gen.c	
+src/agg/group/summary.c	src/agg/group/group.c	
+src/agg/group/summary.c	src/agg/group/spill.c	
+src/agg/join/path.c	src/agg/join/join.c	
+src/agg/join/rels.c	src/agg/join/join.c	
+src/agg/plan/part_price.c	src/agg/plan/part.c	
+src/agg/win/frame_plan.c	src/agg/win/window.c	
+src/agg/win/func.c	src/agg/window.c	

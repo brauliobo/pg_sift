@@ -12,6 +12,7 @@
 #include "utils/builtins.h"
 
 #include "col/f2/agg/scope/int.h"
+#include "col/f2/cube/span.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
 

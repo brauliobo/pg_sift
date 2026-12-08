@@ -31,6 +31,7 @@ static void test_delete(MemoryContext cx);
 static void test_adopt(MemoryContext cx, MemoryContext parent);
 
 #include "col/f2/cache.c"
+#include "col/f2/cache_views.c"
 
 #undef palloc
 #undef palloc0
@@ -49,6 +50,12 @@ MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
 	return CurrentMemoryContext;
+}
+
+const SiftShmManifestSnap *
+sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version)
+{
+	return NULL;
 }
 
 bool

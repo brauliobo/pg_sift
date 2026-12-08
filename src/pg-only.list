@@ -83,6 +83,7 @@ agg/hybrid/hybrid.h
 agg/hybrid/int.h
 agg/hybrid/par.c
 agg/hybrid/par.h
+agg/hybrid/par_plan.c
 agg/hybrid/plan.c
 agg/hybrid/quals.c
 agg/hybrid/quals.h
@@ -1297,6 +1298,7 @@ core/ops.c
 core/ops.h
 core/owner_sql.c
 core/owner_sql.h
+core/par/budget.h
 core/par/morsel.c
 core/par/morsel.h
 core/par/morsel_test.c

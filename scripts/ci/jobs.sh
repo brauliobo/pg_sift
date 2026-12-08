@@ -86,7 +86,7 @@ installcheck() { local t; for t in "$@"; do job "installcheck-$t" installcheck 1
 # extension, which one database holds once, and they share the names of their tables; the lanes of the pool run the batches side by side, each in a database of its own.
 # installcheck_batches TEST...: the solo tests as jobs, the others packed in batches (regress_pack); W_PLAN holds the lane seconds each batch is expected to take
 installcheck_batches() {
-	local i=0 t load names b sel=()
+	local i=0 t load names b sel=() batch_multiple=1
 	for t in "$@"; do
 		[[ installcheck-$t =~ ${SIFT_CI_AFFECTED:-.} ]] || continue
 		! skipped "installcheck-$t" || continue
@@ -94,10 +94,13 @@ installcheck_batches() {
 		if regress_solo "$t"; then installcheck "$t"; else sel+=("$t"); fi
 	done
 	(( ${#sel[@]} )) || return 0
+	if [[ $FORMAT == 1 && -n ${SIFT_CI_ASSERT:-} && ${SIFT_CI_SHARD:-} =~ /([1-9][0-9]*)$ ]]; then
+		batch_multiple=${BASH_REMATCH[1]}
+	fi
 	while read -r load names; do
 		read -ra b <<<"$names"
 		job "installcheck-batch$((++i))" installcheck 1 "$S/pgtest.sh" regress "${b[@]}"
 		batch_weight "$load"; W_PLAN[installcheck-batch$i]=$BATCH_W
 		EST_MB[installcheck-batch$i]=${EST_MB[installcheck-batch$i]:-$BATCH_MB}
-	done < <(regress_pack "${sel[@]}")
+	done < <(REGRESS_BATCH_MULTIPLE=$batch_multiple regress_pack "${sel[@]}")
 }
