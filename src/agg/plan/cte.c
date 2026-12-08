@@ -452,7 +452,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const Cte
 		body->commandType != CMD_SELECT || body->rowMarks != NIL || read == NULL || !read->scannable ||
 		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
 		return false;
-	if (sift_cte_dimension_candidate(cte, top))
+	if (sift_agg_scope && sift_cte_dimension_candidate(cte, top))
 		return false;
 	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, hoisted_ctes, &eval_safe, &force_where_raises))
 		return false;
@@ -498,7 +498,7 @@ mark_ctes(Query *q, CteWalk *w)
 		const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries, w->hoisted_ctes,
 														  w->keep_materialized, &w->serial_append_needed, &barriers,
 														  &fence, &deferred);
-		const bool	scope_key = !shared && (read == NULL || !read->scannable) && sift_cte_scope_key(cte, q, w->top);
+		const bool	scope_key = !shared && (read == NULL || !read->scannable) && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
 
 		if (shared || scope_key)
 		{

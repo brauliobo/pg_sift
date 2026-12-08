@@ -176,7 +176,46 @@ two readers|t|t|00000
 unrelated|t|t|00000
 volatile|t|t|00000
 (12 rows)
+CREATE FUNCTION pg_temp.constant_readers(source regclass, first_reader text)
+RETURNS TABLE(name text, same_result bool, result_state text) LANGUAGE sql AS $$
+  SELECT cases.name, checked.same_result, checked.result_state
+  FROM (VALUES
+    ('division by zero', '0 AS z', 'bigint', 'sum(1 / z)'),
+    ('date overflow', 'DATE ''5874897-12-31'' AS dt', 'date', 'max(dt + 1)'),
+    ('invalid integer', '''bad''::text AS txt', 'bigint', 'sum(txt::int)')
+  ) cases(name, projection, result_type, aggregate),
+  LATERAL pg_temp.checked(format(
+    'WITH dim_scope AS (SELECT id, %s FROM %s WHERE id > 999999)
+     SELECT count(*), NULL::%s FROM %s
+     UNION ALL SELECT 0, %s FROM dim_scope', projection, source, result_type, first_reader, aggregate)) checked
+  ORDER BY cases.name
+$$;
+SELECT * FROM pg_temp.constant_readers('dims', 'facts f JOIN dim_scope d ON d.id = f.dim_id');
+name|same_result|result_state
+date overflow|t|00000
+division by zero|t|00000
+invalid integer|t|00000
+(3 rows)
 CREATE INDEX dims_journal ON dims USING sift_col (id) WITH (track_changes = 'id');
+SELECT * FROM pg_temp.constant_readers('dims', 'facts f JOIN dim_scope d ON d.id = f.dim_id');
+name|same_result|result_state
+date overflow|t|00000
+division by zero|t|00000
+invalid integer|t|00000
+(3 rows)
+SELECT * FROM pg_temp.constant_readers('facts', 'dim_scope');
+name|same_result|result_state
+date overflow|t|00000
+division by zero|t|00000
+invalid integer|t|00000
+(3 rows)
+SELECT same_result, result_state FROM pg_temp.checked($q$
+  WITH dim_scope AS (SELECT s.id, s.z FROM (SELECT id, 0 AS z FROM facts WHERE id > 999999) s)
+  SELECT count(*) FROM dim_scope UNION ALL SELECT sum(1 / z) FROM dim_scope
+$q$);
+same_result|result_state
+t|00000
+(1 row)
 COMMENT ON INDEX grp_dims_dim_id_group_id_sift_journal IS 'user-managed scope journal';
 \set body 'SELECT d.id, jsonb_build_object(''id'', d.id, ''name'', d.name) AS info FROM dims d WHERE d.id IN (' :members ')'
 WITH cases(name, routes, q) AS (VALUES
@@ -232,5 +271,24 @@ name|cte_scan|same_result|result_state
 date overflow|t|t|00000
 division by zero|t|t|00000
 invalid integer|t|t|00000
+(3 rows)
+DROP INDEX dims_journal;
+INSERT INTO dims VALUES (1000, 'outer match', 1);
+\set correlated_cte 'WITH dim_scope AS (SELECT d.id FROM dims d WHERE d.id = t0.id AND d.id > 999) '
+\set correlated_readers 'SELECT count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id UNION ALL SELECT count(*) FROM dim_scope'
+WITH cases(name, q) AS (VALUES
+  ('lateral CTE, one level', 'SELECT t0.id, r.* FROM (VALUES (1), (1000)) t0(id)
+    CROSS JOIN LATERAL (' || :'correlated_cte' || :'correlated_readers' || ') r'),
+  ('scalar subquery, two levels', 'SELECT t0.id, (SELECT array_agg(n ORDER BY n) FROM ('
+    || :'correlated_cte' || :'correlated_readers' || ') r(n)) FROM (VALUES (1), (1000)) t0(id)'),
+  ('nested lateral CTE, three levels', 'SELECT t0.id, (SELECT array_agg(n ORDER BY n)
+    FROM (SELECT r.* FROM (VALUES (1)) s(id) CROSS JOIN LATERAL ('
+    || :'correlated_cte' || :'correlated_readers' || ') r) a(n)) FROM (VALUES (1), (1000)) t0(id)')
+)
+SELECT name, cte_scan, same_result, result_state FROM cases, LATERAL pg_temp.checked(q) ORDER BY name;
+name|cte_scan|same_result|result_state
+lateral CTE, one level|t|t|00000
+nested lateral CTE, three levels|t|t|00000
+scalar subquery, two levels|t|t|00000
 (3 rows)
 DROP TABLE facts, grp_dims, dims;

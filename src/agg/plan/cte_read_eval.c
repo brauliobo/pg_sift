@@ -670,14 +670,14 @@ expr_has_preagg_raise(Node *n, PreaggRaiseCx *cx)
 }
 
 static bool
-tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, bool inline_dimension, const Bitmapset *reach_rtis,
+tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, bool check_plain_agg, const Bitmapset *reach_rtis,
 				 const Bitmapset *jsonb_rtis, bool *need_fence, bool *only_jsonb)
 {
 	ListCell   *lc;
 	const bool	single_rel_no_qual = uncond && chk->hasAggs && chk->havingQual == NULL && chk->jointree != NULL &&
 		chk->jointree->quals == NULL && list_length(chk->jointree->fromlist) == 1 && IsA(linitial(chk->jointree->fromlist), RangeTblRef) &&
 		bms_is_member(linitial_node(RangeTblRef, chk->jointree->fromlist)->rtindex, reach_rtis);
-	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual && !inline_dimension};
+	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual && !check_plain_agg};
 
 	*need_fence = false; *only_jsonb = true;
 	if (list_length(chk->targetList) != list_length(f->targetList)) return false;
@@ -701,6 +701,24 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, bool inl
 	return true;
 }
 
+static bool
+cte_projects_derived_columns(const Query *body)
+{
+	foreach_node(TargetEntry, te, body->targetList)
+	{
+		const Var  *var;
+
+		if (te->resjunk)
+			continue;
+		if (!IsA(te->expr, Var))
+			return true;
+		var = castNode(Var, te->expr);
+		if (var->varlevelsup != 0 || rt_fetch(var->varno, body->rtable)->rtekind != RTE_RELATION)
+			return true;
+	}
+	return false;
+}
+
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 							 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
@@ -714,8 +732,9 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	Bitmapset  *reach_rtis, *jsonb_rtis = NULL;
 	bool		ok = true;
 	const bool	filters = sift_cte_body_filters(body);
-	/* Pull-up can substitute a dimension's projected constants before the reader runs. */
-	const bool	fence_raises = inline_dimension || filters;
+	/* Pull-up can substitute a projected constant before the reader runs. */
+	const bool	check_plain_agg = inline_dimension || cte_projects_derived_columns(body);
+	const bool	fence_raises = check_plain_agg || filters;
 
 	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)
 		return false;
@@ -779,7 +798,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		bool		need_fence = false, only_jsonb = true;
 
 		if (where_raises || bms_is_empty(uncond_reach_rtis) ||
-			!tlist_raising_ok(chk, f, uncond, filters, inline_dimension, reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
+			!tlist_raising_ok(chk, f, uncond, filters, check_plain_agg, reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
 			ok = false;
 		else if (need_fence && fence_raises)
 			append_fence_rtis(q, all_read_rtis, only_jsonb ? deferred_fence_rtes : fence_rtes);

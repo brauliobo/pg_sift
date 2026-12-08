@@ -23,6 +23,8 @@
 #include "agg/sort_raises.h"
 #include "core/compat.h"
 
+static bool quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries);
+
 static bool
 scope_body_shape(const Query *body)
 {
@@ -119,7 +121,7 @@ scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
  * governed solely by shared_cte() and CTE_MAX_COPIES.
  */
 bool
-sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top)
+sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top, const List *safe_queries)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	ScopeCteWalk rw = {.owner = owner, .name = cte->ctename};
@@ -128,13 +130,14 @@ sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top)
 		return false;
 	if (body->hasSubLinks || !scope_body_shape(body))
 		return false;
-	if (contain_volatile_functions((Node *) body) || agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) body) || contain_vars_of_level((Node *) body, 1))
+	if (agg_query_has_outer_refs(body) || contain_volatile_functions((Node *) body) ||
+		agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) body))
 		return false;
 	foreach_node(RangeTblEntry, rte, body->rtable)
 		if (rte->rtekind != RTE_RELATION || !plain_scope_rel(rte))
 			return false;
 	scope_cte_refs_walker((Node *) top, &rw);
-	return !rw.twice;
+	return !rw.twice && quiet_dimension_readers(top, owner, cte, safe_queries);
 }
 
 static bool
@@ -339,7 +342,11 @@ reader_dimension_var(const Var *v, const ReaderScope *scope)
 	else if (rte->rtekind == RTE_SUBQUERY)
 		sub = rte->subquery;
 	else if (rte->rtekind == RTE_JOIN)
+	{
+		if (v->varattno > list_length(rte->joinaliasvars))
+			return true;
 		input = list_nth(rte->joinaliasvars, v->varattno - 1);
+	}
 	else if (rte->rtekind == RTE_FUNCTION)
 		input = (Node *) rte->functions;
 
