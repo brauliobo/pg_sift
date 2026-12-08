@@ -182,17 +182,13 @@ run_in_owner_ctx(SiftDerivedListCache *c, void (*fn)(void *), void *arg)
 static bool
 lookup_qual_fits(const SiftDerivedListCache *c)
 {
-	TupleDesc	desc = c->slot->tts_tupleDescriptor;
+	const Bitmapset *atts = c->r.where_value_atts;
 
-	foreach_ptr(Var, v, c->r.where_columns)
+	for (int att = -1; (att = bms_next_member(atts, att)) >= 0;)
 	{
-		AttrNumber	att = v->varattno;
 		bool		null;
-		Datum		value;
+		Datum		value = slot_getattr(c->slot, att, &null);
 
-		if (TupleDescAttr(desc, att - 1)->attlen != -1)
-			continue;
-		value = slot_getattr(c->slot, att, &null);
 		if (!null && toast_raw_datum_size(value) > DERIVED_DICT_BYTES)
 			return false;
 	}
@@ -530,12 +526,16 @@ lookup_btree_key(const SiftDerivedListCache *c, Relation idx, int col)
 {
 	AttrNumber	att = idx->rd_index->indkey.values[col];
 	int			key = att <= 0 ? -1 : att == c->r.lk_attr ? 0 : att == c->r.key[0] ? 1 : att == c->r.key[1] ? 2 : -1;
+	Oid			opfamily = idx->rd_opfamily[col];
 	Oid			op;
 
 	if (key < 0)
 		return -1;
-	op = get_opfamily_member(idx->rd_opfamily[col], TEXTOID, TEXTOID, BTEqualStrategyNumber);
-	if (!OidIsValid(op) || get_opcode(op) != F_TEXTEQ || !get_collation_isdeterministic(idx->rd_indcollation[col]))
+	op = get_opfamily_member(opfamily, TEXTOID, TEXTOID, BTEqualStrategyNumber);
+	if (!OidIsValid(op) || get_opcode(op) != F_TEXTEQ ||
+		!get_collation_isdeterministic(idx->rd_indcollation[col]) ||
+		!OidIsValid(get_opfamily_proc(opfamily, idx->rd_opcintype[col], TEXTOID, BTORDER_PROC)) ||
+		!OidIsValid(get_opfamily_proc(opfamily, TEXTOID, TEXTOID, BTORDER_PROC)))
 		return -1;
 	return key;
 }

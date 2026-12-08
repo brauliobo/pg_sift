@@ -230,6 +230,31 @@ unsafe_predicate(Node *node, void *context)
 }
 
 static bool
+where_value_atts_walker(Node *node, void *context)
+{
+	Bitmapset **atts = context;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, NullTest))
+	{
+		NullTest   *test = castNode(NullTest, node);
+
+		if (!test->argisrow && IsA(test->arg, Var))
+			return false;
+	}
+	if (IsA(node, Var))
+	{
+		Var		   *v = castNode(Var, node);
+
+		if (get_typlen(v->vartype) == -1)
+			*atts = bms_add_member(*atts, v->varattno);
+		return false;
+	}
+	return expression_tree_walker(node, where_value_atts_walker, context);
+}
+
+static bool
 unverified_const_call(Node *node, void *context)
 {
 	Oid			fid = InvalidOid;
@@ -651,7 +676,7 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 	{
 		if (!sift_list_lookup_predicate(index, r->heap[1], d->where, &r->qual))
 			return false;
-		r->where_columns = pull_var_clause((Node *) r->qual, 0);
+		where_value_atts_walker((Node *) r->qual, &r->where_value_atts);
 	}
 	r->where = d->where;
 	first = RelationGetRelid(r->heap[0]) > RelationGetRelid(r->heap[1]);

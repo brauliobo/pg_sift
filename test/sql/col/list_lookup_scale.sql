@@ -349,4 +349,27 @@ DELETE FROM wide_rules WHERE id = 2;
 UPDATE wide_entities SET kind = repeat('e', 64 * 1024 * 1024) WHERE id = 1;
 REINDEX INDEX wide_facts_col;
 SELECT count(*) = 0 AS oversized_heap_entity_skipped FROM pg_temp.derived('wide_facts_col');
+
+DROP INDEX wide_facts_col;
+DELETE FROM wide_facts WHERE id <= 20;
+DELETE FROM wide_entities WHERE id = 1;
+ALTER TABLE wide_rules ADD COLUMN payload text;
+UPDATE wide_rules SET payload = repeat('p', 64 * 1024 * 1024);
+INSERT INTO wide_rules (id, kind, raw, mapped_cat, mapped_sub) VALUES (2, 'small', 'k', 'null payload', 'short');
+CREATE INDEX wide_rule_probe ON wide_rules (raw);
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_payload_toast \gset
+CREATE INDEX wide_facts_col ON wide_facts USING sift_col (id, entity_id, doc)
+  WITH (key_order = 'entity_id, id', paths = 'doc.items[]{raw astext, score float8}',
+        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where payload IS NOT NULL');
+SELECT coalesce(sum(facts), 0) = 4 AS indexed_null_test_preserved
+FROM pg_temp.derived('wide_facts_col', true) WHERE cat = 'a' AND sub = 'short';
+DROP INDEX wide_rule_probe;
+REINDEX INDEX wide_facts_col;
+SELECT coalesce(sum(facts), 0) = 4 AS heap_null_test_preserved
+FROM pg_temp.derived('wide_facts_col', true) WHERE cat = 'a' AND sub = 'short';
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT pg_stat_get_blocks_fetched(:rules_toast) = :before_payload_toast AS null_test_toast_unread;
 DROP TABLE wide_facts, wide_rules, wide_entities;

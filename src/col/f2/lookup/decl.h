@@ -2,6 +2,7 @@
 #define SIFT_LIST_LOOKUP_DECL_H
 
 #include "postgres.h"
+#include "nodes/bitmapset.h"
 #include "utils/relcache.h"
 #include "col/api/schema.h"
 
@@ -30,6 +31,7 @@ typedef struct SiftListLookupResolved
 	int			fk, group, raw[2], bypass;
 	List	   *qual;
 	List	   *where_columns;
+	Bitmapset  *where_value_atts;
 	const char *where;
 } SiftListLookupResolved;
 
