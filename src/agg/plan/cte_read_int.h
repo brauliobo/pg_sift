@@ -197,6 +197,10 @@ extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool un
 										 List **fence_rtes, List **deferred_fence_rtes, bool *where_float_fold);
 extern bool sift_cte_remap_reader_expr(Node *expr, const Query *body, Index rti, int depth, bool plain_cols, Node **out);
 extern bool sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *body, Index rti);
+extern Bitmapset *sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
+											 bool whole, const Bitmapset *raising, const Bitmapset *folded);
+extern Bitmapset *sift_cte_reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
+											const Bitmapset *raising);
 extern bool sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_fold);
 extern bool sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owner,
 										const Query *body, const char *name, bool where_raises);

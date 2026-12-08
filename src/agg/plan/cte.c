@@ -652,62 +652,6 @@ static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_
 static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node, NULL); }
 static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node, NULL); }
 
-typedef struct UnionScanCheck
-{
-	const List *rtable;
-	const List *relations;
-	bool		baseline;
-} UnionScanCheck;
-
-/* A parameterized fact scan may discard an unmatched row before running its raising WHERE. */
-static bool
-qual_raises_last(const List *quals)
-{
-	bool		raises = false;
-
-	foreach_ptr(Node, qual, quals)
-	{
-		if (agg_node_may_raise(qual))
-			raises = true;
-		else if (raises)
-			return false;
-	}
-	return true;
-}
-
-static bool
-unsafe_union_scan(const Plan *plan, const void *arg)
-{
-	const UnionScanCheck *check = arg;
-	const Scan *scan = (const Scan *) plan;
-
-	switch (nodeTag(plan))
-	{
-		case T_SeqScan:
-		case T_SampleScan:
-		case T_IndexScan:
-		case T_IndexOnlyScan:
-		case T_BitmapHeapScan:
-		case T_TidScan:
-		case T_TidRangeScan:
-		case T_ForeignScan:
-		case T_CustomScan:
-			return scan->scanrelid > 0 &&
-				list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
-				(!check->baseline || !bms_is_empty(plan->extParam) || !qual_raises_last(plan->qual));
-		default:
-			return false;
-	}
-}
-
-static bool
-union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
-{
-	const UnionScanCheck check = {stmt->rtable, relations, baseline};
-
-	return relations == NIL || !stmt_has_node(stmt, unsafe_union_scan, &check);
-}
-
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
 static bool
 no_costlier(const Plan *a, const Plan *b, double fuzz)
@@ -866,7 +810,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	plain = postgres == NULL ? plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w) : plan_postgres(SIFT_PLANNER_ARGS(postgres));
 	if (baseline != NULL)
 		*baseline = plain;
-	if (!rewrites.priced || equal(alt, parse) || !union_scans_safe(plain, w->union_raising_rels, true) ||
+	if (!rewrites.priced || equal(alt, parse) || !sift_agg_union_scans_safe(plain, w->union_raising_rels, true) ||
 		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
@@ -881,7 +825,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 									 &rewrites,
 									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
-		agg_ok = (runs_agg_scan(rewritten) && union_scans_safe(rewritten, w->union_raising_rels, false)) ||
+		agg_ok = (runs_agg_scan(rewritten) && sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false)) ||
 			(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		order_ok = alternative_order_ok(w, plain, rewritten);
 		if (order_ok &&
@@ -919,7 +863,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 		!no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ);
 
 	if (alternative_order_ok(w, plain, rewritten) &&
-		union_scans_safe(plain, w->union_raising_rels, true) && union_scans_safe(rewritten, w->union_raising_rels, false) &&
+		sift_agg_union_scans_safe(plain, w->union_raising_rels, true) && sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false) &&
 		(new_scope || ((w->union_collapsed || cheaper_union) && runs_agg_scan(rewritten))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))

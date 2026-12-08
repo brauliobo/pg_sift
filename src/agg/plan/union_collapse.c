@@ -680,3 +680,90 @@ sift_agg_union_cte_collapse(Query *parse, List **raising_rels)
 	*raising_rels = w.raising_rels;
 	return w.changed;
 }
+
+typedef struct UnionScanCheck
+{
+	const List *rtable;
+	const List *relations;
+	bool		baseline;
+} UnionScanCheck;
+
+/* A parameterized fact scan may discard an unmatched row before running its raising WHERE. */
+static bool
+qual_raises_last(const List *quals)
+{
+	bool		raises = false;
+
+	foreach_ptr(Node, qual, quals)
+	{
+		if (agg_node_may_raise(qual))
+			raises = true;
+		else if (raises)
+			return false;
+	}
+	return true;
+}
+
+static bool
+unsafe_union_scan(const Plan *plan, const void *arg)
+{
+	const UnionScanCheck *check = arg;
+	const Scan *scan = (const Scan *) plan;
+
+	switch (nodeTag(plan))
+	{
+		case T_SeqScan:
+		case T_SampleScan:
+		case T_IndexScan:
+		case T_IndexOnlyScan:
+		case T_BitmapHeapScan:
+		case T_TidScan:
+		case T_TidRangeScan:
+		case T_ForeignScan:
+		case T_CustomScan:
+			return scan->scanrelid > 0 &&
+				list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
+				(!check->baseline || !bms_is_empty(plan->extParam) || !qual_raises_last(plan->qual));
+		default:
+			return false;
+	}
+}
+
+static bool
+union_plan_has_unsafe(const Plan *p, const UnionScanCheck *check)
+{
+	if (p == NULL)
+		return false;
+	if (unsafe_union_scan(p, check))
+		return true;
+	if (IsA(p, CustomScan))
+		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
+			if (union_plan_has_unsafe(c, check))
+				return true;
+	if (IsA(p, Append))
+		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
+			if (union_plan_has_unsafe(c, check))
+				return true;
+	if (IsA(p, MergeAppend))
+		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
+			if (union_plan_has_unsafe(c, check))
+				return true;
+	if (IsA(p, SubqueryScan) && union_plan_has_unsafe(((const SubqueryScan *) p)->subplan, check))
+		return true;
+	return union_plan_has_unsafe(p->lefttree, check) || union_plan_has_unsafe(p->righttree, check);
+}
+
+bool
+sift_agg_union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
+{
+	const UnionScanCheck check = {stmt->rtable, relations, baseline};
+
+	if (relations == NIL)
+		return true;
+	if (union_plan_has_unsafe(stmt->planTree, &check))
+		return false;
+	foreach_ptr(Plan, sp, stmt->subplans)
+		if (union_plan_has_unsafe(sp, &check))
+			return false;
+	return true;
+}

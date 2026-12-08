@@ -79,53 +79,6 @@ typedef struct ReadWalk
 	bool		aborted;		/* step cap exceeded: fail closed (keep CTE materialized) */
 } ReadWalk;
 
-/*
- * the subset of rw->raising that the reader at rti (folded_query) evaluates on every row of the CTE; whole: no query around it pushes a condition into it. With conditions on its folded
- * columns alone (sift_cte_conds_on_folded), every raising column is folded and read: the body folds all its rows into the aggregate, which raises there. A parameter or sub-select of its outputs or
- * HAVING the planner may replace by a value, and fold the aggregate of a raising column away or make a HAVING clause a condition
- */
-static Bitmapset *
-reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const ReadWalk *rw)
-{
-	const List *from = q->jointree->fromlist;
-	List	   *conds = sift_cte_reader_conds(q);
-	bool		sall;
-	const Bitmapset *read = sift_cte_cols_read((Query *) q, rti, all, used, &sall);
-	Bitmapset  *cols = NULL;
-	int			col = -1;
-
-	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
-		q->rowMarks != NIL || sift_cte_planner_replaces((Node *) q->targetList, NULL) || sift_cte_planner_replaces(q->havingQual, NULL) || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
-		(conds != NIL && !(bms_is_subset(rw->raising, rw->folded) && sift_cte_conds_on_folded(conds, rti, rw->folded))))
-		return NULL;
-	while ((col = bms_next_member(rw->raising, col)) >= 0)
-		if (conds != NIL ? sall || bms_is_member(col, read) : sift_cte_col_evaluated(q, rti, col, all, used))
-			cols = bms_add_member(cols, col);
-	return cols;
-}
-
-/* the subset of raising columns that the reader at rti computes, for every row it reads, in an output or an aggregate argument the planner keeps */
-static Bitmapset *
-reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, const Bitmapset *raising)
-{
-	Bitmapset  *cols = NULL;
-	Bitmapset  *res;
-
-	foreach_node(TargetEntry, te, q->targetList)
-	{
-		const Aggref *a = IsA(te->expr, Aggref) ? (const Aggref *) te->expr : NULL;
-		List	   *args = a != NULL && a->aggfilter == NULL && a->agglevelsup == 0 ? a->args : list_make1(te);
-
-		if (sift_cte_kept(te, all, used))
-			foreach_node(TargetEntry, arg, args)
-				if (IsA(arg->expr, Var) && ((Var *) arg->expr)->varno == (int) rti && ((Var *) arg->expr)->varlevelsup == 0)
-					cols = bms_add_member(cols, ((Var *) arg->expr)->varattno);
-	}
-	res = bms_intersect(cols, raising);
-	bms_free(cols);
-	return res;
-}
-
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
 query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
@@ -560,7 +513,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
-			Bitmapset  *cols = rw->evaluate_all ? reader_covers_cols(f, rti, all, used, whole, rw) : reader_takes_cols(f, rti, all, used, rw->raising);
+			Bitmapset  *cols = rw->evaluate_all ? sift_cte_reader_covers_cols(f, rti, all, used, whole, rw->raising, rw->folded)
+												: sift_cte_reader_takes_cols(f, rti, all, used, rw->raising);
 			const bool	u = (rt_flags[rti] & RT_UNCOND) != 0;
 			const bool	w = (rt_flags[rti] & RT_WHOLE) != 0;
 			const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
@@ -939,10 +893,9 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		*full_join_order_needed |= rw.full_join_order_needed;
 	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
 	{
-		if (!rw.only_hoist_where)
-			foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
-				if (source->ctematerialized == CTEMaterializeDefault)
-					rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
+		foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
+			if (!rw.only_hoist_where || source->ctematerialized == CTEMaterializeDefault)
+				rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
 		*mat_barriers_out = rw.mat_barriers;
 	}
 	else

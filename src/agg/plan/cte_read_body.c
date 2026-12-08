@@ -291,3 +291,78 @@ sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *bod
 	}
 	return true;
 }
+
+Bitmapset *
+sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
+							bool whole, const Bitmapset *raising, const Bitmapset *folded)
+{
+	const List *from = q->jointree->fromlist;
+	List	   *conds = sift_cte_reader_conds(q);
+	bool		sall;
+	const Bitmapset *read = sift_cte_cols_read((Query *) q, rti, all, used, &sall);
+	Bitmapset  *cols = NULL;
+	int			col = -1;
+
+	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL ||
+		q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
+		q->rowMarks != NIL || sift_cte_planner_replaces((Node *) q->targetList, NULL) ||
+		sift_cte_planner_replaces(q->havingQual, NULL) || list_length(from) != 1 ||
+		!IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
+		(conds != NIL && !(bms_is_subset(raising, folded) && sift_cte_conds_on_folded(conds, rti, folded))))
+		return NULL;
+	while ((col = bms_next_member(raising, col)) >= 0)
+		if (conds != NIL ? sall || bms_is_member(col, read) : sift_cte_col_evaluated(q, rti, col, all, used))
+			cols = bms_add_member(cols, col);
+	return cols;
+}
+
+Bitmapset *
+sift_cte_reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, const Bitmapset *raising)
+{
+	Bitmapset  *cols = NULL;
+	Bitmapset  *res;
+
+	foreach_node(TargetEntry, te, q->targetList)
+	{
+		const Aggref *a = IsA(te->expr, Aggref) ? (const Aggref *) te->expr : NULL;
+		List	   *args = a != NULL && a->aggfilter == NULL && a->agglevelsup == 0 ? a->args : list_make1(te);
+
+		if (sift_cte_kept(te, all, used))
+			foreach_node(TargetEntry, arg, args)
+				if (IsA(arg->expr, Var) && ((Var *) arg->expr)->varno == (int) rti && ((Var *) arg->expr)->varlevelsup == 0)
+					cols = bms_add_member(cols, ((Var *) arg->expr)->varattno);
+	}
+	res = bms_intersect(cols, raising);
+	bms_free(cols);
+	return res;
+}
+
+typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool raises; } StripAggCx;
+
+static Node *
+strip_aggs_mutator(Node *n, StripAggCx *cx)
+{
+	if (n == NULL || cx->raises)
+		return NULL;
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (!(cx->float_fold && sift_cte_float_agg_ok(a, cx->q, false)) &&
+			((!cx->rest_only && agg_aggref_raises(a)) ||
+			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
+			cx->raises = true;
+		return sift_cte_agg_result_param(a);
+	}
+	return expression_tree_mutator(n, strip_aggs_mutator, cx);
+}
+
+bool
+sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_fold)
+{
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.float_fold = float_fold};
+
+	chk->targetList = skip_tlist ? NIL : (List *) strip_aggs_mutator((Node *) chk->targetList, &cx);
+	chk->havingQual = strip_aggs_mutator(chk->havingQual, &cx);
+	return cx.raises || agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
+}

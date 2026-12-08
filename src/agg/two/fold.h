@@ -11,6 +11,7 @@
 #include "nodes/execnodes.h"
 #include "utils/snapshot.h"
 
+#include "agg/acc.h"
 #include "agg/engine.h"
 
 struct ExplainState;

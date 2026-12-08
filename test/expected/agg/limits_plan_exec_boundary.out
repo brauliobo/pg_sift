@@ -682,7 +682,6 @@ RESET sift.test_create_format1;
 RESET sift.agg_force;
 -- Scope summaries size their query state from the filters, joins, groups and periods.
 SET sift.test_create_format1 = off;
-
 SET sift.agg_force = on;
 SET jit = off;
 CREATE TABLE sc_p (k int NOT NULL, m int NOT NULL, PRIMARY KEY (k, m));
