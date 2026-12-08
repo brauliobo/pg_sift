@@ -129,6 +129,7 @@ row_tomb(Relation rel, SiftTblRel *st, ItemPointer tid)
 	int			n;
 	const SiftTomb *e;
 
+	sift_tbl_refresh(rel, st);
 	sift_tomb_sync(rel, &st->tomb);
 	e = sift_tomb_find(&st->tomb, sift_key_from_tid(tid), &n);
 	return e ? &e[n - 1] : NULL;

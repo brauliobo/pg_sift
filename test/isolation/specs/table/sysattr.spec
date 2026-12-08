@@ -21,6 +21,7 @@ teardown
 session writer
 step wbegin	{ BEGIN; }
 step wdelete	{ DELETE FROM sa_h WHERE id = 1; DELETE FROM sa_s WHERE id = 1; }
+step wdelete4	{ DELETE FROM sa_h WHERE id = 4; DELETE FROM sa_s WHERE id = 4; }
 step wupdate	{ UPDATE sa_h SET v = 'upd' WHERE id = 2; UPDATE sa_s SET v = 'upd' WHERE id = 2; }
 step wlock	{ SELECT id FROM sa_h WHERE id = 3 FOR SHARE; SELECT id FROM sa_s WHERE id = 3 FOR SHARE; }
 step wcommit	{ COMMIT; }
@@ -33,7 +34,10 @@ session reader
 step rxmax	{ SELECT h.id, h.xmax::text <> '0' AS heap_has_xmax, h.xmax = s.xmax AS same_xmax, h.xmin = s.xmin AS same_xmin
 		FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
 step rfrozen	{ SELECT h.id, h.xmax = s.xmax AS same_xmax, s.xmin::text = '2' AS sift_frozen FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
+step rcur_open	{ BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax = (SELECT h.xmax FROM sa_h h WHERE h.id = s.id) AS same_xmax, xmax::text <> '0' AS has_xmax FROM sa_s s ORDER BY id; FETCH 1 FROM c; }
+step rcur_rest	{ FETCH ALL FROM c; COMMIT; }
 
 permutation wbegin wdelete wupdate wlock rxmax wabort rxmax
 permutation wbegin wdelete wupdate wlock rxmax wcommit rxmax
 permutation vfreeze wbegin wdelete wupdate wlock rfrozen wabort rfrozen
+permutation wbegin wdelete wcommit rcur_open vfreeze wbegin wdelete4 rcur_rest wabort

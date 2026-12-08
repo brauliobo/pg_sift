@@ -349,7 +349,6 @@ sift_tbl_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapsho
 	bool		found;
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	sift_tbl_refresh(rel, st);
 	lock_then_sync(rel, st, snapshot);
 	found = fetch_visible(rel, st, tid, snapshot, slot, NULL, true, false);
 	sift_errctx_pop(&ctx);
