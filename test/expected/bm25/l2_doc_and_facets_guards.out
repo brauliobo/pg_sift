@@ -61,12 +61,25 @@ VACUUM ANALYZE l2_docs;
 CREATE FUNCTION l2_facets_ms(nlim int) RETURNS double precision LANGUAGE plpgsql AS $$
 DECLARE
 	t0 timestamptz;
+	best double precision := 1e9;
+	cur double precision;
 	c bigint;
+	k int;
+	i int;
 BEGIN
 	SET LOCAL work_mem = '64kB';
-	t0 := clock_timestamp();
 	SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
-	RETURN EXTRACT(EPOCH FROM (clock_timestamp() - t0)) * 1000.0;
+	FOR k IN 1..3 LOOP
+		t0 := clock_timestamp();
+		FOR i IN 1..5 LOOP
+			SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
+		END LOOP;
+		cur := EXTRACT(EPOCH FROM (clock_timestamp() - t0)) * 1000.0;
+		IF cur < best THEN
+			best := cur;
+		END IF;
+	END LOOP;
+	RETURN best;
 END $$;
 CREATE TEMP TABLE f_n AS SELECT l2_facets_ms(NULL) AS t1;
 INSERT INTO l2_docs SELECT 1500 + g, 'common', 'tag_' || (1500 + g) FROM generate_series(1, 4500) g;
