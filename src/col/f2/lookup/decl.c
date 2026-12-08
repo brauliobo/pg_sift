@@ -469,6 +469,7 @@ find_journal(Relation heap, bool ddl)
 			index_close(found, ShareUpdateExclusiveLock);
 			found = NULL;
 		}
+		UnlockRelationOid(heap_oid, ShareLock);
 	}
 	return found;
 }

@@ -1,0 +1,275 @@
+Parsed test spec with 3 sessions
+
+starting permutation: warm hold build locks change_entity change_lookup release verify
+step warm: 
+  UPDATE cll_entity SET class = class WHERE id = 1;
+  UPDATE cll_lookup SET label = label WHERE id = 1;
+
+step hold: SELECT pg_advisory_lock(1282);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step build: 
+  CREATE INDEX CONCURRENTLY cll_index ON cll_fact USING sift_col (id, entity_id, doc)
+  WITH (key_order = 'entity_id',
+        paths = 'doc.items[].cat astext, doc.items[].score float8',
+        list_lookup = 'doc.items: entity_id -> cll_entity(id, class) | cll_lookup(class, cat=cat) -> (label)');
+ <waiting ...>
+step locks: 
+  SELECT p.phase = 'building index: scanning table' AS scanning,
+         NOT EXISTS (SELECT FROM pg_locks
+                     WHERE pid = p.pid AND granted AND mode = 'ShareLock'
+                       AND relation IN ('cll_entity'::regclass, 'cll_lookup'::regclass)) AS no_share_lock
+  FROM pg_stat_progress_create_index p JOIN pg_stat_activity a USING (pid)
+  WHERE a.application_name = 'cll_builder';
+
+scanning|no_share_lock
+--------+-------------
+t       |t            
+(1 row)
+
+step change_entity: 
+  UPDATE cll_entity SET class = 'b' WHERE id = 1;
+  INSERT INTO cll_entity VALUES (2, 'a');
+  DELETE FROM cll_entity WHERE id = 3;
+
+step change_lookup: 
+  UPDATE cll_lookup SET label = 'updated' WHERE id = 1;
+  INSERT INTO cll_lookup VALUES (2, 'b', 'x', 'inserted');
+  DELETE FROM cll_lookup WHERE id = 3;
+
+step release: SELECT pg_advisory_unlock(1282);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step build: <... completed>
+step verify: 
+  SELECT count(*) AS problems FROM sift.check('cll_index', true);
+  SELECT count(*) > 0 AS has_derived, count(*) FILTER (WHERE current) AS stale_accepted
+    FROM cll_derived('cll_index');
+  SET sift.enable_agg = off;
+  CREATE TEMP TABLE cll_reference ON COMMIT DROP AS SELECT * FROM cll_rollup;
+  SET sift.enable_agg = on;
+  SELECT * FROM cll_rollup ORDER BY label;
+  SELECT NOT EXISTS (TABLE cll_rollup EXCEPT ALL TABLE cll_reference)
+     AND NOT EXISTS (TABLE cll_reference EXCEPT ALL TABLE cll_rollup) AS matches_postgresql;
+
+problems
+--------
+       0
+(1 row)
+
+has_derived|stale_accepted
+-----------+--------------
+t          |             0
+(1 row)
+
+label   |  n|score
+--------+---+-----
+inserted|128| 1024
+updated |128| 1024
+(2 rows)
+
+matches_postgresql
+------------------
+t                 
+(1 row)
+
+
+starting permutation: warm hold build locks change_entity release verify
+step warm: 
+  UPDATE cll_entity SET class = class WHERE id = 1;
+  UPDATE cll_lookup SET label = label WHERE id = 1;
+
+step hold: SELECT pg_advisory_lock(1282);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step build: 
+  CREATE INDEX CONCURRENTLY cll_index ON cll_fact USING sift_col (id, entity_id, doc)
+  WITH (key_order = 'entity_id',
+        paths = 'doc.items[].cat astext, doc.items[].score float8',
+        list_lookup = 'doc.items: entity_id -> cll_entity(id, class) | cll_lookup(class, cat=cat) -> (label)');
+ <waiting ...>
+step locks: 
+  SELECT p.phase = 'building index: scanning table' AS scanning,
+         NOT EXISTS (SELECT FROM pg_locks
+                     WHERE pid = p.pid AND granted AND mode = 'ShareLock'
+                       AND relation IN ('cll_entity'::regclass, 'cll_lookup'::regclass)) AS no_share_lock
+  FROM pg_stat_progress_create_index p JOIN pg_stat_activity a USING (pid)
+  WHERE a.application_name = 'cll_builder';
+
+scanning|no_share_lock
+--------+-------------
+t       |t            
+(1 row)
+
+step change_entity: 
+  UPDATE cll_entity SET class = 'b' WHERE id = 1;
+  INSERT INTO cll_entity VALUES (2, 'a');
+  DELETE FROM cll_entity WHERE id = 3;
+
+step release: SELECT pg_advisory_unlock(1282);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step build: <... completed>
+step verify: 
+  SELECT count(*) AS problems FROM sift.check('cll_index', true);
+  SELECT count(*) > 0 AS has_derived, count(*) FILTER (WHERE current) AS stale_accepted
+    FROM cll_derived('cll_index');
+  SET sift.enable_agg = off;
+  CREATE TEMP TABLE cll_reference ON COMMIT DROP AS SELECT * FROM cll_rollup;
+  SET sift.enable_agg = on;
+  SELECT * FROM cll_rollup ORDER BY label;
+  SELECT NOT EXISTS (TABLE cll_rollup EXCEPT ALL TABLE cll_reference)
+     AND NOT EXISTS (TABLE cll_reference EXCEPT ALL TABLE cll_rollup) AS matches_postgresql;
+
+problems
+--------
+       0
+(1 row)
+
+has_derived|stale_accepted
+-----------+--------------
+t          |             0
+(1 row)
+
+label |  n|score
+------+---+-----
+before|128| 1024
+(1 row)
+
+matches_postgresql
+------------------
+t                 
+(1 row)
+
+
+starting permutation: warm hold build locks change_lookup release verify
+step warm: 
+  UPDATE cll_entity SET class = class WHERE id = 1;
+  UPDATE cll_lookup SET label = label WHERE id = 1;
+
+step hold: SELECT pg_advisory_lock(1282);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step build: 
+  CREATE INDEX CONCURRENTLY cll_index ON cll_fact USING sift_col (id, entity_id, doc)
+  WITH (key_order = 'entity_id',
+        paths = 'doc.items[].cat astext, doc.items[].score float8',
+        list_lookup = 'doc.items: entity_id -> cll_entity(id, class) | cll_lookup(class, cat=cat) -> (label)');
+ <waiting ...>
+step locks: 
+  SELECT p.phase = 'building index: scanning table' AS scanning,
+         NOT EXISTS (SELECT FROM pg_locks
+                     WHERE pid = p.pid AND granted AND mode = 'ShareLock'
+                       AND relation IN ('cll_entity'::regclass, 'cll_lookup'::regclass)) AS no_share_lock
+  FROM pg_stat_progress_create_index p JOIN pg_stat_activity a USING (pid)
+  WHERE a.application_name = 'cll_builder';
+
+scanning|no_share_lock
+--------+-------------
+t       |t            
+(1 row)
+
+step change_lookup: 
+  UPDATE cll_lookup SET label = 'updated' WHERE id = 1;
+  INSERT INTO cll_lookup VALUES (2, 'b', 'x', 'inserted');
+  DELETE FROM cll_lookup WHERE id = 3;
+
+step release: SELECT pg_advisory_unlock(1282);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step build: <... completed>
+step verify: 
+  SELECT count(*) AS problems FROM sift.check('cll_index', true);
+  SELECT count(*) > 0 AS has_derived, count(*) FILTER (WHERE current) AS stale_accepted
+    FROM cll_derived('cll_index');
+  SET sift.enable_agg = off;
+  CREATE TEMP TABLE cll_reference ON COMMIT DROP AS SELECT * FROM cll_rollup;
+  SET sift.enable_agg = on;
+  SELECT * FROM cll_rollup ORDER BY label;
+  SELECT NOT EXISTS (TABLE cll_rollup EXCEPT ALL TABLE cll_reference)
+     AND NOT EXISTS (TABLE cll_reference EXCEPT ALL TABLE cll_rollup) AS matches_postgresql;
+
+problems
+--------
+       0
+(1 row)
+
+has_derived|stale_accepted
+-----------+--------------
+t          |             0
+(1 row)
+
+label  |  n|score
+-------+---+-----
+updated|128| 1024
+(1 row)
+
+matches_postgresql
+------------------
+t                 
+(1 row)
+
+
+starting permutation: warm hold build locks release current
+step warm: 
+  UPDATE cll_entity SET class = class WHERE id = 1;
+  UPDATE cll_lookup SET label = label WHERE id = 1;
+
+step hold: SELECT pg_advisory_lock(1282);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step build: 
+  CREATE INDEX CONCURRENTLY cll_index ON cll_fact USING sift_col (id, entity_id, doc)
+  WITH (key_order = 'entity_id',
+        paths = 'doc.items[].cat astext, doc.items[].score float8',
+        list_lookup = 'doc.items: entity_id -> cll_entity(id, class) | cll_lookup(class, cat=cat) -> (label)');
+ <waiting ...>
+step locks: 
+  SELECT p.phase = 'building index: scanning table' AS scanning,
+         NOT EXISTS (SELECT FROM pg_locks
+                     WHERE pid = p.pid AND granted AND mode = 'ShareLock'
+                       AND relation IN ('cll_entity'::regclass, 'cll_lookup'::regclass)) AS no_share_lock
+  FROM pg_stat_progress_create_index p JOIN pg_stat_activity a USING (pid)
+  WHERE a.application_name = 'cll_builder';
+
+scanning|no_share_lock
+--------+-------------
+t       |t            
+(1 row)
+
+step release: SELECT pg_advisory_unlock(1282);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step build: <... completed>
+step current: 
+  SELECT count(*) > 0 AND bool_and(current) AS derived_current FROM cll_derived('cll_index');
+
+derived_current
+---------------
+t              
+(1 row)
+

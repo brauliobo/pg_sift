@@ -12,6 +12,7 @@
 #include "funcapi.h"
 #include "storage/lmgr.h"
 #include "storage/procarray.h"
+#include "storage/sinval.h"
 #include "utils/inval.h"
 
 #include "col/am.h"
@@ -636,7 +637,18 @@ sift_f2_journal_enable(Relation heap, Relation index)
 	if (sift_f2_journal_ready(heap, index))
 		return;
 	Assert(CheckRelationLockedByMe(heap, ShareLock, true));
-	(void) sift_f2_journal_make(heap, index, true);
+	PG_TRY();
+	{
+		(void) sift_f2_journal_make(heap, index, true);
+	}
+	PG_FINALLY();
+	{
+		SharedInvalidationMessage msg = {.rc = {SHAREDINVALRELCACHE_ID, MyDatabaseId, RelationGetRelid(index)}};
+
+		/* The journal header survives abort. Writers must discard cached absences before the heap lock is released. */
+		SendSharedInvalidMessages(&msg, 1);
+	}
+	PG_END_TRY();
 }
 
 /* ---- reading: the verdicts of col/f1/conn/conn.h ---- */
