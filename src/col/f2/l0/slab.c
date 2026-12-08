@@ -306,19 +306,11 @@ slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const ch
 	return page.blk;
 }
 
-static SiftMetaNew
-slab_new_page(Relation rel, SiftUncommittedGuard *guard)
-{
-	BlockNumber blk = sift_uncommitted_guard_alloc_meta(guard, rel);
-
-	return (SiftMetaNew) {blk, sift_manifest_new_gen(rel, 1)};
-}
-
 /* A new reverse tail links to the former tail. A forward chain keeps its original anchor. */
 static void
 add_page(SiftXlog *x, SiftUncommittedGuard *guard, Relation rel, uint64 part_id, SlabChain *c, const char *rec, volatile bool *committed)
 {
-	SiftMetaNew page = slab_new_page(rel, guard);
+	SiftMetaNew page = sift_meta_new(rel, guard);
 	BlockNumber blk = page.blk;
 	uint32		max_pages,
 				flush_rows;
@@ -574,7 +566,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 		return SIFT_L0_MOVED;
 	SlabChain	c = chain_to_append(rel, part_id, e.l0_slab_blk);
 
-	if (c.live || !chain_has_room(&c, 1))
+	if (c.live || !chain_has_room(&c, 1) || !sift_pend_del_can_place(rel, &e, dels, ndel))
 	{
 		UnlockPage(rel, lock, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
@@ -590,21 +582,23 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 					pend_page = {InvalidBlockNumber};
 
 		if (e.l0_slab_blk == InvalidBlockNumber)
-			slab_page = slab_new_page(rel, guard);
+			slab_page = sift_meta_new(rel, guard);
 		if (e.pend_del_blk == InvalidBlockNumber)
-			pend_page = slab_new_page(rel, guard);
+			pend_page = sift_meta_new(rel, guard);
 #ifdef SIFT_TESTING
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_slab_append") != NULL)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the pages of a new slab were taken and its append failed (l0_slab_append)")));	/* check-errors: allow */
 #endif
 		*x = sift_xlog_start(rel);
-		fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(x, rel, part_id, e.pend_del_blk, dels, ndel);
-		if (fused && e.l0_slab_blk == InvalidBlockNumber)
+		if (e.pend_del_blk != InvalidBlockNumber)
+			sift_pend_del_place(x, rel, &e, dels, ndel);
+		if (e.l0_slab_blk == InvalidBlockNumber)
 		{
 			edit.set_l0_slab = true;
 			edit.new_l0_slab_blk = slab_first(x, rel, slab_page, part_id, recs[0]->data);
+			fused = true;
 		}
-		else if (fused)
+		else
 			fused = slab_place(x, rel, part_id, &c, recs[0]->data);
 		if (fused && e.pend_del_blk == InvalidBlockNumber)
 		{

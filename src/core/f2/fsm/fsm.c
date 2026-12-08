@@ -59,7 +59,7 @@ sift_fsm_root_seal(Page page)
 {
 	Size		used = SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SLABS(page)->nslabs * sizeof(SiftFsmSlab);
 
-	if (*sift_fsm_chain_stamp(page) != 0)
+	if (sift_fsm_root_v2(page) || *sift_fsm_chain_stamp(page) != 0)
 		used = SIFT_PAGE_PAYLOAD;
 	SiftPageSetUsed(page, used);
 	sift_page_seal(page);
@@ -100,7 +100,7 @@ sift_fsm_build_root(Page page, BlockNumber slab_start)
 	sift_page_init_part(page, SIFT_PT_FSM_META, 0, 0);
 	m = FSMM(page);
 	m->magic = SIFT_FSM_MAGIC;
-	m->version = SIFT_FSM_VERSION;
+	sift_fsm_root_v2_init(page, (SiftFsmRootV2) {0});
 	for (int c = 0; c < SIFT_FSM_NCLASSES; c++)
 		m->class_head[c] = InvalidBlockNumber;
 	m->quarantine_head = m->quarantine_tail = InvalidBlockNumber;
@@ -118,7 +118,7 @@ sift_fsm_check_root(Relation rel, Buffer buf)
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, BufferGetBlockNumber(buf), SIFT_PT_FSM_META, 0, 0);
-	if (FSMM(page)->magic != SIFT_FSM_MAGIC || !sift_page_sum_ok(page) || !sift_fsm_slabs_ok(SLABS(page), SIFT_FSM_ROOT_SLABS))
+	if (!sift_fsm_root_layout_ok(page) || !sift_page_sum_ok(page) || !sift_fsm_slabs_ok(SLABS(page), sift_fsm_root_slabs(page)))
 		SIFT_CORRUPT(rel, "The allocator root (block %u) is damaged.", BufferGetBlockNumber(buf));
 }
 
@@ -157,6 +157,8 @@ read_list_page(Relation rel, BlockNumber blk, uint16 size_class, int mode)
 		sift_page_expect(rel, page, blk, SIFT_PT_FSM_PAGE, 0, 0);
 		if (!sift_fsm_list_page_ok(page, size_class))
 			SIFT_CORRUPT(rel, "The allocator page at block %u is damaged.", blk);
+		if (size_class == SIFT_FSM_CLASS_QUEUE)
+			SIFT_POINT("sift-fsm-read-quarantine");
 	}
 	PG_CATCH();
 	{
@@ -288,6 +290,7 @@ sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent 
 	if (FSMP(hp)->nentries == 0)
 	{
 		m->class_head[cls] = FSMP(hp)->next_blk;
+		sift_fsm_window_popped(root, cls, head);
 		*emptied = head;
 	}
 	m->class_free_extents[cls]--;
@@ -372,7 +375,7 @@ find_class(FsmCtx *c, int cls)
 		sift_fsm_reclaim_batch(c);
 		found = lowest_class(c, cls);
 	}
-	if (found.id == SIFT_FSM_NCLASSES && found.reusable >= SIFT_FSM_CLASS_BLOCKS(cls) && sift_fsm_coalesce_lists(c))
+	if (found.id == SIFT_FSM_NCLASSES && found.reusable >= SIFT_FSM_CLASS_BLOCKS(cls) && sift_fsm_coalesce_lists(c, cls))
 		found = lowest_class(c, cls);
 	return found.id;
 }
@@ -791,31 +794,6 @@ sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId s
 	release_try(&c, &x, ext, n, safexid, holdoff);
 	sift_fsm_ctx_close(&c);
 }
-
-/* Every entry of the list that starts at head, with the blocks of its pages; the pages are checked as they are read */
-void
-sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages)
-{
-	BlockNumber left = RelationGetNumberOfBlocks(rel);
-
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
-	{
-		Buffer		buf;
-		Page		page;
-
-		CHECK_FOR_INTERRUPTS();
-		if (left-- == 0)
-			SIFT_CORRUPT(rel, "An allocator list loops.");
-		buf = sift_fsm_share_list_page(rel, blk, size_class);
-		page = BufferGetPage(buf);
-		for (uint32 i = 0; i < FSMP(page)->nentries; i++)
-			sift_fsm_extvec_add(out, FSMP(page)->ext[i].start, FSMP(page)->ext[i].nblocks, FSMP(page)->ext[i].safexid);
-		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
-		blk = FSMP(page)->next_blk;
-		UnlockReleaseBuffer(buf);
-	}
-}
-
 typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
 static void reclaim_locked_cb(FsmCtx *c, void *arg) { ReclaimArg *a = arg; a->freed = sift_fsm_reclaim_locked(c, a->new_hw); }
 

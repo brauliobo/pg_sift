@@ -12,6 +12,18 @@
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 
+bool
+sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry)
+{
+	BlockNumber lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(entry->part_id);
+
+	if (entry->l0_slab_blk == InvalidBlockNumber)
+		return true;
+	if (!ConditionalLockPage(rel, lock, ExclusiveLock))
+		return false;
+	UnlockPage(rel, lock, ExclusiveLock);
+	return true;
+}
 
 void
 sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
@@ -40,16 +52,12 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	BlockNumber head;
 	BlockNumber first_seen = expect_head;
 	BlockNumber flush_lock;
-	LOCKTAG		tag;
-	bool		nested;
 	const uint8 *start = key_lo;
 	const uint64 requested = part_id;
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
-	nested = LockHeldByMe(&tag, ExclusiveLock, false);
-	if (nested)
+	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock))
 		return false;
 	for (;;)
 	{
@@ -68,7 +76,6 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		key_lo = start;
 		part_id = requested;
 	}
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
 	PG_TRY();
 	{
 		SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
@@ -79,7 +86,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	}
 	PG_FINALLY();
 	{
-		if (LockHeldByMe(&tag, ExclusiveLock, false))
+		if (sift_part_page_lock_held(rel, part_id, ExclusiveLock))
 			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		UnlockPage(rel, flush_lock, ExclusiveLock);
 	}

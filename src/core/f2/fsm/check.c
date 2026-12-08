@@ -183,6 +183,18 @@ sift_fsm_check(Relation rel)
 	}
 	if (st.quarantine_blocks != m->quarantine_blocks)
 		SIFT_CORRUPT(rel, "The queue holds %llu blocks, the root counts %llu.", (unsigned long long) st.quarantine_blocks, (unsigned long long) m->quarantine_blocks);
+	if (((meta->common.ro_compat_flags & SIFT_ROCOMPAT_FSM_ROOT_V2) != 0) != sift_fsm_root_v2(root))
+		SIFT_CORRUPT(rel, "The allocator root version disagrees with the metapage.");
+	if (sift_fsm_root_v2(root))
+	{
+		SiftFsmRootV2 summary = {0};
+
+		for (Size i = 0; i < queue.n; i++)
+			sift_fsm_quarantine_note(&summary, queue.v[i].safexid);
+		if (summary.quarantine_min_count != FSMV2(root)->quarantine_min_count ||
+			!FullTransactionIdEquals(summary.quarantine_min_safexid, FSMV2(root)->quarantine_min_safexid))
+			SIFT_CORRUPT(rel, "The allocator root disagrees with the quarantine horizons.");
+	}
 	dir = sift_fsm_dir_read(rel, root, NULL);
 	if (((meta->common.ro_compat_flags & SIFT_ROCOMPAT_FSM_CHAIN) != 0) != (dir.npages > 1))
 		SIFT_CORRUPT(rel, "The root names %d pages of metadata slabs, the metapage says %s.", dir.npages - 1, (meta->common.ro_compat_flags & SIFT_ROCOMPAT_FSM_CHAIN) ? "some" : "none");

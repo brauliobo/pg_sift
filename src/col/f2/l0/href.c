@@ -14,7 +14,7 @@
 
 #include "col/f2/l0/href_fetch.h"
 #include "core/shm/dsmreg.h"
-#include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -347,7 +347,7 @@ static BlockNumber
 href_alloc(void *ctx)
 {
 	SiftHrefIo *h = ctx;
-	SiftMetaNew fresh = sift_meta_new(h->rel);
+	SiftMetaNew fresh = sift_meta_new(h->rel, NULL);
 
 	Assert(h->nfresh < lengthof(h->fresh));
 	h->fresh[h->nfresh++] = fresh;
@@ -407,43 +407,40 @@ sift_href_io_spare_fill(SiftHrefIo *h)
 		h->nbare--;
 	}
 	while (h->nspare < lengthof(h->spare))
-		h->spare[h->nspare++] = sift_meta_new(h->rel);
+		h->spare[h->nspare++] = sift_meta_new(h->rel, NULL);
 	for (int i = 0; i < h->nspare; i++)
 		blks[i] = h->spare[i].blk;
 	sift_blk_cover(h->rel, blks, h->nspare);
 }
 
-static int
-href_spare_extents(SiftHrefIo *h, SiftExtent *ext)
+typedef void (*HrefRelease) (Relation rel, const BlockNumber *blocks, int *n);
+
+static void
+href_return_pages(SiftHrefIo *h, HrefRelease release)
 {
-	int			n = 0;
+	BlockNumber blocks[SIFT_L0_FRESH_MAX];
 
 	for (int i = 0; i < h->nspare; i++)
-		ext[n++] = (SiftExtent) {h->spare[i].blk, 1};
-	for (int i = 0; i < h->nbare; i++)
-		ext[n++] = (SiftExtent) {h->bare[i], 1};
+		blocks[i] = h->spare[i].blk;
+	release(h->rel, blocks, &h->nspare);
+	release(h->rel, h->bare, &h->nbare);
 	for (int i = 0; i < h->nfresh; i++)
-		ext[n++] = (SiftExtent) {h->fresh[i].blk, 1};
-	h->nspare = h->nbare = h->nfresh = 0;
-	return n;
+		blocks[i] = h->fresh[i].blk;
+	release(h->rel, blocks, &h->nfresh);
 }
 
 void
 sift_href_io_spare_release(SiftHrefIo *h)
 {
-	SiftExtent	ext[3 * SIFT_L0_FRESH_MAX];
-
-	sift_fsm_release(h->rel, ext, href_spare_extents(h, ext), InvalidFullTransactionId);
+	href_return_pages(h, sift_fsm_release_unpublished_blocks);
 }
 
 void
 sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff)
 {
-	SiftExtent	ext[3 * SIFT_L0_FRESH_MAX];
-
 	sift_xlog_catch_release(&h->x, holdoff, h->rd);
 	h->rd = InvalidBuffer;
-	sift_fsm_release_quiet(h->rel, ext, href_spare_extents(h, ext), InvalidFullTransactionId);
+	href_return_pages(h, sift_fsm_release_unpublished_blocks_quiet);
 }
 
 static int
@@ -706,93 +703,95 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	return SIFT_L0_APPENDED;
 }
 
+static bool
+href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
+{
+	Buffer		buf;
+	bool		room;
+
+	if (tail == InvalidBlockNumber)
+		return n <= SIFT_L0_HEAPREF_CAP;
+	if (!chain_takes(rel, part_id, tail, n))
+		return false;
+	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
+	room = sift_l0_href_room(BufferGetPage(buf)) >= n;
+	UnlockReleaseBuffer(buf);
+	return room;
+}
+
 SiftL0Append
 sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPendDelRec *dels, int ndel)
 {
 	SiftPartitionEntry e;
 	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
-	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo};
-	SiftMetaNew slab_page = {InvalidBlockNumber},
-				pend_page = {InvalidBlockNumber};
-	bool		slab_used = false;
-	SiftXlog	x;
-	bool		fused;
-	Buffer		buf = InvalidBuffer;
+	volatile bool published = false;
+	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = &published};
+	SiftUncommittedGuard *guard;
+	SiftXlog   *x;
+	uint32		holdoff;
 
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
+	if (!href_place_room(rel, part_id, e.l0_slab_blk, n) || !sift_pend_del_can_place(rel, &e, dels, ndel))
+	{
+		UnlockPage(rel, lock, ExclusiveLock);
+		return SIFT_L0_NO_ROOM;
+	}
+
+	guard = palloc(sizeof(*guard));
+	x = palloc0(sizeof(*x));
+	holdoff = InterruptHoldoffCount;
+	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
-		if (e.l0_slab_blk == InvalidBlockNumber && n <= SIFT_L0_HEAPREF_CAP)
-			slab_page = sift_meta_new(rel);
+		SiftMetaNew slab_page = {InvalidBlockNumber},
+					pend_page = {InvalidBlockNumber};
+		Page		pg;
+
+		if (e.l0_slab_blk == InvalidBlockNumber)
+			slab_page = sift_meta_new(rel, guard);
 		if (e.pend_del_blk == InvalidBlockNumber)
-			pend_page = sift_meta_new(rel);
+			pend_page = sift_meta_new(rel, guard);
 #ifdef SIFT_TESTING
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_href_append") != NULL)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the pages of a new slab were taken and its append failed (l0_href_append)")));	/* check-errors: allow */
 #endif
-		x = sift_xlog_start(rel);
-		fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(&x, rel, part_id, e.pend_del_blk, dels, ndel);
-		if (fused && e.l0_slab_blk == InvalidBlockNumber)
-		{
-			edit.set_l0_slab = true;
-			fused = n <= SIFT_L0_HEAPREF_CAP;
-			if (fused)
-			{
-				Page		pg = sift_xlog_register(&x, sift_blk_new(rel, slab_page.blk), GENERIC_XLOG_FULL_IMAGE);
-
-				sift_page_init_part(pg, SIFT_PT_L0_SLAB, slab_page.gen, (uint32) part_id);
-				sift_l0_href_format(pg, InvalidBlockNumber, 1, 0);
-				sift_l0_href_add(pg, refs, n);
-				edit.new_l0_slab_blk = slab_page.blk;
-				slab_used = true;
-			}
-		}
-		else if (fused)
-		{
-			fused = chain_takes(rel, part_id, e.l0_slab_blk, n);
-			if (fused)
-			{
-				buf = sift_blk_read(rel, e.l0_slab_blk, BUFFER_LOCK_EXCLUSIVE);
-				fused = sift_l0_href_room(BufferGetPage(buf)) >= n;
-				if (fused)
-					sift_l0_href_add(sift_xlog_register(&x, buf, 0), refs, n);
-				else
-					UnlockReleaseBuffer(buf);
-			}
-		}
-		if (fused && e.pend_del_blk == InvalidBlockNumber)
-		{
-			edit.set_pend_del = true;
-			edit.new_pend_del_blk = sift_pend_del_first(&x, rel, pend_page, part_id, dels, ndel);
-		}
-		if (fused)
-		{
-			sift_xlog_done(&x);
-			if (edit.set_l0_slab || edit.set_pend_del)
-				sift_manifest_commit(rel, &edit);
-		}
+		*x = sift_xlog_start(rel);
+		if (e.pend_del_blk != InvalidBlockNumber)
+			sift_pend_del_place(x, rel, &e, dels, ndel);
 		else
 		{
-			sift_xlog_abort(&x);
-			for (int i = 0; i < x.n; i++)
-				UnlockReleaseBuffer(x.buf[i]);
+			edit.set_pend_del = true;
+			edit.new_pend_del_blk = sift_pend_del_first(x, rel, pend_page, part_id, dels, ndel);
 		}
-		if (slab_page.blk != InvalidBlockNumber && !(fused && slab_used))
-			sift_meta_new_release(rel, slab_page);
-		if (pend_page.blk != InvalidBlockNumber && !(fused && edit.set_pend_del))
-			sift_meta_new_release(rel, pend_page);
+		if (e.l0_slab_blk != InvalidBlockNumber)
+			pg = sift_xlog_register(x, sift_blk_read(rel, e.l0_slab_blk, BUFFER_LOCK_EXCLUSIVE), 0);
+		else
+		{
+			pg = sift_xlog_register(x, sift_blk_new(rel, slab_page.blk), GENERIC_XLOG_FULL_IMAGE);
+			sift_page_init_part(pg, SIFT_PT_L0_SLAB, slab_page.gen, (uint32) part_id);
+			sift_l0_href_format(pg, InvalidBlockNumber, 1, 0);
+			edit.set_l0_slab = true;
+			edit.new_l0_slab_blk = slab_page.blk;
+		}
+		sift_l0_href_add(pg, refs, n);
+		sift_xlog_done(x);
+		if (edit.set_l0_slab || edit.set_pend_del)
+			sift_manifest_commit(rel, &edit);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		sift_uncommitted_guard_rethrow(guard, published);
 	}
 	PG_END_TRY();
+	sift_uncommitted_guard_disarm(guard);
+	pfree(x);
+	pfree(guard);
 	UnlockPage(rel, lock, ExclusiveLock);
-	if (fused && edit.set_l0_slab)
+	if (edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);
-	return fused ? SIFT_L0_APPENDED : SIFT_L0_NO_ROOM;
+	return SIFT_L0_APPENDED;
 }
 
 #endif							/* !SIFT_HREF_STANDALONE */

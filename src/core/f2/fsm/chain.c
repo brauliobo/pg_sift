@@ -36,7 +36,6 @@ static void
 check_chain_page(Relation rel, Page page, BlockNumber blk)
 {
 	const SiftFsmSlabTable *t = &CHAINP(page)->slabs;
-
 	sift_page_expect(rel, page, blk, SIFT_PT_FSM_SLABS, 0, 0);
 	if (CHAINP(page)->magic != SIFT_FSM_CHAIN_MAGIC || !sift_page_sum_ok(page) || t->nslabs == 0 || !sift_fsm_slabs_ok(t, SIFT_FSM_CHAIN_SLABS) ||
 		t->slab[0].start != blk || (t->slab[0].free[0] & 1) != 0)
@@ -179,7 +178,7 @@ sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x)
 {
 	SiftFsmSlabDir d = {.rel = rel,.x = x,.lowest_free = -1,.maxpages = 4};
 
-	if (SLABS(root)->nslabs > SIFT_FSM_ROOT_SLABS)
+	if (SLABS(root)->nslabs > sift_fsm_root_slabs(root))
 		SIFT_CORRUPT(rel, "The allocator root lists %u metadata slabs, more than it holds.", SLABS(root)->nslabs);
 	d.blk = palloc(d.maxpages * sizeof(BlockNumber));
 	d.page = palloc(d.maxpages * sizeof(Page));
@@ -415,6 +414,58 @@ sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks
 	index_slabs(d);
 }
 
+bool
+sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root)
+{
+	SiftFsmSlabTable *t = SLABS(root);
+	SiftFsmSlabDir d;
+	uint32		at;
+	Page		page;
+
+	if (t->nslabs <= SIFT_FSM_ROOT_SLABS)
+		return true;
+	d = sift_fsm_dir_read(c->rel, root, x);
+	at = t->nslabs - 1;
+	for (int p = 1; p < d.npages; p++)
+		if (table_of(&d, p)->nslabs < SIFT_FSM_CHAIN_SLABS)
+		{
+			SiftFsmSlab slab = t->slab[at];
+
+			*sift_fsm_slab_insert(writable(&d, p), slab.start, slab.nblocks) = slab;
+			changed(&d, p);
+			goto moved;
+		}
+
+	while (at > 0 && (t->slab[at].free[0] & 1) == 0)
+		at--;
+	if (at == 0)
+	{
+		sift_fsm_dir_free(&d);
+		return false;
+	}
+	{
+		SiftFsmSlab *slab = &t->slab[at];
+		BlockNumber blk = slab->start;
+
+		sift_fsm_dir_claim(&d, blk);
+		page = sift_xlog_register(x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
+		sift_page_init_part(page, SIFT_PT_FSM_SLABS, 0, 0);
+		CHAINP(page)->magic = SIFT_FSM_CHAIN_MAGIC;
+		CHAINP(page)->slabs.nslabs = 1;
+		CHAINP(page)->slabs.slab[0] = *slab;
+		CHAINP(page)->slabs.chain = t->chain;
+		t->chain = blk;
+		sift_fsm_slab_page_seal(page);
+		sift_fsm_set_chain_flag(c, x, true);
+	}
+moved:
+	sift_fsm_dir_free(&d);
+	memmove(&t->slab[at], &t->slab[at + 1], (t->nslabs - at - 1) * sizeof(SiftFsmSlab));
+	memset(&t->slab[--t->nslabs], 0, sizeof(SiftFsmSlab));
+	++*sift_fsm_chain_stamp(root);
+	return true;
+}
+
 typedef struct SlabAddress
 {
 	BlockNumber start;
@@ -583,9 +634,9 @@ slab_owner(Relation rel, Page root, SiftXlog *x, BlockNumber blk)
 }
 
 bool
-sift_fsm_slab_contains(Relation rel, Page root, BlockNumber blk)
+sift_fsm_slab_contains_in(Relation rel, Page root, SiftXlog *x, BlockNumber blk)
 {
-	return BlockNumberIsValid(slab_owner(rel, root, NULL, blk));
+	return BlockNumberIsValid(slab_owner(rel, root, x, blk));
 }
 
 static Page

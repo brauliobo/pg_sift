@@ -22,7 +22,8 @@
 #include "core/xlog.h"
 
 #define SIFT_FSM_MAGIC			0x46534D32U		/* "FSM2" */
-#define SIFT_FSM_VERSION		1
+#define SIFT_FSM_VERSION_LEGACY	1
+#define SIFT_FSM_VERSION		2
 #define SIFT_FSM_NCLASSES		11
 #define SIFT_FSM_POOL_SPAN		32				/* the blocks of the window of a batch of metadata pages: a bit of pool_mask for each */
 #define SIFT_FSM_CLASS_BLOCKS(c) (1U << (c))
@@ -36,7 +37,8 @@ typedef struct SiftFsmMetaPageData
 {
 	uint32		magic;
 	uint16		version;
-	uint16		flags;
+	uint8		window_first;
+	uint8		window_target;
 	uint32		crc32c;
 	BlockNumber pool_lo;		/* the first block of the window of the last batch of metadata pages leased to a pool (core/shm/lease.h); 0: none */
 	BlockNumber class_head[SIFT_FSM_NCLASSES];			/* the head SIFT_PT_FSM_PAGE of the free extents of each class, or InvalidBlockNumber */
@@ -71,10 +73,24 @@ typedef struct SiftFsmSlabTable
 } SiftFsmSlabTable;
 
 #define SIFT_FSM_SLABS_OFF		sizeof(SiftFsmMetaPageData)
-#define SIFT_FSM_ROOT_SLABS		((SIFT_PAGE_PAYLOAD - SIFT_FSM_SLABS_OFF - offsetof(SiftFsmSlabTable, slab)) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_WINDOW_CLASSES	3
 
-StaticAssertDecl(SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SIFT_FSM_ROOT_SLABS * sizeof(SiftFsmSlab) + sizeof(uint64) <= SIFT_PAGE_PAYLOAD,
-				 "the root leaves space for the chain topology stamp");
+typedef struct SiftFsmRootV2
+{
+	FullTransactionId quarantine_min_safexid;
+	uint32		quarantine_min_count;
+	BlockNumber window_prev[SIFT_FSM_WINDOW_CLASSES];
+} SiftFsmRootV2;
+
+StaticAssertDecl(sizeof(SiftFsmRootV2) == 24, "SiftFsmRootV2 must be 24 bytes");
+
+#define SIFT_FSM_SLAB_ARRAY_OFF (SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab))
+#define SIFT_FSM_STAMP_OFF		(SIFT_PAGE_PAYLOAD - sizeof(uint64))
+#define SIFT_FSM_ROOT_V2_OFF	(SIFT_FSM_STAMP_OFF - sizeof(SiftFsmRootV2))
+#define SIFT_FSM_ROOT_SLABS_LEGACY	((SIFT_FSM_STAMP_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+
+StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_V2_OFF == 8120, "the v2 summary starts at byte 8120 of the allocator root payload");
 
 /*
  * A page of the chain of the slabs that the root has no room for (core/f2/fsm/chain.c): it is the first block of its first slab, claimed with it in one record, and leaves the chain with that
@@ -153,6 +169,7 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 
 /* The root page (block 1) of an index being created: no free extent, nothing queued, and the first metadata slab [slab_start, slab_start + SIFT_FSM_SLAB_FIRST) free but for its first block (the root of the partition directory) */
 extern void sift_fsm_build_root(Page page, BlockNumber slab_start);
+extern void sift_fsm_ensure_root_v2(Relation rel);
 
 /* The blocks of the slab after nslabs others: a power of two, so that a free extent of its class can serve as the slab */
 #define SIFT_FSM_SLAB_BLOCKS(nslabs) (SIFT_FSM_SLAB_FIRST << Min((nslabs) > 0 ? (nslabs) - 1 : 0, SIFT_FSM_SLAB_GROWTH))
@@ -185,6 +202,12 @@ extern void sift_fsm_meta_pool_drain(Relation rel);
 
 /* Queues the extents for reuse once safexid is past the horizon (an invalid safexid: at once); a one-block extent of a slab goes back to its bitmap at that time */
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
+
+/* The remaining ownership is updated before each committed batch gives up its buffers. */
+extern void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n);
+extern void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n);
+extern void sift_fsm_release_unpublished_blocks(Relation rel, const BlockNumber *blocks, int *n);
+extern void sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n);
 
 /* Error-safe quiet release for unwind paths: catches any secondary error, flushes it, and notes orphans so the caller's original error is never masked */
 extern void sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
@@ -243,11 +266,11 @@ typedef struct SiftFsmStats
 
 /* Walks every list and checks it (counts, magics, checksums, no block twice); ERROR when the allocator is damaged */
 extern SiftFsmStats sift_fsm_check(Relation rel);
-/* What holds the quarantine of released extents back, in O(1): its blocks, the oldest safexid on its head page, the horizons a reclaim compares it with and whether a VACUUM reads */
+/* What holds the quarantine of released extents back, in O(1): its blocks, the oldest valid safexid in the queue, the horizons a reclaim compares it with and whether a VACUUM reads */
 typedef struct SiftFsmQuarantinePeek
 {
 	uint64		blocks;
-	FullTransactionId min_safexid;	/* invalid: the queue is empty or its head page is reusable at once */
+	FullTransactionId min_safexid;	/* invalid: the queue has no valid safexid */
 	FullTransactionId horizon;
 	FullTransactionId standby_horizon;	/* invalid: no standby streams */
 	bool		vacuum_reading;

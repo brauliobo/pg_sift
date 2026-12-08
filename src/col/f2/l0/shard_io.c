@@ -630,6 +630,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		shm_load_sync(t, &h.io, shm, hf->rel, hf->part_id, anchor);
 		sift_l0_flush_seal(&f, flush_anchor, hf);
 		UnlockPage(hf->rel, lock, ExclusiveLock);
+		SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH);
 		/* check-memory: allow bounded to one micro-slab: the rows the directory held when it was sealed */
 		rb = sift_rowbuf_new(spec);
 		sift_l0_slab_read(hf->rel, hf->part_id, f.old_dir, rb, spec, NULL, NULL, NULL);

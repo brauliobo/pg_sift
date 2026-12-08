@@ -119,6 +119,7 @@ extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPart
 
 /* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
+extern bool sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry);
 extern bool sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head);
 extern void sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows);
 extern void sift_l0_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockNumber prev_blk,

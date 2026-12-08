@@ -67,7 +67,6 @@ sift_stage_note_uncommitted_layout(Relation rel)
 	SubTransactionId sub = GetCurrentSubTransactionId();
 	MemoryContext old;
 	UncommittedLayout *u;
-
 	sift_xact_touch();
 	if (!layout_cb_registered)
 	{
@@ -103,7 +102,6 @@ del_cmp(const void *a, const void *b)
 	const SiftStageDel *x = a,
 			   *y = b;
 	int			c = memcmp(x->key, y->key, SIFT_BOUND_BYTES);
-
 	return c != 0 ? c : (x->tid > y->tid) - (x->tid < y->tid);
 }
 
@@ -132,11 +130,9 @@ run_recs(const SiftStageDel *dels, const DelRun *r, int *nrecs, bool at_end)
 	SiftPendDelRec *recs = palloc((r->to - r->from + r->nupdates) * sizeof(SiftPendDelRec));
 	TransactionId top = at_end ? GetTopTransactionId() : InvalidTransactionId;
 	int			n = 0;
-
 	for (int i = r->from; i < r->to; i++)
 	{
 		const SiftStageDel *d = &dels[i];
-
 		recs[n++] = (SiftPendDelRec) {.tid = d->tid | (d->is_update ? SIFT_PD_TID_UPDATED : 0),.xmax = at_end && TransactionIdIsNormal(d->xmax) ? top : d->xmax,.cmax = d->cmax};
 		if (d->is_update)
 			recs[n++] = (SiftPendDelRec) {.tid = d->succ_tid | SIFT_PD_TID_SUCC,.xmax = InvalidTransactionId,.cmax = 0};
@@ -156,7 +152,6 @@ del_runs(const DelSet *ds, const SiftManifestRead *mr, int *nruns)
 	for (int i = 0, j; i < ds->n; i = j)
 	{
 		int			nupdates = ds->v[i].is_update;
-
 		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, ds->v[i].key, SIFT_BOUND_BYTES) <= 0)
 			m++;
 		for (j = i + 1; j < ds->n && (m + 1 >= mr->n || memcmp(ds->v[j].key, mr->entries[m + 1].key_lo, SIFT_BOUND_BYTES) < 0); j++)
@@ -237,9 +232,11 @@ write_deletes(Relation rel, const SiftTxnStage *st, bool at_end)
 			int			nrecs;
 			SiftPendDelRec *recs = run_recs(ds.v, &runs[i], &nrecs, at_end);
 
-			sift_del_route(rel, e->part_id, e->key_lo, recs, nrecs, &st->spec);
+			BlockNumber blocked_slab = sift_del_route(rel, e->part_id, e->key_lo, recs, nrecs, &st->spec);
+
 			sift_part_page_unlock(rel, e->part_id, ExclusiveLock);
 			pfree(recs);
+			sift_del_route_finish(rel, e->part_id, e->key_lo, &st->spec, blocked_slab);
 		}
 		if (i == nruns)
 			break;

@@ -236,7 +236,7 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 		sift_vacuum_delay_point();
 		if (e->l0_slab_blk != InvalidBlockNumber && sift_l0_href_flush_due(rel, e->l0_slab_blk, horizon))
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
-		if (e->pend_del_blk != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo)))
+		if (e->pend_del_blk != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
 		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
 		sift_f2_pace_pay();

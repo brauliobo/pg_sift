@@ -606,9 +606,9 @@ f2_maintenance_status(FunctionCallInfo fcinfo)
 	Oid			heapoid = index->rd_index->indrelid;
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	const PgStat_StatTabEntry *tab = pgstat_fetch_stat_tabentry(heapoid);
-	static const char *const reasons[] = {"sift.async_maintenance is off", "standby", "temporary table"};
+	static const char *const reasons[] = {"sift.async_maintenance is off", "standby", "temporary table", "sift.max_maint_workers is 0"};
 	const bool	blocked_by[lengthof(reasons)] = {!sift_async_maintenance, RecoveryInProgress(),
-												 index->rd_rel->relpersistence == RELPERSISTENCE_TEMP};
+												 index->rd_rel->relpersistence == RELPERSISTENCE_TEMP, sift_maint_workers_configured() == 0};
 	Datum		v[7] = {0};
 	Datum		blocked[lengthof(reasons)];
 	bool		nulls[7] = {false};
