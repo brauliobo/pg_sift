@@ -596,6 +596,10 @@ SELECT * FROM (VALUES
   $q$)
 ) AS cases(n, label, source, barrier, q);
 
+INSERT INTO barrier_cases
+SELECT 5, 'materialized float rollup', source, barrier, replace(q, 'mapped_items AS (', 'mapped_items AS MATERIALIZED (')
+FROM barrier_cases WHERE n = 1;
+
 SET LOCAL enable_hashagg = on;
 SELECT label, has_cte_scan(q, source) AS source_scan, has_cte_scan(q, barrier) AS barrier_scan,
        pg_temp.barrier_state(q, false) AS pg_state, pg_temp.barrier_state(q, true) AS sift_state

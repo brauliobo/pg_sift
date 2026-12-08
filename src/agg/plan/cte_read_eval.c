@@ -38,7 +38,7 @@ typedef struct ColRefs
 	Index		varno;
 	int			depth;
 	List	   *qstack;
-	bool		all;
+	bool		all, guaranteed;
 	struct HTAB *folded_cache;
 	Bitmapset  *cols;
 } ColRefs;
@@ -103,18 +103,18 @@ col_refs_walker(Node *n, ColRefs *c)
 	if (c->folded_cache != NULL && (n = (Node *) sift_cte_folded_query_cached(c->folded_cache, (Query *) n)) == NULL)
 		return false;
 	c->depth++; c->qstack = lcons(n, c->qstack);
-	r = query_tree_walker((Query *) n, c->folded_cache != NULL ? kept_col_refs_walker : col_refs_walker, c, QTW_IGNORE_JOINALIASES);
+	r = query_tree_walker((Query *) n, c->guaranteed ? kept_col_refs_walker : col_refs_walker, c, QTW_IGNORE_JOINALIASES);
 	c->qstack = list_delete_first(c->qstack); c->depth--;
 	return r;
 }
 
-/* the output columns of the subquery at rti that q reads in the parts of it the planner keeps (*all_out: the whole row) */
+/* Guaranteed reads exclude expressions the planner may replace after this proof. */
 Bitmapset *
 sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out,
-						struct HTAB *folded_cache)
+						struct HTAB *folded_cache, bool guaranteed)
 {
-	ColRefs		c = {.varno = rti,.qstack = list_make1(q),.folded_cache = folded_cache};
-	bool		(*walk)(Node *, ColRefs *) = folded_cache != NULL ? kept_col_refs_walker : col_refs_walker;
+	ColRefs		c = {.varno = rti,.qstack = list_make1(q),.folded_cache = folded_cache,.guaranteed = guaranteed};
+	bool		(*walk)(Node *, ColRefs *) = guaranteed ? kept_col_refs_walker : col_refs_walker;
 	Query		rest = *q;
 
 	foreach_node(TargetEntry, te, q->targetList)
@@ -130,7 +130,7 @@ sift_cte_child_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, b
 Bitmapset *
 sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out)
 {
-	return sift_cte_child_cols_read(q, rti, all, used, all_out, NULL);
+	return sift_cte_child_cols_read(q, rti, all, used, all_out, NULL, false);
 }
 
 bool

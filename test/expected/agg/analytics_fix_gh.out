@@ -694,7 +694,7 @@ BEGIN
     name := tag;
     parity_ok := (pg_rows = sf_rows);
     IF expect_inlined THEN
-        plan_ok := (cte_base = 0 AND cte_unpacked = 0 AND hoisted >= 2 AND sifts >= 1);
+        plan_ok := (cte_base = 0 AND cte_unpacked >= 1 AND hoisted >= 2 AND sifts >= 1);
     ELSE
         plan_ok := (cte_base >= 1);
     END IF;
@@ -708,64 +708,7 @@ BEGIN
     RETURN NEXT;
 END;
 $$;
-SELECT * FROM pg_temp.check_h2('H2_only_hoist_where_lateral_srf', $q$
-WITH base_facts AS (
-    SELECT f.id, f.entity_id, f.event_date, f.doc, f.notes
-    FROM t_h2_facts f
-    WHERE f.deleted_at IS NULL
-      AND f.event_date BETWEEN DATE '2024-01-01' AND DATE '2024-12-31'
-      AND f.entity_id IN (
-          SELECT r.entity_id FROM (
-              SELECT cur.entity_id, row_number() OVER (ORDER BY cur.cnt DESC, cur.entity_id) AS rn
-              FROM (
-                  SELECT f1.entity_id, count(f1.id) AS cnt,
-                         avg((f1.doc ->> 'overall')::float8) AS val
-                  FROM t_h2_facts f1
-                  WHERE f1.deleted_at IS NULL AND f1.event_date BETWEEN DATE '2024-01-01' AND DATE '2024-12-31'
-                  GROUP BY f1.entity_id
-              ) cur
-              LEFT JOIN (
-                  SELECT f2.entity_id, avg((f2.doc ->> 'overall')::float8) AS val
-                  FROM t_h2_facts f2
-                  WHERE f2.deleted_at IS NULL AND f2.event_date BETWEEN DATE '2023-01-01' AND DATE '2023-12-31'
-                  GROUP BY f2.entity_id
-              ) prev ON prev.entity_id = cur.entity_id
-              WHERE (100.0 * ((cur.val / nullif(prev.val, 0.0)) - 1.0)) IS NULL OR true
-          ) r WHERE r.rn <= 5
-      )
-),
-unpacked AS MATERIALIZED (
-    SELECT b.id, b.entity_id, op.cat, op.sub, op.pol, op.score
-    FROM base_facts b
-    INNER JOIN LATERAL (
-        SELECT cat, sub, pol, score
-        FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, sub text, pol text, score float8)
-        WHERE op.score IS NOT NULL
-    ) op ON true
-),
-rolled AS (
-    SELECT id, entity_id, cat, sub, avg(score) AS score, count(id) AS cnt
-    FROM unpacked
-    GROUP BY id, entity_id, cat, sub
-    UNION ALL
-    SELECT id, entity_id, cat, NULL::text AS sub, avg(score) AS score, count(id) AS cnt
-    FROM unpacked
-    GROUP BY id, entity_id, cat
-    UNION ALL
-    SELECT b.id, b.entity_id, NULL::text AS cat, NULL::text AS sub, max(op.score) AS score, count(b.id) AS cnt
-    FROM base_facts b
-    INNER JOIN LATERAL (
-        SELECT score
-        FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, sub text, pol text, score float8)
-        WHERE op.score IS NOT NULL
-    ) op ON true
-    GROUP BY b.id, b.entity_id
-)
-SELECT cat, sub, round(max(score)::numeric, 4) AS val, sum(cnt) AS total_cnt
-FROM rolled
-GROUP BY GROUPING SETS ((cat, sub, entity_id), (cat, sub))
-ORDER BY cat NULLS LAST, sub NULLS LAST
-$q$, true);
+\set ECHO none
               name               | parity_ok | plan_ok 
 ---------------------------------+-----------+---------
  H2_only_hoist_where_lateral_srf | t         | t

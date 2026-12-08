@@ -136,7 +136,7 @@ BEGIN
 			rows := array_append(rows, row_result);
 		END LOOP;
 		result := coalesce(array_to_string(rows, ','), 'empty');
-	EXCEPTION WHEN feature_not_supported OR datetime_field_overflow OR division_by_zero OR invalid_parameter_value THEN
+	EXCEPTION WHEN feature_not_supported OR datetime_field_overflow OR division_by_zero OR invalid_parameter_value OR invalid_text_representation THEN
 		result := SQLSTATE;
 	END;
 	IF arg IS NOT NULL THEN
@@ -258,6 +258,31 @@ CROSS JOIN LATERAL (SELECT format($q$
 	SELECT %s FROM mid %s
 $q$, 'spine_fold_' || am, grouping, output, reader) AS q) stmt
 ORDER BY am, n;
+
+SELECT am, label, pg_temp.spine_result(q, false, arg) IN ('22012', '22P02') AND
+       pg_temp.spine_result(q, false, arg) = pg_temp.spine_result(q, true, arg) AS same_error
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'correlated EXISTS', '1', 'WHERE EXISTS (SELECT 1 FROM (VALUES (1)) v(k) WHERE v.k = sub.ti)', NULL),
+	(2, 'parameter CASE false', 'CASE WHEN $1 THEN sub.sx ELSE sub.ti END', '', 'false')
+) cases(n, label, output, reader, arg)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH base_facts AS MATERIALIZED (SELECT grp, 1 / val AS x, event_date::text::int AS ti FROM %I),
+	sub AS (SELECT sum(x) AS sx, min(ti) AS ti FROM base_facts GROUP BY grp)
+	SELECT %s FROM sub %s
+$q$, 'spine_fold_' || am, output, reader) AS q) stmt
+ORDER BY am, n;
+
+SELECT pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES ($q$
+	WITH base AS MATERIALIZED (
+		SELECT grp, val FROM spine_fold_col WHERE event_date::text::int > 0
+	),
+	barrier AS MATERIALIZED (SELECT grp, val FROM base),
+	wrapped AS (SELECT grp AS k FROM barrier WHERE grp = 1)
+	SELECT 1 / count(*) FROM wrapped WHERE k = 2
+	UNION ALL SELECT count(*) FROM base WHERE false
+$q$)) stmt(q);
 
 CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;

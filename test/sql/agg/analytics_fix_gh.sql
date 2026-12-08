@@ -627,7 +627,7 @@ BEGIN
     name := tag;
     parity_ok := (pg_rows = sf_rows);
     IF expect_inlined THEN
-        plan_ok := (cte_base = 0 AND cte_unpacked = 0 AND hoisted >= 2 AND sifts >= 1);
+        plan_ok := (cte_base = 0 AND cte_unpacked >= 1 AND hoisted >= 2 AND sifts >= 1);
     ELSE
         plan_ok := (cte_base >= 1);
     END IF;
@@ -642,6 +642,7 @@ BEGIN
 END;
 $$;
 
+\set ECHO none
 SELECT * FROM pg_temp.check_h2('H2_only_hoist_where_lateral_srf', $q$
 WITH base_facts AS (
     SELECT f.id, f.entity_id, f.event_date, f.doc, f.notes
@@ -700,6 +701,8 @@ FROM rolled
 GROUP BY GROUPING SETS ((cat, sub, entity_id), (cat, sub))
 ORDER BY cat NULLS LAST, sub NULLS LAST
 $q$, true);
+
+\set ECHO all
 
 -- Fix H2 adversarial negative controls (base_facts has only_hoist_where = true)
 -- 1. Uncorrelated raising LATERAL subquery (must stay materialized)

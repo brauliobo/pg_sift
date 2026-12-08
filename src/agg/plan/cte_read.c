@@ -30,9 +30,12 @@
 #include "core/limits.h"
 #include "core/sift.h"
 
+typedef struct ReaderCols { const Bitmapset *cols; bool all; } ReaderCols;
+typedef struct ReaderOutputs { ReaderCols guaranteed, possible; } ReaderOutputs;
+
 typedef struct VisitedKey { const Query *q; uint64 stack_hash; uint32 flags; uint32 used_hash; } VisitedKey;
 typedef enum ReaderRaise { READER_QUIET, READER_RAISES_EXCUSED, READER_RAISES } ReaderRaise;
-typedef struct VisitedNode { List *stack; Bitmapset *used; ReaderRaise raises; bool done, uncovered, reads, bar, qbar, uncond_reaches; List *mat_deps; struct VisitedNode *next; } VisitedNode;
+typedef struct VisitedNode { List *stack; ReaderOutputs outputs; ReaderRaise raises; bool done, uncovered, reads, bar, qbar, uncond_reaches; List *mat_deps; struct VisitedNode *next; } VisitedNode;
 typedef struct VisitedBucket { VisitedKey key; VisitedNode *head; } VisitedBucket;
 
 typedef struct ReadWalk
@@ -62,7 +65,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
-	bool		evaluate_all, inline_dimension, union_body, check_join_order, full_join_order_needed;
+	bool		evaluate_all, inline_dimension, check_join_order, full_join_order_needed;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -110,7 +113,7 @@ query_own_raises(const Query *q, Index direct, bool rest_covered, bool skip_tlis
 	return sift_cte_postagg_raises(chk, skip_tlist, rest_only, !rw->where_raises && (rest_only || rest_covered));
 }
 
-static bool walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, ReadWalk *rw,
+static bool walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *rw,
 					   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out);
 
 static CommonTableExpr *
@@ -337,7 +340,7 @@ sublink_walker(Node *n, SublinkWalk *sw)
 					child_qbar = false,
 					child_uncond_reach = false;
 
-		sw->uncovered |= walk_level(castNode(Query, sl->subselect), sl->subLinkType != EXISTS_SUBLINK, NULL, false, false, sw->rw,
+		sw->uncovered |= walk_level(castNode(Query, sl->subselect), (ReaderOutputs) {{NULL, sl->subLinkType != EXISTS_SUBLINK}, {NULL, sl->subLinkType != EXISTS_SUBLINK}}, false, false, sw->rw,
 									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, NULL);
 		sw->raises = Max(sw->raises, child_raises);
 		sw->reads |= child_reads;
@@ -381,9 +384,10 @@ ptr_list_equal(const List *a, const List *b)
 }
 
 static VisitedNode *
-walk_visited(ReadWalk *rw, const Query *q, bool all, const Bitmapset *used, bool whole, bool uncond)
+walk_visited(ReadWalk *rw, const Query *q, ReaderOutputs outputs, bool whole, bool uncond)
 {
-	VisitedKey	key = {.q = q,.stack_hash = stack_hash_of(rw->stack),.flags = (all ? 1U : 0U) | (whole ? 2U : 0U) | (uncond ? 4U : 0U),.used_hash = bms_hash_of(used)};
+	VisitedKey	key = {.q = q,.stack_hash = stack_hash_of(rw->stack),.flags = (outputs.guaranteed.all ? 1U : 0U) | (whole ? 2U : 0U) | (uncond ? 4U : 0U) | (outputs.possible.all ? 8U : 0U),
+		.used_hash = hash_combine(bms_hash_of(outputs.guaranteed.cols), bms_hash_of(outputs.possible.cols))};
 	bool		found;
 	VisitedBucket *bucket = hash_search(rw->visited, &key, HASH_ENTER, &found);
 	VisitedNode *node;
@@ -391,18 +395,34 @@ walk_visited(ReadWalk *rw, const Query *q, bool all, const Bitmapset *used, bool
 	if (!found)
 		bucket->head = NULL;
 	for (node = bucket->head; node != NULL; node = node->next)
-		if (ptr_list_equal(node->stack, rw->stack) && bms_equal(node->used, used))
+		if (ptr_list_equal(node->stack, rw->stack) && bms_equal(node->outputs.guaranteed.cols, outputs.guaranteed.cols) &&
+			bms_equal(node->outputs.possible.cols, outputs.possible.cols))
 			return node;
 	node = palloc0(sizeof(VisitedNode));
 	node->stack = list_copy(rw->stack);
-	node->used = bms_copy(used);
+	node->outputs = (ReaderOutputs) {{bms_copy(outputs.guaranteed.cols), outputs.guaranteed.all},
+		{bms_copy(outputs.possible.cols), outputs.possible.all}};
 	node->next = bucket->head;
 	return bucket->head = node;
 }
 
+static ReaderOutputs
+child_outputs(Query *q, Index rti, ReaderOutputs parent, ReadWalk *rw)
+{
+	ReaderOutputs child;
+
+	child.possible.cols = sift_cte_child_cols_read(q, rti, parent.possible.all, parent.possible.cols,
+												 &child.possible.all, rw->folded_cache, false);
+	child.guaranteed = child.possible;
+	if (rw->raising != NULL)
+		child.guaranteed.cols = sift_cte_child_cols_read(q, rti, parent.guaranteed.all, parent.guaranteed.cols,
+													   &child.guaranteed.all, rw->folded_cache, true);
+	return child;
+}
+
 /* the level q, its expressions folded (sift_cte_folded_query): a reader or subquery the planner drops with a dead branch is not one; returns true if any reader at or below q left raising columns uncovered */
 static bool
-walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, ReadWalk *rw,
+walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *rw,
 		   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out)
 {
 	Index		rti = 0, direct = 0;
@@ -426,7 +446,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			   *all_read_rtis = NULL,
 			   *read_rtis = NULL,
 			   *raising_readers = NULL;
-	HTAB	   *read_cache = rw->raising != NULL ? rw->folded_cache : NULL;
+	const ReaderCols guaranteed = outputs.guaranteed, possible = outputs.possible;
 	VisitedNode *vnode;
 	SublinkWalk sw;
 
@@ -437,7 +457,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		*mat_deps_out = NIL;
 	if (rw->aborted)
 		return (*raises_out = READER_RAISES, *reads_out = true, *bar_out = false, *qbar_out = false, true);
-	vnode = walk_visited(rw, q, all, used, whole, uncond);
+	vnode = walk_visited(rw, q, outputs, whole, uncond);
 	if (vnode->done)
 	{
 		*uncond_reach_out = vnode->uncond_reaches;
@@ -490,8 +510,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
 		ReaderRaise child_raises = READER_QUIET;
-		bool		sall, child_reads = false, child_bar = false, child_qbar = false, child_uncond_reach = false;
-		const Bitmapset *sub;
+		bool		child_reads = false, child_bar = false, child_qbar = false, child_uncond_reach = false;
 		CommonTableExpr *mcte = NULL;
 		List	   *stack = rw->stack;
 		List	   *child_mat_deps = NIL;
@@ -502,8 +521,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
-			Bitmapset  *cols = rw->evaluate_all ? sift_cte_reader_covers_cols(f, rti, all, used, whole, rw->raising, rw->folded)
-												: sift_cte_reader_takes_cols(f, rti, all, used, rw->raising);
+			Bitmapset  *cols = rw->evaluate_all ? sift_cte_reader_covers_cols(f, rti, guaranteed.all, guaranteed.cols, whole, rw->raising, rw->folded)
+												: sift_cte_reader_takes_cols(f, rti, guaranteed.all, guaranteed.cols, rw->raising);
 			const bool	u = (rt_flags[rti] & RT_UNCOND) != 0;
 			const bool	w = (rt_flags[rti] & RT_WHOLE) != 0;
 			const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
@@ -524,7 +543,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			if (!bms_is_subset(rw->raising, cols))
 			{
 				bool		rall = false;
-				Bitmapset  *read = sift_cte_cols_read(f, rti, all, used, &rall);
+				Bitmapset  *read = sift_cte_child_cols_read(f, rti, possible.all, possible.cols, &rall, rw->folded_cache, false);
 
 				rw->all_covered = false;
 				uncovered = true;
@@ -548,7 +567,11 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
 		{
-			uncovered |= walk_level(rte->subquery, all || !sift_cte_union_all(q->setOperations), used, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
+			ReaderOutputs child = outputs;
+
+			if (!sift_cte_union_all(q->setOperations))
+				child.guaranteed.all = child.possible.all = true;
+			uncovered |= walk_level(rte->subquery, child, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
 									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
 			if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
 			{
@@ -566,8 +589,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
-			sub = sift_cte_child_cols_read(f, rti, all, used, &sall, read_cache);
-			uncovered |= walk_level(rte->subquery, sall, sub, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
+			uncovered |= walk_level(rte->subquery, child_outputs(f, rti, outputs, rw), (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
 									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
 			if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
 			{
@@ -589,9 +611,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			{
 				List	   *trimmed = list_copy_tail(stack, rte->ctelevelsup);
 
-				sub = sift_cte_child_cols_read(f, rti, all, used, &sall, read_cache);
+				const ReaderOutputs child = child_outputs(f, rti, outputs, rw);
 				rw->stack = trimmed;
-				uncovered |= walk_level(castNode(Query, mcte->ctequery), sall, sub, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
+				uncovered |= walk_level(castNode(Query, mcte->ctequery), child, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
 										&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
 				rw->stack = stack;
 				if (trimmed != stack)
@@ -638,7 +660,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		sub_excused |= child_raises == READER_RAISES_EXCUSED;
 		if (child_reads)
 		{
-			if (rw->union_body && child_raises != READER_QUIET)
+			if (child_raises != READER_QUIET)
 				raising_readers = bms_add_member(raising_readers, rti);
 			if (child_raises == READER_RAISES_EXCUSED)
 				excused_readers = bms_add_member(excused_readers, rti);
@@ -664,7 +686,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		{
 			const bool	cte_uncond = !cte->cterecursive && list_member_ptr(rw->uncond_ctes, cte);
 
-			uncovered |= walk_level(castNode(Query, cte->ctequery), true, NULL, true, cte_uncond, rw,
+			uncovered |= walk_level(castNode(Query, cte->ctequery), (ReaderOutputs) {{NULL, true}, {NULL, true}}, true, cte_uncond, rw,
 									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
 			if (child_raises == READER_RAISES && !child_reads)
 			{
@@ -853,7 +875,8 @@ free_visited_cache(HTAB *visited)
 		for (VisitedNode *n = b->head, *next; n != NULL; n = next)
 		{
 			next = n->next;
-			list_free(n->stack); bms_free(n->used); list_free(n->mat_deps); pfree(n);
+			list_free(n->stack); bms_free(unconstify(Bitmapset *, n->outputs.guaranteed.cols));
+			bms_free(unconstify(Bitmapset *, n->outputs.possible.cols)); list_free(n->mat_deps); pfree(n);
 		}
 	hash_destroy(visited);
 }
@@ -867,7 +890,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 	bool		any_reads = false, any_bar = false, any_qbar = false, any_uncond_reach = false, ok;
 
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	walk_level(top, true, NULL, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
+	walk_level(top, (ReaderOutputs) {{NULL, true}, {NULL, true}}, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
 	ok = !rw.aborted && !rw.other_raises && (!rw.full_join_order_needed || full_join_order_needed != NULL) &&
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
@@ -884,8 +907,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
 	{
 		foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
-			if (!rw.only_hoist_where || source->ctematerialized == CTEMaterializeDefault)
-				rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
+			rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
 		*mat_barriers_out = rw.mat_barriers;
 	}
 	else
@@ -914,7 +936,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
 	CteBodyRaises raises = {0};
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,
-		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.union_body = proof == SIFT_CTE_READERS_UNION,.all_covered = true,.all_uncond = true,.rest_whole = true};
+		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.all_covered = true,.all_uncond = true,.rest_whole = true};
 	bool		ok = sift_cte_check_body(top, owner, cte, ancestors, parents_top_first, safe_queries, force_where_raises, &raises);
 
 	list_free(ancestors);

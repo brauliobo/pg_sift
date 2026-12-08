@@ -654,6 +654,9 @@ SELECT * FROM (VALUES
     UNION ALL SELECT 0, count(*) FROM base
   $q$)
 ) AS cases(n, label, source, barrier, q);
+INSERT INTO barrier_cases
+SELECT 5, 'materialized float rollup', source, barrier, replace(q, 'mapped_items AS (', 'mapped_items AS MATERIALIZED (')
+FROM barrier_cases WHERE n = 1;
 SET LOCAL enable_hashagg = on;
 SELECT label, has_cte_scan(q, source) AS source_scan, has_cte_scan(q, barrier) AS barrier_scan,
        pg_temp.barrier_state(q, false) AS pg_state, pg_temp.barrier_state(q, true) AS sift_state
@@ -663,7 +666,8 @@ float rollup|f|t|22003|22003
 post-aggregate division|f|t|22P02|22P02
 ranking filter|f|t|22P02|22P02
 post-aggregate scalar subquery|f|t|22P02|22P02
-(4 rows)
+materialized float rollup|f|t|22003|22003
+(5 rows)
 SET LOCAL enable_hashagg = off;
 SELECT label, has_cte_scan(q, source) AS source_scan, has_cte_scan(q, barrier) AS barrier_scan,
        pg_temp.barrier_state(q, false) AS pg_state, pg_temp.barrier_state(q, true) AS sift_state
@@ -673,7 +677,8 @@ float rollup|f|t|22P02|22P02
 post-aggregate division|f|t|22P02|22P02
 ranking filter|f|t|22P02|22P02
 post-aggregate scalar subquery|f|t|22P02|22P02
-(4 rows)
+materialized float rollup|f|t|22P02|22P02
+(5 rows)
 ROLLBACK;
 RESET search_path;
 DROP SCHEMA t4b3 CASCADE;

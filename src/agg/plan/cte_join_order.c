@@ -3,6 +3,7 @@
 #include "access/transam.h"
 #include "catalog/catalog.h"
 #include "catalog/pg_am_d.h"
+#include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -57,6 +58,7 @@ typedef struct JoinOrder
 	const SiftJoinOrigins *origins;
 	int			n_joins;
 	List	   *inputs;
+	List	   *outer_joins;
 	Bitmapset  *root_subplans;
 	bool		allow_quiet_gather;
 } JoinOrder;
@@ -503,15 +505,17 @@ incremental_merge_drains(const Plan *p, JoinOrder *order, JoinInput *input)
 	{
 		const MergeJoin *mj = castNode(MergeJoin, p);
 		const Plan *right = mj->join.plan.righttree;
+		const Plan *blocking = right;
+		while (blocking != NULL && IsA(blocking, Material) && serial_plan(blocking) && quiet_plan(blocking))
+			blocking = blocking->lefttree;
 
 		return agg_node_quiet((Node *) mj->mergeclauses) &&
 			agg_node_quiet((Node *) mj->join.joinqual) &&
 			quiet_nonempty_spine(mj->join.plan.lefttree, order, input) &&
-			right != NULL && serial_plan(right) &&
-			((IsA(right, Sort) && quiet_sort(castNode(Sort, right))) ||
-			 (IsA(right, Agg) && castNode(Agg, right)->aggstrategy == AGG_PLAIN &&
-			  castNode(Agg, right)->groupingSets == NIL) ||
-			 (IsA(right, Material) && quiet_plan(right))) &&
+			blocking != NULL && serial_plan(blocking) &&
+			((IsA(blocking, Sort) && quiet_sort(castNode(Sort, blocking))) ||
+			 (IsA(blocking, Agg) && castNode(Agg, blocking)->aggstrategy == AGG_PLAIN &&
+			  castNode(Agg, blocking)->groupingSets == NIL)) &&
 			inspect_plan_walk(right, order, input, false);
 	}
 	return false;
@@ -628,12 +632,15 @@ inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_
 
 		const Plan *subplan = plan_id >= 1 && plan_id <= list_length(order->stmt->subplans) ?
 			list_nth(order->stmt->subplans, plan_id - 1) : NULL;
-		const bool	cte_raises = bms_is_member(origin->cte_id, order->origins->raising_ctes) &&
-			(subplan == NULL || !sift_agg_subplan_is_quiet(order->stmt, subplan));
+		bool		cte_raises;
 
 		if (input == NULL && bms_is_member(plan_id, order->root_subplans))
 			return true;
-		if (origin == NULL || origin->cte == NULL || subplan == NULL || (quiet_only && cte_raises))
+		if (origin == NULL || origin->cte == NULL || subplan == NULL)
+			return false;
+		cte_raises = bms_is_member(origin->cte_id, order->origins->raising_ctes) &&
+			!sift_agg_subplan_is_quiet(order->stmt, subplan);
+		if (quiet_only && cte_raises)
 			return false;
 		if (input != NULL)
 		{
@@ -744,6 +751,62 @@ root_side_uses_root_ctes(const Plan *p, const JoinOrder *order, bool allow_cte_r
 	return false;
 }
 
+static bool inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out);
+
+static bool
+inspect_outer_join(const Join *join, JoinOrder *order, bool *via_cte_out)
+{
+	const Plan *p = &join->plan;
+	const bool	is_hash = IsA(p, HashJoin), right_hash = p->righttree != NULL && IsA(p->righttree, Hash);
+	const Plan *left = p->lefttree, *right = right_hash ? p->righttree->lefttree : p->righttree;
+	const JoinType jt = join->jointype;
+	const bool	raises = !quiet_plan(p) || !agg_node_quiet((Node *) join->joinqual);
+	const int	n_joins = order->n_joins, n_inputs = list_length(order->inputs);
+	const int	n_outer = list_length(order->outer_joins);
+	Bitmapset  *root = bms_copy(order->root_subplans);
+
+	if (jt == JOIN_FULL)
+	{
+		bool		drains;
+
+		if (inspect_join(join, order, &drains))
+		{
+			bms_free(root);
+			return true;
+		}
+		order->n_joins = n_joins;
+		order->inputs = list_truncate(order->inputs, n_inputs);
+	}
+	if (root_outer_node_ok(p) && !contain_volatile_functions((Node *) join->joinqual) &&
+		!contain_subplans((Node *) join->joinqual))
+		for (int side = 0; side < 2; side++)
+		{
+			const Plan *sibling = side == 0 ? p->righttree : left;
+			bool		via_cte = false;
+
+			if ((side == 0 && jt != JOIN_LEFT && jt != JOIN_INNER && jt != JOIN_FULL) ||
+				(side == 1 && ((jt != JOIN_RIGHT && jt != JOIN_INNER && jt != JOIN_FULL) || (is_hash && !right_hash))))
+				continue;
+			if (inspect_root(side == 0 ? left : right, order, false, &via_cte) &&
+				(!raises || via_cte) && root_side_uses_root_ctes(sibling, order, via_cte))
+			{
+				if (raises || !root_side_uses_root_ctes(sibling, order, false))
+					order->outer_joins = lappend(order->outer_joins, list_make3_int(nodeTag(p), jt, side));
+				if (via_cte_out != NULL)
+					*via_cte_out = via_cte;
+				bms_free(root);
+				return true;
+			}
+			order->n_joins = n_joins;
+			order->inputs = list_truncate(order->inputs, n_inputs);
+			order->outer_joins = list_truncate(order->outer_joins, n_outer);
+			bms_free(order->root_subplans);
+			order->root_subplans = bms_copy(root);
+		}
+	bms_free(root);
+	return false;
+}
+
 static bool
 inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out)
 {
@@ -752,55 +815,8 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 		*via_cte_out = false;
 	if (p == NULL || !serial_plan(p))
 		return false;
-	if (full_join(p))
-	{
-		bool		drains;
-		const Plan *lchild = p->lefttree;
-		const Plan *rchild = (IsA(p, HashJoin) && IsA(p->righttree, Hash)) ? p->righttree->lefttree : p->righttree;
-		bool		via_cte = false;
-		const bool	has_join_raises = !quiet_plan(p) || !agg_node_quiet((Node *) ((const Join *) p)->joinqual);
-		const int	saved_joins = order->n_joins;
-		const int	saved_len = list_length(order->inputs);
-		Bitmapset  *saved_root = bms_copy(order->root_subplans);
-
-		if (!needs_sort && inspect_join((const Join *) p, order, &drains))
-		{
-			bms_free(saved_root);
-			return true;
-		}
-		order->n_joins = saved_joins;
-		order->inputs = list_truncate(order->inputs, saved_len);
-		bms_free(order->root_subplans);
-		order->root_subplans = bms_copy(saved_root);
-		if (!needs_sort && root_outer_node_ok(p) &&
-			!contain_volatile_functions((Node *) ((const Join *) p)->joinqual) &&
-			!contain_subplans((Node *) ((const Join *) p)->joinqual))
-		{
-			if (inspect_root(lchild, order, false, &via_cte) && (!has_join_raises || via_cte) &&
-				root_side_uses_root_ctes(p->righttree, order, via_cte))
-			{
-				bms_free(saved_root);
-				if (via_cte_out != NULL)
-					*via_cte_out = via_cte;
-				return true;
-			}
-			order->n_joins = saved_joins;
-			order->inputs = list_truncate(order->inputs, saved_len);
-			bms_free(order->root_subplans);
-			order->root_subplans = bms_copy(saved_root);
-			if ((!IsA(p, HashJoin) || IsA(p->righttree, Hash)) &&
-				inspect_root(rchild, order, false, &via_cte) && (!has_join_raises || via_cte) &&
-				root_side_uses_root_ctes(p->lefttree, order, via_cte))
-			{
-				bms_free(saved_root);
-				if (via_cte_out != NULL)
-					*via_cte_out = via_cte;
-				return true;
-			}
-		}
-		bms_free(saved_root);
-		return false;
-	}
+	if (IsA(p, HashJoin) || IsA(p, MergeJoin) || IsA(p, NestLoop))
+		return !needs_sort && inspect_outer_join((const Join *) p, order, via_cte_out);
 	if (IsA(p, CteScan))
 	{
 		const int	plan_id = castNode(CteScan, p)->ctePlanId;
@@ -817,36 +833,6 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 					*via_cte_out = true;
 				return true;
 			}
-		}
-		return false;
-	}
-	if ((IsA(p, HashJoin) || IsA(p, MergeJoin) || IsA(p, NestLoop)) && !needs_sort &&
-		((const Join *) p)->jointype != JOIN_FULL && root_outer_node_ok(p) &&
-		!contain_volatile_functions((Node *) ((const Join *) p)->joinqual) &&
-		!contain_subplans((Node *) ((const Join *) p)->joinqual))
-	{
-		const JoinType jt = ((const Join *) p)->jointype;
-		const bool	has_join_raises = !quiet_plan(p) || !agg_node_quiet((Node *) ((const Join *) p)->joinqual);
-		const Plan *lchild = p->lefttree;
-		const Plan *rchild = (IsA(p, HashJoin) && IsA(p->righttree, Hash)) ? p->righttree->lefttree : p->righttree;
-		bool		via_cte = false;
-
-		if ((jt == JOIN_LEFT || jt == JOIN_INNER) &&
-			inspect_root(lchild, order, false, &via_cte) && (!has_join_raises || via_cte) &&
-			root_side_uses_root_ctes(p->righttree, order, via_cte))
-		{
-			if (via_cte_out != NULL)
-				*via_cte_out = via_cte;
-			return true;
-		}
-		if ((jt == JOIN_RIGHT || jt == JOIN_INNER) &&
-			(!IsA(p, HashJoin) || IsA(p->righttree, Hash)) &&
-			inspect_root(rchild, order, false, &via_cte) && (!has_join_raises || via_cte) &&
-			root_side_uses_root_ctes(p->lefttree, order, via_cte))
-		{
-			if (via_cte_out != NULL)
-				*via_cte_out = via_cte;
-			return true;
 		}
 		return false;
 	}
@@ -928,7 +914,8 @@ sift_cte_same_join_order(const PlannedStmt *plain, const PlannedStmt *rewritten,
 	JoinOrder	b = {.stmt = rewritten,.origins = origins,.allow_quiet_gather = false};
 	ListCell   *ac, *bc;
 
-	if (origins == NULL || !inspect_order(&a) || !inspect_order(&b) || list_length(a.inputs) != list_length(b.inputs))
+	if (origins == NULL || !inspect_order(&a) || !inspect_order(&b) || list_length(a.inputs) != list_length(b.inputs) ||
+		!equal(a.outer_joins, b.outer_joins))
 		return false;
 	forboth(ac, a.inputs, bc, b.inputs)
 	{
@@ -969,8 +956,25 @@ sift_cte_swapped_join_order(const PlannedStmt *plain, const PlannedStmt *rewritt
 	JoinOrder	b = {.stmt = rewritten,.origins = origins,.allow_quiet_gather = false};
 
 	if (origins == NULL || !inspect_order(&a) || !inspect_order(&b) ||
-		list_length(a.inputs) != 2 || list_length(b.inputs) != 2)
+		list_length(a.inputs) != 2 || list_length(b.inputs) != 2 || !equal(a.outer_joins, b.outer_joins))
 		return false;
 	return join_inputs_match_pair(linitial(a.inputs), lsecond(a.inputs), lsecond(b.inputs), linitial(b.inputs)) &&
 		join_inputs_match_pair(lsecond(a.inputs), linitial(a.inputs), linitial(b.inputs), lsecond(b.inputs));
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_unmapped_cte_scan);
+Datum
+sift_test_unmapped_cte_scan(PG_FUNCTION_ARGS)
+{
+	SiftJoinOrigins origins = {0};
+	CteScan    *scan = makeNode(CteScan);
+	PlannedStmt *stmt = makeNode(PlannedStmt);
+	JoinOrder	order = {.stmt = stmt,.origins = &origins};
+
+	scan->scan.scanrelid = scan->ctePlanId = 1;
+	stmt->rtable = list_make1(makeNode(RangeTblEntry));
+	stmt->subplans = list_make1(makeNode(Result));
+	PG_RETURN_BOOL(!inspect_plan_walk(&scan->scan.plan, &order, NULL, true));
+}
+#endif

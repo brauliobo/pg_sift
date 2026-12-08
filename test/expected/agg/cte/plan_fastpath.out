@@ -98,3 +98,64 @@ RESET sift.enable_agg;
 RESET max_parallel_workers_per_gather;
 RESET jit;
 RESET client_min_messages;
+CREATE FUNCTION pg_temp.unmapped_cte_scan() RETURNS boolean
+AS '$libdir/pg_sift', 'sift_test_unmapped_cte_scan' LANGUAGE C;
+SELECT pg_temp.unmapped_cte_scan();
+unmapped_cte_scan
+t
+(1 row)
+CREATE FUNCTION pg_temp.cte_full_join_order(text) RETURNS boolean
+AS '$libdir/pg_sift', 'sift_test_cte_full_join_order' LANGUAGE C STRICT;
+CREATE TEMP TABLE full_join_input (id int, metrics jsonb);
+SELECT label, pg_temp.cte_full_join_order(format($q$
+  WITH base AS (SELECT id FROM full_join_input),
+       b1 AS (SELECT id FROM base UNION ALL SELECT %s FROM full_join_input),
+       b2 AS (SELECT id FROM base UNION ALL SELECT 1 / id FROM full_join_input)
+  SELECT * FROM b1 FULL JOIN b2 USING (id)
+$q$, side)) AS needs_order
+FROM (VALUES ('two raising readers', $expr$(metrics->>'k')::int$expr$), ('one raising reader', 'id')) v(label, side);
+label|needs_order
+two raising readers|t
+one raising reader|f
+(2 rows)
+CREATE TABLE full_join_facts (id int PRIMARY KEY, entity_id int NOT NULL, day date NOT NULL, doc jsonb, metrics jsonb);
+INSERT INTO full_join_facts
+SELECT i, 1 + i % 4, date '2025-07-01' + (i % 10),
+       '{"items":[{"cat":"a","score":10}]}', '{"k":5}'
+FROM generate_series(1, 512) i;
+SET client_min_messages = warning;
+CREATE INDEX full_join_facts_col ON full_join_facts USING sift_col (id, entity_id, day, doc, metrics)
+WITH (paths = 'doc.items[]{cat astext, score float8}, metrics.* float8');
+RESET client_min_messages;
+VACUUM (FREEZE, ANALYZE) full_join_facts;
+UPDATE full_join_facts SET doc = '{"items":{}}', metrics = '{"k":"bad"}' WHERE id = 1;
+DO $$
+DECLARE
+  enabled text;
+  matched bigint;
+BEGIN
+  FOREACH enabled IN ARRAY ARRAY['off', 'on'] LOOP
+    PERFORM set_config('sift.enable_agg', enabled, true);
+    BEGIN
+      EXECUTE $query$
+      WITH base AS (SELECT id, entity_id, day, doc, metrics FROM full_join_facts WHERE day >= date '2025-07-01'),
+           b1 AS (SELECT id, avg((metrics->>'k')::int) AS v FROM base GROUP BY id),
+           b2 AS (
+             SELECT f.id, avg(x.score) AS s FROM base f
+             CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') x(cat text, score float8)
+             GROUP BY f.id
+           ),
+           top_full AS MATERIALIZED (SELECT coalesce(b1.id, b2.id) AS id, b1.v, b2.s FROM b1 FULL JOIN b2 USING (id)),
+           extra AS MATERIALIZED (SELECT id, (metrics->>'k')::int AS ev FROM full_join_facts)
+      SELECT count(*) FROM top_full JOIN extra USING (id)
+      $query$ INTO matched;
+      RAISE EXCEPTION 'expected an error';
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'sift.enable_agg = %: %', enabled, SQLSTATE;
+    END;
+  END LOOP;
+END
+$$;
+NOTICE:  sift.enable_agg = off: 22023
+NOTICE:  sift.enable_agg = on: 22023
+DROP TABLE full_join_facts;
