@@ -142,78 +142,7 @@ sift_crc32c(const void *data, Size len)
 }
 
 /* Toggleable POSIX-thread pool mock with trapshim worker enforcement (no palloc/ereport on helpers) */
-int			max_parallel_maintenance_workers = 0;
-static bool g_par_pool_enabled = false;
-static bool g_par_pool_busy = false;
-static Size g_mock_maint_budget = (Size) (64 << 20);
-static atomic_uint_fast64_t g_par_pool_dispatches;
-
-typedef struct MockPoolArg
-{
-	SiftParJobFn fn;
-	void	   *ctx;
-	int			worker;
-} MockPoolArg;
-
-static pthread_t g_mock_tids[16];
-static MockPoolArg g_mock_args[16];
-static int	g_mock_nhelpers = 0;
-
-static void *
-mock_pool_worker(void *p)
-{
-	MockPoolArg *a = p;
-
-	sift_test_in_worker = true;
-	sift_colz_thread_init();
-	a->fn(a->worker, a->ctx);
-	sift_colz_thread_fini();
-	return NULL;
-}
-
-bool
-sift_par_pool_usable(void)
-{
-	return g_par_pool_enabled;
-}
-
-bool
-sift_par_pool_busy(void)
-{
-	return g_par_pool_busy;
-}
-
-void
-sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx)
-{
-	int			helpers = Min(nthreads - 1, 16);
-
-	(void) stop;
-	SIFT_CHECK(g_par_pool_enabled && !g_par_pool_busy && nthreads >= 2);
-	g_par_pool_busy = true;
-	g_mock_nhelpers = helpers;
-	atomic_fetch_add_explicit(&g_par_pool_dispatches, 1, memory_order_relaxed);
-	for (int i = 0; i < helpers; i++)
-	{
-		g_mock_args[i] = (MockPoolArg) {.fn = fn, .ctx = ctx, .worker = i + 1};
-		SIFT_CHECK(pthread_create(&g_mock_tids[i], NULL, mock_pool_worker, &g_mock_args[i]) == 0);
-	}
-}
-
-void
-sift_par_pool_wait(void)
-{
-	for (int i = 0; i < g_mock_nhelpers; i++)
-		SIFT_CHECK(pthread_join(g_mock_tids[i], NULL) == 0);
-	g_mock_nhelpers = 0;
-	g_par_pool_busy = false;
-}
-
-void
-sift_par_pool_drain(void)
-{
-	sift_par_pool_wait();
-}
+#include "pack/pool.h"
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
@@ -983,6 +912,7 @@ check_hdr_bit_flips_refused(void)
 int
 main(void)
 {
+	check_maintenance_stays_serial();
 	check_chunk_planes_and_pack();
 	check_hdr_bit_flips_refused();
 	check_buffile_past_1gb();
