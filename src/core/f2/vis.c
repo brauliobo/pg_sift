@@ -45,6 +45,7 @@ void
 sift_vis_f2_desc(SiftVisF2Guard *g, const SiftPartDesc *d)
 {
 	SiftPartitionEntry e;
+	SiftPartTailView tv;
 
 	if (d == NULL)
 	{
@@ -54,7 +55,13 @@ sift_vis_f2_desc(SiftVisF2Guard *g, const SiftPartDesc *d)
 	}
 	sift_manifest_find_key(g->index, d->key_lo, &e);
 	sift_vis_f2_part(g, &e, d);
-	g->remapped = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	if (!sift_part_tail_read_chain(g->index, &e, g->scan_ver, d->part_gen, &tv))
+	{
+		g->moved = true;
+		g->remapped = true;
+	}
+	else
+		g->remapped = tv.has_col_delta;
 }
 
 /* The part is still in the manifest with the deletion vector the scan read */

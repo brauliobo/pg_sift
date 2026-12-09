@@ -1,0 +1,630 @@
+/*
+ * core/f2/manifest/tail.c - PartTail page I/O, paired snapshot hydration, and in-place updates.
+ */
+#include "core/host.h"
+
+#include "access/xact.h"
+#include "access/xlog.h"
+#include "storage/bufmgr.h"
+#include "utils/memutils.h"
+
+#include "col/f2/cache.h"
+#include "core/f2/manifest/int.h"
+#include "core/f2/manifest/tail.h"
+#include "core/page_io.h"
+#include "core/part_lock.h"
+#include "core/shm/dsmreg.h"
+#include "core/shm/manifest.h"
+#include "core/waits.h"
+#include "table/f2/col_delta/dir.h"
+
+#define PT(p)	((const SiftPartTailPageData *) SiftPageGetData(p))
+
+static SiftPartTailView
+tail_view_none(bool tail_backed)
+{
+	return (SiftPartTailView) {
+		.tail_blk = InvalidBlockNumber,
+		.l0_head = InvalidBlockNumber,
+		.pd_head = InvalidBlockNumber,
+		.col_delta = sift_col_delta_anchor_none(),
+		.tail_backed = tail_backed,
+	};
+}
+
+const char *
+sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint32 part_id, uint64 snap_manifest_ver)
+{
+	const SiftPartTailPageData *pt;
+
+	sift_page_expect_snap(rel, (Page) page, blk, SIFT_PT_PART_TAIL, 0, part_id, snap_manifest_ver);
+	if (!sift_page_sum_ok((Page) page))
+	{
+		if (sift_standby_recycled(rel, blk, PageGetLSN((Page) page), snap_manifest_ver))
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": a partition tail page was recycled during the scan, retry", RelationGetRelationName(rel)),
+							errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
+		return "a partition tail page does not match its checksum";
+	}
+	if (SiftPageGetUsed(page) != sizeof(SiftPartTailPageData))
+		return "a partition tail page has an unexpected payload length";
+	pt = PT(page);
+	if (pt->magic != SIFT_PART_TAIL_MAGIC || pt->version != SIFT_PART_TAIL_VER ||
+		(pt->flags & ~SIFT_PART_TAIL_FLAGS_KNOWN) != 0 || pt->reserved != 0 || pt->tail_seq == 0)
+		return "a partition tail page has a header this format does not have";
+	if (!sift_col_delta_anchor_sane(&pt->col_delta))
+		return "a partition tail page has an invalid column delta anchor";
+	if (pt->l0_head == InvalidBlockNumber && (pt->l0_pages != 0 || pt->l0_rows != 0))
+		return "a partition tail page counts L0 pages or rows without an L0 slab";
+	if (pt->pd_head == InvalidBlockNumber && (pt->pd_pages != 0 || pt->pd_recs != 0))
+		return "a partition tail page counts pending delete pages or records without a chain";
+	return NULL;
+}
+
+void
+sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPartTailView *out)
+{
+	const SiftPartTailPageData *pt = PT(page);
+
+	*out = (SiftPartTailView) {
+		.tail_blk = blk,
+		.tail_gen = SiftPageGetOpaque((Page) page)->gen,
+		.tail_seq = pt->tail_seq,
+		.l0_head = pt->l0_head,
+		.l0_pages = pt->l0_pages,
+		.l0_rows = pt->l0_rows,
+		.pd_head = pt->pd_head,
+		.pd_pages = pt->pd_pages,
+		.pd_recs = pt->pd_recs,
+		.col_delta = pt->col_delta,
+		.tail_backed = true,
+		.has_col_delta = sift_col_delta_anchor_has_chain(&pt->col_delta),
+	};
+}
+
+static void
+read_tail_page(Relation rel, BlockNumber blk, uint32 part_id, uint64 snap_manifest_ver, SiftPartTailView *out)
+{
+	PGAlignedBlock pg;
+	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+	const char *why;
+
+	memcpy(pg.data, BufferGetPage(buf), BLCKSZ);
+	UnlockReleaseBuffer(buf);
+	why = sift_part_tail_page_check(rel, pg.data, blk, part_id, snap_manifest_ver);
+	if (why != NULL)
+		SIFT_CORRUPT(rel, "Block %u: %s (partition %u).", blk, why, part_id);
+	sift_part_tail_decode_page(pg.data, blk, out);
+}
+
+static void
+read_legacy_tail(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	*out = tail_view_none(false);
+	out->l0_head = entry->l0_slab_blk;
+	out->pd_head = entry->pend_del_blk;
+	out->has_col_delta = (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	if (out->has_col_delta)
+		out->col_delta = sift_manifest_read_col_delta(rel, entry);
+}
+
+static bool
+lookup_current_entry(const SiftStructRead *read, const uint8 *key_lo, uint64 *ver_out, SiftPartitionEntry *out)
+{
+	SiftPartitionEntry *inl;
+	int			ninl;
+	SiftColMetaPageData meta = sift_mf_read_meta(read, &inl, &ninl);
+
+	if (ver_out != NULL)
+		*ver_out = meta.manifest_version;
+	if (inl != NULL)
+	{
+		*out = inl[key_lo == NULL ? 0 : sift_mf_leaf_search(inl, ninl, key_lo)];
+		pfree(inl);
+	}
+	else
+		sift_mf_find_key_at(read->rel, &meta, key_lo, out);
+	return true;
+}
+
+static uint64
+current_manifest_ver(const SiftStructRead *read)
+{
+	SiftShmIndexMeta shm;
+
+	if (!RecoveryInProgress() && sift_shm_manifest_peek(&read->rel->rd_locator, &shm))
+		return shm.manifest_version;
+	return sift_mf_read_meta(read, NULL, NULL).manifest_version;
+}
+
+static bool
+entry_has_part_gen(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen)
+{
+	int			np = 0;
+	SiftPartDesc *parts;
+	bool		found = false;
+
+	if (entry->manifest_blk == InvalidBlockNumber || entry->nparts == 0)
+		return false;
+	parts = sift_manifest_read_parts(rel, entry, &np);
+	for (int i = 0; i < np; i++)
+		if (parts[i].part_gen == part_gen)
+		{
+			found = true;
+			break;
+		}
+	pfree(parts);
+	return found;
+}
+
+bool
+sift_part_tail_read_ver(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftPartTailView *out)
+{
+	return sift_part_tail_read_chain(rel, entry, snap_manifest_ver, UINT64_MAX, out);
+}
+
+bool
+sift_part_tail_read_chain(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out)
+{
+	BlockNumber tblk;
+	SiftStructRead read;
+	bool volatile ok = true;
+
+	if (!sift_partentry_is_tail_backed(entry))
+	{
+		read_legacy_tail(rel, entry, out);
+		return true;
+	}
+	tblk = sift_partentry_disk_tail_blk(entry);
+	if (sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
+		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+	{
+		if (tblk == InvalidBlockNumber)
+			*out = tail_view_none(true);
+		else
+			read_tail_page(rel, tblk, (uint32) entry->part_id, snap_manifest_ver, out);
+		return true;
+	}
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftPartitionEntry now = *entry;
+		bool		check_entry = (snap_manifest_ver == 0) || (current_manifest_ver(&read) != snap_manifest_ver);
+
+		if (check_entry)
+		{
+			bool		moved;
+
+			lookup_current_entry(&read, entry->key_lo, NULL, &now);
+			moved = now.part_id != entry->part_id ||
+				now.manifest_gen != entry->manifest_gen ||
+				sift_partentry_disk_tail_blk(&now) != tblk;
+			if (moved && (snap_manifest_ver != 0 || RecoveryInProgress() || part_gen == UINT64_MAX ||
+						  part_gen == 0 || now.part_id != entry->part_id ||
+						  (now.manifest_gen != entry->manifest_gen && !entry_has_part_gen(rel, &now, part_gen))))
+				ok = false;
+		}
+		if (ok)
+		{
+			BlockNumber now_tblk = sift_partentry_disk_tail_blk(&now);
+
+			if (!sift_partentry_is_tail_backed(&now))
+				read_legacy_tail(rel, &now, out);
+			else if (now_tblk == InvalidBlockNumber)
+				*out = tail_view_none(true);
+			else
+				read_tail_page(rel, now_tblk, (uint32) now.part_id, snap_manifest_ver, out);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return ok;
+}
+
+void
+sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	BlockNumber tblk;
+	SiftStructRead read;
+
+	if (!sift_partentry_is_tail_backed(entry))
+	{
+		read_legacy_tail(rel, entry, out);
+		return;
+	}
+	tblk = sift_partentry_disk_tail_blk(entry);
+	if (sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
+		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+	{
+		if (tblk == InvalidBlockNumber)
+			*out = tail_view_none(true);
+		else
+			read_tail_page(rel, tblk, (uint32) entry->part_id, 0, out);
+		return;
+	}
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftPartitionEntry now;
+		uint64		ver;
+
+		lookup_current_entry(&read, entry->key_lo, &ver, &now);
+		if (now.part_id != entry->part_id)
+		{
+			if (tblk != InvalidBlockNumber && (!RecoveryInProgress() || sift_standby_recycled(rel, tblk, 0, 0)))
+				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+								errmsg("sift index \"%s\": partition %llu changed during the scan, retry",
+									   RelationGetRelationName(rel), (unsigned long long) entry->part_id)));
+			*out = tail_view_none(true);
+		}
+		else if (!sift_partentry_is_tail_backed(&now))
+			read_legacy_tail(rel, &now, out);
+		else if (sift_partentry_disk_tail_blk(&now) == InvalidBlockNumber)
+			*out = tail_view_none(true);
+		else
+			read_tail_page(rel, sift_partentry_disk_tail_blk(&now), (uint32) now.part_id, ver, out);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+}
+
+static bool
+plan_needs_hydration(const SiftPlanSnapshot *plan, bool load_cddir, SiftPlanPartMatch match, void *arg)
+{
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPartitionEntry *e = &plan->partitions[i];
+
+		if (match != NULL && !match(e, arg))
+			continue;
+		if (sift_partentry_disk_tail_blk(e) != InvalidBlockNumber)
+			return true;
+		if (load_cddir && !sift_partentry_is_tail_backed(e) && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			return true;
+	}
+	return false;
+}
+
+static bool
+snapshot_entries_match(const SiftStructRead *read, const SiftPlanSnapshot *plan)
+{
+	SiftPartitionEntry *inl;
+	int			ninl;
+	SiftColMetaPageData meta = sift_mf_read_meta(read, &inl, &ninl);
+	SiftManifestRead cur = {0};
+	int			cap = 16;
+	bool		match = true;
+
+	if (meta.manifest_version == plan->manifest_version)
+	{
+		if (inl != NULL)
+			pfree(inl);
+		return true;
+	}
+	if (inl != NULL)
+	{
+		cur.entries = inl;
+		cur.n = ninl;
+	}
+	else
+	{
+		cur.entries = palloc_extended(cap * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE);
+		sift_mf_collect_range(read->rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &cur, cap, false);
+	}
+	if (cur.n != plan->npartitions)
+		match = false;
+	for (int i = 0; match && i < cur.n; i++)
+	{
+		const SiftPartitionEntry *a = &plan->partitions[i];
+		const SiftPartitionEntry *b = &cur.entries[i];
+
+		if (a->part_id != b->part_id || a->manifest_gen != b->manifest_gen ||
+			sift_partentry_disk_tail_blk(a) != sift_partentry_disk_tail_blk(b) ||
+			sift_partentry_is_tail_backed(a) != sift_partentry_is_tail_backed(b))
+			match = false;
+	}
+	pfree(cur.entries);
+	return match;
+}
+
+static void
+load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailView *v, MemoryContext mcxt)
+{
+	SiftColDeltaDiskReader d = {.rel = rel,.part_id = part_id,.snap_manifest_ver = snap_ver};
+	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+	BlockNumber *dir_blks = NULL;
+	SiftColDeltaDirEntry *entries = NULL;
+	int			ndir = 0;
+	const char *why;
+	MemoryContext old;
+
+	if (!v->has_col_delta || (v->col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0)
+		return;
+	old = MemoryContextSwitchTo(mcxt);
+	why = sift_cddir_chain_entries(&v->col_delta, &reader, &entries, &dir_blks, &ndir);
+	MemoryContextSwitchTo(old);
+	if (dir_blks != NULL)
+		pfree(dir_blks);
+	if (why != NULL)
+	{
+		if (sift_standby_recycled(rel, v->col_delta.delta_head_blkno, sift_col_delta_anchor_stamp(&v->col_delta), snap_ver))
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": a column delta directory page was recycled during the scan, retry", RelationGetRelationName(rel))));
+		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
+	}
+	v->cd_entries = entries;
+	v->ncd_entries = v->col_delta.npages;
+}
+
+static bool
+read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, bool load_cddir,
+				SiftPlanPartMatch match, void *arg, SiftPartTailView *tails)
+{
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPartitionEntry *e = &plan->partitions[i];
+		SiftPartTailView scratch;
+		SiftPartTailView *tv = tails != NULL ? &tails[i] : &scratch;
+
+		if ((match != NULL && !match(e, arg)) ||
+			(sift_partentry_is_tail_backed(e) && sift_partentry_disk_tail_blk(e) == InvalidBlockNumber))
+			*tv = tail_view_none(sift_partentry_is_tail_backed(e));
+		else if (!sift_partentry_is_tail_backed(e))
+		{
+			if (tails == NULL)
+				tv->l0_head = e->l0_slab_blk;
+			else
+				read_legacy_tail(rel, e, tv);
+		}
+		else
+			read_tail_page(rel, sift_partentry_disk_tail_blk(e), (uint32) e->part_id, plan->manifest_version, tv);
+		if (tails == NULL)
+		{
+			if (BlockNumberIsValid(tv->l0_head))
+				return true;
+		}
+		else if (load_cddir)
+			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
+	}
+	return false;
+}
+
+static bool
+plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir,
+		   SiftPlanPartMatch match, void *arg, SiftPartTailView **out)
+{
+	for (int tries = 0;; tries++)
+	{
+		const SiftPlanSnapshot *plan = *plan_p;
+		SiftPartTailView *tails = out != NULL ? MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails)) : NULL;
+		SiftStructRead read;
+		bool volatile stale = false;
+		bool volatile has_l0 = false;
+
+		if (!plan_needs_hydration(plan, load_cddir, match, arg))
+			has_l0 = read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+		else
+		{
+			sift_struct_read_begin(rel, &read);
+			PG_TRY();
+			{
+				stale = current_manifest_ver(&read) != plan->manifest_version && !snapshot_entries_match(&read, plan);
+				if (!stale)
+					has_l0 = read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+			}
+			PG_FINALLY();
+			{
+				sift_struct_read_end(&read);
+			}
+			PG_END_TRY();
+		}
+		if (!stale)
+		{
+			if (out != NULL)
+				*out = tails;
+			return has_l0;
+		}
+		if (tails != NULL)
+			pfree(tails);
+		CHECK_FOR_INTERRUPTS();
+		if (tries + 1 >= SIFT_MF_RETRY_MAX)
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": paired tail snapshot retry limit exceeded", RelationGetRelationName(rel))));
+		if (tries >= 8)
+			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+		*plan_p = sift_plan_cache_get(rel, mcxt);
+	}
+}
+
+SiftPartTailView *
+sift_plan_hydrate_tails_matching(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
+{
+	SiftPartTailView *tails;
+
+	(void) plan_tails(rel, plan_p, mcxt, load_cddir, match, arg, &tails);
+	return tails;
+}
+
+SiftPartTailView *
+sift_plan_hydrate_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir)
+{
+	return sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, load_cddir, NULL, NULL);
+}
+
+bool
+sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
+{
+	const SiftPartTailView *tails = (*plan_p)->tails;
+
+	if (tails == NULL)
+		return plan_tails(rel, plan_p, mcxt, false, NULL, NULL, NULL);
+	for (int i = 0; i < (*plan_p)->npartitions; i++)
+		if (BlockNumberIsValid(tails[i].l0_head))
+			return true;
+	return false;
+}
+
+const SiftPlanSnapshot *
+sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
+{
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, mcxt);
+	SiftPartTailView *tails = sift_plan_hydrate_tails_matching(rel, &plan, mcxt, load_cddir, match, arg);
+	SiftPlanSnapshot *copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
+
+	*copy = *plan;
+	copy->tails = tails;
+	return copy;
+}
+
+const SiftPlanSnapshot *
+sift_plan_hydrated_get(Relation rel, MemoryContext mcxt)
+{
+	return sift_plan_hydrated_get_matching(rel, mcxt, true, NULL, NULL);
+}
+
+void
+sift_plan_ensure_hydrated(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
+{
+	SiftPartTailView *tails;
+	SiftPlanSnapshot *copy;
+
+	if ((*plan_p)->tails != NULL)
+		return;
+	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt, true);
+	copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
+	*copy = **plan_p;
+	copy->tails = tails;
+	*plan_p = copy;
+}
+
+static void
+update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
+				bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
+				bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs,
+				bool set_cd, const SiftColDeltaAnchor *cd)
+{
+	Buffer		buf = sift_blk_read(rel, tail_blk, BUFFER_LOCK_EXCLUSIVE);
+	Page		page = BufferGetPage(buf);
+	const char *why = sift_part_tail_page_check(rel, (const char *) page, tail_blk, (uint32) part_id, 0);
+	const SiftPartTailPageData *cur;
+	SiftXlPartTailSet rec;
+
+	if (why != NULL)
+	{
+		UnlockReleaseBuffer(buf);
+		SIFT_CORRUPT(rel, "Block %u: %s (partition %llu).", tail_blk, why, (unsigned long long) part_id);
+	}
+	cur = PT(page);
+	rec = (SiftXlPartTailSet) {
+		.gen = SiftPageGetOpaque(page)->gen,
+		.tail_seq = cur->tail_seq + 1,
+		.part_id = (uint32) part_id,
+		.is_new = 0,
+		.l0_head = set_l0 ? l0_head : cur->l0_head,
+		.l0_pages = set_l0 ? l0_pages : cur->l0_pages,
+		.l0_rows = set_l0 ? l0_rows : cur->l0_rows,
+		.pd_head = set_pd ? pd_head : cur->pd_head,
+		.pd_pages = set_pd ? pd_pages : cur->pd_pages,
+		.pd_recs = set_pd ? pd_recs : cur->pd_recs,
+		.col_delta = set_cd ? *cd : cur->col_delta,
+	};
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
+	{
+		UnlockReleaseBuffer(buf);
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL),
+						errmsg("sift test: the commit fails after its hold (manifest_held)")));	/* check-errors: allow */
+	}
+#endif
+	{
+		pg_atomic_uint64 *cnt = sift_part_append_counter(&rel->rd_locator, (uint32) part_id);
+
+		sift_part_tail_write_xlog(rel, buf, &rec);
+		(void) pg_atomic_fetch_add_u64(cnt, 1);
+	}
+}
+
+void
+sift_part_tail_update_l0(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows)
+{
+	update_in_place(rel, part_id, tail_blk, true, l0_head, l0_pages, l0_rows, false, InvalidBlockNumber, 0, 0, false, NULL);
+}
+
+void
+sift_part_tail_update_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
+{
+	update_in_place(rel, part_id, tail_blk, false, InvalidBlockNumber, 0, 0, true, pd_head, pd_pages, pd_recs, false, NULL);
+}
+
+void
+sift_part_tail_update_l0_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
+							bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
+{
+	update_in_place(rel, part_id, tail_blk, set_l0, l0_head, l0_pages, l0_rows, set_pd, pd_head, pd_pages, pd_recs, false, NULL);
+}
+
+void
+sift_part_tail_update_col_delta(Relation rel, uint64 part_id, BlockNumber tail_blk, const SiftColDeltaAnchor *a)
+{
+	update_in_place(rel, part_id, tail_blk, false, InvalidBlockNumber, 0, 0, false, InvalidBlockNumber, 0, 0, true, a);
+}
+
+void
+sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftManifestEdit *edit)
+{
+	if (sift_partentry_is_tail_backed(entry) && tv->tail_blk != InvalidBlockNumber &&
+		edit->ndrop == 0 && edit->nadd == 0 && edit->nupdate == 0 && !edit->relist &&
+		edit->nrelease == 0 && edit->nstruct_release == 0 && edit->update_scopes == NULL &&
+		!edit->relist_scopes && edit->nset_tier == 0 && edit->ndrop_tier == 0)
+	{
+		BlockNumber l0 = edit->set_l0_slab ? edit->new_l0_slab_blk : tv->l0_head;
+		BlockNumber pd = edit->set_pend_del ? edit->new_pend_del_blk : tv->pd_head;
+		SiftColDeltaAnchor cd = edit->set_col_delta ? edit->new_col_delta : tv->col_delta;
+		bool		need_cd_compat = edit->set_col_delta && (cd.flags & SIFT_CDLA_INDEXED_DIR) != 0 &&
+			(sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_COL_DELTA_DIR) == 0;
+		bool		cd_flag_diff = ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0) != sift_col_delta_anchor_has_chain(&cd);
+
+		if (!need_cd_compat && !cd_flag_diff && (l0 != InvalidBlockNumber || pd != InvalidBlockNumber || sift_col_delta_anchor_has_chain(&cd)))
+		{
+			update_in_place(rel, entry->part_id, tv->tail_blk,
+							edit->set_l0_slab, edit->new_l0_slab_blk, edit->new_l0_pages, edit->new_l0_rows,
+							edit->set_pend_del, edit->new_pend_del_blk, edit->new_pend_del_pages, edit->new_pend_del_recs,
+							edit->set_col_delta, edit->set_col_delta ? &edit->new_col_delta : NULL);
+			if (edit->committed != NULL)
+				*edit->committed = true;
+#ifdef SIFT_TESTING
+			sift_shm_manifest_test_tail_fault(&rel->rd_locator);
+#endif
+			return;
+		}
+	}
+	(void) sift_manifest_commit(rel, edit);
+}
+
+void
+sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
+								bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
+{
+	const SiftPartTailPageData *cur = PT(tail_page);
+	SiftXlPartTailSet rec = {
+		.gen = SiftPageGetOpaque(tail_page)->gen,
+		.tail_seq = cur->tail_seq + 1,
+		.part_id = part_id,
+		.is_new = 0,
+		.l0_head = set_l0 ? l0_head : cur->l0_head,
+		.l0_pages = set_l0 ? l0_pages : cur->l0_pages,
+		.l0_rows = set_l0 ? l0_rows : cur->l0_rows,
+		.pd_head = set_pd ? pd_head : cur->pd_head,
+		.pd_pages = set_pd ? pd_pages : cur->pd_pages,
+		.pd_recs = set_pd ? pd_recs : cur->pd_recs,
+		.col_delta = cur->col_delta,
+	};
+
+	sift_part_tail_apply(tail_page, &rec);
+}

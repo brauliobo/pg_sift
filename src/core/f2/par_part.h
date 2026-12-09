@@ -14,17 +14,68 @@ typedef struct SiftParPartRef
 	SiftParPartHdr hdr;
 	SiftPartDesc desc;
 	uint64		part_id;
+	uint64		manifest_gen;	/* where the chain's anchor is read: the partition's list (core/f2/manifest/manifest.h) */
+	uint64		manifest_ver;	/* the version of the manifest the leader read the parts at: a participant's visibility fence starts from it */
+	SiftColDeltaAnchor col_delta;	/* hydrated column delta anchor (or anchor_none) */
 	BlockNumber l0_slab_blk;
 	BlockNumber pend_del_blk;
 	uint32		g_base;			/* the first granule of the unit, in its part */
 	uint32		entry_flags;	/* SIFT_PARTENTRY_* of its partition: a participant reads the column delta chain the partition has, as the serial scan does */
-	uint64		manifest_gen;	/* where the chain's anchor is read: the partition's list (core/f2/manifest/manifest.h) */
-	uint64		manifest_ver;	/* the version of the manifest the leader read the parts at: a participant's visibility fence starts from it */
 	BlockNumber manifest_blk;
-	uint32		pad2[5];
+	BlockNumber l0_head;		/* hydrated L0 slab head (legacy == l0_slab_blk; tail-backed == tv.l0_head) */
+	BlockNumber pd_head;		/* hydrated pending-delete head (legacy == pend_del_blk; tail-backed == tv.pd_head) */
+	uint8		key_lo[SIFT_BOUND_BYTES];
+	uint32		pad2;
 } SiftParPartRef;
 
 StaticAssertDecl(offsetof(SiftParPartRef, hdr) == 0, "the scheduler reads the header at the start of a ref");
-StaticAssertDecl(sizeof(SiftParPartRef) == 384, "a scan unit is six cache lines");
+StaticAssertDecl(sizeof(SiftParPartRef) == 448, "a scan unit is seven cache lines");
+
+static inline void
+sift_par_part_ref_set_entry(SiftParPartRef *ref, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 manifest_ver)
+{
+	ref->part_id = e->part_id;
+	memcpy(ref->key_lo, e->key_lo, SIFT_BOUND_BYTES);
+	ref->l0_slab_blk = e->l0_slab_blk;
+	ref->pend_del_blk = e->pend_del_blk;
+	ref->entry_flags = tv != NULL
+		? ((e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA) | (tv->has_col_delta ? SIFT_PARTENTRY_HAS_COL_DELTA : 0))
+		: e->flags;
+	ref->manifest_gen = e->manifest_gen;
+	ref->manifest_ver = manifest_ver;
+	ref->manifest_blk = e->manifest_blk;
+	ref->l0_head = tv != NULL ? tv->l0_head : e->l0_slab_blk;
+	ref->pd_head = tv != NULL ? tv->pd_head : e->pend_del_blk;
+	ref->col_delta = tv != NULL ? tv->col_delta : sift_col_delta_anchor_none();
+}
+
+static inline SiftPartitionEntry
+sift_par_part_entry(const SiftParPartRef *ref)
+{
+	SiftPartitionEntry e = {
+		.part_id = ref->part_id,
+		.l0_slab_blk = ref->l0_slab_blk,
+		.pend_del_blk = ref->pend_del_blk,
+		.flags = ref->entry_flags,
+		.manifest_gen = ref->manifest_gen,
+		.manifest_blk = ref->manifest_blk,
+	};
+
+	memcpy(e.key_lo, ref->key_lo, SIFT_BOUND_BYTES);
+	return e;
+}
+
+static inline SiftPartTailView
+sift_par_part_tail_view(const SiftParPartRef *ref)
+{
+	return (SiftPartTailView) {
+		.tail_blk = (ref->entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 ? ref->pend_del_blk : InvalidBlockNumber,
+		.l0_head = ref->l0_head,
+		.pd_head = ref->pd_head,
+		.col_delta = ref->col_delta,
+		.tail_backed = (ref->entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0,
+		.has_col_delta = (ref->entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0,
+	};
+}
 
 #endif

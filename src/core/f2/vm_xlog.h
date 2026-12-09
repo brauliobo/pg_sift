@@ -30,6 +30,8 @@
 #define SIFT_XLOG_MF_INIT			0x70	/* compact logical Format 2.1 manifest page init (core/f2/manifest/log.c) */
 
 #define SIFT_XLOG_STRUCT_REUSE		0x80
+#define SIFT_XLOG_PART_TAIL_SET		0x90	/* in-place / init SIFT_PT_PART_TAIL update (core/f2/manifest/tail.h) */
+#define SIFT_XLOG_CDDIR_APPEND		0xA0	/* in-place append to active SIFT_PT_COL_DELTA_DIR + PartTail anchor (table/f2/col_delta/cddir_xlog.h) */
 
 #define SIFT_VM_MAPSIZE				(BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
 #define SIFT_VM_BLOCKS_PER_BYTE		(BITS_PER_BYTE / BITS_PER_HEAPBLOCK)
@@ -86,6 +88,10 @@ extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_mf_xlog_redo(struct XLogReaderState *r);
 extern void sift_mf_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
+extern void sift_part_tail_xlog_redo(struct XLogReaderState *r);
+extern void sift_part_tail_xlog_desc(StringInfo buf, struct XLogReaderState *r);
+extern void sift_cddir_xlog_append_redo(struct XLogReaderState *r);
+extern void sift_cddir_xlog_append_desc(StringInfo buf, struct XLogReaderState *r);
 
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"

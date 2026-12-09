@@ -220,7 +220,8 @@ standby_retry(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint6
 static bool
 page_is_recycled_by_gen(SiftPageType type)
 {
-	return type == SIFT_PT_PARTDIR || type == SIFT_PT_L0_SLAB || type == SIFT_PT_PEND_DEL || type == SIFT_PT_COL_DELTA;
+	return type == SIFT_PT_PARTDIR || type == SIFT_PT_L0_SLAB || type == SIFT_PT_PEND_DEL ||
+		type == SIFT_PT_COL_DELTA || type == SIFT_PT_COL_DELTA_DIR || type == SIFT_PT_PART_TAIL;
 }
 
 void

@@ -309,6 +309,12 @@ vm_redo(XLogReaderState *r)
 		case SIFT_XLOG_STRUCT_REUSE:
 			sift_fsm_struct_reuse_redo(r);
 			break;
+		case SIFT_XLOG_PART_TAIL_SET:
+			sift_part_tail_xlog_redo(r);
+			break;
+		case SIFT_XLOG_CDDIR_APPEND:
+			sift_cddir_xlog_append_redo(r);
+			break;
 		default:
 			elog(PANIC, "sift_vm_redo: unknown op code %u", XLogRecGetInfo(r) & ~XLR_INFO_MASK);
 	}
@@ -339,6 +345,10 @@ vm_desc(StringInfo buf, XLogReaderState *r)
 		sift_mf_xlog_desc(buf, r);
 	else if (info == SIFT_XLOG_STRUCT_REUSE)
 		appendStringInfoString(buf, "structural page reuse barrier");
+	else if (info == SIFT_XLOG_PART_TAIL_SET)
+		sift_part_tail_xlog_desc(buf, r);
+	else if (info == SIFT_XLOG_CDDIR_APPEND)
+		sift_cddir_xlog_append_desc(buf, r);
 	else if (XLogRecGetDataLen(r) < (set ? sizeof(SiftXlVmSet) : sizeof(SiftXlVmClear)))
 		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
 	else if (set)
@@ -377,6 +387,10 @@ vm_identify(uint8 info)
 			return "MF_INIT";
 		case SIFT_XLOG_STRUCT_REUSE:
 			return "STRUCT_REUSE";
+		case SIFT_XLOG_PART_TAIL_SET:
+			return "PART_TAIL_SET";
+		case SIFT_XLOG_CDDIR_APPEND:
+			return "CDDIR_APPEND";
 	}
 	return NULL;
 }
