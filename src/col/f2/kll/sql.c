@@ -325,18 +325,28 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 static bool
 index_sketch(const KllTarget *t, SiftKll *out)
 {
-	Relation    heap = table_open(t->heap, AccessShareLock);
-	bool        ok;
+	Relation	heap = table_open(t->heap, AccessShareLock);
+	Relation	idx = try_relation_open(t->index, AccessShareLock);
+	bool		ok = false;
 
-	if (sift_derived_kind(get_rel_relam(t->index)) == SIFT_AM_PREAGG)
-		ok = sift_preagg_index_kll(heap, t->index, t->heap_att, GetActiveSnapshot(), out);
-	else
+	if (idx != NULL)
 	{
-		Relation    idx = try_index_open(t->index, AccessShareLock);
+		bool		ours = idx->rd_rel->relkind == RELKIND_INDEX && idx->rd_index != NULL && idx->rd_index->indrelid == t->heap;
 
-		ok = idx != NULL && idx->rd_index->indrelid == t->heap && index_whole(idx) && parts_sketch(idx, heap, t->leaf, out);
+		if (ours && sift_derived_kind(idx->rd_rel->relam) == SIFT_AM_PREAGG)
+		{
+			relation_close(idx, AccessShareLock);
+			idx = NULL;
+			ok = sift_preagg_index_kll(heap, t->index, t->heap_att, GetActiveSnapshot(), out);
+		}
+		else if (ours && sift_col_is_index(idx) && sift_col_format_major(idx) == SIFT_FORMAT2_MAJOR && index_whole(idx))
+		{
+			int			leaf = index_column(idx, t->heap_att);
+
+			ok = leaf >= 0 && parts_sketch(idx, heap, leaf, out);
+		}
 		if (idx != NULL)
-			index_close(idx, AccessShareLock);
+			relation_close(idx, AccessShareLock);
 	}
 	table_close(heap, NoLock);
 	return ok;

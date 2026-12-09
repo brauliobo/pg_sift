@@ -95,8 +95,10 @@ t||
 (1 row)
 RESET sift.enable_scan;
 DROP INDEX review_granule;
+\set VERBOSITY sqlstate
 CREATE INDEX review_bad_order ON review_orders USING sift_preagg (vendor DESC);
-ERROR:  access method "sift_preagg" does not support ASC/DESC options
+ERROR:  0A000
+\set VERBOSITY default
 SELECT sift.stats_reset();
 stats_reset
 

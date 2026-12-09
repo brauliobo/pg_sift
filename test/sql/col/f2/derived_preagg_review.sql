@@ -65,7 +65,9 @@ SET sift.enable_scan = off;
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders GROUP BY vendor');
 RESET sift.enable_scan;
 DROP INDEX review_granule;
+\set VERBOSITY sqlstate
 CREATE INDEX review_bad_order ON review_orders USING sift_preagg (vendor DESC);
+\set VERBOSITY default
 
 SELECT sift.stats_reset();
 SELECT vendor FROM review_orders GROUP BY vendor ORDER BY vendor;

@@ -249,26 +249,73 @@ MemoryContextAllocAligned(MemoryContext c, Size n, Size align, int flags)
 	return chunk_alloc(n, align, flags);
 }
 
-Size
-mul_size(Size a, Size b)
+static void *
+chunk_realloc(void *p, Size n, int flags)
 {
-	Size size;
+	void	   *q = chunk_alloc(n, 16, flags);
+	size_t		old = ((Chunk *) p - 1)->size;
+
+	if (q == NULL)
+		return NULL;
+	memcpy(q, p, Min(old, n));
+	chunk_free(p);
+	return q;
+}
+
+static Size
+mul_size_checked(Size a, Size b)
+{
+	Size		size;
 
 	if (pg_mul_size_overflow(a, b, &size))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("allocation size overflow")));
 	return size;
 }
 
+__attribute__((weak)) Size
+add_size(Size a, Size b)
+{
+	Size		size;
+
+	if (pg_add_size_overflow(a, b, &size))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("allocation size overflow")));
+	return size;
+}
+
+Size
+mul_size(Size a, Size b)
+{
+	return mul_size_checked(a, b);
+}
+
+__attribute__((weak)) void *
+palloc_mul(Size a, Size b)
+{
+	return chunk_alloc(mul_size_checked(a, b), 16, 0);
+}
+
 void *
 palloc0_mul(Size a, Size b)
 {
-	return palloc0(mul_size(a, b));
+	return chunk_alloc(mul_size_checked(a, b), 16, MCXT_ALLOC_ZERO);
+}
+
+__attribute__((weak)) void *
+palloc_mul_extended(Size a, Size b, int flags)
+{
+	return chunk_alloc(mul_size_checked(a, b), 16, flags);
 }
 
 void *
 palloc_extended(Size n, int flags)
 {
 	return chunk_alloc(n, 16, flags);
+}
+
+__attribute__((weak)) void *
+palloc_aligned(Size n, Size align, int flags)
+{
+	return chunk_alloc(n, align, flags);
 }
 
 void *
@@ -286,26 +333,44 @@ palloc0(Size n)
 void *
 repalloc(void *p, Size n)
 {
-	return repalloc_extended(p, n, 0);
+	return chunk_realloc(p, n, 0);
 }
 
 void *
 repalloc_huge(void *p, Size n)
 {
-	return repalloc_extended(p, n, MCXT_ALLOC_HUGE);
+	return chunk_realloc(p, n, MCXT_ALLOC_HUGE);
 }
 
-void *
+__attribute__((weak)) void *
 repalloc_extended(void *p, Size n, int flags)
 {
-	void	   *q = chunk_alloc(n, 16, flags);
-	size_t		old = ((Chunk *) p - 1)->size;
+	return chunk_realloc(p, n, flags);
+}
 
-	if (q == NULL)
-		return NULL;
-	memcpy(q, p, Min(old, n));
-	chunk_free(p);
+__attribute__((weak)) void *
+repalloc0(void *p, Size oldsize, Size size)
+{
+	void	   *q;
+
+	if (unlikely(oldsize > size))
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg_internal("invalid repalloc0 call: oldsize %zu, new size %zu", oldsize, size)));
+	q = chunk_realloc(p, size, 0);
+	if (size > oldsize)
+		memset((char *) q + oldsize, 0, size - oldsize);
 	return q;
+}
+
+__attribute__((weak)) void *
+repalloc_mul(void *p, Size a, Size b)
+{
+	return chunk_realloc(p, mul_size_checked(a, b), 0);
+}
+
+__attribute__((weak)) void *
+repalloc_mul_extended(void *p, Size a, Size b, int flags)
+{
+	return chunk_realloc(p, mul_size_checked(a, b), flags);
 }
 
 void

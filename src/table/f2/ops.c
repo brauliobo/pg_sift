@@ -10,6 +10,7 @@
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/f2/inspect.h"
+#include "core/shm/manifest.h"
 #include "col/f2/f2.h"
 #include "col/pg.h"
 #include "table/dispatch.h"
@@ -17,6 +18,7 @@
 #include "table/f2/scan_prune.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/cost_hook.h"
+#include "table/f2/lock/rowlock.h"
 #include "table/f2/tbl.h"
 
 static bool
@@ -219,6 +221,7 @@ void
 sift_tbl_v2_init(void)
 {
 	sift_tbl_f2_locks_init();
+	sift_shm_manifest_register_invalidator(sift_tbl_rowlock_drop_rel, sift_tbl_rowlock_drop_db);
 	sift_col_delta_fold_install();
 	sift_tbl_f2_cost_hook_init();
 	sift_epq_init();

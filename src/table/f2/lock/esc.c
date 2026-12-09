@@ -60,28 +60,32 @@ shm_init(SIFT_DSM_INIT_ARGS)
 	sift_fast_intent_init(s);
 }
 
-SiftRowLockShmLayout *
-sift_lock_shm_attach(void)
+static SiftRowLockShmLayout *
+attach_shm(bool create)
 {
 	if (shm == NULL && !pglm)
 	{
-		void	   *raw = sift_dsm_try(SIFT_ROWLOCK_DSM_NAME, table_bytes(), shm_init);
+		void	   *raw = create ? sift_dsm_try(SIFT_ROWLOCK_DSM_NAME, table_bytes(), shm_init)
+			: sift_dsm_find(SIFT_ROWLOCK_DSM_NAME, NULL);
 
-		if (raw == NULL)
-		{
-			pglm = true;
-			if (sift_shm_first(SIFT_ROWLOCK_DSM_NAME, sift_dsm_why()))
-				ereport(WARNING, (errmsg("sift_table row locks use the lock manager of the server: %s", sift_dsm_why())));
-		}
-		else
+		if (raw != NULL)
 		{
 			shm = (SiftRowLockShmLayout *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
 			sift_tranche_register(shm->rows.area_lock.tranche, SIFT_ROWLOCK_TRANCHE);
 			sift_tranche_register(shm->esc[0].lock.tranche, SIFT_ESC_TRANCHE);
 		}
+		else if (create)
+		{
+			pglm = true;
+			if (sift_shm_first(SIFT_ROWLOCK_DSM_NAME, sift_dsm_why()))
+				ereport(WARNING, (errmsg("sift_table row locks use the lock manager of the server: %s", sift_dsm_why())));
+		}
 	}
 	return shm;
 }
+
+SiftRowLockShmLayout *sift_lock_shm_attach(void) { return attach_shm(true); }
+SiftRowLockShmLayout *sift_lock_shm_find(void) { return attach_shm(false); }
 
 /* ---- the directory of the coarse holders ---- */
 
@@ -182,25 +186,8 @@ sift_esc_find_conflicting_xid(const RelFileLocator *loc, uint64 part_id, LockTup
 	return conflicting_xid(loc, part_id, sift_esc_intent_modes(mode));
 }
 
-void
-sift_esc_drop_rel(const RelFileLocator *loc)
-{
-	if (shm == NULL)
-		return;
-	for (int si = 0; si < SIFT_ESC_STRIPES; si++)
-	{
-		SiftPartEscEntry *entries = sift_esc_entries(shm, si);
-		uint32	   *n = &shm->esc[si].n;
-
-		LWLockAcquire(&shm->esc[si].lock, LW_EXCLUSIVE);
-		for (uint32 i = 0; i < *n;)
-			if (RelFileLocatorEquals(entries[i].locator, *loc))
-				entries[i] = entries[--*n];
-			else
-				i++;
-		LWLockRelease(&shm->esc[si].lock);
-	}
-}
+void sift_esc_drop_rel(const RelFileLocator *loc) { sift_esc_dir_drop(shm, loc, InvalidOid); }
+void sift_esc_drop_db(Oid db) { sift_esc_dir_drop(shm, NULL, db); }
 
 /* ---- what the transaction holds, by relation and partition ---- */
 

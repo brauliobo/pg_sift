@@ -149,6 +149,7 @@ extern void sift_tbl_rowlock_staged_written(Relation rel);
 /* The transaction holds a partition or the relation, not row by row (f2_lock_esc.h) */
 extern bool sift_tbl_rowlock_is_escalated(Relation rel);
 extern void sift_tbl_rowlock_drop_rel(const RelFileLocator *loc);
+extern void sift_tbl_rowlock_drop_db(Oid db);
 extern void sift_tbl_rowlock_xact_callback(XactEvent event, void *arg);
 
 #endif							/* SIFT_TBL_F2_ROWLOCK_H */

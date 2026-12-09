@@ -180,6 +180,8 @@ extern MemoryContext sift_rowlock_txn_cx(void);
 
 /* The table in shared memory of this backend; NULL where /dev/shm has no room, and the whole of the locking is in the lock manager of the server */
 extern SiftRowLockShmLayout *sift_lock_shm_attach(void);
+/* Attaches to the shared row lock table only if it already exists, without creating it */
+extern SiftRowLockShmLayout *sift_lock_shm_find(void);
 
 /*
  * Before an entry is taken: *covered when a lock held already holds the row (take no entry). Otherwise the intention locks of the relation and partition. *reread: a lock was waited for or
@@ -215,6 +217,7 @@ extern void sift_esc_prepared(void);
 extern void sift_esc_xact_end(XactEvent event);
 extern void sift_esc_subxact_event(SubXactEvent event, SubTransactionId mysubid, SubTransactionId parentsubid);
 extern void sift_esc_drop_rel(const RelFileLocator *loc);
+extern void sift_esc_drop_db(Oid db);
 
 /* The holder in the way of a request for the mode of the partition, or InvalidTransactionId */
 extern TransactionId sift_esc_find_conflicting_xid(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode);
@@ -234,6 +237,7 @@ extern TransactionId sift_fast_intent_conflict(SiftRowLockShmLayout *s, const Re
  */
 extern TransactionId sift_esc_in_the_way(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want);
 extern void sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si);
+extern void sift_esc_dir_drop(SiftRowLockShmLayout *s, const RelFileLocator *loc, Oid db);
 extern void sift_fast_intent_release_all(SiftRowLockShmLayout *s);
 extern Size sift_fast_intent_bytes(void);
 extern void sift_fast_intent_init(SiftRowLockShmLayout *s);

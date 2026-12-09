@@ -479,3 +479,23 @@ sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si)
 	if (h != stack_buf)
 		pfree(h);
 }
+
+void
+sift_esc_dir_drop(SiftRowLockShmLayout *s, const RelFileLocator *loc, Oid db)
+{
+	if (s == NULL)
+		return;
+	for (int si = 0; si < SIFT_ESC_STRIPES; si++)
+	{
+		SiftPartEscEntry *entries = sift_esc_entries(s, si);
+		uint32	   *n = &s->esc[si].n;
+
+		LWLockAcquire(&s->esc[si].lock, LW_EXCLUSIVE);
+		for (uint32 i = 0; i < *n;)
+			if (loc != NULL ? RelFileLocatorEquals(entries[i].locator, *loc) : entries[i].locator.dbOid == db)
+				entries[i] = entries[--*n];
+			else
+				i++;
+		LWLockRelease(&s->esc[si].lock);
+	}
+}

@@ -56,6 +56,19 @@ tier1_ready(void)
 	return rows != NULL;
 }
 
+/* The table mapped if it already exists, without creating the shared memory segment */
+static bool
+tier1_if_exists(void)
+{
+	SiftRowLockShmLayout *layout;
+
+	if (rows == NULL && (layout = sift_lock_shm_find()) != NULL)
+		rows = &layout->rows;
+	if (rows != NULL)
+		sift_rowlock_area_map(rows);
+	return rows != NULL;
+}
+
 static inline LWLock *stripe_lock(int si) { return &rows->hdr[si].lock; }
 static void stripe_unlock(int si) { LWLockRelease(stripe_lock(si)); sift_rowlock_free_emptied(); }
 
@@ -127,6 +140,7 @@ ask_entry(const SiftRowLockEntry *e, LockTupleMode mode, SiftXidAsk *a)
 static bool in_table(int si, const SiftRowLockEntry *e) { return e >= rows->stripes[si].entries && e < rows->stripes[si].entries + SIFT_ROWLOCK_BUCKETS; }
 static bool idle(const SiftRowLockEntry *e) { return (e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && sift_rowlock_unheld(e); }
 static bool in_relation(SiftRowLockEntry *e, void *arg) { return RelFileLocatorEquals(e->key.locator, *(const RelFileLocator *) arg); }
+static bool in_database(SiftRowLockEntry *e, void *arg) { return e->key.locator.dbOid == *(const Oid *) arg; }
 static FullTransactionId oldest_needed(void) { return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL)); }
 
 static SiftRowLockEntry *
@@ -965,6 +979,17 @@ bool sift_tbl_rowlock_is_escalated(Relation rel) { return sift_esc_rel_is_escala
 void
 sift_tbl_rowlock_drop_rel(const RelFileLocator *loc)
 {
+	if (!tier1_if_exists())
+		return;
 	sift_esc_drop_rel(loc);
 	sweep_all(in_relation, (void *) loc);
+}
+
+void
+sift_tbl_rowlock_drop_db(Oid db)
+{
+	if (!tier1_if_exists())
+		return;
+	sift_esc_drop_db(db);
+	sweep_all(in_database, &db);
 }
