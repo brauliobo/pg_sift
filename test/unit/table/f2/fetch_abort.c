@@ -50,9 +50,10 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 static SubXactCallback saved_subxact_cb;
 static void *saved_subxact_arg;
 
-void
+int
 sift_xact_callback(XactCallback cb, void *arg)
 {
+	return 0;
 }
 
 void

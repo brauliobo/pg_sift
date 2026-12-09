@@ -1245,6 +1245,8 @@ src/col/f2/store/ops_proj.c	src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_
 src/agg/scope/candidate.c	src/agg/scope/plan.c	sift_agg_scope_
 src/col/f2/del/pend_xlog.c	src/col/f2/del/pend.c	sift_
 src/core/f2/fsm/quarantine.c	src/core/f2/fsm/reclaim.c	sift_
+src/table/f2/col_delta/cddir_xlog.c	src/table/f2/col_delta/io.c	
 src/core/maint/db.c	src/core/maint/sched.c	sift_maint_
 src/core/maint/db.c	src/core/maint/sched_pick.c	sift_maint_
 src/core/f2/fsm/lists.c	src/core/f2/fsm/fsm.c	sift_fsm_
+src/core/shm/manifest_snap.c	src/core/shm/manifest_pub.c	sift_shm_snap_build

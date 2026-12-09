@@ -18,6 +18,38 @@ bool		sift_test_col_delta = true;
 
 #include "table/f2/col_delta/col_delta.c"
 #include "table/f2/col_delta/batch_enc.c"
+#include "table/f2/col_delta/dir.c"
+
+void
+sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
+{
+	PageHeader	p = (PageHeader) page;
+
+	memset(page, 0, BLCKSZ);
+	p->pd_lower = SizeOfPageHeaderData;
+	p->pd_upper = (uint16) (BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)));
+	p->pd_special = p->pd_upper;
+	PageSetPageSizeAndVersion(page, BLCKSZ, PG_PAGE_LAYOUT_VERSION);
+	SiftPageGetOpaque(page)->type = type;
+	SiftPageGetOpaque(page)->part_id = part_id;
+	SiftPageGetOpaque(page)->gen = gen;
+}
+
+void
+sift_page_seal(Page page)
+{
+}
+
+bool
+sift_page_sum_ok(const Page page)
+{
+	return true;
+}
+
+void
+sift_shm_manifest_test_tail_fault(const RelFileLocator *loc pg_attribute_unused())
+{
+}
 
 static BlockNumber
 stub_dir_data_head(void *ctx, BlockNumber dir_head)
@@ -79,6 +111,113 @@ do_append(void *arg)
 	sift_col_delta_chain_append(x->w, x->a, x->b, x->next);
 }
 
+typedef struct MockCddirPages
+{
+	PGAlignedBlock older;
+	PGAlignedBlock newer;
+} MockCddirPages;
+
+static const char *
+mock_read_dir(void *ctx, BlockNumber blk, char *buf)
+{
+	const MockCddirPages *m = ctx;
+
+	if (blk == 10)
+		memcpy(buf, m->older.data, BLCKSZ);
+	else if (blk == 20)
+		memcpy(buf, m->newer.data, BLCKSZ);
+	else
+		return "bad block";
+	return NULL;
+}
+
+typedef struct AppendBatchArg
+{
+	Page page;
+	const SiftColDeltaDirEntry *ents;
+	int n;
+	uint32 expect_prev;
+	FullTransactionId xid;
+} AppendBatchArg;
+
+static void
+do_append_batch(void *arg)
+{
+	AppendBatchArg *a = arg;
+
+	sift_cddir_page_append_batch(a->page, a->ents, a->n, a->expect_prev, a->xid, a->xid);
+}
+
+static void
+test_cddir_prefix_and_append_bounds(void)
+{
+	MockCddirPages m;
+	FullTransactionId x1 = FullTransactionIdFromEpochAndXid(0, 50);
+	FullTransactionId x2 = FullTransactionIdFromEpochAndXid(0, 60);
+	SiftColDeltaDirEntry *ents = palloc0(SIFT_CDDIR_MAX_ENTRIES * sizeof(SiftColDeltaDirEntry));
+	SiftColDeltaDirEntry extra[2] = {
+		{.blkno = 500, .granule_lo = 0, .granule_hi = 1, .nrecs = 1},
+		{.blkno = 501, .granule_lo = 1, .granule_hi = 2, .nrecs = 1},
+	};
+	SiftColDeltaAnchor anchor = {
+		.magic = SIFT_COL_DELTA_ANCHOR_MAGIC,
+		.version = SIFT_COL_DELTA_ANCHOR_VER,
+		.delta_head_blkno = 20,
+		.npages = (uint16) (SIFT_CDDIR_MAX_ENTRIES + 1),
+		.flags = SIFT_CDLA_INDEXED_DIR,
+		.min_xid = x1,
+		.max_xid = x2,
+	};
+	SiftColDeltaPageReader reader = {.ctx = &m, .read_dir = mock_read_dir};
+	SiftColDeltaDirEntry *out_ents = NULL;
+	BlockNumber *dir_blks = NULL;
+	int ndir = 0;
+	int lo = 0, hi = 0;
+	AppendBatchArg bad;
+
+	for (uint32 i = 0; i < SIFT_CDDIR_MAX_ENTRIES; i++)
+		ents[i] = (SiftColDeltaDirEntry) {.blkno = 100 + i, .granule_lo = 0, .granule_hi = 1, .nrecs = 1};
+
+	/* Fill older page (10) to full capacity and verify append overflow/seq mismatch trip SIFT_INVARIANT */
+	sift_cddir_page_init(m.older.data, 1, 1, InvalidBlockNumber, 0);
+	sift_cddir_page_append_batch(m.older.data, ents, SIFT_CDDIR_MAX_ENTRIES, 0, x1, x1);
+	pfree(ents);
+	SIFT_CHECK(sift_cddir_page_check(m.older.data) == NULL);
+
+	bad = (AppendBatchArg) {.page = m.older.data, .ents = extra, .n = 1, .expect_prev = SIFT_CDDIR_MAX_ENTRIES, .xid = x2};
+	SIFT_CHECKF(!pgshim_try_invariant(do_append_batch, &bad, "h->total_delta_pages == expect_prev_total"), "appending past SIFT_CDDIR_MAX_ENTRIES must trip SIFT_INVARIANT");
+	bad.expect_prev = 0;
+	SIFT_CHECKF(!pgshim_try_invariant(do_append_batch, &bad, "h->total_delta_pages == expect_prev_total"), "mismatched expect_prev_total must trip SIFT_INVARIANT");
+	SIFT_CHECK(sift_col_delta_anchor_sane(&anchor));
+
+	/* Newer head page (20) starts with 1 entry (captured npages = MAX + 1), then grows in place to +2 entries */
+	sift_cddir_page_init(m.newer.data, 2, 1, 10, SIFT_CDDIR_MAX_ENTRIES);
+	sift_cddir_page_append_batch(m.newer.data, &extra[0], 1, SIFT_CDDIR_MAX_ENTRIES, x2, x2);
+	sift_cddir_page_append_batch(m.newer.data, &extra[1], 1, SIFT_CDDIR_MAX_ENTRIES + 1, x2, x2);
+	SIFT_CHECK(sift_cddir_page_check(m.newer.data) == NULL);
+
+	/* Newest page allows in-place growth past captured npages, while older page and short newest page fail */
+	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, true, &lo, &hi) == NULL);
+	SIFT_CHECK(lo == SIFT_CDDIR_MAX_ENTRIES && hi == SIFT_CDDIR_MAX_ENTRIES + 1);
+	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 3, true, &lo, &hi) != NULL);
+	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, false, &lo, &hi) == NULL);
+	SIFT_CHECK(lo == SIFT_CDDIR_MAX_ENTRIES && hi == SIFT_CDDIR_MAX_ENTRIES + 2);
+	{
+		SiftColDeltaAnchor bad_anchor = anchor;
+
+		bad_anchor.npages = (uint16) (SIFT_CDDIR_MAX_ENTRIES + 3);
+		SIFT_CHECK(sift_cddir_chain_entries(&bad_anchor, &reader, &out_ents, &dir_blks, &ndir) != NULL);
+	}
+
+	/* Prefix read returns only the captured anchor.npages prefix despite newer in-place append */
+	SIFT_CHECK(sift_cddir_chain_entries(&anchor, &reader, &out_ents, &dir_blks, &ndir) == NULL);
+	SIFT_CHECK(ndir == 2 && dir_blks[0] == 20 && dir_blks[1] == 10);
+	SIFT_CHECK(out_ents[0].blkno == 100 && out_ents[SIFT_CDDIR_MAX_ENTRIES - 1].blkno == 100 + SIFT_CDDIR_MAX_ENTRIES - 1);
+	SIFT_CHECK(out_ents[SIFT_CDDIR_MAX_ENTRIES].blkno == 500);
+	pfree(out_ents);
+	pfree(dir_blks);
+}
+
 int
 main(void)
 {
@@ -109,10 +248,11 @@ main(void)
 
 	SIFT_CHECK(n > 0);
 	sift_col_delta_batch_add(&b, next, rec);
-	ok = pgshim_try(do_append, &arg);
+	ok = pgshim_try_invariant(do_append, &arg, "a->npages + npages");
 	SIFT_CHECKF(!ok, "appending past PG_UINT16_MAX must trip SIFT_INVARIANT instead of wrapping");
 	SIFT_CHECKF(a.npages == PG_UINT16_MAX, "anchor npages must not wrap to %u", a.npages);
 	SIFT_CHECKF(last_depth != 0, "new_page depth must not wrap to 0");
 	sift_col_delta_batch_free(&b);
+	test_cddir_prefix_and_append_bounds();
 	return sift_check_summary();
 }

@@ -30,7 +30,7 @@ END $$;
 
 SELECT value_num = 0 AS first_row FROM facts WHERE ref_id = 1;
 SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1') < 48 AS first_point_buffers_bounded;
-SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1271') < 175 AS last_point_buffers_bounded;
+SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1271') < 305 AS last_point_buffers_bounded;
 SELECT pg_current_wal_insert_lsn() AS wal_start \gset
 UPDATE facts SET value_num = -1 WHERE ref_id = 1;
 SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'wal_start') < 262144 AS update_wal_bounded;

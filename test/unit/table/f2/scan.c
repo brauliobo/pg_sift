@@ -84,13 +84,13 @@ sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 }
 
 bool
-sift_tbl_f2_prune_part(const SiftTblF2Prune *prune, const SiftPartitionEntry *entry, const SiftPartDesc *desc)
+sift_tbl_f2_prune_part(const SiftTblF2Prune *prune, bool has_col_delta, const SiftPartDesc *desc)
 {
 	return false;
 }
 
 int
-sift_tbl_f2_prune_spans(const SiftTblF2Prune *prune, Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, SiftF2Spans *spans)
+sift_tbl_f2_prune_spans(const SiftTblF2Prune *prune, Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, bool has_col_delta, const SiftPartDesc *desc, SiftF2Spans *spans)
 {
 	uint32		ngran = (uint32) ((desc->nrows + SIFT_GRANULE_ROWS - 1) / SIFT_GRANULE_ROWS);
 
@@ -100,9 +100,10 @@ sift_tbl_f2_prune_spans(const SiftTblF2Prune *prune, Relation rel, SiftF2Store *
 	return 1;
 }
 
-void
+int
 sift_xact_callback(XactCallback cb, void *arg)
 {
+	return 0;
 }
 
 SubTransactionId

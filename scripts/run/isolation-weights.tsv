@@ -50,6 +50,7 @@ col/f2/derived_concurrent_mvcc	1.0
 col/f2/derived_list_lock_order	0.3
 col/f2/derived_preagg_snapshot	0.3
 col/f2/preagg_table_snapshot	3.5
+col/f2/proj_compact_rest_snapshot	0.5
 col/f2/proj_ddl_locks	0.1
 col/f2/reindex_conc_dml	0.3
 col/f2/scope_vacuum_reclaim_pinned	1.0	quiet

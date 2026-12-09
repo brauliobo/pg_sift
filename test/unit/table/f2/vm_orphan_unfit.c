@@ -95,6 +95,16 @@ sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *e, int *np)
 	return d;
 }
 
+void
+sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->tail_blk = InvalidBlockNumber;
+	out->l0_head = entry->l0_slab_blk;
+	out->pd_head = entry->pend_del_blk;
+	out->col_delta = sift_col_delta_anchor_none();
+}
+
 bool
 sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransactionId *newest)
 {

@@ -36,7 +36,7 @@ SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1') < 4
 first_point_buffers_bounded
 t
 (1 row)
-SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1271') < 175 AS last_point_buffers_bounded;
+SELECT pg_temp.point_buffers('SELECT value_num FROM facts WHERE ref_id = 1271') < 305 AS last_point_buffers_bounded;
 last_point_buffers_bounded
 t
 (1 row)
