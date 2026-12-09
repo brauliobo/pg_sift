@@ -21,8 +21,9 @@ typedef enum SiftCteReaders
 	SIFT_CTE_READERS_DIMENSION
 } SiftCteReaders;
 
-/* top: the statement; owner: the query level whose WITH holds cte. True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader) */
-extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
+/* top is the statement, owner holds cte, and max_copies caps the expanded reader count (0 omits the cap). On success copies_out receives the expanded count when capped.
+ * True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader). */
+extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
 /* Copy q with any RTE_CTE pointing to a pure constant VALUES CTE in outer_queries (ordered innermost-first) replaced by an RTE_VALUES for may-raise analysis */
 extern Query *sift_cte_resolve_values_rtes(Query *q, const List *outer_queries);
 /* True if CTE body query chk (with VALUES CTEs resolved) may raise, using chk->jointree->quals to bound targetList and havingQual */

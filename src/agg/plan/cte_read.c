@@ -35,7 +35,7 @@ typedef struct ReaderOutputs { ReaderCols guaranteed, possible; } ReaderOutputs;
 
 typedef struct VisitedKey { const Query *q; uint64 stack_hash; uint32 flags; uint32 used_hash; } VisitedKey;
 typedef enum ReaderRaise { READER_QUIET, READER_RAISES_EXCUSED, READER_RAISES } ReaderRaise;
-typedef struct VisitedNode { List *stack; ReaderOutputs outputs; ReaderRaise raises; bool done, uncovered, reads, bar, qbar, uncond_reaches; List *mat_deps; struct VisitedNode *next; } VisitedNode;
+typedef struct VisitedNode { List *stack; ReaderOutputs outputs; ReaderRaise raises; int copies; bool done, uncovered, reads, bar, qbar, uncond_reaches; List *mat_deps; struct VisitedNode *next; } VisitedNode;
 typedef struct VisitedBucket { VisitedKey key; VisitedNode *head; } VisitedBucket;
 
 typedef struct ReadWalk
@@ -65,6 +65,8 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
+	int			copies;
+	int			max_copies;
 	bool		evaluate_all, inline_dimension, check_join_order, full_join_order_needed;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
@@ -430,6 +432,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 	Bitmapset  *full_join_leaves = NULL, *excused_readers = NULL, *independent_rtis = NULL;
 	Query	   *f;
 	const int	nrtable = list_length(q->rtable);
+	const int	copies_before = rw->copies;
 	uint8	   *rt_flags, q_flags = 0;
 	bool		post_join_filter = false;
 	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
@@ -460,6 +463,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 	vnode = walk_visited(rw, q, outputs, whole, uncond);
 	if (vnode->done)
 	{
+		rw->copies = Min(rw->copies + vnode->copies, rw->max_copies + 1);
 		*uncond_reach_out = vnode->uncond_reaches;
 		if (mat_deps_out != NULL)
 			*mat_deps_out = list_copy(vnode->mat_deps);
@@ -532,6 +536,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 
 			direct = rti;
 			reads = rtable_reads = true;
+			rw->copies = Min(rw->copies + 1, rw->max_copies + 1);
 			rw->rest_whole &= whole_reader;
 			rw->rest_uncond |= u && whole_reader;
 			rw->all_uncond &= u;
@@ -829,6 +834,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		rw->union_sibling_raises |= union_sib_raises && reads;
 		sub_raises |= union_sib_raises;
 		vnode->uncovered = uncovered;
+		vnode->copies = rw->copies - copies_before;
 		vnode->raises = *raises_out = (own_unexcused || sub_raises || sub_unexcused || independent_raises) ? READER_RAISES :
 			(own_raises || sub_excused) ? READER_RAISES_EXCUSED : READER_QUIET;
 		vnode->reads = *reads_out = reads;
@@ -882,7 +888,7 @@ free_visited_cache(HTAB *visited)
 }
 
 static bool
-try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_append_needed, bool *full_join_order_needed,
+try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_append_needed, int *copies_out, bool *full_join_order_needed,
 			List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	HASHCTL		vctl = {.keysize = sizeof(VisitedKey),.entrysize = sizeof(VisitedBucket),.hcxt = CurrentMemoryContext};
@@ -891,7 +897,8 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, (ReaderOutputs) {{NULL, true}, {NULL, true}}, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
-	ok = !rw.aborted && !rw.other_raises && (!rw.full_join_order_needed || full_join_order_needed != NULL) &&
+	ok = !rw.aborted && (rw.max_copies == 0 || rw.copies <= rw.max_copies) && !rw.other_raises &&
+		(!rw.full_join_order_needed || full_join_order_needed != NULL) &&
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
 		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
@@ -900,6 +907,8 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups, &rw.mat_barriers)));
 	foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
 		ok &= list_member_ptr(rw.materialized_readers, source);
+	if (ok && copies_out != NULL)
+		*copies_out = rw.copies;
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
 	if (ok && full_join_order_needed != NULL)
@@ -929,14 +938,14 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 }
 
 bool
-sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
 	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
 	CteBodyRaises raises = {0};
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,
-		.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.all_covered = true,.all_uncond = true,.rest_whole = true};
+		.max_copies = max_copies,.inline_dimension = proof == SIFT_CTE_READERS_DIMENSION,.all_covered = true,.all_uncond = true,.rest_whole = true};
 	bool		ok = sift_cte_check_body(top, owner, cte, ancestors, parents_top_first, safe_queries, force_where_raises, &raises);
 
 	list_free(ancestors);
@@ -952,11 +961,11 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
 		rw.folded_cache = sift_cte_folded_cache();
 		ok = (rw.quiet_body || (!rw.inline_dimension && !sift_cte_drops_rows((Node *) owner, body))) &&
-			try_readers(top, cte, rw, serial_append_needed, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+			try_readers(top, cte, rw, serial_append_needed, copies_out, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 		if (!ok && (proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE || proof == SIFT_CTE_READERS_UNION))
 		{
 			rw.evaluate_all = true;
-			ok = try_readers(top, cte, rw, serial_append_needed, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+			ok = try_readers(top, cte, rw, serial_append_needed, copies_out, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 		}
 		hash_destroy(rw.folded_cache);
 	}

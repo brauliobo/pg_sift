@@ -78,10 +78,18 @@ typedef struct CteRead
 	bool		scannable;
 	bool		inlined;
 	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
+	int			expanded_copies;	/* statement-wide copies after Sift inlining */
+	HTAB	   *body_copies;	/* already-inlined CTEs copied with this body */
 	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
 	bool		raises;			/* the body itself may raise */
 	List	   *deps;			/* CommonTableExpr * referenced directly or transitively */
 } CteRead;
+
+typedef struct CteCopies
+{
+	CteRead	   *read;
+	int			copies;
+} CteCopies;
 
 typedef struct RelRead
 {
@@ -106,6 +114,7 @@ typedef struct ScanWalk
 	List	   *outer;
 	bool		scannable;
 	int			copies;
+	CteRead    *body;
 	bool		raises;
 	List	   *deps;
 	const List *hoist_quals;
@@ -121,6 +130,31 @@ scan_memo_table(const char *name, Size key, Size entry)
 	HASHCTL ctl = {.keysize = key, .entrysize = entry, .hcxt = CurrentMemoryContext};
 
 	return hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+}
+
+static void
+add_cte_copies(ScanWalk *w, CteRead *read, int copies)
+{
+	bool		exists;
+	CteCopies  *entry;
+
+	if (w->body->body_copies == NULL)
+		w->body->body_copies = scan_memo_table("sift CTE body copies", sizeof(read), sizeof(CteCopies));
+	entry = hash_search(w->body->body_copies, &read, HASH_ENTER, &exists);
+	entry->copies = Min((exists ? entry->copies : 0) + copies, CTE_MAX_COPIES + 1);
+}
+
+static void
+add_body_copies(ScanWalk *w, const CteRead *read)
+{
+	HASH_SEQ_STATUS seq;
+	const CteCopies *entry;
+
+	if (w->body == NULL || read->body_copies == NULL)
+		return;
+	hash_seq_init(&seq, read->body_copies);
+	while ((entry = hash_seq_search(&seq)) != NULL)
+		add_cte_copies(w, entry->read, entry->copies);
 }
 
 static CteRead *
@@ -148,9 +182,12 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 						hoist_quals = lappend(hoist_quals, qual);
 		}
 		w.hoist_quals = hoist_quals;
+		w.body = parent->rewrite != NULL ? read : NULL;
 		read->scannable = false;
 		read->inlined = false;
 		read->copies = 1;
+		read->expanded_copies = 0;
+		read->body_copies = NULL;
 		read->raises_below = false;
 		read->raises = false;
 		read->deps = NIL;
@@ -209,7 +246,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	const int	at = list_length(w->outer) - 1 - (int) rte->ctelevelsup;
 	CteName		name;
 	const NamedCte *entry;
-	const CteRead *read;
+	CteRead    *read;
 
 	if (at < 0 || rte->self_reference)
 		return;
@@ -226,6 +263,12 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	w->raises |= read->raises_below || read->raises;
 	w->deps = list_append_unique_ptr(w->deps, unconstify(CommonTableExpr *, entry->cte));
 	w->deps = list_concat_unique_ptr(w->deps, read->deps);
+	if (w->body != NULL && read->inlined)
+	{
+		if (read->expanded_copies > 0)
+			add_cte_copies(w, read, 1);
+		add_body_copies(w, read);
+	}
 	if (read->scannable && read->inlined)
 	{
 		w->scannable = true;
@@ -252,6 +295,8 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 
 			if (w->rewrite == NULL)
 				w->scannable |= read->scannable;
+			else if (!read->inlined && cte->cterefcount > 0)
+				add_body_copies(w, read);
 		}
 		query_tree_walker(q, reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
 		w->outer = list_delete_last(w->outer);
@@ -310,6 +355,37 @@ struct CteWalk
 	List	   *union_raising_rels;
 };
 
+/* Replacing at least one shared body with N readers adds at most N - 1 copies of each inline inside it. */
+static int
+cte_copy_cap(const CteRead *read)
+{
+	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
+	int			max_copies = Max(cap / read->copies, 1);
+	HASH_SEQ_STATUS seq;
+	const CteCopies *entry;
+
+	if (read->body_copies == NULL)
+		return max_copies;
+	hash_seq_init(&seq, read->body_copies);
+	while ((entry = hash_seq_search(&seq)) != NULL)
+		max_copies = Min(max_copies, 1 + (CTE_MAX_COPIES - entry->read->expanded_copies) / entry->copies);
+	return max_copies;
+}
+
+static void
+charge_cte_copies(CteRead *read, int copies)
+{
+	HASH_SEQ_STATUS seq;
+	const CteCopies *entry;
+
+	read->expanded_copies = copies;
+	if (copies <= 1 || read->body_copies == NULL)
+		return;
+	hash_seq_init(&seq, read->body_copies);
+	while ((entry = hash_seq_search(&seq)) != NULL)
+		entry->read->expanded_copies += (copies - 1) * entry->copies;
+}
+
 /*
  * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
  * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
@@ -317,18 +393,20 @@ struct CteWalk
  */
 static bool
 shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, CteWalk *w,
-		   List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+		   int *copies_out, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
-	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 	List	   *eval_safe = NIL;
 	bool		force_where_raises = false;
 	bool		ok,
 				need_serial = false;
 
 	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
-		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable ||
-		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
+		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable)
+		return false;
+	const int	max_copies = cte_copy_cap(read);
+
+	if (cte->cterefcount > max_copies)
 		return false;
 	if (sift_agg_scope && sift_cte_dimension_candidate(cte, w->top))
 		return false;
@@ -337,7 +415,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 	const bool	union_body = w->union_collapsed || (body->setOperations != NULL && sift_cte_union_all(body->setOperations));
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
 
-	ok = sift_cte_readers_raise_alike(w->top, owner, cte, proof, eval_safe, force_where_raises,
+	ok = sift_cte_readers_raise_alike(w->top, owner, cte, proof, max_copies, copies_out, eval_safe, force_where_raises,
 									 &need_serial, w->join_origins != NULL ? &w->full_join_order_needed : NULL,
 									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok)
@@ -350,6 +428,7 @@ static void
 mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
+	int			copies;
 	List	   *barriers = NIL,
 			   *fence = NIL,
 			   *deferred = NIL;
@@ -357,7 +436,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	if (list_member_ptr(w->keep_materialized, cte))
 		return;
 
-	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &barriers, &fence, &deferred);
+	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &copies, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
 
 	if (shared || scope_key)
@@ -375,6 +454,8 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 		}
 	}
 	read->inlined = sift_cte_inlined(cte);
+	if (shared && read->inlined)
+		charge_cte_copies(read, copies);
 	list_free(barriers);
 	list_free(fence);
 	list_free(deferred);
@@ -409,8 +490,15 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 static void
 clear_cte_memo(ScanMemo *memo)
 {
+	HASH_SEQ_STATUS seq;
+	CteRead    *read;
+
 	if (memo->ctes == NULL)
 		return;
+	hash_seq_init(&seq, memo->ctes);
+	while ((read = hash_seq_search(&seq)) != NULL)
+		if (read->body_copies != NULL)
+			hash_destroy(read->body_copies);
 	hash_destroy(memo->ctes);
 	hash_destroy(memo->names);
 	memo->ctes = memo->names = NULL;
