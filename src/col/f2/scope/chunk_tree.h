@@ -300,6 +300,7 @@ typedef struct ScopeStreamChunkPlan
 	uint32		old_len;
 	uint32		old_crc;
 	bool		can_reuse;
+	bool		borrowed;
 	uint8		action;
 	uint32		job_idx;
 	uint32		crc;

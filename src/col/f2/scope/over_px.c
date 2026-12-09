@@ -10,6 +10,25 @@
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
 
+const SiftPendDelIndex *
+sift_f2s_slot_pending(SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, const SiftPendDelIndex *pending)
+{
+	const SiftPendDelIndex *bridge = s->bridge_dead;
+	SiftPendDelIndex *both;
+
+	if (bridge == NULL)
+		return pending;
+	if (pending == NULL)
+		return bridge;
+	both = MemoryContextAlloc(GetMemoryChunkContext(p), sizeof(*both));
+	*both = *bridge;
+	both->parent = pending;
+	both->tid_min = Min(bridge->tid_min, pending->tid_min);
+	both->tid_max = Max(bridge->tid_max, pending->tid_max);
+	both->blk_bloom |= pending->blk_bloom;
+	return both;
+}
+
 /* The addresses of px and of its parents, a palloc'd array of *n */
 static uint64 *
 px_tids(const SiftPendDelIndex *px, uint32 *n)

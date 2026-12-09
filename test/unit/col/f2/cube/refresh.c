@@ -576,9 +576,9 @@ test_keys_touched_exact_members(void)
 
 
 static void
-test_measure_only_slice_repair(void)
+test_measure_only_slice_repair(bool float_measure)
 {
-	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.minmax = true}};
+	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.float_meas = float_measure,.minmax = true}};
 	SiftScopeMemberKey pairs[] = {{1, 1}, {2, 1}};
 	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
 	const SiftScopeBuildSpec spec = {.shape = w.shape,.member_leaf = 0,.time_leaf = -1,
@@ -600,6 +600,12 @@ test_measure_only_slice_repair(void)
 		{
 			gr->entities[row] = row < 40 ? (g == SIFT_SCOPE_L1_CAP ? 2 : 1) : 3;
 			gr->metrics[row] = g + row;
+			if (float_measure)
+			{
+				double		amount = g == SIFT_SCOPE_L1_CAP ? g + row : 1e20;
+
+				memcpy(&gr->metrics[row], &amount, sizeof(amount));
+			}
 			gr->time_null[row] = 1;
 		}
 	}
@@ -636,7 +642,8 @@ main(void)
 {
 	test_scaling_refresh_and_excl_spill();
 	test_keys_touched_exact_members();
-	test_measure_only_slice_repair();
+	test_measure_only_slice_repair(false);
+	test_measure_only_slice_repair(true);
 	test_off64_roundtrip();
 	test_tombstone_compaction_and_entity_month();
 	test_em_incremental_and_null_time();

@@ -714,6 +714,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	else if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		bs.flags |= SIFT_SMETA_ENTITY_MONTH;
+	else
+		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	if (own_scratch)
 	{
 		sift_scpool_init(&scratch_pool, CurrentMemoryContext, pool_inline);
@@ -737,6 +739,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 	sift_scpool_init(&pool, CurrentMemoryContext, pool_inline);
 	sift_scpool_init(&entries_pool, CurrentMemoryContext, ent_limit);
+	pool.borrow_source = job->spec.output == NULL ? NULL : job->spec.output->borrow_source;
 	for (uint32 i = 0; i < base; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0});
@@ -746,7 +749,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		if (dead[i])
 			e = (SiftScopeL0SliceEntry) {0};
 		else
-			sift_scpool_append_section(&pool, &old->l0, sift_scope_l0_cube_off(old, i, &e), e.cube_len);
+		{
+			const uint64 off = sift_scope_l0_cube_off(old, i, &e);
+
+			if (!sift_scpool_borrow(&pool, &old->l0, off, e.cube_len))
+				sift_scpool_append_section(&pool, &old->l0, off, e.cube_len);
+		}
 		e.cube_off = (uint32) (pool.len - e.cube_len);
 		sift_scpool_append(&entries_pool, &e, sizeof(e));
 		nentries++;

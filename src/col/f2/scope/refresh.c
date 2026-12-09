@@ -44,8 +44,10 @@ int sift_test_f2_scope_cas_misses;
 SiftScopeDue
 sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
 {
-	return sift_scope_refresh_tier(d->nretired, d->nbridged, changed_pairs, d->added_rows - d->bridged_rows, d->kept_rows + d->bridged_rows,
-								   sift_f2s_overlay_rows(d->kept_rows + d->bridged_rows));
+	uint64		covered = d->kept_rows + d->bridged_rows;
+	uint64		added = d->added_rows - d->bridged_rows + (d->nretired > 0 ? d->unmerged_rows : 0);
+
+	return sift_scope_refresh_tier(d->nretired, d->nbridged, changed_pairs, added, covered, sift_f2s_overlay_rows(covered));
 }
 
 /* The granules and the rows of a part, read from its header in a context that goes at once: the parts of a relation are not kept open together */
@@ -73,6 +75,7 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 	bool	   *seen = palloc0(Max(old->hdr.nparts, 1));
 	SiftGenMap	named, live, covered;
 	uint64	   *added_rows = palloc(Max(nman, 1) * sizeof(uint64));
+	uint64		bridged_unnamed_rows = 0;
 
 	sift_f2s_meta_map(old, &named);
 	sift_f2s_gen_map_init(&live, nman);
@@ -91,7 +94,10 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 
 			sift_f2s_gen_map_put(&live, parts[j].part_gen, 0);
 			if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+			{
+				d->unmerged_rows += parts[j].nrows - parts[j].ndead;
 				continue;
+			}
 			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
 			if (ngranules == 0)
 				continue;
@@ -114,14 +120,16 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 		uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
 
 		if (gen != 0 && !seen[e])
-		{
 			d->retired[d->nretired++] = gen;
-			d->nbridged += sift_f2s_bridge_chain_live(rel, &live, &covered, gen, 0);
-		}
 	}
-	for (uint32 i = 0, at; i < d->nadded; i++)
-		if (sift_f2s_gen_map_find(&covered, d->added[i].part_gen, &at))
-			d->bridged_rows += added_rows[i];
+	if (d->nretired > 0 && sift_f2s_bridge_coverage(rel, d->retired, d->nretired, &live, &named, &covered, &bridged_unnamed_rows))
+	{
+		d->nbridged = d->nretired;
+		for (uint32 i = 0, at; i < d->nadded; i++)
+			if (sift_f2s_gen_map_find(&covered, d->added[i].part_gen, &at))
+				d->bridged_rows += added_rows[i];
+		d->bridged_rows -= Min(d->bridged_rows, bridged_unnamed_rows);
+	}
 	pfree(added_rows);
 	pfree(seen);
 }
@@ -313,7 +321,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
 	ScopeObjectOutput out;
-	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
+	SiftScopeWrite output = {.append = sift_scpool_write_cb,.arg = &out.pool,.borrow = sift_scpool_borrow,.borrow_source = old->chunk_reader};
 	ScopeObjectOutput rebuilt;
 	SiftScopeWrite scratch = {.append = sift_f2s_obj_append, .arg = &rebuilt, .read = sift_f2s_obj_read};
 	uint64		gen;
@@ -360,6 +368,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+	out.pool.borrow_source = output.borrow_source;
 	sift_f2s_obj_init(&rebuilt, out.limit);
 	spec.output = &output;
 	spec.scratch = &scratch;
@@ -457,7 +466,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		sift_scope_changed(owner, base->ord, stamp, snap, member_cap, NULL, 0, NULL, &changed) == SIFT_CONN_OK;
 	if (!known)
 		return false;
-	if (!defer && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
+	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
 	if (defer && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
@@ -488,7 +497,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 
 /* The summary of a scope after what changed since it was written: none when the overlay of the reads still serves what was added, else patched in one pass, or built again */
 static SiftManifestScopeRef
-refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
+refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool force)
 {
 	const SiftScopeStorage storage = {rel, rel};
 	SiftScopeMeta old;
@@ -499,7 +508,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		return ref;
 	if (!sift_f2s_object(rel, base->ord, &old, 0))
 		return rebuild_full(heap, rel, store, base, mr, snap);
-	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, true, &ref, NULL);
+	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, !force, &ref, NULL);
 	sift_scope_meta_close(&old);
 	return patched ? ref : rebuild_full(heap, rel, store, base, mr, snap);
 }
@@ -512,8 +521,22 @@ refresh_read_end(Relation rel, Snapshot snap)
 	sift_horizon_vacuum_read_end(rel);
 }
 
-int
-sift_f2_scope_refresh(Relation rel)
+static SiftManifestScopeRef
+refresh_due(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
+{
+	return refresh_one(heap, rel, store, cfg, mr, snap, false);
+}
+
+#ifdef SIFT_TESTING
+static SiftManifestScopeRef
+refresh_stale_for_test(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
+{
+	return refresh_one(heap, rel, store, cfg, mr, snap, true);
+}
+#endif
+
+static int
+refresh_scopes(Relation rel, ScopeBuilder build)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
@@ -581,7 +604,7 @@ sift_f2_scope_refresh(Relation rel)
 						continue;
 					sift_vacuum_delay_point();
 					sift_f2s_cfg(rel, store, s, &sc);
-					ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
+					ref = sift_f2s_build_scratch(build, heap, rel, store, &sc, &mr, snap);
 					sift_f2_pace_pay();
 					if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 					{
@@ -639,6 +662,20 @@ sift_f2_scope_refresh(Relation rel)
 	return nnews;
 }
 
+
+int
+sift_f2_scope_refresh(Relation rel)
+{
+	return refresh_scopes(rel, refresh_due);
+}
+
+#ifdef SIFT_TESTING
+int
+sift_f2_scope_refresh_stale(Relation rel)
+{
+	return refresh_scopes(rel, refresh_stale_for_test);
+}
+#endif
 
 /* The members whose pairs changed since the summary was written, past what a read patches when the journals cannot tell */
 static uint32

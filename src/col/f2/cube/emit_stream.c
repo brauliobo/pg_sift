@@ -240,7 +240,9 @@ init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, 
 void
 sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 {
-	if (p->file == NULL)
+	if (p->nrefs > 0)
+		sift_scope_stream_range(out, &(SiftScopeSection) {.len = p->len,.read = sift_scpool_read,.arg = p}, 0, p->len);
+	else if (p->file == NULL)
 	{
 		if (p->len > 0)
 			sift_scope_write(out, p->bytes.data, p->len);
@@ -365,6 +367,8 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 
 	st->local_out = (SiftScopeWrite) {.append = write_flat_cb, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
 	st->out = stream == NULL ? &st->local_out : stream;
+	st->mm_pool.borrow_source = st->l2_pool.borrow_source = st->out->borrow_source;
+	st->mm_wr.borrow = st->l2_wr.borrow = sift_scpool_borrow;
 	SIFT_INVARIANT(st->out->len == 0, "scope object: the output is not empty");
 	MemoryContextSwitchTo(caller);
 	sift_emit_l0_section(st->out, st->dir, &st->nsec, em, &st->l0_off64);
@@ -580,7 +584,6 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 	root.l1_first = st->key_l1_first;
 	root.l1_count = st->key_l1_count;
 
-	/* 2. SEC_SCOPE_TOPK */
 	stream_topk_key(st, rec, &root);
 
 	/* 3. SEC_SCOPE_MONTHMAP */
@@ -600,7 +603,6 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 		sift_scope_write_pad(&st->mm_wr);
 	}
 
-	/* 4. SEC_SCOPE_L2 */
 	sift_emit_l2_root(&st->l2_wr, 0, rec, &root, &st->off64);
 
 	/* 5. SEC_SCOPE_L2_YEAR & SEC_SCOPE_DAYBLOCKS (per-key scratch -> descriptor pools) */

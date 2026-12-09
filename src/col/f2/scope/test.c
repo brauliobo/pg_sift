@@ -299,7 +299,7 @@ sift_test_f2_scope_current(PG_FUNCTION_ARGS)
 
 /* (index): the summaries that no longer described the parts or the pairs, built again */
 static int
-refresh(Oid relid)
+refresh(Oid relid, bool force)
 {
 	Oid			heapoid = IndexGetRelation(relid, true);
 	Relation	rel;
@@ -309,7 +309,7 @@ refresh(Oid relid)
 	if (OidIsValid(heapoid))
 		LockRelationOid(heapoid, ShareUpdateExclusiveLock);
 	rel = relation_open(relid, RowExclusiveLock);
-	n = sift_f2_scope_refresh(rel);
+	n = force ? sift_f2_scope_refresh_stale(rel) : sift_f2_scope_refresh(rel);
 	relation_close(rel, NoLock);
 	return n;
 }
@@ -317,7 +317,7 @@ refresh(Oid relid)
 Datum
 sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_INT32(refresh(sift_rel_must_exist(PG_GETARG_OID(0))));
+	PG_RETURN_INT32(refresh(sift_rel_must_exist(PG_GETARG_OID(0)), PG_NARGS() > 1 && PG_GETARG_BOOL(1)));
 }
 
 Datum
@@ -331,7 +331,7 @@ sift_test_f2_scope_refresh_cas(PG_FUNCTION_ARGS)
 	sift_test_f2_scope_cas_misses = PG_GETARG_INT32(1);
 	PG_TRY();
 	{
-		n = refresh(relid);
+		n = refresh(relid, false);
 		values[0] = Int32GetDatum(n);
 		values[1] = Int32GetDatum(PG_GETARG_INT32(1) - sift_test_f2_scope_cas_misses);
 	}

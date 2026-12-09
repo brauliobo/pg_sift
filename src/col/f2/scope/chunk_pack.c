@@ -473,8 +473,19 @@ put_planned_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, const Sc
 	uint32		chunk_crc,
 				chunk_len;
 
-	chunk_len = put_chunk(raw_obj, out, p->off, p->rlen, cold_end, spans, nspans, level, is_hot, old_ctree,
-						  p->old_off, p->old_len, p->old_crc, p->can_reuse, &chunk_off, &chunk_crc, &patch);
+	if (p->borrowed)
+	{
+		chunk_off = p->old_off;
+		chunk_len = p->old_len;
+		chunk_crc = p->old_crc;
+#ifdef SIFT_TESTING
+		sift_f2_scope_chunk_stats.last_total_chunks++;
+		sift_f2_scope_chunk_stats.last_reused_chunks++;
+#endif
+	}
+	else
+		chunk_len = put_chunk(raw_obj, out, p->off, p->rlen, cold_end, spans, nspans, level, is_hot, old_ctree,
+							  p->old_off, p->old_len, p->old_crc, p->can_reuse, &chunk_off, &chunk_crc, &patch);
 	if (is_hot)
 	{
 		ch->hot_off = chunk_off;
@@ -526,8 +537,6 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		if (was != NULL && was_raw == (uint32) s_raw && was_len > 0)
 			can_reuse = spans_match_relative(old_stream_off, s_off, (uint32) s_raw,
 											 old_ctree->spans, old_ctree->nspans, spans, nspans);
-		if (had)
-			old_stream_off += is_hot ? old_ctree->chunks[c].hot_raw_len : old_ctree->chunks[c].cold_raw_len;
 		if (is_hot)
 			chunks[c].hot_raw_len = (uint32) s_raw;
 		else
@@ -540,6 +549,10 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			.old_crc = was != NULL ? (is_hot ? was->hot_crc : was->cold_crc) : 0,
 			.can_reuse = can_reuse
 		};
+		plan[c].borrowed = can_reuse && out->reference_reused && (plan[c].old_off & SIFT_SCOPE_EXTENT_BIT) &&
+			sift_scpool_same_source(raw_obj, s_off, s_raw, old_ctree, old_stream_off);
+		if (had)
+			old_stream_off += is_hot ? old_ctree->chunks[c].hot_raw_len : old_ctree->chunks[c].cold_raw_len;
 		if (s_raw > 0 && s_raw <= SIFT_SCOPE_CHUNK_BYTES)
 			nsmall++;
 	}

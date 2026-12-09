@@ -136,6 +136,7 @@ INSERT INTO grp_map SELECT m, 201 FROM generate_series(1, 30) m ON CONFLICT DO N
 DELETE FROM grp_map WHERE item_id BETWEEN 100 AND 130 AND grp_id <> 201;
 VACUUM events;
 
+SELECT sift._test_f2_scope_refresh('events_c', true) = 1 AS refreshed_pair_edits;
 SELECT nkeys = 201 AS refreshed_keys, dirty_keys = 0 AS clean_after_vacuum FROM sift.scope_stats('events_c');
 SELECT check_parity('events') AS parity_after_refresh;
 

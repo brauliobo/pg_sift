@@ -344,7 +344,7 @@ SELECT sift.col_merge('facts_col', true) >= 0 AS merged;
 SELECT 'merged' AS state, v.* FROM verdict() v;
  state  | reads | differ | scope_reads | delta 
 --------+-------+--------+-------------+-------
- merged |    40 |      0 |          34 |    26
+ merged |    40 |      0 |          34 |     0
 (1 row)
 
 SELECT sift.col_verify('facts_col', true);

@@ -713,12 +713,75 @@ run_part_swap_reuse(void)
 	free_cr_world(&w);
 }
 
+static uint64 borrowed_bytes_read;
+
+static void
+read_borrowed_chunk(void *arg, uint64 off, uint64 len, void *out)
+{
+	(void) arg;
+	(void) off;
+	borrowed_bytes_read += len;
+	memset(out, 0, len);
+}
+
+static void
+run_reference_reuse(void)
+{
+	enum {NCHUNKS = 16, DIRTY = 6};
+	ScopeKeyRangeChunk old_chunks[NCHUNKS] = {0};
+	ScopeKeyRangeChunk new_chunks[NCHUNKS] = {0};
+	ScopeChunkReader old = {.hdr = {.nchunks = NCHUNKS},.chunks = old_chunks};
+	ScopeStreamSeg segs[NCHUNKS];
+	ScopeSubIndexPatch patches[NCHUNKS];
+	uint32		npatches = 0;
+	static const char dirty_bytes[SIFT_SCOPE_CHUNK_BYTES] = {1};
+	const SiftScopeSection borrowed = {.len = NCHUNKS * (uint64) SIFT_SCOPE_CHUNK_BYTES,.read = read_borrowed_chunk,.arg = &old};
+	SiftScopePool raw;
+	StringInfoData packed;
+	SiftScopeWrite out = {.append = si_append,.arg = &packed,.write_at = si_write_at,.reference_reused = true};
+	SiftScopeSection image;
+
+	sift_scpool_init(&raw, CurrentMemoryContext, SIFT_SCOPE_CHUNK_BYTES);
+	raw.borrow_source = &old;
+	for (uint32 c = 0; c < NCHUNKS; c++)
+	{
+		const uint64 off = c * (uint64) SIFT_SCOPE_CHUNK_BYTES;
+
+		old_chunks[c].hot_off = SIFT_SCOPE_EXTENT_BIT | ((uint64) (2 * c) << 32);
+		old_chunks[c].hot_len = 1234;
+		old_chunks[c].hot_raw_len = SIFT_SCOPE_CHUNK_BYTES;
+		segs[c] = (ScopeStreamSeg) {.off = off,.len = SIFT_SCOPE_CHUNK_BYTES,.k0 = c,.k1 = c + 1,.has_keys = true};
+		if (c == DIRTY)
+			sift_scpool_append(&raw, dirty_bytes, sizeof(dirty_bytes));
+		else
+			SIFT_CHECK(sift_scpool_borrow(&raw, &borrowed, off, SIFT_SCOPE_CHUNK_BYTES));
+	}
+	initStringInfo(&packed);
+	image = sift_scpool_section(&raw);
+	sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};
+	pack_stream_chunks(&image, &out, segs, NCHUNKS, segs, NCHUNKS, NCHUNKS, image.len, 0,
+					   NULL, 0, SIFT_SCOPE_BULK_LEVEL, true, &old, false, NULL, new_chunks, patches, &npatches);
+	SIFT_CHECK(borrowed_bytes_read == 0);
+	SIFT_CHECK(sift_f2_scope_chunk_stats.last_reused_chunks == NCHUNKS - 1);
+	SIFT_CHECK(sift_f2_scope_chunk_stats.last_total_chunks == NCHUNKS);
+	for (uint32 c = 0; c < NCHUNKS; c++)
+	{
+		if (c == DIRTY)
+			SIFT_CHECK(new_chunks[c].hot_off == 0 && new_chunks[c].hot_len == packed.len);
+		else
+			SIFT_CHECK(new_chunks[c].hot_off == old_chunks[c].hot_off && new_chunks[c].hot_len == old_chunks[c].hot_len);
+	}
+	pfree(packed.data);
+	sift_scpool_close(&raw);
+}
+
 int
 main(void)
 {
 	run_one_key_reuse(1, "touch-first-key");
 	run_one_key_reuse(100, "touch-mid-key");
 	run_grow_from_one_chunk();
+	run_reference_reuse();
 	run_part_swap_reuse();
 	return sift_check_summary();
 }

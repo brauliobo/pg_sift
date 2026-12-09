@@ -186,8 +186,15 @@ sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, ui
 	else if (len != 0)
 	{
 		const uint64 cap = 64 * 1024;
-		char	   *buf = palloc(Min(cap, len));
+		char	   *buf;
 
+		sift_scope_bytes_check(section, off, len);
+		if (out->borrow != NULL && out->borrow(out->arg, section, off, len))
+		{
+			out->len += len;
+			return;
+		}
+		buf = palloc(Min(cap, len));
 		for (uint64 at = 0; at < len;)
 		{
 			uint64		n = Min(cap, len - at);

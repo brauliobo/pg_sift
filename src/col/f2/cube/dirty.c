@@ -173,14 +173,18 @@ fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *a
 			const SiftScopeSubLoss *loss, uint32 *seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg *leaf = &repair->leaf[m];
+
 		if ((loss->leaves >> m & 1) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
 		{
-			SiftScopeLeafAgg *leaf = &repair->leaf[m];
-
 			merge_bounds(all, m, &leaf->min, &leaf->max, src->leaf[m].min, src->leaf[m].max, *seen >> m & 1);
 			*seen |= UINT32_C(1) << m;
 		}
-	for (uint32 d = 0; loss->groups != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+		if ((loss->float_leaves >> m & 1) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
+			leaf->sum_f += src->leaf[m].sum_f;
+	}
+	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
 	{
 		const SiftScopeDim *sd = repair_dim(src, d);
 		SiftScopeDim *dd = repair_dim(repair, d);
@@ -197,11 +201,15 @@ fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *a
 			SiftScopeGroupExt *de = sift_rec_ext(&repair->shape, to, dd->nk);
 
 			for (uint32 m = 0; m < all->shape.nmeas; m++)
+			{
 				if ((loss->groups >> m & 1) && sm[m].nn > 0)
 				{
 					merge_bounds(all, m, &de[m].min, &de[m].max, se[m].min, se[m].max, dm[m].nn > 0);
 					dm[m].nn = 1;
 				}
+				if (loss->float_groups >> m & 1)
+					dm[m].sum_f += sm[m].sum_f;
+			}
 		}
 	}
 	for (uint32 d = 0; d < all->shape.ndsets; d++)
@@ -210,7 +218,10 @@ fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *a
 			uint32		n;
 			const uint32 *ids = sift_scube_dset_ids(src, d, &n);
 
-			sift_scube_dset_append(repair, d, ids, src->dset[d]->overflow ? 1 : n);
+			if (src->dset[d]->overflow)
+				sift_scube_dset_append(repair, d, NULL, 1);
+			else
+				sift_scube_dset_append(repair, d, ids, n);
 		}
 }
 
@@ -218,16 +229,22 @@ static void
 apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
+	{
+		if (loss->float_leaves >> m & 1)
+			all->leaf[m].sum_f = repair->leaf[m].sum_f;
 		if (seen >> m & 1)
 		{
 			all->leaf[m].min = repair->leaf[m].min;
 			all->leaf[m].max = repair->leaf[m].max;
 		}
-	for (uint32 d = 0; loss->groups != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+	}
+	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
 	{
 		SiftScopeDim *sd = repair_dim(repair, d);
 		SiftScopeDim *dd = repair_dim(all, d);
 
+		if (dd->overflow)
+			continue;
 		sift_sdim_sort(&repair->shape, sd);
 		for (uint32 j = 0; j < dd->ngroups; j++)
 		{
@@ -238,11 +255,18 @@ apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSub
 
 			if (found)
 			{
-				const SiftScopeGroupExt *se = sift_rec_ext(&repair->shape, sift_dim_rec(&repair->shape, sd, idx), sd->nk);
+				char	   *from = sift_dim_rec(&repair->shape, sd, idx);
+				const SiftScopeGroupExt *se = sift_rec_ext(&repair->shape, from, sd->nk);
+				const SiftScopeGroupM *sm = sift_rec_m(from, sd->nk);
+				SiftScopeGroupM *dm = sift_rec_m(to, dd->nk);
 
 				for (uint32 m = 0; m < all->shape.nmeas; m++)
+				{
 					if (loss->groups >> m & 1)
 						de[m] = se[m];
+					if (loss->float_groups >> m & 1)
+						dm[m].sum_f = sm[m].sum_f;
+				}
 			}
 		}
 	}
@@ -259,7 +283,7 @@ apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSub
 static bool
 repair_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftScopeCubeAcc *all, const SiftScopeSubLoss *loss)
 {
-	const bool	needs_slices = loss->groups != 0 || loss->dsets != 0;
+	const bool	needs_slices = (loss->groups | loss->dsets | loss->float_groups) != 0;
 	SiftScopeCubeAcc repair;
 	uint32		seen = 0;
 	bool		exact = true;
@@ -329,12 +353,12 @@ sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *p)
 			exact = SIFT_SCOPE_REF_SLICED(refs[j].slice_id) && sift_scope_slice_cube(old, refs[j].slice_id, &slice);
 			if (exact)
 			{
-				exact = (sift_scube_sub_tracked(&all, &slice, UINT32_MAX, &loss) & SIFT_SUB_FLOAT) == 0;
+				(void) sift_scube_sub_tracked(&all, &slice, UINT32_MAX, &loss);
 				sift_scube_free(&slice);
 			}
 		}
 	}
-	if (exact && (loss.leaves != 0 || loss.groups != 0 || loss.dsets != 0))
+	if (exact && (loss.leaves | loss.groups | loss.dsets | loss.float_leaves | loss.float_groups) != 0)
 		exact = repair_slices(old, p, &all, &loss);
 	if (exact)
 	{

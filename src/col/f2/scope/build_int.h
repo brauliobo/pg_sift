@@ -34,6 +34,7 @@ typedef struct SiftF2PartDiff
 	uint64		added_rows;
 	uint64		bridged_rows;
 	uint64		kept_rows;
+	uint64		unmerged_rows;
 } SiftF2PartDiff;
 
 extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d);

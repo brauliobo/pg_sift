@@ -210,7 +210,7 @@ SELECT * FROM reads();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | Join
+ 2 | t    | Member scan
 (2 rows)
 
 SELECT sift.col_maintain('events_col') AS rewritten;
@@ -223,7 +223,7 @@ SELECT * FROM reads();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | Join
+ 2 | t    | Member scan
 (2 rows)
 
 SELECT sift.col_verify('events_col', true);

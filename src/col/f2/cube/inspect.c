@@ -18,6 +18,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
 #include "col/f2/scope/chunk_cow.h"
+#include "col/f2/scope/scope.h"
 #include "col/f2/scope/storage.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
@@ -78,6 +79,7 @@ scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftMani
 	SiftScopeMeta m;
 	ScopeChunkReader *packed;
 	SiftScopeSpecs *specs = sift_scope_specs(r->rel);
+	uint64		bytes = part->hdr.stream_bytes;
 	Datum		v[SC_NCOLS] = {0};
 	bool		nulls[SC_NCOLS] = {false};
 
@@ -100,8 +102,18 @@ scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftMani
 	v[SC_L1_NODES] = Int32GetDatum((int32) m.hdr.nl1_nodes);
 	v[SC_L2_ROOTS] = Int32GetDatum((int32) m.hdr.nkeys);
 	v[SC_TOPK_KEYS] = Int32GetDatum(roots_with_ring(&m));
-	packed = m.chunk_reader;
-	v[SC_BYTES] = Int64GetDatum((int64) (packed->cow != NULL ? packed->cow->len : part->hdr.stream_bytes));
+	if (m.chunk_reader != NULL)
+	{
+		packed = m.chunk_reader;
+
+		if (packed->cow != NULL)
+			bytes = packed->cow->len;
+		else if (packed->nextents > 0)
+			bytes = packed->sec->len;
+		for (uint32 i = 0; i < packed->nextents; i++)
+			bytes += packed->extents[i].len;
+	}
+	v[SC_BYTES] = Int64GetDatum((int64) bytes);
 	nulls[SC_DIRTY_KEYS] = base != NULL ? !sift_scope_am_current(base, r->rel, &m) : !sift_f2_scope_current(r->rel, ref->scope_ord);
 	v[SC_DIRTY_KEYS] = Int32GetDatum(0);
 	v[SC_CLUSTERED] = BoolGetDatum((m.hdr.flags & SIFT_SMETA_CLUSTERED) != 0);

@@ -21,6 +21,7 @@
 #include "core/dispatch.h"
 #include "core/horizon.h"
 #include "core/memtrack.h"
+#include "core/u64set.h"
 
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_4"
 #define SIFT_BRIDGE_MAX_EXTENTS	1024
@@ -485,26 +486,87 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 	return false;
 }
 
-bool
-sift_f2s_bridge_chain_live(Relation rel, const SiftGenMap *live, SiftGenMap *covered, uint64 gen, uint32 hop)
+typedef struct BridgeCoverage
+{
+	Relation	rel;
+	const SiftGenMap *live;
+	const SiftGenMap *named;
+	SiftGenMap *covered;
+	SiftU64Set walked;
+	SiftU64Set replacements;
+	SiftU64Set seen_inputs;
+	struct
+	{
+		uint64		gen;
+		uint64		rows;
+	}		   *input;
+	uint32		ninput;
+	uint32		cap;
+} BridgeCoverage;
+
+static bool
+bridge_chain_live(BridgeCoverage *c, uint64 gen, uint32 hop)
 {
 	SiftPartDesc desc, inputs[SIFT_BRIDGE_MAX_OLD];
 	uint64		part_id, outputs[SIFT_BRIDGE_MAX_NEW], sigs[SIFT_BRIDGE_MAX_NEW];
 	uint32		at, nold, nnew;
 
-	if (sift_f2s_gen_map_find(live, gen, &at))
+	if (sift_f2s_gen_map_find(c->live, gen, &at))
 	{
-		if (!sift_f2s_gen_map_find(covered, gen, &at))
-			sift_f2s_gen_map_put(covered, gen, 0);
+		sift_f2s_gen_map_put(c->covered, gen, 0);
 		return true;
 	}
 	if (hop == SIFT_BRIDGE_MAX_HOPS ||
-		!sift_f2s_bridge_lookup(rel, gen, &desc, &part_id, inputs, &nold, outputs, sigs, &nnew))
+		!sift_f2s_bridge_lookup(c->rel, gen, &desc, &part_id, inputs, &nold, outputs, sigs, &nnew))
 		return false;
+	if (!sift_u64set_add(&c->walked, inputs[0].part_gen))
+		return true;
 	for (uint32 i = 0; i < nnew; i++)
-		if (!sift_f2s_bridge_chain_live(rel, live, covered, outputs[i], hop + 1))
+	{
+		sift_u64set_add(&c->replacements, outputs[i]);
+		if (!bridge_chain_live(c, outputs[i], hop + 1))
 			return false;
+	}
+	for (uint32 i = 0; i < nold; i++)
+	{
+		const uint64 input = inputs[i].part_gen;
+
+		if (sift_f2s_gen_map_find(c->named, input, &at) || !sift_u64set_add(&c->seen_inputs, input))
+			continue;
+		if (c->ninput == c->cap)
+		{
+			uint32		cap = Max(16U, c->cap * 2);
+
+			c->input = c->input == NULL ? palloc(cap * sizeof(*c->input)) : repalloc(c->input, cap * sizeof(*c->input));
+			c->cap = cap;
+		}
+		c->input[c->ninput].gen = input;
+		c->input[c->ninput++].rows = inputs[i].nrows - inputs[i].ndead;
+	}
 	return true;
+}
+
+bool
+sift_f2s_bridge_coverage(Relation rel, const uint64 *retired, uint32 nretired, const SiftGenMap *live,
+						 const SiftGenMap *named, SiftGenMap *covered, uint64 *unnamed_rows)
+{
+	BridgeCoverage c = {.rel = rel,.live = live,.named = named,.covered = covered};
+	bool		ok = true;
+
+	sift_u64set_init(&c.walked, 0);
+	sift_u64set_init(&c.replacements, 0);
+	sift_u64set_init(&c.seen_inputs, 0);
+	for (uint32 i = 0; i < nretired && ok; i++)
+		ok = bridge_chain_live(&c, retired[i], 0);
+	for (uint32 i = 0; i < c.ninput; i++)
+		if (!sift_u64set_has(&c.replacements, c.input[i].gen))
+			*unnamed_rows += c.input[i].rows;
+	if (c.input != NULL)
+		pfree(c.input);
+	sift_u64set_free(&c.seen_inputs);
+	sift_u64set_free(&c.replacements);
+	sift_u64set_free(&c.walked);
+	return ok;
 }
 
 bool
@@ -730,7 +792,7 @@ sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen)
 }
 
 void
-sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id)
+sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id, const SiftPendDelIndex *dead)
 {
 	BridgeSkipSet *set = skip_set_get(owner, cx);
 
@@ -744,7 +806,7 @@ sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPart
 			? MemoryContextAlloc(cx, set->unnamed_cap * sizeof(SiftBridgeUnnamed))
 			: repalloc(set->unnamed, set->unnamed_cap * sizeof(SiftBridgeUnnamed));
 	}
-	set->unnamed[set->nunnamed++] = (SiftBridgeUnnamed) {.desc = *desc,.part_id = part_id};
+	set->unnamed[set->nunnamed++] = (SiftBridgeUnnamed) {.desc = *desc,.part_id = part_id,.dead = dead};
 }
 
 const SiftBridgeUnnamed *

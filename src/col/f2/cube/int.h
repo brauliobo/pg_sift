@@ -114,6 +114,8 @@ typedef struct SiftScopeSubLoss
 	uint32		leaves;
 	uint32		groups;
 	uint32		dsets;
+	uint32		float_leaves;
+	uint32		float_groups;
 } SiftScopeSubLoss;
 
 extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss);
@@ -274,6 +276,14 @@ typedef struct SiftKeyRec
 #define SIFT_SCPOOL_BLK			(64 * 1024)
 #define SIFT_SCPOOL_CACHE_SLOTS	8
 
+typedef struct SiftScopePoolRef
+{
+	uint64		off;
+	uint64		len;
+	uint64		owned_off;
+	SiftScopeSection source;
+} SiftScopePoolRef;
+
 typedef struct SiftScopePool
 {
 	MemoryContext mcxt;
@@ -281,6 +291,11 @@ typedef struct SiftScopePool
 	BufFile    *file;
 	uint64		len;
 	uint64		limit;
+	uint64		owned_len;
+	const void *borrow_source;
+	SiftScopePoolRef *refs;
+	uint32		nrefs;
+	uint32		cap_refs;
 	uint64		disk_len;
 	uint64	   *blk_off;
 	uint8	   *blk_flags;
@@ -300,6 +315,8 @@ typedef struct SiftScopePool
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
 extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
+extern bool sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len);
+extern bool sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off);
 extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 off, uint64 len);
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
 extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);

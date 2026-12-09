@@ -43,7 +43,7 @@ END $$;
 CREATE TABLE unrelated_tick (id int PRIMARY KEY) WITH (autovacuum_enabled = false);
 
 -- ============================================================================
--- 1. 600-row single-txn batch edit on F2 journal & entity_groups stays incremental (NO SIFT_CONN_TRIMMED)
+-- 1. A 600-row journal edit retains its records and a 1024-row pair edit refreshes incrementally
 -- ============================================================================
 CREATE TABLE dims (
 	dim_id int PRIMARY KEY,
@@ -71,7 +71,7 @@ SELECT records >= 600 AS f2_journal_kept_600,
        f1_parity('SELECT d.cat_a, count(*) AS n, sum(f.metric) AS s FROM dim_facts f JOIN dims d ON d.dim_id = f.dim_id GROUP BY 1 ORDER BY 1') AS f2_journal_parity
 FROM sift.col_connection_state('dims_col');
 
--- 600-row single-txn entity_groups edit stays incremental (dirty refresh, NOT full rebuild)
+-- 1024-row single-txn entity_groups edit stays incremental (dirty refresh, NOT full rebuild)
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
 	group_id  int NOT NULL,
@@ -79,7 +79,7 @@ CREATE TABLE entity_groups (
 ) WITH (autovacuum_enabled = false);
 CREATE UNIQUE INDEX entity_groups_pk ON entity_groups (entity_id, group_id) WHERE excl_col IS NULL;
 
-INSERT INTO entity_groups SELECT e, 1 + (e % 12), NULL FROM generate_series(1, 800) e;
+INSERT INTO entity_groups SELECT e, 1 + (e % 12), NULL FROM generate_series(1, 1200) e;
 
 CREATE TABLE facts (
 	id         bigint PRIMARY KEY,
@@ -93,7 +93,7 @@ CREATE TABLE facts (
 
 INSERT INTO facts
 SELECT i,
-       1 + ((i * 7919) % 800),
+       1 + ((i * 7919) % 1200),
        DATE '2024-01-01' + ((i % 400) || ' days')::interval,
        CASE WHEN (i % 20) = 3 THEN TIMESTAMPTZ '2025-01-01 00:00:00+00' ELSE NULL END,
        (((i * 104729) % 100000) / 100.0)::numeric(12,2),
@@ -110,11 +110,11 @@ WITH (
 );
 
 SELECT (sift._test_f2_scope_build_stats(true))."full" >= 0 AS stats_reset_1;
-UPDATE entity_groups SET group_id = 1 + ((group_id + 1) % 12) WHERE entity_id <= 600;
-SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refreshed_600;
-SELECT "full" = 0 AS no_full_rebuild_600,
-       dirty >= 1 AS incremental_dirty_600,
-       f1_parity('SELECT eg.group_id, count(*) AS n, sum(f.metric_a) AS s FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id WHERE eg.excl_col IS NULL GROUP BY 1 ORDER BY 1') AS parity_600
+UPDATE entity_groups SET group_id = 1 + ((group_id + 1) % 12) WHERE entity_id <= 1024;
+SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refreshed_1024;
+SELECT "full" = 0 AS no_full_rebuild_1024,
+       dirty >= 1 AS incremental_dirty_1024,
+       f1_parity('SELECT eg.group_id, count(*) AS n, sum(f.metric_a) AS s FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id WHERE eg.excl_col IS NULL GROUP BY 1 ORDER BY 1') AS parity_1024
 FROM sift._test_f2_scope_build_stats(true);
 
 -- ============================================================================
@@ -331,7 +331,7 @@ END $$;
 
 -- Refresh after 1 integer-member edit must NOT dirty all 12 keys (integer L1 Blooms!)
 SELECT (sift._test_f2_scope_build_stats(true))."full" >= 0 AS stats_reset_5;
-SELECT sift._test_f2_scope_refresh('dim_events_s') >= 0 AS refreshed_5;
+SELECT sift._test_f2_scope_refresh('dim_events_s', true) = 1 AS refreshed_5;
 SELECT l1_flushes <= 4 AS int_bloom_selective_refresh,
        "full" = 0 AND dirty >= 1 AS int_edit_incremental
 FROM sift._test_f2_scope_build_stats(true);

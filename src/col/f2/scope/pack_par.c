@@ -574,6 +574,13 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				c1++;
 				continue;
 			}
+			if (plan[c1].borrowed)
+			{
+				plan[c1].action = 1;
+				plan[c1].crc = plan[c1].old_crc;
+				c1++;
+				continue;
+			}
 			if (njobs >= win_cap || (Size) raw_used + rlen > raw_cap)
 				break;
 			CHECK_FOR_INTERRUPTS();

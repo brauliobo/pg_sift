@@ -118,7 +118,7 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 {
 	if (len == 0)
 		return;
-	if (p->file == NULL && (len > p->limit || p->len > p->limit - len))
+	if (p->file == NULL && (len > p->limit || p->owned_len > p->limit - len))
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
 
@@ -136,12 +136,128 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 	else
 		appendBinaryStringInfo(&p->bytes, data, (int) len);
 	p->len += len;
+	p->owned_len += len;
 }
 
 void
 sift_scpool_write_cb(void *arg, const void *bytes, uint64 len)
 {
 	sift_scpool_append(arg, bytes, len);
+}
+
+static uint32
+next_pool_ref(const SiftScopePool *p, uint64 off)
+{
+	uint32		lo = 0, hi = p->nrefs;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		const SiftScopePoolRef *r = &p->refs[mid];
+
+		if (r->off + r->len <= off)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+static void
+append_ref(SiftScopePool *p, SiftScopeSection source, uint64 len)
+{
+	SiftScopePoolRef *prev = p->nrefs > 0 ? &p->refs[p->nrefs - 1] : NULL;
+
+	if (prev != NULL && prev->off + prev->len == p->len && prev->source.off + prev->len == source.off)
+		prev->len += len;
+	else
+	{
+		if (p->nrefs == p->cap_refs)
+		{
+			uint32		cap = Max(16U, p->cap_refs * 2);
+
+			if (cap > MaxAllocSize / sizeof(*p->refs))
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope pool reference index exceeds memory limit"),
+								errhint("Use fewer scope keys or partitions per summary build.")));
+			p->refs = p->refs == NULL ? MemoryContextAlloc(p->mcxt, cap * sizeof(*p->refs)) :
+				repalloc(p->refs, cap * sizeof(*p->refs));
+			p->cap_refs = cap;
+		}
+		p->refs[p->nrefs++] = (SiftScopePoolRef) {.off = p->len,.len = len,.owned_off = p->owned_len,.source = source};
+	}
+	p->len += len;
+}
+
+bool
+sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len)
+{
+	SiftScopePool *p = arg;
+	const SiftScopePool *from;
+
+	if (p->borrow_source == NULL || s->p != NULL || len == 0)
+		return false;
+	if (s->arg == p->borrow_source)
+	{
+		SiftScopeSection source = *s;
+
+		sift_scope_bytes_check(s, off, len);
+		source.off += off;
+		append_ref(p, source, len);
+		return true;
+	}
+	if (s->read != sift_scpool_read)
+		return false;
+	from = s->arg;
+	if (from->borrow_source != p->borrow_source || from->nrefs == 0)
+		return false;
+	sift_scope_bytes_check(s, off, len);
+	off += s->off;
+	for (uint32 i = next_pool_ref(from, off); len > 0;)
+	{
+		const SiftScopePoolRef *r = i < from->nrefs ? &from->refs[i] : NULL;
+		uint64		take;
+
+		if (r == NULL || off < r->off)
+		{
+			SiftScopeSection owned = {.len = from->len,.read = sift_scpool_read,.arg = s->arg};
+
+			take = r != NULL ? Min(len, r->off - off) : len;
+			sift_scpool_append_section(p, &owned, off, take);
+		}
+		else
+		{
+			SiftScopeSection source = r->source;
+
+			take = Min(len, r->off + r->len - off);
+			source.off += off - r->off;
+			append_ref(p, source, take);
+			i++;
+		}
+		off += take;
+		len -= take;
+	}
+	return true;
+}
+
+bool
+sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off)
+{
+	const SiftScopePool *p;
+	const SiftScopePoolRef *r;
+	uint32		i;
+
+	if (s->read != sift_scpool_read)
+		return false;
+	p = s->arg;
+	if (p->borrow_source != source)
+		return false;
+	off += s->off;
+	i = next_pool_ref(p, off);
+	if (i == p->nrefs)
+		return false;
+	r = &p->refs[i];
+	return off >= r->off && len <= r->off + r->len - off && r->source.off + (off - r->off) == source_off;
 }
 
 void
@@ -217,10 +333,9 @@ pool_fetch_block(SiftScopePool *p, uint32 blk)
 	return victim;
 }
 
-void
-sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst)
+static void
+pool_read_owned(SiftScopePool *p, uint64 off, uint64 len, void *dst)
 {
-	SiftScopePool *p = arg;
 	char	   *out = (char *) dst;
 
 	if (len == 0)
@@ -250,10 +365,43 @@ sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst)
 	}
 }
 
+void
+sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	SiftScopePool *p = arg;
+	char	   *out = dst;
+
+	for (uint32 i = next_pool_ref(p, off); len > 0;)
+	{
+		const SiftScopePoolRef *r = i < p->nrefs ? &p->refs[i] : NULL;
+		uint64		take;
+
+		if (r == NULL)
+		{
+			take = len;
+			pool_read_owned(p, p->owned_len - (p->len - off), take, out);
+		}
+		else if (off < r->off)
+		{
+			take = Min(len, r->off - off);
+			pool_read_owned(p, r->owned_off - (r->off - off), take, out);
+		}
+		else
+		{
+			take = Min(len, r->off + r->len - off);
+			r->source.read(r->source.arg, r->source.off + (off - r->off), take, out);
+			i++;
+		}
+		off += take;
+		out += take;
+		len -= take;
+	}
+}
+
 SiftScopeSection
 sift_scpool_section(const SiftScopePool *p)
 {
-	if (p->file != NULL)
+	if (p->file != NULL || p->nrefs > 0)
 		return (SiftScopeSection) {.len = p->len, .read = sift_scpool_read, .arg = (void *) p};
 	return (SiftScopeSection) {.p = p->bytes.data, .len = p->len};
 }
@@ -294,7 +442,11 @@ pool_free(SiftScopePool *p)
 	p->wbuf = NULL;
 	p->nblks = p->cap_blks = p->wlen = 0;
 	pool_cache_reset(p);
-	p->len = p->disk_len = 0;
+	if (p->refs != NULL)
+		pfree(p->refs);
+	p->refs = NULL;
+	p->nrefs = p->cap_refs = 0;
+	p->len = p->owned_len = p->disk_len = 0;
 	p->blks_decompressed = p->bytes_decompressed = 0;
 	p->need_seek = false;
 }

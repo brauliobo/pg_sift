@@ -23,7 +23,7 @@ CREATE FUNCTION sift._test_f2_scope_keys(index regclass, scope_ord int4, month i
 CREATE FUNCTION sift._test_f2_scope_latest(index regclass, scope_ord int4, scope_key int8, n int4) RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_f2_scope_latest' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_info(index regclass, scope_ord int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_scope_info' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_current(index regclass, scope_ord int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_scope_current' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_f2_scope_refresh(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_refresh(index regclass, force bool DEFAULT false) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_refresh_cas(index regclass, misses int4, OUT refreshed int4, OUT rejected int4)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh_cas' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_pack_legacy() RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_scope_pack_legacy' LANGUAGE C STRICT;

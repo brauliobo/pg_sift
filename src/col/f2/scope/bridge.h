@@ -37,10 +37,13 @@ extern void sift_f2s_bridge_attach(void);
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern void sift_f2s_bridge_prune(Relation rel);
 
+struct SiftPendDelIndex;
+
 typedef struct SiftBridgeUnnamed
 {
 	SiftPartDesc desc;
 	uint64		part_id;
+	const struct SiftPendDelIndex *dead;
 } SiftBridgeUnnamed;
 
 /* Look up a retired part_gen for rel; briefly waits if compaction is mid-commit */
@@ -56,7 +59,8 @@ typedef struct SiftBridgeDeletes
 } SiftBridgeDeletes;
 
 struct SiftGenMap;
-extern bool sift_f2s_bridge_chain_live(Relation rel, const struct SiftGenMap *live, struct SiftGenMap *covered, uint64 gen, uint32 hop);
+extern bool sift_f2s_bridge_coverage(Relation rel, const uint64 *retired, uint32 nretired, const struct SiftGenMap *live,
+									const struct SiftGenMap *named, struct SiftGenMap *covered, uint64 *unnamed_rows);
 
 extern bool sift_f2s_bridge_deletes(Relation rel, Snapshot snap, const SiftPartDesc *part, uint64 part_id,
 								   uint64 expected_sig, SiftBridgeDeletes *dead);
@@ -66,7 +70,7 @@ extern void sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation re
 extern void sift_f2s_bridge_unpin(const void *owner);
 extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);
 extern bool sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen);
-extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id);
+extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id, const struct SiftPendDelIndex *dead);
 extern const SiftBridgeUnnamed *sift_f2s_bridge_unnamed(const void *owner, uint32 *n);
 
 #endif							/* SIFT_F2_SCOPE_BRIDGE_H */

@@ -70,7 +70,7 @@ SELECT
 -- 1-key dirty refresh on skewed group 1: exact parity + clean chunk reuse
 SELECT (sift._test_f2_scope_pack_stats(true)).total_chunks >= 0 AS stats_reset;
 INSERT INTO entity_groups VALUES (102, 1);
-SELECT sift._test_f2_scope_refresh('facts_skew_idx') = 1 AS refreshed_skew_key,
+SELECT sift._test_f2_scope_refresh('facts_skew_idx', true) = 1 AS refreshed_skew_key,
 	cube_diff('facts_skew_idx') AS diff_after_skew_refresh,
 	(SELECT count(*) FROM sift.check('facts_skew_idx')) AS problems_after_skew_refresh;
 
@@ -81,7 +81,7 @@ FROM sift._test_f2_scope_pack_stats(false) p;
 
 -- 1-key dirty refresh on a small group (group 250): exact parity + high chunk reuse
 INSERT INTO entity_groups VALUES (103, 250);
-SELECT sift._test_f2_scope_refresh('facts_skew_idx') = 1 AS refreshed_small_key,
+SELECT sift._test_f2_scope_refresh('facts_skew_idx', true) = 1 AS refreshed_small_key,
 	cube_diff('facts_skew_idx') AS diff_after_small_refresh,
 	(SELECT count(*) FROM sift.check('facts_skew_idx')) AS problems_after_small_refresh;
 

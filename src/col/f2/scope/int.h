@@ -106,6 +106,7 @@ typedef struct SiftF2ScopeSlot
 	bool		dv_read;
 	bool		dv_stamp_read;
 	SiftChainStamp dv_stamp;
+	const SiftPendDelIndex *bridge_dead;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */
 	SiftTidIndexEntry *tix;
 	uint32	   *px_gran;		/* the granules that hold an address of px, ascending (sift_f2s_tid_granules); NULL: each granule may hold one */
@@ -161,7 +162,7 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	bool		any_dirty;
-	const struct SiftPendDelIndex *bridge_dead;
+	uint32		bridge_rows;
 	MemoryContext gcx;
 	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
@@ -385,6 +386,7 @@ extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, 
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 extern void sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r);
 extern bool sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row);
+extern const SiftPendDelIndex *sift_f2s_slot_pending(SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, const SiftPendDelIndex *pending);
 /* over_px.c: the partitions have pending deletes or the parts unsettled inserts, which only the granules a read mask keeps are asked for */
 extern bool sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr);
 /* The read mask of the keys and the changed members of the query within span, kept with p: the summary's L1 nodes are read once per span */

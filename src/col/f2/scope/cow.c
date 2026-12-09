@@ -319,7 +319,7 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 			ext->header_blk = mv.header_blk;
 			ext->extent_count = sift_part_open(rel, mv.header_blk, gen, 0)->hdr.total_extents;
 			hot = palloc(r->hdr.hot_hdr_len);
-			sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot);
+			sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot);
 			if (nroot_to > 0)
 				sift_part_prefer_extents(rel, root_to, nroot_to);
 			upd = sift_f2s_write_root_header(rel, ord, r, &r->hdr, hot, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);

@@ -334,7 +334,7 @@ UPDATE sb_groups SET group_id = 99 WHERE entity_id = 1;
 DO $$
 BEGIN
 	SET LOCAL sift.test_dsm_fail = 'manifest_reserve';
-	PERFORM sift._test_f2_scope_refresh('sb_facts_idx');
+	PERFORM sift._test_f2_scope_refresh('sb_facts_idx', true);
 	RAISE EXCEPTION 'expected manifest_reserve error';
 EXCEPTION
 	WHEN disk_full THEN
@@ -357,7 +357,7 @@ UPDATE sb_groups SET group_id = 98 WHERE entity_id = 1;
 DO $$
 BEGIN
 	SET LOCAL sift.test_dsm_fail = 'manifest_drop_snap';
-	PERFORM sift._test_f2_scope_refresh('sb_facts_idx');
+	PERFORM sift._test_f2_scope_refresh('sb_facts_idx', true);
 	RAISE EXCEPTION 'expected manifest_drop_snap error';
 EXCEPTION
 	WHEN insufficient_resources THEN

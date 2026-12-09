@@ -625,7 +625,7 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 			if (dm[m].nn == 0)
 				dm[m].sum_f = 0.0;
 			else if (sm[m].nn > 0 && *sift_rec_cnt(drec, nk) > 0 && float_cancelled(gross, dm[m].sum_f))
-				mask |= UINT64CONST(1) << 32;
+				mask |= UINT64CONST(1) << (32 + m);
 		}
 		else
 			dm[m].sum -= sm[m].sum;
@@ -684,7 +684,10 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		if (dst->row_count - src->row_count == l->nnull)
 			l->sum_f = 0.0;
 		else if (has && is_float(dst, m) && float_cancelled(gross, l->sum_f))
+		{
+			loss->float_leaves |= UINT32_C(1) << m;
 			mask |= SIFT_SUB_FLOAT;
+		}
 		sift_scube_leaf_bin_sub(l, o);
 	}
 	if (src->has_time && dst->has_time && (src->time_min == dst->time_min || src->time_max == dst->time_max))
@@ -704,6 +707,7 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 			uint64		group = sift_sdim_sub(dst, dd, (SiftScopeDim *) sd, group_sub);
 
 			loss->groups |= (uint32) group;
+			loss->float_groups |= (uint32) (group >> 32);
 			mask |= ((uint32) group ? SIFT_SUB_BOUNDS : 0) | (group >> 32 ? SIFT_SUB_FLOAT : 0);
 		}
 	}
