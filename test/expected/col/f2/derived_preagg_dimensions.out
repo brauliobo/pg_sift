@@ -1,7 +1,7 @@
 \set ECHO none
 d::timestamp|t
 t|t
-z AT TIME ZONE 'UTC'|t
+z AT TIME ZONE 'Etc/UTC'|t
 coarser buckets|t|t|t|t
 incompatible buckets|t|t|t
 group keys|t|t

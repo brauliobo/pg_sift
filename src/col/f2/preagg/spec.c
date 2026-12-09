@@ -370,7 +370,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);
 		int         leaf = att > 0 ? base->leaf[att] : -1;
 
-		if (leaf < 0 || !add_dim(s, leaf, sift_preagg_dimension_kind(&schema->cols[leaf])))
+		if (leaf < 0 || !add_dim(s, leaf, sift_preagg_filter_kind(&schema->cols[leaf])))
 			return "FILTER must read supported base columns that fit in the index dimensions.";
 	}
 	if ((why = add_declared_measures(s, schema, &d, &paths)) != NULL ||

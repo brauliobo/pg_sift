@@ -81,6 +81,14 @@ sift_preagg_dimension_kind(const SiftColDef *d)
 	return d->type == SIFT_COLT_UUID || d->type == SIFT_COLT_BYTEA ? SIFT_PDIM_IMAGE32 : 0;
 }
 
+SiftPreaggDimKind
+sift_preagg_filter_kind(const SiftColDef *d)
+{
+	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(d);
+
+	return kind == SIFT_PDIM_DICT32 || (kind == SIFT_PDIM_INT64 && d->type != SIFT_COLT_NUMERIC) ? kind : 0;
+}
+
 static bool
 numeric_leaf(const SiftColDef *leaf)
 {

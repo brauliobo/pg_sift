@@ -7,7 +7,7 @@
 
 TABLES=6
 ROUNDS=$(knob SIFT_HOOK_ROUNDS 9 9)
-PLAN_RUNS=$(knob SIFT_HOOK_PLAN_RUNS 150 75)
+PLAN_RUNS=$(knob SIFT_HOOK_PLAN_RUNS 400 150)
 LOOKUP_RUNS=$(knob SIFT_HOOK_LOOKUP_RUNS 3000 1200)
 WARMUP=100
 plan 10
@@ -37,7 +37,9 @@ FILL_PROBE="CREATE FUNCTION probes(bool) RETURNS int8 AS 'pg_sift', 'sift_test_f
 for d in postgres mixed; do
 	[[ $d == postgres ]] || db oz postgres "CREATE DATABASE mixed" >/dev/null
 	schema oz $d
-	db oz $d "$FILL_PROBE" >/dev/null || bail "probe function failed"
+	if [[ -n ${SIFT_TESTING-1} ]]; then
+		db oz $d "$FILL_PROBE" >/dev/null || bail "probe function failed"
+	fi
 done
 schema un postgres
 db un postgres "CREATE DATABASE mixed" >/dev/null
@@ -76,10 +78,14 @@ mkdir -p "$SCRIPTS"
 echo "EXPLAIN (COSTS off) $JOIN" >"$SCRIPTS/join.sql"
 printf 'PREPARE lookup AS %s;\nEXECUTE lookup\n' "$LOOKUP" >"$SCRIPTS/lookup.sql"
 
-out=$(probes postgres)
-check "a database without the extension: no relation of another access method is opened by a hook ($out)" test "$out" -eq 0
-out=$(probes mixed)
-check "a database with the extension and plain tables: none either ($out)" test "$out" -eq 0
+if [[ -n ${SIFT_TESTING-1} ]]; then
+	out=$(probes postgres)
+	check "a database without the extension: no relation of another access method is opened by a hook ($out)" test "$out" -eq 0
+	out=$(probes mixed)
+	check "a database with the extension and plain tables: none either ($out)" test "$out" -eq 0
+else
+	skip 2 "foreign relation probes require the testing library"
+fi
 
 un_scans=$(depend_scans un postgres)
 out=$(depend_scans oz postgres)
@@ -105,6 +111,6 @@ db oz mixed "CREATE TABLE docs (id int, body text)" "INSERT INTO docs SELECT g, 
 	"INSERT INTO facts SELECT g, g % 7, g FROM generate_series(1, 5000) g" "CREATE INDEX facts_i ON facts USING sift_col (k, v)" "VACUUM ANALYZE docs, facts" >/dev/null || bail "library setup failed"
 out=$(db oz mixed "SET enable_seqscan = off" "EXPLAIN (COSTS off) SELECT id FROM docs WHERE body @@> 'word7'")
 check "a sift index still serves its query in the database with plain tables" grep -q 'Sift' <<<"$out"
-out=$(db oz mixed "SET sift.enable_agg = on" "SET sift.agg_force = on" "EXPLAIN (COSTS off) SELECT k, count(*), sum(v) FROM facts GROUP BY k")
+out=$(db oz mixed "SET sift.enable_agg = on" "SET seq_page_cost = 1000" "EXPLAIN (COSTS off) SELECT k, count(*), sum(v) FROM facts GROUP BY k")
 check "a sift_col index still serves its aggregate" grep -q 'Sift' <<<"$out"
 finish

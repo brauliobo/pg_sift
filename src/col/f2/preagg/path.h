@@ -38,5 +38,6 @@ extern const char *sift_preagg_sketch_path(const SiftColSchema *base, int group,
 										  SiftPreaggSketchSpec *out);
 
 extern SiftPreaggDimKind sift_preagg_dimension_kind(const SiftColDef *column);
+extern SiftPreaggDimKind sift_preagg_filter_kind(const SiftColDef *column);
 
 #endif

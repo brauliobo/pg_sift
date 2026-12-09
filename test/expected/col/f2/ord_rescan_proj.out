@@ -518,11 +518,12 @@ SELECT relation::text, am AS kind, state, live_rows FROM sift.status('rp_b_p_by_
 (1 row)
 
 -- the plan reads the projection (the first line of each EXPLAIN that names it) and the rows are those of the heap (the order by an expression the projection does not have)
-CREATE FUNCTION rp_b_prun(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT source text, OUT index_only bool, OUT fetched bool) LANGUAGE plpgsql AS $$
+CREATE FUNCTION rp_b_prun(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT source text, OUT index_only bool, OUT fetched bool) LANGUAGE plpgsql
+SET random_page_cost = 0.01 AS $$
 DECLARE line text; a record; b record;
 BEGIN
 	index_only := false; fetched := false;
-	PERFORM set_config('sift.enable_agg', 'off', true);
+	PERFORM set_config('sift.enable_agg', 'on', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	PERFORM set_config('enable_seqscan', 'false', true);
 	PERFORM set_config('enable_bitmapscan', 'false', true);
@@ -533,6 +534,7 @@ BEGIN
 		IF line ~ '^ *Heap Fetches: ' THEN fetched := substr(line, position('Heap Fetches: ' IN line) + 14)::bigint > 0; END IF;
 	END LOOP;
 	EXECUTE 'SELECT count(*), md5(string_agg(w::text, ''|'')) FROM (' || q || ') w' INTO a;
+	PERFORM set_config('sift.enable_agg', 'off', true);
 	PERFORM set_config('enable_seqscan', 'true', true);
 	PERFORM set_config('enable_indexscan', 'false', true);
 	PERFORM set_config('enable_indexonlyscan', 'false', true);

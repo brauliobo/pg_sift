@@ -41,7 +41,8 @@ sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us)
 
 		if (cast->funcid == F_TIMESTAMP_DATE)
 			src = linitial(cast->args);
-		else if (cast->funcid == F_TIMEZONE_TEXT_TIMESTAMPTZ && text_is(linitial(cast->args), "UTC"))
+		/* A bare UTC abbreviation can be shadowed by the session time zone. */
+		else if (cast->funcid == F_TIMEZONE_TEXT_TIMESTAMPTZ && text_is(linitial(cast->args), "Etc/UTC"))
 			src = lsecond(cast->args);
 	}
 	for (int i = 0; i < lengthof(units); i++)

@@ -63,7 +63,7 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 		if (bin != NULL && bin->date_source)
 			source = psprintf("%s::timestamp", source);
 		else if (bin != NULL && TupleDescAttr(RelationGetDescr(base), col->attno - 1)->atttypid == TIMESTAMPTZOID)
-			source = psprintf("%s AT TIME ZONE 'UTC'", source);
+			source = psprintf("%s AT TIME ZONE 'Etc/UTC'", source);
 		if (bin == NULL)
 			append_item(&keys, "%s", source);
 		else if (bin->origin == 0 && bin->status == SDB_OK && bin->stride_us == SIFT_DATEBIN_MONTH)

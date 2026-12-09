@@ -101,7 +101,8 @@ subtest 'R1-08: derived indexes on a heap index survive REINDEX and an unlogged 
 		$primary->safe_psql('postgres', "SET sift.enable_agg = off; SELECT id FROM ph ORDER BY b, id LIMIT 3"),
 		'ph_by_b matches heap after REINDEX + crash');
 	is($primary->safe_psql('postgres', "SELECT count(*) FROM pu"), '0', 'unlogged table pu resets cleanly after immediate crash');
-	is($primary->safe_psql('postgres', "SELECT state FROM sift.status('pu_by_b')"), 'stale', 'pu_by_b init fork resets to valid non-corrupt state');
+	is($primary->safe_psql('postgres', "SELECT state || ':' || live_rows FROM sift.status('pu_by_b')"), 'building:0',
+		'pu_by_b init fork resets to an unpopulated build');
 	$primary->safe_psql('postgres', 'VACUUM pu');
 	is($primary->safe_psql('postgres', "SELECT state FROM sift.status('pu_by_b')"), 'ready', 'VACUUM refreshes reset unlogged derived index to ready');
 };

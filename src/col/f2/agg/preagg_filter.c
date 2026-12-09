@@ -9,6 +9,7 @@
 #include "agg/vexpr/str.h"
 #include "agg/win/datebin_pg.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/preagg/path.h"
 
 struct SiftPreaggFcols
 {
@@ -74,7 +75,7 @@ sift_agg_preagg_fcols_bind(const SiftAggSpec *spec, const int *first, const Sift
 		const SiftPreaggDimKind kind = text ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
 
 		fcol_dim_of[c] = -1;
-		if ((cd->flags & SIFT_PCUBE_ELEMENTS) || !sift_agg_preagg_row_dim(d) || (text ? d->type != SIFT_COLT_TEXT : d->store != SIFT_COLS_INT))
+		if ((cd->flags & SIFT_PCUBE_ELEMENTS) || !sift_agg_preagg_row_dim(d) || sift_preagg_filter_kind(d) != kind)
 			return false;
 		for (int k = 0; k < cd->ndims && fcol_dim_of[c] < 0; k++)
 			if (cd->dim_leaf[k] == sift_f2_offer_leaf(o, first[spec->fcol[c].attno]) && cd->dim_kind[k] == kind)

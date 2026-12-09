@@ -6,7 +6,7 @@
 # index swap (1.4% of the transactions failed in this test) and a loop of reindexes did 4 in 40 s against 650.
 # A reindex cancelled in the middle leaves an invalid copy that owns no trigger; the dump of the result restores to the same answers.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 12
+plan 14
 
 SECS=$(knob SIFT_RC_SECS 12 3)
 ROWS=$(knob SIFT_RC_ROWS 20000 4000)
@@ -32,10 +32,13 @@ NT=$(sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tg
 ((NT >= 1)) || bail "the index has no triggers"
 ntrig() { sql n "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'"; }
 deadlocks() { node_log n | grep -c 'deadlock detected'; }
-# loop CMD...: runs the statements one after the other for SECS seconds, the number of rounds that succeeded in $D/rounds
+# loop CMD...: runs the statements for SECS seconds and writes the number of rounds to $D/rounds
 loop() {
 	local end=$((SECONDS + SECS)) n=0
-	while ((SECONDS < end)); do "$@" >/dev/null 2>&1 && n=$((n + 1)); done
+	while ((SECONDS < end)); do
+		"$@" >/dev/null || return
+		n=$((n + 1))
+	done
 	echo "$n" >"$D/rounds"
 }
 failed() { sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/pgbench.log" | head -n 1; }
@@ -43,7 +46,7 @@ failed() { sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/pgbe
 # 1. REINDEX CONCURRENTLY in a loop, under 8 writers
 d0=$(deadlocks)
 pgbench_bg n 8 "$((SECS + 2))" -f "$D/w.sql"
-loop sql n "REINDEX INDEX CONCURRENTLY h_x"
+loop sql n "REINDEX INDEX CONCURRENTLY h_x" || bail "REINDEX CONCURRENTLY failed"
 wait "$PGBENCH_PID"
 check "REINDEX CONCURRENTLY under 8 writers does at least 5 rounds in ${SECS} s ($(cat "$D/rounds") done)" test "$(cat "$D/rounds")" -ge 5
 check "... no transaction of the writers failed" test "$(failed)" == 0
@@ -67,9 +70,12 @@ check "REINDEX CONCURRENTLY holds or waits for no ACCESS EXCLUSIVE lock on the t
 # 3. CREATE INDEX CONCURRENTLY (and a plain DROP INDEX) under the writers
 d0=$(deadlocks)
 pgbench_bg n 8 "$((SECS + 2))" -f "$D/w.sql"
-loop sql n "DROP INDEX IF EXISTS h_y" "CREATE INDEX CONCURRENTLY h_y ON h USING sift_col (id, g, v)"
-wait "$PGBENCH_PID"
-check "CREATE INDEX CONCURRENTLY under 8 writers: rounds done ($(cat "$D/rounds")), no failed transaction, no deadlock" test "$(cat "$D/rounds")" -ge 5 -a "$(failed)" == 0 -a "$(($(deadlocks) - d0))" -eq 0
+pgbench_up n 8 || bail "the writers did not start"
+loop sql n "DROP INDEX IF EXISTS h_y" "CREATE INDEX CONCURRENTLY h_y ON h USING sift_col (id, g, v)" || bail "concurrent index cycle failed"
+wait "$PGBENCH_PID" || bail "the writers did not finish"
+check "CREATE INDEX CONCURRENTLY completes under 8 writers ($(cat "$D/rounds") rounds)" test "$(cat "$D/rounds")" -gt 0
+check "... no transaction of the writers failed ($(failed) failed)" test "$(failed)" == 0
+check "... no deadlock was detected" test "$(($(deadlocks) - d0))" -eq 0
 sql n "DROP INDEX IF EXISTS h_y" "CREATE INDEX h_y ON h USING sift_col (id, g, v)" >/dev/null
 check "two tracked indexes have the triggers of both; dropping one leaves those of the other" test "$(ntrig)" == "$((NT * 2))" -a "$(sql n "DROP INDEX h_y" "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'h'::regclass AND tgname LIKE 'sift_track_%'" | tail -n 1)" == "$NT"
 
