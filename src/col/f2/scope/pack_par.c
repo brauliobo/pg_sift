@@ -307,6 +307,11 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 {
 	uint64		off;
 
+	if (out->reference_reused && (old_off & SIFT_SCOPE_EXTENT_BIT))
+		return old_off;
+#ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.reused_bytes_written += old_len;
+#endif
 	if (align_page && old_len <= SIFT_PAGE_PAYLOAD)
 	{
 		char	   *buf = palloc(old_len);
@@ -665,7 +670,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 uint64
 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, int level, SiftScopeWrite *out,
 							  ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
-							  ScopeSubIndexPatch *patch)
+							  uint64 *new_blob_off, ScopeSubIndexPatch *patch)
 {
 	uint32		old_nsub = 0;
 	ScopeSubChunk *old_idx;
@@ -682,6 +687,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	PackedSub  *subs;
 
 	*patch = (ScopeSubIndexPatch) {0};
+	*new_blob_off = out->len;
 	if (raw_len == 0)
 		return 0;
 	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0)
@@ -700,6 +706,28 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	old_idx = palloc((Size) old_nsub * sizeof(ScopeSubChunk));
 	sift_scope_ctree_packed_read(old_ctree,
 								 old_blob_off + sizeof(uint32), (uint64) old_nsub * sizeof(ScopeSubChunk), old_idx);
+	if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len && nsub == old_nsub)
+	{
+		char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
+		bool		same = true;
+
+		for (uint32 i = 0; i < nsub && same; i++)
+		{
+			const uint64 off = (uint64) i * SIFT_SCOPE_CHUNK_BYTES;
+			const uint32 len = Min(SIFT_SCOPE_CHUNK_BYTES, raw_len - off);
+
+			CHECK_FOR_INTERRUPTS();
+			par_raw_read(raw_obj, start + off, len, buf);
+			same = sift_crc32c(buf, len) == old_idx[i].crc;
+		}
+		pfree(buf);
+		if (same)
+		{
+			*new_blob_off = old_blob_off;
+			pfree(old_idx);
+			return old_blob_len;
+		}
+	}
 	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
 	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
 	nthreads = pack_threads(nsub);

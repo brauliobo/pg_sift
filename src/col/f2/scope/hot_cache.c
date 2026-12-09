@@ -125,7 +125,7 @@ sub_hash(const ScopeHotSubKey *k)
 {
 	uint64		h = ((uint64) k->locator.relNumber << 32) ^ k->locator.dbOid ^ ((uint64) k->locator.spcOid << 16);
 
-	h ^= k->part_gen * UINT64CONST(0x9e3779b97f4a7c15);
+	h ^= k->chunk_gen * UINT64CONST(0x9e3779b97f4a7c15);
 	h ^= ((uint64) k->stream_id << 32) | k->sub_idx;
 	h ^= h >> 30;
 	h *= UINT64CONST(0xbf58476d1ce4e5b9);
@@ -139,7 +139,7 @@ static bool
 sub_key_eq(const ScopeHotSubKey *a, const ScopeHotSubKey *b)
 {
 	return RelFileLocatorEquals(a->locator, b->locator) &&
-		a->part_gen == b->part_gen && a->stream_id == b->stream_id && a->sub_idx == b->sub_idx;
+		a->chunk_gen == b->chunk_gen && a->stream_id == b->stream_id && a->sub_idx == b->sub_idx;
 }
 
 static void
@@ -406,7 +406,7 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 static inline void
 sub_bc_key(const ScopeHotSubKey *key, SiftShmBlockKey *out)
 {
-	sift_shm_block_key_init(out, &key->locator, key->part_gen, key->stream_id, key->sub_idx,
+	sift_shm_block_key_init(out, &key->locator, key->chunk_gen, key->stream_id, key->sub_idx,
 							SIFT_SHM_BLK_RAW, SIFT_SHM_BLK_F_F21 | SIFT_SHM_BLK_F_DECODED);
 }
 #endif
@@ -686,6 +686,10 @@ slab_key_eq(const SiftSlabCacheKey *a, const SiftSlabCacheKey *b)
 {
 	return RelFileLocatorEquals(a->locator, b->locator) &&
 		a->part_id == b->part_id && a->slab_blk == b->slab_blk &&
+		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
+		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
+		a->keyed == b->keyed && (!a->keyed || a->scope_key == b->scope_key) &&
+		need_covers(a->need, b->need) && need_covers(b->need, a->need) &&
 		a->slab_lsn == b->slab_lsn && a->slab_count == b->slab_count && a->slab_pages == b->slab_pages &&
 		a->pend_del_blk == b->pend_del_blk && a->pd_lsn == b->pd_lsn &&
 		a->pd_count == b->pd_count && a->pd_pages == b->pd_pages &&
@@ -702,7 +706,7 @@ slab_same(const SiftCacheSlot *s, const void *key)
 static Size
 slab_data_bytes(const SiftSlabCacheEntry *v)
 {
-	Size		per_row = sizeof(int64) + sizeof(uint64) + sizeof(uint32) +
+	Size		per_row = sizeof(int64) + sizeof(uint64) + sizeof(uint32) + (v->granule != NULL ? sizeof(uint32) : 0) +
 		((v->has_time && v->time != NULL) ? sizeof(int64) + 1 : 0);
 
 	for (uint8 q = 1; q < v->nrings; q++)
@@ -721,7 +725,7 @@ const SiftSlabCacheEntry *
 sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
 #ifndef PGSHIM_H
-	const SiftSlabCacheEntry *shm = sift_scope_slab_shm_get(key, snap_xmin, pin);
+	const SiftSlabCacheEntry *shm = key->part_gen == 0 ? sift_scope_slab_shm_get(key, snap_xmin, pin) : NULL;
 
 	if (shm != NULL)
 	{
@@ -755,7 +759,7 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	SlabSlot   *e;
 
 #ifndef PGSHIM_H
-	if (settled && sift_scope_slab_shm_put(key, settled_after, val, dbytes))
+	if (key->part_gen == 0 && settled && sift_scope_slab_shm_put(key, settled_after, val, dbytes))
 		return;
 #endif
 	if (!sift_cache_room(sz))
@@ -789,6 +793,8 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 				if (val->meas[m] != NULL)
 					v->meas[m] = pack_copy(&p, val->meas[m], n8);
 			v->raw_row = pack_copy(&p, val->raw_row, (Size) n * sizeof(uint32));
+			if (val->granule != NULL)
+				v->granule = pack_copy(&p, val->granule, (Size) n * sizeof(uint32));
 			if (val->has_time && val->time != NULL)
 				v->time_null = pack_copy(&p, val->time_null, n);
 			for (uint8 q = 1; q < val->nrings; q++)

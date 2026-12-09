@@ -70,6 +70,7 @@ prepare(Relation heap, Relation index, SiftF2Store *store, int ord, Snapshot sna
 		return false;
 	}
 	sift_f2s_spec_init(index, store, cfg, snap, sift_manifest_new_gen(index, 1), spec);
+	spec->flags |= SIFT_SMETA_L2_ONLY;
 	return true;
 }
 
@@ -736,6 +737,7 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftS
 	if (!sift_f2s_bind_lists(&cfg, store, &fs->lists))
 		return false;
 	sift_f2s_spec_init(fz->index, store, &cfg, fz->snap, fs->gen, &spec);
+	spec.flags |= SIFT_SMETA_L2_ONLY;
 	/* Keep the fused clustering decision if legal for pm; avoid discarding fused work on heuristic granule-count drift. */
 	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
 	p->excl_leaf = excl;

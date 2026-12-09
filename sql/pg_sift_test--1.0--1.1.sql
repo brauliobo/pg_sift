@@ -301,7 +301,8 @@ CREATE FUNCTION sift._test_f2_l0_stats(reset bool DEFAULT false, OUT slab_flushe
 									   OUT storm_defers int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_l0_stats' LANGUAGE C STRICT;
 -- src/col/f2/scope/test.c: chunk reuse counts from the last ctree pack and bytes decompressed by chunk_tree readers since the last reset
-CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reused_chunks int8, OUT total_chunks int8, OUT decompressed_bytes int8) RETURNS record
+CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reused_chunks int8, OUT total_chunks int8, OUT decompressed_bytes int8,
+	OUT extent_writes int8, OUT extent_reuses int8, OUT reused_bytes_written int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_pack_stats' LANGUAGE C STRICT;
 -- src/col/f2/format_test.c: Format 2.0 / 2.1 versioning, capability flags and per-part header version inspection
 CREATE FUNCTION sift._test_f2_upgrade_format(rel regclass, target_minor int4, add_compat_flags int8 DEFAULT 0) RETURNS text

@@ -14,6 +14,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "col/f2/rowbuf/rowbuf.h"
+#include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "core/f2/block_walk.h"
 #include "core/f2/fsm/fsm.h"
@@ -313,7 +314,8 @@ walk_open_part(SiftF2BlockWalk *w, SiftF2BlockKind kind, const SiftPartDesc *d, 
 	bool		is_packed = part->is_packed;
 	BlockNumber packed_blk = part->header_blk;
 	int			n = 0;
-	SiftExtent *ext = is_packed ? NULL : sift_part_blocks(part, &n);
+	SiftExtent *ext = is_packed ? NULL : kind == SIFT_BLK_SCOPE ?
+		sift_scope_part_blocks(w->rel, part, NULL, false, &n) : sift_part_blocks(part, &n);
 
 	MemoryContextSwitchTo(old);
 	if (is_packed)

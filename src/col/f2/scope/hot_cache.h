@@ -67,6 +67,14 @@ typedef struct SiftSlabCacheKey
 	uint32		relhash;
 	bool		has_relhash;
 	uint64		part_id;
+	uint64		part_gen;
+	uint64		dv_gen;
+	uint64		dv_lsn;
+	uint64		dv_count;
+	uint32		dv_pages;
+	int64		scope_key;
+	bool		keyed;
+	SiftScopeNeedMask need;
 	BlockNumber slab_blk;
 	uint64		slab_lsn;
 	uint64		slab_count;
@@ -102,6 +110,7 @@ typedef struct SiftSlabCacheEntry
 	int64	   *member;
 	uint64	   *tid;
 	uint32	   *raw_row;
+	uint32	   *granule;
 	int64	   *time;
 	uint8	   *time_null;
 	int64	   *ring[SIFT_SCOPE_TOPK_RINGS_CAP - 1];

@@ -6,9 +6,9 @@
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
+#include "core/catalog.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/fsm/release_guard.h"
 #include "core/f2/gate.h"
 #include "core/horizon.h"
 #include "core/maint/pacer.h"
@@ -53,7 +53,7 @@ static SiftManifestScopeRef
 write_summary(Relation rel, int ord, const SiftSecInput *sec, int nsec, uint64 gen, uint32 nkeys, SiftPartDesc *part)
 {
 	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
-	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = nsec,.inline_extent_cap = -1,.bulk_tail = true};
+	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = nsec,.inline_extent_cap = -1,.bulk_tail = sec->tag != SEC_SCOPE_ROOT && sec->tag != SEC_SCOPE_CHUNK};
 	BufferAccessStrategy ring = GetAccessStrategy(BAS_BULKWRITE);
 	BufferAccessStrategy prev_ring = sift_maint_ring;
 	SiftPartDesc d = {0};
@@ -211,6 +211,10 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 	SiftManifestScopeRef ref;
 	MemoryContext cx = CurrentMemoryContext;
 
+	const bool root_chunks = build == NULL && !prebuilt && rel->rd_rel->relam != sift_catalog()->scope_am &&
+		sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1;
+
+	pw.reference_reused = root_chunks;
 	(void) len;
 	if ((smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
 		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel) &&
@@ -249,7 +253,10 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 			section->data = root->bytes.data;
 			section->len = root->bytes.len;
 		}
-		ref = write_summary(rel, ord, sections, local != NULL ? 2 : 1, gen, nkeys, part);
+		if (root_chunks && (pw.len >= SIFT_SCOPE_COMPACT_BYTES || (old_ctree != NULL && old_ctree->nextents != 0)))
+			ref = sift_f2s_write_root(rel, ord, &pw, old_ctree, gen, nkeys, part);
+		else
+			ref = write_summary(rel, ord, sections, local != NULL ? 2 : 1, gen, nkeys, part);
 		if (local != NULL)
 			packed_close(local, sift_buffile_close);
 		packed_close(packed, sift_buffile_close);
@@ -290,7 +297,7 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_HELD) ||
 			prev->header_blk == refs[j].header_blk)
 			continue;
-		ext = sift_part_blocks(sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), &nb);
+		ext = sift_scope_part_blocks(rel, sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), NULL, false, &nb);
 		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
 		memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
 		*nrel += nb;
@@ -315,7 +322,7 @@ sift_f2s_expect_refs(Relation rel, int nscope)
 }
 
 static SiftExtent *
-refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
+refs_extents(Relation rel, const SiftManifestScopeRef *refs, const SiftManifestScopeRef *keep, int nrefs, int *nrel)
 {
 	SiftExtent *release = NULL;
 	int			cap = 0;
@@ -328,7 +335,9 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nre
 
 		if (!(refs[i].flags & SIFT_SCOPEREF_HELD))
 			continue;
-		ext = sift_part_blocks(sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0), &nb);
+		ext = sift_scope_part_blocks(rel, sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0),
+									keep == NULL ? NULL : sift_part_open(rel, keep[i].header_blk, keep[i].meta_gen, 0),
+									keep == NULL, &nb);
 		if (nb == 0)
 			continue;
 		if (*nrel + nb > cap)
@@ -395,7 +404,7 @@ static void
 release_made(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	int			nmade = 0;
-	SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
+	SiftExtent *made = refs_extents(rel, refs, NULL, nrefs, &nmade);
 
 	for (int i = 0; i < nrefs; i++)
 		refs[i].flags = 0;
@@ -410,17 +419,21 @@ sift_f2s_release_made_quiet(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	if (refs == NULL || nrefs <= 0)
 		return;
-	for (int i = 0; i < nrefs; i++)
+	SIFT_PG_TRY_QUIET();
 	{
-		if ((refs[i].flags & SIFT_SCOPEREF_HELD) != 0 && refs[i].header_blk != InvalidBlockNumber)
-			sift_fsm_release_part_quiet(rel, refs[i].header_blk, refs[i].meta_gen, 0);
-		refs[i].flags = 0;
+		release_made(rel, refs, nrefs);
 	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
 }
 
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
 static bool
-match_and_collect_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs, SiftExtent **release_out, int *nrel_out)
+match_and_collect_expect(Relation rel, const SiftManifestScopeRef *expect, const SiftManifestScopeRef *refs, int nrefs, SiftExtent **release_out, int *nrel_out)
 {
 	volatile bool matched = false;
 	SiftExtent *volatile release = NULL;
@@ -431,7 +444,7 @@ match_and_collect_expect(Relation rel, const SiftManifestScopeRef *expect, int n
 	{
 		matched = scopes_match_expect(rel, expect, nrefs);
 		if (matched)
-			release = refs_extents(rel, expect, nrefs, (int *) &nrel);
+			release = refs_extents(rel, expect, refs, nrefs, (int *) &nrel);
 	}
 	PG_FINALLY();
 	{
@@ -457,7 +470,7 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 		return true;
 	PG_TRY();
 	{
-		matched = match_and_collect_expect(rel, expect, nrefs, (SiftExtent **) &release, &nrel);
+		matched = match_and_collect_expect(rel, expect, refs, nrefs, (SiftExtent **) &release, &nrel);
 		if (matched)
 		{
 			applied = true;

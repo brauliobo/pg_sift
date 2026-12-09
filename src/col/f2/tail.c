@@ -98,7 +98,6 @@ tail_add(Relation rel, Tail *t, SiftTailKind kind, TailItem it, const SiftExtent
 	t->span[t->n] = s;
 	t->part[t->n] = part;
 	t->item[t->n++] = it;
-	MemoryContextReset(t->scan);
 }
 
 /* A part with a stream of its own in blocks can have the pieces of it moved: where its header and extent list lie, and its deletion vector, hold the file at the end they reach. A part with no stream (all of it in its header) has a header to move and no pieces */
@@ -135,6 +134,7 @@ add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc 
 	}
 	MemoryContextSwitchTo(old);
 	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.gen = d->part_gen}, ext, n, 0, m);
+	MemoryContextReset(t->scan);
 }
 
 static void
@@ -152,12 +152,18 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 			MemoryContext old = MemoryContextSwitchTo(t->scan);
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
 			SiftExtent *ext = sift_part_blocks(part, &n);
+			int			nall = n;
+			const SiftExtent *all = sift_part_section(part, SEC_SCOPE_ROOT) == NULL ? ext :
+				sift_scope_part_blocks(rel, part, NULL, false, &nall);
 			SiftPartDesc d = {.dv_blk = InvalidBlockNumber};
 			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.scope_header = refs[i].header_blk,
 				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
 
 			MemoryContextSwitchTo(old);
+			if (nall > n)
+				tail_add(rel, t, TAIL_SCOPE_CHUNKS, (TailItem) {0}, all + n, nall - n, 0, (SiftTailPart) {0});
 			tail_add(rel, t, TAIL_SCOPE, item, ext, n, 0, movable_part(t, part, &d));
+			MemoryContextReset(t->scan);
 		}
 	}
 	if (refs != NULL)
@@ -242,6 +248,8 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 					pfree(before);
 				return ok;
 			}
+		case TAIL_SCOPE_CHUNKS:
+			return false;
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
 			break;

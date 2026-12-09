@@ -306,7 +306,7 @@ choose_nchunks(uint64 hot, uint64 cold_bytes)
 {
 	uint64		by_cold = cold_bytes <= SIFT_SCOPE_COMPACT_BYTES ? 1 : (cold_bytes + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 
-	return (uint32) Max(1, Min(Max(hot, by_cold), SIFT_SCOPE_CTREE_MAX_CHUNKS));
+	return (uint32) Max(1, Min(Max(hot, by_cold), 128));
 }
 
 /* Packs a single blob (<= 128 KiB) with optional L1 exact-member delta and byte-plane transposition */
@@ -659,6 +659,9 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 #ifdef SIFT_TESTING
 	sift_f2_scope_chunk_stats.last_reused_chunks = 0;
 	sift_f2_scope_chunk_stats.last_total_chunks = 0;
+	sift_f2_scope_chunk_stats.extent_writes = 0;
+	sift_f2_scope_chunk_stats.extent_reuses = 0;
+	sift_f2_scope_chunk_stats.reused_bytes_written = 0;
 #endif
 	nspans = sift_scope_plane_spans(raw_obj, spans);
 	SIFT_INVARIANT(nspans >= 0, "scope summary: invalid chunk layout");
@@ -739,7 +742,9 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	kl.nkeys = mh.nkeys;
 
 	target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
-	if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) >= 16 * SIFT_SCOPE_CHUNK_BYTES)
+	if (out->reference_reused && hot_data_len + cold_data_len >= 128 * SIFT_SCOPE_COW_TARGET_RAW)
+		target = (uint16) Min(SIFT_SCOPE_CTREE_MAX_CHUNKS, (hot_data_len + cold_data_len + SIFT_SCOPE_COW_TARGET_RAW - 1) / SIFT_SCOPE_COW_TARGET_RAW);
+	else if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) >= 16 * SIFT_SCOPE_CHUNK_BYTES)
 		target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
 	if (old_ctree != NULL && old_ctree->hdr.nchunks > 1 && old_ctree->hdr.nchunks <= SIFT_SCOPE_CTREE_MAX_CHUNKS &&
 		old_ctree->rawlen > 0 && raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)
@@ -893,7 +898,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 														old_ctree != NULL ? old_ctree->hdr.reserved[0] : 0,
 														old_ctree != NULL ? old_ctree->hdr.reserved[1] : 0,
 														old_ctree != NULL ? (old_ctree->tail_start - old_ctree->route_start) : 0,
-														&patch);
+														&cth.reserved[0], &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}
@@ -912,7 +917,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 											   old_ctree != NULL ? old_ctree->em_off : 0,
 											   old_ctree != NULL ? old_ctree->em_len : 0,
 											   old_ctree != NULL ? (old_ctree->route_start - old_ctree->em_start) : 0,
-											   &patch);
+											   &em_off, &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}
@@ -926,7 +931,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 												 old_ctree != NULL ? old_ctree->dict_off : 0,
 												 old_ctree != NULL ? old_ctree->dict_len : 0,
 												 old_ctree != NULL ? (old_ctree->em_start - old_ctree->dict_start) : 0,
-												 &patch);
+												 &dict_off, &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}

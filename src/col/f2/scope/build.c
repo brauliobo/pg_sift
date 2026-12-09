@@ -283,7 +283,7 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 }
 
 static SiftManifestScopeRef
-build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, SiftPartDesc *summary)
+build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
 	Relation	rel = storage->summaries;
 	SiftF2Store *store = p->store;
@@ -302,7 +302,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 		sift_f2s_maps_infer(p, cfg, &maps);
 	sift_f2s_lists_infer(p, cfg, &lists);
 	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, p->snap, gen, &spec);
-	spec.flags |= cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
+	spec.flags |= flags | (cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0);
 	excl_leaf = sift_f2s_decide(&shapes, cfg, store, spec.row_filter ? 0 : sift_f2s_clustering(p, pm), &spec);
 	p->excl_leaf = excl_leaf;
 	sift_f2s_dims_infer(p, cfg, &spec, &dim_plan);
@@ -326,7 +326,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */
 static SiftManifestScopeRef
 build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
-					  const SiftManifestRead *mr, SiftScopePairMap *pairs, Snapshot snap, bool keep_pairs, SiftPartDesc *summary)
+					  const SiftManifestRead *mr, SiftScopePairMap *pairs, Snapshot snap, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
 	Relation	owner = sift_scope_am_owner(storage);
 	SiftF2ScopeParts *p;
@@ -344,9 +344,9 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	}
 	p = sift_f2s_parts_new(storage->base, store, heap, cfg, snap, pairs, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr, 0);
+	sift_f2s_parts_of_manifest(p, mr, flags);
 	par = sift_f2s_par_begin(storage, heap, cfg, pairs, p, snap);
-	ref = build_summary_parts(storage, p, cfg, par, keep_pairs, summary);
+	ref = build_summary_parts(storage, p, cfg, par, keep_pairs, flags, summary);
 	if (load_pairs)
 		sift_spm_free(pairs);
 	if (p->gcx != NULL)
@@ -360,7 +360,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	const SiftScopeStorage storage = {rel, rel};
 	SiftF2ScopeCfg cfg = *base;
 
-	return build_storage_summary(&storage, heap, store, &cfg, mr, NULL, snap, keep_pairs, NULL);
+	return build_storage_summary(&storage, heap, store, &cfg, mr, NULL, snap, keep_pairs, SIFT_SMETA_L2_ONLY, NULL);
 }
 
 SiftManifestScopeRef
@@ -372,7 +372,7 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
 
-	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, summary);
+	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return ref;
@@ -518,7 +518,7 @@ sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n)
 
 		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 		{
-			*ext = sift_part_blocks(sift_part_open(rel, ref.header_blk, ref.meta_gen, 0), n);
+			*ext = sift_scope_part_blocks(rel, sift_part_open(rel, ref.header_blk, ref.meta_gen, 0), NULL, false, n);
 			active = true;
 		}
 	}
@@ -571,13 +571,18 @@ sift_f2_scope_move(Relation rel, int ord)
 		{
 			SiftPart   *part = sift_part_open(rel, expect.header_blk, expect.meta_gen, 0);
 			const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
-			ScopeCopy	copy = {.rel = rel,.part = part,.sec = sec};
-			SiftSecInput input = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+			ScopeCopy	copy;
+			SiftSecInput input = {.flags = SIFT_SEC_FLAG_REQUIRED};
+
+			if (sec == NULL)
+				sec = sift_part_section(part, SEC_SCOPE_ROOT);
+			copy = (ScopeCopy) {.rel = rel,.part = part,.sec = sec};
 
 			if (sec == NULL)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Missing scope section.");
+			input.tag = sec->tag;
 			if (sec->flags & SIFT_SEC_FLAG_INLINE)
-				input.data = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &input.len);
+				input.data = sift_part_read_section(rel, part, sec->tag, &input.len);
 			else
 			{
 				INIT_CRC32C(copy.crc);
