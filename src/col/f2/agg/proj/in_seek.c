@@ -57,7 +57,7 @@ sift_agg_in_seek_pred_index(const SiftProjSpec *order, const SiftAggSortUse *use
 SiftProjSpec
 sift_agg_in_seek_order(const SiftAggProjQuery *q)
 {
-	SiftProjSpec s = {.kind = SIFT_PROJ_SORT,.nkeys = q->norder,.distinct_leaf = -1};
+	SiftProjSpec s = {.nkeys = q->norder,.distinct_leaf = -1};
 
 	memcpy(s.key, q->order, q->norder * sizeof(SiftProjKey));
 	return s;

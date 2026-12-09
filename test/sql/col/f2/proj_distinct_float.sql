@@ -1,4 +1,4 @@
--- count(DISTINCT) on floating point columns is refused by SIFT_PROJ_AGG projections (just as float group keys are), and queries with count(DISTINCT float4/float8) match the heap scan.
+-- count(DISTINCT) on floating point columns is refused by sift_preagg indexes (just as float group keys are), and queries with count(DISTINCT float4/float8) match the heap scan.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 \set VERBOSITY terse
@@ -20,11 +20,11 @@ SELECT
 	((i / 4) % 50 + 0.125)::float8
 FROM generate_series(1, 2000) i;
 
--- count(DISTINCT) on floating point columns must error cleanly
-SELECT sift.create_projection('items_idx', 'bad_f8', 'GROUP BY grp MEASURES count(DISTINCT val8)');
-SELECT sift.create_projection('items_idx', 'bad_f4', 'GROUP BY grp MEASURES count(DISTINCT val4)');
-SELECT sift.create_projection('items_idx', 'bad_grp_f8', 'GROUP BY val8 MEASURES count(*)');
-SELECT sift.create_projection('items_idx', 'bad_grp_f4', 'GROUP BY val4 MEASURES count(*)');
+-- count(DISTINCT) and GROUP BY on floating point columns must error cleanly
+CREATE INDEX bad_f8 ON items USING sift_preagg (grp) WITH (measures = 'count(DISTINCT val8)');
+CREATE INDEX bad_f4 ON items USING sift_preagg (grp) WITH (measures = 'count(DISTINCT val4)');
+CREATE INDEX bad_grp_f8 ON items USING sift_preagg (val8) WITH (measures = 'count(*)');
+CREATE INDEX bad_grp_f4 ON items USING sift_preagg (val4) WITH (measures = 'count(*)');
 
 VACUUM items;
 
@@ -65,8 +65,8 @@ SELECT
 	((i / 4) % 50 + 0.125)::float8
 FROM generate_series(1, 2000) i;
 
-SELECT sift.create_projection('facts', 'bad_f8', 'GROUP BY grp MEASURES count(DISTINCT val8)');
-SELECT sift.create_projection('facts', 'bad_f4', 'GROUP BY grp MEASURES count(DISTINCT val4)');
+CREATE INDEX bad_fact_f8 ON facts USING sift_preagg (grp) WITH (measures = 'count(DISTINCT val8)');
+CREATE INDEX bad_fact_f4 ON facts USING sift_preagg (grp) WITH (measures = 'count(DISTINCT val4)');
 VACUUM facts;
 
 CREATE FUNCTION facts_same(q text) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -81,7 +81,7 @@ END $$;
 
 SELECT facts_same('SELECT grp, count(DISTINCT val8) FROM facts GROUP BY grp') AS facts_f8_matches;
 SELECT facts_same('SELECT grp, count(DISTINCT val4) FROM facts GROUP BY grp') AS facts_f4_matches;
-SELECT count(*) AS proj_count FROM sift.secondary_projections;
+SELECT count(*) AS preagg_count FROM sift.indexes WHERE kind = 'sift_preagg';
 
 DROP FUNCTION items_same(text), facts_same(text);
 DROP TABLE items, facts;

@@ -79,7 +79,7 @@ open_f2_rel(Oid relid)
 {
 	Relation	rel;
 
-	if (get_rel_relkind(relid) == RELKIND_INDEX)
+	if (get_rel_relkind(relid) == RELKIND_INDEX && !sift_am_oid_is_derived(get_rel_relam(relid)))
 		return open_f2(relid);
 	sift_inspect_expect(relid, NULL, NULL);
 	sift_check_inspect(relid);

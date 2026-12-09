@@ -7,13 +7,13 @@ SET client_min_messages = warning;
 \i test/common/sql/col/proj/base.sql
 
 CREATE TABLE c (id bigint, tenant int, status text, amount bigint, day date, note text);
-CREATE INDEX c_idx ON c USING sift_col (id, tenant, status, amount, day) WITH (key_order = 'id');
+CREATE INDEX c_idx ON c USING sift_col (id, tenant, status, amount, day) WITH (key_order = 'id', preagg = 'off');
 INSERT INTO c SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50, DATE '2026-01-01' + (i % 120), 'n' || i FROM generate_series(1, 20000) i;
-
-SELECT sift.create_projection('c_idx', 'c_agg', 'GROUP BY tenant, status MEASURES count(*), sum(amount), count(DISTINCT amount)');
-SELECT sift.create_projection('c_idx', 'c_open', 'GROUP BY tenant MEASURES count(*), sum(amount) FILTER (WHERE status = ''open'') WHERE amount >= 10');
-SELECT sift.create_projection('c_idx', 'c_by_amount', 'ORDER BY tenant, amount, id INCLUDE (status)');
 VACUUM c;
+
+CREATE INDEX c_agg ON c USING sift_preagg (tenant, status) WITH (measures = 'count(*), sum(amount), count(DISTINCT amount)', granularity = 'granule', base = 'c_idx');
+CREATE INDEX c_open ON c USING sift_preagg (tenant) WITH (measures = 'count(*), sum(amount) FILTER (WHERE status = ''open'')', granularity = 'granule', base = 'c_idx') WHERE amount >= 10;
+CREATE INDEX c_by_amount ON c USING sift_proj (tenant, amount, id) INCLUDE (status) WITH (base = 'c_idx');
 SELECT p_check('agg served', p_uses('SELECT tenant, status, count(*), sum(amount) FROM c GROUP BY tenant, status', 'c_agg'));
 SELECT p_check('sort served', p_uses('SELECT id FROM c WHERE tenant = 2 ORDER BY amount, id LIMIT 10', 'c_by_amount'));
 
@@ -48,6 +48,8 @@ SELECT churn_rounds(11, 20);
 VACUUM c;
 SELECT churn_rounds(21, 30);
 VACUUM c;
+SELECT count(*) >= 0 AS maintained_agg FROM sift.maintain('c_agg');
+SELECT count(*) >= 0 AS maintained_sort FROM sift.maintain('c_by_amount');
 SELECT p_check('agg still served', p_uses('SELECT tenant, status, count(*), sum(amount) FROM c GROUP BY tenant, status', 'c_agg'));
 SELECT p_check('sort still served', p_uses('SELECT id FROM c WHERE tenant = 2 ORDER BY amount, id LIMIT 10', 'c_by_amount'));
 
@@ -63,9 +65,9 @@ UPDATE c SET note = 'changed' WHERE id BETWEEN 1000 AND 1200;
 SELECT p_check('hot update', p_same_order('SELECT id, note FROM c WHERE tenant = 1 ORDER BY amount, id LIMIT 60', 'SELECT id, note FROM c WHERE tenant = 1 ORDER BY amount + 0, id LIMIT 60') = 'same');
 
 -- A partial index serves the statements its predicate implies
-CREATE INDEX c_part ON c USING sift_col (id, tenant, amount) WITH (key_order = 'id') WHERE status <> 'closed';
-SELECT sift.create_projection('c_part', 'c_part_sort', 'ORDER BY tenant, amount, id');
+CREATE INDEX c_part ON c USING sift_col (id, tenant, amount, status) WITH (key_order = 'id') WHERE status <> 'closed';
 VACUUM c;
+CREATE INDEX c_part_sort ON c USING sift_proj (tenant, amount, id) WITH (base = 'c_part') WHERE status <> 'closed';
 SELECT p_check('partial index', p_same_order('SELECT id FROM c WHERE status <> ''closed'' AND tenant = 3 ORDER BY amount, id LIMIT 20',
 											 'SELECT id FROM c WHERE status <> ''closed'' AND tenant = 3 ORDER BY amount + 0, id LIMIT 20') = 'same');
 

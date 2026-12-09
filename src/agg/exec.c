@@ -253,22 +253,6 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	sift_batch_register(estate, &node->ss.ps, "SiftAgg", agg_batch_next, NULL, st);
 }
 
-static bool
-agg_serve_projection(SiftAggState *st, Snapshot snap)
-{
-	SiftAggScanSrc *src = &st->sources[0];
-
-	if (st->spec->nparts > 0 || st->spec->ext != NULL || OidIsValid(st->spec->text_indexoid))
-		return false;
-	ScanKey		keys = src->keys;
-	int			nkeys = src->nkeys;
-
-	if (src->ops->proj == NULL || (src->index == NULL && !src->ops->zone->quals_keys(src->quals, &keys, &nkeys)))
-		return false;
-	st->proj_ops = src->ops->proj;
-	return st->proj_ops->serve(st->spec, src->heap, src->index, keys, nkeys, snap, st->gcx, &st->proj);
-}
-
 /* The groups of an arm, to be filled by the pass that serves it */
 static SiftAggScanArm
 arm_groups(SiftAggState *st, EState *estate)
@@ -397,14 +381,6 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	}
 	finish_arms(c, arms);
 	c->ran = true;
-}
-
-static bool
-proj_stream_next(void *arg, Datum *values, bool *isnull)
-{
-	SiftAggState    *st = arg;
-
-	return st->proj_ops->next(&st->proj, values, isnull);
 }
 
 /* one scan of the rows of a source, with the hits of the text query of the plan */
@@ -585,9 +561,7 @@ agg_run_scan(SiftAggState *st, EState *estate)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (agg_serve_projection(st, estate->es_snapshot))
-		sift_agg_fuse_detach(&st->arm);
-	else if (st->arm.owner != NULL && (c = sift_agg_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
+	if (st->arm.owner != NULL && (c = sift_agg_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
 		agg_run_fused(st, c, estate);
 	else if ((st->sweep = sift_agg_order_sweep(st->spec, st->sources, st->nsources, estate->es_snapshot, &st->stats, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor)) == NULL)
 		exec_agg_scan(st, estate->es_snapshot);
@@ -597,10 +571,7 @@ agg_run_scan(SiftAggState *st, EState *estate)
 		TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
 
 		st->topk = sift_agg_topk_run_new(st->gcx, st->spec, slot->tts_tupleDescriptor);
-		if (st->proj.used)
-			sift_agg_topk_run_stream(st->topk, proj_stream_next, st, ps->qual, ps->ps_ExprContext, slot);
-		else
-			sift_agg_topk_run_groups(st->topk, st->group, ps->qual, ps->ps_ExprContext, slot);
+		sift_agg_topk_run_groups(st->topk, st->group, ps->qual, ps->ps_ExprContext, slot);
 	}
 	MemoryContextSwitchTo(old);
 }
@@ -631,8 +602,6 @@ agg_group_next(void *arg, TupleTableSlot *slot)
 
 	if (agg_parallel(st))
 		return sift_agg_par_node_next(st->par, slot->tts_values, slot->tts_isnull);
-	if (st->proj.used)
-		return st->proj_ops->next(&st->proj, slot->tts_values, slot->tts_isnull);
 	while (!sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull))
 		if (!exec_next_part(st))
 			return false;
@@ -830,7 +799,6 @@ agg_rescan(CustomScanState *node)
 		sift_agg_star_close(st->star);
 	if (st->pg_fallback != NULL)
 		sift_agg_rescan_child(&node->ss.ps, st->pg_fallback);
-	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
 	st->order = NULL;
 	st->sweep = NULL;

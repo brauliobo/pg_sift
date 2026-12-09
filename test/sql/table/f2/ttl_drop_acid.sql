@@ -36,8 +36,6 @@ SELECT count(*) = 1000 AS five_days_left FROM dp;
 
 CREATE TABLE pt (id int, at timestamptz NOT NULL) PARTITION BY RANGE (at);
 CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM ('2030-01-01') TO ('2031-01-01') USING sift_table;
-SELECT sift.create_projection('pt', 'p', 'ORDER BY id');
-SELECT sift.drop_projection('pt', 'p');
 SELECT * FROM sift.drop_parts_before('pt', now());
 
 DROP TABLE dp, pt;

@@ -35,7 +35,6 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/del/delvec_delta.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"
@@ -199,6 +198,8 @@ sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 	{
 		if (!defer_slabs && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
 			changed |= sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
+		if (!defer_slabs && mr.entries[i].pend_del_blk != InvalidBlockNumber)
+			changed |= sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec) > 0;
 		changed |= sift_dv_consolidate(rel, mr.entries[i].part_id, mr.entries[i].key_lo) > 0;
 	}
 	return changed ? sift_manifest_read_range(rel, NULL, NULL) : mr;

@@ -62,35 +62,17 @@ serve_sort(const SiftProjServeIn *in, bool unchanged)
 	return unchanged || sift_proj_sort_sparse(in->base) ? verdict(SPS_OVERLAY, SPW_SERVED, in->link) : verdict(SPS_BASE, SPW_DV_CHANGED, in->link);
 }
 
-/*
- * An AGG part is read with its dead rows taken away once: the rows the vector, the pending deletes and the changed heap blocks name, less those the cells never counted. When the part was
- * written from a vector with dead rows (src_ndead > 0) the rows that vector held are out of the cells already, and they can be told apart from the new ones only while the vector is the same.
- */
-static SiftProjPartServe
-serve_agg(const SiftProjServeIn *in, bool unchanged)
-{
-	if (!(in->link->flags & SIFT_PROJLINK_INVERTIBLE))
-		return verdict(SPS_BASE, unchanged ? SPW_PEND_DEL : SPW_DV_CHANGED, in->link);
-	if (!sift_proj_agg_sparse(in->base))
-		return verdict(SPS_BASE, SPW_DV_CHANGED, in->link);
-	if (in->link->src_ndead == 0 || unchanged)
-		return verdict(SPS_OVERLAY, SPW_SERVED, in->link);
-	return verdict(SPS_BASE, SPW_DV_CHANGED, in->link);
-}
-
 SiftProjPartServe
 sift_proj_serve_part(const SiftProjServeIn *in)
 {
 	bool		unchanged,
 				clean;
 
-	if (in->ref->state != SIFT_PROJ_READY)
-		return verdict(SPS_BASE, SPW_NOT_READY, in->link);
 	if (in->link == NULL)
 		return verdict(SPS_BASE, SPW_NO_LINK, in->link);
 	if (columns_patched(in))
 		return verdict(SPS_BASE, SPW_COL_DELTA, in->link);
-	if (in->vis == SPV_UNSETTLED || (!(in->base->flags & SIFT_PART_FLAG_ALL_VISIBLE) && in->ref->kind != SIFT_PROJ_AGG))
+	if (in->vis == SPV_UNSETTLED || !(in->base->flags & SIFT_PART_FLAG_ALL_VISIBLE))
 		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
 	if (in->link->flags & SIFT_PROJLINK_HAS_WHERE_EXC)
 		return verdict(SPS_BASE, SPW_WHERE_EXC, in->link);
@@ -100,7 +82,7 @@ sift_proj_serve_part(const SiftProjServeIn *in)
 	clean = in->vis == SPV_CLEAN || in->vis == SPV_SETTLED_DV;
 	if (unchanged && !in->part_has_pend && clean)
 		return verdict(SPS_EXACT, SPW_SERVED, in->link);
-	return in->ref->kind == SIFT_PROJ_SORT ? serve_sort(in, unchanged) : serve_agg(in, unchanged);
+	return serve_sort(in, unchanged);
 }
 
 void
@@ -111,17 +93,8 @@ sift_proj_spec_uses(const SiftProjSpec *s, const SiftProjColumns *cols, bool *us
 		used[s->key[i].leaf] = true;
 	for (int i = 0; i < s->ninclude; i++)
 		used[s->include[i]] = true;
-	for (int i = 0; s->kind == SIFT_PROJ_SORT && s->all_columns && i < cols->n; i++)
+	for (int i = 0; s->all_columns && i < cols->n; i++)
 		used[i] |= cols->col[i].usable;
-	for (int i = 0; i < s->nwhere; i++)
-		used[s->where[i].leaf] = true;
-	for (int m = 0; m < s->nmeas; m++)
-	{
-		if (s->meas[m].leaf >= 0)
-			used[s->meas[m].leaf] = true;
-		for (int f = 0; f < s->meas[m].nfilter; f++)
-			used[s->meas[m].filter[f].leaf] = true;
-	}
 }
 
 bool

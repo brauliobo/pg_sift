@@ -5,7 +5,6 @@
 
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/slab.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/vacuum/run.h"
 #include "core/damage.h"
 #include "core/derived.h"
@@ -86,8 +85,6 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	}
 	PG_END_TRY();
 	sift_f2_maint_note_flushes(rel, &entry, 1);
-	if (sift_proj_relation_has(rel))
-		sift_proj_refresh_agg_inline(rel, entry.part_id, entry.key_lo, false);
 	sift_derived_request_for_base(rel);
 	return true;
 }

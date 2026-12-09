@@ -567,20 +567,16 @@ collect(StreamPlan *p)
 
 const CustomPathMethods sift_agg_stream_path_methods = {"Sift Streaming Aggregate", sift_agg_stream_plan_path, NULL};
 
-/*
- * A Sift Aggregate path already on output_rel backed by a covering SIFT_PROJ_AGG
- * projection (sift_agg_proj_plan_price only sets spec->proj when the projection
- * has served parts and reduces read cost vs scanning the base relation).
- */
 static bool
-has_covering_proj(const RelOptInfo *out)
+has_covering_preagg(const RelOptInfo *out)
 {
 	foreach_ptr(Path, path, out->pathlist)
 	{
 		const CustomPath *cp = (const CustomPath *) path;
 
 		if (IsA(path, CustomPath) && cp->methods == &sift_agg_group_path_methods &&
-			cp->custom_private != NIL && sift_agg_spec_unpack(linitial(cp->custom_private), NULL)->proj != NULL)
+			cp->custom_private != NIL &&
+			OidIsValid(sift_agg_spec_unpack(linitial(cp->custom_private), NULL)->derived_preagg))
 			return true;
 	}
 	return false;
@@ -654,7 +650,7 @@ sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptIn
 
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || q->hasTargetSRFs || q->groupingSets != NIL ||
 		root->processed_groupClause == NIL || !q->hasAggs || !sift_agg_base_rel_ok(root, input_rel) ||
-		has_covering_proj(output_rel))
+		has_covering_preagg(output_rel))
 		return;
 	sift_agg_stage_target(root, stage, output_rel);
 	src = sift_agg_rel_sources_alloc(root, input_rel, &nsrc);

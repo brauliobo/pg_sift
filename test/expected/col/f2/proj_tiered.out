@@ -25,20 +25,9 @@ SELECT count(*) > 0 AS parts_in_the_store FROM sift.tier_status;
  t
 (1 row)
 
-SELECT sift.create_projection('ev', 'by_v', 'ORDER BY v, id');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('ev', 'sum_v', 'GROUP BY tenant MEASURES count(*), sum(v)');
- create_projection 
--------------------
- t
-(1 row)
-
-VACUUM ev;
-SELECT name, state FROM sift.projection_list() WHERE relation = 'ev'::regclass ORDER BY name;
+CREATE INDEX by_v ON ev USING sift_proj (v, id);
+CREATE INDEX sum_v ON ev USING sift_preagg (tenant) INCLUDE (v) WITH (measures = 'count(*), sum(v)');
+SELECT relation::text AS name, state FROM sift.status() WHERE relation IN ('by_v'::regclass, 'sum_v'::regclass) ORDER BY 1;
  name  | state 
 -------+-------
  by_v  | ready
@@ -74,6 +63,18 @@ SELECT count(*) AS problems FROM sift.check('ev');
  problems 
 ----------
         0
+(1 row)
+
+SELECT count(*) AS proj_problems FROM sift.check('by_v');
+ proj_problems 
+---------------
+             0
+(1 row)
+
+SELECT count(*) AS preagg_problems FROM sift.check('sum_v');
+ preagg_problems 
+-----------------
+               0
 (1 row)
 
 DROP TABLE ev;

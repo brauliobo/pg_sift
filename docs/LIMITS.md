@@ -101,7 +101,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue) | `64 segments` | the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again | — | `col/f1/rollup.c` `ROLLUP_QUEUE` |
 | databases with a rollup refresh worker running | `8 databases` | no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session | — | `col/f1/rollup.c` `ROLLUP_WORKERS` |
 | workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16) | `15 workers` | fewer workers are launched than max_parallel_maintenance_workers allows | `max_parallel_maintenance_workers` | `col/f1/build_par.c` `MAX_WORKERS` |
-| key columns, INCLUDE columns and measures of one projection (each list) | `32 columns` | sift.create_projection refuses the spec (too many columns) | — | `col/f2/proj/proj.h` `SIFT_PROJ_MAX_COLS` |
+| key and INCLUDE columns of one sift_proj projection | `32 columns` | CREATE INDEX ... USING sift_proj refuses the definition (too many columns) | — | `col/f2/proj/proj.h` `SIFT_PROJ_MAX_COLS` |
 | columns a part keeps a quantile sketch of; the sketches option names at most twice this many columns | `256 columns` | ERROR 54000 naming the option | — | `col/f2/kll/kll.h` `SIFT_F2_KLL_MAX_COLS` |
 | columns of a part that get a point directory: the ones with the most distinct values | `8 columns` | the other columns are read as before (the rows are the same) | — | `col/f2/point_dir.h` `SIFT_POINT_MAX_COLS` |
 | columns of one key of a point directory (a key of several columns is nearly all distinct only together) | `4 columns` | a key of more columns is not made (the rows are the same) | — | `col/f2/point_dir.h` `SIFT_POINT_MAX_COMP` |
@@ -124,14 +124,10 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
 | granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2 | `4,294,967,295 (~4 GiB) bytes` | granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned | — | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_OFF` |
 | offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
-| maintenance memory budget per projection build cube before flushing | `1,073,741,823 (~1024 MiB) bytes` | AGG projection parts are flushed and split across parts | `maintenance_work_mem` | `col/f2/proj/build.c` |
 | validation TID batch and sort workspace before flushing in heap block order | `1,073,741,823 (~1024 MiB) bytes` | a full batch flushes in heap block order and continues | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 | validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 | scopes declared on one sift_col index | `4 scopes` | CREATE INDEX or ALTER INDEX rejected | `scope option` | `col/api/meta.h` `SIFT_SCOPE_MAX` |
 | largest k parameter of a KLL quantile sketch in sketches option | `1,024 parameter k` | CREATE INDEX or ALTER INDEX rejected | `sketches option` | `col/kll.h` `SIFT_KLL_K_MAX` |
-| length of a projection specification | `1,024 (1 KiB) bytes` | projection creation rejected | — | `col/f2/proj/proj.h` `SIFT_PROJ_SPEC_MAX` |
-| WHERE predicates of one projection | `8 predicates` | projection creation rejected | — | `col/f2/proj/proj.h` `SIFT_PROJ_WHERE_MAX` |
-| FILTER predicates of one measure in a projection | `4 predicates` | projection creation rejected | — | `col/f2/proj/proj.h` `SIFT_PROJ_FILTER_MAX` |
 | concurrent deletes adopted into a Format Major 2 compaction output | `1,073,741,823 deletes` | compaction retries with current inputs | — | `col/f2/compact/adopt.h` `SIFT_COMPACT_ADOPT_MAX` |
 | L1+ parts merged in one Format Major 2 compaction pass | `4 parts` | remaining parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_FANOUT` |
 | L0 parts merged into L1 in one Format Major 2 compaction pass | `6 parts` | remaining L0 parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L0_FANOUT` |
@@ -182,7 +178,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
 | expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/eval/eval.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 | columns of the key_order option of a sift_col index or projection | `8 columns` | CREATE INDEX, ALTER INDEX or projection rejected | `key_order option` | `core/range.h` `SIFT_KEY_ORDER_MAX` |
-| projection slots in one table or index directory | `65,534 projections` | ERROR 54000 when creating a projection | — | `core/f2/proj.h` `SIFT_PROJ_ID_MAX` |
 | LIMIT + OFFSET row hint accepted by BM25 custom scan plans | `1,048,576 rows` | clamped to the cap or planned without bounded hint | — | `bm25/cscan/int.h` `LIMIT_HINT_MAX` |
 
 ## `sift_table` (`src/table`)

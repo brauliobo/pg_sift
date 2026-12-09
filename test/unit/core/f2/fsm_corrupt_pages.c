@@ -160,15 +160,6 @@ sift_manifest_read_scopes(Relation rel, const SiftColMetaPageData *meta, int *n)
 	return NULL;
 }
 
-SiftManifestProjRef *
-sift_manifest_read_projs(Relation rel, const SiftColMetaPageData *meta, int *n)
-{
-	(void) rel;
-	(void) meta;
-	*n = 0;
-	return NULL;
-}
-
 /* A list page of class cls holding n extents, sealed */
 static void
 list_page(char *page, uint16 cls, uint32 n)

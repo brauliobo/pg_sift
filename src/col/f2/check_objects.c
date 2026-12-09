@@ -13,10 +13,8 @@
 #include "col/f2/f2.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/meta.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/store/store.h"
-#include "core/f2/proj.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -87,67 +85,6 @@ check_scopes(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_c
 		}
 }
 
-/* The definition a projection was built from, when the relation still has it */
-static const SiftProjDef *
-proj_def(const SiftManifestProjRef *ref, const SiftProjDef *defs, int ndefs)
-{
-	for (int i = 0; i < ndefs; i++)
-		if (defs[i].spec_ok && defs[i].hash == ref->spec_hash && strcmp(defs[i].name, ref->name) == 0)
-			return &defs[i];
-	return NULL;
-}
-
-static void
-check_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftManifestProjRef *ref, const SiftProjDef *def,
-				 MemoryContext part_cx)
-{
-	SiftProjParts parts = sift_manifest_read_proj_parts(rel, ref);
-	SiftPartitionEntry whole = {.part_id = SIFT_PROJ_PART_ID};
-	SiftProjPartSpec pps;
-	uint64		granules = 0,
-				rows = 0;
-
-	if (def != NULL)
-		sift_proj_part_spec(store, &def->spec, cols, &pps);
-	for (int k = 0; k < parts.nparts; k++)
-	{
-		MemoryContext old = MemoryContextSwitchTo(part_cx);
-
-		CHECK_FOR_INTERRUPTS();
-		if (def != NULL)
-			sift_f2_check_part(rel, &pps.spec, &whole, &parts.parts[k], &granules, &rows);
-		else
-		{
-			SiftPart *part = sift_part_open_desc(rel, &parts.parts[k], SIFT_PROJ_PART_ID);
-
-			part->read_uncached = true;
-			sift_f2_check_section_sums(rel, part);
-		}
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(part_cx);
-	}
-}
-
-static void
-check_projections(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_cx)
-{
-	SiftF2Store *store;
-	SiftProjColumns cols;
-	SiftProjDef *defs;
-	SiftManifestProjRef *refs;
-	int			ndefs,
-				nrefs;
-
-	if (meta->nprojs == 0)
-		return;
-	store = sift_f2_store_open(rel);
-	cols = sift_proj_columns_of_store(rel, store);
-	defs = sift_proj_defs_load(rel, &cols, &ndefs);
-	refs = sift_manifest_read_projs(rel, meta, &nrefs);
-	for (int i = 0; i < nrefs; i++)
-		check_projection(rel, store, &cols, &refs[i], refs[i].state == SIFT_PROJ_READY ? proj_def(&refs[i], defs, ndefs) : NULL, part_cx);
-}
-
 void
 sift_f2_check_objects(Relation rel)
 {
@@ -157,7 +94,6 @@ sift_f2_check_objects(Relation rel)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	check_scopes(rel, &meta, part_cx);
-	check_projections(rel, &meta, part_cx);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }

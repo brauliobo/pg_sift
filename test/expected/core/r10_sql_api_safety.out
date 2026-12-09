@@ -108,10 +108,6 @@ SELECT sift.set_ttl('r10_ro', 'at', '1 day');
 ERROR:  cannot execute sift.set_ttl() in a read-only transaction
 SELECT sift.clear_tier_policy('r10_ro');
 ERROR:  cannot execute sift.clear_tier_policy() in a read-only transaction
-SELECT sift.create_projection('r10_ro', 'p', 'ORDER BY id');
-ERROR:  cannot execute sift.create_projection() in a read-only transaction
-SELECT sift.drop_projection('r10_ro', 'p');
-ERROR:  cannot execute sift.drop_projection() in a read-only transaction
 SELECT sift.upgrade_table('r10_ro');
 ERROR:  cannot execute sift.upgrade_table() in a read-only transaction
 SELECT sift.table_set_option('r10_ro', 'key_order', 'id');
@@ -187,12 +183,6 @@ SELECT r10_state($$SELECT sift.clear_tier_policy('r10_ro')$$) AS no_maintain;
  42501
 (1 row)
 
-SELECT r10_state($$SELECT sift.create_projection('r10_ro', 'p', 'ORDER BY id')$$) AS no_maintain_projection;
- no_maintain_projection 
-------------------------
- 42501
-(1 row)
-
 SELECT sift_internal.table_options_unapplied('r10_ro') AS unapplied_unreadable;
  unapplied_unreadable 
 ----------------------
@@ -206,10 +196,10 @@ SELECT sift_internal.table_options_unapplied(4294967000) AS unapplied_gone;
  f
 (1 row)
 
-SELECT r10_state('SELECT sift.clear_tier_policy(4294967000)') AS tier_gone, r10_state($$SELECT sift.create_projection(4294967000, 'p', 'ORDER BY id')$$) AS projection_gone;
- tier_gone | projection_gone 
------------+-----------------
- 42P01     | 42P01
+SELECT r10_state('SELECT sift.clear_tier_policy(4294967000)') AS tier_gone;
+ tier_gone 
+-----------
+ 42P01
 (1 row)
 
 REVOKE USAGE ON SCHEMA sift, sift_internal FROM r10_reader;

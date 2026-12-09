@@ -17,15 +17,10 @@ SELECT sift.table_set_option('t', 'key_order', 'cust, ts, id');
 (1 row)
 
 INSERT INTO t SELECT * FROM h;
-SELECT sift.create_projection('t', 'p_cust', 'ORDER BY cust, ts DESC, id DESC INCLUDE (amt)') AS projection;
- projection 
-------------
- t
-(1 row)
-
 -- a compaction writes a part for each quarter of maintenance_work_mem of rows: this one makes a single part of the table
 SET maintenance_work_mem = '256MB';
 VACUUM (FREEZE, ANALYZE) t;
+CREATE INDEX t_p_cust ON t USING sift_proj (cust, ts DESC, id DESC) INCLUDE (amt);
 RESET maintenance_work_mem;
 ANALYZE h;
 -- the rows are told apart by their granule: the addresses of a granule spread over the table

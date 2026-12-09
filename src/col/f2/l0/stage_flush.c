@@ -17,7 +17,6 @@
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/batch.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/shard_dir.h"
@@ -905,9 +904,6 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 			if (at_end)
 				drop_done_deletes(st, runs, nruns);
 		}
-		if (at_end && sift_proj_relation_has(rel))
-			for (int i = 0; i < nflushed; i++)
-				sift_proj_refresh_agg_inline(rel, flushed[i].part_id, flushed[i].key_lo, rel->rd_rel->relkind == RELKIND_RELATION);
 	}
 	PG_CATCH();
 	{

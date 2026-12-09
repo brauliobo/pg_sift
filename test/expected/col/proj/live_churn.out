@@ -43,32 +43,17 @@ DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Projection: ' || proj || '%' OR line LIKE '%Derived Index: ' || proj || '%';
 	END LOOP;
 	RETURN found;
 END $$;
 CREATE TABLE c (id bigint, tenant int, status text, amount bigint, day date, note text);
-CREATE INDEX c_idx ON c USING sift_col (id, tenant, status, amount, day) WITH (key_order = 'id');
+CREATE INDEX c_idx ON c USING sift_col (id, tenant, status, amount, day) WITH (key_order = 'id', preagg = 'off');
 INSERT INTO c SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50, DATE '2026-01-01' + (i % 120), 'n' || i FROM generate_series(1, 20000) i;
-SELECT sift.create_projection('c_idx', 'c_agg', 'GROUP BY tenant, status MEASURES count(*), sum(amount), count(DISTINCT amount)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('c_idx', 'c_open', 'GROUP BY tenant MEASURES count(*), sum(amount) FILTER (WHERE status = ''open'') WHERE amount >= 10');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('c_idx', 'c_by_amount', 'ORDER BY tenant, amount, id INCLUDE (status)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM c;
+CREATE INDEX c_agg ON c USING sift_preagg (tenant, status) WITH (measures = 'count(*), sum(amount), count(DISTINCT amount)', granularity = 'granule', base = 'c_idx');
+CREATE INDEX c_open ON c USING sift_preagg (tenant) WITH (measures = 'count(*), sum(amount) FILTER (WHERE status = ''open'')', granularity = 'granule', base = 'c_idx') WHERE amount >= 10;
+CREATE INDEX c_by_amount ON c USING sift_proj (tenant, amount, id) INCLUDE (status) WITH (base = 'c_idx');
 SELECT p_check('agg served', p_uses('SELECT tenant, status, count(*), sum(amount) FROM c GROUP BY tenant, status', 'c_agg'));
  p_check 
 ---------
@@ -126,6 +111,18 @@ SELECT churn_rounds(21, 30);
 (1 row)
 
 VACUUM c;
+SELECT count(*) >= 0 AS maintained_agg FROM sift.maintain('c_agg');
+ maintained_agg 
+----------------
+ t
+(1 row)
+
+SELECT count(*) >= 0 AS maintained_sort FROM sift.maintain('c_by_amount');
+ maintained_sort 
+-----------------
+ t
+(1 row)
+
 SELECT p_check('agg still served', p_uses('SELECT tenant, status, count(*), sum(amount) FROM c GROUP BY tenant, status', 'c_agg'));
  p_check 
 ---------
@@ -163,14 +160,9 @@ SELECT p_check('hot update', p_same_order('SELECT id, note FROM c WHERE tenant =
 (1 row)
 
 -- A partial index serves the statements its predicate implies
-CREATE INDEX c_part ON c USING sift_col (id, tenant, amount) WITH (key_order = 'id') WHERE status <> 'closed';
-SELECT sift.create_projection('c_part', 'c_part_sort', 'ORDER BY tenant, amount, id');
- create_projection 
--------------------
- t
-(1 row)
-
+CREATE INDEX c_part ON c USING sift_col (id, tenant, amount, status) WITH (key_order = 'id') WHERE status <> 'closed';
 VACUUM c;
+CREATE INDEX c_part_sort ON c USING sift_proj (tenant, amount, id) WITH (base = 'c_part') WHERE status <> 'closed';
 SELECT p_check('partial index', p_same_order('SELECT id FROM c WHERE status <> ''closed'' AND tenant = 3 ORDER BY amount, id LIMIT 20',
 											 'SELECT id FROM c WHERE status <> ''closed'' AND tenant = 3 ORDER BY amount + 0, id LIMIT 20') = 'same');
  p_check 

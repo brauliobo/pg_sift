@@ -227,11 +227,6 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 	m->total_bytes += ch->d_bytes;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-	if (ch->set_projs)
-	{
-		m->proj_dir_blk = ch->proj_dir_blk, m->nprojs = ch->nprojs, m->proj_dir_gen = ch->proj_dir_gen;
-		m->common.ro_compat_flags = ch->nprojs > 0 ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_PROJECTIONS) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_PROJECTIONS);
-	}
 	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) | (sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
 	if (ch->set_tier)
 		sift_mf_apply_tier(m, ch);

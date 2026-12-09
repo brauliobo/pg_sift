@@ -18,8 +18,8 @@ SELECT count(*) AS point_hits FROM sm WHERE tag = 'g7';
 RESET enable_seqscan;
 SELECT count(*) FILTER (WHERE flag) AS flagged, count(DISTINCT tag) AS tags, sum(v) AS total FROM sm;
 
-SELECT sift.create_projection('sm_idx', 'by_v', 'ORDER BY v, id');
 VACUUM sm;
+CREATE INDEX sm_by_v ON sm USING sift_proj (v, id) WITH (base = 'sm_idx');
 SELECT count(*) AS projected FROM (SELECT id FROM sm WHERE v >= 990 ORDER BY v, id LIMIT 5) q;
 DROP TABLE sm;
 DROP EXTENSION pg_sift_test;

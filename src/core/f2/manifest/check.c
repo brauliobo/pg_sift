@@ -75,16 +75,13 @@ sift_manifest_check(Relation rel)
 	SiftTierPartRef *tiers;
 	const SiftTierPartRef *tref;
 	HeaderRef  *refs;
-	uint64	   *gens;
-	uint64		nrefs = 0,
-				ngens = 0;
+	uint64		nrefs = 0;
 
 	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, &cap);
 	for (int i = 0; i < all.n; i++)
 		nparts += all.entries[i].nparts;
 	/* check-memory: allow one reference to a header page for each part, which the entries count; one array is the check */
 	refs = palloc_extended(Max(nparts, 1) * sizeof(HeaderRef), MCXT_ALLOC_HUGE);
-	gens = palloc_extended(Max(nparts, 1) * sizeof(uint64), MCXT_ALLOC_HUGE);	/* check-memory: allow one generation for each part, as the references to the headers are */
 	nparts = 0;
 	if (inl != NULL && (ninl != all.n || memcmp(inl, all.entries, ninl * sizeof(SiftPartitionEntry)) != 0))
 		SIFT_CORRUPT(rel, "The inline summary of the metapage is not the partition directory.");
@@ -127,7 +124,6 @@ sift_manifest_check(Relation rel)
 			CHECK_FOR_INTERRUPTS();
 			if (bound_cmp(parts[j].key_lo, e->key_lo) < 0 || (!bound_inf(e->key_hi) && bound_cmp(parts[j].key_hi, e->key_hi) >= 0))
 				SIFT_CORRUPT(rel, "A part of partition %llu lies outside its range.", (unsigned long long) e->part_id);
-			gens[ngens++] = parts[j].part_gen;
 			if (!(parts[j].ext_flags & SIFT_PART_EXT_REMOTE))
 				refs[nrefs++] = (HeaderRef) {parts[j].header_blk, parts[j].flags};
 			else if (parts[j].header_blk != InvalidBlockNumber || (tref = sift_tier_refs_find(tiers, ntier, parts[j].part_gen)) == NULL || !(tref->flags & SIFT_TIER_REMOTE_ONLY) ||
@@ -142,7 +138,6 @@ sift_manifest_check(Relation rel)
 		nparts += n;
 		pfree(parts);
 	}
-	sift_proj_check(rel, &meta, gens, (int) ngens);
 	check_header_blocks(rel, refs, nrefs);
 	if (nremote != (uint64) nlive_refs)
 		SIFT_CORRUPT(rel, "The tier directory holds %d live refs, the part lists name %llu parts in object storage.", nlive_refs, (unsigned long long) nremote);

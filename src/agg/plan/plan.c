@@ -726,7 +726,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	CustomPath *cp;
 	Cost		serial_total, passes_extra, spill;
 	double		passes = 1, need, agg_rows, held;
-	char		proj_name[SIFT_PROJ_SERVE_NAME_LEN];
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
 				input_rows = p->xseed != NULL && p->xseed->elem.semi ? pg_rows : sift_agg_unnest_rows(p, pg_rows),
 				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
@@ -762,13 +761,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		NIL, NIL, pg_path != NULL ? (child_paths != NIL ? list_concat_copy(child_paths, list_make1(pg_path)) : list_make1(pg_path)) : child_paths);
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
-	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres && sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
-		p->spec.proj = proj_name;
-	else
-	{
-		scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
-		agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, groups, agg_rows, &cp->path);
-	}
+	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
+	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, groups, agg_rows, &cp->path);
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
@@ -792,7 +786,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.date_range_raises = false;
 	p->spec.may_raise = !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
-	p->spec.proj = p->spec.serial_because = NULL; p->spec.lock_k = 0;
+	p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	p->spec.derived_preagg = InvalidOid;
 	p->spec.derived_quals_implied = false;
 	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);

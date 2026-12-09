@@ -87,6 +87,8 @@ sift_derived_proj_orderable(Oid type, Oid collid)
 		case FLOAT4OID:
 		case FLOAT8OID:
 		case UUIDOID:
+		case NUMERICOID:
+		case BYTEAOID:
 			return true;
 		case TEXTOID:
 		case VARCHAROID:
@@ -104,7 +106,7 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *reason = NULL;
 
-	*spec = (SiftProjSpec) {.kind = SIFT_PROJ_SORT,.nkeys = nkeys,.distinct_leaf = -1,.all_columns = proj_include_all(index)};
+	*spec = (SiftProjSpec) {.nkeys = nkeys,.distinct_leaf = -1,.all_columns = proj_include_all(index)};
 	if (RelationGetIndexExpressions(index) != NIL)
 		reason = "Sort keys must be columns.";
 	else if (nkeys > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
@@ -115,13 +117,26 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 		reason = "A projection predicate must use immutable, leakproof built-in functions.";
 	for (int i = 0; reason == NULL && i < td->natts; i++)
 	{
-		int         leaf = base->leaf[index->rd_index->indkey.values[i]];
+		AttrNumber  att = index->rd_index->indkey.values[i];
+		int         leaf = att > 0 ? base->leaf[att] : -1;
 
 		if (leaf < 0 || !cols->col[leaf].usable)
 			reason = "Key and included columns must have scalar columnar values.";
-		else if (i >= nkeys)
+		else
+		{
+			for (int j = 0; j < nkeys && j < i; j++)
+				if (spec->key[j].leaf == leaf)
+					reason = "A projection cannot name a column more than once.";
+			for (int j = 0; reason == NULL && j < spec->ninclude; j++)
+				if (spec->include[j] == leaf)
+					reason = "A projection cannot name a column more than once.";
+		}
+		if (reason != NULL)
+			break;
+		if (i >= nkeys)
 			spec->include[spec->ninclude++] = leaf;
-		else if (!sift_derived_proj_orderable(TupleDescAttr(td, i)->atttypid, index->rd_indcollation[i]))
+		else if (!sift_derived_proj_orderable(TupleDescAttr(td, i)->atttypid, index->rd_indcollation[i]) ||
+				 (TupleDescAttr(td, i)->atttypid == NUMERICOID && cols->col[leaf].kind != SIFT_CELL_INT))
 			reason = "A sort key needs a supported type and bytewise collation.";
 		else
 			spec->key[i] = (SiftProjKey) {.leaf = leaf,.desc = (index->rd_indoption[i] & INDOPTION_DESC) != 0,
@@ -186,7 +201,9 @@ static void
 flush_rows(ProjWriter *w)
 {
 	const SiftPartSpec *spec = &w->layout->spec;
-	uint64      gen = sift_manifest_new_gen(w->index, 1);
+	MemoryContext write_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection write");
+	MemoryContext old = MemoryContextSwitchTo(write_cx);
+	uint64		gen = sift_manifest_new_gen(w->index, 1);
 	SiftCompressTier tier = w->source->level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
 	SiftColIn   in[SIFT_PROJ_LAYOUT_MAX];
 	SiftRows    rows;
@@ -198,6 +215,8 @@ flush_rows(ProjWriter *w)
 	rows = sift_rowbuf_rows(w->rows, in, spec);
 	rows.bulk_tail = true;
 	record.part = sift_part_write_rows(w->index, SIFT_PROJ_PART_ID, gen, w->source->level, tier, &rows);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(write_cx);
 	sift_uncommitted_guard_track_part(&w->build->guard, &record.part, SIFT_PROJ_PART_ID);
 	sift_derived_append(w->build, &record);
 	sift_rowbuf_free(w->rows);
@@ -211,7 +230,7 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 {
 	SiftPartDesc source = *part;
 	ProjWriter  w = {.index = index,.base = base,.layout = layout,.build = build,.source = &source,
-		.budget = build->budget};
+		.budget = Max(build->budget / 2, UINT64_C(65536))};
 	SiftProjCursor *cursor;
 	const SiftRowBuf *rb;
 	int         r;
@@ -219,10 +238,10 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	List       *predicate = RelationGetIndexPredicate(index);
 	EState     *estate = CreateExecutorState();
 	SiftCell    cells[SIFT_PROJ_LAYOUT_MAX];
+	const SiftColRemap *remap = NULL;
 
-	if (base->store->host->build_col_map != NULL &&
-		base->store->host->build_col_map(base->store, base->rel, sift_part_open_desc(base->rel, part, part_id), CurrentMemoryContext) != NULL)
-		return;
+	if (base->store->host->build_col_remap != NULL)
+		remap = base->store->host->build_col_remap(base->store, base->rel, sift_part_open_desc(base->rel, part, part_id), CurrentMemoryContext);
 	w.rows = sift_rowbuf_new(&layout->spec);
 	w.ecxt = GetPerTupleExprContext(estate);
 	w.qual = ExecPrepareQual(predicate, estate);
@@ -237,6 +256,8 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		source.ndead = 0;
 	}
 	cursor = sift_proj_cursor_open(base->rel, &source, part_id, &base->store->spec, false);
+	if (remap != NULL)
+		sift_proj_cursor_remap(cursor, remap);
 	while (sift_proj_cursor_next(cursor, &rb, &r))
 	{
 		uint8       key[SIFT_BOUND_BYTES];

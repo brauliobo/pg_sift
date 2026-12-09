@@ -9,7 +9,7 @@ SET max_parallel_workers_per_gather = 0;
 CREATE FUNCTION p_plan(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; seen bool := false;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan|Projection: '; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan|Derived Index: '; END LOOP;
 	RETURN seen;
 END $$;
 -- q against ref, the same statement in a form no projection serves (no Sift aggregate, an order by an expression)
@@ -21,57 +21,26 @@ BEGIN
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', ref) INTO b;
 	RETURN CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT: ' || a || ' / ' || b END;
 END $$;
--- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns, NOT only before a boolean column
+-- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns
 CREATE TABLE w (id int, a int, b int, c int, d int, e int, f int, g int, h int, flag bool, n numeric(10, 2), label char(4));
 CREATE INDEX w_col ON w USING sift_col (id, a, b, c, d, e, f, g, h, flag, n, label) WITH (key_order = 'id');
-SELECT sift.create_projection('w_col', 'nine', 'ORDER BY id, a, b, c, d, e, f, g, h');
-ERROR:  invalid projection spec: too many sort or group columns (at most 8)
-SELECT sift.create_projection('w_col', 'nine_g', 'GROUP BY id, a, b, c, d, e, f, g, h MEASURES count(*)');
-ERROR:  invalid projection spec: too many sort or group columns (at most 8)
-SELECT sift.create_projection('w_col', 'not_cmp', 'ORDER BY id WHERE NOT a > 5');
-ERROR:  invalid projection spec: NOT in a projection predicate takes a boolean column on its own: write the opposite comparison
-SELECT sift.create_projection('w_col', 'not_in', 'ORDER BY id WHERE NOT a IN (1, 2)');
-ERROR:  invalid projection spec: NOT in a projection predicate takes a boolean column on its own: write the opposite comparison
-SELECT sift.create_projection('w_col', 'eight', 'ORDER BY id, a, b, c, d, e, f, g');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('w_col', 'not_flag', 'ORDER BY id WHERE NOT flag');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT spec FROM sift.secondary_projections WHERE name = 'not_flag';
-              spec              
---------------------------------
- ORDER BY id WHERE flag = false
-(1 row)
-
+CREATE INDEX nine ON w USING sift_proj (id, a, b, c, d, e, f, g, h);
+ERROR:  unsupported sift_proj index definition
+CREATE INDEX nine_g ON w USING sift_preagg (id, a, b, c, d, e, f, g, h) WITH (measures = 'count(*)', base = 'w_col');
+ERROR:  unsupported sift_preagg index definition
+CREATE INDEX eight ON w USING sift_proj (id, a, b, c, d, e, f, g);
 SELECT format('CREATE TABLE wide (%s) USING sift_table', string_agg(format('c%s int', i), ', ')) FROM generate_series(1, 140) i \gexec
 CREATE TABLE wide (c1 int, c2 int, c3 int, c4 int, c5 int, c6 int, c7 int, c8 int, c9 int, c10 int, c11 int, c12 int, c13 int, c14 int, c15 int, c16 int, c17 int, c18 int, c19 int, c20 int, c21 int, c22 int, c23 int, c24 int, c25 int, c26 int, c27 int, c28 int, c29 int, c30 int, c31 int, c32 int, c33 int, c34 int, c35 int, c36 int, c37 int, c38 int, c39 int, c40 int, c41 int, c42 int, c43 int, c44 int, c45 int, c46 int, c47 int, c48 int, c49 int, c50 int, c51 int, c52 int, c53 int, c54 int, c55 int, c56 int, c57 int, c58 int, c59 int, c60 int, c61 int, c62 int, c63 int, c64 int, c65 int, c66 int, c67 int, c68 int, c69 int, c70 int, c71 int, c72 int, c73 int, c74 int, c75 int, c76 int, c77 int, c78 int, c79 int, c80 int, c81 int, c82 int, c83 int, c84 int, c85 int, c86 int, c87 int, c88 int, c89 int, c90 int, c91 int, c92 int, c93 int, c94 int, c95 int, c96 int, c97 int, c98 int, c99 int, c100 int, c101 int, c102 int, c103 int, c104 int, c105 int, c106 int, c107 int, c108 int, c109 int, c110 int, c111 int, c112 int, c113 int, c114 int, c115 int, c116 int, c117 int, c118 int, c119 int, c120 int, c121 int, c122 int, c123 int, c124 int, c125 int, c126 int, c127 int, c128 int, c129 int, c130 int, c131 int, c132 int, c133 int, c134 int, c135 int, c136 int, c137 int, c138 int, c139 int, c140 int) USING sift_table
-SELECT sift.create_projection('wide', 'all', 'ORDER BY c1');
-ERROR:  invalid projection spec: too many columns: list the columns to keep with INCLUDE
-SELECT sift.create_projection('wide', 'some', 'ORDER BY c1 INCLUDE (c2, c140)');
- create_projection 
--------------------
- t
-(1 row)
-
+CREATE INDEX wide_all ON wide USING sift_proj (c1);
+ERROR:  unsupported sift_proj index definition
+CREATE INDEX wide_some ON wide USING sift_proj (c1) INCLUDE (c2, c140);
 DROP TABLE wide;
 -- a sort projection on a sift_col index: the rows the heap deleted or moved since it was written are not among the rows a LIMIT counts
 CREATE TABLE s (id int, k int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX s_col ON s USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO s SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('s_col', 'by_k', 'ORDER BY k, id');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (ANALYZE) s;
+CREATE INDEX by_k ON s USING sift_proj (k, id) INCLUDE (v) WITH (base = 's_col');
 SET sift.enable_agg = off;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
@@ -105,13 +74,8 @@ SELECT p_same('SELECT id, k FROM s WHERE k >= 0 ORDER BY k, id LIMIT 12 OFFSET 3
 CREATE TABLE so (id int, k int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX so_col ON so USING sift_col (id, k, v) WITH (key_order = 'id', track_changes = 'off');
 INSERT INTO so SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('so_col', 'by_k_untracked', 'ORDER BY k, id');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (ANALYZE) so;
+CREATE INDEX by_k_untracked ON so USING sift_proj (k, id) WITH (base = 'so_col');
 DELETE FROM so WHERE k < 3;
 UPDATE so SET k = k + 2000 WHERE k BETWEEN 3 AND 4;
 SELECT p_plan('SELECT id, k FROM so ORDER BY k, id LIMIT 5') AS served;
@@ -168,13 +132,8 @@ DEALLOCATE s_page;
 CREATE TABLE st (id int, t text COLLATE "C") WITH (autovacuum_enabled = false);
 CREATE INDEX st_col ON st USING sift_col (id, t) WITH (key_order = 'id');
 INSERT INTO st SELECT i, md5(i::text) FROM generate_series(1, 2000) i;
-SELECT sift.create_projection('st_col', 'by_t', 'ORDER BY t, id');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (ANALYZE) st;
+CREATE INDEX by_t ON st USING sift_proj (t, id) WITH (base = 'st_col');
 SELECT p_plan('SELECT t FROM st ORDER BY t, id LIMIT 3') AS default_order, p_plan('SELECT t FROM st ORDER BY t USING ~<~, id LIMIT 3') AS pattern_order;
  default_order | pattern_order 
 ---------------+---------------
@@ -184,28 +143,21 @@ SELECT p_plan('SELECT t FROM st ORDER BY t, id LIMIT 3') AS default_order, p_pla
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET sift.enable_agg;
--- an aggregate projection: a char(n) group key (blank padded equality) is never read from it; a FILTER on a numeric column of the rows the projection does not stand for, NaN in some, is
--- the heap's answer
+-- a preaggregate index: a char(n) group key (blank padded equality) is refused; a FILTER on a numeric column is refused, and NaN in rows matches the heap
 INSERT INTO w SELECT i, i % 4, 0, 0, 0, 0, 0, 0, 0, i % 2 = 0, i % 13, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END FROM generate_series(1, 4000) i;
-SELECT sift.create_projection('w_col', 'by_label', 'GROUP BY label MEASURES count(*)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('w_col', 'by_a', 'GROUP BY a MEASURES count(*), count(*) FILTER (WHERE n > 5)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('w_col', 'labels_by_a', 'GROUP BY a MEASURES count(DISTINCT label)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (ANALYZE) w;
+CREATE INDEX by_label ON w USING sift_preagg (label) WITH (measures = 'count(*)', base = 'w_col');
+CREATE INDEX bad_filter ON w USING sift_preagg (a) WITH (measures = 'count(*) FILTER (WHERE n > 5)', granularity = 'granule', base = 'w_col');
+ERROR:  unsupported sift_preagg index definition
+CREATE INDEX by_a ON w USING sift_preagg (a) WITH (measures = 'count(*), count(*) FILTER (WHERE flag)', granularity = 'granule', base = 'w_col');
+SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a') AS filter_served,
+	p_same('SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a');
+ filter_served | p_same 
+---------------+--------
+ t             | same
+(1 row)
+
+CREATE INDEX labels_by_a ON w USING sift_preagg (a) WITH (measures = 'count(DISTINCT label)', base = 'w_col');
 SELECT p_plan('SELECT label, count(*) FROM w GROUP BY label') AS label_served, p_same('SELECT label, count(*) FROM w GROUP BY label', 'SELECT label, count(*) FROM w GROUP BY label');
  label_served | p_same 
 --------------+--------
@@ -225,25 +177,11 @@ CREATE TABLE nd (id int, g int, t text COLLATE pb_nd, c char(4) COLLATE pb_nd, u
 CREATE INDEX nd_col ON nd USING sift_col (id, g, t, c, u) WITH (key_order = 'id');
 INSERT INTO nd SELECT i, i % 3, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB' END, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB  ' END, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END
 	FROM generate_series(1, 3000) i;
-SELECT sift.create_projection('nd_col', 'nd_t', 'GROUP BY g MEASURES count(DISTINCT t)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('nd_col', 'nd_c', 'GROUP BY g MEASURES count(DISTINCT c)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('nd_col', 'nd_u', 'GROUP BY g MEASURES count(DISTINCT u)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (ANALYZE) nd;
+CREATE INDEX nd_t ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT t)', base = 'nd_col');
+CREATE INDEX nd_c ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT c)', base = 'nd_col');
+CREATE INDEX nd_u ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT u)', base = 'nd_col');
+ERROR:  unsupported sift_preagg index definition
 SELECT p_plan('SELECT g, count(DISTINCT t) FROM nd GROUP BY g') AS nd_text_served, p_plan('SELECT g, count(DISTINCT c) FROM nd GROUP BY g') AS nd_char_served,
 	p_plan('SELECT g, count(DISTINCT u) FROM nd GROUP BY g') AS bpchar_served,
 	p_same('SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g', 'SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g');
@@ -252,13 +190,13 @@ SELECT p_plan('SELECT g, count(DISTINCT t) FROM nd GROUP BY g') AS nd_text_serve
  f              | f              | f             | same
 (1 row)
 
-SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS filter_served;
- filter_served 
----------------
- t
+INSERT INTO w SELECT 4000 + i, i % 4, 0, 0, 0, 0, 0, 0, 0, true, CASE WHEN i % 3 = 0 THEN 'NaN'::numeric ELSE i END, 'cd' FROM generate_series(1, 60) i;
+SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS numeric_filter_served;
+ numeric_filter_served 
+-----------------------
+ f
 (1 row)
 
-INSERT INTO w SELECT 4000 + i, i % 4, 0, 0, 0, 0, 0, 0, 0, true, CASE WHEN i % 3 = 0 THEN 'NaN'::numeric ELSE i END, 'cd' FROM generate_series(1, 60) i;
 SELECT p_same('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a');
  p_same 
 --------

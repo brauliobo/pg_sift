@@ -59,13 +59,6 @@ typedef struct Change
 	BlockNumber scope_dir_blk;
 	uint32		nscopes;
 	uint64		scope_dir_gen;
-	bool		set_projs;		/* the projection directory is replaced (core/f2/manifest/projdir.c) */
-	BlockNumber proj_dir_blk;
-	uint32		nprojs;
-	uint64		proj_dir_gen;
-	SiftExtent *proj_release;	/* the extents of the projection parts that leave with the commit */
-	int			nproj_release;
-	int			proj_release_cap;
 	bool		set_tier;		/* the tier directory is replaced: the head page, the refs in all and the generation of the new chain */
 	BlockNumber tier_dir_blk;
 	uint32		ntier_parts;
@@ -261,11 +254,6 @@ extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image
 
 /* The scope directory (core/manifest/scopedir.c) */
 extern void sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, BlkVec *created);
-
-/* The projection directory (core/f2/manifest/projdir.c): the commit of an edit applies the deltas of its update and drops the projection parts of the base parts it drops */
-struct SiftManifestProjUpdate;
-extern void sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const struct SiftManifestProjUpdate *u, const uint64 *drop_gens, int ndrop, BlkVec *created);
-extern void sift_proj_check(Relation rel, const SiftColMetaPageData *meta, uint64 *base_gens, int nbase);
 
 /* The tier directory (core/manifest/tierdir.c) */
 extern void sift_mf_build_tier(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, const uint64 *expire_gens, int nexpire, BlkVec *created);

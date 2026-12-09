@@ -82,14 +82,14 @@ Shares 100% of Format Major 2 with `sift_col`—same 8,192-row granules, COW del
 6.0 adds the ClickHouse-class features, all with 0 new settings or options:
 
 ```sql
-SELECT sift.create_projection('events_col', 'p_by_month',               -- secondary sort or rollup projection, chosen by SiftAgg
-       'GROUP BY date_trunc(''month'', event_date) MEASURES count(*), sum(amount)');
+CREATE INDEX events_by_month ON events_col                                 -- derived pre-aggregate index, chosen by SiftAgg
+  USING sift_preagg (date_trunc('month', event_date)) INCLUDE (amount);
 SELECT sift.set_tier_policy('events_col', 's3://my-bucket/events', '30 days');   -- cold parts to S3/R2 (dlopen libcurl) or file://
 SELECT sift.set_ttl('events_col', 'event_date', '400 days');                      -- O(1) part-drop TTL
 SELECT country, sift.arg_max(user_id, amount) FROM events_col GROUP BY 1;         -- plus 64-FILTER pivots, ASOF, date_bin
 ```
 
-Composite key marks and adaptive `PREWHERE` prune multi-column filters at granule level, trigram `LIKE '%...%'` runs as a SIMD pushdown, bulk `COPY` writes cold `L2` parts directly, and `ALTER TABLE ADD/DROP COLUMN` is `O(1)`. See [docs/ANALYTICS.md](docs/ANALYTICS.md) and [docs/TABLES.md](docs/TABLES.md#8-secondary-projections-siftcreate_projection).
+Composite key marks and adaptive `PREWHERE` prune multi-column filters at granule level, trigram `LIKE '%...%'` runs as a SIMD pushdown, bulk `COPY` writes cold `L2` parts directly, and `ALTER TABLE ADD/DROP COLUMN` is `O(1)`. See [docs/ANALYTICS.md](docs/ANALYTICS.md) and [docs/TABLES.md](docs/TABLES.md#8-derived-projections-using-sift_proj--sift_preagg).
 
 ### 4. Exact BM25 Full-Text Search (`USING sift`)
 

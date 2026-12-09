@@ -43,21 +43,9 @@ typedef struct SiftColMetaPageData
 	uint32		nscopes;		/* the scope refs of the whole chain */
 	uint64		scope_dir_gen;	/* the generation of the chain: the pages carry it */
 
-	union
-	{
-		struct
-		{
-			BlockNumber proj_dir_blk;
-			uint32      nprojs;
-			uint64      proj_dir_gen;
-		};
-		struct
-		{
-			BlockNumber derived_link_blk;
-			uint32      nderived_links;
-			uint64      derived_link_gen;
-		};
-	};
+	BlockNumber derived_link_blk;
+	uint32      nderived_links;
+	uint64      derived_link_gen;
 
 	BlockNumber tier_dir_blk;	/* the head SIFT_PT_TIERDIR page, or InvalidBlockNumber while no part is remote */
 	uint32		ntier_parts;	/* the remote parts of the whole chain */

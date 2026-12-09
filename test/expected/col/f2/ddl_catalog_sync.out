@@ -1,4 +1,4 @@
--- DDL that changes what the policies of a sift_table name: the TTL and the projections follow a renamed column, the TTL keeps its NOT NULL column, a projection keeps its columns, and the scope
+-- DDL that changes what the policies of a sift_table name: the TTL and the derived indexes follow a renamed column, the TTL keeps its NOT NULL column, and the scope
 -- and connect options of other tables follow a renamed or moved pair table. Every check prints t.
 -- requires: build col
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
@@ -12,18 +12,8 @@ SELECT sift.set_ttl('tt', 'at', '30 days');
  t
 (1 row)
 
-SELECT sift.create_projection('tt', 'by_b', 'ORDER BY b INCLUDE (c)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('tt', 'sum_b', 'GROUP BY b MEASURES count(*)');
- create_projection 
--------------------
- t
-(1 row)
-
+CREATE INDEX by_b ON tt USING sift_proj (b) INCLUDE (c);
+CREATE INDEX sum_b ON tt USING sift_preagg (b) WITH (measures = 'count(*)');
 -- the column of the TTL is the one that keeps the rows of an expired part together: it stays NOT NULL and stays
 ALTER TABLE tt ALTER COLUMN at DROP NOT NULL;
 ERROR:  cannot drop NOT NULL of column "at" of table "tt": its TTL names it
@@ -43,20 +33,7 @@ SELECT attnotnull AS still_not_null FROM pg_attribute WHERE attrelid = 'tt'::reg
  t
 (1 row)
 
--- a column a projection names stays as long as the projection does
-ALTER TABLE tt DROP COLUMN c;
-ERROR:  cannot drop column "c" of table "tt": the projection "by_b" names it
-HINT:  Drop the projection first with SELECT sift.drop_projection('tt'::regclass, 'by_b').
-ALTER TABLE tt DROP COLUMN b;
-ERROR:  cannot drop column "b" of table "tt": the projection "by_b" names it
-HINT:  Drop the projection first with SELECT sift.drop_projection('tt'::regclass, 'by_b').
-SELECT count(*) = 3 AS columns_kept FROM pg_attribute WHERE attrelid = 'tt'::regclass AND attname IN ('at', 'b', 'c');
- columns_kept 
---------------
- t
-(1 row)
-
--- RENAME COLUMN: the TTL and the definitions of the projections say the new name, the projections are built again
+-- RENAME COLUMN: the TTL and the derived indexes follow the new name
 ALTER TABLE tt RENAME COLUMN at TO created;
 ALTER TABLE tt RENAME COLUMN b TO bucket;
 ALTER TABLE tt RENAME COLUMN c TO label;
@@ -66,15 +43,15 @@ SELECT relid::regclass::text, col FROM sift.ttl_policies WHERE relid = 'tt'::reg
  tt    | created
 (1 row)
 
-SELECT name, spec FROM sift.projection_defs WHERE rel::oid = 'tt'::regclass::oid ORDER BY name;
- name  |               spec                
--------+-----------------------------------
- by_b  | ORDER BY bucket INCLUDE (label)
- sum_b | GROUP BY bucket MEASURES count(*)
+SELECT indexrelid::regclass::text AS name, pg_get_indexdef(indexrelid) AS def FROM pg_index WHERE indrelid = 'tt'::regclass ORDER BY 1;
+ name  |                                          def                                          
+-------+---------------------------------------------------------------------------------------
+ by_b  | CREATE INDEX by_b ON public.tt USING sift_proj (bucket) INCLUDE (label)
+ sum_b | CREATE INDEX sum_b ON public.tt USING sift_preagg (bucket) WITH (measures='count(*)')
 (2 rows)
 
 VACUUM tt;
-SELECT name, state FROM sift.projection_list() WHERE relation = 'tt'::regclass ORDER BY name;
+SELECT relation::text AS name, state FROM sift.status() WHERE relation IN ('by_b'::regclass, 'sum_b'::regclass) ORDER BY 1;
  name  | state 
 -------+-------
  by_b  | ready

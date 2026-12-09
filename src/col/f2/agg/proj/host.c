@@ -34,13 +34,13 @@
 #include "table/f2/tbl.h"
 
 static SiftProjHostVis
-part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, FullTransactionId xmin, AggVisMap *vis)
+part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, FullTransactionId xmin, AggVisMap *vis)
 {
 	SiftVisClass c = sift_vis_part_class(d, false, xmin);
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
-	.heap_host = h->heap != NULL,.sort_kind = kind == SIFT_PROJ_SORT,.has_envelope = d->tid_max != 0};
+	.heap_host = h->heap != NULL,.sort_kind = sort_kind,.has_envelope = d->tid_max != 0};
 
-	if (!in.inserts_settled && !in.heap_host && kind == SIFT_PROJ_AGG && !in.has_dv &&
+	if (!in.inserts_settled && !in.heap_host && !sort_kind && !in.has_dv &&
 		FullTransactionIdIsValid(xmin) && FullTransactionIdIsValid(d->max_xid) &&
 		FullTransactionIdEquals(d->min_xid, d->max_xid) &&
 		FullTransactionIdPrecedes(d->max_xid, xmin) &&
@@ -81,7 +81,7 @@ partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const S
 }
 
 SiftAggBaseParts
-sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind)
+sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool sort_kind)
 {
 	FullTransactionId xmin = sift_vis_snap_xmin(h->snap);
 	SiftAggBaseParts b = {.nseg = plan->npartitions};
@@ -119,7 +119,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 			sift_dv_refresh_desc(h->rel, &b.part[b.n]);
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
-			b.vis[b.n] = part_vis(h, &b.part[b.n], kind, xmin, &vm);
+			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, xmin, &vm);
 			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, &list->parts[k]);
 			b.n++;
 		}

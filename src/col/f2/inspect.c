@@ -187,7 +187,7 @@ page_cat(uint16 type)
 		case SIFT_PT_COL_DELTA_DIR:
 			return CAT_COL_DELTA;
 		case SIFT_PT_TIERDIR:
-		case SIFT_PT_PROJDIR:
+		case SIFT_PT_DERIVED_LINK:
 		case SIFT_PT_KEYJRNL:
 			return CAT_DIRECTORIES;
 		default:
@@ -352,7 +352,10 @@ stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref
 		else
 			counted += got;
 	}
-	c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - Min(pages * BLCKSZ, counted);
+	if (pages == 0)
+		c->inline_bytes += counted;
+	else
+		c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - Min(pages * BLCKSZ, counted);
 	return pages;
 }
 

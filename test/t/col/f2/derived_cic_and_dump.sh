@@ -118,7 +118,7 @@ out=$(restored_sql "SELECT string_agg(amname, ',' ORDER BY amname)
 check "restore recreates all three derived access methods" test "$out" = 'sift_preagg,sift_proj,sift_scope'
 out=$(restored_sql "SELECT NOT EXISTS (
 		SELECT FROM pg_event_trigger e
-		WHERE (e.evtname IN ('sift_projection_defs_bind', 'sift_projection_defs_drop') AND to_regclass('sift.projection_defs') IS NULL)
+		WHERE e.evtname IN ('sift_projection_defs_bind', 'sift_projection_defs_drop')
 			OR NOT EXISTS (
 			SELECT FROM pg_depend d WHERE d.classid = 'pg_event_trigger'::regclass AND d.objid = e.oid AND d.deptype = 'e')
 	),

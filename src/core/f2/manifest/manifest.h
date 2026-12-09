@@ -315,7 +315,6 @@ typedef struct SiftManifestEdit
 	volatile bool *scope_applied;	/* if non-NULL with expect_scopes, set to whether every expected ref matched */
 	volatile bool *committed;	/* if non-NULL, set to true as soon as WAL commit succeeds */
 	bool		relist_scopes;	/* rewrite the scope directory chain in place even if refs are unchanged (for slab rehoming) */
-	const struct SiftManifestProjUpdate *update_projs;	/* the projection directory changed in the same record (core/f2/proj.h); the parts the edit drops take their projection parts with them */
 	const SiftTierPartRef *set_tier;	/* added to the tier directory, or replacing the ref of their part_gen, in the same record */
 	int			nset_tier;
 	const uint64 *drop_tier_gens;	/* removed from the tier directory in the same record */

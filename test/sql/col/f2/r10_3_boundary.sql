@@ -65,20 +65,21 @@ SELECT counter('SELECT s, count(*), sum(v) FROM b GROUP BY s', '(\d+) corrected 
 VACUUM b, bh;
 SELECT 'vacuumed' AS churn, * FROM checks('b');
 
--- an AGG projection of the same rows, churned the same way
+-- a derived preaggregate index of the same rows, churned the same way
 CREATE TABLE p (id int, g int, v int8, ts timestamp);
 INSERT INTO p SELECT id, g, v, ts FROM bh;
 CREATE TABLE ph (LIKE p);
 INSERT INTO ph SELECT * FROM p;
-CREATE INDEX p_col ON p USING sift_col (id, g, v, ts) WITH (key_order = 'id', preagg = 'cube(g: v)');
-SELECT sift.create_projection('p_col', 'by_g', 'GROUP BY g MEASURES count(*), sum(v), min(v), max(v)') IS NOT NULL AS projected;
+CREATE INDEX p_col ON p USING sift_col (id, g, v, ts) WITH (key_order = 'id', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) p, ph;
-SELECT 'projection fresh' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
+CREATE INDEX p_by_g ON p USING sift_preagg (g) INCLUDE (v) WITH (measures = 'count(*), sum(v), min(v), max(v)', granularity = 'granule', base = 'p_col');
+SELECT 'preagg fresh' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
 CALL apply('p', 'UPDATE @T SET v = v - 3000000000000 WHERE id % 499 = 1');
 CALL apply('p', 'DELETE FROM @T WHERE id % 307 = 2');
-SELECT 'projection churned' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
+SELECT 'preagg churned' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
 VACUUM p, ph;
-SELECT 'projection vacuumed' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
+SELECT sift.maintain('p_by_g') IS NOT NULL AS maintained_p;
+SELECT 'preagg vacuumed' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
 
 DROP TABLE b, bh, p, ph;
 DROP PROCEDURE apply(text, text);

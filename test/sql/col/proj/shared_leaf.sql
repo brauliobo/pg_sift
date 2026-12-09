@@ -7,10 +7,10 @@ SET client_min_messages = warning;
 \i test/common/sql/col/proj/base.sql
 
 CREATE TABLE ev (id bigint, ts timestamp, v int);
-CREATE INDEX ev_idx ON ev USING sift_col (id, ts, v) WITH (key_order = 'id');
+CREATE INDEX ev_idx ON ev USING sift_col (id, ts, v) WITH (key_order = 'id', preagg = 'off');
 INSERT INTO ev SELECT i, TIMESTAMP '2025-01-01' + (i % 60) * interval '1 day' + (i % 24) * interval '1 hour', i % 100 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('ev_idx', 'ev_ts_month', 'GROUP BY ts, date_trunc(''month'', ts) MEASURES count(*), sum(v)');
 VACUUM ev;
+CREATE INDEX ev_ts_month ON ev USING sift_preagg (ts, date_trunc('month', ts)) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule', base = 'ev_idx');
 
 SELECT q, p_same(q) FROM (VALUES
 	('SELECT count(*), sum(v) FROM ev WHERE ts >= ''2025-01-15'''),
@@ -23,9 +23,8 @@ CREATE TABLE so (id bigint, g int, v bigint);
 CREATE INDEX so_idx ON so USING sift_col (id, g, v) WITH (key_order = 'id');
 INSERT INTO so SELECT i, i % 20, i % 1000 FROM generate_series(1, 20000) i;
 VACUUM so;
-SELECT sift.create_projection('so_idx', 'so_hot', 'ORDER BY g, v, id WHERE g >= 0');
-SELECT sift.create_projection('so_idx', 'so_all', 'ORDER BY v, id');
-VACUUM so;
+CREATE INDEX so_hot ON so USING sift_proj (g, v, id) WITH (base = 'so_idx') WHERE g >= 0;
+CREATE INDEX so_all ON so USING sift_proj (v, id) WITH (base = 'so_idx');
 
 CREATE FUNCTION so_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE line text;

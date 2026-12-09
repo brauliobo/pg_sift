@@ -275,43 +275,6 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 						   startup, total);
 }
 
-bool
-sift_agg_proj_plan_price(const SiftStoreOps *ops, Oid relid, bool is_table, const SiftAggSpec *spec, double groups, char *name_out, Cost *startup, Cost *total, double *eff_rows)
-{
-	SiftProjPlanEst est;
-	int			ncols,
-				pwidth;
-	double		delta_rows,
-				rows_read,
-				pages;
-	SiftCostInputs costs;
-	Cost		fixed;
-
-	if (ops == NULL || ops->proj == NULL || ops->proj->plan_agg == NULL ||
-		!ops->proj->plan_agg(relid, is_table, spec, &est))
-		return false;
-	ncols = Max(sift_agg_spec_ncols_read(spec), 1);
-	pwidth = Max(spec->nkeys + spec->naggs, 1);
-	delta_rows = est.base_rows + est.dead_rows;
-	rows_read = Max(est.proj_rows + delta_rows, 1.0);
-	pages = Max((est.proj_bytes + est.base_bytes) / BLCKSZ, 1.0);
-	costs = (SiftCostInputs) {
-		.g_eff = rows_read / sift_f2_granule_rows(),
-		.b_dec = est.proj_rows * pwidth * sizeof(int64) + delta_rows * ncols * sizeof(int64),
-		.b_io = est.proj_bytes + est.base_bytes,
-		.n_groups = Max(groups, 1.0),
-		.f_join = 1.0,
-		.r_bw_cpu = SIFT_COST_R_BW_CPU,
-		.f_cold = sift_agg_cold_share(pages),
-		.qual_row = 0,
-	};
-	fixed = 100.0 * cpu_operator_cost + delta_rows * SIFT_TABLE_VET_OPS * cpu_operator_cost;
-	sift_agg_estimate_cost(&costs, 1.0, false, false, fixed, 0, startup, total);
-	strlcpy(name_out, est.name, SIFT_PROJ_SERVE_NAME_LEN);
-	*eff_rows = rows_read;
-	return true;
-}
-
 /* Columnar scan savings when multiple arms in a Two-Level Aggregate fuse over one index scan. */
 Cost
 sift_agg_two_shared_savings(const List *arm_paths)

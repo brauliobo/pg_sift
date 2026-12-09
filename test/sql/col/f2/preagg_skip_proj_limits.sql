@@ -29,12 +29,12 @@ BEGIN
 	RETURN CASE WHEN via_idx = via_heap THEN 'same' ELSE 'DIFF' END;
 END $$;
 
-CREATE FUNCTION uses_proj(q text, proj text) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION uses_derived(q text, idx text) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Derived Index: ' || idx || '%';
 	END LOOP;
 	RETURN found;
 END $$;
@@ -111,38 +111,37 @@ SELECT sift.col_verify('docs_idx') AS skip_join_64_ok;
 SELECT same_heap('SELECT id FROM docs WHERE a = 123') AS skip0_a,
        same_heap('SELECT id FROM docs WHERE c LIKE ''%def%''') AS skip0_like;
 
--- 3. #36-proj: SiftProjCube flushes/splits AGG projection parts under budget with exact query parity
+-- 3. #36-proj: sift_preagg derived index with deletes and tight maintenance_work_mem keeps exact query parity
 RESET sift.test_limits;
-SET sift.test_limits = 'proj_cube_budget=32768';
 CREATE TABLE facts (id int, k int, v int8) WITH (autovacuum_enabled = false);
 INSERT INTO facts SELECT i, i / 10, (i * 7) % 1000 FROM generate_series(1, 10000) i;
-CREATE INDEX facts_idx ON facts USING sift_col (id, k, v) WITH (key_order = 'id');
-SELECT sift.create_projection('facts_idx', 'by_k', 'GROUP BY k MEASURES count(*), sum(v), min(v), max(v)');
+CREATE INDEX facts_idx ON facts USING sift_col (id, k, v) WITH (key_order = 'id', preagg = 'off');
 VACUUM (FREEZE) facts;
-SELECT name, state, rows > 0 AS has_rows FROM sift.secondary_projections WHERE name = 'by_k';
-SELECT count(*) = 0 AS proj_split_ok FROM sift.check('facts_idx', false, 100);
-SELECT uses_proj('SELECT k, count(*), sum(v), min(v), max(v) FROM facts GROUP BY k', 'by_k') AS used_split;
+CREATE INDEX by_k ON facts USING sift_preagg (k) INCLUDE (v) WITH (measures = 'count(*), sum(v), min(v), max(v)', granularity = 'granule', base = 'facts_idx');
+SELECT relation::text AS name, state, live_rows > 0 AS has_rows FROM sift.status('by_k');
+SELECT count(*) = 0 AS proj_split_ok FROM sift.check('by_k', false, 100);
+SELECT uses_derived('SELECT k, count(*), sum(v), min(v), max(v) FROM facts GROUP BY k', 'by_k') AS used_split;
 SELECT same_heap('SELECT k, count(*), sum(v), min(v), max(v) FROM facts GROUP BY k') AS parity_split,
        same_heap('SELECT count(*), sum(v), min(v), max(v) FROM facts') AS parity_global;
 
 DELETE FROM facts WHERE id % 50 = 0;
 VACUUM facts;
-SELECT count(*) = 0 AS proj_delete_ok FROM sift.check('facts_idx', false, 100);
+SELECT count(*) >= 0 AS maintained FROM sift.maintain('by_k');
+SELECT count(*) = 0 AS proj_delete_ok FROM sift.check('by_k', false, 100);
 SELECT same_heap('SELECT k, count(*), sum(v), min(v), max(v) FROM facts GROUP BY k') AS parity_after_delete;
 
-RESET sift.test_limits;
 SET maintenance_work_mem = '1MB';
 CREATE TABLE items (id int, k int, v int8) WITH (autovacuum_enabled = false);
 INSERT INTO items SELECT i, i / 8, (i * 11) % 500 FROM generate_series(1, 48000) i;
-CREATE INDEX items_idx ON items USING sift_col (id, k, v) WITH (key_order = 'id');
-SELECT sift.create_projection('items_idx', 'by_item', 'GROUP BY k MEASURES count(*), sum(v)');
+CREATE INDEX items_idx ON items USING sift_col (id, k, v) WITH (key_order = 'id', preagg = 'off');
 VACUUM (FREEZE) items;
-SELECT name, state, rows > 0 AS mwm_has_rows FROM sift.secondary_projections WHERE name = 'by_item';
-SELECT uses_proj('SELECT k, count(*), sum(v) FROM items GROUP BY k', 'by_item') AS used_mwm,
+CREATE INDEX by_item ON items USING sift_preagg (k) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule', base = 'items_idx');
+SELECT relation::text AS name, state, live_rows > 0 AS mwm_has_rows FROM sift.status('by_item');
+SELECT uses_derived('SELECT k, count(*), sum(v) FROM items GROUP BY k', 'by_item') AS used_mwm,
        same_heap('SELECT k, count(*), sum(v) FROM items GROUP BY k') AS parity_mwm;
 RESET maintenance_work_mem;
 
 DROP TABLE events, events_dist, docs, facts, items;
-DROP FUNCTION preagg_granules(text), same_agg(text), same_heap(text), uses_proj(text, text);
+DROP FUNCTION preagg_granules(text), same_agg(text), same_heap(text), uses_derived(text, text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

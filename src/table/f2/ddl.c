@@ -9,6 +9,9 @@
 
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "access/xact.h"
+#include "catalog/dependency.h"
+#include "catalog/objectaddress.h"
 #include "catalog/pg_type.h"
 #include "common/hashfn.h"
 #include "executor/spi.h"
@@ -32,19 +35,23 @@
 #include "catalog/namespace.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_index.h"
+#include "commands/tablecmds.h"
+#include "nodes/readfuncs.h"
 
 #include "col/names.h"
 #include "col/f2/l0/stage.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/preagg/v2.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
+#include "core/catalog.h"
 #include "core/compat.h"
 #include "core/damage.h"
+#include "core/derived.h"
 #include "core/meta_peek.h"
 #include "core/owner_sql.h"
+#include "core/restrict.h"
 #include "table/dispatch.h"
 
 static bool
@@ -136,6 +143,40 @@ unique_indexes(Relation rel, SiftTblF2Extra *x)
 		ReleaseSysCache(tup);
 	}
 	list_free(indexes);
+}
+
+static void
+index_expr_attrs(Relation idx, AttrNumber att, Bitmapset **attrs)
+{
+	bool        isnull;
+	Datum       expr = SysCacheGetAttr(INDEXRELID, idx->rd_indextuple, att, &isnull);
+
+	if (!isnull)
+		pull_varattnos(stringToNode(TextDatumGetCString(expr)), 1, attrs);
+}
+
+static Bitmapset *
+hot_blocking_attrs(Relation rel)
+{
+	Bitmapset  *attrs = NULL;
+	List       *indexes = RelationGetIndexList(rel);
+
+	foreach_oid(idxoid, indexes)
+	{
+		Relation	idx = index_open(idxoid, AccessShareLock);
+
+		if (!idx->rd_indam->amsummarizing && !sift_am_oid_is_derived(idx->rd_rel->relam))
+		{
+			for (int i = 0; i < idx->rd_index->indnatts; i++)
+				if (idx->rd_index->indkey.values[i] != 0)
+					attrs = bms_add_member(attrs, idx->rd_index->indkey.values[i] - FirstLowInvalidHeapAttributeNumber);
+			index_expr_attrs(idx, Anum_pg_index_indexprs, &attrs);
+			index_expr_attrs(idx, Anum_pg_index_indpred, &attrs);
+		}
+		index_close(idx, AccessShareLock);
+	}
+	list_free(indexes);
+	return attrs;
 }
 
 /* The cubes the option preagg of the table asks of the parts written from now on */
@@ -231,9 +272,9 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 	sift_part_spec_stamp(&store->spec);
 	old = MemoryContextSwitchTo(cx);
 	x->key_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_KEY));
-	x->hot_blocking_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_HOT_BLOCKING));
+	x->hot_blocking_attrs = hot_blocking_attrs(rel);
 	x->summarized_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_SUMMARIZED));
-	x->protected_attrs = sift_col_delta_protected_attrs(store);
+	x->protected_attrs = sift_col_delta_protected_attrs(rel, store);
 	unique_indexes(rel, x);
 	MemoryContextSwitchTo(old);
 }
@@ -583,8 +624,7 @@ write_catalog(const char *sql, int nargs, const Oid *types, const Datum *values,
 
 static const char *const catalog_deletes[] = {
 	"DELETE FROM sift.table_option_values WHERE rel::pg_catalog.oid = $1", "DELETE FROM sift.table_paths WHERE relid::pg_catalog.oid = $1",
-	"DELETE FROM sift.projection_defs WHERE rel::pg_catalog.oid = $1", "DELETE FROM sift.tier_policies WHERE relid::pg_catalog.oid = $1",
-	"DELETE FROM sift.ttl_policies WHERE relid::pg_catalog.oid = $1",
+	"DELETE FROM sift.tier_policies WHERE relid::pg_catalog.oid = $1", "DELETE FROM sift.ttl_policies WHERE relid::pg_catalog.oid = $1",
 };
 
 /* A table that left sift_table keeps no row of the catalogs of the extension, as a table that is dropped does not: the rewrite that copied its rows read them */
@@ -598,12 +638,35 @@ forget_catalogs(Relation rel)
 		write_catalog(catalog_deletes[i], 1, &argtype, &arg, SPI_OK_DELETE);
 }
 
+static void
+drop_derived_indexes(Relation rel)
+{
+	List	   *indexes = RelationGetIndexList(rel);
+	bool		any = false;
+
+	foreach_oid(idxoid, indexes)
+	{
+		if (sift_am_oid_is_derived(sift_relid_relam(idxoid)))
+		{
+			ObjectAddress obj;
+
+			ObjectAddressSet(obj, RelationRelationId, idxoid);
+			sift_drop_object(&obj);
+			any = true;
+		}
+	}
+	list_free(indexes);
+	if (any)
+		CommandCounterIncrement();
+}
+
 void
 sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	bool		fence = false,
-				fold = false;
+				fold = false,
+				drop_derived = false;
 	ListCell   *lc;
 
 	foreach(lc, stmt->cmds)
@@ -621,7 +684,6 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 			case AT_DropColumn:
 				check_drop_column(rel, &store->opts, cmd->name);
 				check_ttl_column(rel, cmd->name, "drop");
-				sift_proj_defs_check_drop_column(rel, cmd->name);
 				fence = true;
 				break;
 			case AT_AlterColumnType:
@@ -630,6 +692,14 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 				check_type_change(rel, store, cmd);
 				fold = fence = true;
 				break;
+			case AT_SetAccessMethod:
+			{
+				const char *am = cmd->name != NULL ? cmd->name : default_table_access_method;
+
+				if (strcmp(am, "sift_table") != 0)
+					drop_derived = true;
+				break;
+			}
 			case AT_AddColumn:
 			case AT_SetTableSpace:
 			case AT_SetLogged:
@@ -640,6 +710,8 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 				break;
 		}
 	}
+	if (drop_derived)
+		drop_derived_indexes(rel);
 	if (fold)
 		sift_tbl_f2_fold_col_deltas(rel);
 	if (fence)

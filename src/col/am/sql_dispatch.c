@@ -43,7 +43,7 @@ table_major(Oid relid)
 static const SiftColFormatOps *
 ops_of_index(Oid indexoid)
 {
-	uint16		major = sift_col_index_oid_format(indexoid);
+	uint16		major = sift_am_oid_is_derived(sift_relid_relam(indexoid)) ? SIFT_FORMAT2_MAJOR : sift_col_index_oid_format(indexoid);
 
 	if (major == 0)
 		major = table_major(indexoid);

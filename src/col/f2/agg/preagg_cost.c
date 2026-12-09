@@ -34,6 +34,8 @@ bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 {
 	SiftStoreQuals quals = {.possible = true};
 
+	if (!spec->derived_quals_implied && spec->vqual != NIL && definition->granularity != SIFT_PREAGG_GRANULE)
+		return false;
 	if (!spec->derived_quals_implied && (spec->indexqual != NIL || spec->jsonqual != NIL))
 	{
 		if (definition->granularity != SIFT_PREAGG_GRANULE || !constant_scan_quals(spec->indexqual))

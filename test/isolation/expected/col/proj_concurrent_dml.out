@@ -1,11 +1,6 @@
 Parsed test spec with 3 sessions
 
 starting permutation: rb wdel ragg rsort rend rnow
-create_projection
------------------
-t                
-(1 row)
-
 step rb: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT tenant, count(*) AS n, sum(amount) AS s FROM iso_p GROUP BY tenant ORDER BY tenant;
 tenant|   n|     s
 ------+----+------
@@ -47,11 +42,6 @@ tenant|   n|     s
 
 
 starting permutation: rb wupd wins ragg rend rnow
-create_projection
------------------
-t                
-(1 row)
-
 step rb: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT tenant, count(*) AS n, sum(amount) AS s FROM iso_p GROUP BY tenant ORDER BY tenant;
 tenant|   n|     s
 ------+----+------
@@ -84,11 +74,6 @@ tenant|   n|     s
 
 
 starting permutation: rb wdel vac ragg rsort rend rnow
-create_projection
------------------
-t                
-(1 row)
-
 step rb: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT tenant, count(*) AS n, sum(amount) AS s FROM iso_p GROUP BY tenant ORDER BY tenant;
 tenant|   n|     s
 ------+----+------
@@ -131,11 +116,6 @@ tenant|   n|     s
 
 
 starting permutation: wbegin rb ragg wabort ragg rend
-create_projection
------------------
-t                
-(1 row)
-
 step wbegin: BEGIN; DELETE FROM iso_p WHERE tenant = 2 AND id % 3 = 0;
 step rb: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT tenant, count(*) AS n, sum(amount) AS s FROM iso_p GROUP BY tenant ORDER BY tenant;
 tenant|   n|     s
@@ -168,11 +148,6 @@ tenant|   n|     s
 step rend: COMMIT;
 
 starting permutation: rb wins vac wupd ragg rsort rend rnow
-create_projection
------------------
-t                
-(1 row)
-
 step rb: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT tenant, count(*) AS n, sum(amount) AS s FROM iso_p GROUP BY tenant ORDER BY tenant;
 tenant|   n|     s
 ------+----+------

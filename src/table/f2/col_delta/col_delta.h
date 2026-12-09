@@ -835,7 +835,7 @@ extern uint32 sift_col_delta_batch_pages(const SiftColDeltaBatch *b);
 extern void sift_col_delta_fold_install(void);
 
 /* The attributes no patch may change: the sort key's and those of an attribute with more than one leaf (SiftTblF2Extra.protected_attrs) */
-extern Bitmapset *sift_col_delta_protected_attrs(const SiftF2Store *store);
+extern Bitmapset *sift_col_delta_protected_attrs(Relation rel, const SiftF2Store *store);
 
 extern void sift_col_delta_ops_init(SiftColDeltaOps *ops, SiftTblVis *vis);
 

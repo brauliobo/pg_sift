@@ -3,7 +3,7 @@
 #  - a table that writes no WAL (UNLOGGED, TEMP) keeps its page LSNs at 0, so the cache of a chain of pending deletes must tell an appended page from the one it read by what
 #    the page holds, not by its LSN
 #  - CREATE TABLE logs every page of the metadata area, so a standby has as many blocks as the primary
-#  - sift.projection_defs outlives the projections of the relation (REINDEX, reset of an unlogged relation): the list shows them and a second create is refused as a duplicate
+#  - derived indexes survive REINDEX and an unlogged table resets cleanly across a crash
 #  - a published table without the identity its UPDATE or DELETE needs refuses it, as a heap table does
 #  - the first bits of a page of the visibility map are logged without a full image of the page they build
 use strict;
@@ -85,24 +85,25 @@ subtest 'R1-09: a standby has the blocks of the metadata area of a new table' =>
 	$standby->stop;
 };
 
-subtest 'R1-08: the projections of a relation whose directory lost them stay listed and cannot be created twice' => sub {
+subtest 'R1-08: derived indexes on a heap index survive REINDEX and an unlogged derived index resets cleanly across crash' => sub {
 	$primary->safe_psql('postgres', q{
 		CREATE TABLE ph (id int PRIMARY KEY, a int, b int);
 		INSERT INTO ph SELECT g, g % 10, g % 20 FROM generate_series(1, 500) g;
 		CREATE INDEX ph_col ON ph USING sift_col (id, a, b);
-		SELECT sift.create_projection('ph_col', 'by_b', 'ORDER BY b');
+		CREATE INDEX ph_by_b ON ph USING sift_proj (b, id) WITH (base = 'ph_col');
 		CREATE UNLOGGED TABLE pu (id int PRIMARY KEY, a int, b int) USING sift_table;
-		SELECT sift.create_projection('pu', 'by_b', 'ORDER BY b');
+		INSERT INTO pu SELECT g, g % 10, g % 20 FROM generate_series(1, 500) g;
+		CREATE INDEX pu_by_b ON pu USING sift_proj (b, id);
 		REINDEX INDEX ph_col;});
 	$primary->stop('immediate');
 	$primary->start;
-	my $listed = "SELECT relation || ':' || name || ':' || state FROM sift.secondary_projections ORDER BY relation::text";
-	is($primary->safe_psql('postgres', $listed), "ph_col:by_b:building\npu:by_b:building", 'a definition without a projection in the directory is listed as building');
-	for my $rel ('ph_col', 'pu')
-	{
-		my ($ret, $out, $err) = $primary->psql('postgres', "SELECT sift.create_projection('$rel', 'by_b', 'ORDER BY b')", extra_params => [ '-v', 'VERBOSITY=verbose' ]);
-		like($err, qr/ERROR:  42710: relation "$rel" already has a projection "by_b"/, "$rel: a second create is a duplicate object");
-	}
+	is($primary->safe_psql('postgres', "SELECT id FROM ph ORDER BY b, id LIMIT 3"),
+		$primary->safe_psql('postgres', "SET sift.enable_agg = off; SELECT id FROM ph ORDER BY b, id LIMIT 3"),
+		'ph_by_b matches heap after REINDEX + crash');
+	is($primary->safe_psql('postgres', "SELECT count(*) FROM pu"), '0', 'unlogged table pu resets cleanly after immediate crash');
+	is($primary->safe_psql('postgres', "SELECT state FROM sift.status('pu_by_b')"), 'stale', 'pu_by_b init fork resets to valid non-corrupt state');
+	$primary->safe_psql('postgres', 'VACUUM pu');
+	is($primary->safe_psql('postgres', "SELECT state FROM sift.status('pu_by_b')"), 'ready', 'VACUUM refreshes reset unlogged derived index to ready');
 };
 
 subtest 'R1-05: a published table refuses an UPDATE and a DELETE without a replica identity' => sub {

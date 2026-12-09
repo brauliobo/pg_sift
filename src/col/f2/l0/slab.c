@@ -17,7 +17,6 @@
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
-#include "col/f2/proj/proj.h"
 #include "core/damage.h"
 #include "core/f2/gate.h"
 #include "core/maint/pacer.h"

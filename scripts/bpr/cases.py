@@ -94,8 +94,8 @@ SETTLE = "VACUUM t; SELECT sift.maintain('t')"
 BM25 = 'CREATE INDEX t_ix ON t USING sift (body)'
 TEXT = 'CREATE TABLE t AS SELECT * FROM bpr_base_text; VACUUM (FREEZE) t'
 READ = "SELECT count(*) FROM (SELECT id FROM t WHERE body @@> 'wire AND switch' ORDER BY sift.score(ctid) DESC LIMIT 10) r"
-PROJ = "SELECT sift.create_projection('t_ix', 'by_grp', 'group by grp measures count(*), sum(v1)')"
-SORT = "SELECT sift.create_projection('t_ix', 'by_v2', 'order by v2, id include (grp)')"
+PROJ = "CREATE INDEX t_by_grp ON t USING sift_preagg (grp) INCLUDE (v1) WITH (granularity = 'granule', base = 't_ix')"
+SORT = "CREATE INDEX t_by_v2 ON t USING sift_proj (v2, id) INCLUDE (grp) WITH (base = 't_ix')"
 PAIRS = 'CREATE TABLE pairs (member int NOT NULL, key int NOT NULL, PRIMARY KEY (member, key)); INSERT INTO pairs SELECT a, b FROM bpr_pairs'
 SCOPE_SRC = 'SELECT id, 1 + id % 2048 AS member, ts, v1, v2 FROM bpr_base_wide'
 SCOPE_COLS = 'id, member, ts, v1, v2'

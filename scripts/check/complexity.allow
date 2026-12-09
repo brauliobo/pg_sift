@@ -24,7 +24,6 @@ manifest-unbounded	src/col/f2/kll/sql.c	1	maintenance or inspection of a whole r
 manifest-unbounded	src/col/f2/maint.c	4	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/pack.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/packed.c	1	live packed-slot ownership must include every partition that can reference the same block
-manifest-unbounded	src/col/f2/proj/build.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
 manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
 manifest-unbounded	src/col/f2/tail.c	1	maintenance or inspection of a whole relation

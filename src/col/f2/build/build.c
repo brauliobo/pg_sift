@@ -31,7 +31,6 @@
 #include "col/f2/connect.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -804,7 +803,6 @@ sift_f2_forget_file(Relation rel)
 	sift_f2_invalidate_now(rel);
 	sift_manifest_anchor_forget();
 	sift_agg_colstat_forget(loc);
-	sift_cdi_proj_leaves_forget(loc);
 	sift_tier_refs_forget(loc);
 	sift_uniq_parts_forget(loc);
 	sift_uniq_slab_forget(loc);
@@ -960,8 +958,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_fsm_mark_clean_init(index);
 	if (tiny || sift_f2_scoped(index))
 		(void) sift_compact_pack_tails(index);
-	if (sift_tbl_vacuum_full())
-		(void) sift_proj_refresh(index, sift_f2_store_open(index));
 	(void) sift_fsm_tail_shrink(index, false);
 #ifdef SIFT_TESTING
 	if (info->ii_Concurrent)

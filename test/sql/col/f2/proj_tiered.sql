@@ -16,10 +16,9 @@ SELECT sift.set_tier_policy('ev', 'file://' || :'tierdir', '30 days');
 VACUUM ev;
 SELECT count(*) > 0 AS parts_in_the_store FROM sift.tier_status;
 
-SELECT sift.create_projection('ev', 'by_v', 'ORDER BY v, id');
-SELECT sift.create_projection('ev', 'sum_v', 'GROUP BY tenant MEASURES count(*), sum(v)');
-VACUUM ev;
-SELECT name, state FROM sift.projection_list() WHERE relation = 'ev'::regclass ORDER BY name;
+CREATE INDEX by_v ON ev USING sift_proj (v, id);
+CREATE INDEX sum_v ON ev USING sift_preagg (tenant) INCLUDE (v) WITH (measures = 'count(*), sum(v)');
+SELECT relation::text AS name, state FROM sift.status() WHERE relation IN ('by_v'::regclass, 'sum_v'::regclass) ORDER BY 1;
 SELECT count(*) > 0 AS parts_still_in_the_store FROM sift.tier_status;
 
 CREATE FUNCTION same_rows(a text, b text) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -32,6 +31,8 @@ END $$;
 SELECT same_rows('SELECT id, v FROM ev ORDER BY v, id LIMIT 100', 'SELECT id, v FROM ev ORDER BY v + 0, id LIMIT 100') AS sort_projection_answers;
 SELECT same_rows('SELECT tenant, count(*), sum(v) FROM ev GROUP BY tenant', 'SELECT tenant, count(*), sum(v + 0) FROM ev GROUP BY tenant') AS aggregate_projection_answers;
 SELECT count(*) AS problems FROM sift.check('ev');
+SELECT count(*) AS proj_problems FROM sift.check('by_v');
+SELECT count(*) AS preagg_problems FROM sift.check('sum_v');
 
 DROP TABLE ev;
 DROP FUNCTION same_rows(text, text);

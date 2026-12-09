@@ -206,7 +206,7 @@ sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
 static bool
 spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
 {
-	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
+	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->scope_weights != NULL)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)

@@ -30,12 +30,6 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 	return AllocSetContextCreate(CurrentMemoryContext, "sift stage flush", ALLOCSET_DEFAULT_SIZES);
 }
 
-bool
-sift_proj_relation_has(Relation rel)
-{
-	return false;
-}
-
 TransactionId
 GetTopTransactionId(void)
 {

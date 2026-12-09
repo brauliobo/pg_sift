@@ -37,7 +37,7 @@ Format Major 2 uses two-tier adaptive compression: fast L0 micro-parts for OLTP 
 
 Throttle background maintenance I/O and WAL impact with `sift.maintenance_wal_rate` (kB/s) and `sift.maintenance_cost_delay` (ms).
 
-**Projections cost space and write work.** Each projection of a table is a second derived copy of its parts: a `SIFT_PROJ_SORT` projection with all columns roughly doubles the footprint, an `INCLUDE` list or a `SIFT_PROJ_AGG` rollup is far smaller. Base writes, flushes, compaction, and `VACUUM` refresh every projection in the same manifest commit and under the same `sift.maintenance_wal_rate` budget. Check `bytes` in `sift.secondary_projections` against the base before adding one, and `sift.drop_projection` when a query no longer needs it.
+**Derived indexes cost space and write work.** Each `sift_proj` or `sift_preagg` index keeps its own derived parts linked to the base relation: a full `sift_proj` index with all columns roughly doubles the footprint, while an `INCLUDE` list or a `sift_preagg` rollup is far smaller. Base writes, flushes, compaction, and `VACUUM` enqueue derived refreshes under `sift.maintenance_wal_rate`. Check `pg_relation_size` or `sift.indexes` against the base before adding one, and `DROP INDEX` when a query no longer needs it.
 
 **Cold-tier disk and network.** A tiered part leaves the data files (`sift.space()` shows the blocks released); reads that touch it use a bounded local cache directory sized by `cache_mb` in `sift.tier_policies` (default 1,024 MB), so budget that disk and the object-store request rate for cold queries.
 
@@ -84,6 +84,8 @@ FROM sift.status();                    -- or sift.status('orders_col')
 ```
 
 Columns come in five groups: identity (`relation`, `table_name`, `am`, `format_major`, `format_minor`, `state`, `quarantined`, `quarantine_reason`), row health (`live_rows`, `dead_rows`, `dirty_rows`, `dead_pct`), footprint (`size_bytes`, `heap_bytes`, `b_per_row`, `compression_ratio`, `util_pct`, `data_bytes`, `meta_bytes`, `scope_bytes`, `skip_bytes`, `free_bytes`, `reusable_bytes`, `slack_bytes`), structure (`partitions`, `l0_slabs`, `l0_parts`, `l1_parts`, `l2_parts`, `hot_parts`, `cold_parts`, `granules`, `scopes`, `vblocks_left`), and maintenance and shared memory (`maint_running`, `maint_due`, `maint_failures`, `last_maint_at`, `last_shrink_at`, `shrink_blocked_by`, `shm_manifest_cached`, `shm_manifest_bytes`, `shm_hit_pct`), then `dirty_granules` and `stale_scopes`, the scope summaries that wait for a refresh (`maint_due` names only the first pending step, so a slab to flush hides a stale scope there; a scope whose pairs another session locks is not counted). Columns that do not apply to an access method are `NULL`. `sift.space(rel)` remains the focused extent view and `sift.index_size_breakdown(rel)` the per-codec byte breakdown.
+
+For derived indexes, `state` is `ready`, `building`, `stale`, `detached`, or `failing`.
 
 ### 3.3 One-Command Advisor (`sift.health()`)
 
@@ -243,14 +245,14 @@ The structured formats (JSON, YAML, and XML) group these aggregate counters unde
 
 `Search Strategy` describes the direction of a hybrid scan and `Scope Source` names the data a scope operation reads. `Row Bound` and `Group Bound` describe how many rows or groups the node retains for ordering. `EXPLAIN (SIFT)` on PostgreSQL 18 and later reports the candidate, slug, and reason for each refusal. A plan can show a refusal alongside a different Sift node that was selected.
 
-### 3.9a Projections, Tiers, and TTL
+### 3.9a Derived Indexes, Tiers, and TTL
 
 | Surface | Reads as |
 |---|---|
-| `Projection: <name>` in `EXPLAIN (ANALYZE, SIFT)` | `SiftAgg` served the query from that secondary projection instead of the base parts |
-| `sift.secondary_projections` | One row per projection: `relation, name, kind, state, spec, rows, bytes, synced_version`. `STALE` means its definition no longer matches (never read; recreate it) |
+| `Derived Index: <name>` in `EXPLAIN (ANALYZE, SIFT)` | `SiftAgg` served the query from that derived `sift_proj`, `sift_preagg`, or `sift_scope` index instead of scanning base parts |
+| `sift.indexes`, `sift.status(rel)` | Reports [derived index state](#32-deep-status-siftstatus) alongside base indexes |
 | `sift.tier_status()` | One row per tiered part: `relation, part_id, part_gen, location, byte_len, tiered_at, expires_at` (`expires_at` set by TTL) |
-| `sift.parts(rel)`, `sift.check(rel)` | Remote parts show as such; `sift.check` cross-checks projection and tier directories against the manifest |
+| `sift.parts(rel)`, `sift.check(rel)` | Remote parts show as such; `sift.check` cross-checks derived and tier directories against the manifest |
 
 An unreachable object store raises a `WARNING` from `VACUUM` and the tier step ends; reads of parts already remote fail with a clean "object not found" or I/O error instead of returning wrong rows. The credentials of `s3://` and `r2://` come from the server environment only (see [TABLES.md](TABLES.md#9-cold-object-storage-tiering-and-ttl)).
 
@@ -285,7 +287,6 @@ Alert on `sift.health()` first: it already encodes the thresholds below and retu
 | Invalid index | `sift.indexes.state` | `'invalid'` | Drop and recreate the interrupted `CREATE INDEX CONCURRENTLY` |
 | Format 1 relation after upgrade | `sift.indexes.format` | `'1.x'` (no alert; optional) | `REINDEX INDEX CONCURRENTLY <index>` or `sift.upgrade_table(<table>)` when you want Format 2.0 ([UPGRADING.md](UPGRADING.md)) |
 | Integrity problem | `sift.check()` | Any row | `REINDEX CONCURRENTLY` the index, or restore the `sift_table` from backup |
-| Stale projection | `sift.secondary_projections.state` | `'STALE'` | `sift.drop_projection` and `sift.create_projection` again |
 | Tier backlog or errors | `sift.tier_status()`, server log `WARNING` | Parts older than `move_after` stay local, or the store is unreachable | Check the URI, credentials, and `libcurl.so.4`; `sift.maintain(rel)` retries |
 
 ## 5. Emergency Switches
@@ -365,7 +366,7 @@ Preload when you publish a `sift_table`, run many short-lived connections that m
 - **Physical backups and `pg_upgrade`** copy relation files as they are: Format Major 1 and 2 relations keep their format ([UPGRADING.md](UPGRADING.md)).
 - **Logical dumps** carry rows and definitions, not pages. A `sift_table` or `sift_col` index created by the restore on 6.0 is written in Format Major 2, so a 5.x dump restored on 6.0 lands on Format 2.0 without a separate upgrade step.
 - **Per-table options** live in the extension tables `sift.table_option_values` and `sift.table_paths`, which `pg_dump` writes as data. A restore may load a table's rows before it loads these rows, so the first parts are written with default `key_order`, `compression`, and `paths`. Nothing fails and no row is lost: the options apply to new writes at once, and existing parts adopt them as compaction rewrites them. `sift.health()` reports `table_options_unapplied` for such a table, with `VACUUM FULL <table>` or `SELECT * FROM sift.maintain('<table>')` as the fix.
-- **Projections and TTL** definitions (`sift.projection_defs`, `sift.ttl_policies`) are dumped as data. Tier policies (`sift.tier_policies`) are **not**: the objects belong to the physical table, so a restored copy must set its own policy and never shares a location with the source. A database made by `CREATE DATABASE ... TEMPLATE` copies the policies with the relations: it reads the objects of the copied parts but moves, marks and deletes none (maintenance warns), so the original keeps them; clear the policy in the copy once none of its parts is in object storage and set it again to tier there. A logical restore rebuilds projections from the definitions; a physical backup copies them as parts, and remote objects are not part of the backup, so back up the object store with its own tooling.
+- **TTL** definitions (`sift.ttl_policies`) and derived index `CREATE INDEX` statements (`sift_proj`, `sift_preagg`, `sift_scope`) are dumped by `pg_dump`. Tier policies (`sift.tier_policies`) are **not**: the objects belong to the physical table, so a restored copy must set its own policy and never shares a location with the source. A database made by `CREATE DATABASE ... TEMPLATE` copies the policies with the relations: it reads the objects of the copied parts but moves, marks and deletes none (maintenance warns), so the original keeps them; clear the policy in the copy once none of its parts is in object storage and set it again to tier there. A logical restore rebuilds derived indexes; a physical backup copies them as parts, and remote objects are not part of the backup, so back up the object store with its own tooling.
 - **Options from 5.1** that 6.0 retired (the 13 hidden `sift_table` options) are accepted silently by `pg_restore`, so an old dump never aborts on them.
 - **Zero-rewrite restore** from a custom-format dump loads the option rows first:
 

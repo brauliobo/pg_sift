@@ -1,0 +1,13 @@
+\set ECHO none
+global|t|t
+part|t|t
+global|insert|t
+part|insert|t
+global|update|t
+part|update|t
+global|col_delta|t
+part|col_delta|t
+global|delete|t
+part|delete|t
+global|rollback|t|t
+part|rollback|t|t

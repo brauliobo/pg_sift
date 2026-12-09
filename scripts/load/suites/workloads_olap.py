@@ -67,8 +67,8 @@ def feat_proj_scope_live(ctx):
     ws = ctx.sessions(8)
 
     def proj(w, i):
-        spec = ('ORDER BY v', 'GROUP BY grp MEASURES count(*), sum(v)')[i // 2 % 2]
-        w.do(f"SELECT sift.create_projection('p_tbl', 'p{i}', '{spec}')" if i % 2 == 0 else f"SELECT sift.drop_projection('p_tbl', 'p{i - 1}')")
+        spec = ('USING sift_proj (v)', 'USING sift_preagg (grp) INCLUDE (v)')[i // 2 % 2]
+        w.do(f"CREATE INDEX p_p{i} ON p_tbl {spec}" if i % 2 == 0 else f"DROP INDEX p_p{i - 1}")
 
     def maint(w, i):
         w.do("VACUUM p_tbl; SELECT count(*) FROM sift.maintain('p_tbl')")

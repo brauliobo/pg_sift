@@ -20,6 +20,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/vacuum/run.h"
 #include "core/catalog.h"
+#include "core/crash_point.h"
 #include "core/compat.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
@@ -201,7 +202,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				header->derived_state != previous.header.derived_state || build->ledger.n != previous.n ||
 				(previous.n > 0 && build->ledger.n == previous.n && memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) != 0);
 			if (changed)
+			{
+				SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
 				sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
+			}
 			else
 				sift_uncommitted_guard_disarm(&build->guard);
 			if (build->base_rows_rescanned > 0)
@@ -220,22 +224,71 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	return changed;
 }
 
-bool
-sift_derived_wants_restart(Relation index)
+static bool
+derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_refresh_mode)
 {
 	bool        guarded;
 	SiftColMetaPageData meta;
 	SiftDerivedLedger ledger;
+	const SiftDerivedOps *ops = sift_derived_ops(index);
 
-	if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
-		return true;
-	if (!sift_derived_async_build(index))
+	if (ops == NULL)
 		return false;
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);
 	sift_horizon_read_unguard(index, guarded);
-	return ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
+	if (ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING)
+		return sift_derived_async_build(index) || sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC;
+	if (check_refresh_mode && sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
+		return false;
+	if (ledger.header.derived_state != SIFT_DERIVED_READY)
+		return true;
+	{
+		SiftDerivedBase binding = base != NULL ? sift_derived_bound(heap, index, base) :
+			heap != NULL ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
+		bool        same = binding.rel != NULL;
+
+		if (same)
+		{
+			SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);
+			const SiftColMetaPageData bmeta = sift_col_meta_read(binding.rel);
+
+			same = sift_derived_same_base(&ledger.header, &identity) &&
+				ledger.header.synced_base_manifest_version == bmeta.manifest_version;
+		}
+		if (base == NULL && heap != NULL)
+			sift_derived_base_close(&binding, heap);
+		if (binding.leaf != NULL)
+			pfree(binding.leaf);
+		if (base == NULL && heap == NULL)
+			return true;
+		if (!same)
+			return true;
+		if (ops->refresh_needed != NULL)
+		{
+			bool        needed;
+
+			guarded = sift_horizon_read_guard(index);
+			sift_derived_ledger_read(index, &meta, &ledger, false);
+			needed = ops->refresh_needed(index, &ledger);
+			sift_horizon_read_unguard(index, guarded);
+			return needed;
+		}
+		return false;
+	}
+}
+
+bool
+sift_derived_wants_restart(Relation index)
+{
+	return derived_needs_refresh(index, NULL, NULL, true);
+}
+
+bool
+sift_derived_needs_refresh(Relation heap, Relation index)
+{
+	return derived_needs_refresh(index, heap, NULL, false);
 }
 
 void
@@ -261,7 +314,7 @@ sift_derived_request_for_base(Relation base)
 
 			if (index == NULL)
 				continue;
-			if (sift_derived_wants_restart(index))
+			if (derived_needs_refresh(index, heap, base, true))
 				sift_derived_request(index);
 			relation_close(index, AccessShareLock);
 		}

@@ -330,8 +330,8 @@ def l_tables(fmt: int, fill: bool) -> str:
     ddl = (f'CREATE TABLE load_case.l_tbl ({L_SHAPE}) USING sift_table; CREATE TABLE load_case.l_col ({L_SHAPE}); CREATE TABLE load_case.l_bm ({L_SHAPE}); '
            f'CREATE TABLE load_case.l_sib ({L_SHAPE}) USING sift_table; CREATE INDEX l_col_ix ON load_case.l_col USING sift_col (id, grp, v); '
            'CREATE INDEX l_bm_ix ON load_case.l_bm USING sift (body)')
-    proj = ("; SELECT sift.create_projection('load_case.l_tbl', 'l_agg', 'GROUP BY grp MEASURES count(*), sum(v)'); "
-            "SELECT sift.create_projection('load_case.l_tbl', 'l_sort', 'ORDER BY grp')") if fmt == 2 else ''
+    proj = ("; CREATE INDEX l_agg ON load_case.l_tbl USING sift_preagg (grp) INCLUDE (v); "
+            "CREATE INDEX l_sort ON load_case.l_tbl USING sift_proj (grp)") if fmt == 2 else ''
     rows = ''.join(f'; INSERT INTO load_case.{t} SELECT * FROM load_base_fact WHERE id <= 4096' for t in L_TABLES[:3]) if fill else ''
     return ddl + proj + rows
 

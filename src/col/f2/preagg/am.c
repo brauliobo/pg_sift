@@ -7,7 +7,6 @@
 #include "col/f2/lookup/sec.h"
 #include "col/f2/journal.h"
 #include "core/page_io.h"
-#include "core/f2/proj.h"
 #include "core/memtrack.h"
 
 PG_FUNCTION_INFO_V1(sift_preagg_handler);

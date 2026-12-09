@@ -17,7 +17,6 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/preagg/am.h"
-#include "core/f2/proj.h"
 
 #include "agg/agg.h"
 #include "agg/plan/index_advice.h"
@@ -297,7 +296,11 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 		if (pb->key_dim[i] < 0 && bin != NULL && bin->origin == 0 && bin->status == SDB_OK)
 		{
 			if (bin->stride_us == SIFT_DATEBIN_MONTH)
+			{
 				pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_MONTH);
+				if (pb->key_dim[i] < 0)
+					pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_DAY);
+			}
 			else if (bin->stride_us == SIFT_PAG_DAY_US)
 				pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_DAY);
 		}
@@ -346,7 +349,8 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 	if (pa == NULL)
 		return false;
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
-		.pred_dim = palloc_array(int, npreds),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1))};
+		.pred_dim = palloc_array(int, npreds),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
+		.quals = pa->quals,.nquals = pa->nquals,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
 	matches = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb) == plan->cube[0].ndims;
 	sift_agg_preagg_end(pa);
 	return matches;
@@ -380,7 +384,7 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->qual_dim = pa->nqual_leaves > 0 ? palloc(pa->nqual_leaves * sizeof(int)) : NULL;
 	pb->fcol_dim = palloc(Max(pa->spec->nfcols, 1) * sizeof(int));
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
-	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, SIFT_PROJ_PART_ID) : o->part;
+	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
 	pb->pp = sift_preagg_part_open(pb->rel, pb->part);
 	for (int k = 0; pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
 	{

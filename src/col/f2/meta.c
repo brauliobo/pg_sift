@@ -67,9 +67,8 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 			 m->derived_link_blk >= m->high_water || m->derived_link_gen == 0))
 			SIFT_CORRUPT(rel, "The derived link ledger anchor is invalid.");
 	}
-	else if ((m->proj_dir_blk == InvalidBlockNumber) != (m->nprojs == 0) || (m->proj_dir_blk != InvalidBlockNumber && m->proj_dir_blk >= m->high_water) ||
-		((m->common.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0) != (m->nprojs != 0))
-		SIFT_CORRUPT(rel, "The projection directory anchor is out of range (%u projections, directory %u, high water %u).", m->nprojs, m->proj_dir_blk, m->high_water);
+	else if (m->derived_link_blk != InvalidBlockNumber || m->nderived_links != 0 || m->derived_link_gen != 0)
+		SIFT_CORRUPT(rel, "The derived link ledger anchor is set on a non-derived relation (%u links, ledger %u).", m->nderived_links, m->derived_link_blk);
 	if (m->jrnl_blk != InvalidBlockNumber && m->jrnl_blk >= m->high_water)
 		SIFT_CORRUPT(rel, "The key journal anchor is out of range (block %u, high water %u).", m->jrnl_blk, m->high_water);
 	return m;
@@ -272,7 +271,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 	m->npartitions = 1;
 	m->oldest_active_xid = InvalidFullTransactionId;
 	m->scope_dir_blk = InvalidBlockNumber;
-	m->proj_dir_blk = InvalidBlockNumber;
+	m->derived_link_blk = InvalidBlockNumber;
 	m->tier_dir_blk = InvalidBlockNumber;
 	m->jrnl_blk = InvalidBlockNumber;
 	sift_partdir_build_root(p1);

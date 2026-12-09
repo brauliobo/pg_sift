@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_plan.h - Sift Projection Scan, the planner path and node that answer SELECT ... FROM t WHERE <predicates> ORDER BY <columns> LIMIT k from a SIFT_PROJ_SORT projection (the executor is
+ * col/f2/agg/proj/sort_plan.h - Sift Projection Scan, the planner path and node that answer SELECT ... FROM t WHERE <predicates> ORDER BY <columns> LIMIT k from a sift_proj projection (the executor is
  * col/f2/agg/proj/sort_exec.h) for a sift_col index and a sift_table alike. The path is offered for one plain base relation whose predicates are comparisons of its columns with constants, whose ORDER BY is
  * columns that a ready projection keeps in that order (or whose predicates its leading sort columns prune), and whose LIMIT is a constant; it carries the pathkeys, so no sort is planned above it.
  * Anything else (row level security, a security barrier, a volatile or non-constant expression, FOR UPDATE, WITH TIES, grouping, a join) never gets the path.

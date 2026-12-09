@@ -84,7 +84,7 @@ SQL
 check "sift.projection_status does not run the function of a role on the projections of the others" test "$(grep -c 'leak=secret_p' <<<"$out")" == 0
 out=$(as atk <<<"SELECT sift.projection_holds('vk_col'::regclass::oid, 'secret_p'); SELECT sift.projection_serves('vk_col'::regclass::oid, ARRAY['secret_p'], '{}'); SELECT * FROM sift.projection_plan('vk_col', ARRAY['secret_p'], '{}', false); SELECT sift._pair_columns('pairs'::regclass, 'pairs_v'::regclass); SELECT sift._pair_columns('vk'::regclass, 'vk'::regclass)")
 check "the projection helpers and _pair_columns refuse a table the role may not look at" test "$(grep -c 'permission denied' <<<"$out")" -ge 3
-check "the internal helpers that no function of a role calls are closed to every role" test "$(as postgres <<<"SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'sift_internal'::regnamespace AND p.proname ~ '^(argext_|argmax_|argmin_|projection_defs_|table_paths_skip|ttl_policies_skip|tier_policies_forget)' AND has_function_privilege('atk', p.oid, 'EXECUTE')")" == 0
+check "the internal helpers that no function of a role calls are closed to every role" test "$(as postgres <<<"SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'sift_internal'::regnamespace AND p.proname ~ '^(argext_|argmax_|argmin_|table_paths_skip|ttl_policies_skip|tier_policies_forget)' AND has_function_privilege('atk', p.oid, 'EXECUTE')")" == 0
 check "the pacer of the maintenance says nothing to a role that may not read the statistics of the server" test "$(as atk <<<"SELECT count(*) FROM sift_internal.maint_pacer() p WHERE p.workers_max IS NOT NULL")" == 0
 check "the views of the extension still answer a role with no right on the internal schema" test "$(as atk <<<"SELECT count(*) >= 0 FROM sift.status(); SELECT count(*) >= 0 FROM sift.indexes; SELECT count(*) >= 0 FROM sift.activity()" | grep -c '^t$')" == 3
 
@@ -102,12 +102,11 @@ $LOCK_WAIT;
 SELECT sift.drop_parts_before('vt', now());
 SELECT sift.upgrade_table('vt');
 SELECT sift.set_ttl('vt', 'ts', interval '1 day');
-SELECT sift.create_projection('vt', 'p', 'ORDER BY id');
 SELECT sift.table_paths_check('vt', 'doc', 'doc.k int4');
 SQL
 )
 sess_say held "COMMIT"; sess_close held
-check "a role with no right on a table is refused by every function that locks it, without waiting for the lock" test "$(grep -c 'permission denied\|must be owner' <<<"$out")" == 5
+check "a role with no right on a table is refused by every function that locks it, without waiting for the lock" test "$(grep -c 'permission denied\|must be owner' <<<"$out")" == 4
 
 # --- the sketches of a partial index do not answer for the table; a TTL is not set inside a transaction block
 as own <<'SQL' >/dev/null

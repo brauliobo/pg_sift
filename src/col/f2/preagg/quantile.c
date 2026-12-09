@@ -10,7 +10,6 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/quantile.h"
-#include "core/f2/proj.h"
 #include "core/horizon.h"
 #include "core/memtrack.h"
 
@@ -30,7 +29,7 @@ sketch_column(const SiftPreaggPart *part, int leaf)
 static bool
 fold_part(Relation index, const SiftDerivedRecord *record, int leaf, SiftKll *sketch)
 {
-	const SiftPart *part = sift_part_open_desc(index, &record->part, SIFT_PROJ_PART_ID);
+	const SiftPart *part = sift_part_open_desc(index, &record->part, SIFT_DERIVED_PART_ID);
 	SiftPreaggPart *pp = sift_preagg_part_open(index, part);
 	const int   at = pp != NULL ? sketch_column(pp, leaf) : -1;
 

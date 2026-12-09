@@ -15,7 +15,6 @@ setup
 	CREATE TABLE iso_ch_f (id int PRIMARY KEY, dim_a_id int, v int, pad text) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_ch_f SELECT g, 1 + g % 200, g % 10, md5(g::text) FROM generate_series(1, 20000) g;
 	CREATE INDEX iso_ch_f_c ON iso_ch_f USING sift_col (id, dim_a_id, v) WITH (scope = 'group_id: dim_a_id -> iso_ch_p(dim_a_id, group_id)', key_order = 'id');
-	SELECT sift.create_projection('iso_ch_f_c', 'by_v', 'ORDER BY v, id');
 	-- the answer of one plan: heap (no index), agg (the scope aggregate forced), ios (the index only scan)
 	CREATE FUNCTION iso_ch_q(mode text) RETURNS text LANGUAGE plpgsql AS $$
 	DECLARE a text; b text;
@@ -50,6 +49,11 @@ setup
 setup
 {
 	VACUUM (FREEZE, ANALYZE) iso_ch_f, iso_ch_p;
+}
+
+setup
+{
+	CREATE INDEX by_v ON iso_ch_f USING sift_proj (v, id) WITH (base = 'iso_ch_f_c');
 }
 
 teardown

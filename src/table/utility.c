@@ -314,7 +314,7 @@ vacuum_full(Node *parse)
 	return false;
 }
 
-/* An index that a catalog of the extension names by OID (sift.projection_defs, sift.tier_policies), as it was before REINDEX CONCURRENTLY built it again */
+/* An index that a catalog of the extension names by OID (sift.tier_policies), as it was before REINDEX CONCURRENTLY built it again */
 typedef struct Rebuilt
 {
 	Oid			relid;
@@ -386,7 +386,7 @@ named_indexes(bool concurrent)
 	RebuiltRead r = {CurrentMemoryContext, NIL};
 
 	if (OidIsValid(catalog))
-		sift_owner_sql(catalog, &(SiftOwnerSql) {.sql = "SELECT rel::pg_catalog.oid FROM sift.projection_defs UNION SELECT relid::pg_catalog.oid FROM sift.tier_policies",
+		sift_owner_sql(catalog, &(SiftOwnerSql) {.sql = "SELECT relid::pg_catalog.oid FROM sift.tier_policies",
 					   .read_only = true,.expect = SPI_OK_SELECT,.rows = read_rebuilt,.out = &r});
 	return r.out;
 }
@@ -401,11 +401,11 @@ rebuilt_as(const Rebuilt *b)
 }
 
 static const char *const rebind_sql[] = {
-	"UPDATE sift.projection_defs SET rel = $2 WHERE rel::pg_catalog.oid = $1", "UPDATE sift.tier_policies SET relid = $2 WHERE relid::pg_catalog.oid = $1",
+	"UPDATE sift.tier_policies SET relid = $2 WHERE relid::pg_catalog.oid = $1",
 };
 
 /*
- * The rows of each rebuilt index name the new one: its projections are built again from their definitions, and its policy keeps its scope, so the sweep of the new index finds the objects of the
+ * The rows of each rebuilt index name the new one: its policy keeps its scope, so the sweep of the new index finds the objects of the
  * old one (another relfilenumber) unnamed and deletes them as it deletes those of a REINDEX
  */
 static void

@@ -126,9 +126,9 @@ def load_pg(a, arm, csv):
 
 
 def load_projections(a, arms):
-    """pg_sift projections (SIFT_PT_PROJDIR) when this build has sift.create_projection (--projections auto); then ClickHouse gets the same ones"""
+    """pg_sift derived projections (sift_proj / sift_preagg) when this build defines them (--projections auto); then ClickHouse gets the same ones"""
     sift = [x for x in ('sift_table', 'sift_col') if x in arms]
-    has = bool(sift) and psql_value(a, DB[sift[0]], "SELECT to_regproc('sift.create_projection(regclass,text,text)') IS NOT NULL") == 't'
+    has = bool(sift) and psql_value(a, DB[sift[0]], "SELECT EXISTS (SELECT 1 FROM pg_am WHERE amname = 'sift_proj')") == 't'
     on = {'auto': has, 'on': True, 'off': False}[a.projections]
     for arm in sift if on else []:
         psql(a, DB[arm], read_sql(arm + '.sql')['projections'])
@@ -320,7 +320,7 @@ def selftest(a):
         assert 'table' in sections(EMITTED[name]()), name
     assert sections(schema.ch_sql())['proj_fill'].count('ADD PROJECTION') == len(schema.PROJECTIONS)
     for name in ('sift_table.sql', 'sift_col.sql'):
-        assert sections(EMITTED[name]())['projections'].count('SELECT sift.create_projection') == len(schema.PROJECTIONS), name
+        assert sections(EMITTED[name]())['projections'].count('CREATE INDEX ') == len(schema.PROJECTIONS), name
     for p in schema.PROJECTIONS:
         assert p['name'] in schema.ch_projection_sql(p) and p['name'] in schema.sift_projection_sql(p, 'hits')
     print('clickbench selftest: ok (43 queries and verify variants, 105 columns, %d generated files, %d projections shared by sift and ClickHouse)' % (

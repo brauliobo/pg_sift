@@ -35,13 +35,8 @@ INSERT INTO ft SELECT i, (i::bigint * 7919) % 3000, timestamp '2024-01-01' + i *
 FROM generate_series(1, 300000) i;
 CREATE TABLE fh (LIKE ft);
 INSERT INTO fh SELECT * FROM ft;
-SELECT sift.create_projection('ft', 'p_by_uid', 'ORDER BY uid') AS projection;
- projection 
-------------
- t
-(1 row)
-
 VACUUM (FREEZE, ANALYZE) ft;
+CREATE INDEX p_by_uid ON ft USING sift_proj (uid);
 SELECT sum(granules) > 16 AS many_granules FROM sift.parts('ft'::regclass);
  many_granules 
 ---------------

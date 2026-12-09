@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/in_seek.h - a statement that holds the leading sort column of a SIFT_PROJ_SORT projection to a list of values (k0 = ANY ($1), k0 IN (..)) and orders by the columns after it:
+ * col/f2/agg/proj/in_seek.h - a statement that holds the leading sort column of a sift_proj projection to a list of values (k0 = ANY ($1), k0 IN (..)) and orders by the columns after it:
  * the rows of one value are in the order of the statement, so each value is one sought stream of every projection part and the streams are merged in the order of the statement, which stops at
  * the limit. The values are distinct. Nothing here reads a page.
  */

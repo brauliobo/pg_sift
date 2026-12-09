@@ -10,9 +10,9 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/f2.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/proj/proj.h"
 #include "core/catalog.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/proj.h"
 
 static const SiftDerivedOptions *
 derived_options(Relation index)
@@ -172,7 +172,7 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 
 	if (info->analyze_only)
 		return stats;
-	if (sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL)
+	if (sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL && sift_derived_needs_refresh(info->heaprel, index))
 	{
 		if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
 			sift_derived_request(index);
@@ -229,6 +229,35 @@ ambuildempty(Relation index)
 	sift_col_meta_init_fork(index, sift_derived_kind(index->rd_rel->relam), SIFT_F21_DERIVED_INDEX, 0, 0);
 }
 
+static void
+derived_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost,
+					 Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation, double *indexPages)
+{
+	*indexStartupCost = *indexTotalCost = 1.0e10;
+	*indexSelectivity = 1.0;
+	*indexCorrelation = 0.0;
+	*indexPages = 1.0;
+}
+
+static IndexScanDesc
+derived_ambeginscan(Relation index, int nkeys, int norderbys)
+{
+	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					errmsg("derived indexes are scanned by Sift custom plan nodes"),
+					errhint("Query the base table directly so the Sift planner can select this index.")));
+	pg_unreachable();
+}
+
+static void
+derived_amrescan(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys)
+{
+}
+
+static void
+derived_amendscan(IndexScanDesc scan)
+{
+}
+
 IndexAmRoutine *
 sift_derived_routine(const SiftDerivedOps *ops)
 {
@@ -237,15 +266,19 @@ sift_derived_routine(const SiftDerivedOps *ops)
 	am->amcanorder = ops->ordered;
 	am->amcanmulticol = true;
 	am->amcaninclude = ops->include;
+	am->amsummarizing = !ops->include;
 	am->amcanbuildparallel = ops->parallel;
-	am->amsummarizing = true;
 	am->amusemaintenanceworkmem = true;
 	am->ambuild = ambuild;
 	am->ambuildempty = ambuildempty;
 	am->aminsert = aminsert;
 	am->ambulkdelete = ambulkdelete;
 	am->amvacuumcleanup = amvacuumcleanup;
+	am->amcostestimate = derived_costestimate;
 	am->amoptions = ops->options;
 	am->amvalidate = derived_validate;
+	am->ambeginscan = derived_ambeginscan;
+	am->amrescan = derived_amrescan;
+	am->amendscan = derived_amendscan;
 	return am;
 }

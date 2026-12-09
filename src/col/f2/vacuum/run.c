@@ -25,9 +25,10 @@
 #include "col/f2/journal.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/del/delete.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
 #include "col/f2/del/slab.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -228,6 +229,8 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 		sift_vacuum_delay_point();
 		if (e->l0_slab_blk != InvalidBlockNumber && sift_l0_href_flush_due(rel, e->l0_slab_blk, horizon))
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
+		if (e->pend_del_blk != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo)))
+			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
 		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
 		sift_f2_pace_pay();
 	}
@@ -496,7 +499,6 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 void
 sift_f2_vac_refresh_projections(Relation rel)
 {
-	(void) sift_proj_refresh(rel, sift_f2_store_open(rel));
 	sift_derived_request_for_base(rel);
 }
 

@@ -11,7 +11,6 @@
 
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/preagg_source.h"
-#include "core/f2/proj.h"
 #include "core/catalog.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/part/pin_scan.h"
@@ -295,7 +294,7 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 			if (r == NULL)
 				continue;
-			dlp = bind_list(ctx, o, stored->index, sift_part_open_desc(stored->index, &r->part, SIFT_PROJ_PART_ID));
+			dlp = bind_list(ctx, o, stored->index, sift_part_open_desc(stored->index, &r->part, SIFT_DERIVED_PART_ID));
 			if (dlp != NULL)
 			{
 				sift_preagg_stored_scan(stored);

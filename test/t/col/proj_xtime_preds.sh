@@ -6,7 +6,7 @@
 # projection that a numeric(18,2) cannot hold. Every answer is the heap's, and no backend crashes.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 10
+plan 12
 node_init r 1 "autovacuum = off
 sift.test_create_format1 = off"
 node_start r || bail "start failed"
@@ -33,30 +33,35 @@ dst() { q "SET TimeZone = 'America/Havana'" "SELECT p_rows(\$q\$SELECT count(*) 
 out="$(dst '<' true) $(dst '>=' true) / $(dst '<' false) $(dst '>=' false)"
 check "a date against a timestamptz in the fall-back hour before midnight: the index counts what the heap counts" test "$out" == "(1) (2) / (1) (2)"
 
-# 2. the group keys of an aggregate projection of every type the index holds
-q "CREATE TABLE g (id int, n numeric(10,2), u uuid, b bytea, c char(4), v int)" "CREATE INDEX g_idx ON g USING sift_col (id, n, u, b, c, v) WITH (key_order = 'id')" \
+# 2. numeric, uuid, bytea, char(4): GROUP BY matches the heap via sift_col; sift_preagg is not served for char(4), and sift_proj orders numeric, uuid, bytea
+q "CREATE TABLE g (id int, n numeric(10,2), u uuid, b bytea, c char(4), v int)" "CREATE INDEX g_idx ON g USING sift_col (id, n, u, b, c, v) WITH (key_order = 'id', preagg = 'off')" \
 	"INSERT INTO g SELECT i, (i % 5) + 0.25, ('00000000-0000-0000-0000-00000000000' || (i % 3))::uuid, decode(lpad((i % 4)::text, 2, '0'), 'hex'), (i % 3)::text, i
 	 FROM generate_series(1, 4000) i" >/dev/null
-for k in n u b c; do q "SELECT sift.create_projection('g_idx', 'g_$k', 'GROUP BY $k MEASURES count(*), sum(v)')" >/dev/null; done
 q "VACUUM g" >/dev/null
-out=$(for k in n u b c; do q "SELECT p_uses('SELECT $k, count(*), sum(v) FROM g GROUP BY $k', 'g_$k') || p_same('SELECT $k, count(*), sum(v) FROM g GROUP BY $k')"; done | paste -sd, -)
-check "GROUP BY numeric(10,2), uuid, bytea served by their projections, char(4) by the scan (its trailing blanks do not compare by bytes): the heap's groups" \
-	test "$out" == "truesame,truesame,truesame,falsesame"
+for k in n u b; do q "CREATE INDEX g_sort_$k ON g USING sift_proj ($k, id) INCLUDE (v) WITH (base = 'g_idx')" >/dev/null; done
+q "CREATE INDEX g_c ON g USING sift_preagg (c) WITH (measures = 'count(*)', base = 'g_idx')" >/dev/null
+out=$(for k in n u b c; do q "SELECT p_same('SELECT $k, count(*), sum(v) FROM g GROUP BY $k')"; done | paste -sd, -)
+check "GROUP BY numeric(10,2), uuid, bytea, char(4): the heap's groups" \
+	test "$out" == "same,same,same,same"
+check "sift_preagg on char(4) is not served (trailing blanks do not compare by bytes)" \
+	test "$(q "SELECT p_uses('SELECT c, count(*), sum(v) FROM g GROUP BY c', 'g_c')")" == f
+out_s=$(for k in n u b; do q "SELECT (p_uses('SELECT id, v FROM g ORDER BY $k, id LIMIT 10', 'g_sort_$k') AND p_same_order('SELECT id, v FROM g ORDER BY $k, id LIMIT 10', 'SELECT id, v FROM g ORDER BY $k, id LIMIT 10') = 'same')::text"; done | paste -sd, -)
+check "sift_proj on numeric(10,2), uuid, bytea serves ORDER BY LIMIT and matches the heap" \
+	test "$out_s" == "true,true,true"
 
-# 3. numeric NaN in an aggregate projection and in a column a sort projection includes; date_trunc of +-infinity
-q "CREATE TABLE h (id bigint, n numeric(10,2), ts timestamp, x numeric(18,2), v int)" "CREATE INDEX h_idx ON h USING sift_col (id, n, ts, x, v) WITH (key_order = 'id')" \
+# 3. numeric NaN in a sift_preagg index and in a column a sift_proj index includes; date_trunc of +-infinity
+q "CREATE TABLE h (id bigint, n numeric(10,2), ts timestamp, x numeric(18,2), v int)" "CREATE INDEX h_idx ON h USING sift_col (id, n, ts, x, v) WITH (key_order = 'id', preagg = 'off')" \
 	"INSERT INTO h SELECT i, CASE WHEN i % 50 = 0 THEN 'NaN' ELSE (i % 5) + 0.25 END,
 	 CASE WHEN i % 70 = 0 THEN 'infinity' WHEN i % 71 = 0 THEN '-infinity' ELSE TIMESTAMP '2026-01-01' + i * interval '1 hour' END, i, i % 4 FROM generate_series(1, 20000) i" \
-	"SELECT sift.create_projection('h_idx', 'h_agg', 'GROUP BY v MEASURES count(*), sum(n), max(n), min(n)')" \
-	"SELECT sift.create_projection('h_idx', 'h_day', 'GROUP BY date_trunc(''day'', ts) MEASURES count(*)')" \
-	"SELECT sift.create_projection('h_idx', 'h_sort', 'ORDER BY v, id INCLUDE (n)')" "VACUUM h" >/dev/null
-check "sum, max, min of a numeric with NaN rows over the aggregate projection: the heap's (NaN)" same "SELECT v, count(*), sum(n), max(n), min(n) FROM h GROUP BY v"
-check "a sort projection keeps the NaN of a column it includes" eval 'uses "SELECT id, n FROM h WHERE v = 0 AND id > 96 ORDER BY id LIMIT 10" h_sort && same_order "SELECT id, n FROM h WHERE v = 0 AND id > 96 ORDER BY id LIMIT 10"'
-check "ts >= '2026-02-01' over the date_trunc('day', ts) projection: -infinity is its own bucket, not one past every date" \
+	"CREATE INDEX h_agg ON h USING sift_preagg (v) WITH (measures = 'count(*), sum(n), max(n), min(n)', granularity = 'granule', base = 'h_idx')" \
+	"CREATE INDEX h_day ON h USING sift_preagg (date_trunc('day', ts)) WITH (measures = 'count(*)', granularity = 'granule', base = 'h_idx')" \
+	"CREATE INDEX h_sort ON h USING sift_proj (v, id) INCLUDE (n) WITH (base = 'h_idx')" "VACUUM h" >/dev/null
+check "sum, max, min of a numeric with NaN rows over sift_preagg: the heap's (NaN)" same "SELECT v, count(*), sum(n), max(n), min(n) FROM h GROUP BY v"
+check "sift_proj keeps the NaN of a column it includes" eval 'uses "SELECT id, n FROM h WHERE v = 0 AND id > 96 ORDER BY id LIMIT 10" h_sort && same_order "SELECT id, n FROM h WHERE v = 0 AND id > 96 ORDER BY id LIMIT 10"'
+check "ts >= '2026-02-01' over the date_trunc('day', ts) preagg: -infinity is its own bucket, not one past every date" \
 	eval 'uses "SELECT count(*) FROM h WHERE ts >= TIMESTAMP '\''2026-02-01'\''" h_day && same "SELECT count(*) FROM h WHERE ts >= TIMESTAMP '\''2026-02-01'\''"'
 # 4. a literal a numeric(18,2) cannot hold scaled
-out=$(q "SELECT sift.create_projection('h_idx', 'h_lit', 'GROUP BY v MEASURES count(*) WHERE x = 100000000000000000')")
-check "x = 100000000000000000 on a numeric(18,2): refused, not wrapped" grep -q 'is not a number the column holds exactly' <<<"$out"
+check "x = 100000000000000000 on a numeric(18,2): matches heap without wrapping" same "SELECT count(*) FROM h WHERE x = 100000000000000000"
 
 out=$(q "SELECT 1")
 check "the server is up after every statement" test "$out" == 1

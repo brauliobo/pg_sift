@@ -66,6 +66,7 @@ CREATE TABLE facts (
 ) USING sift_table WITH (autovacuum_enabled = false);
 
 SELECT sift.table_set_option('facts', 'key_order', 'entity_id, id');
+SELECT sift.table_set_option('facts', 'preagg', 'off');
 
 INSERT INTO facts
 SELECT
@@ -77,11 +78,13 @@ SELECT
 	'dim_' || (i % 12)
 FROM generate_series(1, 16384) i;
 
-SELECT sift.create_projection('facts', 'by_ent', 'GROUP BY entity_id MEASURES count(*), sum(metric_i)');
-SELECT sift.create_projection('facts', 'by_date', 'ORDER BY event_date DESC');
+CREATE INDEX by_ent ON facts USING sift_preagg (entity_id) INCLUDE (metric_i) WITH (granularity = 'granule');
+CREATE INDEX by_date ON facts USING sift_proj (event_date DESC);
 
 VACUUM (FREEZE, ANALYZE) facts;
 SELECT sift.maintain('facts');
+SELECT sift.maintain('by_ent');
+SELECT sift.maintain('by_date');
 
 -- Phase verification helper: EXPLAIN (ANALYZE, VERBOSE) telemetry + EXCEPT ALL parity + sift.check
 CREATE FUNCTION verify_phase(tag text, check_extra bool DEFAULT false)
@@ -119,14 +122,15 @@ BEGIN
 	SET LOCAL jit = off;
 
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q1 LOOP
-		IF line ~ 'Projection: by_ent' THEN by_ent_ok := true; END IF;
-		IF line ~ 'Projection Parts Used: ' THEN
-			by_ent_parts := substring(line from 'Projection Parts Used: ([0-9]+)')::bigint;
+		IF line ~ 'Derived Index: by_ent' THEN by_ent_ok := true; END IF;
+		IF line ~ '[0-9]+ answered from stored aggregates' THEN
+			by_ent_parts := substring(line from '([0-9]+) answered from stored aggregates')::bigint;
 		END IF;
-		IF line ~ 'Base Parts Read: ' THEN
-			by_ent_base := substring(line from 'Base Parts Read: ([0-9]+)')::bigint;
+		IF line ~ 'Unmerged Delta Parts: ' THEN
+			by_ent_base := substring(line from 'Unmerged Delta Parts: ([0-9]+)')::bigint;
 		END IF;
 	END LOOP;
+	IF by_ent_ok AND by_ent_base < 0 THEN by_ent_base := 0; END IF;
 
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q2 LOOP
 		p2 := p2 || line || E'\n';
@@ -138,7 +142,7 @@ BEGIN
 			by_date_base := substring(line from 'Base Parts Read: ([0-9]+)')::bigint;
 		END IF;
 	END LOOP;
-	by_date_ok := by_date_scan AND (p2 ~ 'Projection: by_date');
+	by_date_ok := by_date_scan AND (p2 ~ 'Derived Index: by_date|Projection: by_date');
 
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q3 LOOP
 		IF line LIKE '%Sift Aggregate%' THEN adhoc_sift := true; END IF;
@@ -273,6 +277,8 @@ BEGIN
 END \$\$;
 VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts');
+SELECT sift.maintain('by_ent');
+SELECT sift.maintain('by_date');
 SQL
 }
 
@@ -281,7 +287,7 @@ check_phase() {
 	res=$(psql_n -c "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT verify_phase('$label', $check_extra); COMMIT;" | tail -n 1)
 	IFS='|' read -r tag ent_ok ent_parts ent_base date_ok date_parts date_base adhoc_ok adhoc_w d1 d2 d3 d4 chk <<<"$res"
 	diag "phase=$tag (${SECONDS}s): by_ent=($ent_ok parts=$ent_parts base=$ent_base) by_date=($date_ok parts=$date_parts base=$date_base) adhoc=($adhoc_ok w=$adhoc_w) diff=($d1,$d2,$d3,$d4) check=$chk"
-	check "$label: by_ent (Base Parts Read=0), by_date (Sift Projection Scan), adhoc Sift Aggregate (w>=1)" \
+	check "$label: by_ent (Unmerged Delta Parts=0), by_date (Sift Projection Scan), adhoc Sift Aggregate (w>=1)" \
 		test "$ent_ok" = "t" -a "${ent_parts:-0}" -gt 0 -a "${ent_base:-9}" = "0" \
 		  -a "$date_ok" = "t" -a "${date_parts:-0}" -gt 0 -a "${date_base:-9}" = "0" \
 		  -a "$adhoc_ok" = "t" -a "${adhoc_w:-0}" -ge 1
@@ -385,7 +391,7 @@ check "concurrent parallel readers completed with 0 errors and 0 parity mismatch
 	test "$rerrs" -eq 0 -a "${r_done:-0}" -eq 2 -a "${r_iters:-0}" -ge 12 -a "${r_perrs:-9}" -eq 0
 
 # Final quiesced settle + full telemetry & parity check
-psql_n -c "VACUUM (FREEZE, ANALYZE) facts;" -c "SELECT sift.maintain('facts');" >/dev/null || bail "final settle failed"
+psql_n -c "VACUUM (FREEZE, ANALYZE) facts;" -c "SELECT sift.maintain('facts');" -c "SELECT sift.maintain('by_ent');" -c "SELECT sift.maintain('by_date');" >/dev/null || bail "final settle failed"
 check_phase "final_settled" "true"
 
 # Scan server log and all client stderr for any error/deadlock/stale-layout/crash

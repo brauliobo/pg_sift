@@ -48,7 +48,6 @@
 #include "table/f2/lock/mxid.h"
 #include "table/f2/vac_order.h"
 #include "col/f2/f2.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/run.h"
@@ -894,7 +893,6 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			}
 			if (!skip_indexes)
 				vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
-			(void) sift_proj_refresh(rel, store);
 			if (store->nscopes > 0)
 				(void) sift_f2_scope_refresh(rel);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_FINAL_CLEANUP);

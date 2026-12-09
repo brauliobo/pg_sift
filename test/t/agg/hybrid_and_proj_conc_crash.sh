@@ -9,7 +9,7 @@
 #       (b) Sift Hybrid Scan Top-K + sift.facets()
 #       (c) SIFT_PROJ_AGG: SELECT dim_id, count(*), sum(metric) FROM ... GROUP BY dim_id
 #     concurrently with 1 writer interleaving batched INSERT/UPDATE/DELETE +
-#     sift.promote + sift.merge + VACUUM + sift.drop_projection/sift.create_projection.
+#     sift.promote + sift.merge + VACUUM + DROP/CREATE INDEX ... USING sift_preagg.
 #     Asserts 0 errors/deadlocks, exact intra-txn snapshot repeatability, active
 #     Sift Hybrid & Projection: by_dim plans, and 0 EXCEPT ALL diff vs PG SeqScan.
 #   Phase 2 - kill -9 immediate crash recovery:
@@ -68,8 +68,9 @@ FROM generate_series(1, 16000) g;
 CREATE INDEX docs_bm25 ON docs USING sift (body);
 CREATE INDEX docs_kw ON docs USING sift ((dim_id::text)) WITH (analyzer = keyword);
 CREATE INDEX docs_col ON docs USING sift_col (id, entity_id, dim_id, metric)
-	WITH (key_order = 'dim_id, id');
-SELECT sift.create_projection('docs_col', 'by_dim', 'GROUP BY dim_id MEASURES count(*), sum(metric)');
+	WITH (key_order = 'dim_id, id', preagg = 'off');
+CREATE INDEX docs_by_dim ON docs USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule', base = 'docs_col');
 VACUUM (FREEZE, ANALYZE) docs;
 
 CREATE TABLE docs_tbl (
@@ -80,12 +81,14 @@ CREATE TABLE docs_tbl (
 	body text NOT NULL
 ) USING sift_table WITH (autovacuum_enabled = false);
 SELECT sift.table_set_option('docs_tbl', 'key_order', 'dim_id, id');
+SELECT sift.table_set_option('docs_tbl', 'preagg', 'off');
 
 INSERT INTO docs_tbl SELECT id, entity_id, dim_id, metric, body FROM docs;
 CREATE INDEX docs_tbl_bm25 ON docs_tbl USING sift (body);
 CREATE INDEX docs_tbl_kw ON docs_tbl USING sift ((dim_id::text)) WITH (analyzer = keyword);
 SELECT sift.promote('docs_tbl');
-SELECT sift.create_projection('docs_tbl', 'by_dim', 'GROUP BY dim_id MEASURES count(*), sum(metric)');
+CREATE INDEX docs_tbl_by_dim ON docs_tbl USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule');
 VACUUM (FREEZE, ANALYZE) docs_tbl;
 
 CREATE TABLE _p1_results (
@@ -117,8 +120,8 @@ BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
 	prov := coalesce(jsonb_path_query_first(j, '$.**."Custom Plan Provider"') #>> '{}', 'none');
 	src := coalesce(jsonb_path_query_first(j, '$.**."Columnar Source"') #>> '{}', 'none');
-	proj := coalesce(jsonb_path_query_first(j, '$.**."Projection"') #>> '{}', 'none');
-	pparts := coalesce((jsonb_path_query_first(j, '$.**."Projection Parts Used"') #>> '{}')::bigint, 0);
+	proj := coalesce(jsonb_path_query_first(j, '$.**."Derived Index"') #>> '{}', 'none');
+	pparts := coalesce((jsonb_path_query_first(j, '$.**."Answered From Stored Aggregates"') #>> '{}')::bigint, 0);
 	RETURN prov || '|' || src || '|' || proj || '|' || pparts;
 END $$;
 
@@ -184,7 +187,7 @@ BEGIN
 
 			e_pr := _explain_check(format(
 				'SELECT dim_id, count(*), sum(metric) FROM %I GROUP BY dim_id', tbl));
-			IF e_pr LIKE 'Sift Aggregate|none|by_dim|%' THEN
+			IF e_pr LIKE ('Sift Aggregate|none|' || tbl || '_by_dim|%') THEN
 				IF tbl = 'docs' THEN proj_col := proj_col + 1; ELSE proj_tbl := proj_tbl + 1; END IF;
 			END IF;
 
@@ -305,9 +308,9 @@ check "baseline Sift Hybrid Aggregate fires on both sift_col ($ha_col0) and sift
 check "baseline Sift Hybrid Scan Top-K fires on both sift_col ($hs_col0) and sift_table ($hs_tbl0)" \
 	test "${hs_col0}" = "Sift Hybrid Scan|sift_col|none|0" \
 	  -a "${hs_tbl0}" = "Sift Hybrid Scan|sift_table|none|0"
-check "baseline SIFT_PROJ_AGG Projection: by_dim active on both docs ($pr_col0) and docs_tbl ($pr_tbl0)" \
-	test "${pr_col0%|*}" = "Sift Aggregate|none|by_dim" -a "${pr_col0##*|}" -gt 0 \
-	  -a "${pr_tbl0%|*}" = "Sift Aggregate|none|by_dim" -a "${pr_tbl0##*|}" -gt 0
+check "baseline sift_preagg Derived Index: by_dim active on both docs ($pr_col0) and docs_tbl ($pr_tbl0)" \
+	test "${pr_col0%|*}" = "Sift Aggregate|none|docs_by_dim" -a "${pr_col0##*|}" -gt 0 \
+	  -a "${pr_tbl0%|*}" = "Sift Aggregate|none|docs_tbl_by_dim" -a "${pr_tbl0##*|}" -gt 0
 
 # ============================================================================
 # Phase 1: 3 concurrent REPEATABLE READ readers + 1 DML/maint/projection writer
@@ -349,8 +352,8 @@ VACUUM docs;
 VACUUM docs_tbl;
 
 -- Drop projections concurrently with active readers
-SELECT sift.drop_projection('docs_col', 'by_dim');
-SELECT sift.drop_projection('docs_tbl', 'by_dim');
+DROP INDEX docs_by_dim;
+DROP INDEX docs_tbl_by_dim;
 
 -- Round 2: batched DML while projections are dropped
 BEGIN;
@@ -370,8 +373,10 @@ DELETE FROM docs_tbl WHERE id BETWEEN 701 AND 750;
 COMMIT;
 
 -- Recreate projections concurrently with active readers + VACUUM
-SELECT sift.create_projection('docs_col', 'by_dim', 'GROUP BY dim_id MEASURES count(*), sum(metric)');
-SELECT sift.create_projection('docs_tbl', 'by_dim', 'GROUP BY dim_id MEASURES count(*), sum(metric)');
+CREATE INDEX docs_by_dim ON docs USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule', base = 'docs_col');
+CREATE INDEX docs_tbl_by_dim ON docs_tbl USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule');
 VACUUM docs;
 VACUUM docs_tbl;
 
@@ -406,8 +411,8 @@ check "Phase 1: Sift Hybrid Aggregate & Scan active on both sift_col and sift_ta
 
 # Once all Phase 1 REPEATABLE READ readers have exited, settle any DVs whose
 # xmax was still pinned during the concurrent VACUUM above before checking by_dim.
-psql_sess -c "VACUUM docs;" >/dev/null
-psql_sess -c "VACUUM docs_tbl;" >/dev/null
+psql_sess -c "VACUUM docs;" -c "SELECT busy FROM sift.maintain('docs_by_dim');" >/dev/null
+psql_sess -c "VACUUM docs_tbl;" -c "SELECT busy FROM sift.maintain('docs_tbl_by_dim');" >/dev/null
 
 p1_post_proj=$(psql_sess <<'SQL'
 SET max_parallel_workers_per_gather = 0;
@@ -418,29 +423,29 @@ SQL
 )
 p1_pc=$(sed -n 's/^COL|//p' <<<"$p1_post_proj" | tail -n 1)
 p1_pt=$(sed -n 's/^TBL|//p' <<<"$p1_post_proj" | tail -n 1)
-check "Phase 1: Projection: by_dim active after concurrent drop/recreate (docs=$p1_pc, docs_tbl=$p1_pt, live_hits=$pr_c/$pr_t)" \
-	test "${p1_pc%|*}" = "Sift Aggregate|none|by_dim" -a "${p1_pc##*|}" -gt 0 \
-	  -a "${p1_pt%|*}" = "Sift Aggregate|none|by_dim" -a "${p1_pt##*|}" -gt 0
+check "Phase 1: Derived Index: by_dim active after concurrent drop/recreate (docs=$p1_pc, docs_tbl=$p1_pt, live_hits=$pr_c/$pr_t)" \
+	test "${p1_pc%|*}" = "Sift Aggregate|none|docs_by_dim" -a "${p1_pc##*|}" -gt 0 \
+	  -a "${p1_pt%|*}" = "Sift Aggregate|none|docs_tbl_by_dim" -a "${p1_pt##*|}" -gt 0
 
 # ============================================================================
 # Phase 2: Fresh unsealed DML + compact + projection refresh + kill -9 crash
 # ============================================================================
 psql_sess <<'SQL' >/dev/null || bail "Phase 2 pre-crash DML failed"
 SET sift.test_create_format1 = off;
--- Batch A: DML + compaction + projection refresh
+-- Batch A: DML + compaction + projection refresh (update/delete before insert so tail rows land on fresh blocks)
+UPDATE docs SET metric = metric + 33 WHERE id BETWEEN 901 AND 960;
+DELETE FROM docs WHERE id BETWEEN 1101 AND 1140;
 INSERT INTO docs
 SELECT 30000 + g, 1 + (g % 251), 2 + (g % 4), 50 + (g % 300),
        concat_ws(' ', CASE WHEN g % 3 = 0 THEN 'alpha' END, 'delta', 'tok' || (g % 19), 'common')
-FROM generate_series(1, 150) g;
-UPDATE docs SET metric = metric + 33 WHERE id BETWEEN 901 AND 960;
-DELETE FROM docs WHERE id BETWEEN 1101 AND 1140;
+FROM generate_series(1, 500) g;
 
+UPDATE docs_tbl SET metric = metric + 33 WHERE id BETWEEN 901 AND 960;
+DELETE FROM docs_tbl WHERE id BETWEEN 1101 AND 1140;
 INSERT INTO docs_tbl
 SELECT 30000 + g, 1 + (g % 251), 2 + (g % 4), 50 + (g % 300),
        concat_ws(' ', CASE WHEN g % 3 = 0 THEN 'alpha' END, 'delta', 'tok' || (g % 19), 'common')
-FROM generate_series(1, 150) g;
-UPDATE docs_tbl SET metric = metric + 33 WHERE id BETWEEN 901 AND 960;
-DELETE FROM docs_tbl WHERE id BETWEEN 1101 AND 1140;
+FROM generate_series(1, 500) g;
 
 SELECT sift.promote('docs_bm25'), sift.promote('docs_kw'), sift.promote('docs_col');
 SELECT sift.promote('docs_tbl_bm25'), sift.promote('docs_tbl_kw'), sift.promote('docs_tbl');
@@ -448,21 +453,23 @@ SELECT sift.merge('docs_bm25', true), sift.merge('docs_col', true);
 SELECT sift.merge('docs_tbl_bm25', true), sift.merge('docs_tbl', true);
 SELECT busy FROM sift.maintain('docs_col');
 SELECT busy FROM sift.maintain('docs_tbl');
+SELECT busy FROM sift.maintain('docs_by_dim');
+SELECT busy FROM sift.maintain('docs_tbl_by_dim');
 
--- Batch B: fresh UNSEALED DML (live L0 delta/slab + BM25 write buffer, no promote/vacuum)
+-- Batch B: fresh UNSEALED DML (live L0 delta/slab + BM25 write buffer + pend_del on tail blocks, no promote/vacuum)
 INSERT INTO docs
 SELECT 31000 + g, 8, 2 + (g % 4), 77 + (g % 100),
        'alpha unsealed tok' || (g % 19) || ' common'
 FROM generate_series(1, 80) g;
-UPDATE docs SET metric = metric + 19, body = body || ' alpha' WHERE id BETWEEN 1301 AND 1340;
-DELETE FROM docs WHERE id BETWEEN 1501 AND 1530;
+UPDATE docs SET metric = metric + 19, body = body || ' alpha' WHERE id BETWEEN 30421 AND 30450;
+DELETE FROM docs WHERE id BETWEEN 30461 AND 30490;
 
 INSERT INTO docs_tbl
 SELECT 31000 + g, 8, 2 + (g % 4), 77 + (g % 100),
        'alpha unsealed tok' || (g % 19) || ' common'
 FROM generate_series(1, 80) g;
-UPDATE docs_tbl SET metric = metric + 19, body = body || ' alpha' WHERE id BETWEEN 1301 AND 1340;
-DELETE FROM docs_tbl WHERE id BETWEEN 1501 AND 1530;
+UPDATE docs_tbl SET metric = metric + 19, body = body || ' alpha' WHERE id BETWEEN 30421 AND 30450;
+DELETE FROM docs_tbl WHERE id BETWEEN 30461 AND 30490;
 SQL
 
 # Immediate SIGKILL crash of ONLY this node's postmaster + children, then restart
@@ -552,9 +559,9 @@ diag "Phase 2 post-crash: ha_col=$r_ha_col ha_tbl=$r_ha_tbl pr_col=$r_pr_col pr_
 check "Phase 2 post-crash: Sift Hybrid Aggregate fires on docs ($r_ha_col) and docs_tbl ($r_ha_tbl)" \
 	test "${r_ha_col}" = "Sift Hybrid Aggregate|sift_col|none|0" \
 	  -a "${r_ha_tbl}" = "Sift Hybrid Aggregate|sift_table|none|0"
-check "Phase 2 post-crash: SIFT_PROJ_AGG fires with Projection Parts Used > 0 on docs ($r_pr_col) and docs_tbl ($r_pr_tbl)" \
-	test "${r_pr_col%|*}" = "Sift Aggregate|none|by_dim" -a "${r_pr_col##*|}" -gt 0 \
-	  -a "${r_pr_tbl%|*}" = "Sift Aggregate|none|by_dim" -a "${r_pr_tbl##*|}" -gt 0
+check "Phase 2 post-crash: sift_preagg fires with Answered From Stored Aggregates > 0 on docs ($r_pr_col) and docs_tbl ($r_pr_tbl)" \
+	test "${r_pr_col%|*}" = "Sift Aggregate|none|docs_by_dim" -a "${r_pr_col##*|}" -gt 0 \
+	  -a "${r_pr_tbl%|*}" = "Sift Aggregate|none|docs_tbl_by_dim" -a "${r_pr_tbl##*|}" -gt 0
 check "Phase 2 post-crash: 0 EXCEPT ALL diff vs PG SeqScan on docs (diff=${r_par_col:-9})" \
 	test "${r_par_col:-9}" = "0"
 check "Phase 2 post-crash: 0 EXCEPT ALL diff vs PG SeqScan on docs_tbl (diff=${r_par_tbl:-9})" \

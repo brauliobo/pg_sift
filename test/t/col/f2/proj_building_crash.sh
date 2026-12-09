@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# A projection the directory lost (a REINDEX starts it empty) is entered again, building, by the next refresh of the projections; a crash before that refresh marks it ready leaves it
-# building. The refresh after the restart finishes it: every projection still building once all partitions are refreshed is ready, not only the ones that refresh entered itself.
+# A derived sift_proj created with populate = 'async' starts building; a crash during its first refresh before the ledger write leaves it building, and the refresh after restart completes it to ready with exact heap parity.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 plan 4
@@ -16,16 +15,15 @@ sql "$p" "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE events (id int, k int, v int) WITH (autovacuum_enabled = false)" \
 	"CREATE INDEX events_col ON events USING sift_col (id, k, v) WITH (key_order = 'id')" \
 	"INSERT INTO events SELECT i, i % 97, i % 7 FROM generate_series(1, 4000) i" \
-	"SELECT sift.create_projection('events_col', 'by_k', 'ORDER BY k, id')" "VACUUM events" >/dev/null || bail "setup failed"
+	"VACUUM events" \
+	"CREATE INDEX by_k ON events USING sift_proj (k, id) WITH (populate = 'async', base = 'events_col')" >/dev/null || bail "setup failed"
 
-state() { sql "$p" "SELECT state FROM sift.secondary_projections WHERE name = 'by_k'"; }
-await_exit() { for _ in $(seq 600); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+state() { sql "$p" "SELECT state FROM sift.status('by_k')"; }
 
-check "the projection is ready after its first refresh" test "$(state)" == ready
-sql "$p" "REINDEX INDEX events_col" >/dev/null || bail "reindex failed"
+check "the projection starts in building state" test "$(state)" == building
 pm=$(head -1 "$D/data/postmaster.pid")
-sql "$p" "SET sift.test_crash_point = 'f2_proj_build_pre_commit'" "VACUUM events" >/dev/null 2>&1
-await_exit "$pm" || bail "the refresh was not killed"
+sql "$p" "SET sift.test_crash_point = 'f2_proj_refresh_post_p1_pre_p2'" "VACUUM events" >/dev/null 2>&1
+wait_for "! kill -0 $pm 2>/dev/null" 60 || bail "the refresh was not killed"
 node_start "$p" || bail "restart failed"
 check "the crash left the projection building" test "$(state)" == building
 sql "$p" "VACUUM events" >/dev/null

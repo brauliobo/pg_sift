@@ -48,7 +48,7 @@ DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Projection: ' || proj || '%' OR line LIKE '%Derived Index: ' || proj || '%';
 	END LOOP;
 	RETURN found;
 END $$;
@@ -62,13 +62,8 @@ CREATE INDEX p_idx ON p USING sift_col (id, tenant, status, amount) WITH (key_or
 INSERT INTO c SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50, i % 7, 'n' || i FROM generate_series(1, 20000) i;
 INSERT INTO ch SELECT * FROM c;
 INSERT INTO p SELECT * FROM c;
-SELECT sift.create_projection('p_idx', 'p_agg', 'GROUP BY tenant, status MEASURES count(*), sum(amount)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (FREEZE) c, p;
+CREATE INDEX p_agg ON p USING sift_preagg (tenant, status) INCLUDE (amount) WITH (measures = 'count(*), sum(amount)', base = 'p_idx');
 CREATE FUNCTION delta_pages(idx regclass) RETURNS int LANGUAGE sql AS $$
 	SELECT count(*)::int FROM generate_series(0, pg_relation_size(idx) / 8192 - 1) n
 	WHERE get_byte(get_raw_page(idx::text, n::int), 8176) + 256 * get_byte(get_raw_page(idx::text, n::int), 8177) = 42 $$;
@@ -143,7 +138,7 @@ SELECT p_check('an INCLUDE column the hint does not cover follows the value', p_
 (1 row)
 
 VACUUM (FREEZE) c, p;
-SELECT p_check('the projection is served after vacuum', p_uses('SELECT tenant, status, count(*), sum(amount) FROM p GROUP BY tenant, status', 'p_agg'));
+SELECT p_check('the preagg is served after vacuum', p_uses('SELECT tenant, status, count(*), sum(amount) FROM p GROUP BY tenant, status', 'p_agg'));
  p_check 
 ---------
  ok

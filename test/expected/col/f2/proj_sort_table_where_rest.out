@@ -5,12 +5,7 @@ DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THE
 CREATE TABLE pw (k int, g int, v int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO pw SELECT i, i % 100, i FROM generate_series(1, 20000) i;
 VACUUM pw;
-SELECT sift.create_projection('pw', 'pw_by_k', 'ORDER BY k');
- create_projection 
--------------------
- t
-(1 row)
-
+CREATE INDEX pw_by_k ON pw USING sift_proj (k);
 VACUUM ANALYZE pw;
 -- rows outside the projection that sort first and match none of the WHEREs below
 INSERT INTO pw SELECT -i, 50, i FROM generate_series(1, 5000) i;

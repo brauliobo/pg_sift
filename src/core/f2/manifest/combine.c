@@ -189,6 +189,7 @@ mc_dyn_apply(void *arg, SiftCombHdr *const *batch, uint32 n)
 	const SiftManifestEntryDelta *deltas[SIFT_MC_MAX_BATCH];
 	uint64		version;
 
+	SIFT_INVARIANT(n > 0 && n <= lengthof(deltas), "sift: invalid manifest publish batch size %u", n);
 	for (uint32 i = 0; i < n; i++)
 		deltas[i] = &((const SiftMcSlot *) batch[i])->delta;
 	version = c->publish(c->ctx, deltas, n);
@@ -207,7 +208,7 @@ static const SiftCombOps mc_dyn_ops = {
 static bool
 entry_only(const Change *ch)
 {
-	return !ch->set_scopes && !ch->set_projs && !ch->set_tier && !ch->set_cd_dir && ch->nproj_release == 0 && ch->d_partitions == 0;
+	return !ch->set_scopes && !ch->set_tier && !ch->set_cd_dir && ch->d_partitions == 0;
 }
 
 static int

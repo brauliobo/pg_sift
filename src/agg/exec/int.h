@@ -38,8 +38,6 @@ typedef struct SiftAggState
 	int			part_at;
 	SiftAggGroup *group;
 	SiftAggScanStats stats;
-	SiftProjResult proj;
-	const SiftProjOps *proj_ops;	/* the format that served the statement from a projection */
 	SiftAggGpu	gpu;
 	SiftAggStarRun *star;		/* the dimensions of a star join */
 	uint32		star_passes;

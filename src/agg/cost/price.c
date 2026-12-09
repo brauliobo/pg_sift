@@ -939,7 +939,7 @@ price_key(const SiftAggSpec *spec, SiftAggSpec *key)
 {
 	memcpy(key, spec, sizeof(*key));
 	key->groups_est = key->lock_k = 0;
-	key->proj = key->serial_because = NULL;
+	key->serial_because = NULL;
 	key->route = NULL;
 }
 

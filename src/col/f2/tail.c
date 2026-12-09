@@ -15,7 +15,6 @@
 #include "core/shm/dsmreg.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -35,11 +34,9 @@
 typedef struct TailItem
 {
 	const SiftPartitionEntry *entry;	/* TAIL_PART */
-	uint64		gen;			/* TAIL_PART, TAIL_PROJ_PART */
+	uint64		gen;			/* TAIL_PART, TAIL_SCOPE */
 	int			scope_ord;		/* TAIL_SCOPE */
-	uint16		proj_id;		/* TAIL_PROJ_PART, TAIL_PROJ_DIR */
-	BlockNumber proj_header;	/* TAIL_PROJ_PART */
-	uint32		proj_dir_pages;
+	BlockNumber scope_header;	/* TAIL_SCOPE */
 	uint32		inline_extents;
 } TailItem;
 
@@ -141,51 +138,6 @@ add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc 
 }
 
 static void
-add_dir(Relation rel, Tail *t, uint16 proj_id, const BlockNumber *blk, int n, int nref_blocks)
-{
-	SiftExtent *ext = palloc(Max(n, 1) * sizeof(SiftExtent));
-
-	for (int i = 0; i < n; i++)
-		ext[i] = (SiftExtent) {blk[i], 1};
-	tail_add(rel, t, TAIL_PROJ_DIR, (TailItem) {.proj_id = proj_id}, ext, n, (uint64) n + nref_blocks, (SiftTailPart) {0});
-}
-
-/* The parts of every projection and the pages of its directory; the pages of the refs are one holder, owned by the first projection whose rewrite carries them */
-static void
-add_projections(Relation rel, Tail *t, const SiftColMetaPageData *meta)
-{
-	int			nrefs,
-				nref_blocks;
-	SiftManifestProjRef *refs = sift_manifest_read_projs(rel, meta, &nrefs);
-	BlockNumber *ref_blocks = sift_proj_ref_dir_blocks(rel, meta, &nref_blocks);
-
-	if (nrefs > 0)
-		add_dir(rel, t, refs[0].proj_id, ref_blocks, nref_blocks, 0);
-	for (int i = 0; i < nrefs; i++)
-	{
-		SiftProjParts parts = sift_manifest_read_proj_parts(rel, &refs[i]);
-		int			nb;
-		int			link_pages = (refs[i].nlinks + SIFT_PROJDIR_LINK_CAP - 1) / SIFT_PROJDIR_LINK_CAP;
-		BlockNumber *blk = sift_proj_one_dir_blocks(rel, &refs[i], &nb);
-
-		for (int k = 0; k < parts.nparts; k++)
-		{
-			int			n;
-			MemoryContext old = MemoryContextSwitchTo(t->scan);
-			const SiftPartDesc *d = &parts.parts[k];
-			SiftPart   *part = sift_part_open_desc(rel, d, SIFT_PROJ_PART_ID);
-			SiftExtent *ext = sift_part_blocks(part, &n);
-			TailItem	item = {.proj_id = refs[i].proj_id,.gen = d->part_gen,.proj_header = d->header_blk,.proj_dir_pages = nb + nref_blocks - link_pages,
-				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
-
-			MemoryContextSwitchTo(old);
-			tail_add(rel, t, TAIL_PROJ_PART, item, ext, n, 0, movable_part(t, part, d));
-		}
-		add_dir(rel, t, refs[i].proj_id, blk, nb, nref_blocks);
-	}
-}
-
-static void
 add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 {
 	int			nrefs;
@@ -201,7 +153,7 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
 			SiftExtent *ext = sift_part_blocks(part, &n);
 			SiftPartDesc d = {.dv_blk = InvalidBlockNumber};
-			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.proj_header = refs[i].header_blk,
+			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.scope_header = refs[i].header_blk,
 				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
 
 			MemoryContextSwitchTo(old);
@@ -232,8 +184,6 @@ collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 	}
 	if (meta->nscopes > 0)
 		add_scopes(rel, &t, meta);
-	if (meta->nprojs > 0)
-		add_projections(rel, &t, meta);
 	MemoryContextDelete(t.scan);
 	return t;
 }
@@ -294,12 +244,6 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 			}
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
-			break;
-		case TAIL_PROJ_PART:
-			(void) sift_proj_move_part(rel, it->proj_id, it->gen);
-			break;
-		case TAIL_PROJ_DIR:
-			(void) sift_proj_move_dir(rel, it->proj_id);
 			break;
 	}
 	return false;
@@ -472,32 +416,6 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 }
 
 static PiecesMove
-move_projection(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
-{
-	const uint64 want = sift_tail_blocks_from(part->stream, part->nstream, cut);
-	const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
-	SiftExtent *to = want > 0 ? palloc(max * sizeof(SiftExtent)) : NULL;
-	int			n = want > 0 ? alloc_pieces(rel, want, cut, whole, to, max) : 0;
-
-	if (n == 0 && cut != HEADER_ONLY)
-		return want > 0 ? PIECES_NO_ROOM : PIECES_SKIPPED;
-	if (cut != HEADER_ONLY)
-	{
-		BlockNumber below = whole != NULL ? whole->below_cut : cut;
-		uint32		extents = 2 * part->nstream + n;
-		uint32		extra = extents > it->inline_extents ? extents - it->inline_extents : 0;
-		uint32		pages = 1 + it->proj_dir_pages + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
-
-		if (!sift_fsm_move_meta_below(rel, below, pages))
-		{
-			sift_fsm_release(rel, to, n, InvalidFullTransactionId);
-			return PIECES_NO_ROOM;
-		}
-	}
-	return sift_proj_move_tail(rel, it->proj_id, it->gen, it->proj_header, cut, to, n) ? PIECES_MOVED : PIECES_SKIPPED;
-}
-
-static PiecesMove
 move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	const uint64 want = sift_tail_blocks_from(part->stream, part->nstream, cut);
@@ -523,7 +441,7 @@ move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumb
 			return PIECES_NO_ROOM;
 		}
 	}
-	if (!sift_f2_scope_move_tail(rel, it->scope_ord, it->gen, it->proj_header, cut, to, n))
+	if (!sift_f2_scope_move_tail(rel, it->scope_ord, it->gen, it->scope_header, cut, to, n))
 		return PIECES_SKIPPED;
 	sift_f2_invalidate_now(rel);
 	return PIECES_MOVED;
@@ -540,8 +458,6 @@ move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTa
 	PiecesMove	moved;
 	uint64		part_id;
 
-	if (kind == TAIL_PROJ_PART)
-		return move_projection(rel, it, part, cut, whole);
 	if (kind == TAIL_SCOPE)
 		return move_scope(rel, it, part, cut, whole);
 	part_id = it->entry->part_id;

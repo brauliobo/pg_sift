@@ -12,7 +12,7 @@ CREATE FUNCTION fx_read(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := 'relation';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-		IF l ~ '^\s*(Projection|Source): ' THEN r := trim(l); END IF;
+		IF l ~ '^\s*(Projection|Derived Index|Source): ' THEN r := trim(l); END IF;
 	END LOOP;
 	RETURN r;
 END $$;
@@ -26,14 +26,15 @@ BEGIN
 END $$;
 
 CREATE TABLE facts (id int PRIMARY KEY, category_id int, counter_a int) USING sift_table WITH (autovacuum_enabled = off);
+SELECT sift.table_set_option('facts', 'preagg', 'off');
 INSERT INTO facts SELECT i, i % 8000, i % 10 FROM generate_series(1, 24000) i;
-SELECT sift.create_projection('facts', 'by_category', 'GROUP BY category_id MEASURES count(*), sum(counter_a)');
-SELECT sift.create_projection('facts', 'by_counter', 'ORDER BY counter_a, id');
+CREATE INDEX by_category ON facts USING sift_preagg (category_id) INCLUDE (counter_a) WITH (granularity = 'granule');
+CREATE INDEX by_counter ON facts USING sift_proj (counter_a, id);
 VACUUM (ANALYZE) facts;
 -- rows the projections do not stand for, every one of them a row of the lookup below
 INSERT INTO facts SELECT i, i % 8000, 3 FROM generate_series(24001, 36000) i;
 
-\echo == the 8000 groups of the pre-aggregate fit 16MB and not 64kB: past it the aggregate reads the relation
+\echo == the 8000 groups of the pre-aggregate fit 16MB and spill within 64kB: the derived pre-aggregate serves both with exact parity
 SET work_mem = '16MB';
 SELECT fx_read('SELECT category_id, count(*), sum(counter_a) FROM facts GROUP BY category_id');
 SELECT count(*), sum(n), sum(s) FROM (SELECT category_id, count(*) n, sum(counter_a) s FROM facts GROUP BY category_id) g;
@@ -57,9 +58,10 @@ RESET enable_seqscan;
 
 \echo == the deletes of every granule are subtracted granule by granule: the statement holds one record at a time, not the 13 of the parts (5 MB together)
 CREATE TABLE docs (id int PRIMARY KEY, category_id int, body text) USING sift_table WITH (autovacuum_enabled = off);
+SELECT sift.table_set_option('docs', 'preagg', 'off');
 -- 82000 rows with 64 bytes of text each: 13 granules of about 400 kB in the 4 parts
 INSERT INTO docs SELECT i, i % 4, md5(i::text) || md5((-i)::text) FROM generate_series(1, 82000) i;
-SELECT sift.create_projection('docs', 'docs_by_category', 'GROUP BY category_id MEASURES count(*)');
+CREATE INDEX docs_by_category ON docs USING sift_preagg (category_id) WITH (granularity = 'granule');
 VACUUM docs;
 DELETE FROM docs WHERE id % 1000 = 0;
 VACUUM docs;

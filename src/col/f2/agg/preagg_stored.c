@@ -1,11 +1,14 @@
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "access/xlog.h"
 #include "utils/memutils.h"
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/part/vis.h"
+#include "col/f2/slab_view.h"
 
 void
 sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
@@ -30,6 +33,7 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	MemoryContext old;
 	bool        done;
 
+	bound.phys = NULL;
 	if (pa->spec->derived_quals_implied)
 		bound.npreds = 0;
 	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
@@ -73,8 +77,11 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
 	const SiftDerivedRecord *record;
 
-	if (pa->stored.index == NULL || o->phys != NULL || o->pend_hit || o->patch != NULL ||
-		o->vis == SIFT_GVIS_PER_ROW || o->dead != NULL || o->desc->dv_blk != InvalidBlockNumber ||
+	if (pa->stored.index == NULL || o->pend_hit || o->patch != NULL ||
+		o->vis == SIFT_GVIS_PER_ROW ||
+		(o->desc->dv_blk != InvalidBlockNumber &&
+		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
+		  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)) ||
 		!sift_agg_preagg_granule_visible(pa, o) ||
 		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
 		return false;
@@ -127,28 +134,33 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 					   const uint64 **skip, int *nskip)
 {
 	const SiftPlanSnapshot *plan;
-	const SiftColSchema *schema;
+	SiftF2Store *store;
 	SiftPreaggVisibleParts parts;
 	uint64     *skipped;
 
 	if (pa == NULL || pa->stored.index == NULL || pa->stored.granularity == SIFT_PREAGG_GRANULE || *nskip != 0 ||
 		(pa->nquals > 0 && !pa->spec->derived_quals_implied) || IsolationIsSerializable() || snap->snapshot_type != SNAPSHOT_MVCC ||
-		(heap != base && ((!pa->spec->derived_quals_implied && pa->stored.granularity != SIFT_PREAGG_GLOBAL) ||
-			sift_stage_has_pending(base))) ||
+		(heap != base && !pa->spec->derived_quals_implied && pa->stored.granularity != SIFT_PREAGG_GLOBAL) ||
 		!sift_agg_group_takes_cells(pa->group))
 		return NULL;
+	if (!RecoveryInProgress() && sift_stage_has_pending(base))
+		sift_stage_flush(base);
+	if (sift_stage_has_pending(base))
+		return NULL;
 	plan = sift_plan_cache_get(base, CurrentMemoryContext);
-	schema = sift_f2_store_open(base)->schema;
+	store = sift_f2_store_open(base);
+	if (heap == base)
+		plan = sift_f2_slab_view(base, store, plan, CurrentMemoryContext);
 	parts = sift_agg_preagg_visible_parts(heap, base, snap, plan);
 	skipped = palloc_array(uint64, Max(parts.nclean, 1));
-	if (pa->stored.granularity == SIFT_PREAGG_GLOBAL && fold_global(pa, &parts, schema, skipped, nskip))
+	if (pa->stored.granularity == SIFT_PREAGG_GLOBAL && fold_global(pa, &parts, store->schema, skipped, nskip))
 	{
 		*skip = skipped;
 		return plan;
 	}
 	if (heap == base || pa->spec->derived_quals_implied)
 		for (int i = 0; i < parts.nclean; i++)
-			if (sift_agg_preagg_try_part(pa, parts.clean[i], schema))
+			if (sift_agg_preagg_try_part(pa, parts.clean[i], store->schema))
 				skipped[(*nskip)++] = parts.clean[i]->part_gen;
 	if (*nskip == 0)
 		return NULL;

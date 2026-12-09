@@ -640,17 +640,16 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 }
 
 void
-sift_rowbuf_add_granule_mapped(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *vers, const SiftPartSpec *spec, const SiftCodeMap *code_map, const SiftColRemap *remap,
-							   int r0, int r1)
-{
-	add_granule_rows(rb, v, vers, spec, code_map, remap, r0, r1, NULL);
-}
+sift_rowbuf_add_granule_mapped(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *vers, const SiftPartSpec *spec, const SiftCodeMap *code_map, const SiftColRemap *remap, int r0, int r1)
+{ add_granule_rows(rb, v, vers, spec, code_map, remap, r0, r1, NULL); }
 
 void
 sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, int r0, int r1, const bool *want)
-{
-	add_granule_rows(rb, v, NULL, spec, NULL, NULL, r0, r1, want);
-}
+{ add_granule_rows(rb, v, NULL, spec, NULL, NULL, r0, r1, want); }
+
+void
+sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want)
+{ add_granule_rows(rb, v, NULL, spec, NULL, remap, r0, r1, want); }
 
 /* The arrays of a column of elements are made when its group first holds an element */
 static void

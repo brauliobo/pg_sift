@@ -199,21 +199,21 @@ check "sweep: the standby replays the sweep and reads every row" test "$(catchup
 TIER=$D/tier
 mkdir -p "$TIER"
 sql vc "CREATE TABLE dd (ts timestamptz NOT NULL, v int, doc jsonb) USING sift_table" "INSERT INTO dd SELECT now() - g * interval '1 minute', g, '{\"k\": 1}' FROM generate_series(1, 2000) g" \
-	"SELECT sift.table_set_option('dd', 'key_order', 'v')" "SELECT sift.table_set_paths('dd', 'doc', 'doc.k int4')" "SELECT sift.create_projection('dd', 'by_v', 'ORDER BY v')" \
+	"SELECT sift.table_set_option('dd', 'key_order', 'v')" "SELECT sift.table_set_paths('dd', 'doc', 'doc.k int4')" "CREATE INDEX dd_by_v ON dd USING sift_proj (v)" \
 	"SELECT sift.set_tier_policy('dd', 'file://$TIER', '45 days')" "SELECT sift.set_ttl('dd', 'ts', '30 days')" >/dev/null || bail "dd failed"
 rows_of() {
 	sql vc "SELECT (SELECT count(*) FROM sift.table_option_values WHERE rel::oid = 'dd'::regclass::oid) || ' ' || (SELECT count(*) FROM sift.table_paths WHERE relid::oid = 'dd'::regclass::oid)
-		|| ' ' || (SELECT count(*) FROM sift.projection_defs WHERE rel::oid = 'dd'::regclass::oid) || ' ' || (SELECT count(*) FROM sift.tier_policies WHERE relid::oid = 'dd'::regclass::oid)
+		|| ' ' || (SELECT count(*) FROM pg_class WHERE oid = to_regclass('dd_by_v')::oid) || ' ' || (SELECT count(*) FROM sift.tier_policies WHERE relid::oid = 'dd'::regclass::oid)
 		|| ' ' || (SELECT count(*) FROM sift.ttl_policies WHERE relid::oid = 'dd'::regclass::oid)"
 }
-out="rows of the options, paths, projections, tiers and TTL: $(rows_of)"
-check "ddl: the table has a row in each of the five catalogs" test "$(rows_of)" = "1 1 1 1 1"
+out="rows of the options, paths, derived index, tiers and TTL: $(rows_of)"
+check "ddl: the table has a row in each of the four catalogs plus its derived index" test "$(rows_of)" = "1 1 1 1 1"
 sql vc "ALTER TABLE dd RENAME COLUMN ts TO created_ts" >/dev/null
 out=$(sql vc "SELECT col FROM sift.ttl_policies WHERE relid::oid = 'dd'::regclass::oid")
 check "ddl: RENAME COLUMN renames the column of the TTL" test "$out" = created_ts
 sql vc "ALTER TABLE dd SET ACCESS METHOD heap" >/dev/null
-out="rows of the options, paths, projections, tiers and TTL: $(rows_of)"
-check "ddl: SET ACCESS METHOD heap removes the five rows of the table" test "$(rows_of)" = "0 0 0 0 0"
+out="rows of the options, paths, derived index, tiers and TTL: $(rows_of)"
+check "ddl: SET ACCESS METHOD heap removes the four catalog rows and derived index" test "$(rows_of)" = "0 0 0 0 0"
 
 diag "the script took ${SECONDS}s"
 finish

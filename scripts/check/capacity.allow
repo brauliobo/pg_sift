@@ -58,9 +58,6 @@ blocknumber-sum	src/col/f2/part/format.c	BlockNumber blk = ext[e].start + b;	the
 blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this file, and sift_blk_read refuses a block past its end
 cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
 cast-after-product	src/col/f2/maint.c	v[3] = Int64GetDatum(autovacuum_vac_thresh + (int64) (autovacuum_vac_scale * Max(tab->live_tuples, 0)));	a double: the scale (a GUC of at most 100) times a tuple count, far below 2^63
-array-append	src/col/f2/proj/spec.c	name[len++] = *ps->p++;	the loop condition stops at len + 1 < sizeof(name)
-array-append	src/col/f2/proj/spec.c	name[len++] = (char) tolower((unsigned char) *ps->p++);	the loop condition stops at len + 1 < sizeof(name)
-array-append	src/col/f2/proj/spec.c	u[len++] = (char) tolower((unsigned char) *ps->p++);	the loop condition stops at len + 1 < sizeof(u)
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"host", b->host};	hdrs holds the five headers a request signs: host, content hash, date, token and range
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-content-sha256", payload_hash};	hdrs holds the five headers a request signs: host, content hash, date, token and range
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-date", date};	hdrs holds the five headers a request signs: host, content hash, date, token and range
@@ -68,7 +65,6 @@ array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-security-tok
 array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"range", range};	hdrs holds the five headers a request signs: host, content hash, date, token and range
 array-append	src/col/f2/col_delta/idx.c	cols[n++] = (SiftColDeltaCol) {.attnum = SIFT_CD_ATT_TID_REMAP,.kind = SIFT_CELL_INT,.cell = {.i = (int64) new_tid}};	the guard above refuses a record of more than SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR columns, the leaves and the address together
 array-append	src/col/f2/col_delta/idx.c	cols[n++] = (SiftColDeltaCol) {.attnum = (int16) (leaf[i] + 1),.kind = kinds[leaf[i]],.cell = cell[i],.key_absent = key_absent != NULL && key_absent[i]};	the guard above refuses a record of more than SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR columns, the leaves and the address together
-array-append	src/col/f2/proj/spec.c	t[len++] = *ps->p++;	the loop condition stops one byte short of sizeof(t), which the terminator takes
 array-append	src/col/granule/promo_prefix.c	tmp[k++] = '0' + (char) (v % 10);	a 64-bit number has at most 20 decimal digits and tmp holds 24
 array-append	src/col/f2/point_dir.c	k.leaf[k.nleaves++] = weak[i].col;	the mask has size bits set, size runs to SIFT_POINT_MAX_COMP, and leaf holds that many
 array-append	src/col/f2/point_dir.c	pc->vals[pc->nvals++] = pred[0]->vals[j];	one value at most per input constant, and vals is allocated for all of them

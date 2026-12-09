@@ -1,6 +1,6 @@
--- Planner-visible SIFT_PROJ_AGG costing and inline EXPLAIN on both sift_col and sift_table:
+-- Planner-visible sift_preagg costing and inline EXPLAIN on both sift_col and sift_table:
 -- verifies default planner settings (no enable_seqscan=off, no sift.agg_force=on) choose
--- Sift Aggregate with Projection: <name>, clean scans read zero base parts, unsealed DML
+-- Sift Aggregate with Derived Index: <name>, clean scans read from stored aggregates, unsealed DML
 -- reads L0 delta/slab rows with exact EXCEPT ALL parity vs PG SeqScan, and uncovered queries
 -- fall back cleanly.
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -18,37 +18,36 @@ BEGIN
 		IF line LIKE '%Custom Scan (Sift Aggregate)%' THEN
 			has_agg := true;
 		END IF;
-		IF line ~ 'Projection: ' THEN
-			proj := substring(line from 'Projection: ([^[:space:]]+)');
+		IF line ~ 'Derived Index: ' THEN
+			proj := substring(line from 'Derived Index: ([^[:space:]]+)');
 		END IF;
 	END LOOP;
 	IF proj IS NOT NULL AND NOT has_agg THEN
-		RAISE EXCEPTION 'Projection % without Sift Aggregate in plan for: %', proj, q;
+		RAISE EXCEPTION 'Derived Index % without Sift Aggregate in plan for: %', proj, q;
 	END IF;
 	RETURN proj;
 END $$;
 CREATE FUNCTION analyze_proj(q text)
-RETURNS TABLE(proj text, proj_parts bigint, proj_sub bigint, base_parts bigint, base_rows bigint)
+RETURNS TABLE(proj text, stored bigint, delta_parts bigint)
 LANGUAGE plpgsql AS $$
 DECLARE
 	line text;
 BEGIN
 	proj := NULL;
-	proj_parts := 0;
-	proj_sub := 0;
-	base_parts := 0;
-	base_rows := 0;
+	stored := 0;
+	delta_parts := 0;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF line ~ 'Projection: ' THEN
-			proj := substring(line from 'Projection: ([^[:space:]]+)');
-		ELSIF line ~ 'Projection Parts Used: ' THEN
-			proj_parts := substring(line from 'Projection Parts Used: ([0-9]+)')::bigint;
-		ELSIF line ~ 'Projection Parts Subtracted: ' THEN
-			proj_sub := substring(line from 'Projection Parts Subtracted: ([0-9]+)')::bigint;
-		ELSIF line ~ 'Base Parts Read: ' THEN
-			base_parts := substring(line from 'Base Parts Read: ([0-9]+)')::bigint;
-		ELSIF line ~ 'Base Rows Read: ' THEN
-			base_rows := substring(line from 'Base Rows Read: ([0-9]+)')::bigint;
+		IF line ~ 'Derived Index: ' THEN
+			proj := substring(line from 'Derived Index: ([^[:space:]]+)');
+		END IF;
+		IF line ~ '[0-9]+ answered from stored aggregates' THEN
+			stored := substring(line from '([0-9]+) answered from stored aggregates')::bigint;
+		END IF;
+		IF line ~ '[0-9]+ unmerged delta parts' THEN
+			delta_parts := greatest(delta_parts, substring(line from '([0-9]+) unmerged delta parts')::bigint);
+		END IF;
+		IF line ~ 'Granules: [1-9][0-9]* scanned' THEN
+			delta_parts := greatest(delta_parts, substring(line from 'Granules: ([0-9]+) scanned')::bigint);
 		END IF;
 	END LOOP;
 	RETURN NEXT;
@@ -91,22 +90,14 @@ SELECT i,
 FROM generate_series(1, 30000) i;
 CREATE INDEX facts_idx ON facts
 	USING sift_col (id, region_id, category_id, bucket, metric_a, metric_b, extra_col)
-	WITH (key_order = 'id');
-SELECT sift.create_projection('facts_idx', 'by_reg_cat',
-	'GROUP BY region_id, category_id, bucket MEASURES count(*), sum(metric_a), sum(metric_b)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('facts_idx', 'by_reg_mm',
-	'GROUP BY region_id, category_id MEASURES count(*), sum(metric_a), min(metric_a), max(metric_a)');
- create_projection 
--------------------
- t
-(1 row)
-
+	WITH (key_order = 'id', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) facts;
+CREATE INDEX by_reg_cat ON facts
+	USING sift_preagg (region_id, category_id, bucket) INCLUDE (metric_a, metric_b)
+	WITH (measures = 'count(*), sum(metric_a), sum(metric_b)', granularity = 'granule', base = 'facts_idx');
+CREATE INDEX by_reg_mm ON facts
+	USING sift_preagg (region_id, category_id) INCLUDE (metric_a)
+	WITH (measures = 'count(*), sum(metric_a), min(metric_a), max(metric_a)', granularity = 'granule', base = 'facts_idx');
 -- Clean state under DEFAULT planner settings on sift_col
 SELECT
 	plan_proj('SELECT region_id, category_id, count(*), sum(metric_a), avg(metric_b) FROM facts GROUP BY region_id, category_id') AS col_plan_gb,
@@ -118,18 +109,18 @@ SELECT
  by_reg_cat  | by_reg_cat     | by_reg_mm   | t
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts, base_rows = 0 AS zero_base_rows
+SELECT proj, stored > 0 AS stored_used, delta_parts = 0 AS zero_delta_parts
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), avg(metric_b) FROM facts WHERE category_id = 2 AND bucket = ''alpha'' GROUP BY region_id');
-    proj    | parts_used | zero_base_parts | zero_base_rows 
-------------+------------+-----------------+----------------
- by_reg_cat | t          | t               | t
+    proj    | stored_used | zero_delta_parts 
+------------+-------------+------------------
+ by_reg_cat | t           | t
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts, base_rows = 0 AS zero_base_rows
+SELECT proj, stored > 0 AS stored_used, delta_parts = 0 AS zero_delta_parts
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), min(metric_a), max(metric_a) FROM facts WHERE category_id = 2 GROUP BY region_id');
-   proj    | parts_used | zero_base_parts | zero_base_rows 
------------+------------+-----------------+----------------
- by_reg_mm | t          | t               | t
+   proj    | stored_used | zero_delta_parts 
+-----------+-------------+------------------
+ by_reg_mm | t           | t
 (1 row)
 
 SELECT
@@ -155,11 +146,11 @@ SELECT
  by_reg_cat
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, proj_sub > 0 AS parts_sub, base_rows > 0 AS base_rows_read
+SELECT proj, stored > 0 AS stored_used, delta_parts > 0 AS has_delta
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), avg(metric_b) FROM facts WHERE category_id = 2 AND bucket = ''alpha'' GROUP BY region_id');
-    proj    | parts_used | parts_sub | base_rows_read 
-------------+------------+-----------+----------------
- by_reg_cat | t          | t         | t
+    proj    | stored_used | has_delta 
+------------+-------------+-----------
+ by_reg_cat | t           | t
 (1 row)
 
 SELECT
@@ -187,6 +178,12 @@ SELECT sift.table_set_option('facts_tbl', 'key_order', 'id');
  
 (1 row)
 
+SELECT sift.table_set_option('facts_tbl', 'preagg', 'off');
+ table_set_option 
+------------------
+ 
+(1 row)
+
 INSERT INTO facts_tbl
 SELECT i,
 	1 + (i % 8),
@@ -195,21 +192,13 @@ SELECT i,
 	(i * 13) % 500,
 	i % 97
 FROM generate_series(1, 30000) i;
-SELECT sift.create_projection('facts_tbl', 'tbl_reg_cat',
-	'GROUP BY region_id, category_id MEASURES count(*), sum(metric_a), sum(metric_b)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('facts_tbl', 'tbl_reg_mm',
-	'GROUP BY region_id, category_id MEASURES count(*), sum(metric_a), min(metric_a), max(metric_a)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (FREEZE, ANALYZE) facts_tbl;
+CREATE INDEX tbl_reg_cat ON facts_tbl
+	USING sift_preagg (region_id, category_id) INCLUDE (metric_a, metric_b)
+	WITH (measures = 'count(*), sum(metric_a), sum(metric_b)', granularity = 'granule');
+CREATE INDEX tbl_reg_mm ON facts_tbl
+	USING sift_preagg (region_id, category_id) INCLUDE (metric_a)
+	WITH (measures = 'count(*), sum(metric_a), min(metric_a), max(metric_a)', granularity = 'granule');
 -- Clean state under DEFAULT planner settings on sift_table
 SELECT
 	plan_proj('SELECT region_id, category_id, count(*), sum(metric_a), avg(metric_b) FROM facts_tbl GROUP BY region_id, category_id') AS tbl_plan_gb,
@@ -221,18 +210,18 @@ SELECT
  tbl_reg_cat | tbl_reg_cat    | tbl_reg_mm  | t
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts, base_rows = 0 AS zero_base_rows
+SELECT proj, stored > 0 AS stored_used, delta_parts = 0 AS zero_delta_parts
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), avg(metric_b) FROM facts_tbl WHERE category_id = 2 GROUP BY region_id');
-    proj     | parts_used | zero_base_parts | zero_base_rows 
--------------+------------+-----------------+----------------
- tbl_reg_cat | t          | t               | t
+    proj     | stored_used | zero_delta_parts 
+-------------+-------------+------------------
+ tbl_reg_cat | t           | t
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts, base_rows = 0 AS zero_base_rows
+SELECT proj, stored > 0 AS stored_used, delta_parts = 0 AS zero_delta_parts
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), min(metric_a), max(metric_a) FROM facts_tbl WHERE category_id = 2 GROUP BY region_id');
-    proj    | parts_used | zero_base_parts | zero_base_rows 
-------------+------------+-----------------+----------------
- tbl_reg_mm | t          | t               | t
+    proj    | stored_used | zero_delta_parts 
+------------+-------------+------------------
+ tbl_reg_mm | t           | t
 (1 row)
 
 SELECT
@@ -245,7 +234,7 @@ SELECT
                  0 |                    0 |                 0 |                 0
 (1 row)
 
--- Unsealed INSERT + DELETE + UPDATE (unprojected column keeps projection + L0 slab overlay) on sift_table
+-- Unsealed INSERT + DELETE + UPDATE on sift_table
 INSERT INTO facts_tbl
 SELECT 40000 + i, 1 + (i % 8), 2, 50 + (i % 20), 12 + (i % 7), i % 50
 FROM generate_series(1, 120) i;
@@ -258,11 +247,11 @@ SELECT
  tbl_reg_cat
 (1 row)
 
-SELECT proj, proj_parts > 0 AS parts_used, proj_sub > 0 AS parts_sub, base_rows > 0 AS base_rows_read
+SELECT proj, stored > 0 AS stored_used, delta_parts > 0 AS has_delta
 FROM analyze_proj('SELECT region_id, count(*), sum(metric_a), avg(metric_b) FROM facts_tbl WHERE category_id = 2 GROUP BY region_id');
-    proj     | parts_used | parts_sub | base_rows_read 
--------------+------------+-----------+----------------
- tbl_reg_cat | t          | t         | t
+    proj     | stored_used | has_delta 
+-------------+-------------+-----------
+ tbl_reg_cat | t           | t
 (1 row)
 
 SELECT
@@ -286,23 +275,23 @@ SELECT
 (1 row)
 
 DROP TABLE facts, facts_tbl;
--- 3. key_order = 'dim_id, id': SIFT_PROJ_AGG must beat Sift Streaming Aggregate
+-- 3. key_order = 'dim_id, id': sift_preagg must beat Sift Streaming Aggregate
 -- on both sift_col and sift_table for unordered GROUP BY, ordered GROUP BY, and
--- after drop_projection -> DML -> create_projection -> VACUUM.
+-- after DROP INDEX -> DML -> CREATE INDEX.
 SET enable_seqscan = on;
 SET sift.agg_force = off;
 SET max_parallel_workers_per_gather = 0;
 CREATE FUNCTION analyze_proj_json(q text)
-RETURNS TABLE(provider text, proj text, proj_parts bigint, base_parts bigint)
+RETURNS TABLE(provider text, proj text, stored bigint, delta_parts bigint)
 LANGUAGE plpgsql AS $$
 DECLARE
 	j jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' || q INTO j;
 	provider := coalesce(jsonb_path_query_first(j, '$.**."Custom Plan Provider"') #>> '{}', 'none');
-	proj := coalesce(jsonb_path_query_first(j, '$.**."Projection"') #>> '{}', 'none');
-	proj_parts := coalesce((jsonb_path_query_first(j, '$.**."Projection Parts Used"') #>> '{}')::bigint, 0);
-	base_parts := coalesce((jsonb_path_query_first(j, '$.**."Base Parts Read"') #>> '{}')::bigint, 0);
+	proj := coalesce(jsonb_path_query_first(j, '$.**."Derived Index"') #>> '{}', 'none');
+	stored := coalesce((jsonb_path_query_first(j, '$.**."Answered From Stored Aggregates"') #>> '{}')::bigint, 0);
+	delta_parts := coalesce((jsonb_path_query_first(j, '$.**."Unmerged Delta Parts"') #>> '{}')::bigint, 0);
 	RETURN NEXT;
 END $$;
 CREATE TABLE facts (
@@ -315,21 +304,23 @@ SELECT i, i % 4000, (i * 17) % 500
 FROM generate_series(1, 12000) i;
 CREATE INDEX facts_idx ON facts
 	USING sift_col (id, dim_id, metric)
-	WITH (key_order = 'dim_id, id');
-SELECT sift.create_projection('facts_idx', 'by_dim',
-	'GROUP BY dim_id MEASURES count(*), sum(metric)');
- create_projection 
--------------------
- t
-(1 row)
-
+	WITH (key_order = 'dim_id, id', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) facts;
+CREATE INDEX col_by_dim ON facts
+	USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule', base = 'facts_idx');
 CREATE TABLE facts_tbl (
 	id bigint PRIMARY KEY,
 	dim_id int NOT NULL,
 	metric int NOT NULL
 ) USING sift_table WITH (autovacuum_enabled = false);
 SELECT sift.table_set_option('facts_tbl', 'key_order', 'dim_id, id');
+ table_set_option 
+------------------
+ 
+(1 row)
+
+SELECT sift.table_set_option('facts_tbl', 'preagg', 'off');
  table_set_option 
 ------------------
  
@@ -342,32 +333,28 @@ SELECT sift.promote('facts_tbl');
        0
 (1 row)
 
-SELECT sift.create_projection('facts_tbl', 'by_dim',
-	'GROUP BY dim_id MEASURES count(*), sum(metric)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM (FREEZE, ANALYZE) facts_tbl;
--- Clean parts: both GROUP BY dim_id and GROUP BY dim_id ORDER BY dim_id pick Sift Aggregate (Projection: by_dim)
-SELECT 'col_gb' AS tag, provider, proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts
+CREATE INDEX tbl_by_dim ON facts_tbl
+	USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule');
+-- Clean parts: both GROUP BY dim_id and GROUP BY dim_id ORDER BY dim_id pick Sift Aggregate (Derived Index)
+SELECT 'col_gb' AS tag, provider, proj, stored > 0 AS stored_used, delta_parts = 0 AS zero_delta
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id')
 UNION ALL
-SELECT 'col_ord', provider, proj, proj_parts > 0, base_parts = 0
+SELECT 'col_ord', provider, proj, stored > 0, delta_parts = 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id')
 UNION ALL
-SELECT 'tbl_gb', provider, proj, proj_parts > 0, base_parts = 0
+SELECT 'tbl_gb', provider, proj, stored > 0, delta_parts = 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id')
 UNION ALL
-SELECT 'tbl_ord', provider, proj, proj_parts > 0, base_parts = 0
+SELECT 'tbl_ord', provider, proj, stored > 0, delta_parts = 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id');
-   tag   |    provider    |  proj  | parts_used | zero_base_parts 
----------+----------------+--------+------------+-----------------
- col_gb  | Sift Aggregate | by_dim | t          | t
- col_ord | Sift Aggregate | by_dim | t          | t
- tbl_gb  | Sift Aggregate | by_dim | t          | t
- tbl_ord | Sift Aggregate | by_dim | t          | t
+   tag   |    provider    |    proj    | stored_used | zero_delta 
+---------+----------------+------------+-------------+------------
+ col_gb  | Sift Aggregate | col_by_dim | t           | t
+ col_ord | Sift Aggregate | col_by_dim | t           | t
+ tbl_gb  | Sift Aggregate | tbl_by_dim | t           | t
+ tbl_ord | Sift Aggregate | tbl_by_dim | t           | t
 (4 rows)
 
 SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id') AS col_gb_diff;
@@ -394,58 +381,40 @@ SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY
             0
 (1 row)
 
--- Drop projection -> DML (INSERT/UPDATE/DELETE) -> recreate projection -> VACUUM on both tables
-SELECT sift.drop_projection('facts_idx', 'by_dim');
- drop_projection 
------------------
- t
-(1 row)
-
-SELECT sift.drop_projection('facts_tbl', 'by_dim');
- drop_projection 
------------------
- t
-(1 row)
-
+-- Drop derived index -> DML -> recreate derived index on both tables
+DROP INDEX col_by_dim;
+DROP INDEX tbl_by_dim;
 INSERT INTO facts SELECT 20000 + i, i % 4000, (i * 13) % 500 FROM generate_series(1, 200) i;
 UPDATE facts SET metric = metric + 7 WHERE id BETWEEN 1 AND 80;
 DELETE FROM facts WHERE id BETWEEN 81 AND 160;
 INSERT INTO facts_tbl SELECT 20000 + i, i % 4000, (i * 13) % 500 FROM generate_series(1, 200) i;
 UPDATE facts_tbl SET metric = metric + 7 WHERE id BETWEEN 1 AND 80;
 DELETE FROM facts_tbl WHERE id BETWEEN 81 AND 160;
-SELECT sift.create_projection('facts_idx', 'by_dim',
-	'GROUP BY dim_id MEASURES count(*), sum(metric)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('facts_tbl', 'by_dim',
-	'GROUP BY dim_id MEASURES count(*), sum(metric)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM facts;
 VACUUM facts_tbl;
-SELECT 'col_gb_re' AS tag, provider, proj, proj_parts > 0 AS parts_used
+CREATE INDEX col_by_dim ON facts
+	USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule', base = 'facts_idx');
+CREATE INDEX tbl_by_dim ON facts_tbl
+	USING sift_preagg (dim_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule');
+SELECT 'col_gb_re' AS tag, provider, proj, stored > 0 AS stored_used
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id')
 UNION ALL
-SELECT 'col_ord_re', provider, proj, proj_parts > 0
+SELECT 'col_ord_re', provider, proj, stored > 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id')
 UNION ALL
-SELECT 'tbl_gb_re', provider, proj, proj_parts > 0
+SELECT 'tbl_gb_re', provider, proj, stored > 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id')
 UNION ALL
-SELECT 'tbl_ord_re', provider, proj, proj_parts > 0
+SELECT 'tbl_ord_re', provider, proj, stored > 0
 FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id');
-    tag     |    provider    |  proj  | parts_used 
-------------+----------------+--------+------------
- col_gb_re  | Sift Aggregate | by_dim | t
- col_ord_re | Sift Aggregate | by_dim | t
- tbl_gb_re  | Sift Aggregate | by_dim | t
- tbl_ord_re | Sift Aggregate | by_dim | t
+    tag     |    provider    |    proj    | stored_used 
+------------+----------------+------------+-------------
+ col_gb_re  | Sift Aggregate | col_by_dim | t
+ col_ord_re | Sift Aggregate | col_by_dim | t
+ tbl_gb_re  | Sift Aggregate | tbl_by_dim | t
+ tbl_ord_re | Sift Aggregate | tbl_by_dim | t
 (4 rows)
 
 SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id') AS col_gb_re_diff;

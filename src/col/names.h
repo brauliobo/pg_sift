@@ -36,6 +36,4 @@ extern char *sift_names_list_option(const char *option, const char *text, const 
 /* Whether the option (a list, connect or scope) of an index or a sift_table of the table host names its column */
 extern bool sift_names_option_names_column(const char *option, const char *text, Oid host, const char *column);
 
-extern void sift_proj_defs_rename_column(Relation rel, const char *from, const char *to);
-
 #endif

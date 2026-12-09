@@ -96,7 +96,7 @@ BEGIN
 			WITH (unnest = 'events.missing', dims = 'kind', measures = 'count(*)');
 	EXCEPTION WHEN OTHERS THEN
 		GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL;
-		IF SQLERRM ~ '(path|shred|cover)' AND concat_ws(' ', SQLERRM, detail) LIKE '%events%.missing%' THEN
+		IF concat_ws(' ', SQLERRM, detail) ~ '(path|shred|cover)' AND concat_ws(' ', SQLERRM, detail) LIKE '%events%.missing%' THEN
 			RETURN;
 		END IF;
 		RAISE;

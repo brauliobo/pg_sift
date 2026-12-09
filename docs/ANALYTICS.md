@@ -97,7 +97,7 @@ CREATE INDEX orders_col ON orders
 | `'off'` | Disables pre-aggregates |
 | `'cube(...); rollup(...)'` | Declares scalar cubes and rollups of shredded JSON elements |
 
-When `paths` shreds `metrics.*`, `rollup(metrics.*)` keeps a cube of those map members. Format 1 continues to use its existing `auto` default. Named secondary projections are configured through `sift.create_projection` ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)).
+When `paths` shreds `metrics.*`, `rollup(metrics.*)` keeps a cube of those map members. Format 1 continues to use its existing `auto` default. Secondary sort and pre-aggregate indexes are configured through `CREATE INDEX ... USING sift_proj` and `USING sift_preagg` ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)).
 
 A granule with unvacuumed deletes still uses its pre-aggregates through **additive delta subtraction**: when at most 5% of its rows and at most 64 rows (128 when the only rows to take out are those one `col IS NULL` predicate excludes) are dead, those rows are read from the Copy-on-Write deletion vector and subtracted from the cells they fall in, which costs the dead rows and not the granule. A dead row that is the least or the greatest of its cell cannot be subtracted from the extremes, and a granule with more dead rows than the bound is scanned with its deletion vector.
 
@@ -312,7 +312,7 @@ These are answered exactly as PostgreSQL would (`SET sift.enable_agg = off` to c
 | `sift.arg_max(val, key)` / `sift.arg_min(val, key)` | `anyelement` value chosen by an `anycompatible` ordering key (`arg_max(name, created_at)`); parallel safe, with a stock transition and combine function so the heap plan gives the same rows. A `NULL` key is ignored, a `NULL` value on the winning row is the result, and the first of tying rows wins. Pushed into the vectorized loop for `int4`/`int8` values and `int4`/`int8`/`float8` keys; `DISTINCT ON` without a full sort |
 | Multi-`FILTER` pivots | Up to 64 `FILTER (WHERE ...)` clauses on `count`, `sum`, `avg`, `min`, `max`, and `count(DISTINCT)` evaluate in one scan with one bitmap per distinct clause |
 | Grace hash join | An inner, left, semi, or anti equi-join whose build side exceeds `work_mem / 2` is radix-partitioned into 16 to 256 spillable partitions instead of returning to PostgreSQL's join |
-| `ASOF` join | The `LEFT/INNER JOIN LATERAL (... WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true` idiom runs as a sorted merge when the dimension is ordered by `(k, ts)` (or has a matching `SIFT_PROJ_SORT` projection), and by binary search otherwise |
+| `ASOF` join | The `LEFT/INNER JOIN LATERAL (... WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true` idiom runs as a sorted merge when the dimension is ordered by `(k, ts)` (or has a matching `sift_proj` index), and by binary search otherwise |
 | `date_bin()` and windows | `date_bin(interval, ts, origin)` compiles into the vector program with the server's errors in the server's order; `SiftWindowExec` adds `FILTER`, exact `NUMERIC` `AVG`, `LAG`/`LEAD` with defaults, and `ROWS BETWEEN N PRECEDING AND M FOLLOWING` frames |
 
 ## 11. The `Sift Aggregate` Engine
@@ -327,7 +327,7 @@ Every Format Major 2 relation, `sift_col` index and `sift_table` alike, is read 
 | `Sift As-Of Join` | The `LATERAL (... d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1)` idiom as one merge of two sorted inputs |
 | `Sift Window` and `Sift Streaming Aggregate` | Window functions and CTE streams over the batches |
 | `Sift Scope Summary` | Scope aggregates read from the summary ([SCOPES.md](SCOPES.md)) |
-| `Sift Projection Scan`, `Sift Hybrid Scan`, `Sift Hybrid Aggregate` | Sort projections ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)) and combined BM25 plus column plans ([SEARCH.md](SEARCH.md)) |
+| `Sift Projection Scan`, `Sift Hybrid Scan`, `Sift Hybrid Aggregate` | Sort projections ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) and combined BM25 plus column plans ([SEARCH.md](SEARCH.md)) |
 
 The same exactness rule applies to scans of a Format Major 1 index. `EXPLAIN (ANALYZE, SIFT)` (PG 18+) prints the counters of whichever node ran ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)). The four `sift.gpu*` settings select the optional Vulkan path of `Sift Aggregate` ([GPU.md](GPU.md)).
 

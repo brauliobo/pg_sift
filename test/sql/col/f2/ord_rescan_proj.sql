@@ -312,13 +312,13 @@ SELECT n, q, (rp_b_check(q)).* FROM rp_b_q WHERE n IN (1, 6, 14, 17, 20) ORDER B
 CREATE TABLE rp_b_p (id int, k int4, v int4);
 CREATE INDEX rp_b_p_idx ON rp_b_p USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO rp_b_p SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE ((i::int8 * 7919) % 100003)::int END, i % 50 FROM generate_series(1, 2000) i;
-SELECT sift.create_projection('rp_b_p_idx', 'by_k', 'ORDER BY k, id');
 VACUUM rp_b_p;
+CREATE INDEX rp_b_p_by_k ON rp_b_p USING sift_proj (k, id) WITH (base = 'rp_b_p_idx');
 INSERT INTO rp_b_p SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE ((i::int8 * 7919) % 100003)::int END, i % 50 FROM generate_series(2001, 4000) i;
 VACUUM rp_b_p;
 INSERT INTO rp_b_p SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE ((i::int8 * 7919) % 100003)::int END, i % 50 FROM generate_series(4001, 5000) i;
 ANALYZE rp_b_p;
-SELECT name, kind, state, rows FROM sift.projection_list() WHERE relation = 'rp_b_p_idx'::regclass;
+SELECT relation::text, am AS kind, state, live_rows FROM sift.status('rp_b_p_by_k');
 
 -- the plan reads the projection (the first line of each EXPLAIN that names it) and the rows are those of the heap (the order by an expression the projection does not have)
 CREATE FUNCTION rp_b_prun(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT source text, OUT index_only bool, OUT fetched bool) LANGUAGE plpgsql AS $$

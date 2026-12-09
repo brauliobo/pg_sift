@@ -17,7 +17,7 @@ Block 0: SiftColMetaPageData (424 B, CRC32C)
   │                                └── O(1) MVCC [min_xid, max_xid] + auto-frozen SEC_VERS
   ├── scope_dir_blk    ──▶ Dynamic COW Scope Directory (SIFT_PT_SCOPEDIR, 507 scopes/page, chained)
   │                          └── SIFT_SEG_SCOPE_META (L0 slices, L1 nodes, L2 roots, 768 B Top-K, MonthMap)
-  ├── proj_dir_blk     ──▶ Chained COW Projection Directory (SIFT_PT_PROJDIR = 44, 63 refs/page)
+  ├── derived_link_blk ──▶ Linked derived index slot (sift_proj / sift_preagg / sift_scope own files)
   ├── tier_dir_blk     ──▶ Chained COW Tier Directory (SIFT_PT_TIERDIR = 45, 84 refs/page)
   ├── jrnl_blk         ──▶ Key Journal of a connected parent (SIFT_PT_KEYJRNL = 46: a header and 16 record pages, 508 records/page, appended in place)
   └── Block 1: SiftFsmMetaPageData ──▶ 2-Zone Slab Allocator (low-block metadata slab + data extents)
@@ -33,9 +33,9 @@ Block 0: SiftColMetaPageData (424 B, CRC32C)
   2. *Delete:* Row deletes append to per-part `SIFT_PT_PEND_DEL` logs and fold into immutable COW `SIFT_PT_DELVEC` bitmaps (`sift_dv_mask64`).
   3. *Visibility:* Each part records `[min_xid, max_xid]`. Once `max_xid < OldestXmin`, the part flips all-frozen and drops per-row `SEC_VERS` metadata on compaction.
 - **Optional sections for ClickHouse-class scans:** `SEC_KEY_MARKS` (`0x020D`: the first and last composite key of every granule, binary-searched in memory), `SEC_COL_STATS` (`0x020E`: bytes, distinct estimate, and dominant encoding per column, which seed the `PREWHERE` ranking), and `SEC_SCHEMA_DEFAULTS` (`0x0305`: the defaults of columns added later, so `ALTER TABLE ADD/DROP COLUMN` rewrites nothing). None is required to read a part: a reader that does not know one skips it, and a part without it scans as before.
-- **`SiftPartDesc` stays 224 B:** the 16-bit `level` is two bytes, `level` (`0` micro-part, `1` warm, `2` cold) and `ext_flags` (`REMOTE`, `KEY_MARKS`, `COL_STATS`, `EXPIRED`), binary-identical to Format 2.0 parts written without them. A `REMOTE` part has `header_blk = InvalidBlockNumber`; `sift_part_open_desc()` and the byte readers dispatch to its object, so executors never see the difference. The metapage records `SIFT_COMPAT_REMOTE_PARTS` (required to read) and `SIFT_ROCOMPAT_PROJECTIONS` / `SIFT_ROCOMPAT_TTL` (required to write) only on a relation that uses the feature.
+- **`SiftPartDesc` stays 224 B:** the 16-bit `level` is two bytes, `level` (`0` micro-part, `1` warm, `2` cold) and `ext_flags` (`REMOTE`, `KEY_MARKS`, `COL_STATS`, `EXPIRED`), binary-identical to Format 2.0 parts written without them. A `REMOTE` part has `header_blk = InvalidBlockNumber`; `sift_part_open_desc()` and the byte readers dispatch to its object, so executors never see the difference. The metapage records `SIFT_COMPAT_REMOTE_PARTS` (required to read) and `SIFT_ROCOMPAT_TTL` (required to write) only on a relation that uses the feature.
 - **Remote object (`.siftpart`):** `[64 B header][part header image][stream][range table with CRC32C per range][16 B footer]`, addressed with HTTP `Range` requests and no 8 KB page framing.
-- **Secondary projections:** each projection is its own chained part directory of derived parts, linked to the base part generation and deletion-vector generation it reflects and committed in the same manifest record as the base change; a stale link means "read the base".
+- **Derived index AMs (`sift_proj`, `sift_preagg`, `sift_scope`):** each derived index is its own PostgreSQL index relation with its own part directory and manifest, linked by `base` dependency and base part/DV generations (`SiftDerivedLedger`), maintained via PostgreSQL DDL (`CREATE INDEX`, `REINDEX`, `DROP INDEX`) and `VACUUM`/`sift.maintain`; a stale link falls back to reading the base.
 - **Dynamic Scope Directory (`SIFT_PT_SCOPEDIR`):** Replaces fixed metapage scope slots with a chained COW page list (507 scopes per 8 KB page, no on-disk ceiling), storing zero extra pages when an index has no scopes.
 
 ## 2. Two-Tier Adaptive Compression and Shared Value Store

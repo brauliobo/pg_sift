@@ -2,16 +2,11 @@ Parsed test spec with 4 sessions
 
 starting permutation: cb ccreate vac cend cstate
 step cb: BEGIN;
-step ccreate: SELECT sift.create_projection('iso_pl_idx', 'p1', 'ORDER BY tenant, amount, id');
-create_projection
------------------
-t                
-(1 row)
-
+step ccreate: CREATE INDEX p1 ON iso_pl USING sift_proj (tenant, amount, id) WITH (base = 'iso_pl_idx');
 step vac: VACUUM iso_pl; <waiting ...>
 step cend: COMMIT;
 step vac: <... completed>
-step cstate: SELECT name, state FROM sift.projection_list() WHERE relation = 'iso_pl_idx'::regclass ORDER BY name;
+step cstate: SELECT relation::text AS name, state FROM sift.status() WHERE relation = 'p1'::regclass ORDER BY 1;
 name|state
 ----+-----
 p1  |ready
@@ -19,12 +14,7 @@ p1  |ready
 
 
 starting permutation: ccreate db sb dw sw ddrop send dend cstate
-step ccreate: SELECT sift.create_projection('iso_pl_idx', 'p1', 'ORDER BY tenant, amount, id');
-create_projection
------------------
-t                
-(1 row)
-
+step ccreate: CREATE INDEX p1 ON iso_pl USING sift_proj (tenant, amount, id) WITH (base = 'iso_pl_idx');
 step db: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT v FROM iso_pl_k WHERE k = 1;
 v
 -
@@ -39,16 +29,11 @@ v
 
 step dw: UPDATE iso_pl_k SET v = v + 1 WHERE k = 2;
 step sw: UPDATE iso_pl_k SET v = v + 1 WHERE k = 1;
-step ddrop: SELECT sift.drop_projection('iso_pl_idx', 'p1');
-drop_projection
----------------
-t              
-(1 row)
-
+step ddrop: DROP INDEX p1;
 step send: COMMIT;
 step dend: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
-step cstate: SELECT name, state FROM sift.projection_list() WHERE relation = 'iso_pl_idx'::regclass ORDER BY name;
+step cstate: SELECT relation::text AS name, state FROM sift.status() WHERE relation = 'p1'::regclass ORDER BY 1;
 name|state
 ----+-----
 p1  |ready
@@ -56,23 +41,12 @@ p1  |ready
 
 
 starting permutation: ccreate cb cdrop crecreate cend cstate
-step ccreate: SELECT sift.create_projection('iso_pl_idx', 'p1', 'ORDER BY tenant, amount, id');
-create_projection
------------------
-t                
-(1 row)
-
+step ccreate: CREATE INDEX p1 ON iso_pl USING sift_proj (tenant, amount, id) WITH (base = 'iso_pl_idx');
 step cb: BEGIN;
-step cdrop: SELECT sift.drop_projection('iso_pl_idx', 'p1');
-drop_projection
----------------
-t              
-(1 row)
-
-step crecreate: SELECT sift.create_projection('iso_pl_idx', 'p1', 'ORDER BY tenant, amount, id');
-ERROR:  relation "iso_pl_idx" dropped the projection "p1" in this transaction
+step cdrop: DROP INDEX p1;
+step crecreate: CREATE INDEX p1 ON iso_pl USING sift_proj (tenant, amount, id) WITH (base = 'iso_pl_idx');
 step cend: COMMIT;
-step cstate: SELECT name, state FROM sift.projection_list() WHERE relation = 'iso_pl_idx'::regclass ORDER BY name;
+step cstate: SELECT relation::text AS name, state FROM sift.status() WHERE relation = 'p1'::regclass ORDER BY 1;
 name|state
 ----+-----
 p1  |ready

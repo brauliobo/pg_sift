@@ -49,7 +49,7 @@ typedef struct SiftAggBaseParts
 	int			nseg;
 } SiftAggBaseParts;
 
-extern SiftAggBaseParts sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftProjKind kind);
+extern SiftAggBaseParts sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool sort_kind);
 
 /* The rows of part i that the cells of its projection part still count and the snapshot does not see: the deletion vector's, the pending deletes', the heap's, each row once; fn takes a row of the relation */
 extern void sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg);

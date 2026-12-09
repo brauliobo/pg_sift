@@ -28,6 +28,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/tid/hash.h"
 #include "col/granule/part/int.h"
+#include "core/derived.h"
 #include "core/memtrack.h"
 #include "col/shred/dyn.h"
 #include "col/skip/skip.h"
@@ -185,7 +186,7 @@ static SiftChunkCheck
 chunk_check(Relation rel, const SiftPartSpec *spec, const SiftPart *part, MemoryContext col_cx)
 {
 	SiftChunkCheck cc = {.rel = rel,.part_gen = part->hdr.part_gen,.kinds = spec->kinds,.ngranules = part->hdr.ngranules,.col_cx = col_cx,
-	.read_wide = sift_f2_store_open(rel)->host->read_wide_blob};
+	.read_wide = sift_am_oid_is_derived(rel->rd_rel->relam) ? NULL : sift_f2_store_open(rel)->host->read_wide_blob};
 	const SiftSecDirEntry *ex = sift_part_section(part, SEC_VARIANT_EXC);
 
 	/* check-memory: allow per-(column, granule) zones of one part, as its writer holds them */

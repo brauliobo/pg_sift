@@ -40,8 +40,8 @@ $primary->safe_psql('postgres', q{
 	INSERT INTO wb SELECT g, (SELECT string_agg(md5(g || ':' || i), '') FROM generate_series(1, 700) i) FROM generate_series(1, 60) g;
 	CREATE TABLE fc (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL);
 	INSERT INTO fc SELECT g, g % 17, g % 1000 FROM generate_series(1, 6000) g;
-	CREATE INDEX fc_idx ON fc USING sift_col (id, g, v);
-	SELECT sift.create_projection('fc_idx', 'by_g', 'GROUP BY g MEASURES count(*), sum(v)');
+	CREATE INDEX fc_idx ON fc USING sift_col (id, g, v) WITH (preagg = 'off');
+	CREATE INDEX fc_by_g ON fc USING sift_preagg (g) INCLUDE (v) WITH (granularity = 'granule', base = 'fc_idx');
 	CREATE TABLE sp (dim int NOT NULL, tenant text NOT NULL, PRIMARY KEY (dim, tenant));
 	INSERT INTO sp SELECT g, 'tenant-' || g % 9 FROM generate_series(1, 300) g;
 	CREATE INDEX sp_j ON sp USING sift_col (dim, tenant) WITH (track_changes = 'ctid');

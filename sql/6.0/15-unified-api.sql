@@ -41,7 +41,7 @@ RETURNS TABLE (relation regclass, table_name regclass, am text, format_major int
 			   maint_running bool, maint_due text, maint_failures int4, last_maint_at timestamptz, last_shrink_at timestamptz, shrink_blocked_by text,
 			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2), dirty_granules int8, stale_scopes int2)
 	AS 'MODULE_PATHNAME', 'sift_status' LANGUAGE C STABLE;
-COMMENT ON FUNCTION sift.status(regclass) IS 'The state of a sift index or sift_table (or of every one the caller may look at): format, state, rows, dead rows, footprint, the parts by level, the scopes, the maintenance state, the shared memory it holds, dirty granules and the scope summaries that wait for a refresh. Reads the metapage and the directory only. NULL means not applicable or not known, 0 means measured zero.';
+COMMENT ON FUNCTION sift.status(regclass) IS 'Reports storage, rows, parts, scopes, shared memory, and maintenance for sift indexes and tables. Derived index states are ready, building, stale, detached, and failing. Reads the metapage and directory only. NULL means inapplicable or unknown, 0 means measured zero.';
 
 -- The 8,192-row granules of a sift_col index or sift_table, one row each.
 CREATE OR REPLACE FUNCTION sift.col_granules(rel regclass)

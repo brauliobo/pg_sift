@@ -70,9 +70,10 @@ FROM generate_series(1, 4096) i;
 CREATE INDEX facts_col_idx ON facts_col USING sift_col (
 	id, entity_id, dim_id, big_val, small_val, metric_b, f_val, ev_date, ev_ts
 ) WITH (key_order = 'entity_id, id', preagg = 'cube(entity_id: metric_b, big_val)');
-SELECT sift.create_projection('facts_col_idx', 'by_ent_dim',
-	'GROUP BY entity_id, dim_id MEASURES count(*), sum(small_val), min(big_val), max(big_val)') IS NOT NULL AS col_proj_created;
 VACUUM (FREEZE, ANALYZE) facts_col;
+CREATE INDEX col_by_ent_dim ON facts_col USING sift_preagg (entity_id, dim_id)
+	INCLUDE (small_val, big_val)
+	WITH (measures = 'count(*), sum(small_val), min(big_val), max(big_val)', granularity = 'granule', base = 'facts_col_idx');
 SELECT sift.merge('facts_col_idx', true) >= 0 AS col_merged;
 
 CREATE TABLE facts_tbl (
@@ -88,11 +89,12 @@ CREATE TABLE facts_tbl (
 ) USING sift_table WITH (autovacuum_enabled = false, parallel_workers = 2);
 SELECT sift.table_set_option('facts_tbl', 'key_order', 'entity_id, id') IS NOT NULL AS tbl_ko_set;
 SELECT sift.table_set_option('facts_tbl', 'preagg', 'cube(entity_id: metric_b, big_val)') IS NOT NULL AS option_set;
-SELECT sift.create_projection('facts_tbl', 'by_ent_dim',
-	'GROUP BY entity_id, dim_id MEASURES count(*), sum(small_val), min(big_val), max(big_val)') IS NOT NULL AS tbl_proj_created;
 INSERT INTO facts_tbl SELECT * FROM facts_col;
 SELECT sift.promote('facts_tbl') >= 0 AS tbl_promoted;
 VACUUM (FREEZE, ANALYZE) facts_tbl;
+CREATE INDEX tbl_by_ent_dim ON facts_tbl USING sift_preagg (entity_id, dim_id)
+	INCLUDE (small_val, big_val)
+	WITH (measures = 'count(*), sum(small_val), min(big_val), max(big_val)', granularity = 'granule');
 SELECT sift.merge('facts_tbl', true) >= 0 AS tbl_merged;
 
 CREATE FUNCTION pg_temp.par_check(
@@ -126,8 +128,8 @@ BEGIN
 	has_gather := jsonb_path_exists(p, '$.**."Node Type" ? (@ == "Gather" || @ == "Gather Merge")');
 	preagg_ok := (NOT expect_preagg) OR jsonb_path_exists(p, '$.**."Answered From Stored Aggregates" ? (@ > 0)');
 	proj_ok := (expect_proj IS NULL) OR (
-		(jsonb_path_query_first(p, '$.**."Projection"') #>> '{}') = expect_proj
-		AND coalesce((jsonb_path_query_first(p, '$.**."Base Parts Read"') #>> '{}')::bigint, -1) = 0
+		(jsonb_path_query_first(p, '$.**."Derived Index"') #>> '{}') LIKE '%by_ent_dim'
+		AND jsonb_path_exists(p, '$.**."Answered From Stored Aggregates" ? (@ > 0)')
 		AND NOT has_gather
 	);
 	plan_ok := has_sift AND preagg_ok AND proj_ok AND (CASE WHEN expect_gather THEN workers_ok ELSE true END);

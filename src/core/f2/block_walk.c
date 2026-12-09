@@ -19,7 +19,6 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
 #include "core/f2/manifest/manifest.h"
-#include "core/f2/proj.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "table/f2/col_delta/dir.h"
@@ -586,44 +585,10 @@ walk_scopes(SiftF2BlockWalk *w)
 }
 
 static bool
-walk_projections(SiftF2BlockWalk *w)
-{
-	int			nrefs,
-				nb;
-	SiftManifestProjRef *refs;
-	BlockNumber *blk;
-
-	if (w->meta.nprojs == 0)
-		return true;
-	refs = sift_manifest_read_projs(w->rel, &w->meta, &nrefs);
-	blk = sift_proj_ref_dir_blocks(w->rel, &w->meta, &nb);
-	emit_blocks(w, SIFT_BLK_PROJ_DIR, blk, nb);
-	if (blk != NULL)
-		pfree(blk);
-	for (int i = 0; i < nrefs; i++)
-	{
-		SiftProjParts parts = sift_manifest_read_proj_parts(w->rel, &refs[i]);
-
-		blk = sift_proj_one_dir_blocks(w->rel, &refs[i], &nb);
-		emit_blocks(w, SIFT_BLK_PROJ_DIR, blk, nb);
-		if (blk != NULL)
-			pfree(blk);
-		for (int k = 0; k < parts.nparts; k++)
-			walk_open_part(w, SIFT_BLK_PROJ, NULL, parts.parts[k].header_blk, parts.parts[k].part_gen, SIFT_PROJ_PART_ID);
-		if (parts.parts != NULL)
-			pfree(parts.parts);
-		if (parts.links != NULL)
-			pfree(parts.links);
-	}
-	if (refs != NULL)
-		pfree(refs);
-	return true;
-}
-
-static bool
 walk_derived(SiftF2BlockWalk *w)
 {
 	SiftDerivedLedger ledger;
+	uint32		part_id = sift_derived_part_id(w->rel);
 
 	sift_derived_ledger_read(w->rel, &w->meta, &ledger, false);
 	for (int i = 0; i < ledger.nblocks; i++)
@@ -633,7 +598,7 @@ walk_derived(SiftF2BlockWalk *w)
 		const SiftPartDesc *part = &ledger.records[i].part;
 
 		if (part->part_gen != 0)
-			walk_open_part(w, (part->flags & SIFT_PART_FLAG_SCOPE) != 0 ? SIFT_BLK_SCOPE : SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, sift_derived_part_id(w->rel));
+			walk_open_part(w, (part->flags & SIFT_PART_FLAG_SCOPE) != 0 ? SIFT_BLK_SCOPE : SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, part_id);
 	}
 	if (ledger.blocks != NULL)
 		pfree(ledger.blocks);
@@ -748,7 +713,7 @@ sift_f2_walk_blocks(SiftF2BlockWalk *w)
 	emit_one(w, SIFT_BLK_META, 0, 0, SIFT_FSM_BLKNO + 1);
 	walk_allocator(w);
 	ok = sift_am_is_derived(w->meta.common.am_kind) ? walk_tree(w, w->meta.partdir_root_blk, w->meta.partdir_level) && walk_derived(w) :
-		walk_partitions(w) && walk_scopes(w) && walk_projections(w) && walk_journal(w);
+		walk_partitions(w) && walk_scopes(w) && walk_journal(w);
 	if (ok)
 	{
 		flush_packed(w);

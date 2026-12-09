@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_exec.c - the rows of a statement from a SIFT_PROJ_SORT projection (col/f2/agg/proj/sort_exec.h).
+ * col/f2/agg/proj/sort_exec.c - the rows of a statement from a sift_proj projection (col/f2/agg/proj/sort_exec.h).
  */
 #include "postgres.h"
 
@@ -241,7 +241,7 @@ static void
 open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftProjPred *preds)
 {
 	const SiftAggProjHost *h = s->ctx.h;
-	const SiftProjSpec *spec = &s->src->def->spec;
+	const SiftProjSpec *spec = &s->src->spec;
 	SiftAggProjSeek seek;
 	MemoryContext old;
 	PartStream *p = &s->streams[s->nstreams++];
@@ -289,7 +289,7 @@ static bool
 open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 {
 	const SiftAggProjHost *h = s->ctx.h;
-	const SiftProjSpec *spec = &s->src->def->spec;
+	const SiftProjSpec *spec = &s->src->spec;
 	SiftAggSortUse use = sift_agg_sort_use(spec, q);
 	int			in_idx = sift_agg_in_seek_pred_index(spec, &use, h->preds, h->npreds);
 	/* check-memory: allow one copy of the constants from one predicate */
@@ -365,13 +365,13 @@ sift_agg_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, S
 	SiftAggProjQuery q = query_with_preds(h, rq);
 	SiftAggProjChoice ch;
 
-	if (!q.wants_rows || !sift_agg_proj_ctx_open(&s->ctx, h, SIFT_PROJ_SORT))
+	if (!sift_agg_proj_ctx_open(&s->ctx, h))
 		goto none;
 	ch = sift_agg_proj_ctx_choose(&s->ctx, &q);
 	if (ch.cand < 0)
 		goto none;
 	s->src = &s->ctx.src[ch.cand];
-	if (q.norder > 0 && !sift_agg_sort_use(&s->src->def->spec, &q).order)
+	if (q.norder > 0 && !sift_agg_sort_use(&s->src->spec, &q).order)
 		goto none_open;
 	s->preds = h->preds;
 	s->npreds = h->npreds;
@@ -410,7 +410,7 @@ sift_agg_proj_sort_guard(const SiftAggSortScan *s)
 const char *
 sift_agg_proj_sort_name(const SiftAggSortScan *s)
 {
-	return s->src->ref->name;
+	return s->src->name;
 }
 
 SiftAggSortStats

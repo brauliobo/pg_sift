@@ -16,7 +16,6 @@
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"
 #include "col/f2/del/slab.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -252,7 +251,7 @@ chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed, bool
 	BlockNumber nblocks;
 	uint64		reclaimable;
 
-	if ((npartitions > 1 || sift_proj_relation_has(rel)) && !backpressure)
+	if (npartitions > 1 && !backpressure)
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
 	if (sift_f2_scoped(rel) && !scope_refreshed)
 		(void) sift_f2_scope_request_refresh(rel);

@@ -1,0 +1,165 @@
+Parsed test spec with 2 sessions
+
+starting permutation: warm make_part r_begin r_totals w_begin w_insert w_update w_delete w_totals r_totals w_commit r_totals r_commit r_totals
+step warm: VACUUM (FREEZE, ANALYZE) events;
+step make_part: CREATE INDEX events_summary ON events USING sift_preagg (kind) INCLUDE (amount) WHERE active;
+step r_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_begin: BEGIN;
+step w_insert: INSERT INTO events VALUES (16385, 1, 20, true);
+step w_update: UPDATE events SET kind = 1, amount = id * 10 + 10, active = id <> 4 WHERE id IN (2, 3, 4);
+step w_delete: DELETE FROM events WHERE id = 6;
+step w_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step r_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+
+starting permutation: warm make_part r_begin r_totals w_begin w_insert w_update w_delete w_totals r_totals w_rollback r_totals r_commit r_totals
+step warm: VACUUM (FREEZE, ANALYZE) events;
+step make_part: CREATE INDEX events_summary ON events USING sift_preagg (kind) INCLUDE (amount) WHERE active;
+step r_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_begin: BEGIN;
+step w_insert: INSERT INTO events VALUES (16385, 1, 20, true);
+step w_update: UPDATE events SET kind = 1, amount = id * 10 + 10, active = id <> 4 WHERE id IN (2, 3, 4);
+step w_delete: DELETE FROM events WHERE id = 6;
+step w_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_rollback: ROLLBACK;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step r_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+
+starting permutation: warm make_global r_begin r_totals w_begin w_insert w_update w_delete w_totals r_totals w_commit r_totals r_commit r_totals
+step warm: VACUUM (FREEZE, ANALYZE) events;
+step make_global: CREATE INDEX events_summary ON events USING sift_preagg (kind) INCLUDE (amount) WITH (granularity = 'global') WHERE active;
+step r_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_begin: BEGIN;
+step w_insert: INSERT INTO events VALUES (16385, 1, 20, true);
+step w_update: UPDATE events SET kind = 1, amount = id * 10 + 10, active = id <> 4 WHERE id IN (2, 3, 4);
+step w_delete: DELETE FROM events WHERE id = 6;
+step w_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step r_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+
+starting permutation: warm make_global r_begin r_totals w_begin w_insert w_update w_delete w_totals r_totals w_rollback r_totals r_commit r_totals
+step warm: VACUUM (FREEZE, ANALYZE) events;
+step make_global: CREATE INDEX events_summary ON events USING sift_preagg (kind) INCLUDE (amount) WITH (granularity = 'global') WHERE active;
+step r_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_begin: BEGIN;
+step w_insert: INSERT INTO events VALUES (16385, 1, 20, true);
+step w_update: UPDATE events SET kind = 1, amount = id * 10 + 10, active = id <> 4 WHERE id IN (2, 3, 4);
+step w_delete: DELETE FROM events WHERE id = 6;
+step w_totals: SELECT events_totals();
+events_totals          
+-----------------------
+(0,8189,81890),(1,3,90)
+(1 row)
+
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step w_rollback: ROLLBACK;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+
+step r_commit: COMMIT;
+step r_totals: SELECT events_totals();
+events_totals 
+--------------
+(0,8192,81920)
+(1 row)
+

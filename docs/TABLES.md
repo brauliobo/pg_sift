@@ -29,7 +29,7 @@ Everything below runs on a `sift_table` exactly as on a `sift_col` index, with t
 | Analytics | Direct-on-compressed filtering, pre-aggregates, `GROUPING SETS` / `ROLLUP` / `CUBE`, approximate sketches, windows, `DISTINCT ON`, Top-N, star and snowflake joins with runtime join filters, parallel scans |
 | Scopes | Entity-Once `scope` over integer pairs, primary-parent clustering, Top-K rings ([SCOPES.md](SCOPES.md)) |
 | Search | `Sift Hybrid Scan`: a `sift` BM25 index and a `sift_table` answer one query together, in either direction, with no heap fetch |
-| Projections | `SIFT_PROJ_SORT` and `SIFT_PROJ_AGG` secondary projections in the same relation, chosen by `SiftAgg` (section 8) |
+| Projections | `sift_proj` and `sift_preagg` derived indexes over the table, chosen automatically by `SiftAgg` (section 8) |
 | Tiering and TTL | Cold parts in `file://`, `s3://`, or `r2://` object storage and `O(1)` part-drop TTL (section 9) |
 | Table AM | `ALTER TABLE ADD / DROP / ALTER TYPE / RENAME COLUMN` (no rewrite for `ADD`, `DROP`, `RENAME`), `INSERT ... ON CONFLICT`, row locks, `SERIALIZABLE`, `TABLESAMPLE`, `TRUNCATE`, 2PC, logical replication, values up to 1 GB stored out of line |
 
@@ -175,28 +175,27 @@ A bulk call (`COPY`, `INSERT ... SELECT`, `CREATE TABLE AS`) of at least 64 rows
 - **Physical replication:** All Format Major 2 pages use PostgreSQL generic WAL (`GenericXLog` / `log_newpage_range`), so streaming standbys and PITR work with no `shared_preload_libraries`. The one exception is the visibility map of a `sift_table` (section 6): it is logged by a custom resource manager that is registered only while the library is preloaded, so preload `pg_sift` on every node of a replicated set that preloads it on the primary. A table whose map has set bits refuses `DELETE` and `UPDATE` on a server that does not preload the library.
 - **Logical replication:** Publishing a `sift_table` (`CREATE PUBLICATION ... FOR TABLE events_col`) requires `shared_preload_libraries = 'pg_sift'` on the publisher (and its physical standbys) so PostgreSQL's logical decoder can decode `sift_table` custom WAL records. Subscribers need no preload.
 
-## 8. Secondary Projections (`sift.create_projection`)
+## 8. Derived Projections (`USING sift_proj` / `sift_preagg`)
 
-A projection is a second physical copy of a table, kept inside the same Format Major 2 relation and maintained by the same transaction that changes the base rows. `SiftAgg` picks the cheapest exact source for each query (the base table or a projection) with its cost model, and `EXPLAIN (ANALYZE, SIFT)` prints `Projection: <name>` when one served the query. There are two kinds, and neither adds a setting or an option:
+Derived projections are separate PostgreSQL index relations (`USING sift_proj`, `USING sift_preagg`) bound to a `sift_table` or `sift_col` base index and refreshed incrementally from base part generations and deletion vectors. `SiftAgg` picks the cheapest exact source for each query (the base relation or a derived index) with its cost model, and `EXPLAIN (ANALYZE, SIFT)` prints `Derived Index: <name>` when one served the query.
 
-| Kind | Grammar of `spec` | Serves |
+| Access Method | Syntax | Serves |
 |---|---|---|
-| `SIFT_PROJ_SORT` | `ORDER BY col1 [DESC], col2 [INCLUDE (c3, c4)]` | Filters on a different leading key than `key_order`, read through that projection's own key marks (`INCLUDE` omitted: all columns) |
-| `SIFT_PROJ_AGG` | `GROUP BY k1, date_trunc('month', ts) MEASURES count(*), sum(x), min(y), max(y)` | Rollups answered from pre-aggregated cells in `O(1)` per matching part |
+| `sift_proj` | `CREATE INDEX ... USING sift_proj (c1 [DESC], c2) [INCLUDE (c3, c4)]` | Filters and `ORDER BY ... LIMIT` on a different leading key than `key_order`, read through that projection's own key marks (`include = 'all'` or `INCLUDE` list) |
+| `sift_preagg` | `CREATE INDEX ... USING sift_preagg (k1, date_trunc('month', ts)) [INCLUDE (x, y)] [WITH (measures = '...')]` | Rollups answered from pre-aggregated cells in `O(1)` per matching unit |
 
 ```sql
-SELECT sift.create_projection('events_col', 'p_by_user', 'ORDER BY user_id, event_date');
-SELECT sift.create_projection('events_col', 'p_by_month',
-       'GROUP BY date_trunc(''month'', event_date) MEASURES count(*), sum(amount)');
-SELECT name, kind, state, rows, bytes FROM sift.secondary_projections;
-SELECT sift.drop_projection('events_col', 'p_by_user');
+CREATE INDEX p_by_user ON events_col USING sift_proj (user_id, event_date);
+CREATE INDEX p_by_month ON events_col USING sift_preagg (date_trunc('month', event_date)) INCLUDE (amount);
+SELECT * FROM sift.status('p_by_month');
+DROP INDEX p_by_user;
 ```
 
-- **API:** `sift.create_projection(rel regclass, name text, spec text) RETURNS bool` and `sift.drop_projection(rel regclass, name text) RETURNS bool` need the `MAINTAIN` privilege on the table; the view `sift.secondary_projections` lists `relation, name, kind, state, spec, rows, bytes, synced_version` (`BUILDING`, `READY`, or `STALE`) and needs `SELECT`. Definitions live in `sift.projection_defs`, which `pg_dump` keeps. They are unrelated to the 5.x named projections of a `sift_col` index (the `sift.projections` table and `sift.projection_create`, [REFERENCE.md](REFERENCE.md)), which keep their names.
-- **Exact under change:** a projection is derived part by part from the base parts and linked to the base part generation and deletion-vector generation it reflects. A base part that was rewritten, dropped, or given another deletion vector no longer matches its link, so it is read from the base: staleness is never a flag, and a projection never returns rows the base would not. Base commits, flushes, compaction, and `VACUUM` refresh projections in the same copy-on-write manifest commit, under the same memory and WAL budgets.
-- **Aggregate cells:** `count`, `sum`, and `avg` over integer, date, timestamp, and `numeric` columns are kept as exact 128-bit sums, and settled deletes are subtracted exactly. `min` and `max` are kept only when the part has no dead row. A `float` sum is refused at create because its value depends on row order, and `min`/`max` of text is not kept (collation).
-- **When it is read (mixed serving):** a projection need not cover every base part. A statement reads the projection for each part it matches exactly (an aggregate cell also serves a part whose settled deletes can be subtracted) and reads the base parts, the write slabs, and the partitions with pending deletes from the index or table as before, in the same snapshot; a projection that serves no part, or costs more than the base, is not used. Aggregate cells answer filters on integer, date, timestamp, text, `uuid`, `numeric`, and boolean columns (comparisons, `IN` lists, and `<>`) with a plain `GROUP BY`; a `SIFT_PROJ_SORT` projection answers `ORDER BY ... LIMIT k` and key-range row queries by merging its parts, read lazily in their own order, with the rows of the rest. `sift_col` heap parts are read from a projection only when the visibility map shows every block of the part's address range.
-- **Drop:** dropping a projection releases its extents through the free-space map after the snapshot horizon.
+- **Standard DDL:** Derived indexes use PostgreSQL `CREATE INDEX [CONCURRENTLY]`, `REINDEX`, `ALTER INDEX`, and `DROP INDEX [CONCURRENTLY]`, and appear in `sift.indexes`, `sift.status()`, `sift.space()`, `sift.check()`, and `pg_dump`.
+- **Exact under change:** Each derived index tracks base part and deletion-vector generations in its ledger (`SiftDerivedLedger`). Any base part changed since the last refresh falls back cleanly to scanning the base part or unmerged delta in the same snapshot, never returning stale rows. Base `VACUUM`, `sift.maintain()`, and background workers refresh derived indexes asynchronously or on demand (`refresh = 'async'|'manual'`).
+- **Aggregate cells:** `count`, `sum`, and `avg` over integer, date, timestamp, and `numeric` columns are kept as exact 128-bit sums, and settled deletes are subtracted exactly when `granularity = 'granule'`. A `float` sum is kept only when not lossy or non-finite, and `min`/`max` are kept per partition/granule.
+- **When it is read (mixed serving):** A derived index need not cover every base part. A statement reads the derived index for matching parts/granules (subtracting settled deletes when exact) and reads uncovered base parts, write slabs, and partitions with pending deletes in the same snapshot; if it covers no part or costs more than the base, PostgreSQL/SiftAgg scans the base directly.
+- **Drop:** `DROP INDEX` drops the relation cleanly through PostgreSQL catalog cleanup.
 
 ## 9. Cold Object-Storage Tiering and TTL
 

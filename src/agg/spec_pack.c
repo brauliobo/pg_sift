@@ -133,7 +133,7 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 		memcpy(VARDATA(map), s->part_attno, attno_bytes);
 	}
 	l = lappend(l, map != NULL ? makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false) : NULL);
-	return lappend(lappend(l, desc_list(s->proj)), s->exact_numeric_paths);
+	return lappend(l, s->exact_numeric_paths);
 }
 
 static SiftAggExt *sift_agg_ext_unpack(const List *l);
@@ -249,8 +249,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 	s->marker = sift_agg_marker_unpack(list_nth(l, 16));
 	s->ord_expr = list_nth(l, 17);
 	s->route = sift_agg_scope_route_unpack(list_nth(l, 19));
-	s->proj = list_length(l) > 21 && list_nth(l, 21) != NIL ? strVal(linitial(list_nth(l, 21))) : NULL;
-	s->exact_numeric_paths = list_nth(l, 22);
+	s->exact_numeric_paths = list_nth(l, 21);
 	s->ext = sift_agg_ext_unpack(list_nth(l, 4));
 	sift_agg_bind_params(s, params);
 	return s;

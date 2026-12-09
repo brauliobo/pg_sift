@@ -11,8 +11,7 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
--- sift.ddl_hooks_enable(true) also removes the rows that the event triggers would have removed while they were disabled: the declared paths and options of tables that went, the unused value stores, and
--- the definitions of projections, the tier policies and the TTLs of relations that went (a projection definition with no OID is the row of a restore that waits for its index, and stays)
+-- Enabling the DDL hooks also removes orphaned table paths, options, tier and TTL policies, and unused value stores.
 CREATE OR REPLACE FUNCTION sift.ddl_hooks_enable(enable boolean) RETURNS int LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
 	n int := 0;
@@ -26,7 +25,6 @@ BEGIN
 	IF enable THEN
 		DELETE FROM sift.table_paths p WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = p.relid::oid);
 		DELETE FROM sift.table_option_values v WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = v.rel::oid);
-		DELETE FROM sift.projection_defs d WHERE d.rel::oid <> 0 AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = d.rel::oid);
 		DELETE FROM sift.ttl_policies t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.relid::oid);
 		FOR dropped IN DELETE FROM sift.tier_policies t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.relid::oid) RETURNING t.uri, t.scope_id
 		LOOP
@@ -36,4 +34,4 @@ BEGIN
 	END IF;
 	RETURN n;
 END $$;
-COMMENT ON FUNCTION sift.ddl_hooks_enable(boolean) IS 'Superuser: disables (false) or enables (true) every event trigger of pg_sift in one call and returns how many it changed; enabling also removes what the drops left meanwhile (declared paths, options, projection definitions, tier and TTL policies, unused value stores). For a library that does not match the SQL, which fails every DDL statement a hook fires on.';
+COMMENT ON FUNCTION sift.ddl_hooks_enable(boolean) IS 'Superuser: disables (false) or enables (true) every event trigger of pg_sift in one call and returns how many it changed; enabling also removes what the drops left meanwhile (declared paths, options, tier and TTL policies, unused value stores). For a library that does not match the SQL, which fails every DDL statement a hook fires on.';

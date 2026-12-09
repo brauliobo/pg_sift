@@ -16,9 +16,7 @@
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */
-	TAIL_SCOPE,					/* the summary of a scope */
-	TAIL_PROJ_PART,				/* a projection part */
-	TAIL_PROJ_DIR				/* the pages of the directory of one projection, or of the refs, which a commit of the directory rewrites together */
+	TAIL_SCOPE					/* the summary of a scope */
 } SiftTailKind;
 
 /* What one holder of blocks spans: the least block and one past the greatest, and the blocks a rewrite of it takes (for a directory, the pages of both chains it rewrites) */

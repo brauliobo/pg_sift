@@ -5,7 +5,6 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/granule/int.h"
-#include "core/f2/proj.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -57,13 +56,13 @@ merge_records(Relation index, const SiftPreaggIndexSpec *spec, const SiftDerived
 	const SiftPreaggMergeDicts dictionaries = {.base = (const SiftDictEnc *const *) dicts,.ncols = ncols};
 	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}};
 	SiftPreaggGranularity mode = spec->granularity == SIFT_PREAGG_GRANULE ? SIFT_PREAGG_GRANULE : SIFT_PREAGG_PART;
-	SiftPartIn  in = {.part_id = SIFT_PROJ_PART_ID,.level = Max(out->part.level, 1),
+	SiftPartIn  in = {.part_id = SIFT_DERIVED_PART_ID,.level = Max(out->part.level, 1),
 		.ncols = ncols,.sections = sec,.nsections = 1,.inline_extent_cap = -1};
 	SiftPartBuf dictsec;
 
 	for (int i = 0; i < n; i++)
 	{
-		inputs[i] = (PreaggMergeInput) {.part = sift_part_open_desc(index, &records[i]->part, SIFT_PROJ_PART_ID),
+		inputs[i] = (PreaggMergeInput) {.part = sift_part_open_desc(index, &records[i]->part, SIFT_DERIVED_PART_ID),
 			.codes = palloc0_array(uint32 *, ncols)};
 		parts[i] = (SiftPreaggMergePart) {.rel = index,.part = sift_preagg_part_open(index, inputs[i].part),
 			.remap = remap_code,.remap_arg = &inputs[i]};
@@ -84,7 +83,7 @@ merge_records(Relation index, const SiftPreaggIndexSpec *spec, const SiftDerived
 	}
 	in.part_gen = out->link.derived_gen = sift_manifest_new_gen(index, 1);
 	out->part = sift_part_write(index, &in);
-	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_PROJ_PART_ID);
+	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_DERIVED_PART_ID);
 	return true;
 }
 

@@ -58,7 +58,6 @@ create index h{n}_col on h{n} using sift_col (id, k_hi, k_mid, k_lo, cat, txt, p
 vacuum h{n};
 """
 STORE = "set work_mem='128kB'; drop table if exists s{n}; create table s{n} using sift_table as select * from base_{n};\n"
-PROJ = "select sift.create_projection('h{n}_col', 'p', '%s');"
 
 CASES = [
     Case("create_copy", "drop table if exists t{n}; create table t{n} (like base_{n}) using sift_table; copy base_{n} to '{d}/b{n}.bin' (format binary);",
@@ -69,8 +68,8 @@ CASES = [
          "create table h{n} as select id, k_hi, k_mid, k_lo, cat, txt, label, label_b, label_c, payload || payload || payload || payload as payload, amount, ts from base_{n};\n"
          "set maintenance_work_mem='1MB'; create index h{n}_col on h{n} using sift_col (id, k_hi, k_mid, k_lo, cat, txt, payload, amount, ts) with (key_order = 'id');",
          "select sift._test_f2_tail_relocate('h{n}_col');", "zero", MWM),
-    Case("proj_order", HEAP, PROJ % "ORDER BY k_mid, id INCLUDE (cat, amount)", "zero", MWM),
-    Case("proj_agg", HEAP, PROJ % "GROUP BY k_hi MEASURES count(*), sum(amount)", "zero", MWM),
+    Case("proj_order", HEAP, "create index h{n}_p_order on h{n} using sift_proj (k_mid, id) include (cat, amount);", "zero", MWM),
+    Case("proj_agg", HEAP, "create index h{n}_p_agg on h{n} using sift_preagg (k_hi) include (amount) with (granularity = 'granule');", "zero", MWM),
     Case("check_keys", HEAP, "select count(*) from sift.check('h{n}_col', false);", "zero", MWM),
     Case("check_heapallindexed", HEAP, "set work_mem='64kB'; set maintenance_work_mem='128kB'; select count(*) from sift.check('h{n}_col', true);", "bounded", MWM),
     Case("scan_numeric", STORE, "select count(*), sum(k_lo), sum(amount) from s{n};", "zero", WM),

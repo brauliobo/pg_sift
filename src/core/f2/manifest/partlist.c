@@ -15,6 +15,24 @@ typedef struct PartReadArg
 	SiftColDeltaAnchor *anchor;
 } PartReadArg;
 
+void
+sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
+{
+	const SiftPartListPageData *l = PLIST(page);
+	Size		stride = sift_partlist_stride(l);
+
+	if (SiftPageGetUsed(page) < offsetof(SiftPartListPageData, parts) + l->nparts * stride)
+		SIFT_CORRUPT(rel, "The part list of partition %llu is too short for its descriptors.", (unsigned long long) l->part_id);
+	if (stride == sizeof(SiftPartDesc))
+		memcpy(out, l->parts, l->nparts * stride);
+	else
+		for (int i = 0; i < l->nparts; i++)
+		{
+			out[i] = (SiftPartDesc) {0};
+			memcpy(&out[i], (const char *) l->parts + i * stride, stride);
+		}
+}
+
 static BlockNumber
 partlist_page(Relation rel, BlockNumber blk, Page p, void *arg)
 {

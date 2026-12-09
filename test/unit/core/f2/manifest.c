@@ -90,14 +90,6 @@ sift_index_ident(Relation index)
 }
 
 void
-sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
-{
-	const SiftPartListPageData *l = PLIST(page);
-
-	memcpy(out, l->parts, (Size) l->nparts * sizeof(SiftPartDesc));
-}
-
-void
 sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
 {
 	memset(page, 0, BLCKSZ);

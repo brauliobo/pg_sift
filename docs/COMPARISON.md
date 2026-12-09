@@ -28,7 +28,7 @@ Objective feature comparisons for `pg_sift` 6.0 against PostgreSQL built-ins, in
 | Exact `count(DISTINCT)` | Yes | Yes (`uniqExact` default) | Yes | Approximate only (HLL++) |
 | Scale-out petabyte sharding | No (single PG node) | Yes (`ReplicatedMergeTree`) | Single-node | Yes (sharded cluster) |
 | Vectorized SIMD execution | AVX-512 / AVX2 / NEON | AVX-512 / AVX2 / NEON | Vectorized CPU | Lucene block-max / SIMD |
-| Secondary sort and aggregate `PROJECTION`s | Yes (`sift.create_projection`, automatic choice) | Yes (`PROJECTION`) | No | No |
+| Secondary sort and aggregate `PROJECTION`s | Yes (`USING sift_proj` / `sift_preagg`, automatic choice) | Yes (`PROJECTION`) | No | No |
 | Cold object-storage tier & part-drop TTL | Yes (`file://`, `s3://`, `r2://`; `sift_table`) | Yes (S3 disks, TTL) | Parquet files | ILM / searchable snapshots |
 | `argMax` / `ASOF` / `date_bin` / multi-`FILTER` | Yes (`sift.arg_max`, `LATERAL` ASOF, `date_bin`, 64 `FILTER`s) | Yes (native) | Yes (native) | Limited |
 | License | PostgreSQL License | Apache-2.0 | MIT | AGPL-3.0 / SSPL / Elastic |

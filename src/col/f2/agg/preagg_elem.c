@@ -218,23 +218,25 @@ read_leaf_zones(const SiftF2GranOffer *o, MemoryContext pcx, int phys)
 }
 
 static bool
-month_boundary_aligned(SiftColOp op, int64 c)
+boundary_aligned(SiftColOp op, int64 b, int64 unit_scale, bool monthly)
 {
-	int64		b;
+	int64		day;
 
-	if (op == SIFT_COLOP_LT || op == SIFT_COLOP_GE)
-		b = c;
-	else if (op == SIFT_COLOP_LE || op == SIFT_COLOP_GT)
+	if (b == PG_INT64_MIN || b == PG_INT64_MAX)
+		return false;
+	if (op == SIFT_COLOP_LE || op == SIFT_COLOP_GT)
 	{
-		if (c == PG_INT64_MAX)
+		if (b == PG_INT64_MAX - 1)
 			return false;
-		b = c + 1;
+		b++;
 	}
-	else
+	else if (op != SIFT_COLOP_LT && op != SIFT_COLOP_GE)
 		return false;
-	if (b < SIFT_PAG_MONTH_DAY_MIN || b > SIFT_PAG_MONTH_DAY_MAX)
+	day = sift_pag_floor_div(b, unit_scale);
+	if (unit_scale > 1 && day * unit_scale != b)
 		return false;
-	return (int64) sift_pag_month_first_day(sift_pag_date_month((int32) b)) == b;
+	return !monthly || (day >= SIFT_PAG_MONTH_DAY_MIN && day <= SIFT_PAG_MONTH_DAY_MAX &&
+					   (int64) sift_pag_month_first_day(sift_pag_date_month((int32) day)) == day);
 }
 
 bool
@@ -246,16 +248,18 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return false;
 	if (kind == SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT))
 		return false;
-	if (kind == SIFT_PDIM_NULLFLAG || kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH)
+	if (kind == SIFT_PDIM_NULLFLAG)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
-	if (kind == SIFT_PDIM_MONTH)
+	if (kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH || kind == SIFT_PDIM_MONTH)
 	{
-		if (d->type != SIFT_COLT_DATE || sift_col_def_has_kinds(d))
+		const SiftColType want_type = kind == SIFT_PDIM_MONTH ? SIFT_COLT_DATE : SIFT_COLT_TIMESTAMP;
+
+		if (d->type != want_type || sift_col_def_has_kinds(d))
 			return false;
 		if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 			return true;
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
-			month_boundary_aligned(p->op, p->vals[0].v.i);
+			boundary_aligned(p->op, p->vals[0].v.i, kind == SIFT_PDIM_MONTH ? 1 : SIFT_PAG_DAY_US, kind != SIFT_PDIM_TS_DAY);
 	}
 	if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
 		return false;
@@ -344,7 +348,7 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 		return false;
 	if (null)
 		return p->op == SIFT_COLOP_NOTIN && p->nvals == 0;
-	if (cd->dim_kind[d] == SIFT_PDIM_INT64)
+	if (cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_TS_DAY || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
 		return int_dim_pred(ps, p, grp->keys[d]);
 	if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
 		return sift_agg_preagg_month_pred_verdict(p, (int32) grp->keys[d]) == Z_ALL;
@@ -625,9 +629,9 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 
 			if (!range_bounds_of(dim, r, &lo, &hi) || max_day < lo || min_day > hi)
 				continue;
-			if (lo > min_day && !month_boundary_aligned(SIFT_COLOP_GE, lo))
+			if (lo > min_day && !boundary_aligned(SIFT_COLOP_GE, lo, 1, true))
 				return false;
-			if (hi < max_day && !month_boundary_aligned(SIFT_COLOP_LE, hi))
+			if (hi < max_day && !boundary_aligned(SIFT_COLOP_LE, hi, 1, true))
 				return false;
 		}
 		if (distinct_pay)
@@ -872,7 +876,9 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 	memset(ht, -1, ht_cap * sizeof(int));
 	cells = nk > 0 ? MemoryContextAllocAligned(cx, (Size) dict->n * nk * sizeof(InjKeyCell), SIFT_VEC_ALIGN, 0) : NULL;
 	hashes = nk > 0 ? palloc(dict->n * sizeof(uint64)) : NULL;
-	for (uint32 base = 0; base < dict->n; base += SIFT_VEC_LEN)
+	bool		inj = true;
+
+	for (uint32 base = 0; base < dict->n && inj; base += SIFT_VEC_LEN)
 	{
 		const uint32 cnt = Min(SIFT_VEC_LEN, dict->n - base);
 		const int	slot0 = em->ncols;
@@ -906,13 +912,7 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 			continue;
 		if (nk == 0)
 		{
-			surv_seen += nact;
-			if (surv_seen > 1)
-			{
-				MemoryContextSwitchTo(old);
-				MemoryContextDelete(cx);
-				return false;
-			}
+			inj = (surv_seen += nact) <= 1;
 			continue;
 		}
 		for (int k = 0; k < spec->nderive; k++)
@@ -923,15 +923,10 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 				else
 					sift_un_emit_arith_pairs(em, k, cnt);
 			}
-		for (int i = 0; i < nk; i++)
-			if (em->out[pipe->key_slot[kidx[i]]]->type == SVEC_DATUM)
-			{
-				MemoryContextSwitchTo(old);
-				MemoryContextDelete(cx);
-				return false;
-			}
-		for (uint32 w = 0; w < (cnt + 63) / 64; w++)
-			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		for (int i = 0; i < nk && inj; i++)
+			inj = em->out[pipe->key_slot[kidx[i]]]->type != SVEC_DATUM;
+		for (uint32 w = 0; w < (cnt + 63) / 64 && inj; w++)
+			for (uint64 bits = bs->mask[w]; bits != 0 && inj; bits &= bits - 1)
 			{
 				const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
 				uint64		h = 0;
@@ -981,16 +976,18 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 							eq = inj_cell_eq(em->out[pipe->key_slot[kidx[i]]], &cells[(Size) ht[at] * nk + i], &cur[i]);
 						if (eq)
 						{
-							MemoryContextSwitchTo(old);
-							MemoryContextDelete(cx);
-							return false;
+							inj = false;
+							break;
 						}
 					}
-				hashes[ncells] = h;
-				ht[at] = (int) ncells++;
+				if (inj)
+				{
+					hashes[ncells] = h;
+					ht[at] = (int) ncells++;
+				}
 			}
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
-	return true;
+	return inj;
 }

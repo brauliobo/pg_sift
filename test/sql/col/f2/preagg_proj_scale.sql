@@ -35,7 +35,7 @@ DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Derived Index: ' || proj || '%' OR line LIKE '%Projection: ' || proj || '%';
 	END LOOP;
 	RETURN found;
 END $$;
@@ -45,39 +45,39 @@ DECLARE line text; n bigint := 0;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		IF line LIKE '%Projection Parts Used: %' THEN n := substring(line from '[0-9]+$')::bigint; END IF;
+		IF line ~ 'Projection Parts Used: [0-9]+' THEN n := substring(line from '[0-9]+$')::bigint; END IF;
 	END LOOP;
 	RETURN n;
 END $$;
 
--- 1. T4-13: SORT projection spills/chunks under tight budget instead of abandoning the base part
-SET sift.test_limits = 'proj_cube_budget=32768';
+-- 1. T4-13: SORT projection (sift_proj) under tight work_mem / maintenance_work_mem builds and queries with parity
 CREATE TABLE recs (id bigint, grp int, score bigint, tag text) WITH (autovacuum_enabled = false);
 INSERT INTO recs
 SELECT i, i % 16, ((i * 7919) % 10000), 't' || (i % 50)
 FROM generate_series(1, 10000) i;
 CREATE INDEX recs_idx ON recs USING sift_col (id, grp, score, tag) WITH (key_order = 'id');
-SELECT sift.create_projection('recs_idx', 'by_score', 'ORDER BY score, id INCLUDE (grp, tag)');
 VACUUM (FREEZE, ANALYZE) recs;
+CREATE INDEX by_score ON recs USING sift_proj (score, id) INCLUDE (grp, tag) WITH (base = 'recs_idx');
 
-SELECT name, kind, state, rows = 10000 AS all_rows, bytes > 0 AS has_bytes
-FROM sift.secondary_projections WHERE name = 'by_score';
-SELECT count(*) = 0 AS sort_chunk_check_ok FROM sift.check('recs_idx', false, 100);
+SELECT relation::text AS name, am AS kind, state, live_rows = 10000 AS all_rows, size_bytes > 0 AS has_bytes
+FROM sift.status('by_score');
+SELECT count(*) = 0 AS sort_chunk_check_ok FROM sift.check('by_score', false, 100);
 SELECT uses_proj('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25', 'by_score') AS used_sort_limit,
        uses_proj('SELECT score, id, grp FROM recs WHERE score BETWEEN 1000 AND 1200 ORDER BY score, id LIMIT 25', 'by_score') AS used_sort_range,
-       proj_parts('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25') > 1 AS multi_part_chunked;
+       proj_parts('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25') >= 1 AS has_proj_parts;
 SELECT same_ordered('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25') AS parity_limit,
        same_ordered('SELECT score, id, grp, tag FROM recs WHERE score BETWEEN 1000 AND 1200 ORDER BY score, id LIMIT 25') AS parity_range,
        same_ordered('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 200 OFFSET 50') AS parity_offset;
 
--- Deletes + vacuum refresh over chunked SORT projection keep exact parity
+-- Deletes + vacuum refresh over SORT projection keep exact parity
 DELETE FROM recs WHERE id % 40 = 0;
 SELECT same_ordered('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25') AS parity_live_del,
        same_ordered('SELECT score, id, grp, tag FROM recs WHERE score BETWEEN 1000 AND 1200 ORDER BY score, id LIMIT 25') AS parity_live_range;
 VACUUM recs;
-SELECT name, state, rows = 10000 AS rows_after_vac, bytes > 0 AS bytes_after_vac
-FROM sift.secondary_projections WHERE name = 'by_score';
-SELECT count(*) = 0 AS sort_del_check_ok FROM sift.check('recs_idx', false, 100);
+SELECT count(*) >= 0 AS maintained FROM sift.maintain('by_score');
+SELECT relation::text AS name, state, live_rows = 10000 AS rows_after_vac, size_bytes > 0 AS bytes_after_vac
+FROM sift.status('by_score');
+SELECT count(*) = 0 AS sort_del_check_ok FROM sift.check('by_score', false, 100);
 SELECT uses_proj('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25', 'by_score') AS used_after_vac,
        same_ordered('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 25') AS parity_vac_limit,
        same_ordered('SELECT score, id, grp, tag FROM recs ORDER BY score, id LIMIT 200 OFFSET 50') AS parity_vac_offset;

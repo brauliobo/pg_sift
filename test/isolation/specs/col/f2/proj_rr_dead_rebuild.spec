@@ -11,9 +11,8 @@ setup
 		END IF;
 	END $$;
 	CREATE TABLE iso_rd (id int, k int, v int) USING sift_table WITH (autovacuum_enabled = off);
+	SELECT sift.table_set_option('iso_rd', 'preagg', 'off');
 	INSERT INTO iso_rd SELECT i, i % 4, i % 10 FROM generate_series(1, 6000) i;
-	SELECT sift.create_projection('iso_rd', 'rd_agg', 'GROUP BY k MEASURES count(*), sum(v)');
-	SELECT sift.create_projection('iso_rd', 'rd_sort', 'ORDER BY v, id');
 }
 
 setup
@@ -23,12 +22,18 @@ setup
 
 setup
 {
+	CREATE INDEX rd_agg ON iso_rd USING sift_preagg (k) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule');
+	CREATE INDEX rd_sort ON iso_rd USING sift_proj (v, id);
+}
+
+setup
+{
 	CREATE FUNCTION iso_rd_node(q text) RETURNS text LANGUAGE plpgsql AS $$
 	DECLARE l text; r text := 'table';
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 			IF l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
-			IF l ~ 'Projection: ' THEN r := r || ', ' || trim(l); END IF;
+			IF l ~ 'Projection: |Derived Index: ' THEN r := r || ', ' || trim(l); END IF;
 		END LOOP;
 		RETURN r;
 	END $$;
@@ -53,5 +58,6 @@ step s2d	{ DELETE FROM iso_rd WHERE id % 10 = 3; }
 
 session s3
 step s3v	{ VACUUM (FREEZE) iso_rd; }
+step s3m	{ SELECT count(*) >= 0 FROM sift.maintain('rd_agg'); SELECT count(*) >= 0 FROM sift.maintain('rd_sort'); }
 
-permutation s1b s2d s3v s3v s1sort s1agg s1ref s1c
+permutation s1b s2d s3v s3v s3m s1sort s1agg s1ref s1c

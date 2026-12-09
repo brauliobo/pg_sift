@@ -44,35 +44,48 @@ DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Projection: ' || proj || '%' OR line LIKE '%Derived Index: ' || proj || '%';
 	END LOOP;
 	RETURN found;
 END $$;
 CREATE TABLE t (id bigint, g int, v bigint, pad text);
-CREATE INDEX t_idx ON t USING sift_col (id, g, v, pad) WITH (key_order = 'id');
+CREATE INDEX t_idx ON t USING sift_col (id, g, v, pad) WITH (key_order = 'id', preagg = 'off');
 INSERT INTO t SELECT i, i % 20, i % 1000, repeat(md5(i::text), 4) FROM generate_series(1, 200000) i;
 VACUUM t;
-SELECT sift.create_projection('t_idx', 't_agg', 'GROUP BY g MEASURES count(*), sum(v)');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('t_idx', 't_sort', 'ORDER BY g, v, id');
- create_projection 
--------------------
- t
-(1 row)
-
-VACUUM t;
+CREATE INDEX t_agg ON t USING sift_preagg (g) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule', base = 't_idx');
+CREATE INDEX t_sort ON t USING sift_proj (g, v, id) WITH (base = 't_idx');
 -- Rows written after the projections, behind everything else in the file
 INSERT INTO t SELECT 1000000 + i, i % 20, i % 1000, repeat('z', 40) FROM generate_series(1, 20000) i;
 VACUUM t;
+SELECT count(*) >= 0 AS maintained_agg_1 FROM sift.maintain('t_agg');
+ maintained_agg_1 
+------------------
+ t
+(1 row)
+
+SELECT count(*) >= 0 AS maintained_sort_1 FROM sift.maintain('t_sort');
+ maintained_sort_1 
+-------------------
+ t
+(1 row)
+
 CREATE TABLE t_size AS SELECT pg_relation_size('t_idx') AS before_bytes;
 -- The bulk of the file is deleted: the free space is under the projection parts and the directory that were written last
 DELETE FROM t WHERE id <= 150000;
 VACUUM t;
 VACUUM t;
+SELECT count(*) >= 0 AS maintained_agg_2 FROM sift.maintain('t_agg');
+ maintained_agg_2 
+------------------
+ t
+(1 row)
+
+SELECT count(*) >= 0 AS maintained_sort_2 FROM sift.maintain('t_sort');
+ maintained_sort_2 
+-------------------
+ t
+(1 row)
+
 SELECT p_check('the file was cut', pg_relation_size('t_idx') < (SELECT before_bytes FROM t_size) * 0.6);
  p_check 
 ---------
@@ -109,13 +122,14 @@ SELECT count(*) FROM sift.check('t_idx', false, 100);
      0
 (1 row)
 
--- Dropping a projection gives its pages back
-SELECT sift.drop_projection('t_idx', 't_sort');
- drop_projection 
------------------
- t
+SELECT count(*) FROM sift.check('t_agg', false, 100);
+ count 
+-------
+     0
 (1 row)
 
+-- Dropping a derived index gives its relation back
+DROP INDEX t_sort;
 VACUUM t;
 SELECT p_check('still answers', p_same('SELECT g, count(*), sum(v) FROM t GROUP BY g') = 'same');
  p_check 

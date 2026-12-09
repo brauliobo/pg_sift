@@ -113,9 +113,6 @@ src/col/f2/kll/sql.c	f2_index_with_column	guarded	sift_col_is_index_oid(indexoid
 src/col/f2/kll/sql.c	resolve_target	guarded	the relation argument goes through sift_rel_must_exist, and the attribute number is stored in heap_att and tested against InvalidAttrNumber on the next line
 src/col/f2/kll/sql.c	exact_answer	fixed	sift_rel_must_exist(t->heap) before the names are read: a table dropped after resolve_target is the error 42P01 of the user
 src/col/f2/kll/sql.c	index_sketch	guarded	the OID is t->index, which f2_index_with_column checked with sift_col_is_index_oid and whose table resolve_target looked up in the same call
-src/col/f2/proj/sql.c	defs_rows	unreachable	defs_relid() is tested with OidIsValid before the open; sift.projection_defs is a member of the extension, which cannot be dropped without it
-src/col/f2/proj/sql.c	def_insert	unreachable	sift.projection_defs is a member of the extension, created by the same script as sift.create_projection that calls this: PostgreSQL refuses to drop a member of an extension
-src/col/f2/proj/sql.c	def_delete	unreachable	sift.projection_defs is a member of the extension, created by the same script as sift.drop_projection that calls this: PostgreSQL refuses to drop a member of an extension
 src/col/f2/scope/refresh.c	sift_f2_scope_refresh	guarded	the fact table is the heap of the index the caller holds open and locked: DROP TABLE waits for that lock
 src/col/f2/tier/sql.c	check_ttl_column	fixed	the attribute number is tested against InvalidAttrNumber before it is used; the relation argument goes through sift_rel_must_exist in open_f2_rel (surface_null_args)
 src/col/f2/l0/href_fetch.c	cursor_open	guarded	the table is the heap of the index the caller holds open: DROP TABLE and DROP INDEX wait for the lock of the index, and the index cannot be dropped before its table is locked
@@ -149,7 +146,6 @@ src/agg/unique_key.c	unique_index_on	guarded	relid is the relid of an RTE_RELATI
 src/col/f2/track.c	mute_channel	guarded	the index is the one the firing track trigger belongs to (OidIsValid tested): the trigger is dropped with its index and the statement that fired it holds the table; index_open raises for a missing relation
 src/core/inspect.c	sift_may_inspect_rel	guarded	get_rel_relkind gives the NUL kind for a relation that is gone: it is neither kind of index, and sift_may_inspect tests the relation (OidIsValid, and the missing flag of pg_class_aclcheck_ext)
 src/table/f1/rel.c	sift_f1_rel_open	guarded	the OID is the one of a relation the scan or its plan holds (the index of the plan, the host of an open source), not a SQL argument; table_open and index_open raise for a missing relation
-src/col/f2/proj/sql.c	open_listed	guarded	get_rel_relkind gives the NUL kind for a relation that is gone: the function returns before any other call, and the open that follows is try_relation_open, which gives NULL, tested
 src/core/inspect.c	sift_require_acl	guarded	get_rel_relkind gives the NUL kind for a relation that is gone: the function raises the error of a missing relation (sift_rel_missing) before it reads the kind any further
 src/col/f1/track/track.c	copied_from	guarded	the NULL of try_relation_open is tested in the condition that returns false
 src/col/f1/track/track.c	sift_col_swap_origin	guarded	the OID of get_relname_relid goes to copied_from, which tests OidIsValid and the NULL of try_relation_open
@@ -198,3 +194,4 @@ src/col/f2/derived/bind.c	sift_derived_base_oid	guarded	pg_depend is a fixed sys
 src/col/f2/derived/bind.c	sift_derived_bind	guarded	sift_derived_bound accepts a missing relation and produces an empty binding
 src/col/f2/derived/refresh.c	sift_derived_maintain	guarded	IndexGetRelation with missing_ok false raises for an invalid index before the owning table is opened
 src/table/utility.c	alter_derived	guarded	the DDL end trigger opens the table and index while the ALTER holds their locks
+src/table/f2/ddl.c	hot_blocking_attrs	guarded	the index OID comes from RelationGetIndexList of the open table and is opened under AccessShareLock as in PostgreSQL RelationGetIndexAttrBitmap

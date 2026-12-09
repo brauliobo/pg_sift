@@ -57,12 +57,11 @@ check "a new 6.0 database has none either" test "$(q fresh "$stubs")" == 0
 check "the trigger function of track_changes is still there" test "$(q old "SELECT count(*) FROM pg_proc WHERE pronamespace = 'sift'::regnamespace AND proname = 'col_track_old_rows'")" == 1
 
 # ddl_hooks_enable(true) removes the rows of the policy tables that name a relation that is gone, as it does those of the paths and the options
-orphans="SELECT (SELECT count(*) FROM sift.projection_defs) + (SELECT count(*) FROM sift.tier_policies) + (SELECT count(*) FROM sift.ttl_policies)"
+orphans="SELECT (SELECT count(*) FROM sift.tier_policies) + (SELECT count(*) FROM sift.ttl_policies)"
 q fresh "SELECT sift.ddl_hooks_enable(false)" \
-	"INSERT INTO sift.projection_defs (rel, name, spec) VALUES (4294000001::oid::sift.tblref, 'p', 'x')" \
 	"INSERT INTO sift.tier_policies (relid, uri, move_after, scope_id, db_oid) SELECT 4294000002::oid::regclass, 'file:///nowhere', '1 day', 4294000002, oid FROM pg_database WHERE datname = current_database()" \
 	"INSERT INTO sift.ttl_policies (relid, col, retention) VALUES (4294000003::oid::sift.tblref, 'c', '1 day')" >/dev/null || bail "the orphans cannot be made"
-check "the policy tables hold the three rows of relations that are gone" test "$(q fresh "$orphans")" == 3
+check "the policy tables hold the two rows of relations that are gone" test "$(q fresh "$orphans")" == 2
 q fresh "SELECT sift.ddl_hooks_enable(true)" >/dev/null
 check "ddl_hooks_enable(true) removes them" test "$(q fresh "$orphans")" == 0
 

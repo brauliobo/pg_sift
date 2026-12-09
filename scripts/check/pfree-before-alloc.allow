@@ -153,7 +153,6 @@ src/col/f2/l0/stage_flush.c	reroute	st->routing.entries
 src/col/f2/l0/stage_part.c	part_htab_rebuild	st->part_htab
 src/col/f2/pin_win.c	slab_for	sl->slab
 src/col/f2/pin_win.c	slab_for	sl->slab_cap
-src/col/f2/proj/build.c	built_add	b->cap
 src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_replacements	set->cap
 src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_unnamed	set->unnamed_cap
 src/col/f2/scope/slot.c	granule_excl_mode	x->rows
@@ -178,7 +177,6 @@ src/core/f1/tomb/tomb.c	sift_tomb_find	w->run
 src/core/f2/fsm/chain.c	add_page	d->maxpages
 src/core/f2/fsm/fsm.c	sift_fsm_extvec_add	e->max
 src/core/f2/manifest/manifest.c	sift_mf_blk_add	b->max
-src/core/f2/manifest/projdir.c	release_add	ch->proj_release_cap
 src/core/jsonbuild.c	jb_fill	c->slot
 src/core/jsonbuild.c	jb_fill	c->types
 src/table/f1/bulk.c	bulk_end_segment	b->segcap

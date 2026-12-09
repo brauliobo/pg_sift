@@ -221,8 +221,8 @@
 	  "parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts", \
 	  "ERROR 54000 naming work_mem and hash_mem_multiplier", "work_mem, hash_mem_multiplier", 1) \
 	X(proj_cols, "SIFT_PROJ_MAX_COLS", "col/f2/proj/proj.h", SIFT_PROJ_MAX_COLS, "columns", \
-	  "key columns, INCLUDE columns and measures of one projection (each list)", \
-	  "sift.create_projection refuses the spec (too many columns)", "-", 1) \
+	  "key and INCLUDE columns of one sift_proj projection", \
+	  "CREATE INDEX ... USING sift_proj refuses the definition (too many columns)", "-", 1) \
 	X(kll_cols, "SIFT_F2_KLL_MAX_COLS", "col/f2/kll/kll.h", SIFT_F2_KLL_MAX_COLS, "columns", \
 	  "columns a part keeps a quantile sketch of; the sketches option names at most twice this many columns", \
 	  "ERROR 54000 naming the option", "-", 1) \
@@ -369,8 +369,6 @@
 	  "granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2", "granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned", "-", 1) \
 	X(skip_off_max, "SIFT_SKIP_MAX_OFF", "col/skip/skip.h", SIFT_SKIP_MAX_OFF, "bytes", \
 	  "offset ceiling of SEC_SKIP_INDEX in a part", "excess streams are dropped when building or joining skipping indexes", "-", 1) \
-	X(proj_cube_budget, "-", "col/f2/proj/build.c", MaxAllocSize, "bytes", \
-	  "maintenance memory budget per projection build cube before flushing", "AGG projection parts are flushed and split across parts", "maintenance_work_mem", 1) \
 	X(col_delta_max_pages, "SIFT_COL_DELTA_MAX_PAGES", "table/f2/col_delta/col_delta.h", 60000, "pages", \
 	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
 	X(scope_member_array_max, "-", "agg/scope/scan.c", MaxAllocSize - 24, "bytes", \
@@ -402,14 +400,6 @@
 	  "columns of the key_order option of a sift_col index or projection", "CREATE INDEX, ALTER INDEX or projection rejected", "key_order option", 1) \
 	X(kll_k_max, "SIFT_KLL_K_MAX", "col/kll.h", SIFT_KLL_K_MAX, "parameter k", \
 	  "largest k parameter of a KLL quantile sketch in sketches option", "CREATE INDEX or ALTER INDEX rejected", "sketches option", 1) \
-	X(proj_id_max, "SIFT_PROJ_ID_MAX", "core/f2/proj.h", SIFT_PROJ_ID_MAX, "projections", \
-	  "projection slots in one table or index directory", "ERROR 54000 when creating a projection", "-", 1) \
-	X(proj_spec_bytes, "SIFT_PROJ_SPEC_MAX", "col/f2/proj/proj.h", SIFT_PROJ_SPEC_MAX, "bytes", \
-	  "length of a projection specification", "projection creation rejected", "-", 1) \
-	X(proj_where_preds, "SIFT_PROJ_WHERE_MAX", "col/f2/proj/proj.h", SIFT_PROJ_WHERE_MAX, "predicates", \
-	  "WHERE predicates of one projection", "projection creation rejected", "-", 1) \
-	X(proj_filter_preds, "SIFT_PROJ_FILTER_MAX", "col/f2/proj/proj.h", SIFT_PROJ_FILTER_MAX, "predicates", \
-	  "FILTER predicates of one measure in a projection", "projection creation rejected", "-", 1) \
 	X(compact_adopt_max, "SIFT_COMPACT_ADOPT_MAX", "col/f2/compact/adopt.h", SIFT_COMPACT_ADOPT_MAX, "deletes", \
 	  "concurrent deletes adopted into a Format Major 2 compaction output", "compaction retries with current inputs", "-", 1) \
 	X(compact_fanout, "SIFT_COMPACT_FANOUT", "col/f2/compact/compact.h", SIFT_COMPACT_FANOUT, "parts", \

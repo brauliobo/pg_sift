@@ -22,12 +22,16 @@ setup
 	CREATE INDEX iso_pj_idx ON iso_pj USING sift_col (id, k, v) WITH (key_order = 'id');
 	INSERT INTO iso_pj SELECT i, i % 97, i % 50 FROM generate_series(1, 2000) i;
 	INSERT INTO iso_pj VALUES (90001, 1000, 7), (90002, 1001, 7);
-	SELECT sift.create_projection('iso_pj_idx', 'by_k', 'ORDER BY k, id');
 }
 
 setup
 {
 	VACUUM (FREEZE, ANALYZE) iso_sf, iso_sp, iso_pj;
+}
+
+setup
+{
+	CREATE INDEX by_k ON iso_pj USING sift_proj (k, id) WITH (base = 'iso_pj_idx');
 }
 
 setup

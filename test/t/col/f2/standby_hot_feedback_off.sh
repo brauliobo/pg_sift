@@ -23,7 +23,7 @@ sql "$p" "CREATE EXTENSION pg_sift" "$F2" \
 	"CREATE TABLE f (id int PRIMARY KEY, dim_a_id int, n int, v int)" \
 	"INSERT INTO f SELECT i, i % 100, i % 13, i % 50 FROM generate_series(1, 20000) i" \
 	"CREATE INDEX f_col ON f USING sift_col (id, dim_a_id, n, v) WITH (scope = 'group_id: dim_a_id -> pr(dim_a_id, group_id)', key_order = 'id')" \
-	"SELECT sift.create_projection('f_col', 'by_v', 'ORDER BY v, id')" \
+	"CREATE INDEX f_by_v ON f USING sift_proj (v, id) WITH (base = 'f_col')" \
 	"CREATE TABLE t (id int PRIMARY KEY, n int, v int) USING sift_table WITH (autovacuum_enabled = false)" \
 	"INSERT INTO t SELECT i, i % 13, i % 50 FROM generate_series(1, 20000) i" \
 	"SELECT busy FROM sift.table_maintain('t')" "VACUUM (FREEZE, ANALYZE) f, pr, t" >/dev/null || bail "setup failed"

@@ -14,6 +14,9 @@ $$ SELECT string_agg(md5((i * 1000 + g)::text), '') FROM generate_series(1, 512)
 CREATE TABLE r4_t (id int PRIMARY KEY, v int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO r4_t SELECT g, g % 50, md5(g::text) FROM generate_series(1, 2000) g;
 CREATE INDEX r4_idx ON r4_t USING sift_col (id, v);
+VACUUM r4_t;
+CREATE INDEX r4_proj ON r4_t USING sift_proj (v) INCLUDE (id);
+DELETE FROM r4_t WHERE id BETWEEN 1501 AND 1800;
 
 -- 1. Release guard rejects out-of-range blocks (metapage / allocator root) and duplicate releases (queued or free) under on_corruption = error
 SET sift.on_corruption = error;
@@ -32,7 +35,7 @@ SELECT count(*) = 0 AS clean_after_guard_checks FROM sift.check('r4_idx', true);
 SELECT used_blocks AS base_used FROM sift.space('r4_idx') \gset
 SET sift.test_dsm_fail = 'manifest_reserve';
 SELECT pg_temp.state_of($$INSERT INTO r4_t SELECT g, g, md5(g::text) FROM generate_series(2001, 2200) g$$) <> 'ok' AS insert_aborted_reserve;
-SELECT pg_temp.state_of($$SELECT sift.create_projection('r4_idx', 'by_v', 'group by v measures count(*)')$$) <> 'ok' AS proj_aborted_reserve;
+SELECT pg_temp.state_of($$VACUUM r4_t$$) <> 'ok' AS vac_aborted_reserve;
 SET sift.test_dsm_fail = 'manifest_held';
 SELECT pg_temp.state_of($$DELETE FROM r4_t WHERE id <= 200$$) <> 'ok' AS delete_aborted_held;
 RESET sift.test_dsm_fail;

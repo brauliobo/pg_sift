@@ -22,7 +22,7 @@ INSERT INTO r6_fact SELECT g, 1 + g % 200, 1 + g % 200, g % 10, g FROM generate_
 VACUUM (FREEZE) r6_dim, r6_scope, r6_fact;
 CREATE INDEX r6_fact_idx ON r6_fact USING sift_col (id, k, entity_id, grp, val)
   WITH (key_order = 'id', connect = 'k -> r6_dim(k)', scope = 'group_id: entity_id -> r6_scope(entity_id, group_id) max_multiplicity(4)');
-SELECT sift.create_projection('r6_fact_idx', 'by_grp', 'group by grp measures count(*), sum(val)') IS NOT NULL AS proj_created;
+CREATE INDEX r6_fact_proj ON r6_fact USING sift_proj (grp) INCLUDE (id, val);
 DELETE FROM r6_fact WHERE id % 5 = 0;
 INSERT INTO r6_fact SELECT 10000 + g, 1 + g % 200, 1 + g % 200, g % 10, g FROM generate_series(1, 40) g;
 UPDATE r6_dim SET tag = tag + 1 WHERE k % 10 = 0;
@@ -30,14 +30,18 @@ UPDATE r6_scope SET group_id = group_id + 1 WHERE entity_id % 10 = 0;
 
 SELECT count(*) = 0 AS idx_check_clean FROM sift.check('r6_fact_idx', true);
 SELECT sift._test_f2_sweep('r6_fact_idx') = 0 AS idx_sweep_keeps_all;
-SELECT count(DISTINCT what) >= 6 AS idx_has_rich_extents,
+SELECT count(DISTINCT what) >= 4 AS idx_has_rich_extents,
        bool_or(what = 'delvec') AS idx_has_delvec,
        bool_or(what = 'slab') AS idx_has_slab,
        bool_or(what = 'scope_dir') AS idx_has_scope_dir,
-       bool_or(what = 'scope') AS idx_has_scope,
-       bool_or(what = 'proj_dir') AS idx_has_proj_dir,
-       bool_or(what = 'proj_part') AS idx_has_proj
+       bool_or(what = 'scope') AS idx_has_scope
 FROM sift.col_extents('r6_fact_idx');
+
+SELECT count(*) = 0 AS proj_check_clean FROM sift.check('r6_fact_proj', true);
+SELECT sift._test_f2_sweep('r6_fact_proj') = 0 AS proj_sweep_keeps_all;
+SELECT bool_or(what = 'proj_dir') AS proj_has_dir,
+       bool_or(what = 'proj_part') AS proj_has_part
+FROM sift.col_extents('r6_fact_proj');
 
 SELECT count(*) = 0 AS dim_check_clean FROM sift.check('r6_dim_idx', true);
 SELECT sift._test_f2_sweep('r6_dim_idx') = 0 AS dim_sweep_keeps_all;

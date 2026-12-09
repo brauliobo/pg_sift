@@ -12,9 +12,7 @@
 	X(f2_col_delta_post_append_pre_commit) \
 	X(f2_col_delta_fold_pre_p2) \
 	X(f2_col_delta_fold_post_p2) \
-	X(f2_proj_build_pre_commit) \
 	X(f2_proj_refresh_post_p1_pre_p2) \
-	X(f2_proj_drop_post_p2) \
 	X(f2_tier_upload_post_remote_pre_commit) \
 	X(f2_tier_evict_post_p2) \
 	X(f2_ttl_drop_pre_p2) \

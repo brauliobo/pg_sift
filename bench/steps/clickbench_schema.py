@@ -57,14 +57,14 @@ def duckdb_ddl():
     return 'CREATE TABLE hits (\n%s\n);' % columns_ddl('duckdb')
 
 
-def sift_projection_spec(p):
+def sift_projection_sql(p, table='hits', base=None):
+    base_opt = (", base = '%s'" % base) if base else ''
     if p['kind'] == 'agg':
-        return 'GROUP BY %s MEASURES %s' % (', '.join(p['keys']), ', '.join(p['measures']))
-    return 'ORDER BY %s INCLUDE (%s)' % (', '.join(p['order']), ', '.join(p['include']))
-
-
-def sift_projection_sql(p, relation):
-    return "SELECT sift.create_projection('%s', '%s', '%s');" % (relation, p['name'], sift_projection_spec(p))
+        opts = "measures = '%s'%s" % (', '.join(p['measures']), base_opt)
+        return "CREATE INDEX %s ON %s USING sift_preagg (%s) WITH (%s);" % (p['name'], table, ', '.join(p['keys']), opts)
+    with_clause = (" WITH (base = '%s')" % base) if base else ''
+    return "CREATE INDEX %s ON %s USING sift_proj (%s) INCLUDE (%s)%s;" % (
+        p['name'], table, ', '.join(p['order']), ', '.join(p['include']), with_clause)
 
 
 def ch_projection_sql(p, table='hits_proj'):
@@ -142,9 +142,9 @@ def sift_table_sql():
         pg_ddl().replace(');', ') USING sift_table;'), KEY_ORDER, SKIP_INDEX, projections_section('hits'))
 
 
-def projections_section(relation):
-    return ('--@ projections\n-- run only when the build has the projection functions (SIFT_PT_PROJDIR); arm ch_proj then gets the same list\n%s\n' %
-            '\n'.join(sift_projection_sql(p, relation) for p in PROJECTIONS))
+def projections_section(table='hits', base=None):
+    return ('--@ projections\n-- run only when the build has the derived projection AMs (sift_proj / sift_preagg); arm ch_proj then gets the same list\n%s\n' %
+            '\n'.join(sift_projection_sql(p, table, base) for p in PROJECTIONS))
 
 
 def parquet_fixture_sql(csv, out):
@@ -169,7 +169,7 @@ def sift_col_sql():
     return ('-- pg_sift `sift_col`: a heap table with one column index over the columns the queries use (an index has at most 32 columns), ordered by the ClickBench sort key; the projections belong to the index.\n'
             '--@ table\nCREATE EXTENSION IF NOT EXISTS pg_sift;\n%s\n'
             '--@ after\nCREATE INDEX hits_col ON hits USING sift_col (%s)\n  WITH (key_order = \'%s\');\nVACUUM (FREEZE, ANALYZE) hits;\n%s') % (
-        pg_ddl(), cols, KEY_ORDER, projections_section('hits_col'))
+        pg_ddl(), cols, KEY_ORDER, projections_section('hits', 'hits_col'))
 
 
 def pg_sql():

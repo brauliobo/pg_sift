@@ -48,7 +48,7 @@ pg_ctl -D "$(dir "$p")/data" reload >/dev/null || bail "primary reload failed"
 # 3. Custom-RMGR pend_del (DELETE + UPDATE)
 # 4. Vblock recycle on items (DELETE + VACUUM + re-INSERT)
 # 5. Format 1.10 64-bit BM25 promoted segment + unpromoted inline-position wbuf rows
-# 6. Inline SIFT_PROJ_AGG (INSERT, UPDATE, DELETE, rolled-back INSERT)
+# 6. Derived preaggregate index (sift_preagg) on sift_table (INSERT, UPDATE, DELETE, rolled-back INSERT)
 sql "$p" \
 	"SELECT sift._test_f2_upgrade_format('facts_col', 1, 0)" \
 	"SELECT sift._test_f2_upgrade_format('items', 1, 0)" \
@@ -66,8 +66,9 @@ sql "$p" \
 	"SELECT sift.promote('docs_bm25')" \
 	"INSERT INTO docs SELECT i, 'columnar search wbuf phrase' || (i % 10) FROM generate_series(361, 390) i" \
 	"CREATE TABLE event_facts (id int, entity_id int, event_date timestamp, metric bigint) USING sift_table WITH (autovacuum_enabled = false)" \
-	"SELECT sift.create_projection('event_facts', 'daily_metrics', 'GROUP BY date_trunc(''day'', event_date), entity_id MEASURES count(*), sum(metric)')" \
+	"CREATE INDEX daily_metrics ON event_facts USING sift_preagg (entity_id, date_trunc('day', event_date)) WITH (granularity = 'part', measures = 'count(*), sum(metric)')" \
 	"INSERT INTO event_facts SELECT g, g % 10, timestamp '2026-01-01 00:00:00' + ((g % 20) * interval '1 day') + ((g % 12) * interval '1 hour'), g % 100 FROM generate_series(1, 3000) g" \
+	"VACUUM event_facts" \
 	"UPDATE event_facts SET metric = metric + 10 WHERE id % 20 = 0" \
 	"DELETE FROM event_facts WHERE id % 25 = 0" \
 	"BEGIN; INSERT INTO event_facts SELECT 9000 + g, g % 10, timestamp '2026-01-05 12:00:00', 500 FROM generate_series(1, 100) g; ROLLBACK;" \
@@ -101,7 +102,7 @@ check "standby catches up after all Format 2.1 WAL operations including SEC_DYN_
 check "standby sees facts_col at 2.1 with mixed 2.0 + 2.1 parts" test "$(sql "$s" "SELECT (SELECT major || '.' || minor FROM sift.index_format('facts_col')) = '2.1' AND (SELECT count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0 FROM sift._test_f2_part_versions('facts_col'))")" == "t"
 check "standby sees items at 2.1" test "$(sql "$s" "SELECT major || '.' || minor FROM sift.index_format('items')")" == "2.1"
 check "standby sees docs_bm25 with mixed 1.9 + 1.10 segments" test "$(sql "$s" "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format = 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
-check "standby sees inline SIFT_PROJ_AGG daily_metrics populated" test "$(sql "$s" "SELECT rows > 0 FROM sift.secondary_projections WHERE name = 'daily_metrics'")" == "t"
+check "standby sees derived sift_preagg daily_metrics populated" test "$(sql "$s" "SELECT state = 'ready' AND live_rows > 0 FROM sift.status('daily_metrics')")" == "t"
 check "standby sees facts_dyn SEC_DYN_JSONB parts with recon + zone/skip pruning" test "$(sql "$s" "SELECT n_dyn_parts >= 1 AND recon_ok AND zone_pruned > 0 AND skip_i64_pruned > 0 AND blob_values >= 8 FROM _part_dyn_inspect('facts_dyn', 'score', 900000, 999999, 999999, 'missing_tag')")" == "t"
 
 QS=(

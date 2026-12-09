@@ -24,8 +24,11 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
+#include "col/f2/scope/int.h"
 #include "core/cachebudget.h"
+#include "core/catalog.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/limits.h"
 #include "core/page_io.h"
@@ -588,34 +591,50 @@ sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, Comman
 
 /* ---- the plan of an UPDATE ---- */
 
-/* What a scope or a connect keeps of the rows: the member key, the time column and the columns named by cols(..) (all of them when none are), and every column of a connect (its key is not told from the others here) */
-static Bitmapset *
-protect_declared(Bitmapset *s, const SiftF2Store *store)
+static bool
+has_scope_index(Relation rel)
 {
+	List       *indexes = RelationGetIndexList(rel);
+	bool        found = false;
+
+	foreach_oid(idxoid, indexes)
+		if (sift_derived_kind(sift_relid_relam(idxoid)) == SIFT_AM_SCOPE)
+		{
+			found = true;
+			break;
+		}
+	list_free(indexes);
+	return found;
+}
+
+/* A scope index, a connect, or a declared scope without cols(..) can read every stored column. */
+static Bitmapset *
+protect_declared(Bitmapset *s, Relation rel, const SiftF2Store *store)
+{
+	if (store->opts.connect[0] != '\0' || has_scope_index(rel))
+	{
+		for (int l = 0; l < store->ncols; l++)
+			s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
+		return s;
+	}
 	for (int i = 0; i < store->nscopes; i++)
 	{
 		const struct SiftScopeDecl *d = &store->scopes[i];
-		ListCell   *lc;
 
 		s = bms_add_member(s, store->leaf_attno[d->member_leaf] - FirstLowInvalidHeapAttributeNumber);
 		if (d->time_leaf >= 0)
 			s = bms_add_member(s, store->leaf_attno[d->time_leaf] - FirstLowInvalidHeapAttributeNumber);
-		for (int l = 0; l < store->ncols && d->spec->cols == NIL; l++)
-			s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
-		foreach(lc, d->spec->cols)
-			for (int l = 0; l < store->ncols; l++)
-				if (strcmp(store->schema->cols[l].name, (const char *) lfirst(lc)) == 0)
-					s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
+		for (int l = 0; l < store->ncols; l++)
+			if (sift_f2s_kept(store, d->spec, l))
+				s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
 	}
-	for (int l = 0; l < store->ncols && store->opts.connect[0] != '\0'; l++)
-		s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
 	return s;
 }
 
 Bitmapset *
-sift_col_delta_protected_attrs(const SiftF2Store *store)
+sift_col_delta_protected_attrs(Relation rel, const SiftF2Store *store)
 {
-	Bitmapset  *s = protect_declared(NULL, store);
+	Bitmapset  *s = protect_declared(NULL, rel, store);
 
 	for (int k = 0; k < store->nkey; k++)
 		s = bms_add_member(s, store->leaf_attno[store->key_cols[k]] - FirstLowInvalidHeapAttributeNumber);

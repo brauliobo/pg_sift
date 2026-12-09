@@ -41,8 +41,6 @@ oom_repalloc_huge(void *p, Size n)
 #define MemoryContextAllocHuge(c, n)	oom_alloc_huge(c, n)
 #define repalloc_huge(p, n)				oom_repalloc_huge(p, n)
 
-#include "col/f2/proj/agg.c"
-
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
 static FormData_pg_class mock_class = {.relname = {"mock_idx"}};
@@ -352,143 +350,6 @@ test_preagg_delta_null_dict_oob_key_and_neg_sum(void)
 	pgshim_reset();
 }
 
-/* ---- growth under failing allocations ---- */
-
-static SiftProjCube *proj_cur;
-static int64 proj_key;
-
-static void
-run_touch(void *arg)
-{
-	const SiftCell key = {.i = proj_key};
-
-	sift_proj_cube_touch(proj_cur, &key)->rows++;
-}
-
-static bool
-touch_fails_at(int after)
-{
-	bool		ok;
-
-	oom_after = after;
-	ok = pgshim_try(run_touch, NULL);
-	oom_after = -1;
-	return !ok && pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY;
-}
-
-static void
-run_absorb(void *arg)
-{
-	const SiftProjLayoutCol *layout = arg;
-	const SiftProjRollup map = {.nkeys = 1};
-	const SiftCell stored[2] = {{.i = 7}, {.i = 1}};
-
-	sift_proj_cube_absorb(proj_cur, &proj_cur->spec, layout, 2, &map, stored);
-}
-
-static void
-test_proj_agg_oom_growth(void)
-{
-	const SiftProjColumn col = {.kind = SIFT_CELL_INT,.usable = true};
-	const SiftProjColumns cols = {.n = 1,.col = &col};
-	SiftProjSpec spec = {.nkeys = 1};
-	SiftProjLayoutCol layout[2] = {{.role = SPR_KEY,.leaf = 0,.measure = -1}, {.role = SPR_COUNT,.measure = 0}};
-	bool		same = true;
-
-	proj_cur = sift_proj_cube_new(&spec, &cols);
-	for (proj_key = 0; proj_key < 32; proj_key++)
-		run_touch(NULL);
-	SIFT_CHECKF(touch_fails_at(0), "the 33rd group fails to rehash the table of 64");
-	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 32, "the failed group is not counted (%llu)", (unsigned long long) sift_proj_cube_size(proj_cur));
-	for (proj_key = 0; proj_key < 64; proj_key++)
-		run_touch(NULL);
-	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 64, "the table kept after the failure still finds every group (%llu)", (unsigned long long) sift_proj_cube_size(proj_cur));
-	SIFT_CHECKF(touch_fails_at(1), "the 65th group fails to grow the group array");
-	for (proj_key = 0; proj_key < 200; proj_key++)
-		run_touch(NULL);
-	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 200, "the cube grows past the failure (%llu groups)", (unsigned long long) sift_proj_cube_size(proj_cur));
-	for (uint64 i = 0; i < 200; i++)
-		same &= sift_proj_cube_group(proj_cur, i)->key[0].i == (int64) i;
-	SIFT_CHECKF(same, "every group keeps its key");
-
-#ifndef USE_ASSERT_CHECKING
-	SIFT_CHECKF(!pgshim_try(run_absorb, layout), "a stored layout without a count of rows is an error, not a read of column -1");
-#endif
-
-	pgshim_reset();
-}
-
-typedef struct ProjRoundTrip
-{
-	SiftProjCube *target;
-	const SiftProjSpec *spec;
-	const SiftProjLayoutCol *layout;
-	const SiftProjRollup *map;
-} ProjRoundTrip;
-
-static bool
-round_trip_rows(void *arg, const SiftCell *rows, uint64 first, int n, int ncols)
-{
-	const ProjRoundTrip *t = arg;
-
-	for (int r = 0; r < n; r++)
-		sift_proj_cube_absorb(t->target, t->spec, t->layout, ncols, t->map, rows + r * ncols);
-	return true;
-}
-
-static void
-test_proj_measure_round_trip(void)
-{
-	const SiftProjColumn columns[] = {{.kind = SIFT_CELL_INT,.time = SPT_DATE}, {.kind = SIFT_CELL_INT}, {.kind = SIFT_CELL_F8}};
-	const SiftProjColumns cols = {.n = lengthof(columns),.col = columns};
-	SiftProjSpec spec = {
-		.kind = SIFT_PROJ_AGG,.nkeys = 1,.key = {{.leaf = 0,.fn = SPF_TRUNC,.unit = SPU_DAY}},.nmeas = 4,
-		.meas = {{.fn = SPM_SUM,.leaf = 1,.nfilter = 1,.filter = {{.leaf = 1,.op = SPO_LT,.nvals = 1,.ival = {0}}}},
-				 {.fn = SPM_COUNT,.leaf = 1}, {.fn = SPM_MIN,.leaf = 2}, {.fn = SPM_MAX,.leaf = 2}}
-	};
-	const SiftCell rows[][3] = {
-		{{.i = 0}, {.i = PG_INT64_MIN}, {.f = NAN}},
-		{{.i = 1}, {.i = -9}, {.f = -INFINITY}},
-		{{.i = 2}, {.i = 1}, {.f = INFINITY}},
-		{{.i = 3}, {.isnull = true}, {.isnull = true}}
-	};
-	SiftProjCube *src = sift_proj_cube_new(&spec, &cols);
-	SiftProjLayoutCol layout[SIFT_PROJ_LAYOUT_MAX];
-	SiftProjSpec query = spec;
-	const SiftProjRollup map = {.nkeys = 1,.unit = {SPU_MONTH},.nmeas = 6,.src_meas = {0, 1, 2, 3, -1, -1}};
-	ProjRoundTrip trip = {.spec = &spec,.layout = layout,.map = &map};
-	const SiftProjGroup *g;
-	SiftPreaggMeasure packed = {0};
-
-	query.key[0].unit = SPU_MONTH;
-	query.nmeas = 6;
-	query.meas[4] = (SiftProjMeasure) {.fn = SPM_COUNT_STAR,.leaf = -1};
-	query.meas[5] = (SiftProjMeasure) {.fn = SPM_COUNT_DISTINCT,.leaf = 0};
-	trip.target = sift_proj_cube_new(&query, &cols);
-	(void) sift_proj_layout(&spec, &cols, layout);
-	for (int r = 0; r < lengthof(rows); r++)
-		SIFT_CHECK(sift_proj_cube_add(src, rows[r], 1));
-	SIFT_CHECK(sift_proj_cube_rows(src, round_trip_rows, &trip));
-	SIFT_CHECK(sift_proj_cube_ngroups(trip.target) == 1);
-	g = sift_proj_cube_group(trip.target, 0);
-	SIFT_CHECK(g->key[0].i == 0 && g->rows == 4);
-	sift_preagg_add_i64(&packed, PG_INT64_MIN);
-	sift_preagg_add_i64(&packed, -9);
-	SIFT_CHECK(g->st[0].count_nonnull == packed.count_nonnull && g->st[0].u.i.sum_lo == packed.u.i.sum_lo &&
-			   g->st[0].u.i.sum_hi == packed.u.i.sum_hi);
-	SIFT_CHECK(g->st[1].count_nonnull == 3);
-	SIFT_CHECK(sift_preagg_extreme_f8(&g->st[2], true) == -INFINITY);
-	SIFT_CHECK(isnan(sift_preagg_extreme_f8(&g->st[3], false)));
-	SIFT_CHECK(g->st[4].count_nonnull == 4 && g->st[5].count_nonnull == 0);
-
-	spec.nmeas = 1;
-	src = sift_proj_cube_new(&spec, &cols);
-	SIFT_CHECK(sift_proj_cube_add(src, rows[0], 1));
-	SIFT_CHECK(sift_proj_cube_add(src, rows[0], -1));
-	SIFT_CHECK(sift_proj_cube_ngroups(src) == 0);
-	pgshim_reset();
-}
-
 int
 main(void)
 {
@@ -497,7 +358,5 @@ main(void)
 	test_hybrid_splice_unaligned_u32_dist_and_oob_dict_code();
 	test_hybrid_dict_plan_unsorted_and_bad_col();
 	test_preagg_delta_null_dict_oob_key_and_neg_sum();
-	test_proj_agg_oom_growth();
-	test_proj_measure_round_trip();
 	return sift_check_summary();
 }

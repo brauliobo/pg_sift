@@ -568,6 +568,7 @@ typedef struct SiftPreaggBudget
 	uint64		used[2];		/* the bytes of the cells and sets of the cubes of the rows, and of the cubes of the members of the maps */
 	uint64		used_exempt;
 	uint64		slack;
+	uint64		cap;			/* 0: default explicit/global cap; otherwise upper bound on exempt bytes */
 } SiftPreaggBudget;
 
 static inline void
@@ -592,6 +593,8 @@ sift_preagg_v2_exempt_fits(const SiftPreaggBudget *b, uint64 add_bytes)
 	uint64		cap = Max(SIFT_PAG_EXPLICIT_SLACK, b->data / 100 * SIFT_PAG_EXPLICIT_PCT);
 
 	cap = Min(cap, SIFT_PAG_AGG_CAP);
+	if (b->cap != 0)
+		cap = Min(cap, b->cap);
 	return b->used_exempt + add_bytes <= cap;
 }
 

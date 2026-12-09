@@ -21,7 +21,7 @@ SiftPreaggVisibleParts
 sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot *plan)
 {
 	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
-	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan, SIFT_PROJ_AGG);
+	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan, false);
 	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
 
 	for (int i = 0; i < parts.n; i++)

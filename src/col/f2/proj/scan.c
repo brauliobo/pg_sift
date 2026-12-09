@@ -44,6 +44,7 @@ struct SiftProjCursor
 	bool		keyed;			/* only the rows whose first sort column is in [key_lo, key_hi] are read */
 	bool		progressive;	/* a granule is read a window of rows at a time */
 	const bool *want;
+	const SiftColRemap *remap;
 	int64		key_lo;
 	int64		key_hi;
 	MemoryContext gcx;			/* the record and the view of the granule in hand, reset for the next one */
@@ -163,6 +164,12 @@ sift_proj_cursor_columns(SiftProjCursor *c, const bool *want)
 	c->want = want;
 }
 
+void
+sift_proj_cursor_remap(SiftProjCursor *c, const SiftColRemap *remap)
+{
+	c->remap = remap;
+}
+
 /* The rows [r0, r1) of the granule from the first to the last whose first sort column is in the window, or cannot say (an exception tag) */
 static void
 window_rows(const SiftProjCursor *c, const SiftGranuleView *v, int *r0, int *r1)
@@ -220,7 +227,7 @@ load_whole(SiftProjCursor *c)
 		window_rows(c, &c->view, &r0, &r1);
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
-	sift_rowbuf_add_granule_rows(c->one, &c->view, c->spec, r0, r1, c->want);
+	sift_rowbuf_add_granule_cols(c->one, &c->view, c->spec, c->remap, r0, r1, c->want);
 	c->r = 0;
 	c->r0 = r0;
 	c->lo = 0;
@@ -323,7 +330,7 @@ load_window(SiftProjCursor *c, int lo, int hi)
 	}
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
-	sift_rowbuf_add_granule_rows(c->one, &c->view, c->spec, 0, c->gn, c->want);
+	sift_rowbuf_add_granule_cols(c->one, &c->view, c->spec, c->remap, 0, c->gn, c->want);
 	c->r = lo;
 	c->r0 = 0;
 }
@@ -418,16 +425,4 @@ sift_proj_scan_granule(Relation rel, const SiftPart *part, uint32 g, const SiftP
 		if ((mask[r / 64] >> (r % 64)) & 1)
 			fn(arg, rows, r);
 	MemoryContextDelete(gcx);
-}
-
-void
-sift_proj_scan_part(Relation rel, const SiftPartDesc *d, uint32 part_id, const SiftPartSpec *spec, bool dead_only, SiftProjRowFn fn, void *arg)
-{
-	SiftProjCursor *c = sift_proj_cursor_open(rel, d, part_id, spec, dead_only);
-	const SiftRowBuf *rows;
-	int			r;
-
-	while (sift_proj_cursor_next(c, &rows, &r))
-		fn(arg, rows, r);
-	sift_proj_cursor_close(c);
 }

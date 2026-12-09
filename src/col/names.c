@@ -308,13 +308,6 @@ follow_catalogs_column(Oid heapoid, const SiftNameChange *c)
 					"WHERE rel::pg_catalog.oid = $1 AND sift._names_option(name, value, $2, $3) IS DISTINCT FROM value", 3, argtypes, values);
 	if (catalog_exists("ttl_policies"))
 		update_with("UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2", 3, argtypes, values);
-	if (catalog_exists("projection_defs"))
-	{
-		Relation	heap = table_open(sift_rel_must_exist(heapoid), NoLock);
-
-		sift_proj_defs_rename_column(heap, c->from, c->to);
-		table_close(heap, NoLock);
-	}
 }
 
 /* The definitions of sift.projections of a table that was renamed or moved name it as schema.name */

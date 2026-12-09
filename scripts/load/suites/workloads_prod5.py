@@ -36,12 +36,12 @@ ENGINES = ('tbl', 'col', 'bm')
 PAIRS = 1024
 ON_SHIFT = {'tbl': 'shift = {i}', 'col': 'shift = {i}', 'bm': "body @@> 's{i}x'"}
 OFF_SHIFT = 'DELETE FROM s_{e} WHERE {on} AND doc = {d} AND (SELECT count(*) FROM s_{e} WHERE {on}) >= 2'
-PROJ = (('p_agg', 'GROUP BY shift MEASURES count(*)'), ('p_sort', 'ORDER BY shift'))
+PROJ = (('p_agg', 'USING sift_preagg (shift)'), ('p_sort', 'USING sift_proj (shift)'))
 
 
 def duty(fmt: int) -> str:
     rows = f'SELECT s, d FROM generate_series(0, {PAIRS - 1}) s, generate_series(1, 2) d'
-    proj = ''.join(f"SELECT sift.create_projection('s_tbl', '{n}', '{p}'); " for n, p in PROJ) if fmt == 2 else ''
+    proj = ''.join(f"CREATE INDEX s_tbl_{n} ON s_tbl {p}; " for n, p in PROJ) if fmt == 2 else ''
     return (f'CREATE TABLE s_tbl (shift int, doc int, PRIMARY KEY (shift, doc)) USING sift_table; INSERT INTO s_tbl {rows}; {proj}'
             f'CREATE TABLE s_col (shift int, doc int); INSERT INTO s_col {rows}; CREATE INDEX s_col_ix ON s_col USING sift_col (shift, doc); '
             f"CREATE TABLE s_bm (doc int, body text); INSERT INTO s_bm SELECT d, 's' || s || 'x' FROM ({rows}) r(s, d); CREATE INDEX s_bm_ix ON s_bm USING sift (body); "

@@ -114,8 +114,8 @@ SELECT sift.table_set_option('hits', 'skip_index', 'url:trigram, title:trigram')
 --@ after
 VACUUM (FREEZE, ANALYZE) hits;
 --@ projections
--- run only when the build has the projection functions (SIFT_PT_PROJDIR); arm ch_proj then gets the same list
-SELECT sift.create_projection('hits', 'p_by_adv', 'GROUP BY AdvEngineID MEASURES count(*)');
-SELECT sift.create_projection('hits', 'p_by_region', 'GROUP BY RegionID MEASURES count(*), sum(AdvEngineID), sum(ResolutionWidth)');
-SELECT sift.create_projection('hits', 'p_by_counter_day', 'GROUP BY CounterID, EventDate MEASURES count(*)');
-SELECT sift.create_projection('hits', 'p_by_user', 'ORDER BY UserID, EventTime INCLUDE (SearchPhrase)');
+-- run only when the build has the derived projection AMs (sift_proj / sift_preagg); arm ch_proj then gets the same list
+CREATE INDEX p_by_adv ON hits USING sift_preagg (AdvEngineID) WITH (measures = 'count(*)');
+CREATE INDEX p_by_region ON hits USING sift_preagg (RegionID) WITH (measures = 'count(*), sum(AdvEngineID), sum(ResolutionWidth)');
+CREATE INDEX p_by_counter_day ON hits USING sift_preagg (CounterID, EventDate) WITH (measures = 'count(*)');
+CREATE INDEX p_by_user ON hits USING sift_proj (UserID, EventTime) INCLUDE (SearchPhrase);

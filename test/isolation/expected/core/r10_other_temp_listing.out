@@ -4,25 +4,21 @@ starting permutation: otemp projections tiers status quarantine unapplied oread
 step otemp: 
 	CREATE TEMP TABLE r10_tmp (id int, at timestamptz NOT NULL) USING sift_table;
 	INSERT INTO r10_tmp SELECT i, timestamptz '2030-01-01' + i * interval '1 hour' FROM generate_series(1, 100) i;
-	SELECT sift.create_projection('r10_tmp', 'p', 'ORDER BY id') AS projection;
+	CREATE INDEX r10_tmp_p ON r10_tmp USING sift_proj (id);
 	SELECT sift.set_tier_policy('r10_tmp', 'file:///tmp', '30 days') AS policy;
 	CREATE TEMP TABLE r10_tmpheap (id int);
 	CREATE INDEX r10_tmpheap_col ON r10_tmpheap USING sift_col (id);
-
-projection
-----------
-t         
-(1 row)
 
 policy
 ------
 t     
 (1 row)
 
-step projections: SELECT name FROM sift.secondary_projections;
-name
-----
-(0 rows)
+step projections: SELECT count(*) AS indexes FROM sift.indexes WHERE am = 'sift_proj';
+indexes
+-------
+      0
+(1 row)
 
 step tiers: SELECT count(*) AS tiered FROM sift.tier_status;
 tiered
@@ -48,10 +44,10 @@ unapplied
 f        
 (1 row)
 
-step oread: SELECT name, state FROM sift.secondary_projections; SELECT count(*) AS tiered FROM sift.tier_status;
-name|state
-----+-----
-p   |ready
+step oread: SELECT count(*) AS indexes FROM sift.indexes WHERE am = 'sift_proj'; SELECT count(*) AS tiered FROM sift.tier_status;
+indexes
+-------
+      1
 (1 row)
 
 tiered

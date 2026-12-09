@@ -142,9 +142,12 @@ CREATE FUNCTION hopq_on() RETURNS text LANGUAGE sql SET sift.enable_agg = on SET
 CREATE FUNCTION hopq_off() RETURNS text LANGUAGE sql SET sift.enable_agg = off RETURN hopq();
 SQL
 workload old 1 6000
-q old postgres "CREATE INDEX ev_k ON ev (k)" "CREATE INDEX fc_idx ON fc USING sift_col (id, k, v)" \
-	"SELECT sift.create_projection('ev', 'by_k', 'GROUP BY k MEASURES count(*), sum(v)')" "SELECT sift.create_projection('ev', 'by_v', 'ORDER BY v, id INCLUDE (k)')" \
-	"SELECT sift.create_projection('fc_idx', 'fc_by_k', 'GROUP BY k MEASURES count(*), sum(v)')" "SELECT sift.set_ttl('ev', 'ts', interval '36500 days')" \
+q old postgres "CREATE INDEX ev_k ON ev (k)" "CREATE INDEX fc_idx ON fc USING sift_col (id, k, v) WITH (preagg = 'off')" \
+	"SELECT sift.table_set_option('ev', 'preagg', 'off')" \
+	"CREATE INDEX ev_by_k ON ev USING sift_preagg (k) INCLUDE (v) WITH (granularity = 'granule')" \
+	"CREATE INDEX ev_by_v ON ev USING sift_proj (v, id) INCLUDE (k)" \
+	"CREATE INDEX fc_by_k ON fc USING sift_preagg (k) INCLUDE (v) WITH (granularity = 'granule', base = 'fc_idx')" \
+	"SELECT sift.set_ttl('ev', 'ts', interval '36500 days')" \
 	"VACUUM (FREEZE) ev" "VACUUM (FREEZE) wb" "VACUUM pt" "VACUUM pr" "VACUUM fc" "VACUUM bk" "VACUUM hop_events, grants, memberships" >/dev/null || bail "the objects cannot be set up"
 workload old 6001 7000
 q old postgres "VACUUM (FREEZE) ev" >/dev/null
@@ -161,7 +164,7 @@ answers() { q "$1" postgres "SELECT ans_off('ev')" "SELECT ans_off('pt')" "SELEC
 agree() { q "$1" postgres "SELECT ans_on('ev') = ans_off('ev') AND ans_on('pt') = ans_off('pt') AND ans_on('pr') = ans_off('pr') AND ans_on('fc') = ans_off('fc') AND vsq_on() = vsq_off()
 	AND bkq_on() = bkq_off() AND hopq_on() = hopq_off()"; }
 problems() { q "$1" postgres "SELECT count(*) FROM sift.check(NULL, true)"; }
-PROJECTIONS="SELECT string_agg(relation::text || ':' || name || ':' || kind || ':' || state || ':' || spec, ';' ORDER BY relation::text, name) FROM sift.projection_list()"
+PROJECTIONS="SELECT string_agg(c.relname || ':' || a.amname || ':' || s.state, ';' ORDER BY c.relname) FROM pg_class c JOIN pg_am a ON a.oid = c.relam JOIN LATERAL sift.status(c.oid) s ON true WHERE a.amname IN ('sift_proj', 'sift_preagg')"
 TTL="SELECT string_agg(relid::regclass || ':' || col || ':' || retention, ';') FROM sift.ttl_policies"
 VM="SELECT pg_relation_size('fz', 'vm')"
 
@@ -170,7 +173,7 @@ check "and verifies" test "$(problems old)" == 0
 DIGESTS=$(digests old); ANSWERS=$(answers old); PROJ=$(q old postgres "$PROJECTIONS"); TTLS=$(q old postgres "$TTL"); VMSIZE=$(q old postgres "$VM"); VERSIONS=$(q old postgres "SELECT extversion || ' ' || sift.version() FROM pg_extension WHERE extname = 'pg_sift'")
 check "the old cluster has the visibility map of a frozen table and a chain of column deltas the VACUUM did not fold" test "$VMSIZE" -gt 0 \
 	-a "$(q old postgres "SELECT dead_rows FROM sift.space('dl')")" == 0
-check "the old cluster has two projections of the table, one of the index and the TTL" test "$(grep -o ':ready:' <<<"$PROJ" | wc -l | tr -d ' ')" == 3 -a "$TTLS" == "ev:ts:36500 days"
+check "the old cluster has two projections of the table, one of the index and the TTL" test "$(grep -o ':ready' <<<"$PROJ" | wc -l | tr -d ' ')" == 3 -a "$TTLS" == "ev:ts:36500 days"
 "$OLDB/pg_ctl" -D "$(dir old)/data" -m fast -w stop >/dev/null 2>&1 || bail "the old cluster does not stop"
 
 # upgrade MODE NODE OFFSET [pg_upgrade options]: a new cluster of this tree's server, the upgrade of the old data directory into it, and the start
@@ -206,7 +209,7 @@ verify() {
 	q "$n" postgres "REINDEX INDEX fc_idx" "REINDEX INDEX vs_a" "REINDEX INDEX ev_k" "REINDEX INDEX bk_col" "REINDEX INDEX hop_col" >/dev/null
 	ran=$?
 	check "$m: REINDEX of the sift_col indexes and the B-tree passes: the answers are the normal plan's and the tables verify" test "$ran" == 0 -a "$(agree "$n")" == t -a "$(problems "$n")" == 0
-	check "$m: a projection is dropped and made again after the upgrade" test "$(q "$n" postgres "SELECT sift.drop_projection('ev', 'by_k')" "SELECT sift.create_projection('ev', 'by_k', 'GROUP BY k MEASURES count(*), sum(v)')" "SELECT ans_on('ev') = ans_off('ev')" | tr '\n' ' ')" == "t t t "
+	check "$m: a projection is dropped and made again after the upgrade" test "$(q "$n" postgres "DROP INDEX ev_by_k" "CREATE INDEX ev_by_k ON ev USING sift_preagg (k) INCLUDE (v) WITH (granularity = 'granule')" "SELECT ans_on('ev') = ans_off('ev')" | tr '\n' ' ')" == "t "
 }
 
 # pg_upgrade --check changes nothing; the upgrade by copy follows, and then, from the same old data directory, the one by link

@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/sort_exec.h - the rows of a statement from a SIFT_PROJ_SORT projection: ORDER BY ... LIMIT k and key-range scans answered in the order of the projection, for a sift_col index and
+ * col/f2/agg/proj/sort_exec.h - the rows of a statement from a sift_proj projection: ORDER BY ... LIMIT k and key-range scans answered in the order of the projection, for a sift_col index and
  * a sift_table alike. The rows of every projection part the projection stands for (a sealed part with the deletion vector it was written from, every address visible to every snapshot) are
  * read lazily in the part's own order and merged with the rows of everything it does not stand for (the parts written since, the parts with a deletion vector, the partitions with deletes
  * pending, the slabs), which the host's scan hands out under the snapshot's visibility and which are kept in a bounded heap. The rows come out in the order of the projection's sort columns:

@@ -5,7 +5,7 @@
 # runs again to its end.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 39
+plan 35
 
 p=cpt
 node_init "$p" 77 "autovacuum = off
@@ -14,7 +14,7 @@ sift.test_create_format1 = off"
 node_start "$p" || bail "start failed"
 D=$(dir "$p")
 STORE=$D/store
-SIFT_TMP=$D leak_expect 9 'terminated by signal 9'
+SIFT_TMP=$D leak_expect 8 'terminated by signal 9'
 sql "$p" "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
 
 # crash TAG SQL...: the statements run with the crash point armed; the server must die at it, and starts again
@@ -56,23 +56,18 @@ for tag in f2_col_delta_fold_pre_p2 f2_col_delta_fold_post_p2; do
 	check "$tag: the fold runs again" test "$(sql "$p" "SELECT count(*) FROM sift.check('cd'::regclass, true)")" == 0
 done
 
-# a projection of a sift_col index: VACUUM refreshes it with the rows written since, and takes out of the directory the one drop_projection removed
+# a projection (sift_proj): VACUUM refreshes it with the rows written since
 proj_setup() {
 	sql "$p" "DROP TABLE IF EXISTS ev" "CREATE TABLE ev (id int, k int, v int) WITH (autovacuum_enabled = false)" \
 		"CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (key_order = 'id')" "INSERT INTO ev SELECT i, i % 97, i % 7 FROM generate_series(1, 4000) i" \
-		"SELECT sift.create_projection('ev_col', 'by_k', 'ORDER BY k, id')" "VACUUM ev" >/dev/null || bail "projection setup failed"
+		"CREATE INDEX by_k ON ev USING sift_proj (k, id) WITH (base = 'ev_col')" "VACUUM ev" >/dev/null || bail "projection setup failed"
 }
 proj_setup
 crash f2_proj_refresh_post_p1_pre_p2 "INSERT INTO ev SELECT i, i % 97, i % 7 FROM generate_series(4001, 6000) i" "VACUUM ev"
 sound ev "6000/$(sql "$p" "SELECT sum(i % 7) FROM generate_series(1, 6000) i")" f2_proj_refresh_post_p1_pre_p2 ev_col
 sql "$p" "VACUUM ev" >/dev/null
 check "f2_proj_refresh_post_p1_pre_p2: the refresh runs again and the projection is ready" \
-	test "$(sql "$p" "SELECT state FROM sift.secondary_projections WHERE name = 'by_k'")" == ready
-proj_setup
-crash f2_proj_drop_post_p2 "SELECT sift.drop_projection('ev_col', 'by_k')" "VACUUM ev"
-sound ev "4000/$(sql "$p" "SELECT sum(i % 7) FROM generate_series(1, 4000) i")" f2_proj_drop_post_p2 ev_col
-sql "$p" "VACUUM ev" >/dev/null
-check "f2_proj_drop_post_p2: the projection is gone" test "$(sql "$p" "SELECT count(*) FROM sift.secondary_projections WHERE name = 'by_k'")" == 0
+	test "$(sql "$p" "SELECT state FROM sift.status('by_k')")" == ready
 
 # a part older than the policy goes to object storage (a directory here) in VACUUM: uploaded, then its pages released by the manifest record. The store holds no object that is
 # neither a part a commit names (sift.tier_status) nor marked by a sweep as an orphan, which it deletes once the grace has passed

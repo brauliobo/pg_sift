@@ -20,16 +20,15 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.test_limits = 'f2_granule_rows=512';
 CREATE FUNCTION pg_temp.proj_plan_check(q text)
-RETURNS TABLE(proj text, has_gather bool, base_parts bigint, proj_parts bigint)
+RETURNS TABLE(proj text, has_gather bool, stored bigint)
 LANGUAGE plpgsql AS $$
 DECLARE
 	p jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
-	proj := jsonb_path_query_first(p, '$.**."Projection"') #>> '{}';
+	proj := jsonb_path_query_first(p, '$.**."Derived Index"') #>> '{}';
 	has_gather := jsonb_path_exists(p, '$.**."Node Type" ? (@ == "Gather" || @ == "Gather Merge")');
-	base_parts := coalesce((jsonb_path_query_first(p, '$.**."Base Parts Read"') #>> '{}')::bigint, -1);
-	proj_parts := coalesce((jsonb_path_query_first(p, '$.**."Projection Parts Used"') #>> '{}')::bigint, 0);
+	stored := coalesce((jsonb_path_query_first(p, '$.**."Answered From Stored Aggregates"') #>> '{}')::bigint, 0);
 	RETURN NEXT;
 END $$;
 CREATE FUNCTION pg_temp.skip_pruned(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -72,9 +71,8 @@ SELECT sift.table_set_option('facts', 'skip_index', 'entity_id: bloom') IS NOT N
 skip_set
 t
 (1 row)
-SELECT sift.create_projection('facts', 'by_ent_dim',
-	'GROUP BY entity_id, dim_id MEASURES count(*), sum(metric_a), min(metric_a), max(metric_a), sum(metric_b)') IS NOT NULL AS proj_created;
-proj_created
+SELECT sift.table_set_option('facts', 'preagg', 'off') IS NOT NULL AS preagg_off;
+preagg_off
 t
 (1 row)
 SELECT (sift._test_f2_compact_stats(true)).calls >= 0 AS reset_compact;
@@ -127,6 +125,8 @@ FROM sift._test_f2_compact_stats(false);
 did_compact|wrote_bytes|wa_within_3_5x
 t|t|t
 (1 row)
+CREATE INDEX by_ent_dim ON facts USING sift_preagg (entity_id, dim_id) INCLUDE (metric_a, metric_b)
+	WITH (measures = 'count(*), sum(metric_a), min(metric_a), max(metric_a), sum(metric_b)', granularity = 'granule');
 -- Confirm bloom skip_index still prunes absent odd entity_id inside [min, max] after compaction.
 -- Querying id (unprojected) scans base granules so the bloom skip index on entity_id is exercised.
 SELECT pg_temp.skip_pruned('SELECT count(*), sum(id) FROM facts WHERE entity_id = 111') > 0 AS skip_index_pruned;
@@ -137,29 +137,27 @@ t
 SET max_parallel_workers_per_gather = 0;
 SELECT proj = 'by_ent_dim' AS ser_proj_picked,
        NOT has_gather AS ser_no_gather,
-       proj_parts > 0 AS ser_proj_used,
-       base_parts = 0 AS ser_zero_base_parts
+       stored > 0 AS ser_proj_used
 FROM pg_temp.proj_plan_check(
 	'SELECT entity_id, dim_id, count(*), sum(metric_a), min(metric_a), max(metric_a), sum(metric_b) FROM facts GROUP BY entity_id, dim_id'
 );
-ser_proj_picked|ser_no_gather|ser_proj_used|ser_zero_base_parts
-t|t|t|t
+ser_proj_picked|ser_no_gather|ser_proj_used
+t|t|t
 (1 row)
 -- Planner check under DEFAULT settings with max_parallel_workers_per_gather = 2 and parallel_setup_cost = 0:
--- projection stays cleanly single-process (no redundant Gather over projection).
+-- derived index stays cleanly single-process (no redundant Gather).
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SELECT proj = 'by_ent_dim' AS par_proj_picked,
        NOT has_gather AS par_no_gather,
-       proj_parts > 0 AS par_proj_used,
-       base_parts = 0 AS par_zero_base_parts
+       stored > 0 AS par_proj_used
 FROM pg_temp.proj_plan_check(
 	'SELECT entity_id, dim_id, count(*), sum(metric_a), min(metric_a), max(metric_a), sum(metric_b) FROM facts GROUP BY entity_id, dim_id'
 );
-par_proj_picked|par_no_gather|par_proj_used|par_zero_base_parts
-t|t|t|t
+par_proj_picked|par_no_gather|par_proj_used
+t|t|t
 (1 row)
 -- Exact EXCEPT ALL parity vs PG SeqScan on NULL keys, NULL measures, and INT64_MAX / INT64_MIN (with parallel enabled).
 SELECT
@@ -186,15 +184,18 @@ SELECT sift.merge('facts', true) >= 0 AS merged_after_dml;
 merged_after_dml
 t
 (1 row)
+SELECT sift.maintain('by_ent_dim') IS NOT NULL AS maintained_2;
+maintained_2
+t
+(1 row)
 SELECT proj = 'by_ent_dim' AS post_merge_proj_picked,
        NOT has_gather AS post_merge_no_gather,
-       proj_parts > 0 AS post_merge_proj_used,
-       base_parts = 0 AS post_merge_zero_base_parts
+       stored > 0 AS post_merge_proj_used
 FROM pg_temp.proj_plan_check(
 	'SELECT entity_id, dim_id, count(*), sum(metric_a), min(metric_a), max(metric_a), sum(metric_b) FROM facts GROUP BY entity_id, dim_id'
 );
-post_merge_proj_picked|post_merge_no_gather|post_merge_proj_used|post_merge_zero_base_parts
-t|t|t|t
+post_merge_proj_picked|post_merge_no_gather|post_merge_proj_used
+t|t|t
 (1 row)
 SELECT
 	pg_temp.parity_diff('SELECT entity_id, dim_id, count(*) AS c, sum(metric_a) AS sa, min(metric_a) AS mna, max(metric_a) AS mxa, sum(metric_b) AS sb FROM facts GROUP BY entity_id, dim_id') = 0 AS post_merge_gb_parity,

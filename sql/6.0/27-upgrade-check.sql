@@ -275,9 +275,7 @@ BEGIN
 	END IF;
 
 	-- the rows of the per-table definitions that name a table that is gone: pg_dump does not write them, so a dump and a restore lose them, and a restore without the table reads their key as 0.
-	-- A projection with rel 0 waits for the CREATE INDEX of a restore (18-projections.sql, as 37-upgrade-cleanup.sql keeps it): it names no table yet
-	FOR r IN SELECT c.tbl, c.col, c.kept FROM (VALUES ('sift.table_paths', 'relid', 'false'), ('sift.ttl_policies', 'relid', 'false'),
-														  ('sift.projection_defs', 'rel', 't.rel::pg_catalog.oid = 0')) c(tbl, col, kept)
+	FOR r IN SELECT c.tbl, c.col, c.kept FROM (VALUES ('sift.table_paths', 'relid', 'false'), ('sift.ttl_policies', 'relid', 'false')) c(tbl, col, kept)
 			 WHERE to_regclass(c.tbl) IS NOT NULL AND has_table_privilege(to_regclass(c.tbl), 'SELECT') ORDER BY 1
 	LOOP
 		EXECUTE format('SELECT count(*) FROM %s t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.%I::pg_catalog.oid) AND NOT (%s)', r.tbl, r.col, r.kept) INTO orphans;

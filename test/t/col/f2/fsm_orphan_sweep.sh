@@ -10,7 +10,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 ROWS=$(knob SIFT_SWEEP_ROWS 120000 60000)
-RICH=(zr_col tenant_scope_journal p_idx dim_col ev_col)
+RICH=(zr_col tenant_scope_journal p_idx p_by_tenant p_by_amount dim_col ev_col)
 plan $((4 + 4 + 3 * ${#RICH[@]} + 3 + 2 + 1))
 
 p=osw
@@ -98,8 +98,8 @@ sql "$p" "$F2" \
 	"CREATE TABLE p (id bigint, tenant int, status text, amount bigint)" \
 	"CREATE INDEX p_idx ON p USING sift_col (id, tenant, status, amount) WITH (key_order = 'id')" \
 	"INSERT INTO p SELECT i, i % 4, (ARRAY['new', 'old', 'mid'])[1 + i % 3], i % 10 FROM generate_series(1, 5966) i" "VACUUM p" \
-	"SELECT sift.create_projection('p_idx', 'by_tenant', 'group by tenant, status measures count(*), sum(amount), min(amount), max(amount)')" \
-	"SELECT sift.create_projection('p_idx', 'by_amount', 'order by amount, id include (tenant)')" \
+	"CREATE INDEX p_by_tenant ON p USING sift_preagg (tenant, status) INCLUDE (amount) WITH (base = 'p_idx')" \
+	"CREATE INDEX p_by_amount ON p USING sift_proj (amount, id) INCLUDE (tenant) WITH (base = 'p_idx')" \
 	"INSERT INTO p SELECT 10000 + i, i % 4, 'new', i % 10 FROM generate_series(1, 500) i" \
 	"UPDATE p SET amount = amount + 1 WHERE id % 9 = 0" "DELETE FROM p WHERE id % 13 = 0" \
 	"CREATE TABLE dim (k int PRIMARY KEY, a int, b int, flag bool) WITH (autovacuum_enabled = false)" \

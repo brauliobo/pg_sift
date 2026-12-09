@@ -6,18 +6,18 @@ DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THE
 CREATE TABLE pv (id int, k int4, v int4);
 CREATE INDEX pv_idx ON pv USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO pv SELECT i, ((i::int8 * 7919) % 100003)::int, i % 50 FROM generate_series(1, 4000) i;
-SELECT sift.create_projection('pv_idx', 'by_k', 'ORDER BY k, id');
 VACUUM pv;
+CREATE INDEX by_k ON pv USING sift_proj (k, id) WITH (base = 'pv_idx');
 -- rows in the slab, with the least keys: the first rows of the order
 INSERT INTO pv SELECT 30000 + i, -i, 1 FROM generate_series(1, 40) i;
 VACUUM (INDEX_CLEANUP off) pv;
 ANALYZE pv;
 
 -- the rows through the projection against the relation's, and what the plan read: the node, whether it ran without the relation and fetched rows of it
-CREATE FUNCTION pv_run(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT index_only bool, OUT fetched bool, OUT source text) LANGUAGE plpgsql AS $$
+CREATE FUNCTION pv_run(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT index_only bool, OUT heap_fetches bigint, OUT source text) LANGUAGE plpgsql AS $$
 DECLARE line text; a record; b record;
 BEGIN
-	index_only := false; fetched := false;
+	index_only := false;
 	PERFORM set_config('sift.enable_agg', 'off', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	PERFORM set_config('enable_seqscan', 'false', true);
@@ -28,7 +28,7 @@ BEGIN
 		IF line ~ 'Sift Projection Scan' THEN node := 'Sift Projection Scan'; END IF;
 		IF line ~ '^ *Source: ' THEN source := substring(line FROM 'Source: (.*)'); END IF;
 		IF line ~ '^ *Index Only: true' THEN index_only := true; END IF;
-		IF line ~ '^ *Heap Fetches: ' THEN fetched := substr(line, position('Heap Fetches: ' IN line) + 14)::bigint > 0; END IF;
+		IF line ~ '^ *Heap Fetches: ' THEN heap_fetches := substr(line, position('Heap Fetches: ' IN line) + 14)::bigint; END IF;
 	END LOOP;
 	EXECUTE 'SELECT count(*), md5(string_agg(w::text, ''|'')) FROM (' || q || ') w' INTO a;
 	PERFORM set_config('enable_seqscan', 'true', true);
@@ -57,6 +57,9 @@ SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, 
 			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
 
 VACUUM FULL pv;
+SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k, id LIMIT g * 20) x',
+			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
+VACUUM pv;
 SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k, id LIMIT g * 20) x',
 			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
 

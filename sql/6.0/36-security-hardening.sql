@@ -487,7 +487,7 @@ DECLARE
 	f regprocedure;
 BEGIN
 	FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'sift_internal'::regnamespace
-			 AND p.proname ~ '^(argext_|argmax_|argmin_|projection_defs_|table_paths_skip|ttl_policies_skip|tier_policies_forget)' LOOP
+			 AND p.proname ~ '^(argext_|argmax_|argmin_|table_paths_skip|ttl_policies_skip|tier_policies_forget)' LOOP
 		EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
 	END LOOP;
 END $$;

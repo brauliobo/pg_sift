@@ -39,16 +39,16 @@ SELECT pl_fetched() - :before AS execute_blocks;
 COMMIT;
 
 -- a projection: a lookup on its leading column takes it, the primary key lookup still reads nothing to plan and gives the row of the heap
-SELECT sift.create_projection('pl_idx', 'by_k', 'ORDER BY k, v');
+CREATE INDEX by_k ON pl USING sift_proj (k, v) WITH (include = 'explicit', base = 'pl_idx');
 SELECT pl_proj('SELECT k, v FROM pl WHERE k = 15838') AS lookup_takes_projection, pl_plans('SELECT * FROM pl WHERE id = %s') AS pk_blocks;
 SELECT (SELECT array_agg(v ORDER BY v) FROM pl WHERE k = 15838) = (SELECT array_agg(v ORDER BY v) FROM pl WHERE k + 0 = 15838) AS same_rows;
 EXECUTE pl_get(2);
 
--- dropped (VACUUM takes it out of the directory), and created again: the planner follows each
-SELECT sift.drop_projection('pl_idx', 'by_k');
+-- dropped, and created again: the planner follows each
+DROP INDEX by_k;
 VACUUM pl;
 SELECT pl_proj('SELECT k, v FROM pl WHERE k = 15838') AS lookup_takes_projection, pl_plans('SELECT * FROM pl WHERE id + 0 = %s') AS lookup_blocks;
-SELECT sift.create_projection('pl_idx', 'by_k', 'ORDER BY k, v');
+CREATE INDEX by_k ON pl USING sift_proj (k, v) WITH (include = 'explicit', base = 'pl_idx');
 SELECT pl_proj('SELECT k, v FROM pl WHERE k = 15838') AS lookup_takes_projection;
 
 RESET plan_cache_mode;

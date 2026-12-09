@@ -98,7 +98,7 @@ q rc "CREATE TABLE ev (id int, grp int, v int) WITH (autovacuum_enabled = false)
 	"CREATE INDEX ev_col ON ev USING sift_col (id, grp, v)" \
 	"CREATE TABLE st (id int, g int, k int, v int) USING sift_table WITH (autovacuum_enabled = false)" \
 	"INSERT INTO st SELECT i, i % 13, (i * 7919) % 1009, i % 50 FROM generate_series(1, $ROWS) i" "VACUUM st" \
-	"SELECT sift.create_projection('st', 'by_k', 'ORDER BY k, id INCLUDE (v)')" \
+	"CREATE INDEX st_by_k ON st USING sift_proj (k, id) INCLUDE (v)" \
 	"CREATE TABLE docs (id int PRIMARY KEY, body text)" \
 	"INSERT INTO docs SELECT i, (ARRAY['quick brown fox', 'lazy dog', 'fox and dog', 'brown cow'])[1 + i % 4] FROM generate_series(1, 400) i" \
 	"CREATE INDEX docs_idx ON docs USING sift (body)" "VACUUM ANALYZE ev, docs" >/dev/null || bail "fixtures failed"

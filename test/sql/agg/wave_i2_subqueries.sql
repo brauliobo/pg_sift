@@ -148,8 +148,8 @@ ANALYZE tbl_ko;
 
 CREATE TABLE tbl_proj (id int, k int, v int) USING sift_table;
 INSERT INTO tbl_proj SELECT i, i, i FROM generate_series(1, 50000) i;
-SELECT sift.create_projection('tbl_proj', 'p_k', 'ORDER BY k, id') AS proj_ok;
 VACUUM (FREEZE, ANALYZE) tbl_proj;
+CREATE INDEX tbl_proj_p_k ON tbl_proj USING sift_proj (k, id) WITH (include = 'all');
 
 SELECT (SELECT k FROM tbl_ko WHERE k = 49995 LIMIT 1) AS ko_val,
        (SELECT k FROM tbl_proj WHERE k = 49995 LIMIT 1) AS proj_val,

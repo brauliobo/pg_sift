@@ -42,7 +42,7 @@ sift_rowbuf_new(const SiftPartSpec *spec)
 }
 
 void
-sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, int r0, int r1, const bool *want)
+sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want)
 {
 	rb->n = r1 - r0;
 }

@@ -498,7 +498,7 @@ sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *sp
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? pair_rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	double		share;
 
-	if (spec->proj != NULL || (parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0) ||
+	if ((parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0) ||
 		debug_parallel_query != DEBUG_PARALLEL_OFF || !threads_take(root, rel, spec, groups))
 		return;
 	share = (scan / (1.0 + SIFT_PAR_EFFICIENCY * (sift_par_pool_threads() - 1)) + serial - scan) / Max(serial, 1e-6);
@@ -834,8 +834,6 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 
 	if ((why = statement_serial_why(root, rel)) != NULL)
 		return why;
-	if (spec->proj != NULL)
-		return "a materialized projection answers it in one process";
 	*child_paths = parallel_safe_children(root, *child_paths, spec->ext);
 	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : !sift_agg_ext_piped(spec->ext)))
 		return "the rows it unnests are made by the process that runs the scan";
@@ -970,7 +968,7 @@ sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelO
 							const SiftAggSpec *spec, List *having, List *child_paths)
 {
 	if (!root->glob->parallelModeOK || !rel->consider_parallel || agg_query_has_rls(root) ||
-		OidIsValid(spec->text_indexoid) || spec->nparts > 0 || spec->proj != NULL ||
+		OidIsValid(spec->text_indexoid) || spec->nparts > 0 ||
 		(sift_agg_exact_float && sift_agg_has_float_sum_avg(spec)) || sift_agg_spec_serial_why(root, spec) != NULL ||
 		unsafe_for_workers(root, spec, output_rel, having) ||
 		agg_node_has_exec_param((Node *) list_make3(spec->indexqual, output_rel->reltarget->exprs, having)))

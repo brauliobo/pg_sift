@@ -963,21 +963,3 @@ sift_agg_explain_preagg(const SiftAggSpec *spec, const SiftAggScanStats *stats, 
 	if (OidIsValid(spec->derived_preagg) && (!es->analyze || stats->derived_preagg_used))
 		ExplainPropertyText("Derived Index", get_rel_name(spec->derived_preagg), es);
 }
-
-void
-sift_agg_explain_proj(const SiftAggSpec *spec, const SiftProjResult *proj, ExplainState *es)
-{
-	if (!es->analyze)
-	{
-		if (spec->proj != NULL)
-			ExplainPropertyText("Projection", spec->proj, es);
-		return;
-	}
-	if (!proj->used)
-		return;
-	ExplainPropertyText("Projection", proj->name, es);
-	ExplainPropertyInteger("Projection Parts Used", NULL, proj->nparts, es);
-	ExplainPropertyInteger("Projection Parts Subtracted", NULL, proj->nsubtracted, es);
-	ExplainPropertyInteger("Base Parts Read", NULL, proj->nbase, es);
-	ExplainPropertyInteger("Base Rows Read", NULL, proj->nrest_rows, es);
-}

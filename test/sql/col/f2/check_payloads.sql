@@ -86,11 +86,11 @@ DROP TABLE fs, eg;
 CREATE TABLE pc (id bigint, tenant int, status text, amount bigint);
 CREATE INDEX pc_idx ON pc USING sift_col (id, tenant, status, amount) WITH (key_order = 'id');
 INSERT INTO pc SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50 FROM generate_series(1, 20000) i;
-SELECT sift.create_projection('pc_idx', 'pc_sort', 'ORDER BY amount, id');
 VACUUM pc;
-SELECT problems('pc_idx', '%');
-SELECT check_flip('pc_idx', 1, 0, 0);
-SELECT problems('pc_idx', '%');
+CREATE INDEX pc_sort ON pc USING sift_proj (amount, id) WITH (base = 'pc_idx');
+SELECT problems('pc_sort', '%');
+SELECT check_flip('pc_sort', 1, 0, 0);
+SELECT problems('pc_sort', '%');
 DROP TABLE pc;
 
 -- a batch of the micro-slab that claims rows it does not hold

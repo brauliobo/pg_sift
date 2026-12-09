@@ -13,14 +13,11 @@ setup
 		END IF;
 	END $$;
 	CREATE TABLE iso_pd (id int PRIMARY KEY, k int, v int) USING sift_table;
+	SELECT sift.table_set_option('iso_pd', 'preagg', 'off');
 	INSERT INTO iso_pd SELECT i, i % 4, i % 10 FROM generate_series(1, 6000) i;
-	SELECT sift.create_projection('iso_pd', 'pd_agg', 'GROUP BY k MEASURES count(*), sum(v)');
-	SELECT sift.create_projection('iso_pd', 'pd_sort', 'ORDER BY v, id');
 	CREATE TABLE iso_pc (id int PRIMARY KEY, k int, v int) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_pc SELECT i, i % 4, i % 10 FROM generate_series(1, 6000) i;
-	CREATE INDEX iso_pc_idx ON iso_pc USING sift_col (id, k, v) WITH (key_order = 'id');
-	SELECT sift.create_projection('iso_pc_idx', 'pc_agg', 'GROUP BY k MEASURES count(*), sum(v)');
-	SELECT sift.create_projection('iso_pc_idx', 'pc_sort', 'ORDER BY v, id');
+	CREATE INDEX iso_pc_idx ON iso_pc USING sift_col (id, k, v) WITH (key_order = 'id', preagg = 'off');
 	CREATE TABLE iso_pw (id int PRIMARY KEY);
 }
 
@@ -31,7 +28,19 @@ setup
 
 setup
 {
+	CREATE INDEX pd_agg ON iso_pd USING sift_preagg (k) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule');
+	CREATE INDEX pd_sort ON iso_pd USING sift_proj (v, id);
+}
+
+setup
+{
 	VACUUM (FREEZE) iso_pc;
+}
+
+setup
+{
+	CREATE INDEX pc_agg ON iso_pc USING sift_preagg (k) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule', base = 'iso_pc_idx');
+	CREATE INDEX pc_sort ON iso_pc USING sift_proj (v, id) WITH (base = 'iso_pc_idx');
 }
 
 setup
@@ -41,7 +50,7 @@ setup
 	BEGIN
 		FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 			IF l ~ 'Custom Scan \(Sift' THEN r := substring(l from 'Custom Scan \((Sift [^)]+)\)'); END IF;
-			IF l ~ 'Projection: ' THEN r := r || ', ' || trim(l); END IF;
+			IF l ~ 'Projection: |Derived Index: ' THEN r := r || ', ' || trim(l); END IF;
 		END LOOP;
 		RETURN r;
 	END $$;

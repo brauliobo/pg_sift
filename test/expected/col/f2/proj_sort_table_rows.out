@@ -4,23 +4,15 @@ SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE st (k int, v int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO st SELECT g, g * 10 FROM generate_series(1, 5000) g;
-SELECT sift.create_projection('st', 'st_by_k', 'ORDER BY k');
- create_projection 
--------------------
- t
-(1 row)
-
+VACUUM ANALYZE st;
+CREATE INDEX st_by_k ON st USING sift_proj (k);
 ANALYZE st;
 CREATE TABLE sh (k int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO sh SELECT g, g * 10 FROM generate_series(1, 5000) g;
 CREATE INDEX sh_col ON sh USING sift_col (k, v);
-SELECT sift.create_projection('sh_col', 'sh_by_k', 'ORDER BY k');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM ANALYZE sh;
+CREATE INDEX sh_by_k ON sh USING sift_proj (k) WITH (base = 'sh_col');
+ANALYZE sh;
 RESET client_min_messages;
 EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM st ORDER BY k LIMIT 5;
                       QUERY PLAN                       
@@ -29,8 +21,10 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM st ORDER BY k LIMIT 5;
    Output: k, v
    ->  Custom Scan (Sift Projection Scan) on public.st
          Output: k, v
+         Derived Index: st_by_k
+         Projection Parts Used: 1
          Projection: st_by_k
-(5 rows)
+(7 rows)
 
 SELECT k, v FROM st ORDER BY k LIMIT 5;
  k | v  
@@ -60,9 +54,11 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM sh ORDER BY k LIMIT 5;
    Output: k, v
    ->  Custom Scan (Sift Projection Scan) on public.sh
          Output: k, v
+         Derived Index: sh_by_k
+         Projection Parts Used: 1
          Projection: sh_by_k
          Index Only: true
-(6 rows)
+(8 rows)
 
 SELECT k, v FROM sh ORDER BY k LIMIT 5;
  k | v  
@@ -82,12 +78,7 @@ CREATE TABLE sp (k int, g int, v int) USING sift_table WITH (autovacuum_enabled 
 -- 100,000 rows of which the projection holds 1,000: a pass over the table must cost far more than the projection scan
 INSERT INTO sp SELECT i, i % 100, i * 10 FROM generate_series(1, 100000) i;
 VACUUM sp;
-SELECT sift.create_projection('sp', 'sp_g0', 'ORDER BY k WHERE g = 0');
- create_projection 
--------------------
- t
-(1 row)
-
+CREATE INDEX sp_g0 ON sp USING sift_proj (k) WHERE g = 0;
 VACUUM ANALYZE sp;
 RESET client_min_messages;
 CREATE FUNCTION sp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$

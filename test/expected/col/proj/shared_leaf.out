@@ -43,20 +43,15 @@ DECLARE line text; found boolean := false;
 BEGIN
 	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		found := found OR line LIKE '%Projection: ' || proj || '%';
+		found := found OR line LIKE '%Projection: ' || proj || '%' OR line LIKE '%Derived Index: ' || proj || '%';
 	END LOOP;
 	RETURN found;
 END $$;
 CREATE TABLE ev (id bigint, ts timestamp, v int);
-CREATE INDEX ev_idx ON ev USING sift_col (id, ts, v) WITH (key_order = 'id');
+CREATE INDEX ev_idx ON ev USING sift_col (id, ts, v) WITH (key_order = 'id', preagg = 'off');
 INSERT INTO ev SELECT i, TIMESTAMP '2025-01-01' + (i % 60) * interval '1 day' + (i % 24) * interval '1 hour', i % 100 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('ev_idx', 'ev_ts_month', 'GROUP BY ts, date_trunc(''month'', ts) MEASURES count(*), sum(v)');
- create_projection 
--------------------
- t
-(1 row)
-
 VACUUM ev;
+CREATE INDEX ev_ts_month ON ev USING sift_preagg (ts, date_trunc('month', ts)) INCLUDE (v) WITH (measures = 'count(*), sum(v)', granularity = 'granule', base = 'ev_idx');
 SELECT q, p_same(q) FROM (VALUES
 	('SELECT count(*), sum(v) FROM ev WHERE ts >= ''2025-01-15'''),
 	('SELECT count(*) FILTER (WHERE ts >= ''2025-01-15''), sum(v) FROM ev'),
@@ -79,19 +74,8 @@ CREATE TABLE so (id bigint, g int, v bigint);
 CREATE INDEX so_idx ON so USING sift_col (id, g, v) WITH (key_order = 'id');
 INSERT INTO so SELECT i, i % 20, i % 1000 FROM generate_series(1, 20000) i;
 VACUUM so;
-SELECT sift.create_projection('so_idx', 'so_hot', 'ORDER BY g, v, id WHERE g >= 0');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('so_idx', 'so_all', 'ORDER BY v, id');
- create_projection 
--------------------
- t
-(1 row)
-
-VACUUM so;
+CREATE INDEX so_hot ON so USING sift_proj (g, v, id) WITH (base = 'so_idx') WHERE g >= 0;
+CREATE INDEX so_all ON so USING sift_proj (v, id) WITH (base = 'so_idx');
 CREATE FUNCTION so_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN
@@ -117,9 +101,9 @@ SELECT so_plan('EXECUTE all_v(7)');
                    so_plan                    
 ----------------------------------------------
  ->  Custom Scan (Sift Projection Scan) on so
+ Projection Parts Used: 1
  Projection: so_all
  Source: Ordered projection
- Projection Parts Used: 1
  Projection Parts Sought: 1
  Projection Granules Skipped: 2
  Projection Granules Read: 1
@@ -129,9 +113,9 @@ SELECT so_plan('EXECUTE all_v(NULL)');
                    so_plan                    
 ----------------------------------------------
  ->  Custom Scan (Sift Projection Scan) on so
+ Projection Parts Used: 0
  Projection: so_all
  Source: None
- Projection Parts Used: 0
  Projection Parts Sought: 0
  Projection Granules Skipped: 0
  Projection Granules Read: 0
@@ -173,9 +157,9 @@ SELECT so_plan('SELECT id FROM so WHERE g > 12 ORDER BY g, v, id LIMIT 3');
                    so_plan                    
 ----------------------------------------------
  ->  Custom Scan (Sift Projection Scan) on so
+ Projection Parts Used: 1
  Projection: so_hot
  Source: Ordered projection
- Projection Parts Used: 1
  Projection Parts Sought: 1
  Projection Granules Skipped: 1
  Projection Granules Read: 1

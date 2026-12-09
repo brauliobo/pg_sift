@@ -4,7 +4,7 @@
  *   FROM fact l LEFT | INNER JOIN LATERAL (SELECT .. FROM dim r WHERE r.k = l.k AND r.ts <= l.ts ORDER BY r.ts DESC LIMIT 1) x ON true
  *
  * and its mirror (r.ts >= l.ts ORDER BY r.ts ASC LIMIT 1), with < and > as the strict forms, executed as one merge of the two sides instead of one index probe for each fact row. dim is a table whose parts
- * are sorted by (k, ts) (the key_order of a sift_table of format major 2, or a SIFT_PROJ_SORT projection), so its batches come in that order and the fact rows are taken in that order too: the merge reads
+ * are sorted by (k, ts) (the key_order of a sift_table of format major 2, or a sift_proj projection), so its batches come in that order and the fact rows are taken in that order too: the merge reads
  * each side once, O(N + M) with no sort and a state of one dim row. Fact rows that are not in order (the fact table has another key_order) go to sift_asof_match_arrays, one binary search of an in-memory
  * dim for each.
  *

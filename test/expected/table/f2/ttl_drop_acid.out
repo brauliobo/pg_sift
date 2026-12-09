@@ -89,12 +89,6 @@ SELECT count(*) = 1000 AS five_days_left FROM dp;
 
 CREATE TABLE pt (id int, at timestamptz NOT NULL) PARTITION BY RANGE (at);
 CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM ('2030-01-01') TO ('2031-01-01') USING sift_table;
-SELECT sift.create_projection('pt', 'p', 'ORDER BY id');
-ERROR:  "pt" is a partitioned table, which holds no parts
-HINT:  Run it on the partitions of "pt".
-SELECT sift.drop_projection('pt', 'p');
-ERROR:  "pt" is a partitioned table, which holds no parts
-HINT:  Run it on the partitions of "pt".
 SELECT * FROM sift.drop_parts_before('pt', now());
 ERROR:  "pt" is a partitioned table, which holds no parts
 HINT:  Run it on the partitions of "pt".

@@ -6,8 +6,8 @@ DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THE
 CREATE TABLE ps (id int, k int4, v int4);
 CREATE INDEX ps_idx ON ps USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO ps SELECT i, (i::int8 * 7919 % 100003)::int, i % 50 FROM generate_series(1, 3000) i;
-SELECT sift.create_projection('ps_idx', 'by_k', 'ORDER BY k, id');
 VACUUM (ANALYZE) ps;
+CREATE INDEX by_k ON ps USING sift_proj (k, id) WITH (base = 'ps_idx');
 SET sift.enable_agg = off;
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;

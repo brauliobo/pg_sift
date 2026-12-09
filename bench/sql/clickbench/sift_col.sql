@@ -113,8 +113,8 @@ CREATE INDEX hits_col ON hits USING sift_col (WatchID, Title, EventTime, EventDa
   WITH (key_order = 'counterid, eventdate, userid, eventtime, watchid');
 VACUUM (FREEZE, ANALYZE) hits;
 --@ projections
--- run only when the build has the projection functions (SIFT_PT_PROJDIR); arm ch_proj then gets the same list
-SELECT sift.create_projection('hits_col', 'p_by_adv', 'GROUP BY AdvEngineID MEASURES count(*)');
-SELECT sift.create_projection('hits_col', 'p_by_region', 'GROUP BY RegionID MEASURES count(*), sum(AdvEngineID), sum(ResolutionWidth)');
-SELECT sift.create_projection('hits_col', 'p_by_counter_day', 'GROUP BY CounterID, EventDate MEASURES count(*)');
-SELECT sift.create_projection('hits_col', 'p_by_user', 'ORDER BY UserID, EventTime INCLUDE (SearchPhrase)');
+-- run only when the build has the derived projection AMs (sift_proj / sift_preagg); arm ch_proj then gets the same list
+CREATE INDEX p_by_adv ON hits USING sift_preagg (AdvEngineID) WITH (measures = 'count(*)', base = 'hits_col');
+CREATE INDEX p_by_region ON hits USING sift_preagg (RegionID) WITH (measures = 'count(*), sum(AdvEngineID), sum(ResolutionWidth)', base = 'hits_col');
+CREATE INDEX p_by_counter_day ON hits USING sift_preagg (CounterID, EventDate) WITH (measures = 'count(*)', base = 'hits_col');
+CREATE INDEX p_by_user ON hits USING sift_proj (UserID, EventTime) INCLUDE (SearchPhrase) WITH (base = 'hits_col');

@@ -21,8 +21,8 @@ CREATE INDEX p_idx ON p USING sift_col (id, tenant, status, amount) WITH (key_or
 INSERT INTO c SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50, i % 7, 'n' || i FROM generate_series(1, 20000) i;
 INSERT INTO ch SELECT * FROM c;
 INSERT INTO p SELECT * FROM c;
-SELECT sift.create_projection('p_idx', 'p_agg', 'GROUP BY tenant, status MEASURES count(*), sum(amount)');
 VACUUM (FREEZE) c, p;
+CREATE INDEX p_agg ON p USING sift_preagg (tenant, status) INCLUDE (amount) WITH (measures = 'count(*), sum(amount)', base = 'p_idx');
 
 CREATE FUNCTION delta_pages(idx regclass) RETURNS int LANGUAGE sql AS $$
 	SELECT count(*)::int FROM generate_series(0, pg_relation_size(idx) / 8192 - 1) n
@@ -58,7 +58,7 @@ UPDATE i SET amount = amount + 1 WHERE id % 10 = 0;
 SELECT p_check('an INCLUDE column the hint does not cover follows the value', p_same('SELECT count(*), sum(amount) FROM i WHERE id <= 4000') = 'same');
 
 VACUUM (FREEZE) c, p;
-SELECT p_check('the projection is served after vacuum', p_uses('SELECT tenant, status, count(*), sum(amount) FROM p GROUP BY tenant, status', 'p_agg'));
+SELECT p_check('the preagg is served after vacuum', p_uses('SELECT tenant, status, count(*), sum(amount) FROM p GROUP BY tenant, status', 'p_agg'));
 SELECT p_check('aggregate after vacuum', same('SELECT tenant, status, count(*), sum(amount) FROM c GROUP BY tenant, status'));
 SELECT p_check('every row after vacuum', same('SELECT id, tenant, status, amount, other FROM c'));
 SELECT p_check('sift.check is clean', count(*) = 0) FROM (SELECT * FROM sift.check('c_idx'::regclass) UNION ALL SELECT * FROM sift.check('p_idx'::regclass)) x;

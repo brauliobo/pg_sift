@@ -18,7 +18,6 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/meta.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "col/f2/l0/stage_int.h"
@@ -500,116 +499,6 @@ unique_key_changed(Relation index, const SiftF2LeafDiff *d)
 	return false;
 }
 
-/*
- * The leaves the projections of an index read, as a bloom of their numbers (a false hit refuses a patch, never admits one): the definitions are a scan of the catalog, so they are read once
- * for each generation of the projection directory that Block 0 names. A few indexes at once (the indexes of one table that an UPDATE stages in turn), the least recently used one replaced.
- */
-#define PROJ_LEAVES_SLOTS	8
-
-typedef struct ProjLeaves
-{
-	RelFileLocator locator;
-	uint64		used;			/* 0: a free slot */
-	bool		loaded;
-	uint64		manifest_version;
-	uint64		gen;
-	uint64		bloom;
-} ProjLeaves;
-
-static ProjLeaves proj_leaves[PROJ_LEAVES_SLOTS];
-static uint64 proj_leaves_tick;
-
-void
-sift_cdi_proj_leaves_forget(const RelFileLocator *locator)
-{
-	for (int i = 0; i < PROJ_LEAVES_SLOTS; i++)
-		if (RelFileLocatorEquals(proj_leaves[i].locator, *locator))
-			proj_leaves[i] = (ProjLeaves) {0};
-}
-
-static ProjLeaves *
-proj_leaves_of(Relation index)
-{
-	ProjLeaves *victim = &proj_leaves[0];
-
-	for (int i = 0; i < PROJ_LEAVES_SLOTS; i++)
-	{
-		if (proj_leaves[i].used != 0 && RelFileLocatorEquals(proj_leaves[i].locator, index->rd_locator))
-		{
-			proj_leaves[i].used = ++proj_leaves_tick;
-			return &proj_leaves[i];
-		}
-		if (proj_leaves[i].used < victim->used)
-			victim = &proj_leaves[i];
-	}
-	*victim = (ProjLeaves) {.locator = index->rd_locator,.used = ++proj_leaves_tick};
-	return victim;
-}
-
-static uint64
-leaf_bit(int leaf)
-{
-	return UINT64CONST(1) << (leaf % 64);
-}
-
-static uint64
-load_proj_leaves(Relation index)
-{
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projected leaves"),
-				old = MemoryContextSwitchTo(cx);
-	SiftProjColumns cols = sift_proj_columns_of_store(index, sift_f2_store_open(index));
-	bool	   *used = palloc(Max(cols.n, 1) * sizeof(bool));
-	int			ndefs;
-	SiftProjDef *defs = sift_proj_defs_load(index, &cols, &ndefs);
-	uint64		bloom = 0;
-
-	for (int i = 0; i < ndefs; i++)
-	{
-		if (!defs[i].spec_ok)
-		{
-			bloom = ~UINT64CONST(0);
-			continue;
-		}
-		sift_proj_spec_uses(&defs[i].spec, &cols, used);
-		for (int c = 0; c < cols.n; c++)
-			bloom |= used[c] ? leaf_bit(c) : 0;
-	}
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
-	return bloom;
-}
-
-static bool
-projected_leaf_changed(Relation index, const SiftF2LeafDiff *d)
-{
-	SiftShmIndexMeta meta;
-	ProjLeaves *pl;
-
-	if (d->nchanged == 0)
-		return false;
-	meta = sift_f2_manifest_meta(index);
-
-	if ((meta.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) == 0)
-		return false;
-	pl = proj_leaves_of(index);
-	if (!pl->loaded || pl->manifest_version != meta.manifest_version)
-	{
-		SiftColMetaPageData disk = sift_col_meta_read(index);
-
-		if (!pl->loaded || pl->gen != disk.proj_dir_gen)
-		{
-			pl->bloom = load_proj_leaves(index);
-			pl->gen = disk.proj_dir_gen;
-			pl->loaded = true;
-		}
-		pl->manifest_version = disk.manifest_version;
-	}
-	for (int i = 0; i < d->nchanged; i++)
-		if (pl->bloom & leaf_bit(d->leaf[i]))
-			return true;
-	return false;
-}
-
 /* PostgreSQL hints indexUnchanged from the key columns only: an entry with INCLUDE columns may still have changed leaves */
 static bool
 entry_unchanged(Relation index, bool index_unchanged)
@@ -638,7 +527,7 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 		res = (SiftF2DiffResult) {.pred = SIFT_PRED_BOTH};
 	else
 		sift_f2_diff_update(env, oldt, newt, &res);
-	if (res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected || unique_key_changed(env->index, &res.leaves) || projected_leaf_changed(env->index, &res.leaves) ||
+	if (res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected || unique_key_changed(env->index, &res.leaves) ||
 		sift_f2_scope_reads_any(env->index, res.leaves.leaf, res.leaves.nchanged) || !locate_row(env->index, store, st, old_tid, &loc, &ent))
 		return false;
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};

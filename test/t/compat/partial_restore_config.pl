@@ -1,5 +1,5 @@
 # A dump without one table (pg_dump --exclude-table) restores the TTL policies and the declared paths of the others: the rows of the table that is
-# not there are skipped, as those of sift.table_option_values and sift.projection_defs are, and no COPY aborts.
+# not there are skipped, as those of sift.table_option_values are, and no COPY aborts.
 use strict;
 use warnings FATAL => 'all';
 use lib "$ENV{SIFT_REPO}/test/t/lib";

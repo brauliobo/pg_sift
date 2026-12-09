@@ -59,6 +59,8 @@ DROP INDEX review_filtered;
 
 CREATE INDEX review_granule ON review_orders USING sift_preagg (vendor) INCLUDE (amount) WITH (granularity = 'granule');
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 GROUP BY vendor');
+SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 OR vendor > 3 GROUP BY vendor');
+SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 OR id > 23000 GROUP BY vendor');
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE amount > 2 GROUP BY vendor');
 SELECT * FROM pg_temp.review_summary('SELECT vendor, count(*) FROM review_orders WHERE vendor = 2 GROUP BY vendor LIMIT 1');
 SET sift.enable_scan = off;

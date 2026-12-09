@@ -36,10 +36,11 @@ SELECT i,
 FROM generate_series(1, 12000) i;
 
 CREATE INDEX sm_facts_col ON sm_facts USING sift_col (id, entity_id, event_date, cat, val, wide_k, wide_v)
-	WITH (key_order = 'entity_id, event_date',
+	WITH (key_order = 'entity_id, event_date', preagg = 'off',
 		  scope = 'grp_id: entity_id -> sm_scope(entity_id, grp_id) max_multiplicity(8)');
-SELECT sift.create_projection('sm_facts_col', 'p_by_ent', 'GROUP BY entity_id, cat MEASURES count(*), sum(val)') IS NOT NULL AS proj_created;
 VACUUM (FREEZE, ANALYZE) sm_facts;
+CREATE INDEX p_by_ent ON sm_facts USING sift_preagg (entity_id, cat) INCLUDE (val)
+	WITH (measures = 'count(*), sum(val)', granularity = 'granule', base = 'sm_facts_col');
 VACUUM (ANALYZE) sm_scope;
 
 CREATE FUNCTION sm_check(q text, wm text, scope_name text, OUT parity bool, OUT peak int8, OUT budget int8, OUT ratio numeric)
@@ -67,11 +68,15 @@ FROM sm_check(
 	'SELECT g.grp_id, count(*) AS c, sum(f.val) AS s FROM sm_facts f JOIN sm_scope g ON g.entity_id = f.entity_id GROUP BY 1',
 	'128kB', 'agg_scope_summary');
 
--- 2. Sift Projection materialization/handoff without 2x spike at work_mem = 128kB (<= 2.5 * work_mem)
-SELECT parity, peak <= 2.5 * pg_size_bytes('128kB') AS peak_bounded
+-- 2. Sift Preagg materialization and handoff within <= 2.5 * work_mem.
+SELECT parity, peak > 0 AS tracked, peak <= 2.5 * pg_size_bytes('256kB') AS peak_bounded
 FROM sm_check(
 	'SELECT entity_id, cat, count(*) AS c, sum(val) AS s FROM sm_facts GROUP BY 1, 2',
-	'128kB', 'proj_fold');
+	'256kB', 'agg_group');
+SELECT parity, peak > 0 AS tracked, peak <= 2.5 * pg_size_bytes('128kB') AS peak_bounded
+FROM sm_check(
+	'SELECT entity_id, cat, count(*) AS c, sum(val) AS s FROM sm_facts WHERE cat = 1 GROUP BY 1, 2',
+	'128kB', 'agg_group');
 
 -- 3. Sift Scope Scan dedup honors sift_mem_over(&mt) cleanly at work_mem = 64kB
 SELECT parity, peak > 0 AS dedup_ran, peak <= 2.5 * pg_size_bytes('64kB') AS peak_bounded

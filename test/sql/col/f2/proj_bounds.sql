@@ -9,7 +9,7 @@ SET max_parallel_workers_per_gather = 0;
 CREATE FUNCTION p_plan(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; seen bool := false;
 BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan|Projection: '; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan|Derived Index: '; END LOOP;
 	RETURN seen;
 END $$;
 -- q against ref, the same statement in a form no projection serves (no Sift aggregate, an order by an expression)
@@ -22,27 +22,23 @@ BEGIN
 	RETURN CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT: ' || a || ' / ' || b END;
 END $$;
 
--- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns, NOT only before a boolean column
+-- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns
 CREATE TABLE w (id int, a int, b int, c int, d int, e int, f int, g int, h int, flag bool, n numeric(10, 2), label char(4));
 CREATE INDEX w_col ON w USING sift_col (id, a, b, c, d, e, f, g, h, flag, n, label) WITH (key_order = 'id');
-SELECT sift.create_projection('w_col', 'nine', 'ORDER BY id, a, b, c, d, e, f, g, h');
-SELECT sift.create_projection('w_col', 'nine_g', 'GROUP BY id, a, b, c, d, e, f, g, h MEASURES count(*)');
-SELECT sift.create_projection('w_col', 'not_cmp', 'ORDER BY id WHERE NOT a > 5');
-SELECT sift.create_projection('w_col', 'not_in', 'ORDER BY id WHERE NOT a IN (1, 2)');
-SELECT sift.create_projection('w_col', 'eight', 'ORDER BY id, a, b, c, d, e, f, g');
-SELECT sift.create_projection('w_col', 'not_flag', 'ORDER BY id WHERE NOT flag');
-SELECT spec FROM sift.secondary_projections WHERE name = 'not_flag';
+CREATE INDEX nine ON w USING sift_proj (id, a, b, c, d, e, f, g, h);
+CREATE INDEX nine_g ON w USING sift_preagg (id, a, b, c, d, e, f, g, h) WITH (measures = 'count(*)', base = 'w_col');
+CREATE INDEX eight ON w USING sift_proj (id, a, b, c, d, e, f, g);
 SELECT format('CREATE TABLE wide (%s) USING sift_table', string_agg(format('c%s int', i), ', ')) FROM generate_series(1, 140) i \gexec
-SELECT sift.create_projection('wide', 'all', 'ORDER BY c1');
-SELECT sift.create_projection('wide', 'some', 'ORDER BY c1 INCLUDE (c2, c140)');
+CREATE INDEX wide_all ON wide USING sift_proj (c1);
+CREATE INDEX wide_some ON wide USING sift_proj (c1) INCLUDE (c2, c140);
 DROP TABLE wide;
 
 -- a sort projection on a sift_col index: the rows the heap deleted or moved since it was written are not among the rows a LIMIT counts
 CREATE TABLE s (id int, k int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX s_col ON s USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO s SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('s_col', 'by_k', 'ORDER BY k, id');
 VACUUM (ANALYZE) s;
+CREATE INDEX by_k ON s USING sift_proj (k, id) INCLUDE (v) WITH (base = 's_col');
 SET sift.enable_agg = off;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
@@ -56,8 +52,8 @@ SELECT p_same('SELECT id, k FROM s WHERE k >= 0 ORDER BY k, id LIMIT 12 OFFSET 3
 CREATE TABLE so (id int, k int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX so_col ON so USING sift_col (id, k, v) WITH (key_order = 'id', track_changes = 'off');
 INSERT INTO so SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
-SELECT sift.create_projection('so_col', 'by_k_untracked', 'ORDER BY k, id');
 VACUUM (ANALYZE) so;
+CREATE INDEX by_k_untracked ON so USING sift_proj (k, id) WITH (base = 'so_col');
 DELETE FROM so WHERE k < 3;
 UPDATE so SET k = k + 2000 WHERE k BETWEEN 3 AND 4;
 SELECT p_plan('SELECT id, k FROM so ORDER BY k, id LIMIT 5') AS served;
@@ -78,20 +74,22 @@ DEALLOCATE s_page;
 CREATE TABLE st (id int, t text COLLATE "C") WITH (autovacuum_enabled = false);
 CREATE INDEX st_col ON st USING sift_col (id, t) WITH (key_order = 'id');
 INSERT INTO st SELECT i, md5(i::text) FROM generate_series(1, 2000) i;
-SELECT sift.create_projection('st_col', 'by_t', 'ORDER BY t, id');
 VACUUM (ANALYZE) st;
+CREATE INDEX by_t ON st USING sift_proj (t, id) WITH (base = 'st_col');
 SELECT p_plan('SELECT t FROM st ORDER BY t, id LIMIT 3') AS default_order, p_plan('SELECT t FROM st ORDER BY t USING ~<~, id LIMIT 3') AS pattern_order;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET sift.enable_agg;
 
--- an aggregate projection: a char(n) group key (blank padded equality) is never read from it; a FILTER on a numeric column of the rows the projection does not stand for, NaN in some, is
--- the heap's answer
+-- a preaggregate index: a char(n) group key (blank padded equality) is refused; a FILTER on a numeric column is refused, and NaN in rows matches the heap
 INSERT INTO w SELECT i, i % 4, 0, 0, 0, 0, 0, 0, 0, i % 2 = 0, i % 13, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END FROM generate_series(1, 4000) i;
-SELECT sift.create_projection('w_col', 'by_label', 'GROUP BY label MEASURES count(*)');
-SELECT sift.create_projection('w_col', 'by_a', 'GROUP BY a MEASURES count(*), count(*) FILTER (WHERE n > 5)');
-SELECT sift.create_projection('w_col', 'labels_by_a', 'GROUP BY a MEASURES count(DISTINCT label)');
 VACUUM (ANALYZE) w;
+CREATE INDEX by_label ON w USING sift_preagg (label) WITH (measures = 'count(*)', base = 'w_col');
+CREATE INDEX bad_filter ON w USING sift_preagg (a) WITH (measures = 'count(*) FILTER (WHERE n > 5)', granularity = 'granule', base = 'w_col');
+CREATE INDEX by_a ON w USING sift_preagg (a) WITH (measures = 'count(*), count(*) FILTER (WHERE flag)', granularity = 'granule', base = 'w_col');
+SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a') AS filter_served,
+	p_same('SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE flag) FROM w GROUP BY a');
+CREATE INDEX labels_by_a ON w USING sift_preagg (a) WITH (measures = 'count(DISTINCT label)', base = 'w_col');
 SELECT p_plan('SELECT label, count(*) FROM w GROUP BY label') AS label_served, p_same('SELECT label, count(*) FROM w GROUP BY label', 'SELECT label, count(*) FROM w GROUP BY label');
 SELECT p_plan('SELECT a, count(DISTINCT label) FROM w GROUP BY a') AS distinct_label_served,
 	p_same('SELECT a, count(DISTINCT label) FROM w GROUP BY a', 'SELECT a, count(DISTINCT label) FROM w GROUP BY a');
@@ -101,15 +99,15 @@ CREATE TABLE nd (id int, g int, t text COLLATE pb_nd, c char(4) COLLATE pb_nd, u
 CREATE INDEX nd_col ON nd USING sift_col (id, g, t, c, u) WITH (key_order = 'id');
 INSERT INTO nd SELECT i, i % 3, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB' END, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB  ' END, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END
 	FROM generate_series(1, 3000) i;
-SELECT sift.create_projection('nd_col', 'nd_t', 'GROUP BY g MEASURES count(DISTINCT t)');
-SELECT sift.create_projection('nd_col', 'nd_c', 'GROUP BY g MEASURES count(DISTINCT c)');
-SELECT sift.create_projection('nd_col', 'nd_u', 'GROUP BY g MEASURES count(DISTINCT u)');
 VACUUM (ANALYZE) nd;
+CREATE INDEX nd_t ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT t)', base = 'nd_col');
+CREATE INDEX nd_c ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT c)', base = 'nd_col');
+CREATE INDEX nd_u ON nd USING sift_preagg (g) WITH (measures = 'count(DISTINCT u)', base = 'nd_col');
 SELECT p_plan('SELECT g, count(DISTINCT t) FROM nd GROUP BY g') AS nd_text_served, p_plan('SELECT g, count(DISTINCT c) FROM nd GROUP BY g') AS nd_char_served,
 	p_plan('SELECT g, count(DISTINCT u) FROM nd GROUP BY g') AS bpchar_served,
 	p_same('SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g', 'SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g');
-SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS filter_served;
 INSERT INTO w SELECT 4000 + i, i % 4, 0, 0, 0, 0, 0, 0, 0, true, CASE WHEN i % 3 = 0 THEN 'NaN'::numeric ELSE i END, 'cd' FROM generate_series(1, 60) i;
+SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS numeric_filter_served;
 SELECT p_same('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a');
 
 -- quantile sketches: at most 256 kll columns; a column of the table is never answered by the sketch of an index expression of the same name

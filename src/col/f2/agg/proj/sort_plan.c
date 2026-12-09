@@ -239,7 +239,7 @@ sort_unpack(const List *l)
 static SiftAggProjQuery
 sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *preds)
 {
-	SiftAggProjQuery q = {.wants_rows = true,.norder = s->norder,.limit = s->limit};
+	SiftAggProjQuery q = {.norder = s->norder,.limit = s->limit};
 
 	for (int i = 0; i < s->norder; i++)
 	{
@@ -309,6 +309,7 @@ add_order(SortPlan *p, const PathKey *pk)
 	int			leaf = att > 0 ? p->store->att_first[att] : -1;
 
 	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !sift_derived_proj_orderable(v->vartype, ec->ec_collation) ||
+		(v->vartype == NUMERICOID && p->cols.col[leaf].kind != SIFT_CELL_INT) ||
 		pk->pk_opfamily != sift_default_btree_opfamily(v->vartype))
 		return false;
 	s->order_att[s->norder] = att;
@@ -471,38 +472,16 @@ compile_ios(SortPlan *p)
 	return s->norder + list_length(p->keys) + s->iosc.n <= sift_limit(proj_cols, SIFT_PROJ_MAX_COLS) * 2;
 }
 
-/* A parameter has no value while the statement is planned: its predicate names the column and the operator the order serves, and proves no WHERE of a partial projection */
-static void
-unknown_param_values(SiftAggProjQuery *q, const List *keys)
-{
-	for (int k = 0; k < list_length(keys); k++)
-		if (!IsA(lsecond(list_nth_node(List, keys, k)), Const))
-			q->pred[k].cell = NULL;
-}
-
 static bool
 pick_projection(SortPlan *p, const SiftProjPred *preds)
 {
 	SiftAggProjQuery q = sort_query(&p->spec, p->store, preds);
-	RangeTblEntry *rte = planner_rt_fetch(p->rel->relid, p->root);
-	SiftAggProjHost host = {.rel = p->owner,.store = p->store};
-	bool        picked;
 
-	unknown_param_values(&q, p->keys);
-	if (p->derived != NULL)
-	{
-		if (p->spec.ios)
-			for (int i = 0; i < p->spec.iosc.n; i++)
-				if (!p->kept[p->spec.iosc.leaf[i]])
-					return false;
-		return sift_agg_proj_pick_sort((const SiftProjSpec *[]) {&p->derived_spec}, 1, &p->cols, &q) == 0;
-	}
-	if (p->ix != NULL)
-		host.heap = table_open(rte->relid, NoLock);
-	picked = sift_agg_proj_legacy_pick(&host, &p->cols, &q, p->spec.proj, p->rel->tuples, &p->base_rows);
-	if (host.heap != NULL)
-		table_close(host.heap, NoLock);
-	return picked;
+	if (p->spec.ios)
+		for (int i = 0; i < p->spec.iosc.n; i++)
+			if (!p->kept[p->spec.iosc.leaf[i]])
+				return false;
+	return sift_agg_proj_pick_sort((const SiftProjSpec *[]) {&p->derived_spec}, 1, &p->cols, &q) == 0;
 }
 
 static bool
@@ -536,7 +515,7 @@ compile_on(SortPlan *p)
 	const bool	ulim = !lookup && p->root->query_pathkeys == NIL;
 	bool        unbounded = p->root->parse->limitCount == NULL;
 
-	if ((p->derived == NULL && ((!lookup && unbounded) || !sift_proj_relation_has(p->owner))) || (lookup && p->rel->rows > SORT_LOOKUP_MAX_ROWS))
+	if (lookup && p->rel->rows > SORT_LOOKUP_MAX_ROWS)
 		return false;
 	p->store = sift_f2_store_open(p->owner);
 	p->cols = sift_proj_columns_of_store(p->owner, p->store);
@@ -544,15 +523,12 @@ compile_on(SortPlan *p)
 		.limit_expr = p->root->parse->limitCount,.offset_expr = p->root->parse->limitOffset != NULL ? p->root->parse->limitOffset : (Node *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(0), false, true)};
 	p->keys = NIL;
 	p->kept = NULL;
-	if (p->derived != NULL)
-	{
-		if (!sift_agg_proj_am_pick(p->derived, &p->binding, &p->cols, &p->derived_spec, p->rel->tuples, &p->base_rows))
-			return false;
-		p->kept = palloc_array(bool, p->cols.n);
-		sift_proj_spec_uses(&p->derived_spec, &p->cols, p->kept);
-		p->spec.derivedoid = RelationGetRelid(p->derived);
-		strlcpy(p->spec.proj, RelationGetRelationName(p->derived), sizeof(p->spec.proj));
-	}
+	if (!sift_agg_proj_am_pick(p->derived, &p->binding, &p->cols, &p->derived_spec, p->rel->tuples, &p->base_rows))
+		return false;
+	p->kept = palloc_array(bool, p->cols.n);
+	sift_proj_spec_uses(&p->derived_spec, &p->cols, p->kept);
+	p->spec.derivedoid = RelationGetRelid(p->derived);
+	strlcpy(p->spec.proj, RelationGetRelationName(p->derived), sizeof(p->spec.proj));
 	foreach_ptr(PathKey, pk, p->root->query_pathkeys)
 		if (!add_order(p, pk))
 			return false;
@@ -594,42 +570,6 @@ add_sort_path(SortPlan *p)
 	add_path(p->rel, &cp->path);
 }
 
-/* Does the sift_table keep its rows in Format 2.0 (and so serve the statement itself) */
-static bool
-sort_table_path(SortPlan *p, Oid relid)
-{
-	Relation	heap = table_open(relid, AccessShareLock);
-	bool		f2 = sift_tbl_ops(heap) == &sift_tbl_v2_ops;
-
-	if (f2)
-	{
-		p->owner = heap;
-		if (compile_on(p))
-			add_sort_path(p);
-	}
-	table_close(heap, NoLock);
-	return f2;
-}
-
-static void
-sort_index_paths(SortPlan *p)
-{
-	foreach_ptr(IndexOptInfo, ix, p->rel->indexlist)
-	{
-		Relation	irel;
-
-		if (ix->relam != sift_catalog()->col_am || (ix->indpred != NIL && !ix->predOK) || ix->hypothetical ||
-			sift_col_index_oid_engine(ix->indexoid) != sift_col_v2_ops.major)
-			continue;
-		irel = index_open(ix->indexoid, AccessShareLock);
-		p->ix = ix;
-		p->owner = irel;
-		if (!sift_col_rel(irel)->stale && compile_on(p))
-			add_sort_path(p);
-		index_close(irel, NoLock);
-	}
-}
-
 static void
 sort_derived_paths(SortPlan *p, Relation heap, List *indexes)
 {
@@ -656,8 +596,6 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 		prev_pathlist_hook(root, rel, rti, rte);
 	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte) || sift_rel_unique_bound(root, rel))
 		return;
-	if (!sift_relid_is_sift_table(rte->relid) || !sort_table_path(&p, rte->relid))
-		sort_index_paths(&p);
 	indexes = sift_agg_proj_am_indexes(rel);
 	if (indexes != NIL)
 	{
@@ -966,8 +904,6 @@ sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : st->spec->limit == 0 ? "None" : "Base relation with bounded sort", es);
 		if (st->spec->ios && st->scan != NULL)
 			ExplainPropertyInteger("Heap Fetches", NULL, st->nfetch, es);
-		if (st->derived == NULL)
-			ExplainPropertyInteger("Projection Parts Used", NULL, stats.nparts, es);
 		ExplainPropertyInteger("Projection Parts Sought", NULL, stats.nseeked, es);
 		ExplainPropertyInteger("Projection Granules Skipped", NULL, stats.granules_skipped, es);
 		ExplainPropertyInteger("Projection Granules Read", NULL, stats.granules_read, es);

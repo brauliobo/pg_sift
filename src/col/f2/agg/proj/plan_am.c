@@ -24,45 +24,13 @@
 #include "core/horizon.h"
 #include "table/f2/col_delta/col_delta.h"
 
-bool
-sift_agg_proj_legacy_pick(const SiftAggProjHost *host, const SiftProjColumns *cols,
-						const SiftAggProjQuery *q, char *name, double all, double *rest)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(host->rel);
-	int         nrefs;
-	int         ndefs;
-	int         n = 0;
-	SiftManifestProjRef *refs = sift_manifest_read_projs(host->rel, &meta, &nrefs);
-	SiftProjDef *defs = sift_proj_defs_load(host->rel, cols, &ndefs);
-	const SiftProjSpec **spec = palloc_array(const SiftProjSpec *, Max(ndefs, 1));
-	const SiftProjDef **def = palloc_array(const SiftProjDef *, Max(ndefs, 1));
-	int         best;
-
-	for (int i = 0; i < ndefs; i++)
-	{
-		const SiftManifestProjRef *ref = defs[i].spec_ok && defs[i].spec.kind == SIFT_PROJ_SORT ? sift_proj_find(refs, nrefs, defs[i].name) : NULL;
-
-		if (ref != NULL && ref->state == SIFT_PROJ_READY && ref->spec_hash == defs[i].hash)
-		{
-			spec[n] = &defs[i].spec;
-			def[n++] = &defs[i];
-		}
-	}
-	best = sift_agg_proj_pick_sort(spec, n, cols, q);
-	if (best < 0)
-		return false;
-	strlcpy(name, def[best]->name, SIFT_PROJ_NAME_LEN);
-	*rest = sift_agg_proj_plan_rest_rows(*host, name, all);
-	return true;
-}
-
 List *
 sift_agg_proj_am_indexes(const RelOptInfo *rel)
 {
 	List       *indexes = NIL;
 	Oid         am = sift_catalog()->proj_am;
 
-	if (sift_enable_agg && sift_enable_scan && OidIsValid(am))
+	if (sift_enable_scan && OidIsValid(am))
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 			if (ix->relam == am && !ix->hypothetical && (ix->indpred == NIL || ix->predOK))
 				indexes = lappend(indexes, ix);
@@ -151,20 +119,14 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 	SiftDerivedBase base = sift_derived_base_of(heap, host->rel, host->store);
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger ledger;
-	SiftProjDef *def;
-	SiftManifestProjRef *ref;
 
 	if (meta.nderived_links == 0 || !read_source(index, &base, &meta, &ledger, false))
 		return false;
-	def = palloc0(sizeof(*def));
-	ref = palloc0(sizeof(*ref));
-	if (!sift_derived_proj_spec(index, &base, &ctx->cols, &def->spec, false))
-		return false;
-	ref->kind = SIFT_PROJ_SORT;
-	ref->state = SIFT_PROJ_READY;
-	strlcpy(ref->name, RelationGetRelationName(index), sizeof(ref->name));
-	*source = (SiftAggProjSource) {.ref = ref,.def = def,.rel = index,
+	*source = (SiftAggProjSource) {.rel = index,
 		.parts = {.parts = palloc_array(SiftPartDesc, ledger.n),.links = palloc_array(SiftProjLink, ledger.n)}};
+	if (!sift_derived_proj_spec(index, &base, &ctx->cols, &source->spec, false))
+		return false;
+	strlcpy(source->name, RelationGetRelationName(index), sizeof(source->name));
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftDerivedRecord *r = &ledger.records[i];
@@ -177,7 +139,7 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 			source->parts.parts[source->parts.nparts++] = r->part;
 	}
 	qsort(source->parts.parts, source->parts.nparts, sizeof(SiftPartDesc), part_cmp);
-	source->att_bloom = projection_bloom(index, &base, &def->spec, &ctx->cols);
+	source->att_bloom = projection_bloom(index, &base, &source->spec, &ctx->cols);
 	return true;
 }
 

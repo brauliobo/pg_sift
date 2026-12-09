@@ -24,6 +24,7 @@ sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, const SiftF2
 			return false;
 		count = op == SIFT_COLOP_ISNULL ? zone->nnull : total - zone->nnull;
 	}
-	sift_agg_group_merge_cells(group, NULL, &(AggAcc) {.n = count}, 1);
+	if (count > 0 || !spec->constant_groups)
+		sift_agg_group_merge_cells(group, NULL, &(AggAcc) {.n = count}, 1);
 	return true;
 }

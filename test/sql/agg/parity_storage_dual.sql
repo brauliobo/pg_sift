@@ -22,9 +22,10 @@ SELECT i, i / 128, (i % 251) * 1024, (i % 269) * 0.125,
 FROM generate_series(1, 33024) i;
 INSERT INTO events SELECT * FROM facts;
 CREATE INDEX events_col ON events USING sift_col (ref_id, tenant_id, counter_a, value_num, value_txt, doc, items)
-  WITH (key_order = 'tenant_id, ref_id', paths = 'doc.counter_a int8, items[] int4');
+  WITH (key_order = 'tenant_id, ref_id', paths = 'doc.counter_a int8, items[] int4', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) facts, events;
-SELECT sift.create_projection('events_col', 'tenant_id', 'GROUP BY tenant_id MEASURES count(*), sum(counter_a) FILTER (WHERE counter_a > 1024)');
+CREATE INDEX events_pa_tenant ON events USING sift_preagg (tenant_id)
+  WITH (measures = 'count(*), sum(counter_a) FILTER (WHERE counter_a > 1024)', granularity = 'granule', base = 'events_col');
 
 CREATE FUNCTION pg_temp.storage_same(q text, require_pushdown bool) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE want text; got text; plan jsonb; before_bytes bigint;

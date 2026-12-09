@@ -20,16 +20,16 @@ INSERT INTO pl SELECT i, i % 5, i % 7, i % 11, 'x' FROM generate_series(1, 3000)
 CREATE INDEX pl_a ON pl USING sift_col (id, a) WITH (key_order = 'id');
 CREATE INDEX pl_b ON pl USING sift_col (id, b) WITH (key_order = 'id');
 CREATE INDEX pl_c ON pl USING sift_col (id, c) WITH (key_order = 'id');
-SELECT sift.create_projection('pl_a', 'by_a', 'GROUP BY a MEASURES count(*), sum(id)');
-SELECT sift.create_projection('pl_b', 'by_b', 'GROUP BY b MEASURES count(*), sum(id)');
-SELECT sift.create_projection('pl_c', 'by_c', 'GROUP BY c MEASURES count(*), sum(id)');
--- eight more indexes, each with a projection of pad: each UPDATE stages eleven indexes with projections, past the eight a backend remembers at once, so they evict one another
+CREATE INDEX by_a ON pl USING sift_preagg (a) INCLUDE (id) WITH (measures = 'count(*), sum(id)', base = 'pl_a');
+CREATE INDEX by_b ON pl USING sift_preagg (b) INCLUDE (id) WITH (measures = 'count(*), sum(id)', base = 'pl_b');
+CREATE INDEX by_c ON pl USING sift_preagg (c) INCLUDE (id) WITH (measures = 'count(*), sum(id)', base = 'pl_c');
+-- eight more indexes, each with a preagg on pad: each UPDATE stages eleven indexes, past the eight a backend remembers at once, so they evict one another
 DO $$ BEGIN FOR i IN 1..8 LOOP
 	EXECUTE format('CREATE INDEX pl_x%s ON pl USING sift_col (id, pad) WITH (key_order = ''id'')', i);
-	PERFORM sift.create_projection(format('pl_x%s', i), format('by_x%s', i), 'GROUP BY pad MEASURES count(*), sum(id)');
+	EXECUTE format('CREATE INDEX by_x%s ON pl USING sift_preagg (pad) INCLUDE (id) WITH (measures = ''count(*), sum(id)'', base = ''pl_x%s'')', i, i);
 END LOOP; END $$;
 VACUUM pl;
-SELECT name, rows > 0 AS has_rows FROM sift.secondary_projections WHERE name LIKE 'by_%' ORDER BY name;
+SELECT relation::text AS name, live_rows > 0 AS has_rows FROM sift.status() WHERE relation::text LIKE 'by_%' ORDER BY 1;
 
 -- each UPDATE changes a leaf of one projection only, then of another; the others are patched where they may be
 UPDATE pl SET a = a + 10 WHERE id % 3 = 0;

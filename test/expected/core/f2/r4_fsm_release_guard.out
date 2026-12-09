@@ -12,6 +12,9 @@ $$ SELECT string_agg(md5((i * 1000 + g)::text), '') FROM generate_series(1, 512)
 CREATE TABLE r4_t (id int PRIMARY KEY, v int, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO r4_t SELECT g, g % 50, md5(g::text) FROM generate_series(1, 2000) g;
 CREATE INDEX r4_idx ON r4_t USING sift_col (id, v);
+VACUUM r4_t;
+CREATE INDEX r4_proj ON r4_t USING sift_proj (v) INCLUDE (id);
+DELETE FROM r4_t WHERE id BETWEEN 1501 AND 1800;
 -- 1. Release guard rejects out-of-range blocks (metapage / allocator root) and duplicate releases (queued or free) under on_corruption = error
 SET sift.on_corruption = error;
 SELECT pg_temp.state_of($$SELECT sift._test_f2_release('r4_idx', 0, 1, 'none')$$) <> 'ok' AS guard_rejects_meta;
@@ -63,9 +66,9 @@ SELECT used_blocks AS base_used FROM sift.space('r4_idx') \gset
 SET sift.test_dsm_fail = 'manifest_reserve';
 SELECT pg_temp.state_of($$INSERT INTO r4_t SELECT g, g, md5(g::text) FROM generate_series(2001, 2200) g$$) <> 'ok' AS insert_aborted_reserve;
 ERROR:  sift test: the extents of the commit find no room in the release queue (manifest_reserve)
-SELECT pg_temp.state_of($$SELECT sift.create_projection('r4_idx', 'by_v', 'group by v measures count(*)')$$) <> 'ok' AS proj_aborted_reserve;
- proj_aborted_reserve 
-----------------------
+SELECT pg_temp.state_of($$VACUUM r4_t$$) <> 'ok' AS vac_aborted_reserve;
+ vac_aborted_reserve 
+---------------------
  t
 (1 row)
 
@@ -100,7 +103,7 @@ SELECT count(*) = 0 AS clean_after_rollbacks FROM sift.check('r4_idx', true);
 SELECT count(*) AS rows_intact FROM r4_t;
  rows_intact 
 -------------
-        2000
+        1700
 (1 row)
 
 -- 3. Uncommitted wide-blob + L0 slab rollback on sift_table under manifest failure

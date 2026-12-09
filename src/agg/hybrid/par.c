@@ -108,7 +108,7 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 
 	if (max_parallel_workers_per_gather <= 0 || !sift_parallel_scan || !rel->consider_parallel || !root->glob->parallelModeOK)
 		return;
-	if (dir == SIFT_HYB_OR || e->reads_score || spec->lock_k > 0 || spec->proj != NULL || spec->ext != NULL)
+	if (dir == SIFT_HYB_OR || e->reads_score || spec->lock_k > 0 || spec->ext != NULL)
 		return;
 	rte = planner_rt_fetch(rel->relid, root);
 	if (root->parse->hasRowSecurity || rte->securityQuals != NIL || rte->security_barrier)

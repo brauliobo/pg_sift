@@ -66,6 +66,7 @@ typedef struct SiftDerivedSourcePart
 
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, SiftDerivedBuild *build);
+#define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
 
 typedef struct SiftDerivedOps
@@ -128,6 +129,8 @@ extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 
+extern bool sift_derived_wants_restart(Relation index);
+extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more);
 
 #endif

@@ -12,11 +12,11 @@
 #include "col/f2/key/marks.h"
 #include "col/f2/l0/href.h"
 #include "col/f2/l0/shard_dir.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
 #include "col/granule/part/int.h"
-#include "core/f2/proj.h"
 #include "table/f2/blob.h"
 
 PG_FUNCTION_INFO_V1(sift_test_check_flip);
@@ -101,13 +101,16 @@ static const SiftPart *
 first_projection_part(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			n;
-	SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &n);
-	SiftProjParts parts;
+	SiftDerivedLedger ledger;
 
-	if (n == 0 || (parts = sift_manifest_read_proj_parts(rel, &refs[0])).nparts == 0)
-		elog(ERROR, "the relation has no projection part");
-	return sift_part_open(rel, parts.parts[0].header_blk, parts.parts[0].part_gen, SIFT_PROJ_PART_ID);
+	if (!sift_am_is_derived(meta.common.am_kind))
+		elog(ERROR, "the relation is not a derived projection");
+	sift_derived_ledger_read(rel, &meta, &ledger, false);
+	for (int i = 0; i < ledger.n; i++)
+		if (ledger.records[i].part.part_gen != 0)
+			return sift_part_open(rel, ledger.records[i].part.header_blk, ledger.records[i].part.part_gen, sift_derived_part_id(rel));
+	elog(ERROR, "the relation has no projection part");
+	pg_unreachable();
 }
 
 static const SiftPart *

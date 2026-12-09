@@ -33,6 +33,7 @@
 #include "col/f1/test/int.h"
 #include "core/f1/lane.h"
 #include "core/inspect.h"
+#include "core/meta_peek.h"
 #include "core/f1/store/store.h"
 
 PG_FUNCTION_INFO_V1(sift_test_col_wbuf_prepare);

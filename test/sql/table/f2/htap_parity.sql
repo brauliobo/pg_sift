@@ -94,15 +94,17 @@ SELECT ctid::text = :'ctid_before' AS col_delta_in_place,
 FROM dims WHERE id = 10;
 DROP TABLE dims;
 
--- 5. Inline SIFT_PROJ_AGG + date_trunc nbins matching + planner cost visibility.
+-- 5. Derived sift_preagg + date_trunc + planner cost visibility.
 CREATE TABLE event_facts (id int, entity_id int, event_ts timestamp, metric bigint) USING sift_table WITH (autovacuum_enabled = false);
-SELECT sift.create_projection('event_facts', 'daily_metrics', 'GROUP BY date_trunc(''day'', event_ts), entity_id MEASURES count(*), sum(metric)');
+SELECT sift.table_set_option('event_facts', 'preagg', 'off');
 INSERT INTO event_facts
 SELECT g, g % 10, timestamp '2026-01-01 00:00:00' + ((g % 30) * interval '1 day') + ((g % 24) * interval '1 hour'), g % 100
 FROM generate_series(1, 10000) g;
+VACUUM event_facts;
+CREATE INDEX daily_metrics ON event_facts USING sift_preagg (date_trunc('day', event_ts), entity_id) INCLUDE (metric)
+	WITH (measures = 'count(*), sum(metric)', granularity = 'granule');
 
--- Inline maintenance populated daily_metrics on write without VACUUM or refresh_projection.
-SELECT rows > 0 AS inline_proj_populated FROM sift.secondary_projections WHERE name = 'daily_metrics';
+SELECT live_rows > 0 AS inline_proj_populated FROM sift.status('daily_metrics');
 
 CREATE FUNCTION pg_temp.plan_cost(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE j json;
@@ -115,7 +117,7 @@ CREATE FUNCTION pg_temp.uses_proj(q text, pname text) RETURNS boolean LANGUAGE p
 DECLARE l text; hit boolean := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
-		hit := hit OR l LIKE '%Projection: ' || pname || '%';
+		hit := hit OR l LIKE '%Derived Index: ' || pname || '%';
 	END LOOP;
 	RETURN hit;
 END $$;
@@ -154,7 +156,7 @@ SELECT count(*) = 9600 AS no_ghost_rows_after_rollback,
        pg_temp.agg_parity('SELECT date_trunc(''second'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS sec_parity_after_dml
 FROM event_facts;
 
-SELECT sift.drop_projection('event_facts', 'daily_metrics') AS dropped_proj;
+DROP INDEX daily_metrics;
 SELECT pg_temp.plan_cost('SELECT date_trunc(''day'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS cost_without_proj \gset
 SELECT :cost_with_proj < :cost_without_proj AS planner_sees_proj_cost;
 

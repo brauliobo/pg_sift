@@ -1,11 +1,6 @@
 Parsed test spec with 3 sessions
 
-starting permutation: s1b s2d s3v s3v s1sort s1agg s1ref s1c
-create_projection
------------------
-t                
-(1 row)
-
+starting permutation: s1b s2d s3v s3v s3m s1sort s1agg s1ref s1c
 step s1b: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_rd;
 count
 -----
@@ -15,10 +10,21 @@ count
 step s2d: DELETE FROM iso_rd WHERE id % 10 = 3;
 step s3v: VACUUM (FREEZE) iso_rd;
 step s3v: VACUUM (FREEZE) iso_rd;
+step s3m: SELECT count(*) >= 0 FROM sift.maintain('rd_agg'); SELECT count(*) >= 0 FROM sift.maintain('rd_sort');
+?column?
+--------
+t       
+(1 row)
+
+?column?
+--------
+t       
+(1 row)
+
 step s1sort: SELECT iso_rd_node($$SELECT id FROM iso_rd WHERE v = 3 ORDER BY v, id LIMIT 3$$) AS node; SELECT id FROM iso_rd WHERE v = 3 ORDER BY v, id LIMIT 3;
-node                                     
------------------------------------------
-Sift Projection Scan, Projection: rd_sort
+node                                                             
+-----------------------------------------------------------------
+Sift Projection Scan, Derived Index: rd_sort, Projection: rd_sort
 (1 row)
 
 id
@@ -29,9 +35,9 @@ id
 (3 rows)
 
 step s1agg: SET LOCAL sift.agg_force = on; SELECT iso_rd_node($$SELECT k, count(*), sum(v) FROM iso_rd GROUP BY k$$) AS node; SELECT k, count(*), sum(v) FROM iso_rd GROUP BY k ORDER BY k;
-node          
---------------
-Sift Aggregate
+node                                 
+-------------------------------------
+Sift Aggregate, Derived Index: rd_agg
 (1 row)
 
 k|count| sum

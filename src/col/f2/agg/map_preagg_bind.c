@@ -5,7 +5,6 @@
 #include "agg/datum.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "core/catalog.h"
-#include "core/f2/proj.h"
 
 /* ---- the cube of a part ---- */
 
@@ -310,7 +309,7 @@ bind_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int n_nf_preds)
 
 		if (r == NULL || (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
 			continue;
-		part = sift_part_open_desc(stored->index, &r->part, SIFT_PROJ_PART_ID);
+		part = sift_part_open_desc(stored->index, &r->part, sift_derived_part_id(stored->index));
 		if (!(r->link.flags & SIFT_DERIVED_BASE_DICT_REF))
 		{
 			dict.rel = stored->index;

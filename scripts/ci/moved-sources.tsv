@@ -552,15 +552,12 @@ src/col/f2/preagg/	src/col/f2/preagg/v2.c	sift_preagg_
 src/col/f2/preagg/engine.c	src/col/f2/proj/agg.c	sift_preagg_
 src/col/f2/preagg/	src/col/f2/preagg/v2_read.c	sift_preagg_
 src/col/f2/proj/proj.h	src/col/f2/f2_proj.h	
-src/col/f2/proj/agg.c	src/col/f2/f2_proj_agg.c	
 src/col/f2/proj/build.c	src/col/f2/f2_proj_build.c	
 src/col/f2/proj/fresh.c	src/col/f2/f2_proj_fresh.c	
 src/col/f2/proj/overlay.c	src/col/f2/f2_proj_overlay.c	
 src/col/f2/proj/overlay.h	src/col/f2/f2_proj_overlay.h	
 src/col/f2/proj/scan.c	src/col/f2/f2_proj_scan.c	
 src/col/f2/proj/span.h	src/col/f2/f2_proj_span.h	
-src/col/f2/proj/spec.c	src/col/f2/f2_proj_spec.c	
-src/col/f2/proj/sql.c	src/col/f2/f2_proj_sql.c	
 src/col/f2/prune.c	src/col/f2/f2_prune.c	
 src/col/f2/pull_prune.c	src/col/f2/f2_pull_prune.c	
 src/col/f2/pull_prune.h	src/col/f2/f2_pull_prune.h	
@@ -662,12 +659,6 @@ src/col/f2/agg/proj/proj.c	src/col/f2/f2_v6_proj.c
 src/col/f2/agg/proj/proj.h	src/col/f2/f2_v6_proj.h	
 src/col/f2/agg/proj/ctx.c	src/col/f2/f2_v6_proj_ctx.c	
 src/col/f2/agg/proj/ctx.h	src/col/f2/f2_v6_proj_ctx.h	
-src/col/f2/agg/proj/distinct.c	src/col/f2/f2_v6_proj_distinct.c	
-src/col/f2/agg/proj/distinct.h	src/col/f2/f2_v6_proj_distinct.h	
-src/col/f2/agg/proj/exec.c	src/col/f2/f2_v6_proj_exec.c	
-src/col/f2/agg/proj/exec.h	src/col/f2/f2_v6_proj_exec.h	
-src/col/f2/agg/proj/fold.c	src/col/f2/f2_v6_proj_fold.c	
-src/col/f2/agg/proj/fold.h	src/col/f2/f2_v6_proj_fold.h	
 src/col/f2/agg/proj/host.c	src/col/f2/f2_v6_proj_host.c	
 src/col/f2/agg/proj/host.h	src/col/f2/f2_v6_proj_host.h	
 src/col/f2/agg/proj/in_seek.c	src/col/f2/f2_v6_proj_in_seek.c	
@@ -1216,8 +1207,6 @@ src/col/f2/l0/slab_flush.c	src/col/f2/l0/slab.c
 src/col/f2/l0/slab_flush.c	src/col/f2/l0_slab.c	
 src/col/f2/part/packed.c	src/col/f2/part/format.c	
 src/col/f2/part/packed.c	src/col/f2/part_format.c	
-src/col/f2/proj/move.c	src/col/f2/proj/build.c	
-src/col/f2/proj/move.c	src/col/f2/f2_proj_build.c	
 src/col/f2/tier/cache_io.c	src/col/f2/tier/cache.c	
 src/col/f2/tier/cache_io.c	src/col/f2/f2_tier_cache.c	
 src/core/cachelimit.c	src/core/cachebudget.c	

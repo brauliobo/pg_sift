@@ -25,7 +25,7 @@ def block(meta, rows):
     cases = sorted({r['case'] for r in rows}, key=lambda c: int(c[1:]))
     equal = {a: sum(1 for r in rows if r['arm'] == a and r['metric'] == 'md5_equal' and r['value'] == '1') for a in arms}
     metrics = [(m, t) for m, t in GROUPS if any(r['metric'] == m and r['value'] != 'NA' for r in rows)]
-    out = ['ClickBench `Q0`-`Q%d` on %s `hits` rows (%s data), %s; %s threads; pg_sift projections (`SIFT_PT_PROJDIR`) %s.' % (
+    out = ['ClickBench `Q0`-`Q%d` on %s `hits` rows (%s data), %s; %s threads; pg_sift derived projections (`sift_proj` / `sift_preagg`) %s.' % (
         len(cases) - 1, meta['tier'], meta['source'], meta['date'], meta['threads'], meta['projections']), '',
         '`md5_equal` against stock PostgreSQL (canonical row order, `AVG` columns to 9 significant digits, everything else exact): %s.' % ', '.join(
             '%s %d/%d' % (LABEL[a], equal[a], len(cases)) for a in arms), '']

@@ -13,10 +13,9 @@ setup
 setup		{ VACUUM iso_p; }
 setup
 {
-	SELECT sift.create_projection('iso_p_idx', 'iso_p_agg', 'GROUP BY tenant MEASURES count(*), sum(amount)');
-	SELECT sift.create_projection('iso_p_idx', 'iso_p_sort', 'ORDER BY tenant, amount, id');
+	CREATE INDEX iso_p_agg ON iso_p USING sift_preagg (tenant) INCLUDE (amount) WITH (measures = 'count(*), sum(amount)', granularity = 'granule', base = 'iso_p_idx');
+	CREATE INDEX iso_p_sort ON iso_p USING sift_proj (tenant, amount, id) WITH (base = 'iso_p_idx');
 }
-setup		{ VACUUM iso_p; }
 
 teardown
 {

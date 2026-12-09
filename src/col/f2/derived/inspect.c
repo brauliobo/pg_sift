@@ -8,11 +8,13 @@
 #include "utils/acl.h"
 #include "utils/lsyscache.h"
 
+#include "col/f2/check_int.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "core/check.h"
 #include "core/horizon.h"
@@ -65,16 +67,44 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
 }
 
+typedef struct DerivedCheckCtx
+{
+	Relation    heap;
+	Relation    index;
+} DerivedCheckCtx;
+
 static void
 check_storage(void *arg)
 {
-	Relation    index = arg;
-	bool        guarded = sift_horizon_read_guard(index);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
+	const DerivedCheckCtx *ctx = arg;
+	Relation    index = ctx->index;
+	SiftAmKind  kind = sift_derived_kind(index->rd_rel->relam);
+	bool        guarded;
+	SiftColMetaPageData meta;
 	SiftDerivedLedger ledger;
+	SiftProjPartSpec proj_layout;
 	uint64      rows = 0;
 	uint64      bytes = 0;
 
+	if (kind == SIFT_AM_PROJ)
+	{
+		SiftDerivedBase base = sift_derived_bind(ctx->heap, index);
+		SiftProjColumns cols;
+		SiftProjSpec proj_spec;
+
+		if (base.rel == NULL)
+			SIFT_CORRUPT(index, "The derived projection has no covering base relation.");
+		cols = sift_proj_columns_of_store(base.rel, base.store);
+		if (!sift_derived_proj_spec(index, &base, &cols, &proj_spec, false))
+		{
+			sift_derived_base_close(&base, ctx->heap);
+			SIFT_CORRUPT(index, "The derived projection definition does not match its base relation.");
+		}
+		sift_proj_part_spec(base.store, &proj_spec, &cols, &proj_layout);
+		sift_derived_base_close(&base, ctx->heap);
+	}
+	guarded = sift_horizon_read_guard(index);
+	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, false);
 	for (int i = 0; i < ledger.n; i++)
 	{
@@ -94,7 +124,7 @@ check_storage(void *arg)
 				SIFT_CORRUPT(index, "The scope summary of the derived index is damaged.");
 			sift_scope_meta_close(&scope);
 		}
-		else if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG)
+		else if (kind == SIFT_AM_PREAGG)
 		{
 			SiftPreaggPart *pa = sift_preagg_part_open(index, part);
 			SiftDerivedListPart *lookup = sift_derived_list_open(index, part);
@@ -116,8 +146,16 @@ check_storage(void *arg)
 				sift_derived_list_close(lookup);
 			sift_part_dicts_verify(index, part);
 		}
+		else if (kind == SIFT_AM_PROJ)
+		{
+			SiftPartitionEntry e = {.part_id = sift_derived_part_id(index)};
+			uint64      granules = 0;
+			uint64      part_rows = 0;
+
+			sift_f2_check_part(index, &proj_layout.spec, &e, &r->part, &granules, &part_rows);
+		}
 		else
-			(void) sift_part_granule_dir(index, part);
+			SIFT_CORRUPT(index, "A derived scope part has no scope flag.");
 		(void) sift_part_blocks(part, &n);
 		if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
 			rows += r->part.nrows;
@@ -146,13 +184,15 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 {
 	Relation    heap = table_open(IndexGetRelation(indexoid, false), AccessShareLock);
 	Relation    index;
+	DerivedCheckCtx ctx;
 
 	sift_inspect_maintain_table_acl(heap);
 	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
 	index = index_open(indexoid, AccessShareLock);
 	sift_inspect_require_ready(index);
+	ctx = (DerivedCheckCtx) {heap, index};
 	if (sift_check_step(ck, SIFT_CHECK_WHOLE, check_fsm, index) &&
-		sift_check_step(ck, SIFT_CHECK_WHOLE, check_storage, index))
+		sift_check_step(ck, SIFT_CHECK_WHOLE, check_storage, &ctx))
 		(void) sift_check_step(ck, SIFT_CHECK_WHOLE, check_blocks, index);
 	index_close(index, AccessShareLock);
 	table_close(heap, AccessShareLock);

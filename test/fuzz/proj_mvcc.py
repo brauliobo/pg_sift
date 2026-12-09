@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Differential fuzz of the projections of a sift_table (SIFT_PROJ_SORT: ORDER BY .. INCLUDE, SIFT_PROJ_AGG: GROUP BY .. MEASURES) against a heap twin, under
+"""Differential fuzz of the derived projections of a sift_table (sift_proj: (cols) INCLUDE, sift_preagg: (cols) INCLUDE) against a heap twin, under
 REPEATABLE READ while the parts the reader still sees die and the projections are dropped and built again.
 
   test/fuzz/proj_mvcc.py [--seeds 1-4] [--rounds 6] [--quick] [--out DIR] [--keep]
 
-A seed fills pt (sift_table) and its twin ph (heap) with the same rows, VACUUMs pt into parts and creates a sort and an aggregate projection drawn from the seed.
+A seed fills pt (sift_table) and its twin ph (heap) with the same rows, VACUUMs pt into parts and creates a sort (sift_proj) and a preagg (sift_preagg) index drawn from the seed.
 The writes of a round (INSERT, DELETE and UPDATE of ranges, the same on both) run while a REPEATABLE READ reader holds its snapshot, between them VACUUM,
-sift.maintain and a projection dropped and created again, so that a projection built after the reader's snapshot holds no row the reader sees and misses rows
-it does not. The checks are GROUP BY with and without WHERE on the projection's keys, ORDER BY .. LIMIT over the sort key, and a LIMIT inside an aggregate,
+sift.maintain and a derived index dropped and created again, so that an index built after the reader's snapshot holds no row the reader sees and misses rows
+it does not. The checks are GROUP BY with and without WHERE on the preagg's keys, ORDER BY .. LIMIT over the sort key, and a LIMIT inside an aggregate,
 read through the node on pt and from ph with sift off (test/fuzz/pgdiff.py).
 """
 import os
@@ -16,8 +16,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pgdiff  # noqa: E402
 
-SORTS = ('ORDER BY k, id INCLUDE (v, g)', 'ORDER BY g, k, id INCLUDE (v)', 'ORDER BY k DESC, id DESC INCLUDE (v)')
-AGGS = ('GROUP BY g MEASURES count(*), sum(v)', 'GROUP BY g MEASURES count(*), sum(v), min(v), max(v)', 'GROUP BY g, s MEASURES count(*), sum(v)')
+SORTS = (('(k, id) INCLUDE (v, g)', 'ORDER BY k, id'),
+         ('(g, k, id) INCLUDE (v)', 'ORDER BY g, k, id'),
+         ('(k DESC, id DESC) INCLUDE (v)', 'ORDER BY k DESC, id DESC'))
+AGGS = ('(g) INCLUDE (v)', '(g) INCLUDE (v)', '(g, s) INCLUDE (v)')
 
 
 class Proj(pgdiff.Case):
@@ -36,17 +38,21 @@ class Proj(pgdiff.Case):
     def create(self):
         self.gen += 1
         self.sort = self.r.choice(SORTS)
-        return [f"SELECT sift.create_projection('pt', 'sort_{self.gen}', '{self.sort}');",
-                f"SELECT sift.create_projection('pt', 'agg_{self.gen}', '{self.r.choice(AGGS)}');"]
+        return [f"CREATE INDEX sort_{self.gen} ON pt USING sift_proj {self.sort[0]};",
+                f"CREATE INDEX agg_{self.gen} ON pt USING sift_preagg {self.r.choice(AGGS)} WITH (granularity = 'granule');"]
 
     def setup(self):
         return (['CREATE TABLE pt (id int, g int, k int, v int, s text) USING sift_table WITH (autovacuum_enabled = false);',
+                 "SELECT sift.table_set_option('pt', 'preagg', 'off');",
                  'CREATE TABLE ph (id int, g int, k int, v int, s text) WITH (autovacuum_enabled = false);']
                 + self.rows(1, self.n) + ['VACUUM pt;'] + self.create())
 
     def rebuild(self):
         old = self.gen
-        return [f"SELECT sift.drop_projection('pt', 'sort_{old}');", f"SELECT sift.drop_projection('pt', 'agg_{old}');"] + self.create()
+        return [f"DROP INDEX sort_{old};", f"DROP INDEX agg_{old};"] + self.create()
+
+    def ddl(self):
+        return self.rebuild() if self.r.random() < 0.5 else []
 
     def dml(self):
         r, out = self.r, []
@@ -62,7 +68,8 @@ class Proj(pgdiff.Case):
             elif op == 3:
                 out.append(r.choice(['VACUUM pt;', "SELECT count(*) >= 0 FROM sift.maintain('pt');"]))
             elif op == 4:
-                out += self.rebuild()
+                out += [f"SELECT count(*) >= 0 FROM sift.maintain('sort_{self.gen}');",
+                        f"SELECT count(*) >= 0 FROM sift.maintain('agg_{self.gen}');"]
             else:
                 out += self.both(f'UPDATE @ SET g = (g + 1) % 13 WHERE id % {r.randint(5, 40)} = 0;')
         return out
@@ -85,8 +92,8 @@ class Proj(pgdiff.Case):
         )]
 
     def probes(self):
-        return [('SELECT g, count(*), sum(v) FROM pt GROUP BY g', r'Projection Parts Used: [1-9]'),
-                (f"SELECT k, id, v FROM pt {self.sort.split(' INCLUDE')[0]} LIMIT 5", r'Sift Top-N')]
+        return [('SELECT g, count(*), sum(v) FROM pt GROUP BY g', r'[1-9][0-9]* answered from stored aggregates'),
+                (f"SELECT k, id, v FROM pt {self.sort[1]} LIMIT 5", r'Sift Projection Scan|Sift Top-N')]
 
 
 if __name__ == '__main__':

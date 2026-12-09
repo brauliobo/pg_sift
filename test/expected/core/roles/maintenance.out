@@ -233,11 +233,10 @@ SELECT c.relname, c.relkind, has_table_privilege('rm_nos', c.oid, 'SELECT') AS c
  locks                  | v       | t
  progress               | v       | t
  projection_status      | v       | t
- secondary_projections  | v       | t
  table_paths_maintained | v       | t
  tier_status            | v       | t
  workers                | v       | t
-(14 rows)
+(13 rows)
 
 SELECT has_schema_privilege('rm_nos', 'sift', 'USAGE') AS usage, has_schema_privilege('rm_nos', 'sift', 'CREATE') AS create_in_sift;
  usage | create_in_sift 

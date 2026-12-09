@@ -1,11 +1,6 @@
 /*
- * col/f2/agg/proj/proj.h - the choice of the source of a Sift Aggregate query among the base parts and the projections of the relation (col/f2/proj/proj.h): which projections can answer the query exactly,
- * which of the base parts each of them stands for under the snapshot, and which source costs least. No part is read here and no GUC is read: the five costs are those of the planner.
- *
- * A projection can answer an aggregate query (SIFT_PROJ_AGG) when every group column of the query is a group column of the projection (or a coarser date_trunc of it), every predicate is on a
- * group column, and every aggregate is a measure the projection keeps or derives from one; it can serve a row query (SIFT_PROJ_SORT) when it keeps every column the query reads and its sort
- * order prunes the query's predicates or gives its ORDER BY. A base part the projection cannot stand for (f2_proj_fresh.c) is read from the base, so the answer is always exact; the choice is
- * only about cost.
+ * col/f2/agg/proj/proj.h - the choice of the source of a row query among the base relation and a sorted projection (col/f2/proj/proj.h): which of the base parts the projection stands for under
+ * the snapshot, and which source costs least. No part is read here and no GUC is read: the five costs are those of the planner.
  */
 #ifndef SIFT_COL_F2_AGG_PROJ_H
 #define SIFT_COL_F2_AGG_PROJ_H
@@ -29,20 +24,13 @@ typedef enum SiftAggPredOp
 typedef struct SiftAggProjPred
 {
 	int16		leaf;
-	uint8		fn;				/* SiftProjFn of the expression the predicate is on */
-	uint8		unit;
 	uint8		op;				/* SiftAggPredOp */
 	int			nvals;			/* IN: the values; else 1 */
 	double		sel;			/* the selectivity the planner estimates */
-	const SiftProjPred *cell;	/* the same predicate for the cells (col/f2/agg/proj/pred.h): what a WHERE of a projection and the edges of a date_trunc bucket are judged by; NULL: unknown */
 } SiftAggProjPred;
 
 typedef struct SiftAggProjQuery
 {
-	int			ngroup;
-	SiftProjKey group[SAGG_P_MAX];
-	int			nagg;
-	SiftProjMeasure agg[SAGG_P_MAX];
 	int			npred;
 	SiftAggProjPred pred[SAGG_P_MAX];
 	int			norder;
@@ -50,7 +38,6 @@ typedef struct SiftAggProjQuery
 	int64		limit;			/* -1: none */
 	int			nread;			/* the columns of the relation the query reads (a row query) */
 	int16		read[SIFT_PROJ_MAX_COLS * 2];
-	bool		wants_rows;		/* a row query (SIFT_PROJ_SORT can serve it) and not an aggregate */
 } SiftAggProjQuery;
 
 /* The five costs of the planner (seq_page_cost, random_page_cost, cpu_tuple_cost, cpu_operator_cost, cpu_index_tuple_cost) */
@@ -66,7 +53,6 @@ typedef struct SiftAggProjCost
 /* One projection of the relation as the choice sees it, and what it can stand for under the snapshot (serve[i] for the base part i) */
 typedef struct SiftAggProjCand
 {
-	const SiftManifestProjRef *ref;
 	const SiftProjSpec *spec;
 	const SiftProjParts *parts;
 	const SiftProjPartServe *serve;
@@ -91,11 +77,7 @@ typedef struct SiftAggProjChoice
 	double		base_cost;
 	int			served;			/* base parts the chosen projection stands for */
 	int			fallback[SPW_WHERE_EXC + 1];	/* base parts read from the base, by SiftProjWhy */
-	SiftProjRollup rollup;		/* an AGG projection: how its cells become the groups of the query */
-	bool		covers[SIFT_PROJ_MAX];	/* of each candidate (up to SIFT_PROJ_MAX): it can answer the query at all */
 } SiftAggProjChoice;
-
-/* Whether the projection can answer the aggregate query, and how its cells roll up into the query's groups */
 
 /* What a sort order does for the query: the leading columns its predicates use (an equality on each, then at most one range), and whether its order gives the ORDER BY */
 typedef struct SiftAggSortUse
@@ -106,8 +88,6 @@ typedef struct SiftAggSortUse
 	bool		in_merge;		/* the prefix holds one column to a list of values: one sorted stream for each value, merged in the order of the statement */
 	int			in_key_idx;		/* that column's place in the sort order */
 } SiftAggSortUse;
-
-/* Every predicate of the spec's WHERE is implied by a predicate of the query: the projection holds every row the query needs */
 
 extern SiftAggSortUse sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q);
 

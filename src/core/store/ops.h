@@ -147,46 +147,11 @@ typedef struct SiftPreaggOps
 } SiftPreaggOps;
 
 /*
- * 3. Materialized projections: the groups of an aggregate statement from the cells of a pre-aggregating projection, and the planner path of a sorted projection for a row query. serve:
- * false means no projection answers it and nothing was changed; index NULL means heap is a sift_table. The groups are in out, allocated in cx, and next gives them one at a time.
+ * 3. Sorted projections: whether a sift_proj path was offered for a row query.
  */
-#define SIFT_PROJ_SERVE_NAME_LEN	64
-
-typedef struct SiftProjResult
-{
-	bool		used;
-	char		name[SIFT_PROJ_SERVE_NAME_LEN];
-	int			nparts;			/* projection parts read */
-	int			nsubtracted;	/* of them, the base parts whose dead rows were taken away */
-	int			nbase;			/* base parts the projection does not stand for: read from the relation with the slabs */
-	int64		nrest_rows;		/* the rows those reads found */
-	int			natts;
-	int			nrows;
-	int			next;
-	Datum	   *values;			/* nrows * natts: the keys then the aggregates of each group */
-	bool	   *isnull;
-	void	   *stream;			/* streaming handle owned by the result's MemoryContext */
-} SiftProjResult;
-
-typedef struct SiftProjPlanEst
-{
-	char		name[SIFT_PROJ_SERVE_NAME_LEN];
-	double		proj_rows;		/* cells read from served projection parts */
-	double		proj_bytes;		/* on-disk bytes of served projection parts */
-	double		base_rows;		/* rows read from unserved base parts, L0 slabs and staged rows */
-	double		base_bytes;		/* on-disk bytes of unserved base parts and L0 slabs */
-	double		dead_rows;		/* dead rows subtracted from overlaid projection parts */
-	int			nserved;		/* base parts served by projection */
-	int			nbase;			/* base parts read from relation */
-} SiftProjPlanEst;
-
 typedef struct SiftProjOps
 {
-	bool		(*serve) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx,
-						  SiftProjResult *out);
-	bool		(*next) (SiftProjResult *r, Datum *values, bool *isnull);
 	bool		(*sort_offered) (const RelOptInfo *rel);
-	bool		(*plan_agg) (Oid relid, bool is_table, const struct SiftAggSpec *spec, SiftProjPlanEst *out);
 } SiftProjOps;
 
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */

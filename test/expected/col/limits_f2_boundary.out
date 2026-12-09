@@ -29,43 +29,12 @@ CREATE INDEX f2_pagg_rl_bad ON col_f2_opts USING sift_col (k1, arr, v1)
 	WITH (paths = 'arr[].a int, arr[].b int, arr[].c int', preagg = 'rollup(arr[].a, arr[].b, arr[].c)');
 ERROR:  invalid preagg option "rollup(arr[].a, arr[].b, arr[].c)": a cube holds at most 2 dimensions
 DROP INDEX f2_pagg_rl_ok;
--- proj_cols, proj_spec_bytes, proj_where_preds, proj_filter_preds, proj_id_max
-SET sift.test_limits = 'proj_cols=2,proj_spec_bytes=80,proj_where_preds=1,proj_filter_preds=1';
-SELECT sift.create_projection('f2_opt_ok', 'p_ok1', 'GROUP BY d1, d2 MEASURES count(*), sum(v1) FILTER (WHERE k1 = 1) WHERE k2 > 0');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('f2_opt_ok', 'p_bad_cols', 'GROUP BY d1 MEASURES count(*), sum(v1), min(v1)');
-ERROR:  invalid projection spec: too many columns
-SELECT sift.create_projection('f2_opt_ok', 'p_bad_where', 'GROUP BY d1 MEASURES count(*) WHERE k1 = 1 AND k2 = 2');
-ERROR:  invalid projection spec: too many predicates
-SELECT sift.create_projection('f2_opt_ok', 'p_bad_filt', 'GROUP BY d1 MEASURES sum(v1) FILTER (WHERE k1 = 1 AND k2 = 2)');
-ERROR:  invalid projection spec: too many predicates
-SELECT sift.create_projection('f2_opt_ok', 'p_bad_spec', 'GROUP BY d1, d2 MEASURES sum(v1) WHERE k1 + k2 + d1 + d2 + v1 + v2 + 1234567890 > 0');
-ERROR:  invalid projection spec: the spec is too long
-SET sift.test_limits = 'proj_id_max=2';
-SELECT sift.create_projection('f2_opt_ok', 'p_ok2', 'ORDER BY d1');
- create_projection 
--------------------
- t
-(1 row)
-
-SELECT sift.create_projection('f2_opt_ok', 'p_over_id', 'ORDER BY d1');
-ERROR:  sift: the relation has the most projections there can be (2)
-SELECT sift.drop_projection('f2_opt_ok', 'p_ok2');
- drop_projection 
------------------
- t
-(1 row)
-
-SELECT sift.drop_projection('f2_opt_ok', 'p_ok1');
- drop_projection 
------------------
- t
-(1 row)
-
+-- proj_cols
+SET sift.test_limits = 'proj_cols=2';
+CREATE INDEX p_ok1 ON col_f2_opts USING sift_proj (d1, d2) WITH (base = 'f2_opt_ok');
+CREATE INDEX p_bad_cols ON col_f2_opts USING sift_proj (d1, d2) INCLUDE (v1) WITH (base = 'f2_opt_ok');
+ERROR:  unsupported sift_proj index definition
+DROP INDEX p_ok1;
 DROP INDEX f2_opt_ok;
 RESET sift.test_limits;
 DROP TABLE col_f2_opts;

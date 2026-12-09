@@ -26,10 +26,11 @@ sql "$p" "CREATE EXTENSION pg_sift" \
 	"INSERT INTO sc SELECT i, 1 + (i * 13) % 60, i % 50 FROM generate_series(1, $ROWS) i" \
 	"CREATE INDEX sc_col ON sc USING sift_col (id, parent_id, v) WITH (scope = 'tenant_id: parent_id -> ks(parent_id, tenant_id) cols(v)')" \
 	"CREATE TABLE st (id int, g int, k int, v int) USING sift_table WITH (autovacuum_enabled = false)" \
+	"SELECT sift.table_set_option('st', 'preagg', 'off')" \
 	"INSERT INTO st SELECT i, i % 13, (i * 7919) % 1009, i % 50 FROM generate_series(1, $ROWS) i" \
 	"VACUUM (FREEZE, ANALYZE) ks, ev, sc, st" \
-	"SELECT sift.create_projection('st', 'by_k', 'ORDER BY k, id INCLUDE (v)')" \
-	"SELECT sift.create_projection('st', 'by_g', 'GROUP BY g MEASURES count(*), sum(v)')" >/dev/null || bail "setup failed"
+	"CREATE INDEX st_by_k ON st USING sift_proj (k, id) INCLUDE (v)" \
+	"CREATE INDEX st_by_g ON st USING sift_preagg (g) INCLUDE (v) WITH (granularity = 'granule')" >/dev/null || bail "setup failed"
 node_clone "$p" "$s" 47 "hot_standby_feedback = on"
 node_start "$s" || bail "standby start failed"
 
@@ -61,7 +62,7 @@ writes() {
 		"INSERT INTO ks VALUES ($r + 61, 2), ($r, 3) ON CONFLICT DO NOTHING" "DELETE FROM ks WHERE parent_id = $((r + 10))" \
 		"UPDATE sc SET v = v + 1 WHERE id % 29 = $r" "INSERT INTO sc SELECT i, 1 + i % 70, i % 50 FROM generate_series($lo, $lo + 499) i" \
 		"INSERT INTO st SELECT i, i % 13, (i * 7919) % 1009, i % 50 FROM generate_series($lo, $lo + 799) i" "DELETE FROM st WHERE id % 53 = $r" \
-		"SELECT sift.drop_projection('st', 'by_g')" "SELECT sift.create_projection('st', 'by_g', 'GROUP BY g MEASURES count(*), sum(v)')" \
+		"DROP INDEX st_by_g" "CREATE INDEX st_by_g ON st USING sift_preagg (g) INCLUDE (v) WITH (granularity = 'granule')" \
 		"VACUUM ev, sc, st, ks" "SELECT count(*) >= 0 FROM sift.maintain('ev_col')" "SELECT count(*) >= 0 FROM sift.maintain('st')" >/dev/null
 }
 

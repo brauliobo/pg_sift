@@ -290,12 +290,23 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 		}
 
 	if (required && best.rel == NULL)
+	{
+		if (base_error != NULL)
+		{
+			const char *am = ops->kind == SIFT_AM_PROJ ? "sift_proj" : ops->kind == SIFT_AM_PREAGG ? "sift_preagg" : "sift_scope";
+
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
+					 errmsg("unsupported %s index definition", am),
+					 errdetail("%s", base_error)));
+		}
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				 errmsg("no covering Format 2 base for derived index \"%s\"", RelationGetRelationName(index)),
-				 errdetail("%s", base_error != NULL ? base_error : psprintf("The base must store %s and cover every row that satisfies the derived index predicate.",
-							   required_columns(heap, best.required))),
+				 errdetail("The base must store %s and cover every row that satisfies the derived index predicate.",
+						   required_columns(heap, best.required)),
 				 errhint("Create a covering sift_col index or choose one with WITH (base = 'index_name').")));
+	}
 	if (notice && name == NULL && matches != 0)
 	{
 		if (matches == 1)

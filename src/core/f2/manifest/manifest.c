@@ -540,7 +540,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		}
 	}
 
-	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->nrelease + ch->nproj_release) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
+	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->nrelease) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 	for (int i = 0; i < ch->old.n; i++)
 		rel_ext[nrel++] = (SiftExtent) {ch->old.v[i], 1};
 	for (int i = 0; i < dead.n; i++)
@@ -549,8 +549,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		rel_ext[nrel++] = (SiftExtent) {t->leaves[ch->leaves != NULL ? ch->leaves[i] : ch->first + i].child_blk, 1};
 	for (int i = 0; i < ch->nrelease; i++)
 		rel_ext[nrel++] = ch->release[i];
-	for (int i = 0; i < ch->nproj_release; i++)
-		rel_ext[nrel++] = ch->proj_release[i];
 
 	safexid = sift_manifest_waits_own_xid(rel, nrel) ? GetTopFullTransactionId() : InvalidFullTransactionId;
 	safexid_u64 = U64FromFullTransactionId(safexid);
@@ -898,8 +896,6 @@ sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const Sif
 		edit_parts(rel, t, ch, ent, e, &ep);
 	if (e->nupdate_scopes > 0 || e->relist_scopes)
 		sift_mf_build_scopes(rel, t, ch, e, created);
-	if (e->update_projs != NULL || e->ndrop > 0)
-		sift_mf_build_commit_projs(rel, t, ch, e->update_projs, e->drop_gens, e->ndrop, created);
 	sift_mf_build_tier(rel, t, ch, e, ep.expire, ep.nexpire, created);
 	if (relist)
 		write_edited_parts(rel, t, ch, created, ent, e, &ep);
