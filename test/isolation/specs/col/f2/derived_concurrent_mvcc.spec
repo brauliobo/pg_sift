@@ -25,6 +25,10 @@ step serial_snapshot { SELECT * FROM orders_snapshot(false); }
 step snapshot { SELECT * FROM orders_snapshot(); }
 step reader_commit { COMMIT; }
 
+session horizon
+setup { BEGIN; DO $$ BEGIN PERFORM pg_current_xact_id(); END $$; }
+step release_horizon { ROLLBACK; }
+
 session writer
 setup
 {
@@ -88,5 +92,5 @@ step drop_base { DROP INDEX orders_col; }
 step drop_last_base { DROP INDEX orders_next; }
 step check { SELECT count(*) = 0 AS ok FROM sift.check('orders_pa'); }
 
-permutation rr clean_snapshot write compact snapshot writer_commit l2 refresh snapshot reader_commit snapshot check
-permutation serial serial_snapshot next_base write snapshot writer_commit refresh snapshot reader_commit drop_base drop_last_base refresh snapshot check
+permutation rr clean_snapshot write compact snapshot writer_commit l2 refresh snapshot reader_commit release_horizon snapshot check
+permutation serial serial_snapshot next_base write snapshot writer_commit refresh snapshot reader_commit release_horizon drop_base drop_last_base refresh snapshot check

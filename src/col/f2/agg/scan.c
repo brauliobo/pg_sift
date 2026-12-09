@@ -525,11 +525,13 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 
 	sift_agg_test_wait();
 	s->visible_part = part_visible(s, d) ? d : NULL;
-	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
+	if (s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
 	countable &= part_whole(s);
-	if (countable && sift_agg_preagg_try_part(s->preagg, d, sift_col_rel(s->host)->schema))
+	if (countable && sift_agg_preagg_try_part(s->preagg, d, sift_col_rel(s->host)->schema, s->visible_part != NULL))
 		return true;
+	if (s->visible_part == NULL)
+		return false;
 	if (countable && s->count_only)
 	{
 		sift_agg_group_add_rows(s->group, d->nrows);

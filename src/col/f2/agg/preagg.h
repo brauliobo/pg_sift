@@ -37,7 +37,7 @@ struct SiftPlanSnapshot;
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
 														   const uint64 **skip, int *nskip);
 extern void sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base);
-extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema);
+extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema, bool visible);
 extern bool sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
 extern bool sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, const SiftF2GranOffer *offer);
 /* The groups the cells of the granules go into from now on: a participant of a parallel run folds into the state of the morsel it takes */

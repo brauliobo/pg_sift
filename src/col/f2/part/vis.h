@@ -51,6 +51,7 @@ extern bool sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap);
 /* The same as sift_vis_inserted and sift_vis_deleted, the log asked once for each transaction of the cache (made for the same snapshot) */
 extern bool sift_vis_inserted_cached(SiftXidCache *c, uint32 xmin, uint32 cmin);
 extern bool sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax);
+extern bool sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapshot snap);
 
 /*
  * Seals the part for its inserters without rewriting a page of it: when it is older than the horizon of hc and the log says that every row's inserter committed (so there is nothing

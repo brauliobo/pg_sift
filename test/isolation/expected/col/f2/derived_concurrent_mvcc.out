@@ -1,6 +1,6 @@
-Parsed test spec with 3 sessions
+Parsed test spec with 4 sessions
 
-starting permutation: rr clean_snapshot write compact snapshot writer_commit l2 refresh snapshot reader_commit snapshot check
+starting permutation: rr clean_snapshot write compact snapshot writer_commit l2 refresh snapshot reader_commit release_horizon snapshot check
 step rr: BEGIN ISOLATION LEVEL REPEATABLE READ;
 step clean_snapshot: SELECT * FROM orders_snapshot(true);
  rows|amount|parity
@@ -36,6 +36,7 @@ step snapshot: SELECT * FROM orders_snapshot();
 (1 row)
 
 step reader_commit: COMMIT;
+step release_horizon: ROLLBACK;
 step snapshot: SELECT * FROM orders_snapshot();
  rows|amount|parity
 -----+------+------
@@ -49,7 +50,7 @@ t
 (1 row)
 
 
-starting permutation: serial serial_snapshot next_base write snapshot writer_commit refresh snapshot reader_commit drop_base drop_last_base refresh snapshot check
+starting permutation: serial serial_snapshot next_base write snapshot writer_commit refresh snapshot reader_commit release_horizon drop_base drop_last_base refresh snapshot check
 step serial: BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY;
 step serial_snapshot: SELECT * FROM orders_snapshot(false);
  rows|amount|parity
@@ -79,6 +80,7 @@ step snapshot: SELECT * FROM orders_snapshot();
 (1 row)
 
 step reader_commit: COMMIT;
+step release_horizon: ROLLBACK;
 step drop_base: DROP INDEX orders_col;
 step drop_last_base: DROP INDEX orders_next;
 ERROR:  cannot drop index orders_next because other objects depend on it

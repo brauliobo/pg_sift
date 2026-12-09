@@ -53,8 +53,25 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	return done;
 }
 
+static bool
+tracked_part_visible(SiftAggPreagg *pa, const SiftPartDesc *desc)
+{
+	MemoryContext old;
+	const SiftPart *part;
+	bool        visible;
+
+	if (!FullTransactionIdIsValid(pa->vet->heard_xmin))
+		return false;
+	MemoryContextReset(pa->gcx);
+	old = MemoryContextSwitchTo(pa->gcx);
+	part = sift_part_open_desc(pa->base, desc, SIFT_PART_ID_ANY);
+	visible = sift_part_inserts_visible(pa->base, part, pa->vet->snap);
+	MemoryContextSwitchTo(old);
+	return visible;
+}
+
 bool
-sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const SiftColSchema *schema)
+sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const SiftColSchema *schema, bool visible)
 {
 	const SiftDerivedRecord *record;
 	SiftF2GranOffer offer;
@@ -63,7 +80,7 @@ sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const Sift
 		(pa->nquals > 0 && !pa->spec->derived_quals_implied) || !sift_agg_group_takes_cells(pa->group))
 		return false;
 	record = sift_preagg_stored_part(&pa->stored, part);
-	if (record == NULL)
+	if (record == NULL || (!visible && !tracked_part_visible(pa, part)))
 		return false;
 	offer = (SiftF2GranOffer) {.rel = pa->base,.desc = part,.schema = schema};
 	if (!fold_derived(pa, record, &offer, 0))
@@ -160,7 +177,7 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 	}
 	if (heap == base || pa->spec->derived_quals_implied)
 		for (int i = 0; i < parts.nclean; i++)
-			if (sift_agg_preagg_try_part(pa, parts.clean[i], store->schema))
+			if (sift_agg_preagg_try_part(pa, parts.clean[i], store->schema, true))
 				skipped[(*nskip)++] = parts.clean[i]->part_gen;
 	if (*nskip == 0)
 		return NULL;

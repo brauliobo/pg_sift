@@ -98,6 +98,37 @@ sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax)
 	return !TransactionIdIsNormal(xmax) || sift_xid_visible_cached(c, xmax, cmax, false);
 }
 
+bool
+sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapshot snap)
+{
+	const SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
+	SiftXidCache xc;
+
+	sift_xid_cache_init(&xc, snap);
+	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+	{
+		const SiftGranuleDesc *gd = &dir[g];
+		SiftRowVer *vers;
+		bool        visible = true;
+
+		if (gd->flags & SIFT_GDESC_ALL_FROZEN)
+			continue;
+		if (gd->flags & SIFT_GDESC_SINGLE_XACT)
+		{
+			if (!sift_vis_inserted_cached(&xc, XidFromFullTransactionId(gd->min_xid), gd->single_cmin))
+				return false;
+			continue;
+		}
+		vers = sift_part_read_vers(rel, part, dir, g);
+		for (int r = 0; visible && r < gd->nrows; r++)
+			visible = sift_vis_inserted_cached(&xc, vers[r].xmin, vers[r].cmin);
+		pfree(vers);
+		if (!visible)
+			return false;
+	}
+	return true;
+}
+
 static bool
 all_committed(Relation rel, const SiftPartDesc *d, uint32 part_id, SiftXidHorizonCache *hc)
 {
