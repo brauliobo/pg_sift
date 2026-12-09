@@ -222,10 +222,15 @@ sift_agg_batch_path_rows(const Path *path)
 {
 	if (IsA(path, CustomPath))
 	{
-		const CustomPathMethods *m = sift_cast_const(CustomPath, path)->methods;
+		const CustomPath *cp = sift_cast_const(CustomPath, path);
 
-		return m == &sift_agg_batch_agg_path_methods || m == &sift_agg_join_path_methods ||
-			m == &sift_agg_group_path_methods ? path->rows : 0;
+		if (cp->methods == &sift_agg_group_path_methods)
+		{
+			const SiftAggSpec *spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
+
+			return spec->rows || sift_agg_has_numeric_paths(spec) ? 0 : path->rows;
+		}
+		return cp->methods == &sift_agg_batch_agg_path_methods || cp->methods == &sift_agg_join_path_methods ? path->rows : 0;
 	}
 	if (IsA(path, SubqueryScanPath) && path->parent->baserestrictinfo == NIL)
 	{

@@ -512,7 +512,7 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	cp->custom_paths = list_make1((Path *) in_path);
 	cp->custom_private = list_make4(scan_tlist, key_list, agg_items, copyObject(having));
 	cp->methods = &sift_agg_batch_agg_path_methods;
-	if (direct_rows > 0) sift_agg_force_price(&cp->path);
+	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
 }
 

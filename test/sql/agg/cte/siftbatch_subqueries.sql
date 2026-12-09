@@ -180,9 +180,7 @@ SELECT 'union_all_count_distinct' AS case_name, (pg_temp.check_vec($q$
     GROUP BY group_id
 $q$)).*;
 
-SELECT 'union_all_empty_arm_avg_distinct' AS case_name,
-    outer_sift <> current_setting('sift.test_create_format1')::boolean AS expected_outer, no_fallback, par_fused_ok, diff_rows
-FROM pg_temp.check_vec($q$
+SELECT 'union_all_empty_arm_avg_distinct' AS case_name, (pg_temp.check_vec($q$
     SELECT group_id, avg(metrics) AS avg_m, count(DISTINCT entity_id) AS uniq_e
     FROM (
         SELECT group_id, entity_id, metrics FROM facts WHERE id < 0
@@ -190,7 +188,7 @@ FROM pg_temp.check_vec($q$
         SELECT group_id, entity_id, metrics FROM docs WHERE metrics IS NOT NULL
     ) u
     GROUP BY group_id
-$q$);
+$q$)).*;
 
 -- 4. IN (SELECT ...), EXISTS, NOT EXISTS, Mark-Join unnesting (OR EXISTS, OR IN), correlated count(*)
 SELECT 'in_subquery' AS case_name, (pg_temp.check_vec($q$

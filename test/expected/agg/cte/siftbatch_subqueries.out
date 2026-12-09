@@ -113,7 +113,7 @@ SELECT 'cte_materialized_join_agg' AS case_name, (pg_temp.check_vec($q$
 $q$)).*;
          case_name         | outer_sift | no_fallback | par_fused_ok | diff_rows 
 ---------------------------+------------+-------------+--------------+-----------
- cte_materialized_join_agg | f          | t           | t            |         0
+ cte_materialized_join_agg | t          | t           | t            |         0
 (1 row)
 
 SELECT 'cte_multi_ref' AS case_name, (pg_temp.check_vec($q$
@@ -140,7 +140,7 @@ SELECT 'derived_groupby' AS case_name, (pg_temp.check_vec($q$
 $q$)).*;
     case_name    | outer_sift | no_fallback | par_fused_ok | diff_rows 
 -----------------+------------+-------------+--------------+-----------
- derived_groupby | f          | t           | t            |         0
+ derived_groupby | t          | t           | t            |         0
 (1 row)
 
 SELECT 'derived_limit' AS case_name, (pg_temp.check_vec($q$
@@ -153,7 +153,7 @@ SELECT 'derived_limit' AS case_name, (pg_temp.check_vec($q$
 $q$)).*;
    case_name   | outer_sift | no_fallback | par_fused_ok | diff_rows 
 ---------------+------------+-------------+--------------+-----------
- derived_limit | f          | t           | t            |         0
+ derived_limit | t          | t           | t            |         0
 (1 row)
 
 SELECT 'derived_window' AS case_name, (pg_temp.check_vec($q$
@@ -168,7 +168,7 @@ SELECT 'derived_window' AS case_name, (pg_temp.check_vec($q$
 $q$)).*;
    case_name    | outer_sift | no_fallback | par_fused_ok | diff_rows 
 ----------------+------------+-------------+--------------+-----------
- derived_window | f          | t           | t            |         0
+ derived_window | t          | t           | t            |         0
 (1 row)
 
 -- 3. UNION ALL including AVG and COUNT(DISTINCT) and FILTER
@@ -200,9 +200,7 @@ $q$)).*;
  union_all_count_distinct | t          | t           | t            |         0
 (1 row)
 
-SELECT 'union_all_empty_arm_avg_distinct' AS case_name,
-    outer_sift <> current_setting('sift.test_create_format1')::boolean AS expected_outer, no_fallback, par_fused_ok, diff_rows
-FROM pg_temp.check_vec($q$
+SELECT 'union_all_empty_arm_avg_distinct' AS case_name, (pg_temp.check_vec($q$
     SELECT group_id, avg(metrics) AS avg_m, count(DISTINCT entity_id) AS uniq_e
     FROM (
         SELECT group_id, entity_id, metrics FROM facts WHERE id < 0
@@ -210,10 +208,10 @@ FROM pg_temp.check_vec($q$
         SELECT group_id, entity_id, metrics FROM docs WHERE metrics IS NOT NULL
     ) u
     GROUP BY group_id
-$q$);
-            case_name             | expected_outer | no_fallback | par_fused_ok | diff_rows 
-----------------------------------+----------------+-------------+--------------+-----------
- union_all_empty_arm_avg_distinct | t              | t           | t            |         0
+$q$)).*;
+            case_name             | outer_sift | no_fallback | par_fused_ok | diff_rows 
+----------------------------------+------------+-------------+--------------+-----------
+ union_all_empty_arm_avg_distinct | t          | t           | t            |         0
 (1 row)
 
 -- 4. IN (SELECT ...), EXISTS, NOT EXISTS, Mark-Join unnesting (OR EXISTS, OR IN), correlated count(*)

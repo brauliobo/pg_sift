@@ -2,6 +2,7 @@
 src/agg/dim_keys.c	keys_param	list-first	rel is the relation keys_of_path made with restricted_rel, whose last condition is the key = ANY (Param) of any_condition
 src/agg/join/shape.c	left_function_rel	planner-array	a dim of one relation is a base relation of the query, and min_righthand the function rel dim_function read: both base relations of the query, with entries
 src/agg/join/shape.c	fold_dim_functions	planner-array	funcs holds the relations dim_function took, each a base relation of the query with an entry
+src/agg/join/rels.c	sift_agg_batch_path_rows	list-first	sift_agg_group_path_methods paths carry the packed spec first in custom_private
 src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make2 of the spec and the join
 src/agg/join/push.c	push_plan_path	list-first	best is a CustomPath of this node: its custom_private is the list_make4 of add_push_path (spec, scan tlist, quals, join)
 src/agg/order/rank.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders

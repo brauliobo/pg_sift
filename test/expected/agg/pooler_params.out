@@ -58,27 +58,27 @@ FROM (VALUES ('win_lt', '3'), ('win_lt', '1'), ('win_lt', 'NULL'), ('win_le', '3
 	('num', '50'), ('num', '''NaN'''), ('num', '''Infinity'''), ('num', '''-Infinity'''), ('num', '99999999999999999999')) s(stmt, args),
 	LATERAL (SELECT engine(format('EXECUTE %s(%s)', stmt, args)) AS eng) e
 ORDER BY stmt, args;
-  stmt  |         args         |         engine          | same 
---------+----------------------+-------------------------+------
- num    | '-Infinity'          | Sift Aggregate          | t
- num    | 'Infinity'           | Sift Aggregate          | t
- num    | 'NaN'                | Sift Aggregate          | t
- num    | 50                   | Sift Aggregate          | t
- num    | 99999999999999999999 | Sift Aggregate          | t
- push   | 0                    | Sift Join Key Aggregate | t
- push   | 3                    | Sift Join Key Aggregate | t
- push   | 5                    | Sift Join Key Aggregate | t
- push   | NULL                 | Sift Join Key Aggregate | t
- tn     | 0, 0                 | Sift Top-N              | t
- tn     | 1000, 10             | Sift Top-N              | t
- tn     | 3, 0                 | Sift Top-N              | t
- tn     | 3, 495               | Sift Top-N              | t
- tn     | NULL, NULL           | Sift Top-N              | t
- win_le | 1                    | Sift Window             | t
- win_le | 3                    | Sift Window             | t
- win_lt | 1                    | Sift Window             | t
- win_lt | 3                    | Sift Window             | t
- win_lt | NULL                 | Sift Window             | t
+  stmt  |         args         |              engine              | same 
+--------+----------------------+----------------------------------+------
+ num    | '-Infinity'          | Sift Aggregate                   | t
+ num    | 'Infinity'           | Sift Aggregate                   | t
+ num    | 'NaN'                | Sift Aggregate                   | t
+ num    | 50                   | Sift Aggregate                   | t
+ num    | 99999999999999999999 | Sift Aggregate                   | t
+ push   | 0                    | Sift Join Key Aggregate          | t
+ push   | 3                    | Sift Join Key Aggregate          | t
+ push   | 5                    | Sift Join Key Aggregate          | t
+ push   | NULL                 | Sift Join Key Aggregate          | t
+ tn     | 0, 0                 | Sift Top-N                       | t
+ tn     | 1000, 10             | Sift Top-N                       | t
+ tn     | 3, 0                 | Sift Top-N                       | t
+ tn     | 3, 495               | Sift Top-N                       | t
+ tn     | NULL, NULL           | Sift Top-N                       | t
+ win_le | 1                    | Sift Batch Aggregate,Sift Window | t
+ win_le | 3                    | Sift Batch Aggregate,Sift Window | t
+ win_lt | 1                    | Sift Batch Aggregate,Sift Window | t
+ win_lt | 3                    | Sift Batch Aggregate,Sift Window | t
+ win_lt | NULL                 | Sift Batch Aggregate,Sift Window | t
 (19 rows)
 
 SELECT count(*) AS lt_3 FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY k) rn FROM win) s WHERE rn < 3;
