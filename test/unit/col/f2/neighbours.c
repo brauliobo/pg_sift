@@ -9,6 +9,8 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "core/horizon.h"
+
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
@@ -17,6 +19,7 @@ enum { NPARTS = 3 };
 static SiftPartitionEntry manifest[NPARTS];	/* the manifest as it is */
 static int	writer_at = -1;			/* the partition a writer commits rows to when the merge next takes the locks of a pair */
 static int	merges;
+static bool	reading;
 
 void
 pg_re_throw(void)
@@ -62,11 +65,24 @@ sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acquire)
 		writer_commits();
 }
 
+void
+sift_horizon_vacuum_read_begin(Relation rel)
+{
+	reading = true;
+}
+
+void
+sift_horizon_vacuum_read_end(Relation rel)
+{
+	reading = false;
+}
+
 SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 {
 	SiftPartitionEntry *copy = palloc(sizeof(manifest));
 
+	SIFT_CHECK(reading);
 	memcpy(copy, manifest, sizeof(manifest));
 	return (SiftManifestRead) {.entries = copy,.n = NPARTS};
 }
@@ -121,6 +137,7 @@ test_writer_between_look_and_lock(void)
 	}
 	PG_END_TRY();
 	SIFT_CHECKF(!failed, "a writer between the look at a pair and its locks stops the VACUUM with an error");
+	SIFT_CHECK(!reading);
 	SIFT_CHECKF(merged == 0 && merges == 0, "a pair whose partition took rows is merged: %d merged", merged);
 }
 
@@ -129,6 +146,7 @@ test_idle_pairs_merge(void)
 {
 	fresh();
 	SIFT_CHECKF(sift_compact_merge_neighbours(NULL) == 2 && merges == 2, "three small idle partitions become one: %d merges", merges);
+	SIFT_CHECK(!reading);
 }
 
 int

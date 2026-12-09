@@ -1,9 +1,3 @@
-/*
- * test/unit/col/f2/compact/plan.c - the last-level parts a level-1 merge takes with it (col/f2/compact/plan.c attach_l2_overlaps): a group beside overlapped parts over
- * SIFT_COMPACT_L2_SHARE times its bytes waits whole, one with a part that must be rewritten now (dead rows), one that reached SIFT_COMPACT_L1_MAX parts or a share of the bytes takes
- * every overlapped part and no other, and a stream of level-1 parts over the keys of a growing last level writes a quarter of the bytes a merge of every SIFT_COMPACT_FANOUT parts wrote,
- * with no merge that leaves two last-level parts whose keys overlap and never more than SIFT_COMPACT_L1_MAX parts of level 1.
- */
 #include "postgres.h"
 
 #undef printf
@@ -103,14 +97,14 @@ fixture(Parts *ps, uint64 l1_bytes)
 }
 
 static void
-test_group_waits_or_takes(void)
+test_group_share(void)
 {
 	Parts		ps;
 	const SiftCompactGroup *g;
 
 	fixture(&ps, 1 * MB);
 	g = planned(&ps);
-	SIFT_CHECKF(g == NULL, "4 MB of level 1 beside 128 MB it overlaps waits, a group of %d parts was planned", g != NULL ? g->n : 0);
+	SIFT_CHECK(g != NULL && g->keep_level && levels_in(&ps, g, 2) == 0);
 
 	fixture(&ps, 1 * MB);
 	ps.d[3].ndead = ps.d[3].nrows;
@@ -138,7 +132,7 @@ test_group_waits_or_takes(void)
 	for (int i = SIFT_COMPACT_FANOUT; i < SIFT_COMPACT_L1_MAX; i++)
 		add_part(&ps, 1, 1 * MB, 20 + i, 1400 - i);
 	g = planned(&ps);
-	SIFT_CHECK(levels_in(&ps, g, 1) == SIFT_COMPACT_L1_MAX && levels_in(&ps, g, 2) == 2);
+	SIFT_CHECK(g != NULL && g->keep_level && levels_in(&ps, g, 1) == Max(SIFT_COMPACT_L1_MAX, SIFT_COMPACT_FANOUT) && levels_in(&ps, g, 2) == 0);
 
 	fixture(&ps, 4 * MB);
 	put_bound(ps.d[0].key_hi, 5);
@@ -146,6 +140,19 @@ test_group_waits_or_takes(void)
 	SIFT_CHECK(levels_in(&ps, g, 1) == SIFT_COMPACT_FANOUT && levels_in(&ps, g, 2) == 1);
 	for (int i = 0; g != NULL && i < g->n; i++)
 		SIFT_CHECK(g->gens[i] != ps.d[0].part_gen);
+}
+
+static void
+test_gap_between_inputs(void)
+{
+	Parts		ps = {0};
+	const SiftCompactGroup *g;
+
+	add_part(&ps, 2, 64 * MB, 100, 199);
+	for (int i = 0; i < SIFT_COMPACT_FANOUT; i++)
+		add_part(&ps, 1, MB, i % 2 == 0 ? 10 : 200, i % 2 == 0 ? 20 : 210);
+	g = planned(&ps);
+	SIFT_CHECK(g != NULL && !g->keep_level && levels_in(&ps, g, 2) == 0);
 }
 
 /* The parts of a merge as one part of the last level over their keys */
@@ -270,6 +277,97 @@ test_l0_crowded_needs_a_pair(void)
 	SIFT_CHECK(sift_compact_l0_crowded(e + n - SIFT_COMPACT_L0_MAX + 1, SIFT_COMPACT_L0_MAX - 1));
 }
 
+static void
+test_autovacuum_dead_gate(void)
+{
+	Parts ps = {0};
+	SiftPartDesc *cold = add_part(&ps, 2, 16 * MB, 0, 99);
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	const struct { int dead_pct; uint64 bytes; int auto_groups; int manual_groups; } cases[] = {
+		{9, 64 * MB, 0, 0},
+		{25, 8 * MB, 0, 1},
+		{25, 16 * MB, 1, 1},
+	};
+
+	cold->flags |= SIFT_PART_FLAG_TIME_COLD;
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		int ng;
+		SiftCompactChain chain = {.mode = SIFT_COMPACT_AUTOVACUUM};
+
+		cold->nbytes = cases[i].bytes;
+		cold->ndead = cold->nrows * cases[i].dead_pct / 100;
+		(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+		SIFT_CHECKF(ng == cases[i].auto_groups, "automatic vacuum gate case %d", i);
+		(void) sift_compact_plan_cut(ps.d, ps.n, BUDGET, &cut, &ng);
+		SIFT_CHECKF(ng == cases[i].manual_groups, "manual vacuum case %d", i);
+	}
+}
+
+static void
+test_autovacuum_cold_overlap(void)
+{
+	const struct { uint64 bytes; int dead_pct; bool attach; } cases[] = {
+		{16 * MB, 0, false},
+		{16 * MB, 24, false},
+		{16 * MB, 25, true},
+		{256 * MB, 25, false},
+	};
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		Parts ps = {0};
+		SiftPartDesc *cold = add_part(&ps, 2, cases[i].bytes, 0, 99);
+		SiftCompactChain chain = {.mode = SIFT_COMPACT_AUTOVACUUM};
+		int ng;
+
+		cold->flags |= SIFT_PART_FLAG_TIME_COLD;
+		cold->ndead = cold->nrows * cases[i].dead_pct / 100;
+		for (int j = 0; j < SIFT_COMPACT_FANOUT; j++)
+			add_part(&ps, 1, 4 * MB, j, 99)->flags |= SIFT_PART_FLAG_TIME_COLD;
+		const SiftCompactGroup *g = sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+
+		SIFT_CHECKF(ng > 0 && g->keep_level == !cases[i].attach &&
+					levels_in(&ps, g, 2) == cases[i].attach, "automatic vacuum cold overlap case %d", i);
+	}
+}
+
+static void
+test_single_dead_l0(void)
+{
+	Parts ps = {0};
+	SiftPartDesc *l0 = add_part(&ps, 0, MB, 0, 99);
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	const SiftCompactMode modes[] = {SIFT_COMPACT_AUTOVACUUM, SIFT_COMPACT_LIGHT, SIFT_COMPACT_BACKGROUND};
+
+	SiftPartDesc *l2 = add_part(&ps, 2, 64 * MB, 0, 99);
+
+	l0->ndead = l0->nrows / 2;
+	l2->ndead = l2->nrows / 20;
+	SIFT_CHECK(sift_compact_dead_l0(l0));
+	SIFT_CHECK(!sift_compact_dead_l0(l2));
+	for (int i = 0; i < lengthof(modes); i++)
+	{
+		SiftCompactChain chain = {.mode = modes[i]};
+		int ng;
+		const SiftCompactGroup *g = sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+
+		SIFT_CHECKF(ng == 1 && g->n == 1 && g->gens[0] == l0->part_gen, "single dead L0 in mode %d", modes[i]);
+		SIFT_CHECK(ng == 1 && sift_compact_drains_l0(ps.d, ps.n, g, 1, false));
+		SIFT_CHECK(ng == 1 && !sift_compact_drains_l0(ps.d, ps.n, g, 1, true));
+	}
+	l0->ndead = 0;
+	uint64 gen = l0->part_gen;
+	SiftCompactGroup group = {.gens = &gen,.n = 1};
+
+	SIFT_CHECK(!sift_compact_dead_l0(l0));
+	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, 1, false));
+	SIFT_CHECK(sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false));
+	gen = l2->part_gen;
+	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false));
+}
+
 int
 main(void)
 {
@@ -278,8 +376,12 @@ main(void)
 	sift_limit_eff[SIFT_LIM_compact_l0_max] = SIFT_COMPACT_L0_MAX;
 	sift_limit_eff[SIFT_LIM_compact_l1_max] = SIFT_COMPACT_L1_MAX;
 	test_l0_crowded_needs_a_pair();
+	test_autovacuum_dead_gate();
+	test_autovacuum_cold_overlap();
+	test_single_dead_l0();
 	test_chain_of_no_fold();
-	test_group_waits_or_takes();
+	test_group_share();
+	test_gap_between_inputs();
 	test_stream_write_amp();
 	return sift_check_summary();
 }

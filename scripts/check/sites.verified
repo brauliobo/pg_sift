@@ -112,6 +112,7 @@ src/col/f2/kll/sql.c	f2_index_with_column	guarded	sift_col_is_index_oid(indexoid
 src/col/f2/kll/sql.c	resolve_target	guarded	the relation argument goes through sift_rel_must_exist, and the attribute number is stored in heap_att and tested against InvalidAttrNumber on the next line
 src/col/f2/kll/sql.c	exact_answer	fixed	sift_rel_must_exist(t->heap) before the names are read: a table dropped after resolve_target is the error 42P01 of the user
 src/col/f2/kll/sql.c	index_sketch	guarded	the OID is t->index, which f2_index_with_column checked with sift_col_is_index_oid and whose table resolve_target looked up in the same call
+src/col/f2/lookup/read.c	unchanged	guarded	the conditional OID lock protects the journal and validation rejects a missing journal before reading its locator
 src/col/f2/scope/refresh.c	refresh_scopes	guarded	the fact table is the heap of the index the caller holds open and locked: DROP TABLE waits for that lock
 src/col/f2/tier/sql.c	check_ttl_column	fixed	the attribute number is tested against InvalidAttrNumber before it is used; the relation argument goes through sift_rel_must_exist in open_f2_rel (surface_null_args)
 src/col/f2/l0/href_fetch.c	cursor_open	guarded	the table is the heap of the index the caller holds open: DROP TABLE and DROP INDEX wait for the lock of the index, and the index cannot be dropped before its table is locked

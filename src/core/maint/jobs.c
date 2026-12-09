@@ -21,6 +21,7 @@ static const struct
 	[SIFT_MK_SLAB_FLUSH] = {"slab_flush", SIFT_TIER_P0, 0},
 	[SIFT_MK_PEND_DEL_FOLD] = {"pend_del", SIFT_TIER_P0, 0},
 	[SIFT_MK_COMPACT_PART] = {"compact_l1", SIFT_TIER_P1, 0},
+	[SIFT_MK_COMPACT_L2] = {"compact_l2", SIFT_TIER_P2, 0},
 	[SIFT_MK_SCOPE_REFRESH] = {"scope_refresh", SIFT_TIER_P2, 0},
 	[SIFT_MK_BM25_MERGE] = {"bm25_merge", SIFT_TIER_P1, 0},
 	[SIFT_MK_SPLIT_PART] = {"split", SIFT_TIER_P2, 0},
@@ -57,9 +58,9 @@ sift_maint_kind_urgency(SiftMaintKind kind)
 }
 
 const char *
-sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier)
+sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier pg_attribute_unused())
 {
-	return kind == SIFT_MK_COMPACT_PART && tier >= SIFT_TIER_P2 ? "compact_l2" : kinds[kind].name;
+	return kinds[kind].name;
 }
 
 const char *

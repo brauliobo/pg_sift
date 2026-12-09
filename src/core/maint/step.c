@@ -103,14 +103,16 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		CommitTransactionCommand();
 		return SIFT_MSTEP_BUSY;
 	}
-	PushActiveSnapshot(GetTransactionSnapshot());
 	rel = sift_maint_open(claim->rel, step_lock(claim));
 	if (rel != NULL)
 	{
+		if (claim->kind == SIFT_MK_BM25_MERGE)
+			PushActiveSnapshot(GetTransactionSnapshot());
 		step = step_of(rel, claim);
+		if (claim->kind == SIFT_MK_BM25_MERGE)
+			PopActiveSnapshot();
 		relation_close(rel, NoLock);
 	}
-	PopActiveSnapshot();
 	CommitTransactionCommand();
 	return step;
 }

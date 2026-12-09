@@ -163,6 +163,15 @@ sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 pa
 bool
 sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
 {
+	if (kind == SIFT_MK_TAIL_SHRINK && !sift_maint_standby_streams())
+	{
+		BlockNumber hw = sift_col_meta_read(rel).high_water;
+		BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+		uint64		reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > hw ? nblocks - hw : 0);
+
+		if (hw > 0 && reclaimable >= SIFT_TAIL_SHRINK_MIN_BLOCKS && reclaimable * 4 >= hw)
+			return maint_request_opts(rel, kind, SIFT_TIER_P1, 5000, part_id, true);
+	}
 	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, false);
 }
 
@@ -172,17 +181,34 @@ sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
 	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, true);
 }
 
-/* Whether the rewriting of the partition is due by what its entry says: level-0 parts to merge, dead rows at the share that is rewritten, or a column-delta chain to fold */
 static bool
-compaction_due(Relation rel, const SiftPartitionEntry *e)
+single_dead_l0(Relation rel, const SiftPartitionEntry *e)
 {
-	const bool	keep_dead = sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+	bool		due = false;
 
-	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT)
-		return true;
-	if (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct)
-		return true;
-	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES;
+	if (e->l0_count != 1 || e->total_dead == 0)
+		return false;
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftPartitionEntry fresh;
+
+		if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) && fresh.l0_count == 1)
+		{
+			int			nparts;
+			SiftPartDesc *parts = sift_manifest_read_parts(rel, &fresh, &nparts);
+
+			for (int i = 0; i < nparts && !due; i++)
+				due = sift_compact_dead_l0(&parts[i]);
+			pfree(parts);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return due;
 }
 
 bool
@@ -192,32 +218,19 @@ sift_f2_vac_has_high_cd(Relation rel, const SiftPartitionEntry *e)
 		sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES;
 }
 
-int
-sift_f2_vac_compact_tier(const SiftPartitionEntry *e)
-{
-	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
-		return SIFT_TIER_P0;
-	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
-}
-
-int
-sift_f2_vac_compact_tier_rel(Relation rel, const SiftPartitionEntry *e)
-{
-	int			tier = sift_f2_vac_compact_tier(e);
-
-	if (tier > SIFT_TIER_P1 && sift_f2_vac_has_high_cd(rel, e))
-		return SIFT_TIER_P1;
-	return tier;
-}
-
-/* The compaction of the partition at the tier of its level-0 parts: a breach (P0) wakes a slot that backed off */
 bool
-sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e)
+sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool planned)
 {
-	const int	tier = sift_f2_vac_compact_tier_rel(rel, e);
-	const bool	p0 = tier == SIFT_TIER_P0;
+	const bool	keep_dead = sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
 
-	return maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, p0 ? (uint32) e->l0_count : 0, e->part_id, p0);
+	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
+		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, true);
+	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) || sift_f2_vac_has_high_cd(rel, e))
+		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, false);
+	if (planned || (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct) ||
+		((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES))
+		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, false);
+	return true;
 }
 
 void
@@ -230,7 +243,11 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		if (entries[i].l0_count > SIFT_COMPACT_L0_FANOUT)
 			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
 		else
+		{
 			waits |= entries[i].l0_count > 0;
+			if (entries[i].nparts - entries[i].l0_count >= SIFT_COMPACT_L1_MAX)
+				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+		}
 	if (waits && sift_f2_l0_crowded(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0);
 }
@@ -239,8 +256,8 @@ void
 sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool (*wanted) (const SiftPartitionEntry *e, void *arg), void *arg)
 {
 	for (int i = 0; i < n; i++)
-		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-			(void) sift_f2_vac_request_compact(rel, &entries[i]);
+		if (wanted == NULL || wanted(&entries[i], arg))
+			(void) sift_f2_vac_request_compact(rel, &entries[i], false);
 }
 
 void
@@ -276,25 +293,15 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 
 /* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
 static void
-chain_after_compaction(Relation rel, bool merge_due, bool scope_refreshed, bool backpressure)
+chain_after_compaction(Relation rel, bool merge_due, bool backpressure)
 {
-	BlockNumber hw;
-	BlockNumber nblocks;
-	uint64		reclaimable;
-
 	if (merge_due)
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
 	else if (!backpressure)
 		sift_derived_request_for_base(rel);
-	if (sift_f2_scoped(rel) && !scope_refreshed)
+	if (sift_f2_scoped(rel))
 		(void) sift_f2_scope_request_refresh(rel);
-	hw = sift_col_meta_read(rel).high_water;
-	nblocks = RelationGetNumberOfBlocks(rel);
-	reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > hw ? nblocks - hw : 0);
-	if (!backpressure && hw > 0 && reclaimable >= SIFT_TAIL_SHRINK_MIN_BLOCKS && reclaimable * 100 >= (uint64) hw * 15)
-		(void) maint_request_opts(rel, SIFT_MK_TAIL_SHRINK, SIFT_TIER_P1, 5000, 0, true);
-	else
-		(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 
 /* The step that must come again (the budget or the pacer stopped it) before the one that waits for a quieter moment, before the one that is done */
@@ -333,7 +340,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 
 			if (!claimed(claim, e) || e->nparts == 0)
 				continue;
-			if (sift_f2_vac_has_high_cd(rel, e))
+			if (claim->kind == SIFT_MK_COMPACT_PART && sift_f2_vac_has_high_cd(rel, e))
 			{
 				uint64		cd_written = 0;
 
@@ -344,9 +351,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 					here = true;
 				}
 			}
-			else if ((backpressure && claim->tier >= SIFT_TIER_P2) ||
-				(claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(e) >= SIFT_TIER_P2 &&
-				sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)) && !sift_f2_l0_crowded(rel)))
+			else if (backpressure && claim->kind == SIFT_MK_COMPACT_L2)
 				step = SIFT_MSTEP_DEFERRED;
 			else
 				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here);
@@ -378,8 +383,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 static SiftMaintStep
 compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead)
 {
-	bool		refreshed = false,
-				merge_due = false;
+	bool		merge_due = false;
 	SiftMaintStep r;
 	SiftPartitionEntry target = {0};
 	SiftMaintCursor cursor = claim->cursor;
@@ -398,10 +402,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 				merge_due = sift_compact_merge_due(rel, &fresh);
 			if (sift_f2_scoped(rel))
 			{
-				if (!backpressure && sift_f2_scope_retired_named(rel))
-					refreshed = sift_f2_scope_refresh(rel) > 0;
-				else
-					sift_f2s_bridge_prune(rel);
+				sift_f2s_bridge_prune(rel);
 			}
 		}
 	}
@@ -413,7 +414,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	if (target.part_id != 0)
 	{
 		(void) sift_fsm_reclaim(rel);
-		chain_after_compaction(rel, merge_due, refreshed, backpressure);
+		chain_after_compaction(rel, merge_due, backpressure);
 	}
 	if (cursor.active)
 		sift_maint_set_cursor(claim, r == SIFT_MSTEP_MORE ? &cursor : &(SiftMaintCursor) {0});
@@ -511,6 +512,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				note_pend_del_parts(rel, claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
+			case SIFT_MK_COMPACT_L2:
 				r = compact_part_step(rel, spec, claim, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel), keep_dead);
 				break;
 			case SIFT_MK_MERGE_PART:
@@ -535,6 +537,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 				break;
 			case SIFT_MK_TAIL_SHRINK:
+				if (sift_standby_conflicts && sift_maint_standby_streams())
+					break;
 				if (sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(rel)))
 				{
 					r = SIFT_MSTEP_DEFERRED;
@@ -545,9 +549,12 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
 				{
 					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut);
-					if (shrink.lock_skipped && sift_worker_paced() && (!sift_standby_conflicts || !sift_maint_standby_streams()))
-						sift_pacer_note_lock_yield(RelationGetRelid(rel));
-					r = shrink.lock_skipped ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
+					if (shrink.lock_skipped && !(sift_standby_conflicts && sift_maint_standby_streams()))
+					{
+						if (sift_worker_paced())
+							sift_pacer_note_lock_yield(RelationGetRelid(rel));
+						r = SIFT_MSTEP_BUSY;
+					}
 				}
 				break;
 			case SIFT_MK_TRACK_SEAL:

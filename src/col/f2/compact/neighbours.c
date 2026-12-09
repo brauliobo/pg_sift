@@ -8,6 +8,7 @@
 
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
+#include "core/horizon.h"
 
 static bool
 partition_idle(const SiftPartitionEntry *e)
@@ -54,6 +55,46 @@ refresh_entry(Relation rel, SiftPartitionEntry *e)
 	return sift_manifest_find_entry(rel, e->part_id, e->key_lo, e);
 }
 
+static int
+merge_pairs(Relation rel, SiftManifestRead *mr, int i)
+{
+	int		   *next = palloc(mr->n * sizeof(int));
+	int			merged = 0;
+
+	for (int k = i; k < mr->n; k++)
+		next[k] = k + 1 < mr->n ? k + 1 : -1;
+	while (next[i] >= 0)
+	{
+		SiftPartitionEntry *a = &mr->entries[i],
+				   *b = &mr->entries[next[i]];
+		bool		join;
+
+		CHECK_FOR_INTERRUPTS();
+		if (!can_join(a, b))
+		{
+			i = next[i];
+			continue;
+		}
+		sift_manifest_lock_pair(rel, a->part_id, b->part_id, true);
+		join = refresh_entry(rel, a) && refresh_entry(rel, b) &&
+			memcmp(a->key_hi, b->key_lo, SIFT_BOUND_BYTES) == 0 && can_join(a, b);
+		if (join)
+			sift_manifest_merge(rel, a->part_id, a->key_lo, b->part_id, b->key_lo);
+		sift_manifest_lock_pair(rel, a->part_id, b->part_id, false);
+		if (join)
+		{
+			merged++;
+			a->total_bytes += b->total_bytes;
+			memcpy(a->key_hi, b->key_hi, SIFT_BOUND_BYTES);
+			next[i] = next[next[i]];
+		}
+		else
+			i = next[i];
+	}
+	pfree(next);
+	return merged;
+}
+
 /*
  * A transaction that holds a partition for its rows (table/f2/lock/esc.h) holds the split lock shared: the merge yields to it and comes again with the next pass. The manifest is read
  * once to find candidates, and their adjacency is verified under the split lock: the pair at the cursor judged by its entries as they are under the locks of both partitions
@@ -63,52 +104,27 @@ refresh_entry(Relation rel, SiftPartitionEntry *e)
 int
 sift_compact_merge_neighbours(Relation rel)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	int			merged = 0;
-	int			first = 0;
 
-	while (first + 1 < mr.n && !can_join(&mr.entries[first], &mr.entries[first + 1]))
-		first++;
-	if (first + 1 >= mr.n)
-		return 0;
-	if (!ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
-		return 0;
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
 	{
-		int		   *next = palloc(Max(mr.n, 1) * sizeof(int));
-		int			i = 0;
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+		int			first = 0;
 
-		for (int k = 0; k < mr.n; k++)
-			next[k] = k + 1 < mr.n ? k + 1 : -1;
-		while (i >= 0 && next[i] >= 0)
+		while (first + 1 < mr.n && !can_join(&mr.entries[first], &mr.entries[first + 1]))
+			first++;
+		if (first + 1 < mr.n && ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
 		{
-			SiftPartitionEntry *a = &mr.entries[i],
-					   *b = &mr.entries[next[i]];
-			bool		join;
-
-			CHECK_FOR_INTERRUPTS();
-		if (!can_join(a, b))
-		{
-			i = next[i];
-			continue;
+			merged = merge_pairs(rel, &mr, first);
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 		}
-		sift_manifest_lock_pair(rel, a->part_id, b->part_id, true);
-			join = refresh_entry(rel, a) && refresh_entry(rel, b) &&
-				memcmp(a->key_hi, b->key_lo, SIFT_BOUND_BYTES) == 0 && can_join(a, b);
-			if (join)
-				sift_manifest_merge(rel, a->part_id, a->key_lo, b->part_id, b->key_lo);
-			sift_manifest_lock_pair(rel, a->part_id, b->part_id, false);
-			if (join)
-			{
-				merged++;
-				a->total_bytes += b->total_bytes;
-				memcpy(a->key_hi, b->key_hi, SIFT_BOUND_BYTES);
-				next[i] = next[next[i]];
-			}
-			else
-				i = next[i];
-		}
-		pfree(next);
+		pfree(mr.entries);
 	}
-	UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	return merged;
 }

@@ -44,12 +44,10 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_L0_SHARE		4
 #define SIFT_COMPACT_L0_MAX			(4 * SIFT_COMPACT_L0_FANOUT)
 #define SIFT_MAX_PART_LEVEL			2
-/*
- * The parts of level 1 merge into the last level with the parts of it their keys overlap, which they rewrite: beside overlapped parts over SIFT_COMPACT_L2_SHARE times their bytes they wait (each
- * byte of level 1 then rewrites at most that many of the last level), up to SIFT_COMPACT_L1_MAX of them; parts with dead rows, aged or straddling an epoch, or on a long delta chain never wait.
- */
 #define SIFT_COMPACT_L2_SHARE		8
-#define SIFT_COMPACT_L1_MAX			(4 * SIFT_COMPACT_FANOUT)
+#define SIFT_COMPACT_L2_BG_SHARE	4
+#define SIFT_COMPACT_L2_DEAD_BYTES	(UINT64_C(4) << 20)
+#define SIFT_COMPACT_L1_MAX			3
 
 /* A batch of at least this many rows is written as a part of level 1 at once, not as one of level 0 that the next compaction rewrites */
 #define SIFT_L0_TO_L1_DIRECT_ROWS	1024
@@ -193,6 +191,20 @@ extern SiftCompactGroup *sift_compact_plan_cut(const SiftPartDesc *parts, int np
  * What the column-delta chain of the partition adds to the plan: the parts it has records for (fold_gens) are taken with the others of their level, and the time bounds of the parts do not hold
  * while it patches a time column (dirty_time, SIFT_CDLA_DIRTY_TIME0/1). The parts of the last level are not merged by count: a merge of them rewrites rows that are in place.
  */
+typedef enum SiftCompactMode
+{
+	SIFT_COMPACT_FOREGROUND,
+	SIFT_COMPACT_AUTOVACUUM,
+	SIFT_COMPACT_LIGHT,
+	SIFT_COMPACT_BACKGROUND
+} SiftCompactMode;
+
+typedef struct SiftCompactRanges SiftCompactRanges;
+
+extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id, const SiftPartSpec *spec, const SiftPartDesc *parts, int n);
+extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
+extern bool sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
+
 typedef struct SiftCompactChain
 {
 	const uint64 *fold_gens;
@@ -200,11 +212,15 @@ typedef struct SiftCompactChain
 	uint16		dirty_time;
 	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
+	SiftCompactMode mode;
+	SiftCompactRanges *ranges;
 } SiftCompactChain;
 
 /* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together and one of them two to merge: each under the count that merges its own, they would otherwise wait
  * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
+extern bool sift_compact_dead_l0(const SiftPartDesc *part);
+extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);
