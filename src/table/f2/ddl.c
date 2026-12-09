@@ -262,6 +262,10 @@ sift_tbl_f2_define_leaves(Relation rel, SiftF2Store *store)
 void
 sift_tbl_f2_adopt_layout(Relation to_rel, SiftF2Store *to, const SiftF2Store *from)
 {
+	to->opts.preagg      = MemoryContextStrdup(to->cx, from->opts.preagg);
+	to->opts.sketches    = MemoryContextStrdup(to->cx, from->opts.sketches);
+	to->opts.compression = MemoryContextStrdup(to->cx, from->opts.compression);
+	to->opts.skip_index  = MemoryContextStrdup(to->cx, from->opts.skip_index);
 	define_leaves_from(to_rel, to, from->relid);
 	to->nkey = 0;
 	for (int k = 0; k < from->nkey && to->att_first[from->leaf_attno[from->key_cols[k]]] >= 0; k++)
