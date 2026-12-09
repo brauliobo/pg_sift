@@ -11,7 +11,7 @@ INSERT INTO q1 SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE 'r' || i % 4 END, C
 	timestamp '2025-01-01' + (i % 6) * interval '7 hours', CASE WHEN i % 23 = 0 THEN NULL ELSE i % 97 END,
 	CASE WHEN i % 29 = 0 THEN NULL ELSE (i % 501) / 4.0 END
 FROM generate_series(1, 16000) i;
-CREATE INDEX q1_col ON q1 USING sift_col (id, region, tier, flag, ts, qty, price) WITH (key_order = 'id');
+CREATE INDEX q1_col ON q1 USING sift_col (id, region, tier, flag, ts, qty, price) WITH (key_order = 'id', preagg = 'cube(region, tier, flag, ts)');
 VACUUM q1; ANALYZE q1;
 SET sift.agg_force = on;
 

@@ -24,15 +24,15 @@ SELECT sift._test_f2_split_many('evs', 1, NULL, 23, 2000) = 23 AS split_24;
  t
 (1 row)
 
--- Insert 300 rows into each of the 24 partitions, delete 20% and VACUUM (FREEZE)
+-- Insert 600 rows into each of the 24 partitions, delete 20% and VACUUM (FREEZE)
 -- so compaction promotes all 24 partitions into eligible non-inline L2 parts.
 INSERT INTO evs
 SELECT (p * 2000) + g,
-       timestamp '2020-01-01' + ((p * 500 + g) * interval '1 hour'),
+       timestamp '2020-01-01' + ((p * 1000 + g) * interval '1 hour'),
        (p + g) % 97,
        repeat(md5((p * 2000 + g)::text), 2)
 FROM generate_series(0, 23) p,
-     generate_series(1, 300) g;
+     generate_series(1, 600) g;
 VACUUM (FREEZE) evs;
 DELETE FROM evs WHERE id % 5 = 0;
 VACUUM (FREEZE) evs;

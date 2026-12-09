@@ -374,15 +374,15 @@ check_part(Relation rel, const SiftPart *p, bool with_flag, CheckTally *t)
 
 			sift_preagg_gran_read(rel, pp, k, g, &gran);
 			t->cells += gran.ncells;
+			t->skipped += gran.ncells == 0;
 			if (gran.ncells == 0)
-				t->skipped++;
+				t->mismatched += !(gd.flags & SIFT_GDESC_PREAGG_SKIP);
 			else if (!(pp->cube[k].flags & SIFT_PCUBE_ELEMENTS))
 				t->mismatched += cube_diff(rel, pp, k, &gran, &v, NULL) > 0;
 		}
 	}
 }
 
-/* (index): the parts, those with SEC_PREAGG (all of them must carry SIFT_PART_EXT_PREAGG), the cubes, the granules, the cubes a granule is left out of, the cells and the cells that differ from the values */
 Datum
 sift_test_preagg_v2_check(PG_FUNCTION_ARGS)
 {

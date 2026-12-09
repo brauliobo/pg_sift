@@ -423,7 +423,8 @@ CREATE INDEX facts_mp_col ON facts_mp USING sift_col (
 ) WITH (
     key_order = 'entity_id, event_date',
     paths = 'doc.* float8',
-    buckets = 'doc.*: [6.0, 8.0]'
+    buckets = 'doc.*: [6.0, 8.0]',
+    preagg = 'cube(deleted_at)'
 );
 INSERT INTO facts_mp
 SELECT

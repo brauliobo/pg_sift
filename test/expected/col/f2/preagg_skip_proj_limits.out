@@ -96,8 +96,8 @@ SELECT same_agg('SELECT k1, count(*), sum(v) FROM events GROUP BY k1') AS join_k
 
 -- Also verify dist.len overflow marks SIFT_GDESC_PREAGG_SKIP cleanly
 CREATE TABLE events_dist (id int, g int, c text, v int8, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO events_dist SELECT i, i % 4, 'c' || (i % 500), i % 100, repeat('z', 200) FROM generate_series(1, 4096) i;
-CREATE INDEX events_dist_idx ON events_dist USING sift_col (id, g, c, v, pad) WITH (key_order = 'id');
+INSERT INTO events_dist SELECT i, i % 4, 'c' || (i % 768), i % 100, repeat('z', 200) FROM generate_series(1, 8192) i;
+CREATE INDEX events_dist_idx ON events_dist USING sift_col (id, g, c, v, pad) WITH (key_order = 'id', preagg = 'cube(g: v; distinct(c))');
 VACUUM (FREEZE, ANALYZE) events_dist;
 SELECT sift.col_verify('events_dist_idx') AS preagg_dist_ok;
  preagg_dist_ok 
@@ -105,10 +105,27 @@ SELECT sift.col_verify('events_dist_idx') AS preagg_dist_ok;
  
 (1 row)
 
-SELECT same_agg('SELECT g, count(DISTINCT c), sum(v) FROM events_dist GROUP BY g') AS dist_parity;
- dist_parity 
--------------
- same
+SELECT skipped > 0 AND cells > 0 AND mismatched = 0 AS dist_skipped
+FROM sift._test_preagg_v2_check('events_dist_idx');
+ dist_skipped 
+--------------
+ t
+(1 row)
+
+SELECT same_agg(q) AS dist_parity, preagg_granules(q) BETWEEN 1 AND 15 AS dist_partial
+FROM (VALUES ('SELECT g, count(DISTINCT c), sum(v) FROM events_dist GROUP BY g')) v(q);
+ dist_parity | dist_partial 
+-------------+--------------
+ same        | t
+(1 row)
+
+SET sift.test_limits = 'f2_granule_rows=512';
+REINDEX INDEX events_dist_idx;
+SELECT skipped = 0 AND mismatched = 0 AS dist_fits
+FROM sift._test_preagg_v2_check('events_dist_idx');
+ dist_fits 
+-----------
+ t
 (1 row)
 
 -- 2. #25-skip: sift_skip_join drops excess streams cleanly under skip_off_max without crash or SIFT_INVARIANT

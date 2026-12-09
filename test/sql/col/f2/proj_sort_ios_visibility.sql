@@ -14,7 +14,7 @@ VACUUM (INDEX_CLEANUP off) pv;
 ANALYZE pv;
 
 -- the rows through the projection against the relation's, and what the plan read: the node, whether it ran without the relation and fetched rows of it
-CREATE FUNCTION pv_run(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT index_only bool, OUT fetched bool) LANGUAGE plpgsql AS $$
+CREATE FUNCTION pv_run(q text, h text, OUT rows bigint, OUT agree bool, OUT node text, OUT index_only bool, OUT fetched bool, OUT source text) LANGUAGE plpgsql AS $$
 DECLARE line text; a record; b record;
 BEGIN
 	index_only := false; fetched := false;
@@ -26,6 +26,7 @@ BEGIN
 	PERFORM set_config('enable_memoize', 'false', true);
 	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, BUFFERS OFF, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 		IF line ~ 'Sift Projection Scan' THEN node := 'Sift Projection Scan'; END IF;
+		IF line ~ '^ *Source: ' THEN source := substring(line FROM 'Source: (.*)'); END IF;
 		IF line ~ '^ *Index Only: true' THEN index_only := true; END IF;
 		IF line ~ '^ *Heap Fetches: ' THEN fetched := substr(line, position('Heap Fetches: ' IN line) + 14)::bigint > 0; END IF;
 	END LOOP;
@@ -52,6 +53,10 @@ SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, 
 			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
 -- after a vacuum of the index too: the parts are rebuilt and the cells answer again
 VACUUM pv;
+SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k, id LIMIT g * 20) x',
+			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
+
+VACUUM FULL pv;
 SELECT (pv_run('SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k, id LIMIT g * 20) x',
 			   'SELECT g, x.* FROM generate_series(1, 6) g, LATERAL (SELECT id, k FROM pv ORDER BY k + 0, id LIMIT g * 20) x')).*;
 

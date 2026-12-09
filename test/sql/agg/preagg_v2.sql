@@ -2,6 +2,7 @@
 -- distinct values) serve the granules that are clean, and a granule that is not is scanned alone. Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared; the first word says they agree, the second that granules of the answer came from the cubes (preagg) or that none did (scan).
 CREATE EXTENSION pg_sift_test;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -54,7 +55,7 @@ SELECT i, 'r' || (i % 5), CASE WHEN i % 11 = 0 THEN NULL ELSE 'ch' || (i % 4) EN
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 -- 100000 rows are 13 granules of 8192: some stay clean and are answered from the cubes while the others are scanned
 FROM generate_series(1, 100000) i;
-CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
+CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status; distinct(ref, status, city, channel))');
 VACUUM orders;
 ANALYZE orders;
 
@@ -67,9 +68,9 @@ SELECT same('SELECT region, avg(qty4), sum(tier) FROM orders GROUP BY region HAV
 
 -- count(DISTINCT): integers (lists) and text (dictionary bitmaps, which a part has when it holds the column as a dictionary), grouped, and over the sets of all the granules of the part
 SELECT same('SELECT count(DISTINCT ref), count(DISTINCT status) FROM orders') AS distinct_global;
-SELECT parity('SELECT count(DISTINCT city), count(DISTINCT channel) FROM orders') AS distinct_text;
+SELECT same('SELECT count(*), count(DISTINCT city), count(DISTINCT channel) FROM orders') AS distinct_text;
 SELECT same('SELECT status, count(DISTINCT ref), count(*) FROM orders GROUP BY status') AS distinct_grouped;
-SELECT parity('SELECT status, count(DISTINCT city), count(DISTINCT channel) FROM orders GROUP BY status') AS distinct_text_grouped;
+SELECT same('SELECT status, count(DISTINCT city), count(DISTINCT channel) FROM orders GROUP BY status') AS distinct_text_grouped;
 SELECT same('SELECT region, count(DISTINCT ref) FROM orders GROUP BY region') AS distinct_by_region;
 SELECT parity('SELECT count(DISTINCT qty4) FROM orders') AS distinct_over_the_list_limit;
 
@@ -94,7 +95,7 @@ SELECT i, CASE WHEN i % 29 = 0 THEN NULL ELSE i % 4 END, 'b' || ((i / 4) % 3), C
 	encode(sha256((i::text || 'd')::bytea), 'base64') || encode(sha256((i::text || 'e')::bytea), 'base64')
 -- 60000 rows are 8 granules of 8192, each with cubes of two to four group keys
 FROM generate_series(1, 60000) i;
-CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d)');
+CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d; distinct(c, d))');
 VACUUM grid;
 ANALYZE grid;
 SELECT same('SELECT a, count(*), sum(v), min(v), max(v) FROM grid GROUP BY a') AS one_key_null;
@@ -143,7 +144,7 @@ CREATE TABLE events (id int PRIMARY KEY, site int, kind text, amount int8, code 
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4), (i * 37) % 10007, i % 30,
 -- 60000 rows are 8 granules of 8192: the first part of the table
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(1, 60000) i;
-CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id', preagg = 'cube(site; kind)');
+CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id', preagg = 'cube(site; kind; distinct(code, kind))');
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4 + 2 * (i % 2)), (i * 37) % 10007 + 5, 20 + i % 30,
 -- 60000 more rows (ids 60001 to 120000) as a part of their own, whose cubes the compaction joins with those of the first
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(60001, 120000) i;
@@ -161,7 +162,7 @@ SELECT same('SELECT kind, count(*), count(DISTINCT code) FROM events GROUP BY ki
 CREATE TABLE churn (LIKE orders INCLUDING DEFAULTS) WITH (autovacuum_enabled = false);
 INSERT INTO churn SELECT * FROM orders;
 ALTER TABLE churn ADD PRIMARY KEY (id);
-CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
+CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status; distinct(ref, status, city, channel))');
 VACUUM churn;
 SET sift.agg_force = on;
 CREATE TABLE served (label text PRIMARY KEY, n int);

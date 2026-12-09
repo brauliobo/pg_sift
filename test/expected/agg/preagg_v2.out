@@ -2,6 +2,7 @@
 -- distinct values) serve the granules that are clean, and a granule that is not is scanned alone. Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared; the first word says they agree, the second that granules of the answer came from the cubes (preagg) or that none did (scan).
 CREATE EXTENSION pg_sift_test;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -48,7 +49,7 @@ SELECT i, 'r' || (i % 5), CASE WHEN i % 11 = 0 THEN NULL ELSE 'ch' || (i % 4) EN
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 -- 100000 rows are 13 granules of 8192: some stay clean and are answered from the cubes while the others are scanned
 FROM generate_series(1, 100000) i;
-CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
+CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status; distinct(ref, status, city, channel))');
 VACUUM orders;
 ANALYZE orders;
 -- No key, one, two, three and four keys; NULL keys (channel, tier); every aggregate of the cubes
@@ -86,31 +87,31 @@ SELECT same('SELECT region, avg(qty4), sum(tier) FROM orders GROUP BY region HAV
 SELECT same('SELECT count(DISTINCT ref), count(DISTINCT status) FROM orders') AS distinct_global;
  distinct_global 
 -----------------
- same scan
+ same preagg
 (1 row)
 
-SELECT parity('SELECT count(DISTINCT city), count(DISTINCT channel) FROM orders') AS distinct_text;
+SELECT same('SELECT count(*), count(DISTINCT city), count(DISTINCT channel) FROM orders') AS distinct_text;
  distinct_text 
 ---------------
- same
+ same preagg
 (1 row)
 
 SELECT same('SELECT status, count(DISTINCT ref), count(*) FROM orders GROUP BY status') AS distinct_grouped;
  distinct_grouped 
 ------------------
- same scan
+ same preagg
 (1 row)
 
-SELECT parity('SELECT status, count(DISTINCT city), count(DISTINCT channel) FROM orders GROUP BY status') AS distinct_text_grouped;
+SELECT same('SELECT status, count(DISTINCT city), count(DISTINCT channel) FROM orders GROUP BY status') AS distinct_text_grouped;
  distinct_text_grouped 
 -----------------------
- same
+ same preagg
 (1 row)
 
 SELECT same('SELECT region, count(DISTINCT ref) FROM orders GROUP BY region') AS distinct_by_region;
  distinct_by_region 
 --------------------
- same scan
+ same preagg
 (1 row)
 
 SELECT parity('SELECT count(DISTINCT qty4) FROM orders') AS distinct_over_the_list_limit;
@@ -189,7 +190,7 @@ SELECT i, CASE WHEN i % 29 = 0 THEN NULL ELSE i % 4 END, 'b' || ((i / 4) % 3), C
 	encode(sha256((i::text || 'd')::bytea), 'base64') || encode(sha256((i::text || 'e')::bytea), 'base64')
 -- 60000 rows are 8 granules of 8192, each with cubes of two to four group keys
 FROM generate_series(1, 60000) i;
-CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d)');
+CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d; distinct(c, d))');
 VACUUM grid;
 ANALYZE grid;
 SELECT same('SELECT a, count(*), sum(v), min(v), max(v) FROM grid GROUP BY a') AS one_key_null;
@@ -356,7 +357,7 @@ CREATE TABLE events (id int PRIMARY KEY, site int, kind text, amount int8, code 
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4), (i * 37) % 10007, i % 30,
 -- 60000 rows are 8 granules of 8192: the first part of the table
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(1, 60000) i;
-CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id', preagg = 'cube(site; kind)');
+CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id', preagg = 'cube(site; kind; distinct(code, kind))');
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4 + 2 * (i % 2)), (i * 37) % 10007 + 5, 20 + i % 30,
 -- 60000 more rows (ids 60001 to 120000) as a part of their own, whose cubes the compaction joins with those of the first
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(60001, 120000) i;
@@ -370,13 +371,13 @@ SELECT same('SELECT site, count(*), sum(amount), min(amount), max(amount) FROM e
 SELECT same('SELECT count(DISTINCT code), count(DISTINCT kind) FROM events') AS parts_distinct_global;
  parts_distinct_global 
 -----------------------
- same scan
+ same preagg
 (1 row)
 
 SELECT same('SELECT site, count(DISTINCT code), count(DISTINCT kind) FROM events GROUP BY site') AS parts_distinct_grouped;
  parts_distinct_grouped 
 ------------------------
- same scan
+ same preagg
 (1 row)
 
 SELECT same('SELECT kind, site, count(*) FROM events WHERE id > 30000 GROUP BY kind, site') AS parts_two_keys;
@@ -390,7 +391,7 @@ INSERT INTO events SELECT i, i % 6, 'k9', i % 100, 60 + i % 5,
 SELECT same('SELECT kind, count(*), count(DISTINCT code) FROM events GROUP BY kind') AS rows_not_in_a_part_yet;
  rows_not_in_a_part_yet 
 ------------------------
- same scan
+ same preagg
 (1 row)
 
 -- UPDATE and DELETE churn, 1% to 40% of the rows: a granule with a few dead rows is corrected from its cube (preagg), one with more is scanned alone while the clean granules of its part
@@ -398,7 +399,7 @@ SELECT same('SELECT kind, count(*), count(DISTINCT code) FROM events GROUP BY ki
 CREATE TABLE churn (LIKE orders INCLUDING DEFAULTS) WITH (autovacuum_enabled = false);
 INSERT INTO churn SELECT * FROM orders;
 ALTER TABLE churn ADD PRIMARY KEY (id);
-CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
+CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status; distinct(ref, status, city, channel))');
 VACUUM churn;
 SET sift.agg_force = on;
 CREATE TABLE served (label text PRIMARY KEY, n int);
@@ -425,7 +426,7 @@ SELECT * FROM churn_checks();
  count and sum | same preagg
  min and max   | same preagg
  global        | same preagg
- distinct      | same scan
+ distinct      | same preagg
  zone and key  | same preagg
 (5 rows)
 
@@ -436,7 +437,7 @@ SELECT 'delete 35 rows of one granule, 40% of the last' AS churn, * FROM churn_c
  delete 35 rows of one granule, 40% of the last | count and sum | same mixed
  delete 35 rows of one granule, 40% of the last | min and max   | same mixed
  delete 35 rows of one granule, 40% of the last | global        | same mixed
- delete 35 rows of one granule, 40% of the last | distinct      | same scan
+ delete 35 rows of one granule, 40% of the last | distinct      | same mixed
  delete 35 rows of one granule, 40% of the last | zone and key  | same preagg
 (5 rows)
 
@@ -447,7 +448,7 @@ SELECT 'vacuum: the 35 dead rows are subtracted' AS churn, * FROM churn_checks()
  vacuum: the 35 dead rows are subtracted | count and sum | same mixed
  vacuum: the 35 dead rows are subtracted | min and max   | same mixed
  vacuum: the 35 dead rows are subtracted | global        | same mixed
- vacuum: the 35 dead rows are subtracted | distinct      | same scan
+ vacuum: the 35 dead rows are subtracted | distinct      | same mixed
  vacuum: the 35 dead rows are subtracted | zone and key  | same preagg
 (5 rows)
 
@@ -465,7 +466,7 @@ SELECT 'update 20% of a granule' AS churn, * FROM churn_checks();
  update 20% of a granule | count and sum | same mixed
  update 20% of a granule | min and max   | same mixed
  update 20% of a granule | global        | same mixed
- update 20% of a granule | distinct      | same scan
+ update 20% of a granule | distinct      | same mixed
  update 20% of a granule | zone and key  | same mixed
 (5 rows)
 
@@ -476,7 +477,7 @@ SELECT 'update the keys of 20% of the rows' AS churn, * FROM churn_checks();
  update the keys of 20% of the rows | count and sum | same mixed
  update the keys of 20% of the rows | min and max   | same mixed
  update the keys of 20% of the rows | global        | same mixed
- update the keys of 20% of the rows | distinct      | same scan
+ update the keys of 20% of the rows | distinct      | same mixed
  update the keys of 20% of the rows | zone and key  | same mixed
 (5 rows)
 
@@ -488,7 +489,7 @@ SELECT 'delete 1% of every granule' AS churn, * FROM churn_checks();
  delete 1% of every granule | count and sum | same preagg
  delete 1% of every granule | min and max   | same preagg
  delete 1% of every granule | global        | same preagg
- delete 1% of every granule | distinct      | same scan
+ delete 1% of every granule | distinct      | same preagg
  delete 1% of every granule | zone and key  | same preagg
 (5 rows)
 
@@ -510,7 +511,7 @@ SELECT 'vacuum' AS churn, * FROM churn_checks();
  vacuum | count and sum | same mixed
  vacuum | min and max   | same mixed
  vacuum | global        | same mixed
- vacuum | distinct      | same scan
+ vacuum | distinct      | same mixed
  vacuum | zone and key  | same mixed
 (5 rows)
 
@@ -521,7 +522,7 @@ SELECT 'update after vacuum' AS churn, * FROM churn_checks();
  update after vacuum | count and sum | same mixed
  update after vacuum | min and max   | same mixed
  update after vacuum | global        | same mixed
- update after vacuum | distinct      | same scan
+ update after vacuum | distinct      | same mixed
  update after vacuum | zone and key  | same mixed
 (5 rows)
 
@@ -555,7 +556,7 @@ SELECT 'rolled back' AS txn, * FROM churn_checks();
  rolled back | count and sum | same mixed
  rolled back | min and max   | same mixed
  rolled back | global        | same mixed
- rolled back | distinct      | same scan
+ rolled back | distinct      | same mixed
  rolled back | zone and key  | same mixed
 (5 rows)
 
@@ -567,7 +568,7 @@ SELECT 'own insert' AS txn, * FROM churn_checks();
  own insert | count and sum | same mixed
  own insert | min and max   | same mixed
  own insert | global        | same mixed
- own insert | distinct      | same scan
+ own insert | distinct      | same mixed
  own insert | zone and key  | same mixed
 (5 rows)
 
@@ -578,7 +579,7 @@ SELECT 'committed insert' AS txn, * FROM churn_checks();
  committed insert | count and sum | same mixed
  committed insert | min and max   | same mixed
  committed insert | global        | same mixed
- committed insert | distinct      | same scan
+ committed insert | distinct      | same mixed
  committed insert | zone and key  | same mixed
 (5 rows)
 
@@ -589,7 +590,7 @@ SELECT 'vacuum again' AS txn, * FROM churn_checks();
  vacuum again | count and sum | same mixed
  vacuum again | min and max   | same mixed
  vacuum again | global        | same mixed
- vacuum again | distinct      | same scan
+ vacuum again | distinct      | same mixed
  vacuum again | zone and key  | same mixed
 (5 rows)
 

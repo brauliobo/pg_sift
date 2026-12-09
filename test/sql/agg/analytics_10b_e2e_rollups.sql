@@ -173,6 +173,7 @@ CREATE INDEX facts_10b_e2e_col ON facts USING sift_col (
 CREATE INDEX facts_nobucket_e2e_col ON facts_nobucket USING sift_col (
 	id, entity_id, event_date, deleted_at, doc
 ) WITH (
+	preagg = 'rollup(doc.*)',
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8'
 );
@@ -180,6 +181,7 @@ CREATE INDEX facts_nobucket_e2e_col ON facts_nobucket USING sift_col (
 CREATE INDEX facts_null_dates_e2e_col ON facts_null_dates USING sift_col (
 	id, entity_id, event_date, deleted_at, doc
 ) WITH (
+	preagg = 'cube(deleted_at)',
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8',
 	buckets = 'doc.*: [6.0, 8.0]'
@@ -461,6 +463,7 @@ VACUUM (FREEZE, ANALYZE) facts_dml;
 CREATE INDEX facts_dml_e2e_col ON facts_dml USING sift_col (
 	id, entity_id, event_date, deleted_at, doc, items
 ) WITH (
+	preagg = 'cube(deleted_at: id; entity_id: id; event_date: id)',
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8, items.entries[]{cat astext, score float8}',
 	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'

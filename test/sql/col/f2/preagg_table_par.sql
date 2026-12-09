@@ -58,6 +58,7 @@ CREATE FUNCTION checks(tbl text) RETURNS TABLE (label text, result text) LANGUAG
 
 -- the cubes of a table the aggregate answers from: all that the table is written with
 CALL load('tt');
+SELECT sift.table_set_option('tt', 'preagg', 'cube(g: v, n, f; h: v, n, f)') IS NOT NULL AS option_set;
 CALL fill('tt', 1, 40000);
 SELECT sift.table_maintain('tt') IS NOT NULL AS maintained;
 VACUUM (FREEZE) tt, tth;
@@ -145,7 +146,7 @@ INSERT INTO pc SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL ELSE i % 3 END, (
 	md5(i::text) FROM generate_series(1, 40000) i;
 CREATE TABLE pch (LIKE pc INCLUDING ALL);
 INSERT INTO pch SELECT * FROM pc;
-CREATE INDEX pc_col ON pc USING sift_col (id, g, h, v, n, f, pad) WITH (key_order = 'id');
+CREATE INDEX pc_col ON pc USING sift_col (id, g, h, v, n, f, pad) WITH (key_order = 'id', preagg = 'cube(g: v, n, f; h: v, n, f)');
 VACUUM (FREEZE, ANALYZE) pc, pch;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;

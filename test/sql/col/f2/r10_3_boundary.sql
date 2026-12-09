@@ -70,7 +70,7 @@ CREATE TABLE p (id int, g int, v int8, ts timestamp);
 INSERT INTO p SELECT id, g, v, ts FROM bh;
 CREATE TABLE ph (LIKE p);
 INSERT INTO ph SELECT * FROM p;
-CREATE INDEX p_col ON p USING sift_col (id, g, v, ts) WITH (key_order = 'id');
+CREATE INDEX p_col ON p USING sift_col (id, g, v, ts) WITH (key_order = 'id', preagg = 'cube(g: v)');
 SELECT sift.create_projection('p_col', 'by_g', 'GROUP BY g MEASURES count(*), sum(v), min(v), max(v)') IS NOT NULL AS projected;
 VACUUM (FREEZE, ANALYZE) p, ph;
 SELECT 'projection fresh' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;

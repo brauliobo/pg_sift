@@ -137,6 +137,7 @@ VACUUM (FREEZE, ANALYZE) facts_map, facts, entity_clusters;
 CREATE INDEX facts_map_r4_col ON facts_map USING sift_col (
 	id, entity_id, event_date, deleted_at, doc
 ) WITH (
+	preagg = 'cube(deleted_at)',
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8',
 	buckets = 'doc.*: [6.0, 8.0]',
@@ -146,6 +147,7 @@ CREATE INDEX facts_map_r4_col ON facts_map USING sift_col (
 CREATE INDEX facts_r4_col ON facts USING sift_col (
 	id, entity_id, src_id, prod_id, event_date, deleted_at, region_code, comp, kind, doc, items
 ) WITH (
+	preagg = 'cube(deleted_at)',
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8, items.entries[]{cat astext, sub astext, pol astext, score float8}',
 	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]',

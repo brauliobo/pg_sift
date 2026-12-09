@@ -45,7 +45,7 @@ END $$;
 CREATE TABLE u (id int NOT NULL, score float8, tag text, arr int[], items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO u SELECT i, CASE WHEN i % 50 = 0 THEN 'NaN' ELSE (i % 40)::float8 END, CASE WHEN i <= 4000 THEN 't1x' || i % 2 || 'z' ELSE 't' || i % 4 || 'x' || i % 3 END, ARRAY[i % 5, i % 3, 100],
 	jsonb_build_array(jsonb_build_object('kind', 'k' || i % 5, 'n', i % 9), jsonb_build_object('kind', 'k' || i % 3, 'n', 2)) FROM generate_series(1, 20000) i;
-CREATE INDEX u_idx ON u USING sift_col (id, score, tag, arr, items) WITH (key_order = 'id', paths = 'arr[] int4, items[]{kind text, n int4}', write_buffer_limit = 4096);
+CREATE INDEX u_idx ON u USING sift_col (id, score, tag, arr, items) WITH (key_order = 'id', paths = 'arr[] int4, items[]{kind text, n int4}', preagg = 'rollup(items[].kind)', write_buffer_limit = 4096);
 VACUUM (FREEZE, ANALYZE, DISABLE_PAGE_SKIPPING) u;
 SELECT k, same(q), runs_in_scan(q), from_cubes(q) > 0 AS cubes FROM (VALUES
  (1, 'SELECT e, count(*) FROM u, unnest(arr) e WHERE tag LIKE ''%1x%'' GROUP BY e'),
@@ -73,6 +73,7 @@ SELECT k, same(q), runs_in_scan(q), from_cubes(q) AS cubes FROM (VALUES
 
 -- the sum of a line of a measure from the cubes of a sift_table, before and after column deltas: of another column, then of the measure (a value whose line overflows int4)
 CREATE TABLE pt (id int PRIMARY KEY, g int, x int4, y int4) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('pt', 'preagg', 'cube(g: x)') IS NOT NULL AS option_set;
 INSERT INTO pt SELECT i, i % 8, i % 100, i % 7 FROM generate_series(1, 40000) i;
 SELECT sift.maintain('pt') IS NOT NULL AS maintained;
 VACUUM (FREEZE, ANALYZE) pt;

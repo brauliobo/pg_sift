@@ -12,6 +12,7 @@ CREATE FUNCTION problems(regclass, text) RETURNS text LANGUAGE sql AS $$
 CREATE FUNCTION kinds(name text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
 	EXECUTE format('CREATE TABLE %I (id int, f float8, r float8, t text, c text, b bool, n numeric(10, 2), u uuid) USING sift_table WITH (autovacuum_enabled = false)', name);
+	PERFORM sift.table_set_option(name::regclass, 'preagg', 'cube(c; distinct(b))');
 	EXECUTE format($q$INSERT INTO %I SELECT i, i * 0.25, sin(i), md5(i::text) || 'x', 'v' || i %% 5, i %% 3 = 0, i / 7.0, md5(i::text)::uuid
 		FROM generate_series(1, 20000) i$q$, name);
 END $$;
@@ -50,7 +51,7 @@ BEGIN
 	ELSE
 		CREATE TABLE kr (id int, g text, m int, d int) WITH (autovacuum_enabled = false);
 		INSERT INTO kr SELECT i, 'g' || i % 7, i % 100, i % 13 FROM generate_series(1, 20000) i;
-		CREATE INDEX kr_idx ON kr USING sift_col (id, g, m, d) WITH (key_order = 'id');
+		CREATE INDEX kr_idx ON kr USING sift_col (id, g, m, d) WITH (key_order = 'id', preagg = 'cube(g; distinct(d))');
 		rel := 'kr_idx';
 	END IF;
 	what := check_rewrite(rel::regclass, mode, col);
@@ -128,6 +129,7 @@ DROP TABLE uk;
 
 -- a bitmap of distinct codes that leaves out its trailing zero bytes, as hybrid compaction writes one for a dictionary grown past the codes of a granule: no problem
 CREATE TABLE bt (id int, d int, c text, v int) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('bt', 'preagg', 'cube(d; distinct(c))') IS NOT NULL AS option_set;
 INSERT INTO bt SELECT i, (i % 12) / 8, 'v' || chr(97 + i % 12), i FROM generate_series(1, 20000) i;
 SELECT problems('bt', '%');
 SELECT check_rewrite('bt', 6, 0);

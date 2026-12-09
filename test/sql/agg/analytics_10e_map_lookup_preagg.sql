@@ -135,6 +135,7 @@ WITH (
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8',
   buckets = 'metrics.*: [6.0, 8.0]',
+  preagg = 'cube(src_id; seg)',
   scope = 'group_id: entity_id -> t10e_group_members(entity_id, group_id) using t10e_gm_active max_multiplicity(3)'
 );
 ANALYZE t10e_entities, t10e_group_members, t10e_kmap, t10e_kmap_1k,
@@ -419,7 +420,8 @@ CREATE INDEX t10e_facts_fb_sift ON t10e_facts_fb USING sift_col
 WITH (
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8',
-  buckets = 'metrics.*: [6.0, 8.0]'
+  buckets = 'metrics.*: [6.0, 8.0]',
+  preagg = 'cube(src_id)'
 );
 ANALYZE t10e_facts_fb;
 -- Add src_id=2 -> ('k1' -> ('mc1', NULL)); rows > 8192 (granule 1) have BOTH 'k1' and 'mc1' -> fallback collision!
@@ -462,7 +464,8 @@ CREATE INDEX t10e_facts_null_sift ON t10e_facts_null USING sift_col
 WITH (
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8',
-  buckets = 'metrics.*: [6.0, 8.0]'
+  buckets = 'metrics.*: [6.0, 8.0]',
+  preagg = 'cube(src_id)'
 );
 ANALYZE t10e_facts_null;
 
@@ -618,7 +621,8 @@ CREATE INDEX t10e_facts_shift_sift ON t10e_facts_shift USING sift_col
 WITH (
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8',
-  buckets = 'metrics.*: [6.0, 8.0]'
+  buckets = 'metrics.*: [6.0, 8.0]',
+  preagg = 'cube(src_id)'
 );
 ANALYZE t10e_facts_shift;
 

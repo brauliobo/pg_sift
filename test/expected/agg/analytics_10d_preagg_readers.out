@@ -335,7 +335,7 @@ SELECT g,
 FROM generate_series(1, 12000) g;
 VACUUM (FREEZE, ANALYZE) t10d_facts_seg;
 CREATE INDEX t10d_facts_seg_sift ON t10d_facts_seg USING sift_col (id, seg, metrics)
-  WITH (paths = 'metrics.* float8', buckets = 'metrics.*: [6.0, 8.0]');
+  WITH (paths = 'metrics.* float8', buckets = 'metrics.*: [6.0, 8.0]', preagg = 'cube(seg)');
 ANALYZE t10d_facts_seg;
 SELECT * FROM pg_temp.check_10d_pr('P3d_map_text_attr_derive', $q$
 SELECT split_part(k, '_', 1) AS cat, jsonb_build_object('seg', f.seg) AS sdim,

@@ -1,4 +1,4 @@
--- Wave G1: explicit buckets/paths cubes prioritized ahead of auto row cubes (never starved by SIFT_PREAGG_MAX_CUBES = 8)
+-- Wave G1: explicit buckets and map cubes take priority over declared row cubes
 -- and sift_table metrics.* SIFT_PCUBE_ELEMENTS registration and matching (via table_set_option(..., 'paths', ...) and table_set_paths).
 -- Uses plain EXPLAIN (COSTS OFF) / EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) for PG17/PG18 parity.
 SET client_min_messages = warning;
@@ -51,7 +51,7 @@ BEGIN
 END $$;
 
 -- G1-01. Multi-path sift_col with 6 low-card row dims + 2 maps + items[] + explicit buckets on items[].score:
--- earlier maps and auto row cubes must not starve items[] buckets cube or later m2 map cube.
+-- the earlier map and row cubes must leave room for the bucketed list and later map.
 CREATE TABLE mp (
 	id int PRIMARY KEY,
 	a int NOT NULL,
@@ -75,7 +75,8 @@ INSERT INTO mp SELECT i, i % 3, i % 4, 'c' || (i % 5), i % 6, 'e' || (i % 7), i 
 FROM generate_series(1, 16000) i;
 
 CREATE INDEX mp_col ON mp USING sift_col (id, a, b, c, d, e, f, m1, m2, items)
-	WITH (paths = 'm1.* float8, m2.* float8, items[]{kind text, score float8}', buckets = 'items[].score: [4.0, 8.0]');
+	WITH (paths = 'm1.* float8, m2.* float8, items[]{kind text, score float8}',
+	      preagg = 'cube(a; b; c; d); rollup(m1.*; m2.*)', buckets = 'items[].score: [4.0, 8.0]');
 VACUUM (FREEZE, ANALYZE) mp;
 
 SELECT explain_agg(q) ~ '^preagg=[1-9][0-9]* two=0 scan=0' AS items_bucket_preagg,
@@ -119,6 +120,7 @@ SELECT check_q('SELECT it.kind, count(*), sum(it.val), min(it.val), max(it.val) 
 -- covering NULLs, empty objects, NaN/Inf/text type mismatches, raising casts, and dirty DML
 CREATE TABLE tm_opt (id int PRIMARY KEY, entity_id int NOT NULL, metrics jsonb, items jsonb) USING sift_table WITH (autovacuum_enabled = false);
 SELECT sift.table_set_option('tm_opt', 'paths', 'metrics.* float8, items[]{kind text, weight float8}');
+SELECT sift.table_set_option('tm_opt', 'preagg', 'rollup(metrics.*)') IS NOT NULL AS option_set;
 INSERT INTO tm_opt SELECT i, (i % 20) + 1,
 	CASE i % 10
 		WHEN 0 THEN NULL
@@ -143,6 +145,7 @@ SELECT check_q('SELECT m.key, count(*), sum(m.value::float8) FROM tm_opt t, json
 CREATE TABLE tm_sp (id int PRIMARY KEY, metrics jsonb) USING sift_table WITH (autovacuum_enabled = false);
 SELECT sift.table_set_option('tm_sp', 'key_order', 'id');
 SELECT sift.table_set_paths('tm_sp', 'metrics', 'metrics.* float8');
+SELECT sift.table_set_option('tm_sp', 'preagg', 'rollup(metrics.*)') IS NOT NULL AS option_set;
 INSERT INTO tm_sp SELECT i,
 	CASE WHEN i = 100 THEN jsonb_build_object('score', 'bad_num', 'lat', 1)
 		 WHEN i = 200 THEN jsonb_build_object('score', 1e400::numeric, 'lat', 2)

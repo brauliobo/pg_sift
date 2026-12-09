@@ -26,11 +26,13 @@ SELECT i,
 FROM generate_series(1, 60000) i; -- >50k rows spans four 16384-row granules so preagg v2 builds and answers from stored cubes
 
 -- Reordered column index omitting id from the front (heap attnos != index column numbers)
-CREATE INDEX pa_col ON pa_t USING sift_col (flag, b, a, id, flag_nn, v, pad) WITH (key_order = 'id');
+CREATE INDEX pa_col ON pa_t USING sift_col (flag, b, a, id, flag_nn, v, pad)
+WITH (key_order = 'id', preagg = 'cube(a, b, flag_nn: flag, flag_nn, v)');
 VACUUM (FREEZE, ANALYZE) pa_t;
 
 CREATE TABLE pa_st (LIKE pa_t INCLUDING CONSTRAINTS) USING sift_table;
 SELECT sift.table_set_option('pa_st', 'key_order', 'id');
+SELECT sift.table_set_option('pa_st', 'preagg', 'cube(a, b, flag_nn: flag, flag_nn, v)') IS NOT NULL AS option_set;
 INSERT INTO pa_st SELECT * FROM pa_t;
 ANALYZE pa_st;
 SELECT busy FROM sift.table_maintain('pa_st') \gset
@@ -47,7 +49,8 @@ INSERT INTO pa_txt
 SELECT i, i % 6, 'c' || (i % 4), ((i / 6) % 2 = 0), i % 10,
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 FROM generate_series(1, 60000) i; -- >50k rows spans four 16384-row granules so preagg v2 builds and answers from stored cubes
-CREATE INDEX pa_txt_col ON pa_txt USING sift_col (c, a, flag_nn, id, v, pad) WITH (key_order = 'id');
+CREATE INDEX pa_txt_col ON pa_txt USING sift_col (c, a, flag_nn, id, v, pad)
+WITH (key_order = 'id', preagg = 'cube(a, c, flag_nn: v)');
 VACUUM (FREEZE, ANALYZE) pa_txt;
 
 CREATE FUNCTION pa_check(q text, q_pg text, expect_preagg bool) RETURNS text LANGUAGE plpgsql AS $$

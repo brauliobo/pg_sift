@@ -123,6 +123,7 @@ CREATE INDEX facts_cluster_col ON facts USING sift_col (
 	id, entity_id, src_id, prod_id, event_date, deleted_at,
 	region_code, comp, kind, doc, notes, items
 ) WITH (
+	preagg = 'cube(deleted_at)',
 	key_order = 'entity_id, event_date',
 	paths     = 'doc.* float8, notes[]{kind text}, items.lang astext, items.mapped astext, items.entries[]{cat astext, sub astext, pol astext, score float8}',
 	buckets   = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]',

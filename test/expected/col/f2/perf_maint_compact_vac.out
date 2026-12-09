@@ -176,7 +176,7 @@ SET max_parallel_maintenance_workers = 2;
 SET min_parallel_table_scan_size = 0;
 SET maintenance_work_mem = '512kB';
 CREATE INDEX facts_idx ON facts USING sift_col (id, tenant_id, event_date, label)
-	WITH (key_order = 'tenant_id, id');
+	WITH (key_order = 'tenant_id, id', preagg = 'cube(tenant_id, event_date: id)');
 SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '2MB';
 SELECT count(*) >= 4 AS facts_multi_part FROM sift._test_f2_partitions('facts_idx');

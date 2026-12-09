@@ -25,7 +25,8 @@ SELECT i, CASE i % 11 WHEN 0 THEN NULL WHEN 1 THEN '{}'::jsonb
           ELSE jsonb_build_object('b', i % 2 = 0, 'n', i % 3, 't', chr(97 + i % 5)) END
 FROM generate_series(1, 4000) i;
 CREATE INDEX fact_paths ON fact USING sift_col (id, meta)
-WITH (paths = 'meta.b bool, meta.n int4, meta.t text');
+WITH (paths = 'meta.b bool, meta.n int4, meta.t text',
+      preagg = 'cube(meta.b, meta.n, meta.t; distinct(meta.b, meta.n, meta.t))');
 VACUUM (ANALYZE) fact;
 
 SELECT path, check_cube(format('SELECT count(%1$s), count(DISTINCT %1$s) FROM fact', expr)) AS counts,
@@ -41,7 +42,8 @@ SELECT check_cube($q$SELECT (meta->>'b')::bool, (meta->>'n')::int4, count(*) FRO
 DROP INDEX fact_paths;
 UPDATE fact SET meta = '{"b":"true","n":"1","t":2}' WHERE id = 3;
 CREATE INDEX fact_paths ON fact USING sift_col (id, meta)
-WITH (paths = 'meta.b bool, meta.n int4, meta.t text');
+WITH (paths = 'meta.b bool, meta.n int4, meta.t text',
+      preagg = 'cube(meta.b, meta.n, meta.t; distinct(meta.b, meta.n, meta.t))');
 VACUUM fact;
 SELECT check_cube('SELECT count((meta->>''b'')::bool), count(DISTINCT (meta->>''n'')::int4) FROM fact', false) AS mixed_counts,
        check_cube('SELECT meta->>''t'', count(*) FROM fact GROUP BY 1', false) AS mixed_groups,
@@ -50,7 +52,7 @@ SELECT check_cube('SELECT count((meta->>''b'')::bool), count(DISTINCT (meta->>''
        check_cube('SELECT count(*) FROM fact WHERE (meta->>''b'')::bool', false) AS mixed_bool;
 DROP INDEX fact_paths;
 UPDATE fact SET meta = '{"n":"invalid"}' WHERE id = 3;
-CREATE INDEX fact_paths ON fact USING sift_col (id, meta) WITH (paths = 'meta.n int4');
+CREATE INDEX fact_paths ON fact USING sift_col (id, meta) WITH (paths = 'meta.n int4', preagg = 'cube(meta.n)');
 VACUUM fact;
 \set VERBOSITY sqlstate
 SELECT count(*) FROM fact WHERE (meta->>'n')::int4 = 1;
@@ -71,7 +73,7 @@ SELECT i, CASE WHEN i % 7 <> 0 THEN i % 5 END,
             ELSE jsonb_build_object('k1', i % 8, 'k2', i % 16) END
 FROM generate_series(1, 4000) i;
 CREATE INDEX fact_map ON fact USING sift_col (id, grp_id, deleted_at, meta)
-WITH (paths = 'meta.* float8');
+WITH (paths = 'meta.* float8', preagg = 'cube(deleted_at); rollup(meta.*)');
 VACUUM (ANALYZE) fact;
 SELECT check_cube($q$SELECT avg((meta->>'k1')::float8), avg((meta->>'k2')::float8),
                             count(*), count((meta->>'missing')::float8) FROM fact$q$) AS multi_key,
@@ -79,7 +81,7 @@ SELECT check_cube($q$SELECT avg((meta->>'k1')::float8), avg((meta->>'k2')::float
 DROP INDEX fact_map;
 ALTER TABLE fact DROP COLUMN deleted_at;
 CREATE INDEX fact_map ON fact USING sift_col (id, grp_id, meta)
-WITH (paths = 'meta.* float8');
+WITH (paths = 'meta.* float8', preagg = 'cube(grp_id); rollup(meta.*)');
 VACUUM fact;
 SELECT check_cube($q$SELECT grp_id, min((meta->>'k1')::float8), max((meta->>'k2')::float8), count(*)
                     FROM fact GROUP BY 1$q$) AS grouped_map,

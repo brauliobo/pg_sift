@@ -43,7 +43,7 @@ SELECT i, i % 5,
             ELSE (i % 64) * 0.25 - 4.0 END,
        repeat('x', 80)
 FROM generate_series(1, 9000) i;
-CREATE INDEX facts_f_idx ON facts_f USING sift_col (id, dim1_id, val_f, pad) WITH (key_order = 'id');
+CREATE INDEX facts_f_idx ON facts_f USING sift_col (id, dim1_id, val_f, pad) WITH (key_order = 'id', preagg = 'cube(dim1_id)');
 VACUUM (FREEZE, ANALYZE) facts_f;
 
 -- Granule 0 (id 1..8192) has only finite floats; granule 1 (id 8193..9000) has NaN/+-Inf in dim1_id=4
@@ -71,7 +71,7 @@ SELECT i, i % 5,
             ELSE jsonb_build_object('k1', (i % 8) * 0.5, 'k2', (i % 16) * 0.25) END
 FROM generate_series(1, 4000) i;
 CREATE INDEX events_map_idx ON events_map USING sift_col (id, dim1_id, metrics)
-WITH (key_order = 'id', paths = 'metrics.* float8');
+WITH (key_order = 'id', paths = 'metrics.* float8', preagg = 'cube(dim1_id); rollup(metrics.*)');
 VACUUM (FREEZE, ANALYZE) events_map;
 
 DELETE FROM events_map WHERE id IN (10, 12, 30, 42, 50);
@@ -93,7 +93,7 @@ SELECT i, i % 4,
             WHEN i IN (16, 20, 24, 28) THEN 30
             ELSE (i % 5) + 1 END
 FROM generate_series(1, 4000) i;
-CREATE INDEX entities_idx ON entities USING sift_col (id, dim1_id, entity_id) WITH (key_order = 'id');
+CREATE INDEX entities_idx ON entities USING sift_col (id, dim1_id, entity_id) WITH (key_order = 'id', preagg = 'cube(dim1_id; distinct(entity_id))');
 VACUUM (FREEZE, ANALYZE) entities;
 
 DELETE FROM entities WHERE id = 4;
@@ -115,6 +115,7 @@ SELECT 'dist_sat_multi_delete_fallback' AS label, * FROM check_delta('SELECT dim
 -- 4. SIFT_GVIS_PER_ROW (unsettled inserter XIDs alongside dead rows) on sift_table
 CREATE TABLE facts_tbl (id int PRIMARY KEY, dim1_id int, entity_id int, val_i int8, val_f float8)
 USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('facts_tbl', 'preagg', 'cube(dim1_id; distinct(entity_id))') IS NOT NULL AS option_set;
 INSERT INTO facts_tbl
 SELECT i, i % 5, i % 12, i % 100, (i % 32) * 0.5
 FROM generate_series(1, 2000) i;
@@ -152,6 +153,7 @@ SELECT dblink_disconnect('holder');
 -- Verify > 15% unseen fallback and SERIALIZABLE fallback
 CREATE TABLE facts_tbl2 (id int PRIMARY KEY, dim1_id int, val_i int8)
 USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('facts_tbl2', 'preagg', 'cube(dim1_id)') IS NOT NULL AS option_set;
 INSERT INTO facts_tbl2 SELECT i, i % 5, i % 100 FROM generate_series(1, 2000) i;
 
 SELECT dblink_exec('reader', 'BEGIN ISOLATION LEVEL REPEATABLE READ');

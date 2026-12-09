@@ -685,7 +685,7 @@ CREATE FUNCTION triggers(t regclass) RETURNS int LANGUAGE sql AS $$
 	SELECT count(*)::int FROM pg_trigger WHERE tgrelid = t AND tgname LIKE 'sift_track_%' $$;
 CREATE TABLE tk (id int, g int, v int, pad int);
 INSERT INTO tk SELECT i, i % 7, i, 0 FROM generate_series(1, 40000) i;
-CREATE INDEX tk_i ON tk USING sift_col (id, g, v) WITH (key_order = 'id', track_changes = 'ctid');
+CREATE INDEX tk_i ON tk USING sift_col (id, g, v) WITH (key_order = 'id', track_changes = 'ctid', preagg = 'cube(g: v)');
 SELECT triggers('tk') AS triggers_made;
  triggers_made 
 ---------------
@@ -831,7 +831,7 @@ SELECT parts, granules, with_dead > 0 AS has_dead, corrected = with_dead - resca
 
 CREATE TABLE pa (id int, g int, v int);
 INSERT INTO pa SELECT i, i % 7, i FROM generate_series(1, 40000) i;
-CREATE INDEX pa_i ON pa USING sift_col (id, g, v) WITH (key_order = 'id', track_changes = 'ctid');
+CREATE INDEX pa_i ON pa USING sift_col (id, g, v) WITH (key_order = 'id', track_changes = 'ctid', preagg = 'cube(g: v)');
 DELETE FROM pa WHERE id % 100 = 50 AND id BETWEEN 100 AND 39000;
 SELECT 'one percent' AS dead, parts, granules, with_dead, corrected, rescanned, mismatched FROM sift._test_f2_preagg_index('pa_i', 1, 2);
     dead     | parts | granules | with_dead | corrected | rescanned | mismatched 
@@ -1515,7 +1515,7 @@ SELECT f2_same('SELECT id FROM sp WHERE z IS NULL AND s IS NOT NULL') AS both;
 -- other counts it twice (naive_mismatched), and the union is the cube of the rows that are left (mismatched)
 CREATE TABLE pe (id int, g int, v int, s text);
 INSERT INTO pe SELECT i, i % 7, i, CASE WHEN i % 50 = 7 THEN 'x' END FROM generate_series(1, 5000) i;
-CREATE INDEX pe_i ON pe USING sift_col (id, g, v, s) WITH (key_order = 'id', track_changes = 'ctid');
+CREATE INDEX pe_i ON pe USING sift_col (id, g, v, s) WITH (key_order = 'id', track_changes = 'ctid', preagg = 'cube(g: v)');
 SELECT granules, with_excl, corrected, rescanned, mismatched, naive_mismatched, dead, not_null, overlap FROM sift._test_f2_preagg_excl('pe_i', 1, 2, 3);
  granules | with_excl | corrected | rescanned | mismatched | naive_mismatched | dead | not_null | overlap 
 ----------+-----------+-----------+-----------+------------+------------------+------+----------+---------

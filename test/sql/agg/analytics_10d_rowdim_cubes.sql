@@ -35,7 +35,7 @@ SELECT
   CASE (g % 4) WHEN 0 THEN 'a' WHEN 1 THEN 'b' WHEN 2 THEN 'c' ELSE 'd' END,
   CASE (g % 2) WHEN 0 THEN 'k0' ELSE 'k1' END,
   CASE (g % 6) WHEN 0 THEN 'US' WHEN 1 THEN 'DE' WHEN 2 THEN 'FR' WHEN 3 THEN 'BR' WHEN 4 THEN 'JP' ELSE 'GB' END,
-  DATE '2025-01-01' + ((g * 7) % 360),
+  make_date(2025, 1 + ((g / 4) % 4) * 3, 1 + (g * 7) % 28),
   NULL,
   jsonb_build_object(
     'overall', round((5.0 + (g % 6))::numeric, 1),
@@ -51,9 +51,14 @@ FROM generate_series(1, 4000) g;
 
 VACUUM (FREEZE, ANALYZE) t_10db_gm, t_10db_facts;
 
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
+            ELSE 'cube(src_id: id; seg: id; cc: id; doc.lang: id; distinct(doc.lang))' END AS fact_preagg,
+       CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
+            ELSE 'cube(deleted_at: id; src_id: id; doc.lang: id)' END AS adv_preagg \gset
 CREATE INDEX t_10db_facts_sift ON t_10db_facts USING sift_col
   (id, entity_id, src_id, seg, kind, cc, event_date, deleted_at, metrics, doc)
 WITH (
+  preagg = :'fact_preagg',
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8, doc.lang astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
   buckets = 'metrics.*: [6.0, 8.0]; doc.items[].score: [6.0, 8.0]'
@@ -354,6 +359,7 @@ VACUUM (FREEZE, ANALYZE) t_10db_gm, t_10db_adv;
 CREATE INDEX t_10db_adv_sift ON t_10db_adv USING sift_col
   (id, entity_id, src_id, seg, kind, cc, event_date, deleted_at, hi_int, hi_text, metrics, doc)
 WITH (
+  preagg = :'adv_preagg',
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8, doc.lang astext, doc.items[]{cat astext, pol astext, score float8}',
   buckets = 'metrics.*: [6.0, 8.0]; doc.items[].score: [6.0, 8.0]',
