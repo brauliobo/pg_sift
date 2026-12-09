@@ -658,6 +658,7 @@ col/f2/cube/dayblock_emit.c
 col/f2/cube/delta.c
 col/f2/cube/dim.c
 col/f2/cube/dirty.c
+col/f2/cube/dirty_sub.c
 col/f2/cube/dset_filter.c
 col/f2/cube/emit.c
 col/f2/cube/emit_stream.c
