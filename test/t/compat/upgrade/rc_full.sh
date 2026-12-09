@@ -13,9 +13,10 @@
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP PostgreSQL $PG_MAJOR has no extension_control_path: the 6.0rc scripts cannot sit beside the install of the tree"; exit 0; }
 ROWS=$(knob SIFT_RC_ROWS 6000 2000)
 
-plan 22
+plan 28
 node_init rc 43 "autovacuum = off
-sift.async_maintenance = on"
+sift.async_maintenance = on
+sift.test_create_format1 = off"
 EXT=$(dir rc)/ext$(pg_config --sharedir)
 mkdir -p "$EXT/extension"
 cp "$SHAREDIR"/extension/pg_sift* "$EXT/extension/"
@@ -23,8 +24,21 @@ node_conf rc "extension_control_path = '$EXT:\$system'"
 node_start rc || bail "start failed"
 
 INSTALL=$EXT/extension/pg_sift--6.0.sql
+RC_WORKER_CHECK=$(cat <<'SQL'
+		   format('sift.async_maintenance is on but no maintenance worker can start (sift.max_maint_workers = %s, max_worker_processes = %s)',
+				  current_setting('sift.max_maint_workers'), current_setting('max_worker_processes')),
+		   'ALTER SYSTEM SET sift.max_maint_workers = 2; SELECT pg_reload_conf();'
+		FROM sift_internal.maint_pacer() p CROSS JOIN cfg c
+		WHERE rel IS NULL AND NOT c.async_off AND p.workers_max = 0
+SQL
+)
 {
-	cat "$INSTALL"
+	awk -v check="$RC_WORKER_CHECK" '
+		/^CREATE OR REPLACE FUNCTION sift_internal[.]maint_worker_blocker[(][)]/ { getline; next }
+		/SELECT NULL::regclass, .warn., .maint_workers_starved.,/ { print; print check; skip = 1; next }
+		/UNION ALL/ { skip = 0 }
+		!skip
+	' "$INSTALL"
 	echo 'DROP FUNCTION sift.activity();'
 	echo 'DROP FUNCTION sift_internal.maint_queue();'
 	echo "CREATE FUNCTION sift_internal.maint_queue() RETURNS TABLE (pid int4, relation oid, part_id int8, job text, phase text, priority int4, done int8, total int8,
@@ -40,6 +54,9 @@ cp "$EXT/extension/pg_sift--5.1--6.0.sql" "$EXT/extension/pg_sift--6.0rc--6.0.sq
 q() { local d=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir rc)/sock" -p "$(port rc)" -U postgres -d "$d" "${@/#/--command=}"; }
 VER="SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'"
 COLS="SELECT cardinality(proallargtypes) FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()')"
+HELPER="SELECT to_regprocedure('sift_internal.maint_worker_blocker()') IS NOT NULL"
+BLOCKER="SELECT sift_internal.maint_worker_blocker() = 'sift.async_maintenance is off'"
+blocked() { q "$1" "SET sift.async_maintenance = off" "$BLOCKER"; }
 MEMBERS="SELECT pg_describe_object(classid, objid, objsubid) || ' ' || coalesce((SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.oid = objid AND classid = 'pg_proc'::regclass AND p.prokind <> 'a'), '')
 	FROM pg_depend WHERE refclassid = 'pg_extension'::regclass AND deptype = 'e' AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pg_sift') ORDER BY 1"
 OVERLOADS="SELECT coalesce(string_agg(n.nspname || '.' || p.proname || ':' || p.c, ',' ORDER BY 1), 'none') FROM (SELECT pronamespace, proname, count(*) c FROM pg_proc
@@ -86,10 +103,16 @@ queued() {
 		"SELECT sift._test_maint_workers_hold(0)" "DROP EXTENSION pg_sift_test" 2>&1 | sed -n "2,$(($# + 2))p" | paste -sd'|' -
 }
 
-q postgres "CREATE DATABASE rc" "CREATE DATABASE fresh" >/dev/null || bail "databases failed"
+q postgres "CREATE DATABASE rc" "CREATE DATABASE fresh" "CREATE DATABASE prior" >/dev/null || bail "databases failed"
 q fresh "CREATE EXTENSION pg_sift" >/dev/null || bail "fresh install failed"
+q prior "CREATE EXTENSION pg_sift VERSION '5.1'" >/dev/null || bail "5.1 install failed"
+check "5.1 has no maintenance worker blocker helper" test "$(q prior "$HELPER")" == f
+out=$(q prior "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1)
+check "the installed update script upgrades 5.1 to 6.0" test "$out|$(q prior "$VER")" == "|6.0"
+check "the helper reports disabled maintenance after the 5.1 upgrade" test "$(blocked prior)" == t
 out=$(q rc "CREATE EXTENSION pg_sift VERSION '6.0rc'" 2>&1)
 check "6.0rc installs over this tree's library" test "$out|$(q rc "$VER")" == "|6.0rc"
+check "6.0rc has no maintenance worker blocker helper" test "$(q rc "$HELPER")" == f
 check "... with the 11 columns of its maint_queue, the 25 of sift.activity and the one argument of index_size_breakdown" \
 	test "$(q rc "$COLS" "SELECT cardinality(proallargtypes) FROM pg_proc WHERE oid = 'sift.activity()'::regprocedure" \
 		"SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'" | tr '\n' ' ')" == "11 25 sift.index_size_breakdown(regclass) "
@@ -126,6 +149,8 @@ check "sift.upgrade_check() has no blocker left" test "$(q rc "SELECT count(*) F
 
 out=$(q rc "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1)
 check "ALTER EXTENSION pg_sift UPDATE TO '6.0' runs over 6.0rc" test "$out|$(q rc "$VER")" == "|6.0"
+check "the update installs the maintenance worker blocker helper" test "$(q rc "$HELPER")" == t
+check "the helper reports disabled maintenance after the 6.0rc upgrade" test "$(blocked rc)" == t
 D=$(dir rc)
 fresh=$(q fresh "$OVERLOADS") || bail "the overloads of the fresh install failed"
 check "no duplicate pg_proc overload in sift or sift_internal: the overloads of a fresh install ($fresh)" test "$(q rc "$OVERLOADS")" == "$fresh"

@@ -13,6 +13,7 @@
 #include "test/common/bench.h"
 
 #include "core/maint/sched.c"
+#include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
@@ -24,6 +25,8 @@ __thread sigjmp_buf *sift_shm_jmp;
 
 static TimestampTz clock_now = 1000000;
 static int	spawns;
+static bool spawn_ok = true;
+static Oid	last_spawn_db = InvalidOid;
 static int	starved_by_tier[SIFT_TIERS];
 static Oid	deferred_db = InvalidOid;
 static Oid	deferred_lo = InvalidOid;
@@ -39,7 +42,7 @@ void sift_shm_before_exit(void (*fn) (int, Datum)) {}
 static TimestampTz host_now(void) { return clock_now; }
 static int host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
-static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; return true; }
+static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; last_spawn_db = db; return spawn_ok; }
 static void host_wake(int procno) {}
 static bool
 host_defer_cold(Oid db)
@@ -67,6 +70,8 @@ fresh(uint32 max_workers)
 	SIFT_CHECK(posix_memalign((void **) &m, PG_CACHE_LINE_SIZE, sizeof(SiftMaintShmem)) == 0);
 	sift_maint_shmem_init(m, 1, max_workers, 1000);
 	spawns = 0;
+	spawn_ok = true;
+	last_spawn_db = InvalidOid;
 	defer_calls = 0;
 	deferred_db = InvalidOid;
 	deferred_lo = InvalidOid;
@@ -306,6 +311,45 @@ test_rel_hold_bounds(void)
 }
 
 static void
+test_worker_modes(void)
+{
+	int			cap = sift_maint_effective_max(2, 8, 0);
+
+	SIFT_CHECK(cap == 2);
+	SIFT_CHECK(sift_maint_mode(true, false, true, cap) == SIFT_MAINT_MODE_DYNAMIC);
+	SIFT_CHECK(sift_maint_mode(true, true, true, cap) == SIFT_MAINT_MODE_LAUNCHER);
+	SIFT_CHECK(sift_maint_mode(true, false, false, cap) == SIFT_MAINT_MODE_LOCAL);
+	SIFT_CHECK(sift_maint_mode(false, true, true, cap) == SIFT_MAINT_MODE_OFF);
+	SIFT_CHECK(sift_maint_mode(true, true, true, sift_maint_effective_max(2, 1, 0)) == SIFT_MAINT_MODE_OFF);
+	SIFT_CHECK(sift_maint_mode(true, false, true, sift_maint_effective_max(2, 8, 6)) == SIFT_MAINT_MODE_OFF);
+}
+
+static void
+test_vacuum_preserves_new_and_refreshed_requests(void)
+{
+	SiftMaintReq r = {.db = 7,.rel = 1,.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P1,.part_id = 1};
+	SiftMaintReq del = {.db = 7,.rel = 1,.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_TIER_P0,.part_id = 1};
+	SiftMaintClaim c;
+	uint64 sweep_seq;
+
+	fresh(4);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &del) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_rel_hold(m, &host, 7, 1, 0));
+	sweep_seq = sift_maint_request_seq(m);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &del) == SIFT_ENQ_COALESCED);
+	r.part_id = 2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	sift_maint_rel_purge_vacuum(m, 7, 1, sweep_seq);
+	sift_maint_rel_release(m, &host, 7, 1);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == del.kind && c.part_id == del.part_id);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == r.kind && c.part_id == r.part_id);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+}
+
+static void
 test_upgrade(void)
 {
 	SiftMaintReq r = {.db = 5,.rel = 1,.kind = SIFT_MK_TAIL_SHRINK,.tier = SIFT_MAINT_TIER_DEFAULT};
@@ -337,19 +381,65 @@ test_rel_has_other(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
+static SiftMaintStep
+step_done(const SiftMaintClaim *claim pg_attribute_unused(), void *arg pg_attribute_unused())
+{
+	return SIFT_MSTEP_DONE;
+}
+
+/* Single-worker dynamic mode: PICK_STARVED yield retires despite remaining DB work and hands off to the starved DB. */
+static void
+test_dynamic_starved_retire_and_handoff(void)
+{
+	SiftMaintTicket t;
+	bool		yielded = false;
+	int			ran;
+
+	fresh(1);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
+	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
+	SIFT_CHECK(enq(5, 1, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 2, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(6, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	clock_now += (SIFT_MAINT_STARVED_NAPS + 2) * (TimestampTz) m->naptime_ms * 1000;
+
+	ran = sift_maint_run(m, &host, 5, 16, step_done, NULL, &yielded);
+	SIFT_CHECKF(ran == 1 && yielded, "sift_maint_run must yield after 1 step when DB 6 is starved (ran=%d yielded=%d)", ran, yielded);
+	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, false),
+				"without yield, due-soon work on DB 5 keeps the dynamic worker");
+
+	/* When PG has no spare worker slot (spawn_ok=false), keep DB 5's worker alive for its due-soon work */
+	spawn_ok = false;
+	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, true),
+				"when handoff spawn fails, dynamic worker must stay alive for DB 5 due-soon work");
+	SIFT_CHECK(pg_atomic_read_u32(&m->active_workers) == 1 && m->worker[t.worker].db == 5);
+
+	/* Once PG can spawn a replacement worker, PICK_STARVED yield hands off to starved DB 6 despite due-soon DB 5 work */
+	spawn_ok = true;
+	spawns = 0;
+	last_spawn_db = InvalidOid;
+	SIFT_CHECKF(sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, true),
+				"on PICK_STARVED yield with spare PG slot, dynamic worker must hand off to DB 6");
+	SIFT_CHECKF(spawns == 1 && last_spawn_db == 6 && m->worker[t.worker].db == 6,
+				"dynamic handoff must spawn starved DB 6 (spawns=%d db=%u)", spawns, last_spawn_db);
+}
+
 int
 main(void)
 {
 	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
 	test_upgrade();
 	test_rel_has_other();
+	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
 	test_fast_lane_reserved_for_p0_p1();
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();
+	test_vacuum_preserves_new_and_refreshed_requests();
 	test_unserved_db_p0_preemption();
 	test_defer_dbs_cap_and_starvation();
 	test_rel_hold_bounds();
+	test_worker_modes();
 	free(m);
 	return sift_check_summary();
 }

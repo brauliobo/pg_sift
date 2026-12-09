@@ -11,7 +11,7 @@ pg_config --configure | grep -q -- --enable-injection-points || { echo "1..0 # S
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP the wait of an injection point is named from PostgreSQL 18"; exit 0; }
 
 POINT=sift-maint-f2-after-table-lock
-plan 12
+plan 15
 node_init zp 27 "shared_preload_libraries = ''
 autovacuum = off
 sift.async_maintenance = on
@@ -53,6 +53,35 @@ release
 churn
 check "the next trigger starts a worker that drains the queue" wait_for "[[ \$(queue true) == 0 ]]" 120
 check "the worker leaves after its idle naps and holds no slot" wait_for "[[ \$(workers) == 0 && \$(pacer workers_active) == 0 ]]" 30
+
+# Multi-DB single-worker dynamic yield (PICK_STARVED): busy DB yields its sole slot to starved second DB without a SQL wake.
+node_stop zp
+node_conf zp "shared_preload_libraries = ''
+autovacuum = off
+sift.async_maintenance = on
+sift.max_maint_workers = 1
+sift.maintenance_naptime = 200
+max_worker_processes = 16"
+node_start zp || bail "restart for multi-DB yield failed"
+sql_db2() { psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock zp)" -p "$(port zp)" -U postgres -d zp_db2 "$@"; }
+sql zp "CREATE DATABASE zp_db2" >/dev/null || bail "create zp_db2"
+sql zp "CREATE TABLE facts_other (id int, key int, kind text, amount numeric(10,2), pad text)" \
+	"INSERT INTO facts_other SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 100) FROM generate_series(1, 50000) g" \
+	"CREATE INDEX facts_other_idx ON facts_other USING sift_col (id, key, kind, amount)" "VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) facts_other" >/dev/null || bail "facts_other setup"
+sql_db2 -c "CREATE EXTENSION pg_sift" \
+	-c "CREATE TABLE facts2 (id int, key int, kind text, amount numeric(10,2), pad text)" \
+	-c "INSERT INTO facts2 SELECT g, g % 1000, 'cat_' || (g % 8), g % 997, repeat('x', 100) FROM generate_series(1, 50000) g" \
+	-c "CREATE INDEX facts2_idx ON facts2 USING sift_col (id, key, kind, amount)" \
+	-c "VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) facts2" >/dev/null || bail "zp_db2 setup"
+sql zp "SELECT injection_points_attach('$POINT', 'wait')" >/dev/null
+check "single dynamic worker starts and holds on busy DB" await_worker
+sql zp "UPDATE facts_other SET amount = amount + 1 WHERE id % 20 = 1" >/dev/null
+sql_db2 -c "UPDATE facts2 SET amount = amount + 1 WHERE id % 20 = 1" >/dev/null
+sql zp "SELECT pg_sleep(0.6)" >/dev/null
+release
+check "starved second DB drains without an extra SQL wake" wait_for "[[ \$(sql_db2 -c \"SELECT count(*) FROM sift_internal.maint_queue()\") == 0 && -n \$(sql_db2 -c \"SELECT last_ok FROM sift.worker_history('facts2_idx')\") ]]" 30
+check "busy DB also drains after handoff" wait_for "[[ \$(queue true) == 0 ]]" 30
+wait_for "[[ \$(workers) == 0 && \$(pacer workers_active) == 0 ]]" 30
 
 node_stop zp
 node_conf zp "max_worker_processes = 2"

@@ -17,6 +17,7 @@
 #include "test/common/bench.h"
 
 #include "core/maint/sched.c"
+#include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_pick.c"
 #include "core/maint/jobs.c"
 #include "core/maint/db.c"
@@ -168,7 +169,6 @@ test_coalesced_kick(void)
 	SIFT_CHECKF(spawns == 2, "and none once one is there: %d spawns", spawns);
 }
 
-/* A step that found its lock busy is due again within SIFT_MAINT_DEFER_US: no kick starts a worker for it before then, so the worker of its database waits for it; a failure backed off past that does not hold one */
 static void
 test_busy_keeps_worker(void)
 {
@@ -180,6 +180,8 @@ test_busy_keeps_worker(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_BUSY));
 	SIFT_CHECKF(!sift_maint_has_work(m, &host, 5, true) && sift_maint_kick(m, &host) == SIFT_KICK_NONE, "the busy request is not runnable yet: nothing starts a worker");
 	SIFT_CHECKF(sift_maint_due_soon(m, &host, 5) && !sift_maint_due_soon(m, &host, 6), "it is due soon in its database only");
+	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
+	SIFT_CHECKF(spawns == 1 && m->worker[spawned.worker].db == 5, "dynamic dispatch gives unserved busy work a worker");
 	clock_now += SIFT_MAINT_BUSY_US;
 	SIFT_CHECKF(sift_maint_has_work(m, &host, 5, true), "the worker that waited claims it");
 	for (int i = 0; i < 12; i++)

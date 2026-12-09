@@ -83,15 +83,11 @@ sift_maint_db_release(SiftMaintShmem *m, Oid db)
 	releases++;
 }
 
-bool
-sift_maint_here_available(void)
+void
+sift_maint_wake_here(void)
 {
-	return available;
-}
-
-SiftMaintKick
-sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
-{
+	if (!available)
+		return;
 	SIFT_CHECKF(kicks < releases, "a kick follows the release of a hold: %d kicks, %d releases", kicks, releases);
 	if (kicks++ == 0)
 		released_at_kick = releases;
@@ -101,7 +97,6 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 		kick_bad += kick_holdoff != (uint32) level_holdoff + 1 || kick_cx != STATEMENT_CONTEXT;
 	if (kick_fails)
 		fail(ERRCODE_OUT_OF_MEMORY);
-	return SIFT_KICK_NONE;
 }
 
 int

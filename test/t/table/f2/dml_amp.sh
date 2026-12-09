@@ -12,6 +12,7 @@
 done_testing
 node_init ch 71 "wal_level = replica
 autovacuum = off
+sift.format_version = '${SIFT_COW_FORMAT_VERSION:-2.1}'
 sift.async_maintenance = off
 sift.standby_conflicts = on
 sift.backend_cache_kb = 2048

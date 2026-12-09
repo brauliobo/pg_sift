@@ -26,7 +26,10 @@
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/sift.h"
+#include "core/xlog.h"
 #include "pgshim.h"
+
+uint64 sift_xlog_pages_written;
 
 MemoryContext CurrentMemoryContext = (MemoryContext) 1;
 

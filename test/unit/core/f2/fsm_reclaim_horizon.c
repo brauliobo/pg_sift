@@ -304,20 +304,16 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "test/common/pgtry.h"
 
 bool sift_struct_epoch_attach(void) { return true; }
-uint64 sift_fsm_reclaim_struct_batch(FsmCtx *c pg_attribute_unused(), uint32 max_pages pg_attribute_unused()) { return 0; }
+uint64 sift_struct_epoch_floor(void) { return 0; }
 void sift_fsm_quarantine_note(SiftFsmRootV2 *v2 pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) {}
 void sift_fsm_quarantine_refresh(Relation rel pg_attribute_unused(), SiftFsmRootV2 *v2 pg_attribute_unused(),
 	const SiftFsmPageData *queue pg_attribute_unused(), SiftFsmQuarantineTail *tail pg_attribute_unused()) {}
 void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary) { *FSMV2(root) = summary; FSMM(root)->version = SIFT_FSM_VERSION_V2;
 	FSMM(root)->window_first = FSMM(root)->window_target = 0;
 	for (int k = 0; k < SIFT_FSM_WINDOW_CLASSES; k++) FSMV2(root)->window_prev[k] = InvalidBlockNumber; }
-void sift_fsm_root_struct_init(Page root) { *FSMSTRUCT(root) = (SiftFsmStructQueue) {.head = InvalidBlockNumber,.tail = InvalidBlockNumber};
-	FSMM(root)->version = SIFT_FSM_VERSION; }
 void sift_fsm_note_orphans(const RelFileLocator *loc pg_attribute_unused()) { mock_orphan_notes++; }
 void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
 void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release_quiet(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
-Page sift_fsm_xlog_root(Relation rel, SiftXlog *x) { return sift_xlog_register(x, sift_fsm_lock_root(rel), 0); }
-void sift_fsm_walk_struct_queue(Relation rel pg_attribute_unused(), Page root pg_attribute_unused(), ExtVec *out pg_attribute_unused(), ExtVec *pages pg_attribute_unused()) {}
 
 static SiftPart mock_guard_part = {0};
 
@@ -535,12 +531,12 @@ test_quarantine_backpressure(void)
 	mock_lock_count = 0;
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
-
-	/* Below SIFT_FSM_PIN_MIN_BLOCKS (31 < 32), even at > 30% -> false */
+	setup_mock_fsm(500, 0, InvalidFullTransactionId);
+	FSMSTRUCT(mock_pages[1].data)->blocks = 256;
+	sift_fsm_root_seal(mock_pages[1].data);
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
 	setup_mock_fsm(60, 31, FullTransactionIdFromEpochAndXid(0, 150));
 	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
-
-	/* At 32 blocks (< 30% of live=110 -> 32/110 = 29%) -> false */
 	setup_mock_fsm(142, 32, FullTransactionIdFromEpochAndXid(0, 150));
 	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
 
@@ -550,9 +546,10 @@ test_quarantine_backpressure(void)
 	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 200));
 	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
 
-	/* At exact 30% boundary with real pinned snapshot (oldest < next_xid): live=106, q=32 -> 3200 >= 3180 -> true */
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
-	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 150));
+	setup_mock_fsm(232, 32, FullTransactionIdFromEpochAndXid(0, 150));
+	FSMSTRUCT(mock_pages[1].data)->blocks = 100;
+	sift_fsm_root_seal(mock_pages[1].data);
 	SIFT_CHECK(sift_fsm_quarantine_backpressure(&mock_rel));
 
 	/* Horizon advances past 150 -> backpressure clears and quarantine is reclaimed! */
@@ -570,17 +567,20 @@ test_rotate_past_unmatured_head(void)
 	Page pq3 = mock_pages[3].data;
 	SiftColMetaPageData *m0;
 	SiftFsmMetaPageData *m1;
+
 	mock_other_vac_read = false;
 	mock_self_vac_share = false;
 	mock_lock_count = 0;
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 140);
+
 	memset(mock_pages, 0, sizeof(mock_pages));
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m0 = SIFT_COL_META(p0);
 	m0->common.struct_size = sizeof(SiftColMetaPageData);
 	m0->high_water = 200;
 	sift_meta_seal(p0, m0->common.struct_size);
+
 	sift_fsm_build_root(p1, 2);
 	m1 = FSMM(p1);
 

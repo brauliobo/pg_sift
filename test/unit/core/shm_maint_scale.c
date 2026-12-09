@@ -27,6 +27,7 @@ count_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, Time
 
 #define sift_maint_aged_score(sc, t, enq, nw) count_aged_score((sc), (t), (enq), (nw))
 #include "core/maint/sched.c"
+#include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_pick.c"
 #undef sift_maint_aged_score
 #include "core/maint/jobs.c"

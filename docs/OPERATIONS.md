@@ -144,6 +144,8 @@ FROM sift.activity()
 WHERE kind = 'summary';
 ```
 
+The summary's `workers_max` shows the worker capacity the scheduler uses after applying `sift.max_maint_workers` and PostgreSQL's worker limit. If background maintenance is enabled and that capacity is zero, `sift.health()` and `sift.col_maintenance_status()` report the blocker. A server without a preloaded launcher can still start dynamic workers.
+
 `job` is one of `slab_flush`, `pend_del`, `compact_l1`, `compact_l2`, `split`, `merge`, `scope_refresh`, `derived_refresh`, `tail_shrink`, `quarantine`, or `bm25_merge`. `wait_event` shows `SiftMaintenancePace` while a worker waits in the pacer (see [section 8](#8-self-tuning-background-maintenance)) and `SiftTailShrinkLock` while it retries a tail shrink.
 
 ### 3.6 On-Disk Integrity Verification (`sift.check()`)
@@ -305,7 +307,7 @@ Inspect `sift.health()`, `sift.activity()`, and `pg_stat_activity` first, then t
 | Background maintenance competes with foreground load | `ALTER SYSTEM SET sift.max_maint_workers = 0` + reload | Stops new maintenance workers without disabling the scheduler; `VACUUM` and `sift.maintain()` still work |
 | Extension event triggers block DDL | `SELECT sift.ddl_hooks_enable(false)` (superuser) | Temporarily disables DDL triggers; re-enable with `true` to sweep orphans |
 
-**Worker slots:** `pg_sift` always leaves at least `Max(2, max_worker_processes / 4)` worker slots free for parallel queries and other extensions. Idle workers exit well under `sift.maintenance_naptime` so `DROP DATABASE` is never blocked.
+**Worker slots:** The maintenance worker limit reserves one PostgreSQL slot when `max_worker_processes` is at most three, and `Max(2, max_worker_processes / 4)` otherwise. The preloaded launcher also occupies a PostgreSQL worker slot. Workers retire after two idle naps when there is no request due soon.
 
 ## 6. Quarantine and Corruption Recovery
 
@@ -337,7 +339,9 @@ Set `sift.on_corruption = 'error'` if you prefer queries to fail fast rather tha
 
 ## 8. Self-Tuning Background Maintenance
 
-Maintenance needs no `pg_cron`, no manual `sift.maintain()` calls, and no extra settings. A commit, delete, or scan that finds work due enqueues it, and up to `sift.max_maint_workers` workers (4 by default, never more than half of `max_worker_processes`) drain the queue of 8192 requests; with `shared_preload_libraries = 'pg_sift'` a launcher starts at boot, and without it workers start on demand. Workers hold no transaction or snapshot while they wait, so they never pin the cluster's oldest transaction, and a worker that dies mid-step leaves only unreferenced extents that the next `VACUUM` or maintenance pass reclaims.
+A commit, delete, or scan that finds work due enqueues it for up to `sift.max_maint_workers` workers (4 by default, at most half of `max_worker_processes`). PostgreSQL worker slot shortages leave those requests queued, and `COMMIT` and `COMMIT PREPARED` return without waiting for a slot. Requests from a prepared transaction stay queued until it finishes.
+
+With `shared_preload_libraries = 'pg_sift'`, the launcher starts at boot and dispatches retained work as slots become available, even on an idle server. In dynamic mode, a worker drains requests in its own database that are runnable or due within the retry horizon before retiring. It can hand off work to another database if PostgreSQL has a spare background worker slot during its exit. PostgreSQL keeps the exiting worker's slot until it reaps the process. If every slot is occupied during registration, the cross-database requests stay queued for the next Sift maintenance wake. A session with Sift loaded issues that wake after `COMMIT PREPARED`, including when another session prepared the transaction. Workers hold no transaction or snapshot while they wait, so they never pin the cluster's oldest transaction.
 
 Work is ordered by four priority tiers, so a tiny flush never waits behind a large cold rewrite:
 
@@ -359,7 +363,7 @@ Older P2 and P3 work gains priority with its age, so heavy P1 churn cannot starv
 | `CREATE EXTENSION`, `sift`, `sift_col`, `sift_table`, reads, writes, `VACUUM`, WAL replay on standbys and PITR | Works | Same |
 | `SiftAgg`, `Sift Hybrid Scan`, planner paths | Work; the first statement of a connection can plan before the library registers its hooks and keep PostgreSQL's plan (`extension_not_preloaded` in `sift.health()`); `session_preload_libraries` per database removes that | Hooks exist before the first statement |
 | Quarantine of a damaged index | The on-disk quarantine flag is checked when the planner costs the index and when a scan starts, so the first query of a session never uses a quarantined index | Same, and the in-memory registry is shared by all backends from the start |
-| Background maintenance (L0 flush, compaction, scope refresh, tail shrink) | Dynamic workers started by the commit, delete, or scan that finds work due, within `sift.max_maint_workers` and always leaving `Max(2, max_worker_processes / 4)` worker slots free; they exit after two idle naps | One launcher sleeps at postmaster start and dispatches the same workers |
+| Background maintenance (L0 flush, compaction, scope refresh, tail shrink) | Dynamic workers started by the commit, delete, or scan that finds work due, within the maintenance worker limit; they exit after two idle naps | One launcher sleeps at postmaster start and dispatches the same workers |
 | Shared pools (`sift.shared_cache_kb`) | Allocated lazily in PostgreSQL's dynamic shared memory registry; `sift.shared_memory()` reports `shared = false` with a `reason` when DSM is unavailable | Reserved at startup |
 | Logical replication of a `sift_table` | **Not available**: the publisher's decoder needs the library at startup; `CREATE PUBLICATION` is refused with a hint | Works; subscribers need no preload |
 
