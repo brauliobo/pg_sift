@@ -1,0 +1,19 @@
+\set ECHO none
+partial payload|t|t
+empty payload|t|t|t
+global|t|1
+unrelated delta|t|t|1
+measure delta|t|t|1
+measure refresh|t
+refreshed delta|t|t
+residual predicate|t
+folded refresh|t
+folded delta|t|1
+pre-existing delta|t
+scope built|ready|t|t
+unrelated scope delta|t|t|t
+predicate update|t|t
+scope refresh|t
+scope parity|t
+check|t
+scope column dropped|t

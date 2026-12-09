@@ -19,6 +19,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/sift.h"
+#include "table/f2/tbl.h"
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
@@ -222,7 +223,22 @@ sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
 	return homes <= (uint64) sampled * Max(2, pm->nkeys / 8) ? want : 0;
 }
 
-/* A summary of a table is built over parts whose leaves of the cubes read as the table's own and no column delta of which patches what the summary reads: of an index always */
+void
+sift_f2s_prepare_table_build(Relation heap, Relation index)
+{
+	SiftF2Store *store = sift_f2_store_open(heap);
+	const SiftScopeStorage storage = {.base = heap,.summaries = index};
+	SiftF2ScopeCfg cfg;
+	SiftManifestRead mr;
+
+	sift_tbl_f2_flush_all_slabs(heap);
+	sift_f2s_storage_cfg(&storage, store, 0, &cfg);
+	mr = sift_manifest_read_range(heap, NULL, NULL);
+	if (!sift_f2s_cfg_deltas_clear(heap, store, &cfg, NULL, &mr))
+		sift_tbl_f2_fold_col_deltas(heap, "build a scope index on");
+	pfree(mr.entries);
+}
+
 bool
 sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
 {

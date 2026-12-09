@@ -59,18 +59,9 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, FullTr
 static uint64
 part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
-	SiftColDeltaPartMap *map;
-	uint64		bloom;
-
 	if (!(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2_slab_desc(d))
 		return 0;
-	if (h->heap != NULL)
-		return ~UINT64CONST(0);
-	map = sift_col_delta_load_part_map(h->rel, e, d->part_gen, sift_part_open_desc(h->rel, d, (uint32) e->part_id)->hdr.ngranules, vis, 0);
-	bloom = map != NULL ? map->dirty_attnum_bloom : 0;
-	if (map != NULL)
-		sift_col_delta_part_map_free(map);
-	return bloom;
+	return h->heap != NULL ? UINT64_MAX : sift_col_delta_part_att_bloom(h->rel, e, d, vis);
 }
 
 /* The addresses of the partition the snapshot sees deleted by a pending delete or by this transaction's own deletes (staged_px, built once for the scan); NULL when there are none */

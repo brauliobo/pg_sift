@@ -12,6 +12,7 @@
 
 #include "access/detoast.h"
 #include "access/htup_details.h"
+#include "access/genam.h"
 #include "access/transam.h"
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -210,6 +211,17 @@ sift_col_delta_load_part_map(Relation rel, const SiftPartitionEntry *entry, uint
 	SiftColDeltaPrune prune = {.part_gen = part_gen};
 
 	return load_part_map(rel, entry, &prune, ngranules, vis, snap_manifest_ver, NULL);
+}
+
+uint64
+sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *part, SiftTblVis *vis)
+{
+	SiftColDeltaPartMap *map = sift_col_delta_load_part_map(rel, entry, part->part_gen, part->ngranules, vis, 0);
+	uint64      bloom = map != NULL ? map->dirty_attnum_bloom : 0;
+
+	if (map != NULL)
+		sift_col_delta_part_map_free(map);
+	return bloom;
 }
 
 /* ---- the overlay of a scan ---- */
@@ -591,27 +603,10 @@ sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, Comman
 
 /* ---- the plan of an UPDATE ---- */
 
-static bool
-has_scope_index(Relation rel)
-{
-	List       *indexes = RelationGetIndexList(rel);
-	bool        found = false;
-
-	foreach_oid(idxoid, indexes)
-		if (sift_derived_kind(sift_relid_relam(idxoid)) == SIFT_AM_SCOPE)
-		{
-			found = true;
-			break;
-		}
-	list_free(indexes);
-	return found;
-}
-
-/* A scope index, a connect, or a declared scope without cols(..) can read every stored column. */
 static Bitmapset *
 protect_declared(Bitmapset *s, Relation rel, const SiftF2Store *store)
 {
-	if (store->opts.connect[0] != '\0' || has_scope_index(rel))
+	if (store->opts.connect[0] != '\0')
 	{
 		for (int l = 0; l < store->ncols; l++)
 			s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
@@ -628,6 +623,21 @@ protect_declared(Bitmapset *s, Relation rel, const SiftF2Store *store)
 			if (sift_f2s_kept(store, d->spec, l))
 				s = bms_add_member(s, store->leaf_attno[l] - FirstLowInvalidHeapAttributeNumber);
 	}
+	List *indexes = RelationGetIndexList(rel);
+
+	foreach_oid(oid, indexes)
+		if (sift_derived_kind(sift_relid_relam(oid)) == SIFT_AM_SCOPE)
+		{
+			Relation index = index_open(oid, AccessShareLock);
+			SiftScopeOptions options;
+			SiftF2ScopeCfg cfg;
+
+			sift_scope_am_options(index, &options);
+			if (sift_f2s_cfg_options(rel, store, 0, &options, &cfg, true))
+				s = bms_join(s, sift_f2s_index_attrs(store, &cfg));
+			index_close(index, AccessShareLock);
+		}
+	list_free(indexes);
 	return s;
 }
 

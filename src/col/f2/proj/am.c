@@ -316,16 +316,17 @@ proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool cr
 
 static void
 proj_build_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
-				const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
+				const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
 {
 	const ProjBuildSpec *p = spec;
 
-	proj_write_part(heap, index, base, &p->spec, &p->layout, part, part_id, build);
+	proj_write_part(heap, index, base, &p->spec, &p->layout, &source->part, source->part_id, build);
 }
 
 static bool
-proj_reuse_part(const SiftPartDesc *part, const SiftDerivedRecord *old)
+proj_reuse_part(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
+	const SiftPartDesc *part = &source->part;
 	SiftProjLink link;
 
 	if (old == NULL)

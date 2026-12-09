@@ -73,9 +73,11 @@ preagg_parallel(const void *opaque)
 }
 
 static bool
-preagg_reuse(const SiftPartDesc *part, const SiftDerivedRecord *old)
+preagg_reuse(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
-	return old != NULL && old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
+	const SiftPartDesc *part = &source->part;
+
+	return old != NULL && source->patched == ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0) && old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
 		((old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) || old->link.src_ndead == part->ndead);
 }
 

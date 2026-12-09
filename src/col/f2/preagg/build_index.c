@@ -627,9 +627,10 @@ cleanup:
 
 void
 sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *opaque,
-					  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
+					  const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
 {
 	const SiftPreaggIndexSpec *spec = opaque;
+	const SiftPartDesc *part = &source->part;
 	const SiftDictEnc **dicts = NULL;
 	const bool  dv_settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && part->dv_blk != InvalidBlockNumber;
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,.src_ndead = dv_settled ? part->ndead : 0,
@@ -640,7 +641,13 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		.nrows = part->nrows,.ngranules = part->ngranules,.sections = sections,.nsections = 1,.inline_extent_cap = -1};
 	bool        base_dict_ok = true;
 
-	build_cube(heap, index, base, part, part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec);
+	if (source->patched)
+	{
+		record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
+		sift_derived_append(build, &record);
+		return;
+	}
+	build_cube(heap, index, base, part, source->part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec);
 	if (spec->granularity == SIFT_PREAGG_GRANULE)
 		return;
 	if (sec->data != NULL && sec->tag == SEC_PREAGG && spec->granularity != SIFT_PREAGG_GRANULE && in.ngranules > 1)

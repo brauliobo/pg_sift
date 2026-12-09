@@ -22,14 +22,14 @@ by_gen(const void *a, const void *b)
 }
 
 SiftPreaggVisibleParts
-sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot *plan)
+sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot *plan, uint64 att_bloom)
 {
 	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
 	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan, false);
 	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
 
 	for (int i = 0; i < parts.n; i++)
-		if (parts.part[i].level > 0 && parts.vis[i] == SPV_CLEAN && parts.cd_bloom[i] == 0 &&
+		if (parts.part[i].level > 0 && parts.vis[i] == SPV_CLEAN && (parts.cd_bloom[i] & att_bloom) == 0 &&
 			!sift_proj_part_meets_pend(&parts.part[i], parts.seg_pdel[parts.part_seg[i]]))
 			result.clean[result.nclean++] = &parts.part[i];
 	qsort(result.clean, result.nclean, sizeof(*result.clean), by_gen);
@@ -41,6 +41,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 {
 	Relation    derived;
 	SiftDerivedBase binding;
+	const SiftPreaggIndexSpec *spec = NULL;
 	SiftDerivedLinkHeader identity;
 	SiftColMetaPageData meta;
 	bool        guarded;
@@ -56,6 +57,14 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		return false;
 	}
 	binding = sift_derived_bound(heap, derived, base);
+	if (binding.rel != NULL && heap == base)
+		spec = sift_preagg_index_prepare(heap, derived, &binding, false);
+	if (binding.rel == NULL || (heap == base && spec == NULL))
+	{
+		index_close(derived, AccessShareLock);
+		return false;
+	}
+	stored->att_bloom = spec != NULL ? spec->att_bloom : UINT64_MAX;
 	identity = sift_derived_identity(&binding, derived);
 	guarded = sift_horizon_read_guard(derived);
 	meta = sift_col_meta_read(derived);

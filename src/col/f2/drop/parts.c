@@ -28,6 +28,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
+#include "core/derived.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/drop/parts.h"
@@ -410,6 +411,8 @@ sift_drop_parts_before(PG_FUNCTION_ARGS)
 	slot = time_slot_of(rel, store, PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)));
 	r = sift_f2_drop_parts_before(rel, store, slot, cutoff_in_unit(store, rel, slot, cutoff),
 								  FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel)));
+	if (r.parts_dropped > 0)
+		sift_derived_request_for_base(rel);
 	relation_close(rel, NoLock);
 	values[0] = Int32GetDatum(r.parts_dropped);
 	values[1] = Int64GetDatum(r.rows_dropped);

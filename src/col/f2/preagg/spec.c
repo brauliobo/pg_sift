@@ -1,5 +1,7 @@
 #include "postgres.h"
 
+#include "table/f2/col_delta/col_delta.h"
+
 #include "access/sysattr.h"
 #include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
@@ -528,5 +530,11 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	for (int k = 0; k < s->plan.ncubes; k++)
 		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
 	mark_inputs(s, base);
+	if (heap == base->rel)
+	{
+		s->att_bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
+		for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
+			s->att_bloom |= sift_cd_att_bit(base->store->leaf_attno[leaf]);
+	}
 	return s;
 }

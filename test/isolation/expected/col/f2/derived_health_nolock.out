@@ -1,0 +1,46 @@
+Parsed test spec with 2 sessions
+
+starting permutation: begin health locks begin_ddl lock_members commit commit_ddl
+step begin: BEGIN READ ONLY;
+step health: SELECT count(*) AS findings FROM sift.health('events_scope') WHERE check_name = 'derived_lag';
+findings
+--------
+       0
+(1 row)
+
+step locks: SELECT count(*) AS held FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
+    AND relation IN ('events'::regclass, 'events_base'::regclass, 'events_scope'::regclass,
+                     'members'::regclass, 'members_key'::regclass, 'members_journal'::regclass);
+held
+----
+   0
+(1 row)
+
+step begin_ddl: BEGIN;
+step lock_members: LOCK TABLE members IN ACCESS EXCLUSIVE MODE;
+step commit: COMMIT;
+step commit_ddl: COMMIT;
+
+starting permutation: begin_ddl lock_members begin health locks commit_ddl begin_ddl lock_members commit commit_ddl
+step begin_ddl: BEGIN;
+step lock_members: LOCK TABLE members IN ACCESS EXCLUSIVE MODE;
+step begin: BEGIN READ ONLY;
+step health: SELECT count(*) AS findings FROM sift.health('events_scope') WHERE check_name = 'derived_lag';
+findings
+--------
+       0
+(1 row)
+
+step locks: SELECT count(*) AS held FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation'
+    AND relation IN ('events'::regclass, 'events_base'::regclass, 'events_scope'::regclass,
+                     'members'::regclass, 'members_key'::regclass, 'members_journal'::regclass);
+held
+----
+   0
+(1 row)
+
+step commit_ddl: COMMIT;
+step begin_ddl: BEGIN;
+step lock_members: LOCK TABLE members IN ACCESS EXCLUSIVE MODE;
+step commit: COMMIT;
+step commit_ddl: COMMIT;

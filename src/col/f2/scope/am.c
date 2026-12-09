@@ -163,6 +163,8 @@ scope_prepare(Relation heap, Relation index, const IndexInfo *info)
 {
 	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
 	sift_scope_start(heap, index, true);
+	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
+		sift_f2s_prepare_table_build(heap, index);
 }
 
 static void
@@ -247,7 +249,11 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 bool
 sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger)
 {
-	return sift_f2s_scope_tables_lock_nowait(index, 0) && scope_refresh_needed(index, ledger);
+	List *locks = NIL;
+	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_refresh_needed(index, ledger);
+
+	sift_f2s_scope_tables_unlock(locks);
+	return changed;
 }
 
 static bool

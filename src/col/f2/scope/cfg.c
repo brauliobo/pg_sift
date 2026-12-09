@@ -2,6 +2,7 @@
 
 #include "ctype.h"
 
+#include "access/sysattr.h"
 #include "executor/executor.h"
 #include "optimizer/optimizer.h"
 #include "utils/varlena.h"
@@ -10,6 +11,7 @@
 #include "col/f2/scan/int.h"
 #include "table/f2/tbl.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/mem.h"
@@ -376,6 +378,36 @@ sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const Sif
 		}
 	}
 	return true;
+}
+
+static bool
+scope_index_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf)
+{
+	const SiftColDef *d = &store->schema->cols[leaf];
+
+	if (leaf == cfg->member_leaf || leaf == cfg->time_leaf ||
+		(cfg->explicit_dims ? list_member_int(cfg->dims, leaf) : sift_f2s_dim_reads(store, cfg, leaf)) ||
+		sift_f2s_map_reads(store, cfg, leaf) || sift_f2s_list_reads(store, cfg, leaf))
+		return true;
+	for (int m = 0; m < sift_f2s_base_measures(cfg); m++)
+		if (cfg->meas_leaf[m] == leaf)
+			return true;
+	for (int r = 1; r < cfg->nrings; r++)
+		if (cfg->ring_leaf[r - 1] == leaf)
+			return true;
+	return !cfg->explicit_rings && cfg->time_leaf >= 0 && sift_f2s_ring_kind(d) != 0;
+}
+
+Bitmapset *
+sift_f2s_index_attrs(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+{
+	Bitmapset *attrs = NULL;
+
+	pull_varattnos((Node *) cfg->predicate, 1, &attrs);
+	for (int leaf = 0; leaf < store->ncols; leaf++)
+		if (scope_index_reads_leaf(store, cfg, leaf))
+			attrs = bms_add_member(attrs, store->leaf_attno[leaf] - FirstLowInvalidHeapAttributeNumber);
+	return attrs;
 }
 
 const SiftScopeMeasureOption *

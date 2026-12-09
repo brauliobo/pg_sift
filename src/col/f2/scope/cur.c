@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "access/relation.h"
+#include "access/sysattr.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "storage/lmgr.h"
@@ -121,6 +122,15 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2Scope
 {
 	uint64		bloom = 0;
 
+	if (sc->owner != NULL && sift_f2s_is_table(store))
+	{
+		Bitmapset *attrs = sift_f2s_index_attrs(store, sc);
+
+		for (int bit = -1; (bit = bms_next_member(attrs, bit)) >= 0;)
+			bloom |= sift_cd_att_bit(bit + FirstLowInvalidHeapAttributeNumber);
+		bms_free(attrs);
+		return bloom;
+	}
 	for (int l = 0; l < store->ncols; l++)
 		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) || sift_f2s_list_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, layout, l))
 			bloom |= sift_cd_att_bit(delta_attnum(store, l));
@@ -314,13 +324,22 @@ sift_f2_scope_current(Relation rel, int ord)
  * false as well when the relation was dropped before its lock was taken
  */
 static bool
-lock_with_indexes_nowait(Oid oid)
+scope_lock_nowait(Oid oid, List **locks)
+{
+	if (!ConditionalLockRelationOid(oid, AccessShareLock))
+		return false;
+	*locks = lcons_oid(oid, *locks);
+	return true;
+}
+
+static bool
+lock_with_indexes_nowait(Oid oid, List **locks)
 {
 	Relation	r;
 	List	   *indexes;
 	bool		ok = true;
 
-	if (!ConditionalLockRelationOid(oid, AccessShareLock))
+	if (!scope_lock_nowait(oid, locks))
 		return false;
 	r = try_relation_open(oid, NoLock);
 	if (r == NULL)
@@ -328,7 +347,7 @@ lock_with_indexes_nowait(Oid oid)
 	indexes = RelationGetIndexList(r);
 	relation_close(r, NoLock);
 	foreach_oid(ix, indexes)
-		if (!(ok = ConditionalLockRelationOid(ix, AccessShareLock)))
+		if (!(ok = scope_lock_nowait(ix, locks)))
 			break;
 	list_free(indexes);
 	return ok;
@@ -336,7 +355,7 @@ lock_with_indexes_nowait(Oid oid)
 
 /* The tables the scope reads (its table, the pairs and the relations of a second hop) and their indexes, locked AccessShare if no session holds a conflicting lock now; false when one does */
 bool
-sift_f2s_scope_tables_lock_nowait(Relation rel, int ord)
+sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks)
 {
 	const SiftScopeSpecs *specs = sift_scope_specs(rel);
 
@@ -346,25 +365,36 @@ sift_f2s_scope_tables_lock_nowait(Relation rel, int ord)
 	const SiftScopeRel *rels[] = {&s->rel, s->joined, s->via};
 	Oid			fact = sift_scope_fact_oid(rel);
 
-	if (!lock_with_indexes_nowait(fact))
+	if (!lock_with_indexes_nowait(fact, locks))
 		return false;
 	for (int i = 0; i < lengthof(rels); i++)
 	{
 		Oid			oid = rels[i] != NULL ? sift_conn_relation_oid(fact, rels[i]->schema, rels[i]->name, NoLock, true) : InvalidOid;
 
-		if (OidIsValid(oid) && !lock_with_indexes_nowait(oid))
+		if (OidIsValid(oid) && !lock_with_indexes_nowait(oid, locks))
 			return false;
 	}
 	return true;
 }
 
+void
+sift_f2s_scope_tables_unlock(List *locks)
+{
+	foreach_oid(oid, locks)
+		UnlockRelationOid(oid, AccessShareLock);
+	list_free(locks);
+}
+
 bool
 sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
 {
-	if (!sift_f2s_scope_tables_lock_nowait(rel, ord))
-		return false;
-	*current = sift_f2_scope_current(rel, ord);
-	return true;
+	List *locks = NIL;
+	bool locked = sift_f2s_scope_tables_lock_nowait(rel, ord, &locks);
+
+	if (locked)
+		*current = sift_f2_scope_current(rel, ord);
+	sift_f2s_scope_tables_unlock(locks);
+	return locked;
 }
 
 SiftScopeReadiness

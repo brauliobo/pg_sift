@@ -82,7 +82,7 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 	sift_derived_ledger_read(index, &meta, &ledger, false);
 	if (ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&ledger.header, &identity))
 		return false;
-	visible = sift_agg_preagg_visible_parts(heap, base->rel, snap, plan);
+	visible = sift_agg_preagg_visible_parts(heap, base->rel, snap, plan, UINT64_MAX);
 	if (visible.nclean != visible.nparts)
 		return false;
 	for (int i = 0; i < visible.nclean; i++)

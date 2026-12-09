@@ -445,11 +445,12 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreagg
 			sift_preagg_gran_read(parts[p].rel, parts[p].part, parts[p].cube, g, &gran);
 			if (gran.ncells == 0)
 			{
-				if (!by_granule)
-					goto done;
 				pfree(gran.cells);
-				first[gout + 1] = first[gout];
-				gout++;
+				if (by_granule)
+				{
+					first[gout + 1] = first[gout];
+					gout++;
+				}
 				continue;
 			}
 			MemoryContextSwitchTo(gcx);

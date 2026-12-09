@@ -713,7 +713,7 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 	if (drop_derived)
 		drop_derived_indexes(rel);
 	if (fold)
-		sift_tbl_f2_fold_col_deltas(rel);
+		sift_tbl_f2_fold_col_deltas(rel, "change the type of a column of");
 	if (fence)
 		sift_tbl_f2_ddl_prepare(rel);
 }

@@ -14,12 +14,13 @@ typedef struct SiftPreaggVisibleParts
 } SiftPreaggVisibleParts;
 
 extern SiftPreaggVisibleParts sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap,
-														   const SiftPlanSnapshot *plan);
+														   const SiftPlanSnapshot *plan, uint64 att_bloom);
 
 typedef struct SiftPreaggStored
 {
 	Relation index;
 	SiftDerivedLedger ledger;
+	uint64 att_bloom;
 	SiftPreaggGranularity granularity;
 	bool guarded;
 	bool scanned;

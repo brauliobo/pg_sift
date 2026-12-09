@@ -25,6 +25,7 @@
 #include "col/f2/tier/host.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/pin_scan.h"
+#include "core/derived.h"
 #include "core/crash_point.h"
 #include "core/memtrack.h"
 #include "core/f2/gate.h"
@@ -211,6 +212,7 @@ ttl_step(const Step *s, int slot, int64 cutoff)
 
 	(void) each_partition(&all, ttl_partition, &r);
 	pfree(all.entries);
+	sift_derived_request_for_base(s->rel);
 }
 
 void
@@ -614,6 +616,7 @@ tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 	pfree(all.entries);
 	if (!pass.failed)
 		sweep(s, &t);
+	sift_derived_request_for_base(s->rel);
 }
 
 void

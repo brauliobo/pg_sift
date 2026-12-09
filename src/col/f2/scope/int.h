@@ -324,6 +324,7 @@ extern bool sift_f2s_supported(Relation rel, const SiftF2Store *store, int ord);
 extern bool sift_f2s_ready(Relation rel, const SiftF2Store *store, int ord);
 /* Is the leaf one the summary of the scope may be made of: every leaf of an index, the ones cols(..) names of a table (the ones a column delta never patches, f2_col_delta_io.c) */
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
+extern Bitmapset *sift_f2s_index_attrs(const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
 extern void sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *m);
@@ -416,7 +417,8 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
-extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord);
+extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
+extern void sift_f2s_scope_tables_unlock(List *locks);
 /* The registered snapshot a refresh, or the check that one is due, counts the rows of the parts by: a parallel operation (the index cleanup of a parallel VACUUM) takes no new one, it shares the statement's of its leader */
 extern Snapshot sift_f2s_fresh_snapshot(void);
 

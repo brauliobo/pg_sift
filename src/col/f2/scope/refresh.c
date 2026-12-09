@@ -366,6 +366,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old);
 	p->meta = old;
+	spec.nrows = sift_f2s_parts_rows(p);
 	if (diff->nadded > 0 && !sift_f2s_dims_append(p, &spec, &dim_plan))
 	{
 		sift_spm_free(pm);

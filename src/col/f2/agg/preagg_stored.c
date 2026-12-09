@@ -169,14 +169,14 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 	store = sift_f2_store_open(base);
 	if (heap == base)
 		plan = sift_f2_slab_view(base, store, plan, CurrentMemoryContext);
-	parts = sift_agg_preagg_visible_parts(heap, base, snap, plan);
+	parts = sift_agg_preagg_visible_parts(heap, base, snap, plan, pa->stored.att_bloom);
 	skipped = palloc_array(uint64, Max(parts.nclean, 1));
 	if (pa->stored.granularity == SIFT_PREAGG_GLOBAL && fold_global(pa, &parts, store->schema, skipped, nskip))
 	{
 		*skip = skipped;
 		return plan;
 	}
-	if (heap == base || pa->spec->derived_quals_implied)
+	if (pa->nquals == 0 || pa->spec->derived_quals_implied)
 		for (int i = 0; i < parts.nclean; i++)
 			if (sift_agg_preagg_try_part(pa, parts.clean[i], store->schema, true))
 				skipped[(*nskip)++] = parts.clean[i]->part_gen;

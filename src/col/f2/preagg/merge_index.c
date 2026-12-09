@@ -98,7 +98,7 @@ static bool
 mergeable(const SiftDerivedRecord *r)
 {
 	return r != NULL && r->link.derived_gen != 0 && r->link.src_dv_gen == 0 && r->link.src_ndead == 0 &&
-		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF));
+		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_SRC_PATCHED));
 }
 
 static bool
@@ -153,7 +153,7 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	const uint64 *gens;
 	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen},.part = {.level = desc->level}};
 
-	if (desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
+	if (src->patched || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
 	gens = sift_part_read_section(base->rel, part, SEC_JOIN_SOURCE_GENS, &len);

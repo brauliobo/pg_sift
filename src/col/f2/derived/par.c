@@ -40,7 +40,7 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 		if (at >= sh->n)
 			break;
 		old = MemoryContextSwitchTo(cx);
-		ops->build_part(heap, index, base, spec, &parts[at].part, parts[at].part_id, build);
+		ops->build_part(heap, index, base, spec, &parts[at], build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 	}

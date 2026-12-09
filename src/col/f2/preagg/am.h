@@ -5,6 +5,8 @@
 #include "col/f2/preagg/merge.h"
 #include "col/f2/lookup/decl.h"
 
+#define SIFT_DERIVED_SRC_PATCHED (UINT32_C(1) << 5)
+
 typedef struct SiftPreaggIndexOptions
 {
 	SiftDerivedOptions common;
@@ -26,6 +28,7 @@ typedef struct SiftPreaggIndexSpec
 	Bitmapset  *image_leaves;
 	Bitmapset  *input_leaves;
 	List       *predicate;
+	uint64      att_bloom;
 	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 
@@ -34,7 +37,7 @@ extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
-								  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
+								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 
 extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,

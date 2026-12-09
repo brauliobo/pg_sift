@@ -757,7 +757,7 @@ standby_safe(Relation rel, FullTransactionId oldest_fx, bool aggressive)
 
 /* A partition of sift_tbl_f2_fold_col_deltas, in cx: its parts with column deltas rewritten in the chunks of VACUUM until no chain is left; a part in object storage is not rewritten */
 static void
-fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, MemoryContext cx)
+fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, MemoryContext cx, const char *operation)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	int			np;
@@ -773,8 +773,8 @@ fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 		remote |= (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) != 0;
 	if ((sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-						remote ? errmsg("cannot change the type of a column of \"%s\" while a part in object storage has column updates", RelationGetRelationName(rel)) :
-						errmsg("cannot change the type of a column of \"%s\" while a transaction may still read its column updates", RelationGetRelationName(rel)),
+						remote ? errmsg("cannot %s \"%s\" while a part in object storage has column updates", operation, RelationGetRelationName(rel)) :
+						errmsg("cannot %s \"%s\" while a transaction may still read its column updates", operation, RelationGetRelationName(rel)),
 						errhint(remote ? "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them." :
 								"Retry once the transactions that updated or read the table have ended.")));
 	MemoryContextSwitchTo(old);
@@ -782,7 +782,7 @@ fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 }
 
 void
-sift_tbl_f2_fold_col_deltas(Relation rel)
+sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation)
 {
 	FullTransactionId horizon = cutoff_fx(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table fold partition");
@@ -794,7 +794,7 @@ sift_tbl_f2_fold_col_deltas(Relation rel)
 	{
 		CHECK_FOR_INTERRUPTS();
 		if ((mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-			fold_partition(rel, sift_f2_store_open(rel), &mr.entries[i], horizon, cx);
+			fold_partition(rel, sift_f2_store_open(rel), &mr.entries[i], horizon, cx, operation);
 	}
 	MemoryContextDelete(cx);
 	pfree(mr.entries);

@@ -68,6 +68,7 @@ typedef struct SiftDerivedSourcePart
 {
 	SiftPartDesc part;
 	uint32      part_id;
+	bool        patched;
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
@@ -90,8 +91,8 @@ typedef struct SiftDerivedOps
 	void        (*validate_concurrent)(Relation index);
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
-							  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
-	bool		(*reuse_part)(const SiftPartDesc *part, const SiftDerivedRecord *old);
+							  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
+	bool		(*reuse_part)(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 	bool		(*check_source)(Relation index, const SiftDerivedRecord *old);
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
