@@ -54,20 +54,22 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 }
 
 static bool
-matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId lag)
+xid_matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId lag)
 {
-	const FullTransactionId safexid = q->safexid;
-
 	if (!FullTransactionIdIsValid(safexid))
 		return true;
 	if (c->exclusive)
-		return (!FullTransactionIdIsValid(c->standby_horizon) || FullTransactionIdPrecedes(safexid, c->standby_horizon)) &&
-			!sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, safexid);
-	if (c->vacuum_reading)
+		return !FullTransactionIdIsValid(c->standby_horizon) || FullTransactionIdPrecedes(safexid, c->standby_horizon);
+	if (c->vacuum_reading || (FullTransactionIdIsValid(lag) && !FullTransactionIdPrecedes(safexid, lag)))
 		return false;
-	if (FullTransactionIdIsValid(lag) && !FullTransactionIdPrecedes(safexid, lag))
-		return false;
-	return FullTransactionIdPrecedes(safexid, c->horizon) && !sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, safexid);
+	return FullTransactionIdPrecedes(safexid, c->horizon);
+}
+
+static bool
+matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId lag)
+{
+	return xid_matured(c, q->safexid, lag) && (!FullTransactionIdIsValid(q->safexid) ||
+											!sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, q->safexid));
 }
 
 /* The extents [start, start + n) cut into the largest classes that fit, each as the entry of its class */
@@ -425,7 +427,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 	return freed_before;
 }
 
-#define RECLAIM_BATCH_EXTENTS	32
+#define RECLAIM_REPACK_EXTENTS	32
+#define RECLAIM_BATCH_EXTENTS	512
 
 static uint64
 list_extents(const SiftFsmMetaPageData *m)
@@ -442,7 +445,7 @@ fits_repack(Page root)
 {
 	const SiftFsmMetaPageData *m = FSMM(root);
 
-	return list_extents(m) <= RECLAIM_BATCH_EXTENTS && m->quarantine_blocks <= RECLAIM_BATCH_EXTENTS * SIFT_FSM_MAX_EXTENT;
+	return list_extents(m) <= RECLAIM_REPACK_EXTENTS && m->quarantine_blocks <= RECLAIM_REPACK_EXTENTS * SIFT_FSM_MAX_EXTENT;
 }
 
 bool
@@ -462,7 +465,7 @@ sift_fsm_coalesce_lists(FsmCtx *c, int target)
 	m = FSMM(root);
 	small = list_extents(m) <= SIFT_FSM_PAGE_CAP &&
 		(m->quarantine_head == InvalidBlockNumber ||
-		 (sift_fsm_root_v2(root) && matured(c, FSMV2(root)->quarantine_min_safexid, quarantine_lag(c, m->quarantine_blocks))));
+		 (sift_fsm_root_v2(root) && xid_matured(c, FSMV2(root)->quarantine_min_safexid, quarantine_lag(c, m->quarantine_blocks))));
 	UnlockReleaseBuffer(rootbuf);
 	c->in_reclaim = true;
 	if (small)
@@ -536,8 +539,8 @@ release_class(Relation rel, Page root, SiftXlog *x, const SiftFsmExtent *e)
 static int
 promote_entries(FsmCtx *c, SiftXlog *x, Page root, SiftFsmPageData *q, const bool *eligible, int first, int limit)
 {
-	SiftFsmExtent pieces[RECLAIM_BATCH_EXTENTS];
-	int slots[RECLAIM_BATCH_EXTENTS];
+	SiftFsmExtent pieces[SIFT_FSM_PAGE_CAP];
+	int slots[SIFT_FSM_PAGE_CAP];
 	int cls = release_class(c->rel, root, x, &q->ext[first]);
 	int n = 0;
 
@@ -624,7 +627,8 @@ reclaim_step_try(FsmCtx *c, SiftXlog *x, BlockNumber *head, BlockNumber *first_h
 			bool		was_empty = queue->nentries == 0;
 			BlockNumber prev_head = *head;
 
-			*rotate_next = first == queue->nentries && *promoted == 0 && FSMM(root)->quarantine_tail != *head && rotated < 16;
+			*rotate_next = *promoted < RECLAIM_BATCH_EXTENTS && FSMM(root)->quarantine_tail != *head &&
+				(was_empty || (first == queue->nentries && *promoted == 0 && rotated < 16));
 			if (was_empty || FSMM(root)->quarantine_tail != *head)
 			{
 				advance_queue(c, x, root, page, *head);
@@ -703,7 +707,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	lag = quarantine_lag(c, FSMM(root)->quarantine_blocks);
 	head = FSMM(root)->quarantine_head;
 	if (head == InvalidBlockNumber ||
-		!matured(c, FSMV2(root)->quarantine_min_safexid, lag))
+		!xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))
 	{
 		UnlockReleaseBuffer(rootbuf);
 		c->in_reclaim = false;
@@ -752,7 +756,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 				}
 				if (res == 1)
 				{
-					if (rotate_next && head != InvalidBlockNumber && head != first_head)
+					if (rotate_next && head != InvalidBlockNumber && (head != first_head || promoted > 0))
 					{
 						rotated++;
 						break;

@@ -7,7 +7,7 @@
  * record per list: a crash between two of them leaves blocks that belong to no list and no part, which the orphan sweep of the index finds, never a block with two owners.
  */
 #include "core/host.h"
-
+#include "common/pg_prng.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
 #include "miscadmin.h"
@@ -20,7 +20,6 @@
 #include "utils/timestamp.h"
 #include "common/hashfn.h"
 #include "utils/wait_event.h"
-
 #include "col/f2/meta.h"
 #include "core/damage.h"
 #include "col/f2/vacuum/run.h"
@@ -362,10 +361,6 @@ lowest_class(FsmCtx *c, int cls)
 	return found;
 }
 
-/*
- * The class, from `cls` up, of the free extent that starts lowest, reclaiming the queue once when there is none and coalescing the lists once when their blocks hold the request but no
- * extent does; SIFT_FSM_NCLASSES when the file must grow. Allocating at the lowest address keeps the end of the file free to be cut
- */
 static int
 find_class(FsmCtx *c, int cls)
 {
@@ -414,7 +409,6 @@ carve_free(FsmCtx *c, int cls, uint32 n)
 	return extent.start;
 }
 
-/* n blocks in one extent: off a free extent of class k (SIFT_FSM_NCLASSES: there is none that holds them) or the end of the relation; false when another allocation took the extents of class k first */
 static bool
 take_extent(FsmCtx *c, int k, uint32 n, SiftExtent *out)
 {
@@ -463,7 +457,6 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 	ctx_lock(c);
 }
 
-/* The PG_CATCH of a step under the ctx: block 0 is let go before the error goes on, so that a cleanup of the caller that locks it again (sift_mf_free_created_quiet) does not wait for itself */
 void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff) { sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, c->buf0); }
 void sift_fsm_ctx_close(FsmCtx *c) { UnlockReleaseBuffer(c->buf0); }
 
@@ -482,13 +475,9 @@ sift_fsm_alloc(Relation rel, uint32 nblocks)
 	return a.out;
 }
 
-/*
- * The piece of the n blocks still wanted that a free extent starting below max_blk takes: the largest power of two of them that the lowest-class extent holding it gives, or with one_run all
- * of them (up to the largest class) from the lowest extent of the class they round up to when it lies no higher than that piece; its blocks and the class whose list it comes from, false when
- * none does
- */
+/* The largest fitting piece below max_blk. A single run can use a non-power-of-two prefix of any larger class. */
 static bool
-find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, uint32 *take, int *from)
+find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, bool last, uint32 *take, int *from)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
@@ -502,7 +491,7 @@ find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, uint32 *
 		BlockNumber start = InvalidBlockNumber,
 					run;
 
-		for (int j = sift_fsm_class_floor(want); j >= 0 && !found; j--)
+		for (int j = sift_fsm_class_floor(want); j >= 0 && !found && (!last || SIFT_FSM_CLASS_BLOCKS(j) == npages); j--)
 			for (int k = j; k < SIFT_FSM_NCLASSES && !found; k++)
 				if (peek_lowest(c, m, k, &start) && (uint64) start + SIFT_FSM_CLASS_BLOCKS(j) <= max_blk)
 				{
@@ -510,12 +499,15 @@ find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, uint32 *
 					*from = k;
 					found = true;
 				}
-		if (one_run && want < SIFT_FSM_CLASS_BLOCKS(whole) && peek_lowest(c, m, whole, &run) && (uint64) run + want <= max_blk && (!found || run <= start))
-		{
-			*take = want;
-			*from = whole;
-			found = true;
-		}
+		if ((one_run || last) && want == npages && want < SIFT_FSM_CLASS_BLOCKS(whole))
+			for (int k = whole; k < SIFT_FSM_NCLASSES; k++)
+				if (peek_lowest(c, m, k, &run) && (uint64) run + want <= max_blk && (!found || run <= start))
+				{
+					*take = want;
+					*from = k;
+					found = true;
+					break;
+				}
 	}
 	PG_CATCH();
 	{
@@ -540,7 +532,7 @@ alloc_below_cb(FsmCtx *c, void *arg)
 		uint32		take = 0;
 		int			from = 0;
 
-		if (a->n == a->max || !find_below(c, a->npages, a->max_blk, a->one_run, &take, &from))
+		if (a->n == a->max || !find_below(c, a->npages, a->max_blk, a->one_run, a->max - a->n == 1, &take, &from))
 		{
 			for (int i = 0; i < a->n; i++)
 				sift_fsm_push_free_run(c, a->out[i].start, a->out[i].nblocks);
@@ -564,26 +556,24 @@ sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_
 	return a.n;
 }
 
-/* The class of the smaller free extent a stream takes before it extends the file, when none of the class it wants is free: the largest that leaves at most SIFT_FSM_REUSE_PIECES extents of it (SIFT_FSM_SMALL_PIECES below SIFT_FSM_SMALL_CLASS) for the n blocks still wanted and fits the room of the caller; the class of the free extent it is carved from in *from, -1 when there is none */
 static int
-reuse_class(FsmCtx *c, uint64 nblocks, int cls, int room, int *from)
+reuse_class(FsmCtx *c, uint64 nblocks, uint32 minimum, int cls, int *from)
 {
-	for (int j = cls - 1; j >= 0; j--)
+	for (int j = cls - 1; j >= 0 && SIFT_FSM_CLASS_BLOCKS(j) >= minimum; j--)
 	{
-		uint64		pieces = (nblocks + SIFT_FSM_CLASS_BLOCKS(j) - 1) / SIFT_FSM_CLASS_BLOCKS(j);
+		FsmBestClass found = lowest_class(c, j);
+		uint32		pieces = j < SIFT_FSM_SMALL_CLASS ? SIFT_FSM_SMALL_PIECES : SIFT_FSM_REUSE_PIECES;
 
-		if (pieces > (j < SIFT_FSM_SMALL_CLASS ? SIFT_FSM_SMALL_PIECES : SIFT_FSM_REUSE_PIECES))
-			break;
-		if (pieces <= (uint64) room && (*from = lowest_class(c, j).id) < SIFT_FSM_NCLASSES)
+		if (found.id < SIFT_FSM_NCLASSES && (found.reusable >= nblocks || nblocks <= (uint64) pieces * SIFT_FSM_CLASS_BLOCKS(j)))
+		{
+			*from = found.id;
 			return j;
+		}
 	}
 	return -1;
 }
 
-/* The extents of the end of the file that the n blocks take: the room a stream keeps to end there */
-static uint64 eof_extents(uint64 nblocks) { return (nblocks + SIFT_FSM_MAX_EXTENT - 1) / SIFT_FSM_MAX_EXTENT; }
-
-typedef struct AllocStreamArg { uint64 nblocks; SiftExtent *out; int max; int n; } AllocStreamArg;
+typedef struct AllocStreamArg { uint64 nblocks; uint32 chunk; SiftExtent *out; int max; volatile int *n; } AllocStreamArg;
 
 static void
 alloc_stream_cb(FsmCtx *c, void *arg)
@@ -592,45 +582,57 @@ alloc_stream_cb(FsmCtx *c, void *arg)
 
 	while (a->nblocks > 0)
 	{
-		uint32		top = (uint32) Min(a->nblocks, SIFT_FSM_MAX_EXTENT);
-		uint64		spare = (uint64) (a->max - a->n) - eof_extents(a->nblocks);
-		int			cls = sift_fsm_class_floor(top), k = spare > 0 ? find_class(c, cls) : SIFT_FSM_NCLASSES, small = -1;
+		uint32		want = Min(a->nblocks, a->chunk);
+		uint64		later = (uint64) (a->max - *a->n - 1) * a->chunk;
+		uint32		minimum = a->nblocks > later ? a->nblocks - later : 1;
+		int			cls = class_ceil(want);
+		int			k = find_class(c, cls);
+		int			small;
 
 		CHECK_FOR_INTERRUPTS();
-		if (k == SIFT_FSM_NCLASSES && spare > 0 && (small = reuse_class(c, a->nblocks, cls, a->max - a->n, &k)) >= 0)
-			cls = small;
-		if (!take_extent(c, k, k == SIFT_FSM_NCLASSES ? top : SIFT_FSM_CLASS_BLOCKS(cls), &a->out[a->n]))
+		if (k == SIFT_FSM_NCLASSES && (small = reuse_class(c, a->nblocks, minimum, cls, &k)) >= 0)
+			want = SIFT_FSM_CLASS_BLOCKS(small);
+		if (k == SIFT_FSM_NCLASSES && c->shared)
+		{
+			sift_fsm_ctx_exclusive(c);
+			continue;
+		}
+		if (!take_extent(c, k, want, &a->out[*a->n]))
 		{
 			if (!c->shared)
 				SIFT_CORRUPT(c->rel, "A free run disappeared while the allocator held it exclusively.");
 			sift_fsm_ctx_exclusive(c);
 			continue;
 		}
-		a->nblocks -= a->out[a->n++].nblocks;
+		a->nblocks -= want;
+		++*a->n;
 	}
 }
 
-/*
- * STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth). A free extent is taken only while the room left holds the end of the file for what remains, so
- * the stream always ends within max extents
- */
-int
-sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
+void
+sift_fsm_alloc_stream_into(Relation rel, uint64 nblocks, uint32 chunk, SiftExtent *out, int max, volatile int *next)
 {
 	uint32		holdoff;
 	FsmCtx		c;
-	AllocStreamArg a = {.nblocks = nblocks,.out = out,.max = max};
+	AllocStreamArg a = {.nblocks = nblocks,.chunk = chunk,.out = out,.max = max,.n = next};
 
-	if (eof_extents(nblocks) > (uint64) max)
+	if (nblocks > (uint64) (max - *next) * chunk)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a stream of %llu blocks in at most %d extents", (unsigned long long) nblocks, max),
 						errhint("Write the stream in several parts.")));
 	holdoff = InterruptHoldoffCount;
 	c = ctx_open_shared(rel);
 	sift_fsm_ctx_try(&c, alloc_stream_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
-	return a.n;
 }
 
+int
+sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
+{
+	int			n = 0;
+
+	sift_fsm_alloc_stream_into(rel, nblocks, SIFT_FSM_MAX_EXTENT, out, max, &n);
+	return n;
+}
 #define META_POOL_RETRY_EVERY	8
 #define META_DRY_SIZE			128
 
@@ -837,24 +839,25 @@ bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 static bool
 try_lock_truncate(Relation rel, bool foreground)
 {
-	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : (MyBgworkerEntry != NULL && !AmAutoVacuumWorkerProcess()) ? 1 : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
+	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
+	bool		locked = false;
 
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return false;
-	while (!ConditionalLockRelation(rel, AccessExclusiveLock))
+	while (!(sift_standby_conflicts && sift_maint_standby_streams()) && !(locked = ConditionalLockRelation(rel, AccessExclusiveLock)))
 	{
 		if (--attempts == 0)
 			return false;
 		CHECK_FOR_INTERRUPTS();
-		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS, WAIT_EVENT_VACUUM_TRUNCATE);
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + (foreground ? 0 : pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
 		ResetLatch(MyLatch);
 	}
-	if (sift_horizon_vacuum_reading(rel))
+	if (locked && (sift_horizon_vacuum_reading(rel) || (sift_standby_conflicts && sift_maint_standby_streams())))
 	{
 		UnlockRelation(rel, AccessExclusiveLock);
 		return false;
 	}
-	return true;
+	return locked;
 }
 
 /*
@@ -944,8 +947,7 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	if (!has_shrink_work(rel, false, relocated, standby))
 		return res;
-	if ((sift_standby_conflicts && sift_maint_standby_streams()) ||
-		!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
+	if (!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
 	{
 		res.lock_skipped = true;
 		note_shrink(rel, false);
@@ -964,12 +966,14 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		sift_fsm_ctx_close(&c);
 	}
 	nblocks = RelationGetNumberOfBlocks(rel);
-	if (nblocks > new_hw)
+	res.lock_skipped = nblocks > new_hw && sift_standby_conflicts && sift_maint_standby_streams();
+	if (nblocks > new_hw && !res.lock_skipped)
 	{
 		truncate_main(rel, new_hw);
 		res.blocks_truncated = nblocks - new_hw;
-		note_shrink(rel, true);
 	}
+	if (nblocks > new_hw)
+		note_shrink(rel, !res.lock_skipped);
 	UnlockRelation(rel, AccessExclusiveLock);
 	return res;
 }

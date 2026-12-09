@@ -180,7 +180,7 @@ SELECT count(sift._test_f2_meta_alloc('t_idx')) AS pages FROM generate_series(1,
 SELECT sift._test_f2_check('t_idx');
               _test_f2_check               
 -------------------------------------------
- parts=0 quarantined=1/1 meta_free=209/512
+ parts=0 quarantined=1/1 meta_free=210/512
 (1 row)
 
 -- A stream is exactly the blocks it asks for, in extents cut off the end of the relation when no free extent holds them
@@ -211,7 +211,7 @@ SELECT sift._test_f2_reclaim('t_idx');
 SELECT sift._test_f2_fsm('t_idx');
                                     _test_f2_fsm                                     
 -------------------------------------------------------------------------------------
- c0=1 c1=0 c2=1 c3=0 c4=0 c5=1 c6=1 c7=0 c8=0 c9=0 c10=0 queue=1/1 meta_free=206/512
+ c0=0 c1=0 c2=1 c3=0 c4=0 c5=1 c6=1 c7=0 c8=0 c9=0 c10=0 queue=1/1 meta_free=207/512
 (1 row)
 
 SELECT count(*) AS extents, sum(nblocks_out) AS got
@@ -224,13 +224,13 @@ SELECT count(*) AS extents, sum(nblocks_out) AS got
 SELECT sift._test_f2_fsm('t_idx');
                                     _test_f2_fsm                                     
 -------------------------------------------------------------------------------------
- c0=1 c1=0 c2=0 c3=0 c4=0 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=1/1 meta_free=209/512
+ c0=0 c1=0 c2=0 c3=0 c4=0 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=1/1 meta_free=210/512
 (1 row)
 
 SELECT sift._test_f2_check('t_idx');
               _test_f2_check               
 -------------------------------------------
- parts=0 quarantined=1/1 meta_free=209/512
+ parts=0 quarantined=1/1 meta_free=210/512
 (1 row)
 
 -- Free extents are handed out lowest first, and a stream below a block bound takes only what lies below it
@@ -270,7 +270,7 @@ SELECT count(*) AS extents FROM sift._test_f2_alloc_below('t_idx', 1000000, :lo 
 SELECT sift._test_f2_check('t_idx');
               _test_f2_check               
 -------------------------------------------
- parts=0 quarantined=1/1 meta_free=208/512
+ parts=0 quarantined=1/1 meta_free=209/512
 (1 row)
 
 -- A stream of 5 blocks takes the free extents of 1 and 2 blocks, which no free extent of 4 blocks is there for, before it extends the file for the rest

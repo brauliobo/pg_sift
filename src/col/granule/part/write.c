@@ -557,7 +557,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	uint32	   *tid_end;
 	SiftZone   *zones;
 	SiftColIn  *gcols = palloc(Max(nc, 1) * sizeof(SiftColIn));
-	bool		want_preagg = rows->preagg && level > 0;
+	bool		want_preagg;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
 	SiftSecInput secs[24];
@@ -603,6 +603,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		from += sift_rows_granule_len(rows, from);
 	}
 	gstart[ng] = n;
+	want_preagg = rows->preagg && level > 0 && !(rows->defer_preagg && ng < 16);
 	f8_codec = sample_f8_codecs(rows, gstart, ng, tier);
 	/* check-memory: allow one entry per granule of the part */
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));

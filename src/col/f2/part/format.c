@@ -306,8 +306,8 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hd
 }
 
 /* The extents of a stream of npages pages: those of the preferred run first (*taken of them), then from the allocator, a bulk run of the tail when it may (*pre_extended); how many */
-static void
-part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, volatile int *next_out, volatile int *taken, volatile bool *pre_extended)
+void
+sift_part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, volatile int *next_out, volatile int *taken, volatile bool *pre_extended)
 {
 	uint64		remaining = npages;
 	int			next = 0;
@@ -321,17 +321,19 @@ part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, Sift
 		remaining = want;
 	}
 	*pre_extended = remaining > 0 && next == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
-	while (remaining > 0)
+	while (remaining > 0 && *pre_extended)
 	{
-		uint64		want = Min(remaining, chunk);
+		uint32		want = Min(remaining, chunk);
 
+		*pre_extended = sift_fsm_try_bulk_extent(rel, want, &ext[next]);
 		if (*pre_extended)
-			sift_fsm_alloc_bulk_extent(rel, (uint32) want, &ext[next++], NULL);
-		else
-			next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
-		*next_out = next;
-		remaining -= want;
+		{
+			*next_out = ++next;
+			remaining -= want;
+		}
 	}
+	if (remaining > 0)
+		sift_fsm_alloc_stream_into(rel, remaining, chunk, ext, (int) (npages + 1), next_out);
 }
 
 static void
@@ -443,7 +445,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		if (!wide_mode)
 		{
-			part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
+			sift_part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
 			ninline = Min(ninline, (uint32) next);
 			if ((int) ninline < next)
 				extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);

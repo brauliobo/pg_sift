@@ -82,7 +82,7 @@ extern void sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const
 #define SIFT_FSM_REHOME_SLACK	4	/* the free pages the slabs below keep over the pages they take down: the pages one commit writes before the ones it replaces are reclaimed (the list of its partition, the leaf and the two interior pages of the directory) */
 #define SIFT_FSM_KEEP_SLABS		2/* the slabs a quiet relation keeps: the first, and one warm one so that a burst does not claim and give back a slab in turn */
 #define SIFT_FSM_SMALL_CLASS	2	/* the free extents of the classes below (1 and 2 blocks) are what a stream takes last before it extends the file */
-#define SIFT_FSM_REUSE_PIECES	16		/* a stream takes no more than this many extents of one class for what it still wants ... */
+#define SIFT_FSM_REUSE_PIECES	64		/* a stream takes no more than this many extents of one class for what it still wants ... */
 #define SIFT_FSM_SMALL_PIECES	4		/* ... and of a class below SIFT_FSM_SMALL_CLASS, so that a part is never a run of single blocks */
 #define SIFT_FSM_LAG_PRESSURE_DIV 10	/* a standby-safe quarantine holding more than 1/this of the index is released at the raw horizon */
 #define SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES 64

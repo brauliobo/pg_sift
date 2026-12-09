@@ -24,8 +24,8 @@ SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'wal_start') < 3072 AS recl
 reclaim_wal_bounded
 t
 (1 row)
-SELECT sift._test_f2_check('events_idx') LIKE 'parts=0 quarantined=16/16 %' AS remaining_queue_checked;
-remaining_queue_checked
+SELECT sift._test_f2_check('events_idx') LIKE 'parts=0 quarantined=0/0 %' AS batch_drained;
+batch_drained
 t
 (1 row)
 -- Recycling an empty slab must not drop below reserve and spin against a full class list page.

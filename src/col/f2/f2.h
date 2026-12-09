@@ -157,6 +157,10 @@ struct SiftF2Store;
 extern void sift_f2_tail_relocate(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut);
 extern void sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead);
 
+#ifdef SIFT_TESTING
+extern void sift_f2_tail_relocate_step(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut);
+#endif
+
 /* May a part hold a key of one of the ranges (by the exact bounds of its keys) */
 extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
 extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks);

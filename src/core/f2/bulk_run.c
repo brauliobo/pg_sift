@@ -148,13 +148,13 @@ sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next)
  * sweep is told to free them (they may not be written past the shared buffers as fresh blocks of a run), once neither lock is held. The catalog lookups of the extension lock run
  * before Block 0 (sift_extension_prepare).
  */
-void
-sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out)
+static bool
+alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out, bool empty_only)
 {
 	Buffer volatile buf0 = InvalidBuffer;
 	uint32 volatile holdoff = 0;
 	BlockNumber volatile eof = 0;
-	bool volatile note_orphans = false;
+	bool volatile note_orphans = false, allocated = false;
 	SiftXlog   *x;
 
 	if (want_blocks == 0 || RelationUsesLocalBuffers(rel))
@@ -162,7 +162,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 		*out = want_blocks > 0 ? sift_fsm_alloc(rel, want_blocks) : (SiftExtent) {0};
 		if (run_out != NULL)
 			*run_out = NULL;
-		return;
+		return true;
 	}
 	x = palloc0(sizeof(SiftXlog));
 	PG_TRY();
@@ -175,20 +175,24 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 		c = sift_fsm_ctx_open(rel);
 		buf0 = c.buf0;
 		holdoff = InterruptHoldoffCount;
-		sift_extension_lock(rel);
-		hw = sift_fsm_high_water(&c);
-		eof = sift_extend_zeroed_locked_to(rel, smgrnblocks(smgr, MAIN_FORKNUM), hw);
-		sift_fsm_high_water_check(rel, eof, want_blocks);
-		sift_test_check_disk_full(eof + want_blocks);
-		smgrzeroextend(smgr, MAIN_FORKNUM, eof, want_blocks, false);
+		if (!empty_only || sift_fsm_reusable_blocks(rel) == 0)
+		{
+			sift_extension_lock(rel);
+			hw = sift_fsm_high_water(&c);
+			eof = sift_extend_zeroed_locked_to(rel, smgrnblocks(smgr, MAIN_FORKNUM), hw);
+			sift_fsm_high_water_check(rel, eof, want_blocks);
+			sift_test_check_disk_full(eof + want_blocks);
+			smgrzeroextend(smgr, MAIN_FORKNUM, eof, want_blocks, false);
 #ifdef SIFT_TESTING
-		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bulk_extent") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the file grew and its high-water mark did not (bulk_extent)")));	/* check-errors: allow */
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bulk_extent") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the file grew and its high-water mark did not (bulk_extent)")));	/* check-errors: allow */
 #endif
-		*x = sift_xlog_start(rel);
-		sift_fsm_set_high_water(&c, x, eof + want_blocks);
-		sift_xlog_finish(x);
-		note_orphans = eof > hw;
+			*x = sift_xlog_start(rel);
+			sift_fsm_set_high_water(&c, x, eof + want_blocks);
+			sift_xlog_finish(x);
+			note_orphans = eof > hw;
+			allocated = true;
+		}
 	}
 	PG_FINALLY();
 	{
@@ -203,11 +207,27 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 	}
 	PG_END_TRY();
 	pfree(x);
+	if (!allocated)
+		return false;
 	if (note_orphans)
 		sift_fsm_note_orphans(&rel->rd_locator);
 	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
 	if (run_out != NULL)
 		*run_out = sift_bulk_run_eligible(rel) ? sift_bulk_run_start_fresh(rel, out, 1) : NULL;
+	return true;
+}
+
+void
+sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out)
+{
+	(void) alloc_bulk_extent(rel, want_blocks, out, run_out, false);
+}
+
+bool
+sift_fsm_try_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out)
+{
+	return alloc_bulk_extent(rel, want_blocks, out, NULL, true);
+
 }
 
 SiftBulkRun *

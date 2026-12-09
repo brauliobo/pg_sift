@@ -206,15 +206,14 @@ extern void sift_fsm_ensure_root_v2(Relation rel);
 extern SiftExtent sift_fsm_alloc(Relation rel, uint32 nblocks);
 struct SiftBulkRun;
 extern void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out);
+extern bool sift_fsm_try_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out);
 
 /* npages in extents that all lie below block max_blk, lowest first: power-of-two pieces, or with one_run one extent of all of them when one lies no higher than the first piece (what a part moved down needs); the number of extents, or 0 when the free space below max_blk does not hold them (the file never grows for it) */
 extern int	sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_run, SiftExtent *out, int max);
 
-/*
- * The extents of a stream of exactly nblocks blocks: while a free extent holds the largest power of two that is left they are those powers of two (at most popcount of them below
- * 1024, then 1024-block ones), the rest one extent cut from the end of the relation; returns how many of the max it wrote
- */
-extern int	sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max);
+/* Allocate the stream in extents of at most chunk blocks, advancing next after each allocation. */
+extern int sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max);
+extern void sift_fsm_alloc_stream_into(Relation rel, uint64 nblocks, uint32 chunk, SiftExtent *out, int max, volatile int *next);
 
 /*
  * One page of metadata, from the bitmaps of the slabs (a new slab is taken from the data zone when all are full): from the pool of pages that writers of the file took in advance (core/shm/lease.h) when

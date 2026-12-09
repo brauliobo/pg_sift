@@ -36,10 +36,47 @@ mock_fsm_reclaim(Relation rel)
 #undef sift_fsm_release
 #undef sift_fsm_reclaim
 
+bool		sift_standby_conflicts = true;
+static bool	streaming;
+static int	lock_attempts;
+
 bool
 sift_maint_standby_streams(void)
 {
+	return streaming;
+}
+
+bool
+sift_horizon_vacuum_reading(Relation rel)
+{
 	return false;
+}
+
+bool
+ConditionalLockRelation(Relation rel, LOCKMODE mode)
+{
+	return ++lock_attempts > 1;
+}
+
+int
+WaitLatch(Latch *latch, int events, long timeout, uint32 wait_event)
+{
+	streaming = true;
+	return WL_LATCH_SET;
+}
+
+void
+ResetLatch(Latch *latch)
+{
+}
+
+static void
+test_standby_connects_during_retry(void)
+{
+	RelationData rel = {0};
+
+	SIFT_CHECK(!try_lock_truncate(&rel, true));
+	SIFT_CHECK(lock_attempts == 1);
 }
 
 static void
@@ -143,5 +180,6 @@ main(void)
 	test_extvec_huge();
 	test_release_orphans_huge();
 	test_sweep_coalesce();
+	test_standby_connects_during_retry();
 	return sift_check_summary();
 }

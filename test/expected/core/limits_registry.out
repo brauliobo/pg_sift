@@ -23,7 +23,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  compact_fanout         | SIFT_COMPACT_FANOUT             |                   4 | t         | t
  compact_l0_fanout      | SIFT_COMPACT_L0_FANOUT          |                   6 | t         | t
  compact_l0_max         | SIFT_COMPACT_L0_MAX             |                  24 | t         | t
- compact_l1_max         | SIFT_COMPACT_L1_MAX             |                  16 | t         | t
+ compact_l1_max         | SIFT_COMPACT_L1_MAX             |                   3 | t         | t
  cscan_limit_hint       | LIMIT_HINT_MAX                  |             1048576 | t         | t
  cte_read_steps         | SIFT_CTE_READ_MAX_STEPS         |                4096 | t         | t
  cube_dims              | SIFT_PAGG_MAX_DIMS              |                  16 | t         | t

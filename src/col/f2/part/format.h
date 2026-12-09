@@ -142,6 +142,9 @@ typedef struct SiftPartIn
 } SiftPartIn;
 
 /* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */
+extern void sift_part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext,
+							volatile int *next_out, volatile int *taken, volatile bool *pre_extended);
+
 extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
 /* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1 bits */
 extern uint32 sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags);

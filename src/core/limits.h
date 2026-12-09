@@ -411,7 +411,7 @@
 	X(compact_l0_max, "SIFT_COMPACT_L0_MAX", "col/f2/compact/compact.h", SIFT_COMPACT_L0_MAX, "parts", \
 	  "L0 parts in a partition before compaction triggers", "background or inline compaction drains L0", "-", 1) \
 	X(compact_l1_max, "SIFT_COMPACT_L1_MAX", "col/f2/compact/compact.h", SIFT_COMPACT_L1_MAX, "parts", \
-	  "L1 parts in a partition before compaction triggers", "compaction merges L1 parts into L2", "-", 1) \
+	  "L1 parts in a partition before compaction triggers", "compaction consolidates L1 parts", "-", 1) \
 	X(granule_bytes_max, "SIFT_GRANULE_BYTES_MAX", "col/granule/int.h", SIFT_GRANULE_BYTES_MAX, "bytes", \
 	  "string payload bytes in one Format Major 2 granule before sealing it", "the writer starts another granule", "-", 1) \
 	X(dv_array_max, "SIFT_DV_ARRAY_MAX", "col/f2/del/delvec.h", SIFT_DV_ARRAY_MAX, "rows", \

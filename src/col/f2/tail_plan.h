@@ -147,6 +147,7 @@ typedef struct SiftTailPart
 	int			nstream;
 	BlockNumber meta_hi;
 	BlockNumber dv_hi;
+	uint32		dv_blocks;
 } SiftTailPart;
 
 static inline BlockNumber
@@ -159,49 +160,50 @@ sift_tail_stream_hi(const SiftTailPart *p)
 	return hi;
 }
 
-/*
- * The block the file is cut at when the pieces of the streams that lie at or above it are copied into free blocks below it, from the lowest that the free space (free_blocks) can take them to
- * and that the others allow: whatever is not moved piece by piece holds the file to its end, a deletion vector is never moved, and the header of a part none of whose stream is moved stays
- * where it is. A cut under `from` is not asked for (the free space under it was found too scattered). No cut when no holder reaches the end of the file and the metadata slabs that end it hold
- * pages the free pages of the slabs below cannot take (slab_pins): the commit of a move takes the lowest free page, so it brings the pages down only when they fit, and the file would be no
- * shorter. Whether the file ends enough shorter at the cut.
- */
+static inline uint64
+sift_tail_move_blocks(const SiftTailPart *part, BlockNumber cut)
+{
+	return sift_tail_blocks_from(part->stream, part->nstream, cut) + (part->dv_hi > cut ? part->dv_blocks : 0);
+}
+
 static inline bool
 sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool slab_pins, uint64 free_blocks, BlockNumber min_gap, BlockNumber from, BlockNumber *cut)
 {
-	BlockNumber floor = from,
-				c;
-	int			nall = 0,
-				k = 0;
+	BlockNumber lo = from, hi = hw;
 	bool		holds_end = false;
-	SiftExtent *all;
 
 	for (int i = 0; i < n; i++)
 	{
-		floor = Max(floor, part[i].nstream > 0 ? part[i].dv_hi : span[i].hi);
-		nall += part[i].nstream;
+		if (part[i].nstream == 0 && part[i].dv_blocks == 0)
+			lo = Max(lo, span[i].hi);
 		holds_end |= span[i].hi == hw;
 	}
 	if (slab_pins && !holds_end)
 		return false;
-	all = palloc(Max(nall, 1) * sizeof(SiftExtent));
-	for (int i = 0; i < n; i++)
-		for (int j = 0; j < part[i].nstream; j++)
-			all[k++] = part[i].stream[j];
-	c = sift_tail_cut_for(all, nall, free_blocks, floor);
-	pfree(all);
+	while (lo < hi)
+	{
+		BlockNumber mid = (BlockNumber) (((uint64) lo + hi) / 2);
+		uint64		moving = 0;
+
+		for (int i = 0; i < n && moving <= free_blocks; i++)
+			moving += sift_tail_move_blocks(&part[i], mid);
+		if (moving > free_blocks)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
 	for (bool raised = true; raised;)
 	{
 		raised = false;
 		for (int i = 0; i < n; i++)
-			if (part[i].nstream > 0 && sift_tail_stream_hi(&part[i]) <= c && part[i].meta_hi > c)
+			if (part[i].meta_hi > lo && sift_tail_move_blocks(&part[i], lo) == 0)
 			{
-				c = part[i].meta_hi;
+				lo = part[i].meta_hi;
 				raised = true;
 			}
 	}
-	*cut = c;
-	return c < hw && hw - c >= Max(min_gap, (uint64) hw * SIFT_TAIL_PIECES_PCT / 100);
+	*cut = lo;
+	return lo < hw && hw - lo >= Max(min_gap, (uint64) hw * SIFT_TAIL_PIECES_PCT / 100);
 }
 
 #endif							/* SIFT_F2_TAIL_PLAN_H */

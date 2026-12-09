@@ -41,6 +41,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_extend_file);
 PG_FUNCTION_INFO_V1(sift_test_f2_bulk_extent);
 PG_FUNCTION_INFO_V1(sift_test_f2_tail_shrink);
 PG_FUNCTION_INFO_V1(sift_test_f2_tail_relocate);
+PG_FUNCTION_INFO_V1(sift_test_f2_part_blocks);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_inline);
 PG_FUNCTION_INFO_V1(sift_test_f2_fsm);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_alloc);
@@ -395,10 +396,29 @@ sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 
 	int64		nblocks;
 
-	sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+	if (PG_NARGS() == 2 && PG_GETARG_BOOL(1))
+		sift_f2_tail_relocate_step(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+	else
+		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
 	nblocks = RelationGetNumberOfBlocks(rel);
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(nblocks);
+}
+
+Datum
+sift_test_f2_part_blocks(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	SiftPartitionEntry entry;
+	int			n;
+	SiftPartDesc *parts = f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
+
+	for (int i = 0; i < n; i++)
+		f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(parts[i].part_gen), Int64GetDatum(parts[i].header_blk), Int64GetDatum(parts[i].dv_blk)},
+					(bool[]) {false, false, parts[i].dv_blk == InvalidBlockNumber});
+	index_close(rel, NoLock);
+	return (Datum) 0;
 }
 
 /* (index): what block 0 keeps inline: its offset and length, the partitions of the summary and whether the index says so; the check of the manifest fails when the summary is not the directory */

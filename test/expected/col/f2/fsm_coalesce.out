@@ -1,91 +1,61 @@
--- The allocator coalesces its free lists when no extent of a class holds a request that the reusable blocks hold: adjacent single blocks released past the batch of a
--- reclaim (more than 32 extents) join into larger extents, and the request is served from them instead of growing the file.
+-- A reclaim batch promotes 80 adjacent single blocks and coalesces them before the allocator extends the file.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
+\pset format unaligned
 CREATE TABLE t (v int);
 CREATE INDEX t_idx ON t USING sift_store_test (v);
 SELECT sift._test_f2_init('t_idx');
- _test_f2_init 
----------------
- 
-(1 row)
+_test_f2_init
 
+(1 row)
 SELECT count(sift._test_f2_meta_alloc('t_idx')) AS meta_pages FROM generate_series(1, 40);
- meta_pages 
-------------
-         40
+meta_pages
+40
 (1 row)
-
 -- 80 adjacent single blocks, then a guard block above them, all released without a transaction to wait for: 80 extents in the queue
 CREATE TABLE blks AS SELECT (sift._test_f2_alloc('t_idx', 1)).start AS b FROM generate_series(1, 80);
 SELECT max(b) - min(b) + 1 AS span, count(*) AS blocks FROM blks;
- span | blocks 
-------+--------
-   80 |     80
+span|blocks
+80|80
 (1 row)
-
 SELECT (sift._test_f2_alloc('t_idx', 1)).start > (SELECT max(b) FROM blks) AS guard_above;
- guard_above 
--------------
- t
+guard_above
+t
 (1 row)
-
 SELECT count(sift._test_f2_release('t_idx', b, 1, 'none')) AS released FROM blks;
- released 
-----------
-       80
+released
+80
 (1 row)
-
 SELECT sift._test_f2_fsm('t_idx');
-                                    _test_f2_fsm                                     
--------------------------------------------------------------------------------------
- c0=0 c1=0 c2=0 c3=0 c4=0 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=80/80 meta_free=22/64
+_test_f2_fsm
+c0=0 c1=0 c2=0 c3=0 c4=0 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=80/80 meta_free=22/64
 (1 row)
-
--- 64 blocks: the reclaim batch promotes 32 single blocks, fewer than asked, so the file grows
-SELECT (sift._test_f2_alloc('t_idx', 64)).start > (SELECT max(b) FROM blks) AS grew_for_64;
- grew_for_64 
--------------
- t
+SELECT (sift._test_f2_alloc('t_idx', 64)).start = (SELECT min(b) FROM blks) AS reused_for_64;
+reused_for_64
+t
 (1 row)
-
 SELECT sift._test_f2_fsm('t_idx');
-                                     _test_f2_fsm                                     
---------------------------------------------------------------------------------------
- c0=32 c1=0 c2=0 c3=0 c4=0 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=48/48 meta_free=21/64
+_test_f2_fsm
+c0=0 c1=0 c2=0 c3=0 c4=1 c5=0 c6=0 c7=0 c8=0 c9=0 c10=0 queue=0/0 meta_free=22/64
 (1 row)
-
--- 16 blocks: 64 reusable single blocks hold the request but no extent does; the lists are coalesced and the request lands at the start of the run
-SELECT (sift._test_f2_alloc('t_idx', 16)).start = (SELECT min(b) FROM blks) AS reused_for_16;
- reused_for_16 
----------------
- t
+SELECT (sift._test_f2_alloc('t_idx', 16)).start = (SELECT min(b) + 64 FROM blks) AS reused_for_16;
+reused_for_16
+t
 (1 row)
-
 SELECT sift._test_f2_check('t_idx');
-             _test_f2_check              
------------------------------------------
- parts=0 quarantined=0/0 meta_free=21/64
+_test_f2_check
+parts=0 quarantined=0/0 meta_free=23/64
 (1 row)
-
--- The rest of the run is handed out in extents of 16 blocks, nothing of it is lost
-SELECT (a).start - (SELECT min(b) FROM blks) AS offset, (a).nblocks_out AS got FROM (SELECT sift._test_f2_alloc('t_idx', 16) AS a FROM generate_series(1, 4)) q ORDER BY 1;
- offset | got 
---------+-----
-     16 |  16
-     32 |  16
-     48 |  16
-     64 |  16
-(4 rows)
-
+SELECT (sift._test_f2_alloc('t_idx', 16)).start > (SELECT max(b) FROM blks) AS grows_after_exhaustion;
+grows_after_exhaustion
+t
+(1 row)
 SELECT sift._test_f2_check('t_idx');
-             _test_f2_check              
------------------------------------------
- parts=0 quarantined=0/0 meta_free=23/64
+_test_f2_check
+parts=0 quarantined=0/0 meta_free=23/64
 (1 row)
-
 DROP TABLE t, blks;
 DROP EXTENSION pg_sift_test, pg_sift;

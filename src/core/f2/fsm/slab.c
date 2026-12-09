@@ -195,12 +195,23 @@ reclaim_before_claim(FsmCtx *c)
 		sift_fsm_reclaim_batch(c);
 }
 
-/*
- * A new slab: a free extent of its class when there is one, else the end of the relation; never a split, which would need a page of a list. The extent leaves its list in the record that makes it the
- * slab, so no error or crash finds it in neither; the list page it empties goes back in that record where the record has room for its page of the chain, else in the next (sift_fsm_slab_mark)
- */
+static int
+slab_free_class(Page root, int want, bool split)
+{
+	const SiftFsmMetaPageData *m = FSMM(root);
+
+	if (split)
+		for (int k = want; k < SIFT_FSM_NCLASSES; k++)
+			if (m->class_free_extents[k] > 0)
+				return k;
+	for (int k = want; k >= 1; k--)
+		if (m->class_free_extents[k] > 0)
+			return k;
+	return -1;
+}
+
 static BlockNumber
-claim_slab_record(FsmCtx *c, SiftXlog *x)
+claim_slab_record(FsmCtx *c, SiftXlog *x, bool split)
 {
 	Buffer		rootbuf;
 	Page		root;
@@ -214,11 +225,18 @@ claim_slab_record(FsmCtx *c, SiftXlog *x)
 	rootbuf = sift_fsm_lock_root(c->rel);
 	root = BufferGetPage(rootbuf);
 	nblocks = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
-	cls = pg_ceil_log2_32(nblocks);
-	if (SLABS(root)->chain == 0 || FSMM(root)->class_head[cls] == InvalidBlockNumber)
+	cls = slab_free_class(root, pg_ceil_log2_32(nblocks), split);
+	if (SLABS(root)->chain == 0 || cls < 0)
 		(void) sift_xlog_register(x, c->buf0, 0);
 	root = sift_xlog_register(x, rootbuf, 0);
-	if (!sift_fsm_pop_class_in(c, x, root, cls, &e, &emptied))
+	if (cls >= 0)
+	{
+		bool		popped = sift_fsm_pop_class_in(c, x, root, cls, &e, &emptied);
+
+		SIFT_INVARIANT(popped, "the free slab extent exists under the allocator lock");
+		nblocks = Min(nblocks, e.nblocks);
+	}
+	else
 	{
 		e.start = sift_fsm_high_water(c);
 		sift_fsm_high_water_check(c->rel, e.start, nblocks);
@@ -227,6 +245,18 @@ claim_slab_record(FsmCtx *c, SiftXlog *x)
 	SIFT_POINT("sift-fsm-claim-slab");
 	d = sift_fsm_dir_read(c->rel, root, x);
 	sift_fsm_dir_add(&d, c, e.start, nblocks);
+	if (e.nblocks > nblocks)
+	{
+		const SiftExtent rest = {e.start + nblocks, e.nblocks - nblocks};
+
+		if (x->n == MAX_GENERIC_XLOG_PAGES)
+		{
+			sift_fsm_dir_free(&d);
+			sift_fsm_xlog_abort_own(c, x);
+			return claim_slab_record(c, x, false);
+		}
+		sift_fsm_release_mvcc_in(c->rel, x, root, &rest, 1, InvalidFullTransactionId);
+	}
 	if (emptied != InvalidBlockNumber && sift_fsm_dir_fits(&d, emptied))
 	{
 		sift_fsm_dir_put(&d, emptied);
@@ -238,6 +268,20 @@ claim_slab_record(FsmCtx *c, SiftXlog *x)
 	return emptied;
 }
 
+static bool
+prepare_slab_split(FsmCtx *c)
+{
+	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
+	Page		root = BufferGetPage(rootbuf);
+	const int	want = pg_ceil_log2_32(SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs));
+	bool		split = FSMM(root)->meta_free_count > 0 && slab_free_class(root, want, true) > want;
+
+	UnlockReleaseBuffer(rootbuf);
+	if (split && !sift_fsm_release_room(c->rel, 1))
+		sift_fsm_queue_new_tail(c);
+	return split;
+}
+
 /* The record lets its pages but block 0 go before an error goes on: the caller's cleanup may lock the root again */
 static pg_noinline BlockNumber
 claim_slab_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
@@ -246,7 +290,7 @@ claim_slab_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 
 	PG_TRY();
 	{
-		emptied = claim_slab_record(c, x);
+		emptied = claim_slab_record(c, x, prepare_slab_split(c));
 	}
 	PG_CATCH();
 	{

@@ -573,6 +573,7 @@ typedef struct SiftRows
 	const uint8 *key_lo;		/* the key range of the part when keys is NULL */
 	const uint8 *key_hi;
 	bool		preagg;			/* a part of level 1 and up gets SEC_PREAGG: the cubes of preagg_decl (SiftPreaggDecl), or chosen from the data */
+	bool		defer_preagg;
 	const struct SiftPreaggDecl *preagg_decl;
 	struct SiftDerivedListBuildView *derived;
 	struct SiftPreaggShare *preagg_share;	/* the plan and the budget of the cubes the part shares with the parts written before it (NULL: its own) */

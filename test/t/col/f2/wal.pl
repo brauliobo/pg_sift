@@ -260,6 +260,10 @@ subtest 'reclaiming extents logs the snapshot conflict a standby replays' => sub
 	$primary->poll_query_until('postgres', "SELECT xmin IS NULL FROM pg_replication_slots WHERE slot_name = 'f2_standby'");
 	my ($gen) = $primary->safe_psql('postgres', "SELECT min(part_gen) FROM sift._test_f2_parts('$idx', 1, NULL)");
 	$primary->safe_psql('postgres', "SELECT * FROM sift._test_f2_compact('$idx', 1, NULL, ARRAY[$gen])");
+	# Pressure bypasses the standby lag window even when compaction reused most of the earlier quarantine.
+	my $reserve = $primary->safe_psql('postgres', "SELECT greatest(128, pg_relation_size('$idx') / current_setting('block_size')::int / 8)::int");
+	my ($block, $blocks) = split /\|/, $primary->safe_psql('postgres', "SELECT * FROM sift._test_f2_alloc('$idx', $reserve)");
+	$primary->safe_psql('postgres', "SELECT sift._test_f2_release('$idx', $block, $blocks, 'now')");
 	$primary->safe_psql('postgres', 'SELECT pg_current_xact_id()');
 	my $from = $primary->lsn('insert');
 	$primary->safe_psql('postgres', "SELECT sift._test_f2_reclaim('$idx')");

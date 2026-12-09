@@ -14,7 +14,7 @@ SELECT count(sift._test_f2_release('events_idx', ref_id, 1, 'none')) = 48 AS rel
 SELECT pg_current_wal_insert_lsn() AS wal_start \gset
 SELECT (sift._test_f2_alloc('events_idx', 1)).start = (SELECT min(ref_id) FROM facts) AS lowest_block_reused;
 SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'wal_start') < 3072 AS reclaim_wal_bounded;
-SELECT sift._test_f2_check('events_idx') LIKE 'parts=0 quarantined=16/16 %' AS remaining_queue_checked;
+SELECT sift._test_f2_check('events_idx') LIKE 'parts=0 quarantined=0/0 %' AS batch_drained;
 
 -- Recycling an empty slab must not drop below reserve and spin against a full class list page.
 CREATE TABLE orders (value_num int);

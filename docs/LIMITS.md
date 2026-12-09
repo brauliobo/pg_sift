@@ -132,7 +132,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | L1+ parts merged in one Format Major 2 compaction pass | `4 parts` | remaining parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_FANOUT` |
 | L0 parts merged into L1 in one Format Major 2 compaction pass | `6 parts` | remaining L0 parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L0_FANOUT` |
 | L0 parts in a partition before compaction triggers | `24 parts` | background or inline compaction drains L0 | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L0_MAX` |
-| L1 parts in a partition before compaction triggers | `16 parts` | compaction merges L1 parts into L2 | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L1_MAX` |
+| L1 parts in a partition before compaction triggers | `3 parts` | compaction consolidates L1 parts | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L1_MAX` |
 | string payload bytes in one Format Major 2 granule before sealing it | `268,435,455 (~256 MiB) bytes` | the writer starts another granule | — | `col/granule/int.h` `SIFT_GRANULE_BYTES_MAX` |
 | deleted row ordinals in a granule kept as a sorted array | `512 rows` | a denser deletion vector is stored as a bitmap (the rows are the same) | — | `col/f2/del/delvec.h` `SIFT_DV_ARRAY_MAX` |
 | staged sorted runs opened together in one merge step during Format Major 2 build | `64 runs` | the merge reduces them in passes | — | `col/f2/build/stage.h` `SIFT_STAGE_FANIN_CAP` |

@@ -429,8 +429,7 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 	{
 		WideIdxHdr	ih;
 		pg_crc32c	icrc;
-		uint64		npages,
-					remaining;
+		uint64		npages;
 		bool		pre_extended;
 		uint32		fixed,
 					ninline;
@@ -628,34 +627,10 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 
 		/* Pass 2: allocate WAL-logged PG extents in caller context & stream blocks sequentially */
 		npages = SIFT_PAYLOAD_PAGES(phys_bytes);
-		remaining = npages;
 		MemoryContextSwitchTo(old);
 		*ext_out = palloc((npages + 1) * sizeof(SiftExtent));
 		*next_out = 0;
-		while (remaining > 0 && sift_part_preferred_of(rel))
-		{
-			uint64		want = remaining;
-
-			*next_out += sift_part_take_preferred(rel, &want, chunk, *ext_out + *next_out);
-			remaining = want;
-		}
-		*taken_out = *next_out;
-		pre_extended = remaining > 0 && *taken_out == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
-		while (remaining > 0)
-		{
-			uint64		want = Min(remaining, chunk);
-
-			if (pre_extended)
-			{
-				SiftExtent	e;
-
-				sift_fsm_alloc_bulk_extent(rel, (uint32) want, &e, NULL);
-				(*ext_out)[(*next_out)++] = e;
-			}
-			else
-				*next_out += sift_fsm_alloc_stream(rel, want, *ext_out + *next_out, (int) (npages + 1) - *next_out);
-			remaining -= want;
-		}
+		sift_part_alloc(rel, in, npages, chunk, *ext_out, next_out, taken_out, &pre_extended);
 		ninline = (SIFT_PAGE_PAYLOAD - fixed - *inline_bytes) / sizeof(SiftExtent);
 		ninline = Min(ninline, (uint32) (*next_out));
 		if (in->inline_extent_cap >= 0)
