@@ -371,6 +371,8 @@
 	  "offset ceiling of SEC_SKIP_INDEX in a part", "excess streams are dropped when building or joining skipping indexes", "-", 1) \
 	X(col_delta_max_pages, "SIFT_COL_DELTA_MAX_PAGES", "table/f2/col_delta/col_delta.h", 60000, "pages", \
 	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
+	X(col_delta_fold_budget, "SIFT_COL_DELTA_HIGH_FOLD_BUDGET", "table/f2/col_delta/col_delta.h", 16777216, "bytes", \
+	  "write budget for high-watermark column delta folds per maintenance pass", "remaining folds stay queued", "-", 1) \
 	X(scope_member_array_max, "-", "agg/scope/scan.c", MaxAllocSize - 24, "bytes", \
 	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1) \
 	X(probe_batch_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \

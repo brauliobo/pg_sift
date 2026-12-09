@@ -857,7 +857,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	{
 		bool		rewrite_deferred;
 
-		vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel));
+		vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel), true);
 		sift_f2_vacuum_progress_begin(rel);
 		if (elevel == INFO)
 			sift_f2_table_trace_begin(&trace, rel);
@@ -941,7 +941,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	PG_FINALLY();
 	{
 		if (vac_hold)
-			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_succeeded);
+			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_succeeded, false);
 		if (AmAutoVacuumWorkerProcess())
 			sift_f2_pace_reset();
 	}

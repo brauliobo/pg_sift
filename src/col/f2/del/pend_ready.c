@@ -4,7 +4,9 @@
 
 #include "col/f2/del/pend.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/vacuum/run.h"
 #include "core/f2/walk.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 
 uint16
@@ -93,4 +95,23 @@ sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int gr
 	SiftPartitionEntry e;
 
 	return sift_manifest_find_entry(rel, part_id, key_lo, &e) && chain_ready(rel, &e, SIFT_PEND_DEL_FOLD_PAGES, growing, may_flush_slab, blocked_slab);
+}
+
+void
+sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo)
+{
+	SiftPartitionEntry e;
+	SiftPartTailView tv;
+
+	if (!sift_maint_here_available())
+		return;
+	if (rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisvalid)
+		return;
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e))
+		return;
+	sift_part_tail_read(rel, &e, &tv);
+	if (tv.pd_head != InvalidBlockNumber &&
+		sift_pend_del_stamp(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED).pages < SIFT_PEND_DEL_FOLD_PAGES &&
+		chain_ready(rel, &e, 0, 0, true, NULL))
+		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id);
 }

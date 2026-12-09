@@ -42,6 +42,8 @@
 #define SIFT_COL_DELTA_MAX_PAYLOAD		3840	/* the bytes of the column headers and values of one record, before the padding */
 #define SIFT_COL_DELTA_MAX_REC_BYTES	4096	/* what a record of the format may hold: the bound of a reader */
 #define SIFT_COL_DELTA_FOLD_PAGES		4		/* a chain of this many pages asks the maintenance worker for a fold */
+#define SIFT_COL_DELTA_HIGH_FOLD_PAGES	(4 * SIFT_COL_DELTA_FOLD_PAGES)
+#define SIFT_COL_DELTA_HIGH_FOLD_BUDGET	(16 * 1024 * 1024)
 #define SIFT_COL_DELTA_STAGE_BYTES		(128 * 1024)
 #define SIFT_COL_DELTA_TBL_STAGE_BYTES	(80 * 1024)
 #define SIFT_COL_DELTA_MAX_PAGES		60000	/* what the 16 bits of the anchor's page count can name (480 MB): no update is admitted to a chain that would pass it; a fold is asked for long before */
@@ -945,7 +947,13 @@ extern bool sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64
 
 /* VACUUM: the oldest writer of the chain of the entry (invalid with none), the removal of a chain that holds nothing a snapshot could need (a chain that holds some is rewritten onto fewer pages), and the check of the manifest */
 extern FullTransactionId sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry);
-extern bool sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransactionId oldest_fx);
+typedef struct SiftColDeltaGc
+{
+	bool		gone;
+	uint64		bytes_written;
+} SiftColDeltaGc;
+
+extern SiftColDeltaGc sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransactionId oldest_fx);
 extern void sift_col_delta_check(Relation rel, const SiftPartitionEntry *entry);
 
 #endif							/* SIFT_TBL_F2_COL_DELTA_H */

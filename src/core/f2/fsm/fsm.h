@@ -313,7 +313,7 @@ extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
-/* True when quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
+/* True when MVCC quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
 extern bool sift_fsm_quarantine_backpressure(Relation rel);
 
 /*

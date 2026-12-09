@@ -916,7 +916,7 @@ sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const SiftExtent 
 }
 
 static pg_noinline void
-quarantine_backpressure_read_try(Relation rel, Buffer buf0, BlockNumber *hw, uint64 *qblocks, uint64 *reusable, uint32 holdoff)
+quarantine_backpressure_read_try(Relation rel, Buffer buf0, BlockNumber *hw, uint64 *mvcc_blocks, uint64 *not_live, uint32 holdoff)
 {
 	PG_TRY();
 	{
@@ -926,8 +926,8 @@ quarantine_backpressure_read_try(Relation rel, Buffer buf0, BlockNumber *hw, uin
 		*hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
 		rootbuf = sift_fsm_share_root(rel);
 		m = FSMM(BufferGetPage(rootbuf));
-		*qblocks = m->quarantine_blocks;
-		*reusable = sift_fsm_root_reusable(m);
+		*mvcc_blocks = m->quarantine_blocks;
+		*not_live = *mvcc_blocks + sift_fsm_root_reusable(m) + sift_fsm_struct_pending(BufferGetPage(rootbuf));
 		UnlockReleaseBuffer(rootbuf);
 	}
 	PG_CATCH();
@@ -944,20 +944,20 @@ sift_fsm_quarantine_backpressure(Relation rel)
 	uint32		holdoff;
 	Buffer		buf0;
 	BlockNumber hw = 0;
-	uint64		qblocks = 0;
-	uint64		reusable = 0;
+	uint64		mvcc_blocks = 0;
+	uint64		not_live = 0;
 	uint64		live;
 	FullTransactionId dummy = InvalidFullTransactionId;
 
 	(void) sift_fsm_reclaim(rel);
 	holdoff = InterruptHoldoffCount;
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	quarantine_backpressure_read_try(rel, buf0, &hw, &qblocks, &reusable, holdoff);
+	quarantine_backpressure_read_try(rel, buf0, &hw, &mvcc_blocks, &not_live, holdoff);
 	UnlockReleaseBuffer(buf0);
-	if (qblocks < SIFT_FSM_PIN_MIN_BLOCKS)
+	if (mvcc_blocks < SIFT_FSM_PIN_MIN_BLOCKS)
 		return false;
-	live = (uint64) hw > qblocks + reusable ? (uint64) hw - qblocks - reusable : 1;
-	if (qblocks * 100 < live * SIFT_FSM_PIN_BACKPRESSURE_PCT)
+	live = (uint64) hw > not_live ? (uint64) hw - not_live : 1;
+	if (mvcc_blocks * 100 < live * SIFT_FSM_PIN_BACKPRESSURE_PCT)
 		return false;
 	/* Only treat quarantine as pinned when an older horizon, standby, or reader pin actually holds back reclamation */
 	return FullTransactionIdPrecedes(sift_horizon(rel), ReadNextFullTransactionId()) ||

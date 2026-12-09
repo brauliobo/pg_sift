@@ -12,6 +12,8 @@
 #ifndef SIFT_HREF_STANDALONE
 #include "storage/lmgr.h"
 
+#include "col/f2/del/pend.h"
+
 #include "col/f2/l0/href_fetch.h"
 #include "core/shm/dsmreg.h"
 #include "core/f2/fsm/release_guard.h"
@@ -803,6 +805,7 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	sift_uncommitted_guard_disarm(guard);
 	pfree(x);
 	pfree(guard);
+	sift_pend_del_request_ready(rel, part_id, key_lo);
 	UnlockPage(rel, lock, ExclusiveLock);
 	if (edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);

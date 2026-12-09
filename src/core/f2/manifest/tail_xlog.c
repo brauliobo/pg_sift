@@ -82,6 +82,7 @@ sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec
 	START_CRIT_SECTION();
 	sift_part_tail_apply(page, rec);
 	MarkBufferDirty(buf);
+	sift_xlog_pages_written++;
 	if (RelationNeedsWAL(rel))
 	{
 		XLogBeginInsert();

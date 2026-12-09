@@ -39,12 +39,14 @@ static struct
 	bool		async;
 	int			max_workers;
 	int			naptime_ms;
-}			cfg = {true, 2, 2000};
+}			cfg = {true, 4, 2000};
 
 static SiftMaintShmem *table;
 static bool table_tried;
 static SiftMaintStepFn stepper;
 static bool launcher_registered;
+static const char maint_worker_type[] = "sift maintenance";
+static const char maint_launcher_type[] = "sift maintenance launcher";
 static Oid	worker_db;
 static SiftMaintTicket worker_ticket;
 
@@ -147,7 +149,7 @@ host_spawn(Oid db, SiftMaintTicket t)
 	snprintf(bw.bgw_library_name, BGW_MAXLEN, "pg_sift");
 	snprintf(bw.bgw_function_name, BGW_MAXLEN, "sift_maint_sched_worker_main");
 	snprintf(bw.bgw_name, BGW_MAXLEN, "sift maintenance of database %u", db);
-	snprintf(bw.bgw_type, BGW_MAXLEN, "sift maintenance");
+	strlcpy(bw.bgw_type, maint_worker_type, BGW_MAXLEN);
 	bw.bgw_main_arg = ObjectIdGetDatum(db);
 	memcpy(bw.bgw_extra, &t, sizeof(t));
 	return RegisterDynamicBackgroundWorker(&bw, NULL);
@@ -185,21 +187,21 @@ host_other_workers(void)
 	return sift_worker_legacy_active();
 }
 
-/* The bgworkers that are running, but the launcher of the queue: it is ours, and the cap on workers counts the ones that are not */
 static bool
-bgworker_but(const SiftBackendActivity *s, void *arg)
+other_bgworker(const SiftBackendActivity *backend, void *arg pg_attribute_unused())
 {
-	return s->type == B_BG_WORKER && s->pid != *(const int *) arg;
+	const char *type;
+
+	if (backend->type != B_BG_WORKER || (proc_exit_inprogress && backend->pid == MyProcPid))
+		return false;
+	type = GetBackgroundWorkerTypeByPid(backend->pid);
+	return type != NULL && strcmp(type, maint_worker_type) != 0 && strcmp(type, maint_launcher_type) != 0;
 }
 
 static int
-host_bgworkers_in_use(void)
+count_other_bgworkers(void)
 {
-	SiftMaintShmem *m = sift_maint_table();
-	uint32		launcher = m != NULL ? pg_atomic_read_u32(&m->launcher) : 0;
-	int			launcher_pid = launcher != 0 ? GetPGProcByNumber(launcher - 1)->pid : 0;
-
-	return sift_backends_visit(bgworker_but, &launcher_pid);
+	return sift_backends_visit(other_bgworker, NULL);
 }
 
 static int server_effective_max(SiftMaintShmem *m);
@@ -207,7 +209,7 @@ static int server_effective_max(SiftMaintShmem *m);
 const SiftMaintHost sift_maint_server_host = {
 	.now = host_now, .self_pid = host_self_pid, .pid_alive = host_pid_alive, .spawn = host_spawn, .wake = host_wake,
 	.defer_cold = host_defer_cold, .note_starved = host_note_starved, .should_yield = host_should_yield, .pace = host_pace,
-	.bgworkers_in_use = host_bgworkers_in_use, .other_workers = host_other_workers, .effective_max = server_effective_max,
+	.other_workers = host_other_workers, .effective_max = server_effective_max,
 };
 
 /* The bgworkers that are not ours are counted by a walk over every backend: once a second is soon enough for a soft cap (RegisterDynamicBackgroundWorker enforces the hard one) */
@@ -223,17 +225,48 @@ cached_other_bgworkers(SiftMaintShmem *m)
 	pg_read_barrier();
 	if (at != 0 && now >= at && now - at < SIFT_BGW_SAMPLE_TTL_US)
 		return (int) pg_atomic_read_u32(&m->bgw_other_cached);
-	other = Max(0, host_bgworkers_in_use() - (int) pg_atomic_read_u32(&m->active_workers));
+	other = count_other_bgworkers();
 	pg_atomic_write_u32(&m->bgw_other_cached, (uint32) other);
 	pg_write_barrier();
 	pg_atomic_write_u64(&m->bgw_sample_ts_us, (uint64) now);
 	return other;
 }
 
+static SiftMaintMode
+maint_mode(SiftMaintShmem *m)
+{
+	int configured = m != NULL ? (int) pg_atomic_read_u32(&m->max_workers) : cfg.max_workers;
+	int limit = sift_maint_effective_max(configured, max_worker_processes, 0);
+
+	return sift_maint_mode((cfg.async || sift_worker_in_queue()) && !RecoveryInProgress(), launcher_registered, m != NULL, limit);
+}
+
+static SiftMaintDiag
+worker_capacity(SiftMaintShmem *m)
+{
+	int			configured = m != NULL ? (int) pg_atomic_read_u32(&m->max_workers) : cfg.max_workers;
+	int			others = m != NULL ? cached_other_bgworkers(m) : 0;
+	int			legacy = m != NULL ? host_other_workers() : 0;
+	int			cap = sift_maint_effective_max(configured, max_worker_processes, others);
+
+	return (SiftMaintDiag) {
+		.mode = maint_mode(m),
+		.configured_max = configured,
+		.effective_max = m != NULL ? Max(0, Min(cap, configured - legacy)) : 0,
+		.other_bgworkers = others,
+		.legacy_workers = legacy,
+		.async_on = cfg.async,
+	};
+}
+
 static int
 server_effective_max(SiftMaintShmem *m)
 {
-	return Min(sift_maint_effective_max(cfg.max_workers, max_worker_processes, cached_other_bgworkers(m)), cfg.max_workers - host_other_workers());
+	int configured = (int) pg_atomic_read_u32(&m->max_workers);
+	int other = count_other_bgworkers();
+	int cap = sift_maint_effective_max(configured, max_worker_processes, other);
+
+	return Max(0, Min(cap, configured - host_other_workers()));
 }
 
 int
@@ -241,7 +274,7 @@ sift_maint_other_bgworkers(void)
 {
 	SiftMaintShmem *m = sift_maint_table();
 
-	return m != NULL ? cached_other_bgworkers(m) : Max(0, sift_backends_visit(bgworker_but, &(int) {0}) - sift_worker_legacy_active());
+	return m != NULL ? cached_other_bgworkers(m) : count_other_bgworkers();
 }
 
 int
@@ -252,10 +285,16 @@ sift_maint_active_workers(void)
 	return m != NULL ? (int) pg_atomic_read_u32(&m->active_workers) : 0;
 }
 
+SiftMaintDiag
+sift_maint_diag(void)
+{
+	return worker_capacity(sift_maint_table());
+}
+
 bool
 sift_maint_here_available(void)
 {
-	return sift_maint_mode(cfg.async, launcher_registered, sift_maint_table() != NULL, cfg.max_workers) != SIFT_MAINT_MODE_OFF;
+	return maint_mode(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC;
 }
 
 /* The entry of every trigger (a commit, a delete, a scan that finds maintenance due) */
@@ -263,9 +302,9 @@ SiftMaintEnq
 sift_maint_enqueue_here(const SiftMaintReq *req)
 {
 	SiftMaintShmem *m = sift_maint_table();
-	SiftMaintMode mode = sift_maint_mode(cfg.async, launcher_registered, m != NULL, cfg.max_workers);
+	SiftMaintMode mode = maint_mode(m);
 
-	if (mode == SIFT_MAINT_MODE_OFF)
+	if (mode < SIFT_MAINT_MODE_DYNAMIC)
 		return SIFT_ENQ_UNAVAILABLE;
 	return sift_maint_request(m, &sift_maint_server_host, mode, req);
 }
@@ -277,13 +316,25 @@ typedef struct HeldRel
 	Oid			db;
 	Oid			rel;
 	SubTransactionId subxid;
+	uint64		sweep_seq;
+	bool		settled;
 } HeldRel;
 
 static HeldRel rel_held[REL_HELD_MAX];
 static int	n_rel_held;
 
+void
+sift_maint_wake_here(void)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintMode mode = maint_mode(m);
+
+	if (mode >= SIFT_MAINT_MODE_DYNAMIC && !sift_maint_idle(m))
+		sift_maint_dispatch(m, &sift_maint_server_host, mode, InvalidOid);
+}
+
 static void
-rel_hold_release_all_quiet(void)
+rel_hold_release_all_quiet(bool committed)
 {
 	SiftMaintShmem *m = table;
 
@@ -301,10 +352,11 @@ rel_hold_release_all_quiet(void)
 		{
 			HeldRel		h = rel_held[--n_rel_held];
 
+			if (committed && h.settled)
+				sift_maint_rel_purge_vacuum(m, h.db, h.rel, h.sweep_seq);
 			sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
 		}
-		if (sift_maint_here_available())
-			(void) sift_maint_kick(m, &sift_maint_server_host);
+		sift_maint_wake_here();
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -317,7 +369,7 @@ rel_hold_release_all_quiet(void)
 static void
 rel_hold_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 {
-	rel_hold_release_all_quiet();
+	rel_hold_release_all_quiet(false);
 }
 
 static void
@@ -325,7 +377,7 @@ rel_hold_xact_cb(XactEvent event, void *arg pg_attribute_unused())
 {
 	if (n_rel_held == 0 || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE))
 		return;
-	rel_hold_release_all_quiet();
+	rel_hold_release_all_quiet(event == XACT_EVENT_COMMIT);
 }
 
 static void
@@ -362,8 +414,8 @@ rel_hold_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransaction
 				sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
 				released = true;
 			}
-		if (released && sift_maint_here_available())
-			(void) sift_maint_kick(m, &sift_maint_server_host);
+		if (released)
+			sift_maint_wake_here();
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -373,14 +425,26 @@ rel_hold_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransaction
 	RESUME_INTERRUPTS();
 }
 
+static int
+held_relation(Oid relid)
+{
+	for (int i = n_rel_held - 1; i >= 0; i--)
+		if (rel_held[i].db == MyDatabaseId && rel_held[i].rel == relid)
+			return i;
+	return -1;
+}
+
 bool
-sift_maint_rel_vacuum_begin(Oid relid)
+sift_maint_rel_vacuum_begin(Oid relid, bool capture_cutoff)
 {
 	static bool hooked;
 	SiftMaintShmem *m;
+	int held;
 
 	if (!OidIsValid(relid) || RecoveryInProgress() || IsParallelWorker())
 		return false;
+	if (held_relation(relid) >= 0)
+		return true;
 	if ((m = sift_maint_table()) == NULL)
 		return false;
 	if (!hooked)
@@ -399,7 +463,8 @@ sift_maint_rel_vacuum_begin(Oid relid)
 		if (!sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
 			return false;
 	}
-	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid, GetCurrentSubTransactionId()};
+	held = n_rel_held++;
+	rel_held[held] = (HeldRel) {.db = MyDatabaseId,.rel = relid,.subxid = GetCurrentSubTransactionId()};
 	PG_TRY();
 	{
 		while (sift_maint_rel_claimed(m, MyDatabaseId, relid))
@@ -413,15 +478,26 @@ sift_maint_rel_vacuum_begin(Oid relid)
 	}
 	PG_CATCH();
 	{
-		sift_maint_rel_vacuum_end(relid, false);
+		sift_maint_rel_vacuum_end(relid, false, false);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	if (capture_cutoff)
+		rel_held[held].sweep_seq = sift_maint_request_seq(m);
 	return true;
 }
 
 void
-sift_maint_rel_vacuum_end(Oid relid, bool succeeded)
+sift_maint_rel_vacuum_compacted(Oid relid, const struct SiftU64Set *parts)
+{
+	int held = held_relation(relid);
+
+	if (held >= 0)
+		sift_maint_part_purge_vacuum(table, MyDatabaseId, relid, parts, rel_held[held].sweep_seq);
+}
+
+void
+sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold)
 {
 	SiftMaintShmem *m = table;
 
@@ -431,14 +507,20 @@ sift_maint_rel_vacuum_end(Oid relid, bool succeeded)
 	{
 		if (rel_held[i].db == MyDatabaseId && rel_held[i].rel == relid)
 		{
+			uint64 sweep_seq = rel_held[i].sweep_seq;
+
+			if (keep_hold)
+			{
+				rel_held[i].settled = succeeded;
+				return;
+			}
 			rel_held[i] = rel_held[--n_rel_held];
 			if (m != NULL)
 			{
 				if (succeeded)
-					sift_maint_rel_purge_vacuum(m, MyDatabaseId, relid);
+					sift_maint_rel_purge_vacuum(m, MyDatabaseId, relid, sweep_seq);
 				sift_maint_rel_release(m, &sift_maint_server_host, MyDatabaseId, relid);
-				if (sift_maint_here_available())
-					(void) sift_maint_kick(m, &sift_maint_server_host);
+				sift_maint_wake_here();
 			}
 			break;
 		}
@@ -492,7 +574,8 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 		{
 			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
 			sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
-			(void) sift_maint_kick_but(table, &sift_maint_server_host, worker_terminated ? worker_db : InvalidOid);
+			sift_maint_dispatch(table, &sift_maint_server_host, launcher_registered ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
+								worker_terminated ? worker_db : InvalidOid);
 		}
 	}
 	SIFT_PG_CATCH_QUIET();
@@ -575,6 +658,11 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 {
 	SiftMaintStep r;
 
+	if (TransactionIdIsValid(claim->prepared_xid) && TransactionIdIsInProgress(claim->prepared_xid))
+	{
+		sift_maint_note_skip(table, claim, MyProcPid, SIFT_SKIP_PREPARED_XACT, 0);
+		return SIFT_MSTEP_BUSY;
+	}
 	sift_worker_queue_tier(claim->tier);
 	sift_pacer_queue_relation(claim->rel);
 	sift_f2_pace_begin();
@@ -693,7 +781,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 	if (!sift_maint_worker_started(m, worker_ticket, db, MyProcPid, MyProcNumber))
 		proc_exit(0);
 	Assert(stepper != NULL);
-	for (int idle = 0; !yielded;)
+	for (int idle = 0;;)
 	{
 		int			ran;
 
@@ -708,9 +796,17 @@ sift_maint_sched_worker_main(Datum main_arg)
 			idle = 0;
 			continue;
 		}
-		sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
-		if (idle >= SIFT_MAINT_IDLE_NAPS || yielded)
+		if (launcher_registered)
+			sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
+		if ((idle >= SIFT_MAINT_IDLE_NAPS || yielded) &&
+			(launcher_registered || sift_maint_worker_handoff(m, &sift_maint_server_host, &worker_ticket, db, MyProcPid, MyProcNumber, GetCurrentTimestamp(), yielded)))
+		{
+			if (!launcher_registered && !sift_maint_idle(m))
+				sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, yielded ? db : InvalidOid);
 			break;
+		}
+		if (!launcher_registered && !sift_maint_idle(m))
+			sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, db);
 		if (ran == 0 && nap(m->naptime_ms))
 		{
 			sift_f2_pace_reset();
@@ -734,7 +830,7 @@ sift_maint_launcher_register(void)
 	snprintf(bw.bgw_library_name, BGW_MAXLEN, "pg_sift");
 	snprintf(bw.bgw_function_name, BGW_MAXLEN, "sift_maint_sched_launcher_main");
 	snprintf(bw.bgw_name, BGW_MAXLEN, "sift maintenance launcher");
-	snprintf(bw.bgw_type, BGW_MAXLEN, "sift maintenance launcher");
+	strlcpy(bw.bgw_type, maint_launcher_type, BGW_MAXLEN);
 	RegisterBackgroundWorker(&bw);
 }
 

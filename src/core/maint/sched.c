@@ -1,6 +1,4 @@
-/*
- * core/maint/sched.c - see maint_sched.h
- */
+/* core/maint/sched.c - see sched.h */
 #include "core/maint/pool.h"
 #include "core/maint/sched_pick.h"
 
@@ -8,6 +6,7 @@
 #include "port/pg_bitutils.h"
 
 #include "core/hash.h"
+#include "core/u64set.h"
 
 #define MAINT_MAGIC		0x53464D51
 
@@ -31,7 +30,7 @@ key_hash(const SiftMaintReq *r)
 	uint64		x = (((uint64) r->db << 32) | r->rel) * UINT64CONST(0x9E3779B97F4A7C15) ^ ((uint64) r->kind + 1) * UINT64CONST(0xC2B2AE3D27D4EB4F);
 	uint32		h;
 
-	x ^= sift_fmix64(partition_key(r->kind, r->part_id));
+	x ^= sift_fmix64(partition_key(r->kind, r->part_id)) ^ sift_fmix64(r->prepared_xid);
 	h = (uint32) (x >> 32);
 
 	return h ? h : 1;
@@ -95,7 +94,7 @@ find(const SiftMaintShmem *m, uint32 h, const SiftMaintReq *r)
 		if (i < 0)
 			return -1;
 		if (m->khash[i] == h && m->slot[i].db == r->db && m->slot[i].rel == r->rel && m->slot[i].kind == r->kind &&
-			partition_key(r->kind, m->slot[i].part_id) == partition_key(r->kind, r->part_id))
+			m->prepared_xid[i] == r->prepared_xid && partition_key(r->kind, m->slot[i].part_id) == partition_key(r->kind, r->part_id))
 			return i;
 	}
 }
@@ -216,12 +215,20 @@ request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier)
 
 /* A request the full queue refused waits in refused[] once per key; rescan_needed ensures no relation is stranded */
 static void
-refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now)
+refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq)
 {
 	sift_maint_db_mark_rescan(m, r->db);
 	for (uint32 k = 0; k < m->nrefused; k++)
-		if (m->refused[k].db == r->db && m->refused[k].rel == r->rel && m->refused[k].kind == r->kind && partition_key(r->kind, m->refused[k].part_id) == partition_key(r->kind, r->part_id))
+	{
+		SiftMaintRefused *f = &m->refused[k];
+
+		if (f->db == r->db && f->rel == r->rel && f->kind == r->kind && f->prepared_xid == r->prepared_xid &&
+			partition_key(r->kind, f->part_id) == partition_key(r->kind, r->part_id))
+		{
+			f->req_seq = Max(f->req_seq, req_seq);
 			return;
+		}
+	}
 	if (m->nrefused == SIFT_MAINT_REFUSED)
 	{
 		uint32 v = 0;
@@ -231,10 +238,10 @@ refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 scor
 		if (score < m->refused[v].score) return;
 		memmove(&m->refused[v], &m->refused[v + 1], (SIFT_MAINT_REFUSED - 1 - v) * sizeof(SiftMaintRefused));
 	} else m->nrefused++;
-	m->refused[m->nrefused - 1] = (SiftMaintRefused) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = tier,.score = score,.part_id = r->part_id,.refused_at = now};
+	m->refused[m->nrefused - 1] = (SiftMaintRefused) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = tier,.score = score,.part_id = r->part_id,.refused_at = now,.req_seq = req_seq,.prepared_xid = r->prepared_xid};
 }
 
-static SiftMaintEnq enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now);
+static SiftMaintEnq enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq);
 
 /* The refused requests take the slots that are free again, the newest first */
 static void
@@ -243,9 +250,9 @@ requeue_refused(SiftMaintShmem *m)
 	while (m->nrefused > 0 && first_free(m) >= 0)
 	{
 		const SiftMaintRefused *f = &m->refused[--m->nrefused];
-		SiftMaintReq r = {.db = f->db,.rel = f->rel,.kind = f->kind,.tier = f->tier,.part_id = f->part_id};
+		SiftMaintReq r = {.db = f->db,.rel = f->rel,.kind = f->kind,.tier = f->tier,.part_id = f->part_id,.prepared_xid = f->prepared_xid};
 
-		(void) enqueue_locked(m, &r, (SiftPacerTier) f->tier, f->score, f->refused_at);
+		(void) enqueue_locked(m, &r, (SiftPacerTier) f->tier, f->score, f->refused_at, f->req_seq);
 	}
 }
 
@@ -256,7 +263,7 @@ collapse_parallel(SiftMaintShmem *m)
 	{
 		int			i = m->queued[at];
 		SiftMaintSlot *s = &m->slot[i];
-		SiftMaintReq r0 = {.db = s->db,.rel = s->rel,.kind = s->kind};
+		SiftMaintReq r0 = {.db = s->db,.rel = s->rel,.kind = s->kind,.prepared_xid = m->prepared_xid[i]};
 		uint32		h0;
 		int			j;
 
@@ -282,6 +289,7 @@ collapse_parallel(SiftMaintShmem *m)
 				d->tier = s->tier;
 				m->stats.upgraded++;
 			}
+			m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
 			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
 			d->not_before = Min(d->not_before, s->not_before);
 			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
@@ -303,7 +311,7 @@ collapse_parallel(SiftMaintShmem *m)
 }
 
 static SiftMaintEnq
-enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now)
+enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq)
 {
 	SiftMaintReq eff = *r;
 	uint32		h;
@@ -322,7 +330,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	i = find(m, h, &eff);
 	if (i < 0 && sift_maint_part_parallel(eff.kind, eff.part_id))
 	{
-		SiftMaintReq r0 = {.db = eff.db,.rel = eff.rel,.kind = eff.kind};
+		SiftMaintReq r0 = {.db = eff.db,.rel = eff.rel,.kind = eff.kind,.prepared_xid = eff.prepared_xid};
 
 		if ((i = find(m, key_hash(&r0), &r0)) >= 0)
 			eff.part_id = 0;
@@ -333,6 +341,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 					tier_up;
 
 		s = &m->slot[i];
+		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
 		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
 		res = tier_up ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
@@ -388,7 +397,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if ((i = sift_maint_evict_victim(m, score)) < 0)
 		{
 			m->stats.overflowed++;
-			refuse(m, &eff, tier, score, now);
+			refuse(m, &eff, tier, score, now, req_seq);
 			return SIFT_ENQ_FULL;
 		}
 		sift_maint_db_mark_rescan(m, m->slot[i].db);
@@ -399,6 +408,8 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	}
 	s = &m->slot[i];
 	slot_take(m, i, h);
+	m->slot_seq[i] = req_seq;
+	m->prepared_xid[i] = eff.prepared_xid;
 	s->db = eff.db;
 	s->rel = eff.rel;
 	s->kind = eff.kind;
@@ -412,8 +423,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 }
 
 /*
- * A request that a queued one already covers (its score is as high, its partition the same, and it is due by now where the request asks to run without its backoff) changes nothing:
- * it is found by a read of the table that no writer was changing, and counted on a line of its own
+ * Outside a VACUUM hold, an already covered request can join the queue without changing it. During a hold, stamp it under the lock so an older sweep cannot retire it.
  */
 static bool
 covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
@@ -425,10 +435,12 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 	if (seq & 1)
 		return false;
 	pg_read_barrier();
+	if (sift_maint_rel_held(m, r->db, r->rel))
+		return false;
 	i = find(m, key_hash(r), r);
 	if (i < 0 && sift_maint_part_parallel(r->kind, r->part_id))
 	{
-		SiftMaintReq r0 = {.db = r->db,.rel = r->rel,.kind = r->kind};
+		SiftMaintReq r0 = {.db = r->db,.rel = r->rel,.kind = r->kind,.prepared_xid = r->prepared_xid};
 
 		i = find(m, key_hash(&r0), &r0);
 	}
@@ -462,7 +474,7 @@ sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaint
 	if (covered(m, req, score, now))
 		return SIFT_ENQ_COALESCED;
 	sift_maint_begin(m);
-	res = enqueue_locked(m, req, tier, score, now);
+	res = enqueue_locked(m, req, tier, score, now, ++m->req_seq);
 	sift_maint_end(m);
 	return res;
 }
@@ -509,7 +521,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->claim_seq++;
 	m->stats.claimed++;
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
-		s->failures, s->enqueued_at, m->cursor[i]};
+		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i]};
 	sift_maint_end(m);
 	return true;
 }
@@ -739,10 +751,9 @@ sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, Sift
 	sift_maint_end(m);
 	if (!terminated && sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
 		sift_maint_db_purge(m, db);
-	(void) sift_maint_kick_but(m, host, terminated ? db : InvalidOid);
+	sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, terminated ? db : InvalidOid);
 }
 
-/* The queued requests of db (of its relation rel, when valid) and the refused ones are dropped; the slots go to the requests refused for other relations */
 static void
 purge_slot(SiftMaintShmem *m, int i)
 {
@@ -750,8 +761,36 @@ purge_slot(SiftMaintShmem *m, int i)
 	slot_free(m, i);
 }
 
+uint64
+sift_maint_request_seq(SiftMaintShmem *m)
+{
+	uint64 seq;
+
+	sift_shm_lock_shared(&m->lock);
+	seq = m->req_seq;
+	sift_shm_unlock(&m->lock);
+	return seq;
+}
+
+static bool
+vacuum_covers(SiftMaintKind kind, uint64 part, uint64 req_seq, TransactionId prepared_xid, uint64 settled_seq, const SiftU64Set *parts)
+{
+	bool found;
+
+	if (settled_seq == UINT64_MAX)
+		return true;
+	if (req_seq > settled_seq || prepared_xid != InvalidTransactionId || kind == SIFT_MK_QUARANTINE_MARK)
+		return false;
+	if (parts == NULL)
+		return true;
+	if (kind != SIFT_MK_COMPACT_PART)
+		return false;
+	(void) sift_u64set_probe(parts, part, &found);
+	return found;
+}
+
 static void
-purge(SiftMaintShmem *m, Oid db, Oid rel, bool keep_quarantine)
+purge(SiftMaintShmem *m, Oid db, Oid rel, uint64 settled_seq, const SiftU64Set *parts)
 {
 	uint32		kept = 0;
 
@@ -761,7 +800,8 @@ purge(SiftMaintShmem *m, Oid db, Oid rel, bool keep_quarantine)
 		for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)], next; i >= 0; i = next)
 		{
 			next = m->slot[i].rel_next;
-			if (m->slot[i].db == db && m->slot[i].rel == rel && (!keep_quarantine || m->slot[i].kind != SIFT_MK_QUARANTINE_MARK))
+			if (m->slot[i].db == db && m->slot[i].rel == rel &&
+				vacuum_covers(m->slot[i].kind, m->slot[i].part_id, m->slot_seq[i], m->prepared_xid[i], settled_seq, parts))
 				purge_slot(m, i);
 		}
 	}
@@ -780,8 +820,12 @@ purge(SiftMaintShmem *m, Oid db, Oid rel, bool keep_quarantine)
 			if (m->slot[m->queued[at]].db == db)
 				purge_slot(m, m->queued[at]);
 	for (uint32 k = 0; k < m->nrefused; k++)
-		if (m->refused[k].db != db || (OidIsValid(rel) && (m->refused[k].rel != rel || (keep_quarantine && m->refused[k].kind == SIFT_MK_QUARANTINE_MARK))))
-			m->refused[kept++] = m->refused[k];
+	{
+		SiftMaintRefused *f = &m->refused[k];
+
+		if (f->db != db || (OidIsValid(rel) && (f->rel != rel || !vacuum_covers(f->kind, f->part_id, f->req_seq, f->prepared_xid, settled_seq, parts))))
+			m->refused[kept++] = *f;
+	}
 	m->nrefused = kept;
 	if (!OidIsValid(rel))
 		sift_maint_db_clear_rescan(m, db);
@@ -789,13 +833,19 @@ purge(SiftMaintShmem *m, Oid db, Oid rel, bool keep_quarantine)
 	sift_maint_end(m);
 }
 
-void sift_maint_db_purge(SiftMaintShmem *m, Oid db) { purge(m, db, InvalidOid, false); }
-void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel, false); }
-void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel, true); }
+void sift_maint_db_purge(SiftMaintShmem *m, Oid db) { purge(m, db, InvalidOid, UINT64_MAX, NULL); }
+void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel, UINT64_MAX, NULL); }
+void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel, uint64 settled_seq) { purge(m, db, rel, settled_seq, NULL); }
 
-/* Starts the worker of db that t holds; t goes back when the server cannot start one */
-static bool
-spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t)
+void
+sift_maint_part_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel, const SiftU64Set *parts, uint64 settled_seq)
+{
+	if (settled_seq != 0)
+		purge(m, db, rel, settled_seq, parts);
+}
+
+bool
+sift_maint_spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t)
 {
 	bool		ok = host->spawn(db, t);
 
@@ -905,49 +955,20 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 			host->note_starved(tier, now);
 		return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
 	}
-	if (res != SIFT_KICK_SPAWNED || spawn_reserved(m, host, db, t))
+	if (res != SIFT_KICK_SPAWNED || sift_maint_spawn_reserved(m, host, db, t))
 		return res;
 	if (!busy || (tier == SIFT_TIER_P0 && lower_claimed))
 		host->note_starved(tier, now);
 	return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
 }
 
-/*
- * The queued request of the key is runnable and its database has no worker: without a launcher nothing else starts one (an earlier kick found no slot, or the worker left after a busy step).
- * A worker seen without the lock is enough to answer no: it drains the request, and the coalesced requests that find it take no lock
- */
-static bool
-stranded(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *r)
-{
-	bool		out;
-	int			i;
-
-	if (worker_for(m, r->db) >= 0)
-		return false;
-	sift_shm_lock(&m->lock);
-	i = find(m, key_hash(r), r);
-	out = i >= 0 && sift_maint_runnable(&m->slot[i], r->db, true, host->now()) && worker_for(m, r->db) < 0;
-	sift_shm_unlock(&m->lock);
-	return out;
-}
-
-/* Without a launcher nothing comes back for a request the pacer deferred: the worker of its database starts now and waits the deferral out (sift_maint_due_soon keeps it) */
 SiftMaintEnq
 sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req)
 {
 	SiftMaintEnq res = sift_maint_enqueue(m, host, req);
-	uint32		launcher;
-	SiftMaintTicket t;
 
-	if (mode == SIFT_MAINT_MODE_OFF || mode == SIFT_MAINT_MODE_LOCAL || res == SIFT_ENQ_FULL || res == SIFT_ENQ_UNAVAILABLE)
-		return res;
-	if (res == SIFT_ENQ_COALESCED && (mode != SIFT_MAINT_MODE_DYNAMIC || !stranded(m, host, req)))
-		return res;
-	launcher = mode == SIFT_MAINT_MODE_LAUNCHER ? pg_atomic_read_u32(&m->launcher) : 0;
-	if (launcher != 0)
-		host->wake((int) launcher - 1);
-	else if (sift_maint_kick(m, host) == SIFT_KICK_DEFERRED && mode == SIFT_MAINT_MODE_DYNAMIC && worker_for(m, req->db) < 0 &&
-			 (t = sift_maint_worker_reserve(m, host, req->db, SIFT_TIER_P2)).worker >= 0)
-		(void) spawn_reserved(m, host, req->db, t);
+	if (mode >= SIFT_MAINT_MODE_DYNAMIC && res != SIFT_ENQ_UNAVAILABLE &&
+		(mode == SIFT_MAINT_MODE_DYNAMIC || res != SIFT_ENQ_COALESCED))
+		sift_maint_dispatch(m, host, mode, InvalidOid);
 	return res;
 }

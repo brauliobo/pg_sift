@@ -17,8 +17,9 @@
 #include "col/f2/f2.h"
 #include "col/f2/scope/scope.h"
 #include "col/granule/int.h"
-#include "core/f2/progress.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/f2/progress.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
 #include "core/progress.h"
@@ -123,6 +124,15 @@ sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows,
 	SiftUxOp	op;
 	char		extra[SIFT_UX_LINE], line[SIFT_UX_LINE], chosen[SIFT_UX_QUANTITY];
 
+	if (sift_async_maintenance && index->rd_rel->relpersistence != RELPERSISTENCE_TEMP && message_level_is_interesting(NOTICE))
+	{
+		SiftMaintDiag diag = sift_maint_diag();
+		const char *reason = sift_maint_worker_blocker(&diag);
+
+		if (reason != NULL)
+			ereport(NOTICE, (errmsg("sift_col index \"%s\": background maintenance is unavailable", RelationGetRelationName(index)),
+							 errdetail("%s", reason)));
+	}
 	if (!client && !server)
 		return;
 	census = sift_f2_census(index, true);

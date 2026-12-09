@@ -13,6 +13,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/stats.h"
+#include "col/compress.h"
 #include "col/f2/cache.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
@@ -48,11 +49,7 @@ sift_f2_l0_crowded(Relation rel)
 	return crowded;
 }
 
-/*
- * What the transaction asks of the queue is asked when it has committed: a worker that starts at once finds the rows its statement deleted or wrote still in doubt, and its step does nothing but
- * come back later. What the transaction that aborts asked is not asked. A prepared transaction asks at PREPARE: nothing of it is left in the backend for COMMIT PREPARED to ask, and the step
- * that finds its rows still in doubt comes back for them.
- */
+/* PREPARE publishes its requests with the transaction ID so a worker can wait for the outcome across sessions. */
 static List *asked;
 static HTAB *asked_set;
 static MemoryContext asked_cx;
@@ -64,6 +61,12 @@ typedef struct AskedKey
 	uint64		part_id;
 } AskedKey;
 
+static AskedKey
+asked_key(const SiftMaintReq *req)
+{
+	return (AskedKey) {req->rel, req->kind, req->kind == SIFT_MK_PEND_DEL_FOLD ? 0 : req->part_id};
+}
+
 static void
 ask_queue(XactEvent event, void *arg pg_attribute_unused())
 {
@@ -72,7 +75,11 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 	if (event != XACT_EVENT_ABORT)
 		foreach_ptr(SiftMaintReq, req, asked)
 		{
-			SiftMaintEnq res = sift_maint_enqueue_here(req);
+			SiftMaintEnq res;
+
+			if (event == XACT_EVENT_PREPARE)
+				req->prepared_xid = GetTopTransactionIdIfAny();
+			res = sift_maint_enqueue_here(req);
 
 			if (res == SIFT_ENQ_QUEUED || res == SIFT_ENQ_UPGRADED || res == SIFT_ENQ_EVICTED)
 				sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
@@ -95,8 +102,10 @@ sift_f2_vac_clear_asked_rel(Oid relid)
 
 		if (req->rel == relid && req->kind != SIFT_MK_SCOPE_REFRESH)
 		{
+			AskedKey	key = asked_key(req);
+
 			if (asked_set != NULL)
-				(void) hash_search(asked_set, &(AskedKey) {req->rel, req->kind, req->part_id}, HASH_REMOVE, NULL);
+				(void) hash_search(asked_set, &key, HASH_REMOVE, NULL);
 			asked = foreach_delete_current(asked, lc);
 		}
 	}
@@ -107,6 +116,7 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 {
 	static bool registered;
 	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff};
+	AskedKey	key = asked_key(&req);
 	MemoryContext old;
 	SiftMaintReq *queued;
 	bool		found;
@@ -124,13 +134,15 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 	if (asked_set == NULL)
 		asked_set = hash_create("sift maintenance requests asked", 16, &(HASHCTL) {.keysize = sizeof(AskedKey),.entrysize = sizeof(AskedKey),.hcxt = asked_cx},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	(void) hash_search(asked_set, &(AskedKey) {req.rel, kind, part_id}, HASH_ENTER, &found);
+	(void) hash_search(asked_set, &key, HASH_ENTER, &found);
 	if (found)
 	{
 		foreach_ptr(SiftMaintReq, prev, asked)
-			if (prev->rel == req.rel && prev->kind == kind && prev->part_id == part_id)
+			if (prev->rel == req.rel && prev->kind == kind && asked_key(prev).part_id == key.part_id)
 			{
 				sift_maint_req_merge(prev, &req);
+				if (prev->part_id != req.part_id)
+					prev->part_id = 0;
 				break;
 			}
 		return true;
@@ -173,6 +185,13 @@ compaction_due(Relation rel, const SiftPartitionEntry *e)
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES;
 }
 
+bool
+sift_f2_vac_has_high_cd(Relation rel, const SiftPartitionEntry *e)
+{
+	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 &&
+		sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES;
+}
+
 int
 sift_f2_vac_compact_tier(const SiftPartitionEntry *e)
 {
@@ -181,11 +200,21 @@ sift_f2_vac_compact_tier(const SiftPartitionEntry *e)
 	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
 }
 
+int
+sift_f2_vac_compact_tier_rel(Relation rel, const SiftPartitionEntry *e)
+{
+	int			tier = sift_f2_vac_compact_tier(e);
+
+	if (tier > SIFT_TIER_P1 && sift_f2_vac_has_high_cd(rel, e))
+		return SIFT_TIER_P1;
+	return tier;
+}
+
 /* The compaction of the partition at the tier of its level-0 parts: a breach (P0) wakes a slot that backed off */
 bool
 sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e)
 {
-	const int	tier = sift_f2_vac_compact_tier(e);
+	const int	tier = sift_f2_vac_compact_tier_rel(rel, e);
 	const bool	p0 = tier == SIFT_TIER_P0;
 
 	return maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, p0 ? (uint32) e->l0_count : 0, e->part_id, p0);
@@ -304,8 +333,20 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 
 			if (!claimed(claim, e) || e->nparts == 0)
 				continue;
-			if (claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(e) >= SIFT_TIER_P2 &&
-				sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)) && !sift_f2_l0_crowded(rel))
+			if (sift_f2_vac_has_high_cd(rel, e))
+			{
+				uint64		cd_written = 0;
+
+				step = sift_f2_vac_fold_high_cd(rel, spec, e, horizon, cut, cx, &cd_written, keep_dead, &here);
+				if (cd_written > 0 || here)
+				{
+					step = SIFT_MSTEP_MORE;
+					here = true;
+				}
+			}
+			else if ((backpressure && claim->tier >= SIFT_TIER_P2) ||
+				(claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(e) >= SIFT_TIER_P2 &&
+				sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)) && !sift_f2_l0_crowded(rel)))
 				step = SIFT_MSTEP_DEFERRED;
 			else
 				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here);
@@ -343,8 +384,6 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	SiftPartitionEntry target = {0};
 	SiftMaintCursor cursor = claim->cursor;
 
-	if (backpressure && claim->tier >= SIFT_TIER_P2)
-		return SIFT_MSTEP_DEFERRED;
 	(void) sift_fsm_reclaim(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
@@ -430,7 +469,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
 	SiftCompactCut cut = sift_f2_store_cut(store);
 	int64		hot_cut = cut.at;
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext cx = sift_mem_allocset_create(caller, "sift compaction");
 	SiftManifestRead mr;
 	SiftTailShrinkResult shrink;
 	uint64		written = 0;
@@ -467,6 +507,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 						sift_f2_pace_pay();
 					}
 				pfree(mr.entries);
+				(void) sift_fsm_reclaim(rel);
 				note_pend_del_parts(rel, claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
@@ -519,9 +560,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	PG_FINALLY();
 	{
 		sift_maint_ring = prev_ring;
+		MemoryContextSwitchTo(caller);
+		sift_colz_cctx_release();
+		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
-	MemoryContextDelete(cx);
 	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 	if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (!index || rel->rd_index->indisvalid))
 		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);

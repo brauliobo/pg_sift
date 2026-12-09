@@ -2,6 +2,7 @@
 #define SIFT_MAINT_SCHED_PICK_H
 
 #include "core/hash.h"
+#include "core/maint/pool.h"
 #include "core/maint/sched.h"
 
 #include "datatype/timestamp.h"
@@ -25,6 +26,7 @@ typedef struct SiftMaintDeferDbs
 	uint32		overflow_probes;
 	uint64		overflow_bloom[8];
 	Oid			skip;			/* a database that gets no new worker, whatever its tier */
+	TimestampTz ready_by;
 } SiftMaintDeferDbs;
 
 static inline bool
@@ -70,6 +72,7 @@ sift_maint_defer_add(SiftMaintDeferDbs *d, Oid db)
 		d->cold_exhausted = true;
 }
 
+extern bool sift_maint_spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t);
 extern bool sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now);
 extern int sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode, const SiftMaintDeferDbs *defer);
 extern bool sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now);
@@ -136,8 +139,9 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 {
 	for (;;)
 	{
-		uint32		maxw = pg_atomic_read_u32(&m->max_workers);
-		bool		cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < maxw - 1);
+		int			maxw = (int) pg_atomic_read_u32(&m->max_workers);
+		int			reserve = sift_maint_fast_reserve(maxw);
+		bool		cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < (uint32) (maxw - reserve));
 		bool		fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 		int			i = sift_maint_pick(m, db, cold, now, fair ? PICK_FAIR : mode, defer);
 
@@ -155,8 +159,9 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 			shared ? sift_shm_lock_shared(&m->lock) : sift_shm_lock(&m->lock);
 			if (!deferred)
 			{
-				maxw = pg_atomic_read_u32(&m->max_workers);
-				cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < maxw - 1);
+				maxw = (int) pg_atomic_read_u32(&m->max_workers);
+				reserve = sift_maint_fast_reserve(maxw);
+				cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < (uint32) (maxw - reserve));
 				fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
 				if (fair_out != NULL)
 					*fair_out = fair;

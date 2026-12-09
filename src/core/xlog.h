@@ -40,6 +40,10 @@ sift_page_write_violation(const char *before, const char *after)
 	return NULL;
 }
 
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+extern uint64 sift_xlog_pages_written;
+#endif
+
 /* A record of up to MAX_GENERIC_XLOG_PAGES pages: GenericXLogState with the buffers it holds, so that the change can be checked against them */
 typedef struct SiftXlog
 {
@@ -93,6 +97,9 @@ sift_xlog_finish(SiftXlog *x)
 		}
 	}
 	GenericXLogFinish(x->state);
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	sift_xlog_pages_written += x->n;
+#endif
 	x->state = NULL;
 }
 

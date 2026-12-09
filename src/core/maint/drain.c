@@ -151,24 +151,14 @@ release_hold(void)
 	return OidIsValid(db);
 }
 
-/* The workers of the databases that waited for the hold start now, unless maintenance is off */
-static void
-kick_if_available(void)
-{
-	SiftMaintShmem *m = sift_maint_table();
-
-	if (m != NULL && sift_maint_here_available())
-		(void) sift_maint_kick(m, &sift_maint_server_host);
-}
-
 /* The kick of an error unwinding or of the exit: its own error is dropped, and the launcher starts the waiting workers at its next nap */
-static void
-kick_quiet(void)
+void
+sift_maint_wake_quiet(void)
 {
 	HOLD_INTERRUPTS();
 	SIFT_PG_TRY_QUIET();
 	{
-		kick_if_available();
+		sift_maint_wake_here();
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -186,7 +176,7 @@ release_all(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 	while (nheld > 0)
 		released |= release_hold();
 	if (released)
-		kick_quiet();
+		sift_maint_wake_quiet();
 }
 
 static void
@@ -214,6 +204,9 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 	if (m == NULL)
 	{
 		(prev_utility ? prev_utility : standard_ProcessUtility) (pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+		if (IsA(pstmt->utilityStmt, TransactionStmt) &&
+			castNode(TransactionStmt, pstmt->utilityStmt)->kind == TRANS_STMT_COMMIT_PREPARED)
+			sift_maint_wake_here();
 		return;
 	}
 	hold(m, db);
@@ -242,12 +235,12 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 		MemoryContextSwitchTo(cx);
 		err = CopyErrorData();
 		FlushErrorState();
-		kick_quiet();
+		sift_maint_wake_quiet();
 		ReThrowError(err);
 	}
 	PG_END_TRY();
 	if (release_hold())
-		kick_if_available();
+		sift_maint_wake_here();
 }
 
 void

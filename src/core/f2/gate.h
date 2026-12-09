@@ -27,6 +27,9 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_DEL_FINISH	26	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */
 #define SIFT_F2_GATE_PROJ_SCAN_REST	29	/* a projection sort scan opened its projection streams and has not started its remainder scan */
 
+#define SIFT_F2_GATE_VACUUM_COMPACTED	27
+#define SIFT_F2_GATE_VACUUM_BULK_SETTLED	28
+
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)
 #else
 #define SIFT_F2_GATE(phase)		((void) 0)

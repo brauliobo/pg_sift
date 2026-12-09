@@ -231,7 +231,7 @@ vacuumcleanup_index(void *arg)
 	SiftErrCtx	ctx;
 	bool		limited;
 	const Oid	relid = RelationGetRelid(index);
-	const bool	vac_hold = !AmAutoVacuumWorkerProcess() && sift_maint_rel_vacuum_begin(relid);
+	const bool	vac_hold = !AmAutoVacuumWorkerProcess() && sift_maint_rel_vacuum_begin(relid, true);
 	volatile bool keep_hold = false,
 				vac_succeeded = false;
 	SiftMemTracker mt_index_vacuum;
@@ -290,8 +290,8 @@ vacuumcleanup_index(void *arg)
 	}
 	PG_FINALLY();
 	{
-		if (vac_hold && !keep_hold)
-			sift_maint_rel_vacuum_end(relid, vac_succeeded);
+		if (vac_hold)
+			sift_maint_rel_vacuum_end(relid, vac_succeeded, keep_hold);
 	}
 	PG_END_TRY();
 }

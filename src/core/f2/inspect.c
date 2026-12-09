@@ -375,7 +375,7 @@ partition_dirty_rows(Relation rel, const SiftPartitionEntry *e, const SiftPartTa
 	if (tv->pd_head != InvalidBlockNumber)
 	{
 		int			n;
-		SiftPendDelRec *recs = sift_pend_del_read(rel, e->part_id, tv->pd_head, &n, NULL, NULL);
+		SiftPendDelRec *recs = sift_pend_del_read_live(rel, e->part_id, tv->pd_head, &n);
 
 		for (int i = 0; i < n; i++)
 			dirty += (recs[i].tid & SIFT_PD_TID_SUCC) == 0;

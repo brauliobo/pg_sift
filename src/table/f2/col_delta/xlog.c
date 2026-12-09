@@ -100,6 +100,7 @@ sift_col_delta_xlog_append(Relation rel, Buffer buf, Buffer dbuf, const SiftColD
 	MarkBufferDirty(buf);
 	if (dbuf != InvalidBuffer)
 		MarkBufferDirty(dbuf);
+	sift_xlog_pages_written += dbuf == InvalidBuffer ? 1 : 2;
 	if (RelationNeedsWAL(rel))
 	{
 		XLogRecPtr	lsn = log_append(buf, dbuf, b);

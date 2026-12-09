@@ -74,6 +74,7 @@
 #include "col/shred/shred.h"
 #include "core/sql/sql.h"
 #include "core/build_id.h"
+#include "core/xlog.h"
 #include "agg/settings.h"
 #include "agg/test_gucs.h"
 
@@ -131,6 +132,7 @@ int			sift_maintenance_naptime = 2000;
 int			sift_maintenance_cost_delay = 0;
 int			sift_maintenance_wal_rate = 0;
 int			sift_vacuum_rewrite_limit = 0;
+uint64		sift_xlog_pages_written;
 int			sift_format_version = SIFT_F2_FMT_2_1;
 
 static const struct config_enum_entry format_version_options[] = {

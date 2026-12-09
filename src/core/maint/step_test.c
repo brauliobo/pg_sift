@@ -8,6 +8,10 @@
 
 #include "fmgr.h"
 #include "miscadmin.h"
+#include "postmaster/bgworker.h"
+#include "storage/latch.h"
+#include "tcop/tcopprot.h"
+#include "utils/wait_event.h"
 #include "utils/builtins.h"
 
 #include "core/maint/sched.h"
@@ -22,6 +26,45 @@ PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers);
 PG_FUNCTION_INFO_V1(sift_test_maint_rescan);
+
+PG_FUNCTION_INFO_V1(sift_test_maint_pg_worker);
+extern PGDLLEXPORT void sift_test_maint_pg_worker_main(Datum main_arg);
+
+void
+sift_test_maint_pg_worker_main(Datum main_arg)
+{
+	pqsignal(SIGTERM, die);
+	BackgroundWorkerUnblockSignals();
+	if (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION)
+		BackgroundWorkerInitializeConnectionByOid(DatumGetObjectId(main_arg), InvalidOid, 0);
+	for (;;)
+	{
+		ResetLatch(MyLatch);
+		CHECK_FOR_INTERRUPTS();
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH, -1, PG_WAIT_EXTENSION);
+	}
+}
+
+Datum
+sift_test_maint_pg_worker(PG_FUNCTION_ARGS)
+{
+	BackgroundWorker bw = {0};
+	BackgroundWorkerHandle *handle;
+	pid_t		pid;
+
+	bw.bgw_flags = BGWORKER_SHMEM_ACCESS | (PG_GETARG_BOOL(0) ? BGWORKER_BACKEND_DATABASE_CONNECTION : 0);
+	bw.bgw_start_time = BgWorkerStart_RecoveryFinished;
+	bw.bgw_restart_time = BGW_NEVER_RESTART;
+	bw.bgw_main_arg = ObjectIdGetDatum(MyDatabaseId);
+	bw.bgw_notify_pid = MyProcPid;
+	strlcpy(bw.bgw_library_name, "pg_sift", BGW_MAXLEN);
+	strlcpy(bw.bgw_function_name, "sift_test_maint_pg_worker_main", BGW_MAXLEN);
+	strlcpy(bw.bgw_name, "sift test slot holder", BGW_MAXLEN);
+	strlcpy(bw.bgw_type, bw.bgw_name, BGW_MAXLEN);
+	if (!RegisterDynamicBackgroundWorker(&bw, &handle) || WaitForBackgroundWorkerStartup(handle, &pid) != BGWH_STARTED)
+		elog(ERROR, "the test could not start a PostgreSQL background worker");
+	PG_RETURN_INT32(pid);
+}
 
 static const char *const enq_names[] = {
 	[SIFT_ENQ_QUEUED] = "queued",

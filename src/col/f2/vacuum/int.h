@@ -20,11 +20,15 @@ extern SiftMaintStep sift_f2_vac_compact_partition(Relation rel, const SiftPartS
 												  FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx,
 												  uint64 budget, uint64 *written, const SiftMaintClaim *paced,
 												  bool all, bool l0_only, bool keep_dead, bool *progress);
+extern SiftMaintStep sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon,
+											SiftCompactCut cut, MemoryContext cx, uint64 *written, bool keep_dead, bool *progress);
 extern SiftTailShrinkResult sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut);
 
 /* maint.c: transaction-end request coalescing and compaction tiering */
 extern void sift_f2_vac_clear_asked_rel(Oid relid);
+extern bool sift_f2_vac_has_high_cd(Relation rel, const SiftPartitionEntry *e);
 extern int	sift_f2_vac_compact_tier(const SiftPartitionEntry *e);
+extern int	sift_f2_vac_compact_tier_rel(Relation rel, const SiftPartitionEntry *e);
 extern bool sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e);
 
 #endif							/* SIFT_COL_F2_VACUUM_INT_H */

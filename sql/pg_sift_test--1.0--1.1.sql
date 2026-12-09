@@ -226,6 +226,7 @@ CREATE FUNCTION sift._test_maint_queue_diag(OUT locked_coalesced int8, OUT fast_
 
 -- The workers sift.max_maint_workers allows are those of the queue and those of the other kinds (src/core/worker.c): _test_worker_slots(n) and _test_maint_workers_hold(n) hold n of each as running ones
 -- of this backend (0 gives them back) and say how many they got, _test_maint_workers says how many of each run.
+CREATE FUNCTION sift._test_maint_pg_worker(connected bool DEFAULT true) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_maint_pg_worker' LANGUAGE C;
 CREATE FUNCTION sift._test_worker_slots(n int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_worker_slots' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_workers_hold(n int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_maint_workers_hold' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_workers(OUT other int4, OUT queue int4) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_workers' LANGUAGE C STRICT;

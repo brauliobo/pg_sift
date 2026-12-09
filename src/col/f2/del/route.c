@@ -113,6 +113,8 @@ sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPend
 			if (forced && !may_flush_slab)
 				blocked_slab = blocked_forced_slab(rel, part_id, key_lo);
 		}
+		if (maint && pages > 0 && pages < SIFT_PEND_DEL_FOLD_PAGES)
+			sift_pend_del_request_ready(rel, part_id, key_lo);
 	}
 	note_dead(rel, part_id, key_lo);
 	return blocked_slab;

@@ -146,6 +146,7 @@ typedef enum SiftMaintSkip
 	SIFT_SKIP_ERROR,
 	SIFT_SKIP_DB_CONNECT_BACKOFF,
 	SIFT_SKIP_QUARANTINED,
+	SIFT_SKIP_PREPARED_XACT,
 	SIFT_SKIP_N
 } SiftMaintSkip;
 
@@ -175,6 +176,7 @@ typedef struct SiftMaintReq
 	uint32		urgency;		/* points above the floor of the tier, the heat of the relation scales them in P1 */
 	uint64		part_id;		/* 0: the whole relation */
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
+	TransactionId prepared_xid;
 } SiftMaintReq;
 
 typedef struct SiftMaintCursor
@@ -196,6 +198,7 @@ typedef struct SiftMaintClaim
 	uint32		score;
 	uint32		failures;
 	TimestampTz enqueued_at;
+	TransactionId prepared_xid;
 	SiftMaintCursor cursor;
 } SiftMaintClaim;
 
@@ -287,6 +290,8 @@ typedef struct SiftMaintRefused
 	uint32		score;
 	uint64		part_id;
 	TimestampTz refused_at;		/* its age once it is queued */
+	uint64		req_seq;
+	TransactionId prepared_xid;
 } SiftMaintRefused;
 
 typedef struct SiftMaintStats
@@ -328,7 +333,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 			pg_atomic_uint32 seq;			/* odd while a writer changes the table: the snapshot retries */
 			pg_atomic_uint32 active_workers;
 			pg_atomic_uint32 max_workers;	/* sift.max_maint_workers as the host configured it, 0..SIFT_MAINT_MAX_WORKERS */
-			pg_atomic_uint32 launcher;		/* procno + 1 of the launcher, 0 when there is none */
+			pg_atomic_uint32 launcher;		/* procno + 1 of the launcher, 0 when idle */
 			uint32		naptime_ms;
 			uint32		nqueued;
 			uint32		nclaimed;
@@ -336,6 +341,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 			uint32		next_gen;
 			uint32		magic;
 			uint32		tranche;
+			uint64		req_seq;
 		};
 		char		pad0[PG_CACHE_LINE_SIZE];
 	};
@@ -362,6 +368,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	pg_atomic_uint32 heat[SIFT_MAINT_HEAT];	/* reads of a relation, sampled 1 in 128 */
 	uint32		khash[SIFT_MAINT_SLOTS];	/* 0 for a free slot: the dedup scan reads 2 kB, not 64 kB */
 	SiftMaintSlot slot[SIFT_MAINT_SLOTS];
+	uint64		slot_seq[SIFT_MAINT_SLOTS];
+	TransactionId prepared_xid[SIFT_MAINT_SLOTS];
 	SiftMaintCursor cursor[SIFT_MAINT_SLOTS];
 	pg_atomic_uint64 bgw_sample_ts_us;	/* when the host last counted the bgworkers that are not ours, 0 until then (the host reads it, a count is good for a second) */
 	pg_atomic_uint32 bgw_other_cached;
@@ -498,14 +506,15 @@ sift_maint_workers_cap(int configured, int max_worker_processes)
 	return Min(Min(configured, (int) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)), Max(1, max_worker_processes / 2));
 }
 
-/* The cap on workers of sift: Min(sift_maint_workers_cap, max_worker_processes - Max(2, max_worker_processes / 4) - the bgworkers that are not ours); the reserve is left to parallel queries */
+/* The cap on workers of sift: Min(sift_maint_workers_cap, max_worker_processes less the reserve and the bgworkers that are not ours); the reserve is left to parallel queries */
 extern int	sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers_other);
+extern SiftMaintMode sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int worker_limit);
 extern int	sift_maint_other_bgworkers(void);
-extern SiftMaintMode sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int effective_max);
 extern SiftMaintTicket sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier);
 /* False when the slot was given up (its lease lapsed) and reserved again since: the worker must exit; a slot no one took again runs the worker for db */
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
+extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, TimestampTz now, bool yielded);
 /* A worker that left before it connected to db: its slot goes back at once to the queue (a kick: a request another kick found no slot for would wait for no one). One that could not connect (db dropped, closed to connections) and was not terminated also keeps db from being tried again for a while, and its queued requests go after SIFT_MAINT_CONNECT_GIVE_UP failures in a row */
 extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated);
 /* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller, except for sift_maint_db_held and sift_maint_db_state_blocks */
@@ -519,9 +528,12 @@ extern void sift_maint_db_release(SiftMaintShmem *m, Oid db);
 extern int	sift_maint_db_workers(SiftMaintShmem *m, Oid db);
 /* The requests of db that are still queued are dropped: the database is gone */
 extern void sift_maint_db_purge(SiftMaintShmem *m, Oid db);
-/* The same for the requests of a relation that is dropped, or whose VACUUM completed (keeping quarantine marks) */
+/* A completed VACUUM covers requests queued when its sweep began. */
 extern void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel);
-extern void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel);
+extern uint64 sift_maint_request_seq(SiftMaintShmem *m);
+struct SiftU64Set;
+extern void sift_maint_part_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel, const struct SiftU64Set *parts, uint64 settled_seq);
+extern void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel, uint64 settled_seq);
 /* Pauses background claims for (db, rel) while a foreground VACUUM runs; procno is woken when an active claim completes */
 extern bool sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno);
 extern void sift_maint_rel_release(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel);
@@ -534,6 +546,7 @@ extern void sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_take_rescan(SiftMaintShmem *m, Oid db);
 extern Oid	sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip);
 extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host);
+extern void sift_maint_dispatch(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip);
 /* The kick of a worker of skip that was terminated (pg_terminate_backend, a drain): the slot it freed goes to another database, and the requests of skip wait for their next kick */
 extern SiftMaintKick sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip);
 
@@ -599,12 +612,29 @@ extern Relation sift_maint_open(Oid relid, LOCKMODE lock);
 /* The table of this backend: the dynamic shared memory registry makes it for the first one; NULL where the registry has no room */
 extern SiftMaintShmem *sift_maint_table(void);
 /* sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime as the GUC hooks of worker.c give them */
+extern void sift_maint_wake_here(void);
+extern void sift_maint_wake_quiet(void);
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
-extern bool sift_maint_rel_vacuum_begin(Oid relid);
-extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded);
+extern bool sift_maint_rel_vacuum_begin(Oid relid, bool capture_cutoff);
+extern void sift_maint_rel_vacuum_compacted(Oid relid, const struct SiftU64Set *parts);
+extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold);
 
-/* Can a request made in this backend be served (the queue is on and a worker or a launcher is there)? */
+/* Can this backend submit work to the shared scheduler? */
 extern bool sift_maint_here_available(void);
+
+typedef struct SiftMaintDiag
+{
+	SiftMaintMode mode;
+	int			configured_max;
+	int			effective_max;
+	int			other_bgworkers;
+	int			legacy_workers;
+	bool		async_on;
+} SiftMaintDiag;
+
+extern SiftMaintDiag sift_maint_diag(void);
+extern const char *sift_maint_worker_blocker(const SiftMaintDiag *diag);
+extern int	sift_maint_collect_blockers(Relation rel, Datum *out);
 
 /* The workers of the queue that run or are about to (the workers of core/worker.h count them against sift.max_maint_workers too) */
 extern int sift_maint_active_workers(void);

@@ -111,6 +111,7 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 	MarkBufferDirty(dbuf);
 	if (has_tail)
 		MarkBufferDirty(tbuf);
+	sift_xlog_pages_written += has_tail ? 2 : 1;
 	if (RelationNeedsWAL(rel))
 	{
 		XLogRecPtr	lsn;

@@ -3,6 +3,7 @@
 #include "access/xlog.h"
 #include "storage/lmgr.h"
 
+#include "col/f2/del/pend.h"
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/vacuum/run.h"
@@ -96,6 +97,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		UnlockPage(rel, flush_lock, ExclusiveLock);
 	}
 	PG_END_TRY();
+	sift_pend_del_request_ready(rel, entry.part_id, entry.key_lo);
 	sift_f2_maint_note_flushes(rel, &entry, 1);
 	sift_derived_request_for_base(rel);
 	return true;

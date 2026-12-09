@@ -149,7 +149,6 @@ sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 	SiftChainStamp st = {0};
 	SiftWalk	w = SIFT_WALK_INIT(rel, "the L0 slab chain");
 	Buffer		first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
-
 	if (sift_l0_page_is_dir((const char *) BufferGetPage(first)))
 	{
 		UnlockReleaseBuffer(first);
@@ -160,7 +159,6 @@ sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		Buffer		buf = blk == head ? first : sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 		Page		pg = BufferGetPage(buf);
 		const SiftL0SlabPageData *sl = SL(pg);
-
 		sift_page_expect(rel, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
 		if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(pg, false))
 			SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged.", blk, (uint32) part_id);
@@ -631,6 +629,8 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 		*committed = true;
 	pfree(x);
 	pfree(guard);
+	if (fused && ndel > 0)
+		sift_pend_del_request_ready(rel, part_id, key_lo);
 	UnlockPage(rel, lock, ExclusiveLock);
 	if (fused && edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);

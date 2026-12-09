@@ -460,9 +460,9 @@ sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers
 }
 
 SiftMaintMode
-sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int effective_max)
+sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int worker_limit)
 {
-	if (!async_maintenance || effective_max <= 0)
+	if (!async_maintenance || worker_limit <= 0)
 		return SIFT_MAINT_MODE_OFF;
 	if (!table_ok)
 		return SIFT_MAINT_MODE_LOCAL;

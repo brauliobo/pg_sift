@@ -576,6 +576,7 @@ place_rows(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, cons
 		SiftGranuleDesc *dir;
 		uint64		len;
 		const SiftTidIndexEntry *tix;
+
 		MemoryContextSwitchTo(pcx);
 		part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
@@ -870,8 +871,8 @@ shrink_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const Si
 		replace_chain(rel, e, t, src, plan);
 }
 
-/* Retire unused records and freeze settled index patches. Returns true when the chain is empty. */
-bool
+/* Retire unused records and freeze settled index patches. Reports whether the chain is empty. */
+SiftColDeltaGc
 sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransactionId oldest_fx)
 {
 	SiftPartitionEntry e;
@@ -884,9 +885,10 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 	uint64	   *live;
 	int			nparts;
 	bool		gone = false;
+	uint64		before = sift_xlog_pages_written;
 
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
-		return false;
+		return (SiftColDeltaGc) {0};
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	e = sift_col_delta_fresh_entry(rel, part_id, key_lo);
 	if (trail_open(&t, rel, &e, NULL))
@@ -919,7 +921,7 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-	return gone;
+	return (SiftColDeltaGc) {.gone = gone,.bytes_written = (sift_xlog_pages_written - before) * BLCKSZ};
 }
 
 FullTransactionId

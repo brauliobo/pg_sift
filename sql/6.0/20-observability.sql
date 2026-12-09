@@ -142,11 +142,10 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		WHERE rel IS NULL AND p.limit_bytes > 0 AND (p.util_pct >= 90 OR p.refusals > 0 OR NOT p.shared)
 		UNION ALL
 		SELECT NULL::regclass, 'warn', 'maint_workers_starved',
-			   format('sift.async_maintenance is on but no maintenance worker can start (sift.max_maint_workers = %s, max_worker_processes = %s)',
-					  current_setting('sift.max_maint_workers'), current_setting('max_worker_processes')),
-			   'ALTER SYSTEM SET sift.max_maint_workers = 2; SELECT pg_reload_conf();'
-		FROM sift_internal.maint_pacer() p CROSS JOIN cfg c
-		WHERE rel IS NULL AND NOT c.async_off AND p.workers_max = 0
+			   b.reason,
+			   'SHOW sift.max_maint_workers; SHOW max_worker_processes;'
+		FROM cfg c CROSS JOIN LATERAL sift_internal.maint_worker_blocker() b(reason)
+		WHERE rel IS NULL AND NOT c.async_off AND b.reason IS NOT NULL
 		UNION ALL
 		SELECT NULL::regclass, 'warn', 'shared_preload_missing',
 			   'pg_sift is not in shared_preload_libraries: the maintenance launcher that starts with the server and the heartbeat of the standby horizon are off (sessions start the workers they need); restart the server after the change',

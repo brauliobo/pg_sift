@@ -12,6 +12,7 @@
 #include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "pgstat.h"
+#include "postmaster/autovacuum.h"
 #include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
@@ -50,6 +51,7 @@
 #include "core/horizon.h"
 #include "core/visibility/visibility.h"
 #include "core/f2/gate.h"
+#include "core/maint/sched.h"
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
 #include "core/f2/fsm/fsm.h"
@@ -797,6 +799,9 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	SiftF2Trace tr;
 	volatile bool scope_replaced = false;
 
+	if (!info->report_progress && !AmAutoVacuumWorkerProcess())
+		(void) sift_maint_rel_vacuum_begin(RelationGetRelid(rel), true);
+
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
 	sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, false);
@@ -846,6 +851,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	}
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);
+	if (!info->report_progress)
+		SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_BULK_SETTLED);
 	return stats;
 }
 

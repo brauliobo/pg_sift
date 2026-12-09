@@ -188,12 +188,14 @@ mc_dyn_apply(void *arg, SiftCombHdr *const *batch, uint32 n)
 	McDynCtx   *c = arg;
 	const SiftManifestEntryDelta *deltas[SIFT_MC_MAX_BATCH];
 	uint64		version;
+	uint32		i = 0;
 
 	SIFT_INVARIANT(n > 0 && n <= lengthof(deltas), "sift: invalid manifest publish batch size %u", n);
-	for (uint32 i = 0; i < n; i++)
+	do
 		deltas[i] = &((const SiftMcSlot *) batch[i])->delta;
+	while (++i < n);
 	version = c->publish(c->ctx, deltas, n);
-	for (uint32 i = 0; i < n; i++)
+	for (i = 0; i < n; i++)
 		batch[i]->out = version;
 }
 

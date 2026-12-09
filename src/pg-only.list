@@ -1310,6 +1310,7 @@ core/maint/pacer_test.c
 core/maint/pool.h
 core/maint/sched.c
 core/maint/sched.h
+core/maint/sched_dispatch.c
 core/maint/sched_pg.c
 core/maint/sched_pick.c
 core/maint/sched_pick.h

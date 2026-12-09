@@ -81,6 +81,8 @@ CREATE OR REPLACE FUNCTION sift_internal.maint_queue(OUT pid int4, OUT relation 
 CREATE OR REPLACE FUNCTION sift_internal.maint_pacer(OUT workers_active int4, OUT workers_max int4, OUT pacer_mode text, OUT pacer_delay_ms int4, OUT oltp_active_backends int4)
 	RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_maint_pacer' LANGUAGE C STABLE;
+CREATE OR REPLACE FUNCTION sift_internal.maint_worker_blocker() RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_maint_worker_blocker_sql' LANGUAGE C STABLE;
 COMMENT ON FUNCTION sift_internal.maint_queue() IS 'Internal: the running and queued maintenance jobs of the database (the support of sift.activity), with why the last step of each did not end well (lock_busy, pacer_oltp, unsettled_dv, error, db_connect_backoff, quarantined) and the SQLSTATE of its error';
 COMMENT ON FUNCTION sift_internal.maint_pacer() IS 'Internal: the workers and the adaptive pace of the background maintenance (the support of sift.activity)';
 

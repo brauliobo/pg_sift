@@ -545,6 +545,7 @@ typedef struct PickCtx
 	bool		spawn;
 	PickMode	mode;
 	TimestampTz now;
+	TimestampTz ready_by;
 	TimestampTz min_age;
 } PickCtx;
 
@@ -553,7 +554,7 @@ pick_eligible(const PickCtx *ctx, int i)
 {
 	const SiftMaintSlot *s = &ctx->m->slot[i];
 
-	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->now) ||
+	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->ready_by) ||
 		sift_maint_rel_held(ctx->m, s->db, s->rel) ||
 		stepped(ctx->m, ctx->claims, ctx->mask, s))
 		return false;
@@ -598,12 +599,12 @@ pick_scan_delay(const PickCtx *ctx, int *best, uint32 *best_score, int *aged)
 	HeapFrontier f;
 	int			i;
 
-	if (ctx->m->ndelay == 0 || ctx->m->slot[ctx->m->delay_heap[0]].not_before > ctx->now)
+	if (ctx->m->ndelay == 0 || ctx->m->slot[ctx->m->delay_heap[0]].not_before > ctx->ready_by)
 		return true;
 	frontier_init(&f, ctx->m, ctx->m->delay_heap, ctx->m->ndelay, HK_DELAY);
 	while ((i = frontier_pop(&f)) >= 0)
 	{
-		if (ctx->m->slot[i].not_before > ctx->now)
+		if (ctx->m->slot[i].not_before > ctx->ready_by)
 			break;
 		if (pick_eligible(ctx, i))
 			pick_consider(ctx, i, best, best_score, aged);
@@ -809,6 +810,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	ctx.spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
 	ctx.mode = mode;
 	ctx.now = now;
+	ctx.ready_by = defer != NULL && defer->ready_by != 0 ? defer->ready_by : now;
 	ctx.min_age = mode == PICK_FAIR ? SIFT_MAINT_AGE_QUANTUM_US : SIFT_MAINT_STARVED_NAPS * (TimestampTz) m->naptime_ms * 1000;
 	if (ctx.spawn)
 		index_databases(m, dbs, now);

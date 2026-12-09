@@ -159,6 +159,7 @@ extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
 extern bool sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab);
 extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int growing, bool may_flush_slab, BlockNumber *blocked_slab);
+extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
 
 /*
  * How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records, of the nsettle it keeps); they stay as they are below a settled page the fold writes

@@ -40,6 +40,7 @@ sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image)
 	START_CRIT_SECTION();
 	memcpy(page, image, BLCKSZ);
 	MarkBufferDirty(buf);
+	sift_xlog_pages_written++;
 	if (RelationNeedsWAL(rel))
 	{
 		XLogBeginInsert();

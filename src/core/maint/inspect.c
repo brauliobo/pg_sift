@@ -10,6 +10,8 @@
 #include "catalog/pg_type_d.h"
 #include "funcapi.h"
 #include "miscadmin.h"
+#include "utils/builtins.h"
+#include "utils/rel.h"
 
 #include "core/inspect.h"
 #include "core/maint/pacer.h"
@@ -19,6 +21,7 @@
 
 PG_FUNCTION_INFO_V1(sift_maint_queue);
 PG_FUNCTION_INFO_V1(sift_maint_pacer);
+PG_FUNCTION_INFO_V1(sift_maint_worker_blocker_sql);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -118,10 +121,10 @@ sift_maint_pacer(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
 	SiftMaintStatus status;
+	SiftMaintDiag diag;
 	SiftPacerSnapshot pace;
 	Datum		v[MP_NCOLS] = {0};
 	bool		nulls[MP_NCOLS] = {false};
-	int			others;
 	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
 
 	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.maint_pacer must return a row");
@@ -133,11 +136,72 @@ sift_maint_pacer(PG_FUNCTION_ARGS)
 	}
 	(void) queue_copy(NULL, &status);
 	sift_pacer_snapshot(&pace);
-	others = Max(0, sift_maint_server_host.bgworkers_in_use() - (int) status.workers_active);
+	diag = sift_maint_diag();
 	v[MP_WORKERS_ACTIVE] = Int32GetDatum((int32) status.workers_active);
-	v[MP_WORKERS_MAX] = Int32GetDatum(sift_maint_effective_max((int) status.workers_max, max_worker_processes, others));
+	v[MP_WORKERS_MAX] = Int32GetDatum(diag.mode >= SIFT_MAINT_MODE_DYNAMIC ? diag.effective_max : 0);
 	v[MP_PACER_MODE] = CStringGetTextDatum(pacer_mode_names[pace.mode]);
 	v[MP_PACER_DELAY_MS] = Int32GetDatum(pace.delay_ms);
 	v[MP_OLTP_ACTIVE_BACKENDS] = Int32GetDatum((int32) pace.active_oltp);
 	return sift_result_row(fcinfo, v, nulls);
+}
+
+static const char *
+capacity_blocker(const SiftMaintDiag *diag)
+{
+	if (diag->configured_max == 0)
+		return "sift.max_maint_workers is 0";
+	if (diag->mode == SIFT_MAINT_MODE_LOCAL)
+		return "shared maintenance queue unavailable";
+	if (diag->effective_max == 0 && diag->async_on && !RecoveryInProgress())
+	{
+		if (diag->legacy_workers >= diag->configured_max)
+			return psprintf("sift.max_maint_workers = %d leaves 0 maintenance worker slots (%d legacy workers)",
+								diag->configured_max, diag->legacy_workers);
+		return psprintf("max_worker_processes = %d leaves 0 maintenance worker slots (sift.max_maint_workers = %d, other_bgworkers = %d)",
+						max_worker_processes, diag->configured_max, diag->other_bgworkers);
+	}
+	return NULL;
+}
+
+const char *
+sift_maint_worker_blocker(const SiftMaintDiag *diag)
+{
+	if (!diag->async_on)
+		return "sift.async_maintenance is off";
+	if (RecoveryInProgress())
+		return "standby";
+	return capacity_blocker(diag);
+}
+
+Datum
+sift_maint_worker_blocker_sql(PG_FUNCTION_ARGS)
+{
+	SiftMaintDiag diag;
+	const char *reason;
+
+	if (!sift_may_read_stats())
+		PG_RETURN_NULL();
+	diag = sift_maint_diag();
+	reason = sift_maint_worker_blocker(&diag);
+	if (reason == NULL)
+		PG_RETURN_NULL();
+	PG_RETURN_TEXT_P(cstring_to_text(reason));
+}
+
+int
+sift_maint_collect_blockers(Relation rel, Datum *out)
+{
+	SiftMaintDiag diag = sift_maint_diag();
+	const char *reason = capacity_blocker(&diag);
+	int			n = 0;
+
+	if (!diag.async_on)
+		out[n++] = CStringGetTextDatum("sift.async_maintenance is off");
+	if (RecoveryInProgress())
+		out[n++] = CStringGetTextDatum("standby");
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+		out[n++] = CStringGetTextDatum("temporary table");
+	if (reason != NULL)
+		out[n++] = CStringGetTextDatum(reason);
+	return n;
 }
