@@ -152,7 +152,7 @@ A `sift_table` has the visibility map fork (`VISIBILITYMAP_FORKNUM`) that Postgr
 | `vm_all_frozen_vblocks` | `SiftColMetaPageData` | `uint32`: the vblocks that are all frozen |
 | `vm_total_vblocks` | `SiftColMetaPageData` | `uint64`: the vblocks that hold at least one row at the last VACUUM (the vblocks a compaction emptied and the ones nothing reserved are not counted) |
 
-`sizeof(SiftColMetaPageData) == 424` is unchanged: the counters sit in the bytes `maint_errmsg` gave up. The same three counters are copied into `SiftShmIndexMeta` (`core/shm/manifest.h`), whose slot stays two cache lines. A table that was never vacuumed has zeros: `allvisfrac = 0.0`.
+`sizeof(SiftColMetaPageData) == 432`: the counters sit in the bytes `maint_errmsg` gave up (with `track_xid` and the key-order watermark). The same three counters are copied into `SiftShmIndexMeta` (`core/shm/manifest.h`), whose slot stays two cache lines. A table that was never vacuumed has zeros: `allvisfrac = 0.0`.
 
 The planner reads `allvisfrac = vm_all_visible_vblocks / vm_total_vblocks` (0 where the server cannot log the map) and `VACUUM` stores `relallvisible` and `relallfrozen` scaled to the blocks of the file, `rint(nblocks * allvisfrac)`, so that `pg_class` and `table_relation_estimate_size` agree.
 

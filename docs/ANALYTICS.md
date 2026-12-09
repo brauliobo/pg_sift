@@ -33,6 +33,9 @@ The `sift.projection_create()` recipe registry describes named `sift_col` index 
 | Need | Access method | Statement | Storage |
 |---|---|---|---|
 | Fast analytics on an existing OLTP table | `sift_col` *(index)* | `CREATE INDEX ... USING sift_col (...)` | Compressed columnar copy beside the heap |
+| Ordered and covering queries | `sift_proj` *(derived index)* | `CREATE INDEX ... USING sift_proj (...)` | Ordered projection of a Format Major 2 base |
+| Recurring grouped aggregates | `sift_preagg` *(derived index)* | `CREATE INDEX ... USING sift_preagg (...)` | Stored group and measure states |
+| Aggregates or top-N over membership pairs | `sift_scope` *(derived index)* | `CREATE INDEX ... USING sift_scope (...)` | Scoped summaries and rings |
 | Native columnar table, no heap copy | `sift_table` *(table)* | `CREATE TABLE ... USING sift_table` | Compressed columns only ([TABLES.md](TABLES.md)) |
 | Exact BM25 full-text search | `sift` *(index)* | `CREATE INDEX ... USING sift (body)` | Inverted index ([SEARCH.md](SEARCH.md)) |
 

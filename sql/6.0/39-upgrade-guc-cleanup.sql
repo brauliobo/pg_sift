@@ -18,7 +18,7 @@ DECLARE
 	stmt text;
 	reason text;
 	detail_txt text;
-	backend_cache_reason CONSTANT text := 'its value -1 (unlimited); 6.0 takes a cap in kB, 32768 by default';
+	backend_cache_reason CONSTANT text := 'its value -1 (unlimited); 6.0 takes a cap in kB, 4096 by default';
 BEGIN
 	-- Ensure the 6.0 library is loaded so pg_settings holds every active setting of this build (and no placeholder).
 	PERFORM sift.version();

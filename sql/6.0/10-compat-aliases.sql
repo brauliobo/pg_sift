@@ -1,6 +1,6 @@
 -- Compatibility aliases (-- @deprecated: docs/REFERENCE.md leaves them out). Every function of 5.1 that 6.0 replaces with a unified one keeps its name, arguments and result columns, so
 -- that no query, view or script of 5.1 breaks; it now calls its successor and its C entry point is no longer used (the library keeps a stub, src/core/retired.c, for the days between
--- a library swap and this update). The functions are late bound (PL/pgSQL): the unified functions that they call are created by sql/6.0/12-c-entry-points.sql.
+-- a library swap and this update). The PL/pgSQL aliases resolve the unified SQL API at execution time. The unified sift.indexes and sift.check surfaces also cover sift_proj, sift_preagg and sift_scope.
 -- Where a column cannot be read from the unified function it is NULL, and the note says which.
 
 -- @deprecated sift.check

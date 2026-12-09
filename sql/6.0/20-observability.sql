@@ -223,7 +223,7 @@ CREATE OR REPLACE VIEW sift.indexes AS
 							   coalesce(s.size_bytes, CASE WHEN s.state = 'invalid' THEN pg_relation_size(s.relation) END) AS bytes,
 							   CASE WHEN s.format_major >= 2 THEN s.l0_parts + s.l1_parts + s.l2_parts ELSE s.l0_slabs + s.l0_parts + s.l1_parts END AS segments) l
 	LEFT JOIN hl h ON h.relation = l.relation;
-COMMENT ON VIEW sift.indexes IS 'One row per sift object the caller can read, whatever its access method and format: relation, table, access method, format, state (invalid, locked, quarantined, failing, maintaining or ready), worst health severity, rows, dead rows, size, bytes per row, compression ratio, space utilization, parts by level, scopes and format_note. kind, table and bytes are the 5.1 columns.';
+COMMENT ON VIEW sift.indexes IS 'Sift relations the caller can read, including sift_proj, sift_preagg and sift_scope. Reports format, state (including building, stale and detached for derived indexes), worst health severity, size, rows, compression, utilization, parts and scopes. kind, table and bytes are the 5.1 columns.';
 GRANT SELECT ON sift.indexes TO PUBLIC;
 
 -- sift.locks: the page locks of a sift index or sift_table named. A Format 2.0 relation locks virtual blocks at the top of the block range (the key of a unique index, the rows of a transaction, a partition

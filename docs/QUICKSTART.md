@@ -104,7 +104,7 @@ SELECT count(*) FROM records WHERE body @@> 'alpha AND beta';
 |---|---:|---|
 | `sift.enable_agg` | `on` | Set `off` in a session to compare results or bypass `SiftAgg` immediately |
 | `sift.explain_refusals` | `off` | Set `on` (or use `EXPLAIN (SIFT)` on PG 18+) to see why a query stayed on the heap |
-| `sift.backend_cache_kb` | `32768` (32 MB) | Lower for high connection counts; raise for analytical sessions with wide schemas |
+| `sift.backend_cache_kb` | `4096` (4 MB) | Lower for high connection counts; raise for analytical sessions with wide schemas |
 
 ## 6. Benchmark on Your Machine and Clean Up
 
@@ -119,5 +119,7 @@ Remove the quickstart container when finished:
 ```sh
 docker rm -f -v sift-try
 ```
+
+`sift.indexes` includes `sift_proj`, `sift_preagg`, and `sift_scope`. Run `SELECT * FROM sift.check();` to verify integrity. Zero rows means the checked relations are sound.
 
 Next steps: [ANALYTICS.md](ANALYTICS.md), [SCOPES.md](SCOPES.md), [TABLES.md](TABLES.md), [SEARCH.md](SEARCH.md), and [OPERATIONS.md](OPERATIONS.md) for `sift.indexes`, `sift.status()`, `sift.health()`, and `sift.activity()`.

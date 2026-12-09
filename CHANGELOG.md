@@ -39,11 +39,12 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 - Fixed: col: `CREATE INDEX`, `REINDEX` and the restore of `pg_upgrade` keep in Format Major 1 an index that declares or is the target of a `connect`, and a scope of two paths or over pairs that are not integers, which Format Major 2 does not hold; they were refused or built in a format that the connections could not read.
 - Fixed: check: `sift.check(heapallindexed)`, `sift.col_verify(index, true)` and `sift.verify(index, true)` of a Format Major 2 index compare the addresses of its rows with those the heap shows to a snapshot, instead of refusing.
 - Added: format: Format Major 2 for new `sift_col` indexes and `sift_table` tables: a smaller footprint, key-order pruning, pre-aggregates and unified maintenance; every 5.x index and table keeps working in Format Major 1 and upgrades online with `REINDEX INDEX CONCURRENTLY` or `sift.upgrade_table()`; see [docs/UPGRADING.md](docs/UPGRADING.md).
-- Changed: config: the release has 27 `sift.*` settings; removed settings and options are accepted and ignored with a notice so dumps and `ALTER INDEX .. RESET` keep working; `sift.upgrade_check()` lists them before the upgrade.
+- Changed: config: the release has 29 `sift.*` settings; removed settings and options are accepted and ignored with a notice so dumps and `ALTER INDEX .. RESET` keep working; `sift.upgrade_check()` lists them before the upgrade.
 - Changed: agg: `SiftAgg` is a 2,048-row SIMD-vectorized executor with fused pipelines, star joins, windows, Top-N and CTE streams; `sift.parallel_scan` is on by default and `sift.agg_exact_float` restores bit-identical row-order `float8` sums.
 - Changed: api: the helpers that 6.0 adds live in the `sift_internal` schema, away from the public `sift` one; every 5.1 function that 6.0 replaces with a unified one keeps its name, arguments and result columns as a deprecated alias, and no function or view of 5.1 is dropped. `sift.explain_why(text)` and `sift.refusal_slugs()` are recreated with one more column (`action`), and `sift.upgrade_check()` flags the views and functions that depend on them.
 - Added: search: exact BM25 hybrid scans with structured filters, facets and scored aggregates over `sift` and `sift_col` or `sift_table`.
-- Added: tiering: `sift.set_tier_policy()` and `sift.set_ttl()` move or drop cold parts of `sift_table`, and `sift.create_projection()` keeps secondary projections.
+- Added: tiering: `sift.set_tier_policy()` and `sift.set_ttl()` move or drop cold parts of `sift_table`.
+- Added: derived indexes: `CREATE INDEX ... USING sift_proj`, `sift_preagg`, or `sift_scope` stores query-specific structures on a Format Major 2 base.
 - Changed: packaging: PostgreSQL 17, 18 and 19 on Linux x86_64 and aarch64; the Homebrew formula installs `postgresql@17` and `postgresql@18` until Homebrew publishes `postgresql@19`.
 
 ## 5.1.0 - 2026-11-20

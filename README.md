@@ -56,7 +56,7 @@ Pair-table grants and revokes reconcile incrementally under your MVCC snapshot; 
 
 ### 3. Native Columnar Storage Inside PostgreSQL (`USING sift_table`)
 
-Store append-heavy or analytical tables directly in Format Major 2 compressed columns (≤ 33 B/row target on wide + JSONB schemas) with zero-refusal `COPY`, online `key_order`, native MVCC, secondary indexes, and the same scopes, pre-aggregates, skip indexes, and BM25 hybrid search as a `sift_col` index, tuned by 10 options and usually none:
+Store append-heavy or analytical tables directly in Format Major 2 compressed columns (≤ 33 B/row target on wide + JSONB schemas) with zero-refusal `COPY`, online `key_order`, native MVCC, secondary indexes, and the same scopes, pre-aggregates, skip indexes, and BM25 hybrid search as a `sift_col` index, tuned by 11 options and usually none:
 
 ```sql
 CREATE TABLE events_col (
@@ -112,7 +112,7 @@ The same BM25 search core also ships as standalone extensions for [SQLite](sqlit
 
 ### 5. Optional Vulkan Compute (`sift.gpu`)
 
-Opt-in and off by default: build with `make VULKAN=1`, then `SET sift.gpu = auto|on` runs grouped and filtered integer and `numeric` counts and sums of a `sift_col` index on a Vulkan device. Units the device cannot take, a missing device, and a failed device all run on the CPU with identical rows. The 4 `sift.gpu*` settings are part of the 27 release GUCs; 6.0 reworks the device path for Format Major 2 (batched decode on the device, a shared VRAM cache, multi-key hash aggregation, `sift_col` and `sift_table`); GPU-versus-CPU numbers are measured at release. See [docs/GPU.md](docs/GPU.md).
+Opt-in and off by default: build with `make VULKAN=1`, then `SET sift.gpu = auto|on` runs grouped and filtered integer and `numeric` counts and sums of a `sift_col` index on a Vulkan device. Units the device cannot take, a missing device, and a failed device all run on the CPU with identical rows. The 4 `sift.gpu*` settings are part of the 29 release GUCs; 6.0 reworks the device path for Format Major 2 (batched decode on the device, a shared VRAM cache, multi-key hash aggregation, `sift_col` and `sift_table`); GPU-versus-CPU numbers are measured at release. See [docs/GPU.md](docs/GPU.md).
 
 ## Benchmarks
 
@@ -304,10 +304,10 @@ SQL Query ──▶ Single-Pass Planner (<2 ms) ──▶ SiftAgg (2,048-row SIM
                                                 • COW deletion vectors + O(1) [min_xid, max_xid] MVCC
 ```
 
-- **Unified Format Major 2 Storage:** new `sift_col` indexes and `sift_table` tables share one immutable, CRC32C-verified format of 8,192-row granules, partitioned manifests, copy-on-write deletion vectors, and two-tier compression (fast L0 micro-parts for OLTP writes, compact L1/L2 parts for analytics). Relations created by 5.x stay on Format Major 1 with full read and write support, so upgrading needs no rebuild; `REINDEX INDEX CONCURRENTLY` (or `VACUUM FULL` / `sift.upgrade_table()` for a `sift_table`) moves one to Format 2.0 online.
+- **Unified Format Major 2 Storage:** new `sift_col` indexes and `sift_table` tables share one immutable, CRC32C-verified format of 8,192-row granules, partitioned manifests, copy-on-write deletion vectors, and two-tier compression (fast L0 micro-parts for OLTP writes, compact L1/L2 parts for analytics). Relations created by 5.x stay on Format Major 1 with full read and write support, so upgrading needs no rebuild; `REINDEX INDEX CONCURRENTLY` (or `VACUUM FULL` / `sift.upgrade_table()` for a `sift_table`) moves one to Format 2.1 by default.
 - **Zero-Config Change Tracking:** a `sift_col` index follows deletes and updates by heap address (`track_changes = 'auto'`), so it works on any table: no primary key, a composite or `uuid` key, a partitioned table, or an index that omits the key.
 - **2,048-Row Vectorized Execution:** Native fixed-width `NUMERIC`, `UUID`, inline-prefix strings, and zero-heap-I/O JSONB variant streams flow through 64-byte salted hash tables and 2-phase radix-partitioned parallel merges.
-- **Strict O(1) Bounded Memory:** Every operation obeys PostgreSQL's `work_mem` / `maintenance_work_mem` plus two unified cache caps (`sift.backend_cache_kb = 16MB`, `sift.shared_cache_kb = 64MB`)—flat memory from 10k to 100M+ rows and hundreds of pooled backends. `sift.shared_memory()` and `sift.shared_memory_pools()` report all three shared pools.
+- **Strict O(1) Bounded Memory:** Every operation obeys PostgreSQL's `work_mem` / `maintenance_work_mem` plus two unified cache caps (`sift.backend_cache_kb = 4MB` (`4096` kB), `sift.shared_cache_kb = 128MB` (`131072` kB))—flat memory from 10k to 100M+ rows and hundreds of pooled backends. `sift.shared_memory()` and `sift.shared_memory_pools()` report all three shared pools.
 
 ## Quick Install
 
@@ -352,20 +352,20 @@ Try it in 5 minutes with Docker: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 | [Quickstart](docs/QUICKSTART.md) | 5-minute Docker tour: 100K-row table, `sift_col`, `sift` BM25, `bench/bench kit` |
 | [Columnar Analytics](docs/ANALYTICS.md) | `sift_col`, `key_order`, key marks, `PREWHERE`, `preagg`, JSONB `paths`, joins, `arg_max`, `ASOF`, HLL |
 | [Scoped Analytics](docs/SCOPES.md) | Entity-Once `scope` for multi-tenant/hierarchy joins, Top-K rings, pair edits |
-| [Native Column Tables](docs/TABLES.md) | `sift_table` creation, 10 options, online `key_order`, direct `COPY`, MVCC, projections, S3/R2 tiering, TTL |
+| [Native Column Tables](docs/TABLES.md) | `sift_table` creation, 11 options, online `key_order`, direct `COPY`, MVCC, projections, S3/R2 tiering, TTL |
 | [BM25 Full-Text Search](docs/SEARCH.md) | `sift` indexes, `INCLUDE` pushdown, SiftQL, analyzers, field weights, facets, RLS |
 | **Operations & Lifecycle** | |
 | [Operations & Sizing](docs/OPERATIONS.md) | 3-budget O(1) memory, disk/WAL sizing, monitoring, alerts, emergency switches, quarantine |
 | [Vulkan Compute](docs/GPU.md) | Opt-in `make VULKAN=1` device path for `SiftAgg` integer aggregates: `sift.gpu*` settings, eligibility, residency, EXPLAIN, safety |
 | [Repositories](docs/INSTALL-REPOS.md) | Signed APT and DNF repositories for PostgreSQL 17-19 on x86-64 and arm64 |
 | [Containers](docs/CONTAINERS.md) | Docker, Docker Compose, and CloudNativePG image-volume & operand images |
-| [Upgrading](docs/UPGRADING.md) | 5.1 → 6.0 preflight, `sift.migrate_plan()`, full 5.x compatibility, optional online Format 2.0, downgrades |
+| [Upgrading](docs/UPGRADING.md) | 5.1 → 6.0 preflight, `sift.migrate_plan()`, full 5.x compatibility, optional Format 2.1 upgrade, downgrades |
 | [Support](docs/SUPPORT.md) | PostgreSQL 17–19 & OS/arch compatibility matrix, versioning, and format policy |
 | **Engineering & Reference** | |
 | [Benchmarks](docs/BENCHMARKS.md) | Methodology, hardware, analytical/scope/memory/compression/BM25 suites, reproduction |
 | [Comparison](docs/COMPARISON.md) | Honest feature matrices vs PostgreSQL, Citus, TimescaleDB, ClickHouse, DuckDB, ES |
 | [Architecture](docs/ARCHITECTURE.md) | Format Major 2 layout, codecs, SIMD `SiftAgg`, planner, refusals, EXPLAIN labels, C safety |
-| [Options & Tuning](docs/OPTIONS.md) | The 8 knobs worth touching, plus all 63 options: 27 GUCs, 26 reloptions, and 10 table options; everything strictly better is automatic |
+| [Options & Tuning](docs/OPTIONS.md) | The 8 knobs worth touching, plus 90 options: 29 GUCs, 50 reloptions across 5 index AMs, 11 table options; the rest is automatic |
 | [SQL Reference](docs/REFERENCE.md) | Public `sift.*` functions, views, operator classes, and `@@>` operator |
 | [Limits](docs/LIMITS.md) | Hard limits and lifted 6.0 ceilings across `sift_col`, `sift_table`, `SiftAgg`, and `sift` |
 | [Messages](docs/MESSAGES.md) | Operator reference for every `NOTICE`, `WARNING`, and `INFO` message |

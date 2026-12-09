@@ -12,15 +12,15 @@ Every allocation in `pg_sift` 6.0 belongs to one of three strictly enforced budg
 |---|---|---:|---|
 | Query execution | `work_mem`, `hash_mem_multiplier` | PG defaults | `SiftAgg` hash tables, radix spills, lookup joins, Top-N heaps, set filters |
 | Maintenance & builds | `maintenance_work_mem` | PG default | `CREATE INDEX`, `REINDEX`, `VACUUM`, compaction, `sift.check(..., true)` |
-| Backend cache | `sift.backend_cache_kb` | `32768` (32 MB) | Per-backend LRU across BM25 prefixes, manifests, decoded granules, dicts; the rows a transaction locks one by one count in it |
+| Backend cache | `sift.backend_cache_kb` | `4096` (4 MB) | Per-backend LRU across BM25 prefixes, manifests, decoded granules, dicts; the rows a transaction locks one by one count in it |
 | Shared cache | `sift.shared_cache_kb` | `131072` (128 MB) | Server-wide DSM cap across manifests, parsed dictionaries, leaf stats |
 
 ### Connection Pooling Math
 
 Because `sift.backend_cache_kb` is a hard ceiling (`-1` unlimited is removed in 6.0), worst-case extension memory is bounded linearly by active pooled connections:
 
-- **200 pooled backends** at default `sift.backend_cache_kb = '32MB'` and `sift.shared_cache_kb = '128MB'` stay under **~6.5 GB** cache memory (`200 × 32 MB + 128 MB`), regardless of how many tables or billions of rows each backend touches.
-- **High-connection pools (500+ connections):** Lower `sift.backend_cache_kb` to `4MB`–`8MB` at the database or role level and raise `sift.shared_cache_kb` to `128MB`–`256MB` so backends share dictionaries and lookup tables instead of duplicating them.
+- **200 pooled backends** at default `sift.backend_cache_kb = '4MB'` and `sift.shared_cache_kb = '128MB'` stay under **928 MB** of cache memory (`200 × 4 MB + 128 MB`), regardless of how many tables or billions of rows each backend touches.
+- **High-connection pools (500+ connections):** Keep the `4MB` (`4096` kB) default or reduce `sift.backend_cache_kb` below `4MB` at the database or role level (and raise it to `8MB`–`16MB` only where analytical headroom allows), while raising `sift.shared_cache_kb` to `128MB`–`256MB` so backends share dictionaries and lookup tables instead of duplicating them.
 
 ## 2. Disk, Compression, and WAL Sizing
 
@@ -54,7 +54,7 @@ Four surfaces answer every operational question without joining catalogs by hand
 
 ### 3.1 Fleet at a Glance (`sift.indexes`)
 
-One row per `sift`, `sift_col`, and `sift_table` relation (it absorbs the legacy `col_index_status` view):
+One row per `sift`, `sift_col`, `sift_table`, `sift_proj`, `sift_preagg`, and `sift_scope` relation (it absorbs the legacy `col_index_status` view):
 
 ```sql
 SELECT relation, am, format, state, health, rows, dead_pct,
@@ -65,8 +65,8 @@ ORDER BY size_bytes DESC;
 
 | Column | Meaning |
 |---|---|
-| `am`, `format` | `sift_col`, `sift_table`, or `sift`; on-disk format `2.0`, `1.7` (BM25), `1.x` (a 5.x columnar relation, fully supported; upgrade optional), or `empty` |
-| `state` | `ready`, `maintaining`, `quarantined`, `failing`, `invalid`, or `locked` |
+| `am`, `format` | `sift_col`, `sift_table`, `sift`, `sift_proj`, `sift_preagg`, or `sift_scope`; on-disk format `2.0` or `2.1`, `1.x` (BM25), `1.x` (a 5.x columnar relation, fully supported; upgrade optional), or `empty` |
+| `state` | `ready`, `maintaining`, `quarantined`, `failing`, `invalid`, or `locked`; derived indexes can also be `building`, `stale`, or `detached` |
 | `health` | Worst severity of `sift.health(relation)`: `ok`, `info`, `warn`, or `error` |
 | `rows`, `dead_pct`, `size_bytes`, `b_per_row` | Live and dead rows, dead share, relation size, bytes per live row |
 | `compression_ratio`, `util_pct` | Heap size over index size (`sift_col`), and page utilization (target `>= 95%`) |
@@ -104,14 +104,17 @@ It returns **zero rows when everything is healthy**, and every row carries a cop
 | `tail_shrink_blocked` | warn | At least 4 MB and 15% of the file is free but a standby, snapshot, VACUUM, or lock blocks truncation; `detail` names the backend, slot, or prepared transaction holding a snapshot (`sift_internal.shrink_detail`) | `SELECT pg_terminate_backend(<pid>);`, `ROLLBACK PREPARED '<gid>';` or `SELECT * FROM sift.maintain('<rel>');` |
 | `high_dead_rows` | warn | Dead rows reach 25% and maintenance is off or stale | `SELECT sift.merge('<rel>');` |
 | `l0_backlog` | warn | 12 or more L0 parts or 32 or more slabs wait for compaction | `SELECT sift.promote('<rel>');` |
+| `derived_detached` | warn | A derived index has no covering Format 2 base | `ALTER INDEX <idx> SET (base = 'auto');` |
+| `derived_stale` | warn | A derived index was built for a different base or definition | `SELECT * FROM sift.maintain('<idx>');` |
+| `derived_lag` | warn | Base or pairs changes await refresh | `SELECT * FROM sift.maintain('<idx>');` |
 | `stale_scope` | warn | A scope summary waits for a refresh (`sift.status().stale_scopes > 0`) | `SELECT * FROM sift.maintain('<rel>');` |
-| `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format 2.0 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
+| `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format Major 2 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
 | `heap_visibility_low` | info | Under 50% of heap pages are all-visible, so scans vet extra heap pages | `VACUUM <table>;` |
 | `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
 | `maint_workers_starved` | warn | `sift.async_maintenance` is on but no maintenance worker can start | `ALTER SYSTEM SET sift.max_maint_workers = 2;` |
 | `shared_preload_missing` | warn | `pg_sift` is not in `shared_preload_libraries`: the boot-time maintenance launcher and the standby horizon heartbeat are off | `ALTER SYSTEM SET shared_preload_libraries = '..., pg_sift';` and a restart |
-| `parallel_gather_disabled` | info | `max_parallel_workers_per_gather = 0` and a Format 2.0 relation is over 100 MB | `ALTER SYSTEM SET max_parallel_workers_per_gather = 2;` |
-| `deprecated_reloptions` | info | A Format 2.0 `sift_col` index carries options of Format 1 that 6.0 no longer documents and the user wrote (not the `auto` choices a Format 1 build kept) | `ALTER INDEX <idx> RESET (<option>, ...);` |
+| `parallel_gather_disabled` | info | `max_parallel_workers_per_gather = 0` and a Format Major 2 relation is over 100 MB | `ALTER SYSTEM SET max_parallel_workers_per_gather = 2;` |
+| `deprecated_reloptions` | info | A Format Major 2 `sift_col` index carries options of Format 1 that 6.0 no longer documents and the user wrote (not the `auto` choices a Format 1 build kept) | `ALTER INDEX <idx> RESET (<option>, ...);` |
 | `extension_not_preloaded` | info | `pg_sift` is in neither `session_preload_libraries` nor `shared_preload_libraries` | `ALTER DATABASE <db> SET session_preload_libraries = 'pg_sift';` |
 
 ### 3.4 Space, Free Extents, and `vblocks_left` (`sift.space()`)
@@ -141,14 +144,15 @@ FROM sift.activity()
 WHERE kind = 'summary';
 ```
 
-`job` is one of `slab_flush`, `pend_del`, `compact_l1`, `compact_l2`, `split`, `merge`, `scope_refresh`, `tail_shrink`, `quarantine`, or `bm25_merge`. `wait_event` shows `SiftMaintenancePace` while a worker waits in the pacer (see [section 8](#8-self-tuning-background-maintenance)) and `SiftTailShrinkLock` while it retries a tail shrink.
+`job` is one of `slab_flush`, `pend_del`, `compact_l1`, `compact_l2`, `split`, `merge`, `scope_refresh`, `derived_refresh`, `tail_shrink`, `quarantine`, or `bm25_merge`. `wait_event` shows `SiftMaintenancePace` while a worker waits in the pacer (see [section 8](#8-self-tuning-background-maintenance)) and `SiftTailShrinkLock` while it retries a tail shrink.
 
 ### 3.6 On-Disk Integrity Verification (`sift.check()`)
 
 Verifies checksums, manifest chains, granules, and deletion vectors without triggering quarantine (safe on standbys):
 
 ```sql
-SELECT * FROM sift.check();                       -- all accessible sift/sift_col/sift_table relations
+SELECT * FROM sift.check();                     -- all accessible Sift indexes and tables
+SELECT * FROM sift.check('orders_rollup');      -- verifies a derived index against its base
 SELECT * FROM sift.check('orders_col', true);     -- also cross-checks every row against heap
 ```
 
@@ -225,9 +229,9 @@ pg_sift_health_alerts:
 
 Page on `severity = "error"`; open a ticket for `severity = "warn"` lasting more than 15 minutes; raise `sift.shared_cache_kb` when `shm_util_pct` stays above 90 or `shm_refusals` grows.
 
-### 3.9 `EXPLAIN (ANALYZE)` Output (Format 2.0)
+### 3.9 `EXPLAIN (ANALYZE)` Output (Format Major 2)
 
-A scan of a Format 2.0 `sift_col` index or `sift_table` prints four to six lines under the `Custom Scan (SiftAgg)` node. Zero counters are left out unless the statement is `VERBOSE` or the counter is not zero, and sizes use the same units as the messages (`512B`, `64KB`, `2.8MB`, `1.38GB`):
+A scan of a Format Major 2 `sift_col` index or `sift_table` prints four to six lines under the `Custom Scan (SiftAgg)` node. Zero counters are left out unless the statement is `VERBOSE` or the counter is not zero, and sizes use the same units as the messages (`512B`, `64KB`, `2.8MB`, `1.38GB`):
 
 ```text
 Custom Scan (SiftAgg) on events  (actual time=4.120..4.890 rows=48 loops=1)
@@ -285,7 +289,7 @@ Alert on `sift.health()` first: it already encodes the thresholds below and retu
 | Shared cache fallback | `sift.shared_memory().shared` | `false` | Inspect `reason` (`/dev/shm` space or DSM slots) |
 | Quarantined index | `sift.quarantine` / `state = 'quarantined'` | Any row | Rebuild with `REINDEX INDEX CONCURRENTLY <index>` |
 | Invalid index | `sift.indexes.state` | `'invalid'` | Drop and recreate the interrupted `CREATE INDEX CONCURRENTLY` |
-| Format 1 relation after upgrade | `sift.indexes.format` | `'1.x'` (no alert; optional) | `REINDEX INDEX CONCURRENTLY <index>` or `sift.upgrade_table(<table>)` when you want Format 2.0 ([UPGRADING.md](UPGRADING.md)) |
+| Format 1 relation after upgrade | `sift.indexes.format` | `'1.x'` (no alert; optional) | `REINDEX INDEX CONCURRENTLY <index>` or `sift.upgrade_table(<table>)` when you want Format Major 2 ([UPGRADING.md](UPGRADING.md)) |
 | Integrity problem | `sift.check()` | Any row | `REINDEX CONCURRENTLY` the index, or restore the `sift_table` from backup |
 | Tier backlog or errors | `sift.tier_status()`, server log `WARNING` | Parts older than `move_after` stay local, or the store is unreachable | Check the URI, credentials, and `libcurl.so.4`; `sift.maintain(rel)` retries |
 
@@ -364,9 +368,9 @@ Preload when you publish a `sift_table`, run many short-lived connections that m
 ## 10. Backup, `pg_dump`, and `pg_restore`
 
 - **Physical backups and `pg_upgrade`** copy relation files as they are: Format Major 1 and 2 relations keep their format ([UPGRADING.md](UPGRADING.md)).
-- **Logical dumps** carry rows and definitions, not pages. A `sift_table` or `sift_col` index created by the restore on 6.0 is written in Format Major 2, so a 5.x dump restored on 6.0 lands on Format 2.0 without a separate upgrade step.
+- **Logical dumps** carry rows and definitions, not pages. A `sift_table` or `sift_col` index created by the restore on 6.0 is written in Format Major 2 (`2.1` by default), so a 5.x dump restored on 6.0 lands on Format 2.1 without a separate upgrade step.
 - **Per-table options** live in the extension tables `sift.table_option_values` and `sift.table_paths`, which `pg_dump` writes as data. A restore may load a table's rows before it loads these rows, so the first parts are written with default `key_order`, `compression`, and `paths`. Nothing fails and no row is lost: the options apply to new writes at once, and existing parts adopt them as compaction rewrites them. `sift.health()` reports `table_options_unapplied` for such a table, with `VACUUM FULL <table>` or `SELECT * FROM sift.maintain('<table>')` as the fix.
-- **TTL** definitions (`sift.ttl_policies`) and derived index `CREATE INDEX` statements (`sift_proj`, `sift_preagg`, `sift_scope`) are dumped by `pg_dump`. Tier policies (`sift.tier_policies`) are **not**: the objects belong to the physical table, so a restored copy must set its own policy and never shares a location with the source. A database made by `CREATE DATABASE ... TEMPLATE` copies the policies with the relations: it reads the objects of the copied parts but moves, marks and deletes none (maintenance warns), so the original keeps them; clear the policy in the copy once none of its parts is in object storage and set it again to tier there. A logical restore rebuilds derived indexes; a physical backup copies them as parts, and remote objects are not part of the backup, so back up the object store with its own tooling.
+- **TTL** definitions (`sift.ttl_policies`) and derived index `CREATE INDEX` statements (`sift_proj`, `sift_preagg`, `sift_scope`) are dumped by `pg_dump`. Tier policies (`sift.tier_policies`) are **not**: the objects belong to the physical table, so a restored copy must set its own policy and never shares a location with the source. A database made by `CREATE DATABASE ... TEMPLATE` copies the policies with the relations: it reads the objects of the copied parts but moves, marks and deletes none (maintenance warns), so the original keeps them; clear the policy in the copy once none of its parts is in object storage and set it again to tier there. A logical restore recreates derived indexes. With `populate = 'async'`, watch their state in `sift.indexes` and the `derived_refresh` job in `sift.activity()` until they are ready. A physical backup copies them as parts. Remote objects are not part of the backup, so back up the object store with its own tooling.
 - **Options from 5.1** that 6.0 retired (the 13 hidden `sift_table` options) are accepted silently by `pg_restore`, so an old dump never aborts on them.
 - **Zero-rewrite restore** from a custom-format dump loads the option rows first:
 

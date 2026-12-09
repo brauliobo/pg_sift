@@ -29,8 +29,8 @@ Supported PostgreSQL versions, platforms, versioning policy, and on-disk format 
 
 ## On-Disk Format & Downgrade Rules
 
-- **`sift_col` and `sift_table` (Format Major 1 and 2):** `pg_sift` 6.0 writes new relations and every `REINDEX` in Format Major 2 (`2.0`) and keeps full read and write support for Format Major 1 relations created by 5.x, so upgrading the extension never forces a rebuild. Move a 5.x relation to Format 2.0 online with `REINDEX INDEX CONCURRENTLY` (`sift_col`) or `VACUUM FULL` / `sift.upgrade_table()` (`sift_table`). A 5.x binary cannot read a Format Major 2 relation: downgrading one means converting `sift_table` to `heap` (or restoring from backup) and rebuilding `sift_col` indexes under 5.x.
-- **`sift` BM25 (Format `1.7`):** Unchanged from 5.x; existing BM25 indexes work across 5.1 → 6.0 without `REINDEX`.
+- **`sift_col` and `sift_table` (Format Major 1 and 2):** `pg_sift` 6.0 writes new relations and every `REINDEX` in Format Major 2 (`2.1` by default; existing `2.0` relations keep `2.0` until upgraded) and keeps full read and write support for Format Major 1 relations created by 5.x, so upgrading the extension never forces a rebuild. Move a 5.x relation to Format Major 2 online with `REINDEX INDEX CONCURRENTLY` (`sift_col`) or `VACUUM FULL` / `sift.upgrade_table()` (`sift_table`). A 5.x binary cannot read a Format Major 2 relation: downgrading one means converting `sift_table` to `heap` (or restoring from backup) and rebuilding `sift_col` indexes under 5.x.
+- **`sift` BM25 (Format `1.10`):** New fielded indexes use Format `1.10` by default and Format `1.9` when created with `sift.format_version = '2.0'`. Existing Format `1.7` BM25 indexes work across 5.1 → 6.0 without `REINDEX`.
 - **Standbys:** Always upgrade physical standbys before the primary so standbys understand every WAL record written by the primary.
 
 ## License and Warranty

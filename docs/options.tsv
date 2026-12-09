@@ -10,7 +10,7 @@ sift.enable_col_scan	sift_col	`on`, `off`	Allow planner to use sift_col bitmap a
 sift.enable_scan	BM25, sift_proj	`on`, `off`	Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
 sift.explain_refusals	sift_col, sift_table	`on`, `off`	Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan	ARCHITECTURE.md#refusal-slugs	3.6	
 sift.filter_pushdown	BM25	`off`, `on`, `force`	Push bitmap filters from other indexes into BM25 ranked scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.2	
-sift.format_version	sift_col, sift_table	`2.1`, `2.0`	On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded)	ARCHITECTURE.md#1-on-disk-storage-format-major-2-20	6.1	
+sift.format_version	sift_col, sift_table	`2.1`, `2.0`	On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded)	ARCHITECTURE.md#1-on-disk-storage-format-major-2-21	6.1
 sift.gpu	sift_col	`off`, `auto`, `on`	Run the integer aggregates of a SiftAgg scan on a Vulkan device (opt-in; `make VULKAN=1`)	GPU.md#settings	3.1	
 sift.gpu_cache_mb	sift_col	`16..max` MB	Device memory per backend for column chunks kept on the Vulkan device between queries	GPU.md#settings	3.1	
 sift.gpu_device	sift_col	index or name part	Vulkan device used by sift.gpu: its index or part of its name (empty: the best one)	GPU.md#settings	3.1	
@@ -30,7 +30,7 @@ sift.simd	all	`auto`, `scalar`, `avx2`, `avx512`, `neon`	Override runtime SIMD k
 sift.standby_conflicts	all	`on`, `off`	Delay extent reuse on primary to reduce retryable 40001 conflicts on standbys	OPERATIONS.md#7-crash-safety-locks-and-replication	1.1	
 sift.vacuum_rewrite_limit	all	`0..max` MB	Max MB an autovacuum pass rewrites (0 = unlimited); VACUUM FREEZE and a manual VACUUM are never capped	OPERATIONS.md#2-disk-compression-and-wal-sizing	1.1	
 sift_col(buckets)	sift_col	`'target: [c0, c1]; ...'`	Disjoint threshold bins on pre-aggregated measures for zero-scan FILTER bucket counts and distincts	ANALYTICS.md#3-pre-aggregates-preagg	6.0	
-sift_col(compression)	sift_col	`auto`, `lz4`, `zstd`, `none`, `col=codec`	Compression codec override for L1/L2 parts	ARCHITECTURE.md#2-two-tier-adaptive-compression-and-shared-value-store	3.0	
+sift_col(compression)	sift_col	`auto`, `lz4`, `zstd`, `none`, `col=codec`	Compression codec override for L1/L2 parts	ARCHITECTURE.md#2-two-tier-adaptive-compression	3.0
 sift_col(connect)	sift_col	`'fk -> [schema.]parent(key)'`	Connect up to 32 parent sift_col indexes for heap-free parent joins	ANALYTICS.md#5-joins-set-filters-and-connect	4.3	
 sift_col(dead_rewrite_pct)	sift_col	`0..100`	Dead-row percentage triggering compaction (0 inherits sift.dead_rewrite_pct, 100 = never)	OPERATIONS.md#2-disk-compression-and-wal-sizing	3.0	
 sift_col(key_order)	sift_col	`'c1 [DESC], ...'` (1..8), `auto`, `off`	Physical sort and partition key inside Format Major 2 parts	ANALYTICS.md#2-physical-sort-and-partitioning-key_order	5.0	

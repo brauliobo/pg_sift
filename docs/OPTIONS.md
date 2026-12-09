@@ -11,7 +11,7 @@
 | `key_order` (`sift_col` / `sift_table`) | `''` | Set 1..8 sort/partition columns (`tenant_id, created_at`) for date-range or tenant pruning |
 | `paths` (`sift_col` / `sift_table`) | `''` | Declare typed JSONB paths (`'auto'` or explicit) to shred JSONB into columnar leaves |
 | `scope` (`sift_col` / `sift_table`) | `''` | Declare M:N tenant/hierarchy scopes (`name: fk -> rel(member, key) [cluster]`) |
-| `sift.backend_cache_kb` | `32768` (32 MB) | Lower to `4096`–`8192` for 500+ pooled connections; raise for heavy analytical sessions |
+| `sift.backend_cache_kb` | `4096` (4 MB) | Lower for high connection counts or raise for heavy analytical sessions |
 | `sift.shared_cache_kb` | `131072` (128 MB) | Raise to `256MB`–`512MB` when many backends share string dictionaries and leaf statistics |
 | `sift.enable_agg` | `on` | Set `off` per session to verify native PG equivalence or bypass `SiftAgg` in an incident |
 | `sift.explain_refusals` | `off` | Set `on` (or use `EXPLAIN (SIFT)` on PG 18+) to diagnose why a query stayed on the heap |
@@ -34,7 +34,7 @@
 | `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
 | `sift.explain_refusals` | `off` | `on`, `off` | session | Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.filter_pushdown` | `on` | `off`, `on`, `force` | session | Push bitmap filters from other indexes into BM25 ranked scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
-| `sift.format_version` | `2.1` | `2.1`, `2.0` | session | On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded) ([ARCHITECTURE.md](ARCHITECTURE.md#1-on-disk-storage-format-major-2-20)) |
+| `sift.format_version` | `2.1` | `2.1`, `2.0` | session | On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded) ([ARCHITECTURE.md](ARCHITECTURE.md#1-on-disk-storage-format-major-2-21)) |
 | `sift.gpu` | `off` | `off`, `auto`, `on` | superuser | Run the integer aggregates of a SiftAgg scan on a Vulkan device (opt-in; `make VULKAN=1`) ([GPU.md](GPU.md#settings)) |
 | `sift.gpu_cache_mb` | `256 MB` | `16..max` MB | superuser | Device memory per backend for column chunks kept on the Vulkan device between queries ([GPU.md](GPU.md#settings)) |
 | `sift.gpu_device` | `''` | index or name part | superuser | Vulkan device used by sift.gpu: its index or part of its name (empty: the best one) ([GPU.md](GPU.md#settings)) |
@@ -68,7 +68,7 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `buckets` | `''` | `'target: [c0, c1]; ...'` | Disjoint threshold bins on pre-aggregated measures for zero-scan FILTER bucket counts and distincts ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
-| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Compression codec override for L1/L2 parts ([ARCHITECTURE.md](ARCHITECTURE.md#2-two-tier-adaptive-compression-and-shared-value-store)) |
+| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Compression codec override for L1/L2 parts ([ARCHITECTURE.md](ARCHITECTURE.md#2-two-tier-adaptive-compression)) |
 | `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([ANALYTICS.md](ANALYTICS.md#5-joins-set-filters-and-connect)) |
 | `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering compaction (0 inherits sift.dead_rewrite_pct, 100 = never) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8), `auto`, `off` | Physical sort and partition key inside Format Major 2 parts ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
