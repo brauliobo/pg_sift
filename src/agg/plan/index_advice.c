@@ -112,11 +112,15 @@ scope_filter_key(RelOptInfo *dim, AttrNumber member)
 	foreach_ptr(RestrictInfo, r, dim->baserestrictinfo)
 	{
 		const OpExpr *op = IsA(r->clause, OpExpr) ? (const OpExpr *) r->clause : NULL;
-		const Expr *left = op != NULL ? linitial(op->args) : NULL;
-		const Expr *right = op != NULL && list_length(op->args) == 2 ? lsecond(op->args) : NULL;
-		const Var *v = IsA(left, Var) ? (const Var *) left : IsA(right, Var) ? (const Var *) right : NULL;
-		const Expr *value = (const Expr *) v == left ? right : left;
+		const Expr *left, *right, *value;
+		const Var *v;
 
+		if (op == NULL || list_length(op->args) != 2)
+			continue;
+		left = linitial(op->args);
+		right = lsecond(op->args);
+		v = IsA(left, Var) ? (const Var *) left : IsA(right, Var) ? (const Var *) right : NULL;
+		value = (const Expr *) v == left ? right : left;
 		if (v != NULL && IsA(value, Const) && !((const Const *) value)->constisnull &&
 			v->varno == dim->relid && v->varattno > 0 && v->varattno != member && integer_type(v->vartype) &&
 			get_op_opfamily_strategy(op->opno, sift_default_btree_opfamily(v->vartype)) == BTEqualStrategyNumber)
