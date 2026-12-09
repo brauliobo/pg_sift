@@ -730,11 +730,12 @@ run_reference_reuse(void)
 	enum {NCHUNKS = 16, DIRTY = 6};
 	ScopeKeyRangeChunk old_chunks[NCHUNKS] = {0};
 	ScopeKeyRangeChunk new_chunks[NCHUNKS] = {0};
-	ScopeChunkReader old = {.hdr = {.nchunks = NCHUNKS},.chunks = old_chunks};
+	uint64		hot_start[NCHUNKS + 1] = {0};
+	ScopeChunkReader old = {.hdr = {.nchunks = NCHUNKS},.chunks = old_chunks,.hot_start = hot_start};
 	ScopeStreamSeg segs[NCHUNKS];
 	ScopeSubIndexPatch patches[NCHUNKS];
 	uint32		npatches = 0;
-	static const char dirty_bytes[SIFT_SCOPE_CHUNK_BYTES] = {1};
+	static const char dirty_bytes[SIFT_SCOPE_CHUNK_BYTES + 13] = {1};
 	const SiftScopeSection borrowed = {.len = NCHUNKS * (uint64) SIFT_SCOPE_CHUNK_BYTES,.read = read_borrowed_chunk,.arg = &old};
 	SiftScopePool raw;
 	StringInfoData packed;
@@ -750,14 +751,19 @@ run_reference_reuse(void)
 		old_chunks[c].hot_off = SIFT_SCOPE_EXTENT_BIT | ((uint64) (2 * c) << 32);
 		old_chunks[c].hot_len = 1234;
 		old_chunks[c].hot_raw_len = SIFT_SCOPE_CHUNK_BYTES;
+		hot_start[c + 1] = off + SIFT_SCOPE_CHUNK_BYTES;
 		segs[c] = (ScopeStreamSeg) {.off = off,.len = SIFT_SCOPE_CHUNK_BYTES,.k0 = c,.k1 = c + 1,.has_keys = true};
 		if (c == DIRTY)
 			sift_scpool_append(&raw, dirty_bytes, sizeof(dirty_bytes));
 		else
 			SIFT_CHECK(sift_scpool_borrow(&raw, &borrowed, off, SIFT_SCOPE_CHUNK_BYTES));
 	}
+	segs[NCHUNKS - 1].len += sizeof(dirty_bytes) - SIFT_SCOPE_CHUNK_BYTES;
 	initStringInfo(&packed);
 	image = sift_scpool_section(&raw);
+	SIFT_CHECK(sift_scope_preserve_stream(&image, &old, true, segs, NCHUNKS) == NCHUNKS);
+	SIFT_CHECK(segs[DIRTY].len == sizeof(dirty_bytes) && segs[DIRTY].reused == 0);
+	SIFT_CHECK(segs[DIRTY + 1].off == hot_start[DIRTY] + sizeof(dirty_bytes));
 	sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};
 	pack_stream_chunks(&image, &out, segs, NCHUNKS, segs, NCHUNKS, NCHUNKS, image.len, 0,
 					   NULL, 0, SIFT_SCOPE_BULK_LEVEL, true, &old, false, NULL, new_chunks, patches, &npatches);
@@ -775,6 +781,117 @@ run_reference_reuse(void)
 	sift_scpool_close(&raw);
 }
 
+typedef struct ScaleImage
+{
+	uint64		payload;
+	StringInfoData tail;
+	ScopeChunkTreeHdr tree;
+	ScopeKeyRangeChunk chunks[64];
+} ScaleImage;
+
+static uint64
+scale_word(uint64 offset)
+{
+	uint64		key = offset + UINT64CONST(0x9e3779b97f4a7c15);
+
+	key = (key ^ (key >> 30)) * UINT64CONST(0xbf58476d1ce4e5b9);
+	key = (key ^ (key >> 27)) * UINT64CONST(0x94d049bb133111eb);
+	return key ^ (key >> 31);
+}
+
+static void
+scale_read(void *arg, uint64 off, uint64 n, void *dst)
+{
+	const ScaleImage *image = arg;
+	char	   *out = dst;
+
+	while (off < image->payload && n > 0)
+	{
+		const uint64 word = scale_word(off / sizeof(word));
+		const uint64 skip = off % sizeof(word);
+		const uint64 take = Min(n, sizeof(word) - skip);
+
+		memcpy(out, (const char *) &word + skip, take);
+		off += take;
+		out += take;
+		n -= take;
+	}
+	if (n > 0)
+		memcpy(out, image->tail.data + off - image->payload, n);
+}
+
+static void
+scale_sink(void *arg, const void *bytes, uint64 n)
+{
+	(void) arg;
+	(void) bytes;
+	(void) n;
+}
+
+static void
+scale_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
+{
+	ScaleImage *image = arg;
+
+	if (off == 0)
+		memcpy(&image->tree, bytes, n);
+	else if (off == image->tree.chunks_off)
+	{
+		SIFT_CHECK(n <= sizeof(image->chunks));
+		memcpy(image->chunks, bytes, n);
+	}
+}
+
+static void
+check_scaled_chunks(uint32 nkeys)
+{
+	ScaleImage image = {.payload = nkeys * SIFT_SCOPE_COW_TARGET_PACKED};
+	SiftScopeMetaHeader hdr = {.magic = SIFT_SCOPE_META_MAGIC,.nkeys = nkeys};
+	const int64 first_key = 1;
+	SiftScopeSecEntry dir[] = {
+		{.tag = SEC_SCOPE_L2,.len = image.payload + nkeys * sizeof(SiftScopeL2Root) + 16},
+		{.tag = SEC_SCOPE_KEYDIR,.len = sizeof(first_key)},
+		{.tag = SEC_SCOPE_HDR,.len = sizeof(hdr)}
+	};
+	SiftScopeTrailer trailer = {.magic = SIFT_SCOPE_META_MAGIC,.nsec = lengthof(dir)};
+	SiftScopeSection raw = {.read = scale_read,.arg = &image};
+	SiftScopeWrite out = {.append = scale_sink,.arg = &image,.write_at = scale_write_at,.reference_reused = true};
+	const uint32 footer[] = {nkeys, 0};
+	uint32		data_chunks = 0;
+
+	initStringInfo(&image.tail);
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		SiftScopeL2Root root = {.scope_key = k + 1,.all_cube_off = k * SIFT_SCOPE_COW_TARGET_PACKED};
+
+		appendBinaryStringInfo(&image.tail, (const char *) &root, sizeof(root));
+	}
+	appendBinaryStringInfo(&image.tail, (const char *) footer, sizeof(footer));
+	appendBinaryStringInfo(&image.tail, (const char *) &image.payload, sizeof(image.payload));
+	dir[1].off = image.payload + image.tail.len;
+	appendBinaryStringInfo(&image.tail, (const char *) &first_key, sizeof(first_key));
+	dir[2].off = image.payload + image.tail.len;
+	appendBinaryStringInfo(&image.tail, (const char *) &hdr, sizeof(hdr));
+	trailer.dir_off = image.payload + image.tail.len;
+	appendBinaryStringInfo(&image.tail, (const char *) dir, sizeof(dir));
+	appendBinaryStringInfo(&image.tail, (const char *) &trailer, sizeof(trailer));
+	raw.len = image.payload + image.tail.len;
+
+	sift_scope_ctree_pack(&raw, &out, NULL, NULL);
+	for (uint16 i = 0; i < image.tree.nchunks; i++)
+		if (image.chunks[i].key_count > 0)
+		{
+			const uint64 packed = image.chunks[i].hot_len;
+
+			SIFT_CHECK(packed >= 4 * (UINT64CONST(1) << 20) && packed <= 8 * (UINT64CONST(1) << 20));
+			data_chunks++;
+		}
+	SIFT_CHECK(data_chunks == nkeys);
+	printf("packed scope sizing: %u data extents for %llu MiB\n", data_chunks, (unsigned long long) (image.payload >> 20));
+	pfree(image.tail.data);
+}
+
+
 int
 main(void)
 {
@@ -782,6 +899,8 @@ main(void)
 	run_one_key_reuse(100, "touch-mid-key");
 	run_grow_from_one_chunk();
 	run_reference_reuse();
+	check_scaled_chunks(16);
+	check_scaled_chunks(32);
 	run_part_swap_reuse();
 	return sift_check_summary();
 }

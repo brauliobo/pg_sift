@@ -525,12 +525,12 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 
 	hot_hdr_raw = palloc(r->hdr.hot_hdr_raw_len);
 	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
-		sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot_hdr_raw);
+		sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot_hdr_raw);
 	else
 	{
 		char	   *packed = palloc(r->hdr.hot_hdr_len);
 
-		sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
+		sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, hot_hdr_raw, r->hdr.hot_hdr_raw_len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
 		pfree(packed);

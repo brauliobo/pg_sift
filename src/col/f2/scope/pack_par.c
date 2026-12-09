@@ -10,6 +10,7 @@
 #include "miscadmin.h"
 
 #include "col/compress.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/store/store.h"
 #include "core/f2/meta.h"
@@ -676,7 +677,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 /* Packs an independent sub-chunked section (dict / entity_month / route), reusing unchanged 64 KiB sub-chunks verbatim from old_ctree */
 uint64
 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, int level, SiftScopeWrite *out,
-							  ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
+							  ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 							  uint64 *new_blob_off, ScopeSubIndexPatch *patch)
 {
 	uint32		old_nsub = 0;
@@ -699,6 +700,13 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 		return 0;
 	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0)
 		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
+
+	if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len &&
+		sift_scpool_same_source(raw_obj, start, raw_len, old_ctree, old_raw_off))
+	{
+		*new_blob_off = old_blob_off;
+		return old_blob_len;
+	}
 
 	sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(old_nsub), &old_nsub);
 	if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)

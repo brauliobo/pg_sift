@@ -739,6 +739,113 @@ sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *d
 										  SIFT_SCOPE_CHUNK_MAX_RAW, false, segs);
 }
 
+static uint16
+stream_lower_bound(const uint64 *start, uint16 n, uint64 off)
+{
+	uint16		lo = 0, hi = n;
+
+	while (lo < hi)
+	{
+		uint16		mid = lo + (hi - lo) / 2;
+
+		if (start[mid] < off)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+uint16
+sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+						   ScopeStreamSeg *segs, uint16 nsegs)
+{
+	const SiftScopePool *p = obj->arg;
+	const uint64 *start = hot ? old->hot_start : old->cold_start;
+	const uint64 base = hot ? old->cold_end : 0;
+	ScopeStreamSeg result[SIFT_SCOPE_CTREE_MAX_CHUNKS];
+	bool		selected[SIFT_SCOPE_CTREE_MAX_CHUNKS] = {0};
+	uint64		cursor;
+	uint16		n = 0, next = 0;
+
+	if (nsegs == 0 || start == NULL || obj->read != sift_scpool_read || p->borrow_source != old)
+		return nsegs;
+	cursor = segs[0].off;
+	for (uint32 i = 0; i < p->nrefs; i++)
+	{
+		const SiftScopePoolRef *ref = &p->refs[i];
+		const uint64 from = ref->source.off;
+		uint16		k = stream_lower_bound(start, old->hdr.nchunks, Max(from, base) - base);
+
+		for (; k < old->hdr.nchunks && base + start[k + 1] <= from + ref->len; k++)
+		{
+			const ScopeKeyRangeChunk *was = &old->chunks[k];
+			const uint64 src = base + start[k];
+			const uint64 len = start[k + 1] - start[k];
+			const uint64 dst = ref->off + (src - from) - obj->off;
+			const uint64 packed = hot ? was->hot_off : was->cold_off;
+
+			if (selected[k] || !(packed & SIFT_SCOPE_EXTENT_BIT) || dst < cursor ||
+				dst + len > segs[nsegs - 1].off + segs[nsegs - 1].len)
+				continue;
+			while (cursor < dst)
+			{
+				const uint64 end = Min(dst, cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
+				const ScopeStreamSeg *first = &segs[next];
+
+				if (n == lengthof(result))
+					return nsegs;
+				result[n++] = (ScopeStreamSeg) {.off = cursor,.len = end - cursor,
+					.k0 = first->k0,.k1 = first->k1,.has_keys = first->has_keys};
+				cursor = end;
+				while (next < nsegs && segs[next].off + segs[next].len <= cursor)
+					next++;
+			}
+			if (n == lengthof(result))
+				return nsegs;
+			result[n++] = (ScopeStreamSeg) {.off = dst,.len = len,.reused = k + 1,
+				.k0 = was->key_first,.k1 = was->key_first + was->key_count,.has_keys = was->key_count > 0};
+			selected[k] = true;
+			cursor = dst + len;
+			while (next < nsegs && segs[next].off + segs[next].len <= cursor)
+				next++;
+		}
+	}
+	if (n == 0 || n + nsegs - next > lengthof(result))
+		return nsegs;
+	for (; next < nsegs; next++)
+	{
+		ScopeStreamSeg tail = segs[next];
+		const uint64 end = tail.off + tail.len;
+
+		tail.off = Max(tail.off, cursor);
+		tail.len = end - tail.off;
+		result[n++] = tail;
+	}
+	memcpy(segs, result, n * sizeof(*segs));
+	return n;
+}
+
+
+uint32
+sift_scope_chunk_key_bound(const ScopeKeyLayout *kl, int64 key, bool upper)
+{
+	uint32		lo = 0, hi = kl->nkeys;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+		SiftScopeL2Root root;
+
+		raw_read(kl->obj, kl->l2_roots_base + (uint64) mid * sizeof(root), sizeof(root), &root);
+		if (root.scope_key < key || (upper && root.scope_key == key))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
 bool
 sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
 						  const ScopePlaneSpan *spans, uint32 nspans, bool put)

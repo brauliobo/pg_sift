@@ -112,6 +112,18 @@ fill_slice(void *arg, uint64 off, uint64 len, char *dst)
 	slice->packed->read(slice->packed->arg, slice->start + off, len, dst);
 }
 
+#ifdef SIFT_TESTING
+static void
+note_written_part(const SiftPart *part)
+{
+	uint64		blocks = 1 + part->nextlist_pages;
+
+	for (uint32 i = 0; i < part->hdr.total_extents; i++)
+		blocks += part->extents[i].nblocks;
+	sift_f2_scope_chunk_stats.extent_bytes_written += blocks * BLCKSZ;
+}
+#endif
+
 static void
 store_extent(Relation rel, int ord, uint64 gen, uint32 slot, ScopeChunkExtent *extents,
 			 SiftScopeWrite *packed, ScopeChunkReader *old, uint64 *off, uint64 len)
@@ -151,8 +163,12 @@ store_extent(Relation rel, int ord, uint64 gen, uint32 slot, ScopeChunkExtent *e
 		ref = sift_f2s_write_summary(rel, ord, &sec, gen + slot, 0, NULL);
 #ifdef SIFT_TESTING
 		sift_f2_scope_chunk_stats.extent_writes++;
+		sift_f2_scope_chunk_stats.extent_payload_written += len;
 #endif
 		part = sift_part_open(rel, ref.header_blk, ref.meta_gen, 0);
+#ifdef SIFT_TESTING
+		note_written_part(part);
+#endif
 		extents[slot] = (ScopeChunkExtent) {ref.meta_gen, len, ref.header_blk, part->hdr.total_extents};
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(cx);
@@ -239,7 +255,12 @@ sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkRea
 	packed->write_at(packed->arg, 0, &tree, sizeof(tree));
 	root.hdr.crc = root_crc(&root.hdr, root.extents);
 	sec.len = sizeof(root.hdr) + root.hdr.nextents * sizeof(ScopeChunkExtent) + tree.hot_hdr_off + tree.hot_hdr_len;
-	return sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, part);
+	SiftManifestScopeRef ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, part);
+
+#ifdef SIFT_TESTING
+	note_written_part(sift_part_open(rel, ref.header_blk, ref.meta_gen, 0));
+#endif
+	return ref;
 }
 
 SiftManifestScopeRef

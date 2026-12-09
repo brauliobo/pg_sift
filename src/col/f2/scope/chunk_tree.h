@@ -19,7 +19,7 @@
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
 #define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
-#define SIFT_SCOPE_COW_SAMPLE_MIN	(UINT64CONST(1) << 30)
+#define SIFT_SCOPE_COW_SAMPLE_MIN	(16 * SIFT_SCOPE_COW_TARGET_PACKED)
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
 #define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
 #define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
@@ -322,7 +322,7 @@ extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScope
 									  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks);
 extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
 											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
-											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
+											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 											uint64 *new_blob_off, ScopeSubIndexPatch *patch);
 /* Whether spans read from a summary transpose within its rawlen raw bytes: each record at least a byte wide, all of its records inside */
 extern bool sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen);
@@ -350,8 +350,12 @@ typedef struct ScopeStreamSeg
 	uint32		k0;
 	uint32		k1;
 	bool		has_keys;
+	uint16		reused;			/* old stream slot plus one */
 } ScopeStreamSeg;
 
+extern uint32 sift_scope_chunk_key_bound(const ScopeKeyLayout *kl, int64 key, bool upper);
+extern uint16 sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+										 ScopeStreamSeg *segs, uint16 nsegs);
 extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftScopeSecEntry *e, uint32 rec_size,
 										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
@@ -369,6 +373,11 @@ typedef struct SiftScopeChunkStats
 	int64		extent_writes;
 	int64		extent_reuses;
 	int64		reused_bytes_written;
+	int64		extent_payload_written;
+	int64		extent_bytes_written;
+	int64		reused_decompressed_bytes;
+	int64		reused_hot_hits;
+	int64		reused_hot_misses;
 } SiftScopeChunkStats;
 
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;

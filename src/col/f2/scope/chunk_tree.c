@@ -155,8 +155,18 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
 												stream_raw_len - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
 		const ScopeHotSubKey key = sift_scope_sub_key(r, blob_off, stream_id, sub_idx);
+		const bool hot_hit = !r->verify && ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst);
 
-		if (r->verify || !ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst))
+#ifdef SIFT_TESTING
+		const bool reused = (blob_off & SIFT_SCOPE_EXTENT_BIT) && key.chunk_gen < r->part->hdr.part_gen;
+
+		if (!r->verify && reused)
+		{
+			sift_f2_scope_chunk_stats.reused_hot_hits += hot_hit;
+			sift_f2_scope_chunk_stats.reused_hot_misses += !hot_hit;
+		}
+#endif
+		if (!hot_hit)
 		{
 			ScopeSubLruSlot *victim = &r->lru[0];
 			ScopeSubLruSlot *hit = NULL;
@@ -205,6 +215,8 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope sub-chunk.");
 #ifdef SIFT_TESTING
 					sift_f2_scope_chunk_stats.decompressed_bytes += (int64) sub_raw_len;
+					if (reused && !r->verify)
+						sift_f2_scope_chunk_stats.reused_decompressed_bytes += sub_raw_len;
 #endif
 					pfree(packed);
 					if (transposed)
