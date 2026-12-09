@@ -75,4 +75,4 @@ CREATE OR REPLACE FUNCTION sift.suggest_indexes()
 RETURNS TABLE (relation regclass, reason text, scans bigint, units bigint, ddl text)
 AS 'MODULE_PATHNAME', 'sift_suggest_indexes' LANGUAGE C VOLATILE;
 
-COMMENT ON FUNCTION sift.suggest_indexes() IS 'Index definitions for stored aggregate misses observed by the current session.';
+COMMENT ON FUNCTION sift.suggest_indexes() IS 'Index definitions for aggregate, ordered scan and scope join workloads observed by the current session.';

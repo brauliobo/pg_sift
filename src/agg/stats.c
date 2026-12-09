@@ -59,6 +59,7 @@ typedef struct Miss
 	char        advice[4096];
 	Oid         table;
 	bool		fixable;
+	bool		index_only;
 	int64		scans;
 	int64		units;
 } Miss;
@@ -196,6 +197,27 @@ sift_stats_rollup_advice(Oid rel, const char *slug, Oid table, const char *advic
 		}
 }
 
+void
+sift_stats_index_advice(Oid rel, const char *slug, int64 units, const char *ddl)
+{
+	if (strlen(ddl) >= sizeof(misses[0].advice))
+		return;
+	for (int i = 0; i < nmisses; i++)
+		if (misses[i].index_only && misses[i].rel == rel && strcmp(misses[i].advice, ddl) == 0)
+		{
+			misses[i].scans++;
+			misses[i].units = Max(misses[i].units, units);
+			return;
+		}
+	if (nmisses < STATS_MISSES)
+	{
+		Miss *m = &misses[nmisses++];
+
+		*m = (Miss) {.rel = rel,.table = rel,.slug = slug,.index_only = true,.scans = 1,.units = units};
+		strlcpy(m->advice, ddl, sizeof(m->advice));
+	}
+}
+
 Datum
 sift_suggest_indexes(PG_FUNCTION_ARGS)
 {
@@ -325,7 +347,8 @@ sift_col_rollup_misses(PG_FUNCTION_ARGS)
 							Int64GetDatum(sorted[i].scans), Int64GetDatum(sorted[i].units)};
 		bool		nulls[5] = {false};
 
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+		if (!sorted[i].index_only)
+			tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
 	return (Datum) 0;
 }

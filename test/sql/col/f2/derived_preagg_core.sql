@@ -33,7 +33,16 @@ BEGIN
 END $$;
 
 SELECT parity FROM order_summary('SELECT vendor, sum(amount) FROM orders GROUP BY vendor');
-SELECT bool_or(ddl LIKE 'CREATE INDEX ON % USING sift_preagg (vendor)%') AS recommends_preagg FROM sift.suggest_indexes();
+SELECT amount FROM orders ORDER BY amount DESC NULLS LAST LIMIT 1;
+CREATE TABLE vendor_groups (vendor int, group_id int, PRIMARY KEY (group_id, vendor));
+INSERT INTO vendor_groups SELECT g, g % 2 FROM generate_series(0, 4) g;
+ANALYZE vendor_groups;
+SELECT vendor, sum(amount) FROM orders JOIN vendor_groups USING (vendor) WHERE group_id = 1 GROUP BY vendor ORDER BY vendor;
+SELECT bool_or(ddl LIKE 'CREATE INDEX ON % USING sift_preagg (vendor)%') AS recommends_preagg,
+       bool_or(ddl LIKE 'CREATE INDEX ON % USING sift_proj (amount DESC NULLS LAST)%') AS recommends_proj,
+       bool_or(ddl LIKE 'CREATE INDEX ON % USING sift_scope (vendor)%') AS recommends_scope
+FROM sift.suggest_indexes();
+DROP TABLE vendor_groups;
 
 CREATE INDEX orders_part ON orders USING sift_preagg (vendor) INCLUDE (amount);
 SELECT relation, state, live_rows FROM sift.status('orders_part');

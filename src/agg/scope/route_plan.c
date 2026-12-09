@@ -21,6 +21,7 @@
 #include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/index_advice.h"
 #include "agg/refuse.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
@@ -247,6 +248,9 @@ void
 sift_agg_scope_route_attach(AggPlan *p)
 {
 	const SiftAggExt *x = p->spec.ext;
+	RelOptInfo *candidate = NULL;
+	AttrNumber fact = InvalidAttrNumber;
+	AttrNumber member = InvalidAttrNumber;
 
 	if (p->spec.route != NULL)
 		return;
@@ -269,7 +273,15 @@ sift_agg_scope_route_attach(AggPlan *p)
 				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
 				return;
 			}
+			if (candidate == NULL && dim->reloptkind == RELOPT_BASEREL && xd->nkeys == 1)
+			{
+				candidate = dim;
+				fact = p->index->indexkeys[xd->fatt[k] - 1];
+				member = xd->kcol[k];
+			}
 		}
+	if (candidate != NULL)
+		sift_agg_scope_index_advice(p, candidate, fact, member);
 }
 
 static bool

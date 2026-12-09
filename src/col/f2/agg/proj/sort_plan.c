@@ -35,6 +35,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/cscan.h"
+#include "agg/plan/index_advice.h"
 #include "agg/safety.h"
 #include "agg/vet.h"
 #include "col/f2/agg/proj/sort_ios.h"
@@ -90,7 +91,6 @@ typedef struct SortSpec
 	SortIosCols iosc;
 	char		proj[SIFT_PROJ_NAME_LEN];
 } SortSpec;
-
 static const CustomPathMethods sort_path_methods;
 static const CustomScanMethods sort_plan_methods;
 static set_rel_pathlist_hook_type prev_pathlist_hook;
@@ -167,7 +167,6 @@ key_value(Node *arg, ExprContext *econtext, bool *null)
 		return placeholder_value(exprType(arg), &ok);
 	return ExecEvalExpr(ExecInitExpr((Expr *) arg, NULL), econtext, null);
 }
-
 static void
 sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 {
@@ -514,7 +513,6 @@ limit_ok(PlannerInfo *root)
 	return q->limitCount != NULL && sift_agg_sort_bound_fixed(q->limitCount) && sift_agg_sort_bound_fixed(q->limitOffset) &&
 		sift_agg_sort_plan_limit(root, q, SORT_LIMIT_GUESS) > 0 && q->limitOption == LIMIT_OPTION_COUNT;
 }
-
 static bool
 shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 {
@@ -668,6 +666,8 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 		sort_derived_paths(&p, heap, indexes);
 		table_close(heap, NoLock);
 	}
+	if (!sift_agg_proj_sort_offered(rel))
+		sift_agg_proj_index_advice(root, rel, rte->relid);
 }
 
 bool

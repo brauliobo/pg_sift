@@ -7,6 +7,17 @@
 #include "utils/rel.h"
 
 #include "agg/settings.h"
+#include "utils/lsyscache.h"
+#include "utils/builtins.h"
+#include "core/range.h"
+#include "core/opclass.h"
+#include "core/limits.h"
+#include "core/compat.h"
+#include "core/catalog.h"
+#include "col/f2/derived/proj.h"
+#include "col/am/format_ops.h"
+#include "agg/stats.h"
+#include "agg/plan/index_advice.h"
 #include "col/f2/agg/proj/plan_am.h"
 #include "col/f2/derived/explain.h"
 #include "col/f2/proj/overlay.h"
@@ -186,4 +197,57 @@ sift_agg_proj_am_explain(Relation index, ExplainState *es, int used)
 			used += ledger.records[i].link.derived_gen != 0;
 	}
 	sift_derived_explain(index, es, &(SiftDerivedExplainMetric) {"Projection Parts Used", used}, 1);
+}
+
+static const char *
+covering_projection_base(RelOptInfo *rel, Bitmapset *required)
+{
+	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
+	{
+		Bitmapset *attrs = NULL;
+
+		if (ix->relam != sift_catalog()->col_am || ix->indpred != NIL || ix->hypothetical ||
+			sift_col_index_oid_engine(ix->indexoid) != sift_col_v2_ops.major)
+			continue;
+		for (int i = 0; i < ix->ncolumns; i++)
+			if (ix->indexkeys[i] > 0)
+				attrs = bms_add_member(attrs, ix->indexkeys[i]);
+		if (bms_is_subset(required, attrs))
+			return get_rel_name(ix->indexoid);
+	}
+	return NULL;
+}
+
+void
+sift_agg_proj_index_advice(PlannerInfo *root, RelOptInfo *rel, Oid table)
+{
+	StringInfoData keys;
+	Bitmapset *required = NULL;
+	const char *base = NULL;
+
+	if (root->query_pathkeys == NIL || list_length(root->query_pathkeys) > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
+		return;
+	initStringInfo(&keys);
+	foreach_ptr(PathKey, pk, root->query_pathkeys)
+	{
+		const EquivalenceClass *ec = pk->pk_eclass;
+		const EquivalenceMember *em = linitial(ec->ec_members);
+		const Var *v = IsA(em->em_expr, Var) ? (const Var *) em->em_expr : NULL;
+		const char *name;
+
+		if (list_length(ec->ec_members) != 1 || v == NULL || v->varno != rel->relid || v->varattno <= 0 ||
+			!sift_derived_proj_orderable(v->vartype, ec->ec_collation) ||
+			pk->pk_opfamily != sift_default_btree_opfamily(v->vartype))
+			return;
+		name = get_attname(table, v->varattno, false);
+		appendStringInfo(&keys, "%s%s", keys.len == 0 ? "" : ", ", quote_identifier(name));
+		appendStringInfo(&keys, "%s NULLS %s", sift_pathkey_descending(pk) ? " DESC" : "", pk->pk_nulls_first ? "FIRST" : "LAST");
+		required = bms_add_member(required, v->varattno);
+	}
+	if (sift_relid_relam(table) != sift_catalog()->tbl_am &&
+		(base = covering_projection_base(rel, required)) == NULL)
+		return;
+	sift_stats_index_advice(table, "sorted_projection_missing", (int64) rel->rows,
+		psprintf("CREATE INDEX ON %s USING sift_proj (%s) WITH (include = 'explicit'%s)",
+				 quote_qualified_identifier(get_namespace_name(get_rel_namespace(table)), get_rel_name(table)), keys.data, base ? psprintf(", base = %s", quote_literal_cstr(base)) : ""));
 }
