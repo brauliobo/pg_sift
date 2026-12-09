@@ -4,6 +4,7 @@
 #include "commands/explain.h"
 #include "miscadmin.h"
 #include "optimizer/clauses.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
 #include "agg/acc.h"
@@ -32,6 +33,9 @@ typedef struct StreamFold
 	TwoHash *spine;
 	TupleTableSlot *probe;
 	const List *spine_keys;
+	TupleTableSlot *last_spine;
+	bool reuse_spine;
+	bool probed_spine;
 	SiftAggGenKeys *codes;
 	uint32 coded;
 	StreamCell *cell;
@@ -43,26 +47,53 @@ typedef struct StreamFold
 	bool rejected;
 } StreamFold;
 
+static bool
+probe_unchanged(const StreamFold *f, const Datum *values, const bool *nulls)
+{
+	foreach_node(Var, v, f->spine_keys)
+	{
+		const int i = v->varattno - 1;
+
+		if (f->probe->tts_isnull[i] != nulls[i] || (!nulls[i] && f->probe->tts_values[i] != values[i]))
+			return false;
+	}
+	return true;
+}
+
 static void
 fold_cell(StreamFold *f, const Datum *values, const bool *nulls)
 {
 	if (f->spine == NULL)
-		sift_two_fold_values(f->fold, f->inputs, values, nulls, NULL);
-	else
 	{
-		TupleTableSlot *spine;
+		sift_two_fold_values(f->fold, f->inputs, values, nulls, NULL);
+		return;
+	}
+	if (f->probed_spine && probe_unchanged(f, values, nulls))
+	{
+		if (f->last_spine != NULL)
+			sift_two_fold_values(f->fold, f->inputs, values, nulls, f->last_spine);
+		return;
+	}
 
-		ExecClearTuple(f->probe);
-		foreach_node(Var, v, f->spine_keys)
-		{
-			const int i = v->varattno - 1;
+	ExecClearTuple(f->probe);
+	foreach_node(Var, v, f->spine_keys)
+	{
+		const int i = v->varattno - 1;
 
-			f->probe->tts_values[i] = values[i];
-			f->probe->tts_isnull[i] = nulls[i];
-		}
-		sift_two_hash_probe(f->spine, ExecStoreVirtualTuple(f->probe));
-		while ((spine = sift_two_hash_next(f->spine)) != NULL)
-			sift_two_fold_values(f->fold, f->inputs, values, nulls, spine);
+		f->probe->tts_values[i] = values[i];
+		f->probe->tts_isnull[i] = nulls[i];
+	}
+	sift_two_hash_probe(f->spine, ExecStoreVirtualTuple(f->probe));
+	TupleTableSlot *spine = sift_two_hash_next(f->spine);
+
+	f->last_spine = spine;
+	f->probed_spine = f->reuse_spine;
+	while (spine != NULL)
+	{
+		sift_two_fold_values(f->fold, f->inputs, values, nulls, spine);
+		spine = sift_two_hash_next(f->spine);
+		if (spine != NULL)
+			f->probed_spine = false;
 	}
 }
 
@@ -323,6 +354,25 @@ stream_lookup_codes(UnRun *u)
 }
 
 static bool
+stable_spine_keys(const StreamPlan *plan, const List *spine_keys, uint32 coded)
+{
+	foreach_node(Var, v, spine_keys)
+	{
+		if (get_typbyval(v->vartype))
+			continue;
+		for (int a = 0; a < plan->narms; a++)
+		{
+			const StreamArm *arm = &plan->arm[a];
+			const StreamOutput *out = &arm->out[v->varattno - 1];
+
+			if (out->constant == NULL && (out->slot >= arm->state->spec->nkeys || ((coded >> arm->key[out->slot]) & 1) == 0))
+				return false;
+		}
+	}
+	return true;
+}
+
+static bool
 stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs, TwoHash *spine, TupleTableSlot *probe,
 			const List *spine_keys, bool complete, MemoryContext cx)
 {
@@ -350,6 +400,7 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	for (int k = 0; f.codes != NULL && k < st->spec->nkeys; k++)
 		if (sift_agg_genkeys_is(f.codes, k))
 			f.coded |= UINT32_C(1) << k;
+	f.reuse_spine = spine != NULL && stable_spine_keys(plan, spine_keys, f.coded);
 	*spec = *src->spec;
 	*x = *spec->ext;
 	x->resid = plan->resid;

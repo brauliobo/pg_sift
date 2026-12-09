@@ -187,9 +187,12 @@ WITH bounds AS (
            (lo + CASE WHEN i < 5 THEN interval '0 days' ELSE interval '1 year' END)::date, '{"k":"a"}'), ', ' ORDER BY i) AS spine
   FROM bounds
 )
-SELECT 'bounded date spine' AS label, (pg_temp.stream_check(
-  pg_temp.stream_query(bucket, $$jsonb_build_object('k', e.entity_kind)$$, 'NULL::int', spine => spine, keep_lookup => true), true)).*
-FROM exprs;
+SELECT label, (pg_temp.stream_check(pg_temp.stream_query(
+  bucket, $$jsonb_build_object('k', e.entity_kind)$$, 'NULL::int', spine => spine || extra, keep_lookup => true), true)).*
+FROM exprs CROSS JOIN (VALUES
+  ('bounded date spine', ''),
+  ('repeated and unmatched spine keys', $$, ('a', '2025-01-01', '{"k":"a"}'), ('b', NULL, NULL)$$)
+) cases(label, extra);
 
 CREATE FUNCTION pg_temp.stream_state(q text, enabled bool, parallel bool)
 RETURNS text LANGUAGE plpgsql AS $$
