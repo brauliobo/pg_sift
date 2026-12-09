@@ -1,0 +1,55 @@
+Parsed test spec with 3 sessions
+
+starting permutation: hold r_col c_col release
+step hold: SELECT pg_advisory_lock(8229);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step r_col: SELECT * FROM pr_col_check(); <waiting ...>
+step c_col: SELECT done FROM sift._test_f2_compact('pr_col_idx', 1, NULL, (SELECT array_agg(part_gen)::int8[] FROM sift._test_f2_parts('pr_col_idx', 1, NULL)));
+done
+----
+t   
+(1 row)
+
+step release: SELECT pg_advisory_unlock(8229);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step r_col: <... completed>
+node                | n|ndistinct|parity
+--------------------+--+---------+------
+Sift Projection Scan|20|       20|t     
+(1 row)
+
+
+starting permutation: hold r_tbl c_tbl release
+step hold: SELECT pg_advisory_lock(8229);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step r_tbl: SELECT * FROM pr_tbl_check(); <waiting ...>
+step c_tbl: SELECT sift._test_f2_compact_step('pr_tbl', 1, 1) IN ('done', 'more') AS compacted;
+compacted
+---------
+t        
+(1 row)
+
+step release: SELECT pg_advisory_unlock(8229);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step r_tbl: <... completed>
+node                | n|ndistinct|parity
+--------------------+--+---------+------
+Sift Projection Scan|20|       20|t     
+(1 row)
+

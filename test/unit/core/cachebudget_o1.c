@@ -234,7 +234,7 @@ fake_hash_destroy(HTAB *hash)
 #undef pfree
 
 void *guc_malloc(int elevel, size_t size) { (void) elevel; return malloc(size); }
-void sift_xact_callback(XactCallback cb, void *arg) {}
+int sift_xact_callback(XactCallback cb, void *arg) { return 0; }
 void sift_mem_note_freed(Size freed) {}
 void sift_mem_release_os(Size freed) {}
 bool sift_mem_idle_trim_due(void) { return false; }

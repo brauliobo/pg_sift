@@ -202,6 +202,22 @@ sift_fsm_note_orphans(const RelFileLocator *loc pg_attribute_unused())
 	mock_orphan_notes++;
 }
 
+void
+sift_fsm_release_unpublished_quiet(Relation rel pg_attribute_unused(), SiftExtent *ext, int *n)
+{
+	if (n == NULL || *n <= 0)
+		return;
+	if (mock_release_fail)
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		return;
+	}
+	mock_release_calls++;
+	for (int i = 0; i < *n && mock_released_next < lengthof(mock_released_exts); i++)
+		mock_released_exts[mock_released_next++] = ext[i];
+	*n = 0;
+}
+
 FullTransactionId
 ReadNextFullTransactionId(void)
 {

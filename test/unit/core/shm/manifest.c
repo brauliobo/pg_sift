@@ -43,6 +43,7 @@ sub_fetch_then(volatile pg_atomic_uint32 *ptr, int32 sub)
 #include "core/shm/manifest.c"
 #include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
+#include "core/shm/manifest_snap.c"
 #include "core/shm/manifest_pins.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"

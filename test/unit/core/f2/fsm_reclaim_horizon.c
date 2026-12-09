@@ -71,7 +71,6 @@ static int *
 mock_share_slot(Oid relId, bool create)
 {
 	int			free_i = -1;
-
 	for (int i = 0; i < 64; i++)
 	{
 		if (mock_share_locks[i].count > 0 && mock_share_locks[i].relId == relId)
@@ -85,11 +84,12 @@ mock_share_slot(Oid relId, bool create)
 	return &mock_share_locks[free_i].count;
 }
 
-void
+int
 sift_xact_callback(XactCallback fn, void *arg)
 {
 	mock_xact_cb = fn;
 	mock_xact_arg = arg;
+	return 0;
 }
 
 void
@@ -135,7 +135,6 @@ LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 	if (locktag != NULL)
 	{
 		int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, false);
-
 		return cnt != NULL && *cnt > 0;
 	}
 	return mock_self_vac_share;
@@ -155,7 +154,6 @@ LockAcquire(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock, bool do
 	if (locktag != NULL)
 	{
 		int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, true);
-
 		if (cnt != NULL)
 			(*cnt)++;
 	}
@@ -175,7 +173,6 @@ LockRelease(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 		if (locktag != NULL)
 		{
 			int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, false);
-
 			if (cnt != NULL && *cnt > 0)
 				(*cnt)--;
 		}
@@ -191,7 +188,6 @@ void
 LockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
 	LOCKTAG		tag;
-
 	if (relation != NULL)
 		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
 	(void) LockAcquire(relation != NULL ? &tag : NULL, lockmode, false, false);
@@ -201,7 +197,6 @@ bool
 ConditionalLockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
 	LOCKTAG		tag;
-
 	if (relation != NULL)
 		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
 	return LockAcquire(relation != NULL ? &tag : NULL, lockmode, false, true) == LOCKACQUIRE_OK;
@@ -211,7 +206,6 @@ void
 UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
 	LOCKTAG		tag;
-
 	if (relation != NULL)
 		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
 	(void) LockRelease(relation != NULL ? &tag : NULL, lockmode, false);
@@ -232,7 +226,6 @@ void
 PageInit(Page page, Size pageSize, Size specialSize)
 {
 	PageHeader p = (PageHeader) page;
-
 	memset(p, 0, pageSize);
 	p->pd_lower = SizeOfPageHeaderData;
 	p->pd_upper = p->pd_special = (uint16) (pageSize - specialSize);
@@ -249,7 +242,6 @@ ReadBufferExtended(Relation reln pg_attribute_unused(), ForkNumber forkNum pg_at
 		if (mock_check_deadlock)
 		{
 			BlockNumber b = blockNum == P_NEW ? 0 : blockNum;
-
 			SIFT_CHECKF(mock_buf_locks[b] == 0, "self-deadlock on block %u (RBM_ZERO_AND_LOCK)", b);
 			mock_buf_locks[b]++;
 		}
@@ -266,7 +258,6 @@ LockBuffer(Buffer buffer, int mode)
 	if (mock_check_deadlock && buffer != InvalidBuffer)
 	{
 		int			idx = (int) buffer - 1;
-
 		if (mode == BUFFER_LOCK_UNLOCK)
 			mock_buf_locks[idx]--;
 		else
@@ -312,12 +303,21 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "core/f2/fsm/release_guard.c"
 #include "test/common/pgtry.h"
 
-void
-sift_fsm_note_orphans(const RelFileLocator *loc)
-{
-	(void) loc;
-	mock_orphan_notes++;
-}
+bool sift_struct_epoch_attach(void) { return true; }
+uint64 sift_fsm_reclaim_struct_batch(FsmCtx *c pg_attribute_unused(), uint32 max_pages pg_attribute_unused()) { return 0; }
+void sift_fsm_quarantine_note(SiftFsmRootV2 *v2 pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) {}
+void sift_fsm_quarantine_refresh(Relation rel pg_attribute_unused(), SiftFsmRootV2 *v2 pg_attribute_unused(),
+	const SiftFsmPageData *queue pg_attribute_unused(), SiftFsmQuarantineTail *tail pg_attribute_unused()) {}
+void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary) { *FSMV2(root) = summary; FSMM(root)->version = SIFT_FSM_VERSION_V2;
+	FSMM(root)->window_first = FSMM(root)->window_target = 0;
+	for (int k = 0; k < SIFT_FSM_WINDOW_CLASSES; k++) FSMV2(root)->window_prev[k] = InvalidBlockNumber; }
+void sift_fsm_root_struct_init(Page root) { *FSMSTRUCT(root) = (SiftFsmStructQueue) {.head = InvalidBlockNumber,.tail = InvalidBlockNumber};
+	FSMM(root)->version = SIFT_FSM_VERSION; }
+void sift_fsm_note_orphans(const RelFileLocator *loc pg_attribute_unused()) { mock_orphan_notes++; }
+void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
+void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release_quiet(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
+Page sift_fsm_xlog_root(Relation rel, SiftXlog *x) { return sift_xlog_register(x, sift_fsm_lock_root(rel), 0); }
+void sift_fsm_walk_struct_queue(Relation rel pg_attribute_unused(), Page root pg_attribute_unused(), ExtVec *out pg_attribute_unused(), ExtVec *pages pg_attribute_unused()) {}
 
 static SiftPart mock_guard_part = {0};
 
@@ -373,7 +373,6 @@ Page
 GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buffer, int flags)
 {
 	int			i = mock_xlog_n++;
-
 	(void) state;
 	(void) flags;
 	SIFT_CHECK(i < 8);
@@ -419,7 +418,6 @@ uint64
 sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
 {
 	uint64		total = 0;
-
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		total += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
 	return total;
@@ -443,14 +441,12 @@ setup_mock_fsm(BlockNumber hw, uint64 qblocks, FullTransactionId q_xid)
 	Page pq = mock_pages[2].data;
 	SiftColMetaPageData *m0;
 	SiftFsmMetaPageData *m1;
-
 	memset(mock_pages, 0, sizeof(mock_pages));
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m0 = SIFT_COL_META(p0);
 	m0->common.struct_size = sizeof(SiftColMetaPageData);
 	m0->high_water = hw;
 	sift_meta_seal(p0, m0->common.struct_size);
-
 	sift_fsm_build_root(p1, 2);
 	m1 = FSMM(p1);
 	if (qblocks > 0)
@@ -474,13 +470,11 @@ test_vacuum_read_fence(void)
 {
 	FullTransactionId fence = InvalidFullTransactionId;
 	FsmCtx c = {.rel = &mock_rel};
-
 	mock_other_vac_read = false;
 	mock_self_vac_share = false;
 	mock_lock_count = 0;
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 150);
-
 	setup_mock_fsm(200, 16, FullTransactionIdFromEpochAndXid(0, 120));
 
 	/* Unheld: not blocked, no fence */
@@ -504,8 +498,8 @@ test_vacuum_read_fence(void)
 	SIFT_CHECK(!c.vacuum_reading);
 	SIFT_CHECK(FullTransactionIdEquals(c.horizon, FullTransactionIdFromEpochAndXid(0, 150)));
 	/* Pre-begin extent (120 < 150) IS matured; post-begin extent (160 >= 150) is NOT matured */
-	SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, 120), c.horizon, InvalidFullTransactionId, c.vacuum_reading));
-	SIFT_CHECK(!matured(&c, FullTransactionIdFromEpochAndXid(0, 160), c.horizon, InvalidFullTransactionId, c.vacuum_reading));
+	SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, 120), InvalidFullTransactionId));
+	SIFT_CHECK(!matured(&c, FullTransactionIdFromEpochAndXid(0, 160), InvalidFullTransactionId));
 
 	/* Nested reader pin forces block_all = true */
 	sift_horizon_vacuum_read_pin(&mock_rel);
@@ -519,19 +513,16 @@ static void
 test_bridge_fence(void)
 {
 	FsmCtx c = {.rel = &mock_rel};
-
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 190);
 	mock_bridge_fence = FullTransactionIdFromEpochAndXid(0, 150);
 	setup_mock_fsm(200, 16, mock_bridge_fence);
-
 	sift_fsm_ctx_horizon(&c);
 	SIFT_CHECK(FullTransactionIdEquals(c.bridge_fence, mock_bridge_fence));
 	SIFT_CHECK(FullTransactionIdEquals(c.horizon, mock_oldest_xid));
 	SIFT_CHECK(!c.vacuum_reading);
 	for (TransactionId xid = 149; xid <= 151; xid++)
-		SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, xid), c.horizon,
-						   InvalidFullTransactionId, c.vacuum_reading) == (xid < 150));
+		SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, xid), InvalidFullTransactionId) == (xid < 150));
 
 	mock_bridge_fence = InvalidFullTransactionId;
 }
@@ -579,20 +570,17 @@ test_rotate_past_unmatured_head(void)
 	Page pq3 = mock_pages[3].data;
 	SiftColMetaPageData *m0;
 	SiftFsmMetaPageData *m1;
-
 	mock_other_vac_read = false;
 	mock_self_vac_share = false;
 	mock_lock_count = 0;
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 140);
-
 	memset(mock_pages, 0, sizeof(mock_pages));
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m0 = SIFT_COL_META(p0);
 	m0->common.struct_size = sizeof(SiftColMetaPageData);
 	m0->high_water = 200;
 	sift_meta_seal(p0, m0->common.struct_size);
-
 	sift_fsm_build_root(p1, 2);
 	m1 = FSMM(p1);
 
@@ -644,7 +632,7 @@ test_rotate_past_unmatured_head(void)
 		sift_fsm_root_seal(p1);
 
 		c = sift_fsm_ctx_open(&mock_rel);
-		SIFT_CHECK(sift_fsm_coalesce_lists(&c));
+		SIFT_CHECK(sift_fsm_coalesce_lists(&c, 0));
 		sift_fsm_ctx_close(&c);
 	}
 }

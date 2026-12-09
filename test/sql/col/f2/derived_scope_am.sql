@@ -73,5 +73,21 @@ CREATE INDEX events_fused ON events USING sift_col (id, member_id, event_date, k
 	WHERE archived_at IS NULL;
 SELECT 'monolith parity', pg_temp.derived_same(:'direct_q'), pg_temp.derived_uses(pg_temp.derived_plan(:'direct_q'), 'events_fused'),
 	pg_temp.derived_clean('events_fused', 'events_via');
-DROP TABLE events, tenant_grants, org_members, tenants;
+CREATE TABLE native_events USING sift_table AS TABLE events;
+VACUUM (FREEZE, ANALYZE) native_events;
+CREATE INDEX native_scope ON native_events USING sift_scope (member_id, event_date)
+	WITH (pairs = 'org_members(member_id, tenant_id) using org_members_one',
+		dims = 'kind', measures = 'amount', refresh = 'manual')
+	WHERE archived_at IS NULL;
+SELECT replace(:'direct_q', 'FROM events', 'FROM native_events') AS native_q \gset
+SELECT 'table scope ready', state FROM sift.status('native_scope');
+INSERT INTO native_events VALUES (20001, 3, date '2025-01-02', 1, 1000000, NULL);
+SELECT * FROM sift.maintain('native_scope') \gset
+SELECT 'table scope with PartTail', state, pg_temp.derived_same(:'native_q') FROM sift.status('native_scope');
+VACUUM (FREEZE, ANALYZE) native_events;
+SELECT * FROM sift.maintain('native_scope') \gset
+SELECT 'table scope settled', state, pg_temp.derived_same(:'native_q'), pg_temp.derived_clean('native_scope')
+FROM sift.status('native_scope');
+
+DROP TABLE native_events, events, tenant_grants, org_members, tenants;
 DROP SCHEMA derived_scope_am;

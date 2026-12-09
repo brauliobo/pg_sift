@@ -17,6 +17,7 @@
 #include "core/shm/manifest.c"
 #include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
+#include "core/shm/manifest_snap.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
@@ -87,9 +88,10 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 {
 }
 
-void
+int
 sift_xact_callback(XactCallback callback, void *arg)
 {
+	return 0;
 }
 
 void

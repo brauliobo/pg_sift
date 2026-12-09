@@ -11,12 +11,12 @@ CREATE INDEX mu_c ON mu USING sift_col (id, v);
 INSERT INTO mu SELECT g, g FROM generate_series(1, 1000) g;
 
 SET sift.test_dsm_fail = 'chain_write';
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 SELECT count(*) FROM mu;
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 RESET sift.test_dsm_fail;
 
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 SET sift.enable_agg = on;
 SET sift.agg_force = on;
 SELECT count(*), sum(v) FROM mu;

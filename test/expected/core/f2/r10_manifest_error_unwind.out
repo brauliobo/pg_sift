@@ -10,7 +10,7 @@ CREATE TABLE mu (id int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX mu_c ON mu USING sift_col (id, v);
 INSERT INTO mu SELECT g, g FROM generate_series(1, 1000) g;
 SET sift.test_dsm_fail = 'chain_write';
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 ERROR:  sift test: a page of a new chain is not written (chain_write)
 SELECT count(*) FROM mu;
  count 
@@ -18,16 +18,16 @@ SELECT count(*) FROM mu;
   1000
 (1 row)
 
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 ERROR:  sift test: a page of a new chain is not written (chain_write)
 RESET sift.test_dsm_fail;
-INSERT INTO mu SELECT g, g FROM generate_series(1001, 2000) g;
+INSERT INTO mu SELECT g, g FROM generate_series(1001, 5500) g;
 SET sift.enable_agg = on;
 SET sift.agg_force = on;
 SELECT count(*), sum(v) FROM mu;
- count |   sum   
--------+---------
-  2000 | 2001000
+ count |   sum    
+-------+----------
+  5500 | 15127750
 (1 row)
 
 SELECT sift._test_f2_check('mu_c') ~ '^parts=' AS consistent;

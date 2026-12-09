@@ -66,6 +66,18 @@ sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransacti
 	}
 }
 
+void
+sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n)
+{
+	for (int i = 0; i < *n; i++)
+	{
+		SiftExtent ext = {.start = blocks[i], .nblocks = 1};
+
+		sift_fsm_release_quiet(rel, &ext, 1, InvalidFullTransactionId);
+	}
+	*n = 0;
+}
+
 FullTransactionId
 ReadNextFullTransactionId(void)
 {

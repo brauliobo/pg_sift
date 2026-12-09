@@ -20,11 +20,16 @@
 #include "core/f2/manifest/tierdir.c"
 #include "core/f2/manifest/rehome.c"
 #include "core/f2/manifest/part_edit.c"
+#include "core/f2/manifest/tail.c"
+#undef PT
+#include "core/f2/manifest/tail_xlog.c"
+#undef PT
 #include "core/f2/tier.c"
 
 /* Minimal in-memory page store for manifest tests */
 #define MAX_PAGES 32768
 char	   *BufferBlocks;
+int			NBuffers = MAX_PAGES;
 static char *pages_mem;
 static BlockNumber next_blk = 10;
 
@@ -38,6 +43,10 @@ typedef enum MockMode
 static MockMode mock_mode = MOCK_MEM;
 static uint32 mock_stream_total;
 
+static SiftColMetaPageData mock_meta;
+static SiftPartitionEntry mock_inline[2];
+static int mock_ninline;
+
 static void
 reset_store(void)
 {
@@ -50,6 +59,7 @@ reset_store(void)
 	memset(pages_mem, 0, (Size) MAX_PAGES * BLCKSZ);
 	next_blk = 10;
 	mock_mode = MOCK_MEM;
+	mock_ninline = 0;
 }
 
 static void
@@ -113,6 +123,52 @@ sift_page_sum_ok(const Page page)
 void
 sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
 {
+}
+
+void
+sift_page_expect_snap(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id, uint64 snap_ver)
+{
+}
+
+bool
+sift_standby_recycled(Relation rel, BlockNumber blk, uint64 lsn, uint64 snap_ver)
+{
+	return false;
+}
+
+bool
+sift_struct_epoch_enter(void)
+{
+	return true;
+}
+
+void
+sift_struct_epoch_leave(void)
+{
+}
+
+bool
+sift_part_page_lock_held(Relation rel, uint32 part_id, LOCKMODE lockmode)
+{
+	return false;
+}
+
+bool
+sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
+{
+	return false;
+}
+
+bool
+RecoveryInProgress(void)
+{
+	return false;
+}
+
+Buffer
+sift_col_meta_lock(Relation rel, int mode)
+{
+	return 1;
 }
 
 BlockNumber
@@ -294,12 +350,37 @@ UnlockReleaseBuffer(Buffer buf)
 {
 }
 
-static SiftColMetaPageData mock_meta;
-
 SiftColMetaPageData
 sift_col_meta_read(Relation rel)
 {
 	return mock_meta;
+}
+
+SiftColMetaPageData
+sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n)
+{
+	if (mock_ninline > 0)
+	{
+		if (inline_entries != NULL)
+			*inline_entries = memcpy(palloc(mock_ninline * sizeof(SiftPartitionEntry)), mock_inline, mock_ninline * sizeof(SiftPartitionEntry));
+		if (n != NULL)
+			*n = mock_ninline;
+		return mock_meta;
+	}
+	if (inline_entries != NULL)
+		*inline_entries = NULL;
+	if (n != NULL)
+		*n = 0;
+	return mock_meta;
+}
+
+void
+sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n)
+{
+	if (inline_entries != NULL)
+		*inline_entries = NULL;
+	if (n != NULL)
+		*n = 0;
 }
 
 uint64
@@ -444,8 +525,9 @@ run_partdir_4level(void *arg)
 
 		make_key(0, keys);
 		make_key((int64) (NLEAVES - 1) * 10, keys + SIFT_BOUND_BYTES);
-		sparse_t = sift_mf_read_tree_paths(NULL, &meta, keys, 2);
-		SIFT_CHECK(sparse_t->sparse && sparse_t->pages <= 5);
+		mock_meta = meta;
+		sparse_t = sift_mf_read_tree_paths(NULL, keys, 2);
+		SIFT_CHECK(sparse_t->sparse && sparse_t->pages <= 7);
 		dead.n = 0;
 		created.n = 0;
 		write_sparse(NULL, sparse_t, sparse_t->leaves, 2, &created, &root, &level, &dead);
@@ -471,7 +553,7 @@ run_partdir_4level(void *arg)
 	mr.entries = palloc(cap * sizeof(SiftPartitionEntry));
 	make_key(0, lo);
 	make_key((int64) NLEAVES * 10, hi);
-	sift_mf_collect_range(NULL, meta.partdir_root_blk, meta.partdir_level, lo, hi, &mr, &cap, false);
+	sift_mf_collect_range(NULL, meta.partdir_root_blk, meta.partdir_level, lo, hi, &mr, cap, false);
 	SIFT_CHECKF(mr.n == NLEAVES, "collect_range returned %d entries, expected %d", mr.n, NLEAVES);
 
 	/* Rehome pages_from picks up a high level-2 interior page on a 4-level tree */
@@ -518,6 +600,115 @@ test_partlist_huge(void)
 	mock_mode = MOCK_MEM;
 }
 
+static void
+test_part_tail_encode_decode(void)
+{
+	SiftPartitionEntry e = {0};
+	SiftPartTailView in = {
+		.tail_seq = 7,
+		.l0_head = 41,
+		.l0_pages = 3,
+		.l0_rows = 120,
+		.pd_head = 55,
+		.pd_pages = 2,
+		.pd_recs = 19,
+		.col_delta = {.magic = SIFT_COL_DELTA_ANCHOR_MAGIC, .version = SIFT_COL_DELTA_ANCHOR_VER, .delta_head_blkno = 88, .npages = 5, .flags = SIFT_CDLA_INDEXED_DIR},
+	};
+	SiftPartTailView out = {0};
+	PGAlignedBlock pg;
+	SiftPartTailPageData *pt;
+
+	SIFT_CHECK(!sift_partentry_is_tail_backed(&e));
+	SIFT_CHECK(sift_partentry_disk_tail_blk(&e) == InvalidBlockNumber);
+	sift_partentry_encode_tail(&e, InvalidBlockNumber);
+	e.flags |= SIFT_PARTENTRY_HAS_TIME0;
+	SIFT_CHECK(sift_partentry_is_tail_backed(&e));
+	SIFT_CHECK(e.l0_slab_blk == InvalidBlockNumber);
+	SIFT_CHECK(sift_partentry_disk_tail_blk(&e) == InvalidBlockNumber);
+	SIFT_CHECK(sift_partentry_bounds_time0(&e));
+
+	sift_partentry_encode_tail(&e, 77);
+	SIFT_CHECK(sift_partentry_disk_tail_blk(&e) == 77);
+	SIFT_CHECK(!sift_partentry_bounds_time0(&e));
+	e.flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
+	sift_mf_refresh_hot_active(&e);
+	SIFT_CHECK((e.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0);
+	SIFT_CHECK((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0);
+
+	sift_part_tail_format_image(pg.data, 12, 9, &in);
+	SIFT_CHECK(sift_part_tail_page_check(NULL, pg.data, 77, 9, 0) == NULL);
+	sift_part_tail_decode_page(pg.data, 77, &out);
+	SIFT_CHECK(out.tail_blk == 77 && out.tail_gen == 12 && out.tail_seq == 7);
+	SIFT_CHECK(out.l0_head == 41 && out.l0_pages == 3 && out.l0_rows == 120);
+	SIFT_CHECK(out.pd_head == 55 && out.pd_pages == 2 && out.pd_recs == 19);
+	SIFT_CHECK(out.has_col_delta && out.col_delta.delta_head_blkno == 88 && out.col_delta.npages == 5);
+	SIFT_CHECK(out.tail_backed);
+
+	sift_part_tail_apply_xlog_l0_pd(pg.data, 9, true, InvalidBlockNumber, 0, 0, true, 66, 4, 33);
+	SIFT_CHECK(sift_part_tail_page_check(NULL, pg.data, 77, 9, 0) == NULL);
+	sift_part_tail_decode_page(pg.data, 77, &out);
+	SIFT_CHECK(out.tail_seq == 8 && out.l0_head == InvalidBlockNumber && out.l0_pages == 0 && out.l0_rows == 0);
+	SIFT_CHECK(out.pd_head == 66 && out.pd_pages == 4 && out.pd_recs == 33);
+	SIFT_CHECK(out.col_delta.delta_head_blkno == 88 && out.col_delta.npages == 5);
+
+	pt = (SiftPartTailPageData *) SiftPageGetData(pg.data);
+	pt->l0_rows = 1;
+	SIFT_CHECK(sift_part_tail_page_check(NULL, pg.data, 77, 9, 0) != NULL);
+	pt->l0_rows = 0;
+	pt->tail_seq = 0;
+	SIFT_CHECK(sift_part_tail_page_check(NULL, pg.data, 77, 9, 0) != NULL);
+	pt->tail_seq = 8;
+	pt->magic = 0;
+	SIFT_CHECK(sift_part_tail_page_check(NULL, pg.data, 77, 9, 0) != NULL);
+}
+
+static void
+test_part_tail_read_chain_guards(void)
+{
+	RelationData rel = {0};
+	SiftPartTailView in = {
+		.tail_seq = 9,
+		.l0_head = 51,
+		.l0_pages = 2,
+		.l0_rows = 40,
+		.pd_head = 61,
+		.pd_pages = 1,
+		.pd_recs = 5,
+		.col_delta = {.magic = SIFT_COL_DELTA_ANCHOR_MAGIC, .version = SIFT_COL_DELTA_ANCHOR_VER, .delta_head_blkno = 71, .npages = 2, .flags = SIFT_CDLA_INDEXED_DIR},
+	};
+	SiftPartitionEntry live = {.part_id = 1, .manifest_gen = 6, .manifest_blk = InvalidBlockNumber};
+	SiftPartitionEntry stale;
+	SiftPartTailView out = {0};
+
+	reset_store();
+	make_key(0, live.key_lo);
+	make_key(100, live.key_hi);
+	sift_partentry_encode_tail(&live, 21);
+	sift_part_tail_format_image(pages_mem + (Size) 21 * BLCKSZ, 12, 1, &in);
+	mock_meta = (SiftColMetaPageData) {.manifest_version = 15, .npartitions = 1};
+	mock_inline[0] = live;
+	mock_ninline = 1;
+
+	/* Moved entry with part_gen == 0 must NOT bypass moved check and must return false */
+	stale = live;
+	stale.manifest_gen = 5;
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 0, 0, &out));
+	stale = live;
+	sift_partentry_encode_tail(&stale, 20);
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 0, 0, &out));
+
+	/* Unmoved entry with part_gen == 0 succeeds and reads live tail view */
+	SIFT_CHECK(sift_part_tail_read_chain(&rel, &live, 0, 0, &out));
+	SIFT_CHECK(out.tail_blk == 21 && out.tail_seq == 9 && out.l0_head == 51 && out.pd_head == 61 && out.has_col_delta);
+
+	/* Stale snap_manifest_ver detects moved entry; matching snap_manifest_ver succeeds */
+	stale = live;
+	stale.manifest_gen = 5;
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 14, 42, &out));
+	SIFT_CHECK(sift_part_tail_read_chain(&rel, &live, 15, 42, &out));
+	mock_ninline = 0;
+}
+
 int
 main(void)
 {
@@ -525,6 +716,8 @@ main(void)
 	test_tierdir_huge();
 	test_partdir_4level();
 	test_partlist_huge();
+	test_part_tail_encode_decode();
+	test_part_tail_read_chain_guards();
 	free(BufferBlocks);
 	return sift_check_summary();
 }

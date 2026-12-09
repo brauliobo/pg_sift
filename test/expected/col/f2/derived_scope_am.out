@@ -5,3 +5,6 @@ top 32|t|t
 independent reindex|t|t|t|t|t
 independent drop|t|t|t|t
 monolith parity|t|t|t
+table scope ready|ready
+table scope with PartTail|stale|t
+table scope settled|ready|t|t

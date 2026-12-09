@@ -35,10 +35,10 @@ mock_fsm_reclaim(Relation rel)
 #undef sift_fsm_release
 #undef sift_fsm_reclaim
 
-static PGAlignedBlock disk_pages[2];
+static PGAlignedBlock disk_pages[3];
 #define disk (disk_pages[0])
 char	   *BufferBlocks = disk_pages[0].data;
-int			NBuffers = 2;
+int			NBuffers = 3;
 
 void
 PageInit(Page page, Size pageSize, Size specialSize)
@@ -80,6 +80,30 @@ LockBuffer(Buffer buffer, int mode)
 {
 }
 
+Buffer
+sift_col_meta_lock(Relation rel, int mode)
+{
+	(void) rel;
+	(void) mode;
+	return 3;
+}
+
+const char *
+sift_index_ident(Relation rel)
+{
+	(void) rel;
+	return "mock_idx";
+}
+
+void
+sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages)
+{
+	(void) rel;
+	(void) root;
+	(void) out;
+	(void) pages;
+}
+
 void
 UnlockReleaseBuffer(Buffer buffer)
 {
@@ -92,11 +116,9 @@ BufferGetBlockNumber(Buffer buffer)
 }
 
 MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
+sift_mem_allocset_create(MemoryContext parent, const char *name pg_attribute_unused())
 {
-	(void) parent;
-	(void) name;
-	return CurrentMemoryContext;
+	return AllocSetContextCreate(parent, "fsm_corrupt_pages", ALLOCSET_DEFAULT_SIZES);
 }
 
 SiftFsmSlabDir
@@ -158,6 +180,25 @@ sift_manifest_read_scopes(Relation rel, const SiftColMetaPageData *meta, int *n)
 	(void) meta;
 	*n = 0;
 	return NULL;
+}
+
+SiftPartDesc *
+sift_manifest_read_parts(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry pg_attribute_unused(), int *nparts)
+{
+	*nparts = 0;
+	return palloc(sizeof(SiftPartDesc));
+}
+
+void
+sift_part_tail_read(Relation rel pg_attribute_unused(), const struct SiftPartitionEntry *entry pg_attribute_unused(), SiftPartTailView *out)
+{
+	*out = (SiftPartTailView) {.l0_head = InvalidBlockNumber,.pd_head = InvalidBlockNumber,.col_delta = {.delta_head_blkno = InvalidBlockNumber}};
+}
+
+SiftColDeltaPageReader
+sift_col_delta_disk_reader(SiftColDeltaDiskReader *d pg_attribute_unused())
+{
+	return (SiftColDeltaPageReader) {0};
 }
 
 /* A list page of class cls holding n extents, sealed */
@@ -291,9 +332,12 @@ test_sweep_collect_slabs_lifetime(void)
 	uint64		blocks = 0;
 	SiftPartDirPageData *pd;
 
+	sift_page_init_part(disk_pages[2].data, SIFT_PT_META, 0, 0);
+	*SIFT_COL_META(disk_pages[2].data) = s.meta;
 	sift_page_init_part(disk_pages[0].data, SIFT_PT_FSM_META, 0, 0);
 	memset(FSMM(disk_pages[0].data), 0, sizeof(*FSMM(disk_pages[0].data)));
 	FSMM(disk_pages[0].data)->magic = SIFT_FSM_MAGIC;
+	FSMM(disk_pages[0].data)->version = SIFT_FSM_VERSION_LEGACY;
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		FSMM(disk_pages[0].data)->class_head[k] = InvalidBlockNumber;
 	FSMM(disk_pages[0].data)->quarantine_head = InvalidBlockNumber;
@@ -306,6 +350,11 @@ test_sweep_collect_slabs_lifetime(void)
 	pd->magic = SIFT_PARTDIR_MAGIC;
 	pd->level = 0;
 	pd->nentries = 1;
+	((SiftPartitionEntry *) ((char *) pd + sizeof(SiftPartDirPageData)))[0] = (SiftPartitionEntry) {
+		.manifest_blk = InvalidBlockNumber,
+		.l0_slab_blk = InvalidBlockNumber,
+		.pend_del_blk = InvalidBlockNumber,
+	};
 	SiftPageSetUsed(disk_pages[1].data, sizeof(SiftPartDirPageData) + sizeof(SiftPartitionEntry));
 	sift_page_seal(disk_pages[1].data);
 

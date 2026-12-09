@@ -18,7 +18,7 @@
 #include "col/f2/del/pend.c"
 
 #define PAGES			1025
-#define PAIRS_PAGE		(PD_MAX_RECS / 2)
+#define PAIRS_PAGE		((int) (SIFT_PEND_DEL_CAP / 2))
 #define IDX_TIDS		((1 << 25) + 1)
 
 volatile sig_atomic_t InterruptPending = false;

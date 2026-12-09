@@ -159,7 +159,7 @@ SELECT sift._test_f2_slab_flush('s_idx', 1, NULL);
 SELECT sift._test_f2_check('s_idx');
              _test_f2_check             
 ----------------------------------------
- parts=1 quarantined=1/1 meta_free=8/16
+ parts=1 quarantined=1/1 meta_free=7/16
 (1 row)
 
 -- Deletes: below 64 rows they wait in the pending buffer and are subtracted when counting; more go straight to deletion vectors

@@ -159,6 +159,45 @@ sift_rowbuf_free(SiftRowBuf *rb)
 	pfree(rb);
 }
 
+bool
+sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->part_id = part_id;
+	out->manifest_blk = InvalidBlockNumber;
+	out->l0_slab_blk = InvalidBlockNumber;
+	out->pend_del_blk = InvalidBlockNumber;
+	return true;
+}
+
+void
+sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->tail_blk = InvalidBlockNumber;
+	out->l0_head = entry->l0_slab_blk;
+	out->pd_head = entry->pend_del_blk;
+	out->col_delta = sift_col_delta_anchor_none();
+}
+
+void
+sift_test_phase_wait(int phase)
+{
+	(void) phase;
+}
+
+SiftChainStamp
+sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
+{
+	return (SiftChainStamp) {0};
+}
+
+void
+sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftManifestEdit *edit)
+{
+	(void) sift_manifest_commit(rel, edit);
+}
+
 uint64
 sift_manifest_commit(Relation rel, const SiftManifestEdit *edit)
 {

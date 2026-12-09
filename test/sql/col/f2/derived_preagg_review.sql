@@ -94,5 +94,15 @@ FROM pg_indexes WHERE tablename = 'review_orders' AND indexdef LIKE '%USING sift
 SELECT vendor, sum(amount) FROM review_orders JOIN review_groups USING (vendor)
 WHERE group_id = 1 GROUP BY vendor ORDER BY vendor;
 
+CREATE TABLE review_rows (id int PRIMARY KEY, kind int, value int) USING sift_table;
+INSERT INTO review_rows SELECT i, i % 5, i FROM generate_series(1, 32768) i;
+VACUUM (FREEZE, ANALYZE) review_rows;
+CREATE INDEX review_quantiles ON review_rows USING sift_preagg (kind)
+	WITH (granularity = 'global', refresh = 'manual', sketches = 'kll(value)');
+SELECT sift.approx_percentile('review_quantiles', 'value', 1) AS initial_max;
+INSERT INTO review_rows VALUES (32769, 0, 1000000);
+SELECT sift.approx_percentile('review_quantiles', 'value', 1) AS approximate_max,
+	sift.approx_percentile('review_quantiles', 'value', 1, 'true') AS exact_max;
+DROP TABLE review_rows;
 DROP TABLE review_groups, review_orders;
 DROP EXTENSION pg_sift;

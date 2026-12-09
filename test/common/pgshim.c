@@ -12,6 +12,7 @@
 
 #include "access/transam.h"
 #include "access/xact.h"
+#include "commands/vacuum.h"
 #include "common/int.h"
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
@@ -37,6 +38,12 @@ ProcessInterrupts(void)
 {
 }
 
+__attribute__((weak)) void
+vacuum_delay_point(bool is_analyze)
+{
+	(void) is_analyze;
+}
+
 /* A test runs in a transaction that never aborts: the files it closes are its own */
 __attribute__((weak)) bool
 IsTransactionState(void)
@@ -49,9 +56,10 @@ sift_xact_touch(void)
 {
 }
 
-__attribute__((weak)) void
+__attribute__((weak)) int
 sift_xact_callback(XactCallback fn, void *arg)
 {
+	return 0;
 }
 
 __attribute__((weak)) void
@@ -407,6 +415,17 @@ MemoryContextMemAllocated(MemoryContext c, bool recurse)
 	return live;
 }
 
+__attribute__((weak)) MemoryContext
+GenerationContextCreate(MemoryContext parent, const char *name, Size minContextSize, Size initBlockSize, Size maxBlockSize)
+{
+	(void) parent;
+	(void) name;
+	(void) minContextSize;
+	(void) initBlockSize;
+	(void) maxBlockSize;
+	return (MemoryContext) 1;
+}
+
 void
 MemoryContextDelete(MemoryContext c)
 {
@@ -490,6 +509,8 @@ appendStringInfo(StringInfo s, const char *fmt,...)
 
 static jmp_buf try_jmp;
 static bool armed;
+static bool invariant_try;
+static const char *invariant_substr;
 void		(*pgshim_error_hook) (void);
 int			pgshim_sqlstate;
 char		pgshim_errmsg[512];
@@ -604,10 +625,38 @@ pgshim_try(void (*fn) (void *), void *arg)
 	return true;
 }
 
+bool
+pgshim_try_invariant(void (*fn) (void *), void *arg, const char *assert_substr)
+{
+	if (_setjmp(try_jmp))
+	{
+		invariant_try = false;
+		invariant_substr = NULL;
+		return false;
+	}
+	invariant_substr = assert_substr;
+	invariant_try = true;
+	armed = true;
+	fn(arg);
+	armed = false;
+	invariant_try = false;
+	invariant_substr = NULL;
+	return true;
+}
+
 #ifdef USE_ASSERT_CHECKING
 void
 ExceptionalCondition(const char *conditionName, const char *fileName, int lineNumber)
 {
+	if (invariant_try && (invariant_substr == NULL || (conditionName != NULL && strstr(conditionName, invariant_substr) != NULL)))
+	{
+		strlcpy(pgshim_errmsg, conditionName != NULL ? conditionName : "Assert", sizeof(pgshim_errmsg));
+		snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d Assert", fileName, lineNumber);
+		armed = false;
+		invariant_try = false;
+		invariant_substr = NULL;
+		_longjmp(try_jmp, 1);
+	}
 	fprintf(stderr, "TRAP: failed Assert(\"%s\"), File: \"%s\", Line: %d\n", conditionName, fileName, lineNumber);
 	abort();
 }

@@ -61,9 +61,10 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 {
 }
 
-void
+int
 sift_xact_callback(XactCallback callback, void *arg)
 {
+	return 0;
 }
 
 static void

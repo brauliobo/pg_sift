@@ -50,11 +50,12 @@ GetCurrentSubTransactionId(void)
 	return cur_subid;
 }
 
-void
+int
 sift_xact_callback(XactCallback cb, void *arg)
 {
 	saved_xact_cb = cb;
 	saved_xact_arg = arg;
+	return 0;
 }
 
 void

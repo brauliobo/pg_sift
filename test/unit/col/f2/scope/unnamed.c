@@ -24,10 +24,11 @@ GetCurrentSubTransactionId(void)
 	return cur_subid;
 }
 
-void
+int
 sift_xact_callback(XactCallback fn, void *arg)
 {
 	xact_cb = fn;
+	return 0;
 }
 
 void
