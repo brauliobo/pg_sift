@@ -1,0 +1,20 @@
+\set ECHO none
+base fixture|t|t|t
+events_proj|t|t
+events_proj_async|t|t
+events_part|t|t
+events_pa_async|t|t
+events_scope|t|t
+events_scope_async|t|t
+events_granule|t|t
+events_global|t|t
+size bounds|t|t|t|t
+global rollup|t|t|t|t|t
+global plan|t|t|t
+HOT updates|t
+no derived writes|t
+global with unmerged changes|t|t
+four linked inputs|t|t
+one compacted output|t|t
+algebraic merge|t
+compacted answer|t|t|t|t

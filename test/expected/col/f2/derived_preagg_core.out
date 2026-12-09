@@ -170,4 +170,16 @@ problems
 (1 row)
 DROP FUNCTION order_summary(text);
 DROP TABLE events, orders;
-DROP EXTENSION pg_sift;
+\set ECHO none
+basic is default|t
+part|t|t
+granule|t|t
+global|t|t
+HLL|t|t
+KLL bounds|t|t|t
+build integrity|t
+sparse overlay|t|t|t|t
+dense overlay|t|t|t|t
+off has no summaries|t|t
+monolith cube|t|t|t
+compensated sum|t|t|t

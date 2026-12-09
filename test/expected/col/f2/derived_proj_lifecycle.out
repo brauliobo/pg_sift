@@ -1,0 +1,21 @@
+\set ECHO none
+rejected missing base
+NOTICE:  bound to base index "orders_wide"
+explicit include|t|t
+NOTICE:  bound to base index "orders_narrow" among 2 covering indexes
+all base columns|t|t
+projection scans counted|t
+explicit reindex before refresh|t
+explicit name survives reindex|t|t
+rejected missing and non-covering bases
+pinned dependency|t
+retained pinned base
+blue-green dependency|t
+blue-green before refresh|t
+blue-green rebind|t|t
+auto reindex before refresh|t
+auto rebind after reindex|t|t
+last base retained|t|t|t
+cascade removed both indexes|t
+sift_table projection|t|t|t
+sift_table all columns|t|t|t

@@ -1,0 +1,97 @@
+Parsed test spec with 3 sessions
+
+starting permutation: rr clean_snapshot write compact snapshot writer_commit l2 refresh snapshot reader_commit snapshot check
+step rr: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step clean_snapshot: SELECT * FROM orders_snapshot(true);
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step write: 
+	BEGIN;
+	INSERT INTO orders VALUES (16385, 0, 35), (16386, 1, 45), (16387, 2, 55);
+	UPDATE orders SET amount = amount + 1000 WHERE id = 1;
+	DELETE FROM orders WHERE id IN (2, 3);
+
+step compact: DO $$ BEGIN PERFORM sift.merge('orders_col', true); END $$;
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step writer_commit: COMMIT;
+step l2: SELECT EXISTS (SELECT FROM sift.parts('orders_col') WHERE level = 2) AS compacted;
+compacted
+---------
+t        
+(1 row)
+
+step refresh: DO $$ BEGIN PERFORM sift.maintain('orders_pa'); END $$;
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step reader_commit: COMMIT;
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16385|164955|t     
+(1 row)
+
+step check: SELECT count(*) = 0 AS ok FROM sift.check('orders_pa');
+ok
+--
+t 
+(1 row)
+
+
+starting permutation: serial serial_snapshot next_base write snapshot writer_commit refresh snapshot reader_commit drop_base drop_last_base refresh snapshot check
+step serial: BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY;
+step serial_snapshot: SELECT * FROM orders_snapshot(false);
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step next_base: CREATE INDEX orders_next ON orders USING sift_col (id, kind, amount) WITH (key_order = 'id', preagg = 'off');
+step write: 
+	BEGIN;
+	INSERT INTO orders VALUES (16385, 0, 35), (16386, 1, 45), (16387, 2, 55);
+	UPDATE orders SET amount = amount + 1000 WHERE id = 1;
+	DELETE FROM orders WHERE id IN (2, 3);
+
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step writer_commit: COMMIT;
+step refresh: DO $$ BEGIN PERFORM sift.maintain('orders_pa'); END $$;
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16384|163840|t     
+(1 row)
+
+step reader_commit: COMMIT;
+step drop_base: DROP INDEX orders_col;
+step drop_last_base: DROP INDEX orders_next;
+ERROR:  cannot drop index orders_next because other objects depend on it
+step refresh: DO $$ BEGIN PERFORM sift.maintain('orders_pa'); END $$;
+step snapshot: SELECT * FROM orders_snapshot();
+ rows|amount|parity
+-----+------+------
+16385|164955|t     
+(1 row)
+
+step check: SELECT count(*) = 0 AS ok FROM sift.check('orders_pa');
+ok
+--
+t 
+(1 row)
+

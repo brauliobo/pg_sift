@@ -53,4 +53,105 @@ SELECT * FROM element_summary($q$SELECT i.kind, count(*), sum(i.score), count(*)
 
 DROP FUNCTION element_summary(text);
 DROP TABLE events;
+\set ECHO none
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+\ir test/common/sql/col/f2/derived.sql
+CREATE SCHEMA derived_preagg_unnest;
+SET search_path = derived_preagg_unnest, public;
+
+CREATE TABLE vendors (id int PRIMARY KEY, category text NOT NULL);
+CREATE TABLE category_map (id int PRIMARY KEY, category text, kind text, subkind text, mapped_kind text NOT NULL, mapped_subkind text,
+	UNIQUE (category, kind, subkind));
+INSERT INTO vendors VALUES (1, 'retail'), (2, 'wholesale');
+INSERT INTO category_map VALUES
+	(1, 'retail', 'a', 'x', 'first', 'common'), (2, 'retail', 'b', 'y', 'first', 'common'),
+	(3, 'wholesale', 'a', 'x', 'second', 'common'), (4, 'wholesale', 'b', 'y', 'second', 'other');
+CREATE INDEX vendors_col ON vendors USING sift_col (id, category) WITH (track_changes = 'id');
+CREATE INDEX category_map_col ON category_map USING sift_col (id, category, kind, subkind, mapped_kind, mapped_subkind)
+	WITH (track_changes = 'id');
+
+CREATE TABLE telemetry (id int PRIMARY KEY, vendor_id int, metrics jsonb, events jsonb) WITH (autovacuum_enabled = off);
+INSERT INTO telemetry
+SELECT i, 1 + i % 2,
+	CASE i % 19 WHEN 0 THEN NULL WHEN 1 THEN '{}' ELSE jsonb_build_object('rate', i % 11, 'score', i % 7 + 4) END,
+	CASE i % 13 WHEN 0 THEN NULL WHEN 1 THEN '{"items":[]}'
+	ELSE CASE WHEN i % 5 = 0 THEN '{"mapped":"yes"}'::jsonb ELSE '{}'::jsonb END
+	|| jsonb_build_object('items', jsonb_build_array(
+		jsonb_build_object('kind', 'a', 'subkind', 'x', 'status', 'open', 'score', i % 11),
+		jsonb_build_object('kind', 'b', 'subkind', 'y', 'status', 'open', 'score', (i + 4) % 11),
+		jsonb_build_object('kind', 'a', 'subkind', 'x', 'status', 'open', 'score', (i + 2) % 11),
+		jsonb_build_object('kind', 'b', 'subkind', 'y', 'status', 'closed', 'score', i % 7 + 4))) END
+FROM generate_series(1, 8400) i;
+VACUUM (FREEZE, ANALYZE) telemetry, vendors, category_map;
+CREATE INDEX telemetry_col ON telemetry USING sift_col (id, vendor_id, metrics, events)
+	WITH (key_order = 'id', preagg = 'off', paths = 'metrics.* float8, events.mapped astext, events.items[]{kind astext, subkind astext, status astext, score float8}');
+
+DO $$
+DECLARE detail text;
+BEGIN
+	BEGIN
+		CREATE INDEX telemetry_missing ON telemetry USING sift_preagg (vendor_id)
+			WITH (unnest = 'events.missing', dims = 'kind', measures = 'count(*)');
+	EXCEPTION WHEN OTHERS THEN
+		GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL;
+		IF SQLERRM ~ '(path|shred|cover)' AND concat_ws(' ', SQLERRM, detail) LIKE '%events%.missing%' THEN
+			RETURN;
+		END IF;
+		RAISE;
+	END;
+	RAISE EXCEPTION 'sift_preagg accepted an unshredded path';
+END $$;
+\echo rejected unshredded path
+
+CREATE INDEX telemetry_map ON telemetry USING sift_preagg (vendor_id)
+	WITH (unnest = 'metrics.*', granularity = 'granule', measures = 'avg(value), buckets(value, 6.0, 8.0)');
+CREATE INDEX telemetry_items ON telemetry USING sift_preagg (vendor_id)
+	WITH (unnest = 'events.items', granularity = 'granule', dims = 'mapped_kind, mapped_subkind, status',
+		measures = 'avg(score), buckets(score, 6.0, 8.0), per_fact',
+		list_lookup = 'vendor_id -> vendors(id, category) | category_map(category, kind=kind, subkind=subkind) -> (mapped_kind, mapped_subkind) bypass events.mapped');
+
+SELECT $$SELECT t.vendor_id, m.key, count(*), round(avg(m.value::float8)::numeric, 8),
+	count(*) FILTER (WHERE m.value::float8 < 6),
+	count(*) FILTER (WHERE m.value::float8 >= 6) - count(*) FILTER (WHERE m.value::float8 >= 8),
+	count(*) FILTER (WHERE m.value::float8 >= 8)
+FROM telemetry t CROSS JOIN LATERAL jsonb_each_text(t.metrics) m
+GROUP BY 1, 2$$ AS map_q,
+$$WITH mapped AS NOT MATERIALIZED (
+	SELECT t.id, t.vendor_id, m.kind AS mapped_kind, m.subkind AS mapped_subkind, m.status, m.score
+	FROM telemetry t JOIN vendors v ON v.id = t.vendor_id
+	JOIN LATERAL (
+		SELECT CASE WHEN jsonb_exists(t.events, 'mapped') THEN i.kind ELSE cm.mapped_kind END AS kind,
+			CASE WHEN jsonb_exists(t.events, 'mapped') THEN i.subkind ELSE cm.mapped_subkind END AS subkind,
+			i.status, i.score
+		FROM LATERAL (
+			SELECT it.kind, it.subkind, it.status, it.score
+			FROM jsonb_to_recordset(t.events->'items') AS it(kind text, subkind text, status text, score float8)
+			WHERE it.score IS NOT NULL
+		) i
+		LEFT JOIN LATERAL (
+			SELECT mapped_kind, mapped_subkind FROM category_map
+			WHERE category = v.category AND kind = i.kind AND subkind = i.subkind AND NOT jsonb_exists(t.events, 'mapped')
+			LIMIT 1
+		) cm ON true
+	) m ON true
+	WHERE m.kind IS NOT NULL
+		AND m.subkind IS NOT NULL
+)
+SELECT vendor_id, mapped_kind, mapped_subkind, status, count(DISTINCT id), round(avg(score)::numeric, 8),
+	count(*) FILTER (WHERE score < 6), count(*) FILTER (WHERE score >= 6 AND score < 8),
+	count(*) FILTER (WHERE score >= 8)
+FROM (
+	SELECT id, vendor_id, mapped_kind, mapped_subkind, status, avg(score) AS score
+	FROM mapped GROUP BY 1, 2, 3, 4, 5
+) facts GROUP BY 1, 2, 3, 4$$ AS items_q \gset
+
+SELECT pg_temp.derived_same(:'map_q') AS map_same, pg_temp.derived_same(:'items_q') AS items_same \gset
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT 'map rollup', :'map_same'::bool, pg_stat_get_numscans('telemetry_map'::regclass) > 0;
+SELECT 'mapped array rollup', :'items_same'::bool, pg_stat_get_numscans('telemetry_items'::regclass) > 0;
+SELECT 'storage integrity', pg_temp.derived_clean('telemetry_col', 'telemetry_map', 'telemetry_items');
+DROP TABLE telemetry, category_map, vendors;
+DROP SCHEMA derived_preagg_unnest;
 DROP EXTENSION pg_sift;

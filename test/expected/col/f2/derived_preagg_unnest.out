@@ -65,4 +65,8 @@ t|t
 (1 row)
 DROP FUNCTION element_summary(text);
 DROP TABLE events;
-DROP EXTENSION pg_sift;
+\set ECHO none
+rejected unshredded path
+map rollup|t|t
+mapped array rollup|t|t
+storage integrity|t

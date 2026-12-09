@@ -1,0 +1,7 @@
+\set ECHO none
+one hop|t|t
+two hops|t|t
+top 32|t|t
+independent reindex|t|t|t|t|t
+independent drop|t|t|t|t
+monolith parity|t|t|t

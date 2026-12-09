@@ -1031,6 +1031,12 @@ col/f2/delta_pred_prune	0.80
 col/f2/delta_pull_sink	0.32
 col/f2/delta_unnest_pull	3.68
 col/f2/delta_wrap_filter	1.00
+# Planning estimates for the derived AM overlay.
+col/f2/derived_preagg_core	1.50
+col/f2/derived_preagg_unnest	1.50
+col/f2/derived_proj_lifecycle	2.50
+col/f2/derived_scale_bounds	5.00
+col/f2/derived_scope_am	1.50
 col/f2/diag_o1_stats	1.00
 col/f2/dv_aborted_deleter_fold	1.32
 col/f2/dv_delta_chunks	0.36

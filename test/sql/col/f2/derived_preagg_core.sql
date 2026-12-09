@@ -98,4 +98,97 @@ SELECT count(*) AS problems FROM sift.check('events_summary');
 
 DROP FUNCTION order_summary(text);
 DROP TABLE events, orders;
+\set ECHO none
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+\ir test/common/sql/col/f2/derived.sql
+CREATE SCHEMA derived_preagg_core;
+SET search_path = derived_preagg_core, public;
+
+CREATE TABLE orders (id int, tenant_id int, event_time timestamp, amount int, score float8, customer_id int, archived_at date, active bool)
+	WITH (autovacuum_enabled = off);
+CREATE INDEX orders_col ON orders USING sift_col (id, tenant_id, event_time, amount, score, customer_id, archived_at, active)
+	WITH (key_order = 'id');
+CREATE INDEX orders_basic ON orders USING sift_col (id, tenant_id, event_time, amount, score, customer_id, archived_at, active)
+	WITH (key_order = 'id', preagg = 'basic');
+SELECT $load$INSERT INTO orders
+SELECT i, i %% 4, TIMESTAMP '2025-01-01' + (i %% 49) * INTERVAL '1 day',
+	CASE WHEN i %% 13 <> 0 THEN i %% 97 - 48 END,
+	CASE i %% 3 WHEN 0 THEN 1e10 WHEN 1 THEN -1e10 ELSE (i %% 17) * 0.125 END,
+	CASE WHEN i %% 17 <> 0 THEN i %% 113 END,
+	CASE WHEN i %% 7 = 0 THEN DATE '2025-03-01' END, i %% 3 = 0
+FROM generate_series(%s, %s) i$load$ AS load \gset
+SELECT format(:'load', 12501, 16596) \gexec
+SELECT sift.promote('orders_col'), sift.promote('orders_basic') \g /dev/null
+VACUUM (FREEZE, ANALYZE) orders;
+
+SELECT 'basic is default', base.bytes > 0 AND base.bytes = explicit.bytes
+FROM (SELECT sum(preagg_bytes) AS bytes FROM sift.parts('orders_col') WHERE kind = 'immutable') base
+CROSS JOIN (SELECT sum(preagg_bytes) AS bytes FROM sift.parts('orders_basic') WHERE kind = 'immutable') explicit;
+DROP INDEX orders_basic;
+SELECT format(:'load', 1, 12500) \gexec
+ANALYZE orders;
+CREATE INDEX orders_part ON orders USING sift_preagg (tenant_id) INCLUDE (amount)
+	WITH (granularity = 'part');
+CREATE INDEX orders_granule ON orders USING sift_preagg (date_trunc('day', event_time), tenant_id)
+	WITH (granularity = 'granule', measures = 'count(*), count(*) FILTER (WHERE active), count(DISTINCT customer_id), sum(score)')
+	WHERE archived_at IS NULL;
+CREATE INDEX orders_global ON orders USING sift_preagg (date_trunc('month', event_time), tenant_id)
+	WITH (granularity = 'global', measures = 'count(*), sum(amount), min(amount), max(amount), avg(amount)',
+		sketches = 'hll(customer_id), kll(amount)');
+
+SELECT $$SELECT tenant_id, count(*), count(amount), sum(amount), avg(amount), min(amount), max(amount)
+	FROM orders GROUP BY tenant_id$$ AS part_q,
+	$$SELECT date_trunc('day', event_time), tenant_id, count(*), count(*) FILTER (WHERE active),
+		count(DISTINCT customer_id), sum(score) FROM orders WHERE archived_at IS NULL GROUP BY 1, 2$$ AS granule_q,
+	$$SELECT date_trunc('month', event_time), tenant_id, count(*), sum(amount), min(amount), max(amount), avg(amount)
+	FROM orders GROUP BY 1, 2$$ AS global_q,
+	$$SELECT date_trunc('month', event_time), tenant_id, sift.approx_count_distinct(customer_id)
+	FROM orders GROUP BY 1, 2$$ AS hll_q \gset
+
+SELECT split_part(q.idx, '_', 2), pg_temp.derived_same(q.sql), pg_temp.derived_uses(pg_temp.derived_plan(q.sql), q.idx)
+FROM (VALUES (1, 'orders_part', :'part_q'), (2, 'orders_granule', :'granule_q'),
+	(3, 'orders_global', :'global_q')) q(ord, idx, sql) ORDER BY ord;
+SELECT 'HLL', pg_temp.derived_same(:'hll_q'), pg_temp.derived_uses(pg_temp.derived_plan(:'hll_q'), 'orders_global');
+SELECT 'KLL bounds',
+	sift.approx_percentile('orders_global', 'amount', 0) = min(amount),
+	sift.approx_percentile('orders_global', 'amount', 1) = max(amount),
+	abs(sift.approx_percentile('orders_global', 'amount', 0.5) - percentile_disc(0.5) WITHIN GROUP (ORDER BY amount)) <= 3
+FROM orders;
+SELECT 'build integrity', count(*) >= 2 AND pg_temp.derived_clean('orders_col', 'orders_part', 'orders_granule', 'orders_global')
+FROM sift.parts('orders_col') WHERE kind = 'immutable';
+
+DELETE FROM orders WHERE id = 7;
+UPDATE orders SET amount = -150, score = 17.25, archived_at = NULL WHERE id = 14;
+SELECT 'sparse overlay', pg_temp.derived_same(:'part_q'), pg_temp.derived_same(:'granule_q'), pg_temp.derived_same(:'global_q'),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'part_q'), 'orders_part');
+
+DELETE FROM orders WHERE id % 8 <> 0;
+UPDATE orders SET archived_at = DATE '2025-03-02' WHERE id % 32 = 0;
+SELECT 'dense overlay', pg_temp.derived_same(:'part_q'), pg_temp.derived_same(:'granule_q'), pg_temp.derived_same(:'global_q'),
+	pg_temp.derived_clean('orders_col', 'orders_part', 'orders_granule', 'orders_global');
+DROP INDEX orders_part, orders_granule, orders_global;
+ALTER INDEX orders_col SET (preagg = 'off');
+REINDEX INDEX orders_col;
+SELECT 'off has no summaries', count(*) > 0 AND coalesce(sum(preagg_bytes), 0) = 0, pg_temp.derived_same(:'part_q')
+FROM sift.parts('orders_col') WHERE kind = 'immutable';
+ALTER INDEX orders_col SET (preagg = 'cube(tenant_id: amount)');
+REINDEX INDEX orders_col;
+SELECT 'monolith cube', sum(preagg_bytes) > 0, pg_temp.derived_same(:'part_q'), pg_temp.derived_clean('orders_col')
+FROM sift.parts('orders_col') WHERE kind = 'immutable';
+CREATE TABLE items (id int, kind int, score float8) WITH (autovacuum_enabled = off);
+INSERT INTO items SELECT i, i / 3000,
+	CASE i % 3 WHEN 0 THEN 1e16 WHEN 1 THEN 0.125 ELSE -1e16 END
+FROM generate_series(0, 8999) i;
+VACUUM (FREEZE, ANALYZE) items;
+CREATE INDEX items_col ON items USING sift_col (id, kind, score) WITH (key_order = 'id', preagg = 'off');
+CREATE INDEX items_pa ON items USING sift_preagg (kind)
+	WITH (granularity = 'global', measures = 'sum(score)');
+SELECT $$SELECT kind, sum(score) AS score FROM items GROUP BY kind$$ AS float_q \gset
+SELECT 'compensated sum', count(*) = 3 AND bool_and(score = 125),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'float_q'), 'items_pa'), pg_temp.derived_clean('items_col', 'items_pa')
+FROM (:float_q) sums;
+DROP TABLE orders, items;
+DROP SCHEMA derived_preagg_core;
 DROP EXTENSION pg_sift;
