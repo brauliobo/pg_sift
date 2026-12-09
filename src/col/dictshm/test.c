@@ -507,7 +507,7 @@ sift_test_dsm_entries(PG_FUNCTION_ARGS)
 	uint32		users;
 
 	InitMaterializedSRF(fcinfo, 0);
-	for (int i = 0; sift_dsm_entry(i, &name, &build, &size, &handle, &users); i++)
+	for (int i = 0; sift_dsm_entry(i, PG_GETARG_BOOL(0), &name, &build, &size, &handle, &users); i++)
 	{
 		Datum		v[5] = {CStringGetTextDatum(name), CStringGetTextDatum(build), Int64GetDatum(size), Int64GetDatum(handle), Int32GetDatum(users)};
 		bool		n[5] = {false};

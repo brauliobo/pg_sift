@@ -684,7 +684,7 @@ CREATE FUNCTION sift._test_col_rollup_worker() RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_col_rollup_worker' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_dsm_magic(magic int8) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_dsm_magic' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_dsm_entries(OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
+CREATE FUNCTION sift._test_dsm_entries(others_only bool DEFAULT false, OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_dsm_entries' LANGUAGE C;
 CREATE FUNCTION sift._test_dsm_alive(handle int8) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_dsm_alive' LANGUAGE C STRICT;

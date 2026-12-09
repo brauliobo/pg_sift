@@ -618,7 +618,7 @@ char		sift_dsm_test_build[16];
 SiftDsmDeferred sift_dsm_deferred[SIFT_DSM_DEFERRED_MAX];
 
 bool
-sift_dsm_entry(int i, const char **name, const char **build, uint64 *size, dsm_handle *handle, uint32 *users)
+sift_dsm_entry(int i, bool others_only, const char **name, const char **build, uint64 *size, dsm_handle *handle, uint32 *users)
 {
 	DirEnt	   *e;
 
@@ -632,6 +632,8 @@ sift_dsm_entry(int i, const char **name, const char **build, uint64 *size, dsm_h
 	*size = e->size;
 	*handle = e->handle;
 	*users = pg_atomic_read_u32(&e->users);
+	if (others_only && *handle != DSM_HANDLE_INVALID && dsm_find_mapping(*handle) != NULL)
+		(*users)--;
 	return true;
 }
 

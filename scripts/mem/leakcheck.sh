@@ -163,7 +163,7 @@ LEAK_IDLE_LOCKS="SELECT format('session %s %s holds %s on %s', a.pid, a.state, l
 	WHERE a.backend_type = 'client backend' AND a.pid <> pg_backend_pid() AND l.granted
 		AND l.locktype NOT IN ('virtualxid', 'transactionid') AND a.state = 'idle'"
 
-# The shared tables of the test library (col/dsmreg.c) count the backends that map them: with no client session left every count is 0. A backend gives
+# The shared tables of the test library (col/dsmreg.c) count the backends that map them: the probe asks for mappings held by other backends. A backend gives
 # its count back when it detaches its segments, after it left pg_stat_activity, so the read repeats while any is above 0. Needs the test library
 # (pg_sift_test): a cluster without the extension (a released library, whose build still ships the helper extension; a stock node that never loads pg_sift) has no counts to read.
 # A primary reads them through a temporary function of the session over the C function of the library (no database or extension to create and drop); a standby cannot
@@ -171,7 +171,7 @@ LEAK_IDLE_LOCKS="SELECT format('session %s %s holds %s on %s', a.pid, a.state, l
 # The maintenance launcher of a preloaded server (a child of the postmaster in DATA) maps the tables of its scheduler for as long as it lives: that is its mapping, not a session's
 # A maintenance worker maps the tables of its work while it naps between runs: the check ends the workers first, and their exit gives back what they mapped
 LEAK_LAUNCHER_TABLES='{sift_maint,sift_workers_2,sift_pacer_2,sift_shm_ledger_2}'
-LEAK_DSM_FN="CREATE FUNCTION pg_temp.leak_dsm_entries(OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
+LEAK_DSM_FN="CREATE FUNCTION pg_temp.leak_dsm_entries(others_only bool, OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
 	AS 'pg_sift', 'sift_test_dsm_entries' LANGUAGE C"
 # leak_children DATA: the process titles of the children of the postmaster of DATA, one a line (read from /proc: pgrep scans every process of the host)
 leak_children() {
@@ -200,7 +200,7 @@ leak_shared_tables() {
 	leak_psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'" >/dev/null
 	for _ in $(seq 100); do
 		out=$(leak_psql "${make[@]}" -c "SELECT format('shared table %s is mapped by %s backend(s) with no session left', name, users)
-			FROM $fn() WHERE users > CASE WHEN name = ANY ('$LEAK_LAUNCHER_TABLES') THEN $(leak_launchers "$1") ELSE 0 END")
+			FROM $fn(true) WHERE users > CASE WHEN name = ANY ('$LEAK_LAUNCHER_TABLES') THEN $(leak_launchers "$1") ELSE 0 END")
 		[[ -n $out ]] || break
 		sleep 0.05
 	done

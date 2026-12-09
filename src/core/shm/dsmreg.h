@@ -65,7 +65,7 @@ extern char sift_dsm_test_build[16];
 extern uint32 sift_dsm_test_magic(uint32 magic);
 extern void sift_dsm_test_leak_user(void);
 extern void sift_dsm_test_register(const char *name, Size size, SiftDsmInit init);
-extern bool sift_dsm_entry(int i, const char **name, const char **build, uint64 *size, dsm_handle *handle, uint32 *users);
+extern bool sift_dsm_entry(int i, bool others_only, const char **name, const char **build, uint64 *size, dsm_handle *handle, uint32 *users);
 
 #define SIFT_DSM_DEFERRED_MAX	8
 typedef struct SiftDsmDeferred
