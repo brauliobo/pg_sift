@@ -1,0 +1,13 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+case5 o1 bounds|t|t|t|t|t|t
+l0 maintain idle|t
+l0 skip|t|t|t|t|t
+unsettled dv parity|t
+settled dv + insert global rollup|t|t|t
+unsettled update + hot parity|t
+settled update + hot parity|t|t
+repeatable read preserved|t
+partial dv batch 1|t|t|t|t
+partial dv batch 2|t|t|t|t
+partial dv batch 3|t|t|t|t
