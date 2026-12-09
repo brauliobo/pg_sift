@@ -23,7 +23,10 @@
 static const char *const am_names[] = {
 	[SIFT_API_BM25] = "sift",
 	[SIFT_API_COL] = "sift_col",
-	[SIFT_API_TABLE] = "sift_table"
+	[SIFT_API_TABLE] = "sift_table",
+	[SIFT_API_PROJ] = "sift_proj",
+	[SIFT_API_PREAGG] = "sift_preagg",
+	[SIFT_API_SCOPE] = "sift_scope"
 };
 
 const char *
@@ -53,14 +56,12 @@ sift_api_am_of(Relation rel, SiftApiAm *am)
 }
 
 /* An index is opened with its table locked first, in the order of DROP TABLE and TRUNCATE: a caller that holds the index and then asks for its table (sift.maintain) waits for them */
-static SiftApiRel
-api_open(Oid relid, LOCKMODE lock, bool allow_scope, bool *is_scope)
+SiftApiRel
+sift_api_open(Oid relid, LOCKMODE lock)
 {
 	SiftApiRel	r = {0};
 	Oid			heapoid = IndexGetRelation(relid, true);
 
-	if (is_scope != NULL)
-		*is_scope = false;
 	sift_inspect_expect(relid, NULL, NULL);
 	if (!sift_may_inspect_rel(sift_rel_must_exist(relid)))
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
@@ -68,17 +69,14 @@ api_open(Oid relid, LOCKMODE lock, bool allow_scope, bool *is_scope)
 		LockRelationOid(heapoid, lock);
 	r.rel = relation_open(relid, lock);
 	if (!sift_api_am_of(r.rel, &r.am))
-	{
-		if (!allow_scope || r.rel->rd_rel->relam != sift_catalog()->scope_am)
-			ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift index or sift_table", RelationGetRelationName(r.rel))));
-		r.am = SIFT_API_COL;
-		if (is_scope != NULL)
-			*is_scope = true;
-	}
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift index or sift_table", RelationGetRelationName(r.rel))));
 	sift_check_inspect(RelationGetRelid(r.rel));
 	if (r.rel->rd_rel->relkind == RELKIND_INDEX)
 		sift_inspect_require_ready(r.rel);
 	r.peek = sift_meta_peek_format(r.rel);
+	if (!sift_meta_inspect_compatible(r.peek, r.am))
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+						errmsg("derived index \"%s\" requires format major 2", RelationGetRelationName(r.rel))));
 	if (r.peek.status == SIFT_FMT_OTHER)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -93,18 +91,6 @@ api_open(Oid relid, LOCKMODE lock, bool allow_scope, bool *is_scope)
 	}
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	return r;
-}
-
-SiftApiRel
-sift_api_open(Oid relid, LOCKMODE lock)
-{
-	return api_open(relid, lock, false, NULL);
-}
-
-SiftApiRel
-sift_api_open_scope(Oid relid, LOCKMODE lock, bool *is_scope)
-{
-	return api_open(relid, lock, true, is_scope);
 }
 
 void

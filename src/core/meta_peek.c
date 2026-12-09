@@ -140,7 +140,7 @@ sift_maint_rescan_db(void)
 
 		if (cls->relpersistence == RELPERSISTENCE_TEMP ||
 			!(cls->relkind == RELKIND_INDEX || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) ||
-			(!sift_api_am_by_oid(cls->relam, &am) && !sift_am_is_derived(sift_derived_kind(cls->relam))))
+			!sift_api_am_by_oid(cls->relam, &am))
 			continue;
 		if ((cls->relkind == RELKIND_INDEX) == (am == SIFT_API_TABLE))
 			continue;
@@ -200,6 +200,12 @@ sift_maint_rescan_db(void)
 	pfree(oids);
 	PopActiveSnapshot();
 	CommitTransactionCommand();
+}
+
+bool
+sift_meta_inspect_compatible(SiftMetaPeek peek, SiftApiAm am)
+{
+	return !sift_api_am_is_derived(am) || peek.status != SIFT_FMT_KNOWN || peek.major == SIFT_FORMAT2_MAJOR;
 }
 
 const SiftInspectOps *

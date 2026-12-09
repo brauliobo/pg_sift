@@ -5,7 +5,7 @@ sift.async_maintenance	all	`on`, `off`	Run the background maintenance scheduler:
 sift.backend_cache_kb	all	`0..max` kB	Hard per-backend LRU cache cap (-1 unlimited removed in 6.0)	OPERATIONS.md#1-the-3-budget-o1-memory-model	3.3	
 sift.count_refusals	sift_col, sift_table	`on`, `off`	Record aggregate refusal counts in sift.stats()	ARCHITECTURE.md#refusal-slugs	3.6	
 sift.dead_rewrite_pct	sift_col, sift_table	`1..100`	Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct)	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0	
-sift.enable_agg	sift_col, sift_table, sift_proj	`on`, `off`	Allow planner to select Custom Scan (SiftAgg) and Top-N pushdown	ANALYTICS.md#1-designing-a-sift_col-index	3.0	
+sift.enable_agg	sift_col, sift_table, sift_proj	`on`, `off`	Allow SiftAgg and Top-N pushdown. Standalone projection scans also require `sift.enable_scan`.	ANALYTICS.md#1-designing-a-sift_col-index	3.0
 sift.enable_col_scan	sift_col	`on`, `off`	Allow planner to use sift_col bitmap and index-only scans	ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops	3.3	
 sift.enable_scan	BM25, sift_proj	`on`, `off`	Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
 sift.explain_refusals	sift_col, sift_table	`on`, `off`	Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan	ARCHITECTURE.md#refusal-slugs	3.6	

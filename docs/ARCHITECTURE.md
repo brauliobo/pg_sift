@@ -82,6 +82,12 @@ Inspect refusals with `SET sift.explain_refusals = on`, `EXPLAIN (SIFT)` (PG 18+
 | `join` | semantic | the statement joins more tables than the scan looks up, or joins them in a way it does not | Join the fact table to at most 16 small tables, each on equalities of its keys, or aggregate the rest of the join in an outer query. |
 | `two_arms` | semantic | the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id | Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id. |
 | `window_first` | semantic | the first rows of each group, asked with a window function (rn = 1, rn <= N), are not the one window of a sub-select the scan computes | Ask the first rows of each group with one window (row_number(), rank() or dense_rank() OVER (PARTITION BY .. ORDER BY ..)) in the sub-select, and compute the others in an outer query. |
+| `predicate` | semantic | the query does not imply the predicate of the derived or base index | Include the partial index predicate in the query's WHERE clause, or build an index that covers the rows requested. |
+| `unlinked` | semantic | the derived index has no usable stored parts for its base | Run sift.maintain on the derived index to populate or refresh it. |
+| `detached` | semantic | the derived index has no usable columnar base | Create or identify a covering Format 2 sift_col index, bind it with ALTER INDEX SET (base = ...), and run sift.maintain. |
+| `stale` | semantic | the stored parts belong to an earlier base or index definition | Run sift.maintain on the derived index to rebuild its stored parts. |
+| `serializable` | semantic (by design) | the stored summary cannot cover the scan under SERIALIZABLE | Keep SERIALIZABLE to use the regular plan, or use READ COMMITTED if the query can use that isolation level. |
+| `derived_shape` | semantic | the query does not match the stored order, grouping, measures or lookup keys | Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query. |
 | `group_memory` | semantic (by design) | the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan | None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory. |
 <!-- refusals:end -->
 

@@ -368,6 +368,7 @@ TESTING_REGRESS += col/zone/jnull
 TESTING_REGRESS += col/zone/keep
 TESTING_REGRESS += col/zone/window
 
+TESTING_REGRESS += col/f2/derived_inspection
 TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_lookup

@@ -32,6 +32,12 @@
 	X(JOIN, "join", "the statement joins more tables than the scan looks up, or joins them in a way it does not", 0, 0, "Join the fact table to at most 16 small tables, each on equalities of its keys, or aggregate the rest of the join in an outer query.") \
 	X(TWO_ARMS, "two_arms", "the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id", 0, 0, "Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.") \
 	X(WINDOW_FIRST, "window_first", "the first rows of each group, asked with a window function (rn = 1, rn <= N), are not the one window of a sub-select the scan computes", 0, 0, "Ask the first rows of each group with one window (row_number(), rank() or dense_rank() OVER (PARTITION BY .. ORDER BY ..)) in the sub-select, and compute the others in an outer query.") \
+	X(PREDICATE, "predicate", "the query does not imply the predicate of the derived or base index", 0, 0, "Include the partial index predicate in the query's WHERE clause, or build an index that covers the rows requested.") \
+	X(UNLINKED, "unlinked", "the derived index has no usable stored parts for its base", 0, 0, "Run sift.maintain on the derived index to populate or refresh it.") \
+	X(DETACHED, "detached", "the derived index has no usable columnar base", 0, 0, "Create or identify a covering Format 2 sift_col index, bind it with ALTER INDEX SET (base = ...), and run sift.maintain.") \
+	X(STALE, "stale", "the stored parts belong to an earlier base or index definition", 0, 0, "Run sift.maintain on the derived index to rebuild its stored parts.") \
+	X(SERIALIZABLE, "serializable", "the stored summary cannot cover the scan under SERIALIZABLE", 0, 1, "Keep SERIALIZABLE to use the regular plan, or use READ COMMITTED if the query can use that isolation level.") \
+	X(DERIVED_SHAPE, "derived_shape", "the query does not match the stored order, grouping, measures or lookup keys", 0, 0, "Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query.") \
 	X(GROUP_MEMORY, "group_memory", "the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan", 0, 1, "None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory.")
 
 typedef enum AggRefusal
@@ -96,6 +102,7 @@ extern void agg_refusals_begin(void);
  * The statement EXPLAIN (SIFT) explains is planned (its outermost planning ended, ps its plan; NULL: none): the arms it priced join its refusals, and what it plans while it runs is not its
  * own. With sift.explain_refusals or sift.count_refusals they are reported now.
  */
+struct PlannedStmt;
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
 extern bool sift_agg_refusal_row(int i, const char **slug, const char **text, const char **action, bool *limit);

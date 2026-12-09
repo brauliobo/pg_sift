@@ -441,21 +441,24 @@ def live():
             return
         seen = set()
         plain = {(k[0], o.get('fname', k[1])) for k, o in objs.items() if not k[1].startswith('_')}   # the names starting with _ are internal: listed in no direction
-        texts = {}   # the comments an overloaded name has
-        for (kd, nm), t in comments.items():
-            texts.setdefault((kd, nm.split('(')[0]), set()).add(t.strip())
+        texts = {}
+        for k, obj in objs.items():
+            texts.setdefault((k[0], obj.get('fname', k[1])), []).append(comments.get(k, '').strip())
         for kind, name, desc in list(csv.reader(r.stdout.splitlines(True)))[1:]:
             if name.startswith('_'):
                 continue
             seen.add((kind, name))
             if (kind, name) in plain:
-                if (kind, name) in texts and desc.strip() not in texts[(kind, name)]:
+                expected = texts[(kind, name)]
+                if desc.strip() in expected:
+                    expected.remove(desc.strip())
+                else:
                     err('live: the COMMENT on %s %s in the database differs from the script' % (kind, name))
             elif not (kind == 'opclass' and any(fnmatch.fnmatch(name, g) for g in globs)):
                 err('live: %s %s is in the database but not in sql/pg_sift--%s.sql as scripts/gen/reference.sh reads it (a DO block or a statement it does not parse: add the name to docs/reference-notes.tsv)' % (kind, name, latest))
-        for k in plain:
-            if k not in seen:
-                err('live: %s %s is in sql/pg_sift--%s.sql but not in the database' % (k[0], k[1], latest))
+        for kind, name in plain:
+            if (kind, name) not in seen or texts[(kind, name)]:
+                err('live: missing %s %s or its expected COMMENT from sql/pg_sift--%s.sql' % (kind, name, latest))
         for g in globs:
             if not any(k[0] == 'opclass' and fnmatch.fnmatch(k[1], g) for k in seen):
                 err('live: no operator class matches %s of docs/reference-notes.tsv' % g)

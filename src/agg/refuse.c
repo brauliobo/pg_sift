@@ -46,7 +46,6 @@
 PG_FUNCTION_INFO_V1(sift_agg_explain_why);
 PG_FUNCTION_INFO_V1(sift_agg_refusal_slugs);
 
-/* sift_explain_refusals: the reasons are noted (the notice, sift.count_refusals or sift.explain_why asked for them) */
 bool		sift_explain_refusals = false;
 static bool notice_refusals = false;
 static bool count_refusals = false;
@@ -112,7 +111,6 @@ static const char *const limit_names[] = {
 #undef LIMIT_NAME
 };
 
-
 static const char *
 candidate_label(const char *arm)
 {
@@ -122,7 +120,8 @@ candidate_label(const char *arm)
 		const char *label;
 	} candidates[] = {
 		{"single", "Aggregate"}, {"scope", "Scope"}, {"topn", "Top-N"},
-		{"window", "Window"}, {"search", "Search"}, {"index", "Index scan"}
+		{"window", "Window"}, {"search", "Search"}, {"index", "Index scan"},
+		{"sift_proj", "Projection"}, {"sift_preagg", "Preaggregate"}, {"sift_scope", "Scope index"}
 	};
 
 	for (int i = 0; i < lengthof(candidates); i++)
@@ -131,7 +130,6 @@ candidate_label(const char *arm)
 	return arm;
 }
 
-/* The row of sift.explain_why; the SQL of 5.1 has no action, before ALTER EXTENSION UPDATE */
 #define WHY_NCOLS 7
 static const Oid why_types[WHY_NCOLS] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
 static const Oid why_types_51[WHY_NCOLS - 1] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
@@ -527,6 +525,15 @@ why_arms(const PlannedStmt *ps)
 		{
 			if (strcmp(a->name, "scope") == 0)
 				a->used = sift_agg_scope_planned(ps);
+			else if (strncmp(a->name, "sift_", 5) == 0)
+			{
+				Oid		am = get_index_am_oid(a->name, true);
+
+				a->used = plan_has(ps->planTree, ps->subplans, sift_agg_plan_uses_derived, am);
+				foreach_ptr(Plan, sub, ps->subplans)
+					if (!a->used)
+						a->used = plan_has(sub, ps->subplans, sift_agg_plan_uses_derived, am);
+			}
 			else
 				for (int i = 0; i < lengthof(agg_arm_names); i++)
 					if (strcmp(a->name, agg_arm_names[i]) == 0)
@@ -743,12 +750,6 @@ tables_have_source(const PlannedStmt *ps, Oid amoid)
 	return false;
 }
 
-/*
- * No arm of the pushdown noted the statement. One that aggregates over a table with a source was given up by a planner of the pushdown before it priced a path or named
- * a reason: the row "single" says so (other), as no cost was compared. One that does not aggregate: the row "index" says whether the plan reads a sift_col index, and if
- * not why. The statement is planned again with the sequential scan off: a plan with a sift_col index then is the one the normal plan was estimated cheaper than (cost, with
- * both costs); none means no table is a sift_table or has such an index (no_source), or no condition of the statement is one the index answers (where).
- */
 static void
 why_index_arm(RawStmt *raw, const char *sql, const PlannedStmt *ps, const Oid *ptypes, int nparams, ParamListInfo params)
 {
@@ -790,6 +791,16 @@ why_index_arm(RawStmt *raw, const char *sql, const PlannedStmt *ps, const Oid *p
 		agg_report("index", AGG_REFUSE_COST, NULL, false, again->planTree->total_cost, ps->planTree->total_cost);
 	else
 		agg_report("index", AGG_REFUSE_WHERE, NULL, false, 0, -1);
+}
+
+static void
+why_select(RawStmt *raw, const char *sql, const PlannedStmt *ps, const Oid *types, int ntypes, ParamListInfo params)
+{
+	ExecCheckPermissions(ps->rtable, ps->permInfos, true);
+	why_scope_placed(ps);
+	if (!why_arms(ps) && tuplestore_tuple_count(why_store) == 0)
+		why_index_arm(raw, sql, ps, types, ntypes, params);
+	why_scope_arm(ps);
 }
 
 /* The values of the EXECUTE for the parameters of the prepared statement, as commands/prepare.c evaluates them (that function is not exported) */
@@ -864,13 +875,7 @@ why_execute(const ExecuteStmt *es, const char *sql)
 		cplan = GetCachedPlan(psrc, params, CurrentResourceOwner, NULL);
 		foreach_ptr(PlannedStmt, ps, cplan->stmt_list)
 			if (ps->commandType == CMD_SELECT)
-			{
-				ExecCheckPermissions(ps->rtable, ps->permInfos, true);
-				why_scope_placed(ps);
-				if (!why_arms(ps) && tuplestore_tuple_count(why_store) == 0)
-					why_index_arm(copyObject(psrc->raw_parse_tree), psrc->query_string, ps, psrc->param_types, psrc->num_params, params);
-				why_scope_arm(ps);
-			}
+				why_select(psrc->raw_parse_tree, psrc->query_string, ps, psrc->param_types, psrc->num_params, params);
 		ReleaseCachedPlan(cplan, CurrentResourceOwner);
 	}
 	PG_FINALLY();
@@ -915,13 +920,7 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 			queries = pg_analyze_and_rewrite_fixedparams(raw, sql, NULL, 0, NULL);
 			foreach_ptr(PlannedStmt, ps, pg_plan_queries(queries, sql, CURSOR_OPT_PARALLEL_OK, NULL))
 				if (ps->commandType == CMD_SELECT)
-				{
-					ExecCheckPermissions(ps->rtable, ps->permInfos, true);
-					why_scope_placed(ps);
-					if (!why_arms(ps) && tuplestore_tuple_count(why_store) == 0)
-						why_index_arm(again_raw, sql, ps, NULL, 0, NULL);
-					why_scope_arm(ps);
-				}
+					why_select(again_raw, sql, ps, NULL, 0, NULL);
 		}
 	}
 	PG_FINALLY();

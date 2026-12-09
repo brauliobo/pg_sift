@@ -549,6 +549,8 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		cp->path.parallel_safe = psafe;
 	}
 	sift_agg_force_price(&cp->path);
+	if (OidIsValid(p->spec.summary_oid))
+		sift_agg_arm_priced("sift_scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);
 }

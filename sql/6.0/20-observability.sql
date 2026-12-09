@@ -11,6 +11,10 @@ CREATE OR REPLACE FUNCTION sift_internal.table_options_unapplied(rel regclass) R
 	AS 'MODULE_PATHNAME', 'sift_table_options_unapplied' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp;
 COMMENT ON FUNCTION sift_internal.table_options_unapplied(regclass) IS 'Internal: true when a part of the sift_table was written before the key_order or the paths it has now (a table that is locked or not of Format 2.0 is false)';
 
+CREATE OR REPLACE FUNCTION sift_internal.derived_lag(rel regclass) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_derived_lag' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp;
+COMMENT ON FUNCTION sift_internal.derived_lag(regclass) IS 'Internal: describes base or pairs changes awaiting refresh for a readable derived index';
+
 -- sift.health: one row per thing to do, error first, then warn, then info; no row when everything is as it should be. action_sql is a statement to run (or a setting to change).
 -- Format 1 is never an error: a sift_col index or sift_table of Format 1 is listed once as info, with the optional upgrade.
 -- The checks of sift.health over the rows of sift.status given as jsonb (one object per relation, relation and table_name as oids), so that a caller that has the rows already (sift.indexes) reads
@@ -115,7 +119,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 	FROM sift_internal.health_over((SELECT coalesce(jsonb_agg(to_jsonb(s) || jsonb_build_object('relation', s.relation::oid, 'table_name', s.table_name::oid)), '[]') FROM sift.status(rel) s), rel) f
 	ORDER BY CASE f.severity WHEN 'error' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, f.relation::text NULLS LAST, f.check_name
 $fn$;
-COMMENT ON FUNCTION sift.health(regclass) IS 'What to do about the sift indexes and tables of the database (or about one), a row each, errors first: severity (error, warn, info), a stable check_name, the numbers behind it and action_sql, a statement to run. No row when all is well. A relation of Format 1 is listed as info (format_upgrade_available), never as an error.';
+COMMENT ON FUNCTION sift.health(regclass) IS 'What to do about the sift indexes and tables of the database (or about one), a row each, errors first: severity (error, warn, info), a stable check_name, the numbers behind it and action_sql, a statement to run. Reports lagging, stale and detached derived indexes. No row when all is well. A relation of Format 1 is listed as info (format_upgrade_available), never as an error.';
 
 -- What holds the free space of a relation of Format 2.0 in the quarantine of its allocator, in O(1): its blocks, the oldest transaction that released an extent of its head page, the horizons a
 -- reclaim compares it with, whether a VACUUM reads the index, and the cause (vacuum_read, standby, snapshot, lock or none).
@@ -252,7 +256,7 @@ CREATE OR REPLACE VIEW sift.locks AS
 	SELECT l.relation::regclass AS relation, k.kind, k.detail, l.mode, l.granted, l.waitstart AS waiting_since, l.pid
 	FROM pg_locks l
 	JOIN pg_class c ON c.oid = l.relation
-	JOIN pg_am a ON a.oid = c.relam AND a.amname IN ('sift', 'sift_col', 'sift_table')
+	JOIN pg_am a ON a.oid = c.relam AND a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope')
 	LEFT JOIN pg_index i ON i.indexrelid = c.oid
 	CROSS JOIN LATERAL sift_internal.lock_block(l.page::int8 + CASE WHEN l.page < 0 THEN 4294967296 ELSE 0 END) k
 	WHERE l.locktype = 'page' AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND sift._may_inspect(COALESCE(i.indrelid, c.oid))

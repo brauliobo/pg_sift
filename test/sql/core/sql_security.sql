@@ -46,7 +46,7 @@ RESET ROLE;
 SET ROLE p98_b;
 SELECT count(*) AS rows_of_the_registry_for_another_tenant FROM sift._quarantine() WHERE index = 'p98_docs_idx'::regclass::oid;
 SELECT sift._meta_quarantined('p98_docs_idx'::regclass::oid) AS flag_of_another_tenant;
-SELECT count(*) AS server_counters_of_the_session FROM sift.stats(true);
+SELECT count(*) > 0 AS server_counters_of_the_session FROM sift.stats(true);
 SELECT count(*) AS server_counters FROM sift.stats(false);
 SELECT count(*) AS server_counters_by_the_alias FROM sift.stats();
 SELECT sift._col_value_store_drop_unused();

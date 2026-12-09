@@ -41,6 +41,7 @@
 #include "table/dispatch.h"
 
 PG_FUNCTION_INFO_V1(sift_status);
+PG_FUNCTION_INFO_V1(sift_derived_lag);
 PG_FUNCTION_INFO_V1(sift_table_options_unapplied);
 
 /* columns of sift.status, in the order of sql/6.0/15-unified-api.sql */
@@ -60,7 +61,6 @@ typedef struct Candidate
 	Oid			relid;
 	Oid			heap;			/* the table of an index, the relation itself for a sift_table */
 	SiftApiAm	am;
-	const char *derived;
 	bool		valid;			/* an index that is valid and ready */
 } Candidate;
 
@@ -74,11 +74,12 @@ put_ratio(StatusRow *row, int col, int64 num, int64 den)
 static void
 row_begin(StatusRow *row, const Candidate *c)
 {
+	row->derived_lag = NULL;
 	memset(row->v, 0, sizeof(row->v));
 	memset(row->nulls, true, sizeof(row->nulls));
 	put(row, ST_RELATION, ObjectIdGetDatum(c->relid));
 	put(row, ST_TABLE_NAME, ObjectIdGetDatum(c->heap));
-	put_text(row, ST_AM, c->derived != NULL ? c->derived : sift_api_am_name(c->am));
+	put_text(row, ST_AM, sift_api_am_name(c->am));
 }
 
 /* A sift_table whose key_order or declared paths came after parts that are not in them: a restore loads the rows before the options; VACUUM FULL writes the parts again under them */
@@ -193,6 +194,7 @@ status_one(const Candidate *c, StatusRow *row)
 	int64		size;
 	bool		quarantined,
 				busy;
+	bool		derived = sift_api_am_is_derived(c->am);
 
 	if (!sift_may_inspect(c->heap))
 		return false;
@@ -202,10 +204,10 @@ status_one(const Candidate *c, StatusRow *row)
 		put_text(row, ST_STATE, "invalid");
 		return true;
 	}
-	Relation    heap = c->derived != NULL ? sift_try_open_listed(c->heap, AccessShareLock, &busy) : NULL;
+	Relation    heap = derived ? sift_try_open_listed(c->heap, AccessShareLock, &busy) : NULL;
 	Relation    base = NULL;
 
-	if (c->derived != NULL && heap == NULL)
+	if (derived && heap == NULL)
 	{
 		if (busy)
 			put_text(row, ST_STATE, "locked");
@@ -237,20 +239,24 @@ status_one(const Candidate *c, StatusRow *row)
 	r.peek = sift_meta_peek_format(r.rel);
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	size = (int64) RelationGetNumberOfBlocks(r.rel) * BLCKSZ;
-	if (c->derived == NULL)
+	if (!derived)
 		put_format(row, &r, size);
 	quarantined = is_quarantined(&r);
 	put_quarantine(row, &r, quarantined);
-	if (r.peek.status == SIFT_FMT_OTHER || r.peek.status == SIFT_FMT_BAD || quarantined)
+	if (r.peek.status == SIFT_FMT_OTHER || r.peek.status == SIFT_FMT_BAD || quarantined ||
+		!sift_meta_inspect_compatible(r.peek, r.am))
 	{
 		put_text(row, ST_STATE, quarantined ? "quarantined" : "invalid");
 		put_i64(row, ST_SIZE_BYTES, size);
 	}
-	else if (c->derived != NULL)
+	else if (derived)
 	{
 		put_i64(row, ST_SIZE_BYTES, size);
 		fill_heap_bytes(row, c, size);
-		sift_derived_status(row, heap, base, r.rel);
+		if (r.peek.status == SIFT_FMT_EMPTY)
+			put_text(row, ST_STATE, "building");
+		else
+			sift_derived_status(row, heap, base, r.rel);
 	}
 	else
 	{
@@ -315,13 +321,12 @@ static Candidate *
 candidate_of(const Form_pg_class cls)
 {
 	Candidate  *c;
-	SiftApiAm	am = SIFT_API_COL;
-	const char *derived = sift_am_oid_is_derived(cls->relam) ? get_am_name(cls->relam) : NULL;
+	SiftApiAm	am;
 	Oid			heap;
 	bool		valid;
 	bool		index = cls->relkind == RELKIND_INDEX;
 
-	if (!(index || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) || (derived == NULL && !sift_api_am_by_oid(cls->relam, &am)))
+	if (!(index || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) || !sift_api_am_by_oid(cls->relam, &am))
 		return NULL;
 	if (index == (am == SIFT_API_TABLE))
 		return NULL;
@@ -340,7 +345,6 @@ candidate_of(const Form_pg_class cls)
 	c = palloc0(sizeof(Candidate));
 	c->relid = cls->oid;
 	c->am = am;
-	c->derived = derived;
 	c->heap = heap;
 	c->valid = valid;
 	return c;
@@ -394,7 +398,7 @@ sift_status(PG_FUNCTION_ARGS)
 	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift status");
 	foreach_ptr(Candidate, c, found)
 	{
-		StatusRow	row;
+		StatusRow	row = {0};
 
 		CHECK_FOR_INTERRUPTS();
 		if (status_guarded(c, &row, scratch))
@@ -403,4 +407,23 @@ sift_status(PG_FUNCTION_ARGS)
 	}
 	MemoryContextDelete(scratch);
 	return (Datum) 0;
+}
+
+Datum
+sift_derived_lag(PG_FUNCTION_ARGS)
+{
+	List	   *found = one_candidate(PG_GETARG_OID(0));
+	StatusRow	row = {.check_derived_lag = true};
+	MemoryContext scratch;
+	text	   *detail = NULL;
+
+	if (found == NIL || !sift_api_am_is_derived(((Candidate *) linitial(found))->am))
+		PG_RETURN_NULL();
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift derived health");
+	if (status_guarded(linitial(found), &row, scratch) && row.derived_lag != NULL)
+		detail = cstring_to_text(row.derived_lag);
+	MemoryContextDelete(scratch);
+	if (detail == NULL)
+		PG_RETURN_NULL();
+	PG_RETURN_TEXT_P(detail);
 }

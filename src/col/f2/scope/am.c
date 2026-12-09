@@ -202,6 +202,8 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 		sift_horizon_vacuum_read_end(storage->summaries);
 	}
 	PG_END_TRY();
+	if (!ok)
+		sift_derived_note_unusable(storage->summaries, &base, &ledger.header, "sift_scope");
 	return ok;
 }
 
@@ -235,10 +237,16 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 	ref = summary_ref(&previous->records[0]);
 	snap = sift_f2s_fresh_snapshot();
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-	changed = !sift_f2s_pairs_unchanged(index, 0, &meta, snap);
+	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap);
 	sift_scope_meta_close(&meta);
 	UnregisterSnapshot(snap);
 	return changed;
+}
+
+bool
+sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger)
+{
+	return sift_f2s_scope_tables_lock_nowait(index, 0) && scope_refresh_needed(index, ledger);
 }
 
 static bool

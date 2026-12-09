@@ -15,6 +15,8 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/part/format.h"
 #include "col/granule/granule.h"
+#include "core/derived.h"
+#include "core/horizon.h"
 #include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_col_granules);
@@ -50,8 +52,9 @@ dead_in(const SiftDv *dv, uint32 granule)
 }
 
 static void
-part_granules(ReturnSetInfo *rsi, Relation rel, uint64 part_id, const SiftPartDesc *d)
+part_granules(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
 {
+	ReturnSetInfo *rsi = arg;
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
 	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
 	bool		tstride = sift_part_section(part, SEC_GRANULE_TSTRIDE) != NULL;
@@ -96,7 +99,15 @@ sift_col_granules(PG_FUNCTION_ARGS)
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no granules", RelationGetRelationName(r.rel)), errhint("Use sift.segments.")));
-	if (r.peek.major == SIFT_FORMAT2_MAJOR)
+	if (r.am == SIFT_API_PROJ && r.peek.major == SIFT_FORMAT2_MAJOR)
+	{
+		bool		guarded = sift_horizon_read_guard(r.rel);
+		SiftColMetaPageData meta = sift_col_meta_read(r.rel);
+
+		sift_derived_inspect_parts(r.rel, &meta, part_granules, rsi);
+		sift_horizon_read_unguard(r.rel, guarded);
+	}
+	else if (!sift_api_am_is_derived(r.am) && r.peek.major == SIFT_FORMAT2_MAJOR)
 	{
 		SiftManifestRead mr = sift_manifest_read_range(r.rel, NULL, NULL);
 
@@ -106,7 +117,7 @@ sift_col_granules(PG_FUNCTION_ARGS)
 			SiftPartDesc *pd = sift_manifest_read_parts(r.rel, &mr.entries[i], &np);
 
 			for (int p = 0; p < np; p++)
-				part_granules(rsi, r.rel, mr.entries[i].part_id, &pd[p]);
+				part_granules(r.rel, mr.entries[i].part_id, &pd[p], rsi);
 		}
 	}
 	sift_api_close(&r, AccessShareLock);

@@ -110,6 +110,8 @@ typedef struct StatusRow
 {
 	Datum		v[ST_NCOLS];
 	bool		nulls[ST_NCOLS];
+	const char *derived_lag;
+	bool		check_derived_lag;
 } StatusRow;
 
 static inline void
@@ -179,7 +181,7 @@ typedef struct SiftInspectOps
 	bool		maintain_with_promote;
 	bool		quarantine_on_write;
 	bool		(*long_words) (Relation rel);
-	const char *format_note[SIFT_API_TABLE + 1];
+	const char *format_note[SIFT_API_SCOPE + 1];
 } SiftInspectOps;
 
 extern const SiftInspectOps sift_directory_inspect_ops;
@@ -189,6 +191,7 @@ extern const SiftInspectOps sift_f2_inspect_ops;
 extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);
 extern void sift_inspect_set_busy(SiftApiSpace *space, bool busy);
 extern void sift_inspect_maintain_table_acl(Relation rel);
+extern bool sift_meta_inspect_compatible(SiftMetaPeek peek, SiftApiAm am);
 extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);
 extern const SiftInspectOps *sift_meta_quarantine_ops(SiftMetaPeek peek);
 

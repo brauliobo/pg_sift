@@ -24,11 +24,14 @@
 #include "col/f2/stats.h"
 #include "col/granule/int.h"
 #include "core/catname.h"
+#include "core/derived.h"
 #include "core/explain.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
+#include "core/page_io.h"
 #include "core/sql/api.h"
 #include "core/sql/sql.h"
 
@@ -301,12 +304,13 @@ granule_bytes_fast(Relation rel, const SiftPart *part, uint64 sec_len, Census *c
 
 /* The packed summary of a scope (one SEC_SCOPE_HDR section): its stored bytes split in the shares its sections take of the raw object, what no level takes as scope_meta */
 static void
-scope_bytes(Relation rel, const SiftManifestScopeRef *ref, uint64 stored, Census *c)
+scope_bytes(Relation rel, const SiftPart *part, uint64 stored, Census *c)
 {
 	SiftScopeMeta m;
 	uint64		split = 0;
 
-	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
+	if (!sift_f2_scope_open_part(rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+		SIFT_CORRUPT(rel, "The scope summary is damaged.");
 	{
 		const struct
 		{
@@ -329,9 +333,9 @@ scope_bytes(Relation rel, const SiftManifestScopeRef *ref, uint64 stored, Census
 	sift_scope_meta_close(&m);
 }
 
-/* The stream of a part (of a scope: ref): its sections by category, the rest of its pages as slack */
+/* The stream of a part: its sections by category, the rest of its pages as slack */
 static uint64
-stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref, Census *c)
+stream_bytes(Relation rel, const SiftPart *part, Census *c)
 {
 	uint64		pages = SIFT_PAYLOAD_PAGES(part->hdr.stream_bytes);
 	uint64		counted = 0;
@@ -343,8 +347,8 @@ stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref
 
 		if (s->tag == SEC_GRANULES)
 			got = c->exact ? granule_bytes(rel, part, c) : granule_bytes_fast(rel, part, s->len, c);
-		else if (s->tag == SEC_SCOPE_HDR && ref != NULL)
-			scope_bytes(rel, ref, s->len, c);
+		else if (s->tag == SEC_SCOPE_HDR)
+			scope_bytes(rel, part, s->len, c);
 		else
 			c->bytes[section_cat(s->tag)] += s->len;
 		if (s->flags & SIFT_SEC_FLAG_INLINE)
@@ -378,14 +382,14 @@ census_streams(Relation rel, const SiftColMetaPageData *meta, const SiftManifest
 		{
 			CHECK_FOR_INTERRUPTS();
 			if (!(parts[j].ext_flags & SIFT_PART_EXT_REMOTE))
-				live_pages += stream_bytes(rel, sift_part_open_desc(rel, &parts[j], (uint32) all->entries[i].part_id), NULL, c);
+				live_pages += stream_bytes(rel, sift_part_open_desc(rel, &parts[j], (uint32) all->entries[i].part_id), c);
 		}
 		MemoryContextReset(cx);
 	}
 	scopes = sift_manifest_read_scopes(rel, meta, &nscopes);
 	for (int i = 0; i < nscopes; i++)
 		if ((scopes[i].flags & SIFT_SCOPEREF_HELD) && scopes[i].header_blk != InvalidBlockNumber)
-			live_pages += stream_bytes(rel, sift_part_open(rel, scopes[i].header_blk, scopes[i].meta_gen, 0), &scopes[i], c);
+			live_pages += stream_bytes(rel, sift_part_open(rel, scopes[i].header_blk, scopes[i].meta_gen, 0), c);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return live_pages;
@@ -415,14 +419,51 @@ census_pages_fast(Relation rel, const SiftColMetaPageData *meta, const SiftManif
 	c->bytes[CAT_MANIFEST_META] += nblocks > used ? (nblocks - used) * BLCKSZ : 0;
 }
 
+typedef struct DerivedCensus
+{
+	Census	   *c;
+	uint64		pages;
+} DerivedCensus;
+
+static void
+census_derived_part(Relation rel, uint64 part_id, const SiftPartDesc *part, void *arg)
+{
+	DerivedCensus *d = arg;
+
+	d->pages += stream_bytes(rel, sift_part_open_desc(rel, part, (uint32) part_id), d->c);
+}
+
 /* Every block of the relation once: O(parts + scopes) from the metadata, or (exact) every granule and every block read */
 static uint64
-size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
+size_census(const SiftApiRel *r, Census *c, uint64 *rows)
 {
-	SiftManifestRead all = sift_manifest_read_range(rel, NULL, NULL);
-	uint64		live_pages = census_streams(rel, meta, &all, c);
-	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	Relation	rel = r->rel;
+	bool		derived = sift_api_am_is_derived(r->am);
+	bool		guarded;
+	SiftColMetaPageData meta;
+	SiftManifestRead all = {0};
+	uint64		live_pages;
+	BlockNumber nblocks;
 
+	*rows = 0;
+	if (r->peek.status == SIFT_FMT_EMPTY)
+		return 0;
+	guarded = derived && sift_horizon_read_guard(rel);
+	meta = sift_col_meta_read(rel);
+	*rows = meta.total_rows;
+	if (derived)
+	{
+		DerivedCensus d = {.c = c};
+
+		sift_derived_inspect_parts(rel, &meta, census_derived_part, &d);
+		live_pages = d.pages;
+	}
+	else
+	{
+		all = sift_manifest_read_range(rel, NULL, NULL);
+		live_pages = census_streams(rel, &meta, &all, c);
+	}
+	nblocks = RelationGetNumberOfBlocks(rel);
 	if (c->exact)
 	{
 		uint64		data_pages = census_pages(rel, nblocks, c->bytes);
@@ -430,9 +471,11 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 		c->bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;
 	}
 	else
-		census_pages_fast(rel, meta, &all, live_pages, nblocks, c);
+		census_pages_fast(rel, &meta, &all, live_pages, nblocks, c);
+	sift_horizon_read_unguard(rel, guarded);
 	c->bytes[CAT_MANIFEST_META] -= Min(c->bytes[CAT_MANIFEST_META], c->inline_bytes);
-	pfree(all.entries);
+	if (all.entries != NULL)
+		pfree(all.entries);
 	return (uint64) nblocks * BLCKSZ;
 }
 
@@ -443,7 +486,7 @@ static Relation
 open_inspected(Oid relid, SiftApiRel *r)
 {
 	*r = sift_api_open(relid, AccessShareLock);
-	if (r->peek.major != SIFT_FORMAT2_MAJOR)
+	if (r->peek.major != SIFT_FORMAT2_MAJOR && !(sift_api_am_is_derived(r->am) && r->peek.status == SIFT_FMT_EMPTY))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("index \"%s\" is not a sift index of format major 2", RelationGetRelationName(r->rel))));
 	return r->rel;
 }
@@ -453,13 +496,14 @@ sift_index_size_breakdown(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
-	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
 	Census		c = {.exact = PG_NARGS() > 1 && PG_GETARG_BOOL(1)};
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	uint64		total = size_census(rel, &meta, &c);
+	uint64		rows;
+	uint64		total;
 	Datum		values[4];
 	bool		nulls[4] = {false};
 
+	open_inspected(PG_GETARG_OID(0), &r);
+	total = size_census(&r, &c, &rows);
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, breakdown_types, lengthof(breakdown_types), lengthof(breakdown_types));
 	for (int k = 0; k < CAT_COUNT; k++)
@@ -467,7 +511,7 @@ sift_index_size_breakdown(PG_FUNCTION_ARGS)
 		values[0] = CStringGetTextDatum(cat_names[k]);
 		values[1] = Int64GetDatum((int64) c.bytes[k]);
 		values[2] = DirectFunctionCall1(float8_numeric, Float8GetDatum(total ? rint(c.bytes[k] * 10000.0 / total) / 100 : 0));
-		values[3] = DirectFunctionCall1(float8_numeric, Float8GetDatum(meta.total_rows ? rint((double) c.bytes[k] * 100 / meta.total_rows) / 100 : 0));
+		values[3] = DirectFunctionCall1(float8_numeric, Float8GetDatum(rows ? rint((double) c.bytes[k] * 100 / rows) / 100 : 0));
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
 	}
 	sift_api_close(&r, AccessShareLock);
@@ -495,10 +539,10 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
 	const SiftColSchema *schema = r.am == SIFT_API_COL ? sift_col_rel(rel)->schema : NULL;
 	Census		c = {.nleaf = schema != NULL ? schema->ncols : 0, .exact = PG_NARGS() > 1 && PG_GETARG_BOOL(1)};
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	uint64		rows;
 
 	c.leaf = palloc0(Max(c.nleaf, 1) * sizeof(uint64));
-	size_census(rel, &meta, &c);
+	size_census(&r, &c, &rows);
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, section_types, lengthof(section_types), lengthof(section_types));
 	for (int i = 0; i < c.nleaf; i++)
@@ -530,6 +574,12 @@ sift_shrink_detail(PG_FUNCTION_ARGS)
 {
 	SiftApiRel	r;
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
+
+	if (r.peek.status == SIFT_FMT_EMPTY)
+	{
+		sift_api_close(&r, AccessShareLock);
+		PG_RETURN_NULL();
+	}
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
 	Datum		v[6] = {Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid), FullTransactionIdGetDatum(p.horizon),

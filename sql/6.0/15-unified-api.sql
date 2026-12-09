@@ -8,14 +8,14 @@ RETURNS TABLE (am text, relation_blocks int8, high_water int8, used_blocks int8,
 			   free_extents int8, largest_free_extent int8, parts int4, rows int8, dead_rows int8, bytes int8, maintenance_busy bool,
 			   last_shrink timestamptz, shrink_blocked_by text, vblocks_left int8)
 	AS 'MODULE_PATHNAME', 'sift_space' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: blocks in use, reusable and pending, free extents, parts, rows, dead rows, whether a maintenance step runs, why the end of the file is not cut (standby, snapshot or lock) and, for a sift_table, the virtual TID blocks left. Works on Format 1 and Format 2.0.';
+COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: blocks in use, reusable and pending, free extents, parts, rows, dead rows, whether a maintenance step runs, why the end of the file is not cut (standby, snapshot or lock) and, for a sift_table, the virtual TID blocks left. Works on Format 1 and Format 2, including sift_proj, sift_preagg and sift_scope.';
 
 -- The parts (Format 2.0) or segments (Format 1) of a sift_col index or sift_table, one row each. A sift (BM25) index has sift.segments.
 CREATE OR REPLACE FUNCTION sift.parts(rel regclass)
 RETURNS TABLE (part_id int8, part_gen int8, level int2, kind text, rows int8, dead_rows int8, bytes int8, granules int4, extents int4,
 			   has_dv bool, unfrozen bool, min_xid xid, max_xid xid, preagg_bytes int8)
 	AS 'MODULE_PATHNAME', 'sift_parts' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift.parts(regclass) IS 'The parts of a sift_col index or sift_table, one row each: level, kind, rows, dead rows, bytes, granules, extents, whether a deletion vector holds dead rows, the transaction ids that still need freezing, and the bytes of the pre-aggregates. A Format 1 segment is listed as a part.';
+COMMENT ON FUNCTION sift.parts(regclass) IS 'The parts of a sift_col, sift_proj, sift_preagg or sift_scope index or a sift_table, one row each: level, kind, rows, dead rows, bytes, granules, extents, whether a deletion vector holds dead rows, the transaction ids that still need freezing, and the bytes of the pre-aggregates. A Format 1 segment is listed as a part.';
 
 -- One maintenance step for a sift, sift_col or sift_table now, in this session: the buffers promoted, the parts merged, the dead rows cleared, the free end of the file returned. busy: the lock is held and nothing was done.
 CREATE OR REPLACE FUNCTION sift.maintain(rel regclass)
@@ -47,7 +47,7 @@ COMMENT ON FUNCTION sift.status(regclass) IS 'Reports storage, rows, parts, scop
 CREATE OR REPLACE FUNCTION sift.col_granules(rel regclass)
 RETURNS TABLE (part_id int8, part_gen int8, granule int4, nrows int4, dead_rows int4, bytes int4, all_frozen bool, has_preagg bool, has_tstride bool, min_xid xid, max_xid xid)
 	AS 'MODULE_PATHNAME', 'sift_col_granules' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift.col_granules(regclass) IS 'The granules of a Format 2.0 sift_col index or sift_table, one row each: rows, dead rows, bytes, whether all rows are frozen, whether the granule holds pre-aggregates and a time stride.';
+COMMENT ON FUNCTION sift.col_granules(regclass) IS 'The row granules of a Format 2 sift_col or sift_proj index or a sift_table, one row each: rows, dead rows, bytes, whether all rows are frozen, whether the granule holds pre-aggregates and a time stride. Summary-only sift_preagg and sift_scope indexes return no row granules.';
 
 -- The scopes of a sift_col index or a sift_table: where each one is kept, its keys, the levels of its summary and the keys waiting for a refresh.
 CREATE OR REPLACE FUNCTION sift.scope_stats(index regclass)
@@ -84,7 +84,7 @@ DO $$ BEGIN DROP FUNCTION IF EXISTS sift.explain_why(text); END $$;
 CREATE OR REPLACE FUNCTION sift.explain_why(query text, OUT arm text, OUT used bool, OUT slug text, OUT reason text, OUT action text, OUT scan_cost float8, OUT normal_cost float8)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_agg_explain_why' LANGUAGE C STRICT VOLATILE;
-COMMENT ON FUNCTION sift.explain_why(text) IS 'Why each candidate path of the aggregate pushdown kept or left the normal plan for one SELECT, planned and not run: one row per arm with the first reason it gave up for and what to change (action); slug, reason and action are NULL for an arm that is used. Needs the privilege to select from the tables of the query.';
+COMMENT ON FUNCTION sift.explain_why(text) IS 'Why each candidate path of the aggregate pushdown or a derived index was selected or declined for one SELECT, planned and not run: one row per arm with the first reason it gave up for and what to change (action); slug, reason and action are NULL for an arm that is used. Needs the privilege to select from the tables of the query.';
 
 DO $$ BEGIN DROP FUNCTION IF EXISTS sift.refusal_slugs(); END $$;
 CREATE OR REPLACE FUNCTION sift.refusal_slugs(OUT slug text, OUT class text, OUT reason text, OUT action text)

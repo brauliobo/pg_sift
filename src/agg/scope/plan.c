@@ -537,6 +537,8 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 			ok = compile_scan(p, extra, out) && sift_agg_scope_semi_ok(p) && (like == NULL || sift_agg_scope_alike(like, p));
 		}
 	}
+	if (!ok && p->summary != NULL && mode != SCOPE_SCAN)
+		sift_agg_arm_refused_by_shape("sift_scope", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->summary));
 	sift_agg_scope_close(p);
 	return ok;
 }
@@ -739,6 +741,8 @@ try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *targ
 	p->spec.once = p->once;
 	cp->custom_private = list_make5(list_make1(sift_agg_scope_spec_pack(&p->spec)), p->fact_tlist, NIL, sift_agg_scope_exprs(p), sift_agg_spec_pack(&p->scan_spec));
 	sift_agg_force_price(&cp->path);
+	if (OidIsValid(p->spec.summary_oid))
+		sift_agg_arm_priced("sift_scope", cp->path.total_cost, join->total_cost);
 	add_path(out, &cp->path);
 	if (!list_member_ptr(out->pathlist, cp))
 		add_path(out, join);

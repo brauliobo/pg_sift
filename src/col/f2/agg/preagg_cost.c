@@ -1,10 +1,12 @@
 #include "postgres.h"
 
 #include "access/skey.h"
+#include "access/xact.h"
 #include "nodes/nodeFuncs.h"
 
 #include "agg/cost/derived_preagg.h"
 #include "agg/qual/qual.h"
+#include "agg/refuse.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/preagg/am.h"
@@ -74,20 +76,25 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);
 	sift_horizon_read_unguard(index, guarded);
-	if (ledger.header.derived_state != SIFT_DERIVED_READY || ledger.header.total_linked_rows == 0)
-		return cost;
 	binding = sift_derived_bound(heap, index, base);
-	if (binding.rel == NULL)
-		return cost;
 	identity = sift_derived_identity(&binding, index);
-	if (!sift_derived_same_base(&ledger.header, &identity))
+	if (binding.rel == NULL || ledger.header.derived_state != SIFT_DERIVED_READY || ledger.header.total_linked_rows == 0 ||
+		!sift_derived_same_base(&ledger.header, &identity))
+	{
+		sift_derived_note_unusable(index, &binding, &ledger.header, "sift_preagg");
 		return cost;
+	}
 	definition = sift_preagg_index_prepare(heap, index, &binding, false);
 	if (definition != NULL && bindable_quals(base, binding.store, spec, definition))
 	{
 		const double covered = Min(rows, (double) ledger.header.total_linked_rows);
 		uint64      bytes = ledger.header.total_derived_bytes;
 
+		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
+		{
+			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index));
+			return cost;
+		}
 		if (definition->granularity == SIFT_PREAGG_GLOBAL)
 		{
 			const SiftDerivedRecord *global;
@@ -102,6 +109,10 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 			sift_horizon_read_unguard(index, pinned);
 		}
 		cost = rows - covered + Min(covered, Max(groups, bytes / Max(sift_pag_cell_size(&definition->plan.cube[0]), 1)));
+		if (cost >= rows)
+			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_COST, RelationGetRelationName(index));
 	}
+	else
+		sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index));
 	return cost;
 }

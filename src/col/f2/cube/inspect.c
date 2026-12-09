@@ -94,14 +94,13 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
-	bool		is_scope = false;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS, SC_NCOLS);
-	r = sift_api_open_scope(PG_GETARG_OID(0), AccessShareLock, &is_scope);
+	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no scopes", RelationGetRelationName(r.rel))));
-	if (is_scope && r.rel->rd_rel->relkind == RELKIND_INDEX && r.peek.major == SIFT_FORMAT2_MAJOR)
+	if (r.am == SIFT_API_SCOPE && r.peek.major == SIFT_FORMAT2_MAJOR)
 	{
 		Relation	heap = table_open(sift_rel_must_exist(IndexGetRelation(RelationGetRelid(r.rel), false)), NoLock);
 		SiftDerivedBase base = sift_derived_bind(heap, r.rel);
@@ -123,7 +122,7 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 		sift_derived_base_close(&base, heap);
 		table_close(heap, NoLock);
 	}
-	else if (!is_scope && r.peek.major == SIFT_FORMAT2_MAJOR)
+	else if (!sift_api_am_is_derived(r.am) && r.peek.major == SIFT_FORMAT2_MAJOR)
 	{
 		SiftColMetaPageData meta = sift_col_meta_read(r.rel);
 		int			nref;

@@ -1,0 +1,57 @@
+\set ECHO none
+ready|sift_preagg|t|t
+ready|sift_proj|t|t
+ready|sift_scope|t|t
+ready choices|sift_preagg|t
+ready choices|sift_proj|t
+ready choices|sift_scope|t
+used|sift_preagg|t
+used|sift_proj|t
+used|sift_scope|t
+projection with sift.enable_agg off|t
+projection with sift.enable_scan off|t
+predicate|sift_preagg|t
+predicate|sift_proj|t
+predicate|sift_scope|t
+additional filter|t
+scope shape|t
+cost|t
+serializable|sift_preagg|t
+serializable|sift_scope|t
+serializable mixed|t|t|t
+pairs dirty|t
+pairs lag|t
+pairs inspection side effects|t|t
+pairs refreshed|t
+pairs current|t|t
+lagged|sift_preagg|t|t
+lagged|sift_proj|t|t
+lagged|sift_scope|t|t
+refreshed|sift_preagg|t
+refreshed|sift_proj|t
+refreshed|sift_scope|t
+caught up|sift_preagg|t
+caught up|sift_proj|t
+caught up|sift_scope|t
+stale|sift_preagg|t|t
+stale|sift_proj|t|t
+stale|sift_scope|t|t
+stale plan|sift_preagg|t
+stale plan|sift_proj|t
+stale plan|sift_scope|t
+detached|sift_preagg|t|t
+detached|sift_proj|t|t
+detached|sift_scope|t|t
+detached plan|sift_preagg|t
+detached plan|sift_proj|t
+detached plan|sift_scope|t
+building|sift_preagg|t
+building|sift_proj|t
+building|sift_scope|t
+unlinked|sift_preagg|t
+unlinked|sift_proj|t
+unlinked|sift_scope|t
+building choices|sift_preagg|t
+building choices|sift_proj|t
+building choices|sift_scope|t
+table global|t|t|t

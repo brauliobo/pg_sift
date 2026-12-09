@@ -20,6 +20,8 @@ extern bool sift_is_agg_scan(const CustomScan *cs);
 extern bool sift_is_agg_family_scan(const CustomScan *cs);
 extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
 extern bool sift_is_scope_scan(const CustomScan *cs);
+extern bool sift_agg_proj_sort_uses_derived(const CustomScan *scan);
+extern bool sift_agg_plan_uses_derived(const Plan *plan, Oid am);
 extern bool sift_has_agg_spec(const CustomScan *cs);
 extern const char *sift_agg_plan_arm(const CustomScan *cs);
 extern bool sift_agg_plan_top_arm_used(const Plan *p, const char *arm);

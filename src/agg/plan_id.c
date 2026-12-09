@@ -9,11 +9,13 @@
 #include "agg/order/order.h"
 #include "agg/plan_id.h"
 #include "agg/scope/scope.h"
+#include "agg/scope/route.h"
 #include "agg/sip_scan.h"
 #include "agg/stream.h"
 #include "agg/topn/topn.h"
 #include "agg/two/two.h"
 #include "agg/win/window.h"
+#include "core/catalog.h"
 #include "core/store/ops.h"
 
 bool
@@ -132,5 +134,31 @@ sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
 	foreach_ptr(Plan, k, kids)
 		if (sift_agg_plan_top_arm_used(k, arm))
 			return true;
+	return false;
+}
+
+bool
+sift_agg_plan_uses_derived(const Plan *plan, Oid am)
+{
+	const CustomScan *scan;
+
+	if (!OidIsValid(am) || !IsA(plan, CustomScan))
+		return false;
+	scan = (const CustomScan *) plan;
+	if (am == sift_catalog()->proj_am)
+		return sift_agg_proj_sort_uses_derived(scan);
+	if (am == sift_catalog()->scope_am && sift_is_scope_scan(scan))
+		foreach_ptr(List, scope, (List *) linitial(scan->custom_private))
+			if (OidIsValid(sift_agg_scope_spec_unpack(scope)->summary_oid))
+				return true;
+	if (sift_has_agg_spec(scan))
+	{
+		const SiftAggSpec *spec = sift_agg_spec_unpack(scan->custom_private, NULL);
+
+		if (am == sift_catalog()->preagg_am)
+			return OidIsValid(spec->derived_preagg);
+		if (am == sift_catalog()->scope_am)
+			return spec->route != NULL && OidIsValid(spec->route->summary_oid);
+	}
 	return false;
 }

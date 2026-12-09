@@ -69,7 +69,7 @@ sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32
 	if (!sift_may_inspect_rel(sift_rel_must_exist(relid)))
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
 	rel = relation_open(relid, AccessShareLock);
-	if (sift_api_am_of(rel, &am) && RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
+	if (sift_api_am_of(rel, &am) && !sift_api_am_is_derived(am) && RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
 		ops = sift_meta_inspect_ops(sift_meta_peek_format(rel), am == SIFT_API_TABLE);
 
 	relation_close(rel, AccessShareLock);

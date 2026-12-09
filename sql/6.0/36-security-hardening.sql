@@ -358,8 +358,19 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 					ELSE format('REINDEX INDEX CONCURRENTLY %s;', s.relation) END
 		FROM st s WHERE s.quarantined
 		UNION ALL
-		SELECT s.relation, 'warn', 'derived_detached', 'No covering columnar base is available', NULL::text
+		SELECT s.relation, 'warn', 'derived_detached', 'No covering Format 2 base is bound. Create or identify a covering sift_col index, then bind it.',
+			   format('ALTER INDEX %s SET (base = %L);', s.relation, 'auto')
 		FROM st s WHERE s.state = 'detached'
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_stale', 'The derived index was built for a different base or definition and needs a refresh',
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s WHERE s.state = 'stale'
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_lag', d.detail,
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s CROSS JOIN LATERAL sift_internal.derived_lag(
+			CASE WHEN s.state IN ('ready', 'failing') AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) d(detail)
+		WHERE d.detail IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'error', 'index_invalid', 'Interrupted concurrent index build left an invalid index',
 			   format('DROP INDEX CONCURRENTLY %s;', s.relation)

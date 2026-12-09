@@ -6,6 +6,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/rel.h"
 
+#include "agg/refuse.h"
 #include "agg/settings.h"
 #include "utils/lsyscache.h"
 #include "utils/builtins.h"
@@ -32,8 +33,14 @@ sift_agg_proj_am_indexes(const RelOptInfo *rel)
 
 	if (sift_enable_agg && sift_enable_scan && OidIsValid(am))
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-			if (ix->relam == am && !ix->hypothetical && (ix->indpred == NIL || ix->predOK))
+		{
+			if (ix->relam != am || ix->hypothetical)
+				continue;
+			if (ix->indpred == NIL || ix->predOK)
 				indexes = lappend(indexes, ix);
+			else if (sift_agg_arms_noted())
+				sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid));
+		}
 	return indexes;
 }
 
@@ -63,7 +70,7 @@ sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftPro
 	bool        base_guard;
 	bool        derived_guard;
 	SiftColMetaPageData meta;
-	SiftDerivedLedger ledger;
+	SiftDerivedLedger ledger = {0};
 	bool        match;
 
 	if (!sift_derived_proj_spec(index, base, cols, spec, false))
@@ -76,6 +83,8 @@ sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftPro
 	match = meta.nderived_links != 0 && read_source(index, base, &meta, &ledger, true);
 	if (match)
 		*rest = sift_agg_proj_plan_rest_rows(host, RelationGetRelationName(index), all);
+	else
+		sift_derived_note_unusable(index, base, &ledger.header, "sift_proj");
 	sift_horizon_read_unguard(index, derived_guard);
 	sift_horizon_read_unguard(base->rel, base_guard);
 	if (host.heap != NULL)

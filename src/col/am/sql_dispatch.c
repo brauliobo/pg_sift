@@ -73,6 +73,8 @@ dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 	const SiftColFormatOps *ops;
 
 	require_acl(relid, fn);
+	if (fn == SIFT_SQL_SECTIONS && sift_am_oid_is_derived(sift_relid_relam(relid)))
+		return sift_col_ops_of_major(SIFT_FORMAT2_MAJOR)->sql(fn, fcinfo);
 	sift_errctx_push_diagnostic(&ctx, relid);
 	ops = ops_of_index(relid);
 	sift_errctx_pop(&ctx);
@@ -118,13 +120,18 @@ dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 	sift_errctx_push_diagnostic(&ctx, relid);
 	if (rel != NULL)
 	{
-		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) &&
-			((sift_api_am_of(rel, &am) && am != SIFT_API_BM25) || sift_am_oid_is_derived(rel->rd_rel->relam)))
+		if (sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
 		{
-			SiftMetaPeek peek = sift_meta_peek_format(rel);
+			if (fn == SIFT_SQL_CHOICES && sift_api_am_is_derived(am))
+				ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+								errmsg("\"%s\" is a %s index", RelationGetRelationName(rel), sift_api_am_name(am))));
+			if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
+			{
+				SiftMetaPeek peek = sift_meta_peek_format(rel);
 
-			if (peek.status == SIFT_FMT_KNOWN)
-				major = peek.major;
+				if (peek.status == SIFT_FMT_KNOWN)
+					major = peek.major;
+			}
 		}
 		relation_close(rel, AccessShareLock);
 	}

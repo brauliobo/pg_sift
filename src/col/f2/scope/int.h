@@ -414,6 +414,8 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 /* gm: the part generations the summary names -> their index in its part map */
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord);
 /* The registered snapshot a refresh, or the check that one is due, counts the rows of the parts by: a parallel operation (the index cleanup of a parallel VACUUM) takes no new one, it shares the statement's of its leader */
 extern Snapshot sift_f2s_fresh_snapshot(void);
 

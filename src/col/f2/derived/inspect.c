@@ -8,6 +8,7 @@
 #include "utils/acl.h"
 #include "utils/lsyscache.h"
 
+#include "agg/refuse.h"
 #include "col/f2/check_int.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
@@ -16,34 +17,90 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
+#include "core/catalog.h"
 #include "core/check.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/sql/inspect_ops.h"
 
-static const char *
-derived_state(Relation heap, Relation rel, Relation index, const SiftDerivedLinkHeader *header)
+int
+sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg)
 {
-	SiftDerivedBase base = sift_derived_bound(heap, index, rel);
-	const char *state;
+	SiftDerivedLedger ledger;
+	uint32		part_id = sift_derived_part_id(index);
+	int			n = 0;
+	MemoryContext scratch = visit != NULL ? sift_mem_allocset_create(CurrentMemoryContext, "sift derived part") : NULL;
 
-	if (base.rel == NULL)
-		state = "detached";
-	else
+	sift_derived_ledger_read(index, meta, &ledger, false);
+	for (int i = 0; i < ledger.n; i++)
 	{
-		SiftDerivedLinkHeader identity = sift_derived_identity(&base, index);
+		const SiftDerivedRecord *r = &ledger.records[i];
 
-		if (header->derived_state == 0 && sift_derived_async_build(index))
-			state = "building";
-		else if (!sift_derived_same_base(header, &identity) || header->derived_state == SIFT_DERIVED_STALE)
-			state = "stale";
-		else if (header->derived_state == SIFT_DERIVED_READY)
-			state = "ready";
-		else
-			state = "building";
+		CHECK_FOR_INTERRUPTS();
+		if (r->link.derived_gen == 0)
+			continue;
+		n++;
+		if (visit != NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(scratch);
+
+			visit(index, part_id, &r->part, arg);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(scratch);
+		}
 	}
-	return state;
+	if (scratch != NULL)
+		MemoryContextDelete(scratch);
+	if (ledger.records != NULL)
+	{
+		pfree(ledger.records);
+		pfree(ledger.blocks);
+	}
+	return n;
+}
+
+static SiftDerivedState
+derived_state(Relation index, const SiftDerivedBase *base, const SiftDerivedLinkHeader *header)
+{
+	SiftDerivedLinkHeader identity;
+
+	if (base->rel == NULL || header->derived_state == SIFT_DERIVED_DETACHED)
+		return SIFT_DERIVED_DETACHED;
+	if (header->derived_state == 0)
+		return SIFT_DERIVED_BUILDING;
+	identity = sift_derived_identity(base, index);
+	if (!sift_derived_same_base(header, &identity))
+		return SIFT_DERIVED_STALE;
+	return header->derived_state;
+}
+
+static const char *
+derived_lag(Relation index, Relation base, const SiftDerivedLedger *ledger, bool scope)
+{
+	uint64		version = sift_col_meta_read(base).manifest_version;
+	uint64		synced = ledger->header.synced_base_manifest_version;
+
+	if (version > synced)
+		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base", version - synced);
+	if (scope && sift_scope_am_pairs_changed_nowait(index, ledger))
+		return "Derived index is behind changes to its pairs relation";
+	return NULL;
+}
+
+void
+sift_derived_note_unusable(Relation index, const SiftDerivedBase *base, const SiftDerivedLinkHeader *header, const char *arm)
+{
+	SiftDerivedState state;
+	AggRefusal	why;
+
+	if (!sift_agg_arms_noted())
+		return;
+	state = derived_state(index, base, header);
+	why = state == SIFT_DERIVED_STALE ? AGG_REFUSE_STALE :
+		state == SIFT_DERIVED_DETACHED ? AGG_REFUSE_DETACHED : AGG_REFUSE_UNLINKED;
+	sift_agg_arm_refused_by(arm, why, RelationGetRelationName(index));
 }
 
 void
@@ -52,13 +109,24 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	bool        guarded = sift_horizon_read_guard(index);
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger ledger;
+	SiftDerivedBase binding = sift_derived_bound(heap, index, base);
+	SiftDerivedState state;
+	bool		scope = row->check_derived_lag && index->rd_rel->relam == sift_catalog()->scope_am;
+	static const char *const names[] = {
+		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",
+		[SIFT_DERIVED_DETACHED] = "detached", [SIFT_DERIVED_STALE] = "stale"
+	};
 
-	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_derived_ledger_read(index, &meta, &ledger, !scope);
+	state = derived_state(index, &binding, &ledger.header);
+	if (row->check_derived_lag && state == SIFT_DERIVED_READY)
+		row->derived_lag = derived_lag(index, base, &ledger, scope);
 	sift_horizon_read_unguard(index, guarded);
 	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
 	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
 	put_text(row, ST_FORMAT_NOTE, "Format 2.1 derived index");
-	put_text(row, ST_STATE, meta.failures_consec > 0 ? "failing" : derived_state(heap, base, index, &ledger.header));
+	put_text(row, ST_STATE, meta.failures_consec > 0 &&
+		(state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? "failing" : names[state]);
 	put_i64(row, ST_LIVE_ROWS, ledger.header.total_linked_rows);
 	put_i64(row, ST_DATA_BYTES, ledger.header.total_derived_bytes);
 	put_i64(row, ST_DIRTY_ROWS, 0);

@@ -5,10 +5,12 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 
 #include "agg/cost/card.h"
 #include "agg/plan/preagg_am.h"
 #include "agg/plan/rewrite.h"
+#include "agg/refuse.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/source_rel.h"
 #include "col/f2/f2.h"
@@ -48,7 +50,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		!bms_equal(root->all_baserels, rel->relids))
 		return best;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		if (ix->relam == am && (ix->indpred == NIL || ix->predOK))
+		if (ix->relam == am && !ix->hypothetical)
 		{
 			any = true;
 			break;
@@ -63,12 +65,27 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		Relation    index;
 		double      cost;
 		SiftAggSpec probe = *spec;
-		bool        implied;
+		bool		implied;
+		Oid			base_oid;
 
-		if (ix->relam != am || (ix->indpred != NIL && !ix->predOK) ||
-			sift_derived_base_oid(heap, ix->indexoid) != baserel)
+		if (ix->relam != am || ix->hypothetical)
+			continue;
+		base_oid = sift_derived_base_oid(heap, ix->indexoid);
+		if (!OidIsValid(base_oid))
+		{
+			if (sift_agg_arms_noted())
+				sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_DETACHED, get_rel_name(ix->indexoid));
+			continue;
+		}
+		if (base_oid != baserel)
 			continue;
 		implied = ix->indpred != NIL && predicate_implied_by(clauses, ix->indpred, false);
+		if (ix->indpred != NIL && !ix->predOK)
+		{
+			if (sift_agg_arms_noted())
+				sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid));
+			continue;
+		}
 		index = index_open(ix->indexoid, AccessShareLock);
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = implied;
@@ -93,6 +110,7 @@ double
 sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec,
 					  double groups, double input_rows, Path *path)
 {
+	const Cost normal = path->total_cost;
 	const double scan_rows = base_scan_rows(root, rel, base, spec, groups);
 	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows);
 	const double scale = rows / scan_rows;
@@ -102,5 +120,6 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 		return input_rows;
 	path->startup_cost *= scale;
 	path->total_cost = path->startup_cost + emit;
+	sift_agg_arm_priced("sift_preagg", path->total_cost, normal);
 	return Min(input_rows, rows);
 }

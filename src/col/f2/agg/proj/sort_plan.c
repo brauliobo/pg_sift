@@ -5,7 +5,6 @@
 #include "postgres.h"
 
 #include "access/genam.h"
-#include "access/relation.h"
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "access/tableam.h"
@@ -35,7 +34,9 @@
 #include "utils/tuplesort.h"
 
 #include "agg/cscan.h"
+#include "agg/plan_id.h"
 #include "agg/plan/index_advice.h"
+#include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/vet.h"
 #include "col/f2/agg/proj/sort_ios.h"
@@ -567,6 +568,8 @@ add_sort_path(SortPlan *p)
 	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + row_fetch_cost(p));
 	cp->methods = &sort_path_methods;
 	cp->custom_private = sort_pack(&p->spec, p->keys);
+	if (p->derived != NULL && sift_agg_arms_noted())
+		sift_agg_arm_priced("sift_proj", cp->path.total_cost, sift_agg_normal_cost(p->rel, -1));
 	add_path(p->rel, &cp->path);
 }
 
@@ -579,8 +582,14 @@ sort_derived_paths(SortPlan *p, Relation heap, List *indexes)
 		p->binding = sift_derived_bind(heap, p->derived);
 		p->owner = p->binding.rel;
 		p->ix = sift_agg_proj_am_base_index(p->rel, heap, p->owner);
-		if (p->owner != NULL && (p->owner == heap || p->ix != NULL) && compile_on(p))
+		if (p->owner == NULL)
+			sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_DETACHED, RelationGetRelationName(p->derived));
+		else if (p->owner != heap && p->ix == NULL)
+			sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_PREDICATE, RelationGetRelationName(p->derived));
+		else if (compile_on(p))
 			add_sort_path(p);
+		else
+			sift_agg_arm_refused_by_shape("sift_proj", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->derived));
 		sift_derived_base_close(&p->binding, heap);
 		index_close(p->derived, NoLock);
 	}
@@ -926,6 +935,12 @@ SIFT_CSCAN_CREATE_STATE(sort_create_state, ProjSortState, sort_exec_methods,
 
 static const CustomPathMethods sort_path_methods = {"Sift Projection Scan", sort_plan_path, NULL};
 static const CustomScanMethods sort_plan_methods = {"Sift Projection Scan", sort_create_state};
+
+bool
+sift_agg_proj_sort_uses_derived(const CustomScan *scan)
+{
+	return scan->methods == &sort_plan_methods && OidIsValid((Oid) llast_int(linitial(scan->custom_private)));
+}
 
 void
 sift_agg_proj_sort_plan_init(void)

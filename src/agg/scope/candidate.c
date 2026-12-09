@@ -3,10 +3,13 @@
 #include "access/genam.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 
 #include "agg/plan/part.h"
+#include "agg/refuse.h"
 #include "agg/scope/scope.h"
 #include "core/catalog.h"
 #include "core/derived.h"
@@ -83,6 +86,14 @@ sift_agg_scope_count(const ScopePlan *p)
 	return p->summary != NULL ? 1 : p->scope->nscopes(p->irel);
 }
 
+static bool
+refuse_scope_index(IndexOptInfo *ix, AggRefusal why)
+{
+	if (sift_agg_arms_noted())
+		sift_agg_arm_refused_by("sift_scope", why, get_rel_name(ix->indexoid));
+	return false;
+}
+
 bool
 sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 {
@@ -94,11 +105,15 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 		Oid         oid;
 		Relation    heap;
 
-		if (p->scope->derived_layout == NULL || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
+		if (p->scope->derived_layout == NULL || ix->hypothetical)
 			return false;
+		if (ix->indpred != NIL && !ix->predOK)
+			return refuse_scope_index(ix, AGG_REFUSE_PREDICATE);
 		heap = table_open(scope_table_oid(p), AccessShareLock);
 		oid = sift_derived_base_oid(heap, ix->indexoid);
 		table_close(heap, NoLock);
+		if (!OidIsValid(oid))
+			return refuse_scope_index(ix, AGG_REFUSE_DETACHED);
 		base = NULL;
 		if (oid != scope_table_oid(p))
 		{
@@ -109,11 +124,13 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 					break;
 				}
 			if (base == NULL)
-				return false;
+				return refuse_scope_index(ix, AGG_REFUSE_PREDICATE);
 		}
 		p->ops = sift_store_ops_for_oid(oid, base == NULL);
 		if (p->ops == NULL || p->ops->scope != p->scope)
 			return false;
+		if (IsolationIsSerializable())
+			return refuse_scope_index(ix, AGG_REFUSE_SERIALIZABLE);
 		p->summary_index = p->leaf != NULL ? sift_agg_index_as_parent(p->root, p->leaf, p->fact->relid, ix) : ix;
 		if (p->summary_index == NULL)
 			return false;

@@ -6,11 +6,10 @@
 #   scripts/gen/refusals.sh --check   check the sources and that the blocks are the generated ones (lint)
 #
 # The checks fail when
-#   - a `return false` of a planner file of src/agg (not a test, nor the folders and files of the scan itself, NO_REFUSAL_DIRS and NO_REFUSAL_FILES below) is neither a refusal (`return agg_refuse*(..)`, or `agg_refused*(..);` right before it) nor in a
-#     function that scripts/gen/refusals.allow lists with its reason (a walker, a predicate or a "try" whose caller names the refusal: a reason recorded in
-#     a try would be the first of the arm and hide the one that follows it),
+#   - a `return false` in a planner file must call `agg_refuse*`, follow an `agg_refused*` or `sift_agg_arm_refused_*` call,
+#     or have an allowance explaining why the function names no refusal (for example, a shape predicate or a walker).
 #   - scripts/gen/refusals.allow lists a function that has no such `return false` any more (or does not exist),
-#   - a slug of the table has no site (agg_refuse*, agg_refused*, agg_report, or AGG_REFUSE_<ID> in refuse.c) in src/agg, except `other`.
+#   - a slug of the table has no site (agg_refuse*, agg_refused*, agg_report, or AGG_REFUSE_<ID> in refuse.c) in the aggregate or derived planners, except `other`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -78,7 +77,7 @@ for path in sorted(f for f in glob.glob('src/agg/*.c') + [f for d in folders for
         j = i - 1
         while j >= 0 and not lines[j].strip():
             j -= 1
-        if 'agg_refus' in l or (j >= 0 and re.match(r'\s*agg_refused', lines[j])):
+        if 'agg_refus' in l or (j >= 0 and lines[j].lstrip().startswith(('agg_refused', 'sift_agg_arm_refused_'))):
             continue
         if (name, fn) in allow:
             seen.add((name, fn))
@@ -88,7 +87,8 @@ for key in sorted(set(allow) - seen):
     errors.append('scripts/gen/refusals.allow: %s %s() has no unnamed `return false` (remove it)' % key)
 
 used = set()
-for path in glob.glob('src/agg/**/*.c', recursive=True):
+reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c']
+for path in [p for pattern in reporters for p in glob.glob(pattern, recursive=True)]:
     used.update(re.findall(r'\bagg_(?:refuse|refused|refuse_note|report)\w*\(\s*(?:"[^"]*",\s*)?(?:AGG_REFUSE_)?([A-Z_]+)', read(path)))
     used.update(re.findall(r'\bAGG_REFUSE_([A-Z_]+)', read(path)))
 for id_, slug, _, _, _, _ in slugs:

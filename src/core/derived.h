@@ -6,6 +6,12 @@
 struct MaintainResult;
 struct SiftCheck;
 struct StatusRow;
+struct SiftColMetaPageData;
+struct SiftPartDesc;
+
+typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct SiftPartDesc *part, void *arg);
+
+extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
 
 extern bool sift_am_oid_is_derived(Oid am);
 extern void sift_derived_check(struct SiftCheck *ck, Oid indexoid);

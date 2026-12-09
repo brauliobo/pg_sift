@@ -103,6 +103,7 @@ typedef struct SiftDerivedOps
 
 extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
+extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger);
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
@@ -117,6 +118,8 @@ extern bool sift_derived_async_build(Relation index);
 extern SiftDerivedRefresh sift_derived_refresh_mode(Relation index);
 
 extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store);
+extern void sift_derived_note_unusable(Relation index, const SiftDerivedBase *base,
+									  const SiftDerivedLinkHeader *header, const char *arm);
 extern SiftDerivedBase sift_derived_bind(Relation heap, Relation index);
 extern SiftDerivedBase sift_derived_bound(Relation heap, Relation index, Relation rel);
 extern SiftDerivedBase sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool notice);

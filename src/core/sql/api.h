@@ -22,7 +22,10 @@ typedef enum SiftApiAm
 {
 	SIFT_API_BM25,
 	SIFT_API_COL,
-	SIFT_API_TABLE
+	SIFT_API_TABLE,
+	SIFT_API_PROJ,
+	SIFT_API_PREAGG,
+	SIFT_API_SCOPE
 } SiftApiAm;
 
 typedef struct SiftApiRel
@@ -35,11 +38,16 @@ typedef struct SiftApiRel
 
 /* The relation, locked, after the checks of every inspector (a sift access method, not a partitioned index, the right to look: core/inspect.h); a block 0 of a newer format or damaged is an error */
 extern SiftApiRel sift_api_open(Oid relid, LOCKMODE lock);
-extern SiftApiRel sift_api_open_scope(Oid relid, LOCKMODE lock, bool *is_scope);
 extern void sift_api_close(SiftApiRel *r, LOCKMODE lock);
 extern const char *sift_api_am_name(SiftApiAm am);
 
-/* The access method of a relation by its name in pg_am ("sift", "sift_col", "sift_table"); false for any other */
+static inline bool
+sift_api_am_is_derived(SiftApiAm am)
+{
+	return am >= SIFT_API_PROJ && am <= SIFT_API_SCOPE;
+}
+
+/* The access method of a relation by its name in pg_am. */
 extern bool sift_api_am_of(Relation rel, SiftApiAm *am);
 extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
 

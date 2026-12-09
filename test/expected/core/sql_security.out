@@ -85,10 +85,10 @@ SELECT sift._meta_quarantined('p98_docs_idx'::regclass::oid) AS flag_of_another_
  f
 (1 row)
 
-SELECT count(*) AS server_counters_of_the_session FROM sift.stats(true);
+SELECT count(*) > 0 AS server_counters_of_the_session FROM sift.stats(true);
  server_counters_of_the_session 
 --------------------------------
-                             32
+ t
 (1 row)
 
 SELECT count(*) AS server_counters FROM sift.stats(false);

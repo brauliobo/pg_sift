@@ -14,9 +14,11 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
+#include "core/derived.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
 #include "core/granule_rows.h"
+#include "core/horizon.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
@@ -107,6 +109,8 @@ maintenance_busy(Relation rel, bool probe)
 static void
 space_f2(const SiftApiRel *r, SiftApiSpace *s)
 {
+	bool		derived = sift_api_am_is_derived(r->am);
+	bool		guarded = derived && sift_horizon_read_guard(r->rel);
 	SiftColMetaPageData meta = sift_col_meta_read(r->rel);
 	SiftF2Free st = sift_f2_inspect_free(r->rel);
 
@@ -119,7 +123,9 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->free_blocks = s->reusable_blocks + s->pending_blocks;
 	s->high_water = meta.high_water;
 	s->used_blocks = s->high_water - s->free_blocks;
-	s->parts = (int32) sift_f2_inspect_partitions(r->rel, false, NULL, NULL).parts;
+	s->parts = derived ? sift_derived_inspect_parts(r->rel, &meta, NULL, NULL) :
+		(int32) sift_f2_inspect_partitions(r->rel, false, NULL, NULL).parts;
+	sift_horizon_read_unguard(r->rel, guarded);
 	s->rows = (int64) meta.total_rows;
 	s->dead_rows = (int64) meta.total_dead;
 	s->bytes = (int64) meta.total_bytes;
@@ -145,6 +151,7 @@ preagg_bytes(const SiftPart *part)
 	for (int i = 0; i < part->hdr.nsec; i++)
 		switch (part->secdir[i].tag)
 		{
+			case SEC_DERIVED_LIST:
 			case SEC_PREAGG:
 			case SEC_PREAGG_SUPER:
 			case SEC_PREAGG_ROLLUP:
@@ -154,31 +161,36 @@ preagg_bytes(const SiftPart *part)
 	return n;
 }
 
+static void
+emit_part(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
+{
+	PartRow	   *row = arg;
+	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
+
+	part_row_begin(row, "immutable");
+	part_row_set(row, PC_PART_ID, Int64GetDatum((int64) part_id));
+	part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) d->part_gen));
+	part_row_set(row, PC_LEVEL, Int16GetDatum((int16) d->level));
+	part_row_set(row, PC_ROWS, Int64GetDatum((int64) d->nrows));
+	part_row_set(row, PC_DEAD_ROWS, Int64GetDatum((int64) sift_dv_part_ndead(rel, d)));
+	part_row_set(row, PC_BYTES, Int64GetDatum((int64) d->nbytes));
+	part_row_set(row, PC_GRANULES, Int32GetDatum((int32) part->hdr.ngranules));
+	part_row_set(row, PC_EXTENTS, Int32GetDatum((int32) part->hdr.total_extents));
+	part_row_set(row, PC_HAS_DV, BoolGetDatum(d->dv_blk != InvalidBlockNumber));
+	part_row_set(row, PC_UNFROZEN, BoolGetDatum((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0));
+	part_row_set(row, PC_MIN_XID, TransactionIdGetDatum(XidFromFullTransactionId(d->min_xid)));
+	part_row_set(row, PC_MAX_XID, TransactionIdGetDatum(XidFromFullTransactionId(d->max_xid)));
+	part_row_set(row, PC_PREAGG_BYTES, Int64GetDatum((int64) preagg_bytes(part)));
+	part_row_emit(row);
+}
+
 static bool
 emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
 {
 	PartRow	   *row = arg;
 
 	for (int p = 0; p < np; p++)
-	{
-		SiftPart   *part = sift_part_open_desc(rel, &pd[p], (uint32) e->part_id);
-
-		part_row_begin(row, "immutable");
-		part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
-		part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) pd[p].part_gen));
-		part_row_set(row, PC_LEVEL, Int16GetDatum((int16) pd[p].level));
-		part_row_set(row, PC_ROWS, Int64GetDatum((int64) pd[p].nrows));
-		part_row_set(row, PC_DEAD_ROWS, Int64GetDatum((int64) sift_dv_part_ndead(rel, &pd[p])));
-		part_row_set(row, PC_BYTES, Int64GetDatum((int64) pd[p].nbytes));
-		part_row_set(row, PC_GRANULES, Int32GetDatum((int32) part->hdr.ngranules));
-		part_row_set(row, PC_EXTENTS, Int32GetDatum((int32) part->hdr.total_extents));
-		part_row_set(row, PC_HAS_DV, BoolGetDatum(pd[p].dv_blk != InvalidBlockNumber));
-		part_row_set(row, PC_UNFROZEN, BoolGetDatum((pd[p].flags & SIFT_PART_FLAG_UNFROZEN) != 0));
-		part_row_set(row, PC_MIN_XID, TransactionIdGetDatum(XidFromFullTransactionId(pd[p].min_xid)));
-		part_row_set(row, PC_MAX_XID, TransactionIdGetDatum(XidFromFullTransactionId(pd[p].max_xid)));
-		part_row_set(row, PC_PREAGG_BYTES, Int64GetDatum((int64) preagg_bytes(part)));
-		part_row_emit(row);
-	}
+		emit_part(rel, e->part_id, &pd[p], row);
 	if (e->l0_slab_blk != InvalidBlockNumber)
 	{
 		part_row_begin(row, "buffer");
@@ -193,7 +205,16 @@ emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd
 static void
 parts_f2(PartRow *row, Relation rel)
 {
-	(void) sift_f2_inspect_partitions(rel, true, emit_partition, row);
+	if (sift_am_oid_is_derived(rel->rd_rel->relam))
+	{
+		bool		guarded = sift_horizon_read_guard(rel);
+		SiftColMetaPageData meta = sift_col_meta_read(rel);
+
+		sift_derived_inspect_parts(rel, &meta, emit_part, row);
+		sift_horizon_read_unguard(rel, guarded);
+	}
+	else
+		(void) sift_f2_inspect_partitions(rel, true, emit_partition, row);
 }
 
 /* What a Format 2.0 relation holds, from the manifest and the headers of its parts */

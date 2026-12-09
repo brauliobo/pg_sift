@@ -3,7 +3,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 14
+plan 17
 node_init derived 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -135,4 +135,14 @@ answers=(
 actual=$(restored_sql "${answers[@]}") || bail "restored queries"
 oracle=$(restored_sql "SET sift.enable_agg = off" "SET sift.enable_scan = off" "${answers[@]}") || bail "native queries"
 check "restored derived queries agree with native PostgreSQL" test "$actual" = "$oracle"
+health="SELECT NOT EXISTS (SELECT FROM sift.health('events_scope') WHERE check_name = 'derived_lag')"
+race derived "REINDEX INDEX org_members_col" "$health" ROLLBACK
+check "sift.health skips a scope whose journal index is locked" \
+	bash -c '[[ $1 == 0 ]] && grep -qx t "$2"' _ "$RACE_WAITED" "$D/rb.out"
+
+race derived "LOCK TABLE org_members IN ACCESS EXCLUSIVE MODE" "$health" "DROP TABLE org_members CASCADE; COMMIT"
+check "sift.health skips a scope while its pairs table is locked" \
+	bash -c '[[ $1 == 0 ]] && grep -qx t "$2"' _ "$RACE_WAITED" "$D/rb.out"
+out=$(sql derived "SELECT to_regclass('org_members') IS NULL AND to_regclass('events_scope') IS NULL")
+check "DROP TABLE CASCADE completes after concurrent scope health inspection" test "$out" = t
 finish

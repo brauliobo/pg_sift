@@ -241,6 +241,17 @@ sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot
 	return sift_f2s_pair_edits(rel, ord, m, snap, NULL, 0, NULL, &none, &n) && n == 0;
 }
 
+bool
+sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
+{
+	SiftConnKeys changed = {0};
+	SiftConnWhy why = pair_changes(rel, ord, m, snap, 1, NULL, 0, NULL, &changed);
+	bool		current = why == SIFT_CONN_OK && changed.n == 0;
+
+	sift_conn_keys_free(&changed);
+	return current;
+}
+
 /* The schema of an index is never altered */
 bool
 sift_f2s_schema_matches(const SiftF2Store *store, const SiftScopeMeta *m)
@@ -322,10 +333,15 @@ lock_with_indexes_nowait(Oid oid)
 	return ok;
 }
 
-/* The tables the scope s reads (its table, the pairs and the relations of a second hop) and their indexes, locked AccessShare if no session holds a conflicting lock now; false when one does */
-static bool
-scope_tables_lock_nowait(Relation rel, const SiftScopeSpec *s)
+/* The tables the scope reads (its table, the pairs and the relations of a second hop) and their indexes, locked AccessShare if no session holds a conflicting lock now; false when one does */
+bool
+sift_f2s_scope_tables_lock_nowait(Relation rel, int ord)
 {
+	const SiftScopeSpecs *specs = sift_scope_specs(rel);
+
+	if (specs == NULL || ord >= specs->n)
+		return true;
+	const SiftScopeSpec *s = specs->s[ord];
 	const SiftScopeRel *rels[] = {&s->rel, s->joined, s->via};
 	Oid			fact = sift_scope_fact_oid(rel);
 
@@ -344,9 +360,7 @@ scope_tables_lock_nowait(Relation rel, const SiftScopeSpec *s)
 bool
 sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
 {
-	SiftScopeSpecs *specs = sift_scope_specs(rel);
-
-	if (specs != NULL && ord < specs->n && !scope_tables_lock_nowait(rel, specs->s[ord]))
+	if (!sift_f2s_scope_tables_lock_nowait(rel, ord))
 		return false;
 	*current = sift_f2_scope_current(rel, ord);
 	return true;

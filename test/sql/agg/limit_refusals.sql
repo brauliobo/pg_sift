@@ -32,7 +32,9 @@ END $$;
 SELECT n, answer(keys_q(n), true) = answer(keys_q(n), false) AS same_rows FROM unnest(ARRAY[64, 65]) n ORDER BY n;
 
 -- the registry names the class of every slug and what to change: every slug has a line, and the refusal of explain_why joins to it on the slug
+\a
 SELECT slug, class FROM sift.refusal_slugs() ORDER BY slug;
+\a
 SELECT count(*) = count(*) FILTER (WHERE a.action <> '' AND a.action IS NOT NULL) AS every_slug_has_an_action FROM sift.refusal_slugs() LEFT JOIN sift.refusal_actions() a USING (slug);
 SELECT w.slug, r.class, a.action <> '' AS has_action FROM sift.explain_why(keys_q(65)) w JOIN sift.refusal_slugs() r ON r.slug = w.slug JOIN sift.refusal_actions() a ON a.slug = w.slug;
 -- sift.help(slug) answers a refusal slug too: the reason and the action of the registry; the list of sift.help() stays the messages
