@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/proj/merge.h - rows in the order of a sift_proj projection, from several sources at once: the sorted rows of each projection part, and the rows of whatever the projection does
+ * col/f2/agg/proj/merge.h - rows in the order of an ordered projection, from several sources at once: the sorted rows of each projection part, and the rows of whatever the projection does
  * not stand for (a part written since, a part with a deletion vector, the slab), which arrive in no order and are kept in a bounded heap. The merge hands out the rows by the sort columns of
  * the projection (descending and NULLS FIRST as the spec says, a float as PostgreSQL orders it, a string by its bytes: the caller has made sure that is the order of the statement) and stops at
  * the limit. Nothing here reads a page.

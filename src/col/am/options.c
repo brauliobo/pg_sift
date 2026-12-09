@@ -222,7 +222,7 @@ scope_syntax(const char *value)
 }
 
 SYNTAX_VALIDATOR(scope, scope_syntax(value))
-/* 'name, name': the projections of sift.projection_index; the names are resolved by sift.projection_status, not here: a restore creates the index before the data of the definitions is there (pg_upgrade never has it) */
+/* A restore can create the index before restoring the recipe registry; sift.projection_status resolves the names. */
 static const char *
 projection_syntax(const char *value)
 {
@@ -410,7 +410,7 @@ sift_col_init(void)
 						 "Declares that the rows of this index are also cut by a key they reach through a table of (member, scope) pairs: 'key_name: fk -> [schema.]relation(member, scope_key) [cols(..)] [max_multiplicity(n)]' names the derived key, the column of this index that holds the member key, the relation (in the schema of this index's table when not qualified) and its two integer columns, which a btree covers (unique, or not: a pair may then be several rows); several scopes are separated by ';' (4 at most). The index depends on that btree, so DROP INDEX of it needs CASCADE; 'off' or RESET removes the declaration (column format minor 45, which only 5.0 and later read; default none)",
 						 "", sift_col_validate_scope, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "projection",
-						 "the named projections (sift.projection_create) this index holds or serves: 'name, name'. sift.projection_index writes it; sift.projection_status says whether the index still holds the columns, the filter and the rollups of each. Only a record: it changes nothing in the segments, ALTER INDEX .. SET (projection = ..) takes effect at once and a definition that is replaced is compared with the index again (default none)",
+						 "Comma-separated recipe names written by sift.projection_index as registry metadata. sift.projection_status checks coverage against the current definitions (default none)",
 						 "", sift_col_validate_projection, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "return_columns",
 						 "Format 1 only (deprecated in 6.0; automatic in Format 2.0): the text, varchar and uuid columns an index-only scan returns from the index (their strings are read from the dictionary of the segment; default none: a query that needs one reads the heap)",

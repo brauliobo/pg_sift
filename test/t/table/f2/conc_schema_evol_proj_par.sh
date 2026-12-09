@@ -2,8 +2,8 @@
 # Production-readiness TAP regression gate (Pillars 5, 6 & 7, Format 2.0, <10s):
 # Concurrent parallel readers under live sift_table schema evolution (ADD COLUMN,
 # DROP COLUMN, metadata-only and rewriting ALTER COLUMN TYPE) + col_delta narrow
-# UPDATEs + INSERT/DELETE + VACUUM / sift.maintain + SIFT_PROJ_AGG (by_ent) and
-# SIFT_PROJ_SORT (by_date).
+# UPDATEs + INSERT/DELETE + VACUUM / sift.maintain + sift_preagg (by_ent) and
+# sift_proj (by_date).
 #
 # Verifies across every post-DDL phase and final quiesce:
 #   - 0 crashes, deadlocks (40P01), stale-layout (XX000), or SQL errors in readers,

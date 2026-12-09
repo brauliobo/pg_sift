@@ -26,6 +26,8 @@ CREATE INDEX orders_col ON orders
 
 A `sift_col` index created by 5.x (Format Major 1) keeps serving queries and taking writes on 6.0 with no change and no downtime. New indexes and every `REINDEX` use Format Major 2; to move an existing index onto it (and onto the automatic `key_order` and `paths` of this page) run `REINDEX INDEX CONCURRENTLY orders_col;`, which keeps the old index in service until the new one is swapped in. See [UPGRADING.md](UPGRADING.md).
 
+The `sift.projection_create()` recipe registry describes named `sift_col` index definitions. The `projection` reloption records the recipe names associated with an index by `sift.projection_index()`.
+
 ### Which Access Method?
 
 | Need | Access method | Statement | Storage |
@@ -97,7 +99,7 @@ CREATE INDEX orders_col ON orders
 | `'off'` | Disables pre-aggregates |
 | `'cube(...); rollup(...)'` | Declares scalar cubes and rollups of shredded JSON elements |
 
-When `paths` shreds `metrics.*`, `rollup(metrics.*)` keeps a cube of those map members. Format 1 continues to use its existing `auto` default. Secondary sort and pre-aggregate indexes are configured through `CREATE INDEX ... USING sift_proj` and `USING sift_preagg` ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)).
+When `paths` shreds `metrics.*`, `rollup(metrics.*)` keeps a cube of those map members. Format 1 continues to use its existing `auto` default. Use a [standalone `sift_preagg` index](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg) to store a grouped summary independently of the base.
 
 A granule with unvacuumed deletes still uses its pre-aggregates through **additive delta subtraction**: when at most 5% of its rows and at most 64 rows (128 when the only rows to take out are those one `col IS NULL` predicate excludes) are dead, those rows are read from the Copy-on-Write deletion vector and subtracted from the cells they fall in, which costs the dead rows and not the granule. A dead row that is the least or the greatest of its cell cannot be subtracted from the extremes, and a granule with more dead rows than the bound is scanned with its deletion vector.
 
@@ -107,41 +109,50 @@ The workers of a parallel aggregate over a `sift_col` index answer granules from
 
 ### Derived List Keys (`list_lookup`)
 
-A Format 2 column index can store per-fact list cubes whose grouping keys are
-resolved through two journaled tables. The declaration names the shredded list,
-its index foreign key, the entity key and attribute, and the lookup keys and
-outputs.
-
-```text
-list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) |
-  t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub)
-  where COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[] AND mapped_cat IS NOT NULL
-  bypass doc.mapped'
-```
-
-A standalone `sift_preagg` can use the same declaration. Set `unnest` to the
-list path and name the mapped output columns in `dims`. The leading list path
-in `list_lookup` can be omitted when `unnest` supplies it. For example
+A `sift_preagg` index can summarize a shredded list using grouping keys resolved through two journaled tables. In this example, each record names an entity. The entity's `kind` and each item's `code` select a `label` from `item_map`. Both lookup tables use a non-partial Format 2 `sift_col` index that tracks changes by integer primary key.
 
 ```sql
-CREATE INDEX ON facts USING sift_preagg (entity_id)
-WITH (unnest = 'doc.items', dims = 'mapped_cat, mapped_sub',
-      measures = 'avg("doc.items[].score")',
-      list_lookup = 'entity_id -> entities(entity_id, etype) |
-        lookup_map(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) bypass doc.mapped');
+CREATE TABLE entities (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE item_map (
+  id int PRIMARY KEY, kind text NOT NULL, code text NOT NULL, label text NOT NULL,
+  UNIQUE (kind, code)
+);
+CREATE TABLE list_records (entity_id int, doc jsonb);
+
+INSERT INTO entities VALUES (1, 'a');
+INSERT INTO item_map VALUES (1, 'a', 'x', 'p'), (2, 'a', 'y', 'q');
+INSERT INTO list_records VALUES
+  (1, '{"items":[{"code":"x","value":2},{"code":"y","value":4}]}'),
+  (1, '{"items":[{"code":"x","value":6}]}');
+
+CREATE INDEX entities_col ON entities USING sift_col (id)
+  WITH (track_changes = 'id');
+CREATE INDEX item_map_col ON item_map USING sift_col (id)
+  WITH (track_changes = 'id');
+CREATE INDEX list_records_col ON list_records USING sift_col (entity_id, doc)
+  WITH (paths = 'doc.items[]{code astext, value float8}');
+VACUUM (FREEZE, ANALYZE) list_records;
+
+CREATE INDEX list_records_by_label ON list_records USING sift_preagg (entity_id)
+  WITH (unnest = 'doc.items', dims = 'label',
+        measures = 'avg("doc.items[].value")',
+        list_lookup = 'entity_id -> entities(id, kind) |
+          item_map(kind, code=code) -> (label)');
 ```
 
-The mapped cells are stored per granule. Reads check both journals against the
-query snapshot and scan affected granules when the stored lookup is stale.
-Use `sift.maintain` to rebuild cells after changing the lookup tables.
+`unnest` names the shredded list, `dims` names the mapped output, and `measures` quotes the full leaf path. A declaration on the base `sift_col` index includes the list path before the foreign key, as in `doc.items: entity_id -> ...`. When `unnest` already names the list, the leading path is optional.
 
-Both tables need a non-partial Format 2 index with `track_changes` on an
-integer primary key. The declaration enables their key journals. The optional
-`where` expression reads only the lookup row and must be immutable. The optional
-`bypass` path names a top-level key whose presence preserves the element's
-original keys. A missing match yields NULL. Multiple qualifying matches for a
-key suppress the derived section for the part. The section records both journal
-stamps, and `sift.check` validates its dictionaries and cubes.
+```sql
+SELECT r.entity_id, m.label, avg(i.value)
+FROM list_records AS r
+JOIN entities AS e ON e.id = r.entity_id
+CROSS JOIN LATERAL jsonb_to_recordset(r.doc -> 'items') AS i(code text, value float8)
+LEFT JOIN item_map AS m ON m.kind = e.kind AND m.code = i.code
+GROUP BY r.entity_id, m.label
+ORDER BY r.entity_id, m.label;
+```
+
+The optional `where` clause filters lookup rows with an immutable expression. A `bypass` path names a top-level key whose presence preserves the element's original keys. A missing match yields NULL. Multiple qualifying matches for a key suppress its derived section for the part. Reads check both journals against the query snapshot and scan affected granules when the stored lookup is stale. Use `sift.maintain()` to rebuild cells after changing the lookup tables.
 
 ## 4. Shredding `JSONB` Columns (`paths`)
 
@@ -312,7 +323,7 @@ These are answered exactly as PostgreSQL would (`SET sift.enable_agg = off` to c
 | `sift.arg_max(val, key)` / `sift.arg_min(val, key)` | `anyelement` value chosen by an `anycompatible` ordering key (`arg_max(name, created_at)`); parallel safe, with a stock transition and combine function so the heap plan gives the same rows. A `NULL` key is ignored, a `NULL` value on the winning row is the result, and the first of tying rows wins. Pushed into the vectorized loop for `int4`/`int8` values and `int4`/`int8`/`float8` keys; `DISTINCT ON` without a full sort |
 | Multi-`FILTER` pivots | Up to 64 `FILTER (WHERE ...)` clauses on `count`, `sum`, `avg`, `min`, `max`, and `count(DISTINCT)` evaluate in one scan with one bitmap per distinct clause |
 | Grace hash join | An inner, left, semi, or anti equi-join whose build side exceeds `work_mem / 2` is radix-partitioned into 16 to 256 spillable partitions instead of returning to PostgreSQL's join |
-| `ASOF` join | The `LEFT/INNER JOIN LATERAL (... WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true` idiom runs as a sorted merge when the dimension is ordered by `(k, ts)` (or has a matching `sift_proj` index), and by binary search otherwise |
+| `ASOF` join | The `LEFT/INNER JOIN LATERAL (... WHERE d.k = f.k AND d.ts <= f.ts ORDER BY d.ts DESC LIMIT 1) x ON true` idiom can use a sorted merge when the dimension has a Format 2 `sift_table` or `sift_col` index ordered by `(k, ts)` |
 | `date_bin()` and windows | `date_bin(interval, ts, origin)` compiles into the vector program with the server's errors in the server's order; `SiftWindowExec` adds `FILTER`, exact `NUMERIC` `AVG`, `LAG`/`LEAD` with defaults, and `ROWS BETWEEN N PRECEDING AND M FOLLOWING` frames |
 
 ## 11. The `Sift Aggregate` Engine

@@ -4,7 +4,7 @@
 
 ## 1. Choosing Between `sift_table` and `sift_col`
 
-`pg_sift` has three access methods (`sift_col` index, `sift_table` table, `sift` BM25 index): see the table in [ANALYTICS.md](ANALYTICS.md#which-access-method). Pick `sift_table` when the table itself is the analytical copy; pick a `sift_col` index when you keep an OLTP heap.
+Pick `sift_table` when the table itself is the analytical copy; pick a `sift_col` index when you keep an OLTP heap.
 
 | Criterion | `sift_table` (`USING sift_table`) | `sift_col` (`USING sift_col` on heap) |
 |---|---|---|
@@ -29,7 +29,7 @@ Everything below runs on a `sift_table` exactly as on a `sift_col` index, with t
 | Analytics | Direct-on-compressed filtering, pre-aggregates, `GROUPING SETS` / `ROLLUP` / `CUBE`, approximate sketches, windows, `DISTINCT ON`, Top-N, star and snowflake joins with runtime join filters, parallel scans |
 | Scopes | Entity-Once `scope` over integer pairs, primary-parent clustering, Top-K rings ([SCOPES.md](SCOPES.md)) |
 | Search | `Sift Hybrid Scan`: a `sift` BM25 index and a `sift_table` answer one query together, in either direction, with no heap fetch |
-| Projections | `sift_proj` and `sift_preagg` derived indexes over the table, chosen automatically by `SiftAgg` (section 8) |
+| Derived indexes | `sift_proj` for ordered reads, `sift_preagg` for grouped summaries, and `sift_scope` for membership queries (section 8) |
 | Tiering and TTL | Cold parts in `file://`, `s3://`, or `r2://` object storage and `O(1)` part-drop TTL (section 9) |
 | Table AM | `ALTER TABLE ADD / DROP / ALTER TYPE / RENAME COLUMN` (no rewrite for `ADD`, `DROP`, `RENAME`), `INSERT ... ON CONFLICT`, row locks, `SERIALIZABLE`, `TABLESAMPLE`, `TRUNCATE`, 2PC, logical replication, values up to 1 GB stored out of line |
 
@@ -45,11 +45,15 @@ CREATE TABLE events_col (
   payload    jsonb
 ) USING sift_table;
 
-COPY events_col FROM '/data/events.csv' WITH (FORMAT csv);
+INSERT INTO events_col (id, tenant_id, event_date, kind, amount)
+SELECT n, n % 4, date '2026-01-01' + n % 90, 'a', n % 100
+FROM generate_series(1, 32768) AS n;
+
+VACUUM (FREEZE, ANALYZE) events_col;
 
 SELECT kind, count(*), sum(amount)
 FROM events_col
-WHERE tenant_id = 42 AND event_date >= '2026-01-01'
+WHERE tenant_id = 2 AND event_date >= '2026-01-01'
 GROUP BY kind;
 ```
 
@@ -60,7 +64,8 @@ A `sift_table` needs no option calls to start; most tables never set one. Every 
 | `key_order` | From the primary key (up to 8 columns), or from the leading foreign key or low-cardinality grouping key plus the first time column once rows arrive; rows with equal keys are also clustered for compression |
 | `paths` | `auto` for `jsonb` columns: the keys the documents share are shredded into typed leaves; `sift.suggest_paths` shows what a column would get |
 | `compression` | Four tiers (`L0` slab, `L0`, warm `L1`, cold `L2`) with the codec chosen per column |
-| `preagg`, `skip_index` | Per-granule pre-aggregates and the zero-bloat skip indexes, capped at about 1% of the table |
+| `preagg` | `basic` keeps one count summary per granule |
+| `skip_index` | Automatic skip indexes, capped at about 1% of the table |
 | `connect` | Foreign keys between `sift_table`s are discovered from `pg_constraint` |
 | `Sift Hybrid Scan` | Active whenever a `sift` (BM25) index exists on the table |
 
@@ -99,7 +104,7 @@ SELECT sift.table_reset_option('events_col', 'compression');
 SELECT * FROM sift.table_options('events_col');   -- every option: value in force, source, built-in default
 ```
 
-Eleven options are documented: 5 core storage options, and 6 analytical options that share their names, grammar, and parser with the `sift_col` reloptions of the same name, so there is nothing new to learn. 5.1 had 17; the rest are automatic in 6.0. Projections, tiering, and TTL add **no options**: they are `sift.*` functions (sections 8 and 9).
+Eleven options are documented: 5 core storage options, and 6 analytical options that share their names, grammar, and parser with the `sift_col` reloptions of the same name, so there is nothing new to learn. 5.1 had 17; the rest are automatic in 6.0. Derived indexes have their own reloptions (section 8). Tiering and TTL use `sift.*` functions (section 9).
 
 **Core storage options**
 
@@ -177,25 +182,33 @@ A bulk call (`COPY`, `INSERT ... SELECT`, `CREATE TABLE AS`) of at least 64 rows
 
 ## 8. Derived Projections (`USING sift_proj` / `sift_preagg`)
 
-Derived projections are separate PostgreSQL index relations (`USING sift_proj`, `USING sift_preagg`) bound to a `sift_table` or `sift_col` base index and refreshed incrementally from base part generations and deletion vectors. `SiftAgg` picks the cheapest exact source for each query (the base relation or a derived index) with its cost model, and `EXPLAIN (ANALYZE, SIFT)` prints `Derived Index: <name>` when one served the query.
+A `sift_proj` or `sift_preagg` index on a `sift_table` reads the table's compressed parts directly. On a heap table, both methods use a covering Format 2 `sift_col` index. Each derived index has its own storage and can be rebuilt or dropped with PostgreSQL index DDL. See [SCOPES.md](SCOPES.md#standalone-scope-indexes) for `sift_scope`.
 
-| Access Method | Syntax | Serves |
-|---|---|---|
-| `sift_proj` | `CREATE INDEX ... USING sift_proj (c1 [DESC], c2) [INCLUDE (c3, c4)]` | Filters and `ORDER BY ... LIMIT` on a different leading key than `key_order`, read through that projection's own key marks (`include = 'all'` or `INCLUDE` list) |
-| `sift_preagg` | `CREATE INDEX ... USING sift_preagg (k1, date_trunc('month', ts)) [INCLUDE (x, y)] [WITH (measures = '...')]` | Rollups answered from pre-aggregated cells in `O(1)` per matching unit |
+The projection below orders the table from section 2 by date and ID and also stores `kind`. Match the key order in the query to read the first ten rows.
 
 ```sql
-CREATE INDEX p_by_user ON events_col USING sift_proj (user_id, event_date);
-CREATE INDEX p_by_month ON events_col USING sift_preagg (date_trunc('month', event_date)) INCLUDE (amount);
-SELECT * FROM sift.status('p_by_month');
-DROP INDEX p_by_user;
+CREATE INDEX events_by_date ON events_col USING sift_proj (event_date DESC, id)
+  INCLUDE (kind);
+
+SELECT event_date, id, kind FROM events_col
+ORDER BY event_date DESC, id
+LIMIT 10;
 ```
 
-- **Standard DDL:** Derived indexes use PostgreSQL `CREATE INDEX [CONCURRENTLY]`, `REINDEX`, `ALTER INDEX`, and `DROP INDEX [CONCURRENTLY]`, and appear in `sift.indexes`, `sift.status()`, `sift.space()`, `sift.check()`, and `pg_dump`.
-- **Exact under change:** Each derived index tracks base part and deletion-vector generations in its ledger (`SiftDerivedLedger`). Any base part changed since the last refresh falls back cleanly to scanning the base part or unmerged delta in the same snapshot, never returning stale rows. Base `VACUUM`, `sift.maintain()`, and background workers refresh derived indexes asynchronously or on demand (`refresh = 'async'|'manual'`).
-- **Aggregate cells:** `count`, `sum`, and `avg` over integer, date, timestamp, and `numeric` columns are kept as exact 128-bit sums, and settled deletes are subtracted exactly when `granularity = 'granule'`. A `float` sum is kept only when not lossy or non-finite, and `min`/`max` are kept per partition/granule.
-- **When it is read (mixed serving):** A derived index need not cover every base part. A statement reads the derived index for matching parts/granules (subtracting settled deletes when exact) and reads uncovered base parts, write slabs, and partitions with pending deletes in the same snapshot; if it covers no part or costs more than the base, PostgreSQL/SiftAgg scans the base directly.
-- **Drop:** `DROP INDEX` drops the relation cleanly through PostgreSQL catalog cleanup.
+The preaggregate stores counts and sums by `tenant_id`. With `granularity = 'global'`, it keeps a rollup across covered parts. With `populate = 'async'`, creation returns before the existing parts are summarized. Queries can read the base parts while population is pending. Inspect the state with `sift.status()`, or run `sift.maintain()` to populate the index explicitly.
+
+```sql
+CREATE INDEX events_by_tenant ON events_col USING sift_preagg (tenant_id)
+  WITH (measures = 'count(*), sum(amount)', granularity = 'global', populate = 'async');
+
+SELECT state FROM sift.status('events_by_tenant');
+SELECT busy FROM sift.maintain('events_by_tenant');
+
+SELECT tenant_id, count(*), sum(amount)
+FROM events_col GROUP BY tenant_id ORDER BY tenant_id;
+```
+
+The planner can combine stored results with reads of uncovered or changed base parts under the same snapshot. Use `EXPLAIN (ANALYZE, SIFT)` on PostgreSQL 18 or later to see the chosen path, and [OPTIONS.md](OPTIONS.md#index-reloptions) for population and refresh settings.
 
 ## 9. Cold Object-Storage Tiering and TTL
 

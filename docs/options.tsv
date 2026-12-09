@@ -37,7 +37,7 @@ sift_col(key_order)	sift_col	`'c1 [DESC], ...'` (1..8), `auto`, `off`	Physical s
 sift_col(list_lookup)	sift_col	lookup declaration	Store derived per-fact list cubes under two Format 2 key journals	ANALYTICS.md#derived-list-keys-list_lookup	6.0
 sift_col(paths)	sift_col	`auto` or path spec	JSONB shredding paths	ANALYTICS.md#4-shredding-jsonb-columns-paths	3.4	
 sift_col(preagg)	sift_col	`basic` (default), `off`, `cube(...); rollup(...)`	Format 2 granule count summaries and declared cubes or rollups	ANALYTICS.md#3-pre-aggregates-preagg	3.0	
-sift_col(projection)	sift_col	tag string	Named projection registry tag	REFERENCE.md#column-index-and-scopes	5.0	
+sift_col(projection)	sift_col	`'name, name'`	Recipe registry metadata written by sift.projection_index()	REFERENCE.md#column-index-and-scopes	5.0
 sift_col(scope)	sift_col	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	SCOPES.md#1-declaring-a-scope	5.0	
 sift_col(skip_index)	sift_col	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	ANALYTICS.md#1-designing-a-sift_col-index	6.0	
 sift_col(sketches)	sift_col	`'hll(col, ...); kll(col, ...)'`	Opt-in approximate sketches for sift.approx_count_distinct() and quantiles	ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct	6.0	
@@ -114,14 +114,14 @@ sift_proj(populate)	sift_proj	`sync`, `async`	Build projection parts during inde
 sift_proj(refresh)	sift_proj	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
 sift_proj(include)	sift_proj	`auto`, `explicit`, `all`	Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted	ANALYTICS.md	6.0	
 sift_preagg(base)	sift_preagg	`auto` or a covering index name	Choose the columnar source for the preaggregate	ANALYTICS.md	6.0	
-sift_preagg(populate)	sift_preagg	`sync`, `async`	Build from compressed parts during creation or in maintenance	ANALYTICS.md	6.0	
+sift_preagg(populate)	sift_preagg	`sync`, `async`	Build from compressed parts during creation or in maintenance	TABLES.md#8-derived-projections-using-sift_proj--sift_preagg	6.0
 sift_preagg(refresh)	sift_preagg	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
 sift_preagg(measures)	sift_preagg	Aggregate declarations	Store aggregate states such as count, sum and distinct sets	ANALYTICS.md	6.0	
 sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL percentile sketches	ANALYTICS.md	6.0	
-sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md	6.0	
+sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md#derived-list-keys-list_lookup	6.0
 sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0	
-sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md	6.0	
-sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	ANALYTICS.md	6.0	
+sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md#derived-list-keys-list_lookup	6.0
+sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	TABLES.md#8-derived-projections-using-sift_proj--sift_preagg	6.0
 sift_scope(base)	sift_scope	`auto` or a covering index name	Choose the columnar base that supplies compressed parts	SCOPES.md	6.0	
 sift_scope(populate)	sift_scope	`sync`, `async`	Build the summary at creation or populate it in the background	SCOPES.md	6.0	
 sift_scope(refresh)	sift_scope	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	SCOPES.md	6.0	

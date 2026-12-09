@@ -4,7 +4,7 @@ Try `pg_sift` locally with Docker — nothing is compiled or installed on your h
 
 ## Which Access Method?
 
-`pg_sift` has three access methods. A plain `CREATE INDEX` or `CREATE TABLE` with one of them needs no `WITH (...)` clause and no `SET`:
+Start with one of these access methods. A plain `CREATE INDEX` or `CREATE TABLE` with one of them needs no `WITH (...)` clause and no `SET`:
 
 | You need | Use | Statement | Stores |
 |---|---|---|---|
@@ -23,88 +23,82 @@ docker exec -it sift-try psql -U postgres
 
 The container runs `CREATE EXTENSION pg_sift` in `postgres` and `template1`, so `\dx` lists it and every new database inherits it. PostgreSQL 17 and 19 work the same way.
 
-## 2. Load 100,000 Sample Orders
+## 2. Load 100,000 Sample Records
 
-Create an ordinary heap table and add two `pg_sift` indexes: `sift_col` for columnar analytics and `sift` for exact BM25 full-text search.
+Create a heap table and add a `sift_col` index for analytics and a `sift` index for exact BM25 search.
 
 ```sql
-CREATE TABLE orders AS
-SELECT g AS id,
-       1 + (g * 7919) % 5000 AS customer_id,
-       (ARRAY['DE','FR','US','BR','JP'])[1 + g % 5] AS country,
-       (ARRAY['cat_a','cat_b','cat_c','cat_d'])[1 + (g / 7) % 4] AS category,
-       (ARRAY['paid','shipped','delivered','cancelled'])[1 + (g / 3) % 4] AS status,
-       (5 + (g * 7919) % 29500)::numeric / 100 AS amount,
-       timestamp '2026-01-01' + (g * 311 % 31536000) * interval '1 second' AS created_at,
-       (ARRAY['wireless','portable','compact','premium','rugged','slim','smart','classic'])[1 + g % 8] || ' ' ||
-       (ARRAY['charger','speaker','headphones','keyboard','lamp','monitor','camera'])[1 + (g / 8) % 7] ||
-       CASE WHEN g % 3 = 0 THEN ' with case' ELSE '' END AS title
-FROM generate_series(1, 100000) AS g;
+CREATE TABLE records AS
+SELECT n AS id,
+       n % 16 AS group_id,
+       n % 100 AS value,
+       timestamp '2026-01-01' + n * interval '1 minute' AS created_at,
+       (ARRAY['alpha beta', 'beta gamma', 'alpha delta'])[1 + n % 3] AS body
+FROM generate_series(1, 100000) AS n;
 
-ALTER TABLE orders ADD PRIMARY KEY (id);
-CREATE INDEX orders_col ON orders USING sift_col (customer_id, country, category, status, amount, created_at);
-CREATE INDEX orders_title ON orders USING sift (title);
-VACUUM ANALYZE orders;
+ALTER TABLE records ADD PRIMARY KEY (id);
+CREATE INDEX records_col ON records USING sift_col (id, group_id, value, created_at);
+CREATE INDEX records_body ON records USING sift (body);
+VACUUM (FREEZE, ANALYZE) records;
 ```
 
-No `WITH (...)` is needed: `key_order = 'auto'` sorts the parts by the best grouping and time columns (here `created_at`), `preagg = 'auto'` keeps granule summaries, and `sift.parallel_scan` is `on`. Each automatic choice is reported once as a `NOTICE` and can be overridden or switched off (`key_order = 'off'`).
-
-If an indexed column is `jsonb`, `paths = 'auto'` is inferred the same way: the keys present in at least 10% of a sample of 4,096 rows (up to 64 leaves) are shredded into typed columns, and the `NOTICE` names how many. An empty table is accepted and the paths are inferred at its first compaction. Use `WITH (paths = 'off')` to keep a `jsonb` column unshredded.
-
-Check that nothing needs attention:
+The defaults include automatic physical ordering, `preagg = 'basic'` for one count summary per granule, and `sift.parallel_scan = on`. A Format 2 `sift_table` also uses `preagg = 'basic'`. See [ANALYTICS.md](ANALYTICS.md#4-shredding-jsonb-columns-paths) for automatic JSONB paths.
 
 ```sql
-SELECT * FROM sift.health();   -- zero rows when every relation is healthy
+SELECT * FROM sift.health();   -- Without preload, may report shared_preload_missing and extension_not_preloaded.
 SELECT relation, am, state, format, rows, size_bytes, util_pct FROM sift.indexes;
 ```
 
-## 3. Run Columnar Analytics (`SiftAgg`)
-
-Keep your standard SQL. PostgreSQL's planner selects `Custom Scan (SiftAgg)` on `orders_col` and prunes granules outside the date range.
+## 3. Run Columnar Analytics
 
 ```sql
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
-SELECT category, count(*), count(DISTINCT customer_id), sum(amount)
-FROM orders
-WHERE country = 'DE' AND created_at >= '2026-06-01'
-GROUP BY category;
+SELECT group_id, count(*), sum(value)
+FROM records WHERE created_at >= '2026-02-01'
+GROUP BY group_id;
 ```
 
-If a query stays on the heap, ask why. `sift.explain_why()` names each candidate path, the reason, and the fix:
+Use `sift.explain_why()` to see the planner's decision for a query.
 
 ```sql
 SELECT arm, used, slug, reason, action
-FROM sift.explain_why($$SELECT category, count(*) FROM orders WHERE country = 'DE' GROUP BY category$$);
+FROM sift.explain_why($$SELECT group_id, count(*) FROM records GROUP BY group_id$$);
 ```
 
-Disable pushdown at any time to verify exact equivalence against PostgreSQL's native planner:
+Run a query in the current session, then read the index advice for the workload observed in that session. Review the returned DDL before running it.
 
 ```sql
-SET sift.enable_agg = off;
-SELECT category, count(*), count(DISTINCT customer_id), sum(amount)
-FROM orders
-WHERE country = 'DE' AND created_at >= '2026-06-01'
-GROUP BY category;
-RESET sift.enable_agg;
+SELECT group_id, count(*), sum(value) FROM records GROUP BY group_id;
+SELECT reason, ddl FROM sift.suggest_indexes() WHERE relation = 'records'::regclass;
 ```
+
+An ordered query can use its own projection index. Here `records_col` supplies the compressed base parts.
+
+```sql
+CREATE INDEX records_by_value ON records USING sift_proj (value DESC NULLS LAST, id)
+  INCLUDE (group_id);
+SELECT id, value, group_id FROM records ORDER BY value DESC NULLS LAST, id LIMIT 10;
+```
+
+See [TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg) and [SCOPES.md](SCOPES.md#standalone-scope-indexes) for standalone summary indexes.
 
 ## 4. Run Exact BM25 Full-Text Search
 
 ```sql
-SELECT id, title, round(sift.score(ctid)::numeric, 3) AS score
-FROM orders
-WHERE title @@> 'wireless headphones'
+SELECT id, body, round(sift.score(ctid)::numeric, 3) AS score
+FROM records
+WHERE body @@> 'alpha AND beta'
 ORDER BY sift.score(ctid) DESC, id
 LIMIT 3;
 
-SELECT count(*) FROM orders WHERE title @@> 'wireless headphones';
+SELECT count(*) FROM records WHERE body @@> 'alpha AND beta';
 ```
 
 `@@>` supports `AND`, `OR`, `NOT`, `"phrases"`, `prefix*`, `wild?cards`, `/regex/`, and `fuzzy~1`. See [SEARCH.md](SEARCH.md) for the full query language.
 
 ## 5. Three Essential Switches
 
-`pg_sift` is designed to work out of the box with defaults. These three settings cover day-one testing and troubleshooting (see [OPTIONS.md](OPTIONS.md) for all 27 settings):
+`pg_sift` is designed to work out of the box with defaults. These three settings cover day-one testing and troubleshooting (see [OPTIONS.md](OPTIONS.md) for all settings):
 
 | Setting | Default | When to change it |
 |---|---:|---|

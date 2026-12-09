@@ -81,16 +81,33 @@ LIMIT 20;
 
 ### Standalone scope indexes
 
-Use `sift_scope` to store a summary in its own index. Supply the fact member column and an optional time column. On a heap table, the index takes its compressed rows from a covering `sift_col` index. On a `sift_table`, it reads the table's parts.
+Use `sift_scope` to store a membership summary in its own index. Supply the fact member column and an optional time column. A heap table needs a covering Format 2 `sift_col` index. A `sift_table` supplies its own compressed parts.
 
 ```sql
-CREATE INDEX events_org_scope ON events USING sift_scope (member_id, observed_at)
-    WHERE archived_at IS NULL
-    WITH (pairs = 'org_members(member_id, org_id)',
-          dims = 'kind', measures = 'amount', ring_cols = 'amount', topk = 32);
+CREATE TABLE scope_pairs (
+  member_id int, scope_key int, PRIMARY KEY (member_id, scope_key)
+);
+CREATE TABLE scope_records (member_id int, observed_at date, kind int, value int);
+INSERT INTO scope_pairs VALUES (1, 10), (2, 10), (3, 20);
+INSERT INTO scope_records VALUES
+  (1, '2026-01-01', 1, 2), (2, '2026-01-02', 1, 4), (3, '2026-01-03', 2, 8);
+
+CREATE INDEX scope_records_col ON scope_records
+  USING sift_col (member_id, observed_at, kind, value);
+VACUUM (FREEZE, ANALYZE) scope_records;
+
+CREATE INDEX scope_records_by_key ON scope_records
+  USING sift_scope (member_id, observed_at)
+  WITH (pairs = 'scope_pairs(member_id, scope_key)',
+        dims = 'kind', measures = 'value', ring_cols = 'value', topk = 32);
+
+SELECT r.kind, count(*), sum(r.value)
+FROM scope_records AS r
+WHERE r.member_id IN (SELECT member_id FROM scope_pairs WHERE scope_key = 10)
+GROUP BY r.kind;
 ```
 
-The `pairs` option also accepts a second path with `| groups(group_id, org_id) via group_members(group_id, member_id)`. A partial scope can serve queries whose fact conditions imply its predicate. The `base`, `populate`, and `refresh` options control base selection, initial population, and refresh scheduling.
+The pair relation needs a B-tree covering the member and scope keys, supplied here by its primary key. The `IN` predicate counts each matching record once. A partial scope can serve queries whose fact conditions imply its predicate. The `base`, `populate`, and `refresh` options control base selection, initial population, and refresh scheduling.
 
 A synchronous build can use parallel maintenance workers when the base has multiple parts and the maintenance memory budget can support them. Refreshes reuse existing rollups and rebuild the scope keys affected by new or replaced parts and pair edits. If the pair journal can no longer describe the changes, maintenance rebuilds the summary.
 

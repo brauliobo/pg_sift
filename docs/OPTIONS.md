@@ -1,6 +1,6 @@
 # Options and Tuning
 
-`pg_sift` 6.0 ships **81 configuration knobs** across server settings and options for `sift_col`, `sift`, `sift_table`, `sift_proj`, and `sift_scope`. Most workloads run well with the defaults.
+`pg_sift` 6.0 ships **90 configuration knobs** across server settings and options for `sift_col`, `sift`, `sift_table`, `sift_proj`, `sift_preagg`, and `sift_scope`. Most workloads run well with the defaults.
 
 **Everything that is strictly better is automatic and has no knob:** compression codec choice (FSST, ALP, byte-stream-split, dictionaries, sparse and 1-bit encodings), late materialization and direct-on-compressed filtering, per-granule skipping indexes (dictionary, small-integer bitset, exact set, and medium-cardinality Bloom), hybrid heap/column scans (including `Sift Hybrid Scan` of a `sift` BM25 index with a `sift_col` index or a `sift_table`) and runtime join filters, parallel build and compaction sizing, read streams and asynchronous I/O batching, time-bound pruning, range partitioning by `key_order` (the 5.x `key_cut` option is gone), change tracking by heap address on any table (no primary key needed), and primary-parent scope clustering. `sift.parallel_scan` is `on` by default and is only a kill switch.
 
@@ -19,7 +19,7 @@
 
 ## Server Settings
 
-27 release GUCs (`sift.*`): 23 core settings and the 4 `sift.gpu*` settings of the opt-in Vulkan backend ([GPU.md](GPU.md)). Set via `SET`, `ALTER DATABASE`, `ALTER ROLE`, or `ALTER SYSTEM`. Query and maintenance memory obey PostgreSQL's `work_mem`, `hash_mem_multiplier`, and `maintenance_work_mem` directly.
+29 release GUCs (`sift.*`): 25 core settings and the 4 `sift.gpu*` settings of the opt-in Vulkan backend ([GPU.md](GPU.md)). Set via `SET`, `ALTER DATABASE`, `ALTER ROLE`, or `ALTER SYSTEM`. Query and maintenance memory obey PostgreSQL's `work_mem`, `hash_mem_multiplier`, and `maintenance_work_mem` directly.
 
 <!-- sift-settings:start -->
 | Setting | Default | Range | Context | Purpose |
@@ -57,7 +57,10 @@
 
 ## Index Reloptions
 
-Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (...)`.
+Set reloptions in `CREATE INDEX ... WITH (...)` or with `ALTER INDEX ... SET (...)`.
+On Format 2, an omitted or empty `preagg` uses `basic` on both `sift_col` and `sift_table`.
+Use `CREATE INDEX ... USING sift_proj`, `USING sift_preagg`, or `USING sift_scope` to give a derived index its own storage and refresh options.
+See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg) and [scope example](SCOPES.md#standalone-scope-indexes).
 
 <!-- sift-reloptions:start -->
 ### Column Index (`sift_col`) — 15 Reloptions
@@ -72,7 +75,7 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `list_lookup` | `''` | lookup declaration | Store derived per-fact list cubes under two Format 2 key journals ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `paths` | `''` | `auto` or path spec | JSONB shredding paths ([ANALYTICS.md](ANALYTICS.md#4-shredding-jsonb-columns-paths)) |
 | `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
-| `projection` | `''` | tag string | Named projection registry tag ([REFERENCE.md](REFERENCE.md#column-index-and-scopes)) |
+| `projection` | `''` | `'name, name'` | Recipe registry metadata written by sift.projection_index() ([REFERENCE.md](REFERENCE.md#column-index-and-scopes)) |
 | `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([SCOPES.md](SCOPES.md#1-declaring-a-scope)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([ANALYTICS.md](ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct)) |
 | `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
@@ -95,13 +98,13 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 |---|---|---|---|
 | `base` | `'auto'` | `auto` or a covering index name | Choose the columnar source for the preaggregate ([ANALYTICS.md](ANALYTICS.md)) |
 | `dims` | `''` | A comma-separated list of leaves | Group elements on these additional dimensions ([ANALYTICS.md](ANALYTICS.md)) |
-| `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([ANALYTICS.md](ANALYTICS.md)) |
-| `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md)) |
+| `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
+| `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `measures` | `''` | Aggregate declarations | Store aggregate states such as count, sum and distinct sets ([ANALYTICS.md](ANALYTICS.md)) |
-| `populate` | `sync` | `sync`, `async` | Build from compressed parts during creation or in maintenance ([ANALYTICS.md](ANALYTICS.md)) |
+| `populate` | `sync` | `sync`, `async` | Build from compressed parts during creation or in maintenance ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
 | `sketches` | `''` | Sketch declarations | Store HLL distinct or KLL percentile sketches ([ANALYTICS.md](ANALYTICS.md)) |
-| `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md)) |
+| `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 
 ### Scope Index (`sift_scope`) — 8 Reloptions
 
@@ -156,11 +159,11 @@ Set per table via `SELECT sift.table_set_option(rel, name, value);`, read with `
 | `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 <!-- sift-table-options:end -->
 
-`sift_table` has no `track_changes`, `projection`, or `vacuum_truncate` option: it tracks its own changes natively, and `VACUUM` truncates reclaimed tail blocks by default. 5.1 had 17 table options; the ones not listed above are automatic in 6.0 and still accepted (see [Deprecated & Format 1 Compatibility Options](#deprecated--format-1-compatibility-options)).
+`sift_table` tracks its own changes, and `VACUUM` truncates reclaimed tail blocks by default. 5.1 had 17 table options; the ones not listed above are automatic in 6.0 and still accepted (see [Deprecated & Format 1 Compatibility Options](#deprecated--format-1-compatibility-options)).
 
 ## Deprecated & Format 1 Compatibility Options
 
-The options below are not part of the 63 knobs of 6.0. They stay registered so that upgraded Format 1 indexes and tables, `pg_dump` scripts, `pg_upgrade`, and `ALTER INDEX ... RESET (...)` keep working. A Format 1 relation reads them as before. A Format 2.0 relation accepts and ignores them: `CREATE INDEX`, `ALTER INDEX ... SET`, and `sift.table_set_option` say so with a `NOTICE`, and `RESET` removes them without one. Format 2.0 chooses what they set by itself unless a replacement is named.
+The compatibility options below stay registered so that upgraded Format 1 indexes and tables, `pg_dump` scripts, `pg_upgrade`, and `ALTER INDEX ... RESET (...)` keep working. A Format 1 relation reads them as before. A Format 2.0 relation accepts and ignores them: `CREATE INDEX`, `ALTER INDEX ... SET`, and `sift.table_set_option` say so with a `NOTICE`, and `RESET` removes them without one. Format 2.0 chooses what they set by itself unless a replacement is named.
 
 <!-- sift-deprecated-options:start -->
 | Option | Applies to | Replaced by in 6.0 | Former purpose |
