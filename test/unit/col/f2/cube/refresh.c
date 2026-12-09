@@ -579,17 +579,18 @@ static void
 test_measure_only_slice_repair(bool float_measure)
 {
 	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.float_meas = float_measure,.minmax = true}};
-	SiftScopeMemberKey pairs[] = {{1, 1}, {2, 1}};
+	SiftScopeMemberKey pairs[] = {{1, 1}, {4, 1}};
 	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
+	SiftScopePairMap *edited = sift_spm_build(pairs + 1, 1, false);
 	const SiftScopeBuildSpec spec = {.shape = w.shape,.member_leaf = 0,.time_leaf = -1,
 		.null_filter_leaf = -1,.flags = SIFT_SMETA_L1_MEAS_ONLY,.ntopk_rings = 1,.meta_epoch = 1};
 	SiftScopeGranSource src = sim_source(&w);
 	SiftScopeBuild *build;
-	SiftScopeMeta meta;
-	SiftScopeL2Root root;
-	SiftKeyPlan plan = {.old = &root,.dirty_node = (bool[]) {true, false}};
-	StringInfoData out;
-	SiftScopeCubeAcc expected;
+	SiftScopeMeta meta, refreshed;
+	SiftScopeBuildStats stats;
+	SiftScopeDirty dirty = {.key = 1,.members = (int64[]) {1},.nmembers = 1};
+	StringInfoData out, refresh_out;
+	SiftScopeCubeAcc expected, actual;
 
 	for (uint32 g = 0; g <= SIFT_SCOPE_L1_CAP; g++)
 	{
@@ -598,11 +599,11 @@ test_measure_only_slice_repair(bool float_measure)
 
 		for (uint32 row = 0; row < gr->n; row++)
 		{
-			gr->entities[row] = row < 40 ? (g == SIFT_SCOPE_L1_CAP ? 2 : 1) : 3;
+			gr->entities[row] = row < 40 ? (g == 0 ? 1 : 4) : 3;
 			gr->metrics[row] = g + row;
 			if (float_measure)
 			{
-				double		amount = g == SIFT_SCOPE_L1_CAP ? g + row : 1e20;
+				double		amount = g == 0 ? 1e20 : g + row;
 
 				memcpy(&gr->metrics[row], &amount, sizeof(amount));
 			}
@@ -615,22 +616,236 @@ test_measure_only_slice_repair(bool float_measure)
 	sift_scope_build_pass2(build, &src);
 	sift_scope_build_end(build, &out, NULL);
 	SIFT_CHECK(sift_scope_meta_open(&meta, out.data, out.len));
-	root = *sift_scope_root_at(&meta, 0, &root);
-	SIFT_CHECK(root.l1_count == 2);
-	SIFT_CHECK(meta.hdr.nl0_slices == w.ngrans);
-	sift_plan_drops(&meta, &plan);
-	SIFT_CHECK(plan.ndrop == SIFT_SCOPE_L1_CAP);
-	SIFT_CHECK(!plan.dirty_node[1] && plan.kept_cube != NULL);
-	SIFT_CHECK(sift_scope_slice_cube(&meta, w.ngrans - 1, &expected));
-	SIFT_CHECK(sift_scube_equal(plan.kept_cube, &expected));
+	SIFT_CHECK(meta.hdr.nl1_nodes == w.ngrans && meta.hdr.nl0_slices == w.ngrans);
 
+	initStringInfo(&refresh_out);
+	sift_scope_refresh_dirty(&meta, &spec, edited, &dirty, 1, &src, &refresh_out, &stats);
+	SIFT_CHECK(stats.granules == 1);
+	SIFT_CHECK(sift_scope_meta_open(&refreshed, refresh_out.data, refresh_out.len));
+	SIFT_CHECK(sift_scope_key_cube(&refreshed, sift_scope_root_at(&refreshed, 0, &(SiftScopeL2Root) {0}),
+								 SIFT_SCOPE_NO_MONTH, &actual));
+	sift_scube_init(&expected, w.shape);
+	for (uint32 g = 1; g < w.ngrans; g++)
+	{
+		SiftScopeCubeAcc slice;
+
+		SIFT_CHECK(sift_scope_slice_cube(&meta, g, &slice));
+		sift_scube_merge(&expected, &slice, NULL);
+		sift_scube_free(&slice);
+	}
+	SIFT_CHECK(sift_scube_equal(&actual, &expected));
+
+	sift_scube_free(&actual);
 	sift_scube_free(&expected);
-	sift_scube_free(plan.kept_cube);
-	pfree(plan.kept_cube);
-	pfree(plan.drop);
-	pfree(plan.dead_slices);
+	sift_scope_meta_close(&refreshed);
 	sift_scope_meta_close(&meta);
+	pfree(refresh_out.data);
 	pfree(out.data);
+	sift_spm_free(edited);
+	sift_spm_free(pm);
+	sim_free(&w);
+}
+
+static void
+check_scope_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int64 key, const int32 *months, uint32 nmonths)
+{
+	SiftScopeL2Root ra_buf, rb_buf;
+	const SiftScopeL2Root *ra = sift_scope_l2_find(a, key, &ra_buf);
+	const SiftScopeL2Root *rb = sift_scope_l2_find(b, key, &rb_buf);
+	SiftScopeCubeAcc ca, cb;
+
+	SIFT_CHECK(ra != NULL && rb != NULL);
+	SIFT_CHECK(sift_scope_key_cube(a, ra, SIFT_SCOPE_NO_MONTH, &ca));
+	SIFT_CHECK(sift_scope_key_cube(b, rb, SIFT_SCOPE_NO_MONTH, &cb));
+	SIFT_CHECK(sift_scube_equal(&ca, &cb));
+	sift_scube_free(&ca);
+	sift_scube_free(&cb);
+
+	for (uint32 i = 0; i < nmonths; i++)
+	{
+		bool ha = sift_scope_key_cube(a, ra, months[i], &ca);
+		bool hb = sift_scope_key_cube(b, rb, months[i], &cb);
+
+		SIFT_CHECK(ha == hb);
+		if (ha)
+		{
+			SIFT_CHECK(sift_scube_equal(&ca, &cb));
+			sift_scube_free(&ca);
+			sift_scube_free(&cb);
+		}
+	}
+	if (a->hdr.time_leaf >= 0)
+	{
+		bool da = sift_scope_key_dayrange_cube(a, 0, PG_INT32_MIN / 2, PG_INT32_MAX / 2, &ca);
+		bool db = sift_scope_key_dayrange_cube(b, 0, PG_INT32_MIN / 2, PG_INT32_MAX / 2, &cb);
+
+		SIFT_CHECK(da == db);
+		if (da)
+		{
+			SIFT_CHECK(sift_scube_equal(&ca, &cb));
+			sift_scube_free(&ca);
+			sift_scube_free(&cb);
+		}
+	}
+	if (a->hdr.flags & SIFT_SMETA_DUAL_EXCL)
+	{
+		bool ea = sift_scope_excl_cube(a, 0, SIFT_SCOPE_NO_MONTH, &ca);
+		bool eb = sift_scope_excl_cube(b, 0, SIFT_SCOPE_NO_MONTH, &cb);
+
+		SIFT_CHECK(ea == eb);
+		if (ea)
+		{
+			SIFT_CHECK(sift_scube_equal(&ca, &cb));
+			sift_scube_free(&ca);
+			sift_scube_free(&cb);
+		}
+	}
+}
+
+static void
+test_measure_only_timed_excl_reread_bound(void)
+{
+	SimWorld	w = {.shape = {.nmeas = 1, .minmax = true}, .use_runs = false};
+	SiftScopeMemberKey pairs[] = {{1, 1}, {4, 1}};
+	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
+	SiftScopePairMap *edited = sift_spm_build(pairs + 1, 1, false);
+	const SiftScopeBuildSpec spec = {
+		.shape = w.shape, .member_leaf = 0, .time_leaf = 1, .null_filter_leaf = 2,
+		.flags = SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_ENTITY_MONTH,
+		.ntopk_rings = 1, .meta_epoch = 1
+	};
+	SiftScopeGranSource src = sim_source(&w);
+	SiftScopeBuild *build;
+	SiftScopeMeta meta, refreshed, full_meta;
+	SiftScopeBuildStats stats;
+	SiftScopeDirty dirty = {.key = 1, .members = (int64[]) {1}, .nmembers = 1};
+	StringInfoData out, refresh_out, full_out, parts_out, full_parts_out;
+	int32		months[4];
+	int64		t_base = sift_scope_month_start(2025 * 12);
+
+	for (int32 m = 0; m < 4; m++)
+		months[m] = 2025 * 12 + m;
+
+	/* 16 granules: g=0 holds member 1 + global min (-100 live, -200 excl) on day 0; g=1..15 hold member 4 across 4 months (days >= 2) */
+	for (uint32 g = 0; g < 16; g++)
+	{
+		const uint32 idx = sim_add_gran(&w, 10);
+		SimGran    *gr = &w.grans[idx];
+		int32		mo = (int32) (g % 4);
+		int64		ts = sift_scope_month_start(2025 * 12 + mo) + W_DAY_USEC * (2 + g);
+
+		for (uint32 row = 0; row < gr->n; row++)
+		{
+			gr->entities[row] = row < 8 ? (g == 0 ? 1 : 4) : 3;
+			gr->event_dates[row] = g == 0 ? t_base + W_DAY_USEC : ts + row * INT64CONST(60000000);
+			gr->metrics[row] = g == 0 ? (row % 2 == 0 ? -100 : -200) : (int64) (g * 20 + row);
+			gr->excl[row] = (uint8) (row % 2);
+		}
+	}
+
+	initStringInfo(&out);
+	build = sift_scope_build_begin(&spec, pm);
+	sift_scope_build_add_part(build, 1, 15);
+	sift_scope_build_add_part(build, 2, 1);
+	sift_scope_build_pass2(build, &src);
+	sift_scope_build_end(build, &out, NULL);
+	SIFT_CHECK(sift_scope_meta_open(&meta, out.data, out.len));
+
+	/* Dirty pair edit hitting 1 granule out of 16 + SIFT_SUB_BOUNDS on live & excl leaves: must reread <= 2 * 1 granules */
+	initStringInfo(&refresh_out);
+	sift_scope_refresh_dirty(&meta, &spec, edited, &dirty, 1, &src, &refresh_out, &stats);
+	SIFT_CHECKF(stats.granules <= 2, "WA-4 timed+DUAL_EXCL dirty reread=%llu exceeded 2*1",
+				(unsigned long long) stats.granules);
+	SIFT_CHECK(sift_scope_meta_open(&refreshed, refresh_out.data, refresh_out.len));
+
+	initStringInfo(&full_out);
+	build = sift_scope_build_begin(&spec, edited);
+	sift_scope_build_add_part(build, 1, 15);
+	sift_scope_build_add_part(build, 2, 1);
+	sift_scope_build_pass2(build, &src);
+	sift_scope_build_end(build, &full_out, NULL);
+	SIFT_CHECK(sift_scope_meta_open(&full_meta, full_out.data, full_out.len));
+	check_scope_parity(&refreshed, &full_meta, 1, months, 4);
+	sift_scope_meta_close(&full_meta);
+	sift_scope_meta_close(&refreshed);
+
+	/* Part swap: retire 1-granule L1-node part 2 + add 1 new granule (part 3) */
+	{
+		SimWorld	wp = {.shape = {.nmeas = 1, .minmax = true}, .use_runs = false};
+		SiftScopeGranSource psrc = sim_source(&wp);
+		SiftScopeMeta mp_old, mp_new, mp_full;
+		uint64		old_gen = 2;
+		SiftScopeNewPart added = {.part_gen = 3, .ngranules = 1};
+		SiftScopePartSwap swap = {.old_gens = &old_gen, .nold = 1, .added = &added, .nadded = 1};
+		StringInfoData base_p;
+
+		for (uint32 g = 0; g <= SIFT_SCOPE_L1_CAP; g++)
+		{
+			const uint32 idx = sim_add_gran(&wp, 6);
+			SimGran    *gr = &wp.grans[idx];
+			int32		mo = (int32) (g % 4);
+			int64		ts = sift_scope_month_start(2025 * 12 + mo) + W_DAY_USEC * (1 + (g % 25));
+
+			for (uint32 row = 0; row < gr->n; row++)
+			{
+				gr->entities[row] = row < 4 ? 4 : 3;
+				gr->event_dates[row] = ts + row * INT64CONST(60000000);
+				gr->metrics[row] = (int64) (g * 10 + row);
+				gr->excl[row] = (uint8) (row == 0);
+			}
+		}
+		initStringInfo(&base_p);
+		build = sift_scope_build_begin(&spec, pm);
+		sift_scope_build_add_part(build, 1, SIFT_SCOPE_L1_CAP);
+		sift_scope_build_add_part(build, 2, 1);
+		sift_scope_build_pass2(build, &psrc);
+		sift_scope_build_end(build, &base_p, NULL);
+		SIFT_CHECK(sift_scope_meta_open(&mp_old, base_p.data, base_p.len));
+
+		/* Add new part 3 at g = SIFT_SCOPE_L1_CAP + 1 */
+		{
+			const uint32 g_new = sim_add_gran(&wp, 6);
+			SimGran    *gr = &wp.grans[g_new];
+
+			for (uint32 row = 0; row < gr->n; row++)
+			{
+				gr->entities[row] = 4;
+				gr->event_dates[row] = t_base + 12 * W_DAY_USEC;
+				gr->metrics[row] = (int64) (900 + row);
+				gr->excl[row] = (uint8) (row == 5);
+			}
+		}
+		initStringInfo(&parts_out);
+		sift_scope_refresh_parts(&mp_old, &spec, pm, &swap, &psrc, &parts_out, &stats);
+		SIFT_CHECKF(stats.granules <= 4, "WA-4 timed+DUAL_EXCL part-swap reread=%llu exceeded 2*2",
+					(unsigned long long) stats.granules);
+		SIFT_CHECK(sift_scope_meta_open(&mp_new, parts_out.data, parts_out.len));
+
+		/* Full reference over part 1 (0..63) + part 3 (65), excluding retired g=64 */
+		for (uint32 i = 0; i < wp.grans[SIFT_SCOPE_L1_CAP].n; i++)
+			wp.grans[SIFT_SCOPE_L1_CAP].entities[i] = 3;
+		initStringInfo(&full_parts_out);
+		build = sift_scope_build_begin(&spec, pm);
+		sift_scope_build_add_part(build, 1, SIFT_SCOPE_L1_CAP);
+		sift_scope_build_add_part(build, 3, 2);
+		sift_scope_build_pass2(build, &psrc);
+		sift_scope_build_end(build, &full_parts_out, NULL);
+		SIFT_CHECK(sift_scope_meta_open(&mp_full, full_parts_out.data, full_parts_out.len));
+		check_scope_parity(&mp_new, &mp_full, 1, months, 4);
+		sift_scope_meta_close(&mp_full);
+		sift_scope_meta_close(&mp_new);
+		sift_scope_meta_close(&mp_old);
+		pfree(full_parts_out.data);
+		pfree(parts_out.data);
+		pfree(base_p.data);
+		sim_free(&wp);
+	}
+
+	sift_scope_meta_close(&meta);
+	pfree(full_out.data);
+	pfree(refresh_out.data);
+	pfree(out.data);
+	sift_spm_free(edited);
 	sift_spm_free(pm);
 	sim_free(&w);
 }
@@ -644,6 +859,7 @@ main(void)
 	test_keys_touched_exact_members();
 	test_measure_only_slice_repair(false);
 	test_measure_only_slice_repair(true);
+	test_measure_only_timed_excl_reread_bound();
 	test_off64_roundtrip();
 	test_tombstone_compaction_and_entity_month();
 	test_em_incremental_and_null_time();

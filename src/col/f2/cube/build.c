@@ -14,7 +14,6 @@
 /* check-memory: allow-allocs the arrays follow the keys of the pair map, the level-1 nodes and the granules of one build, not the rows of a table */
 #include "core/host.h"
 #include "storage/fd.h"
-
 #include "core/cmp.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
@@ -240,7 +239,6 @@ key_acc(SiftScopeBuild *b, uint32 ord)
 	}
 	return k;
 }
-
 static void
 member_note(KeyAcc *k, int64 member, bool coded)
 {
@@ -279,7 +277,6 @@ member_note(KeyAcc *k, int64 member, bool coded)
 		k->members[k->nmembers++] = member;
 	}
 }
-
 static void
 node_append(SiftScopeBuild *b, const NodeRec *n)
 {
@@ -291,7 +288,6 @@ node_append(SiftScopeBuild *b, const NodeRec *n)
 	}
 	b->nodes[b->nnodes++] = *n;
 }
-
 static bool
 has_time(const SiftScopeBuild *b)
 {
@@ -770,6 +766,11 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		KeyAcc	   *k = key_acc(b, s->ord);
 		SiftScopeCubeAcc thin;
 		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
+		const bool stored = b->spec.store_l0 || (s->n != h->nrows && s->n >= sift_scope_min_slice_rows(h->nrows));
+		const bool independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
+
+		if (independent)
+			sift_sbld_flush_l1(b, k, false);
 
 		b->slot_of_key[s->ord] = UINT32_MAX;
 		sift_scube_init(&thin, b->spec.shape);
@@ -824,7 +825,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		}
 		if (s->n != h->nrows && s->n < sift_scope_min_slice_rows(h->nrows))
 			slice = SIFT_SCOPE_INLINE_SCAN;
-		if (b->spec.store_l0 || (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN))
+		if (stored)
 		{
 			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
 			slice = store_slice(b, gidx, &thin);
@@ -846,6 +847,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 					sift_topk_offer(&k->ring[q], rows.extra[q - 1][r], gidx, r);
 		}
 		ref_append(k, gidx, slice);
+		if (independent)
+			sift_sbld_flush_l1(b, k, false);
 		close_ref(b, k);
 		sift_scube_free(&thin);
 		pfree(s->rows);

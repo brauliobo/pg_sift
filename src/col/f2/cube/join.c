@@ -546,11 +546,25 @@ join_monthmap(const SiftJoinSrc *src, uint32 nsrc, const NodeSrc *ns, uint32 n, 
 	}
 	for (uint32 i = 0; i < n; i++)
 	{
-		uint32		from = base[ns[i].origin][ns[i].idx];
+		const uint32 s = ns[i].origin;
+		const uint32 ni = ns[i].idx;
+		const uint32 from = base[s][ni];
 
-		for (uint32 q = 0; q < ns[i].nd.nrefs; q++)
-			map[ns[i].origin][from + q] = total + q;
-		total += ns[i].nd.nrefs;
+		if (src[s].dirty_refs != NULL && src[s].dirty_refs[ni] != 0)
+		{
+			const uint32 old_n = sift_scope_node_at(src[s].meta, src[s].root->l1_first + ni, &(SiftScopeL1Node) {0})->nrefs;
+			const uint64 mask = src[s].dirty_refs[ni];
+
+			for (uint32 q = 0; q < old_n; q++)
+				if (!(mask & (UINT64_C(1) << q)))
+					map[s][from + q] = total++;
+		}
+		else
+		{
+			for (uint32 q = 0; q < ns[i].nd.nrefs; q++)
+				map[s][from + q] = total + q;
+			total += ns[i].nd.nrefs;
+		}
 	}
 	for (uint32 s = 0; s < nsrc; s++)
 		if (src[s].root != NULL)
@@ -712,7 +726,13 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	for (uint32 s = 0; s < nsrc; s++)
 		for (uint32 i = 0; src[s].root != NULL && i < src[s].root->l1_count; i++)
 			if (src[s].dirty_node == NULL || !src[s].dirty_node[i])
-				ns[n++] = (NodeSrc) {src[s].meta, *sift_scope_node_at(src[s].meta, src[s].root->l1_first + i, &(SiftScopeL1Node) {0}), s, i};
+			{
+				const SiftScopeL1Node nd = (src[s].patched_nodes != NULL && src[s].patched_nodes[i].block != NULL)
+					? src[s].patched_nodes[i].node
+					: *sift_scope_node_at(src[s].meta, src[s].root->l1_first + i, &(SiftScopeL1Node) {0});
+
+				ns[n++] = (NodeSrc) {src[s].meta, nd, s, i};
+			}
 	if (n == 0)
 	{
 		pfree(ns);
@@ -735,6 +755,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	for (uint32 i = 0; i < n;)
 	{
 		const SiftJoinSrc *s = &src[ns[i].origin];
+		const bool	patched = s->patched_nodes != NULL && s->patched_nodes[ns[i].idx].block != NULL;
 		SiftKeyNodeRec nr = {0};
 		bool		can_coal;
 
@@ -744,10 +765,18 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 			swap_loaded(&cur, &next);
 			next.valid = false;
 		}
+		else if (patched)
+		{
+			cur.blk = s->patched_nodes[ns[i].idx].block;
+			cur.blk_len = s->patched_nodes[ns[i].idx].block_len;
+			cur.refs_decoded = false;
+			cur.valid = true;
+		}
 		else
 			load_node(&cur, &ns[i], s, false, ref_fn, ref_arg);
 
-		can_coal = coalesce_nodes && i + 1 < n && sift_join_coalescible_pair(&ns[i].nd, &ns[i + 1].nd);
+		can_coal = coalesce_nodes && !sift_scope_independent_slices(spec->flags, spec->time_leaf) &&
+			i + 1 < n && sift_join_coalescible_pair(&ns[i].nd, &ns[i + 1].nd);
 		if (can_coal)
 		{
 			ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);
@@ -760,8 +789,13 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		{
 			nr.node = ns[i].nd;
 			nr.block_len = cur.blk_len;
-			nr.block_off = sift_scope_l1_base(ns[i].meta, &ns[i].nd);
-			nr.from = ns[i].meta;
+			if (patched)
+				nr.block = cur.blk;
+			else
+			{
+				nr.block_off = sift_scope_l1_base(ns[i].meta, &ns[i].nd);
+				nr.from = ns[i].meta;
+			}
 			if (src_needs_ref_rewrite(s, &ns[i].nd, ref_fn))
 			{
 				ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);
@@ -774,7 +808,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 			i++;
 		}
 		sift_emit_stream_l1_node(st, &nr);
-		if (nr.block != NULL)
+		if (nr.block != NULL && (!patched || nr.block != cur.blk))
 			pfree((void *) nr.block);
 		out_nnodes++;
 		members += nr.node.member_count;

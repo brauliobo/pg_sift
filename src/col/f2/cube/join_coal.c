@@ -410,6 +410,23 @@ sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *sr
 		if (src[s].kept_cube != NULL)
 		{
 			sift_scube_merge(all, src[s].kept_cube, NULL);
+			if (months != NULL && src[s].kept_months != NULL)
+				sift_smonth_merge(months, spec->shape, src[s].kept_months, NULL);
+			if (days != NULL && src[s].kept_days != NULL)
+				sift_sday_merge(days, spec->shape, src[s].kept_days, NULL);
+			if (excl != NULL && src[s].kept_excl != NULL)
+			{
+				if (*excl == NULL)
+				{
+					*excl = palloc0(sizeof(SiftKeyExcl));
+					sift_scube_init(&(*excl)->all, spec->shape);
+					sift_smonth_init(&(*excl)->months);
+					sift_sday_init(&(*excl)->days);
+				}
+				sift_scube_merge(&(*excl)->all, &src[s].kept_excl->all, NULL);
+				sift_smonth_merge(&(*excl)->months, spec->shape, &src[s].kept_excl->months, NULL);
+				sift_sday_merge(&(*excl)->days, spec->shape, &src[s].kept_excl->days, NULL);
+			}
 			continue;
 		}
 		if (src[s].dirty_node != NULL)

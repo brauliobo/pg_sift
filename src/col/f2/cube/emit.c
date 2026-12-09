@@ -239,6 +239,19 @@ sift_emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *sect
 		pfree(owned);
 }
 
+static void
+emit_aligned_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *sec, uint64 off, uint32 len,
+				   uint32 base, uint32 cells, uint32 nmonths, int64 delta)
+{
+	const uint64 aligned = MAXALIGN((uint64) len);
+
+	if (p == NULL && delta == 0 && out->borrow != NULL && sift_scope_bytes_fit(sec, off, aligned) &&
+		out->borrow(out->arg, sec, off, aligned))
+		out->len += aligned;
+	else
+		sift_emit_block(out, p, sec, off, len, base, cells, nmonths, delta);
+}
+
 uint64
 sift_emit_begin_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)
 {
@@ -346,7 +359,7 @@ sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 k
 
 	sift_scope_write_pad(out);
 	at = out->len - l1_start;
-	sift_emit_block(out, nr->block, sec, nr->block_off, nr->block_len,
+	emit_aligned_block(out, nr->block, sec, nr->block_off, nr->block_len,
 					old_base, d.month_dir_off, d.nmonths, cell_delta);
 	d.node_id = node_id;
 	d.key_ordinal = key_ord;
@@ -398,7 +411,7 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 		return;
 	sift_scope_write_pad(out);
 	at = out->len - l2_start;
-	sift_emit_block(out, rec->from == NULL ? rec->l2block : NULL,
+	emit_aligned_block(out, rec->from == NULL ? rec->l2block : NULL,
 					rec->from != NULL ? &rec->from->l2 : NULL, src_lo, rec->l2block_len,
 					old_base, rec->root.month_dir_off, rec->root.nmonths, cell_delta);
 	if (at + rec->l2block_len <= UINT32_MAX)

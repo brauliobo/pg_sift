@@ -28,7 +28,10 @@ u32_cmp(const void *a, const void *b)
 	return sift_cmp_u32(a, b);
 }
 void
-sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
+sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+				   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
+				   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
+				   SiftKeyPlan *p, uint64 *sub_granules)
 {
 	uint32		cap = 0;
 
@@ -39,22 +42,34 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 		return;
 	if ((old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && p->dirty_node != NULL)
 	{
-		bool		any = false;
+		uint32		ndirty_nodes = 0;
+		bool		any_partial = false;
 
 		for (uint32 i = 0; i < p->old->l1_count; i++)
-			any |= p->dirty_node[i];
-		if (any && !sift_scope_subtract_slices(old, p))
+		{
+			ndirty_nodes += p->dirty_node[i];
+			if (!p->dirty_node[i] && p->dirty_refs != NULL && p->dirty_refs[i] != 0)
+				any_partial = true;
+		}
+		if ((ndirty_nodes > 0 || any_partial) && ndirty_nodes < p->old->l1_count &&
+			!sift_scope_subtract_key(old, spec, pm, dirty, src, retired, nretired, p, sub_granules))
+		{
 			for (uint32 i = 0; i < p->old->l1_count; i++)
+			{
 				p->dirty_node[i] = true;
+				if (p->dirty_refs != NULL)
+					p->dirty_refs[i] = 0;
+			}
+		}
 	}
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
-		SiftScopeGranRef *refs;
+		const uint64 mask = p->dirty_refs != NULL ? p->dirty_refs[i] : 0;
+		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 
-		if (!p->dirty_node[i])
+		if (!p->dirty_node[i] && mask == 0)
 			continue;
-		refs = palloc(sizeof(*refs) * nd->nrefs);
 		sift_scope_node_refs(old, nd, refs);
 		if (p->ndrop + nd->nrefs > cap)
 		{
@@ -64,14 +79,21 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 		}
 		for (uint32 q = 0; q < nd->nrefs; q++)
 		{
+			if (!p->dirty_node[i] && !(mask & (UINT64_C(1) << q)))
+				continue;
 			p->drop[p->ndrop++] = refs[q].global_granule_idx;
 			if (SIFT_SCOPE_REF_SLICED(refs[q].slice_id))
 				p->dead_slices[p->ndead++] = refs[q].slice_id;
 		}
-		pfree(refs);
 	}
 	if (p->ndrop > 0)
 		qsort(p->drop, p->ndrop, sizeof(uint32), u32_cmp);
+}
+
+void
+sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
+{
+	sift_plan_drops_ex(old, NULL, NULL, NULL, NULL, NULL, 0, p, NULL);
 }
 
 /* ---------------------------------------------------------------------------
@@ -83,8 +105,13 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	const SiftJoinSrc src[2] = {
-		{.meta = job->old,.root = plan->old,.root_ord = o_ord,.dirty_node = plan->dirty_node,.kept_cube = plan->kept_cube,.drop = plan->drop,.ndrop = plan->ndrop},
-		{.meta = fresh,.root = froot,.root_ord = UINT32_MAX}
+		{
+			.meta = job->old, .root = plan->old, .root_ord = o_ord,
+			.dirty_node = plan->dirty_node, .dirty_refs = plan->dirty_refs, .patched_nodes = plan->patched_nodes,
+			.kept_cube = plan->kept_cube, .kept_months = plan->kept_months, .kept_days = plan->kept_days, .kept_excl = plan->kept_excl,
+			.drop = plan->drop, .ndrop = plan->ndrop
+		},
+		{.meta = fresh, .root = froot, .root_ord = UINT32_MAX}
 	};
 
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];
@@ -731,6 +758,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	sift_scope_build_set_mask(b, &mask);
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
 	sift_scope_build_end(b, NULL, stats);
+	if (stats != NULL)
+		stats->granules += job->sub_granules;
 	pfree(off);
 	pfree(mgidx);
 	pfree(by_ord);

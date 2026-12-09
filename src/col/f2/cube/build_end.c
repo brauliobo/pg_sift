@@ -349,7 +349,7 @@ emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const
 	for (uint32 j = 0; j < raw_n;)
 	{
 		const NodeRec *nj = raw_node_at(ev_nodes, ev_n, final_node, j);
-		bool		can_coal = j + 1 < raw_n &&
+		bool		can_coal = j + 1 < raw_n && !sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf) &&
 			end_coalescible_meta(nj->d.nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1)->d.nrefs);
 
 		if (can_coal)
