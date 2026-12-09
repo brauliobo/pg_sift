@@ -32,6 +32,8 @@
 #define SIFT_PARTENTRY_SPLITTING	(UINT32_C(1) << 1)
 #define SIFT_PARTENTRY_HAS_TIME0	(UINT32_C(1) << 2)	/* time_min[0] and time_max[0] bound every part of the partition (an empty range when it has none) */
 #define SIFT_PARTENTRY_HAS_TIME1	(UINT32_C(1) << 3)
+#define SIFT_PARTENTRY_PACK_SHIFT	6
+#define SIFT_PARTENTRY_PACK_MASK	(UINT32_C(3) << SIFT_PARTENTRY_PACK_SHIFT)
 #define SIFT_PARTENTRY_HOT_ACTIVE	(UINT32_C(1) << 4)	/* the partition has a hot part or a slab: rows newer than the bounds may be there */
 
 /*
@@ -121,7 +123,7 @@ StaticAssertDecl(sizeof(SiftPartitionEntry) == 192, "SiftPartitionEntry must be 
 typedef struct SiftPartDirKey
 {
 	BlockNumber child_blk;
-	uint32		npartitions;
+	uint32		pack_count;	/* encoded candidate count, previously the subtree partition count */
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	int64		time0_min;
 	int64		time0_max;
@@ -341,6 +343,9 @@ sift_time_meets(int64 tmin, int64 tmax, int64 lo, int64 hi)
 }
 
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
+extern SiftManifestRead sift_manifest_read_packable(Relation rel);
+extern bool sift_manifest_pack_due(Relation rel);
+extern SiftManifestRead sift_manifest_read_leaf_from(Relation rel, const uint8 *lo);
 
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
 

@@ -172,6 +172,7 @@ slot_free(SiftMaintShmem *m, int i)
 {
 	hash_remove(m, i);
 	memset(&m->slot[i], 0, sizeof(SiftMaintSlot));
+	m->cursor[i] = (SiftMaintCursor) {0};
 	m->khash[i] = 0;
 	m->free_bits[i / 64] |= UINT64CONST(1) << (i % 64);
 }
@@ -284,6 +285,7 @@ collapse_parallel(SiftMaintShmem *m)
 			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
 			d->not_before = Min(d->not_before, s->not_before);
 			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
+			m->cursor[j] = (SiftMaintCursor) {0};
 			if (d_queued)
 				sift_maint_idx_insert(m, j);
 			dequeue(m, s);
@@ -378,6 +380,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if (reidx)
 			sift_maint_idx_insert(m, i);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
+		m->cursor[i] = (SiftMaintCursor) {0};
 		return res;
 	}
 	if ((i = first_free(m)) < 0)
@@ -416,7 +419,7 @@ static bool
 covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 {
 	uint32		seq = pg_atomic_read_u32(&m->seq);
-	bool		hit;
+	bool		hit = false;
 	int			i;
 
 	if (seq & 1)
@@ -433,12 +436,10 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 	{
 		const SiftMaintSlot *s = &m->slot[i];
 
-		hit = (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
+		hit = !m->cursor[i].active && (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
 			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id) &&
 			((!r->wake_backoff && !sift_maint_is_l0_drain(r->kind)) || s->not_before <= now);
 	}
-	else
-		hit = false;
 	pg_read_barrier();
 	if (!hit || pg_atomic_read_u32(&m->seq) != seq)
 		return false;
@@ -508,7 +509,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->claim_seq++;
 	m->stats.claimed++;
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
-		s->failures, s->enqueued_at};
+		s->failures, s->enqueued_at, m->cursor[i]};
 	sift_maint_end(m);
 	return true;
 }

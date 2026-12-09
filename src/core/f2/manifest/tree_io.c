@@ -20,6 +20,51 @@ sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 	return p;
 }
 
+bool
+sift_manifest_pack_due(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
+	uint32		count = 0;
+
+	for (int i = 0; i < PDIR(page)->nentries && count < SIFT_PACKED_MIN_BATCH; i++)
+		count += meta.partdir_level == 0 ? sift_mf_entry_pack_count(&LEAF(page)[i]) : sift_mf_child_pack_count(&INTK(page)[i]);
+	pfree(page);
+	return count >= SIFT_PACKED_MIN_BATCH;
+}
+
+SiftManifestRead
+sift_manifest_read_leaf_from(Relation rel, const uint8 *lo)
+{
+	SiftManifestRead out;
+	int			start;
+	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &out.entries, &out.n);
+
+	out.version = meta.manifest_version;
+	out.pages = 0;
+	if (out.entries == NULL)
+	{
+		BlockNumber blk = meta.partdir_root_blk;
+		Page		page;
+
+		for (int level = meta.partdir_level; level > 0; level--)
+		{
+			page = sift_mf_read_dir(rel, blk, level, &out.pages);
+			blk = INTK(page)[sift_mf_int_search(INTK(page), PDIR(page)->nentries, lo)].child_blk;
+			pfree(page);
+		}
+		page = sift_mf_read_dir(rel, blk, 0, &out.pages);
+		out.n = PDIR(page)->nentries;
+		out.entries = memcpy(palloc(out.n * sizeof(*out.entries)), LEAF(page), out.n * sizeof(*out.entries));
+		pfree(page);
+	}
+	start = sift_mf_leaf_search(out.entries, out.n, lo);
+
+	out.n -= start;
+	memmove(out.entries, out.entries + start, out.n * sizeof(*out.entries));
+	return out;
+}
+
 static OldNode
 sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages)
 {
@@ -39,7 +84,7 @@ sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta)
 	if (top == 0)
 	{
 		t->leaves = palloc(sizeof(SiftPartDirKey));
-		t->leaves[0] = (SiftPartDirKey) {.child_blk = meta->partdir_root_blk,.npartitions = meta->npartitions};
+		t->leaves[0] = (SiftPartDirKey) {.child_blk = meta->partdir_root_blk};
 		t->nleaves = 1;
 		return t;
 	}
@@ -203,7 +248,7 @@ leaf_first(const SiftPartitionEntry *ents, int n, const uint8 *lo)
 }
 
 static bool
-match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestMatch match, void *arg, int *pages)
+match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestMatch match, void *arg, int *pages, bool pack)
 {
 	Page		p = sift_mf_read_dir(rel, blk, level, pages);
 	int			n = PDIR(p)->nentries;
@@ -216,7 +261,7 @@ match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uin
 
 			if (hi != NULL && !bound_inf(hi) && bound_cmp(e->key_lo, hi) >= 0)
 				break;
-			if (sift_manifest_overlaps(e->key_lo, e->key_hi, lo, hi))
+			if ((!pack || sift_mf_entry_pack_count(e) > 0) && sift_manifest_overlaps(e->key_lo, e->key_hi, lo, hi))
 				found = match(rel, e, arg);
 		}
 	else
@@ -226,7 +271,8 @@ match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uin
 
 			if (hi != NULL && !bound_inf(hi) && bound_cmp(k->key_lo, hi) >= 0)
 				break;
-			found = match_range(rel, k->child_blk, level - 1, lo, hi, match, arg, pages);
+			if (!pack || sift_mf_child_pack_count(k) > 0)
+				found = match_range(rel, k->child_blk, level - 1, lo, hi, match, arg, pages, pack);
 		}
 	pfree(p);
 	return found;
@@ -254,11 +300,11 @@ collect_entry(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entr
 }
 
 void
-sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap)
+sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap, bool pack)
 {
 	ManifestCollect collect = {.out = out, .cap = cap};
 
-	(void) match_range(rel, blk, level, lo, hi, collect_entry, &collect, &out->pages);
+	(void) match_range(rel, blk, level, lo, hi, collect_entry, &collect, &out->pages, pack);
 }
 
 bool
@@ -270,7 +316,7 @@ sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg)
 	bool		found = false;
 
 	if (inl == NULL)
-		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL);
+		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false);
 	for (int i = 0; i < ninl && !found; i++)
 		found = match(rel, &inl[i], arg);
 	pfree(inl);

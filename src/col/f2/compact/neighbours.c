@@ -21,6 +21,30 @@ can_join(const SiftPartitionEntry *a, const SiftPartitionEntry *b)
 	return partition_idle(a) && partition_idle(b) && a->total_bytes + b->total_bytes < SIFT_PARTITION_MERGE_BYTES;
 }
 
+bool
+sift_compact_merge_due(Relation rel, const SiftPartitionEntry *e)
+{
+	SiftPartitionEntry neighbour;
+	uint8		left[SIFT_BOUND_BYTES];
+
+	if (!partition_idle(e) || e->total_bytes >= SIFT_PARTITION_MERGE_BYTES)
+		return false;
+	if (e->key_hi[0] != 0)
+	{
+		sift_manifest_find_key(rel, e->key_hi, &neighbour);
+		if (can_join(e, &neighbour))
+			return true;
+	}
+	if (e->key_lo[0] == 0)
+		return false;
+	memcpy(left, e->key_lo, sizeof(left));
+	for (int i = sizeof(left) - 1; i >= 0; i--)
+		if (left[i]-- != 0)
+			break;
+	sift_manifest_find_key(rel, left, &neighbour);
+	return can_join(&neighbour, e);
+}
+
 /* The entry of a partition as it is now, in place of the one a read of the manifest gave: only the fields a flush changes differ, the partitions themselves cannot move under the lock of the splits */
 static bool
 refresh_entry(Relation rel, SiftPartitionEntry *e)

@@ -116,7 +116,8 @@ StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 b
 #define SIFT_ROCOMPAT_TTL			(UINT64CONST(1) << 4)	/* writers and compaction must enforce the time to live (set only while the relation has one) */
 #define SIFT_ROCOMPAT_TABLE_VM		(UINT64CONST(1) << 5)	/* writers must clear VISIBILITYMAP_FORKNUM bits on sift_table DML */
 #define SIFT_ROCOMPAT_FSM_CHAIN		(UINT64CONST(1) << 6)	/* the allocator keeps metadata slabs on a chain of SIFT_PT_FSM_SLABS pages (set only while the root names one, core/f2/fsm/fsm.h) */
-#define SIFT_KNOWN_ROCOMPAT_MASK	(SIFT_ROCOMPAT_PREAGG_V2 | SIFT_ROCOMPAT_META_INLINE | SIFT_ROCOMPAT_TTL | SIFT_ROCOMPAT_TABLE_VM | SIFT_ROCOMPAT_FSM_CHAIN)
+#define SIFT_ROCOMPAT_PACK_COUNTS	(UINT64CONST(1) << 7)	/* the directory keeps packing candidate counts */
+#define SIFT_KNOWN_ROCOMPAT_MASK	(SIFT_ROCOMPAT_PREAGG_V2 | SIFT_ROCOMPAT_META_INLINE | SIFT_ROCOMPAT_TTL | SIFT_ROCOMPAT_TABLE_VM | SIFT_ROCOMPAT_FSM_CHAIN | SIFT_ROCOMPAT_PACK_COUNTS)
 
 /* SiftColMetaPageData.state_flags: states, not format */
 #define SIFT_META_FLAG_QUARANTINED	(UINT32_C(1) << 0)

@@ -25,6 +25,7 @@
 #include "postgres.h"
 
 #include "datatype/timestamp.h"
+#include "core/range.h"
 #include "port/atomics.h"
 
 #include "core/limits.h"
@@ -176,6 +177,13 @@ typedef struct SiftMaintReq
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
 } SiftMaintReq;
 
+typedef struct SiftMaintCursor
+{
+	uint8		key_lo[SIFT_BOUND_BYTES];
+	SiftMaintStep retry;
+	bool		active;
+} SiftMaintCursor;
+
 typedef struct SiftMaintClaim
 {
 	int			slot;
@@ -188,6 +196,7 @@ typedef struct SiftMaintClaim
 	uint32		score;
 	uint32		failures;
 	TimestampTz enqueued_at;
+	SiftMaintCursor cursor;
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot
@@ -353,6 +362,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	pg_atomic_uint32 heat[SIFT_MAINT_HEAT];	/* reads of a relation, sampled 1 in 128 */
 	uint32		khash[SIFT_MAINT_SLOTS];	/* 0 for a free slot: the dedup scan reads 2 kB, not 64 kB */
 	SiftMaintSlot slot[SIFT_MAINT_SLOTS];
+	SiftMaintCursor cursor[SIFT_MAINT_SLOTS];
 	pg_atomic_uint64 bgw_sample_ts_us;	/* when the host last counted the bgworkers that are not ours, 0 until then (the host reads it, a count is good for a second) */
 	pg_atomic_uint32 bgw_other_cached;
 	uint32		bgw_pad;
@@ -619,6 +629,7 @@ extern void sift_maint_storage_failed(Relation rel, const ErrorData *err);
 extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err);
 /* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
 extern void sift_maint_skip(SiftMaintSkip why);
+extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);
 extern void sift_maint_rescan_db(void);
 extern int	sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);

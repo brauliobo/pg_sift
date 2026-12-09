@@ -67,7 +67,7 @@ survey_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Pa
 	bool		packed = (d->flags & SIFT_PART_FLAG_PACKED_SLOT) != 0;
 	uint32		len = 0;
 
-	if ((d->ext_flags & SIFT_PART_EXT_REMOTE) || (!packed && (d->level < 1 || d->nbytes > SIFT_PACKED_SLOT_MAX_BYTES)))
+	if (!sift_part_packable(d))
 		return;
 	if (sift_part_inline_image(rel, d, (uint32) e->part_id, &len) == NULL || len > SIFT_PACKED_SLOT_MAX_BYTES)
 		return;
@@ -81,7 +81,7 @@ survey_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Pa
 static PackCand *
 survey(Relation rel, int *n)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	SiftManifestRead mr = sift_manifest_read_packable(rel);
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack survey");
 	int			cap = 64,
 				nc = 0,
@@ -93,8 +93,6 @@ survey(Relation rel, int *n)
 		int			np;
 		SiftPartDesc *parts;
 
-		if (mr.entries[i].nparts == 0)
-			continue;
 		parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
 
 		for (int p = 0; p < np; p++)
@@ -448,15 +446,18 @@ sift_compact_pack_tails(Relation rel)
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		cands = survey(rel, &n);
-		if (n >= SIFT_PACKED_MIN_BATCH)
+		if (sift_manifest_pack_due(rel))
 		{
-			bins = palloc(Max(n, 1) * sizeof(PackBin));
-			nbins = assign_bins(cands, n, bins);
-			packed = pack_batch(rel, cands, bins, nbins);
-			pfree(bins);
+			cands = survey(rel, &n);
+			if (n >= SIFT_PACKED_MIN_BATCH)
+			{
+				bins = palloc(n * sizeof(PackBin));
+				nbins = assign_bins(cands, n, bins);
+				packed = pack_batch(rel, cands, bins, nbins);
+				pfree(bins);
+			}
+			pfree(cands);
 		}
-		pfree(cands);
 	}
 	PG_FINALLY();
 	{

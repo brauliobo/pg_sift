@@ -62,6 +62,7 @@ sift_mf_entry_no_parts_time(SiftPartitionEntry *e)
 {
 	e->flags = (e->flags & ~SIFT_PARTENTRY_HOT_ACTIVE) | SIFT_PARTENTRY_HAS_TIME0 | SIFT_PARTENTRY_HAS_TIME1;
 	e->hot_parts = 0;
+	sift_mf_set_pack_count(e, 0);
 	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
 	{
 		e->time_min[s] = PG_INT64_MAX;
@@ -149,7 +150,7 @@ sift_mf_refresh_hot_active(SiftPartitionEntry *e)
 void
 sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 {
-	uint32		l0 = 0;
+	uint32		l0 = 0, pack = 0;
 
 	e->nparts = n;
 	e->total_rows = e->total_dead = e->total_bytes = 0;
@@ -166,12 +167,14 @@ sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 		e->total_dead += parts[i].ndead;
 		e->total_bytes += parts[i].nbytes;
 		l0 += parts[i].level == 0;
+		pack += sift_part_packable(&parts[i]);
 		if (FullTransactionIdIsValid(parts[i].min_xid) && (!FullTransactionIdIsValid(e->min_xid) || FullTransactionIdPrecedes(parts[i].min_xid, e->min_xid)))
 			e->min_xid = parts[i].min_xid;
 		if (FullTransactionIdIsValid(hi) && (!FullTransactionIdIsValid(e->max_xid) || FullTransactionIdFollows(hi, e->max_xid)))
 			e->max_xid = hi;
 	}
 	e->l0_count = (uint16) Min(l0, (uint32) PG_UINT16_MAX);
+	sift_mf_set_pack_count(e, pack);
 }
 
 bool
@@ -182,15 +185,15 @@ sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const
 
 /* The entries of the inline summary of block 0 that overlap [lo, hi) */
 static void
-collect_inline(const SiftPartitionEntry *ents, int n, const uint8 *lo, const uint8 *hi, SiftManifestRead *out)
+collect_inline(const SiftPartitionEntry *ents, int n, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, bool pack)
 {
 	for (int i = 0; i < n; i++)
-		if (sift_manifest_overlaps(ents[i].key_lo, ents[i].key_hi, lo, hi))
+		if ((!pack || sift_mf_entry_pack_count(&ents[i]) > 0) && sift_manifest_overlaps(ents[i].key_lo, ents[i].key_hi, lo, hi))
 			out->entries[out->n++] = ents[i];
 }
 
-SiftManifestRead
-sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
+static SiftManifestRead
+read_range(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
 {
 	SiftPartitionEntry *inl;
 	int			ninl;
@@ -201,12 +204,24 @@ sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 
 	if (inl != NULL)
 	{
-		collect_inline(inl, ninl, lo, hi, &out);
+		collect_inline(inl, ninl, lo, hi, &out, pack);
 		pfree(inl);
 	}
 	else
-		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, cap);
+		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, cap, pack);
 	return out;
+}
+
+SiftManifestRead
+sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
+{
+	return read_range(rel, lo, hi, false);
+}
+
+SiftManifestRead
+sift_manifest_read_packable(Relation rel)
+{
+	return read_range(rel, NULL, NULL, true);
 }
 
 bool
@@ -280,10 +295,13 @@ write_leaves(Relation rel, const SiftPartitionEntry *ents, int n, uint64 version
 		int			from = i * a.per,
 					cnt = Min(a.per, n - from);
 
-		out[i] = (SiftPartDirKey) {.child_blk = blks[i],.npartitions = cnt,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
+		out[i] = (SiftPartDirKey) {.child_blk = blks[i],.pack_count = SIFT_PACK_COUNT_BASE,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
 		memcpy(out[i].key_lo, ents[from].key_lo, SIFT_BOUND_BYTES);
 		for (int j = from; j < from + cnt; j++)
+		{
 			key_take_entry(&out[i], &ents[j]);
+			out[i].pack_count += Min(sift_mf_entry_pack_count(&ents[j]), PG_UINT32_MAX - out[i].pack_count);
+		}
 	}
 	pfree(blks);
 	return nl;
@@ -306,11 +324,11 @@ write_node(Relation rel, const SiftPartDirKey *keys, int n, uint16 level, uint64
 static SiftPartDirKey
 node_ref(BlockNumber blk, const SiftPartDirKey *keys, int n)
 {
-	SiftPartDirKey ref = {.child_blk = blk,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
+	SiftPartDirKey ref = {.child_blk = blk,.pack_count = SIFT_PACK_COUNT_BASE,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
 
 	for (int i = 0; i < n; i++)
 	{
-		ref.npartitions += keys[i].npartitions;
+		ref.pack_count += Min(sift_mf_child_pack_count(&keys[i]), PG_UINT32_MAX - ref.pack_count);
 		key_widen(&ref, keys[i].time0_min, keys[i].time0_max);
 	}
 	memcpy(ref.key_lo, keys[0].key_lo, SIFT_BOUND_BYTES);
@@ -599,6 +617,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			m->manifest_version = new_version;
 			m->partdir_root_blk = root;
 			m->partdir_level = level;
+			m->common.ro_compat_flags |= SIFT_ROCOMPAT_PACK_COUNTS;
 			sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
 			sift_mf_stamp_change(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);

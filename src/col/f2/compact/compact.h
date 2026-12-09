@@ -276,6 +276,7 @@ extern bool sift_partition_join_cut_at_level(Relation rel, uint64 part_id, const
  * parts of both in it: a partition that compaction and VACUUM left small is not kept apart. Returns the partitions that went.
  */
 extern int	sift_compact_merge_neighbours(Relation rel);
+extern bool sift_compact_merge_due(Relation rel, const SiftPartitionEntry *e);
 
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);

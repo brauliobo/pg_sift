@@ -574,14 +574,17 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 {
 	SiftColMetaPageData meta;
 	Tail		t;
-	MemoryContext move = sift_mem_allocset_create(pass, "sift tail move");
-	MemoryContext old = MemoryContextSwitchTo(move);
+	MemoryContext move, old;
 	int			left = -1;
 	volatile bool pieces = false;
 	volatile bool changed = false;
 	volatile bool any_rewritten = false;
 
 	(void) sift_fsm_reclaim(rel);
+	if (sift_fsm_reusable_blocks(rel) == 0)
+		return false;
+	move = sift_mem_allocset_create(pass, "sift tail move");
+	old = MemoryContextSwitchTo(move);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{

@@ -15,7 +15,7 @@
 #include "core/maint/sched.h"
 
 /* run.c: sealing, per-partition compaction, projection refresh and tail shrinking */
-extern void sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id);
+extern void sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target);
 extern SiftMaintStep sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
 												  FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx,
 												  uint64 budget, uint64 *written, const SiftMaintClaim *paced,

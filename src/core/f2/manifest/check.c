@@ -76,7 +76,7 @@ sift_manifest_check(Relation rel)
 	HeaderRef  *refs;
 	uint64		nrefs = 0;
 
-	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16);
+	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16, false);
 	for (int i = 0; i < all.n; i++)
 		nparts += all.entries[i].nparts;
 	/* check-memory: allow one reference to a header page for each part, which the entries count; one array is the check */
@@ -112,9 +112,11 @@ sift_manifest_check(Relation rel)
 		sift_mf_fold_entry(&fold, parts, n);
 		fold.l0_slab_blk = e->l0_slab_blk;
 		sift_mf_refresh_hot_active(&fold);
-		if (fold.flags != e->flags || fold.hot_parts != e->hot_parts || memcmp(fold.time_min, e->time_min, sizeof(fold.time_min)) != 0 ||
+		if (((fold.flags ^ e->flags) & ~SIFT_PARTENTRY_PACK_MASK) != 0 || fold.hot_parts != e->hot_parts || memcmp(fold.time_min, e->time_min, sizeof(fold.time_min)) != 0 ||
 			memcmp(fold.time_max, e->time_max, sizeof(fold.time_max)) != 0)
 			SIFT_CORRUPT(rel, "The time bounds of partition %llu are not those of its parts.", (unsigned long long) e->part_id);
+		if (sift_mf_entry_pack_count(&fold) > sift_mf_entry_pack_count(e))
+			SIFT_CORRUPT(rel, "The packing candidate count of partition %llu is too low.", (unsigned long long) e->part_id);
 		if (fold.total_rows != e->total_rows || fold.total_dead != e->total_dead || fold.total_bytes != e->total_bytes || fold.l0_count != e->l0_count ||
 			fold.min_xid.value != e->min_xid.value || fold.max_xid.value != e->max_xid.value)
 			SIFT_CORRUPT(rel, "The totals of partition %llu do not match its parts.", (unsigned long long) e->part_id);

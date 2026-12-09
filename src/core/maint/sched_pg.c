@@ -542,6 +542,20 @@ static bool stepping;
 static SiftMaintSkip step_skip;
 
 void
+sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor)
+{
+	const SiftMaintSlot *slot;
+
+	if (!stepping)
+		return;
+	sift_maint_begin(table);
+	slot = &table->slot[claim->slot];
+	if (slot->state == SIFT_SLOT_CLAIMED && slot->pid == MyProcPid && slot->gen == claim->gen && !slot->rerun)
+		table->cursor[claim->slot] = *cursor;
+	sift_maint_end(table);
+}
+
+void
 sift_maint_skip(SiftMaintSkip why)
 {
 	step_skip = why;

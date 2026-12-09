@@ -421,7 +421,7 @@ run_partdir_4level(void *arg)
 		sift_mf_write_image(NULL, lblk, img.data);
 
 		leaf_keys[i] = (SiftPartDirKey) {
-			.child_blk = lblk, .npartitions = 1, .time0_min = 100, .time0_max = 200
+			.child_blk = lblk, .time0_min = 100, .time0_max = 200
 		};
 		memcpy(leaf_keys[i].key_lo, ent.key_lo, SIFT_BOUND_BYTES);
 	}

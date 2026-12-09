@@ -225,6 +225,69 @@ SELECT sift_helpers.f2_same('SELECT tenant_id, count(*), sum(value_num) FROM eve
 DROP TABLE events_oltp;
 
 RESET sift.test_limits;
+
+-- 4f. Cold partitions add no relocation or packing work after compacting one partition.
+SET maintenance_work_mem = '64MB';
+
+CREATE FUNCTION pg_temp.shared_buffers(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE plan json;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO plan;
+	RETURN (plan->0->'Plan'->>'Shared Hit Blocks')::bigint +
+	       (plan->0->'Plan'->>'Shared Read Blocks')::bigint;
+END
+$$;
+
+CREATE TEMP TABLE tail_io (partitions int, relocate_buffers bigint, pack_buffers bigint, no_moves boolean, clean boolean);
+CREATE PROCEDURE pg_temp.measure_tail_io(partitions int) LANGUAGE plpgsql AS $$
+DECLARE part record;
+        bytes_before bigint;
+        relocate_buffers bigint;
+        pack_buffers bigint;
+BEGIN
+	CREATE TABLE items (id int PRIMARY KEY, k int NOT NULL, value int NOT NULL, label text NOT NULL)
+		WITH (autovacuum_enabled = false);
+	CREATE INDEX items_idx ON items USING sift_col (id, k, value, label)
+		WITH (key_order = 'k, id', track_changes = 'id');
+	PERFORM sift._test_f2_split_many('items_idx', 1, NULL, partitions - 1, 1000);
+	COMMIT;
+
+	FOR batch IN 1..6 LOOP
+		INSERT INTO items
+		SELECT batch * 100000 + g, g, g, md5(g::text) FROM generate_series(1, partitions * 1000, 10) g;
+		COMMIT;
+		FOR part IN SELECT part_id, key_lo FROM sift._test_f2_partitions('items_idx') LOOP
+			PERFORM sift._test_f2_slab_flush('items_idx', part.part_id, part.key_lo);
+		END LOOP;
+		COMMIT;
+	END LOOP;
+
+	SELECT part_id, key_lo INTO part FROM sift._test_f2_partitions('items_idx') ORDER BY part_id LIMIT 1;
+	PERFORM sift._test_f2_compact('items_idx', part.part_id, part.key_lo,
+		(SELECT array_agg(part_gen) FROM sift._test_f2_parts('items_idx', part.part_id, part.key_lo)));
+	COMMIT;
+
+	bytes_before := pg_relation_size('items_idx');
+	PERFORM sift._test_f2_compact_stats(true);
+	relocate_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx')$q$);
+	pack_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_pack_tails('items_idx')$q$);
+	INSERT INTO tail_io
+	SELECT partitions, relocate_buffers, pack_buffers,
+	       pg_relation_size('items_idx') = bytes_before AND rewrite_calls = 0 AND pack_parts_packed = 0,
+	       NOT EXISTS (SELECT FROM sift.check('items_idx', true))
+	FROM sift._test_f2_compact_stats();
+	DROP TABLE items;
+END
+$$;
+
+CALL pg_temp.measure_tail_io(4);
+CALL pg_temp.measure_tail_io(64);
+SELECT small.relocate_buffers > 0 AND large.relocate_buffers * 2 <= small.relocate_buffers * 3 AS relocate_bounded,
+       small.pack_buffers > 0 AND large.pack_buffers * 2 <= small.pack_buffers * 3 AS pack_bounded,
+       small.no_moves AND large.no_moves AS no_moves,
+       small.clean AND large.clean AS check_clean
+FROM tail_io small, tail_io large WHERE small.partitions = 4 AND large.partitions = 64;
+
 RESET maintenance_work_mem;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;

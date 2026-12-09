@@ -247,14 +247,16 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 
 /* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
 static void
-chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed, bool backpressure)
+chain_after_compaction(Relation rel, bool merge_due, bool scope_refreshed, bool backpressure)
 {
 	BlockNumber hw;
 	BlockNumber nblocks;
 	uint64		reclaimable;
 
-	if (npartitions > 1 && !backpressure)
+	if (merge_due)
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
+	else if (!backpressure)
+		sift_derived_request_for_base(rel);
 	if (sift_f2_scoped(rel) && !scope_refreshed)
 		(void) sift_f2_scope_request_refresh(rel);
 	hw = sift_col_meta_read(rel).high_water;
@@ -283,15 +285,63 @@ maint_read_all(Relation rel)
 	return sift_manifest_read_range(rel, NULL, NULL);
 }
 
-/* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */
+static SiftMaintStep
+compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut,
+			 MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead, SiftPartitionEntry *target, SiftMaintCursor *cursor)
+{
+	const bool	whole = claim->part_id == 0;
+
+	for (;;)
+	{
+		SiftManifestRead mr = whole ? sift_manifest_read_leaf_from(rel, cursor->key_lo) : maint_read_all(rel);
+
+		for (int i = 0; i < mr.n; i++)
+		{
+			const SiftPartitionEntry *e = &mr.entries[i];
+			uint64		before = *written;
+			bool		here = false;
+			SiftMaintStep step;
+
+			if (!claimed(claim, e) || e->nparts == 0)
+				continue;
+			if (claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(e) >= SIFT_TIER_P2 &&
+				sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)) && !sift_f2_l0_crowded(rel))
+				step = SIFT_MSTEP_DEFERRED;
+			else
+				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here);
+			*progress |= here;
+			if (*written > before || here)
+				*target = *e;
+			if (step != SIFT_MSTEP_MORE)
+				cursor->retry = later_of(cursor->retry, step);
+			if (step == SIFT_MSTEP_MORE || (whole && target->part_id != 0 && e->key_hi[0] != 0))
+			{
+				if (whole)
+				{
+					memcpy(cursor->key_lo, step == SIFT_MSTEP_MORE ? e->key_lo : e->key_hi, sizeof(cursor->key_lo));
+					cursor->active = true;
+				}
+				pfree(mr.entries);
+				return SIFT_MSTEP_MORE;
+			}
+		}
+		if (whole)
+			memcpy(cursor->key_lo, mr.entries[mr.n - 1].key_hi, sizeof(cursor->key_lo));
+		pfree(mr.entries);
+		if (!whole || cursor->key_lo[0] == 0)
+			break;
+	}
+	return cursor->retry;
+}
+
 static SiftMaintStep
 compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead)
 {
-	const bool	scoped = sift_f2_scoped(rel);
-	bool		refreshed = false;
-	SiftMaintStep r = SIFT_MSTEP_DONE;
-	uint64		sealed = claim->part_id;
-	volatile int nparts = 0;
+	bool		refreshed = false,
+				merge_due = false;
+	SiftMaintStep r;
+	SiftPartitionEntry target = {0};
+	SiftMaintCursor cursor = claim->cursor;
 
 	if (backpressure && claim->tier >= SIFT_TIER_P2)
 		return SIFT_MSTEP_DEFERRED;
@@ -299,35 +349,15 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftManifestRead mr = maint_read_all(rel);
-
-		nparts = mr.n;
-		for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
-			if (claimed(claim, &mr.entries[i]))
-			{
-				uint64		before = *written;
-				bool		here = false;
-
-				if (claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(&mr.entries[i]) >= SIFT_TIER_P2 &&
-					!sift_f2_l0_crowded(rel) && sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
-				{
-					r = later_of(r, SIFT_MSTEP_DEFERRED);
-					continue;
-				}
-				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr.entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here));
-				*progress |= here;
-				if (claim->part_id == 0 && (*written > before || here))
-				{
-					sealed = mr.entries[i].part_id;
-					if (i + 1 < mr.n)
-						r = SIFT_MSTEP_MORE;
-				}
-			}
-		pfree(mr.entries);
-		if (*written > 0 || *progress)
+		r = compact_walk(rel, spec, claim, horizon, cut, cx, written, progress, backpressure, keep_dead, &target, &cursor);
+		if (target.part_id != 0)
 		{
-			sift_f2_vac_seal_parts(rel, horizon, sealed);
-			if (scoped)
+			SiftPartitionEntry fresh;
+
+			sift_f2_vac_seal_parts(rel, horizon, &target);
+			if (!backpressure && sift_manifest_find_entry(rel, target.part_id, target.key_lo, &fresh))
+				merge_due = sift_compact_merge_due(rel, &fresh);
+			if (sift_f2_scoped(rel))
 			{
 				if (!backpressure && sift_f2_scope_retired_named(rel))
 					refreshed = sift_f2_scope_refresh(rel) > 0;
@@ -341,11 +371,13 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();
-	if (*written > 0 || *progress)
+	if (target.part_id != 0)
 	{
 		(void) sift_fsm_reclaim(rel);
-		chain_after_compaction(rel, nparts, refreshed, backpressure);
+		chain_after_compaction(rel, merge_due, refreshed, backpressure);
 	}
+	if (cursor.active)
+		sift_maint_set_cursor(claim, r == SIFT_MSTEP_MORE ? &cursor : &(SiftMaintCursor) {0});
 	return r;
 }
 
@@ -467,6 +499,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
+				if (!sift_fsm_quarantine_backpressure(rel))
+					(void) sift_compact_pack_tails(rel);
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
 				{
 					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut);

@@ -192,23 +192,29 @@ seal_partition(Relation rel, const SiftPartitionEntry *entry, SiftXidHorizonCach
 }
 
 /*
- * Seals the parts of partition part_id (0: of every partition) whose inserters or deleters have all settled past horizon; the manifest and the parts are read under the read guard of a
+ * Seals the parts of target (NULL: of every partition) whose inserters or deleters have all settled past horizon; the manifest and the parts are read under the read guard of a
  * VACUUM, so no compaction frees the extents of the parts read
  */
 void
-sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
+sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target)
 {
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 		SiftXidHorizonCache hc;
+		SiftPartitionEntry fresh;
 
 		sift_xid_horizon_init(&hc, horizon);
-		for (int i = 0; i < mr.n; i++)
-			if (part_id == 0 || mr.entries[i].part_id == part_id)
+		if (target == NULL)
+		{
+			SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+			for (int i = 0; i < mr.n; i++)
 				seal_partition(rel, &mr.entries[i], &hc);
-		pfree(mr.entries);
+			pfree(mr.entries);
+		}
+		else if (sift_manifest_find_entry(rel, target->part_id, target->key_lo, &fresh))
+			seal_partition(rel, &fresh, &hc);
 	}
 	PG_FINALLY();
 	{
@@ -638,7 +644,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			vac_read = true;
 			mr = sift_manifest_read_range(rel, NULL, NULL);
 			sift_f2_trace_phase(&tr, "seal");
-			sift_f2_vac_seal_parts(rel, horizon, 0);
+			sift_f2_vac_seal_parts(rel, horizon, NULL);
 			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
 				(void) sift_f2_track_seal_step(rel, false, 0);
 			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon, false);

@@ -176,6 +176,13 @@ extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
 #define SIFT_PACKED_SLOT_MAX_BYTES	2000
 #define SIFT_PACKED_MIN_BATCH		2
 
+static inline bool
+sift_part_packable(const SiftPartDesc *d)
+{
+	return !(d->ext_flags & SIFT_PART_EXT_REMOTE) &&
+		((d->flags & SIFT_PART_FLAG_PACKED_SLOT) || (d->level > 0 && d->nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
+}
+
 typedef struct SiftPackedSlot
 {
 	uint64		part_gen;

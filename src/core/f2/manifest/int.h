@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
 
@@ -77,6 +78,28 @@ typedef struct Change
 #define PDIR(p)		((SiftPartDirPageData *) SiftPageGetData(p))
 #define LEAF(p)		((SiftPartitionEntry *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData)))
 #define INTK(p)		((SiftPartDirKey *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData)))
+
+#define SIFT_PACK_COUNT_BASE (PG_UINT32_MAX - SIFT_PACKED_MIN_BATCH)
+
+static inline uint32
+sift_mf_child_pack_count(const SiftPartDirKey *key)
+{
+	return key->pack_count >= SIFT_PACK_COUNT_BASE ? key->pack_count - SIFT_PACK_COUNT_BASE : SIFT_PACKED_MIN_BATCH;
+}
+
+static inline uint32
+sift_mf_entry_pack_count(const SiftPartitionEntry *e)
+{
+	uint32		count = (e->flags & SIFT_PARTENTRY_PACK_MASK) >> SIFT_PARTENTRY_PACK_SHIFT;
+
+	return count != 0 ? count - 1 : Min(e->nparts - e->l0_count, SIFT_PACKED_MIN_BATCH);
+}
+
+static inline void
+sift_mf_set_pack_count(SiftPartitionEntry *e, uint32 count)
+{
+	e->flags = (e->flags & ~SIFT_PARTENTRY_PACK_MASK) | ((Min(count, SIFT_PACKED_MIN_BATCH) + 1) << SIFT_PARTENTRY_PACK_SHIFT);
+}
 
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
 
@@ -205,7 +228,7 @@ extern uint64 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlock
 extern void sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const SiftManifestEdit *e);
 extern int	sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire);
 extern void sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e);
-extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap);
+extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap, bool pack);
 extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
 /* The time bounds of a partition without a part: every range is empty, so that no query that names a time meets it */
 extern void sift_mf_entry_no_parts_time(SiftPartitionEntry *e);
