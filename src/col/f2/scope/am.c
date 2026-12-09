@@ -12,6 +12,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
 #include "core/horizon.h"
 
@@ -182,18 +183,18 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 	SiftDerivedBase base = {.rel = storage->base,.store = sift_f2_store_open(storage->base)};
 	SiftDerivedLinkHeader identity = sift_derived_identity(&base, storage->summaries);
 	SiftColMetaPageData meta;
-	SiftDerivedLedger ledger;
+	SiftDerivedLinkHeader header;
+	SiftDerivedRecord root;
 	bool		ok = false;
 
 	sift_horizon_vacuum_read_begin(storage->summaries);
 	PG_TRY();
 	{
 		meta = sift_col_meta_read(storage->summaries);
-		sift_derived_ledger_read(storage->summaries, &meta, &ledger, false);
-		if (ledger.header.derived_state == SIFT_DERIVED_READY && ledger.n == 1 &&
-			sift_derived_same_base(&ledger.header, &identity))
+		if (sift_derived_scope_root(storage->summaries, &meta, &header, &root) &&
+			header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&header, &identity))
 		{
-			*ref = summary_ref(&ledger.records[0]);
+			*ref = summary_ref(&root);
 			ok = true;
 		}
 	}
@@ -203,7 +204,7 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 	}
 	PG_END_TRY();
 	if (!ok)
-		sift_derived_note_unusable(storage->summaries, &base, &ledger.header, "sift_scope");
+		sift_derived_note_unusable(storage->summaries, &base, &header, "sift_scope");
 	return ok;
 }
 
@@ -253,7 +254,7 @@ static bool
 scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
 {
-	const SiftScopeStorage storage = {base->rel, index};
+	const SiftScopeStorage storage = {.base = base->rel,.summaries = index,.build = build};
 	const SiftManifestRead parts = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftF2ScopeRun run = {.workers = info != NULL ? info->ii_ParallelWorkers : 0,.concurrent = info != NULL && info->ii_Concurrent};
 	SiftF2ScopeCfg cfg;
@@ -272,6 +273,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	{
 		cfg.run = run.workers > 0 ? &run : NULL;
 		(void) sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
+		if (old != NULL)
+			sift_f2_scope_refreshes.full++;
 	}
 	UnregisterSnapshot(snap);
 	if (record.part.part_gen != record.link.derived_gen)
@@ -281,6 +284,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_f2s_unnamed_named(index);
 	}
 	sift_derived_append(build, &record);
+	sift_scope_cow_link(index, &record.part, build);
 	CacheInvalidateRelcache(index);
 	return false;
 }

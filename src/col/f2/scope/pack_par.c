@@ -298,7 +298,7 @@ sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len)
 	static const char zeros[SIFT_PAGE_PAYLOAD] = {0};
 	uint64		next = SIFT_PAYLOAD_BYTES(SIFT_PAYLOAD_PAGE(out->len) + 1);
 
-	if (SIFT_PAYLOAD_PAGES(len) == 1 && SIFT_PAYLOAD_PAGE(out->len + len - 1) != SIFT_PAYLOAD_PAGE(out->len))
+	if (out->mark == NULL && SIFT_PAYLOAD_PAGES(len) == 1 && SIFT_PAYLOAD_PAGE(out->len + len - 1) != SIFT_PAYLOAD_PAGE(out->len))
 		sift_scope_write(out, zeros, next - out->len);
 }
 
@@ -311,7 +311,7 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 	{
 		char	   *buf = palloc(old_len);
 
-		sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off, old_len, buf);
+		sift_scope_ctree_packed_read(old, old_off, old_len, buf);
 		sift_scope_align_chunk_out(out, old_len);
 		sift_scope_write(out, buf, old_len);
 		off = out->len - old_len;
@@ -327,7 +327,7 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 		{
 			uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, old_len - at);
 
-			sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off + at, n, buf);
+			sift_scope_ctree_packed_read(old, old_off + at, n, buf);
 			sift_scope_write(out, buf, n);
 			at += n;
 		}
@@ -687,7 +687,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0)
 		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
 
-	sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec, old_blob_off, sizeof(old_nsub), &old_nsub);
+	sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(old_nsub), &old_nsub);
 	if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)
 		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
 
@@ -698,7 +698,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 						errhint("Use fewer keys per member or cluster the scope.")));
 	nsub = (uint32) nsub64;
 	old_idx = palloc((Size) old_nsub * sizeof(ScopeSubChunk));
-	sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
+	sift_scope_ctree_packed_read(old_ctree,
 								 old_blob_off + sizeof(uint32), (uint64) old_nsub * sizeof(ScopeSubChunk), old_idx);
 	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
 	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
@@ -748,7 +748,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 				const uint32 old_packed = subs[i].clen;
 				char	   *dst = slots + (Size) i * cap;
 
-				sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
+				sift_scope_ctree_packed_read(old_ctree,
 											 old_blob_off + old_idx[first + i].off, old_packed, dst);
 				sift_scope_write(out, dst, old_packed);
 				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = old_packed, .crc = subs[i].crc};

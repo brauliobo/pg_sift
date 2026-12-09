@@ -584,6 +584,25 @@ sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	ctree_pack_impl(raw_obj, out, old_ctree, chunk_dirty, chunk_max_raw, false);
 }
 
+typedef struct ScopeColdInput
+{
+	const SiftScopeSection *raw;
+	ScopePackedRange monthmap;
+} ScopeColdInput;
+
+static void
+read_cold(void *arg, uint64 off, uint64 len, void *dst)
+{
+	const ScopeColdInput *src = arg;
+	const ScopePackedRange *mm = &src->monthmap;
+	const uint64 lo = Max(off, mm->raw_off);
+	const uint64 hi = Min(off + len, mm->raw_off + mm->raw_len);
+
+	raw_read(src->raw, off, len, dst);
+	if (hi > lo)
+		memset((char *) dst + lo - off, 0, hi - lo);
+}
+
 static void
 ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				ScopeChunkReader *old_ctree, const bool *chunk_dirty,
@@ -601,6 +620,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				dict_len = 0,
 				dict_meta_off = 0,
 				em_start = 0,
+				em_sec_len = 0,
 				em_off = 0,
 				em_len = 0,
 				em_meta_off = 0,
@@ -630,8 +650,11 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				hot_hdr_raw_len;
 	char	   *hot_hdr_buf;
 	StringInfoData hot_hdr_lz4;
-	ScopeSubIndexPatch patches[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 3];
+	ScopeSubIndexPatch patches[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 4];
 	uint32		npatches = 0;
+	ScopeColdInput cold = {.raw = raw_obj};
+	const SiftScopeSection masked = {.len = raw_obj->len,.read = read_cold,.arg = &cold};
+	uint64		monthmap_meta = 0;
 
 #ifdef SIFT_TESTING
 	sift_f2_scope_chunk_stats.last_reused_chunks = 0;
@@ -646,6 +669,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		if (dir[i].tag == SEC_SCOPE_HDR)
 			raw_read(raw_obj, dir[i].off, sizeof(mh), &mh);
+		if (out->mark != NULL && dir[i].tag == SEC_SCOPE_MONTHMAP)
+			cold.monthmap = (ScopePackedRange) {.raw_off = dir[i].off,.raw_len = dir[i].len};
 		if (dir[i].tag == SEC_SCOPE_L1)
 		{
 			uint32		nrec;
@@ -685,6 +710,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		if (dir[i].tag == SEC_SCOPE_ENTITY_MONTH && !have_em)
 		{
 			em_start = dir[i].off;
+			em_sec_len = dir[i].len;
 			have_em = true;
 		}
 		if ((dir[i].tag == SEC_SCOPE_ENT_ROUTE || dir[i].tag == SEC_SCOPE_MEMBER_KEYS) && !have_route)
@@ -766,6 +792,11 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	dict_meta_off = out->len;
 	sift_scope_write(out, &dict_off, sizeof(dict_off));
 	sift_scope_write(out, &dict_len, sizeof(dict_len));
+	if (out->mark != NULL)
+	{
+		monthmap_meta = out->len;
+		sift_scope_write(out, &cold.monthmap, sizeof(cold.monthmap));
+	}
 
 	if (hot_hdr_raw_len >= MaxAllocSize || out->len > UINT32_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -804,7 +835,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			uint32		whole_crc = 0;
 			uint64		dict_bound = dict_raw_len > 0 ? dict_raw_len + sizeof(uint32) + sizeof(ScopeSubChunk) : 0;
 
-			pack_single_blob(raw_obj, 0, (uint32) (cold_data_len + hot_data_len), cold_end,
+			pack_single_blob(out->mark != NULL ? &masked : raw_obj, 0, (uint32) (cold_data_len + hot_data_len), cold_end,
 							 spans, (uint32) nspans, SIFT_SCOPE_PACK_LEVEL, &compact, &whole_crc);
 			if (MAXALIGN(out->len + (uint64) compact.len + dict_bound) <= inline_cap)
 			{
@@ -834,11 +865,21 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 							   stream_level(hot_data_len), true, old_ctree, old_compact,
 							   chunk_dirty, chunks, patches, &npatches);
 			cth.cold_stream_off = out->len;
-			pack_stream_chunks(raw_obj, out, cold_segs, ncold_segs, hot_segs, nhot_segs,
+			pack_stream_chunks(out->mark != NULL ? &masked : raw_obj, out, cold_segs, ncold_segs, hot_segs, nhot_segs,
 							   nchunks, cold_end, cold_end, spans, (uint32) nspans,
 							   stream_level(cold_data_len), false, old_ctree, old_compact,
 							   chunk_dirty, chunks, patches, &npatches);
 		}
+	}
+
+	if (out->mark != NULL)
+	{
+		for (uint16 c = 0; c < nchunks; c++)
+			if (chunks[c].hot_len > 0)
+				out->mark(out->arg, chunks[c].hot_off, chunks[c].hot_len, SEC_SCOPE_COW_CHUNK);
+		for (uint16 c = 0; c < nchunks; c++)
+			if (chunks[c].cold_len > 0)
+				out->mark(out->arg, chunks[c].cold_off, chunks[c].cold_len, SEC_SCOPE_COW_CHUNK);
 	}
 
 	/* 4. Pack independent ZSTD sub-chunked sections: route, entity_month, dictionary (reusing unchanged sub-chunks) */
@@ -856,7 +897,12 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}
-	if (em_raw_len > 0)
+	if (em_raw_len > 0 && out->mark != NULL)
+	{
+		em_off = out->len;
+		em_len = sift_scope_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, out);
+	}
+	else if (em_raw_len > 0)
 	{
 		ScopeSubIndexPatch patch = {0};
 
@@ -883,6 +929,18 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 												 &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
+	}
+	if (cold.monthmap.raw_len > 0)
+	{
+		ScopeSubIndexPatch patch = {0};
+
+		cold.monthmap.blob_off = out->len;
+		cold.monthmap.blob_len = sift_scope_pack_subs_to(raw_obj, cold.monthmap.raw_off, cold.monthmap.raw_len,
+														NULL, 0, SIFT_SCOPE_BULK_LEVEL, out, NULL, &patch);
+		if (patch.index != NULL)
+			patches[npatches++] = patch;
+		out->mark(out->arg, cold.monthmap.blob_off, cold.monthmap.blob_len, SEC_SCOPE_COW_MM);
+		out->write_at(out->arg, monthmap_meta, &cold.monthmap, sizeof(cold.monthmap));
 	}
 	cth.chunks_off = chunks_off;
 	if (out->write_at != NULL)

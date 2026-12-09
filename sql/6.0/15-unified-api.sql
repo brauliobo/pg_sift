@@ -56,6 +56,12 @@ RETURNS TABLE (scope_ord int2, scope_name text, header_blk int8, meta_gen int8, 
 	AS 'MODULE_PATHNAME', 'sift_scope_stats' LANGUAGE C STRICT STABLE;
 COMMENT ON FUNCTION sift.scope_stats(regclass) IS 'The Entity-Once scopes of a sift_col index or a sift_table, one row each: the keys, the levels of the summary, the bytes, the keys whose summary waits for a refresh, and whether the entity rows are clustered by the key.';
 
+CREATE OR REPLACE FUNCTION sift.scope_section_sizes(index regclass)
+RETURNS TABLE (scope_ord int2, monthmap_raw_bytes int8, monthmap_packed_bytes int8,
+			   entity_month_raw_bytes int8, entity_month_packed_bytes int8)
+	AS 'MODULE_PATHNAME', 'sift_scope_section_sizes' LANGUAGE C STRICT STABLE;
+COMMENT ON FUNCTION sift.scope_section_sizes(regclass) IS 'Raw and packed bytes of the monthmap and entity-month sections of each scope. A monthmap compressed with other sections has a NULL packed size.';
+
 -- Rewrites a sift_table of Format 1 in Format 2.0, in place and under an ACCESS EXCLUSIVE lock, like VACUUM FULL. False when it is in Format 2.0 already (or empty). A sift_col index is rebuilt with REINDEX INDEX CONCURRENTLY.
 CREATE OR REPLACE FUNCTION sift.upgrade_table(rel regclass) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_upgrade_table' LANGUAGE C STRICT VOLATILE;

@@ -40,6 +40,8 @@
 #define SIFT_SCOPE_STREAM_ROUTE		258U
 #define SIFT_SCOPE_STREAM_HOT_HDR	259U
 #define SIFT_SCOPE_STREAM_COMPACT	260U
+#define SIFT_SCOPE_STREAM_MONTHMAP	261U
+#define SIFT_SCOPE_STREAM_EM_RANGE	262U
 
 typedef struct ScopeHotSubKey
 {
@@ -100,7 +102,29 @@ typedef struct ScopeChunkTreeHdr
 
 StaticAssertDecl(sizeof(ScopeChunkTreeHdr) == 64, "ScopeChunkTreeHdr size");
 
+typedef struct ScopePackedRange
+{
+	uint64		raw_off;
+	uint64		raw_len;
+	uint64		blob_off;
+	uint64		blob_len;
+} ScopePackedRange;
+
+typedef struct ScopeEmSpan
+{
+	uint64		raw_off;
+	uint64		blob_off;
+	uint64		cube_base;
+	uint32		raw_len;
+	uint32		blob_len;
+	uint32		encoded_len;
+	uint32		entries;
+} ScopeEmSpan;
+
 typedef struct ScopeChunkReader ScopeChunkReader;
+
+extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, SiftScopeWrite *out);
+extern bool sift_scope_em_decode(const ScopeEmSpan *s, const char *encoded, SiftScopeEntityMonthEntry *entries);
 
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
 extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
@@ -117,6 +141,7 @@ extern void sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out);
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 
 /* Every byte of the summary read from its pages: each sub-chunk decompressed and checked against its checksum, the hot header against its own */
+
 extern void sift_scope_ctree_verify(Relation rel, const SiftPart *part);
 
 /* Plane transposition helper shared with pack.c */
@@ -160,6 +185,9 @@ struct ScopeChunkReader
 	uint32		relhash;
 	const SiftPart *part;
 	const SiftSecDirEntry *sec;
+	const struct ScopeCowDir *cow;
+	SiftPart  **cow_parts;
+	uint64	   *cow_ends;
 	MemoryContext cx;
 	ScopeChunkTreeHdr hdr;
 	ScopeKeyRangeChunk *chunks;
@@ -173,6 +201,11 @@ struct ScopeChunkReader
 	uint64		em_start;
 	uint64		em_off;
 	uint64		em_len;
+	ScopePackedRange monthmap;
+	ScopeEmSpan *em_spans;
+	uint32		nem_spans;
+	uint32		em_cached;
+	char	   *em_entries;
 	uint64		route_start;
 	uint64		tail_start;
 	uint64		rawlen;
@@ -184,6 +217,17 @@ struct ScopeChunkReader
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 };
+
+extern void sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
+
+static inline void
+sift_scope_ctree_packed_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
+{
+	if (r->cow != NULL)
+		sift_scope_cow_read(r, off, len, dst);
+	else
+		sift_part_read_section_bytes(r->rel, r->part, r->sec, off, len, dst);
+}
 
 /* In-memory plan entry for one chunk in a hot or cold stream */
 typedef struct ScopeStreamChunkPlan

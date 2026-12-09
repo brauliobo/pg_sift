@@ -162,3 +162,5 @@ Check `EXPLAIN (ANALYZE, SIFT)` (PG 18+) or `sift.explain_why(query)` to verify 
 A standalone scope's `measures` accepts scalar numeric columns, wildcard map values, and numeric list leaves such as `doc.items[].score: [6, 8]`. The cuts belong to the scope. A scope embedded in a columnar index takes its cuts from that index's `buckets` option.
 
 An explicit `dims` list can include one plain text or varchar dictionary dimension with up to 256 non-null values plus NULL. A dictionary dimension above the automatic 32-value limit has its own budget and is excluded from cross-dimension rollups. Above 256 values, queries that need the dimension read the routed base rows.
+
+Standalone scopes keep immutable packed chunks in the derived ledger. Refreshes preserve unchanged chunks, and readers can finish using the prior generation before its retired chunks become reusable. `sift.scope_section_sizes` reports the raw and packed bytes of the monthmap and entity-month cubes. The packed size of a legacy monthmap that shares its compressed stream with other sections is NULL.

@@ -20,7 +20,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/marks.h"
-#include "col/f2/scope/scope.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "col/f2/stats.h"
 #include "col/granule/int.h"
 #include "core/catname.h"
@@ -67,13 +67,14 @@ typedef enum SizeCat
 	CAT_SCOPE_DAYBLOCKS,
 	CAT_SCOPE_TOPK,
 	CAT_SCOPE_MONTHMAP,
+	CAT_SCOPE_ENTITY_MONTH,
 	CAT_COUNT
 } SizeCat;
 
 static const char *const cat_names[CAT_COUNT] = {
 	"granule_tid", "granule_int", "granule_float", "granule_num", "granule_str", "granule_uuid", "granule_exc", "dicts", "zones_tstride", "preagg", "scope_meta", "tid_index",
 	"delvec_penddel", "l0_slab", "col_delta", "directories", "manifest_meta", "fsm_free", "page_slack", "tstride", "skip_index", "scope_l0_slice", "scope_l1", "scope_l2",
-	"scope_dayblocks", "scope_topk", "scope_monthmap"
+	"scope_dayblocks", "scope_topk", "scope_monthmap", "scope_entity_month"
 };
 
 /* What a census adds to: the categories in bytes, and the chunks of the first nleaf columns of each granule (chunk 0 is the _tid) in leaf (NULL, 0: by category) */
@@ -167,8 +168,11 @@ section_cat(uint16 tag)
 		case SEC_SCOPE_TOPK:
 			return CAT_SCOPE_TOPK;
 		case SEC_SCOPE_MONTHMAP:
-		case SEC_SCOPE_ENTITY_MONTH:
+		case SEC_SCOPE_COW_MM:
 			return CAT_SCOPE_MONTHMAP;
+		case SEC_SCOPE_ENTITY_MONTH:
+		case SEC_SCOPE_COW_EM:
+			return CAT_SCOPE_ENTITY_MONTH;
 		default:
 			return CAT_SCOPE_META;
 	}
@@ -308,9 +312,16 @@ scope_bytes(Relation rel, const SiftPart *part, uint64 stored, Census *c)
 {
 	SiftScopeMeta m;
 	uint64		split = 0;
+	ScopeChunkReader *r;
 
 	if (!sift_f2_scope_open_part(rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
 		SIFT_CORRUPT(rel, "The scope summary is damaged.");
+	r = m.chunk_reader;
+	if (r->cow == NULL)
+	{
+		c->bytes[CAT_SCOPE_ENTITY_MONTH] += r->em_len;
+		stored -= Min(stored, r->em_len);
+	}
 	{
 		const struct
 		{
@@ -318,7 +329,7 @@ scope_bytes(Relation rel, const SiftPart *part, uint64 stored, Census *c)
 			uint64		len;
 		}			levels[] = {
 			{CAT_SCOPE_L0_SLICE, m.l0.len}, {CAT_SCOPE_L1, m.l1.len}, {CAT_SCOPE_L2, m.l2.len + m.l2_year.len}, {CAT_SCOPE_DAYBLOCKS, m.dayblocks.len},
-			{CAT_SCOPE_TOPK, m.topk_packed ? m.topk_stored : m.topk.len}, {CAT_SCOPE_MONTHMAP, m.monthmap.len + m.entity_month.len}
+			{CAT_SCOPE_TOPK, m.topk_packed ? m.topk_stored : m.topk.len}, {CAT_SCOPE_MONTHMAP, r->cow == NULL ? m.monthmap.len : 0}
 		};
 
 		for (int i = 0; i < lengthof(levels) && m.len > 0; i++)

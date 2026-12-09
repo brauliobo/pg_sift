@@ -17,7 +17,7 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
-#include "col/f2/scope/scope.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/storage.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
@@ -26,6 +26,7 @@
 #include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_scope_stats);
+PG_FUNCTION_INFO_V1(sift_scope_section_sizes);
 
 /* columns of sift.scope_stats, in the order of sql/6.0/15-unified-api.sql */
 enum ScopeCol
@@ -60,16 +61,34 @@ roots_with_ring(const SiftScopeMeta *m)
 }
 
 static void
-scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftManifestScopeRef *ref)
+section_sizes_row(ReturnSetInfo *rsi, int16 ord, const SiftScopeMeta *m)
+{
+	const ScopeChunkReader *packed = m->chunk_reader;
+	Datum		v[] = {Int16GetDatum(ord), Int64GetDatum(m->monthmap.len), Int64GetDatum(packed->monthmap.blob_len),
+		Int64GetDatum(m->entity_month.len), Int64GetDatum(packed->em_len)};
+	bool		nulls[] = {false, false, packed->cow == NULL && m->monthmap.len > 0, false, false};
+
+	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+}
+
+static void
+scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftManifestScopeRef *ref, bool section_sizes)
 {
 	SiftPart   *part = sift_part_open(r->rel, ref->header_blk, ref->meta_gen, 0);
 	SiftScopeMeta m;
+	ScopeChunkReader *packed;
 	SiftScopeSpecs *specs = sift_scope_specs(r->rel);
 	Datum		v[SC_NCOLS] = {0};
 	bool		nulls[SC_NCOLS] = {false};
 
 	if (!sift_f2_scope_open_part(r->rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
 		SIFT_DAMAGE_INDEX(r->rel, errmsg("the summary of scope %u of \"%s\" is not readable", ref->scope_ord, RelationGetRelationName(r->rel)));
+	if (section_sizes)
+	{
+		section_sizes_row(rsi, ref->scope_ord, &m);
+		sift_scope_meta_close(&m);
+		return;
+	}
 	v[SC_SCOPE_ORD] = Int16GetDatum((int16) ref->scope_ord);
 	nulls[SC_SCOPE_NAME] = specs == NULL || ref->scope_ord >= specs->n;
 	if (!nulls[SC_SCOPE_NAME])
@@ -81,7 +100,8 @@ scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftMani
 	v[SC_L1_NODES] = Int32GetDatum((int32) m.hdr.nl1_nodes);
 	v[SC_L2_ROOTS] = Int32GetDatum((int32) m.hdr.nkeys);
 	v[SC_TOPK_KEYS] = Int32GetDatum(roots_with_ring(&m));
-	v[SC_BYTES] = Int64GetDatum((int64) part->hdr.stream_bytes);
+	packed = m.chunk_reader;
+	v[SC_BYTES] = Int64GetDatum((int64) (packed->cow != NULL ? packed->cow->len : part->hdr.stream_bytes));
 	nulls[SC_DIRTY_KEYS] = base != NULL ? !sift_scope_am_current(base, r->rel, &m) : !sift_f2_scope_current(r->rel, ref->scope_ord);
 	v[SC_DIRTY_KEYS] = Int32GetDatum(0);
 	v[SC_CLUSTERED] = BoolGetDatum((m.hdr.flags & SIFT_SMETA_CLUSTERED) != 0);
@@ -89,14 +109,18 @@ scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftMani
 	sift_scope_meta_close(&m);
 }
 
-Datum
-sift_scope_stats(PG_FUNCTION_ARGS)
+static Datum
+scope_inspect(FunctionCallInfo fcinfo, bool section_sizes)
 {
+	static const Oid size_types[] = {INT2OID, INT8OID, INT8OID, INT8OID, INT8OID};
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS, SC_NCOLS);
+	if (section_sizes)
+		sift_api_check_desc(rsi->setDesc, size_types, lengthof(size_types), lengthof(size_types));
+	else
+		sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS, SC_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no scopes", RelationGetRelationName(r.rel))));
@@ -106,12 +130,13 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 		SiftDerivedBase base = sift_derived_bind(heap, r.rel);
 		SiftManifestScopeRef ref;
 
-		if (base.rel != NULL && sift_scope_am_ref(&(SiftScopeStorage) {base.rel, r.rel}, &ref))
+		if (base.rel != NULL)
 		{
 			sift_horizon_vacuum_read_begin(r.rel);
 			PG_TRY();
 			{
-				scope_row(rsi, &r, base.rel, &ref);
+				if (sift_scope_am_ref(&(SiftScopeStorage) {base.rel, r.rel}, &ref))
+					scope_row(rsi, &r, base.rel, &ref, section_sizes);
 			}
 			PG_FINALLY();
 			{
@@ -130,8 +155,21 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 
 		for (int i = 0; i < nref; i++)
 			if (refs[i].flags & SIFT_SCOPEREF_ACTIVE)
-				scope_row(rsi, &r, NULL, &refs[i]);
+				scope_row(rsi, &r, NULL, &refs[i], section_sizes);
 	}
 	sift_api_close(&r, AccessShareLock);
 	return (Datum) 0;
+}
+
+
+Datum
+sift_scope_stats(PG_FUNCTION_ARGS)
+{
+	return scope_inspect(fcinfo, false);
+}
+
+Datum
+sift_scope_section_sizes(PG_FUNCTION_ARGS)
+{
+	return scope_inspect(fcinfo, true);
 }

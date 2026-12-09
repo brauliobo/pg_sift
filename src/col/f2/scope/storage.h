@@ -9,6 +9,7 @@ typedef struct SiftScopeStorage
 	Relation	base;
 	Relation	summaries;
 	uint64		summary_gen;
+	struct SiftDerivedBuild *build;
 } SiftScopeStorage;
 
 struct SiftF2ScopeCfg;

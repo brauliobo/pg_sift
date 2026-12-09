@@ -56,7 +56,11 @@ typedef enum SiftSectionTag
 	SEC_SCOPE_KEYDIR = 0x0408,
 	SEC_SCOPE_ENT_ROUTE = 0x0409,	/* entity to primary parent routing */
 	SEC_SCOPE_MAP_MEAS = 0x040A,
-	SEC_SCOPE_MEMBER_KEYS = 0x040B
+	SEC_SCOPE_MEMBER_KEYS = 0x040B,
+	SEC_SCOPE_COW_DIR = 0x0415,
+	SEC_SCOPE_COW_CHUNK = 0x0416,
+	SEC_SCOPE_COW_EM = 0x0417,
+	SEC_SCOPE_COW_MM = 0x0418
 } SiftSectionTag;
 
 #endif

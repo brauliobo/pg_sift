@@ -307,7 +307,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	return sift_f2s_write_object(rel, cfg->ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary);
+	return sift_f2s_write_object(rel, cfg->ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, storage->build);
 }
 
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */

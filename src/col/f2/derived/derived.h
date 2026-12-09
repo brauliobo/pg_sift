@@ -136,6 +136,7 @@ extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, 
 extern bool sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b);
 extern bool sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header,
 									  SiftDerivedRecord *first);
+extern bool sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header, SiftDerivedRecord *root);
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);

@@ -132,6 +132,17 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 	return p->next;
 }
 
+bool
+sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header, SiftDerivedRecord *root)
+{
+	if (!sift_derived_ledger_first(index, meta, header, root))
+		return false;
+	if (root->link.src_gen != 1 || root->link.derived_gen == 0 || root->link.derived_gen != root->part.part_gen ||
+		!(root->part.flags & SIFT_PART_FLAG_SCOPE))
+		SIFT_CORRUPT(index, "The derived scope ledger has an invalid summary root.");
+	return true;
+}
+
 void
 sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)
 {

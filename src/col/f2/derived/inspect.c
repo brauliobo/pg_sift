@@ -222,8 +222,9 @@ check_storage(void *arg)
 
 			sift_f2_check_part(index, &proj_layout.spec, &e, &r->part, &granules, &part_rows);
 		}
-		else
-			SIFT_CORRUPT(index, "A derived scope part has no scope flag.");
+		else if (sift_part_section(part, SEC_SCOPE_COW_CHUNK) == NULL && sift_part_section(part, SEC_SCOPE_COW_EM) == NULL &&
+				 sift_part_section(part, SEC_SCOPE_COW_MM) == NULL)
+			SIFT_CORRUPT(index, "A derived scope part has no scope summary or chunk.");
 		(void) sift_part_blocks(part, &n);
 		if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
 			rows += r->part.nrows;

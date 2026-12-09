@@ -1,0 +1,8 @@
+\set ECHO none
+section sizes|t|t|t|t
+no-op|t|t|t
+pinned reader|t|t|t
+t
+reclaimed|t
+pair edit|t|t|t
+sparse edit|t|t|t|t|t|t

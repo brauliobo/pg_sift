@@ -385,7 +385,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 
 		sift_f2s_obj_close(&rebuilt);
 		*ref = sift_f2s_write_object(storage->summaries, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags,
-									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary);
+									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, storage->build);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}

@@ -916,6 +916,9 @@ col/f2/scope/build_int.h
 col/f2/scope/build_par.c
 col/f2/scope/cells.c
 col/f2/scope/cfg.c
+col/f2/scope/chunk_cow.c
+col/f2/scope/chunk_cow.h
+col/f2/scope/chunk_em.c
 col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_tree.c

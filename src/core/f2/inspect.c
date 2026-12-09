@@ -167,7 +167,9 @@ emit_part(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
 	PartRow	   *row = arg;
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
 
-	part_row_begin(row, "immutable");
+	part_row_begin(row, sift_part_section(part, SEC_SCOPE_COW_EM) != NULL ? "scope_entity_month" :
+				   sift_part_section(part, SEC_SCOPE_COW_MM) != NULL ? "scope_monthmap" :
+				   sift_part_section(part, SEC_SCOPE_COW_CHUNK) != NULL ? "scope_chunk" : "immutable");
 	part_row_set(row, PC_PART_ID, Int64GetDatum((int64) part_id));
 	part_row_set(row, PC_PART_GEN, Int64GetDatum((int64) d->part_gen));
 	part_row_set(row, PC_LEVEL, Int16GetDatum((int16) d->level));
