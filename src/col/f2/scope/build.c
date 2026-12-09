@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "access/relation.h"
+#include "miscadmin.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/scope/scope.h"
@@ -232,7 +233,9 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 		return true;
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
-	ok = sift_f2s_parts_exact(p) && sift_f2s_deltas_clear(rel, store, cfg->ord, mr);
+	ok = sift_f2s_parts_exact(p) && (cfg->owner != NULL
+		? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr)
+		: sift_f2s_deltas_clear(rel, store, cfg->ord, mr));
 	if (p->gcx != NULL)
 		MemoryContextDelete(p->gcx);
 	return ok;
@@ -306,56 +309,54 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */
 static SiftManifestScopeRef
-build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
+build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
+					  const SiftManifestRead *mr, SiftScopePairMap *pairs, Snapshot snap, bool keep_pairs, SiftPartDesc *summary)
 {
-	const SiftScopeStorage storage = {rel, rel};
-	SiftF2ScopeCfg cfg = *base;
+	Relation	owner = sift_scope_am_owner(storage);
 	SiftF2ScopeParts *p;
-	SiftScopePairMap *pm;
 	SiftF2ScopePar *par;
 	SiftManifestScopeRef ref;
+	bool		load_pairs = pairs == NULL;
 
-	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
-	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
-	pm = sift_f2s_build_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true));
-	pm->from_btree &= !(keep_pairs && pm->probe == NULL);
-	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
-	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
+	if (!cfg->explicit_rings)
+		cfg->nrings = cfg->time_leaf >= 0 ? 1 : 0;
+	if (load_pairs)
+	{
+		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
+		pairs = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
+		pairs->from_btree &= !(keep_pairs && pairs->probe == NULL);
+		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
+	}
+	p = sift_f2s_parts_new(storage->base, store, heap, cfg, snap, pairs, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
-	par = sift_f2s_par_begin(heap, rel, &cfg, pm, p, snap);
-	ref = build_summary_parts(&storage, p, &cfg, par, keep_pairs, NULL);
-	sift_spm_free(pm);
+	par = sift_f2s_par_begin(storage, heap, cfg, pairs, p, snap);
+	ref = build_summary_parts(storage, p, cfg, par, keep_pairs, summary);
+	if (load_pairs)
+		sift_spm_free(pairs);
 	if (p->gcx != NULL)
 		MemoryContextDelete(p->gcx);
 	return ref;
 }
 
+static SiftManifestScopeRef
+build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
+{
+	const SiftScopeStorage storage = {rel, rel};
+	SiftF2ScopeCfg cfg = *base;
+
+	return build_storage_summary(&storage, heap, store, &cfg, mr, NULL, snap, keep_pairs, NULL);
+}
+
 SiftManifestScopeRef
-sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord, const SiftScopeOptions *options,
+sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2Store *store, const SiftF2ScopeCfg *base,
 						 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap, SiftPartDesc *summary)
 {
-	Relation	base = storage->base;
-	SiftF2Store *store = sift_f2_store_open(base);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftF2ScopeCfg cfg;
-	SiftF2ScopeParts *p;
+	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
 
-	sift_f2s_cfg_options(base, store, ord, options, &cfg, false);
-	cfg.summary = storage->summaries->rd_locator;
-	cfg.owner = sift_scope_am_owner(storage);
-	if (!cfg.explicit_rings)
-		cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
-	if (pairs == NULL)
-	{
-		cfg.mem = sift_f2s_mem_open(fact, cfg.owner, store, &cfg, true);
-		pairs = sift_f2s_build_pairs(fact, cfg.owner, &cfg, snap, sift_f2s_key_map(fact, cfg.owner, cfg.spec, true));
-		cfg.mem = sift_f2s_mem_open(fact, cfg.owner, store, &cfg, false);
-	}
-	p = sift_f2s_parts_new(base, store, fact, &cfg, snap, pairs, sift_f2s_parts_in_manifest(parts));
-	sift_f2s_parts_of_manifest(p, parts);
-	ref = build_summary_parts(storage, p, &cfg, NULL, false, summary);
+	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, summary);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return ref;
@@ -474,19 +475,19 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 void
 sift_f2_scope_build(Relation heap, Relation rel, uint32 done)
 {
-	(void) build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0}, done);
+	(void) build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.workers = max_parallel_maintenance_workers}, done);
 }
 
 void
 sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done)
 {
-	(void) build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true}, done);
+	(void) build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.workers = max_parallel_maintenance_workers,.concurrent = true}, done);
 }
 
 bool
 sift_f2_scope_validate(Relation heap, Relation rel)
 {
-	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true}, 0);
+	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.workers = max_parallel_maintenance_workers,.concurrent = true,.sort_resident = true}, 0);
 }
 
 bool

@@ -47,8 +47,8 @@ extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
  * old patched with diff and the members of changed, or of the pairs that differ from then when then is not NULL, in one pass, written to a new part (*ref); of_old: the config with the maps
  * and measures old keeps. false when the changed members cannot be coded: the caller builds the summary again
  */
-extern bool sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
-								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref);
+extern bool sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
+								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref, SiftPartDesc *summary);
 
 extern void sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit);
 extern void sift_f2s_obj_close(ScopeObjectOutput *obj);
@@ -90,7 +90,7 @@ extern uint64 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg);
 /* build_par.c: the build by the participants of a parallel index build; NULL from begin, or false from a step, when the leader builds alone */
 typedef struct SiftF2ScopePar SiftF2ScopePar;
 struct SiftScopeDimPlan;
-extern SiftF2ScopePar *sift_f2s_par_begin(Relation heap, Relation rel, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap);
+extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap);
 extern bool sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const struct SiftScopeDimPlan *dim_plan, StringInfo out);
 

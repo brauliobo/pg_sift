@@ -63,6 +63,7 @@ typedef struct SiftF2ScopeCfg
 /* An index build: the workers the summary may take, with the locks of a concurrent build, and whether PostgreSQL's sort of the addresses holds the memory of the build at the same time */
 typedef struct SiftF2ScopeRun
 {
+	int			workers;
 	bool		concurrent;
 	bool		sort_resident;
 } SiftF2ScopeRun;

@@ -10,6 +10,7 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "storage/barrier.h"
@@ -54,6 +55,7 @@ typedef struct ParItem
 typedef struct ParShared
 {
 	SiftParCommon common;
+	Oid			base_oid;
 	int			mode;
 	int			ord;
 	int			nrings;
@@ -89,7 +91,7 @@ typedef struct ParShared
 struct SiftF2ScopePar
 {
 	Relation	heap;
-	Relation	rel;
+	SiftScopeStorage storage;
 	Snapshot	snap;
 	const SiftScopePairMap *pm;
 	ParPart    *parts;
@@ -125,16 +127,19 @@ plan_items(const SiftF2ScopeParts *p, int np, ParItem *items)
 }
 
 SiftF2ScopePar *
-sift_f2s_par_begin(Relation heap, Relation rel, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap)
+sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap)
 {
 	SiftF2ScopePar *par;
-	int			np = Min(Min(max_parallel_maintenance_workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / SIFT_SCOPE_BUILD_MEM_MIN, INT_MAX));
+	int			np;
 
-	if (cfg->run == NULL || np < 2 || cfg->mem != NULL || pm->probe != NULL || pm->base != NULL || RelationUsesLocalBuffers(rel) || IsInParallelMode() ||
-		temp_file_limit == 0)
+	if (cfg->run == NULL || cfg->mem != NULL || pm->probe != NULL || pm->base != NULL ||
+		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
+		return NULL;
+	np = Min(Min(cfg->run->workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / SIFT_SCOPE_BUILD_MEM_MIN, INT_MAX));
+	if (np < 2)
 		return NULL;
 	par = palloc0(sizeof(*par));
-	*par = (SiftF2ScopePar) {.heap = heap,.rel = rel,.snap = snap,.pm = pm,.nparts = p->n,.nworkers = np - 1};
+	*par = (SiftF2ScopePar) {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.nparts = p->n,.nworkers = np - 1};
 	par->parts = palloc(sizeof(ParPart) * p->n);
 	for (int i = 0; i < p->n; i++)
 		par->parts[i] = (ParPart) {p->s[i].d, p->s[i].part_id, p->s[i].base, p->s[i].ng};
@@ -292,7 +297,7 @@ participant_end(ParWorkerCleanup *wc, BufFile *volatile *f, void (*close_file) (
 
 /* One participant (who: 0 the leader, the workers after it): its claims counted or summarized into its file of the set */
 static void
-participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *out_len, int who, ParWorkerCleanup *wc)
+participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParShared *sh, uint64 *out_len, int who, ParWorkerCleanup *wc)
 {
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(old, "sift scope parallel build");
@@ -311,11 +316,11 @@ participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *o
 		wc->cx = cx;
 	}
 	MemoryContextSwitchTo(cx);
-	store = sift_f2_store_open(rel);
+	store = sift_f2_store_open(storage->base);
 	pm = pm_view(sh);
 	parts = PARTS_OF(sh);
 
-	sift_f2s_cfg(rel, store, sh->ord, &cfg);
+	sift_f2s_storage_cfg(storage, store, sh->ord, &cfg);
 	if (sh->mode == MODE_BUILD)
 	{
 		cfg.nrings = sh->nrings;
@@ -349,7 +354,7 @@ participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *o
 			}
 		}
 	}
-	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, &pm, (int) sh->nparts);
+	p = sift_f2s_parts_new(storage->base, store, heap, &cfg, snap, &pm, (int) sh->nparts);
 	for (uint32 i = 0; i < sh->nparts; i++)
 		(void) sift_f2s_parts_add(p, &parts[i].d, parts[i].part_id, parts[i].base, parts[i].ng);
 	p->excl_leaf = sh->excl_leaf;
@@ -511,7 +516,13 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		if (sh->mode == MODE_BUILD)
 			sift_par_barrier_join(&phase, &sh->phase, NULL);
-		participate(w.heap, w.index, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
+		Relation	base = sh->base_oid == RelationGetRelid(w.index) ? w.index :
+			sh->base_oid == RelationGetRelid(w.heap) ? w.heap : index_open(sh->base_oid, AccessShareLock);
+		const SiftScopeStorage storage = {base, w.index};
+
+		participate(&storage, w.heap, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
+		if (base != w.index && base != w.heap)
+			index_close(base, AccessShareLock);
 		if (sh->mode == MODE_BUILD && sift_par_barrier_arrive(&phase, par_barrier_event()) && sift_par_barrier_arrive(&phase, par_barrier_event()))
 		{
 			sift_par_barrier_finish(&phase);
@@ -611,7 +622,8 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 	if (sh->mode == MODE_BUILD)
 		sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
-	if (!sift_par_launch(ldr, "sift_col scope", par->rel, par->nworkers))
+	if (!sift_par_launch(ldr, par->storage.base == par->storage.summaries ? "sift_col scope" : "sift_scope",
+						 par->storage.summaries, par->nworkers))
 		return false;
 	PG_TRY();
 	{
@@ -621,7 +633,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 			sh->nparticipants = np;
 			sift_par_barrier_await(&phase, np, par_barrier_event());
 		}
-		participate(par->heap, par->rel, par->snap, sh, ldr->parts, 0, NULL);
+		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
 		if (sh->mode != MODE_BUILD)
 			sift_par_wait(ldr);
 		collect(arg, ldr, &phase, sh, ldr->parts, np);
@@ -639,7 +651,10 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 static ParShared
 header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 {
-	return (ParShared) {.common = {RelationGetRelid(par->heap), RelationGetRelid(par->rel), cfg->run->concurrent},.mode = mode,.ord = cfg->ord,.excl_leaf = -1};
+	return (ParShared) {
+		.common = {RelationGetRelid(par->heap), RelationGetRelid(par->storage.summaries), cfg->run->concurrent},
+		.base_oid = RelationGetRelid(par->storage.base),.mode = mode,.ord = cfg->ord,.excl_leaf = -1
+	};
 }
 
 static void

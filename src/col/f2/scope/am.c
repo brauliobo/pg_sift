@@ -11,7 +11,7 @@
 
 #include "col/f2/cache.h"
 #include "col/f2/derived/derived.h"
-#include "col/f2/scope/int.h"
+#include "col/f2/scope/build_int.h"
 #include "core/catalog.h"
 #include "core/horizon.h"
 
@@ -247,36 +247,31 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 {
 	const SiftScopeStorage storage = {base->rel, index};
 	const SiftManifestRead parts = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
-	SiftScopeOptions options;
-	SiftDerivedRecord record = {.link = {.src_gen = 1}};
+	const SiftF2ScopeRun run = {.workers = info != NULL ? info->ii_ParallelWorkers : 0,.concurrent = info != NULL && info->ii_Concurrent};
+	SiftF2ScopeCfg cfg;
+	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
+	SiftDerivedRecord record = old != NULL ? *old : (SiftDerivedRecord) {.link = {.src_gen = 1}};
 	Snapshot snap = sift_f2s_fresh_snapshot();
 
-	sift_scope_am_options(index, &options);
-	if (sift_f2s_is_table(base->store))
+	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
+	if (!sift_f2s_buildable(heap, base->rel, base->store, &cfg, &parts, snap))
 	{
-		SiftF2ScopeCfg cfg;
-		SiftF2ScopeParts *p;
-		bool		buildable;
-
-		sift_f2s_cfg_options(base->rel, base->store, 0, &options, &cfg, false);
-		cfg.summary = index->rd_locator;
-		cfg.owner = index;
-		p = sift_f2s_parts_new(base->rel, base->store, heap, &cfg, snap, NULL, sift_f2s_parts_in_manifest(&parts));
-		sift_f2s_parts_of_manifest(p, &parts);
-		buildable = sift_f2s_parts_exact(p) && sift_f2s_cfg_deltas_clear(base->rel, base->store, &cfg, NULL, &parts);
-		if (p->gcx != NULL)
-			MemoryContextDelete(p->gcx);
-		if (!buildable)
-		{
-			UnregisterSnapshot(snap);
-			build->ledger.header.derived_state = SIFT_DERIVED_STALE;
-			return false;
-		}
+		UnregisterSnapshot(snap);
+		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
+		return false;
 	}
-	(void) sift_scope_storage_build(&storage, heap, 0, &options, &parts, NULL, snap, &record.part);
+	if (old == NULL || !sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part))
+	{
+		cfg.run = run.workers > 0 ? &run : NULL;
+		(void) sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
+	}
 	UnregisterSnapshot(snap);
-	record.link.derived_gen = record.part.part_gen;
-	sift_uncommitted_guard_track_part(&build->guard, &record.part, 0);
+	if (record.part.part_gen != record.link.derived_gen)
+	{
+		record.link.derived_gen = record.part.part_gen;
+		sift_uncommitted_guard_track_part(&build->guard, &record.part, 0);
+		sift_f2s_unnamed_named(index);
+	}
 	sift_derived_append(build, &record);
 	CacheInvalidateRelcache(index);
 	return false;
@@ -285,6 +280,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 const SiftDerivedOps sift_scope_derived_ops = {
 	.kind = SIFT_AM_SCOPE,
 	.options = scope_options,
+	.parallel = true,
 	.prepare_build = scope_prepare,
 	.validate_concurrent = scope_validate_concurrent,
 	.covers = scope_covers,

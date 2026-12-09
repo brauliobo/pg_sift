@@ -700,7 +700,7 @@ sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const Sif
 		}
 		sift_spm_free(pm);
 	}
-	(void) sift_f2s_refresh_write(heap, rel, store, &cfg, mr, snap, &old, &diff, &changed, then, &ref);
+	(void) sift_f2s_refresh_write(&(SiftScopeStorage) {rel, rel}, heap, store, &cfg, mr, snap, &old, &diff, &changed, then, &ref, NULL);
 	if (changed.n == 0 && diff.nadded == 0 && diff.nretired == 0)
 		sift_f2_scope_refreshes.prebuilt_flipped++;
 	else

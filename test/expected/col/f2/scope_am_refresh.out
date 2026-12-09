@@ -1,0 +1,13 @@
+\set ECHO none
+t
+serial|t|t|t
+parallel|t|t|t|t|t|t
+flushed|t
+small flush|parts|t|t|t|t
+pair edits|dirty|t|t|t|t|t
+delete overlay|none|t
+compacted|t
+compaction|parts|t|t|t|t
+old snapshot|t|t|t
+new snapshot|t|t
+check|t

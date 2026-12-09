@@ -92,6 +92,8 @@ CREATE INDEX events_org_scope ON events USING sift_scope (member_id, observed_at
 
 The `pairs` option also accepts a second path with `| groups(group_id, org_id) via group_members(group_id, member_id)`. A partial scope can serve queries whose fact conditions imply its predicate. The `base`, `populate`, and `refresh` options control base selection, initial population, and refresh scheduling.
 
+A synchronous build can use parallel maintenance workers when the base has multiple parts and the maintenance memory budget can support them. Refreshes reuse existing rollups and rebuild the scope keys affected by new or replaced parts and pair edits. If the pair journal can no longer describe the changes, maintenance rebuilds the summary.
+
 ## 2. How the Entity-Once Engine Works
 
 Instead of duplicating fact rows `G` times for `G`-way membership, `pg_sift` 6.0 stores every fact row once and maintains an immutable, Copy-on-Write scope summary switched atomically in the manifest (`SEC_SCOPE_*` sections, directory pages of type `SIFT_PT_SCOPEDIR`):

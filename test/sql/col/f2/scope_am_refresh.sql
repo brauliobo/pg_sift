@@ -1,0 +1,109 @@
+\set ECHO none
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test CASCADE;
+CREATE EXTENSION dblink;
+\ir test/common/sql/col/f2/derived.sql
+SET sift.test_limits = 'f2_granule_rows=64';
+
+CREATE TABLE scope_members (member int, grp int, PRIMARY KEY (member, grp));
+INSERT INTO scope_members SELECT i, (i - 1) / 4 + 1 FROM generate_series(1, 800) i;
+
+CREATE TABLE scope_facts (id int, member int, day date, kind int, score int, active bool)
+	WITH (parallel_workers = 2);
+CREATE INDEX scope_base ON scope_facts USING sift_col (id, member, day, kind, score, active)
+	WITH (key_order = 'member, day', preagg = 'off', track_changes = 'ctid');
+SELECT sift._test_f2_split_many('scope_base', 1, NULL, 7, 100) = 7 AS split;
+INSERT INTO scope_facts
+SELECT i, 1 + (i * 37) % 800, date '2025-01-01' + i % 90, i % 3, i % 23, i % 7 <> 0
+FROM generate_series(1, 64000) i; -- A large base makes one dirty part distinguishable from a full scan.
+VACUUM (FREEZE, ANALYZE) scope_facts, scope_members;
+
+SELECT $$SELECT kind, count(*), sum(score), min(score), max(score) FROM scope_facts
+WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1)
+GROUP BY kind$$ AS q,
+$$SELECT id, member, day, kind, score FROM scope_facts
+WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1)
+ORDER BY day DESC, id DESC LIMIT 16$$ AS top_q \gset
+
+SET maintenance_work_mem = '64MB';
+SET temp_file_limit = '32MB';
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+CREATE INDEX scope_serial ON scope_facts USING sift_scope (member, day)
+	WITH (base = 'scope_base', pairs = 'scope_members(member, grp)', dims = 'kind',
+		measures = 'score', ring_cols = 'id, kind, score', topk = '16', refresh = 'manual')
+	WHERE active;
+SELECT row_decodes AS full_decodes FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT 'serial', pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_serial');
+DROP INDEX scope_serial;
+
+SET max_parallel_maintenance_workers = 2;
+SET sift.test_par_workers = 0;
+CREATE INDEX scope_parallel ON scope_facts USING sift_scope (member, day)
+	WITH (base = 'scope_base', pairs = 'scope_members(member, grp)', dims = 'kind',
+		measures = 'score', ring_cols = 'id, kind, score', topk = '16', refresh = 'manual')
+	WHERE active;
+SELECT 'parallel', current_setting('sift.test_par_workers')::int > 0,
+	pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel'),
+	merge_peak_bytes BETWEEN 1 AND 64 * 1024 * 1024,
+	NOT EXISTS (SELECT FROM pg_ls_tmpdir())
+FROM sift._test_f2_scope_build_stats(false);
+
+INSERT INTO scope_facts VALUES (64001, 1, date '2025-01-12', 1, 99, true);
+SELECT 'flushed', bool_or(sift._test_f2_slab_flush('scope_base', part_id, key_lo))
+FROM sift._test_f2_partitions('scope_base') WHERE has_slab;
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT 'small flush', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
+	pg_temp.derived_same(:'q'), pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel')
+FROM sift._test_f2_scope_build_stats(false) s;
+
+UPDATE scope_members SET grp = 1 WHERE member = 6;
+DELETE FROM scope_members WHERE member = 2 AND grp = 1;
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT 'pair edits', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
+	pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel')
+FROM sift._test_f2_scope_build_stats(false) s;
+
+DELETE FROM scope_facts WHERE member = 1 AND id < 2000;
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT 'delete overlay', last_mode, pg_temp.derived_same(:'q')
+FROM sift._test_f2_scope_build_stats(false);
+
+WITH gens AS (
+	SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('scope_base', 1, NULL)
+	WHERE key_lo <= 1 AND level > 0
+)
+SELECT 'compacted', done FROM gens, sift._test_f2_compact('scope_base', 1, NULL, gens.ids);
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT 'compaction', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
+	pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true)
+FROM sift._test_f2_scope_build_stats(false) s;
+
+SELECT dblink_connect('scope_writer', format('host=%s port=%s dbname=%s user=%s',
+	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) AS old_group_rows FROM scope_facts
+WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1) \gset
+SELECT dblink_exec('scope_writer', 'UPDATE scope_members SET grp = 1 WHERE member = 7') AS written \gset
+SELECT busy FROM dblink('scope_writer', $$SELECT busy FROM sift.maintain('scope_parallel')$$) AS r(busy bool) \gset
+SELECT 'old snapshot', NOT :'busy'::bool, pg_temp.derived_same(:'q'),
+	count(*) = :old_group_rows FROM scope_facts
+WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1);
+COMMIT;
+SELECT 'new snapshot', pg_temp.derived_same(:'q'),
+	count(*) > :old_group_rows FROM scope_facts
+WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1);
+SELECT dblink_disconnect('scope_writer') AS disconnected \gset
+
+SELECT 'check', NOT EXISTS (SELECT FROM sift.check('scope_parallel', true));
+DROP TABLE scope_facts, scope_members;
+DROP EXTENSION dblink, pg_sift_test, pg_sift;

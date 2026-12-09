@@ -1114,6 +1114,7 @@ col/f2/reloptions_deprecated	0.30
 col/f2/rowbuf_flush_cap	1.00
 col/f2/rowcmp_cross_type	0.30
 col/f2/scan_rescan_mem_leak	1.00
+col/f2/scope_am_refresh	1.00
 col/f2/scope_anykey	2.76
 col/f2/scope_assemble_stream	1.00
 col/f2/scope_bloat_bounds	0.60

@@ -11,6 +11,9 @@ typedef struct SiftScopeStorage
 	uint64		summary_gen;
 } SiftScopeStorage;
 
+struct SiftF2ScopeCfg;
+struct SiftF2Store;
+
 typedef struct SiftScopeOptions
 {
 	AttrNumber	member;
@@ -26,8 +29,11 @@ typedef struct SiftScopeOptions
 extern const SiftManifestScopeRef *sift_scope_storage_ref(const SiftScopeStorage *storage, const SiftPlanSnapshot *base, int ord);
 extern bool sift_scope_storage_open(const SiftScopeStorage *storage, int ord, SiftScopeMeta *meta, uint32 flags);
 /* The caller pins the source parts and the scope directory for the duration of its reads. */
-extern SiftManifestScopeRef sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord, const SiftScopeOptions *options,
+extern SiftManifestScopeRef sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, struct SiftF2Store *store, const struct SiftF2ScopeCfg *cfg,
 									 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap, SiftPartDesc *summary);
+
+extern bool sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, struct SiftF2Store *store, const struct SiftF2ScopeCfg *cfg,
+									   const SiftManifestRead *parts, Snapshot snap, SiftPartDesc *summary);
 
 extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
 extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);
