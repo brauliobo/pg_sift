@@ -152,6 +152,50 @@ SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
 SELECT 'map rollup', :'map_same'::bool, pg_stat_get_numscans('telemetry_map'::regclass) > 0;
 SELECT 'mapped array rollup', :'items_same'::bool, pg_stat_get_numscans('telemetry_items'::regclass) > 0;
 SELECT 'storage integrity', pg_temp.derived_clean('telemetry_col', 'telemetry_map', 'telemetry_items');
+CREATE TABLE ratings_map (vendor_id int, raw_key text, category text, subrating text,
+	PRIMARY KEY (vendor_id, raw_key));
+INSERT INTO ratings_map VALUES (1, 'a', 'quality', 'room'), (1, 'b', 'quality', 'room'),
+	(2, 'a', 'quality', 'room'), (2, 'b', 'quality', 'room');
+CREATE TABLE reviews (id bigint PRIMARY KEY, property_id int, vendor_id int, reviewed date,
+	deleted_at timestamp, ratings jsonb);
+INSERT INTO reviews
+SELECT i, 1 + i % 4, 1 + i % 2, CASE WHEN i <= 1024 THEN DATE '1999-02-01' ELSE DATE '2000-02-29' END,
+	CASE WHEN i % 31 = 0 THEN now() END,
+	jsonb_build_object('a', CASE i % 4 WHEN 0 THEN 5 WHEN 1 THEN 6 ELSE 8 END, 'b', 8)
+FROM generate_series(1, 2048) i;
+VACUUM (FREEZE, ANALYZE) ratings_map, reviews;
+CREATE INDEX reviews_col ON reviews USING sift_col (id, property_id, vendor_id, reviewed, deleted_at, ratings)
+WITH (key_order = 'id', preagg = 'off', paths = 'ratings.* float8');
+CREATE INDEX ratings_cube ON reviews USING sift_preagg (property_id, vendor_id, date_trunc('month', reviewed::timestamp))
+WITH (unnest = 'ratings.*', measures = 'avg(value), count(distinct id), count(distinct fact.property_id), buckets(value, 6, 8)', granularity = 'granule')
+WHERE deleted_at IS NULL;
+SELECT $$SELECT rm.category, rm.subrating, count(DISTINCT r.id), count(DISTINCT r.property_id),
+	count(DISTINCT r.id) FILTER (WHERE m.value::float8 < 6),
+	count(DISTINCT r.id) FILTER (WHERE m.value::float8 >= 6 AND m.value::float8 < 8),
+	count(DISTINCT r.id) FILTER (WHERE m.value::float8 >= 8),
+	round(avg(m.value::float8)::numeric, 8)
+FROM reviews r CROSS JOIN LATERAL jsonb_each_text(r.ratings) m
+LEFT JOIN ratings_map rm ON rm.vendor_id = r.vendor_id AND rm.raw_key = m.key
+WHERE r.deleted_at IS NULL GROUP BY 1, 2$$ AS ratings_q \gset
+SELECT pg_stat_get_numscans('ratings_cube'::regclass) AS scan_start \gset
+SELECT 'mapped fact distincts', pg_temp.derived_same(:'ratings_q'),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'ratings_q'), 'ratings_cube');
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT 'partial index used', pg_stat_get_numscans('ratings_cube'::regclass) > :'scan_start'::bigint;
+SELECT pg_stat_get_numscans('ratings_cube'::regclass) AS scan_start \gset
+SELECT 'predicate required', pg_temp.derived_same(replace(:'ratings_q', 'WHERE r.deleted_at IS NULL', ''));
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT 'partial index refused', pg_stat_get_numscans('ratings_cube'::regclass) = :'scan_start'::bigint;
+SET timezone = 'America/New_York';
+SELECT 'mapped calendar', unit, pg_temp.derived_same(q),
+	pg_temp.derived_uses(pg_temp.derived_plan(q), 'ratings_cube')
+FROM unnest(ARRAY['month', 'quarter', 'year']) WITH ORDINALITY AS units(unit, ord)
+CROSS JOIN LATERAL (SELECT replace(replace(:'ratings_q', 'rm.category, rm.subrating, count',
+	format('rm.category, rm.subrating, date_trunc(%L, r.reviewed::timestamp)::date, count', unit)),
+	'GROUP BY 1, 2', 'GROUP BY 1, 2, 3') AS q) AS calendar ORDER BY ord;
+SET timezone = 'UTC';
+SELECT 'packed set integrity', pg_temp.derived_clean('ratings_cube');
+DROP TABLE reviews, ratings_map;
 DROP TABLE telemetry, category_map, vendors;
 DROP SCHEMA derived_preagg_unnest;
 DROP EXTENSION pg_sift;

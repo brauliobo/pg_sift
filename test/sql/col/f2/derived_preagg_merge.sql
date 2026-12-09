@@ -5,6 +5,7 @@ SET sift.async_maintenance = off;
 SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
 SET max_parallel_workers_per_gather = 0;
+\ir test/common/sql/col/f2/derived_preagg_wal.sql
 
 CREATE TABLE telemetry (id bigint, sensor int, label text COLLATE "C", reading int);
 CREATE INDEX telemetry_base ON telemetry USING sift_col (id, sensor, label, reading) WITH (key_order = 'id', preagg = 'off');
@@ -46,6 +47,34 @@ BEGIN
 END $$;
 SELECT * FROM pg_temp.text_rollup();
 SELECT count(*) AS problems FROM sift.check('telemetry_text_summary');
+SET sift.test_limits = 'f2_granule_rows=128';
+CREATE TABLE granules (id int PRIMARY KEY, region int, reading int) USING sift_table;
+INSERT INTO granules SELECT i, i % 3, i FROM generate_series(1, 8192) i;
+VACUUM (FREEZE, ANALYZE) granules;
+CREATE INDEX granule_summary ON granules USING sift_preagg (region) INCLUDE (reading) WITH (granularity = 'granule');
+CREATE TEMP TABLE old_payloads AS SELECT part_gen FROM sift.parts('granule_summary');
+CREATE TEMP TABLE old_blocks AS SELECT * FROM pg_temp.preagg_payload_blocks('granule_summary') AS payload(blk);
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
+SELECT busy FROM sift.maintain('granule_summary');
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT * FROM pg_temp.preagg_wal_stats('granule_summary', :'refresh_lsn');
+DELETE FROM granules WHERE id = 10;
+VACUUM (FREEZE) granules;
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
+SELECT busy FROM sift.maintain('granule_summary');
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT NOT EXISTS (SELECT FROM pg_temp.preagg_wal_blocks('granule_summary', :'refresh_lsn') AS written(blk)
+                    JOIN old_blocks USING (blk)) AS no_previous_payload_writes,
+       (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('granule_summary') EXCEPT TABLE old_payloads) new_payloads)
+          AS one_delete_payload;
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
+SELECT busy FROM sift.maintain('granule_summary');
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT * FROM pg_temp.preagg_wal_stats('granule_summary', :'refresh_lsn');
+SELECT count(*) = 0 AS granule_directory_valid FROM sift.check('granule_summary');
+DROP TABLE granules, old_payloads, old_blocks;
+DROP TABLE preagg_wal_mark;
+DROP EXTENSION pageinspect, pg_walinspect;
 DROP TABLE telemetry, expected;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

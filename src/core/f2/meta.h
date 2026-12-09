@@ -52,7 +52,8 @@ typedef enum SiftDerivedState
 typedef enum SiftDerivedLinkMode
 {
 	SIFT_DERIVED_PART_1TO1 = 1,
-	SIFT_DERIVED_MULTI_GEN
+	SIFT_DERIVED_MULTI_GEN,
+	SIFT_DERIVED_GRANULE_LINKS
 } SiftDerivedLinkMode;
 
 typedef struct SiftDerivedLinkHeader
@@ -73,6 +74,7 @@ typedef struct SiftDerivedLinkHeader
 #define SIFT_DERIVED_HAS_WHERE_EXC (UINT32_C(1) << 1)
 #define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
 #define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
+#define SIFT_DERIVED_GRANULE_PAYLOAD (UINT32_C(1) << 4)
 
 typedef struct SiftDerivedLinkEntry
 {
@@ -103,7 +105,8 @@ StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 b
 #define SIFT_F21_COPART_HYBRID		(UINT64CONST(1) << 12)	/* co-partitioned BM25 + f2 columnar parts sharing local uint32 rowids */
 #define SIFT_F21_L1_MEAS_ONLY		(UINT64CONST(1) << 13)	/* scope summaries keep L1 node cubes measure-only (dims/rollups/dsets on L2/L0) */
 #define SIFT_F21_DERIVED_INDEX		(UINT64CONST(1) << 16)
-#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX)
+#define SIFT_F21_PREAGG_GRANULE_DIR	(UINT64CONST(1) << 17)
+#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX | SIFT_F21_PREAGG_GRANULE_DIR)
 #define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK)
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */

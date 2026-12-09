@@ -33,6 +33,10 @@ extern void sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftC
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 
+extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLookupSource *source);
+extern SiftDerivedListBuild *sift_derived_list_begin_granule(const SiftListLookupSource *source, const SiftPreaggPlan *plan,
+															uint64 cap, SiftDerivedListBuildView *view);
+
 #ifdef SIFT_TESTING
 extern int sift_test_derived_entity_batches;
 #endif

@@ -134,7 +134,7 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 		memcpy(VARDATA(map), s->part_attno, attno_bytes);
 	}
 	l = lappend(l, map != NULL ? makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false) : NULL);
-	return lappend(l, s->exact_numeric_paths);
+	return lappend(lappend(l, s->exact_numeric_paths), s->fact_quals);
 }
 
 static SiftAggExt *sift_agg_ext_unpack(const List *l);
@@ -252,6 +252,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 	s->ord_expr = list_nth(l, 17);
 	s->route = sift_agg_scope_route_unpack(list_nth(l, 19));
 	s->exact_numeric_paths = list_nth(l, 21);
+	s->fact_quals = list_nth(l, 22);
 	s->ext = sift_agg_ext_unpack(list_nth(l, 4));
 	sift_agg_bind_params(s, params);
 	return s;
@@ -439,11 +440,12 @@ sift_agg_spec_of_source(const SiftAggSpec *spec, int source)
 	SourceVars	sv = {spec, source, spec->nparts > 0 && spec->part_is_table[source]};
 	SiftAggSpec *own;
 
-	if (spec->nparts == 0 || (spec->vqual == NIL && !sv.table))
+	if (spec->nparts == 0 || (spec->vqual == NIL && spec->fact_quals == NIL && !sv.table))
 		return spec;
 	own = palloc(sizeof(SiftAggSpec));
 	*own = *spec;
 	own->vqual = (List *) source_vars((Node *) spec->vqual, &sv);
+	own->fact_quals = (List *) source_vars((Node *) spec->fact_quals, &sv);
 	if (sv.table)
 		table_columns(own, &sv);
 	return own;

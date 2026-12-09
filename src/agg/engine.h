@@ -331,6 +331,7 @@ typedef struct SiftAggSpec
 	uint32	   *set_mask;
 	int			nfuncs;
 	SiftAggFunc *func;
+	List	   *fact_quals;
 	List	   *indexqual;		/* the quals of the scan as an index scan has them: clauses on INDEX_VAR attributes */
 	int			nfilters;
 	List	   *filter;			/* of each distinct FILTER clause, the list of its quals in the form of indexqual */
@@ -774,6 +775,7 @@ typedef struct SiftAggScanStats
 	uint64		heap_rows_dead;
 	uint64		dirty_rows;
 	bool		derived_preagg_used;
+	Oid			derived_preagg_oid;
 	uint64		global_rollups_used;
 	uint64		unmerged_delta_parts;
 	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/preagg.h) */

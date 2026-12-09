@@ -69,18 +69,18 @@ preagg_parallel(const void *opaque)
 {
 	const SiftPreaggIndexSpec *spec = opaque;
 
-	return spec->lookup.decl == NULL;
+	return spec->lookup.decl == NULL && spec->granularity != SIFT_PREAGG_GRANULE;
 }
 
 static bool
 preagg_reuse(const SiftPartDesc *part, const SiftDerivedRecord *old)
 {
 	return old != NULL && old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
-		old->link.src_ndead == part->ndead;
+		((old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) || old->link.src_ndead == part->ndead);
 }
 
-static bool
-preagg_source_current(Relation index, const SiftDerivedRecord *old)
+bool
+sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 {
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
 	SiftDerivedListPart lookup;
@@ -89,8 +89,10 @@ preagg_source_current(Relation index, const SiftDerivedRecord *old)
 	const SiftSecDirEntry *sec;
 	bool current;
 
-	if (opt == NULL || opt->list_lookup == 0 || old->link.derived_gen == 0)
+	if (opt == NULL || opt->list_lookup == 0)
 		return true;
+	if (old->link.derived_gen == 0)
+		return !(old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
@@ -98,6 +100,11 @@ preagg_source_current(Relation index, const SiftDerivedRecord *old)
 	if (sec == NULL || sec->len < sizeof(lookup.hdr))
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
 	sift_part_read_section_bytes(index, part, sec, 0, sizeof(lookup.hdr), &lookup.hdr);
+	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
+	{
+		lookup.hdr.entity_stamp = old->lookup_stamp[0];
+		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
+	}
 	sift_f2_journal_flush();
 	current = sift_derived_list_mvcc_ok(&lookup, ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot());
 	if (current)
@@ -114,7 +121,7 @@ preagg_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 
 	if (opt != NULL && opt->list_lookup != 0)
 		for (int i = 0; i < previous->n; i++)
-			if (!preagg_source_current(index, &previous->records[i]))
+			if (!sift_preagg_index_source_current(index, &previous->records[i]))
 				return true;
 	return false;
 }
@@ -146,7 +153,7 @@ const SiftDerivedOps sift_preagg_derived_ops = {
 	.prepare = sift_preagg_index_prepare,
 	.build_part = sift_preagg_index_part,
 	.reuse_part = preagg_reuse,
-	.check_source = preagg_source_current,
+	.check_source = sift_preagg_index_source_current,
 	.refresh_needed = preagg_refresh_needed,
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,

@@ -6,6 +6,11 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "port/pg_bitutils.h"
+#include "utils/memutils.h"
+#include "agg/datum.h"
+#include "col/f2/agg/map_preagg.h"
+#include "col/f2/agg/unnest/int.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 
@@ -226,24 +231,35 @@ quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
 	return true;
 }
 
-static SiftDerivedListPart *
-bind_list(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source, const SiftPart *part)
+SiftDerivedListPart *
+two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
+							const SiftPart *part, const SiftDerivedRecord *record)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
-	const int bypass = ext->mapped_raw_leaf < 0 ? -1 : sift_f2_offer_leaf(o, ext->mapped_raw_leaf);
-	SiftDerivedListPart *dlp = sift_derived_list_open(source, part);
+	SiftDerivedListPart *dlp;
 	const SiftDerivedListHdr *h;
+	int bypass;
 
+	const bool mapped = ext != NULL && ext->dead_left_dim >= 0 && OidIsValid(ext->dead_lookup.plan.lookup_relid);
+
+	if ((!mapped && record == NULL) || ctx->u->x->elem.group_leaf < 0)
+		return NULL;
+	dlp = sift_derived_list_open(source, part);
 	if (dlp == NULL)
 		return NULL;
+	if (record != NULL && (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+	{
+		dlp->hdr.entity_stamp = record->lookup_stamp[0];
+		dlp->hdr.lookup_stamp = record->lookup_stamp[1];
+	}
+	bypass = !mapped || ext->mapped_raw_leaf < 0 ? -1 : sift_f2_offer_leaf(o, ext->mapped_raw_leaf);
 	h = &dlp->hdr;
 	/* The builder omits the section if any probed key has more than one match. */
-	if (h->lookup_relid == ext->dead_lookup.plan.lookup_relid &&
-		h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
-		h->bypass_leaf == bypass &&
-		keys_match(ctx, o, h) && outputs_match(ctx, o, h) && sift_derived_list_mvcc_ok(dlp, o->snap))
+	if (h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
+		(!mapped || (h->lookup_relid == ext->dead_lookup.plan.lookup_relid && h->bypass_leaf == bypass &&
+					 keys_match(ctx, o, h) && outputs_match(ctx, o, h))) && sift_derived_list_mvcc_ok(dlp, o->snap))
 	{
-		if (quals_match(source, dlp, ext->dead_lookup.plan.static_quals))
+		if (!mapped || quals_match(source, dlp, ext->dead_lookup.plan.static_quals))
 			return dlp;
 		sift_derived_list_unlock(dlp);
 	}
@@ -257,17 +273,27 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 	Relation heap = ctx->u->vet.heap;
 	const Oid am = sift_catalog()->preagg_am;
 
-	if (ctx->ext == NULL || ctx->ext->dead_left_dim < 0 || ctx->u->x->elem.group_leaf < 0)
+	if (ctx->u->x->elem.group_leaf < 0)
 		return;
 	foreach_oid(oid, RelationGetIndexList(heap))
 		if (sift_relid_relam(oid) == am)
 		{
 			SiftPreaggStored *stored = palloc0(sizeof(*stored));
 
-			if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, false))
-				ctx->stored = lappend(ctx->stored, stored);
-			else
-				pfree(stored);
+			if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, ctx->inner_spec->fact_quals))
+			{
+				const SiftDerivedBase binding = sift_derived_bound(heap, stored->index, ctx->u->host);
+				const SiftPreaggIndexSpec *spec = sift_preagg_index_prepare(heap, stored->index, &binding, false);
+
+				if (spec != NULL && spec->group_leaf == ctx->u->x->elem.group_leaf)
+				{
+					ctx->stored = lappend(ctx->stored, stored);
+					ctx->stored_granules |= stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+					continue;
+				}
+				sift_preagg_stored_close(stored);
+			}
+			pfree(stored);
 		}
 }
 
@@ -278,37 +304,13 @@ two_preagg_close_stored(TwoPreaggCtx *ctx)
 		sift_preagg_stored_close(stored);
 }
 
-SiftDerivedListPart *
-two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
-{
-	const SiftTwoExtPlan *ext = ctx->ext;
-
-	if (ext == NULL || ext->dead_left_dim < 0 || !OidIsValid(ext->dead_lookup.plan.lookup_relid) ||
-		ctx->u->x->elem.group_leaf < 0)
-		return NULL;
-	if (o->phys == NULL)
-		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
-		{
-			const SiftDerivedRecord *r = sift_preagg_stored_part(stored, o->desc);
-			SiftDerivedListPart *dlp;
-
-			if (r == NULL)
-				continue;
-			dlp = bind_list(ctx, o, stored->index, sift_part_open_desc(stored->index, &r->part, SIFT_DERIVED_PART_ID));
-			if (dlp != NULL)
-			{
-				sift_preagg_stored_scan(stored);
-				return dlp;
-			}
-		}
-	return bind_list(ctx, o, o->rel, o->part);
-}
 
 int
 two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col)
 {
 	const int raw = ctx->u->x->elem.col_leaf[col];
-	const int out = pb->derived ? output_for_col(ctx->ext, &pb->derived->hdr, col) : -1;
+	const int out = pb->derived != NULL && ctx->ext != NULL && ctx->ext->dead_left_dim >= 0 &&
+		OidIsValid(ctx->ext->dead_lookup.plan.lookup_relid) ? output_for_col(ctx->ext, &pb->derived->hdr, col) : -1;
 
 	return out >= 0 ? SIFT_DERIVED_LEAF(out) : raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;
 }
@@ -337,4 +339,280 @@ two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cube)
 	*bind = *cube;
 	bind->next = *at;
 	*at = bind;
+}
+static int
+col_dim(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, int col)
+{
+	return sift_agg_preagg_find_dim(cd, two_preagg_elem_leaf(ctx, o, pb, col));
+}
+
+static bool
+bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *nf_covered)
+{
+	const bool	is_map = sift_agg_preagg_fn_map(ctx->inner_spec->ext->elem.fn);
+	const uint8 want_kind = is_map ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
+	const uint64 req_dims = ctx->plan->inner_elem_dims |
+		(ctx->ext != NULL ? (ctx->ext->elem_where_cols | ctx->ext->mapped_elem_where_cols | ctx->ext->mapped_notnull_elem_mask) : 0);
+	const int	nreq = pg_popcount64(req_dims);
+	uint32		bound_mask = 0;
+	int			nf_dim = -1;
+
+	*nf_covered = 0;
+	pb->key_dim = -1;
+	if ((cd->flags & SIFT_PCUBE_KIND) != want_kind || cd->ndims < nreq)
+		return false;
+	if (!is_map && !(cd->flags & SIFT_PCUBE_PER_FACT))
+		return false;
+	if ((ctx->eev_cols & ~req_dims) != 0)
+		return false;
+	for (int c = 0; c < ctx->u->nel; c++)
+	{
+		pb->cdim[c] = -1;
+		if (!((req_dims >> c) & 1))
+			continue;
+		{
+			const SiftVecType vt = ctx->ev[c].type;
+			const SiftPreaggDimKind want = vt == SVEC_STRVIEW ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+			const int	d = col_dim(ctx, o, cd, pb, c);
+
+			if (d < 0 || cd->dim_kind[d] != want || (vt != SVEC_STRVIEW && vt != SVEC_I64))
+				return false;
+			pb->cdim[c] = d;
+			bound_mask |= UINT32_C(1) << d;
+		}
+	}
+	if (is_map)
+		pb->key_dim = col_dim(ctx, o, cd, pb, 0);
+	for (int d = 0; d < cd->ndims; d++)
+		if (!((bound_mask >> d) & 1))
+		{
+			if (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && nf_dim < 0)
+				nf_dim = d;
+			else if ((cd->dim_kind[d] == SIFT_PDIM_INT64 || sift_agg_preagg_month_dim(cd->dim_kind[d]) ||
+					  cd->dim_kind[d] == SIFT_PDIM_DICT32) &&
+					 (is_map || (cd->flags & SIFT_PCUBE_PER_FACT)) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))
+				continue;
+			else
+				return false;
+		}
+	sift_agg_preagg_bind_nullflag_preds(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, nf_dim, &pb->pbind, nf_covered);
+	pb->is_list = !is_map;
+	return pb->pbind.nf_dim < 0 || pb->pbind.nf_want != 2;
+}
+
+static bool
+bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *dict,
+		  const SiftPreaggCubeDesc *cd, TwoPartBind *pb)
+{
+	const SiftAggXElem *e = &ctx->inner_spec->ext->elem;
+
+	pb->has_dist = false;
+	for (int j = 0; j < ctx->plan->naggs; j++)
+	{
+		const SiftTwoAggMap *am = &ctx->plan->agg[j];
+		const SiftAggCall *oa = &ctx->outer_spec->agg[j];
+
+		pb->meas[j] = -1;
+		pb->dist_mode[j] = DIST_SRC_NONE;
+		pb->dist[j] = -1;
+		pb->dist_str[j] = false;
+		pb->bin_mask[j] = 63;
+		switch (am->src)
+		{
+			case STWO_AGG_FACT_COUNT:
+			case STWO_AGG_GROUPING:
+				break;
+			case STWO_AGG_ELEM_CNT_STAR:
+				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0 && !pb->enum_used)
+					return false;
+				break;
+			case STWO_AGG_DIM_COUNT:
+				if (pb->cdim[am->ecol] < 0)
+					return false;
+				break;
+			case STWO_AGG_FACT_NONNULL:
+			case STWO_AGG_ELEM_CNT_COL:
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+					return false;
+				break;
+			case STWO_AGG_FACT_AVG:
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+					return false;
+				if (!pb->is_list && cd->meas_kind[pb->meas[j]] < SIFT_PMEAS_F4)
+					return false;
+				break;
+			case STWO_AGG_ELEM_SUM:
+			case STWO_AGG_ELEM_SUM_AVG:
+			case STWO_AGG_ELEM_MINMAX:
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+					return false;
+				if ((cd->meas_kind[pb->meas[j]] >= SIFT_PMEAS_F4) != (sift_agg_class(oa->arg.typid) == SAGG_C_F64))
+					return false;
+				break;
+			case STWO_AGG_BIN_COUNT:
+				if ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
+					cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
+					!two_preagg_compile_bin_mask(cd, &am->bin, &pb->bin_mask[j]))
+					return false;
+				if (pb->nn_meas >= 0)
+					pb->bin_mask[j] &= 31;
+				break;
+			case STWO_AGG_DIST_ATTR:
+				{
+					const int	slot = ctx->u->pipe->key_slot[am->inner_key];
+					const bool	is_str = sift_agg_class(oa->arg.typid) == SAGG_C_TEXT;
+					const UnCol *uc;
+					int			leaf;
+					bool		col_zone_ok;
+
+					if (slot < 0 || slot >= ctx->u->ncols)
+						return false;
+					if (am->has_bin && ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
+										cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
+										!two_preagg_compile_bin_mask(cd, &am->bin, &pb->bin_mask[j])))
+						return false;
+					if (pb->nn_meas >= 0)
+						pb->bin_mask[j] &= 31;
+					uc = &ctx->u->cols[slot];
+					leaf = sift_f2_offer_leaf(o, uc->leaf);
+					col_zone_ok = !uc->month && !uc->json && !uc->member && uc->mask == 0 && !uc->jtype;
+					if (!sift_agg_preagg_bind_dist_attr(dict, cd, uc->leaf, leaf, is_str, col_zone_ok,
+														!(am->has_bin && pb->is_list), pb->ddict,
+														&pb->dist_mode[j], &pb->dist[j]))
+						return false;
+					pb->dist_str[j] = is_str;
+					pb->has_dist = true;
+				}
+				break;
+			default:
+				return false;
+		}
+	}
+	return true;
+}
+
+static void
+bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *dict,
+		   const SiftPreaggPart *pp, SiftDerivedListPart *derived, SiftPreaggStored *stored, const SiftDerivedRecord *record)
+{
+	TwoPartBind *pb = &ctx->pb;
+	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
+	const SiftAggSpec *spec = stored != NULL ? sift_preagg_stored_residual(stored, ctx->inner_spec) : ctx->inner_spec;
+	const Bitmapset *implied = stored != NULL ?
+		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, ctx->u->ps.pred, ctx->u->ps.npred) : NULL;
+	SiftPreaggElemBind eb;
+	int			n_nf_preds = 0;
+
+	if (pp == NULL || !sift_agg_preagg_elem_bind_init(&eb, spec, o, rdim, ctx->range_leaf, ctx->u->ps.npred))
+		return;
+
+	for (int k = 0; k < ctx->u->ps.npred; k++)
+		if (ctx->u->ps.pred[k].op == SIFT_COLOP_ISNULL || ctx->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
+			n_nf_preds++;
+	for (int k = 0; pp != NULL && k < pp->hdr.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &pp->cube[k];
+		TwoPartBind cand = {.pp = pp,.derived = derived,.stored = stored,.record = record,.eb = eb,.pbind = {.implied = implied}};
+		int			nf_covered = 0;
+
+		sift_agg_preagg_pred_bind_alloc(&cand.pbind, ctx->u->ps.npred, false);
+		cand.pbind.exc = pb->pbind.exc;
+		cand.pbind.nexc = pb->pbind.nexc;
+		cand.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
+		if (!bind_dims(ctx, o, cd, &cand, &nf_covered))
+			continue;
+		cand.score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
+		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind,
+									   ctx->range_leaf, ctx->month_leaf, &cand.eb, &cand.score);
+		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &cand.score) ||
+			!two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &cand.score))
+			continue;
+		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
+			continue;
+		cand.score += sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs);
+		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
+			continue;
+		cand.gen = pb->gen;
+		cand.bound = true;
+		cand.usable = true;
+		cand.cube = k;
+		cand.pbind.pred_zones = pb->pbind.pred_zones;
+		cand.pbind.pred_zones_done = pb->pbind.pred_zones_done;
+		if (derived)
+			two_preagg_add_derived_cube(ctx, &cand);
+		else
+			*pb = cand;
+	}
+}
+
+void
+two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	TwoPartBind *pb = &ctx->pb;
+	SiftDerivedListPart *derived;
+	uint64 len;
+	MemoryContext old;
+
+	if (ctx->derived_cubes != NULL)
+	{
+		sift_derived_list_unlock(ctx->derived_cubes->derived);
+		sift_derived_list_close(ctx->derived_cubes->derived);
+	}
+	MemoryContextReset(ctx->pcx);
+	ctx->derived_cubes = NULL;
+	ctx->match_rows = NULL;
+	ctx->match_cap = 0;
+	old = MemoryContextSwitchTo(ctx->pcx);
+	*pb = (TwoPartBind) {.gen = o->desc->part_gen,.bound = true,.score = INT_MAX,.key_dim = -1};
+	sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
+	pb->pbind.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+	pb->pbind.nexc = pb->pbind.exc != NULL ? (int) (len / sizeof(*pb->pbind.exc)) : 0;
+	if (o->phys == NULL)
+		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+		{
+			const SiftDerivedRecord *r = sift_preagg_stored_granule(stored, o);
+			const SiftPart *part;
+			SiftF2GranOffer dict = *o;
+
+			if (r == NULL)
+				continue;
+			part = sift_part_open_desc(stored->index, &r->part, SIFT_DERIVED_PART_ID);
+			if (!(r->link.flags & SIFT_DERIVED_BASE_DICT_REF))
+			{
+				dict.rel = stored->index;
+				dict.part = part;
+				dict.desc = &r->part;
+			}
+			derived = two_preagg_derived_bind_part(ctx, o, stored->index, part, r);
+			if (derived != NULL)
+			{
+				bind_cubes(ctx, o, &dict, derived->preagg, derived, stored, r);
+				if (ctx->derived_cubes != NULL)
+					break;
+				sift_derived_list_unlock(derived);
+				sift_derived_list_close(derived);
+			}
+			else if (r->part.ngranules == o->part->hdr.ngranules || (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+				bind_cubes(ctx, o, &dict, sift_preagg_part_open(stored->index, part), NULL, stored, r);
+			if (pb->usable)
+				break;
+		}
+	if (ctx->derived_cubes == NULL && !pb->usable)
+	{
+		derived = two_preagg_derived_bind_part(ctx, o, o->rel, o->part, NULL);
+		if (derived != NULL)
+		{
+			bind_cubes(ctx, o, o, derived->preagg, derived, NULL, NULL);
+			if (ctx->derived_cubes == NULL)
+			{
+				sift_derived_list_unlock(derived);
+				sift_derived_list_close(derived);
+			}
+		}
+		if (ctx->derived_cubes == NULL)
+			bind_cubes(ctx, o, o, sift_preagg_part_open(o->rel, o->part), NULL, NULL, NULL);
+	}
+	if (ctx->derived_cubes != NULL)
+		*pb = *ctx->derived_cubes;
+	MemoryContextSwitchTo(old);
 }

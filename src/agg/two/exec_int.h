@@ -41,6 +41,7 @@ typedef struct TwoState
 	List	   *arm_id_attnos;
 	uint64		cells;
 	uint64		preagg_grans;
+	int			stored_preagg_arms;
 	int			streamed;
 	uint64		stream_parallel_batches;
 	bool		scope_served;

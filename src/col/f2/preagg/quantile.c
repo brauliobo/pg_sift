@@ -87,19 +87,31 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 		return false;
 	for (int i = 0; i < visible.nclean; i++)
 	{
-		const SiftDerivedRecord *record = sift_derived_record(&ledger, visible.clean[i]->part_gen);
+		const SiftPartDesc *part = visible.clean[i];
+		const uint32 ng = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? part->ngranules : 1;
 
-		if (record == NULL || record->link.derived_gen == 0 || record->link.src_dv_gen != 0 ||
-			record->link.src_ndead != 0 || (record->link.flags & SIFT_DERIVED_HAS_WHERE_EXC))
-			return false;
-		members += (record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+		for (uint32 g = 0; g < ng; g++)
+		{
+			const SiftDerivedRecord *record = sift_derived_granule_record(&ledger, part->part_gen, g);
+
+			if (record == NULL || record->link.derived_gen == 0 || record->link.src_dv_gen != 0 ||
+				record->link.src_ndead != 0 || (record->link.flags & SIFT_DERIVED_HAS_WHERE_EXC))
+				return false;
+			members += (record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+		}
 	}
 	global = sift_derived_record(&ledger, SIFT_DERIVED_GLOBAL_GEN);
 	if (global != NULL && members == visible.nclean && global->part.nrows == ledger.header.total_linked_rows)
 		return fold_part(index, global, leaf, sketch);
 	for (int i = 0; i < visible.nclean; i++)
-		if (!fold_part(index, sift_derived_record(&ledger, visible.clean[i]->part_gen), leaf, sketch))
-			return false;
+	{
+		const SiftPartDesc *part = visible.clean[i];
+		const uint32 ng = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? part->ngranules : 1;
+
+		for (uint32 g = 0; g < ng; g++)
+			if (!fold_part(index, sift_derived_granule_record(&ledger, part->part_gen, g), leaf, sketch))
+				return false;
+	}
 	return true;
 }
 

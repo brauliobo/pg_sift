@@ -629,14 +629,14 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "col_delta_patch", false);
 		return false;
 	}
-	if (!pb->bound || pb->gen != o->desc->part_gen)
+	if (!pb->bound || pb->gen != o->desc->part_gen || m->stored_granules)
 		sift_agg_map_bind_part(m, o);
 	if (!pb->usable)
 	{
 		note_miss(m, o->rel, "no_matching_cube", true);
 		return false;
 	}
-	if (pb->stored != NULL && (o->pend_hit || o->dead != NULL || o->vis == SIFT_GVIS_PER_ROW))
+	if (pb->stored != NULL && o->vis == SIFT_GVIS_PER_ROW)
 		return false;
 	cd = &pb->pp->cube[pb->cube];
 	if (!sift_agg_preagg_preds_pass_dims(o, m->pcx, m->u->ps.pred, m->u->ps.npred, m->psets, pb->eb.pred_dim, cd, &pb->pbind))
@@ -649,7 +649,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "unsettled_visibility", true);
 		return false;
 	}
-	if (sift_preagg_dead_rows(o, dead) != 0)
+	if ((pb->record == NULL || !(pb->record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)) &&
+		sift_preagg_dead_rows(o, dead) != 0)
 	{
 		note_miss(m, o->rel, "dead_rows_in_granule", true);
 		return false;
@@ -677,7 +678,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
-	sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, o->g, &gran);
+	sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gran);
 	if (gran.ncells > 0)
 	{
 		if (pb->has_dist && !dist_gran_ok(m, o, cd, &gran))
@@ -716,7 +717,11 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
 	if (done && pb->stored != NULL)
+	{
 		sift_preagg_stored_scan(pb->stored);
+		m->u->stats->derived_preagg_used = true;
+		m->u->stats->derived_preagg_oid = RelationGetRelid(pb->stored->index);
+	}
 	m->u->stats->grans_preagg += done;
 	return done;
 }

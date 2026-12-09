@@ -696,6 +696,12 @@ sift_agg_compile_quals(AggPlan *p)
 	int			prev_max_stage = -1,
 				prev_max_raising = -1;
 
+	p->spec.fact_quals = NIL;
+	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+		if (!ri->pseudoconstant && bms_is_empty(ri->outer_relids) && bms_equal(ri->clause_relids, p->rel->relids) &&
+			!sift_agg_unnest_test_ri(p, ri))
+			p->spec.fact_quals = lappend(p->spec.fact_quals, copyObject(ri->clause));
+	ChangeVarNodes((Node *) p->spec.fact_quals, p->rel->relid, 1, 0);
 	p->spec.marker = NULL;
 	p->spec.vqual_ordered = false;
 	p->spec.vqual_prune_n = 0;

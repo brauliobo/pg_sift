@@ -39,6 +39,7 @@
 ^test/fixtures/	^tap-shell-(compat/2x_fixture)|{ci}
 ^test/unit/	-
 ^test/bench_on/	^(fuzz|hardened|tools-build)$|{ci}
+^test/common/sql/col/f2/derived_preagg_wal\.sql$	^installcheck-col/f2/derived_.*$|{ci}
 ^test/common/	^(fuzz|hardened|tools-build)$|{ci}
 ^(test/common/sql/agg/.*|test/common/sql/col/scope/multiset\.sql)$	^installcheck-(agg/.*|col/.*|table/agg/.*)|{ci}
 ^(test/common/sql/bm25/.*)$	^installcheck-(bm25/filter/.*|bm25/rank/.*|bm25/count_scan)|{ci}

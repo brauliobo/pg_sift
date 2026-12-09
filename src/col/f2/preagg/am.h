@@ -39,6 +39,7 @@ extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDeri
 extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 
 #endif

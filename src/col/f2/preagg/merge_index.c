@@ -3,6 +3,7 @@
 
 #include "agg/stats.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/granule/int.h"
@@ -100,6 +101,44 @@ mergeable(const SiftDerivedRecord *r)
 		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF));
 }
 
+static bool
+relink_granules(Relation index, const SiftPartDesc *desc, const uint64 *gens, int n,
+				const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+{
+	uint64 ng = 0;
+	uint32 g = 0;
+
+	if (previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		const SiftDerivedRecord *r = sift_derived_record(previous, gens[i]);
+
+		for (; r != NULL && r < previous->records + previous->n && r->link.src_gen == gens[i]; r++)
+		{
+			if (r->link.src_dv_gen != 0 || r->link.src_ndead != 0 || !sift_preagg_index_source_current(index, r))
+				return false;
+			ng++;
+		}
+	}
+	if (ng != desc->ngranules)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		const SiftDerivedRecord *r = sift_derived_record(previous, gens[i]);
+
+		for (; r != NULL && r < previous->records + previous->n && r->link.src_gen == gens[i]; r++)
+		{
+			SiftDerivedRecord copy = *r;
+
+			copy.link.src_gen = desc->part_gen;
+			copy.granule = g++;
+			sift_derived_append(build, &copy);
+		}
+	}
+	return true;
+}
+
 bool
 sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *opaque,
 						const SiftDerivedSourcePart *src, const SiftDerivedLedger *previous, SiftDerivedBuild *build)
@@ -114,7 +153,7 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	const uint64 *gens;
 	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen},.part = {.level = desc->level}};
 
-	if (spec->lookup.decl != NULL || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
+	if (desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
 	gens = sift_part_read_section(base->rel, part, SEC_JOIN_SOURCE_GENS, &len);
@@ -125,6 +164,10 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	if (len % sizeof(*gens) != 0 || len / sizeof(*gens) > INT_MAX)
 		SIFT_SEG_CORRUPT(base->rel, desc->part_gen, "The joined part has an invalid source generation section.");
 	n = (int) (len / sizeof(*gens));
+	if (spec->granularity == SIFT_PREAGG_GRANULE)
+		return relink_granules(index, desc, gens, n, previous, build);
+	if (spec->lookup.decl != NULL)
+		return false;
 	members = palloc_array(const SiftDerivedRecord *, n);
 	for (int i = 0; i < n; i++)
 	{
@@ -153,6 +196,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	int         added = 0;
 	bool        incremental;
 
+	sift_derived_list_view_end(build->lookup_view);
 	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;

@@ -44,6 +44,7 @@ struct SiftDerivedListBuild
 	SiftPreaggBuild *pa;
 	SiftPreaggBudget budget;
 	bool		skip;
+	bool		explicit_plan;
 };
 
 static uint32
@@ -71,8 +72,8 @@ dict_hash_create(MemoryContext cx)
 	return hash_create("sift derived dictionary", 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
 }
 
-SiftDerivedListBuildView
-sift_derived_list_prepare(Relation index)
+static SiftDerivedListBuildView
+prepare_view(Relation index, const SiftListLookupSource *binding)
 {
 	SiftDerivedListBuildView view = {0};
 	SiftListLookupResolved r = {0};
@@ -81,11 +82,11 @@ sift_derived_list_prepare(Relation index)
 	MemoryContext cx,
 				old;
 
-	if (IsParallelWorker() || !sift_list_lookup_option(index))
+	if (IsParallelWorker() || (binding != NULL ? binding->decl == NULL : !sift_list_lookup_option(index)))
 		return view;
 	cx = sift_mem_allocset_create(parent, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
-	source = sift_list_lookup_source(index);
+	source = binding != NULL ? *binding : sift_list_lookup_source(index);
 	if (sift_list_lookup_resolve(&source, &r, false, NULL))
 		view = sift_derived_cache_prepare_view(&r);
 	sift_list_lookup_resolved_close(&r, view.snapshot ? NoLock : AccessShareLock);
@@ -111,6 +112,18 @@ sift_derived_list_view_end(SiftDerivedListBuildView *view)
 	view->snapshot = NULL;
 	view->owns_snapshot = false;
 	view->cache_failed = false;
+}
+
+SiftDerivedListBuildView
+sift_derived_list_prepare(Relation index)
+{
+	return prepare_view(index, NULL);
+}
+
+SiftDerivedListBuildView
+sift_derived_list_prepare_on(const SiftListLookupSource *source)
+{
+	return prepare_view(source->index, source);
 }
 
 static uint8 *
@@ -212,10 +225,11 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	return b;
 }
 
-SiftDerivedListBuild *
-sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng)
+static SiftDerivedListBuild *
+begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
+		   uint64 cap, SiftDerivedListBuildView *view)
 {
-	SiftDerivedListBuild *b = begin(source, ncols, NULL);
+	SiftDerivedListBuild *b = begin(source, ncols, view);
 
 	if (b != NULL)
 	{
@@ -223,10 +237,27 @@ sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const 
 		MemoryContext old = MemoryContextSwitchTo(b->cx);
 
 		definition.ncols += b->h.n_out;
-		b->pa = sift_preagg_v2_begin(&definition, ng, NULL);
+		b->explicit_plan = true;
+		if (view != NULL)
+			b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
+		b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
+		b->pa = sift_preagg_v2_begin(&definition, ng, cap != 0 ? &b->budget : NULL);
 		MemoryContextSwitchTo(old);
 	}
 	return b;
+}
+
+SiftDerivedListBuild *
+sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng)
+{
+	return begin_plan(source, ncols, plan, ng, 0, NULL);
+}
+
+SiftDerivedListBuild *
+sift_derived_list_begin_granule(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint64 cap,
+							   SiftDerivedListBuildView *view)
+{
+	return begin_plan(source, plan->ncols, plan, 1, cap, view);
 }
 
 static bool
@@ -281,7 +312,7 @@ dict_intern(SiftDerivedListBuild *b, int i, const char *p, uint32 len, uint32 ha
 }
 
 static bool
-derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, SiftColIn *out)
+derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, const bool *selected, SiftColIn *out)
 {
 	SiftDerivedListCache *c = b->cache;
 	const SiftColIn *fk = &cols[c->r.fk];
@@ -298,13 +329,17 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 		null[i] = palloc_array(bool, Max(n, 1));
 		out[i] = (SiftColIn) {.kind = SIFT_CELL_STR,.group1 = b->h.list_group1,.dcode = code[i],.isnull = null[i]};
 	}
-	sift_derived_cache_prefetch_entities(c, fk, flag, nrows, b->granule);
+	sift_derived_cache_prefetch_entities(c, fk, flag, nrows, selected, b->granule);
 	for (int row = 0; row < nrows; row++)
 	{
 		uint8		tag = flag && flag->tag ? flag->tag[row] : 0;
 		bool		bypass = flag && sift_key_row_present(flag->isnull && flag->isnull[row], tag);
 		const SiftDerivedStr *attr = NULL;
 
+		if (selected != NULL && !selected[row])
+			continue;
+		if (!bypass && list->eoff[row] != list->eoff[row + 1])
+			b->h.flags &= ~SIFT_DERIVED_LIST_BYPASS_ONLY;
 		if (!bypass && !(fk->isnull && fk->isnull[row]) && !sift_derived_cache_entity(c, fk->i[row], &attr))
 			return false;
 
@@ -362,7 +397,7 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 }
 
 static bool
-derive_granule_ok(const SiftDerivedListBuild *b, const SiftColIn *cols, int nrows)
+derive_granule_ok(const SiftDerivedListBuild *b, const SiftColIn *cols, int nrows, const bool *selected)
 {
 	const SiftListLookupResolved *r = &b->cache->r;
 	const SiftColIn *list = &cols[r->group];
@@ -372,11 +407,17 @@ derive_granule_ok(const SiftDerivedListBuild *b, const SiftColIn *cols, int nrow
 	{
 		const int	leaf = leaves[i];
 		const uint8 *tags = leaf >= 0 ? cols[leaf].tag : NULL;
-		const int	n = i < 3 ? nrows : list->eoff[nrows] - list->eoff[0];
+		for (int row = 0; tags != NULL && row < nrows; row++)
+		{
+			const uint32 first = i < 3 ? row : list->eoff[row] - list->eoff[0];
+			const uint32 end = i < 3 ? row + 1 : list->eoff[row + 1] - list->eoff[0];
 
-		for (int j = 0; tags && j < n; j++)
-			if (i == 2 ? tags[j] == SIFT_COLTAG_UNSURE : tags[j] != 0 && tags[j] != SIFT_COLTAG_JNULL)
-				return false;
+			if (selected != NULL && !selected[row])
+				continue;
+			for (uint32 j = first; j < end; j++)
+				if (i == 2 ? tags[j] == SIFT_COLTAG_UNSURE : tags[j] != 0 && tags[j] != SIFT_COLTAG_JNULL)
+					return false;
+		}
 	}
 	return true;
 }
@@ -392,7 +433,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 
 	if (!b || b->skip)
 		return;
-	if (!derive_granule_ok(b, cols, nrows))
+	if (!derive_granule_ok(b, cols, nrows, selected))
 	{
 		if (b->pa)
 			sift_preagg_v2_skip_granule(b->pa, g);
@@ -406,8 +447,16 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	memcpy(all, cols, b->ncols * sizeof(*all));
 	if (dicts)
 		memcpy(adict, dicts, b->ncols * sizeof(*adict));
-	if (!derive(b, cols, adict, nrows, all + b->ncols))
-		b->skip = true;
+	if (!derive(b, cols, adict, nrows, selected, all + b->ncols))
+	{
+		b->skip = !b->explicit_plan;
+		if (b->pa != NULL)
+			sift_preagg_v2_skip_granule(b->pa, g);
+		MemoryContextReset(b->cache->scratch_cx);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(b->granule);
+		return;
+	}
 	MemoryContextReset(b->cache->scratch_cx);
 	if (!b->skip && !b->pa)
 	{

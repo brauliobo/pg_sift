@@ -54,6 +54,8 @@ typedef struct TwoPartBind
 	bool		is_list;
 	bool		has_dist;
 	struct SiftDerivedListPart *derived;
+	struct SiftPreaggStored *stored;
+	const struct SiftDerivedRecord *record;
 	const SiftPreaggPart *pp;
 	int			cube;
 	int			key_dim;
@@ -230,6 +232,7 @@ typedef struct TwoPreaggCtx
 	TwoPartBind pb;
 	TwoPartBind *derived_cubes;
 	List       *stored;
+	bool		stored_granules;
 	TwoCompIndex comp_ix;
 	TwoSpineState sp;
 } TwoPreaggCtx;

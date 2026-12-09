@@ -197,6 +197,12 @@ A word is eight bytes of the page, least significant byte first: 32 vblocks of t
 
 Structures of Format 2.0 that a reader or writer outside the owning source file needs to know byte for byte. Every struct has a `StaticAssertDecl` of its size and of the offsets named here.
 
+## Standalone preaggregate granule directory
+
+A granule-grain preaggregate uses `SIFT_PT_DERIVED_LINK` (50) with the required compatibility bit `SIFT_F21_PREAGG_GRANULE_DIR` (17). The directory indexes immutable summary parts by source generation and granule ordinal. Its levels group entries into fixed-size pages. Refresh copies changed leaves and their paths to the root, then publishes the anchor through the derived ledger. Retired pages wait for the reader horizon before reuse.
+
+A granule record identifies its summary, the delete state used to build it, and the snapshot stamps of its effective lookup. A refresh can advance those stamps without rewriting the summary. Embedded preaggregate sections with packed integer distinct sets use version 4. Large sets store an ascending sequence as unsigned deltas or fixed-width integers and retain two-bit multiplicities.
+
 ## Column delta chain and its directory (Spec 83, WS-83-3)
 
 A partition's `SiftColDeltaAnchor` (32 bytes, `core/f2/col_delta_anchor.h`) names the newest page of its chain of `SIFT_PT_COL_DELTA` (42) pages. A chain of up to

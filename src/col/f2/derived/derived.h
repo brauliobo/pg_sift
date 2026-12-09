@@ -5,6 +5,7 @@
 #include "access/reloptions.h"
 #include "nodes/execnodes.h"
 
+#include "col/col.h"
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/store/store.h"
@@ -38,6 +39,9 @@ typedef struct SiftDerivedRecord
 {
 	SiftDerivedLinkEntry link;
 	SiftPartDesc part;
+	uint32      granule;
+	uint32      reserved;
+	SiftConnStamp lookup_stamp[2];
 } SiftDerivedRecord;
 
 typedef struct SiftDerivedLedger
@@ -52,6 +56,8 @@ typedef struct SiftDerivedLedger
 typedef struct SiftDerivedBuild
 {
 	SiftDerivedLedger ledger;
+	const SiftDerivedLedger *previous;
+	struct SiftDerivedListBuildView *lookup_view;
 	int         capacity;
 	uint64      budget;
 	uint64      base_rows_rescanned;
@@ -128,9 +134,13 @@ extern void sift_derived_base_close(SiftDerivedBase *base, Relation heap);
 extern uint32 sift_derived_spec_hash(Relation index);
 extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, Relation index);
 extern bool sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b);
+extern bool sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header,
+									  SiftDerivedRecord *first);
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
+extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
+extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDerivedRecord *a, const SiftDerivedRecord *b);
 
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);

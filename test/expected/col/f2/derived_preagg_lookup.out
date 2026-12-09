@@ -1,6 +1,37 @@
 \pset format unaligned
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
+\ir test/common/sql/col/f2/derived_preagg_wal.sql
+CREATE EXTENSION pg_walinspect;
+CREATE EXTENSION pageinspect;
+CREATE TABLE preagg_wal_mark (mark bool DEFAULT true);
+CREATE FUNCTION pg_temp.preagg_wal_entries(idx regclass, since pg_lsn)
+RETURNS TABLE (start_lsn pg_lsn, record_length int, blk bigint)
+LANGUAGE sql AS $$
+	SELECT start_lsn, record_length, relblocknumber
+	FROM pg_get_wal_block_info(since, pg_current_wal_insert_lsn(), false)
+	WHERE reldatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+		AND relfilenode = pg_relation_filenode(idx)
+$$;
+CREATE FUNCTION pg_temp.preagg_wal_blocks(idx regclass, since pg_lsn) RETURNS SETOF bigint
+LANGUAGE sql AS $$
+	SELECT DISTINCT blk FROM pg_temp.preagg_wal_entries(idx, since)
+$$;
+CREATE FUNCTION pg_temp.preagg_wal_stats(idx regclass, since pg_lsn) RETURNS TABLE (wal_bytes bigint, dirty_blocks bigint)
+LANGUAGE sql AS $$
+	WITH entries AS (SELECT * FROM pg_temp.preagg_wal_entries(idx, since))
+	SELECT (SELECT coalesce(sum(record_length), 0) FROM (SELECT DISTINCT start_lsn, record_length FROM entries) records),
+		count(DISTINCT blk)
+	FROM entries
+$$;
+CREATE FUNCTION pg_temp.preagg_payload_blocks(idx regclass) RETURNS SETOF bigint
+LANGUAGE sql AS $$
+	SELECT blk
+	FROM generate_series(1, pg_relation_size(idx) / current_setting('block_size')::int - 1) blk
+	CROSS JOIN LATERAL (SELECT get_raw_page(idx::text, blk) AS raw) p
+	CROSS JOIN LATERAL page_header(raw) h
+	WHERE CASE WHEN h.special > 0 THEN get_byte(raw, h.special) + get_byte(raw, h.special + 1) IN (4, 34, 35, 43) ELSE false END
+$$;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -23,20 +54,23 @@ CREATE TABLE t_facts (
 CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
 CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
 CREATE INDEX t_lmap_key ON t_lmap (etype, cat, sub);
-INSERT INTO t_entities VALUES (1, 'a'), (2, 'a'), (3, 'b');
+INSERT INTO t_entities VALUES (1, 'a'), (2, 'c'), (3, 'b');
 INSERT INTO t_group_members VALUES (10, 1, NULL), (10, 2, NULL), (20, 3, NULL);
 INSERT INTO t_lmap VALUES
   (1, 'a', 'x', 'a', 'combined', 'same', NULL),
   (2, 'a', 'y', 'b', 'combined', 'same', '{}'),
   (3, 'a', 'x', 'a', 'excluded', 'other', '{1}'),
   (4, 'a', 'x', 'a', NULL, 'other', '{}'),
-  (5, 'b', 'x', 'a', 'alternate', 'same', '{}');
+  (5, 'b', 'x', 'a', 'alternate', 'same', '{}'),
+  (6, 'c', 'x', 'a', 'combined', 'same', '{}'),
+  (7, 'c', 'y', 'b', 'combined', 'same', '{}');
 INSERT INTO t_facts
-SELECT g, 1 + g % 3, DATE '2025-02-01', NULL,
+SELECT g, CASE WHEN g <= 128 THEN 1 ELSE 2 + g % 2 END, DATE '2025-02-01', NULL,
+       CASE WHEN g > 128 AND g % 2 = 1 THEN '{"mapped":true}'::jsonb ELSE '{}'::jsonb END ||
        jsonb_build_object('items', jsonb_build_array(
-         jsonb_build_object('cat', 'x', 'sub', 'a', 'pol', 'positive', 'score', 5 + g % 5),
-         jsonb_build_object('cat', 'y', 'sub', 'b', 'pol', 'negative', 'score', 7 + g % 5),
-         jsonb_build_object('cat', 'missing', 'sub', 'c', 'pol', 'neutral', 'score', 4 + g % 4))),
+         jsonb_build_object('cat', 'x', 'sub', 'a', 'pol', 'positive', 'score', CASE WHEN g % 2 = 0 THEN 10 ELSE 9 END),
+         jsonb_build_object('cat', 'y', 'sub', 'b', 'pol', 'negative', 'score', 8),
+         jsonb_build_object('cat', 'missing', 'sub', 'c', 'pol', 'neutral', 'score', CASE WHEN g % 2 = 0 THEN 0 ELSE 2 END))),
        g % 2, g / 5 % 3
 FROM generate_series(1, 768) g;
 VACUUM (FREEZE, ANALYZE) t_entities, t_group_members, t_lmap, t_facts;
@@ -47,9 +81,10 @@ WITH (key_order = 'entity_id, event_date',
       paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
       preagg = 'off',
       scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
-CREATE INDEX t_facts_list ON t_facts USING sift_preagg(entity_id)
+CREATE INDEX t_facts_list ON t_facts USING sift_preagg(entity_id, date_trunc('month', event_date::timestamp))
 WITH (unnest = 'doc.items', dims = 'mapped_cat, mapped_sub',
-      measures = 'avg("doc.items[].score"), count("doc.items[].score")', list_lookup = :'lookup');
+      measures = 'avg(score), count(score), buckets(score, 6, 8), per_fact',
+      element_enum = 'pol', granularity = 'granule', list_lookup = :'lookup') WHERE deleted_at IS NULL;
 SELECT state, live_rows FROM sift.status('t_facts_list');
 state|live_rows
 ready|768
@@ -114,21 +149,40 @@ FROM all_dates ad LEFT JOIN (
 ) a ON a.bperiod=ad.period
 GROUP BY 1,2,3 ORDER BY 1,2,3
 $q$ AS q \gset
-CREATE FUNCTION pg_temp.check_list(q text, OUT parity bool, OUT stored bool, OUT zero_heap_scan bool)
+CREATE FUNCTION pg_temp.list_heap_access() RETURNS bigint[] LANGUAGE sql AS $$
+  SELECT array_agg(ARRAY[pg_stat_get_xact_tuples_fetched(r), pg_stat_get_xact_tuples_returned(r),
+                         pg_stat_get_xact_blocks_fetched(r)] ORDER BY ord)
+  FROM unnest(ARRAY['t_facts'::regclass, 't_lmap'::regclass, 't_entities'::regclass]) WITH ORDINALITY t(r, ord)
+$$;
+CREATE FUNCTION pg_temp.check_list(q text, expected_arms int DEFAULT 1, entity_rows int DEFAULT 0,
+                                   OUT parity bool, OUT stored bool, OUT heap_access_ok bool)
 LANGUAGE plpgsql AS $$
 DECLARE
   plan jsonb;
   pre jsonb;
-  tables oid[] := ARRAY['t_facts'::regclass, 't_lmap'::regclass];
-  heap_tuples bigint;
+  reads_before bigint[];
+  reads_after bigint[];
   actual text[];
   expected text[];
 BEGIN
-  SELECT sum(pg_stat_get_xact_tuples_fetched(r) + pg_stat_get_xact_tuples_returned(r)) INTO heap_tuples FROM unnest(tables) r;
-  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
-  SELECT sum(pg_stat_get_xact_tuples_fetched(r) + pg_stat_get_xact_tuples_returned(r)) = heap_tuples INTO zero_heap_scan FROM unnest(tables) r;
+  SET LOCAL plan_cache_mode = force_generic_plan;
+  EXECUTE 'PREPARE preagg_list_test AS ' || q;
+  EXECUTE 'EXPLAIN EXECUTE preagg_list_test';
+  reads_before := pg_temp.list_heap_access();
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE preagg_list_test' INTO plan;
+  reads_after := pg_temp.list_heap_access();
+  DEALLOCATE preagg_list_test;
+  -- The fact visibility map costs one page probe per stored arm. Cold execution
+  -- also builds the entity inner join from one heap page and caches it for the other arms.
+  heap_access_ok := reads_after[1:1][1:2] = reads_before[1:1][1:2]
+                AND reads_after[1][3] - reads_before[1][3] <= expected_arms
+                AND reads_after[2:2] = reads_before[2:2]
+                AND reads_after[3][1] = reads_before[3][1]
+                AND reads_after[3][2] - reads_before[3][2] = entity_rows
+                AND reads_after[3][3] - reads_before[3][3] = least(entity_rows, 1);
   pre := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
   stored := coalesce((pre->>'Pre-Aggregated Granules')::int, 0) > 0
+         AND coalesce((pre->>'Stored Preaggregate Arms')::int, 0) = expected_arms
          AND coalesce((pre->>'Streamed Arms')::int, 0) = 0;
   EXECUTE 'SELECT array_agg(t::text ORDER BY t::text) FROM (' || q || ') t' INTO actual;
   SET LOCAL sift.enable_agg = off;
@@ -136,21 +190,110 @@ BEGIN
   SET LOCAL sift.enable_agg = on;
   parity := actual IS NOT DISTINCT FROM expected;
 END $$;
-SELECT * FROM pg_temp.check_list(:'q');
-parity|stored|zero_heap_scan
+SELECT replace(pg_temp.item_ctes(false), 'WHERE mi.cat IS NOT NULL', '') || $q$
+, arms AS (
+  SELECT id, entity_id, bperiod, cat, sub, avg(score) AS score, count(*) FILTER (WHERE pol = 'positive') AS positive
+  FROM mapped_items WHERE cat IS NOT NULL GROUP BY 1, 2, 3, 4, 5
+  UNION ALL
+  SELECT id, entity_id, bperiod, cat, NULL::text, avg(score), count(*) FILTER (WHERE pol = 'positive')
+  FROM mapped_items WHERE cat IS NOT NULL GROUP BY 1, 2, 3, 4
+  UNION ALL
+  SELECT id, entity_id, bperiod, NULL::text, NULL::text, avg(score), count(*) FILTER (WHERE pol = 'positive')
+  FROM mapped_items GROUP BY 1, 2, 3
+)
+SELECT a.cat, a.sub, ad.period, round(avg(a.score)::numeric, 6), sum(a.positive),
+       count(DISTINCT a.id), count(DISTINCT a.entity_id),
+       count(DISTINCT a.id) FILTER (WHERE a.score < 6),
+       count(DISTINCT a.id) FILTER (WHERE a.score >= 8)
+FROM all_dates ad LEFT JOIN arms a ON a.bperiod = ad.period
+GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+$q$ AS arms_q \gset
+SELECT * FROM pg_temp.check_list(:'arms_q', 3, 3);
+parity|stored|heap_access_ok
 t|t|t
+(1 row)
+SELECT * FROM pg_temp.check_list(:'arms_q', 3);
+parity|stored|heap_access_ok
+t|t|t
+(1 row)
+SELECT * FROM pg_temp.check_list(:'q');
+parity|stored|heap_access_ok
+t|t|t
+(1 row)
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT * FROM pg_temp.preagg_wal_stats('t_facts_list', :'refresh_lsn');
+wal_bytes|dirty_blocks
+0|0
 (1 row)
 UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 1;
 SELECT parity, stored FROM pg_temp.check_list(:'q');
 parity|stored
 t|f
 (1 row)
+CREATE TEMP TABLE old_list_blocks AS SELECT * FROM pg_temp.preagg_payload_blocks('t_facts_list') AS payload(blk);
+CREATE TEMP TABLE old_list_payloads AS SELECT part_gen FROM sift.parts('t_facts_list');
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
 SELECT busy FROM sift.maintain('t_facts_list');
 busy
 f
 (1 row)
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT NOT EXISTS (SELECT FROM pg_temp.preagg_wal_blocks('t_facts_list', :'refresh_lsn') AS written(blk)
+                    JOIN old_list_blocks USING (blk)) AS no_previous_payload_writes,
+       (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('t_facts_list') EXCEPT TABLE old_list_payloads) new_payloads)
+          AS one_lookup_payload;
+no_previous_payload_writes|one_lookup_payload
+t|t
+(1 row)
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
+SELECT * FROM pg_temp.preagg_wal_stats('t_facts_list', :'refresh_lsn');
+wal_bytes|dirty_blocks
+0|0
+(1 row)
+DROP TABLE old_list_blocks, old_list_payloads;
 SELECT * FROM pg_temp.check_list(:'q');
-parity|stored|zero_heap_scan
+parity|stored|heap_access_ok
+t|t|t
+(1 row)
+INSERT INTO t_lmap VALUES (8, 'a', 'missing', 'c', 'new', 'same', '{}');
+SELECT parity FROM pg_temp.check_list(:'arms_q', 3);
+parity
+t
+(1 row)
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+SELECT * FROM pg_temp.check_list(:'arms_q', 3);
+parity|stored|heap_access_ok
+t|t|t
+(1 row)
+UPDATE t_lmap SET cat = 'other' WHERE id = 8;
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+SELECT * FROM pg_temp.check_list(:'arms_q', 3);
+parity|stored|heap_access_ok
+t|t|t
+(1 row)
+DELETE FROM t_lmap WHERE id = 8;
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+SELECT * FROM pg_temp.check_list(:'arms_q', 3);
+parity|stored|heap_access_ok
 t|t|t
 (1 row)
 SELECT count(*) AS lookup_index_dependencies FROM pg_depend
@@ -159,7 +302,7 @@ WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass AND
 lookup_index_dependencies
 3
 (1 row)
-ALTER INDEX t_facts_list RESET (list_lookup, dims);
+ALTER INDEX t_facts_list RESET (list_lookup, dims, element_enum);
 SELECT count(*) AS lookup_dependencies FROM pg_depend
 WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass
   AND refobjid IN ('t_entities'::regclass, 't_lmap'::regclass, 't_entities_pkey'::regclass,
@@ -176,5 +319,6 @@ problems
 0
 (1 row)
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
-DROP EXTENSION pg_sift_test;
+DROP TABLE preagg_wal_mark;
+DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
 DROP EXTENSION pg_sift;

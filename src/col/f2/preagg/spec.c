@@ -524,6 +524,7 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	s->predicate = RelationGetIndexPredicate(index);
 	s->plan.ncols = base->store->ncols;
 	s->plan.exempt = (UINT64_C(1) << s->plan.ncubes) - 1;
+	s->plan.packed_distinct = s->granularity == SIFT_PREAGG_GRANULE;
 	for (int k = 0; k < s->plan.ncubes; k++)
 		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
 	mark_inputs(s, base);

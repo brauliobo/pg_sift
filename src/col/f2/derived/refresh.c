@@ -51,7 +51,7 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 			palloc_array(SiftDerivedRecord, build->capacity);
 		MemoryContextSwitchTo(old);
 	}
-	if (l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
+	if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
 		l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 	l->records[l->n++] = *record;
 	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
@@ -108,6 +108,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
 		return false;
 	}
+	build->previous = previous;
 	parts = compressed_parts(plan, &n);
 	for (int i = 0; i < n; i++)
 		(void) sift_dv_refresh_desc(base->rel, &parts[i].part);
@@ -124,6 +125,14 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		const SiftDerivedSourcePart *s = &parts[i];
 		const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, s->part.part_gen) : NULL;
 		bool        reuse = ops->reuse_part(&s->part, old) && (ops->check_source == NULL || ops->check_source(index, old));
+
+		if (reuse && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+			for (uint32 g = 1; reuse && g < s->part.ngranules; g++)
+			{
+				const SiftDerivedRecord *r = sift_derived_granule_record(previous, s->part.part_gen, g);
+
+				reuse = ops->reuse_part(&s->part, r) && (ops->check_source == NULL || ops->check_source(index, r));
+			}
 
 		CHECK_FOR_INTERRUPTS();
 		if (reuse || (scanned >= cap && old != NULL))
@@ -172,7 +181,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	build->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	*header = sift_derived_identity(base, index);
 	sift_derived_ledger_read(index, &meta, &previous, false);
-	same = sift_derived_same_base(header, &previous.header);
+	same = sift_derived_same_base(header, &previous.header) &&
+		(header->link_mode != SIFT_DERIVED_GRANULE_LINKS || previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
 	sift_uncommitted_guard_init(&build->guard, index);
 	PG_TRY();
 	{
@@ -270,6 +280,7 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 			bool        needed;
 
 			guarded = sift_horizon_read_guard(index);
+			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, false);
 			needed = ops->refresh_needed(index, &ledger);
 			sift_horizon_read_unguard(index, guarded);
@@ -370,7 +381,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	if (!sift_index_quarantined(index))
 	{
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);
-		(void) sift_fsm_tail_shrink(index, false);
+		if (changed)
+			(void) sift_fsm_tail_shrink(index, false);
 		if (changed || sift_col_meta_read(index).failures_consec > 0)
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}

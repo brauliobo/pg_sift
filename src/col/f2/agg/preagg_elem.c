@@ -185,7 +185,7 @@ sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCu
 	{
 		pb->pred_nf_dim[k] = -1;
 		pb->pred_nf_want[k] = 2;
-		if (nf_dim >= 0 && is_nullflag_pred(o, cd, nf_dim, &preds[k]))
+		if (nf_dim >= 0 && !bms_is_member(k, pb->implied) && is_nullflag_pred(o, cd, nf_dim, &preds[k]))
 		{
 			const uint8 want = preds[k].op == SIFT_COLOP_NOTNULL ? 1 : 0;
 
@@ -214,7 +214,6 @@ read_leaf_zones(const SiftF2GranOffer *o, MemoryContext pcx, int phys)
 	MemoryContextSwitchTo(old);
 	return z;
 }
-
 static bool
 boundary_aligned(SiftColOp op, int64 b, int64 unit_scale, bool monthly)
 {
@@ -397,6 +396,8 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 		const int	phys = sift_f2_offer_leaf(o, p->col);
 		const bool	exc = phys >= 0 && sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys);
 
+		if (bms_is_member(k, pb->implied))
+			continue;
 		if (pb->pred_nf_dim[k] >= 0)
 		{
 			if (exc)

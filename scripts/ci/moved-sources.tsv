@@ -45,6 +45,7 @@ src/agg/plan/shape.c	src/agg/plan/plan.c	sift_agg_
 src/agg/explain_reads.c	src/agg/explain.c	sift_agg_explain_
 src/col/f2/agg/map_preagg_emit.c	src/col/f2/agg/map_preagg_dim.c	sift_agg_map_
 src/col/f2/agg/preagg_injective.c	src/col/f2/agg/preagg_elem.c	sift_agg_preagg_
+src/col/f2/agg/two_preagg_derived.c	src/col/f2/agg/two_preagg.c	two_preagg_
 src/col/f2/sink/ext_child.c	src/col/f2/sink/ext.c	sift_f2_pull_
 src/col/f2/scan/	src/col/f2/scan/scan.c	
 src/col/f2/store/	src/col/f2/store/scan.c	sift_store_

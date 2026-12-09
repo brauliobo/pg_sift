@@ -62,7 +62,7 @@ decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDeriv
 	if (size < sizeof(*h))
 		return "the derived list header is truncated";
 	memcpy(h, data, sizeof(*h));
-	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || h->flags != 0 ||
+	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~SIFT_DERIVED_LIST_BYPASS_ONLY) != 0 ||
 		h->n_out < 1 || h->n_out > 2 || h->fk_leaf < 0 || h->fk_leaf >= ncols || h->list_group1 < 1 || h->list_group1 > ncols ||
 		h->bypass_leaf < -1 || h->bypass_leaf >= ncols || h->raw_key_leaf[0] < 0 || h->raw_key_leaf[0] >= ncols ||
 		h->raw_key_leaf[1] < -1 || h->raw_key_leaf[1] >= ncols || h->entity_pk_attnum < 1 ||
@@ -156,7 +156,7 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 	}
 	heap = try_table_open(heap_oid, NoLock);
 	journal = heap ? try_index_open(journal_oid, NoLock) : NULL;
-	ok = journal && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
+	ok = journal != NULL && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
 		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) && sift_jrnl_unchanged(heap, journal, stamp, snap);
 	if (journal)
 		index_close(journal, NoLock);
@@ -174,10 +174,11 @@ bool
 sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 {
 	const SiftDerivedListHdr *h = &dlp->hdr;
+	const bool dependent = !(h->flags & SIFT_DERIVED_LIST_BYPASS_ONLY);
 
-	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, &h->entity_stamp, snap))
+	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, dependent ? &h->entity_stamp : NULL, snap))
 		return false;
-	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, &h->lookup_stamp, snap))
+	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, dependent ? &h->lookup_stamp : NULL, snap))
 		return true;
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->entity_relid, AccessShareLock);

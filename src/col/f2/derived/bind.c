@@ -20,6 +20,7 @@
 #include "col/api/rel.h"
 #include "core/derived.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/preagg/am.h"
 #include "col/scope/scope.h"
 #include "core/catalog.h"
 #include "core/meta_peek.h"
@@ -347,6 +348,9 @@ sift_derived_identity(const SiftDerivedBase *base, Relation index)
 {
 	SiftDerivedLinkHeader h = {.spec_hash = sift_derived_spec_hash(index),.link_mode = SIFT_DERIVED_PART_1TO1};
 
+	if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG &&
+		sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE)
+		h.link_mode = SIFT_DERIVED_GRANULE_LINKS;
 	if (base->rel != NULL)
 	{
 		h.base_relnumber = base->rel->rd_locator.relNumber;

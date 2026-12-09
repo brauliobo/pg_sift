@@ -1,13 +1,19 @@
 \set ECHO none
 global|t|t
+granule|t|t
 part|t|t
 global|insert|t
+granule|insert|t
 part|insert|t
 global|update|t
+granule|update|t
 part|update|t
 global|col_delta|t
+granule|col_delta|t
 part|col_delta|t
 global|delete|t
+granule|delete|t
 part|delete|t
 global|rollback|t|t
+granule|rollback|t|t
 part|rollback|t|t

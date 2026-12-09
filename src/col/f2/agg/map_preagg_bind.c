@@ -224,16 +224,23 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		   SiftPreaggStored *stored, const SiftF2GranOffer *dict, int n_nf_preds)
 {
 	MapBind    *pb = &m->pb;
+	const SiftAggSpec *spec = stored != NULL ? sift_preagg_stored_residual(stored, m->spec) : m->spec;
+	const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
+	const Bitmapset *implied = stored != NULL ?
+		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, m->u->ps.pred, m->u->ps.npred) : NULL;
+	SiftPreaggElemBind eb;
 	int         best = INT_MAX;
 
+	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->pcx))
+		return;
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
 		MapBind		try = {.gen = pb->gen,.bound = true,.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
-			.pbind = {.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
+			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},
-			.eb = pb->eb,.db = pb->db};
+			.eb = eb,.db = pb->db};
 		int			nf_covered = 0,
 					dim_score = 0,
 					base_score;
@@ -280,7 +287,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		if (sift_relid_relam(oid) != am)
 			continue;
 		stored = palloc0(sizeof(*stored));
-		if (sift_preagg_stored_open(stored, heap, base, oid, false))
+		if (sift_preagg_stored_open(stored, heap, base, oid, m->spec->fact_quals))
 		{
 			const SiftDerivedBase binding = sift_derived_bound(heap, stored->index, base);
 			const SiftPreaggIndexSpec *definition = sift_preagg_index_prepare(heap, stored->index, &binding, false);
@@ -288,6 +295,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 			if (definition != NULL && definition->group_leaf == m->u->x->elem.group_leaf)
 			{
 				m->stored = lappend(m->stored, stored);
+				m->stored_granules |= stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 				continue;
 			}
 			sift_preagg_stored_close(stored);
@@ -299,11 +307,11 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 static void
 bind_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int n_nf_preds)
 {
-	if (o->phys != NULL || o->desc->dv_blk != InvalidBlockNumber)
+	if (o->phys != NULL)
 		return;
 	foreach_ptr(SiftPreaggStored, stored, m->stored)
 	{
-		const SiftDerivedRecord *r = sift_preagg_stored_part(stored, o->desc);
+		const SiftDerivedRecord *r = sift_preagg_stored_granule(stored, o);
 		SiftF2GranOffer dict = *o;
 		SiftPart *part;
 
@@ -318,7 +326,10 @@ bind_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int n_nf_preds)
 		}
 		bind_cubes(m, o, sift_preagg_part_open(stored->index, part), stored, &dict, n_nf_preds);
 		if (m->pb.usable)
+		{
+			m->pb.record = r;
 			break;
+		}
 	}
 }
 
@@ -326,7 +337,6 @@ void
 sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
 	MapBind *pb = &m->pb;
-	const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
 	int n_nf_preds = 0;
 	uint64 len;
 	MemoryContext old;
@@ -336,11 +346,6 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	m->match_cap = 0;
 	old = MemoryContextSwitchTo(m->pcx);
 	*pb = (MapBind) {.gen = o->desc->part_gen,.bound = true,.key_dim = -1,.pbind = {.nf_dim = -1,.nf_want = 2}};
-	if (!sift_agg_preagg_map_vqual_bind(&pb->eb, m->spec, o, rdim, m->range_leaf, m->u->ps.npred, m->pcx))
-	{
-		MemoryContextSwitchTo(old);
-		return;
-	}
 	for (int k = 0; k < m->u->ps.npred; k++)
 		if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
 			n_nf_preds++;

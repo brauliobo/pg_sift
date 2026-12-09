@@ -31,6 +31,7 @@ extern uint64 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftC
 /* heap_rows also includes heap changes that did not end a row key or replace an index entry. */
 extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 extern SiftConnStamp sift_scope_journal_read_stamp(Relation rel, const SiftConnStamp *stamp, Snapshot snap);
+/* A NULL stamp means the caller has no dependency on the journal contents. */
 extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 
 /*

@@ -14,7 +14,7 @@ void
 sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 {
 	if (pa != NULL && OidIsValid(pa->spec->derived_preagg) &&
-		sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, true))
+		sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals))
 		pa->base = base;
 }
 
@@ -36,7 +36,8 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	bound.phys = NULL;
 	if (pa->spec->derived_quals_implied)
 		bound.npreds = 0;
-	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
+	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
+		 (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)) && !sift_agg_preagg_bind_part(pa, &bound, record))
 		return false;
 	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound))
 		return false;
@@ -96,14 +97,14 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 
 	if (pa->stored.index == NULL || o->pend_hit || o->patch != NULL ||
 		o->vis == SIFT_GVIS_PER_ROW ||
-		(o->desc->dv_blk != InvalidBlockNumber &&
+		(pa->stored.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS && o->desc->dv_blk != InvalidBlockNumber &&
 		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
 		  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)) ||
 		!sift_agg_preagg_granule_visible(pa, o) ||
 		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
 		return false;
-	record = sift_preagg_stored_part(&pa->stored, o->desc);
-	return record != NULL && fold_derived(pa, record, o, o->g);
+	record = sift_preagg_stored_granule(&pa->stored, o);
+	return record != NULL && fold_derived(pa, record, o, sift_preagg_stored_slot(record, o->g));
 }
 
 

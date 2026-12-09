@@ -444,7 +444,7 @@ i64_cmp(const void *a, const void *b)
 }
 
 void
-sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, MemoryContext granule_cx)
+sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx)
 {
 	int64	   *miss;
 	int			nmiss = 0;
@@ -467,7 +467,7 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 		bool		bypass = flag && sift_key_row_present(flag->isnull && flag->isnull[row], tag);
 		int64		key;
 
-		if (bypass || (fk->isnull && fk->isnull[row]))
+		if ((selected != NULL && !selected[row]) || bypass || (fk->isnull && fk->isnull[row]))
 			continue;
 		key = fk->i[row];
 		if (have_prev && key == prev)

@@ -11,6 +11,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/sketch.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/hll.h"
 #include "col/kll.h"
 #include "col/f2/preagg/v2.h"
@@ -251,6 +252,10 @@ check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *
 				prev = code;
 			}
 			return NULL;
+		case SIFT_PDIST_I64_DELTA:
+		case SIFT_PDIST_I64_FIXED:
+			return n == 0 && sift_preagg_distinct_unpack(ref, set, NULL, NULL, 0) != UINT32_MAX ? NULL :
+				"a packed set of distinct values is not a sorted integer set";
 		case SIFT_PDIST_I64_LIST:
 			if (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX || ref->len != (uint64) ref->count * sizeof(int64) + mb)
 				return "a list of distinct values of the pre-aggregates has a length its values cannot have";
@@ -415,7 +420,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	if (len < sizeof(h))
 		return "the pre-aggregates are shorter than their header";
 	memcpy(&h, sec, sizeof(h));
-	if (h.magic != SIFT_PREAGG_MAGIC || (h.version != SIFT_PREAGG_VERSION && h.version != SIFT_PREAGG_SKETCH_VERSION) || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
+	if (h.magic != SIFT_PREAGG_MAGIC || (h.version < SIFT_PREAGG_VERSION || h.version > SIFT_PREAGG_PACKED_VERSION) || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
 		h.ngranules != p->ngranules || !sift_range_within(h.cubes_off, (uint64) h.ncubes * sizeof(SiftPreaggCubeDesc), len) || h.dist_off > len)
 		return "the pre-aggregates have a header that is not of the part";
 	for (int k = 0; k < h.ncubes; k++)
@@ -428,7 +433,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		if (cd.bin_meas > cd.nmeasures || (cd.bin_meas != 0 && (!isfinite(cd.bin_cut[0]) || !isfinite(cd.bin_cut[1]) || !(cd.bin_cut[0] < cd.bin_cut[1]))))
 			return "a cube of the pre-aggregates has bins of no measure or cuts that are not finite and ascending";
 		if (cd.ndims > SIFT_PREAGG_MAX_DIMS || cd.nmeasures > SIFT_PREAGG_MAX_MEAS || cd.ndistinct > SIFT_PREAGG_MAX_DIST ||
-			cd.nsketches > SIFT_PREAGG_MAX_SKETCHES || (cd.nsketches != 0 && h.version != SIFT_PREAGG_SKETCH_VERSION) ||
+			cd.nsketches > SIFT_PREAGG_MAX_SKETCHES || (cd.nsketches != 0 && h.version < SIFT_PREAGG_SKETCH_VERSION) ||
 			!sift_range_within(cd.gran_dir_off, ((uint64) h.ngranules + 1) * sizeof(uint32), len))
 			return "a cube of the pre-aggregates lies past their end";
 		memcpy(&ncells, sec + cd.gran_dir_off + (uint64) h.ngranules * sizeof(uint32), sizeof(ncells));

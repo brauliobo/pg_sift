@@ -188,7 +188,7 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 	for (int k = 0; k < npred; k++)
 	{
 		eb->pred_dim[k] = -1;
-		if (pbind->pred_nf_dim[k] >= 0)
+		if (pbind->pred_nf_dim[k] >= 0 || bms_is_member(k, pbind->implied))
 			continue;
 		{
 			const int	leaf = sift_f2_offer_leaf(o, preds[k].col);

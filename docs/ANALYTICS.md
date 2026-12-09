@@ -140,7 +140,7 @@ CREATE INDEX list_records_by_label ON list_records USING sift_preagg (entity_id)
           item_map(kind, code=code) -> (label)');
 ```
 
-`unnest` names the shredded list, `dims` names the mapped output, and `measures` quotes the full leaf path. A declaration on the base `sift_col` index includes the list path before the foreign key, as in `doc.items: entity_id -> ...`. When `unnest` already names the list, the leading path is optional.
+`unnest` names the shredded list, `dims` names the mapped output, and `measures` accepts a leaf name or its quoted full path. A declaration on the base `sift_col` index includes the list path before the foreign key, as in `doc.items: entity_id -> ...`. When `unnest` already names the list, the leading path is optional.
 
 ```sql
 SELECT r.entity_id, m.label, avg(i.value)
@@ -152,7 +152,11 @@ GROUP BY r.entity_id, m.label
 ORDER BY r.entity_id, m.label;
 ```
 
-The optional `where` clause filters lookup rows with an immutable expression. A `bypass` path names a top-level key whose presence preserves the element's original keys. A missing match yields NULL. Multiple qualifying matches for a key suppress its derived section for the part. Reads check both journals against the query snapshot and scan affected granules when the stored lookup is stale. Use `sift.maintain()` to rebuild cells after changing the lookup tables.
+The optional `where` clause filters lookup rows with an immutable expression. A `bypass` path names a top-level key whose presence preserves the element's original keys. A missing match yields NULL. Multiple qualifying matches for a key make its granule ineligible for a standalone granule summary. Reads check the lookup journals against the query snapshot. Refresh reuses granule payloads whose effective mappings agree with the stored values.
+
+With both mapped outputs in `dims` and `per_fact` in `measures`, `sift_preagg` stores the pair, the first mapped key, and the fact-level rollup for each combination of row dimensions. Each rollup computes its own per-fact mean and score buckets. Set `element_enum` to a shredded text leaf to answer equality-filtered element counts. With a bucketed score, the summary also answers those counts after a score IS NOT NULL filter.
+
+On a shredded map, an unqualified `count(DISTINCT column)` looks for an element leaf first, then for a scalar fact column. Qualify a fact column explicitly with `fact.column`. A fact column already stored as an exact dimension needs no distinct set. Other integer fact keys use bounded exact sets, including per-score-bin sets for filtered distinct counts. Mapped ratings merge those sets at the SQL grouping key.
 
 ## 4. Shredding `JSONB` Columns (`paths`)
 

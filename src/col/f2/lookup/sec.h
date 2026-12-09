@@ -7,6 +7,7 @@
 
 #define SIFT_DERIVED_MAGIC UINT32_C(0x54534c44)
 #define SIFT_DERIVED_VERSION 1
+#define SIFT_DERIVED_LIST_BYPASS_ONLY UINT16_C(1)
 
 /*
  * DLST v1: offsets are relative to this header. The optional predicate is SQL

@@ -317,6 +317,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 	}
 	sift_agg_fuse_detach(&ist->arm);
 	st->preagg_grans += ist->stats.grans_preagg - grans0;
+	st->stored_preagg_arms += ist->stats.derived_preagg_used;
 	return true;
 }
 
@@ -642,6 +643,7 @@ two_run(TwoState *st, EState *estate)
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg two groups");
 	st->arm_groups = MemoryContextAlloc(st->gcx, list_length(st->arms) * sizeof(*st->arm_groups));
 	st->preagg_grans = 0;
+	st->stored_preagg_arms = 0;
 	st->disjoint_folds = 0;
 	st->cells = 0;
 	st->n_arm_groups = 0;
@@ -727,6 +729,7 @@ two_reset(TwoState *st)
 	st->group = NULL;
 	st->cells = 0;
 	st->preagg_grans = 0;
+	st->stored_preagg_arms = 0;
 	st->scope_served = false;
 	st->scope_dirty = false;
 	st->streamed = 0;
@@ -795,6 +798,8 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			ExplainPropertyInteger("Disjoint Arms", NULL, st->disjoint_folds, es);
 		if (st->preagg_grans > 0)
 			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
+		if (st->stored_preagg_arms > 0)
+			ExplainPropertyInteger("Stored Preaggregate Arms", NULL, st->stored_preagg_arms, es);
 	}
 }
 

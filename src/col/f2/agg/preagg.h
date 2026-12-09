@@ -72,6 +72,7 @@ struct SiftPredSet;
 
 typedef struct SiftPreaggPredBind
 {
+	const Bitmapset *implied;
 	int			nf_dim;			/* extra SIFT_PDIM_NULLFLAG dim, -1: none */
 	uint8		nf_want;		/* 0: IS NULL, 1: IS NOT NULL, 2: unset, 3: contradictory */
 	int		   *pred_nf_dim;	/* [npred] */

@@ -7,7 +7,7 @@ CREATE EXTENSION pg_sift;
 SET sift.agg_force = on;
 
 CREATE TEMP TABLE preagg_modes (tbl text, granularity text);
-INSERT INTO preagg_modes VALUES ('events_part', 'part'), ('events_global', 'global');
+INSERT INTO preagg_modes VALUES ('events_part', 'part'), ('events_global', 'global'), ('events_granule', 'granule');
 SELECT format('CREATE TABLE %I (id int PRIMARY KEY, kind int, amount int, active bool) USING sift_table WITH (autovacuum_enabled = off)', tbl)
 FROM preagg_modes \gexec
 SELECT sift.table_set_option(tbl::regclass, 'preagg', 'off') FROM preagg_modes \g /dev/null
@@ -52,5 +52,5 @@ ROLLBACK;
 SELECT granularity, 'rollback', pg_temp.events_match(tbl, ARRAY['(0,8192,81920)']),
 	pg_temp.derived_same(pg_temp.events_query(tbl))
 FROM preagg_modes ORDER BY granularity;
-DROP TABLE events_global, events_part, preagg_modes;
+DROP TABLE events_global, events_part, events_granule, preagg_modes;
 DROP EXTENSION pg_sift;

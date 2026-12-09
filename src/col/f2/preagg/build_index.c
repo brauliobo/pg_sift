@@ -10,6 +10,7 @@
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/engine.h"
@@ -335,7 +336,7 @@ encode_dictionaries(const SiftF2Store *store, const SiftPreaggIndexSpec *spec, c
 }
 
 static bool
-add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, const SiftGranuleDesc *gd,
+add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, uint32 slot, const SiftGranuleDesc *gd,
 			const PreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
 			const bool *phys_want, const SiftDictEnc *const *dicts)
 {
@@ -359,13 +360,13 @@ add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, const S
 		}
 		if (lookup != NULL)
 		{
-			sift_derived_list_add(lookup, g, cols, nrows, dicts, gd->data_len, selected);
+			sift_derived_list_add(lookup, slot, cols, nrows, dicts, gd->data_len, selected);
 			return true;
 		}
-		return sift_preagg_v2_add_selected(pa, g, cols, nrows, dicts, selected, gd->data_len);
+		return sift_preagg_v2_add_selected(pa, slot, cols, nrows, dicts, selected, gd->data_len);
 	}
 	if (pa != NULL)
-		sift_preagg_v2_skip_granule(pa, g);
+		sift_preagg_v2_skip_granule(pa, slot);
 	return false;
 }
 
@@ -380,8 +381,164 @@ merge_granules(Relation index, const SiftPartIn *in, const SiftDictEnc *const *d
 	return sift_preagg_merge_parts(&source, 1, SIFT_PREAGG_PART, &dictionaries, len);
 }
 
+static bool
+conn_rel_eq(RelFileLocator a, RelFileLocator b)
+{
+	return a.spcOid == b.spcOid && a.dbOid == b.dbOid && a.relNumber == b.relNumber;
+}
+
+static bool
+list_hdr_eq(const SiftDerivedListHdr *a, const SiftDerivedListHdr *b)
+{
+	return a->magic == b->magic && a->version == b->version && a->flags == b->flags &&
+		a->entity_relid == b->entity_relid && a->entity_jrnl_oid == b->entity_jrnl_oid &&
+		conn_rel_eq(a->entity_rel_loc, b->entity_rel_loc) && conn_rel_eq(a->entity_jrnl_loc, b->entity_jrnl_loc) &&
+		a->lookup_relid == b->lookup_relid && a->lookup_jrnl_oid == b->lookup_jrnl_oid &&
+		conn_rel_eq(a->lookup_rel_loc, b->lookup_rel_loc) && conn_rel_eq(a->lookup_jrnl_loc, b->lookup_jrnl_loc) &&
+		a->fk_leaf == b->fk_leaf && a->list_group1 == b->list_group1 && a->bypass_leaf == b->bypass_leaf &&
+		a->n_out == b->n_out && a->raw_key_leaf[0] == b->raw_key_leaf[0] && a->raw_key_leaf[1] == b->raw_key_leaf[1] &&
+		a->out_attnum[0] == b->out_attnum[0] && a->out_attnum[1] == b->out_attnum[1] &&
+		a->entity_pk_attnum == b->entity_pk_attnum && a->entity_attr_attnum == b->entity_attr_attnum &&
+		a->lk_attr_attnum == b->lk_attr_attnum && a->lk_key_attnum[0] == b->lk_key_attnum[0] &&
+		a->lk_key_attnum[1] == b->lk_key_attnum[1] &&
+		a->where_str_off == b->where_str_off && a->where_str_len == b->where_str_len &&
+		a->dict_off[0] == b->dict_off[0] && a->dict_len[0] == b->dict_len[0] &&
+		a->dict_off[1] == b->dict_off[1] && a->dict_len[1] == b->dict_len[1] &&
+		a->preagg_off == b->preagg_off && a->preagg_len == b->preagg_len;
+}
+
+static bool
+payload_matches(Relation index, const SiftDerivedRecord *old, const SiftSecInput *sec)
+{
+	const bool lookup = sec->tag == SEC_DERIVED_LIST;
+	SiftPart *part;
+	const SiftSecDirEntry *dir;
+	uint64 off = 0;
+
+	if (old == NULL || old->link.derived_gen == 0 || sec->data == NULL)
+		return false;
+	part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
+	dir = sift_part_section(part, sec->tag);
+	if (dir == NULL || dir->len != sec->len)
+		return false;
+	if (lookup)
+	{
+		SiftDerivedListHdr prev, next = *(const SiftDerivedListHdr *) sec->data;
+
+		sift_part_read_section_bytes(index, part, dir, 0, sizeof(prev), &prev);
+		if (!list_hdr_eq(&prev, &next))
+			return false;
+		off = sizeof(prev);
+	}
+	while (off < sec->len)
+	{
+		char bytes[BLCKSZ];
+		const Size n = Min(sizeof(bytes), sec->len - off);
+
+		sift_part_read_section_bytes(index, part, dir, off, n, bytes);
+		if (memcmp(bytes, (const char *) sec->data + off, n) != 0)
+			return false;
+		off += n;
+	}
+	return true;
+}
+
 static void
-build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc, uint32 part_id,
+write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
+{
+	in->part_gen = record->link.derived_gen = sift_manifest_new_gen(index, 1);
+	record->part = sift_part_write(index, in);
+	sift_uncommitted_guard_track_part(&build->guard, &record->part, SIFT_DERIVED_PART_ID);
+}
+
+static void
+build_directory(Relation index, const PreaggPartInput *input, const SiftPreaggIndexSpec *spec,
+				const SiftPartDesc *desc, const SiftGranuleDesc *dir, const bool *want, const bool *phys_want,
+				const SiftDictEnc *const *dicts, bool base_dict_ok, SiftDerivedBuild *build, MemoryContext cx)
+{
+	const bool has_lookup = spec->lookup.decl != NULL;
+	const uint64 cap = Max(build->budget / 2, UINT64_C(65536));
+	SiftDerivedListBuildView *view = build->lookup_view;
+	const bool dict_ref = spec->dict_leaves != NULL && spec->image_leaves == NULL && base_dict_ok;
+	SiftPartBuf dictsec = {0};
+
+	if (has_lookup && view == NULL)
+	{
+		MemoryContext saved = MemoryContextSwitchTo(build->guard.cx);
+
+		build->lookup_view = view = palloc_object(SiftDerivedListBuildView);
+		*view = sift_derived_list_prepare_on(&spec->lookup);
+		MemoryContextSwitchTo(saved);
+	}
+	if (spec->dict_leaves != NULL && !dict_ref)
+		dictsec = sift_dicts_section(dicts, spec->plan.ncols, input->base->store->spec.compress_alg, NULL);
+	for (uint32 g = 0; g < desc->ngranules; g++)
+	{
+		const uint32 nrows = dir[g].nrows;
+		const SiftDerivedRecord *old = build->previous != NULL ?
+			sift_derived_granule_record(build->previous, desc->part_gen, g) : NULL;
+		SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen,
+			.flags = SIFT_DERIVED_GRANULE_PAYLOAD | (dict_ref ? SIFT_DERIVED_BASE_DICT_REF : 0)},.granule = g};
+		SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len}};
+		SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = desc->level,.ncols = spec->plan.ncols,
+			.nrows = nrows,.ngranules = 1,.sections = sec,.nsections = dictsec.len != 0 ? 2 : 1,.inline_extent_cap = -1};
+		MemoryContext saved;
+		SiftPreaggBudget budget = {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
+		SiftPreaggBuild *pa;
+		SiftDerivedListBuild *lookup;
+
+		CHECK_FOR_INTERRUPTS();
+		if (input->dv != NULL)
+		{
+			const SiftDvGran *dg = sift_dv_granule(input->dv, g);
+			uint64 dead[SIFT_DV_MASK_WORDS];
+
+			record.link.src_ndead = dg != NULL ? sift_dv_mask64(dg, NULL, dead) : 0;
+			if (record.link.src_ndead != 0)
+				record.link.src_dv_gen = desc->dv_gen;
+		}
+		if (old != NULL && old->link.src_dv_gen == record.link.src_dv_gen &&
+			old->link.src_ndead == record.link.src_ndead && dictsec.len == 0 &&
+			(!has_lookup || sift_preagg_index_source_current(index, old)))
+		{
+			sift_derived_append(build, old);
+			continue;
+		}
+		saved = MemoryContextSwitchTo(cx);
+		pa = has_lookup ? NULL : sift_preagg_v2_begin(&spec->plan, 1, &budget);
+		lookup = has_lookup ? sift_derived_list_begin_granule(&spec->lookup, &spec->plan, cap, view) : NULL;
+		if (pa != NULL || lookup != NULL)
+		{
+			if (!add_granule(pa, lookup, g, 0, &dir[g], input, spec, want, phys_want, dicts))
+				record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
+			build->base_rows_rescanned += nrows;
+		}
+		if (lookup != NULL)
+		{
+			sec[0].tag = SEC_DERIVED_LIST;
+			sec[0].data = sift_derived_list_finish(lookup, 1, &sec[0].len);
+			record.lookup_stamp[0] = view->stamps.stamp[0];
+			record.lookup_stamp[1] = view->stamps.stamp[1];
+		}
+		else if (pa != NULL)
+			sec[0].data = sift_preagg_v2_finish(pa, &sec[0].len);
+		if (payload_matches(index, old, &sec[0]) && (dictsec.len == 0 || payload_matches(index, old, &sec[1])))
+		{
+			record.link.derived_gen = old->link.derived_gen;
+			record.part = old->part;
+			if (has_lookup && sift_preagg_index_source_current(index, old))
+				memcpy(record.lookup_stamp, old->lookup_stamp, sizeof(record.lookup_stamp));
+		}
+		else if (sec[0].data != NULL)
+			write_payload(index, &in, &record, build);
+		sift_derived_append(build, &record);
+		MemoryContextSwitchTo(saved);
+		MemoryContextReset(cx);
+	}
+}
+
+static void
+build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPartDesc *desc, uint32 part_id,
 		   const SiftPreaggIndexSpec *spec, const SiftDictEnc ***dicts_out, bool *base_dict_ok, uint32 *flags, SiftDerivedBuild *build, SiftSecInput *sec)
 {
 	SiftPart   *part = sift_part_open_desc(base->rel, desc, part_id);
@@ -389,9 +546,10 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 	const SiftColRemap *remap = base->store->host->build_col_remap != NULL ?
 		base->store->host->build_col_remap(base->store, base->rel, part, CurrentMemoryContext) : NULL;
 	const bool has_lookup = spec->lookup.decl != NULL;
+	const bool directory = spec->granularity == SIFT_PREAGG_GRANULE;
 	SiftPreaggBudget pa_budget = {.slack = SIFT_PAG_BUDGET_SLACK,.cap = Max(build->budget / 2, UINT64_C(65536))};
-	SiftDerivedListBuild *lookup = has_lookup ? sift_derived_list_begin_on(&spec->lookup, spec->plan.ncols, &spec->plan, part->hdr.ngranules) : NULL;
-	SiftPreaggBuild *pa = has_lookup ? NULL : sift_preagg_v2_begin(&spec->plan, part->hdr.ngranules, &pa_budget);
+	SiftDerivedListBuild *lookup = has_lookup && !directory ? sift_derived_list_begin_on(&spec->lookup, spec->plan.ncols, &spec->plan, part->hdr.ngranules) : NULL;
+	SiftPreaggBuild *pa = has_lookup || directory ? NULL : sift_preagg_v2_begin(&spec->plan, part->hdr.ngranules, &pa_budget);
 	PreaggPredicate predicate = predicate_begin(heap, spec->predicate);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg base granule");
 	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
@@ -401,8 +559,8 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 	bool        complete = true;
 
 	*base_dict_ok = remap == NULL;
-	if (has_lookup && lookup == NULL)
-		return;
+	if (has_lookup && !directory && lookup == NULL)
+		goto cleanup;
 	if ((desc->flags & SIFT_PART_FLAG_DV_SETTLED) && desc->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *grows = palloc_array(uint16, Max(part->hdr.ngranules, 1));
@@ -433,12 +591,17 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 		*flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 		goto cleanup;
 	}
+	if (directory)
+	{
+		build_directory(index, &input, spec, desc, dir, want, phys_want, dicts, *base_dict_ok, build, cx);
+		goto cleanup;
+	}
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 
 		CHECK_FOR_INTERRUPTS();
-		complete &= add_granule(pa, lookup, g, &dir[g], &input, spec, want, phys_want, dicts);
+		complete &= add_granule(pa, lookup, g, g, &dir[g], &input, spec, want, phys_want, dicts);
 		build->base_rows_rescanned += dir[g].nrows;
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
@@ -477,7 +640,9 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		.nrows = part->nrows,.ngranules = part->ngranules,.sections = sections,.nsections = 1,.inline_extent_cap = -1};
 	bool        base_dict_ok = true;
 
-	build_cube(heap, base, part, part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec);
+	build_cube(heap, index, base, part, part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec);
+	if (spec->granularity == SIFT_PREAGG_GRANULE)
+		return;
 	if (sec->data != NULL && sec->tag == SEC_PREAGG && spec->granularity != SIFT_PREAGG_GRANULE && in.ngranules > 1)
 	{
 		sec->data = merge_granules(index, &in, dicts, &sec->len);
@@ -485,7 +650,6 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	}
 	if (sec->data != NULL)
 	{
-		in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
 		if (spec->dict_leaves != NULL && spec->image_leaves == NULL && base_dict_ok &&
 			(sec->tag == SEC_DERIVED_LIST || spec->granularity == SIFT_PREAGG_GRANULE))
 			record.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
@@ -499,8 +663,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 				in.nsections = lengthof(sections);
 			}
 		}
-		record.part = sift_part_write(index, &in);
-		sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
+		write_payload(index, &in, &record, build);
 	}
 	sift_derived_append(build, &record);
 }

@@ -114,6 +114,7 @@ typedef struct MapBind
 	bool		is_per_fact;
 	const SiftPreaggPart *pp;
 	SiftPreaggStored *stored;
+	const SiftDerivedRecord *record;
 	int			cube;
 	int			nn_dim;
 	int			nn_meas;
@@ -136,6 +137,7 @@ typedef struct MapBind
 struct SiftAggMapPreagg
 {
 	UnRun	   *u;
+	bool		stored_granules;
 	const SiftAggSpec *spec;
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */

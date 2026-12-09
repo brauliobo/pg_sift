@@ -89,6 +89,10 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	{
 		const double covered = Min(rows, (double) ledger.header.total_linked_rows);
 		uint64      bytes = ledger.header.total_derived_bytes;
+		/* The granule layout reads its own headers and dictionaries at each probe. Charge
+		 * the bytes in common units so a wider cell cannot make that I/O cheaper. */
+		const Size unit = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
+			sizeof(SiftPreaggGroupHdr) : sift_pag_cell_size(&definition->plan.cube[0]);
 
 		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
 		{
@@ -108,7 +112,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 				bytes = global->part.nbytes;
 			sift_horizon_read_unguard(index, pinned);
 		}
-		cost = rows - covered + Min(covered, Max(groups, bytes / Max(sift_pag_cell_size(&definition->plan.cube[0]), 1)));
+		cost = rows - covered + Min(covered, Max(groups, bytes / unit));
 		if (cost >= rows)
 			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_COST, RelationGetRelationName(index));
 	}

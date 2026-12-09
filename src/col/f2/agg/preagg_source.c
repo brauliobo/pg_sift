@@ -2,11 +2,15 @@
 
 #include "access/genam.h"
 #include "pgstat.h"
+#include "nodes/makefuncs.h"
+#include "optimizer/optimizer.h"
+#include "utils/lsyscache.h"
 #include "core/horizon.h"
 
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/proj/overlay.h"
+#include "col/f2/part/vis.h"
 
 static int
 by_gen(const void *a, const void *b)
@@ -33,7 +37,7 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 }
 
 bool
-sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, bool allow_partial)
+sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals)
 {
 	Relation    derived;
 	SiftDerivedBase binding;
@@ -46,7 +50,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		return false;
 	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||
 		sift_derived_base_oid(heap, indexoid) != RelationGetRelid(base) ||
-		(!allow_partial && RelationGetIndexPredicate(derived) != NIL))
+		!predicate_implied_by(RelationGetIndexPredicate(derived), (List *) fact_quals, false))
 	{
 		index_close(derived, AccessShareLock);
 		return false;
@@ -68,6 +72,61 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	return true;
 }
 
+const SiftAggSpec *
+sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec)
+{
+	List *predicate = RelationGetIndexPredicate(stored->index);
+	SiftAggSpec *residual;
+
+	if (predicate == NIL || spec->vqual == NIL)
+		return spec;
+	residual = palloc_object(SiftAggSpec);
+	*residual = *spec;
+	residual->vqual = NIL;
+	residual->vqual_prune_n = 0;
+	foreach_ptr(Node, clause, spec->vqual)
+		if (!predicate_implied_by(list_make1(clause), predicate, false))
+		{
+			residual->vqual = lappend(residual->vqual, clause);
+			residual->vqual_prune_n += foreach_current_index(clause) < spec->vqual_prune_n;
+		}
+	return residual;
+}
+
+Bitmapset *
+sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base, const SiftColSchema *schema,
+								const SiftColPred *pred, int npred)
+{
+	List *predicate = RelationGetIndexPredicate(stored->index);
+	Bitmapset *implied = NULL;
+
+	for (int k = 0; predicate != NIL && k < npred; k++)
+	{
+		const SiftColDef *d = &schema->cols[pred[k].col];
+		AttrNumber att = d->attno;
+
+		if ((pred[k].op != SIFT_COLOP_ISNULL && pred[k].op != SIFT_COLOP_NOTNULL) ||
+			d->parent >= 0 || d->lane != 0 || (d->path != NULL && *d->path != '\0') || att <= 0)
+			continue;
+		if (base->rd_index != NULL)
+			att = base->rd_index->indkey.values[att - 1];
+		if (att > 0)
+		{
+			NullTest *test = makeNode(NullTest);
+			Oid typ, coll;
+			int32 typmod;
+
+			get_atttypetypmodcoll(stored->index->rd_index->indrelid, att, &typ, &typmod, &coll);
+			test->arg = (Expr *) makeVar(1, att, typ, typmod, coll, 0);
+			test->nulltesttype = pred[k].op == SIFT_COLOP_ISNULL ? IS_NULL : IS_NOT_NULL;
+			test->location = -1;
+			if (predicate_implied_by(list_make1(test), predicate, false))
+				implied = bms_add_member(implied, k);
+		}
+	}
+	return implied;
+}
+
 void
 sift_preagg_stored_close(SiftPreaggStored *stored)
 {
@@ -86,6 +145,25 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 	return record != NULL && record->link.derived_gen != 0 &&
 		record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
 		record->link.src_ndead == desc->ndead ? record : NULL;
+}
+
+const SiftDerivedRecord *
+sift_preagg_stored_granule(const SiftPreaggStored *stored, const SiftF2GranOffer *o)
+{
+	const SiftDerivedRecord *record;
+	uint64 mask[SIFT_DV_MASK_WORDS];
+	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
+
+	if (o->pend_hit || o->patch != NULL)
+		return NULL;
+	if (stored->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return sift_preagg_stored_part(stored, o->desc);
+	record = sift_derived_granule_record(&stored->ledger, o->desc->part_gen, o->g);
+	if (record == NULL || record->link.derived_gen == 0 || record->link.src_ndead != dead ||
+		(dead != 0 && (record->link.src_dv_gen != o->desc->dv_gen ||
+					  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)))
+		return NULL;
+	return record;
 }
 
 void

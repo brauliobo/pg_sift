@@ -100,10 +100,15 @@ sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Sna
 bool
 sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
-	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift dimension journal", ALLOCSET_SMALL_SIZES);
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext cx, old;
 	SiftConnKeys keys = {0};
-	bool		ok = sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
+	bool		ok;
+
+	if (stamp == NULL)
+		return true;
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift dimension journal", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(cx);
+	ok = sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
 		sift_jrnl_inserted_rows(heap, index, stamp, snap) == 0 &&
 		sift_jrnl_changed(heap, index, stamp, snap, 0, true, &keys) == SIFT_CONN_OK;
 

@@ -32,6 +32,8 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
+COMMENT ON ACCESS METHOD sift_preagg IS 'Stores aggregate summaries by part, granule, or across parts.';
+
 COMMENT ON OPERATOR CLASS sift.proj_ops USING sift_proj IS 'Default operator class for ordered projections.';
 COMMENT ON OPERATOR CLASS sift.preagg_ops USING sift_preagg IS 'Default operator class for pre-aggregated summaries.';
 COMMENT ON OPERATOR CLASS sift.scope_ops USING sift_scope IS 'Default operator class for scoped summaries.';

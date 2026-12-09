@@ -70,3 +70,11 @@ rejected unshredded path
 map rollup|t|t
 mapped array rollup|t|t
 storage integrity|t
+mapped fact distincts|t|t
+partial index used|t
+predicate required|t
+partial index refused|t
+mapped calendar|month|t|t
+mapped calendar|quarter|t|t
+mapped calendar|year|t|t
+packed set integrity|t
