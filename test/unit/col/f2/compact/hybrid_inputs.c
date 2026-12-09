@@ -63,6 +63,11 @@ sift_preagg_part_open(Relation r, const SiftPart *p)
 	return NULL;
 }
 
+void
+sift_hybrid_lookup_open(SiftHybridCtx *hx, SiftHybridIn *in)
+{
+}
+
 const SiftRangeZone *
 sift_range_zone_read(Relation r, const SiftPart *p, int *n)
 {

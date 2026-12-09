@@ -580,6 +580,22 @@ take_stamps(const SiftListLookupResolved *r, Snapshot snap, bool latest, SiftCon
 	return SIFT_CONN_OK;
 }
 
+static SiftDerivedListHdr
+derived_header(const SiftListLookupResolved *r, const SiftDerivedListBuildView *view)
+{
+	return (SiftDerivedListHdr) {
+		.magic = SIFT_DERIVED_MAGIC,.version = SIFT_DERIVED_VERSION,
+		.entity_relid = RelationGetRelid(r->heap[0]),.entity_jrnl_oid = RelationGetRelid(r->journal[0]),
+		.entity_rel_loc = r->heap[0]->rd_locator,.entity_jrnl_loc = r->journal[0]->rd_locator,.entity_stamp = view->stamps.stamp[0],
+		.lookup_relid = RelationGetRelid(r->heap[1]),.lookup_jrnl_oid = RelationGetRelid(r->journal[1]),
+		.lookup_rel_loc = r->heap[1]->rd_locator,.lookup_jrnl_loc = r->journal[1]->rd_locator,.lookup_stamp = view->stamps.stamp[1],
+		.fk_leaf = r->fk,.list_group1 = r->group + 1,.bypass_leaf = r->bypass,.n_out = r->out[1] ? 2 : 1,
+		.raw_key_leaf = {r->raw[0], r->raw[1]},.out_attnum = {r->out[0], r->out[1]},
+		.entity_pk_attnum = r->entity_pk,.entity_attr_attnum = r->entity_attr,.lk_attr_attnum = r->lk_attr,
+		.lk_key_attnum = {r->key[0], r->key[1]},
+	};
+}
+
 SiftDerivedListBuildView
 sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
 {
@@ -601,6 +617,7 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
 	{
 		view.snapshot = RegisterSnapshot(snap);
 		view.owns_snapshot = true;
+		view.header = derived_header(r, &view);
 		for (int i = 0; i < 2; i++)
 			view.stamps.journal[i] = RelationGetRelid(r->journal[i]);
 	}
@@ -665,7 +682,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	c = palloc0(sizeof(*c));
 	c->cx = cx;
 	c->str_cx = sift_mem_allocset_create(cx, "sift derived list strings");
-	c->lookup_cx = sift_mem_allocset_create(cx, "sift derived list lookup");
+	c->lookup_cx = sift_mem_generation_create(cx, "sift derived list lookup");
 	c->scan_cx = sift_mem_allocset_create(cx, "sift derived list scan");
 	c->scratch_cx = sift_mem_allocset_create(cx, "sift derived list scratch");
 	c->entity_wide_cx = sift_mem_allocset_create(cx, "sift derived list wide entity");
@@ -686,17 +703,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 		if (!c->snap)
 			goto fail;
 	}
-	c->h = (SiftDerivedListHdr) {
-		.magic = SIFT_DERIVED_MAGIC,.version = SIFT_DERIVED_VERSION,
-		.entity_relid = RelationGetRelid(r->heap[0]),.entity_jrnl_oid = RelationGetRelid(r->journal[0]),
-		.entity_rel_loc = r->heap[0]->rd_locator,.entity_jrnl_loc = r->journal[0]->rd_locator,.entity_stamp = view->stamps.stamp[0],
-		.lookup_relid = RelationGetRelid(r->heap[1]),.lookup_jrnl_oid = RelationGetRelid(r->journal[1]),
-		.lookup_rel_loc = r->heap[1]->rd_locator,.lookup_jrnl_loc = r->journal[1]->rd_locator,.lookup_stamp = view->stamps.stamp[1],
-		.fk_leaf = r->fk,.list_group1 = r->group + 1,.bypass_leaf = r->bypass,.n_out = r->out[1] ? 2 : 1,
-		.raw_key_leaf = {r->raw[0], r->raw[1]},.out_attnum = {r->out[0], r->out[1]},
-		.entity_pk_attnum = r->entity_pk,.entity_attr_attnum = r->entity_attr,.lk_attr_attnum = r->lk_attr,
-		.lk_key_attnum = {r->key[0], r->key[1]},
-	};
+	c->h = derived_header(r, view);
 	if (!entity_open_index(c))
 		goto fail;
 	if (!sift_derived_lookup_btree(c) || (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES))
@@ -707,7 +714,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	fact_heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), AccessShareLock);
 	c->fact_pk = RelationGetIndexAttrBitmap(fact_heap, INDEX_ATTR_BITMAP_PRIMARY_KEY);
 	table_close(fact_heap, AccessShareLock);
-	sift_derived_lookup_cache_reset(c);
+	sift_derived_lookup_cache_init(c);
 	c->estate = CreateExecutorState();
 	c->slot = table_slot_create(r->heap[1], &c->estate->es_tupleTable);
 	c->qual = ExecInitQual(r->qual, NULL);

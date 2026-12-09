@@ -22,7 +22,7 @@
 #include "core/compat.h"
 #include "core/subxact.h"
 
-#define LOOKUP_CACHE_MAX 262144
+#define LOOKUP_CACHE_MAX_ENTRIES 262144
 #define LOOKUP_CACHE_BYTES (DERIVED_DICT_BYTES + (UINT64CONST(2) << 20))
 #define LOOKUP_HEAP_CACHE_BYTES (DERIVED_DICT_BYTES + (UINT64CONST(4) << 20))
 
@@ -89,6 +89,8 @@ lookup_find(SiftDerivedListCache *c, const SiftDerivedLookupKey *key)
 	SiftDerivedLookupEntry probe = {.key = *key};
 	LookupBucket *bucket = lookup_table_lookup(c->lookup, &probe);
 
+	if (bucket && c->btree)
+		dlist_move_head(&c->lookup_lru, &bucket->entry->lru);
 	return bucket ? bucket->entry : NULL;
 }
 
@@ -262,33 +264,51 @@ lookup_add(SiftDerivedListCache *c, SiftDerivedLookupEntry *e)
 }
 
 void
-sift_derived_lookup_cache_reset(SiftDerivedListCache *c)
+sift_derived_lookup_cache_init(SiftDerivedListCache *c)
 {
-	MemoryContextReset(c->lookup_cx);
 	c->lookup = lookup_table_create(c->lookup_cx, 128, NULL);
+	dlist_init(&c->lookup_lru);
+}
+
+static void
+lookup_evict(SiftDerivedListCache *c)
+{
+	SiftDerivedLookupEntry *victim = dlist_tail_element(SiftDerivedLookupEntry, lru, &c->lookup_lru);
+
+	dlist_delete(&victim->lru);
+	lookup_table_delete(c->lookup, victim);
+	c->lookup_bytes -= victim->charge;
+	pfree(victim);
 }
 
 static SiftDerivedLookupEntry *
 lookup_entry_alloc(SiftDerivedListCache *c, Size need, Size budget)
 {
 	lookup_table_hash *lookup = c->lookup;
-	SiftDerivedLookupEntry *e;
+	const Size charge = MAXALIGN(need) + MAXIMUM_ALIGNOF;
 
-	if (lookup->members >= LOOKUP_CACHE_MAX || !sift_derived_cache_room(c->lookup_cx, need, budget))
+	if (c->btree)
+	{
+		while (!dlist_is_empty(&c->lookup_lru) &&
+			   (lookup->members >= LOOKUP_CACHE_MAX_ENTRIES || (c->lookup_bytes + charge + sizeof(LookupBucket) * lookup->size > budget || !sift_derived_cache_room(c->lookup_cx, need, budget))))
+			lookup_evict(c);
+		if (!sift_derived_cache_room(c->lookup_cx, need, budget))
+			return NULL;
+	}
+	else if (lookup->members >= LOOKUP_CACHE_MAX_ENTRIES || !sift_derived_cache_room(c->lookup_cx, need, budget))
 		return NULL;
-	e = MemoryContextAlloc(c->lookup_cx, need);
 	if (lookup->members >= lookup->grow_threshold)
 	{
-		uint64		newsize = lookup->size * 2;
+		const uint64 newsize = lookup->size * 2;
 
-		if (!sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize, budget))
-		{
-			pfree(e);
+		if (sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize + need, budget))
+			lookup_table_grow(lookup, newsize);
+		else if (c->btree)
+			lookup_evict(c);
+		else
 			return NULL;
-		}
-		lookup_table_grow(lookup, newsize);
 	}
-	return e;
+	return MemoryContextAlloc(c->lookup_cx, need);
 }
 
 static SiftDerivedLookupEntry *
@@ -316,14 +336,10 @@ cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const
 	if (need > budget)
 		return NULL;
 	e = lookup_entry_alloc(c, need, budget);
-	if (!e && c->btree && c->lookup->members > 0)
-	{
-		sift_derived_lookup_cache_reset(c);
-		e = lookup_entry_alloc(c, need, budget);
-	}
 	if (!e)
 		return NULL;
 	*e = *value;
+	e->charge = MAXALIGN(need) + MAXIMUM_ALIGNOF;
 	data = (char *) e + MAXALIGN(sizeof(*e));
 	for (int i = 0; i < c->h.n_out; i++)
 		if (out_size[i])
@@ -343,6 +359,11 @@ cache_key_insert(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, const
 	lookup_table_insert(c->lookup, e, &found);
 	Assert(!found);
 	Assert(MemoryContextMemAllocated(c->lookup_cx, true) <= budget);
+	if (c->btree)
+	{
+		dlist_push_head(&c->lookup_lru, &e->lru);
+		c->lookup_bytes += e->charge;
+	}
 	return e;
 }
 

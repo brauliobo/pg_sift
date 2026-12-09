@@ -186,22 +186,21 @@ sort_u32_codes(uint32 *vals, uint32 cnt)
 		qsort(vals, cnt, sizeof(uint32), u32_cmp_asc);
 }
 
-static void
-splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, int cube_idx, SiftPartBuf *cells, SiftPartBuf *dist)
+void
+sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *src, const SiftPreaggCubeDesc *cd, SiftPartBuf *cells, SiftPartBuf *dist)
 {
-	const SiftHybridIn *in = &hx->in[og->src_part];
-	const char *sec = in->pa_blob;
-	uint64		slen = in->pa_len;
+	const uint64 gen = src->part >= 0 ? hx->in[src->part].d.part_gen : 0;
+	const char *sec = src->sec;
+	uint64		slen = src->len;
 	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
-	const SiftPreaggCubeDesc *cd = &in->pp->cube[cube_idx];
 	const uint32 *pf = (const uint32 *) (sec + cd->gran_dir_off);
 	const uint32 size = sift_pag_cell_size(cd);
 	const SiftHybridDictPlan *dp = &hx->dp;
 	int			nc = hx->spec->ncols;
 
-	if (!sift_pag_gran_cells_ok(cd, pf, og->src_g, slen))
-		SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "the cells of a granule");
-	for (uint32 i = pf[og->src_g]; i < pf[og->src_g + 1]; i++)
+	if (!sift_pag_gran_cells_ok(cd, pf, src->granule, slen))
+		SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
+	for (uint32 i = pf[src->granule]; i < pf[src->granule + 1]; i++)
 	{
 		SiftPreaggGroupHdr *grp;
 		SiftPreaggDistRef *ref;
@@ -209,15 +208,23 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * size, size);
 		grp = (SiftPreaggGroupHdr *) (cells->data + cells->len - size);
 		if (!sift_preagg_copy_sketches(cd, grp, sec, slen, dist))
-			SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "a sketch of a preagg cell");
+			SIFT_SEG_CORRUPT(hx->rel, gen, "a sketch of a preagg cell");
 		for (int d = 0; d < cd->ndims; d++)
 			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && !(grp->dim_null_mask & (1U << d)))
 			{
 				int			lc = cd->dim_leaf[d];
-				const uint32 *map = dp->code_map[og->src_part * nc + lc];
+				const uint32 *map = src->part >= 0 && lc < nc ? dp->code_map[src->part * nc + lc] : NULL;
 
-				if (map != NULL && !dp->map_identity[og->src_part * nc + lc])
-					grp->keys[d] = sift_hybrid_union_code(hx, og->src_part, lc, (uint64) grp->keys[d]);
+				if (lc >= SIFT_DERIVED_LEAF_BASE)
+				{
+					int			i = lc - SIFT_DERIVED_LEAF_BASE;
+
+					if ((uint64) grp->keys[d] >= src->derived_count[i])
+						SIFT_SEG_CORRUPT(hx->rel, gen, "A derived list cell names a missing dictionary entry.");
+					grp->keys[d] = src->derived_codes[i][grp->keys[d]];
+				}
+				else if (map != NULL && !dp->map_identity[src->part * nc + lc])
+					grp->keys[d] = sift_hybrid_union_code(hx, src->part, lc, (uint64) grp->keys[d]);
 			}
 		{
 			uint32		nd = sift_pag_cell_ndist(cd);
@@ -228,14 +235,14 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 				uint32		off = ref[d].off;
 				int			di = cd->bin_meas != 0 ? (int) (d / (SIFT_PAG_NBINS + 1)) : (int) d;
 				int			lc = cd->dist_leaf[di];
-				const uint32 *map = dp->code_map[og->src_part * nc + lc];
-				bool		remap = map != NULL && !dp->map_identity[og->src_part * nc + lc];
+				const uint32 *map = src->part >= 0 && lc < nc ? dp->code_map[src->part * nc + lc] : NULL;
+				bool		remap = map != NULL && !dp->map_identity[src->part * nc + lc];
 
 				if (ref[d].len == 0)
 					continue;
 				if (hdr->dist_off == 0 || hdr->dist_off > slen || !sift_range_within(off, ref[d].len, slen - hdr->dist_off) ||
 					((ref[d].mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_U32_LIST && ref[d].len % sizeof(uint32) != 0))
-					SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "a set of distinct values");
+					SIFT_SEG_CORRUPT(hx->rel, gen, "a set of distinct values");
 				if (!remap || (ref[d].mode != SIFT_PDIST_U32_LIST && ref[d].mode != SIFT_PDIST_DICT_BM))
 				{
 					ref[d].off = (uint32) dist->len;
@@ -248,7 +255,7 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 
 					memcpy(vals, sec + hdr->dist_off + off, ref[d].len);
 					for (uint32 v = 0; v < cnt; v++)
-						vals[v] = sift_hybrid_union_code(hx, og->src_part, lc, vals[v]);
+						vals[v] = sift_hybrid_union_code(hx, src->part, lc, vals[v]);
 					sort_u32_codes(vals, cnt);
 					ref[d].off = (uint32) dist->len;
 					sift_part_buf_append(dist, vals, ref[d].len);
@@ -264,7 +271,7 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 					for (uint32 b = 0; b < ref[d].len; b++)
 						for (uint32 bits = bm[b]; bits != 0; bits &= bits - 1)
 						{
-							uint32		nc_val = sift_hybrid_union_code(hx, og->src_part, lc, b * 8 + __builtin_ctz(bits));
+							uint32		nc_val = sift_hybrid_union_code(hx, src->part, lc, b * 8 + __builtin_ctz(bits));
 
 							codes[cnt++] = nc_val;
 							max_code = Max(max_code, nc_val);
@@ -389,8 +396,11 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 			first[k][g] = (uint32) (at / csize);
 			if (og->is_pass)
 			{
-				cube[k].flags |= hx->in[og->src_part].pp->cube[k].flags;
-				splice_pass_preagg_gran(hx, og, k, &cells[k], &dist);
+				const SiftHybridIn *in = &hx->in[og->src_part];
+				const SiftHybridCellSource src = {.sec = in->pa_blob,.len = in->pa_len,.part = og->src_part,.granule = og->src_g};
+
+				cube[k].flags |= in->pp->cube[k].flags;
+				sift_hybrid_splice_cells(hx, &src, &in->pp->cube[k], &cells[k], &dist);
 			}
 			else if (rcd != NULL)
 			{

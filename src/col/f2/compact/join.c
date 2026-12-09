@@ -119,6 +119,8 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 		sorted[i].flags = (sorted[i].flags & ~(SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD)) | side;
 		src[i] = sift_part_open(rel, at[i]->header_blk, at[i]->part_gen, (uint32) part_id);
 		src[i]->io_mode = SIFT_IOS_MAINT_SEQ;
+		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
+			return false;
 		if (split && cut->epoch_kind != SIFT_EPOCH_NONE && has_mixed_time_nulls(rel, at[i], src[i], spec, cut))
 			return false;
 		level = Max(level, at[i]->level);

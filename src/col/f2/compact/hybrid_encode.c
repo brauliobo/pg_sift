@@ -240,6 +240,8 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 		og->gd.flags |= SIFT_GDESC_HAS_PREAGG;
 		og->rew_pa_sec = sift_preagg_v2_finish(pa, &og->rew_pa_len);
 	}
+	if (hx->derived != NULL)
+		sift_hybrid_lookup_encode(hx, gcols, og);
 	for (int c = 0; c < nc; c++)
 		if (dcodes[c] != NULL)
 			pfree(dcodes[c]);

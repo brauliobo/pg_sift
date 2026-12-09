@@ -292,13 +292,12 @@ sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGran
 	return bad;
 }
 
-/* Whether a cube of the pre-aggregates reads the dictionary codes of string column c: a dimension, a set of distinct values, or an element enum */
 static bool
-preagg_reads_codes(const SiftHybridCtx *hx, int c)
+cubes_read_codes(const SiftPreaggCubeDesc *cubes, const SiftPreaggSketchSpec sketches[][SIFT_PREAGG_MAX_SKETCHES], int ncubes, int c)
 {
-	for (int k = 0; hx->has_preagg && k < hx->pa_plan.ncubes; k++)
+	for (int k = 0; k < ncubes; k++)
 	{
-		const SiftPreaggCubeDesc *cd = &hx->pa_plan.cube[k];
+		const SiftPreaggCubeDesc *cd = &cubes[k];
 
 		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && cd->enum_leaf == c)
 			return true;
@@ -309,10 +308,19 @@ preagg_reads_codes(const SiftHybridCtx *hx, int c)
 			if (cd->dist_leaf[d] == c)
 				return true;
 		for (int s = 0; s < cd->nsketches; s++)
-			if (hx->pa_plan.sketches[k][s].kind == SIFT_PSK_HLL_BYTES && hx->pa_plan.sketches[k][s].leaf == c)
+			if (sketches[k][s].kind == SIFT_PSK_HLL_BYTES && sketches[k][s].leaf == c)
 				return true;
 	}
 	return false;
+}
+
+static bool
+preagg_reads_codes(const SiftHybridCtx *hx, int c)
+{
+	const SiftPreaggPart *derived = hx->derived_cubes;
+
+	return (hx->has_preagg && cubes_read_codes(hx->pa_plan.cube, hx->pa_plan.sketches, hx->pa_plan.ncubes, c)) ||
+		(derived != NULL && cubes_read_codes(derived->cube, derived->sketches, derived->hdr.ncubes, c));
 }
 
 bool

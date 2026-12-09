@@ -9,6 +9,8 @@
 
 #include "col/granule/granule.h"
 #include "col/ixscan.h"
+#include "lib/ilist.h"
+
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/lookup/sec.h"
@@ -65,6 +67,8 @@ typedef struct SiftDerivedLookupKey
 typedef struct SiftDerivedLookupEntry
 {
 	SiftDerivedLookupKey key;
+	dlist_node lru;
+	Size		charge;
 	const SiftDerivedStr *out[2];
 	uint32		dict_code[2];
 	uint32		dict_gen;
@@ -121,6 +125,8 @@ struct SiftDerivedListCache
 	ScanKeyData probe_sk[DERIVED_LOOKUP_MAX_KEYS];
 	IndexScanDesc lookup_scan;
 	struct lookup_table_hash *lookup;
+	dlist_head	lookup_lru;
+	Size		lookup_bytes;
 	EState	   *estate;
 	ExprState  *qual;
 	TupleTableSlot *slot;
@@ -130,7 +136,7 @@ struct SiftDerivedListCache
 };
 
 extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
-extern void sift_derived_lookup_cache_reset(SiftDerivedListCache *c);
+extern void sift_derived_lookup_cache_init(SiftDerivedListCache *c);
 extern bool sift_derived_lookup_btree(SiftDerivedListCache *c);
 extern bool sift_derived_qual_direct(List *qual);
 extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);

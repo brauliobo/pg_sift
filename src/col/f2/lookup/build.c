@@ -88,7 +88,11 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	old = MemoryContextSwitchTo(cx);
 	source = binding != NULL ? *binding : sift_list_lookup_source(index);
 	if (sift_list_lookup_resolve(&source, &r, false, NULL))
+	{
 		view = sift_derived_cache_prepare_view(&r);
+		if (view.snapshot && r.where)
+			view.where = MemoryContextStrdup(parent, r.where);
+	}
 	sift_list_lookup_resolved_close(&r, view.snapshot ? NoLock : AccessShareLock);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
@@ -109,6 +113,9 @@ sift_derived_list_view_end(SiftDerivedListBuildView *view)
 	}
 	if (view->owns_snapshot && view->snapshot)
 		UnregisterSnapshot(view->snapshot);
+	if (view->where)
+		pfree(view->where);
+	view->where = NULL;
 	view->snapshot = NULL;
 	view->owns_snapshot = false;
 	view->cache_failed = false;
@@ -420,6 +427,28 @@ derive_granule_ok(const SiftDerivedListBuild *b, const SiftColIn *cols, int nrow
 		}
 	}
 	return true;
+}
+
+void
+sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp)
+{
+	SiftPreaggPlan plan = {.ncubes = pp->hdr.ncubes,.ncols = b ? b->ncols + b->h.n_out : 0};
+	MemoryContext old;
+
+	if (!b)
+		return;
+	plan.exempt = (UINT64_C(1) << plan.ncubes) - 1;
+	for (int k = 0; k < plan.ncubes; k++)
+	{
+		plan.cube[k] = pp->cube[k];
+		for (int d = 0; d < plan.cube[k].ndims; d++)
+			if (plan.cube[k].dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE)
+				plan.cube[k].dim_leaf[d] += b->ncols - SIFT_DERIVED_LEAF_BASE;
+	}
+	old = MemoryContextSwitchTo(b->cx);
+	b->budget.slack = DERIVED_ROW_SLACK;
+	b->pa = sift_preagg_v2_begin(&plan, 1, &b->budget);
+	MemoryContextSwitchTo(old);
 }
 
 void

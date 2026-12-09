@@ -540,6 +540,14 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 			ext_flags |= SIFT_PART_EXT_PREAGG;
 		}
 	}
+	if (hx->derived != NULL)
+	{
+		uint64		derived_len = 0;
+		void	   *derived = sift_hybrid_lookup_splice(hx, grans, ng, &derived_len);
+
+		if (derived != NULL)
+			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, derived, derived_len, false);
+	}
 	if (hx->has_tstride)
 		sift_part_add_tstride_section(secs, &nsec, ng, tstride_off, &tstrides);
 	if (nrows <= UINT32_MAX && hx->any_tid_hash)

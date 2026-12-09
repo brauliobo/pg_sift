@@ -182,9 +182,10 @@ static HybFixture *hyb_cur;
 static void
 run_splice(void *arg)
 {
-	const SiftHybridOutGran og = {.is_pass = true,.src_part = 0,.src_g = 0};
+	const SiftHybridIn *in = &hyb_cur->in[0];
+	const SiftHybridCellSource src = {.sec = in->pa_blob,.len = in->pa_len,.part = 0,.granule = 0};
 
-	splice_pass_preagg_gran(&hyb_cur->hx, &og, 0, &hyb_cur->cells, &hyb_cur->dist);
+	sift_hybrid_splice_cells(&hyb_cur->hx, &src, &in->pp->cube[0], &hyb_cur->cells, &hyb_cur->dist);
 }
 
 static void

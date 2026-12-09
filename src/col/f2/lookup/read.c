@@ -5,7 +5,7 @@
 #include "agg/safety.h"
 #include "col/am/conn_route.h"
 #include "col/f2/lookup/decl.h"
-#include "col/f2/lookup/sec.h"
+#include "col/f2/lookup/build.h"
 #include "col/granule/part/int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -183,6 +183,21 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->entity_relid, AccessShareLock);
 	return false;
+}
+
+bool
+sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view)
+{
+	const SiftDerivedListHdr *a = &part->hdr;
+	const SiftDerivedListHdr *b = &view->header;
+
+	return view->snapshot && a->entity_relid == b->entity_relid && a->entity_jrnl_oid == b->entity_jrnl_oid &&
+		a->lookup_relid == b->lookup_relid && a->lookup_jrnl_oid == b->lookup_jrnl_oid &&
+		a->fk_leaf == b->fk_leaf && a->list_group1 == b->list_group1 && a->bypass_leaf == b->bypass_leaf && a->n_out == b->n_out &&
+		memcmp(a->raw_key_leaf, b->raw_key_leaf, sizeof(a->raw_key_leaf)) == 0 && memcmp(a->out_attnum, b->out_attnum, sizeof(a->out_attnum)) == 0 &&
+		a->entity_pk_attnum == b->entity_pk_attnum && a->entity_attr_attnum == b->entity_attr_attnum && a->lk_attr_attnum == b->lk_attr_attnum &&
+		memcmp(a->lk_key_attnum, b->lk_key_attnum, sizeof(a->lk_key_attnum)) == 0 &&
+		((part->where == NULL && view->where == NULL) || (part->where && view->where && strcmp(part->where, view->where) == 0));
 }
 
 void

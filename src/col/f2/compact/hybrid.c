@@ -86,8 +86,8 @@ same_optional_section(Relation rel, const SiftPart *a, const SiftPart *b, uint16
 	return eq;
 }
 
-static bool
-same_preagg_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b)
+bool
+sift_hybrid_same_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b)
 {
 	if (a == NULL || b == NULL || a->hdr.ncubes != b->hdr.ncubes)
 		return false;
@@ -198,6 +198,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		in->zones = input_section(rel, in->part, SEC_ZONES, (uint64) nc * in->ngranules * sizeof(SiftZone));
 		in->tix = input_section(rel, in->part, SEC_TID_INDEX, (uint64) in->ngranules * sizeof(SiftTidIndexEntry));
 		in->tid_end = input_section(rel, in->part, SEC_TID_OFFSETS, (uint64) in->ngranules * sizeof(uint32));
+		sift_hybrid_lookup_open(hx, in);
 		in->pp = sift_preagg_part_open(rel, in->part);
 		in->pa_blob = in->pp != NULL ? sift_part_read_section(rel, in->part, SEC_PREAGG, &in->pa_len) : NULL;
 		in->cs_blob = sift_part_read_section(rel, in->part, SEC_COL_STATS, &in->cs_len);
@@ -212,7 +213,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 			SIFT_SEG_CORRUPT(rel, in->part->hdr.part_gen, "The time stride index of the part does not hold its granules: %s.", wrong);
 		hx->has_tstride |= in->tstride_sec != NULL;
 		hx->any_tid_hash |= sift_part_section(in->part, SEC_TID_HASH) != NULL;
-		if (!in->force_rewrite && (!hx->spec->preagg || in->pp != NULL))
+		if (!in->force_rewrite && (!hx->spec->preagg || in->pp != NULL) && (hx->derived == NULL || in->derived != NULL))
 		{
 			if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)
 				best_l2 = at[i]->nrows, dom = i;
@@ -220,6 +221,10 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 				best_any = at[i]->nrows, dom = i;
 		}
 	}
+	if (hx->derived != NULL && dom < 0)
+		return false;
+	if (hx->derived != NULL)
+		hx->derived_cubes = hx->in[dom].derived->preagg;
 	hx->dp.dominant = dom >= 0 ? dom : 0;
 	hx->dp.nparts = hx->ngens;
 	hx->dp.ncols = nc;
@@ -293,12 +298,13 @@ classify_granules(SiftHybridCtx *hx, SiftHybClassItem **out_items, uint32 *out_t
 	for (int p = 0, idx = 0; p < hx->ngens; p++)
 	{
 		const SiftHybridIn *in = &hx->in[p];
-		bool		preagg_ok = !hx->has_preagg || same_preagg_cubes(hx->in[dom].pp, in->pp);
+		bool		preagg_ok = !hx->has_preagg || sift_hybrid_same_cubes(hx->in[dom].pp, in->pp);
+		bool		derived_ok = hx->derived == NULL || (in->derived && sift_hybrid_same_cubes(hx->derived_cubes, in->derived->preagg));
 
 		for (uint32 g = 0; g < in->ngranules; g++, idx++)
 		{
 			bool		ep_ok = true;
-			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok ||
+			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok || !derived_ok ||
 				!sift_hybrid_granule_xid_passable(hx, &in->dir[g]) ||
 				granule_row_dead(&in->dead, g) ||
 				(hx->fold != NULL && sift_compact_fold->folds_granule(hx->fold, in->d.part_gen, g)) ||
@@ -569,7 +575,7 @@ bool
 sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
 						  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
 						  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-						  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold,
+						  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold, SiftDerivedListBuildView *derived, bool copy_only,
 						  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 						  SiftPartDesc **out, int *nout)
 {
@@ -577,7 +583,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	uint16		max_lvl = 0;
 	MemoryContext hcx,
 				old;
-	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens,.fold = fold};
+	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens,.fold = fold,.derived = derived};
 	SiftHybClassItem *items = NULL;
 	uint32		total_g = 0,
 				n_pass;
@@ -600,7 +606,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		return false;
 	hcx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact hybrid");
 	old = MemoryContextSwitchTo(hcx);
-	if (!init_inputs(&hx, at, parts_in, deads) || (n_pass = classify_granules(&hx, &items, &total_g)) == 0)
+	if (!init_inputs(&hx, at, parts_in, deads) || (n_pass = classify_granules(&hx, &items, &total_g)) == 0 || (copy_only && n_pass != total_g))
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(hcx);
