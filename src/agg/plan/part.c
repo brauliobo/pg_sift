@@ -578,7 +578,7 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAg
 		first->ops = sift_store_caps_intersect(first->ops, sift_store_ops_for_oid(s->reloid, s->is_table), CurrentMemoryContext);
 	}
 	MemoryContextDelete(pp->signatures);
-	first->spec.relid = rels[0];
+	first->spec.relid = template->reloid;
 	first->spec.is_table = false;
 	first->spec.nparts = nleaves;
 	first->spec.part_index = rels;
@@ -726,7 +726,7 @@ sift_agg_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 
-	return rel->reloptkind == RELOPT_BASEREL && rel->part_scheme != NULL && rte->inh && rte->relkind == RELKIND_PARTITIONED_TABLE && rte->tablesample == NULL &&
+	return IS_SIMPLE_REL(rel) && rel->part_scheme != NULL && rte->inh && rte->relkind == RELKIND_PARTITIONED_TABLE && rte->tablesample == NULL &&
 		rel->lateral_relids == NULL && !agg_query_has_rls(root) && agg_rel_security_ok(root, rel) && !sift_agg_reads_other_score(root, rel->relid);
 }
 

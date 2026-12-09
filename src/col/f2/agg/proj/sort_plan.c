@@ -17,6 +17,7 @@
 #include "nodes/extensible.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/appendinfo.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -299,12 +300,33 @@ store_att(const SortPlan *p, AttrNumber attno)
 	return 0;
 }
 
+static const EquivalenceMember *
+order_member(const EquivalenceClass *ec)
+{
+	const EquivalenceMember *only = NULL;
+
+	foreach_node(EquivalenceMember, em, ec->ec_members)
+	{
+		if (em->em_is_child)
+			continue;
+		if (only != NULL)
+			return NULL;
+		only = em;
+	}
+	return only;
+}
+
 static bool
 add_order(SortPlan *p, const PathKey *pk)
 {
 	const EquivalenceClass *ec = pk->pk_eclass;
-	const EquivalenceMember *em = linitial(ec->ec_members);
-	const Var  *v = list_length(ec->ec_members) == 1 && !ec->ec_has_volatile ? rel_var(p->rel, (const Node *) em->em_expr) : NULL;
+	const EquivalenceMember *em = ec->ec_has_volatile ? NULL : order_member(ec);
+	Node       *expr = em != NULL ? (Node *) em->em_expr : NULL;
+
+	if (expr != NULL && p->rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
+		expr = adjust_appendrel_attrs_multilevel(p->root, expr, p->rel,
+												find_base_rel(p->root, bms_singleton_member(p->rel->top_parent_relids)));
+	const Var  *v = rel_var(p->rel, expr);
 	SortSpec   *s = &p->spec;
 	int			att = v != NULL ? store_att(p, v->varattno) : 0;
 	int			leaf = att > 0 ? p->store->att_first[att] : -1;
@@ -503,8 +525,8 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 	const bool	ulim = root->query_pathkeys == NIL && limit_ok(root);
 
 	return q->commandType == CMD_SELECT && (lookup || ordered || ulim) && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
-		q->groupClause == NIL && q->distinctClause == NIL && q->setOperations == NULL && !agg_query_has_rls(root) && q->rowMarks == NIL && rel->reloptkind == RELOPT_BASEREL &&
-		bms_membership(root->all_baserels) == BMS_SINGLETON && rel->lateral_relids == NULL && rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !rte->inh &&
+		q->groupClause == NIL && q->distinctClause == NIL && q->setOperations == NULL && !agg_query_has_rls(root) && q->rowMarks == NIL && IS_SIMPLE_REL(rel) &&
+		bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids) && rel->lateral_relids == NULL && rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !rte->inh &&
 		rte->tablesample == NULL && agg_rel_security_ok(root, rel);
 }
 

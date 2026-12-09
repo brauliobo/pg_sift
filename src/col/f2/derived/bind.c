@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/attmap.h"
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/relation.h"
@@ -7,8 +8,10 @@
 #include "access/table.h"
 #include "catalog/index.h"
 #include "catalog/indexing.h"
+#include "catalog/partition.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_inherits.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
@@ -227,14 +230,74 @@ sift_derived_depend(Relation index, Oid old, Relation base)
 	sift_depend(&from, &to, DEPENDENCY_NORMAL);
 }
 
+Oid
+sift_derived_named_base(Relation heap, const char *name)
+{
+	List       *heaps = list_make1_oid(RelationGetRelid(heap));
+	Oid         base = InvalidOid;
+
+	if (heap->rd_rel->relispartition)
+		heaps = list_concat(heaps, get_partition_ancestors(RelationGetRelid(heap)));
+	foreach_oid(oid, heaps)
+	{
+		Oid         index = get_relname_relid(name, get_rel_namespace(oid));
+
+		if (sift_relid_relam(index) == sift_catalog()->col_am && IndexGetRelation(index, true) == oid)
+		{
+			base = index;
+			break;
+		}
+	}
+	list_free(heaps);
+	return base;
+}
+
+Oid
+sift_derived_partition_base(Oid base, Relation heap)
+{
+	Oid         result = InvalidOid;
+	List       *indexes;
+
+	if (!OidIsValid(base) || IndexGetRelation(base, false) == RelationGetRelid(heap))
+		return base;
+	indexes = RelationGetIndexList(heap);
+	foreach_oid(index, indexes)
+		if (get_rel_relispartition(index) && sift_relid_relam(index) == sift_catalog()->col_am)
+		{
+			List       *parents = get_partition_ancestors(index);
+
+			if (list_member_oid(parents, base))
+				result = index;
+			list_free(parents);
+			if (OidIsValid(result))
+				break;
+		}
+	list_free(indexes);
+	return result;
+}
+
+/* pg_dump creates both indexes on the leaf before attaching either. Use the same definition match as ATTACH. */
+static bool
+unattached_base(Relation leaf, Relation parent, const IndexInfo *info, const AttrMap *map)
+{
+	return !leaf->rd_rel->relispartition &&
+		CompareIndexInfo(BuildIndexInfo(leaf), info, leaf->rd_indcollation, parent->rd_indcollation,
+						 leaf->rd_opfamily, parent->rd_opfamily, map);
+}
+
 SiftDerivedBase
-sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool notice)
+sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool building)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	const char *base_error = NULL;
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *name = sift_derived_base_name(index);
-	Oid         pinned = name != NULL ? get_relname_relid(name, RelationGetNamespace(heap)) : InvalidOid;
+	List       *indexes = heap->rd_rel->relam != sift_catalog()->tbl_am ? RelationGetIndexList(heap) : NIL;
+	Oid         named = name != NULL ? sift_derived_named_base(heap, name) : InvalidOid;
+	Oid         pinned = sift_derived_partition_base(named, heap);
+	Relation    ancestor = NULL;
+	IndexInfo  *ancestor_info = NULL;
+	AttrMap    *map = NULL;
 	int         natts = RelationGetDescr(heap)->natts;
 	SiftDerivedBase candidate = {.leaf = palloc_array(int16, natts + 1)};
 	SiftDerivedBase best = {.leaf = palloc_array(int16, natts + 1)};
@@ -243,6 +306,15 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 	Oid         col_am = sift_catalog()->col_am;
 
 	candidate.required = best.required = required_attrs(index);
+	if (building && OidIsValid(named) && !OidIsValid(pinned))
+	{
+		Relation    parent = table_open(IndexGetRelation(named, false), AccessShareLock);
+
+		ancestor = index_open(named, AccessShareLock);
+		ancestor_info = BuildIndexInfo(ancestor);
+		map = build_attrmap_by_name(RelationGetDescr(heap), RelationGetDescr(parent), false);
+		table_close(parent, AccessShareLock);
+	}
 
 	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
 	{
@@ -255,17 +327,18 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 		}
 	}
 	else
-		foreach_oid(oid, RelationGetIndexList(heap))
+		foreach_oid(oid, indexes)
 		{
 			int         n;
 			const char *why;
 
-			if ((name != NULL && oid != pinned) || list_member_oid(exclude, oid) || sift_relid_relam(oid) != col_am || sift_scope_journal_managed(oid))
+			if ((name != NULL && oid != pinned && ancestor == NULL) || list_member_oid(exclude, oid) || sift_relid_relam(oid) != col_am || sift_scope_journal_managed(oid))
 				continue;
 			candidate.rel = try_relation_open(oid, AccessShareLock);
 			if (candidate.rel == NULL)
 				continue;
-			if (covering(heap, index, &candidate, predicate))
+			if ((ancestor == NULL || unattached_base(candidate.rel, ancestor, ancestor_info, map)) &&
+				covering(heap, index, &candidate, predicate))
 			{
 				why = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
 				if (why != NULL)
@@ -290,6 +363,11 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 			sift_derived_base_close(&candidate, heap);
 		}
 
+	if (ancestor != NULL)
+	{
+		free_attrmap(map);
+		index_close(ancestor, AccessShareLock);
+	}
 	if (required && best.rel == NULL)
 	{
 		if (base_error != NULL)
@@ -308,7 +386,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 						   required_columns(heap, best.required)),
 				 errhint("Create a covering sift_col index or choose one with WITH (base = 'index_name').")));
 	}
-	if (notice && name == NULL && matches != 0)
+	if (building && name == NULL && matches != 0)
 	{
 		if (matches == 1)
 			ereport(NOTICE, (errmsg("bound to base index \"%s\"", RelationGetRelationName(best.rel))));

@@ -1,0 +1,14 @@
+\set ECHO none
+initial bindings|t|t|t
+ordered projection|t|t
+partitionwise preaggregate|t|t
+propagated base|t
+attached bindings|t|t|t
+refresh inherited|t
+attached parity|t|t|t|t
+detached binding|t|t
+detached parity|t|t
+reattached binding|t|t
+detached subtree|t|t
+reattached subtree|t|t|t
+integrity|t

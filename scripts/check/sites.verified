@@ -192,4 +192,5 @@ src/col/f2/derived/bind.c	sift_derived_base_oid	guarded	pg_depend is a fixed sys
 src/col/f2/derived/bind.c	sift_derived_bind	guarded	sift_derived_bound accepts a missing relation and produces an empty binding
 src/col/f2/derived/refresh.c	sift_derived_maintain	guarded	IndexGetRelation with missing_ok false raises for an invalid index before the owning table is opened
 src/table/utility.c	alter_derived	guarded	the DDL end trigger opens the table and index while the ALTER holds their locks
+src/col/f2/derived/ddl.c	sift_derived_set_options	guarded	pg_class (RelationRelationId) is a fixed system catalog
 src/table/f2/ddl.c	hot_blocking_attrs	guarded	the index OID comes from RelationGetIndexList of the open table and is opened under AccessShareLock as in PostgreSQL RelationGetIndexAttrBitmap

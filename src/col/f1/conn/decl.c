@@ -16,6 +16,7 @@
 #include "catalog/dependency.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/partition.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
@@ -249,15 +250,40 @@ drop_stale_edges(Oid child, List *keep)
 	list_free(stale);
 }
 
-/* The oid of the table a declaration names: an unqualified name is in the schema of the table of the index (CREATE INDEX builds with a restricted search_path and a dump restores with an empty one) */
+/* The oid of the table a declaration names: an unqualified name is in the schema of the table of the index, or of an ancestor partition (CREATE INDEX builds with a restricted search_path and a dump restores with an empty one) */
 Oid
 sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok)
 {
 	char	   *home = schema ? NULL : get_namespace_name(get_rel_namespace(index_table));
 	RangeVar   *rv = makeRangeVar(schema ? (char *) schema : home, (char *) name, -1);
-	Oid			relid = RangeVarGetRelid(rv, lock, missing_ok);
+	bool		try_ancestors = schema == NULL && OidIsValid(index_table) && get_rel_relispartition(index_table);
+	Oid			relid = RangeVarGetRelid(rv, lock, missing_ok || try_ancestors);
 
 	pfree(rv);
+	if (!OidIsValid(relid) && try_ancestors)
+	{
+		List	   *ancestors = get_partition_ancestors(index_table);
+
+		foreach_oid(anc, ancestors)
+		{
+			char	   *ns = get_namespace_name(get_rel_namespace(anc));
+
+			rv = makeRangeVar(ns, (char *) name, -1);
+			relid = RangeVarGetRelid(rv, lock, true);
+			pfree(rv);
+			if (ns != NULL)
+				pfree(ns);
+			if (OidIsValid(relid))
+				break;
+		}
+		list_free(ancestors);
+		if (!OidIsValid(relid) && !missing_ok)
+		{
+			rv = makeRangeVar(home, (char *) name, -1);
+			relid = RangeVarGetRelid(rv, lock, false);
+			pfree(rv);
+		}
+	}
 	if (home != NULL)
 		pfree(home);
 	return relid;

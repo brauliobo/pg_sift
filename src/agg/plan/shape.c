@@ -242,7 +242,7 @@ sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output
 	rte = planner_rt_fetch(input_rel->relid, root);
 	return rte->rtekind == RTE_RELATION && rte->tablesample == NULL && input_rel->lateral_relids == NULL && output_rel->reltarget != NULL && agg_rel_security_ok(root, input_rel) &&
 		((sift_agg_rte_stored(rte) && !rte->inh) ||
-		 (rte->relkind == RELKIND_PARTITIONED_TABLE && rte->inh && input_rel->reloptkind == RELOPT_BASEREL && input_rel->part_scheme != NULL));
+		 (rte->relkind == RELKIND_PARTITIONED_TABLE && rte->inh && input_rel->part_scheme != NULL));
 }
 
 typedef struct DependentCols

@@ -1,0 +1,1 @@
+col/f2/derived_partitioned	src/agg/plan/part.c:sift_agg_partition_paths src/agg/plan/shape.c:sift_agg_plan_shape src/col/f2/agg/preagg_plan.c:choose_preagg src/col/f2/agg/proj/sort_plan.c:shape_ok src/col/f2/derived/bind.c:sift_derived_partition_base src/col/f2/derived/ddl.c:sync_partition src/table/utility.c:alter_derived_tree

@@ -51,6 +51,10 @@ DO $$ BEGIN
 		CREATE EVENT TRIGGER sift_derived_ddl_end ON ddl_command_end WHEN TAG IN ('ALTER INDEX')
 		EXECUTE FUNCTION sift_internal.derived_ddl();
 	END IF;
+	IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_event_trigger WHERE evtname = 'sift_derived_partition_ddl') THEN
+		CREATE EVENT TRIGGER sift_derived_partition_ddl ON ddl_command_end WHEN TAG IN ('CREATE INDEX', 'CREATE TABLE', 'ALTER TABLE')
+		EXECUTE FUNCTION sift_internal.derived_ddl();
+	END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION sift.check(index regclass DEFAULT NULL, heapallindexed bool DEFAULT false, max_problems int DEFAULT 100)

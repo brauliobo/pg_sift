@@ -20,6 +20,7 @@
 #include "commands/event_trigger.h"
 #include "commands/tablecmds.h"
 #include "executor/spi.h"
+#include "miscadmin.h"
 #include "nodes/parsenodes.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
@@ -34,8 +35,8 @@
 #include "col/api/rel.h"
 #include "core/cachebudget.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/derived.h"
-#include "core/inspect.h"
 #include "core/ops.h"
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
@@ -503,16 +504,16 @@ owns_drop_index(Oid oid)
 		object_ownercheck(NamespaceRelationId, get_rel_namespace(oid), GetUserId());
 }
 
-typedef struct DropIndexHeap
+typedef struct IndexHeapLock
 {
 	Oid         oid;
 	LOCKMODE    lock;
-} DropIndexHeap;
+} IndexHeapLock;
 
 static void
-lock_drop_heap(const RangeVar *rv, Oid oid, Oid old_oid, void *arg)
+lock_index_heap(const RangeVar *rv, Oid oid, Oid old_oid, void *arg)
 {
-	DropIndexHeap *heap = arg;
+	IndexHeapLock *heap = arg;
 	Oid         next = OidIsValid(oid) ? IndexGetRelation(oid, true) : InvalidOid;
 
 	if (next == heap->oid)
@@ -546,12 +547,12 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 		RangeVar   *rv = makeRangeVarFromNameList(names);
 		Oid         oid = RangeVarGetRelid(rv, NoLock, true);
 		Oid         am = OidIsValid(oid) ? sift_relid_relam(oid) : InvalidOid;
-		DropIndexHeap heap = {.lock = lock};
+		IndexHeapLock heap = {.lock = lock};
 
 		if (OidIsValid(am) && (am == col_am || sift_am_oid_is_derived(am)) && owns_drop_index(oid) &&
 			(!stmt->concurrent || get_rel_relkind(oid) == RELKIND_INDEX))
 		{
-			oid = RangeVarGetRelidExtended(rv, lock, RVR_MISSING_OK, lock_drop_heap, &heap);
+			oid = RangeVarGetRelidExtended(rv, lock, RVR_MISSING_OK, lock_index_heap, &heap);
 			if (OidIsValid(oid))
 				drop = list_concat_unique_oid(drop, find_all_inheritors(oid, NoLock, NULL));
 		}
@@ -584,9 +585,49 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 }
 
 static void
-alter_derived(const AlterTableStmt *stmt, bool before)
+alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind)
 {
-	bool        options = false;
+	Oid         heapoid = IndexGetRelation(oid, false);
+	Relation    index;
+	bool        partitioned;
+
+	check_stack_depth();
+	if (!object_ownercheck(RelationRelationId, oid, GetUserId()))
+		aclcheck_error(ACLCHECK_NOT_OWNER, OBJECT_INDEX, sift_rel_name(oid));
+	LockRelationOid(heapoid, ShareUpdateExclusiveLock);
+	index = index_open(oid, ShareUpdateExclusiveLock);
+	partitioned = index->rd_rel->relkind == RELKIND_PARTITIONED_INDEX;
+	EventTriggerAlterTableStart((Node *) stmt);
+	EventTriggerAlterTableRelid(oid);
+	sift_derived_set_options(index, cmds);
+	foreach_node(AlterTableCmd, cmd, cmds)
+		EventTriggerCollectAlterTableSubcmd((Node *) cmd, InvalidObjectAddress);
+	EventTriggerAlterTableEnd();
+	if (partitioned)
+	{
+		List       *children = find_inheritance_children(oid, NoLock);
+
+		foreach_oid(child, children)
+			alter_derived_tree(child, stmt, cmds, rebind);
+		list_free(children);
+	}
+	else
+	{
+		Relation    heap = table_open(sift_rel_must_exist(heapoid), NoLock);
+
+		sift_derived_alter(heap, index, rebind);
+		table_close(heap, NoLock);
+	}
+	if (rebind)
+		sift_derived_localize_base(index);
+	index_close(index, NoLock);
+}
+
+static void
+alter_derived(AlterTableStmt *stmt, bool before)
+{
+	List       *options = NIL;
+	List       *remaining = NIL;
 	bool        rebind = false;
 	bool        scope_definition = false;
 	Oid         oid;
@@ -595,7 +636,7 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 	foreach_node(AlterTableCmd, cmd, stmt->cmds)
 		if (cmd->subtype == AT_SetRelOptions || cmd->subtype == AT_ResetRelOptions)
 		{
-			options = true;
+			options = lappend(options, cmd);
 			foreach_node(DefElem, opt, (List *) cmd->def)
 			{
 				bool        base = strcmp(opt->defname, "base") == 0;
@@ -604,15 +645,28 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 				scope_definition |= !base && strcmp(opt->defname, "refresh") != 0 && strcmp(opt->defname, "populate") != 0;
 			}
 		}
-	if (!options)
+		else
+			remaining = lappend(remaining, cmd);
+	if (options == NIL)
 		return;
 	oid = RangeVarGetRelid(stmt->relation, NoLock, true);
 	if (!OidIsValid(oid) || !sift_am_oid_is_derived(sift_relid_relam(oid)))
 		return;
 	if (get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX)
 	{
-		if (before && object_ownercheck(RelationRelationId, oid, GetUserId()))
-			sift_refuse_partitioned_index(true, get_rel_name(oid));
+		IndexHeapLock heap = {.lock = ShareUpdateExclusiveLock};
+
+		if (!before || !object_ownercheck(RelationRelationId, oid, GetUserId()))
+			return;
+		oid = RangeVarGetRelidExtended(stmt->relation, heap.lock, RVR_MISSING_OK, lock_index_heap, &heap);
+		if (!OidIsValid(oid) || get_rel_relkind(oid) != RELKIND_PARTITIONED_INDEX || !sift_am_oid_is_derived(sift_relid_relam(oid)))
+			return;
+		if (scope_definition)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("cannot change the definition of a partitioned derived index"),
+							errhint("Create a new derived index with the desired definition.")));
+		alter_derived_tree(oid, stmt, options, rebind);
+		stmt->cmds = remaining;
 		return;
 	}
 	heapoid = IndexGetRelation(oid, false);
@@ -632,6 +686,8 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 		Relation    index = index_open(oid, NoLock);
 
 		sift_derived_alter(heap, index, rebind);
+		if (rebind)
+			sift_derived_localize_base(index);
 		index_close(index, NoLock);
 		table_close(heap, NoLock);
 	}
@@ -642,15 +698,19 @@ sift_derived_ddl(PG_FUNCTION_ARGS)
 {
 	EventTriggerData *event;
 	Node       *stmt;
+	bool        before;
 
 	if (!CALLED_AS_EVENT_TRIGGER(fcinfo))
 		ereport(ERROR, (errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED), errmsg("not fired by the event trigger manager")));
 	event = (EventTriggerData *) fcinfo->context;
 	stmt = event->parsetree;
+	before = strcmp(event->event, "ddl_command_start") == 0;
 	if (IsA(stmt, DropStmt) && stmt != (const Node *) prepared_drop && !castNode(DropStmt, stmt)->concurrent)
 		prepare_drop_indexes(castNode(DropStmt, stmt), NULL);
 	else if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_INDEX)
-		alter_derived(castNode(AlterTableStmt, stmt), strcmp(event->event, "ddl_command_start") == 0);
+		alter_derived(castNode(AlterTableStmt, stmt), before);
+	if (!before)
+		sift_derived_partition_ddl(stmt);
 	PG_RETURN_NULL();
 }
 

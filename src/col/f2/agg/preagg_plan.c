@@ -47,7 +47,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	bool        any = false;
 
 	if (!sift_enable_scan || !OidIsValid(am) || sift_agg_limit_of(root->parse) != 0 || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
-		!bms_equal(root->all_baserels, rel->relids))
+		!bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))
 		return rows;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 		if (ix->relam == am && !ix->hypothetical)

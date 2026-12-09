@@ -608,14 +608,14 @@ sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapsh
 
 /* The tag of the journal index if hop j of the scope is the journal's relation and the journal's first column the column that hop journals: the declaration resolved by names, nothing locked */
 static AttrNumber
-hop_tagatt(const SiftScopeSpec *s, int j, Oid home, Relation heap, Relation index)
+hop_tagatt(const SiftScopeSpec *s, int j, Oid fact, Relation heap, Relation index)
 {
 	const SiftScopeRel *r = j == 0 ? &s->rel : j == 1 ? s->joined : s->via;
-	Oid			nsp = r->schema != NULL ? get_namespace_oid(r->schema, true) : home;
+	Oid			relid = (r->schema != NULL || OidIsValid(fact)) ? sift_conn_relation_oid(fact, r->schema, r->name, NoLock, true) : InvalidOid;
 	AttrNumber	a,
 				b;
 
-	if (!OidIsValid(nsp) || get_relname_relid(r->name, nsp) != RelationGetRelid(heap))
+	if (relid != RelationGetRelid(heap))
 		return InvalidAttrNumber;
 	a = get_attnum(RelationGetRelid(heap), r->a);
 	b = get_attnum(RelationGetRelid(heap), r->b);
@@ -660,8 +660,7 @@ sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index)
 {
 	MemoryContext cx,
 				old;
-	Oid			fact = InvalidOid,
-				home;
+	Oid			fact = InvalidOid;
 	char	   *text;
 	const char *err = NULL;
 	SiftScopeSpecs *specs;
@@ -673,10 +672,9 @@ sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index)
 	old = MemoryContextSwitchTo(cx);
 	text = owner_scope_text(owner, index->rd_rel->relam, &fact);
 	specs = text != NULL && strcmp(text, "off") != 0 ? sift_scope_parse(text, &err) : NULL;
-	home = OidIsValid(fact) ? get_rel_namespace(fact) : InvalidOid;
 	for (int i = 0; specs != NULL && i < specs->n && att == InvalidAttrNumber; i++)
 		for (int j = 0; j < sift_scope_njournals(specs->s[i]) && att == InvalidAttrNumber; j++)
-			att = hop_tagatt(specs->s[i], j, home, heap, index);
+			att = hop_tagatt(specs->s[i], j, fact, heap, index);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return att;

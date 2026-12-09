@@ -39,6 +39,7 @@ TESTING_REGRESS += col/f2/delta_pred_prune
 TESTING_REGRESS += col/f2/delta_pull_sink
 TESTING_REGRESS += col/f2/delta_unnest_pull
 TESTING_REGRESS += col/f2/derived_edge_correctness
+TESTING_REGRESS += col/f2/derived_partitioned
 TESTING_REGRESS += col/f2/derived_preagg_table_xact
 TESTING_REGRESS += col/f2/derived_scope_cic
 TESTING_REGRESS += col/f2/derived_scope_country
