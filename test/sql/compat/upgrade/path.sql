@@ -61,11 +61,14 @@ SELECT kind, object, required, command, reason ~ '^[0-9]+ of [0-9]+ event trigge
 SELECT sift.ddl_hooks_enable(true) > 0 AS enabled;
 SELECT count(*) AS hooks_rows_after FROM sift.upgrade_commands() WHERE kind = 'hooks';
 
--- a view over sift.indexes and a function over sift.status: this release has the stale_scopes column, so the update keeps both and nothing depends on what it drops;
--- a 6.0 release candidate without it (its sift.status names no stale_scopes) has the update drop both and make them again, which the two stop
+-- Views and SQL functions block replacement of sift.indexes and sift.status when either status column is missing.
 CREATE VIEW up_indexes AS SELECT relation, state FROM sift.indexes;
 CREATE FUNCTION up_state(rel regclass) RETURNS text LANGUAGE sql BEGIN ATOMIC SELECT state FROM sift.status(rel); END;
 SELECT count(*) AS dependency_rows_now FROM sift.upgrade_check() WHERE kind = 'dependency';
+BEGIN;
+UPDATE pg_proc SET proargnames = array_replace(proargnames, 'struct_pending_blocks', 'struct_pending_rc') WHERE oid = 'sift.status(regclass)'::regprocedure;
+SELECT object, detected, status FROM sift.upgrade_check() WHERE kind = 'dependency' ORDER BY object;
+ROLLBACK;
 BEGIN;
 UPDATE pg_proc SET proargnames = array_replace(proargnames, 'stale_scopes', 'stale_scope_rc') WHERE oid = 'sift.status(regclass)'::regprocedure;
 SELECT object, detected, status FROM sift.upgrade_check() WHERE kind = 'dependency' ORDER BY object;

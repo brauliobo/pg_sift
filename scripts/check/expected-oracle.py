@@ -10,7 +10,7 @@ A verdict that is f on purpose (a test of an operator that must not match, score
 scripts/check/expected-oracle.allow, one `file:column<TAB>hits<TAB>reason` a row: the exact number of cells, so a new one in the same column fails and is read."""
 import re, sys, glob, os
 
-ORACLE = {'agree', 'agrees', 'agreed', 'same', 'equal', 'equals', 'match', 'matches', 'matched', 'ok', 'identical', 'equivalent', 'passed', 'pass'}
+ORACLE = {'bounded', 'agree', 'agrees', 'agreed', 'same', 'equal', 'equals', 'match', 'matches', 'matched', 'ok', 'identical', 'equivalent', 'passed', 'pass'}
 BAD_CELL = re.compile(r'\b(FAIL|FAILED|MISMATCH|DIFFERENT)\b')
 FALSE = {'f', 'false'}
 SEP = re.compile(r'^-+(\+-+)+$|^-+$')

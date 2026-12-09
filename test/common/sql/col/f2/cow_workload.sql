@@ -25,7 +25,7 @@ BEGIN
 END $$;
 
 CREATE VIEW pg_temp.cow_space AS
-SELECT s.relation_blocks AS total_blocks, s.pending_blocks, st.util_pct,
+SELECT s.relation_blocks AS total_blocks, s.pending_blocks, st.util_pct, st.struct_pending_blocks,
        (SELECT sum(nblocks) FROM sift.col_extents('cow_idx')
         WHERE what IN ('meta', 'partdir', 'partlist', 'tier_dir', 'fsm_list', 'meta_pool')) AS meta_blocks,
        (SELECT max(part_gen) FROM sift.parts('cow_idx')) AS max_gen

@@ -55,10 +55,10 @@ step w_baseline {
 	CREATE TEMP TABLE cow_before AS SELECT relation_blocks FROM sift.space('cow_idx');
 }
 step w_churn { CALL cow_churn(); }
-# Commit 2 adds struct_pending_blocks <= 32 while pinned.
 step w_check {
 	SELECT a.relation_blocks <= b.relation_blocks * 2.5 + 256 AS growth_bounded,
 	       st.util_pct >= 40.0 AS utilization_ok,
+	       st.struct_pending_blocks <= 32 AS structural_bounded,
 	       (SELECT count(*) FROM sift.check('cow_idx', true)) AS check_errors
 	FROM sift.space('cow_idx') a CROSS JOIN cow_before b CROSS JOIN sift.status('cow_idx') st;
 
@@ -76,7 +76,6 @@ step w_check {
 	      (TABLE cow_heap EXCEPT ALL TABLE cow_sift)) d;
 }
 step w_vacuum { VACUUM cow_rows; }
-# Commit 2 also checks struct_pending_blocks = 0.
-step w_reclaimed { SELECT pending_blocks = 0 AS drained FROM sift.space('cow_idx'); }
+step w_reclaimed { SELECT pending_blocks = 0 AS drained, struct_pending_blocks FROM sift.space('cow_idx') CROSS JOIN sift.status('cow_idx'); }
 
 permutation w_freeze w_baseline u_begin r_begin w_churn w_check r_read r_commit u_commit w_vacuum w_reclaimed

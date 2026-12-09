@@ -39,7 +39,7 @@ check "the release candidate maint_queue and index_size_breakdown answer on the 
 
 out=$(q "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1); rc=$?
 check "the update over the release candidate SQL succeeds" test $rc -eq 0
-check "sift.status has every column of 6.0" test "$(q "SELECT proargnames[cardinality(proargnames)] FROM pg_proc WHERE oid = 'sift.status(regclass)'::regprocedure")" == stale_scopes
+check "sift.status has every column of 6.0" test "$(q "SELECT proargnames[cardinality(proargnames)] FROM pg_proc WHERE oid = 'sift.status(regclass)'::regprocedure")" == struct_pending_blocks
 check "sift.indexes is made again as a member of the extension" test "$(q "SELECT count(*) FROM pg_depend WHERE objid = 'sift.indexes'::regclass AND refclassid = 'pg_extension'::regclass AND deptype = 'e'")" == 1
 check "sift.indexes reads the new sift.status" test "$(q "SELECT kind || ':' || health FROM sift.indexes WHERE relation = 'ev_col'::regclass")" == sift_col:ok
 check "maint_queue and sift.activity have last_sqlstate" \

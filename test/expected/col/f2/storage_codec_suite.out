@@ -412,7 +412,7 @@ SELECT part_gen > 0 AS ok, level, nrows, key_lo, key_hi, has_xid FROM sift._test
 SELECT sift._test_f2_check('t_idx');
              _test_f2_check              
 -----------------------------------------
- parts=4 quarantined=7/7 meta_free=18/32
+ parts=4 quarantined=3/3 meta_free=19/32
 (1 row)
 
 -- The time strides read back exactly across a range of part sizes.

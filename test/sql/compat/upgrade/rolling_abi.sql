@@ -48,7 +48,7 @@ FROM unnest((SELECT proargnames FROM pg_proc WHERE oid = 'sift.status(regclass)'
 SELECT cardinality(proallargtypes) - 1 AS rc_columns FROM pg_proc WHERE proname = 'status_rc';
 SELECT relation, am, state, live_rows FROM pg_temp.status_rc('ra_events_col');
 SELECT to_jsonb(r) - ARRAY['shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes']
-	   = (SELECT to_jsonb(s) - ARRAY['dirty_granules', 'stale_scopes', 'shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes'] FROM sift.status('ra_events_col') s) AS same_columns
+	   = (SELECT to_jsonb(s) - ARRAY['dirty_granules', 'stale_scopes', 'struct_pending_blocks', 'shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes'] FROM sift.status('ra_events_col') s) AS same_columns
 FROM pg_temp.status_rc('ra_events_col') r;
 SELECT count(*) AS health_checks FROM sift_internal.health_over((SELECT jsonb_agg(to_jsonb(s) || jsonb_build_object('relation', s.relation::oid, 'table_name', s.table_name::oid))
 																 FROM pg_temp.status_rc('ra_events_col') s), 'ra_events_col') WHERE severity = 'error';

@@ -36,6 +36,7 @@ step w_churn: CALL cow_churn();
 step w_check: 
 	SELECT a.relation_blocks <= b.relation_blocks * 2.5 + 256 AS growth_bounded,
 	       st.util_pct >= 40.0 AS utilization_ok,
+	       st.struct_pending_blocks <= 32 AS structural_bounded,
 	       (SELECT count(*) FROM sift.check('cow_idx', true)) AS check_errors
 	FROM sift.space('cow_idx') a CROSS JOIN cow_before b CROSS JOIN sift.status('cow_idx') st;
 
@@ -52,9 +53,9 @@ step w_check:
 	      UNION ALL
 	      (TABLE cow_heap EXCEPT ALL TABLE cow_sift)) d;
 
-growth_bounded|utilization_ok|check_errors
---------------+--------------+------------
-t             |t             |           0
+growth_bounded|utilization_ok|structural_bounded|check_errors
+--------------+--------------+------------------+------------
+t             |t             |t                 |           0
 (1 row)
 
 QUERY PLAN                        
@@ -79,9 +80,9 @@ count|   sum|max_length
 step r_commit: COMMIT;
 step u_commit: COMMIT;
 step w_vacuum: VACUUM cow_rows;
-step w_reclaimed: SELECT pending_blocks = 0 AS drained FROM sift.space('cow_idx');
-drained
--------
-t      
+step w_reclaimed: SELECT pending_blocks = 0 AS drained, struct_pending_blocks FROM sift.space('cow_idx') CROSS JOIN sift.status('cow_idx');
+drained|struct_pending_blocks
+-------+---------------------
+t      |                    0
 (1 row)
 

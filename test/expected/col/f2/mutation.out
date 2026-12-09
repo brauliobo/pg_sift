@@ -159,7 +159,7 @@ SELECT sift._test_f2_slab_flush('s_idx', 1, NULL);
 SELECT sift._test_f2_check('s_idx');
              _test_f2_check             
 ----------------------------------------
- parts=1 quarantined=3/3 meta_free=9/16
+ parts=1 quarantined=1/1 meta_free=8/16
 (1 row)
 
 -- Deletes: below 64 rows they wait in the pending buffer and are subtracted when counting; more go straight to deletion vectors
@@ -274,9 +274,9 @@ SELECT level, nrows, ndead, has_dv FROM sift._test_f2_parts('d_idx', 1, NULL);
 (1 row)
 
 SELECT sift._test_f2_check('d_idx');
-              _test_f2_check               
--------------------------------------------
- parts=1 quarantined=13/44 meta_free=16/32
+              _test_f2_check              
+------------------------------------------
+ parts=1 quarantined=8/39 meta_free=18/32
 (1 row)
 
 -- A delete by a transaction that rolled back does not hide the row; per-row visibility is used until the deleter is settled
@@ -325,7 +325,7 @@ SELECT granule, kind, ndead, unsettled FROM sift._test_f2_dv('a_idx', 1, NULL, :
 SELECT sift._test_f2_check('a_idx');
              _test_f2_check             
 ----------------------------------------
- parts=1 quarantined=3/3 meta_free=8/16
+ parts=1 quarantined=1/1 meta_free=7/16
 (1 row)
 
 DROP TABLE t;

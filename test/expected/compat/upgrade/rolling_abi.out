@@ -73,7 +73,7 @@ SELECT relation, am, state, live_rows FROM pg_temp.status_rc('ra_events_col');
 (1 row)
 
 SELECT to_jsonb(r) - ARRAY['shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes']
-	   = (SELECT to_jsonb(s) - ARRAY['dirty_granules', 'stale_scopes', 'shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes'] FROM sift.status('ra_events_col') s) AS same_columns
+	   = (SELECT to_jsonb(s) - ARRAY['dirty_granules', 'stale_scopes', 'struct_pending_blocks', 'shm_hit_pct', 'shm_manifest_cached', 'shm_manifest_bytes'] FROM sift.status('ra_events_col') s) AS same_columns
 FROM pg_temp.status_rc('ra_events_col') r;
  same_columns 
 --------------

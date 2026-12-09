@@ -99,6 +99,8 @@ SIFT_SHM_MANIFEST_SLOTS	the slots of the manifest registry (core/shm/manifest.h)
 SIFT_RETIRED_SLOTS	the slots of the retired lease pool table (core/shm/lease_retired.h): evicts empty (n=0) entries first and falls back to orphan notes when full; no write is refused
 SIFT_F2_MAX_RANGES	key ranges of one predicate that the zones of a part prune: a speed threshold, the rows are the same
 SIFT_FUSE_MAX_SPANS	disjoint lead-key spans of a shared scan: arms beyond the capacity take another scan
+SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES	metadata pages drained from the structural queue per foreground allocation
+SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS	metadata slabs returned per foreground allocation after structural reclaim
 SIFT_FSM_CLASS_QUEUE	the tag of the queue of released extents among the lists of the allocator (a list is told by it), not a bound
 SIFT_FSM_MAX_EXTENT	the largest size class of the allocator of format major 2: derived from the number of classes
 SIFT_TAIL_MAX_PIECES	the extents the free space below a cut may be cut into for the pieces of a part that move below it (col/f2/tail_plan.h): a free space in more pieces would give the part more extents than the file gains
