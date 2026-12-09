@@ -31,6 +31,7 @@ setup
    (id, entity_id, event_date, deleted_at, doc, kind_code)
   WITH (key_order = 'entity_id, event_date',
         paths = 'doc.mapped astext, doc.items[].cat astext, doc.items[].sub astext, doc.items[].pol astext, doc.items[].score float8',
+        preagg = 'cube(kind_code; deleted_at)',
         buckets = 'doc.items[].score: [6, 8]',
         list_lookup = 'doc.items: entity_id -> dl_entities(id, class) | dl_labels(class, cat=cat, sub=sub) -> (label, detail) where label IS NOT NULL bypass doc.mapped');
   CREATE FUNCTION dl_derived(regclass)

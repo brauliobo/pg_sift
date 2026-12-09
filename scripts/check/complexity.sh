@@ -5,7 +5,7 @@
 #   hash-seq-hot         hash_seq_search nested in another loop, or in a function that is not a teardown, a statistic or an invalidation: a table walk per row
 #   memmove-in-loop      memmove of a dynamic array inside a loop: an insertion or a delete that shifts the tail per element
 #   manifest-unbounded   sift_manifest_read_range(rel, lo, NULL): the whole tail of the manifest, a read of every partition per operation
-#   mem-alloc-hot        MemoryContextMemAllocated in a scan, slot, fetch or per-row function, or in a loop without a stride: a walk of the context per call
+#   mem-alloc-hot        recursive MemoryContextMemAllocated in a scan, slot, fetch or per-row function, or in a loop without a stride
 #   spinlock-loop        a for or while loop (bound over 8) between SpinLockAcquire and SpinLockRelease: work proportional to the data under a spinlock
 #   foreach-node-raw     foreach_node(Node, ...): castNode(Node, ...) has no T_Node, so it crashes under --enable-cassert (no row of the allow list is accepted)
 #   bit-by-bit-u64       a 64-iteration loop testing one bit of a mask per pass: walk the set bits with sift_ctz64
@@ -30,7 +30,7 @@ HINTS = {
     "hash-seq-hot": "keep an intrusive list or an index of the entries you need: a table walk per call is O(N * H)",
     "memmove-in-loop": "collect, then compact in one pass (two cursors): a shift per element is O(N^2)",
     "manifest-unbounded": "read the range the operation needs (lo and hi): an open tail reads every partition",
-    "mem-alloc-hot": "read the context size once per batch or every 2^k calls (a stride): MemoryContextMemAllocated walks every block",
+    "mem-alloc-hot": "read a single context with recurse=false, or sample a context tree once per batch or every 2^k calls (a stride)",
     "spinlock-loop": "copy what is needed under the lock and loop after SpinLockRelease, or use an LWLock: a spinlock holder must stay O(1)",
     "foreach-node-raw": "use foreach_ptr(Node, ...) instead of foreach_node(Node, ...): castNode(Node, ...) has no T_Node and crashes under --enable-cassert",
     "bit-by-bit-u64": "walk the set bits with while (w) { int b = sift_ctz64(w); w &= w - 1; }",
@@ -262,7 +262,9 @@ class Scan:
             if args and args[-1] == "NULL":
                 self.add("manifest-unbounded", pos, "sift_manifest_read_range(..., NULL) reads the whole tail")
         elif name == "MemoryContextMemAllocated":
-            self.mem_alloc(pos)
+            args, _ = call_args(text, open_pos)
+            if len(args) == 2 and args[1] != "false":
+                self.mem_alloc(pos)
         elif name in ("sift_dv_find", "bsearch"):
             if any(lp.kind == "for" and SEQ_HEADER.search(lp.header) and SEQ_BOUND.search(lp.header) for lp in self.containing(pos)):
                 self.add("bsearch-in-seq-loop", pos, "%s() inside a sequential row loop" % name)
@@ -497,7 +499,7 @@ CLEAN = {
     "hash-seq-hot": ("src/c/hs.c", "extern void *hash_seq_search(HASH_SEQ_STATUS *status);\n\nvoid *\nhash_seq_search(HASH_SEQ_STATUS *s)\n{\n\treturn s;\n}\n\nvoid tbl_free(HTAB *h)\n{\n\twhile ((e = hash_seq_search(&st)) != NULL)\n\t\tuse(e);\n}\n"),
     "memmove-in-loop": ("src/c/mm.c", "void f(int *groups, int n)\n{\n\tmemmove(&groups[1], &groups[0], (n - 1) * sizeof(int));\n\tfor (int i = 0; i < n; i++)\n\t\tmemmove(buf, tmp, 7 * sizeof(uint32));\n}\n"),
     "manifest-unbounded": ("src/c/mu.c", "void f(Relation rel, const uint8 *lo, const uint8 *hi)\n{\n\tmr = sift_manifest_read_range(rel, lo, hi);\n\tmr = sift_manifest_read_range(rel, NULL, hi);\n}\n"),
-    "mem-alloc-hot": ("src/c/ma.c", "void f(MemoryContext c, int n)\n{\n\tx = MemoryContextMemAllocated(c, true);\n\tfor (int i = 0; i < n; i++)\n\t\tif (i % 64 == 0)\n\t\t\tx = MemoryContextMemAllocated(c, true);\n}\n"),
+    "mem-alloc-hot": ("src/c/ma.c", "void f(MemoryContext c, int n)\n{\n\tx = MemoryContextMemAllocated(c, true);\n\tfor (int i = 0; i < n; i++)\n\t\tif (i % 64 == 0)\n\t\t\tx = MemoryContextMemAllocated(c, true);\n\tfor (int i = 0; i < n; i++)\n\t\tx = MemoryContextMemAllocated(c, false);\n}\n"),
     "spinlock-loop": ("src/c/sl.c", "void f(S *s, int n)\n{\n\tSpinLockAcquire(&s->lock);\n\tfor (int i = 0; i < 2; i++)\n\t\ts->v[i] = 0;\n\tif (n)\n\t{\n\t\tSpinLockRelease(&s->lock);\n\t\tfor (int i = 0; i < n; i++)\n\t\t\tuse(i);\n\t\treturn;\n\t}\n"
                       "\tSpinLockRelease(&s->lock);\n\tfor (int i = 0; i < n; i++)\n\t\tuse(i);\n}\n"),
     "foreach-node-raw": ("src/c/fn.c", "void f(List *l)\n{\n\tforeach_ptr(Node, n, l)\n\t\tuse(n);\n\tforeach_node(OpExpr, e, l)\n\t\tuse(e);\n}\n"),

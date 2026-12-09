@@ -4,7 +4,7 @@
 
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/measure.h"
-#include "col/f2/preagg/merge.h"
+#include "col/f2/preagg/merge.c"
 #include "col/hll.h"
 #include "col/kll.h"
 #include "core/limits.h"
@@ -457,6 +457,69 @@ check_bad_distinct_length(void)
 	SIFT_CHECK(sift_pag_dist(&cube, sift_pag_group(&cube, gran.cells, 0), 0)->mode == SIFT_PDIST_OVERFLOW);
 }
 
+static void
+check_merge_memory(void)
+{
+	const SiftDictEnc dict = {.n = SIFT_PAG_DIST_BM_BITS};
+	const SiftDictEnc *dicts[] = {&dict};
+	const SiftPreaggMergeDicts md = {.base = dicts,.ncols = 1};
+	const SiftPreaggSketchSpec spec = {.kind = SIFT_PSK_HLL64};
+	const SiftPreaggMergePart part = {0};
+
+	for (int sketch = 0; sketch <= 1; sketch++)
+	{
+		const SiftPreaggCubeDesc cube = {.ndistinct = 1 - sketch,.nsketches = sketch};
+		char		bytes[1 + SIFT_HLL_HDR + SIFT_HLL_M * 6 / 8 + 1] = {0};
+		FixturePart src = {.section.len = sizeof(bytes),.bytes = bytes};
+		const SiftPreaggPart pp = {.part = &src.part,.hdr.dist_off = 1,.sec_tag = SEC_PREAGG,.sec_len = sizeof(bytes)};
+		union
+		{
+			SiftPreaggSketchRef sketch;
+			SiftPreaggDistRef dist;
+		} ref = {0};
+		struct
+		{
+			SiftPreaggGroupHdr hdr;
+			uint8		ref[sizeof(ref)];
+		} row = {.hdr.row_count = 1};
+		SiftPreaggGran gran = {.ncells = 1,.cells = &row,.pp = &pp};
+		MergeGroups groups = {.cube = &cube,.dicts = &md,.sketches = &spec,.engine.cx = CurrentMemoryContext};
+		void	   *padding;
+
+		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		if (sketch)
+		{
+			SiftHll hll;
+			StringInfoData wire;
+
+			sift_hll_init(&hll, CurrentMemoryContext);
+			initStringInfo(&wire);
+			sift_hll_add(&hll, sift_hll_hash_i64(1));
+			SIFT_CHECK(sift_hll_encode(&hll, &wire));
+			memcpy(bytes + 1, wire.data, wire.len);
+			ref.sketch.len = sizeof(bytes) - 1;
+			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
+			section_reads = 0;
+			SIFT_CHECK(!merge_group(&groups, &part, &gran, 0));
+			SIFT_CHECKF(section_reads == 0, "oversized HLL is refused before reading its bytes");
+			ref.sketch.len = wire.len;
+			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
+		}
+		else
+		{
+			ref.dist = (SiftPreaggDistRef) {.mode = SIFT_PDIST_U32_LIST,.len = sizeof(uint32)};
+			memcpy(row.ref, &ref.dist, sizeof(ref.dist));
+		}
+
+		padding = palloc(SIFT_PAG_AGG_CAP - pgshim_live_bytes() - 64);
+		SIFT_CHECKF(!merge_group(&groups, &part, &gran, 0),
+					"merge stops when %s state crosses the cap", sketch ? "HLL" : "distinct");
+		pfree(padding);
+		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		pgshim_reset();
+	}
+}
+
 int
 main(void)
 {
@@ -467,6 +530,7 @@ main(void)
 	const SiftPreaggGranularity modes[] = {SIFT_PREAGG_PART, SIFT_PREAGG_GRANULE, SIFT_PREAGG_GLOBAL};
 
 	pgshim_keep();
+	check_merge_memory();
 	check_overflow();
 	check_fact_rollup();
 	check_sketch_rollups();

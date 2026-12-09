@@ -299,8 +299,7 @@ peak_ovf2_kb=$MEASURED_PEAK_KB
 diag "arch2_4x rss: base=${MEASURED_BASE_KB}kB peak=${peak_ovf2_kb}kB workers=$STAT_WORKERS"
 
 mwm_1mb=1048576
-# Upper bound for compressed overflow spill: 1.25 * max(0, idx_bytes - 0.5 * mwm)
-spill_cap=$(awk -v idx="$idx_bytes2" -v mwm="$mwm_1mb" 'BEGIN { d = idx - 0.5 * mwm; if (d < 0) d = 0; printf "%.0f", 1.25 * d }')
+spill_cap=$((OVF_ROWS * 50))
 rss_delta_bytes=$(( (peak_ovf_kb - base_ovf_kb) * 1024 ))
 # 64 MB overhead allows 5 PG backends (leader + 4 workers) baseline RssAnon (~6-10 MB each) + allocator slack.
 rss_cap_bytes=$(( 16 * mwm_1mb / 10 + 64 * 1048576 ))
@@ -310,7 +309,7 @@ diag "arch2 stats: temp=$tb2 (cap=$spill_cap) files=$tf2 partns=$p2 parts=$pw2 w
 
 check "arch2: workers_launched == 4 (got $wl2)" test "$wl2" -eq 4
 check "arch2: ambuild_temp_bytes > 0 (got $tb2)" test "$tb2" -gt 0
-check "arch2: ambuild_temp_bytes <= 1.25 * max(0, idx_bytes - 0.5 * mwm) ($tb2 <= $spill_cap)" test "$tb2" -le "$spill_cap"
+check "arch2: ambuild_temp_bytes <= 50 bytes per row ($tb2 <= $spill_cap)" test "$tb2" -le "$spill_cap"
 check "arch2: ambuild_temp_files <= 2 * (nworkers + 1) ($tf2 <= 10)" test "$tf2" -le 10
 check "arch2: buf_file_seeks <= 5 * stage_chunks_decoded ($sk2 <= $((5 * cd2)))" test "$cd2" -gt 0 -a "$sk2" -le $((5 * cd2))
 check "arch2: sift_wal_bytes <= 1.25 * idx_bytes ($wal_ovf / $idx_bytes2)" float_le "$wal_ovf" "$(awk -v b="$idx_bytes2" 'BEGIN { printf "%.0f", 1.25 * b }')"

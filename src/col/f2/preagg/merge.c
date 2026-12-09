@@ -5,7 +5,7 @@
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/sketch.h"
-#include "col/kll.h"
+#include "col/hll.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -219,23 +219,26 @@ merge_group(MergeGroups *groups, const SiftPreaggMergePart *part, const SiftPrea
 		}
 	id = sift_preagg_engine_group(&groups->engine, sift_preagg_key_hash(key.dim_null_mask, key.keys, cd->ndims),
 								 &(MergeKey) {groups, &key, in}, merge_key_equal, merge_group_init, SIFT_PAG_AGG_CAP / size);
-	if (id == PG_UINT64_MAX || (id < n && !merge_cell(cd, (SiftPreaggGroupHdr *) sift_pag_group(cd, groups->cells.data, (uint32) id), in)))
+	if (id == PG_UINT64_MAX || MemoryContextMemAllocated(groups->engine.cx, false) > SIFT_PAG_AGG_CAP ||
+		(id < n && !merge_cell(cd, (SiftPreaggGroupHdr *) sift_pag_group(cd, groups->cells.data, (uint32) id), in)))
 		return false;
 	for (int s = 0; s < cd->nsketches; s++)
 	{
 		const SiftPreaggSketchRef *ref = sift_pag_sketch(cd, in, s);
+		const SiftPreaggSketchSpec *spec = &groups->sketches[s];
+		const uint32 max_len = spec->kind < SIFT_PSK_KLL ? SIFT_HLL_HDR + SIFT_HLL_M * 6 / 8 : SIFT_KLL_WIRE_MAX;
 		SiftPreaggSketch *sk = (SiftPreaggSketch *) groups->sketch_states.data + id * cd->nsketches + s;
 		uint8	   *blob;
 		bool		ok;
 
 		if (ref->len == 0)
 			continue;
-		if (ref->len > SIFT_KLL_WIRE_MAX)
+		if (ref->len > max_len)
 			return false;
 		blob = sift_preagg_dist_span_read(gran->rel, gran->pp, ref->off, ref->len);
-		ok = sift_preagg_sketch_merge(sk, &groups->sketches[s], blob, ref->len, groups->engine.cx);
+		ok = sift_preagg_sketch_merge(sk, spec, blob, ref->len, groups->engine.cx);
 		pfree(blob);
-		if (!ok)
+		if (!ok || MemoryContextMemAllocated(groups->engine.cx, false) > SIFT_PAG_AGG_CAP)
 			return false;
 	}
 	distinct = nd > 0 ? (SiftPreaggDistinct *) groups->distinct.data + id * nd : NULL;
@@ -243,7 +246,8 @@ merge_group(MergeGroups *groups, const SiftPreaggMergePart *part, const SiftPrea
 	{
 		const uint16 leaf = cd->dist_leaf[cd->bin_meas ? d / (SIFT_PAG_NBINS + 1) : d];
 
-		if (!merge_distinct(&distinct[d], part, gran, sift_pag_dist(cd, in, d), leaf, merge_dict(groups, leaf)))
+		if (!merge_distinct(&distinct[d], part, gran, sift_pag_dist(cd, in, d), leaf, merge_dict(groups, leaf)) ||
+			MemoryContextMemAllocated(groups->engine.cx, false) > SIFT_PAG_AGG_CAP)
 			return false;
 	}
 	return true;

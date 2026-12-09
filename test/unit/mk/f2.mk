@@ -79,7 +79,7 @@ LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD) col/f2/preagg/delta.c
 TESTS += col/f2/preagg/v2_dist_lazy
 AUTOSTUB += col/f2/preagg/v2_dist_lazy
 XFLAGS_col/f2/preagg/v2_dist_lazy = $(XFLAGS_BASE)
-LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c
+LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c $(PREAGG_SKETCH)
 
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
@@ -206,7 +206,7 @@ LIB_col/f2/cube/ent_month = $(filter-out col/f2/cube/ent_month.c,$(LIB_col/f2/cu
 
 TESTS += col/f2/preagg/merge
 AUTOSTUB += col/f2/preagg/merge
-LIB_col/f2/preagg/merge = $(PREAGG_BUILD) col/f2/preagg/merge.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+LIB_col/f2/preagg/merge = $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 
 TESTS += col/f2/preagg/path
 AUTOSTUB += col/f2/preagg/path

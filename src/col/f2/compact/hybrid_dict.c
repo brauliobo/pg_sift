@@ -308,6 +308,9 @@ preagg_reads_codes(const SiftHybridCtx *hx, int c)
 		for (int d = 0; d < cd->ndistinct; d++)
 			if (cd->dist_leaf[d] == c)
 				return true;
+		for (int s = 0; s < cd->nsketches; s++)
+			if (hx->pa_plan.sketches[k][s].kind == SIFT_PSK_HLL_BYTES && hx->pa_plan.sketches[k][s].leaf == c)
+				return true;
 	}
 	return false;
 }

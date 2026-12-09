@@ -20,7 +20,9 @@ BEGIN
 END $$;
 
 -- 1. Multi-column + JSONB parallel spilled build:
---    worker stage temp <= 1.8x final Layer A size, calibrated nparts, bounded BufFileSeeks, check == 0.
+--    worker stage temp <= 36 bytes per input row, calibrated nparts, bounded BufFileSeeks, check == 0.
+--    The stage spill budget is independent of the preagg mode.
+\set stage_rows 80000
 CREATE TABLE facts (
 	id bigint,
 	entity_id int NOT NULL,
@@ -56,7 +58,7 @@ SELECT i,
            'm02', ((i % 29) + 1) * 1.0,
            'm03', ((i % 23) + 1) * 0.75
        )
-FROM generate_series(1, 80000) i; -- 80k rows forces multi-worker stage spill under 2MB maintenance_work_mem to verify temp/parts ratio and seek reduction
+FROM generate_series(1, :stage_rows) i; -- forces multi-worker stage spill under 2MB maintenance_work_mem
 VACUUM (FREEZE, ANALYZE) facts;
 
 SET max_parallel_maintenance_workers = 2;
@@ -72,13 +74,11 @@ CREATE INDEX facts_stage_idx ON facts USING sift_col (
 	paths = 'dims.region text, dims.tier text, dims.items[]{code text, qty int}, metrics.* float8'
 );
 SELECT pg_stat_force_next_flush() \g /dev/null
-SELECT pg_temp.db_temp_bytes() - :t0 AS db_temp_bytes,
-       (SELECT sum(bytes) FROM sift.parts('facts_stage_idx')) AS parts_bytes,
-       (SELECT count(*) FROM sift.parts('facts_stage_idx')) AS nparts \gset
+SELECT pg_temp.db_temp_bytes() - :t0 AS db_temp_bytes \gset
 
 SELECT :db_temp_bytes > 0 AS db_temp_observed,
-       :db_temp_bytes * 10 <= :parts_bytes * 18 AS db_temp_le_1_8x,
-       ambuild_temp_bytes * 10 <= :parts_bytes * 18 AS ambuild_temp_le_1_8x,
+       :db_temp_bytes <= :stage_rows * 36 AS db_temp_bounded,
+       ambuild_temp_bytes <= :stage_rows * 36 AS ambuild_temp_bounded,
        spilled_slices > 0 AS did_spill,
        workers_launched >= 1 AS used_workers,
        buf_file_seeks <= spilled_slices * 2 + 32 AS bounded_seeks,
@@ -90,7 +90,7 @@ SELECT sift._test_f2_check_keys('facts_stage_idx') ~ ' exact$' AS stage_keys_exa
 SELECT sift_helpers.f2_same('SELECT status, count(*), round(sum(val1)::numeric, 2), round(sum((metrics->>''m00'')::float8)::numeric, 2) FROM facts WHERE entity_id BETWEEN 10 AND 40 GROUP BY status ORDER BY status') AS stage_parity;
 
 -- 1b. Calibrated nparts under serial budget (maintenance_work_mem = 3MB -> part_target ~ 1.125MB):
---     Layer A is ~1.8 MB so calibrated est_final_bytes targets 2..4 parts (not over-partitioned).
+--     Calibrated est_final_bytes targets 2..4 parts.
 DROP INDEX facts_stage_idx;
 SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '3MB';

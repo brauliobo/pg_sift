@@ -201,6 +201,35 @@ test_budget_short_circuit(void)
 	pgshim_reset();
 }
 
+static void
+test_fold_memory(void)
+{
+	const SiftDictEnc dict = {.n = SIFT_PAG_DIST_BM_BITS};
+	const SiftDictEnc *dicts[] = {NULL, &dict};
+	const int64 value = 1;
+	const uint32 code = 1;
+	const SiftColIn cols[] = {{.kind = SIFT_CELL_INT,.i = &value}, {.kind = SIFT_CELL_STR,.dcode = &code}};
+
+	for (int sketch = 0; sketch <= 1; sketch++)
+	{
+		const SiftPreaggCubeDesc cube = {.nsketches = sketch,.ndistinct = 1 - sketch,.dist_leaf = {1}};
+		const SiftPreaggSketchSpec spec = {.kind = SIFT_PSK_KLL,.k = SIFT_KLL_K_MIN};
+		SiftPreaggDistinct distinct = {0};
+		SiftPreaggSketch state = {0};
+		Grp group = {.d = &distinct,.sketch = &state};
+		GranCtx ctx = {.cd = &cube,.sketches = &spec,.cols = cols,.dicts = dicts,.engine.cx = CurrentMemoryContext};
+		void	   *padding = palloc(SIFT_PAG_AGG_CAP - pgshim_live_bytes() - 64);
+
+		SIFT_CHECKF(!fold_row(&ctx, 0, 0, &group, NULL),
+					"row fold stops when %s state crosses the cap", sketch ? "KLL" : "distinct");
+		pfree(padding);
+		distinct = (SiftPreaggDistinct) {0};
+		state = (SiftPreaggSketch) {0};
+		SIFT_CHECK(fold_row(&ctx, 0, 0, &group, NULL));
+		pgshim_reset();
+	}
+}
+
 int
 main(void)
 {
@@ -210,6 +239,7 @@ main(void)
 	test_lazy_sets();
 	test_lazy_memory();
 	test_budget_short_circuit();
+	test_fold_memory();
 	printf("preagg v2 lazy distinct sets: same section, small sets, budget left out unread\n");
 	return sift_check_summary();
 }

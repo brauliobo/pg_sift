@@ -170,7 +170,7 @@ sql cs "CREATE TABLE dim_scope (member_id int NOT NULL, scope_id int NOT NULL)" 
 	"INSERT INTO dim_scope SELECT g, g % 50 FROM generate_series(1, 1000) g" \
 	"CREATE TABLE fact_col (id int PRIMARY KEY, member_id int NOT NULL, ts timestamptz NOT NULL, grp int, x int, y int) WITH (autovacuum_enabled = false)" \
 	"INSERT INTO fact_col SELECT g, 1 + (g % 1000), '2026-01-01'::timestamptz + (g / 800) * interval '1 day', g % 32, g % 100, g % 500 FROM generate_series(1, 40000) g" \
-	"CREATE INDEX fact_col_idx ON fact_col USING sift_col (id, member_id, ts, grp, x, y) WITH (key_order = 'ts, id', preagg = 'auto', scope = 's0: member_id -> dim_scope(member_id, scope_id)', track_changes = 'ctid')" \
+	"CREATE INDEX fact_col_idx ON fact_col USING sift_col (id, member_id, ts, grp, x, y) WITH (key_order = 'ts, id', preagg = 'cube(grp: y)', scope = 's0: member_id -> dim_scope(member_id, scope_id)', track_changes = 'ctid')" \
 	"VACUUM (FREEZE, ANALYZE) fact_col, dim_scope" >/dev/null || bail "sift_col failed"
 COL_STATE="SELECT count(*) || '/' || coalesce(sum(bytes), 0) || '/' || coalesce(sum(dead_rows), 0) FROM sift.col_segments('fact_col_idx')"
 wait_stable cs "$COL_STATE" 60 || bail "initial scope maintenance did not settle"

@@ -22,6 +22,7 @@
 #include "col/f2/compact/hybrid_encode.c"
 #include "col/f2/compact/hybrid_splice.c"
 #include "col/f2/preagg/v2_read.c"
+#include "col/hll.h"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
@@ -412,6 +413,54 @@ test_dict_plan_preagg_needs_union(void)
 	pgshim_reset();
 }
 
+static void
+test_hll_dict_plan(void)
+{
+	SpliceFixture f;
+	const char *strings[] = {"b", "a", "b"};
+	const char **values[] = {strings};
+	uint32		lens[] = {1, 1, 1}, *lengths[] = {lens};
+	bool		nulls[] = {false, false, false}, *isnull[] = {nulls};
+	SiftRowBuf rb = {.ncols = 1,.n = lengthof(strings),.s = values,.slen = lengths,.isnull = isnull};
+	SiftHybEpochInfo item = {.rb = &rb};
+	SiftHybEpochs he = {.items = &item,.nbuckets = 1};
+	const bool	has_pass[] = {false};
+	SiftColIn col = {.kind = SIFT_CELL_STR,.s = strings,.slen = lens};
+	SiftPreaggBuild *build;
+	SiftHll direct;
+	StringInfoData wire;
+	uint64		len;
+	void	   *sec;
+	const SiftPreaggSecHdr *hdr;
+	const SiftPreaggCubeDesc *cube;
+	const SiftPreaggSketchRef *ref;
+
+	fixture(&f, 0);
+	f.in[0].d.nrows = 64;
+	f.hx.has_preagg = true;
+	f.hx.pa_plan = (SiftPreaggPlan) {.ncubes = 1,.ncols = 1,.exempt = 1};
+	f.hx.pa_plan.cube[0] = (SiftPreaggCubeDesc) {.nsketches = 1,.max_groups_per_gran = 1};
+	f.hx.pa_plan.sketches[0][0] = (SiftPreaggSketchSpec) {.leaf = 0,.kind = SIFT_PSK_HLL_BYTES};
+	SIFT_CHECK(sift_hybrid_build_dict_plan(&f.hx, &he, false, has_pass));
+	SIFT_CHECK(f.hx.dp.dicts[0] != NULL);
+	col.dcode = sift_hybrid_encode_col_dcodes(f.hx.dp.dicts[0], &col, lengthof(strings));
+	SIFT_CHECK(col.dcode != NULL);
+	build = sift_preagg_v2_begin(&f.hx.pa_plan, 1, NULL);
+	SIFT_CHECK(sift_preagg_v2_add_granule(build, 0, &col, lengthof(strings), (const SiftDictEnc *const *) f.hx.dp.dicts, 0));
+	sec = sift_preagg_v2_finish(build, &len);
+	hdr = sec;
+	cube = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
+	ref = sift_pag_sketch(cube, sift_pag_group(cube, (const char *) sec + cube->cells_off, 0), 0);
+
+	sift_hll_init(&direct, CurrentMemoryContext);
+	initStringInfo(&wire);
+	sift_hll_add(&direct, sift_hll_hash_bytes("a", 1));
+	sift_hll_add(&direct, sift_hll_hash_bytes("b", 1));
+	SIFT_CHECK(sift_hll_encode(&direct, &wire));
+	SIFT_CHECK(ref->len == wire.len && memcmp((const char *) sec + hdr->dist_off + ref->off, wire.data, ref->len) == 0);
+	pgshim_reset();
+}
+
 /* Spliced SEC_COL_STATS scales pass-through bytes/chunks, adds exact rewritten granules, and sets ALL_NULL and NDV_EXACT. */
 static void
 test_col_stats_splice(void)
@@ -507,6 +556,7 @@ main(void)
 	test_preagg_cells_fit();
 	test_key_rows_unorderable();
 	test_dict_plan_preagg_needs_union();
+	test_hll_dict_plan();
 	test_col_stats_splice();
 	return sift_check_summary();
 }

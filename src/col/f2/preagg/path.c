@@ -122,17 +122,21 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 	for (int i = 0; i < spec->ndims; i++)
 	{
 		const int leaf = find_leaf(base, paths.group, spec->dims[i]);
+		const SiftColDef *dim = leaf < 0 ? NULL : &base->cols[leaf];
 
-		if (leaf < 0)
+		if (dim == NULL)
 			return psprintf("dimension \"%s\" is not in the selected base paths", spec->dims[i]);
-		if (sift_col_def_is_wide(&base->cols[leaf]) ||
-			(base->cols[leaf].store != SIFT_COLS_INT && base->cols[leaf].store != SIFT_COLS_STR))
+		if ((dim->flags & SIFT_COLD_LOSSY) || sift_col_def_is_wide(dim) ||
+			!((dim->store == SIFT_COLS_INT && dim->type != SIFT_COLT_NUMERIC) ||
+			  (dim->store == SIFT_COLS_STR && dim->type == SIFT_COLT_TEXT)))
 			return psprintf("dimension \"%s\" cannot be grouped in preagg cells", spec->dims[i]);
 		for (int d = 0; d < i; d++)
 			if (paths.dim[d] == leaf)
 				return psprintf("dimension \"%s\" is listed more than once", spec->dims[i]);
 		paths.dim[i] = leaf;
 	}
+	if (spec->nmeasures < 0 || spec->nmeasures > SIFT_PREAGG_MAX_MEAS)
+		return "invalid number of preagg measures";
 	if (spec->nmeasures > 0)
 		paths.measure = palloc0_array(int, spec->nmeasures);
 	for (int i = 0; i < spec->nmeasures; i++)
@@ -186,7 +190,7 @@ sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, 
 		else if (numeric_leaf(d))
 			spec.kind = SIFT_PSK_KLL;
 	}
-	else if (d->store == SIFT_COLS_STR && (d->type == SIFT_COLT_TEXT || d->type == SIFT_COLT_UUID))
+	else if (d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT)
 		spec.kind = SIFT_PSK_HLL_BYTES;
 	else if (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_DATE)
 		spec.kind = SIFT_PSK_HLL32;

@@ -330,6 +330,12 @@ AllocSetContextCreateInternal(MemoryContext parent, const char *name, Size a, Si
 	return (MemoryContext) 1;
 }
 
+__attribute__((weak)) Size
+MemoryContextMemAllocated(MemoryContext c, bool recurse)
+{
+	return live;
+}
+
 void
 MemoryContextDelete(MemoryContext c)
 {
