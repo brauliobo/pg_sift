@@ -267,22 +267,27 @@ unique_key(const RangeTblEntry *rte, const Ties *t)
 }
 
 /* the column is read above the sub-select, or by a condition of its own relation (which the plan of the dimension applies to the rows of a key) */
-static bool
-needed_column(const RelOptInfo *lateral, AttrNumber attno)
+static Bitmapset *
+needed_columns(const RelOptInfo *lateral)
 {
-	List	   *vars = pull_var_clause((Node *) lateral->reltarget->exprs, PVC_RECURSE_PLACEHOLDERS);
+	Bitmapset  *attrs = NULL;
 
+	pull_varattnos((Node *) lateral->reltarget->exprs, lateral->relid, &attrs);
 	foreach_node(RestrictInfo, ri, lateral->baserestrictinfo)
-		vars = list_concat(vars, pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS));
-	foreach_node(Var, v, vars)
-		if (v->varno == lateral->relid && (v->varattno == attno || v->varattno == InvalidAttrNumber))
-			return true;
-	return false;
+		pull_varattnos((Node *) ri->clause, lateral->relid, &attrs);
+	return attrs;
+}
+
+static bool
+needed_column(const Bitmapset *attrs, AttrNumber attno)
+{
+	return bms_is_member(attno - FirstLowInvalidHeapAttributeNumber, attrs) ||
+		bms_is_member(InvalidAttrNumber - FirstLowInvalidHeapAttributeNumber, attrs);
 }
 
 /* the outputs the statement does not read are NULL, as PostgreSQL plans a sub-select it reads some columns of */
 static List *
-visible_outputs(const RelOptInfo *lateral, Query *q, List **junk)
+visible_outputs(const Bitmapset *attrs, Query *q, List **junk)
 {
 	List	   *visible = NIL;
 
@@ -292,7 +297,7 @@ visible_outputs(const RelOptInfo *lateral, Query *q, List **junk)
 			*junk = lappend(*junk, te);
 		else
 		{
-			if (te->ressortgroupref == 0 && !needed_column(lateral, te->resno))
+			if (te->ressortgroupref == 0 && !needed_column(attrs, te->resno))
 			{
 				Node	   *e = (Node *) te->expr;
 
@@ -309,10 +314,10 @@ visible_outputs(const RelOptInfo *lateral, Query *q, List **junk)
  * PostgreSQL's own plan of the sub-select meets first
  */
 static bool
-reads_row_value(const RelOptInfo *lateral, const Query *q)
+reads_row_value(const Bitmapset *attrs, const Query *q)
 {
 	foreach_node(TargetEntry, te, q->targetList)
-		if (!te->resjunk && needed_column(lateral, te->resno) && contain_var_clause((Node *) te->expr))
+		if (!te->resjunk && needed_column(attrs, te->resno) && contain_var_clause((Node *) te->expr))
 			return true;
 	return false;
 }
@@ -482,7 +487,7 @@ first_row_of_a_key(Query *q, List *keys, List *junk, const IndexOptInfo *ix)
 
 /* the sub-select without the equalities and the LIMIT: its outputs, then a column for each key (the first row of a key in the order of ix when it is given) */
 static Query *
-dimension_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, bool unique, const IndexOptInfo *ix)
+dimension_query(const Bitmapset *attrs, const Query *sub, const Ties *t, bool unique, const IndexOptInfo *ix)
 {
 	Query	   *q = (Query *) copyObject(sub);
 	List	   *junk = NIL,
@@ -490,7 +495,7 @@ dimension_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, bool
 	int			k = 0,
 				resno = 0;
 
-	q->targetList = visible_outputs(lateral, q, &junk);
+	q->targetList = visible_outputs(attrs, q, &junk);
 	q->jointree->quals = t->rest == NIL ? NULL : (Node *) make_ands_explicit(copyObject(t->rest));
 	q->limitCount = NULL;
 	foreach_ptr(Expr, key, t->keys)
@@ -522,7 +527,7 @@ rank_bound(Var *rank, StrategyNumber strategy, int64 n)
  * row_number() OVER (PARTITION BY the keys ORDER BY ..), under a query that keeps those ranks
  */
 static Query *
-ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 from, int64 to, Levels *r)
+ranked_query(const Bitmapset *attrs, const Query *sub, const Ties *t, int64 from, int64 to, Levels *r)
 {
 	Query	   *in = (Query *) copyObject(sub), *q = NULL;
 	List	   *junk = NIL, *cols = NIL, *tlist = NIL;
@@ -534,7 +539,7 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 	Var		   *rv;
 	int			k = 0, first_key, resno = 0;
 
-	in->targetList = visible_outputs(lateral, in, &junk);
+	in->targetList = visible_outputs(attrs, in, &junk);
 	in->jointree->quals = t->rest == NIL ? NULL : (Node *) make_ands_explicit(copyObject(t->rest));
 	in->limitCount = in->limitOffset = NULL;
 	first_key = list_length(in->targetList);
@@ -635,14 +640,14 @@ dimension_quals(RelOptInfo *dim, const RelOptInfo *lateral, const Index *map)
 
 /* the relation of the sub-select as the node reads it: relation relid, not lateral, planned by sub, with the key columns after the outputs */
 static RelOptInfo *
-dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, PlannerInfo *sub, const Ties *t, SiftAggLateralDim *out)
+dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, PlannerInfo *sub, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
 {
 	RelOptInfo *dim = makeNode(RelOptInfo);
 	PathTarget *target = create_empty_pathtarget();
 	int			nvisible = 0;
 
 	*dim = *lateral;
-	if (needed_column(lateral, InvalidAttrNumber))
+	if (needed_column(attrs, InvalidAttrNumber))
 		return NULL;
 	foreach_node(TargetEntry, te, sub->processed_tlist)
 		nvisible += !te->resjunk;
@@ -699,11 +704,10 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 }
 
 static bool
-sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, SiftAggLateralDim *out)
+sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
-	const RangeTblEntry *rte;
-	Ties		t = {.map = map};
+	const RangeTblEntry *rte = linitial_node(RangeTblEntry, lrte->subquery->rtable);
 	Levels		r = {0};
 	Query	   *dq;
 	PlannerInfo *sub;
@@ -714,23 +718,21 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
 	int64		from,
 				to;
 
-	if (lateral->rtekind != RTE_SUBQUERY || lateral->lateral_relids == NULL || (rte = one_row_table(lrte->subquery)) == NULL || !split_ties(lrte->subquery, &t))
-		return false;
-	unique = unique_key(rte, &t);
-	if (!unique && lrte->subquery->sortClause != NIL && native_backward(lateral) && !total_order(rte, lrte->subquery, &t))
+	unique = unique_key(rte, t);
+	if (!unique && lrte->subquery->sortClause != NIL && native_backward(lateral) && !total_order(rte, lrte->subquery, t))
 		return false;
 	if (ranked_rows(lrte->subquery, &from, &to))
 	{
 		out->ranked = true;
-		dq = ranked_query(lateral, lrte->subquery, &t, from, to, &r);
+		dq = ranked_query(attrs, lrte->subquery, t, from, to, &r);
 	}
 	else
 	{
-		if (!unique && lrte->subquery->sortClause == NIL && reads_row_value(lateral, lrte->subquery))
-			ix = native_order(lateral, &t, &heap);
+		if (!unique && lrte->subquery->sortClause == NIL && reads_row_value(attrs, lrte->subquery))
+			ix = native_order(lateral, t, &heap);
 		if (ix == NULL && !heap)
 			return false;
-		dq = dimension_query(lateral, lrte->subquery, &t, unique, ix);
+		dq = dimension_query(attrs, lrte->subquery, t, unique, ix);
 		if (dq != NULL && unread)
 			dq->jointree->quals = (Node *) makeBoolConst(false, false);
 		if (dq != NULL)
@@ -739,8 +741,8 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
 	if (dq == NULL || r.up1 || r.up2 || r.deeper)
 		return false;
 	sub = sift_subquery_planner(root->glob, dq, root, lrte->eref->aliasname);
-	out->gates = t.gates;
-	out->rel = dimension_rel(root, lateral, relid, sub, &t, out);
+	out->gates = t->gates;
+	out->rel = dimension_rel(root, lateral, relid, sub, t, attrs, out);
 	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
 		return false;
 	if ((path = first_rows_path(sub, ix, out->nkeys)) == NULL)
@@ -758,7 +760,7 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
  * columns those of k) s; a key the sub-select gives no row has none, as the LEFT JOIN of the statement gives its rows no match
  */
 static Query *
-keyed_query(const RelOptInfo *lateral, const Query *sub, Query *keys, const Ties *t, List *cols)
+keyed_query(const Bitmapset *attrs, const Query *sub, Query *keys, const Ties *t, List *cols)
 {
 	Query	   *s = sift_agg_key_cols_query(sub, cols);
 	Query	   *q = sift_agg_make_query(list_make2(sift_agg_subquery_rte(keys, "sift_keys", false), sift_agg_subquery_rte(s, "sift_probe", true)),
@@ -768,7 +770,7 @@ keyed_query(const RelOptInfo *lateral, const Query *sub, Query *keys, const Ties
 	foreach_node(TargetEntry, te, s->targetList)
 		if (!te->resjunk)
 		{
-			Expr	   *e = needed_column(lateral, te->resno) ? (Expr *) makeVarFromTargetEntry(2, te) :
+			Expr	   *e = needed_column(attrs, te->resno) ? (Expr *) makeVarFromTargetEntry(2, te) :
 				(Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
 
 			sift_agg_tlist_add(&q->targetList, e, te->resname, false);
@@ -798,11 +800,10 @@ ungated(const Query *sub, const Ties *t)
  * query of the keys and the planner may make a nested loop of the keys and the sub-select; the rows of the keys pass the gates. NULL for none
  */
 static bool
-keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out, List **rels_out)
+keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out, List **rels_out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
 	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
-	Ties		t = {.map = map};
 	List	   *cols,
 			   *rels,
 			   *vis,
@@ -816,22 +817,22 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 	int64		from,
 				to;
 
-	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to) || !split_ties(lrte->subquery, &t))
+	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to))
 		return false;
-	sub = ungated(lrte->subquery, &t);
-	vis = visible_outputs(lateral, sub, &junk);
+	sub = ungated(lrte->subquery, t);
+	vis = visible_outputs(attrs, sub, &junk);
 	sub->targetList = list_concat(vis, junk);
 	if (map != NULL && (sub = sift_agg_lift_outer_cols(sub, map)) == NULL)
 		return false;
 	cols = sift_agg_outer_cols(sub);
-	if (!sift_agg_outer_cols_match(cols, t.probes) || (rels = sift_agg_key_rels(root, sh, at, cols)) == NIL)
+	if (!sift_agg_outer_cols_match(cols, t->probes) || (rels = sift_agg_key_rels(root, sh, at, cols)) == NIL)
 		return false;
-	if ((keys = sift_agg_keys_query(root, rels, list_concat(sift_agg_key_ties(root, rels), gates), cols)) == NULL)
+	if ((keys = sift_agg_keys_query(root, rels, list_concat(sift_agg_key_ties(root, rels), t->gates), cols)) == NULL)
 		return false;
 	if (sh->elem != NULL)
-		sift_agg_keys_order(keys, cols, t.keys, t.probes, scan_of(native_path(lateral)));
-	planned = sift_subquery_planner(root->glob, keyed_query(lateral, sub, keys, &t, cols), root, lrte->eref->aliasname);
-	out->rel = dimension_rel(root, lateral, relid, planned, &t, out);
+		sift_agg_keys_order(keys, cols, t->keys, t->probes, scan_of(native_path(lateral)));
+	planned = sift_subquery_planner(root->glob, keyed_query(attrs, sub, keys, t, cols), root, lrte->eref->aliasname);
+	out->rel = dimension_rel(root, lateral, relid, planned, t, attrs, out);
 	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
 		return false;
 	set_cheapest(fetch_upper_rel(planned, UPPERREL_FINAL, NULL));
@@ -885,14 +886,14 @@ gated_probe(const Node *probe, List *gates)
  * the dimension has no row (no row of its table is read) and the join keeps each row once
  */
 static bool
-unread_left(PlannerInfo *home, const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode mode)
+unread_left(PlannerInfo *home, const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode mode, const Bitmapset *attrs)
 {
 	if (mode != SAGG_J_LEFT_EQUI || rte->rtekind != RTE_SUBQUERY || rte->subquery->limitOffset != NULL || !limit_is_one(rte->subquery->limitCount) || lateral->baserestrictinfo != NIL)
 		return false;
-	if (needed_column(lateral, InvalidAttrNumber))
+	if (needed_column(attrs, InvalidAttrNumber))
 		return false;
 	foreach_node(TargetEntry, te, rte->subquery->targetList)
-		if (!te->resjunk && needed_column(lateral, te->resno))
+		if (!te->resjunk && needed_column(attrs, te->resno))
 			return false;
 	foreach_node(RestrictInfo, ri, lateral->joininfo)
 		if (agg_node_may_raise((Node *) ri->clause) || contain_volatile_functions((Node *) ri->clause))
@@ -910,13 +911,22 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 	SiftAggLateralDim ld = {0},
 				kld = {0};
 	SiftAggLateralDim *used;
-	const bool	unread = unread_left(home, lateral, planner_rt_fetch(lateral->relid, home), d->mode);
+	const RangeTblEntry *rte = planner_rt_fetch(lateral->relid, home);
+	Ties		t = {.map = map};
 	List	   *krels = NIL;
-	bool		has_keyed;
+	Bitmapset  *attrs;
+	bool		unread, has_keyed, has_dimension;
 
-	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &ld))
+	if (lateral->rtekind != RTE_SUBQUERY || lateral->lateral_relids == NULL ||
+		one_row_table(rte->subquery) == NULL || !split_ties(rte->subquery, &t))
 		return false;
-	has_keyed = !unread && keyed_dim(root, home, map, lateral, relid, sh, at, ld.gates, &kld, &krels);
+	attrs = needed_columns(lateral);
+	unread = unread_left(home, lateral, rte, d->mode, attrs);
+	has_dimension = sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &t, attrs, &ld);
+	has_keyed = has_dimension && !unread && keyed_dim(root, home, map, lateral, relid, sh, at, &t, attrs, &kld, &krels);
+	bms_free(attrs);
+	if (!has_dimension)
+		return false;
 	d->probed = has_keyed && (dim_load(root, sh->fact, kld.rel, true) < dim_load(root, sh->fact, ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, ndims));
 	if (d->probed && check_raise &&
 		(!sift_agg_dim_rel_ok(root, kld.rel, ndims) ||
