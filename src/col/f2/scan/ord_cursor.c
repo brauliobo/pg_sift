@@ -204,20 +204,20 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 	s->part = c->d;
 	if (c->pin == NULL)
 	{
-		scan_slab(os->rel, s, os->f, os->schema, c->e, c->px, os->snap);
+		scan_slab(os->rel, s, os->f, os->schema, c->e, c->l0_head, c->px, os->snap);
 		qsort_arg(c->rows, c->nrows, os->stride, row_qcmp, os);
 		MemoryContextSwitchTo(old);
 		return;
 	}
 	if (c->cached)
 	{
-		sift_rescan_granule(os->rel, s, os->rc, os->schema, c->pin, cur_granule(c, q.w.gi), c->px, os->snap);
+		sift_rescan_granule(os->rel, s, os->rc, os->schema, c->pin, c->tv, c->manifest_ver, cur_granule(c, q.w.gi), c->px, os->snap);
 		MemoryContextSwitchTo(old);
 		return;
 	}
 	{
 		int			nexc = c->pcx.pp.nexc;
-		const SiftVariantExcSummary *exc = sift_cdi_slot_exceptions(s, &c->cd_map, os->rel, os->schema, c->e, c->pin->part, os->snap, c->pcx.pp.exc, &nexc);
+		const SiftVariantExcSummary *exc = sift_cdi_slot_exceptions(s, &c->cd_map, os->rel, os->schema, c->e, c->tv, c->manifest_ver, c->pin->part, os->snap, c->pcx.pp.exc, &nexc);
 
 		if (exc != c->pcx.pp.exc)
 			pfree((void *) exc);

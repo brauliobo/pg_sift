@@ -307,7 +307,7 @@ commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftPartDes
 	if (n == 0 || !sift_tier_lock_compaction(s->rel, listed->part_id))
 		return;
 	sift_tier_lock_part(s->rel, listed->part_id);
-	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && !sift_part_has_col_delta(s->rel, &e))
 	{
 		int			np,
 					nup = 0;
@@ -422,7 +422,7 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 	SiftPartitionEntry e;
 	bool		failed = false;
 
-	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_manifest_find_entry(s->rel, listed->part_id, listed->key_lo, &e) && !sift_part_has_col_delta(s->rel, &e))
 	{
 		int			np,
 					n = 0,
@@ -558,7 +558,7 @@ tier_backlog_estimate(Relation rel, const SiftManifestRead *all, int slot, int64
 	{
 		const SiftPartitionEntry *e = &all->entries[i];
 
-		if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		if (sift_part_has_col_delta(rel, e))
 			continue;
 		if ((e->flags & has_time) != 0 && e->time_min[slot] >= cutoff)
 			continue;

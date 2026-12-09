@@ -149,7 +149,7 @@ sift_f2s_slab_meas_null(const SiftRowBuf *rb, int leaf, int r)
 }
 
 static void
-cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px,
+cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px,
 				 const SiftRowBuf *rb, const SiftSlabCacheKey *key, bool settled, FullTransactionId settled_after)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
@@ -164,7 +164,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 	val.ndims = sc->shape.ndims;
 	val.nrings = (uint8) sc->nrings;
 	val.has_time = sc->time_leaf >= 0;
-	val.is_href = !sift_f2s_is_table(p->store) && sift_l0_slab_is_href(p->rel, e->part_id, e->l0_slab_blk);
+	val.is_href = !sift_f2s_is_table(p->store) && sift_l0_slab_is_href(p->rel, e->part_id, l0_head);
 	val.exact = slab_exact_all(p, rb);
 	val.time_min = PG_INT64_MAX;
 	val.time_max = PG_INT64_MIN;
@@ -283,7 +283,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 
 static bool
 append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
-				   const SiftSlabCacheEntry *c, uint64 *rows, uint64 max_rows)
+				   BlockNumber l0_head, const SiftSlabCacheEntry *c, uint64 *rows, uint64 max_rows)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
 	uint64		matched = 0;
@@ -354,7 +354,7 @@ append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const Sift
 	if ((*a)->n > before)
 		(*a)->cslabs[(*a)->ncslabs++] = (SiftF2CachedSlabRef) {
 			.part_id = e->part_id,
-			.slab_blk = e->l0_slab_blk,
+			.slab_blk = l0_head,
 			.is_href = c->is_href
 		};
 	return true;
@@ -362,10 +362,11 @@ append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const Sift
 
 bool
 sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
-						   const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
+						   const SiftPartTailView *tv, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
 {
 	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0 && p->list_meas == 0;
 	const FullTransactionId snap_xmin = can_cache ? sift_vis_snap_xmin(p->snap) : InvalidFullTransactionId;
+	SiftPartTailView local_tv;
 	SiftSlabCacheKey key = {0};
 	bool		settled = false;
 	FullTransactionId settled_after = InvalidFullTransactionId;
@@ -375,15 +376,20 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	uint32		before;
 	uint64		matched = 0;
 
+	if (tv == NULL)
+	{
+		sift_part_tail_read(p->rel, e, &local_tv);
+		tv = &local_tv;
+	}
 	if (can_cache)
 	{
-		const SiftChainStamp st = sift_l0_slab_stamp(p->rel, e->part_id, e->l0_slab_blk);
-		const SiftChainStamp pd = e->pend_del_blk != InvalidBlockNumber ?
-			sift_pend_del_stamp(p->rel, e->part_id, e->pend_del_blk, SIFT_PD_CHAIN_ALL) : (SiftChainStamp) {0};
+		const SiftChainStamp st = sift_l0_slab_stamp(p->rel, e->part_id, tv->l0_head);
+		const SiftChainStamp pd = tv->pd_head != InvalidBlockNumber ?
+			sift_pend_del_stamp(p->rel, e->part_id, tv->pd_head, SIFT_PD_CHAIN_ALL) : (SiftChainStamp) {0};
 		const bool	slab_settled = st.count == 0 ||
 			(FullTransactionIdIsValid(st.max_xid) && FullTransactionIdIsValid(snap_xmin) &&
 			 FullTransactionIdPrecedes(st.max_xid, snap_xmin));
-		const bool	pd_settled = e->pend_del_blk == InvalidBlockNumber || pd.count == 0 ||
+		const bool	pd_settled = tv->pd_head == InvalidBlockNumber || pd.count == 0 ||
 			(FullTransactionIdIsValid(pd.max_xid) && FullTransactionIdIsValid(snap_xmin) &&
 			 FullTransactionIdPrecedes(pd.max_xid, snap_xmin));
 		const SiftSlabCacheEntry *cached;
@@ -394,11 +400,11 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 			.relhash = sift_f2_rel_hash(p->rel),
 			.has_relhash = true,
 			.part_id = e->part_id,
-			.slab_blk = e->l0_slab_blk,
+			.slab_blk = tv->l0_head,
 			.slab_lsn = st.lsn,
 			.slab_count = st.count,
 			.slab_pages = st.pages,
-			.pend_del_blk = e->pend_del_blk,
+			.pend_del_blk = tv->pd_head,
 			.pd_lsn = pd.lsn,
 			.pd_count = pd.count,
 			.pd_pages = pd.pages,
@@ -414,7 +420,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 		if ((cached = sift_scope_slab_cache_get(&key, p->snap, snap_xmin, &pin)) != NULL)
 		{
 			const bool	covers = slab_exact_covers(cached->exact, query_exact_need(p));
-			const bool	ok = !covers || append_cached_slab(a, p, e, cached, rows, max_rows);
+			const bool	ok = !covers || append_cached_slab(a, p, e, tv->l0_head, cached, rows, max_rows);
 
 			sift_pin_cache_unpin(pin);
 			if (covers)
@@ -423,9 +429,9 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	}
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	rb = sift_rowbuf_new(&p->store->spec);
-	sift_l0_slab_read(p->rel, e->part_id, e->l0_slab_blk, rb, &p->store->spec, p->snap, &pages, &npages);
+	sift_l0_slab_read(p->rel, e->part_id, tv->l0_head, rb, &p->store->spec, p->snap, &pages, &npages);
 	if (can_cache)
-		cache_slab_entry(p, e, px, rb, &key, settled, settled_after);
+		cache_slab_entry(p, e, tv->l0_head, px, rb, &key, settled, settled_after);
 	if (!p->added_span.all && p->sc->time_leaf >= 0)
 	{
 		for (int r = 0; r < rb->n; r++)

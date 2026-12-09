@@ -37,6 +37,9 @@ typedef struct OrdCursor
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;
 	const SiftPendDelIndex *px;
+	const SiftPartTailView *tv;
+	uint64		manifest_ver;
+	BlockNumber l0_head;
 	bool		cached;			/* its granules are read decoded, whole (sift_rescan_part_ok) */
 	SiftF2Spans spans;
 	uint32	   *span_ends;

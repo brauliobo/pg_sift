@@ -221,6 +221,7 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 
 	sift_derived_ledger_read(summary, &cm, &ledger, true);
 	current = ledger.header.derived_state == SIFT_DERIVED_READY &&
+		(base->rd_rel->relkind == RELKIND_INDEX || !sift_plan_has_l0(base, &plan, CurrentMemoryContext)) &&
 		ledger.header.synced_base_manifest_version == plan->manifest_version &&
 		sift_f2s_pairs_unchanged(summary, 0, meta, snap);
 	UnregisterSnapshot(snap);

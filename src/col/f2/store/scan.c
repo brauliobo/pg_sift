@@ -40,6 +40,7 @@
 #include "core/memtrack.h"
 #include "core/tidbridge.h"
 #include "table/f2/blob.h"
+#include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
 
@@ -57,7 +58,6 @@ index_granule(SiftStorePart *p)
 	SiftF2PartPin *pin = p->r->gb->pin;
 	Relation rel = p->s->o->rel;
 	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, p->r->gb->granule_id);
-
 	p->r->any_dead = dg != NULL && sift_dv_mask64(dg, p->s->o->snap, p->r->dead) > 0;
 	p->r->pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(rel, pin)[p->r->gb->granule_id]);
 }
@@ -71,17 +71,8 @@ index_row(SiftStorePart *p, uint16 r)
 static const RowVis table_vis = {NULL, table_row};
 static const RowVis index_vis = {index_granule, index_row};
 
-static SiftPendDelIndex *
-table_pending(SiftStoreScan *s, const SiftPartitionEntry *e)
-{
-	return sift_tbl_f2_pending_index(s->o->rel, e, s->o->snap);
-}
-
-static SiftPendDelIndex *
-index_pending(SiftStoreScan *s, const SiftPartitionEntry *e)
-{
-	return sift_f2_pending_index(s->o->rel, e, s->o->snap, s->staged_px);
-}
+static SiftPendDelIndex *table_pending(SiftStoreScan *s, uint64 part_id, BlockNumber pd_head) { return sift_tbl_f2_pending_index_head(s->o->rel, part_id, pd_head, s->o->snap); }
+static SiftPendDelIndex *index_pending(SiftStoreScan *s, uint64 part_id, BlockNumber pd_head) { return sift_f2_pending_index_head(s->o->rel, part_id, pd_head, s->o->snap, s->staged_px); }
 
 /* ---- a granule ---- */
 
@@ -102,7 +93,6 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	int			any = 0,
 				nsparse;
 	float4	   *bscores = NULL;
-
 	memset(r->live, 0, sizeof(r->live));
 	memset(r->maybe, 0, sizeof(r->maybe));
 	if (!sift_store_init_point_cands(p, n, candidates))
@@ -115,7 +105,6 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	if (s->vis == &table_vis && !need_tids_early)
 	{
 		uint64		vis[SIFT_DV_MASK_WORDS];
-
 		sift_tbl_f2_vis_granule(&p->s->tvis, r->gb, NULL, vis);
 		for (int w = 0; w * 64 < n; w++)
 			candidates[w] &= vis[w];
@@ -140,7 +129,6 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 				{
 					const int	row = w * 64 + pg_rightmost_one_pos64(bits);
 					float4		score = 0;
-
 					if (!s->vis->row(p, (uint16) row) ||
 						(s->o->bridge != NULL && sift_tidbridge_probe_tid(s->o->bridge, r->tids[row], &score) == SIFT_TIDPROBE_NO))
 						candidates[w] &= ~(UINT64CONST(1) << (row & 63));
@@ -182,20 +170,17 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 
 /* no row of the addresses [tid_min, tid_max] of a part of the partition is on a block of the ctid range of the scan; a column delta may give its rows other addresses */
 static bool
-tid_excludes(const SiftStoreScan *s, const SiftPartitionEntry *e, uint64 tid_min, uint64 tid_max)
-{
-	return s->o->tid_range && sift_f2_tid_range_excludes(s->o->tid_lo, s->o->tid_hi, (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0, tid_min, tid_max);
-}
+tid_excludes(const SiftStoreScan *s, bool has_col_delta, uint64 tid_min, uint64 tid_max) { return s->o->tid_range && sift_f2_tid_range_excludes(s->o->tid_lo, s->o->tid_hi, has_col_delta, tid_min, tid_max); }
 
 static bool
-part_wanted(const SiftStoreScan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS])
+part_wanted(const SiftStoreScan *s, int part_idx, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	if (sift_store_gen_skipped(s->o->skip_gens, s->o->nskip_gens, d->part_gen) || !sift_f2_part_overlaps(d, &s->ks) || tid_excludes(s, e, d->tid_min, d->tid_max))
+	const bool	has_cd = s->view->tails != NULL ? s->view->tails[part_idx].has_col_delta : sift_part_has_col_delta(s->o->rel, &s->view->partitions[part_idx]);
+	if (sift_store_gen_skipped(s->o->skip_gens, s->o->nskip_gens, d->part_gen) || !sift_f2_part_overlaps(d, &s->ks) || tid_excludes(s, has_cd, d->tid_min, d->tid_max))
 		return false;
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
 	{
 		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
-
 		if (!sift_store_time_may_hold(&w, (d->flags & (k == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)) != 0, d->time_min[k], d->time_max[k], dirty[k]))
 			return false;
 	}
@@ -206,7 +191,6 @@ const int16 *
 sift_f2_store_part_phys(const SiftF2Store *store, const SiftF2ColMap *map, MemoryContext cx)
 {
 	int16	   *phys;
-
 	if (map == NULL)
 		return NULL;
 	phys = MemoryContextAlloc(cx, sizeof(int16) * store->ncols);
@@ -219,7 +203,6 @@ static void
 part_read_begin(SiftStorePart *p)
 {
 	const SiftStoreScan *s = p->s;
-
 	p->cx = sift_mem_allocset_create(s->cx, "sift f2 store scan part");
 	p->r = MemoryContextAllocZero(p->cx, sizeof(SiftPartRead));
 	p->r->gcx = sift_mem_allocset_create(p->cx, "sift f2 store scan granule");
@@ -248,7 +231,6 @@ granule_rank(const SiftStorePart *p, const SiftZone *zones, uint32 g)
 {
 	const SiftF2Bound *b = p->s->o->bound;
 	const SiftZone *z = zones != NULL ? &zones[g] : NULL;
-
 	if (z == NULL || !sift_zone_has_int_range(z) || (b->nulls_first && z->nnull > 0))
 		return PG_INT64_MIN;
 	return b->desc ? ~z->max : z->min;
@@ -263,7 +245,6 @@ part_order_granules(SiftStorePart *p)
 	const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(p->s->o->rel, p->pin, leaf) : NULL;
 	GranRank   *ranks;
 	uint32		n = 0;
-
 	for (int i = 0; i < p->r->nspans; i++)
 		n += p->r->spans.items[i][1] - p->r->spans.items[i][0];
 	ranks = MemoryContextAlloc(p->cx, sizeof(GranRank) * Max(n, 1));
@@ -283,7 +264,6 @@ static void
 part_open_pin(SiftStorePart *p)
 {
 	SiftStoreScan *s = p->s;
-
 	part_read_begin(p);
 	sift_f2_pin_slot_attach(sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id), &p->pin_slot, &p->pin);
 	p->pin->ext_holds++;
@@ -316,12 +296,10 @@ offer_zones(const SiftStorePart *p, uint32 g)
 	const SiftStoreScan *s = p->s;
 	int			nexc;
 	const SiftVariantExcSummary *exc = sift_f2_pin_exc(s->o->rel, p->pin, &nexc);
-
 	for (int k = 0; k < s->o->npreds; k++)
 	{
 		const int	leaf = p->r->phys != NULL ? p->r->phys[s->o->preds[k].col] : s->o->preds[k].col;
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(s->o->rel, p->pin, leaf) : NULL;
-
 		s->offer_zones[k] = zones != NULL ? &zones[g] : NULL;
 		s->offer_exceptions[k] = leaf < 0 || sift_f2_exc_blocks_pred(s->o->rel, p->pin, p->pin->part, &s->store->schema->cols[s->o->preds[k].col], &s->o->preds[k], exc, nexc, g, leaf);
 	}
@@ -334,7 +312,6 @@ sift_store_granule_answered(SiftStorePart *p, uint32 g)
 	const SiftStoreScan *s = p->s;
 	SiftF2PartPin *pin = p->pin;
 	const SiftStoreScanOpts *o = s->o;
-
 	if (o->gran_sink == NULL || s->vis != &table_vis || o->bridge != NULL ||
 		(s->staged_px != NULL && sift_pdel_idx_may_hit_granule(s->staged_px, &sift_f2_pin_tidx(o->rel, pin)[g])))
 		return false;
@@ -349,7 +326,6 @@ static void
 part_give_back_pin(SiftStorePart *p)
 {
 	SiftF2PartPin *pin = p->pin;
-
 	if (pin != NULL)
 	{
 		sift_f2_pin_slot_detach(&p->pin_slot);
@@ -395,7 +371,6 @@ part_next_granule_id(SiftStorePart *p, uint32 *g)
 		if (p->r->has_cands)
 		{
 			uint32		cand_g = sift_point_cands_next(&p->r->cands, p->r->g);
-
 			if (cand_g < p->r->spans.items[p->r->span][1])
 			{
 				p->r->g = cand_g + 1;
@@ -423,12 +398,11 @@ granule_wanted(const SiftStorePart *p, uint32 g)
 	const SiftGranuleDesc *gd = &p->pin->gdir[g];
 	const SiftTidIndexEntry *t = o->bridge != NULL ? &sift_f2_pin_tidx(o->rel, p->pin)[g] : NULL;
 	bool		wanted = o->bridge == NULL || sift_tidbridge_granule_may_match(o->bridge, t->tid_min, t->tid_max, t->blk_bloom);
-
 	if (o->bridge_seen != NULL)
 		(*o->bridge_seen)++;
 	if (!wanted && o->bridge_skipped != NULL)
 		(*o->bridge_skipped)++;
-	return wanted && !tid_excludes(p->s, p->e, gd->tid_min, gd->tid_max);
+	return wanted && !tid_excludes(p->s, p->has_col_delta, gd->tid_min, gd->tid_max);
 }
 
 static void part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g);
@@ -440,12 +414,11 @@ part_handed_over(SiftStorePart *p, uint32 g)
 	const SiftStoreScan *s = p->s;
 	const SiftTblVis *v = &s->tvis;
 	bool		eligible;
-
 	if (s->o->pinwin == NULL || s->replaying)
 		return false;
 	eligible = (p->px == NULL || !sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) &&
 		(s->staged_px == NULL || !sift_pdel_idx_may_hit_granule(s->staged_px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) && s->o->bridge == NULL && !v->serializable && v->snap->snapshot_type == SNAPSHOT_MVCC &&
-		(p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
+		!p->has_col_delta &&
 		((p->pin->gdir[g].flags & SIFT_GDESC_ALL_FROZEN) != 0 || (FullTransactionIdIsValid(v->snap_xmin) && sift_vis_part_inserts_settled(&p->pin->desc, v->snap_xmin)));
 	return sift_pin_win_take_table(s->o->pinwin, s->o->rel, s->store->schema, p->e, p->pin, g, eligible, part_replay, (void *) s);
 }
@@ -456,13 +429,11 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 	const SiftF2ColMap *map = pin->col_map;
 	int			nexc;
 	const SiftVariantExcSummary *exc = sift_f2_pin_exc(rel, pin, &nexc);
-
 	for (int k = 0; k < npreds; k++)
 	{
 		const int	col = preds[k].col,
 					leaf = sift_cmap_direct_col(map, col);
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
-
 		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_blocks_pred(rel, pin, pin->part, &store->schema->cols[col], &preds[k], exc, nexc, g, leaf), psets != NULL ? &psets[k] : NULL) == Z_NONE)
 			return true;
 	}
@@ -487,7 +458,7 @@ bound_excludes(const SiftStorePart *p, uint32 g)
 	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
 	if (!sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf)))
 		return false;
-	if (p->s->delta == NULL && (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	if (p->s->delta == NULL && p->has_col_delta)
 		return false;
 	patches = p->s->delta != NULL ? sift_col_delta_scan_granule(p->s->delta, p->e, p->pin, g) : NULL;
 	return patches == NULL || (patches->attnum_bloom & sift_cd_att_bit(p->s->store->leaf_attno[o->bound_leaf])) == 0;
@@ -584,11 +555,14 @@ static SiftStorePart *
 part_new(SiftStoreScan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
 {
 	SiftStorePart *p = MemoryContextAllocZero(s->cx, sizeof(SiftStorePart));
+	const SiftPartTailView *tv = sift_col_delta_view_tail(s->view, e);
 
 	p->s = s;
 	p->e = e;
 	p->d = d;
 	p->px = px;
+	p->has_col_delta = tv != NULL ? tv->has_col_delta :
+		(s->view == NULL && sift_partentry_is_tail_backed(e) ? (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 : sift_part_has_col_delta(s->o->rel, e));
 	dlist_push_head(&s->live, &p->node);
 	return p;
 }
@@ -619,23 +593,25 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 
 /* ---- the partitions ---- */
 static void
-partition_dirty(const SiftStoreScan *s, const SiftPartitionEntry *e, bool dirty[SIFT_MANIFEST_TIME_COLS])
+partition_dirty(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	SiftColDeltaAnchor a;
+	const SiftPartTailView *tv = &s->view->tails[i];
 
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) return;
-	a = sift_manifest_read_col_delta(s->o->rel, e);
-	dirty[0] = (a.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
-	dirty[1] = (a.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
+	if (!tv->has_col_delta)
+		return;
+	dirty[0] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
+	dirty[1] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
 }
 
 static bool
-partition_in_window(const SiftStoreScan *s, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
+partition_in_window(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
+	BlockNumber l0_head = s->view->tails[i].l0_head;
+
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
 	{
 		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
-		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && e->l0_slab_blk == InvalidBlockNumber)
+		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && l0_head == InvalidBlockNumber)
 			return false;
 	}
 	return sift_f2_entry_overlaps(e, &s->ks);
@@ -649,20 +625,24 @@ run_add_partition(SiftStoreScan *s, int i)
 	bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
 	SiftPendDelIndex *px;
 
-	partition_dirty(s, e, dirty);
-	if (!partition_in_window(s, e, dirty)) return;
-	px = s->vis == &table_vis ? table_pending(s, e) : index_pending(s, e);
+	partition_dirty(s, i, e, dirty);
+	if (!partition_in_window(s, i, e, dirty)) return;
+	px = s->vis == &table_vis ? table_pending(s, e->part_id, s->view->tails[i].pd_head) : index_pending(s, e->part_id, s->view->tails[i].pd_head);
 	s->pxs = lappend(s->pxs, px);
 	for (int j = 0; j < list->nparts; j++)
-		if (part_wanted(s, e, &list->parts[j], dirty))
+		if (part_wanted(s, i, &list->parts[j], dirty))
 			s->run = lappend(s->run, part_new(s, e, &list->parts[j], px));
 }
+
+static bool scan_part_match(const SiftPartitionEntry *e, void *arg) { return sift_f2_entry_overlaps(e, &((const SiftStoreScan *) arg)->ks); }
 
 static const SiftPlanSnapshot *
 scan_view(SiftStoreScan *s)
 {
 	if (s->view == NULL)
-		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view(s->o->rel, s->store, s->cx);
+		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view_matching(s->o->rel, s->store, scan_part_match, s, s->vis == &table_vis, s->cx);
+	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
+	sift_col_delta_scan_set_view(s->delta, s->view);
 	return s->view;
 }
 
@@ -871,14 +851,15 @@ typedef struct UnitList
 } UnitList;
 
 static void
-add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const SiftPartDesc *d)
+add_part_units(SiftStoreScan *s, UnitList *u, int part_idx, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
-	SiftParPartRef ref = {.desc = *d,.part_id = e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = e->pend_del_blk,.entry_flags = e->flags,.manifest_gen = e->manifest_gen,
-	.manifest_blk = e->manifest_blk};
+	const SiftPartTailView *tv = s->view->tails != NULL ? &s->view->tails[part_idx] : NULL;
+	SiftParPartRef ref = {.desc = *d};
 	SiftF2Spans spans;
 	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id));
 	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
 
+	sift_par_part_ref_set_entry(&ref, e, tv, s->view->manifest_version);
 	sift_f2_pin_unhold(pin);
 	if (u->out->nrefs + nspans > u->cap)
 		u->out->refs = repalloc(u->out->refs, (u->cap = Max(2 * u->cap, u->out->nrefs + nspans)) * sizeof(SiftParPartRef));
@@ -900,35 +881,26 @@ sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 	*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(u.cap * sizeof(SiftParPartRef))};
 	if (s->view == NULL)
 		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_parallel_view(s->o->rel, s->store, s->cx);
+	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
+	sift_col_delta_scan_set_view(s->delta, s->view);
 	for (int i = 0; s->possible && i < s->view->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &s->view->partitions[i];
 		bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
 
-		partition_dirty(s, e, dirty);
-		if (!partition_in_window(s, e, dirty))
+		partition_dirty(s, i, e, dirty);
+		if (!partition_in_window(s, i, e, dirty))
 			continue;
 		for (int j = 0; j < s->view->partlists[i].nparts; j++)
-			if (part_wanted(s, e, &s->view->partlists[i].parts[j], dirty))
-				add_part_units(s, &u, e, &s->view->partlists[i].parts[j]);
+			if (part_wanted(s, i, &s->view->partlists[i].parts[j], dirty))
+				add_part_units(s, &u, i, e, &s->view->partlists[i].parts[j]);
 	}
 	out->staged_dead = sift_stage_dead(s->o->rel, s->o->snap, &nstaged);
 	out->nstaged = (uint32) nstaged;
 }
 
-void
-sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged)
-{
-	s->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged);
-	s->morsel = MemoryContextAllocZero(s->cx, sizeof(MorselPart));
-}
-
-static SiftPartitionEntry
-entry_of(const SiftParPartRef *ref)
-{
-	return (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,
-	.manifest_blk = ref->manifest_blk};
-}
+void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged) { s->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged); s->morsel = MemoryContextAllocZero(s->cx, sizeof(MorselPart)); }
+static SiftPartitionEntry entry_of(const SiftParPartRef *ref) { return sift_par_part_entry(ref); }
 
 /* The part of the unit, opened once for the runs of it that follow each other; the pending deletes of a partition are read once for the parts of it */
 static SiftStorePart *
@@ -942,15 +914,19 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 		part_release_pin(m->part);
 	if (!m->have_px || m->e.part_id != ref->part_id)
 	{
+		SiftPartTailView tv = sift_par_part_tail_view(ref);
+
 		sift_pdel_idx_release(m->px, s->staged_px);
 		m->e = entry_of(ref);
-		m->px = table_pending(s, &m->e);
+		sift_col_delta_scan_set_tail(s->delta, &m->e, &tv, ref->manifest_ver);
+		m->px = s->vis == &table_vis ? table_pending(s, ref->part_id, ref->pd_head) : index_pending(s, ref->part_id, ref->pd_head);
 		m->have_px = true;
 	}
 	m->d = ref->desc;
 	if (m->part == NULL)
 		m->part = part_new(s, &m->e, &m->d, m->px);
 	m->part->px = m->px;
+	m->part->has_col_delta = (m->e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 	part_read_begin(m->part);
 	sift_f2_pin_slot_attach(sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id), &m->part->pin_slot, &m->part->pin);
 	m->part->pin->ext_holds++;
@@ -993,8 +969,7 @@ morsel_end(SiftStoreScan *s)
 {
 	MorselPart *m = s->morsel;
 
-	if (m->part != NULL)
-		part_close(m->part);
+	if (m->part != NULL) part_close(m->part);
 	sift_pdel_idx_release(m->px, s->staged_px);
 	*m = (MorselPart) {0};
 }

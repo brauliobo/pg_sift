@@ -41,7 +41,7 @@ test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScop
 {
 	Relation	base = storage->base;
 	SiftF2Store *store = sift_f2_store_open(base);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, CurrentMemoryContext);
+	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(base, CurrentMemoryContext);
 	SiftF2ScopeCfg cfg;
 	SiftF2ScopeParts *p;
 	SiftScopeEntity entity;

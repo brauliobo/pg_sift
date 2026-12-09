@@ -25,6 +25,7 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_SCOPE_EM	24	/* a scope build opened the output file for entity-month spill compaction */
 #define SIFT_F2_GATE_HOT_FLUSH	25	/* a hot-dir flush sealed the new directory and released the partition lock while holding the slab-flush lock */
 #define SIFT_F2_GATE_DEL_FINISH	26	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */
+#define SIFT_F2_GATE_PROJ_SCAN_REST	29	/* a projection sort scan opened its projection streams and has not started its remainder scan */
 
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)
 #else

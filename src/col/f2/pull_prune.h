@@ -49,6 +49,7 @@ typedef struct SiftF2PullPrune
 extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec);
 
 /* The window without the time columns a column delta of the partition patches: the time bounds of its parts do not hold for them (SIFT_CDLA_DIRTY_TIME0/1) */
+extern SiftF2TimeWin sift_f2_time_window_clean_flags(uint16 anchor_flags, const SiftF2TimeWin *w);
 extern SiftF2TimeWin sift_f2_time_window_clean(Relation index, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 
 /* Whether the partition (its slab and its parts) or a part of it cannot hold a row the predicates leave, or (a part) the router wants none of it */

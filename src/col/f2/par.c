@@ -70,15 +70,14 @@ static void
 plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 {
 	PlanBuild  *b = arg;
-	SiftParPartRef ref = {.part_id = u->e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = u->e->pend_del_blk,.entry_flags = u->e->flags,.manifest_gen = u->e->manifest_gen,
-	.manifest_ver = b->manifest_ver,.manifest_blk = u->e->manifest_blk};
+	SiftParPartRef ref = {0};
 	SiftF2Spans spans;
 	int			nspans;
 	SiftPart   *part;
 
+	sift_par_part_ref_set_entry(&ref, u->e, u->tv, b->manifest_ver);
 	if (u->d == NULL)
 	{
-		ref.l0_slab_blk = u->e->l0_slab_blk;
 		ref.hdr.ngranules = 1;
 		ref.hdr.flags = SIFT_PAR_PART_L0_SLAB;
 		plan_add(b, &ref);
@@ -87,9 +86,9 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);
 	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	ref.desc = *u->d;
-	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->e->pend_del_blk == InvalidBlockNumber && (u->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->tv->pd_head == InvalidBlockNumber && !u->tv->has_col_delta)
 		ref.hdr.flags |= SIFT_PAR_PART_ALL_VISIBLE;
-	if (u->e->pend_del_blk != InvalidBlockNumber)
+	if (u->tv->pd_head != InvalidBlockNumber)
 		ref.hdr.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
 	for (int i = 0; i < nspans; i++)
 		plan_span(b, &ref, s->router, spans.items[i][0], spans.items[i][1]);
@@ -118,7 +117,7 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	staged = sift_stage_dead(rel, snap, &nstaged);
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(rel)->schema);
-	plan = sift_plan_cache_get(rel, s->cx);
+	plan = sift_plan_hydrated_get(rel, s->cx);
 	b.manifest_ver = plan->manifest_version;
 	walk_units(rel, s, plan, snap, staged, nstaged, false, plan_unit, &b);
 	out->staged_dead = staged;
@@ -191,17 +190,16 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 static SiftPartitionEntry
 entry_of(const SiftParPartRef *ref)
 {
-	return (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,
-	.manifest_blk = ref->manifest_blk};
+	return sift_par_part_entry(ref);
 }
 
 /* The pending deletes of the partition and the staged ones as an index: built once for the runs of the same partition that follow each other */
 static const SiftPendDelIndex *
-morsel_px(Relation rel, MorselCx *m, const SiftPartitionEntry *e, Snapshot snap)
+morsel_px(Relation rel, MorselCx *m, const SiftPartitionEntry *e, BlockNumber pd_head, Snapshot snap)
 {
 	if (m->have_px && m->px_part_id == e->part_id)
 		return m->px;
-	m->px = sift_f2_pending_index(rel, e, snap, m->staged_px);
+	m->px = sift_f2_pending_index_head(rel, e->part_id, pd_head, snap, m->staged_px);
 	m->px_part_id = e->part_id;
 	m->have_px = true;
 	return m->px;
@@ -210,6 +208,8 @@ morsel_px(Relation rel, MorselCx *m, const SiftPartitionEntry *e, Snapshot snap)
 static void
 morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, const SiftParPartRef *ref, const SiftPartitionEntry *e, Snapshot snap)
 {
+	SiftPartTailView tv = sift_par_part_tail_view(ref);
+
 	morsel_release(m);
 	MemoryContextReset(m->part_cx);
 	m->desc = ref->desc;
@@ -222,7 +222,7 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 	s->cands = NULL;
 	F2_STAT(parts_read);
 	MemoryContextSwitchTo(m->part_cx);
-	m->open = part_open(rel, s, schema, e, m->pin, snap, &m->cx);
+	m->open = part_open(rel, s, schema, e, &tv, ref->manifest_ver, m->pin, snap, &m->cx);
 }
 
 void
@@ -239,9 +239,9 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 	SiftErrCtx	ctx;
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	px = morsel_px(rel, m, &e, snap);
+	px = morsel_px(rel, m, &e, ref->pd_head, snap);
 	if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
-		scan_slab(rel, s, sift_f2_rel(rel), schema, &e, px, snap);
+		scan_slab(rel, s, sift_f2_rel(rel), schema, &e, ref->l0_head, px, snap);
 	else
 	{
 		if (m->pin == NULL || m->part_gen != ref->desc.part_gen || m->part_id != ref->part_id)

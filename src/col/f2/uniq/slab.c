@@ -751,31 +751,37 @@ sift_uniq_slab_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan
 {
 	SiftPlanSnapshot *pruned = NULL;
 
+	if (plan->tails == NULL)
+		plan = sift_plan_hydrated_get(index, cx);
 	for (int i = sift_f2_first_reaching(plan, lo); i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
+		BlockNumber l0_head = plan->tails[i].l0_head;
 		FilterEntry *cached;
 
 		if (!sift_manifest_overlaps(e->key_lo, e->key_hi, NULL, hi))
 			break;
-		if (e->l0_slab_blk == InvalidBlockNumber)
+		if (l0_head == InvalidBlockNumber)
 			continue;
 		cached = filter_get(index, e->part_id);
 		if (cached == NULL)
 			continue;
 		SlabFilter *f = cached->filter;
 
-		filter_refresh(f, index, heap, e->l0_slab_blk, key_fp, arg);
+		filter_refresh(f, index, heap, l0_head, key_fp, arg);
 		if (f->full || tab_has(f, fp64))
 			continue;
 		if (pruned == NULL)
 		{
 			pruned = MemoryContextAlloc(cx, sizeof(SiftPlanSnapshot));
 			*pruned = *plan;
-			pruned->partitions = MemoryContextAlloc(cx, plan->npartitions * sizeof(SiftPartitionEntry));
+			pruned->partitions = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPartitionEntry));
 			memcpy(pruned->partitions, plan->partitions, plan->npartitions * sizeof(SiftPartitionEntry));
+			pruned->tails = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPartTailView));
+			memcpy(pruned->tails, plan->tails, plan->npartitions * sizeof(SiftPartTailView));
 		}
 		pruned->partitions[i].l0_slab_blk = InvalidBlockNumber;
+		pruned->tails[i].l0_head = InvalidBlockNumber;
 	}
 	return pruned != NULL ? pruned : plan;
 }

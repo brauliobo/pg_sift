@@ -66,6 +66,7 @@ struct SiftF2Pull
 	int			ent;			/* the next partition entry */
 	int			pi;				/* the next part of its list */
 	bool		slab_pending;
+	BlockNumber l0_head;
 	const SiftPartitionEntry *e;
 	const SiftPlanPartList *list;
 	SiftPendDelIndex *px;
@@ -83,6 +84,9 @@ struct SiftF2Pull
 	int			ahead_n;
 	int			ahead_at;
 	SiftPartitionEntry unit_e;	/* a pull of units: the partition and the part of the unit being read, the part kept open for the next unit of it */
+	SiftPartTailView unit_tv;
+	const SiftPartTailView *tv;
+	uint64		manifest_ver;
 	SiftPlanPartList unit_list;
 	SiftPartDesc unit_pd;
 	SiftPart   *unit_part;

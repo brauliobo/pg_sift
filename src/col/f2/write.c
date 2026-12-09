@@ -184,9 +184,11 @@ sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 
 		for (int i = 0; i < mr.n; i++)
 		{
+			BlockNumber l0_head = sift_part_l0_head(rel, &mr.entries[i]);
+
 			part_rows += mr.entries[i].total_rows;
-			if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
-				slab_rows += sift_l0_slab_rows(rel, mr.entries[i].part_id, mr.entries[i].l0_slab_blk);
+			if (l0_head != InvalidBlockNumber)
+				slab_rows += sift_l0_slab_rows(rel, mr.entries[i].part_id, l0_head);
 		}
 		if (slab_rows > 0 && slab_rows * 100 < sift_f2s_overlay_rows(part_rows) * 80)
 		{
@@ -196,9 +198,9 @@ sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 	}
 	for (int i = 0; i < mr.n; i++)
 	{
-		if (!defer_slabs && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+		if (!defer_slabs && sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 			changed |= sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
-		if (!defer_slabs && mr.entries[i].pend_del_blk != InvalidBlockNumber)
+		if (!defer_slabs && sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 			changed |= sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec) > 0;
 		changed |= sift_dv_consolidate(rel, mr.entries[i].part_id, mr.entries[i].key_lo) > 0;
 	}
@@ -523,15 +525,15 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
  * Slab rows were inserted after Phase 1 committed track_changes, so CIC never needs sift_heap_probe for them.
  */
 static uint64
-offer_slab(Relation rel, const SiftPartitionEntry *e, const SiftPartSpec *spec, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
+offer_slab(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPartSpec *spec, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
 {
 	SiftRowBuf *rb;
 	uint64		live;
 
-	if (sift_l0_slab_is_href(rel, e->part_id, e->l0_slab_blk))
+	if (sift_l0_slab_is_href(rel, e->part_id, l0_head))
 	{
 		uint32		n;
-		SiftL0HeapRef *refs = sift_l0_href_refs(rel, e->part_id, e->l0_slab_blk, &n);
+		SiftL0HeapRef *refs = sift_l0_href_refs(rel, e->part_id, l0_head, &n);
 
 		for (uint32 i = 0; i < n; i++)
 		{
@@ -550,7 +552,7 @@ offer_slab(Relation rel, const SiftPartitionEntry *e, const SiftPartSpec *spec, 
 		return n;
 	}
 	rb = sift_rowbuf_new(spec);
-	sift_l0_slab_read(rel, e->part_id, e->l0_slab_blk, rb, spec, NULL, NULL, NULL);
+	sift_l0_slab_read(rel, e->part_id, l0_head, rb, spec, NULL, NULL, NULL);
 	for (int r = 0; r < rb->n; r++)
 	{
 		ItemPointerData ip;
@@ -685,7 +687,7 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 		const SiftPartitionEntry *e = &mr.entries[i];
 		MemoryContext old = MemoryContextSwitchTo(partition_cx);
 		SiftPartDesc *parts;
-		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e);
+		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e, mr.version);
 		int			np;
 		uint16		part_slot = 0;
 		DeadList	dead = {
@@ -729,12 +731,17 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 			MemoryContextSwitchTo(p_old);
 			dead.part_slot = part_slot;
 		}
-		if (e->l0_slab_blk != InvalidBlockNumber)
 		{
-			uint64		n = offer_slab(rel, e, &f->spec, callback, callback_state, &dead);
+			SiftPartTailView tv;
 
-			stats->num_index_tuples += n;
-			validation_progress(&dead, n);
+			sift_part_tail_read(rel, e, &tv);
+			if (tv.l0_head != InvalidBlockNumber)
+			{
+				uint64		n = offer_slab(rel, e, tv.l0_head, &f->spec, callback, callback_state, &dead);
+
+				stats->num_index_tuples += n;
+				validation_progress(&dead, n);
+			}
 		}
 		parts = sift_manifest_read_parts(rel, e, &np);
 		for (int p = 0; p < np; p++)
@@ -746,7 +753,7 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 			MemoryContextReset(part_cx);
 		}
 		flush_dead(&dead);
-		if (!dead.folded && dead.probe == NULL && e->pend_del_blk != InvalidBlockNumber)
+		if (!dead.folded && dead.probe == NULL && sift_part_pd_head(rel, e) != InvalidBlockNumber)
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, &f->spec);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(partition_cx);

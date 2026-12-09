@@ -224,6 +224,7 @@ typedef struct SiftF2ScopeParts
 	SiftScopeSpan gone_loaded;			/* the span gone was read for, once gone_read */
 	bool		gone_many;				/* they are more than a read is worth */
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
+	const SiftPartTailView *tails;		/* hydrated PartTail views paired with mr.entries (NULL when unhydrated) */
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
 	bool	   *px_built;
 	bool		gone_read;
@@ -401,9 +402,39 @@ extern void sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32
 extern uint32 sift_f2s_granule_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 extern uint32 sift_f2s_granule_gone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows);
 
+static inline const SiftPartTailView *
+sift_f2s_tail(const SiftF2ScopeParts *p, int k)
+{
+	return p->tails != NULL ? &p->tails[k] : NULL;
+}
+
+static inline BlockNumber
+sift_f2s_l0_head(const SiftF2ScopeParts *p, int k)
+{
+	const SiftPartTailView *tv = sift_f2s_tail(p, k);
+
+	return tv != NULL ? tv->l0_head : sift_part_l0_head(p->rel, &p->mr.entries[k]);
+}
+
+static inline BlockNumber
+sift_f2s_pd_head(const SiftF2ScopeParts *p, int k)
+{
+	const SiftPartTailView *tv = sift_f2s_tail(p, k);
+
+	return tv != NULL ? tv->pd_head : sift_part_pd_head(p->rel, &p->mr.entries[k]);
+}
+
+static inline bool
+sift_f2s_has_col_delta(const SiftF2ScopeParts *p, int k)
+{
+	const SiftPartTailView *tv = sift_f2s_tail(p, k);
+
+	return tv != NULL ? tv->has_col_delta : sift_part_has_col_delta(p->rel, &p->mr.entries[k]);
+}
+
 /* f2_scope_over.c: the rows a summary lacks or counts too many, for the snapshot */
 extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
-extern void sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr);
+extern void sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan);
 extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 /* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
 /* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */
@@ -491,7 +522,7 @@ extern uint8 sift_f2s_slab_meas_null(const struct SiftRowBuf *rb, int leaf, int 
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
  * false with no set to prune by; *empty: none can be */
 extern bool sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
-extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
+extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
 extern bool sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);

@@ -19,9 +19,9 @@ pend_dead(void *arg, uint64 tid)
 }
 
 bool
-sift_f2_scan_bridge_part_skip(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d)
+sift_f2_scan_bridge_part_skip(F2Scan *s, bool has_col_delta, const SiftPartDesc *d)
 {
-	if (s->bridge == NULL || !sift_f2_bridge_part_excluded(s->bridge, d->tid_min, d->tid_max, (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0))
+	if (s->bridge == NULL || !sift_f2_bridge_part_excluded(s->bridge, d->tid_min, d->tid_max, has_col_delta))
 		return false;
 	if (s->bridge_parts_skipped)
 		(*s->bridge_parts_skipped)++;
@@ -40,9 +40,9 @@ sift_f2_scan_bridge_granule_miss(F2Scan *s, uint32 g, const SiftTidIndexEntry *t
 }
 
 bool
-sift_f2_scan_tid_part_skip(const F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d)
+sift_f2_scan_tid_part_skip(const F2Scan *s, bool has_col_delta, const SiftPartDesc *d)
 {
-	return s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0, d->tid_min, d->tid_max);
+	return s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, has_col_delta, d->tid_min, d->tid_max);
 }
 
 bool

@@ -21,7 +21,7 @@ granule_prefetched_wanted(SiftStorePart *p, uint32 g)
 
 	if (mask != NULL && sift_scan_mask_empty(mask, gd->nrows))
 		return false;
-	if (o->tid_range && sift_f2_tid_range_excludes(o->tid_lo, o->tid_hi, (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0, gd->tid_min, gd->tid_max))
+	if (o->tid_range && sift_f2_tid_range_excludes(o->tid_lo, o->tid_hi, p->has_col_delta, gd->tid_min, gd->tid_max))
 		return false;
 	if (o->bridge != NULL)
 	{

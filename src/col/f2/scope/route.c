@@ -366,7 +366,7 @@ part_by_gen(const void *a, const void *b)
 }
 
 static SiftScopeRouter *
-router_of(const SiftScopeMeta *m, const SiftScopeReadMask *mask, const SiftPlanSnapshot *plan)
+router_of(Relation rel, const SiftScopeMeta *m, const SiftScopeReadMask *mask, const SiftPlanSnapshot *plan)
 {
 	SiftScopeRouter *r = palloc0(sizeof(SiftScopeRouter));
 
@@ -385,7 +385,7 @@ router_of(const SiftScopeMeta *m, const SiftScopeReadMask *mask, const SiftPlanS
 	{
 		const SiftPlanPartList *list = &plan->partlists[i];
 
-		r->parts_touched += plan->partitions[i].l0_slab_blk != InvalidBlockNumber;
+		r->parts_touched += sift_part_l0_head(rel, &plan->partitions[i]) != InvalidBlockNumber;
 		for (int p = 0; p < list->nparts; p++)
 			r->parts_touched += sift_scope_router_wants_part(r, list->parts[p].part_gen);
 	}
@@ -563,7 +563,7 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 
 			MemoryContextSwitchTo(mcxt);
 			mask.want = memcpy(palloc(bytes), mask.want, bytes);
-			r = router_of(&slot->meta, &mask, plan);
+			r = router_of(rel, &slot->meta, &mask, plan);
 		}
 	}
 	PG_FINALLY();

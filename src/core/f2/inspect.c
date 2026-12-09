@@ -54,9 +54,11 @@ sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visi
 	for (int i = 0; i < mr.n; i++)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
+		SiftPartTailView tv;
 
+		sift_part_tail_read(rel, e, &tv);
 		count.parts += e->nparts;
-		count.slabs += e->l0_slab_blk != InvalidBlockNumber;
+		count.slabs += tv.l0_head != InvalidBlockNumber;
 		if (read_lists)
 		{
 			MemoryContext old = scratch != NULL ? MemoryContextSwitchTo(scratch) : CurrentMemoryContext;
@@ -194,13 +196,18 @@ emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd
 
 	for (int p = 0; p < np; p++)
 		emit_part(rel, e->part_id, &pd[p], row);
-	if (e->l0_slab_blk != InvalidBlockNumber)
 	{
-		part_row_begin(row, "buffer");
-		part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
-		part_row_set(row, PC_PART_GEN, Int64GetDatum(0));
-		part_row_set(row, PC_LEVEL, Int16GetDatum(0));
-		part_row_emit(row);
+		SiftPartTailView tv;
+
+		sift_part_tail_read(rel, e, &tv);
+		if (tv.l0_head != InvalidBlockNumber)
+		{
+			part_row_begin(row, "buffer");
+			part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
+			part_row_set(row, PC_PART_GEN, Int64GetDatum(0));
+			part_row_set(row, PC_LEVEL, Int16GetDatum(0));
+			part_row_emit(row);
+		}
 	}
 	return true;
 }
@@ -307,30 +314,30 @@ part_sizes(const SiftPart *part, F2Tally *t)
 }
 
 static int
-pend_del_pages(Relation rel, const SiftPartitionEntry *e)
+pend_del_pages(Relation rel, uint64 part_id, BlockNumber pd_head)
 {
 	int			n,
 				npages;
 	BlockNumber *pages;
 
-	pfree(sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, &pages, &npages));
+	pfree(sift_pend_del_read(rel, part_id, pd_head, &n, &pages, &npages));
 	pfree(pages);
 	return npages;
 }
 
 /* Each reason is noted only when it outranks the one noted already (due_note keeps the first of the Due order): the plans that cost a scan of the parts of the partition are made only for a reason that could still win */
 static void
-partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np)
+partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPartDesc *pd, int np)
 {
 	int			ngroups = 0,
 				ncand = 0;
 	bool		has_l0 = false;
 
-	if (e->l0_slab_blk != InvalidBlockNumber)
+	if (tv->l0_head != InvalidBlockNumber)
 		due_note(t, DUE_SLAB_FLUSH);
-	if (e->pend_del_blk != InvalidBlockNumber)
-		due_note(t, pend_del_pages(rel, e) >= SIFT_PEND_DEL_FOLD_PAGES ? DUE_PEND_DEL : DUE_PEND_DEL_SHORT);
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES)
+	if (tv->pd_head != InvalidBlockNumber)
+		due_note(t, pend_del_pages(rel, e->part_id, tv->pd_head) >= SIFT_PEND_DEL_FOLD_PAGES ? DUE_PEND_DEL : DUE_PEND_DEL_SHORT);
+	if (tv->has_col_delta && tv->col_delta.npages >= SIFT_COL_DELTA_FOLD_PAGES)
 		due_note(t, DUE_COL_DELTA_FOLD);
 	if (e->flags & SIFT_PARTENTRY_SPLITTING)
 		due_note(t, DUE_SPLIT);
@@ -354,21 +361,21 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 
 /* What waits for a flush or a fold: the rows of the slab, and the deletes of the pending chain (the successor record of an UPDATE is not one) */
 static int64
-partition_dirty_rows(Relation rel, const SiftPartitionEntry *e, uint32 *slab_rows)
+partition_dirty_rows(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint32 *slab_rows)
 {
 	int64		dirty = 0;
 	uint32		srows = 0;
 
-	if (e->l0_slab_blk != InvalidBlockNumber)
+	if (tv->l0_head != InvalidBlockNumber)
 	{
-		srows = sift_l0_slab_rows(rel, e->part_id, e->l0_slab_blk);
+		srows = sift_l0_slab_rows(rel, e->part_id, tv->l0_head);
 		dirty += (int64) srows;
 	}
 	*slab_rows = srows;
-	if (e->pend_del_blk != InvalidBlockNumber)
+	if (tv->pd_head != InvalidBlockNumber)
 	{
 		int			n;
-		SiftPendDelRec *recs = sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, NULL, NULL);
+		SiftPendDelRec *recs = sift_pend_del_read(rel, e->part_id, tv->pd_head, &n, NULL, NULL);
 
 		for (int i = 0; i < n; i++)
 			dirty += (recs[i].tid & SIFT_PD_TID_SUCC) == 0;
@@ -378,7 +385,7 @@ partition_dirty_rows(Relation rel, const SiftPartitionEntry *e, uint32 *slab_row
 }
 
 static SiftPendDelIndex *
-partition_pend_index(Relation rel, const SiftPartitionEntry *e)
+partition_pend_index(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv)
 {
 	int			n;
 	SiftPendDelRec *recs;
@@ -386,9 +393,9 @@ partition_pend_index(Relation rel, const SiftPartitionEntry *e)
 	int			ntids = 0;
 	SiftPendDelIndex *px;
 
-	if (e->pend_del_blk == InvalidBlockNumber)
+	if (tv->pd_head == InvalidBlockNumber)
 		return NULL;
-	recs = sift_pend_del_read_live(rel, e->part_id, e->pend_del_blk, &n);
+	recs = sift_pend_del_read_live(rel, e->part_id, tv->pd_head, &n);
 	tids = palloc(Max(n, 1) * sizeof(uint64));
 	for (int i = 0; i < n; i++)
 		if ((recs[i].tid & SIFT_PD_TID_SUCC) == 0)
@@ -457,11 +464,14 @@ static bool
 tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
 {
 	F2Tally	   *t = arg;
-	SiftPendDelIndex *pend_px = partition_pend_index(rel, e);
+	SiftPartTailView tv;
+	SiftPendDelIndex *pend_px;
 	uint32		slab_rows = 0;
 
+	sift_part_tail_read(rel, e, &tv);
+	pend_px = partition_pend_index(rel, e, &tv);
 	t->hot_parts += e->hot_parts;
-	t->dirty_rows += partition_dirty_rows(rel, e, &slab_rows);
+	t->dirty_rows += partition_dirty_rows(rel, e, &tv, &slab_rows);
 	if (slab_rows > 0)
 		t->dirty_granules += (int64) ((slab_rows + SIFT_GRANULE_ROWS - 1) / SIFT_GRANULE_ROWS);
 	for (int p = 0; p < np; p++)
@@ -480,7 +490,7 @@ tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p
 		t->dirty_granules += part_dirty_granules(rel, &pd[p], part, pend_px);
 	}
 	sift_pdel_idx_free(pend_px);
-	partition_due(t, rel, e, pd, np);
+	partition_due(t, rel, e, &tv, pd, np);
 	return true;
 }
 

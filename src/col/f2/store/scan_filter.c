@@ -210,7 +210,7 @@ sift_store_filter_part_init(SiftStorePart *p)
 	const SiftColSchema *schema = s->store->schema;
 	SiftPartRead *r = p->r;
 	const SiftF2ColMap *map = p->pin->col_map;
-	const bool	has_delta = (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	const bool	has_delta = p->has_col_delta;
 	int			nexc = 0;
 	const SiftVariantExcSummary *exc;
 	bool	   *col_has_exc;
@@ -410,7 +410,7 @@ sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out
 	const SiftColSchema *schema = s->store->schema;
 	const uint32 nrows = p->pin->gdir[g].nrows;
 	const SiftColDeltaGranMap *patches;
-	const bool	all_patched = s->delta == NULL && (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	const bool	all_patched = s->delta == NULL && p->has_col_delta;
 	int			nexc = 0;
 	const SiftVariantExcSummary *exc;
 	bool		local_dec[64];

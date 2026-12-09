@@ -375,7 +375,7 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 	uint64		want;
 
 	if (parts == NULL || (parts[at].flags & SIFT_PART_FLAG_PACKED_SLOT) || (parts[at].ext_flags & SIFT_PART_EXT_REMOTE) ||
-		(whole != NULL && parts[at].dv_blk != InvalidBlockNumber))
+		(whole != NULL && parts[at].dv_blk != InvalidBlockNumber && parts[at].dv_blk + parts[at].dv_nblocks > whole->below_cut))
 		return PIECES_SKIPPED;
 	planned = parts[at];
 	part = sift_part_open_desc(rel, &planned, (uint32) it->entry->part_id);
@@ -609,7 +609,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			const SiftTailPart *part = &t.part[pick.top];
 			const TailItem *it = &t.item[pick.top];
 
-			if (part->nstream > 0 && part->dv_hi == 0)
+			if (part->nstream > 0 && part->dv_hi <= pick.below_cut)
 				moved = move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED;
 			else
 			{

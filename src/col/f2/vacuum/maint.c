@@ -449,7 +449,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					break;
 				mr = maint_read_all(rel);
 				for (int i = 0; i < mr.n; i++)
-					if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+					if (claimed(claim, &mr.entries[i]) && sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
 						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
 						sift_vacuum_delay_point();
@@ -460,7 +460,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_PEND_DEL_FOLD:
 				mr = maint_read_all(rel);
 				for (int i = 0; i < mr.n; i++)
-					if (claimed(claim, &mr.entries[i]) && mr.entries[i].pend_del_blk != InvalidBlockNumber)
+					if (claimed(claim, &mr.entries[i]) && sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
 						(void) sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec);
 						sift_vacuum_delay_point();

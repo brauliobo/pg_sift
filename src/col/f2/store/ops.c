@@ -193,9 +193,10 @@ addr_frac(const SiftPlanSnapshot *plan)
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
+		const SiftPartTailView *tail = &plan->tails[i];
 
 		rows += e->total_rows;
-		if (e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+		if (tail->pd_head != InvalidBlockNumber || tail->has_col_delta)
 			hit += e->total_rows;
 	}
 	return rows > 0 ? hit / rows : 0.0;
@@ -205,7 +206,7 @@ static bool
 f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 {
 	Relation	rel = relation_open(relid, AccessShareLock);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(rel, CurrentMemoryContext);
 
 	*out = (SiftStoreStats) {.live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows)),.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
 		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = is_table ? 0.0 : addr_frac(plan)};

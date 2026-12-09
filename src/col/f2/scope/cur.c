@@ -95,7 +95,7 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 		const int	np = plan->partlists[k].nparts;
 		const SiftPartDesc *parts = plan->partlists[k].parts;
 
-		if (settled && (plan->partitions[k].l0_slab_blk != InvalidBlockNumber || plan->partitions[k].pend_del_blk != InvalidBlockNumber))
+		if (settled && (plan->tails[k].l0_head != InvalidBlockNumber || plan->tails[k].pd_head != InvalidBlockNumber))
 			return false;
 		for (int j = 0; j < np; j++)
 		{
@@ -137,17 +137,23 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2Scope
 	return bloom;
 }
 
+typedef struct ScopeDeltaMatch
+{
+	uint64 bloom;
+	uint64 version;
+} ScopeDeltaMatch;
+
 static bool
 delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, void *arg)
 {
-	const uint64 bloom = *(const uint64 *) arg;
+	const ScopeDeltaMatch *match = arg;
 	SiftColDeltaChain chain;
 	bool		overlaps = false;
 
-	if (!sift_col_delta_load_chain(rel, entry, 0, &chain))
+	if (!sift_col_delta_load_chain(rel, entry, match->version, &chain))
 		return false;
 	for (int i = 0; i < chain.npages && !overlaps; i++)
-		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & bloom) != 0;
+		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & match->bloom) != 0;
 	sift_col_delta_chain_free(&chain);
 	return overlaps;
 }
@@ -155,9 +161,9 @@ delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, void *arg)
 bool
 sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
-	uint64		bloom = read_bloom(store, cfg, NULL);
+	ScopeDeltaMatch match = {.bloom = read_bloom(store, cfg, NULL)};
 
-	return !sift_manifest_any_partition(rel, delta_chain_overlaps, &bloom);
+	return !sift_manifest_any_partition(rel, delta_chain_overlaps, &match);
 }
 
 bool
@@ -175,10 +181,10 @@ sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const Sif
 bool
 sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr)
 {
-	uint64		bloom = read_bloom(store, cfg, layout);
+	ScopeDeltaMatch match = {.bloom = read_bloom(store, cfg, layout),.version = mr->version};
 
 	for (int k = 0; k < mr->n; k++)
-		if (delta_chain_overlaps(rel, &mr->entries[k], &bloom))
+		if (delta_chain_overlaps(rel, &mr->entries[k], &match))
 			return false;
 	return true;
 }

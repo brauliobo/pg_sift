@@ -393,7 +393,7 @@ scope_open(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col
 
 retry_manifest:;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, cx);
+	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(rel, cx);
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
@@ -586,7 +586,7 @@ retry_manifest:;
 	if (live && p->added != NULL)
 		count_added(p);
 	if (!live)
-		sift_f2s_stored_visibility(p, &mr);
+		sift_f2s_stored_visibility(p, plan);
 	p->meta_dual_excl = (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
 	p->meta_excl_covered = (p->meta_dual_excl || (sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED)) &&
 		p->excl_leaf >= 0 && p->excl_leaf == sift_scope_null_filter_leaf(&sc->meta);

@@ -541,6 +541,8 @@ sift_f2_holds_rows(Relation rel)
 	bool		holds = sift_stage_holds_in(rel, 0, PG_UINT64_MAX);
 
 	for (int i = 0; i < mr.n && !holds; i++)
-		holds = mr.entries[i].nparts > 0 || mr.entries[i].l0_slab_blk != InvalidBlockNumber || mr.entries[i].pend_del_blk != InvalidBlockNumber;
+		holds = mr.entries[i].nparts > 0 ||
+			sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber ||
+			sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber;
 	return holds;
 }

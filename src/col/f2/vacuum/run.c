@@ -233,10 +233,12 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
 
+		BlockNumber l0_head = sift_part_l0_head(rel, e);
+
 		sift_vacuum_delay_point();
-		if (e->l0_slab_blk != InvalidBlockNumber && sift_l0_href_flush_due(rel, e->l0_slab_blk, horizon))
+		if (l0_head != InvalidBlockNumber && sift_l0_href_flush_due(rel, l0_head, horizon))
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
-		if (e->pend_del_blk != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
+		if (sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
 		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
 		sift_f2_pace_pay();
@@ -546,7 +548,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		const SiftPartitionEntry *e = &mr->entries[i];
 		int			ngroups = planned_groups(rel, &f->spec, e, horizon, cut, false);
 
-		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
+		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
 		if (ngroups > 0 && !sift_f2_vac_request_compact(rel, e))
 			return false;

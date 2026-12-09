@@ -75,14 +75,14 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 
 	if (leaf < 0 || (heap != base->rel && sift_stage_has_pending(base->rel)))
 		return false;
-	for (int i = 0; i < plan->npartitions; i++)
-		if (BlockNumberIsValid(plan->partitions[i].l0_slab_blk))
-			return false;
+	sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
+	if (sift_plan_has_l0(base->rel, &plan, CurrentMemoryContext))
+		return false;
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, false);
 	if (ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&ledger.header, &identity))
 		return false;
-	visible = sift_agg_preagg_visible_parts(heap, base->rel, snap, plan, UINT64_MAX);
+	visible = sift_agg_preagg_visible_parts(heap, base->rel, snap, &plan, UINT64_MAX);
 	if (visible.nclean != visible.nparts)
 		return false;
 	for (int i = 0; i < visible.nclean; i++)

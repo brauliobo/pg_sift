@@ -28,6 +28,7 @@ static const char *const BLOCK_LABELS[SIFT_NBLK_KINDS] = {
 	[SIFT_BLK_META] = "metapage",
 	[SIFT_BLK_DIR] = "directory page",
 	[SIFT_BLK_LIST] = "list page",
+	[SIFT_BLK_PART_TAIL] = "partition tail page",
 	[SIFT_BLK_PART] = "part",
 	[SIFT_BLK_PACKED] = "packed part page",
 	[SIFT_BLK_DV] = "deletion vector",
@@ -52,6 +53,7 @@ static const char *const EXTENT_NAMES[SIFT_NBLK_KINDS] = {
 	[SIFT_BLK_META] = "meta",
 	[SIFT_BLK_DIR] = "partdir",
 	[SIFT_BLK_LIST] = "partlist",
+	[SIFT_BLK_PART_TAIL] = "part_tail",
 	[SIFT_BLK_PART] = "part",
 	[SIFT_BLK_PACKED] = "packed",
 	[SIFT_BLK_DV] = "delvec",
@@ -432,7 +434,7 @@ walk_slab_wide_cb(const SiftRowBuf *rb pg_attribute_unused(), int col pg_attribu
 }
 
 static void
-walk_slab_wide(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
+walk_slab_wide(SiftF2BlockWalk *w, const SiftPartitionEntry *e, BlockNumber l0_head)
 {
 	SiftF2Store *store = wide_store(w);
 	SiftExtVec	wide = {0};
@@ -443,13 +445,13 @@ walk_slab_wide(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 	int			npages = 0;
 	uint64		slab_mem;
 
-	if (store == NULL || e->l0_slab_blk == InvalidBlockNumber)
+	if (store == NULL || l0_head == InvalidBlockNumber)
 		return;
 	ctx = (SlabWideWalk) {.rel = w->rel,.host = store->host,.wide = &wide};
 	old = MemoryContextSwitchTo(w->open_cx);
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	rb = sift_rowbuf_new(&store->spec);
-	sift_l0_slab_read(w->rel, e->part_id, e->l0_slab_blk, rb, &store->spec, InvalidSnapshot, &pages, &npages);
+	sift_l0_slab_read(w->rel, e->part_id, l0_head, rb, &store->spec, InvalidSnapshot, &pages, &npages);
 	sift_rowbuf_visit_wide(rb, 0, rb->n, walk_slab_wide_cb, &ctx);
 	sift_rowbuf_free(rb);
 	if (pages != NULL)
@@ -465,23 +467,23 @@ walk_slab_wide(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 }
 
 static bool
-walk_slab(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
+walk_slab(SiftF2BlockWalk *w, const SiftPartitionEntry *e, BlockNumber l0_head)
 {
 	Page		p;
 	bool		is_dir;
 
-	if (e->l0_slab_blk == InvalidBlockNumber)
+	if (l0_head == InvalidBlockNumber)
 		return true;
-	p = read_page(w, e->l0_slab_blk, SIFT_PT_L0_SLAB, SIFT_L0_SLAB_MAGIC, false, "micro-slab page");
+	p = read_page(w, l0_head, SIFT_PT_L0_SLAB, SIFT_L0_SLAB_MAGIC, false, "micro-slab page");
 	if (p == NULL)
 		return false;
 	is_dir = sift_l0_page_is_dir((const char *) p);
 	pfree(p);
 	if (is_dir)
-		sift_l0_dir_pages_frozen(w->rel, e->part_id, e->l0_slab_blk, walk_slab_page_cb, w);
-	else if (!walk_chain(w, SIFT_BLK_SLAB, e->l0_slab_blk, &L0_SLAB))
+		sift_l0_dir_pages_frozen(w->rel, e->part_id, l0_head, walk_slab_page_cb, w);
+	else if (!walk_chain(w, SIFT_BLK_SLAB, l0_head, &L0_SLAB))
 		return false;
-	walk_slab_wide(w, e);
+	walk_slab_wide(w, e, l0_head);
 	return true;
 }
 
@@ -489,7 +491,7 @@ static bool
 walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 {
 	SiftPartDesc *parts;
-	SiftColDeltaAnchor a;
+	SiftPartTailView tv;
 	int			np;
 	uint32		listed = 0;
 	bool		has_delta = false;
@@ -545,9 +547,34 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 		}
 	}
 	pfree(parts);
-	a = sift_manifest_read_col_delta(w->rel, e);
-	return walk_delta(w, &a, (uint32) e->part_id) && walk_slab(w, e) &&
-		walk_chain(w, SIFT_BLK_PEND, e->pend_del_blk, &PEND_DEL);
+	if (sift_partentry_is_tail_backed(e))
+	{
+		BlockNumber tblk = sift_partentry_disk_tail_blk(e);
+
+		if (tblk != InvalidBlockNumber)
+		{
+			Page		tp = read_page(w, tblk, SIFT_PT_PART_TAIL, SIFT_PART_TAIL_MAGIC, true, "partition tail page");
+
+			if (tp == NULL)
+				return false;
+			if (sift_part_tail_page_check(w->rel, (const char *) tp, tblk, (uint32) e->part_id, 0) != NULL)
+			{
+				pfree(tp);
+				if (w->strict)
+					SIFT_CORRUPT(w->rel, "Partition %llu tail page at block %u is damaged.", (unsigned long long) e->part_id, tblk);
+				return fail_walk(w, "a partition tail page is damaged");
+			}
+			sift_part_tail_decode_page((const char *) tp, tblk, &tv);
+			pfree(tp);
+			emit_one(w, SIFT_BLK_PART_TAIL, 0, tblk, 1);
+		}
+		else
+			sift_part_tail_read(w->rel, e, &tv);
+	}
+	else
+		sift_part_tail_read(w->rel, e, &tv);
+	return walk_delta(w, &tv.col_delta, (uint32) e->part_id) && walk_slab(w, e, tv.l0_head) &&
+		walk_chain(w, SIFT_BLK_PEND, tv.pd_head, &PEND_DEL);
 }
 
 static bool

@@ -20,7 +20,7 @@ addr_cmp(const void *a, const void *b)
 
 /* The TIDs the snapshot sees deleted by a pending delete of the partition, in the order of the chain */
 static uint64 *
-unsorted_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, int *n)
+unsorted_pending_dead(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap, int *n)
 {
 	int			nrecs = 0,
 				m = 0;
@@ -29,9 +29,9 @@ unsorted_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, 
 	SiftXidCache xc;
 
 	*n = 0;
-	if (e->pend_del_blk == InvalidBlockNumber)
+	if (pd_head == InvalidBlockNumber)
 		return NULL;
-	recs = sift_pend_del_read_live(rel, e->part_id, e->pend_del_blk, &nrecs);
+	recs = sift_pend_del_read_live(rel, part_id, pd_head, &nrecs);
 	dead = palloc(Max(nrecs, 1) * sizeof(uint64));
 	sift_xid_cache_init(&xc, snap);
 	for (int i = 0; i < nrecs; i++)
@@ -46,13 +46,19 @@ unsorted_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, 
 
 /* The TIDs the snapshot sees deleted by a pending delete of the partition, sorted by address */
 uint64 *
-sift_f2_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, int *n)
+sift_f2_pending_dead_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap, int *n)
 {
-	uint64	   *dead = unsorted_pending_dead(rel, e, snap, n);
+	uint64	   *dead = unsorted_pending_dead(rel, part_id, pd_head, snap, n);
 
 	if (dead != NULL)
 		qsort(dead, *n, sizeof(uint64), addr_cmp);
 	return dead;
+}
+
+uint64 *
+sift_f2_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, int *n)
+{
+	return sift_f2_pending_dead_head(rel, e->part_id, sift_part_pd_head(rel, e), snap, n);
 }
 
 /* The staged deletes of the transaction as the set every partition of a scan adds its pending deletes to: built once, NULL for none */
@@ -64,13 +70,19 @@ sift_f2_staged_index(const uint64 *staged, int nstaged)
 
 /* The set of the pending deletes of the partition the snapshot sees, with the staged ones (staged_px): the one of the transaction itself when the partition has none; NULL when neither has */
 SiftPendDelIndex *
-sift_f2_pending_index(Relation rel, const SiftPartitionEntry *e, Snapshot snap, const SiftPendDelIndex *staged_px)
+sift_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap, const SiftPendDelIndex *staged_px)
 {
 	int			n;
-	uint64	   *dead = unsorted_pending_dead(rel, e, snap, &n);
+	uint64	   *dead = unsorted_pending_dead(rel, part_id, pd_head, snap, &n);
 	SiftPendDelIndex *px = sift_pdel_idx_chain(dead, n, staged_px);
 
 	if (dead != NULL)
 		pfree(dead);
 	return px;
+}
+
+SiftPendDelIndex *
+sift_f2_pending_index(Relation rel, const SiftPartitionEntry *e, Snapshot snap, const SiftPendDelIndex *staged_px)
+{
+	return sift_f2_pending_index_head(rel, e->part_id, sift_part_pd_head(rel, e), snap, staged_px);
 }

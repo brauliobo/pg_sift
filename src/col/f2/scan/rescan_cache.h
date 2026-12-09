@@ -19,10 +19,11 @@ extern SiftRescanScan *sift_rescan_begin(F2Scan *s, const SiftF2Rel *f, const Si
 extern void sift_rescan_end(F2Scan *s);
 
 /* The granules of the part can be read decoded: no column delta patches them, no leaf holds an exception */
-extern bool sift_rescan_part_ok(Relation rel, const SiftPartitionEntry *e, SiftF2PartPin *pin);
+extern bool sift_rescan_part_ok(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin);
 
 /* The batch of granule g of the pinned part, handed to the sink of the scan as scan_span gives it */
 extern void sift_rescan_granule(Relation rel, F2Scan *s, SiftRescanScan *sc, const SiftColSchema *schema,
-								SiftF2PartPin *pin, uint32 g, const SiftPendDelIndex *px, Snapshot snap);
+								SiftF2PartPin *pin, const SiftPartTailView *tv, uint64 snap_manifest_ver,
+								uint32 g, const SiftPendDelIndex *px, Snapshot snap);
 
 #endif							/* SIFT_F2_RESCAN_CACHE_H */

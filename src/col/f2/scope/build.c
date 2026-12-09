@@ -245,7 +245,7 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	if (!sift_f2s_is_table(store))
 		return true;
 	for (int i = 0; i < mr->n; i++)
-		if (mr->entries[i].l0_slab_blk != InvalidBlockNumber)
+		if (sift_part_l0_head(rel, &mr->entries[i]) != InvalidBlockNumber)
 			return false;
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);

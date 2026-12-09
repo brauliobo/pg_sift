@@ -167,10 +167,10 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 
 /* The descriptor the part of the slab of e has, or false when the statement sees no row in it; the rows are kept in mcxt for the parts made again from it */
 static bool
-sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt, uint64 tid)
+sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt, uint64 tid)
 {
 	MemoryContext caller = MemoryContextSwitchTo(mcxt);
-	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, e->l0_slab_blk, -1, tid);
+	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, l0_head, -1, tid);
 	MemoryContext scratch;
 	int			row = 0;
 
@@ -187,21 +187,26 @@ sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartiti
 	(void) rows_part(rel, &store->spec, e->part_id, copy_rows(rb, &store->spec, NULL, NULL), d);
 	MemoryContextSwitchTo(caller);
 	MemoryContextDelete(scratch);
-	keep_rows(rel, e->part_id, e->l0_slab_blk, rb, mcxt);
-	d->header_blk = e->l0_slab_blk;
+	keep_rows(rel, e->part_id, l0_head, rb, mcxt);
+	d->header_blk = l0_head;
 	d->ext_flags |= SIFT_PART_EXT_SLAB;
 	return true;
 }
 
 bool
-sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, uint64 tid, SiftF2Loc *loc)
+sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, uint64 tid, SiftF2Loc *loc)
 {
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(&store->spec);
 	int			r = 0;
 
 	Assert(tid != 0);
-	sift_l0_slab_read_tid(rel, e->part_id, e->l0_slab_blk, rb, &store->spec, statement_snapshot(), tid);
+	if (l0_head == InvalidBlockNumber)
+	{
+		sift_rowbuf_free(rb);
+		return false;
+	}
+	sift_l0_slab_read_tid(rel, e->part_id, l0_head, rb, &store->spec, statement_snapshot(), tid);
 	while (r < rb->n && rb->tid[r] != tid)
 		r++;
 	if (r == rb->n)
@@ -210,7 +215,7 @@ sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartit
 		return false;
 	}
 	loc->entry = *e;
-	loc->gb = sift_f2_gbuf_single_row(rel, e, rb, r);
+	loc->gb = sift_f2_gbuf_single_row(rel, e, l0_head, rb, r);
 	loc->row = 0;
 	sift_rowbuf_free(rb);
 	return true;
@@ -221,13 +226,16 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 {
 	SiftPlanSnapshot *view = NULL;
 
+	if (snap->tails == NULL)
+		snap = sift_plan_hydrated_get(rel, mcxt);
 	for (int i = 0; i < snap->npartitions; i++)
 	{
 		SiftPartDesc d;
 		SiftPlanPartList *list;
 		SiftPartDesc *parts;
+		BlockNumber l0_head = snap->tails[i].l0_head;
 
-		if (snap->partitions[i].l0_slab_blk == InvalidBlockNumber || !sift_f2_slab_desc_read(rel, store, &snap->partitions[i], &d, mcxt, 0))
+		if (l0_head == InvalidBlockNumber || !sift_f2_slab_desc_read(rel, store, &snap->partitions[i], l0_head, &d, mcxt, 0))
 			continue;
 		if (view == NULL)
 		{
@@ -258,13 +266,13 @@ sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 		return sift_f2_view(rel, store, mcxt);
 	if (sift_stage_has_pending(rel))
 		sift_stage_flush(rel);
-	snap = sift_plan_cache_get(rel, mcxt);
+	snap = sift_plan_hydrated_get(rel, mcxt);
 	for (int i = 0; i < snap->npartitions; i++)
-		if (snap->partitions[i].l0_slab_blk != InvalidBlockNumber)
+		if (snap->tails[i].l0_head != InvalidBlockNumber)
 		{
 			saw_slab = true;
 			/* Re-fetch even when flush returns false: another backend may have just flushed it. */
 			(void) sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec);
 		}
-	return saw_slab ? sift_plan_cache_get(rel, mcxt) : snap;
+	return saw_slab ? sift_plan_hydrated_get(rel, mcxt) : snap;
 }

@@ -167,12 +167,12 @@ call_zone_sink(F2Scan *s, const SiftPartDesc *d, const SiftF2PartZone *zone)
 
 /* Whether the sink takes the part from the dictionaries of its leaves: the rows of the part are all of it, and each leaf the sink takes as codes has one */
 bool
-sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px)
+sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, bool has_col_delta, SiftF2PartPin *pin, const SiftPendDelIndex *px)
 {
 	SiftGranuleDict *dicts;
 	bool		answered;
 
-	if (s->part_dict_sink == NULL || s->sink_dict == NULL || !sift_f2_scan_whole_parts(s) || px != NULL || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
+	if (s->part_dict_sink == NULL || s->sink_dict == NULL || !sift_f2_scan_whole_parts(s) || px != NULL || has_col_delta ||
 		pin->desc.dv_blk != InvalidBlockNumber || pin->desc.ndead != 0)
 		return false;
 	dicts = palloc0(Max(s->nsink_leaves, 1) * sizeof(SiftGranuleDict));
@@ -190,13 +190,13 @@ sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, 
 
 /* Whether the zones of the sink leaves answer the part: no row of it is excluded or changed, and no granule of a leaf lacks a value */
 bool
-sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
+sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, bool has_col_delta, const SiftPartDesc *d, const SiftPendDelIndex *px)
 {
 	const uint32 ng = pin->part->hdr.ngranules;
 	SiftF2PartZone *zone;
 	int			nexc;
 
-	if (s->zone_sink == NULL || !sift_f2_scan_whole_parts(s) || s->nsink_leaves == 0 || px != NULL || d->dv_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+	if (s->zone_sink == NULL || !sift_f2_scan_whole_parts(s) || s->nsink_leaves == 0 || px != NULL || d->dv_blk != InvalidBlockNumber || has_col_delta)
 		return false;
 	(void) sift_f2_pin_exc(rel, pin, &nexc);
 	if (nexc > 0)

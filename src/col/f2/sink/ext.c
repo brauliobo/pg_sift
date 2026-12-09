@@ -34,7 +34,6 @@ static void
 index_leaves(SiftF2Pull *p)
 {
 	const SiftF2Rel *f = sift_f2_rel(p->index);
-
 	p->host = &index_host;
 	p->kinds = f->kinds;
 	p->key_leaf = f->key_leaf;
@@ -46,12 +45,11 @@ index_begin(SiftF2Pull *p)
 {
 	int			nstaged;
 	uint64	   *staged;
-
 	index_leaves(p);
 	sift_stage_flush(p->index);
 	staged = sift_stage_dead(p->index, p->snap, &nstaged);
 	p->staged_px = sift_f2_staged_index(staged, nstaged);
-	p->plan = sift_plan_cache_get(p->index, p->cx);
+	p->plan = sift_plan_hydrated_get(p->index, p->cx);
 }
 
 static SiftF2Pull *
@@ -63,7 +61,6 @@ pull_new(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 	const int	nm = Max(spec->nmasks, 1);
 	const int	ng = Max(spec->ngroups, 1);
 	const int	nchunks = 2 + spec->ngroups + spec->ncols + spec->nmasks + spec->ngroups * SIFT_F2_PULL_MAX_CHILD;
-
 	p->index = rel;
 	p->snap = snap;
 	sift_xid_cache_init(&p->xc, snap);
@@ -115,7 +112,6 @@ static SiftF2Pull *
 pull_vectors(SiftF2Pull *p)
 {
 	const SiftF2PullSpec *spec = &p->spec;
-
 	for (int i = 0; i < spec->ncols; i++)
 	{
 		p->vec[i] = (SiftVec) {.type = spec->col[i].type,.scale = spec->col[i].scale};
@@ -137,7 +133,6 @@ sift_f2_pull_begin(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 {
 	SiftF2Pull *p = pull_new(rel, snap, spec);
 	MemoryContext old = MemoryContextSwitchTo(p->cx);
-
 	if (rel->rd_rel->relkind == RELKIND_INDEX)
 		index_begin(p);
 	else
@@ -151,7 +146,6 @@ sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *sp
 {
 	SiftF2Pull *p = pull_new(index, snap, spec);
 	MemoryContext old = MemoryContextSwitchTo(p->cx);
-
 	index_leaves(p);
 	p->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged);
 	p->plan = &no_partitions;
@@ -161,20 +155,8 @@ sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *sp
 
 static void close_cursors(SiftF2Pull *p);
 
-const SiftF2PullStats *
-sift_f2_pull_stats(const SiftF2Pull *p)
-{
-	return &p->stats;
-}
-
-void
-sift_f2_pull_end(SiftF2Pull *p)
-{
-	close_cursors(p);
-	if (p->host->end != NULL)
-		p->host->end(p);
-	MemoryContextDelete(p->cx);
-}
+const SiftF2PullStats *sift_f2_pull_stats(const SiftF2Pull *p) { return &p->stats; }
+void sift_f2_pull_end(SiftF2Pull *p) { close_cursors(p); if (p->host->end != NULL) p->host->end(p); MemoryContextDelete(p->cx); }
 
 /* ---- the pending deletes of an entry, its parts, its granules ---- */
 
@@ -183,14 +165,17 @@ begin_entry(SiftF2Pull *p)
 {
 	MemoryContextReset(p->ecx);
 	p->e = &p->plan->partitions[p->ent];
+	p->tv = p->plan->tails != NULL ? &p->plan->tails[p->ent] : NULL;
+	p->manifest_ver = p->plan->manifest_version;
 	p->list = &p->plan->partlists[p->ent];
 	p->pi = 0;
-	p->slab_pending = p->e->l0_slab_blk != InvalidBlockNumber;
+	p->slab_pending = (p->l0_head = p->tv != NULL ? p->tv->l0_head : sift_part_l0_head(p->index, p->e)) != InvalidBlockNumber;
 	p->px = NULL;
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->ecx);
-
-		p->px = sift_f2_pending_index(p->index, p->e, p->snap, p->staged_px);
+		p->px = p->tv != NULL ?
+			sift_f2_pending_index_head(p->index, p->e->part_id, p->tv->pd_head, p->snap, p->staged_px) :
+			sift_f2_pending_index(p->index, p->e, p->snap, p->staged_px);
 		MemoryContextSwitchTo(old);
 	}
 	p->ent++;
@@ -200,7 +185,6 @@ static void
 begin_part(SiftF2Pull *p)
 {
 	MemoryContext old;
-
 	MemoryContextReset(p->pcx);
 	old = MemoryContextSwitchTo(p->pcx);
 	p->pd = &p->list->parts[p->pi++];
@@ -208,11 +192,10 @@ begin_part(SiftF2Pull *p)
 	p->dir = sift_part_granule_dir(p->index, p->part);
 	p->dv = NULL;
 	p->tix = NULL;
-	p->cd = sift_cdi_part_map(p->index, p->e, p->part, &p->xc);
+	p->cd = sift_cdi_part_map(p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc);
 	if (p->pd->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->part->hdr.ngranules, 1) * sizeof(uint16));
-
 		for (uint32 g = 0; g < p->part->hdr.ngranules; g++)
 			rows[g] = p->dir[g].nrows;
 		p->dv = sift_dv_read(p->index, p->pd, (uint32) p->e->part_id, rows);
@@ -220,7 +203,6 @@ begin_part(SiftF2Pull *p)
 	if (p->px != NULL)
 	{
 		uint64		tlen;
-
 		p->tix = sift_part_read_section(p->index, p->part, SEC_TID_INDEX, &tlen);
 		if (p->tix == NULL || tlen != (uint64) p->part->hdr.ngranules * sizeof(*p->tix))
 			SIFT_SEG_CORRUPT(p->index, p->part->hdr.part_gen, "The part has no usable TID index.");
@@ -235,15 +217,14 @@ sift_f2_pull_unit(SiftF2Pull *p, const SiftParPartRef *ref, uint32 first, uint32
 {
 	const bool	same_entry = p->e != NULL && p->unit_e.part_id == ref->part_id;
 	MemoryContext old;
-
-	p->unit_e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,
-	.manifest_blk = ref->manifest_blk};
-	p->e = &p->unit_e;
+	p->unit_e = sift_par_part_entry(ref);
+	p->unit_tv = sift_par_part_tail_view(ref);
+	p->e = &p->unit_e; p->tv = &p->unit_tv; p->manifest_ver = ref->manifest_ver; p->l0_head = ref->l0_head;
 	if (!same_entry)
 	{
 		MemoryContextReset(p->ecx);
 		old = MemoryContextSwitchTo(p->ecx);
-		p->px = sift_f2_pending_index(p->index, p->e, p->snap, p->staged_px);
+		p->px = sift_f2_pending_index_head(p->index, p->e->part_id, p->tv->pd_head, p->snap, p->staged_px);
 		MemoryContextSwitchTo(old);
 		p->unit_part = NULL;
 	}
@@ -271,7 +252,6 @@ static int
 head_chunks(const SiftF2Pull *p, int *chunks)
 {
 	int			nc = 0;
-
 	chunks[nc++] = SIFT_COL_TID_IDX;
 	for (int g = 0; g < p->spec.ngroups; g++)
 		if (p->spec.group[g].leaf >= 0)
@@ -284,7 +264,6 @@ static int
 body_chunks(const SiftF2Pull *p, int *chunks)
 {
 	int			nc = 0;
-
 	for (int i = 0; i < p->spec.ncols; i++)
 		chunks[nc++] = p->spec.col[i].leaf + 1;
 	for (int m = 0; m < p->spec.nmasks; m++)
@@ -327,7 +306,6 @@ void
 sift_f2_pull_reset_granule(SiftF2Pull *p)
 {
 	static uint64 last_gcx_gen = 0;
-
 	close_cursors(p);
 	MemoryContextReset(p->gcx);
 	p->gcx_gen = ++last_gcx_gen;
@@ -343,7 +321,6 @@ static SiftArrayLayout
 zero_layout(SiftF2Pull *p)
 {
 	const uint32 *zeros = MemoryContextAllocZero(p->gcx, (p->n + 2) * sizeof(uint32));
-
 	return (SiftArrayLayout) {.n_parents = p->n,.n_elems = 0,.block_elem_off = zeros,.lengths = zeros,.offsets = zeros};
 }
 
@@ -665,7 +642,7 @@ begin_slab(SiftF2Pull *p)
 	p->slab_pending = false;
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	p->rb = sift_rowbuf_new(&f->spec);
-	sift_l0_slab_read(p->index, p->e->part_id, p->e->l0_slab_blk, p->rb, &f->spec, p->snap, &pages, &npages);
+	sift_l0_slab_read(p->index, p->e->part_id, p->l0_head, p->rb, &f->spec, p->snap, &pages, &npages);
 	p->is_slab = true;
 	p->gm = NULL;
 	p->n = p->rb->n;

@@ -116,13 +116,35 @@ sift_manifest_check(Relation rel)
 
 		if ((uint32) n != e->nparts)
 			SIFT_CORRUPT(rel, "Partition %llu counts %u parts, its list holds %d.", (unsigned long long) e->part_id, e->nparts, n);
-		if (((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0) != sift_col_delta_anchor_has_chain(&anchor) || (sift_col_delta_anchor_has_chain(&anchor) && n == 0))
+		if (sift_partentry_is_tail_backed(e))
+		{
+			SiftPartTailView tv;
+
+			if ((meta.common.compat_flags & SIFT_COMPAT_PART_TAIL) == 0)
+				SIFT_CORRUPT(rel, "Partition %llu uses a tail-backed entry without SIFT_COMPAT_PART_TAIL on the metapage.", (unsigned long long) e->part_id);
+			if (e->l0_slab_blk != InvalidBlockNumber)
+				SIFT_CORRUPT(rel, "Tail-backed partition %llu retains a legacy l0_slab_blk %u.", (unsigned long long) e->part_id, e->l0_slab_blk);
+			sift_part_tail_read(rel, e, &tv);
+			if (((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0) != tv.has_col_delta || (tv.has_col_delta && n == 0))
+				SIFT_CORRUPT(rel, "Partition %llu and its tail page do not agree on a column delta chain.", (unsigned long long) e->part_id);
+			if (tv.has_col_delta)
+			{
+				Page		lp = sift_mf_read_page(rel, e->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, e->manifest_gen, (uint32) e->part_id, NULL);
+
+				pfree(lp);
+			}
+			(void) anchor;
+		}
+		else if (((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0) != sift_col_delta_anchor_has_chain(&anchor) || (sift_col_delta_anchor_has_chain(&anchor) && n == 0))
 			SIFT_CORRUPT(rel, "Partition %llu and the anchor in its part list do not agree on a column delta chain.", (unsigned long long) e->part_id);
 		if ((i == 0 && bound_cmp(e->key_lo, sift_mf_zero_bound) != 0) || (i + 1 < all.n && bound_cmp(e->key_hi, all.entries[i + 1].key_lo) != 0) ||
 			(i + 1 == all.n && !bound_inf(e->key_hi)) || e->part_id == 0 || e->part_id >= meta.next_part_id)
 			SIFT_CORRUPT(rel, "Partition %llu does not tile the key space.", (unsigned long long) e->part_id);
 		sift_mf_fold_entry(&fold, parts, n);
 		fold.l0_slab_blk = e->l0_slab_blk;
+		fold.pend_del_blk = e->pend_del_blk;
+		if (sift_partentry_is_tail_backed(e))
+			fold.flags |= SIFT_PARTENTRY_TAIL_BACKED;
 		sift_mf_refresh_hot_active(&fold);
 		if (((fold.flags ^ e->flags) & ~SIFT_PARTENTRY_PACK_MASK) != 0 || fold.hot_parts != e->hot_parts || memcmp(fold.time_min, e->time_min, sizeof(fold.time_min)) != 0 ||
 			memcmp(fold.time_max, e->time_max, sizeof(fold.time_max)) != 0)

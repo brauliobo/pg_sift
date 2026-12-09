@@ -135,6 +135,7 @@ struct SiftStorePart
 	MemoryContext cx;
 	SiftPartRead *r;
 	bool		started;
+	bool		has_col_delta;
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 

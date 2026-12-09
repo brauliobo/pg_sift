@@ -538,12 +538,12 @@ price_filter(Relation rel, const F2Scan *s, SiftF2PartPin *pin, const PartPreds 
 }
 
 bool
-part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, SiftF2PartPin *pin, Snapshot snap, PartCx *cx)
+part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, PartCx *cx)
 {
-	const bool	patched = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	const bool	patched = tv != NULL ? tv->has_col_delta : false;
 
 	cx->pin = pin;
-	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, pin->part, snap, sift_f2_pin_exc(rel, pin, &cx->pp.nexc), &cx->pp.nexc);
+	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, tv, snap_manifest_ver, pin->part, snap, sift_f2_pin_exc(rel, pin, &cx->pp.nexc), &cx->pp.nexc);
 	cx->pp.patch = sift_cdi_scan_patches(s, schema, &cx->pp.npatch);
 	if (!sift_f2_scan_part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
 	{
@@ -562,18 +562,20 @@ part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartit
 }
 
 static void
-scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px, Snapshot snap)
+scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, const SiftPendDelIndex *px, Snapshot snap)
 {
 	SiftF2Spans spans;
 	int			nspans;
 	PartCx		cx;
-	if (sift_f2_part_dicts_answer(rel, s, e, pin, px))
+	const bool	has_cd = tv != NULL && tv->has_col_delta;
+
+	if (sift_f2_part_dicts_answer(rel, s, e, has_cd, pin, px))
 		return;
 	nspans = sift_f2_granule_spans(rel, pin->part, f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	if (s->router != NULL)
 		nspans = sift_scope_router_filter_spans(s->router, pin->desc.part_gen, spans.items, nspans);
 	F2_STAT(parts_read);
-	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
+	if (nspans > 0 && part_open(rel, s, schema, e, tv, snap_manifest_ver, pin, snap, &cx))
 	{
 		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
 			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
@@ -600,9 +602,11 @@ sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bou
 }
 
 static void
-scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
+scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
 {
-	if (sift_f2_sparse_part_scan(rel, s, f, schema, e, d, px, snap))
+	const bool	has_cd = tv != NULL && tv->has_col_delta;
+
+	if (sift_f2_sparse_part_scan(rel, s, f, schema, e, tv, snap_manifest_ver, d, px, snap))
 		return;
 	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(rel, d, (uint32) e->part_id));
 	MemoryContext old = CurrentMemoryContext;
@@ -615,8 +619,8 @@ scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 	}
 	PG_TRY();
 	{
-		if (!sift_f2_zones_answer(rel, s, pin, e, d, px))
-			scan_pinned(rel, s, f, schema, e, pin, px, snap);
+		if (!sift_f2_zones_answer(rel, s, pin, e, has_cd, d, px))
+			scan_pinned(rel, s, f, schema, e, tv, snap_manifest_ver, pin, px, snap);
 	}
 	PG_FINALLY();
 	{
@@ -629,9 +633,9 @@ scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 }
 
 static bool
-part_offered(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
+part_offered(Relation rel, F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px, const SiftPartTailView *tv)
 {
-	bool		patched = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	bool		patched = tv != NULL ? tv->has_col_delta : false;
 	bool		answered;
 
 	s->part = d;
@@ -643,7 +647,7 @@ part_offered(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, cons
 }
 
 void
-scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPendDelIndex *px, Snapshot snap)
+scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap)
 {
 	MemoryContext slab_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 scan slab");
 	MemoryContext old = MemoryContextSwitchTo(slab_cx);
@@ -657,7 +661,9 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 			   *maybe,
 			   *bmask;
 
-	sift_l0_slab_read(rel, e->part_id, e->l0_slab_blk, rb, &f->spec, snap, &pages, &npages);
+	if (l0_head == InvalidBlockNumber)
+		l0_head = sift_part_l0_head(rel, e);
+	sift_l0_slab_read(rel, e->part_id, l0_head, rb, &f->spec, snap, &pages, &npages);
 	MemoryContextSwitchTo(old);
 	for (int c = 0; c < f->ncols; c++)
 		views[c] = sift_f2_rowbuf_view(rb, c);
@@ -742,13 +748,15 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 	const uint8 *lo = s->keys.hull.has_lo ? s->keys.hull.lo : NULL,
 			   *hi = s->keys.hull.has_hi ? s->keys.hull.hi : NULL;
 	const SiftPendDelIndex *staged_px = want_px ? sift_f2_staged_index(staged, nstaged) : NULL;
+	const SiftPartTailView *tails = plan->tails != NULL ? plan->tails : sift_plan_hydrate_tails(rel, &plan, s->cx, false);
 
 	for (int i = sift_f2_first_reaching(plan, lo); i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
 		const SiftPlanPartList *list = &plan->partlists[i];
+		const SiftPartTailView *tv = &tails[i];
 		SiftPendDelIndex *px = NULL;
-		SiftF2TimeWin win = sift_f2_time_window_clean(rel, e, &s->time);
+		SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
 		bool		in_window = sift_f2_entry_meets_time(e, &win);
 
 		CHECK_FOR_INTERRUPTS();
@@ -757,28 +765,28 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 		if (!sift_f2_entry_meets_keys(e, &s->keys))
 			continue;
 		sift_f2_maint_note_parts(rel, e, 1, NULL, NULL);
-		if (!in_window && e->l0_slab_blk == InvalidBlockNumber)
+		if (!in_window && tv->l0_head == InvalidBlockNumber)
 		{
 			F2_STAT(partitions_time_skipped);
 			F2_STAT_ADD(parts_time_skipped, list->nparts);
 			continue;
 		}
 		if (want_px)
-			px = sift_f2_pending_index(rel, e, snap, staged_px);
+			px = sift_f2_pending_index_head(rel, e->part_id, tv->pd_head, snap, staged_px);
 		for (int p = 0; p < list->nparts; p++)
 		{
 			if (s->router != NULL && !sift_scope_router_wants_part(s->router, list->parts[p].part_gen))
 				continue;
-			if (!sift_f2_part_overlaps(&list->parts[p], &s->keys) || part_skipped(s, list->parts[p].part_gen) || sift_f2_scan_bridge_part_skip(s, e, &list->parts[p]) ||
-				sift_f2_scan_tid_part_skip(s, e, &list->parts[p]))
+			if (!sift_f2_part_overlaps(&list->parts[p], &s->keys) || part_skipped(s, list->parts[p].part_gen) || sift_f2_scan_bridge_part_skip(s, tv->has_col_delta, &list->parts[p]) ||
+				sift_f2_scan_tid_part_skip(s, tv->has_col_delta, &list->parts[p]))
 				continue;
 			if (!in_window || !sift_f2_part_meets_time(&list->parts[p], &win))
 				F2_STAT(parts_time_skipped);
 			else
-				fn(s, rel, &(F2Unit) {e, &list->parts[p], px}, arg);
+				fn(s, rel, &(F2Unit) {e, &list->parts[p], px, tv, plan->manifest_version}, arg);
 		}
-		if (e->l0_slab_blk != InvalidBlockNumber && !s->survey && sift_f2_slab_wanted(rel, s, e))
-			fn(s, rel, &(F2Unit) {e, NULL, px}, arg);
+		if (tv->l0_head != InvalidBlockNumber && !s->survey && sift_f2_slab_wanted(rel, s, e, tv->l0_head))
+			fn(s, rel, &(F2Unit) {e, NULL, px, tv, plan->manifest_version}, arg);
 		if (px != NULL)
 			sift_pdel_idx_release(px, staged_px);
 	}
@@ -797,9 +805,9 @@ collect_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	const Collect *c = arg;
 
 	if (u->d == NULL)
-		scan_slab(rel, s, c->f, c->schema, u->e, u->px, c->snap);
-	else if (!part_offered(s, u->e, u->d, u->px))
-		scan_part(rel, s, c->f, c->schema, u->e, u->d, u->px, c->snap);
+		scan_slab(rel, s, c->f, c->schema, u->e, u->tv != NULL ? u->tv->l0_head : InvalidBlockNumber, u->px, c->snap);
+	else if (!part_offered(rel, s, u->e, u->d, u->px, u->tv))
+		scan_part(rel, s, c->f, c->schema, u->e, u->tv, u->manifest_ver, u->d, u->px, c->snap);
 }
 
 /* What the scan reads of the rows the stage of this transaction holds: the check of one key of a unique index finds them in the registry, any other scan reads them from the partitions, to which they are flushed */
@@ -825,6 +833,18 @@ sift_f2_scan_count(IndexScanDesc scan)
 	sift_count_search(scan);
 }
 
+static bool
+f2_scan_part_match(const SiftPartitionEntry *e, void *arg)
+{
+	return sift_f2_entry_meets_keys(e, &((const F2Scan *) arg)->keys);
+}
+
+const SiftPlanSnapshot *
+sift_f2_scan_plan_get(Relation rel, const F2Scan *s)
+{
+	return sift_plan_hydrated_get_matching(rel, s->cx, false, f2_scan_part_match, (void *) s);
+}
+
 void
 sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s)
 {
@@ -846,7 +866,7 @@ sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s)
 		staged = sift_stage_dead(rel, c.snap, &nstaged);
 		if (!s->compiled)
 			compile_preds(s, c.schema);
-		walk_units(rel, s, s->pinned_plan != NULL ? s->pinned_plan : sift_plan_cache_get(rel, s->cx), c.snap, staged, nstaged, true, collect_unit, &c);
+		walk_units(rel, s, s->pinned_plan != NULL ? s->pinned_plan : sift_f2_scan_plan_get(rel, s), c.snap, staged, nstaged, true, collect_unit, &c);
 		if (s->tbm != NULL)
 			sink_flush(s->tbm);
 		else if (s->stream != NULL)

@@ -208,7 +208,8 @@ static const SiftCombOps mc_dyn_ops = {
 static bool
 entry_only(const Change *ch)
 {
-	return !ch->set_scopes && !ch->set_tier && !ch->set_cd_dir && ch->d_partitions == 0;
+	return !ch->set_scopes && !ch->set_tier && !ch->set_cd_dir && !ch->set_part_tail &&
+		ch->d_partitions == 0 && ch->struct_release.n == 0;
 }
 
 static int
@@ -326,6 +327,8 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 				before = *at;
 				*at = after;
 				sift_mf_account(&ch, &before, at);
+				if (sift_partentry_is_tail_backed(&after) && sift_partentry_disk_tail_blk(&before) != sift_partentry_disk_tail_blk(&after))
+					sift_mf_note_tail_bump(&ch, after.part_id);
 				ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
 				sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
 				sift_mf_note_list(&ch, deltas[i]->key_least_gen);

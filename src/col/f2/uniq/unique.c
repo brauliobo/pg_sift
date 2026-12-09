@@ -324,8 +324,12 @@ static bool
 plan_reads_nothing(const SiftPlanSnapshot *plan)
 {
 	for (int i = 0; i < plan->npartitions; i++)
-		if (plan->partitions[i].l0_slab_blk != InvalidBlockNumber || plan->partlists[i].nparts > 0)
+	{
+		BlockNumber l0 = plan->tails != NULL ? plan->tails[i].l0_head : plan->partitions[i].l0_slab_blk;
+
+		if (l0 != InvalidBlockNumber || plan->partlists[i].nparts > 0)
 			return false;
+	}
 	return true;
 }
 
@@ -349,7 +353,7 @@ static PublishedProbe
 warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, bool allow_cover, MemoryContext cx)
 {
 	SlabKey		sk = {.k = k,.row = row};
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(row->index, cx);
+	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(row->index, cx);
 	PublishedProbe probe = {.version = plan->manifest_version,.scope_gen = plan->scope_dir_gen};
 
 	if (plan->npartitions > 1)

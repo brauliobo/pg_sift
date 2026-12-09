@@ -451,7 +451,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 	if (sift_stage_has_pending(rel))
 		return false;
 	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
-	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	plan = sift_plan_hydrated_get(rel, CurrentMemoryContext);
 	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, strict_leaf, &key);
 	if (cacheable)
 	{
@@ -470,7 +470,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		const SiftPartitionEntry *e = &plan->partitions[p];
 
 		CHECK_FOR_INTERRUPTS();
-		covered = !BlockNumberIsValid(e->l0_slab_blk) && (limit == NULL || !(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA));
+		covered = !BlockNumberIsValid(plan->tails[p].l0_head) && (limit == NULL || !plan->tails[p].has_col_delta);
 		for (int j = 0; covered && j < plan->partlists[p].nparts; j++)
 		{
 			const SiftPartDesc *d = &plan->partlists[p].parts[j];

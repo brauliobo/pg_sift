@@ -197,10 +197,10 @@ extern Verdict sift_f2_row_verdict(const SiftColSchema *schema, const F2Scan *s,
 extern void sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r);
 
 /* col/f2/scan/bridge.c */
-extern bool sift_f2_scan_bridge_part_skip(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d);
+extern bool sift_f2_scan_bridge_part_skip(F2Scan *s, bool has_col_delta, const SiftPartDesc *d);
 /* the match set of the bridge has no TID in the span of granule g: counted as pruned by the search */
 extern bool sift_f2_scan_bridge_granule_miss(F2Scan *s, uint32 g, const SiftTidIndexEntry *tix);
-extern bool sift_f2_scan_tid_part_skip(const F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d);
+extern bool sift_f2_scan_tid_part_skip(const F2Scan *s, bool has_col_delta, const SiftPartDesc *d);
 extern bool sift_f2_scan_tid_granule_miss(const F2Scan *s, uint32 g, const SiftTidIndexEntry *tix);
 /* the rows of granule g the match set keeps in active (all n of them without a bridge); the granule counts as scanned, or as pruned by the search when it keeps none */
 extern int	sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit,
@@ -221,13 +221,13 @@ extern void sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, con
 
 /* col/f2/scan/sparse_part.c */
 extern bool sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
-extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e);
+extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head);
 extern void sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
 									 const SiftPendDelIndex *px, Snapshot snap, MemoryContext gcx, uint32 g, SiftLazyGranule *lg,
 									 bool *decided, const bool *exceptions, const uint64 *mask, int ncand, const uint16 *cand, bool pend_hit,
 									 const SiftZone *stride_zone, MemoryContext outer_cx);
 extern bool sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e,
-									 const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap);
+									 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap);
 
 /* The views decoded from one granule for predicates, returned index-only columns, and sink leaves */
 extern ColView *sift_f2_scan_decode_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, bool few, int n, const uint16 *rows, int nrows);
@@ -249,9 +249,10 @@ extern void sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin,
 									const SiftZone *const *zones, const SiftZone *bound_zones, uint32 g0, GranuleWindow *w,
 									const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, Snapshot snap,
 									const SiftZone **offer_zones, bool *offer_exc, const SiftPendDelIndex *px);
-extern bool sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, SiftF2PartPin *pin, const SiftPendDelIndex *px);
-extern bool sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
+extern bool sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, bool has_col_delta, SiftF2PartPin *pin, const SiftPendDelIndex *px);
+extern bool sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPartitionEntry *e, bool has_col_delta, const SiftPartDesc *d, const SiftPendDelIndex *px);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
+extern const struct SiftPlanSnapshot *sift_f2_scan_plan_get(Relation rel, const F2Scan *s);
 extern void sift_f2_scan_count(IndexScanDesc scan);
 extern void sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r);
 extern void sift_f2_scan_sort_end(F2Scan *s);

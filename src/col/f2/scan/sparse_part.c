@@ -77,10 +77,10 @@ sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks)
 }
 
 static bool
-slab_href_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e)
+slab_href_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head)
 {
 	uint32		n = 0;
-	SiftL0HeapRef *refs = sift_l0_href_refs(rel, e->part_id, e->l0_slab_blk, &n);
+	SiftL0HeapRef *refs = sift_l0_href_refs(rel, e->part_id, l0_head, &n);
 	const BlockNumber lo_blk = (BlockNumber) (s->tid_lo >> 16);
 	const BlockNumber hi_blk = (BlockNumber) ((s->tid_hi - 1) >> 16);
 	bool		any = false;
@@ -110,11 +110,11 @@ slab_href_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e)
 }
 
 static bool
-slab_batch_chain_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e)
+slab_batch_chain_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head)
 {
 	bool		any = false;
 
-	for (BlockNumber blk = e->l0_slab_blk; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = l0_head; blk != InvalidBlockNumber;)
 	{
 		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 		Page		pg = BufferGetPage(buf);
@@ -159,15 +159,17 @@ slab_batch_chain_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry 
 }
 
 bool
-sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e)
+sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head)
 {
-	if ((s->tid_range || s->bridge != NULL) && !sift_l0_slab_is_dir(rel, e->part_id, e->l0_slab_blk) &&
-		sift_l0_slab_is_href(rel, e->part_id, e->l0_slab_blk))
-		return slab_href_wanted(rel, s, e);
+	if (l0_head == InvalidBlockNumber)
+		return false;
+	if ((s->tid_range || s->bridge != NULL) && !sift_l0_slab_is_dir(rel, e->part_id, l0_head) &&
+		sift_l0_slab_is_href(rel, e->part_id, l0_head))
+		return slab_href_wanted(rel, s, e, l0_head);
 	if ((s->keys.n_in_vals > 0 || s->keys.n > 1 || s->keys.hull.has_lo || s->keys.hull.has_hi) &&
-		!sift_l0_slab_is_dir(rel, e->part_id, e->l0_slab_blk) &&
-		!sift_l0_slab_is_href(rel, e->part_id, e->l0_slab_blk))
-		return slab_batch_chain_wanted(rel, s, e);
+		!sift_l0_slab_is_dir(rel, e->part_id, l0_head) &&
+		!sift_l0_slab_is_href(rel, e->part_id, l0_head))
+		return slab_batch_chain_wanted(rel, s, e, l0_head);
 	return true;
 }
 
@@ -302,8 +304,8 @@ point_zone(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, int co
 }
 
 static void
-ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
-		   bool *exc_loaded, const SiftVariantExcSummary **exc, int *nexc)
+ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv,
+		   uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, bool *exc_loaded, const SiftVariantExcSummary **exc, int *nexc)
 {
 	uint64		len;
 
@@ -311,7 +313,7 @@ ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftParti
 		return;
 	*exc = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
 	*nexc = *exc != NULL ? (int) (len / sizeof(SiftVariantExcSummary)) : 0;
-	*exc = sift_cdi_scan_exceptions(s, rel, schema, e, part, snap, *exc, nexc);
+	*exc = sift_cdi_scan_exceptions(s, rel, schema, e, tv, snap_manifest_ver, part, snap, *exc, nexc);
 	*exc_loaded = true;
 }
 
@@ -377,7 +379,7 @@ sparse_prefetch_granules(Relation rel, F2Scan *s, const SiftPart *part, const Si
 
 bool
 sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e,
-						 const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
+						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap)
 {
 	uint32		gids[SPARSE_PART_MAX_GRANULES];
 	uint32		ng;
@@ -401,7 +403,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 		SiftPart   *part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 		const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
 		const SiftSecDirEntry *ts = sift_f2_bridge_needs_tix(px != NULL, s->bridge, s->tid_range) ? sift_part_section(part, SEC_TID_INDEX) : NULL;
-		const bool	patched = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+		const bool	patched = tv != NULL ? tv->has_col_delta : false;
 		bool		exc_loaded = sift_part_section(part, SEC_VARIANT_EXC) == NULL && !patched;
 		const SiftVariantExcSummary *exc = NULL;
 		int			nexc = 0;
@@ -427,7 +429,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 		s->part = d;
 		s->tids_unneeded = false;
-		(void) sift_cdi_scan_begin_part(s, NULL, rel, schema, e, part, snap);
+		(void) sift_cdi_scan_begin_part(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap);
 		F2_STAT(parts_read);
 		part->read_page = palloc0(sizeof(SiftPartReadPage));
 
@@ -452,7 +454,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 					bool		bexc;
 
 					if (!exc_loaded)
-						ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
+						ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
 					bexc = sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]);
 					if (sift_f2_bound_excludes(s->bound, &bz, bexc))
 					{
@@ -465,7 +467,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			if (s->nzones > 0)
 			{
 				if (!exc_loaded)
-					ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
+					ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
 				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, g, gds[i].nrows, exc, nexc))
 				{
 					F2_STAT(zone_skipped);
@@ -491,7 +493,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 						if (zv == Z_NONE || zv == Z_ALL)
 						{
 							if (!exc_loaded)
-								ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
+								ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
 							exceptions[i * np + k] = patched ? sift_f2_exc_has(exc, nexc, g, col)
 								: sift_f2_exc_blocks_pred(rel, NULL, part, &schema->cols[col], &s->preds[k], exc, nexc, g, col);
 							if (!exceptions[i * np + k])
@@ -533,7 +535,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			goto done_part;
 
 		if (!exc_loaded)
-			ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
+			ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
 		for (int j = 0; j < nsurv; j++)
 		{
 			const int	i = surv[j];

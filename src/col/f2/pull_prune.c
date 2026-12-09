@@ -33,14 +33,21 @@ sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSp
 }
 
 SiftF2TimeWin
-sift_f2_time_window_clean(Relation index, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
+sift_f2_time_window_clean_flags(uint16 anchor_flags, const SiftF2TimeWin *w)
 {
 	SiftF2TimeWin clean = *w;
+
+	clean.use[0] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME0) == 0;
+	clean.use[1] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME1) == 0;
+	return clean;
+}
+
+SiftF2TimeWin
+sift_f2_time_window_clean(Relation index, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
+{
 	uint16		dirty = (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(index, e).flags : 0;
 
-	clean.use[0] &= (dirty & SIFT_CDLA_DIRTY_TIME0) == 0;
-	clean.use[1] &= (dirty & SIFT_CDLA_DIRTY_TIME1) == 0;
-	return clean;
+	return sift_f2_time_window_clean_flags(dirty, w);
 }
 
 bool
@@ -53,7 +60,7 @@ sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e)
 	if (!pr->possible || !sift_f2_entry_overlaps(e, &pr->keys))
 		return true;
 	win = sift_f2_time_window_clean(pr->index, e, &pr->win);
-	return e->l0_slab_blk == InvalidBlockNumber && !sift_f2_entry_meets_time(e, &win);
+	return sift_part_l0_head(pr->index, e) == InvalidBlockNumber && !sift_f2_entry_meets_time(e, &win);
 }
 
 bool

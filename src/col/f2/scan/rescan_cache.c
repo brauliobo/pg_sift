@@ -51,6 +51,9 @@ typedef struct RcGranule
 typedef struct SiftRescanPart
 {
 	MemoryContext cx;
+	uint64		manifest_version;
+	BlockNumber tail_blk;
+	uint64		tail_seq;
 	RcGranule	slot[RC_SLOTS];
 } SiftRescanPart;
 
@@ -222,13 +225,46 @@ sift_rescan_end(F2Scan *s)
 	s->rescan = NULL;
 }
 
-bool
-sift_rescan_part_ok(Relation rel, const SiftPartitionEntry *e, SiftF2PartPin *pin)
+static void
+rescan_part_drop(SiftF2PartPin *pin)
 {
+	SiftRescanPart *rp = pin->rescan;
+
+	if (rp != NULL)
+	{
+		sift_cache_delete_context(rp->cx);
+		pfree(rp);
+		pin->rescan = NULL;
+	}
+}
+
+bool
+sift_rescan_part_ok(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin)
+{
+	SiftPartTailView local_tv;
+	const SiftPartTailView *use_tv = tv;
+	SiftRescanPart *rp = pin->rescan;
 	int			nexc;
 
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 || pin->uncached || pin->col_map != NULL)
+	if (use_tv == NULL)
+	{
+		if (!sift_part_tail_read_ver(rel, e, snap_manifest_ver, &local_tv))
+		{
+			rescan_part_drop(pin);
+			return false;
+		}
+		use_tv = &local_tv;
+	}
+	if (use_tv->has_col_delta)
+	{
+		rescan_part_drop(pin);
 		return false;
+	}
+	if (pin->uncached || pin->col_map != NULL)
+		return false;
+	if (rp != NULL && (rp->tail_blk != use_tv->tail_blk || rp->tail_seq != use_tv->tail_seq ||
+					   (snap_manifest_ver != 0 && rp->manifest_version != snap_manifest_ver)))
+		rescan_part_drop(pin);
 	(void) sift_f2_pin_exc(rel, pin, &nexc);
 	return nexc == 0;
 }
@@ -339,7 +375,7 @@ fill(Relation rel, const SiftRescanScan *sc, SiftF2PartPin *pin, uint32 g)
 }
 
 static SiftRescanPart *
-part_store(SiftF2PartPin *pin)
+part_store(SiftF2PartPin *pin, const SiftPartTailView *tv, uint64 snap_manifest_ver)
 {
 	if (pin->rescan == NULL)
 	{
@@ -347,6 +383,12 @@ part_store(SiftF2PartPin *pin)
 
 		pin->rescan = palloc0(sizeof(SiftRescanPart));
 		pin->rescan->cx = sift_mem_allocset_create(pin->cx, "sift cache f2 rescan granules");
+		if (tv != NULL)
+		{
+			pin->rescan->tail_blk = tv->tail_blk;
+			pin->rescan->tail_seq = tv->tail_seq;
+		}
+		pin->rescan->manifest_version = snap_manifest_ver;
 		MemoryContextSwitchTo(old);
 	}
 	return pin->rescan;
@@ -375,9 +417,9 @@ slot_for(SiftRescanPart *rp, uint32 g, const Bitmapset *leaves, bool *found)
 
 /* The granule of the pin, or decoded now: kept with the pin when the budget has room, else for this probe only */
 static RcGranule *
-granule_of(Relation rel, const SiftRescanScan *sc, SiftF2PartPin *pin, uint32 g, bool *kept)
+granule_of(Relation rel, const SiftRescanScan *sc, SiftF2PartPin *pin, const SiftPartTailView *tv, uint64 snap_manifest_ver, uint32 g, bool *kept)
 {
-	SiftRescanPart *rp = part_store(pin);
+	SiftRescanPart *rp = part_store(pin, tv, snap_manifest_ver);
 	bool		found;
 	RcGranule  *slot = slot_for(rp, g, sc->leaves, &found);
 	RcGranule  *gr;
@@ -472,10 +514,10 @@ rows_view(SiftRescanScan *sc, const RcGranule *gr, int lo, int hi)
 
 void
 sift_rescan_granule(Relation rel, F2Scan *s, SiftRescanScan *sc, const SiftColSchema *schema, SiftF2PartPin *pin,
-					uint32 g, const SiftPendDelIndex *px, Snapshot snap)
+					const SiftPartTailView *tv, uint64 snap_manifest_ver, uint32 g, const SiftPendDelIndex *px, Snapshot snap)
 {
 	bool		kept;
-	RcGranule  *gr = granule_of(rel, sc, pin, g, &kept);
+	RcGranule  *gr = granule_of(rel, sc, pin, tv, snap_manifest_ver, g, &kept);
 	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, g);
 	const ColView *views;
 	bool	   *decided = palloc0(Max(s->npreds, 1));

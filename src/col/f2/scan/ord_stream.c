@@ -81,7 +81,8 @@ part_cursors(SiftOrdStream *os, int idx)
 	F2Scan	   *s = os->s;
 	const SiftPartitionEntry *e = &os->plan->partitions[idx];
 	const SiftPlanPartList *list = &os->plan->partlists[idx];
-	const SiftF2TimeWin win = sift_f2_time_window_clean(os->rel, e, &s->time);
+	const SiftPartTailView *tv = os->plan->tails != NULL ? &os->plan->tails[idx] : NULL;
+	const SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv != NULL && tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
 	const bool	in_window = sift_f2_entry_meets_time(e, &win);
 	MemoryContext old;
 	MemoryContextCallback *cb;
@@ -98,9 +99,18 @@ part_cursors(SiftOrdStream *os, int idx)
 	MemoryContextRegisterResetCallback(os->pcx, cb);
 	os->cur = MemoryContextAllocZero(os->pcx, (list->nparts + 1) * sizeof(OrdCursor));
 	os->heap = MemoryContextAlloc(os->pcx, (list->nparts + 1) * sizeof(int));
-	px = sift_f2_pending_index(os->rel, e, os->snap, os->staged_px);
-	if (e->l0_slab_blk != InvalidBlockNumber)
-		ord_cur_init(os, &os->cur[os->ncur++], e, NULL, px);
+	BlockNumber l0_head = tv != NULL ? tv->l0_head : sift_part_l0_head(os->rel, e);
+
+	px = tv != NULL ?
+		sift_f2_pending_index_head(os->rel, e->part_id, tv->pd_head, os->snap, os->staged_px) :
+		sift_f2_pending_index(os->rel, e, os->snap, os->staged_px);
+	if (l0_head != InvalidBlockNumber)
+	{
+		ord_cur_init(os, &os->cur[os->ncur], e, NULL, px);
+		os->cur[os->ncur].tv = tv;
+		os->cur[os->ncur].manifest_ver = os->plan->manifest_version;
+		os->cur[os->ncur++].l0_head = l0_head;
+	}
 	for (int p = 0; p < list->nparts; p++)
 	{
 		const SiftPartDesc *d = &list->parts[p];
@@ -109,14 +119,16 @@ part_cursors(SiftOrdStream *os, int idx)
 		if (!in_window || !sift_f2_part_overlaps(d, &s->keys) || !sift_f2_part_meets_time(d, &win))
 			continue;
 		ord_cur_init(os, c, e, d, px);
+		c->tv = tv;
+		c->manifest_ver = os->plan->manifest_version;
 		os->ncur++;
 		sift_f2_pin_slot_attach(sift_f2_scan_pin(os->rel, d, (uint32) e->part_id), &c->pin_slot, &c->pin);
 		c->pin->ext_holds++;
 		s->part = d;
 		c->ngran = 0;
 		c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
-		c->cached = c->nspans > 0 && os->rc != NULL && sift_rescan_part_ok(os->rel, e, c->pin);
-		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, c->pin, os->snap, &c->pcx)))
+		c->cached = c->nspans > 0 && os->rc != NULL && sift_rescan_part_ok(os->rel, e, tv, os->plan->manifest_version, c->pin);
+		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, tv, os->plan->manifest_version, c->pin, os->snap, &c->pcx)))
 		{
 			c->cands = s->cands;
 			s->cands = NULL;
@@ -292,7 +304,7 @@ ord_begin(IndexScanDesc scan, bool fwd)
 	if (!s->compiled)
 		compile_preds(s, os->schema);
 	os->rc = sift_rescan_begin(s, os->f, os->schema);
-	os->plan = sift_plan_cache_get(rel, s->cx);
+	os->plan = sift_f2_scan_plan_get(rel, s);
 	os->plo = sift_f2_first_reaching(os->plan, s->keys.hull.has_lo ? s->keys.hull.lo : NULL);
 	os->phi = sift_f2_last_overlapping(os->plan, os->plo, s->keys.hull.has_hi ? s->keys.hull.hi : NULL);
 	os->part = fwd ? os->plo - 1 : os->phi + 1;

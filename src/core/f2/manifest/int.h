@@ -14,16 +14,6 @@
 
 #define SIFT_MF_RETRY_MAX 10000
 
-typedef struct SiftStructRead
-{
-	Relation rel;
-	Buffer meta;
-	uint32 holdoff;
-	struct SiftStructRead *outer;
-} SiftStructRead;
-
-extern void sift_struct_read_begin(Relation rel, SiftStructRead *read);
-extern void sift_struct_read_end(SiftStructRead *read);
 typedef struct BlkVec
 {
 	BlockNumber *v;
@@ -68,6 +58,7 @@ typedef struct Change
 	int64		d_bytes;
 	int			d_partitions;
 	BlkVec		old;			/* the pages of the lists the change replaces */
+	BlkVec		struct_release;	/* retired PartTail / CDDIR pages routed to struct_q */
 	const SiftExtent *release;
 	int			nrelease;
 	bool		set_scopes;		/* the scope directory is replaced: the head page, the refs in all and the generation of the new chain */
@@ -79,6 +70,10 @@ typedef struct Change
 	uint32		ntier_parts;
 	uint64		tier_dir_gen;
 	bool		set_cd_dir;		/* a partition's column delta anchor names a SIFT_PT_COL_DELTA_DIR: the metapage says so for every reader (SIFT_COMPAT_COL_DELTA_DIR) */
+	bool		set_part_tail;	/* a partition entry uses SIFT_PT_PART_TAIL: set SIFT_COMPAT_PART_TAIL on block 0 */
+	uint64	   *tail_bump_parts;	/* partitions whose PartTail changed in this commit (appends counter bumped after WAL) */
+	int			ntail_bump;
+	int			tail_bump_cap;
 	FullTransactionId new_min_xid;
 	uint32		key_sig;		/* the key of the parts the change adds (col/f2/key_sig.h), 0: it adds none of a sift_table */
 	bool		key_mixed;		/* it adds parts of two keys */
@@ -235,11 +230,30 @@ typedef void (*BuildFn) (Relation rel, Tree *t, Change *ch, BlkVec *created, voi
 
 extern void sift_mf_blk_add(BlkVec *b, BlockNumber blk);
 
+static inline void
+sift_mf_note_tail_bump(Change *ch, uint64 part_id)
+{
+	for (int i = 0; i < ch->ntail_bump; i++)
+		if (ch->tail_bump_parts[i] == part_id)
+			return;
+	if (ch->ntail_bump == ch->tail_bump_cap)
+	{
+		int			new_cap = Max(ch->tail_bump_cap * 2, 4);
+
+		ch->tail_bump_parts = ch->tail_bump_parts == NULL
+			? palloc((Size) new_cap * sizeof(uint64))
+			: repalloc(ch->tail_bump_parts, (Size) new_cap * sizeof(uint64));
+		ch->tail_bump_cap = new_cap;
+	}
+	ch->tail_bump_parts[ch->ntail_bump++] = part_id;
+}
+
 /* Builds the change under the locks of the partitions lock_ids (none: the caller holds them) and publishes it, again from a fresh read of the directory when another commit came first */
 extern uint64 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn build, void *arg, const uint8 *path_key, bool combine);
 
 /* The edit applied to its entry among the leaves the change read */
 extern void sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const SiftManifestEdit *e);
+extern void sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, SiftPartitionEntry *ent, const SiftManifestEdit *e);
 extern int	sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire);
 extern void sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e);
 extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap, bool pack);
