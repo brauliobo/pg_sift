@@ -9,6 +9,7 @@
 
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
 #include "core/check.h"
@@ -86,15 +87,23 @@ check_storage(void *arg)
 		if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG)
 		{
 			SiftPreaggPart *pa = sift_preagg_part_open(index, part);
-			SiftPreaggGran gran;
+			SiftDerivedListPart *lookup = sift_derived_list_open(index, part);
+
+			if (lookup != NULL)
+				pa = lookup->preagg;
 
 			if (pa == NULL)
 				SIFT_CORRUPT(index, "A derived preaggregate part has no aggregate section.");
-			for (uint32 g = 0; g < pa->hdr.ngranules; g++)
-			{
-				sift_preagg_gran_read(index, pa, 0, g, &gran);
-				pfree(gran.cells);
-			}
+			for (int c = 0; c < pa->hdr.ncubes; c++)
+				for (uint32 g = 0; g < pa->hdr.ngranules; g++)
+				{
+					SiftPreaggGran gran;
+
+					sift_preagg_gran_read(index, pa, c, g, &gran);
+					pfree(gran.cells);
+				}
+			if (lookup != NULL)
+				sift_derived_list_close(lookup);
 			sift_part_dicts_verify(index, part);
 		}
 		else

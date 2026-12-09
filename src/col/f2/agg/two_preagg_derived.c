@@ -10,6 +10,9 @@
 #include "rewrite/rewriteManip.h"
 
 #include "col/f2/agg/two_preagg_derived.h"
+#include "col/f2/agg/preagg_source.h"
+#include "core/f2/proj.h"
+#include "core/catalog.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/part/pin_scan.h"
 
@@ -224,32 +227,82 @@ quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
 	return true;
 }
 
-SiftDerivedListPart *
-two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+static SiftDerivedListPart *
+bind_list(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source, const SiftPart *part)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
-	SiftDerivedListPart *dlp;
+	const int bypass = ext->mapped_raw_leaf < 0 ? -1 : sift_f2_offer_leaf(o, ext->mapped_raw_leaf);
+	SiftDerivedListPart *dlp = sift_derived_list_open(source, part);
 	const SiftDerivedListHdr *h;
 
-	if (ext == NULL || ext->dead_left_dim < 0 || !OidIsValid(ext->dead_lookup.plan.lookup_relid) || ext->mapped_raw_leaf < 0 ||
-		ctx->u->x->elem.group_leaf < 0)
-		return NULL;
-	dlp = sift_derived_list_open(o->rel, o->part);
 	if (dlp == NULL)
 		return NULL;
 	h = &dlp->hdr;
 	/* The builder omits the section if any probed key has more than one match. */
 	if (h->lookup_relid == ext->dead_lookup.plan.lookup_relid &&
 		h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
-		h->bypass_leaf == sift_f2_offer_leaf(o, ext->mapped_raw_leaf) &&
+		h->bypass_leaf == bypass &&
 		keys_match(ctx, o, h) && outputs_match(ctx, o, h) && sift_derived_list_mvcc_ok(dlp, o->snap))
 	{
-		if (quals_match(o->rel, dlp, ext->dead_lookup.plan.static_quals))
+		if (quals_match(source, dlp, ext->dead_lookup.plan.static_quals))
 			return dlp;
 		sift_derived_list_unlock(dlp);
 	}
 	sift_derived_list_close(dlp);
 	return NULL;
+}
+
+void
+two_preagg_open_stored(TwoPreaggCtx *ctx)
+{
+	Relation heap = ctx->u->vet.heap;
+	const Oid am = sift_catalog()->preagg_am;
+
+	if (ctx->ext == NULL || ctx->ext->dead_left_dim < 0 || ctx->u->x->elem.group_leaf < 0)
+		return;
+	foreach_oid(oid, RelationGetIndexList(heap))
+		if (sift_relid_relam(oid) == am)
+		{
+			SiftPreaggStored *stored = palloc0(sizeof(*stored));
+
+			if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, false))
+				ctx->stored = lappend(ctx->stored, stored);
+			else
+				pfree(stored);
+		}
+}
+
+void
+two_preagg_close_stored(TwoPreaggCtx *ctx)
+{
+	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+		sift_preagg_stored_close(stored);
+}
+
+SiftDerivedListPart *
+two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	const SiftTwoExtPlan *ext = ctx->ext;
+
+	if (ext == NULL || ext->dead_left_dim < 0 || !OidIsValid(ext->dead_lookup.plan.lookup_relid) ||
+		ctx->u->x->elem.group_leaf < 0)
+		return NULL;
+	if (o->phys == NULL)
+		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+		{
+			const SiftDerivedRecord *r = sift_preagg_stored_part(stored, o->desc);
+			SiftDerivedListPart *dlp;
+
+			if (r == NULL)
+				continue;
+			dlp = bind_list(ctx, o, stored->index, sift_part_open_desc(stored->index, &r->part, SIFT_PROJ_PART_ID));
+			if (dlp != NULL)
+			{
+				sift_preagg_stored_scan(stored);
+				return dlp;
+			}
+		}
+	return bind_list(ctx, o, o->rel, o->part);
 }
 
 int

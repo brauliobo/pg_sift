@@ -648,14 +648,16 @@ sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock)
 }
 
 SiftDerivedListCache *
-sift_derived_cache_open(Relation index, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx)
+sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx)
 {
 	SiftDerivedListBuildView local = {0};
 	MemoryContext cx,
 				old;
 	SiftDerivedListCache *c;
 	SiftListLookupResolved *r;
-	SiftColSchema stored;
+	SiftColSchema stored = *source->schema;
+	SiftListLookupSource binding = *source;
+	Relation	index = source->index;
 	Relation	fact_heap;
 
 	cx = sift_mem_allocset_create(parent_cx, "sift derived list cache");
@@ -670,9 +672,9 @@ sift_derived_cache_open(Relation index, int ncols, const SiftDerivedListBuildVie
 	c->ncols = ncols;
 	c->owner = index->rd_rel->relowner;
 	r = &c->r;
-	stored = *sift_col_rel(index)->schema;
 	stored.ncols = ncols;
-	if (!sift_list_lookup_resolve(index, &stored, r, false, view ? view->stamps.journal : NULL))
+	binding.schema = &stored;
+	if (!sift_list_lookup_resolve(&binding, r, false, view ? view->stamps.journal : NULL))
 		goto fail;
 	if (view)
 		c->snap = RegisterSnapshot(view->snapshot);

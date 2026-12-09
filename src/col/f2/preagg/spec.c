@@ -164,7 +164,7 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	d->paths.measures = d->measures;
 	d->paths.dims = d->dims;
 	if (lookup != NULL)
-		d->paths.list_lookup = sift_list_lookup_parse(lookup);
+		d->paths.list_lookup = sift_list_lookup_parse(lookup, d->paths.unnest);
 	if (dims != NULL && (!SplitIdentifierString(pstrdup(dims), ',', &names) || list_length(names) > lengthof(d->dims)))
 		return "Invalid dimension list.";
 	foreach_ptr(const char, name, names)
@@ -354,23 +354,30 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
 	const char *measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
 	const char *sketches = opt != NULL ? GET_STRING_RELOPTION(opt, sketches) : NULL;
-	const SiftColSchema *schema = base->store->schema;
+	SiftColSchema physical_schema = *base->store->schema;
+	const SiftColSchema *schema = &physical_schema;
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
 	PreaggDeclaration d = {0};
 	SiftPreaggPaths paths;
 	const char *why = read_decl(opt, &d);
-
+	const SiftListLookupDecl *lookup = d.paths.list_lookup;
+	if (why != NULL)
+		return why;
+	physical_schema.ncols = base->store->ncols;
 	if (!sift_derived_predicate_ok(RelationGetIndexPredicate(index)))
 		return "A preaggregate predicate must use immutable, leakproof built-in functions.";
-	if (why != NULL || (why = sift_preagg_paths_validate(schema, &d.paths, &paths)) != NULL)
+	if ((why = sift_preagg_paths_validate(schema, &d.paths, &paths)) != NULL)
 		return why;
-	if (d.paths.list_lookup != NULL)
-		return "List lookup requires a lookup-backed preaggregate builder.";
 	if ((why = add_key_dims(s, index, base)) != NULL)
 		return why;
 	for (int i = 0; i < d.paths.ndims; i++)
-		if (!add_dim(s, paths.dim[i], dimension_kind(&schema->cols[paths.dim[i]])))
+	{
+		const int leaf = paths.dim[i];
+		const SiftPreaggDimKind kind = leaf < schema->ncols ? dimension_kind(&schema->cols[leaf]) : SIFT_PDIM_DICT32;
+
+		if (!add_dim(s, leaf, kind))
 			return "Too many dimensions.";
+	}
 	foreach_ptr(const char, name, d.filters)
 	{
 		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);
@@ -409,11 +416,23 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		if (d.paths.ndims == 0 && c->nmeasures == 0 && c->ndims == IndexRelationGetNumberOfKeyAttributes(index))
 			return "UNNEST requires an element dimension or measure.";
 		c->flags = SIFT_PCUBE_ELEMENTS;
-		if (!base->store->spec.map_key || c->ndims == 0 || !base->store->spec.map_key[c->dim_leaf[c->ndims - 1]])
+		if (lookup != NULL || !base->store->spec.map_key || c->ndims == 0 || !base->store->spec.map_key[c->dim_leaf[c->ndims - 1]])
 			c->flags |= SIFT_PCUBE_LIST;
-		if (d.paths.per_fact)
+		if (d.paths.per_fact || lookup != NULL)
 			c->flags |= SIFT_PCUBE_PER_FACT;
 		s->input_leaves = bms_add_member(s->input_leaves, paths.group);
+	}
+	if (lookup != NULL)
+	{
+		s->lookup = (SiftListLookupSource) {.index = index,.base = base->rel,.schema = base->store->schema,.decl = lookup};
+		s->input_leaves = bms_add_member(s->input_leaves, paths.fk);
+		for (int i = 0; i < lengthof(paths.raw); i++)
+			if (paths.raw[i] >= 0)
+				s->input_leaves = bms_add_member(s->input_leaves, paths.raw[i]);
+		if (paths.bypass >= 0)
+			s->input_leaves = bms_add_member(s->input_leaves, paths.bypass);
+		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols);
+		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols + 1);
 	}
 	return NULL;
 }
@@ -432,7 +451,8 @@ mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
 	const SiftPreaggCubeDesc *c = &s->plan.cube[0];
 
 	for (int i = 0; i < c->ndims; i++)
-		s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
+		if (c->dim_leaf[i] < s->plan.ncols)
+			s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
 	for (int i = 0; i < c->nmeasures; i++)
 		s->input_leaves = bms_add_member(s->input_leaves, c->meas_leaf[i]);
 	for (int i = 0; i < c->ndistinct; i++)
@@ -456,6 +476,8 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 							errdetail("%s", why)));
 		return NULL;
 	}
+	if (creating)
+		sift_list_lookup_ddl(&s->lookup);
 	s->granularity = sift_preagg_index_granularity(index);
 	s->predicate = RelationGetIndexPredicate(index);
 	s->plan.ncubes = 1;

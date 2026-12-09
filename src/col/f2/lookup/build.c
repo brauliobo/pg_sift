@@ -77,6 +77,7 @@ sift_derived_list_prepare(Relation index)
 	SiftDerivedListBuildView view = {0};
 	SiftListLookupResolved r = {0};
 	MemoryContext parent = CurrentMemoryContext;
+	SiftListLookupSource source;
 	MemoryContext cx,
 				old;
 
@@ -84,7 +85,8 @@ sift_derived_list_prepare(Relation index)
 		return view;
 	cx = sift_mem_allocset_create(parent, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
-	if (sift_list_lookup_resolve(index, sift_col_rel(index)->schema, &r, false, NULL))
+	source = sift_list_lookup_source(index);
+	if (sift_list_lookup_resolve(&source, &r, false, NULL))
 		view = sift_derived_cache_prepare_view(&r);
 	sift_list_lookup_resolved_close(&r, view.snapshot ? NoLock : AccessShareLock);
 	MemoryContextSwitchTo(old);
@@ -137,8 +139,8 @@ derived_row_card(Relation index, const SiftColSchema *schema, int ncols, const B
 	return card;
 }
 
-SiftDerivedListBuild *
-sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows)
+static SiftDerivedListBuild *
+begin(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *view)
 {
 	MemoryContext cx,
 				old;
@@ -146,13 +148,13 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	SiftDerivedListCache *cache = NULL;
 	bool		owns_cache = false;
 
-	if (view ? !view->snapshot || view->cache_failed : IsParallelWorker() || !sift_list_lookup_option(index))
+	if (view ? !view->snapshot || view->cache_failed : IsParallelWorker() || source->decl == NULL)
 		return NULL;
 	if (view && view->cache && view->cache->ncols == ncols)
 		cache = view->cache;
 	else if (view && !view->cache)
 	{
-		cache = sift_derived_cache_open(index, ncols, view, view->cx ? view->cx : CurrentMemoryContext);
+		cache = sift_derived_cache_open(source, ncols, view, view->cx ? view->cx : CurrentMemoryContext);
 		if (!cache)
 		{
 			view->cache_failed = true;
@@ -164,7 +166,7 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	old = MemoryContextSwitchTo(cx);
 	if (!cache)
 	{
-		cache = sift_derived_cache_open(index, ncols, view, cx);
+		cache = sift_derived_cache_open(source, ncols, view, cx);
 		if (!cache)
 		{
 			MemoryContextSwitchTo(old);
@@ -180,13 +182,50 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	b->owns_cache = owns_cache;
 	b->part_id = ++cache->next_part_id;
 	b->h = cache->h;
-	b->schema = sift_col_rel(index)->schema;
-	b->decl = decl;
+	b->schema = source->schema;
 	b->ncols = ncols;
-	b->row_card = derived_row_card(index, b->schema, ncols, cache->fact_pk, int_card, rows);
 	for (int i = 0; i < b->h.n_out; i++)
 		b->dict[i] = dict_hash_create(cx);
 	MemoryContextSwitchTo(old);
+	return b;
+}
+
+SiftDerivedListBuild *
+sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, SiftDerivedListBuildView *view,
+						const uint8 *int_card, const SiftRows *rows)
+{
+	SiftListLookupSource source;
+	SiftDerivedListBuild *b;
+
+	if (!sift_list_lookup_option(index))
+		return NULL;
+	source = sift_list_lookup_source(index);
+	b = begin(&source, ncols, view);
+	if (b != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(b->cx);
+
+		b->decl = decl;
+		b->row_card = derived_row_card(index, b->schema, ncols, b->cache->fact_pk, int_card, rows);
+		MemoryContextSwitchTo(old);
+	}
+	return b;
+}
+
+SiftDerivedListBuild *
+sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng)
+{
+	SiftDerivedListBuild *b = begin(source, ncols, NULL);
+
+	if (b != NULL)
+	{
+		SiftPreaggPlan definition = *plan;
+		MemoryContext old = MemoryContextSwitchTo(b->cx);
+
+		definition.ncols += b->h.n_out;
+		b->pa = sift_preagg_v2_begin(&definition, ng, NULL);
+		MemoryContextSwitchTo(old);
+	}
 	return b;
 }
 
@@ -343,7 +382,7 @@ derive_granule_ok(const SiftDerivedListBuild *b, const SiftColIn *cols, int nrow
 }
 
 void
-sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes)
+sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected)
 {
 	MemoryContext old;
 	SiftColIn  *all;
@@ -395,7 +434,8 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		const uint32 *off = cols[r->group].eoff;
 
 		sift_preagg_v2_grow(b->pa, g + 1);
-		sift_preagg_v2_add_granule(b->pa, g, all, nrows, adict, Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES));
+		sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected,
+								   Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES));
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(b->granule);

@@ -35,17 +35,26 @@ typedef struct SiftListLookupResolved
 	const char *where;
 } SiftListLookupResolved;
 
-extern bool sift_list_lookup_resolve(Relation index, const SiftColSchema *schema, SiftListLookupResolved *r, bool ddl, const Oid *journals);
+typedef struct SiftListLookupSource
+{
+	Relation index;
+	Relation base;
+	const SiftColSchema *schema;
+	const SiftListLookupDecl *decl;
+} SiftListLookupSource;
+
+extern bool sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals);
 extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock);
 extern bool sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index);
 extern bool sift_list_lookup_prepare_error(int code);
-extern void sift_list_lookup_ddl(Relation index);
+extern void sift_list_lookup_ddl(const SiftListLookupSource *source);
 extern void sift_list_lookup_reset(Relation index, Datum before);
 extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);
 extern bool sift_list_lookup_journal(Relation idx, Oid heap);
 
 extern const char *sift_list_lookup_option(Relation index);
-extern SiftListLookupDecl *sift_list_lookup_parse(const char *value);
+extern SiftListLookupDecl *sift_list_lookup_parse(const char *value, const char *unnest);
+extern SiftListLookupSource sift_list_lookup_source(Relation index);
 extern void sift_list_lookup_validate(const char *value);
 
 #endif

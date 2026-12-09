@@ -885,7 +885,9 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (choices.key_order || choices.paths)
 			sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 		pending = resolve_auto(heap, index);
-		sift_list_lookup_ddl(index);
+		SiftListLookupSource lookup = sift_list_lookup_source(index);
+
+		sift_list_lookup_ddl(&lookup);
 		bs = sift_f2_build_begin(heap, index, info->ii_ParallelWorkers + 1);
 		bs->derived = sift_derived_list_prepare(index);
 		sift_col_meta_init(index, SIFT_AM_COL, sift_col_track_on(index) ? SIFT_COMPAT_TRACK_DELETES : 0, sift_col_rel(index)->schema->hash, meta_flags(bs->f, pending));

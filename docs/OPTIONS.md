@@ -96,7 +96,7 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `base` | `'auto'` | `auto` or a covering index name | Choose the columnar source for the preaggregate ([ANALYTICS.md](ANALYTICS.md)) |
 | `dims` | `''` | A comma-separated list of leaves | Group elements on these additional dimensions ([ANALYTICS.md](ANALYTICS.md)) |
 | `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([ANALYTICS.md](ANALYTICS.md)) |
-| `list_lookup` | `''` | A list lookup declaration | Reserved for materialized list dimensions ([ANALYTICS.md](ANALYTICS.md)) |
+| `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md)) |
 | `measures` | `''` | Aggregate declarations | Store aggregate states such as count, sum and distinct sets ([ANALYTICS.md](ANALYTICS.md)) |
 | `populate` | `sync` | `sync`, `async` | Build from compressed parts during creation or in maintenance ([ANALYTICS.md](ANALYTICS.md)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |

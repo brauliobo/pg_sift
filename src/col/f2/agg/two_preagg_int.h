@@ -229,6 +229,7 @@ typedef struct TwoPreaggCtx
 	TwoPreaggBatch *batch;
 	TwoPartBind pb;
 	TwoPartBind *derived_cubes;
+	List       *stored;
 	TwoCompIndex comp_ix;
 	TwoSpineState sp;
 } TwoPreaggCtx;

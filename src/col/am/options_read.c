@@ -145,15 +145,14 @@ sift_col_alter_reconcile(Relation index)
 {
 	const SiftColFormatOps *ops = sift_col_ops(index);
 	Relation	heap;
-
-	(void) sift_col_rel(index);
+	SiftListLookupSource lookup = sift_list_lookup_source(index);
 	sift_col_row_key_check(index);
 	sift_scope_journal_alter(index);
 	sift_col_track_reconcile(index);
 	heap = sift_col_open_heap_briefly(index, AccessShareLock, "resolve its connections and scopes");
 	sift_conn_route_alter(heap, index);
 	sift_scope_alter(heap, index);
-	sift_list_lookup_ddl(index);
+	sift_list_lookup_ddl(&lookup);
 	table_close(heap, NoLock);
 	if (sift_col_rel(index)->stale && (ops->take_leaves == NULL || !ops->take_leaves(index)))
 		sift_lane_alter_refuse(index, "column definitions");

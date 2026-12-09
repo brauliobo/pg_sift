@@ -90,6 +90,17 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 }
 
 static bool
+sources_changed(Relation index, const SiftDerivedLedger *previous)
+{
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+
+	for (int i = 0; ops->check_source != NULL && i < previous->n; i++)
+		if (!ops->check_source(index, &previous->records[i]))
+			return true;
+	return false;
+}
+
+static bool
 build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
 {
@@ -109,7 +120,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	parts = compressed_parts(plan, &n);
 	for (int i = 0; i < n; i++)
 		(void) sift_dv_refresh_desc(base->rel, &parts[i].part);
-	if (info != NULL && sift_derived_parallel_build(heap, index, base, info, parts, n, build))
+	if (info != NULL && (ops->allow_parallel == NULL || ops->allow_parallel(spec)) &&
+		sift_derived_parallel_build(heap, index, base, info, parts, n, build))
 	{
 		if (ops->finish != NULL)
 			ops->finish(index, spec, previous, build);
@@ -120,7 +132,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	{
 		const SiftDerivedSourcePart *s = &parts[i];
 		const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, s->part.part_gen) : NULL;
-		bool        reuse = ops->reuse_part(&s->part, old);
+		bool        reuse = ops->reuse_part(&s->part, old) && (ops->check_source == NULL || ops->check_source(index, old));
 
 		CHECK_FOR_INTERRUPTS();
 		if (reuse || (scanned >= cap && old != NULL))
@@ -183,7 +195,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
 		if (!same || header->derived_state != previous.header.derived_state ||
-			header->synced_base_manifest_version != previous.header.synced_base_manifest_version)
+			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
+			(plan != NULL && sources_changed(index, &previous)))
 		{
 			if (plan != NULL && build_parts(heap, index, base, same ? &previous : NULL, plan, build, info,
 										   more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX))

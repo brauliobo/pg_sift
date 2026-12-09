@@ -73,10 +73,12 @@ typedef struct SiftDerivedOps
 	SiftAmKind	kind;
 	amoptions_function options;
 	const char *(*base_error)(Relation heap, Relation index, const SiftDerivedBase *base);
+	bool		(*allow_parallel)(const void *spec);
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
 	bool		(*reuse_part)(const SiftPartDesc *part, const SiftDerivedRecord *old);
+	bool		(*check_source)(Relation index, const SiftDerivedRecord *old);
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);

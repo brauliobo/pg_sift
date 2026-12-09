@@ -5,6 +5,7 @@
 #include "access/relation.h"
 #include "access/sysattr.h"
 #include "access/table.h"
+#include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
@@ -155,7 +156,8 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 		const Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
 
 		if (d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refclassid == RelationRelationId &&
-			d->refobjsubid == 0 && sift_relid_relam(d->refobjid) == sift_catalog()->col_am)
+			d->refobjsubid == 0 && sift_relid_relam(d->refobjid) == sift_catalog()->col_am &&
+			IndexGetRelation(d->refobjid, true) == RelationGetRelid(heap))
 		{
 			base = d->refobjid;
 			break;

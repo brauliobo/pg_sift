@@ -808,7 +808,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	}
 	gran_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 	old = MemoryContextSwitchTo(gran_cx);
-	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
+	sift_preagg_gran_read(pb->derived ? pb->derived->source : o->rel, pb->pp, pb->cube, o->g, &gran);
 	if (gran.ncells > 0)
 	{
 		const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
@@ -842,7 +842,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 
 	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o) || o->patch != NULL)
 		return false;
-	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
+	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
 		return false;
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 	{
@@ -972,6 +972,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	ctx.pcx = pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg part");
 	ctx.gcx = gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg batch");
 	u->ps.router = router;
+	two_preagg_open_stored(&ctx);
 	two_preagg_batch_init(&ctx);
 	u->ps.gran_sink = two_preagg_try_granule;
 	u->ps.gran_flush = two_preagg_batch_flush;
@@ -982,6 +983,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	}
 	PG_FINALLY();
 	{
+		two_preagg_close_stored(&ctx);
 		MemoryContextDelete(pcx);
 		MemoryContextDelete(gcx);
 	}

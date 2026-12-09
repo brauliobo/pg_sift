@@ -119,6 +119,22 @@ list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) |
   bypass doc.mapped'
 ```
 
+A standalone `sift_preagg` can use the same declaration. Set `unnest` to the
+list path and name the mapped output columns in `dims`. The leading list path
+in `list_lookup` can be omitted when `unnest` supplies it. For example
+
+```sql
+CREATE INDEX ON facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'mapped_cat, mapped_sub',
+      measures = 'avg("doc.items[].score")',
+      list_lookup = 'entity_id -> entities(entity_id, etype) |
+        lookup_map(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) bypass doc.mapped');
+```
+
+The mapped cells are stored per granule. Reads check both journals against the
+query snapshot and scan affected granules when the stored lookup is stale.
+Use `sift.maintain` to rebuild cells after changing the lookup tables.
+
 Both tables need a non-partial Format 2 index with `track_changes` on an
 integer primary key. The declaration enables their key journals. The optional
 `where` expression reads only the lookup row and must be immutable. The optional

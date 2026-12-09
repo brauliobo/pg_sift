@@ -53,6 +53,17 @@ sift_list_lookup_option(Relation index)
 	return o && o->list_lookup ? (const char *) o + o->list_lookup : NULL;
 }
 
+SiftListLookupSource
+sift_list_lookup_source(Relation index)
+{
+	const char *value = sift_list_lookup_option(index);
+
+	return (SiftListLookupSource) {
+		.index = index,.base = index,.schema = sift_col_rel(index)->schema,
+		.decl = value ? sift_list_lookup_parse(value, NULL) : NULL
+	};
+}
+
 static void
 syntax_error(const char *expected)
 {
@@ -166,13 +177,24 @@ read_where(const char **p, SiftListLookupDecl *d)
 }
 
 SiftListLookupDecl *
-sift_list_lookup_parse(const char *p)
+sift_list_lookup_parse(const char *p, const char *unnest)
 {
 	SiftListLookupDecl *d = palloc0(sizeof(*d));
 
-	d->list_path = name(&p, ":");
-	need(&p, ":");
-	d->fk = name(&p, "-");
+	char	   *first = name(&p, unnest != NULL ? ":-" : ":");
+
+	if (take(&p, ":"))
+	{
+		d->list_path = first;
+		d->fk = name(&p, "-");
+	}
+	else
+	{
+		if (unnest == NULL)
+			syntax_error(":");
+		d->list_path = pstrdup(unnest);
+		d->fk = first;
+	}
 	need(&p, "->");
 	relation_name(&p, d, 0);
 	d->entity_pk = name(&p, ",");
@@ -212,7 +234,7 @@ void
 sift_list_lookup_validate(const char *value)
 {
 	if (value != NULL)
-		(void) sift_list_lookup_parse(value);
+		(void) sift_list_lookup_parse(value, NULL);
 }
 
 static bool
@@ -599,28 +621,27 @@ open_heap(Oid fact, const char *schema, const char *name, bool ddl)
 }
 
 bool
-sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupResolved *r, bool ddl, const Oid *journals)
+sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals)
 {
-	const char *value = sift_list_lookup_option(index);
-	SiftListLookupDecl *d;
+	Relation	index = source->index;
+	Relation	base = source->base;
+	const SiftColSchema *s = source->schema;
+	const SiftListLookupDecl *d = source->decl;
 	const char *key;
 	int			keylen, first;
 
-	if (value == NULL)
-		return false;
-	d = sift_list_lookup_parse(value);
-	r->fk = leaf(index, s, d->fk, -1);
-	r->group = leaf(index, s, d->list_path, -1);
+	r->fk = leaf(base, s, d->fk, -1);
+	r->group = leaf(base, s, d->list_path, -1);
 	if (r->group < 0)
-		r->group = leaf(index, s, psprintf("%s[]", d->list_path), -1);
-	r->bypass = d->bypass ? leaf(index, s, d->bypass, -1) : -1;
+		r->group = leaf(base, s, psprintf("%s[]", d->list_path), -1);
+	r->bypass = d->bypass ? leaf(base, s, d->bypass, -1) : -1;
 	if (r->fk < 0 || r->group < 0 || s->cols[r->group].kind != SIFT_COLK_GROUP ||
-		!sift_conn_integer_type(getBaseType(TupleDescAttr(RelationGetDescr(index), s->cols[r->fk].attno - 1)->atttypid)) ||
+		!sift_conn_integer_type(getBaseType(TupleDescAttr(RelationGetDescr(base), s->cols[r->fk].attno - 1)->atttypid)) ||
 		(d->bypass && (r->bypass < 0 || !sift_f2_def_top_key(&s->cols[r->bypass], &key, &keylen) || s->cols[r->bypass].kind != SIFT_COLK_SCALAR)))
 		goto bad_leaf;
 	for (int i = 0; i < 2; i++)
 	{
-		r->raw[i] = d->raw[i] ? leaf(index, s, d->raw[i], r->group) : -1;
+		r->raw[i] = d->raw[i] ? leaf(base, s, d->raw[i], r->group) : -1;
 		if (d->raw[i] && (r->raw[i] < 0 || s->cols[r->raw[i]].type != SIFT_COLT_TEXT))
 			goto bad_leaf;
 	}
@@ -774,16 +795,14 @@ depend_on_lookup(Relation index, const SiftListLookupResolved *r)
 }
 
 void
-sift_list_lookup_ddl(Relation index)
+sift_list_lookup_ddl(const SiftListLookupSource *source)
 {
 	SiftListLookupResolved r = {0};
 
-	if (!sift_list_lookup_option(index))
-		return;
-	if (sift_list_lookup_resolve(index, sift_col_rel(index)->schema, &r, true, NULL))
+	if (source->decl != NULL && sift_list_lookup_resolve(source, &r, true, NULL))
 	{
-		clear_lookup_columns(index, NULL);
-		depend_on_lookup(index, &r);
+		clear_lookup_columns(source->index, NULL);
+		depend_on_lookup(source->index, &r);
 	}
 	sift_list_lookup_resolved_close(&r, NoLock);
 }
@@ -827,7 +846,7 @@ sift_list_lookup_reset(Relation index, Datum before)
 
 			if (current && strcmp(old, current) == 0)
 				return;
-			d = sift_list_lookup_parse(old);
+			d = sift_list_lookup_parse(old, NULL);
 			predicate = native_index_expr(index, Anum_pg_index_indpred);
 			expressions = native_index_expr(index, Anum_pg_index_indexprs);
 			for (int i = 0; i < 2; i++)

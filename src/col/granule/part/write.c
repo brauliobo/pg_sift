@@ -660,7 +660,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 		MemoryContextReset(granule_cx);
 		granule = (SiftPartBuf) {0};
-		sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len);
+		sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len, NULL);
 		sift_granule_summarize((uint32) g, cnt, nc, &gi, gcols, gdata.data + dir[g].data_off,
 							   &dir[g], &tix[g], &tid_end[g], &zones[g], (Size) ng,
 							   range_types, rows->time_col, &tstride_off[g],

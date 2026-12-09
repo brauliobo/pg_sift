@@ -124,7 +124,7 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	const uint64 *gens;
 	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen},.part = {.level = desc->level}};
 
-	if (desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
+	if (spec->lookup.decl != NULL || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
 	gens = sift_part_read_section(base->rel, part, SEC_JOIN_SOURCE_GENS, &len);
@@ -161,7 +161,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	int         n = 0;
 	int         old_members = 0;
 
-	if (spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
+	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;
 	changed = prior == NULL;

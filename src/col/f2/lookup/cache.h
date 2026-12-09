@@ -134,7 +134,7 @@ extern void sift_derived_lookup_cache_reset(SiftDerivedListCache *c);
 extern bool sift_derived_lookup_btree(SiftDerivedListCache *c);
 extern bool sift_derived_qual_direct(List *qual);
 extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
-extern SiftDerivedListCache *sift_derived_cache_open(Relation index, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx);
+extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx);
 extern void sift_derived_cache_end_scans(SiftDerivedListCache *c);
 extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
 extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, MemoryContext granule_cx);

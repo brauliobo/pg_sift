@@ -40,6 +40,7 @@ StaticAssertDecl(sizeof(SiftDerivedListHdr) == 168, "SiftDerivedListHdr must be 
 typedef struct SiftDerivedListPart
 {
 	MemoryContext cx;
+	Relation    source;
 	SiftDerivedListHdr hdr;
 	SiftPartDict dict[2];
 	SiftPreaggPart *preagg;

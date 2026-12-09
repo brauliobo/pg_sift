@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs arrays follow statement keys/aggregates, small dim tables, and granule cells */
 #include "postgres.h"
 
+#include "col/f2/lookup/sec.h"
+
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "datatype/timestamp.h"
@@ -432,7 +434,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	{
 		SiftPreaggGran *comp_gran = palloc(sizeof(SiftPreaggGran));
 
-		sift_preagg_gran_read(o->rel, pb->pp, pb->comp_cube, o->g, comp_gran);
+		sift_preagg_gran_read(pb->derived ? pb->derived->source : o->rel, pb->pp, pb->comp_cube, o->g, comp_gran);
 		if (comp_gran->ncells == 0)
 			return false;
 		build_comp_index(ctx, cd, comp_gran);

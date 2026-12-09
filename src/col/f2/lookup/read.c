@@ -113,6 +113,7 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 	old = MemoryContextSwitchTo(cx);
 	dlp = palloc0(sizeof(*dlp));
 	dlp->cx = cx;
+	dlp->source = rel;
 	data = palloc(hdr.preagg_off);
 	memcpy(data, &hdr, sizeof(hdr));
 	sift_part_read_section_bytes(rel, part, sec, sizeof(hdr), hdr.preagg_off - sizeof(hdr), data + sizeof(hdr));

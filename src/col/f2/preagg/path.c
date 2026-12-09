@@ -121,15 +121,23 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 		return "too many preagg dimensions";
 	for (int i = 0; i < spec->ndims; i++)
 	{
-		const int leaf = find_leaf(base, paths.group, spec->dims[i]);
-		const SiftColDef *dim = leaf < 0 ? NULL : &base->cols[leaf];
+		const char *name = spec->dims[i];
+		int leaf = find_leaf(base, paths.group, name);
 
-		if (dim == NULL)
-			return psprintf("dimension \"%s\" is not in the selected base paths", spec->dims[i]);
-		if ((dim->flags & SIFT_COLD_LOSSY) || sift_col_def_is_wide(dim) ||
-			!((dim->store == SIFT_COLS_INT && dim->type != SIFT_COLT_NUMERIC) ||
-			  (dim->store == SIFT_COLS_STR && dim->type == SIFT_COLT_TEXT)))
-			return psprintf("dimension \"%s\" cannot be grouped in preagg cells", spec->dims[i]);
+		for (int out = 0; spec->list_lookup != NULL && out < lengthof(spec->list_lookup->out); out++)
+			if (spec->list_lookup->out[out] != NULL && strcmp(name, spec->list_lookup->out[out]) == 0)
+				leaf = base->ncols + out;
+		if (leaf < 0)
+			return psprintf("dimension \"%s\" is not in the selected base paths", name);
+		if (leaf < base->ncols)
+		{
+			const SiftColDef *dim = &base->cols[leaf];
+
+			if ((dim->flags & SIFT_COLD_LOSSY) || sift_col_def_is_wide(dim) ||
+				!((dim->store == SIFT_COLS_INT && dim->type != SIFT_COLT_NUMERIC) ||
+				  (dim->store == SIFT_COLS_STR && dim->type == SIFT_COLT_TEXT)))
+				return psprintf("dimension \"%s\" cannot be grouped in preagg cells", name);
+		}
 		for (int d = 0; d < i; d++)
 			if (paths.dim[d] == leaf)
 				return psprintf("dimension \"%s\" is listed more than once", spec->dims[i]);

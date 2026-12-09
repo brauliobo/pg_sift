@@ -1,8 +1,14 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "utils/snapmgr.h"
 
 #include "col/f2/preagg/am.h"
+#include "col/f2/lookup/sec.h"
+#include "col/f2/journal.h"
+#include "core/page_io.h"
+#include "core/f2/proj.h"
+#include "core/memtrack.h"
 
 PG_FUNCTION_INFO_V1(sift_preagg_handler);
 
@@ -59,10 +65,46 @@ sift_preagg_index_granularity(Relation index)
 }
 
 static bool
+preagg_parallel(const void *opaque)
+{
+	const SiftPreaggIndexSpec *spec = opaque;
+
+	return spec->lookup.decl == NULL;
+}
+
+static bool
 preagg_reuse(const SiftPartDesc *part, const SiftDerivedRecord *old)
 {
 	return old != NULL && old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
 		old->link.src_ndead == part->ndead;
+}
+
+static bool
+preagg_source_current(Relation index, const SiftDerivedRecord *old)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+	SiftDerivedListPart lookup;
+	MemoryContext cx, saved;
+	SiftPart *part;
+	const SiftSecDirEntry *sec;
+	bool current;
+
+	if (opt == NULL || opt->list_lookup == 0 || old->link.derived_gen == 0)
+		return true;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
+	saved = MemoryContextSwitchTo(cx);
+	part = sift_part_open_desc(index, &old->part, SIFT_PROJ_PART_ID);
+	sec = sift_part_section(part, SEC_DERIVED_LIST);
+	if (sec == NULL || sec->len < sizeof(lookup.hdr))
+		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
+	sift_part_read_section_bytes(index, part, sec, 0, sizeof(lookup.hdr), &lookup.hdr);
+	sift_f2_journal_flush();
+	current = sift_derived_list_mvcc_ok(&lookup, ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot());
+	if (current)
+		sift_derived_list_unlock(&lookup);
+	MemoryContextSwitchTo(saved);
+	MemoryContextDelete(cx);
+	return current;
 }
 
 static void
@@ -85,9 +127,11 @@ const SiftDerivedOps sift_derived_preagg_ops = {
 	.kind = SIFT_AM_PREAGG,
 	.options = preagg_reloptions,
 	.base_error = sift_preagg_index_base_error,
+	.allow_parallel = preagg_parallel,
 	.prepare = sift_preagg_index_prepare,
 	.build_part = sift_preagg_index_part,
 	.reuse_part = preagg_reuse,
+	.check_source = preagg_source_current,
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,
 	.hash_options = preagg_hash

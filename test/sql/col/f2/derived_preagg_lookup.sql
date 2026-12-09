@@ -1,0 +1,147 @@
+\pset format unaligned
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET timezone = 'UTC';
+SET sift.enable_agg = on;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=128';
+
+CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text NOT NULL);
+CREATE TABLE t_group_members (group_id int NOT NULL, entity_id int NOT NULL, deleted_at timestamp);
+CREATE UNIQUE INDEX t_group_members_active ON t_group_members (entity_id, group_id) WHERE deleted_at IS NULL;
+CREATE TABLE t_lmap (
+  id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text, scope_ids int[],
+  bad_div int NOT NULL DEFAULT 0
+);
+CREATE TABLE t_facts (
+  id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamp,
+  doc jsonb, source_id int, composition int, metrics jsonb DEFAULT '{"overall": 1, "combined": 2, "k": 3}'
+);
+CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
+CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX t_lmap_key ON t_lmap (etype, cat, sub);
+
+INSERT INTO t_entities VALUES (1, 'a'), (2, 'a'), (3, 'b');
+INSERT INTO t_group_members VALUES (10, 1, NULL), (10, 2, NULL), (20, 3, NULL);
+INSERT INTO t_lmap VALUES
+  (1, 'a', 'x', 'a', 'combined', 'same', NULL),
+  (2, 'a', 'y', 'b', 'combined', 'same', '{}'),
+  (3, 'a', 'x', 'a', 'excluded', 'other', '{1}'),
+  (4, 'a', 'x', 'a', NULL, 'other', '{}'),
+  (5, 'b', 'x', 'a', 'alternate', 'same', '{}');
+INSERT INTO t_facts
+SELECT g, 1 + g % 3, DATE '2025-02-01', NULL,
+       jsonb_build_object('items', jsonb_build_array(
+         jsonb_build_object('cat', 'x', 'sub', 'a', 'pol', 'positive', 'score', 5 + g % 5),
+         jsonb_build_object('cat', 'y', 'sub', 'b', 'pol', 'negative', 'score', 7 + g % 5),
+         jsonb_build_object('cat', 'missing', 'sub', 'c', 'pol', 'neutral', 'score', 4 + g % 4))),
+       g % 2, g / 5 % 3
+FROM generate_series(1, 768) g;
+
+VACUUM (FREEZE, ANALYZE) t_entities, t_group_members, t_lmap, t_facts;
+SELECT $$entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) where COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL bypass doc.mapped$$ AS lookup \gset
+CREATE INDEX t_facts_col ON t_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      preagg = 'off',
+      scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
+
+CREATE INDEX t_facts_list ON t_facts USING sift_preagg(entity_id)
+WITH (unnest = 'doc.items', dims = 'mapped_cat, mapped_sub',
+      measures = 'avg("doc.items[].score"), count("doc.items[].score")', list_lookup = :'lookup');
+SELECT state, live_rows FROM sift.status('t_facts_list');
+SELECT count(*) AS problems FROM sift.check('t_facts_list');
+CREATE FUNCTION pg_temp.item_ctes(shared boolean) RETURNS text LANGUAGE sql AS $body$
+SELECT format($query$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+base_facts AS %1$s(
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc, f.source_id, f.composition, %2$s
+  FROM t_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_entities e ON e.entity_id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND f.event_date BETWEEN '2025-01-01' AND '2025-12-31'
+),
+mapped_items AS %3$s(
+  SELECT bf.id, bf.entity_id, bf.bperiod, bf.source_id, bf.composition%4$s, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, pol, score
+      FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+      WHERE it.score IS NOT NULL
+    ) it
+    LEFT JOIN LATERAL (
+      SELECT mapped_cat, mapped_sub
+      FROM t_lmap
+      WHERE mapped_cat IS NOT NULL AND COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL
+        AND t_lmap.etype = bf.etype
+        AND t_lmap.cat = it.src_cat
+        AND t_lmap.sub = it.src_sub
+        AND NOT jsonb_exists(bf.doc, 'mapped')
+      LIMIT 1
+    ) rm ON true
+  ) mi ON true
+  %5$s
+)
+$query$,
+CASE WHEN NOT shared THEN 'NOT MATERIALIZED ' END,
+CASE WHEN shared THEN 'f.metrics' ELSE 'date_trunc(''month'', f.event_date::timestamptz)::date AS month' END,
+CASE WHEN shared THEN 'MATERIALIZED ' ELSE 'NOT MATERIALIZED ' END,
+CASE WHEN NOT shared THEN ', bf.month' END,
+CASE WHEN NOT shared THEN 'WHERE mi.cat IS NOT NULL' END);
+$body$;
+
+SELECT pg_temp.item_ctes(false) || $q$
+SELECT a.cat, a.sub, ad.period, round(avg(a.score)::numeric,6) AS avg_score, sum(a.n)
+FROM all_dates ad LEFT JOIN (
+  SELECT id, entity_id, bperiod, cat, sub, avg(score) AS score, count(*) AS n
+  FROM mapped_items GROUP BY id, entity_id, bperiod, cat, sub
+) a ON a.bperiod=ad.period
+GROUP BY 1,2,3 ORDER BY 1,2,3
+$q$ AS q \gset
+
+CREATE FUNCTION pg_temp.check_list(q text, OUT parity bool, OUT stored bool, OUT zero_heap_scan bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  plan jsonb;
+  pre jsonb;
+  tables oid[] := ARRAY['t_facts'::regclass, 't_lmap'::regclass];
+  heap_tuples bigint;
+  actual text[];
+  expected text[];
+BEGIN
+  SELECT sum(pg_stat_get_xact_tuples_fetched(r) + pg_stat_get_xact_tuples_returned(r)) INTO heap_tuples FROM unnest(tables) r;
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+  SELECT sum(pg_stat_get_xact_tuples_fetched(r) + pg_stat_get_xact_tuples_returned(r)) = heap_tuples INTO zero_heap_scan FROM unnest(tables) r;
+  pre := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
+  stored := coalesce((pre->>'Pre-Aggregated Granules')::int, 0) > 0
+         AND coalesce((pre->>'Streamed Arms')::int, 0) = 0;
+  EXECUTE 'SELECT array_agg(t::text ORDER BY t::text) FROM (' || q || ') t' INTO actual;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE 'SELECT array_agg(t::text ORDER BY t::text) FROM (' || q || ') t' INTO expected;
+  SET LOCAL sift.enable_agg = on;
+  parity := actual IS NOT DISTINCT FROM expected;
+END $$;
+
+SELECT * FROM pg_temp.check_list(:'q');
+UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 1;
+SELECT parity, stored FROM pg_temp.check_list(:'q');
+SELECT busy FROM sift.maintain('t_facts_list');
+SELECT * FROM pg_temp.check_list(:'q');
+DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

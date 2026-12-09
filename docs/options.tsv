@@ -120,5 +120,5 @@ sift_preagg(measures)	sift_preagg	Aggregate declarations	Store aggregate states 
 sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL percentile sketches	ANALYTICS.md	6.0
 sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md	6.0
 sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0
-sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Reserved for materialized list dimensions	ANALYTICS.md	6.0
+sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md	6.0
 sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	ANALYTICS.md	6.0

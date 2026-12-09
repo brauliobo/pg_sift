@@ -3,6 +3,7 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/preagg/merge.h"
+#include "col/f2/lookup/decl.h"
 
 typedef struct SiftPreaggIndexOptions
 {
@@ -23,6 +24,7 @@ typedef struct SiftPreaggIndexSpec
 	Bitmapset  *dict_leaves;
 	Bitmapset  *input_leaves;
 	List       *predicate;
+	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 
 extern const SiftDerivedOps sift_derived_preagg_ops;
