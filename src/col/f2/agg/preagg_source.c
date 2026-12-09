@@ -12,6 +12,25 @@
 #include "col/f2/proj/overlay.h"
 #include "col/f2/part/vis.h"
 
+bool
+sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp)
+{
+	if (layout->ncubes != (pp != NULL ? pp->hdr.ncubes : 0))
+		return false;
+	for (int k = 0; k < layout->ncubes; k++)
+		if (!sift_preagg_same_cube(&layout->cube[k], &pp->cube[k]))
+			return false;
+	return true;
+}
+
+void
+sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp)
+{
+	layout->ncubes = pp != NULL ? pp->hdr.ncubes : 0;
+	if (pp != NULL)
+		memcpy(layout->cube, pp->cube, pp->hdr.ncubes * sizeof(pp->cube[0]));
+}
+
 static int
 by_gen(const void *a, const void *b)
 {

@@ -12,6 +12,7 @@
 #include "agg/unnest/cells_two.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/unnest/int.h"
@@ -48,8 +49,6 @@ typedef struct TwoPartBind
 {
 	struct TwoPartBind *next;
 	int			score;
-	uint64		gen;
-	bool		bound;
 	bool		usable;
 	bool		is_list;
 	bool		has_dist;
@@ -227,8 +226,18 @@ typedef struct TwoPreaggCtx
 	uint32		dvals_cap;
 	AggAcc	   *acc;
 	MemoryContext pcx;
+	MemoryContext part_cx;
+	MemoryContext payload_cx;
 	MemoryContext gcx;
 	TwoPreaggBatch *batch;
+	uint64		part_gen;
+	bool		bound;
+	const SiftVariantExcSummary *exceptions;
+	int			nexceptions;
+	const struct SiftDerivedRecord *dict_record;
+	SiftPreaggBindLayout layout;
+	bool		layout_mapped;
+	AttrNumber	layout_outputs[2];
 	TwoPartBind pb;
 	TwoPartBind *derived_cubes;
 	List       *stored;

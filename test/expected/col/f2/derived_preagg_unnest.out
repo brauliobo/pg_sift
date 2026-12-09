@@ -77,4 +77,6 @@ partial index refused|t
 mapped calendar|month|t|t
 mapped calendar|quarter|t|t
 mapped calendar|year|t|t
+dirty fact distincts|t|t
+edited lookup distincts|t|t
 packed set integrity|t

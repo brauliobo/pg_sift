@@ -201,8 +201,33 @@ sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, Sift
 	pfree(argvec);
 }
 
+static uint64
+dist_cell_arms(const SiftAggGroup *g, int f, const int *aggs, int naggs, int i)
+{
+	uint64 arms = 0;
+
+	for (int k = 0; k < naggs; k++)
+	{
+		const int slot = g->dslot[aggs[k]];
+
+		if (g->dfused[slot] != f)
+			continue;
+		if (k < i)
+			return 0;
+		arms |= UINT64CONST(1) << g->dfused_arm[slot];
+	}
+	return arms;
+}
+
 void
 sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
+{
+	sift_agg_group_update_dist_batch(g, &agg, 1, bs, keyvec, argvec, filters);
+}
+
+void
+sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
+								SiftVec *const *keyvec, SiftVec *const *argvec, bool filters)
 {
 	MemoryContext old;
 
@@ -226,17 +251,27 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 
 		if (set->nk == 0)
 		{
-			uint16		taken;
-			const uint64 *take = filters ? group_filter_take(g, &g->spec->agg[agg], bs, &taken) : (taken = bs->n_active, bs->mask);
-
 			set->plain_row |= g->spec->constant_groups;
-			if (taken == 0)
-				continue;
-			dist_nan(g, set, agg, argvec[agg], take, bs->n_raw, 0);
-			if (group_dist_tiers(g) && g->dfused[g->dslot[agg]] >= 0)
-				group_dist_fused_plain_single(g, set, agg, bs->n_raw, take, argvec);
-			else
-				group_dist_plain(g, set, agg, bs->n_raw, take, argvec);
+			for (int i = 0; i < naggs; i++)
+			{
+				const int agg = aggs[i];
+				const int f = group_dist_tiers(g) ? g->dfused[g->dslot[agg]] : -1;
+				uint16 taken;
+				const uint64 *take = filters ? group_filter_take(g, &g->spec->agg[agg], bs, &taken) :
+					(taken = bs->n_active, bs->mask);
+
+				if (taken != 0)
+					dist_nan(g, set, agg, argvec[agg], take, bs->n_raw, 0);
+				if (f >= 0)
+				{
+					const uint64 arms = dist_cell_arms(g, f, aggs, naggs, i);
+
+					if (arms != 0)
+						group_dist_fused_plain_arms(g, set, f, argvec[agg], arms, bs, g->frows);
+				}
+				else if (taken != 0)
+					group_dist_plain(g, set, agg, bs->n_raw, take, argvec);
+			}
 		}
 		else
 		{
@@ -258,8 +293,24 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 				if (row_cap < n)
 					memcpy(g->sel, saved + off, chunk * sizeof(uint16));
 				group_grouped_slots(g, set, chunk, keyvec);
-				dist_nan(g, set, agg, argvec[agg], NULL, 0, chunk);
-				group_dist_group_rows(g, set, agg, argvec, chunk);
+				for (int i = 0; i < naggs; i++)
+				{
+					const int agg = aggs[i];
+					const int f = group_dist_tiers(g) ? g->dfused[g->dslot[agg]] : -1;
+
+					if (f >= 0)
+					{
+						const uint64 arms = dist_cell_arms(g, f, aggs, naggs, i);
+
+						if (arms != 0)
+							group_dist_fused_group_arms(g, set, f, argvec[agg], arms, chunk);
+					}
+					else
+					{
+						dist_nan(g, set, agg, argvec[agg], NULL, 0, chunk);
+						group_dist_group_rows(g, set, agg, argvec, chunk);
+					}
+				}
 				off += chunk;
 				if (off < n && group_set_needs_check(g, set, ht_bytes, was_near, row_cap))
 					group_spill_if_over(g);

@@ -239,7 +239,7 @@ quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
 	return true;
 }
 
-SiftDerivedListPart *
+static SiftDerivedListPart *
 two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
 							const SiftPart *part, const SiftDerivedRecord *record)
 {
@@ -549,8 +549,6 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		cand.score += sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs);
 		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
-		cand.gen = pb->gen;
-		cand.bound = true;
 		cand.usable = true;
 		cand.cube = k;
 		cand.pbind.pred_zones = pb->pbind.pred_zones;
@@ -562,74 +560,122 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 	}
 }
 
-void
-two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+static bool
+bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
+	const SiftDerivedRecord *dict_record = record != NULL && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? record : NULL;
 	TwoPartBind *pb = &ctx->pb;
+	SiftF2GranOffer dict = *o;
+	Relation rel = stored != NULL ? stored->index : o->rel;
+	const SiftPart *part;
 	SiftDerivedListPart *derived;
-	uint64 len;
+	const SiftPreaggPart *pp = NULL;
 	MemoryContext old;
 
+	if (ctx->bound && pb->record == record && pb->stored == stored)
+		return pb->usable;
+	two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
-	{
 		sift_derived_list_unlock(ctx->derived_cubes->derived);
-		sift_derived_list_close(ctx->derived_cubes->derived);
-	}
-	MemoryContextReset(ctx->pcx);
-	ctx->derived_cubes = NULL;
-	ctx->match_rows = NULL;
-	ctx->match_cap = 0;
-	old = MemoryContextSwitchTo(ctx->pcx);
-	*pb = (TwoPartBind) {.gen = o->desc->part_gen,.bound = true,.score = INT_MAX,.key_dim = -1};
-	sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
-	pb->pbind.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
-	pb->pbind.nexc = pb->pbind.exc != NULL ? (int) (len / sizeof(*pb->pbind.exc)) : 0;
-	if (o->phys == NULL)
-		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
-		{
-			const SiftDerivedRecord *r = sift_preagg_stored_granule(stored, o);
-			const SiftPart *part;
-			SiftF2GranOffer dict = *o;
-
-			if (r == NULL)
-				continue;
-			part = sift_part_open_desc(stored->index, &r->part, SIFT_DERIVED_PART_ID);
-			if (!(r->link.flags & SIFT_DERIVED_BASE_DICT_REF))
-			{
-				dict.rel = stored->index;
-				dict.part = part;
-				dict.desc = &r->part;
-			}
-			derived = two_preagg_derived_bind_part(ctx, o, stored->index, part, r);
-			if (derived != NULL)
-			{
-				bind_cubes(ctx, o, &dict, derived->preagg, derived, stored, r);
-				if (ctx->derived_cubes != NULL)
-					break;
-				sift_derived_list_unlock(derived);
-				sift_derived_list_close(derived);
-			}
-			else if (r->part.ngranules == o->part->hdr.ngranules || (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
-				bind_cubes(ctx, o, &dict, sift_preagg_part_open(stored->index, part), NULL, stored, r);
-			if (pb->usable)
-				break;
-		}
-	if (ctx->derived_cubes == NULL && !pb->usable)
+	MemoryContextReset(ctx->payload_cx);
+	old = MemoryContextSwitchTo(ctx->payload_cx);
+	part = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : o->part;
+	derived = two_preagg_derived_bind_part(ctx, o, rel, part, record);
+	if (derived != NULL)
+		pp = derived->preagg;
+	else if (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
+			 (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+		pp = sift_preagg_part_open(rel, part);
+	MemoryContextSwitchTo(old);
+	if (dict_record != NULL)
 	{
-		derived = two_preagg_derived_bind_part(ctx, o, o->rel, o->part, NULL);
-		if (derived != NULL)
+		dict.rel = rel;
+		dict.part = part;
+		dict.desc = &record->part;
+	}
+	if (ctx->bound && pb->stored == stored && ctx->dict_record == dict_record &&
+		ctx->layout_mapped == (derived != NULL) &&
+		(derived == NULL || memcmp(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs)) == 0) &&
+		sift_preagg_bind_same_layout(&ctx->layout, pp))
+	{
+		for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
 		{
-			bind_cubes(ctx, o, o, derived->preagg, derived, NULL, NULL);
-			if (ctx->derived_cubes == NULL)
-			{
-				sift_derived_list_unlock(derived);
-				sift_derived_list_close(derived);
-			}
+			cand->pp = pp;
+			cand->record = record;
+			cand->derived = derived;
+			sift_agg_preagg_rebind_list_dicts(&pp->cube[cand->cube], cand->dict, derived);
 		}
-		if (ctx->derived_cubes == NULL)
-			bind_cubes(ctx, o, o, sift_preagg_part_open(o->rel, o->part), NULL, NULL, NULL);
+	}
+	else
+	{
+		MemoryContextReset(ctx->pcx);
+		ctx->match_rows = NULL;
+		ctx->match_cap = 0;
+		ctx->derived_cubes = NULL;
+		old = MemoryContextSwitchTo(ctx->pcx);
+		*pb = (TwoPartBind) {.score = INT_MAX,.key_dim = -1,.stored = stored,
+			.pbind = {.exc = ctx->exceptions,.nexc = ctx->nexceptions}};
+		sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
+		bind_cubes(ctx, o, &dict, pp, derived, stored, record);
+		if (record == NULL && derived != NULL && ctx->derived_cubes == NULL)
+		{
+			sift_derived_list_unlock(derived);
+			sift_derived_list_close(derived);
+			derived = NULL;
+			MemoryContextSwitchTo(ctx->payload_cx);
+			pp = sift_preagg_part_open(rel, part);
+			MemoryContextSwitchTo(ctx->pcx);
+			bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
+		}
+		sift_preagg_bind_save_layout(&ctx->layout, pp);
+		ctx->dict_record = dict_record;
+		ctx->layout_mapped = derived != NULL;
+		if (derived != NULL)
+			memcpy(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs));
+		MemoryContextSwitchTo(old);
 	}
 	if (ctx->derived_cubes != NULL)
 		*pb = *ctx->derived_cubes;
+	else if (derived != NULL)
+	{
+		sift_derived_list_unlock(derived);
+		sift_derived_list_close(derived);
+		pp = NULL;
+	}
+	pb->pp = pp;
+	pb->record = record;
+	ctx->bound = true;
+	return pb->usable;
+}
+
+static void
+two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	uint64 len;
+	MemoryContext old;
+
+	two_preagg_batch_flush(ctx);
+	MemoryContextReset(ctx->part_cx);
+	old = MemoryContextSwitchTo(ctx->part_cx);
+	ctx->exceptions = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+	ctx->nexceptions = ctx->exceptions != NULL ? (int) (len / sizeof(*ctx->exceptions)) : 0;
 	MemoryContextSwitchTo(old);
+	ctx->part_gen = o->desc->part_gen;
+	ctx->bound = false;
+}
+
+void
+two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	if (!ctx->bound || ctx->part_gen != o->desc->part_gen)
+		two_preagg_bind_part(ctx, o);
+	if (o->phys == NULL)
+		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+		{
+			const SiftDerivedRecord *record = sift_preagg_stored_granule(stored, o);
+
+			if (record != NULL && bind_payload(ctx, o, stored, record))
+				return;
+		}
+	bind_payload(ctx, o, NULL, NULL);
 }

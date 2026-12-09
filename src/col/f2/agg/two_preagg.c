@@ -618,11 +618,8 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
 		return false;
-	if (!pb->bound || pb->gen != o->desc->part_gen || ctx->stored_granules)
-	{
-		two_preagg_batch_flush(ctx);
-		two_preagg_bind_part(ctx, o);
-	}
+	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored_granules)
+		two_preagg_bind_granule(ctx, o);
 	if (!ctx->derived_cubes)
 		return pb->usable && (pb->stored != NULL || (o->gd->flags & SIFT_GDESC_HAS_PREAGG)) && two_preagg_try_cube(ctx, o);
 	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))
@@ -744,6 +741,8 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	ctx.argvec = palloc0(Max(sift_agg_spec_nvec(outer_spec), 1) * sizeof(SiftVec *));
 	ctx.acc = palloc(SIFT_VEC_LEN * outer_spec->naggs * sizeof(AggAcc));
 	ctx.pcx = pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg part");
+	ctx.part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg base");
+	ctx.payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg payload");
 	ctx.gcx = gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg batch");
 	u->ps.router = router;
 	two_preagg_open_stored(&ctx);
@@ -758,6 +757,8 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	PG_FINALLY();
 	{
 		two_preagg_close_stored(&ctx);
+		MemoryContextDelete(ctx.payload_cx);
+		MemoryContextDelete(ctx.part_cx);
 		MemoryContextDelete(pcx);
 		MemoryContextDelete(gcx);
 	}

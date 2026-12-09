@@ -646,25 +646,6 @@ inj_check_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const Si
 }
 
 uint32
-sift_agg_map_kmap_fold_dist(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-							const SiftPreaggGroupHdr *grp, int j, uint8 mode, int d, bool is_str,
-							int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n, MapFoldDistFn fn)
-{
-	uint32		kr;
-
-	if (m->dim_ctx.kdim < 0)
-		return fn(m, cd, gran, grp, j, mode, d, is_str, zval, nb, cap, cmatch, n);
-	kr = sift_agg_map_dim_kdim_first(m, grp);
-	do
-	{
-		m->dim_ctx.kdim_row = kr;
-		n = fn(m, cd, gran, grp, j, mode, d, is_str, zval, nb, cap, cmatch, n);
-		kr = kr != 0 ? sift_agg_map_dim_kdim_next(m, kr) : 0;
-	} while (kr != 0);
-	return n;
-}
-
-uint32
 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 							uint32 cmatch, uint32 n, MapFoldCellFn fn)
 {

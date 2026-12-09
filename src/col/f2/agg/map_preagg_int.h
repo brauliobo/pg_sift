@@ -107,8 +107,6 @@ typedef struct MapDimBind
 /* What the statement makes of the cubes of one part: the cube of the elements and where each dimension and aggregate is in it */
 typedef struct MapBind
 {
-	uint64		gen;
-	bool		bound;
 	bool		usable;
 	bool		has_dist;
 	bool		is_per_fact;
@@ -167,11 +165,20 @@ struct SiftAggMapPreagg
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of cells */
 	SiftVec		dv;				/* the values of one COUNT(DISTINCT) aggregate of a batch of cells */
 	int64	   *dvals;
+	int		   *dist_aggs;
+	bool	   *dist_seen;
 	uint32		dvals_cap;
 	uint64		keep[SIFT_VEC_WORDS + 1];
 	AggAcc	   *acc;
 	MemoryContext pcx;			/* what the part in hand is bound to */
+	MemoryContext bcx;
+	MemoryContext payload_cx;
 	MemoryContext gcx;			/* what a granule reads */
+	uint64		part_gen;
+	bool		bound;
+	const SiftDerivedRecord *dict_record;
+	SiftPreaggBindLayout layout;
+	SiftPreaggPredBind part_preds;
 	MapBind		pb;
 	List       *stored;
 	MapDimCtx	dim_ctx;
@@ -188,7 +195,7 @@ struct SiftAggMapPreagg
 };
 
 extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
-extern void sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern void sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
 
 /* map_preagg_dim.c */
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);
@@ -218,9 +225,6 @@ typedef struct MapKmapOps
 	void		(*batch_reset) (SiftAggMapPreagg *m);
 } MapKmapOps;
 
-typedef uint32 (*MapFoldDistFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-								 const SiftPreaggGroupHdr *grp, int j, uint8 mode, int d, bool is_str,
-								 int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n);
 typedef uint32 (*MapFoldCellFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 								 uint32 cmatch, uint32 n);
 
@@ -234,9 +238,6 @@ extern bool sift_agg_map_dim_kmap_keys_ok(const SiftAggMapPreagg *m);
 extern uint32 sift_agg_map_dim_kdim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
 extern uint32 sift_agg_map_dim_kdim_next(const SiftAggMapPreagg *m, uint32 dr);
 extern void sift_agg_map_dim_kdim_cell(SiftAggMapPreagg *m, uint32 n);
-extern uint32 sift_agg_map_kmap_fold_dist(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-										  const SiftPreaggGroupHdr *grp, int j, uint8 mode, int d, bool is_str,
-										  int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n, MapFoldDistFn fn);
 extern uint32 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 										  uint32 cmatch, uint32 n, MapFoldCellFn fn);
 extern bool sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

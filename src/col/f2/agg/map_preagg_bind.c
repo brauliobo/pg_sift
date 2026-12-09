@@ -231,12 +231,12 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	SiftPreaggElemBind eb;
 	int         best = INT_MAX;
 
-	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->pcx))
+	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->bcx))
 		return;
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
-		MapBind		try = {.gen = pb->gen,.bound = true,.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
+		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},
@@ -260,7 +260,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 			bind_aggs(m, o, cd, &try, dict) && bind_bins(m, o, cd, &try) &&
 			sift_agg_preagg_dim_dicts(dict, cd, try.dict, NULL) &&
 			(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
-			 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->pcx, m->keep)))
+			 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
 		{
 			const int	score = base_score + sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
 
@@ -304,60 +304,87 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	}
 }
 
-static void
-bind_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int n_nf_preds)
+static bool
+bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
-	if (o->phys != NULL)
-		return;
-	foreach_ptr(SiftPreaggStored, stored, m->stored)
-	{
-		const SiftDerivedRecord *r = sift_preagg_stored_granule(stored, o);
-		SiftF2GranOffer dict = *o;
-		SiftPart *part;
+	const SiftDerivedRecord *dict_record = record != NULL && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? record : NULL;
+	MapBind *pb = &m->pb;
+	SiftF2GranOffer dict = *o;
+	Relation rel = stored != NULL ? stored->index : o->rel;
+	const SiftPart *part;
+	const SiftPreaggPart *pp;
+	MemoryContext old;
 
-		if (r == NULL || (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
-			continue;
-		part = sift_part_open_desc(stored->index, &r->part, sift_derived_part_id(stored->index));
-		if (!(r->link.flags & SIFT_DERIVED_BASE_DICT_REF))
-		{
-			dict.rel = stored->index;
-			dict.part = part;
-			dict.desc = &r->part;
-		}
-		bind_cubes(m, o, sift_preagg_part_open(stored->index, part), stored, &dict, n_nf_preds);
-		if (m->pb.usable)
-		{
-			m->pb.record = r;
-			break;
-		}
+	if (m->bound && pb->record == record && pb->stored == stored)
+		return pb->usable;
+	MemoryContextReset(m->payload_cx);
+	old = MemoryContextSwitchTo(m->payload_cx);
+	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
+	pp = sift_preagg_part_open(rel, part);
+	if (dict_record != NULL)
+	{
+		dict.rel = rel;
+		dict.part = part;
+		dict.desc = &record->part;
 	}
+	MemoryContextSwitchTo(old);
+	if (!m->bound || pb->stored != stored || m->dict_record != dict_record ||
+		!sift_preagg_bind_same_layout(&m->layout, pp))
+	{
+		int n_nf_preds = 0;
+
+		MemoryContextReset(m->bcx);
+		m->match_rows = NULL;
+		m->match_cap = 0;
+		old = MemoryContextSwitchTo(m->bcx);
+		*pb = (MapBind) {.stored = stored,.key_dim = -1,.pbind = m->part_preds};
+		pb->dist_zones = palloc0(m->spec->naggs * sizeof(SiftZone *));
+		pb->dist_zones_done = palloc0(m->spec->naggs * sizeof(bool));
+		sift_agg_preagg_pred_bind_alloc(&pb->pbind, m->u->ps.npred, true);
+		sift_agg_map_dim_part_init(m, &pb->db);
+		for (int k = 0; k < m->u->ps.npred; k++)
+			if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
+				n_nf_preds++;
+		bind_cubes(m, o, pp, stored, &dict, n_nf_preds);
+		sift_preagg_bind_save_layout(&m->layout, pp);
+		m->dict_record = dict_record;
+		MemoryContextSwitchTo(old);
+	}
+	pb->pp = pp;
+	pb->record = record;
+	m->bound = true;
+	return pb->usable;
 }
 
-void
+static void
 sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
-	MapBind *pb = &m->pb;
-	int n_nf_preds = 0;
 	uint64 len;
 	MemoryContext old;
 
 	MemoryContextReset(m->pcx);
-	m->match_rows = NULL;
-	m->match_cap = 0;
+	m->bound = false;
+	m->part_gen = o->desc->part_gen;
 	old = MemoryContextSwitchTo(m->pcx);
-	*pb = (MapBind) {.gen = o->desc->part_gen,.bound = true,.key_dim = -1,.pbind = {.nf_dim = -1,.nf_want = 2}};
-	for (int k = 0; k < m->u->ps.npred; k++)
-		if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
-			n_nf_preds++;
-	pb->dist_zones = palloc0(m->spec->naggs * sizeof(SiftZone *));
-	pb->dist_zones_done = palloc0(m->spec->naggs * sizeof(bool));
-	sift_agg_preagg_pred_bind_alloc(&pb->pbind, m->u->ps.npred, true);
-	sift_agg_map_dim_part_init(m, &pb->db);
-	pb->pbind.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
-	pb->pbind.nexc = pb->pbind.exc != NULL ? (int) (len / sizeof(*pb->pbind.exc)) : 0;
-
-	bind_stored(m, o, n_nf_preds);
-	if (!pb->usable)
-		bind_cubes(m, o, sift_preagg_part_open(o->rel, o->part), NULL, o, n_nf_preds);
+	m->part_preds = (SiftPreaggPredBind) {.nf_dim = -1,.nf_want = 2};
+	m->part_preds.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+	m->part_preds.nexc = m->part_preds.exc != NULL ? (int) (len / sizeof(*m->part_preds.exc)) : 0;
 	MemoryContextSwitchTo(old);
+}
+
+void
+sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+{
+	if (!m->bound || m->part_gen != o->desc->part_gen)
+		sift_agg_map_bind_part(m, o);
+	if (o->phys == NULL)
+		foreach_ptr(SiftPreaggStored, stored, m->stored)
+		{
+			const SiftDerivedRecord *record = sift_preagg_stored_granule(stored, o);
+
+			if (record != NULL && (stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1) &&
+				bind_payload(m, o, stored, record))
+				return;
+		}
+	bind_payload(m, o, NULL, NULL);
 }

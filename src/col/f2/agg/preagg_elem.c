@@ -72,6 +72,22 @@ key_dict(const SiftF2GranOffer *o, const SiftPartDict *pd)
 	return (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
 }
 
+static SiftKeyDict
+list_dict(const SiftDerivedListPart *derived, int leaf)
+{
+	const SiftPartDict *pd = sift_derived_list_dict(derived, leaf - SIFT_DERIVED_LEAF_BASE);
+
+	return (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true}};
+}
+
+void
+sift_agg_preagg_rebind_list_dicts(const SiftPreaggCubeDesc *cd, SiftKeyDict *dict, const SiftDerivedListPart *derived)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE)
+			dict[d] = list_dict(derived, cd->dim_leaf[d]);
+}
+
 bool
 sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict, const SiftDerivedListPart *derived)
 {
@@ -82,14 +98,15 @@ sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd
 
 		if (!sift_preagg_dict_dim(cd->dim_kind[d]))
 			continue;
-		pd = derived && leaf >= SIFT_DERIVED_LEAF_BASE
-			? sift_derived_list_dict(derived, leaf - SIFT_DERIVED_LEAF_BASE)
-			: sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
+		if (derived != NULL && leaf >= SIFT_DERIVED_LEAF_BASE)
+		{
+			dict[d] = list_dict(derived, leaf);
+			continue;
+		}
+		pd = sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
 		if (pd == NULL && cd->dim_kind[d] == SIFT_PDIM_DICT32)
 			return false;
 		dict[d] = pd != NULL ? key_dict(o, pd) : (SiftKeyDict) {0};
-		if (leaf >= SIFT_DERIVED_LEAF_BASE)
-			dict[d].gen = 0;
 	}
 	return true;
 }
