@@ -11,6 +11,40 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_catalog.pg_event_trigger WHERE evtname = 'sift_projection_defs_drop') THEN
+		DROP EVENT TRIGGER sift_projection_defs_drop;
+	END IF;
+	IF EXISTS (SELECT FROM pg_catalog.pg_event_trigger WHERE evtname = 'sift_projection_defs_bind') THEN
+		DROP EVENT TRIGGER sift_projection_defs_bind;
+	END IF;
+	IF to_regclass('sift.secondary_projections') IS NOT NULL THEN
+		DROP VIEW sift.secondary_projections;
+	END IF;
+	IF to_regclass('sift.projection_defs') IS NOT NULL THEN
+		ALTER EXTENSION pg_sift DROP TABLE sift.projection_defs;
+		DROP TABLE sift.projection_defs;
+	END IF;
+	IF to_regprocedure('sift.create_projection(regclass, text, text)') IS NOT NULL THEN
+		DROP FUNCTION sift.create_projection(regclass, text, text);
+	END IF;
+	IF to_regprocedure('sift.drop_projection(regclass, text)') IS NOT NULL THEN
+		DROP FUNCTION sift.drop_projection(regclass, text);
+	END IF;
+	IF to_regprocedure('sift.projection_list()') IS NOT NULL THEN
+		DROP FUNCTION sift.projection_list();
+	END IF;
+	IF to_regprocedure('sift_internal.projection_defs_skip()') IS NOT NULL THEN
+		DROP FUNCTION sift_internal.projection_defs_skip();
+	END IF;
+	IF to_regprocedure('sift_internal.projection_defs_bind()') IS NOT NULL THEN
+		DROP FUNCTION sift_internal.projection_defs_bind();
+	END IF;
+	IF to_regprocedure('sift_internal.projection_defs_drop()') IS NOT NULL THEN
+		DROP FUNCTION sift_internal.projection_defs_drop();
+	END IF;
+END $$;
+
 -- Enabling the DDL hooks also removes orphaned table paths, options, tier and TTL policies, and unused value stores.
 CREATE OR REPLACE FUNCTION sift.ddl_hooks_enable(enable boolean) RETURNS int LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE

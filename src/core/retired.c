@@ -84,3 +84,7 @@ SIFT_RETIRED_FN(sift_col_value_store_members,	"sift.col_value_store_members",	"s
 SIFT_REMOVED_FN(sift_col_track_old_rows,		"sift.col_track_old_rows")
 SIFT_REMOVED_FN(sift_col_value_store_begin,		"sift._col_value_store_begin")
 SIFT_REMOVED_FN(sift_col_value_store_end,		"sift._col_value_store_end")
+
+SIFT_REMOVED_FN(sift_create_projection,		"sift.create_projection")
+SIFT_REMOVED_FN(sift_drop_projection,		"sift.drop_projection")
+SIFT_REMOVED_FN(sift_projection_list,		"sift.projection_list")

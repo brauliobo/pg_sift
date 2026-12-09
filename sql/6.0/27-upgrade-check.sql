@@ -416,6 +416,31 @@ BEGIN
 		advice := format('the update drops %s and creates it again with new columns or arguments, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.used, r.dep);
 		RETURN NEXT;
 	END LOOP;
+	FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN w.ev_class::regclass::text
+											  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
+											  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep, f.name AS used
+			 FROM (VALUES ('pg_class'::regclass, 'sift.secondary_projections'),
+						  ('pg_class'::regclass, 'sift.projection_defs'),
+						  ('pg_proc'::regclass, 'sift.projection_list()'),
+						  ('pg_proc'::regclass, 'sift.create_projection(regclass,text,text)'),
+						  ('pg_proc'::regclass, 'sift.drop_projection(regclass,text)'),
+						  ('pg_proc'::regclass, 'sift_internal.projection_defs_skip()'),
+						  ('pg_proc'::regclass, 'sift_internal.projection_defs_bind()'),
+						  ('pg_proc'::regclass, 'sift_internal.projection_defs_drop()')) f(classid, name)
+			 JOIN pg_depend d ON d.refclassid = f.classid AND d.deptype = 'n'
+				 AND d.refobjid = CASE f.classid WHEN 'pg_class'::regclass THEN to_regclass(f.name)::oid ELSE to_regprocedure(f.name)::oid END
+			 LEFT JOIN pg_rewrite w ON d.classid = 'pg_rewrite'::regclass AND w.oid = d.objid
+			 WHERE NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND
+				   ((e.classid = d.classid AND e.objid = d.objid) OR (e.classid = 'pg_class'::regclass AND e.objid = w.ev_class)))
+			   AND NOT EXISTS (SELECT 1 FROM pg_depend a WHERE a.classid = d.classid AND a.objid = d.objid
+				   AND a.deptype IN ('a', 'i') AND a.refclassid = 'pg_class'::regclass
+				   AND a.refobjid IN (to_regclass('sift.projection_defs'), to_regclass('sift.secondary_projections')))
+			 ORDER BY 1, 2
+	LOOP
+		ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on ' || r.used; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
+		advice := format('6.0 removes %s: drop or migrate %s before ALTER EXTENSION pg_sift UPDATE and use derived indexes with sift.status() after', r.used, r.dep);
+		RETURN NEXT;
+	END LOOP;
 	FOR r IN SELECT p.oid::regprocedure::text AS fn
 			 FROM pg_proc p
 			 WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace, 'sift'::regnamespace, 'sift_internal'::regnamespace)
