@@ -6,6 +6,7 @@
 #include "access/relation.h"
 #include "access/sysattr.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
@@ -20,6 +21,8 @@
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/varlena.h"
 #include "utils/lsyscache.h"
 
@@ -175,6 +178,45 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 	systable_endscan(scan);
 	table_close(deps, AccessShareLock);
 	return base;
+}
+
+typedef struct DerivedPlanBase
+{
+	Oid index;
+	Oid base;
+	uint64 inval;
+	CommandId cid;
+} DerivedPlanBase;
+
+Oid
+sift_derived_plan_base_oid(Relation heap, Oid indexoid)
+{
+	static HTAB *bases;
+	static uint64 epoch;
+	uint64 plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	bool found;
+
+	if (cx == NULL)
+		return sift_derived_base_oid(heap, indexoid);
+	if (epoch != plan)
+	{
+		HASHCTL ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(DerivedPlanBase),.hcxt = cx};
+
+		bases = hash_create("sift planning derived bases", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	DerivedPlanBase *entry = hash_search(bases, &indexoid, HASH_ENTER, &found);
+
+	if (!found || entry->inval != inval || entry->cid != cid)
+	{
+		entry->base = sift_derived_base_oid(heap, indexoid);
+		entry->inval = inval;
+		entry->cid = cid;
+	}
+	return entry->base;
 }
 
 static Bitmapset *

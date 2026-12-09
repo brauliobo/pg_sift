@@ -113,7 +113,7 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 		if (ix->indpred != NIL && !ix->predOK)
 			return refuse_scope_index(ix, AGG_REFUSE_PREDICATE);
 		heap = table_open(scope_table_oid(p), AccessShareLock);
-		oid = sift_derived_base_oid(heap, ix->indexoid);
+		oid = sift_derived_plan_base_oid(heap, ix->indexoid);
 		table_close(heap, NoLock);
 		if (!OidIsValid(oid))
 			return refuse_scope_index(ix, AGG_REFUSE_DETACHED);

@@ -652,7 +652,7 @@ month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
 }
 
 static bool
-month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out)
+month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out)
 {
 	const SiftMonthUnit unit = m->dim_ctx.month_unit;
 	bool		ok = false;
@@ -671,7 +671,7 @@ month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, in
 	}
 	if ((grp->dim_null_mask >> m->pb.eb.month_key_dim) & 1)
 		return false;
-	*d0_out = month_unit_start_date(sift_agg_preagg_cell_month(&m->pb.pp->cube[m->pb.cube], grp, m->pb.eb.month_key_dim), unit, &ok);
+	*d0_out = month_unit_start_date(sift_agg_preagg_cell_month(cd, grp, m->pb.eb.month_key_dim), unit, &ok);
 	*ok_out = ok;
 	return ok;
 }
@@ -716,7 +716,7 @@ sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, con
 			continue;
 		if (dc->ldim >= 0 && sift_agg_map_dim_ldim_first(m, grp) == 0)
 			continue;
-		if (!month_start_of_cell(m, grp, &d0, &mok))
+		if (!month_start_of_cell(m, cd, grp, &d0, &mok))
 		{
 			if (!mok)
 				return false;
@@ -726,7 +726,7 @@ sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, con
 		{
 			if (((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
 				!sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-													sift_agg_preagg_cell_month(&m->pb.pp->cube[m->pb.cube], grp, m->pb.eb.range_month_dim),
+													sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
 													m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
 													m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0)
 				continue;
@@ -797,7 +797,7 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 		int32		d0;
 		bool		mok = true;
 
-		if (month_start_of_cell(m, grp, &d0, &mok))
+		if (month_start_of_cell(m, &pb->pp->cube[pb->cube], grp, &d0, &mok))
 		{
 			if (dc->month_in_jexpr)
 			{

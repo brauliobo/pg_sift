@@ -938,7 +938,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 }
 
 bool
-sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, struct HTAB *folded_cache, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
@@ -959,7 +959,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.quiet_body = raises.raising == NULL && !raises.where && !raises.rest;
 		rw.only_hoist_where = raises.only_hoist_where;
 		rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
-		rw.folded_cache = sift_cte_folded_cache();
+		rw.folded_cache = folded_cache;
 		ok = (rw.quiet_body || (!rw.inline_dimension && !sift_cte_drops_rows((Node *) owner, body))) &&
 			try_readers(top, cte, rw, serial_append_needed, copies_out, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 		if (!ok && (proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE || proof == SIFT_CTE_READERS_UNION))
@@ -967,7 +967,6 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 			rw.evaluate_all = true;
 			ok = try_readers(top, cte, rw, serial_append_needed, copies_out, full_join_order_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 		}
-		hash_destroy(rw.folded_cache);
 	}
 	list_free(parents_top_first);
 	bms_free(raises.raising); bms_free(raises.folded);

@@ -171,11 +171,33 @@ sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHd
 	return cd->dim_kind[dim] == SIFT_PDIM_MONTH ? (int32) key : sift_pag_date_month((int32) (key / SIFT_PAG_DAY_US));
 }
 
+ZoneVerdict
+sift_agg_preagg_month_pred_verdict(const SiftColPred *p, int32 month_id)
+{
+	const int64 lo = sift_pag_month_first_day(month_id);
+	const int64 hi = (int64) sift_pag_month_first_day(month_id + 1) - 1;
+	const int64 c = p->nvals > 0 ? p->vals[0].v.i : 0;
+
+	switch (p->op)
+	{
+		case SIFT_COLOP_LT:
+			return hi < c ? Z_ALL : lo >= c ? Z_NONE : Z_MAYBE;
+		case SIFT_COLOP_LE:
+			return hi <= c ? Z_ALL : lo > c ? Z_NONE : Z_MAYBE;
+		case SIFT_COLOP_GT:
+			return lo > c ? Z_ALL : hi <= c ? Z_NONE : Z_MAYBE;
+		case SIFT_COLOP_GE:
+			return lo >= c ? Z_ALL : hi < c ? Z_NONE : Z_MAYBE;
+		default:
+			return Z_MAYBE;
+	}
+}
+
 static int
 find_month_dim(const SiftPreaggCubeDesc *cd, int leaf)
 {
-	for (int d = 0; d < cd->ndims; d++)
-		if (sift_agg_preagg_month_dim(cd->dim_kind[d]) && cd->dim_leaf[d] == leaf)
+	for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
+		if (cd->dim_leaf[d] == leaf && sift_agg_preagg_month_dim(cd->dim_kind[d]))
 			return d;
 	return -1;
 }
@@ -346,6 +368,8 @@ sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *p
 
 			if ((grp->dim_null_mask >> eb->vq_month_dim) & 1)
 				continue;
+			if (cd->dim_kind[eb->vq_month_dim] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(grp->keys[eb->vq_month_dim]))
+				return false;
 			mv = sift_agg_preagg_vqual_month(eb->vq, sift_agg_preagg_cell_month(cd, grp, eb->vq_month_dim));
 			if (mv == Z_MAYBE)
 				return false;
@@ -356,6 +380,8 @@ sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *p
 		{
 			bool		ok = false;
 
+			if (cd->dim_kind[eb->month_key_dim] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(grp->keys[eb->month_key_dim]))
+				return false;
 			(void) sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, eb->month_key_dim), &ok);
 			if (!ok)
 				return false;

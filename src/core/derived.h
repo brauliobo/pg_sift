@@ -17,6 +17,7 @@ extern bool sift_am_oid_is_derived(Oid am);
 extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
 extern void sift_derived_check(struct SiftCheck *ck, Oid indexoid);
 extern Oid sift_derived_base_oid(Relation heap, Oid indexoid);
+extern Oid sift_derived_plan_base_oid(Relation heap, Oid indexoid);
 extern void sift_derived_status(struct StatusRow *row, Relation heap, Relation base, Relation index);
 extern void sift_derived_alter(Relation heap, Relation index, bool rebind);
 extern void sift_derived_set_options(Relation index, const List *cmds);

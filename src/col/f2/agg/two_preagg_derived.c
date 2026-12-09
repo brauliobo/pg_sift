@@ -16,6 +16,7 @@
 
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/preagg/am.h"
 #include "core/catalog.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/part/pin_scan.h"

@@ -436,7 +436,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	{
 		SiftPreaggGran *comp_gran = palloc(sizeof(SiftPreaggGran));
 
-		sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->comp_cube,
+		sift_preagg_gran_read(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->comp_cube,
 							 sift_preagg_stored_slot(pb->record, o->g), comp_gran);
 		if (comp_gran->ncells == 0)
 			return false;

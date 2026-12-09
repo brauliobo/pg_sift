@@ -309,28 +309,6 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 	}
 }
 
-ZoneVerdict
-sift_agg_preagg_month_pred_verdict(const SiftColPred *p, int32 month_id)
-{
-	const int64 lo = sift_pag_month_first_day(month_id);
-	const int64 hi = (int64) sift_pag_month_first_day(month_id + 1) - 1;
-	const int64 c = p->nvals > 0 ? p->vals[0].v.i : 0;
-
-	switch (p->op)
-	{
-		case SIFT_COLOP_LT:
-			return hi < c ? Z_ALL : lo >= c ? Z_NONE : Z_MAYBE;
-		case SIFT_COLOP_LE:
-			return hi <= c ? Z_ALL : lo > c ? Z_NONE : Z_MAYBE;
-		case SIFT_COLOP_GT:
-			return lo > c ? Z_ALL : hi <= c ? Z_NONE : Z_MAYBE;
-		case SIFT_COLOP_GE:
-			return lo >= c ? Z_ALL : hi < c ? Z_NONE : Z_MAYBE;
-		default:
-			return Z_MAYBE;
-	}
-}
-
 static bool
 int_dim_pred(SiftPredSet *ps, const SiftColPred *p, int64 x)
 {
@@ -369,7 +347,13 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 	if (cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_TS_DAY || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
 		return int_dim_pred(ps, p, grp->keys[d]);
 	if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
+	{
+		const int64 key = grp->keys[d];
+
+		if (cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(key))
+			return int_dim_pred(ps, p, key < 0 ? PG_INT32_MIN : PG_INT32_MAX);
 		return sift_agg_preagg_month_pred_verdict(p, sift_agg_preagg_cell_month(cd, grp, d)) == Z_ALL;
+	}
 	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
 	{
 		const SiftGranuleDict *dict = &dicts[d].d;

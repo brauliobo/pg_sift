@@ -15,6 +15,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/pred/pred.h"
 
@@ -56,6 +57,7 @@ typedef struct TwoPartBind
 	struct SiftPreaggStored *stored;
 	const struct SiftDerivedRecord *record;
 	const SiftPreaggPart *pp;
+	SiftPreaggStored *stored;
 	int			cube;
 	int			key_dim;
 	int			cdim[SIFT_AGG_XELEM_COLS];

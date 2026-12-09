@@ -574,7 +574,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	}
 	gran_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 	old = MemoryContextSwitchTo(gran_cx);
-	sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
+	sift_preagg_gran_read(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 							 sift_preagg_stored_slot(pb->record, o->g), &gran);
 	if (gran.ncells > 0)
 	{

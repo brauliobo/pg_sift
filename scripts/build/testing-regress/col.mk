@@ -372,11 +372,13 @@ TESTING_REGRESS += col/zone/window
 
 TESTING_REGRESS += col/f2/derived_inspection
 TESTING_REGRESS += col/f2/derived_planner_caps
+TESTING_REGRESS += col/f2/derived_preagg_calendar
 TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_global_inc
 TESTING_REGRESS += col/f2/derived_preagg_lookup
 TESTING_REGRESS += col/f2/derived_preagg_merge
+TESTING_REGRESS += col/f2/derived_preagg_plan_memo
 TESTING_REGRESS += col/f2/derived_preagg_review
 TESTING_REGRESS += col/f2/derived_preagg_unnest
 TESTING_REGRESS += col/f2/derived_proj_lifecycle

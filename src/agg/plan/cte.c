@@ -342,6 +342,7 @@ struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
+	HTAB	   *folded_cache;
 	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
 	List	   *hoist_reads;	/* CteRead entries */
 	List	   *keep_materialized;	/* materialized CTEs relied on by reader proofs */
@@ -409,7 +410,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 	const bool	union_body = w->union_collapsed || (body->setOperations != NULL && sift_cte_union_all(body->setOperations));
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
 
-	ok = sift_cte_readers_raise_alike(w->top, owner, cte, proof, max_copies, copies_out, eval_safe, force_where_raises,
+	ok = sift_cte_readers_raise_alike(w->top, owner, cte, w->folded_cache, proof, max_copies, copies_out, eval_safe, force_where_raises,
 									 &need_serial, w->join_origins != NULL ? &w->full_join_order_needed : NULL,
 									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok)
@@ -431,7 +432,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 		return;
 
 	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &copies, &barriers, &fence, &deferred);
-	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries);
+	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
 
 	if (shared || scope_key)
 	{
@@ -467,7 +468,7 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 
 		if (read == NULL || list_member_ptr(w->keep_materialized, cte))
 			continue;
-		const CteDimension kind = sift_cte_quiet_dimension(cte, w->top, q, w->safe_queries);
+		const CteDimension kind = sift_cte_quiet_dimension(cte, w->top, q, w->safe_queries, w->folded_cache);
 
 		if (kind == CTE_DIMENSION_NONE)
 			continue;
@@ -509,6 +510,7 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 
 	w->top = q;
 	w->scope_only = scope_only;
+	w->folded_cache = sift_cte_folded_cache();
 	/* Collapsing an arm can copy a nested filter CTE. */
 	if (w->union_collapsed && w->keep_materialized != NIL)
 	{
@@ -525,6 +527,8 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 				if (!mark_dimensions)
 					break;
 			}
+	hash_destroy(w->folded_cache);
+	w->folded_cache = NULL;
 	list_free(w->memo->with_queries);
 	w->memo->with_queries = NIL;
 	list_free(w->keep_materialized);
@@ -677,8 +681,9 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	Query	   *alt = prepare_fences(alt_orig, w, &fences);
 	PlannedStmt *plain, *rewritten;
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
+	const bool changed = (rewrites.rows || rewrites.priced) && !equal(alt, parse);
 
-	if (postgres == NULL && !rewrites.priced && rewrites.rows && !equal(alt, parse))
+	if (postgres == NULL && !rewrites.priced && rewrites.rows && changed)
 	{
 		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
 
@@ -709,7 +714,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	plain = postgres == NULL ? plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w) : plan_postgres(SIFT_PLANNER_ARGS(postgres));
 	if (baseline != NULL)
 		*baseline = plain;
-	if (!rewrites.priced || equal(alt, parse) || !sift_agg_union_scans_safe(plain, w->union_raising_rels, true) ||
+	if (!rewrites.priced || !changed || !sift_agg_union_scans_safe(plain, w->union_raising_rels, true) ||
 		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);

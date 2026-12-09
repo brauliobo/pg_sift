@@ -144,7 +144,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		SiftAggSpec probe = *spec;
 		Oid			base_oid;
 
-		base_oid = sift_derived_base_oid(heap, ix->indexoid);
+		base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
 		if (!OidIsValid(base_oid))
 		{
 			if (sift_agg_arms_noted())

@@ -8,6 +8,7 @@
 #include "utils/builtins.h"
 
 #include "agg/plan/cte_read.h"
+#include "agg/plan/cte_read_int.h"
 
 PG_FUNCTION_INFO_V1(sift_test_cte_cpu_ms);
 Datum
@@ -26,7 +27,7 @@ sift_test_cte_full_join_order(PG_FUNCTION_ARGS)
 	CommonTableExpr *base = linitial_node(CommonTableExpr, query->cteList);
 	bool		needs_order = false;
 
-	PG_RETURN_BOOL(sift_cte_readers_raise_alike(query, query, base, SIFT_CTE_READERS_TAKE_OR_EVALUATE, 0, NULL,
+	PG_RETURN_BOOL(sift_cte_readers_raise_alike(query, query, base, sift_cte_folded_cache(), SIFT_CTE_READERS_TAKE_OR_EVALUATE, 0, NULL,
 											  NIL, false, NULL, &needs_order, NULL, NULL, NULL) && needs_order);
 }
 #endif

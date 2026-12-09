@@ -1,0 +1,37 @@
+\set ECHO none
+legacy month|list aligned quarter|t
+legacy month|list aligned year|t
+legacy month|list all quarter|t
+legacy month|list all year|t
+legacy month|list straddle quarter|t
+legacy month|list straddle year|t
+legacy month|map aligned quarter|t
+legacy month|map aligned year|t
+legacy month|map all quarter|t
+legacy month|map all year|t
+legacy month|map straddle quarter|t
+legacy month|map straddle year|t
+date month|list aligned quarter|t
+date month|list aligned year|t
+date month|list all quarter|t
+date month|list all year|t
+date month|list straddle quarter|t
+date month|list straddle year|t
+date month|map aligned quarter|t
+date month|map aligned year|t
+date month|map all quarter|t
+date month|map all year|t
+date month|map straddle quarter|t
+date month|map straddle year|t
+date month with uncovered tail|list aligned quarter|t
+date month with uncovered tail|list aligned year|t
+date month with uncovered tail|list all quarter|t
+date month with uncovered tail|list all year|t
+date month with uncovered tail|list straddle quarter|t
+date month with uncovered tail|list straddle year|t
+date month with uncovered tail|map aligned quarter|t
+date month with uncovered tail|map aligned year|t
+date month with uncovered tail|map all quarter|t
+date month with uncovered tail|map all year|t
+date month with uncovered tail|map straddle quarter|t
+date month with uncovered tail|map straddle year|t

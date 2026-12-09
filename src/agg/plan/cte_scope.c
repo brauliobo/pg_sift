@@ -23,7 +23,7 @@
 #include "agg/sort_raises.h"
 #include "core/compat.h"
 
-static bool quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries);
+static bool quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries, struct HTAB *folded_cache);
 
 static bool
 scope_body_shape(const Query *body)
@@ -121,7 +121,7 @@ scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
  * governed solely by shared_cte() and CTE_MAX_COPIES.
  */
 bool
-sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top, const List *safe_queries)
+sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top, const List *safe_queries, struct HTAB *folded_cache)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	ScopeCteWalk rw = {.owner = owner, .name = cte->ctename};
@@ -137,7 +137,7 @@ sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top, c
 		if (rte->rtekind != RTE_RELATION || !plain_scope_rel(rte))
 			return false;
 	scope_cte_refs_walker((Node *) top, &rw);
-	return !rw.twice && quiet_dimension_readers(top, owner, cte, safe_queries);
+	return !rw.twice && quiet_dimension_readers(top, owner, cte, safe_queries, folded_cache);
 }
 
 static bool
@@ -457,7 +457,7 @@ reader_dimension_raises(Node *n, ReaderScope *scope)
 
 /* A reader that needs an evaluation fence keeps its MATERIALIZED barrier. */
 static bool
-quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries)
+quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries, struct HTAB *folded_cache)
 {
 	List	   *fences = NIL,
 			   *deferred = NIL;
@@ -473,7 +473,7 @@ quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *c
 		list_free(scope.independent);
 		list_free(scope.queries);
 	}
-	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_DIMENSION, 0, NULL, independent, false,
+	ok = sift_cte_readers_raise_alike(top, owner, cte, folded_cache, SIFT_CTE_READERS_DIMENSION, 0, NULL, independent, false,
 												NULL, NULL, NULL, &fences, &deferred) && fences == NIL && deferred == NIL;
 
 	list_free(independent);
@@ -512,9 +512,9 @@ sift_cte_dimension_candidate(const CommonTableExpr *cte, Query *top)
 }
 
 CteDimension
-sift_cte_quiet_dimension(const CommonTableExpr *cte, Query *top, const Query *owner, const List *safe_queries)
+sift_cte_quiet_dimension(const CommonTableExpr *cte, Query *top, const Query *owner, const List *safe_queries, struct HTAB *folded_cache)
 {
 	const CteDimension kind = sift_cte_dimension_candidate(cte, top);
 
-	return kind != CTE_DIMENSION_NONE && quiet_dimension_readers(top, owner, cte, safe_queries) ? kind : CTE_DIMENSION_NONE;
+	return kind != CTE_DIMENSION_NONE && quiet_dimension_readers(top, owner, cte, safe_queries, folded_cache) ? kind : CTE_DIMENSION_NONE;
 }

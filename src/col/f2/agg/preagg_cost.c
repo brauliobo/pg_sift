@@ -3,11 +3,18 @@
 #include "access/skey.h"
 #include "access/xact.h"
 #include "nodes/nodeFuncs.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
+
+#ifdef SIFT_TESTING
+#include "fmgr.h"
+#endif
 
 #include "agg/cost/derived_preagg.h"
 #include "agg/qual/qual.h"
 #include "agg/refuse.h"
 #include "col/am/preds.h"
+#include "col/api/rel.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/scan/int.h"
@@ -70,33 +77,113 @@ bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 		sift_agg_preagg_matches(spec, base, store, &definition->plan, quals.preds, quals.npreds);
 }
 
+typedef struct PreaggCostMemo
+{
+	Oid index;
+	Oid base;
+	uint64 inval;
+	CommandId cid;
+	uint64 linked_rows;
+	uint64 bytes;
+	bool ready;
+	const SiftPreaggIndexSpec *definition;
+} PreaggCostMemo;
+
+#ifdef SIFT_TESTING
+static uint64 header_reads;
+
+PG_FUNCTION_INFO_V1(sift_test_derived_cost_header_reads);
+Datum
+sift_test_derived_cost_header_reads(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64(header_reads);
+}
+#endif
+
+static void
+read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation base)
+{
+	const bool guarded = sift_horizon_read_guard(index);
+	const SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+
+#ifdef SIFT_TESTING
+	header_reads++;
+#endif
+	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	const SiftDerivedBase binding = sift_derived_bound(heap, index, base);
+	const SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);
+
+	facts->ready = binding.rel != NULL && ledger.header.derived_state == SIFT_DERIVED_READY &&
+		ledger.header.total_linked_rows != 0 && sift_derived_same_base(&ledger.header, &identity);
+	facts->definition = NULL;
+	if (facts->ready)
+	{
+		uint64 global_derived_bytes = 0;
+
+		for (int i = 0; i < lengthof(ledger.header.global_derived_bytes); i++)
+			global_derived_bytes |= (uint64) ledger.header.global_derived_bytes[i] << (8 * i);
+
+		facts->linked_rows = ledger.header.total_linked_rows;
+		facts->bytes = global_derived_bytes > 0 ? global_derived_bytes : ledger.header.total_derived_bytes;
+		facts->definition = sift_preagg_index_prepare(heap, index, &binding, false);
+	}
+	else
+		sift_derived_note_unusable(index, &binding, &ledger.header, "sift_preagg");
+}
+
+static const PreaggCostMemo *
+cost_facts(Relation heap, Relation index, Relation base, PreaggCostMemo *local)
+{
+	static HTAB *indexes;
+	static uint64 epoch;
+	uint64 plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const Oid indexoid = RelationGetRelid(index), baseoid = RelationGetRelid(base);
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	bool found = false;
+	PreaggCostMemo *entry = local;
+
+	if (cx != NULL)
+	{
+		if (epoch != plan)
+		{
+			HASHCTL ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(PreaggCostMemo),.hcxt = cx};
+
+			indexes = hash_create("sift planning preagg definitions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			epoch = plan;
+		}
+		entry = hash_search(indexes, &indexoid, HASH_ENTER, &found);
+	}
+	if (!found || entry->base != baseoid || entry->inval != inval || entry->cid != cid)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx != NULL ? cx : CurrentMemoryContext);
+
+		read_cost_facts(entry, heap, index, base);
+		entry->base = baseoid;
+		entry->inval = inval;
+		entry->cid = cid;
+		MemoryContextSwitchTo(old);
+	}
+	return entry;
+}
+
 SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
-	SiftDerivedBase binding;
-	SiftDerivedLedger ledger;
-	SiftDerivedLinkHeader identity;
-	SiftColMetaPageData meta;
-	SiftPreaggIndexSpec *definition;
-	const bool  guarded = sift_horizon_read_guard(index);
+	PreaggCostMemo local;
+	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
+	const SiftPreaggIndexSpec *definition = facts->definition;
 	SiftDerivedPreaggCost cost = {.rows = rows};
 
-	meta = sift_col_meta_read(index);
-	sift_derived_ledger_read(index, &meta, &ledger, true);
-	sift_horizon_read_unguard(index, guarded);
-	binding = sift_derived_bound(heap, index, base);
-	identity = sift_derived_identity(&binding, index);
-	if (binding.rel == NULL || ledger.header.derived_state != SIFT_DERIVED_READY || ledger.header.total_linked_rows == 0 ||
-		!sift_derived_same_base(&ledger.header, &identity))
-	{
-		sift_derived_note_unusable(index, &binding, &ledger.header, "sift_preagg");
+	if (!facts->ready)
 		return cost;
-	}
-	definition = sift_preagg_index_prepare(heap, index, &binding, false);
-	if (definition != NULL && bindable_quals(base, binding.store, spec, definition))
+	if (definition != NULL && bindable_quals(base, sift_f2_store_open(base), spec, definition))
 	{
-		const double covered = Min(rows, (double) ledger.header.total_linked_rows);
-		uint64      bytes = ledger.header.total_derived_bytes;
+		const double covered = Min(rows, (double) facts->linked_rows);
+		uint64      bytes = facts->bytes;
 		const Size cell = sift_pag_cell_size(&definition->plan.cube[0]);
 
 		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
@@ -105,15 +192,8 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 			return cost;
 		}
 		if (definition->granularity == SIFT_PREAGG_GLOBAL)
-		{
-			uint64 global_derived_bytes = 0;
 
-			for (int i = 0; i < lengthof(ledger.header.global_derived_bytes); i++)
-				global_derived_bytes |= (uint64) ledger.header.global_derived_bytes[i] << (8 * i);
-			if (global_derived_bytes > 0)
-				bytes = global_derived_bytes;
 			cost.rows = rows - covered + Min(covered, Max(1.0, (double) bytes / BLCKSZ));
-		}
 		else
 		{
 			if (definition->granularity == SIFT_PREAGG_GRANULE)

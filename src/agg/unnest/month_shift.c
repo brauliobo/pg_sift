@@ -33,27 +33,27 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 {
 	const FuncExpr *date_cast,
 			   *trunc,
-			   *tz_cast;
+			   *source_cast;
 	const Const *unit;
 	const Var  *v;
 	const SiftAggCol *dc;
 	char	   *unit_str;
 	SiftMonthUnit munit;
+	bool tz;
 
 	n = sift_agg_cells_strip_relabel(n);
 	if (n == NULL || !IsA(n, FuncExpr))
 		return false;
 	date_cast = (const FuncExpr *) n;
-	const bool zoned = date_cast->funcid == F_DATE_TIMESTAMPTZ;
-
-	if ((!zoned && date_cast->funcid != F_DATE_TIMESTAMP) || list_length(date_cast->args) != 1)
+	tz = date_cast->funcid == F_DATE_TIMESTAMPTZ;
+	if ((!tz && date_cast->funcid != F_DATE_TIMESTAMP) || list_length(date_cast->args) != 1)
 		return false;
 
 	n = sift_agg_cells_strip_relabel((const Node *) linitial(date_cast->args));
 	if (n == NULL || !IsA(n, FuncExpr))
 		return false;
 	trunc = (const FuncExpr *) n;
-	if (trunc->funcid != (zoned ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP) || list_length(trunc->args) != 2)
+	if (trunc->funcid != (tz ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP) || list_length(trunc->args) != 2)
 		return false;
 
 	n = sift_agg_cells_strip_relabel((const Node *) linitial(trunc->args));
@@ -79,11 +79,11 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	n = sift_agg_cells_strip_relabel((const Node *) lsecond(trunc->args));
 	if (n == NULL || !IsA(n, FuncExpr))
 		return false;
-	tz_cast = (const FuncExpr *) n;
-	if (tz_cast->funcid != (zoned ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE) || list_length(tz_cast->args) != 1)
+	source_cast = (const FuncExpr *) n;
+	if (source_cast->funcid != (tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE) || list_length(source_cast->args) != 1)
 		return false;
 
-	n = sift_agg_cells_strip_relabel((const Node *) linitial(tz_cast->args));
+	n = sift_agg_cells_strip_relabel((const Node *) linitial(source_cast->args));
 	if (n == NULL || !IsA(n, Var))
 		return false;
 	v = (const Var *) n;
