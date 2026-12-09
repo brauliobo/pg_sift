@@ -1,6 +1,6 @@
 Parsed test spec with 2 sessions
 
-starting permutation: begin_read before_edit add promote remove_pairs refresh_summary old_snapshot end_read reclaim new_snapshot verify_blocks
+starting permutation: begin_read before_edit add promote remove_pairs refresh_summary old_snapshot writer_xmin end_read reclaim new_snapshot verify_blocks
 step begin_read: BEGIN ISOLATION LEVEL REPEATABLE READ;
 step before_edit: SELECT count(*) FROM iso_cow_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1;
 count
@@ -26,6 +26,15 @@ step old_snapshot: SELECT count(*) FROM iso_cow_facts JOIN iso_cow_pairs USING (
 count
 -----
 16000
+(1 row)
+
+step writer_xmin: 
+	SELECT backend_xmin IS NULL AS released
+	FROM pg_stat_activity WHERE application_name = 'scope_cow_writer';
+
+released
+--------
+t       
 (1 row)
 
 step end_read: COMMIT;

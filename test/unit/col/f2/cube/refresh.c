@@ -244,6 +244,8 @@ sim_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 	r->time = gr->event_dates;
 	r->time_null = gr->time_null;
 	r->meas[0] = gr->metrics;
+	if (w->shape.ndims > 0)
+		r->dim[0] = gr->event_dates;
 	r->excluded = gr->excl;
 	*map = NULL;
 }
@@ -573,6 +575,60 @@ test_keys_touched_exact_members(void)
 }
 
 
+static void
+test_measure_only_slice_repair(void)
+{
+	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.minmax = true}};
+	SiftScopeMemberKey pairs[] = {{1, 1}, {2, 1}};
+	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
+	const SiftScopeBuildSpec spec = {.shape = w.shape,.member_leaf = 0,.time_leaf = -1,
+		.null_filter_leaf = -1,.flags = SIFT_SMETA_L1_MEAS_ONLY,.ntopk_rings = 1,.meta_epoch = 1};
+	SiftScopeGranSource src = sim_source(&w);
+	SiftScopeBuild *build;
+	SiftScopeMeta meta;
+	SiftScopeL2Root root;
+	SiftKeyPlan plan = {.old = &root,.dirty_node = (bool[]) {true, false}};
+	StringInfoData out;
+	SiftScopeCubeAcc expected;
+
+	for (uint32 g = 0; g <= SIFT_SCOPE_L1_CAP; g++)
+	{
+		const uint32 idx = sim_add_gran(&w, 48);
+		SimGran    *gr = &w.grans[idx];
+
+		for (uint32 row = 0; row < gr->n; row++)
+		{
+			gr->entities[row] = row < 40 ? (g == SIFT_SCOPE_L1_CAP ? 2 : 1) : 3;
+			gr->metrics[row] = g + row;
+			gr->time_null[row] = 1;
+		}
+	}
+	initStringInfo(&out);
+	build = sift_scope_build_begin(&spec, pm);
+	sift_scope_build_add_part(build, 1, w.ngrans);
+	sift_scope_build_pass2(build, &src);
+	sift_scope_build_end(build, &out, NULL);
+	SIFT_CHECK(sift_scope_meta_open(&meta, out.data, out.len));
+	root = *sift_scope_root_at(&meta, 0, &root);
+	SIFT_CHECK(root.l1_count == 2);
+	SIFT_CHECK(meta.hdr.nl0_slices == w.ngrans);
+	sift_plan_drops(&meta, &plan);
+	SIFT_CHECK(plan.ndrop == SIFT_SCOPE_L1_CAP);
+	SIFT_CHECK(!plan.dirty_node[1] && plan.kept_cube != NULL);
+	SIFT_CHECK(sift_scope_slice_cube(&meta, w.ngrans - 1, &expected));
+	SIFT_CHECK(sift_scube_equal(plan.kept_cube, &expected));
+
+	sift_scube_free(&expected);
+	sift_scube_free(plan.kept_cube);
+	pfree(plan.kept_cube);
+	pfree(plan.drop);
+	pfree(plan.dead_slices);
+	sift_scope_meta_close(&meta);
+	pfree(out.data);
+	sift_spm_free(pm);
+	sim_free(&w);
+}
+
 #include "refresh_off64.h"
 
 int
@@ -580,6 +636,7 @@ main(void)
 {
 	test_scaling_refresh_and_excl_spill();
 	test_keys_touched_exact_members();
+	test_measure_only_slice_repair();
 	test_off64_roundtrip();
 	test_tombstone_compaction_and_entity_month();
 	test_em_incremental_and_null_time();

@@ -96,7 +96,7 @@ core/f2_hot_shard_combiner_fault	1.5
 core/f2_lock_order_and_cancel	0.2	quiet
 quarantine/scan	0.3
 quarantine/vacuum	0.2
-scope_cow_mvcc	3.9
+col/scope/cow_mvcc	3.9	quiet
 table/backpressure	0.8
 table/bigtx	3.1
 table/bm25_invalidate	0.1	quiet

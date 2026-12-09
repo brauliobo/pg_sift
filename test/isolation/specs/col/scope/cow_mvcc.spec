@@ -34,13 +34,18 @@ setup { SET sift.agg_force = on; }
 step begin_read { BEGIN ISOLATION LEVEL REPEATABLE READ; }
 step before_edit { SELECT count(*) FROM iso_cow_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1; }
 step old_snapshot { SELECT count(*) FROM iso_cow_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1; }
+step writer_xmin
+{
+	SELECT backend_xmin IS NULL AS released
+	FROM pg_stat_activity WHERE application_name = 'scope_cow_writer';
+}
 step end_read { COMMIT; }
 step new_snapshot { SELECT count(*) FROM iso_cow_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1; }
 
 step bridge_read { SELECT iso_bridged_result() AS summary_used, count(*) AS rows, sum(amount) AS amount FROM iso_bridge_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1; }
 
 session writer
-setup { SET sift.async_maintenance = off; }
+setup { SET sift.async_maintenance = off; SET application_name = 'scope_cow_writer'; }
 step add { INSERT INTO iso_cow_facts VALUES (120001, 1, timestamptz '2024-02-01', 1); }
 step promote { SELECT sift.col_promote('iso_cow_idx') >= 0 AS promoted; }
 step remove_pairs { DELETE FROM iso_cow_pairs WHERE member BETWEEN 100 AND 1299; }
@@ -61,5 +66,5 @@ step bridge_check_second
 	SELECT EXISTS (SELECT 1 FROM iso_bridge_summary JOIN sift._test_f2_scope_dir('iso_bridge_idx') USING (meta_gen)) AS same_summary;
 }
 
-permutation begin_read before_edit add promote remove_pairs refresh_summary old_snapshot end_read reclaim new_snapshot verify_blocks
+permutation begin_read before_edit add promote remove_pairs refresh_summary old_snapshot writer_xmin end_read reclaim new_snapshot verify_blocks
 permutation bridge_start bridge_remove_first bridge_compact_first bridge_check_first bridge_remove_second bridge_compact_second bridge_remove_dv bridge_check_second bridge_read
