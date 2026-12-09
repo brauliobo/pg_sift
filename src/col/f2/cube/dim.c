@@ -255,13 +255,13 @@ sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, S
 }
 
 /* dd -= sd, both ascending, every key of sd in dd: one pass; a group that is left with no rows goes. Returns the or of what fn says */
-uint32
+uint64
 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn)
 {
 	const SiftScopeShape *s = &a->shape;
 	Size		gs = sift_rec_size(s, dd->nk);
-	uint32		mask = 0,
-				w = 0,
+	uint64		mask = 0;
+	uint32		w = 0,
 				j = 0;
 
 	sift_sdim_sort(s, dd);

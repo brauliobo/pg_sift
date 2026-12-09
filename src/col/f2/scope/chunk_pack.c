@@ -365,6 +365,25 @@ pack_single_blob(const SiftScopeSection *raw_obj, uint64 start, uint32 rlen, uin
 	pfree(raw);
 }
 
+static uint64
+estimate_packed(const SiftScopeSection *obj, uint64 start, uint64 len, uint64 cold_end, const ScopePlaneSpan *spans, uint32 nspans)
+{
+	const uint32 sample_len = (uint32) Min(len, SIFT_SCOPE_CHUNK_BYTES);
+	const uint32 samples = sample_len == 0 ? 0 : (uint32) Min(8, len / sample_len);
+	uint64		bytes = 0;
+
+	for (uint32 n = 0; n < samples; n++)
+	{
+		StringInfoData blob;
+		uint64		off = start + (len - sample_len) * n / Max(1U, samples - 1);
+
+		pack_single_blob(obj, off, sample_len, cold_end, spans, nspans, SIFT_SCOPE_BULK_LEVEL, &blob, NULL);
+		bytes += blob.len;
+		pfree(blob.data);
+	}
+	return samples == 0 ? 0 : len * bytes / (samples * sample_len);
+}
+
 static uint32
 raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
 {
@@ -492,7 +511,8 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		const uint64 s_off = c < nsegs ? segs[c].off : stream_end;
 		const uint64 s_raw = c < nsegs ? segs[c].len : 0;
 		const bool	had = old_ctree != NULL && c < old_ctree->hdr.nchunks;
-		const bool	dirty = had && chunk_dirty != NULL && chunk_dirty[c] && (is_hot || !(c < nhot_segs && hot_segs[c].has_keys));
+		const bool	dirty = had && chunk_dirty != NULL && chunk_dirty[c] && !out->reference_reused &&
+			(is_hot || !(c < nhot_segs && hot_segs[c].has_keys));
 		const ScopeKeyRangeChunk *was = (had && !old_compact && !dirty) ?
 			&old_ctree->chunks[c] : NULL;
 		const uint32 was_raw = was != NULL ? (is_hot ? was->hot_raw_len : was->cold_raw_len) : 0;
@@ -741,17 +761,25 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	route_raw_len = tail_start - route_start;
 	kl.nkeys = mh.nkeys;
 
-	target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
-	if (out->reference_reused && hot_data_len + cold_data_len >= 128 * SIFT_SCOPE_COW_TARGET_RAW)
-		target = (uint16) Min(SIFT_SCOPE_CTREE_MAX_CHUNKS, (hot_data_len + cold_data_len + SIFT_SCOPE_COW_TARGET_RAW - 1) / SIFT_SCOPE_COW_TARGET_RAW);
-	else if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) >= 16 * SIFT_SCOPE_CHUNK_BYTES)
-		target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
 	if (old_ctree != NULL && old_ctree->hdr.nchunks > 1 && old_ctree->hdr.nchunks <= SIFT_SCOPE_CTREE_MAX_CHUNKS &&
 		old_ctree->rawlen > 0 && raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)
 		target = old_ctree->hdr.nchunks;
+	else
+	{
+		target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
+		if (out->reference_reused && hot_data_len + cold_data_len >= SIFT_SCOPE_COW_SAMPLE_MIN)
+		{
+			const uint64 packed = estimate_packed(raw_obj, 0, cold_data_len, cold_end, spans, (uint32) nspans) +
+				estimate_packed(raw_obj, cold_end, hot_data_len, cold_end, spans, (uint32) nspans);
 
-	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, chunk_max_raw, hot_segs);
-	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, target, chunk_max_raw, cold_segs);
+			target = (uint16) Min(SIFT_SCOPE_CTREE_MAX_CHUNKS, (packed + SIFT_SCOPE_COW_TARGET_PACKED - 1) / SIFT_SCOPE_COW_TARGET_PACKED);
+		}
+		else if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) >= 16 * SIFT_SCOPE_CHUNK_BYTES)
+			target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
+	}
+
+	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, chunk_max_raw, out->reference_reused, hot_segs);
+	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, target, chunk_max_raw, out->reference_reused, cold_segs);
 	nchunks = Max(1, Max(nhot_segs, ncold_segs));
 	chunks = palloc0(nchunks * sizeof(*chunks));
 

@@ -211,7 +211,7 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 	SiftManifestScopeRef ref;
 	MemoryContext cx = CurrentMemoryContext;
 
-	const bool root_chunks = build == NULL && !prebuilt && rel->rd_rel->relam != sift_catalog()->scope_am &&
+	const bool root_chunks = build == NULL && rel->rd_rel->relam != sift_catalog()->scope_am &&
 		sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1;
 
 	pw.reference_reused = root_chunks;
@@ -291,13 +291,15 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 		const SiftManifestScopeRef *prev = &old[i];
 		int			nb;
 		SiftExtent *ext;
+		SiftPart   *next;
 
 		while (j < nrefs && refs[j].scope_ord < prev->scope_ord)
 			j++;
 		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_HELD) ||
 			prev->header_blk == refs[j].header_blk)
 			continue;
-		ext = sift_scope_part_blocks(rel, sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), NULL, false, &nb);
+		next = sift_part_open(rel, refs[j].header_blk, refs[j].meta_gen, 0);
+		ext = sift_scope_part_blocks(rel, sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), next, false, &nb);
 		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
 		memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
 		*nrel += nb;

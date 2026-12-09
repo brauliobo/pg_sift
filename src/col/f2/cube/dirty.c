@@ -2,7 +2,6 @@
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
-#include "core/cmp.h"
 
 typedef struct Noted
 {
@@ -152,4 +151,197 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	pfree(sorted);
 	*out = dd;
 	return nd;
+}
+
+static void
+merge_bounds(const SiftScopeCubeAcc *shape, uint32 m, int64 *lo, int64 *hi, int64 a, int64 b, bool have)
+{
+	if (!have || sift_scube_measure_cmp(shape, m, a, *lo) < 0)
+		*lo = a;
+	if (!have || sift_scube_measure_cmp(shape, m, b, *hi) > 0)
+		*hi = b;
+}
+
+static SiftScopeDim *
+repair_dim(SiftScopeCubeAcc *cube, uint32 d)
+{
+	return d < cube->shape.ndims ? &cube->dim[d] : &cube->rollup[d - cube->shape.ndims];
+}
+
+static void
+fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
+			const SiftScopeSubLoss *loss, uint32 *seen)
+{
+	for (uint32 m = 0; m < all->shape.nmeas; m++)
+		if ((loss->leaves >> m & 1) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
+		{
+			SiftScopeLeafAgg *leaf = &repair->leaf[m];
+
+			merge_bounds(all, m, &leaf->min, &leaf->max, src->leaf[m].min, src->leaf[m].max, *seen >> m & 1);
+			*seen |= UINT32_C(1) << m;
+		}
+	for (uint32 d = 0; loss->groups != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+	{
+		const SiftScopeDim *sd = repair_dim(src, d);
+		SiftScopeDim *dd = repair_dim(repair, d);
+
+		if (repair_dim(all, d)->overflow)
+			continue;
+		for (uint32 j = 0; j < sd->ngroups; j++)
+		{
+			char	   *from = sift_dim_rec(&src->shape, sd, j);
+			char	   *to = sift_sdim_group_for(&repair->shape, dd, sift_rec_key(from));
+			const SiftScopeGroupM *sm = sift_rec_m(from, sd->nk);
+			const SiftScopeGroupExt *se = sift_rec_ext(&src->shape, from, sd->nk);
+			SiftScopeGroupM *dm = sift_rec_m(to, dd->nk);
+			SiftScopeGroupExt *de = sift_rec_ext(&repair->shape, to, dd->nk);
+
+			for (uint32 m = 0; m < all->shape.nmeas; m++)
+				if ((loss->groups >> m & 1) && sm[m].nn > 0)
+				{
+					merge_bounds(all, m, &de[m].min, &de[m].max, se[m].min, se[m].max, dm[m].nn > 0);
+					dm[m].nn = 1;
+				}
+		}
+	}
+	for (uint32 d = 0; d < all->shape.ndsets; d++)
+		if ((loss->dsets >> d & 1) && src->dset[d] != NULL)
+		{
+			uint32		n;
+			const uint32 *ids = sift_scube_dset_ids(src, d, &n);
+
+			sift_scube_dset_append(repair, d, ids, src->dset[d]->overflow ? 1 : n);
+		}
+}
+
+static void
+apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen)
+{
+	for (uint32 m = 0; m < all->shape.nmeas; m++)
+		if (seen >> m & 1)
+		{
+			all->leaf[m].min = repair->leaf[m].min;
+			all->leaf[m].max = repair->leaf[m].max;
+		}
+	for (uint32 d = 0; loss->groups != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+	{
+		SiftScopeDim *sd = repair_dim(repair, d);
+		SiftScopeDim *dd = repair_dim(all, d);
+
+		sift_sdim_sort(&repair->shape, sd);
+		for (uint32 j = 0; j < dd->ngroups; j++)
+		{
+			char	   *to = sift_dim_rec(&all->shape, dd, j);
+			bool		found;
+			const uint32 idx = sift_sdim_search(&repair->shape, sd, sift_rec_key(to), &found);
+			SiftScopeGroupExt *de = sift_rec_ext(&all->shape, to, dd->nk);
+
+			if (found)
+			{
+				const SiftScopeGroupExt *se = sift_rec_ext(&repair->shape, sift_dim_rec(&repair->shape, sd, idx), sd->nk);
+
+				for (uint32 m = 0; m < all->shape.nmeas; m++)
+					if (loss->groups >> m & 1)
+						de[m] = se[m];
+			}
+		}
+	}
+	for (uint32 d = 0; d < all->shape.ndsets; d++)
+		if (loss->dsets >> d & 1)
+		{
+			SiftScopeDSet *original = all->dset[d];
+
+			all->dset[d] = repair->dset[d];
+			repair->dset[d] = original;
+		}
+}
+
+static bool
+repair_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftScopeCubeAcc *all, const SiftScopeSubLoss *loss)
+{
+	const bool	needs_slices = loss->groups != 0 || loss->dsets != 0;
+	SiftScopeCubeAcc repair;
+	uint32		seen = 0;
+	bool		exact = true;
+
+	sift_scube_init(&repair, all->shape);
+	for (uint32 i = 0; i < p->old->l1_count && exact; i++)
+	{
+		const SiftScopeL1Node *node;
+		SiftScopeCubeAcc cube;
+
+		if (p->dirty_node[i])
+			continue;
+		node = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
+		if (!needs_slices)
+		{
+			exact = sift_scope_node_cube(old, node, SIFT_SCOPE_NO_MONTH, &cube);
+			if (exact)
+			{
+				fold_repair(&repair, &cube, all, loss, &seen);
+				sift_scube_free(&cube);
+			}
+		}
+		else
+		{
+			SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+
+			sift_scope_node_refs(old, node, refs);
+			for (uint32 j = 0; j < node->nrefs && exact; j++)
+			{
+				exact = SIFT_SCOPE_REF_SLICED(refs[j].slice_id) && sift_scope_slice_cube(old, refs[j].slice_id, &cube);
+				if (exact)
+				{
+					fold_repair(&repair, &cube, all, loss, &seen);
+					sift_scube_free(&cube);
+				}
+			}
+		}
+	}
+	if (exact)
+		apply_repair(all, &repair, loss, seen);
+	sift_scube_free(&repair);
+	return exact;
+}
+
+bool
+sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *p)
+{
+	SiftScopeCubeAcc all;
+	SiftScopeSubLoss loss = {0};
+	bool		exact = old->hdr.time_leaf < 0 && !(old->hdr.flags & SIFT_SMETA_DUAL_EXCL);
+
+	if (!exact || !sift_scope_key_cube(old, p->old, SIFT_SCOPE_NO_MONTH, &all))
+		return false;
+	for (uint32 i = 0; i < p->old->l1_count && exact; i++)
+	{
+		const SiftScopeL1Node *node;
+		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+
+		if (!p->dirty_node[i])
+			continue;
+		node = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
+		sift_scope_node_refs(old, node, refs);
+		for (uint32 j = 0; j < node->nrefs && exact; j++)
+		{
+			SiftScopeCubeAcc slice;
+
+			exact = SIFT_SCOPE_REF_SLICED(refs[j].slice_id) && sift_scope_slice_cube(old, refs[j].slice_id, &slice);
+			if (exact)
+			{
+				exact = (sift_scube_sub_tracked(&all, &slice, UINT32_MAX, &loss) & SIFT_SUB_FLOAT) == 0;
+				sift_scube_free(&slice);
+			}
+		}
+	}
+	if (exact && (loss.leaves != 0 || loss.groups != 0 || loss.dsets != 0))
+		exact = repair_slices(old, p, &all, &loss);
+	if (exact)
+	{
+		p->kept_cube = palloc(sizeof(*p->kept_cube));
+		*p->kept_cube = all;
+	}
+	else
+		sift_scube_free(&all);
+	return exact;
 }

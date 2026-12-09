@@ -46,6 +46,8 @@ extern bool sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation hea
 								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref, SiftPartDesc *summary);
 
 extern SiftManifestScopeRef sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen, uint32 nkeys, SiftPartDesc *part);
+extern SiftManifestScopeRef sift_f2s_write_root_header(Relation rel, int ord, ScopeChunkReader *old, const ScopeChunkTreeHdr *tree,
+													   const char *hot, uint64 gen, uint32 nkeys);
 
 extern void sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit);
 extern void sift_f2s_obj_close(ScopeObjectOutput *obj);

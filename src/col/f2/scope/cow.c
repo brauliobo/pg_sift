@@ -5,6 +5,8 @@
 #include "core/sift.h"
 #include "core/tempfile.h"
 #include "core/f2/meta.h"
+#include "core/f2/fsm/fsm.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -64,8 +66,8 @@ sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *
 	return sizeof(hdr) + hdr.nextents * sizeof(ScopeChunkExtent);
 }
 
-static SiftPart *
-open_extent(Relation rel, const ScopeChunkExtent *ext)
+SiftPart *
+sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext)
 {
 	SiftPart   *part = sift_part_open(rel, ext->header_blk, ext->chunk_gen, 0);
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_CHUNK);
@@ -88,7 +90,7 @@ sift_scope_extent_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
 	{
 		MemoryContext old = MemoryContextSwitchTo(r->cx);
 
-		r->extent_parts[slot] = open_extent(r->rel, &r->extents[slot]);
+		r->extent_parts[slot] = sift_scope_extent_open(r->rel, &r->extents[slot]);
 		MemoryContextSwitchTo(old);
 	}
 	part = r->extent_parts[slot];
@@ -240,6 +242,123 @@ sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkRea
 	return sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, part);
 }
 
+SiftManifestScopeRef
+sift_f2s_write_root_header(Relation rel, int ord, ScopeChunkReader *old, const ScopeChunkTreeHdr *tree,
+							   const char *hot, uint64 gen, uint32 nkeys)
+{
+	StringInfoData image;
+	SiftSecInput sec = {.tag = SEC_SCOPE_ROOT,.flags = SIFT_SEC_FLAG_REQUIRED};
+	const uint32 prefix = old->hdr.hot_hdr_off;
+	char	   *bytes;
+	ScopeRootHeader hdr;
+
+	initStringInfo(&image);
+	enlargeStringInfo(&image, old->root_prefix + prefix);
+	bytes = image.data;
+	sift_part_read_section_bytes(rel, old->part, old->sec, 0, old->root_prefix + prefix, bytes);
+	memcpy(&hdr, bytes, sizeof(hdr));
+	hdr.crc = root_crc(&hdr, old->extents);
+	memcpy(bytes, &hdr, sizeof(hdr));
+	memcpy(bytes + sizeof(hdr), old->extents, hdr.nextents * sizeof(*old->extents));
+	memcpy(bytes + old->root_prefix, tree, sizeof(*tree));
+	image.len = old->root_prefix + prefix;
+	appendBinaryStringInfo(&image, hot, tree->hot_hdr_len);
+	sec.data = image.data;
+	sec.len = image.len;
+	return sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, NULL);
+}
+
+bool
+sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut,
+						 const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to)
+{
+	SiftColMetaPageData meta;
+	SiftManifestScopeRef *refs;
+	int			nrefs;
+	volatile bool consumed = false;
+	volatile bool applied = false;
+
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		meta = sift_col_meta_read(rel);
+		refs = sift_manifest_read_scopes(rel, &meta, &nrefs);
+		for (int i = 0; i < nrefs; i++)
+		{
+			SiftManifestScopeRef cur = refs[i];
+			SiftScopeMeta m;
+			const SiftPart *part;
+			ScopeChunkReader *r;
+			ScopeChunkExtent *ext;
+			SiftPartMove mv;
+			SiftManifestScopeRef upd;
+			SiftExtVec release;
+			char	   *hot;
+
+			if (cur.scope_ord != ord || !(cur.flags & SIFT_SCOPEREF_ACTIVE))
+				continue;
+			part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
+			if (!sift_scope_ctree_open(rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+				break;
+			r = m.chunk_reader;
+			if (slot >= r->nextents)
+				break;
+			ext = &r->extents[slot];
+			uint64		root_blocks = 0;
+			uint64		reserved = 0;
+
+			for (uint32 j = 0; j < part->hdr.total_extents; j++)
+				root_blocks += part->extents[j].nblocks;
+			for (int j = 0; j < nroot_to; j++)
+				reserved += root_to[j].nblocks;
+			if (ext->chunk_gen != gen || ext->header_blk != header || root_blocks != reserved)
+				break;
+
+			sift_f2s_unnamed_written(rel);
+			mv = sift_part_move_tail(rel, sift_scope_extent_open(rel, ext), cut, to, nto);
+			ext->header_blk = mv.header_blk;
+			ext->extent_count = sift_part_open(rel, mv.header_blk, gen, 0)->hdr.total_extents;
+			hot = palloc(r->hdr.hot_hdr_len);
+			sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot);
+			if (nroot_to > 0)
+				sift_part_prefer_extents(rel, root_to, nroot_to);
+			upd = sift_f2s_write_root_header(rel, ord, r, &r->hdr, hot, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+			if (nroot_to > 0)
+				sift_part_release_preferred(rel);
+			consumed = true;
+			release.ext = sift_part_blocks(part, &release.n);
+			release.cap = release.n;
+			for (int j = 0; j < mv.nfreed; j++)
+				sift_ext_vec_add(&release, &mv.freed[j]);
+			(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = &upd,.nupdate_scopes = 1,
+				.expect_scopes = &cur,.scope_applied = &applied,.release = release.ext,.nrelease = release.n});
+			if (!applied)
+			{
+				int			nmade;
+				SiftExtent *made = sift_part_blocks(sift_part_open(rel, upd.header_blk, upd.meta_gen, 0), &nmade);
+
+				sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
+				sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+			}
+			sift_f2s_unnamed_named(rel);
+			break;
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (!consumed)
+	{
+		if (nto > 0)
+			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+		if (nroot_to > 0)
+			sift_fsm_release(rel, root_to, nroot_to, InvalidFullTransactionId);
+	}
+	return applied;
+}
+
 static bool
 extent_retained(const ScopeChunkExtent *ext, const ScopeChunkExtent *kept, uint32 nkept)
 {
@@ -275,7 +394,7 @@ sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 		{
 			int			nb;
 			MemoryContext prev = MemoryContextSwitchTo(cx);
-			SiftExtent *data = sift_part_blocks(open_extent(rel, ext), &nb);
+			SiftExtent *data = sift_part_blocks(sift_scope_extent_open(rel, ext), &nb);
 
 			MemoryContextSwitchTo(prev);
 			for (int j = 0; j < nb; j++)

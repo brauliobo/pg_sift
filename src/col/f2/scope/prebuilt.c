@@ -489,7 +489,7 @@ static bool
 fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 				uint64 gen, uint32 nkeys, SiftManifestScopeRef *ref)
 {
-	const ScopeChunkReader *r = (const ScopeChunkReader *) old->chunk_reader;
+	ScopeChunkReader *r = old->chunk_reader;
 	char	   *hot_hdr_raw;
 	uint64		head_part,
 				tail_part,
@@ -525,12 +525,12 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 
 	hot_hdr_raw = palloc(r->hdr.hot_hdr_raw_len);
 	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot_hdr_raw);
+		sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot_hdr_raw);
 	else
 	{
 		char	   *packed = palloc(r->hdr.hot_hdr_len);
 
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
+		sift_scope_read_packed(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, hot_hdr_raw, r->hdr.hot_hdr_raw_len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
 		pfree(packed);
@@ -569,6 +569,15 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	sift_scope_lz4_pack(hot_hdr_raw, r->hdr.hot_hdr_raw_len, &hot_hdr_lz4);
 	pfree(hot_hdr_raw);
 	cth.hot_hdr_len = (uint32) hot_hdr_lz4.len;
+	if (r->nextents != 0)
+	{
+		*ref = sift_f2s_write_root_header(rel, ord, r, &cth, hot_hdr_lz4.data, gen, nkeys);
+#ifdef SIFT_TESTING
+		fast_flip_stats.flips++;
+#endif
+		pfree(hot_hdr_lz4.data);
+		return true;
+	}
 	if (fast_flip_inplace(rel, ord, r, &cth, hot_hdr_lz4.data, (uint32) hot_hdr_lz4.len, nkeys, ref))
 	{
 		pfree(hot_hdr_lz4.data);

@@ -109,7 +109,16 @@ extern void sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups);
 
 /* dim.c: the group tables of a cube; every reader in key order calls sift_sdim_sort first */
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
-typedef uint32 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
+typedef struct SiftScopeSubLoss
+{
+	uint32		leaves;
+	uint32		groups;
+	uint32		dsets;
+} SiftScopeSubLoss;
+
+extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss);
+extern int sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y);
+typedef uint64 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2]);
 extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
 									const bool *valid, const SiftScopeDictMap *map, const double (*bin_cut)[2], Size *bytes_io);
@@ -123,7 +132,7 @@ extern void sift_sdim_sort(const SiftScopeShape *s, SiftScopeDim *d);
 extern void sift_sdim_release(SiftScopeDim *d);
 extern void sift_sdim_overflow(SiftScopeDim *d);
 extern void sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupFn fn);
-extern uint32 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn);
+extern uint64 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn);
 /* An index of the entries of an array that start with an int32 id: slot + 1 in an open-addressed table of power-of-two cap */
 extern void sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size stride, uint32 n);
 extern void sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot);
@@ -477,6 +486,7 @@ extern void sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGr
 						   const SiftScopeDayTable *excl_days);
 
 /* Decodes the nodes that go of a plan: fills drop and dead_slices */
+extern bool sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *plan);
 extern void sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 

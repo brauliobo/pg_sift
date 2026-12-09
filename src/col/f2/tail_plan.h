@@ -17,7 +17,7 @@ typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */
 	TAIL_SCOPE,				/* the summary of a scope */
-	TAIL_SCOPE_CHUNKS
+	TAIL_SCOPE_CHUNK
 } SiftTailKind;
 
 /* What one holder of blocks spans: the least block and one past the greatest, and the blocks a rewrite of it takes (for a directory, the pages of both chains it rewrites) */
@@ -78,8 +78,6 @@ sift_tail_pick(const SiftTailSpan *span, int n, BlockNumber hw, uint64 free_bloc
 	{
 		BlockNumber others = k < n ? ord[k].hi : 0;
 
-		if (span[ord[k - 1].idx].kind == TAIL_SCOPE_CHUNKS)
-			break;
 		blocks += span[ord[k - 1].idx].blocks;
 		lo = Min(lo, span[ord[k - 1].idx].lo);
 		found = blocks <= free_blocks && (uint64) (hw - others) * 100 >= (uint64) hw * SIFT_TAIL_RELOCATE_PCT && hw - others >= min_gap;

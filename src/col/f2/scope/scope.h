@@ -84,6 +84,8 @@ extern int	sift_f2_scope_refresh(Relation rel);
 extern void sift_f2_scope_move(Relation rel, int ord);
 /* Move the stream blocks of scope ord at or above cut into to[0..nto) and rewrite its header/extlist; returns false and releases new blocks if the scope changed concurrently */
 extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
+extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut,
+									 const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to);
 
 /* The blocks of the summary of scope ord (the extents of its part), and the rows of its part header: false when the scope has none */
 extern SiftExtent *sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n);

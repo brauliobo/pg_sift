@@ -16,6 +16,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tail_plan.h"
@@ -38,6 +39,8 @@ typedef struct TailItem
 	int			scope_ord;		/* TAIL_SCOPE */
 	BlockNumber scope_header;	/* TAIL_SCOPE */
 	uint32		inline_extents;
+	uint32		scope_slot;
+	uint64		scope_root_blocks;
 } TailItem;
 
 /* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
@@ -152,17 +155,44 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 			MemoryContext old = MemoryContextSwitchTo(t->scan);
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
 			SiftExtent *ext = sift_part_blocks(part, &n);
-			int			nall = n;
-			const SiftExtent *all = sift_part_section(part, SEC_SCOPE_ROOT) == NULL ? ext :
-				sift_scope_part_blocks(rel, part, NULL, false, &nall);
+			const SiftSecDirEntry *root = sift_part_section(part, SEC_SCOPE_ROOT);
 			SiftPartDesc d = {.dv_blk = InvalidBlockNumber};
 			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.scope_header = refs[i].header_blk,
 				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
 
 			MemoryContextSwitchTo(old);
-			if (nall > n)
-				tail_add(rel, t, TAIL_SCOPE_CHUNKS, (TailItem) {0}, all + n, nall - n, 0, (SiftTailPart) {0});
 			tail_add(rel, t, TAIL_SCOPE, item, ext, n, 0, movable_part(t, part, &d));
+			if (root != NULL)
+			{
+				ScopeChunkExtent *chunks;
+				uint32		count;
+
+				MemoryContextSwitchTo(t->scan);
+				(void) sift_scope_root_read(rel, part, root, &chunks, &count);
+				for (uint32 j = 0; j < part->hdr.total_extents; j++)
+					item.scope_root_blocks += part->extents[j].nblocks;
+				for (uint32 j = 0; j < count; j++)
+				{
+					SiftPart   *chunk;
+					TailItem	ci = item;
+					MemoryContext tmp;
+
+					if (chunks[j].len == 0)
+						continue;
+					tmp = sift_mem_allocset_create(t->scan, "sift tail scope chunk");
+					MemoryContextSwitchTo(tmp);
+					chunk = sift_scope_extent_open(rel, &chunks[j]);
+					ext = sift_part_blocks(chunk, &n);
+					ci.gen = chunks[j].chunk_gen;
+					ci.scope_header = chunk->header_blk;
+					ci.scope_slot = j;
+					ci.inline_extents = (SIFT_PAGE_PAYLOAD - chunk->hdr.extents_off - chunk->hdr.inline_meta_len) / sizeof(SiftExtent);
+					tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, ext, n, 0, movable_part(t, chunk, &d));
+					MemoryContextSwitchTo(t->scan);
+					MemoryContextDelete(tmp);
+				}
+				MemoryContextSwitchTo(old);
+			}
 			MemoryContextReset(t->scan);
 		}
 	}
@@ -248,7 +278,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 					pfree(before);
 				return ok;
 			}
-		case TAIL_SCOPE_CHUNKS:
+		case TAIL_SCOPE_CHUNK:
 			return false;
 		case TAIL_SCOPE:
 			sift_f2_scope_move(rel, it->scope_ord);
@@ -423,8 +453,14 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 	return publish_move(rel, it, &planned, &mv) ? PIECES_MOVED : PIECES_SKIPPED;
 }
 
+static bool
+is_scope(SiftTailKind kind)
+{
+	return kind == TAIL_SCOPE || kind == TAIL_SCOPE_CHUNK;
+}
+
 static PiecesMove
-move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+move_scope(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	const uint64 want = sift_tail_blocks_from(part->stream, part->nstream, cut);
 	const int	max = (int) Min(want, (uint64) SIFT_TAIL_MAX_PIECES);
@@ -449,7 +485,23 @@ move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumb
 			return PIECES_NO_ROOM;
 		}
 	}
-	if (!sift_f2_scope_move_tail(rel, it->scope_ord, it->gen, it->scope_header, cut, to, n))
+	if (kind == TAIL_SCOPE_CHUNK)
+	{
+		const uint64 root_blocks = it->scope_root_blocks;
+		const int	root_max = (int) Min(root_blocks, (uint64) SIFT_TAIL_MAX_PIECES);
+		SiftExtent *root_to = root_max > 0 ? palloc(root_max * sizeof(SiftExtent)) : NULL;
+		int			nroot_to = root_max > 0 ? alloc_pieces(rel, root_blocks, cut, whole, root_to, root_max) : 0;
+
+		if (root_max > 0 && nroot_to == 0)
+		{
+			if (n > 0)
+				sift_fsm_release(rel, to, n, InvalidFullTransactionId);
+			return PIECES_NO_ROOM;
+		}
+		if (!sift_f2_scope_move_chunk(rel, it->scope_ord, it->scope_slot, it->gen, it->scope_header, cut, to, n, root_to, nroot_to))
+			return PIECES_SKIPPED;
+	}
+	else if (!sift_f2_scope_move_tail(rel, it->scope_ord, it->gen, it->scope_header, cut, to, n))
 		return PIECES_SKIPPED;
 	sift_f2_invalidate_now(rel);
 	return PIECES_MOVED;
@@ -466,8 +518,8 @@ move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTa
 	PiecesMove	moved;
 	uint64		part_id;
 
-	if (kind == TAIL_SCOPE)
-		return move_scope(rel, it, part, cut, whole);
+	if (is_scope(kind))
+		return move_scope(rel, kind, it, part, cut, whole);
 	part_id = it->entry->part_id;
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
@@ -522,7 +574,7 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks,
 	while (sift_tail_pick_cut(t->span, t->part, t->n, hw, t->slab_pins, free_blocks, min_gap, from, &cut))
 	{
 		int			top = top_above(t, cut);
-		PiecesMove	moved = (top < 0 || (skip_scope && t->span[top].kind == TAIL_SCOPE && free_blocks * 2 < hw)) ?
+		PiecesMove	moved = (top < 0 || (skip_scope && is_scope(t->span[top].kind) && free_blocks * 2 < hw)) ?
 			PIECES_SKIPPED : move_pieces(rel, t->span[top].kind, &t->item[top], &t->part[top], cut, NULL);
 
 		if (moved != PIECES_NO_ROOM)
@@ -530,51 +582,6 @@ relocate_pieces(Relation rel, const Tail *t, BlockNumber hw, uint64 free_blocks,
 		from = cut + (hw - cut + 1) / 2;
 	}
 	return false;
-}
-
-static void
-refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
-{
-	uint64		scope_blocks = 0;
-	SiftExtent *ext = NULL;
-	int			n = 0;
-	MemoryContext old_cx;
-
-	for (int i = 0; i < t->n; i++)
-		if (t->span[i].kind == TAIL_SCOPE)
-			scope_blocks += t->span[i].blocks;
-	if (scope_blocks > 0)
-	{
-		int			max = (int) (scope_blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
-
-		ext = palloc(max * sizeof(SiftExtent));
-		n = sift_fsm_alloc_below(rel, scope_blocks, high_water, false, ext, max);
-	}
-	old_cx = CurrentMemoryContext;
-	PG_TRY();
-	{
-		if (n > 0)
-			sift_part_prefer_extents(rel, ext, n);
-		(void) sift_f2_scope_refresh(rel);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *edata;
-
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
-		HOLD_INTERRUPTS();
-		if (n > 0)
-			preferred_failed(rel);
-		RESUME_INTERRUPTS();
-		ReThrowError(edata);
-	}
-	PG_END_TRY();
-	if (n > 0)
-		sift_part_release_preferred(rel);
-	if (ext != NULL)
-		pfree(ext);
 }
 
 static bool
@@ -612,13 +619,13 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 				break;
 			if (left < 0)
 				left = pick.run;
-			if (skip_scope && t.span[pick.top].kind == TAIL_SCOPE && free_blocks * 2 < meta.high_water)
+			if (skip_scope && is_scope(t.span[pick.top].kind) && free_blocks * 2 < meta.high_water)
 				break;
 			const SiftTailPart *part = &t.part[pick.top];
 			const TailItem *it = &t.item[pick.top];
 
-			if (part->nstream > 0 && part->dv_hi <= pick.below_cut)
-				moved = move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED;
+			if ((part->nstream > 0 && part->dv_hi <= pick.below_cut) || t.span[pick.top].kind == TAIL_SCOPE_CHUNK)
+				moved = move_pieces(rel, t.span[pick.top].kind, it, part, part->nstream > 0 ? 0 : HEADER_ONLY, &pick) == PIECES_MOVED;
 			else
 			{
 				bool		rewritten = any_rewritten;
@@ -640,7 +647,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			sift_f2_pace_pay();
 		}
 		if (any_rewritten)
-			refresh_scopes_below(rel, &t, meta.high_water);
+			(void) sift_f2_scope_request_refresh(rel);
 	}
 	PG_FINALLY();
 	{

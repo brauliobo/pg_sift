@@ -18,7 +18,8 @@
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
-#define SIFT_SCOPE_COW_TARGET_RAW	(UINT64CONST(8) << 20)
+#define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
+#define SIFT_SCOPE_COW_SAMPLE_MIN	(UINT64CONST(1) << 30)
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
 #define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
 #define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
@@ -255,6 +256,7 @@ sift_scope_extent_slot(uint64 off)
 #ifndef PGSHIM_H
 extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 								  ScopeChunkExtent **out, uint32 *count);
+extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
 extern void sift_scope_extent_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
 #endif
 
@@ -355,7 +357,7 @@ extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftSc
 										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
 extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 											 uint64 stream_start, uint64 stream_end, uint16 target,
-											 uint64 max_raw, ScopeStreamSeg *segs);
+											 uint64 max_raw, bool stable, ScopeStreamSeg *segs);
 
 #ifdef SIFT_TESTING
 typedef struct SiftScopeChunkStats

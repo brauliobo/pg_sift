@@ -97,8 +97,6 @@ sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *last)
 	return f <= *last;
 }
 
-/* 1. Accumulator */
-
 static inline bool
 is_float(const SiftScopeCubeAcc *a, uint32 m)
 {
@@ -114,13 +112,13 @@ bits_double(int64 v)
 	return d;
 }
 
-static inline int
-meas_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y)
+int
+sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y)
 {
 	return is_float(a, m) ? sift_f8_cmp(bits_double(x), bits_double(y)) : SIFT_CMP3(x, y);
 }
 
-#define meas_less(a, m, x, y) (meas_cmp((a), (m), (x), (y)) < 0)
+#define meas_less(a, m, x, y) (sift_scube_measure_cmp((a), (m), (x), (y)) < 0)
 
 bool
 sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b)
@@ -299,8 +297,6 @@ sift_scube_bytes(const SiftScopeCubeAcc *a)
 	return n;
 }
 
-/* 2. The distinct sets */
-
 void
 sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 n)
 {
@@ -359,8 +355,6 @@ sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n)
 }
 
 uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d) { uint32 n; (void) sift_scube_dset_ids(a, d, &n); return n; }
-
-/* 3. Groups */
 
 static inline int64
 mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
@@ -459,8 +453,6 @@ sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *s
 	for (uint32 i = 0; i < nsel; i++)
 		sift_scube_add_row(a, r, sel == NULL ? i : sel[i], map, bin_cut);
 }
-
-/* 4. Merge and subtract */
 
 static bool
 dim_remapped(const SiftScopeCubeAcc *a, uint32 i, const SiftScopeDictMap *map)
@@ -602,14 +594,13 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 		sift_scube_free(&tmp);
 }
 
-/* A float sum that a subtraction took down to a small share of what it was, or to no number: the digits that are left are the rounding of the ones that went */
 static bool
 float_cancelled(double gross, double net)
 {
 	return isnan(net) || isinf(net) || fabs(net) < fabs(gross) / 64.0;
 }
 
-static uint32
+static uint64
 group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 {
 	SiftScopeGroupM *dm = sift_rec_m(drec, nk);
@@ -618,13 +609,13 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
 	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
-	uint32		mask = 0;
+	uint64		mask = 0;
 
 	*sift_rec_cnt(drec, nk) -= *sift_rec_cnt((char *) srec, nk);
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
-		if (de != NULL && sm[m].nn > 0 && (meas_cmp(a, m, se[m].min, de[m].min) == 0 || meas_cmp(a, m, se[m].max, de[m].max) == 0))
-			mask |= SIFT_SUB_BOUNDS;
+		if (de != NULL && sm[m].nn > 0 && (sift_scube_measure_cmp(a, m, se[m].min, de[m].min) == 0 || sift_scube_measure_cmp(a, m, se[m].max, de[m].max) == 0))
+			mask |= UINT64CONST(1) << m;
 		dm[m].nn -= sm[m].nn;
 		if (is_float(a, m))
 		{
@@ -634,7 +625,7 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 			if (dm[m].nn == 0)
 				dm[m].sum_f = 0.0;
 			else if (sm[m].nn > 0 && *sift_rec_cnt(drec, nk) > 0 && float_cancelled(gross, dm[m].sum_f))
-				mask |= SIFT_SUB_FLOAT;
+				mask |= UINT64CONST(1) << 32;
 		}
 		else
 			dm[m].sum -= sm[m].sum;
@@ -653,7 +644,7 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 }
 
 uint32
-sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask)
+sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss)
 {
 	SiftScopeCubeAcc tmp;
 	bool		copied;
@@ -680,8 +671,11 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 		}
 		has = src->row_count > o->nnull;
 
-		if (has && (meas_cmp(dst, m, o->min, l->min) == 0 || meas_cmp(dst, m, o->max, l->max) == 0))
+		if (has && (sift_scube_measure_cmp(dst, m, o->min, l->min) == 0 || sift_scube_measure_cmp(dst, m, o->max, l->max) == 0))
+		{
+			loss->leaves |= UINT32_C(1) << m;
 			mask |= SIFT_SUB_BOUNDS;
+		}
 		l->nnull -= o->nnull;
 		l->sum -= o->sum;
 		l->sum_f -= o->sum_f;
@@ -706,14 +700,28 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 		if (sd->overflow)
 			sift_sdim_overflow(dd);
 		else
-			mask |= sift_sdim_sub(dst, dd, (SiftScopeDim *) sd, group_sub);
+		{
+			uint64		group = sift_sdim_sub(dst, dd, (SiftScopeDim *) sd, group_sub);
+
+			loss->groups |= (uint32) group;
+			mask |= ((uint32) group ? SIFT_SUB_BOUNDS : 0) | (group >> 32 ? SIFT_SUB_FLOAT : 0);
+		}
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
 		if (src->dset[d] != NULL && (src->dset[d]->n > 0 || src->dset[d]->overflow))
+		{
+			loss->dsets |= UINT32_C(1) << d;
 			mask |= SIFT_SUB_DSETS;
+		}
 	if (copied)
 		sift_scube_free(&tmp);
 	return mask;
+}
+
+uint32
+sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask)
+{
+	return sift_scube_sub_tracked(dst, src, meas_mask, &(SiftScopeSubLoss) {0});
 }
 
 uint32
@@ -721,8 +729,6 @@ sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
 	return sift_scube_sub_masked(dst, src, UINT32_MAX);
 }
-
-/* 5. Comparison and lookups */
 
 static bool
 group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, uint32 ignore)
@@ -740,7 +746,7 @@ group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, u
 		if (mx[m].nn != my[m].nn || (is_float(a, m) ? sift_f8_cmp(mx[m].sum_f, my[m].sum_f) != 0 : mx[m].sum != my[m].sum))
 			return false;
 		if (ex != NULL && !(ignore & SIFT_SAME_EXTREMES) && mx[m].nn > 0 &&
-			(meas_cmp(a, m, ex[m].min, ey[m].min) != 0 || meas_cmp(a, m, ex[m].max, ey[m].max) != 0))
+			(sift_scube_measure_cmp(a, m, ex[m].min, ey[m].min) != 0 || sift_scube_measure_cmp(a, m, ex[m].max, ey[m].max) != 0))
 			return false;
 		if (bx != NULL && ((a->shape.bin_meas >> m) & 1))
 		{
@@ -772,7 +778,7 @@ sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ign
 
 		if (x->nnull != y->nnull || x->sum != y->sum || sift_f8_cmp(x->sum_f, y->sum_f) != 0)
 			return false;
-		if (has && !(ignore & SIFT_SAME_EXTREMES) && (meas_cmp(a, m, x->min, y->min) != 0 || meas_cmp(a, m, x->max, y->max) != 0))
+		if (has && !(ignore & SIFT_SAME_EXTREMES) && (sift_scube_measure_cmp(a, m, x->min, y->min) != 0 || sift_scube_measure_cmp(a, m, x->max, y->max) != 0))
 			return false;
 	}
 	for (uint32 i = 0; i < ndim_all(a); i++)
@@ -827,8 +833,6 @@ sift_scube_rollup_rows(const SiftScopeCubeAcc *a, uint32 r, const int64 *tuple)
 	at = sift_sdim_search(&a->shape, &a->rollup[r], tuple, &found);
 	return found ? *sift_rec_cnt(sift_dim_rec(&a->shape, &a->rollup[r], at), a->rollup[r].nk) : 0;
 }
-
-/* 6. Month table */
 
 #define SMONTH_SORTED_MAX 16
 

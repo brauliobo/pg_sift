@@ -233,7 +233,8 @@ SIFT_SLAB_CACHE_MAX_ROWS	rows (16384) of one L0 micro-slab or L0/L1 part cached 
 SIFT_SCOPE_TOPK_CAP	fixed wire capacity of a scope ring; a scope can choose to retain fewer entries
 SIFT_SCOPE_DUE_PAIR_EDITS	threshold in changed members for requesting a scope refresh (col/f2/cube/overlay.h)
 SIFT_SCOPE_DUE_MAX_ROWS	absolute cap on the added rows that can wait for a scope refresh (col/f2/scope/refresh_policy.h)
-SIFT_SCOPE_COW_TARGET_RAW	target uncompressed bytes of one independently stored scope chunk (col/f2/scope/chunk_tree.h)
+SIFT_SCOPE_COW_TARGET_PACKED	target compressed bytes of one independently stored scope chunk (col/f2/scope/chunk_tree.h)
+SIFT_SCOPE_COW_SAMPLE_MIN	minimum raw summary size for sampling compressed scope chunk sizes (col/f2/scope/chunk_tree.h)
 SIFT_BRIDGE_MAX_HOPS	maximum consecutive compactions a scope reader can follow (col/f2/scope/bridge.h)
 SIFT_BRIDGE_MAX_EXTENTS	maximum retired extents protected by one scope bridge slot (col/f2/scope/bridge.c)
 SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (1024) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
