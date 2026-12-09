@@ -3,7 +3,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 6
+plan 8
 node_init pa 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -17,13 +17,31 @@ sql pa "CREATE EXTENSION pg_sift" \
 	"CREATE INDEX orders_base ON orders USING sift_col (id, vendor, amount) WITH (preagg = 'off')" \
 	"VACUUM (FREEZE, ANALYZE) orders" >/dev/null || bail "setup failed"
 
+timing=$(sql pa "BEGIN" \
+	"CREATE TEMP TABLE timings (ms double precision)" \
+	"DO \$\$DECLARE started timestamptz; BEGIN
+		FOR i IN 1..9 LOOP
+			started := clock_timestamp();
+			CREATE INDEX orders_sample ON orders USING sift_preagg (vendor) INCLUDE (amount) WITH (populate = 'async');
+			INSERT INTO timings VALUES (1000 * extract(epoch FROM clock_timestamp() - started));
+			DROP INDEX orders_sample;
+		END LOOP;
+	END\$\$" \
+	"SELECT round(percentile_cont(.5) WITHIN GROUP (ORDER BY ms)::numeric, 3) || ':' || round(max(ms)::numeric, 3)
+		FROM timings" \
+	"ROLLBACK")
+diag "async CREATE INDEX median:max (ms): $timing"
+check "asynchronous creation has under 5 ms median and under 50 ms maximum" awk -F: \
+	'NF == 2 && $1 > 0 && $1 < 5 && $2 < 50 { ok = 1 } END { exit !ok }' <<<"$timing"
+
 initial=$(sql pa "BEGIN" \
 	"CREATE INDEX orders_summary ON orders USING sift_preagg (vendor) INCLUDE (amount) WITH (populate = 'async', granularity = 'global')" \
 	"SELECT state || ':' || live_rows FROM sift.status('orders_summary')" \
-	"SELECT seq_scan || ':' || seq_tup_read FROM pg_stat_xact_user_tables WHERE relid = 'orders'::regclass" \
+	"SELECT seq_scan || ':' || seq_tup_read || ':' || pg_stat_get_xact_blocks_fetched(relid)
+		FROM pg_stat_xact_user_tables WHERE relid = 'orders'::regclass" \
 	"COMMIT")
 check "asynchronous creation publishes an empty ledger" test "$(head -n 1 <<<"$initial")" = building:0
-check "asynchronous creation reads no heap tuples" test "$(tail -n 1 <<<"$initial")" = 0:0
+check "asynchronous creation reads no heap blocks or tuples" test "$(tail -n 1 <<<"$initial")" = 0:0:0
 
 populated() { [[ $(sql pa "SELECT state || ':' || live_rows FROM sift.status('orders_summary')") == ready:48000 ]]; }
 wait_for populated 30 || bail "derived refresh did not populate"
@@ -33,6 +51,10 @@ query="SELECT vendor, count(*), sum(amount) FROM orders GROUP BY vendor ORDER BY
 native=$(sql pa "SET sift.enable_agg = off" "$query")
 summary=$(sql pa "SET sift.agg_force = on" "$query")
 check "summary and native aggregation agree" test "$summary" = "$native"
+
+dirty=$(sql pa "BEGIN" "UPDATE orders SET amount = amount + 1 WHERE id < 501" \
+	"SET sift.agg_force = on" "$query" "SET sift.enable_agg = off" "$query" "ROLLBACK")
+check "the dirty part agrees with native aggregation" test "$(head -n 8 <<<"$dirty")" = "$(tail -n 8 <<<"$dirty")"
 
 d=$(dir pa)
 port=$(port pa)
