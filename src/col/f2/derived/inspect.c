@@ -77,12 +77,12 @@ derived_state(Relation index, const SiftDerivedBase *base, const SiftDerivedLink
 }
 
 static const char *
-derived_lag(Relation index, Relation base, const SiftDerivedLedger *ledger, bool scope)
+derived_lag(Relation index, Relation heap, Relation base, const SiftDerivedLedger *ledger, bool scope)
 {
 	uint64		version = sift_col_meta_read(base).manifest_version;
 	uint64		synced = ledger->header.synced_base_manifest_version;
 
-	if (version > synced)
+	if (version > synced && (scope || sift_derived_needs_refresh(heap, index)))
 		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base", version - synced);
 	if (scope && sift_scope_am_pairs_changed_nowait(index, ledger))
 		return "Derived index is behind changes to its pairs relation";
@@ -120,7 +120,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	sift_derived_ledger_read(index, &meta, &ledger, !scope);
 	state = derived_state(index, &binding, &ledger.header);
 	if (row->check_derived_lag && state == SIFT_DERIVED_READY)
-		row->derived_lag = derived_lag(index, base, &ledger, scope);
+		row->derived_lag = derived_lag(index, heap, base, &ledger, scope);
 	sift_horizon_read_unguard(index, guarded);
 	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
 	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));

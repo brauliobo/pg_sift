@@ -55,6 +55,8 @@ extern int	sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead);
  */
 extern int	sift_preagg_excl_rows(const SiftF2GranOffer *o, uint16 *excl);
 
+struct SiftPartDict;
+
 /* What a query reads of the measures and distinct sets of a cube, a bit for each */
 typedef struct SiftPreaggReads
 {
@@ -63,6 +65,7 @@ typedef struct SiftPreaggReads
 	uint32		float_sum;
 	uint32		dist;
 	bool		per_fact;
+	const struct SiftPartDict *const *cell_dict;	/* optional per-dim dictionary of gran->cells */
 } SiftPreaggReads;
 
 #define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false})

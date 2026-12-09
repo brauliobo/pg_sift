@@ -169,6 +169,14 @@ output_for_pay(const SiftTwoExtPlan *ext, const SiftDerivedListHdr *h, int pay)
 	return -1;
 }
 
+static inline int
+dead_slot(int8 v)
+{
+	const unsigned char u = (unsigned char) v;
+
+	return u >= 0x80 ? -1 : (int) u;
+}
+
 static int
 output_for_col(const SiftTwoExtPlan *ext, const SiftDerivedListHdr *h, int col)
 {
@@ -187,9 +195,9 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 	for (int j = 0; j < ext->njexpr; j++)
 		if (ext->jexpr_elem_slot[j] >= 0)
 		{
-			const int col = ext->jexpr_elem_slot[j];
+			const int col = dead_slot(ext->jexpr_elem_slot[j]);
 			const int out = output_for_col(ext, h, col);
-			const int pay = ext->dead_lookup.jexpr_dead_pay[j];
+			const int pay = dead_slot(ext->dead_lookup.jexpr_dead_pay[j]);
 
 			if (out < 0 || pay < 0 || ext->dead_lookup.plan.out_attnum[pay] != h->out_attnum[out] ||
 				e->col_leaf[col] < 0 || sift_f2_offer_leaf(o, e->col_leaf[col]) != h->raw_key_leaf[out])
@@ -198,7 +206,7 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 	for (int c = 0; c < e->ncols; c++)
 	{
 		const int out = output_for_col(ext, h, c);
-		const int pay = ext->dead_lookup.resid_dead_pay[c];
+		const int pay = dead_slot(ext->dead_lookup.resid_dead_pay[c]);
 
 		if (pay >= 0 && (out < 0 || output_for_pay(ext, h, pay) != out))
 			return false;
@@ -300,6 +308,15 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 void
 two_preagg_close_stored(TwoPreaggCtx *ctx)
 {
+	if (ctx->derived_cubes != NULL)
+	{
+		if (ctx->derived_cubes->derived != NULL)
+		{
+			sift_derived_list_unlock(ctx->derived_cubes->derived);
+			sift_derived_list_close(ctx->derived_cubes->derived);
+		}
+		ctx->derived_cubes = NULL;
+	}
 	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
 		sift_preagg_stored_close(stored);
 }

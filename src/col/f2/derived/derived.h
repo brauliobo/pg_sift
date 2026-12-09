@@ -58,6 +58,7 @@ typedef struct SiftDerivedBuild
 	SiftDerivedLedger ledger;
 	const SiftDerivedLedger *previous;
 	struct SiftDerivedListBuildView *lookup_view;
+	void	   *am_state;
 	int         capacity;
 	uint64      budget;
 	uint64      base_rows_rescanned;

@@ -34,11 +34,11 @@
 #include "table/f2/tbl.h"
 
 static SiftProjHostVis
-part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, FullTransactionId xmin, AggVisMap *vis)
+part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, bool heard, FullTransactionId xmin, AggVisMap *vis)
 {
 	SiftVisClass c = sift_vis_part_class(d, false, xmin);
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
-	.heap_host = h->heap != NULL,.sort_kind = sort_kind,.has_envelope = d->tid_max != 0};
+	.heap_host = h->heap != NULL,.sort_kind = sort_kind,.has_envelope = heard || d->tid_max != 0};
 
 	if (!in.inserts_settled && !in.heap_host && !sort_kind && !in.has_dv &&
 		FullTransactionIdIsValid(xmin) && FullTransactionIdIsValid(d->max_xid) &&
@@ -47,7 +47,7 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, FullTr
 		TransactionIdDidCommit(XidFromFullTransactionId(d->max_xid)))
 		in.inserts_settled = true;
 
-	if (in.inserts_settled && in.heap_host && !in.sort_kind && in.has_envelope)
+	if (in.inserts_settled && in.heap_host && !sort_kind && !heard && in.has_envelope)
 	{
 		in.dirty_vm = !sift_agg_vis_part_all_visible(vis, h->heap, d);
 		in.has_envelope = !vis->dirty.all_dirty && (BlockNumber) (d->tid_max >> 16) < vis->dirty.nheap_blocks && !vis->guard.remapped && sift_agg_vis_trusted(vis);
@@ -82,6 +82,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool 
 				nstaged = 0;
 	uint64	   *staged = h->heap != NULL ? sift_stage_dead(h->rel, h->snap, &nstaged) : NULL;
 	const SiftPendDelIndex *staged_px = sift_f2_staged_index(staged, nstaged);
+	const bool	heard = h->heap != NULL && !sort_kind && sift_f2_deletes_heard(h->rel, h->heap, h->snap);
 
 	for (int i = 0; i < plan->npartitions; i++)
 		total += plan->partlists[i].nparts;
@@ -110,7 +111,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool 
 			sift_dv_refresh_desc(h->rel, &b.part[b.n]);
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
-			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, xmin, &vm);
+			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, heard, xmin, &vm);
 			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, &list->parts[k]);
 			b.n++;
 		}

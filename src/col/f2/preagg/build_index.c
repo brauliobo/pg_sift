@@ -9,10 +9,12 @@
 
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/engine.h"
 #include "col/granule/int.h"
 #include "core/memtrack.h"
@@ -497,9 +499,19 @@ build_directory(Relation index, const PreaggPartInput *input, const SiftPreaggIn
 	}
 }
 
+static char *
+serialize_dv(const SiftDv *dv, uint32 *len)
+{
+	SiftDvHorizon hz;
+
+	sift_dvd_horizon_open(&hz);
+	return sift_dvd_serialize(dv, &hz.ops, len);
+}
+
 static void
 build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPartDesc *desc, uint32 part_id,
-		   const SiftPreaggIndexSpec *spec, const SiftDictEnc ***dicts_out, bool *base_dict_ok, uint32 *flags, SiftDerivedBuild *build, SiftSecInput *sec)
+		   const SiftPreaggIndexSpec *spec, const SiftDictEnc ***dicts_out, bool *base_dict_ok, uint32 *flags,
+		   SiftDerivedBuild *build, SiftSecInput *sec, const SiftDv **dv_out)
 {
 	SiftPart   *part = sift_part_open_desc(base->rel, desc, part_id);
 	const SiftGranuleDesc *dir = sift_part_granule_dir(base->rel, part);
@@ -528,6 +540,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		for (uint32 g = 0; g < part->hdr.ngranules; g++)
 			grows[g] = dir[g].nrows;
 		input.dv = sift_dv_read(base->rel, desc, part_id, grows);
+		if (dv_out != NULL && !has_lookup && !directory)
+			*dv_out = input.dv;
 	}
 	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
 	{
@@ -581,6 +595,231 @@ cleanup:
 	sift_derived_predicate_end(&predicate);
 }
 
+static bool
+try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+				  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
+{
+	const bool	dv_settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && part->dv_blk != InvalidBlockNumber;
+	const SiftDerivedRecord *old = build->previous != NULL ? sift_derived_record(build->previous, part->part_gen) : NULL;
+	SiftPart   *bpart;
+	const SiftGranuleDesc *dir;
+	uint16	   *grows;
+	SiftDv	   *dv;
+	SiftDv	   *prev_dv = NULL;
+	SiftPreaggDvGran *grans;
+	int			ngrans = 0;
+	SiftDerivedPredicate predicate = {0};
+	bool	   *pred_want = NULL;
+	bool	   *pred_phys = NULL;
+	MemoryContext gran_cx = NULL;
+	SiftSecInput sections[3] = {{.tag = SEC_PREAGG}};
+	int			nsections = 1;
+	int			p = 0;
+	bool		ok = false;
+
+	if (!dv_settled || part->ndead == 0 || old == NULL || old->link.derived_gen == 0 ||
+		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))
+		return false;
+	if (old->link.src_dv_gen == 0 && old->link.src_ndead != 0)
+		return false;
+	if (old->link.src_dv_gen != 0 &&
+		(part->ndead < old->link.src_ndead || part->ndead - old->link.src_ndead > SIFT_PREAGG_DEAD_MAX))
+		return false;
+	if (old->link.src_dv_gen == 0 && part->ndead > SIFT_PREAGG_DEAD_MAX)
+		return false;
+	bpart = sift_part_open_desc(base->rel, part, part_id);
+	if (base->store->host->build_col_remap != NULL &&
+		base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) != NULL)
+		return false;
+	dir = sift_part_granule_dir(base->rel, bpart);
+	grows = palloc_array(uint16, Max(bpart->hdr.ngranules, 1));
+	for (uint32 g = 0; g < bpart->hdr.ngranules; g++)
+		grows[g] = dir[g].nrows;
+	if (old->link.src_dv_gen != 0)
+	{
+		SiftPart   *old_part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
+		uint64		prev_len = 0;
+		void	   *prev_bytes = sift_part_read_section(index, old_part, SEC_DELVEC, &prev_len);
+		const SiftDvHeaderData *hdr;
+		SiftDvHorizon hz;
+		const char *why = NULL;
+
+		if (prev_bytes == NULL || prev_len < sizeof(*hdr) || prev_len > PG_UINT32_MAX)
+			return false;
+		hdr = (const SiftDvHeaderData *) prev_bytes;
+		if (hdr->part_gen != part->part_gen || hdr->dv_gen == 0 || hdr->dv_gen > old->link.src_dv_gen)
+			return false;
+		sift_dvd_horizon_open(&hz);
+		prev_dv = sift_dvd_deserialize(prev_bytes, (uint32) prev_len, part->part_gen, hdr->dv_gen, grows, &hz.ops, &why);
+		pfree(prev_bytes);
+		if (prev_dv == NULL)
+			return false;
+	}
+	dv = sift_dv_read(base->rel, part, part_id, grows);
+	grans = palloc0_array(SiftPreaggDvGran, Max(dv->ndirty, 1));
+	if (spec->predicate != NIL)
+	{
+		predicate = sift_derived_predicate_begin(heap, spec->predicate);
+		pred_want = palloc0_array(bool, spec->plan.ncols);
+		want_predicate(&(PreaggPartInput) {.base = base, .predicate = &predicate}, pred_want);
+		pred_phys = physical_columns(&(PreaggPartInput) {.base = base, .part = bpart}, pred_want);
+		gran_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg dv predicate");
+	}
+	for (int k = 0; k < dv->ndirty; k++)
+	{
+		const SiftDvGran *dg = &dv->gran[k];
+		const uint32 g = dg->granule_id;
+		const SiftDvGran *pg = NULL;
+		uint16		diff_buf[SIFT_PREAGG_DEAD_MAX];
+		uint16		ndiff = 0;
+		uint16	   *rows;
+		uint16		n = 0;
+
+		if (prev_dv != NULL && p < prev_dv->ndirty && prev_dv->gran[p].granule_id < g)
+			goto cleanup;
+		if (prev_dv != NULL && p < prev_dv->ndirty && prev_dv->gran[p].granule_id == g)
+			pg = &prev_dv->gran[p++];
+		if (dg->ndead == 0)
+		{
+			if (pg != NULL && pg->ndead > 0)
+				goto cleanup;
+			continue;
+		}
+		if (pg == NULL)
+		{
+			if (!sift_preagg_delta_ok(dir[g].nrows, dg->ndead))
+				goto cleanup;
+			ndiff = (uint16) dg->ndead;
+			memcpy(diff_buf, dg->rows, (Size) ndiff * sizeof(uint16));
+		}
+		else
+		{
+			int			i = 0,
+						j = 0;
+
+			if (dg->ndead == pg->ndead && memcmp(dg->rows, pg->rows, (Size) dg->ndead * sizeof(uint16)) == 0)
+				continue;
+			while (i < dg->ndead || j < pg->ndead)
+			{
+				if (j == pg->ndead || (i < dg->ndead && dg->rows[i] < pg->rows[j]))
+				{
+					if (ndiff >= SIFT_PREAGG_DEAD_MAX)
+						goto cleanup;
+					diff_buf[ndiff++] = dg->rows[i++];
+				}
+				else if (i < dg->ndead && dg->rows[i] == pg->rows[j])
+				{
+					i++;
+					j++;
+				}
+				else
+					goto cleanup;
+			}
+			if (ndiff == 0)
+				continue;
+			if (!sift_preagg_delta_ok(dir[g].nrows, ndiff))
+				goto cleanup;
+		}
+		rows = palloc_array(uint16, ndiff);
+		if (spec->predicate != NIL)
+		{
+			MemoryContext outer = MemoryContextSwitchTo(gran_cx);
+			SiftColIn  *cols = palloc_array(SiftColIn, base->store->spec.ncols);
+			const bool *selected;
+			bool		read_ok;
+
+			read_ok = read_granule(&(PreaggPartInput) {.base = base, .part = bpart, .predicate = &predicate},
+								   g, &dir[g], pred_want, pred_phys, cols, &selected);
+			if (read_ok)
+				for (int r = 0; r < ndiff; r++)
+					if (selected == NULL || selected[diff_buf[r]])
+						rows[n++] = diff_buf[r];
+			MemoryContextSwitchTo(outer);
+			MemoryContextReset(gran_cx);
+			if (!read_ok)
+				goto cleanup;
+		}
+		else
+		{
+			memcpy(rows, diff_buf, (Size) ndiff * sizeof(uint16));
+			n = ndiff;
+		}
+		if (n > 0)
+			grans[ngrans++] = (SiftPreaggDvGran) {.granule = g, .nrows = n, .rows = rows};
+		build->base_rows_rescanned += dir[g].nrows;
+	}
+	if (prev_dv != NULL && p < prev_dv->ndirty)
+		goto cleanup;
+	if (ngrans > 0)
+	{
+		SiftPreaggDvPart delta = {.desc = *part, .part_id = part_id, .ngrans = ngrans, .grans = grans};
+		SiftPreaggDvState *st = build->am_state;
+		const int max_deltas = MaxAllocSize / sizeof(SiftPreaggDvPart);
+		uint32		dvlen = 0;
+		char	   *dvdata;
+
+		if (st != NULL && st->ndeltas >= max_deltas)
+			goto cleanup;
+		if (!sift_preagg_dv_subtract_section(index, base->rel, spec, old, &delta, 1, sections, &nsections))
+			goto cleanup;
+		dvdata = serialize_dv(dv, &dvlen);
+		sections[nsections++] = (SiftSecInput) {.tag = SEC_DELVEC, .data = dvdata, .len = dvlen};
+	}
+	{
+		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = part->ndead, .src_dv_gen = part->dv_gen,
+			.flags = spec->granularity == SIFT_PREAGG_GLOBAL ? (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) : 0}};
+
+		if (ngrans > 0)
+		{
+			SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
+				.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
+
+			write_payload(index, &in, &record, build);
+		}
+		else
+		{
+			record.link.derived_gen = old->link.derived_gen;
+			record.part = old->part;
+		}
+		sift_derived_append(build, &record);
+		if ((record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) && ngrans > 0)
+		{
+			MemoryContext saved = MemoryContextSwitchTo(build->guard.cx);
+			SiftPreaggDvState *st = build->am_state;
+			SiftPreaggDvPart *dst;
+			const int max_deltas = MaxAllocSize / sizeof(SiftPreaggDvPart);
+
+			if (st == NULL)
+			{
+				build->am_state = st = palloc0_object(SiftPreaggDvState);
+				st->base_rel = base->rel;
+			}
+			if (st->ndeltas == st->cap)
+			{
+				st->cap = Min(Max(st->cap * 2, 4), max_deltas);
+				st->deltas = st->deltas != NULL ? repalloc_array(st->deltas, SiftPreaggDvPart, st->cap) :
+					palloc_array(SiftPreaggDvPart, st->cap);
+			}
+			dst = &st->deltas[st->ndeltas++];
+			*dst = (SiftPreaggDvPart) {.desc = *part, .part_id = part_id, .ngrans = ngrans,
+				.grans = palloc_array(SiftPreaggDvGran, ngrans)};
+			for (int k = 0; k < ngrans; k++)
+			{
+				dst->grans[k] = grans[k];
+				dst->grans[k].rows = palloc_array(uint16, grans[k].nrows);
+				memcpy(dst->grans[k].rows, grans[k].rows, (Size) grans[k].nrows * sizeof(uint16));
+			}
+			MemoryContextSwitchTo(saved);
+		}
+		ok = true;
+	}
+cleanup:
+	if (gran_cx != NULL)
+		MemoryContextDelete(gran_cx);
+	sift_derived_predicate_end(&predicate);
+	return ok;
+}
+
 void
 sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *opaque,
 					  const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
@@ -591,11 +830,12 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	const bool  dv_settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && part->dv_blk != InvalidBlockNumber;
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,.src_ndead = dv_settled ? part->ndead : 0,
 		.src_dv_gen = dv_settled ? part->dv_gen : 0}};
-	SiftSecInput sections[2] = {{.tag = SEC_PREAGG}};
+	SiftSecInput sections[3] = {{.tag = SEC_PREAGG}};
 	SiftSecInput *sec = &sections[0];
 	SiftPartIn  in = {.part_id = SIFT_DERIVED_PART_ID,.level = part->level,.ncols = spec->plan.ncols,
 		.nrows = part->nrows,.ngranules = part->ngranules,.sections = sections,.nsections = 1,.inline_extent_cap = -1};
 	bool        base_dict_ok = true;
+	const SiftDv *dv = NULL;
 
 	if (source->patched)
 	{
@@ -603,7 +843,10 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		sift_derived_append(build, &record);
 		return;
 	}
-	build_cube(heap, index, base, part, source->part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec);
+	if (spec->granularity != SIFT_PREAGG_GRANULE && spec->lookup.decl == NULL &&
+		try_fold_dv_delta(heap, index, base, spec, part, source->part_id, build))
+		return;
+	build_cube(heap, index, base, part, source->part_id, spec, &dicts, &base_dict_ok, &record.link.flags, build, sec, &dv);
 	if (spec->granularity == SIFT_PREAGG_GRANULE)
 		return;
 	if (sec->data != NULL && sec->tag == SEC_PREAGG && spec->granularity != SIFT_PREAGG_GRANULE && in.ngranules > 1)
@@ -621,10 +864,15 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 			SiftPartBuf dictsec = sift_dicts_section(dicts, spec->plan.ncols, base->store->spec.compress_alg, NULL);
 
 			if (dictsec.len > 0)
-				{
-				sections[1] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
-				in.nsections = lengthof(sections);
-			}
+				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
+		}
+		if (dv != NULL && dv_settled && spec->lookup.decl == NULL &&
+			!(record.link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))
+		{
+			uint32		dvlen = 0;
+			char	   *dvdata = serialize_dv(dv, &dvlen);
+
+			sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DELVEC, .data = dvdata, .len = dvlen};
 		}
 		write_payload(index, &in, &record, build);
 	}

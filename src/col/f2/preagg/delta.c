@@ -14,6 +14,7 @@
 #include "col/f2/preagg/delta.h"
 #include "core/hash.h"
 #include "core/int128.h"
+#include "core/memtrack.h"
 
 uint16
 sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, uint16 nb, uint16 *out, uint16 cap)
@@ -282,18 +283,25 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 				rv->dim[d][i] = !rv->dnull[d][i];
 				rv->dnull[d][i] = false;
 			}
-			for (uint32 i = 0; cd->dim_kind[d] == SIFT_PDIM_MONTH && i < n; i++)
-			{
-				if (rv->dnull[d][i])
-					continue;
-				if (rv->dim[d][i] < SIFT_PAG_MONTH_DAY_MIN || rv->dim[d][i] > SIFT_PAG_MONTH_DAY_MAX)
-					return false;
-				rv->dim[d][i] = sift_pag_date_month((int32) rv->dim[d][i]);
-			}
+			if (cd->dim_kind[d] == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(cd->dim_kind[d]) != 0)
+				for (uint32 i = 0; i < n; i++)
+				{
+					if (rv->dnull[d][i])
+						continue;
+					if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
+					{
+						if (rv->dim[d][i] < SIFT_PAG_MONTH_DAY_MIN || rv->dim[d][i] > SIFT_PAG_MONTH_DAY_MAX)
+							return false;
+						rv->dim[d][i] = sift_pag_date_month((int32) rv->dim[d][i]);
+					}
+					else if (!sift_preagg_trunc_value(cd->dim_kind[d], rv->dim[d][i], &rv->dim[d][i]))
+						return false;
+				}
 		}
 		else
 		{
-			rv->dict[d] = sift_granule_part_dict(v, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
+			rv->dict[d] = reads->cell_dict != NULL && reads->cell_dict[d] != NULL ?
+				reads->cell_dict[d] : sift_granule_part_dict(v, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
 			if (rv->dict[d] == NULL)
 				return false;
 			rv->dstr[d] = palloc(cap * sizeof(SiftStrCell));
@@ -715,7 +723,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 }
 
 static void
-flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, DistWork **dw)
+flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, DistWork **dw, MemoryContext dist_cx)
 {
 	const uint32 nd = sift_pag_cell_ndist(cd);
 
@@ -748,10 +756,12 @@ flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, 
 				*ref = (SiftPreaggDistRef) {.mode = SIFT_PDIST_EMPTY};
 			else
 			{
+				MemoryContext saved = MemoryContextSwitchTo(dist_cx);
 				const uint32 off = (uint32) gran->dist.len;
 
 				sift_part_buf_append(&gran->dist, vals, (uint64) kept * sizeof(int64));
 				sift_part_buf_append(&gran->dist, mbytes, (kept + 3) / 4);
+				MemoryContextSwitchTo(saved);
 				*ref = (SiftPreaggDistRef) {.off = off,.len = (uint16) (gran->dist.len - off),
 					.mode = (uint8) (SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED | (sat_touched ? SIFT_PDIST_SAT_TOUCHED : 0)),.count = kept};
 			}
@@ -802,115 +812,129 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0 && reads->per_fact;
+	MemoryContext old,
+				scratch,
+				dist_cx;
+	bool		ok = false;
 
 	if ((nrows != 0 && cd->nsketches != 0) || (per_fact && (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0))
 		return false;
-	bool		edim[SIFT_PREAGG_MAX_DIMS] = {0},
-				emeas[SIFT_PREAGG_MAX_MEAS] = {0},
-				edist[SIFT_PREAGG_MAX_DIST] = {0};
-	bool		row_dim = false,
-				has_lay = false;
-	SiftArrayLayout lay = {0};
-	uint32	   *erows = NULL;
-	uint32		nerows = 0;
-	RowVals		rv = {0};
-	CellIndex	ix;
-	char	   *work = palloc(Max(gran->ncells, 1) * (uint64) size);
-	DistWork  **dw = reads->dist != 0 && nd > 0 ? palloc0(Max(gran->ncells, 1) * (Size) nd * sizeof(DistWork *)) : NULL;
-	SubFactAcc *sfa = NULL;
-	/* check-memory: allow bounded to one granule */
-	SubFactSlot *sf_map = per_fact ? palloc0(Max(gran->ncells, 1) * sizeof(SubFactSlot)) : NULL;
-	int			sfa_cap = 0;
-
-	if (elements && (cd->ndims > 0 || cd->nmeasures > 0) && !leaves_in_granule(cd, v))
-		return false;
-	if (elements && (cd->ndims > 0 || cd->nmeasures > 0))
+	old = CurrentMemoryContext;
+	dist_cx = gran->cells != NULL ? GetMemoryChunkContext(gran->cells) : old;
+	scratch = sift_mem_allocset_create(old, "sift preagg subtract");
+	MemoryContextSwitchTo(scratch);
 	{
-		const uint16 len_col = (uint16) (v->hdr->chunks[elem_group_leaf(cd, v) + 1].flags >> SIFT_CHUNK_GROUP_SHIFT);
-		uint32		total = 0;
+		bool		edim[SIFT_PREAGG_MAX_DIMS] = {0},
+					emeas[SIFT_PREAGG_MAX_MEAS] = {0},
+					edist[SIFT_PREAGG_MAX_DIST] = {0};
+		bool		row_dim = false,
+					has_lay = false;
+		SiftArrayLayout lay = {0};
+		uint32	   *erows = NULL;
+		uint32		nerows = 0;
+		RowVals		rv = {0};
+		CellIndex	ix;
+		char	   *work = palloc(Max(gran->ncells, 1) * (uint64) size);
+		DistWork  **dw = reads->dist != 0 && nd > 0 ? palloc0(Max(gran->ncells, 1) * (Size) nd * sizeof(DistWork *)) : NULL;
+		SubFactAcc *sfa = NULL;
+		/* check-memory: allow bounded to one granule */
+		SubFactSlot *sf_map = per_fact ? palloc0(Max(gran->ncells, 1) * sizeof(SubFactSlot)) : NULL;
+		int			sfa_cap = 0;
 
-		for (int d = 0; d < cd->ndims; d++)
-			edim[d] = (v->hdr->chunks[cd->dim_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
-		for (int m = 0; m < cd->nmeasures; m++)
-			emeas[m] = (v->hdr->chunks[cd->meas_leaf[m] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
-		for (int d = 0; d < cd->ndistinct; d++)
-			edist[d] = (v->hdr->chunks[cd->dist_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
-		row_dim = (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && !edim[0];
-		has_lay = sift_granule_array_layout(v, len_col, &lay);
-		for (int i = 0; has_lay && i < nrows; i++)
-			total += lay.offsets[rows[i] + 1] - lay.offsets[rows[i]];
-		nerows = total;
-		if (nerows > 0)
+		if (elements && (cd->ndims > 0 || cd->nmeasures > 0) && !leaves_in_granule(cd, v))
+			goto done;
+		if (elements && (cd->ndims > 0 || cd->nmeasures > 0))
 		{
-			uint32		k = 0;
-
-			/* check-memory: allow bounded to one granule's elements */
-			erows = palloc((Size) nerows * sizeof(uint32));
-			for (int i = 0; i < nrows; i++)
-				for (uint32 e = lay.offsets[rows[i]]; e < lay.offsets[rows[i] + 1]; e++)
-					erows[k++] = e;
-		}
-	}
-	if (!read_rows(cd, v, rows, nrows, erows, nerows, edim, emeas, edist, reads, &rv))
-		return false;
-	if (gran->ncells > 0)
-		memcpy(work, gran->cells, (uint64) gran->ncells * size);
-	if (!index_cells(cd, work, gran->ncells, &rv, &ix))
-		return false;
-	for (int i = 0, e_i = 0; i < nrows; i++)
-	{
-		if (!elements)
-		{
-			const int	di[SIFT_PREAGG_MAX_DIMS] = {i, i, i, i};
-			uint32		cidx = 0;
-			SiftPreaggGroupHdr *grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
-
-			if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, NULL, i, i))
-				return false;
-			continue;
-		}
-		if (row_dim)
-		{
-			int			di[SIFT_PREAGG_MAX_DIMS] = {0};
-			uint32		fnull = 0;
-			SiftPreaggGroupHdr *grp;
+			const uint16 len_col = (uint16) (v->hdr->chunks[elem_group_leaf(cd, v) + 1].flags >> SIFT_CHUNK_GROUP_SHIFT);
+			uint32		total = 0;
 
 			for (int d = 0; d < cd->ndims; d++)
+				edim[d] = (v->hdr->chunks[cd->dim_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
+			for (int m = 0; m < cd->nmeasures; m++)
+				emeas[m] = (v->hdr->chunks[cd->meas_leaf[m] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
+			for (int d = 0; d < cd->ndistinct; d++)
+				edist[d] = (v->hdr->chunks[cd->dist_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
+			row_dim = (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && !edim[0];
+			has_lay = sift_granule_array_layout(v, len_col, &lay);
+			for (int i = 0; has_lay && i < nrows; i++)
+				total += lay.offsets[rows[i] + 1] - lay.offsets[rows[i]];
+			nerows = total;
+			if (nerows > 0)
 			{
-				di[d] = edim[d] ? 0 : i;
-				fnull |= (uint32) edim[d] << d;
-			}
-			grp = indexed_group_at(cd, work, &ix, &rv, di, fnull, NULL);
-			if (grp == NULL || grp->row_count == 0)
-				return false;
-			grp->row_count--;
-		}
-		if (has_lay)
-		{
-			const uint32 cnt = lay.offsets[rows[i] + 1] - lay.offsets[rows[i]];
-			int			nsfa = 0;
+				uint32		k = 0;
 
-			for (uint32 k = 0; k < cnt; k++, e_i++)
+				/* check-memory: allow bounded to one granule's elements */
+				erows = palloc((Size) nerows * sizeof(uint32));
+				for (int i = 0; i < nrows; i++)
+					for (uint32 e = lay.offsets[rows[i]]; e < lay.offsets[rows[i] + 1]; e++)
+						erows[k++] = e;
+			}
+		}
+		if (!read_rows(cd, v, rows, nrows, erows, nerows, edim, emeas, edist, reads, &rv))
+			goto done;
+		if (gran->ncells > 0)
+			memcpy(work, gran->cells, (uint64) gran->ncells * size);
+		if (!index_cells(cd, work, gran->ncells, &rv, &ix))
+			goto done;
+		for (int i = 0, e_i = 0; i < nrows; i++)
+		{
+			if (!elements)
 			{
-				int			di[SIFT_PREAGG_MAX_DIMS];
+				const int	di[SIFT_PREAGG_MAX_DIMS] = {i, i, i, i};
 				uint32		cidx = 0;
+				SiftPreaggGroupHdr *grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
+
+				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, NULL, i, i))
+					goto done;
+				continue;
+			}
+			if (row_dim)
+			{
+				int			di[SIFT_PREAGG_MAX_DIMS] = {0};
+				uint32		fnull = 0;
 				SiftPreaggGroupHdr *grp;
 
 				for (int d = 0; d < cd->ndims; d++)
-					di[d] = edim[d] ? e_i : i;
-				grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
-				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, per_fact && grp != NULL ? sub_fact_for(&sfa, &nsfa, &sfa_cap, sf_map, cidx, i + 1) : NULL, i, e_i))
-					return false;
+				{
+					di[d] = edim[d] ? 0 : i;
+					fnull |= (uint32) edim[d] << d;
+				}
+				grp = indexed_group_at(cd, work, &ix, &rv, di, fnull, NULL);
+				if (grp == NULL || grp->row_count == 0)
+					goto done;
+				grp->row_count--;
 			}
-			if (per_fact && nsfa > 0 && !subtract_row_facts(cd, work, reads, sfa, nsfa))
-				return false;
+			if (has_lay)
+			{
+				const uint32 cnt = lay.offsets[rows[i] + 1] - lay.offsets[rows[i]];
+				int			nsfa = 0;
+
+				for (uint32 k = 0; k < cnt; k++, e_i++)
+				{
+					int			di[SIFT_PREAGG_MAX_DIMS];
+					uint32		cidx = 0;
+					SiftPreaggGroupHdr *grp;
+
+					for (int d = 0; d < cd->ndims; d++)
+						di[d] = edim[d] ? e_i : i;
+					grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
+					if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, per_fact && grp != NULL ? sub_fact_for(&sfa, &nsfa, &sfa_cap, sf_map, cidx, i + 1) : NULL, i, e_i))
+						goto done;
+				}
+				if (per_fact && nsfa > 0 && !subtract_row_facts(cd, work, reads, sfa, nsfa))
+					goto done;
+			}
 		}
+		if (dw != NULL)
+			flush_dist_work(cd, gran, work, dw, dist_cx);
+		if (gran->ncells > 0)
+			memcpy(gran->cells, work, (uint64) gran->ncells * size);
+		ok = true;
 	}
-	if (dw != NULL)
-		flush_dist_work(cd, gran, work, dw);
-	if (gran->ncells > 0)
-		memcpy(gran->cells, work, (uint64) gran->ncells * size);
-	return true;
+done:
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	return ok;
 }
 
 bool

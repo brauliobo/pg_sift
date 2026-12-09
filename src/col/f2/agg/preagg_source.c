@@ -29,7 +29,9 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
 
 	for (int i = 0; i < parts.n; i++)
-		if (parts.part[i].level > 0 && parts.vis[i] == SPV_CLEAN && (parts.cd_bloom[i] & att_bloom) == 0 &&
+		if (parts.part[i].level > 0 &&
+			(parts.vis[i] == SPV_CLEAN || parts.vis[i] == SPV_SETTLED_DV) &&
+			(parts.cd_bloom[i] & att_bloom) == 0 &&
 			!sift_proj_part_meets_pend(&parts.part[i], parts.seg_pdel[parts.part_seg[i]]))
 			result.clean[result.nclean++] = &parts.part[i];
 	qsort(result.clean, result.nclean, sizeof(*result.clean), by_gen);

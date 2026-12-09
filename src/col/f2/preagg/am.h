@@ -32,6 +32,29 @@ typedef struct SiftPreaggIndexSpec
 	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 
+typedef struct SiftPreaggDvGran
+{
+	uint32		granule;
+	uint16		nrows;
+	uint16	   *rows;
+} SiftPreaggDvGran;
+
+typedef struct SiftPreaggDvPart
+{
+	SiftPartDesc desc;
+	uint32		part_id;
+	int			ngrans;
+	SiftPreaggDvGran *grans;
+} SiftPreaggDvPart;
+
+typedef struct SiftPreaggDvState
+{
+	Relation	base_rel;
+	int			ndeltas;
+	int			cap;
+	SiftPreaggDvPart *deltas;
+} SiftPreaggDvState;
+
 extern void sift_preagg_validate_measures(const char *value);
 extern void sift_preagg_validate_sketches(const char *value);
 extern void sift_preagg_validate_unnest(const char *value);
@@ -45,6 +68,9 @@ extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDeri
 								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 
 extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
+extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
+											const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
+											SiftSecInput sec[2], int *nsections);
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old);
