@@ -1,1 +1,1 @@
-col/f2/derived_scale_bounds	src/col/f2/build/build.c:sift_f2_ambuild src/col/f2/preagg/v2.c:sift_preagg_v2_add_granule
+col/f2/derived_scale_bounds	src/col/f2/build/build.c:sift_f2_ambuild src/col/f2/preagg/merge_index.c:sift_preagg_index_finish src/col/f2/preagg/v2.c:sift_preagg_v2_add_granule

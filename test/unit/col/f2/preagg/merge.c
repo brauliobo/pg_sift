@@ -573,6 +573,52 @@ check_dictionary_union(void)
 	pgshim_reset();
 }
 
+static void
+check_truncation(void)
+{
+	const int64 day = SIFT_PAG_DAY_US;
+	const struct
+	{
+		SiftPreaggDimKind kind;
+		int64 raw;
+		int64 want;
+	} cases[] = {
+		{SIFT_PDIM_TS_MINUTE, -1, -SIFT_DATEBIN_MINUTE},
+		{SIFT_PDIM_TS_HOUR, -1, -SIFT_DATEBIN_HOUR},
+		{SIFT_PDIM_TS_DAY, -1, -day},
+		{SIFT_PDIM_TS_WEEK, 0, -5 * day},
+		{SIFT_PDIM_TS_WEEK, 2 * day, 2 * day},
+		{SIFT_PDIM_TS_MONTH, -1, -31 * day},
+		{SIFT_PDIM_TS_QUARTER, -1, -92 * day},
+		{SIFT_PDIM_TS_YEAR, -1, -365 * day},
+		{SIFT_PDIM_DATE_HOUR, -1, -day},
+		{SIFT_PDIM_DATE_MONTH, -1, -31 * day},
+		{SIFT_PDIM_DATE_YEAR, PG_INT32_MAX, PG_INT64_MAX},
+		{SIFT_PDIM_DATE_WEEK, PG_INT32_MIN, PG_INT64_MIN}
+	};
+	int64 out;
+
+	for (int i = 0; i < lengthof(cases); i++)
+		SIFT_CHECK(sift_preagg_trunc_value(cases[i].kind, cases[i].raw, &out) && out == cases[i].want);
+	SIFT_CHECK(!sift_preagg_trunc_value(SIFT_PDIM_DATE_MONTH, PG_INT32_MAX - 1, &out));
+}
+
+static void
+check_append_rollup(const SiftPreaggMergePart *parts, const SiftPreaggMergeDicts *dicts)
+{
+	FixturePart prior = {.part.hdr = {.ncols = 4,.ngranules = 1}};
+	FixturePart merged = {.part.hdr = {.ncols = 4,.ngranules = 1}};
+	SiftPreaggMergePart inputs[2];
+
+	prior.bytes = sift_preagg_merge_parts(parts, 2, SIFT_PREAGG_GLOBAL, dicts, &prior.section.len);
+	SIFT_CHECK(prior.bytes != NULL);
+	inputs[0] = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &prior.part)};
+	inputs[1] = parts[1];
+	merged.bytes = sift_preagg_merge_parts(inputs, 2, SIFT_PREAGG_GLOBAL, dicts, &merged.section.len);
+	SIFT_CHECK(merged.bytes != NULL);
+	check_gran(sift_preagg_part_open(NULL, &merged.part), 0, 3);
+}
+
 int
 main(void)
 {
@@ -588,6 +634,7 @@ main(void)
 	check_overflow();
 	check_fact_rollup();
 	check_sketch_rollups();
+	check_truncation();
 	check_distinct_overflow();
 	check_merge_shape();
 	check_bad_distinct_length();
@@ -598,6 +645,7 @@ main(void)
 		input[i].part = sift_preagg_part_open(NULL, &src[i].part);
 	}
 	input[1].remap = remap;
+	check_append_rollup(input, &(SiftPreaggMergeDicts) {.base = dicts,.ncols = lengthof(dicts)});
 	for (int i = 0; i < lengthof(modes); i++)
 	{
 		const uint32 ng = modes[i] == SIFT_PREAGG_GRANULE ? 2 : 1;

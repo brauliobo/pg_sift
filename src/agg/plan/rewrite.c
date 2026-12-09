@@ -414,28 +414,16 @@ sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
 		*lo = Max(*lo, tmin - delta);
 }
 
-/* ---- date_trunc ---- */
-
 bool
-sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us)
+sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us, bool *date_source)
 {
-	static const struct
-	{
-		const char *unit;
-		int64		us;
-	}			units[] = {{"microseconds", 1}, {"milliseconds", 1000}, {"second", 1000000}, {"minute", 60000000}, {"hour", 3600000000}, {"day", 86400000000}};
-	const FuncExpr *f = (const FuncExpr *) sift_agg_strip_zero_interval((const Node *) e);
-	const Const *unit;
+	const Expr *arg = sift_agg_date_trunc_source((const Expr *) sift_agg_strip_zero_interval((const Node *) e), stride_us);
 
-	if (!IsA(f, FuncExpr) || list_length(f->args) != 2 || !func_named(f->funcid, "date_trunc") || !IsA(linitial(f->args), Const))
+	if (arg == NULL || !rs->column(rs->ctx, arg, false, src))
 		return false;
-	unit = linitial(f->args);
-	if (unit->constisnull || !rs->column(rs->ctx, lsecond(f->args), false, src) || src->typid != TIMESTAMPOID)
-		return false;
-	for (int i = 0; i < lengthof(units); i++)
-		if (strcmp(TextDatumGetCString(unit->constvalue), units[i].unit) == 0)
-		{ *stride_us = units[i].us; return true; }
-	return false;
+	*date_source = src->typid == DATEOID;
+	src->typid = TIMESTAMPOID;
+	return true;
 }
 
 /* ---- + - * of float8 ---- */

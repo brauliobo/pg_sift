@@ -369,8 +369,10 @@ TESTING_REGRESS += col/zone/keep
 TESTING_REGRESS += col/zone/window
 
 TESTING_REGRESS += col/f2/derived_preagg_core
+TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_lookup
 TESTING_REGRESS += col/f2/derived_preagg_merge
 TESTING_REGRESS += col/f2/derived_preagg_review
 TESTING_REGRESS += col/f2/derived_preagg_unnest
 TESTING_REGRESS += col/f2/derived_proj_lifecycle
+TESTING_REGRESS += col/f2/derived_scale_bounds

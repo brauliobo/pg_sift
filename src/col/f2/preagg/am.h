@@ -22,6 +22,7 @@ typedef struct SiftPreaggIndexSpec
 	SiftPreaggPlan plan;
 	int         group_leaf;
 	Bitmapset  *dict_leaves;
+	Bitmapset  *image_leaves;
 	Bitmapset  *input_leaves;
 	List       *predicate;
 	SiftListLookupSource lookup;

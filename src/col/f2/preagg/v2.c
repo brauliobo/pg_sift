@@ -120,14 +120,8 @@ col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 		return true;
 	}
 	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
-	if (kind >= SIFT_PDIM_TS_DAY && *v != PG_INT64_MIN && *v != PG_INT64_MAX)
-	{
-		int64       day = sift_pag_floor_div(*v, SIFT_PAG_DAY_US);
-
-		if (kind == SIFT_PDIM_TS_MONTH)
-			day = sift_pag_month_first_day(sift_pag_date_month((int32) day));
-		*v = day * SIFT_PAG_DAY_US;
-	}
+	if (sift_preagg_trunc_stride(kind) != 0)
+		return sift_preagg_trunc_value(kind, *v, v);
 	return true;
 }
 
@@ -369,30 +363,30 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 
 /* A column the cube reads that holds a value the column cannot keep leaves the granule out */
 static bool
-cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int nvals)
+cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int nvals, const bool *selected)
 {
 	for (int i = 0; i < cd->ndims + cd->nmeasures + cd->ndistinct; i++)
 	{
 		const int	leaf = i < cd->ndims ? cd->dim_leaf[i] : i < cd->ndims + cd->nmeasures ? cd->meas_leaf[i - cd->ndims] : cd->dist_leaf[i - cd->ndims - cd->nmeasures];
 		const SiftColIn *c = &cols[leaf];
 		const int	n = c->group1 == 0 ? nrows : nvals;
+		const bool *keep = c->group1 == 0 ? selected : NULL;
 
 		for (int r = 0; c->tag != NULL && r < n; r++)
-			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
+			if ((keep == NULL || keep[r]) && c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
 				return false;
-		if (i < cd->ndims && cd->dim_kind[i] >= SIFT_PDIM_MONTH)
+		if (i < cd->ndims && (cd->dim_kind[i] == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(cd->dim_kind[i]) != 0))
 		{
-			const bool  timestamp = cd->dim_kind[i] >= SIFT_PDIM_TS_DAY;
-
 			if (c->kind != SIFT_CELL_INT)
 				return false;
 			for (int r = 0; r < n; r++)
 			{
-				const int64 value = c->i[r];
-				const int64 day = timestamp ? sift_pag_floor_div(value, SIFT_PAG_DAY_US) : value;
+				int64 truncated;
 
-				if ((c->isnull == NULL || !c->isnull[r]) && !(timestamp && (value == PG_INT64_MIN || value == PG_INT64_MAX)) &&
-					(day < SIFT_PAG_MONTH_DAY_MIN || day > SIFT_PAG_MONTH_DAY_MAX))
+				if ((keep != NULL && !keep[r]) || (c->isnull != NULL && c->isnull[r]))
+					continue;
+				if (cd->dim_kind[i] == SIFT_PDIM_MONTH ? (c->i[r] < SIFT_PAG_MONTH_DAY_MIN || c->i[r] > SIFT_PAG_MONTH_DAY_MAX) :
+					!sift_preagg_trunc_value(cd->dim_kind[i], c->i[r], &truncated))
 					return false;
 			}
 		}
@@ -454,11 +448,11 @@ list_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int n
 
 /* The granule is one the cube can hold: the columns it reads, and those of the elements it folds, hold no value they cannot */
 static bool
-cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, int nvals)
+cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, int nvals, const bool *selected)
 {
 	if (cd->flags & SIFT_PCUBE_LIST)
-		return list_exact(cd, cols, ncols, nvals) && cols_exact(cd, cols, nrows, nvals) && lengths_exact(cd, cols, nrows);
-	return cols_exact(cd, cols, nrows, nvals) && (!(cd->flags & SIFT_PCUBE_ELEMENTS) || lengths_exact(cd, cols, nrows));
+		return list_exact(cd, cols, ncols, nvals) && cols_exact(cd, cols, nrows, nvals, selected) && lengths_exact(cd, cols, nrows);
+	return cols_exact(cd, cols, nrows, nvals, selected) && (!(cd->flags & SIFT_PCUBE_ELEMENTS) || lengths_exact(cd, cols, nrows));
 }
 
 static RowFactAcc *
@@ -542,7 +536,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 		*ncells = 1;
 		return true;
 	}
-	if (!cube_exact(cd, cols, ncols, nrows, nvals))
+	if (!cube_exact(cd, cols, ncols, nrows, nvals, selected))
 		return false;
 	for (int i = 0; i < cd->nsketches; i++)
 	{

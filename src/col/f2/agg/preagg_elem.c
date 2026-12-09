@@ -82,14 +82,14 @@ sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd
 		const int leaf = cd->dim_leaf[d];
 		const SiftPartDict *pd;
 
-		if (cd->dim_kind[d] != SIFT_PDIM_DICT32)
+		if (!sift_preagg_dict_dim(cd->dim_kind[d]))
 			continue;
 		pd = derived && leaf >= SIFT_DERIVED_LEAF_BASE
 			? sift_derived_list_dict(derived, leaf - SIFT_DERIVED_LEAF_BASE)
 			: sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
-		if (pd == NULL)
+		if (pd == NULL && cd->dim_kind[d] == SIFT_PDIM_DICT32)
 			return false;
-		dict[d] = key_dict(o, pd);
+		dict[d] = pd != NULL ? key_dict(o, pd) : (SiftKeyDict) {0};
 		if (leaf >= SIFT_DERIVED_LEAF_BASE)
 			dict[d].gen = 0;
 	}
@@ -97,11 +97,11 @@ sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd
 }
 
 bool
-sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, bool is_str, SiftKeyDict *out)
+sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, SiftPreaggDimKind kind, SiftKeyDict *out)
 {
 	const SiftPartDict *pd = sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
 
-	if (is_str != (pd != NULL))
+	if (kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != (pd != NULL))
 		return false;
 	if (pd != NULL)
 		*out = key_dict(o, pd);
@@ -244,6 +244,8 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 {
 	if (!sift_agg_preagg_row_dim(d) || d->lane != 0 || sift_col_def_is_wide(d))
 		return false;
+	if (kind == SIFT_PDIM_IMAGE32)
+		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (kind != SIFT_PDIM_DICT32 && d->store != SIFT_COLS_INT)
 		return false;
 	if (kind == SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT))
@@ -261,6 +263,8 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
 			boundary_aligned(p->op, p->vals[0].v.i, kind == SIFT_PDIM_MONTH ? 1 : SIFT_PAG_DAY_US, kind != SIFT_PDIM_TS_DAY);
 	}
+	if (sift_preagg_trunc_stride(kind) != 0)
+		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
 		return false;
 	for (int j = 0; j < p->nvals; j++)
@@ -352,6 +356,7 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 		return int_dim_pred(ps, p, grp->keys[d]);
 	if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
 		return sift_agg_preagg_month_pred_verdict(p, (int32) grp->keys[d]) == Z_ALL;
+	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
 	{
 		const SiftGranuleDict *dict = &dicts[d].d;
 		const uint32 code = sift_granule_dict_code(grp->keys[d], dict);
@@ -359,6 +364,7 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 
 		return sift_f2_str_pred_in(ps, p, dict->bytes + off, dict->off[code + 1] - off);
 	}
+	return false;
 }
 
 static bool

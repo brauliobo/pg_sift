@@ -67,6 +67,20 @@ find_leaf(const SiftColSchema *base, int parent, const char *name)
 	return -1;
 }
 
+SiftPreaggDimKind
+sift_preagg_dimension_kind(const SiftColDef *d)
+{
+	if (sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
+		return 0;
+	if (d->store == SIFT_COLS_INT)
+		return SIFT_PDIM_INT64;
+	if (d->store != SIFT_COLS_STR)
+		return 0;
+	if (d->type == SIFT_COLT_TEXT)
+		return SIFT_PDIM_DICT32;
+	return d->type == SIFT_COLT_UUID || d->type == SIFT_COLT_BYTEA ? SIFT_PDIM_IMAGE32 : 0;
+}
+
 static bool
 numeric_leaf(const SiftColDef *leaf)
 {
@@ -129,15 +143,8 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 				leaf = base->ncols + out;
 		if (leaf < 0)
 			return psprintf("dimension \"%s\" is not in the selected base paths", name);
-		if (leaf < base->ncols)
-		{
-			const SiftColDef *dim = &base->cols[leaf];
-
-			if ((dim->flags & SIFT_COLD_LOSSY) || sift_col_def_is_wide(dim) ||
-				!((dim->store == SIFT_COLS_INT && dim->type != SIFT_COLT_NUMERIC) ||
-				  (dim->store == SIFT_COLS_STR && dim->type == SIFT_COLT_TEXT)))
-				return psprintf("dimension \"%s\" cannot be grouped in preagg cells", name);
-		}
+		if (leaf < base->ncols && sift_preagg_dimension_kind(&base->cols[leaf]) == 0)
+			return psprintf("dimension \"%s\" cannot be grouped in preagg cells", name);
 		for (int d = 0; d < i; d++)
 			if (paths.dim[d] == leaf)
 				return psprintf("dimension \"%s\" is listed more than once", spec->dims[i]);
@@ -198,7 +205,7 @@ sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, 
 		else if (numeric_leaf(d))
 			spec.kind = SIFT_PSK_KLL;
 	}
-	else if (d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT)
+	else if (d->store == SIFT_COLS_STR && (d->type == SIFT_COLT_TEXT || d->type == SIFT_COLT_UUID))
 		spec.kind = SIFT_PSK_HLL_BYTES;
 	else if (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_DATE)
 		spec.kind = SIFT_PSK_HLL32;

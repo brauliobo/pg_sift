@@ -277,7 +277,7 @@ merge_group(MergeGroups *groups, const SiftPreaggMergePart *part, const SiftPrea
 	for (int d = 0; d < SIFT_PREAGG_MAX_DIMS; d++)
 		if (d >= cd->ndims || (key.dim_null_mask & (1U << d)) != 0)
 			key.keys[d] = 0;
-		else if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
+		else if (sift_preagg_dict_dim(cd->dim_kind[d]))
 		{
 			const SiftDictEnc *dict = merge_dict(groups, cd->dim_leaf[d]);
 

@@ -118,7 +118,7 @@ sift_f1_cal_key_open(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLay
 	k = MemoryContextAllocZero(cx, sizeof(SiftF1CalKey));
 	k->x = x;
 	if (bin != NULL)
-		k->bin = (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.stride_status = bin->status};
+		k->bin = sift_agg_datebin(bin);
 	k->typid = l->typid;
 	k->cells = cells;
 	k->in = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);

@@ -54,7 +54,8 @@ extern const Var *sift_agg_affine_of(const Expr *e, int64 *delta, Oid *type);
 extern void sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi);
 
 /* e is date_trunc(unit, timestamp column) of a unit of fixed length: its source column and the bin (key: the index the scan gives it) */
-extern bool sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us);
+extern const Expr *sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us);
+extern bool sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us, bool *date_source);
 
 /* e is a key or an argument the scan computes: its derivation (src and the conditions are columns of the index) and the type of the vector; key: a key (else an argument) */
 extern bool sift_agg_derive_of(const SiftAggResolver *rs, const Expr *e, bool key, SiftAggDerive *d, Oid *restype);

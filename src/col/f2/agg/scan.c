@@ -383,7 +383,7 @@ setup_spec(AggScan *s, const int *first)
 		AggBin	   *bn = &s->bins[s->nbins++];
 
 		bn->key = spec->bin[b].key;
-		bn->bin = (SiftDateBin) {.stride_us = spec->bin[b].stride_us,.origin = spec->bin[b].origin,.stride_status = spec->bin[b].status};
+		bn->bin = sift_agg_datebin(&spec->bin[b]);
 		bn->src = s->keyvec[bn->key];
 		bn->out = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		bn->nulls = palloc0(SIFT_VEC_WORDS * sizeof(uint64));

@@ -15,15 +15,6 @@
 #include "agg/batch.h"
 #include "agg/win/datebin.h"
 
-#define SIFT_TS_MIN_VALID	INT64CONST(-211813488000000000)
-#define SIFT_TS_END_VALID	INT64CONST(9223371331200000000)
-
-static inline bool
-sift_ts_finite(int64 t)
-{
-	return t != INT64_MIN && t != INT64_MAX;
-}
-
 /* timestamp_bin of one finite or infinite source for a stride that is positive (the checks and their order are PostgreSQL's), or its date_trunc('month') for SIFT_DATEBIN_MONTH */
 extern SiftDateBinStatus sift_datebin_row(int64 ts, int64 origin, int64 stride, int64 *out);
 

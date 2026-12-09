@@ -156,17 +156,6 @@ json_member_datum(const ColView *cv, int r, Datum *out)
 	return true;
 }
 
-static SiftUuid16
-uuid16_of(const char *p)
-{
-	uint64		hi;
-	uint64		lo;
-
-	memcpy(&hi, p, sizeof(hi));
-	memcpy(&lo, p + sizeof(hi), sizeof(lo));
-	return (SiftUuid16) {.hi = pg_ntoh64(hi),.lo = pg_ntoh64(lo)};
-}
-
 /*
  * A key and nothing else, of a numeric of one integer lane or of a uuid of an index: the batch as the native vector the interner of the key reads by its bytes, which makes the datum of a value once
  * (agg/datum.c), a NaN in nan. False when a row holds a number its lane does not (an infinity, more digits): only a datum holds it.
@@ -197,7 +186,7 @@ fill_native_key(AggCol *c, const ColView *head, int off, int n, const uint64 *ma
 			else if (num)
 				((int64 *) v->data)[i] = head->i[r];
 			else
-				((SiftUuid16 *) v->data)[i] = uuid16_of(head->s[r]);
+				((SiftUuid16 *) v->data)[i] = sift_uuid16_from_bytes(head->s[r]);
 			c->valid[w] |= (uint64) !head->isnull[r] << (i & 63);
 		}
 	v->type = num ? SVEC_NUM64 : SVEC_UUID;

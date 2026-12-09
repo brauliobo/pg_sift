@@ -178,7 +178,8 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 		case SAGG_BOOL_AND:
 			return cls == SAGG_C_BOOL && (a->arg.jleaf == 0 ? a->arg.attno > 0 : paths);
 		case SAGG_COUNT_DISTINCT:
-			return (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT || (paths && a->arg.jleaf > 0 && cls == SAGG_C_BOOL)) && a->arg.typid != NUMERICOID;
+			return cls == SAGG_C_I32 || (cls == SAGG_C_I64 && (paths || a->arg.typid != NUMERICOID)) || cls == SAGG_C_TEXT ||
+				(paths && (a->arg.typid == UUIDOID || a->arg.typid == BYTEAOID || (a->arg.jleaf > 0 && cls == SAGG_C_BOOL)));
 		case SAGG_GEN_PG:
 			return sketches && sift_agg_agg_sketch(spec, a);
 		default:
@@ -194,7 +195,8 @@ key_cubeable(const SiftAggSpec *spec, int i, bool paths, bool sets)
 
 	if (!sets && sift_agg_key_bin(spec, i) != NULL)
 		return false;
-	return k->src == SAGG_SRC_ATTR && (k->jleaf == 0 || (paths && k->jmember == 0 && !k->jtype)) && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k);
+	return k->src == SAGG_SRC_ATTR && (k->jleaf == 0 || (paths && k->jmember == 0 && !k->jtype)) && k->derive == 0 && ((paths && (k->typid == NUMERICOID || k->typid == UUIDOID || k->typid == BYTEAOID)) ||
+		 ((cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k)));
 }
 
 bool

@@ -15,7 +15,9 @@ static const SiftColDef leaves[] = {
 	{.parent = 8,.kind = SIFT_COLK_SCALAR,.path = "more.items[].status",.type = SIFT_COLT_TEXT,.store = SIFT_COLS_STR},
 	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "amount",.type = SIFT_COLT_NUMERIC,.store = SIFT_COLS_INT},
 	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "uuid",.type = SIFT_COLT_UUID,.store = SIFT_COLS_STR},
-	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "lossy",.type = SIFT_COLT_TEXT,.store = SIFT_COLS_STR,.flags = SIFT_COLD_LOSSY}
+	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "payload",.type = SIFT_COLT_BYTEA,.store = SIFT_COLS_STR},
+	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "lossy",.type = SIFT_COLT_TEXT,.store = SIFT_COLS_STR,.flags = SIFT_COLD_LOSSY},
+	{.parent = -1,.kind = SIFT_COLK_SCALAR,.name = "wide_amount",.type = SIFT_COLT_NUMERIC,.store = SIFT_COLS_INT,.lanes = 2}
 };
 
 int
@@ -23,6 +25,7 @@ main(void)
 {
 	const SiftColSchema base = {.ncols = lengthof(leaves),.cols = (SiftColDef *) leaves};
 	const char *dims[] = {"kind", "events.items[].quantity"};
+	const char *row_dims[] = {"amount", "uuid", "payload"};
 	const char *map_dims[] = {"key"};
 	const SiftPreaggPathMeasure measures[] = {{NULL, SPM_COUNT_STAR}, {"score", SPM_AVG}, {"kind", SPM_COUNT_DISTINCT}};
 	const SiftPreaggPathMeasure map_measures[] = {{"value", SPM_SUM}};
@@ -35,8 +38,7 @@ main(void)
 		.unnest = "metrics.*",.ndims = 1,.dims = map_dims,.nmeasures = 1,.measures = map_measures,.bucket = "value",.cuts = {6, 8}
 	};
 	const SiftPreaggPathSpec invalid[] = {
-		{.ndims = 1,.dims = (const char *const []) {"amount"}},
-		{.ndims = 1,.dims = (const char *const []) {"uuid"}},
+		{.ndims = 1,.dims = (const char *const []) {"wide_amount"}},
 		{.ndims = 1,.dims = (const char *const []) {"lossy"}},
 		{.nmeasures = -1},
 		{.nmeasures = SIFT_PREAGG_MAX_MEAS + 1,.measures = (SiftPreaggPathMeasure[SIFT_PREAGG_MAX_MEAS + 1]) {{0}}},
@@ -68,7 +70,10 @@ main(void)
 	SIFT_CHECK(sift_preagg_sketch_path(&base, paths.group, "score", true, 200, &sketch) == NULL && sketch.leaf == 3);
 	SIFT_CHECK(sift_preagg_sketch_path(&base, paths.group, "score", true, 0, &sketch) != NULL);
 	SIFT_CHECK(sift_preagg_sketch_path(&base, paths.group, "score", false, 0, &sketch) != NULL);
-	SIFT_CHECKF(sift_preagg_sketch_path(&base, -1, "uuid", false, 0, &sketch) != NULL, "HLL requires a dictionary-backed text leaf");
+	SIFT_CHECK(sift_preagg_sketch_path(&base, -1, "uuid", false, 0, &sketch) == NULL && sketch.kind == SIFT_PSK_HLL_BYTES);
+	SIFT_CHECK(sift_preagg_paths_validate(&base, &(SiftPreaggPathSpec) {.ndims = lengthof(row_dims),.dims = row_dims}, &paths) == NULL);
+	for (int i = 0; i < lengthof(row_dims); i++)
+		SIFT_CHECK(paths.dim[i] == 10 + i);
 	SIFT_CHECK(sift_preagg_paths_validate(&base, &map, &paths) == NULL);
 	SIFT_CHECK(paths.group == 5 && paths.dim[0] == 6 && paths.measure[0] == 7 && paths.bucket == 7);
 	for (size_t i = 0; i < lengthof(invalid); i++)

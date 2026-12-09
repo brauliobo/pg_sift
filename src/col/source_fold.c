@@ -263,7 +263,7 @@ setup_bins(SiftSrcFold *f)
 		FoldBin    *bn = &f->bins[f->nbins++];
 
 		bn->key = spec->bin[b].key;
-		bn->bin = (SiftDateBin) {.stride_us = spec->bin[b].stride_us,.origin = spec->bin[b].origin,.stride_status = spec->bin[b].status};
+		bn->bin = sift_agg_datebin(&spec->bin[b]);
 		bn->src = f->keyvec[bn->key];
 		bn->out = MemoryContextAllocAligned(f->cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		f->keyvec[bn->key] = &bn->vec;

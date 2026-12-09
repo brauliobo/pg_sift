@@ -10,6 +10,7 @@
 #include "utils/lsyscache.h"
 #include "utils/varlena.h"
 
+#include "agg/plan/rewrite.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/path.h"
 #include "col/kll.h"
@@ -175,16 +176,6 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	return NULL;
 }
 
-static SiftPreaggDimKind
-dimension_kind(const SiftColDef *d)
-{
-	if (sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
-		return 0;
-	if (d->store == SIFT_COLS_INT && d->type != SIFT_COLT_NUMERIC)
-		return SIFT_PDIM_INT64;
-	return d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT ? SIFT_PDIM_DICT32 : 0;
-}
-
 static bool
 add_dim(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
 {
@@ -197,8 +188,10 @@ add_dim(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
 		return false;
 	c->dim_leaf[c->ndims] = leaf;
 	c->dim_kind[c->ndims++] = kind;
-	if (kind == SIFT_PDIM_DICT32)
+	if (sift_preagg_dict_dim(kind))
 		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
+	if (kind == SIFT_PDIM_IMAGE32)
+		s->image_leaves = bms_add_member(s->image_leaves, leaf);
 	return true;
 }
 
@@ -239,7 +232,7 @@ static bool
 add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
 {
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
-	const SiftPreaggDimKind kind = dimension_kind(&schema->cols[leaf]);
+	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
 
 	for (int d = 0; d < c->ndistinct; d++)
 		if (c->dist_leaf[d] == leaf)
@@ -247,31 +240,27 @@ add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
 	if (c->ndistinct == SIFT_PREAGG_MAX_DIST || kind == 0)
 		return false;
 	c->dist_leaf[c->ndistinct++] = leaf;
-	if (kind == SIFT_PDIM_DICT32)
+	if (sift_preagg_dict_dim(kind))
 		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
+	if (kind == SIFT_PDIM_IMAGE32)
+		s->image_leaves = bms_add_member(s->image_leaves, leaf);
 	return true;
 }
 
 static SiftPreaggDimKind
 expression_dimension(const Node *expr, AttrNumber *att)
 {
-	const FuncExpr *f = IsA(expr, FuncExpr) ? (const FuncExpr *) expr : NULL;
-	const Const *unit;
-	const Var  *v;
-	char       *name;
+	int64 stride;
+	const Expr *source = sift_agg_date_trunc_source((const Expr *) expr, &stride);
+	const Var *var = source != NULL && IsA(source, Var) ? (const Var *) source : NULL;
 
-	if (f == NULL || f->funcid != F_DATE_TRUNC_TEXT_TIMESTAMP || list_length(f->args) != 2 ||
-		!IsA(linitial(f->args), Const) || !IsA(lsecond(f->args), Var))
+	if (var == NULL || var->varattno <= 0)
 		return 0;
-	unit = linitial_node(Const, f->args);
-	v = lsecond_node(Var, f->args);
-	if (unit->constisnull || v->varattno <= 0)
-		return 0;
-	*att = v->varattno;
-	name = TextDatumGetCString(unit->constvalue);
-	if (strcmp(name, "month") == 0)
-		return SIFT_PDIM_TS_MONTH;
-	return strcmp(name, "day") == 0 ? SIFT_PDIM_TS_DAY : 0;
+	*att = var->varattno;
+	for (int kind = SIFT_PDIM_TS_DAY; kind <= SIFT_PDIM_TS_YEAR; kind++)
+		if (sift_preagg_trunc_stride(kind) == stride)
+			return kind + (var->vartype == DATEOID ? SIFT_PDIM_DATE_DAY - SIFT_PDIM_TS_DAY : 0);
+	return 0;
 }
 
 static const char *
@@ -285,7 +274,7 @@ add_key_dims(SiftPreaggIndexSpec *s, Relation index, const SiftDerivedBase *base
 	for (int i = 0; i < keys; i++)
 	{
 		AttrNumber  att = index->rd_index->indkey.values[i];
-		SiftPreaggDimKind kind = att > 0 ? dimension_kind(&schema->cols[base->leaf[att]]) :
+		SiftPreaggDimKind kind = att > 0 ? sift_preagg_dimension_kind(&schema->cols[base->leaf[att]]) :
 			expression_dimension(list_nth(expressions, expr++), &att);
 
 		if (att <= 0 || !add_dim(s, base->leaf[att], kind))
@@ -341,8 +330,6 @@ add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, con
 		why = sift_preagg_sketch_path(schema, group, leaf, kll, SIFT_KLL_K_DEFAULT, &s->plan.sketches[0][c->nsketches]);
 		if (why != NULL)
 			return why;
-		if (s->plan.sketches[0][c->nsketches].kind == SIFT_PSK_HLL_BYTES)
-			s->dict_leaves = bms_add_member(s->dict_leaves, s->plan.sketches[0][c->nsketches].leaf);
 		c->nsketches++;
 	}
 	return NULL;
@@ -373,7 +360,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	for (int i = 0; i < d.paths.ndims; i++)
 	{
 		const int leaf = paths.dim[i];
-		const SiftPreaggDimKind kind = leaf < schema->ncols ? dimension_kind(&schema->cols[leaf]) : SIFT_PDIM_DICT32;
+		const SiftPreaggDimKind kind = leaf < schema->ncols ? sift_preagg_dimension_kind(&schema->cols[leaf]) : SIFT_PDIM_DICT32;
 
 		if (!add_dim(s, leaf, kind))
 			return "Too many dimensions.";
@@ -383,7 +370,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);
 		int         leaf = att > 0 ? base->leaf[att] : -1;
 
-		if (leaf < 0 || !add_dim(s, leaf, dimension_kind(&schema->cols[leaf])))
+		if (leaf < 0 || !add_dim(s, leaf, sift_preagg_dimension_kind(&schema->cols[leaf])))
 			return "FILTER must read supported base columns that fit in the index dimensions.";
 	}
 	if ((why = add_declared_measures(s, schema, &d, &paths)) != NULL ||

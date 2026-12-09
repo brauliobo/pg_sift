@@ -379,19 +379,6 @@ compile_sets(AggPlan *p)
 	return true;
 }
 
-/* a key of date_trunc('month', column) over a timestamp column (the calendar of a timestamp has no zone): k is the column, p->spec.bin the binning by the month */
-static bool
-compile_month(AggPlan *p, const FuncExpr *f, SiftAggCol *k)
-{
-	const Const *unit = linitial(f->args);
-
-	if (!IsA(unit, Const) || unit->constisnull || unit->consttype != TEXTOID || strcmp(TextDatumGetCString(unit->constvalue), "month") != 0 ||
-		!sift_agg_plan_column(p, lsecond(f->args), false, k) || k->typid != TIMESTAMPOID)
-		return false;
-	p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
-	return true;
-}
-
 /* a key of date_bin(stride, column, origin) over a timestamp or timestamptz column with a constant stride and origin: k is the column, p->spec.bin the binning, or the error PostgreSQL raises for a finite source */
 static bool
 compile_bin(AggPlan *p, Expr *e, SiftAggCol *k)
@@ -405,22 +392,21 @@ compile_bin(AggPlan *p, Expr *e, SiftAggCol *k)
 	const SiftAggResolver rs = {sift_agg_resolve_column, p};
 	const char *fn;
 	int64		trunc_us;
+	bool		date_source;
 
 	if (sift_agg_unnest_month_key(p, e, k))
 	{
 		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
 		return true;
 	}
-	if (sift_agg_date_trunc_bin(&rs, e, k, &trunc_us))
+	if (sift_agg_date_trunc_bin(&rs, e, k, &trunc_us, &date_source))
 	{
-		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.origin = 0};
+		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.date_source = date_source};
 		return true;
 	}
 	if (!IsA(e, FuncExpr) || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE)
 		return false;
 	fn = sift_func_name(f->funcid);
-	if (list_length(f->args) == 2 && strcmp(fn, "date_trunc") == 0)
-		return compile_month(p, f, k);
 	if (list_length(f->args) != 3 || strcmp(fn, "date_bin") != 0)
 		return false;
 	stride = linitial(f->args);

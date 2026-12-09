@@ -1,0 +1,19 @@
+\set ECHO none
+d::timestamp|t
+t|t
+z AT TIME ZONE 'UTC'|t
+coarser buckets|t|t|t|t
+incompatible buckets|t|t|t
+group keys|t|t
+distinct and HLL|t|t
+index integrity|t
+native group keys|t|t
+native sketches|t|t
+native index integrity|t
+NaN group fallback|t|t|t
+wide numeric group fallback|t|t
+heap partial bytes|t|t
+native partial bytes|t|t
+partial dictionaries stay small|t
+partial index integrity|t
+native wide bytea fallback|t|t|t

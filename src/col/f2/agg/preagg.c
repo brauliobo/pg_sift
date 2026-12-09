@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs every array here follows the keys, aggregates and predicates of one statement or the groups of one granule, not the rows of the table */
 #include "postgres.h"
 
+#include "col/f2/preagg/path.h"
+
 #include <math.h>
 
 #include "access/xact.h"
@@ -98,7 +100,10 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		pa->key_leaf[i] = spec->key[i].jleaf > 0 ? spec->key[i].jleaf - 1 : first[spec->key[i].attno];
-		pa->key_text[i] = sift_agg_class(spec->key[i].typid) == SAGG_C_TEXT;
+		const Oid type = spec->key[i].typid;
+
+		pa->key_type[i] = sift_agg_class(type) == SAGG_C_TEXT ? SVEC_DICT32 :
+			type == UUIDOID ? SVEC_UUID : type == BYTEAOID ? SVEC_STRVIEW : type == NUMERICOID ? SVEC_NUM64 : SVEC_I64;
 	}
 	for (int j = 0; j < spec->naggs; j++)
 	{
@@ -112,7 +117,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	pa->kb = palloc0(sizeof(KeyBatch));
 	for (int i = 0; i < spec->nkeys; i++)
 	{
-		pa->kb->data[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		pa->kb->data[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_vec_cell_size(pa->key_type[i]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		if (sift_agg_key_bin(spec, i) != NULL)
 			pa->bin_out[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
@@ -241,12 +246,12 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	}
 	else if (a->kind == SAGG_COUNT_DISTINCT)
 	{
-		const int	k = sift_agg_preagg_find_dist(cd, leaf),
-					dim = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
+		const SiftPreaggDimKind dk = sift_preagg_dimension_kind(d);
+		const int k = sift_agg_preagg_find_dist(cd, leaf), dim = find_dim(cd, leaf, dk);
 
-		if ((cls == SAGG_C_TEXT) != (d->store == SIFT_COLS_STR) || (k < 0 && dim < 0))
+		if (dk == 0 || (numeric && d->scale != a->arg.scale) || (k < 0 && dim < 0))
 			return false;
-		*out = k >= 0 ? (AggBind) {ASRC_DIST, k, leaf} : (AggBind) {ASRC_DIM_DIST, dim, leaf};
+		*out = (AggBind) {.src = k >= 0 ? ASRC_DIST : ASRC_DIM_DIST,.idx = k >= 0 ? k : dim,.leaf = leaf,.dist_kind = dk};
 	}
 	else if (sift_agg_exact_float && is_float && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
 		return false;
@@ -275,6 +280,35 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	return true;
 }
 
+static bool
+trunc_refines(int64 source, int64 target)
+{
+	if (source == target)
+		return true;
+	if (source > 0 && target > 0)
+		return target % source == 0;
+	if (source > 0)
+		return SIFT_DATEBIN_DAY % source == 0;
+	return (source == SIFT_DATEBIN_MONTH && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR)) ||
+		(source == SIFT_DATEBIN_QUARTER && target == SIFT_DATEBIN_YEAR);
+}
+
+static int
+find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
+{
+	if (bin != NULL && bin->origin == 0 && bin->status == SDB_OK)
+		for (int d = 0; d < cd->ndims; d++)
+		{
+			const SiftPreaggDimKind kind = cd->dim_kind[d];
+			const int64 stride = sift_preagg_trunc_stride(kind);
+
+			if (cd->dim_leaf[d] == leaf && stride != 0 && (kind >= SIFT_PDIM_DATE_DAY) == bin->date_source &&
+				trunc_refines(stride, bin->stride_us))
+				return d;
+		}
+	return -1;
+}
+
 /* How well the cube holds the statement: lower is better, -1 when it does not */
 static int
 bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
@@ -286,26 +320,23 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	pb->map_dim = -1;
 	for (int i = 0; i < pa->spec->nkeys; i++)
 	{
-		const SiftPreaggDimKind kind = pa->key_text[i] ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+		const SiftAggCol *key = &pa->spec->key[i];
 		const SiftColDef *d = &schema->cols[pa->key_leaf[i]];
+		const SiftPreaggDimKind kind = sift_preagg_dimension_kind(d);
 
 		const int   leaf = sift_f2_offer_leaf(o, pa->key_leaf[i]);
 		const SiftAggBin *bin = sift_agg_key_bin(pa->spec, i);
 
 		pb->key_dim[i] = find_dim(cd, leaf, kind);
-		if (pb->key_dim[i] < 0 && bin != NULL && bin->origin == 0 && bin->status == SDB_OK)
-		{
-			if (bin->stride_us == SIFT_DATEBIN_MONTH)
-			{
-				pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_MONTH);
-				if (pb->key_dim[i] < 0)
-					pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_DAY);
-			}
-			else if (bin->stride_us == SIFT_PAG_DAY_US)
-				pb->key_dim[i] = find_dim(cd, leaf, SIFT_PDIM_TS_DAY);
-		}
-		if (pb->key_dim[i] < 0 || !sift_agg_preagg_row_dim(d) || (pa->key_text[i] ? d->type != SIFT_COLT_TEXT : d->store != SIFT_COLS_INT))
+		if (pb->key_dim[i] < 0)
+			pb->key_dim[i] = find_bin_dim(cd, leaf, bin);
+		if (pb->key_dim[i] < 0 || !sift_agg_preagg_row_dim(d) ||
+			(key->typid == NUMERICOID && (d->type != SIFT_COLT_NUMERIC || kind != SIFT_PDIM_INT64 ||
+										(key->scale != SIFT_AGG_SCALE_DATUM && key->scale != d->scale))) ||
+			(pa->key_type[i] == SVEC_DICT32 && kind != SIFT_PDIM_DICT32) ||
+			((pa->key_type[i] == SVEC_UUID || pa->key_type[i] == SVEC_STRVIEW) && kind != SIFT_PDIM_IMAGE32))
 			return -1;
+		pb->key_scale[i] = key->typid == NUMERICOID ? d->scale : 0;
 	}
 	pb->reads = (SiftPreaggReads) {0};
 	pb->has_dist = false;
@@ -417,7 +448,7 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 		pb->usable = sift_agg_preagg_dim_dicts(&dict, cd, pb->dict, NULL);
 		for (int j = 0; pb->usable && j < pa->spec->naggs; j++)
 			if (pb->agg[j].src == ASRC_DIST)
-				pb->usable = sift_agg_preagg_dist_dict(&dict, pb->agg[j].leaf, sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT, &pb->dist_dict[j]);
+				pb->usable = sift_agg_preagg_dist_dict(&dict, pb->agg[j].leaf, pb->agg[j].dist_kind, &pb->dist_dict[j]);
 	}
 	MemoryContextSwitchTo(old);
 	return pb->usable;
@@ -588,10 +619,10 @@ repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer
 }
 
 static bool
-has_text_dist(const SiftAggPreagg *pa, const PartBind *pb)
+has_dict_dist(const SiftAggPreagg *pa, const PartBind *pb)
 {
 	for (int j = 0; j < pa->spec->naggs; j++)
-		if (pb->agg[j].src == ASRC_DIST && sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT)
+		if (pb->agg[j].src == ASRC_DIST && sift_preagg_dict_dim(pb->agg[j].dist_kind))
 			return true;
 	return false;
 }
@@ -664,7 +695,7 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(pa, o->rel, "too_many_dead_rows", true);
 		return false;
 	}
-	if (nexcl > 0 && ((pb->has_dist && has_text_dist(pa, pb)) || (pb->reads.float_sum != 0 && sift_agg_exact_float)))
+	if (nexcl > 0 && ((pb->has_dist && has_dict_dist(pa, pb)) || (pb->reads.float_sum != 0 && sift_agg_exact_float)))
 	{
 		note_miss(pa, o->rel, "dead_rows_unsubtractable", true);
 		return false;

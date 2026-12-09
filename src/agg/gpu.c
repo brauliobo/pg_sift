@@ -480,16 +480,17 @@ static bool
 compile_bin(GpuQuery *g, const SiftAggSpec *spec, const SiftAggBin *b)
 {
 	const SiftAggCol *k = &spec->key[b->key];
-	const int64 shift = (BIN_SHIFT_MIN / b->stride_us + 1) * b->stride_us,
-				base = b->origin - shift;
 	const SiftVexprNode *col;
 	SiftVexprNode *n;
 	SiftVexprNode *sub,
 			   *div,
 			   *mul;
 
-	if (b->stride_us <= 0 || b->stride_us > BIN_STRIDE_MAX || (col = node_column(g, k->attno, k->typid, SVEC_I64)) == NULL)
+	if (b->date_source || b->stride_us <= 0 || b->stride_us > BIN_STRIDE_MAX || (col = node_column(g, k->attno, k->typid, SVEC_I64)) == NULL)
 		return false;
+	const int64 shift = (BIN_SHIFT_MIN / b->stride_us + 1) * b->stride_us,
+				base = b->origin - shift;
+
 	sub = node_new(g, SVX_SUB, SVEC_I64);
 	sub->args[sub->nargs++] = col;
 	sub->args[sub->nargs++] = node_const(g, INT8OID, SVEC_I64, Int64GetDatum(base));

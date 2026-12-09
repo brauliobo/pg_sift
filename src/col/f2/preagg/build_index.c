@@ -12,6 +12,8 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/engine.h"
+#include "col/granule/int.h"
 #include "core/memtrack.h"
 
 typedef struct PreaggPredicate
@@ -85,45 +87,100 @@ sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf)
 	return d;
 }
 
-static bool
-encode_dictionaries(const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts, SiftColIn *cols, int nrows)
+typedef struct ImageDictionary
 {
-	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-	{
-		SiftColIn  *col = &cols[leaf];
-		const uint32 *eoff = col->group1 ? cols[col->group1 - 1].eoff : NULL;
-		int         n = eoff != NULL ? eoff[nrows] - eoff[0] : nrows;
+	SiftPreaggEngine engine;
+	SiftPartBuf bytes;
+	SiftPartBuf offsets;
+} ImageDictionary;
 
-		if (dicts[leaf] == NULL)
-			return false;
-		col->dcode = sift_hybrid_encode_col_dcodes(dicts[leaf], col, n);
-	}
-	return true;
+typedef struct ImageEntry
+{
+	ImageDictionary *dictionary;
+	const char *bytes;
+	uint32 len;
+} ImageEntry;
+
+static bool
+image_equal(const void *arg, uint64 code)
+{
+	const ImageEntry *e = arg;
+	const uint32 *off = (const uint32 *) e->dictionary->offsets.data;
+
+	return off[code + 1] - off[code] == e->len && memcmp(e->dictionary->bytes.data + off[code], e->bytes, e->len) == 0;
+}
+
+static void
+image_insert(const void *arg, uint64 code)
+{
+	const ImageEntry *e = arg;
+	ImageDictionary *dict = e->dictionary;
+	const uint32 end = dict->bytes.len + e->len;
+	MemoryContext old = MemoryContextSwitchTo(dict->engine.cx);
+
+	sift_part_buf_append(&dict->bytes, e->bytes, e->len);
+	sift_part_buf_append(&dict->offsets, &end, sizeof(end));
+	MemoryContextSwitchTo(old);
+}
+
+typedef struct PreaggPartInput
+{
+	const SiftDerivedBase *base;
+	const SiftPart *part;
+	const SiftColRemap *remap;
+	const PreaggPredicate *predicate;
+	const SiftDv *dv;
+} PreaggPartInput;
+
+static void
+want_predicate(const PreaggPartInput *input, bool *want)
+{
+	for (int bit = -1; (bit = bms_next_member(input->predicate->attrs, bit)) >= 0;)
+		want[input->base->leaf[bit + FirstLowInvalidHeapAttributeNumber]] = true;
+}
+
+static bool *
+physical_columns(const PreaggPartInput *input, const bool *want)
+{
+	bool *phys_want = palloc0_array(bool, input->part->hdr.ncols);
+
+	for (int leaf = 0; leaf < input->base->store->spec.ncols; leaf++)
+		if (want[leaf])
+		{
+			const int phys = input->remap != NULL ? input->remap->phys[leaf] : leaf;
+
+			if (phys >= 0 && phys < input->part->hdr.ncols)
+				phys_want[phys] = true;
+		}
+	return phys_want;
 }
 
 static bool
-add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, const SiftGranuleDesc *gd, const SiftDerivedBase *base, const SiftPart *part,
-			const SiftPreaggIndexSpec *spec, const PreaggPredicate *predicate, const SiftDvGran *dg, const bool *want, const bool *phys_want,
-			const SiftColRemap *remap, const SiftDictEnc *const *dicts)
+read_granule(const PreaggPartInput *input, uint32 g, const SiftGranuleDesc *gd, const bool *want, const bool *phys_want,
+			 SiftColIn *cols, const bool **selection)
 {
+	const SiftDerivedBase *base = input->base;
+	const SiftPart *part = input->part;
 	const SiftPartSpec *layout = &base->store->spec;
 	/* check-memory: allow the row buffer holds one base granule. */
 	SiftRowBuf *rb = sift_rowbuf_new(layout);
-	SiftColIn  *cols = palloc_array(SiftColIn, layout->ncols);
 	/* check-memory: allow the compressed buffer holds one base granule. */
-	char       *bytes = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
+	char *bytes = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
+	const SiftDvGran *dg = input->dv != NULL ? sift_dv_granule(input->dv, g) : NULL;
 	SiftGranuleView view;
-	bool        unknown = false;
-	bool       *selected;
+	bool unknown = false;
+	bool *selected;
 
 	sift_part_read_granule_into(base->rel, part, g, phys_want, gd, bytes);
 	view = sift_granule_open_part(base->rel, part, bytes, gd->data_len, gd);
-	sift_rowbuf_add_granule_cols(rb, &view, layout, remap, 0, gd->nrows, want);
+	sift_rowbuf_add_granule_cols(rb, &view, layout, input->remap, 0, gd->nrows, want);
 	(void) sift_rowbuf_rows(rb, cols, layout);
-	selected = selected_rows(base, predicate, rb, &unknown);
-	if (!unknown && dg != NULL)
+	selected = selected_rows(base, input->predicate, rb, &unknown);
+	if (unknown)
+		return false;
+	if (dg != NULL)
 	{
-		uint64		dead[SIFT_DV_MASK_WORDS];
+		uint64 dead[SIFT_DV_MASK_WORDS];
 
 		if (sift_dv_mask64(dg, NULL, dead) > 0)
 		{
@@ -137,13 +194,163 @@ add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, const S
 					selected[r] = false;
 		}
 	}
-	if (!unknown && encode_dictionaries(spec, dicts, cols, gd->nrows))
+	*selection = selected;
+	return true;
+}
+
+static bool
+inline_image(const SiftColIn *col, int row, const bool *selected)
+{
+	return (selected == NULL || selected[row]) && (col->tag == NULL || col->tag[row] == 0) &&
+		(col->isnull == NULL || !col->isnull[row]);
+}
+
+static bool
+bytea_with_header(const SiftF2Store *store, int leaf)
+{
+	return !store->headerless && store->schema->cols[leaf].type == SIFT_COLT_BYTEA;
+}
+
+static ImageEntry
+image_entry(const SiftColIn *col, int row, bool strip_header)
+{
+	const char *bytes = col->s[row];
+	const uint32 header = !strip_header ? 0 : VARATT_IS_SHORT(bytes) ? VARHDRSZ_SHORT : VARHDRSZ;
+
+	return (ImageEntry) {.bytes = bytes + header,.len = col->slen[row] - header};
+}
+
+static bool
+collect_images(ImageDictionary *dict, const SiftColIn *col, int nrows, const bool *selected, bool strip_header)
+{
+	for (int r = 0; r < nrows; r++)
+		if (inline_image(col, r, selected))
+		{
+			ImageEntry e = image_entry(col, r, strip_header);
+
+			e.dictionary = dict;
+			if (dict->bytes.len + e.len > SIFT_PAG_AGG_CAP ||
+				sift_preagg_engine_group(&dict->engine, hash_bytes_extended((const uint8 *) e.bytes, e.len, 0),
+										  &e, image_equal, image_insert, SIFT_DICT_PART_MAX) == PG_UINT64_MAX)
+				return false;
+		}
+	return true;
+}
+
+static bool
+build_image_dictionaries(const PreaggPartInput *input, const SiftGranuleDesc *dir, const Bitmapset *leaves,
+						 const SiftDictEnc **dicts, SiftDerivedBuild *build)
+{
+	const SiftF2Store *store = input->base->store;
+	const int ncols = store->spec.ncols;
+	ImageDictionary *images = palloc0_array(ImageDictionary, ncols);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg dictionary granule");
+	MemoryContext dict_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg image dictionaries");
+	bool *want = palloc0_array(bool, ncols);
+	bool *phys_want;
+	bool complete = true;
+
+	for (int c = -1; (c = bms_next_member(leaves, c)) >= 0;)
 	{
-		int         nrows = gd->nrows;
+		MemoryContext old = MemoryContextSwitchTo(dict_cx);
+
+		want[c] = true;
+		images[c].engine.cx = dict_cx;
+		sift_part_buf_reserve(&images[c].bytes, 1);
+		sift_part_buf_zero(&images[c].offsets, sizeof(uint32));
+		MemoryContextSwitchTo(old);
+	}
+	want_predicate(input, want);
+	phys_want = physical_columns(input, want);
+	for (uint32 g = 0; complete && g < input->part->hdr.ngranules; g++)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		SiftColIn *cols = palloc_array(SiftColIn, ncols);
+		const bool *selected;
+
+		CHECK_FOR_INTERRUPTS();
+		if (read_granule(input, g, &dir[g], want, phys_want, cols, &selected))
+			for (int c = -1; complete && (c = bms_next_member(leaves, c)) >= 0;)
+				complete = collect_images(&images[c], &cols[c], dir[g].nrows, selected, bytea_with_header(store, c));
+		build->base_rows_rescanned += dir[g].nrows;
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+		complete &= MemoryContextMemAllocated(dict_cx, false) <= SIFT_PAG_AGG_CAP;
+	}
+	MemoryContextDelete(cx);
+	for (int c = -1; complete && (c = bms_next_member(leaves, c)) >= 0;)
+	{
+		const ImageDictionary *d = &images[c];
+		const SiftPartDict image = {.n = d->engine.ngroups,.off = (uint32 *) d->offsets.data,.bytes = d->bytes.data};
+		const SiftPartDict *source = &image;
+		SiftDictEnc *sorted;
+
+		complete = sift_preagg_merge_dictionary(&source, 1, &sorted);
+		dicts[c] = sorted;
+	}
+	if (!complete)
+		MemoryContextDelete(dict_cx);
+	return complete;
+}
+
+static bool
+encode_images(const SiftDictEnc *dict, SiftColIn *col, int nrows, const bool *selected, bool strip_header)
+{
+	uint32 *codes = palloc0_array(uint32, nrows);
+
+	for (int r = 0; r < nrows; r++)
+		if (inline_image(col, r, selected))
+		{
+			const ImageEntry e = image_entry(col, r, strip_header);
+
+			Assert(dict != NULL);
+			codes[r] = sift_hybrid_dict_find(dict, e.bytes, e.len);
+			if (codes[r] == PG_UINT32_MAX)
+				return false;
+		}
+	col->dcode = codes;
+	return true;
+}
+
+static bool
+encode_dictionaries(const SiftF2Store *store, const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts,
+					SiftColIn *cols, int nrows, const bool *selected)
+{
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+	{
+		SiftColIn *col = &cols[leaf];
+		const uint32 *eoff = col->group1 ? cols[col->group1 - 1].eoff : NULL;
+		const int n = eoff != NULL ? eoff[nrows] - eoff[0] : nrows;
+
+		if (bms_is_member(leaf, spec->image_leaves))
+		{
+			Assert(eoff == NULL);
+			if (!encode_images(dicts[leaf], col, n, selected, bytea_with_header(store, leaf)))
+				return false;
+		}
+		else if (dicts[leaf] == NULL || (col->dcode = sift_hybrid_encode_col_dcodes(dicts[leaf], col, n)) == NULL)
+			return false;
+	}
+	return true;
+}
+
+static bool
+add_granule(SiftPreaggBuild *pa, SiftDerivedListBuild *lookup, uint32 g, const SiftGranuleDesc *gd,
+			const PreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
+			const bool *phys_want, const SiftDictEnc *const *dicts)
+{
+	const SiftF2Store *store = input->base->store;
+	SiftColIn *cols = palloc_array(SiftColIn, store->spec.ncols);
+	const bool *selected;
+
+	if (read_granule(input, g, gd, want, phys_want, cols, &selected) &&
+		encode_dictionaries(store, spec, dicts, cols, gd->nrows, selected))
+	{
+		int nrows = gd->nrows;
 
 		if (selected != NULL)
 		{
-			int         kept = 0;
+			int kept = 0;
 
 			for (int r = 0; r < nrows; r++)
 				kept += selected[r];
@@ -189,8 +396,8 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg base granule");
 	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
 	bool       *want = palloc0_array(bool, spec->plan.ncols);
-	bool       *phys_want = palloc0_array(bool, part->hdr.ncols);
-	SiftDv     *dv = NULL;
+	bool       *phys_want;
+	PreaggPartInput input = {.base = base,.part = part,.remap = remap,.predicate = &predicate};
 	bool        complete = true;
 
 	*base_dict_ok = remap == NULL;
@@ -202,13 +409,13 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 
 		for (uint32 g = 0; g < part->hdr.ngranules; g++)
 			grows[g] = dir[g].nrows;
-		dv = sift_dv_read(base->rel, desc, part_id, grows);
+		input.dv = sift_dv_read(base->rel, desc, part_id, grows);
 	}
 	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
 	{
 		const int phys = remap != NULL ? remap->phys[leaf] : leaf;
 
-		if (phys >= 0)
+		if (phys >= 0 && !bms_is_member(leaf, spec->image_leaves))
 			dicts[leaf] = sift_preagg_index_dictionary(base->rel, part, phys);
 	}
 	for (int leaf = 0; leaf < spec->plan.ncols; leaf++)
@@ -217,32 +424,24 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 
 		want[leaf] = col->kind == SIFT_COLK_GROUP || col->parent >= 0 || bms_is_member(leaf, spec->input_leaves);
 	}
-	for (int bit = -1; (bit = bms_next_member(predicate.attrs, bit)) >= 0;)
-		want[base->leaf[bit + FirstLowInvalidHeapAttributeNumber]] = true;
-	for (int leaf = 0; leaf < spec->plan.ncols; leaf++)
-		if (want[leaf])
-		{
-			const int phys = remap != NULL ? remap->phys[leaf] : leaf;
-
-			if (phys >= 0 && phys < part->hdr.ncols)
-				phys_want[phys] = true;
-		}
+	want_predicate(&input, want);
+	phys_want = physical_columns(&input, want);
+	if (spec->image_leaves != NULL)
+		complete = build_image_dictionaries(&input, dir, spec->image_leaves, dicts, build);
+	if (!complete)
+	{
+		*flags |= SIFT_DERIVED_HAS_WHERE_EXC;
+		goto cleanup;
+	}
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 
 		CHECK_FOR_INTERRUPTS();
-		complete &= add_granule(pa, lookup, g, &dir[g], base, part, spec, &predicate,
-								dv != NULL ? sift_dv_granule(dv, g) : NULL, want, phys_want, remap, dicts);
+		complete &= add_granule(pa, lookup, g, &dir[g], &input, spec, want, phys_want, dicts);
 		build->base_rows_rescanned += dir[g].nrows;
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
-	}
-	MemoryContextDelete(cx);
-	if (predicate.estate != NULL)
-	{
-		ExecDropSingleTupleTableSlot(predicate.slot);
-		FreeExecutorState(predicate.estate);
 	}
 	*dicts_out = dicts;
 	if (!complete)
@@ -254,6 +453,13 @@ build_cube(Relation heap, const SiftDerivedBase *base, const SiftPartDesc *desc,
 	}
 	else if (complete || spec->granularity == SIFT_PREAGG_GRANULE)
 		sec->data = sift_preagg_v2_finish(pa, &sec->len);
+cleanup:
+	MemoryContextDelete(cx);
+	if (predicate.estate != NULL)
+	{
+		ExecDropSingleTupleTableSlot(predicate.slot);
+		FreeExecutorState(predicate.estate);
+	}
 }
 
 void
@@ -280,7 +486,8 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (sec->data != NULL)
 	{
 		in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
-		if (spec->dict_leaves != NULL && base_dict_ok && (sec->tag == SEC_DERIVED_LIST || spec->granularity == SIFT_PREAGG_GRANULE))
+		if (spec->dict_leaves != NULL && spec->image_leaves == NULL && base_dict_ok &&
+			(sec->tag == SEC_DERIVED_LIST || spec->granularity == SIFT_PREAGG_GRANULE))
 			record.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
 		else if (spec->dict_leaves != NULL)
 		{

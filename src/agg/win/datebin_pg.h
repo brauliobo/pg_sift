@@ -6,7 +6,14 @@
 
 #include "postgres.h"
 
-#include "agg/win/datebin.h"
+#include "agg/engine.h"
+
+static inline SiftDateBin
+sift_agg_datebin(const SiftAggBin *bin)
+{
+	return (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.date_source = bin->date_source,
+		.stride_status = bin->status};
+}
 
 /* The ERROR (message and SQLSTATE) of timestamp_bin for the status; returns for SDB_OK */
 extern void sift_datebin_raise(SiftDateBinStatus s);

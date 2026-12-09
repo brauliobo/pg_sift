@@ -77,6 +77,16 @@ CREATE INDEX ct2_col ON ct2 USING sift_col (id, d, ts, v);
 SELECT count(*) AS shapes, count(*) FILTER (WHERE ca_rows(replace(q, 'FROM ct ', 'FROM ct2 '), true) = ca_rows(replace(q, 'FROM ct ', 'FROM ct2 '), false)) AS same FROM ca_q;
 SELECT u.units, u.pre AS from_cells FROM pa_units('SELECT count(*) FROM ct2 WHERE d >= ''2000-01-01'' AND d < ''2004-01-01'' OR d >= ''2007-01-01'' AND d < ''2008-01-01''') u;
 
+\a
+\t
+SELECT unit, ca_rows(q, true) = ca_rows(q, false) AS same, u.pre > 0 AS from_cells
+FROM (VALUES ('day'), ('month')) AS units(unit)
+CROSS JOIN LATERAL (SELECT format('SELECT date_trunc(%L, d::timestamp), count(*), sum(v) FROM ct2 GROUP BY 1', unit) AS q) AS queries
+CROSS JOIN LATERAL pa_units(q) u
+ORDER BY unit;
+\t
+\a
+
 -- Format 2: no calendar cells, the same answers
 SET sift.test_create_format1 = off;
 CREATE TABLE ct3 AS SELECT id, d, ts, v, pad FROM ct;

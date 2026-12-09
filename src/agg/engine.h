@@ -239,6 +239,7 @@ typedef struct SiftAggBin
 	int			key;			/* the index into SiftAggSpec.key */
 	int64		stride_us;
 	int64		origin;
+	bool		date_source;
 	SiftDateBinStatus status;	/* the error of PostgreSQL the stride or the origin raises for every finite source (a stride with months): the scan raises it for the first such row */
 } SiftAggBin;
 

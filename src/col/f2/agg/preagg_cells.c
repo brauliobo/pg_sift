@@ -6,6 +6,7 @@
 #include "utils/float.h"
 
 #include "agg/gen/gen.h"
+#include "agg/vexpr/str.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/preagg/sketch.h"
 
@@ -148,6 +149,19 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 /* ---- batches of keys ---- */
 
 static void
+put_image(SiftVec *v, const SiftKeyDict *dict, int64 key, int row)
+{
+	const uint32 code = sift_granule_dict_code(key, &dict->d);
+	const char *image = dict->d.bytes + dict->d.off[code];
+
+	if (v->type == SVEC_UUID)
+		((SiftUuid16 *) v->data)[row] = sift_uuid16_from_bytes(image);
+	else
+		((SiftStrView *) v->data)[row] = sift_vstr_make(image, dict->d.off[code + 1] - dict->d.off[code]);
+}
+
+
+static void
 kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 {
 	KeyBatch   *kb = pa->kb;
@@ -161,7 +175,8 @@ kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 	{
 		const int	d = pb->key_dim[i];
 
-		kb->vec[i] = (SiftVec) {.data = kb->data[i],.dense = true,.type = pa->key_text[i] ? SVEC_DICT32 : SVEC_I64,.dict = pa->key_text[i] ? &pb->dict[d].d : NULL};
+		kb->vec[i] = (SiftVec) {.data = kb->data[i],.dense = true,.type = pa->key_type[i],
+			.scale = pb->key_scale[i],.dict = pa->key_type[i] == SVEC_DICT32 ? &pb->dict[d].d : NULL};
 		kb->vp[i] = &kb->vec[i];
 	}
 }
@@ -177,10 +192,17 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 		const int	d = pb->key_dim[i];
 		const bool	null = (grp->dim_null_mask >> d) & 1;
 
-		if (pa->key_text[i])
-			((uint32 *) kb->data[i])[r] = null ? pb->dict[d].d.n : sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
-		else
-			((int64 *) kb->data[i])[r] = null ? 0 : grp->keys[d];
+		if (!null)
+		{
+			if (pa->key_type[i] == SVEC_DICT32)
+				((uint32 *) kb->data[i])[r] = sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
+			else if (pa->key_type[i] == SVEC_UUID || pa->key_type[i] == SVEC_STRVIEW)
+				put_image(&kb->vec[i], &pb->dict[d], grp->keys[d], r);
+			else
+				((int64 *) kb->data[i])[r] = grp->keys[d];
+		}
+		else if (pa->key_type[i] == SVEC_DICT32)
+			((uint32 *) kb->data[i])[r] = pb->dict[d].d.n;
 		if (!null)
 			kb->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 		kb->any_null[i] |= null;
@@ -190,7 +212,7 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 }
 
 static SiftVec *const *
-kb_finish(SiftAggPreagg *pa)
+kb_finish(SiftAggPreagg *pa, const PartBind *pb)
 {
 	KeyBatch   *kb = pa->kb;
 
@@ -200,7 +222,8 @@ kb_finish(SiftAggPreagg *pa)
 		kb->vec[i].all_valid = !kb->any_null[i];
 		kb->vec[i].valid = kb->any_null[i] ? kb->valid[i] : NULL;
 		if (pa->bin_out[i] != NULL)
-			sift_agg_preagg_bin_key(sift_agg_key_bin(pa->spec, i), &kb->vec[i], pa->bin_out[i]);
+			sift_agg_preagg_bin_key(sift_agg_key_bin(pa->spec, i),
+				sift_preagg_trunc_stride(pb->pp->cube[pb->cube].dim_kind[pb->key_dim[i]]) != 0, &kb->vec[i], pa->bin_out[i]);
 	}
 	return kb->vp;
 }
@@ -218,7 +241,7 @@ static bool
 read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, int j, DistSet *out)
 {
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
-	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
+	const bool by_dict = sift_preagg_dict_dim(pb->agg[j].dist_kind);
 
 	for (int i = 0; i < ncells; i++)
 	{
@@ -234,7 +257,7 @@ read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, con
 		}
 		ref = sift_pag_dist(cd, grp, pb->agg[j].idx);
 		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_OVERFLOW ||
-			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_I64_LIST) == text))
+			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_I64_LIST) == by_dict))
 			return false;
 		bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
 		out[i].n = sift_preagg_dist_values(ref, bytes, pa->scratch, SIFT_PAG_DIST_BM_BITS);
@@ -249,7 +272,7 @@ static void
 dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 {
 	SiftVec    *v = &pa->dvec;
-	SiftVec *const *keys = kb_finish(pa);
+	SiftVec *const *keys = kb_finish(pa, pb);
 
 	v->len = (uint16) pa->kb->n;
 	v->all_valid = true;
@@ -262,10 +285,12 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
-	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
-	const SiftKeyDict *kd = text ? (pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx] : &pb->dist_dict[j]) : NULL;
+	const SiftPreaggDimKind kind = pb->agg[j].dist_kind;
+	const SiftKeyDict *kd = pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx] : &pb->dist_dict[j];
+	const Oid type = pa->spec->agg[j].arg.typid;
 
-	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
+	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,
+		.type = type == UUIDOID ? SVEC_UUID : sift_preagg_dict_dim(kind) ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);
 	for (int i = 0; i < ncells; i++)
 	{
@@ -274,7 +299,10 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 		{
 			const int	r = pa->kb->n;
 
-			sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[i].v[k], (uint32) r);
+			if (kind == SIFT_PDIM_IMAGE32)
+				put_image(&pa->dvec, kd, sets[i].v[k], r);
+			else
+				sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[i].v[k], (uint32) r);
 			kb_put(pa, pb, sift_pag_group(cd, gran->cells, cells[i]));
 			if (pa->kb->n == SIFT_VEC_LEN)
 				dist_flush(pa, pb, j);
@@ -289,7 +317,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 static void
 cells_flush(SiftAggPreagg *pa, const PartBind *pb, const AggAcc *acc)
 {
-	sift_agg_preagg_cells_to(pa->group, pa->fc, kb_finish(pa), acc, (uint16) pa->kb->n);
+	sift_agg_preagg_cells_to(pa->group, pa->fc, kb_finish(pa, pb), acc, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 

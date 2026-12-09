@@ -54,16 +54,16 @@ sift_dkey_bytes(SiftDistinctKey *k, const void *p, uint32 len)
 }
 
 static void
-sift_dkey_uuid(SiftDistinctKey *k, const SiftUuid16 *u)
+sift_dkey_uuid(SiftDistinctKey *k, const void *bytes)
 {
 	sift_bytes_put1(k, 1);
-	sift_bytes_put(k, u, sizeof(*u));
+	sift_bytes_put(k, bytes, UUID_LEN);
 }
 
 bool
 sift_dkey_datum_type(Oid typid)
 {
-	return typid == NUMERICOID || typid == UUIDOID;
+	return typid == NUMERICOID || typid == UUIDOID || typid == BYTEAOID;
 }
 
 void
@@ -73,7 +73,15 @@ sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d)
 
 	if (typid == UUIDOID)
 	{
-		sift_dkey_uuid(k, (const SiftUuid16 *) DatumGetUUIDP(d));
+		sift_dkey_uuid(k, DatumGetUUIDP(d));
+		return;
+	}
+	if (typid == BYTEAOID)
+	{
+		wire = DatumGetByteaPP(d);
+		sift_dkey_bytes(k, VARDATA_ANY(wire), VARSIZE_ANY_EXHDR(wire));
+		if (PointerGetDatum(wire) != d)
+			pfree(wire);
 		return;
 	}
 	SIFT_INVARIANT(typid == NUMERICOID, "count distinct: a key from a datum of type %u", typid);
@@ -114,8 +122,13 @@ sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab
 			sift_dkey_f64(k, ((const double *) v->data)[row]);
 			break;
 		case SVEC_UUID:
-			sift_dkey_uuid(k, &((const SiftUuid16 *) v->data)[row]);
-			break;
+			{
+				uint8 bytes[UUID_LEN];
+
+				sift_uuid16_bytes(&((const SiftUuid16 *) v->data)[row], bytes);
+				sift_dkey_uuid(k, bytes);
+				break;
+			}
 		case SVEC_DICT32:
 			{
 				const SiftDictSrc *ds = v->dict;

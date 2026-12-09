@@ -18,3 +18,10 @@ four linked inputs|t|t
 one compacted output|t|t
 algebraic merge|t
 compacted answer|t|t|t|t
+initial global size|t
+append fold|t
+append fold|t
+append fold|t
+incremental global answer|t|t|t|t
+dirty member full fold|t|t
+compacted global answer|t|t

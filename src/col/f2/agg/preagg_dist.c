@@ -64,7 +64,7 @@ sift_agg_preagg_bind_dist_attr(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 		return true;
 	}
 	if (allow_list && (d = sift_agg_preagg_find_dist(cd, phys_leaf)) >= 0 &&
-		sift_agg_preagg_dist_dict(o, phys_leaf, is_str, &ddict[d]))
+		sift_agg_preagg_dist_dict(o, phys_leaf, is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64, &ddict[d]))
 	{
 		*mode_out = DIST_SRC_LIST;
 		*idx_out = d;

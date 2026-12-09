@@ -7,6 +7,7 @@
 #include "agg/par/tseries.h"
 #include "agg/par/tseries_run.h"
 #include "agg/datum.h"
+#include "agg/win/datebin_pg.h"
 #include "core/limits.h"
 
 #define SCRATCH_BYTES	(2u << 20)
@@ -65,7 +66,7 @@ keys_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 		SiftTsKey  *k = &sh->key[sp->bin[b].key];
 
 		k->binned = true;
-		k->bin = (SiftDateBin) {.stride_us = sp->bin[b].stride_us,.origin = sp->bin[b].origin,.stride_status = sp->bin[b].status};
+		k->bin = sift_agg_datebin(&sp->bin[b]);
 	}
 	return true;
 }

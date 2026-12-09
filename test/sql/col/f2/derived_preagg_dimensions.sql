@@ -1,0 +1,119 @@
+\set ECHO none
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+CREATE EXTENSION pg_sift;
+\ir test/common/sql/col/f2/derived.sql
+SET sift.agg_force = on;
+SET timezone = 'Asia/Kathmandu';
+
+CREATE TABLE observations (id int, t timestamp, d date, z timestamptz, u uuid, b bytea, n numeric(12, 2), amount int);
+INSERT INTO observations
+SELECT i, t, t::date, t AT TIME ZONE 'UTC',
+	CASE WHEN i % 17 <> 0 THEN md5((i % 7)::text)::uuid END,
+	CASE WHEN i % 19 <> 0 THEN (ARRAY['\x'::bytea, '\x00', '\x00ff', '\xff00'])[1 + i % 4] END,
+	CASE WHEN i % 23 <> 0 THEN (i % 11 - 5) / 100.0 END, i % 19 - 9
+FROM generate_series(1, 32000) i
+CROSS JOIN LATERAL (SELECT CASE i % 29 WHEN 0 THEN '-infinity'::timestamp WHEN 1 THEN 'infinity'::timestamp
+	WHEN 2 THEN NULL ELSE timestamp '1968-12-29 23:59:45' + (i % 80) * interval '9 days 7 hours 19 minutes' END AS t) s;
+VACUUM (FREEZE, ANALYZE) observations;
+CREATE INDEX observations_base ON observations USING sift_col (id, t, d, z, u, b, n, amount) WITH (key_order = 'id', preagg = 'off');
+
+CREATE FUNCTION pg_temp.check_trunc(source text, stored_unit text, query_units text[], use_index bool DEFAULT true) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+	unit text;
+	q text;
+	ok boolean := true;
+BEGIN
+	EXECUTE format('CREATE INDEX observations_period ON observations USING sift_preagg (date_trunc(%L, %s)) INCLUDE (amount) WITH (granularity = ''global'')', stored_unit, source);
+	FOREACH unit IN ARRAY query_units LOOP
+		q := format('SELECT date_trunc(%L, %s), count(*), sum(amount) FROM observations GROUP BY 1 ORDER BY 1', unit, source);
+		ok := ok AND pg_temp.derived_same(q, true) AND pg_temp.derived_uses(pg_temp.derived_plan(q), 'observations_period') = use_index;
+	END LOOP;
+	DROP INDEX observations_period;
+	RETURN ok;
+END $$;
+
+WITH inputs(source) AS (VALUES ('t'), ('d::timestamp'), ('z AT TIME ZONE ''UTC''')),
+	units(unit) AS (VALUES ('minute'), ('hour'), ('day'), ('week'), ('month'), ('quarter'), ('year'))
+SELECT source, bool_and(pg_temp.check_trunc(source, unit, ARRAY[unit]))
+FROM inputs CROSS JOIN units GROUP BY source ORDER BY source;
+SELECT 'coarser buckets', pg_temp.check_trunc('t', 'hour', ARRAY['day', 'week', 'month', 'quarter', 'year']),
+	pg_temp.check_trunc('d::timestamp', 'day', ARRAY['month', 'quarter', 'year']),
+	pg_temp.check_trunc('z AT TIME ZONE ''UTC''', 'month', ARRAY['quarter', 'year']),
+	pg_temp.check_trunc('t', 'quarter', ARRAY['year']);
+
+SELECT 'incompatible buckets', pg_temp.check_trunc('t', 'month', ARRAY['week'], false),
+	pg_temp.check_trunc('t', 'day', ARRAY['hour'], false),
+	pg_temp.check_trunc('t', 'year', ARRAY['quarter'], false);
+
+CREATE INDEX observations_keys ON observations USING sift_preagg (u, b, n)
+	WITH (granularity = 'global', measures = 'count(*), sum(amount), count(DISTINCT u), count(DISTINCT b), count(DISTINCT n)', sketches = 'hll(u)');
+SELECT $$SELECT u, b, n, count(*), sum(amount) FROM observations GROUP BY 1, 2, 3 ORDER BY 1, 2, 3$$ AS keys_q,
+	$$SELECT count(DISTINCT u), count(DISTINCT b), count(DISTINCT n), sift.approx_count_distinct(u) FROM observations$$ AS dist_q \gset
+SELECT 'group keys', pg_temp.derived_same(:'keys_q', true), pg_temp.derived_uses(pg_temp.derived_plan(:'keys_q'), 'observations_keys');
+SELECT 'distinct and HLL', pg_temp.derived_same(:'dist_q'), pg_temp.derived_uses(pg_temp.derived_plan(:'dist_q'), 'observations_keys');
+SELECT 'index integrity', pg_temp.derived_clean('observations_keys');
+
+CREATE TABLE native_samples (unused int, u uuid, b bytea, n numeric(12, 2), amount int) USING sift_table;
+INSERT INTO native_samples SELECT id, u, b, n, amount FROM observations;
+VACUUM (FREEZE, ANALYZE) native_samples;
+ALTER TABLE native_samples DROP COLUMN unused;
+CREATE INDEX native_keys ON native_samples USING sift_preagg (u, b, n)
+	WITH (granularity = 'global', measures = 'sum(amount), count(DISTINCT b)', sketches = 'hll(u)');
+SELECT replace(:'keys_q', 'observations', 'native_samples') AS native_keys_q,
+	$$SELECT count(DISTINCT b), sift.approx_count_distinct(u) FROM native_samples$$ AS native_dist_q \gset
+SELECT 'native group keys', pg_temp.derived_same(:'native_keys_q', true), pg_temp.derived_uses(pg_temp.derived_plan(:'native_keys_q'), 'native_keys');
+SELECT 'native sketches', pg_temp.derived_same(:'native_dist_q'), pg_temp.derived_uses(pg_temp.derived_plan(:'native_dist_q'), 'native_keys');
+SELECT 'native index integrity', pg_temp.derived_clean('native_keys');
+CREATE FUNCTION pg_temp.derived_scanned(q text) RETURNS boolean LANGUAGE sql AS $$
+	SELECT coalesce(bool_or((node #>> '{Sift,Granules,Scanned}')::int > 0), false)
+	FROM pg_temp.derived_nodes(pg_temp.derived_plan(q)) AS n(node)
+$$;
+
+CREATE TABLE number_samples (id int, n numeric(18, 2), wide_n numeric(25, 2), amount int);
+INSERT INTO number_samples
+SELECT id, CASE WHEN id = 1 THEN 'NaN'::numeric ELSE n END,
+	CASE WHEN id = 2 THEN 12345678901234567890123.45 ELSE n END, amount
+FROM observations;
+VACUUM (FREEZE, ANALYZE) number_samples;
+CREATE INDEX number_base ON number_samples USING sift_col (id, n, wide_n, amount) WITH (key_order = 'id', preagg = 'off');
+CREATE INDEX number_keys ON number_samples USING sift_preagg (n) INCLUDE (amount) WITH (granularity = 'granule');
+SELECT $$SELECT n, count(*), sum(amount) FROM number_samples GROUP BY 1 ORDER BY 1$$ AS nan_q,
+	$$SELECT wide_n, count(*), sum(amount) FROM number_samples GROUP BY 1 ORDER BY 1$$ AS overflow_q \gset
+SELECT 'NaN group fallback', pg_temp.derived_same(:'nan_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'nan_q'), 'number_keys'), pg_temp.derived_scanned(:'nan_q');
+SELECT 'wide numeric group fallback', pg_temp.derived_same(:'overflow_q', true), pg_temp.derived_scanned(:'overflow_q');
+
+DROP INDEX observations_keys, native_keys, observations_base;
+INSERT INTO observations (id, b, amount)
+SELECT i * 997, decode(string_agg(md5(i::text || ':' || j), '' ORDER BY j), 'hex'), -100
+FROM generate_series(1, 32) i CROSS JOIN generate_series(1, 1250) j GROUP BY i;
+INSERT INTO native_samples (b, amount)
+SELECT samples.b, samples.amount FROM observations
+CROSS JOIN LATERAL (VALUES (observations.b, -100), ('\x00'::bytea, 1)) samples(b, amount)
+WHERE observations.amount = -100 ORDER BY id, samples.amount;
+VACUUM (FREEZE, ANALYZE) observations, native_samples;
+CREATE INDEX observations_base ON observations USING sift_col (id, b, amount) WITH (key_order = 'id', preagg = 'off');
+CREATE INDEX observations_partial ON observations USING sift_preagg (b) INCLUDE (amount)
+	WITH (granularity = 'global') WHERE amount >= 0;
+CREATE INDEX native_partial ON native_samples USING sift_preagg (b) INCLUDE (amount)
+	WITH (granularity = 'global') WHERE amount >= 0;
+SELECT $$SELECT b, count(*), sum(amount) FROM observations WHERE amount >= 0 GROUP BY 1 ORDER BY 1$$ AS partial_q \gset
+SELECT replace(:'partial_q', 'observations', 'native_samples') AS native_partial_q \gset
+SELECT 'heap partial bytes', pg_temp.derived_same(:'partial_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'partial_q'), 'observations_partial');
+SELECT 'native partial bytes', pg_temp.derived_same(:'native_partial_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'native_partial_q'), 'native_partial');
+SELECT 'partial dictionaries stay small', bool_and(data_bytes BETWEEN 1 AND 65535)
+FROM (VALUES ('observations_partial'::regclass), ('native_partial'::regclass)) AS indexes(idx)
+CROSS JOIN LATERAL sift.status(idx);
+SELECT 'partial index integrity', pg_temp.derived_clean('observations_partial', 'native_partial');
+DROP INDEX native_partial;
+CREATE INDEX native_granule ON native_samples USING sift_preagg (b) INCLUDE (amount) WITH (granularity = 'granule');
+SELECT $$SELECT b, count(*), sum(amount) FROM native_samples GROUP BY 1 ORDER BY 1$$ AS wide_bytes_q \gset
+SELECT 'native wide bytea fallback', pg_temp.derived_same(:'wide_bytes_q', true),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'wide_bytes_q'), 'native_granule'), pg_temp.derived_scanned(:'wide_bytes_q');
+
+DROP TABLE observations, native_samples, number_samples;
+DROP EXTENSION pg_sift;

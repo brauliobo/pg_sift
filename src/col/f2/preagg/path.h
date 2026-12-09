@@ -37,4 +37,6 @@ extern const char *sift_preagg_paths_validate(const SiftColSchema *base, const S
 extern const char *sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k,
 										  SiftPreaggSketchSpec *out);
 
+extern SiftPreaggDimKind sift_preagg_dimension_kind(const SiftColDef *column);
+
 #endif

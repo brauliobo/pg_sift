@@ -3,6 +3,7 @@
 \pset format unaligned
 \pset tuples_only on
 \ir test/common/sql/col/f2/derived.sql
+CREATE EXTENSION pg_sift_test;
 CREATE SCHEMA derived_scale_bounds;
 SET search_path = derived_scale_bounds, public;
 
@@ -129,6 +130,42 @@ SELECT 'compacted answer', pg_temp.derived_same(:'items_q'),
 	(jsonb_path_query_first(q.plan, '$.**."Answered From Stored Aggregates"') #>> '{}')::int > 0,
 	pg_temp.derived_clean('items_col', 'items_pa')
 FROM (SELECT pg_temp.derived_plan(:'items_q') AS plan OFFSET 0) q;
+CREATE TABLE samples (id int, kind int, amount int, actor uuid) WITH (autovacuum_enabled = off);
+CREATE INDEX samples_col ON samples USING sift_col (id, kind, amount, actor)
+	WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
+SELECT $load$INSERT INTO samples SELECT i, i %% 5, i %% 19 + %s, md5((i %% 23 + %s)::text)::uuid
+FROM generate_series(%s, %s) i$load$ AS sample_load \gset
+SELECT format(:'sample_load', 0, b, 12500 * b + 1, 12500 * (b + 1)) FROM generate_series(0, 7) b ORDER BY b \gexec
+CREATE INDEX samples_global ON samples USING sift_preagg (kind)
+	WITH (granularity = 'global', refresh = 'manual', measures = 'sum(amount), count(DISTINCT actor)', sketches = 'hll(actor), kll(amount)');
+SELECT 'initial global size', count(*) >= 8 FROM sift.parts('samples_col') WHERE kind = 'immutable';
+SELECT $$SELECT kind, count(*), sum(amount), count(DISTINCT actor), sift.approx_count_distinct(actor)
+	FROM samples GROUP BY kind$$ AS samples_q \gset
+
+SELECT 'DO $$ BEGIN PERFORM sift.stats_reset(); END $$',
+	format(:'sample_load', b, b, 12500 * b + 1, 12500 * (b + 1)),
+	'DO $$ BEGIN PERFORM sift.maintain(''samples_global''); END $$',
+	format('SELECT %L, value = 2 FROM sift.stats(local => true) WHERE name = %L', 'append fold', 'global_rollup_inputs')
+FROM generate_series(8, 10) b ORDER BY b \gexec
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP OFF) samples;
+SELECT sealed FROM sift.parts('samples_col') p
+CROSS JOIN LATERAL sift._test_f2_seal('samples_col', p.part_id, NULL, p.part_gen) WHERE kind = 'immutable' \g /dev/null
+SELECT sift._test_f2_track_seal_step('samples_col', true, NULL) \g /dev/null
+SELECT 'incremental global answer', pg_temp.derived_same(:'samples_q'),
+	(jsonb_path_query_first(pg_temp.derived_plan(:'samples_q'), '$.**."Global Rollups Used"') #>> '{}')::int = 1,
+	sift.approx_percentile('samples_global', 'amount', 0) = min(amount),
+	sift.approx_percentile('samples_global', 'amount', 1) = max(amount)
+FROM samples;
+DELETE FROM samples WHERE id <= 1000;
+SELECT sift.stats_reset() \g /dev/null
+SELECT sift.maintain('samples_global') \g /dev/null
+SELECT 'dirty member full fold', value > 2, pg_temp.derived_same(:'samples_q')
+FROM sift.stats(local => true) WHERE name = 'global_rollup_inputs';
+SELECT sift.merge('samples_col', true) \g /dev/null
+SELECT sift.maintain('samples_global') \g /dev/null
+SELECT 'compacted global answer', pg_temp.derived_same(:'samples_q'), pg_temp.derived_clean('samples_global');
+
 DROP VIEW event_io;
-DROP TABLE events, items, org_members;
+DROP TABLE events, items, org_members, samples;
 DROP SCHEMA derived_scale_bounds;
+DROP EXTENSION pg_sift_test;

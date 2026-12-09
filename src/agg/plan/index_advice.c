@@ -55,15 +55,21 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 		const SiftAggCol *col = &spec->key[i];
 		const SiftAggBin *bin = sift_agg_key_bin(spec, i);
 		const char *name = advice_column(base, col->attno);
+		const char *source;
 
 		if (name == NULL || col->derive > 0 || col->jleaf > 0)
 			return NULL;
+		source = quote_identifier(name);
+		if (bin != NULL && bin->date_source)
+			source = psprintf("%s::timestamp", source);
+		else if (bin != NULL && TupleDescAttr(RelationGetDescr(base), col->attno - 1)->atttypid == TIMESTAMPTZOID)
+			source = psprintf("%s AT TIME ZONE 'UTC'", source);
 		if (bin == NULL)
-			append_item(&keys, "%s", quote_identifier(name));
+			append_item(&keys, "%s", source);
 		else if (bin->origin == 0 && bin->status == SDB_OK && bin->stride_us == SIFT_DATEBIN_MONTH)
-			append_item(&keys, "date_trunc('month', %s)", quote_identifier(name));
+			append_item(&keys, "date_trunc('month', %s)", source);
 		else if (bin->origin == 0 && bin->status == SDB_OK && bin->stride_us == USECS_PER_DAY)
-			append_item(&keys, "date_trunc('day', %s)", quote_identifier(name));
+			append_item(&keys, "date_trunc('day', %s)", source);
 		else
 			return NULL;
 	}

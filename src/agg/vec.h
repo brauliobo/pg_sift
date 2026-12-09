@@ -55,6 +55,19 @@ typedef struct __attribute__((aligned(16))) SiftUuid16
 	uint64		lo;				/* bytes 8..15 */
 } SiftUuid16;
 
+static inline SiftUuid16
+sift_uuid16_from_bytes(const char *bytes)
+{
+	SiftUuid16 u = {0};
+
+	for (int i = 0; i < 8; i++)
+	{
+		u.hi = (u.hi << 8) | (uint8) bytes[i];
+		u.lo = (u.lo << 8) | (uint8) bytes[8 + i];
+	}
+	return u;
+}
+
 /* the 16 bytes of the uuid in the order of its text (pg_uuid_t) */
 static inline void
 sift_uuid16_bytes(const SiftUuid16 *u, uint8 *out)

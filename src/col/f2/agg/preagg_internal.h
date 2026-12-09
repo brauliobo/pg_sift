@@ -27,6 +27,7 @@ typedef struct AggBind
 	AggSrc		src;
 	int			idx;
 	int			leaf;			/* the column of the part the aggregate reads, -1 for count(*) */
+	SiftPreaggDimKind dist_kind;
 	bool		linear;			/* the sum or average of a line of the measure */
 	SiftAggLinear lin;
 	const char *member;
@@ -63,6 +64,7 @@ typedef struct PartBind
 	const SiftPreaggPart *pp;
 	int			cube;
 	int			key_dim[SIFT_AGG_MAX_KEYS];
+	int			key_scale[SIFT_AGG_MAX_KEYS];
 	AggBind    *agg;
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
 	int		   *qual_dim;		/* per qual leaf: dimension in the cube, -1: none */
@@ -114,7 +116,7 @@ struct SiftAggPreagg
 	AggVisMap  *vis;
 	SiftAggScanStats *stats;
 	int			key_leaf[SIFT_AGG_MAX_KEYS];
-	bool		key_text[SIFT_AGG_MAX_KEYS];
+	SiftVecType key_type[SIFT_AGG_MAX_KEYS];
 	SiftPreaggQual *quals;
 	int			nquals;
 	int			nqual_leaves;
@@ -160,7 +162,7 @@ extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, SiftVe
 /* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */
 extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */
-extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, SiftVec *v, int64 *out);
+extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
 
 #endif

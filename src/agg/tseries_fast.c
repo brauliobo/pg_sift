@@ -6,7 +6,6 @@
 typedef unsigned __int128 u128;
 
 #define MONTH_US_PER_DAY		INT64CONST(86400000000)
-#define MONTH_DAYS_1970_TO_2000	10957
 #define MONTH_MAX_DAYS			31
 
 /* The reciprocal of d (d > 1) for fast_mod64 */
@@ -108,43 +107,17 @@ bin_run(const SiftDateBin *b, int64 stride, u128 recip, const SiftBatchSel *bs, 
 
 /* ---- date_trunc('month') ---- */
 
-/* The first day of the month of a day counted from 2000-01-01 (the civil-from-days and days-from-civil of the proleptic Gregorian calendar, with the era as the unit) */
-static int64
-month_first_day(int64 day)
-{
-	const int64 z = day + MONTH_DAYS_1970_TO_2000 + 719468,
-				era = (z >= 0 ? z : z - 146096) / 146097;
-	const int64 doe = z - era * 146097,
-				yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365,
-				doy = doe - (365 * yoe + yoe / 4 - yoe / 100),
-				mp = (5 * doy + 2) / 153,
-				dom = doy - (153 * mp + 2) / 5 + 1;
-
-	return day - (dom - 1);
-}
-
-/* date_trunc('month') of a finite source, and the day its month starts on: a month that starts before the first timestamp raises like timestamp_trunc */
-static SiftDateBinStatus
-month_row(int64 ts, int64 *first, int64 *out)
-{
-	*first = month_first_day(ts / MONTH_US_PER_DAY - (ts < 0 && ts % MONTH_US_PER_DAY != 0));
-	*out = *first * MONTH_US_PER_DAY;
-	return *out < SIFT_TS_MIN_VALID ? SDB_TS_RANGE : SDB_OK;
-}
-
 SiftDateBinStatus
 sift_datebin_row(int64 ts, int64 origin, int64 stride, int64 *out)
 {
-	int64		first;
-
-	if (stride != SIFT_DATEBIN_MONTH || !sift_ts_finite(ts))
-		return bin_slow(ts, origin, stride, 0, out);
-	return month_row(ts, &first, out);
+	if (stride < 0)
+		return sift_calendar_trunc(ts, stride, out) ? SDB_OK : SDB_TS_RANGE;
+	return bin_slow(ts, origin, stride, 0, out);
 }
 
-/* date_trunc('month') of the batch */
+/* Calendar bins of the batch. */
 static SiftDateBinStatus
-month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
+calendar_run(int64 stride, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
 {
 	const int64 *x = in->data;
 	BinSpan		span = BIN_SPAN_EMPTY;
@@ -155,7 +128,7 @@ month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row
 	while (sift_batch_iter_next(&it, &r))
 	{
 		const int64 ts = x[r];
-		int64		first, lo, hi;
+		int64		lo, hi;
 
 		if (!sift_vec_valid_at(in, r))
 			continue;
@@ -169,13 +142,13 @@ month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row
 			out[r] = ts;
 			continue;
 		}
-		if (month_row(ts, &first, &lo) != SDB_OK)
+		if (!sift_calendar_trunc(ts, stride, &lo))
 		{
 			*err_row = r;
 			return SDB_TS_RANGE;
 		}
 		out[r] = lo;
-		if (!__builtin_mul_overflow(month_first_day(first + MONTH_MAX_DAYS), MONTH_US_PER_DAY, &hi) && lo <= ts && ts < hi)
+		if (stride == SIFT_DATEBIN_MONTH && sift_calendar_trunc(sat_add(lo, MONTH_MAX_DAYS * MONTH_US_PER_DAY), stride, &hi))
 			span = (BinSpan) {lo, hi};
 	}
 	return SDB_OK;
@@ -187,7 +160,10 @@ sift_datebin_batch_run(const SiftDateBin *b, const SiftBatchSel *bs, const SiftV
 	switch (b->stride_us)
 	{
 		case SIFT_DATEBIN_MONTH:
-			return month_run(bs, in, out, err_row);
+		case SIFT_DATEBIN_WEEK:
+		case SIFT_DATEBIN_QUARTER:
+		case SIFT_DATEBIN_YEAR:
+			return calendar_run(b->stride_us, bs, in, out, err_row);
 		case INT64CONST(1000000):
 			return bin_run(b, INT64CONST(1000000), 0, bs, in, out, err_row);
 		case INT64CONST(60000000):

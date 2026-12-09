@@ -13,7 +13,7 @@ sift_preagg_sketch_exact(const SiftPreaggSketchSpec *spec, const SiftColIn *col,
 	{
 		if (col->tag != NULL && col->tag[r] != 0 && col->tag[r] != SIFT_COLTAG_JNULL)
 			return false;
-		if (spec->kind == SIFT_PSK_HLL_BYTES && (col->isnull == NULL || !col->isnull[r]) &&
+		if (spec->kind == SIFT_PSK_HLL_BYTES && col->s == NULL && (col->isnull == NULL || !col->isnull[r]) &&
 			(dict == NULL || col->dcode == NULL || col->dcode[r] >= dict->n))
 			return false;
 	}
@@ -79,12 +79,15 @@ sift_preagg_sketch_add(SiftPreaggSketch *sk, const SiftPreaggSketchSpec *spec, c
 			hash = sift_hll_hash_i64(col->i[row]);
 			break;
 		case SIFT_PSK_HLL_BYTES:
+			if (col->s != NULL)
+				hash = sift_hll_hash_bytes(col->s[row], col->slen[row]);
+			else
 			{
 				const uint32 code = col->dcode[row];
 
 				hash = sift_hll_hash_bytes(dict->p[code], dict->len[code]);
-				break;
 			}
+			break;
 		default:
 			add_kll(sk, spec, col, row, cx);
 			return;

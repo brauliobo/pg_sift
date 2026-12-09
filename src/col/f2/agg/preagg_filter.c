@@ -140,12 +140,13 @@ sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, int agg, SiftVec *c
 }
 
 void
-sift_agg_preagg_bin_key(const SiftAggBin *bin, SiftVec *v, int64 *out)
+sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out)
 {
-	const SiftDateBin b = {.stride_us = bin->stride_us,.origin = bin->origin,.stride_status = bin->status};
+	SiftDateBin b = sift_agg_datebin(bin);
 	SiftBatchSel bs;
 	uint32		err_row;
 
+	b.date_source &= !truncated;
 	all_rows(&bs, v->len);
 	sift_datebin_raise(sift_datebin_batch(&b, &bs, v, out, &err_row));
 	v->data = out;

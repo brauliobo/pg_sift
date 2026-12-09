@@ -542,7 +542,7 @@ sift_agg_sweep_lead_col(const SiftAggSpec *spec, const SiftAggCol *c, int key, S
 	for (int i = 0; key >= 0 && i < spec->nbins; i++)
 		if (spec->bin[i].key == key)
 		{
-			if (spec->bin[i].status != SDB_OK)
+			if (spec->bin[i].status != SDB_OK || spec->bin[i].date_source)
 				return false;
 			lead->bin = &spec->bin[i];
 		}

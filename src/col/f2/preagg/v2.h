@@ -16,6 +16,7 @@
 
 #include <math.h>
 
+#include "core/calendar.h"
 #include "core/hash.h"
 #include "core/host.h"
 
@@ -57,54 +58,49 @@ typedef enum SiftPreaggDimKind
 	SIFT_PDIM_NULLFLAG = 3,		/* of an integer column that is NULL in nearly every row: 0 where the row is NULL, 1 where it has a value; it answers IS NULL and IS NOT NULL and keeps no value */
 	SIFT_PDIM_MONTH = 4,			/* calendar month id of a DATE column */
 	SIFT_PDIM_TS_DAY = 5,
-	SIFT_PDIM_TS_MONTH = 6
+	SIFT_PDIM_TS_MONTH = 6,
+	SIFT_PDIM_TS_MINUTE,
+	SIFT_PDIM_TS_HOUR,
+	SIFT_PDIM_TS_WEEK,
+	SIFT_PDIM_TS_QUARTER,
+	SIFT_PDIM_TS_YEAR,
+	SIFT_PDIM_DATE_DAY,
+	SIFT_PDIM_DATE_MONTH,
+	SIFT_PDIM_DATE_MINUTE,
+	SIFT_PDIM_DATE_HOUR,
+	SIFT_PDIM_DATE_WEEK,
+	SIFT_PDIM_DATE_QUARTER,
+	SIFT_PDIM_DATE_YEAR,
+	SIFT_PDIM_IMAGE32
 } SiftPreaggDimKind;
 
-#define SIFT_PAG_DAY_US INT64CONST(86400000000)
-#define SIFT_PAG_MONTH_DAY_MIN	(-2451000)
-#define SIFT_PAG_MONTH_DAY_MAX	106751000
+static inline bool
+sift_preagg_dict_dim(SiftPreaggDimKind kind)
+{
+	return kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32;
+}
+
+#define SIFT_PAG_DAY_US SIFT_DATEBIN_DAY
 
 static inline int64
-sift_pag_floor_div(int64 a, int64 b)
+sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 {
-	int64		q = a / b;
+	static const int64 strides[] = {SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_MINUTE,
+		SIFT_DATEBIN_HOUR, SIFT_DATEBIN_WEEK, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_YEAR};
 
-	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+	return kind >= SIFT_PDIM_TS_DAY && kind <= SIFT_PDIM_DATE_YEAR ?
+		strides[(kind - SIFT_PDIM_TS_DAY) % lengthof(strides)] : 0;
 }
 
-static inline int32
-sift_pag_date_month(int32 day)
+static inline bool
+sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
 {
-	int64		z = (int64) day + 10957 + 719468;
-	int64		era = sift_pag_floor_div(z, 146097);
-	int64		doe = z - era * 146097;
-	int64		yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-	int64		doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-	int64		mp = (5 * doy + 2) / 153;
-	int			m = (int) (mp < 10 ? mp + 3 : mp - 9);
-	int64		y = yoe + era * 400 + (m <= 2);
-
-	return (int32) ((y - 2000) * 12 + (m - 1));
+	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
+		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
 }
 
-static inline int32
-sift_pag_month_first_day(int32 month_id)
-{
-	int64		fm = sift_pag_floor_div(month_id, 12);
-	int64		y = 2000 + fm;
-	int			m = (int) (month_id - fm * 12) + 1;
-	int64		era,
-				yoe,
-				doy,
-				doe;
-
-	y -= m <= 2;
-	era = sift_pag_floor_div(y, 400);
-	yoe = y - era * 400;
-	doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5;
-	doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-	return (int32) (era * 146097 + doe - 719468 - 10957);
-}
+#define SIFT_PAG_MONTH_DAY_MIN	(-2451000)
+#define SIFT_PAG_MONTH_DAY_MAX	106751000
 
 typedef enum SiftPreaggMeasKind
 {

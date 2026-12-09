@@ -43,8 +43,9 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 			cd->gran_dir_off % sizeof(uint32) != 0 || (uint64) cd->gran_dir_off + ((uint64) hdr->ngranules + 1) * sizeof(uint32) > len || cd->cells_off > len)
 			CORRUPT(rel, part, "a cube");
 		for (int d = 0; d < cd->ndims; d++)
-			if (cd->dim_leaf[d] >= part->hdr.ncols &&
-				(cd->dim_leaf[d] < SIFT_DERIVED_LEAF_BASE || cd->dim_leaf[d] >= SIFT_DERIVED_LEAF(nvirtual) || cd->dim_kind[d] != SIFT_PDIM_DICT32))
+			if (cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_IMAGE32 ||
+				(cd->dim_leaf[d] >= part->hdr.ncols && (cd->dim_leaf[d] < SIFT_DERIVED_LEAF_BASE ||
+				 cd->dim_leaf[d] >= SIFT_DERIVED_LEAF(nvirtual) || cd->dim_kind[d] != SIFT_PDIM_DICT32)))
 				CORRUPT(rel, part, "a dimension of a cube");
 		for (int m = 0; m < cd->nmeasures; m++)
 			if (cd->meas_leaf[m] >= part->hdr.ncols)

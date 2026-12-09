@@ -22,7 +22,7 @@
 #ifndef SIFT_AGG_WIN_DATEBIN_H
 #define SIFT_AGG_WIN_DATEBIN_H
 
-#include "core/host.h"
+#include "core/calendar.h"
 
 #include "agg/vec.h"
 #include "agg/batch.h"
@@ -44,6 +44,7 @@ typedef struct SiftDateBin
 {
 	int64		stride_us;
 	int64		origin;
+	bool		date_source;
 	SiftDateBinStatus stride_status;	/* what the stride and the origin raise for any finite source */
 } SiftDateBin;
 
@@ -53,7 +54,6 @@ extern SiftDateBinStatus sift_datebin_one(const SiftDateBin *b, int64 ts, int64 
 extern SiftDateBinStatus sift_datebin_batch(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row);
 extern const char *sift_datebin_message(SiftDateBinStatus s);
 /* The stride_us of date_trunc('month', source) of a timestamp (no zone: the calendar is the proleptic Gregorian one of PostgreSQL); sift_datebin_batch bins by it and an infinite source is itself */
-#define SIFT_DATEBIN_MONTH	(-1)
 #define SIFT_DATEBIN_MONTH_DAY_MIN	(-2451000)
 #define SIFT_DATEBIN_MONTH_DAY_MAX	106751000
 
