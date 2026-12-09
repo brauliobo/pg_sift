@@ -23,6 +23,7 @@
 #include "core/cachebudget.h"
 #include "core/damage.h"
 #include "core/dispatch.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/sift.h"
 #include "pgshim.h"
 
@@ -72,6 +73,11 @@ sift_cache_delete_context(MemoryContext cx)
 /* No backend exits under a test: what would run at the exit is not registered (a test of one defines it) */
 __attribute__((weak)) void
 sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+}
+
+__attribute__((weak)) void
+sift_fsm_track_alloc(Relation rel pg_attribute_unused())
 {
 }
 

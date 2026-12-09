@@ -7,7 +7,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 8
 node_init stc 2 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.shared_cache_kb = 65536
@@ -93,6 +93,15 @@ check "sift.check(facts_tbl) = 0 after churn" test "$chk_tbl" = "0"
 
 chk_sc=$(sql stc "SELECT count(*) FROM sift.check('facts_scoped_idx')" 2>/dev/null || echo "ERR")
 check "sift.check(facts_scoped_idx) = 0 after churn" test "$chk_sc" = "0"
+
+# Deterministic regression: FATAL (pg_terminate_backend) after uncommitted FSM allocs must still trigger orphan sweep
+sess_open stc leak
+sess_say leak "SET application_name = 'stc_leak'; BEGIN; SELECT sift._test_f2_alloc('facts_scoped_idx', 4); SELECT sift._test_f2_meta_alloc('facts_scoped_idx'); \\echo alloc_done"
+wait_for "grep -q '^alloc_done$' $D/leak.out" 10
+sql stc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND application_name = 'stc_leak'" >/dev/null 2>&1 || true
+sess_close leak 2>/dev/null || true
+chk_leak=$(sql stc "SELECT count(*) FROM sift.check('facts_scoped_idx')" 2>/dev/null || echo "ERR")
+check "sift.check(facts_scoped_idx) = 0 after FATAL with uncommitted FSM allocs" test "$chk_leak" = "0"
 
 # Clean fast shutdown must finish promptly (no bgworker SIGSEGV / 120s shutdown hang)
 t0=$(date +%s)

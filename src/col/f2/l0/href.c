@@ -372,7 +372,10 @@ href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
 			blks[i] = (h->fresh[h->nfresh++] = h->spare[--h->nspare]).blk;
 		return true;
 	}
-	if (h->nbare + n > lengthof(h->bare) || !sift_lease_page_take(&h->rel->rd_locator, blks, n))
+	if (h->nbare + n > lengthof(h->bare))
+		return false;
+	sift_fsm_track_alloc(h->rel);
+	if (!sift_lease_page_take(&h->rel->rd_locator, blks, n))
 		return false;
 	memcpy(h->bare + h->nbare, blks, n * sizeof(BlockNumber));
 	h->nbare += n;

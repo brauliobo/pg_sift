@@ -17,12 +17,15 @@
 #include "access/xlog.h"
 #include "common/hashfn.h"
 #include "storage/lmgr.h"
+#include "utils/memutils.h"
 #include "utils/timestamp.h"
 #include "utils/hsearch.h"
 
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/f2/block_walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
@@ -210,15 +213,138 @@ orphan_hints_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u32(&h->n[i], 0);
 }
 
+static OrphanHints *hints;
+static bool hints_tried;
+
 static pg_atomic_uint32 *
 orphan_hint(const RelFileLocator *loc)
 {
-	static OrphanHints *hints;
-
 	/* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_1 (1 kB fixed) */
-	if (hints == NULL)
+	if (hints == NULL && !hints_tried && !sift_shm_is_exiting())
+	{
+		hints_tried = true;
 		hints = sift_dsm_try("sift_orphan_hint_1", sizeof(OrphanHints), orphan_hints_init);
+	}
 	return hints != NULL ? &hints->n[hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator)) % ORPHAN_HINTS] : NULL;
+}
+
+typedef struct FsmAllocTouched
+{
+	RelFileLocator loc;
+	SubTransactionId subid;
+} FsmAllocTouched;
+
+#define FSM_ALLOC_INLINE	16
+
+static FsmAllocTouched inline_touched[FSM_ALLOC_INLINE];
+static FsmAllocTouched *alloc_touched = inline_touched;
+static int	nalloc_touched;
+static int	cap_alloc_touched = FSM_ALLOC_INLINE;
+static MemoryContext alloc_touched_cx;
+static bool alloc_cb_registered;
+
+static void
+note_all_alloc_orphans(void)
+{
+	for (int i = 0; i < nalloc_touched; i++)
+		sift_fsm_note_orphans(&alloc_touched[i].loc);
+	nalloc_touched = 0;
+}
+
+static void
+alloc_xact_cb(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (!sift_xact_is_end(event))
+		return;
+	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
+		note_all_alloc_orphans();
+	else
+		nalloc_touched = 0;
+}
+
+static bool
+alloc_has_entry(const RelFileLocator *loc, SubTransactionId subid, int limit)
+{
+	for (int i = limit - 1; i >= 0; i--)
+		if (RelFileLocatorEquals(alloc_touched[i].loc, *loc) && alloc_touched[i].subid == subid)
+			return true;
+	return false;
+}
+
+static void
+alloc_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	int			kept = 0;
+
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
+	for (int i = 0; i < nalloc_touched; i++)
+	{
+		FsmAllocTouched t = alloc_touched[i];
+
+		if (t.subid == mySubid && event == SUBXACT_EVENT_ABORT_SUB)
+		{
+			sift_fsm_note_orphans(&t.loc);
+			continue;
+		}
+		if (t.subid == mySubid)
+		{
+			if (alloc_has_entry(&t.loc, parentSubid, kept))
+				continue;
+			t.subid = parentSubid;
+		}
+		alloc_touched[kept++] = t;
+	}
+	nalloc_touched = kept;
+}
+
+static void
+alloc_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
+{
+	if (hints == NULL && hints_tried)
+	{
+		nalloc_touched = 0;
+		return;
+	}
+	note_all_alloc_orphans();
+}
+
+void
+sift_fsm_track_alloc(Relation rel)
+{
+	SubTransactionId subid;
+
+	if (rel == NULL)
+		return;
+	/* Attach DSM orphan hints before FATAL exit so alloc_exit_cb never touches DSM creation during proc_exit. */
+	(void) orphan_hint(&rel->rd_locator);
+	if (!alloc_cb_registered)
+	{
+		sift_xact_callback(alloc_xact_cb, NULL);
+		sift_subxact_callback(alloc_subxact_cb, NULL);
+		sift_shm_register_before_exit(alloc_exit_cb, 0);
+		alloc_cb_registered = true;
+	}
+	if (IsTransactionState())
+		sift_xact_touch();
+	subid = IsTransactionState() ? GetCurrentSubTransactionId() : InvalidSubTransactionId;
+	if (alloc_has_entry(&rel->rd_locator, subid, nalloc_touched))
+		return;
+	if (nalloc_touched == cap_alloc_touched)
+	{
+		int			next = cap_alloc_touched * 2;
+		MemoryContext old;
+
+		if (alloc_touched_cx == NULL)
+			alloc_touched_cx = sift_cache_create_context("sift cache fsm allocs");
+		old = MemoryContextSwitchTo(alloc_touched_cx);
+		alloc_touched = alloc_touched == inline_touched
+			? memcpy(palloc((Size) next * sizeof(FsmAllocTouched)), inline_touched, (Size) nalloc_touched * sizeof(FsmAllocTouched))
+			: repalloc(alloc_touched, (Size) next * sizeof(FsmAllocTouched));
+		MemoryContextSwitchTo(old);
+		cap_alloc_touched = next;
+	}
+	alloc_touched[nalloc_touched++] = (FsmAllocTouched) {.loc = rel->rd_locator, .subid = subid};
 }
 
 static uint32

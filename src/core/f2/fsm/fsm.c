@@ -438,7 +438,7 @@ alloc_locked(FsmCtx *c, uint32 nblocks)
 	return e;
 }
 
-static void ctx_lock(FsmCtx *c) { sift_fsm_ctx_horizon(c); SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM); c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE); }
+static void ctx_lock(FsmCtx *c) { sift_fsm_track_alloc(c->rel); sift_fsm_ctx_horizon(c); SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM); c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE); }
 FsmCtx sift_fsm_ctx_open(Relation rel) { FsmCtx c = {.rel = rel}; ctx_lock(&c); return c; }
 
 /*
@@ -446,7 +446,7 @@ FsmCtx sift_fsm_ctx_open(Relation rel) { FsmCtx c = {.rel = rel}; ctx_lock(&c); 
  * releases inside its record) and lets other allocations and the readers of the metapage in; each of its steps is one record under the root. It takes block 0 exclusively for the rest of the
  * call only where it moves the high-water mark, reclaims the queue or claims a slab
  */
-static FsmCtx ctx_open_shared(Relation rel) { return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE),.shared = true}; }
+static FsmCtx ctx_open_shared(Relation rel) { sift_fsm_track_alloc(rel); return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE),.shared = true}; }
 
 void
 sift_fsm_ctx_exclusive(FsmCtx *c)
@@ -698,8 +698,10 @@ void
 sift_fsm_meta_pool_drain(Relation rel)
 {
 	BlockNumber pages[SIFT_LEASE_PAGES];
-	int			n = sift_lease_page_drain(&rel->rd_locator, pages);
+	int			n;
 
+	sift_fsm_track_alloc(rel);
+	n = sift_lease_page_drain(&rel->rd_locator, pages);
 	sift_fsm_free_meta_batch(rel, pages, n);
 	n = sift_lease_retired_drain(&rel->rd_locator, pages);
 	if (n > 0)
@@ -714,6 +716,7 @@ sift_fsm_alloc_meta_page(Relation rel)
 	bool		grew = false;
 	uint32		holdoff;
 
+	sift_fsm_track_alloc(rel);
 	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
 		return blk;
 	holdoff = InterruptHoldoffCount;

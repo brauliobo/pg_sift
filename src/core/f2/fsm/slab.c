@@ -471,10 +471,15 @@ meta_batch_try(Relation rel, SiftXlog *x, BlockNumber *out, bool pool_lost, Buff
 int
 sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 {
-	uint32		holdoff = InterruptHoldoffCount;
-	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	uint32		holdoff;
+	Buffer		buf0;
 	SiftXlog	x = {0};
-	int			got = meta_batch_try(rel, &x, out, pool_lost, buf0, holdoff);
+	int			got;
+
+	sift_fsm_track_alloc(rel);
+	holdoff = InterruptHoldoffCount;
+	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	got = meta_batch_try(rel, &x, out, pool_lost, buf0, holdoff);
 
 	UnlockReleaseBuffer(buf0);
 	return got;
