@@ -149,7 +149,7 @@ CASES = (
             limits=Ceilings(disk_bpr=40.25, total_disk_bpr=67.27, vs_base_disk=1.5)),
 
     BprCase('col_create_serial', 'col', N, 't_ix', setup=HEAP, op=wide_index(), dual_format=True,
-            open='HIST-34', limits=Ceilings(disk_bpr=21.28, wal_bpr=15.84)),
+            limits=Ceilings(disk_bpr=21.28, wal_bpr=15.84)),
     BprCase('col_create_parallel', 'col', N, 't_ix', setup=f'{HEAP}; ALTER TABLE t SET (parallel_workers = 4)',
             settings='SET max_parallel_maintenance_workers = 4', op=wide_index(), maint='REINDEX INDEX CONCURRENTLY t_ix',
             spread=0.30,

@@ -85,6 +85,8 @@ WHERE f.lanname = 'c' AND f.proretset AND (f.proname LIKE '\_%' OR f.nspname = '
 ORDER BY f.oid::regprocedure::text;
 SELECT has_function_privilege(0, 'sift._col_value_store_drop_unused()', 'EXECUTE') AS sweep_open_to_public;
 
+SELECT has_function_privilege(0, 'sift_internal.derived_ddl()', 'EXECUTE') AS derived_ddl_open_to_public;
+
 -- the action for a quarantined relation is one the access method accepts: REINDEX for an index, sift.check for a sift_table
 SELECT check_name, action_sql FROM sift_internal.health_over(jsonb_build_array(
 	jsonb_build_object('relation', 'p98_docs_idx'::regclass::oid, 'table_name', 'p98_docs'::regclass::oid, 'am', 'sift_col', 'format_major', 2, 'size_bytes', 8192, 'quarantined', true),

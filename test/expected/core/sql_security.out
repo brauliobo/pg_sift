@@ -88,7 +88,7 @@ SELECT sift._meta_quarantined('p98_docs_idx'::regclass::oid) AS flag_of_another_
 SELECT count(*) AS server_counters_of_the_session FROM sift.stats(true);
  server_counters_of_the_session 
 --------------------------------
-                             31
+                             32
 (1 row)
 
 SELECT count(*) AS server_counters FROM sift.stats(false);
@@ -172,6 +172,12 @@ ORDER BY f.oid::regprocedure::text;
 SELECT has_function_privilege(0, 'sift._col_value_store_drop_unused()', 'EXECUTE') AS sweep_open_to_public;
  sweep_open_to_public 
 ----------------------
+ f
+(1 row)
+
+SELECT has_function_privilege(0, 'sift_internal.derived_ddl()', 'EXECUTE') AS derived_ddl_open_to_public;
+ derived_ddl_open_to_public 
+----------------------------
  f
 (1 row)
 

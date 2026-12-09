@@ -10,6 +10,8 @@ SELECT name, event, tags, enabled, effect IS NOT NULL AS described FROM sift.ddl
  sift_col_names_follow_schema  | ddl_command_end   | {"ALTER SCHEMA"}                                            | t       | t
  sift_col_names_sql_drop       | sql_drop          |                                                             | t       | t
  sift_col_value_store_sql_drop | sql_drop          |                                                             | t       | t
+ sift_derived_ddl_end          | ddl_command_end   | {"ALTER INDEX"}                                             | t       | f
+ sift_derived_ddl_start        | ddl_command_start | {"ALTER INDEX","DROP INDEX"}                                | t       | f
  sift_projection_defs_bind     | ddl_command_end   | {"CREATE INDEX","ALTER INDEX","ALTER TABLE","ALTER SCHEMA"} | t       | t
  sift_projection_defs_drop     | sql_drop          |                                                             | t       | t
  sift_publication_check        | ddl_command_end   | {"CREATE PUBLICATION","ALTER PUBLICATION"}                  | t       | t
@@ -18,7 +20,7 @@ SELECT name, event, tags, enabled, effect IS NOT NULL AS described FROM sift.ddl
  sift_table_paths_drop         | sql_drop          |                                                             | t       | t
  sift_table_repack_guard       | ddl_command_start | {"CREATE TRIGGER"}                                          | t       | t
  sift_tier_policies_forget     | sql_drop          |                                                             | t       | t
-(14 rows)
+(16 rows)
 
 CREATE TABLE dh_t (id int, doc jsonb) USING sift_table;
 SELECT sift.table_set_paths('dh_t', 'doc', 'doc.k int4');
@@ -61,13 +63,13 @@ SELECT dh_guarded() AS wide_guarded;
 SELECT sift.ddl_hooks_enable(false) AS changed;
  changed 
 ---------
-      14
+      16
 (1 row)
 
 SELECT count(*) FILTER (WHERE enabled) AS enabled, count(*) AS hooks FROM sift.ddl_hooks;
  enabled | hooks 
 ---------+-------
-       0 |    14
+       0 |    16
 (1 row)
 
 CREATE TRIGGER dh_repack AFTER INSERT ON dh_t FOR EACH ROW EXECUTE FUNCTION dh_repack.repack_trigger();
@@ -96,7 +98,7 @@ SELECT count(*) AS options_left FROM sift.table_option_values WHERE rel::oid NOT
 SELECT sift.ddl_hooks_enable(true) AS changed;
  changed 
 ---------
-      14
+      16
 (1 row)
 
 SELECT count(*) FILTER (WHERE NOT enabled) AS disabled FROM sift.ddl_hooks;
@@ -138,7 +140,7 @@ ERROR:  permission denied for function ddl_hooks_enable
 SELECT count(*) AS hooks_seen FROM sift.ddl_hooks;
  hooks_seen 
 ------------
-         14
+         16
 (1 row)
 
 RESET SESSION AUTHORIZATION;

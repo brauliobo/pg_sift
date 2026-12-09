@@ -22,6 +22,7 @@ COMMENT ON OPERATOR CLASS sift.scope_ops USING sift_scope IS 'Default operator c
 
 CREATE FUNCTION sift_internal.derived_ddl() RETURNS event_trigger
 AS 'MODULE_PATHNAME', 'sift_derived_ddl' LANGUAGE C;
+REVOKE ALL ON FUNCTION sift_internal.derived_ddl() FROM PUBLIC;
 
 CREATE EVENT TRIGGER sift_derived_ddl_start ON ddl_command_start WHEN TAG IN ('ALTER INDEX', 'DROP INDEX')
 EXECUTE FUNCTION sift_internal.derived_ddl();

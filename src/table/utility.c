@@ -622,6 +622,8 @@ wake_built_index(Oid oid)
 
 	if (am != sift_catalog()->col_am && am != sift_catalog()->proj_am)
 		return;
+	if (!sift_maint_here_available())
+		return;
 	index = try_index_open(oid, AccessShareLock);
 	if (index == NULL)
 		return;
@@ -641,8 +643,6 @@ wake_concurrent_build(Node *parse, bool reindex)
 	Oid         oid;
 	Oid         target = InvalidOid;
 
-	if (!sift_maint_here_available())
-		return;
 	if (IsA(parse, IndexStmt))
 	{
 		const IndexStmt *stmt = castNode(IndexStmt, parse);

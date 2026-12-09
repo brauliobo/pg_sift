@@ -11,6 +11,7 @@
 #include "utils/lsyscache.h"
 
 #include "col/am.h"
+#include "core/catalog.h"
 #include "core/check.h"
 #include "core/derived.h"
 #include "core/errctx.h"
@@ -182,9 +183,9 @@ SIFT_SQL_ENTRY(sift_col_sections, SIFT_SQL_SECTIONS)
 Datum
 sift_worker_state(PG_FUNCTION_ARGS)
 {
-	if (PG_ARGISNULL(0))
+	if (PG_ARGISNULL(0) || !OidIsValid(PG_GETARG_OID(0)))
 		PG_RETURN_NULL();
-	if (sift_am_oid_is_derived(get_rel_relam(PG_GETARG_OID(0))))
+	if (sift_am_oid_is_derived(sift_relid_relam(PG_GETARG_OID(0))))
 		return dispatch_stored(SIFT_SQL_WORKER_STATE, fcinfo);
 	return dispatch(SIFT_SQL_WORKER_STATE, fcinfo);
 }
