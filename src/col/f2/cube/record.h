@@ -125,7 +125,7 @@ typedef struct SiftScopeDimDesc
 	int16		leaf;
 	uint8		kind;			/* SiftScopeDimKind */
 	uint8		nflag_codes;
-	uint32		pad;
+	uint32		wide_dict;		/* a single-dimension dictionary, excluded from automatic rollups */
 	uint32		flag_codes[3];
 	uint32		pad2;
 } SiftScopeDimDesc;

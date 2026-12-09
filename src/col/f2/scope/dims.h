@@ -10,6 +10,8 @@
 #include "core/store/ops.h"
 
 #define SIFT_F2S_DIM_MAX_CARD		SIFT_SCOPE_DIM_VALUES
+#define SIFT_F2S_WIDE_DIM_VALUES	256
+#define SIFT_F2S_DIM_DICT_BUDGET		(SIFT_F2S_DIM_CELL_BUDGET + SIFT_F2S_WIDE_DIM_VALUES)
 #define SIFT_F2S_ROLLUP_MAX_PROD	128
 #define SIFT_F2S_DIM_CELL_BUDGET	128
 #define SIFT_F2S_CUBE_CELL_BUDGET	320
@@ -22,7 +24,10 @@ typedef struct SiftScopeDimPlan
 	uint32		ndict;
 	char	  **dict_str;
 	uint32	   *dict_len;
+	bool		append_order;
 } SiftScopeDimPlan;
+
+extern bool sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 
 /* Discover low-cardinality dims + rollups from the parts of p; updates cfg, spec and plan */
 extern void sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);

@@ -97,11 +97,8 @@ sift_f2s_dim_build_dict_cand(int leaf, const SiftDimStrItem *items, uint32 nitem
 {
 	SiftDimCand dc = {.desc = {.leaf = (int16) leaf,.kind = SIFT_SDIM_DICT},.card = nitems + 1,.ndict = nitems};
 
-	for (uint32 k = 0; k < nitems; k++)
-	{
-		dc.dict_str[k] = items[k].s;
-		dc.dict_len[k] = items[k].len;
-	}
+	if (nitems > 0)
+		dc.dict = memcpy(palloc(nitems * sizeof(*items)), items, nitems * sizeof(*items));
 	return dc;
 }
 
@@ -111,7 +108,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	SiftDimCand cands[SIFT_SCOPE_DIMS_CAP];
 	uint32		ncands = 0,
 				total_cells = 0;
-	SiftDimStrItem all_dict[SIFT_F2S_DIM_CELL_BUDGET];
+	SiftDimStrItem all_dict[SIFT_F2S_DIM_DICT_BUDGET];
 	uint32		nall_dict = 0;
 	RollupCand	rcands[SIFT_SCOPE_DIMS_CAP * SIFT_SCOPE_DIMS_CAP];
 	uint32		nrcands = 0;
@@ -120,8 +117,12 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	if (!cfg->explicit_dims && nraw > 1)
 		qsort(raw, nraw, sizeof(*raw), dim_cand_cmp);
 	for (uint32 i = 0; i < nraw && ncands < SIFT_SCOPE_DIMS_CAP; i++)
-		if (total_cells + raw[i].card <= SIFT_F2S_DIM_CELL_BUDGET)
-			cands[ncands++] = raw[i], total_cells += raw[i].card;
+		if (raw[i].desc.wide_dict || total_cells + raw[i].card <= SIFT_F2S_DIM_CELL_BUDGET)
+		{
+			cands[ncands++] = raw[i];
+			if (!raw[i].desc.wide_dict)
+				total_cells += raw[i].card;
+		}
 
 	/* Collect strings only for selected dims so SEC_SCOPE_DICT stays tightly bounded */
 	for (uint32 d = 0; d < ncands; d++)
@@ -129,7 +130,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 		if (cands[d].desc.kind == SIFT_SDIM_DICT)
 			for (uint32 k = 0; k < cands[d].ndict; k++)
 				(void) sift_f2s_dim_str_add(all_dict, &nall_dict, lengthof(all_dict),
-											cands[d].dict_str[k], cands[d].dict_len[k], 1, true);
+											cands[d].dict[k].s, cands[d].dict[k].len, 1, true);
 		else if (cands[d].desc.kind == SIFT_SDIM_ARR_FLAGS)
 			for (uint8 b = 0; b < cands[d].nflags; b++)
 				(void) sift_f2s_dim_str_add(all_dict, &nall_dict, lengthof(all_dict),
@@ -177,7 +178,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 		{
 			const uint64 prod = (uint64) cands[a].card * cands[b].card;
 
-			if (prod <= SIFT_F2S_ROLLUP_MAX_PROD)
+			if (!cands[a].desc.wide_dict && !cands[b].desc.wide_dict && prod <= SIFT_F2S_ROLLUP_MAX_PROD)
 				rcands[nrcands++] = (RollupCand) {.a = (uint8) a,.b = (uint8) b,.prod = (uint32) prod,.score = rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind)};
 		}
 	if (nrcands > 0)
@@ -322,7 +323,7 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 	memset(cfg->shape.rollup, 0, sizeof(cfg->shape.rollup));
 	memset(cfg->dim_desc, 0, sizeof(cfg->dim_desc));
 	memset(spec->dim_desc, 0, sizeof(spec->dim_desc));
-	if (codecs == NULL || codecs->scope_cols == NULL || codecs->ncols != store->ncols)
+	if (cfg->explicit_dims || codecs == NULL || codecs->scope_cols == NULL || codecs->ncols != store->ncols)
 		return false;
 	if (codecs->total_rows == 0)
 	{

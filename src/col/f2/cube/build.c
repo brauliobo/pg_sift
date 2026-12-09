@@ -168,6 +168,7 @@ sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *old)
 	}
 	if (owned != NULL)
 		pfree(owned);
+	sift_scope_build_seed_strs(b, b->spec.append_dict, b->spec.append_dict_len, b->spec.append_dict_n);
 }
 
 void

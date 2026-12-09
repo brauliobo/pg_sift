@@ -23,8 +23,7 @@ typedef struct SiftDimCand
 	char		flag_str[3][SIFT_F2S_DIM_STR_MAX + 1];
 	uint32		flag_len[3];
 	uint32		ndict;
-	char	   *dict_str[SIFT_F2S_DIM_MAX_CARD];
-	uint32		dict_len[SIFT_F2S_DIM_MAX_CARD];
+	SiftDimStrItem *dict;
 } SiftDimCand;
 
 extern bool sift_f2s_dim_str_add(SiftDimStrItem *items, uint32 *n, uint32 cap,

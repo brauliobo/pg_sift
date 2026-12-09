@@ -326,6 +326,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	Relation	owner = sift_scope_am_owner(storage);
 	SiftF2ScopeCfg cfg = *of_old;
 	SiftScopeBuildSpec spec;
+	SiftScopeDimPlan dim_plan = {0};
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
@@ -365,6 +366,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	}
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old);
 	p->meta = old;
+	if (diff->nadded > 0 && !sift_f2s_dims_append(p, &spec, &dim_plan))
+	{
+		sift_spm_free(pm);
+		if (p->gcx != NULL)
+			MemoryContextDelete(p->gcx);
+		return false;
+	}
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);

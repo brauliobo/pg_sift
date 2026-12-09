@@ -612,6 +612,9 @@ typedef struct SiftScopeBuildSpec
 	uint32		slice_base;		/* the number of the first level-0 slice this build writes (a refresh continues those of the object it extends) */
 	SiftScopeStampImage stamps[3];
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
+	const char *const *append_dict;
+	const uint32 *append_dict_len;
+	uint32		append_dict_n;
 	struct SiftScopeWrite *output, *scratch;
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */

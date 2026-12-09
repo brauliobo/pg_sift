@@ -184,7 +184,10 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *it
 		if (dict != NULL && !is_child)
 		{
 			if (dict->n > cap)
+			{
+				*nitems = cap;
 				return false;
+			}
 			for (uint32 c = 0; c < dict->n; c++)
 			{
 				const char *str = dict->bytes + dict->off[c];
@@ -245,7 +248,7 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *it
 				return false;
 		}
 	}
-	return *nitems > 0;
+	return !is_child || *nitems > 0;
 }
 
 bool
@@ -279,6 +282,13 @@ sift_f2s_plan_dict_find(const SiftScopeDimPlan *plan, const char *s, uint32 len)
 	uint32		lo = 0;
 	uint32		hi = plan->ndict;
 
+	if (plan->append_order)
+	{
+		for (uint32 i = 0; i < plan->ndict; i++)
+			if (plan->dict_len[i] == len && memcmp(plan->dict_str[i], s, len) == 0)
+				return i;
+		return -1;
+	}
 	while (lo < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2;
@@ -345,6 +355,8 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 	uint32		nraw = 0;
 	int			deferred_kex[SIFT_DIM_RAW_CAP];
 	int			ndef_kex = 0;
+	bool		wide_used = false;
+	bool		wide_omitted = false;
 
 	memset(plan, 0, sizeof(*plan));
 	cfg->shape.ndims = 0;
@@ -393,18 +405,27 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 		/* 3. Plain TEXT or top-level shredded JSONB scalar TEXT */
 		if (text_dim(d))
 		{
-			SiftDimStrItem items[SIFT_F2S_DIM_MAX_CARD];
+			SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
 			uint32		nitems = 0;
-			const bool	exact = d->path[0] == '\0' ? sift_f2s_leaf_direct(p, i) : sift_f2s_dim_leaf_exact_all(p, i);
+			const bool	plain = sift_f2s_plain_leaf(d);
+			const bool	allow_wide = cfg->explicit_dims && plain && !wide_used;
+			const uint32 cap = allow_wide ? SIFT_F2S_WIDE_DIM_VALUES : SIFT_F2S_DIM_MAX_CARD;
+			const bool	exact = plain ? sift_f2s_leaf_direct(p, i) : sift_f2s_dim_leaf_exact_all(p, i);
 			const bool	sel_kex = is_jkey && sift_f2s_dim_key_exists_selective(p, i);
 
-			if (exact && str_dim_collect(p, i, false, items, &nitems, SIFT_F2S_DIM_MAX_CARD) &&
-				(!is_jkey || nitems >= 2 || !sel_kex))
+			if (exact && str_dim_collect(p, i, false, items, &nitems, cap) &&
+				(nitems > 0 || (cfg->explicit_dims && plain)) && (!is_jkey || nitems >= 2 || !sel_kex))
 			{
-				add_cand(raw, &nraw, sift_f2s_dim_build_dict_cand(i, items, nitems));
+				SiftDimCand cand = sift_f2s_dim_build_dict_cand(i, items, nitems);
+
+				cand.desc.wide_dict = nitems > SIFT_F2S_DIM_MAX_CARD;
+				wide_used |= cand.desc.wide_dict;
+				add_cand(raw, &nraw, cand);
 				if (sel_kex && ndef_kex < SIFT_DIM_RAW_CAP)
 					deferred_kex[ndef_kex++] = i;
 			}
+			else if (allow_wide && nitems == cap)
+				wide_used = wide_omitted = true;
 			else if (sel_kex)
 				add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 			continue;
@@ -430,8 +451,59 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 	for (int k = 0; k < ndef_kex && nraw < SIFT_DIM_RAW_CAP; k++)
 		add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 	sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
-	if (cfg->explicit_dims && cfg->shape.ndims != list_length(cfg->dims))
+	if (cfg->explicit_dims && cfg->shape.ndims + wide_omitted != list_length(cfg->dims))
 		unsupported_dims();
+}
+
+bool
+sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
+{
+	const SiftScopeMeta *old = p->meta;
+	SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
+	uint32		nitems;
+	const uint32 nold = sift_scope_dict_count(old);
+
+	for (int d = 0; d < spec->shape.ndims; d++)
+	{
+		const SiftScopeDimDesc *desc = &spec->dim_desc[d];
+
+		if (!desc->wide_dict)
+			continue;
+		if (!str_dim_collect(p, desc->leaf, false, items, &nitems, lengthof(items)))
+			return false;
+		plan->dict_str = palloc_array(char *, SIFT_F2S_DIM_DICT_BUDGET);
+		plan->dict_len = palloc_array(uint32, SIFT_F2S_DIM_DICT_BUDGET);
+		if (nold > SIFT_F2S_DIM_DICT_BUDGET)
+			return false;
+		for (uint32 c = 0; c < nold; c++)
+		{
+			char	   *owned = NULL;
+			uint32		len;
+			const char *s = sift_scope_dict_get(old, c, &len, &owned);
+
+			plan->dict_str[c] = owned != NULL ? owned : pnstrdup(s, len);
+			plan->dict_len[c] = len;
+		}
+		plan->ndict = nold;
+		plan->append_order = true;
+		for (uint32 c = 0; c < nitems; c++)
+			if (sift_f2s_plan_dict_find(plan, items[c].s, items[c].len) < 0)
+			{
+				if (plan->ndict == SIFT_F2S_DIM_DICT_BUDGET)
+					return false;
+				plan->dict_str[plan->ndict] = items[c].s;
+				plan->dict_len[plan->ndict++] = items[c].len;
+			}
+		if (plan->ndict > nold)
+		{
+			spec->append_dict = (const char *const *) plan->dict_str + nold;
+			spec->append_dict_len = plan->dict_len + nold;
+			spec->append_dict_n = plan->ndict - nold;
+			p->dim_plan = plan;
+		}
+		break;
+	}
+	return true;
 }
 
 void
