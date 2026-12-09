@@ -494,7 +494,7 @@ sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, in
 /*
  * The cubes the user declared with preagg = 'cube(dimension: measure, ...; dimension ...)': the leaves of the dimensions and the measures (those of every entry together). A part that has a declaration
  * keeps a cube of no dimension, one for each declared dimension it can hold (an integer, or a string it has a dictionary of) and one of them all when their groups fit, each with the declared
- * measures (the numeric columns when none is declared) and no sets of distinct values. A rollup(dimension, ...: measure, ...) declares the leaves of the elements of a list the same way: the list
+ * measures (the numeric columns when none is declared) and the distinct sets named by distinct(leaf, ...). A rollup(dimension, ...: measure, ...) declares the leaves of the elements of a list the same way: the list
  * keeps a cube of each of its declared dimensions and one of them all when their groups fit, with its declared measures (its numeric leaves when none is declared).
  */
 typedef struct SiftPreaggDecl
@@ -503,6 +503,8 @@ typedef struct SiftPreaggDecl
 	int			dim[SIFT_PREAGG_MAX_DIMS];
 	int			nmeas;
 	int			meas[SIFT_PREAGG_MAX_MEAS];
+	int			ndist;
+	int			dist[SIFT_PREAGG_MAX_DIST];
 	int			nrdims;
 	int			rdim[SIFT_PREAGG_MAX_RLEAVES];
 	int			nrmeas;
@@ -525,6 +527,7 @@ extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColS
 extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl);
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
+extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
 
 struct SiftColDef;
 extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const char *name, const double *cut);

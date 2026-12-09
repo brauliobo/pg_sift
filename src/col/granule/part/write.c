@@ -480,13 +480,19 @@ part_promos(const SiftRows *rows, SiftDictEnc **dicts, int *npromo)
 	SiftColPromo *pm = palloc0(Max(rows->ncols, 1) * sizeof(SiftColPromo));
 
 	for (int c = 0; c < rows->ncols; c++)
-		if (sift_promo_infer(&rows->cols[c], rows->nrows, dicts != NULL ? dicts[c] : NULL, &pm[c]))
+	{
+		SiftDictEnc *dict = dicts != NULL ? dicts[c] : NULL;
+
+		if (dict != NULL && dict->n <= SIFT_PAG_DIST_BM_BITS && sift_preagg_decl_distinct(rows->preagg_decl, c))
+			continue;
+		if (sift_promo_infer(&rows->cols[c], rows->nrows, dict, &pm[c]))
 		{
 			pm[c].col = c;
 			if (dicts != NULL)
 				dicts[c] = NULL;
 			(*npromo)++;
 		}
+	}
 	if (*npromo == 0)
 	{
 		pfree(pm);

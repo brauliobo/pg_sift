@@ -20,11 +20,19 @@ typedef struct ColInfo
 {
 	bool		numeric;		/* a measure */
 	bool		dist;
-	bool		sparse;
 	SiftPreaggDimKind dkind;
 	SiftPreaggMeasKind mkind;
 	uint32		card;
 } ColInfo;
+
+static bool
+listed(const int *v, int n, int leaf)
+{
+	for (int i = 0; i < n; i++)
+		if (v[i] == leaf)
+			return true;
+	return false;
+}
 
 static bool
 col_plain(const SiftColIn *c)
@@ -106,9 +114,12 @@ sample_astext_tags(const SiftColIn *col, int n, uint32 *nonnull_out, uint32 *bad
 }
 
 static void
-col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, bool buckets, ColInfo *ci)
+col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *ci)
 {
 	const SiftColIn *col = &rows->cols[c];
+	const SiftPreaggDecl *dc = rows->preagg_decl;
+	const bool	buckets = dc != NULL && dc->nbuckets > 0;
+	const bool	distinct = sift_preagg_decl_distinct(dc, c);
 	const bool	astext_str = col->group1 == 0 && col->kind == SIFT_CELL_STR && col->astext &&
 		col->hint == SIFT_CHINT_AUTO && col->promo == NULL;
 	uint32		ax_nonnull = 0,
@@ -129,12 +140,13 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, bool buck
 
 		ci->numeric = !(col->key_leaf && col->hint == SIFT_CHINT_BOOL);
 		ci->mkind = num ? SIFT_PMEAS_NUM64 : SIFT_PMEAS_INT64;
-		ci->dkind = num ? 0 : SIFT_PDIM_INT64;
-		if (buckets && !num)
+		if (!num)
 		{
-			ci->card = sift_pag_sample_distinct(col, rows->nrows, PAG_BUCKET_DIST_MAX_CARD);
-			ci->sparse = sample_sparse(col, rows->nrows);
-			ci->dist = !ci->sparse && ci->card > 0 && ci->card <= PAG_BUCKET_DIST_MAX_CARD;
+			const bool	sparse = (buckets || (dc != NULL && listed(dc->dim, dc->ndims, c))) && sample_sparse(col, rows->nrows);
+
+			ci->dkind = sparse ? SIFT_PDIM_NULLFLAG : SIFT_PDIM_INT64;
+			ci->card = sparse ? 2 : buckets ? sift_pag_sample_distinct(col, rows->nrows, PAG_BUCKET_DIST_MAX_CARD) : 0;
+			ci->dist = distinct || (!sparse && ci->card > 0 && ci->card <= PAG_BUCKET_DIST_MAX_CARD);
 		}
 	}
 	else if (col->kind == SIFT_CELL_F8)
@@ -146,7 +158,7 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, bool buck
 	{
 		ci->card = dicts[c]->n;
 		ci->dkind = SIFT_PDIM_DICT32;
-		ci->dist = (!astext_str || ax_bad == 0) && ci->card > 0 && ci->card <= SIFT_PAG_DIST_BM_BITS;
+		ci->dist = (distinct || !astext_str || ax_bad == 0) && ci->card > 0 && ci->card <= SIFT_PAG_DIST_BM_BITS;
 	}
 }
 
@@ -198,7 +210,7 @@ groups_fit(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo 
 }
 
 static void
-cube_measures(SiftPreaggCubeDesc *cd, const ColInfo *ci, int nc, const int *dims, int ndims)
+cube_payload(SiftPreaggCubeDesc *cd, const SiftPreaggDecl *dc, const ColInfo *ci, int nc, const int *dims, int ndims)
 {
 	for (int pass = 0; pass < 2; pass++)
 		for (int c = 0; c < nc && cd->nmeasures < SIFT_PREAGG_MAX_MEAS; c++)
@@ -212,10 +224,13 @@ cube_measures(SiftPreaggCubeDesc *cd, const ColInfo *ci, int nc, const int *dims
 			cd->meas_leaf[cd->nmeasures] = (uint16) c;
 			cd->meas_kind[cd->nmeasures++] = (uint8) ci[c].mkind;
 		}
+	for (int d = 0; d < dc->ndist; d++)
+		if (dc->dist[d] < nc && ci[dc->dist[d]].dist)
+			cd->dist_leaf[cd->ndistinct++] = (uint16) dc->dist[d];
 }
 
 static void
-add_cube(SiftPreaggPlan *plan, const ColInfo *ci, int nc, const int *dims, int ndims)
+add_cube(SiftPreaggPlan *plan, const SiftPreaggDecl *dc, const ColInfo *ci, int nc, const int *dims, int ndims)
 {
 	SiftPreaggCubeDesc *cd = &plan->cube[plan->ncubes++];
 
@@ -226,7 +241,7 @@ add_cube(SiftPreaggPlan *plan, const ColInfo *ci, int nc, const int *dims, int n
 		cd->dim_leaf[i] = (uint16) dims[i];
 		cd->dim_kind[i] = (uint8) ci[dims[i]].dkind;
 	}
-	cube_measures(cd, ci, nc, dims, ndims);
+	cube_payload(cd, dc, ci, nc, dims, ndims);
 }
 
 static int
@@ -237,15 +252,6 @@ card_cmp(const void *a, const void *b, void *arg)
 				y = *(const int *) b;
 
 	return ci[x].card != ci[y].card ? (ci[x].card < ci[y].card ? -1 : 1) : x - y;
-}
-
-static bool
-listed(const int *v, int n, int leaf)
-{
-	for (int i = 0; i < n; i++)
-		if (v[i] == leaf)
-			return true;
-	return false;
 }
 
 /* The declared dimensions this part can hold (an integer, or a string it keeps a dictionary of: not a scaled numeric) */
@@ -263,19 +269,25 @@ declared_dims(const SiftPreaggDecl *dc, const ColInfo *ci, int nc, int *dims)
 static int
 bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, int ng, int *dist)
 {
+	const SiftPreaggDecl *dc = rows->preagg_decl;
 	int			nedist = 0;
 	int		   *cand;
 	int			ncand;
 
-	if (rows->preagg_decl == NULL || rows->preagg_decl->nbuckets <= 0)
+	if (dc == NULL || dc->nbuckets <= 0)
 		return 0;
+	for (int d = 0; d < dc->ndist && nedist < 2; d++)
+		if (dc->dist[d] < nc && ci[dc->dist[d]].dist)
+			dist[nedist++] = dc->dist[d];
+	if (nedist == 2)
+		return nedist;
 	if (rows->nsort > 0 && rows->sort_cols != NULL && ng > 0)
 	{
 		const int	c = rows->sort_cols[0];
 		const SiftColIn *col = c < nc ? &rows->cols[c] : NULL;
 
-		if (col != NULL && col_plain(col) && !ci[c].sparse &&
-			((col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128) ||
+		if (col != NULL && !listed(dist, nedist, c) &&
+			((col->kind == SIFT_CELL_INT && ci[c].dkind == SIFT_PDIM_INT64) ||
 			 (col->kind == SIFT_CELL_STR && ci[c].dist)))
 		{
 			SiftColIn	slice = *col;
@@ -295,7 +307,7 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 	cand = palloc(Max(nc, 1) * sizeof(int));
 	ncand = 0;
 	for (int c = 0; c < nc; c++)
-		if (ci[c].dist)
+		if (ci[c].dist && ci[c].dkind != SIFT_PDIM_NULLFLAG)
 			cand[ncand++] = c;
 	qsort_arg(cand, ncand, sizeof(int), card_cmp, (void *) ci);
 	for (int i = 0; i < ncand && nedist < 2; i++)
@@ -306,7 +318,7 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 	{
 		const SiftColIn *col = &rows->cols[c];
 
-		if (col_plain(col) && !ci[c].sparse && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
+		if (col->kind == SIFT_CELL_INT && ci[c].dkind == SIFT_PDIM_INT64 &&
 			!listed(dist, nedist, c))
 		{
 			SiftColIn	slice = *col;
@@ -329,7 +341,7 @@ sift_pag_derived_dist(const SiftRows *rows, const SiftDictEnc *const *dicts, int
 	int			n;
 
 	for (int c = 0; c < ncols; c++)
-		col_info(rows, dicts, c, true, &info[c]);
+		col_info(rows, dicts, c, &info[c]);
 	n = bucket_dist(rows, info, ncols, dir, 1, dist);
 	pfree(info);
 	return n;
@@ -361,24 +373,24 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		return;
 	ci = palloc0_array(ColInfo, Max(nc, 1));
 	for (int c = 0; c < nc; c++)
-		col_info(rows, dicts, c, dc->nbuckets > 0, &ci[c]);
+		col_info(rows, dicts, c, &ci[c]);
 	nedist = bucket_dist(rows, ci, nc, gstart, ng, edist);
 	sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, true);
 	for (int c = 0; c < nc && dc->nmeas > 0; c++)
 		ci[c].numeric &= listed(dc->meas, dc->nmeas, c);
 	nd = declared_dims(dc, ci, nc, dims);
-	if (dc->ndims > 0)
-		cube_measures(&plan->cube[0], ci, nc, NULL, 0);
+	if (dc->ndims > 0 || dc->ndist > 0)
+		cube_payload(&plan->cube[0], dc, ci, nc, NULL, 0);
 	row_first = plan->ncubes;
 	for (int i = 0; i < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; i++)
-		add_cube(plan, ci, nc, &dims[i], 1);
+		add_cube(plan, dc, ci, nc, &dims[i], 1);
 	row_last = plan->ncubes;
 	if (nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES && groups_fit(rows, dicts, ci, dims, nd, gstart, ng, SIFT_PAG_DECLARED_GROUPS))
-		add_cube(plan, ci, nc, dims, nd);
+		add_cube(plan, dc, ci, nc, dims, nd);
 	for (int i = 0; i < nd; i++)
 		kinds[i] = (uint8) ci[dims[i]].dkind;
 	for (int k = row_first; k < row_last; k++)
-		map_rank[k] = ci[plan->cube[k].dim_leaf[0]].card + 1;
+		map_rank[k] = plan->cube[k].dim_kind[0] == SIFT_PDIM_NULLFLAG ? 0 : ci[plan->cube[k].dim_leaf[0]].card + 1;
 	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank, dims, kinds, nd, edist, nedist);
 	for (int k = 0; k < plan->ncubes; k++)
 		plan->exempt |= (uint64) sift_preagg_cube_declared(dc, &plan->cube[k]) << k;

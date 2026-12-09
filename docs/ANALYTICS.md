@@ -83,7 +83,7 @@ With `skip_index = 'col:trigram'`, `LIKE '%needle%'` and `ILIKE '%needle%'` firs
 
 ## 3. Pre-Aggregates (`preagg`)
 
-A Format 2 `sift_col` index or `sift_table` keeps one count cell per granule by default. An explicit cube keeps grouped counts and numeric measures. Queries can read count, sum, average, minimum and maximum from those cells without decoding the covered granules. `sift.parts()` reports their bytes by part and `sift.index_size_breakdown()` reports their share of the index.
+A Format 2 `sift_col` index or `sift_table` keeps one count cell per granule by default. An explicit cube keeps grouped counts and numeric measures. Add `distinct(column, ...)` as a cube entry to store exact distinct sets for up to four integer or dictionary-encoded text columns. Cube dimensions and distinct sets can name scalar shredded paths such as `doc.lang`. `sift.parts()` reports their bytes by part and `sift.index_size_breakdown()` reports their share of the index.
 
 ```sql
 CREATE INDEX orders_col ON orders

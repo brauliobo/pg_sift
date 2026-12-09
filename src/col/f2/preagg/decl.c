@@ -1,9 +1,9 @@
 /*
  * col/f2/preagg/decl.c - the option preagg of a Format 2.0 relation: the cubes the user declared (col/f2/preagg/v2.h).
  *
- *   option := default | auto | off | auto: column, ... | clause { (',' | ';') clause }
+ *   option := default | basic | off | clause { (',' | ';') clause }
  *   clause := cube( entry { ';' entry } ) | rollup( ... ) | calendar( ... )
- *   entry  := dimension [ ':' measure { ',' measure } ]   (a bare dimension may be followed by ',' and the next entry)
+ *   entry  := dimension [ ':' measure { ',' measure } ] | distinct( leaf { ',' leaf } )
  *
  * Names are those of the columns of the relation, double quoted when they need it. A rollup names leaves of the elements of a list (items[].kind), its entries `dimension, ... [: measure, ...]`
  * separated by ';': the cubes of the elements of the lists it names are the declared ones. A calendar names date buckets that a part of Format 2.0 keeps no cells of: it is read for its syntax
@@ -159,6 +159,8 @@ add_leaf(const SiftColSchema *s, bool strict, bool elem, const char *name, int *
 	if (s == NULL)
 		return NULL;
 	leaf = elem ? find_elem_leaf(s, name) : find_leaf(s, name);
+	if (!elem && leaf < 0)
+		leaf = find_path_leaf(s, name);
 	if (leaf < 0)
 		return strict ? psprintf("cube %s \"%s\" is not a column of the relation", what, name) : NULL;
 	if (listed(v, *n, leaf))
@@ -167,6 +169,21 @@ add_leaf(const SiftColSchema *s, bool strict, bool elem, const char *name, int *
 		return psprintf("a cube holds at most %d %ss", max, what);
 	v[(*n)++] = leaf;
 	return NULL;
+}
+
+static const char *
+distinct_clause(Cur *c, const SiftColSchema *s, bool strict, SiftPreaggDecl *decl)
+{
+	const char *bad = NULL;
+
+	do
+	{
+		char *name = take_name(c, &bad);
+
+		if (bad != NULL || (bad = add_leaf(s, strict, false, name, decl->dist, &decl->ndist, SIFT_PREAGG_MAX_DIST, "distinct column")) != NULL)
+			return bad;
+	} while (eat(c, ','));
+	return eat(c, ')') ? NULL : "expected ) at the end of distinct(...)";
 }
 
 /* "cube(" was read: the entries up to ")" */
@@ -178,9 +195,20 @@ cube_clause(Cur *c, const SiftColSchema *s, bool strict, SiftPreaggDecl *decl)
 
 	do
 	{
-		char	   *dim = take_name(c, &bad);
+		Cur			dist = *c;
+		char	   *dim;
 		bool		measures = false;
 
+		if (word(&dist, "distinct") && eat(&dist, '('))
+		{
+			*c = dist;
+			bad = distinct_clause(c, s, strict, decl);
+			if (bad != NULL)
+				return bad;
+			more = eat(c, ';') || eat(c, ',');
+			continue;
+		}
+		dim = take_name(c, &bad);
 		if (bad != NULL || (bad = add_leaf(s, strict, false, dim, decl->dim, &decl->ndims, (int) sift_limit(preagg_dims, SIFT_PREAGG_MAX_DIMS), "dimension")) != NULL)
 			return bad;
 		for (bool again = eat(c, ':'); again; again = eat(c, ','))
@@ -372,7 +400,13 @@ sift_preagg_buckets_parse(const char *opt, const SiftColSchema *schema, bool str
 bool
 sift_preagg_decl_any(const SiftPreaggDecl *decl)
 {
-	return decl->ndims > 0 || decl->nrdims > 0 || decl->nbuckets > 0;
+	return decl->ndims > 0 || decl->ndist > 0 || decl->nrdims > 0 || decl->nbuckets > 0;
+}
+
+bool
+sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf)
+{
+	return decl != NULL && listed(decl->dist, decl->ndist, leaf);
 }
 
 bool
@@ -387,7 +421,7 @@ sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *
 	if (kind != 0 && kind != SIFT_PCUBE_KIND)
 		return false;
 	if (kind == 0)
-		return decl->ndims > 0;
+		return decl->ndims > 0 || decl->ndist > 0;
 	for (int d = 0; d < cd->ndims; d++)
 		if (!listed(decl->rdim, decl->nrdims, cd->dim_leaf[d]))
 			return false;

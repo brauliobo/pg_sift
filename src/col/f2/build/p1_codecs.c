@@ -648,7 +648,8 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 
 		if (m->kind == SIFT_CELL_STR && m->hint == SIFT_CHINT_AUTO)
 			sc->dicts[c] = build_shared_dict(m, scol);
-		if (m->kind == SIFT_CELL_STR && m->astext && m->n_str >= 64)
+		if (m->kind == SIFT_CELL_STR && m->astext && m->n_str >= 64 &&
+			!(sc->dicts[c] != NULL && sc->dicts[c]->n <= SIFT_PAG_DIST_BM_BITS && sift_preagg_decl_distinct(f->spec.preagg_decl, c)))
 		{
 			SiftColIn	scol = {.kind = SIFT_CELL_STR,.s = (const char *const *) m->str_p,.slen = m->str_len,
 				.tag = m->str_tag,.hint = m->hint,.astext = true,.group1 = m->group1};
