@@ -58,6 +58,7 @@ TESTING_REGRESS += agg/cte/flat_f2
 TESTING_REGRESS += agg/cte/hoist
 TESTING_REGRESS += agg/cte/mark_join_3vl
 TESTING_REGRESS += agg/cte/materialized
+TESTING_REGRESS += agg/cte/multi_spine_projection
 TESTING_REGRESS += agg/cte/plan_fastpath
 TESTING_REGRESS += agg/cte/qual_order
 TESTING_REGRESS += agg/cte/scope_lineage

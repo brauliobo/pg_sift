@@ -1,7 +1,7 @@
 \pset format unaligned
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
-SET seq_page_cost = 1000;
+SET sift.agg_force = on;
 
 CREATE TABLE multi_spine_facts (event_date date NOT NULL, set_id int NOT NULL, items int[] NOT NULL);
 INSERT INTO multi_spine_facts VALUES (DATE '5874897-12-31', 1, ARRAY[1]);
@@ -117,4 +117,4 @@ $q$, grain, step,
 ORDER BY shape, grain;
 
 DROP TABLE multi_spine_facts;
-RESET seq_page_cost;
+RESET sift.agg_force;
