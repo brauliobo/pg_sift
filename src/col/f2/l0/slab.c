@@ -917,7 +917,7 @@ sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf
 }
 
 bool
-sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const uint64 *started)
+sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const SiftPartAdmission *admission)
 {
 	SiftCompressTier tier = rb->n >= SIFT_L0_TO_L1_DIRECT_ROWS ? SIFT_TIER_WARM_L1 : SIFT_TIER_HOT_L0;
 	SiftColIn  *cols;
@@ -926,14 +926,14 @@ sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, 
 	if (rb->n == 0)
 	{
 		d->header_blk = InvalidBlockNumber;
-		return true;
+		return admission == NULL || sift_part_admission_accept(rel, admission, 0);
 	}
 	cols = palloc(Max(spec->ncols, 1) * sizeof(SiftColIn));
 	sift_rowbuf_sort(rb, spec);
 	sift_rowbuf_cluster(rb, spec, tier);
 	r = sift_rowbuf_rows(rb, cols, spec);
-	r.write_started = started;
-	*d = sift_part_write_rows(rel, (uint32) part_id, sift_manifest_new_gen(rel, 1), tier == SIFT_TIER_WARM_L1 ? 1 : 0, tier, &r);
+	r.admission = admission;
+	*d = sift_part_write_rows(rel, (uint32) part_id, admission == NULL ? sift_manifest_new_gen(rel, 1) : 0, tier == SIFT_TIER_WARM_L1 ? 1 : 0, tier, &r);
 	if (!BlockNumberIsValid(d->header_blk))
 		return false;
 	SIFT_L0_NOTE_IF(tier == SIFT_TIER_WARM_L1, SIFT_L0_EV_DIRECT_L1);
@@ -948,6 +948,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	volatile int written = 0;
 	volatile bool committed = false;
 	bool		admitted;
+	const SiftPartAdmission admission = {.started = started != NULL ? *started : 0};
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = InvalidBlockNumber,.add_parts = &d,.key_sig = sift_f2_spec_key_sig(spec),.committed = &committed};
 	MemoryContext old_cx = CurrentMemoryContext;
 
@@ -957,7 +958,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	e.nrelease = npages;
 	PG_TRY();
 	{
-		admitted = sift_l0_slab_write_part(rel, part_id, spec, rb, &d, started);
+		admitted = sift_l0_slab_write_part(rel, part_id, spec, rb, &d, started != NULL ? &admission : NULL);
 		if (admitted)
 		{
 			e.nadd = written = BlockNumberIsValid(d.header_blk);

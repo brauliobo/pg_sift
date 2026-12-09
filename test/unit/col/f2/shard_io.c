@@ -139,7 +139,7 @@ sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb
 }
 
 bool
-sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const uint64 *started)
+sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const SiftPartAdmission *admission)
 {
 	if (fail_write_part)
 		pg_re_throw();
@@ -209,6 +209,8 @@ sift_manifest_commit(Relation rel, const SiftManifestEdit *edit)
 			*edit->committed = true;
 		pg_re_throw();
 	}
+	if (edit->committed != NULL)
+		*edit->committed = true;
 	return 1;
 }
 
@@ -288,7 +290,7 @@ test_failed_flush(bool read_error)
 	pg_atomic_init_u32(&entry.active, 1);
 	PG_TRY();
 	{
-		flush_shared(&hf, NULL, &t, hold(&entry), 7);
+		flush_shared(&hf, NULL, &t, hold(&entry), 7, false);
 	}
 	PG_CATCH();
 	{
@@ -341,7 +343,7 @@ test_phase2_error_requeues_and_releases_part(void)
 
 		PG_TRY();
 		{
-			flush_shared(&hf, NULL, &t, hold(&entry), 7);
+			flush_shared(&hf, NULL, &t, hold(&entry), 7, false);
 		}
 		PG_CATCH();
 		{
@@ -388,7 +390,7 @@ test_phase1_commit_faults(void)
 
 		PG_TRY();
 		{
-			flush_shared(&hf, NULL, &t, hold(&entry), 7);
+			flush_shared(&hf, NULL, &t, hold(&entry), 7, false);
 		}
 		PG_CATCH();
 		{
@@ -442,7 +444,7 @@ test_desynced_shm_load_locks_shards(void)
 
 	PG_TRY();
 	{
-		flush_shared(&hf, NULL, &t, hold(&entry), 7);
+		flush_shared(&hf, NULL, &t, hold(&entry), 7, false);
 	}
 	PG_CATCH();
 	{

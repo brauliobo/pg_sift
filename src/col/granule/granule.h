@@ -593,7 +593,7 @@ typedef struct SiftRows
 	const void *defaults;		/* SEC_SCHEMA_DEFAULTS of the part, defaults_len bytes (NULL: the table has no fast default and no dropped column) */
 	uint64		defaults_len;
 	uint32		defaults_stamp;	/* its stamp, which SEC_SCHEMA names */
-	const uint64 *write_started;
+	const SiftPartAdmission *admission;
 } SiftRows;
 
 /* The dictionary of a string column of a part (SEC_DICTS): its distinct strings in byte order; a granule keeps the codes */

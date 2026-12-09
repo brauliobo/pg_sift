@@ -528,6 +528,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	SiftTailShrinkResult shrink = {0};
 	uint64		written = 0;
 	uint64		budget = sift_f2_step_budget();
+	const uint64 started = sift_maint_step_bytes();
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	bool		progress = false;
 	BufferAccessStrategy prev_ring = sift_maint_ring;
@@ -551,7 +552,10 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 							r = SIFT_MSTEP_MORE;
 							break;
 						}
-						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
+						if (sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec))
+							progress = true;
+						else
+							r = SIFT_MSTEP_MORE;
 						sift_vacuum_delay_point();
 						sift_f2_pace_pay();
 					}
@@ -660,7 +664,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 	if (shrink.standby_skipped)
 		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
-	else if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (written > 0 || progress || sift_maint_step_spent(1)) && (!index || rel->rd_index->indisvalid))
+	else if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (written > 0 || progress || (claim->kind != SIFT_MK_SLAB_FLUSH && sift_maint_step_bytes() > started)) && (!index || rel->rd_index->indisvalid))
 		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);
 	return r;
 }

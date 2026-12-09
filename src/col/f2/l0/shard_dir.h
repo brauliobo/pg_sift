@@ -82,7 +82,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 {
 	RelFileLocator locator;
 	uint64		part_id;
-	pg_atomic_uint64 dir_gen;
+	pg_atomic_uint64 write_epoch;
 	pg_atomic_uint32 dir_blk;
 	pg_atomic_uint32 nshards;
 	pg_atomic_uint32 tail[SIFT_L0_SHARD_ABS_MAX];
@@ -176,7 +176,7 @@ typedef struct SiftL0Flush
 	SiftL0ShardShm *shm;
 	BlockNumber old_dir;
 	BlockNumber active_dir;
-	BlockNumber pub_v2;
+	BlockNumber replacement;
 	FullTransactionId floor;
 	uint32 flush_now_pages;
 } SiftL0Flush;
@@ -187,13 +187,15 @@ typedef struct SiftL0Flush
  * still take appends. The shard stripes are held only for the install, after the directory has been allocated and written.
  */
 extern void sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx);
-extern void sift_l0_flush_pause(SiftL0Flush *f);
-extern void sift_l0_flush_resume(SiftL0Flush *f);
+extern uint64 sift_l0_flush_epoch(SiftL0Flush *f);
+extern bool sift_l0_flush_pause(SiftL0Flush *f, BlockNumber dir, const uint64 *epoch);
+extern void sift_l0_flush_resume(SiftL0Flush *f, BlockNumber dir);
 /*
  * Phase 3: the writers leave v1 (they wait for the lock of the partition, which the caller holds), then a directory v2 with the live slabs of v1 and no draining one; publish(v2) commits
- * the part and the anchor atomically (InvalidBlockNumber when v1 holds nothing: the partition is cold again), v2 is installed and the pages of the drained slabs are released
+ * the part and the anchor atomically (InvalidBlockNumber when v1 holds nothing: the partition is cold again), v2 is installed, then the caller releases the drained slabs outside the partition lock
  */
 extern void sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx);
+extern void sift_l0_flush_retire(SiftL0Flush *f);
 
 #ifndef SIFT_HREF_STANDALONE
 

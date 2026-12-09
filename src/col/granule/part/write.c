@@ -781,7 +781,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 
 		for (int s = 0; s < kcols.n; s++)
 			kcols.k[s] = (uint16) Min(kcols.k[s], sift_aux_kll_explicit_k(&aux, kcols.k[s]));
-		kll = sift_f2_kll_begin(CurrentMemoryContext, &kcols, part_gen);
+		kll = sift_f2_kll_begin(CurrentMemoryContext, &kcols, rows->admission != NULL ? rows->tid[0] : part_gen);
 		for (int s = 0; s < kcols.n; s++)
 			sift_f2_kll_add_col(kll, s, &rows->cols[kcols.col[s]], rows->nrows);
 		sift_f2_kll_add_section(kll, secs, &nsec);
@@ -808,7 +808,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	in.nsections = nsec;
 	in.inline_extent_cap = -1;
 	in.bulk_tail = rows->bulk_tail;
-	in.write_started = rows->write_started;
+	in.admission = rows->admission;
 	if (memory != NULL)
 		*memory = sift_part_in_memory(rel, &in, &d);
 	else

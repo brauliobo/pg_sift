@@ -19,6 +19,8 @@
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/maint/maint.h"
+#include "core/maint/sched.h"
+#include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -530,6 +532,15 @@ sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPart
 
 /* ---- the flush of a directory ---- */
 
+typedef struct DirFlushStamp
+{
+	uint64		lsn;
+	uint64		used;
+	uint64		rows;
+	uint64		dels;
+	uint64		pages;
+} DirFlushStamp;
+
 typedef struct HotFlush
 {
 	Relation	rel;
@@ -541,8 +552,36 @@ typedef struct HotFlush
 	volatile bool committed;
 	BlockNumber seal_dir;
 	uint32		key_sig;
-	const uint64 *started;
+	SiftL0Flush *shards;
+	uint64		epoch;
+	uint64		started;
+	DirFlushStamp stamp;
 } HotFlush;
+
+static void
+add_flush_stamp(void *ctx, BlockNumber blk, const char *pg)
+{
+	DirFlushStamp *st = ctx;
+	const PageHeaderData *ph = (const PageHeaderData *) pg;
+	uint16		type = SiftPageGetOpaque((Page) pg)->type;
+
+	st->lsn += PageGetLSN((Page) pg);
+	st->used += ph->pd_lower;
+	st->pages++;
+	if (type == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg))
+		st->rows += SIFT_L0_SL(pg)->page_rows;
+	else if (type == SIFT_PT_PEND_DEL)
+		st->dels += SIFT_L0_PD(pg)->nrecs;
+}
+
+static DirFlushStamp
+dir_flush_stamp(Relation rel, uint64 part_id, BlockNumber anchor)
+{
+	DirFlushStamp st = {0};
+
+	sift_l0_dir_pages(rel, part_id, anchor, add_flush_stamp, &st);
+	return st;
+}
 
 static void
 flush_anchor(void *ctx, BlockNumber anchor)
@@ -596,7 +635,7 @@ requeue_draining_flush(Relation rel, uint64 part_id, SiftL0ShardShm *shm)
 	SIFT_PG_END_TRY_QUIET();
 }
 
-/* With the partition locked and shard writers paused, write out the whole directory in one part. */
+/* A directory with no shared entry has no shard writers. */
 static bool
 flush_whole(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 {
@@ -611,7 +650,7 @@ flush_whole(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 		/* check-memory: allow bounded to one micro-slab: the rows the directory holds */
 		rb = sift_rowbuf_new(spec);
 		sift_l0_slab_read(hf->rel, hf->part_id, anchor, rb, spec, NULL, NULL, NULL);
-		admitted = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part, hf->started);
+		admitted = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part, NULL);
 		if (admitted)
 		{
 			hf->has_part = BlockNumberIsValid(hf->part.header_blk);
@@ -642,41 +681,109 @@ flush_whole(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 	return admitted;
 }
 
-/*
- * The three phases of the copy-on-write flush, under the lock of the partition: the active slabs are sealed and writers go on into a new directory, the sealed ones are written out as a
- * part, and the part and the live directory are committed together; the shard stripes are held only while the writers move from one directory to the next. The pages the directories
- * take are allocated before locking their buffers.
- */
-static void
-flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0ShardShm *shm, BlockNumber anchor)
+static bool
+admit_hot_part(Relation rel, uint64 bytes, void *arg)
+{
+	HotFlush   *hf = arg;
+	SiftL0Flush *f = hf->shards;
+	BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
+	SiftPartitionEntry current;
+	const uint64 rotation = f->shm != NULL ? sift_maint_page_write_cost(rel, 24 + 4 * SIFT_L0_SHARD_ABS_MAX) : 0;
+	bool		matches;
+
+	LockPage(rel, lock, ExclusiveLock);
+	sift_manifest_find_key(rel, hf->key_lo, &current);
+	matches = current.part_id == hf->part_id && sift_part_l0_head(rel, &current) == f->old_dir;
+	if (matches)
+	{
+		if (f->shm != NULL)
+			matches = sift_l0_flush_pause(f, f->old_dir, &hf->epoch);
+		else if (table_try() != NULL)
+			matches = false;
+		else
+		{
+			DirFlushStamp now = dir_flush_stamp(rel, hf->part_id, f->old_dir);
+
+			matches = memcmp(&now, &hf->stamp, sizeof(now)) == 0;
+		}
+	}
+	if (matches)
+	{
+		if (sift_maint_step_can_write_since(sift_f2_step_budget(), bytes + rotation, true, hf->started))
+		{
+			if (f->shm != NULL)
+			{
+				sift_l0_flush_seal(f, flush_anchor, hf);
+				UnlockPage(rel, lock, ExclusiveLock);
+			}
+			return true;
+		}
+		if (f->shm != NULL)
+			sift_l0_flush_resume(f, f->old_dir);
+	}
+	UnlockPage(rel, lock, ExclusiveLock);
+	return false;
+}
+
+static bool
+flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0ShardShm *shm, BlockNumber anchor, bool budgeted)
 {
 	SiftHrefIo	h;
-	SiftL0Flush f = {.io = &h.io,.gc = &t->gc,.shm = shm,.active_dir = NO_BLOCK,.pub_v2 = NO_BLOCK};
+	SiftL0Flush *f = palloc(sizeof(*f));
 	SiftRowBuf * volatile rb = NULL;
 	MemoryContext old_cx = CurrentMemoryContext;
+	const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
+	const SiftPartAdmission admission = {.before_write = admit_hot_part,.arg = hf};
+	bool		admitted;
 
+	*f = (SiftL0Flush) {.io = &h.io,.gc = t != NULL ? &t->gc : NULL,.shm = shm,.old_dir = anchor,.active_dir = NO_BLOCK,.replacement = NO_BLOCK};
+	hf->shards = f;
 	sift_href_io_init(&h, hf->rel, (uint32) hf->part_id);
 	PG_TRY();
 	{
-		const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
-
-		f.floor = xid_floor();
-		shm_load_sync(t, &h.io, shm, hf->rel, hf->part_id, anchor);
-		sift_l0_flush_seal(&f, flush_anchor, hf);
+		f->floor = xid_floor();
+		if (shm != NULL)
+			shm_load_sync(t, &h.io, shm, hf->rel, hf->part_id, anchor);
+		if (budgeted)
+		{
+			if (shm != NULL)
+				hf->epoch = sift_l0_flush_epoch(f);
+			else
+				hf->stamp = dir_flush_stamp(hf->rel, hf->part_id, anchor);
+		}
+		else
+			sift_l0_flush_seal(f, flush_anchor, hf);
 		UnlockPage(hf->rel, lock, ExclusiveLock);
-		SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH);
-		/* check-memory: allow bounded to one micro-slab: the rows the directory held when it was sealed */
+		if (!budgeted)
+			SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH);
+		/* check-memory: allow bounded to one micro-slab: the rows of the directory */
 		rb = sift_rowbuf_new(spec);
-		sift_l0_slab_read(hf->rel, hf->part_id, f.old_dir, rb, spec, NULL, NULL, NULL);
-		(void) sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part, NULL);
-		hf->has_part = BlockNumberIsValid(hf->part.header_blk);
+		sift_l0_slab_read(hf->rel, hf->part_id, anchor, rb, spec, NULL, NULL, NULL);
+		if (budgeted)
+			SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH_PREPARE);
+		admitted = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part, budgeted ? &admission : NULL);
+		if (admitted)
+		{
+			hf->has_part = BlockNumberIsValid(hf->part.header_blk);
 #ifdef SIFT_TESTING
-		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_hot_flush") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)")));	/* check-errors: allow */
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_hot_flush") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)")));	/* check-errors: allow */
 #endif
-		LockPage(hf->rel, lock, ExclusiveLock);
-		f.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES;
-		sift_l0_flush_publish(&f, flush_publish, hf);
+			if (shm != NULL)
+			{
+				LockPage(hf->rel, lock, ExclusiveLock);
+				f->flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES;
+				sift_l0_flush_publish(f, flush_publish, hf);
+				UnlockPage(hf->rel, lock, ExclusiveLock);
+				sift_l0_flush_retire(f);
+			}
+			else
+			{
+				flush_publish(hf, NO_BLOCK);
+				UnlockPage(hf->rel, lock, ExclusiveLock);
+				sift_l0_dir_release(&h.io, anchor, true);
+			}
+		}
 		sift_rowbuf_free(rb);
 		rb = NULL;
 	}
@@ -690,66 +797,24 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		HOLD_INTERRUPTS();
 		if (hf->has_part && !hf->committed)
 			sift_compact_release_outputs_quiet(hf->rel, hf->part_id, &hf->part, 1);
-		if (hf->committed)
+		if (shm != NULL && !hf->committed && (hf->seal_committed || pg_atomic_read_u32(&shm->dir_blk) == NO_BLOCK))
 		{
-			sift_l0_dir_release(&h.io, f.old_dir, true);
-			if (f.active_dir != NO_BLOCK)
-			{
-				if (f.pub_v2 == NO_BLOCK)
-					sift_l0_dir_release(&h.io, f.active_dir, false);
-				else
-					h.io.release(&h, &f.active_dir, 1);
-			}
-		}
-		else
-		{
-			if (f.pub_v2 != NO_BLOCK)
-				h.io.release(&h, &f.pub_v2, 1);
-			if (hf->seal_committed && f.active_dir == NO_BLOCK)
-			{
-				f.active_dir = hf->seal_dir;
-				shm_load_quiet(t, &h.io, shm, hf->rel, hf->part_id, f.active_dir);
-			}
-			if (f.active_dir != NO_BLOCK)
+			shm_load_quiet(t, &h.io, shm, hf->rel, hf->part_id, hf->seal_committed ? hf->seal_dir : anchor);
+			if (hf->seal_committed)
 				requeue_draining_flush(hf->rel, hf->part_id, shm);
 		}
 		if (rb != NULL)
 			sift_rowbuf_free(rb);
-		unhold(shm);
+		if (shm != NULL)
+			unhold(shm);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	unhold(shm);
-}
-
-/* With a step budget, pause shard writers under the partition lock until the encoded part can be admitted. */
-static bool
-flush_budgeted(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0ShardShm *shm, BlockNumber anchor)
-{
-	SiftHrefIo	h;
-	SiftL0Flush f = {.gc = &t->gc,.shm = shm,.active_dir = anchor};
-	volatile bool paused = false;
-	bool		admitted;
-
-	sift_href_io_init(&h, hf->rel, (uint32) hf->part_id);
-	PG_TRY();
-	{
-		shm_load_sync(t, &h.io, shm, hf->rel, hf->part_id, anchor);
-		sift_l0_flush_pause(&f);
-		paused = true;
-		admitted = flush_whole(hf, spec, anchor);
-		if (admitted)
-			pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
-	}
-	PG_FINALLY();
-	{
-		if (paused && !hf->committed)
-			sift_l0_flush_resume(&f);
+	if (shm != NULL)
 		unhold(shm);
-	}
-	PG_END_TRY();
+	pfree(f);
 	return admitted;
 }
 
@@ -758,20 +823,17 @@ sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftP
 {
 	SiftL0Table *t;
 	SiftL0ShardShm *shm;
-	HotFlush hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.seal_dir = NO_BLOCK,.key_sig = sift_f2_spec_key_sig(spec),.started = started};
+	HotFlush hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.seal_dir = NO_BLOCK,.key_sig = sift_f2_spec_key_sig(spec),.started = started != NULL ? *started : 0};
 	bool		admitted;
 
 	t = table_try();
 	shm = t != NULL ? claim_held(t, rel, part_id) : NULL;
-	if (shm == NULL)
+	if (shm == NULL && started == NULL)
 		admitted = flush_whole(&hf, spec, anchor);
-	else if (started != NULL)
-		admitted = flush_budgeted(&hf, spec, t, shm, anchor);
+	else if (shm == NULL && t != NULL)
+		return false;
 	else
-	{
-		flush_shared(&hf, spec, t, shm, anchor);
-		admitted = true;
-	}
+		admitted = flush_shared(&hf, spec, t, shm, anchor, started != NULL);
 	if (admitted)
 		sift_comb_queue_cool(&sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]);
 	return admitted;

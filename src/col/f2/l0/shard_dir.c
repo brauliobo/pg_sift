@@ -266,7 +266,6 @@ shm_install(SiftL0ShardShm *shm, BlockNumber dir_blk, const SiftL0ShardDirData *
 	}
 	pg_atomic_write_u32(&shm->nshards, d->nshards);
 	pg_atomic_write_u32(&shm->heapref, (d->dir_flags & SIFT_L0_DIR_HEAPREF) != 0);
-	pg_atomic_write_u64(&shm->dir_gen, d->dir_gen);
 	pg_atomic_write_membarrier_u32(&shm->dir_blk, dir_blk);
 }
 
@@ -294,7 +293,7 @@ sift_l0_hot_init(SiftL0HotTable *t, int tranche)
 	{
 		SiftL0ShardShm *e = &t->shm[i];
 
-		pg_atomic_init_u64(&e->dir_gen, 0);
+		pg_atomic_init_u64(&e->write_epoch, 0);
 		pg_atomic_init_u32(&e->dir_blk, NO_BLOCK);
 		pg_atomic_init_u32(&e->nshards, 0);
 		pg_atomic_init_u32(&e->flush_wanted, SIFT_L0_FLUSH_NONE);
@@ -658,6 +657,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 		set_results(items, n, SIFT_L0_GC_NO_PAGES);
 		return;
 	}
+	pg_atomic_fetch_add_u64(&c->shm->write_epoch, 1);
 	for (;;)
 	{
 		place_round(c, items, n, s, &ln);
@@ -868,40 +868,21 @@ sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 	BlockNumber active;
 
 	f->active_dir = NO_BLOCK;
-	f->old_dir = pg_atomic_read_u32(&f->shm->dir_blk);
 	old = sift_l0_dir_read(f->io, f->old_dir);
 	active = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
 	v1 = sift_l0_dir_read(f->io, active);
 	commit_anchor(cctx, active);
 	f->active_dir = active;
-	nheld = lock_shards(f, held);
-	shm_install(f->shm, f->active_dir, &v1);
-	sift_l0_gc_unlock_shards(f->gc, held, nheld);
+	if (f->shm != NULL)
+	{
+		nheld = lock_shards(f, held);
+		shm_install(f->shm, f->active_dir, &v1);
+		sift_l0_gc_unlock_shards(f->gc, held, nheld);
+	}
 	old = sift_l0_dir_read(f->io, f->old_dir);
 	n = seal_targets(&old, targets);
 	targets[n++] = (SealTarget) {f->old_dir, false};
 	seal_all(f->io, targets, n);
-}
-
-typedef struct ReleasePages
-{
-	const SiftL0PageIO *io;
-	BlockNumber blocks[128];
-	int			n;
-} ReleasePages;
-
-static void
-release_page(void *ctx, BlockNumber blk)
-{
-	ReleasePages *r = ctx;
-
-	Assert(r->n < lengthof(r->blocks));
-	r->blocks[r->n++] = blk;
-	if (r->n == lengthof(r->blocks))
-	{
-		r->io->release(r->io->ctx, r->blocks, r->n);
-		r->n = 0;
-	}
 }
 
 static bool
@@ -921,33 +902,34 @@ dir_empty(const SiftL0PageIO *io, const SiftL0ShardDirData *d)
 	return true;
 }
 
-void
-sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_draining)
-{
-	ReleasePages pages = {.io = io};
-	SiftL0ScanVisitor drained = {.after_page = release_page,.ctx = &pages};
-
-	sift_l0_scan(io, anchor, &drained, follow_draining);
-	if (pages.n > 0)
-		io->release(io->ctx, pages.blocks, pages.n);
-}
-
-void
-sift_l0_flush_pause(SiftL0Flush *f)
+uint64
+sift_l0_flush_epoch(SiftL0Flush *f)
 {
 	uint32		held[SIFT_L0_SHARD_ABS_MAX], nheld = lock_shards(f, held);
+	uint64		epoch = pg_atomic_read_u64(&f->shm->write_epoch);
 
-	f->pub_v2 = NO_BLOCK;
-	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == f->active_dir);
-	sift_l0_shm_unload(f->shm);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
+	return epoch;
+}
+
+bool
+sift_l0_flush_pause(SiftL0Flush *f, BlockNumber dir, const uint64 *epoch)
+{
+	uint32		held[SIFT_L0_SHARD_ABS_MAX], nheld = lock_shards(f, held);
+	bool		matches = epoch == NULL || *epoch == pg_atomic_read_u64(&f->shm->write_epoch);
+
+	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == dir);
+	if (matches)
+		sift_l0_shm_unload(f->shm);
+	sift_l0_gc_unlock_shards(f->gc, held, nheld);
+	return matches;
 }
 
 void
-sift_l0_flush_resume(SiftL0Flush *f)
+sift_l0_flush_resume(SiftL0Flush *f, BlockNumber dir)
 {
 	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == NO_BLOCK);
-	pg_atomic_write_membarrier_u32(&f->shm->dir_blk, f->active_dir);
+	pg_atomic_write_membarrier_u32(&f->shm->dir_blk, dir);
 }
 
 void
@@ -957,27 +939,27 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	bool		cold;
 	BlockNumber v2 = NO_BLOCK;
 
-	sift_l0_flush_pause(f);
+	f->replacement = NO_BLOCK;
+	if (f->shm != NULL)
+		(void) sift_l0_flush_pause(f, f->active_dir, NULL);
 	live = sift_l0_dir_read(f->io, f->active_dir);
 	cold = dir_empty(f->io, &live);
 	if (!cold)
 	{
 		v2 = f->io->alloc(f->io->ctx);
-		f->pub_v2 = v2;
+		f->replacement = v2;
 		live.draining_slab_blk = NO_BLOCK;
 		live.dir_gen++;
 		write_dir(f->io, v2, &live, f->floor);
 	}
 	publish(pctx, v2);
-	pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
-	if (!cold)
+	if (f->shm != NULL)
 	{
-		note_flush(&live, f->shm, f->flush_now_pages);
-		shm_install(f->shm, v2, &live);
+		pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
+		if (!cold)
+		{
+			note_flush(&live, f->shm, f->flush_now_pages);
+			shm_install(f->shm, v2, &live);
+		}
 	}
-	sift_l0_dir_release(f->io, f->old_dir, true);
-	if (cold)
-		sift_l0_dir_release(f->io, f->active_dir, false);
-	else
-		f->io->release(f->io->ctx, &f->active_dir, 1);
 }

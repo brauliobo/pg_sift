@@ -382,7 +382,7 @@ insert_wide_sec(SiftSecInput *secs, SiftSecDirEntry *dir, int *nsec, uint32 *inl
 }
 
 bool
-sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
+sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
 				int *nsec, uint32 *inline_bytes, uint64 stream_bytes, uint64 chunk,
 				SiftExtent *volatile *ext_out, volatile int *next_out, volatile int *taken_out,
 				volatile BlockNumber *extlist_out, volatile uint32 *ninline_out, SiftWideMeta *meta_out)

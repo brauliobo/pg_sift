@@ -22,6 +22,7 @@
 
 #define SIFT_HREF_STANDALONE 1
 #include "col/f2/l0/shard_dir.c"
+#include "col/f2/l0/shard_retire.c"
 
 enum { NPAGES = 256, NSHARDS = 2, NITEMS = 16, REC_BYTES = 3000 };
 
@@ -225,6 +226,7 @@ fresh_dir(SiftL0ShardShm *shm)
 	mem.allocs_left = -1;
 	mem.pool_left = -1;
 	memset(shm, 0, sizeof(*shm));
+	pg_atomic_init_u64(&shm->write_epoch, 0);
 	dir = sift_l0_dir_create(&io, NSHARDS, NO_BLOCK, 1, 0, FullTransactionIdFromEpochAndXid(0, 3));
 	sift_l0_shm_load(&io, shm, dir);
 	return dir;
@@ -338,7 +340,7 @@ test_failed_anchor_leaves_tails_open(void)
 	SiftL0ShardShm shm;
 	BlockNumber dir = fresh_dir(&shm);
 	SiftL0ShardDirData d = sift_l0_dir_read(&io, dir);
-	SiftL0Flush f = {.io = &io,.shm = &shm,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
+	SiftL0Flush f = {.io = &io,.shm = &shm,.old_dir = dir,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
 	bool		failed = false;
 
 	if (sigsetjmp(fail_jmp, 0) == 0)
@@ -364,7 +366,7 @@ test_flush_holds_no_stripe_across_io(void)
 	SiftL0ShardShm shm;
 	BlockNumber dir = fresh_dir(&shm);
 	SiftL0ShardCtx c = {.io = &io,.shm = &shm};
-	SiftL0Flush f = {.io = &io,.shm = &shm,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
+	SiftL0Flush f = {.io = &io,.shm = &shm,.old_dir = dir,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
 	BlockNumber anchor = NO_BLOCK;
 
 	make_items(dir);
@@ -376,6 +378,7 @@ test_flush_holds_no_stripe_across_io(void)
 	sift_l0_shard_apply(&c, batch, NITEMS / 4);
 	io_under_stripes = 0;
 	sift_l0_flush_publish(&f, note_anchor, &anchor);
+	sift_l0_flush_retire(&f);
 	SIFT_CHECKF(io_under_stripes == 0, "the flush takes, writes and commits no page under the stripes (%d did)", io_under_stripes);
 	SIFT_CHECKF(anchor != NO_BLOCK && pg_atomic_read_u32(&shm.dir_blk) == anchor, "the writers go to the published directory");
 	SIFT_CHECKF(rows_of(anchor) == NITEMS / 4, "the published directory holds the rows placed after the seal (%u)", rows_of(anchor));

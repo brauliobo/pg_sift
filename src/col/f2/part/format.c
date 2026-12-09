@@ -386,33 +386,48 @@ sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline)
 }
 
 bool
-sift_part_admit(Relation rel, const SiftPartIn *in, uint64 pages, uint32 ninline)
+sift_part_admission_accept(Relation rel, const SiftPartAdmission *admission, uint64 bytes)
 {
-	return in->write_started == NULL || sift_maint_step_can_write_since(sift_f2_step_budget(),
-															  sift_part_write_cost(rel, pages, ninline), true, *in->write_started);
+	if (admission->before_write != NULL)
+		return admission->before_write(rel, bytes, admission->arg);
+	return sift_maint_step_can_write_since(sift_f2_step_budget(), bytes, true, admission->started);
+}
+
+bool
+sift_part_admit(Relation rel, SiftPartIn *in, uint64 pages, uint32 ninline)
+{
+	if (in->admission == NULL)
+		return true;
+	if (!sift_part_admission_accept(rel, in->admission, sift_part_write_cost(rel, pages, ninline)))
+		return false;
+	in->part_gen = sift_manifest_new_gen(rel, 1);
+	return true;
 }
 
 SiftPartDesc
-sift_part_write(Relation rel, const SiftPartIn *in)
+sift_part_write(Relation rel, const SiftPartIn *input)
 {
-	int			nsec = in->nsections;
+	SiftPartIn *in = palloc(sizeof(*in));
+	int			nsec = input->nsections;
 	SiftSecInput *secs = palloc((Max(nsec, 1) + 2) * sizeof(SiftSecInput));
 	SiftSecDirEntry *dir = palloc0((Max(nsec, 1) + 2) * sizeof(SiftSecDirEntry));
 	uint64		stream_bytes = 0, npages = 0;
 	uint32		inline_bytes = 0, fixed;
 	bool		inline_stream, wide_mode = false;
 	SiftWideMeta wmeta;
-	uint32		fmt21_flags = in->fmt21_flags;
+	uint32		fmt21_flags = input->fmt21_flags;
 	SiftExtent *volatile ext = NULL;
 	volatile bool pre_extended = false, admitted = true;
 	volatile uint32 ninline = 0;
 	volatile int next = 0, taken = 0;
-	uint64		chunk = in->max_extent_blocks > 0 ? in->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
+	uint64		chunk = input->max_extent_blocks > 0 ? input->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
 	volatile BlockNumber extlist = InvalidBlockNumber,
 				hdr_blk = InvalidBlockNumber;
 	MemoryContext cx;
 	uint16		hdr_ver = sift_part_write_version(rel, fmt21_flags);
+	SiftPartDesc result;
 
+	*in = *input;
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
@@ -461,6 +476,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 		{
 			pfree(secs);
 			pfree(dir);
+			pfree(in);
 			return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 		}
 		ext = palloc((npages + 1) * sizeof(SiftExtent));
@@ -532,6 +548,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		pfree(secs);
 		pfree(dir);
+		pfree(in);
 		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 	}
 	if (rel != NULL && hdr_ver >= SIFT_PARTHDR_VERSION_2_1 &&
@@ -545,7 +562,9 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add_bits);
 	}
 
-	return part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);
+	result = part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);
+	pfree(in);
+	return result;
 }
 
 static SiftPart *parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uint64 part_gen, uint32 part_id, bool remote);

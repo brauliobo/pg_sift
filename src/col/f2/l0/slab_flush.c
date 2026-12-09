@@ -92,7 +92,9 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	}
 	PG_TRY();
 	{
+#ifdef SIFT_TESTING
 		const bool href = sift_l0_slab_is_href(rel, part_id, head);
+#endif
 
 		flushed = sift_l0_slab_is_dir(rel, part_id, head) ? sift_l0_hot_flush(rel, part_id, key_lo, spec, head, admission) :
 			sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head, admission);
