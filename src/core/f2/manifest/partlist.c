@@ -103,6 +103,13 @@ sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry)
 	Page		p;
 	SiftColDeltaAnchor a;
 
+	if (sift_partentry_is_tail_backed(entry))
+	{
+		SiftPartTailView v;
+
+		sift_part_tail_read(rel, entry, &v);
+		return v.col_delta;
+	}
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return sift_col_delta_anchor_none();
 	if (sift_mf_anchor_get(&rel->rd_locator, entry, &a))

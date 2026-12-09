@@ -17,6 +17,7 @@
 
 #include "core/f2/col_delta_anchor.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/manifest/tail.h"
 #include "core/f2/meta.h"
 #include "core/f2/tier.h"
 #include "core/range.h"
@@ -114,10 +115,73 @@ typedef struct SiftPartitionEntry
 	int64		time_max[SIFT_MANIFEST_TIME_COLS];
 } SiftPartitionEntry;
 
-/* time_min[0] and time_max[0] bound every row of the partition: it knows the bounds of its parts and has no slab, whose rows are in no part */
-#define sift_partentry_bounds_time0(e) ((e)->l0_slab_blk == InvalidBlockNumber && ((e)->flags & SIFT_PARTENTRY_HAS_TIME0))
-
 StaticAssertDecl(sizeof(SiftPartitionEntry) == 192, "SiftPartitionEntry must be 192 bytes");
+StaticAssertDecl(offsetof(SiftPartitionEntry, manifest_blk) == 88, "SiftPartitionEntry.manifest_blk at 88");
+StaticAssertDecl(offsetof(SiftPartitionEntry, l0_slab_blk) == 104, "SiftPartitionEntry.l0_slab_blk at 104");
+StaticAssertDecl(offsetof(SiftPartitionEntry, pend_del_blk) == 108, "SiftPartitionEntry.pend_del_blk at 108");
+StaticAssertDecl(offsetof(SiftPartitionEntry, flags) == 112, "SiftPartitionEntry.flags at 112");
+StaticAssertDecl(offsetof(SiftPartitionEntry, l0_count) == 118, "SiftPartitionEntry.l0_count at 118");
+
+/* Explicit disk encode/decode boundary for tail-backed vs legacy entries. */
+static inline bool
+sift_partentry_is_tail_backed(const SiftPartitionEntry *e)
+{
+	return (e->flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
+}
+
+static inline BlockNumber
+sift_partentry_disk_tail_blk(const SiftPartitionEntry *e)
+{
+	return sift_partentry_is_tail_backed(e) ? e->pend_del_blk : InvalidBlockNumber;
+}
+
+static inline void
+sift_partentry_encode_tail(SiftPartitionEntry *e, BlockNumber tail_blk)
+{
+	e->flags |= SIFT_PARTENTRY_TAIL_BACKED;
+	e->l0_slab_blk = InvalidBlockNumber;
+	e->pend_del_blk = tail_blk;
+}
+
+/* time_min[0] and time_max[0] bound every row of the partition: it knows the bounds of its parts and has no slab or mutable tail */
+#define sift_partentry_bounds_time0(e) \
+	((!sift_partentry_is_tail_backed(e) ? (e)->l0_slab_blk == InvalidBlockNumber : sift_partentry_disk_tail_blk(e) == InvalidBlockNumber) && \
+	 ((e)->flags & SIFT_PARTENTRY_HAS_TIME0))
+
+static inline BlockNumber
+sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
+{
+	SiftPartTailView tv;
+
+	if (!sift_partentry_is_tail_backed(e))
+		return e->l0_slab_blk;
+	sift_part_tail_read(rel, e, &tv);
+	return tv.l0_head;
+}
+
+static inline BlockNumber
+sift_part_pd_head(Relation rel, const SiftPartitionEntry *e)
+{
+	SiftPartTailView tv;
+
+	if (!sift_partentry_is_tail_backed(e))
+		return e->pend_del_blk;
+	sift_part_tail_read(rel, e, &tv);
+	return tv.pd_head;
+}
+
+static inline bool
+sift_part_has_col_delta(Relation rel, const SiftPartitionEntry *e)
+{
+	SiftPartTailView tv;
+
+	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+		return false;
+	if (!sift_partentry_is_tail_backed(e))
+		return true;
+	sift_part_tail_read(rel, e, &tv);
+	return tv.has_col_delta;
+}
 
 /* The subtree's bounds of the first time column: those of its partitions' parts, and everything for a partition that has a slab */
 typedef struct SiftPartDirKey
@@ -303,14 +367,20 @@ typedef struct SiftManifestEdit
 	int			nupdate;
 	const SiftPartDesc *expect_parts;	/* NULL, or nupdate descriptors as the caller read them under the partition lock: the commit fails when the manifest holds others */
 	BlockNumber new_l0_slab_blk;
+	uint32		new_l0_pages;
+	uint64		new_l0_rows;
 	bool		set_l0_slab;
 	BlockNumber new_pend_del_blk;
+	uint32		new_pend_del_pages;
+	uint64		new_pend_del_recs;
 	bool		set_pend_del;
 	bool		relist;			/* the list of the partition is written again, whatever the edit changes: a page of it has to come down from the end of the file */
 	bool		set_col_delta;	/* new_col_delta replaces the anchor of the partition's column delta chain; no chain (delta_head_blkno invalid) clears SIFT_PARTENTRY_HAS_COL_DELTA */
 	SiftColDeltaAnchor new_col_delta;
 	const SiftExtent *release;	/* the extents of the dropped parts and replaced deletion vectors, queued for reuse */
 	int			nrelease;
+	const BlockNumber *struct_release;	/* retired PartTail / CDDIR pages routed to structural reclaim (struct_q) */
+	int			nstruct_release;
 	const SiftManifestScopeRef *update_scopes;	/* swapped into the metapage by scope_ord in the same record */
 	int			nupdate_scopes;
 	const SiftManifestScopeRef *expect_scopes;	/* NULL, or nupdate_scopes refs that must match current scope dir (for online tail moves) */
@@ -342,6 +412,17 @@ sift_time_meets(int64 tmin, int64 tmax, int64 lo, int64 hi)
 	return tmin <= tmax && lo <= tmax && hi >= tmin;
 }
 
+typedef struct SiftStructRead
+{
+	Relation rel;
+	Buffer meta;
+	uint32 holdoff;
+	struct SiftStructRead *outer;
+} SiftStructRead;
+
+extern void sift_struct_read_begin(Relation rel, SiftStructRead *read);
+extern void sift_struct_read_end(SiftStructRead *read);
+
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 extern SiftManifestRead sift_manifest_read_packable(Relation rel);
 extern bool sift_manifest_pack_due(Relation rel);
@@ -359,12 +440,14 @@ extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, v
  */
 extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
 extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);
+extern uint64 sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out);
 
 /* Whether two reads hold the same partitions over the same key ranges: only a split or a merge changes that, a flush, a fold or a compaction never does, so rows routed by one are routed by the other */
 extern bool sift_manifest_same_topology(const SiftManifestRead *a, const SiftManifestRead *b);
 
 /* The live entry of a partition, read now: false when the manifest has no such partition (a split or merge took it); call it under the partition's lock, never from an earlier read */
 extern bool sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out);
+extern bool sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out);
 
 /* The parts of a partition, in the order of their list */
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);

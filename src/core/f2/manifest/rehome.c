@@ -61,8 +61,12 @@ sift_manifest_pages_from(Relation rel, BlockNumber lo)
 			bool		path_high = leaf_blk >= lo || (k == 0 && node_high);
 
 			for (int i = 0; i < PDIR(p)->nentries; i++)
-				if ((i == 0 && path_high) || list_hi(rel, &LEAF(p)[i]) >= lo)
+			{
+				BlockNumber tblk = sift_partentry_disk_tail_blk(&LEAF(p)[i]);
+
+				if ((i == 0 && path_high) || (tblk != InvalidBlockNumber && tblk >= lo) || list_hi(rel, &LEAF(p)[i]) >= lo)
 					add_entry(&out, &cap, &LEAF(p)[i]);
+			}
 
 		}
 	}

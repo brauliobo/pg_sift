@@ -16,9 +16,30 @@ typedef struct SplitArg
 
 /* A partition still holds rows outside its parts: a slab, pending deletes or a column delta chain. Only partitions made of parts split or merge */
 static bool
-entry_unsettled(const SiftPartitionEntry *e)
+entry_unsettled(Relation rel, const SiftPartitionEntry *e)
 {
+	if (sift_partentry_is_tail_backed(e))
+	{
+		SiftPartTailView v;
+
+		sift_part_tail_read(rel, e, &v);
+		return v.l0_head != InvalidBlockNumber || v.pd_head != InvalidBlockNumber || v.has_col_delta;
+	}
 	return e->l0_slab_blk != InvalidBlockNumber || e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+}
+
+static void
+retire_empty_tail(Change *ch, SiftPartitionEntry *e)
+{
+	BlockNumber tblk = sift_partentry_disk_tail_blk(e);
+
+	if (tblk == InvalidBlockNumber)
+		return;
+	sift_mf_blk_add(&ch->struct_release, tblk);
+	sift_mf_note_tail_bump(ch, e->part_id);
+	sift_partentry_encode_tail(e, InvalidBlockNumber);
+	e->flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
+	sift_mf_refresh_hot_active(e);
 }
 
 static void
@@ -34,7 +55,7 @@ build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	if (bound_cmp(a->split_key, ent->key_lo) <= 0 || (!bound_inf(ent->key_hi) && bound_cmp(a->split_key, ent->key_hi) >= 0))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": the split key is not inside partition %llu", RelationGetRelationName(rel),
 																		 (unsigned long long) a->part_id)));
-	if (entry_unsettled(ent))
+	if (entry_unsettled(rel, ent))
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": partition %llu still holds a slab, pending deletes or a column delta chain", RelationGetRelationName(rel),
 																				  (unsigned long long) a->part_id),
 						errhint("Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.")));
@@ -44,11 +65,14 @@ build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": part %llu of partition %llu reaches the split key", RelationGetRelationName(rel),
 																					  (unsigned long long) parts[i].part_gen, (unsigned long long) a->part_id),
 							errhint("Compact the partition so that no part spans the split key.")));
+	retire_empty_tail(ch, ent);
 	neu = *ent;
 	neu.part_id = a->new_id;
 	memcpy(neu.key_lo, a->split_key, SIFT_BOUND_BYTES);
 	neu.manifest_blk = neu.l0_slab_blk = neu.pend_del_blk = InvalidBlockNumber;
 	neu.flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
+	if (sift_partentry_is_tail_backed(ent))
+		sift_partentry_encode_tail(&neu, InvalidBlockNumber);
 	neu.nparts = neu.l0_count = 0;
 	neu.manifest_gen = 0;
 	neu.total_rows = neu.total_dead = neu.total_bytes = 0;
@@ -114,7 +138,7 @@ build_merge(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	sift_mf_read_leaves(rel, t, Min(lk, ld), lk == ld ? 1 : 2, ch, 0);
 	keep = &ch->ents[sift_mf_find_entry_idx(ch, a->keep_id, a->keep_lo)];
 	drop = &ch->ents[sift_mf_find_entry_idx(ch, a->drop_id, a->drop_lo)];
-	if (entry_unsettled(keep) || entry_unsettled(drop))
+	if (entry_unsettled(rel, keep) || entry_unsettled(rel, drop))
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": partitions %llu and %llu still hold a slab, pending deletes or a column delta chain", RelationGetRelationName(rel),
 																				  (unsigned long long) a->keep_id, (unsigned long long) a->drop_id),
 								errhint("Flush their slabs, fold their deletes and their column deltas first: only partitions made of parts merge.")));
@@ -126,6 +150,8 @@ build_merge(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	if (drop != keep + 1 && drop + 1 != keep)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": partitions %llu and %llu are not neighbours", RelationGetRelationName(rel),
 																		 (unsigned long long) a->keep_id, (unsigned long long) a->drop_id)));
+	retire_empty_tail(ch, keep);
+	retire_empty_tail(ch, drop);
 	if (drop->nparts != 0)
 		merge_parts(rel, t, ch, created, keep, drop);
 	if (drop == keep + 1 && memcmp(keep->key_hi, drop->key_lo, SIFT_BOUND_BYTES) == 0)
