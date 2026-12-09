@@ -226,6 +226,8 @@ sift_derived_depend(Relation index, Oid old, Relation base)
 SiftDerivedBase
 sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool notice)
 {
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	const char *base_error = NULL;
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *name = sift_derived_base_name(index);
 	Oid         pinned = name != NULL ? get_relname_relid(name, RelationGetNamespace(heap)) : InvalidOid;
@@ -242,12 +244,17 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 	{
 		candidate.rel = heap;
 		if (name == NULL && covering(heap, &candidate, predicate))
-			return candidate;
+		{
+			base_error = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
+			if (base_error == NULL)
+				return candidate;
+		}
 	}
 	else
 		foreach_oid(oid, RelationGetIndexList(heap))
 		{
 			int         n;
+			const char *why;
 
 			if ((name != NULL && oid != pinned) || list_member_oid(exclude, oid) || sift_relid_relam(oid) != col_am || sift_scope_journal_managed(oid))
 				continue;
@@ -256,6 +263,14 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 				continue;
 			if (covering(heap, &candidate, predicate))
 			{
+				why = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
+				if (why != NULL)
+				{
+					if (base_error == NULL)
+						base_error = why;
+					sift_derived_base_close(&candidate, heap);
+					continue;
+				}
 				n = order_prefix(index, &candidate);
 				matches++;
 				if (best.rel == NULL || n > prefix || (n == prefix &&
@@ -275,8 +290,8 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				 errmsg("no covering Format 2 base for derived index \"%s\"", RelationGetRelationName(index)),
-				 errdetail("The base must store %s and cover every row that satisfies the derived index predicate.",
-						   required_columns(heap, best.required)),
+				 errdetail("%s", base_error != NULL ? base_error : psprintf("The base must store %s and cover every row that satisfies the derived index predicate.",
+							   required_columns(heap, best.required))),
 				 errhint("Create a covering sift_col index or choose one with WITH (base = 'index_name').")));
 	if (notice && name == NULL && matches != 0)
 	{
@@ -305,7 +320,7 @@ sift_derived_spec_hash(Relation index)
 	initStringInfo(&spec);
 	appendStringInfoString(&spec, nodeToString(RelationGetIndexPredicate(index)));
 	appendStringInfoString(&spec, nodeToString(RelationGetIndexExpressions(index)));
-	appendStringInfo(&spec, " %d", sift_derived_include_all(index));
+	sift_derived_ops(index)->hash_options(index, &spec);
 	for (int i = 0; i < IndexRelationGetNumberOfAttributes(index); i++)
 		appendStringInfo(&spec, " %d", index->rd_index->indkey.values[i]);
 	for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(index); i++)

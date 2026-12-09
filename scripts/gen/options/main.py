@@ -48,13 +48,14 @@ else:
         if not errors:
             n = [o for o in opts if not o['testing']]
             live_n = [o for o in n if o['status'] == 'active']
-            print('options: ok, %d active knobs (%d settings, %d sift_col, %d sift, %d sift_table, %d sift_proj), %d deprecated or compatibility options listed' % (
+            print('options: ok, %d active knobs (%d settings, %d sift_col, %d sift, %d sift_table, %d sift_proj, %d sift_preagg), %d deprecated or compatibility options listed' % (
                 len(live_n),
                 sum(o['kind'] == 'guc' for o in live_n),
                 sum(o['am'] == 'sift_col' for o in live_n if o['kind'] == 'rel'),
                 sum(o['am'] == 'sift' for o in live_n),
                 sum(o['kind'] == 'tbl' for o in live_n),
                 sum(o['am'] == 'sift_proj' for o in live_n),
+                sum(o['am'] == 'sift_preagg' for o in live_n),
                 len(n) - len(live_n),
             ))
 if errors:

@@ -2,6 +2,7 @@
 #define SIFT_F2_DERIVED_H
 
 #include "access/amapi.h"
+#include "access/reloptions.h"
 #include "nodes/execnodes.h"
 
 #include "col/f2/meta.h"
@@ -48,8 +49,56 @@ typedef struct SiftDerivedLedger
 	int         nblocks;
 } SiftDerivedLedger;
 
+typedef struct SiftDerivedBuild
+{
+	SiftDerivedLedger ledger;
+	int         capacity;
+	uint64      budget;
+	uint64      base_rows_rescanned;
+	SiftUncommittedGuard guard;
+} SiftDerivedBuild;
+
+typedef struct SiftDerivedSourcePart
+{
+	SiftPartDesc part;
+	uint32      part_id;
+} SiftDerivedSourcePart;
+
+extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
+										const SiftDerivedSourcePart *parts, int n, SiftDerivedBuild *build);
+#define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
+
+typedef struct SiftDerivedOps
+{
+	SiftAmKind	kind;
+	amoptions_function options;
+	const char *(*base_error)(Relation heap, Relation index, const SiftDerivedBase *base);
+	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
+	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
+							  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
+	bool		(*reuse_part)(const SiftPartDesc *part, const SiftDerivedRecord *old);
+	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
+							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+	void		(*hash_options)(Relation index, StringInfo spec);
+} SiftDerivedOps;
+
+extern const SiftDerivedOps sift_derived_proj_ops;
+extern const SiftDerivedOps *sift_derived_ops(Relation index);
+extern void sift_derived_reloptions(relopt_kind derived_relopt_kind);
+extern bytea *sift_derived_proj_options(Datum opts, bool validate);
+extern bool sift_derived_predicate_ok(List *predicate);
+extern Datum sift_derived_cell_datum(const SiftDerivedBase *base, MemoryContext cx, const SiftRowBuf *rb, int r,
+									int leaf, Form_pg_attribute att, bool *unknown);
+extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
+
+#define SIFT_DERIVED_RELOPTS \
+	{"base", RELOPT_TYPE_STRING, offsetof(SiftDerivedOptions, base)}, \
+	{"populate", RELOPT_TYPE_ENUM, offsetof(SiftDerivedOptions, populate)}, \
+	{"refresh", RELOPT_TYPE_ENUM, offsetof(SiftDerivedOptions, refresh)}
+
 extern SiftAmKind sift_derived_kind(Oid am);
-extern IndexAmRoutine *sift_derived_routine(ambuild_function build, ambuildempty_function empty);
+extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
 extern const char *sift_derived_base_name(Relation index);
 extern bool sift_derived_async_build(Relation index);
 extern bool sift_derived_include_all(Relation index);

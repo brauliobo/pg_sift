@@ -89,6 +89,20 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `populate` | `sync` | `sync`, `async` | Build projection parts during index creation or request background population ([ANALYTICS.md](ANALYTICS.md)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
 
+### Preaggregate Index (`sift_preagg`) — 9 Reloptions
+
+| Option | Default | Values | Purpose |
+|---|---|---|---|
+| `base` | `'auto'` | `auto` or a covering index name | Choose the columnar source for the preaggregate ([ANALYTICS.md](ANALYTICS.md)) |
+| `dims` | `''` | A comma-separated list of leaves | Group elements on these additional dimensions ([ANALYTICS.md](ANALYTICS.md)) |
+| `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([ANALYTICS.md](ANALYTICS.md)) |
+| `list_lookup` | `''` | A list lookup declaration | Reserved for materialized list dimensions ([ANALYTICS.md](ANALYTICS.md)) |
+| `measures` | `''` | Aggregate declarations | Store aggregate states such as count, sum and distinct sets ([ANALYTICS.md](ANALYTICS.md)) |
+| `populate` | `sync` | `sync`, `async` | Build from compressed parts during creation or in maintenance ([ANALYTICS.md](ANALYTICS.md)) |
+| `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
+| `sketches` | `''` | Sketch declarations | Store HLL distinct or KLL percentile sketches ([ANALYTICS.md](ANALYTICS.md)) |
+| `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md)) |
+
 ### Full-Text Search Index (`sift`) — 14 Reloptions
 
 | Option | Default | Values | Purpose |

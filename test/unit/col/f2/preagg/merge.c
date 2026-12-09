@@ -520,6 +520,35 @@ check_merge_memory(void)
 	}
 }
 
+static void
+check_selected_month(void)
+{
+	const int64 times[] = {-SIFT_PAG_DAY_US, -1, 0, SIFT_PAG_DAY_US};
+	const int64 amounts[] = {40, 3, 2, 80};
+	const bool  selected[] = {false, true, true, false};
+	const SiftColIn cols[] = {{.kind = SIFT_CELL_INT,.i = times}, {.kind = SIFT_CELL_INT,.i = amounts}};
+	const SiftPreaggPlan plan = {.ncols = 2,.ncubes = 1,
+		.cube = {{.ndims = 1,.nmeasures = 1,.dim_kind = {SIFT_PDIM_TS_MONTH},
+			.meas_leaf = {1},.meas_kind = {SIFT_PMEAS_INT64},.max_groups_per_gran = 2}}};
+	FixturePart part = {.part.hdr = {.ncols = 2,.ngranules = 1}};
+	SiftPreaggBuild *build = sift_preagg_v2_begin(&plan, 1, NULL);
+	SiftPreaggPart *stored;
+	SiftPreaggGran gran;
+	const SiftPreaggGroupHdr *december;
+	const SiftPreaggGroupHdr *january;
+
+	SIFT_CHECK(sift_preagg_v2_add_selected(build, 0, cols, lengthof(times), NULL, selected, 16384));
+	part.bytes = sift_preagg_v2_finish(build, &part.section.len);
+	stored = sift_preagg_part_open(NULL, &part.part);
+	sift_preagg_gran_read(NULL, stored, 0, 0, &gran);
+	SIFT_CHECK(gran.ncells == 2);
+	december = find_group(&stored->cube[0], &gran, -31 * SIFT_PAG_DAY_US);
+	january = find_group(&stored->cube[0], &gran, 0);
+	SIFT_CHECK(december->row_count == 1 && sift_pag_measure(&stored->cube[0], december, 0)->u.i.sum_lo == 3);
+	SIFT_CHECK(january->row_count == 1 && sift_pag_measure(&stored->cube[0], january, 0)->u.i.sum_lo == 2);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -537,6 +566,7 @@ main(void)
 	check_distinct_overflow();
 	check_merge_shape();
 	check_bad_distinct_length();
+	check_selected_month();
 	for (int i = 0; i < 2; i++)
 	{
 		make_part(&src[i], i == 1);

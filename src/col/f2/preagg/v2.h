@@ -55,9 +55,12 @@ typedef enum SiftPreaggDimKind
 	SIFT_PDIM_INT64 = 1,		/* int2, int4, int8, bool, date, timestamp */
 	SIFT_PDIM_DICT32 = 2,		/* the code of a string in the dictionary of the part */
 	SIFT_PDIM_NULLFLAG = 3,		/* of an integer column that is NULL in nearly every row: 0 where the row is NULL, 1 where it has a value; it answers IS NULL and IS NOT NULL and keeps no value */
-	SIFT_PDIM_MONTH = 4			/* calendar month id (year - 2000) * 12 + (month - 1) of a DATE column */
+	SIFT_PDIM_MONTH = 4,			/* calendar month id of a DATE column */
+	SIFT_PDIM_TS_DAY = 5,
+	SIFT_PDIM_TS_MONTH = 6
 } SiftPreaggDimKind;
 
+#define SIFT_PAG_DAY_US INT64CONST(86400000000)
 #define SIFT_PAG_MONTH_DAY_MIN	(-2451000)
 #define SIFT_PAG_MONTH_DAY_MAX	106751000
 
@@ -618,6 +621,9 @@ extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 
 extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
 extern void sift_preagg_v2_skip_granule(SiftPreaggBuild *b, uint32 g);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
+extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows,
+									   const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
+
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
 /* The section, palloc'd in the context the build was begun in */
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);

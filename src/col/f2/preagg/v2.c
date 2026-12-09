@@ -120,6 +120,14 @@ col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 		return true;
 	}
 	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
+	if (kind >= SIFT_PDIM_TS_DAY && *v != PG_INT64_MIN && *v != PG_INT64_MAX)
+	{
+		int64       day = sift_pag_floor_div(*v, SIFT_PAG_DAY_US);
+
+		if (kind == SIFT_PDIM_TS_MONTH)
+			day = sift_pag_month_first_day(sift_pag_date_month((int32) day));
+		*v = day * SIFT_PAG_DAY_US;
+	}
 	return true;
 }
 
@@ -372,13 +380,21 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 		for (int r = 0; c->tag != NULL && r < n; r++)
 			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
 				return false;
-		if (i < cd->ndims && cd->dim_kind[i] == SIFT_PDIM_MONTH)
+		if (i < cd->ndims && cd->dim_kind[i] >= SIFT_PDIM_MONTH)
 		{
+			const bool  timestamp = cd->dim_kind[i] >= SIFT_PDIM_TS_DAY;
+
 			if (c->kind != SIFT_CELL_INT)
 				return false;
 			for (int r = 0; r < n; r++)
-				if ((c->isnull == NULL || !c->isnull[r]) && (c->i[r] < SIFT_PAG_MONTH_DAY_MIN || c->i[r] > SIFT_PAG_MONTH_DAY_MAX))
+			{
+				const int64 value = c->i[r];
+				const int64 day = timestamp ? sift_pag_floor_div(value, SIFT_PAG_DAY_US) : value;
+
+				if ((c->isnull == NULL || !c->isnull[r]) && !(timestamp && (value == PG_INT64_MIN || value == PG_INT64_MAX)) &&
+					(day < SIFT_PAG_MONTH_DAY_MIN || day > SIFT_PAG_MONTH_DAY_MAX))
 					return false;
+			}
 		}
 	}
 	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
@@ -462,7 +478,7 @@ row_fact_for(RowFactAcc **rfa, int *nrfa, int *cap, Grp *g, int stamp)
 }
 
 static bool
-fold_rows(GranCtx *x, const SiftColIn *len, int nrows)
+fold_rows(GranCtx *x, const SiftColIn *len, int nrows, const bool *selected)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && x->cols[cd->dim_leaf[0]].group1 == 0;
@@ -476,6 +492,8 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows)
 		const int	end = len != NULL ? (int) (len->eoff[r + 1] - len->eoff[0]) : r + 1;
 		int			nrfa = 0;
 
+		if (selected != NULL && !selected[r])
+			continue;
 		for (int e = first - row_dim; e < end; e++)
 		{
 			int64		key[SIFT_PREAGG_MAX_DIMS] = {0};
@@ -506,7 +524,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows)
 /* Append the granule cells once their group and memory limits and the exactness of their inputs have been checked. */
 static bool
 cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches, const SiftColIn *cols, int ncols, int nrows,
-			 const SiftDictEnc *const *dicts, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
+			 const SiftDictEnc *const *dicts, const bool *selected, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
 {
 	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
@@ -515,7 +533,10 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 
 	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
 	{
-		const SiftPreaggGroupHdr count = {.row_count = (uint64) nrows};
+		SiftPreaggGroupHdr count = {.row_count = selected == NULL ? (uint64) nrows : 0};
+
+		for (int r = 0; selected != NULL && r < nrows; r++)
+			count.row_count += selected[r];
 
 		sift_part_buf_append(cells, &count, sizeof(count));
 		*ncells = 1;
@@ -553,7 +574,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 		if (group_of(&x, snull ? snull : (cd->ndims > 0 ? 1 : 0), (int64[SIFT_PREAGG_MAX_DIMS]) {0}) == NULL)
 			return false;
 	}
-	if (!fold_rows(&x, len, nrows))
+	if (!fold_rows(&x, len, nrows, selected))
 		return false;
 	qsort(x.grp, x.engine.ngroups, sizeof(Grp), grp_cmp);
 	for (int i = 0; i < x.engine.ngroups; i++)
@@ -596,7 +617,8 @@ sift_preagg_v2_skip_granule(SiftPreaggBuild *b, uint32 g)
 }
 
 bool
-sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes)
+sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts,
+							const bool *selected, uint64 granule_bytes)
 {
 	const uint64 off_max = (uint64) sift_limit(preagg_off_max, SIFT_PREAGG_MAX_OFF);
 	const uint64 dir_bytes = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32));
@@ -620,7 +642,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 
 		ok = (exempt ? sift_preagg_v2_exempt_fits(b->budget, min_bytes)
 						: sift_preagg_v2_fits(b->budget, elements, min_bytes)) &&
-			cube_granule(&b->plan.cube[k], b->plan.sketches[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
+			cube_granule(&b->plan.cube[k], b->plan.sketches[k], cols, b->plan.ncols, nrows, dicts, selected, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&
 			used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP &&
@@ -679,6 +701,12 @@ static void
 pad8(SiftPartBuf *s)
 {
 	sift_part_buf_pad8(s);
+}
+
+bool
+sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes)
+{
+	return sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, NULL, granule_bytes);
 }
 
 void *

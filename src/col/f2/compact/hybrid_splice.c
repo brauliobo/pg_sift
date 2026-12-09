@@ -51,11 +51,9 @@ write_str_dict_entry(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCc
 }
 
 SiftPartBuf
-sift_hybrid_build_dicts_section(const SiftHybridCtx *hx)
+sift_dicts_section(const SiftDictEnc *const *dicts, int nc, int compress_alg, const SiftHybridDictPlan *codecs)
 {
-	const SiftHybridDictPlan *dp = &hx->dp;
 	SiftPartBuf sec = {0};
-	int			nc = hx->spec->ncols;
 	int			nd = 0;
 	SiftDictsEntry *ent;
 	uint32		hdr[2];
@@ -63,10 +61,10 @@ sift_hybrid_build_dicts_section(const SiftHybridCtx *hx)
 	int			k = 0;
 
 	for (int c = 0; c < nc; c++)
-		nd += dp->dicts[c] != NULL || dp->fsst_raw[c] != NULL;
+		nd += dicts[c] != NULL || (codecs != NULL && codecs->fsst_raw[c] != NULL);
 	if (nd == 0)
 		return sec;
-	sift_cc_policy_tier(&pol, SIFT_TIER_COLD_L2, hx->spec->compress_alg);
+	sift_cc_policy_tier(&pol, SIFT_TIER_COLD_L2, compress_alg);
 	ent = palloc0(nd * sizeof(SiftDictsEntry));
 	hdr[0] = (uint32) nd;
 	hdr[1] = 0;
@@ -74,21 +72,27 @@ sift_hybrid_build_dicts_section(const SiftHybridCtx *hx)
 	sift_part_buf_zero(&sec, (uint64) nd * sizeof(SiftDictsEntry));
 	for (int c = 0; c < nc; c++)
 	{
-		if (dp->dicts[c] != NULL)
-			ent[k++] = write_str_dict_entry(&sec, c, dp->dicts[c], &pol);
-		else if (dp->fsst_raw[c] != NULL)
+		if (dicts[c] != NULL)
+			ent[k++] = write_str_dict_entry(&sec, c, dicts[c], &pol);
+		else if ((codecs != NULL && codecs->fsst_raw[c] != NULL))
 		{
-			SiftDictKind kind = dp->is_zstd[c] ? SIFT_DICT_KIND_ZSTD : SIFT_DICT_KIND_FSST;
-			uint32		nsym = kind == SIFT_DICT_KIND_ZSTD ? dp->fsst_rawlen[c] : (dp->codecs && dp->codecs->fsst[c] ? dp->codecs->fsst[c]->nsym : 0);
+			SiftDictKind kind = codecs->is_zstd[c] ? SIFT_DICT_KIND_ZSTD : SIFT_DICT_KIND_FSST;
+			uint32		nsym = kind == SIFT_DICT_KIND_ZSTD ? codecs->fsst_rawlen[c] : (codecs->codecs && codecs->codecs->fsst[c] ? codecs->codecs->fsst[c]->nsym : 0);
 
-			ent[k++] = (SiftDictsEntry) {.col = c,.nchunks = SIFT_DICT_PACK_NC(kind, 0),.n = nsym,.off = sec.len,.len = dp->fsst_rawlen[c]};
-			sift_part_buf_append(&sec, dp->fsst_raw[c], dp->fsst_rawlen[c]);
+			ent[k++] = (SiftDictsEntry) {.col = c,.nchunks = SIFT_DICT_PACK_NC(kind, 0),.n = nsym,.off = sec.len,.len = codecs->fsst_rawlen[c]};
+			sift_part_buf_append(&sec, codecs->fsst_raw[c], codecs->fsst_rawlen[c]);
 			sift_part_buf_pad8(&sec);
 		}
 	}
 	memcpy(sec.data + 8, ent, (Size) nd * sizeof(SiftDictsEntry));
 	pfree(ent);
 	return sec;
+}
+
+SiftPartBuf
+sift_hybrid_build_dicts_section(const SiftHybridCtx *hx)
+{
+	return sift_dicts_section((const SiftDictEnc *const *) hx->dp.dicts, hx->spec->ncols, hx->spec->compress_alg, &hx->dp);
 }
 
 char *

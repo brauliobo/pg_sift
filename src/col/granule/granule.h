@@ -586,6 +586,8 @@ typedef struct SiftRows
 	const uint8 *skip_decl;		/* per-column SIFT_SKIP_DECL_* bitmask declared via skip_index DDL, NULL: auto only */
 	const SiftPartColIdentity *col_ids;	/* ncol_ids == ncols of them: written in SEC_SCHEMA with SIFT_SCHEMA_EXT_ATTNUM (NULL: none) */
 	int			ncol_ids;
+	const uint64 *source_gens;
+	int         nsource_gens;
 	bool		bulk_tail;		/* SiftPartIn.bulk_tail of the part written (a direct write of the cold tier) */
 	const void *defaults;		/* SEC_SCHEMA_DEFAULTS of the part, defaults_len bytes (NULL: the table has no fast default and no dropped column) */
 	uint64		defaults_len;

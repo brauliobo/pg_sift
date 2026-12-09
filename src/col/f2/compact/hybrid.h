@@ -164,6 +164,7 @@ extern bool sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint3
 										   SiftGranuleDesc *gd_out, uint32 *tid_end_out,
 										   char **rec_out, SiftCompactResult *res);
 
+extern SiftPartBuf sift_dicts_section(const SiftDictEnc *const *dicts, int nc, int compress_alg, const SiftHybridDictPlan *codecs);
 extern SiftPartBuf sift_hybrid_build_dicts_section(const SiftHybridCtx *hx);
 extern char *sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
 											  const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len);

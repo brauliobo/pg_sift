@@ -450,6 +450,7 @@ col/f2/agg/map_preagg_kmap.c
 col/f2/agg/member.c
 col/f2/agg/preagg.c
 col/f2/agg/preagg.h
+col/f2/agg/preagg_cells.c
 col/f2/agg/preagg_count.c
 col/f2/agg/preagg_dist.c
 col/f2/agg/preagg_dist.h
@@ -459,6 +460,9 @@ col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_internal.h
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_pred.c
+col/f2/agg/preagg_source.c
+col/f2/agg/preagg_source.h
+col/f2/agg/preagg_stored.c
 col/f2/agg/proj/ctx.c
 col/f2/agg/proj/ctx.h
 col/f2/agg/proj/distinct.c
@@ -829,6 +833,9 @@ col/f2/lookup/read.c
 col/f2/lookup/sec.h
 col/f2/lookup/test.c
 col/f2/preagg/decl.c
+col/f2/preagg/am.c
+col/f2/preagg/am.h
+col/f2/preagg/build_index.c
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h
 col/f2/preagg/distinct.c
@@ -840,11 +847,15 @@ col/f2/preagg/engine.h
 col/f2/preagg/measure.h
 col/f2/preagg/merge.c
 col/f2/preagg/merge.h
+col/f2/preagg/merge_index.c
 col/f2/preagg/path.c
 col/f2/preagg/path.h
 col/f2/preagg/plan.c
+col/f2/preagg/quantile.c
+col/f2/preagg/quantile.h
 col/f2/preagg/sketch.c
 col/f2/preagg/sketch.h
+col/f2/preagg/spec.c
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2.h
@@ -1424,3 +1435,11 @@ table/f1/reader_meta.c
 table/f1/reader_read.c
 table/f1/rel.c
 table/f1/rel.h
+col/f2/agg/preagg_cost.c
+agg/cost/derived_preagg.h
+agg/plan/index_advice.c
+agg/plan/index_advice.h
+col/f2/agg/preagg_plan.c
+agg/plan/preagg_am.h
+agg/explain_stats.c
+col/f2/agg/map_preagg_bind.c

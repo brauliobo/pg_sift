@@ -1,0 +1,40 @@
+Parsed test spec with 2 sessions
+
+starting permutation: r_warm r_begin r_read w_write w_refresh r_after r_commit r_latest
+step r_warm: VACUUM (FREEZE, ANALYZE) orders;
+step r_begin: SET sift.agg_force = on; BEGIN ISOLATION LEVEL REPEATABLE READ;
+step r_read: SELECT vendor, sum(amount), count(*) FROM orders GROUP BY vendor ORDER BY vendor;
+vendor|    sum|count
+------+-------+-----
+     0|8004000| 2000
+     1|7998000| 2000
+     2|8000000| 2000
+     3|8002000| 2000
+(4 rows)
+
+step w_write: UPDATE orders SET amount = 20000 WHERE id = 1; DELETE FROM orders WHERE id = 5;
+step w_refresh: SELECT busy FROM sift.maintain('orders_summary');
+busy
+----
+f   
+(1 row)
+
+step r_after: SELECT vendor, sum(amount), count(*) FROM orders GROUP BY vendor ORDER BY vendor;
+vendor|    sum|count
+------+-------+-----
+     0|8004000| 2000
+     1|7998000| 2000
+     2|8000000| 2000
+     3|8002000| 2000
+(4 rows)
+
+step r_commit: COMMIT;
+step r_latest: SELECT vendor, sum(amount), count(*) FROM orders GROUP BY vendor ORDER BY vendor;
+vendor|    sum|count
+------+-------+-----
+     0|8004000| 2000
+     1|8017994| 1999
+     2|8000000| 2000
+     3|8002000| 2000
+(4 rows)
+

@@ -9,6 +9,8 @@
 #include "postgres.h"
 
 #include "catalog/pg_authid_d.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "fmgr.h"
 #include "funcapi.h"
 #include "miscadmin.h"
@@ -25,6 +27,7 @@ PG_FUNCTION_INFO_V1(sift_stats);
 PG_FUNCTION_INFO_V1(sift_stats_read);
 PG_FUNCTION_INFO_V1(sift_stats_reset);
 PG_FUNCTION_INFO_V1(sift_col_rollup_misses);
+PG_FUNCTION_INFO_V1(sift_suggest_indexes);
 
 /* (relation, reason) pairs kept; a pair that finds the table full is not counted */
 #define STATS_MISSES	256
@@ -53,6 +56,8 @@ typedef struct Miss
 {
 	Oid			rel;
 	const char *slug;
+	char        advice[4096];
+	Oid         table;
 	bool		fixable;
 	int64		scans;
 	int64		units;
@@ -175,6 +180,43 @@ sift_stats_rollup_miss(Oid rel, const char *slug, bool fixable, int64 scans, int
 		}
 	if (nmisses < STATS_MISSES)
 		misses[nmisses++] = (Miss) {.rel = rel,.slug = slug,.fixable = fixable,.scans = scans,.units = units};
+}
+
+void
+sift_stats_rollup_advice(Oid rel, const char *slug, Oid table, const char *advice)
+{
+	if (advice == NULL || strlen(advice) >= sizeof(misses[0].advice))
+		return;
+	for (int i = 0; i < nmisses; i++)
+		if (misses[i].rel == rel && misses[i].fixable && misses[i].advice[0] == 0 && strcmp(misses[i].slug, slug) == 0)
+		{
+			strlcpy(misses[i].advice, advice, sizeof(misses[i].advice));
+			misses[i].table = table;
+			return;
+		}
+}
+
+Datum
+sift_suggest_indexes(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+
+	InitMaterializedSRF(fcinfo, 0);
+	for (int i = 0; i < nmisses; i++)
+	{
+		const Miss *m = &misses[i];
+
+		if (m->advice[0] != 0 && get_rel_name(m->rel) != NULL && get_rel_name(m->table) != NULL &&
+			pg_class_aclcheck(m->table, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)
+		{
+			Datum       values[] = {ObjectIdGetDatum(m->table), CStringGetTextDatum(m->slug),
+				Int64GetDatum(m->scans), Int64GetDatum(m->units), CStringGetTextDatum(m->advice)};
+			bool        nulls[lengthof(values)] = {0};
+
+			tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
+		}
+	}
+	PG_RETURN_NULL();
 }
 
 static void

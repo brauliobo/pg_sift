@@ -1,0 +1,100 @@
+#include "postgres.h"
+
+#include "fmgr.h"
+
+#include "col/f2/preagg/am.h"
+
+PG_FUNCTION_INFO_V1(sift_preagg_handler);
+
+static const relopt_parse_elt preagg_relopt_tab[] = {
+	SIFT_DERIVED_RELOPTS,
+	{"measures", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, measures)},
+	{"sketches", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, sketches)},
+	{"unnest", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, unnest)},
+	{"dims", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, dims)},
+	{"list_lookup", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, list_lookup)},
+	{"granularity", RELOPT_TYPE_ENUM, offsetof(SiftPreaggIndexOptions, granularity)}
+};
+
+static bytea *
+preagg_reloptions(Datum opts, bool validate)
+{
+	static relopt_kind preagg_relopt_kind;
+	static relopt_enum_elt_def granularity[] = {
+		{"part", SIFT_PREAGG_PART}, {"granule", SIFT_PREAGG_GRANULE}, {"global", SIFT_PREAGG_GLOBAL}, {NULL, 0}
+	};
+
+	if (preagg_relopt_kind == 0)
+	{
+		preagg_relopt_kind = add_reloption_kind();
+		sift_derived_reloptions(preagg_relopt_kind);
+		add_string_reloption(preagg_relopt_kind, "measures", "Aggregate measures", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "sketches", "Aggregate sketches", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "unnest", "Shredded path to aggregate", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "dims", "Additional dimensions", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "list_lookup", "List dimension lookup", NULL, NULL, ShareUpdateExclusiveLock);
+		add_enum_reloption(preagg_relopt_kind, "granularity", "Rollup granularity", granularity, SIFT_PREAGG_PART, NULL, ShareUpdateExclusiveLock);
+	}
+	return (bytea *) build_reloptions(opts, validate, preagg_relopt_kind, sizeof(SiftPreaggIndexOptions), preagg_relopt_tab, lengthof(preagg_relopt_tab));
+}
+
+#ifdef SIFT_TESTING
+extern const void *sift_preagg_test_reloptions(const relopt_parse_elt **tab, int *n);
+
+const void *
+sift_preagg_test_reloptions(const relopt_parse_elt **tab, int *n)
+{
+	*tab = preagg_relopt_tab;
+	*n = lengthof(preagg_relopt_tab);
+	return preagg_reloptions((Datum) 0, false);
+}
+#endif
+
+SiftPreaggGranularity
+sift_preagg_index_granularity(Relation index)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	return opt != NULL ? opt->granularity : SIFT_PREAGG_PART;
+}
+
+static bool
+preagg_reuse(const SiftPartDesc *part, const SiftDerivedRecord *old)
+{
+	return old != NULL && old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
+		old->link.src_ndead == part->ndead;
+}
+
+static void
+preagg_hash(Relation index, StringInfo out)
+{
+	const SiftPreaggIndexOptions *opts = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	appendStringInfo(out, " %d", sift_preagg_index_granularity(index));
+	if (opts != NULL)
+		for (int i = 3; i < lengthof(preagg_relopt_tab) - 1; i++)
+		{
+			const int off = *(const int *) ((const char *) opts + preagg_relopt_tab[i].offset);
+			const char *value = off > 0 ? (const char *) opts + off : "";
+
+			appendStringInfo(out, " %zu:%s", strlen(value), value);
+		}
+}
+
+const SiftDerivedOps sift_derived_preagg_ops = {
+	.kind = SIFT_AM_PREAGG,
+	.options = preagg_reloptions,
+	.base_error = sift_preagg_index_base_error,
+	.prepare = sift_preagg_index_prepare,
+	.build_part = sift_preagg_index_part,
+	.reuse_part = preagg_reuse,
+	.merge_part = sift_preagg_index_merge,
+	.finish = sift_preagg_index_finish,
+	.hash_options = preagg_hash
+};
+
+Datum
+sift_preagg_handler(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_POINTER(sift_derived_routine(&sift_derived_preagg_ops));
+}

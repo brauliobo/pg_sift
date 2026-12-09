@@ -10,6 +10,7 @@
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/v2.h"
 #include "core/check.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
@@ -82,9 +83,25 @@ check_storage(void *arg)
 		if (r->link.derived_gen == 0)
 			continue;
 		part = sift_part_open_desc(index, &r->part, SIFT_PROJ_PART_ID);
-		(void) sift_part_granule_dir(index, part);
+		if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG)
+		{
+			SiftPreaggPart *pa = sift_preagg_part_open(index, part);
+			SiftPreaggGran gran;
+
+			if (pa == NULL)
+				SIFT_CORRUPT(index, "A derived preaggregate part has no aggregate section.");
+			for (uint32 g = 0; g < pa->hdr.ngranules; g++)
+			{
+				sift_preagg_gran_read(index, pa, 0, g, &gran);
+				pfree(gran.cells);
+			}
+			sift_part_dicts_verify(index, part);
+		}
+		else
+			(void) sift_part_granule_dir(index, part);
 		(void) sift_part_blocks(part, &n);
-		rows += r->part.nrows;
+		if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+			rows += r->part.nrows;
 		bytes += r->part.nbytes;
 	}
 	if (rows != ledger.header.total_linked_rows || rows != meta.total_rows ||

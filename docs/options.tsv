@@ -113,3 +113,12 @@ sift_proj(base)	sift_proj	`auto` or a covering index name	Choose the sift_col in
 sift_proj(populate)	sift_proj	`sync`, `async`	Build projection parts during index creation or request background population	ANALYTICS.md	6.0	
 sift_proj(refresh)	sift_proj	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
 sift_proj(include)	sift_proj	`auto`, `explicit`, `all`	Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted	ANALYTICS.md	6.0	
+sift_preagg(base)	sift_preagg	`auto` or a covering index name	Choose the columnar source for the preaggregate	ANALYTICS.md	6.0
+sift_preagg(populate)	sift_preagg	`sync`, `async`	Build from compressed parts during creation or in maintenance	ANALYTICS.md	6.0
+sift_preagg(refresh)	sift_preagg	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0
+sift_preagg(measures)	sift_preagg	Aggregate declarations	Store aggregate states such as count, sum and distinct sets	ANALYTICS.md	6.0
+sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL percentile sketches	ANALYTICS.md	6.0
+sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md	6.0
+sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0
+sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Reserved for materialized list dimensions	ANALYTICS.md	6.0
+sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	ANALYTICS.md	6.0

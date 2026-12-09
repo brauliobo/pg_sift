@@ -1239,3 +1239,11 @@ src/agg/join/rels.c	src/agg/join/join.c
 src/agg/plan/part_price.c	src/agg/plan/part.c	
 src/agg/win/frame_plan.c	src/agg/win/window.c	
 src/agg/win/func.c	src/agg/window.c	
+src/col/f2/agg/preagg_cells.c	src/col/f2/agg/preagg.c	sift_agg_preagg_
+src/col/f2/derived/eval.c	src/col/f2/proj/am.c	sift_derived_
+src/col/f2/derived/am_base.c	src/col/f2/proj/am.c	derived_
+src/col/f2/granules.c	src/col/f2/compact/compact.c	
+src/col/f2/agg/preagg_stored.c	src/col/f2/agg/preagg.c	
+src/agg/explain_stats.c	src/agg/explain.c	
+src/col/f2/agg/preagg.c	src/col/f2/agg/preagg.c	sift_agg_preagg_
+src/col/f2/agg/map_preagg_bind.c	src/col/f2/agg/map_preagg.c	sift_agg_map_

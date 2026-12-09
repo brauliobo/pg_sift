@@ -98,7 +98,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 	PreventCommandDuringRecovery("sift.maintain()");
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS, MT_NCOLS);
-	if (OidIsValid(sift_catalog()->proj_am) && sift_relid_relam(relid) == sift_catalog()->proj_am)
+	if (sift_am_oid_is_derived(sift_relid_relam(relid)))
 		sift_derived_maintain(relid, &res);
 	else
 	{

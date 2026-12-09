@@ -207,10 +207,14 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
 	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;
 	s->preagg = s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
+	sift_agg_preagg_attach(s->preagg, rel, rel);
+	if (reads && next_chunk == NULL && ((o.npreds == 0 && o.nzones == 0 && o.ndyn_preds == 0) ||
+		s->spec->derived_quals_implied) && o.row_mask == NULL)
+		o.plan = sift_agg_preagg_cover(s->preagg, rel, rel, snap, &o.skip_gens, &o.nskip_gens);
 	table_set_bound(s, &o);
 	o.gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;
-	if (s->spec->cpu_rows == NULL && s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
+	if (!OidIsValid(s->spec->derived_preagg) && s->spec->cpu_rows == NULL && s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))
 		s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, store->att_first, rel, snap, NULL, NULL);
 	if (s->par != NULL)
 	{

@@ -75,6 +75,7 @@
 #include "agg/source_rel.h"
 #include "col/am.h"
 #include "col/am/preds.h"
+#include "agg/plan/preagg_am.h"
 #include "col/col.h"
 #include "table/dispatch.h"
 #include "core/catname.h"
@@ -87,7 +88,6 @@ sift_agg_plan_rel(const AggPlan *p)
 }
 
 const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_agg_plan_path, NULL};
-
 static void
 scan_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
 {
@@ -737,7 +737,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	const int	path_avgs = sift_agg_spec_path_avgs(&p->spec);
 	const bool	postgres = path_avgs > 0 || num_paths != NULL;
 	Path	   *pg_path;
-
 	if (lack != NULL)
 	{
 		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
@@ -767,7 +766,10 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres && sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
 		p->spec.proj = proj_name;
 	else
+	{
 		scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
+		agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, groups, agg_rows, &cp->path);
+	}
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
@@ -831,7 +833,6 @@ in_terms_of(PlannerInfo *root, RelOptInfo *rel, Node *e)
 		return e;
 	return adjust_appendrel_attrs_multilevel(root, e, rel, find_base_rel(root, bms_singleton_member(rel->top_parent_relids)));
 }
-
 static void
 group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {

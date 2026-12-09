@@ -560,7 +560,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		want_preagg = rows->preagg && level > 0;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[23];
+	SiftSecInput secs[24];
 	SiftDerivedListBuild *dl = NULL;
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
 	uint32	   *tstride_off;
@@ -699,6 +699,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
+	if (rows->nsource_gens > 0)
+		sift_part_add_section(secs, &nsec, SEC_COMPACT_SOURCE_GENS, 0, rows->source_gens,
+							  (uint64) rows->nsource_gens * sizeof(uint64), false);
 	if (pa != NULL)
 	{
 		uint64		pa_len;

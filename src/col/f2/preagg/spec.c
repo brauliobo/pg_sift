@@ -1,0 +1,467 @@
+#include "postgres.h"
+
+#include "access/sysattr.h"
+#include "catalog/pg_proc_d.h"
+#include "catalog/pg_type_d.h"
+#include "nodes/nodeFuncs.h"
+#include "parser/parser.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+#include "utils/varlena.h"
+
+#include "col/f2/preagg/am.h"
+#include "col/f2/preagg/path.h"
+#include "col/kll.h"
+
+typedef struct PreaggDeclaration
+{
+	SiftPreaggPathSpec paths;
+	SiftPreaggPathMeasure measures[SIFT_PREAGG_MAX_MEAS];
+	const char *dims[SIFT_PREAGG_MAX_DIMS];
+	List       *filters;
+} PreaggDeclaration;
+
+static List *
+option_items(const char *value)
+{
+	List       *raw;
+	SelectStmt *select;
+
+	if (value == NULL)
+		return NIL;
+	raw = raw_parser(psprintf("SELECT %s", value), RAW_PARSE_DEFAULT);
+	if (list_length(raw) == 1 && IsA(linitial_node(RawStmt, raw)->stmt, SelectStmt))
+	{
+		select = castNode(SelectStmt, linitial_node(RawStmt, raw)->stmt);
+		if (select->targetList != NIL && select->op == SETOP_NONE && select->fromClause == NIL &&
+			select->whereClause == NULL && select->limitCount == NULL && select->limitOffset == NULL &&
+			select->groupClause == NIL && select->havingClause == NULL && select->sortClause == NIL &&
+			select->intoClause == NULL && select->withClause == NULL && select->lockingClause == NIL &&
+			select->distinctClause == NIL && select->windowClause == NIL)
+			return select->targetList;
+	}
+	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("expected a list of preaggregate declarations")));
+	return NIL;
+}
+
+static const char *
+column_name(Node *node)
+{
+	const ColumnRef *col = IsA(node, ColumnRef) ? (const ColumnRef *) node : NULL;
+
+	return col != NULL && list_length(col->fields) == 1 && IsA(linitial(col->fields), String) ?
+		strVal(linitial(col->fields)) : NULL;
+}
+
+static const char *
+call_name(const FuncCall *call)
+{
+	return list_length(call->funcname) == 1 ? strVal(linitial(call->funcname)) : "";
+}
+
+static bool
+filter_columns(Node *node, void *arg)
+{
+	List      **names = arg;
+	const char *name;
+
+	if (node == NULL)
+		return false;
+	if (!IsA(node, ColumnRef))
+		return raw_expression_tree_walker(node, filter_columns, arg);
+	name = column_name(node);
+	if (name == NULL)
+		return true;
+	foreach_ptr(const char, old, *names)
+		if (strcmp(name, old) == 0)
+			return false;
+	*names = lappend(*names, (void *) name);
+	return false;
+}
+
+static bool
+read_cut(Node *node, double *cut)
+{
+	const A_Const *literal = IsA(node, A_Const) ? (const A_Const *) node : NULL;
+
+	if (literal == NULL || literal->isnull)
+		return false;
+	if (IsA(&literal->val, Integer))
+		*cut = intVal(&literal->val);
+	else if (IsA(&literal->val, Float))
+		*cut = floatVal(&literal->val);
+	else
+		return false;
+	return true;
+}
+
+static bool
+read_buckets(PreaggDeclaration *d, const FuncCall *f)
+{
+	const char *leaf = list_length(f->args) == 3 ? column_name(linitial(f->args)) : NULL;
+
+	if (leaf == NULL || d->paths.bucket != NULL || f->agg_filter != NULL || f->agg_distinct ||
+		!read_cut(lsecond(f->args), &d->paths.cuts[0]) || !read_cut(lthird(f->args), &d->paths.cuts[1]))
+		return false;
+	d->paths.bucket = leaf;
+	return true;
+}
+
+static bool
+read_measure(PreaggDeclaration *d, Node *node)
+{
+	static const char *const names[] = {"count", "count", "sum", "avg", "min", "max", "count"};
+	const char *name;
+	const char *leaf;
+	const FuncCall *f;
+	int         fn;
+
+	if (IsA(node, ColumnRef) && (name = column_name(node)) != NULL && strcmp(name, "per_fact") == 0)
+	{
+		d->paths.per_fact = true;
+		return true;
+	}
+	if (!IsA(node, FuncCall) || d->paths.nmeasures == lengthof(d->measures))
+		return false;
+	f = castNode(FuncCall, node);
+	name = call_name(f);
+	if (f->over != NULL || f->agg_order != NIL || f->func_variadic || f->agg_within_group ||
+		filter_columns(f->agg_filter, &d->filters))
+		return false;
+	if (strcmp(name, "buckets") == 0)
+		return read_buckets(d, f);
+	if (f->agg_star)
+	{
+		leaf = NULL;
+		fn = SPM_COUNT_STAR;
+	}
+	else
+	{
+		if (list_length(f->args) != 1 || (leaf = column_name(linitial(f->args))) == NULL)
+			return false;
+		fn = f->agg_distinct ? SPM_COUNT_DISTINCT : SPM_COUNT;
+		while (!f->agg_distinct && fn < SPM_COUNT_DISTINCT && strcmp(name, names[fn]) != 0)
+			fn++;
+		if (!f->agg_distinct && fn == SPM_COUNT_DISTINCT)
+			return false;
+	}
+	if (strcmp(names[fn], name) != 0)
+		return false;
+	d->measures[d->paths.nmeasures++] = (SiftPreaggPathMeasure) {leaf, fn};
+	return true;
+}
+
+static const char *
+read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
+{
+	const char *dims = opt != NULL ? GET_STRING_RELOPTION(opt, dims) : NULL;
+	const char *measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
+	const char *lookup = opt != NULL ? GET_STRING_RELOPTION(opt, list_lookup) : NULL;
+	List       *names = NIL;
+
+	d->paths.unnest = opt != NULL ? GET_STRING_RELOPTION(opt, unnest) : NULL;
+	d->paths.measures = d->measures;
+	d->paths.dims = d->dims;
+	if (lookup != NULL)
+		d->paths.list_lookup = sift_list_lookup_parse(lookup);
+	if (dims != NULL && (!SplitIdentifierString(pstrdup(dims), ',', &names) || list_length(names) > lengthof(d->dims)))
+		return "Invalid dimension list.";
+	foreach_ptr(const char, name, names)
+		d->dims[d->paths.ndims++] = name;
+	foreach_node(ResTarget, item, option_items(measures))
+		if (item->name != NULL || !read_measure(d, item->val))
+			return "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.";
+	return NULL;
+}
+
+static SiftPreaggDimKind
+dimension_kind(const SiftColDef *d)
+{
+	if (sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
+		return 0;
+	if (d->store == SIFT_COLS_INT && d->type != SIFT_COLT_NUMERIC)
+		return SIFT_PDIM_INT64;
+	return d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT ? SIFT_PDIM_DICT32 : 0;
+}
+
+static bool
+add_dim(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
+{
+	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+
+	for (int d = 0; d < c->ndims; d++)
+		if (c->dim_leaf[d] == leaf && c->dim_kind[d] == kind)
+			return true;
+	if (c->ndims == SIFT_PREAGG_MAX_DIMS || kind == 0)
+		return false;
+	c->dim_leaf[c->ndims] = leaf;
+	c->dim_kind[c->ndims++] = kind;
+	if (kind == SIFT_PDIM_DICT32)
+		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
+	return true;
+}
+
+static SiftPreaggMeasKind
+measure_kind(const SiftColDef *d)
+{
+	if (sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
+		return 0;
+	switch (d->store)
+	{
+		case SIFT_COLS_F4:
+			return SIFT_PMEAS_F4;
+		case SIFT_COLS_F8:
+			return SIFT_PMEAS_F8;
+		case SIFT_COLS_INT:
+			return d->type == SIFT_COLT_NUMERIC ? SIFT_PMEAS_NUM64 : SIFT_PMEAS_INT64;
+		default:
+			return 0;
+	}
+}
+
+static bool
+add_measure(SiftPreaggIndexSpec *s, int leaf, SiftPreaggMeasKind kind)
+{
+	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+
+	for (int m = 0; m < c->nmeasures; m++)
+		if (c->meas_leaf[m] == leaf)
+			return true;
+	if (c->nmeasures == SIFT_PREAGG_MAX_MEAS || kind == 0)
+		return false;
+	c->meas_leaf[c->nmeasures] = leaf;
+	c->meas_kind[c->nmeasures++] = kind;
+	return true;
+}
+
+static bool
+add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
+{
+	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+	const SiftPreaggDimKind kind = dimension_kind(&schema->cols[leaf]);
+
+	for (int d = 0; d < c->ndistinct; d++)
+		if (c->dist_leaf[d] == leaf)
+			return true;
+	if (c->ndistinct == SIFT_PREAGG_MAX_DIST || kind == 0)
+		return false;
+	c->dist_leaf[c->ndistinct++] = leaf;
+	if (kind == SIFT_PDIM_DICT32)
+		s->dict_leaves = bms_add_member(s->dict_leaves, leaf);
+	return true;
+}
+
+static SiftPreaggDimKind
+expression_dimension(const Node *expr, AttrNumber *att)
+{
+	const FuncExpr *f = IsA(expr, FuncExpr) ? (const FuncExpr *) expr : NULL;
+	const Const *unit;
+	const Var  *v;
+	char       *name;
+
+	if (f == NULL || f->funcid != F_DATE_TRUNC_TEXT_TIMESTAMP || list_length(f->args) != 2 ||
+		!IsA(linitial(f->args), Const) || !IsA(lsecond(f->args), Var))
+		return 0;
+	unit = linitial_node(Const, f->args);
+	v = lsecond_node(Var, f->args);
+	if (unit->constisnull || v->varattno <= 0)
+		return 0;
+	*att = v->varattno;
+	name = TextDatumGetCString(unit->constvalue);
+	if (strcmp(name, "month") == 0)
+		return SIFT_PDIM_TS_MONTH;
+	return strcmp(name, "day") == 0 ? SIFT_PDIM_TS_DAY : 0;
+}
+
+static const char *
+add_key_dims(SiftPreaggIndexSpec *s, Relation index, const SiftDerivedBase *base)
+{
+	const SiftColSchema *schema = base->store->schema;
+	int         keys = IndexRelationGetNumberOfKeyAttributes(index);
+	List       *expressions = RelationGetIndexExpressions(index);
+	int         expr = 0;
+
+	for (int i = 0; i < keys; i++)
+	{
+		AttrNumber  att = index->rd_index->indkey.values[i];
+		SiftPreaggDimKind kind = att > 0 ? dimension_kind(&schema->cols[base->leaf[att]]) :
+			expression_dimension(list_nth(expressions, expr++), &att);
+
+		if (att <= 0 || !add_dim(s, base->leaf[att], kind))
+			return "Index keys must be supported scalar dimensions or date_trunc of a timestamp.";
+	}
+	return NULL;
+}
+
+static const char *
+add_declared_measures(SiftPreaggIndexSpec *s, const SiftColSchema *schema,
+					  const PreaggDeclaration *d, const SiftPreaggPaths *paths)
+{
+	for (int m = 0; m < d->paths.nmeasures; m++)
+	{
+		const SiftPreaggMeasureFn fn = d->measures[m].fn;
+		const int leaf = paths->measure[m];
+		SiftPreaggMeasKind kind;
+
+		if (fn == SPM_COUNT_STAR)
+			continue;
+		if (fn == SPM_COUNT_DISTINCT)
+		{
+			if (!add_distinct(s, schema, leaf))
+				return "Unsupported distinct measure or too many distinct measures.";
+			continue;
+		}
+		kind = measure_kind(&schema->cols[leaf]);
+		if (fn == SPM_COUNT && kind == 0 && add_dim(s, leaf, SIFT_PDIM_NULLFLAG))
+			continue;
+		if (!add_measure(s, leaf, kind))
+			return "Unsupported measure or too many measures.";
+	}
+	return NULL;
+}
+
+static const char *
+add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, const char *text)
+{
+	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+
+	foreach_node(ResTarget, item, option_items(text))
+	{
+		const FuncCall *f = IsA(item->val, FuncCall) ? castNode(FuncCall, item->val) : NULL;
+		const char *name = f != NULL ? call_name(f) : "";
+		const bool  kll = strcmp(name, "kll") == 0;
+		const char *leaf;
+		const char *why;
+
+		if ((!kll && strcmp(name, "hll") != 0) || list_length(f->args) != 1 ||
+			(leaf = column_name(linitial(f->args))) == NULL || c->nsketches == SIFT_PREAGG_MAX_SKETCHES ||
+			f->agg_filter != NULL || f->agg_distinct || f->agg_order != NIL || f->over != NULL || item->name != NULL)
+			return "Expected hll(column) or kll(column) in sketches.";
+		why = sift_preagg_sketch_path(schema, group, leaf, kll, SIFT_KLL_K_DEFAULT, &s->plan.sketches[0][c->nsketches]);
+		if (why != NULL)
+			return why;
+		if (s->plan.sketches[0][c->nsketches].kind == SIFT_PSK_HLL_BYTES)
+			s->dict_leaves = bms_add_member(s->dict_leaves, s->plan.sketches[0][c->nsketches].leaf);
+		c->nsketches++;
+	}
+	return NULL;
+}
+
+static const char *
+preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPreaggIndexSpec *s)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+	const char *measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
+	const char *sketches = opt != NULL ? GET_STRING_RELOPTION(opt, sketches) : NULL;
+	const SiftColSchema *schema = base->store->schema;
+	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+	PreaggDeclaration d = {0};
+	SiftPreaggPaths paths;
+	const char *why = read_decl(opt, &d);
+
+	if (!sift_derived_predicate_ok(RelationGetIndexPredicate(index)))
+		return "A preaggregate predicate must use immutable, leakproof built-in functions.";
+	if (why != NULL || (why = sift_preagg_paths_validate(schema, &d.paths, &paths)) != NULL)
+		return why;
+	if (d.paths.list_lookup != NULL)
+		return "List lookup requires a lookup-backed preaggregate builder.";
+	if ((why = add_key_dims(s, index, base)) != NULL)
+		return why;
+	for (int i = 0; i < d.paths.ndims; i++)
+		if (!add_dim(s, paths.dim[i], dimension_kind(&schema->cols[paths.dim[i]])))
+			return "Too many dimensions.";
+	foreach_ptr(const char, name, d.filters)
+	{
+		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);
+		int         leaf = att > 0 ? base->leaf[att] : -1;
+
+		if (leaf < 0 || !add_dim(s, leaf, dimension_kind(&schema->cols[leaf])))
+			return "FILTER must read supported base columns that fit in the index dimensions.";
+	}
+	if ((why = add_declared_measures(s, schema, &d, &paths)) != NULL ||
+		(why = add_sketches(s, schema, paths.group, sketches)) != NULL)
+		return why;
+	if (measures == NULL)
+		for (int i = IndexRelationGetNumberOfKeyAttributes(index); i < IndexRelationGetNumberOfAttributes(index); i++)
+		{
+			int         leaf = base->leaf[index->rd_index->indkey.values[i]];
+
+			if (!add_measure(s, leaf, measure_kind(&schema->cols[leaf])))
+				return "INCLUDE columns must be supported numeric measures.";
+		}
+	if (paths.bucket >= 0)
+	{
+		if (!add_measure(s, paths.bucket, measure_kind(&schema->cols[paths.bucket])))
+			return "Too many measures to add the bucketed measure.";
+		for (int m = 0; m < c->nmeasures; m++)
+			if (c->meas_leaf[m] == paths.bucket)
+				c->bin_meas = m + 1;
+		memcpy(c->bin_cut, d.paths.cuts, sizeof(c->bin_cut));
+	}
+	s->group_leaf = paths.group;
+	if (paths.group >= 0)
+	{
+		for (int leaf = 0; base->store->spec.map_key != NULL && leaf < schema->ncols; leaf++)
+			if (schema->cols[leaf].parent == paths.group && base->store->spec.map_key[leaf] &&
+				!add_dim(s, leaf, SIFT_PDIM_DICT32))
+				return "Too many dimensions to add the map key.";
+		if (d.paths.ndims == 0 && c->nmeasures == 0 && c->ndims == IndexRelationGetNumberOfKeyAttributes(index))
+			return "UNNEST requires an element dimension or measure.";
+		c->flags = SIFT_PCUBE_ELEMENTS;
+		if (!base->store->spec.map_key || c->ndims == 0 || !base->store->spec.map_key[c->dim_leaf[c->ndims - 1]])
+			c->flags |= SIFT_PCUBE_LIST;
+		if (d.paths.per_fact)
+			c->flags |= SIFT_PCUBE_PER_FACT;
+		s->input_leaves = bms_add_member(s->input_leaves, paths.group);
+	}
+	return NULL;
+}
+
+const char *
+sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base)
+{
+	SiftPreaggIndexSpec spec = {0};
+
+	return preagg_spec(heap, index, base, &spec);
+}
+
+static void
+mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
+{
+	const SiftPreaggCubeDesc *c = &s->plan.cube[0];
+
+	for (int i = 0; i < c->ndims; i++)
+		s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
+	for (int i = 0; i < c->nmeasures; i++)
+		s->input_leaves = bms_add_member(s->input_leaves, c->meas_leaf[i]);
+	for (int i = 0; i < c->ndistinct; i++)
+		s->input_leaves = bms_add_member(s->input_leaves, c->dist_leaf[i]);
+	for (int i = 0; i < c->nsketches; i++)
+		s->input_leaves = bms_add_member(s->input_leaves, s->plan.sketches[0][i].leaf);
+	for (int bit = -1; (bit = bms_next_member(base->required, bit)) >= 0;)
+		s->input_leaves = bms_add_member(s->input_leaves, base->leaf[bit + FirstLowInvalidHeapAttributeNumber]);
+}
+
+void *
+sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
+{
+	SiftPreaggIndexSpec *s = palloc0(sizeof(*s));
+	const char *why = preagg_spec(heap, index, base, s);
+
+	if (why != NULL)
+	{
+		if (creating)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("unsupported sift_preagg index definition"),
+							errdetail("%s", why)));
+		return NULL;
+	}
+	s->granularity = sift_preagg_index_granularity(index);
+	s->predicate = RelationGetIndexPredicate(index);
+	s->plan.ncubes = 1;
+	s->plan.ncols = base->store->ncols;
+	s->plan.exempt = 1;
+	s->plan.cube[0].max_groups_per_gran = UINT32_MAX;
+	mark_inputs(s, base);
+	return s;
+}

@@ -60,7 +60,7 @@ RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUA
 		  JOIN pg_catalog.pg_am a ON a.oid = o.relam
 		  LEFT JOIN pg_catalog.pg_index i ON i.indexrelid = o.oid
 		  WHERE CASE WHEN $1 IS NOT NULL THEN o.oid = $1
-				ELSE a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj') AND o.relkind IN ('i', 'r', 'm')
+				ELSE a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg') AND o.relkind IN ('i', 'r', 'm')
 					 AND (i.indexrelid IS NULL OR (i.indisvalid AND i.indisready))
 					 AND (o.relpersistence <> 't' OR o.relnamespace = pg_catalog.pg_my_temp_schema())
 					 AND (o.relpersistence <> 'u' OR NOT pg_catalog.pg_is_in_recovery())
@@ -70,3 +70,9 @@ RETURNS TABLE (index regclass, segment bigint, problem text, detail text) LANGUA
 		 LATERAL sift._check(c.oid, $2, $3) r
 	LIMIT $3
 $$;
+
+CREATE OR REPLACE FUNCTION sift.suggest_indexes()
+RETURNS TABLE (relation regclass, reason text, scans bigint, units bigint, ddl text)
+AS 'MODULE_PATHNAME', 'sift_suggest_indexes' LANGUAGE C VOLATILE;
+
+COMMENT ON FUNCTION sift.suggest_indexes() IS 'Index definitions for stored aggregate misses observed by the current session.';

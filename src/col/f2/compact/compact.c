@@ -91,6 +91,8 @@ typedef struct Sink
 	SiftPartDesc *out, **out_track;
 	int			nout, cap, *nout_track;
 	SiftCompactResult *res;
+	const SiftPartDesc **sources;
+	uint64      source_rows;
 	SiftCompactReorder *reorder;
 	MemoryContext cx;
 } Sink;
@@ -120,7 +122,7 @@ sink_slot_rb(Sink *s, int b)
 int			sift_test_compact_delete = 0;
 #endif
 
-static SiftPartDesc write_side(Relation rel, uint32 part_id, uint16 level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res);
+static SiftPartDesc write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 tier);
 
 static void
 join_open(Sink *s, int b)
@@ -167,7 +169,7 @@ sink_flush(Sink *s, int b, bool whole)
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	uint32		flags = (s->split ? sift_epoch_part_flag(s->cut, sl->epoch_id) : 0) |
 		(whole && s->out_level >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
-	SiftPartDesc d = write_side(s->rel, s->part_id, s->out_level, sl->rb, s->spec, s->dm, flags, s->adopt, &sl->preagg, s->res);
+	SiftPartDesc d = write_side(s, sl, flags);
 	Size		freed = MemoryContextMemAllocated(sl->rb->cx, true) + MemoryContextMemAllocated(scratch, true);
 
 	MemoryContextSwitchTo(old);
@@ -448,41 +450,37 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 	return merge->done[input];
 }
 
-static uint32
-part_granules(Relation rel, const SiftPartDesc *d, uint32 part_id)
-{
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact written part");
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-	uint32		n = sift_part_open(rel, d->header_blk, d->part_gen, part_id)->hdr.ngranules;
-
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(scratch);
-	return n;
-}
-
-/* MEM[MEM-COL-10]: f2 compact write_side scratch (avoid leaking SiftPart in caller ctx) */
 static SiftPartDesc
-write_side(Relation rel, uint32 part_id, uint16 out_level, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftDictMerge *dm, uint32 tier, const SiftPartDicts *adopt, SiftPreaggShare *preagg, SiftCompactResult *res)
+write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 tier)
 {
-	SiftColIn  *cols = palloc(Max(spec->ncols, 1) * sizeof(SiftColIn));
-	SiftRows	r;
+	SiftRowBuf *rb = slot->rb;
+	SiftColIn  *cols = palloc_array(SiftColIn, Max(s->spec->ncols, 1));
+	SiftCompressTier out_tier = s->out_level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
+	uint64      gen = sift_manifest_new_gen(s->rel, 1);
 	SiftPartDesc d;
-	uint64		gen = sift_manifest_new_gen(rel, 1);
+	SiftRows    r;
 
-	SiftCompressTier out_tier = out_level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
-
-	sift_rowbuf_sort(rb, spec);
-	sift_rowbuf_cluster(rb, spec, out_tier);
-	r = sift_rowbuf_rows(rb, cols, spec);
-	sift_dict_merge_finish(dm, rb, cols, res);
+	sift_rowbuf_sort(rb, s->spec);
+	sift_rowbuf_cluster(rb, s->spec, out_tier);
+	r = sift_rowbuf_rows(rb, cols, s->spec);
+	sift_dict_merge_finish(s->dm, rb, cols, s->res);
 	r.part_flags = tier;
-	r.adopt_dicts = adopt;
-	r.preagg_share = preagg;
+	r.adopt_dicts = s->adopt;
+	r.preagg_share = &slot->preagg;
 	r.bulk_tail = true;
-	d = sift_part_write_rows(rel, part_id, gen, out_level, out_tier, &r);
-	res->new_gen = res->new_gen == 0 ? gen : res->new_gen;
-	res->granules_written += part_granules(rel, &d, part_id);
-	res->bytes_out += d.nbytes;
+	if ((uint64) rb->n == s->source_rows)
+	{
+		uint64     *gens = palloc_array(uint64, s->res->nparts_in);
+
+		r.source_gens = gens;
+		r.nsource_gens = s->res->nparts_in;
+		for (int i = 0; i < r.nsource_gens; i++)
+			gens[i] = s->sources[i]->part_gen;
+	}
+	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
+	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
+	s->res->granules_written += d.ngranules;
+	s->res->bytes_out += d.nbytes;
 	return d;
 }
 
@@ -643,6 +641,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),.keep_dead = keep_dead,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext};
+	sink.sources = at;
+	sink.source_rows = !slice && !mapped && !sink.folding ? total_rows : 0;
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));

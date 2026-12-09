@@ -4,8 +4,10 @@
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/rel.h"
+#include "commands/defrem.h"
 
-#include "col/f2/derived/proj.h"
+#include "col/f2/derived/derived.h"
+#include "col/f2/proj/proj.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 
@@ -22,16 +24,13 @@ typedef struct DerivedParallel
 PGDLLEXPORT void sift_derived_build_worker(dsm_segment *seg, shm_toc *toc);
 
 static void
-project_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation heap, Relation index,
+build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation heap, Relation index,
 			  const SiftDerivedBase *base, SiftDerivedBuild *build)
 {
-	SiftProjColumns cols = sift_proj_columns_of_store(base->rel, base->store);
-	SiftProjSpec spec;
-	SiftProjPartSpec layout;
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	void	   *spec = ops->prepare(heap, index, base, true);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived parallel part");
 
-	(void) sift_derived_proj_spec(index, base, &cols, &spec, true);
-	sift_proj_part_spec(base->store, &spec, &cols, &layout);
 	build->budget = sh->budget;
 	for (;;)
 	{
@@ -41,7 +40,7 @@ project_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation 
 		if (at >= sh->n)
 			break;
 		old = MemoryContextSwitchTo(cx);
-		sift_derived_proj_build_part(heap, index, base, &spec, &layout, &parts[at].part, parts[at].part_id, build);
+		ops->build_part(heap, index, base, spec, &parts[at].part, parts[at].part_id, build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 	}
@@ -66,7 +65,7 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 	sift_uncommitted_guard_init(&build->guard, w.index);
 	PG_TRY();
 	{
-		project_parts(sh, w.parts, w.heap, w.index, &base, build);
+		build_parts(sh, w.parts, w.heap, w.index, &base, build);
 		file = BufFileCreateFileSet(&sh->files.fs, psprintf("links-%d", ParallelWorkerNumber));
 		BufFileWrite(file, &build->base_rows_rescanned, sizeof(build->base_rows_rescanned));
 		BufFileWrite(file, &build->ledger.n, sizeof(build->ledger.n));
@@ -148,10 +147,10 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			pg_atomic_init_u32(&sh->next, 0);
 			SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
-			live = entered = sift_par_launch(ldr, "sift_proj", index, nworkers);
+			live = entered = sift_par_launch(ldr, get_am_name(index->rd_rel->relam), index, nworkers);
 			if (live)
 			{
-				project_parts(sh, parts, heap, index, base, build);
+				build_parts(sh, parts, heap, index, base, build);
 				sift_par_wait(ldr);
 				collect_records(sh, ldr->pcxt->nworkers_launched, build);
 			}

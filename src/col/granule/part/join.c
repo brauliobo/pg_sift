@@ -300,7 +300,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				has_preagg = sift_part_section(src[0], SEC_PREAGG) != NULL;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[22];
+	SiftSecInput secs[23];
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
@@ -451,6 +451,13 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	}
 	if (kll != NULL)
 		sift_f2_kll_add_section(kll, secs, &nsec);
+	{
+		uint64     *gens = palloc_array(uint64, n);
+
+		for (int i = 0; i < n; i++)
+			gens[i] = sdesc[i].part_gen;
+		sift_part_add_section(secs, &nsec, SEC_JOIN_SOURCE_GENS, 0, gens, (uint64) n * sizeof(*gens), false);
+	}
 	in.part_id = part_id;
 	in.part_gen = part_gen;
 	in.level = level;

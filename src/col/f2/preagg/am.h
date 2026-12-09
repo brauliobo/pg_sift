@@ -1,0 +1,40 @@
+#ifndef SIFT_PREAGG_AM_H
+#define SIFT_PREAGG_AM_H
+
+#include "col/f2/derived/derived.h"
+#include "col/f2/preagg/merge.h"
+
+typedef struct SiftPreaggIndexOptions
+{
+	SiftDerivedOptions derived;
+	int         measures;
+	int         sketches;
+	int         unnest;
+	int         dims;
+	int         list_lookup;
+	int         granularity;
+} SiftPreaggIndexOptions;
+
+typedef struct SiftPreaggIndexSpec
+{
+	SiftPreaggGranularity granularity;
+	SiftPreaggPlan plan;
+	int         group_leaf;
+	Bitmapset  *dict_leaves;
+	Bitmapset  *input_leaves;
+	List       *predicate;
+} SiftPreaggIndexSpec;
+
+extern const SiftDerivedOps sift_derived_preagg_ops;
+extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
+extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
+extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
+extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
+								  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
+
+extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
+extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
+								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+
+#endif

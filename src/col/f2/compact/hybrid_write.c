@@ -326,6 +326,22 @@ sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, 
 	pfree(rec);
 }
 
+static void
+add_source_generations(const SiftHybridCtx *hx, uint64 nrows, SiftSecInput *secs, int *nsec)
+{
+	uint64      total = 0;
+	uint64     *gens;
+
+	for (int i = 0; i < hx->ngens; i++)
+		total += hx->in[i].d.nrows;
+	if (nrows != total)
+		return;
+	gens = palloc_array(uint64, hx->ngens);
+	for (int i = 0; i < hx->ngens; i++)
+		gens[i] = hx->in[i].d.part_gen;
+	sift_part_add_section(secs, nsec, SEC_COMPACT_SOURCE_GENS, 0, gens, (uint64) hx->ngens * sizeof(*gens), false);
+}
+
 static SiftPartDesc
 emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 			 SiftCompactResult *res)
@@ -355,7 +371,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	bool		unfrozen = false;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[24];
+	SiftSecInput secs[25];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -532,6 +548,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	}
 	if (sift_hybrid_rebuild_point_dir(hx, grans, ng, nrows, gtotal, &pointsec))
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
+	add_source_generations(hx, nrows, secs, &nsec);
 	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;
 	in.part_gen = gen;

@@ -528,6 +528,8 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
 	countable &= part_whole(s);
+	if (countable && sift_agg_preagg_try_part(s->preagg, d, sift_col_rel(s->host)->schema))
+		return true;
 	if (countable && s->count_only)
 	{
 		sift_agg_group_add_rows(s->group, d->nrows);
@@ -747,6 +749,13 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
 		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, nleaves, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
+	if (((nkeys == 0 && nzones == 0) || s->spec->derived_quals_implied) && bridge == NULL && part_whole(s))
+	{
+		const struct SiftPlanSnapshot *plan = sift_agg_preagg_cover(s->preagg, heap, index, snap, &skip, &nskip);
+
+		if (plan != NULL)
+			sift_f2_scan_set_plan(scan, plan);
+	}
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
 	sift_f2_scan_set_scope_router(scan, s->router);
@@ -826,9 +835,10 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->shortcuts & SC_PREAGG)
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
+	sift_agg_preagg_attach(s->preagg, heap, index);
 	if (next_chunk == NULL)
 	{
-		if (s->shortcuts & SC_PAR)
+		if ((s->shortcuts & SC_PAR) && !OidIsValid(s->spec->derived_preagg))
 			s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
 		if ((s->shortcuts & SC_PIN) && s->par == NULL)
 			s->pin = pin_begin(s, index, snap);

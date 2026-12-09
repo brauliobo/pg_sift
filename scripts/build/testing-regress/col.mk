@@ -366,3 +366,7 @@ TESTING_REGRESS += col/writer_terms_mem
 TESTING_REGRESS += col/zone/jnull
 TESTING_REGRESS += col/zone/keep
 TESTING_REGRESS += col/zone/window
+
+TESTING_REGRESS += col/f2/derived_preagg_core
+TESTING_REGRESS += col/f2/derived_preagg_merge
+TESTING_REGRESS += col/f2/derived_preagg_unnest

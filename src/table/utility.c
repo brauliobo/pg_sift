@@ -519,9 +519,8 @@ prepare_drop_indexes(const DropStmt *stmt)
 	List       *drop = NIL;
 	List       *heaps = NIL;
 	Oid         col_am = sift_catalog()->col_am;
-	Oid         proj_am = sift_catalog()->proj_am;
 
-	if (stmt->removeType != OBJECT_INDEX || stmt->concurrent || stmt->behavior != DROP_RESTRICT || !OidIsValid(proj_am))
+	if (stmt->removeType != OBJECT_INDEX || stmt->concurrent || stmt->behavior != DROP_RESTRICT)
 		return;
 	foreach_ptr(List, names, stmt->objects)
 	{
@@ -530,7 +529,7 @@ prepare_drop_indexes(const DropStmt *stmt)
 		Oid         am = OidIsValid(oid) ? sift_relid_relam(oid) : InvalidOid;
 		Oid         heap = InvalidOid;
 
-		if (OidIsValid(am) && (am == col_am || am == proj_am) && owns_drop_index(oid))
+		if (OidIsValid(am) && (am == col_am || sift_am_oid_is_derived(am)) && owns_drop_index(oid))
 		{
 			oid = RangeVarGetRelidExtended(rv, AccessExclusiveLock, RVR_MISSING_OK, lock_drop_heap, &heap);
 			if (OidIsValid(oid))
@@ -578,7 +577,7 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 	if (!options)
 		return;
 	oid = RangeVarGetRelid(stmt->relation, NoLock, true);
-	if (!OidIsValid(oid) || sift_relid_relam(oid) != sift_catalog()->proj_am || get_rel_relkind(oid) != RELKIND_INDEX)
+	if (!OidIsValid(oid) || !sift_am_oid_is_derived(sift_relid_relam(oid)) || get_rel_relkind(oid) != RELKIND_INDEX)
 		return;
 	heapoid = IndexGetRelation(oid, false);
 	if (before)
@@ -620,7 +619,7 @@ wake_built_index(Oid oid)
 	Oid         am = sift_relid_relam(oid);
 	Relation    index;
 
-	if (am != sift_catalog()->col_am && am != sift_catalog()->proj_am)
+	if (am != sift_catalog()->col_am && !sift_am_oid_is_derived(am))
 		return;
 	if (!sift_maint_here_available())
 		return;

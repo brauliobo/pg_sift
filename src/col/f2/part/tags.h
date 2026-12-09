@@ -37,6 +37,8 @@ typedef enum SiftSectionTag
 
 	SEC_RANGE_ZONES = 0x020F,	/* optional bound zones for sift_table range columns */
 	SEC_DERIVED_LIST = 0x0210,
+	SEC_JOIN_SOURCE_GENS = 0x0211,
+	SEC_COMPACT_SOURCE_GENS = 0x0212,
 
 	SEC_LEAF_STATS = 0x0300,
 	SEC_INLINE_META = 0x0301,

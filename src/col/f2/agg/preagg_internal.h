@@ -7,7 +7,9 @@
 #include "agg/cube.h"
 #include "agg/group/int.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/am.h"
 
 typedef enum AggSrc
 {
@@ -15,6 +17,7 @@ typedef enum AggSrc
 	ASRC_MEAS,					/* a measure of the cube */
 	ASRC_DIM,					/* count(dimension): the rows whose dimension is not NULL */
 	ASRC_DIST,					/* count(DISTINCT col): the set of the cube */
+	ASRC_HLL,
 	ASRC_DIM_DIST,				/* count(DISTINCT dimension): the key of each cell */
 	ASRC_NONE					/* GROUPING(..): the set a group is of tells it, not the cells */
 } AggSrc;
@@ -55,6 +58,7 @@ typedef struct PartBind
 {
 	uint64		gen;
 	bool		bound;
+	bool		derived;
 	bool		usable;
 	const SiftPreaggPart *pp;
 	int			cube;
@@ -91,6 +95,57 @@ extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec,
 extern bool sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 /* preagg_filter.c: the vectors of the columns of the FILTER clauses for a batch of cells, NULL for a statement with no FILTER */
 typedef struct SiftPreaggFcols SiftPreaggFcols;
+
+typedef struct KeyBatch
+{
+	int			n;
+	SiftVec		vec[SIFT_AGG_MAX_KEYS];
+	SiftVec    *vp[SIFT_AGG_MAX_KEYS];
+	void	   *data[SIFT_AGG_MAX_KEYS];
+	uint64		valid[SIFT_AGG_MAX_KEYS][SIFT_VEC_WORDS];
+	bool		any_null[SIFT_AGG_MAX_KEYS];
+} KeyBatch;
+
+struct SiftAggPreagg
+{
+	const SiftAggSpec *spec;
+	SiftAggGroup *group;		/* the cells of a granule fold into it; NULL: a morsel with no group, whose rows all go to the emit of the scan */
+	SiftAggVet  *vet;
+	AggVisMap  *vis;
+	SiftAggScanStats *stats;
+	int			key_leaf[SIFT_AGG_MAX_KEYS];
+	bool		key_text[SIFT_AGG_MAX_KEYS];
+	SiftPreaggQual *quals;
+	int			nquals;
+	int			nqual_leaves;
+	SiftPreaggFcols *fc;		/* the columns of the FILTER clauses, NULL for none */
+	const int  *first;
+	int64	   *bin_out[SIFT_AGG_MAX_KEYS];	/* of a binned key, its bins */
+	int		   *agg_leaf;		/* of each aggregate, -1 for count(*) */
+	MemoryContext pcx;			/* what the part in hand is bound to */
+	MemoryContext gcx;			/* what a granule reads */
+	PartBind	pb;
+	Relation    base;
+	SiftPreaggStored stored;
+	KeyBatch   *kb;
+	SiftVec		dvec;
+	void	   *ddata;
+	int64	   *scratch;
+	Oid			relid;
+	struct
+	{
+		const char *slug;
+		bool		fixable;
+		int64		units;
+	}			misses[8];
+	int			nmisses;
+};
+
+extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);
+extern bool sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *bind, const SiftF2GranOffer *offer, const SiftPreaggGran *gran);
+extern bool sift_agg_preagg_granule_visible(const SiftAggPreagg *pa, const SiftF2GranOffer *offer);
+extern bool sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *offer);
+extern void sift_agg_preagg_close_stored(SiftAggPreagg *pa);
 
 /* Every column the clauses of spec read is a plain column a cube may hold */
 extern bool sift_agg_preagg_fcols_cubeable(const SiftAggSpec *spec);

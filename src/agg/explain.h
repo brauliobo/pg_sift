@@ -56,6 +56,7 @@ extern void sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, 
 typedef struct SiftAggExplainStats
 {
 	uint64		parts_scanned, parts_pruned_key, parts_pruned_time, l0_slabs_read;
+	uint64		global_rollups_used, unmerged_delta_parts;
 	uint64		grans_scanned, grans_pruned_zone, grans_pruned_skip, grans_pruned_search, grans_pruned_dict, grans_preagg, grans_preagg_delta, grans_preagg_super, grans_preagg_net, grans_except_read, grans_reread, src_filters, point_rows;
 	uint64		cfilt_grans_total, cfilt_grans_hit;
 	uint64		cfilt_dict, cfilt_rle, cfilt_forbit, cfilt_delta, cfilt_fsst, cfilt_alp;

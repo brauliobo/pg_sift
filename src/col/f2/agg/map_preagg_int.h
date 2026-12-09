@@ -9,6 +9,7 @@
 #include "agg/unnest/cells.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/unnest/int.h"
@@ -112,6 +113,7 @@ typedef struct MapBind
 	bool		has_dist;
 	bool		is_per_fact;
 	const SiftPreaggPart *pp;
+	SiftPreaggStored *stored;
 	int			cube;
 	int			nn_dim;
 	int			nn_meas;
@@ -169,6 +171,7 @@ struct SiftAggMapPreagg
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */
 	MapBind		pb;
+	List       *stored;
 	MapDimCtx	dim_ctx;
 	bool		req_const_null[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int64		req_const_val[SIFT_AGG_MAX_KEYS * 2 + 1];
@@ -181,6 +184,9 @@ struct SiftAggMapPreagg
 	}			misses[8];
 	int			nmisses;
 };
+
+extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
+extern void sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
 
 /* map_preagg_dim.c */
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);

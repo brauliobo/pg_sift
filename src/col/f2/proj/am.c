@@ -16,26 +16,13 @@
 #include "col/f2/agg/proj/key.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/part/format.h"
+#include "col/f2/proj/overlay.h"
 #include "col/f2/store/schema.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "table/f2/slot.h"
 
 PG_FUNCTION_INFO_V1(sift_proj_handler);
-
-static bool
-bad_pred_function(Oid function, void *arg)
-{
-	return function >= FirstNormalObjectId || !get_func_leakproof(function) || func_volatile(function) != PROVOLATILE_IMMUTABLE;
-}
-
-static bool
-bad_predicate(Node *node, void *arg)
-{
-	if (node == NULL)
-		return false;
-	return check_functions_in_node(node, bad_pred_function, NULL) || expression_tree_walker(node, bad_predicate, NULL);
-}
 
 bool
 sift_derived_proj_orderable(Oid type, Oid collid)
@@ -76,7 +63,7 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 		reason = psprintf("A projection can sort by at most %d columns.", (int) sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX));
 	else if (td->natts > sift_limit(proj_cols, SIFT_PROJ_MAX_COLS))
 		reason = "The index has too many key and included columns.";
-	else if (bad_predicate((Node *) predicate, NULL))
+	else if (!sift_derived_predicate_ok(predicate))
 		reason = "A projection predicate must use immutable, leakproof built-in functions.";
 	for (int i = 0; reason == NULL && i < td->natts; i++)
 	{
@@ -118,53 +105,6 @@ typedef struct ProjWriter
 	uint64      budget;
 } ProjWriter;
 
-static Datum
-cell_datum(ProjWriter *w, const SiftRowBuf *rb, int r, int leaf, Form_pg_attribute att, bool *unknown)
-{
-	const SiftF2Store *store = w->base->store;
-	const SiftColDef *def = &store->schema->cols[leaf];
-	SiftCell    cell = sift_rowbuf_cell(rb, leaf, r);
-	MemoryContext cx = w->ecxt->ecxt_per_tuple_memory;
-
-	if (cell.tag != 0)
-	{
-		*unknown = true;
-		return (Datum) 0;
-	}
-	if (cell.isnull)
-		return (Datum) 0;
-	if (store->host->host_kind == SIFT_F2_HOST_TABLE)
-	{
-		SiftColDeltaPatch patch = {.vlen = cell.slen};
-
-		if (store->kinds[leaf] == SIFT_CELL_INT)
-			patch.val.i = cell.i;
-		else if (store->kinds[leaf] == SIFT_CELL_F8)
-			patch.val.f = cell.f;
-		else
-			patch.val.s = cell.s;
-		return sift_f2_slot_patch_datum(store, att, store->kinds[leaf], store->scales[leaf], &patch, cx);
-	}
-	else
-	{
-		SiftColValue values[SIFT_COL_MAX_LANES] = {0};
-
-		for (int l = 0; l < sift_col_def_value_lanes(def); l++)
-		{
-			SiftCell    c = sift_rowbuf_cell(rb, leaf + l, r);
-
-			values[l] = (SiftColValue) {.isnull = c.isnull,.tag = c.tag,.len = c.slen};
-			if (store->kinds[leaf + l] == SIFT_CELL_INT)
-				values[l].v.i = c.i;
-			else if (store->kinds[leaf + l] == SIFT_CELL_F8)
-				values[l].v.f = c.f;
-			else
-				values[l].v.s = c.s;
-		}
-		return sift_col_values_datum(def, att->atttypid, att->attlen, att->attbyval, values, cx);
-	}
-}
-
 static bool
 passes(ProjWriter *w, const SiftRowBuf *rb, int r)
 {
@@ -181,7 +121,7 @@ passes(ProjWriter *w, const SiftRowBuf *rb, int r)
 		int         leaf = w->base->leaf[a];
 
 		w->slot->tts_isnull[a - 1] = sift_rowbuf_cell(rb, leaf, r).isnull;
-		w->slot->tts_values[a - 1] = cell_datum(w, rb, r, leaf, TupleDescAttr(w->slot->tts_tupleDescriptor, a - 1), &unknown);
+		w->slot->tts_values[a - 1] = sift_derived_cell_datum(w->base, w->ecxt->ecxt_per_tuple_memory, rb, r, leaf, TupleDescAttr(w->slot->tts_tupleDescriptor, a - 1), &unknown);
 	}
 	w->where_exc |= unknown;
 	if (unknown)
@@ -213,8 +153,8 @@ flush_rows(ProjWriter *w)
 	sift_mem_release_os(w->budget);
 }
 
-void
-sift_derived_proj_build_part(Relation heap, Relation index, const SiftDerivedBase *base, const SiftProjSpec *spec,
+static void
+proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, const SiftProjSpec *spec,
 							const SiftProjPartSpec *layout, const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
 {
 	SiftPartDesc source = *part;
@@ -274,45 +214,63 @@ sift_derived_proj_build_part(Relation heap, Relation index, const SiftDerivedBas
 	FreeExecutorState(estate);
 }
 
-static IndexBuildResult *
-proj_build(Relation heap, Relation index, IndexInfo *info)
+typedef struct ProjBuildSpec
 {
-	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
-	SiftDerivedBase base = OidIsValid(old) && old != RelationGetRelid(heap) ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
-	SiftProjColumns cols;
 	SiftProjSpec spec;
-	SiftColMetaPageData meta;
-	IndexBuildResult *result = palloc0(sizeof(*result));
-	bool        sync = !sift_derived_async_build(index);
+	SiftProjPartSpec layout;
+} ProjBuildSpec;
 
-	if (base.rel == NULL)
-		base = sift_derived_choose_base(heap, index, NIL, true, true);
-	sift_derived_depend(index, old, base.rel);
-	cols = sift_proj_columns_of_store(base.rel, base.store);
-	(void) sift_derived_proj_spec(index, &base, &cols, &spec, true);
-	sift_col_meta_init(index, SIFT_AM_PROJ, SIFT_F21_DERIVED_INDEX, 0, 0);
-	(void) sift_derived_refresh(heap, index, &base, sync, info, NULL);
-	sift_fsm_mark_clean_init(index);
-	result->heap_tuples = -1;
-	if (sync)
-	{
-		meta = sift_col_meta_read(index);
-		result->index_tuples = meta.total_rows;
-	}
-	else if (!info->ii_Concurrent)
-		sift_derived_request(index);
-	sift_derived_base_close(&base, heap);
-	return result;
+static void *
+proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
+{
+	SiftProjColumns cols = sift_proj_columns_of_store(base->rel, base->store);
+	ProjBuildSpec *p = palloc(sizeof(*p));
+
+	if (!sift_derived_proj_spec(index, base, &cols, &p->spec, creating))
+		return NULL;
+	sift_proj_part_spec(base->store, &p->spec, &cols, &p->layout);
+	return p;
 }
 
 static void
-proj_build_empty(Relation index)
+proj_build_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
+				const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
 {
-	sift_col_meta_init_fork(index, SIFT_AM_PROJ, SIFT_F21_DERIVED_INDEX, 0, 0);
+	const ProjBuildSpec *p = spec;
+
+	proj_write_part(heap, index, base, &p->spec, &p->layout, part, part_id, build);
 }
+
+static bool
+proj_reuse_part(const SiftPartDesc *part, const SiftDerivedRecord *old)
+{
+	SiftProjLink link;
+
+	if (old == NULL)
+		return false;
+	if (sift_proj_sort_sparse(part) || !(part->flags & SIFT_PART_FLAG_DV_SETTLED))
+		return true;
+	link = (SiftProjLink) {.src_dv_gen = old->link.src_dv_gen,.src_ndead = old->link.src_ndead};
+	return sift_proj_dv_unchanged(part, &link);
+}
+
+static void
+proj_hash_options(Relation index, StringInfo spec)
+{
+	appendStringInfo(spec, " %d", sift_derived_include_all(index));
+}
+
+const SiftDerivedOps sift_derived_proj_ops = {
+	.kind = SIFT_AM_PROJ,
+	.options = sift_derived_proj_options,
+	.prepare = proj_prepare,
+	.build_part = proj_build_part,
+	.reuse_part = proj_reuse_part,
+	.hash_options = proj_hash_options
+};
 
 Datum
 sift_proj_handler(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_POINTER(sift_derived_routine(proj_build, proj_build_empty));
+	PG_RETURN_POINTER(sift_derived_routine(&sift_derived_proj_ops));
 }
