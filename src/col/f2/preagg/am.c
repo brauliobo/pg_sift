@@ -13,7 +13,7 @@
 PG_FUNCTION_INFO_V1(sift_preagg_handler);
 
 static const relopt_parse_elt preagg_relopt_tab[] = {
-	SIFT_DERIVED_RELOPTS,
+	SIFT_DERIVED_RELOPTS(SiftPreaggIndexOptions, common),
 	{"measures", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, measures)},
 	{"sketches", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, sketches)},
 	{"unnest", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, unnest)},
@@ -32,8 +32,7 @@ preagg_reloptions(Datum opts, bool validate)
 
 	if (preagg_relopt_kind == 0)
 	{
-		preagg_relopt_kind = add_reloption_kind();
-		sift_derived_reloptions(preagg_relopt_kind);
+		preagg_relopt_kind = sift_derived_register_options();
 		add_string_reloption(preagg_relopt_kind, "measures", "Aggregate measures", NULL, NULL, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "sketches", "Aggregate sketches", NULL, NULL, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "unnest", "Shredded path to aggregate", NULL, NULL, ShareUpdateExclusiveLock);
@@ -93,7 +92,7 @@ preagg_source_current(Relation index, const SiftDerivedRecord *old)
 		return true;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
-	part = sift_part_open_desc(index, &old->part, SIFT_PROJ_PART_ID);
+	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
 	sec = sift_part_section(part, SEC_DERIVED_LIST);
 	if (sec == NULL || sec->len < sizeof(lookup.hdr))
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
@@ -105,6 +104,18 @@ preagg_source_current(Relation index, const SiftDerivedRecord *old)
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
 	return current;
+}
+
+static bool
+preagg_refresh_needed(Relation index, const SiftDerivedLedger *previous)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	if (opt != NULL && opt->list_lookup != 0)
+		for (int i = 0; i < previous->n; i++)
+			if (!preagg_source_current(index, &previous->records[i]))
+				return true;
+	return false;
 }
 
 static void
@@ -123,15 +134,18 @@ preagg_hash(Relation index, StringInfo out)
 		}
 }
 
-const SiftDerivedOps sift_derived_preagg_ops = {
+const SiftDerivedOps sift_preagg_derived_ops = {
 	.kind = SIFT_AM_PREAGG,
 	.options = preagg_reloptions,
+	.include = true,
+	.parallel = true,
 	.base_error = sift_preagg_index_base_error,
 	.allow_parallel = preagg_parallel,
 	.prepare = sift_preagg_index_prepare,
 	.build_part = sift_preagg_index_part,
 	.reuse_part = preagg_reuse,
 	.check_source = preagg_source_current,
+	.refresh_needed = preagg_refresh_needed,
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,
 	.hash_options = preagg_hash
@@ -140,5 +154,5 @@ const SiftDerivedOps sift_derived_preagg_ops = {
 Datum
 sift_preagg_handler(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_POINTER(sift_derived_routine(&sift_derived_preagg_ops));
+	PG_RETURN_POINTER(sift_derived_routine(&sift_preagg_derived_ops));
 }

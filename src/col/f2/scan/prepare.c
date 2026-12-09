@@ -41,8 +41,8 @@ key_leaf(const void *index, int attno, const char *key, int len)
 }
 
 /* A catalog lookup of a qual reloads the entry and frees the state struct (not its leaves): the quals keep the leaves and the index, never the state */
-static ColKeys
-col_keys(Relation index)
+ColKeys
+sift_f2_scan_col_keys(Relation index)
 {
 	/* check-memory: allow the leaves are read at once; they outlive the state */
 	const SiftColRel *r = sift_col_rel(index);
@@ -54,7 +54,7 @@ SiftF2KeyRange
 sift_f2_scan_lead_range(Relation index, const ScanKeyData *keys, int nkeys)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
-	ColKeys		ck = col_keys(index);
+	ColKeys		ck = sift_f2_scan_col_keys(index);
 	SiftColPred pred[1 + SIFT_COL_SHAPE_PREDS];
 	SiftF2KeySet ks;
 
@@ -136,7 +136,7 @@ plan_keys(IndexScanDesc scan, F2Scan *s, const ScanKeyData **rows, int nrows)
 void
 sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s)
 {
-	ColKeys		ck = col_keys(scan->indexRelation);
+	ColKeys		ck = sift_f2_scan_col_keys(scan->indexRelation);
 	ScanKeyData plain_buf[32];
 	ScanKey		all = scan->keyData,
 				plain = scan->numberOfKeys <= 32 ? plain_buf : palloc(scan->numberOfKeys * sizeof(ScanKeyData));

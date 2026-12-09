@@ -549,6 +549,30 @@ check_selected_month(void)
 	pgshim_reset();
 }
 
+static void
+check_dictionary_union(void)
+{
+	char first[] = "ab";
+	char second[] = "bcdd";
+	uint32 first_offsets[] = {0, 0, 1, 2};
+	uint32 second_offsets[] = {0, 1, 2, 4};
+	const SiftPartDict a = {.n = 3,.bytes = first,.off = first_offsets};
+	const SiftPartDict b = {.n = 3,.bytes = second,.off = second_offsets};
+	const SiftPartDict empty = {0};
+	const SiftPartDict *sources[] = {&b, &empty, &a};
+	const uint32 codes[] = {2, 3, 4, 0, 1, 2};
+	const char *strings[] = {"", "a", "b", "c", "dd"};
+	SiftDictEnc *dict;
+
+	SIFT_CHECK(sift_preagg_merge_dictionary(sources + 1, 1, &dict) && dict == NULL);
+	SIFT_CHECK(sift_preagg_merge_dictionary(sources, lengthof(sources), &dict));
+	SIFT_CHECK(dict != NULL && dict->n == lengthof(strings) && dict->nrows == lengthof(codes));
+	for (int i = 0; i < lengthof(strings); i++)
+		SIFT_CHECK(dict->len[i] == strlen(strings[i]) && memcmp(dict->p[i], strings[i], dict->len[i]) == 0);
+	SIFT_CHECK(memcmp(dict->row_codes, codes, sizeof(codes)) == 0);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -559,6 +583,7 @@ main(void)
 	const SiftPreaggGranularity modes[] = {SIFT_PREAGG_PART, SIFT_PREAGG_GRANULE, SIFT_PREAGG_GLOBAL};
 
 	pgshim_keep();
+	check_dictionary_union();
 	check_merge_memory();
 	check_overflow();
 	check_fact_rollup();

@@ -9,6 +9,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/preagg/am.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/proj.h"
 #include "core/catalog.h"
 
 static const SiftDerivedOptions *
@@ -34,27 +35,14 @@ sift_derived_async_build(Relation index)
 	return derived_options(index)->populate != 0;
 }
 
-bool
-sift_derived_include_all(Relation index)
-{
-	int         include = derived_options(index)->include;
-
-	return include == 0 ? IndexRelationGetNumberOfAttributes(index) == IndexRelationGetNumberOfKeyAttributes(index) : include == 2;
-}
-
 SiftDerivedRefresh
 sift_derived_refresh_mode(Relation index)
 {
 	return derived_options(index)->refresh;
 }
 
-static const relopt_parse_elt derived_relopt_tab[] = {
-	SIFT_DERIVED_RELOPTS,
-	{"include", RELOPT_TYPE_ENUM, offsetof(SiftDerivedOptions, include)}
-};
-
-void
-sift_derived_reloptions(relopt_kind derived_relopt_kind)
+relopt_kind
+sift_derived_register_options(void)
 {
 	static relopt_enum_elt_def populate[] = {
 		{"sync", 0}, {"async", 1}, {NULL, 0}
@@ -62,26 +50,12 @@ sift_derived_reloptions(relopt_kind derived_relopt_kind)
 	static relopt_enum_elt_def refresh[] = {
 		{"async", SIFT_DERIVED_ASYNC}, {"vacuum", SIFT_DERIVED_VACUUM}, {"manual", SIFT_DERIVED_MANUAL}, {NULL, 0}
 	};
+	relopt_kind derived_relopt_kind = add_reloption_kind();
+
 	add_string_reloption(derived_relopt_kind, "base", "Covering columnar base index", "auto", NULL, ShareUpdateExclusiveLock);
 	add_enum_reloption(derived_relopt_kind, "populate", "Initial population policy", populate, 0, NULL, ShareUpdateExclusiveLock);
 	add_enum_reloption(derived_relopt_kind, "refresh", "Refresh policy", refresh, SIFT_DERIVED_ASYNC, NULL, ShareUpdateExclusiveLock);
-}
-
-bytea *
-sift_derived_proj_options(Datum opts, bool validate)
-{
-	static relopt_kind proj_relopt_kind;
-	static relopt_enum_elt_def include[] = {
-		{"auto", 0}, {"explicit", 1}, {"all", 2}, {NULL, 0}
-	};
-
-	if (proj_relopt_kind == 0)
-	{
-		proj_relopt_kind = add_reloption_kind();
-		sift_derived_reloptions(proj_relopt_kind);
-		add_enum_reloption(proj_relopt_kind, "include", "Columns to store besides the keys", include, 0, NULL, ShareUpdateExclusiveLock);
-	}
-	return (bytea *) build_reloptions(opts, validate, proj_relopt_kind, sizeof(SiftDerivedOptions), derived_relopt_tab, lengthof(derived_relopt_tab));
+	return derived_relopt_kind;
 }
 
 const SiftDerivedOps *
@@ -90,12 +64,20 @@ sift_derived_ops(Relation index)
 	switch (sift_derived_kind(index->rd_rel->relam))
 	{
 		case SIFT_AM_PROJ:
-			return &sift_derived_proj_ops;
+			return &sift_proj_derived_ops;
 		case SIFT_AM_PREAGG:
-			return &sift_derived_preagg_ops;
+			return &sift_preagg_derived_ops;
+		case SIFT_AM_SCOPE:
+			return &sift_scope_derived_ops;
 		default:
 			return NULL;
 	}
+}
+
+uint32
+sift_derived_part_id(Relation index)
+{
+	return sift_derived_kind(index->rd_rel->relam) == SIFT_AM_SCOPE ? 0 : SIFT_PROJ_PART_ID;
 }
 
 static IndexBuildResult *
@@ -128,18 +110,6 @@ derived_build_empty(Relation index)
 {
 	sift_col_meta_init_fork(index, sift_derived_kind(index->rd_rel->relam), SIFT_F21_DERIVED_INDEX, 0, 0);
 }
-
-#ifdef SIFT_TESTING
-extern const void *sift_derived_test_reloptions(const relopt_parse_elt **tab, int *n);
-
-const void *
-sift_derived_test_reloptions(const relopt_parse_elt **tab, int *n)
-{
-	*tab = derived_relopt_tab;
-	*n = lengthof(derived_relopt_tab);
-	return sift_derived_proj_options((Datum) 0, false);
-}
-#endif
 
 void
 sift_derived_alter(Relation heap, Relation index, bool rebind)
@@ -234,10 +204,10 @@ sift_derived_routine(const SiftDerivedOps *ops)
 {
 	IndexAmRoutine *am = makeNode(IndexAmRoutine);
 
-	am->amcanorder = true;
+	am->amcanorder = ops->ordered;
 	am->amcanmulticol = true;
-	am->amcaninclude = true;
-	am->amcanbuildparallel = true;
+	am->amcaninclude = ops->include;
+	am->amcanbuildparallel = ops->parallel;
 	am->amsummarizing = true;
 	am->amusemaintenanceworkmem = true;
 	am->ambuild = derived_build;

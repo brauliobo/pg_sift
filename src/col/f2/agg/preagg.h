@@ -31,7 +31,8 @@ extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGrou
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 struct SiftF2Store;
 struct SiftPreaggCubeDesc;
-extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, const struct SiftF2Store *store, const SiftPreaggPlan *plan);
+extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const struct SiftF2Store *store, const SiftPreaggPlan *plan,
+								   const SiftColPred *preds, int npreds);
 struct SiftPlanSnapshot;
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
 														   const uint64 **skip, int *nskip);

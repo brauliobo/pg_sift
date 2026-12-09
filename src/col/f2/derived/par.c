@@ -86,7 +86,7 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 }
 
 static void
-collect_records(DerivedParallel *sh, int nworkers, SiftDerivedBuild *build)
+collect_records(DerivedParallel *sh, int nworkers, uint32 part_id, SiftDerivedBuild *build)
 {
 	for (int i = 0; i < nworkers; i++)
 	{
@@ -104,7 +104,7 @@ collect_records(DerivedParallel *sh, int nworkers, SiftDerivedBuild *build)
 			BufFileReadExact(file, &record, sizeof(record));
 			sift_derived_append(build, &record);
 			if (record.link.derived_gen != 0)
-				sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_PROJ_PART_ID);
+				sift_uncommitted_guard_track_part(&build->guard, &record.part, part_id);
 		}
 		BufFileClose(file);
 	}
@@ -152,7 +152,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			{
 				build_parts(sh, parts, heap, index, base, build);
 				sift_par_wait(ldr);
-				collect_records(sh, ldr->pcxt->nworkers_launched, build);
+				collect_records(sh, ldr->pcxt->nworkers_launched, sift_derived_part_id(index), build);
 			}
 		}
 	}

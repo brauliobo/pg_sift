@@ -66,7 +66,7 @@ SiftAggPreagg *
 sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats)
 {
 	SiftAggPreagg *pa;
-	const int	nquals = list_length(spec->vqual);
+	const int	nquals = spec->derived_quals_implied ? 0 : list_length(spec->vqual);
 	SiftPreaggQual *quals = NULL;
 	bool		dist = false;
 
@@ -335,18 +335,19 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 }
 
 bool
-sift_agg_preagg_matches(const SiftAggSpec *spec, const SiftF2Store *store, const SiftPreaggPlan *plan)
+sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
+					   const SiftColPred *preds, int npreds)
 {
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
-	SiftF2GranOffer offer = {.schema = store->schema};
+	SiftF2GranOffer offer = {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds};
 	PartBind    pb;
 	bool        matches;
 
 	if (pa == NULL)
 		return false;
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
-		.fcol_dim = palloc_array(int, Max(spec->nfcols, 1))};
-	matches = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb) >= 0;
+		.pred_dim = palloc_array(int, npreds),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1))};
+	matches = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb) == plan->cube[0].ndims;
 	sift_agg_preagg_end(pa);
 	return matches;
 }
@@ -373,7 +374,7 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->dist_dict = palloc0(pa->spec->naggs * sizeof(SiftKeyDict));
 	pb->pred_dim = palloc(Max(o->npreds, 1) * sizeof(int));
 	pb->quals = pa->quals;
-	pb->nquals = record != NULL && pa->spec->derived_quals_implied ? 0 : pa->nquals;
+	pb->nquals = pa->nquals;
 	pb->nqual_leaves = pa->nqual_leaves;
 	pb->first = pa->first;
 	pb->qual_dim = pa->nqual_leaves > 0 ? palloc(pa->nqual_leaves * sizeof(int)) : NULL;
@@ -621,7 +622,8 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		pa->stats->grans_preagg++;
 		return true;
 	}
-	if (OidIsValid(pa->spec->derived_preagg) && pa->spec->genref != NIL)
+	if ((pa->spec->derived_quals_implied && pa->spec->vqual != NIL) ||
+		(OidIsValid(pa->spec->derived_preagg) && pa->spec->genref != NIL))
 		return false;
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG))
 	{

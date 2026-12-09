@@ -293,6 +293,8 @@ extern void sift_cc_policy_tier(SiftCcPolicy *pol, SiftCompressTier tier, int al
 extern uint32 sift_part_dict_max(uint64 nn);
 
 /* The dictionary of the strings of a column over the whole part: NULL when a dictionary does not pay */
+#define SIFT_DICT_PART_MAX (1 << 20)
+
 extern SiftDictEnc *sift_dict_enc_build(const SiftColIn *col, int n);
 extern uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len);
 

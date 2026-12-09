@@ -24,6 +24,55 @@
 
 PG_FUNCTION_INFO_V1(sift_proj_handler);
 
+typedef struct SiftProjOptions
+{
+	SiftDerivedOptions common;
+	int         include;
+} SiftProjOptions;
+
+static const relopt_parse_elt proj_relopt_tab[] = {
+	SIFT_DERIVED_RELOPTS(SiftProjOptions, common),
+	{"include", RELOPT_TYPE_ENUM, offsetof(SiftProjOptions, include)}
+};
+
+static bytea *
+proj_options(Datum opts, bool validate)
+{
+	static relopt_kind proj_relopt_kind;
+	static relopt_enum_elt_def include[] = {
+		{"auto", 0}, {"explicit", 1}, {"all", 2}, {NULL, 0}
+	};
+
+	if (proj_relopt_kind == 0)
+	{
+		proj_relopt_kind = sift_derived_register_options();
+		add_enum_reloption(proj_relopt_kind, "include", "Columns to store besides the keys", include, 0, NULL, ShareUpdateExclusiveLock);
+	}
+	return (bytea *) build_reloptions(opts, validate, proj_relopt_kind, sizeof(SiftProjOptions), proj_relopt_tab, lengthof(proj_relopt_tab));
+}
+
+
+#ifdef SIFT_TESTING
+extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
+
+const void *
+sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n)
+{
+	*tab = proj_relopt_tab;
+	*n = lengthof(proj_relopt_tab);
+	return proj_options((Datum) 0, false);
+}
+#endif
+
+static bool
+proj_include_all(Relation index)
+{
+	const SiftProjOptions *opts = (const SiftProjOptions *) index->rd_options;
+	const int   include = opts != NULL ? opts->include : 0;
+
+	return include == 0 ? IndexRelationGetNumberOfAttributes(index) == IndexRelationGetNumberOfKeyAttributes(index) : include == 2;
+}
+
 bool
 sift_derived_proj_orderable(Oid type, Oid collid)
 {
@@ -56,7 +105,7 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *reason = NULL;
 
-	*spec = (SiftProjSpec) {.kind = SIFT_PROJ_SORT,.nkeys = nkeys,.distinct_leaf = -1,.all_columns = sift_derived_include_all(index)};
+	*spec = (SiftProjSpec) {.kind = SIFT_PROJ_SORT,.nkeys = nkeys,.distinct_leaf = -1,.all_columns = proj_include_all(index)};
 	if (RelationGetIndexExpressions(index) != NIL)
 		reason = "Sort keys must be columns.";
 	else if (nkeys > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
@@ -257,12 +306,15 @@ proj_reuse_part(const SiftPartDesc *part, const SiftDerivedRecord *old)
 static void
 proj_hash_options(Relation index, StringInfo spec)
 {
-	appendStringInfo(spec, " %d", sift_derived_include_all(index));
+	appendStringInfo(spec, " %d", proj_include_all(index));
 }
 
-const SiftDerivedOps sift_derived_proj_ops = {
+const SiftDerivedOps sift_proj_derived_ops = {
 	.kind = SIFT_AM_PROJ,
-	.options = sift_derived_proj_options,
+	.options = proj_options,
+	.ordered = true,
+	.include = true,
+	.parallel = true,
 	.prepare = proj_prepare,
 	.build_part = proj_build_part,
 	.reuse_part = proj_reuse_part,
@@ -272,5 +324,5 @@ const SiftDerivedOps sift_derived_proj_ops = {
 Datum
 sift_proj_handler(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_POINTER(sift_derived_routine(&sift_derived_proj_ops));
+	PG_RETURN_POINTER(sift_derived_routine(&sift_proj_derived_ops));
 }

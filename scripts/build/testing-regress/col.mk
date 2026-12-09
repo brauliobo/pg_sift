@@ -370,4 +370,5 @@ TESTING_REGRESS += col/zone/window
 TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_lookup
 TESTING_REGRESS += col/f2/derived_preagg_merge
+TESTING_REGRESS += col/f2/derived_preagg_review
 TESTING_REGRESS += col/f2/derived_preagg_unnest

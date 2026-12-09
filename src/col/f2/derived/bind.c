@@ -82,9 +82,10 @@ sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store)
 }
 
 static bool
-covering(Relation heap, SiftDerivedBase *base, List *predicate)
+covering(Relation heap, Relation index, SiftDerivedBase *base, List *predicate)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(base->rel);
+	const SiftDerivedOps *ops = sift_derived_ops(index);
 
 	if (peek.status != SIFT_FMT_KNOWN || peek.major != SIFT_FORMAT2_MAJOR || (peek.flags & SIFT_META_QUARANTINED))
 		return false;
@@ -97,7 +98,7 @@ covering(Relation heap, SiftDerivedBase *base, List *predicate)
 			return false;
 	}
 	base->store = sift_f2_store_open(base->rel);
-	return map_leaves(heap, base);
+	return map_leaves(heap, base) && (ops->covers == NULL || ops->covers(index, base));
 }
 
 static int
@@ -190,7 +191,7 @@ sift_derived_bound(Relation heap, Relation index, Relation rel)
 	{
 		base.required = required_attrs(index);
 		base.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1);
-		if (!covering(heap, &base, RelationGetIndexPredicate(index)))
+		if (!covering(heap, index, &base, RelationGetIndexPredicate(index)))
 			base.rel = NULL;
 	}
 	return base;
@@ -245,7 +246,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
 	{
 		candidate.rel = heap;
-		if (name == NULL && covering(heap, &candidate, predicate))
+		if (name == NULL && covering(heap, index, &candidate, predicate))
 		{
 			base_error = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
 			if (base_error == NULL)
@@ -263,7 +264,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 			candidate.rel = try_relation_open(oid, AccessShareLock);
 			if (candidate.rel == NULL)
 				continue;
-			if (covering(heap, &candidate, predicate))
+			if (covering(heap, index, &candidate, predicate))
 			{
 				why = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
 				if (why != NULL)

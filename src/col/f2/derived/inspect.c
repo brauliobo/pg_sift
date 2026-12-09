@@ -6,12 +6,14 @@
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
 #include "utils/acl.h"
+#include "utils/lsyscache.h"
 
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/scope/scope.h"
 #include "core/check.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
@@ -83,8 +85,16 @@ check_storage(void *arg)
 		CHECK_FOR_INTERRUPTS();
 		if (r->link.derived_gen == 0)
 			continue;
-		part = sift_part_open_desc(index, &r->part, SIFT_PROJ_PART_ID);
-		if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG)
+		part = sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
+		if ((r->part.flags & SIFT_PART_FLAG_SCOPE) != 0)
+		{
+			SiftScopeMeta scope;
+
+			if (!sift_f2_scope_open_part(index, part, &scope, 0))
+				SIFT_CORRUPT(index, "The scope summary of the derived index is damaged.");
+			sift_scope_meta_close(&scope);
+		}
+		else if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG)
 		{
 			SiftPreaggPart *pa = sift_preagg_part_open(index, part);
 			SiftDerivedListPart *lookup = sift_derived_list_open(index, part);
@@ -138,6 +148,7 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 	Relation    index;
 
 	sift_inspect_maintain_table_acl(heap);
+	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
 	index = index_open(indexoid, AccessShareLock);
 	sift_inspect_require_ready(index);
 	if (sift_check_step(ck, SIFT_CHECK_WHOLE, check_fsm, index) &&

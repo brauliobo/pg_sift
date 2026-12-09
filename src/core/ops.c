@@ -39,6 +39,7 @@
 #include "core/sift.h"
 #include "bm25/analyze/analyze.h"
 #include "col/am.h"
+#include "col/api/journal.h"
 #include "col/pg.h"
 #include "col/keystore/keystore.h"
 #include "core/errctx.h"
@@ -459,6 +460,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	ArrayType  *before = NULL;
 	bool		ours,
 				col,
+				preagg,
 				is_index,
 				table,
 				stored;
@@ -475,7 +477,8 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	table = cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW;
 	is_index = cls->relkind == RELKIND_INDEX;
 	col = is_index && cls->relam == cat->col_am;
-	ours = is_index && (col || cls->relam == cat->am);
+	preagg = is_index && cls->relam == cat->preagg_am;
+	ours = is_index && (col || cls->relam == cat->am || preagg);
 	stored = ours || (table && cls->relam == cat->tbl_am);
 	if (ours && access == OAT_POST_ALTER)
 		before = index_reloptions_copy(tuple);
@@ -509,8 +512,10 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		{
 			Relation	index = relation_open(objectId, NoLock);
 
-			if (sift_col_is_index(index))
+			if (col)
 				sift_col_alter_check(index, PointerGetDatum(before));
+			else if (preagg)
+				sift_list_lookup_reset(index, PointerGetDatum(before));
 			else
 				check_analyzer_options(index);
 			relation_close(index, NoLock);

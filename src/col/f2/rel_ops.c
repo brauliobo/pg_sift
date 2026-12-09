@@ -6,6 +6,7 @@
 #include "utils/inval.h"
 #include "utils/memutils.h"
 
+#include "col/api/journal.h"
 #include "col/f2/lookup/decl.h"
 #include "col/am/int.h"
 #include "col/f2/rel_ops.h"

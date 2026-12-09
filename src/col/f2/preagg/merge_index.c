@@ -27,9 +27,6 @@ static bool
 union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, SiftDictEnc **out)
 {
 	const SiftPartDict **source = palloc_array(const SiftPartDict *, n);
-	uint64      total = 0;
-	const char **strings;
-	uint32     *lengths;
 	int         at = 0;
 
 	for (int p = 0; p < n; p++)
@@ -37,27 +34,15 @@ union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, Sift
 		source[p] = sift_part_dict_load(index, inputs[p].part, leaf, SIFT_DICT_KIND_STR);
 		if (source[p] == NULL)
 			return false;
-		total += source[p]->n;
 	}
-	if (total > SIFT_PAG_AGG_CAP / (sizeof(*strings) + sizeof(*lengths)))
+	if (!sift_preagg_merge_dictionary(source, n, out))
 		return false;
-	strings = palloc_array(const char *, total);
-	lengths = palloc_array(uint32, total);
-	for (int p = 0; p < n; p++)
-		for (uint32 c = 0; c < source[p]->n; c++, at++)
+	if (*out != NULL)
+		for (int p = 0; p < n; p++)
 		{
-			strings[at] = source[p]->bytes + source[p]->off[c];
-			lengths[at] = source[p]->off[c + 1] - source[p]->off[c];
+			inputs[p].codes[leaf] = (*out)->row_codes + at;
+			at += source[p]->n;
 		}
-	*out = sift_dict_enc_build(&(SiftColIn) {.kind = SIFT_CELL_STR,.s = strings,.slen = lengths}, at);
-	if (*out == NULL)
-		return false;
-	at = 0;
-	for (int p = 0; p < n; p++)
-	{
-		inputs[p].codes[leaf] = (*out)->row_codes + at;
-		at += source[p]->n;
-	}
 	return true;
 }
 

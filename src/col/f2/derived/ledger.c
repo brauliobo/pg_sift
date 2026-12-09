@@ -4,7 +4,6 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
-#include "col/f2/proj/proj.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/page_io.h"
@@ -174,7 +173,7 @@ retire_records(Relation index, const SiftDerivedLedger *ledger, const SiftDerive
 			next++;
 		if (d->link.derived_gen == 0 || (next < ledger->n && ledger->records[next].link.derived_gen == d->link.derived_gen))
 			continue;
-		ext = sift_proj_part_extents(index, &d->part, &n);
+		ext = sift_part_blocks(sift_part_open_desc(index, &d->part, sift_derived_part_id(index)), &n);
 		sift_fsm_release(index, ext, n, horizon);
 		pfree(ext);
 	}

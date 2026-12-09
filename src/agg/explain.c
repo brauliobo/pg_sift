@@ -958,6 +958,13 @@ sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 }
 
 void
+sift_agg_explain_preagg(const SiftAggSpec *spec, const SiftAggScanStats *stats, ExplainState *es)
+{
+	if (OidIsValid(spec->derived_preagg) && (!es->analyze || stats->derived_preagg_used))
+		ExplainPropertyText("Derived Index", get_rel_name(spec->derived_preagg), es);
+}
+
+void
 sift_agg_explain_proj(const SiftAggSpec *spec, const SiftProjResult *proj, ExplainState *es)
 {
 	if (!es->analyze)

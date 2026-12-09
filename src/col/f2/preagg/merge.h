@@ -29,6 +29,8 @@ typedef struct SiftPreaggMergeDicts
 	int			nderived;
 } SiftPreaggMergeDicts;
 
+extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out);
+
 /* A missing remap means the source and output use the same dictionary codes. */
 extern void *sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts,
 									SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts,

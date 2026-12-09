@@ -7,7 +7,7 @@
 
 typedef struct SiftPreaggIndexOptions
 {
-	SiftDerivedOptions derived;
+	SiftDerivedOptions common;
 	int         measures;
 	int         sketches;
 	int         unnest;
@@ -27,7 +27,7 @@ typedef struct SiftPreaggIndexSpec
 	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 
-extern const SiftDerivedOps sift_derived_preagg_ops;
+extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);

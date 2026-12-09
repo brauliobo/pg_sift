@@ -571,7 +571,7 @@ sift_amoptions(Datum reloptions, bool validate)
 
 #ifdef SIFT_TESTING
 extern const void *sift_col_test_reloptions(const relopt_parse_elt **tab, int *n);
-extern const void *sift_derived_test_reloptions(const relopt_parse_elt **tab, int *n);
+extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
 extern const void *sift_preagg_test_reloptions(const relopt_parse_elt **tab, int *n);
 
 PG_FUNCTION_INFO_V1(sift_test_reloptions);
@@ -591,7 +591,7 @@ sift_test_reloptions(PG_FUNCTION_ARGS)
 
 	base[0] = (const char *) sift_amoptions((Datum) 0, false);
 	base[1] = sift_col_test_reloptions(&tabs[1], &ns[1]);
-	base[2] = sift_derived_test_reloptions(&tabs[2], &ns[2]);
+	base[2] = sift_proj_test_reloptions(&tabs[2], &ns[2]);
 	base[3] = sift_preagg_test_reloptions(&tabs[3], &ns[3]);
 	InitMaterializedSRF(fcinfo, 0);
 	for (int a = 0; a < lengthof(ams); a++)

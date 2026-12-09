@@ -246,7 +246,7 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return false;
 	if (kind == SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT))
 		return false;
-	if (kind == SIFT_PDIM_NULLFLAG)
+	if (kind == SIFT_PDIM_NULLFLAG || kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (kind == SIFT_PDIM_MONTH)
 	{

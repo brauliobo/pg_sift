@@ -7,6 +7,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/plan/preagg_am.h"
+#include "agg/plan/rewrite.h"
 #include "agg/cost/derived_preagg.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
@@ -20,10 +21,14 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	double      best = rows;
 	Relation    heap;
 	Relation    base;
+	List       *clauses;
 
-	if (!OidIsValid(am) || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
+	if (!sift_enable_scan || !OidIsValid(am) || sift_agg_limit_of(root->parse) != 0 || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
 		!bms_equal(root->all_baserels, rel->relids))
 		return best;
+	if (extract_actual_clauses(rel->baserestrictinfo, true) != NIL)
+		return best;
+	clauses = extract_actual_clauses(rel->baserestrictinfo, false);
 	heap = table_open(planner_rt_fetch(rel->relid, root)->relid, NoLock);
 	base = spec->is_table ? heap : index_open(baserel, NoLock);
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
@@ -36,16 +41,13 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		if (ix->relam != am || (ix->indpred != NIL && !ix->predOK) ||
 			sift_derived_base_oid(heap, ix->indexoid) != baserel)
 			continue;
-		implied = ix->indpred != NIL && predicate_implied_by(extract_actual_clauses(rel->baserestrictinfo, false), ix->indpred, false);
+		implied = ix->indpred != NIL && predicate_implied_by(clauses, ix->indpred, false);
 		if (!implied && spec->vqual != NIL)
 			continue;
 		index = index_open(ix->indexoid, AccessShareLock);
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = implied;
-		if (implied)
-			probe.vqual = NIL;
-		cost = !implied && spec->indexqual != NIL && sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE ?
-			rows : sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows);
+		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows);
 		if (cost < best)
 		{
 			best = cost;

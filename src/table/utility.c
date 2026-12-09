@@ -31,6 +31,7 @@
 #include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/derived.h"
+#include "core/inspect.h"
 #include "core/ops.h"
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
@@ -577,8 +578,14 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 	if (!options)
 		return;
 	oid = RangeVarGetRelid(stmt->relation, NoLock, true);
-	if (!OidIsValid(oid) || !sift_am_oid_is_derived(sift_relid_relam(oid)) || get_rel_relkind(oid) != RELKIND_INDEX)
+	if (!OidIsValid(oid) || !sift_am_oid_is_derived(sift_relid_relam(oid)))
 		return;
+	if (get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX)
+	{
+		if (before && object_ownercheck(RelationRelationId, oid, GetUserId()))
+			sift_refuse_partitioned_index(true, get_rel_name(oid));
+		return;
+	}
 	heapoid = IndexGetRelation(oid, false);
 	if (before)
 	{

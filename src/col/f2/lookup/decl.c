@@ -39,18 +39,27 @@
 #include "core/compat.h"
 #include "core/subxact.h"
 #include "core/catname.h"
+#include "core/catalog.h"
 #include "core/f2/meta.h"
 #include "col/api/ident.h"
+#include "col/api/journal.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/f2.h"
 #include "col/f2/journal.h"
+#include "col/f2/preagg/am.h"
 
 const char *
 sift_list_lookup_option(Relation index)
 {
-	const SiftColOptions *o = sift_col_is_index(index) ? sift_col_options(index) : NULL;
+	if (index->rd_rel->relam == sift_catalog()->preagg_am)
+	{
+		const SiftPreaggIndexOptions *opts = (const SiftPreaggIndexOptions *) index->rd_options;
 
-	return o && o->list_lookup ? (const char *) o + o->list_lookup : NULL;
+		return opts != NULL ? GET_STRING_RELOPTION(opts, list_lookup) : NULL;
+	}
+	const SiftColOptions *opts = sift_col_is_index(index) ? sift_col_options(index) : NULL;
+
+	return opts != NULL ? GET_STRING_RELOPTION(opts, list_lookup) : NULL;
 }
 
 SiftListLookupSource
@@ -734,8 +743,51 @@ bad_leaf:
 	return false;
 }
 
+static Node *
+native_index_expr(Relation index, AttrNumber att)
+{
+	bool		isnull;
+	Datum		expr = SysCacheGetAttr(INDEXRELID, index->rd_indextuple, att, &isnull);
+
+	return isnull ? NULL : stringToNode(TextDatumGetCString(expr));
+}
+
+static bool
+native_table_ref(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Const))
+	{
+		Const	   *c = castNode(Const, node);
+
+		return c->consttype == REGCLASSOID && !c->constisnull && DatumGetObjectId(c->constvalue) == *(Oid *) context;
+	}
+	return expression_tree_walker(node, native_table_ref, context);
+}
+
+typedef struct OldLookupDeps
+{
+	Oid         table[2];
+	Oid         fact;
+	Node       *predicate;
+	Node       *expressions;
+	bool        standalone;
+} OldLookupDeps;
+
+static bool
+old_lookup_dependency(Oid relid, const OldLookupDeps *old)
+{
+	Oid         table = old->standalone ? IndexGetRelation(relid, true) : InvalidOid;
+	bool        matches = false;
+
+	for (int i = 0; i < lengthof(old->table); i++)
+		matches |= OidIsValid(old->table[i]) && (relid == old->table[i] || (table != old->fact && table == old->table[i]));
+	return matches && !native_table_ref(old->predicate, &relid) && !native_table_ref(old->expressions, &relid);
+}
+
 static void
-clear_lookup_columns(Relation index, const Oid *legacy)
+clear_lookup_columns(Relation index, const OldLookupDeps *old)
 {
 	Relation	catalog = table_open(DependRelationId, RowExclusiveLock);
 	ScanKeyData keys[2];
@@ -751,7 +803,7 @@ clear_lookup_columns(Relation index, const Oid *legacy)
 
 		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
 			d->refobjid != index->rd_index->indrelid &&
-			(d->refobjsubid > 0 || (legacy && (d->refobjid == legacy[0] || d->refobjid == legacy[1]))))
+			(d->refobjsubid > 0 || (old != NULL && old_lookup_dependency(d->refobjid, old))))
 			sift_cat_delete(catalog, &tuple->t_self);
 	}
 	systable_endscan(scan);
@@ -807,57 +859,34 @@ sift_list_lookup_ddl(const SiftListLookupSource *source)
 	sift_list_lookup_resolved_close(&r, NoLock);
 }
 
-static Node *
-native_index_expr(Relation index, AttrNumber att)
-{
-	bool		isnull;
-	Datum		expr = SysCacheGetAttr(INDEXRELID, index->rd_indextuple, att, &isnull);
-
-	return isnull ? NULL : stringToNode(TextDatumGetCString(expr));
-}
-
-static bool
-native_table_ref(Node *node, void *context)
-{
-	if (node == NULL)
-		return false;
-	if (IsA(node, Const))
-	{
-		Const	   *c = castNode(Const, node);
-
-		return c->consttype == REGCLASSOID && !c->constisnull && DatumGetObjectId(c->constvalue) == *(Oid *) context;
-	}
-	return expression_tree_walker(node, native_table_ref, context);
-}
-
 void
 sift_list_lookup_reset(Relation index, Datum before)
 {
-	foreach_ptr(DefElem, option, untransformRelOptions(before))
-		if (strcmp(option->defname, "list_lookup") == 0)
-		{
-			Oid			fact = index->rd_index->indrelid;
-			const char *old = defGetString(option);
-			const char *current = sift_list_lookup_option(index);
-			SiftListLookupDecl *d;
-			Node	   *predicate,
-					   *expressions;
-			Oid			legacy[2];
+	const char *lookup = NULL;
+	const char *unnest = NULL;
+	const char *current;
+	SiftListLookupDecl *d;
+	OldLookupDeps deps;
 
-			if (current && strcmp(old, current) == 0)
-				return;
-			d = sift_list_lookup_parse(old, NULL);
-			predicate = native_index_expr(index, Anum_pg_index_indpred);
-			expressions = native_index_expr(index, Anum_pg_index_indexprs);
-			for (int i = 0; i < 2; i++)
-			{
-				legacy[i] = sift_conn_relation_oid(fact, d->schema[i], d->relation[i], NoLock, true);
-				if (native_table_ref(predicate, &legacy[i]) || native_table_ref(expressions, &legacy[i]))
-					legacy[i] = InvalidOid;
-			}
-			clear_lookup_columns(index, legacy);
-			return;
-		}
+	foreach_ptr(DefElem, option, untransformRelOptions(before))
+	{
+		if (strcmp(option->defname, "list_lookup") == 0)
+			lookup = defGetString(option);
+		else if (strcmp(option->defname, "unnest") == 0)
+			unnest = defGetString(option);
+	}
+	if (lookup == NULL)
+		return;
+	current = sift_list_lookup_option(index);
+	if (current != NULL && strcmp(lookup, current) == 0)
+		return;
+	d = sift_list_lookup_parse(lookup, unnest);
+	deps = (OldLookupDeps) {.predicate = native_index_expr(index, Anum_pg_index_indpred),
+		.expressions = native_index_expr(index, Anum_pg_index_indexprs),.fact = index->rd_index->indrelid,
+		.standalone = index->rd_rel->relam == sift_catalog()->preagg_am};
+	for (int i = 0; i < lengthof(deps.table); i++)
+		deps.table[i] = sift_conn_relation_oid(deps.fact, d->schema[i], d->relation[i], NoLock, true);
+	clear_lookup_columns(index, &deps);
 }
 
 void

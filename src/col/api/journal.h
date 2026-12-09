@@ -168,4 +168,6 @@ extern uint64 sift_keymap_member_hash(SiftKeyMap *m, int64 code);
 extern bool sift_keymap_find_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
 extern Datum sift_keymap_datum(SiftKeyMap *m, int64 code);
 
+extern void sift_list_lookup_reset(Relation index, Datum before);
+
 #endif

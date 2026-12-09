@@ -232,6 +232,7 @@ extern bool sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f
 /* The views decoded from one granule for predicates, returned index-only columns, and sink leaves */
 extern ColView *sift_f2_scan_decode_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, bool few, int n, const uint16 *rows, int nrows);
 
+extern ColKeys sift_f2_scan_col_keys(Relation index);
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
 extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);

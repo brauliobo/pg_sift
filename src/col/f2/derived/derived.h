@@ -6,6 +6,7 @@
 #include "nodes/execnodes.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/cache.h"
 #include "col/f2/store/store.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/derived.h"
@@ -23,7 +24,6 @@ typedef struct SiftDerivedOptions
 	int         base;
 	int         populate;
 	int         refresh;
-	int         include;
 } SiftDerivedOptions;
 
 typedef struct SiftDerivedBase
@@ -72,6 +72,13 @@ typedef struct SiftDerivedOps
 {
 	SiftAmKind	kind;
 	amoptions_function options;
+	bool        ordered;
+	bool        include;
+	bool        parallel;
+	bool        (*covers)(Relation index, const SiftDerivedBase *base);
+	bool        (*refresh_needed)(Relation index, const SiftDerivedLedger *previous);
+	bool        (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
+						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	const char *(*base_error)(Relation heap, Relation index, const SiftDerivedBase *base);
 	bool		(*allow_parallel)(const void *spec);
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
@@ -85,25 +92,25 @@ typedef struct SiftDerivedOps
 	void		(*hash_options)(Relation index, StringInfo spec);
 } SiftDerivedOps;
 
-extern const SiftDerivedOps sift_derived_proj_ops;
+extern const SiftDerivedOps sift_proj_derived_ops;
+extern const SiftDerivedOps sift_scope_derived_ops;
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
-extern void sift_derived_reloptions(relopt_kind derived_relopt_kind);
-extern bytea *sift_derived_proj_options(Datum opts, bool validate);
+extern relopt_kind sift_derived_register_options(void);
+extern uint32 sift_derived_part_id(Relation index);
 extern bool sift_derived_predicate_ok(List *predicate);
 extern Datum sift_derived_cell_datum(const SiftDerivedBase *base, MemoryContext cx, const SiftRowBuf *rb, int r,
 									int leaf, Form_pg_attribute att, bool *unknown);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
 
-#define SIFT_DERIVED_RELOPTS \
-	{"base", RELOPT_TYPE_STRING, offsetof(SiftDerivedOptions, base)}, \
-	{"populate", RELOPT_TYPE_ENUM, offsetof(SiftDerivedOptions, populate)}, \
-	{"refresh", RELOPT_TYPE_ENUM, offsetof(SiftDerivedOptions, refresh)}
+#define SIFT_DERIVED_RELOPTS(type, member) \
+	{"base", RELOPT_TYPE_STRING, offsetof(type, member.base)}, \
+	{"populate", RELOPT_TYPE_ENUM, offsetof(type, member.populate)}, \
+	{"refresh", RELOPT_TYPE_ENUM, offsetof(type, member.refresh)}
 
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
 extern const char *sift_derived_base_name(Relation index);
 extern bool sift_derived_async_build(Relation index);
-extern bool sift_derived_include_all(Relation index);
 extern SiftDerivedRefresh sift_derived_refresh_mode(Relation index);
 
 extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store);

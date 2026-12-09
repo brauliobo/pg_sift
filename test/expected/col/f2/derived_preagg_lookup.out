@@ -153,6 +153,28 @@ SELECT * FROM pg_temp.check_list(:'q');
 parity|stored|zero_heap_scan
 t|t|t
 (1 row)
+SELECT count(*) AS lookup_index_dependencies FROM pg_depend
+WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass AND refobjsubid = 0
+  AND refobjid IN ('t_entities_pkey'::regclass, 't_entities_journal'::regclass, 't_lmap_journal'::regclass);
+lookup_index_dependencies
+3
+(1 row)
+ALTER INDEX t_facts_list RESET (list_lookup, dims);
+SELECT count(*) AS lookup_dependencies FROM pg_depend
+WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass
+  AND refobjid IN ('t_entities'::regclass, 't_lmap'::regclass, 't_entities_pkey'::regclass,
+                   't_entities_journal'::regclass, 't_lmap_journal'::regclass);
+lookup_dependencies
+0
+(1 row)
+SELECT busy FROM sift.maintain('t_facts_list');
+busy
+f
+(1 row)
+SELECT count(*) AS problems FROM sift.check('t_facts_list');
+problems
+0
+(1 row)
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

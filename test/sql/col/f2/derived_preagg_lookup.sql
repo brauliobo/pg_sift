@@ -142,6 +142,16 @@ UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 1;
 SELECT parity, stored FROM pg_temp.check_list(:'q');
 SELECT busy FROM sift.maintain('t_facts_list');
 SELECT * FROM pg_temp.check_list(:'q');
+SELECT count(*) AS lookup_index_dependencies FROM pg_depend
+WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass AND refobjsubid = 0
+  AND refobjid IN ('t_entities_pkey'::regclass, 't_entities_journal'::regclass, 't_lmap_journal'::regclass);
+ALTER INDEX t_facts_list RESET (list_lookup, dims);
+SELECT count(*) AS lookup_dependencies FROM pg_depend
+WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass
+  AND refobjid IN ('t_entities'::regclass, 't_lmap'::regclass, 't_entities_pkey'::regclass,
+                   't_entities_journal'::regclass, 't_lmap_journal'::regclass);
+SELECT busy FROM sift.maintain('t_facts_list');
+SELECT count(*) AS problems FROM sift.check('t_facts_list');
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

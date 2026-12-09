@@ -42,7 +42,10 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	done = gran.ncells > 0 && sift_agg_preagg_fold_cells(pa, pb, &bound, &gran);
 	MemoryContextSwitchTo(old);
 	if (done)
+	{
 		sift_preagg_stored_scan(&pa->stored);
+		pa->stats->derived_preagg_used = true;
+	}
 	return done;
 }
 

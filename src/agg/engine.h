@@ -773,6 +773,7 @@ typedef struct SiftAggScanStats
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;
 	uint64		dirty_rows;
+	bool		derived_preagg_used;
 	uint64		global_rollups_used;
 	uint64		unmerged_delta_parts;
 	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/preagg.h) */

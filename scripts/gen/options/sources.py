@@ -152,7 +152,7 @@ def collect(srcs):
 
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
-            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/derived/am_base.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg'}.get(p)
+            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/proj/am.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg'}.get(p)
             for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
                 if e.count('offsetof(') > 1:
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))

@@ -5,9 +5,77 @@
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/sketch.h"
+#include "col/granule/int.h"
 #include "col/hll.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+
+typedef struct DictValue
+{
+	const char *bytes;
+	uint32      len;
+	uint32      source_code;
+} DictValue;
+
+static int
+compare_dict_values(const void *a, const void *b)
+{
+	const DictValue *x = a;
+	const DictValue *y = b;
+	int         cmp = memcmp(x->bytes, y->bytes, Min(x->len, y->len));
+
+	return cmp != 0 ? cmp : (x->len > y->len) - (x->len < y->len);
+}
+
+bool
+sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out)
+{
+	uint64      total = 0;
+	DictValue  *values;
+	SiftDictEnc *dict;
+	uint32      at = 0;
+	uint32      cap;
+
+	for (int p = 0; p < n; p++)
+		total += source[p]->n;
+	*out = NULL;
+	if (total == 0)
+		return true;
+	if (total > SIFT_PAG_AGG_CAP / (sizeof(*values) + sizeof(uint32) + sizeof(char *) + sizeof(uint32)))
+		return false;
+	cap = Min(total, SIFT_DICT_PART_MAX);
+	/* check-memory: allow the union arrays are bounded by the aggregate byte cap */
+	values = palloc(total * sizeof(*values));
+	for (int p = 0; p < n; p++)
+		for (uint32 c = 0; c < source[p]->n; c++)
+		{
+			const uint32 off = source[p]->off[c];
+
+			values[at] = (DictValue) {source[p]->bytes + off, source[p]->off[c + 1] - off, at};
+			at++;
+		}
+	qsort(values, total, sizeof(*values), compare_dict_values);
+	dict = palloc(sizeof(*dict));
+	*dict = (SiftDictEnc) {.p = palloc((Size) cap * sizeof(*dict->p)),.len = palloc((Size) cap * sizeof(*dict->len)),
+		/* check-memory: allow the remap is bounded by the aggregate byte cap */
+		.row_codes = palloc(total * sizeof(*dict->row_codes)),.nrows = (int) total};
+	for (uint32 i = 0; i < total; i++)
+	{
+		const DictValue *v = &values[i];
+
+		if (i == 0 || compare_dict_values(v - 1, v) != 0)
+		{
+			if (dict->n == cap)
+				return false;
+			dict->p[dict->n] = v->bytes;
+			dict->len[dict->n++] = v->len;
+		}
+		dict->row_codes[v->source_code] = dict->n - 1;
+	}
+	pfree(values);
+	*out = dict;
+	return true;
+}
 
 typedef struct MergeGroups
 {

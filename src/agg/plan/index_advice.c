@@ -91,7 +91,7 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 	table = quote_qualified_identifier(get_namespace_name(get_rel_namespace(heapoid)), get_rel_name(heapoid));
 	options = index ? psprintf(", base = %s", quote_literal_cstr(RelationGetRelationName(base))) : "";
 	return psprintf("CREATE INDEX ON %s USING sift_preagg (%s) WITH (measures = %s%s)",
-					table, keys.data, quote_literal_cstr(measures.data), options);
+					table, keys.data, quote_literal_cstr(spec->naggs == 0 ? "count(*)" : measures.data), options);
 }
 
 static char *
@@ -135,7 +135,7 @@ sift_agg_scope_index_advice(const AggPlan *p, RelOptInfo *dim, AttrNumber fact, 
 	const RangeTblEntry *rte = planner_rt_fetch(dim->relid, p->root);
 	const Oid table = planner_rt_fetch(p->rel->relid, p->root)->relid;
 	const AttrNumber key = scope_filter_key(dim, member);
-	const char *fk, *pk, *group, *scope;
+	const char *fk, *pk, *group, *pairs;
 
 	if (rte == NULL || rte->rtekind != RTE_RELATION || fact <= 0 || member <= 0 || key <= 0 ||
 		!integer_type(get_atttype(rte->relid, member)))
@@ -143,8 +143,8 @@ sift_agg_scope_index_advice(const AggPlan *p, RelOptInfo *dim, AttrNumber fact, 
 	fk = quote_identifier(get_attname(table, fact, false));
 	pk = quote_identifier(get_attname(rte->relid, member, false));
 	group = quote_identifier(get_attname(rte->relid, key, false));
-	scope = psprintf("%s: %s -> %s(%s, %s)", group, fk, qualified_relation(rte->relid), pk, group);
+	pairs = psprintf("%s(%s, %s)", qualified_relation(rte->relid), pk, group);
 	sift_stats_index_advice(table, "scope_join_missing", (int64) p->rel->rows,
-		psprintf("CREATE INDEX ON %s USING sift_scope (%s) WITH (scope = %s)",
-				 qualified_relation(table), fk, quote_literal_cstr(scope)));
+		psprintf("CREATE INDEX ON %s USING sift_scope (%s) WITH (pairs = %s)",
+				 qualified_relation(table), fk, quote_literal_cstr(pairs)));
 }

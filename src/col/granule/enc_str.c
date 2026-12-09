@@ -18,7 +18,6 @@
 #define SIFT_FSST_MAX_PERMILLE	800		/* the table codes its sample in at most this much of its size */
 #define SIFT_FSST_RAW_MAX		((uint64) (MaxAllocSize - 1) / 2)	/* the codes, up to 2 bytes for a byte and one past them, fit one allocation */
 #define SIFT_DICT_MAX		65536
-#define SIFT_DICT_PART_MAX	(1 << 20)
 #define SIFT_DICT_ENTRY_MAX	1024
 #define SIFT_DICT_HOT_MAX	256
 
