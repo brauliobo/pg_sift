@@ -789,6 +789,11 @@ sift_agg_row_tests_eval_mask(SiftAggRowTests *t, const SiftAggStreamIn *in, cons
 		lay.offsets = offsets;
 		lo = offsets[0];
 		hi = offsets[lay.n_parents];
+		if (lo == hi)
+		{
+			sift_unnest_any(&lay, NULL, rows, st->doc_valid, yes[k], known[k]);
+			continue;
+		}
 		reserve(t, hi);
 		for (int e = 0; e < sift_agg_ext_stream(t->x, xt->stream)->ncols; e++)
 		{
