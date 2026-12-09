@@ -96,9 +96,11 @@ lead_bound(const TopSrc *s, int key, const uint8 *lo, const uint8 *hi)
 }
 
 static bool
-patched(const SiftPartitionEntry *e)
+patched(const TopSrc *s, uint32 pi)
 {
-	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	const SiftPlanSnapshot *plan = s->c->plan;
+
+	return plan->tails != NULL ? plan->tails[pi].has_col_delta : sift_part_has_col_delta(s->c->index, &plan->partitions[pi]);
 }
 
 static TopPartition *
@@ -108,9 +110,12 @@ partition_of(TopSrc *s, uint32 pi)
 
 	if (!tp->init)
 	{
+		const SiftPlanSnapshot *plan = s->c->plan;
+		const SiftPartitionEntry *e = &plan->partitions[pi];
+		BlockNumber pd_head = plan->tails != NULL ? plan->tails[pi].pd_head : sift_part_pd_head(s->c->index, e);
 		MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-		tp->px = f2agg_pending(s->c, &s->c->plan->partitions[pi]);
+		tp->px = f2agg_pending(s->c, e->part_id, pd_head);
 		tp->parts = palloc0(Max(s->c->plan->partlists[pi].nparts, 1) * sizeof(TopPart));
 		tp->init = true;
 		MemoryContextSwitchTo(old);
@@ -302,7 +307,8 @@ top_seed(void *src, SiftTournament *t)
 
 	offer_device(s, t);
 	for (int i = 0; i < plan->npartitions; i++)
-		if (plan->partitions[i].l0_slab_blk != InvalidBlockNumber && sift_f2_agg_eval_entry_meets_keys(s->ev, &plan->partitions[i]))
+		if ((plan->tails != NULL ? plan->tails[i].l0_head : sift_part_l0_head(s->c->index, &plan->partitions[i])) != InvalidBlockNumber &&
+			sift_f2_agg_eval_entry_meets_keys(s->ev, &plan->partitions[i]))
 			sift_tourn_push(t, STOK_L0_SLAB, (uint32) i, 0, 0, NULL, NULL);
 	for (int i = 0; i < plan->npartitions; i++)
 	{
@@ -320,7 +326,7 @@ top_seed(void *src, SiftTournament *t)
 			flags = 0;
 		for (int j = 0; j < list->nparts; j++)
 			flags &= list->parts[j].flags;
-		k0 = patched(e) ? unknown_bound : lead_bound(s, 0, e->key_lo, e->key_hi);
+		k0 = patched(s, (uint32) i) ? unknown_bound : lead_bound(s, 0, e->key_lo, e->key_hi);
 		if (!k0.known)
 			k0 = time_bound(s, 0, flags, e->time_min, e->time_max);
 		k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, e->time_min, e->time_max) : unknown_bound;
@@ -343,7 +349,7 @@ top_expand(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 		{
 			const SiftPartDesc *d = &list->parts[j];
 			const uint32 flags = dirty ? 0 : d->flags;
-			SiftTournBound k0 = patched(e) ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi),
+			SiftTournBound k0 = patched(s, tok->part_slot) ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi),
 						k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, d->time_min, d->time_max) : unknown_bound;
 
 			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) || !f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
@@ -456,7 +462,10 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	old = MemoryContextSwitchTo(s->gcx);
 	if (tok->kind == STOK_L0_SLAB)
 	{
-		f2agg_slab(s->c, &s->c->plan->partitions[tok->part_slot], partition_of(s, tok->part_slot)->px, false, s->leaves, s->nleaves, &g);
+		const SiftPlanSnapshot *plan = s->c->plan;
+		BlockNumber l0_head = plan->tails != NULL ? plan->tails[tok->part_slot].l0_head : InvalidBlockNumber;
+
+		f2agg_slab(s->c, &plan->partitions[tok->part_slot], l0_head, partition_of(s, tok->part_slot)->px, false, s->leaves, s->nleaves, &g);
 		drop_worse_than_theta(s, t, &g, g.live);
 	}
 	else

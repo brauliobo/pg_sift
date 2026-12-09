@@ -650,11 +650,14 @@ sift_test_f2_slab(PG_FUNCTION_ARGS)
 	int			np = 0;
 	char	   *res;
 
-	if (mr.n == 0 || mr.entries[0].part_id != (uint64) PG_GETARG_INT64(1) || mr.entries[0].l0_slab_blk == InvalidBlockNumber)
+	BlockNumber l0_head;
+
+	if (mr.n == 0 || mr.entries[0].part_id != (uint64) PG_GETARG_INT64(1) ||
+		(l0_head = sift_part_l0_head(rel, &mr.entries[0])) == InvalidBlockNumber)
 		res = "none";
 	else
 	{
-		sift_l0_slab_read(rel, mr.entries[0].part_id, mr.entries[0].l0_slab_blk, rb, &spec, GetActiveSnapshot(), &pages, &np);
+		sift_l0_slab_read(rel, mr.entries[0].part_id, l0_head, rb, &spec, GetActiveSnapshot(), &pages, &np);
 		res = psprintf("pages=%d rows=%d", np, rb->n);
 	}
 	index_close(rel, NoLock);
@@ -701,8 +704,11 @@ sift_test_f2_pending(PG_FUNCTION_ARGS)
 	int			nrecs = 0,
 				npages = 0;
 
-	if (mr.n > 0 && mr.entries[0].part_id == (uint64) PG_GETARG_INT64(1) && mr.entries[0].pend_del_blk != InvalidBlockNumber)
-		(void) sift_pend_del_read(rel, mr.entries[0].part_id, mr.entries[0].pend_del_blk, &nrecs, NULL, &npages);
+	BlockNumber pd_head;
+
+	if (mr.n > 0 && mr.entries[0].part_id == (uint64) PG_GETARG_INT64(1) &&
+		(pd_head = sift_part_pd_head(rel, &mr.entries[0])) != InvalidBlockNumber)
+		(void) sift_pend_del_read(rel, mr.entries[0].part_id, pd_head, &nrecs, NULL, &npages);
 	index_close(rel, NoLock);
 	PG_RETURN_TEXT_P(cstring_to_text(psprintf("recs=%d pages=%d", nrecs, npages)));
 }
@@ -769,8 +775,12 @@ sift_test_f2_visible(PG_FUNCTION_ARGS)
 	Datum		v[2];
 	bool		nl[2] = {0};
 
-	if (entry.pend_del_blk != InvalidBlockNumber)
-		pend = sift_pend_del_read(rel, entry.part_id, entry.pend_del_blk, &npend, NULL, NULL);
+	{
+		BlockNumber pd_head = sift_part_pd_head(rel, &entry);
+
+		if (pd_head != InvalidBlockNumber)
+			pend = sift_pend_del_read(rel, entry.part_id, pd_head, &npend, NULL, NULL);
+	}
 	count = sift_part_count_visible(rel, d, (uint32) entry.part_id, pend, npend, GetActiveSnapshot(), &st);
 	v[0] = Int64GetDatum(count);
 	v[1] = CStringGetTextDatum(psprintf("clean=%u settled_dv=%u granule_settled=%u per_row=%u rows_checked=%llu", st.parts_clean, st.parts_settled_dv,

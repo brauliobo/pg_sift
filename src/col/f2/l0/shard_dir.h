@@ -176,6 +176,7 @@ typedef struct SiftL0Flush
 	SiftL0ShardShm *shm;
 	BlockNumber old_dir;
 	BlockNumber active_dir;
+	BlockNumber pub_v2;
 	FullTransactionId floor;
 	uint32 flush_now_pages;
 } SiftL0Flush;

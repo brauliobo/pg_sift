@@ -16,8 +16,10 @@ bool
 sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry)
 {
 	BlockNumber lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(entry->part_id);
+	SiftPartTailView tv;
 
-	if (entry->l0_slab_blk == InvalidBlockNumber)
+	sift_part_tail_read(rel, entry, &tv);
+	if (tv.l0_head == InvalidBlockNumber)
 		return true;
 	if (!ConditionalLockPage(rel, lock, ExclusiveLock))
 		return false;
@@ -61,8 +63,11 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		return false;
 	for (;;)
 	{
+		SiftPartTailView tv;
+
 		sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
-		head = entry.l0_slab_blk;
+		sift_part_tail_read(rel, &entry, &tv);
+		head = tv.l0_head;
 		flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
 		if (head != InvalidBlockNumber && (first_seen == InvalidBlockNumber || head == first_seen) &&
 			ConditionalLockPage(rel, flush_lock, ExclusiveLock))

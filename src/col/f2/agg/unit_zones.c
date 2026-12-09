@@ -54,13 +54,13 @@ patch_zone(const SiftColDeltaGranMap *gm, int leaf, SiftUnitZone *u)
 static void
 patch_zones(Relation index, const SiftParPartRef *ref, const SiftF2PartPin *pin, int leaf, Snapshot snap, SiftUnitZone *out)
 {
-	const SiftPartitionEntry e = {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,
-	.manifest_blk = ref->manifest_blk};
+	const SiftPartitionEntry e = sift_par_part_entry(ref);
+	const SiftPartTailView tv = sift_par_part_tail_view(ref);
 	SiftXidCache xc;
 	SiftColDeltaPartMap *map;
 
 	sift_xid_cache_init(&xc, snap);
-	if ((map = sift_cdi_part_map(index, &e, pin->part, &xc)) == NULL)
+	if ((map = sift_cdi_part_map(index, &e, &tv, ref->manifest_ver, pin->part, &xc)) == NULL)
 		return;
 	for (uint32 i = 0; i < map->ndirty_granules; i++)
 	{
@@ -105,7 +105,7 @@ sift_agg_scan_zones(SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, S
 		const SiftParPartRef *ref = &((const SiftParPartRef *) plan->refs)[i];
 
 		if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
-			*out = (SiftUnitZone) {.rows = (uint32) Min(sift_l0_slab_rows(v->host, ref->part_id, ref->l0_slab_blk), PG_UINT32_MAX)};
+			*out = (SiftUnitZone) {.rows = (uint32) Min(sift_l0_slab_rows(v->host, ref->part_id, ref->l0_head), PG_UINT32_MAX)};
 		else
 			part_zones(v->host, ref, leaf, v->scan->xs_snapshot, out);
 		out += ref->hdr.ngranules;

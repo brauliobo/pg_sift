@@ -290,7 +290,7 @@ f2_segments(FunctionCallInfo fcinfo)
 			v[11] = Int64GetDatum(0);
 			tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 		}
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+		if (sift_part_l0_head(index, &mr.entries[i]) != InvalidBlockNumber)
 		{
 			Datum		v[12] = {0};
 			bool		nulls[12] = {false};

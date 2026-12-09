@@ -57,25 +57,28 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, bool h
 
 /* The attributes the column patches of a part touch that the snapshot sees; a sift_col's chain moves the heap addresses a projection holds and patches its leaves: every attribute */
 static uint64
-part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartDesc *d)
+part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d)
 {
-	if (!(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2_slab_desc(d))
+	if (!tv->has_col_delta || sift_f2_slab_desc(d))
 		return 0;
-	return h->heap != NULL ? UINT64_MAX : sift_col_delta_part_att_bloom(h->rel, e, d, vis);
+	return h->heap != NULL ? UINT64_MAX : sift_col_delta_part_att_bloom(h->rel, e, tv, d, vis, snap_manifest_ver);
 }
 
 /* The addresses of the partition the snapshot sees deleted by a pending delete or by this transaction's own deletes (staged_px, built once for the scan); NULL when there are none */
 static const SiftPendDelIndex *
-partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const SiftPendDelIndex *staged_px)
+partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelIndex *staged_px)
 {
-	return h->heap == NULL ? sift_tbl_f2_pending_index(h->rel, e, h->snap) : sift_f2_pending_index(h->rel, e, h->snap, staged_px);
+	return h->heap == NULL ?
+		sift_tbl_f2_pending_index_head(h->rel, e->part_id, tv->pd_head, h->snap) :
+		sift_f2_pending_index_head(h->rel, e->part_id, tv->pd_head, h->snap, staged_px);
 }
 
 SiftAggBaseParts
-sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool sort_kind)
+sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bool sort_kind)
 {
+	const SiftPlanSnapshot *plan;
 	FullTransactionId xmin = sift_vis_snap_xmin(h->snap);
-	SiftAggBaseParts b = {.nseg = plan->npartitions};
+	SiftAggBaseParts b = {0};
 	AggVisMap	vm;
 	SiftTblVis	vis;
 	int			total = 0,
@@ -84,6 +87,9 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool 
 	const SiftPendDelIndex *staged_px = sift_f2_staged_index(staged, nstaged);
 	const bool	heard = h->heap != NULL && !sort_kind && sift_f2_deletes_heard(h->rel, h->heap, h->snap);
 
+	sift_plan_ensure_hydrated(h->rel, plan_p, CurrentMemoryContext);
+	plan = *plan_p;
+	b.nseg = plan->npartitions;
 	for (int i = 0; i < plan->npartitions; i++)
 		total += plan->partlists[i].nparts;
 	b.part = palloc(Max(total, 1) * sizeof(SiftPartDesc));
@@ -101,10 +107,11 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool 
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
+		const SiftPartTailView *tv = &plan->tails[i];
 		const SiftPlanPartList *list = &plan->partlists[i];
 
 		b.seg_start[i] = b.n;
-		b.seg_pdel[i] = partition_pending(h, e, staged_px);
+		b.seg_pdel[i] = partition_pending(h, e, tv, staged_px);
 		for (int k = 0; k < list->nparts; k++)
 		{
 			b.part[b.n] = list->parts[k];
@@ -112,7 +119,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, bool 
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
 			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, heard, xmin, &vm);
-			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, &list->parts[k]);
+			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, tv, plan->manifest_version, &list->parts[k]);
 			b.n++;
 		}
 	}
@@ -373,5 +380,6 @@ rest_of_table(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint
 bool
 sift_agg_host_scan_rest(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg)
 {
+	SIFT_INVARIANT(plan != NULL && plan->tails != NULL, "projection remainder scan requires a hydrated manifest snapshot");
 	return h->heap != NULL ? rest_of_col(h, plan, skip, nskip, leaves, nleaves, fn, arg) : rest_of_table(h, plan, skip, nskip, leaves, nleaves, fn, arg);
 }

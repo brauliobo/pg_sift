@@ -939,6 +939,7 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	bool		cold;
 	BlockNumber v2 = NO_BLOCK;
 
+	f->pub_v2 = NO_BLOCK;
 	Assert(pg_atomic_read_u32(&f->shm->dir_blk) == f->active_dir);
 	sift_l0_shm_unload(f->shm);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
@@ -947,6 +948,7 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	if (!cold)
 	{
 		v2 = f->io->alloc(f->io->ctx);
+		f->pub_v2 = v2;
 		live.draining_slab_blk = NO_BLOCK;
 		live.dir_gen++;
 		write_dir(f->io, v2, &live, f->floor);

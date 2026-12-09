@@ -27,10 +27,13 @@ sift_test_f2_pend_loop(PG_FUNCTION_ARGS)
 	SiftXlog	x;
 	Page		pg;
 
+	BlockNumber pd_head;
+
 	(void) f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
-	if (entry.pend_del_blk == InvalidBlockNumber)
+	pd_head = sift_part_pd_head(rel, &entry);
+	if (pd_head == InvalidBlockNumber)
 		elog(ERROR, "partition " INT64_FORMAT " has no pending deletes", PG_GETARG_INT64(1));
-	for (last = entry.pend_del_blk;; pages++)
+	for (last = pd_head;; pages++)
 	{
 		Buffer		buf = sift_blk_read(rel, last, BUFFER_LOCK_SHARE);
 		BlockNumber next = PEND_PAGE(BufferGetPage(buf))->next_blk;
@@ -42,7 +45,7 @@ sift_test_f2_pend_loop(PG_FUNCTION_ARGS)
 	}
 	x = sift_xlog_start(rel);
 	pg = sift_xlog_register(&x, sift_blk_read(rel, last, BUFFER_LOCK_EXCLUSIVE), 0);
-	PEND_PAGE(pg)->next_blk = entry.pend_del_blk;
+	PEND_PAGE(pg)->next_blk = pd_head;
 	sift_page_seal(pg);
 	sift_xlog_done(&x);
 	sift_cache_discard_all();

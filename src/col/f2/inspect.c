@@ -197,6 +197,7 @@ page_cat(uint16 type)
 		case SIFT_PT_DERIVED_LINK:
 		case SIFT_PT_KEYJRNL:
 			return CAT_DIRECTORIES;
+		case SIFT_PT_PART_TAIL:
 		default:
 			return CAT_MANIFEST_META;
 	}

@@ -49,6 +49,7 @@ typedef struct SiftPlanSnapshot
 	int			npartitions;
 	SiftPartitionEntry *partitions;	/* in key order */
 	SiftPlanPartList *partlists;	/* [npartitions], the list of partitions[i] */
+	SiftPartTailView *tails;	/* optional per-statement hydrated PartTail views [npartitions]; NULL on cached snapshots */
 	uint32	   *part_id_ht;		/* the place of a partition in partitions, plus one, by part_id (open addressing, a power of two long); NULL for a directory of at most 16 partitions */
 	uint32		part_id_mask;
 	int			nscopes;
@@ -88,6 +89,8 @@ typedef struct SiftPlanSnapshot
 extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
+extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
+extern bool sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
 
 /* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */
 extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);

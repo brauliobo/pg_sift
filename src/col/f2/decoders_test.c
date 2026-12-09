@@ -477,8 +477,12 @@ first_slab(Relation rel)
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
 	for (int i = 0; i < mr.n; i++)
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
-			return mr.entries[i].l0_slab_blk;
+	{
+		BlockNumber l0_head = sift_part_l0_head(rel, &mr.entries[i]);
+
+		if (l0_head != InvalidBlockNumber)
+			return l0_head;
+	}
 	elog(ERROR, "no micro-slab");
 	pg_unreachable();
 }

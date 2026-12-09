@@ -200,7 +200,7 @@ extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, con
 /* Every chunk of a sliced gb read as maintenance I/O (an ANALYZE sample): gb */
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_maint(Relation rel, SiftF2GranuleBuf *gb);
 struct SiftRowBuf;
-extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const struct SiftRowBuf *rb, int r);
+extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unref(SiftF2GranuleBuf *gb);
 extern const uint64 *sift_f2_gbuf_tids(SiftF2GranuleBuf *gb);
@@ -279,6 +279,7 @@ extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 
 /* The manifest as of now with the slabs written out as parts: valid until mcxt is reset */
 struct SiftPlanSnapshot;
+extern const struct SiftPlanSnapshot *sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, bool load_cddir, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_f2_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
 
 #endif							/* SIFT_F2_GBUF_H */

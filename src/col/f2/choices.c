@@ -177,7 +177,7 @@ tally_index(Relation rel, Tally *t, MemoryContext granule_cx)
 		int			np;
 		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
 
-		t->slab_partitions += mr.entries[i].l0_slab_blk != InvalidBlockNumber;
+		t->slab_partitions += sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber;
 		for (int p = 0; p < np; p++)
 			tally_part(rel, &pd[p], (uint32) mr.entries[i].part_id, t, granule_cx);
 	}

@@ -595,6 +595,9 @@ sift_test_f2_partitions(PG_FUNCTION_ARGS)
 		Datum		v[9];
 		bool		n[9] = {0};
 
+		SiftPartTailView tv;
+
+		sift_part_tail_read(rel, e, &tv);
 		v[0] = Int64GetDatum(e->part_id);
 		v[1] = bound_datum(e->key_lo, &n[1]);
 		v[2] = bound_datum(e->key_hi, &n[2]);
@@ -602,8 +605,8 @@ sift_test_f2_partitions(PG_FUNCTION_ARGS)
 		v[4] = Int64GetDatum(e->total_rows);
 		v[5] = Int64GetDatum(e->total_dead);
 		v[6] = Int32GetDatum(e->l0_count);
-		v[7] = BoolGetDatum(e->l0_slab_blk != InvalidBlockNumber);
-		v[8] = BoolGetDatum(e->pend_del_blk != InvalidBlockNumber);
+		v[7] = BoolGetDatum(tv.l0_head != InvalidBlockNumber);
+		v[8] = BoolGetDatum(tv.pd_head != InvalidBlockNumber);
 		f2t_srf_put(rsi, v, n);
 	}
 	index_close(rel, NoLock);

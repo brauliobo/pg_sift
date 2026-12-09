@@ -127,7 +127,8 @@ typedef struct SiftCdiScan SiftCdiScan;
  * The exceptions of the part (exc, *nexc of them) as the scan of the snapshot must read them: with an exception for every granule whose leaf a predicate reads and a patch of the chain changes.
  * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
  */
-extern const SiftVariantExcSummary *sift_cdi_scan_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
+extern const SiftVariantExcSummary *sift_cdi_scan_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
+															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
 															 const SiftVariantExcSummary *exc, int *nexc);
 extern const SiftVariantExcSummary *sift_cdi_scan_patches(const struct F2Scan *s, const struct SiftColSchema *schema, int *npatch);
 
@@ -146,11 +147,11 @@ typedef struct SiftCdiMapSlot
  * where the snapshot sees no patch of the part
  */
 extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-														   const SiftPart *part, Snapshot snap);
+														   const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap);
 
 /* The same with the overlay kept in slot (NULL: the scan's own) */
 extern const SiftVariantExcSummary *sift_cdi_slot_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															 const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc);
+															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc);
 
 /* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
 extern bool sift_cdi_scan_patch(struct F2Scan *s, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
@@ -177,10 +178,10 @@ extern bool sift_cdi_stage_update(const SiftF2DiffEnv *env, struct SiftTxnStage 
 extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
 
 /* The overlay of the part of the partition for the snapshot xc stands for, in the current memory context; NULL when the partition has no chain or the snapshot sees no patch of it (f2_col_delta_srv.c) */
-extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPart *part, SiftXidCache *xc);
+extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc);
 
 /* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
-extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry);
+extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver);
 #endif
 
 /* ---- what a scan lays over a part ---- */

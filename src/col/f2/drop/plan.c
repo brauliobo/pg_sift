@@ -14,9 +14,9 @@ sift_drop_cutoff_units(int64 clock_us, int64 unit)
 }
 
 bool
-sift_drop_partition_skippable(const SiftPartitionEntry *e, int slot, int64 cutoff)
+sift_drop_partition_skippable(const SiftPartitionEntry *e, bool has_col_delta, int slot, int64 cutoff)
 {
-	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && e->time_min[slot] >= cutoff;
+	return !has_col_delta && e->time_min[slot] >= cutoff;
 }
 
 bool

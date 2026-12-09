@@ -74,11 +74,9 @@ static PinEntry *
 pin_victim(void)
 {
 	PinEntry   *victim = NULL;
-
 	for (int i = 0; i < PIN_LRU_COUNT; i++)
 	{
 		PinEntry   *cand = pin_lru_head(&pins.lru[i]);
-
 		if (cand != NULL && (victim == NULL || cand->pin->lru_tick < victim->pin->lru_tick))
 			victim = cand;
 	}
@@ -95,7 +93,6 @@ static PinLru *
 pin_idle_bucket(const PinEntry *e, Size bytes)
 {
 	bool		heavy = e->pin->rescan != NULL || e->pin->tdir != NULL || bytes > PIN_META_THRESHOLD;
-
 	return &pins.lru[(heavy ? PIN_LRU_HEAVY : PIN_LRU_META) + (e->scan_touched ? 1 : 0)];
 }
 
@@ -120,7 +117,6 @@ static void
 pin_free(PinEntry *e)
 {
 	PinKey		key = e->key;
-
 	pin_leave_idle(e);
 	sift_cache_delete_context(e->pin->cx);
 	hash_search(pins.by_key, &key, HASH_REMOVE, NULL);
@@ -137,7 +133,6 @@ static uint64
 pin_oldest(void *ctx pg_attribute_unused())
 {
 	PinEntry   *victim = pin_victim();
-
 	return victim != NULL ? victim->pin->lru_tick : UINT64_MAX;
 }
 
@@ -145,7 +140,6 @@ static bool
 pin_evict_one(void *ctx pg_attribute_unused())
 {
 	PinEntry   *victim = pin_victim();
-
 	if (victim == NULL)
 		return false;
 	pin_drop(victim);
@@ -159,7 +153,6 @@ pin_trim(void)
 	const Size	scan = sift_cache_scan_bytes();
 	const Size	cap[PIN_LRU_COUNT] = {(cache * 7) / 8, scan / 2, cache / 8, scan / 8};
 	const Size	before = pin_total_bytes();
-
 	for (int i = PIN_LRU_COUNT - 1; i >= 1; i--)
 		while (pins.lru[i].bytes > cap[i] && pin_lru_head(&pins.lru[i]) != NULL)
 			pin_drop(pin_lru_head(&pins.lru[i]));
@@ -187,7 +180,6 @@ f2_gbuf_invalidate_pins(Oid relid)
 	{
 		HASH_SEQ_STATUS seq;
 		PinEntry   *e;
-
 		hash_seq_init(&seq, pins.by_key);
 		while ((e = hash_seq_search(&seq)) != NULL)
 			pin_invalidate_entry(e);
@@ -196,12 +188,10 @@ f2_gbuf_invalidate_pins(Oid relid)
 	{
 		dlist_head	mine;
 		dlist_mutable_iter it;
-
 		rel_list_detach(pins.by_rel, relid, &mine);
 		dlist_foreach_modify(it, &mine)
 		{
 			PinEntry   *e = dlist_container(PinEntry, rel_node, it.cur);
-
 			if (e->pin->refcnt == 0)
 				pin_free(e);
 			else
@@ -234,7 +224,6 @@ static void
 pin_forget(PinEntry *e)
 {
 	SiftF2PartPin *pin = e->pin;
-
 	if (pin->refcnt == 0)
 		pin_free(e);
 	else
@@ -252,7 +241,6 @@ sift_f2_gbuf_forget(Relation rel)
 	{
 		dlist_head	mine;
 		dlist_mutable_iter it;
-
 		rel_list_detach(pins.by_rel, RelationGetRelid(rel), &mine);
 		dlist_foreach_modify(it, &mine)
 			pin_forget(dlist_container(PinEntry, rel_node, it.cur));
@@ -285,7 +273,6 @@ static void
 pin_cache_init(void)
 {
 	HASHCTL		ctl = {.keysize = sizeof(PinKey),.entrysize = sizeof(PinEntry),.hcxt = sift_cache_create_context("sift cache f2 table part pins")};
-
 	pins.cx = ctl.hcxt;
 	/* MEM[MEM-IDLE-10]: cachebudget f2 part pins HTAB (32 init entries; grows under the backend cache budget) */
 	pins.by_key = hash_create("sift cache f2 table part pins", PIN_CACHE_INIT, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
@@ -304,7 +291,6 @@ sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin)
 		MemoryContext old = MemoryContextSwitchTo(pin->cx);
 		uint64		len;
 		SiftTidIndexEntry *tidx = sift_part_read_section(rel, pin->part, SEC_TID_INDEX, &len);
-
 		if (tidx == NULL || len != (uint64) pin->part->hdr.ngranules * sizeof(SiftTidIndexEntry))
 			SIFT_SEG_CORRUPT(rel, pin->part_gen, "The TID index of the part does not hold its granules.");
 		pin->tidx = tidx;
@@ -324,7 +310,6 @@ pin_gone(void *arg)
 {
 	SiftF2PartPin *pin = arg;
 	dlist_mutable_iter it;
-
 	sift_f2_pin_untrack_xact(pin);
 	if (pin->holds.head.next != NULL)
 		dlist_foreach_modify(it, &pin->holds)
@@ -338,7 +323,6 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 	MemoryContext cx = AllocSetContextCreateInternal(CurrentMemoryContext, "sift cache f2 part pin", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, PIN_CX_MAX_BLOCK);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2PartPin *pin = palloc0(sizeof(SiftF2PartPin));
-
 	dlist_init(&pin->holds);
 	pin->gone = (MemoryContextCallback) {pin_gone, pin, NULL};
 	MemoryContextRegisterResetCallback(cx, &pin->gone);
@@ -376,7 +360,6 @@ void
 sift_f2_pin_uncache(SiftF2PartPin *pin)
 {
 	PinEntry   *e = pin->entry;
-
 	if (pin->uncached || e == NULL)
 		return;
 	pin_leave_idle(e);
@@ -400,7 +383,6 @@ bool
 sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc *d)
 {
 	PinKey		key;
-
 	if (pins.by_key == NULL || sift_f2_slab_desc(d))
 		return false;
 	memset(&key, 0, sizeof(key));
@@ -417,7 +399,6 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	PinKey		key;
 	PinEntry   *e;
 	bool		built = false;
-
 	if (pins.by_key == NULL)
 		pin_cache_init();
 	if (sift_f2_slab_desc(d))
@@ -433,7 +414,6 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 		SiftF2PartPin *pin = pin_build(rel, store, d, part_id);
 		uint32		relhash = sift_f2_rel_hash(rel);
 		RelList    *l = rel_list_of(pins.by_rel, RelationGetRelid(rel), relhash);
-
 		e = hash_search(pins.by_key, &key, HASH_ENTER, NULL);
 		e->pin = pin;
 		e->relid = RelationGetRelid(rel);
@@ -455,7 +435,6 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	if (built && !sift_cache_commit())
 	{
 		SiftF2PartPin *pin = e->pin;
-
 		rel_list_unlink(pins.by_rel, e->relid, &e->rel_node);
 		pin_forget(e);
 		return pin_uncached(pin);
@@ -468,7 +447,6 @@ void
 sift_f2_pin_release(SiftF2PartPin *pin)
 {
 	PinEntry   *e = pin->entry;
-
 	Assert(pin->refcnt > 0);
 	if (--pin->refcnt > 0)
 		return;
@@ -486,7 +464,6 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	{
 		PinKey		key = e->key;
 		Size		bytes = entry_bytes(pin->cx);
-
 		sift_cache_resync_context(pin->cx);
 		pin->lru_tick = sift_cache_tick();
 		e->idle = pin_idle_bucket(e, bytes);
@@ -504,7 +481,6 @@ gbuf_gone(void *arg)
 {
 	SiftF2GranuleBuf *gb = arg;
 	SiftF2PartPin *pin = gb->pin;
-
 	sift_f2_gbuf_untrack_xact(gb);
 	if (pin != NULL)
 	{
@@ -615,7 +591,7 @@ sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 }
 
 SiftF2GranuleBuf *
-sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRowBuf *rb, int r)
+sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftRowBuf *rb, int r)
 {
 	MemoryContext pin_cx = AllocSetContextCreateInternal(TopTransactionContext, "sift cache f2 part pin", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, PIN_CX_MAX_BLOCK);
 	SiftF2PartPin *pin = MemoryContextAllocZero(pin_cx, sizeof(SiftF2PartPin));
@@ -639,7 +615,7 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 	dlist_init(&pin->holds);
 	pin->gone = (MemoryContextCallback) {pin_gone, pin, NULL};
 	MemoryContextRegisterResetCallback(pin_cx, &pin->gone);
-	pin->desc.header_blk = e->l0_slab_blk;
+	pin->desc.header_blk = l0_head;
 	pin->desc.ext_flags = SIFT_PART_EXT_SLAB;
 	pin->desc.dv_blk = InvalidBlockNumber;
 	pin->dv_blk = InvalidBlockNumber;

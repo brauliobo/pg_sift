@@ -30,7 +30,7 @@ typedef struct SiftDropResult
 extern int64 sift_drop_cutoff_units(int64 clock_us, int64 unit);
 
 /* A partition none of whose parts can hold a row older than the cutoff on the slot: no part list is read for it */
-extern bool sift_drop_partition_skippable(const SiftPartitionEntry *e, int slot, int64 cutoff);
+extern bool sift_drop_partition_skippable(const SiftPartitionEntry *e, bool has_col_delta, int slot, int64 cutoff);
 
 /* The chain of column deltas of a partition patched the time column of the slot: the time bounds of the parts do not hold for it */
 extern bool sift_drop_time_dirty(const SiftColDeltaAnchor *anchor, int slot);

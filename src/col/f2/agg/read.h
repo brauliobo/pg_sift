@@ -72,7 +72,7 @@ extern F2AggCtx *f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid);
 extern void f2agg_end(F2AggCtx *c);
 
 /* The pending deletes of the partition the snapshot sees (and the staged rows' deletes) as a set; NULL: none */
-extern const SiftPendDelIndex *f2agg_pending(F2AggCtx *c, const SiftPartitionEntry *e);
+extern const SiftPendDelIndex *f2agg_pending(F2AggCtx *c, uint64 part_id, BlockNumber pd_head);
 
 /* Whether the column deltas of the partition patched its time columns: the bounds of the partition and its parts do not hold for them */
 extern bool f2agg_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e);
@@ -100,7 +100,7 @@ extern void f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *
 extern void f2agg_granule(F2AggCtx *c, const F2AggPart *p, uint32 g, const int *leaves, int nleaves, F2AggGran *out);
 
 /* The rows of the slab of the partition (the rows its inserts staged and no part holds yet), for the leaves, in the order of a part when sorted */
-extern void f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out);
+extern void f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, bool sorted, const int *leaves, int nleaves, F2AggGran *out);
 
 /* The zones of a leaf over every granule of the part; NULL when the part keeps none for it */
 extern SiftZone *f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf);

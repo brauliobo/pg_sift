@@ -85,6 +85,8 @@ typedef struct Admit
 {
 	const SiftGpuQuery *q;
 	const SiftPartitionEntry *e;
+	const SiftPartTailView *tv;
+	uint64		manifest_ver;
 	const SiftPendDelIndex *pdel;	/* the pending deletes of the partition the snapshot sees, NULL for none */
 	HeapVm	   *vm;
 	FullTransactionId xmin;
@@ -266,10 +268,12 @@ col_delta_patches(const Admit *a, const SiftF2PartPin *pin)
 	SiftColDeltaPartMap *map;
 	bool		patched;
 
-	if ((a->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (a->tv != NULL ? !a->tv->has_col_delta : (a->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return false;
 	sift_tbl_f2_vis_begin(&vis, a->q->rel, a->q->snap);
-	map = sift_col_delta_load_part_map(a->q->rel, a->e, pin->part_gen, pin->part->hdr.ngranules, &vis, 0);
+	map = a->tv != NULL ?
+		sift_col_delta_load_part_map_view(a->q->rel, a->e, a->tv, pin->part_gen, pin->part->hdr.ngranules, &vis, a->manifest_ver) :
+		sift_col_delta_load_part_map(a->q->rel, a->e, pin->part_gen, pin->part->hdr.ngranules, &vis, 0);
 	patched = sift_col_delta_part_touches(map, bloom);
 	sift_col_delta_part_map_free(map);
 	return patched;
@@ -582,17 +586,17 @@ build_arrays(SiftGpuPlan *p, const SiftGpuQuery *q)
 /* MEM[MEM-VK-12]: gpu_f2_plan heap_vm (the visibility map is read page by page as the granules ask for it, never as a bitmap of the heap: was up to 4MiB built before the plan was known to be eligible) */
 /* The pending deletes of the partition the snapshot sees; a sift_table folds its own and a sift_col index offers the addresses */
 static SiftPendDelIndex *
-pending_index(const SiftGpuQuery *q, const SiftPartitionEntry *e)
+pending_index(const SiftGpuQuery *q, const SiftPartitionEntry *e, const SiftPartTailView *tv)
 {
 	uint64	   *dead;
 	SiftPendDelIndex *px;
 	int			n;
 
-	if (e->pend_del_blk == InvalidBlockNumber)
+	if (tv->pd_head == InvalidBlockNumber)
 		return NULL;
 	if (q->heap == NULL)
-		return sift_tbl_f2_pending_index(q->rel, e, q->snap);
-	dead = sift_f2_pending_dead(q->rel, e, q->snap, &n);
+		return sift_tbl_f2_pending_index_head(q->rel, e->part_id, tv->pd_head, q->snap);
+	dead = sift_f2_pending_dead_head(q->rel, e->part_id, tv->pd_head, q->snap, &n);
 	/* MEM[MEM-VK-11]: pending_index dead array (the addresses are copied into the index, then freed; was kept until the plan's context went) */
 	px = n > 0 ? sift_pdel_idx_build(dead, n) : NULL;
 	if (dead != NULL)
@@ -606,25 +610,29 @@ plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, con
 	Priv	   *pv = p->priv;
 	uint32		cap = 16;
 
+	if (view->tails == NULL)
+		view = sift_plan_hydrated_get(proto->q->rel, CurrentMemoryContext);
 	pv->part = palloc(cap * sizeof(PlanPart));
 	pv->manifest = view->manifest_version;
 	if (proto->vm != NULL)
 		sift_vis_f2_begin(&proto->vm->guard, proto->q->rel, view->manifest_version);
 	for (int i = 0; i < view->npartitions; i++)
 	{
-		SiftPendDelIndex *px = pending_index(proto->q, &view->partitions[i]);
+		SiftPendDelIndex *px = pending_index(proto->q, &view->partitions[i], &view->tails[i]);
 		Admit		a = *proto;
 
 		a.e = &view->partitions[i];
+		a.tv = &view->tails[i];
+		a.manifest_ver = view->manifest_version;
 		a.pdel = px;
-		p->cpu_rest |= a.e->l0_slab_blk != InvalidBlockNumber;
+		p->cpu_rest |= view->tails[i].l0_head != InvalidBlockNumber;
 		for (int j = 0; j < view->partlists[i].nparts; j++)
 		{
 			const SiftPartDesc *d = &view->partlists[i].parts[j];
 			const char *why = NULL;
 
 			p->nparts++;
-			if (d->nrows == 0 || (kp->ks.n_in_vals > 0 && (a.e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_part_overlaps(d, &kp->ks)))
+			if (d->nrows == 0 || (kp->ks.n_in_vals > 0 && !view->tails[i].has_col_delta && !sift_f2_part_overlaps(d, &kp->ks)))
 				continue;
 			if (pv->npart == cap)
 				pv->part = repalloc(pv->part, (cap *= 2) * sizeof(PlanPart));

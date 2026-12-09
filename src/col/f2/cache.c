@@ -749,6 +749,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			s->partitions = entries;
 			s->partlists = lists;
 			s->npartitions = mr.n;
+			s->tails = NULL;
 			s->scopes = kept;
 			s->nscopes = nscopes;
 			s->shm_owned_arrays = (new_shm != NULL);

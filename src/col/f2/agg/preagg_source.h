@@ -14,7 +14,7 @@ typedef struct SiftPreaggVisibleParts
 } SiftPreaggVisibleParts;
 
 extern SiftPreaggVisibleParts sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap,
-														   const SiftPlanSnapshot *plan, uint64 att_bloom);
+														   const SiftPlanSnapshot **plan_p, uint64 att_bloom);
 
 typedef struct SiftPreaggStored
 {

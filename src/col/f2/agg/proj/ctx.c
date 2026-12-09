@@ -52,7 +52,7 @@ ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, bool flush)
 	if (flush && h->heap == NULL)
 		c->plan = sift_f2_slab_view(h->rel, h->store, c->plan, CurrentMemoryContext);
 	c->cols = sift_proj_columns_of_store(h->rel, h->store);
-	c->base = sift_agg_host_base(h, c->plan, true);
+	c->base = sift_agg_host_base(h, &c->plan, true);
 	if (c->base.n == 0)
 		return false;
 	c->src = palloc0(sizeof(*c->src));
@@ -114,13 +114,17 @@ sift_agg_proj_rest_size(const SiftAggProjCtx *c, const SiftAggProjSource *s, dou
 			*bytes += (double) c->base.part[i].nbytes;
 		}
 	for (int i = 0; i < c->plan->npartitions; i++)
-		if (!c->plan->slabs_in_memory && c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
+	{
+		BlockNumber l0_head = c->plan->tails != NULL ? c->plan->tails[i].l0_head : sift_part_l0_head(c->h->rel, &c->plan->partitions[i]);
+
+		if (!c->plan->slabs_in_memory && l0_head != InvalidBlockNumber)
 		{
-			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id, c->plan->partitions[i].l0_slab_blk);
+			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id, l0_head);
 
 			*rows += (double) st.count;
 			*bytes += (double) st.pages * BLCKSZ;
 		}
+	}
 }
 
 double

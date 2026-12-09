@@ -28,10 +28,12 @@ static bool
 forced_fold_at(Relation rel, uint64 part_id, const SiftPartitionEntry *e, BlockNumber *blocked_slab)
 {
 	bool		foldable = false;
+	SiftPartTailView tv;
 
 	*blocked_slab = InvalidBlockNumber;
-	if (e->pend_del_blk != InvalidBlockNumber &&
-		sift_pend_del_stamp(rel, part_id, e->pend_del_blk, SIFT_PD_CHAIN_UNSETTLED).pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES)
+	sift_part_tail_read(rel, e, &tv);
+	if (tv.pd_head != InvalidBlockNumber &&
+		sift_pend_del_stamp(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED).pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES)
 		foldable = sift_pend_del_foldable(rel, part_id, e->key_lo, 0, false, blocked_slab);
 	return *blocked_slab != InvalidBlockNumber || foldable;
 }
@@ -66,11 +68,15 @@ static bool
 fills_last_page(Relation rel, uint64 part_id, const uint8 *key_lo, int n)
 {
 	SiftPartitionEntry e;
+	SiftPartTailView tv;
 	SiftChainStamp st;
 
-	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e) || e.pend_del_blk == InvalidBlockNumber)
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e))
 		return false;
-	st = sift_pend_del_stamp(rel, part_id, e.pend_del_blk, SIFT_PD_CHAIN_UNSETTLED);
+	sift_part_tail_read(rel, &e, &tv);
+	if (tv.pd_head == InvalidBlockNumber)
+		return false;
+	st = sift_pend_del_stamp(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED);
 	return st.pages + 1 >= SIFT_PEND_DEL_FOLD_PAGES && st.count + n > (uint64) st.pages * SIFT_PEND_DEL_CAP;
 }
 

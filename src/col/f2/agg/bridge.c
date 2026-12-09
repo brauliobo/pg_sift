@@ -37,6 +37,7 @@ typedef struct F2Run
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;		/* NULL: the slab */
 	const SiftPendDelIndex *px;
+	BlockNumber l0_head;
 	MemoryContext cx;			/* the granule in cur, reset when the next is read */
 	uint32		g;				/* the next granule to read */
 	SiftF2Spans spans;
@@ -260,7 +261,7 @@ run_next_granule(F2Src *s, F2Run *r)
 			MemoryContextSwitchTo(old);
 			return r->live = false;
 		}
-		f2agg_slab(s->c, r->e, NULL, s->sorted, s->leaves, s->nleaves, &r->cur);
+		f2agg_slab(s->c, r->e, r->l0_head, NULL, s->sorted, s->leaves, s->nleaves, &r->cur);
 		MemoryContextSwitchTo(old);
 		return r->live = r->cur.n > 0;
 	}
@@ -350,11 +351,15 @@ partition_open(F2Src *s)
 	while (s->pi < plan->npartitions)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[s->pi];
-		const SiftPlanPartList *list = &plan->partlists[s->pi++];
+		const SiftPlanPartList *list = &plan->partlists[s->pi];
+		const SiftPartTailView *tv = plan->tails != NULL ? &plan->tails[s->pi] : NULL;
+		BlockNumber l0_head = tv != NULL ? tv->l0_head : sift_part_l0_head(s->c->index, e);
+		BlockNumber pd_head = tv != NULL ? tv->pd_head : sift_part_pd_head(s->c->index, e);
 		const SiftPendDelIndex *px;
 		MemoryContext old;
 
-		if (!sift_f2_agg_eval_entry_meets_keys(s, e) || (e->l0_slab_blk == InvalidBlockNumber && !f2agg_entry_meets_time(s->c, e, &s->win)))
+		s->pi++;
+		if (!sift_f2_agg_eval_entry_meets_keys(s, e) || (l0_head == InvalidBlockNumber && !f2agg_entry_meets_time(s->c, e, &s->win)))
 		{
 			s->skips.partitions++;
 			continue;
@@ -369,9 +374,9 @@ partition_open(F2Src *s)
 		old = MemoryContextSwitchTo(s->part_cx);
 		s->runs = palloc((list->nparts + 1) * sizeof(F2Run));
 		s->heap = palloc((list->nparts + 1) * sizeof(int));
-		px = f2agg_pending(s->c, e);
-		if (e->l0_slab_blk != InvalidBlockNumber)
-			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px};
+		px = f2agg_pending(s->c, e->part_id, pd_head);
+		if (l0_head != InvalidBlockNumber)
+			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px,.l0_head = l0_head};
 		for (int j = 0; j < list->nparts; j++)
 			if (f2agg_part_meets_time(s->c, e, &list->parts[j], &s->win) && sift_f2_agg_eval_part_meets_keys(s, &list->parts[j]))
 				s->runs[s->nruns++] = (F2Run) {.e = e,.d = &list->parts[j],.px = px};
@@ -606,8 +611,7 @@ par_next_granule(F2Src *s)
 			run_close(s, r);
 			return false;
 		}
-		e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,
-			.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
+		e = sift_par_part_entry(ref);
 		if (!s->par_have_px || s->par_px_part != ref->part_id)
 		{
 			MemoryContext old;
@@ -615,7 +619,7 @@ par_next_granule(F2Src *s)
 			run_close(s, r);
 			MemoryContextReset(s->part_cx);
 			old = MemoryContextSwitchTo(s->part_cx);
-			s->par_px = f2agg_pending(s->c, &e);
+			s->par_px = f2agg_pending(s->c, ref->part_id, ref->pd_head);
 			MemoryContextSwitchTo(old);
 			s->par_px_part = ref->part_id;
 			s->par_have_px = true;
@@ -628,7 +632,7 @@ par_next_granule(F2Src *s)
 			MemoryContextReset(s->gran_cx);
 			old = MemoryContextSwitchTo(s->gran_cx);
 			s->par_e = e;
-			f2agg_slab(s->c, &s->par_e, s->par_px, false, s->leaves, s->nleaves, &r->cur);
+			f2agg_slab(s->c, &s->par_e, ref->l0_head, s->par_px, false, s->leaves, s->nleaves, &r->cur);
 			MemoryContextSwitchTo(old);
 			r->pos = 0;
 			r->live = r->cur.n > 0;

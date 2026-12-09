@@ -35,12 +35,15 @@ static bool
 chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab, BlockNumber *blocked_slab)
 {
 	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
+	SiftPartTailView tv;
 	bool		index_ready = (sift_pend_del_wait_reason(rel, false) & SIFT_PEND_DEL_WAIT_INDEX) == 0;
-	bool		check_slab = e->l0_slab_blk != InvalidBlockNumber;
+	bool		check_slab;
 	bool		due = false, ready = false;
 	int			normal = growing;
 
-	for (BlockNumber blk = e->pend_del_blk; sift_walk_on(&w, blk);)
+	sift_part_tail_read(rel, e, &tv);
+	check_slab = tv.l0_head != InvalidBlockNumber;
+	for (BlockNumber blk = tv.pd_head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = sift_pd_lock_page(rel, blk, (uint32) e->part_id, BUFFER_LOCK_SHARE);
 		Page		page = BufferGetPage(buf);
@@ -48,7 +51,7 @@ chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growi
 		uint16		flags = pd->flags;
 		FullTransactionId min_xid = pd->min_xid;
 		bool		resolved = (flags & SIFT_PEND_DEL_WAIT_MASK) == SIFT_PEND_DEL_WAITING && xid_resolved(page, pd);
-		bool		first = blk == e->pend_del_blk;
+		bool		first = blk == tv.pd_head;
 
 		blk = pd->next_blk;
 		UnlockReleaseBuffer(buf);
@@ -60,7 +63,7 @@ chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growi
 			if (!may_flush_slab || !sift_l0_slab_flush_available(rel, e))
 			{
 				if (blocked_slab != NULL)
-					*blocked_slab = e->l0_slab_blk;
+					*blocked_slab = tv.l0_head;
 				return false;
 			}
 			check_slab = false;

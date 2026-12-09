@@ -55,11 +55,14 @@ sift_f2_check_l0(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntr
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	int			n;
 
-	if (e->l0_slab_blk != InvalidBlockNumber)
+	SiftPartTailView tv;
+
+	sift_part_tail_read(rel, e, &tv);
+	if (tv.l0_head != InvalidBlockNumber)
 		/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-		sift_l0_slab_read(rel, e->part_id, e->l0_slab_blk, sift_rowbuf_new(spec), spec, InvalidSnapshot, NULL, NULL);
-	if (e->pend_del_blk != InvalidBlockNumber)
-		(void) sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, NULL, NULL);
+		sift_l0_slab_read(rel, e->part_id, tv.l0_head, sift_rowbuf_new(spec), spec, InvalidSnapshot, NULL, NULL);
+	if (tv.pd_head != InvalidBlockNumber)
+		(void) sift_pend_del_read(rel, e->part_id, tv.pd_head, &n, NULL, NULL);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }

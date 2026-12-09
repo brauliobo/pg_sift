@@ -280,7 +280,7 @@ drop_partition(Drop *d, const SiftPartitionEntry *listed)
 {
 	SiftPartitionEntry entry;
 
-	if (sift_drop_partition_skippable(listed, d->slot, d->cutoff) && !partition_flagged(d->rel, listed))
+	if (sift_drop_partition_skippable(listed, sift_part_has_col_delta(d->rel, listed), d->slot, d->cutoff) && !partition_flagged(d->rel, listed))
 		return;
 	if (!sift_tier_lock_compaction(d->rel, listed->part_id))
 	{

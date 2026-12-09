@@ -81,9 +81,12 @@ slab_heapref(Relation rel)
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
 	for (int i = 0; i < mr.n; i++)
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+	{
+		BlockNumber l0_head = sift_part_l0_head(rel, &mr.entries[i]);
+
+		if (l0_head != InvalidBlockNumber)
 		{
-			Buffer		buf = sift_blk_read(rel, mr.entries[i].l0_slab_blk, BUFFER_LOCK_EXCLUSIVE);
+			Buffer		buf = sift_blk_read(rel, l0_head, BUFFER_LOCK_EXCLUSIVE);
 			char	   *pg = BufferGetPage(buf);
 
 			if (sift_l0_page_is_dir(pg))
@@ -94,6 +97,7 @@ slab_heapref(Relation rel)
 			UnlockReleaseBuffer(buf);
 			return;
 		}
+	}
 	elog(ERROR, "the relation has no micro-slab");
 }
 

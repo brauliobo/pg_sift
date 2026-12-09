@@ -12,6 +12,8 @@
 static bool
 partition_idle(const SiftPartitionEntry *e)
 {
+	if (sift_partentry_is_tail_backed(e))
+		return sift_partentry_disk_tail_blk(e) == InvalidBlockNumber;
 	return e->l0_slab_blk == InvalidBlockNumber && e->pend_del_blk == InvalidBlockNumber && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0;
 }
 

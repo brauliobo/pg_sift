@@ -41,10 +41,10 @@ by_gen(const void *a, const void *b)
 }
 
 SiftPreaggVisibleParts
-sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot *plan, uint64 att_bloom)
+sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot **plan_p, uint64 att_bloom)
 {
 	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
-	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan, false);
+	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan_p, false);
 	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
 
 	for (int i = 0; i < parts.n; i++)

@@ -188,21 +188,23 @@ static uint64
 chain_rows(Relation idx, const SiftF2Rel *f, const SiftPartitionEntry *e)
 {
 	uint64		n = 0;
+	SiftPartTailView tv;
 
-	if (e->l0_slab_blk != InvalidBlockNumber)
+	sift_part_tail_read(idx, e, &tv);
+	if (tv.l0_head != InvalidBlockNumber)
 	{
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 		SiftRowBuf *rb = sift_rowbuf_new(&f->spec);
 
-		sift_l0_slab_read(idx, e->part_id, e->l0_slab_blk, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
+		sift_l0_slab_read(idx, e->part_id, tv.l0_head, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
 		n += rb->n;
 		sift_rowbuf_free(rb);
 	}
-	if (e->pend_del_blk != InvalidBlockNumber)
+	if (tv.pd_head != InvalidBlockNumber)
 	{
 		int			ndel;
 
-		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, e->pend_del_blk, &ndel, NULL, NULL);
+		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, tv.pd_head, &ndel, NULL, NULL);
 
 		pfree(dead);
 		n += ndel;
@@ -254,9 +256,9 @@ part_sketch_seen(KllSeen *s, const SiftPartDesc *d)
 }
 
 static bool
-column_patched(Relation idx, const SiftPartitionEntry *entry, const SiftPart *part, SiftXidCache *xc, int leaf)
+column_patched(Relation idx, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc, int leaf)
 {
-	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, part, xc);
+	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, NULL, snap_manifest_ver, part, xc);
 
 	if (map == NULL)
 		return false;
@@ -302,7 +304,7 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 
 			MemoryContextSwitchTo(pcx);
 			if (BlockNumberIsValid(pd[p].col_delta_blk) || !part_sketch_seen(&seen, &pd[p]) ||
-				column_patched(idx, entry, (part = sift_part_open_desc(idx, &pd[p], (uint32) entry->part_id)), &xc, leaf) ||
+				column_patched(idx, entry, all.version, (part = sift_part_open_desc(idx, &pd[p], (uint32) entry->part_id)), &xc, leaf) ||
 				!sift_f2_kll_load(idx, part, &sec) ||
 				!sift_f2_kll_merge_col(&sec, (uint16) leaf, out))
 			{

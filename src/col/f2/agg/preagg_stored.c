@@ -181,7 +181,7 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 	store = sift_f2_store_open(base);
 	if (heap == base)
 		plan = sift_f2_slab_view(base, store, plan, CurrentMemoryContext);
-	parts = sift_agg_preagg_visible_parts(heap, base, snap, plan, pa->stored.att_bloom);
+	parts = sift_agg_preagg_visible_parts(heap, base, snap, &plan, pa->stored.att_bloom);
 	filter = (SiftF2GranOffer) {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds,
 		.psets = npreds > 0 ? sift_f2_pred_sets_new(CurrentMemoryContext, npreds) : NULL};
 	skipped = palloc_array(uint64, Max(parts.nclean, 1));

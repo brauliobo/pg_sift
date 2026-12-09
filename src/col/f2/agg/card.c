@@ -44,7 +44,8 @@ typedef struct CardShmKey
 	uint32		total_parts;
 	bool		is_table;
 	bool		timed;
-	uint8		pad[2];
+	bool		has_l0;
+	uint8		pad;
 } CardShmKey;
 
 typedef struct CardShmData
@@ -61,7 +62,6 @@ typedef struct CardShmData
 	uint32		granules;
 	uint32		stride;
 	int			nsampled;
-	bool		has_l0;
 	bool		all_parts;
 	uint8		n_zcols;
 	uint8		col_loaded[CARD_SHM_MAX_COLS];
@@ -158,7 +158,6 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	const int	n = Min(total, SIFT_AGG_CARD_PARTS);
 	int			stratum = 0;
 	uint32		seq = 0;
-
 	for (int i = 0; i < plan->npartitions; i++)
 		for (int j = 0; j < plan->partlists[i].nparts; j++, seq++)
 		{
@@ -166,7 +165,6 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 			const uint32 lo = (uint64) stratum * total / n;
 			const uint32 hi = (uint64) (stratum + 1) * total / n;
 			CardPart   *p = &out[stratum];
-
 			p->parts = hi - lo;
 			p->rows += d->nrows;
 			p->min_granules += min_granules(d->nrows);
@@ -183,7 +181,6 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	for (int k = 0; k < n; k++)
 	{
 		CardPart   *p = &out[k];
-
 		p->part = sift_part_open_desc(index, p->d, (uint32) p->part_id);
 		p->ng = p->part->hdr.ngranules;
 		p->dir = sift_part_granule_dir(index, p->part);
@@ -194,7 +191,6 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	{
 		uint64		len;
 		void	   *blob = sift_part_read_section(index, out[k].part, SEC_COL_STATS, &len);
-
 		out[k].has_cs = blob != NULL && sift_col_stats_open(blob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].cs) == NULL;
 		out[k].exc = sift_part_read_section(index, out[k].part, SEC_VARIANT_EXC, &len);
 		out[k].nexc = out[k].exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
@@ -232,12 +228,10 @@ sample_unheld(Relation index, const CardPart *parts, const CardSample *at, uint3
 		SiftLazyGranule lg;
 		SiftGranuleView v;
 		bool		open = false;
-
 		for (uint32 i = 0; i < p->nexc; i++)
 		{
 			const SiftVariantExcSummary *e = &p->exc[i];
 			const int	leaf = e->granule == at[s].g ? col_leaf(p, ncols, e->col) : -1;
-
 			if (leaf < 0)
 				continue;
 			if (!open)
@@ -257,7 +251,6 @@ part_zones(Relation index, SiftPart *part, const F2CardPart *p, int leaf)
 	const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
 	const int	col = p->phys != NULL ? p->phys[leaf] : leaf;
 	SiftZone   *z;
-
 	if (col < 0 || zs == NULL || zs->len != (uint64) part->hdr.ncols * p->ng * sizeof(SiftZone))
 		return NULL;
 	z = palloc(p->ng * sizeof(SiftZone));
@@ -270,7 +263,6 @@ static SiftCardZone
 card_zone(const SiftZone *z)
 {
 	const bool	ints = sift_zone_has_int_range(z);
-
 	return (SiftCardZone) {.min = ints ? z->min : INT64_MIN,.max = ints ? z->max : INT64_MAX,.nnull = z->nnull,
 	.flags = (z->flags & SIFT_ZONE_KEY_ALL_ABSENT ? SIFT_CZONE_KEY_NONE : 0) | (z->flags & SIFT_ZONE_KEY_ALL_PRESENT ? SIFT_CZONE_KEY_ALL : 0)};
 }
@@ -300,7 +292,6 @@ fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, uint32 
 		SiftPart   *part = sift_part_open_desc(index, &parts[k].d, (uint32) parts[k].part_id);
 		const SiftZone *z = part_zones(index, part, &parts[k], leaf);
 		const double weight = (double) parts[k].rows / Max(parts[k].d.nrows, 1);
-
 		if (z == NULL)
 		{
 			lf->zones = false;
@@ -309,7 +300,6 @@ fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, uint32 
 		for (uint32 g = 0; g < parts[k].ng && lf->n < max_granules; g++)
 		{
 			const uint32 nr = parts[k].gnrows[g];
-
 			lf->z[lf->n] = card_zone(&z[g]);
 			lf->weights[lf->n] = weight;
 			lf->rows += nr * weight;
@@ -340,7 +330,6 @@ fill_ndv(SiftColCardStats *cs, const CardPart *parts, int nparts, int leaf, uint
 		const int	col = part_col(&parts[k], leaf);
 		const double weight = (double) parts[k].rows / Max(parts[k].d->nrows, 1);
 		SiftPartColStat st;
-
 		if (!parts[k].has_cs || col < 0)
 			return;
 		st = sift_col_stats_get(&parts[k].cs, col);
@@ -365,7 +354,6 @@ fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bo
 	if (lf->zones)
 	{
 		const double scale = all_parts ? 1.0 : (double) total_rows / Max(lf->rows, 1.0);
-
 		cs->null_rows = (uint64) Min(lf->null_rows * scale, (double) total_rows);
 		if (lf->key_known)
 		{
@@ -411,11 +399,9 @@ static uint64
 copy_chosen_parts(F2CardView *fv, const CardPart *chosen, int nchosen, int ncols)
 {
 	uint64		granules = 0;
-
 	for (int k = 0; k < nchosen; k++)
 	{
 		F2CardPart *fp = &fv->chosen[k];
-
 		fp->d = *chosen[k].d;
 		fp->part_id = chosen[k].part_id;
 		fp->rows = chosen[k].rows;
@@ -444,7 +430,6 @@ hydrate_chosen(Relation rel, F2CardView *fv, MemoryContext work)
 				granules;
 	int			nchosen;
 	MemoryContext prev;
-
 	memset(chosen, 0, sizeof(chosen));
 	if (fv->has_shm_key && (cr.schema_hash != fv->shm_key.schema_hash || (uint32) cr.ncols != fv->view.ncols))
 	{
@@ -481,7 +466,6 @@ ensure_col(const SiftCardStatsView *s, uint32 col)
 	LeafFold	lf;
 	SiftF2Step *scratch;
 	Relation	rel;
-
 	if (col >= fv->view.ncols || fv->col_loaded[col])
 		return;
 	cs = &((SiftColCardStats *) fv->view.cols)[col];
@@ -514,7 +498,6 @@ ensure_col(const SiftCardStatsView *s, uint32 col)
 			fv->stride > 0 && (uint64) (fv->view.n_sample - 1) * fv->stride < lf.n)
 		{
 			SiftCardZone *cz = MemoryContextAlloc(fv->cx, fv->view.n_sample * sizeof(SiftCardZone));
-
 			for (uint32 i = 0; i < fv->view.n_sample; i++)
 				cz[i] = lf.z[(uint64) i * fv->stride];
 			fv->col_zones[col] = cz;
@@ -538,7 +521,6 @@ column_bytes(const SiftPlanSnapshot *plan, const CardPart *chosen, int nchosen)
 	for (int k = 0; k < nchosen; k++)
 	{
 		const SiftSecDirEntry *cube = sift_part_section(chosen[k].part, SEC_PREAGG);
-
 		cubes += cube != NULL ? (double) cube->len * chosen[k].parts : 0;
 		bytes += (double) chosen[k].d->nbytes * chosen[k].parts;
 	}
@@ -546,7 +528,7 @@ column_bytes(const SiftPlanSnapshot *plan, const CardPart *chosen, int nchosen)
 }
 
 static SiftCardStatsView *
-build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, MemoryContext card_cx, SiftPlanCardPart *sampled, int *nsampled)
+build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, bool has_l0, MemoryContext card_cx, SiftPlanCardPart *sampled, int *nsampled)
 {
 	/* MEM[MEM-COL-30]: transient card view work ctx (small sizes; SEC_ZONES are loaded lazily per referenced leaf; the view itself lives in card_cx under plan->cx) */
 	MemoryContext work = AllocSetContextCreateInternal(CurrentMemoryContext, "sift card view", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
@@ -567,7 +549,6 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	Size		off;
 	char	   *base;
 	double	   *unheld;
-
 	memset(chosen, 0, sizeof(chosen));
 	for (int i = 0; i < plan->npartitions; i++)
 		total_parts += plan->partlists[i].nparts;
@@ -578,7 +559,6 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 		CardPart   *p = &chosen[k];
 		const uint64 extra = p->ng - min_granules(p->d->nrows);
 		const uint64 estimate = p->min_granules + extra * p->parts;
-
 		sampled[k] = (SiftPlanCardPart) {.part_gen = p->d->part_gen,.header_blk = p->d->header_blk};
 		granules += p->ng;
 		full_granules += estimate;
@@ -591,14 +571,12 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	for (uint32 s = 0, k = 0, g = 0; s < nsample; s++)
 	{
 		uint64		left = Min(stride, granules - (uint64) s * stride);
-
 		while (g == chosen[k].ng)
 			k++, g = 0;
 		at[s] = (CardSample) {.part = (int) k,.g = g};
 		while (left > 0)
 		{
 			uint32		take = Min(left, chosen[k].ng - g);
-
 			at[s].weight += take * chosen[k].granule_weight;
 			left -= take;
 			g += take;
@@ -640,6 +618,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	v->nparts = plan->npartitions;
 	v->nfiles = total_parts;
 	v->n_sample = nsample;
+	v->has_l0 = has_l0;
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
@@ -647,7 +626,6 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 
 		((SiftCardPartition *) v->parts)[i] = (SiftCardPartition) {.rows = e->total_rows - e->total_dead,
 		.lo = timed ? e->time_min[0] : INT64_MIN,.hi = timed ? e->time_max[0] : INT64_MAX};
-		v->has_l0 |= e->l0_slab_blk != InvalidBlockNumber;
 	}
 	fv->all_parts = nchosen == total_parts && !v->has_l0;
 	for (uint32 s = 0; s < nsample; s++)
@@ -701,14 +679,14 @@ card_shm_get(Relation rel)
 		return card_shm;
 	if (card_shm_failed)
 		return NULL;
-	card_shm = sift_dsm_attach("pg_sift_f2_card_1", sizeof(CardShm), card_shm_init,
+	card_shm = sift_dsm_attach("pg_sift_f2_card_2", sizeof(CardShm), card_shm_init,
 							   &card_shm_failed, "the Format 2.0 planner card summaries",
 							   "sift.shared_cache_kb", false);
 	return card_shm;
 }
 
 static bool
-card_shm_make_key(Relation rel, const CardRel *cr, bool is_table, const SiftPlanSnapshot *plan, CardShmKey *out)
+card_shm_make_key(Relation rel, const CardRel *cr, bool is_table, const SiftPlanSnapshot *plan, bool has_l0, CardShmKey *out)
 {
 	uint32		total_parts = 0;
 	uint64		first_gen = 0;
@@ -739,6 +717,7 @@ card_shm_make_key(Relation rel, const CardRel *cr, bool is_table, const SiftPlan
 	out->total_parts = total_parts;
 	out->is_table = is_table;
 	out->timed = cr->timed;
+	out->has_l0 = has_l0;
 	return true;
 }
 
@@ -776,8 +755,7 @@ card_shm_find_slot(CardShm *shm, const CardShmKey *key, bool for_store)
 }
 
 static SiftCardStatsView *
-card_shm_load(Relation rel, const CardShmKey *key, bool is_table, MemoryContext card_cx,
-			  SiftPlanCardPart *sampled, int *nsampled)
+card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx, SiftPlanCardPart *sampled, int *nsampled)
 {
 	CardShm    *shm = card_shm_get(rel);
 	int			idx;
@@ -826,7 +804,7 @@ card_shm_load(Relation rel, const CardShmKey *key, bool is_table, MemoryContext 
 	v->ensure_col = ensure_col;
 	fv->cx = card_cx;
 	fv->relid = RelationGetRelid(rel);
-	fv->is_table = is_table;
+	fv->is_table = key->is_table;
 	fv->all_parts = copy->all_parts;
 	fv->needs_chosen = copy->nchosen > 0;
 	fv->has_shm_key = true;
@@ -843,7 +821,7 @@ card_shm_load(Relation rel, const CardShmKey *key, bool is_table, MemoryContext 
 	v->nparts = copy->nparts;
 	v->nfiles = copy->nfiles;
 	v->n_sample = copy->n_sample;
-	v->has_l0 = copy->has_l0;
+	v->has_l0 = key->has_l0;
 	memcpy((void *) v->cols, copy->cols, copy->ncols * sizeof(SiftColCardStats));
 	if (copy->nparts > 0)
 		memcpy((void *) v->parts, copy->parts, copy->nparts * sizeof(SiftCardPartition));
@@ -896,7 +874,6 @@ card_shm_store(Relation rel, const CardShmKey *key, const F2CardView *fv,
 	sl->data.granules = fv->granules;
 	sl->data.stride = fv->stride;
 	sl->data.nsampled = Min(nsampled, SIFT_AGG_CARD_PARTS);
-	sl->data.has_l0 = v->has_l0;
 	sl->data.all_parts = fv->all_parts;
 	sl->data.n_zcols = 0;
 	memset(sl->data.col_loaded, 0, sizeof(sl->data.col_loaded));
@@ -954,13 +931,15 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	Relation	rel = relation_open(relid, AccessShareLock);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const CardRel cr = card_rel(rel, is_table);
+	const bool	has_l0 = sift_plan_has_l0(rel, &plan, CurrentMemoryContext);
+	const SiftCardStatsView *cached = sift_plan_card_get(plan);
 
 	if (am_leaf_plan == 0 || plan->checked_plan != am_leaf_plan)
 	{
 		sift_stat_add(SIFT_STAT_LEAF_CHECKED, 1);
 		((SiftPlanSnapshot *) plan)->checked_plan = am_leaf_plan;
 	}
-	if (!sift_plan_card_built(plan, cr.schema_hash))
+	if (!sift_plan_card_built(plan, cr.schema_hash) || (cached != NULL && cached->has_l0 != has_l0))
 	{
 		MemoryContext card_cx = NULL;
 		SiftPlanCardPart sampled[SIFT_AGG_CARD_PARTS];
@@ -970,16 +949,16 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 		if (plan->total_rows > plan->total_dead)
 		{
 			CardShmKey	shm_key;
-			bool		can_shm = card_shm_make_key(rel, &cr, is_table, plan, &shm_key);
+			bool		can_shm = card_shm_make_key(rel, &cr, is_table, plan, has_l0, &shm_key);
 
 			card_cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache card stats");
 			if (can_shm)
-				view = card_shm_load(rel, &shm_key, is_table, card_cx, sampled, &nsampled);
+				view = card_shm_load(rel, &shm_key, card_cx, sampled, &nsampled);
 			if (view != NULL)
 				sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
 			else
 			{
-				view = build_view(rel, &cr, plan, card_cx, sampled, &nsampled);
+				view = build_view(rel, &cr, plan, has_l0, card_cx, sampled, &nsampled);
 				((F2CardView *) view)->is_table = is_table;
 				if (can_shm)
 				{

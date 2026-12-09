@@ -180,9 +180,11 @@ sift_f2_spans_release(SiftF2Spans *spans)
 extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx);
 
 /* The addresses a snapshot sees deleted by the pending deletes of a partition, ascending (NULL: none) */
+extern uint64 *sift_f2_pending_dead_head(Relation index, uint64 part_id, BlockNumber pd_head, Snapshot snap, int *n);
 extern uint64 *sift_f2_pending_dead(Relation index, const SiftPartitionEntry *e, Snapshot snap, int *n);
 struct SiftPendDelIndex;
 extern struct SiftPendDelIndex *sift_f2_staged_index(const uint64 *staged, int nstaged);
+extern struct SiftPendDelIndex *sift_f2_pending_index_head(Relation index, uint64 part_id, BlockNumber pd_head, Snapshot snap, const struct SiftPendDelIndex *staged_px);
 extern struct SiftPendDelIndex *sift_f2_pending_index(Relation index, const SiftPartitionEntry *e, Snapshot snap, const struct SiftPendDelIndex *staged_px);
 
 /* The manifest with the slabs of the partitions written out as parts and the delta tails of their deletion vectors folded into the vectors */

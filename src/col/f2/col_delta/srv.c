@@ -27,6 +27,7 @@
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "core/xid_cache.h"
+#include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
 
 /* ---- what the chain asks of transactions ---- */
@@ -44,20 +45,39 @@ committed_or_current(void *ctx, TransactionId xmin, CommandId cid)
 }
 
 static bool
-chain_of(Relation rel, const SiftPartitionEntry *e, SiftColDeltaChain *chain)
+chain_of(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftColDeltaChain *chain)
 {
-	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_col_delta_load_chain(rel, e, 0, chain);
+	if (tv != NULL)
+	{
+		SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) e->part_id,.snap_manifest_ver = snap_manifest_ver};
+		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+		const char *why = NULL;
+		bool		recycled = false;
+
+		memset(chain, 0, sizeof(*chain));
+		if (!sift_col_delta_load_chain_view(rel, e, tv, &reader, NULL, snap_manifest_ver, chain, &why, &recycled))
+			return false;
+		if (why != NULL)
+		{
+			if (recycled)
+				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+								errmsg("sift index \"%s\": a column delta page was recycled during the scan, retry", RelationGetRelationName(rel))));
+			SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) e->part_id);
+		}
+		return true;
+	}
+	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_col_delta_load_chain(rel, e, snap_manifest_ver, chain);
 }
 
 static SiftCdRemapMap *
-remap_load(Relation rel, const SiftPartitionEntry *entry, uint32 *npages)
+remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, uint32 *npages)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
 	SiftCdRemapMap *rm;
 
 	*npages = 0;
-	if (!chain_of(rel, entry, &chain))
+	if (!chain_of(rel, entry, tv, snap_manifest_ver, &chain))
 		return NULL;
 	sift_col_delta_ops_make(&ops, NULL, committed_or_current);
 	rm = sift_cd_remap_build(&chain, &ops);
@@ -67,11 +87,11 @@ remap_load(Relation rel, const SiftPartitionEntry *entry, uint32 *npages)
 }
 
 SiftCdRemapMap *
-sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry)
+sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver)
 {
 	uint32		npages;
 
-	return remap_load(rel, entry, &npages);
+	return remap_load(rel, entry, NULL, snap_manifest_ver, &npages);
 }
 
 /* ---- the scan ---- */
@@ -107,38 +127,50 @@ scan_state(F2Scan *s, const SiftColSchema *schema, Snapshot snap)
 
 /* The pages of the chain that can hold a patch of the part (those the directory of the chain names for it, or for no one part): the other parts' are not read */
 static bool
-part_chain_of(Relation rel, const SiftPartitionEntry *e, uint64 part_gen, SiftColDeltaChain *chain)
+part_chain_of(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, uint64 part_gen, SiftColDeltaChain *chain)
 {
-	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) e->part_id};
+	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) e->part_id,.snap_manifest_ver = snap_manifest_ver};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	SiftColDeltaPrune prune = {.part_gen = part_gen};
-	SiftColDeltaAnchor anchor;
-	const char *why;
+	SiftPartTailView local_tv;
+	const SiftPartTailView *use_tv = tv;
+	const char *why = NULL;
+	bool		recycled = false;
 
 	memset(chain, 0, sizeof(*chain));
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (use_tv == NULL)
+	{
+		if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+			return false;
+		if (!sift_part_tail_read_chain(rel, e, snap_manifest_ver, part_gen, &local_tv))
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": column delta anchor of partition %llu moved during read, retry",
+								   RelationGetRelationName(rel), (unsigned long long) e->part_id)));
+		use_tv = &local_tv;
+	}
+	if (!use_tv->has_col_delta)
 		return false;
-	anchor = sift_manifest_read_col_delta(rel, e);
-	why = sift_col_delta_chain_read_pruned(&anchor, &reader, &prune, chain);
+	if (!sift_col_delta_load_chain_view(rel, e, use_tv, &reader, &prune, snap_manifest_ver, chain, &why, &recycled))
+		return false;
 	if (why != NULL)
 	{
-		if (sift_standby_recycled(rel, anchor.delta_head_blkno, sift_col_delta_anchor_stamp(&anchor), 0))
+		if (recycled)
 			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift index \"%s\": a column delta page was recycled during the scan, retry", RelationGetRelationName(rel)),
 							errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) e->part_id);
 	}
-	return sift_col_delta_anchor_has_chain(&anchor);
+	return true;
 }
 
 SiftColDeltaPartMap *
-sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPart *part, SiftXidCache *xc)
+sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
 	const char *why;
 	SiftColDeltaPartMap *map = NULL;
 
-	if (part_chain_of(rel, e, part->hdr.part_gen, &chain))
+	if (part_chain_of(rel, e, tv, snap_manifest_ver, part->hdr.part_gen, &chain))
 	{
 		sift_col_delta_ops_make(&ops, xc, snapshot_sees);
 		map = sift_col_delta_build_part_map(&chain, part->hdr.part_gen, part->hdr.ngranules, &ops, &why);
@@ -158,7 +190,7 @@ slot_drop(SiftCdiMapSlot *slot)
 
 /* The overlay of the part for the snapshot, kept in the slot for the granules of the part the scan reads next; NULL when the snapshot sees no patch of it */
 static const SiftColDeltaPartMap *
-part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitionEntry *e, const SiftPart *part)
+part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part)
 {
 	MemoryContext old;
 
@@ -168,24 +200,46 @@ part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitio
 	slot->part_id = e->part_id;
 	slot->part_gen = part->hdr.part_gen;
 	old = MemoryContextSwitchTo(slot->cx);
-	slot->map = sift_cdi_part_map(rel, e, part, &cd->xc);
+	slot->map = sift_cdi_part_map(rel, e, tv, snap_manifest_ver, part, &cd->xc);
 	slot->built = true;
 	MemoryContextSwitchTo(old);
 	return slot->map;
 }
 
 const SiftVariantExcSummary *
-sift_cdi_scan_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc)
+sift_cdi_scan_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
+						 const SiftVariantExcSummary *exc, int *nexc)
 {
-	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, part, snap, exc, nexc);
+	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap, exc, nexc);
 }
 
 const SiftColDeltaPartMap *
-sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap)
+sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap)
 {
 	SiftCdiScan *cd;
+	SiftPartTailView local_tv;
+	const SiftPartTailView *use_tv = tv;
 
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+	if (use_tv == NULL)
+	{
+		if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+		{
+			if (s->cd != NULL)
+			{
+				slot_drop(&s->cd->own);
+				s->cd->map = NULL;
+			}
+			return NULL;
+		}
+		if (!sift_part_tail_read_chain(rel, e, snap_manifest_ver, part->hdr.part_gen, &local_tv))
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+							errmsg("sift index \"%s\": column delta anchor of partition %llu moved during read, retry",
+								   RelationGetRelationName(rel), (unsigned long long) e->part_id)));
+		use_tv = &local_tv;
+	}
+	if (!use_tv->has_col_delta)
 	{
 		if (s->cd != NULL)
 		{
@@ -195,14 +249,15 @@ sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 		return NULL;
 	}
 	cd = scan_state(s, schema, snap);
-	return cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, part);
+	return cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, use_tv, snap_manifest_ver, part);
 }
 
 const SiftVariantExcSummary *
-sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
+sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
 						 const SiftVariantExcSummary *exc, int *nexc)
 {
-	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, part, snap);
+	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
 	const SiftVariantExcSummary *out;
 	MemoryContext old;
 
@@ -288,6 +343,10 @@ typedef struct CdCacheEntry
 	uint64		part_id;
 	uint64		manifest_gen;
 	uint64		appends;
+	BlockNumber tail_blk;
+	uint64		tail_seq;
+	BlockNumber cd_head;
+	uint16		cd_npages;
 	bool		loaded;
 	uint32		chain_npages;
 	SiftCdRemapMap *rm;
@@ -382,16 +441,24 @@ chain_entry(Relation index, SiftTxnStage *st, const SiftPartitionEntry *e)
 	struct SiftCdRemapCache *c = cache_of(st);
 	CdCacheEntry *ent = cache_entry(c, e->part_id);
 	uint64		appends = sift_part_appends(&index->rd_locator, (uint32) e->part_id);
+	SiftPartTailView tv;
 	MemoryContext old;
 
-	if (ent->loaded && ent->manifest_gen == e->manifest_gen && ent->appends == appends)
+	sift_part_tail_read(index, e, &tv);
+	if (ent->loaded && ent->manifest_gen == e->manifest_gen && ent->appends == appends &&
+		ent->tail_blk == tv.tail_blk && ent->tail_seq == tv.tail_seq &&
+		ent->cd_head == tv.col_delta.delta_head_blkno && ent->cd_npages == tv.col_delta.npages)
 		return ent;
 	sift_cd_remap_free(ent->rm);
 	old = MemoryContextSwitchTo(c->cx);
-	ent->rm = remap_load(index, e, &ent->chain_npages);
+	ent->rm = remap_load(index, e, &tv, 0, &ent->chain_npages);
 	MemoryContextSwitchTo(old);
 	ent->manifest_gen = e->manifest_gen;
 	ent->appends = appends;
+	ent->tail_blk = tv.tail_blk;
+	ent->tail_seq = tv.tail_seq;
+	ent->cd_head = tv.col_delta.delta_head_blkno;
+	ent->cd_npages = tv.col_delta.npages;
 	ent->loaded = true;
 	return ent;
 }

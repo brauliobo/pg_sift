@@ -82,7 +82,11 @@ sift_test_f2_l0_hot_dirs(PG_FUNCTION_ARGS)
 	int			n = 0;
 
 	for (int i = 0; i < mr.n; i++)
-		n += mr.entries[i].l0_slab_blk != InvalidBlockNumber && sift_l0_slab_is_dir(rel, mr.entries[i].part_id, mr.entries[i].l0_slab_blk);
+	{
+		BlockNumber l0_head = sift_part_l0_head(rel, &mr.entries[i]);
+
+		n += l0_head != InvalidBlockNumber && sift_l0_slab_is_dir(rel, mr.entries[i].part_id, l0_head);
+	}
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_INT32(n);
 }

@@ -12,6 +12,7 @@
 #include "col/f2/agg/proj/in_seek.h"
 #include "col/am.h"
 #include "col/f2/proj/overlay.h"
+#include "core/f2/gate.h"
 #include "core/memtrack.h"
 #include "miscadmin.h"
 
@@ -364,6 +365,7 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 		}
 	MemoryContextDelete(s->seek_cx);
 	s->nbase = s->ctx.base.n - nskip;
+	SIFT_F2_GATE(SIFT_F2_GATE_PROJ_SCAN_REST);
 	if (!sift_agg_host_scan_rest(h, s->ctx.plan, skip, nskip, leaves, nleaves, rest_row, s) || s->rest_over)
 		return false;
 	sift_proj_merge_add(s->merge, sift_proj_topk_stream(s->rest));
