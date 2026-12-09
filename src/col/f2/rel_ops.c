@@ -11,6 +11,7 @@
 #include "col/f2/rel_ops.h"
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
+#include "col/f2/preagg/v2.h"
 #include "core/dispatch.h"
 #include "core/limits.h"
 #include "core/sift.h"
@@ -24,8 +25,15 @@ sift_f2_max_leaves(void)
 void
 sift_f2_init_rel(Relation index, SiftColRel *r, const SiftColDef *defs, char **names)
 {
+	const char *preagg = sift_col_options_preagg(index);
+	SiftPreaggDecl decl;
+	bool		off;
+	const char *bad;
+
 	sift_col_parse_compression(index, names, r->schema->ncols, NULL);
-	sift_col_validate_rollups(index, r, names);
+	bad = sift_preagg_decl_parse(preagg, r->schema, true, &decl, &off);
+	if (bad != NULL)
+		sift_col_option_error("preagg", preagg, bad);
 }
 
 /*

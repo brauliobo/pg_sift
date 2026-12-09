@@ -403,7 +403,7 @@ test_proj_agg_oom_growth(void)
 	for (proj_key = 0; proj_key < 64; proj_key++)
 		run_touch(NULL);
 	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 64, "the table kept after the failure still finds every group (%llu)", (unsigned long long) sift_proj_cube_size(proj_cur));
-	SIFT_CHECKF(touch_fails_at(1), "the 65th group fails to grow its hashes");
+	SIFT_CHECKF(touch_fails_at(1), "the 65th group fails to grow the group array");
 	for (proj_key = 0; proj_key < 200; proj_key++)
 		run_touch(NULL);
 	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 200, "the cube grows past the failure (%llu groups)", (unsigned long long) sift_proj_cube_size(proj_cur));

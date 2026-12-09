@@ -132,7 +132,16 @@ order_array_syntax(const char *value)
 	return sift_crun_syntax(sift_cpagg_auto_list(value, &autolist));
 }
 
-SYNTAX_VALIDATOR(preagg, sift_cpagg_syntax(value))
+static const char *
+preagg_syntax(const char *value)
+{
+	SiftPreaggDecl decl;
+	bool		off;
+
+	return sift_preagg_decl_parse(value, NULL, false, &decl, &off) == NULL ? NULL : sift_cpagg_syntax(value);
+}
+
+SYNTAX_VALIDATOR(preagg, preagg_syntax(value))
 SYNTAX_VALIDATOR(rollup, sift_cpagg_rollup_syntax(value))
 SYNTAX_VALIDATOR(rollup_dims, sift_cpagg_rows_syntax(value))
 SYNTAX_VALIDATOR(rollup_leaves, sift_cpagg_rollup_syntax(value))
@@ -309,7 +318,7 @@ sift_col_init(void)
 						 "chunk compression: auto, none, lz4, zstd, encodings; per column: 'auto; col=zstd:9'",
 						 "", sift_col_validate_compression, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "preagg",
-						 "pre-aggregates of every unit: default, off, or cube(dim: measure, ...; dim2: ...)",
+						 "pre-aggregates of every unit: basic (Format 2 default), off, or cube(dim: measure, ...; dim2: ...)",
 						 "", sift_col_validate_preagg, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "buckets",
 						 "Format 2.0: the numeric leaves of map values and list elements whose values every element cube counts in five bins around two cuts, so that count(*) FILTER (WHERE value >= c1) and the like read the cubes: 'metrics.*: [6.0, 8.0]; items[].weight: [1, 5]' (default none)",

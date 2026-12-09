@@ -256,7 +256,7 @@ sift_p1_summary_begin(const SiftF2Rel *f, Size budget, uint64 seed)
 			cs->f8_samp = palloc((Size) f8_cap * sizeof(double));
 		}
 	}
-	if (f->spec.preagg)
+	if (f->spec.preagg && f->spec.preagg_decl != NULL)
 	{
 		sum->preagg_cap = (uint32) Min((Size) SIFT_P1_PREAGG_SAMPLES, Max((Size) 256, budget / 256));
 		sum->preagg_mem_cap = Max((Size) 32 * 1024, Min((Size) 8 * 1024 * 1024, budget / 16));

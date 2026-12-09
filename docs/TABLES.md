@@ -117,7 +117,7 @@ Eleven options are documented: 5 core storage options, and 6 analytical options 
 |---|---|---|---|
 | `scope` | `''` | `'name: fk -> rel(member, key) [\| rel2(via, key) via rel3(via, member)]'` | Entity-Once tenant and hierarchy scopes ([SCOPES.md](SCOPES.md)) |
 | `connect` | `''` (auto) | `'fk -> [schema.]parent(key)'` | Parent-child connection for a soft foreign key; real foreign keys are discovered automatically |
-| `preagg` | `''` (auto) | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregates ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
+| `preagg` | `'basic'` | `basic`, `off`, `cube(...); rollup(...)` | Granule count summaries and declared cubes ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches: `hll` for `sift.approx_count_distinct()`, `kll` for `sift.approx_percentile()` and `sift.approx_quantiles()` ([ANALYTICS.md](ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct)) |
 | `skip_index` | `''` | `'col:bloom, col:trigram'` | Opt-in high-cardinality skip indexes; the others are automatic |
 | `time_slice` | `''` (off) | `'off'`, `'[N] day\|week\|month\|quarter\|year'` | Partition Format Major 2 parts into deterministic time epochs while keeping `key_order` sort order inside each epoch ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |

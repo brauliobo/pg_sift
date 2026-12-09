@@ -64,14 +64,6 @@ parse_rollups(Relation index, const SiftColRel *r, char **names, SiftCPaggSpec *
 		sift_col_option_error("rollup_columns", sift_col_options_rollup_columns(index), err);
 }
 
-void
-sift_col_validate_rollups(Relation index, const SiftColRel *r, char **names)
-{
-	SiftCPaggSpec scratch = {0};
-
-	parse_rollups(index, r, names, &scratch);
-}
-
 static char *
 hll_sketch_columns(const char *sketches)
 {

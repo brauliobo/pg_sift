@@ -496,7 +496,8 @@ typedef struct SiftPreaggPlan
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggPlan;
 
-/* False when the rows have no column a cube can hold; the parts that share a plan (SiftRows.preagg_share) take the one made from the rows of the first when their columns hold it */
+/* Parts sharing a plan reuse its cubes when their columns hold them. */
+extern void sift_preagg_basic_plan(int ncols, SiftPreaggPlan *plan);
 extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan);
 
 typedef struct SiftPreaggBuild SiftPreaggBuild;
@@ -561,7 +562,6 @@ sift_preagg_budget_use(SiftPreaggBudget *b, bool exempt, bool elements, uint64 b
 typedef struct SiftPreaggShare
 {
 	bool		planned;
-	bool		has_plan;
 	SiftPreaggPlan plan;
 	SiftPreaggBudget budget;
 } SiftPreaggShare;
@@ -581,6 +581,8 @@ extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
+
+extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
 
 /* ---- joining ---- */
 

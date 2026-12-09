@@ -35,7 +35,6 @@ extern uint64 am_leaf_plan;
 
 extern uint32 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols);
 extern void sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *policies);
-extern void sift_col_validate_rollups(Relation index, const SiftColRel *rel, char **names);
 extern void sift_col_alter_reconcile(Relation index);
 extern void sift_list_lookup_format1(Relation index);
 

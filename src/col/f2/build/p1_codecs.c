@@ -680,7 +680,7 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 				sc->skip_colmask |= UINT64CONST(1) << c;
 		}
 	}
-	if (f->spec.preagg && preagg_rb != NULL && preagg_rb->n >= 64)
+	if (preagg_rb != NULL && preagg_rb->n >= 64)
 	{
 		SiftColIn  *cols = palloc((Size) nc * sizeof(SiftColIn));
 		SiftRows	srows = sift_rowbuf_rows(preagg_rb, cols, &f->spec);

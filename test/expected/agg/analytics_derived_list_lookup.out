@@ -45,7 +45,7 @@ CREATE INDEX t_facts_col ON t_facts USING sift_col
   (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
 WITH (key_order = 'entity_id, event_date',
       paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
-      buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
+      preagg = 'rollup(metrics.*)', buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
       scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
 CREATE FUNCTION pg_temp.derived_cubes(regclass)
 RETURNS TABLE(part_gen bigint, granules int, covered int, core boolean, bytes bigint)
@@ -132,7 +132,7 @@ VACUUM (FREEZE, ANALYZE) t_order_facts;
 CREATE INDEX t_order_facts_col ON t_order_facts USING sift_col (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
 WITH (key_order = 'entity_id, event_date',
       paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
-      buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
+      preagg = 'rollup(metrics.*)', buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
       scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
 CREATE TABLE t_metric_map (k text PRIMARY KEY, mapped_key text NOT NULL);
 INSERT INTO t_metric_map VALUES ('k', 'mapped');

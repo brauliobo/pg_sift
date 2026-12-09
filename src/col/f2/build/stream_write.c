@@ -532,7 +532,14 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 		uint32		grows = (uint32) Max(sift_f2_granule_rows(), 1);
 
 		w->pa_cap = (uint32) Max(64, (est_rows / Max(grows / 2, 1)) + 64);
-		if (shared != NULL && shared->has_preagg_plan)
+		if (f->spec.preagg_decl == NULL)
+		{
+			SiftPreaggPlan plan;
+
+			sift_preagg_basic_plan(nc, &plan);
+			w->pa = sift_preagg_v2_begin(&plan, w->pa_cap, NULL);
+		}
+		else if (shared != NULL && shared->has_preagg_plan)
 			w->pa = sift_preagg_v2_begin(&shared->preagg_plan, w->pa_cap, NULL);
 	}
 	{

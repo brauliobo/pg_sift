@@ -6,6 +6,8 @@ F2_TESTS = col/f2/check_blocks core/xid_cache core/f2/fsm_corrupt_pages core/f2/
 
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c
+
 LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/prefetch_plan = col/f2/prefetch/prefetch.c
@@ -55,7 +57,7 @@ LIB_col/f2/cube/refresh = $(SCOPE_CUBE_META) col/f2/cube/sdict.c col/f2/cube/emi
 TESTS += col/f2/delvec_preagg_keystore
 AUTOSTUB += col/f2/delvec_preagg_keystore
 XFLAGS_col/f2/delvec_preagg_keystore = $(XFLAGS_BASE)
-LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c core/f2/fsm/release_guard.c
+LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c core/f2/fsm/release_guard.c
 
 TESTS += col/f2/build/stream_row_elems
 AUTOSTUB += col/f2/build/stream_row_elems
@@ -71,17 +73,17 @@ LIB_col/f2/build/stage_claims = col/f2/build/stage.c col/f2/build/stage_merge.c 
 TESTS += col/f2/preagg/delta_fact
 AUTOSTUB += col/f2/preagg/delta_fact
 XFLAGS_col/f2/preagg/delta_fact = $(XFLAGS_BASE)
-LIB_col/f2/preagg/delta_fact = col/f2/preagg/v2.c col/f2/preagg/delta.c
+LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD) col/f2/preagg/delta.c
 
 TESTS += col/f2/preagg/v2_dist_lazy
 AUTOSTUB += col/f2/preagg/v2_dist_lazy
 XFLAGS_col/f2/preagg/v2_dist_lazy = $(XFLAGS_BASE)
-LIB_col/f2/preagg/v2_dist_lazy =
+LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c
 
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
 XFLAGS_col/f2/build_regress = $(XFLAGS_BASE)
-LIB_col/f2/build_regress = col/f2/preagg/v2.c col/f2/build/stream_aux.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/rowbuf/sort.c core/f2/bulk_run.c
+LIB_col/f2/build_regress = $(PREAGG_BUILD) col/f2/build/stream_aux.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/rowbuf/sort.c core/f2/bulk_run.c
 
 TESTS += col/f2/stream_tranche
 AUTOSTUB += col/f2/stream_tranche
@@ -148,7 +150,7 @@ FX_col/f2/compact/hybrid_dict = $(CPU)
 TESTS += col/f2/compact/hybrid_splice
 AUTOSTUB += col/f2/compact/hybrid_splice
 XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
-LIB_col/f2/compact/hybrid_splice = col/f2/preagg/v2.c col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c
+LIB_col/f2/compact/hybrid_splice = $(PREAGG_BUILD) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c
 
 TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux
@@ -158,7 +160,7 @@ LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c
 TESTS += col/f2/preagg_hybrid_safety
 AUTOSTUB += col/f2/preagg_hybrid_safety
 XFLAGS_col/f2/preagg_hybrid_safety = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
-LIB_col/f2/preagg_hybrid_safety = core/par/arena.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/delta.c
+LIB_col/f2/preagg_hybrid_safety = core/par/arena.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/delta.c
 
 TESTS += col/f2/cube/sdict_grow
 AUTOSTUB += col/f2/cube/sdict_grow
@@ -180,7 +182,7 @@ LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c col/f2/
 TESTS += col/f2/preagg/elem_priority
 AUTOSTUB += col/f2/preagg/elem_priority
 XFLAGS_col/f2/preagg/elem_priority = $(XFLAGS_BASE)
-LIB_col/f2/preagg/elem_priority = col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c
+LIB_col/f2/preagg/elem_priority = col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c
 
 TESTS += col/f2/wide_visit
 AUTOSTUB += col/f2/wide_visit
@@ -199,3 +201,7 @@ XFLAGS_col/f2/defaults_and_paths_guards = $(XFLAGS_BASE)
 TESTS += col/f2/cube/ent_month
 AUTOSTUB += col/f2/cube/ent_month
 LIB_col/f2/cube/ent_month = $(filter-out col/f2/cube/ent_month.c,$(LIB_col/f2/cube/merge))
+
+TESTS += col/f2/preagg/merge
+AUTOSTUB += col/f2/preagg/merge
+LIB_col/f2/preagg/merge = $(PREAGG_BUILD) col/f2/preagg/merge.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c

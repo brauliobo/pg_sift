@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "col/f2/preagg/distinct.c"
 #include "col/f2/preagg/v2.c"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -133,22 +134,22 @@ test_wire_parity(void)
 static void
 test_lazy_sets(void)
 {
-	DistAcc		a = {0};
+	SiftPreaggDistinct		a = {0};
 	const SiftDictEnc dict = {.n = 100};
 
-	SIFT_CHECKF(sizeof(DistAcc) <= 24, "a set without values is a header (%zu bytes)", sizeof(DistAcc));
+	SIFT_CHECKF(sizeof(SiftPreaggDistinct) <= 24, "a set without values is a header (%zu bytes)", sizeof(SiftPreaggDistinct));
 	SIFT_CHECK(a.vals == NULL && a.bm == NULL);
-	dist_add(&a, 7, NULL);
-	dist_add(&a, 7, NULL);
+	sift_preagg_distinct_add(&a, 7, NULL, 1);
+	sift_preagg_distinct_add(&a, 7, NULL, 1);
 	SIFT_CHECK(a.n == 1 && a.cap == 4 && dist_mult(&a)[0] == 2);
 	for (int64 v = 0; v < SIFT_PAG_DIST_LIST_MAX; v++)
-		dist_add(&a, v, NULL);
+		sift_preagg_distinct_add(&a, v, NULL, 1);
 	SIFT_CHECKF(a.n == SIFT_PAG_DIST_LIST_MAX && a.cap == SIFT_PAG_DIST_LIST_MAX && !a.over, "64 values fill the list (n=%u cap=%u)", a.n, a.cap);
 	SIFT_CHECK(dist_mult(&a)[0] == 3 && dist_mult(&a)[1] == 1);
-	dist_add(&a, 1000, NULL);
+	sift_preagg_distinct_add(&a, 1000, NULL, 1);
 	SIFT_CHECK(a.over && a.n == SIFT_PAG_DIST_LIST_MAX);
-	a = (DistAcc) {0};
-	dist_add(&a, 3, &dict);
+	a = (SiftPreaggDistinct) {0};
+	sift_preagg_distinct_add(&a, 3, &dict, 1);
 	SIFT_CHECK(a.vals == NULL && a.bm != NULL && (a.bm[0] & (1 << 3)));
 	pgshim_reset();
 }

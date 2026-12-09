@@ -249,8 +249,8 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 	return n;
 }
 
-static bool
-same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
+bool
+sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 {
 	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) == 0 &&
 		(!(a->flags & SIFT_PCUBE_ELEM_ENUM) || a->enum_leaf == b->enum_leaf) &&
@@ -358,7 +358,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 		{
 			const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
 
-			if (!same_cube(&cd[k], &cube[k]))
+			if (!sift_preagg_same_cube(&cd[k], &cube[k]))
 			{
 				pfree(sec);
 				goto done;

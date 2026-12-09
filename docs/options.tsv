@@ -36,7 +36,7 @@ sift_col(dead_rewrite_pct)	sift_col	`0..100`	Dead-row percentage triggering comp
 sift_col(key_order)	sift_col	`'c1 [DESC], ...'` (1..8), `auto`, `off`	Physical sort and partition key inside Format Major 2 parts	ANALYTICS.md#2-physical-sort-and-partitioning-key_order	5.0	
 sift_col(list_lookup)	sift_col	lookup declaration	Store derived per-fact list cubes under two Format 2 key journals	ANALYTICS.md#derived-list-keys-list_lookup	6.0
 sift_col(paths)	sift_col	`auto` or path spec	JSONB shredding paths	ANALYTICS.md#4-shredding-jsonb-columns-paths	3.4	
-sift_col(preagg)	sift_col	`auto`, `off`, `cube(...); rollup(...); calendar(...)`	Granule pre-aggregate cube, rollup, and calendar definitions	ANALYTICS.md#3-pre-aggregates-preagg	3.0	
+sift_col(preagg)	sift_col	`basic` (default), `off`, `cube(...); rollup(...)`	Format 2 granule count summaries and declared cubes or rollups	ANALYTICS.md#3-pre-aggregates-preagg	3.0	
 sift_col(projection)	sift_col	tag string	Named projection registry tag	REFERENCE.md#column-index-and-scopes	5.0	
 sift_col(scope)	sift_col	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	SCOPES.md#1-declaring-a-scope	5.0	
 sift_col(skip_index)	sift_col	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	ANALYTICS.md#1-designing-a-sift_col-index	6.0	
@@ -65,7 +65,7 @@ sift_table(key_order)	sift_table	`'c1 [DESC], ...'` (1..8)	Online physical sort 
 sift_table(paths)	sift_table	`auto` or path spec	JSONB shredding paths	TABLES.md#3-per-table-options-11-options	6.0	
 sift_table(scope)	sift_table	`'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'`	Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering	TABLES.md#3-per-table-options-11-options	6.0	
 sift_table(connect)	sift_table	`'fk -> [schema.]parent(key)'`	Connect up to 32 parent sift_col indexes for heap-free parent joins	TABLES.md#3-per-table-options-11-options	6.0	
-sift_table(preagg)	sift_table	`auto`, `off`, `cube(...); rollup(...); calendar(...)`	Granule pre-aggregate cube, rollup, and calendar definitions	TABLES.md#3-per-table-options-11-options	6.0	
+sift_table(preagg)	sift_table	`basic` (default), `off`, `cube(...); rollup(...)`	Format 2 granule count summaries and declared cubes or rollups	TABLES.md#3-per-table-options-11-options	6.0	
 sift_table(sketches)	sift_table	`'hll(col, ...); kll(col, ...)'`	Opt-in approximate sketches for sift.approx_count_distinct() and quantiles	TABLES.md#3-per-table-options-11-options	6.0	
 sift_table(skip_index)	sift_table	`'column: bloom'`, `'column: trigram'`, comma separated	High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE	TABLES.md#3-per-table-options-11-options	6.0	
 sift_table(time_slice)	sift_table	`'off'`, `'[N] day|week|month|quarter|year'`	Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order	TABLES.md#3-per-table-options-11-options	6.0	

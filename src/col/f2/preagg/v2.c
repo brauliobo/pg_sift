@@ -12,57 +12,12 @@
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/limits.h"
+#include "col/f2/preagg/distinct.h"
+#include "col/f2/preagg/engine.h"
+#include "col/f2/preagg/measure.h"
 #include "core/memtrack.h"
-#include "port/pg_bitutils.h"
 
 /* ---- the cells of a granule ---- */
-
-typedef struct MeasAcc
-{
-	uint64		count;
-	uint32		flags;
-	uint32		non_finite;
-	uint64		sum_lo;
-	int64		sum_hi;
-	int64		mn,
-				mx;
-	double		fsum,
-				fcomp,
-				fmin,
-				fmax;
-} MeasAcc;
-
-/* The distinct values of a cell: the list (vals, then cap multiplicities of 1, 2 or 3 for >= 3) grows by doubling up to SIFT_PAG_DIST_LIST_MAX, the bitmap of dictionary codes comes with its first code */
-typedef struct DistAcc
-{
-	uint8		n;
-	uint8		cap;
-	bool		over;
-	int64	   *vals;
-	uint8	   *bm;
-} DistAcc;
-
-static inline uint8 *
-dist_mult(const DistAcc *a)
-{
-	return (uint8 *) (a->vals + a->cap);
-}
-
-static void
-dist_grow(DistAcc *a)
-{
-	const uint8 cap = a->cap == 0 ? 4 : (uint8) (a->cap * 2);
-	int64	   *vals = palloc((Size) cap * (sizeof(int64) + 1));
-
-	if (a->n > 0)
-	{
-		memcpy(vals, a->vals, (Size) a->n * sizeof(int64));
-		memcpy(vals + cap, dist_mult(a), a->n);
-		pfree(a->vals);
-	}
-	a->vals = vals;
-	a->cap = cap;
-}
 
 typedef struct Grp
 {
@@ -71,9 +26,9 @@ typedef struct Grp
 	uint8		nullmask;
 	uint8		flags;
 	int64		key[SIFT_PREAGG_MAX_DIMS];
-	MeasAcc	   *m;
-	MeasAcc	   *fm;
-	DistAcc    *d;
+	SiftPreaggMeasure	   *m;
+	SiftPreaggMeasure	   *fm;
+	SiftPreaggDistinct    *d;
 	SiftPreaggBins bins;
 	SiftPreaggBins fact_bins;
 	SiftPreaggElemEnum elem_enum;
@@ -99,9 +54,7 @@ typedef struct GranCtx
 	const SiftColIn *cols;
 	const SiftDictEnc *const *dicts;
 	Grp		   *grp;
-	int			ngrp;
-	int		   *slot;
-	uint32		mask;
+	SiftPreaggEngine engine;
 	uint32		enum_dict_n;
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
@@ -147,92 +100,6 @@ sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBud
 	return b;
 }
 
-static void
-meas_add_int(MeasAcc *a, int64 v)
-{
-	if (a->count == 0)
-		a->mn = a->mx = v;
-	else
-	{
-		a->mn = Min(a->mn, v);
-		a->mx = Max(a->mx, v);
-	}
-	a->count++;
-	sift_pag_sum_add(&a->sum_lo, &a->sum_hi, v);
-}
-
-static void
-meas_add_float(MeasAcc *a, double v)
-{
-	double		t;
-
-	a->count++;
-	if (isnan(v))
-	{
-		a->flags |= SIFT_PM_HAS_NAN;
-		a->non_finite++;
-		return;
-	}
-	if (isinf(v))
-	{
-		a->flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
-		a->non_finite++;
-	}
-	else
-	{
-		t = a->fsum + v;
-		a->fcomp += fabs(a->fsum) >= fabs(v) ? (a->fsum - t) + v : (v - t) + a->fsum;
-		a->fsum = t;
-		if (!isfinite(t) || !isfinite(a->fcomp))
-			a->flags |= SIFT_PM_SUM_OVERFLOW;
-	}
-	if (!(a->flags & SIFT_PM_HAS_NONNAN))
-		a->fmin = a->fmax = v;
-	else
-	{
-		a->fmin = v < a->fmin ? v : a->fmin;
-		a->fmax = v > a->fmax ? v : a->fmax;
-	}
-	a->flags |= SIFT_PM_HAS_NONNAN;
-}
-
-static void
-dist_add(DistAcc *a, int64 v, const SiftDictEnc *dict)
-{
-	if (dict != NULL)
-	{
-		if (a->over)
-			return;
-		if (dict->n > SIFT_PAG_DIST_BM_BITS || (uint64) v >= dict->n)
-		{
-			a->over = true;
-			return;
-		}
-		if (a->bm == NULL)
-			a->bm = palloc0((dict->n + 7) / 8);
-		a->bm[v >> 3] |= (uint8) (1 << (v & 7));
-		return;
-	}
-	if (a->over)
-		return;
-	for (uint32 i = 0; i < a->n; i++)
-		if (a->vals[i] == v)
-		{
-			if (dist_mult(a)[i] < 3)
-				dist_mult(a)[i]++;
-			return;
-		}
-	if (a->n == SIFT_PAG_DIST_LIST_MAX)
-	{
-		a->over = true;
-		return;
-	}
-	if (a->n == a->cap)
-		dist_grow(a);
-	dist_mult(a)[a->n] = 1;
-	a->vals[a->n++] = v;
-}
-
 /* The value of row r of a dimension or distinct column: false for NULL; a NULL flag always has one */
 static bool
 col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
@@ -253,43 +120,50 @@ col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 	return true;
 }
 
-static uint64
-key_hash(const GranCtx *x, uint8 nullmask, const int64 *key)
+typedef struct GranuleKey
 {
-	uint64		h = sift_fmix64(nullmask + 1);
+	const GranCtx *granule;
+	const int64 *key;
+	uint8		nullmask;
+} GranuleKey;
 
-	for (int d = 0; d < x->cd->ndims; d++)
-		h = sift_fmix64(h ^ (uint64) key[d]) + d;
-	return h;
+static bool
+granule_key_equal(const void *probe, uint64 i)
+{
+	const GranuleKey *key = probe;
+	const Grp  *group = &key->granule->grp[i];
+
+	return group->nullmask == key->nullmask && memcmp(group->key, key->key, sizeof(int64) * key->granule->cd->ndims) == 0;
+}
+
+static void
+granule_group_init(const void *probe, uint64 id)
+{
+	const GranuleKey *key = probe;
+	const SiftPreaggCubeDesc *cd = key->granule->cd;
+	Grp		   *group = &key->granule->grp[id];
+
+	*group = (Grp) {
+		.nullmask = key->nullmask,
+		.m = palloc0(Max(cd->nmeasures, 1) * sizeof(SiftPreaggMeasure)),
+		.fm = (cd->flags & SIFT_PCUBE_PER_FACT) ? palloc0(Max(cd->nmeasures, 1) * sizeof(SiftPreaggMeasure)) : NULL,
+		.d = palloc0(Max(sift_pag_cell_ndist(cd), 1) * sizeof(SiftPreaggDistinct))
+	};
+	memcpy(group->key, key->key, sizeof(int64) * cd->ndims);
 }
 
 static Grp *
 group_of(GranCtx *x, uint8 nullmask, const int64 *key, bool *full)
 {
-	uint32		h = (uint32) key_hash(x, nullmask, key) & x->mask;
 	const SiftPreaggCubeDesc *cd = x->cd;
+	const uint64 hash = sift_preagg_key_hash(nullmask, key, cd->ndims);
+	const uint64 id = sift_preagg_engine_group(&x->engine, hash, &(GranuleKey) {x, key, nullmask},
+												  granule_key_equal, granule_group_init, cd->max_groups_per_gran);
 
-	for (; x->slot[h] >= 0; h = (h + 1) & x->mask)
-	{
-		Grp		   *g = &x->grp[x->slot[h]];
-
-		if (g->nullmask == nullmask && memcmp(g->key, key, sizeof(int64) * cd->ndims) == 0)
-			return g;
-	}
-	if (x->ngrp == (int) cd->max_groups_per_gran)
-	{
-		*full = true;
-		return NULL;
-	}
-	x->slot[h] = x->ngrp;
-	x->grp[x->ngrp] = (Grp) {
-		.nullmask = nullmask,
-		.m = palloc0(Max(cd->nmeasures, 1) * sizeof(MeasAcc)),
-		.fm = (cd->flags & SIFT_PCUBE_PER_FACT) ? palloc0(Max(cd->nmeasures, 1) * sizeof(MeasAcc)) : NULL,
-		.d = palloc0(Max(sift_pag_cell_ndist(cd), 1) * sizeof(DistAcc))
-	};
-	memcpy(x->grp[x->ngrp].key, key, sizeof(int64) * cd->ndims);
-	return &x->grp[x->ngrp++];
+	if (id != PG_UINT64_MAX)
+		return &x->grp[id];
+	*full = true;
+	return NULL;
 }
 
 static void
@@ -334,13 +208,13 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf, bool *full)
 			continue;
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
-			meas_add_float(&g->m[m], c->f[mr]);
+			sift_preagg_add_f8(&g->m[m], c->f[mr]);
 			if (rf != NULL)
 				sift_pag_fact_add_f8(&rf->fsum[m], &rf->fcomp[m], &rf->flags[m], ++rf->cnt[m], c->f[mr]);
 		}
 		else
 		{
-			meas_add_int(&g->m[m], c->i[mr]);
+			sift_preagg_add_i64(&g->m[m], c->i[mr]);
 			if (rf != NULL)
 			{
 				rf->cnt[m]++;
@@ -363,7 +237,7 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf, bool *full)
 		int64		v;
 
 		if (col_value(c, SIFT_PDIM_INT64, dr, &v))
-			dist_add(&g->d[slot], v, c->kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL);
+			sift_preagg_distinct_add(&g->d[slot], v, c->kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL, 1);
 	}
 }
 
@@ -389,7 +263,7 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, const RowFactAcc *rfa, int nrfa)
 
 				favg = (double) isum / (double) rfa[k].cnt[m];
 			}
-			meas_add_float(&g->fm[m], favg);
+			sift_preagg_add_f8(&g->fm[m], favg);
 			if (cd->bin_meas == m + 1)
 				g->fact_bins.n[sift_pag_bin_f8(cd->bin_cut, favg)]++;
 		}
@@ -410,89 +284,6 @@ grp_cmp(const void *a, const void *b)
 	return 0;
 }
 
-typedef struct DistItem
-{
-	int64		v;
-	uint8		mult;
-} DistItem;
-
-static int
-u32_cmp(const void *a, const void *b)
-{
-	const int64 x = ((const DistItem *) a)->v,
-				y = ((const DistItem *) b)->v;
-
-	return x < y ? -1 : x > y;
-}
-
-/* The set of distinct values as the bytes it is stored in, appended to the stream of the granule */
-static SiftPreaggDistRef
-put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
-{
-	SiftPreaggDistRef ref = {.off = (uint32) dist->len};
-
-	if (dict != NULL)
-	{
-		const uint32 bytes = (dict->n + 7) / 8;
-		uint32		cnt = 0;
-		uint32		codes[SIFT_PAG_DIST_LIST_MAX];
-
-		if (a->over)
-		{
-			ref.mode = SIFT_PDIST_OVERFLOW;
-			return ref;
-		}
-		for (uint32 i = 0; a->bm != NULL && i < bytes; i++)
-			cnt += pg_popcount32(a->bm[i]);
-		if (cnt == 0)
-			ref.mode = SIFT_PDIST_EMPTY;
-		else if (cnt <= SIFT_PAG_DIST_LIST_MAX && cnt * sizeof(uint32) < bytes)
-		{
-			uint32		k = 0;
-
-			for (uint32 v = 0; v < dict->n && k < lengthof(codes); v++)
-				if (a->bm[v >> 3] & (1 << (v & 7)))
-					codes[k++] = v;
-			sift_part_buf_append(dist, codes, (uint64) cnt * sizeof(uint32));
-			ref.mode = SIFT_PDIST_U32_LIST;
-		}
-		else if (bytes <= UINT16_MAX)
-		{
-			sift_part_buf_append(dist, a->bm, bytes);
-			ref.mode = SIFT_PDIST_DICT_BM;
-		}
-		else
-		{
-			a->over = true;
-			ref.mode = SIFT_PDIST_OVERFLOW;
-		}
-	}
-	else if (a->over)
-		ref.mode = SIFT_PDIST_OVERFLOW;
-	else if (a->n > 0)
-	{
-		DistItem	items[SIFT_PAG_DIST_LIST_MAX];
-		int64		vals[SIFT_PAG_DIST_LIST_MAX];
-		uint8		mbytes[(SIFT_PAG_DIST_LIST_MAX + 3) / 4] = {0};
-
-		for (uint32 i = 0; i < a->n; i++)
-			items[i] = (DistItem) {a->vals[i], dist_mult(a)[i]};
-		qsort(items, a->n, sizeof(DistItem), u32_cmp);
-		for (uint32 i = 0; i < a->n; i++)
-		{
-			vals[i] = items[i].v;
-			mbytes[i >> 2] |= (uint8) ((items[i].mult & 3) << ((i & 3) * 2));
-		}
-		sift_part_buf_append(dist, vals, (uint64) a->n * sizeof(int64));
-		sift_part_buf_append(dist, mbytes, (a->n + 3) / 4);
-		ref.mode = SIFT_PDIST_I64_LIST;
-		ref.count = (uint8) a->n;
-	}
-	SIFT_INVARIANT(dist->len - ref.off <= UINT16_MAX, "preagg distinct set length fits uint16");
-	ref.len = (uint16) (dist->len - ref.off);
-	return ref;
-}
-
 static void
 put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 {
@@ -507,26 +298,14 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 	sift_part_buf_append(cells, &gh, sizeof(gh));
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
-		const MeasAcc *a = &g->m[m];
-		SiftPreaggMeasure pm = {.count_nonnull = a->count,.flags = a->flags};
+		SiftPreaggMeasure pm = g->m[m];
 
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-		{
 			pm.flags |= SIFT_PM_IS_FLOAT;
-			pm.non_finite = a->non_finite;
-			pm.u.f.sum_hi = a->fsum;
-			pm.u.f.sum_lo = a->fcomp;
-			pm.u.f.min_f = a->fmin;
-			pm.u.f.max_f = a->fmax;
-		}
-		else
+		else if (cd->meas_kind[m] == SIFT_PMEAS_NUM64)
 		{
-			pm.flags |= cd->meas_kind[m] == SIFT_PMEAS_NUM64 ? SIFT_PM_IS_NUM64 : 0;
-			pm.scale = cd->meas_kind[m] == SIFT_PMEAS_NUM64 ? x->cols[cd->meas_leaf[m]].scale : 0;
-			pm.u.i.sum_lo = (int64) a->sum_lo;
-			pm.u.i.sum_hi = a->sum_hi;
-			pm.u.i.min_i = a->mn;
-			pm.u.i.max_i = a->mx;
+			pm.flags |= SIFT_PM_IS_NUM64;
+			pm.scale = x->cols[cd->meas_leaf[m]].scale;
 		}
 		sift_part_buf_append(cells, &pm, sizeof(pm));
 	}
@@ -536,13 +315,9 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 		sift_part_buf_append(cells, &g->fact_count, sizeof(g->fact_count));
 		for (int m = 0; m < cd->nmeasures; m++)
 		{
-			const MeasAcc *a = &g->fm[m];
-			SiftPreaggMeasure pm = {
-				.count_nonnull = a->count,
-				.flags = a->flags | SIFT_PM_IS_FLOAT,
-				.non_finite = a->non_finite,
-				.u.f = {.sum_hi = a->fsum,.sum_lo = a->fcomp,.min_f = a->fmin,.max_f = a->fmax}
-			};
+			SiftPreaggMeasure pm = g->fm[m];
+
+			pm.flags |= SIFT_PM_IS_FLOAT;
 
 			sift_part_buf_append(cells, &pm, sizeof(pm));
 		}
@@ -555,7 +330,7 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 	for (uint32 slot = 0; slot < nd; slot++)
 	{
 		const int	d = cd->bin_meas != 0 ? (int) (slot / (SIFT_PAG_NBINS + 1)) : (int) slot;
-		const SiftPreaggDistRef ref = put_dist(dist, &g->d[slot], x->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL);
+		const SiftPreaggDistRef ref = sift_preagg_distinct_write(dist, &g->d[slot], x->cols[cd->dist_leaf[d]].kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL);
 
 		if (ref.mode == SIFT_PDIST_OVERFLOW)
 			((SiftPreaggGroupHdr *) (cells->data + gh_off))->flags |= SIFT_PGRP_DIST_OVERFLOW;
@@ -711,10 +486,17 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
 	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && cols[cd->dim_leaf[0]].group1 == 0;
-	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts};
-	const uint32 size = pg_nextpower2_32(Max(cd->max_groups_per_gran, 4) * 2);
+	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts,.engine = {.cx = CurrentMemoryContext}};
 	bool		full = false;
 
+	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->flags == 0)
+	{
+		const SiftPreaggGroupHdr count = {.row_count = (uint64) nrows};
+
+		sift_part_buf_append(cells, &count, sizeof(count));
+		*ncells = 1;
+		return true;
+	}
 	if (!cube_exact(cd, cols, ncols, nrows, nvals))
 		return false;
 	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
@@ -729,9 +511,6 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 			x.enum_hash[k] = sift_pag_enum_hash(ed->p[k], ed->len[k]);
 	}
 	x.grp = palloc(Min(cd->max_groups_per_gran, (uint32) (nvals + (row_dim ? nrows : 0))) * sizeof(Grp) + sizeof(Grp));
-	x.slot = palloc(size * sizeof(int));
-	memset(x.slot, 0xFF, size * sizeof(int));
-	x.mask = size - 1;
 	if (nvals == 0 && !row_dim)
 	{
 		uint8		snull = 0;
@@ -744,13 +523,13 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 	fold_rows(&x, len, nrows, &full);
 	if (full)
 		return false;
-	qsort(x.grp, x.ngrp, sizeof(Grp), grp_cmp);
-	for (int i = 0; i < x.ngrp; i++)
+	qsort(x.grp, x.engine.ngroups, sizeof(Grp), grp_cmp);
+	for (int i = 0; i < x.engine.ngroups; i++)
 	{
 		put_group(cells, dist, &x, &x.grp[i]);
 		*cflags |= x.grp[i].nullmask != 0 ? SIFT_PCUBE_NULL_GROUPS : 0;
 	}
-	*ncells = x.ngrp;
+	*ncells = x.engine.ngroups;
 	return true;
 }
 

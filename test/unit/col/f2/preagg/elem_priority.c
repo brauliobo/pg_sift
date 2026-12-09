@@ -1,7 +1,4 @@
-/*
- * col/f2/preagg/elem_priority.c - col/f2/preagg/plan.c and elem.c: explicit buckets/rollup/paths element cubes are
- * prioritized ahead of auto row cubes and never starved by SIFT_PREAGG_MAX_CUBES = 16, plus R3 preagg planning checks.
- */
+/* Declared element cubes and the basic count plan. */
 #include "postgres.h"
 
 #include "col/f2/preagg/v2.h"
@@ -59,7 +56,7 @@ check_r3_planning(void)
 	SiftPreaggPlan plan = {0};
 	int			gstart[3] = {0, 160, NROWS};
 	SiftRows	rows = {0};
-	int			idx_doc, idx_l3, idx_l2, idx_del_doc, idx_list_row;
+	int			idx_doc, idx_l3, idx_l2;
 
 	for (int r = 0; r < NROWS; r++)
 	{
@@ -128,11 +125,11 @@ check_r3_planning(void)
 	};
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 2, &plan));
-	SIFT_CHECKF(plan.ncubes == SIFT_PREAGG_MAX_CUBES, "expected %d cubes, got %d", SIFT_PREAGG_MAX_CUBES, plan.ncubes);
+	SIFT_CHECK(plan.ncubes < SIFT_PREAGG_MAX_CUBES);
 
 	/* bucket_dist prioritizes sort_cols[0] (entity_id=1) ahead of a=2 */
 	idx_doc = find_elem_cube(&plan, 5, SIFT_PCUBE_ELEMENTS);
-	SIFT_CHECK(idx_doc == 0);
+	SIFT_CHECK(idx_doc == 1);
 	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 2);
 	SIFT_CHECK(plan.cube[idx_doc].dist_leaf[0] == 1);
 	SIFT_CHECK((plan.exempt & (1U << idx_doc)) != 0);
@@ -151,20 +148,10 @@ check_r3_planning(void)
 	SIFT_CHECK((plan.exempt & (1U << idx_l2)) != 0);
 	SIFT_CHECK((plan.exempt & (1U << idx_l3)) != 0);
 
-	idx_list_row = find_elem_cube2(&plan, 3, 1, SIFT_PCUBE_KIND);
-	SIFT_CHECK(idx_list_row >= 0);
-	SIFT_CHECK((plan.cube[idx_list_row].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) ==
-			   (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM));
-	SIFT_CHECK(plan.cube[idx_list_row].enum_leaf == 10);
+	for (int k = 0; k < plan.ncubes; k++)
+		for (int d = 0; d < plan.cube[k].ndims; d++)
+			SIFT_CHECK(plan.cube[k].dim_leaf[d] < 12);
 
-	/* (deleted_at_nullflag=3, doc#key=5) cube exists and receives edist */
-	idx_del_doc = find_elem_cube2(&plan, 3, 5, SIFT_PCUBE_ELEMENTS);
-	SIFT_CHECK(idx_del_doc >= 0);
-	SIFT_CHECK(plan.cube[idx_del_doc].dim_kind[0] == SIFT_PDIM_NULLFLAG);
-	SIFT_CHECK((plan.cube[idx_del_doc].flags & SIFT_PCUBE_ELEM_ENUM) == 0);
-	SIFT_CHECK(plan.cube[idx_del_doc].ndistinct == 2);
-	SIFT_CHECK(plan.cube[idx_del_doc].dist_leaf[0] == 1);
-	SIFT_CHECK((plan.exempt & (1U << idx_del_doc)) != 0);
 }
 
 static void
@@ -235,7 +222,7 @@ check_nullflag_excluded_from_edist(void)
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
 	idx_doc = find_elem_cube(&plan, 4, SIFT_PCUBE_ELEMENTS);
-	SIFT_CHECK(idx_doc == 0);
+	SIFT_CHECK(idx_doc == 1);
 	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 1);
 	SIFT_CHECK(plan.cube[idx_doc].dist_leaf[0] == 2);
 
@@ -243,7 +230,7 @@ check_nullflag_excluded_from_edist(void)
 	cols[2] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_NUM64, .i = real_vals};
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
 	idx_doc = find_elem_cube(&plan, 4, SIFT_PCUBE_ELEMENTS);
-	SIFT_CHECK(idx_doc == 0);
+	SIFT_CHECK(idx_doc == 1);
 	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 0);
 }
 
@@ -270,7 +257,7 @@ main(void)
 	SiftPreaggPlan plan = {0};
 	int			gstart[2] = {0, NROWS};
 	SiftRows	rows = {0};
-	int			idx_buckets, idx_m1, idx_m2, idx_m3, idx_l2, idx_row;
+	int			idx_buckets;
 
 	for (int r = 0; r < NROWS; r++)
 	{
@@ -337,29 +324,14 @@ main(void)
 	};
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECKF(plan.ncubes == 25 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 25 cubes, got %d", plan.ncubes);
-
-	/* Tier 0: buckets cube (l2 kind=20) must be slot 0 with bin_meas and PER_FACT */
 	idx_buckets = find_elem_cube(&plan, 20, SIFT_PCUBE_KIND);
-	SIFT_CHECKF(idx_buckets == 0, "buckets cube expected at slot 0, got %d", idx_buckets);
+	SIFT_CHECK(idx_buckets == 1);
 	SIFT_CHECK(plan.cube[idx_buckets].bin_meas != 0);
 	SIFT_CHECK((plan.cube[idx_buckets].flags & SIFT_PCUBE_PER_FACT) != 0);
 	SIFT_CHECK(plan.cube[idx_buckets].ndistinct > 0);
 	SIFT_CHECK((plan.exempt & (1U << idx_buckets)) != 0);
-
-	idx_row = find_elem_cube(&plan, 0, SIFT_PCUBE_KIND);
-	SIFT_CHECK(idx_row >= 0);
-	SIFT_CHECK((plan.cube[idx_row].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) ==
-			   (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM));
-	SIFT_CHECK(plan.cube[idx_row].enum_leaf == 20);
-
-	/* Tier 2: all 3 maps (cols 8, 11, 14) + remaining list (col 17) are ahead of auto row cubes */
-	idx_m1 = find_elem_cube(&plan, 8, SIFT_PCUBE_ELEMENTS);
-	idx_m2 = find_elem_cube(&plan, 11, SIFT_PCUBE_ELEMENTS);
-	idx_m3 = find_elem_cube(&plan, 14, SIFT_PCUBE_ELEMENTS);
-	idx_l2 = find_elem_cube(&plan, 17, SIFT_PCUBE_KIND);
-	SIFT_CHECK(idx_m1 > 0 && idx_m2 > 0 && idx_m3 > 0 && idx_l2 > 0);
-	SIFT_CHECK(idx_m1 < 5 && idx_m2 < 5 && idx_m3 < 5 && idx_l2 < 5);
+	SIFT_CHECK(find_elem_cube(&plan, 8, SIFT_PCUBE_ELEMENTS) == -1);
+	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) == -1);
 
 	/* Case 2: declared row cube + rollup on l1 (col 17) + buckets on l2 (col 20) */
 	decl = (SiftPreaggDecl) {0};
@@ -374,10 +346,13 @@ main(void)
 	decl.bcut[0][1] = 8.0;
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECKF(plan.ncubes == 17 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 17 cubes, got %d", plan.ncubes);
-	SIFT_CHECK(find_elem_cube(&plan, 20, SIFT_PCUBE_KIND) == 0);
-	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) == 1);
-	SIFT_CHECK((plan.exempt & (1U << 1)) != 0);
+	SIFT_CHECK(find_elem_cube(&plan, 20, SIFT_PCUBE_KIND) == 1);
+	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) > 1);
+	rows.preagg_decl = NULL;
+	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
+	SIFT_CHECK(plan.ncubes == 1 && plan.cube[0].ndims == 0 && plan.cube[0].nmeasures == 0);
+	SIFT_CHECK(plan.cube[0].ndistinct == 0 && plan.cube[0].max_groups_per_gran == 1);
+
 	check_r3_planning();
 	check_nullflag_excluded_from_edist();
 	pgshim_reset();

@@ -1,6 +1,7 @@
 -- SEC_PREAGG version 2 answered by Sift Aggregate: the cubes of a part (zero to four group keys, the sums, minima and maxima of integers, numerics and floats, and the sets of
 -- distinct values) serve the granules that are clean, and a granule that is not is scanned alone. Every query is run with the node and without it (sift.enable_agg) and the two
 -- answers are compared; the first word says they agree, the second that granules of the answer came from the cubes (preagg) or that none did (scan).
+CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -53,7 +54,7 @@ SELECT i, 'r' || (i % 5), CASE WHEN i % 11 = 0 THEN NULL ELSE 'ch' || (i % 4) EN
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 -- 100000 rows are 13 granules of 8192: some stay clean and are answered from the cubes while the others are scanned
 FROM generate_series(1, 100000) i;
-CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id');
+CREATE INDEX orders_col ON orders USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
 VACUUM orders;
 ANALYZE orders;
 
@@ -93,7 +94,7 @@ SELECT i, CASE WHEN i % 29 = 0 THEN NULL ELSE i % 4 END, 'b' || ((i / 4) % 3), C
 	encode(sha256((i::text || 'd')::bytea), 'base64') || encode(sha256((i::text || 'e')::bytea), 'base64')
 -- 60000 rows are 8 granules of 8192, each with cubes of two to four group keys
 FROM generate_series(1, 60000) i;
-CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id');
+CREATE INDEX grid_col ON grid USING sift_col (id, a, b, c, d, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d)');
 VACUUM grid;
 ANALYZE grid;
 SELECT same('SELECT a, count(*), sum(v), min(v), max(v) FROM grid GROUP BY a') AS one_key_null;
@@ -129,7 +130,7 @@ SELECT i, i % 7,
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 FROM generate_series(1, 40000) i;
 UPDATE readings SET f8 = '-0' WHERE kind = 0 AND id <= 14;
-CREATE INDEX readings_col ON readings USING sift_col (id, kind, f4, f8, pad) WITH (key_order = 'id');
+CREATE INDEX readings_col ON readings USING sift_col (id, kind, f4, f8, pad) WITH (key_order = 'id', preagg = 'cube(kind)');
 VACUUM readings;
 SELECT kind, sum(f8)::text AS sum_f8, min(f8)::text AS min_f8, max(f8)::text AS max_f8, count(f8) FROM readings WHERE kind <= 6 GROUP BY kind ORDER BY kind;
 SELECT same('SELECT kind, count(*), sum(f8), min(f8), max(f8), avg(f8) FROM readings GROUP BY kind') AS float8_specials;
@@ -142,7 +143,7 @@ CREATE TABLE events (id int PRIMARY KEY, site int, kind text, amount int8, code 
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4), (i * 37) % 10007, i % 30,
 -- 60000 rows are 8 granules of 8192: the first part of the table
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(1, 60000) i;
-CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id');
+CREATE INDEX events_col ON events USING sift_col (id, site, kind, amount, code, pad) WITH (key_order = 'id', preagg = 'cube(site; kind)');
 INSERT INTO events SELECT i, i % 6, 'k' || (i % 4 + 2 * (i % 2)), (i * 37) % 10007 + 5, 20 + i % 30,
 -- 60000 more rows (ids 60001 to 120000) as a part of their own, whose cubes the compaction joins with those of the first
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') FROM generate_series(60001, 120000) i;
@@ -160,7 +161,7 @@ SELECT same('SELECT kind, count(*), count(DISTINCT code) FROM events GROUP BY ki
 CREATE TABLE churn (LIKE orders INCLUDING DEFAULTS) WITH (autovacuum_enabled = false);
 INSERT INTO churn SELECT * FROM orders;
 ALTER TABLE churn ADD PRIMARY KEY (id);
-CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id');
+CREATE INDEX churn_col ON churn USING sift_col (id, region, channel, tier, status, qty4, qty8, price, weight, score, ref, city, pad) WITH (key_order = 'id', preagg = 'cube(region; channel; tier; status)');
 VACUUM churn;
 SET sift.agg_force = on;
 CREATE TABLE served (label text PRIMARY KEY, n int);
@@ -217,25 +218,34 @@ VACUUM churn;
 SELECT 'vacuum again' AS txn, * FROM churn_checks();
 RESET sift.agg_force;
 
--- preagg = 'off' stores no cubes and every granule is scanned; 'auto' stores them
-CREATE TABLE cubes_auto (id int PRIMARY KEY, g int, v int, pad text) WITH (autovacuum_enabled = off);
--- 100000 rows are 13 granules of 8192 whose cubes preagg = auto stores and preagg = off does not
-INSERT INTO cubes_auto SELECT i, i % 5, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 100000) i;
-CREATE TABLE cubes_off (LIKE cubes_auto) WITH (autovacuum_enabled = off);
-INSERT INTO cubes_off SELECT * FROM cubes_auto;
+-- The default and explicit basic each keep exactly one count cell per granule.
+CREATE TABLE cubes_basic (id int PRIMARY KEY, g int, v int, pad text) WITH (autovacuum_enabled = off);
+-- Build enough full granules to measure the per-granule footprint without one part header dominating.
+INSERT INTO cubes_basic SELECT i, i % 5, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 100000) i;
+CREATE TABLE cubes_off (LIKE cubes_basic) WITH (autovacuum_enabled = off);
+INSERT INTO cubes_off SELECT * FROM cubes_basic;
 ALTER TABLE cubes_off ADD PRIMARY KEY (id);
-CREATE INDEX cubes_auto_col ON cubes_auto USING sift_col (id, g, v, pad) WITH (key_order = 'id', preagg = 'auto');
+CREATE INDEX cubes_basic_col ON cubes_basic USING sift_col (id, g, v, pad) WITH (key_order = 'id');
 CREATE INDEX cubes_off_col ON cubes_off USING sift_col (id, g, v, pad) WITH (key_order = 'id', preagg = 'off');
-VACUUM (FREEZE, ANALYZE) cubes_auto, cubes_off;
-SELECT (SELECT sum(preagg_bytes) > 0 FROM sift.col_segments('cubes_auto_col')) AS auto_stores_cubes,
-       (SELECT sum(preagg_bytes) = 0 FROM sift.col_segments('cubes_off_col')) AS off_stores_none;
-SELECT same('SELECT g, count(*), sum(v) FROM cubes_auto GROUP BY g') AS auto, same('SELECT g, count(*), sum(v) FROM cubes_off GROUP BY g') AS off;
+VACUUM (FREEZE, ANALYZE) cubes_basic, cubes_off;
+SELECT sum(preagg_bytes) > 0 AS basic_stores_cells,
+       sum(preagg_bytes) * 200 <= pg_relation_size('cubes_basic_col') * 3 AS basic_within_budget,
+       (SELECT sum(preagg_bytes) = 0 FROM sift.col_segments('cubes_off_col')) AS off_stores_none
+FROM sift.col_segments('cubes_basic_col');
+SELECT with_preagg = parts AND cubes = parts AND cells = granules AND skipped = 0 AND mismatched = 0 AS one_cell_per_granule
+FROM sift._test_preagg_v2_check('cubes_basic_col');
+SELECT parity('SELECT count(*) FROM cubes_basic') AS basic, parity('SELECT count(*) FROM cubes_off') AS off;
+ALTER INDEX cubes_off_col SET (preagg = 'basic');
+REINDEX INDEX cubes_off_col;
+SELECT (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_off_col')) =
+       (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_basic_col')) AS explicit_matches_default;
+CREATE INDEX cubes_auto_col ON cubes_basic USING sift_col (id, g, v, pad) WITH (preagg = 'auto');
 
 -- a column that is NULL in nearly every row (a soft-delete stamp) with a value of its own in each of the others is a dimension of the cubes: its few rows make few cells, and the NULL group answers IS NULL
 CREATE TABLE soft (id int PRIMARY KEY, kind int, val int8, stamp timestamptz, pad text) WITH (autovacuum_enabled = off);
 ALTER TABLE soft ALTER COLUMN pad SET STORAGE PLAIN;
 INSERT INTO soft SELECT i, i % 6, (i % 997) * 3 - 1000, CASE WHEN i % 60 = 0 THEN timestamptz '2025-06-01 00:00:00+00' + i * interval '1 second' END, (SELECT string_agg(md5(i::text || s::text), '') FROM generate_series(1, 10) s) FROM generate_series(1, 24000) i;
-CREATE INDEX soft_col ON soft USING sift_col (id, kind, val, stamp) WITH (key_order = 'id');
+CREATE INDEX soft_col ON soft USING sift_col (id, kind, val, stamp) WITH (key_order = 'id', preagg = 'cube(kind; stamp)');
 VACUUM (FREEZE, ANALYZE, DISABLE_PAGE_SKIPPING) soft;
 SELECT parity('SELECT kind, count(*), sum(val) FROM soft WHERE stamp IS NULL GROUP BY kind') AS stamp_is_null,
        parity('SELECT kind, count(*), sum(val) FROM soft WHERE stamp IS NOT NULL GROUP BY kind') AS stamp_is_not_null,
@@ -247,5 +257,6 @@ VACUUM soft;
 SELECT parity('SELECT kind, count(*), sum(val) FROM soft WHERE stamp IS NULL GROUP BY kind') AS after_vacuum,
        parity('SELECT kind, count(*), sum(val) FROM soft WHERE stamp IS NOT NULL GROUP BY kind') AS not_null_after_vacuum;
 
-DROP TABLE churn, served, events, readings, grid, orders, soft, cubes_auto, cubes_off;
+DROP TABLE churn, served, events, readings, grid, orders, soft, cubes_basic, cubes_off;
 DROP FUNCTION churn_checks(), graded(text, text), same(text), parity(text), delta_granules(text), preagg_granules(text), answer(text, bool);
+DROP EXTENSION pg_sift_test;

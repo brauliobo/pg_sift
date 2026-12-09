@@ -248,7 +248,7 @@ sift_preagg_decl_parse(const char *opt, const SiftColSchema *schema, bool strict
 	*decl = (SiftPreaggDecl) {0};
 	*off = false;
 	skip_ws(&c);
-	if (*c.p == '\0' || only(c.p, "default") || only(c.p, "auto") || (word(&c, "auto") && eat(&c, ':')))
+	if (*c.p == '\0' || only(c.p, "default") || only(c.p, "basic"))
 		return NULL;
 	c.p = opt;
 	if (only(c.p, "off"))
@@ -267,7 +267,7 @@ sift_preagg_decl_parse(const char *opt, const SiftColSchema *schema, bool strict
 		else if (word(&c, "calendar"))
 			bad = skip_clause(&c, "calendar");
 		else
-			bad = psprintf("expected default, auto, off, cube(...), rollup(...) or calendar(...), got \"%s\"", c.p);
+			bad = psprintf("expected basic, off, cube(...), rollup(...) or calendar(...), got \"%s\"", c.p);
 		if (bad != NULL)
 			return bad;
 		if (!eat(&c, ','))

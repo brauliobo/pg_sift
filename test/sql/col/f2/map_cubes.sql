@@ -60,13 +60,13 @@ INSERT INTO mc SELECT i, i % 7,
 		ELSE jsonb_build_object('m_total', i * 1.5, 'packaging', 0, 'check_a', 7, 'check_b', 3, 'tip', 5)
 	END
 FROM generate_series(1, 12000) i;
-CREATE INDEX mc_col ON mc USING sift_col (id, g, metrics) WITH (paths = 'metrics.* float8');
+CREATE INDEX mc_col ON mc USING sift_col (id, g, metrics) WITH (paths = 'metrics.* float8', preagg = 'cube(g); rollup(metrics.*)');
 VACUUM mc;
 ANALYZE mc;
 
 CREATE TABLE mi (id int PRIMARY KEY, c jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO mi SELECT i, CASE WHEN i % 8 = 0 THEN NULL ELSE jsonb_build_object('a', i % 5, 'b', i % 3 - 1, 'z', i) END FROM generate_series(1, 8000) i;
-CREATE INDEX mi_col ON mi USING sift_col (id, c) WITH (paths = 'c.* int4');
+CREATE INDEX mi_col ON mi USING sift_col (id, c) WITH (paths = 'c.* int4', preagg = 'rollup(c.*)');
 VACUUM mi;
 ANALYZE mi;
 
@@ -180,7 +180,7 @@ INSERT INTO mb SELECT i, CASE i
 		WHEN 400 THEN jsonb_build_object('a', 'NaN', 'b', 'Infinity')
 		ELSE jsonb_build_object('a', i % 9, 'b', i % 4 + 0.5) END
 FROM generate_series(1, 16000) i;
-CREATE INDEX mb_col ON mb USING sift_col (id, metrics) WITH (paths = 'metrics.* float8');
+CREATE INDEX mb_col ON mb USING sift_col (id, metrics) WITH (paths = 'metrics.* float8', preagg = 'rollup(metrics.*)');
 VACUUM mb;
 ANALYZE mb;
 SELECT * FROM mx_all('mb');
@@ -193,7 +193,7 @@ SELECT * FROM mx_all('mb');
 
 CREATE TABLE md (id int PRIMARY KEY, metrics jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO md SELECT i, CASE i WHEN 100 THEN '[1, 2]' WHEN 101 THEN '5' ELSE jsonb_build_object('a', i % 9, 'b', i % 4 + 0.5) END FROM generate_series(1, 16000) i;
-CREATE INDEX md_col ON md USING sift_col (id, metrics) WITH (paths = 'metrics.* float8');
+CREATE INDEX md_col ON md USING sift_col (id, metrics) WITH (paths = 'metrics.* float8', preagg = 'rollup(metrics.*)');
 VACUUM md;
 ANALYZE md;
 SELECT * FROM mx_all('md');

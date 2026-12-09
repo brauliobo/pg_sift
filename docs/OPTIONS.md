@@ -71,7 +71,7 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8), `auto`, `off` | Physical sort and partition key inside Format Major 2 parts ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
 | `list_lookup` | `''` | lookup declaration | Store derived per-fact list cubes under two Format 2 key journals ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `paths` | `''` | `auto` or path spec | JSONB shredding paths ([ANALYTICS.md](ANALYTICS.md#4-shredding-jsonb-columns-paths)) |
-| `preagg` | `''` | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregate cube, rollup, and calendar definitions ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
+| `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
 | `projection` | `''` | tag string | Named projection registry tag ([REFERENCE.md](REFERENCE.md#column-index-and-scopes)) |
 | `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([SCOPES.md](SCOPES.md#1-declaring-a-scope)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([ANALYTICS.md](ANALYTICS.md#8-approximate-distinct-counts-siftapprox_count_distinct)) |
@@ -122,7 +122,7 @@ Set per table via `SELECT sift.table_set_option(rel, name, value);`, read with `
 | `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct) ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8) | Online physical sort and partition key ([TABLES.md](TABLES.md#4-online-key_order-and-partition-management)) |
 | `paths` | `''` | `auto` or path spec | JSONB shredding paths ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `preagg` | `''` | `auto`, `off`, `cube(...); rollup(...); calendar(...)` | Granule pre-aggregate cube, rollup, and calendar definitions ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 | `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 | `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
 | `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |

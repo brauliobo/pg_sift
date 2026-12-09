@@ -17,7 +17,7 @@ SELECT i, CASE WHEN i % 29 = 0 THEN NULL ELSE i % 4 END, 'b' || ((i / 4) % 3), C
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64') ||
 	encode(sha256((i::text || 'd')::bytea), 'base64') || encode(sha256((i::text || 'e')::bytea), 'base64')
 FROM generate_series(1, 40000) i;
-CREATE INDEX ty_col ON ty USING sift_col (id, a, b, c, d, v8, n, f4, f8, code, pad) WITH (key_order = 'id');
+CREATE INDEX ty_col ON ty USING sift_col (id, a, b, c, d, v8, n, f4, f8, code, pad) WITH (key_order = 'id', preagg = 'cube(a; b; c; d)');
 SELECT * FROM oracle('ty_col');
 
 -- Rows that arrive later are parts of their own; compaction joins the cubes of the parts it merges
@@ -33,8 +33,8 @@ SELECT * FROM oracle('ty_col');
 
 -- The joint cube fits in the first granule only; later granules rule it out.
 CREATE TABLE wide (id int PRIMARY KEY, a int, b int, v int, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO wide SELECT i, i % 50, CASE WHEN i <= 8192 THEN i % 50 ELSE (i / 50) % 50 END, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 40000) i;
-CREATE INDEX wide_col ON wide USING sift_col (id, a, b, v, pad) WITH (key_order = 'id');
+INSERT INTO wide SELECT i, i % 100, CASE WHEN i <= 8192 THEN i % 100 ELSE (i / 100) % 100 END, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 40000) i;
+CREATE INDEX wide_col ON wide USING sift_col (id, a, b, v, pad) WITH (key_order = 'id', preagg = 'cube(a; b)');
 SELECT * FROM oracle('wide_col');
 SELECT with_preagg > 0 AND cubes = 3 * with_preagg AS only_single_keys FROM sift._test_preagg_v2_check('wide_col') \gset
 \echo :only_single_keys
@@ -44,7 +44,7 @@ CREATE TABLE measures AS SELECT i AS id, i % 10 AS a, i / 10 % 15 AS b,
 	i % 991 AS m1, i % 997 AS m2, i % 1009 AS m3, i % 1013 AS m4,
 	i % 1019 AS m5, i % 1021 AS m6, i % 1031 AS m7, i % 1033 AS m8, md5(i::text) AS pad
 FROM generate_series(1, 40000) i;
-CREATE INDEX measures_col ON measures USING sift_col (id, a, b, m1, m2, m3, m4, m5, m6, m7, m8, pad) WITH (key_order = 'id');
+CREATE INDEX measures_col ON measures USING sift_col (id, a, b, m1, m2, m3, m4, m5, m6, m7, m8, pad) WITH (key_order = 'id', preagg = 'cube(a: m1, m2, m3, m4, m5, m6, m7, m8; b)');
 SELECT with_preagg > 0 AND cubes = 4 * with_preagg AS joint_cube FROM sift._test_preagg_v2_check('measures_col') \gset
 \echo :joint_cube
 CREATE TABLE tiny (id int PRIMARY KEY, g int, v int) WITH (autovacuum_enabled = false);
@@ -58,11 +58,11 @@ INSERT INTO words SELECT i, md5(i::text) FROM generate_series(1, 20000) i;
 CREATE INDEX words_col ON words USING sift_col (id, w) WITH (key_order = 'id');
 SELECT * FROM oracle('words_col');
 
--- A column with a value in few rows, each its own (a soft-delete stamp), is a dimension of whether it has one: the cells hold that flag and no stamp
+-- The declared stamp dimension keeps its sparse values and its NULL group.
 CREATE TABLE stamps (id int PRIMARY KEY, kind int, v8 int8, stamp timestamptz, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO stamps SELECT i, i % 6, (i * 37) % 10007, CASE WHEN i % 100 = 0 THEN timestamptz '2025-06-01 00:00:00+00' + i * interval '1 second' END, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text)
 FROM generate_series(1, 40000) i;
-CREATE INDEX stamps_col ON stamps USING sift_col (id, kind, v8, stamp) WITH (key_order = 'id');
+CREATE INDEX stamps_col ON stamps USING sift_col (id, kind, v8, stamp) WITH (key_order = 'id', preagg = 'cube(kind; stamp)');
 SELECT * FROM oracle('stamps_col');
 DELETE FROM stamps WHERE id % 40 = 3;
 UPDATE stamps SET stamp = timestamptz '2026-01-01 00:00:00+00' + id * interval '1 second' WHERE id % 1000 = 7;

@@ -580,7 +580,10 @@ test_c9_preagg_dist_escalation(void)
 		{.kind = SIFT_CELL_INT, .i = dim_i, .hint = SIFT_CHINT_AUTO},
 		{.kind = SIFT_CELL_STR, .dcode = codes2, .hint = SIFT_CHINT_AUTO},
 	};
-	SiftPreaggShare share = {0};
+	SiftPreaggShare share = {
+		.planned = true,
+		.plan = {.ncols = 2,.ncubes = 1,.cube = {{.ndistinct = 1,.dist_leaf = {1},.max_groups_per_gran = 1}}}
+	};
 	SiftRows	rows1 = {.ncols = 2, .nrows = nrows, .cols = cols1, .preagg = true, .preagg_share = &share};
 	SiftRows	rows2 = {.ncols = 2, .nrows = nrows, .cols = cols2, .preagg = true, .preagg_share = &share};
 	int			gstart[2] = {0, nrows};

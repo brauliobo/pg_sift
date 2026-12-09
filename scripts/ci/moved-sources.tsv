@@ -548,6 +548,9 @@ src/col/f2/pred/ext.h	src/col/f2/f2_pred_ext.h
 src/col/f2/prefetch/prefetch.c	src/col/f2/f2_prefetch.c	
 src/col/f2/prefetch/prefetch.h	src/col/f2/f2_prefetch.h	
 src/col/f2/prefetch/pg.c	src/col/f2/f2_prefetch_pg.c	
+src/col/f2/preagg/	src/col/f2/preagg/v2.c	sift_preagg_
+src/col/f2/preagg/engine.c	src/col/f2/proj/agg.c	sift_preagg_
+src/col/f2/preagg/	src/col/f2/preagg/v2_read.c	sift_preagg_
 src/col/f2/proj/proj.h	src/col/f2/f2_proj.h	
 src/col/f2/proj/agg.c	src/col/f2/f2_proj_agg.c	
 src/col/f2/proj/build.c	src/col/f2/f2_proj_build.c	

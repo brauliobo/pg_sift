@@ -266,8 +266,7 @@ TWO_HASH_MAX_LEVEL	levels (4) of recursive repartitioning of a spilled two-level
 KEYED_MAX_FRACTION	share (0.5) of the distinct keys a list of keys may be for the planner to take it as selective (agg/dim_keys.c): a cost heuristic, no count is refused
 KEYED_SAMPLE_ENTRIES	bound on B-tree entries inspected to price an unanalyzed lookup
 ORACLE_MAX_GROUPS	groups (8192) of the oracle of the cube tests (col/f2/preagg/test.c): a bound of the test, built only in a SIFT_TESTING build
-PAG_AUTO_DIM_MAX_CARD	distinct values (256) up to which a column is made a dimension of an automatic cube (col/f2/preagg/v2.c): a column with more is left out; no count is refused
-PAG_AUTO_DIST_MAX_CARD	distinct values (4096) up to which a column is one whose distinct values an automatic cube counts (col/f2/preagg/v2.c): a column with more is left out; no count is refused
+PAG_BUCKET_DIST_MAX_CARD	distinct values (4096) up to which a column is sampled for distinct counts in bucket cubes
 SIFT_PIN_MAX_LEAVES	size (1024) of the scratch of the leaves of one granule a window reads (col/f2/pin_win.c): the leaves of an index of format major 2, a limit of the registry (SIFT_F2_MAX_COLS) of the same value
 SIFT_PREAGG_MAX_CUBES	cubes (48) a part builds from the columns of an index (col/f2/preagg/v2.h): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused

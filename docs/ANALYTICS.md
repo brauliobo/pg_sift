@@ -11,7 +11,7 @@ CREATE INDEX orders_col ON orders
   USING sift_col (customer_id, country, category, status, amount, created_at, payload);
 ```
 
-That statement is the whole setup. With no `WITH (...)` clause and no `SET`, the index infers `key_order = 'auto'` (section 2) and `paths = 'auto'` for the `jsonb` column (section 4), keeps `preagg = 'auto'` summaries (section 3), and runs parallel scans, aggregations, and builds (`sift.parallel_scan = on`). Every automatic choice is reported once as a `NOTICE`; set an option explicitly only to override it:
+That statement is the whole setup. With no `WITH (...)` clause and no `SET`, the index infers `key_order = 'auto'` (section 2) and `paths = 'auto'` for the `jsonb` column (section 4), keeps `preagg = 'basic'` count summaries (section 3), and runs parallel scans, aggregations, and builds (`sift.parallel_scan = on`). Every automatic choice is reported once as a `NOTICE`; set an option explicitly only to override it:
 
 ```sql
 CREATE INDEX orders_col ON orders
@@ -83,27 +83,21 @@ With `skip_index = 'col:trigram'`, `LIKE '%needle%'` and `ILIKE '%needle%'` firs
 
 ## 3. Pre-Aggregates (`preagg`)
 
-Besides the automatic per-granule pre-aggregates, a `sift_col` index or `sift_table` can carry named secondary projections (`SIFT_PROJ_AGG` rollups and `SIFT_PROJ_SORT` orders), created with `sift.create_projection` ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)).
-
-Format Major 2 stores granule-level summaries (`SEC_PREAGG` v2 cubes, with `SEC_PREAGG_SUPER`, `SEC_PREAGG_ROLLUP`, and `SEC_PREAGG_EXCEPT` beside them) in every part of level 1 and up, and answers `count`, `sum`, `avg`, `min`, and `max` from them without decoding the rows. A cube cell holds, for one value of an integer dimension, the count, the sum, the sum of squares, the least, and the greatest of an integer measure; a granule whose dimension exceeds the cardinality or size budget is marked skipped and is scanned normally. The number of dimensions, rollups, and measures an explicit definition may name is in [LIMITS.md](LIMITS.md); a definition past it is rejected at `CREATE` or `ALTER INDEX`. `sift.parts()` shows the bytes of the pre-aggregates of each part and `sift.index_size_breakdown()` their share of the index. A part also keeps, for each map column declared as `col.* type` in `paths`, a cube of its members (the count and the sum, least and greatest of the values of each key in each granule), which answers `GROUP BY key` over `jsonb_each` and `jsonb_each_text` of the map without decoding the granules that are clean.
+A Format 2 `sift_col` index or `sift_table` keeps one count cell per granule by default. An explicit cube keeps grouped counts and numeric measures. Queries can read count, sum, average, minimum and maximum from those cells without decoding the covered granules. `sift.parts()` reports their bytes by part and `sift.index_size_breakdown()` reports their share of the index.
 
 ```sql
--- Default: automatic low-cardinality cube and calendar summaries
 CREATE INDEX orders_col ON orders
-  USING sift_col (country, category, amount, created_at)
-  WITH (preagg = 'auto');
-
--- Explicit cube, rollup, and calendar definitions
-CREATE INDEX orders_custom ON orders
-  USING sift_col (country, category, amount, created_at)
-  WITH (preagg = 'cube(country, category); rollup(country, category); calendar(created_at)');
+  USING sift_col (region, category, amount, created_at)
+  WITH (preagg = 'cube(region: amount; category)');
 ```
 
 | `preagg` value | Behavior |
 |---|---|
-| `'auto'` (default) | Builds compact per-granule summaries when cardinality fits the size budget |
-| `'off'` | Disables pre-aggregates to minimize build time and disk footprint |
-| `'cube(...); rollup(...); calendar(...)'` | Declares explicit cube dimensions, multi-column rollups, and date buckets |
+| `'basic'` (default) | Keeps a count cell per granule |
+| `'off'` | Disables pre-aggregates |
+| `'cube(...); rollup(...)'` | Declares scalar cubes and rollups of shredded JSON elements |
+
+When `paths` shreds `metrics.*`, `rollup(metrics.*)` keeps a cube of those map members. Format 1 continues to use its existing `auto` default. Named secondary projections are configured through `sift.create_projection` ([TABLES.md](TABLES.md#8-secondary-projections-siftcreate_projection)).
 
 A granule with unvacuumed deletes still uses its pre-aggregates through **additive delta subtraction**: when at most 5% of its rows and at most 64 rows (128 when the only rows to take out are those one `col IS NULL` predicate excludes) are dead, those rows are read from the Copy-on-Write deletion vector and subtracted from the cells they fall in, which costs the dead rows and not the granule. A dead row that is the least or the greatest of its cell cannot be subtracted from the extremes, and a granule with more dead rows than the bound is scanned with its deletion vector.
 
