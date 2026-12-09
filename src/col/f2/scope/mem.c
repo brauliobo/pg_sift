@@ -34,7 +34,7 @@ sift_f2s_mem_open(Relation heap, Relation index, const SiftF2Store *store, const
 				key;
 	SiftF2Mem  *mem;
 
-	if (store->schema->cols[sc->member_leaf].store != SIFT_COLS_STR)
+	if (!sift_f2s_mem_leaf(&store->schema->cols[sc->member_leaf]))
 		return NULL;
 	sift_scope_relation(heap, index, sc->spec, &rel, &member, &key);
 	mem = palloc(sizeof(SiftF2Mem));

@@ -31,188 +31,6 @@
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 
-bool
-sift_f2s_plain_leaf(const SiftColDef *d)
-{
-	return d->parent < 0 && d->lane == 0 && d->lanes < 2 && d->kind == SIFT_COLK_SCALAR && d->path[0] == '\0' && !(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE));
-}
-
-/* The leaves that can be the order of a ring: the time leaves (SIFT_RING_KIND_*) and the integer columns */
-int
-sift_f2s_ring_kind(const SiftColDef *d)
-{
-	if (!sift_f2s_plain_leaf(d) || d->store != SIFT_COLS_INT)
-		return 0;
-	switch (d->type)
-	{
-		case SIFT_COLT_TIMESTAMP:
-		case SIFT_COLT_TIMESTAMPTZ:
-			return SIFT_RING_KIND_TIMESTAMP;
-		case SIFT_COLT_DATE:
-			return SIFT_RING_KIND_DATE;
-		case SIFT_COLT_INT2:
-		case SIFT_COLT_INT4:
-		case SIFT_COLT_INT8:
-			return SIFT_RING_KIND_ORDINAL;
-		default:
-			return 0;
-	}
-}
-
-static bool
-path_leaf(const SiftColDef *d)
-{
-	return d->parent < 0 && d->lane == 0 && d->lanes < 2 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
-		!(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) &&
-		(d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 || (d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8));
-}
-
-static bool
-measure_leaf(const SiftColDef *d)
-{
-	return path_leaf(d) || (sift_f2s_plain_leaf(d) && (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8 || d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 ||
-							 (d->type == SIFT_COLT_NUMERIC && d->store == SIFT_COLS_INT)));
-}
-
-static bool
-is_float(const SiftColDef *d)
-{
-	return d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8;
-}
-
-static bool
-key_order_leaf(const SiftF2Store *store, int leaf)
-{
-	for (int k = 0; k < store->nkey; k++)
-		if (store->key_cols[k] == leaf)
-			return true;
-	return false;
-}
-
-int
-sift_f2s_nscopes(const SiftF2Store *store)
-{
-	return sift_f2s_is_table(store) ? store->nscopes : ((const SiftColRel *) store->host_data)->nscope;
-}
-
-/* The leaf of the member key: that of the column the declaration names, in a table; the leaf of its attribute the derived leaf of the scope stands for, in an index */
-static int
-member_leaf_of(const SiftF2Store *store, int ord)
-{
-	const SiftColRel *r = store->host_data;
-
-	return sift_f2s_is_table(store) ? store->scopes[ord].member_leaf : store->att_first[store->schema->cols[r->scope_leaf[ord]].attno];
-}
-
-static const SiftColDef *
-member_def(const SiftF2Store *store, int ord)
-{
-	return &store->schema->cols[member_leaf_of(store, ord)];
-}
-
-static int
-time_leaf_of(const SiftF2Store *store, int ord)
-{
-	return sift_f2s_is_table(store) ? store->scopes[ord].time_leaf : sift_scope_time_leaf(store->schema->cols, store->ncols);
-}
-
-static bool
-member_ok(const SiftF2Store *store, const SiftColDef *member)
-{
-	if (member->store == SIFT_COLS_STR)
-		return !sift_f2s_is_table(store) && sift_f2s_mem_leaf(member);
-	return member->store == SIFT_COLS_INT && !(member->flags & SIFT_COLD_CODED) && member->lanes <= 1 &&
-		(member->type == SIFT_COLT_INT2 || member->type == SIFT_COLT_INT4 || member->type == SIFT_COLT_INT8);
-}
-
-bool
-sift_f2s_supported(Relation rel, const SiftF2Store *store, int ord)
-{
-	return member_ok(store, member_def(store, ord));
-}
-
-bool
-sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf)
-{
-	if (!sift_f2s_is_table(store) || sp->cols == NIL)
-		return true;
-	foreach_ptr(char, name, sp->cols)
-		if (strcmp(store->schema->cols[leaf].name, name) == 0)
-			return true;
-	return false;
-}
-
-static void
-cfg_note_bins(const SiftF2Store *store, SiftF2ScopeCfg *sc, int m, int leaf)
-{
-	const SiftPreaggDecl *dc = store->spec.preagg_decl;
-
-	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] == leaf)
-		{
-			sc->shape.bin_meas |= UINT32_C(1) << m;
-			sc->bin_cut[m][0] = dc->bcut[b][0];
-			sc->bin_cut[m][1] = dc->bcut[b][1];
-			return;
-		}
-}
-
-void
-sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc)
-{
-	const SiftScopeSpec *sp = sift_scope_specs(rel)->s[ord];
-	const SiftColDef *member = member_def(store, ord);
-	const char *kind = sift_f2s_is_table(store) ? "table" : "index";
-
-	if (!member_ok(store, member))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope \"%s\" of %s \"%s\" has a member key that is not an integer, text, varchar or uuid column", sp->key_name, kind, RelationGetRelationName(rel)),
-						errhint("Declare the scope over an integer member column, or a text, varchar or uuid one of an index.")));
-	*sc = (SiftF2ScopeCfg) {.ord = ord,.spec = sp,.member_leaf = member->id,.time_leaf = time_leaf_of(store, ord),.time_unit = 1,.dset_filter_meas = -1};
-	if (sc->time_leaf >= 0 && store->schema->cols[sc->time_leaf].type == SIFT_COLT_DATE)
-		sc->time_unit = USECS_PER_DAY;
-	for (int i = 0; i < store->ncols; i++)
-	{
-		const SiftColDef *d = &store->schema->cols[i];
-
-		if (i == sc->member_leaf || i == sc->time_leaf || key_order_leaf(store, i) || !sift_f2s_kept(store, sp, i))
-			continue;
-		if (sift_f2s_plain_leaf(d) && measure_leaf(d) && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP)
-		{
-			const int	m = sc->shape.nmeas++;
-
-			sc->shape.float_meas |= is_float(d) ? (uint32) 1 << m : 0;
-			sc->meas_leaf[m] = i;
-			cfg_note_bins(store, sc, m, i);
-		}
-		else if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
-		{
-			sc->dim_desc[sc->shape.ndims] = (SiftScopeDimDesc) {.leaf = (int16) i,.kind = SIFT_SDIM_INT};
-			sc->dim_leaf[sc->shape.ndims++] = i;
-		}
-	}
-	/* Keep the measure positions of summaries built before float4 paths. */
-	for (int f4 = 0; f4 <= 1; f4++)
-		for (int i = 0; i < store->ncols && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP; i++)
-		{
-			const SiftColDef *d = &store->schema->cols[i];
-			const uint32 bit = UINT32_C(1) << sc->shape.nmeas;
-
-			if (!path_leaf(d) || (d->type == SIFT_COLT_FLOAT4) != f4 || !sift_f2s_kept(store, sp, i))
-				continue;
-			{
-				const int	m = sc->shape.nmeas++;
-
-				sc->path_meas |= bit;
-				sc->shape.float_meas |= is_float(d) ? bit : 0;
-				sc->meas_leaf[m] = i;
-				cfg_note_bins(store, sc, m, i);
-			}
-		}
-	/* STOR[STOR-SCOPE-04]: cube measure min/max for every int/float leaf (24 months * keys * 40 B) */
-	sc->shape.minmax = true;
-	sc->shape.ndsets = 1;
-}
-
 static bool
 layout_dim_reads_leaf(const SiftF2Store *store, const SiftF2ScopeLayout *l, int leaf)
 {
@@ -236,13 +54,13 @@ sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const Si
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
 
-	if (leaf == sc->member_leaf || leaf == sc->time_leaf || key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
+	if (leaf == sc->member_leaf || leaf == sc->time_leaf || sift_f2s_key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
 		return true;
 	if (sift_f2s_map_reads(store, sc, leaf) || sift_f2s_list_reads(store, sc, leaf))
 		return true;
 	if (layout != NULL ? layout_dim_reads_leaf(store, layout, leaf) : sift_f2s_dim_reads(store, sc, leaf))
 		return true;
-	return sift_f2s_kept(store, sc->spec, leaf) && (measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL));
+	return sift_f2s_kept(store, sc->spec, leaf) && (sift_f2s_measure_leaf(d) || sift_f2s_ring_kind(d) != 0 || (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL));
 }
 
 bool
@@ -312,6 +130,7 @@ sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftS
 {
 	SiftScopeTopKDesc desc = {0};
 
+	cfg->topk = m->hdr.topk;
 	cfg->nrings = cfg->time_leaf >= 0 ? Max((int) m->ntopk_rings, 1) : 0;
 	if (m->hdr.flags & SIFT_SMETA_MULTI_TOPK)
 		memcpy(&desc, &m->hdr.reserved[0], sizeof(desc));
@@ -560,7 +379,8 @@ retry_manifest:;
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
 	SiftF2ScopeParts *p;
-	const SiftManifestScopeRef *ref = sift_f2_scope_ref(plan, ord);
+	const SiftScopeStorage storage = {rel, rel};
+	const SiftManifestScopeRef *ref = sift_scope_storage_ref(&storage, plan, ord);
 	uint64		missing;
 	Relation	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 
@@ -582,7 +402,7 @@ retry_manifest:;
 	if (!sift_f2s_maps_of(cfg, store, &sc->meta) || !sift_f2s_lists_of(cfg, store, &sc->meta))
 		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
-	if (sc->meta.hdr.reserved[2] == 0)
+	if (sc->meta.hdr.dset_filter_meas_p1 == 0)
 	{
 		cfg->dset_filter_meas = -1;
 		cfg->shape.ndsets = (sc->meta.hdr.flags & SIFT_SMETA_DSETS) ? 1 : 0;
@@ -945,7 +765,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 					memcpy(sc.bin_cut[m], base_bins.bin_cut[m], sizeof(sc.bin_cut[m]));
 		}
 	}
-	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,
+	*out = (SiftF2ScopeLayout) {.member_col = store->schema->cols[sc.member_leaf].attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,
 	.float_meas = sc.shape.float_meas,.ndims = dims_layout.ndims,.nrollups = dims_layout.nrollups};
 	memcpy(out->dims, dims_layout.dims, sizeof(out->dims));
 	memcpy(out->rollups, dims_layout.rollups, sizeof(out->rollups));

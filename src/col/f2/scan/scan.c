@@ -660,7 +660,7 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 	sift_l0_slab_read(rel, e->part_id, e->l0_slab_blk, rb, &f->spec, snap, &pages, &npages);
 	MemoryContextSwitchTo(old);
 	for (int c = 0; c < f->ncols; c++)
-		views[c] = (ColView) {.kind = rb->kinds[c],.i = rb->i[c],.f = rb->f[c],.s = (const char *const *) rb->s[c],.slen = rb->slen[c],.isnull = rb->isnull[c],.tag = rb->tag[c],.xpay = (const char *const *) rb->xpay[c],.xplen = rb->xplen[c]};
+		views[c] = sift_f2_rowbuf_view(rb, c);
 	for (int k = 0; k < s->npreds; k++)
 		if (s->preds[k].op == SIFT_COLOP_KEY_EXISTS && views[s->preds[k].col].keyp == NULL)
 		{

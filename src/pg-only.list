@@ -910,6 +910,7 @@ col/f2/scope/build_fused_par.c
 col/f2/scope/build_int.h
 col/f2/scope/build_par.c
 col/f2/scope/cells.c
+col/f2/scope/cfg.c
 col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_tree.c
@@ -955,6 +956,8 @@ col/f2/scope/slot.c
 col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/stats_test.c
+col/f2/scope/storage.c
+col/f2/scope/storage.h
 col/f2/scope/test.c
 col/f2/scope/tid_memo.c
 col/f2/scope/twohop.c

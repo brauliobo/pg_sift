@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/view.h"
 #include "col/granule/cfilt/str_simd.h"
 
@@ -209,4 +210,11 @@ sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n)
 	}
 	sift_vec_cursor_close(&cur);
 	return kp;
+}
+
+ColView
+sift_f2_rowbuf_view(const SiftRowBuf *rb, int col)
+{
+	return (ColView) {.kind = rb->kinds[col],.i = rb->i[col],.f = rb->f[col],.s = rb->s[col],.slen = rb->slen[col],
+		.isnull = rb->isnull[col],.tag = rb->tag[col],.xpay = rb->xpay[col],.xplen = rb->xplen[col]};
 }

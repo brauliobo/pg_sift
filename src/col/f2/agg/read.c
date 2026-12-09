@@ -336,8 +336,7 @@ f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendDelIndex *px,
 	{
 		const int	leaf = leaves[i];
 
-		out->views[leaf] = (ColView) {.kind = rb->kinds[leaf],.i = rb->i[leaf],.f = rb->f[leaf],.s = (const char *const *) rb->s[leaf],
-		.slen = rb->slen[leaf],.isnull = rb->isnull[leaf],.tag = rb->tag[leaf],.xpay = rb->xpay[leaf],.xplen = rb->xplen[leaf]};
+		out->views[leaf] = sift_f2_rowbuf_view(rb, leaf);
 		if (c->f->key_leaf[leaf])
 		{
 			bool	   *kp = palloc(Max(rb->n, 1));

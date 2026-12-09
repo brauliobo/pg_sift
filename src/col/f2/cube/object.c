@@ -128,7 +128,7 @@ filter_valid(const SiftScopeMetaHeader *h)
 {
 	if (!((h->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? h->reserved[1] <= INT16_MAX : h->reserved[1] == 0))
 		return false;
-	return (h->flags & SIFT_SMETA_DSETS) ? h->reserved[2] <= SIFT_SCOPE_MEAS_CAP : h->reserved[2] == 0;
+	return (h->flags & SIFT_SMETA_DSETS) ? h->dset_filter_meas_p1 <= SIFT_SCOPE_MEAS_CAP : h->dset_filter_meas_p1 == 0;
 }
 
 int
@@ -140,8 +140,8 @@ sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf) { return
 int
 sift_scope_dset_filter_meas(const SiftScopeMeta *m)
 {
-	return (m->hdr.flags & SIFT_SMETA_DSETS) && m->hdr.reserved[2] > 0 &&
-		m->hdr.reserved[2] <= SIFT_SCOPE_MEAS_CAP ? (int) (m->hdr.reserved[2] - 1) : -1;
+	return (m->hdr.flags & SIFT_SMETA_DSETS) && m->hdr.dset_filter_meas_p1 > 0 &&
+		m->hdr.dset_filter_meas_p1 <= SIFT_SCOPE_MEAS_CAP ? (int) (m->hdr.dset_filter_meas_p1 - 1) : -1;
 }
 
 /* The description of the rings of a header: none without SIFT_SMETA_MULTI_TOPK, else 2..SIFT_SCOPE_TOPK_RINGS_CAP rings of leaves that are there */
@@ -277,7 +277,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		hdr.len != sizeof(m->hdr) + (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry) ||
 		((m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0) != (m->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) || (m->hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)) != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
 		return false;
-	if (!rings_valid(&m->hdr, &m->ntopk_rings) || !filter_valid(&m->hdr))
+	if (!rings_valid(&m->hdr, &m->ntopk_rings) || !filter_valid(&m->hdr) || m->hdr.topk > SIFT_SCOPE_TOPK_CAP || m->hdr.reserved_tail != 0)
 		return false;
 	if ((m->hdr.flags & SIFT_SMETA_MAP_MEAS) &&
 		(!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MAP_MEAS, &maps) || !sift_scope_map_meas_read(&m->map_meas, &maps)))

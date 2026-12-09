@@ -25,6 +25,7 @@ extern void sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 par
 typedef struct SiftDvDeltaKey
 {
 	RelFileLocator locator;
+	RelFileLocator summary;
 	uint32		relhash;
 	bool		has_relhash;
 	uint64		part_gen;
@@ -62,6 +63,7 @@ extern bool sift_scope_dv_shm_put(const SiftDvDeltaKey *key, FullTransactionId s
 typedef struct SiftSlabCacheKey
 {
 	RelFileLocator locator;
+	RelFileLocator summary;
 	uint32		relhash;
 	bool		has_relhash;
 	uint64		part_id;
@@ -119,6 +121,7 @@ extern bool sift_scope_slab_shm_put(const SiftSlabCacheKey *key, FullTransaction
 typedef struct SiftLiveCubeKey
 {
 	RelFileLocator locator;
+	RelFileLocator summary;
 	uint32		relhash;
 	bool		has_relhash;
 	uint64		meta_gen;

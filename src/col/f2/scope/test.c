@@ -6,16 +6,22 @@
 
 #ifdef SIFT_TESTING
 
+#include "access/relation.h"
 #include "access/table.h"
 #include "catalog/index.h"
 #include "common/md5.h"
 #include "funcapi.h"
 #include "storage/lmgr.h"
+#include "utils/builtins.h"
+#include "utils/jsonb.h"
 
 #include "col/f2/scope/chunk_tree.h"
+#include "col/f2/scope/dims.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
+#include "core/catname.h"
 #include "core/cmp.h"
+#include "core/horizon.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_keys);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_latest);
@@ -26,6 +32,139 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_cas);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
+
+PG_FUNCTION_INFO_V1(sift_test_scope_storage);
+
+static void
+test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScopeOptions *options,
+				  const SiftScopeMeta *meta, const SiftScopeL2Root *root, SiftScopePairMap *pairs, StringInfo out)
+{
+	Relation	base = storage->base;
+	SiftF2Store *store = sift_f2_store_open(base);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, CurrentMemoryContext);
+	SiftF2ScopeCfg cfg;
+	SiftF2ScopeParts *p;
+	SiftScopeEntity entity;
+	SiftScopeCubeAcc live;
+	SiftScopeNewest newest[6];
+	const SiftScopeQueryNeeds q = {.minmax = true,.month = SIFT_SCOPE_NO_MONTH};
+	uint32		from_ring;
+	int64		time_sum = 0,
+				extra_sum = 0;
+
+	sift_f2s_cfg_options(base, store, 0, options, &cfg);
+	cfg.summary = storage->summaries->rd_locator;
+	sift_f2s_cfg_rings_of(&cfg, store, meta);
+	sift_f2s_dims_of(&cfg, store, meta);
+	p = sift_f2s_parts_new(base, store, fact, &cfg, GetActiveSnapshot(), pairs, meta->hdr.nparts);
+	p->pair_gen = meta->hdr.meta_epoch;
+	p->meta = meta;
+	p->fkeys = &root->scope_key;
+	p->nfkeys = 1;
+	p->need = (SiftScopeNeedMask) {.meas_mask = (1U << cfg.shape.nmeas) - 1,.dim_mask = (1U << cfg.shape.ndims) - 1};
+	if (sift_f2s_named_parts(p, plan, meta) != 0 || !sift_f2s_overlay_open(p, plan, meta))
+		elog(ERROR, "scope storage test could not open the overlay");
+	for (int i = 0; i < p->n; i++)
+	{
+		SiftF2ScopeSlot *slot = &p->s[i];
+
+		slot->dirty = slot->part_gen != 0 && (slot->d.dv_blk != InvalidBlockNumber || slot->unseen);
+		p->any_dirty |= slot->dirty;
+	}
+	entity = sift_f2s_entity(p);
+	if (!sift_scope_cube_live(meta, root, &q, &entity, &live, NULL))
+		elog(ERROR, "scope storage test could not read the live cube");
+	for (uint32 i = 0, n = sift_scope_latest_ring(meta, root, 0, lengthof(newest), true, &entity, newest, &from_ring, NULL); i < n; i++)
+		time_sum += newest[i].time / USECS_PER_DAY;
+	if (cfg.nrings > 1)
+		for (uint32 i = 0, n = sift_scope_latest_ring(meta, root, 1, lengthof(newest), true, &entity, newest, &from_ring, NULL); i < n; i++)
+			extra_sum += newest[i].time;
+	appendStringInfo(out, ",\"live_rows\":%llu,\"live_sum\":%lld,\"latest_days\":%lld,\"latest_extra\":%lld",
+					 (unsigned long long) live.row_count, (long long) live.leaf[0].sum, (long long) time_sum, (long long) extra_sum);
+	sift_scube_free(&live);
+}
+
+Datum
+sift_test_scope_storage(PG_FUNCTION_ARGS)
+{
+	const Oid	base_oid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Relation	base = relation_open(base_oid, AccessShareLock);
+	Relation	fact = base->rd_index != NULL ? table_open(IndexGetRelation(base_oid, false), ShareLock) : base;
+	Relation	dest = index_open(sift_rel_must_exist(PG_GETARG_OID(1)), AccessShareLock);
+	Relation	filter = index_open(sift_rel_must_exist(PG_GETARG_OID(2)), AccessShareLock);
+	const SiftScopeStorage storage = {base, dest};
+	const SiftScopeOptions options = {.member = 1,.time = 2,.dims = text_to_cstring(PG_GETARG_TEXT_PP(3)),
+		.measures = text_to_cstring(PG_GETARG_TEXT_PP(4)),.topk = PG_GETARG_INT32(5),
+		.ring_cols = text_to_cstring(PG_GETARG_TEXT_PP(6)),.predicate = RelationGetIndexPredicate(filter)};
+	SiftScopeMemberKey pair = {1, 1};
+	SiftScopePairMap *pairs = sift_spm_build(&pair, 1, false);
+	SiftScopeMeta meta;
+	SiftScopeTopKDesc rings = {0};
+	SiftScopeL2Root buf;
+	const SiftScopeL2Root *root;
+	SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
+	SiftScopeCubeAcc cube;
+	SiftScopeGranRef *refs;
+	uint64		slice_rows = 0;
+	int64		slice_sum = 0;
+	uint32		nrefs;
+	StringInfoData out;
+
+	sift_horizon_vacuum_read_begin(base);
+	if (PG_GETARG_BOOL(7))
+	{
+		const SiftManifestScopeRef *existing = sift_scope_storage_ref(&storage, NULL, 0);
+		const SiftManifestScopeRef expected = existing != NULL ? *existing : (SiftManifestScopeRef) {.scope_ord = 0};
+		const SiftManifestRead parts = sift_manifest_read_range(base, NULL, NULL);
+		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, fact, 0, &options, &parts, pairs, GetActiveSnapshot());
+
+		if (!sift_scope_storage_publish(&storage, &ref, &expected))
+			elog(ERROR, "scope storage test could not publish the cube");
+	}
+	if (!sift_scope_storage_open(&storage, 0, &meta, 0) ||
+		(root = sift_scope_l2_find(&meta, 1, &buf)) == NULL ||
+		!sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &cube))
+		elog(ERROR, "scope storage test could not read the published cube");
+	nrefs = sift_scope_key_refs(&meta, root, NULL);
+	refs = palloc(nrefs * sizeof(*refs));
+	sift_scope_key_refs(&meta, root, refs);
+	for (uint32 i = 0; i < nrefs; i++)
+	{
+		SiftScopeCubeAcc slice;
+
+		if (!SIFT_SCOPE_REF_SLICED(refs[i].slice_id) || !sift_scope_slice_cube(&meta, refs[i].slice_id, &slice))
+			elog(ERROR, "scope storage test could not read a level-0 cube");
+		slice_rows += slice.row_count;
+		slice_sum += slice.leaf[0].sum;
+		sift_scube_free(&slice);
+	}
+	if (meta.ntopk_rings > 1)
+		memcpy(&rings, meta.hdr.reserved, sizeof(rings));
+	initStringInfo(&out);
+	appendStringInfo(&out, "{\"rows\":%llu,\"sum\":%lld,\"slice_rows\":%llu,\"slice_sum\":%lld,"
+					 "\"dims\":%u,\"measures\":%u,\"map_measures\":%u,\"map_bins\":%u,\"ring_leaf\":%d,\"topk\":%u,"
+					 "\"stored_topk\":%u,\"bins\":[%llu,%llu,%llu,%llu,%llu]",
+					 (unsigned long long) cube.row_count, (long long) cube.leaf[0].sum,
+					 (unsigned long long) slice_rows, (long long) slice_sum,
+					 cube.shape.ndims, cube.shape.nmeas, meta.map_meas.n, meta.map_meas.entry[0].has_bins,
+					 meta.ntopk_rings > 1 ? rings.extra_leaf[0] : -1, sift_scope_topk_get(&meta, root, ring), meta.hdr.topk,
+					 (unsigned long long) cube.leaf[0].bin_n[0], (unsigned long long) cube.leaf[0].bin_n[1],
+					 (unsigned long long) cube.leaf[0].bin_n[2], (unsigned long long) cube.leaf[0].bin_n[3],
+					 (unsigned long long) cube.leaf[0].bin_n[4]);
+	if (!PG_GETARG_BOOL(7))
+		test_storage_live(&storage, fact, &options, &meta, root, pairs, &out);
+	appendStringInfoChar(&out, '}');
+	sift_scube_free(&cube);
+	sift_scope_meta_close(&meta);
+	sift_spm_free(pairs);
+	sift_horizon_vacuum_read_end(base);
+	if (fact != base)
+		table_close(fact, NoLock);
+	index_close(filter, NoLock);
+	index_close(dest, NoLock);
+	relation_close(base, NoLock);
+	PG_RETURN_DATUM(DirectFunctionCall1(jsonb_in, CStringGetDatum(out.data)));
+}
 
 static double
 measure_sum(const SiftScopeCubeAcc *c, uint32 m)

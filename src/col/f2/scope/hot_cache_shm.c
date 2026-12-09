@@ -96,6 +96,7 @@ dv_key_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
 	return RelFileLocatorEquals(a->locator, b->locator) &&
 		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
 		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
+		RelFileLocatorEquals(a->summary, b->summary) &&
 		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_key == b->excl_key;
 }
 
@@ -114,7 +115,7 @@ dv_bc_key(const SiftDvDeltaKey *k, SiftShmBlockKey *out)
 		((uint64) k->need.dim_mask * UINT64CONST(0xbf58476d1ce4e5b9)) ^
 		((uint64) k->need.map_mask * UINT64CONST(0x94d049bb133111eb));
 	uint64		pg = k->part_gen ^ (k->dv_gen * UINT64CONST(0x9e3779b97f4a7c15)) ^
-		k->dv_lsn ^ (k->meta_gen * UINT64CONST(0x517cc1b727220a95)) ^ need_h;
+		k->dv_lsn ^ (k->meta_gen * UINT64CONST(0x517cc1b727220a95)) ^ need_h ^ k->summary.relNumber;
 	uint32		bid = (uint32) k->ord ^ ((uint32) (k->excl_key + 1) << 16) ^
 		(uint32) (need_h ^ (need_h >> 32));
 	uint32		sid = (uint32) k->dv_count ^ (k->dv_pages << 20) ^
@@ -250,6 +251,7 @@ slab_key_match(const SiftSlabCacheKey *a, const SiftSlabCacheKey *b)
 		a->slab_lsn == b->slab_lsn && a->slab_count == b->slab_count && a->slab_pages == b->slab_pages &&
 		a->pend_del_blk == b->pend_del_blk && a->pd_lsn == b->pd_lsn &&
 		a->pd_count == b->pd_count && a->pd_pages == b->pd_pages &&
+		RelFileLocatorEquals(a->summary, b->summary) &&
 		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_leaf == b->excl_leaf;
 }
 
@@ -257,7 +259,7 @@ static inline void
 slab_bc_key(const SiftSlabCacheKey *k, SiftShmBlockKey *out)
 {
 	uint64		pg = k->part_id ^ (k->slab_lsn * UINT64CONST(0x9e3779b97f4a7c15)) ^ k->pd_lsn ^
-		(k->meta_gen * UINT64CONST(0x517cc1b727220a95));
+		(k->meta_gen * UINT64CONST(0x517cc1b727220a95)) ^ k->summary.relNumber;
 	uint32		sid = k->pend_del_blk ^ ((uint32) k->ord << 24) ^ ((uint32) (k->excl_leaf + 1) << 16);
 
 	sift_shm_block_key_init_fork(out, &k->locator, pg, k->slab_blk, sid,

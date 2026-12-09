@@ -178,7 +178,16 @@ typedef struct SiftScopeMetaHeader
 	uint64		schema_hash;
 	uint64		meta_epoch;
 	SiftScopeStampImage stamps[3];
-	uint64		reserved[3];	/* zero: room for the fields of a later minor, 160 bytes in all */
+	uint64		reserved[2];
+#ifdef WORDS_BIGENDIAN
+	uint32		reserved_tail;
+	uint16		topk;
+	uint16		dset_filter_meas_p1;
+#else
+	uint16		dset_filter_meas_p1;
+	uint16		topk;			/* 0: adaptive ring depth */
+	uint32		reserved_tail;
+#endif
 } SiftScopeMetaHeader;
 
 typedef struct SiftScopeGranRef

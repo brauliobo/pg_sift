@@ -304,6 +304,39 @@ add_cand(SiftDimCand *cands, uint32 *ncands, SiftDimCand dc)
 		cands[(*ncands)++] = dc;
 }
 
+static bool
+int_dim(const SiftColDef *d)
+{
+	return sift_f2s_plain_leaf(d) && d->store == SIFT_COLS_INT && d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8;
+}
+
+static bool
+text_dim(const SiftColDef *d)
+{
+	return d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT;
+}
+
+static bool
+key_dim(const SiftF2Store *store, const SiftColDef *d)
+{
+	return d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
+		store->spec.key_leaf != NULL && store->spec.key_leaf[d->id];
+}
+
+static bool
+dim_eligible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftColDef *d)
+{
+	return sift_f2s_kept(store, cfg->spec, d->id) && !(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) &&
+		d->lanes <= 1 && d->lane == 0 && !sift_col_def_is_present(d);
+}
+
+static void
+unsupported_dims(void)
+{
+	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope dims exceed the cube capacity or include an unsupported column"),
+					errhint("Choose fewer low-cardinality dimensions or use dims = 'auto'.")));
+}
+
 void
 sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
@@ -319,20 +352,27 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 	memset(cfg->shape.rollup, 0, sizeof(cfg->shape.rollup));
 	memset(cfg->dim_desc, 0, sizeof(cfg->dim_desc));
 	memset(spec->dim_desc, 0, sizeof(spec->dim_desc));
+	foreach_int(leaf, cfg->dims)
+	{
+		const SiftColDef *d = &store->schema->cols[leaf];
+
+		if (!dim_eligible(store, cfg, d) ||
+			!((sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL) || int_dim(d) || text_dim(d) || key_dim(store, d)))
+			unsupported_dims();
+	}
 	if (p->n == 0)
 	{
 		sift_f2s_spec_shape(spec, cfg);
 		return;
 	}
-	for (int i = 0; i < store->ncols && nraw < SIFT_DIM_RAW_CAP; i++)
+	for (int dno = 0; dno < (cfg->explicit_dims ? list_length(cfg->dims) : store->ncols) && nraw < SIFT_DIM_RAW_CAP; dno++)
 	{
+		const int	i = cfg->explicit_dims ? list_nth_int(cfg->dims, dno) : dno;
 		const SiftColDef *d = &store->schema->cols[i];
-		const bool	is_jkey = d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->path[0] != '\0' &&
-			store->spec.key_leaf != NULL && store->spec.key_leaf[i];
+		const bool	is_jkey = !cfg->explicit_dims && key_dim(store, d);
 
-		if (i == cfg->member_leaf || i == cfg->time_leaf || i == p->excl_leaf || key_order_leaf(store, i) ||
-			!sift_f2s_kept(store, cfg->spec, i) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) ||
-			d->lanes > 1 || d->lane != 0 || sift_col_def_is_present(d))
+		if ((!cfg->explicit_dims && (i == cfg->member_leaf || i == cfg->time_leaf || i == p->excl_leaf || key_order_leaf(store, i))) ||
+			!dim_eligible(store, cfg, d))
 			continue;
 
 		/* 1. Plain BOOL */
@@ -342,9 +382,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			continue;
 		}
 		/* 2. Low-cardinality plain INT2/INT4/INT8 */
-		if (sift_f2s_plain_leaf(d) && d->store == SIFT_COLS_INT &&
-			(d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8) &&
-			sift_f2s_leaf_direct(p, i))
+		if (int_dim(d) && sift_f2s_leaf_direct(p, i))
 		{
 			uint32		card = 0;
 
@@ -353,7 +391,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			continue;
 		}
 		/* 3. Plain TEXT or top-level shredded JSONB scalar TEXT */
-		if (d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT)
+		if (text_dim(d))
 		{
 			SiftDimStrItem items[SIFT_F2S_DIM_MAX_CARD];
 			uint32		nitems = 0;
@@ -392,6 +430,8 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 	for (int k = 0; k < ndef_kex && nraw < SIFT_DIM_RAW_CAP; k++)
 		add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 	sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
+	if (cfg->explicit_dims && cfg->shape.ndims != list_length(cfg->dims))
+		unsupported_dims();
 }
 
 void

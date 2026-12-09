@@ -5,6 +5,7 @@
 
 #include "col/f2/scope/int.h"
 
+extern int sift_f2s_map_key_leaf(const SiftF2Store *store, int val);
 extern bool sift_f2s_maps_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_map_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
 extern bool sift_f2s_bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasures *maps);

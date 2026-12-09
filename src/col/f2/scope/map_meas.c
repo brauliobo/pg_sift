@@ -22,8 +22,8 @@ typedef struct MapCount
 	SiftScopeMapMeasure m;
 } MapCount;
 
-static int
-map_key_leaf(const SiftF2Store *store, int val)
+int
+sift_f2s_map_key_leaf(const SiftF2Store *store, int val)
 {
 	const SiftColDef *d = &store->schema->cols[val];
 
@@ -43,7 +43,7 @@ sift_f2s_maps_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 	if (store->spec.parent == NULL || cfg->shape.nmeas == SIFT_SCOPE_MEAS_CAP)
 		return false;
 	for (int v = 0; v < store->ncols; v++)
-		if (map_key_leaf(store, v) >= 0 && sift_f2s_kept(store, cfg->spec, v))
+		if (sift_f2s_map_key_leaf(store, v) >= 0 && sift_f2s_map_selected(store, cfg, v))
 			return true;
 	return false;
 }
@@ -55,9 +55,9 @@ sift_f2s_map_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf
 		return false;
 	for (int v = 0; v < store->ncols; v++)
 	{
-		const int	key = map_key_leaf(store, v);
+		const int	key = sift_f2s_map_key_leaf(store, v);
 
-		if (key >= 0 && (leaf == v || leaf == key || leaf == store->schema->cols[v].parent) && sift_f2s_kept(store, cfg->spec, v))
+		if (key >= 0 && (leaf == v || leaf == key || leaf == store->schema->cols[v].parent) && sift_f2s_map_selected(store, cfg, v))
 			return true;
 	}
 	return false;
@@ -100,7 +100,7 @@ sift_f2s_bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScop
 	{
 		const SiftScopeMapMeasure *m = &maps->entry[i];
 
-		if (m->val_leaf >= store->ncols || map_key_leaf(store, m->val_leaf) != m->key_leaf || !sift_f2s_kept(store, cfg->spec, m->val_leaf))
+		if (m->val_leaf >= store->ncols || sift_f2s_map_key_leaf(store, m->val_leaf) != m->key_leaf || !sift_f2s_kept(store, cfg->spec, m->val_leaf))
 			return false;
 	}
 	bind_maps(cfg, store, maps);
@@ -229,7 +229,7 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 
 	for (int v = 0; v < p->store->ncols; v++)
 	{
-		const int	key = map_key_leaf(p->store, v);
+		const int	key = sift_f2s_map_key_leaf(p->store, v);
 		const int	parent = key >= 0 ? p->store->schema->cols[v].parent : -1;
 		const SiftScopeMapMeasure m = {.val_leaf = v,.key_leaf = key};
 		const int	k = key >= 0 ? phys_direct(p, s, key) : -1;
@@ -240,7 +240,7 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		uint64		count;
 		bool		inexact = false;
 
-		if (k < 0 || !sift_f2s_kept(p->store, p->sc->spec, v) || vp < 0)
+		if (k < 0 || !sift_f2s_map_selected(p->store, p->sc, v) || vp < 0)
 			continue;
 		if (pp_phys < 0 || !sift_f2s_slot_leaf_exact(p, s, pp_phys) ||
 			!sift_f2s_slot_leaf_exact(p, s, k) || !sift_f2s_slot_leaf_exact(p, s, vp))
@@ -369,21 +369,6 @@ sift_f2s_maps_sort(void)
 	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
 }
 
-/* The bins of a map measure: the cuts the option buckets declares for its value leaf */
-static void
-map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m)
-{
-	const SiftPreaggDecl *dc = store->spec.preagg_decl;
-
-	m->has_bins = 0, memset(m->bin_cut, 0, sizeof(m->bin_cut));
-	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] == m->val_leaf)
-		{
-			m->has_bins = 1, m->bin_cut[0] = dc->bcut[b][0], m->bin_cut[1] = dc->bcut[b][1];
-			return;
-		}
-}
-
 bool
 sift_f2s_maps_buckets_match(const SiftF2Store *store, const SiftScopeMapMeasures *maps)
 {
@@ -391,7 +376,7 @@ sift_f2s_maps_buckets_match(const SiftF2Store *store, const SiftScopeMapMeasures
 	{
 		SiftScopeMapMeasure m = maps->entry[i];
 
-		map_bins(store, &m);
+		sift_f2s_map_bins(store, &m);
 		if (m.has_bins != maps->entry[i].has_bins || (m.has_bins && memcmp(m.bin_cut, maps->entry[i].bin_cut, sizeof(m.bin_cut)) != 0))
 			return false;
 	}
@@ -415,7 +400,14 @@ finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_
 				ls = &st[s];
 		top[i].m.slot = cfg->shape.nmeas + i;
 		top[i].m.complete = (!st_ovf && ls != NULL && !ls->inexact && ls->distinct == picked) ? 1 : 0;
-		map_bins(store, &top[i].m);
+		if (cfg->explicit_measures)
+		{
+			const SiftScopeMapOption *option = sift_f2s_map_option(cfg, top[i].m.val_leaf);
+			top[i].m.has_bins = option->has_bins;
+			memcpy(top[i].m.bin_cut, option->cut, sizeof(option->cut));
+		}
+		else
+			sift_f2s_map_bins(store, &top[i].m);
 		maps->entry[maps->n++] = top[i].m;
 	}
 	bind_maps(cfg, store, maps);
@@ -452,12 +444,12 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 	cap = SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas;
 	for (int v = 0; v < store->ncols; v++)
 	{
-		const int	key = map_key_leaf(store, v);
+		const int	key = sift_f2s_map_key_leaf(store, v);
 		const int	parent = key >= 0 ? store->schema->cols[v].parent : -1;
 		const SiftP1ScopeCol *kc;
 		MapLeafState *ls;
 
-		if (key < 0 || !sift_f2s_kept(store, cfg->spec, v))
+		if (key < 0 || !sift_f2s_map_selected(store, cfg, v))
 			continue;
 		kc = &codecs->scope_cols[key];
 		if (kc->dict_overflow)

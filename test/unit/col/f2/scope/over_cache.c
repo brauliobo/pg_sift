@@ -149,6 +149,9 @@ main(void)
 	b.row_count = 5;
 	sift_f2s_gone_cache_put(&p, 1, all, &a);
 	SIFT_CHECKF(gone_rows(&p, &res) == 3 && deleted == 0, "the first put is answered");
+	sc.summary.relNumber++;
+	SIFT_CHECK(gone_rows(&p, &res) == -1);
+	sc.summary.relNumber--;
 	sift_f2s_gone_cache_put(&p, 1, all, &b);
 	SIFT_CHECKF(deleted == 1, "a second put of the key freed %d cubes of the first", deleted);
 	SIFT_CHECKF(gone_rows(&p, &res) == 5, "a get answers the second put");

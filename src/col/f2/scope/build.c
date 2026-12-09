@@ -4,11 +4,6 @@
  */
 #include "postgres.h"
 
-#include "storage/buffile.h"
-#include "storage/bufmgr.h"
-
-#include "port/pg_crc32c.h"
-
 #include "access/relation.h"
 #include "utils/snapmgr.h"
 
@@ -17,198 +12,19 @@
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
-#include "core/f2/fsm/release_guard.h"
-#include "core/f2/gate.h"
 #include "core/horizon.h"
 #include "core/cmp.h"
 #include "core/limits.h"
-#include "core/maint/pacer.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/sift.h"
-#include "core/tempfile.h"
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
-#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
-
-/* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
-SiftManifestScopeRef
-sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
-{
-	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
-	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
-	BufferAccessStrategy ring = GetAccessStrategy(BAS_BULKWRITE);
-	BufferAccessStrategy prev_ring = sift_maint_ring;
-	SiftPartDesc d = {0};
-
-	sift_f2s_unnamed_written(rel);
-	sift_maint_ring = ring;
-	PG_TRY();
-	{
-		d = sift_part_write(rel, &in);
-	}
-	PG_CATCH();
-	{
-		sift_maint_ring = prev_ring;
-		FreeAccessStrategy(ring);
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	sift_maint_ring = prev_ring;
-	FreeAccessStrategy(ring);
-	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
-}
-
-/* Already ZSTD-packed chunk_tree output buffer: supports in-place write_at for header patching */
-typedef struct PackedObjectOutput
-{
-	StringInfoData bytes;
-	BufFile    *file;
-	uint64		limit;
-} PackedObjectOutput;
-
-static void
-packed_append(void *arg, const void *bytes, uint64 len)
-{
-	PackedObjectOutput *obj = arg;
-
-	if (obj->file == NULL && (len > obj->limit || (uint64) obj->bytes.len > obj->limit - len))
-	{
-		obj->file = BufFileCreateTemp(false);
-		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);
-		pfree(obj->bytes.data);
-		obj->bytes = (StringInfoData) {0};
-	}
-	if (obj->file != NULL)
-		BufFileWrite(obj->file, bytes, len);
-	else
-		appendBinaryStringInfo(&obj->bytes, bytes, len);
-}
-
-static void
-packed_read(void *arg, uint64 off, uint64 len, void *dst)
-{
-	PackedObjectOutput *obj = arg;
-
-	if (obj->file != NULL)
-		sift_f2_scope_file_read(obj->file, off, len, dst);
-	else
-		memcpy(dst, obj->bytes.data + off, len);
-}
-
-static void
-packed_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
-{
-	PackedObjectOutput *obj = arg;
-
-	if (obj->file != NULL)
-	{
-		sift_f2_scope_file_seek(obj->file, off);
-		BufFileWrite(obj->file, bytes, (Size) n);
-	}
-	else
-		memcpy(obj->bytes.data + off, bytes, n);
-}
-
-void
-sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit)
-{
-	obj->limit = limit;
-	sift_scpool_init(&obj->pool, CurrentMemoryContext, limit);
-}
-
-void
-sift_f2s_obj_close(ScopeObjectOutput *obj)
-{
-	sift_scpool_close(&obj->pool);
-}
-
-void
-sift_f2s_obj_append(void *arg, const void *bytes, uint64 len)
-{
-	sift_scpool_append(&((ScopeObjectOutput *) arg)->pool, bytes, len);
-}
-
-void
-sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
-{
-	sift_scpool_read(&((ScopeObjectOutput *) arg)->pool, off, len, dst);
-}
-
-uint64
-sift_f2s_obj_limit(void)
-{
-	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
-}
-
-static void
-packed_close(PackedObjectOutput *packed, void (*close_file) (BufFile *volatile *))
-{
-	if (packed->file != NULL)
-		close_file(&packed->file);
-	else if (packed->bytes.data != NULL)
-		pfree(packed->bytes.data);
-	packed->bytes = (StringInfoData) {0};
-}
-
-/* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
-SiftManifestScopeRef
-sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
-					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt)
-{
-	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
-	SiftScopeSection raw = sift_scpool_section(&obj->pool);
-	SiftScopeWrite pw = {.append = packed_append, .arg = packed, .read = packed_read, .write_at = packed_write_at};
-	SiftManifestScopeRef ref;
-	MemoryContext cx = CurrentMemoryContext;
-
-	(void) len;
-	if ((smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
-		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel) &&
-		(sift_col_meta_read(rel).common.compat_flags & SIFT_F21_L1_MEAS_ONLY) == 0)
-		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, SIFT_F21_L1_MEAS_ONLY);
-	packed->limit = obj->limit;
-	initStringInfo(&packed->bytes);
-	PG_TRY();
-	{
-		if (prebuilt)
-			sift_scope_ctree_pack_prebuilt(&raw, &pw);
-		else
-			sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
-		sift_f2s_obj_close(obj);
-		if (packed->file != NULL)
-		{
-			section.len = pw.len;
-			section.fill = sift_f2_scope_file_read;
-			section.fill_arg = packed->file;
-		}
-		else
-		{
-			section.data = packed->bytes.data;
-			section.len = packed->bytes.len;
-		}
-		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
-		packed_close(packed, sift_buffile_close);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e = sift_error_take(cx);
-
-		sift_scpool_close_unwind(&obj->pool);
-		packed_close(packed, sift_buffile_close_unwind);
-		ReThrowError(e);
-	}
-	PG_END_TRY();
-	pfree(packed);
-	return ref;
-}
 
 static void
 build_stamps(Relation rel, int ord, const SiftScopeSpec *sp, Snapshot snap, SiftScopeBuildSpec *spec)
@@ -235,19 +51,20 @@ void
 sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
 	*spec = (SiftScopeBuildSpec) {.map_meas = sc->map_meas,.list_meas = sc->list_meas,.dset_filter_meas = (int16) sc->dset_filter_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
-	.schema_hash = store->schema->hash,.mem_budget = sift_f2s_build_mem(sc),.meta_epoch = gen};
+	.schema_hash = store->schema->hash,.mem_budget = sift_f2s_build_mem(sc),.meta_epoch = gen,.topk = sc->topk,.store_l0 = sc->store_l0,.row_filter = sc->predicate != NIL};
 	sift_f2s_spec_shape(spec, sc);
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
 	for (int q = 1; q < sc->nrings; q++)
 		spec->extra_leaf[q - 1] = (int16) sc->ring_leaf[q - 1];
 	for (int d = 0; d < sc->shape.ndims; d++)
 		spec->dim_desc[d] = sc->dim_desc[d];
-	build_stamps(rel, sc->ord, sc->spec, snap, spec);
+	if (sc->spec != NULL)
+		build_stamps(rel, sc->ord, sc->spec, snap, spec);
 	if (sc->time_leaf >= 0)
 		spec->flags |= SIFT_SMETA_ENTITY_MONTH;
 	if (sc->shape.ndsets > 0)
 		spec->flags |= SIFT_SMETA_DSETS;
-	if (sift_scope_pairs_multiset(rel, sc->spec))
+	if (sc->spec != NULL && sift_scope_pairs_multiset(rel, sc->spec))
 		spec->flags |= SIFT_SMETA_MULTISET;
 }
 
@@ -301,11 +118,12 @@ detect_dual_excl_leaf(const SiftF2sShapes *shapes, const SiftF2Store *store, con
 static void
 pick_rings(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2Store *store, SiftScopeBuildSpec *spec)
 {
-	SiftScopeRingCand *cand = palloc(Max(store->ncols, 1) * sizeof(SiftScopeRingCand));
+	SiftScopeRingCand *cand;
 	uint32		n = 0;
 
-	if (cfg->time_leaf < 0)
+	if (cfg->time_leaf < 0 || cfg->explicit_rings)
 		return;
+	cand = palloc(Max(store->ncols, 1) * sizeof(SiftScopeRingCand));
 	for (int i = 0; i < store->ncols; i++)
 	{
 		const int	kind = sift_f2s_ring_kind(&store->schema->cols[i]);
@@ -337,7 +155,7 @@ sift_f2s_decide(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2St
 
 	pick_rings(shapes, cfg, store, spec);
 	spec->flags |= cluster;
-	excl_leaf = detect_dual_excl_leaf(shapes, store, cfg);
+	excl_leaf = (spec->store_l0 || spec->row_filter) ? -1 : detect_dual_excl_leaf(shapes, store, cfg);
 	if (excl_leaf >= 0)
 	{
 		spec->flags |= SIFT_SMETA_DUAL_EXCL;
@@ -445,23 +263,57 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
 }
 
-/* keep_pairs: the summary keeps the pairs even when a read can probe them in their btree, for the validation of a concurrent build to diff them (prebuilt.c) */
 static SiftManifestScopeRef
-build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
+build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs)
 {
-	SiftF2ScopeCfg cfg = *base;
+	Relation	rel = storage->summaries;
+	SiftF2Store *store = p->store;
+	SiftScopePairMap *pm = p->pm;
 	SiftScopeMapMeasures maps = {0};
 	SiftScopeListMeasures lists = {0};
 	SiftScopeBuildSpec spec;
-	SiftScopePairMap *pm;
-	SiftF2ScopeParts *p;
-	SiftF2ScopePar *par;
-	SiftF2sShapes shapes;
+	SiftScopeDimPlan dim_plan = {0};
+	SiftF2sShapes shapes = sift_f2s_parts_shapes(p);
 	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
 	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
-	uint64		gen = sift_manifest_new_gen(rel, 1);
-	SiftManifestScopeRef ref;
+	const uint64 gen = sift_manifest_new_gen(rel, 1);
 	int16		excl_leaf;
+
+	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
+		sift_f2s_maps_infer(p, cfg, &maps);
+	sift_f2s_lists_infer(p, cfg, &lists);
+	sift_f2s_spec_init(storage->base, store, cfg, p->snap, gen, &spec);
+	spec.flags |= cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
+	excl_leaf = sift_f2s_decide(&shapes, cfg, store, spec.row_filter ? 0 : sift_f2s_clustering(p, pm), &spec);
+	p->excl_leaf = excl_leaf;
+	sift_f2s_dims_infer(p, cfg, &spec, &dim_plan);
+	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
+		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
+	spec.nrows = sift_f2s_parts_rows(p);
+	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+	spec.output = &output;
+	if (par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL))
+		SIFT_SCOPE_NOTE("parallel", false);
+	else
+	{
+		build_serial(p, pm, &spec, &dim_plan, NULL);
+		SIFT_SCOPE_NOTE("build", true);
+	}
+	for (int i = 0; i < p->n; i++)
+		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
+	return sift_f2s_write_object(rel, cfg->ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs);
+}
+
+/* keep_pairs retains pairs for the validation of a concurrent build to diff. */
+static SiftManifestScopeRef
+build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap, bool keep_pairs)
+{
+	const SiftScopeStorage storage = {rel, rel};
+	SiftF2ScopeCfg cfg = *base;
+	SiftF2ScopeParts *p;
+	SiftScopePairMap *pm;
+	SiftF2ScopePar *par;
+	SiftManifestScopeRef ref;
 
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
@@ -471,35 +323,34 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
 	par = sift_f2s_par_begin(heap, rel, &cfg, pm, p, snap);
-	if (par == NULL || !sift_f2s_maps_possible(store, &cfg) || !sift_f2s_par_maps(par, store, &cfg, &maps))
-		sift_f2s_maps_infer(p, &cfg, &maps);
-	sift_f2s_lists_infer(p, &cfg, &lists);
-	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
-	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
-	SiftScopeDimPlan dim_plan = {0};
-
-	shapes = sift_f2s_parts_shapes(p);
-	excl_leaf = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
-	p->excl_leaf = excl_leaf;
-	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
-	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
-		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
-	spec.nrows = sift_f2s_parts_rows(p);
-	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
-	spec.output = &output;
-	if (par != NULL && sift_f2s_par_build(par, &cfg, excl_leaf, &spec, &dim_plan, NULL))
-		SIFT_SCOPE_NOTE("parallel", false);
-	else
-	{
-		build_serial(p, pm, &spec, &dim_plan, NULL);
-		SIFT_SCOPE_NOTE("build", true);
-	}
-	for (int i = 0; i < p->n; i++)
-		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs);
+	ref = build_summary_parts(&storage, p, &cfg, par, keep_pairs);
 	sift_spm_free(pm);
 	if (p->gcx != NULL)
 		MemoryContextDelete(p->gcx);
+	return ref;
+}
+
+SiftManifestScopeRef
+sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord, const SiftScopeOptions *options,
+						 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap)
+{
+	Relation	base = storage->base;
+	SiftF2Store *store = sift_f2_store_open(base);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftF2ScopeCfg cfg;
+	SiftF2ScopeParts *p;
+	SiftManifestScopeRef ref;
+
+	sift_f2s_cfg_options(base, store, ord, options, &cfg);
+	cfg.summary = storage->summaries->rd_locator;
+	if (!cfg.explicit_rings)
+		cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
+	p = sift_f2s_parts_new(base, store, fact, &cfg, snap, pairs, sift_f2s_parts_in_manifest(parts));
+	sift_f2s_parts_of_manifest(p, parts);
+	ref = build_summary_parts(storage, p, &cfg, NULL, false);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 	return ref;
 }
 
@@ -542,228 +393,6 @@ current_refs(Relation rel, int nscope)
 		if (old[i].scope_ord < nscope && (old[i].flags & SIFT_SCOPEREF_ACTIVE))
 			cur[old[i].scope_ord] = old[i];
 	return cur;
-}
-
-/* The extents of the summaries the directory names now and the replaced ones hold: released by the commit that names their successors */
-static SiftExtent *
-replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			nold;
-	SiftManifestScopeRef *old = sift_manifest_read_scopes(rel, &meta, &nold);
-	SiftExtent *release = NULL;
-
-	*nrel = 0;
-	for (int i = 0, j = 0; i < nold && j < nrefs; i++)
-	{
-		const SiftManifestScopeRef *prev = &old[i];
-		int			nb;
-		SiftExtent *ext;
-
-		while (j < nrefs && refs[j].scope_ord < prev->scope_ord)
-			j++;
-		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_HELD) ||
-			prev->header_blk == refs[j].header_blk)
-			continue;
-		ext = sift_part_blocks(sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), &nb);
-		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
-		memcpy(release + *nrel, ext, nb * sizeof(SiftExtent));
-		*nrel += nb;
-	}
-	return release;
-}
-
-SiftManifestScopeRef *
-sift_f2s_expect_refs(Relation rel, int nscope)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			n;
-	SiftManifestScopeRef *old = sift_manifest_read_scopes(rel, &meta, &n);
-	SiftManifestScopeRef *cur = palloc0(Max(nscope, 1) * sizeof(SiftManifestScopeRef));
-
-	for (int s = 0; s < nscope; s++)
-		cur[s].scope_ord = (uint16) s;
-	for (int i = 0; i < n; i++)
-		if (old[i].scope_ord < nscope)
-			cur[old[i].scope_ord] = old[i];
-	return cur;
-}
-
-static SiftExtent *
-refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
-{
-	SiftExtent *release = NULL;
-	int			cap = 0;
-
-	*nrel = 0;
-	for (int i = 0; i < nrefs; i++)
-	{
-		int			nb;
-		SiftExtent *ext;
-
-		if (!(refs[i].flags & SIFT_SCOPEREF_HELD))
-			continue;
-		ext = sift_part_blocks(sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0), &nb);
-		if (nb == 0)
-			continue;
-		if (*nrel + nb > cap)
-		{
-			Size		need = (Size) (*nrel + nb);
-			Size		limit = MaxAllocSize / sizeof(SiftExtent);
-			Size		grown = Min(Max((Size) cap * 2, Max((Size) 8, need)), limit);
-
-			cap = (int) Max(grown, need);
-			release = release ? repalloc(release, (Size) cap * sizeof(SiftExtent)) : palloc((Size) cap * sizeof(SiftExtent));
-		}
-		memcpy(release + *nrel, ext, (Size) nb * sizeof(SiftExtent));
-		*nrel += nb;
-	}
-	return release;
-}
-
-/* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit; returns true if any old extents were released */
-bool
-sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs, volatile bool *committed)
-{
-	int			nrel;
-	SiftExtent *release;
-
-	if (nrefs == 0)
-		return false;
-	release = replaced_extents(rel, refs, nrefs, &nrel);
-	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.committed = committed,.release = release,.nrelease = nrel});
-	sift_f2s_unnamed_named(rel);
-	return nrel > 0;
-}
-
-static bool
-scopes_match_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			n;
-	SiftManifestScopeRef *cur = sift_manifest_read_scopes(rel, &meta, &n);
-	bool		ok = true;
-
-	for (int i = 0; i < nrefs && ok; i++)
-	{
-		bool		found = (expect[i].flags == 0);
-
-		for (int j = 0; j < n; j++)
-			if (cur[j].scope_ord == expect[i].scope_ord)
-			{
-				found = expect[i].flags != 0 &&
-					cur[j].flags == expect[i].flags &&
-					cur[j].header_blk == expect[i].header_blk &&
-					cur[j].meta_gen == expect[i].meta_gen;
-				break;
-			}
-		ok = found;
-	}
-	if (cur != NULL)
-		pfree(cur);
-	return ok;
-}
-
-/* The blocks of summaries that no commit named go back to the free space map */
-static void
-release_made(Relation rel, SiftManifestScopeRef *refs, int nrefs)
-{
-	int			nmade = 0;
-	SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
-
-	for (int i = 0; i < nrefs; i++)
-		refs[i].flags = 0;
-	if (nmade > 0)
-		sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
-	if (made != NULL)
-		pfree(made);
-}
-
-void
-sift_f2s_release_made_quiet(Relation rel, SiftManifestScopeRef *refs, int nrefs)
-{
-	if (refs == NULL || nrefs <= 0)
-		return;
-	for (int i = 0; i < nrefs; i++)
-	{
-		if ((refs[i].flags & SIFT_SCOPEREF_HELD) != 0 && refs[i].header_blk != InvalidBlockNumber)
-			sift_fsm_release_part_quiet(rel, refs[i].header_blk, refs[i].meta_gen, 0);
-		refs[i].flags = 0;
-	}
-}
-
-/* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
-static bool
-match_and_collect_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs, SiftExtent **release_out, int *nrel_out)
-{
-	volatile bool matched = false;
-	SiftExtent *volatile release = NULL;
-	int volatile nrel = 0;
-
-	sift_horizon_vacuum_read_begin(rel);
-	PG_TRY();
-	{
-		matched = scopes_match_expect(rel, expect, nrefs);
-		if (matched)
-			release = refs_extents(rel, expect, nrefs, (int *) &nrel);
-	}
-	PG_FINALLY();
-	{
-		sift_horizon_vacuum_read_end(rel);
-	}
-	PG_END_TRY();
-	*release_out = release;
-	*nrel_out = nrel;
-	return matched;
-}
-
-bool
-sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs)
-{
-	int			nrel = 0;
-	SiftExtent *volatile release = NULL;
-	bool		matched = false;
-	volatile bool applied = false;
-	volatile bool committed = false;
-	MemoryContext old_cx = CurrentMemoryContext;
-
-	if (nrefs == 0)
-		return true;
-	PG_TRY();
-	{
-		matched = match_and_collect_expect(rel, expect, nrefs, (SiftExtent **) &release, &nrel);
-		if (matched)
-		{
-			applied = true;
-			SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-			(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.expect_scopes = expect,.scope_applied = &applied,
-				.committed = &committed,.release = release,.nrelease = nrel});
-		}
-		if (!applied)
-			release_made(rel, refs, nrefs);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *edata;
-
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
-		HOLD_INTERRUPTS();
-		if (!(committed && applied))
-		{
-			sift_f2s_release_made_quiet(rel, refs, nrefs);
-			sift_fsm_note_orphans(&rel->rd_locator);
-		}
-		RESUME_INTERRUPTS();
-		ReThrowError(edata);
-	}
-	PG_END_TRY();
-	if (release != NULL)
-		pfree(release);
-	sift_f2s_unnamed_named(rel);
-	return applied;
 }
 
 static bool

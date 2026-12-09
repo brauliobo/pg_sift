@@ -45,6 +45,7 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	p->heap = heap;
 	p->sc = sc;
 	p->snap = snap;
+	p->predicate = sift_f2s_predicate_init(p);
 	p->pm = pm;
 	p->dec_slot = -1;
 	p->batch_slot = -1;
@@ -173,6 +174,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
+	if (p->predicate != NULL && !batch)
+		sift_f2s_predicate_want(p, s, want);
 	rec = sift_f2s_slot_granule_cols(p, s, g, batch ? NULL : want, &gd);
 	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
 	sel = (RowSel) {at, at != NULL ? nat : gd.nrows};
@@ -191,6 +194,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	else if (want_filter && !s->map->missing_null[p->excl_leaf])
 		r->excluded = memset(palloc(Max(sel.n, 1)), 1, Max(sel.n, 1));
+	if (p->predicate != NULL)
+		sift_f2s_predicate_filter(p, s, &v, at, r);
 	if (need & SIFT_F2S_NEED_MEMBER)
 		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&v, sc->member_leaf, sel, &r->member_null);
 	if (sc->time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME))
@@ -559,35 +564,6 @@ ent_live(void *arg, uint32 gidx, uint32 row)
 	return !sift_f2s_has_row(rows, n, row);
 }
 
-static uint32
-ent_strides(void *arg, uint32 gidx, const SiftTimeStride **out)
-{
-	SiftF2ScopeParts	   *p = arg;
-	uint32		g;
-	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
-	int			n;
-	SiftTimeStride *st;
-	MemoryContext cx = sift_f2s_cx(p, &p->scx, "sift scope strides");
-
-	MemoryContextReset(cx);
-	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
-
-		st = sift_part_read_tstride(p->rel, sift_f2s_slot_part(p, s), g, &n);
-		MemoryContextSwitchTo(old);
-	}
-	if (st == NULL)
-		return 0;
-	if (p->sc->time_unit != 1)
-		for (int i = 0; i < n; i++)
-		{
-			st[i].time_min = sift_scope_scale_time(st[i].time_min, p->sc->time_unit);
-			st[i].time_max = sift_scope_scale_time(st[i].time_max, p->sc->time_unit);
-		}
-	*out = st;
-	return n;
-}
-
 static bool
 owns_member(SiftF2ScopeParts *p, int64 member, int64 key)
 {
@@ -668,6 +644,39 @@ stride_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 }
 
 static uint32
+ent_strides(void *arg, uint32 gidx, const SiftTimeStride **out)
+{
+	SiftF2ScopeParts *p = arg;
+	uint32		g;
+	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
+	MemoryContext cx = sift_f2s_cx(p, &p->scx, "sift scope strides");
+	MemoryContext old;
+	SiftTimeStride *st = NULL;
+	int			n;
+
+	MemoryContextReset(cx);
+	old = MemoryContextSwitchTo(cx);
+	if (p->store->spec.time_col == p->sc->time_leaf + 1)
+		st = sift_part_read_tstride(p->rel, sift_f2s_slot_part(p, s), g, &n);
+	if (st == NULL)
+	{
+		const SiftScopeRows *r = stride_rows(p, s, g);
+
+		st = palloc(SIFT_GRANULE_STRIDES * sizeof(*st));
+		n = sift_tstride_build(r->time, r->time_null, r->n, st);
+	}
+	else if (p->sc->time_unit != 1)
+		for (int i = 0; i < n; i++)
+		{
+			st[i].time_min = sift_scope_scale_time(st[i].time_min, p->sc->time_unit);
+			st[i].time_max = sift_scope_scale_time(st[i].time_max, p->sc->time_unit);
+		}
+	MemoryContextSwitchTo(old);
+	*out = st;
+	return n;
+}
+
+static uint32
 ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, SiftScopeNewest *out)
 {
 	SiftF2ScopeParts *p = arg;
@@ -680,7 +689,7 @@ ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, S
 	const uint32 end = Min(r->n, (stride + 1) * SIFT_TSTRIDE_ROWS);
 
 	for (uint32 i = stride * SIFT_TSTRIDE_ROWS; i < end; i++)
-		if (!(r->time_null[i] || sift_f2s_has_row(dead, nd, i) || (impure && (r->member_null[i] || !owns_member(p, r->member[i], key)))))
+		if (!((r->excluded != NULL && r->excluded[i]) || r->time_null[i] || sift_f2s_has_row(dead, nd, i) || (impure && (r->member_null[i] || !owns_member(p, r->member[i], key)))))
 			out[n++] = (SiftScopeNewest) {r->time[i], gidx, i};
 	return n;
 }
@@ -819,12 +828,10 @@ ent_granule_cube(void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out, con
 	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, false, &r);
 	MemoryContextSwitchTo(old);
 	sift_scube_init(out, p->sc->shape);
-	if (month == SIFT_SCOPE_NO_MONTH)
-		sift_scube_add_rows(out, &r, NULL, r.n, NULL, p->sc->bin_cut);
-	else
-		for (uint32 i = 0; i < r.n; i++)
-			if (!r.time_null[i] && sift_scope_month_of(r.time[i]) == month)
-				sift_scube_add_row(out, &r, i, NULL, p->sc->bin_cut);
+	for (uint32 i = 0; i < r.n; i++)
+		if ((r.excluded == NULL || !r.excluded[i]) &&
+			(month == SIFT_SCOPE_NO_MONTH || (!r.time_null[i] && sift_scope_month_of(r.time[i]) == month)))
+			sift_scube_add_row(out, &r, i, NULL, p->sc->bin_cut);
 	if (out->row_count > 0)
 		return true;
 	sift_scube_free(out);
@@ -863,7 +870,7 @@ ent_scan_ring(void *arg, uint32 gidx, uint32 ring, bool impure, int64 key, int64
 	{
 		const int64 v = r.extra[ring - 1][i];
 
-		if (r.extra_null[ring - 1][i] || v < lo || v > hi || sift_f2s_has_row(gone, ng, i) || (impure && (r.member_null[i] || !owns_member(p, r.member[i], key))))
+		if ((r.excluded != NULL && r.excluded[i]) || r.extra_null[ring - 1][i] || v < lo || v > hi || sift_f2s_has_row(gone, ng, i) || (impure && (r.member_null[i] || !owns_member(p, r.member[i], key))))
 			continue;
 		out[n++] = (SiftScopeNewest) {v, gidx, i};
 	}

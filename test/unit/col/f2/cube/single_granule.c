@@ -354,9 +354,56 @@ fold_monthless_granule(void)
 				"a source without rows folds the whole cube: %u entries", n);
 }
 
+static void
+stored_l0(bool partial)
+{
+	World		w = {.shape = {.nmeas = 1},.ng = 1};
+	SiftScopeMemberKey pairs[] = {{1, 1}, {1, 2}};
+	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
+	SiftScopeBuildSpec spec = spec_of(&w, 0);
+	SiftScopeGranSource src = {&w, w_head, w_cube, w_tail, w_rows};
+	SiftScopeBuild *b;
+	StringInfoData raw;
+	SiftScopeMeta m;
+	SiftScopeL2Root buf;
+	const SiftScopeL2Root *root;
+	SiftScopeGranRef refs[lengthof(pairs)];
+	SiftScopeCubeAcc cube;
+	SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
+	const uint32 count = partial ? 5 : 60;
+
+	fill(&w.g[0], 1, 60, 0, count);
+	spec.topk = 3;
+	spec.row_filter = partial;
+	spec.store_l0 = true;
+	b = sift_scope_build_begin(&spec, pm);
+	initStringInfo(&raw);
+	sift_scope_build_add_part(b, 1, 1);
+	sift_scope_build_pass2(b, &src);
+	sift_scope_build_end(b, &raw, NULL);
+	SIFT_CHECK(sift_scope_meta_open(&m, raw.data, raw.len));
+	SIFT_CHECK(m.hdr.topk == 3);
+	for (uint32 i = 0; i < lengthof(pairs); i++)
+	{
+		root = sift_scope_l2_find(&m, pairs[i].key, &buf);
+		SIFT_CHECK(root != NULL);
+		SIFT_CHECK(sift_scope_key_refs(&m, root, &refs[i]) == 1 && SIFT_SCOPE_REF_SLICED(refs[i].slice_id));
+		SIFT_CHECK(sift_scope_slice_cube(&m, refs[i].slice_id, &cube));
+		SIFT_CHECK(cube.row_count == count && cube.leaf[0].sum == count * (count + 1) / 2);
+		SIFT_CHECK(sift_scope_topk_get(&m, root, ring) == 3);
+		sift_scube_free(&cube);
+	}
+	SIFT_CHECK(refs[0].slice_id != refs[1].slice_id);
+	sift_scope_meta_close(&m);
+	pfree(raw.data);
+	sift_spm_free(pm);
+}
+
 int
 main(void)
 {
+	stored_l0(false);
+	stored_l0(true);
 	fold_monthless_granule();
 	entity_months_keep_null_time();
 	excluded_months_in_single_granule_map();

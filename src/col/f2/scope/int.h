@@ -18,15 +18,31 @@
 #include "core/cache_slot.h"
 #include "core/meta_peek.h"
 
+typedef struct SiftScopeMapOption
+{
+	int			leaf;
+	bool		has_bins;
+	double		cut[2];
+} SiftScopeMapOption;
+
 /* What the leaves of the relation make of one declared scope: the member, the time, and the cube of the other leaves (measures: the numbers; dimensions: the booleans) */
 typedef struct SiftF2ScopeCfg
 {
 	int			ord;
+	RelFileLocator summary;
 	const SiftScopeSpec *spec;
 	struct SiftF2Mem *mem;		/* the codes of a text, varchar or uuid member (f2_scope_mem.h), NULL for an integer member */
 	int			member_leaf;
 	int			time_leaf;
 	int64		time_unit;
+	int			topk;
+	List	   *dims;
+	List	   *map_options;
+	List	   *predicate;
+	bool		explicit_dims;
+	bool		explicit_measures;
+	bool		explicit_rings;
+	bool		store_l0;
 	SiftScopeShape shape;
 	int			nrings;			/* the rings of the summary: 0 without a time leaf, 1 the time leaf, up to SIFT_SCOPE_TOPK_RINGS_CAP with the order leaves below */
 	int			ring_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
@@ -133,6 +149,7 @@ typedef struct SiftF2ScopeSpanMask
 
 typedef struct SiftF2ScopeParts
 {
+	struct SiftScopePredicate *predicate;
 	Relation	rel;
 	SiftF2Store *store;
 	const SiftF2ScopeCfg *sc;
@@ -273,6 +290,18 @@ sift_f2s_use_l1_meas_only(Relation rel, const SiftScopeShape *shape)
 		(shape->ndims > 0 || shape->nrollups > 0 || shape->ndsets > 0);
 }
 
+extern const SiftScopeMapOption *sift_f2s_map_option(const SiftF2ScopeCfg *cfg, int leaf);
+extern bool sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
+extern void sift_f2s_map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m);
+extern bool sift_f2s_key_order_leaf(const SiftF2Store *store, int leaf);
+extern int sift_f2s_fact_leaf(Relation base, const SiftF2Store *store, AttrNumber att);
+extern void sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg);
+extern struct SiftScopePredicate *sift_f2s_predicate_init(const SiftF2ScopeParts *p);
+extern void sift_f2s_predicate_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want);
+extern bool sift_f2s_predicate_slab(SiftF2ScopeParts *p, const struct SiftRowBuf *rb, int row);
+extern void sift_f2s_predicate_filter(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r);
+
+extern bool sift_f2s_measure_leaf(const SiftColDef *d);
 extern bool sift_f2s_plain_leaf(const SiftColDef *d);
 extern int	sift_f2s_ring_kind(const SiftColDef *d);
 typedef struct SiftF2LeafShape

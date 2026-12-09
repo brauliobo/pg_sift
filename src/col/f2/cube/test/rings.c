@@ -156,13 +156,21 @@ rings_compact(TCheck *t, TWorld *w, SiftScopePairMap *pm, const SiftScopeMeta *m
 	tw_compact(w, t, part, new_rows, &swap, &added, &old_gen);
 	tw_spec(w, &spec, 0);
 	spec.meta_epoch = epoch;
+	spec.topk = m->hdr.topk;
 	src = tw_source(w);
 	w->cur_pm = pm;
 	resetStringInfo(obj);
 	sift_scope_refresh_parts(m, &spec, pm, &swap, &src, obj, &st);
 	tw_open(t, obj, &mn);
 	tw_check_meta(t, w, &mn, pm, "rings-compacted");
-	TCHK(t, mn.ntopk_rings == m->ntopk_rings && memcmp(&mn.hdr.reserved[0], &m->hdr.reserved[0], 8) == 0, "a refresh keeps the description of the rings");
+	TCHK(t, mn.hdr.topk == m->hdr.topk && mn.ntopk_rings == m->ntopk_rings && memcmp(&mn.hdr.reserved[0], &m->hdr.reserved[0], 8) == 0, "a refresh keeps the description of the rings");
+	for (uint32 k = 0; k < mn.hdr.nkeys; k++)
+	{
+		const SiftScopeL2Root *root = sift_scope_root_at(&mn, k, &(SiftScopeL2Root) {0});
+
+		for (uint32 r = 0; r < mn.ntopk_rings; r++)
+			TCHK(t, sift_ring_count(root, r) <= spec.topk, "a refresh keeps the depth of each ring");
+	}
 	rings_check(t, w, &mn, pm, "rings-compacted", true, a);
 }
 
@@ -351,6 +359,7 @@ rings_round(TCheck *t, RingAcc *a, int64 *stats, int64 *budget_equal, int64 *ref
 
 		tw_gen(&w2, t, &spec_rings);
 		tw_spec(&w2, &spec, 0);
+		spec.topk = 3;
 		initStringInfo(&o2);
 		tw_build(&w2, &spec, tw_pm(&w2), false, &o2, NULL);
 		tw_open(t, &o2, &m2);

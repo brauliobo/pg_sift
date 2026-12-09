@@ -377,7 +377,7 @@ scope_scenario_format(TCheck *t)
 	TCHK(t, (seen & 0xFF) == 0xFF, "the tags 0x0401..0x0408 are not each in the directory once: mask 0x%02x", seen);
 	TCHK(t, SEC_GRANULE_TSTRIDE == 0x0110, "the stride section is 0x0110");
 	TCHK(t, sizeof(SiftScopeMetaHeader) == 160 && sizeof(SiftScopeL2Root) == 104, "header and root sizes");
-	TCHK(t, m.hdr.reserved[0] == 0 && m.hdr.reserved[1] == 0 && m.hdr.reserved[2] == 0, "the reserved bytes of the header are zero");
+	TCHK(t, m.hdr.reserved[0] == 0 && m.hdr.reserved[1] == 0 && m.hdr.dset_filter_meas_p1 == 0 && m.hdr.topk == 0 && m.hdr.reserved_tail == 0, "the reserved bytes of the header are zero");
 	for (uint32 k = 0; k < m.hdr.nkeys; k++)
 		TCHK(t, m.roots[k].reserved0 == 0 && m.roots[k].reserved1[0] == 0 && m.roots[k].reserved1[1] == 0, "the reserved bytes of root %u are zero", k);
 	TCHK(t, !(m.hdr.flags & SIFT_SMETA_TOPK_WIDE), "a small object has the compact ring");

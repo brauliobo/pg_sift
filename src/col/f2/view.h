@@ -33,4 +33,7 @@ extern bool *sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n);
 /* The value of row r of a numeric leaf that is NULL with a tag: the number of its payload, or NaN */
 extern Datum sift_f2_view_numeric_exception(const ColView *cv, int r);
 
+struct SiftRowBuf;
+extern ColView sift_f2_rowbuf_view(const struct SiftRowBuf *rb, int col);
+
 #endif							/* SIFT_F2_VIEW_H */

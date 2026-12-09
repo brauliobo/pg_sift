@@ -599,6 +599,9 @@ typedef struct SiftScopeBuildSpec
 	int16		member_leaf;
 	int16		time_leaf;		/* -1: no time leaf, no months and no ring */
 	int16		null_filter_leaf;	/* with SIFT_SMETA_NULL_FILTERED: the leaf whose non-NULL rows the scope leaves out; else unused */
+	uint8		topk;			/* 0: adaptive ring depth */
+	bool		store_l0;		/* each contributing granule stores its cube in the object */
+	bool		row_filter;		/* rows.excluded carries the scope predicate */
 	uint8		ntopk_rings;	/* 0 or 1: the ring of the time leaf; up to SIFT_SCOPE_TOPK_RINGS_CAP with the extra order leaves */
 	int16		extra_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];	/* the order leaf of ring 1..ntopk_rings - 1 */
 	uint64		schema_hash;

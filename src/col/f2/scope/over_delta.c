@@ -201,7 +201,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 			if (!sift_vis_inserted_cached(&p->xc, rb->xmin[r], rb->cmin[r]) ||
 				(px != NULL && sift_pdel_idx_has(px, rb->tid[r])) ||
 				(p->excl_leaf >= 0 && !rb->isnull[p->excl_leaf][r]) ||
-				!sift_f2s_mem_slab(sc, rb, r, &member))
+				!sift_f2s_mem_slab(sc, rb, r, &member) || !sift_f2s_predicate_slab(p, rb, r))
 				continue;
 			val.member[n] = member;
 			val.tid[n] = rb->tid[r];
@@ -403,6 +403,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 			.pd_count = pd.count,
 			.pd_pages = pd.pages,
 			.ord = p->sc->ord,
+			.summary = p->sc->summary,
 			.meta_gen = p->pair_gen,
 			.excl_leaf = p->excl_leaf
 		};
@@ -747,6 +748,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.dv_count = st.count,
 			.dv_pages = st.pages,
 			.ord = p->sc->ord,
+			.summary = p->sc->summary,
 			.meta_gen = p->pair_gen,
 			.excl_key = excl_key,
 			.need = decode_need
@@ -845,6 +847,7 @@ sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, boo
 		.has_relhash = true,
 		.meta_gen = p->pair_gen,
 		.dv_sig = p->live_dv_sig,
+		.summary = p->sc->summary,
 		.ord = p->sc->ord,
 		.excl_leaf = p->excl_leaf,
 		.unfiltered_excl = unfiltered_excl,
@@ -872,6 +875,7 @@ sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool
 		.has_relhash = true,
 		.meta_gen = p->pair_gen,
 		.dv_sig = p->live_dv_sig,
+		.summary = p->sc->summary,
 		.ord = p->sc->ord,
 		.excl_leaf = p->excl_leaf,
 		.unfiltered_excl = unfiltered_excl,

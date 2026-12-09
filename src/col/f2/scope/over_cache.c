@@ -11,6 +11,7 @@ typedef struct GoneCache
 {
 	SiftCacheSlot slot;
 	RelFileLocator locator;
+	RelFileLocator summary;
 	uint64		version;
 	uint64		gen;
 	SiftSnapVisKey vis;
@@ -76,7 +77,7 @@ static bool
 gone_cache_matches(const GoneCache *c, const SiftF2ScopeParts *p, bool exact_need)
 {
 	if (!sift_cache_slot_live(&c->slot) || !RelFileLocatorEquals(c->locator, p->rel->rd_locator) ||
-		c->version != p->mr.version || c->gen != p->pair_gen ||
+		!RelFileLocatorEquals(c->summary, p->sc->summary) || c->version != p->mr.version || c->gen != p->pair_gen ||
 		c->ord != p->sc->ord || c->leaf != p->excl_leaf || c->path_meas != p->path_meas)
 		return false;
 	if (exact_need ? !need_equal(c->need, p->need) : !need_covers(c->need, p->need))
@@ -134,6 +135,7 @@ gone_cache_new(const SiftF2ScopeParts *p)
 	sift_cache_adopt(cx);
 	sift_pin_cache_fill(&c->slot, cx);
 	c->locator = p->rel->rd_locator;
+	c->summary = p->sc->summary;
 	c->version = p->mr.version;
 	c->gen = p->pair_gen;
 	c->vis = vis;

@@ -68,7 +68,7 @@ sift_f2s_lists_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
 	double		cut[2];
 
-	if (store->spec.parent == NULL || cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
+	if (cfg->explicit_measures || store->spec.parent == NULL || cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
 		return false;
 	for (int v = 0; v < store->ncols; v++)
 		if (list_val_ok(store, v, cut) && sift_f2s_kept(store, cfg->spec, v))

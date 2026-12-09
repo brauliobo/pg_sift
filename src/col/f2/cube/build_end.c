@@ -664,6 +664,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	em.hdr.flags = b->spec.flags;
 	em.hdr.member_leaf = b->spec.member_leaf;
 	em.hdr.time_leaf = b->spec.time_leaf;
+	em.hdr.topk = b->spec.topk;
 	em.hdr.nparts = b->nparts;
 	em.hdr.total_granules = b->total_granules;
 	em.hdr.max_part_gen = 0;
@@ -675,7 +676,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	if (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		em.hdr.reserved[1] = (uint64) b->spec.null_filter_leaf;
 	if ((b->spec.flags & SIFT_SMETA_DSETS) && b->spec.shape.ndsets >= 2 && b->spec.dset_filter_meas >= 0)
-		em.hdr.reserved[2] = (uint64) (b->spec.dset_filter_meas + 1);
+		em.hdr.dset_filter_meas_p1 = b->spec.dset_filter_meas + 1;
 	if (b->nrings > 1)
 	{
 		SiftScopeTopKDesc d = {(uint8) b->nrings, (uint8) ((1U << b->nrings) - 1), {-1, -1, -1}};

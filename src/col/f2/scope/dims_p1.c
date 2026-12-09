@@ -117,7 +117,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	uint32		nrcands = 0;
 
 	/* Prefer lowest-cardinality dims first within the per-cube dim cell budget */
-	if (nraw > 1)
+	if (!cfg->explicit_dims && nraw > 1)
 		qsort(raw, nraw, sizeof(*raw), dim_cand_cmp);
 	for (uint32 i = 0; i < nraw && ncands < SIFT_SCOPE_DIMS_CAP; i++)
 		if (total_cells + raw[i].card <= SIFT_F2S_DIM_CELL_BUDGET)

@@ -34,6 +34,8 @@
 uint32
 sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
 {
+	if (spec->topk != 0)
+		return spec->topk;
 	if (spec->nrows == 0 || nkeys < RING_ADAPT_KEYS)
 		return SIFT_SCOPE_TOPK_CAP;
 	if (ring > 0)
@@ -525,11 +527,38 @@ key_ensure_l1_excl(SiftScopeBuild *b, KeyAcc *k)
 	}
 }
 
+static uint32
+store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
+{
+	StringInfoData sb;
+	uint64		off = b->l0pool.len;
+	SiftScopeL0SliceEntry e = {gidx, (uint32) cube->row_count, 0, 0, 0, 0};
+
+	e.time_min = cube->has_time ? cube->time_min : 0;
+	e.time_max = cube->has_time ? cube->time_max : 0;
+	initStringInfo(&sb);
+	sift_scube_write(&sb, cube);
+	e.cube_off = (uint32) off;
+	e.cube_len = sb.len;
+	sift_scpool_append(&b->l0pool, sb.data, sb.len);
+	if (b->nslices == b->capslices)
+	{
+		b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
+		/* check-memory: allow slice directory may exceed 1 GiB when level-0 slices exceed 33M */
+		b->slices = b->slices == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
+	}
+	pfree(sb.data);
+	b->slices[b->nslices++] = e;
+	return b->spec.slice_base + b->nslices - 1;
+}
+
 /* A granule that belongs wholly to the keys owners[0..n): its cube merges into each, no row is read */
 static void
 granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const uint32 *owners, uint32 n, bool all_excl)
 {
 	SiftScopeGranCube gc;
+	SiftScopeCubeAcc remapped;
+	const SiftScopeCubeAcc *stored = NULL;
 	SiftScopeTail tail[SIFT_SCOPE_TOPK_RINGS_CAP][SIFT_SCOPE_TOPK_CAP];
 	uint32		nt[SIFT_SCOPE_TOPK_RINGS_CAP] = {0};
 	bool		tail_read[SIFT_SCOPE_TOPK_RINGS_CAP] = {false},
@@ -540,6 +569,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 	for (uint32 i = 0; i < n; i++)
 	{
 		KeyAcc	   *k;
+		uint32		slice = all_excl ? SIFT_SCOPE_INLINE_SCAN : SIFT_SCOPE_PURE_GRANULE;
 
 		if (!key_takes(b, owners[i], gidx))
 			continue;
@@ -548,6 +578,16 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			SRC_CALL(b, src->cube(src->arg, gidx, &gc));
 			b->stats.cube_reads++;
 			cube_read = true;
+			if (b->spec.store_l0 && !all_excl)
+			{
+				stored = gc.all;
+				if (gc.map != NULL)
+				{
+					sift_scube_init(&remapped, gc.all->shape);
+					sift_scube_merge(&remapped, gc.all, gc.map);
+					stored = &remapped;
+				}
+			}
 			if (single && em_want(b, gidx))
 				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
@@ -626,9 +666,13 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 				}
 				tail_offer(b, k, r, tail[r], nt[r], gidx, all_excl);
 			}
-		ref_append(k, gidx, all_excl ? SIFT_SCOPE_INLINE_SCAN : SIFT_SCOPE_PURE_GRANULE);
+		if (stored != NULL)
+			slice = store_slice(b, gidx, stored);
+		ref_append(k, gidx, slice);
 		close_ref(b, k);
 	}
+	if (stored == &remapped)
+		sift_scube_free(&remapped);
 }
 
 typedef struct Slot
@@ -670,7 +714,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 				want_em = em_want(b, gidx);
 
 	memset(&rows, 0, sizeof(rows));
-	rows.want_filter = (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
+	rows.want_filter = b->spec.row_filter || (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
 	for (uint32 r = 1; r < b->nrings; r++)
 		if (!(b->spec.flags & SIFT_SMETA_MULTISET) && h->extra_topk[r - 1].has_min_max)
 			rows.want_extra |= 1U << (r - 1);
@@ -724,14 +768,10 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		Slot	   *s = &slots[si];
 		KeyAcc	   *k = key_acc(b, s->ord);
 		SiftScopeCubeAcc thin;
-		SiftScopeMonthTable tm;
-		SiftScopeDayTable td;
 		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
 
 		b->slot_of_key[s->ord] = UINT32_MAX;
 		sift_scube_init(&thin, b->spec.shape);
-		sift_smonth_init(&tm);
-		sift_sday_init(&td);
 		if (s->nexcl > 0)
 		{
 			key_ensure_l1_excl(b, k);
@@ -779,35 +819,14 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
 			close_ref(b, k);
 			sift_scube_free(&thin);
-			sift_smonth_free(&tm);
-			sift_sday_free(&td);
 			continue;
 		}
 		if (s->n != h->nrows && s->n < sift_scope_min_slice_rows(h->nrows))
 			slice = SIFT_SCOPE_INLINE_SCAN;
-		if (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN)
+		if (b->spec.store_l0 || (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN))
 		{
-			StringInfoData sb;
-			uint64		off = b->l0pool.len;
-			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, 0, 0};
-
 			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
-			e.time_min = thin.has_time ? thin.time_min : 0;
-			e.time_max = thin.has_time ? thin.time_max : 0;
-			initStringInfo(&sb);
-			sift_scube_write(&sb, &thin);
-			e.cube_off = (uint32) off;
-			e.cube_len = sb.len;
-			sift_scpool_append(&b->l0pool, sb.data, sb.len);
-			pfree(sb.data);
-			if (b->nslices == b->capslices)
-			{
-				b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
-				/* check-memory: allow slice directory may exceed 1 GiB when level-0 slices exceed 33M */
-				b->slices = b->slices == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
-			}
-			b->slices[b->nslices++] = e;
-			slice = b->spec.slice_base + b->nslices - 1;
+			slice = store_slice(b, gidx, &thin);
 		}
 		sift_sbld_l1_push_rows(b, k, &rows, s->rows, s->n, map);
 		for (uint32 i = 0; i < s->n; i++)
@@ -828,8 +847,6 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		ref_append(k, gidx, slice);
 		close_ref(b, k);
 		sift_scube_free(&thin);
-		sift_smonth_free(&tm);
-		sift_sday_free(&td);
 		pfree(s->rows);
 	}
 	if (slots != NULL)
@@ -900,7 +917,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 			granule_cut(b, src, gidx, &h, UINT32_MAX);
 		b->stats.skipped++;
 	}
-	else if (nlive < h.nrows)
+	else if (b->spec.row_filter || nlive < h.nrows)
 	{
 		b->stats.impure++;
 		granule_cut(b, src, gidx, &h, UINT32_MAX);

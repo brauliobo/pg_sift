@@ -14,6 +14,7 @@
 #include "col/scope/scope.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/overlay.h"
+#include "col/f2/scope/storage.h"
 
 /* The map of the codes of the key of scope ord (a text, varchar or uuid key; NULL for an integer key), the reader's own for a statement: made in the current memory context */
 extern SiftKeyMap *sift_f2_scope_keymap(Relation rel, int ord);

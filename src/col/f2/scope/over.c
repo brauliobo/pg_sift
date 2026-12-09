@@ -248,7 +248,8 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 		if (!slab_row_in_span(p, rb, r) ||
 			!sift_vis_inserted_cached(&p->xc, rb->xmin[r], rb->cmin[r]) || (px != NULL && sift_pdel_idx_has(px, rb->tid[r])) ||
 			(p->excl_leaf >= 0 && !rb->isnull[p->excl_leaf][r]) || !sift_f2s_mem_slab(sc, rb, r, &member) ||
-			(a->only_keys != NULL && !sift_f2s_owns_any(p, member, p->fkeys, p->nfkeys)))
+			(a->only_keys != NULL && !sift_f2s_owns_any(p, member, p->fkeys, p->nfkeys)) ||
+			!sift_f2s_predicate_slab(p, rb, r))
 			continue;
 		a->member[k] = member;
 		a->src[k] = buf;
@@ -808,7 +809,8 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 	sift_f2s_decode_cols(p, s, g, ngone > 0 ? live : NULL, nlive, SIFT_F2S_NEED_MEMBER, &r);
 	members = palloc(Max(r.n, 1) * sizeof(*members));
 	for (uint32 i = 0; i < r.n; i++)
-		if (!r.member_null[i] && (a->only_keys == NULL || sift_f2s_owns_any(p, r.member[i], p->fkeys, p->nfkeys)))
+		if ((r.excluded == NULL || !r.excluded[i]) && !r.member_null[i] &&
+			(a->only_keys == NULL || sift_f2s_owns_any(p, r.member[i], p->fkeys, p->nfkeys)))
 		{
 			Assert(n < lengthof(rows));
 			members[n] = r.member[i];

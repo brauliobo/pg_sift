@@ -242,6 +242,7 @@ TESTING_REGRESS += col/scope/reindex_btree
 TESTING_REGRESS += col/scope/roots_vacuum
 TESTING_REGRESS += col/scope/sets
 TESTING_REGRESS += col/scope/stamp
+TESTING_REGRESS += col/scope/storage
 TESTING_REGRESS += col/scope/summaries
 TESTING_REGRESS += col/scope/text/key
 TESTING_REGRESS += col/scope/text/key_refusals

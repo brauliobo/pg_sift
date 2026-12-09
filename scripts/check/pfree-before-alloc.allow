@@ -122,7 +122,6 @@ src/col/f2/col_delta/srv.c	cache_grow	c->ht
 src/col/f2/compact/compact.c	sink_output	s->cap
 src/col/f2/compact/epoch.c	sift_epoch_sink_ensure	es->cap
 src/col/f2/compact/epoch.c	sift_hyb_epochs_ensure	he->cap
-src/col/f2/cube/build.c	granule_cut	sb.data
 src/col/f2/cube/cube.c	sift_scube_dset_append	s->cap
 src/col/f2/cube/cube.c	sift_smonth_get	t->cap
 src/col/f2/cube/dayblock.c	sday_slot	t->cap

@@ -58,7 +58,7 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 	{
 		uint16		slot;
 
-		if (r.member_null[i] || sift_f2s_has_row(gone, ngone, i))
+		if ((r.excluded != NULL && r.excluded[i]) || r.member_null[i] || sift_f2s_has_row(gone, ngone, i))
 			continue;
 		slot = ht[member_at(members, ht, r.member[i])];
 		if (slot != 0)

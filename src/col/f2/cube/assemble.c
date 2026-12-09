@@ -87,7 +87,11 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 		{.meta = fresh,.root = froot,.root_ord = UINT32_MAX}
 	};
 
-	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, NULL, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
+	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];
+
+	for (uint32 r = 0; r < job->old->ntopk_rings; r++)
+		depth[r] = sift_scope_ring_depth(&job->spec, job->sub->nkeys, r);
+	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
 }
 
 /* ---------------------------------------------------------------------------
@@ -513,7 +517,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
-				else if (single_mem && src->cube != NULL && (all_live || (dual && all_excl)))
+				else if (single_mem && !spec->row_filter && src->cube != NULL && (all_live || (dual && all_excl)))
 					handled = em_fold_whole(acc, src, g, &h, has_time, all_excl ? 1 : 0);
 				if (!handled && (!all_excl || dual) && src->rows == NULL)
 				{
@@ -524,7 +528,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 				}
 				if (!handled && (!all_excl || dual))
 				{
-					SiftScopeRows rows = {.want_filter = filt};
+					SiftScopeRows rows = {.want_filter = filt || spec->row_filter};
 					const SiftScopeDictMap *map = NULL;
 
 					src->rows(src->arg, g, &rows, &map);
