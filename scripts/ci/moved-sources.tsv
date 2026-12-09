@@ -1250,3 +1250,5 @@ src/core/maint/db.c	src/core/maint/sched.c	sift_maint_
 src/core/maint/db.c	src/core/maint/sched_pick.c	sift_maint_
 src/core/f2/fsm/lists.c	src/core/f2/fsm/fsm.c	sift_fsm_
 src/core/shm/manifest_snap.c	src/core/shm/manifest_pub.c	sift_shm_snap_build
+src/col/f2/scope/cow.c	src/col/f2/scope/build.c	
+src/col/f2/cube/dirty.c	src/col/f2/cube/refresh.c	

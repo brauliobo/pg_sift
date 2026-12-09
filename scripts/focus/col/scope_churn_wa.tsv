@@ -1,0 +1,1 @@
+col/scope_churn_wa	src/col/f2/cube/dirty.c:sift_scope_dirty_fast src/col/f2/scope/cow.c:sift_f2s_write_root src/col/f2/scope/cur.c:sift_f2s_pair_edits src/col/f2/scope/refresh.c:sift_f2s_due src/core/f2/block_walk.c:walk_open_part

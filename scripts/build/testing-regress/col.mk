@@ -266,6 +266,7 @@ TESTING_REGRESS += col/scope/verify
 TESTING_REGRESS += col/scope/verify_order
 TESTING_REGRESS += col/scope/workers
 TESTING_REGRESS += col/scope/zero_entry
+TESTING_REGRESS += col/scope_churn_wa
 TESTING_REGRESS += col/sections_gorder
 TESTING_REGRESS += col/seg_head
 TESTING_REGRESS += col/seg_mirror

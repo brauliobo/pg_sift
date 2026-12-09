@@ -126,6 +126,10 @@ if [[ $MODE == --selftest ]]; then
 		grep -qE "$ASSERT_MARK" "$REPO/src/core/parbuild.c" || { echo "FAIL: src/core/parbuild.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
 		# the fast tier: a source file runs the tests of its own area (src/agg: not the ones only the table area owns), a core file all of them
 		fast_agg=$(areas_fast_regex src/agg/exec.c) fast_core=$(areas_fast_regex src/core/ops.c)
+		fast_fsm=$(areas_fast_regex src/core/f2/fsm/reclaim.c)
+		for id in isolation-1 installcheck-col/scope_churn_wa; do
+			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: src/core/f2/fsm/reclaim.c does not select the fast job $id"; bad=1; }
+		done
 		plan_of quick 18
 		while read -r id _; do
 			[[ $id == installcheck-* ]] || continue

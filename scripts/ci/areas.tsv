@@ -77,6 +77,8 @@
 ^(test/fuzz/bm25\.py)$	^difftest-bm25$|{ci}
 ^(test/fuzz/(shapes_matrix|surface_sweep)|scripts/run/surface\.allow)	^shapes-(matrix|surface)$|{ci}
 ^test/isolation/	^isolation|{ci}
+^src/(col/f2/(cube|scope)/|core/f2/fsm/reclaim\.c$)	^isolation|^installcheck-col/scope_churn_wa$
+^src/core/f2/fsm/reclaim\.c$	fast:^isolation|^installcheck-col/scope_churn_wa$
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
 ^src/col/	fast:{col}|{agg}|{cheap}
