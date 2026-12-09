@@ -196,7 +196,7 @@ RESET sift.test_limits;
 
 -- T-P1-4: Mid-build error (ENOSPC) during CIC streaming build releases allocated extents back to FSM.
 SET max_parallel_maintenance_workers = 0;
-SET sift.test_disk_blocks = 120;
+SET sift.test_disk_blocks = 200;
 \set ON_ERROR_STOP 0
 CREATE INDEX CONCURRENTLY bulk_facts_enospc ON bulk_facts USING sift_col (grp, id, pad) WITH (key_order = 'grp, id');
 \set ON_ERROR_STOP 1

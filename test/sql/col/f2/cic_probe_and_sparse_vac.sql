@@ -136,7 +136,7 @@ FROM dblink('cic', 'SELECT * FROM probe_stats(true)')
 SELECT dblink_disconnect('cic');
 
 SELECT indisvalid FROM pg_index WHERE indexrelid = 'facts_conc_idx'::regclass;
-SELECT sift._test_f2_check('facts_conc_idx') AS check_conc;
+SELECT sift._test_f2_check('facts_conc_idx') LIKE 'parts=2 %' AS check_conc;
 SELECT sift.col_verify('facts_conc_idx', true) IS NOT NULL AS verify_conc;
 SELECT sift_helpers.f2_same('SELECT id, payload FROM facts WHERE id BETWEEN 290 AND 450 ORDER BY id'),
 	   sift_helpers.f2_same('SELECT id, payload FROM facts WHERE id >= 40000 ORDER BY id'),
@@ -157,8 +157,8 @@ SELECT parts_clean_skipped > 0 AS clean_parts_skipped,
 	   slab_rows_offered > 0 AS slab_offered
 FROM vac_stats(true);
 
-SELECT split_part(sift._test_f2_check('facts_cic_idx'), ' meta_free=', 1) AS check_cic_after_vac,
-	   split_part(sift._test_f2_check('facts_conc_idx'), ' meta_free=', 1) AS check_conc_after_vac;
+SELECT sift._test_f2_check('facts_cic_idx') LIKE 'parts=3 %' AS check_cic_after_vac,
+	   sift._test_f2_check('facts_conc_idx') LIKE 'parts=4 %' AS check_conc_after_vac;
 SELECT sift.col_verify('facts_cic_idx', true) IS NOT NULL AS verify_cic_after_vac,
 	   sift.col_verify('facts_conc_idx', true) IS NOT NULL AS verify_conc_after_vac;
 SELECT sift_helpers.f2_same('SELECT id, entity_id FROM facts WHERE id IN (500, 3500, 7500, 11500, 15500, 19500, 23500, 50001, 50002, 50005, 50008) ORDER BY id'),

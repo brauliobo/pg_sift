@@ -10,7 +10,20 @@
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "core/shm/struct_epoch.h"
 
+#define SIFT_MF_RETRY_MAX 10000
+
+typedef struct SiftStructRead
+{
+	Relation rel;
+	Buffer meta;
+	uint32 holdoff;
+	struct SiftStructRead *outer;
+} SiftStructRead;
+
+extern void sift_struct_read_begin(Relation rel, SiftStructRead *read);
+extern void sift_struct_read_end(SiftStructRead *read);
 typedef struct BlkVec
 {
 	BlockNumber *v;
@@ -33,6 +46,7 @@ typedef struct Tree
 {
 	SiftColMetaPageData meta;
 	SiftPartDirKey *leaves;
+	Page *leaf_pages;
 	int			nleaves;
 	OldNode    *lvl[SIFT_PARTDIR_MAX_LEVEL + 1];	/* interior pages at levels 1..partdir_level */
 	int			nlvl[SIFT_PARTDIR_MAX_LEVEL + 1];
@@ -237,10 +251,10 @@ extern void sift_mf_refresh_hot_active(SiftPartitionEntry *e);
 extern void sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);
 extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages);
-extern Tree *sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta);
-extern Tree *sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys);
-extern Tree *sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo);
+extern Tree *sift_mf_read_tree_path(Relation rel, const uint8 *key_lo);
+extern Tree *sift_mf_read_tree_paths(Relation rel, const uint8 *keys, int nkeys);
 extern int	sift_mf_find_leaf(const Tree *t, const uint8 *key_lo);
+extern SiftColMetaPageData sift_mf_read_meta(const SiftStructRead *read, SiftPartitionEntry **inl, int *ninl);
 extern void sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, const uint8 *key, SiftPartitionEntry *out);
 /* The change of a commit: its leaves read into ch, the entry of a partition in it, its effect on the totals, the record that makes it the manifest (false: another commit moved the version, read again) and the pages of a record that was not made */
 extern SiftPartDesc *sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *e, int *n, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor);
@@ -291,6 +305,7 @@ extern void sift_mf_key_cut(Relation rel, const SiftColMetaPageData *read, Chang
 extern void sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch);
 
 /* What the blocks a commit releases wait for (release.c) */
+extern Buffer sift_mf_lock_release_room(Relation rel, int n, int nstruct);
 extern bool sift_manifest_unshared(Relation rel);
 extern bool sift_manifest_waits_own_xid(Relation rel, int nrel);
 

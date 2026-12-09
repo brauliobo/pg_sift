@@ -21,6 +21,7 @@
 #include "core/crash_point.h"
 #include "core/f2/gate.h"
 #include "core/limits.h"
+#include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "col/f2/vacuum/run.h"
 #include "core/u64set.h"
@@ -572,20 +573,22 @@ staged_delta_pages(const SiftColDeltaStage *cd, const int *ord, int nlive, int *
 static void
 flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
-	FullTransactionId next = ReadNextFullTransactionId();
-	int			nlive;
-	int		   *ord = sift_col_delta_stage_by_part(cd, &nlive);
-	int			npages;
-	BlockNumber *pages = staged_delta_pages(cd, ord, nlive, &npages);
-	int			regroups = 0;
+	MemoryContext scratch = sift_mem_allocset_create(TopTransactionContext, "sift column delta flush");
+	MemoryContext caller = MemoryContextSwitchTo(scratch);
 
 	cd->flushing = true;
 	PG_TRY();
 	{
+		SiftF2Store *store = sift_f2_store_open(rel);
+		FullTransactionId next = ReadNextFullTransactionId();
+		int nlive, npages;
+		int *ord = sift_col_delta_stage_by_part(cd, &nlive);
+		BlockNumber *pages = staged_delta_pages(cd, ord, nlive, &npages);
+		int regroups = 0;
+
 		for (int lo = 0, hi; lo < nlive; lo = hi)
 		{
-			uint64		part_id = cd->items[ord[lo]].part_id;
+			uint64 part_id = cd->items[ord[lo]].part_id;
 
 			CHECK_FOR_INTERRUPTS();
 			for (hi = lo; hi < nlive && cd->items[ord[hi]].part_id == part_id; hi++)
@@ -599,18 +602,17 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 			ord = sift_col_delta_stage_by_part(cd, &nlive);
 			hi = 0;
 		}
+		sift_col_delta_stage_clear(cd);
+		for (int i = 0; i < npages; i++)
+			CheckForSerializableConflictIn(rel, NULL, pages[i]);
 	}
 	PG_FINALLY();
 	{
 		cd->flushing = false;
+		MemoryContextSwitchTo(caller);
+		sift_mem_delete_release(scratch);
 	}
 	PG_END_TRY();
-	pfree(ord);
-	sift_col_delta_stage_clear(cd);
-	for (int i = 0; i < npages; i++)
-		CheckForSerializableConflictIn(rel, NULL, pages[i]);
-	if (pages != NULL)
-		pfree(pages);
 }
 
 void

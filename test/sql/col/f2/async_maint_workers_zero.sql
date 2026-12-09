@@ -13,7 +13,8 @@ SET sift.async_maintenance = off;
 CALL pg_temp.cow_churn(2000, 1000, 0);
 
 SELECT a.total_blocks <= b.total_blocks * 2 + 256 AS growth_bounded,
-       a.meta_blocks <= b.meta_blocks + 256 AS metadata_bounded
+       a.meta_blocks <= b.meta_blocks + 256 AS metadata_bounded,
+       a.struct_pending_blocks <= 32 AS structural_bounded
 FROM pg_temp.cow_space a CROSS JOIN cow_before b;
 -- The private TAP node sets the server-level worker cap to zero.
 SET sift.async_maintenance = on;
@@ -25,6 +26,9 @@ WHERE kind = 'summary';
 SET sift.async_maintenance = off;
 SELECT count(*) FROM sift.check('cow_idx', true);
 SELECT * FROM pg_temp.cow_scan_check();
+
+VACUUM cow_rows;
+SELECT struct_pending_blocks = 0 AS structural_drained FROM sift.status('cow_idx');
 
 DROP VIEW pg_temp.cow_space;
 DROP TABLE cow_rows;

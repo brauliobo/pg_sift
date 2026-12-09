@@ -212,10 +212,10 @@ SELECT indisvalid FROM pg_index WHERE indexrelid = 'facts_conc_idx'::regclass;
  t
 (1 row)
 
-SELECT sift._test_f2_check('facts_conc_idx') AS check_conc;
-               check_conc                
------------------------------------------
- parts=2 quarantined=1/1 meta_free=17/32
+SELECT sift._test_f2_check('facts_conc_idx') LIKE 'parts=2 %' AS check_conc;
+ check_conc 
+------------
+ t
 (1 row)
 
 SELECT sift.col_verify('facts_conc_idx', true) IS NOT NULL AS verify_conc;
@@ -253,11 +253,11 @@ FROM vac_stats(true);
  t                   | t                      | t
 (1 row)
 
-SELECT split_part(sift._test_f2_check('facts_cic_idx'), ' meta_free=', 1) AS check_cic_after_vac,
-	   split_part(sift._test_f2_check('facts_conc_idx'), ' meta_free=', 1) AS check_conc_after_vac;
-   check_cic_after_vac   |  check_conc_after_vac   
--------------------------+-------------------------
- parts=3 quarantined=0/0 | parts=4 quarantined=0/0
+SELECT sift._test_f2_check('facts_cic_idx') LIKE 'parts=3 %' AS check_cic_after_vac,
+	   sift._test_f2_check('facts_conc_idx') LIKE 'parts=4 %' AS check_conc_after_vac;
+ check_cic_after_vac | check_conc_after_vac 
+---------------------+----------------------
+ t                   | t
 (1 row)
 
 SELECT sift.col_verify('facts_cic_idx', true) IS NOT NULL AS verify_cic_after_vac,

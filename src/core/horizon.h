@@ -31,4 +31,6 @@ extern bool sift_horizon_vacuum_reading_other(Relation index, FullTransactionId 
 extern bool sift_horizon_read_guard(Relation index);
 extern void sift_horizon_read_unguard(Relation index, bool guarded);
 
+extern XLogRecPtr sift_standby_replay_floor(void);
+
 #endif

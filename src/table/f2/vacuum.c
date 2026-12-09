@@ -800,6 +800,16 @@ sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation)
 	pfree(mr.entries);
 }
 
+static bool
+vacuum_reclaim_exclusive(Relation rel, bool keep_empty)
+{
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || !ConditionalLockRelation(rel, AccessExclusiveLock))
+		return false;
+	(void) sift_fsm_reclaim_exclusive(rel, keep_empty);
+	UnlockRelation(rel, AccessExclusiveLock);
+	return true;
+}
+
 void
 sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy)
 {
@@ -872,12 +882,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			if (aggressive)
 				sift_tbl_rowlock_clear_lockers(rel);
 			cutoffs.OldestMxact = sift_tbl_rowlock_vacuum_mxid(rel, cutoffs.OldestMxact);
-			if (truncate && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
-				ConditionalLockRelation(rel, AccessExclusiveLock))
-			{
-				(void) sift_fsm_reclaim_exclusive(rel);
-				UnlockRelation(rel, AccessExclusiveLock);
-			}
+			if (truncate)
+				(void) vacuum_reclaim_exclusive(rel, true);
 			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel);
 			sift_f2_tier_maintain(rel, store, oldest_fx, keep_dead);
 			sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
@@ -906,7 +912,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		}
 		PG_END_TRY(2);
 		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);
-		sift_fsm_reclaim(rel);
+		if (!(truncate && sift_fsm_stats_fast(rel).quarantine_blocks > 0 && vacuum_reclaim_exclusive(rel, false)))
+			(void) sift_fsm_reclaim(rel);
 		if (truncate)
 		{
 			sift_colz_thread_fini();

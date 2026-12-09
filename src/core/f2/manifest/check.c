@@ -64,8 +64,9 @@ sift_manifest_check(Relation rel)
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	SiftPartitionEntry *inl;
 	int			ninl;
-	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
-	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
+	SiftStructRead read;
+	SiftColMetaPageData meta;
+	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE)};
 	uint64		rows = 0, dead = 0, bytes = 0, nparts = 0;
 	int			nscopes;
 	int			ntier,
@@ -76,7 +77,18 @@ sift_manifest_check(Relation rel)
 	HeaderRef  *refs;
 	uint64		nrefs = 0;
 
-	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16, false);
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		meta = sift_mf_read_meta(&read, &inl, &ninl);
+		all.version = meta.manifest_version;
+		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16, false);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 	for (int i = 0; i < all.n; i++)
 		nparts += all.entries[i].nparts;
 	/* check-memory: allow one reference to a header page for each part, which the entries count; one array is the check */

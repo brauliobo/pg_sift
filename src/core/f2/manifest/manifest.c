@@ -26,7 +26,6 @@
 #include "core/sift.h"
 #include "core/waits.h"
 
-#define SIFT_MF_RETRY_MAX	10000
 
 void
 sift_mf_blk_add(BlkVec *b, BlockNumber blk)
@@ -90,8 +89,8 @@ sift_partdir_build_root(Page page)
 Page
 sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages)
 {
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 	Page		copy = palloc(BLCKSZ);
+	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 
 	memcpy(copy, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
@@ -194,11 +193,11 @@ collect_inline(const SiftPartitionEntry *ents, int n, const uint8 *lo, const uin
 }
 
 static SiftManifestRead
-read_range(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
+read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pack)
 {
 	SiftPartitionEntry *inl;
 	int			ninl;
-	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
+	SiftColMetaPageData meta = sift_mf_read_meta(read, &inl, &ninl);
 	/* MEM[MEM-CORE-13]: caller-scoped SiftManifestRead partition array (n * 192 B) */
 	SiftManifestRead out = {.entries = palloc_extended((Size) Max(ninl, 16) * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
 	int			cap = Max(ninl, 16);
@@ -209,20 +208,40 @@ read_range(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
 		pfree(inl);
 	}
 	else
-		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, cap, pack);
+		sift_mf_collect_range(read->rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, cap, pack);
+	return out;
+}
+
+
+static SiftManifestRead
+read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
+{
+	SiftStructRead read;
+	SiftManifestRead out;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		out = read_range(&read, lo, hi, pack);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 	return out;
 }
 
 SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 {
-	return read_range(rel, lo, hi, false);
+	return read_range_guarded(rel, lo, hi, false);
 }
 
 SiftManifestRead
 sift_manifest_read_packable(Relation rel)
 {
-	return read_range(rel, NULL, NULL, true);
+	return read_range_guarded(rel, NULL, NULL, true);
 }
 
 bool
@@ -437,12 +456,11 @@ write_sparse(Relation rel, Tree *t, const SiftPartDirKey *leaves, uint64 version
 void
 sift_mf_read_leaf(Relation rel, Tree *t, int leaf, Change *ch)
 {
-	Page		p = sift_mf_read_dir(rel, t->leaves[leaf].child_blk, 0, &t->pages);
+	Page		p = t->leaf_pages[leaf];
 	int			n = PDIR(p)->nentries;
 
 	memcpy(ch->ents + ch->nents, LEAF(p), n * sizeof(SiftPartitionEntry));
 	ch->nents += n;
-	pfree(p);
 }
 
 void
@@ -474,32 +492,6 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 	ch->d_bytes += (int64) after->total_bytes - (int64) before->total_bytes;
 }
 
-/*
- * Block 0 locked with room in the queue of released extents for the n the commit releases in its record: what makes the room (a new tail page, a grown slab, an extension of the relation,
- * a reclaim that reads the horizon) is done under no lock of the commit, and done again in the rare case another release took the room before block 0 was taken
- */
-static Buffer
-lock_with_release_room(Relation rel, int n)
-{
-	for (int tries = 0;; tries++)
-	{
-		Buffer		buf0;
-
-		CHECK_FOR_INTERRUPTS();
-		sift_fsm_prepare_release(rel, n);
-		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-		if (sift_fsm_release_room(rel, n))
-			return buf0;
-		UnlockReleaseBuffer(buf0);
-		if (tries + 1 >= SIFT_MF_RETRY_MAX)
-			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
-							errmsg("sift index \"%s\": could not reserve release queue room after %d attempts",
-								   RelationGetRelationName(rel), tries + 1),
-							errhint("Concurrent manifest commits contended for the release queue; retry the statement.")));
-		if (tries >= 8)
-			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
-	}
-}
 
 bool
 sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version)
@@ -507,8 +499,9 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	BlkVec		dead = {0};
 	BlockNumber root;
 	int			level,
-				first_batch,
+				first_batch, ndir, nstruct,
 				nrel = 0;
+	BlockNumber *queue_pages = NULL;
 	uint64		new_version = t->meta.manifest_version + 1;
 	SiftExtent *rel_ext;
 	FullTransactionId safexid;
@@ -560,18 +553,32 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	}
 
 	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->nrelease) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
-	for (int i = 0; i < ch->old.n; i++)
-		rel_ext[nrel++] = (SiftExtent) {ch->old.v[i], 1};
 	for (int i = 0; i < dead.n; i++)
 		rel_ext[nrel++] = (SiftExtent) {dead.v[i], 1};
 	for (int i = 0; i < ch->span; i++)
 		rel_ext[nrel++] = (SiftExtent) {t->leaves[ch->leaves != NULL ? ch->leaves[i] : ch->first + i].child_blk, 1};
+	ndir = nrel;
+	nstruct = sift_fsm_prepare_struct_release(rel, ndir) ? ndir : 0;
+	for (int i = 0; i < ch->old.n; i++)
+		rel_ext[nrel++] = (SiftExtent) {ch->old.v[i], 1};
 	for (int i = 0; i < ch->nrelease; i++)
 		rel_ext[nrel++] = ch->release[i];
 
-	safexid = sift_manifest_waits_own_xid(rel, nrel) ? GetTopFullTransactionId() : InvalidFullTransactionId;
+	first_batch = Max(ndir, nstruct + Min(nrel - nstruct, (int) SIFT_FSM_PAGE_CAP));
+	if (ndir > SIFT_FSM_PAGE_CAP)
+	{
+		int npages = (ndir - 1) / SIFT_FSM_PAGE_CAP + 1;
+
+		queue_pages = palloc_array(BlockNumber, npages);
+		for (int i = 0; i < npages; i++)
+		{
+			queue_pages[i] = sift_fsm_alloc_meta_page(rel);
+			sift_mf_blk_add(created, queue_pages[i]);
+		}
+	}
+
+	safexid = sift_manifest_waits_own_xid(rel, nrel - nstruct) ? GetTopFullTransactionId() : InvalidFullTransactionId;
 	safexid_u64 = U64FromFullTransactionId(safexid);
-	first_batch = Min(nrel, (int) SIFT_FSM_PAGE_CAP);
 	sift_mf_key_cut(rel, &t->meta, ch);
 	holdoff = InterruptHoldoffCount;
 	PG_TRY();
@@ -584,7 +591,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_shm_manifest_attach();
 			held = sift_shm_manifest_hold(&rel->rd_locator, new_version);
 		}
-		buf0 = lock_with_release_room(rel, first_batch);
+		buf0 = sift_mf_lock_release_room(rel, queue_pages != NULL && nstruct == 0 ? 0 : first_batch - nstruct, queue_pages == NULL ? nstruct : 0);
 		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
 		m = SIFT_COL_META(BufferGetPage(buf0));
 		if (m->manifest_version != t->meta.manifest_version)
@@ -598,7 +605,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			Page		p0;
 			FullTransactionId sx = FullTransactionIdFromU64(safexid_u64);
 
-			if (nrel > 0 && !FullTransactionIdIsValid(sx) && !sift_manifest_unshared(rel))
+			if (nrel > nstruct && !FullTransactionIdIsValid(sx) && !sift_manifest_unshared(rel))
 			{
 				sx = ReadNextFullTransactionId();
 				safexid_u64 = U64FromFullTransactionId(sx);
@@ -623,7 +630,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_mf_stamp_change(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);
 			committed = *m;
-			sift_fsm_release_in(rel, x, rel_ext, first_batch, sx);
+			if (first_batch > 0)
+				sift_fsm_publish_release_in(rel, x, rel_ext, first_batch, nstruct, queue_pages, sx);
 			sift_xlog_done(x);
 			created->n = 0;
 			*version = new_version;
@@ -720,13 +728,11 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		MemoryContextSwitchTo(scratch);
 		for (int tries = 0;; tries++)
 		{
-			SiftColMetaPageData meta;
 			Tree	   *t;
 			Change		ch = {0};
 
 			CHECK_FOR_INTERRUPTS();
-			meta = sift_col_meta_read(rel);
-			t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
+			t = path_key != NULL ? sift_mf_read_tree_path(rel, path_key) : sift_mf_read_tree_paths(rel, NULL, 0);
 			*created = (BlkVec) {0};
 			build(rel, t, &ch, created, arg);
 			if (combine && sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))

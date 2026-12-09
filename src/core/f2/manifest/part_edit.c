@@ -16,17 +16,28 @@
 void
 sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out)
 {
-	SiftPartitionEntry *inl;
-	int			ninl;
-	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
+	SiftStructRead read;
 
-	if (inl == NULL)
-		sift_mf_find_key_at(rel, &meta, key, out);
-	else
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
 	{
-		*out = inl[key == NULL ? 0 : sift_mf_leaf_search(inl, ninl, key)];
-		pfree(inl);
+		SiftPartitionEntry *inl;
+		int			ninl;
+		SiftColMetaPageData meta = sift_mf_read_meta(&read, &inl, &ninl);
+
+		if (inl == NULL)
+			sift_mf_find_key_at(rel, &meta, key, out);
+		else
+		{
+			*out = inl[key == NULL ? 0 : sift_mf_leaf_search(inl, ninl, key)];
+			pfree(inl);
+		}
 	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 }
 
 bool

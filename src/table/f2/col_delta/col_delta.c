@@ -10,6 +10,7 @@
 #include "storage/relfilelocator.h"
 #include "utils/memutils.h"
 
+#include "core/memtrack.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
@@ -292,6 +293,15 @@ widen_xids(FullTransactionId *lo, FullTransactionId *hi, FullTransactionId fx)
 	*hi = sift_fxid_max(*hi, fx);
 }
 
+static void
+batch_note_record(SiftColDeltaBatch *b, FullTransactionId next, const uint8 *rec, const SiftColDeltaEntryHdr *h)
+{
+	b->nbytes += h->rec_bytes;
+	b->nentries += (uint16) sift_col_delta_rec_rows(rec);
+	bloom_of_record(b, h, rec);
+	widen_xids(&b->min_xid, &b->max_xid, sift_xid_fxid_at(next, h->xmin));
+}
+
 void
 sift_col_delta_batch_add(SiftColDeltaBatch *b, FullTransactionId next, const uint8 *rec)
 {
@@ -304,45 +314,45 @@ sift_col_delta_batch_add(SiftColDeltaBatch *b, FullTransactionId next, const uin
 		b->bytes = b->bytes != NULL ? repalloc(b->bytes, b->cap) : palloc(b->cap);
 	}
 	memcpy(b->bytes + b->nbytes, rec, h.rec_bytes);
-	b->nbytes += h.rec_bytes;
-	b->nentries += (uint16) sift_col_delta_rec_rows(rec);
-	bloom_of_record(b, &h, rec);
-	widen_xids(&b->min_xid, &b->max_xid, sift_xid_fxid_at(next, h.xmin));
+	batch_note_record(b, next, rec, &h);
+}
+
+/* Summarize a slice of the batch in place. For a new page room always fits its first record. */
+static SiftColDeltaBatch
+batch_slice(const SiftColDeltaBatch *b, uint32 off, uint32 room, FullTransactionId next)
+{
+	SiftColDeltaBatch part = {.bytes = b->bytes + off};
+
+	while (off < b->nbytes)
+	{
+		SiftColDeltaEntryHdr h;
+
+		memcpy(&h, b->bytes + off, sizeof(h));
+		if (part.nbytes + h.rec_bytes > room)
+			break;
+		batch_note_record(&part, next, b->bytes + off, &h);
+		off += h.rec_bytes;
+	}
+	return part;
 }
 
 void
 sift_col_delta_batch_split(SiftColDeltaBatch *b, uint32 room, FullTransactionId next, SiftColDeltaBatch *head)
 {
-	SiftColDeltaBatch rest = {0};
+	SiftColDeltaBatch prefix = batch_slice(b, 0, room, next);
+	SiftColDeltaBatch rest;
 
-	memset(head, 0, sizeof(*head));
-	for (uint32 off = 0; off < b->nbytes;)
-	{
-		SiftColDeltaEntryHdr h;
-
-		memcpy(&h, b->bytes + off, sizeof(h));
-		sift_col_delta_batch_add(rest.nentries == 0 && head->nbytes + h.rec_bytes <= room ? head : &rest, next, b->bytes + off);
-		off += h.rec_bytes;
-	}
-	sift_col_delta_batch_free(b);
+	*head = (SiftColDeltaBatch) {0};
+	if (prefix.nbytes == 0)
+		return;
+	prefix.bytes = memcpy(palloc(prefix.nbytes), prefix.bytes, prefix.nbytes);
+	prefix.cap = prefix.nbytes;
+	*head = prefix;
+	rest = batch_slice(b, head->nbytes, b->nbytes, next);
+	memmove(b->bytes, rest.bytes, rest.nbytes);
+	rest.bytes = b->bytes;
+	rest.cap = b->cap;
 	*b = rest;
-}
-
-/* The entries of b from byte offset *off that fit room, as a batch of their own: the first always goes in, so that a page is never empty */
-static void
-batch_take(const SiftColDeltaBatch *b, uint32 *off, uint32 room, FullTransactionId next, SiftColDeltaBatch *part)
-{
-	memset(part, 0, sizeof(*part));
-	while (*off < b->nbytes)
-	{
-		SiftColDeltaEntryHdr h;
-
-		memcpy(&h, b->bytes + *off, sizeof(h));
-		if (part->nentries > 0 && part->nbytes + h.rec_bytes > room)
-			break;
-		sift_col_delta_batch_add(part, next, b->bytes + *off);
-		*off += h.rec_bytes;
-	}
 }
 
 void
@@ -528,9 +538,9 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 	}
 	for (uint32 off = 0; off < b->nbytes;)
 	{
-		SiftColDeltaBatch part;
+		SiftColDeltaBatch part = batch_slice(b, off, SIFT_COL_DELTA_PAGE_ROOM, next);
 
-		batch_take(b, &off, (uint32) SIFT_COL_DELTA_PAGE_ROOM, next, &part);
+		off += part.nbytes;
 		if (!indexed && a->npages >= SIFT_CDDIR_FLAT_PAGES)
 		{
 			a->delta_head_blkno = w->dir_promote(w->ctx, data_head, a->npages);
@@ -549,7 +559,6 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 		a->npages++;
 		a->min_xid = xid_min(a->min_xid, bmin);
 		a->max_xid = sift_fxid_max(a->max_xid, bmax);
-		sift_col_delta_batch_free(&part);
 	}
 	if (nadded > 0)
 		a->delta_head_blkno = w->dir_add(w->ctx, a->delta_head_blkno, blks, added, nadded);
@@ -794,7 +803,9 @@ sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key
 	it->part_id = part_id;
 	memcpy(it->key_lo, key_lo, SIFT_BOUND_BYTES);
 	it->subxid = subxid;
-	it->rec = MemoryContextAlloc(TopTransactionContext, h.rec_bytes);
+	if (st->records == NULL)
+		st->records = GenerationContextCreate(TopTransactionContext, "sift staged column delta records", SIFT_MEM_INIT_BLOCK, SIFT_MEM_GEN_BLOCK, SIFT_MEM_GEN_BLOCK);
+	it->rec = MemoryContextAlloc(st->records, h.rec_bytes);
 	memcpy(it->rec, rec, h.rec_bytes);
 	tids_add(st, sift_col_delta_hdr_tid(&h));
 	sift_col_delta_stage_book(st, it, h.rec_bytes, 1);
@@ -931,14 +942,15 @@ sift_col_delta_stage_clear(SiftColDeltaStage *st)
 	st->tids_n = 0;
 	if (st->tids != NULL)
 		memset(st->tids, 0, sizeof(uint64) * st->tids_cap);
+	if (st->records != NULL)
+		MemoryContextReset(st->records);
 }
 
 void
 sift_col_delta_stage_free(SiftColDeltaStage *st)
 {
-	for (int i = 0; i < st->n; i++)
-		if (st->items[i].rec != NULL)
-			pfree(st->items[i].rec);
+	if (st->records != NULL)
+		MemoryContextDelete(st->records);
 	if (st->items != NULL)
 		pfree(st->items);
 	if (st->part_bytes_tab != NULL)

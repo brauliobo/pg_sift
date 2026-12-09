@@ -803,7 +803,7 @@ sift_col_delta_stage_plan(Relation rel, const SiftColDeltaPlan *plan, CommandId 
 		st->host_event = sift_col_delta_stage_event;
 		st->host_holds_in = sift_col_delta_stage_holds_in;
 	}
-	else if (((const SiftColDeltaStage *) st->host_stage)->bytes + n >= SIFT_COL_DELTA_STAGE_BYTES)
+	else if (((const SiftColDeltaStage *) st->host_stage)->bytes + n >= SIFT_COL_DELTA_TBL_STAGE_BYTES)
 		sift_col_delta_stage_event(rel, st, SIFT_STAGE_FLUSH, 0, 0);
 	sift_col_delta_stage_add(st->host_stage, plan->part_id, plan->key_lo, GetCurrentSubTransactionId(), rec);
 	st->host_pending++;

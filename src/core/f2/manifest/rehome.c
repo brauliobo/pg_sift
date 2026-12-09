@@ -44,8 +44,7 @@ add_entry(SiftManifestRead *out, int *cap, const SiftPartitionEntry *e)
 SiftManifestRead
 sift_manifest_pages_from(Relation rel, BlockNumber lo)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	Tree	   *t = sift_mf_read_tree(rel, &meta);
+	Tree	   *t = sift_mf_read_tree_paths(rel, NULL, 0);
 	SiftManifestRead out = {0};
 	int			cap = 0,
 				leaf = 0;
@@ -58,28 +57,28 @@ sift_manifest_pages_from(Relation rel, BlockNumber lo)
 		for (int k = 0; k < (t->nlvl[1] > 0 ? t->lvl[1][j].n : 1); k++, leaf++)
 		{
 			BlockNumber leaf_blk = t->leaves[leaf].child_blk;
-			Page		p = sift_mf_read_dir(rel, leaf_blk, 0, NULL);
+			Page		p = t->leaf_pages[leaf];
 			bool		path_high = leaf_blk >= lo || (k == 0 && node_high);
 
 			for (int i = 0; i < PDIR(p)->nentries; i++)
 				if ((i == 0 && path_high) || list_hi(rel, &LEAF(p)[i]) >= lo)
 					add_entry(&out, &cap, &LEAF(p)[i]);
-			pfree(p);
+
 		}
 	}
 	if (out.n == 0)
 	{
 		bool		top_high = false;
 
-		for (int l = 2; l <= (int) meta.partdir_level && !top_high; l++)
+		for (int l = 2; l <= (int) t->meta.partdir_level && !top_high; l++)
 			for (int i = 0; i < t->nlvl[l] && !top_high; i++)
 				top_high = t->lvl[l][i].blk >= lo;
 		if (top_high)
 		{
-			Page		p = sift_mf_read_dir(rel, t->leaves[0].child_blk, 0, NULL);
+			Page		p = t->leaf_pages[0];
 
 			add_entry(&out, &cap, &LEAF(p)[0]);
-			pfree(p);
+
 		}
 	}
 	return out;

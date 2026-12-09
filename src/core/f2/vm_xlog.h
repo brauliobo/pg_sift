@@ -29,6 +29,8 @@
 #define SIFT_XLOG_PD_APPEND			0x60	/* logical pending-delete append / new pend_del page (col/f2/del/pend_xlog.c) */
 #define SIFT_XLOG_MF_INIT			0x70	/* compact logical Format 2.1 manifest page init (core/f2/manifest/log.c) */
 
+#define SIFT_XLOG_STRUCT_REUSE		0x80
+
 #define SIFT_VM_MAPSIZE				(BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
 #define SIFT_VM_BLOCKS_PER_BYTE		(BITS_PER_BYTE / BITS_PER_HEAPBLOCK)
 #define SIFT_VM_BLOCKS_PER_PAGE		(SIFT_VM_MAPSIZE * SIFT_VM_BLOCKS_PER_BYTE)
@@ -83,6 +85,7 @@ extern void sift_pd_xlog_redo(struct XLogReaderState *r);
 extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_mf_xlog_redo(struct XLogReaderState *r);
 extern void sift_mf_xlog_desc(StringInfo buf, struct XLogReaderState *r);
+extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
 
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"

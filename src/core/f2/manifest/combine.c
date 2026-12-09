@@ -302,15 +302,13 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		MemoryContextSwitchTo(scratch);
 		for (int tries = 0;; tries++)
 		{
-			SiftColMetaPageData meta;
 			Tree	   *t;
 			Change		ch = {.committed = &batch_committed};
 			SiftExtent *freed;
 			int			nleaves;
 
 			CHECK_FOR_INTERRUPTS();
-			meta = sift_col_meta_read(rel);
-			t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
+			t = sift_mf_read_tree_paths(rel, keys[0], n);
 			freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
 			nleaves = dirty_leaves(t, deltas, n, leaves);
 
@@ -488,8 +486,7 @@ Datum
 sift_test_f2_middle_leaf(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	Tree	   *tree = sift_mf_read_tree(rel, &meta);
+	Tree	   *tree = sift_mf_read_tree_paths(rel, NULL, 0);
 	BlockNumber blk = tree->leaves[tree->nleaves / 2].child_blk;
 
 	relation_close(rel, AccessShareLock);

@@ -39,21 +39,35 @@ sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 bool
 sift_manifest_pack_due(Relation rel)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
-	uint32		count = PDIR(page)->pack_count;
+	SiftStructRead read;
+	bool		due;
 
-	count = count == 0 ? sift_mf_dir_pack_count(page) : count - 1;
-	pfree(page);
-	return count >= SIFT_PACKED_MIN_BATCH;
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftColMetaPageData meta = sift_mf_read_meta(&read, NULL, NULL);
+		Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
+		uint32		count = PDIR(page)->pack_count;
+
+		count = count == 0 ? sift_mf_dir_pack_count(page) : count - 1;
+		pfree(page);
+		due = count >= SIFT_PACKED_MIN_BATCH;
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return due;
 }
 
-SiftManifestRead
-sift_manifest_read_leaf_from(Relation rel, const uint8 *lo)
+static SiftManifestRead
+read_leaf_from(const SiftStructRead *read, const uint8 *lo)
 {
+	Relation rel = read->rel;
 	SiftManifestRead out;
 	int			start;
-	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &out.entries, &out.n);
+	SiftColMetaPageData meta = sift_mf_read_meta(read, &out.entries, &out.n);
 
 	out.version = meta.manifest_version;
 	out.pages = 0;
@@ -80,6 +94,25 @@ sift_manifest_read_leaf_from(Relation rel, const uint8 *lo)
 	return out;
 }
 
+SiftManifestRead
+sift_manifest_read_leaf_from(Relation rel, const uint8 *lo)
+{
+	SiftStructRead read;
+	SiftManifestRead out;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		out = read_leaf_from(&read, lo);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return out;
+}
+
 static OldNode
 sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages)
 {
@@ -88,7 +121,7 @@ sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages)
 	return (OldNode) {.blk = blk,.n = PDIR(p)->nentries,.keys = INTK(p)};
 }
 
-Tree *
+static Tree *
 sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta)
 {
 	Tree	   *t = palloc0(sizeof(Tree));
@@ -139,15 +172,15 @@ sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta)
  * The tree along the paths to keys[0..nkeys): the root and only the interior pages below it that hold those keys. A change that keeps the number of leaves (a commit of one partition)
  * rewrites only these pages, so it reads no others; a level 0 or level 1 tree is read whole.
  */
-Tree *
-sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys)
+static Tree *
+read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys)
 {
 	Tree	   *t;
 	int			top = (int) meta->partdir_level;
 	int		   *node_of;
 	int			total = 0;
 
-	if (top < 2)
+	if (top < 2 || keys == NULL)
 		return sift_mf_read_tree(rel, meta);
 	t = palloc0(sizeof(Tree));
 	t->meta = *meta;
@@ -212,10 +245,90 @@ sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uin
 	return t;
 }
 
-Tree *
-sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo)
+static SiftStructRead *current_read;
+
+void
+sift_struct_read_begin(Relation rel, SiftStructRead *read)
 {
-	return sift_mf_read_tree_paths(rel, meta, key_lo, 1);
+	*read = (SiftStructRead) {.rel = rel,.meta = InvalidBuffer,.holdoff = InterruptHoldoffCount,.outer = current_read};
+	for (SiftStructRead *outer = current_read; outer != NULL; outer = outer->outer)
+		if (outer->rel == rel && outer->meta != InvalidBuffer)
+		{
+			read->meta = outer->meta;
+			break;
+		}
+	/* Replay takes the metapage before it can unlink any page this reader may follow. */
+	if (read->meta == InvalidBuffer && !sift_struct_epoch_enter())
+		read->meta = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	current_read = read;
+}
+
+void
+sift_struct_read_end(SiftStructRead *read)
+{
+	SiftStructRead *outer = read->outer;
+
+	Assert(current_read == read);
+	current_read = outer;
+	if (read->meta == InvalidBuffer)
+		sift_struct_epoch_leave();
+	else
+	{
+		for (; outer != NULL; outer = outer->outer)
+			if (outer->meta == read->meta)
+				return;
+		sift_xlog_catch_release(&(SiftXlog) {0}, read->holdoff, read->meta);
+	}
+}
+
+SiftColMetaPageData
+sift_mf_read_meta(const SiftStructRead *read, SiftPartitionEntry **inl, int *ninl)
+{
+	if (read->meta == InvalidBuffer)
+		return inl == NULL ? sift_col_meta_read(read->rel) : sift_col_meta_read_inline(read->rel, inl, ninl);
+	if (inl != NULL)
+		sift_col_meta_copy_inline(BufferGetPage(read->meta), inl, ninl);
+	return *SIFT_COL_META(BufferGetPage(read->meta));
+}
+
+Tree *
+sift_mf_read_tree_paths(Relation rel, const uint8 *keys, int nkeys)
+{
+	SiftStructRead read;
+	Tree *t;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftColMetaPageData meta = sift_mf_read_meta(&read, NULL, NULL);
+
+		t = read_tree_paths(rel, &meta, keys, nkeys);
+		/* check-memory: allow one page reference per leaf in the directory */
+		t->leaf_pages = palloc_extended((Size) t->nleaves * sizeof(Page), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		if (keys == NULL)
+			for (int i = 0; i < t->nleaves; i++)
+				t->leaf_pages[i] = sift_mf_read_dir(rel, t->leaves[i].child_blk, 0, &t->pages);
+		else
+			for (int i = 0; i < nkeys; i++)
+			{
+				int leaf = sift_mf_find_leaf(t, keys + i * SIFT_BOUND_BYTES);
+
+				if (t->leaf_pages[leaf] == NULL)
+					t->leaf_pages[leaf] = sift_mf_read_dir(rel, t->leaves[leaf].child_blk, 0, &t->pages);
+			}
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return t;
+}
+
+Tree *
+sift_mf_read_tree_path(Relation rel, const uint8 *key_lo)
+{
+	return sift_mf_read_tree_paths(rel, key_lo, 1);
 }
 
 /* The leaf whose range holds the key: the last leaf whose first key is not above it */
@@ -340,15 +453,29 @@ sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo,
 bool
 sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg)
 {
-	SiftPartitionEntry *inl;
-	int			ninl;
-	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
-	bool		found = false;
+	SiftStructRead read;
+	bool			found = false;
 
-	if (inl == NULL)
-		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false).found;
-	for (int i = 0; i < ninl && !found; i++)
-		found = match(rel, &inl[i], arg);
-	pfree(inl);
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftPartitionEntry *inl;
+		int			ninl;
+		SiftColMetaPageData meta = sift_mf_read_meta(&read, &inl, &ninl);
+
+		if (inl == NULL)
+			found = match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false).found;
+		else
+		{
+			for (int i = 0; i < ninl && !found; i++)
+				found = match(rel, &inl[i], arg);
+			pfree(inl);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 	return found;
 }

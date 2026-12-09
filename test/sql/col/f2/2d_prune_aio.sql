@@ -36,7 +36,8 @@ SELECT sift._test_f2_check_keys('ev_idx');
 SELECT sift._test_f2_check('ev_idx') ~ '^parts=10 ' AS consistent;
 
 SELECT (now() - interval '7 days')::text AS hot_cut \gset
-SELECT (now() - interval '170 days')::text AS cold_lo, (now() - interval '169 days')::text AS cold_hi \gset
+SELECT min(updated_at)::text AS cold_lo, (max(updated_at) + interval '1 second')::text AS cold_hi
+FROM ev WHERE id BETWEEN 96001 AND 112000 \gset
 
 -- a window on the second time column or on the first opens the hot part alone: nine of ten parts, 90%, are not opened
 SELECT result, parts_read, parts_skipped, parts_skipped * 10 >= (parts_read + parts_skipped) * 9 AS cold_pruned

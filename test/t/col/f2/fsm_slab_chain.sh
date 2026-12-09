@@ -17,6 +17,7 @@ p=fsc
 node_init "$p" 87 "autovacuum = off
 max_parallel_maintenance_workers = 0
 sift.async_maintenance = off
+sift.backend_cache_kb = 0
 sift.on_corruption = error
 sift.test_limits = 'fsm_root_slabs=$ROOT_SLABS,fsm_chain_slabs=$CHAIN_SLABS'"
 node_start "$p" || bail "start failed"

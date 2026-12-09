@@ -32,7 +32,7 @@ SiftF2Free
 sift_f2_inspect_free(Relation rel)
 {
 	SiftFsmStats st = sift_fsm_stats_fast(rel);
-	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .quarantine_extents = st.quarantine_extents, .tail_blocks = st.tail_blocks};
+	SiftF2Free free = {.quarantine_blocks = st.quarantine_blocks, .struct_pending_blocks = st.struct_pending_blocks, .quarantine_extents = st.quarantine_extents, .tail_blocks = st.tail_blocks};
 
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 	{
@@ -117,8 +117,9 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->has_largest = true;
 	s->reusable_blocks = st.reusable_blocks;
 	s->largest_free_extent = st.largest_extent;
-	s->free_extents = st.reusable_extents + st.quarantine_extents;
-	s->pending_blocks = st.quarantine_blocks;
+	s->free_extents = st.reusable_extents + st.quarantine_extents + st.struct_pending_blocks;
+	s->struct_pending_blocks = st.struct_pending_blocks;
+	s->pending_blocks = st.quarantine_blocks + st.struct_pending_blocks;
 	s->tail_blocks = st.tail_blocks;
 	s->free_blocks = s->reusable_blocks + s->pending_blocks;
 	s->high_water = meta.high_water;
@@ -562,6 +563,7 @@ fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 	fill_shm(row, r->rel, meta.manifest_version);
 	put_i64(row, ST_DIRTY_GRANULES, t.dirty_granules);
 	put(row, ST_STALE_SCOPES, Int16GetDatum((int16) t.stale_scopes));
+	put_i64(row, ST_STRUCT_PENDING_BLOCKS, sp->struct_pending_blocks);
 }
 
 /* What a step of Format 2.0 changed in the manifest: the dead rows and the parts counted by the metapage and the manifest */

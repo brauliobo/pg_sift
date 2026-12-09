@@ -159,7 +159,7 @@ fold_into(SiftColDeltaStage *st, int i, int j)
 	if (n == 0)
 		return false;
 	memcpy(&was, st->items[i].rec, sizeof(was));
-	copy = MemoryContextAlloc(TopTransactionContext, n);
+	copy = MemoryContextAlloc(st->records, n);
 	memcpy(copy, rec, n);
 	sift_col_delta_stage_book(st, &st->items[i], (int64) n - (int64) was.rec_bytes, 0);
 	pfree(st->items[i].rec);

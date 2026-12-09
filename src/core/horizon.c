@@ -6,6 +6,8 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "replication/walsender.h"
+#include "replication/walsender_private.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
@@ -293,4 +295,30 @@ sift_horizon(Relation index)
 	if (heap != index)
 		RelationClose(heap);
 	return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), oldest);
+}
+
+XLogRecPtr
+sift_standby_replay_floor(void)
+{
+	XLogRecPtr floor = PG_UINT64_MAX;
+
+	for (int i = 0; i < max_wal_senders; i++)
+	{
+		WalSnd *w = &WalSndCtl->walsnds[i];
+		pid_t pid;
+		XLogRecPtr apply, received;
+
+		SpinLockAcquire(&w->mutex);
+		pid = w->kind == REPLICATION_KIND_PHYSICAL && w->state != WALSNDSTATE_BACKUP ? w->pid : 0;
+		apply = w->apply;
+		received = Max(w->write, w->flush);
+		SpinLockRelease(&w->mutex);
+		if (pid == 0)
+			continue;
+		/* Before its first replay location a standby cannot serve queries. Receive-only streams report writes without replay. */
+		if (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received))
+			continue;
+		floor = Min(floor, apply);
+	}
+	return floor;
 }
