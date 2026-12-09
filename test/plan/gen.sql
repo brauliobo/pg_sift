@@ -48,8 +48,12 @@ INSERT INTO events SELECT i, 1 + (i::bigint * 7919) % :np, floor(power(:np + 1.0
 	FROM generate_series(1, :n) i JOIN docs ON slot = i % 300 ORDER BY i;
 CREATE INDEX events_parent ON events (parent_id, ts, deleted_at);
 CREATE INDEX events_skew ON events (skew_id, ts, deleted_at);
+-- The distinct-only declaration gives min_max the global measure cell.
+SELECT CASE WHEN format1 THEN '' ELSE 'cube(distinct(kind))' END AS events_preagg,
+       CASE WHEN format1 THEN '' ELSE 'rollup(doc.items[].kind: doc.items[].score)' END AS sf_events_preagg
+FROM (SELECT current_setting('sift.test_create_format1', true) = 'on' AS format1) format \gset
 CREATE INDEX events_col ON events USING sift_col (id, parent_id, skew_id, ts, kind, amount, qty, deleted_at, doc)
-	WITH (paths = 'doc.metrics.* float8, doc.parts[]{kind astext, sub astext, dir_a astext, score float8}');
+	WITH (paths = 'doc.metrics.* float8, doc.parts[]{kind astext, sub astext, dir_a astext, score float8}', preagg = :'events_preagg');
 CREATE INDEX events_memo ON events USING sift (memo);
 
 CREATE TABLE facts (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, role text NOT NULL, val float8 NOT NULL) WITH (autovacuum_enabled = false);
@@ -144,7 +148,8 @@ INSERT INTO sf_events SELECT i, 1 + (hashint4(i + :seed) & 2147483647) % 512, 1 
 	FROM generate_series(1, :n) i JOIN docs ON slot = i % 300 ORDER BY i;
 CREATE INDEX sf_events_day_reg ON sf_events (reg_id, day);
 CREATE INDEX sf_events_col ON sf_events USING sift_col (id, prod_id, reg_id, day, status, url, amount, qty, metric, doc)
-	WITH (paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}');
+	WITH (paths = 'doc.channel text, doc.score float8, doc.flag text, doc.items[]{kind astext, score float8}',
+	      preagg = :'sf_events_preagg');
 CREATE INDEX sf_events_bm25 ON sf_events USING sift (body);
 
 -- the events again as a sift_table of its own, with a b-tree on its key (the area table runs on it whatever the lane)

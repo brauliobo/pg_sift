@@ -28,11 +28,11 @@ INSERT INTO events
 SELECT id, 1 + (id - 1) / 500, DATE '2025-01-01' + id % 365, id % 1000,
        CASE WHEN id % 317 = 0 THEN CURRENT_DATE END, jsonb_build_object('value', id % 17)
 FROM generate_series(1, $EVENTS) id;
+VACUUM (FREEZE, ANALYZE) group_entities, events;
 SET maintenance_work_mem = '${MEM_MB}MB';
 CREATE INDEX events_scope ON events USING sift_col (id, entity_id, event_date, metric, deleted_at, attributes)
 WITH (key_order = 'entity_id, event_date', paths = 'attributes.value int',
       scope = 'group_id: entity_id -> group_entities(entity_id, group_id) using group_entities_active');
-VACUUM (FREEZE, ANALYZE) group_entities, events;
 DO \$\$ BEGIN
 	IF (SELECT parts FROM sift._test_f2_plan_snapshot('events_scope')) < 2 THEN
 		RAISE EXCEPTION 'expected multiple stored parts';

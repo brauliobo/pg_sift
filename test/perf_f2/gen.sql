@@ -184,6 +184,7 @@ CREATE INDEX facts_col ON facts USING sift_col (
     key_order = 'entity_id, event_date',
     paths = 'metrics.latency float8, metrics.val astext, items[]{kind text, weight float8}, analysis.flag text, analysis.tags[]{kind text, score float8}',
     scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)',
+    preagg = 'cube(kind: amount, score)',
     track_changes = 'ctid'
 );
 RESET maintenance_work_mem;
@@ -251,7 +252,7 @@ FROM generate_series(1, 32768) i;
 
 CREATE INDEX quotes_col ON quotes USING sift_col (
     id, entity_id, dim1_id, event_date, kind, px, qty, deleted_at
-) WITH (key_order = 'entity_id, event_date', track_changes = 'ctid');
+) WITH (key_order = 'entity_id, event_date', track_changes = 'ctid', preagg = 'cube(kind: px, qty; deleted_at)');
 
 VACUUM (FREEZE, ANALYZE) quotes;
 
