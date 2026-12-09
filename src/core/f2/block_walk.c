@@ -633,7 +633,7 @@ walk_derived(SiftF2BlockWalk *w)
 		const SiftPartDesc *part = &ledger.records[i].part;
 
 		if (part->part_gen != 0)
-			walk_open_part(w, SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, SIFT_PROJ_PART_ID);
+			walk_open_part(w, (part->flags & SIFT_PART_FLAG_SCOPE) != 0 ? SIFT_BLK_SCOPE : SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, sift_derived_part_id(w->rel));
 	}
 	if (ledger.blocks != NULL)
 		pfree(ledger.blocks);

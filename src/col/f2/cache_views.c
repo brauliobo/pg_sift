@@ -72,6 +72,9 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 				memcpy(dims_out->dims, m->dims, sizeof(m->dims));
 				dims_out->nrollups = m->nrollups;
 				memcpy(dims_out->rollups, m->rollups, sizeof(m->rollups));
+				dims_out->ring_cols = NULL;
+				for (int q = 0; q < m->nrings; q++)
+					dims_out->ring_cols = bms_add_member(dims_out->ring_cols, m->ring_cols[q]);
 			}
 			if (has_base_bins_out != NULL)
 				*has_base_bins_out = m->has_base_bins;
@@ -83,34 +86,48 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 	return false;
 }
 
+static void
+fill_scope_map(SiftPlanScopeMap *dst, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims, bool has_base_bins, const SiftScopeBaseBins *base_bins)
+{
+	*dst = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
+	.schema_hash = schema_hash,.maps = *maps,.has_base_bins = has_base_bins};
+	if (base_bins != NULL)
+		dst->base_bins = *base_bins;
+	if (dims != NULL)
+	{
+		dst->has_entity_month = dims->has_entity_month;
+		dst->ndims = dims->ndims;
+		memcpy(dst->dims, dims->dims, sizeof(dims->dims));
+		dst->nrollups = dims->nrollups;
+		memcpy(dst->rollups, dims->rollups, sizeof(dims->rollups));
+		for (int c = -1; (c = bms_next_member(dims->ring_cols, c)) >= 0 && dst->nrings < SIFT_SCOPE_TOPK_RINGS_CAP;)
+			dst->ring_cols[dst->nrings++] = c;
+	}
+}
+
 void
 sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims, bool has_base_bins, const SiftScopeBaseBins *base_bins)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+	const int	n = s->nscopes > 0 ? s->nscopes : (ord == 0 ? 1 : 0);
 
-	if (s->nscopes <= 0)
+	if (n <= 0)
 		return;
 	if (s->scope_maps == NULL)
 	{
-		s->scope_maps = MemoryContextAllocZero(s->cx, s->nscopes * sizeof(SiftPlanScopeMap));
-		s->nscope_maps = s->nscopes;
+		s->scope_maps = MemoryContextAllocZero(s->cx, n * sizeof(SiftPlanScopeMap));
+		s->nscope_maps = n;
 		sift_plan_snapshot_account(s);
+	}
+	if (s->nscopes == 0)
+	{
+		fill_scope_map(&s->scope_maps[0], ord, meta_gen, schema_hash, maps, dims, has_base_bins, base_bins);
+		return;
 	}
 	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
 		if (s->scopes[i].scope_ord == ord)
 		{
-			s->scope_maps[i] = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
-			.schema_hash = schema_hash,.maps = *maps,.has_base_bins = has_base_bins};
-			if (base_bins != NULL)
-				s->scope_maps[i].base_bins = *base_bins;
-			if (dims != NULL)
-			{
-				s->scope_maps[i].has_entity_month = dims->has_entity_month;
-				s->scope_maps[i].ndims = dims->ndims;
-				memcpy(s->scope_maps[i].dims, dims->dims, sizeof(dims->dims));
-				s->scope_maps[i].nrollups = dims->nrollups;
-				memcpy(s->scope_maps[i].rollups, dims->rollups, sizeof(dims->rollups));
-			}
+			fill_scope_map(&s->scope_maps[i], ord, meta_gen, schema_hash, maps, dims, has_base_bins, base_bins);
 			return;
 		}
 }

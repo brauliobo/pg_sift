@@ -17,6 +17,8 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/vacuum/run.h"
 #include "core/horizon.h"
+#include "core/catalog.h"
+#include "core/derived.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -131,10 +133,15 @@ sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const Sif
 	SiftF2ScopeLayout l;
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const SiftF2ScopeLayout *layout = (sift_f2_scope_ref(plan, ord) != NULL && sift_f2_scope_layout(rel, ord, &l)) ? &l : NULL;
-	uint64		bloom;
 
 	sift_f2s_cfg(rel, store, ord, &sc);
-	bloom = read_bloom(store, &sc, layout);
+	return sift_f2s_cfg_deltas_clear(rel, store, &sc, layout, mr);
+}
+
+bool
+sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr)
+{
+	uint64		bloom = read_bloom(store, cfg, layout);
 	for (int k = 0; k < mr->n; k++)
 	{
 		SiftColDeltaChain chain;
@@ -162,7 +169,13 @@ journal_tags_keys(Relation rel, int ord)
 static void
 refresh_for_edits(Relation rel)
 {
-	(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+	if (rel->rd_rel->relam == sift_catalog()->scope_am)
+	{
+		if (sift_derived_wants_restart(rel))
+			sift_derived_request(rel);
+	}
+	else
+		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
 }
 
 static SiftConnWhy
@@ -184,7 +197,7 @@ sift_f2s_all_pair_edits(SiftF2ScopeParts *p, int64 **out, uint32 *nout)
 {
 	SiftConnKeys changed;
 
-	if (pair_changes(p->rel, p->sc->ord, p->meta, p->snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, NULL, 0, NULL, &changed) != SIFT_CONN_OK)
+	if (pair_changes(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->ord, p->meta, p->snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, NULL, 0, NULL, &changed) != SIFT_CONN_OK)
 		return false;
 	*out = changed.keys;
 	*nout = changed.n;

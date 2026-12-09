@@ -133,7 +133,16 @@ vendor|sum
 (2 rows)
 SELECT ddl FROM sift.suggest_indexes() WHERE ddl LIKE '% USING sift_scope (vendor)%' LIMIT 1 \gexec
 CREATE INDEX ON public.review_orders USING sift_scope (vendor) WITH (pairs = 'public.review_groups(vendor, group_id)')
-ERROR:  this derived access method is not available yet
-HINT:  Install a release that implements this access method.
+SELECT count(*) = 1 AS scope_index_created
+FROM pg_indexes WHERE tablename = 'review_orders' AND indexdef LIKE '%USING sift_scope%';
+scope_index_created
+t
+(1 row)
+SELECT vendor, sum(amount) FROM review_orders JOIN review_groups USING (vendor)
+WHERE group_id = 1 GROUP BY vendor ORDER BY vendor;
+vendor|sum
+1|95958
+3|96064
+(2 rows)
 DROP TABLE review_groups, review_orders;
 DROP EXTENSION pg_sift;

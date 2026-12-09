@@ -187,6 +187,7 @@ TESTING_REGRESS += col/same_layout_notice
 TESTING_REGRESS += col/scan/key_range
 TESTING_REGRESS += col/scan/unit_order
 TESTING_REGRESS += col/scope/alter
+TESTING_REGRESS += col/scope/am
 TESTING_REGRESS += col/scope/auto_rollup
 TESTING_REGRESS += col/scope/build
 TESTING_REGRESS += col/scope/build_budget

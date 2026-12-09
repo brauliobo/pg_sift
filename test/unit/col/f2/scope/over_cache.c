@@ -131,6 +131,22 @@ gone_rows(const SiftF2ScopeParts *p, SiftScopeGone *res)
 	return rows;
 }
 
+static void
+test_summary_identity(const SiftF2ScopeParts *p, SiftF2ScopeCfg *sc, const SiftScopeCubeAcc *a)
+{
+	const SiftScopeSpan all = {.all = true};
+	const RelFileLocator storage = sc->summary;
+	SiftScopeGone res;
+
+	sift_f2s_gone_cache_put(p, 1, all, a);
+	sc->summary.spcOid++;
+	SIFT_CHECK(gone_rows(p, &res) == -1);
+	sc->summary = storage;
+	SIFT_CHECK(gone_rows(p, &res) == 3);
+	sift_pin_cache_drop_all(&gone_pool);
+	deleted = 0;
+}
+
 int
 main(void)
 {
@@ -147,6 +163,7 @@ main(void)
 	sift_scube_init(&b, (SiftScopeShape) {.nmeas = 1});
 	a.row_count = 3;
 	b.row_count = 5;
+	test_summary_identity(&p, &sc, &a);
 	sift_f2s_gone_cache_put(&p, 1, all, &a);
 	SIFT_CHECKF(gone_rows(&p, &res) == 3 && deleted == 0, "the first put is answered");
 	sc.summary.relNumber++;

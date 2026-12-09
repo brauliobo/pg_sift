@@ -5,6 +5,8 @@
 /* check-memory: allow-allocs the codes of the keys of one statement */
 #include "postgres.h"
 
+#include "access/genam.h"
+#include "access/relation.h"
 #include "catalog/pg_class_d.h"
 #include "common/int.h"
 #include "utils/rel.h"
@@ -13,11 +15,14 @@
 #include "col/col.h"
 #include "col/am/preds.h"
 #include "col/f2/f2.h"
+#include "col/f2/scope/int.h"
 #include "col/f2/scope/route.h"
+#include "col/f2/scope/storage.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/scope/int.h"
 #include "core/cmp.h"
 #include "core/errctx.h"
+#include "core/horizon.h"
 
 StaticAssertDecl(SIFT_SCOPE_MEAS_CAP == SIFT_SCOPE_LAYOUT_MEAS, "the layout of a scope holds the measures of the summary");
 
@@ -29,18 +34,18 @@ scope_readable(Relation rel)
 }
 
 static bool
-scope_layout(Relation rel, int ord, SiftScopeLayout *out)
+scope_layout_storage(Relation rel, Relation summary, int ord, SiftScopeLayout *out)
 {
 	SiftF2ScopeLayout l;
 	SiftErrCtx	ctx;
 	bool		found;
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	found = sift_f2_scope_layout(rel, ord, &l);
+	found = sift_f2_scope_layout_storage(&(SiftScopeStorage) {rel, summary}, ord, &l);
 	sift_errctx_pop(&ctx);
 	if (!found)
 		return false;
-	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.has_entity_month = l.has_entity_month,.nmeas = l.nmeas,.float_meas = l.float_meas,.bin_meas = l.bin_meas,.complete_map_meas = l.complete_map_meas,.ndims = l.ndims,.nrollups = l.nrollups};
+	*out = (SiftScopeLayout) {.summary_gen = l.summary_gen,.ring_cols = l.ring_cols,.topk = l.topk,.member_col = l.member_col,.time_col = l.time_col,.has_entity_month = l.has_entity_month,.nmeas = l.nmeas,.float_meas = l.float_meas,.bin_meas = l.bin_meas,.complete_map_meas = l.complete_map_meas,.ndims = l.ndims,.nrollups = l.nrollups};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
 	memcpy(out->meas_path, l.meas_path, sizeof(l.meas_path));
 	memcpy(out->meas_key, l.meas_key, sizeof(l.meas_key));
@@ -49,6 +54,19 @@ scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 	memcpy(out->dims, l.dims, sizeof(l.dims));
 	memcpy(out->rollups, l.rollups, sizeof(l.rollups));
 	return true;
+}
+
+static bool
+scope_layout(Relation rel, int ord, SiftScopeLayout *out)
+{
+	return scope_layout_storage(rel, rel, ord, out);
+}
+
+static bool
+derived_layout(Relation base, Relation summary, SiftScopeLayout *out)
+{
+	return (base->rd_index == NULL || (sift_col_rel(base)->track && !sift_col_rel(base)->stale)) &&
+		scope_layout_storage(base, summary, 0, out);
 }
 
 /* An integer to an integer, a date, timestamp or timestamptz to its own type, a string to a string, a uuid to a uuid: the codes of the key map, or the word itself */
@@ -146,19 +164,66 @@ scope_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_re
 }
 
 static bool
-scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys)
+scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary)
 {
-	return sift_agg_scope_route_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, keys);
+	return sift_agg_scope_route_key(&sift_f2_scope_ops, root, fact, pairs, ix, fact_att, pairs_att, ord, keys, summary);
+}
+
+static bool
+scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
+{
+	Relation	base = try_relation_open(base_oid, AccessShareLock);
+	Relation	summary = try_index_open(summary_oid, AccessShareLock);
+	SiftScopeMeta meta;
+	bool		ok = false;
+
+	*rows = 0;
+	if (base != NULL && summary != NULL)
+	{
+		sift_horizon_vacuum_read_begin(summary);
+		PG_TRY();
+		{
+			if (sift_scope_storage_open(&(SiftScopeStorage) {base, summary}, ord, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
+			{
+				Snapshot	snap = sift_f2s_fresh_snapshot();
+
+				if (sift_f2s_pairs_unchanged(summary, ord, &meta, snap))
+				{
+					for (int i = 0; i < nkeys; i++)
+					{
+						SiftScopeL2Root scratch;
+						const SiftScopeL2Root *r = sift_scope_l2_find(&meta, keys[i], &scratch);
+
+						if (r != NULL)
+							*rows += r->row_count;
+					}
+					ok = true;
+				}
+				UnregisterSnapshot(snap);
+				sift_scope_meta_close(&meta);
+			}
+		}
+		PG_FINALLY();
+		{
+			sift_horizon_vacuum_read_end(summary);
+		}
+		PG_END_TRY();
+	}
+	if (summary != NULL)
+		index_close(summary, NoLock);
+	if (base != NULL)
+		relation_close(base, NoLock);
+	return ok;
 }
 
 static const struct SiftScopeRouter *
-scope_build_router(Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx)
+scope_build_router(Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx)
 {
 	SiftErrCtx	ctx;
 	const struct SiftScopeRouter *r;
 
 	sift_errctx_push(&ctx, RelationGetRelid(index));
-	r = sift_f2_scope_build_router(index, ord, snap, keys, (uint32) nkeys, NULL, &SIFT_SPAN_ALL, cx);
+	r = sift_f2_scope_build_router_storage(&(SiftScopeStorage) {index, summary}, ord, snap, keys, (uint32) nkeys, NULL, &SIFT_SPAN_ALL, cx);
 	sift_errctx_pop(&ctx);
 	return r;
 }
@@ -174,6 +239,7 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.readable = scope_readable,
 	.nscopes = sift_f2_nscopes,
 	.layout = scope_layout,
+	.derived_layout = derived_layout,
 	.excl_ok = sift_f2_scope_excl_ok,
 	.ring_col = sift_f2_scope_ring_eligible,
 	.key_codes = scope_key_codes,
@@ -182,6 +248,7 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.upper_paths = scope_upper_paths,
 	.topk_paths = scope_topk_paths,
 	.route_key = scope_route_key,
+	.key_rows = scope_key_rows,
 	.build_router = scope_build_router,
 	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts

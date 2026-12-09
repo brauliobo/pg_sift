@@ -51,7 +51,6 @@ proj_options(Datum opts, bool validate)
 	return (bytea *) build_reloptions(opts, validate, proj_relopt_kind, sizeof(SiftProjOptions), proj_relopt_tab, lengthof(proj_relopt_tab));
 }
 
-
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
 
@@ -118,7 +117,7 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 	{
 		int         leaf = base->leaf[index->rd_index->indkey.values[i]];
 
-		if (!cols->col[leaf].usable)
+		if (leaf < 0 || !cols->col[leaf].usable)
 			reason = "Key and included columns must have scalar columnar values.";
 		else if (i >= nkeys)
 			spec->include[spec->ninclude++] = leaf;
@@ -129,8 +128,12 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 				.nulls_first = (index->rd_indoption[i] & INDOPTION_NULLS_FIRST) != 0};
 	}
 	for (int bit = -1; reason == NULL && (bit = bms_next_member(base->required, bit)) >= 0;)
-		if (!cols->col[base->leaf[bit + FirstLowInvalidHeapAttributeNumber]].usable)
+	{
+		int         leaf = base->leaf[bit + FirstLowInvalidHeapAttributeNumber];
+
+		if (leaf < 0 || !cols->col[leaf].usable)
 			reason = "A projection predicate must use scalar columnar values.";
+	}
 	if (reason == NULL && sift_proj_layout_width(spec, cols) > SIFT_PROJ_LAYOUT_MAX)
 		reason = "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns.";
 	if (creating && reason != NULL)
@@ -269,6 +272,15 @@ typedef struct ProjBuildSpec
 	SiftProjPartSpec layout;
 } ProjBuildSpec;
 
+static bool
+proj_validate(Relation index, const SiftDerivedBase *base, bool creating)
+{
+	SiftProjColumns cols = sift_proj_columns_of_store(base->rel, base->store);
+	SiftProjSpec spec;
+
+	return sift_derived_proj_spec(index, base, &cols, &spec, creating);
+}
+
 static void *
 proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
 {
@@ -315,6 +327,7 @@ const SiftDerivedOps sift_proj_derived_ops = {
 	.ordered = true,
 	.include = true,
 	.parallel = true,
+	.validate = proj_validate,
 	.prepare = proj_prepare,
 	.build_part = proj_build_part,
 	.reuse_part = proj_reuse_part,

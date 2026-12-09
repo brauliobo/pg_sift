@@ -60,9 +60,9 @@ extern void sift_f2s_unnamed_written(Relation rel);
 /* A commit named the summaries of rel, or their blocks went back to the allocator */
 extern void sift_f2s_unnamed_named(Relation rel);
 /* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
-extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys);
+extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys, SiftPartDesc *part);
 /* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */
-extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys, uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt);
+extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys, uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part);
 extern void sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec);
 extern bool sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap);
 extern SiftManifestScopeRef sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);

@@ -152,7 +152,7 @@ card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, doubl
 }
 
 double
-sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share)
+sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const Expr *keys, int member_col, double join_share)
 {
 	const SiftCardStatsView *v;
 	int64		stk[64];
@@ -166,12 +166,20 @@ sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const
 	if ((n = const_int_keys(keys, stk, lengthof(stk), &k)) >= 0)
 	{
 		double		share = 1.0;
+		uint64		summary_rows = 0;
 
 		if (n > 0 && ord == 0 && v != NULL && v->n_scope > 0 && v->total_live_rows > 0)
 		{
 			bool		exact = false;
 			double		rows = sift_card_scope_rows(v, (const uint64 *) k, (uint32) n, &exact);
 			double		key_share = Min(Max(rows / (double) v->total_live_rows, 0.0), 1.0);
+
+			share = card_route_share(v, indexoid, member_col, key_share);
+		}
+		else if (n > 0 && OidIsValid(summary_oid) && v != NULL && v->total_live_rows > 0 &&
+				 ops->scope->key_rows != NULL && ops->scope->key_rows(indexoid, summary_oid, ord, k, n, &summary_rows))
+		{
+			double		key_share = Min(Max((double) summary_rows / (double) v->total_live_rows, 0.0), 1.0);
 
 			share = card_route_share(v, indexoid, member_col, key_share);
 		}
@@ -187,6 +195,12 @@ sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const
 }
 
 double
+sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share)
+{
+	return sift_agg_scope_route_share_summary(ops, indexoid, InvalidOid, ord, keys, member_col, join_share);
+}
+
+double
 sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 {
 	SiftAggScopeRoute *r = p->spec.route;
@@ -194,7 +208,7 @@ sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 	if (r == NULL || p->is_table || p->index == NULL)
 		return 1.0;
 	if (r->share < 0.0)
-		r->share = sift_agg_scope_route_share(p->ops, p->relid, r->ord, r->keys, r->member_col, join_share);
+		r->share = sift_agg_scope_route_share_summary(p->ops, p->relid, r->summary_oid, r->ord, r->keys, r->member_col, join_share);
 	return r->share;
 }
 
@@ -226,20 +240,20 @@ equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
 
 /* the pairs of a scope key k of dimension dim of the join routes the facts by: the dimension, or a relation of the join it is that holds the key of the fact */
 static bool
-route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int k, int *ord, Expr **keys)
+route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int k, int *ord, Expr **keys, Oid *summary)
 {
 	const AttrNumber fatt = p->index->indexkeys[xd->fatt[k] - 1];
 	bool		routed = false;
 	int			r = -1;
 
 	if (dim->reloptkind == RELOPT_BASEREL)
-		return p->ops->scope->route_key(p->root, p->rel, dim, p->index, fatt, xd->kcol[k], ord, keys);
+		return p->ops->scope->route_key(p->root, p->rel, dim, p->index, fatt, xd->kcol[k], ord, keys, summary);
 	while (!routed && (r = bms_next_member(dim->relids, r)) >= 0)
 	{
 		RelOptInfo *rel = p->root->simple_rel_array[r];
 		const AttrNumber att = rel != NULL ? equal_att(p->root, p->rel->relid, fatt, r) : InvalidAttrNumber;
 
-		routed = att != InvalidAttrNumber && p->ops->scope->route_key(p->root, p->rel, rel, p->index, fatt, att, ord, keys);
+		routed = att != InvalidAttrNumber && p->ops->scope->route_key(p->root, p->rel, rel, p->index, fatt, att, ord, keys, summary);
 	}
 	return routed;
 }
@@ -262,15 +276,16 @@ sift_agg_scope_route_attach(AggPlan *p)
 			const SiftAggXDim *xd = &x->dim[d];
 			int			ord;
 			Expr	   *keys;
+			Oid         summary = InvalidOid;
 
 			if (!routing_key(xd, k) || xd->fatt[k] > p->index->ncolumns)
 				continue;
 			RelOptInfo *dim = list_nth(p->dim_rels, d);
 
-			if (route_by(p, dim, xd, k, &ord, &keys) && !rescan_keys(p, keys))
+			if (route_by(p, dim, xd, k, &ord, &keys, &summary) && !rescan_keys(p, keys))
 			{
 				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
-				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
+				*p->spec.route = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
 				return;
 			}
 			if (candidate == NULL && dim->reloptkind == RELOPT_BASEREL && xd->nkeys == 1)
@@ -318,7 +333,7 @@ sift_agg_scope_route_price(AggPlan *p, double input_rows)
 List *
 sift_agg_scope_route_pack(const SiftAggScopeRoute *r)
 {
-	return r == NULL ? NIL : list_make5(makeInteger(r->ord), r->keys, makeBoolean(r->once), makeInteger(r->dim), makeBoolean(r->joined));
+	return r == NULL ? NIL : lappend(list_make5(makeInteger(r->ord), r->keys, makeBoolean(r->once), makeInteger(r->dim), makeBoolean(r->joined)), makeInteger(r->summary_oid));
 }
 
 SiftAggScopeRoute *
@@ -329,6 +344,6 @@ sift_agg_scope_route_unpack(const List *l)
 	if (l == NIL)
 		return NULL;
 	r = palloc0(sizeof(SiftAggScopeRoute));
-	*r = (SiftAggScopeRoute) {.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.dim = intVal(lfourth(l)),.joined = boolVal(list_nth(l, 4)),.share = -1.0};
+	*r = (SiftAggScopeRoute) {.summary_oid = (Oid) intVal(list_nth(l, 5)),.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.dim = intVal(lfourth(l)),.joined = boolVal(list_nth(l, 4)),.share = -1.0};
 	return r;
 }

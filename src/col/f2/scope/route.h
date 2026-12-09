@@ -9,6 +9,7 @@
 
 #include "col/scope/scope.h"
 #include "col/f2/cube/mask.h"
+#include "col/f2/scope/storage.h"
 #include "col/col.h"
 
 typedef struct SiftScopeRoutePart
@@ -31,6 +32,8 @@ typedef struct SiftScopeRouter
  * The router of the keys (ascending, distinct) of scope ord of rel (a sift_col index or a sift_table) as the snapshot sees it, in mcxt; NULL when the scope has no summary the statement may read, the
  * journal cannot say which members changed, or the keys take more than 60% of the granules (a router prunes little then): the scan reads every granule.
  */
+extern SiftScopeRouter *sift_f2_scope_build_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km,
+														const SiftScopeSpan *span, MemoryContext mcxt);
 extern SiftScopeRouter *sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt);
 
 /*

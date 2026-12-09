@@ -222,6 +222,9 @@ typedef struct SiftScopeLayoutRollup
 
 typedef struct SiftScopeLayout
 {
+	uint64		summary_gen;
+	Bitmapset  *ring_cols;
+	int         topk;
 	int			member_col;
 	int			time_col;		/* 0: none */
 	bool		has_entity_month;
@@ -264,6 +267,7 @@ typedef struct SiftScopeOps
 	bool		(*readable) (Relation rel);
 	int			(*nscopes) (Relation rel);
 	bool		(*layout) (Relation rel, int ord, SiftScopeLayout *out);
+	bool		(*derived_layout) (Relation base, Relation summary, SiftScopeLayout *out);
 	bool		(*excl_ok) (Relation rel, int ord, int col);
 	bool		(*ring_col) (Relation rel, int col);
 	bool		(*key_codes) (Oid key_type, Oid typid);
@@ -272,8 +276,9 @@ typedef struct SiftScopeOps
 								SiftScopeMembers *out, const struct SiftScopeRouter **router);
 	void		(*upper_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys);
-	const struct SiftScopeRouter *(*build_router) (Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
+	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
+	bool		(*key_rows) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows);
+	const struct SiftScopeRouter *(*build_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
 } SiftScopeOps;

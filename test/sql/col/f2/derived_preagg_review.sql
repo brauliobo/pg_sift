@@ -82,6 +82,10 @@ ANALYZE review_groups;
 SELECT vendor, sum(amount) FROM review_orders JOIN review_groups USING (vendor)
 WHERE group_id = 1 GROUP BY vendor ORDER BY vendor;
 SELECT ddl FROM sift.suggest_indexes() WHERE ddl LIKE '% USING sift_scope (vendor)%' LIMIT 1 \gexec
+SELECT count(*) = 1 AS scope_index_created
+FROM pg_indexes WHERE tablename = 'review_orders' AND indexdef LIKE '%USING sift_scope%';
+SELECT vendor, sum(amount) FROM review_orders JOIN review_groups USING (vendor)
+WHERE group_id = 1 GROUP BY vendor ORDER BY vendor;
 
 DROP TABLE review_groups, review_orders;
 DROP EXTENSION pg_sift;

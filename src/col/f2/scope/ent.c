@@ -63,7 +63,7 @@ parts_pairs(SiftF2ScopeParts *p)
 	{
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
-		p->pm = sift_f2s_load_pairs(p->heap, p->rel, p->sc, p->snap != NULL ? p->snap : GetLatestSnapshot(), p->km, false);
+		p->pm = sift_f2s_load_pairs(p->heap, p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc, p->snap != NULL ? p->snap : GetLatestSnapshot(), p->km, false);
 		MemoryContextSwitchTo(old);
 	}
 	return p->pm;

@@ -28,7 +28,7 @@ const char *const sift_agg_scope_why_subselect =
 static List *
 scope_legs(PlannerInfo *root, Relids rels, Relids *facts)
 {
-	const Oid	col_am = sift_catalog()->col_am;
+	const SiftCatalog *catalog = sift_catalog();
 	List	   *legs = NIL;
 	int			r = -1;
 
@@ -41,7 +41,7 @@ scope_legs(PlannerInfo *root, Relids rels, Relids *facts)
 			Relation	index;
 			const SiftScopeSpecs *specs;
 
-			if (ix->relam != col_am)
+			if (ix->relam != catalog->col_am && (ix->relam != catalog->scope_am || !ix->predOK))
 				continue;
 			index = index_open(ix->indexoid, AccessShareLock);
 			specs = sift_scope_specs(index);

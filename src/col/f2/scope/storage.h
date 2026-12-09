@@ -8,6 +8,7 @@ typedef struct SiftScopeStorage
 {
 	Relation	base;
 	Relation	summaries;
+	uint64		summary_gen;
 } SiftScopeStorage;
 
 typedef struct SiftScopeOptions
@@ -19,14 +20,19 @@ typedef struct SiftScopeOptions
 	int			topk;
 	const char *ring_cols;
 	List	   *predicate;
+	const SiftScopeSpec *spec;
 } SiftScopeOptions;
 
 extern const SiftManifestScopeRef *sift_scope_storage_ref(const SiftScopeStorage *storage, const SiftPlanSnapshot *base, int ord);
 extern bool sift_scope_storage_open(const SiftScopeStorage *storage, int ord, SiftScopeMeta *meta, uint32 flags);
 /* The caller pins the source parts and the scope directory for the duration of its reads. */
 extern SiftManifestScopeRef sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord, const SiftScopeOptions *options,
-									 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap);
+									 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap, SiftPartDesc *summary);
 
+extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
+extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);
+extern bool sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref);
+extern bool sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta);
 extern bool sift_scope_storage_publish(const SiftScopeStorage *storage, SiftManifestScopeRef *ref, const SiftManifestScopeRef *expected);
 
 #endif

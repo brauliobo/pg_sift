@@ -19,9 +19,15 @@
 const SiftManifestScopeRef *
 sift_scope_storage_ref(const SiftScopeStorage *storage, const SiftPlanSnapshot *base, int ord)
 {
-	const SiftPlanSnapshot *plan = storage->base == storage->summaries && base != NULL ?
-		base : sift_plan_cache_get(storage->summaries, CurrentMemoryContext);
+	const SiftPlanSnapshot *plan;
 
+	if (sift_scope_am_owner(storage) != storage->base)
+	{
+		SiftManifestScopeRef *ref = palloc(sizeof(*ref));
+
+		return sift_scope_am_ref(storage, ref) && (storage->summary_gen == 0 || ref->meta_gen == storage->summary_gen) ? ref : NULL;
+	}
+	plan = storage->base == storage->summaries && base != NULL ? base : sift_plan_cache_get(storage->summaries, CurrentMemoryContext);
 	return sift_f2_scope_ref(plan, ord);
 }
 
@@ -44,7 +50,7 @@ sift_scope_storage_publish(const SiftScopeStorage *storage, SiftManifestScopeRef
 
 /* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
 SiftManifestScopeRef
-sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
+sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys, SiftPartDesc *part)
 {
 	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
 	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
@@ -68,6 +74,8 @@ sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 ge
 	PG_END_TRY();
 	sift_maint_ring = prev_ring;
 	FreeAccessStrategy(ring);
+	if (part != NULL)
+		*part = d;
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 
@@ -166,7 +174,7 @@ packed_close(PackedObjectOutput *packed, void (*close_file) (BufFile *volatile *
 /* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
 SiftManifestScopeRef
 sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
-					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt)
+					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part)
 {
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
@@ -200,7 +208,7 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 			section.data = packed->bytes.data;
 			section.len = packed->bytes.len;
 		}
-		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
+		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys, part);
 		packed_close(packed, sift_buffile_close);
 	}
 	PG_CATCH();

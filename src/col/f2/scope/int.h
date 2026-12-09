@@ -30,6 +30,7 @@ typedef struct SiftF2ScopeCfg
 {
 	int			ord;
 	RelFileLocator summary;
+	Relation	owner;
 	const SiftScopeSpec *spec;
 	struct SiftF2Mem *mem;		/* the codes of a text, varchar or uuid member (f2_scope_mem.h), NULL for an integer member */
 	int			member_leaf;
@@ -295,7 +296,8 @@ extern bool sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg
 extern void sift_f2s_map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m);
 extern bool sift_f2s_key_order_leaf(const SiftF2Store *store, int leaf);
 extern int sift_f2s_fact_leaf(Relation base, const SiftF2Store *store, AttrNumber att);
-extern void sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg);
+extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
+extern int sift_f2s_predicate_col(Relation rel, const SiftF2Store *store, AttrNumber att);
 extern struct SiftScopePredicate *sift_f2s_predicate_init(const SiftF2ScopeParts *p);
 extern void sift_f2s_predicate_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want);
 extern bool sift_f2s_predicate_slab(SiftF2ScopeParts *p, const struct SiftRowBuf *rb, int row);
@@ -319,6 +321,7 @@ extern bool sift_f2s_supported(Relation rel, const SiftF2Store *store, int ord);
 /* Can the summary of a scope be built now: supported and, for a sift_table, its pairs have a plain unique btree of integer columns and a journal (nothing records them for a table, as CREATE INDEX does) */
 extern bool sift_f2s_ready(Relation rel, const SiftF2Store *store, int ord);
 /* Is the leaf one the summary of the scope may be made of: every leaf of an index, the ones cols(..) names of a table (the ones a column delta never patches, f2_col_delta_io.c) */
+extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
 extern void sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *m);
@@ -420,6 +423,7 @@ extern bool sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, S
 /* Can this transaction not count the rows from the summary (a change of the relation that is not written, or SSI) */
 extern bool sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap);
 /* Does no column delta of a partition of the manifest patch a column the summary of the scope reads */
+extern bool sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr);
 extern bool sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr);
 extern SiftScopePairMap *sift_f2s_pairs(SiftF2ScopeParts *p);
 /* The pairs of the object with those of the changed members as the snapshot sees them, for the scope keys the read asks for (f2_scope_pairs.c) */

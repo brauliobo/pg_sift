@@ -276,7 +276,8 @@ same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 	if (a->marker != NULL || b->marker != NULL || (a->route == NULL) != (b->route == NULL))
 		return false;
 	return a->route == NULL ||
-		(a->route->ord == b->route->ord && a->route->once == b->route->once && equal(a->route->keys, b->route->keys));
+		(a->route->summary_oid == b->route->summary_oid &&
+		 a->route->ord == b->route->ord && a->route->once == b->route->once && equal(a->route->keys, b->route->keys));
 }
 
 static bool

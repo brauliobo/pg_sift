@@ -8,6 +8,8 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "catalog/pg_class_d.h"
+#include "nodes/bitmapset.h"
 #include "catalog/pg_type.h"
 #include "miscadmin.h"
 #include "utils/lsyscache.h"
@@ -97,7 +99,7 @@ sift_f2s_pair_types(Oid member, Oid key)
 SiftKeyMap *
 sift_f2_scope_keymap(Relation rel, int ord)
 {
-	Relation	heap = sift_f2s_is_table(sift_f2_store_open(rel)) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
+	Relation	heap = rel->rd_index == NULL ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 	SiftKeyMap *km = sift_f2s_key_map(heap, rel, sift_scope_specs(rel)->s[ord], false);
 
 	if (heap != rel)
@@ -364,10 +366,28 @@ sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 	return sc->shape.nmeas;
 }
 
+void
+sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg)
+{
+	if (storage->summaries == storage->base)
+		sift_f2s_cfg(storage->base, store, ord, cfg);
+	else
+	{
+		SiftScopeOptions options;
+
+		sift_scope_am_options(storage->summaries, &options);
+		sift_f2s_cfg_options(storage->base, store, ord, &options, cfg, false);
+		cfg->summary = storage->summaries->rd_locator;
+		cfg->owner = storage->summaries;
+	}
+}
+
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
-scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
+scope_open(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
 {
+	Relation	rel = storage->base;
+	Relation	owner = storage->summaries;
 	SiftF2Store *store = sift_f2_store_open(rel);
 	bool		retried = false;
 
@@ -379,14 +399,13 @@ retry_manifest:;
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
 	SiftF2ScopeParts *p;
-	const SiftScopeStorage storage = {rel, rel};
-	const SiftManifestScopeRef *ref = sift_scope_storage_ref(&storage, plan, ord);
+	const SiftManifestScopeRef *ref = sift_scope_storage_ref(storage, plan, ord);
 	uint64		missing;
 	Relation	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 
 	if (ref == NULL)
 		return scope_abandon(sc, cx, old, rel, heap);
-	sift_f2_scope_open_ref(rel, ref, &sc->meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+	sift_f2_scope_open_ref(owner, ref, &sc->meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	if (!sift_f2s_schema_matches(store, &sc->meta))
 	{
 		if (live)
@@ -394,7 +413,7 @@ retry_manifest:;
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" is of the columns the table had before it was altered", ord, RelationGetRelationName(rel)),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
-	sift_f2s_cfg(rel, store, ord, cfg);
+	sift_f2s_storage_cfg(storage, store, ord, cfg);
 	if (!(sc->meta.hdr.flags & SIFT_SMETA_DSETS))
 		cfg->shape.ndsets = 0;
 	if (distinct && cfg->shape.ndsets == 0)
@@ -477,7 +496,7 @@ retry_manifest:;
 	sift_f2s_dims_of(cfg, store, &sc->meta);
 	if (live && !dim_bins)
 		cfg->shape.dim_bins = false;
-	cfg->mem = sift_f2s_mem_open(heap, rel, store, cfg, false);
+	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	{
 		const int	base = sift_f2s_base_measures(cfg);
@@ -514,7 +533,7 @@ retry_manifest:;
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	if (live && !sift_f2s_deltas_clear(rel, store, ord, &mr))
+	if (live && !(owner == rel ? sift_f2s_deltas_clear(rel, store, ord, &mr) : sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, &mr)))
 		return scope_abandon(sc, cx, old, rel, heap);
 	if (!sift_scope_serves_null_filter(&sc->meta, p->excl_leaf))
 	{
@@ -524,7 +543,7 @@ retry_manifest:;
 						errmsg("the summary of scope %d of \"%s\" does not serve that NULL filter", ord, RelationGetRelationName(rel)),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
-	if (live && !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
+	if (live && !sift_f2s_pair_edits(owner, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
 		return scope_abandon(sc, cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
 	p->meta = &sc->meta;
@@ -548,9 +567,9 @@ retry_manifest:;
 				p->pm = sift_f2s_object_pairs(p);
 			else if (!all_stored)
 			{
-				p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
+				p->pm = sift_f2s_probe_pairs(heap, owner, cfg, snap, km, keys, nkeys);
 				if (p->pm == NULL)
-					p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
+					p->pm = sift_f2s_load_pairs(heap, owner, cfg, snap, km, false);
 				if (!sift_f2s_mem_translate_transient(cfg, words, nwords, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
 					return scope_abandon(sc, cx, old, rel, heap);
 				p->changed = sc->changed;
@@ -603,18 +622,52 @@ retry_manifest:;
 SiftF2Scope *
 sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col)
 {
-	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL, false, false, true);
+	return scope_open(&(SiftScopeStorage) {rel, rel}, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL, false, false, true);
 }
 
 /* The summary read for the snapshot of a statement whatever the parts and the slabs hold that it does not count, and the pairs of the keys it reads as the journal says they changed (NULL: it cannot be served, the join answers) */
 SiftF2Scope *
+sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
+{
+	Relation	rel = storage->base;
+	Relation	summary = storage->summaries;
+	SiftF2Store *store = sift_f2_store_open(rel);
+	SiftF2Scope *volatile sc = NULL;
+
+	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) ||
+		(summary == rel && !sift_f2s_supported(rel, store, ord)))
+		return NULL;
+	if (summary != rel)
+	{
+		sift_horizon_vacuum_read_begin(rel);
+		sift_horizon_vacuum_read_begin(summary);
+		PG_TRY();
+		{
+			sc = scope_open(storage, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
+		}
+		PG_CATCH();
+		{
+			sift_horizon_vacuum_read_end(summary);
+			sift_horizon_vacuum_read_end(rel);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (sc == NULL)
+		{
+			sift_horizon_vacuum_read_end(summary);
+			sift_horizon_vacuum_read_end(rel);
+		}
+		else
+			sc->summary = summary;
+		return sc;
+	}
+	return scope_open(storage, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
+}
+
+SiftF2Scope *
 sift_f2_scope_open_keys_ex(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
-
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
-		return NULL;
-	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
+	return sift_f2_scope_open_storage(&(SiftScopeStorage) {rel, rel}, ord, snap, excl_col, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
 }
 
 SiftF2Scope *
@@ -636,6 +689,12 @@ sift_f2_scope_close(SiftF2Scope *sc)
 	bool		own_heap = heap != sc->rel;
 
 	sift_scope_meta_close(&sc->meta);
+	if (sc->summary != NULL)
+	{
+		sift_horizon_vacuum_read_end(sc->summary);
+		sift_horizon_vacuum_read_end(sc->rel);
+		relation_close(sc->summary, NoLock);
+	}
 	MemoryContextDelete(sc->cx);
 	if (own_heap)
 		table_close(heap, NoLock);
@@ -675,8 +734,10 @@ sift_f2_scope_excl_ok(Relation rel, int ord, int col)
 }
 
 bool
-sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
+sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2ScopeLayout *out)
 {
+	Relation	rel = storage->base;
+	Relation	owner = storage->summaries;
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftF2ScopeCfg sc;
 	SiftScopeMeta meta;
@@ -689,65 +750,92 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	const SiftManifestScopeRef *ref;
 
 	SiftF2ScopeLayout dims_layout = {0};
+	uint64      summary_gen = 0;
+	Bitmapset  *rings = NULL;
+	int         topk = 0;
 
-	if (!sift_f2s_supported(rel, store, ord))
+	if (owner == rel && !sift_f2s_supported(rel, store, ord))
 		return false;
-	sift_f2s_cfg(rel, store, ord, &sc);
+	sift_f2s_storage_cfg(storage, store, ord, &sc);
 	base_nmeas = sc.shape.nmeas;
 	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	ref = sift_f2_scope_ref(plan, ord);
-	if (ref != NULL)
 	{
-		uint32		schema_hash = 0;
+		const SiftPlanSnapshot *owner_plan = owner == rel ? plan : sift_plan_cache_get(owner, CurrentMemoryContext);
 
-		if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout, &has_base_bins, &base_bins))
+		ref = sift_scope_storage_ref(storage, plan, ord);
+		if (ref != NULL)
 		{
-			have_meta = true;
-			if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
+			uint32		schema_hash = 0;
+
+			if (sift_plan_scope_map_get(owner_plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout, &has_base_bins, &base_bins))
 			{
-				if (sift_f2s_maps_possible(store, &sc))
-					(void) sift_f2s_bind_maps(&sc, store, &cached_maps);
+				have_meta = true;
+				if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
+				{
+					if (sift_f2s_maps_possible(store, &sc))
+						(void) sift_f2s_bind_maps(&sc, store, &cached_maps);
+					if (owner != rel)
+					{
+						summary_gen = ref->meta_gen;
+						topk = sc.topk;
+						rings = dims_layout.ring_cols;
+					}
+				}
+				else
+				{
+					dims_layout.has_entity_month = false;
+					dims_layout.ndims = 0;
+					dims_layout.nrollups = 0;
+					has_base_bins = false;
+					memset(&base_bins, 0, sizeof(base_bins));
+				}
 			}
 			else
 			{
-				dims_layout.has_entity_month = false;
-				dims_layout.ndims = 0;
-				dims_layout.nrollups = 0;
-				has_base_bins = false;
-				memset(&base_bins, 0, sizeof(base_bins));
-			}
-		}
-		else
-		{
-			sift_horizon_vacuum_read_begin(rel);
-			PG_TRY();
-			{
-				plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-				ref = sift_f2_scope_ref(plan, ord);
-				if (ref != NULL)
+				sift_horizon_vacuum_read_begin(owner);
+				PG_TRY();
 				{
-					have_meta = true;
-					sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-					if (sift_f2s_schema_matches(store, &meta))
+					plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+					owner_plan = owner == rel ? plan : sift_plan_cache_get(owner, CurrentMemoryContext);
+					ref = sift_scope_storage_ref(storage, plan, ord);
+					if (ref != NULL)
 					{
-						if (sift_f2s_maps_possible(store, &sc))
-							(void) sift_f2s_maps_of(&sc, store, &meta);
-						sift_f2s_dims_layout(store, &meta, &dims_layout);
-						dims_layout.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
-						has_base_bins = meta.has_base_bins;
-						base_bins = meta.base_bins;
+						have_meta = true;
+						sift_f2_scope_open_ref(owner, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+						if (sift_f2s_schema_matches(store, &meta))
+						{
+							if (sift_f2s_maps_possible(store, &sc))
+								(void) sift_f2s_maps_of(&sc, store, &meta);
+							sift_f2s_dims_layout(store, &meta, &dims_layout);
+							dims_layout.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+							has_base_bins = meta.has_base_bins;
+							base_bins = meta.base_bins;
+							if (owner != rel)
+							{
+								sift_f2s_cfg_rings_of(&sc, store, &meta);
+								summary_gen = ref->meta_gen;
+								topk = sc.topk;
+								if (sc.nrings > 0)
+									rings = bms_add_member(rings, store->schema->cols[sc.time_leaf].attno);
+								for (int q = 1; q < sc.nrings; q++)
+									rings = bms_add_member(rings, store->schema->cols[sc.ring_leaf[q - 1]].attno);
+								dims_layout.ring_cols = rings;
+							}
+						}
+						sift_plan_scope_map_put(owner_plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout, has_base_bins, &base_bins);
+						sift_scope_meta_close(&meta);
 					}
-					sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout, has_base_bins, &base_bins);
-					sift_scope_meta_close(&meta);
 				}
+				PG_FINALLY();
+				{
+					sift_horizon_vacuum_read_end(owner);
+				}
+				PG_END_TRY();
 			}
-			PG_FINALLY();
-			{
-				sift_horizon_vacuum_read_end(rel);
-			}
-			PG_END_TRY();
 		}
 	}
+	if (owner != rel && !have_meta)
+		return false;
 	if (have_meta)
 	{
 		const uint32 base_mask = base_nmeas >= 32 ? UINT32_MAX : (UINT32_C(1) << base_nmeas) - 1;
@@ -765,7 +853,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 					memcpy(sc.bin_cut[m], base_bins.bin_cut[m], sizeof(sc.bin_cut[m]));
 		}
 	}
-	*out = (SiftF2ScopeLayout) {.member_col = store->schema->cols[sc.member_leaf].attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,
+	*out = (SiftF2ScopeLayout) {.summary_gen = summary_gen,.ring_cols = rings,.topk = topk,.member_col = store->schema->cols[sc.member_leaf].attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,
 	.float_meas = sc.shape.float_meas,.ndims = dims_layout.ndims,.nrollups = dims_layout.nrollups};
 	memcpy(out->dims, dims_layout.dims, sizeof(out->dims));
 	memcpy(out->rollups, dims_layout.rollups, sizeof(out->rollups));
@@ -797,4 +885,33 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 			out->complete_map_meas |= UINT32_C(1) << m->slot;
 	}
 	return true;
+}
+
+bool
+sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
+{
+	return sift_f2_scope_layout_storage(&(SiftScopeStorage) {rel, rel}, ord, out);
+}
+
+SiftKeyMap *
+sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord)
+{
+	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : rel;
+	SiftKeyMap *km = summary != NULL ? sift_f2_scope_keymap(summary, ord) : NULL;
+
+	if (summary != NULL && summary != rel)
+		index_close(summary, NoLock);
+	return km;
+}
+
+SiftF2Scope *
+sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
+{
+	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : rel;
+	SiftF2Scope *sc = summary != NULL ? sift_f2_scope_open_storage(&(SiftScopeStorage) {rel, summary, summary_gen}, ord, snap, excl_col,
+																keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins) : NULL;
+
+	if (summary != NULL && summary != rel && sc == NULL)
+		index_close(summary, NoLock);
+	return sc;
 }

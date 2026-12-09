@@ -93,7 +93,7 @@ cache_match(const SiftF2ScopeParts *p)
 	{
 		PairsCache *slot = &cache[i];
 
-		if (sift_cache_slot_live(&slot->slot) && slot->index == RelationGetRelid(p->rel) && slot->relnumber == p->rel->rd_locator.relNumber && slot->gen == p->pair_gen &&
+		if (sift_cache_slot_live(&slot->slot) && slot->index == RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel) && slot->relnumber == p->sc->summary.relNumber && slot->gen == p->pair_gen &&
 			(slot->nkeys == 0 || (slot->nkeys == p->nfkeys && memcmp(slot->keys, p->fkeys, p->nfkeys * sizeof(int64)) == 0)) &&
 			(p->nfkeys > 0 || slot->nunknown == 0))
 			return slot;
@@ -142,7 +142,7 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 		return (SiftScopePairMap *) live;
 	}
 	if (live == NULL || live->base != NULL || live->probe != NULL ||
-		p->meta == NULL || p->meta->member_keys.len == 0 || sift_scope_pairs_multiset(p->rel, p->sc->spec))
+		p->meta == NULL || p->meta->member_keys.len == 0 || sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
 		return (SiftScopePairMap *) live;
 	for (uint32 i = 0; i < nchanged; i++)
 	{
@@ -243,12 +243,12 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 	{
 		if (p->nfkeys == 0)
 			return;
-		store_pm = rebuilt = keys_only(obj, p->fkeys, p->nfkeys, sift_scope_pairs_multiset(p->rel, p->sc->spec));
+		store_pm = rebuilt = keys_only(obj, p->fkeys, p->nfkeys, sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec));
 		nkeys = p->nfkeys;
 		unknown = exact_obj ? NULL : p->changed;
 		nunknown = exact_obj ? 0 : p->nchanged;
 	}
-	if (nunknown > 0 && sift_scope_pairs_multiset(p->rel, p->sc->spec))
+	if (nunknown > 0 && sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
 	{
 		if (rebuilt != NULL && rebuilt != pm)
 			sift_spm_free(rebuilt);
@@ -274,7 +274,7 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 	}
 	sift_cache_adopt(cx);
 	sift_pin_cache_fill(&slot->slot, cx);
-	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->rel),.relnumber = p->rel->rd_locator.relNumber,.gen = p->pair_gen,
+	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel),.relnumber = p->sc->summary.relNumber,.gen = p->pair_gen,
 		.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
 	if (!sift_cache_commit())
 		sift_pin_cache_drop(&pairs_pool, &slot->slot);
@@ -354,7 +354,7 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 {
 	Relation	prel;
 	AttrNumber	a, b;
-	Relation	ix = index_open(sift_scope_relation_index(p->heap, p->rel, p->sc->spec, &prel, &a, &b), AccessShareLock);
+	Relation	ix = index_open(sift_scope_relation_index(p->heap, p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec, &prel, &a, &b), AccessShareLock);
 	Form_pg_attribute ma = TupleDescAttr(prel->rd_att, a - 1);
 	Form_pg_attribute ka = TupleDescAttr(prel->rd_att, b - 1);
 	const int	member_pos = index_position(ix, a);
@@ -417,10 +417,10 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 static SiftScopePairMap *
 read_pairs(SiftF2ScopeParts *p, bool *probed)
 {
-	SiftScopePairMap *pm = sift_f2s_probe_pairs(p->heap, p->rel, p->sc, p->snap, p->km, p->fkeys, p->nfkeys);
+	SiftScopePairMap *pm = sift_f2s_probe_pairs(p->heap, p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc, p->snap, p->km, p->fkeys, p->nfkeys);
 
 	*probed = pm != NULL;
-	return pm != NULL ? pm : sift_f2s_load_pairs(p->heap, p->rel, p->sc, p->snap, p->km, false);
+	return pm != NULL ? pm : sift_f2s_load_pairs(p->heap, p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc, p->snap, p->km, false);
 }
 
 static SiftScopePairMap *
@@ -474,7 +474,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		patch_members(p, slot);
 		if (p->npair_changed == 0)
 			pm = p->pm_object;
-		else if (sift_scope_pairs_multiset(p->rel, p->sc->spec))
+		else if (sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
 			pm = read_pairs(p, &probed);
 		else if (p->sc->spec->joined == NULL)
 			pm = edited_one_hop(p, p->pm_object);

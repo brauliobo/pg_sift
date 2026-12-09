@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "pgstat.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "executor/executor.h"
@@ -60,7 +61,7 @@ keys_of(Oid typid, Datum d, int *n)
 }
 
 const struct SiftScopeRouter *
-sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap, MemoryContext cx)
+sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap, MemoryContext cx)
 {
 	bool		isnull;
 	const Datum d = ExecEvalExprSwitchContext(keys, econtext, &isnull);
@@ -70,7 +71,16 @@ sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, int ord, Exp
 	if (isnull)
 		return NULL;
 	k = keys_of(exprType((Node *) keys->expr), d, &n);
-	return ops->scope->build_router(index, ord, snap, k, n, cx);
+	Relation    summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : index;
+	const struct SiftScopeRouter *router = summary != NULL ? ops->scope->build_router(index, summary, ord, snap, k, n, cx) : NULL;
+
+	if (summary != NULL && summary != index)
+	{
+		if (router != NULL)
+			pgstat_count_index_scan(summary);
+		index_close(summary, NoLock);
+	}
+	return router;
 }
 
 void
@@ -84,7 +94,7 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 		return;
 	ops = sift_store_ops_require(spec->relid, false);
 	index = index_open(spec->relid, AccessShareLock);
-	r->router = sift_agg_scope_route_build(ops, index, r->ord, ExecInitExpr(r->keys, ps), ps->ps_ExprContext, ps->state->es_snapshot, ps->state->es_query_cxt);
+	r->router = sift_agg_scope_route_build(ops, index, r->summary_oid, r->ord, ExecInitExpr(r->keys, ps), ps->ps_ExprContext, ps->state->es_snapshot, ps->state->es_query_cxt);
 	if (r->router != NULL)
 		ops->scope->router_counts(r->router, &r->kept, &r->total);
 	index_close(index, NoLock);
@@ -105,7 +115,7 @@ sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainSt
 
 	if (r == NULL)
 		return;
-	index = index_open(indexoid, AccessShareLock);
+	index = index_open(OidIsValid(r->summary_oid) ? r->summary_oid : indexoid, AccessShareLock);
 	ExplainPropertyText("Scope Route", psprintf("%s (%s)", RelationGetRelationName(index), sift_scope_specs(index)->s[r->ord]->key_name), es);
 	index_close(index, AccessShareLock);
 	ExplainPropertyText("Scope Row Matching", r->once ? "Once per member" : "Once per matching key and member", es);

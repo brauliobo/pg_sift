@@ -636,7 +636,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	sec.len = pos;
 	sec.fill = fast_flip_fill;
 	sec.fill_arg = &ctx;
-	*ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys);
+	*ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, NULL);
 #ifdef SIFT_TESTING
 	fast_flip_stats.flips++;
 	fast_flip_stats.spans_copied += nflip;

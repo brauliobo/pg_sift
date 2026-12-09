@@ -11,6 +11,7 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/dependency.h"
+#include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
@@ -24,6 +25,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
+#include "core/catalog.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 
@@ -144,7 +146,8 @@ sift_scope_users(Oid index)
 		{
 			Relation	user = index_open(d->objid, AccessShareLock);
 
-			if (sift_col_is_index(user) && sift_scope_specs(user) != NULL)
+			if ((sift_col_is_index(user) || (user->rd_rel->relam == sift_catalog()->scope_am &&
+				user->rd_index->indrelid != IndexGetRelation(index, true))) && sift_scope_specs(user) != NULL)
 				users = lappend_oid(users, d->objid);
 			index_close(user, AccessShareLock);
 		}

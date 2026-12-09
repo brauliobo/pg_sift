@@ -818,9 +818,10 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	Relation	direct, joined, via;
 	AttrNumber	member, key, g1, k1, g2, m2;
 	const SiftScopeSpec *spec = p->sc->spec;
-	Oid			b0 = sift_scope_relation_index(p->heap, p->rel, spec, &direct, &member, &key);
-	Oid			b1 = sift_scope_hop_index(p->heap, p->rel, spec, 1, &joined, &g1, &k1);
-	Oid			b2 = sift_scope_hop_index(p->heap, p->rel, spec, 2, &via, &g2, &m2);
+	Relation	owner = p->sc->owner != NULL ? p->sc->owner : p->rel;
+	Oid			b0 = sift_scope_relation_index(p->heap, owner, spec, &direct, &member, &key);
+	Oid			b1 = sift_scope_hop_index(p->heap, owner, spec, 1, &joined, &g1, &k1);
+	Oid			b2 = sift_scope_hop_index(p->heap, owner, spec, 2, &via, &g2, &m2);
 	Relation	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1), k1);
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
 	SiftScopePairMap *map = NULL;

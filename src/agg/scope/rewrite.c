@@ -77,14 +77,18 @@ index_is_valid(Oid ix)
 List *
 sift_scope_read_indexes(Relation heap)
 {
-	const Oid	col_am = sift_catalog()->col_am;
+	const SiftCatalog *catalog = sift_catalog();
 	List	   *ixs = NIL;
 
-	if (!OidIsValid(col_am))
+	if (!OidIsValid(catalog->col_am) && !OidIsValid(catalog->scope_am))
 		return NIL;
 	foreach_oid(ix, RelationGetIndexList(heap))
-		if (get_rel_relam(ix) == col_am && index_is_valid(ix))
+	{
+		Oid         am = get_rel_relam(ix);
+
+		if ((am == catalog->col_am || am == catalog->scope_am) && index_is_valid(ix))
 			ixs = lappend_oid(ixs, ix);
+	}
 	return ixs;
 }
 

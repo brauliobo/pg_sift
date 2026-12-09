@@ -17,8 +17,8 @@ from lib import call_end, esc, norm, read, split_args, strip_comments, testing_l
 mode = sys.argv[1]
 ROOT = os.getcwd()
 CONST = {'INT_MAX': 2147483647, 'INT_MIN': -2147483648, 'MAX_KILOBYTES': 2147483647, 'true': 1, 'false': 0}
-KIND_AM = {'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'stub_relopt_kind': None}
-APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg']
+KIND_AM = {'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg', 'sift_scope'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'scope_relopt_kind': 'sift_scope', 'stub_relopt_kind': None}
+APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
 DEPRECATED_PREFIX = ('Format 1 only (deprecated', 'Deprecated')
 TBL_KINDS = {'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int'}
@@ -98,8 +98,8 @@ def collect(srcs):
                     if a['kind'] not in KIND_AM:
                         errors.append('%s: add_%s_reloption(%s, ...): unknown reloption kind' % (where, t, a['kind']))
                         continue
-                    o['am'] = KIND_AM[a['kind']]
-                    if o['am'] is None:
+                    ams = KIND_AM[a['kind']]
+                    if ams is None:
                         continue
                 else:
                     o['key'] = o['name']
@@ -122,8 +122,8 @@ def collect(srcs):
                     o['default'] = ev(a['default'], path)
                     o['lo'], o['hi'] = ev(a['lo'], path), ev(a['hi'], path)
                 if what == 'rel':
-                    owners = o['am'] if isinstance(o['am'], tuple) else (o['am'],)
-                    opts.extend(dict(o, am=am, key='%s(%s)' % (am, o['name'])) for am in owners)
+                    for am in ams if isinstance(ams, tuple) else (ams,):
+                        opts.append(dict(o, am=am, key='%s(%s)' % (am, o['name'])))
                 else:
                     opts.append(o)
             except (ValueError, KeyError, TypeError, SyntaxError, NameError) as ex:
@@ -152,14 +152,14 @@ def collect(srcs):
 
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
-            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/proj/am.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg'}.get(p)
+            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/proj/am.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg', 'col/f2/scope/am.c': 'sift_scope'}.get(p)
             for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
                 if e.count('offsetof(') > 1:
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))
             parsed = set(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', m.group(1)))
-            if 'SIFT_DERIVED_RELOPTS' in m.group(1):
-                common = texts['col/f2/derived/derived.h'].split('#define SIFT_DERIVED_RELOPTS', 1)[1].split('\n\n', 1)[0]
-                parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', common))
+            if 'SIFT_DERIVED_RELOPTS(' in m.group(1):
+                names = re.search(r'#define SIFT_DERIVED_RELOPTS.*?\n\n', texts['col/f2/derived/derived.h'], re.S)
+                parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
             for n in sorted(parsed ^ {o['name'] for o in opts if o['kind'] == 'rel' and o['am'] == am}) if am else ():
                 errors.append('src/%s: reloption %s of %s is %s' % (p, n, am, 'parsed but not registered' if n in parsed else 'registered but not parsed'))
 

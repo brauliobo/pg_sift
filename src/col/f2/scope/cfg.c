@@ -248,11 +248,12 @@ find_leaf(const SiftF2Store *store, const char *name)
 	return -1;
 }
 
-static List *
-leaf_list(const SiftF2Store *store, const char *option, const char *value, int limit)
+static bool
+leaf_list(const SiftF2Store *store, const char *option, const char *value, int limit, bool missing_ok, List **leaves)
 {
 	List	   *names = NIL;
-	List	   *leaves = NIL;
+
+	*leaves = NIL;
 
 	if (!SplitIdentifierString(pstrdup(value), ',', &names) || list_length(names) > limit)
 		bad_option(option, value);
@@ -260,11 +261,13 @@ leaf_list(const SiftF2Store *store, const char *option, const char *value, int l
 	{
 		const int	leaf = find_leaf(store, name);
 
-		if (leaf < 0 || list_member_int(leaves, leaf))
+		if (leaf < 0 && missing_ok)
+			return false;
+		if (leaf < 0 || list_member_int(*leaves, leaf))
 			bad_option(option, name);
-		leaves = lappend_int(leaves, leaf);
+		*leaves = lappend_int(*leaves, leaf);
 	}
-	return leaves;
+	return true;
 }
 
 static int
@@ -280,8 +283,8 @@ find_map_measure(const SiftF2Store *store, const char *name)
 	return -1;
 }
 
-static void
-cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value)
+static bool
+cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bool missing_ok)
 {
 	const char *at = value;
 	List	   *seen = NIL;
@@ -303,6 +306,8 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value)
 		is_map = leaf >= 0;
 		if (!is_map)
 			leaf = find_leaf(store, name);
+		if (leaf < 0 && missing_ok)
+			return false;
 		if (leaf < 0 || list_member_int(seen, leaf) || list_length(seen) == SIFT_SCOPE_MEAS_CAP ||
 			(!is_map && !sift_f2s_measure_leaf(&store->schema->cols[leaf])))
 			bad_option("measures", name);
@@ -347,15 +352,18 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value)
 		if (*end == ',' && *at == '\0')
 			bad_option("measures", value);
 	}
+	return true;
 }
 
-void
-sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *sc)
+bool
+sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *sc, bool missing_ok)
 {
 	const int	member = sift_f2s_fact_leaf(base, store, options->member);
 	const int	time = sift_f2s_fact_leaf(base, store, options->time);
 
-	if (member < 0 || !int_member(&store->schema->cols[member]))
+	if (missing_ok && (member < 0 || (options->time != 0 && time < 0)))
+		return false;
+	if (member < 0 || !member_ok(store, &store->schema->cols[member]))
 		bad_option("member column", psprintf("%d", options->member));
 	if (options->time != 0 && (time < 0 || (sift_f2s_ring_kind(&store->schema->cols[time]) == 0 ||
 									  sift_f2s_ring_kind(&store->schema->cols[time]) == SIFT_RING_KIND_ORDINAL)))
@@ -363,7 +371,7 @@ sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const Sif
 	if (options->topk < 0 || options->topk > SIFT_SCOPE_TOPK_CAP)
 		bad_option("topk", psprintf("%d", options->topk));
 
-	cfg_init(base, store, ord, NULL, member, time, sc);
+	cfg_init(base, store, ord, options->spec, member, time, sc);
 	sc->topk = options->topk > 0 ? options->topk : SIFT_SCOPE_TOPK_CAP;
 	sc->predicate = options->predicate;
 	sc->store_l0 = true;
@@ -371,14 +379,16 @@ sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const Sif
 	sc->explicit_measures = !automatic(options->measures);
 	sc->explicit_rings = !automatic(options->ring_cols);
 	cfg_auto(store, sc, !sc->explicit_dims, !sc->explicit_measures);
-	if (sc->explicit_dims)
-		sc->dims = leaf_list(store, "dims", options->dims, SIFT_SCOPE_DIMS_CAP);
-	if (sc->explicit_measures)
-		cfg_measures(store, sc, options->measures);
+	if (sc->explicit_dims && !leaf_list(store, "dims", options->dims, SIFT_SCOPE_DIMS_CAP, missing_ok, &sc->dims))
+		return false;
+	if (sc->explicit_measures && !cfg_measures(store, sc, options->measures, missing_ok))
+		return false;
 	if (sc->explicit_rings)
 	{
-		List	   *rings = leaf_list(store, "ring_cols", options->ring_cols, SIFT_SCOPE_TOPK_RINGS_CAP - 1);
+		List	   *rings;
 
+		if (!leaf_list(store, "ring_cols", options->ring_cols, SIFT_SCOPE_TOPK_RINGS_CAP - 1, missing_ok, &rings))
+			return false;
 		if (rings != NIL && time < 0)
 			bad_option("ring_cols", options->ring_cols);
 		sc->nrings = (time >= 0) + list_length(rings);
@@ -392,7 +402,9 @@ sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const Sif
 			sc->ring_unit[q] = store->schema->cols[leaf].type == SIFT_COLT_DATE ? USECS_PER_DAY : 1;
 		}
 	}
+	return true;
 }
+
 const SiftScopeMapOption *
 sift_f2s_map_option(const SiftF2ScopeCfg *cfg, int leaf)
 {
@@ -426,6 +438,8 @@ sift_f2s_map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m)
 
 typedef struct SiftScopePredicate
 {
+	MemoryContextCallback cleanup;
+	EState	   *estate;
 	ExprContext *ctx;
 	ExprState  *qual;
 	TupleTableSlot *slot;
@@ -433,11 +447,32 @@ typedef struct SiftScopePredicate
 	int		   *leaves;
 } SiftScopePredicate;
 
+static void
+predicate_free(void *arg)
+{
+	SiftScopePredicate *pred = arg;
+
+	ExecResetTupleTable(pred->estate->es_tupleTable, false);
+	FreeExecutorState(pred->estate);
+}
+
+int
+sift_f2s_predicate_col(Relation rel, const SiftF2Store *store, AttrNumber att)
+{
+	const int	leaf = sift_f2s_fact_leaf(rel, store, att);
+	const SiftColDef *d = leaf >= 0 ? &store->schema->cols[leaf] : NULL;
+
+	if (d == NULL || d->attno == 0 || d->path[0] != '\0' ||
+		(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE)) ||
+		d->kind != SIFT_COLK_SCALAR || d->store == SIFT_COLS_VAR)
+		bad_option("WHERE column", psprintf("%d", att));
+	return leaf;
+}
+
 SiftScopePredicate *
 sift_f2s_predicate_init(const SiftF2ScopeParts *p)
 {
 	SiftScopePredicate *pred;
-	EState	   *estate;
 	TupleDesc	desc;
 
 	if (p->sc->predicate == NIL)
@@ -448,21 +483,19 @@ sift_f2s_predicate_init(const SiftF2ScopeParts *p)
 	foreach_ptr(Var, var, pull_var_clause((Node *) p->sc->predicate, 0))
 	{
 		const int	att = var->varattno;
-		const int	leaf = sift_f2s_fact_leaf(p->rel, p->store, att);
-		const SiftColDef *d = leaf >= 0 ? &p->store->schema->cols[leaf] : NULL;
+		const int	leaf = sift_f2s_predicate_col(p->rel, p->store, att);
 
-		if (d == NULL || d->attno == 0 || d->path[0] != '\0' ||
-			(d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY | SIFT_COLD_NOIMAGE)) ||
-			d->kind != SIFT_COLK_SCALAR || d->store == SIFT_COLS_VAR)
-			bad_option("WHERE column", psprintf("%d", att));
 		if (!list_member_int(pred->atts, att))
 			pred->atts = lappend_int(pred->atts, att);
 		pred->leaves[att] = leaf;
 	}
-	estate = CreateExecutorState();
-	pred->qual = ExecPrepareQual(p->sc->predicate, estate);
-	pred->ctx = GetPerTupleExprContext(estate);
-	pred->slot = ExecInitExtraTupleSlot(estate, CreateTupleDescCopy(desc), &TTSOpsVirtual);
+	pred->estate = CreateExecutorState();
+	MemoryContextSetParent(pred->estate->es_query_cxt, NULL);
+	pred->cleanup = (MemoryContextCallback) {.func = predicate_free,.arg = pred};
+	MemoryContextRegisterResetCallback(CurrentMemoryContext, &pred->cleanup);
+	pred->qual = ExecPrepareQual(p->sc->predicate, pred->estate);
+	pred->ctx = GetPerTupleExprContext(pred->estate);
+	pred->slot = ExecInitExtraTupleSlot(pred->estate, CreateTupleDescCopy(desc), &TTSOpsVirtual);
 	pred->ctx->ecxt_scantuple = pred->slot;
 	return pred;
 }

@@ -219,6 +219,7 @@ scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
 		return a == b ? a : NULL;
 	o = MemoryContextAlloc(cx, sizeof(*o));
 	*o = *a;
+	o->derived_layout = BOTH(derived_layout);
 	o->excl_ok = BOTH(excl_ok);
 	o->ring_col = BOTH(ring_col);
 	o->exec = BOTH(exec);
@@ -226,6 +227,7 @@ scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
 	o->upper_paths = BOTH(upper_paths);
 	o->topk_paths = BOTH(topk_paths);
 	o->route_key = BOTH(route_key);
+	o->key_rows = BOTH(key_rows);
 	o->build_router = BOTH(build_router);
 	o->router_nparts = BOTH(router_nparts);
 	o->router_counts = BOTH(router_counts);

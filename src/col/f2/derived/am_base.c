@@ -5,12 +5,14 @@
 #include "commands/vacuum.h"
 #include "optimizer/cost.h"
 #include "storage/bufmgr.h"
+#include "storage/lmgr.h"
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/f2.h"
 #include "col/f2/preagg/am.h"
+#include "core/catalog.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/proj.h"
-#include "core/catalog.h"
 
 static const SiftDerivedOptions *
 derived_options(Relation index)
@@ -70,6 +72,8 @@ sift_derived_ops(Relation index)
 		case SIFT_AM_SCOPE:
 			return &sift_scope_derived_ops;
 		default:
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("unsupported derived index access method %u", index->rd_rel->relam),
+							errhint("Use an implemented derived index access method.")));
 			return NULL;
 	}
 }
@@ -80,35 +84,14 @@ sift_derived_part_id(Relation index)
 	return sift_derived_kind(index->rd_rel->relam) == SIFT_AM_SCOPE ? 0 : SIFT_PROJ_PART_ID;
 }
 
-static IndexBuildResult *
-derived_build(Relation heap, Relation index, IndexInfo *info)
+static bool
+derived_validate_spec(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
-	SiftDerivedBase base = OidIsValid(old) && old != RelationGetRelid(heap) ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
-	IndexBuildResult *result = palloc0(sizeof(*result));
-	bool        sync = !sift_derived_async_build(index);
 
-	if (base.rel == NULL)
-		base = sift_derived_choose_base(heap, index, NIL, true, true);
-	(void) ops->prepare(heap, index, &base, true);
-	sift_derived_depend(index, old, base.rel);
-	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
-	(void) sift_derived_refresh(heap, index, &base, sync, info, NULL);
-	sift_fsm_mark_clean_init(index);
-	result->heap_tuples = -1;
-	if (sync)
-		result->index_tuples = sift_col_meta_read(index).total_rows;
-	else if (!info->ii_Concurrent)
-		sift_derived_request(index);
-	sift_derived_base_close(&base, heap);
-	return result;
-}
-
-static void
-derived_build_empty(Relation index)
-{
-	sift_col_meta_init_fork(index, sift_derived_kind(index->rd_rel->relam), SIFT_F21_DERIVED_INDEX, 0, 0);
+	if (ops->validate != NULL)
+		return ops->validate(index, base, creating);
+	return ops->prepare(heap, index, base, creating) != NULL;
 }
 
 void
@@ -116,20 +99,21 @@ sift_derived_alter(Relation heap, Relation index, bool rebind)
 {
 	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
 	SiftDerivedBase base = rebind ? sift_derived_choose_base(heap, index, NIL, true, false) : sift_derived_bind(heap, index);
-	const SiftDerivedOps *ops = sift_derived_ops(index);
 
 	if (base.rel != NULL)
 	{
-		(void) ops->prepare(heap, index, &base, true);
+		(void) derived_validate_spec(heap, index, &base, true);
 		sift_derived_depend(index, old, base.rel);
 		sift_derived_base_close(&base, heap);
 	}
 	sift_derived_request(index);
 }
 
-void
+bool
 sift_derived_drop_bases(Relation heap, List *drop)
 {
+	bool        changed = false;
+
 	foreach_oid(oid, RelationGetIndexList(heap))
 	{
 		Oid         old;
@@ -140,20 +124,24 @@ sift_derived_drop_bases(Relation heap, List *drop)
 		old = sift_derived_base_oid(heap, oid);
 		if (!list_member_oid(drop, old))
 			continue;
-		index = index_open(oid, AccessShareLock);
+		index = index_open(oid, NoLock);
 		if (sift_derived_base_name(index) == NULL)
 		{
 			SiftDerivedBase base = sift_derived_choose_base(heap, index, drop, false, false);
 
-			if (base.rel != NULL)
+			if (base.rel != NULL && derived_validate_spec(heap, index, &base, false))
 			{
+				LockRelation(index, AccessShareLock);
 				sift_derived_depend(index, old, base.rel);
 				sift_derived_request(index);
-				sift_derived_base_close(&base, heap);
+				UnlockRelation(index, AccessShareLock);
+				changed = true;
 			}
+			sift_derived_base_close(&base, heap);
 		}
-		index_close(index, AccessShareLock);
+		index_close(index, NoLock);
 	}
+	return changed;
 }
 
 static bool
@@ -166,6 +154,13 @@ aminsert(Relation index, Datum *values, bool *isnull, ItemPointer tid,
 static IndexBulkDeleteResult *
 ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *state)
 {
+	if (info->report_progress)
+	{
+		const SiftDerivedOps *ops = sift_derived_ops(info->index);
+
+		if (ops->validate_concurrent != NULL)
+			ops->validate_concurrent(info->index);
+	}
 	return stats;
 }
 
@@ -179,7 +174,7 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 		return stats;
 	if (sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL)
 	{
-		if (sift_maint_here_available())
+		if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
 			sift_derived_request(index);
 		else
 			(void) sift_derived_step(RelationGetRelid(index));
@@ -199,6 +194,41 @@ derived_validate(Oid opclassoid)
 	return true;
 }
 
+static IndexBuildResult *
+ambuild(Relation heap, Relation index, IndexInfo *info)
+{
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
+	SiftDerivedBase base = OidIsValid(old) && old != RelationGetRelid(heap) ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
+	IndexBuildResult *result = palloc0(sizeof(*result));
+	bool        sync = !sift_derived_async_build(index);
+
+	if (base.rel == NULL)
+		base = sift_derived_choose_base(heap, index, NIL, true, true);
+	(void) derived_validate_spec(heap, index, &base, true);
+	if (ops->prepare_build != NULL)
+		ops->prepare_build(heap, index, info);
+	sift_derived_depend(index, old, base.rel);
+	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
+	(void) sift_derived_refresh(heap, index, &base, sync, info, NULL);
+	sift_fsm_meta_pool_drain(index);
+	sift_fsm_mark_clean_init(index);
+	(void) sift_fsm_tail_shrink(index, false);
+	result->heap_tuples = -1;
+	if (sync)
+		result->index_tuples = sift_col_meta_read(index).total_rows;
+	else if (!info->ii_Concurrent)
+		sift_derived_request(index);
+	sift_derived_base_close(&base, heap);
+	return result;
+}
+
+static void
+ambuildempty(Relation index)
+{
+	sift_col_meta_init_fork(index, sift_derived_kind(index->rd_rel->relam), SIFT_F21_DERIVED_INDEX, 0, 0);
+}
+
 IndexAmRoutine *
 sift_derived_routine(const SiftDerivedOps *ops)
 {
@@ -210,8 +240,8 @@ sift_derived_routine(const SiftDerivedOps *ops)
 	am->amcanbuildparallel = ops->parallel;
 	am->amsummarizing = true;
 	am->amusemaintenanceworkmem = true;
-	am->ambuild = derived_build;
-	am->ambuildempty = derived_build_empty;
+	am->ambuild = ambuild;
+	am->ambuildempty = ambuildempty;
 	am->aminsert = aminsert;
 	am->ambulkdelete = ambulkdelete;
 	am->amvacuumcleanup = amvacuumcleanup;

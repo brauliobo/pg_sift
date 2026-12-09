@@ -962,7 +962,8 @@ bool
 sift_agg_scope_matches(ScopePlan *p, int ord)
 {
 	SiftScopeLeg legs[2];
-	const int	nlegs = sift_scope_legs(p->irel, ord, legs);
+	Relation	owner = p->summary != NULL ? p->summary : p->irel;
+	const int	nlegs = sift_scope_legs(owner, ord, legs);
 	AttrNumber	fk;
 
 	p->once = p->written_once;
@@ -981,8 +982,10 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 			p->why = "the scope relation is not joined by an inner or semi join (IN, EXISTS)";
 		return false;
 	}
-	if (sift_scope_pairs_multiset(p->irel, sift_scope_specs(p->irel)->s[ord]) || !p->scope->layout(p->irel, ord, &p->layout))
+	if (sift_scope_pairs_multiset(owner, sift_scope_specs(owner)->s[ord]) ||
+		!(p->summary != NULL ? p->scope->derived_layout(p->irel, p->summary, &p->layout) : p->scope->layout(p->irel, ord, &p->layout)))
 		return false;
+	p->spec.summary_gen = p->layout.summary_gen;
 	p->leg = legs[0];
 	p->spec.key_type = get_atttype(p->leg.rel, p->leg.key);
 	if (!p->scope->key_codes(p->spec.key_type, p->spec.key_type))

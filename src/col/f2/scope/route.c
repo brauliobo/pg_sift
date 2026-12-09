@@ -11,6 +11,7 @@
 #include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/horizon.h"
 #include "core/page_io.h"
 #include "core/popcount.h"
 #include "col/compress.h"
@@ -485,11 +486,12 @@ typedef struct KeyAsk
 	const SiftScopeSpan *span;
 } KeyAsk;
 
-typedef bool (*RouteMaskFn) (Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *ask, SiftScopeReadMask *mask);
+typedef bool (*RouteMaskFn) (const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *ask, SiftScopeReadMask *mask);
 
 static bool
-route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
+route_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
 {
+	Relation	rel = storage->base;
 	const KeyAsk *a = arg;
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftScopeSpan all = SIFT_SPAN_ALL;
@@ -498,7 +500,9 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 	int64	   *changed;
 	uint32		nchanged;
 
-	if (!sift_f2s_deltas_clear(rel, store, ord, &mr) || !sift_f2s_pair_edits(rel, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
+	sift_f2s_storage_cfg(storage, store, ord, &cfg);
+	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, &mr) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, &mr)) ||
+		!sift_f2s_pair_edits(storage->summaries, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
 		return false;
 	if (!span->all && !route_time_safe(rel, plan))
 		span = &all;
@@ -509,7 +513,6 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 		SiftF2ScopeParts *p;
 		Relation	heap;
 
-		sift_f2s_cfg(rel, store, ord, &cfg);
 		if (sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]) || (p = named_parts_open(rel, store, plan, m, &cfg, snap, &heap)) == NULL)
 			return false;
 		sift_f2s_read_mask(p, m, a->keys, a->nkeys, changed, nchanged, span, mask);
@@ -519,8 +522,10 @@ route_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const
 }
 
 static SiftScopeRouter *
-build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *ask, MemoryContext mcxt)
+build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskFn fn, const void *ask, MemoryContext mcxt)
 {
+	Relation	rel = storage->base;
+	Relation	summary = storage->summaries;
 	SiftF2Store *store = sift_f2_store_open(rel);
 	MemoryContext scratch,
 				old;
@@ -532,22 +537,27 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 	RouteMetaSlot *volatile slot = NULL;
 	SiftCachePin *volatile pin = NULL;
 
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
+	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || (summary == rel && !sift_f2s_supported(rel, store, ord)))
 		return NULL;
+	if (summary != rel)
+	{
+		sift_horizon_vacuum_read_begin(rel);
+		sift_horizon_vacuum_read_begin(summary);
+	}
 	scratch = sift_mem_allocset_create(mcxt, "sift scope router");
 	old = MemoryContextSwitchTo(scratch);
 	PG_TRY();
 	{
 		plan = sift_plan_cache_get(rel, scratch);
-		ref = sift_f2_scope_ref(plan, ord);
+		ref = sift_scope_storage_ref(storage, plan, ord);
 		if (ref != NULL)
 		{
 			SiftCachePin *held;
 
-			slot = route_meta_acquire(rel, ref, &local_slot, &held);
+			slot = route_meta_acquire(summary, ref, &local_slot, &held);
 			pin = held;
 		}
-		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && fn(rel, store, plan, &slot->meta, ord, snap, ask, &mask))
+		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && fn(storage, store, plan, &slot->meta, ord, snap, ask, &mask))
 		{
 			const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
 
@@ -559,6 +569,11 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 	PG_FINALLY();
 	{
 		route_meta_release(slot, pin);
+		if (summary != rel)
+		{
+			sift_horizon_vacuum_read_end(summary);
+			sift_horizon_vacuum_read_end(rel);
+		}
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scratch);
 	}
@@ -567,11 +582,17 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 }
 
 SiftScopeRouter *
-sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
+sift_f2_scope_build_router_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
 {
 	const KeyAsk ask = {keys, nkeys, km, span};
 
-	return build_router(rel, ord, snap, route_mask, &ask, mcxt);
+	return build_router(storage, ord, snap, route_mask, &ask, mcxt);
+}
+
+SiftScopeRouter *
+sift_f2_scope_build_router(Relation rel, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, const SiftScopeSpan *span, MemoryContext mcxt)
+{
+	return sift_f2_scope_build_router_storage(&(SiftScopeStorage) {rel, rel}, ord, snap, keys, nkeys, km, span, mcxt);
 }
 
 typedef struct MemberAsk
@@ -712,8 +733,9 @@ all_keyless:
  * granule whose member zone holds it. Only for an integer member, every row in the summary (no null filter) and the pairs kept with it.
  */
 static bool
-member_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
+member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
 {
+	Relation	rel = storage->base;
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	SiftF2ScopeCfg cfg;
 	int64	   *keys, *keyless;
@@ -760,7 +782,7 @@ member_list_router(Relation rel, SiftF2Store *store, int ord, Snapshot snap, con
 			members[ask.n++] = pred->vals[v].v.i;
 	ask.members = members;
 	ask.n = sift_i64_sort_unique(members, ask.n);
-	r = build_router(rel, ord, snap, member_mask, &ask, mcxt);
+	r = build_router(&(SiftScopeStorage) {rel, rel}, ord, snap, member_mask, &ask, mcxt);
 	pfree(members);
 	return r;
 }

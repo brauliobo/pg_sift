@@ -1,0 +1,301 @@
+#include "postgres.h"
+
+#include "access/sysattr.h"
+#include "catalog/pg_proc_d.h"
+#include "fmgr.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "utils/inval.h"
+#include "utils/lsyscache.h"
+#include "utils/snapmgr.h"
+
+#include "col/f2/cache.h"
+#include "col/f2/derived/derived.h"
+#include "col/f2/scope/int.h"
+#include "core/catalog.h"
+#include "core/horizon.h"
+
+PG_FUNCTION_INFO_V1(sift_scope_handler);
+
+typedef struct ScopeReloptions
+{
+	SiftDerivedOptions common;
+	int         pairs;
+	int         dims;
+	int         measures;
+	int         topk;
+	int         ring_cols;
+} ScopeReloptions;
+
+static const relopt_parse_elt scope_relopt_tab[] = {
+	SIFT_DERIVED_RELOPTS(ScopeReloptions, common),
+	{"pairs",     RELOPT_TYPE_STRING, offsetof(ScopeReloptions, pairs)},
+	{"dims",      RELOPT_TYPE_STRING, offsetof(ScopeReloptions, dims)},
+	{"measures",  RELOPT_TYPE_STRING, offsetof(ScopeReloptions, measures)},
+	{"topk",      RELOPT_TYPE_INT,    offsetof(ScopeReloptions, topk)},
+	{"ring_cols", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, ring_cols)}
+};
+
+static bytea *
+scope_options(Datum opts, bool validate)
+{
+	static relopt_kind scope_relopt_kind;
+
+	if (scope_relopt_kind == 0)
+	{
+		scope_relopt_kind = sift_derived_register_options();
+		add_string_reloption(scope_relopt_kind, "pairs", "Relations that define the scope", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "dims", "Scope dimensions", "auto", NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "measures", "Scope measures", "auto", NULL, ShareUpdateExclusiveLock);
+		add_int_reloption(scope_relopt_kind, "topk", "Rows to keep in each scope ring", SIFT_SCOPE_TOPK_CAP, 1, SIFT_SCOPE_TOPK_CAP, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "ring_cols", "Scope ring columns", "auto", NULL, ShareUpdateExclusiveLock);
+	}
+	return (bytea *) build_reloptions(opts, validate, scope_relopt_kind, sizeof(ScopeReloptions), scope_relopt_tab, lengthof(scope_relopt_tab));
+}
+
+#ifdef SIFT_TESTING
+extern const void *sift_scope_test_reloptions(const relopt_parse_elt **tab, int *n);
+
+const void *
+sift_scope_test_reloptions(const relopt_parse_elt **tab, int *n)
+{
+	*tab = scope_relopt_tab;
+	*n = lengthof(scope_relopt_tab);
+	return scope_options((Datum) 0, false);
+}
+#endif
+
+Relation
+sift_scope_am_owner(const SiftScopeStorage *storage)
+{
+	return storage->summaries->rd_rel->relam == sift_catalog()->scope_am ? storage->summaries : storage->base;
+}
+
+const char *
+sift_scope_am_pairs(Relation index)
+{
+	const ScopeReloptions *opts = (const ScopeReloptions *) index->rd_options;
+
+	return opts != NULL ? GET_STRING_RELOPTION(opts, pairs) : NULL;
+}
+
+void
+sift_scope_am_options(Relation index, SiftScopeOptions *options)
+{
+	static const ScopeReloptions defaults = {.topk = SIFT_SCOPE_TOPK_CAP};
+	const ScopeReloptions *opts = index->rd_options != NULL ? (const ScopeReloptions *) index->rd_options : &defaults;
+	const SiftScopeSpecs *specs = sift_scope_specs(index);
+
+	*options = (SiftScopeOptions) {
+		.member = index->rd_index->indkey.values[0],
+		.time = IndexRelationGetNumberOfKeyAttributes(index) == 2 ? index->rd_index->indkey.values[1] : 0,
+		.dims = GET_STRING_RELOPTION(opts, dims),
+		.measures = GET_STRING_RELOPTION(opts, measures),
+		.topk = opts->topk,
+		.ring_cols = GET_STRING_RELOPTION(opts, ring_cols),
+		.predicate = RelationGetIndexPredicate(index),
+		.spec = specs != NULL ? specs->s[0] : NULL
+	};
+}
+
+static void
+hash_options(Relation index, StringInfo spec)
+{
+	SiftScopeOptions options;
+
+	sift_scope_am_options(index, &options);
+	appendStringInfo(spec, " %s %s %s %d %s", sift_scope_am_pairs(index), options.dims, options.measures, options.topk, options.ring_cols);
+}
+
+static bool
+bad_function(Oid function, void *arg)
+{
+	return function >= FirstNormalObjectId || func_volatile(function) != PROVOLATILE_IMMUTABLE;
+}
+
+static bool
+bad_predicate(Node *node, void *arg)
+{
+	return node != NULL && (check_functions_in_node(node, bad_function, NULL) || expression_tree_walker(node, bad_predicate, NULL));
+}
+
+static bool
+scope_covers(Relation index, const SiftDerivedBase *base)
+{
+	SiftScopeOptions options;
+	SiftF2ScopeCfg cfg;
+
+	sift_scope_am_options(index, &options);
+	return sift_f2s_cfg_options(base->rel, base->store, 0, &options, &cfg, true);
+}
+
+static bool
+scope_validate(Relation index, const SiftDerivedBase *base, bool creating)
+{
+	const char *reason = NULL;
+	const SiftScopeSpecs *specs = sift_scope_specs(index);
+	SiftScopeOptions options;
+	SiftF2ScopeCfg cfg;
+
+	if (RelationGetIndexExpressions(index) != NIL || IndexRelationGetNumberOfKeyAttributes(index) > 2)
+		reason = "Specify a member column and optionally a time column.";
+	else if (sift_scope_am_pairs(index) == NULL || specs == NULL || specs->n != 1 ||
+		specs->s[0]->cols != NIL || specs->s[0]->max_multiplicity != 0)
+		reason = "Specify one pairs declaration.";
+	else if (bad_predicate((Node *) RelationGetIndexPredicate(index), NULL))
+		reason = "The predicate must use immutable built-in functions.";
+	if (reason != NULL)
+	{
+		if (creating)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("unsupported sift_scope index definition"), errdetail("%s", reason)));
+		return false;
+	}
+	sift_scope_am_options(index, &options);
+	(void) sift_f2s_cfg_options(base->rel, base->store, 0, &options, &cfg, false);
+	foreach_ptr(Var, var, pull_var_clause((Node *) options.predicate, 0))
+		(void) sift_f2s_predicate_col(base->rel, base->store, var->varattno);
+	return true;
+}
+
+static void
+scope_prepare(Relation heap, Relation index, const IndexInfo *info)
+{
+	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
+	sift_scope_start(heap, index, true);
+}
+
+static void
+scope_validate_concurrent(Relation index pg_attribute_unused())
+{
+	sift_scope_journals_validate();
+}
+
+static SiftManifestScopeRef
+summary_ref(const SiftDerivedRecord *record)
+{
+	return (SiftManifestScopeRef) {.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = record->part.header_blk,.meta_gen = record->part.part_gen};
+}
+
+bool
+sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
+{
+	SiftDerivedBase base = {.rel = storage->base,.store = sift_f2_store_open(storage->base)};
+	SiftDerivedLinkHeader identity = sift_derived_identity(&base, storage->summaries);
+	SiftColMetaPageData meta;
+	SiftDerivedLedger ledger;
+	bool		ok = false;
+
+	sift_horizon_vacuum_read_begin(storage->summaries);
+	PG_TRY();
+	{
+		meta = sift_col_meta_read(storage->summaries);
+		sift_derived_ledger_read(storage->summaries, &meta, &ledger, false);
+		if (ledger.header.derived_state == SIFT_DERIVED_READY && ledger.n == 1 &&
+			sift_derived_same_base(&ledger.header, &identity))
+		{
+			*ref = summary_ref(&ledger.records[0]);
+			ok = true;
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(storage->summaries);
+	}
+	PG_END_TRY();
+	return ok;
+}
+
+bool
+sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta)
+{
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, CurrentMemoryContext);
+	SiftColMetaPageData cm = sift_col_meta_read(summary);
+	SiftDerivedLedger ledger;
+	Snapshot	snap = sift_f2s_fresh_snapshot();
+	bool		current;
+
+	sift_derived_ledger_read(summary, &cm, &ledger, true);
+	current = ledger.header.derived_state == SIFT_DERIVED_READY &&
+		ledger.header.synced_base_manifest_version == plan->manifest_version &&
+		sift_f2s_pairs_unchanged(summary, 0, meta, snap);
+	UnregisterSnapshot(snap);
+	return current;
+}
+
+static bool
+scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
+{
+	SiftScopeMeta meta;
+	SiftManifestScopeRef ref;
+	Snapshot snap;
+	bool        changed;
+
+	if (previous->n == 0)
+		return true;
+	ref = summary_ref(&previous->records[0]);
+	snap = sift_f2s_fresh_snapshot();
+	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+	changed = !sift_f2s_pairs_unchanged(index, 0, &meta, snap);
+	sift_scope_meta_close(&meta);
+	UnregisterSnapshot(snap);
+	return changed;
+}
+
+static bool
+scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
+			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
+{
+	const SiftScopeStorage storage = {base->rel, index};
+	const SiftManifestRead parts = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
+	SiftScopeOptions options;
+	SiftDerivedRecord record = {.link = {.src_gen = 1}};
+	Snapshot snap = sift_f2s_fresh_snapshot();
+
+	sift_scope_am_options(index, &options);
+	if (sift_f2s_is_table(base->store))
+	{
+		SiftF2ScopeCfg cfg;
+		SiftF2ScopeParts *p;
+		bool		buildable;
+
+		sift_f2s_cfg_options(base->rel, base->store, 0, &options, &cfg, false);
+		cfg.summary = index->rd_locator;
+		cfg.owner = index;
+		p = sift_f2s_parts_new(base->rel, base->store, heap, &cfg, snap, NULL, sift_f2s_parts_in_manifest(&parts));
+		sift_f2s_parts_of_manifest(p, &parts);
+		buildable = sift_f2s_parts_exact(p) && sift_f2s_cfg_deltas_clear(base->rel, base->store, &cfg, NULL, &parts);
+		if (p->gcx != NULL)
+			MemoryContextDelete(p->gcx);
+		if (!buildable)
+		{
+			UnregisterSnapshot(snap);
+			build->ledger.header.derived_state = SIFT_DERIVED_STALE;
+			return false;
+		}
+	}
+	(void) sift_scope_storage_build(&storage, heap, 0, &options, &parts, NULL, snap, &record.part);
+	UnregisterSnapshot(snap);
+	record.link.derived_gen = record.part.part_gen;
+	sift_uncommitted_guard_track_part(&build->guard, &record.part, 0);
+	sift_derived_append(build, &record);
+	CacheInvalidateRelcache(index);
+	return false;
+}
+
+const SiftDerivedOps sift_scope_derived_ops = {
+	.kind = SIFT_AM_SCOPE,
+	.options = scope_options,
+	.prepare_build = scope_prepare,
+	.validate_concurrent = scope_validate_concurrent,
+	.covers = scope_covers,
+	.validate = scope_validate,
+	.hash_options = hash_options,
+	.refresh_needed = scope_refresh_needed,
+	.build = scope_build
+};
+
+Datum
+sift_scope_handler(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_POINTER(sift_derived_routine(&sift_scope_derived_ops));
+}

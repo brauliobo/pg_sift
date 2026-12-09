@@ -11,6 +11,7 @@
 #include "utils/lsyscache.h"
 
 #include "col/api/format.h"
+#include "core/catalog.h"
 #include "core/catname.h"
 #include "core/damage.h"
 #include "core/errctx.h"
@@ -52,12 +53,14 @@ sift_api_am_of(Relation rel, SiftApiAm *am)
 }
 
 /* An index is opened with its table locked first, in the order of DROP TABLE and TRUNCATE: a caller that holds the index and then asks for its table (sift.maintain) waits for them */
-SiftApiRel
-sift_api_open(Oid relid, LOCKMODE lock)
+static SiftApiRel
+api_open(Oid relid, LOCKMODE lock, bool allow_scope, bool *is_scope)
 {
 	SiftApiRel	r = {0};
 	Oid			heapoid = IndexGetRelation(relid, true);
 
+	if (is_scope != NULL)
+		*is_scope = false;
 	sift_inspect_expect(relid, NULL, NULL);
 	if (!sift_may_inspect_rel(sift_rel_must_exist(relid)))
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
@@ -65,7 +68,13 @@ sift_api_open(Oid relid, LOCKMODE lock)
 		LockRelationOid(heapoid, lock);
 	r.rel = relation_open(relid, lock);
 	if (!sift_api_am_of(r.rel, &r.am))
-		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift index or sift_table", RelationGetRelationName(r.rel))));
+	{
+		if (!allow_scope || r.rel->rd_rel->relam != sift_catalog()->scope_am)
+			ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift index or sift_table", RelationGetRelationName(r.rel))));
+		r.am = SIFT_API_COL;
+		if (is_scope != NULL)
+			*is_scope = true;
+	}
 	sift_check_inspect(RelationGetRelid(r.rel));
 	if (r.rel->rd_rel->relkind == RELKIND_INDEX)
 		sift_inspect_require_ready(r.rel);
@@ -84,6 +93,18 @@ sift_api_open(Oid relid, LOCKMODE lock)
 	}
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	return r;
+}
+
+SiftApiRel
+sift_api_open(Oid relid, LOCKMODE lock)
+{
+	return api_open(relid, lock, false, NULL);
+}
+
+SiftApiRel
+sift_api_open_scope(Oid relid, LOCKMODE lock, bool *is_scope)
+{
+	return api_open(relid, lock, true, is_scope);
 }
 
 void

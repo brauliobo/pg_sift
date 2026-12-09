@@ -16,6 +16,8 @@ typedef struct SiftPlanScopeMap
 	SiftScopeMapMeasures maps;
 	bool		has_base_bins;
 	SiftScopeBaseBins base_bins;
+	int			nrings;
+	int			ring_cols[SIFT_SCOPE_TOPK_RINGS_CAP];
 	int			ndims;
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;

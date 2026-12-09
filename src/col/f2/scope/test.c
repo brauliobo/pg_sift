@@ -52,7 +52,7 @@ test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScop
 	int64		time_sum = 0,
 				extra_sum = 0;
 
-	sift_f2s_cfg_options(base, store, 0, options, &cfg);
+	sift_f2s_cfg_options(base, store, 0, options, &cfg, false);
 	cfg.summary = storage->summaries->rd_locator;
 	sift_f2s_cfg_rings_of(&cfg, store, meta);
 	sift_f2s_dims_of(&cfg, store, meta);
@@ -116,7 +116,7 @@ sift_test_scope_storage(PG_FUNCTION_ARGS)
 		const SiftManifestScopeRef *existing = sift_scope_storage_ref(&storage, NULL, 0);
 		const SiftManifestScopeRef expected = existing != NULL ? *existing : (SiftManifestScopeRef) {.scope_ord = 0};
 		const SiftManifestRead parts = sift_manifest_read_range(base, NULL, NULL);
-		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, fact, 0, &options, &parts, pairs, GetActiveSnapshot());
+		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, fact, 0, &options, &parts, pairs, GetActiveSnapshot(), NULL);
 
 		if (!sift_scope_storage_publish(&storage, &ref, &expected))
 			elog(ERROR, "scope storage test could not publish the cube");

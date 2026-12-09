@@ -79,6 +79,19 @@ LIMIT 20;
 
 `IN (K1, K2, ...)` and `EXISTS (...)` queries enforce exact once-per-fact-row deduplication (`Scope Row Matching: Once per member`), while explicit joins with `GROUP BY scope_key` preserve per-pair multiplicity (`Scope Row Matching: Once per matching key and member`).
 
+### Standalone scope indexes
+
+Use `sift_scope` to store a summary in its own index. Supply the fact member column and an optional time column. On a heap table, the index takes its compressed rows from a covering `sift_col` index. On a `sift_table`, it reads the table's parts.
+
+```sql
+CREATE INDEX events_org_scope ON events USING sift_scope (member_id, observed_at)
+    WHERE archived_at IS NULL
+    WITH (pairs = 'org_members(member_id, org_id)',
+          dims = 'kind', measures = 'amount', ring_cols = 'amount', topk = 32);
+```
+
+The `pairs` option also accepts a second path with `| groups(group_id, org_id) via group_members(group_id, member_id)`. A partial scope can serve queries whose fact conditions imply its predicate. The `base`, `populate`, and `refresh` options control base selection, initial population, and refresh scheduling.
+
 ## 2. How the Entity-Once Engine Works
 
 Instead of duplicating fact rows `G` times for `G`-way membership, `pg_sift` 6.0 stores every fact row once and maintains an immutable, Copy-on-Write scope summary switched atomically in the manifest (`SEC_SCOPE_*` sections, directory pages of type `SIFT_PT_SCOPEDIR`):

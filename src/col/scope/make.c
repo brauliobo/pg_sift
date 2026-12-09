@@ -324,9 +324,9 @@ sift_scope_journal_drop_unused(void)
 		Oid			heap = IndexGetRelation(index, true);
 		ObjectAddress obj;
 
-		if (!OidIsValid(heap) || sift_conn_children(index) != NIL || !ConditionalLockRelationOid(heap, AccessExclusiveLock))
+		if (!OidIsValid(heap) || (sift_conn_children(index) != NIL || sift_scope_users(index) != NIL) || !ConditionalLockRelationOid(heap, AccessExclusiveLock))
 			continue;
-		if (IndexGetRelation(index, true) != heap || sift_conn_children(index) != NIL)
+		if (IndexGetRelation(index, true) != heap || (sift_conn_children(index) != NIL || sift_scope_users(index) != NIL))
 		{
 			UnlockRelationOid(heap, AccessExclusiveLock);
 			continue;

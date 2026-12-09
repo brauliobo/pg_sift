@@ -1,4 +1,4 @@
-# One row per option: 113 in pg_sift 6.0 (73 documented knobs: 29 GUCs, 15 sift_col, 14 sift, 11 sift_table, 4 sift_proj; 40 deprecated or Format 1 compatibility options).
+# One row per option: 130 in pg_sift 6.0 (90 documented knobs: 29 GUCs, 15 sift_col, 14 sift, 11 sift_table, 4 sift_proj, 9 sift_preagg, 8 sift_scope; 40 deprecated or Format 1 compatibility options).
 # key<TAB>applies<TAB>values<TAB>purpose<TAB>link<TAB>since<TAB>replacement (deprecated options only)
 sift.agg_exact_float	sift_col, sift_table	`on`, `off`	Force bit-identical row-order float8 summation instead of parallel IEEE-754 sums	ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate	6.0	
 sift.async_maintenance	all	`on`, `off`	Run the background maintenance scheduler: L0 flush, compaction, scope refresh, and sift_table defrag	OPERATIONS.md#5-emergency-switches	1.0	
@@ -113,12 +113,20 @@ sift_proj(base)	sift_proj	`auto` or a covering index name	Choose the sift_col in
 sift_proj(populate)	sift_proj	`sync`, `async`	Build projection parts during index creation or request background population	ANALYTICS.md	6.0	
 sift_proj(refresh)	sift_proj	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
 sift_proj(include)	sift_proj	`auto`, `explicit`, `all`	Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted	ANALYTICS.md	6.0	
-sift_preagg(base)	sift_preagg	`auto` or a covering index name	Choose the columnar source for the preaggregate	ANALYTICS.md	6.0
-sift_preagg(populate)	sift_preagg	`sync`, `async`	Build from compressed parts during creation or in maintenance	ANALYTICS.md	6.0
-sift_preagg(refresh)	sift_preagg	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0
-sift_preagg(measures)	sift_preagg	Aggregate declarations	Store aggregate states such as count, sum and distinct sets	ANALYTICS.md	6.0
-sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL percentile sketches	ANALYTICS.md	6.0
-sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md	6.0
-sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0
-sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md	6.0
-sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	ANALYTICS.md	6.0
+sift_preagg(base)	sift_preagg	`auto` or a covering index name	Choose the columnar source for the preaggregate	ANALYTICS.md	6.0	
+sift_preagg(populate)	sift_preagg	`sync`, `async`	Build from compressed parts during creation or in maintenance	ANALYTICS.md	6.0	
+sift_preagg(refresh)	sift_preagg	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
+sift_preagg(measures)	sift_preagg	Aggregate declarations	Store aggregate states such as count, sum and distinct sets	ANALYTICS.md	6.0	
+sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL percentile sketches	ANALYTICS.md	6.0	
+sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md	6.0	
+sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0	
+sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md	6.0	
+sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	ANALYTICS.md	6.0	
+sift_scope(base)	sift_scope	`auto` or a covering index name	Choose the columnar base that supplies compressed parts	SCOPES.md	6.0	
+sift_scope(populate)	sift_scope	`sync`, `async`	Build the summary at creation or populate it in the background	SCOPES.md	6.0	
+sift_scope(refresh)	sift_scope	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	SCOPES.md	6.0	
+sift_scope(pairs)	sift_scope	scope paths	Declare the relations and columns that pair members with scope keys	SCOPES.md	6.0	
+sift_scope(dims)	sift_scope	`auto` or a column list	Select the dimensions of the summary	SCOPES.md	6.0	
+sift_scope(measures)	sift_scope	`auto` or a measure list	Select the measures and optional bucket boundaries of the summary	SCOPES.md	6.0	
+sift_scope(topk)	sift_scope	integer	Cap the number of rows stored for each key and order column	SCOPES.md	6.0	
+sift_scope(ring_cols)	sift_scope	`auto` or a column list	Select the additional columns for ordered reads	SCOPES.md	6.0	

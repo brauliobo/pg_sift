@@ -114,7 +114,9 @@ typedef struct ScopeTopkDim
 
 typedef struct ScopeSpec
 {
-	Oid			relid;			/* the sift_col index, or the sift_table when is_table */
+	Oid			relid;
+	Oid			summary_oid;
+	uint64		summary_gen;
 	bool		is_table;
 	int			ord;
 	bool		by_key;			/* GROUP BY the key: a tuple for every key of the summary */
@@ -232,7 +234,9 @@ typedef struct ScopePlan
 	IndexOptInfo *leaf_index;
 	RelOptInfo *pairs;
 	IndexOptInfo *index;		/* the sift_col index of the facts; NULL when the facts are a sift_table */
-	Relation	irel;			/* the index or the table that keeps the summary */
+	Relation	irel;
+	Relation	summary;
+	const IndexOptInfo *summary_index;
 	const Oid  *table_opfamily; /* the operator families of the columns of a sift_table (by attribute) */
 	SiftScopeLayout layout;
 	SiftScopeLeg leg;
@@ -334,6 +338,12 @@ extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
 extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
 extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);
+extern bool sift_agg_scope_table_usable(ScopePlan *p);
+extern bool sift_agg_scope_index_usable(ScopePlan *p, const IndexOptInfo *ix);
+extern bool sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix);
+extern void sift_agg_scope_open(ScopePlan *p);
+extern void sift_agg_scope_close(ScopePlan *p);
+extern int sift_agg_scope_count(const ScopePlan *p);
 extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
@@ -394,7 +404,7 @@ extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *ro
 /* The scope of the index ix of the facts that summarizes the pairs relation the statement joins by member (fact column fact_att = pairs column pairs_att) and binds to integer keys: its ordinal
  * and the expression of the keys (one key, or an array of them) */
 extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
-									 Expr **keys);
+									 Expr **keys, Oid *summary);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
 extern bool sift_agg_scope_rewrite(Query *q);

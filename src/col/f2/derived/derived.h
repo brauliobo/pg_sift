@@ -75,12 +75,12 @@ typedef struct SiftDerivedOps
 	bool        ordered;
 	bool        include;
 	bool        parallel;
-	bool        (*covers)(Relation index, const SiftDerivedBase *base);
-	bool        (*refresh_needed)(Relation index, const SiftDerivedLedger *previous);
-	bool        (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
-						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	const char *(*base_error)(Relation heap, Relation index, const SiftDerivedBase *base);
 	bool		(*allow_parallel)(const void *spec);
+	bool        (*covers)(Relation index, const SiftDerivedBase *base);
+	bool        (*validate)(Relation index, const SiftDerivedBase *base, bool creating);
+	void        (*prepare_build)(Relation heap, Relation index, const IndexInfo *info);
+	void        (*validate_concurrent)(Relation index);
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build);
@@ -89,8 +89,16 @@ typedef struct SiftDerivedOps
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+	bool        (*refresh_needed)(Relation index, const SiftDerivedLedger *previous);
+	bool        (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
+						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);
 } SiftDerivedOps;
+
+#define SIFT_DERIVED_RELOPTS(type, member) \
+	{"base", RELOPT_TYPE_STRING, offsetof(type, member.base)}, \
+	{"populate", RELOPT_TYPE_ENUM, offsetof(type, member.populate)}, \
+	{"refresh", RELOPT_TYPE_ENUM, offsetof(type, member.refresh)}
 
 extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
@@ -101,12 +109,6 @@ extern bool sift_derived_predicate_ok(List *predicate);
 extern Datum sift_derived_cell_datum(const SiftDerivedBase *base, MemoryContext cx, const SiftRowBuf *rb, int r,
 									int leaf, Form_pg_attribute att, bool *unknown);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
-
-#define SIFT_DERIVED_RELOPTS(type, member) \
-	{"base", RELOPT_TYPE_STRING, offsetof(type, member.base)}, \
-	{"populate", RELOPT_TYPE_ENUM, offsetof(type, member.populate)}, \
-	{"refresh", RELOPT_TYPE_ENUM, offsetof(type, member.refresh)}
-
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
 extern const char *sift_derived_base_name(Relation index);
@@ -126,7 +128,6 @@ extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 
-extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more);
 
 #endif

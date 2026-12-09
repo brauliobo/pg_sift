@@ -19,6 +19,7 @@ struct SiftStoreOps;
 
 typedef struct SiftAggScopeRoute
 {
+	Oid			summary_oid;
 	int			ord;			/* the scope of the index whose summary routes the scan */
 	Expr	   *keys;			/* the key the statement binds the pairs to, or an array of keys: integers */
 	int			dim;
@@ -34,6 +35,7 @@ typedef struct SiftAggScopeRoute
 /* route_plan.c: the route of p->spec from a dimension of its join that is the pairs of a scope of p->index (NULL: none) */
 extern void sift_agg_scope_route_attach(struct AggPlan *p);
 extern void sift_agg_scope_route_price(struct AggPlan *p, double input_rows);
+extern double sift_agg_scope_route_share_summary(const struct SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const Expr *keys, int member_col, double join_share);
 extern double sift_agg_scope_route_share(const struct SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share);
 extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
 /* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share priced keeps every granule (NULL: it cuts them) */
@@ -42,7 +44,7 @@ extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
 
 /* route.c: the router of the keys an expression of the run gives (one integer or an array of them) for scope ord of index, in cx; NULL when the summary cannot route */
-extern const struct SiftScopeRouter *sift_agg_scope_route_build(const struct SiftStoreOps *ops, Relation index, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap,
+extern const struct SiftScopeRouter *sift_agg_scope_route_build(const struct SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap,
 															  MemoryContext cx);
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);
 /* the router of the scan of spec: of its scope conjunct (agg/scope/marker.h), else of its route; NULL: every granule */

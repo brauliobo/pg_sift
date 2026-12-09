@@ -1,6 +1,6 @@
 # Options and Tuning
 
-`pg_sift` 6.0 ships **65 total configuration knobs**: 27 server settings (`sift.*`, 4 of them for the opt-in [Vulkan backend](GPU.md)), 13 `sift_col` reloptions, 14 `sift` (BM25) reloptions, and 11 `sift_table` options (5 core storage options plus the 6 analytical options it shares with `sift_col`: `scope`, `connect`, `preagg`, `sketches`, `skip_index`, `time_slice`). Most workloads run well with defaults, and most tables set none.
+`pg_sift` 6.0 ships **81 configuration knobs** across server settings and options for `sift_col`, `sift`, `sift_table`, `sift_proj`, and `sift_scope`. Most workloads run well with the defaults.
 
 **Everything that is strictly better is automatic and has no knob:** compression codec choice (FSST, ALP, byte-stream-split, dictionaries, sparse and 1-bit encodings), late materialization and direct-on-compressed filtering, per-granule skipping indexes (dictionary, small-integer bitset, exact set, and medium-cardinality Bloom), hybrid heap/column scans (including `Sift Hybrid Scan` of a `sift` BM25 index with a `sift_col` index or a `sift_table`) and runtime join filters, parallel build and compaction sizing, read streams and asynchronous I/O batching, time-bound pruning, range partitioning by `key_order` (the 5.x `key_cut` option is gone), change tracking by heap address on any table (no primary key needed), and primary-parent scope clustering. `sift.parallel_scan` is `on` by default and is only a kill switch.
 
@@ -102,6 +102,19 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
 | `sketches` | `''` | Sketch declarations | Store HLL distinct or KLL percentile sketches ([ANALYTICS.md](ANALYTICS.md)) |
 | `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md)) |
+
+### Scope Index (`sift_scope`) — 8 Reloptions
+
+| Option | Default | Values | Purpose |
+|---|---|---|---|
+| `base` | `'auto'` | `auto` or a covering index name | Choose the columnar base that supplies compressed parts ([SCOPES.md](SCOPES.md)) |
+| `dims` | `'auto'` | `auto` or a column list | Select the dimensions of the summary ([SCOPES.md](SCOPES.md)) |
+| `measures` | `'auto'` | `auto` or a measure list | Select the measures and optional bucket boundaries of the summary ([SCOPES.md](SCOPES.md)) |
+| `pairs` | `''` | scope paths | Declare the relations and columns that pair members with scope keys ([SCOPES.md](SCOPES.md)) |
+| `populate` | `sync` | `sync`, `async` | Build the summary at creation or populate it in the background ([SCOPES.md](SCOPES.md)) |
+| `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([SCOPES.md](SCOPES.md)) |
+| `ring_cols` | `'auto'` | `auto` or a column list | Select the additional columns for ordered reads ([SCOPES.md](SCOPES.md)) |
+| `topk` | `64` | integer | Cap the number of rows stored for each key and order column ([SCOPES.md](SCOPES.md)) |
 
 ### Full-Text Search Index (`sift`) — 14 Reloptions
 

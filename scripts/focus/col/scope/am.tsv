@@ -1,0 +1,1 @@
+col/scope/am	src/agg/scope/candidate.c:sift_agg_scope_candidate src/col/f2/scope/am.c:scope_build src/col/f2/scope/scope.c:sift_f2_scope_open_storage src/table/utility.c:prepare_drop_indexes

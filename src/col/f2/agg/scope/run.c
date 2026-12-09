@@ -22,6 +22,7 @@
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "pgstat.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
@@ -156,7 +157,7 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	st->nkeys = -1;
 	st->dset1_meas = -1;
 	if (st->rel != NULL && sift_keymap_type(st->spec->key_type))
-		st->km = sift_f2_scope_keymap(st->rel, st->spec->ord);
+		st->km = sift_f2_scope_plan_keymap(st->rel, st->spec->summary_oid, st->spec->ord);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	if (st->spec->key_given)
@@ -674,7 +675,6 @@ months_exact(const ScopeState *st)
 	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_zoned, zone_is_utc(session_timezone));
 }
 
-/* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since */
 static SiftF2Scope *
 open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
@@ -694,7 +694,7 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 		if (sp->has_dim_usage && sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63)
 			want_dim_bins = true;
 	}
-	return sift_f2_scope_open_keys_ex(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each, want_dim_bins);
+	return sift_f2_scope_open_plan(st->rel, sp->summary_oid, sp->summary_gen, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each, want_dim_bins);
 }
 
 static bool
@@ -736,7 +736,6 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		}
 		overflow = (rc < 0);
 	}
-	st->dim_ext.w_cur = st->w_cur;
 	st->sc = sc;
 	st->member_key_datum = st->emit_key && st->spec->by_member && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
@@ -769,11 +768,12 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	else
 		ok = read_summary(st, sc, w, keys, nkeys);
 	st->sc = NULL;
+	if (ok && sc->summary != NULL)
+		pgstat_count_index_scan(sc->summary);
 	sift_f2_scope_close(sc);
 	return ok;
 }
 
-/* each partition takes the place of the first in st while it is read; the first is back however the read ends */
 static bool
 read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
@@ -794,7 +794,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 			if (foreach_current_index(spec) > 0)
 			{
 				st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
-				st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
+				st->km = km == NULL ? NULL : sift_f2_scope_plan_keymap(st->rel, spec->summary_oid, spec->ord);
 			}
 			sift_errctx_push(&ctx, RelationGetRelid(st->rel));
 			ok = read_source(st, estate, w);
@@ -969,7 +969,7 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ScopeState *st = (ScopeState *) node;
 	const ScopeShow show = {st->rel, st->spec, st->spec->key_given ? linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs) : NULL, st->started ? st->nkeys : -1, st->fallback};
 
-	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", get_rel_name(st->spec->relid), es);
+	ExplainPropertyText(st->spec->is_table && !OidIsValid(st->spec->summary_oid) ? "Table" : "Index", get_rel_name(OidIsValid(st->spec->summary_oid) ? st->spec->summary_oid : st->spec->relid), es);
 	if (list_length(st->scopes) != 1)
 		ExplainPropertyInteger("Partitions Considered", NULL, list_length(st->scopes), es);
 	if (st->rel != NULL)

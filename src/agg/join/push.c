@@ -272,7 +272,7 @@ scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 
 	const SiftStoreOps *ops = ix != NULL ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 
-	if (ops == NULL || ops->scope == NULL || ops->scope->route_key == NULL || !ops->scope->route_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &ord, &key))
+	if (ops == NULL || ops->scope == NULL || ops->scope->route_key == NULL || !ops->scope->route_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &ord, &key, NULL))
 		return NIL;
 	return list_make2(makeInteger(ord), copyObject(key));
 }
@@ -719,7 +719,7 @@ scope_router(PushState *st, EState *estate)
 {
 	if (st->scope_key == NULL)
 		return NULL;
-	return sift_agg_scope_route_build(st->ops, st->index, st->scope_ord, st->scope_key, st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);
+	return sift_agg_scope_route_build(st->ops, st->index, InvalidOid, st->scope_ord, st->scope_key, st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);
 }
 
 /* One scan of the fact for the values of ids: each value is in one batch only, so the rows of the batches are the rows of the join */

@@ -1,0 +1,126 @@
+#include "postgres.h"
+
+#include "access/genam.h"
+#include "access/relation.h"
+#include "access/table.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+
+#include "agg/plan/part.h"
+#include "agg/scope/scope.h"
+#include "core/catalog.h"
+#include "core/derived.h"
+
+static bool
+null_predicate(const Node *n)
+{
+	return IsA(n, NullTest) && ((const NullTest *) n)->nulltesttype == IS_NULL && !((const NullTest *) n)->argisrow && IsA(((const NullTest *) n)->arg, Var);
+}
+
+static Oid
+scope_table_oid(const ScopePlan *p)
+{
+	return planner_rt_fetch(p->leaf == NULL ? p->fact->relid : p->leaf->relid, p->root)->relid;
+}
+
+void
+sift_agg_scope_open(ScopePlan *p)
+{
+	const Oid	relid = p->index == NULL ? scope_table_oid(p) : p->index->indexoid;
+	SiftStoreSchema sch;
+
+	if (p->index == NULL && p->table_opfamily == NULL && p->ops->schema(relid, true, &sch))
+		p->table_opfamily = sch.att_opfamily;
+	p->irel = relation_open(relid, AccessShareLock);
+	p->summary = p->summary_index != NULL ? index_open(p->summary_index->indexoid, AccessShareLock) : NULL;
+}
+
+/* A table of the format whose summary is current: its own versions decide the rows, so nothing is asked of track_changes or of a stale flag */
+bool
+sift_agg_scope_table_usable(ScopePlan *p)
+{
+	const Oid	relid = scope_table_oid(p);
+	Relation	rel;
+	bool		ok;
+
+	if ((p->ops = sift_store_ops_for_oid(relid, true)) == NULL || p->ops->scope != p->scope)
+		return false;
+	rel = table_open(relid, AccessShareLock);
+	ok = p->scope->readable(rel);
+	table_close(rel, NoLock);
+	return ok;
+}
+
+/* An index of the format over every row of the facts whose summary is current */
+bool
+sift_agg_scope_index_usable(ScopePlan *p, const IndexOptInfo *ix)
+{
+	Relation	irel;
+	bool		ok;
+
+	if ((ix->indpred != NIL && !ix->predOK) || ix->hypothetical || !sift_store_ops_may_own(ix->relam, false) || (p->ops = sift_store_ops_for_oid(ix->indexoid, false)) == NULL || p->ops->scope != p->scope)
+		return false;
+	foreach_ptr(Node, pred, ix->indpred)
+		if (!null_predicate(pred))
+			return false;
+	irel = index_open(ix->indexoid, AccessShareLock);
+	ok = p->scope->readable(irel);
+	index_close(irel, NoLock);
+	return ok;
+}
+
+void
+sift_agg_scope_close(ScopePlan *p)
+{
+	if (p->summary != NULL)
+		index_close(p->summary, NoLock);
+	relation_close(p->irel, NoLock);
+}
+
+int
+sift_agg_scope_count(const ScopePlan *p)
+{
+	return p->summary != NULL ? 1 : p->scope->nscopes(p->irel);
+}
+
+bool
+sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
+{
+	IndexOptInfo *base = ix;
+
+	p->summary_index = NULL;
+	if (ix->relam == sift_catalog()->scope_am)
+	{
+		Oid         oid;
+		Relation    heap;
+
+		if (p->scope->derived_layout == NULL || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
+			return false;
+		heap = table_open(scope_table_oid(p), AccessShareLock);
+		oid = sift_derived_base_oid(heap, ix->indexoid);
+		table_close(heap, NoLock);
+		base = NULL;
+		if (oid != scope_table_oid(p))
+		{
+			foreach_node(IndexOptInfo, candidate, rel->indexlist)
+				if (candidate->indexoid == oid && (candidate->indpred == NIL || candidate->predOK))
+				{
+					base = candidate;
+					break;
+				}
+			if (base == NULL)
+				return false;
+		}
+		p->ops = sift_store_ops_for_oid(oid, base == NULL);
+		if (p->ops == NULL || p->ops->scope != p->scope)
+			return false;
+		p->summary_index = p->leaf != NULL ? sift_agg_index_as_parent(p->root, p->leaf, p->fact->relid, ix) : ix;
+		if (p->summary_index == NULL)
+			return false;
+	}
+	else if (!sift_agg_scope_index_usable(p, ix))
+		return false;
+	p->leaf_index = base;
+	p->index = base != NULL && p->leaf != NULL ? sift_agg_index_as_parent(p->root, p->leaf, p->fact->relid, base) : base;
+	return base == NULL || p->index != NULL;
+}

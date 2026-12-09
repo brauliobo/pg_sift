@@ -131,7 +131,7 @@ route_why(const AggPlan *p, double join_rows)
 
 	if (r == NULL)
 		return p->route_why;
-	(void) sift_agg_scope_route_share(p->ops, p->relid, r->ord, r->keys, r->member_col, Min(join_rows / Max(p->rel->rows, 1.0), 1.0));
+	(void) sift_agg_scope_route_share_summary(p->ops, p->relid, r->summary_oid, r->ord, r->keys, r->member_col, Min(join_rows / Max(p->rel->rows, 1.0), 1.0));
 	return sift_agg_scope_route_why();
 }
 

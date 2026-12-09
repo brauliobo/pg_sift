@@ -10,6 +10,7 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "access/xact.h"
 #include "catalog/index.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/namespace.h"
@@ -21,11 +22,14 @@
 #include "executor/spi.h"
 #include "nodes/parsenodes.h"
 #include "storage/lmgr.h"
+#include "tcop/pquery.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
+#include "utils/snapmgr.h"
+#include "utils/portal.h"
 
 #include "col/api/rel.h"
 #include "core/cachebudget.h"
@@ -499,40 +503,55 @@ owns_drop_index(Oid oid)
 		object_ownercheck(NamespaceRelationId, get_rel_namespace(oid), GetUserId());
 }
 
+typedef struct DropIndexHeap
+{
+	Oid         oid;
+	LOCKMODE    lock;
+} DropIndexHeap;
+
 static void
 lock_drop_heap(const RangeVar *rv, Oid oid, Oid old_oid, void *arg)
 {
-	Oid        *heap = arg;
+	DropIndexHeap *heap = arg;
 	Oid         next = OidIsValid(oid) ? IndexGetRelation(oid, true) : InvalidOid;
 
-	if (next == *heap)
+	if (next == heap->oid)
 		return;
-	if (OidIsValid(*heap))
-		UnlockRelationOid(*heap, AccessExclusiveLock);
+	if (OidIsValid(heap->oid))
+		UnlockRelationOid(heap->oid, heap->lock);
 	if (OidIsValid(next))
-		LockRelationOid(next, AccessExclusiveLock);
-	*heap = next;
+		LockRelationOid(next, heap->lock);
+	heap->oid = next;
 }
 
+typedef struct DropIndexSession
+{
+	LockRelId   heap;
+	LockRelId   index;
+} DropIndexSession;
+
 static void
-prepare_drop_indexes(const DropStmt *stmt)
+prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 {
 	List       *drop = NIL;
 	List       *heaps = NIL;
 	Oid         col_am = sift_catalog()->col_am;
+	LOCKMODE    lock = stmt->concurrent ? ShareUpdateExclusiveLock : AccessExclusiveLock;
 
-	if (stmt->removeType != OBJECT_INDEX || stmt->concurrent || stmt->behavior != DROP_RESTRICT)
+	if (stmt->removeType != OBJECT_INDEX || stmt->behavior != DROP_RESTRICT ||
+		(stmt->concurrent && list_length(stmt->objects) != 1))
 		return;
 	foreach_ptr(List, names, stmt->objects)
 	{
 		RangeVar   *rv = makeRangeVarFromNameList(names);
 		Oid         oid = RangeVarGetRelid(rv, NoLock, true);
 		Oid         am = OidIsValid(oid) ? sift_relid_relam(oid) : InvalidOid;
-		Oid         heap = InvalidOid;
+		DropIndexHeap heap = {.lock = lock};
 
-		if (OidIsValid(am) && (am == col_am || sift_am_oid_is_derived(am)) && owns_drop_index(oid))
+		if (OidIsValid(am) && (am == col_am || sift_am_oid_is_derived(am)) && owns_drop_index(oid) &&
+			(!stmt->concurrent || get_rel_relkind(oid) == RELKIND_INDEX))
 		{
-			oid = RangeVarGetRelidExtended(rv, AccessExclusiveLock, RVR_MISSING_OK, lock_drop_heap, &heap);
+			oid = RangeVarGetRelidExtended(rv, lock, RVR_MISSING_OK, lock_drop_heap, &heap);
 			if (OidIsValid(oid))
 				drop = list_concat_unique_oid(drop, find_all_inheritors(oid, NoLock, NULL));
 		}
@@ -549,11 +568,15 @@ prepare_drop_indexes(const DropStmt *stmt)
 	}
 	foreach_oid(oid, heaps)
 	{
-		Relation    heap = try_table_open(oid, AccessExclusiveLock);
+		Relation    heap = try_table_open(oid, lock);
 
 		if (heap == NULL)
 			continue;
-		sift_derived_drop_bases(heap, drop);
+		if (sift_derived_drop_bases(heap, drop) && stmt->concurrent && heap->rd_rel->relpersistence != RELPERSISTENCE_TEMP)
+		{
+			session->heap = heap->rd_lockInfo.lockRelId;
+			session->index = (LockRelId) {.dbId = session->heap.dbId,.relId = linitial_oid(drop)};
+		}
 		table_close(heap, NoLock);
 	}
 	if (heaps != NIL)
@@ -565,6 +588,7 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 {
 	bool        options = false;
 	bool        rebind = false;
+	bool        scope_definition = false;
 	Oid         oid;
 	Oid         heapoid;
 
@@ -573,7 +597,12 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 		{
 			options = true;
 			foreach_node(DefElem, opt, (List *) cmd->def)
-				rebind |= strcmp(opt->defname, "base") == 0;
+			{
+				bool        base = strcmp(opt->defname, "base") == 0;
+
+				rebind |= base;
+				scope_definition |= !base && strcmp(opt->defname, "refresh") != 0 && strcmp(opt->defname, "populate") != 0;
+			}
 		}
 	if (!options)
 		return;
@@ -590,7 +619,12 @@ alter_derived(const AlterTableStmt *stmt, bool before)
 	if (before)
 	{
 		if (object_ownercheck(RelationRelationId, oid, GetUserId()))
+		{
+			if (scope_definition && sift_relid_relam(oid) == sift_catalog()->scope_am)
+				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("cannot change the definition of a sift_scope index"),
+								errhint("Create a new scope index with the desired definition.")));
 			LockRelationOid(heapoid, ShareUpdateExclusiveLock);
+		}
 	}
 	else
 	{
@@ -613,8 +647,8 @@ sift_derived_ddl(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED), errmsg("not fired by the event trigger manager")));
 	event = (EventTriggerData *) fcinfo->context;
 	stmt = event->parsetree;
-	if (IsA(stmt, DropStmt) && stmt != (const Node *) prepared_drop)
-		prepare_drop_indexes(castNode(DropStmt, stmt));
+	if (IsA(stmt, DropStmt) && stmt != (const Node *) prepared_drop && !castNode(DropStmt, stmt)->concurrent)
+		prepare_drop_indexes(castNode(DropStmt, stmt), NULL);
 	else if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_INDEX)
 		alter_derived(castNode(AlterTableStmt, stmt), strcmp(event->event, "ddl_command_start") == 0);
 	PG_RETURN_NULL();
@@ -635,9 +669,16 @@ wake_built_index(Oid oid)
 		return;
 	if (am == sift_catalog()->col_am)
 		sift_derived_request_for_base(index);
-	else if (index->rd_index->indisvalid)
+	else if (index->rd_index->indisvalid && sift_derived_wants_restart(index))
 		sift_derived_request(index);
 	index_close(index, AccessShareLock);
+}
+
+static bool
+is_maint_index_am(const char *am)
+{
+	return am != NULL && (strcmp(am, "sift_col") == 0 || strcmp(am, "sift_proj") == 0 ||
+						  strcmp(am, "sift_preagg") == 0 || strcmp(am, "sift_scope") == 0);
 }
 
 static void
@@ -653,7 +694,7 @@ wake_concurrent_build(Node *parse, bool reindex)
 	{
 		const IndexStmt *stmt = castNode(IndexStmt, parse);
 
-		if (!stmt->concurrent || (strcmp(stmt->accessMethod, "sift_col") != 0 && strcmp(stmt->accessMethod, "sift_proj") != 0))
+		if (!stmt->concurrent || !is_maint_index_am(stmt->accessMethod))
 			return;
 		rv = stmt->relation;
 		idxname = stmt->idxname;
@@ -691,7 +732,7 @@ wake_concurrent_build(Node *parse, bool reindex)
 }
 
 static void
-tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
+tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
 	Node	   *parse = pstmt->utilityStmt;
 	LOCKMODE	lock;
@@ -711,8 +752,8 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	check_brin_guard(parse);
 	check_lookup_types(parse, named, lock);
 	each_table(relids, formats, named, parse, call_before);
-	if (drop != NULL)
-		prepare_drop_indexes(drop);
+	if (drop != NULL && !drop->concurrent)
+		prepare_drop_indexes(drop, NULL);
 	PG_TRY();
 	{
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
@@ -739,6 +780,44 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 		sift_cache_discard_all();
 	each_table(relids, formats, named, parse, call_after);
 }
+
+static void
+tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
+{
+	Node	   *parse = pstmt->utilityStmt;
+	DropIndexSession session = {0};
+
+	if (IsA(parse, DropStmt) && castNode(DropStmt, parse)->concurrent && castNode(DropStmt, parse)->removeType == OBJECT_INDEX)
+	{
+		PreventInTransactionBlock(context == PROCESS_UTILITY_TOPLEVEL, "DROP INDEX CONCURRENTLY");
+		prepare_drop_indexes(castNode(DropStmt, parse), &session);
+	}
+	if (!OidIsValid(session.heap.relId))
+	{
+		tbl_utility_run(pstmt, query, readonly, context, params, env, dest, qc);
+		return;
+	}
+
+	/* PostgreSQL's concurrent drop requires a transaction with no assigned XID. Keep the same relation locks across the rebind commit. */
+	LockRelationIdForSession(&session.heap, ShareUpdateExclusiveLock);
+	LockRelationIdForSession(&session.index, ShareUpdateExclusiveLock);
+	PG_TRY();
+	{
+		PopActiveSnapshot();
+		CommitTransactionCommand();
+		StartTransactionCommand();
+		MemoryContextSwitchTo(PortalContext);
+		EnsurePortalSnapshotExists();
+		tbl_utility_run(pstmt, query, readonly, context, params, env, dest, qc);
+	}
+	PG_FINALLY();
+	{
+		UnlockRelationIdForSession(&session.index, ShareUpdateExclusiveLock);
+		UnlockRelationIdForSession(&session.heap, ShareUpdateExclusiveLock);
+	}
+	PG_END_TRY();
+}
+
 
 void
 sift_tbl_utility_init(void)

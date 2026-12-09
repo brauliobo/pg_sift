@@ -264,7 +264,7 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 }
 
 static SiftManifestScopeRef
-build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs)
+build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, SiftPartDesc *summary)
 {
 	Relation	rel = storage->summaries;
 	SiftF2Store *store = p->store;
@@ -282,7 +282,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
 		sift_f2s_maps_infer(p, cfg, &maps);
 	sift_f2s_lists_infer(p, cfg, &lists);
-	sift_f2s_spec_init(storage->base, store, cfg, p->snap, gen, &spec);
+	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, p->snap, gen, &spec);
 	spec.flags |= cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
 	excl_leaf = sift_f2s_decide(&shapes, cfg, store, spec.row_filter ? 0 : sift_f2s_clustering(p, pm), &spec);
 	p->excl_leaf = excl_leaf;
@@ -301,7 +301,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	return sift_f2s_write_object(rel, cfg->ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs);
+	return sift_f2s_write_object(rel, cfg->ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary);
 }
 
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */
@@ -323,7 +323,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	p = sift_f2s_parts_new(rel, store, heap, &cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
 	par = sift_f2s_par_begin(heap, rel, &cfg, pm, p, snap);
-	ref = build_summary_parts(&storage, p, &cfg, par, keep_pairs);
+	ref = build_summary_parts(&storage, p, &cfg, par, keep_pairs, NULL);
 	sift_spm_free(pm);
 	if (p->gcx != NULL)
 		MemoryContextDelete(p->gcx);
@@ -332,7 +332,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 
 SiftManifestScopeRef
 sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord, const SiftScopeOptions *options,
-						 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap)
+						 const SiftManifestRead *parts, SiftScopePairMap *pairs, Snapshot snap, SiftPartDesc *summary)
 {
 	Relation	base = storage->base;
 	SiftF2Store *store = sift_f2_store_open(base);
@@ -342,13 +342,20 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, int ord
 	SiftF2ScopeParts *p;
 	SiftManifestScopeRef ref;
 
-	sift_f2s_cfg_options(base, store, ord, options, &cfg);
+	sift_f2s_cfg_options(base, store, ord, options, &cfg, false);
 	cfg.summary = storage->summaries->rd_locator;
+	cfg.owner = sift_scope_am_owner(storage);
 	if (!cfg.explicit_rings)
 		cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
+	if (pairs == NULL)
+	{
+		cfg.mem = sift_f2s_mem_open(fact, cfg.owner, store, &cfg, true);
+		pairs = sift_f2s_build_pairs(fact, cfg.owner, &cfg, snap, sift_f2s_key_map(fact, cfg.owner, cfg.spec, true));
+		cfg.mem = sift_f2s_mem_open(fact, cfg.owner, store, &cfg, false);
+	}
 	p = sift_f2s_parts_new(base, store, fact, &cfg, snap, pairs, sift_f2s_parts_in_manifest(parts));
 	sift_f2s_parts_of_manifest(p, parts);
-	ref = build_summary_parts(storage, p, &cfg, NULL, false);
+	ref = build_summary_parts(storage, p, &cfg, NULL, false, summary);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return ref;
@@ -561,7 +568,7 @@ sift_f2_scope_move(Relation rel, int ord)
 				input.fill = copy_summary;
 				input.fill_arg = &copy;
 			}
-			ref = sift_f2s_write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+			ref = sift_f2s_write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows, NULL);
 			moved = true;
 		}
 	}

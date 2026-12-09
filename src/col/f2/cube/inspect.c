@@ -8,14 +8,21 @@
  */
 #include "postgres.h"
 
+#include "access/table.h"
+#include "catalog/index.h"
+#include "catalog/pg_class_d.h"
 #include "catalog/pg_type_d.h"
 #include "funcapi.h"
 #include "storage/lmgr.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/scope/storage.h"
 #include "col/scope/scope.h"
+#include "core/catname.h"
 #include "core/damage.h"
+#include "core/horizon.h"
 #include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_scope_stats);
@@ -53,7 +60,7 @@ roots_with_ring(const SiftScopeMeta *m)
 }
 
 static void
-scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, const SiftManifestScopeRef *ref)
+scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, Relation base, const SiftManifestScopeRef *ref)
 {
 	SiftPart   *part = sift_part_open(r->rel, ref->header_blk, ref->meta_gen, 0);
 	SiftScopeMeta m;
@@ -75,7 +82,7 @@ scope_row(ReturnSetInfo *rsi, const SiftApiRel *r, const SiftManifestScopeRef *r
 	v[SC_L2_ROOTS] = Int32GetDatum((int32) m.hdr.nkeys);
 	v[SC_TOPK_KEYS] = Int32GetDatum(roots_with_ring(&m));
 	v[SC_BYTES] = Int64GetDatum((int64) part->hdr.stream_bytes);
-	nulls[SC_DIRTY_KEYS] = !sift_f2_scope_current(r->rel, ref->scope_ord);
+	nulls[SC_DIRTY_KEYS] = base != NULL ? !sift_scope_am_current(base, r->rel, &m) : !sift_f2_scope_current(r->rel, ref->scope_ord);
 	v[SC_DIRTY_KEYS] = Int32GetDatum(0);
 	v[SC_CLUSTERED] = BoolGetDatum((m.hdr.flags & SIFT_SMETA_CLUSTERED) != 0);
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
@@ -87,13 +94,36 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
+	bool		is_scope = false;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS, SC_NCOLS);
-	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
+	r = sift_api_open_scope(PG_GETARG_OID(0), AccessShareLock, &is_scope);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no scopes", RelationGetRelationName(r.rel))));
-	if (r.peek.major == SIFT_FORMAT2_MAJOR)
+	if (is_scope && r.rel->rd_rel->relkind == RELKIND_INDEX && r.peek.major == SIFT_FORMAT2_MAJOR)
+	{
+		Relation	heap = table_open(sift_rel_must_exist(IndexGetRelation(RelationGetRelid(r.rel), false)), NoLock);
+		SiftDerivedBase base = sift_derived_bind(heap, r.rel);
+		SiftManifestScopeRef ref;
+
+		if (base.rel != NULL && sift_scope_am_ref(&(SiftScopeStorage) {base.rel, r.rel}, &ref))
+		{
+			sift_horizon_vacuum_read_begin(r.rel);
+			PG_TRY();
+			{
+				scope_row(rsi, &r, base.rel, &ref);
+			}
+			PG_FINALLY();
+			{
+				sift_horizon_vacuum_read_end(r.rel);
+			}
+			PG_END_TRY();
+		}
+		sift_derived_base_close(&base, heap);
+		table_close(heap, NoLock);
+	}
+	else if (!is_scope && r.peek.major == SIFT_FORMAT2_MAJOR)
 	{
 		SiftColMetaPageData meta = sift_col_meta_read(r.rel);
 		int			nref;
@@ -101,7 +131,7 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 
 		for (int i = 0; i < nref; i++)
 			if (refs[i].flags & SIFT_SCOPEREF_ACTIVE)
-				scope_row(rsi, &r, &refs[i]);
+				scope_row(rsi, &r, NULL, &refs[i]);
 	}
 	sift_api_close(&r, AccessShareLock);
 	return (Datum) 0;

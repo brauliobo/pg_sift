@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "commands/explain.h"
 #include "utils/array.h"
 #include "utils/datum.h"
@@ -86,11 +87,16 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 void
 sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 {
-	ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(s->rel), scope_name(s->rel, s->spec->ord)), es);
+	Relation    summary = OidIsValid(s->spec->summary_oid) ? index_open(s->spec->summary_oid, AccessShareLock) : s->rel;
+	const char *name = scope_name(summary, s->spec->ord);
+
+	ExplainPropertyText("Scope Index", psprintf("%s (%s)", RelationGetRelationName(summary), name), es);
 	show_keys(s, ps, ancestors, es);
 	ExplainPropertyText("Scope Row Matching", s->spec->once ? "Once per member" : "Once per matching key and member", es);
 	if (s->spec->by_key || s->spec->grouped_const)
-		ExplainPropertyText("Scope Group Key", scope_name(s->rel, s->spec->ord), es);
+		ExplainPropertyText("Scope Group Key", name, es);
+	if (summary != s->rel)
+		index_close(summary, NoLock);
 	if (s->fallback != NULL)
 		ExplainPropertyText("Scope Fallback", s->fallback, es);
 }

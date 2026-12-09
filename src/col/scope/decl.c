@@ -272,7 +272,7 @@ sift_scope_relation(Relation heap, Relation index, const SiftScopeSpec *s, Relat
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope \"%s\": column \"%s\" %s", s->key_name, s->fk, why),
 						errhint("The member key is an int2, int4, int8, text, varchar or uuid column.")));
 	named = get_attnum(RelationGetRelid(heap), s->key_name);
-	if (named != InvalidAttrNumber && sift_conn_index_column(index, named) != InvalidAttrNumber)
+	if (sift_col_is_index(index) && named != InvalidAttrNumber && sift_conn_index_column(index, named) != InvalidAttrNumber)
 		ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN), errmsg("scope \"%s\": the name of the derived key is a column of this index", s->key_name),
 						errhint("Give the derived key a name that no column of the index has: key_order names a column or a derived key.")));
 	open_table(heap, s, &s->rel, rel);
@@ -537,7 +537,8 @@ sync_edges(Oid index, List *keep)
 	CommandCounterIncrement();
 	foreach_oid(edge, dependent_indexes(index))
 	{
-		if (sift_col_is_index_oid(edge) && !sift_scope_is_journal(edge))
+		if (sift_col_is_index_oid(edge) && (!sift_scope_is_journal(edge) ||
+			(get_rel_relam(index) == sift_catalog()->scope_am && IndexGetRelation(edge, true) == IndexGetRelation(index, true))))
 			continue;
 		if (list_member_oid(keep, edge))
 			present = lappend_oid(present, edge);
@@ -738,7 +739,8 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 			   *keys = NIL,
 			   *opened = NIL;
 
-	if (specs != NULL && (!sift_col_is_index(index) || heap->rd_rel->relam != HEAP_TABLE_AM_OID))
+	if (specs != NULL && index->rd_rel->relam != sift_catalog()->scope_am &&
+		(!sift_col_is_index(index) || heap->rd_rel->relam != HEAP_TABLE_AM_OID))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope: the index must be a sift_col index on a heap table"),
 						errhint("Declare a scope on a sift_col index of a heap table.")));
 	if (specs != NULL && !sticky && heap->rd_rel->relispartition)
@@ -786,7 +788,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 	list_free_deep(keys);
 	list_free_deep(needs);
 	list_free(opened);
-	if (specs != NULL && !sticky)
+	if (specs != NULL && !sticky && sift_col_is_index(index))
 		record_limits(index, specs);
 }
 

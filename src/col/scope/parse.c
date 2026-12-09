@@ -6,10 +6,13 @@
 #include <ctype.h>
 
 #include "utils/memutils.h"
+#include "utils/lsyscache.h"
+#include "utils/builtins.h"
 #include "utils/rel.h"
 
 #include "core/ring.h"
 #include "col/am.h"
+#include "core/catalog.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
@@ -233,7 +236,7 @@ static const SiftCacheKind specs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_specs", 
 SiftScopeSpecs *
 sift_scope_specs(Relation index)
 {
-	const char *text = index->rd_index != NULL ? sift_col_options_scope(index) : sift_table_scope_option(index);
+	const char *text;
 	static bool registered;
 	const char *err = NULL;
 	SiftScopeSpecs *s;
@@ -242,6 +245,17 @@ sift_scope_specs(Relation index)
 				old;
 	int			slot;
 
+	if (index->rd_rel->relam == sift_catalog()->scope_am)
+	{
+		const char *pairs = sift_scope_am_pairs(index);
+		AttrNumber	member = index->rd_index->indkey.values[0];
+
+		if (pairs == NULL || member <= 0)
+			return NULL;
+		text = psprintf("_scope: %s -> %s", quote_identifier(get_attname(index->rd_index->indrelid, member, false)), pairs);
+	}
+	else
+		text = index->rd_index != NULL ? sift_col_options_scope(index) : sift_table_scope_option(index);
 	if (text[0] == '\0' || strcmp(text, "off") == 0)
 		return NULL;
 	for (int i = 0; i < SPECS_MEMO_N; i++)

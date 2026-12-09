@@ -10,6 +10,7 @@
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "utils/memutils.h"
+#include "utils/lsyscache.h"
 #include "utils/timestamp.h"
 
 #include "agg/stats.h"
@@ -28,6 +29,34 @@
 #include "core/sql/inspect_ops.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
+
+void
+sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+{
+	SiftDerivedLedger *l = &build->ledger;
+
+	if (l->n == build->capacity)
+	{
+		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
+
+		const int   max_records = MaxAllocSize / sizeof(*l->records);
+
+		if (l->n == max_records)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
+					errhint("Use separate projection indexes on table partitions.")));
+		build->capacity = Min(Max(build->capacity * 2, 16), max_records);
+		/* check-memory: allow the records for a snapshot of the compressed base parts */
+		l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, build->capacity) :
+			palloc_array(SiftDerivedRecord, build->capacity);
+		MemoryContextSwitchTo(old);
+	}
+	if (l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
+		l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+	l->records[l->n++] = *record;
+	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+		l->header.total_linked_rows += record->part.nrows;
+	l->header.total_derived_bytes += record->part.nbytes;
+}
 
 static int
 source_cmp(const void *a, const void *b)
@@ -59,34 +88,6 @@ compressed_parts(const SiftPlanSnapshot *plan, int *n)
 		}
 	qsort(parts, *n, sizeof(*parts), source_cmp);
 	return parts;
-}
-
-void
-sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
-{
-	SiftDerivedLedger *l = &build->ledger;
-
-	if (l->n == build->capacity)
-	{
-		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
-
-		const int   max_records = MaxAllocSize / sizeof(*l->records);
-
-		if (l->n == max_records)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
-					errhint("Use separate projection indexes on table partitions.")));
-		build->capacity = Min(Max(build->capacity * 2, 16), max_records);
-		/* check-memory: allow the records for a snapshot of the compressed base parts */
-		l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, build->capacity) :
-			palloc_array(SiftDerivedRecord, build->capacity);
-		MemoryContextSwitchTo(old);
-	}
-	if (l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
-		l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
-	l->records[l->n++] = *record;
-	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
-		l->header.total_linked_rows += record->part.nrows;
-	l->header.total_derived_bytes += record->part.nbytes;
 }
 
 static bool
@@ -157,12 +158,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more)
 {
+	const SiftDerivedOps *ops = sift_derived_ops(index);
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger previous;
 	SiftDerivedBuild *build = palloc0(sizeof(*build));
 	SiftDerivedLinkHeader *header = &build->ledger.header;
 	const SiftPlanSnapshot *plan = NULL;
-	const SiftDerivedOps *ops = sift_derived_ops(index);
 	bool        same;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	volatile bool changed = false;
@@ -196,9 +197,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
 					header->derived_state = SIFT_DERIVED_BUILDING;
 			}
-			changed = !same || header->derived_state != previous.header.derived_state ||
-				header->synced_base_manifest_version != previous.header.synced_base_manifest_version || build->ledger.n != previous.n ||
-				(previous.n > 0 && memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) != 0);
+			changed = !same || header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
+				header->derived_state != previous.header.derived_state || build->ledger.n != previous.n ||
+				(previous.n > 0 && build->ledger.n == previous.n && memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) != 0);
 			if (changed)
 				sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
 			else
@@ -297,7 +298,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 
 	/* The table lock excludes index DDL while binding, before taking the derived index lock. */
 	index = index_open(indexoid, NoLock);
-	if (sift_derived_ops(index) == NULL || !index->rd_index->indisvalid)
+	if (!sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid)
 	{
 		index_close(index, NoLock);
 		table_close(heap, ShareUpdateExclusiveLock);
@@ -340,6 +341,7 @@ sift_derived_maintain(Oid indexoid, MaintainResult *res)
 	Relation    heap = table_open(IndexGetRelation(indexoid, false), AccessShareLock);
 
 	sift_inspect_maintain_table_acl(heap);
+	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
 	res->busy = derived_step(indexoid, res) == SIFT_MSTEP_BUSY;
 	table_close(heap, AccessShareLock);
 }

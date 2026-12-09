@@ -134,6 +134,7 @@ agg/safety.c
 agg/safety.h
 agg/safety_rls.c
 agg/scan_src.h
+agg/scope/candidate.c
 agg/scope/dim_compose.c
 agg/scope/dim_expr.c
 agg/scope/dim_expr.h
@@ -912,6 +913,7 @@ col/f2/scan/verdict.c
 col/f2/scan/zones.c
 col/f2/scope/added.c
 col/f2/scope/added_keys.c
+col/f2/scope/am.c
 col/f2/scope/bridge.c
 col/f2/scope/bridge.h
 col/f2/scope/build.c

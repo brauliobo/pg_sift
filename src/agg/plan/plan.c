@@ -806,10 +806,7 @@ sift_agg_add_group_path(AggPlan *p, RelOptInfo *output_rel, List *group_exprs, L
 { p->out = output_rel; sift_agg_add_join_path(p, group_exprs, having, NIL, 0, 0, p->rel->rows); }
 
 const CustomPathMethods *
-sift_agg_group_methods(void)
-{
-	return &sift_agg_group_path_methods;
-}
+sift_agg_group_methods(void) { return &sift_agg_group_path_methods; }
 /* The paths of the one relation of input_rel: its table, or each index of it that holds what the statement reads; extra is NULL below the grouping stage (SELECT DISTINCT) */
 void
 sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
@@ -994,6 +991,8 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	if (OidIsValid(spec->text_indexoid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->text_indexoid);
+	if (spec->route != NULL && OidIsValid(spec->route->summary_oid))
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->route->summary_oid);
 	for (int k = 0; k < spec->nparts; k++)
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->part_index[k]);
 	return &cs->scan.plan;

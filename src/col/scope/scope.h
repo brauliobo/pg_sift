@@ -61,6 +61,7 @@ typedef struct SiftScopeSpecs
 extern SiftScopeSpecs *sift_scope_parse(const char *text, const char **err);
 extern const char *sift_table_scope_option(Relation rel);
 /* The scopes an index declares, or a sift_table (its option scope as its store holds it): ERROR for text that does not parse, NULL when it declares none */
+extern const char *sift_scope_am_pairs(Relation index);
 extern SiftScopeSpecs *sift_scope_specs(Relation index);
 /* The table the scopes are over: the heap of a sift_col index, a sift_table itself. A sift_table records no btree of its pairs: sift_scope_relation_index answers the plain unique one of the rule, InvalidOid with nothing open when there is none */
 extern Oid	sift_scope_fact_oid(Relation owner);
