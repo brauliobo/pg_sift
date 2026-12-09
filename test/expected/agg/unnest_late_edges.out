@@ -78,22 +78,22 @@ SELECT q, (check_q(q)).* FROM (VALUES
 	-- the cast of q, read before r, raises where the FILTER of its sum leaves the element out: r of that element is still read
 	($$SELECT sum((e->>'q')::int4) FILTER (WHERE e->>'kind' = 'a'), sum((e->>'r')::int4) FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e$$)
 ) v(q);
-                                                                               q                                                                               |       node       | same |                       got                       
----------------------------------------------------------------------------------------------------------------------------------------------------------------+------------------+------+-------------------------------------------------
- SELECT count(*), count(d.label) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e LEFT JOIN dim_a d ON d.id = e.value::int4                                      | Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
- SELECT count(*), count(g.tier) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                                +| Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
-                 LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.tier < e.value::int4                                               |                  |      | 
- SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
-                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.tier < e.value::int4                                                                |                  |      | 
- SELECT count(*), count(g.group_id) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                            +| Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
-                 LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                           |                  |      | 
- SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Join Filter | t    | error: cannot cast jsonb string to type integer
-                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                                            |                  |      | 
- SELECT count(*) FILTER (WHERE g.flag_a AND e.key = 'b'), sum(e.value::int4) FILTER (WHERE e.key = 'a') FROM fm f                                             +| Sift Aggregate   | t    | (871,8444)
-                 JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL               |                  |      | 
- SELECT count(*) FILTER (WHERE g.flag_a AND e->>'kind' = 'b'), sum((e->>'q')::int4) FILTER (WHERE e->>'kind' = 'a') FROM fx f                                 +| Sift Aggregate   | t    | (871,8444)
-                 JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL |                  |      | 
- SELECT sum((e->>'q')::int4) FILTER (WHERE e->>'kind' = 'a'), sum((e->>'r')::int4) FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e                | Sift Aggregate   | t    | (35997,72005)
+                                                                               q                                                                               |         node         | same |                       got                       
+---------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------+------+-------------------------------------------------
+ SELECT count(*), count(d.label) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e LEFT JOIN dim_a d ON d.id = e.value::int4                                      | Sift Aggregate       | t    | error: cannot cast jsonb string to type integer
+ SELECT count(*), count(g.tier) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                                +| Sift Aggregate       | t    | error: cannot cast jsonb string to type integer
+                 LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.tier < e.value::int4                                               |                      |      | 
+ SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Aggregate       | t    | error: cannot cast jsonb string to type integer
+                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.tier < e.value::int4                                                                |                      |      | 
+ SELECT count(*), count(g.group_id) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                            +| Sift Aggregate       | t    | error: cannot cast jsonb string to type integer
+                 LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                           |                      |      | 
+ SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Batch Aggregate | t    | error: cannot cast jsonb string to type integer
+                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                                            |                      |      | 
+ SELECT count(*) FILTER (WHERE g.flag_a AND e.key = 'b'), sum(e.value::int4) FILTER (WHERE e.key = 'a') FROM fm f                                             +| Sift Aggregate       | t    | (871,8444)
+                 JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL               |                      |      | 
+ SELECT count(*) FILTER (WHERE g.flag_a AND e->>'kind' = 'b'), sum((e->>'q')::int4) FILTER (WHERE e->>'kind' = 'a') FROM fx f                                 +| Sift Aggregate       | t    | (871,8444)
+                 JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL |                      |      | 
+ SELECT sum((e->>'q')::int4) FILTER (WHERE e->>'kind' = 'a'), sum((e->>'r')::int4) FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e                | Sift Aggregate       | t    | (35997,72005)
 (8 rows)
 
 -- the error of the cast, raised for the pair the residual condition reads, is the statement's

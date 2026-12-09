@@ -360,8 +360,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	shape.build_width = ip->pathtarget->width;
 	classify(joinrel, outerrel, innerrel, jointype, extra->restrictlist, &shape, &okeys, &ikeys, &resid, &post);
 	if (sift_shape_join(&shape, &type) != SSV_OK ||
-		(bms_nonempty_difference(root->all_baserels, joinrel->relids) && sift_agg_join_search_quals_raise(root)) ||
-		sift_agg_join_path_raises(root, op, extra->restrictlist) || sift_agg_join_path_raises(root, ip, NIL))
+		sift_agg_join_search_paths_raise(root, joinrel->relids, op, ip, extra->restrictlist))
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);

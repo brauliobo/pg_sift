@@ -130,6 +130,7 @@ extern bool sift_agg_join_has_custom_path(const Path *p);
 extern bool sift_agg_join_has_opaque_custom_path(const Path *p);
 extern bool sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt);
 extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals);
+extern bool sift_agg_join_search_paths_raise(PlannerInfo *root, Relids join_rels, const Path *outer, const Path *inner, const List *joinquals);
 extern bool sift_agg_join_need_block(PlannerInfo *root);
 extern bool sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block);
 extern bool sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p);

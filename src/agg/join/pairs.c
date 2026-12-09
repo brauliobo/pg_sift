@@ -14,6 +14,7 @@
 
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
+#include "agg/join/join.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/qual.h"
@@ -501,20 +502,31 @@ path_tree_raises(PlannerInfo *root, const Path *p)
 	}
 }
 
+static bool
+path_base_raises(PlannerInfo *root, const Path *p, bool root_quals_raise)
+{
+	Relids		rels = IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids;
+
+	return (root_quals_raise || !bms_is_subset(rels, root->all_baserels)) && sift_agg_join_dim_quals_raise(root, rels);
+}
+
 bool
 sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals)
 {
-	Relids		rels;
-	bool		raises;
+	return agg_planned_rinfos_may_raise(root, joinquals) ||
+		(p != NULL && (path_base_raises(root, p, true) || path_tree_raises(root, p)));
+}
 
-	if (agg_planned_rinfos_may_raise(root, joinquals))
-		return true;
-	if (p == NULL)
-		return false;
-	rels = bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
-	raises = sift_agg_join_dim_quals_raise(root, rels) || path_tree_raises(root, p);
-	bms_free(rels);
-	return raises;
+/* A quiet full set of base relations proves its subsets quiet. Path-local expressions still need their own check. */
+bool
+sift_agg_join_search_paths_raise(PlannerInfo *root, Relids join_rels, const Path *outer, const Path *inner, const List *joinquals)
+{
+	const bool root_quals_raise = sift_agg_join_search_quals_raise(root);
+
+	return (root_quals_raise && bms_nonempty_difference(root->all_baserels, join_rels)) ||
+		agg_planned_rinfos_may_raise(root, joinquals) ||
+		path_base_raises(root, outer, root_quals_raise) || path_tree_raises(root, outer) ||
+		path_base_raises(root, inner, root_quals_raise) || path_tree_raises(root, inner);
 }
 
 bool
