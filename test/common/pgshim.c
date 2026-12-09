@@ -102,6 +102,8 @@ static Chunk arena = {&arena, &arena, 0, 0};
 static Chunk kept = {&kept, &kept, 0, 0};	/* the chunks pgshim_keep made permanent, never freed at a reset */
 static MemoryContextCallback *reset_cbs;
 static size_t live;
+static size_t peak_baseline;
+static size_t peak_live;
 
 #define MAX_LIVE ((size_t) 3 << 30)	/* the "server" is out of memory beyond this */
 
@@ -136,6 +138,7 @@ chunk_alloc(size_t size, size_t align, int flags)
 	arena.next->prev = c;
 	arena.next = c;
 	live += size;
+	peak_live = Max(peak_live, live);
 	if (flags & MCXT_ALLOC_ZERO)
 		memset(c + 1, 0, size);
 	return c + 1;
@@ -173,6 +176,18 @@ pgshim_live_bytes(void)
 	for (Chunk *c = arena.next; c != &arena; c = c->next)
 		n += c->size;
 	return n;
+}
+
+void
+pgshim_reset_peak_bytes(void)
+{
+	peak_baseline = peak_live = live;
+}
+
+size_t
+pgshim_peak_bytes(void)
+{
+	return peak_live - peak_baseline;
 }
 
 void

@@ -25,28 +25,6 @@
 volatile sig_atomic_t InterruptPending = false;
 int			temp_file_limit = -1;
 
-static bool sampling_mem = false;
-static size_t sample_peak = 0;
-static uint32 append_ticks = 0;
-
-static inline void
-sample_mem_now(void)
-{
-	if (sampling_mem)
-	{
-		size_t		cur = pgshim_live_bytes();
-
-		if (cur > sample_peak)
-			sample_peak = cur;
-	}
-}
-
-void
-ProcessInterrupts(void)
-{
-	sample_mem_now();
-}
-
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
@@ -86,8 +64,6 @@ rawbuf_append(void *arg, const void *bytes, uint64 len)
 {
 	RawBuf	   *b = arg;
 
-	if ((++append_ticks & 127U) == 0)
-		sample_mem_now();
 	if (len == 0)
 		return;
 	if (b->len + len > b->cap)
@@ -359,15 +335,16 @@ seed_world_dict(SiftScopeBuild *b, MemWorld *w)
 
 /* Builds granules [g0, g1) within budget and measures peak RAM specifically during sift_scope_build_end() */
 static size_t
-run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint64 budget, RawBuf *out, SiftScopeBuildStats *stats)
+run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint32 flags, uint64 budget,
+				   RawBuf *out, SiftScopeBuildStats *stats)
 {
 	SiftScopeWrite wr = {.append = rawbuf_append, .arg = out};
 	SiftScopeBuildSpec spec = world_spec(w, &wr);
 	SiftScopeGranSource src = {w, world_head, NULL, NULL, world_rows, NULL, NULL};
 	SiftScopeBuild *b;
-	size_t		base_live;
 
 	rawbuf_init(out);
+	spec.flags |= flags;
 	spec.mem_budget = budget;
 	b = sift_scope_build_begin(&spec, pm);
 	seed_world_dict(b, w);
@@ -376,16 +353,9 @@ run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint
 	for (uint32 g = g0; g < g1; g++)
 		sift_scope_build_on_granule(b, &src, g);
 
-	base_live = pgshim_live_bytes();
-	sample_peak = base_live;
-	append_ticks = 0;
-	sampling_mem = true;
-	InterruptPending = true;
+	pgshim_reset_peak_bytes();
 	sift_scope_build_end(b, NULL, stats);
-	sample_mem_now();
-	InterruptPending = false;
-	sampling_mem = false;
-	return sample_peak > base_live ? sample_peak - base_live : 0;
+	return pgshim_peak_bytes();
 }
 
 /* Runs 2-participant sift_scope_merge() and measures peak working RAM */
@@ -400,7 +370,6 @@ run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const Ra
 				m1 = {0};
 	SiftScopeMergeSrc msrc[2];
 	SiftScopePartMapEntry parts[M_NPARTS];
-	size_t		base_live;
 
 	rawbuf_init(out);
 	SIFT_CHECK(sift_scope_meta_open_range(&m0, &s0, 0));
@@ -410,19 +379,12 @@ run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const Ra
 	msrc[0] = (SiftScopeMergeSrc) {&m0, 0};
 	msrc[1] = (SiftScopeMergeSrc) {&m1, 0};
 
-	base_live = pgshim_live_bytes();
-	sample_peak = base_live;
-	append_ticks = 0;
-	sampling_mem = true;
-	InterruptPending = true;
+	pgshim_reset_peak_bytes();
 	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec, .pm = pm, .parts = parts, .nparts = M_NPARTS, .src = msrc, .nsrc = 2}, NULL);
-	sample_mem_now();
-	InterruptPending = false;
-	sampling_mem = false;
 
 	sift_scope_meta_close(&m0);
 	sift_scope_meta_close(&m1);
-	return sample_peak > base_live ? sample_peak - base_live : 0;
+	return pgshim_peak_bytes();
 }
 
 /* Verifies full decoded parity across every section: L1, L2, Year, DayBlock, Excl, MonthMap, TopK, Dict, EntityMonth */
@@ -608,9 +570,102 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 	sift_scope_meta_close(&b);
 }
 
+static void
+verify_float_spill_order(void)
+{
+	const double values[] = {0x1p54, -0x1p54, 1.0};
+	const struct
+	{
+		uint32		flags;
+		uint32		first_batch;
+		uint32		spills;
+		double		sum;
+	} cases[] = {
+		{0, 1, 1, 1.0},
+		{SIFT_SMETA_L1_MEAS_ONLY, 1, 3, 0.0},
+		{SIFT_SMETA_L1_MEAS_ONLY, 2, 2, 1.0}
+	};
+	MemWorld   *w = world_create(1);
+	SiftScopePairMap *pm = world_pairs(1);
+	const int64 time = w->time[0];
+	const int32 day = sift_scope_day_of(time);
+
+	for (uint32 g = 0; g < lengthof(values); g++)
+		for (uint32 j = 0; j < w->grows; j++)
+		{
+			const uint32 row = g * w->grows + j;
+
+			w->time[row] = time;
+			w->meas[0][row] = f8_bits(values[g]);
+			w->mnull[0][row] = j != 0 && !w->excl_null[row];
+		}
+
+	for (size_t i = 0; i < lengthof(cases); i++)
+	{
+		RawBuf out = {0};
+		SiftScopeWrite wr = {.append = rawbuf_append, .arg = &out};
+		SiftScopeBuildSpec spec = world_spec(w, &wr);
+		SiftScopeGranSource src = {w, world_head, NULL, NULL, world_rows, NULL, NULL};
+		SiftScopeBuildStats stats;
+		SiftScopeMeta meta = {0};
+		const uint32 first_batch = cases[i].first_batch;
+		const int	minor = cases[i].flags != 0;
+		const double expected = cases[i].sum;
+		SiftScopeBuild *b;
+
+		spec.flags |= cases[i].flags;
+		spec.mem_budget = first_batch == 1 ? 1 : M_BUDGET;
+		spec.pool_limit = 1;
+		spec.nrows = lengthof(values) * w->grows;
+		b = sift_scope_build_begin(&spec, pm);
+		seed_world_dict(b, w);
+		(void) sift_scope_build_add_part(b, 100, lengthof(values));
+		for (uint32 g = 0; g < lengthof(values); g++)
+		{
+			sift_scope_build_on_granule(b, &src, g);
+			if (g + 2 == first_batch)
+			{
+				MemoryContext old = MemoryContextSwitchTo(b->mcxt);
+
+				sift_sbld_flush_l1(b, b->acc[0], true);
+				sift_sbld_account(b, b->acc[0]);
+				MemoryContextSwitchTo(old);
+				b->budget = 1;
+			}
+		}
+		sift_scope_build_end(b, NULL, &stats);
+
+		SIFT_CHECKF(stats.l1_flushes == lengthof(values) && stats.l2_spills == cases[i].spills,
+					"Format 2.%d: L1 flushes=%llu, L2 spills=%llu", minor,
+					(unsigned long long) stats.l1_flushes, (unsigned long long) stats.l2_spills);
+		SIFT_CHECK(sift_scope_meta_open(&meta, out.data, out.len));
+		for (uint32 excl = 0; excl < 2; excl++)
+		{
+			SiftScopeCubeAcc cube = {0};
+			const bool found = excl ? sift_scope_excl_dayrange_cube(&meta, 0, day, day, &cube) :
+				sift_scope_key_dayrange_cube(&meta, 0, day, day, &cube);
+			const uint64 count = cube.row_count - cube.leaf[0].nnull;
+			const double sum = cube.leaf[0].sum_f;
+			const double avg = count > 0 ? sum / (double) count : 0;
+
+			SIFT_CHECKF(found && count == 3 && f8_bits(sum) == f8_bits(expected) && f8_bits(avg) == f8_bits(expected / 3.0),
+						"Format 2.%d first batch=%u excl=%u: daily float8 SUM=%g AVG=%.17g, expected SUM=%g AVG=%.17g",
+						minor, first_batch, excl, sum, avg, expected, expected / 3.0);
+			sift_scube_free(&cube);
+		}
+		printf("Format 2.%d float8 spills=%u first batch=%u: expected daily SUM=%g AVG=%.17g, live and excluded\n",
+			   minor, cases[i].spills, first_batch, expected, expected / 3.0);
+		sift_scope_meta_close(&meta);
+		rawbuf_free(&out);
+	}
+	sift_spm_free(pm);
+	world_free(w);
+}
+
 typedef struct ScaleMetrics
 {
 	size_t		build_end_peak;
+	size_t		tight_end_peak[2];
 	size_t		merge_peak;
 } ScaleMetrics;
 
@@ -759,26 +814,31 @@ run_scale(uint32 nkeys, bool run_byte_parity)
 	RawBuf		serial_buf,
 				p0_buf,
 				p1_buf,
-				merged_buf,
-				tight_buf;
-	SiftScopeBuildStats tight = {0};
+				merged_buf;
+	const uint32 formats[] = {0, SIFT_SMETA_L1_MEAS_ONLY};
 	ScaleMetrics m = {0};
 	char		label[64];
 
-	m.build_end_peak = run_build_measured(w, pm, 0, M_NGRANS, M_BUDGET, &serial_buf, NULL);
-	(void) run_build_measured(w, pm, 0, M_NGRANS / 2, M_BUDGET, &p0_buf, NULL);
-	(void) run_build_measured(w, pm, M_NGRANS / 2, M_NGRANS, M_BUDGET, &p1_buf, NULL);
+	m.build_end_peak = run_build_measured(w, pm, 0, M_NGRANS, 0, M_BUDGET, &serial_buf, NULL);
+	(void) run_build_measured(w, pm, 0, M_NGRANS / 2, 0, M_BUDGET, &p0_buf, NULL);
+	(void) run_build_measured(w, pm, M_NGRANS / 2, M_NGRANS, 0, M_BUDGET, &p1_buf, NULL);
 	m.merge_peak = run_merge_measured(w, pm, &p0_buf, &p1_buf, &merged_buf);
 
 	snprintf(label, sizeof(label), "nkeys=%u", nkeys);
 	verify_full_parity(&serial_buf, &merged_buf, w->base_mo, label);
 
-	(void) run_build_measured(w, pm, 0, M_NGRANS, 64U << 10, &tight_buf, &tight);
-	SIFT_CHECKF(tight.l2_spills > 0 && tight.evictions > 0, "%s: a 64 KiB budget drops level-2 months (%llu) and evicts nodes (%llu)",
-				label, (unsigned long long) tight.l2_spills, (unsigned long long) tight.evictions);
-	snprintf(label, sizeof(label), "nkeys=%u l2 from l1", nkeys);
-	verify_full_parity(&serial_buf, &tight_buf, w->base_mo, label);
-	rawbuf_free(&tight_buf);
+	for (size_t i = 0; i < lengthof(formats); i++)
+	{
+		RawBuf tight_buf;
+		SiftScopeBuildStats tight = {0};
+
+		m.tight_end_peak[i] = run_build_measured(w, pm, 0, M_NGRANS, formats[i], 64U << 10, &tight_buf, &tight);
+		snprintf(label, sizeof(label), "nkeys=%u measure-only L1=%d", nkeys, formats[i] != 0);
+		SIFT_CHECKF(tight.l2_spills > 0 && tight.l2_spill_bytes > 0 && tight.evictions > 0,
+					"%s: a 64 KiB budget evicts level-2 cubes and open nodes", label);
+		verify_full_parity(&serial_buf, &tight_buf, w->base_mo, label);
+		rawbuf_free(&tight_buf);
+	}
 	if (run_byte_parity)
 		test_byte_parity_and_abort(&serial_buf);
 
@@ -800,6 +860,7 @@ main(void)
 				build_ratio;
 
 	verify_damaged_days();
+	verify_float_spill_order();
 	m32 = run_scale(32, true);
 	m128 = run_scale(128, false);
 
@@ -825,6 +886,19 @@ main(void)
 				build_ratio, m32.build_end_peak, m128.build_end_peak);
 	SIFT_CHECKF(m128.build_end_peak < (32U << 20),
 				"sift_scope_build_end peak RAM at 128 keys = %zu B (>= 32 MB)", m128.build_end_peak);
+
+	for (size_t i = 0; i < lengthof(m32.tight_end_peak); i++)
+	{
+		const size_t small = m32.tight_end_peak[i];
+		const size_t large = m128.tight_end_peak[i];
+		const double ratio = small > 0 ? (double) large / (double) small : 0.0;
+
+		printf("  Format 2.%zu (64 KiB): peak(32)=%zu B peak(128)=%zu B ratio=%.2fx (limit<=1.50x, abs<32 MiB)\n",
+			   i, small, large, ratio);
+		SIFT_CHECKF(small > 0 && large > 0 && ratio <= 1.50 && large < (32U << 20),
+					"Format 2.%zu: tight build-end peaks %zu and %zu B (%.2fx) exceed the memory limit",
+					i, small, large, ratio);
+	}
 
 	SIFT_CHECKF(pgshim_buffile_live() == 0, "leaked BufFiles: %zu", pgshim_buffile_live());
 	return sift_check_summary();

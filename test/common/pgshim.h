@@ -29,6 +29,9 @@ extern void pgshim_keep(void);
 extern void pgshim_reset(void);
 /* The bytes palloc'd and not freed (the chunks pgshim_keep made permanent excluded) */
 extern size_t pgshim_live_bytes(void);
+/* Peak bytes allocated above the live total at the last peak reset. */
+extern void pgshim_reset_peak_bytes(void);
+extern size_t pgshim_peak_bytes(void);
 /* The harness links no storage layer: aborts with the symbol that was reached */
 extern void pgshim_unreached(const char *what) __attribute__((noreturn));
 

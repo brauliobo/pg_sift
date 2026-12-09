@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# A parallel CREATE INDEX that summarizes two scopes with its parts under a tight maintenance_work_mem keeps its temporary files bounded: the level-2
-# month cubes of the scope builders leave memory without being written (the level-1 nodes hold them), the objects of a scope are deleted once its summary
-# is joined, and the entity-month runs are merged as they pile up. The peak of base/pgsql_tmp stays within a ratio of the index size, nothing is left
-# after the build, the index verifies, and its summaries and answers are the serial build's.
+# A parallel CREATE INDEX that summarizes two scopes with its parts under a tight maintenance_work_mem keeps its temporary files bounded: the scope
+# builders reconstruct evicted day cubes from their level-1 nodes and spill month cubes only when those nodes omit dimensions. The objects of a scope
+# are deleted once its summary is joined, and the entity-month runs are merged as they pile up. The peak of base/pgsql_tmp stays within a ratio of the
+# index size, nothing is left after the build, the index verifies, and its summaries and answers are the serial build's.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 7
-[[ -n ${SIFT_TESTING:-} ]] || { skip 7 "needs pg_sift_test"; finish; }
+plan 8
+[[ -n ${SIFT_TESTING:-} ]] || { skip 8 "needs pg_sift_test"; finish; }
 
 NROWS=${NROWS:-300000}
 PEAK_RATIO=${PEAK_RATIO:-2.2}
+FORMAT=${SIFT_F2_VERSION:-2.1}
 
 node_init ptb 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
+sift.format_version = '$FORMAT'
 max_worker_processes = 16
 max_parallel_workers = 8
 max_parallel_maintenance_workers = 4
@@ -74,8 +76,12 @@ rm -f "$D/sampling"
 wait "$sampler"
 peak=$(cat "$D/peak" 2>/dev/null || echo 0)
 size=$(parse_val SIZE "$par")
-diag "parallel build: workers=$(parse_val WORKERS "$par") index=${size}B peak_temp=${peak}B ratio=$(awk -v p="$peak" -v s="$size" 'BEGIN { printf "%.2f", p / s }') $(parse_val INFO "$par")"
+info=$(parse_val INFO "$par")
+flags=$(sed -n 's/.* flags=\([0-9a-f]*\).*/\1/p' <<<"$info")
+diag "Format $FORMAT parallel build: workers=$(parse_val WORKERS "$par") index=${size}B peak_temp=${peak}B ratio=$(awk -v p="$peak" -v s="$size" 'BEGIN { printf "%.2f", p / s }') $info"
 
+check "Format $FORMAT uses the expected L1 shape" \
+	test -n "$flags" -a "$(( (16#${flags:-0} >> 21) & 1 ))" -eq "${FORMAT#2.}"
 check "the build ran parallel workers and summarized the scopes with its parts" \
 	test "$(parse_val WORKERS "$par")" -ge 1 -a -n "$(grep -o 'fused=[1-9]' <<<"$(parse_val INFO "$par")")"
 check "the peak of the temporary files stays within ${PEAK_RATIO}x the index ($peak of $size bytes)" \

@@ -804,7 +804,7 @@ sift_l1_excl_write(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *month
 }
 
 bool
-sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
+sift_l1_excl_fold(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
 {
 	char	   *raw = NULL;
 	uint32		rlen = 0;
@@ -819,15 +819,13 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		return false;
 	wire_cur(&c, raw, rlen);
 	alen = wire_get_var(&c);
-	if (c.bad || alen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) alen, all))
+	if (c.bad || alen > (uint64) (c.end - c.p) || (all != NULL && !sift_scube_read(c.p, (uint32) alen, all)))
 	{
 		if (owned)
 			pfree(raw);
 		return false;
 	}
 	c.p += alen;
-	sift_smonth_init(months);
-	sift_sday_init(days);
 
 	nm = wire_get_var(&c);
 	for (uint64 i = 0; i < nm && !c.bad; i++)
@@ -836,20 +834,25 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc mc;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &mc))
+		if (c.bad || clen > (uint64) (c.end - c.p))
 		{
 			c.bad = true;
 			break;
 		}
-		if (i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape))
+		if (months != NULL)
 		{
+			if (!sift_scube_read(c.p, (uint32) clen, &mc))
+			{
+				c.bad = true;
+				break;
+			}
+			if (i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape))
+				c.bad = true;
+			else
+				sift_smonth_merge_cube(months, mc.shape, mid, &mc, NULL);
+			mshape = mc.shape;
 			sift_scube_free(&mc);
-			c.bad = true;
-			break;
 		}
-		mshape = mc.shape;
-		sift_smonth_merge_cube(months, mc.shape, mid, &mc, NULL);
-		sift_scube_free(&mc);
 		c.p += clen;
 	}
 	nd = wire_get_var(&c);
@@ -872,12 +875,23 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		pfree(raw);
 	if (c.bad || c.p != c.end)
 	{
-		sift_scube_free(all);
-		sift_smonth_free(months);
-		sift_sday_free(days);
+		if (all != NULL)
+			sift_scube_free(all);
 		return false;
 	}
 	return true;
+}
+
+bool
+sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
+{
+	sift_smonth_init(months);
+	sift_sday_init(days);
+	if (sift_l1_excl_fold(bytes, len, all, months, days))
+		return true;
+	sift_smonth_free(months);
+	sift_sday_free(days);
+	return false;
 }
 
 /* Decompress a DayBlock into an existing SiftScopeDayTable (for refresh / L1 merge) */

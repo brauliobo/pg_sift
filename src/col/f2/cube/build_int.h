@@ -58,7 +58,8 @@ typedef struct KeyAcc
 	Size		est_open;
 	Size		est_l2m;
 	SpillAt		spill;
-	bool		l2_from_l1;		/* the month/day cubes of level 2 left memory: the end sums them from the key's level-1 nodes */
+	bool		l2_from_l1;		/* rebuild evicted months and days from full-shape L1 nodes */
+	uint32		spill_arrival;	/* end of the most recent spill's L1 arrival range */
 } KeyAcc;
 
 typedef struct NodeRec
@@ -149,7 +150,8 @@ extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScope
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
-extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
+							  const NodeRec *nodes, const uint32 *node_at_arrival);
 /* Brings the accumulators back under the budget: flushes open nodes, then drops month cubes that the level-1 nodes hold */
 extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
 /* MemoryContext reset callback closing pool BufFiles and entity-month state on abort */

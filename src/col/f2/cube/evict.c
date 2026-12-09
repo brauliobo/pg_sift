@@ -1,6 +1,6 @@
 /*
- * col/f2/cube/evict.c - keeps the accumulators of a summary build within its memory budget: drops the level-2 month/day accumulators, which the
- * level-1 nodes hold already, and flushes the largest open level-1 nodes with 3/4 hysteresis so small keys do not thrash.
+ * col/f2/cube/evict.c - keeps the accumulators of a summary build within its memory budget: flushes open level-1 nodes and evicts level-2
+ * month/day accumulators with 3/4 hysteresis.
  */
 /* check-memory: allow-allocs the arrays follow the keys of the pair map and the month cubes of one build, which the budget bounds */
 #include "core/host.h"
@@ -96,122 +96,146 @@ spill_codec(void)
 typedef struct SpillHead
 {
 	SpillAt		prev;			/* the spill of the key before this one */
+	uint32		first_arrival;
 	uint32		nmonths;
-	uint32		ndays;
 	uint32		nexcl_months;
-	uint32		nexcl_days;
 	uint32		raw_bytes;
 	uint32		comp_bytes;		/* 0: cubes stored uncompressed (raw_bytes on disk) */
 } SpillHead;
 
-/* The month and day cubes of level 2 of a key that went to the spill file come back into its tables, a spill at a time (they are merged, so the order does not matter) */
-void
-sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k)
+/* Restore one spill's full month cubes and return the start of its L1 arrival range. */
+static uint32
+unspill_months(SiftScopeBuild *b, KeyAcc *k)
 {
-	while (k->spill.file >= 0)
+	SpillHead	h;
+	uint32	   *dir;
+	char	   *cubes,
+			   *cube_at;
+	uint32		ntotal;
+
+	SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
+	BufFileReadExact(b->spills, &h, sizeof(h));
+	SIFT_INVARIANT(h.nexcl_months == 0 || k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
+	ntotal = h.nmonths + h.nexcl_months;
+	dir = palloc(sizeof(uint32) * 2 * ntotal);
+	cubes = cube_at = palloc(h.raw_bytes);
+	BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
+	if (h.comp_bytes > 0)
 	{
-		SpillHead	h;
-		uint32	   *dir;
-		char	   *cubes,
-				   *cube_at;
-		uint32		ntotal;
+		char	   *packed = palloc(h.comp_bytes);
 
-		SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
-		BufFileReadExact(b->spills, &h, sizeof(h));
-		ntotal = h.nmonths + h.ndays + h.nexcl_months + h.nexcl_days;
-		dir = palloc(sizeof(uint32) * 2 * Max(ntotal, 1));
-		cubes = cube_at = palloc(Max(h.raw_bytes, 1));
-		BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
-		if (h.comp_bytes > 0)
-		{
-			char	   *packed = palloc(h.comp_bytes);
+		BufFileReadExact(b->spills, packed, h.comp_bytes);
+		SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
+					   "scope summary: damaged spill frame");
+		pfree(packed);
+	}
+	else
+		BufFileReadExact(b->spills, cubes, h.raw_bytes);
+	for (uint32 i = 0; i < h.nmonths; i++)
+	{
+		SiftScopeCubeAcc cube;
 
-			BufFileReadExact(b->spills, packed, h.comp_bytes);
-			SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
-						   "scope summary: damaged spill frame");
-			pfree(packed);
-		}
-		else
-			BufFileReadExact(b->spills, cubes, h.raw_bytes);
-		for (uint32 i = 0; i < h.nmonths; i++)
-		{
-			SiftScopeCubeAcc cube;
+		SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * i + 1], &cube), "scope summary: a damaged spilled month cube");
+		sift_smonth_merge_cube(&k->l2_months, b->spec.shape, (int32) dir[2 * i], &cube, NULL);
+		sift_scube_free(&cube);
+		cube_at += dir[2 * i + 1];
+	}
+	for (uint32 i = h.nmonths; i < ntotal; i++)
+	{
+		SiftScopeCubeAcc cube;
 
-			SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * i + 1], &cube), "scope summary: a damaged spilled month cube");
-			sift_smonth_merge_cube(&k->l2_months, b->spec.shape, (int32) dir[2 * i], &cube, NULL);
-			sift_scube_free(&cube);
-			cube_at += dir[2 * i + 1];
-		}
-		for (uint32 i = 0; i < h.ndays; i++)
-		{
-			SiftScopeCubeAcc cube;
-			uint32		idx = h.nmonths + i;
+		SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * i + 1], &cube), "scope summary: a damaged spilled excl month cube");
+		sift_smonth_merge_cube(&k->excl->months, b->spec.shape, (int32) dir[2 * i], &cube, NULL);
+		sift_scube_free(&cube);
+		cube_at += dir[2 * i + 1];
+	}
+	k->spill = h.prev;
+	pfree(dir);
+	pfree(cubes);
+	return h.first_arrival;
+}
 
-			SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * idx + 1], &cube), "scope summary: a damaged spilled day cube");
-			sift_sday_merge_cube(&k->l2_days, b->spec.shape, (int32) dir[2 * idx], &cube, NULL);
-			sift_scube_free(&cube);
-			cube_at += dir[2 * idx + 1];
-		}
-		if (h.nexcl_months > 0 || h.nexcl_days > 0)
-		{
-			uint32		base_m = h.nmonths + h.ndays;
-			uint32		base_d = base_m + h.nexcl_months;
+static void
+read_spill_node_days(const SiftScopeSection *sec, const NodeRec *nd, SiftScopeDayTable *days, SiftScopeDayTable *excl_days)
+{
+	const SiftScopeL1Node *d = &nd->d;
+	char	   *owned;
+	const char *bytes;
 
-			SIFT_INVARIANT(k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
-			for (uint32 i = 0; i < h.nexcl_months; i++)
-			{
-				SiftScopeCubeAcc cube;
-				uint32		idx = base_m + i;
-
-				SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * idx + 1], &cube), "scope summary: a damaged spilled excl month cube");
-				sift_smonth_merge_cube(&k->excl->months, b->spec.shape, (int32) dir[2 * idx], &cube, NULL);
-				sift_scube_free(&cube);
-				cube_at += dir[2 * idx + 1];
-			}
-			for (uint32 i = 0; i < h.nexcl_days; i++)
-			{
-				SiftScopeCubeAcc cube;
-				uint32		idx = base_d + i;
-
-				SIFT_INVARIANT(sift_scube_read(cube_at, dir[2 * idx + 1], &cube), "scope summary: a damaged spilled excl day cube");
-				sift_sday_merge_cube(&k->excl->days, b->spec.shape, (int32) dir[2 * idx], &cube, NULL);
-				sift_scube_free(&cube);
-				cube_at += dir[2 * idx + 1];
-			}
-		}
-		k->spill = h.prev;
-		pfree(dir);
-		pfree(cubes);
+	if (d->day_len > 0)
+	{
+		bytes = sift_scope_bytes_view(sec, nd->block_off + d->day_off, d->day_len, &owned);
+		SIFT_INVARIANT(sift_l1_days_read(bytes, d->day_len, days), "scope build: damaged spilled L1 day block");
+		if (owned != NULL)
+			pfree(owned);
+	}
+	if (d->excl_len > 0)
+	{
+		bytes = sift_scope_bytes_view(sec, nd->block_off + d->excl_off, d->excl_len, &owned);
+		SIFT_INVARIANT(sift_l1_excl_fold(bytes, d->excl_len, NULL, NULL, excl_days), "scope build: damaged spilled L1 excl block");
+		if (owned != NULL)
+			pfree(owned);
 	}
 }
 
-/* The month and day cubes of level 2 in memory written to the spill file (unconditionally LZ4-compressed when available) */
+/* Fold nodes in arrival order within each spill, then merge the spills newest first. */
+void
+sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
+				  const NodeRec *nodes, const uint32 *node_at_arrival)
+{
+	const SiftScopeShape sh = b->spec.shape;
+	uint32		end = k->spill_arrival;
+
+	while (k->spill.file >= 0)
+	{
+		SiftScopeDayTable days = {0},
+					excl_days = {0};
+		uint32		first;
+
+		CHECK_FOR_INTERRUPTS();
+		first = unspill_months(b, k);
+		for (uint32 arrival = first; arrival < end;)
+		{
+			const NodeRec *node = &nodes[node_at_arrival[arrival]];
+
+			CHECK_FOR_INTERRUPTS();
+			read_spill_node_days(sec, node, &days, &excl_days);
+			arrival += node->d.nrefs;
+		}
+		end = first;
+		sift_sday_merge(&k->l2_days, sh, &days, NULL);
+		if (excl_days.n > 0)
+		{
+			SIFT_INVARIANT(k->excl != NULL, "scope build: spilled excl days without KeyExclAcc");
+			sift_sday_merge(&k->excl->days, sh, &excl_days, NULL);
+		}
+		sift_sday_free(&days);
+		sift_sday_free(&excl_days);
+	}
+}
+
+/* Day cubes are stored in L1 even when L1 omits dimensions. */
 static Size
-spill_l2(SiftScopeBuild *b, KeyAcc *k)
+spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 {
 	StringInfoData cubes;
 	SpillHead	h = {
 		.prev = k->spill,
+		.first_arrival = k->spill_arrival,
 		.nmonths = k->l2_months.n,
-		.ndays = k->l2_days.n,
-		.nexcl_months = k->excl != NULL ? k->excl->months.n : 0,
-		.nexcl_days = k->excl != NULL ? k->excl->days.n : 0
+		.nexcl_months = k->excl != NULL ? k->excl->months.n : 0
 	};
-	uint32		ntotal = h.nmonths + h.ndays + h.nexcl_months + h.nexcl_days;
+	const uint32 ntotal = h.nmonths + h.nexcl_months;
 	uint32	   *dir;
 	char	   *packed = NULL;
 	const char *body;
 	uint32		body_len;
 
 	sift_smonth_sort(&k->l2_months);
-	sift_sday_sort(&k->l2_days);
-	if (k->excl != NULL)
-	{
+	if (h.nexcl_months > 0)
 		sift_smonth_sort(&k->excl->months);
-		sift_sday_sort(&k->excl->days);
-	}
 	initStringInfo(&cubes);
-	dir = palloc(sizeof(uint32) * 2 * Max(ntotal, 1));
+	dir = palloc(sizeof(uint32) * 2 * ntotal);
 	for (uint32 i = 0; i < h.nmonths; i++)
 	{
 		uint32		from = cubes.len;
@@ -220,31 +244,13 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 		dir[2 * i] = (uint32) k->l2_months.e[i].month_id;
 		dir[2 * i + 1] = cubes.len - from;
 	}
-	for (uint32 i = 0; i < h.ndays; i++)
+	for (uint32 i = 0; i < h.nexcl_months; i++)
 	{
 		uint32		from = cubes.len;
 		uint32		idx = h.nmonths + i;
 
-		sift_sday_write_cube(&k->l2_days, i, &cubes);
-		dir[2 * idx] = (uint32) k->l2_days.e[i].day_id;
-		dir[2 * idx + 1] = cubes.len - from;
-	}
-	for (uint32 i = 0; i < h.nexcl_months; i++)
-	{
-		uint32		from = cubes.len;
-		uint32		idx = h.nmonths + h.ndays + i;
-
 		sift_scube_write(&cubes, &k->excl->months.e[i].cube);
 		dir[2 * idx] = (uint32) k->excl->months.e[i].month_id;
-		dir[2 * idx + 1] = cubes.len - from;
-	}
-	for (uint32 i = 0; i < h.nexcl_days; i++)
-	{
-		uint32		from = cubes.len;
-		uint32		idx = h.nmonths + h.ndays + h.nexcl_months + i;
-
-		sift_sday_write_cube(&k->excl->days, i, &cubes);
-		dir[2 * idx] = (uint32) k->excl->days.e[i].day_id;
 		dir[2 * idx + 1] = cubes.len - from;
 	}
 	h.raw_bytes = cubes.len;
@@ -272,6 +278,7 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 	BufFileWrite(b->spills, &h, sizeof(h));
 	BufFileWrite(b->spills, dir, sizeof(uint32) * 2 * ntotal);
 	BufFileWrite(b->spills, body, body_len);
+	k->spill_arrival = k->first_arrival;
 	if (packed != NULL)
 		pfree(packed);
 	pfree(dir);
@@ -282,11 +289,9 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 static void
 drop_l2(SiftScopeBuild *b, KeyAcc *k)
 {
-	bool		from_l1 = !sift_sbld_l1_meas_only(b);
-
 	b->stats.l2_spills++;
-	b->stats.l2_spill_bytes += from_l1 ? k->est_l2m : spill_l2(b, k);
-	k->l2_from_l1 = from_l1;
+	b->stats.l2_spill_bytes += sift_sbld_l1_meas_only(b) ? spill_l2_months(b, k) : k->est_l2m;
+	k->l2_from_l1 = !sift_sbld_l1_meas_only(b);
 	sift_smonth_free(&k->l2_months);
 	sift_sday_free(&k->l2_days);
 	if (k->excl != NULL)
@@ -332,7 +337,7 @@ fit_l2(SiftScopeBuild *b, Size room)
 
 /*
  * Keeps open L1 nodes and L2 month/day accumulators within the room the base state of the keys leaves. The open nodes come first: the L2 tables
- * can be rebuilt from full L1 cubes. Measure-only L1 cubes need a spill file to preserve the L2 dimensions. The largest open nodes are flushed first.
+ * are rebuilt from L1 except for full month cubes when L1 is measure-only. The largest open nodes are flushed first.
  */
 void
 sift_sbld_evict_if_over(SiftScopeBuild *b)

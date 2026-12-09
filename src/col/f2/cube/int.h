@@ -540,6 +540,7 @@ extern bool sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayB
 extern void sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out);
 extern bool sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst);
 extern void sift_l1_excl_write(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days, StringInfo out);
+extern bool sift_l1_excl_fold(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 extern bool sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 extern void sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 extern void sift_emit_dayblocks(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
