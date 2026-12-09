@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 24
+plan 26
 node_init wa 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = on
 autovacuum_naptime = '1s'
@@ -104,6 +104,8 @@ check "an unlogged header-only flush spends one block without WAL" test "$(sql w
 	"SELECT NOT more AND step_bytes = current_setting('block_size')::int AND wal_bytes = 0
 	 FROM budgeted_step('small_slab_idx', 1, 0)")" = t
 
+sql wa "DROP TABLE control, large_group, t, vm_budget, small_slab" >/dev/null || bail "remove completed fixtures failed"
+
 sql wa "CREATE TABLE wide_slab (id int, payload text) WITH (autovacuum_enabled = false)" \
 	"CREATE EXTENSION pg_walinspect" \
 	"CREATE INDEX wide_slab_idx ON wide_slab USING sift_col (id, payload) WITH (key_order = 'id')" \
@@ -111,6 +113,7 @@ sql wa "CREATE TABLE wide_slab (id int, payload text) WITH (autovacuum_enabled =
 	 FROM generate_series(1, 625) j) FROM generate_series(1, 2300) g" >/dev/null || bail "wide slab setup failed"
 has_slab() { sql wa "SELECT bool_or(has_slab) FROM sift._test_f2_partitions('wide_slab_idx')"; }
 check "wide rows are pending in a hot slab" test "$(sql wa "SELECT sift._test_f2_l0_hot_promote('wide_slab_idx', true)")" = t
+sql wa "SET enable_indexscan = off; SET enable_bitmapscan = off" 	"SELECT count(*) FROM wide_slab" >/dev/null || bail "set heap visibility hints failed"
 node_clone wa standby 2
 node_start standby || bail "standby start failed"
 streaming() { [[ $(sql wa "SELECT EXISTS (SELECT FROM pg_stat_replication WHERE state = 'streaming')") == t ]]; }
@@ -136,16 +139,23 @@ slab_deferred() {
 
 	before=$(manifest wide_slab_idx)
 	lsn=$(sql wa "SELECT pg_current_wal_insert_lsn()")
-	[[ $(deferred_write wide_slab_idx 1 1) == t && $(manifest wide_slab_idx) == "$before" && $(has_slab) == t ]] &&
+	local outcome
+	outcome=$(sql wa "SELECT more, step_bytes, wal_bytes FROM budgeted_step('wide_slab_idx', 1, 1 << 20)") || return 1
+	diag "deferred step (more, step bytes, WAL bytes): $outcome"
+	[[ $outcome == 't|1048576|0' && $(manifest wide_slab_idx) == "$before" && $(has_slab) == t ]] &&
 		[[ $(sql wa "SELECT CASE WHEN '$lsn'::pg_lsn >= pg_current_wal_flush_lsn() THEN true ELSE
 			NOT EXISTS (SELECT FROM pg_get_wal_block_info('$lsn', pg_current_wal_flush_lsn(), false)
-			WHERE relfilenode = pg_relation_filenode('wide_slab_idx') AND relblocknumber <> 0) END") == t ]]
+			WHERE relfilenode = pg_relation_filenode('wide_slab_idx')) END") == t ]]
 }
 check "the partly spent 32 MiB step defers the hot slab without publishing or writing data pages" slab_deferred
+standby_clean() {
+	catchup wa standby && [[ $(sql standby "SELECT manifest_version = $(manifest wide_slab_idx)
+		AND NOT EXISTS (SELECT FROM sift.check('wide_slab_idx', true)) FROM sift._test_f2_meta('wide_slab_idx')") == t ]]
+}
+check "standby replay and integrity after the deferred slab flush" standby_clean
 node_stop standby
 disconnected() { ! streaming; }
 check "the standby disconnects" wait_for disconnected 10
-sql wa "SELECT pg_drop_replication_slot('standby')" >/dev/null || bail "remove standby slot failed"
 slab_rebuilt() {
 	[[ $(sql wa "SELECT NOT more AND step_bytes - (1::bigint << 20) BETWEEN (40::bigint << 20) AND (56::bigint << 20)
 		AND step_bytes - wal_bytes > (20::bigint << 20) AND wal_bytes > (20::bigint << 20)
@@ -155,6 +165,11 @@ check "the same partly spent step admits the hot slab under the 64 MiB cap" slab
 check "the slab is gone and all rows are in a clean part" test "$(sql wa \
 	"SELECT NOT bool_or(has_slab) AND sum(total_rows) = 2300 AND NOT EXISTS (SELECT FROM sift.check('wide_slab_idx', true))
 	 FROM sift._test_f2_partitions('wide_slab_idx')")" = t
+node_start standby || bail "standby restart failed"
+check "standby replay and integrity after the admitted slab flush" standby_clean
+node_stop standby
+sql wa "SELECT pg_drop_replication_slot('standby')" >/dev/null || bail "remove standby slot failed"
+rm -rf "$(dir standby)/data"
 
 sql wa "SET max_parallel_maintenance_workers = 0; SET maintenance_work_mem = '128MB';
 	SET sift.test_limits = 'f2_granule_rows=128'; SELECT setseed(0.5)" \
