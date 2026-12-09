@@ -3,6 +3,8 @@
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+-- Keep the written join order to isolate CTE inlining.
+SET join_collapse_limit = 1;
 CREATE TABLE facts (id int PRIMARY KEY, tenant_id int NOT NULL, created_at date NOT NULL, counter_a int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO facts SELECT g, 1 + g % 20, date '2025-01-01' + g % 300, g % 97 FROM generate_series(1, 20000) g;
 CREATE INDEX facts_col ON facts USING sift_col (id, tenant_id, created_at, counter_a);
