@@ -28,6 +28,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f1/am.h"
+#include "col/pg.h"
 #include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
 #include "core/cmp.h"
@@ -295,7 +296,7 @@ sift_conn_children(Oid parent_index)
 	{
 		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
 
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refobjsubid == 0 && get_rel_relkind(d->objid) == RELKIND_INDEX)
+		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refobjsubid == 0 && get_rel_relkind(d->objid) == RELKIND_INDEX && get_rel_relam(d->objid) == sift_col_am_oid())
 			children = lappend_oid(children, d->objid);
 	}
 	systable_endscan(scan);

@@ -13,6 +13,7 @@
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
+#include "core/derived.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
@@ -88,6 +89,14 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
 		return SIFT_MSTEP_DEFERRED;
 	StartTransactionCommand();
+	if (claim->kind == SIFT_MK_DERIVED_REFRESH)
+	{
+		PushActiveSnapshot(GetTransactionSnapshot());
+		step = sift_derived_step(claim->rel);
+		PopActiveSnapshot();
+		CommitTransactionCommand();
+		return step;
+	}
 	if (!lock_table(claim))
 	{
 		sift_pacer_note_lock_yield(claim->rel);

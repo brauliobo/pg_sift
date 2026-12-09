@@ -15,6 +15,8 @@ sections	search		Joins document fields with chr(29) for weighted-field BM25 inde
 field_query	search		Rewrites a SiftQL query with per-field boost weights.
 facet_counts	search		Exact multi-select terms, range, histogram, date, and array facets over a search.
 facet_sql	search		Returns the SQL query executed by sift.facet_counts.
+proj_ops	col		
+preagg_ops	col		
 col_ops	col		Default operator class of sift_col (SiftAgg plus bitmap filters).
 col_*_ops	col	3.3	Per-type operator classes for explicit bitmap and index-only scans on sift_col.
 col_leaves	col		Per-leaf encoding breakdown, chunk bytes, and dictionary bytes.

@@ -26,6 +26,7 @@ static const struct
 	[SIFT_MK_SPLIT_PART] = {"split", SIFT_TIER_P2, 0},
 	[SIFT_MK_MERGE_PART] = {"merge", SIFT_TIER_P2, 0},
 	[SIFT_MK_TAIL_SHRINK] = {"tail_shrink", SIFT_TIER_P3, 0},
+	[SIFT_MK_DERIVED_REFRESH] = {"derived_refresh", SIFT_TIER_P1, 0},
 	[SIFT_MK_TRACK_SEAL] = {"track_seal", SIFT_TIER_P0, 0},
 };
 

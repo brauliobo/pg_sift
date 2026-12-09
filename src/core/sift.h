@@ -237,6 +237,9 @@ typedef struct SiftCatalog
 {
 	Oid			am;
 	Oid			col_am;			/* sift_col */
+	Oid			proj_am;
+	Oid			preagg_am;
+	Oid			scope_am;
 	Oid			tbl_am;			/* sift_table */
 	Oid			match_op;		/* text @@> text */
 	Oid			match_func;		/* sift.match(text, text) */

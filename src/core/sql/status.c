@@ -22,6 +22,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
 #include "datatype/timestamp.h"
 #include "funcapi.h"
 #include "miscadmin.h"
@@ -31,6 +32,7 @@
 #include "utils/resowner.h"
 #include "utils/syscache.h"
 
+#include "core/derived.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -58,6 +60,7 @@ typedef struct Candidate
 	Oid			relid;
 	Oid			heap;			/* the table of an index, the relation itself for a sift_table */
 	SiftApiAm	am;
+	const char *derived;
 	bool		valid;			/* an index that is valid and ready */
 } Candidate;
 
@@ -75,7 +78,7 @@ row_begin(StatusRow *row, const Candidate *c)
 	memset(row->nulls, true, sizeof(row->nulls));
 	put(row, ST_RELATION, ObjectIdGetDatum(c->relid));
 	put(row, ST_TABLE_NAME, ObjectIdGetDatum(c->heap));
-	put_text(row, ST_AM, sift_api_am_name(c->am));
+	put_text(row, ST_AM, c->derived != NULL ? c->derived : sift_api_am_name(c->am));
 }
 
 /* A sift_table whose key_order or declared paths came after parts that are not in them: a restore loads the rows before the options; VACUUM FULL writes the parts again under them */
@@ -199,21 +202,55 @@ status_one(const Candidate *c, StatusRow *row)
 		put_text(row, ST_STATE, "invalid");
 		return true;
 	}
+	Relation    heap = c->derived != NULL ? sift_try_open_listed(c->heap, AccessShareLock, &busy) : NULL;
+	Relation    base = NULL;
+
+	if (c->derived != NULL && heap == NULL)
+	{
+		if (busy)
+			put_text(row, ST_STATE, "locked");
+		return busy;
+	}
+	if (heap != NULL)
+	{
+		Oid         oid = sift_derived_base_oid(heap, c->relid);
+
+		base = oid == c->heap ? heap : OidIsValid(oid) ? sift_try_open_listed(oid, AccessShareLock, &busy) : NULL;
+		if (base == NULL && busy)
+		{
+			relation_close(heap, AccessShareLock);
+			put_text(row, ST_STATE, "locked");
+			return true;
+		}
+	}
 	r.rel = sift_try_open_listed(c->relid, AccessShareLock, &busy);
 	if (r.rel == NULL && busy)
 		put_text(row, ST_STATE, "locked");
 	if (r.rel == NULL)
+	{
+		if (base != NULL && base != heap)
+			relation_close(base, AccessShareLock);
+		if (heap != NULL)
+			relation_close(heap, AccessShareLock);
 		return busy;
+	}
 	r.peek = sift_meta_peek_format(r.rel);
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	size = (int64) RelationGetNumberOfBlocks(r.rel) * BLCKSZ;
-	put_format(row, &r, size);
+	if (c->derived == NULL)
+		put_format(row, &r, size);
 	quarantined = is_quarantined(&r);
 	put_quarantine(row, &r, quarantined);
 	if (r.peek.status == SIFT_FMT_OTHER || r.peek.status == SIFT_FMT_BAD || quarantined)
 	{
 		put_text(row, ST_STATE, quarantined ? "quarantined" : "invalid");
 		put_i64(row, ST_SIZE_BYTES, size);
+	}
+	else if (c->derived != NULL)
+	{
+		put_i64(row, ST_SIZE_BYTES, size);
+		fill_heap_bytes(row, c, size);
+		sift_derived_status(row, heap, base, r.rel);
 	}
 	else
 	{
@@ -224,6 +261,10 @@ status_one(const Candidate *c, StatusRow *row)
 		put_text(row, ST_STATE, state_of(&sp, row->nulls[ST_MAINT_FAILURES] ? 0 : DatumGetInt32(row->v[ST_MAINT_FAILURES])));
 	}
 	relation_close(r.rel, AccessShareLock);
+	if (base != NULL && base != heap)
+		relation_close(base, AccessShareLock);
+	if (heap != NULL)
+		relation_close(heap, AccessShareLock);
 	return true;
 }
 
@@ -274,12 +315,13 @@ static Candidate *
 candidate_of(const Form_pg_class cls)
 {
 	Candidate  *c;
-	SiftApiAm	am;
+	SiftApiAm	am = SIFT_API_COL;
+	const char *derived = sift_am_oid_is_derived(cls->relam) ? get_am_name(cls->relam) : NULL;
 	Oid			heap;
 	bool		valid;
 	bool		index = cls->relkind == RELKIND_INDEX;
 
-	if (!(index || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) || !sift_api_am_by_oid(cls->relam, &am))
+	if (!(index || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) || (derived == NULL && !sift_api_am_by_oid(cls->relam, &am)))
 		return NULL;
 	if (index == (am == SIFT_API_TABLE))
 		return NULL;
@@ -298,6 +340,7 @@ candidate_of(const Form_pg_class cls)
 	c = palloc0(sizeof(Candidate));
 	c->relid = cls->oid;
 	c->am = am;
+	c->derived = derived;
 	c->heap = heap;
 	c->valid = valid;
 	return c;

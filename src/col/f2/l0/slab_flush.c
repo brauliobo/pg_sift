@@ -8,6 +8,7 @@
 #include "col/f2/proj/proj.h"
 #include "col/f2/vacuum/run.h"
 #include "core/damage.h"
+#include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
@@ -87,6 +88,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	sift_f2_maint_note_flushes(rel, &entry, 1);
 	if (sift_proj_relation_has(rel))
 		sift_proj_refresh_agg_inline(rel, entry.part_id, entry.key_lo, false);
+	sift_derived_request_for_base(rel);
 	return true;
 }
 

@@ -732,6 +732,25 @@ sift_col_values_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typby
 
 	switch (def->type)
 	{
+		case SIFT_COLT_BOOL:
+			d = BoolGetDatum(v->v.i != 0);
+			break;
+		case SIFT_COLT_INT2:
+			d = Int16GetDatum((int16) v->v.i);
+			break;
+		case SIFT_COLT_INT4:
+		case SIFT_COLT_DATE:
+			d = Int32GetDatum((int32) v->v.i);
+			break;
+		case SIFT_COLT_FLOAT4:
+			d = Float4GetDatum((float4) v->v.f);
+			break;
+		case SIFT_COLT_FLOAT8:
+			d = Float8GetDatum(v->v.f);
+			break;
+		case SIFT_COLT_INT8:
+		case SIFT_COLT_TIMESTAMP:
+		case SIFT_COLT_TIMESTAMPTZ:
 		case SIFT_COLT_MONEY:
 		case SIFT_COLT_TIME:
 			d = Int64GetDatum(v->v.i);

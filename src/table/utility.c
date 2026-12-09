@@ -6,17 +6,23 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/relation.h"
+#include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/index.h"
+#include "catalog/pg_namespace.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_inherits.h"
 #include "commands/defrem.h"
+#include "commands/event_trigger.h"
 #include "commands/tablecmds.h"
 #include "executor/spi.h"
 #include "nodes/parsenodes.h"
+#include "storage/lmgr.h"
 #include "tcop/utility.h"
+#include "utils/acl.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
@@ -24,12 +30,16 @@
 #include "col/api/rel.h"
 #include "core/cachebudget.h"
 #include "core/catalog.h"
+#include "core/derived.h"
 #include "core/ops.h"
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
 #include "table/wal.h"
 
 static ProcessUtility_hook_type prev_utility;
+static const DropStmt *prepared_drop;
+
+PG_FUNCTION_INFO_V1(sift_derived_ddl);
 
 /* A statement that copies tables into new heaps runs now: ALTER TABLE, VACUUM FULL, CLUSTER */
 static bool rewriting = false;
@@ -464,6 +474,199 @@ check_lookup_types(Node *parse, Oid named, LOCKMODE lock)
 	list_free(columns);
 }
 
+static bool
+owns_drop_index(Oid oid)
+{
+	return object_ownercheck(RelationRelationId, oid, GetUserId()) ||
+		object_ownercheck(NamespaceRelationId, get_rel_namespace(oid), GetUserId());
+}
+
+static void
+lock_drop_heap(const RangeVar *rv, Oid oid, Oid old_oid, void *arg)
+{
+	Oid        *heap = arg;
+	Oid         next = OidIsValid(oid) ? IndexGetRelation(oid, true) : InvalidOid;
+
+	if (next == *heap)
+		return;
+	if (OidIsValid(*heap))
+		UnlockRelationOid(*heap, AccessExclusiveLock);
+	if (OidIsValid(next))
+		LockRelationOid(next, AccessExclusiveLock);
+	*heap = next;
+}
+
+static void
+prepare_drop_indexes(const DropStmt *stmt)
+{
+	List       *drop = NIL;
+	List       *heaps = NIL;
+	Oid         col_am = sift_catalog()->col_am;
+	Oid         proj_am = sift_catalog()->proj_am;
+
+	if (stmt->removeType != OBJECT_INDEX || stmt->concurrent || stmt->behavior != DROP_RESTRICT || !OidIsValid(proj_am))
+		return;
+	foreach_ptr(List, names, stmt->objects)
+	{
+		RangeVar   *rv = makeRangeVarFromNameList(names);
+		Oid         oid = RangeVarGetRelid(rv, NoLock, true);
+		Oid         am = OidIsValid(oid) ? sift_relid_relam(oid) : InvalidOid;
+		Oid         heap = InvalidOid;
+
+		if (OidIsValid(am) && (am == col_am || am == proj_am) && owns_drop_index(oid))
+		{
+			oid = RangeVarGetRelidExtended(rv, AccessExclusiveLock, RVR_MISSING_OK, lock_drop_heap, &heap);
+			if (OidIsValid(oid))
+				drop = list_concat_unique_oid(drop, find_all_inheritors(oid, NoLock, NULL));
+		}
+	}
+	foreach_oid(oid, drop)
+	{
+		Oid         heapoid;
+
+		if (get_rel_relkind(oid) != RELKIND_INDEX || sift_relid_relam(oid) != col_am)
+			continue;
+		heapoid = IndexGetRelation(oid, true);
+		if (OidIsValid(heapoid) && !list_member_oid(heaps, heapoid))
+			heaps = lappend_oid(heaps, heapoid);
+	}
+	foreach_oid(oid, heaps)
+	{
+		Relation    heap = try_table_open(oid, AccessExclusiveLock);
+
+		if (heap == NULL)
+			continue;
+		sift_derived_drop_bases(heap, drop);
+		table_close(heap, NoLock);
+	}
+	if (heaps != NIL)
+		CommandCounterIncrement();
+}
+
+static void
+alter_derived(const AlterTableStmt *stmt, bool before)
+{
+	bool        options = false;
+	bool        rebind = false;
+	Oid         oid;
+	Oid         heapoid;
+
+	foreach_node(AlterTableCmd, cmd, stmt->cmds)
+		if (cmd->subtype == AT_SetRelOptions || cmd->subtype == AT_ResetRelOptions)
+		{
+			options = true;
+			foreach_node(DefElem, opt, (List *) cmd->def)
+				rebind |= strcmp(opt->defname, "base") == 0;
+		}
+	if (!options)
+		return;
+	oid = RangeVarGetRelid(stmt->relation, NoLock, true);
+	if (!OidIsValid(oid) || sift_relid_relam(oid) != sift_catalog()->proj_am || get_rel_relkind(oid) != RELKIND_INDEX)
+		return;
+	heapoid = IndexGetRelation(oid, false);
+	if (before)
+	{
+		if (object_ownercheck(RelationRelationId, oid, GetUserId()))
+			LockRelationOid(heapoid, ShareUpdateExclusiveLock);
+	}
+	else
+	{
+		Relation    heap = table_open(heapoid, NoLock);
+		Relation    index = index_open(oid, NoLock);
+
+		sift_derived_alter(heap, index, rebind);
+		index_close(index, NoLock);
+		table_close(heap, NoLock);
+	}
+}
+
+Datum
+sift_derived_ddl(PG_FUNCTION_ARGS)
+{
+	EventTriggerData *event;
+	Node       *stmt;
+
+	if (!CALLED_AS_EVENT_TRIGGER(fcinfo))
+		ereport(ERROR, (errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED), errmsg("not fired by the event trigger manager")));
+	event = (EventTriggerData *) fcinfo->context;
+	stmt = event->parsetree;
+	if (IsA(stmt, DropStmt) && stmt != (const Node *) prepared_drop)
+		prepare_drop_indexes(castNode(DropStmt, stmt));
+	else if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_INDEX)
+		alter_derived(castNode(AlterTableStmt, stmt), strcmp(event->event, "ddl_command_start") == 0);
+	PG_RETURN_NULL();
+}
+
+static void
+wake_built_index(Oid oid)
+{
+	Oid         am = sift_relid_relam(oid);
+	Relation    index;
+
+	if (am != sift_catalog()->col_am && am != sift_catalog()->proj_am)
+		return;
+	index = try_index_open(oid, AccessShareLock);
+	if (index == NULL)
+		return;
+	if (am == sift_catalog()->col_am)
+		sift_derived_request_for_base(index);
+	else if (index->rd_index->indisvalid)
+		sift_derived_request(index);
+	index_close(index, AccessShareLock);
+}
+
+static void
+wake_concurrent_build(Node *parse, bool reindex)
+{
+	RangeVar   *rv;
+	const char *idxname = NULL;
+	Relation    heap;
+	Oid         oid;
+	Oid         target = InvalidOid;
+
+	if (!sift_maint_here_available())
+		return;
+	if (IsA(parse, IndexStmt))
+	{
+		const IndexStmt *stmt = castNode(IndexStmt, parse);
+
+		if (!stmt->concurrent || (strcmp(stmt->accessMethod, "sift_col") != 0 && strcmp(stmt->accessMethod, "sift_proj") != 0))
+			return;
+		rv = stmt->relation;
+		idxname = stmt->idxname;
+	}
+	else if (reindex)
+	{
+		const ReindexStmt *stmt = castNode(ReindexStmt, parse);
+
+		if (stmt->kind != REINDEX_OBJECT_INDEX && stmt->kind != REINDEX_OBJECT_TABLE)
+			return;
+		rv = stmt->relation;
+		if (stmt->kind == REINDEX_OBJECT_INDEX)
+		{
+			target = RangeVarGetRelid(rv, NoLock, true);
+			if (!OidIsValid(target))
+				return;
+		}
+	}
+	else
+		return;
+	oid = OidIsValid(target) ? IndexGetRelation(target, true) : RangeVarGetRelid(rv, NoLock, true);
+	if (!OidIsValid(oid))
+		return;
+	heap = try_table_open(oid, AccessShareLock);
+	if (heap == NULL)
+		return;
+	if (idxname != NULL)
+		target = get_relname_relid(idxname, RelationGetNamespace(heap));
+	if (OidIsValid(target))
+		wake_built_index(target);
+	else if (idxname == NULL)
+		foreach_oid(indexoid, RelationGetIndexList(heap))
+			wake_built_index(indexoid);
+	table_close(heap, AccessShareLock);
+}
+
 static void
 tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
@@ -477,16 +680,20 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = named_indexes(reindex);
+	const DropStmt *previous_drop = prepared_drop;
 
 	if (reindex || (drop != NULL && drop->concurrent && drop->removeType == OBJECT_INDEX))
 		sift_index_retirement_begin();
 	check_brin_guard(parse);
 	check_lookup_types(parse, named, lock);
 	each_table(relids, formats, named, parse, call_before);
+	if (drop != NULL)
+		prepare_drop_indexes(drop);
 	PG_TRY();
 	{
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
 		rewriting = rewriting || rewrites_tables(parse);
+		prepared_drop = drop;
 		if (prev_utility != NULL)
 			prev_utility(pstmt, query, readonly, context, params, env, dest, qc);
 		else
@@ -496,8 +703,10 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	{
 		sift_vacuum_parallel_workers = workers;
 		rewriting = outer;
+		prepared_drop = previous_drop;
 	}
 	PG_END_TRY();
+	wake_concurrent_build(parse, reindex);
 	check_new_partitions(parse);
 	rebind_rebuilt(rebuilt);
 	if (IsA(parse, DiscardStmt) && castNode(DiscardStmt, parse)->target == DISCARD_ALL)

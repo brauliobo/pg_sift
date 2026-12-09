@@ -20,6 +20,7 @@
 
 typedef struct SiftAggProjHost
 {
+	Relation	derived;
 	Relation	rel;			/* the sift_col index, or the sift_table */
 	SiftF2Store *store;
 	Relation	heap;			/* a sift_col: its heap; NULL for a sift_table */

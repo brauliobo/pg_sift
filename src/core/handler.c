@@ -448,6 +448,9 @@ sift_catalog(void)
 	memset(&catalog, 0, sizeof(catalog));
 	catalog.am = get_index_am_oid("sift", true);
 	catalog.col_am = get_index_am_oid("sift_col", true);
+	catalog.proj_am = get_index_am_oid("sift_proj", true);
+	catalog.preagg_am = get_index_am_oid("sift_preagg", true);
+	catalog.scope_am = get_index_am_oid("sift_scope", true);
 	catalog.tbl_am = get_table_am_oid("sift_table", true);
 	nsp = get_namespace_oid("sift", true);
 	if (OidIsValid(nsp))
@@ -568,26 +571,28 @@ sift_amoptions(Datum reloptions, bool validate)
 
 #ifdef SIFT_TESTING
 extern const void *sift_col_test_reloptions(const relopt_parse_elt **tab, int *n);
+extern const void *sift_derived_test_reloptions(const relopt_parse_elt **tab, int *n);
 
 PG_FUNCTION_INFO_V1(sift_test_reloptions);
 
 /*
- * Access method, name, type and default of every reloption of sift and sift_col as registered: the options struct of an index with none set,
+ * Access method, name, type and default of every reloption of an index access method as registered: the options struct of an index with none set,
  * read through the table that parses them. An enum shows its symbol.
  */
 Datum
 sift_test_reloptions(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	const char *ams[] = {"sift", "sift_col"};
-	const relopt_parse_elt *tabs[2] = {sift_relopt_tab};
-	int			ns[2] = {lengthof(sift_relopt_tab)};
-	const char *base[2];
+	const char *ams[] = {"sift", "sift_col", "sift_proj"};
+	const relopt_parse_elt *tabs[lengthof(ams)] = {sift_relopt_tab};
+	int			ns[lengthof(ams)] = {lengthof(sift_relopt_tab)};
+	const char *base[lengthof(ams)];
 
 	base[0] = (const char *) sift_amoptions((Datum) 0, false);
 	base[1] = sift_col_test_reloptions(&tabs[1], &ns[1]);
+	base[2] = sift_derived_test_reloptions(&tabs[2], &ns[2]);
 	InitMaterializedSRF(fcinfo, 0);
-	for (int a = 0; a < 2; a++)
+	for (int a = 0; a < lengthof(ams); a++)
 		for (int i = 0; i < ns[a]; i++)
 		{
 			const relopt_parse_elt *e = &tabs[a][i];

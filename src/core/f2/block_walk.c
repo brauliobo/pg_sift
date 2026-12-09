@@ -5,6 +5,7 @@
 
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/f2.h"
 #include "col/f2/journal.h"
@@ -620,6 +621,28 @@ walk_projections(SiftF2BlockWalk *w)
 }
 
 static bool
+walk_derived(SiftF2BlockWalk *w)
+{
+	SiftDerivedLedger ledger;
+
+	sift_derived_ledger_read(w->rel, &w->meta, &ledger, false);
+	for (int i = 0; i < ledger.nblocks; i++)
+		emit_one(w, SIFT_BLK_PROJ_DIR, w->meta.derived_link_gen, ledger.blocks[i], 1);
+	for (int i = 0; i < ledger.n; i++)
+	{
+		const SiftPartDesc *part = &ledger.records[i].part;
+
+		if (part->part_gen != 0)
+			walk_open_part(w, SIFT_BLK_PROJ, NULL, part->header_blk, part->part_gen, SIFT_PROJ_PART_ID);
+	}
+	if (ledger.blocks != NULL)
+		pfree(ledger.blocks);
+	if (ledger.records != NULL)
+		pfree(ledger.records);
+	return true;
+}
+
+static bool
 walk_journal(SiftF2BlockWalk *w)
 {
 	Page		p;
@@ -724,7 +747,8 @@ sift_f2_walk_blocks(SiftF2BlockWalk *w)
 	w->slabs = (SiftFsmSlabDir) {0};
 	emit_one(w, SIFT_BLK_META, 0, 0, SIFT_FSM_BLKNO + 1);
 	walk_allocator(w);
-	ok = walk_partitions(w) && walk_scopes(w) && walk_projections(w) && walk_journal(w);
+	ok = sift_am_is_derived(w->meta.common.am_kind) ? walk_tree(w, w->meta.partdir_root_blk, w->meta.partdir_level) && walk_derived(w) :
+		walk_partitions(w) && walk_scopes(w) && walk_projections(w) && walk_journal(w);
 	if (ok)
 	{
 		flush_packed(w);

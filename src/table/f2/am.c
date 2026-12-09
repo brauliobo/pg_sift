@@ -39,6 +39,7 @@
 #include "core/part_lock.h"
 #include "col/f2/build/build.h"
 #include "col/f2/cache.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/l0/shard_dir.h"
 #include "table/f2/col_delta/io.h"
 #include "table/f2/gcache.h"
@@ -610,6 +611,8 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 void
 sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, Snapshot snapshot, struct ValidateIndexState *state)
 {
+	if (sift_am_is_derived(sift_derived_kind(index_rel->rd_rel->relam)))
+		return;
 	TableScanDesc scan = sift_table_beginscan(table_rel, snapshot, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(table_rel, NULL);
 	EState	   *estate = CreateExecutorState();

@@ -34,6 +34,7 @@
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/int.h"
 #include "col/f2/vacuum/run.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/pg.h"
@@ -496,6 +497,7 @@ void
 sift_f2_vac_refresh_projections(Relation rel)
 {
 	(void) sift_proj_refresh(rel, sift_f2_store_open(rel));
+	sift_derived_request_for_base(rel);
 }
 
 /* A base part the relocation rewrote has a generation its projection parts are not linked to: they are linked again here, not by the next maintenance */

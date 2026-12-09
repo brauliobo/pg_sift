@@ -31,7 +31,7 @@
 | `sift.dead_rewrite_pct` | `10` | `1..100` | superuser | Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.enable_agg` | `on` | `on`, `off` | session | Allow planner to select Custom Scan (SiftAgg) and Top-N pushdown ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
 | `sift.enable_col_scan` | `on` | `on`, `off` | session | Allow planner to use sift_col bitmap and index-only scans ([ANALYTICS.md](ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops)) |
-| `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked and count(*) index scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
+| `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
 | `sift.explain_refusals` | `off` | `on`, `off` | session | Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.filter_pushdown` | `on` | `off`, `on`, `force` | session | Push bitmap filters from other indexes into BM25 ranked scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
 | `sift.format_version` | `2.1` | `2.1`, `2.0` | session | On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded) ([ARCHITECTURE.md](ARCHITECTURE.md#1-on-disk-storage-format-major-2-20)) |
@@ -79,6 +79,15 @@ Passed in `CREATE INDEX ... WITH (...)` or modified with `ALTER INDEX ... SET (.
 | `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while keeping key_order ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
 | `track_changes` | `'auto'` | `auto`, `off` | Heap-address (ctid) change tracking for COW deletion vectors; works on any table, no primary key needed ([ANALYTICS.md](ANALYTICS.md#9-change-tracking-track_changes)) |
 | `vacuum_truncate` | `true` | `true`, `false` | Truncate reclaimed trailing blocks during VACUUM ([OPERATIONS.md](OPERATIONS.md#34-space-free-extents-and-vblocks_left-siftspace)) |
+
+### Projection Index (`sift_proj`) — 4 Reloptions
+
+| Option | Default | Values | Purpose |
+|---|---|---|---|
+| `base` | `'auto'` | `auto` or a covering index name | Choose the sift_col index that supplies compressed parts for the projection ([ANALYTICS.md](ANALYTICS.md)) |
+| `include` | `auto` | `auto`, `explicit`, `all` | Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted ([ANALYTICS.md](ANALYTICS.md)) |
+| `populate` | `sync` | `sync`, `async` | Build projection parts during index creation or request background population ([ANALYTICS.md](ANALYTICS.md)) |
+| `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
 
 ### Full-Text Search Index (`sift`) — 14 Reloptions
 

@@ -94,6 +94,7 @@ typedef enum SiftMaintKind
 	SIFT_MK_MERGE_PART,
 	SIFT_MK_TAIL_SHRINK,
 	SIFT_MK_TRACK_SEAL,
+	SIFT_MK_DERIVED_REFRESH,
 	SIFT_MK_N
 } SiftMaintKind;
 

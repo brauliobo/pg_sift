@@ -18,6 +18,7 @@
 
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
@@ -134,12 +135,12 @@ sift_maint_rescan_db(void)
 	while ((tup = heap_getnext(scan, ForwardScanDirection)) != NULL)
 	{
 		Form_pg_class cls = (Form_pg_class) GETSTRUCT(tup);
-		SiftApiAm	am;
+		SiftApiAm	am = SIFT_API_COL;
 		bool		valid = true;
 
 		if (cls->relpersistence == RELPERSISTENCE_TEMP ||
 			!(cls->relkind == RELKIND_INDEX || cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW) ||
-			!sift_api_am_by_oid(cls->relam, &am))
+			(!sift_api_am_by_oid(cls->relam, &am) && !sift_am_is_derived(sift_derived_kind(cls->relam))))
 			continue;
 		if ((cls->relkind == RELKIND_INDEX) == (am == SIFT_API_TABLE))
 			continue;
@@ -180,7 +181,12 @@ sift_maint_rescan_db(void)
 			{
 				SiftMetaPeek peek = sift_meta_peek_format(rel);
 
-				if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
+				if (sift_am_is_derived(sift_derived_kind(rel->rd_rel->relam)))
+				{
+					if (sift_derived_wants_restart(rel))
+						(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_DERIVED_REFRESH,.tier = SIFT_MAINT_TIER_DEFAULT});
+				}
+				else if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
 					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && peek.major == SIFT_FORMAT2_MAJOR))
 					sift_f2_rescan_rel(rel);
 				else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)

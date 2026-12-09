@@ -16,6 +16,7 @@
 #include "col/f2/compact/wide.h"
 #include "col/f2/part/idx.h"
 #include "core/maint/sched.h"
+#include "core/derived.h"
 #include "core/memtrack.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/del/delvec_delta.h"
@@ -937,14 +938,11 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 	(void) sift_mem_used(mem);
+	sift_derived_request_for_base(rel);
 	return true;
 }
 
-/*
- * The whole compaction runs in a context of its own, held to the maintenance budget (the half of it: the other half is what the part writer and the commit need), and what it
- * read and wrote is given back, to the system too, when it is done. The outputs of one that fails before its commit (a hybrid write after its first epoch too) are named by no
- * manifest: the orphan sweep is told to look for them.
- */
+/* The compaction keeps half of the maintenance budget for the part writer and commit. */
 bool
 sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res)

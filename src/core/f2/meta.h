@@ -27,8 +27,64 @@ typedef enum SiftAmKind
 	SIFT_AM_BM25 = 1,
 	SIFT_AM_COL = 2,
 	SIFT_AM_TABLE = 3,
-	SIFT_AM_VSTORE = 4
+	SIFT_AM_VSTORE = 4,
+	SIFT_AM_PROJ = 5,
+	SIFT_AM_PREAGG = 6,
+	SIFT_AM_SCOPE = 7
 } SiftAmKind;
+
+static inline bool
+sift_am_is_derived(SiftAmKind am)
+{
+	return am >= SIFT_AM_PROJ && am <= SIFT_AM_SCOPE;
+}
+
+#define SIFT_DERIVED_LINK_MAGIC 0x444C4E4BU
+
+typedef enum SiftDerivedState
+{
+	SIFT_DERIVED_BUILDING = 1,
+	SIFT_DERIVED_READY,
+	SIFT_DERIVED_DETACHED,
+	SIFT_DERIVED_STALE
+} SiftDerivedState;
+
+typedef enum SiftDerivedLinkMode
+{
+	SIFT_DERIVED_PART_1TO1 = 1,
+	SIFT_DERIVED_MULTI_GEN
+} SiftDerivedLinkMode;
+
+typedef struct SiftDerivedLinkHeader
+{
+	RelFileNumber base_relnumber;
+	Oid         base_spc_oid;
+	uint32      base_schema_hash;
+	uint32      spec_hash;
+	uint8       derived_state;
+	uint8       link_mode;
+	uint8       reserved[6];
+	uint64      synced_base_manifest_version;
+	uint64      total_linked_rows;
+	uint64      total_derived_bytes;
+} SiftDerivedLinkHeader;
+
+#define SIFT_DERIVED_INVERTIBLE    (UINT32_C(1) << 0)
+#define SIFT_DERIVED_HAS_WHERE_EXC (UINT32_C(1) << 1)
+#define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
+#define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
+
+typedef struct SiftDerivedLinkEntry
+{
+	uint64      src_gen;
+	uint64      derived_gen;
+	uint64      src_dv_gen;
+	uint32      src_ndead;
+	uint32      flags;
+} SiftDerivedLinkEntry;
+
+StaticAssertDecl(sizeof(SiftDerivedLinkHeader) == 48, "derived link header is 48 bytes");
+StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 bytes");
 
 /* Required to read: a bit this build does not know refuses the open */
 #define SIFT_COMPAT_PARTITIONED		(UINT64CONST(1) << 0)
@@ -46,7 +102,8 @@ typedef enum SiftAmKind
 #define SIFT_F21_BM25_64BIT			(UINT64CONST(1) << 11)	/* 64-bit BM25 segments, 128-doc BMW, FST dict, wbuf positions */
 #define SIFT_F21_COPART_HYBRID		(UINT64CONST(1) << 12)	/* co-partitioned BM25 + f2 columnar parts sharing local uint32 rowids */
 #define SIFT_F21_L1_MEAS_ONLY		(UINT64CONST(1) << 13)	/* scope summaries keep L1 node cubes measure-only (dims/rollups/dsets on L2/L0) */
-#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY)
+#define SIFT_F21_DERIVED_INDEX		(UINT64CONST(1) << 16)
+#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX)
 #define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK)
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */

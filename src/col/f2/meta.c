@@ -9,6 +9,7 @@
 #include "storage/bulk_write.h"
 #include "utils/timestamp.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
@@ -47,8 +48,11 @@ static const SiftColMetaPageData *
 sift_col_meta_validate(Relation rel, Page page, bool for_write)
 {
 	const SiftColMetaPageData *m;
+	SiftAmKind  am = sift_derived_kind(rel->rd_rel->relam);
 
-	(void) sift_store_open_meta(rel, page, rel->rd_rel->relkind == RELKIND_INDEX ? SIFT_AM_COL : SIFT_AM_TABLE, sizeof(SiftColMetaPageData), for_write);
+	if (!sift_am_is_derived(am))
+		am = rel->rd_rel->relkind == RELKIND_INDEX ? SIFT_AM_COL : SIFT_AM_TABLE;
+	(void) sift_store_open_meta(rel, page, am, sizeof(SiftColMetaPageData), for_write);
 	m = SIFT_COL_META(page);
 	if (m->inline_len != 0)
 		check_inline(rel, page, m);
@@ -56,7 +60,14 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 		m->meta_slab_end > m->high_water || m->partdir_root_blk == InvalidBlockNumber || m->partdir_root_blk >= m->high_water)
 		SIFT_CORRUPT(rel, "The metapage anchors are out of range (partition directory %u at level %u, allocator %u, high water %u).",
 					 m->partdir_root_blk, m->partdir_level, m->fsm_meta_blk, m->high_water);
-	if ((m->proj_dir_blk == InvalidBlockNumber) != (m->nprojs == 0) || (m->proj_dir_blk != InvalidBlockNumber && m->proj_dir_blk >= m->high_water) ||
+	if (sift_am_is_derived(am))
+	{
+		if ((m->common.compat_flags & SIFT_F21_DERIVED_INDEX) == 0 ||
+			(m->derived_link_blk == InvalidBlockNumber ? m->nderived_links != 0 || m->derived_link_gen != 0 :
+			 m->derived_link_blk >= m->high_water || m->derived_link_gen == 0))
+			SIFT_CORRUPT(rel, "The derived link ledger anchor is invalid.");
+	}
+	else if ((m->proj_dir_blk == InvalidBlockNumber) != (m->nprojs == 0) || (m->proj_dir_blk != InvalidBlockNumber && m->proj_dir_blk >= m->high_water) ||
 		((m->common.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0) != (m->nprojs != 0))
 		SIFT_CORRUPT(rel, "The projection directory anchor is out of range (%u projections, directory %u, high water %u).", m->nprojs, m->proj_dir_blk, m->high_water);
 	if (m->jrnl_blk != InvalidBlockNumber && m->jrnl_blk >= m->high_water)
@@ -248,7 +259,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
-	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_new_relation_format_minor(),.am_kind = am,
+	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor(),.am_kind = am,
 	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS};
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;

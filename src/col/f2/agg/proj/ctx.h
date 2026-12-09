@@ -13,9 +13,11 @@
 
 typedef struct SiftAggProjSource
 {
+	Relation    rel;
 	const SiftManifestProjRef *ref;
 	const SiftProjDef *def;
 	SiftProjParts parts;
+	uint64      att_bloom;
 	SiftProjPartServe *serve;	/* for each base part */
 	int			nserved;
 } SiftAggProjSource;

@@ -1,13 +1,13 @@
-# One row per option: 107 in pg_sift 6.0 (67 documented knobs: 27 GUCs, 15 sift_col, 14 sift, 11 sift_table; 40 deprecated or Format 1 compatibility options).
+# One row per option: 113 in pg_sift 6.0 (73 documented knobs: 29 GUCs, 15 sift_col, 14 sift, 11 sift_table, 4 sift_proj; 40 deprecated or Format 1 compatibility options).
 # key<TAB>applies<TAB>values<TAB>purpose<TAB>link<TAB>since<TAB>replacement (deprecated options only)
 sift.agg_exact_float	sift_col, sift_table	`on`, `off`	Force bit-identical row-order float8 summation instead of parallel IEEE-754 sums	ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate	6.0	
 sift.async_maintenance	all	`on`, `off`	Run the background maintenance scheduler: L0 flush, compaction, scope refresh, and sift_table defrag	OPERATIONS.md#5-emergency-switches	1.0	
 sift.backend_cache_kb	all	`0..max` kB	Hard per-backend LRU cache cap (-1 unlimited removed in 6.0)	OPERATIONS.md#1-the-3-budget-o1-memory-model	3.3	
 sift.count_refusals	sift_col, sift_table	`on`, `off`	Record aggregate refusal counts in sift.stats()	ARCHITECTURE.md#refusal-slugs	3.6	
 sift.dead_rewrite_pct	sift_col, sift_table	`1..100`	Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct)	OPERATIONS.md#2-disk-compression-and-wal-sizing	6.0	
-sift.enable_agg	sift_col, sift_table	`on`, `off`	Allow planner to select Custom Scan (SiftAgg) and Top-N pushdown	ANALYTICS.md#1-designing-a-sift_col-index	3.0	
+sift.enable_agg	sift_col, sift_table, sift_proj	`on`, `off`	Allow planner to select Custom Scan (SiftAgg) and Top-N pushdown	ANALYTICS.md#1-designing-a-sift_col-index	3.0	
 sift.enable_col_scan	sift_col	`on`, `off`	Allow planner to use sift_col bitmap and index-only scans	ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops	3.3	
-sift.enable_scan	BM25	`on`, `off`	Allow planner to use sift BM25 ranked and count(*) index scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
+sift.enable_scan	BM25, sift_proj	`on`, `off`	Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
 sift.explain_refusals	sift_col, sift_table	`on`, `off`	Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan	ARCHITECTURE.md#refusal-slugs	3.6	
 sift.filter_pushdown	BM25	`off`, `on`, `force`	Push bitmap filters from other indexes into BM25 ranked scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.2	
 sift.format_version	sift_col, sift_table	`2.1`, `2.0`	On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded)	ARCHITECTURE.md#1-on-disk-storage-format-major-2-20	6.1	
@@ -109,3 +109,7 @@ sift_table(auto_defrag_free_pct)	sift_table	`1..100`	Free-space percent of a tab
 sift_table(auto_defrag_budget)	sift_table	`0..1048576` MB	Megabytes a background defrag pass may rewrite	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
 sift_table(auto_defrag_coalesce)	sift_table	`on`, `off`	Let background defrag merge neighbouring small parts into one	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
 sift_table(auto_defrag_indexes)	sift_table	`on`, `off`	Let background defrag rebuild the secondary indexes of the table	TABLES.md#3-per-table-options-11-options	5.0	auto_defrag
+sift_proj(base)	sift_proj	`auto` or a covering index name	Choose the sift_col index that supplies compressed parts for the projection	ANALYTICS.md	6.0	
+sift_proj(populate)	sift_proj	`sync`, `async`	Build projection parts during index creation or request background population	ANALYTICS.md	6.0	
+sift_proj(refresh)	sift_proj	`async`, `vacuum`, `manual`	Refresh after base maintenance, at VACUUM, or through sift.maintain()	ANALYTICS.md	6.0	
+sift_proj(include)	sift_proj	`auto`, `explicit`, `all`	Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted	ANALYTICS.md	6.0	

@@ -1,0 +1,335 @@
+#include "postgres.h"
+
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/relation.h"
+#include "access/sysattr.h"
+#include "access/table.h"
+#include "catalog/indexing.h"
+#include "catalog/pg_depend.h"
+#include "catalog/pg_index.h"
+#include "common/hashfn.h"
+#include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "storage/lmgr.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+
+#include "col/api/rel.h"
+#include "core/derived.h"
+#include "col/f2/derived/derived.h"
+#include "col/scope/scope.h"
+#include "core/catalog.h"
+#include "core/meta_peek.h"
+#include "core/restrict.h"
+
+SiftAmKind
+sift_derived_kind(Oid am)
+{
+	const SiftCatalog *catalog;
+
+	if (!OidIsValid(am))
+		return 0;
+	catalog = sift_catalog();
+	if (am == catalog->proj_am)
+		return SIFT_AM_PROJ;
+	if (am == catalog->preagg_am)
+		return SIFT_AM_PREAGG;
+	if (am == catalog->scope_am)
+		return SIFT_AM_SCOPE;
+	return 0;
+}
+
+bool
+sift_am_oid_is_derived(Oid am)
+{
+	return sift_am_is_derived(sift_derived_kind(am));
+}
+
+static bool
+map_leaves(Relation heap, SiftDerivedBase *base)
+{
+	int         natts = RelationGetDescr(heap)->natts;
+	int         bit = -1;
+
+	memset(base->leaf, -1, (natts + 1) * sizeof(*base->leaf));
+	for (int a = 1; a <= base->store->natts; a++)
+	{
+		AttrNumber  att = base->rel == heap ? a : base->rel->rd_index->indkey.values[a - 1];
+
+		if (att > 0)
+			base->leaf[att] = base->store->att_first[a];
+	}
+	while ((bit = bms_next_member(base->required, bit)) >= 0)
+	{
+		int         att = bit + FirstLowInvalidHeapAttributeNumber;
+
+		if (att <= 0 || base->leaf[att] < 0)
+			return false;
+	}
+	return true;
+}
+
+SiftDerivedBase
+sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store)
+{
+	SiftDerivedBase base = {.rel = rel,.store = store,.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1)};
+
+	(void) map_leaves(heap, &base);
+	return base;
+}
+
+static bool
+covering(Relation heap, SiftDerivedBase *base, List *predicate)
+{
+	SiftMetaPeek peek = sift_meta_peek_format(base->rel);
+
+	if (peek.status != SIFT_FMT_KNOWN || peek.major != SIFT_FORMAT2_MAJOR || (peek.flags & SIFT_META_QUARANTINED))
+		return false;
+	if (base->rel != heap)
+	{
+		List       *where = RelationGetIndexPredicate(base->rel);
+
+		if (!base->rel->rd_index->indisvalid || !base->rel->rd_index->indisready ||
+			(where != NIL && !predicate_implied_by(where, predicate, false)) || sift_col_rel(base->rel)->stale)
+			return false;
+	}
+	base->store = sift_f2_store_open(base->rel);
+	return map_leaves(heap, base);
+}
+
+static int
+order_prefix(Relation index, const SiftDerivedBase *base)
+{
+	int         n = 0;
+
+	for (; n < Min(base->store->nkey, IndexRelationGetNumberOfKeyAttributes(index)); n++)
+	{
+		AttrNumber  att = index->rd_index->indkey.values[n];
+		uint8       flags = base->store->spec.sort_flags[n];
+		int16       opts = index->rd_indoption[n];
+
+		if (att <= 0 || base->leaf[att] != base->store->key_cols[n] ||
+			((flags & SIFT_KEY_DESC) != 0) != ((opts & INDOPTION_DESC) != 0) ||
+			((flags & SIFT_KEY_NULLS_FIRST) != 0) != ((opts & INDOPTION_NULLS_FIRST) != 0))
+			break;
+	}
+	return n;
+}
+
+static char *
+required_columns(Relation heap, const Bitmapset *required)
+{
+	StringInfoData list;
+	int         bit = -1;
+
+	initStringInfo(&list);
+	while ((bit = bms_next_member(required, bit)) >= 0)
+	{
+		int         att = bit + FirstLowInvalidHeapAttributeNumber;
+
+		appendStringInfo(&list, "%s%s", list.len == 0 ? "" : ", ",
+						 att > 0 ? quote_identifier(NameStr(TupleDescAttr(RelationGetDescr(heap), att - 1)->attname)) : "whole row or system column");
+	}
+	return list.data;
+}
+
+Oid
+sift_derived_base_oid(Relation heap, Oid indexoid)
+{
+	Relation    deps;
+	ScanKeyData key[2];
+	SysScanDesc scan;
+	HeapTuple   tup;
+	Oid         base = InvalidOid;
+
+	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
+		return RelationGetRelid(heap);
+	deps = table_open(DependRelationId, AccessShareLock);
+	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
+	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(indexoid));
+	scan = systable_beginscan(deps, DependDependerIndexId, true, NULL, lengthof(key), key);
+	while (HeapTupleIsValid(tup = systable_getnext(scan)))
+	{
+		const Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
+
+		if (d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refclassid == RelationRelationId &&
+			d->refobjsubid == 0 && sift_relid_relam(d->refobjid) == sift_catalog()->col_am)
+		{
+			base = d->refobjid;
+			break;
+		}
+	}
+	systable_endscan(scan);
+	table_close(deps, AccessShareLock);
+	return base;
+}
+
+static Bitmapset *
+required_attrs(Relation index)
+{
+	Bitmapset  *required = NULL;
+
+	pull_varattnos((Node *) RelationGetIndexPredicate(index), 1, &required);
+	pull_varattnos((Node *) RelationGetIndexExpressions(index), 1, &required);
+	for (int i = 0; i < IndexRelationGetNumberOfAttributes(index); i++)
+		if (index->rd_index->indkey.values[i] != 0)
+			required = bms_add_member(required, index->rd_index->indkey.values[i] - FirstLowInvalidHeapAttributeNumber);
+	return required;
+}
+
+SiftDerivedBase
+sift_derived_bound(Relation heap, Relation index, Relation rel)
+{
+	SiftDerivedBase base = {.rel = rel};
+
+	if (rel != NULL)
+	{
+		base.required = required_attrs(index);
+		base.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1);
+		if (!covering(heap, &base, RelationGetIndexPredicate(index)))
+			base.rel = NULL;
+	}
+	return base;
+}
+
+SiftDerivedBase
+sift_derived_bind(Relation heap, Relation index)
+{
+	Oid         oid = sift_derived_base_oid(heap, RelationGetRelid(index));
+	Relation    rel = oid == RelationGetRelid(heap) ? heap : OidIsValid(oid) ? try_relation_open(oid, AccessShareLock) : NULL;
+	SiftDerivedBase base = sift_derived_bound(heap, index, rel);
+
+	if (base.rel == NULL && rel != NULL && rel != heap)
+		relation_close(rel, AccessShareLock);
+	return base;
+}
+
+void
+sift_derived_depend(Relation index, Oid old, Relation base)
+{
+	Oid         target = RelationGetRelid(base);
+	ObjectAddress from;
+	ObjectAddress to;
+
+	if (old == target || base->rd_rel->relkind != RELKIND_INDEX)
+		return;
+	LockRelation(base, AccessShareLock);
+	if (OidIsValid(old))
+		sift_undepend(RelationRelationId, RelationGetRelid(index), DEPENDENCY_NORMAL, RelationRelationId, old);
+	ObjectAddressSet(from, RelationRelationId, RelationGetRelid(index));
+	ObjectAddressSet(to, RelationRelationId, target);
+	sift_depend(&from, &to, DEPENDENCY_NORMAL);
+}
+
+SiftDerivedBase
+sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool notice)
+{
+	List       *predicate = RelationGetIndexPredicate(index);
+	const char *name = sift_derived_base_name(index);
+	Oid         pinned = name != NULL ? get_relname_relid(name, RelationGetNamespace(heap)) : InvalidOid;
+	int         natts = RelationGetDescr(heap)->natts;
+	SiftDerivedBase candidate = {.leaf = palloc_array(int16, natts + 1)};
+	SiftDerivedBase best = {.leaf = palloc_array(int16, natts + 1)};
+	int         matches = 0;
+	int         prefix = -1;
+	Oid         col_am = sift_catalog()->col_am;
+
+	candidate.required = best.required = required_attrs(index);
+
+	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
+	{
+		candidate.rel = heap;
+		if (name == NULL && covering(heap, &candidate, predicate))
+			return candidate;
+	}
+	else
+		foreach_oid(oid, RelationGetIndexList(heap))
+		{
+			int         n;
+
+			if ((name != NULL && oid != pinned) || list_member_oid(exclude, oid) || sift_relid_relam(oid) != col_am || sift_scope_journal_managed(oid))
+				continue;
+			candidate.rel = try_relation_open(oid, AccessShareLock);
+			if (candidate.rel == NULL)
+				continue;
+			if (covering(heap, &candidate, predicate))
+			{
+				n = order_prefix(index, &candidate);
+				matches++;
+				if (best.rel == NULL || n > prefix || (n == prefix &&
+					(candidate.store->ncols < best.store->ncols || (candidate.store->ncols == best.store->ncols && oid < RelationGetRelid(best.rel)))))
+				{
+					SiftDerivedBase prev = best;
+
+					best = candidate;
+					candidate = prev;
+					prefix = n;
+				}
+			}
+			sift_derived_base_close(&candidate, heap);
+		}
+
+	if (required && best.rel == NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
+				 errmsg("no covering Format 2 base for derived index \"%s\"", RelationGetRelationName(index)),
+				 errdetail("The base must store %s and cover every row that satisfies the derived index predicate.",
+						   required_columns(heap, best.required)),
+				 errhint("Create a covering sift_col index or choose one with WITH (base = 'index_name').")));
+	if (notice && name == NULL && matches != 0)
+	{
+		if (matches == 1)
+			ereport(NOTICE, (errmsg("bound to base index \"%s\"", RelationGetRelationName(best.rel))));
+		else
+			ereport(NOTICE, (errmsg("bound to base index \"%s\" among %d covering indexes", RelationGetRelationName(best.rel), matches),
+							errhint("Pin a base explicitly with WITH (base = 'index_name').")));
+	}
+	return best;
+}
+
+void
+sift_derived_base_close(SiftDerivedBase *base, Relation heap)
+{
+	if (base->rel != NULL && base->rel != heap)
+		relation_close(base->rel, AccessShareLock);
+	base->rel = NULL;
+}
+
+uint32
+sift_derived_spec_hash(Relation index)
+{
+	StringInfoData spec;
+
+	initStringInfo(&spec);
+	appendStringInfoString(&spec, nodeToString(RelationGetIndexPredicate(index)));
+	appendStringInfoString(&spec, nodeToString(RelationGetIndexExpressions(index)));
+	appendStringInfo(&spec, " %d", sift_derived_include_all(index));
+	for (int i = 0; i < IndexRelationGetNumberOfAttributes(index); i++)
+		appendStringInfo(&spec, " %d", index->rd_index->indkey.values[i]);
+	for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(index); i++)
+		appendStringInfo(&spec, " %d %u", index->rd_indoption[i], index->rd_indcollation[i]);
+	return DatumGetUInt32(hash_any((const unsigned char *) spec.data, spec.len));
+}
+
+SiftDerivedLinkHeader
+sift_derived_identity(const SiftDerivedBase *base, Relation index)
+{
+	SiftDerivedLinkHeader h = {.spec_hash = sift_derived_spec_hash(index),.link_mode = SIFT_DERIVED_PART_1TO1};
+
+	if (base->rel != NULL)
+	{
+		h.base_relnumber = base->rel->rd_locator.relNumber;
+		h.base_spc_oid = base->rel->rd_locator.spcOid;
+		h.base_schema_hash = base->store->schema_hash;
+	}
+	return h;
+}
+
+bool
+sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b)
+{
+	return a->base_relnumber == b->base_relnumber && a->base_spc_oid == b->base_spc_oid &&
+		a->base_schema_hash == b->base_schema_hash && a->spec_hash == b->spec_hash;
+}

@@ -20,6 +20,7 @@
 #include "col/api/format.h"
 #include "col/f2/journal.h"
 #include "col/f2/compact/compact.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/f2.h"
 #include "col/f2/choices.h"
 #include "col/f2/marks.h"
@@ -41,6 +42,7 @@
 #include "core/f2/inspect.h"
 #include "core/maint/sched.h"
 #include "core/f2/meta.h"
+#include "core/horizon.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
@@ -672,7 +674,20 @@ f2_worker_state(FunctionCallInfo fcinfo)
 	if (m != NULL)
 		q = sift_maint_rel_state(m, MyDatabaseId, RelationGetRelid(index));
 	meta = sift_col_meta_read(index);
-	count = sift_f2_inspect_partitions(index, true, NULL, NULL);
+	if (sift_am_is_derived(meta.common.am_kind))
+	{
+		bool        guard = sift_horizon_read_guard(index);
+		SiftDerivedLedger ledger;
+
+		meta = sift_col_meta_read(index);
+		sift_derived_ledger_read(index, &meta, &ledger, false);
+		sift_horizon_read_unguard(index, guard);
+		count = (SiftF2Counts) {0};
+		for (int i = 0; i < ledger.n; i++)
+			count.parts += ledger.records[i].link.derived_gen != 0;
+	}
+	else
+		count = sift_f2_inspect_partitions(index, true, NULL, NULL);
 	sqlstate = meta.failures_consec > 0 ? meta.maint_errcode : q.last_skip == SIFT_SKIP_ERROR ? q.last_sqlstate : 0;
 	v[0] = Int32GetDatum((int32) count.parts);
 	v[1] = Int32GetDatum((int32) count.slabs);

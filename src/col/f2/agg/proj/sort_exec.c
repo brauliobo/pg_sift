@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "pgstat.h"
+
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/merge.h"
 #include "col/f2/agg/proj/seek.h"
@@ -113,6 +115,7 @@ struct SiftAggSortScan
 	SiftAggSortVetFn vet;
 	void	   *vet_arg;
 	bool		vet_all;
+	bool		vet_rest;
 	int			nparts;
 	int			nbase;
 	int64		nrest_rows;
@@ -124,7 +127,7 @@ static void
 rest_row(void *arg, uint64 tid, const SiftCell *row)
 {
 	SiftAggSortScan *s = arg;
-	bool		quals = needs_vet(s->vet_all, s->preds, s->npreds, row);
+	bool		quals = needs_vet(s->vet_rest, s->preds, s->npreds, row);
 
 	if ((quals || s->ctx.h->heap != NULL) && !s->vet(s->vet_arg, NULL, tid, quals))
 		return;
@@ -263,14 +266,17 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 static void
 open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams, int nstreams)
 {
-	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjLink *l = sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen);
 	const SiftProjLink *end = s->src->parts.links + s->src->parts.nlinks;
 	PartDead   *dead = part_dead(s, i, l);
 
 	for (; l != NULL && l < end && l->src_gen == s->ctx.base.part[i].part_gen; l++)
 	{
-		SiftProjRead *read = sift_proj_read_open(h->rel, sift_agg_proj_part_of(s->src, l->proj_gen), SIFT_PROJ_PART_ID);
+		SiftProjRead *read;
+
+		if (l->proj_gen == 0)
+			continue;
+		read = sift_proj_read_open(s->src->rel, sift_agg_proj_part_of(s->src, l->proj_gen), SIFT_PROJ_PART_ID);
 
 		s->nparts++;
 		for (int v = 0; v < nstreams; v++)
@@ -372,8 +378,11 @@ sift_agg_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, S
 	s->vet = vet;
 	s->vet_arg = vet_arg;
 	s->vet_all = vet_all;
+	s->vet_rest = vet_all || (h->derived != NULL && RelationGetIndexPredicate(h->derived) != NIL);
 	if (open_streams(s, &q))
 	{
+		if (h->derived != NULL)
+			pgstat_count_index_scan(h->derived);
 		MemoryContextSwitchTo(old);
 		return s;
 	}

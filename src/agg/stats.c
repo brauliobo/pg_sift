@@ -29,7 +29,7 @@ PG_FUNCTION_INFO_V1(sift_col_rollup_misses);
 /* (relation, reason) pairs kept; a pair that finds the table full is not counted */
 #define STATS_MISSES	256
 
-#define STATS_NAME		"sift_stats_2"
+#define STATS_NAME		"sift_stats_3"
 
 /* a backend adds to the shard of its process number: the counters of one shard are on lines no other shard shares, and sift.stats() adds the shards up */
 #define SIFT_STATS_SHARDS	32

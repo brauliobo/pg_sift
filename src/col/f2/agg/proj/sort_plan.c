@@ -10,6 +10,7 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
 #include "executor/executor.h"
@@ -39,6 +40,7 @@
 #include "col/f2/agg/proj/sort_ios.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/key.h"
+#include "col/f2/agg/proj/plan_am.h"
 #include "col/f2/agg/proj/sort_exec.h"
 #include "col/f2/agg/proj/sort_limit.h"
 #include "col/f2/agg/proj/sort_plan.h"
@@ -51,6 +53,7 @@
 #include "agg/scan_src.h"
 #include "core/catalog.h"
 #include "core/compat.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/opclass.h"
 #include "table/dispatch.h"
@@ -66,6 +69,7 @@
 typedef struct SortSpec
 {
 	bool		table;			/* a sift_table; else a sift_col index */
+	Oid			derivedoid;
 	Oid			indexoid;
 	bool		residual;		/* the statement has quals no cell can judge: every row is vetted against the relation */
 	bool		ios;			/* every attribute the statement reads is in the cells of the projection: a row of a page the relation's visibility map says is all visible needs no fetch */
@@ -91,8 +95,6 @@ static const CustomPathMethods sort_path_methods;
 static const CustomScanMethods sort_plan_methods;
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 
-/* ---- the plan's private list ---- */
-
 static List *
 sort_pack(const SortSpec *s, List *keys)
 {
@@ -106,6 +108,7 @@ sort_pack(const SortSpec *s, List *keys)
 	ints = lappend_int(ints, s->iosc.n);
 	for (int i = 0; i < s->iosc.n; i++)
 		ints = list_concat(ints, list_make2_int(s->iosc.att[i], s->iosc.leaf[i]));
+	ints = lappend_int(ints, (int) s->derivedoid);
 	return list_make5(ints, keys, makeString(pstrdup(s->proj)), s->limit_expr, s->offset_expr);
 }
 
@@ -227,6 +230,7 @@ sort_unpack(const List *l)
 		s->iosc.att[i] = (AttrNumber) list_nth_int(ints, at++);
 		s->iosc.leaf[i] = (int16) list_nth_int(ints, at++);
 	}
+	s->derivedoid = (Oid) list_nth_int(ints, at);
 	strlcpy(s->proj, strVal(lthird(l)), sizeof(s->proj));
 	return s;
 }
@@ -255,13 +259,15 @@ sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *pred
 	return q;
 }
 
-/* ---- the path ---- */
-
 typedef struct SortPlan
 {
 	PlannerInfo *root;
 	RelOptInfo *rel;
 	IndexOptInfo *ix;			/* a sift_col: its index; NULL for a sift_table */
+	Relation    derived;
+	SiftDerivedBase binding;
+	SiftProjSpec derived_spec;
+	bool       *kept;
 	Relation	owner;			/* the index, or the table */
 	SiftF2Store *store;
 	SiftProjColumns cols;
@@ -294,30 +300,6 @@ store_att(const SortPlan *p, AttrNumber attno)
 }
 
 static bool
-order_type(Oid t, Oid collid)
-{
-	switch (t)
-	{
-		case INT2OID:
-		case INT4OID:
-		case INT8OID:
-		case DATEOID:
-		case TIMESTAMPOID:
-		case TIMESTAMPTZOID:
-		case BOOLOID:
-		case FLOAT4OID:
-		case FLOAT8OID:
-		case UUIDOID:
-			return true;
-		case TEXTOID:
-		case VARCHAROID:
-			return sift_proj_type_supported(t, collid, true);
-		default:
-			return false;
-	}
-}
-
-static bool
 add_order(SortPlan *p, const PathKey *pk)
 {
 	const EquivalenceClass *ec = pk->pk_eclass;
@@ -327,7 +309,7 @@ add_order(SortPlan *p, const PathKey *pk)
 	int			att = v != NULL ? store_att(p, v->varattno) : 0;
 	int			leaf = att > 0 ? p->store->att_first[att] : -1;
 
-	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !order_type(v->vartype, ec->ec_collation) ||
+	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !sift_derived_proj_orderable(v->vartype, ec->ec_collation) ||
 		pk->pk_opfamily != sift_default_btree_opfamily(v->vartype))
 		return false;
 	s->order_att[s->norder] = att;
@@ -378,6 +360,8 @@ qual_key(SortPlan *p, Expr *clause)
 
 	if (IsA(clause, NullTest))
 		return null_test_key(p, (const NullTest *) clause);
+	if (IsA(clause, Var) && ((Var *) clause)->vartype == BOOLOID)
+		clause = make_opclause(BooleanEqualOperator, BOOLOID, false, clause, (Expr *) makeBoolConst(true, false), InvalidOid, InvalidOid);
 	if (IsA(clause, OpExpr) && list_length(((OpExpr *) clause)->args) == 2)
 	{
 		OpExpr	   *op = (OpExpr *) clause;
@@ -423,7 +407,9 @@ qual_key(SortPlan *p, Expr *clause)
 static bool
 implied_by_index(const SortPlan *p, const RestrictInfo *ri)
 {
-	return p->ix != NULL && p->ix->indpred != NIL && predicate_implied_by(list_make1(ri->clause), p->ix->indpred, false);
+	List       *predicate = p->derived != NULL ? RelationGetIndexPredicate(p->derived) : p->ix != NULL ? p->ix->indpred : NIL;
+
+	return predicate != NIL && predicate_implied_by(list_make1(ri->clause), predicate, false);
 }
 
 /*
@@ -442,7 +428,7 @@ compile_quals(SortPlan *p)
 		if (ri->pseudoconstant || ri->security_level > 0 || contain_volatile_functions((Node *) ri->clause))
 			return false;
 		k = qual_key(p, ri->clause);
-		if (k != NIL)
+		if (k != NIL && (p->kept == NULL || p->kept[p->store->att_first[linitial_int(linitial(k))]]))
 			p->keys = lappend(p->keys, k);
 		else if (!implied_by_index(p, ri))
 			residual = lappend(residual, ri);
@@ -450,10 +436,10 @@ compile_quals(SortPlan *p)
 	if (list_length(p->keys) > SAGG_P_MAX)
 		return false;
 	p->spec.residual = residual != NIL;
-	p->read_rows = p->spec.limit;
+	p->read_rows = p->spec.limit < 0 ? p->rel->rows : p->spec.limit;
 	if (residual != NIL)
-		p->read_rows = p->spec.limit / Max(clauselist_selectivity(p->root, residual, p->rel->relid, JOIN_INNER, NULL), SORT_RESIDUAL_SEL_MIN);
-	return p->read_rows <= SORT_RESIDUAL_MAX_ROWS;
+		p->read_rows /= Max(clauselist_selectivity(p->root, residual, p->rel->relid, JOIN_INNER, NULL), SORT_RESIDUAL_SEL_MIN);
+	return residual == NIL || p->read_rows <= SORT_RESIDUAL_MAX_ROWS;
 }
 
 /* The attributes the statement reads: every one an integer-class column the store keeps; false when one is not, or the statement has quals only the relation's row can decide */
@@ -495,51 +481,29 @@ unknown_param_values(SiftAggProjQuery *q, const List *keys)
 			q->pred[k].cell = NULL;
 }
 
-/* The rows of the relation the chosen projection does not stand for under the snapshot: the scan reads them from the relation */
-static double
-rest_rows(const SortPlan *p)
-{
-	Relation	heap = p->ix != NULL ? table_open(planner_rt_fetch(p->rel->relid, p->root)->relid, NoLock) : NULL;
-	double		rows = sift_agg_proj_plan_rest_rows((SiftAggProjHost) {.rel = p->owner,.store = p->store,.heap = heap}, p->spec.proj, p->rel->tuples);
-
-	if (heap != NULL)
-		table_close(heap, NoLock);
-	return rows;
-}
-
-/* The ready sort projection of the relation that serves the statement by its order; its name, "" when there is none */
 static bool
 pick_projection(SortPlan *p, const SiftProjPred *preds)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(p->owner);
-	int			nrefs,
-				ndefs,
-				n = 0;
-	SiftManifestProjRef *refs = sift_manifest_read_projs(p->owner, &meta, &nrefs);
-	SiftProjDef *defs = sift_proj_defs_load(p->owner, &p->cols, &ndefs);
-	const SiftProjSpec **spec = palloc(Max(ndefs, 1) * sizeof(SiftProjSpec *));
-	const SiftProjDef **def = palloc(Max(ndefs, 1) * sizeof(SiftProjDef *));
 	SiftAggProjQuery q = sort_query(&p->spec, p->store, preds);
-	int			best;
+	RangeTblEntry *rte = planner_rt_fetch(p->rel->relid, p->root);
+	SiftAggProjHost host = {.rel = p->owner,.store = p->store};
+	bool        picked;
 
 	unknown_param_values(&q, p->keys);
-
-	for (int i = 0; i < ndefs; i++)
+	if (p->derived != NULL)
 	{
-		const SiftManifestProjRef *ref = defs[i].spec_ok && defs[i].spec.kind == SIFT_PROJ_SORT ? sift_proj_find(refs, nrefs, defs[i].name) : NULL;
-
-		if (ref != NULL && ref->state == SIFT_PROJ_READY && ref->spec_hash == defs[i].hash)
-		{
-			spec[n] = &defs[i].spec;
-			def[n++] = &defs[i];
-		}
+		if (p->spec.ios)
+			for (int i = 0; i < p->spec.iosc.n; i++)
+				if (!p->kept[p->spec.iosc.leaf[i]])
+					return false;
+		return sift_agg_proj_pick_sort((const SiftProjSpec *[]) {&p->derived_spec}, 1, &p->cols, &q) == 0;
 	}
-	best = sift_agg_proj_pick_sort(spec, n, &p->cols, &q);
-	if (best < 0)
-		return false;
-	strlcpy(p->spec.proj, def[best]->name, sizeof(p->spec.proj));
-	p->base_rows = rest_rows(p);
-	return true;
+	if (p->ix != NULL)
+		host.heap = table_open(rte->relid, NoLock);
+	picked = sift_agg_proj_legacy_pick(&host, &p->cols, &q, p->spec.proj, p->rel->tuples, &p->base_rows);
+	if (host.heap != NULL)
+		table_close(host.heap, NoLock);
+	return picked;
 }
 
 static bool
@@ -556,7 +520,8 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 {
 	Query	   *q = root->parse;
 	const bool	lookup = root->query_pathkeys == NIL && q->limitCount == NULL && q->limitOffset == NULL;
-	const bool	ordered = root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys && limit_ok(root);
+	const bool	ordered = root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys &&
+		(limit_ok(root) || (q->limitCount == NULL && q->limitOffset == NULL));
 	const bool	ulim = root->query_pathkeys == NIL && limit_ok(root);
 
 	return q->commandType == CMD_SELECT && (lookup || ordered || ulim) && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
@@ -571,14 +536,25 @@ compile_on(SortPlan *p)
 	SiftProjPred *preds;
 	const bool	lookup = p->root->query_pathkeys == NIL && p->root->parse->limitCount == NULL && p->root->parse->limitOffset == NULL;
 	const bool	ulim = !lookup && p->root->query_pathkeys == NIL;
+	bool        unbounded = p->root->parse->limitCount == NULL;
 
-	if (!sift_proj_relation_has(p->owner) || (lookup && p->rel->rows > SORT_LOOKUP_MAX_ROWS))
+	if ((p->derived == NULL && ((!lookup && unbounded) || !sift_proj_relation_has(p->owner))) || (lookup && p->rel->rows > SORT_LOOKUP_MAX_ROWS))
 		return false;
 	p->store = sift_f2_store_open(p->owner);
 	p->cols = sift_proj_columns_of_store(p->owner, p->store);
-	p->spec = (SortSpec) {.table = p->ix == NULL,.indexoid = p->ix != NULL ? p->ix->indexoid : InvalidOid,.limit = lookup ? (int) clamp_row_est(p->rel->rows) : sift_agg_sort_plan_limit(p->root, p->root->parse, SORT_LIMIT_GUESS),
+	p->spec = (SortSpec) {.table = p->ix == NULL,.indexoid = p->ix != NULL ? p->ix->indexoid : InvalidOid,.limit = unbounded ? -1 : sift_agg_sort_plan_limit(p->root, p->root->parse, SORT_LIMIT_GUESS),
 		.limit_expr = p->root->parse->limitCount,.offset_expr = p->root->parse->limitOffset != NULL ? p->root->parse->limitOffset : (Node *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(0), false, true)};
 	p->keys = NIL;
+	p->kept = NULL;
+	if (p->derived != NULL)
+	{
+		if (!sift_agg_proj_am_pick(p->derived, &p->binding, &p->cols, &p->derived_spec, p->rel->tuples, &p->base_rows))
+			return false;
+		p->kept = palloc_array(bool, p->cols.n);
+		sift_proj_spec_uses(&p->derived_spec, &p->cols, p->kept);
+		p->spec.derivedoid = RelationGetRelid(p->derived);
+		strlcpy(p->spec.proj, RelationGetRelationName(p->derived), sizeof(p->spec.proj));
+	}
 	foreach_ptr(PathKey, pk, p->root->query_pathkeys)
 		if (!add_order(p, pk))
 			return false;
@@ -595,7 +571,6 @@ compile_on(SortPlan *p)
 	return pick_projection(p, preds);
 }
 
-/* A row the scan reads from its relation: a random page of the heap (none for an index-only one where the map has the page all-visible), or a row of a sift_table */
 static double
 row_fetch_cost(const SortPlan *p)
 {
@@ -606,7 +581,7 @@ static void
 add_sort_path(SortPlan *p)
 {
 	CustomPath *cp = makeNode(CustomPath);
-	double		rows = clamp_row_est(Min((double) p->spec.limit, p->rel->rows)),
+	double		rows = p->spec.limit < 0 ? p->rel->rows : clamp_row_est(Min((double) p->spec.limit, p->rel->rows)),
 				read = clamp_row_est(Min(p->read_rows, p->rel->tuples));
 
 	cp->path.pathtype = T_CustomScan;
@@ -658,9 +633,26 @@ sort_index_paths(SortPlan *p)
 }
 
 static void
+sort_derived_paths(SortPlan *p, Relation heap, List *indexes)
+{
+	foreach_ptr(IndexOptInfo, ix, indexes)
+	{
+		p->derived = index_open(ix->indexoid, NoLock);
+		p->binding = sift_derived_bind(heap, p->derived);
+		p->owner = p->binding.rel;
+		p->ix = sift_agg_proj_am_base_index(p->rel, heap, p->owner);
+		if (p->owner != NULL && (p->owner == heap || p->ix != NULL) && compile_on(p))
+			add_sort_path(p);
+		sift_derived_base_close(&p->binding, heap);
+		index_close(p->derived, NoLock);
+	}
+}
+
+static void
 sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	SortPlan	p = {.root = root,.rel = rel};
+	List       *indexes;
 
 	if (prev_pathlist_hook != NULL)
 		prev_pathlist_hook(root, rel, rti, rte);
@@ -668,6 +660,14 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 		return;
 	if (!sift_relid_is_sift_table(rte->relid) || !sort_table_path(&p, rte->relid))
 		sort_index_paths(&p);
+	indexes = sift_agg_proj_am_indexes(rel);
+	if (indexes != NIL)
+	{
+		Relation    heap = table_open(rte->relid, NoLock);
+
+		sort_derived_paths(&p, heap, indexes);
+		table_close(heap, NoLock);
+	}
 }
 
 bool
@@ -684,7 +684,9 @@ static Plan *
 sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
-	Oid			indexoid = (Oid) list_nth_int(linitial(best->custom_private), 1);
+	List       *ints = linitial(best->custom_private);
+	Oid         indexoid = (Oid) list_nth_int(ints, 1);
+	Oid         derivedoid = (Oid) llast_int(ints);
 
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.plan.qual = extract_actual_clauses(clauses, false);
@@ -694,16 +696,18 @@ sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->methods = &sort_plan_methods;
 	if (OidIsValid(indexoid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, indexoid);
+	if (OidIsValid(derivedoid))
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, derivedoid);
 	return &cs->scan.plan;
 }
-
-/* ---- the node ---- */
 
 typedef struct ProjSortState
 {
 	CustomScanState css;
 	SortSpec   *spec;
 	Relation	index;
+	Relation    derived;
+	bool        guard;
 	SiftF2Store *store;
 	SiftAggProjHost host;
 	MemoryContext cx;
@@ -829,8 +833,9 @@ sort_begin_scan(ProjSortState *st)
 	}
 	st->vet_slot = table_slot_create(st->css.ss.ss_currentRelation, NULL);
 	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
-	st->host = (SiftAggProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
+	st->host = (SiftAggProjHost) {.derived = st->derived,.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
 		.snap = st->css.ss.ps.state->es_snapshot,.keys = s->key,.nkeys = s->nkeys,.npreds = s->nkeys};
+	st->guard = st->derived != NULL && sift_horizon_read_guard(st->derived);
 	if (sift_agg_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
 	{
 		st->host.preds = preds;
@@ -869,6 +874,8 @@ sort_end_scan(ProjSortState *st)
 	st->nfetch = 0;
 	st->fetch = NULL;
 	st->cx = NULL;
+	sift_horizon_read_unguard(st->derived, st->guard);
+	st->guard = false;
 	st->began = false;
 }
 
@@ -913,6 +920,8 @@ sort_begin(CustomScanState *node, EState *estate, int eflags)
 	st->spec = sort_unpack(((CustomScan *) node->ss.ps.plan)->custom_private);
 	if (!st->spec->table)
 		st->index = index_open(st->spec->indexoid, AccessShareLock);
+	if (OidIsValid(st->spec->derivedoid))
+		st->derived = index_open(st->spec->derivedoid, AccessShareLock);
 	st->store = sift_f2_store_open(owner_of(st));
 }
 
@@ -928,6 +937,8 @@ sort_end(CustomScanState *node)
 	ProjSortState  *st = (ProjSortState *) node;
 
 	sort_end_scan(st);
+	if (st->derived != NULL)
+		index_close(st->derived, AccessShareLock);
 	if (st->index != NULL)
 		index_close(st->index, AccessShareLock);
 }
@@ -942,19 +953,21 @@ sort_rescan(CustomScanState *node)
 static void
 sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
-	ProjSortState  *st = (ProjSortState *) node;
+	ProjSortState *st = (ProjSortState *) node;
+	SiftAggSortStats stats = st->scan != NULL ? sift_agg_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
 
+	if (st->derived != NULL)
+		sift_agg_proj_am_explain(st->derived, es, es->analyze ? stats.nparts : -1);
 	ExplainPropertyText("Projection", st->scan != NULL ? sift_agg_proj_sort_name(st->scan) : st->spec->proj, es);
 	if (st->spec->ios)
 		ExplainPropertyBool("Index Only", true, es);
 	if (es->analyze && st->began)
 	{
-		SiftAggSortStats stats = st->scan != NULL ? sift_agg_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
-
 		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : st->spec->limit == 0 ? "None" : "Base relation with bounded sort", es);
 		if (st->spec->ios && st->scan != NULL)
 			ExplainPropertyInteger("Heap Fetches", NULL, st->nfetch, es);
-		ExplainPropertyInteger("Projection Parts Used", NULL, stats.nparts, es);
+		if (st->derived == NULL)
+			ExplainPropertyInteger("Projection Parts Used", NULL, stats.nparts, es);
 		ExplainPropertyInteger("Projection Parts Sought", NULL, stats.nseeked, es);
 		ExplainPropertyInteger("Projection Granules Skipped", NULL, stats.granules_skipped, es);
 		ExplainPropertyInteger("Projection Granules Read", NULL, stats.granules_read, es);

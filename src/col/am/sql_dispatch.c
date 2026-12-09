@@ -12,6 +12,7 @@
 
 #include "col/am.h"
 #include "core/check.h"
+#include "core/derived.h"
 #include "core/errctx.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
@@ -116,7 +117,8 @@ dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 	sift_errctx_push_diagnostic(&ctx, relid);
 	if (rel != NULL)
 	{
-		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
+		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) &&
+			((sift_api_am_of(rel, &am) && am != SIFT_API_BM25) || sift_am_oid_is_derived(rel->rd_rel->relam)))
 		{
 			SiftMetaPeek peek = sift_meta_peek_format(rel);
 
@@ -177,7 +179,15 @@ sift_index_choices(PG_FUNCTION_ARGS)
 }
 
 SIFT_SQL_ENTRY(sift_col_sections, SIFT_SQL_SECTIONS)
-SIFT_SQL_ENTRY(sift_worker_state, SIFT_SQL_WORKER_STATE)
+Datum
+sift_worker_state(PG_FUNCTION_ARGS)
+{
+	if (PG_ARGISNULL(0))
+		PG_RETURN_NULL();
+	if (sift_am_oid_is_derived(get_rel_relam(PG_GETARG_OID(0))))
+		return dispatch_stored(SIFT_SQL_WORKER_STATE, fcinfo);
+	return dispatch(SIFT_SQL_WORKER_STATE, fcinfo);
+}
 SIFT_SQL_ENTRY(sift_col_space, SIFT_SQL_SPACE)
 SIFT_SQL_ENTRY(sift_col_extents, SIFT_SQL_EXTENTS)
 SIFT_SQL_ENTRY(sift_col_shrink_history, SIFT_SQL_SHRINK_HISTORY)

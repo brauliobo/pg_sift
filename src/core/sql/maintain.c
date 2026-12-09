@@ -22,6 +22,8 @@
 #include "utils/acl.h"
 #include "utils/rel.h"
 
+#include "core/derived.h"
+#include "core/catalog.h"
 #include "core/catname.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
@@ -88,7 +90,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	MaintainResult res = {0};
-	SiftApiRel	r;
+	Oid         relid = PG_GETARG_OID(0);
 	Datum		v[MT_NCOLS];
 	bool		nulls[MT_NCOLS] = {false};
 
@@ -96,9 +98,16 @@ sift_maintain(PG_FUNCTION_ARGS)
 	PreventCommandDuringRecovery("sift.maintain()");
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS, MT_NCOLS);
-	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
-	if (r.inspect != NULL)
-		r.inspect->maintain(&r, &res, false);
+	if (OidIsValid(sift_catalog()->proj_am) && sift_relid_relam(relid) == sift_catalog()->proj_am)
+		sift_derived_maintain(relid, &res);
+	else
+	{
+		SiftApiRel r = sift_api_open(relid, AccessShareLock);
+
+		if (r.inspect != NULL)
+			r.inspect->maintain(&r, &res, false);
+		sift_api_close(&r, AccessShareLock);
+	}
 	v[MT_BUSY] = BoolGetDatum(res.busy);
 	v[MT_DEAD_ROWS] = Int64GetDatum(res.dead_rows);
 	v[MT_PROMOTED] = Int32GetDatum(res.promoted);
@@ -106,6 +115,5 @@ sift_maintain(PG_FUNCTION_ARGS)
 	v[MT_BLOCKS_BEFORE] = Int64GetDatum(res.blocks_before);
 	v[MT_BLOCKS_AFTER] = Int64GetDatum(res.blocks_after);
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	sift_api_close(&r, AccessShareLock);
 	return (Datum) 0;
 }

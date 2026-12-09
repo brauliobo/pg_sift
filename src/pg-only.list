@@ -475,6 +475,8 @@ col/f2/agg/proj/key.c
 col/f2/agg/proj/key.h
 col/f2/agg/proj/merge.c
 col/f2/agg/proj/merge.h
+col/f2/agg/proj/plan_am.c
+col/f2/agg/proj/plan_am.h
 col/f2/agg/proj/pred.c
 col/f2/agg/proj/pred.h
 col/f2/agg/proj/proj.c
@@ -839,7 +841,9 @@ col/f2/preagg/v2_read.c
 col/f2/pred/pred.c
 col/f2/pred/pred.h
 col/f2/prefetch/pg.c
+col/f2/derived/
 col/f2/proj/agg.c
+col/f2/proj/am.c
 col/f2/proj/build.c
 col/f2/proj/fresh.c
 col/f2/proj/move.c
@@ -1134,6 +1138,7 @@ core/compat.h
 core/compat_plan.h
 core/crash_point.h
 core/crash_point_test.c
+core/derived.h
 core/dispatch.c
 core/dispatch.h
 core/errctx.c

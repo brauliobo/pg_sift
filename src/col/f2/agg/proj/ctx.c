@@ -7,6 +7,7 @@
 #include "utils/selfuncs.h"
 
 #include "col/f2/agg/proj/ctx.h"
+#include "col/f2/agg/proj/plan_am.h"
 #include "col/am.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
@@ -46,13 +47,12 @@ static void
 serve_source(const SiftAggProjCtx *c, SiftAggProjSource *s)
 {
 	const SiftAggBaseParts *b = &c->base;
-	uint64		attrs = projection_attrs(c->h, s->def, &c->cols);
 
 	s->serve = palloc(Max(b->n, 1) * sizeof(SiftProjPartServe));
 	for (int i = 0; i < b->n; i++)
 	{
 		SiftProjServeIn in = {.ref = s->ref,.base = &b->part[i],.link = sift_proj_link_of(&s->parts, b->part[i].part_gen),.vis = b->vis[i],
-		.part_has_pend = sift_proj_part_meets_pend(&b->part[i], b->seg_pdel[b->part_seg[i]]),.col_delta_bloom = b->cd_bloom[i],.proj_att_bloom = attrs};
+		.part_has_pend = sift_proj_part_meets_pend(&b->part[i], b->seg_pdel[b->part_seg[i]]),.col_delta_bloom = b->cd_bloom[i],.proj_att_bloom = s->att_bloom};
 
 		s->serve[i] = sift_proj_serve_part(&in);
 		s->nserved += s->serve[i].serve != SPS_BASE;
@@ -69,11 +69,12 @@ sources(const SiftAggProjCtx *c, const SiftProjDef *defs, int ndefs, SiftProjKin
 
 	for (int i = 0; i < nrefs; i++)
 	{
-		SiftAggProjSource s = {.ref = &refs[i],.def = def_for(defs, ndefs, &refs[i])};
+		SiftAggProjSource s = {.rel = c->h->rel,.ref = &refs[i],.def = def_for(defs, ndefs, &refs[i])};
 
 		if (refs[i].kind != kind || refs[i].state != SIFT_PROJ_READY || s.def == NULL)
 			continue;
 		s.parts = sift_manifest_read_proj_parts(c->h->rel, &refs[i]);
+		s.att_bloom = projection_attrs(c->h, s.def, &c->cols);
 		serve_source(c, &s);
 		if (s.nserved > 0)
 			src[ns++] = s;
@@ -111,7 +112,9 @@ ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind, bool fl
 	*c = (SiftAggProjCtx) {.h = h};
 	if (flush && !RecoveryInProgress() && sift_stage_has_pending(h->rel))
 		sift_stage_flush(h->rel);
-	if (!pin_version(c))
+	if (h->derived != NULL)
+		c->plan = sift_plan_cache_get(h->rel, CurrentMemoryContext);
+	else if (!pin_version(c))
 		return false;
 	/*
 	 * A sift_table scan reads its unsealed L0 micro-slabs as in-memory parts
@@ -121,11 +124,23 @@ ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind, bool fl
 	if (flush && h->heap == NULL)
 		c->plan = sift_f2_slab_view(h->rel, h->store, c->plan, CurrentMemoryContext);
 	c->cols = sift_proj_columns_of_store(h->rel, h->store);
-	defs = sift_proj_defs_load(h->rel, &c->cols, &ndefs);
 	c->base = sift_agg_host_base(h, c->plan, kind);
 	if (c->base.n == 0)
 		return false;
-	c->nsrc = sources(c, defs, ndefs, kind, &c->src);
+	if (h->derived != NULL)
+	{
+		c->src = palloc0(sizeof(*c->src));
+		if (sift_agg_proj_am_source(c, c->src))
+		{
+			serve_source(c, c->src);
+			c->nsrc = c->src->nserved > 0;
+		}
+	}
+	else
+	{
+		defs = sift_proj_defs_load(h->rel, &c->cols, &ndefs);
+		c->nsrc = sources(c, defs, ndefs, kind, &c->src);
+	}
 	return c->nsrc > 0;
 }
 

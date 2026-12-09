@@ -330,16 +330,16 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT coalesce((SELECT setting FROM pg_settings WHERE name = 'sift.async_maintenance'), 'on') = 'off' AS async_off,
 			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb
 	), st AS MATERIALIZED (
-		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
+		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
 			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
-		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
+		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
 										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, live_rows int8, last_maint_at timestamptz,
 										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
-		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 THEN s.relation END) w ON true
+		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 AND s.am IN ('sift', 'sift_col', 'sift_table', 'sift_proj') THEN s.relation END) w ON true
 	), found AS (
 		SELECT s.relation, 'info' AS severity, 'format_upgrade_available' AS check_name,
 			   'Format 1.x (fully supported; optional REINDEX INDEX CONCURRENTLY upgrades to Format 2.0)' AS detail,
@@ -357,6 +357,9 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   CASE WHEN s.am = 'sift_table' THEN format('SELECT * FROM sift.check(%L);', s.relation::text)
 					ELSE format('REINDEX INDEX CONCURRENTLY %s;', s.relation) END
 		FROM st s WHERE s.quarantined
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_detached', 'No covering columnar base is available', NULL::text
+		FROM st s WHERE s.state = 'detached'
 		UNION ALL
 		SELECT s.relation, 'error', 'index_invalid', 'Interrupted concurrent index build left an invalid index',
 			   format('DROP INDEX CONCURRENTLY %s;', s.relation)
@@ -380,7 +383,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT s.relation, 'warn', 'tail_shrink_blocked',
 			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), coalesce(b.what, s.shrink_blocked_by)),
 			   coalesce(b.action, format('SELECT * FROM sift.maintain(%L);', s.relation::text))
-		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined THEN s.relation END) b ON true
+		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined AND s.am IN ('sift_col', 'sift_table') THEN s.relation END) b ON true
 		WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'warn', 'high_dead_rows', format('%s%% dead rows (%s rows)', s.dead_pct, s.dead_rows),

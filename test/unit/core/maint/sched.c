@@ -751,6 +751,8 @@ test_l0_backoff_and_watchdog(void)
 	/* SIFT_MK_TRACK_SEAL is P0 and named "track_seal" */
 	SIFT_CHECK(sift_maint_kind_tier(SIFT_MK_TRACK_SEAL) == SIFT_TIER_P0);
 	SIFT_CHECK(sift_maint_kind_of_name("track_seal") == SIFT_MK_TRACK_SEAL);
+	SIFT_CHECK(sift_maint_kind_tier(SIFT_MK_DERIVED_REFRESH) == SIFT_TIER_P1);
+	SIFT_CHECK(sift_maint_kind_of_name("derived_refresh") == SIFT_MK_DERIVED_REFRESH);
 
 	/* Compaction/scope backoff on rel 1 does not delay L0 drain on rel 1 */
 	SIFT_CHECK(enq(7, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);

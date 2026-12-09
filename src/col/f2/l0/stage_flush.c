@@ -2,6 +2,8 @@
  * col/f2/l0/stage_flush.c - primitive 1: the rows and the deletes a transaction staged (col/f2/l0/stage.c) are written for the partitions they belong to.
  */
 #include "core/host.h"
+
+#include "core/derived.h"
 #include "col/granule/granule.h"
 
 #include "access/relation.h"
@@ -932,6 +934,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		sift_f2_maint_note_flushes(rel, entries, n);
 		pfree(entries);
 		pfree(flushed);
+		sift_derived_request_for_base(rel);
 	}
 	if (at_end)
 	{

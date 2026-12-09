@@ -17,8 +17,8 @@ from lib import call_end, esc, norm, read, split_args, strip_comments, testing_l
 mode = sys.argv[1]
 ROOT = os.getcwd()
 CONST = {'INT_MAX': 2147483647, 'INT_MIN': -2147483648, 'MAX_KILOBYTES': 2147483647, 'true': 1, 'false': 0}
-KIND_AM = {'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'stub_relopt_kind': None}
-APPLIES = ['all', 'BM25', 'sift_col', 'sift_table']
+KIND_AM = {'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': 'sift_proj', 'stub_relopt_kind': None}
+APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj']
 DIAGNOSTIC = {'sift(build_segments)'}
 DEPRECATED_PREFIX = ('Format 1 only (deprecated', 'Deprecated')
 TBL_KINDS = {'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int'}
@@ -149,7 +149,7 @@ def collect(srcs):
 
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
-            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift'}.get(p)
+            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/derived/am_base.c': 'sift_proj'}.get(p)
             for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
                 if e.count('offsetof(') > 1:
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))

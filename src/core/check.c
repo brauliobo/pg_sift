@@ -11,6 +11,8 @@
 #include "utils/resowner.h"
 
 #include "col/pg.h"
+#include "core/derived.h"
+#include "core/catalog.h"
 #include "core/check.h"
 #include "core/memtrack.h"
 #include "core/subxact.h"
@@ -78,6 +80,8 @@ sift_check_relation(SiftCheck *ck, Oid relid, bool heapallindexed)
 {
 	if (get_rel_relkind(relid) != RELKIND_INDEX)
 		sift_tbl_check(ck, relid);
+	else if (sift_am_oid_is_derived(sift_relid_relam(relid)))
+		sift_derived_check(ck, relid);
 	else if (sift_col_is_index_oid(relid))
 		sift_col_check(ck, relid, heapallindexed);
 	else

@@ -1,0 +1,343 @@
+#include "postgres.h"
+
+#include "access/genam.h"
+#include "access/relation.h"
+#include "access/table.h"
+#include "catalog/index.h"
+#include "catalog/pg_index.h"
+#include "commands/vacuum.h"
+#include "datatype/timestamp.h"
+#include "miscadmin.h"
+#include "storage/lmgr.h"
+#include "utils/memutils.h"
+#include "utils/timestamp.h"
+
+#include "agg/stats.h"
+#include "col/f2/cache.h"
+#include "col/f2/derived/proj.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/proj/overlay.h"
+#include "col/f2/vacuum/run.h"
+#include "core/catalog.h"
+#include "core/compat.h"
+#include "core/horizon.h"
+#include "core/inspect.h"
+#include "core/maint/pace.h"
+#include "core/maint/vacuum.h"
+#include "core/memtrack.h"
+#include "core/sql/inspect_ops.h"
+#include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
+
+static int
+source_cmp(const void *a, const void *b)
+{
+	uint64      ga = ((const SiftDerivedSourcePart *) a)->part.part_gen;
+	uint64      gb = ((const SiftDerivedSourcePart *) b)->part.part_gen;
+
+	return (ga > gb) - (ga < gb);
+}
+
+static SiftDerivedSourcePart *
+compressed_parts(const SiftPlanSnapshot *plan, int *n)
+{
+	int         cap = 0;
+	SiftDerivedSourcePart *parts;
+
+	for (int i = 0; i < plan->npartitions; i++)
+		cap += plan->partlists[i].nparts;
+	/* check-memory: allow one reference per compressed base part */
+	parts = palloc_array(SiftDerivedSourcePart, Max(cap, 1));
+	*n = 0;
+	for (int i = 0; i < plan->npartitions; i++)
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+		{
+			const SiftPartDesc *part = &plan->partlists[i].parts[j];
+
+			if (part->level > 0)
+				parts[(*n)++] = (SiftDerivedSourcePart) {*part, (uint32) plan->partitions[i].part_id};
+		}
+	qsort(parts, *n, sizeof(*parts), source_cmp);
+	return parts;
+}
+
+void
+sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+{
+	SiftDerivedLedger *l = &build->ledger;
+
+	if (l->n == build->capacity)
+	{
+		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
+
+		const int   max_records = MaxAllocSize / sizeof(*l->records);
+
+		if (l->n == max_records)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
+					errhint("Use separate projection indexes on table partitions.")));
+		build->capacity = Min(Max(build->capacity * 2, 16), max_records);
+		/* check-memory: allow the records for a snapshot of the compressed base parts */
+		l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, build->capacity) :
+			palloc_array(SiftDerivedRecord, build->capacity);
+		MemoryContextSwitchTo(old);
+	}
+	if (l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
+		l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+	l->records[l->n++] = *record;
+	l->header.total_linked_rows += record->part.nrows;
+	l->header.total_derived_bytes += record->part.nbytes;
+}
+
+static bool
+reuse_part(const SiftPartDesc *part, const SiftDerivedRecord *old)
+{
+	SiftProjLink link;
+
+	if (old == NULL)
+		return false;
+	if (sift_proj_sort_sparse(part) || !(part->flags & SIFT_PART_FLAG_DV_SETTLED))
+		return true;
+	link = (SiftProjLink) {.src_dv_gen = old->link.src_dv_gen,.src_ndead = old->link.src_ndead};
+	return sift_proj_dv_unchanged(part, &link);
+}
+
+static bool
+build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
+			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
+{
+	SiftProjColumns cols = sift_proj_columns_of_store(base->rel, base->store);
+	SiftProjSpec spec;
+	SiftProjPartSpec layout;
+	SiftDerivedSourcePart *parts;
+	int         n;
+	uint64      scanned = 0;
+	bool        more = false;
+	MemoryContext part_cx;
+
+	if (!sift_derived_proj_spec(index, base, &cols, &spec, false))
+	{
+		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
+		return false;
+	}
+	sift_proj_part_spec(base->store, &spec, &cols, &layout);
+	parts = compressed_parts(plan, &n);
+	for (int i = 0; i < n; i++)
+		(void) sift_dv_refresh_desc(base->rel, &parts[i].part);
+	if (info != NULL && sift_derived_parallel_build(heap, index, base, info, parts, n, build))
+		return false;
+	part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived base part");
+	for (int i = 0; i < n; i++)
+	{
+		const SiftDerivedSourcePart *s = &parts[i];
+		const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, s->part.part_gen) : NULL;
+		bool        reuse = reuse_part(&s->part, old);
+
+		CHECK_FOR_INTERRUPTS();
+		if (reuse || (scanned >= cap && old != NULL))
+		{
+			more |= !reuse;
+			do
+				sift_derived_append(build, old++);
+			while (old < previous->records + previous->n && old->link.src_gen == s->part.part_gen);
+		}
+		else if (scanned >= cap)
+			more = true;
+		else
+		{
+			MemoryContext cx = MemoryContextSwitchTo(part_cx);
+
+			sift_vacuum_delay_point();
+			sift_derived_proj_build_part(heap, index, base, &spec, &layout, &s->part, s->part_id, build);
+			scanned += s->part.nbytes;
+			MemoryContextSwitchTo(cx);
+			MemoryContextReset(part_cx);
+			sift_f2_pace_pay();
+		}
+	}
+	MemoryContextDelete(part_cx);
+	return more;
+}
+
+bool
+sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger previous;
+	SiftDerivedBuild *build = palloc0(sizeof(*build));
+	SiftDerivedLinkHeader *header = &build->ledger.header;
+	const SiftPlanSnapshot *plan = NULL;
+	bool        same;
+	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
+	volatile bool changed = false;
+
+	build->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+	*header = sift_derived_identity(base, index);
+	sift_derived_ledger_read(index, &meta, &previous, false);
+	same = sift_derived_same_base(header, &previous.header);
+	sift_uncommitted_guard_init(&build->guard, index);
+	PG_TRY();
+	{
+		if (base->rel == NULL)
+			header->derived_state = SIFT_DERIVED_DETACHED;
+		else if (populate)
+		{
+			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
+			header->synced_base_manifest_version = plan->manifest_version;
+			header->derived_state = SIFT_DERIVED_READY;
+		}
+		else
+			header->derived_state = SIFT_DERIVED_BUILDING;
+		if (!same || header->derived_state != previous.header.derived_state ||
+			header->synced_base_manifest_version != previous.header.synced_base_manifest_version)
+		{
+			if (plan != NULL && build_parts(heap, index, base, same ? &previous : NULL, plan, build, info,
+										   more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX))
+			{
+				*more = true;
+				header->synced_base_manifest_version = 0;
+				if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
+					header->derived_state = SIFT_DERIVED_BUILDING;
+			}
+			changed = !same || header->derived_state != previous.header.derived_state || build->ledger.n != previous.n ||
+				(previous.n > 0 && memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) != 0);
+			if (changed)
+				sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
+			else
+				sift_uncommitted_guard_disarm(&build->guard);
+			if (build->base_rows_rescanned > 0)
+				sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, build->base_rows_rescanned);
+		}
+		else
+			sift_uncommitted_guard_disarm(&build->guard);
+	}
+	PG_CATCH();
+	{
+		sift_horizon_read_unguard(base->rel, guarded);
+		sift_uncommitted_guard_rethrow(&build->guard, !build->guard.armed);
+	}
+	PG_END_TRY();
+	sift_horizon_read_unguard(base->rel, guarded);
+	return changed;
+}
+
+bool
+sift_derived_wants_restart(Relation index)
+{
+	bool        guarded;
+	SiftColMetaPageData meta;
+	SiftDerivedLedger ledger;
+
+	if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+		return true;
+	if (!sift_derived_async_build(index))
+		return false;
+	guarded = sift_horizon_read_guard(index);
+	meta = sift_col_meta_read(index);
+	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	return ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
+}
+
+void
+sift_derived_request(Relation index)
+{
+	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0);
+}
+
+void
+sift_derived_request_for_base(Relation base)
+{
+	bool        is_index = base->rd_rel->relkind == RELKIND_INDEX;
+	Relation    heap;
+
+	if (!OidIsValid(sift_catalog()->proj_am) || !sift_maint_here_available() || RecoveryInProgress() ||
+		(is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready)))
+		return;
+	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
+	foreach_oid(oid, RelationGetIndexList(heap))
+		if (sift_relid_relam(oid) == sift_catalog()->proj_am && sift_derived_base_oid(heap, oid) == RelationGetRelid(base))
+		{
+			Relation    index = try_relation_open(oid, AccessShareLock);
+
+			if (index == NULL)
+				continue;
+			if (sift_derived_wants_restart(index))
+				sift_derived_request(index);
+			relation_close(index, AccessShareLock);
+		}
+	if (is_index)
+		table_close(heap, AccessShareLock);
+}
+
+static SiftMaintStep
+derived_step(Oid indexoid, MaintainResult *res)
+{
+	Oid         heapoid = IndexGetRelation(indexoid, true);
+	Relation    heap;
+	Relation    index;
+	SiftDerivedBase base;
+	TimestampTz start = GetCurrentTimestamp();
+	bool        changed;
+	bool        more = false;
+
+	if (!OidIsValid(heapoid))
+		return SIFT_MSTEP_GONE;
+	if (!ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
+		return SIFT_MSTEP_BUSY;
+	heap = try_relation_open(heapoid, NoLock);
+	if (heap == NULL)
+		return SIFT_MSTEP_GONE;
+	if (!list_member_oid(RelationGetIndexList(heap), indexoid))
+	{
+		table_close(heap, ShareUpdateExclusiveLock);
+		return SIFT_MSTEP_GONE;
+	}
+
+	/* The table lock excludes index DDL while binding, before taking the derived index lock. */
+	index = index_open(indexoid, NoLock);
+	if (sift_derived_kind(index->rd_rel->relam) != SIFT_AM_PROJ || !index->rd_index->indisvalid)
+	{
+		index_close(index, NoLock);
+		table_close(heap, ShareUpdateExclusiveLock);
+		return SIFT_MSTEP_GONE;
+	}
+	if (res != NULL)
+		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(index);
+	base = sift_derived_bind(heap, index);
+	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock))
+	{
+		sift_derived_base_close(&base, heap);
+		index_close(index, NoLock);
+		table_close(heap, ShareUpdateExclusiveLock);
+		return SIFT_MSTEP_BUSY;
+	}
+	if (!sift_index_quarantined(index))
+	{
+		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);
+		(void) sift_fsm_tail_shrink(index, false);
+		if (changed || sift_col_meta_read(index).failures_consec > 0)
+			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
+	}
+	if (res != NULL)
+		res->blocks_after = RelationGetNumberOfBlocks(index);
+	index_close(index, ShareUpdateExclusiveLock);
+	sift_derived_base_close(&base, heap);
+	table_close(heap, ShareUpdateExclusiveLock);
+	return more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+}
+
+SiftMaintStep
+sift_derived_step(Oid indexoid)
+{
+	return derived_step(indexoid, NULL);
+}
+
+void
+sift_derived_maintain(Oid indexoid, MaintainResult *res)
+{
+	Relation    heap = table_open(IndexGetRelation(indexoid, false), AccessShareLock);
+
+	sift_inspect_maintain_table_acl(heap);
+	res->busy = derived_step(indexoid, res) == SIFT_MSTEP_BUSY;
+	table_close(heap, AccessShareLock);
+}

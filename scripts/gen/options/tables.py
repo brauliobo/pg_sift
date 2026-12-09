@@ -33,6 +33,7 @@ def replacement_cell(r):
 def generate(opts, notes, released, version, old_version):
     by_key = {o['key']: o for o in opts if not o['testing']}
     col = option_rows(by_key, notes, kind='rel', am='sift_col', status='active')
+    proj = option_rows(by_key, notes, kind='rel', am='sift_proj', status='active')
     bm25 = option_rows(by_key, notes, kind='rel', am='sift', status='active')
     tbl = option_rows(by_key, notes, kind='tbl', status='active')
     old = [(o, notes[o['key']]) for am in ('sift_col', 'sift', 'sift_table') for o, _ in option_rows(by_key, notes, am=am, status='deprecated')]
@@ -46,13 +47,14 @@ def generate(opts, notes, released, version, old_version):
 
     head = ['| Option | Default | Values | Purpose |', '|---|---|---|---|']
     col_rows = ['### Column Index (`sift_col`) — %d Reloptions' % len(col), ''] + head + reloption_rows(col)
+    proj_rows = ['', '### Projection Index (`sift_proj`) — %d Reloptions' % len(proj), ''] + head + reloption_rows(proj)
     sift_rows = ['', '### Full-Text Search Index (`sift`) — %d Reloptions' % len(bm25), ''] + head + reloption_rows(bm25)
     old_rows = ['| Option | Applies to | Replaced by in 6.0 | Former purpose |', '|---|---|---|---|']
     old_rows += ['| `%s` | `%s` | %s | %s |' % (o['name'], o['am'], replacement_cell(r), esc(r['purpose'])) for o, r in old]
 
     return (
         '\n'.join(['<!-- sift-settings:start -->'] + gs + ['<!-- sift-settings:end -->']),
-        '\n'.join(['<!-- sift-reloptions:start -->'] + col_rows + sift_rows + ['<!-- sift-reloptions:end -->']),
+        '\n'.join(['<!-- sift-reloptions:start -->'] + col_rows + proj_rows + sift_rows + ['<!-- sift-reloptions:end -->']),
         '\n'.join(['<!-- sift-table-options:start -->'] + head + reloption_rows(tbl) + ['<!-- sift-table-options:end -->']),
         '\n'.join(['<!-- sift-deprecated-options:start -->'] + old_rows + ['<!-- sift-deprecated-options:end -->']),
     )

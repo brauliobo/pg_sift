@@ -23,6 +23,7 @@
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
 #include "col/f2/build/stream_write.h"
@@ -976,7 +977,10 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_track_seal(heap, index);
 	}
 	if (!info->ii_Concurrent)
+	{
 		sift_f2_connect_build(heap, index);
+		sift_derived_request_for_base(index);
+	}
 	return res;
 }
 
