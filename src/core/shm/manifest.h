@@ -273,6 +273,8 @@ extern bool sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 s
 extern const SiftShmManifestSnap *sift_shm_snap_pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected);
 /* This backend announces an epoch as one inside a pin does; only its exit (or a pin) takes it back */
 extern void sift_shm_manifest_announce_epoch(void);
+/* Simulates post-WAL manifest_drop_snap fault on tail-backed in-place commits when the slot holds a snapshot. */
+extern void sift_shm_manifest_test_tail_fault(const RelFileLocator *locator);
 #endif
 
 #endif

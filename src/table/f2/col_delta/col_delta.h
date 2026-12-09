@@ -847,10 +847,13 @@ extern void sift_col_delta_ops_make(SiftColDeltaOps *ops, void *ctx, bool (*visi
 
 /* The chain of the partition entry as the manifest the caller holds names it; false when it has none. snap_manifest_ver: the manifest version of a scan, 0 for none */
 extern bool sift_col_delta_load_chain(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftColDeltaChain *chain);
+extern const char *sift_col_delta_safe_cddir_entries(Relation rel, uint64 part_id, uint64 snap_manifest_ver, const SiftColDeltaAnchor *anchor,
+													  struct SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
 
 /* The overlay of one part of the entry for the snapshot of vis; NULL when the entry has no chain or the snapshot sees no patch of the part */
-extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *part, SiftTblVis *vis);
+extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver);
 extern SiftColDeltaPartMap *sift_col_delta_load_part_map(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
+extern SiftColDeltaPartMap *sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const struct SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
 
 /*
  * What a scan or a point fetch keeps of the column deltas: the map of the part it reads now, for its snapshot. attach lays the patches of a granule the scan loaded over the cells
@@ -858,6 +861,8 @@ extern SiftColDeltaPartMap *sift_col_delta_load_part_map(Relation rel, const Sif
  */
 typedef struct SiftColDeltaScan SiftColDeltaScan;
 extern SiftColDeltaScan *sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool point_lookup);
+extern const struct SiftPlanSnapshot *sift_col_delta_scan_set_view(SiftColDeltaScan *ds, const struct SiftPlanSnapshot *view);
+extern void sift_col_delta_scan_set_tail(SiftColDeltaScan *ds, const SiftPartitionEntry *e, const struct SiftPartTailView *tv, uint64 manifest_ver);
 extern void sift_col_delta_scan_reset(SiftColDeltaScan *ds);
 
 /* The attributes the scan reads (sift_cd_att_bit of each): the map leaves out the pages that patch none of them, and the row address changes always. Before the first map; none set: every attribute */
@@ -899,6 +904,8 @@ typedef struct SiftColDeltaWatch
 {
 	BlockNumber manifest_blk;
 	uint64		manifest_gen;
+	BlockNumber tail_blk;
+	BlockNumber delta_head_blkno;
 	int			npages;
 	BlockNumber blk;
 	SiftColDeltaHeadSeen head;
@@ -908,6 +915,8 @@ typedef struct SiftColDeltaWatchRead
 {
 	BlockNumber manifest_blk;
 	uint64		manifest_gen;
+	BlockNumber tail_blk;
+	BlockNumber delta_head_blkno;
 	char	   *last;			/* the newest page read */
 	BlockNumber last_blk;
 	uint64		skipped_bloom;	/* the attributes of the pages the prune left out of this read */
@@ -919,6 +928,8 @@ extern void sift_col_delta_watch_reset(SiftColDeltaWatch *w);
 extern bool sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a);
 extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 									  SiftColDeltaWatchRead *r);
+extern bool sift_col_delta_watch_read_safe(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
+										   SiftColDeltaWatchRead *r);
 extern void sift_col_delta_watch_set(SiftColDeltaWatch *w, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead *r);
 /* ... or cover the first npages of the chain only, the last of them (block blk, head a copy) to byte used of its data */
 extern void sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, BlockNumber blk, const char *head, uint32 used);

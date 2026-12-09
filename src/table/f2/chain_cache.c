@@ -76,6 +76,10 @@ typedef struct Slot
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the slot is made */
 	BlockNumber head_blk;
 	uint64		manifest_gen;
+	BlockNumber tail_blk;
+	uint64		tail_seq;
+	BlockNumber cd_head;
+	uint16		cd_npages;
 	PageStamp	stamp;
 	uint64		appends;		/* of a column delta log: the writes in place of the newest page counted before the stamp was taken or last found the page as it is */
 	bool		counted;
@@ -91,6 +95,20 @@ typedef struct Slot
 static MemoryContext chain_cx = NULL;
 static HTAB *slots;
 static dlist_head chain_lru = DLIST_STATIC_INIT(chain_lru);
+
+typedef struct PdHeadMemo
+{
+	RelFileLocator loc;
+	uint64		part_id;
+	uint64		manifest_gen;
+	uint64		appends;
+	uint32		relhash;
+	BlockNumber tail_blk;
+	BlockNumber pd_head;
+	bool		valid;
+} PdHeadMemo;
+
+static PdHeadMemo pd_head_memo[64];
 
 typedef struct UncachedSlot
 {
@@ -230,6 +248,9 @@ chain_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
 
+	for (int i = 0; i < lengthof(pd_head_memo); i++)
+		if (pd_head_memo[i].valid && sift_f2_inval_hits(pd_head_memo[i].relhash, hashvalue))
+			pd_head_memo[i].valid = false;
 	dlist_foreach_modify(it, &chain_lru)
 	{
 		Slot	   *s = dlist_container(Slot, lru, it.cur);
@@ -380,7 +401,7 @@ pd_key(const SiftPendDelRec *r)
  * the records. Writers that append at every try leave the records of the last one, whole for this read but not the ones of its stamp: false, the slot is not found again.
  */
 static bool
-pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
+pd_load(Relation rel, const SiftPartitionEntry *entry, BlockNumber pd_head, Slot *s)
 {
 	SiftPendDelLog *l = &s->log.pd;
 	BlockNumber *pages;
@@ -390,11 +411,11 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	for (int tries = 1;; tries++)
 	{
 		CHECK_FOR_INTERRUPTS();
-		l->recs = sift_pend_del_read(rel, entry->part_id, entry->pend_del_blk, &l->n, &pages, &npages);
+		l->recs = sift_pend_del_read(rel, entry->part_id, pd_head, &l->n, &pages, &npages);
 		s->stamp = stamp_read(rel, pages[npages - 1]);
 		pfree(pages);
 		SIFT_POINT("sift-pend-del-loaded");
-		stable = sift_pend_del_stamp(rel, entry->part_id, entry->pend_del_blk, SIFT_PD_CHAIN_ALL).count == (uint32) l->n;
+		stable = sift_pend_del_stamp(rel, entry->part_id, pd_head, SIFT_PD_CHAIN_ALL).count == (uint32) l->n;
 		if (stable || tries == PD_LOAD_TRIES)
 			break;
 		pfree(l->recs);
@@ -408,15 +429,47 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	return stable;
 }
 
+static BlockNumber
+cached_pd_head(Relation rel, const SiftPartitionEntry *entry)
+{
+	BlockNumber tail_blk;
+	uint64		appends;
+	PdHeadMemo *m;
+	SiftPartTailView tv;
+
+	if (!sift_partentry_is_tail_backed(entry))
+		return entry->pend_del_blk;
+	tail_blk = sift_partentry_disk_tail_blk(entry);
+	if (tail_blk == InvalidBlockNumber)
+		return InvalidBlockNumber;
+	if (RecoveryInProgress())
+	{
+		sift_part_tail_read(rel, entry, &tv);
+		return tv.pd_head;
+	}
+	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
+	m = &pd_head_memo[((uint64) entry->part_id ^ rel->rd_locator.relNumber) & (lengthof(pd_head_memo) - 1)];
+	if (m->valid && RelFileLocatorEquals(m->loc, rel->rd_locator) && m->part_id == entry->part_id &&
+		m->tail_blk == tail_blk && m->manifest_gen == entry->manifest_gen && m->appends == appends)
+		return m->pd_head;
+	sift_part_tail_read(rel, entry, &tv);
+	*m = (PdHeadMemo) {
+		.loc = rel->rd_locator,.part_id = entry->part_id,.manifest_gen = entry->manifest_gen,
+		.appends = appends,.relhash = sift_f2_rel_hash(rel),.tail_blk = tail_blk,
+		.pd_head = tv.pd_head,.valid = true
+	};
+	return tv.pd_head;
+}
+
 const SiftPendDelLog *
 sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 {
 	Slot	   *s;
 	MemoryContext old;
+	BlockNumber pd_head = cached_pd_head(rel, entry);
+	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = pd_head};
 
-	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = entry->pend_del_blk};
-
-	if (entry->pend_del_blk == InvalidBlockNumber)
+	if (pd_head == InvalidBlockNumber)
 		return NULL;
 	s = slots != NULL ? slot_find(&key) : NULL;
 	if (s != NULL && epoch != 0 && s->checked_epoch == epoch)
@@ -441,7 +494,7 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 		Slot		local = {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
 
 		old = MemoryContextSwitchTo(cx);
-		local.ready = pd_load(rel, entry, &local);
+		local.ready = pd_load(rel, entry, pd_head, &local);
 		MemoryContextSwitchTo(old);
 		local.checked_epoch = epoch;
 		if (!local.ready || sift_cache_limit_bytes() == 0)
@@ -590,7 +643,8 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 {
 	SiftColDeltaLog *l = &s->log.cd;
 	SiftColDeltaChain *c = &l->chain;
-	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, entry);
+	SiftPartTailView tv;
+	SiftColDeltaAnchor a;
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	SiftColDeltaDirEntry *ent;
@@ -602,8 +656,10 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 				had = SiftPageGetUsed(sift_col_delta_chain_page(c, held - 1)),
 				nnew;
 
-	if (!sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
-		sift_cddir_chain_entries(&a, &reader, &ent, &dir_blks, &ndir) != NULL)
+	sift_part_tail_read(rel, entry, &tv);
+	a = tv.col_delta;
+	if (!tv.has_col_delta || !sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
+		sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, &a, &ent, &dir_blks, &ndir) != NULL)
 		return false;
 	if (!cd_entries_fit(a.npages, ent))
 	{
@@ -634,21 +690,30 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	s->stamp = stamp_of_page(sift_col_delta_chain_page(c, a.npages - 1), c->blks[a.npages - 1]);
 	s->head_blk = entry->manifest_blk;
 	s->manifest_gen = entry->manifest_gen;
+	s->tail_blk = tv.tail_blk;
+	s->tail_seq = tv.tail_seq;
+	s->cd_head = a.delta_head_blkno;
+	s->cd_npages = a.npages;
 	pfree(now);
 	pfree(ent);
 	return true;
 }
 
-/* The log is the chain's as it is now: the same entry of the manifest, and the newest page as the stamp has it, which no count of a write in place since says to read again */
+/* The log is the chain's as it is now: the same entry of the manifest, the same PartTail anchor (on standby / in-place), and the newest page as the stamp has it */
 static bool
 cd_hit(Relation rel, const SiftPartitionEntry *entry, Slot *s, uint64 appends)
 {
 	PageStamp	now;
+	SiftPartTailView tv;
 
 	if (s->head_blk != entry->manifest_blk || s->manifest_gen != entry->manifest_gen)
 		return false;
 	if (s->counted && s->appends == appends && !RecoveryInProgress())
 		return true;
+	sift_part_tail_read(rel, entry, &tv);
+	if (!tv.has_col_delta || s->tail_blk != tv.tail_blk || s->tail_seq != tv.tail_seq ||
+		tv.col_delta.delta_head_blkno != s->cd_head || tv.col_delta.npages != s->cd_npages)
+		return false;
 	now = stamp_read(rel, s->stamp.blk);
 	if (!stamp_same(&now, &s->stamp))
 		return false;
@@ -694,8 +759,6 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 {
 	uint64		budget = (uint64) sift_cache_limit_bytes() / 4;
 	uint64		appends;
-	SiftColDeltaDiskReader d;
-	SiftColDeltaPageReader reader;
 	SiftColDeltaDirEntry *ent;
 	BlockNumber *dir_blks;
 	int			ndir;
@@ -724,9 +787,7 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 				return m->fits;
 		}
 	}
-	d = (SiftColDeltaDiskReader) {.rel = rel,.part_id = (uint32) entry->part_id};
-	reader = sift_col_delta_disk_reader(&d);
-	if (sift_cddir_chain_entries(anchor, &reader, &ent, &dir_blks, &ndir) != NULL)
+	if (sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, anchor, &ent, &dir_blks, &ndir) != NULL)
 		return false;
 	fits = cd_entries_fit(anchor->npages, ent);
 	pfree(ent);
@@ -809,6 +870,15 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 	}
 	local.head_blk = entry->manifest_blk;
 	local.manifest_gen = entry->manifest_gen;
+	{
+		SiftPartTailView tv;
+
+		sift_part_tail_read(rel, entry, &tv);
+		local.tail_blk = tv.tail_blk;
+		local.tail_seq = tv.tail_seq;
+		local.cd_head = tv.col_delta.delta_head_blkno;
+		local.cd_npages = tv.col_delta.npages;
+	}
 	local.appends = appends;
 	local.counted = true;
 	local.ready = true;
