@@ -975,7 +975,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_scope_start(heap, index, info->ii_Concurrent);
 	if (info->ii_Concurrent)
 		sift_f2_connect_build(heap, index);
-	if (sift_col_track_on(index) && !sift_col_track_awaits_update() && (!info->ii_Concurrent || strcmp(sift_col_options_row_key(index), "auto") != 0))
+	if (sift_col_track_on(index) && !sift_col_track_awaits_update())
 	{
 		sift_f2_progress_phase(SIFT_F2_PHASE_TRACK);
 		sift_f2_track_install(heap, index, info->ii_Concurrent);

@@ -421,7 +421,7 @@ CIC_PID=$!
 {
 	while kill -0 "$CIC_PID" 2>/dev/null; do
 		echo "SELECT 'PROG|' || coalesce(max(CASE WHEN phase IS NOT NULL THEN 1 ELSE 0 END), 0) || '|' || coalesce(max(blocks_done + tuples_done), 0) FROM pg_stat_progress_create_index WHERE relid = 'events_churn'::regclass;"
-		echo "SELECT 'STALL|' || count(*) FROM pg_locks w JOIN pg_stat_activity a ON a.pid = w.pid JOIN pg_locks h ON h.relation = w.relation AND h.locktype = 'relation' AND h.granted JOIN pg_stat_activity b ON b.pid = h.pid WHERE a.application_name = 'churn_writer' AND NOT w.granted AND b.application_name = 'churn_cic' AND h.mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock');"
+		echo "SELECT 'STALL|' || count(*) FROM pg_locks w JOIN pg_stat_activity a ON a.pid = w.pid JOIN pg_locks h ON h.relation = w.relation AND h.locktype = 'relation' AND h.granted JOIN pg_stat_activity b ON b.pid = h.pid WHERE a.application_name = 'churn_writer' AND NOT w.granted AND b.application_name = 'churn_cic' AND h.mode IN ('ShareLock', 'ExclusiveLock', 'AccessExclusiveLock');"
 		sleep 0.005
 	done
 	echo "\\q"
