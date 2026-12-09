@@ -197,7 +197,7 @@ sift_test_f2_tail_shrink(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
+	Relation	rel = f2t_open_col_index(fcinfo, RowExclusiveLock);
 
 	int64		nblocks;
 

@@ -21,7 +21,7 @@ out=$(sql locks "UPDATE events SET counter_a = 2 WHERE id = 1 RETURNING counter_
 check "the former lock holder leaves no conflicting intention" test "$out" = 2
 if [[ -n ${SIFT_TESTING-1} ]]; then
 	out=$(sql locks "CREATE EXTENSION pg_sift_test" "SELECT count(*) FROM sift._test_reloptions()")
-	check "the index methods register 56 reloptions" test "$out" = 56
+	check "the index methods register 60 reloptions" test "$out" = 60
 	sql locks "CREATE TABLE facts (id int, tenant_id int, counter_a int)" \
 		"INSERT INTO facts SELECT g, g % 4, g FROM generate_series(1, 256) g" \
 		"CREATE INDEX facts_idx ON facts USING sift_col (tenant_id, counter_a)" \

@@ -78,6 +78,7 @@ typedef struct Census
 {
 	uint64		bytes[CAT_COUNT];
 	uint64		cols;			/* the column chunks counted so far (granule_bytes_fast) */
+	uint64		inline_bytes;	/* sections held inside SIFT_PT_PARTHDR, subtracted from CAT_MANIFEST_META */
 	uint64	   *leaf;
 	int			nleaf;
 	bool		exact;
@@ -346,7 +347,10 @@ stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref
 			scope_bytes(rel, ref, s->len, c);
 		else
 			c->bytes[section_cat(s->tag)] += s->len;
-		counted += got;
+		if (s->flags & SIFT_SEC_FLAG_INLINE)
+			c->inline_bytes += got;
+		else
+			counted += got;
 	}
 	c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - Min(pages * BLCKSZ, counted);
 	return pages;
@@ -424,6 +428,7 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 	}
 	else
 		census_pages_fast(rel, meta, &all, live_pages, nblocks, c);
+	c->bytes[CAT_MANIFEST_META] -= Min(c->bytes[CAT_MANIFEST_META], c->inline_bytes);
 	pfree(all.entries);
 	return (uint64) nblocks * BLCKSZ;
 }

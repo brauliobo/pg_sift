@@ -13,7 +13,9 @@
 
 #include "col/f2/test_int.h"
 #include "col/granule/cfilt/cc.h"
+#include "core/inspect.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_init);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_resize);
@@ -94,7 +96,27 @@ f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf)
 Relation
 f2t_open_index(FunctionCallInfo fcinfo, int lockmode)
 {
-	return relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), lockmode);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+
+	sift_inspect_expect(relid, NULL, NULL);
+	return relation_open(relid, lockmode);
+}
+
+Relation
+f2t_open_col_index(FunctionCallInfo fcinfo, int lockmode)
+{
+	Relation	rel;
+
+	sift_inspect_expect(sift_rel_must_exist(PG_GETARG_OID(0)), "sift_col", NULL);
+	rel = f2t_open_index(fcinfo, lockmode);
+	if (sift_meta_resolve_major(rel) != SIFT_FORMAT2_MAJOR)
+	{
+		relation_close(rel, lockmode);
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift_col index \"%s\" is not in format major 2",
+							   RelationGetRelationName(rel))));
+	}
+	return rel;
 }
 
 SiftFsmStats
@@ -810,7 +832,7 @@ leaves_of_granule(ReturnSetInfo *rsi, Relation rel, const SiftF2Rel *f, const Si
 Datum
 sift_test_f2_leaves(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = f2t_open_col_index(fcinfo, AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
 	SiftF2Rel  *f = sift_f2_rel(rel);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
@@ -892,7 +914,7 @@ check_layout(Relation rel, const SiftGranuleView *v, int col, int child, uint32 
 Datum
 sift_test_f2_array_layout(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = f2t_open_col_index(fcinfo, AccessShareLock);
 	SiftF2Rel  *f = sift_f2_rel(rel);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	uint64		granules = 0,

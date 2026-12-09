@@ -350,7 +350,7 @@ set_hash(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 Datum
 sift_test_col_wbuf_prepare(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	uint32		hash = test_schema()->hash ^ (uint32) PG_GETARG_INT32(1);
 
 	sift_test_wbuf_key_leaf = PG_GETARG_INT32(2);
@@ -399,7 +399,7 @@ lock_busy(Relation index, SiftCWbufHint *hint, uint64 rnd, Buffer *bufs)
 Datum
 sift_test_col_wbuf_append(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	uint64		seed = PG_GETARG_INT64(1);
 	int64		first = PG_GETARG_INT32(2),
 				n = PG_GETARG_INT32(3);
@@ -436,7 +436,7 @@ sift_test_col_wbuf_append(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_wbuf_torn(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	SiftCWbufHint hint = {0};
 	TestRow    *t = palloc(sizeof(TestRow));
 	int64		id = PG_GETARG_INT32(2);
@@ -455,7 +455,7 @@ sift_test_col_wbuf_torn(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_wbuf_long(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	SiftCWbufHint hint = {0};
 	TestRow    *t = palloc(sizeof(TestRow));
 
@@ -480,7 +480,7 @@ Datum
 sift_test_col_wbuf_rows(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	uint64		seed = PG_GETARG_INT64(1);
 	SiftDirSnapshot *snap;
 
@@ -511,7 +511,7 @@ Datum
 sift_test_col_wbuf_batches(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	uint64		seed = PG_GETARG_INT64(1);
 	bool		shared = PG_GETARG_BOOL(2);
 	int64		dirver = PG_GETARG_INT64(3);
@@ -561,7 +561,7 @@ Datum
 sift_test_col_wbuf_keyed(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	uint64		seed = PG_GETARG_INT64(1);
 	SiftCWbufKeys keys = {.leaf = sift_cwbuf_key_leaf(index)};
 	bool		any = !PG_ARGISNULL(2) && !PG_ARGISNULL(3);
@@ -616,7 +616,7 @@ Datum
 sift_test_col_wbuf_pages(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	SiftDirSnapshot *snap;
 
 	InitMaterializedSRF(fcinfo, 0);
@@ -659,7 +659,7 @@ sift_test_col_wbuf_pages(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_dir_version(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	int64		version = read_dir(index)->version;
 
 	relation_close(index, AccessShareLock);
@@ -719,7 +719,7 @@ dead_every(ItemPointer tid, void *state)
 Datum
 sift_test_col_wbuf_delete(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	DeleteState state = {PG_GETARG_INT32(1)};
 	IndexBulkDeleteResult stats = {0};
 	SiftDirSnapshot *snap;
@@ -742,7 +742,7 @@ sift_test_col_wbuf_delete(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_hold_maint(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 
 	LockPage(index, SIFT_MAINT_LOCK_BLKNO, ExclusiveLock);
 	sift_test_wait(PG_GETARG_INT32(1));
@@ -755,7 +755,7 @@ sift_test_col_hold_maint(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_wbuf_seal(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), RowExclusiveLock);
 	uint64		gen = sift_cwbuf_seal(index, PG_GETARG_BOOL(1));
 
 	relation_close(index, RowExclusiveLock);
@@ -795,7 +795,7 @@ Datum
 sift_test_col_wbuf_segments(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
 	SiftDirSnapshot *snap;
 
 	InitMaterializedSRF(fcinfo, 0);

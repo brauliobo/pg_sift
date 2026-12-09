@@ -61,8 +61,8 @@ TAIL_PATCH=$REPO/scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
 ROWS=${ROWS:-40000}
 FORMAT_ERROR='on-disk format 1\.3|column format 1\.4'
 FAILED=0
-# the event triggers of 5.0 name functions that no older library has (docs/UPGRADING.md, `trigger`)
-TRIGGERS_OFF="$(printf 'ALTER EVENT TRIGGER sift_col_%s DISABLE; ' build_lock value_store_sql_drop names_follow names_before names_sql_drop)"
+# the event triggers of 5.0 and 6.0 name functions that an older library may lack (docs/UPGRADING.md, `trigger`)
+TRIGGERS_OFF="SELECT sift.ddl_hooks_enable(false); "
 
 pass() { echo "PASS $*"; }
 fail() { echo "FAIL $*"; FAILED=1; }

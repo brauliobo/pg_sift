@@ -340,7 +340,7 @@ sift_test_f2_scope_refresh_cas(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_scope_rebuild(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	Relation	rel = f2t_open_col_index(fcinfo, AccessExclusiveLock);
 	Relation	heap = table_open(rel->rd_index->indrelid, ShareLock);
 
 	sift_f2_scope_refreshes.par_workers = 0;
