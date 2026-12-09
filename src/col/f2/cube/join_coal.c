@@ -407,6 +407,11 @@ sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *sr
 
 		if (r == NULL)
 			continue;
+		if (src[s].kept_cube != NULL)
+		{
+			sift_scube_merge(all, src[s].kept_cube, NULL);
+			continue;
+		}
 		if (src[s].dirty_node != NULL)
 		{
 			uint32		ndirty = 0;

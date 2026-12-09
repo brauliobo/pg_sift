@@ -946,7 +946,7 @@ sift_f2s_parts_in_manifest(const SiftManifestRead *mr)
 
 /* The entity parts of the manifest, in the order the summary numbers their granules */
 void
-sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr)
+sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint32 flags)
 {
 	uint32		base = 0;
 
@@ -957,9 +957,12 @@ sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 
 		for (int k = 0; k < np; k++)
 		{
-			SiftPart   *part = sift_part_open_desc(p->rel, &parts[k], (uint32) mr->entries[i].part_id);
-			SiftF2ScopeSlot	   *s;
+			SiftPart   *part;
+			SiftF2ScopeSlot *s;
 
+			if (!sift_f2s_part_at_watermark(&parts[k], flags))
+				continue;
+			part = sift_part_open_desc(p->rel, &parts[k], (uint32) mr->entries[i].part_id);
 			if (part->hdr.ngranules == 0)
 				continue;
 			s = sift_f2s_parts_add(p, &parts[k], mr->entries[i].part_id, base, part->hdr.ngranules);

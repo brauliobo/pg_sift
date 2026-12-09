@@ -161,6 +161,7 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	bool		any_dirty;
+	const struct SiftPendDelIndex *bridge_dead;
 	MemoryContext gcx;
 	MemoryContext xcx;
 	MemoryContext scx;		/* the strides of the granule asked for last: the caller reads them while it decodes the rows of others, which reset gcx */
@@ -187,6 +188,8 @@ typedef struct SiftF2ScopeParts
 	uint32		nfkeys;
 	const int64 *changed;		/* the members whose pairs changed since the summary for the keys of the read, ascending (the edits pm holds) */
 	uint32		nchanged;
+	SiftScopeDirty *key_edits;
+	uint32		nkey_edits;
 	uint64		pair_gen;		/* the generation of the object whose pairs are the current ones: the map is the backend's (f2_scope_pairs.c); 0: read it from the pair relation */
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
@@ -351,7 +354,13 @@ extern SiftF2ScopeParts *sift_f2s_parts_new(Relation rel, SiftF2Store *store, Re
 extern SiftF2ScopeSlot *sift_f2s_parts_add(SiftF2ScopeParts *p, const SiftPartDesc *d, uint64 part_id, uint32 base, uint32 ng);
 /* The parts of an entry as the commit of edit (NULL: none) leaves them: the generations it drops out, the parts it replaces and adds in; the entity parts of a manifest read are those of its entries */
 extern int	sift_f2s_parts_in_manifest(const SiftManifestRead *mr);
-extern void sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr);
+extern void sift_f2s_parts_of_manifest(SiftF2ScopeParts *p, const SiftManifestRead *mr, uint32 flags);
+
+static inline bool
+sift_f2s_part_at_watermark(const SiftPartDesc *part, uint32 flags)
+{
+	return !(flags & SIFT_SMETA_L2_ONLY) || part->level >= 2;
+}
 /* Does every part read as the cubes need: each leaf of the cubes in a chunk of its own form (leaf_direct), and no value the column could not hold; of an index always */
 extern bool sift_f2s_leaf_direct(SiftF2ScopeParts *p, int leaf);
 extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout, int leaf);
@@ -522,6 +531,10 @@ extern uint8 sift_f2s_slab_meas_null(const struct SiftRowBuf *rb, int leaf, int 
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
  * false with no set to prune by; *empty: none can be */
 extern bool sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
+struct SiftSlabCacheKey;
+extern bool sift_f2s_added_part_cached(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, int slot, struct SiftSlabCacheKey *key);
+extern void sift_f2s_cache_added_part(const struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2ScopeSlot *s,
+									const struct SiftSlabCacheKey *key, uint32 at);
 extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);

@@ -299,8 +299,8 @@ route_want_slots(SiftF2ScopeParts *p, const int64 *members, uint32 n)
 	return want;
 }
 
-void
-sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
+static void
+members_cubes_batch(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
 {
 	SiftF2ScopeParts *p = arg;
 	uint16		ht[2 * BATCH_MAX] = {0};
@@ -396,6 +396,13 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 		if (!has[i])
 			sift_scube_free(&out[i]);
 	}
+}
+
+void
+sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has)
+{
+	for (uint32 first = 0; first < n; first += BATCH_MAX)
+		members_cubes_batch(arg, members + first, Min(n - first, BATCH_MAX), span, out + first, has + first);
 }
 
 bool

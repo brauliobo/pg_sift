@@ -101,9 +101,6 @@ key_pairs(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool mult
 	return sub;
 }
 
-/* ---------------------------------------------------------------------------
- * 1. Pair edits
- * ------------------------------------------------------------------------- */
 
 typedef struct Hits
 {
@@ -303,6 +300,11 @@ free_plans(SiftKeyPlan *plans, uint32 nplans)
 {
 	for (uint32 i = 0; plans != NULL && i < nplans; i++)
 	{
+		if (plans[i].kept_cube != NULL)
+		{
+			sift_scube_free(plans[i].kept_cube);
+			pfree(plans[i].kept_cube);
+		}
 		if (plans[i].dirty_node != NULL) pfree(plans[i].dirty_node);
 		if (plans[i].drop != NULL) pfree(plans[i].drop);
 		if (plans[i].dead_slices != NULL) pfree(plans[i].dead_slices);
@@ -356,9 +358,6 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	pfree(job.parts);
 }
 
-/* ---------------------------------------------------------------------------
- * 2. Compaction of parts
- * ------------------------------------------------------------------------- */
 
 typedef struct Range
 {
@@ -561,26 +560,19 @@ remap_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint3
 static bool
 needs_part_compaction(const SiftScopePartMapEntry *parts, uint32 nparts, uint64 total64)
 {
-	uint32		live_parts = 0,
-				dead_parts = 0;
 	uint64		live_granules = 0;
 
 	for (uint32 i = 0; i < nparts; i++)
 	{
 		if (parts[i].part_gen != 0)
-		{
-			live_parts++;
 			live_granules += parts[i].ngranules;
-		}
-		else
-			dead_parts++;
 	}
 	if (live_granules > UINT32_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope summary live granule count %llu exceeds %u limit",
 							   (unsigned long long) live_granules, UINT32_MAX),
 						errhint("Partition the table or reduce rows per scope summary.")));
-	return (dead_parts > live_parts) || (total64 > 2 * live_granules) || (total64 > UINT32_MAX);
+	return total64 > UINT32_MAX;
 }
 
 static void
@@ -618,7 +610,7 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	pfree(runs);
 }
 
-/* Shared part-swap preparation: retires old parts, appends new parts, and returns false after running a full compacted rebuild when tombstones dominate */
+/* Prepare the new part map, compacting ordinal space when the additions would exhaust it. */
 static bool
 prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
 				  const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out,
@@ -665,6 +657,8 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 {
 	uint32	   *pass;
 	uint32		npass;
+	uint64		live = 0;
+	bool		rebuild;
 
 	job->nplans = nkeys;
 	job->old = old;
@@ -679,14 +673,21 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	job->npass = npass;
 	job->retired_gens = swap->old_gens;
 	job->nretired_gens = swap->nold;
-	sift_refresh_run(job, src, out, stats);
+	for (uint32 i = 0; i < job->nparts; i++)
+		if (job->parts[i].part_gen != 0)
+			live += job->parts[i].ngranules;
+	rebuild = spec->rebuild_cost != NULL && spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, npass, live);
+	if (rebuild)
+		compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+	else
+		sift_refresh_run(job, src, out, stats);
 	sift_spm_free(job->sub);
 	pfree(pass);
 	free_plans(job->plans, job->nplans);
 	pfree(job->parts);
 	if (job->changed != NULL)
 		pfree(job->changed);
-	if (spec->dirty_keys_out != NULL)
+	if (!rebuild && spec->dirty_keys_out != NULL)
 		*spec->dirty_keys_out = keys, *spec->ndirty_keys_out = nkeys;
 	else
 		pfree(keys);
@@ -795,9 +796,6 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
 }
 
-/* ---------------------------------------------------------------------------
- * 3. A compaction and pair edits in one pass
- * ------------------------------------------------------------------------- */
 
 /* The plan of a key: the nodes that hold a retired granule go, and with the pair edits of d (NULL: none) those that may hold one of its members or a granule of h; false when nothing is to be done for the key */
 static bool
@@ -892,106 +890,4 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	pfree(retired);
 	sift_refresh_job_changed(&job, dirty, ndirty);
 	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
-}
-
-/* ---------------------------------------------------------------------------
- * 4. The keys a set of changed members may touch
- * ------------------------------------------------------------------------- */
-
-typedef struct Noted
-{
-	SiftScopeMemberKey *v;
-	uint32		n;
-	uint32		cap;
-} Noted;
-
-static void
-note(Noted *c, int64 key, int64 member)
-{
-	if (c->n == c->cap)
-		c->v = repalloc(c->v, sizeof(SiftScopeMemberKey) * (c->cap *= 2));
-	c->v[c->n++] = (SiftScopeMemberKey) {member, key};
-}
-
-static int
-noted_order(const void *a, const void *b)
-{
-	const SiftScopeMemberKey *x = a,
-			   *y = b;
-
-	if (x->key != y->key)
-		return x->key < y->key ? -1 : 1;
-	return x->member < y->member ? -1 : x->member > y->member;
-}
-
-uint32
-sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out)
-{
-	int64	   *sorted = palloc(sizeof(int64) * Max(nm, 1));
-	Noted		c = {palloc(sizeof(SiftScopeMemberKey) * 64), 0, 64};
-	SiftScopeDirty *dd;
-	int64	   *mem;
-	uint32		nd = 0;
-
-	memcpy(sorted, members, sizeof(int64) * nm);
-	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
-	if (old->member_keys.len > 0)
-		for (uint32 i = 0; i < nm; i++)
-		{
-			int64		local[16];
-			int64	   *keys = local;
-			uint32		n = sift_ent_route_lookup(&old->member_keys, sorted[i], local, lengthof(local));
-
-			if (n > lengthof(local))
-			{
-				keys = palloc(n * sizeof(*keys));
-				(void) sift_ent_route_lookup(&old->member_keys, sorted[i], keys, n);
-			}
-			for (uint32 k = 0; k < n; k++)
-				note(&c, keys[k], sorted[i]);
-			if (keys != local)
-				pfree(keys);
-		}
-	else
-	{
-		for (uint32 k = 0; k < old->hdr.nkeys; k++)
-		{
-			const SiftScopeL2Root *root = sift_scope_root_at(old, k, &(SiftScopeL2Root) {0});
-
-			for (uint32 v = 0; v < root->l1_count; v++)
-			{
-				const SiftScopeL1Node *nd1 = sift_scope_node_at(old, root->l1_first + v, &(SiftScopeL1Node) {0});
-
-				for (uint32 j = lower_bound(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
-					if (sift_scope_node_has_member(old, nd1, sorted[j]))
-						note(&c, root->scope_key, sorted[j]);
-			}
-		}
-	}
-	for (uint32 i = 0; i < nm; i++)
-	{
-		uint64		lo,
-					hi;
-
-		if (sift_spm_find(pm, sorted[i], &lo, &hi))
-			for (uint64 q = lo; q < hi; q++)
-				note(&c, pm->scope_keys[pm->key_ordinals[q]], sorted[i]);
-	}
-	qsort(c.v, c.n, sizeof(SiftScopeMemberKey), noted_order);
-	dd = palloc(Max(c.n, 1) * sizeof(SiftScopeDirty));
-	mem = palloc(Max(c.n, 1) * sizeof(int64));
-	for (uint32 i = 0, u = 0; i < c.n; i++)
-	{
-		if (i > 0 && noted_order(&c.v[i - 1], &c.v[i]) == 0)
-			continue;
-		mem[u] = c.v[i].member;
-		if (nd == 0 || dd[nd - 1].key != c.v[i].key)
-			dd[nd++] = (SiftScopeDirty) {.key = c.v[i].key,.members = &mem[u],.nmembers = 0};
-		dd[nd - 1].nmembers++;
-		u++;
-	}
-	pfree(c.v);
-	pfree(sorted);
-	*out = dd;
-	return nd;
 }

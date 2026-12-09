@@ -248,7 +248,7 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 		if (sift_part_l0_head(rel, &mr->entries[i]) != InvalidBlockNumber)
 			return false;
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr);
+	sift_f2s_parts_of_manifest(p, mr, 0);
 	ok = sift_f2s_parts_exact(p) && (cfg->owner != NULL
 		? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr)
 		: sift_f2s_deltas_clear(rel, store, cfg->ord, mr));
@@ -344,7 +344,7 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	}
 	p = sift_f2s_parts_new(storage->base, store, heap, cfg, snap, pairs, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr);
+	sift_f2s_parts_of_manifest(p, mr, 0);
 	par = sift_f2s_par_begin(storage, heap, cfg, pairs, p, snap);
 	ref = build_summary_parts(storage, p, cfg, par, keep_pairs, summary);
 	if (load_pairs)

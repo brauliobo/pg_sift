@@ -338,8 +338,14 @@ test_off64_roundtrip(void)
 }
 
 /* ---------------------------------------------------------------------------
- * Test 4: Repeated retire/add compactions compact tombstones & preserve ENTITY_MONTH
+ * Test 4: Repeated retire/add compactions preserve ENTITY_MONTH
  * ------------------------------------------------------------------------- */
+static bool
+test_rebuild_cost(void *arg pg_attribute_unused(), const int64 *keys pg_attribute_unused(), uint32 nkeys, uint64 reread, uint64 live)
+{
+	return sift_scope_rebuild_cost(reread, live, nkeys, 4);
+}
+
 static void
 test_tombstone_compaction_and_entity_month(void)
 {
@@ -353,9 +359,7 @@ test_tombstone_compaction_and_entity_month(void)
 	int64		t0 = sift_scope_month_start(2025 * 12);
 	int32		mo0 = sift_scope_month_of(t0);
 	uint64		live_gens[2] = {1, 2};
-	uint32		live_base[2] = {0, 2};
 	uint64		next_gen = 3;
-	bool		compacted = false;
 
 	/* 2 initial parts x 2 granules each = 4 granules, 64+ rows per entity-month so EM is not sparse */
 	for (uint32 p = 0; p < 2; p++)
@@ -378,6 +382,7 @@ test_tombstone_compaction_and_entity_month(void)
 	spec.ntopk_rings = 1;
 	spec.flags = SIFT_SMETA_ENTITY_MONTH;
 	spec.meta_epoch = 1;
+	spec.rebuild_cost = test_rebuild_cost;
 	src = sim_source(&w);
 
 	initStringInfo(&cur_out);
@@ -400,7 +405,6 @@ test_tombstone_compaction_and_entity_month(void)
 		SiftScopeMeta next_m;
 		uint32		dead_parts = 0,
 					live_parts = 0;
-		uint64		live_grans = 0;
 		SiftScopeCubeAcc em_c;
 
 		/* Add 2 new granules replacing the retired part's entities at m.hdr.total_granules */
@@ -418,45 +422,10 @@ test_tombstone_compaction_and_entity_month(void)
 			}
 		}
 		live_gens[round & 1] = add_gen;
-		live_base[round & 1] = (uint32) m.hdr.total_granules;
 		spec.meta_epoch = round + 2;
 		initStringInfo(&next_out);
 		sift_scope_refresh_parts(&m, &spec, pm, &swap, &src, &next_out, NULL);
 		SIFT_CHECK(sift_scope_meta_open(&next_m, next_out.data, next_out.len));
-
-		/* If full tombstone compaction ran, re-align SimWorld granule indices to next_m.parts[] */
-		if (next_m.hdr.total_granules < m.hdr.total_granules)
-		{
-			SimGran		kept[4];
-			uint32		nk = 0;
-
-			compacted = true;
-			for (uint32 i = 0; i < next_m.hdr.nparts; i++)
-			{
-				const SiftScopePartMapEntry *pe = sift_scope_part_at(&next_m, i, &(SiftScopePartMapEntry) {0});
-				uint32		slot = pe->part_gen == live_gens[0] ? 0 : 1;
-
-				SIFT_CHECK(pe->part_gen != 0 && pe->ngranules == 2);
-				for (uint32 g = 0; g < 2; g++)
-				{
-					kept[nk++] = w.grans[live_base[slot] + g];
-					w.grans[live_base[slot] + g] = (SimGran) {0};
-				}
-				live_base[slot] = pe->base_granule_idx;
-			}
-			for (uint32 g = 0; g < w.ngrans; g++)
-			{
-				free(w.grans[g].entities);
-				free(w.grans[g].event_dates);
-				free(w.grans[g].time_null);
-				free(w.grans[g].metrics);
-				free(w.grans[g].excl);
-				w.grans[g] = (SimGran) {0};
-			}
-			for (uint32 g = 0; g < nk; g++)
-				w.grans[g] = kept[g];
-			w.ngrans = nk;
-		}
 
 		for (uint32 i = 0; i < next_m.hdr.nparts; i++)
 		{
@@ -465,17 +434,10 @@ test_tombstone_compaction_and_entity_month(void)
 			if (pe->part_gen == 0)
 				dead_parts++;
 			else
-			{
 				live_parts++;
-				live_grans += pe->ngranules;
-			}
 		}
-		SIFT_CHECKF(dead_parts <= live_parts,
-					"round %u: dead_parts=%u exceeded live_parts=%u (tombstones not compacted)",
-					round, dead_parts, live_parts);
-		SIFT_CHECKF(next_m.hdr.total_granules <= 2 * live_grans,
-					"round %u: total_granules=%llu exceeded 2*live_granules=%llu",
-					round, (unsigned long long) next_m.hdr.total_granules, (unsigned long long) (2 * live_grans));
+		SIFT_CHECK(live_parts == 2 && dead_parts == round + 1);
+		SIFT_CHECK(next_m.hdr.total_granules == 4 + 2 * (round + 1));
 		SIFT_CHECKF((next_m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0,
 					"round %u: SIFT_SMETA_ENTITY_MONTH was cleared on partial compaction", round);
 		SIFT_CHECK(sift_scope_entity_month_cube(&next_m, 1 + (int64) ((round & 1) * 2), mo0, mo0, true, false, w.shape, &em_c));
@@ -489,7 +451,6 @@ test_tombstone_compaction_and_entity_month(void)
 		m = next_m;
 	}
 
-	SIFT_CHECKF(compacted, "expected tombstone compaction to fire within 5 rounds");
 	sift_scope_meta_close(&m);
 	pfree(cur_out.data);
 	sift_spm_free(pm);

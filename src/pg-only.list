@@ -657,6 +657,7 @@ col/f2/cube/dayblock.c
 col/f2/cube/dayblock_emit.c
 col/f2/cube/delta.c
 col/f2/cube/dim.c
+col/f2/cube/dirty.c
 col/f2/cube/dset_filter.c
 col/f2/cube/emit.c
 col/f2/cube/emit_stream.c
@@ -924,6 +925,7 @@ col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
+col/f2/scope/cow.c
 col/f2/scope/cur.c
 col/f2/scope/delta.c
 col/f2/scope/dims.c
@@ -957,6 +959,7 @@ col/f2/scope/prebuilt.c
 col/f2/scope/probe.c
 col/f2/scope/probe_cache.c
 col/f2/scope/refresh.c
+col/f2/scope/refresh_policy.h
 col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/scope.c

@@ -474,7 +474,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		patch_members(p, slot);
 		if (p->npair_changed == 0)
 			pm = p->pm_object;
-		else if (sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
+		else if (p->nfkeys == 0 || sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
 			pm = read_pairs(p, &probed);
 		else if (p->sc->spec->joined == NULL)
 			pm = edited_one_hop(p, p->pm_object);

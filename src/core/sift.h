@@ -19,7 +19,8 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_FORMAT2_MAJOR		2
 #define SIFT_F2_FMT_2_0			0
 #define SIFT_F2_FMT_2_1			1
-#define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_1
+#define SIFT_F2_FMT_2_2			2
+#define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_2
 /*
  * 1.1: term blobs may end with a position stream; indexes of 1.0 are read as before
  * 1.2: segments of segment format 2 (below); segments of 1.0 and 1.1 are read as before

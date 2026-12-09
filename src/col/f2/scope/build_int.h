@@ -12,6 +12,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/refresh_policy.h"
 
 /* The bytes of a summary object: in memory up to limit, in an LZ4-compressed temp pool past it */
 typedef struct ScopeObjectOutput
@@ -27,19 +28,13 @@ typedef struct SiftF2PartDiff
 {
 	uint64	   *retired;
 	uint32		nretired;
+	uint32		nbridged;
 	SiftScopeNewPart *added;
 	uint32		nadded;
 	uint64		added_rows;
+	uint64		bridged_rows;
 	uint64		kept_rows;
 } SiftF2PartDiff;
-
-/* How pressing a refresh of a summary is (ordered) */
-typedef enum SiftScopeDue
-{
-	SIFT_SCOPE_FRESH,			/* the reads overlay what changed: a rewrite does not pay yet */
-	SIFT_SCOPE_DUE,				/* worth a refresh at the tier of the kind */
-	SIFT_SCOPE_URGENT			/* the reads lose the summary, or soon will: a refresh ahead of the rest */
-} SiftScopeDue;
 
 extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d);
 extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
@@ -49,6 +44,8 @@ extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
  */
 extern bool sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref, SiftPartDesc *summary);
+
+extern SiftManifestScopeRef sift_f2s_write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen, uint32 nkeys, SiftPartDesc *part);
 
 extern void sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit);
 extern void sift_f2s_obj_close(ScopeObjectOutput *obj);

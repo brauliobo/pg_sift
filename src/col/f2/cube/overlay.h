@@ -9,7 +9,8 @@
 
 #include "col/f2/cube/meta.h"
 
-#define SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	256U
+#define SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	2048U
+#define SIFT_SCOPE_DUE_PAIR_EDITS			1024U
 
 /* A window that holds a part of a month is read as the month's cube less the rest of the month when the rest is at most this part of the window */
 #define SIFT_SCOPE_REST_RATIO				4

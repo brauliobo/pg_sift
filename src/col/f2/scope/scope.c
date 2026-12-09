@@ -19,6 +19,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/part/vis.h"
@@ -207,16 +208,69 @@ count_added(const SiftF2ScopeParts *p)
 	SIFT_XS_ADD(added_slabs, p->added->nbufs + p->added->ncslabs);
 }
 
+typedef struct ScopeBridgeRead
+{
+	SiftF2ScopeParts *p;
+	const SiftPlanSnapshot *plan;
+	const SiftGenMap *live;
+	const uint32 *where;
+	const SiftGenMap *named;
+	SiftBridgeDeletes dead;
+} ScopeBridgeRead;
+
+static bool
+bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartDesc *out, uint64 *part_id)
+{
+	SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
+	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+	uint64		new_sigs[SIFT_BRIDGE_MAX_NEW];
+	uint32		at, nold, nnew;
+	SiftF2ScopeParts *p = b->p;
+	MemoryContext cx = GetMemoryChunkContext(p);
+
+	if (sift_f2s_gen_map_find(b->live, gen, &at))
+	{
+		uint32		k = b->where[2 * at];
+
+		*out = b->plan->partlists[k].parts[b->where[2 * at + 1]];
+		*part_id = b->plan->partitions[k].part_id;
+		return sift_f2s_bridge_deletes(p->rel, p->snap, out, *part_id, sig, &b->dead);
+	}
+	if (hop == SIFT_BRIDGE_MAX_HOPS ||
+		!sift_f2s_bridge_lookup(p->rel, gen, out, part_id, old_parts, &nold, new_gens, new_sigs, &nnew))
+		return false;
+	if (hop != 0 && !sift_f2s_bridge_deletes(p->rel, p->snap, out, *part_id, sig, &b->dead))
+		return false;
+	for (uint32 j = 0; j < nold; j++)
+		if (sift_f2s_gen_map_find(b->live, old_parts[j].part_gen, &at))
+			return false;
+	sift_f2s_bridge_mark_replacements(p, cx, new_gens, nnew);
+	for (uint32 j = 0; j < nnew; j++)
+	{
+		SiftPartDesc replacement;
+
+		if (!bridge_resolve(b, new_gens[j], new_sigs[j], hop + 1, &replacement, part_id))
+			return false;
+	}
+	for (uint32 j = 0; j < nold; j++)
+		if (!sift_f2s_gen_map_find(b->named, old_parts[j].part_gen, &at))
+			sift_f2s_bridge_mark_unnamed(p, cx, &old_parts[j], *part_id);
+	for (int k = 0; k < b->plan->npartitions; k++)
+		if (b->plan->partitions[k].part_id == *part_id)
+			return true;
+	return false;
+}
+
 uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
 	SiftGenMap	plan_map;
 	SiftGenMap	meta_map;
-	bool		meta_map_init = false;
 	bool		bridge_pinned = false;
 	uint64		missing = 0;
 	uint32		nplan = 0;
 	uint32	   *plan_where;
+	ScopeBridgeRead bridge;
 
 	for (int k = 0; k < plan->npartitions; k++)
 		nplan += plan->partlists[k].nparts;
@@ -233,6 +287,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			if (!sift_f2s_gen_map_find(&plan_map, plan->partlists[k].parts[j].part_gen, &have))
 				sift_f2s_gen_map_put(&plan_map, plan->partlists[k].parts[j].part_gen, nplan);
 		}
+	bridge = (ScopeBridgeRead) {.p = p,.plan = plan,.live = &plan_map,.where = plan_where,.named = &meta_map};
 	for (uint32 i = 0; i < m->hdr.nparts; i++)
 	{
 		const SiftScopePartMapEntry *e = sift_scope_part_at(m, i, &(SiftScopePartMapEntry) {0});
@@ -244,95 +299,21 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			continue;
 		if (!sift_f2s_gen_map_find(&plan_map, e->part_gen, &at))
 		{
-			SiftPartDesc bdesc;
-			uint64		bpart_id;
-			uint64		live_part_id;
-			SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
-			uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
-			uint64		new_dv_sigs[SIFT_BRIDGE_MAX_NEW];
-			uint32		nold = 0,
-						nnew = 0;
+			SiftPartDesc desc;
+			uint64		part_id;
 
-			/* Pin vacuum_read before lookup so bridged extents stay unreclaimed for this reader's lifetime */
 			if (!bridge_pinned)
 			{
 				sift_f2s_bridge_pin(p, GetMemoryChunkContext(p), p->rel);
+				sift_f2s_meta_map(m, &meta_map);
 				bridge_pinned = true;
 			}
-			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_parts, &nold, new_gens, new_dv_sigs, &nnew))
+			if (!bridge_resolve(&bridge, e->part_gen, 0, 0, &desc, &part_id))
 			{
 				missing = e->part_gen;
 				break;
 			}
-			live_part_id = bpart_id;
-			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or received a post-compaction DV change */
-			for (uint32 n = 0; n < nnew; n++)
-			{
-				uint32		nat;
-				int			nk,
-							nj;
-				const SiftPartDesc *np;
-				uint32		slen;
-
-				if (!sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
-				{
-					missing = e->part_gen;
-					break;
-				}
-				nk = (int) plan_where[2 * nat];
-				nj = (int) plan_where[2 * nat + 1];
-				np = &plan->partlists[nk].parts[nj];
-				slen = np->dv_blk != InvalidBlockNumber ? sift_dv_stream_len(p->rel, np->dv_blk) : 0;
-				if (sift_compact_part_dv_sig(np, slen) != new_dv_sigs[n])
-				{
-					missing = e->part_gen;
-					break;
-				}
-				live_part_id = plan->partitions[nk].part_id;
-			}
-			if (missing != 0)
-				break;
-			if (nnew == 0)
-			{
-				bool		have_part = false;
-
-				for (int pk = 0; pk < plan->npartitions && !have_part; pk++)
-					have_part = plan->partitions[pk].part_id == live_part_id;
-				if (!have_part)
-				{
-					missing = e->part_gen;
-					break;
-				}
-			}
-			/* Check any unnamed input parts compacted alongside e->part_gen: none may still be in plan */
-			if (!meta_map_init)
-			{
-				sift_f2s_meta_map(m, &meta_map);
-				meta_map_init = true;
-			}
-			for (uint32 o = 0; o < nold; o++)
-			{
-				uint32		oat;
-
-				if (!sift_f2s_gen_map_find(&meta_map, old_parts[o].part_gen, &oat) &&
-					sift_f2s_gen_map_find(&plan_map, old_parts[o].part_gen, &oat))
-				{
-					missing = e->part_gen;
-					break;
-				}
-			}
-			if (missing != 0)
-				break;
-			sift_f2s_bridge_mark_replacements(p, GetMemoryChunkContext(p), new_gens, nnew);
-			/* Feed unnamed pre-compaction inputs into add_unnamed_parts so skipping new_gens never drops their rows */
-			for (uint32 o = 0; o < nold; o++)
-			{
-				uint32		oat;
-
-				if (!sift_f2s_gen_map_find(&meta_map, old_parts[o].part_gen, &oat))
-					sift_f2s_bridge_mark_unnamed(p, GetMemoryChunkContext(p), &old_parts[o], live_part_id);
-			}
-			(void) sift_f2s_parts_add(p, &bdesc, live_part_id, e->base_granule_idx, e->ngranules);
+			(void) sift_f2s_parts_add(p, &desc, part_id, e->base_granule_idx, e->ngranules);
 			continue;
 		}
 		k = (int) plan_where[2 * at];
@@ -341,6 +322,10 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 	}
 	if (missing != 0 && bridge_pinned)
 		sift_f2s_bridge_unpin(p);
+	if (missing == 0 && bridge.dead.n > 0)
+		p->bridge_dead = sift_pdel_idx_build(bridge.dead.tids, (int) bridge.dead.n);
+	if (bridge.dead.tids != NULL)
+		pfree(bridge.dead.tids);
 	return missing;
 }
 
@@ -581,6 +566,8 @@ retry_manifest:;
 	}
 	if (live && sc->nchanged > 0 && keys_unmoved(sc, p))
 		sc->nchanged = p->nchanged = 0;
+	if (live && sc->nchanged > 0 && nkeys == 0)
+		p->nkey_edits = sift_scope_dirty_fast(&sc->meta, p->pm, sc->changed, sc->nchanged, &p->key_edits);
 	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta))
 		return scope_abandon(sc, cx, old, rel, heap);
 	if (live && p->added != NULL)

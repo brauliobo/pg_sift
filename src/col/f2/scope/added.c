@@ -5,6 +5,7 @@
 /* check-memory: allow-allocs the rows asked for are those of one key, at most ADDED_TOP_MAX */
 #include "postgres.h"
 
+#include "col/api/journal.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/rowbuf/rowbuf.h"
 
@@ -84,11 +85,15 @@ sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys)
 	int64	   *out;
 	uint32		n = 0;
 
+	const uint32 count = p->nkey_edits + (a == NULL ? 0 : a->nkeys);
+
 	*keys = NULL;
-	if (a == NULL || a->nkeys == 0)
+	if (count == 0)
 		return 0;
-	out = palloc(a->nkeys * sizeof(int64));
-	for (uint32 k = 0; k < a->nkeys; k++)
+	out = palloc(count * sizeof(int64));
+	for (uint32 i = 0; i < p->nkey_edits; i++)
+		out[n++] = p->key_edits[i].key;
+	for (uint32 k = 0; a != NULL && k < a->nkeys; k++)
 		if (a->key_off[k + 1] > a->key_off[k])
 			out[n++] = a->key_val[k];
 	if (n == 0)
@@ -97,7 +102,7 @@ sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys)
 		return 0;
 	}
 	*keys = out;
-	return n;
+	return sift_conn_keys_sort_unique(out, n);
 }
 
 uint32

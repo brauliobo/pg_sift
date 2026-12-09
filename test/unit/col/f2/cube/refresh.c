@@ -4,7 +4,7 @@
  *      + DUAL_EXCL L2 spill accounting & eviction under tight budget
  *   2. keys_touched exact members (granule {1, 1000} does not touch key owning 500)
  *   3. SIFT_SMETA_OFF64 > 4 GiB round-trip for L0_SLICE, L1, L2 (+ legacy 32-bit compat)
- *   4. Repeated retire/add compactions compact tombstones & preserve SIFT_SMETA_ENTITY_MONTH
+ *   4. Repeated retire/add compactions preserve SIFT_SMETA_ENTITY_MONTH
  *   5. route.c periodic dedup, low-RAM write_parts, delta_merge/union parity, n > UINT32_MAX guard
  */
 #define SIFT_S49_STANDALONE 1
@@ -22,6 +22,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/build_int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/scope/refresh_policy.h"
 #include "core/memtrack.h"
 #include "storage/fd.h"
 

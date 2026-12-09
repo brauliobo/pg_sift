@@ -28,6 +28,45 @@ u32_cmp(const void *a, const void *b)
 	return sift_cmp_u32(a, b);
 }
 
+static bool
+subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *p)
+{
+	SiftScopeCubeAcc all;
+	bool		exact = old->hdr.time_leaf < 0 && !(old->hdr.flags & SIFT_SMETA_DUAL_EXCL);
+
+	if (!exact || !sift_scope_key_cube(old, p->old, SIFT_SCOPE_NO_MONTH, &all))
+		return false;
+	for (uint32 i = 0; i < p->old->l1_count && exact; i++)
+	{
+		const SiftScopeL1Node *node;
+		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+
+		if (!p->dirty_node[i])
+			continue;
+		node = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
+		sift_scope_node_refs(old, node, refs);
+		for (uint32 j = 0; j < node->nrefs && exact; j++)
+		{
+			SiftScopeCubeAcc slice;
+
+			exact = SIFT_SCOPE_REF_SLICED(refs[j].slice_id) && sift_scope_slice_cube(old, refs[j].slice_id, &slice);
+			if (exact)
+			{
+				exact = sift_scube_sub(&all, &slice) == 0;
+				sift_scube_free(&slice);
+			}
+		}
+	}
+	if (exact)
+	{
+		p->kept_cube = palloc(sizeof(*p->kept_cube));
+		*p->kept_cube = all;
+	}
+	else
+		sift_scube_free(&all);
+	return exact;
+}
+
 void
 sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 {
@@ -44,8 +83,9 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
 
 		for (uint32 i = 0; i < p->old->l1_count; i++)
 			any |= p->dirty_node[i];
-		if (any)
-			memset(p->dirty_node, true, p->old->l1_count);
+		if (any && !subtract_slices(old, p))
+			for (uint32 i = 0; i < p->old->l1_count; i++)
+				p->dirty_node[i] = true;
 	}
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
@@ -83,7 +123,7 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	const SiftJoinSrc src[2] = {
-		{.meta = job->old,.root = plan->old,.root_ord = o_ord,.dirty_node = plan->dirty_node,.drop = plan->drop,.ndrop = plan->ndrop},
+		{.meta = job->old,.root = plan->old,.root_ord = o_ord,.dirty_node = plan->dirty_node,.kept_cube = plan->kept_cube,.drop = plan->drop,.ndrop = plan->ndrop},
 		{.meta = fresh,.root = froot,.root_ord = UINT32_MAX}
 	};
 

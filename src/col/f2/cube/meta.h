@@ -52,6 +52,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
 #define SIFT_SMETA_LIST_MEAS	(1U << 20)
 #define SIFT_SMETA_L1_MEAS_ONLY		(1U << 21)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
+#define SIFT_SMETA_L2_ONLY			(1U << 22)
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -620,6 +621,8 @@ typedef struct SiftScopeBuildSpec
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
 	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */
 	uint32	   *ndirty_keys_out;
+	bool		(*rebuild_cost) (void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live);
+	void	   *rebuild_arg;
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;

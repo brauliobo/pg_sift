@@ -858,7 +858,7 @@ manifest_parts(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftManifestRead *
 	pm->from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
 	sift_f2s_fuse_cfg(fz->index, store, &fz->h->scope[s], &fz->h->scope[s].maps, cfg);
 	p = sift_f2s_parts_new(fz->index, store, fz->heap, cfg, fz->snap, pm, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr);
+	sift_f2s_parts_of_manifest(p, mr, SIFT_SMETA_L2_ONLY);
 	return p;
 }
 

@@ -402,6 +402,7 @@ typedef struct SiftKeyPlan
 	uint32		ndead;
 	uint32	   *mask;			/* ascending: the granules of the rebuild (the drop list, and the granules that hold a member that came in) */
 	uint32		nmask;
+	SiftScopeCubeAcc *kept_cube;
 } SiftKeyPlan;
 
 typedef struct SiftRefreshJob
@@ -435,6 +436,7 @@ typedef struct SiftJoinSrc
 	const SiftScopeL2Root *root;	/* the key in meta, NULL: the key is not there */
 	uint32		root_ord;		/* ordinal of root in meta, or UINT32_MAX to resolve via sift_scope_root_ordinal */
 	const bool *dirty_node;		/* for each node of root: it goes (NULL: none goes) */
+	const SiftScopeCubeAcc *kept_cube;
 	const uint32 *drop;			/* ascending: the granules whose ring entries go */
 	uint32		ndrop;
 	uint32		gidx_shift;		/* the granules of meta are this much further in the result */

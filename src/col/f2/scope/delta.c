@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "col/f2/scope/int.h"
+#include "core/cmp.h"
 
 SiftScopeServeMode
 sift_f2_scope_mode(const SiftF2Scope *sc)
@@ -42,19 +43,37 @@ key_cube_compute(SiftF2Scope *sc, const SiftScopeL2Root *r, int64 key, const Sif
 	return false;
 }
 
+static int
+edit_key_cmp(const void *a, const void *b)
+{
+	const SiftScopeDirty *ed = b;
+
+	return sift_cmp_i64(a, &ed->key);
+}
+
 bool
 sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out, bool *exact)
 {
 	const SiftF2ScopeParts *p = sc->entity.arg;
 	const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	SiftScopeQueryNeeds qq = *q;
+	const int64 *changed = sc->changed;
+	uint32		nchanged = sc->nchanged;
 	SiftScopeEdit ed;
 	bool		has;
+
+	if (p->key_edits != NULL)
+	{
+		const SiftScopeDirty *patch = bsearch(&key, p->key_edits, p->nkey_edits, sizeof(*p->key_edits), edit_key_cmp);
+
+		changed = patch == NULL ? NULL : patch->members;
+		nchanged = patch == NULL ? 0 : patch->nmembers;
+	}
 
 	qq.unfiltered_excl = p->meta_dual_excl && !p->meta_excl_covered;
 
 	*exact = true;
-	if (sc->nchanged == 0)
+	if (nchanged == 0)
 	{
 		SiftF2ScopeParts *mp = sc->entity.arg;
 		SiftScopeDeltaStats stats = {0};
@@ -91,7 +110,7 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 		}
 		return have;
 	}
-	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
+	sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, changed, NULL, nchanged, &ed);
 	has = key_cube_compute(sc, r, key, &qq, &ed, out, exact);
 	sift_scope_edit_free(&ed);
 	return has;

@@ -17,6 +17,7 @@
 #include "core/f2/manifest/manifest.h"
 
 #define SIFT_BRIDGE_MAX_OLD		32
+#define SIFT_BRIDGE_MAX_HOPS	4
 #ifndef SIFT_BRIDGE_MAX_NEW
 #define SIFT_BRIDGE_MAX_NEW		8
 #endif
@@ -32,7 +33,8 @@ extern void sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const
 extern void sift_f2s_bridge_abort(int slot);
 
 /* Keep the retired extents until the active summaries no longer name any input of the bridge. */
-extern FullTransactionId sift_f2s_bridge_fence(Relation rel);
+extern void sift_f2s_bridge_attach(void);
+extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern void sift_f2s_bridge_prune(Relation rel);
 
 typedef struct SiftBridgeUnnamed
@@ -45,6 +47,19 @@ typedef struct SiftBridgeUnnamed
 extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 								   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
 								   uint64 *out_new_gens, uint64 *out_new_dv_sigs, uint32 *out_nnew);
+
+typedef struct SiftBridgeDeletes
+{
+	uint64	   *tids;
+	uint32		n;
+	uint32		cap;
+} SiftBridgeDeletes;
+
+struct SiftGenMap;
+extern bool sift_f2s_bridge_chain_live(Relation rel, const struct SiftGenMap *live, struct SiftGenMap *covered, uint64 gen, uint32 hop);
+
+extern bool sift_f2s_bridge_deletes(Relation rel, Snapshot snap, const SiftPartDesc *part, uint64 part_id,
+								   uint64 expected_sig, SiftBridgeDeletes *dead);
 
 /* Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs (auto-freed on MemoryContext reset/delete) */
 extern void sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation rel);

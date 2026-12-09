@@ -45,7 +45,8 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 	UnlockReleaseBuffer(rootbuf);
 	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
 	/* A reader of a pruned bridge already holds its vacuum page pin. */
-	c->bridge_fence = queued ? sift_f2s_bridge_fence(c->rel) : InvalidFullTransactionId;
+	if (queued)
+		sift_f2s_bridge_attach();
 	c->vacuum_reading = queued && sift_horizon_vacuum_reading_other(c->rel, &self_fence);
 	if (queued && !c->vacuum_reading && FullTransactionIdIsValid(self_fence) && FullTransactionIdPrecedes(self_fence, c->horizon))
 		c->horizon = self_fence;
@@ -53,19 +54,20 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 }
 
 static bool
-matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId lag)
+matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId lag)
 {
+	const FullTransactionId safexid = q->safexid;
+
 	if (!FullTransactionIdIsValid(safexid))
 		return true;
-	if (FullTransactionIdIsValid(c->bridge_fence) && !FullTransactionIdPrecedes(safexid, c->bridge_fence))
-		return false;
 	if (c->exclusive)
-		return !FullTransactionIdIsValid(c->standby_horizon) || FullTransactionIdPrecedes(safexid, c->standby_horizon);
+		return (!FullTransactionIdIsValid(c->standby_horizon) || FullTransactionIdPrecedes(safexid, c->standby_horizon)) &&
+			!sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, safexid);
 	if (c->vacuum_reading)
 		return false;
 	if (FullTransactionIdIsValid(lag) && !FullTransactionIdPrecedes(safexid, lag))
 		return false;
-	return FullTransactionIdPrecedes(safexid, c->horizon);
+	return FullTransactionIdPrecedes(safexid, c->horizon) && !sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, safexid);
 }
 
 /* The extents [start, start + n) cut into the largest classes that fit, each as the entry of its class */
@@ -256,7 +258,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				const SiftFsmExtent *q = &queue.v[i];
 				bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
 				CHECK_FOR_INTERRUPTS();
-				if (!matured(c, q->safexid, lag) || (meta_only && !meta))
+				if (!matured(c, q, lag) || (meta_only && !meta))
 					sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
 				else
 				{
@@ -729,7 +731,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 			q = FSMP(BufferGetPage(buf));
 			for (int i = 0; i < q->nentries; i++)
 			{
-				eligible[i] = matured(c, q->ext[i].safexid, lag);
+				eligible[i] = matured(c, &q->ext[i], lag);
 				if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
 					conflict = q->ext[i].safexid;
 			}

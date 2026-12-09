@@ -15,13 +15,15 @@
 #include "core/shm/dsmreg.h"
 #include "core/shm/port.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/part/format.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/int.h"
 #include "core/dispatch.h"
 #include "core/horizon.h"
 #include "core/memtrack.h"
 
-#define SIFT_BRIDGE_NAME		"sift_scope_bridge_3"
+#define SIFT_BRIDGE_NAME		"sift_scope_bridge_4"
+#define SIFT_BRIDGE_MAX_EXTENTS	1024
 #define SIFT_BRIDGE_STRIPES		8		/* the entries of a relation are in the stripe of its file, with a lock and a condition variable of their own */
 #define SIFT_BRIDGE_STRIPE_SLOTS	32
 #define SIFT_BRIDGE_SLOTS		(SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_SLOTS)
@@ -42,6 +44,8 @@ typedef struct BridgeEntry
 	uint64		old_dv_sig;
 	uint32		nold;
 	uint32		nnew;
+	uint32		nextents;
+	SiftExtent extents[SIFT_BRIDGE_MAX_EXTENTS];
 	SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
 	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
 	uint64		new_dv_sigs[SIFT_BRIDGE_MAX_NEW];
@@ -123,6 +127,44 @@ bridge_reap_dead(BridgeStripe *st)
 	}
 }
 
+static bool
+bridge_input_extents(Relation rel, uint64 part_id, const SiftPartDesc *desc, int ndesc, SiftExtVec *ext)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift bridge input extents");
+	bool		ok = true;
+
+	for (int i = 0; i < ndesc && ok; i++)
+	{
+		int			n = 0;
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		SiftExtent *dvext;
+		int			ndv = sift_dv_extents(rel, &desc[i], &dvext);
+		SiftExtent *blocks = NULL;
+
+		if (!(desc[i].ext_flags & SIFT_PART_EXT_REMOTE))
+		{
+			const SiftPart *part = sift_part_open_desc(rel, &desc[i], (uint32) part_id);
+
+			if (!part->is_packed)
+				blocks = sift_part_blocks(part, &n);
+		}
+		MemoryContextSwitchTo(old);
+		ok = ext->n + n + ndv + 1 <= SIFT_BRIDGE_MAX_EXTENTS;
+		if (ok)
+		{
+			for (int j = 0; j < n; j++)
+				sift_ext_vec_add(ext, &blocks[j]);
+			if (desc[i].flags & SIFT_PART_FLAG_PACKED_SLOT)
+				sift_ext_vec_add(ext, &(SiftExtent) {desc[i].header_blk, 1});
+			for (int j = 0; j < ndv; j++)
+				sift_ext_vec_add(ext, &dvext[j]);
+		}
+		MemoryContextReset(cx);
+	}
+	MemoryContextDelete(cx);
+	return ok;
+}
+
 int
 sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold)
 {
@@ -132,8 +174,14 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 	uint64		sum_ndead = 0,
 				old_dv_sig = 0;
 	FullTransactionId fence = GetTopFullTransactionIdIfAny();
+	SiftExtVec ext = {0};
+	bool		includes_l2 = false;
 
 	if (nold <= 0 || nold > SIFT_BRIDGE_MAX_OLD)
+		return -1;
+	for (int i = 0; i < nold; i++)
+		includes_l2 |= old_parts[i].level >= 2;
+	if (!includes_l2)
 		return -1;
 	for (int i = 0; i < nold; i++)
 	{
@@ -144,6 +192,12 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 	s = bridge_get(true);
 	if (s == NULL)
 		return -1;
+	if (!bridge_input_extents(rel, part_id, old_parts, nold, &ext))
+	{
+		if (ext.ext != NULL)
+			pfree(ext.ext);
+		return -1;
+	}
 	if (!FullTransactionIdIsValid(fence))
 		fence = ReadNextFullTransactionId();
 	st = stripe_of(s, &rel->rd_locator);
@@ -167,12 +221,17 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 			e->old_dv_sig = old_dv_sig;
 			e->nold = (uint32) nold;
 			e->nnew = 0;
+			e->nextents = ext.n;
+			if (ext.n > 0)
+				memcpy(e->extents, ext.ext, ext.n * sizeof(SiftExtent));
 			memcpy(e->old_parts, old_parts, (Size) nold * sizeof(SiftPartDesc));
 			slot = (int) (st - s->stripe) * SIFT_BRIDGE_STRIPE_SLOTS + i;
 			break;
 		}
 	}
 	sift_shm_unlock(&st->lock);
+	if (ext.ext != NULL)
+		pfree(ext.ext);
 	return slot;
 }
 
@@ -236,28 +295,40 @@ sift_f2s_bridge_abort(int slot)
 	ConditionVariableBroadcast(&st->cv);
 }
 
-FullTransactionId
-sift_f2s_bridge_fence(Relation rel)
+bool
+sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release)
 {
-	BridgeShm  *s = bridge_get(false);
+	BridgeShm  *s = bridge_shm;
 	const RelFileLocator loc = rel->rd_locator;
 	BridgeStripe *st;
-	FullTransactionId fence = InvalidFullTransactionId;
+	bool		held = false;
 
 	if (s == NULL)
-		return fence;
+		return false;
 	st = stripe_of(s, &loc);
-	sift_shm_lock_shared(&st->lock);
-	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+	LWLockAcquire(&st->lock, LW_SHARED);
+	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS && !held; i++)
 	{
 		const BridgeEntry *e = &st->entries[i];
 
-		if (e->in_use && RelFileLocatorEquals(e->locator, loc) && (e->ready || owner_alive(e)) &&
-			(!FullTransactionIdIsValid(fence) || FullTransactionIdPrecedes(e->fence, fence)))
-			fence = e->fence;
+		if (!e->in_use || !RelFileLocatorEquals(e->locator, loc) || !(e->ready || owner_alive(e)) ||
+			FullTransactionIdPrecedes(release, e->fence))
+			continue;
+		for (uint32 j = 0; j < e->nextents && !held; j++)
+		{
+			const SiftExtent *ext = &e->extents[j];
+
+			held = start < (uint64) ext->start + ext->nblocks && ext->start < (uint64) start + nblocks;
+		}
 	}
-	sift_shm_unlock(&st->lock);
-	return fence;
+	LWLockRelease(&st->lock);
+	return held;
+}
+
+void
+sift_f2s_bridge_attach(void)
+{
+	(void) bridge_get(false);
 }
 
 typedef struct BridgeInputs
@@ -265,6 +336,8 @@ typedef struct BridgeInputs
 	uint64		serial;
 	uint32		n;
 	uint64		gens[SIFT_BRIDGE_MAX_OLD];
+	uint32		nnew;
+	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
 	bool		named;
 } BridgeInputs;
 
@@ -314,6 +387,8 @@ sift_f2s_bridge_prune(Relation rel)
 			continue;
 		inputs[i].serial = e->serial;
 		inputs[i].n = e->nold;
+		inputs[i].nnew = e->nnew;
+		memcpy(inputs[i].new_gens, e->new_gens, e->nnew * sizeof(uint64));
 		for (uint32 j = 0; j < e->nold; j++)
 			inputs[i].gens[j] = e->old_parts[j].part_gen;
 		have = true;
@@ -328,6 +403,12 @@ sift_f2s_bridge_prune(Relation rel)
 	PG_TRY();
 	{
 		mark_named(rel, inputs);
+		for (int hop = 1; hop < SIFT_BRIDGE_MAX_HOPS; hop++)
+			for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+				for (uint32 j = 0; inputs[i].named && j < inputs[i].nnew; j++)
+					for (int k = 0; k < SIFT_BRIDGE_STRIPE_SLOTS; k++)
+						for (uint32 o = 0; !inputs[k].named && o < inputs[k].n; o++)
+							inputs[k].named = inputs[k].gens[o] == inputs[i].new_gens[j];
 	}
 	PG_FINALLY();
 	{
@@ -402,6 +483,82 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 	}
 	ConditionVariableCancelSleep();
 	return false;
+}
+
+bool
+sift_f2s_bridge_chain_live(Relation rel, const SiftGenMap *live, SiftGenMap *covered, uint64 gen, uint32 hop)
+{
+	SiftPartDesc desc, inputs[SIFT_BRIDGE_MAX_OLD];
+	uint64		part_id, outputs[SIFT_BRIDGE_MAX_NEW], sigs[SIFT_BRIDGE_MAX_NEW];
+	uint32		at, nold, nnew;
+
+	if (sift_f2s_gen_map_find(live, gen, &at))
+	{
+		if (!sift_f2s_gen_map_find(covered, gen, &at))
+			sift_f2s_gen_map_put(covered, gen, 0);
+		return true;
+	}
+	if (hop == SIFT_BRIDGE_MAX_HOPS ||
+		!sift_f2s_bridge_lookup(rel, gen, &desc, &part_id, inputs, &nold, outputs, sigs, &nnew))
+		return false;
+	for (uint32 i = 0; i < nnew; i++)
+		if (!sift_f2s_bridge_chain_live(rel, live, covered, outputs[i], hop + 1))
+			return false;
+	return true;
+}
+
+bool
+sift_f2s_bridge_deletes(Relation rel, Snapshot snap, const SiftPartDesc *desc, uint64 part_id,
+					   uint64 expected_sig, SiftBridgeDeletes *dead)
+{
+	const uint32 slen = desc->dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, desc->dv_blk) : 0;
+	MemoryContext cx, old;
+	SiftPart   *part;
+	const SiftGranuleDesc *dir;
+	SiftDv	   *dv;
+	uint16	   *rows;
+	bool		ok = true;
+
+	if (sift_compact_part_dv_sig(desc, slen) == expected_sig || desc->dv_blk == InvalidBlockNumber)
+		return true;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift bridge deletes");
+	old = MemoryContextSwitchTo(cx);
+	part = sift_part_open_desc(rel, desc, (uint32) part_id);
+	dir = sift_part_granule_dir(rel, part);
+	rows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
+	for (uint32 g = 0; g < part->hdr.ngranules; g++)
+		rows[g] = dir[g].nrows;
+	dv = sift_dv_read(rel, desc, (uint32) part_id, rows);
+	for (int i = 0; i < dv->ndirty && ok; i++)
+	{
+		const uint32 g = dv->gran[i].granule_id;
+		uint16		visible[SIFT_GRANULE_ROWS];
+		uint32		n = sift_dv_visible_rows(&dv->gran[i], snap, visible, lengthof(visible));
+		uint64	   *tids;
+
+		if (n == 0)
+			continue;
+		if (n > SIFT_SCOPE_OVERLAY_MAX_ROWS - dead->n)
+		{
+			ok = false;
+			break;
+		}
+		tids = sift_part_read_tids(rel, part, dir, g);
+		if (dead->n + n > dead->cap)
+		{
+			const uint32 cap = Min(SIFT_SCOPE_OVERLAY_MAX_ROWS, Max(dead->n + n, Max(64U, dead->cap * 2)));
+
+			dead->tids = dead->tids == NULL ? MemoryContextAlloc(old, cap * sizeof(uint64)) :
+				repalloc(dead->tids, cap * sizeof(uint64));
+			dead->cap = cap;
+		}
+		for (uint32 j = 0; j < n; j++)
+			dead->tids[dead->n++] = tids[visible[j]];
+		pfree(tids);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return ok;
 }
 
 /* ---- Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs ---- */

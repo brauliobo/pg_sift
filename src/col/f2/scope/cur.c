@@ -99,6 +99,8 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 			return false;
 		for (int j = 0; j < np; j++)
 		{
+			if (!settled && !sift_f2s_part_at_watermark(&parts[j], m->hdr.flags))
+				continue;
 			if (!sift_f2s_gen_map_find(&gm, parts[j].part_gen, &at))
 				return false;
 			if (settled && !sift_vis_part_inserts_settled(&parts[j], xmin))
@@ -196,7 +198,6 @@ journal_tags_keys(Relation rel, int ord)
 	return rel->rd_index == NULL || !sift_scope_stamp_key_of(rel, ord);
 }
 
-/* More edits of the pairs than a read overlays (or any for a read of every key) leave a summary that only a refresh makes useful again: the maintenance queue is asked for it */
 static void
 refresh_for_edits(Relation rel)
 {
@@ -244,7 +245,7 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 
 	*out = NULL;
 	*nout = 0;
-	why = pair_changes(rel, ord, m, snap, nkeys > 0 ? SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS : 1, keys, nkeys, km, &changed);
+	why = pair_changes(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, keys, nkeys, km, &changed);
 	if (why != SIFT_CONN_OK)
 	{
 		if (why == SIFT_CONN_OVERFLOW)
@@ -254,9 +255,9 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 	for (uint32 i = 0; i < changed.n; i++)
 		if (nkeys == 0 || changed.kept == NULL || !changed.kept[i])
 			changed.keys[n++] = changed.keys[i];
-	if (n > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS / 2 || (n > 0 && nkeys == 0))
+	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS)
 		refresh_for_edits(rel);
-	if (n > 0 && (nkeys == 0 || sift_scope_pairs_multiset(rel, sift_scope_specs(rel)->s[ord])))
+	if (n > 0 && sift_scope_pairs_multiset(rel, sift_scope_specs(rel)->s[ord]))
 		return false;
 	*out = n > 0 ? changed.keys : NULL;
 	*nout = n;
