@@ -124,22 +124,20 @@ sift_derived_drop_bases(Relation heap, List *drop)
 		old = sift_derived_base_oid(heap, oid);
 		if (!list_member_oid(drop, old))
 			continue;
-		index = index_open(oid, NoLock);
+		index = index_open(oid, AccessShareLock);
 		if (sift_derived_base_name(index) == NULL)
 		{
 			SiftDerivedBase base = sift_derived_choose_base(heap, index, drop, false, false);
 
 			if (base.rel != NULL && derived_validate_spec(heap, index, &base, false))
 			{
-				LockRelation(index, AccessShareLock);
 				sift_derived_depend(index, old, base.rel);
 				sift_derived_request(index);
-				UnlockRelation(index, AccessShareLock);
 				changed = true;
 			}
 			sift_derived_base_close(&base, heap);
 		}
-		index_close(index, NoLock);
+		index_close(index, AccessShareLock);
 	}
 	return changed;
 }

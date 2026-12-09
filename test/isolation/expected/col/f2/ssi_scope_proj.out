@@ -49,8 +49,8 @@ step s2c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1bp s2bp s1proj s2proj s1dp s2dp s1c s2c
-step s1bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
-step s2bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
+step s1bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
+step s2bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
 step s1proj: SELECT iso_node($$SELECT id FROM iso_pj WHERE k BETWEEN 1000 AND 1000 ORDER BY k, id LIMIT 5$$) AS node;
 node                
 --------------------
@@ -70,8 +70,8 @@ step s2c: COMMIT;
 ERROR:  could not serialize access due to read/write dependencies among transactions
 
 starting permutation: s1bp s2bp s1ios s2ios s1df s2df s1c s2c
-step s1bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
-step s2bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
+step s1bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
+step s2bp: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
 step s1ios: SELECT iso_node($$SELECT id FROM iso_sf WHERE dim_a_id = 2$$) AS node;
 node                            
 --------------------------------

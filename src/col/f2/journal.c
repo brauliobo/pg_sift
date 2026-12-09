@@ -925,7 +925,7 @@ dropped(const Voids *v, TransactionId xid)
 	return false;
 }
 
-static void
+static bool
 drop_records(Relation index, const SiftKeyJrnlHeader *h, int slot, const Voids *v)
 {
 	Buffer		buf = lock_page(index, h->slot_blk[slot], BUFFER_LOCK_EXCLUSIVE);
@@ -942,12 +942,11 @@ drop_records(Relation index, const SiftKeyJrnlHeader *h, int slot, const Voids *
 		jp->nrec = kept;
 		slot_seal(pg);
 		sift_xlog_done(&x);
+		return true;
 	}
-	else
-	{
-		sift_xlog_abort(&x);
-		UnlockReleaseBuffer(buf);
-	}
+	sift_xlog_abort(&x);
+	UnlockReleaseBuffer(buf);
+	return false;
 }
 
 void
@@ -961,20 +960,25 @@ sift_f2_journal_raise_trim(Relation index, TransactionId trim)
 	sift_xlog_done(&x);
 }
 
-void
+bool
 sift_f2_journal_trim(Relation index)
 {
 	SiftKeyJrnlHeader h;
 	Voids		v = {.horizon = age_horizon()};
+	bool		changed = false;
 
 	if (RecoveryInProgress() || !read_header(index, &h))
-		return;
+		return false;
 	(void) walk(index, &h, FirstNormalTransactionId, false, note_void, &v);
 	if (v.aged)
+	{
 		sift_f2_journal_raise_trim(index, v.horizon);
+		changed = true;
+	}
 	if (v.aged || v.n > 0)
 		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
-			drop_records(index, &h, s, &v);
+			changed |= drop_records(index, &h, s, &v);
+	return changed;
 }
 
 void

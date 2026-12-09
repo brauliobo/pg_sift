@@ -17,7 +17,6 @@ CREATE FUNCTION pv_run(q text, h text, OUT rows bigint, OUT agree bool, OUT node
 DECLARE line text; a record; b record;
 BEGIN
 	index_only := false;
-	PERFORM set_config('sift.enable_agg', 'off', true);
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	PERFORM set_config('enable_seqscan', 'false', true);
 	PERFORM set_config('enable_bitmapscan', 'false', true);

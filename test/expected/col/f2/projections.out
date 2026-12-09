@@ -633,7 +633,6 @@ SELECT relation::text AS name, am AS kind, state, live_rows FROM sift.status('tp
  tp_by_v | sift_proj | ready |      1000
 (1 row)
 
-SET sift.enable_agg = off;
 SELECT p_uses('SELECT id, v FROM tp ORDER BY v DESC LIMIT 5', 'tp_by_v');
  p_uses 
 --------
@@ -646,7 +645,6 @@ SELECT p_same_order('SELECT id, v FROM tp ORDER BY v DESC LIMIT 5', 'SELECT id, 
  same
 (1 row)
 
-RESET sift.enable_agg;
 DROP INDEX tp_by_v;
 -- Projections and preaggregates with INCLUDE leave column patches enabled. Scopes protect their measures.
 CREATE TABLE tp_cd (id int, k int, amount int, pad text) USING sift_table WITH (autovacuum_enabled = false);

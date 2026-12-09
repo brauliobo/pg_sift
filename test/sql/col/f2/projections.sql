@@ -226,10 +226,8 @@ INSERT INTO tp SELECT i, date '2026-01-01' + i % 10, i FROM generate_series(1, 1
 VACUUM tp;
 CREATE INDEX tp_by_v ON tp USING sift_proj (v DESC);
 SELECT relation::text AS name, am AS kind, state, live_rows FROM sift.status('tp_by_v');
-SET sift.enable_agg = off;
 SELECT p_uses('SELECT id, v FROM tp ORDER BY v DESC LIMIT 5', 'tp_by_v');
 SELECT p_same_order('SELECT id, v FROM tp ORDER BY v DESC LIMIT 5', 'SELECT id, v FROM tp ORDER BY v + 0 DESC LIMIT 5');
-RESET sift.enable_agg;
 DROP INDEX tp_by_v;
 -- Projections and preaggregates with INCLUDE leave column patches enabled. Scopes protect their measures.
 CREATE TABLE tp_cd (id int, k int, amount int, pad text) USING sift_table WITH (autovacuum_enabled = false);

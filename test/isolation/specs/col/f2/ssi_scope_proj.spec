@@ -57,7 +57,7 @@ teardown
 session s1
 setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; }
 step s1b	{ BEGIN ISOLATION LEVEL SERIALIZABLE; }
-step s1bp	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; }
+step s1bp	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; }
 step s1scan	{ SELECT iso_node($$SELECT kind, sum(amount) FROM iso_sf e JOIN iso_sp s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 3 AND e.amount >= 0 GROUP BY kind$$) AS node; }
 step s1sum	{ SELECT iso_node($$SELECT sum(e.amount) FROM iso_sf e JOIN iso_sp s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 3$$) AS node; }
 step s1proj	{ SELECT iso_node($$SELECT id FROM iso_pj WHERE k BETWEEN 1000 AND 1000 ORDER BY k, id LIMIT 5$$) AS node; }
@@ -69,7 +69,7 @@ step s1c	{ COMMIT; }
 session s2
 setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; }
 step s2b	{ BEGIN ISOLATION LEVEL SERIALIZABLE; }
-step s2bp	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off; }
+step s2bp	{ BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; }
 step s2scan	{ SELECT iso_node($$SELECT kind, sum(amount) FROM iso_sf e JOIN iso_sp s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 4 AND e.amount >= 0 GROUP BY kind$$) AS node; }
 step s2sum	{ SELECT iso_node($$SELECT sum(e.amount) FROM iso_sf e JOIN iso_sp s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 4$$) AS node; }
 step s2proj	{ SELECT iso_node($$SELECT id FROM iso_pj WHERE k BETWEEN 1001 AND 1001 ORDER BY k, id LIMIT 5$$) AS node; }

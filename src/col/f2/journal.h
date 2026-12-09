@@ -92,7 +92,7 @@ extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
 
 /* VACUUM and maintenance: drops the records of aborted transactions and those older than SIFT_KJ_AGE_MAX, raising the trim first */
-extern void sift_f2_journal_trim(Relation index);
+extern bool sift_f2_journal_trim(Relation index);
 /* The records are complete from trim on: a concurrent build raises it once the writers all see the copy ready, those before may have ended versions it did not hear */
 extern void sift_f2_journal_raise_trim(Relation index, TransactionId trim);
 

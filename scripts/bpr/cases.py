@@ -204,7 +204,7 @@ CASES = (
                   f'{batches(L0_PARTS, start=2048)}',
             base_setup=f"CREATE TABLE t2 AS SELECT * FROM bpr_base_wide WHERE id <= 2048; VACUUM (FREEZE) t2; {wide_index('t2_ix', 't2')}; VACUUM t2; "
                        f"{batches(L0_PARTS, 't2', start=2048)}",
-            open='W-08', limits=Ceilings(sift_wal_bpr=33.25, vs_base_disk=1.0, vs_base_wal=1.0)),
+            limits=Ceilings(sift_wal_bpr=33.25, vs_base_disk=1.0, vs_base_wal=1.0)),
     BprCase('proj_churn_refresh', 'col', 3277, 't_ix', setup=f'{HEAP_IDX}; VACUUM t; {PROJ}; VACUUM t',
             op='UPDATE t SET v1 = v1 + 1 WHERE id % 10 = 0; DELETE FROM t WHERE id % 10 = 1; VACUUM t',
             limits=Ceilings(grow_bpr=31.62, sift_wal_bpr=167.02)),

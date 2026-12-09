@@ -39,7 +39,6 @@ CREATE INDEX s_col ON s USING sift_col (id, k, v) WITH (key_order = 'id');
 INSERT INTO s SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
 VACUUM (ANALYZE) s;
 CREATE INDEX by_k ON s USING sift_proj (k, id) INCLUDE (v) WITH (base = 's_col');
-SET sift.enable_agg = off;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 DELETE FROM s WHERE k < 3;
@@ -79,7 +78,6 @@ CREATE INDEX by_t ON st USING sift_proj (t, id) WITH (base = 'st_col');
 SELECT p_plan('SELECT t FROM st ORDER BY t, id LIMIT 3') AS default_order, p_plan('SELECT t FROM st ORDER BY t USING ~<~, id LIMIT 3') AS pattern_order;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
-RESET sift.enable_agg;
 
 -- a preaggregate index: a char(n) group key (blank padded equality) is refused; a FILTER on a numeric column is refused, and NaN in rows matches the heap
 INSERT INTO w SELECT i, i % 4, 0, 0, 0, 0, 0, 0, 0, i % 2 = 0, i % 13, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END FROM generate_series(1, 4000) i;

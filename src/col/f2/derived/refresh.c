@@ -349,24 +349,24 @@ derived_step(Oid indexoid, MaintainResult *res)
 		return SIFT_MSTEP_GONE;
 	}
 
-	/* The table lock excludes index DDL while binding, before taking the derived index lock. */
-	index = index_open(indexoid, NoLock);
-	if (!sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid)
+	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock))
 	{
-		index_close(index, NoLock);
+		table_close(heap, ShareUpdateExclusiveLock);
+		return SIFT_MSTEP_BUSY;
+	}
+	index = try_index_open(indexoid, NoLock);
+	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid)
+	{
+		if (index != NULL)
+			index_close(index, ShareUpdateExclusiveLock);
+		else
+			UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
 		table_close(heap, ShareUpdateExclusiveLock);
 		return SIFT_MSTEP_GONE;
 	}
 	if (res != NULL)
 		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(index);
 	base = sift_derived_bind(heap, index);
-	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock))
-	{
-		sift_derived_base_close(&base, heap);
-		index_close(index, NoLock);
-		table_close(heap, ShareUpdateExclusiveLock);
-		return SIFT_MSTEP_BUSY;
-	}
 	if (!sift_index_quarantined(index))
 	{
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);

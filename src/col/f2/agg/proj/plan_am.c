@@ -30,7 +30,7 @@ sift_agg_proj_am_indexes(const RelOptInfo *rel)
 	List       *indexes = NIL;
 	Oid         am = sift_catalog()->proj_am;
 
-	if (sift_enable_scan && OidIsValid(am))
+	if (sift_enable_agg && sift_enable_scan && OidIsValid(am))
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 			if (ix->relam == am && !ix->hypothetical && (ix->indpred == NIL || ix->predOK))
 				indexes = lappend(indexes, ix);

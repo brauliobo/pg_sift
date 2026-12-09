@@ -12,7 +12,6 @@
 #include "access/relation.h"
 #include "access/transam.h"
 #include "commands/vacuum.h"
-#include "executor/instrument.h"
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "storage/bufmgr.h"
@@ -586,10 +585,12 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				vac_done = false;
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
-	uint64		wal_base = pgWalUsage.wal_bytes;
+	SiftColMetaPageData meta_before = sift_col_meta_read(rel);
+	bool		changed;
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
+	changed = stats->tuples_removed > 0 || meta_before.failures_consec > 0;
 	if (info->analyze_only)
 		return stats;
 	if (!sift_worker_paced())
@@ -608,7 +609,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_horizon_vacuum_read_begin(rel);
 		vac_read = true;
 		sift_stage_flush(rel);
-		sift_f2_journal_trim(rel);
+		if (sift_f2_journal_trim(rel))
+			changed = true;
 		sift_f2_trace_phase(&tr, "settle");
 		if (full)
 			(void) sift_f2_settled_manifest(rel, &f->spec);
@@ -616,7 +618,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			settle_due(rel, &f->spec, horizon);
 		sift_horizon_vacuum_read_end(rel);
 		vac_read = false;
-		(void) sift_fsm_reclaim(rel);
+		if (sift_fsm_reclaim(rel) > 0)
+			changed = true;
 		{
 			const bool	backpressure = !full && sift_fsm_quarantine_backpressure(rel);
 
@@ -675,9 +678,12 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		if (here && within)
 			sift_f2_vac_clear_asked_rel(RelationGetRelid(rel));
 		pfree(mr.entries);
-		if (rel->rd_index->indisvalid && (pgWalUsage.wal_bytes != wal_base || stats->tuples_removed > 0))
-			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		(void) sift_col_open_meta(rel, &meta);
+		if (rel->rd_index->indisvalid && (changed || memcmp(&meta, &meta_before, sizeof(meta)) != 0))
+		{
+			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
+			(void) sift_col_open_meta(rel, &meta);
+		}
 		stats->num_pages = RelationGetNumberOfBlocks(rel);
 		stats->num_index_tuples = meta.total_rows - meta.total_dead;
 		sift_errctx_pop(&ctx);
