@@ -31,8 +31,6 @@ typedef struct StreamParBatch
 	SiftVec argvec[STREAM_MAX_AGGS];
 	SiftVec *keys[SIFT_AGG_MAX_KEYS];
 	SiftVec *args[STREAM_MAX_AGGS];
-	SiftVec *word_keys[SIFT_AGG_MAX_KEYS];
-	SiftVec codevec[SIFT_AGG_MAX_KEYS];
 	uint64 keep[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
 	uint16 rows[SIFT_VEC_LEN];
 	uint16 fact[SIFT_VEC_LEN];
@@ -91,7 +89,7 @@ keys_equal(const StreamPar *p, const StreamParBatch *b, uint32 valid, uint16 lef
 		const int k = __builtin_ctz(m);
 		const Oid type = ((p->coded >> k) & 1) ? INT8OID : p->spec->key[k].typid;
 
-		if (sift_two_stream_word(b->word_keys[k], type, left) != sift_two_stream_word(b->word_keys[k], type, right))
+		if (sift_two_stream_word(b->keys[k], type, left) != sift_two_stream_word(b->keys[k], type, right))
 			return false;
 	}
 	return true;
@@ -128,7 +126,7 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParCell *cells, uint16 f)
 		double score[STREAM_MAX_AGGS];
 
 		for (int k = 0; k < p->spec->nkeys; k++)
-			valid |= (uint32) sift_vec_valid_at(b->word_keys[k], row) << k;
+			valid |= (uint32) sift_vec_valid_at(b->keys[k], row) << k;
 		for (int j = 0; j < p->spec->naggs; j++)
 			if (((b->keep[j][row >> 6] >> (row & 63)) & 1) &&
 				(b->args[j] == NULL || sift_vec_valid_at(b->args[j], row)))
@@ -180,7 +178,7 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParCell *cells, uint16 f)
 				out->agg_valid |= (uint32) (!avg || n > 0) << j;
 			}
 			if (b->outer != NULL)
-				sift_two_stream_outer_add(b->outer, b->keys, b->word_keys, out, f);
+				sift_two_stream_outer_add(b->outer, b->keys, out, f);
 		}
 	b->nresult[f] = nresult;
 	return true;
@@ -262,11 +260,11 @@ emit_batch(StreamPar *p, const StreamParBatch *b)
 	const SiftBatchSel head = slice(b, 0, b->fact[1]);
 	const SiftBatchSel tail = slice(b, b->fact[b->nfacts - 1], b->nrows);
 
-	p->serial(p->arg, &head, b->word_keys, b->args, b->keep);
+	p->serial(p->arg, &head, b->keys, b->args, b->keep);
 	if (*p->rejected)
 		return;
 	p->finish_fact(p->arg);
-	if (b->outer == NULL || !sift_two_stream_outer_emit(p->fold, b->outer, b->keys))
+	if (b->outer == NULL || !sift_two_stream_outer_emit(p->fold, b->outer, b->keys, p->codes, p->coded))
 		for (uint16 f = 1; f < b->nfacts - 1; f++)
 		{
 			const StreamParResult *result = &b->result[b->fact[f] * p->plan->narms];
@@ -280,7 +278,7 @@ emit_batch(StreamPar *p, const StreamParBatch *b)
 				p->emit(p->arg, result[i].arm, result[i].row, b->keys, result[i].key_valid, agg, result[i].agg_valid);
 			}
 		}
-	p->serial(p->arg, &tail, b->word_keys, b->args, b->keep);
+	p->serial(p->arg, &tail, b->keys, b->args, b->keep);
 }
 
 /* Only the leader reclaims slots, in scan order, with both boundary facts still on the serial path. */
@@ -321,7 +319,7 @@ sift_two_stream_par_new(const StreamPlan *plan, const SiftAggGenKeys *codes, uin
 	const Size results = plan->narms * SIFT_VEC_LEN * sizeof(StreamParResult);
 	const uint64 mem = (uint64) work_mem * 1024;
 	uint64 per_batch = sizeof(StreamParBatch) + results +
-		(uint64) SIFT_VEC_LEN * (spec->nkeys * sizeof(SiftStrView) + spec->naggs * sizeof(double)) +
+		(uint64) SIFT_VEC_LEN * (spec->nkeys * sizeof(int64) + spec->naggs * sizeof(double)) +
 		(spec->nkeys + spec->naggs) * (SIFT_VEC_WORDS * sizeof(uint64) + 2 * SIFT_VEC_PAD);
 	const int available = sift_par_pool_threads();
 	uint32 averages = 0;
@@ -441,23 +439,7 @@ copy_batch(const StreamPar *p, StreamParBatch *b, const SiftBatchSel *bs, SiftVe
 	for (int k = 0; k < p->spec->nkeys; k++)
 	{
 		b->keyvec[k] = copy_vector(keys[k], bs, true);
-		b->keys[k] = b->word_keys[k] = &b->keyvec[k];
-		if (!((p->coded >> k) & 1))
-			continue;
-		const SiftVec *codes = &b->codevec[k];
-		Datum *data = palloc_array(Datum, b->nraw);
-
-		b->codevec[k] = b->keyvec[k];
-		b->word_keys[k] = &b->codevec[k];
-		b->keyvec[k].type = SVEC_DATUM;
-		b->keyvec[k].data = data;
-		for (uint16 i = 0; i < b->nrows; i++)
-		{
-			const uint16 r = b->rows[i];
-
-			if (sift_vec_valid_at(codes, r))
-				data[r] = sift_agg_genkeys_datum(p->codes, k, ((const int64 *) b->codevec[k].data)[r]);
-		}
+		b->keys[k] = &b->keyvec[k];
 	}
 	for (int j = 0; j < p->spec->naggs; j++)
 	{

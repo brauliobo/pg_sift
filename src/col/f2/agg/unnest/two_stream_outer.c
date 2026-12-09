@@ -287,7 +287,7 @@ output_values(const StreamOuterPlan *p, SiftVec *const *words, const StreamParRe
 }
 
 void
-sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *keys, SiftVec *const *words, const StreamParResult *row, uint16 fact)
+sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row, uint16 fact)
 {
 	const StreamOuterPlan *p = b->p;
 	const SiftAggSpec *spec = p->plan->outer;
@@ -348,6 +348,8 @@ typedef struct OuterRead
 {
 	const StreamOuterBatch *b;
 	SiftVec *const *keys;
+	const SiftAggGenKeys *codes;
+	uint32 coded;
 	const uint16 *indices;
 } OuterRead;
 
@@ -368,27 +370,29 @@ read_outer(void *arg, uint16 row, TwoPartialKey *keys, Datum *distinct)
 		keys[k].isnull = !outer_key(p, sample, k, &j);
 		if (keys[k].isnull)
 			continue;
+		const Datum value = sift_two_stream_key(r->keys[j], s->key[k].typid, sample->row, r->codes, r->coded, j);
+
 		if ((p->strings >> k) & 1)
 		{
-			const SiftStrRef str = sift_two_stream_string(r->keys[j], sample->row);
+			const text *str = DatumGetTextPP(value);
 
-			keys[k].text = sift_vstr_make((const char *) str.p, str.len);
+			keys[k].text = sift_vstr_make(VARDATA_ANY(str), VARSIZE_ANY_EXHDR(str));
 		}
 		else
-			keys[k].datum = sift_agg_native_datum(r->keys[j], sample->row, s->key[k].typid, 0);
+			keys[k].datum = value;
 	}
 	if (d != NULL)
 		*distinct = d->value;
 }
 
 bool
-sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, SiftVec *const *keys)
+sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, SiftVec *const *keys, const SiftAggGenKeys *codes, uint32 coded)
 {
 	if (b->full)
 		return false;
 	const StreamOuterPlan *p = b->p;
 	const SiftAggSpec *s = p->plan->outer;
-	OuterRead reader = {.b = b,.keys = keys};
+	OuterRead reader = {.b = b,.keys = keys,.codes = codes,.coded = coded};
 	uint16 indices[SIFT_VEC_LEN];
 
 	sift_two_fold_merge(fold, s, b->acc, b->ngroups, -1, b->cells, read_outer, &reader);

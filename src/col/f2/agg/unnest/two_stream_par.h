@@ -1,6 +1,7 @@
 #ifndef SIFT_F2_AGG_UNNEST_TWO_STREAM_PAR_H
 #define SIFT_F2_AGG_UNNEST_TWO_STREAM_PAR_H
 
+#include "agg/datum.h"
 #include "agg/fsum.h"
 #include "agg/par/group.h"
 #include "agg/vexpr/str.h"
@@ -68,12 +69,12 @@ sift_two_stream_word(const SiftVec *v, Oid type, uint16 r)
 	}
 }
 
-static inline SiftStrRef
-sift_two_stream_string(const SiftVec *v, uint16 r)
+static inline Datum
+sift_two_stream_key(const SiftVec *v, Oid type, uint16 row, const SiftAggGenKeys *codes, uint32 coded, int k)
 {
-	const text *str = DatumGetTextPP(((const Datum *) v->data)[r]);
-
-	return (SiftStrRef) {(const uint8 *) VARDATA_ANY(str), VARSIZE_ANY_EXHDR(str)};
+	if ((coded >> k) & 1)
+		return sift_agg_genkeys_datum(codes, k, ((const int64 *) v->data)[row]);
+	return sift_agg_native_datum(v, row, type, 0);
 }
 
 #endif

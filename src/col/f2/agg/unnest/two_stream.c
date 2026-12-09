@@ -184,7 +184,7 @@ stream_par_emit(void *arg, int a, uint16 row, SiftVec *const *keys, uint32 valid
 	{
 		const int k = __builtin_ctz(m);
 
-		key[k] = sift_agg_native_datum(keys[k], row, spec->key[k].typid, 0);
+		key[k] = sift_two_stream_key(keys[k], spec->key[k].typid, row, f->codes, f->coded, k);
 	}
 	fold_output(f, arm, key, valid, agg, agg_valid);
 }

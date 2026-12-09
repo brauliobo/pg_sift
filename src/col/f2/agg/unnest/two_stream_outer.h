@@ -23,7 +23,8 @@ extern bool sift_two_stream_outer_plan(StreamOuterPlan *out, const StreamPlan *p
 extern Size sift_two_stream_outer_size(const StreamOuterPlan *p);
 extern StreamOuterBatch *sift_two_stream_outer_new(const StreamOuterPlan *p);
 extern void sift_two_stream_outer_reset(StreamOuterBatch *b);
-extern void sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *keys, SiftVec *const *words, const StreamParResult *row, uint16 fact);
-extern bool sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, SiftVec *const *keys);
+extern void sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row, uint16 fact);
+extern bool sift_two_stream_outer_emit(TwoFold *fold, const StreamOuterBatch *b, SiftVec *const *keys,
+										   const SiftAggGenKeys *codes, uint32 coded);
 
 #endif
