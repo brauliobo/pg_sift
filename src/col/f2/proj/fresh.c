@@ -21,7 +21,7 @@ dv_gen_of(const SiftPartDesc *d)
 static bool
 sift_proj_part_projectable(const SiftPartDesc *base)
 {
-	if (base->flags & (SIFT_PART_FLAG_SCOPE | SIFT_PART_FLAG_PACKED_SLOT))
+	if (base->flags & SIFT_PART_FLAG_SCOPE)
 		return false;
 	return base->level >= 1 && (base->flags & SIFT_PART_FLAG_ALL_VISIBLE) &&
 		(base->dv_blk == InvalidBlockNumber || (base->flags & SIFT_PART_FLAG_DV_SETTLED));
@@ -73,7 +73,7 @@ part_inline_projectable(const SiftPartDesc *base, bool allow_single_xid)
 {
 	if (sift_proj_part_projectable(base))
 		return true;
-	if (!allow_single_xid || (base->flags & (SIFT_PART_FLAG_SCOPE | SIFT_PART_FLAG_PACKED_SLOT)))
+	if (!allow_single_xid || (base->flags & SIFT_PART_FLAG_SCOPE))
 		return false;
 	return base->dv_blk == InvalidBlockNumber &&
 		FullTransactionIdIsValid(base->min_xid) &&

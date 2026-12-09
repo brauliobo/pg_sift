@@ -31,6 +31,7 @@
 #include "col/f2/connect.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
+#include "col/f2/proj/proj.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
@@ -54,6 +55,7 @@
 #include "core/shm/manifest.h"
 #include "core/tempfile.h"
 #include "core/visibility/visibility.h"
+#include "table/dispatch.h"
 
 /* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
 static bool
@@ -956,6 +958,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_fsm_mark_clean_init(index);
 	if (tiny || sift_f2_scoped(index))
 		(void) sift_compact_pack_tails(index);
+	if (sift_tbl_vacuum_full())
+		(void) sift_proj_refresh(index, sift_f2_store_open(index));
 	(void) sift_fsm_tail_shrink(index, false);
 #ifdef SIFT_TESTING
 	if (info->ii_Concurrent)

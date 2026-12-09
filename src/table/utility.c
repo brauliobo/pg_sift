@@ -43,6 +43,13 @@ PG_FUNCTION_INFO_V1(sift_derived_ddl);
 
 /* A statement that copies tables into new heaps runs now: ALTER TABLE, VACUUM FULL, CLUSTER */
 static bool rewriting = false;
+static bool vacuum_full_rewrite = false;
+
+bool
+sift_tbl_vacuum_full(void)
+{
+	return vacuum_full_rewrite;
+}
 
 static bool
 rewrites_tables(Node *parse)
@@ -290,6 +297,16 @@ vacuum_parallel(Node *parse)
 			if (strcmp(opt->defname, "parallel") == 0)
 				return defGetInt32(opt);
 	return 0;
+}
+
+static bool
+vacuum_full(Node *parse)
+{
+	if (IsA(parse, VacuumStmt))
+		foreach_ptr(DefElem, opt, castNode(VacuumStmt, parse)->options)
+			if (strcmp(opt->defname, "full") == 0)
+				return defGetBoolean(opt);
+	return false;
 }
 
 /* An index that a catalog of the extension names by OID (sift.projection_defs, sift.tier_policies), as it was before REINDEX CONCURRENTLY built it again */
@@ -676,6 +693,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	List	   *relids = statement_tables(parse, &lock, &named);
 	int			workers = sift_vacuum_parallel_workers;
 	bool		outer = rewriting;
+	bool		outer_full = vacuum_full_rewrite;
 	bool		reindex = reindex_concurrently(parse);
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
@@ -694,6 +712,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
 		rewriting = rewriting || rewrites_tables(parse);
 		prepared_drop = drop;
+		vacuum_full_rewrite = vacuum_full_rewrite || vacuum_full(parse);
 		if (prev_utility != NULL)
 			prev_utility(pstmt, query, readonly, context, params, env, dest, qc);
 		else
@@ -704,6 +723,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 		sift_vacuum_parallel_workers = workers;
 		rewriting = outer;
 		prepared_drop = previous_drop;
+		vacuum_full_rewrite = outer_full;
 	}
 	PG_END_TRY();
 	wake_concurrent_build(parse, reindex);
