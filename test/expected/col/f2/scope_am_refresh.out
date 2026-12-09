@@ -3,6 +3,7 @@ t
 serial|t|t|t
 parallel|t|t|t|t|t|t
 flushed|t
+small flush I/O|t|t|t
 small flush|parts|t|t|t|t
 pair edits|dirty|t|t|t|t|t
 delete overlay|none|t

@@ -3,6 +3,8 @@ d::timestamp|t
 t|t
 z AT TIME ZONE 'Etc/UTC'|t
 coarser buckets|t|t|t|t|t
+date cast across the epoch|t
+Format 1 date cast|t|t|t
 incompatible buckets|t|t|t
 group keys|t|t
 distinct and HLL|t|t
@@ -17,3 +19,5 @@ native partial bytes|t|t
 partial dictionaries stay small|t
 partial index integrity|t
 native wide bytea fallback|t|t|t
+part|t|t|t
+global|t|t|t

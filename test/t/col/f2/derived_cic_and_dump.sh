@@ -3,7 +3,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 17
+plan 24
 node_init derived 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -135,6 +135,50 @@ answers=(
 actual=$(restored_sql "${answers[@]}") || bail "restored queries"
 oracle=$(restored_sql "SET sift.enable_agg = off" "SET sift.enable_scan = off" "${answers[@]}") || bail "native queries"
 check "restored derived queries agree with native PostgreSQL" test "$actual" = "$oracle"
+sql derived "ALTER INDEX orders_proj SET (populate = 'async')" \
+	"ALTER INDEX events_scope SET (populate = 'async')" >/dev/null || bail "set async population"
+createdb "${connect[@]}" --template=template0 restored_async || bail "create async restore database"
+async_sql() {
+	psql -XAtq -v ON_ERROR_STOP=1 "${connect[@]}" -d restored_async "${@/#/--command=}"
+}
+
+pg_dump "${connect[@]}" -d postgres -Fc --schema-only -f "$D/schema.dump" || bail "dump schema"
+pg_restore "${connect[@]}" -d restored_async --exit-on-error --section=pre-data "$D/schema.dump" ||
+	bail "restore pre-data"
+for table in org_members events orders event_samples; do
+	sql derived "COPY $table TO STDOUT" >"$D/$table.copy" || bail "export $table"
+	async_sql "COPY $table FROM STDIN" <"$D/$table.copy" || bail "load $table"
+done
+async_sql "VACUUM (FREEZE, ANALYZE) org_members, events, orders" >/dev/null || bail "analyze async restore"
+check "schema-only archive restores post-data in parallel after COPY" \
+	pg_restore "${connect[@]}" -d restored_async --exit-on-error --section=post-data -j 2 "$D/schema.dump"
+
+indexes="'events_pa'::regclass, 'orders_proj'::regclass, 'events_scope'::regclass"
+out=$(async_sql "SELECT count(*) = 3 AND bool_and('populate=async' = ANY(reloptions))
+	FROM pg_class WHERE oid IN ($indexes)") ||
+	bail "read restored population options"
+check "all three restored indexes preserve async population" test "$out" = t
+async_ready() {
+	[[ $(async_sql "SELECT count(*) = 3 AND bool_and(state = 'ready')
+		FROM sift.status() WHERE relation IN ($indexes)") == t ]]
+}
+check "the worker populates all three restored derived indexes" wait_for async_ready 60
+out=$(async_sql "SELECT NOT EXISTS (SELECT FROM sift.check())") || bail "check async restore"
+check "every index in the async restore passes sift.check" test "$out" = t
+
+scope_query="SELECT count(*), sum(e.amount) FROM events e JOIN org_members m USING (member_id) WHERE m.tenant_id = 1"
+queries=("$rollup" "${answers[1]}" "$scope_query")
+expected_index=(events_pa orders_proj events_scope)
+settings=("SET sift.agg_force = on" "SET enable_sort = off" "SET sift.agg_force = on")
+for i in "${!queries[@]}"; do
+	query=${queries[i]}
+	plan=$(async_sql "${settings[i]}" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) $query") || bail "explain async restore"
+	actual=$(async_sql "${settings[i]}" "$query") || bail "async restore query"
+	oracle=$(async_sql "SET sift.enable_agg = off" "SET sift.enable_scan = off" "$query") || bail "native async restore query"
+	check "${expected_index[i]} serves the restored query with exact native parity" \
+		bash -c '[[ -n $1 && $1 == "$2" ]] && grep -Eq "\"(Derived Index|Index Name|Index)\": \"$3\"" <<< "$4"' \
+		_ "$actual" "$oracle" "${expected_index[i]}" "$plan"
+done
 health="SELECT NOT EXISTS (SELECT FROM sift.health('events_scope') WHERE check_name = 'derived_lag')"
 race derived "REINDEX INDEX org_members_col" "$health" ROLLBACK
 check "sift.health skips a scope whose journal index is locked" \

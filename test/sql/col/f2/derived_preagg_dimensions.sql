@@ -3,6 +3,7 @@
 \pset format unaligned
 \pset tuples_only on
 CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_test;
 \ir test/common/sql/col/f2/derived.sql
 SET sift.agg_force = on;
 SET timezone = 'Asia/Kathmandu';
@@ -43,6 +44,21 @@ SELECT 'coarser buckets', pg_temp.check_trunc('t', 'hour', ARRAY['day', 'week', 
 	pg_temp.check_trunc('d::timestamp', 'month', ARRAY['quarter', 'year']),
 	pg_temp.check_trunc('z AT TIME ZONE ''Etc/UTC''', 'month', ARRAY['quarter', 'year']),
 	pg_temp.check_trunc('t', 'quarter', ARRAY['year']);
+
+SET timezone = 'America/St_Johns';
+SELECT 'date cast across the epoch', pg_temp.check_trunc('d::timestamp', 'day', ARRAY['day', 'month', 'year']);
+CREATE TABLE events (id int, d date, amount int);
+INSERT INTO events SELECT id, d, amount FROM observations;
+VACUUM (FREEZE, ANALYZE) events;
+SET sift.test_create_format1 = on;
+CREATE INDEX events_col ON events USING sift_col (id, d, amount);
+SET sift.test_create_format1 = off;
+SELECT $$SELECT date_trunc('month', d::timestamp), count(*), sum(amount)
+	FROM events GROUP BY 1 ORDER BY 1$$ AS format1_q \gset
+SELECT 'Format 1 date cast', (SELECT major = 1 FROM sift.index_format('events_col')),
+	pg_temp.derived_same(:'format1_q', true), pg_temp.derived_uses(pg_temp.derived_plan(:'format1_q'), 'events_col');
+DROP TABLE events;
+SET timezone = 'Asia/Kathmandu';
 
 SELECT 'incompatible buckets', pg_temp.check_trunc('t', 'month', ARRAY['week'], false),
 	pg_temp.check_trunc('t', 'day', ARRAY['hour'], false),
@@ -116,5 +132,21 @@ SELECT $$SELECT b, count(*), sum(amount) FROM native_samples GROUP BY 1 ORDER BY
 SELECT 'native wide bytea fallback', pg_temp.derived_same(:'wide_bytes_q', true),
 	pg_temp.derived_uses(pg_temp.derived_plan(:'wide_bytes_q'), 'native_granule'), pg_temp.derived_scanned(:'wide_bytes_q');
 
+DROP INDEX number_keys, native_granule;
+CREATE FUNCTION pg_temp.check_group_merge(table_name regclass, key_name name, q text, grain text, used bool) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+	ok boolean;
+BEGIN
+	EXECUTE format('CREATE INDEX orders_rollup ON %s USING sift_preagg (%I) INCLUDE (amount) WITH (granularity = %L)',
+		table_name, key_name, grain);
+	ok := pg_temp.derived_same(q, true) AND pg_temp.derived_uses(pg_temp.derived_plan(q), 'orders_rollup') = used
+		AND pg_temp.derived_scanned(q) AND pg_temp.derived_clean('orders_rollup');
+	DROP INDEX orders_rollup;
+	RETURN ok;
+END $$;
+SELECT grain, pg_temp.check_group_merge('number_samples', 'n', :'nan_q', grain, false) AS nan_group,
+	pg_temp.check_group_merge('number_samples', 'n', :'overflow_q', grain, false) AS wide_numeric,
+	pg_temp.check_group_merge('native_samples', 'b', :'wide_bytes_q', grain, true) AS wide_bytes
+FROM (VALUES ('part'), ('global')) AS grains(grain);
 DROP TABLE observations, native_samples, number_samples;
-DROP EXTENSION pg_sift;
+DROP EXTENSION pg_sift_test, pg_sift;

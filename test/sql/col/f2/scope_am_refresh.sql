@@ -57,7 +57,16 @@ INSERT INTO scope_facts VALUES (64001, 1, date '2025-01-12', 1, 99, true);
 SELECT 'flushed', bool_or(sift._test_f2_slab_flush('scope_base', part_id, key_lo))
 FROM sift._test_f2_partitions('scope_base') WHERE has_slab;
 SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
-SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT seq_scan AS scans FROM pg_stat_user_tables WHERE relid = 'scope_facts'::regclass \gset
+SELECT plan->>'Shared Read Blocks' AS shared_blks_read, plan->>'Shared Written Blocks' AS shared_blks_written
+FROM pg_temp.derived_plan($$SELECT * FROM sift.maintain('scope_parallel')$$) AS plan \gset
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT 'small flush I/O', seq_scan - :scans = 0 AS seq_scan,
+	4 * :shared_blks_read < heap_blocks, 4 * :shared_blks_written < heap_blocks
+FROM pg_stat_user_tables
+CROSS JOIN LATERAL (SELECT pg_relation_size(relid) / current_setting('block_size')::int AS heap_blocks) AS size
+WHERE relid = 'scope_facts'::regclass;
 SELECT 'small flush', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
 	pg_temp.derived_same(:'q'), pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel')
 FROM sift._test_f2_scope_build_stats(false) s;
