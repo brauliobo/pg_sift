@@ -163,7 +163,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	{
 		uint64		end = to;
 
-		for (uint32 j = g + 2; j <= Min(g + 4, pp->hdr.ngranules); j++)
+		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
 			uint64		next = cd->cells_off + (uint64) r->dir[j] * size;
 
