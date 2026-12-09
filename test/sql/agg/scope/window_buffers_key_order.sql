@@ -41,12 +41,14 @@ SELECT i,
 FROM generate_series(1, 40000) i;
 
 CREATE INDEX wb_facts_ordered ON wb_facts USING sift_col (id, entity_id, event_date, kind, amount, score)
-WITH (key_order = 'entity_id, event_date', scope = 'group_id: entity_id -> wb_groups(entity_id, group_id)', track_changes = 'ctid');
+WITH (key_order = 'entity_id, event_date', scope = 'group_id: entity_id -> wb_groups(entity_id, group_id)',
+      track_changes = 'ctid', preagg = 'cube(entity_id: amount, score; kind)');
 
 CREATE TABLE wb_facts_unord (LIKE wb_facts INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO wb_facts_unord SELECT * FROM wb_facts;
 CREATE INDEX wb_facts_unord_col ON wb_facts_unord USING sift_col (id, entity_id, event_date, kind, amount, score)
-WITH (key_order = 'off', scope = 'group_id: entity_id -> wb_groups(entity_id, group_id)', track_changes = 'ctid');
+WITH (key_order = 'off', scope = 'group_id: entity_id -> wb_groups(entity_id, group_id)',
+      track_changes = 'ctid', preagg = 'cube(entity_id: amount, score; kind)');
 
 VACUUM (FREEZE, ANALYZE) wb_facts, wb_facts_unord, wb_groups;
 

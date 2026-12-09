@@ -8,6 +8,7 @@ setup
 	SET sift.test_create_format1 = off;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	CREATE TABLE iso_pa (id int, g int, v numeric(10,2)) USING sift_table;
+	SELECT sift.table_set_option('iso_pa', 'preagg', 'cube(g: v)');
 	INSERT INTO iso_pa SELECT i, i % 7, i % 100 FROM generate_series(1, 120000) i;
 	CREATE FUNCTION iso_pa_rows(q text, pre bool, push bool) RETURNS text LANGUAGE plpgsql AS $f$
 	DECLARE r text;

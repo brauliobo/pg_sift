@@ -6,7 +6,9 @@ SET seq_page_cost = 10000; SET random_page_cost = 10000;
 CREATE TABLE gs_facts (id int PRIMARY KEY, dim_a_id int, day date, kind text, metrics_a jsonb);
 INSERT INTO gs_facts SELECT i, i % 7, date '2024-01-01' + i % 5, (ARRAY['a', 'b', NULL])[1 + i % 3],
 	jsonb_build_object('catg_i_catg_a', i % 10, 'catg_i', 3, 'catg_m', i % 4) FROM generate_series(1, 3000) i;
-CREATE INDEX gs_facts_col ON gs_facts USING sift_col (id, dim_a_id, day, kind, metrics_a) WITH (paths = 'metrics_a.* float8');
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
+            ELSE 'rollup(metrics_a.*)' END AS gs_preagg \gset
+CREATE INDEX gs_facts_col ON gs_facts USING sift_col (id, dim_a_id, day, kind, metrics_a) WITH (paths = 'metrics_a.* float8', preagg = :'gs_preagg');
 VACUUM (FREEZE, ANALYZE) gs_facts;
 \ir test/common/sql/agg/check_pushed.sql
 \set ECHO none

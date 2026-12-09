@@ -1,6 +1,11 @@
 -- VACUUM of a sift_table writes the pre-aggregates of the units that kept a dead row net of it, so that the units answer from them again: the aggregates equal
 -- those of the scan with the pre-aggregates off, before the VACUUM (the tombstones), after it (the sidecar), and after more deletes that the sidecar does not know.
 CREATE TABLE t (id int, g int, n int) USING sift_table WITH (autovacuum_enabled = false, vacuum_truncate = false);
+DO $$ BEGIN
+    IF current_setting('sift.test_create_format1', true) IS DISTINCT FROM 'on' THEN
+        PERFORM sift.table_set_option('t', 'preagg', 'cube(g: n)');
+    END IF;
+END $$;
 INSERT INTO t SELECT i, i % 7, i % 100 FROM generate_series(1, 18000) i;
 VACUUM t;
 

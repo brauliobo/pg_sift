@@ -153,12 +153,37 @@ LEFT JOIN h2_ft f ON s.k = f.k
 LEFT JOIN h2_d d ON d.id = f.dim_id
 GROUP BY 1 ORDER BY 1;
 
--- non-strict and cross-spine dims ON clauses MUST be refused (normal PG plan)
-EXPLAIN (COSTS OFF)
-SELECT s.label, count(*) FROM h2_spine s LEFT JOIN h2_f f ON s.k = f.k LEFT JOIN h2_d d ON d.id = f.dim_id OR d.id = s.fallback_id GROUP BY 1 ORDER BY 1;
+CREATE EXTENSION pg_sift_helpers;
+ALTER FUNCTION runq(text, bool) SET sift.enable_agg = on;
+CREATE TEMP VIEW h2_refusals AS
+WITH plans AS MATERIALIZED (
+	SELECT case_name, q, sift_helpers.plan_text(q) AS plan,
+	       (SELECT slug FROM sift.explain_why(q) WHERE arm = 'single' AND NOT used AND scan_cost IS NULL) AS refusal_slug
+	FROM (VALUES
+		('non_strict', $q$SELECT s.label, count(*) FROM h2_spine s LEFT JOIN h2_f f ON s.k = f.k
+			LEFT JOIN h2_d d ON d.id = f.dim_id OR d.id = s.fallback_id GROUP BY 1 ORDER BY 1$q$),
+		('cross_spine', $q$SELECT s.label, count(*) FROM h2_spine s LEFT JOIN h2_f f ON s.k = f.k
+			LEFT JOIN h2_d d ON d.id = f.dim_id AND d.kind = s.kind GROUP BY 1 ORDER BY 1$q$)
+	) cases(case_name, q)
+), results AS MATERIALIZED (
+	SELECT case_name, plan, refusal_slug, runq(q, true)::jsonb AS sift_rows, runq(q, false)::jsonb AS pg_rows
+	FROM plans
+)
+SELECT case_name, plan !~ 'Custom Scan \(Sift' AS refused, refusal_slug,
+       regexp_count(plan, '(Left|Right) Join') = 2 AND plan LIKE '%Group Key: s.label%' AS pg_join_shape,
+       jsonb_array_length(sift_rows) > 0 AND sift_rows = pg_rows AS same
+FROM results;
 
-EXPLAIN (COSTS OFF)
-SELECT s.label, count(*) FROM h2_spine s LEFT JOIN h2_f f ON s.k = f.k LEFT JOIN h2_d d ON d.id = f.dim_id AND d.kind = s.kind GROUP BY 1 ORDER BY 1;
+\pset format unaligned
+SELECT * FROM h2_refusals ORDER BY case_name;
+BEGIN;
+SET LOCAL seq_page_cost TO DEFAULT;
+SET LOCAL random_page_cost TO DEFAULT;
+SELECT * FROM h2_refusals ORDER BY case_name;
+COMMIT;
+\pset format aligned
+DROP VIEW h2_refusals;
+DROP EXTENSION pg_sift_helpers;
 
 CREATE TABLE h2_outer_cases (n int, expect_lookup bool, q text);
 INSERT INTO h2_outer_cases VALUES

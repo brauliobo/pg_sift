@@ -18,7 +18,7 @@ SELECT (i - 1) / 1024, i,
 	CASE WHEN i % 17 = 0 THEN NULL WHEN i % 19 = 0 THEN '{}'::jsonb
 		ELSE jsonb_build_object('m_a', (i % 13) + 0.5, 'm_b', (i % 7) * 1.25, 'm_c', i % 5) END
 FROM generate_series(1, 65536) i; -- 64 entities of 1024 rows: granules whole entities fill, so that tiers of 16 keep granules whole
-CREATE INDEX events_col ON events USING sift_col (entity_id, id, payload, metrics) WITH (paths = 'metrics.* float8, payload.parts[]{kind astext, score astext}');
+CREATE INDEX events_col ON events USING sift_col (entity_id, id, payload, metrics) WITH (paths = 'metrics.* float8, payload.parts[]{kind astext, score astext}', preagg = 'cube(entity_id); rollup(metrics.*)');
 VACUUM (FREEZE, ANALYZE) events;
 
 -- one row for each entity; a tier for each run of 16 entities

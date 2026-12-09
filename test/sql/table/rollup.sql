@@ -8,6 +8,11 @@ SET max_parallel_maintenance_workers = 0;
 
 CREATE TABLE tr (id int, g int, tag text, doc jsonb) USING sift_table;
 SELECT sift.table_set_paths('tr', 'doc', 'doc.items[]{k int4, p float8, s astext, n int4}');
+DO $$ BEGIN
+    IF current_setting('sift.test_create_format1', true) IS DISTINCT FROM 'on' THEN
+        PERFORM sift.table_set_option('tr', 'preagg', 'rollup(doc.items[].k, doc.items[].s: doc.items[].p, doc.items[].n)');
+    END IF;
+END $$;
 INSERT INTO tr
 SELECT i, i % 9, 't' || (i % 5),
        jsonb_build_object('items', jsonb_build_array(

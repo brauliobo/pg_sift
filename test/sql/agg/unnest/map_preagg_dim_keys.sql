@@ -14,7 +14,7 @@ SET sift.test_create_format1 = off;
 CREATE TABLE events (entity_id int NOT NULL, id int NOT NULL, metrics jsonb) WITH (autovacuum_enabled = false);
 -- 64 entities of 1024 rows each, in the order of the index: a granule holds the rows of one entity or a few
 INSERT INTO events SELECT (i - 1) / 1024, i, jsonb_build_object('m_a', (i % 13) + 0.5, 'm_b', i % 5) FROM generate_series(1, 65536) i;
-CREATE INDEX events_col ON events USING sift_col (entity_id, id, metrics) WITH (paths = 'metrics.* float8');
+CREATE INDEX events_col ON events USING sift_col (entity_id, id, metrics) WITH (paths = 'metrics.* float8', preagg = 'rollup(metrics.*)');
 VACUUM (FREEZE, ANALYZE) events;
 
 CREATE TABLE no_entities (entity_id int PRIMARY KEY) WITH (autovacuum_enabled = false);

@@ -8,7 +8,9 @@ SET max_parallel_workers_per_gather = 0;
 CREATE TABLE w (id int PRIMARY KEY, g int NOT NULL, x int2, y int4);
 SELECT setseed(0.42);
 INSERT INTO w SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL WHEN i = 5 THEN -32768 WHEN i = 6 THEN 32767 ELSE (random() * 4000 - 2000)::int2 END, (random() * 1000)::int FROM generate_series(1, 60000) i;
-CREATE INDEX w_col ON w USING sift_col (id, g, x, y);
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
+            ELSE 'cube(g: x, y)' END AS sum_preagg \gset
+CREATE INDEX w_col ON w USING sift_col (id, g, x, y) WITH (preagg = :'sum_preagg');
 VACUUM (FREEZE, ANALYZE) w;
 
 CREATE FUNCTION differences(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -46,7 +48,7 @@ SELECT sum(x + 1) AS empty_sum, avg(x + 1) AS empty_avg FROM w WHERE id < 0;
 SELECT differences('SELECT sum(x + 1) AS a, avg(x + 1) AS b FROM w WHERE id < 0') AS differences;
 -- the same rows without the two extremes, so that PostgreSQL's integer arithmetic does not raise
 CREATE TABLE w2 AS SELECT * FROM w WHERE x IS NULL OR x BETWEEN -2000 AND 2000;
-CREATE INDEX w2_col ON w2 USING sift_col (id, g, x, y);
+CREATE INDEX w2_col ON w2 USING sift_col (id, g, x, y) WITH (preagg = :'sum_preagg');
 VACUUM (FREEZE, ANALYZE) w2;
 -- out of the range of the static proof, a smallint constant or an integer column: the zone of each granule bounds its values, so the sums of granules whose bounds cannot
 -- overflow answer (a granule that holds a value that overflows raises where PostgreSQL does, below)

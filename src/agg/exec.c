@@ -412,8 +412,12 @@ static void
 scan_rows_with_text(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap, SiftAggStarRun *star)
 {
 	SiftAggText *text = exec_text_begin(st);
+	ScanKey		keys = src->keys;
+	int			nkeys = src->nkeys;
 
-	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, src->router, &st->stats,
+	if (star != NULL && src->index != NULL)
+		keys = sift_agg_star_scan_keys(star, src->index, keys, nkeys, src->ops->zone->in_keys_max, &nkeys);
+	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, keys, nkeys, src->quals, snap, src->router, &st->stats,
 							   text ? sift_agg_text_chunk : NULL, text, &src->keep);
 	exec_text_end(text);
 }

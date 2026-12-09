@@ -10,7 +10,9 @@ CREATE TABLE ev (id int, grp int, day date, amount int, expr_key int, pad text) 
 INSERT INTO ev SELECT i, i % 7, date '2020-01-01' + i / 300, i % 100, i % 13, repeat('x', 1000) FROM generate_series(0, 59999) i;
 SET client_min_messages = warning;
 CREATE INDEX dims_col ON dims USING sift_col (id, country);
-CREATE INDEX ev_col ON ev USING sift_col (id, grp, day, amount) WITH (rollup_columns = 'off', connect = 'grp -> dims(id)');
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
+            ELSE 'cube(grp: amount)' END AS ev_preagg \gset
+CREATE INDEX ev_col ON ev USING sift_col (id, grp, day, amount) WITH (rollup_columns = 'off', connect = 'grp -> dims(id)', preagg = :'ev_preagg');
 RESET client_min_messages;
 VACUUM (FREEZE, ANALYZE) ev, dims;
 

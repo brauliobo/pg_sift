@@ -35,6 +35,7 @@ $$;
 
 CREATE INDEX fact_idx ON fact USING sift_col (k1, id, meta)
 WITH (key_order = 'k1, id', paths = 'meta.score float4, meta.n2 int2, meta.n4 int4, meta.n8 int8',
+      preagg = 'cube(k1: meta.score, meta.n2, meta.n4, meta.n8)',
       scope = 'k2: k1 -> grp(k1, k2)', track_changes = 'ctid');
 VACUUM (ANALYZE) fact, grp;
 \set scope 'JOIN grp g ON g.k1 = f.k1 WHERE g.k2 = 1'
@@ -75,7 +76,7 @@ $q$, 'Aggregate Source: PostgreSQL') AS grouped_exception;
 DROP INDEX fact_idx;
 DELETE FROM fact WHERE id > 2000;
 CREATE INDEX fact_map ON fact USING sift_col (k1, id, meta)
-WITH (key_order = 'k1, id', paths = 'meta.* float4', track_changes = 'ctid');
+WITH (key_order = 'k1, id', paths = 'meta.* float4', preagg = 'rollup(meta.*)', track_changes = 'ctid');
 VACUUM fact;
 SELECT check_measures(:'score', :'row', :'cube') AS map_float4;
 SET sift.agg_exact_float = on;

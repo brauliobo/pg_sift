@@ -11,7 +11,7 @@ SELECT i, DATE '2025-01-01' + j % 85, j,
        ELSE jsonb_build_object('score', (j % 17 - 8) * 0.25, 'k', (j % 13 - 6) * 0.5, 'n', j % 13 - 6) END
 FROM generate_series(1, 12) i CROSS JOIN generate_series(1, 520) j;
 CREATE INDEX fact_scope ON fact USING sift_col (id, item_id, ts, val, meta)
-WITH (key_order = 'item_id, ts', paths = 'meta.score float8, meta.n int4',
+WITH (key_order = 'item_id, ts', paths = 'meta.score float8, meta.n int4', preagg = 'cube(item_id: meta.score, meta.n)',
       scope = 'grp_id: item_id -> grp(item_id, grp_id)', track_changes = 'ctid');
 VACUUM (ANALYZE) fact, grp;
 SET sift.agg_force = on;
@@ -80,7 +80,7 @@ $q$, 'Granules: [1-9][0-9]* scanned') AS changed_row_cube;
 DROP INDEX fact_scope;
 UPDATE fact SET meta = '{"score":-2.75,"k":-3.5,"n":4}' WHERE item_id = 2 AND val = 9;
 CREATE INDEX fact_map ON fact USING sift_col (id, item_id, ts, val, meta)
-WITH (key_order = 'item_id, ts', paths = 'meta.* float8', track_changes = 'ctid');
+WITH (key_order = 'item_id, ts', paths = 'meta.* float8', preagg = 'rollup(meta.*)', track_changes = 'ctid');
 VACUUM fact;
 SELECT check_query($q$
     SELECT count(*), count((meta->>'k')::float8), avg((meta->>'k')::float8) FROM fact WHERE item_id <= 10

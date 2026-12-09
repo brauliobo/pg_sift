@@ -6,6 +6,7 @@ setup
 {
 	DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 	CREATE TABLE iso_pt (id int PRIMARY KEY, g int, v int8, pad text) USING sift_table WITH (autovacuum_enabled = false);
+	SELECT sift.table_set_option('iso_pt', 'preagg', 'cube(g: v)');
 	INSERT INTO iso_pt SELECT i, i % 5, i, md5(i::text) || md5((i + 1)::text) FROM generate_series(1, 40000) i;
 
 	-- the node of the plan answers as the normal plan does under the snapshot of the session; the second column says whether granules came from the cubes
