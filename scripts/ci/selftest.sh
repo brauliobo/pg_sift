@@ -127,7 +127,7 @@ if [[ $MODE == --selftest ]]; then
 		# the fast tier: a source file runs the tests of its own area (src/agg: not the ones only the table area owns), a core file all of them
 		fast_agg=$(areas_fast_regex src/agg/exec.c) fast_core=$(areas_fast_regex src/core/ops.c)
 		fast_fsm=$(areas_fast_regex src/core/f2/fsm/reclaim.c)
-		for id in isolation-1 installcheck-col/scope_churn_wa; do
+		for id in isolation-1 installcheck-col/scope_churn_wa installcheck-col/compact_wa_and_lookup_carry; do
 			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: src/core/f2/fsm/reclaim.c does not select the fast job $id"; bad=1; }
 		done
 		plan_of quick 18

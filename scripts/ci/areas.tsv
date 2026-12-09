@@ -49,6 +49,7 @@
 ^test/common/sql/col/f2/cow_(parity|workload)\.sql$	^installcheck-col/f2/(async_maint_workers_zero|update_delete_cow_growth)$|^tap-shell-col/f2/async_maint_cow$|{ci}
 ^test/(sql|expected)/(.+)\.(sql|out)$	^installcheck-\2$|{ci}
 ^test/expected/(.+)_[0-9]+\.out$	^installcheck-\1$|{ci}
+^src/core/maint/(pace|pacer|sched(_pg|_pick)?|snapshot|standby)\.[ch]$	^tap-shell-maint/.*$|{bm25}|{col}
 ^test/t/(.+)\.(pl|sh)$	^tap(-shell)?-\1$|{ci}
 ^(test/t/table/vm_iso/.*)$	^tap-shell-(table/vm)$|{ci}
 ^(scripts/(mem/slope(-legacy)?\.py|check/(mem-growth|memory-static)\.allow)|test/mem/slope(-legacy)?\.tsv)$	^tap-shell-(mem/.*)$|{ci}
@@ -78,7 +79,7 @@
 ^(test/fuzz/(shapes_matrix|surface_sweep)|scripts/run/surface\.allow)	^shapes-(matrix|surface)$|{ci}
 ^test/isolation/	^isolation|{ci}
 ^src/(col/f2/(cube|scope)/|core/f2/fsm/reclaim\.c$)	^isolation|^installcheck-col/scope_churn_wa$
-^src/core/f2/fsm/reclaim\.c$	fast:^isolation|^installcheck-col/scope_churn_wa$
+^src/core/f2/fsm/	fast:^isolation|^installcheck-col/(scope_churn_wa|compact_wa_and_lookup_carry)$
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
 ^src/col/	fast:{col}|{agg}|{cheap}
@@ -188,3 +189,4 @@
 ^scripts/test/(regress-batch|pgtest-bisect)\.sh$	^regress-batch$
 ^src/col/((f1|f2)/rel_(ops|cache)\.[ch]|f1/conn/journal_ops\.c)$	^format-isolation
 ^scripts/check/format-isolation\.(py|baseline)$	^format-isolation$
+^src/(col/f2/(compact|lookup|part|vacuum)/|col/f2/tail(_plan)?\.[ch]$)	fast:^installcheck-col/compact_wa_and_lookup_carry$
