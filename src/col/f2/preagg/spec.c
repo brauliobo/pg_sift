@@ -117,6 +117,7 @@ read_measure(PreaggDeclaration *d, Node *node)
 	const char *leaf;
 	const FuncCall *f;
 	int         fn;
+	bool        fact = false;
 
 	if (IsA(node, ColumnRef) && (name = column_name(node)) != NULL && strcmp(name, "per_fact") == 0)
 	{
@@ -139,7 +140,19 @@ read_measure(PreaggDeclaration *d, Node *node)
 	}
 	else
 	{
-		if (list_length(f->args) != 1 || (leaf = column_name(linitial(f->args))) == NULL)
+		const ColumnRef *col;
+
+		if (list_length(f->args) != 1 || !IsA(linitial(f->args), ColumnRef))
+			return false;
+		col = linitial_node(ColumnRef, f->args);
+		leaf = column_name((Node *) col);
+		if (f->agg_distinct && list_length(col->fields) == 2 && IsA(linitial(col->fields), String) &&
+			strcmp(strVal(linitial(col->fields)), "fact") == 0 && IsA(lsecond(col->fields), String))
+		{
+			fact = true;
+			leaf = strVal(lsecond(col->fields));
+		}
+		if (leaf == NULL)
 			return false;
 		fn = f->agg_distinct ? SPM_COUNT_DISTINCT : SPM_COUNT;
 		while (!f->agg_distinct && fn < SPM_COUNT_DISTINCT && strcmp(name, names[fn]) != 0)
@@ -149,7 +162,7 @@ read_measure(PreaggDeclaration *d, Node *node)
 	}
 	if (strcmp(names[fn], name) != 0)
 		return false;
-	d->measures[d->paths.nmeasures++] = (SiftPreaggPathMeasure) {leaf, fn};
+	d->measures[d->paths.nmeasures++] = (SiftPreaggPathMeasure) {.name = leaf,.fn = fn,.fact = fact};
 	return true;
 }
 
@@ -234,6 +247,9 @@ add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
 	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
 
+	for (int d = 0; d < c->ndims; d++)
+		if (c->dim_leaf[d] == leaf && c->dim_kind[d] == kind)
+			return true;
 	for (int d = 0; d < c->ndistinct; d++)
 		if (c->dist_leaf[d] == leaf)
 			return true;

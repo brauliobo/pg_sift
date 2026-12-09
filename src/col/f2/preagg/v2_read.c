@@ -6,6 +6,7 @@
 
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/sketch.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2.h"
 #include "core/limits.h"
 #include "core/par/arena.h"
@@ -28,7 +29,7 @@ check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, ui
 static void
 check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
 {
-	if (hdr->magic != SIFT_PREAGG_MAGIC || (hdr->version != SIFT_PREAGG_VERSION && hdr->version != SIFT_PREAGG_SKETCH_VERSION) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES || hdr->ngranules != part->hdr.ngranules)
+	if (hdr->magic != SIFT_PREAGG_MAGIC || (hdr->version < SIFT_PREAGG_VERSION || hdr->version > SIFT_PREAGG_PACKED_VERSION) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES || hdr->ngranules != part->hdr.ngranules)
 		CORRUPT(rel, part, "its header");
 	for (int k = 0; k < hdr->ncubes; k++)
 	{
@@ -36,7 +37,7 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 
 		if (cd->ndims > SIFT_PREAGG_MAX_DIMS || cd->nmeasures > SIFT_PREAGG_MAX_MEAS || cd->ndistinct > SIFT_PREAGG_MAX_DIST ||
 			cd->bin_meas > cd->nmeasures || cd->nsketches > SIFT_PREAGG_MAX_SKETCHES ||
-			(cd->nsketches != 0 && (hdr->version != SIFT_PREAGG_SKETCH_VERSION ||
+			(cd->nsketches != 0 && (hdr->version < SIFT_PREAGG_SKETCH_VERSION ||
 									 cd->cells_off != sift_pag_sketches_offset(cd, hdr->ngranules) +
 									 cd->nsketches * sizeof(SiftPreaggSketchSpec))) ||
 			(cd->bin_meas != 0 && (!isfinite(cd->bin_cut[0]) || !isfinite(cd->bin_cut[1]) || !(cd->bin_cut[0] < cd->bin_cut[1]))) ||
@@ -211,6 +212,58 @@ sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftP
 }
 
 uint32
+sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values,
+						   uint8 *mult, uint32 cap)
+{
+	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+	const uint8 *counts;
+	SiftSpan span = sift_span_make(bytes, ref->len);
+	SiftSpan value;
+	uint16 n;
+	int64 last = 0;
+
+	if (!sift_span_try_take(&span, sizeof(n), &value))
+		return UINT32_MAX;
+	memcpy(&n, value.ptr, sizeof(n));
+	if (n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX ||
+		span.len < sizeof(int64) + (n + 3) / 4)
+		return UINT32_MAX;
+	span.len -= (n + 3) / 4;
+	counts = span.ptr + span.len;
+	for (uint32 i = 0; i < n; i++)
+	{
+		const uint8 count = (counts[i >> 2] >> ((i & 3) * 2)) & 3;
+		int64 v;
+
+		if (i != 0 && mode == SIFT_PDIST_I64_DELTA)
+		{
+			uint64 delta;
+
+			if (!sift_span_try_read_varint(&span, &delta))
+				return UINT32_MAX;
+			v = (int64) ((uint64) last + delta);
+		}
+		else
+		{
+			if (!sift_span_try_take(&span, sizeof(v), &value))
+				return UINT32_MAX;
+			memcpy(&v, value.ptr, sizeof(v));
+		}
+		if ((i != 0 && v <= last) || count == 0)
+			return UINT32_MAX;
+		last = v;
+		if (i < cap)
+		{
+			if (values != NULL)
+				values[i] = v;
+			if (mult != NULL)
+				mult[i] = count;
+		}
+	}
+	return span.len != 0 ? UINT32_MAX : Min((uint32) n, cap + 1);
+}
+
+uint32
 sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap)
 {
 	uint32		n = 0;
@@ -247,6 +300,9 @@ sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 				}
 				break;
 			}
+		case SIFT_PDIST_I64_DELTA:
+		case SIFT_PDIST_I64_FIXED:
+			return sift_preagg_distinct_unpack(ref, bytes, out, NULL, cap);
 		case SIFT_PDIST_DICT_BM:
 			for (uint32 i = 0; i < ref->len; i++)
 				for (uint32 bits = bytes[i]; bits != 0; bits &= bits - 1)

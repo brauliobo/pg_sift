@@ -83,6 +83,7 @@ typedef struct MergeGroups
 	const SiftPreaggMergeDicts *dicts;
 	const SiftPreaggSketchSpec *sketches;
 	SiftPreaggEngine engine;
+	bool		packed;
 	SiftPartBuf cells;
 	SiftPartBuf distinct;
 	SiftPartBuf sketch_states;
@@ -210,8 +211,8 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 		set->over = true;
 	if (set->over)
 		return true;
-	if ((mode != SIFT_PDIST_I64_LIST && mode != SIFT_PDIST_DICT_BM && mode != SIFT_PDIST_U32_LIST) ||
-		(dict == NULL) != (mode == SIFT_PDIST_I64_LIST) || ref->len == 0 ||
+	if ((!sift_pag_dist_integer(mode) && mode != SIFT_PDIST_DICT_BM && mode != SIFT_PDIST_U32_LIST) ||
+		(dict == NULL) != sift_pag_dist_integer(mode) || ref->len == 0 ||
 		(mode == SIFT_PDIST_U32_LIST && ref->len % sizeof(uint32) != 0))
 		return false;
 	bytes = sift_preagg_gran_dist_read(part->rel, gran, ref);
@@ -230,6 +231,20 @@ merge_distinct(SiftPreaggDistinct *set, const SiftPreaggMergePart *part, const S
 			if (mult != 0)
 				sift_preagg_distinct_add(set, value, NULL, mult);
 		}
+	}
+	else if (sift_pag_dist_integer(mode))
+	{
+		const uint32 cap = Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
+		int64 *values = palloc_array(int64, cap);
+		uint8 *mult = palloc_array(uint8, cap);
+		const uint32 n = sift_preagg_distinct_unpack(ref, bytes, values, mult, cap);
+
+		if (n > cap)
+			SIFT_SEG_CORRUPT(part->rel, part->part->part->hdr.part_gen, "Invalid packed set of distinct values.");
+		for (uint32 i = 0; i < n; i++)
+			sift_preagg_distinct_add(set, values[i], NULL, mult[i]);
+		pfree(values);
+		pfree(mult);
 	}
 	else if (mode == SIFT_PDIST_DICT_BM)
 	{
@@ -314,6 +329,7 @@ merge_group(MergeGroups *groups, const SiftPreaggMergePart *part, const SiftPrea
 	{
 		const uint16 leaf = cd->dist_leaf[cd->bin_meas ? d / (SIFT_PAG_NBINS + 1) : d];
 
+		distinct[d].packed = groups->packed;
 		if (!merge_distinct(&distinct[d], part, gran, sift_pag_dist(cd, in, d), leaf, merge_dict(groups, leaf)) ||
 			MemoryContextMemAllocated(groups->engine.cx, false) > SIFT_PAG_AGG_CAP)
 			return false;
@@ -418,7 +434,8 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreagg
 	gcx = sift_mem_allocset_create(cx, "sift merge preagg groups");
 	MemoryContextSwitchTo(cx);
 	first = palloc0_array(uint32, ng + 1);
-	groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx}};
+	groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
+			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 	for (int p = 0; p < nparts; p++)
 		for (uint32 g = 0; g < parts[p].part->hdr.ngranules; g++)
 		{
@@ -447,7 +464,8 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreagg
 					goto done;
 				first[++gout] = (uint32) (cells.len / sift_pag_cell_size(&cube));
 				MemoryContextReset(gcx);
-				groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx}};
+				groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
+			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 			}
 		}
 	if (!by_granule)

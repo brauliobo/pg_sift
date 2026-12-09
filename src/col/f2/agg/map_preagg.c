@@ -508,7 +508,7 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		m->dv.type = is_str ? SVEC_STRVIEW : (sift_agg_class(a->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
 		if (mode == DIST_SRC_LIST)
 		{
-			cap = is_str ? Max(pb->ddict[d].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_LIST_MAX;
+			cap = is_str ? Max(pb->ddict[d].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_PACKED_MAX;
 			sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(m), &m->dvals, &m->dvals_cap, cap);
 		}
 		batch_reset(m);

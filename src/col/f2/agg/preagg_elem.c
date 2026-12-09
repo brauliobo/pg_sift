@@ -116,7 +116,7 @@ sift_agg_preagg_dist_ref_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupH
 		return true;
 	if (mode == SIFT_PDIST_OVERFLOW)
 		return false;
-	return is_str ? (mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM) : (mode == SIFT_PDIST_I64_LIST);
+	return is_str ? (mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM) : sift_pag_dist_integer(mode);
 }
 
 void

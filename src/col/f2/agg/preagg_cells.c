@@ -257,7 +257,7 @@ read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, con
 		}
 		ref = sift_pag_dist(cd, grp, pb->agg[j].idx);
 		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_OVERFLOW ||
-			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_I64_LIST) == by_dict))
+			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && sift_pag_dist_integer(ref->mode & SIFT_PDIST_MODE_MASK) == by_dict))
 			return false;
 		bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
 		out[i].n = sift_preagg_dist_values(ref, bytes, pa->scratch, SIFT_PAG_DIST_BM_BITS);

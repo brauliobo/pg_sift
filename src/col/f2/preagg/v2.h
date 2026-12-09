@@ -25,6 +25,7 @@
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 #define SIFT_PREAGG_VERSION		2
 #define SIFT_PREAGG_SKETCH_VERSION	3
+#define SIFT_PREAGG_PACKED_VERSION	4
 #define SIFT_PREAGG_MAX_CUBES	48
 #define SIFT_PREAGG_MAX_DIMS	4
 #define SIFT_PREAGG_MAX_MEAS	8
@@ -37,6 +38,7 @@
 #define SIFT_PAG_HAS_FLOAT		(UINT32_C(1) << 0)
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
 #define SIFT_PAG_HAS_MULTIKEY	(UINT32_C(1) << 2)
+#define SIFT_PAG_HAS_PACKED_DIST	(UINT32_C(1) << 3)
 
 typedef struct SiftPreaggSecHdr
 {
@@ -260,6 +262,8 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 48, "SiftPreaggGroupHdr must be 4
 #define SIFT_PDIST_U32_LIST		2	/* the codes, ascending */
 #define SIFT_PDIST_I64_LIST		3	/* the values, ascending, followed by 2-bit saturating multiplicities (1, 2, >= 3) */
 #define SIFT_PDIST_OVERFLOW		4	/* more than the granule's budget: the reader scans the granule */
+#define SIFT_PDIST_I64_DELTA		5
+#define SIFT_PDIST_I64_FIXED		6
 #define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
 #define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
@@ -314,6 +318,7 @@ sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
 }
 
 #define SIFT_PAG_DIST_LIST_MAX	64
+#define SIFT_PAG_DIST_PACKED_MAX	8192
 #define SIFT_PAG_DIST_BM_BITS	32768
 
 typedef struct SiftPreaggDistRef
@@ -325,6 +330,12 @@ typedef struct SiftPreaggDistRef
 } SiftPreaggDistRef;
 
 StaticAssertDecl(sizeof(SiftPreaggDistRef) == 8, "SiftPreaggDistRef must be 8 bytes");
+
+static inline bool
+sift_pag_dist_integer(uint8 mode)
+{
+	return mode == SIFT_PDIST_I64_LIST || mode == SIFT_PDIST_I64_DELTA || mode == SIFT_PDIST_I64_FIXED;
+}
 
 /*
  * The values of the bin measure of a cell in five disjoint bins, by the comparison of PostgreSQL (a NaN above every number): < c0, = c0, between c0 and c1, = c1, > c1. The elements of the cell
@@ -534,6 +545,7 @@ extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const ch
 /* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan
 {
+	bool		packed_distinct;
 	int			ncubes;
 	int			ncols;			/* of the rows */
 	uint64		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */

@@ -89,6 +89,18 @@ sift_preagg_filter_kind(const SiftColDef *d)
 	return kind == SIFT_PDIM_DICT32 || (kind == SIFT_PDIM_INT64 && d->type != SIFT_COLT_NUMERIC) ? kind : 0;
 }
 
+static int
+measure_leaf(const SiftColSchema *base, int group, const SiftPreaggPathMeasure *m)
+{
+	const int leaf = m->fact ? -1 : find_leaf(base, group, m->name);
+	int fact;
+
+	if (leaf >= 0 || m->fn != SPM_COUNT_DISTINCT)
+		return leaf;
+	fact = find_leaf(base, -1, m->name);
+	return fact >= 0 && base->cols[fact].path != NULL && base->cols[fact].path[0] == '\0' ? fact : -1;
+}
+
 static bool
 numeric_leaf(const SiftColDef *leaf)
 {
@@ -165,7 +177,7 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 	for (int i = 0; i < spec->nmeasures; i++)
 	{
 		const SiftPreaggPathMeasure *m = &spec->measures[i];
-		const int leaf = find_leaf(base, paths.group, m->name);
+		const int leaf = measure_leaf(base, paths.group, m);
 
 		if (m->fn == SPM_COUNT_STAR)
 		{

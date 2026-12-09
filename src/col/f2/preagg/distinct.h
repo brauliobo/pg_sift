@@ -5,14 +5,17 @@
 
 typedef struct SiftPreaggDistinct
 {
-	uint8		n;
-	uint8		cap;
+	uint16		n;
+	uint16		cap;
+	bool		packed;
 	bool		over;
 	int64	   *vals;
 	uint8	   *bm;
 } SiftPreaggDistinct;
 
 extern void sift_preagg_distinct_add(SiftPreaggDistinct *set, int64 value, const SiftDictEnc *dict, uint8 count);
+extern uint32 sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *values,
+										  uint8 *mult, uint32 cap);
 extern SiftPreaggDistRef sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict);
 
 #endif

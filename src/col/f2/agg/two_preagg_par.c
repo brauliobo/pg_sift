@@ -228,7 +228,7 @@ two_preagg_dist_ref(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 uint32
 two_preagg_dist_cap(const TwoPartBind *pb, int j)
 {
-	return pb->dist_str[j] ? Max(pb->ddict[pb->dist[j]].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_LIST_MAX;
+	return pb->dist_str[j] ? Max(pb->ddict[pb->dist[j]].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_PACKED_MAX;
 }
 
 bool
@@ -298,6 +298,10 @@ dist_capacity(const SiftPreaggDistRef *ref)
 			return ref->len / sizeof(uint32);
 		case SIFT_PDIST_I64_LIST:
 			return ref->count;
+		case SIFT_PDIST_I64_DELTA:
+			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_I64_FIXED:
+			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
 		case SIFT_PDIST_DICT_BM:
 			return (uint32) ref->len * 8;
 		default:

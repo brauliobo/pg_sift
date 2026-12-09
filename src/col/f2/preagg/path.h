@@ -8,6 +8,7 @@ typedef struct SiftPreaggPathMeasure
 {
 	const char *name;
 	SiftPreaggMeasureFn fn;
+	bool		fact;
 } SiftPreaggPathMeasure;
 
 typedef struct SiftPreaggPathSpec
