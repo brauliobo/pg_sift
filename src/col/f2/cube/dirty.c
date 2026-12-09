@@ -2,6 +2,7 @@
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 
 typedef struct Noted
 {
@@ -168,9 +169,9 @@ repair_dim(SiftScopeCubeAcc *cube, uint32 d)
 	return d < cube->shape.ndims ? &cube->dim[d] : &cube->rollup[d - cube->shape.ndims];
 }
 
-static void
-fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
-			const SiftScopeSubLoss *loss, uint32 *seen)
+void
+sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
+					   const SiftScopeSubLoss *loss, uint32 *seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
 	{
@@ -225,8 +226,8 @@ fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *a
 		}
 }
 
-static void
-apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen)
+void
+sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
 	{
@@ -280,6 +281,288 @@ apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSub
 		}
 }
 
+void
+sift_scope_sub_state_init(SiftKeySubState *st, SiftScopeShape shape, bool has_time, bool dual_excl, bool null_filt)
+{
+	memset(st, 0, sizeof(*st));
+	st->shape = shape;
+	st->l1_sh = sift_scope_meas_only_shape(shape);
+	st->has_time = has_time;
+	st->dual_excl = dual_excl;
+	st->null_filt = null_filt;
+	sift_scube_init(&st->all, shape);
+	sift_smonth_init(&st->months);
+	sift_sday_init(&st->days);
+}
+
+void
+sift_scope_sub_state_free(SiftKeySubState *st)
+{
+	sift_scube_free(&st->all);
+	sift_smonth_free(&st->months);
+	sift_sday_free(&st->days);
+	if (st->excl != NULL)
+	{
+		sift_scube_free(&st->excl->all);
+		sift_smonth_free(&st->excl->months);
+		sift_sday_free(&st->excl->days);
+		pfree(st->excl);
+		st->excl = NULL;
+	}
+}
+
+void
+sift_scope_sub_state_ensure_excl(SiftKeySubState *st)
+{
+	if (st->excl == NULL)
+	{
+		st->excl = palloc0(sizeof(SiftKeyExcl));
+		sift_scube_init(&st->excl->all, st->shape);
+		sift_smonth_init(&st->excl->months);
+		sift_sday_init(&st->excl->days);
+	}
+}
+
+static bool
+load_node_months(const char *blk, uint32 cbase, uint32 dir_off, uint32 nmonths, SiftScopeShape l1_sh, SiftScopeMonthTable *months)
+{
+	const char *dir = blk + dir_off;
+	bool		ok = true;
+
+	for (uint32 j = 0; j < nmonths && ok; j++)
+	{
+		SiftScopeMonthCell cell;
+		SiftScopeCubeAcc mc;
+
+		memcpy(&cell, dir + (Size) j * sizeof(cell), sizeof(cell));
+		ok = sift_scube_read(blk + (cell.cube_off - cbase), cell.cube_len, &mc);
+		if (ok)
+		{
+			sift_smonth_merge_cube(months, l1_sh, cell.month_id, &mc, NULL);
+			sift_scube_free(&mc);
+		}
+	}
+	return ok;
+}
+
+bool
+sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *nd, SiftScopeShape l1_sh, bool dual_excl,
+							  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeySubState *excl)
+{
+	const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+	const uint32 cbase = (nd->flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? 0 : base;
+	const uint64 blk_off = sift_scope_l1_base(old, nd);
+	const uint32 blen = (uint32) (sift_block_end(nd) - base);
+	char	   *owned = NULL;
+	const char *blk = sift_scope_bytes_view(&old->l1, blk_off, blen, &owned);
+	bool		ok;
+
+	sift_smonth_init(months);
+	sift_sday_init(days);
+	ok = sift_scube_read(blk + (nd->all_cube_off - base), nd->all_cube_len, all);
+	if (ok && nd->nmonths > 0)
+		ok = load_node_months(blk, cbase, nd->month_dir_off - base, nd->nmonths, l1_sh, months);
+	if (ok && nd->day_len > 0)
+		ok = sift_l1_days_read(blk + (nd->day_off - base), nd->day_len, days);
+	if (ok && dual_excl && nd->excl_len > 0)
+	{
+		sift_scope_sub_state_ensure_excl(excl);
+		ok = sift_l1_excl_read(blk + (nd->excl_off - base), nd->excl_len,
+							   &excl->excl->all, &excl->excl->months, &excl->excl->days);
+	}
+	if (owned != NULL)
+		pfree(owned);
+	return ok;
+}
+
+static void
+apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 nmeas,
+					   const SiftScopeSubLoss *loss, bool fix_time)
+{
+	for (uint32 m = 0; m < nmeas; m++)
+	{
+		if ((loss->float_leaves >> m) & 1)
+			dst->leaf[m].sum_f = src->leaf[m].sum_f;
+		if (((loss->leaves >> m) & 1) && src->row_count > src->leaf[m].nnull)
+		{
+			dst->leaf[m].min = src->leaf[m].min;
+			dst->leaf[m].max = src->leaf[m].max;
+		}
+	}
+	if (fix_time && src->has_time)
+	{
+		dst->has_time = true;
+		dst->time_min = src->time_min;
+		dst->time_max = src->time_max;
+	}
+}
+
+static void
+apply_month_table_repair(SiftScopeMonthTable *dst, const SiftScopeMonthTable *src, uint32 nmeas,
+						 const SiftScopeSubLoss *loss, bool fix_time)
+{
+	for (uint32 i = 0; i < dst->n; i++)
+	{
+		const SiftScopeCubeAcc *rm = sift_smonth_find(src, dst->e[i].month_id);
+
+		if (rm != NULL)
+			apply_cube_meas_repair(&dst->e[i].cube, rm, nmeas, loss, fix_time);
+	}
+}
+
+static void
+apply_day_table_repair(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeShape l1_sh,
+					   const SiftScopeSubLoss *loss, bool fix_time)
+{
+	for (uint32 i = 0; i < dst->n; i++)
+		for (uint32 j = 0; j < src->n; j++)
+			if (src->e[j].day_id == dst->e[i].day_id)
+			{
+				SiftScopeLeafAgg *dl = dst->meas + (Size) dst->e[i].slot * dst->shape.nmeas;
+				const SiftScopeLeafAgg *rl = src->meas + (Size) src->e[j].slot * l1_sh.nmeas;
+
+				for (uint32 m = 0; m < dst->shape.nmeas; m++)
+				{
+					if ((loss->float_leaves >> m) & 1)
+						dl[m].sum_f = rl[m].sum_f;
+					if (((loss->leaves >> m) & 1) && src->e[j].row_count > rl[m].nnull)
+					{
+						dl[m].min = rl[m].min;
+						dl[m].max = rl[m].max;
+					}
+				}
+				if (fix_time && src->e[j].has_time)
+				{
+					dst->e[i].has_time = true;
+					dst->e[i].time_min = src->e[j].time_min;
+					dst->e[i].time_max = src->e[j].time_max;
+				}
+				break;
+			}
+}
+
+bool
+sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, const SiftKeyNodeRec *patched,
+							 SiftKeySubState *l2, const SiftScopeSubLoss *loss_all, bool time_all,
+							 const SiftScopeSubLoss *loss_mo, bool time_mo,
+							 const SiftScopeSubLoss *loss_day, bool time_day,
+							 const SiftScopeSubLoss *loss_ex, bool time_ex)
+{
+	const SiftScopeSubLoss leaf_loss = {.leaves = loss_all->leaves, .float_leaves = loss_all->float_leaves};
+	const bool	need_all = (leaf_loss.leaves | leaf_loss.float_leaves) != 0 || time_all;
+	const bool	need_mo = (loss_mo->leaves | loss_mo->float_leaves) != 0 || time_mo;
+	const bool	need_day = (loss_day->leaves | loss_day->float_leaves) != 0 || time_day;
+	const bool	need_ex = l2->excl != NULL && ((loss_ex->leaves | loss_ex->float_leaves) != 0 || time_ex);
+	SiftScopeCubeAcc r_all;
+	SiftScopeMonthTable r_mo;
+	SiftScopeDayTable r_day;
+	SiftKeySubState r_ex;
+	uint32		seen_all = 0;
+	bool		seen_time_all = false;
+	bool		ok = true;
+
+	if (!need_all && !need_mo && !need_day && !need_ex)
+		return true;
+	sift_scube_init(&r_all, l2->l1_sh);
+	sift_smonth_init(&r_mo);
+	sift_sday_init(&r_day);
+	sift_scope_sub_state_init(&r_ex, l2->l1_sh, l2->has_time, l2->dual_excl, l2->null_filt);
+
+	for (uint32 i = 0; i < p->old->l1_count && ok; i++)
+	{
+		SiftScopeCubeAcc n_all = {0};
+		SiftScopeMonthTable n_mo = {0};
+		SiftScopeDayTable n_day = {0};
+		SiftKeySubState n_ex;
+
+		if (p->dirty_node[i])
+			continue;
+		sift_scope_sub_state_init(&n_ex, l2->l1_sh, l2->has_time, l2->dual_excl, l2->null_filt);
+		if (patched != NULL && patched[i].block != NULL)
+		{
+			const SiftScopeL1Node *nd = &patched[i].node;
+			const char *blk = patched[i].block;
+
+			ok = sift_scube_read(blk + nd->all_cube_off, nd->all_cube_len, &n_all);
+			if (ok && nd->nmonths > 0)
+				ok = load_node_months(blk, 0, nd->month_dir_off, nd->nmonths, l2->l1_sh, &n_mo);
+			if (ok && nd->day_len > 0)
+				ok = sift_l1_days_read(blk + nd->day_off, nd->day_len, &n_day);
+			if (ok && l2->dual_excl && nd->excl_len > 0)
+			{
+				sift_scope_sub_state_ensure_excl(&n_ex);
+				ok = sift_l1_excl_read(blk + nd->excl_off, nd->excl_len,
+									   &n_ex.excl->all, &n_ex.excl->months, &n_ex.excl->days);
+			}
+		}
+		else
+		{
+			const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
+
+			ok = sift_scope_load_l1_node_state(old, nd, l2->l1_sh, l2->dual_excl, &n_all, &n_mo, &n_day, &n_ex);
+		}
+		if (ok)
+		{
+			if (need_all)
+			{
+				sift_scope_fold_repair(&r_all, &n_all, &l2->all, &leaf_loss, &seen_all);
+				if (time_all && n_all.has_time)
+				{
+					if (!seen_time_all || n_all.time_min < r_all.time_min)
+						r_all.time_min = n_all.time_min;
+					if (!seen_time_all || n_all.time_max > r_all.time_max)
+						r_all.time_max = n_all.time_max;
+					r_all.has_time = true;
+					seen_time_all = true;
+				}
+			}
+			if (need_mo)
+				sift_smonth_merge(&r_mo, l2->l1_sh, &n_mo, NULL);
+			if (need_day)
+				sift_sday_merge(&r_day, l2->l1_sh, &n_day, NULL);
+			if (need_ex && n_ex.excl != NULL)
+			{
+				sift_scope_sub_state_ensure_excl(&r_ex);
+				sift_scube_merge(&r_ex.excl->all, &n_ex.excl->all, NULL);
+				sift_smonth_merge(&r_ex.excl->months, l2->l1_sh, &n_ex.excl->months, NULL);
+				sift_sday_merge(&r_ex.excl->days, l2->l1_sh, &n_ex.excl->days, NULL);
+			}
+		}
+		sift_scube_free(&n_all);
+		sift_smonth_free(&n_mo);
+		sift_sday_free(&n_day);
+		sift_scope_sub_state_free(&n_ex);
+	}
+	if (ok)
+	{
+		if (need_all)
+		{
+			sift_scope_apply_repair(&l2->all, &r_all, &leaf_loss, seen_all);
+			if (time_all)
+			{
+				l2->all.has_time = r_all.has_time;
+				l2->all.time_min = r_all.time_min;
+				l2->all.time_max = r_all.time_max;
+			}
+		}
+		if (need_mo)
+			apply_month_table_repair(&l2->months, &r_mo, l2->shape.nmeas, loss_mo, time_mo);
+		if (need_day)
+			apply_day_table_repair(&l2->days, &r_day, l2->l1_sh, loss_day, time_day);
+		if (need_ex && r_ex.excl != NULL)
+		{
+			apply_cube_meas_repair(&l2->excl->all, &r_ex.excl->all, l2->shape.nmeas, loss_ex, time_ex);
+			apply_month_table_repair(&l2->excl->months, &r_ex.excl->months, l2->shape.nmeas, loss_ex, time_ex);
+			apply_day_table_repair(&l2->excl->days, &r_ex.excl->days, l2->l1_sh, loss_ex, time_ex);
+		}
+	}
+	sift_scube_free(&r_all);
+	sift_smonth_free(&r_mo);
+	sift_sday_free(&r_day);
+	sift_scope_sub_state_free(&r_ex);
+	return ok;
+}
+
 static bool
 repair_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftScopeCubeAcc *all, const SiftScopeSubLoss *loss)
 {
@@ -302,7 +585,7 @@ repair_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftScopeCubeAcc *
 			exact = sift_scope_node_cube(old, node, SIFT_SCOPE_NO_MONTH, &cube);
 			if (exact)
 			{
-				fold_repair(&repair, &cube, all, loss, &seen);
+				sift_scope_fold_repair(&repair, &cube, all, loss, &seen);
 				sift_scube_free(&cube);
 			}
 		}
@@ -316,14 +599,14 @@ repair_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftScopeCubeAcc *
 				exact = SIFT_SCOPE_REF_SLICED(refs[j].slice_id) && sift_scope_slice_cube(old, refs[j].slice_id, &cube);
 				if (exact)
 				{
-					fold_repair(&repair, &cube, all, loss, &seen);
+					sift_scope_fold_repair(&repair, &cube, all, loss, &seen);
 					sift_scube_free(&cube);
 				}
 			}
 		}
 	}
 	if (exact)
-		apply_repair(all, &repair, loss, seen);
+		sift_scope_apply_repair(all, &repair, loss, seen);
 	sift_scube_free(&repair);
 	return exact;
 }

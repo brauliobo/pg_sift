@@ -421,7 +421,10 @@ typedef struct SiftKeyPlan
 	int64		key;
 	const SiftScopeL2Root *old;
 	SiftScopeL2Root old_root;	/* NULL: the key is new */
+	uint32		old_ord;
 	bool	   *dirty_node;		/* for each node of old: it goes */
+	uint64	   *dirty_refs;		/* for each node of old: bit q set if ref q goes */
+	SiftKeyNodeRec *patched_nodes;
 	uint32	   *drop;			/* ascending: the granules of the nodes that go */
 	uint32		ndrop;
 	uint32	   *dead_slices;
@@ -429,6 +432,9 @@ typedef struct SiftKeyPlan
 	uint32	   *mask;			/* ascending: the granules of the rebuild (the drop list, and the granules that hold a member that came in) */
 	uint32		nmask;
 	SiftScopeCubeAcc *kept_cube;
+	SiftScopeMonthTable *kept_months;
+	SiftScopeDayTable *kept_days;
+	SiftKeyExcl *kept_excl;
 } SiftKeyPlan;
 
 typedef struct SiftRefreshJob
@@ -451,6 +457,7 @@ typedef struct SiftRefreshJob
 	uint32		nretired_gens;
 	int64	   *changed;		/* ascending: the members whose pairs the refresh changes */
 	uint32		nchanged;
+	uint64		sub_granules;
 } SiftRefreshJob;
 
 extern void sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty);
@@ -462,7 +469,12 @@ typedef struct SiftJoinSrc
 	const SiftScopeL2Root *root;	/* the key in meta, NULL: the key is not there */
 	uint32		root_ord;		/* ordinal of root in meta, or UINT32_MAX to resolve via sift_scope_root_ordinal */
 	const bool *dirty_node;		/* for each node of root: it goes (NULL: none goes) */
+	const uint64 *dirty_refs;
+	const SiftKeyNodeRec *patched_nodes;
 	const SiftScopeCubeAcc *kept_cube;
+	const SiftScopeMonthTable *kept_months;
+	const SiftScopeDayTable *kept_days;
+	const SiftKeyExcl *kept_excl;
 	const uint32 *drop;			/* ascending: the granules whose ring entries go */
 	uint32		ndrop;
 	uint32		gidx_shift;		/* the granules of meta are this much further in the result */
@@ -503,7 +515,47 @@ extern void sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGr
 						   const SiftScopeDayTable *excl_days);
 
 /* Decodes the nodes that go of a plan: fills drop and dead_slices */
+typedef struct SiftScopeGranRange
+{
+	uint32		lo;
+	uint32		hi;
+} SiftScopeGranRange;
+
+typedef struct SiftKeySubState
+{
+	SiftScopeCubeAcc all;
+	SiftScopeMonthTable months;
+	SiftScopeDayTable days;
+	SiftKeyExcl *excl;
+	bool		has_time;
+	bool		dual_excl;
+	bool		null_filt;
+	SiftScopeShape shape;
+	SiftScopeShape l1_sh;
+} SiftKeySubState;
+
+extern void sift_scope_sub_state_init(SiftKeySubState *st, SiftScopeShape shape, bool has_time, bool dual_excl, bool null_filt);
+extern void sift_scope_sub_state_free(SiftKeySubState *st);
+extern void sift_scope_sub_state_ensure_excl(SiftKeySubState *st);
+extern void sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
+								   const SiftScopeSubLoss *loss, uint32 *seen);
+extern void sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen);
+extern bool sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *nd, SiftScopeShape l1_sh, bool dual_excl,
+										  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeySubState *excl);
+extern bool sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, const SiftKeyNodeRec *patched,
+										 SiftKeySubState *l2, const SiftScopeSubLoss *loss_all, bool time_all,
+										 const SiftScopeSubLoss *loss_mo, bool time_mo,
+										 const SiftScopeSubLoss *loss_day, bool time_day,
+										 const SiftScopeSubLoss *loss_ex, bool time_ex);
+extern bool sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+									const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
+									const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
+									SiftKeyPlan *plan, uint64 *sub_granules);
 extern bool sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *plan);
+extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+							   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
+							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
+							   SiftKeyPlan *p, uint64 *sub_granules);
 extern void sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
