@@ -110,6 +110,7 @@ CREATE INDEX facts_10b3_col ON facts USING sift_col (
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8, items.entries[]{cat astext, sub astext, pol astext, score float8}',
 	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]',
+	preagg = 'cube(src_id: tenant_id; deleted_at; entity_id); rollup(doc.*)',
 	scope = 'cluster_id: entity_id -> entity_clusters(entity_id, cluster_id) using entity_clusters_active_pairs max_multiplicity(4)'
 );
 -- Core 10B-3 targets (P0a/P0b + P3a/P3b/P3c + P4a/P4b + row preagg hit)
@@ -152,7 +153,7 @@ SELECT * FROM c10b3_check('R_row_preagg_in',
 	  GROUP BY src_id$$);
     test_name    | parity_ok | map_preagg | two_preagg 
 -----------------+-----------+------------+------------
- R_row_preagg_in | t         |          3 |          0
+ R_row_preagg_in | t         |          4 |          0
 (1 row)
 
 SELECT * FROM c10b3_check('P3a_map_mixed_entity_in',

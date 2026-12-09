@@ -840,7 +840,8 @@ SET sift.test_create_format1 = off;
 CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col (id, entity_id, src_id, event_date, deleted_at, doc)
 WITH (key_order = 'entity_id, event_date',
       paths = 'doc.items[]{pol astext, score float8}',
-      buckets = 'doc.items[].score: [6.0, 8.0]');
+      buckets = 'doc.items[].score: [6.0, 8.0]',
+      preagg = 'cube(src_id); rollup(doc.items[].pol: doc.items[].score)');
 SELECT * FROM pg_temp.check_10f_overall('P2_f2_overall_src_id', 1, 999999);
         label         | parity_ok | plan_ok 
 ----------------------+-----------+---------

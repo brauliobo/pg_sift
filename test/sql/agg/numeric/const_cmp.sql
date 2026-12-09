@@ -25,7 +25,7 @@ VACUUM (FREEZE, ANALYZE) nc;
 -- the same rows without a NaN, so that every unit is exact
 CREATE TABLE nf (id int PRIMARY KEY, g int, n numeric(12,2)) WITH (autovacuum_enabled = false);
 INSERT INTO nf SELECT i, i % 7, round(((i * 37) % 4001 - 2000) / 7.0, 2) FROM generate_series(1, 20000) i;
-CREATE INDEX nf_col ON nf USING sift_col (id, g, n);
+CREATE INDEX nf_col ON nf USING sift_col (id, g, n) WITH (preagg = 'cube(g: id, g, n)');
 VACUUM (FREEZE, ANALYZE) nf;
 
 CREATE TABLE shapes (id serial PRIMARY KEY, shape text, q text);
@@ -71,7 +71,7 @@ ALTER INDEX nf_col SET (preagg = 'off');
 REINDEX INDEX nf_col;
 SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY id;
 SELECT count(*) AS preagg_answered FROM shapes WHERE (pa_units(q)).pre > 0;
-ALTER INDEX nf_col RESET (preagg);
+ALTER INDEX nf_col SET (preagg = 'cube(g: id, g, n)');
 REINDEX INDEX nf_col;
 
 -- most of them are the scan's: the test is not about the normal plan

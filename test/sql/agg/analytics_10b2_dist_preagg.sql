@@ -171,7 +171,8 @@ CREATE INDEX facts_nobucket_10b2_col ON facts_nobucket_10b2 USING sift_col (
 	id, entity_id, event_date, deleted_at, doc
 ) WITH (
 	key_order = 'entity_id, event_date',
-	paths = 'doc.* float8'
+	paths = 'doc.* float8',
+	preagg = 'rollup(doc.*)'
 );
 
 CREATE INDEX facts_null_10b2_col ON facts_null_10b2 USING sift_col (
@@ -189,7 +190,7 @@ CREATE INDEX facts_null_zc_10b2_col ON facts_null_zc_10b2 USING sift_col (
 	key_order = 'id',
 	paths = 'doc.* float8, items.entries[]{cat astext, score float8}',
 	buckets = 'items.entries[].score: [6.0, 8.0]',
-	preagg = 'cube(event_date)'
+	preagg = 'cube(event_date); rollup(doc.*)'
 );
 
 -- P2a: map_preagg COUNT(DISTINCT entity_id) with >64 entities/granule (single-entity granules hit preagg, >64 mixed fallback cleanly)

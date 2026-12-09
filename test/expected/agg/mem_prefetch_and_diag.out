@@ -125,7 +125,7 @@ SELECT i,
        'tag_' || (i % 7),
        md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) || md5((i + 3)::text) || md5((i + 4)::text) || md5((i + 5)::text)
 FROM generate_series(1, 20000) i;
-CREATE INDEX f2c_col ON f2c USING sift_col (id, grp, blk, rnd, lbl, pad) WITH (key_order = 'id');
+CREATE INDEX f2c_col ON f2c USING sift_col (id, grp, blk, rnd, lbl, pad) WITH (key_order = 'id', preagg = 'cube(grp: blk)');
 VACUUM (FREEZE, ANALYZE) f2c;
 SELECT DISTINCT format FROM sift.col_segments('f2c_col') WHERE kind = 'immutable';
  format 
@@ -159,6 +159,12 @@ SELECT leaf, path, units, zoned_units, verdict FROM sift.col_clustering('f2_empt
 BEGIN;
 SET LOCAL sift.test_create_format1 = off;
 CREATE TABLE f2c_tbl (LIKE f2c) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('f2c_tbl', 'preagg', 'cube(grp: blk)') IS NOT NULL AS option_set;
+ option_set 
+------------
+ t
+(1 row)
+
 INSERT INTO f2c_tbl SELECT * FROM f2c ORDER BY id;
 COMMIT;
 VACUUM (FREEZE, ANALYZE) f2c_tbl;

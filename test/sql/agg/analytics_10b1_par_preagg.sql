@@ -131,6 +131,7 @@ CREATE INDEX facts_10b1_col ON facts USING sift_col (
 	key_order = 'entity_id, event_date',
 	paths = 'doc.* float8, items.entries[]{cat astext, sub astext, pol astext, score float8}',
 	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]',
+	preagg = 'cube(deleted_at); rollup(doc.*)',
 	scope = 'cluster_id: entity_id -> entity_clusters(entity_id, cluster_id) using entity_clusters_active_pairs max_multiplicity(4)'
 );
 

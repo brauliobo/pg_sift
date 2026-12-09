@@ -39,7 +39,7 @@ END $$;
 \set whole 'SELECT ' :aggs :from
 \set monthly 'SELECT date_trunc(''month'', ts), ' :aggs :from ' GROUP BY 1'
 CREATE INDEX fact_scope ON fact USING sift_col (id, item_id, ts, score, meta)
-WITH (key_order = 'item_id, ts', paths = 'meta.* float8',
+WITH (key_order = 'item_id, ts', paths = 'meta.* float8', preagg = 'rollup(meta.*)',
       scope = 'grp_id: item_id -> grp(item_id, grp_id)', track_changes = 'ctid');
 SELECT check_scope(:'whole', 'stored') AS explicit_whole, check_scope(:'monthly', 'stored') AS explicit_monthly;
 explicit_whole|explicit_monthly

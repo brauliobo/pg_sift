@@ -70,7 +70,8 @@ CREATE INDEX facts_10c2_col ON facts_10c2 USING sift_col (
 ) WITH (
 	key_order = 'entity_id, event_date',
 	paths = 'items.entries[]{cat astext, sub astext, pol astext, score float8}',
-	buckets = 'items.entries[].score: [6.0, 8.0]'
+	buckets = 'items.entries[].score: [6.0, 8.0]',
+	preagg = 'cube(deleted_at)'
 );
 
 CREATE FUNCTION c10c2_check(label text, q text)
@@ -589,7 +590,6 @@ $q$);
 DROP TABLE cluster_names_nd;
 
 DROP TABLE facts_10c2_mp;
-
 -- Adversarial bug regression table (bugs 1..5 on F2 and F1)
 CREATE TABLE facts_10c2_bugs (
     id bigint PRIMARY KEY,
@@ -631,7 +631,8 @@ CREATE INDEX facts_10c2_bugs_col ON facts_10c2_bugs USING sift_col (
 ) WITH (
     key_order = 'entity_id, event_date',
     paths = 'items.entries[]{cat astext, code int8, score float8, weight float8}',
-    buckets = 'items.entries[].score: [6.0, 8.0]'
+    buckets = 'items.entries[].score: [6.0, 8.0]',
+    preagg = 'cube(deleted_at)'
 );
 
 CREATE TABLE facts_10c2_code (
@@ -667,7 +668,8 @@ CREATE INDEX facts_10c2_code_col ON facts_10c2_code USING sift_col (
 ) WITH (
     key_order = 'entity_id, event_date',
     paths = 'items.entries[]{code int8, score float8}',
-    buckets = 'items.entries[].score: [6.0, 8.0]'
+    buckets = 'items.entries[].score: [6.0, 8.0]',
+    preagg = 'cube(deleted_at)'
 );
 
 CREATE FUNCTION c10c2_bug_suite(prefix text)
@@ -843,7 +845,7 @@ INSERT INTO facts_10c2_map SELECT g, 1 + ((g - 1) % 20), DATE '2024-07-01' + ((g
          ELSE format('{"k1":%s,"k2":%s}', round((4.0 + (g % 50) * 0.1)::numeric, 1), round((5.0 + ((g * 3) % 50) * 0.1)::numeric, 1))::jsonb END
 FROM generate_series(1, 12288) g;
 VACUUM (FREEZE, ANALYZE) facts_10c2_map;
-CREATE INDEX facts_10c2_map_col ON facts_10c2_map USING sift_col (id, entity_id, event_date, deleted_at, doc) WITH (key_order = 'entity_id, event_date', paths = 'doc.* float8', buckets = 'doc.*: [6.0, 8.0]');
+CREATE INDEX facts_10c2_map_col ON facts_10c2_map USING sift_col (id, entity_id, event_date, deleted_at, doc) WITH (key_order = 'entity_id, event_date', paths = 'doc.* float8', buckets = 'doc.*: [6.0, 8.0]', preagg = 'cube(deleted_at); rollup(doc.*)');
 SELECT * FROM c10c2_check('T2_map_cube_nn_meas', $q$
 SELECT m.k, round(avg(m.score)::numeric, 6), coalesce(sum(m.cnt), 0), count(DISTINCT m.id), count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0)
 FROM (SELECT f.id, r.key AS k, avg((r.value #>> '{}')::float8) AS score, count(f.id) AS cnt
@@ -851,7 +853,6 @@ FROM (SELECT f.id, r.key AS k, avg((r.value #>> '{}')::float8) AS score, count(f
       WHERE f.deleted_at IS NULL AND (r.value #>> '{}')::float8 IS NOT NULL GROUP BY f.id, r.key) m
 GROUP BY m.k$q$);
 DROP TABLE facts_10c2_map;
-
 -- Exact PG parity on Format 1 index as well
 DROP INDEX facts_10c2_col;
 SET sift.test_create_format1 = on;

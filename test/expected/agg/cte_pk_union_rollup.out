@@ -257,7 +257,7 @@ ORDER BY section, name COLLATE "C";
  1_cte   | pos: shared across UNION ALL                | t      | Append | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups | ->  Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_groups
  1_cte   | pos: single join                            | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | neg: LEFT JOIN entities refused             | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e (left)
- 2_pk    | neg: extra column of entities selected      | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Hash Join
+ 2_pk    | neg: extra column of entities selected      | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
  2_pk    | neg: extra filter on entities refused       | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
  2_pk    | neg: unvalidated FK refused                 | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e
  2_pk    | pos: IN (entities JOIN entity_groups)       | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups

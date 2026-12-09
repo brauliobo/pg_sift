@@ -69,7 +69,7 @@ FROM generate_series(1, 4096) i;
 
 CREATE INDEX facts_col_idx ON facts_col USING sift_col (
 	id, entity_id, dim_id, big_val, small_val, metric_b, f_val, ev_date, ev_ts
-) WITH (key_order = 'entity_id, id');
+) WITH (key_order = 'entity_id, id', preagg = 'cube(entity_id: metric_b, big_val)');
 SELECT sift.create_projection('facts_col_idx', 'by_ent_dim',
 	'GROUP BY entity_id, dim_id MEASURES count(*), sum(small_val), min(big_val), max(big_val)') IS NOT NULL AS col_proj_created;
 VACUUM (FREEZE, ANALYZE) facts_col;
@@ -87,6 +87,7 @@ CREATE TABLE facts_tbl (
 	ev_ts timestamptz
 ) USING sift_table WITH (autovacuum_enabled = false, parallel_workers = 2);
 SELECT sift.table_set_option('facts_tbl', 'key_order', 'entity_id, id') IS NOT NULL AS tbl_ko_set;
+SELECT sift.table_set_option('facts_tbl', 'preagg', 'cube(entity_id: metric_b, big_val)') IS NOT NULL AS option_set;
 SELECT sift.create_projection('facts_tbl', 'by_ent_dim',
 	'GROUP BY entity_id, dim_id MEASURES count(*), sum(small_val), min(big_val), max(big_val)') IS NOT NULL AS tbl_proj_created;
 INSERT INTO facts_tbl SELECT * FROM facts_col;

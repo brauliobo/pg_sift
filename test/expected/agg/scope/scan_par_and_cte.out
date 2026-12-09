@@ -130,6 +130,9 @@ BEGIN
 	RETURN NEXT;
 END $$;
 \set q_large 'SELECT f.kind, count(*), sum(f.amount) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0 GROUP BY f.kind'
+-- A post-build part containing only nonmembers exercises the member array outside the scope summary.
+INSERT INTO facts SELECT g, 1801 + g % 100, DATE '2025-05-01', g % 7, g % 1000 FROM generate_series(48001, 50048) g;
+VACUUM (FREEZE, ANALYZE) facts;
 CREATE TEMP TABLE stats AS SELECT 'array' AS path, * FROM pg_temp.scan_stats(:'q_large');
 SET sift.test_limits = 'f2_granule_rows=256,scope_member_array_max=1024';
 INSERT INTO stats SELECT 'hash', * FROM pg_temp.scan_stats(:'q_large');

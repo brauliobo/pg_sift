@@ -36,6 +36,7 @@ CREATE INDEX facts_col ON facts USING sift_col
 WITH (key_order = 'entity_id, event_date',
       paths = 'doc.mapped astext, doc.lang astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
       buckets = 'doc.items[].score: [6, 8]',
+      preagg = 'cube(src_id: id; kind_code: id; doc.lang: id)',
       list_lookup = 'doc.items: entity_id -> entities(id, class) | labels(class, cat=cat, sub=sub) -> (label, detail) where label IS NOT NULL bypass doc.mapped');
 SELECT count(*) AS errors FROM sift.check('facts_col');
 errors

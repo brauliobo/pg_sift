@@ -47,7 +47,7 @@ INSERT INTO arrs SELECT g, g % 5,
 	CASE WHEN g <= 8192 THEN md5(g::text) ELSE 't' || (g % 6) END
 FROM generate_series(1, 32768) g;
 CREATE INDEX arrs_sift ON arrs USING sift_col (id, grp, items, tag)
-	WITH (paths = 'items[]{kind text, qty int4, w float8}');
+	WITH (paths = 'items[]{kind text, qty int4, w float8}', preagg = 'cube(grp; distinct(tag))');
 INSERT INTO arrs SELECT g, g % 5, jsonb_build_array(jsonb_build_object('kind', 'z', 'qty', 1, 'w', 0.5)), 't1' FROM generate_series(32769, 32800) g;
 VACUUM (FREEZE, ANALYZE) arrs;
 -- the same arrays under a key of a document, whose jsonpath tests bound the float8 member
@@ -55,13 +55,13 @@ CREATE TABLE docs WITH (autovacuum_enabled = false) AS SELECT id, grp, jsonb_bui
 CREATE INDEX docs_sift ON docs USING sift_col (id, grp, doc) WITH (paths = 'doc.items[]{kind text, qty int4, w float8}');
 VACUUM (FREEZE, ANALYZE) docs;
 
--- count(DISTINCT tag): from the sets of distinct values of the automatic cubes, and from the declared cube whose dimensions are grp and tag (no sets: the keys of its cells)
-CREATE TABLE dist_auto (id int, grp int, tag text, pad text) WITH (autovacuum_enabled = false);
-INSERT INTO dist_auto SELECT i, i % 4, CASE WHEN i % 10 = 0 THEN NULL ELSE 'tag ' || (i % 7) END, md5(i::text) || md5((i + 1)::text) FROM generate_series(1, 32768) i;
-CREATE TABLE dist_decl AS SELECT * FROM dist_auto;
-CREATE INDEX dist_auto_col ON dist_auto USING sift_col (id, grp, tag, pad) WITH (key_order = 'id');
+-- Stored sets of distinct tags and the keys of a declared cube both answer count(DISTINCT tag).
+CREATE TABLE dist_sets (id int, grp int, tag text, pad text) WITH (autovacuum_enabled = false);
+INSERT INTO dist_sets SELECT i, i % 4, CASE WHEN i % 10 = 0 THEN NULL ELSE 'tag ' || (i % 7) END, md5(i::text) || md5((i + 1)::text) FROM generate_series(1, 32768) i;
+CREATE TABLE dist_decl AS SELECT * FROM dist_sets;
+CREATE INDEX dist_sets_col ON dist_sets USING sift_col (id, grp, tag, pad) WITH (key_order = 'id', preagg = 'cube(grp; distinct(tag))');
 CREATE INDEX dist_decl_col ON dist_decl USING sift_col (id, grp, tag, pad) WITH (key_order = 'id', preagg = 'cube(grp: id; tag: id)');
-VACUUM (FREEZE, ANALYZE) dist_auto;
+VACUUM (FREEZE, ANALYZE) dist_sets;
 VACUUM (FREEZE, ANALYZE) dist_decl;
 
 CREATE FUNCTION pg_temp.explain_has(q text, pattern text) RETURNS bool LANGUAGE plpgsql AS $$
@@ -84,7 +84,7 @@ INSERT INTO cases VALUES
 	('fused_members', $q$SELECT it.kind, count(*) AS n, sum(it.qty) AS q, sum(it.w) AS w FROM arrs a CROSS JOIN LATERAL jsonb_to_recordset(a.items) AS it(kind text, qty int4, w float8) GROUP BY 1$q$),
 	('fused_value_casts', $q$SELECT 'f' AS arm, e.key, count(*) AS n, sum(e.value::float8) AS q FROM growth t CROSS JOIN LATERAL jsonb_each(t.doc) e GROUP BY 2 UNION ALL SELECT 'i', e.key, count(*), sum(e.value::int4) FROM growth t CROSS JOIN LATERAL jsonb_each(t.doc) e GROUP BY 2$q$),
 	('distinct_text_highcard', $q$SELECT grp, count(DISTINCT tag) AS n FROM arrs GROUP BY grp$q$),
-	('distinct_text_sets', $q$SELECT grp, count(DISTINCT tag) AS n FROM dist_auto GROUP BY grp$q$),
+	('distinct_text_sets', $q$SELECT grp, count(DISTINCT tag) AS n FROM dist_sets GROUP BY grp$q$),
 	('distinct_text_dim', $q$SELECT grp, count(DISTINCT tag) AS n, count(*) AS r FROM dist_decl GROUP BY grp$q$),
 	('distinct_text_dim_all', $q$SELECT count(DISTINCT tag) AS n FROM dist_decl WHERE grp <> 2$q$),
 	('empty_int_member', $q$SELECT a.grp, count(*) AS n, sum(it.qty) AS q FROM arrs a CROSS JOIN LATERAL jsonb_to_recordset(a.items) AS it(qty int4) WHERE a.id > 8192 GROUP BY 1$q$),
@@ -118,4 +118,4 @@ SET max_parallel_workers_per_gather = 0;
 SELECT c.name, pg_temp.explain_has(c.q, ' [1-9][0-9]* answered from stored aggregates') AS cubes FROM cases c WHERE c.name LIKE 'distinct_text_%' ORDER BY c.name;
 SELECT pg_temp.explain_has(q, 'Shared Scan Role: Consumer') AS fused FROM cases WHERE name = 'fused_value_casts';
 
-DROP TABLE growth, key_names, arrs, docs, dist_auto, dist_decl;
+DROP TABLE growth, key_names, arrs, docs, dist_sets, dist_decl;
