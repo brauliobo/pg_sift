@@ -171,33 +171,33 @@ span_of_tids(VmPlan *plan, const uint64 *tids, int n, size_t stride)
 
 /* The vblocks of the rows a slab or the pending deletes of the partition name: they are not in a part yet, or still stand for a row of one. What they were read into goes when the span is made */
 static void
-unfit_unsettled(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, VmPlan *plan)
+unfit_unsettled(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartTailView *tv, VmPlan *plan)
 {
 	MemoryContext keep = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(keep, "sift vm unsettled");
 	BlockNumber *pages;
 	int			npages;
 
-	if (e->l0_slab_blk != InvalidBlockNumber)
+	if (tv->l0_head != InvalidBlockNumber)
 	{
 		SiftRowBuf *rb;
 
 		MemoryContextSwitchTo(cx);
 		rb = sift_rowbuf_new(&store->spec);
-		sift_l0_slab_read(rel, e->part_id, e->l0_slab_blk, rb, &store->spec, SnapshotAny, &pages, &npages);
+		sift_l0_slab_read(rel, e->part_id, tv->l0_head, rb, &store->spec, SnapshotAny, &pages, &npages);
 		MemoryContextSwitchTo(keep);
 		span_of_tids(plan, rb->tid, rb->n, sizeof(uint64));
 		sift_rowbuf_free(rb);
 		sift_mem_release_os(MemoryContextMemAllocated(cx, true));
 		MemoryContextReset(cx);
 	}
-	if (e->pend_del_blk != InvalidBlockNumber)
+	if (tv->pd_head != InvalidBlockNumber)
 	{
 		int			n;
 		SiftPendDelRec *recs;
 
 		MemoryContextSwitchTo(cx);
-		recs = sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, &pages, &npages);
+		recs = sift_pend_del_read(rel, e->part_id, tv->pd_head, &n, &pages, &npages);
 		MemoryContextSwitchTo(keep);
 		span_of_tids(plan, &recs->tid, n, sizeof(SiftPendDelRec));
 	}
@@ -226,13 +226,16 @@ plan_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	SiftPartTailView tv;
 	FullTransactionId newest;
 	bool		loaded = sift_vm_col_delta_newest(rel, e, &newest);
-	bool		deltas_settled = loaded && ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || (FullTransactionIdIsValid(newest) && FullTransactionIdPrecedes(newest, oldest)));
+	bool		deltas_settled;
 	TransactionId delta_xid = sift_vm_horizon_xid(newest, plan->next);
 
+	sift_part_tail_read(rel, e, &tv);
+	deltas_settled = loaded && (!tv.has_col_delta || (FullTransactionIdIsValid(newest) && FullTransactionIdPrecedes(newest, oldest)));
 	plan->bytes += sizeof(SiftPartDesc) * (Size) np;
-	unfit_unsettled(rel, store, e, plan);
+	unfit_unsettled(rel, store, e, &tv, plan);
 	for (int i = 0; i < np; i++)
 	{
 		SiftPartDesc *d = &parts[i];

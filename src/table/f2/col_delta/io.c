@@ -29,6 +29,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/scope/int.h"
 #include "core/cachebudget.h"
+#include "col/f2/cache.h"
 #include "core/catalog.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/limits.h"
@@ -38,6 +39,7 @@
 #include "col/f2/store/schema.h"
 #include "table/f2/chain_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
+#include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/io.h"
@@ -104,7 +106,6 @@ read_typed(SiftColDeltaDiskReader *d, SiftPageType type, BlockNumber blk, char *
 {
 	Buffer		buf = sift_blk_read(d->rel, blk, BUFFER_LOCK_SHARE);
 	Page		page = dst;
-
 	memcpy(page, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
 	sift_page_expect_snap(d->rel, page, blk, type, 0, d->part_id, d->snap_manifest_ver);
@@ -134,22 +135,51 @@ sift_col_delta_disk_reader(SiftColDeltaDiskReader *d)
 static bool
 load_chain_pruned(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, const SiftColDeltaPrune *prune, SiftColDeltaChain *chain)
 {
-	SiftColDeltaAnchor anchor;
+	SiftPartTailView tv;
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id,.snap_manifest_ver = snap_manifest_ver};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+	SiftStructRead read;
+	bool volatile need_retry = false;
 	const char *why;
-
 	memset(chain, 0, sizeof(*chain));
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return false;
-	anchor = sift_manifest_read_col_delta(rel, entry);
-	why = sift_col_delta_chain_read_pruned(&anchor, &reader, prune, chain);
-	if (why != NULL)
+	if (!sift_partentry_is_tail_backed(entry))
 	{
-		retry_if_recycled(rel, anchor.delta_head_blkno, sift_col_delta_anchor_stamp(&anchor), snap_manifest_ver);
+		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, entry);
+		why = sift_col_delta_chain_read_pruned(&anchor, &reader, prune, chain);
+		if (why != NULL)
+		{
+			retry_if_recycled(rel, anchor.delta_head_blkno, sift_col_delta_anchor_stamp(&anchor), snap_manifest_ver);
+			SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
+		}
+		return sift_col_delta_anchor_has_chain(&anchor);
+	}
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		if (!sift_part_tail_read_chain(rel, entry, snap_manifest_ver, prune != NULL ? prune->part_gen : 0, &tv))
+			need_retry = true;
+		else if (!tv.has_col_delta)
+			why = NULL;
+		else
+			why = sift_col_delta_chain_read_pruned(&tv.col_delta, &reader, prune, chain);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	if (need_retry)
+		ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+						errmsg("sift table \"%s\": column delta anchor of partition %llu moved during read, retry",
+							   RelationGetRelationName(rel), (unsigned long long) entry->part_id)));
+	if (tv.has_col_delta && why != NULL)
+	{
+		retry_if_recycled(rel, tv.col_delta.delta_head_blkno, sift_col_delta_anchor_stamp(&tv.col_delta), snap_manifest_ver);
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	}
-	return sift_col_delta_anchor_has_chain(&anchor);
+	return tv.has_col_delta;
 }
 
 static bool
@@ -176,7 +206,6 @@ static bool
 settled_visible(void *ctx, TransactionId xmin, CommandId cid)
 {
 	SettledOps *so = ctx;
-
 	if (so->vis->snap->snapshot_type == SNAPSHOT_ANY && xmin != so->last_xid && TransactionIdIsNormal(xmin) && !TransactionIdIsCurrentTransactionId(xmin))
 	{
 		so->last_xid = xmin;
@@ -186,15 +215,29 @@ settled_visible(void *ctx, TransactionId xmin, CommandId cid)
 }
 
 static SiftColDeltaPartMap *
-load_part_map(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaPrune *prune, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver, bool *settled)
+load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftColDeltaPrune *prune, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver, bool *settled)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
 	SettledOps	so = {.vis = vis};
 	SiftColDeltaPartMap *map;
-	const char *why;
-
-	if (!load_chain_pruned(rel, entry, snap_manifest_ver, prune, &chain))
+	const char *why = NULL;
+	if (tv != NULL)
+	{
+		SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id,.snap_manifest_ver = snap_manifest_ver};
+		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+		bool		recycled = false;
+		memset(&chain, 0, sizeof(chain));
+		if (!sift_col_delta_load_chain_view(rel, entry, tv, &reader, prune, snap_manifest_ver, &chain, &why, &recycled))
+			return NULL;
+		if (why != NULL)
+		{
+			if (recycled)
+				retry_if_recycled(rel, tv->col_delta.delta_head_blkno, sift_col_delta_anchor_stamp(&tv->col_delta), snap_manifest_ver);
+			SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
+		}
+	}
+	else if (!load_chain_pruned(rel, entry, snap_manifest_ver, prune, &chain))
 		return NULL;
 	sift_col_delta_ops_make(&ops, &so, settled_visible);
 	map = sift_col_delta_build_part_map(&chain, prune->part_gen, ngranules, &ops, &why);
@@ -209,14 +252,20 @@ SiftColDeltaPartMap *
 sift_col_delta_load_part_map(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver)
 {
 	SiftColDeltaPrune prune = {.part_gen = part_gen};
+	return load_part_map_view(rel, entry, NULL, &prune, ngranules, vis, snap_manifest_ver, NULL);
+}
 
-	return load_part_map(rel, entry, &prune, ngranules, vis, snap_manifest_ver, NULL);
+SiftColDeltaPartMap *
+sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver)
+{
+	SiftColDeltaPrune prune = {.part_gen = part_gen};
+	return load_part_map_view(rel, entry, tv, &prune, ngranules, vis, snap_manifest_ver, NULL);
 }
 
 uint64
-sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *part, SiftTblVis *vis)
+sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver)
 {
-	SiftColDeltaPartMap *map = sift_col_delta_load_part_map(rel, entry, part->part_gen, part->ngranules, vis, 0);
+	SiftColDeltaPartMap *map = sift_col_delta_load_part_map_view(rel, entry, tv, part->part_gen, part->ngranules, vis, manifest_ver);
 	uint64      bloom = map != NULL ? map->dirty_attnum_bloom : 0;
 
 	if (map != NULL)
@@ -274,6 +323,10 @@ struct SiftColDeltaScan
 	Relation	rel;
 	SiftTblVis *vis;
 	MemoryContext cx;
+	const SiftPlanSnapshot *view;
+	SiftPlanSnapshot par_view;
+	SiftPartitionEntry par_entry;
+	SiftPartTailView par_tv;
 	bool		point_lookup;
 	uint64		attnum_bloom;
 	ScanPart   *cur;
@@ -303,7 +356,6 @@ scan_release(void *arg)
 {
 	SiftColDeltaScan *ds = arg;
 	dlist_iter	it;
-
 	dlist_foreach(it, &ds->lru)
 		sift_col_delta_part_map_unref(dlist_container(ScanPart, lru, it.cur)->map);
 }
@@ -313,7 +365,6 @@ sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool 
 {
 	SiftColDeltaScan *ds = MemoryContextAllocZero(cx, sizeof(SiftColDeltaScan));
 	MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(*cb));
-
 	ds->rel = rel;
 	ds->vis = vis;
 	ds->cx = cx;
@@ -329,9 +380,32 @@ void
 sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 {
 	dlist_iter	it;
-
 	dlist_foreach(it, &ds->lru)
 		dlist_container(ScanPart, lru, it.cur)->valid = false;
+}
+
+const SiftPlanSnapshot *
+sift_col_delta_scan_set_view(SiftColDeltaScan *ds, const SiftPlanSnapshot *view)
+{
+	if (ds != NULL)
+		ds->view = view;
+	return view;
+}
+
+void
+sift_col_delta_scan_set_tail(SiftColDeltaScan *ds, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 manifest_ver)
+{
+	if (ds == NULL)
+		return;
+	ds->par_entry = *e;
+	ds->par_tv = *tv;
+	ds->par_view = (SiftPlanSnapshot) {
+		.manifest_version = manifest_ver,
+		.npartitions = 1,
+		.partitions = &ds->par_entry,
+		.tails = &ds->par_tv,
+	};
+	ds->view = &ds->par_view;
 }
 
 /* The columns the reader decodes: the patches of the others are skipped, but for a serializable reader, whose rows a patch of any column by a writer it cannot see is a conflict out of */
@@ -366,7 +440,6 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 	const SiftF2ColMap *map = gb->pin->col_map;
 	int			leaf = map == NULL ? phys : phys < map->phys_ncols ? map->leaf_of_phys[phys] : -1;
 	SiftColDeltaCells cells;
-
 	if (leaf < 0 || (map != NULL && map->phys_kind[leaf] != store->kinds[leaf]))
 		return;
 	cells = (SiftColDeltaCells) {.kind = store->kinds[leaf],.i = gb->col_i[phys],.f = gb->col_f[phys],.s = gb->col_s[phys],.isnull = gb->col_isnull[phys],
@@ -380,17 +453,19 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 {
 	Snapshot	snap = ds->vis->snap;
 	const bool	latest = snap->snapshot_type == SNAPSHOT_ANY;
-
+	const SiftPartTailView *tv = sift_col_delta_view_tail(ds->view, entry);
 	if (!latest && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
 		return false;
-	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.anchor = sift_manifest_read_col_delta(ds->rel, entry),.recovery = RecoveryInProgress(),
+	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.recovery = RecoveryInProgress(),
 		.snap_xcc = latest ? TransamVariables->xactCompletionCount : snap->snapXactCompletionCount,.snap_xmin = snap->xmin,.snap_xmax = snap->xmax,.curcid = snap->curcid,.subxid = GetCurrentSubTransactionId()};
+	if (!k->recovery)
+		k->appends = sift_part_appends(&ds->rel->rd_locator, (uint32) entry->part_id);
+	k->anchor = tv != NULL ? tv->col_delta : sift_manifest_read_col_delta(ds->rel, entry);
 	if (k->recovery)
 	{
 		const SiftColDeltaAnchor *a = &k->anchor;
 		Buffer		buf;
 		Page		page;
-
 		if (!sift_col_delta_anchor_has_chain(a))
 			return false;
 		buf = sift_blk_read(ds->rel, a->delta_head_blkno, BUFFER_LOCK_SHARE);
@@ -402,8 +477,6 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 		k->head_crc = *(const uint32 *) (SiftPageGetData(page) + SIFT_PAGE_CRC_OFF);
 		UnlockReleaseBuffer(buf);
 	}
-	else
-		k->appends = sift_part_appends(&ds->rel->rd_locator, (uint32) entry->part_id);
 	return true;
 }
 
@@ -422,18 +495,15 @@ scan_part_get(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF
 	ScanPartKey	key = {entry->part_id, pin->part_gen};
 	ScanPartRef *ref;
 	bool		found;
-
 	if (ds->parts == NULL)
 	{
 		HASHCTL		ctl = {.keysize = sizeof(key),.entrysize = sizeof(ScanPartRef),.hcxt = ds->cx};
-
 		ds->parts = hash_create("sift column delta scan parts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
 	ref = hash_search(ds->parts, &key, HASH_FIND, NULL);
 	if (ref == NULL)
 	{
 		ScanPart   *sp = MemoryContextAllocZero(ds->cx, sizeof(ScanPart));
-
 		ref = hash_search(ds->parts, &key, HASH_ENTER, &found);
 		Assert(!found);
 		ref->part = sp;
@@ -459,7 +529,6 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	SiftColDeltaPrune prune = {.part_gen = pin->part_gen,.by_granule = !whole,.granule_lo = granule_id,.granule_hi = granule_id,.attnum_bloom = ds->attnum_bloom};
 	bool		settled = false;
 	SiftColDeltaPartMap *loaded;
-
 	sp->valid = true;
 	now.one_granule = !whole;
 	now.granule = whole ? 0 : granule_id;
@@ -482,7 +551,8 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	}
 	map_cx = sift_col_delta_part_map_context(ds->cx);
 	old = MemoryContextSwitchTo(map_cx);
-	loaded = load_part_map(ds->rel, entry, &prune, pin->part->hdr.ngranules, ds->vis, 0, &settled);
+	loaded = load_part_map_view(ds->rel, entry, sift_col_delta_view_tail(ds->view, entry), &prune, pin->part->hdr.ngranules,
+								ds->vis, ds->view != NULL ? ds->view->manifest_version : 0, &settled);
 	MemoryContextSwitchTo(old);
 	sp->map = sift_col_delta_part_map_share(map_cx, loaded);
 	sp->key = keyed ? now : (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.one_granule = !whole,.granule = whole ? 0 : granule_id};
@@ -504,7 +574,6 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 	if (!sp->valid || mutable_snapshot || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
 	{
 		Size		had = scan_part_bytes(sp);
-
 		scan_load_map(ds, sp, entry, pin, granule_id);
 		ds->bytes = ds->bytes - had + scan_part_bytes(sp);
 	}
@@ -525,7 +594,6 @@ void
 sift_col_delta_scan_attach(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, SiftF2GranuleBuf *gb)
 {
 	const SiftColDeltaGranMap *gm = sift_col_delta_scan_map(ds, entry, gb);
-
 	if (gm == NULL)
 		return;
 	sift_col_delta_part_map_hold_in(gb->cx, ds->cur->map);
@@ -546,12 +614,20 @@ sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const 
 	SiftColDeltaTarget t;
 	const SiftColDeltaLog *log;
 	SiftColDeltaAnchor anchor;
-
+	SiftPartTailView tv;
 	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 ||
 		loc->gb == NULL || loc->gb->pin == NULL || loc->gb->pin->part_gen == 0)
 		return w;
 	t = target_of(loc, tid);
-	anchor = sift_manifest_read_col_delta(rel, &loc->entry);
+	if (sift_partentry_is_tail_backed(&loc->entry))
+	{
+		sift_part_tail_read(rel, &loc->entry, &tv);
+		if (!tv.has_col_delta)
+			return w;
+		anchor = tv.col_delta;
+	}
+	else
+		anchor = sift_manifest_read_col_delta(rel, &loc->entry);
 	if (!sift_col_delta_log_fits(rel, &loc->entry, &anchor))
 		return sift_col_delta_foreign_writers(rel, &loc->entry, &anchor, &t, ops);
 	log = sift_col_delta_log(rel, &loc->entry);
@@ -908,52 +984,4 @@ sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const 
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
-}
-
-/* ---- vacuum ---- */
-
-static int
-gen_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
-uint64 *
-sift_col_delta_sorted_gens(const SiftPartDesc *parts, int nparts)
-{
-	uint64	   *gens = palloc(sizeof(uint64) * Max(nparts, 1));
-
-	for (int i = 0; i < nparts; i++)
-		gens[i] = parts[i].part_gen;
-	qsort(gens, nparts, sizeof(uint64), gen_cmp);
-	return gens;
-}
-
-/* A writer that began after the pass read the next id appends to the chain the pass reads: its id is newer than the next id of the pass, and a full id is made from an id no newer than the next id it is made by */
-SiftHorizonStatus
-sift_col_delta_horizon_status(void *ctx, TransactionId xid, FullTransactionId *fxid)
-{
-	SiftXidHorizonCache *hc = ctx;
-	bool		began_after = !TransactionIdPrecedesOrEquals(xid, XidFromFullTransactionId(hc->next));
-
-	*fxid = sift_xid_fxid_at(began_after ? ReadNextFullTransactionId() : hc->next, xid);
-	return sift_xid_horizon_status(hc, xid);
-}
-
-/* The anchor and the entry flag say the same, and the chain they name is whole: what sift_manifest_check asks of a partition */
-void
-sift_col_delta_check(Relation rel, const SiftPartitionEntry *entry)
-{
-	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, entry);
-	SiftColDeltaChain chain;
-	bool		flagged = (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-
-	if (flagged != sift_col_delta_anchor_has_chain(&a))
-		SIFT_CORRUPT(rel, "Partition %llu says %s a column delta chain and its anchor says %s.", (unsigned long long) entry->part_id, flagged ? "it has" : "it has no",
-					 flagged ? "it has none" : "it has one");
-	if (load_chain(rel, entry, 0, &chain))
-		sift_col_delta_chain_free(&chain);
 }

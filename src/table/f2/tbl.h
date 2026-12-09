@@ -306,6 +306,7 @@ extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *en
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
 extern SiftPendDelIndex *sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap);
+extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
 
 /* SERIALIZABLE */
 extern void sift_tbl_f2_predicate_scan(Relation rel, Snapshot snap);

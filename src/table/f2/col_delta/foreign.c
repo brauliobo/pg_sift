@@ -342,11 +342,11 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 
 	flog->following = true;
 	sorted = flog->n;
-	if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
+	if (!sift_col_delta_watch_read_safe(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
 	{
 		log_reset();
 		sorted = 0;
-		if (!sift_col_delta_watch_read(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
+		if (!sift_col_delta_watch_read_safe(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
 			SIFT_CORRUPT(rel, "the column delta chain of partition %llu cannot be read.", (unsigned long long) entry->part_id);
 	}
 	sift_col_delta_watch_set(&flog->watch, a, &r);

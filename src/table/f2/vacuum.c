@@ -297,16 +297,16 @@ needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct, 
 }
 
 static bool
-slab_flush_due(Relation rel, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
+slab_flush_due(Relation rel, const SiftPartitionEntry *cand, const SiftPartTailView *tv, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
 {
-	if (cand->l0_slab_blk == InvalidBlockNumber)
+	if (tv->l0_head == InvalidBlockNumber)
 		return false;
 	if (aggressive)
 		return true;
-	if (cand->pend_del_blk != InvalidBlockNumber)
-		return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, cand->l0_slab_blk, oldest_fx), oldest_fx);
-	return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, cand->l0_slab_blk, raw_oldest_fx), raw_oldest_fx) &&
-		sift_l0_slab_rows(rel, cand->part_id, cand->l0_slab_blk) >= SIFT_VAC_L0_FLUSH_ROWS;
+	if (tv->pd_head != InvalidBlockNumber)
+		return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, tv->l0_head, oldest_fx), oldest_fx);
+	return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, tv->l0_head, raw_oldest_fx), raw_oldest_fx) &&
+		sift_l0_slab_rows(rel, cand->part_id, tv->l0_head) >= SIFT_VAC_L0_FLUSH_ROWS;
 }
 
 /* First pass of a partition: what is written out and folded, and the addresses of the rows that are dead for everyone, queued for the indexes */
@@ -315,17 +315,19 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 {
 	Relation	rel = vc->rel;
 	SiftPartitionEntry e;
+	SiftPartTailView tv;
 	int			np;
 	SiftPartDesc *parts;
 
+	sift_part_tail_read(rel, cand, &tv);
 	/* STOR[STOR-TBL-03]: L0 slab + pend_del vacuum horizon (40B+96B+raw rows / 16B/del; oldest_fx vs freeze_fx) */
-	if (slab_flush_due(rel, cand, oldest_fx, raw_oldest_fx, aggressive))
+	if (slab_flush_due(rel, cand, &tv, oldest_fx, raw_oldest_fx, aggressive))
 		sift_l0_slab_flush(rel, cand->part_id, cand->key_lo, &store->spec);
-	if (cand->pend_del_blk != InvalidBlockNumber &&
-		(aggressive || FullTransactionIdPrecedes(chain_oldest(rel, cand->part_id, cand->pend_del_blk, SIFT_PT_PEND_DEL, oldest_fx), oldest_fx)))
+	if (tv.pd_head != InvalidBlockNumber &&
+		(aggressive || FullTransactionIdPrecedes(chain_oldest(rel, cand->part_id, tv.pd_head, SIFT_PT_PEND_DEL, oldest_fx), oldest_fx)))
 		sift_del_bulk(rel, cand->part_id, cand->key_lo, NULL, 0, true, &store->spec);
 	(void) sift_dv_consolidate(rel, cand->part_id, cand->key_lo);
-	if ((cand->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	if (tv.has_col_delta)
 		(void) sift_col_delta_gc(rel, cand->part_id, cand->key_lo, oldest_fx);
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
@@ -576,10 +578,12 @@ partition_oldest(Relation rel, const SiftPartitionEntry *e, FullTransactionId lo
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	SiftPartTailView tv;
 
-	lowest = slab_oldest(rel, e->part_id, e->l0_slab_blk, lowest);
-	lowest = chain_oldest(rel, e->part_id, e->pend_del_blk, SIFT_PT_PEND_DEL, lowest);
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	sift_part_tail_read(rel, e, &tv);
+	lowest = slab_oldest(rel, e->part_id, tv.l0_head, lowest);
+	lowest = chain_oldest(rel, e->part_id, tv.pd_head, SIFT_PT_PEND_DEL, lowest);
+	if (tv.has_col_delta)
 		lowest = older_normal(lowest, sift_col_delta_min_xid(rel, e));
 	for (int j = 0; j < np; j++)
 	{
@@ -771,12 +775,18 @@ fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 	(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
 	for (int i = 0; i < np; i++)
 		remote |= (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) != 0;
-	if ((sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-						remote ? errmsg("cannot %s \"%s\" while a part in object storage has column updates", operation, RelationGetRelationName(rel)) :
-						errmsg("cannot %s \"%s\" while a transaction may still read its column updates", operation, RelationGetRelationName(rel)),
-						errhint(remote ? "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them." :
-								"Retry once the transactions that updated or read the table have ended.")));
+	{
+		SiftPartitionEntry fresh = sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo);
+		SiftPartTailView tv;
+
+		sift_part_tail_read(rel, &fresh, &tv);
+		if (tv.has_col_delta)
+			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+							remote ? errmsg("cannot %s \"%s\" while a part in object storage has column updates", operation, RelationGetRelationName(rel)) :
+							errmsg("cannot %s \"%s\" while a transaction may still read its column updates", operation, RelationGetRelationName(rel)),
+							errhint(remote ? "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them." :
+									"Retry once the transactions that updated or read the table have ended.")));
+	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(cx);
 }

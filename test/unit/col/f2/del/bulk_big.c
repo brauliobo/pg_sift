@@ -63,6 +63,29 @@ LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 	return false;
 }
 
+bool
+sift_part_page_lock_held(Relation rel pg_attribute_unused(), uint32 part_id pg_attribute_unused(), LOCKMODE mode pg_attribute_unused())
+{
+	return false;
+}
+
+bool
+sift_pend_del_chain_ready(Relation rel pg_attribute_unused(), const SiftPartitionEntry *e pg_attribute_unused(), int min_normal pg_attribute_unused(), int growing pg_attribute_unused(), bool may_flush_slab pg_attribute_unused())
+{
+	return true;
+}
+
+void
+sift_fsm_release_unpublished_quiet(Relation rel pg_attribute_unused(), SiftExtent *ext pg_attribute_unused(), int *n pg_attribute_unused())
+{
+}
+
+void
+sift_part_tail_read(Relation rel pg_attribute_unused(), const struct SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	*out = (SiftPartTailView) {.l0_head = entry->l0_slab_blk,.pd_head = entry->pend_del_blk,.col_delta = {.delta_head_blkno = InvalidBlockNumber}};
+}
+
 SiftPendDelRec *
 sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
 							BlockNumber **released, int *nreleased)

@@ -151,11 +151,14 @@ walk_flat(WatchWalk *ww, int start)
 	return ok;
 }
 
-/* A manifest entry names an immutable list of blocks. Only the newest page can grow in place. */
+/* A manifest entry and PartTail anchor name a chain; shrink_chain/GC swaps tail_blk and delta_head_blkno. */
 bool
 sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a)
 {
-	return w->npages == (int) a->npages && w->manifest_blk == entry->manifest_blk && w->manifest_gen == entry->manifest_gen;
+	return w->npages == (int) a->npages && w->manifest_blk == entry->manifest_blk &&
+		w->manifest_gen == entry->manifest_gen &&
+		w->tail_blk == sift_partentry_disk_tail_blk(entry) &&
+		w->delta_head_blkno == a->delta_head_blkno;
 }
 
 bool
@@ -167,9 +170,16 @@ sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const S
 	WatchWalk	ww = {.reader = &reader,.a = a,.w = w,.prune = prune,.visit = visit,.arg = arg,.r = r,.prev = InvalidBlockNumber};
 	int			start = Max(w->npages - 1, 0);
 	bool		ok;
+	BlockNumber tail_blk = sift_partentry_disk_tail_blk(entry);
 
-	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen};
-	if (!sift_col_delta_anchor_sane(a) || !sift_col_delta_anchor_has_chain(a) || a->npages < w->npages)
+	*r = (SiftColDeltaWatchRead) {
+		.manifest_blk = entry->manifest_blk,
+		.manifest_gen = entry->manifest_gen,
+		.tail_blk = tail_blk,
+		.delta_head_blkno = a->delta_head_blkno,
+	};
+	if (!sift_col_delta_anchor_sane(a) || !sift_col_delta_anchor_has_chain(a) || a->npages < w->npages ||
+		(w->npages > 0 && w->tail_blk != tail_blk))
 		return false;
 	r->last = palloc(BLCKSZ);
 	if (sift_col_delta_watch_matches(w, entry, a))
@@ -187,6 +197,8 @@ sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r,
 	w->blk = blk;
 	w->manifest_blk = r->manifest_blk;
 	w->manifest_gen = r->manifest_gen;
+	w->tail_blk = r->tail_blk;
+	w->delta_head_blkno = r->delta_head_blkno;
 	w->head = head_seen_to(head, used);
 	w->npages = npages;
 }

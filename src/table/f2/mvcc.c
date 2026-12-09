@@ -92,7 +92,7 @@ dirty_snap_restore(Snapshot snap, DirtySnapState st)
 /* ---- pending deletes ---- */
 
 SiftPendDelIndex *
-sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap)
+sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap)
 {
 	SiftTblVis	v;
 	SiftPendDelRec *recs = NULL;
@@ -104,12 +104,12 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 	SiftPendDelIndex *px;
 	DirtySnapState dstate;
 
-	if ((entry->pend_del_blk == InvalidBlockNumber && nstaged == 0) || snap->snapshot_type == SNAPSHOT_ANY)
+	if ((pd_head == InvalidBlockNumber && nstaged == 0) || snap->snapshot_type == SNAPSHOT_ANY)
 		return NULL;
 	dstate = dirty_snap_save(snap);
 	sift_tbl_f2_vis_begin(&v, rel, snap);
-	if (entry->pend_del_blk != InvalidBlockNumber)
-		recs = sift_pend_del_read(rel, entry->part_id, entry->pend_del_blk, &n, NULL, NULL);
+	if (pd_head != InvalidBlockNumber)
+		recs = sift_pend_del_read(rel, part_id, pd_head, &n, NULL, NULL);
 	dead = palloc(sizeof(uint64) * Max(n + nstaged, 1));
 	for (int i = 0; i < n; i++)
 		if ((recs[i].tid & SIFT_PD_TID_SUCC) == 0 && change_visible(&v, recs[i].xmax, recs[i].cmax, false))
@@ -124,6 +124,15 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 	if (snap->snapshot_type == SNAPSHOT_DIRTY)
 		dirty_snap_restore(snap, dstate);
 	return px;
+}
+
+SiftPendDelIndex *
+sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap)
+{
+	SiftPartTailView tv;
+
+	sift_part_tail_read(rel, entry, &tv);
+	return sift_tbl_f2_pending_index_head(rel, entry->part_id, tv.pd_head, snap);
 }
 
 /* The snapshot sees the row at tid deleted by a pending delete of the partition or by one the transaction has not written yet: two lookups by address, none of them reads the chain again */
@@ -460,15 +469,17 @@ page_pdel_get(SiftTblPagePdel *pdel, const SiftPartitionEntry *entry, SiftTblVis
 {
 	PagePdelKey key;
 	PagePdelEntry *e;
+	SiftPartTailView tv;
 
+	sift_part_tail_read(vis->rel, entry, &tv);
 	memset(&key, 0, sizeof(key));
 	key.part_id = entry->part_id;
-	key.head = entry->pend_del_blk;
+	key.head = tv.pd_head;
 	e = hash_search(pdel->entries, &key, HASH_FIND, NULL);
 	if (e == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		SiftPendDelIndex *index = sift_tbl_f2_pending_index(vis->rel, entry, vis->snap);
+		SiftPendDelIndex *index = sift_tbl_f2_pending_index_head(vis->rel, entry->part_id, tv.pd_head, vis->snap);
 
 		MemoryContextSwitchTo(old);
 		e = hash_search(pdel->entries, &key, HASH_ENTER, NULL);

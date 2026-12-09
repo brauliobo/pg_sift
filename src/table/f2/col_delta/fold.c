@@ -30,8 +30,8 @@
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
+#include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
-#include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
 
 /* What is known of a page without reading it again: where its records start in the chain and how many there are */
@@ -72,7 +72,6 @@ static const char *
 trail_read(Trail *t, BlockNumber blk)
 {
 	const char *why = t->reader.read(t->reader.ctx, blk, t->page.data);
-
 	return why != NULL ? why : sift_col_delta_page_check(t->page.data);
 }
 
@@ -82,7 +81,6 @@ flat_blocks(Trail *t, const SiftColDeltaAnchor *anchor, BlockNumber *blks)
 {
 	BlockNumber blk = anchor->delta_head_blkno;
 	const char *why = NULL;
-
 	for (int i = anchor->npages - 1; i >= 0 && why == NULL; i--)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -98,7 +96,6 @@ static bool
 trail_same_prefix(Trail *t, const BlockNumber *blks, const Trail *pre)
 {
 	int last;
-
 	if (pre == NULL || t->npages < pre->npages)
 		return false;
 	last = pre->npages - 1;
@@ -114,7 +111,6 @@ trail_summarize(Trail *t, const BlockNumber *blks, const Trail *pre)
 {
 	const char *why = NULL;
 	int first = 0;
-
 	t->prefix_held = trail_same_prefix(t, blks, pre);
 	if (t->prefix_held)
 	{
@@ -126,7 +122,6 @@ trail_summarize(Trail *t, const BlockNumber *blks, const Trail *pre)
 	for (int i = first; i < t->npages; i++)
 	{
 		const SiftColDeltaPageData *h;
-
 		CHECK_FOR_INTERRUPTS();
 		if (i != first || !t->prefix_held)
 			why = trail_read(t, blks[i]);
@@ -144,48 +139,48 @@ trail_summarize(Trail *t, const BlockNumber *blks, const Trail *pre)
 	return NULL;
 }
 
+static bool
+trail_finish(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, const Trail *pre, const char *why, SiftColDeltaDirEntry *ent)
+{
+	BlockNumber *blks = palloc(sizeof(BlockNumber) * anchor.npages);
+	t->rel = rel; t->part_id = part_id;
+	t->disk = (SiftColDeltaDiskReader) {.rel = rel,.part_id = (uint32) part_id};
+	t->reader = sift_col_delta_disk_reader(&t->disk);
+	t->npages = anchor.npages; t->pages = palloc(sizeof(TrailPage) * anchor.npages);
+	if (!sift_col_delta_anchor_sane(&anchor)) why = "the anchor of a chain is not one of this format";
+	if (why == NULL && (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+		for (int i = 0; i < t->npages; i++) blks[i] = ent[i].blkno;
+	else if (why == NULL) why = flat_blocks(t, &anchor, blks);
+	if (ent != NULL) pfree(ent);
+	if (why == NULL) why = trail_summarize(t, blks, pre);
+	if (why != NULL) SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) part_id);
+	pfree(blks);
+	return true;
+}
+
 /* The pages of the chain the anchor names, checked as they are read; false when it names none */
 static bool
 trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, const Trail *pre)
 {
-	BlockNumber *blks;
-	const char *why;
+	SiftColDeltaDirEntry *ent = NULL; const char *why = NULL;
 
-	*t = (Trail) {.rel = rel,.part_id = part_id,.disk = {.rel = rel,.part_id = (uint32) part_id}};
-	t->reader = sift_col_delta_disk_reader(&t->disk);
-	if (!sift_col_delta_anchor_has_chain(&anchor))
-		return false;
-	why = sift_col_delta_anchor_sane(&anchor) ? NULL : "the anchor of a chain is not one of this format";
-	t->npages = anchor.npages;
-	blks = palloc(sizeof(BlockNumber) * t->npages);
-	t->pages = palloc(sizeof(TrailPage) * t->npages);
-	if (why == NULL && (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
-	{
-		SiftColDeltaDirEntry *ent;
-
-		why = sift_cddir_chain_entries(&anchor, &t->reader, &ent, &t->dir_blks, &t->ndir);
-		for (int i = 0; why == NULL && i < t->npages; i++)
-			blks[i] = ent[i].blkno;
-		if (why == NULL)
-			pfree(ent);
-	}
-	else if (why == NULL)
-		why = flat_blocks(t, &anchor, blks);
-	if (why == NULL)
-		why = trail_summarize(t, blks, pre);
-	if (why != NULL)
-		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) part_id);
-	pfree(blks);
-	return true;
+	*t = (Trail) {0};
+	if (!sift_col_delta_anchor_has_chain(&anchor)) return false;
+	if ((anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+		why = sift_col_delta_safe_cddir_entries(rel, part_id, 0, &anchor, &ent, &t->dir_blks, &t->ndir);
+	return trail_finish(t, rel, part_id, anchor, pre, why, ent);
 }
 
 /* The pages the entry's chain has; false when it has none */
 static bool
 trail_open(Trail *t, Relation rel, const SiftPartitionEntry *entry, const Trail *pre)
 {
-	SiftColDeltaAnchor none = sift_col_delta_anchor_none();
+	SiftColDeltaAnchor anchor; SiftColDeltaDirEntry *ent; bool has; const char *why;
 
-	return trail_open_anchor(t, rel, entry->part_id, (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(rel, entry) : none, pre);
+	*t = (Trail) {0};
+	why = sift_col_delta_safe_cddir_open(rel, entry, &anchor, &ent, &t->dir_blks, &t->ndir, &has);
+	if (!has || !sift_col_delta_anchor_has_chain(&anchor)) return false;
+	return trail_finish(t, rel, entry->part_id, anchor, pre, why, ent);
 }
 
 static const char *
@@ -193,7 +188,6 @@ trail_page(void *ctx, int i, uint32 *nrecords)
 {
 	Trail	   *t = ctx;
 	const char *why = trail_read(t, t->pages[t->from + i].blk);
-
 	if (why != NULL)
 		SIFT_CORRUPT(t->rel, "%s (partition %llu).", why, (unsigned long long) t->part_id);
 	*nrecords = t->pages[t->from + i].nrecords;
@@ -203,13 +197,10 @@ trail_page(void *ctx, int i, uint32 *nrecords)
 static SiftExtent *
 trail_extents(const Trail *t, int *n)
 {
-	SiftExtent *x = palloc(sizeof(SiftExtent) * Max(t->npages + t->ndir, 1));
-
+	SiftExtent *x = palloc(sizeof(SiftExtent) * Max(t->npages, 1));
 	for (int i = 0; i < t->npages; i++)
 		x[i] = (SiftExtent) {t->pages[i].blk, 1};
-	for (int i = 0; i < t->ndir; i++)
-		x[t->npages + i] = (SiftExtent) {t->dir_blks[i], 1};
-	*n = t->npages + t->ndir;
+	*n = t->npages;
 	return x;
 }
 
@@ -239,7 +230,6 @@ trail_iter(Trail *t, int i)
 	uint32		count;
 	const char *page = trail_page(t, i, &count);
 	RecIter		it = {.left = count,.nextseq = t->pages[i].first_seq};
-
 	sift_col_delta_recs_init(&it.recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
 	return it;
 }
@@ -290,7 +280,6 @@ gen_at(const uint64 *v, int n, uint64 x)
 	while (lo < hi)
 	{
 		int			mid = lo + (hi - lo) / 2;
-
 		if (v[mid] < x)
 			lo = mid + 1;
 		else
@@ -303,7 +292,6 @@ static bool
 in_sorted(const uint64 *v, int n, uint64 x)
 {
 	int			at = gen_at(v, n, x);
-
 	return at < n && v[at] == x;
 }
 
@@ -311,7 +299,6 @@ static int
 gen_cmp(const void *a, const void *b)
 {
 	uint64		x = *(const uint64 *) a, y = *(const uint64 *) b;
-
 	return x < y ? -1 : x > y;
 }
 
@@ -325,7 +312,6 @@ note_rec_leaves(Fold *f, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 	{
 		SiftColDeltaPatch pt;
 		int			leaf;
-
 		p = sift_col_delta_decode_col(p, end, &pt);
 		SIFT_INVARIANT(p != NULL, "a column delta page was read before it was checked");
 		if ((leaf = patch_leaf(f->store, pt.attnum)) >= 0)
@@ -339,12 +325,10 @@ survey(Fold *f, const SiftPartDesc *parts, int nparts)
 {
 	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
 	SiftColDeltaPass *pass = sift_col_delta_pass_begin(f->gens, f->ngens, live, nparts, &f->hz, UINT32_MAX);
-
 	f->idx = sift_col_delta_fold_idx_new(f->gens, f->ngens, f->trail.npages);
 	for (int i = 0; i < f->trail.npages; i++)
 	{
 		RecIter		it = trail_iter(&f->trail, i);
-
 		sift_vacuum_delay_point();
 		sift_f2_pace_pages(1);
 		sift_f2_pace_pay();
@@ -395,7 +379,6 @@ static void
 release_wide(Fold *f, const char *ref, uint32 len, SiftExtent **release, int *nrelease)
 {
 	SiftExtVec	v = {0};
-
 	sift_tbl_blob_release_ref(f->rel, ref, len, &v);
 	sift_ext_vec_drain(&v, release, nrelease);
 	if (v.ext != NULL) pfree(v.ext);
@@ -409,7 +392,6 @@ part_scale(Fold *f, uint64 part_gen, int leaf)
 	{
 		MemoryContext old = MemoryContextSwitchTo(f->cx);
 		int			k = 0;
-
 		while (k < f->nparts && f->parts[k].part_gen != part_gen)
 			k++;
 		SIFT_INVARIANT(k < f->nparts && f->store->host->build_col_remap != NULL, "a column delta of leaf %d is of another kind than its column", leaf);
@@ -460,7 +442,6 @@ fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowB
 {
 	Fold	   *f = fold;
 	SiftColDeltaPatchIter it;
-
 	if (!fold_folds_part(f, part_gen))
 		return;
 	it = gran_patches(f, part_gen, granule_id, false);
@@ -470,7 +451,6 @@ fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowB
 		int			leaf = patch_leaf(f->store, pt.attnum);
 		const char *old;
 		uint32		oldlen;
-
 		if (pt.row_ordinal < row0 || pt.row_ordinal - row0 >= (uint32) rows->n)
 			continue;
 		pt.row_ordinal -= row0;
@@ -486,7 +466,6 @@ fold_row_tids(void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint
 {
 	Fold	   *f = fold;
 	SiftColDeltaPatchIter it;
-
 	if (!fold_folds_part(f, part_gen))
 		return;
 	it = gran_patches(f, part_gen, granule_id, true);
@@ -515,7 +494,6 @@ static int
 placed_cmp(const void *a, const void *b)
 {
 	uint64		x = ((const Placed *) a)->tid, y = ((const Placed *) b)->tid;
-
 	return x < y ? -1 : x > y;
 }
 
@@ -525,7 +503,6 @@ placed_at(void *ctx, uint64 tid, uint64 *part_gen, uint32 *granule_id, uint16 *r
 	const Placement *pl = ctx;
 	Placed		key = {.tid = tid};
 	const Placed *p = bsearch(&key, pl->v, pl->n, sizeof(Placed), placed_cmp);
-
 	if (p == NULL)
 		return false;
 	*part_gen = p->part_gen;
@@ -557,7 +534,6 @@ static void
 place_match(void *arg, uint32 granule, uint16 row)
 {
 	PlaceMatch *m = arg;
-
 	if (m->out->n == m->cap)
 		m->twice = true;
 	else
@@ -569,7 +545,6 @@ place_hashed(Relation rel, const SiftPartDesc *d, const SiftPart *part, const Si
 {
 	SiftTidHashProbe probe = {0};
 	PlaceMatch	m = {.out = pl,.cap = nwant,.gen = d->part_gen};
-
 	for (int i = 0; i < nwant && !m.twice; i++)
 	{
 		if (want[i] < d->tid_min || want[i] > d->tid_max)
@@ -601,7 +576,6 @@ place_rows(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, cons
 		SiftGranuleDesc *dir;
 		uint64		len;
 		const SiftTidIndexEntry *tix;
-
 		MemoryContextSwitchTo(pcx);
 		part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
@@ -828,6 +802,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	memcpy(*release + *nrelease, freed, sizeof(SiftExtent) * nfreed);
 	*nrelease += nfreed;
 	pfree(freed);
+	edit->struct_release = t.dir_blks; edit->nstruct_release = t.ndir; t.dir_blks = NULL; t.ndir = 0;
 	*stripped = sift_fxid_max(*stripped, f->stripped);
 	trail_free(&t);
 	return true;
@@ -870,7 +845,7 @@ replace_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const S
 		if (ax != NULL) pfree(ax);
 		release = trail_extents(t, &nrelease);
 		(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, plan->stripped);
-		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.set_col_delta = true,.new_col_delta = anchor,.release = release,.nrelease = nrelease,.committed = &committed});
+		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.set_col_delta = true,.new_col_delta = anchor,.release = release,.nrelease = nrelease,.struct_release = t->dir_blks,.nstruct_release = t->ndir,.committed = &committed});
 		sift_uncommitted_guard_disarm(&guard);
 		pfree(release);
 	}
@@ -930,7 +905,7 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 			int			nrelease;
 			SiftExtent *release = trail_extents(&t, &nrelease);
 
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = e.key_lo,.set_col_delta = true,.new_col_delta = sift_col_delta_anchor_none(),.release = release,.nrelease = nrelease});
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = e.key_lo,.set_col_delta = true,.new_col_delta = sift_col_delta_anchor_none(),.release = release,.nrelease = nrelease,.struct_release = t.dir_blks,.nstruct_release = t.ndir});
 			pfree(release);
 		}
 		else if (FullTransactionIdIsValid(plan.stripped))

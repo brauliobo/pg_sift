@@ -10,6 +10,7 @@
 
 #include "col/f2/meta.h"
 #include "core/compat.h"
+#include "core/f2/manifest/int.h"
 #include "core/f2/vm_xlog.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -25,32 +26,51 @@ sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransact
 	FullTransactionId hi;
 	char	   *page;
 	BlockNumber blk;
-	bool		ok = true;
+	bool volatile ok = true;
 
 	*newest = InvalidFullTransactionId;
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return true;
 	a = sift_manifest_read_col_delta(rel, e);
-	if (!sift_col_delta_anchor_sane(&a) || !sift_col_delta_anchor_has_chain(&a))
+	if (!sift_col_delta_anchor_sane(&a))
 		return false;
+	if (!sift_col_delta_anchor_has_chain(&a))
+		return true;
 	hi = a.max_xid;
 	page = palloc(BLCKSZ);
 	blk = a.delta_head_blkno;
 	if ((a.flags & SIFT_CDLA_INDEXED_DIR) != 0)
 	{
-		for (uint32 seen = 0; blk != InvalidBlockNumber; seen++)
-		{
-			const SiftColDeltaDirHdr *dh;
+		SiftStructRead read;
 
-			if (seen >= a.npages || r.read_dir(r.ctx, blk, page) != NULL || sift_cddir_page_check(page) != NULL)
-			{
+		sift_struct_read_begin(rel, &read);
+		PG_TRY();
+		{
+			SiftPartTailView tv;
+
+			if (sift_partentry_is_tail_backed(e) &&
+				(!sift_part_tail_read_chain(rel, e, 0, 0, &tv) || !tv.has_col_delta ||
+				 tv.col_delta.delta_head_blkno != a.delta_head_blkno))
 				ok = false;
-				break;
+			for (uint32 seen = 0; ok && blk != InvalidBlockNumber; seen++)
+			{
+				const SiftColDeltaDirHdr *dh;
+
+				if (seen >= a.npages || r.read_dir(r.ctx, blk, page) != NULL || sift_cddir_page_check(page) != NULL)
+				{
+					ok = false;
+					break;
+				}
+				dh = sift_cddir_page_hdr(page);
+				hi = sift_fxid_max(hi, dh->max_xid);
+				blk = dh->next_dir_blk;
 			}
-			dh = sift_cddir_page_hdr(page);
-			hi = sift_fxid_max(hi, dh->max_xid);
-			blk = dh->next_dir_blk;
 		}
+		PG_FINALLY();
+		{
+			sift_struct_read_end(&read);
+		}
+		PG_END_TRY();
 	}
 	else
 	{

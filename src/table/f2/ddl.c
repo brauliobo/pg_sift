@@ -490,12 +490,17 @@ sift_tbl_f2_flush_all_slabs(Relation rel)
 		return;
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	for (int i = 0; i < mr.n; i++)
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+	{
+		SiftPartTailView tv;
+
+		sift_part_tail_read(rel, &mr.entries[i], &tv);
+		if (tv.l0_head != InvalidBlockNumber)
 		{
 			if (store == NULL)
 				store = sift_f2_store_open(rel);
 			sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, &store->spec);
 		}
+	}
 	if (mr.entries != NULL)
 		pfree(mr.entries);
 }

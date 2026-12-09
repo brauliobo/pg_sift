@@ -51,21 +51,21 @@ struct SiftTblF2Prune
 static ExecutorStart_hook_type prev_executor_start;
 
 static bool
-key_pruning(const SiftTblF2Prune *p, const SiftPartitionEntry *e, const SiftPartDesc *d)
+key_pruning(const SiftTblF2Prune *p, bool has_col_delta, const SiftPartDesc *d)
 {
-	return p != NULL && (p->plan.state == SIFT_KEY_PLAN_RANGES || p->keys.n_in_vals > 0) && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 && !sift_f2_slab_desc(d);
+	return p != NULL && (p->plan.state == SIFT_KEY_PLAN_RANGES || p->keys.n_in_vals > 0) && !has_col_delta && !sift_f2_slab_desc(d);
 }
 
 bool
-sift_tbl_f2_prune_part(const SiftTblF2Prune *p, const SiftPartitionEntry *e, const SiftPartDesc *d)
+sift_tbl_f2_prune_part(const SiftTblF2Prune *p, bool has_col_delta, const SiftPartDesc *d)
 {
-	return key_pruning(p, e, d) && !sift_f2_part_overlaps(d, &p->keys);
+	return key_pruning(p, has_col_delta, d) && !sift_f2_part_overlaps(d, &p->keys);
 }
 
 int
-sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftF2Spans *spans)
+sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, bool has_col_delta, const SiftPartDesc *d, SiftF2Spans *spans)
 {
-	bool		prune = key_pruning(p, e, d);
+	bool		prune = key_pruning(p, has_col_delta, d);
 	uint32		ngranules = d->ngranules;
 
 	if (prune || ngranules == 0)

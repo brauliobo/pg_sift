@@ -606,13 +606,21 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 		for (int i = 0; i < npages; i++)
 			CheckForSerializableConflictIn(rel, NULL, pages[i]);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		ErrorData  *edata;
+
 		cd->flushing = false;
 		MemoryContextSwitchTo(caller);
+		edata = CopyErrorData();
+		FlushErrorState();
 		sift_mem_delete_release(scratch);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	cd->flushing = false;
+	MemoryContextSwitchTo(caller);
+	sift_mem_delete_release(scratch);
 }
 
 void

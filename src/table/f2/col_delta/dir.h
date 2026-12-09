@@ -82,9 +82,12 @@ extern SiftColDeltaDirEntry sift_cddir_entry_of_page(BlockNumber blk, const char
 extern void sift_cddir_entry_widen(SiftColDeltaDirEntry *e, const SiftColDeltaBatch *b);
 
 extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
+extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
+extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
 extern const char *sift_cddir_page_check(const char *page);
 
 /* The chain of an anchor with a directory: the pages its entries name that the prune (NULL: none) does not leave out */
+extern const char *sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 
 /* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
@@ -115,6 +118,8 @@ typedef struct SiftColDeltaDiskChain
 	Relation	rel;
 	const SiftPartitionEntry *entry;
 	SiftColDeltaAnchor *capture;	/* the anchor is the caller's to publish */
+	BlockNumber tail_blk;		/* PartTail block if tail-backed and already initialized */
+	bool		tail_committed;	/* true when dir_add atomically updated PartTail via CDDIR_APPEND */
 	uint64		gen_next;		/* generations reserved ahead for the pages of all the batches of a chain */
 	uint32		gen_left;
 	SiftNewPageLog new_pages;

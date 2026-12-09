@@ -243,13 +243,13 @@ test_card_ensure_col_manifest_shrink(void)
 
 	/* Step 1: Build and store a card view with 40 granules (stride=1, n_sample=40) at manifest v1. */
 	setup_card_mocks(1, 40);
-	SIFT_CHECK(card_shm_make_key(&mock_rel, &cr, false, &mock_plan, &key));
-	v_orig = build_view(&mock_rel, &cr, &mock_plan, CurrentMemoryContext, sampled, &nsampled);
+	SIFT_CHECK(card_shm_make_key(&mock_rel, &cr, false, &mock_plan, false, &key));
+	v_orig = build_view(&mock_rel, &cr, &mock_plan, false, CurrentMemoryContext, sampled, &nsampled);
 	SIFT_CHECK(v_orig != NULL && v_orig->n_sample == 40);
 	card_shm_store(&mock_rel, &key, (const F2CardView *) v_orig, sampled, nsampled);
 
 	/* Step 2: Load from SHM (needs_chosen = true, n_sample = 40, stride = 1). */
-	v_shm = card_shm_load(&mock_rel, &key, false, CurrentMemoryContext, sampled, &nsampled);
+	v_shm = card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
 	SIFT_CHECK(v_shm != NULL && v_shm->n_sample == 40);
 	fv_shm = (F2CardView *) v_shm;
 	SIFT_CHECK(fv_shm->needs_chosen);
@@ -268,7 +268,7 @@ test_card_ensure_col_manifest_shrink(void)
 
 	/* Step 4: Verify SHM slot was NOT poisoned with v2's col_loaded=1 under v1's key! */
 	{
-		SiftCardStatsView *v_again = card_shm_load(&mock_rel, &key, false, CurrentMemoryContext, sampled, &nsampled);
+		SiftCardStatsView *v_again = card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
 
 		SIFT_CHECK(v_again != NULL);
 		SIFT_CHECKF(((F2CardView *) v_again)->col_loaded[0] == 0,

@@ -99,9 +99,10 @@ sift_vk_set_host_budget(SiftVk *vk, uint64_t bytes)
 {
 }
 
-void
+int
 sift_xact_callback(XactCallback callback, void *arg)
 {
+	return 0;
 }
 
 void

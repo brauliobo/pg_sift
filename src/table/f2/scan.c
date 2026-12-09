@@ -43,7 +43,7 @@
 
 #define SIFT_TBL_PAR_MAX_UNITS	65536
 
-typedef struct ScanPartRef { SiftPartitionEntry entry; SiftPartDesc desc; } ScanPartRef;
+typedef struct ScanPartRef { SiftPartitionEntry entry; SiftPartDesc desc; SiftColDeltaAnchor col_delta; BlockNumber l0_head, pd_head; uint64 manifest_ver; bool has_col_delta; } ScanPartRef;
 typedef struct ScanUnit { uint32 part_idx, first, n; } ScanUnit;
 StaticAssertDecl(sizeof(ScanUnit) == 12, "ScanUnit must be 12 bytes");
 
@@ -62,7 +62,6 @@ par_queue_init(SiftTblF2Parallel *par)
 {
 	/* check-memory: allow the units are those the leader listed in shared memory, one 4-byte count each */
 	uint32	   *granules = MemoryContextAllocHuge(CurrentMemoryContext, Max(par->nunits, 1) * sizeof(uint32));
-
 	for (uint64 i = 0; i < par->nunits; i++)
 		granules[i] = par->units[i].n;
 	sift_morsel_init(par_queue(par), (uint32) par->nunits, granules, max_parallel_workers_per_gather + 1);
@@ -76,15 +75,17 @@ static uint32
 par_unit_granules(const SiftPlanSnapshot *v, const SiftTblF2Prune *prune)
 {
 	uint64		gran_rows = (uint64) Max(sift_f2_granule_rows(), 1), est = 0;
-
 	for (int p = 0; p < v->npartitions; p++)
+	{
+		bool		has_cd = v->tails != NULL ? v->tails[p].has_col_delta : (v->partitions[p].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 		for (int i = 0; i < v->partlists[p].nparts; i++)
 		{
 			const SiftPartDesc *d = &v->partlists[p].parts[i];
 
-			if (!sift_tbl_f2_prune_part(prune, &v->partitions[p], d))
+			if (!sift_tbl_f2_prune_part(prune, has_cd, d))
 				est += Max((d->nrows + gran_rows - 1) / gran_rows, 1);
 		}
+	}
 	if (est <= (uint64) SIFT_TBL_PAR_MAX_UNITS * SIFT_TBL_SCAN_UNIT_GRANULES)
 		return SIFT_TBL_SCAN_UNIT_GRANULES;
 	return (uint32) Min(Max((est + SIFT_TBL_PAR_MAX_UNITS - 1) / SIFT_TBL_PAR_MAX_UNITS, SIFT_TBL_SCAN_UNIT_GRANULES), PG_UINT32_MAX);
@@ -98,16 +99,20 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 	SiftF2Spans spans;
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;
+	const SiftPartTailView *tv;
+	bool		has_cd;
 	int			nspans;
 
 	while (c->part < v->npartitions && c->next >= v->partlists[c->part].nparts) { c->part++; c->next = 0; }
 	if (c->part >= v->npartitions)
 		return false;
 	e = &v->partitions[c->part];
+	tv = v->tails != NULL ? &v->tails[c->part] : NULL;
+	has_cd = tv != NULL ? tv->has_col_delta : sift_part_has_col_delta(rel, e);
 	d = &v->partlists[c->part].parts[c->next++];
-	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, e, d))
+	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, has_cd, d))
 		return true;
-	nspans = sift_tbl_f2_prune_spans(prune, rel, store, e, d, &spans);
+	nspans = sift_tbl_f2_prune_spans(prune, rel, store, e, has_cd, d, &spans);
 	if (nspans > 0)
 	{
 		uint32		part_idx = (uint32) out->nparts;
@@ -115,7 +120,8 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 		if (out->nparts == out->parts_cap)
 			/* check-memory: allow deduplicated part descriptors for the scan */
 			out->parts = repalloc_huge(out->parts, sizeof(ScanPartRef) * (Size) (out->parts_cap *= 2));
-		out->parts[out->nparts++] = (ScanPartRef) {*e, *d};
+		out->parts[out->nparts++] = (ScanPartRef) {*e, *d, tv != NULL ? tv->col_delta : sift_col_delta_anchor_none(),
+			tv != NULL ? tv->l0_head : e->l0_slab_blk, tv != NULL ? tv->pd_head : e->pend_del_blk, v->manifest_version, has_cd};
 		for (int i = 0; i < nspans; i++)
 			for (uint32 g = spans.items[i][0]; g < spans.items[i][1]; g += unit_gran)
 			{
@@ -371,7 +377,7 @@ sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKe
 	}
 	else if (by_ordinal)
 	{
-		s->cursor.view = sift_f2_view(rel, s->store, s->cx);
+		s->cursor.view = sift_col_delta_scan_set_view(s->delta, sift_f2_view(rel, s->store, s->cx));
 		s->parts_cap = 16;
 		s->parts = MemoryContextAlloc(s->cx, sizeof(ScanPartRef) * s->parts_cap);
 		s->units_cap = 16;
@@ -395,33 +401,10 @@ sift_tbl_f2_scan_set_snapshot(TableScanDesc scan, Snapshot snapshot)
 	sift_tbl_f2_predicate_scan(s->base.rs_rd, snapshot);
 }
 
-void
-sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot)
-{
-	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
-	s->alive_snap = snapshot;
-	sift_tbl_f2_vis_begin(&s->alive_vis, s->base.rs_rd, snapshot);
-}
-
-bool
-sift_tbl_f2_scan_row_alive(TableScanDesc scan)
-{
-	const SiftTblF2Scan *s = (const SiftTblF2Scan *) scan;
-
-	return (s->alive[s->r / 64] >> (s->r % 64)) & 1;
-}
-
-bool
-sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan)
-{
-	return ((SiftTblF2Scan *) scan)->saw_col_delta;
-}
-
-void
-sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune)
-{
-	((SiftTblF2Scan *) scan)->prune = prune;
-}
+void sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot) { ((SiftTblF2Scan *) scan)->alive_snap = snapshot; sift_tbl_f2_vis_begin(&((SiftTblF2Scan *) scan)->alive_vis, scan->rs_rd, snapshot); }
+bool sift_tbl_f2_scan_row_alive(TableScanDesc scan) { const SiftTblF2Scan *s = (const SiftTblF2Scan *) scan; return (s->alive[s->r / 64] >> (s->r % 64)) & 1; }
+bool sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan) { return ((SiftTblF2Scan *) scan)->saw_col_delta; }
+void sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune) { ((SiftTblF2Scan *) scan)->prune = prune; }
 
 static void
 drop_pin(SiftTblF2Scan *s)
@@ -439,8 +422,10 @@ part_pin(SiftTblF2Scan *s, const ScanUnit *u)
 	if (s->pin == NULL || s->pin_part_id != p->entry.part_id || s->pin->desc.part_gen != p->desc.part_gen || s->pin->desc.header_blk != p->desc.header_blk)
 	{
 		drop_pin(s);
-		s->saw_col_delta |= (p->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+		s->saw_col_delta |= p->has_col_delta;
 		s->pin_part_id = p->entry.part_id;
+		if (s->par != NULL)
+			sift_col_delta_scan_set_tail(s->delta, &p->entry, &(SiftPartTailView) {.tail_blk = sift_partentry_disk_tail_blk(&p->entry),.l0_head = p->l0_head,.pd_head = p->pd_head,.col_delta = p->col_delta,.tail_backed = sift_partentry_is_tail_backed(&p->entry),.has_col_delta = p->has_col_delta}, p->manifest_ver);
 		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &p->desc, (uint32) p->entry.part_id));
 	}
 	return s->pin;
@@ -488,7 +473,7 @@ rescan_after_flush(SiftTblF2Scan *s)
 	s->pdel_valid = false;
 	if (s->par != NULL || s->cursor.view == NULL)
 		return;
-	s->cursor.view = sift_f2_view(s->base.rs_rd, s->store, s->cx);
+	s->cursor.view = sift_col_delta_scan_set_view(s->delta, sift_f2_view(s->base.rs_rd, s->store, s->cx));
 	scan_units_restart(s);
 }
 
@@ -517,16 +502,18 @@ unit_of(const SiftTblF2Scan *s, int64 G)
 }
 
 static void
-select_pending(SiftTblF2Scan *s, const SiftPartitionEntry *entry)
+select_pending(SiftTblF2Scan *s, const SiftPartitionEntry *entry, BlockNumber pd_head, bool have_pd)
 {
 	if (s->pdel_valid && s->pdel_part == entry->part_id)
 		return;
 	sift_pdel_idx_free(s->pdel);
-	s->pdel = sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->base.rs_snapshot);
+	s->pdel = have_pd ? sift_tbl_f2_pending_index_head(s->base.rs_rd, entry->part_id, pd_head, s->base.rs_snapshot)
+		: sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->base.rs_snapshot);
 	if (s->alive_snap != NULL)
 	{
 		sift_pdel_idx_free(s->alive_pdel);
-		s->alive_pdel = sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->alive_snap);
+		s->alive_pdel = have_pd ? sift_tbl_f2_pending_index_head(s->base.rs_rd, entry->part_id, pd_head, s->alive_snap)
+			: sift_tbl_f2_pending_index(s->base.rs_rd, entry, s->alive_snap);
 	}
 	s->pdel_part = entry->part_id;
 	s->pdel_valid = true;
@@ -564,7 +551,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 		? sift_f2_gbuf_load_maint(s->base.rs_rd, sift_f2_gbuf_hold(sift_f2_gbuf_open_sliced(s->base.rs_rd, s->store, pin, g, s->cx)))
 		: sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
 	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
-	select_pending(s, &p->entry);
+	select_pending(s, &p->entry, p->pd_head, true);
 	inserted = sift_tbl_f2_vis_inserts(&s->vis, s->gb, s->sel);
 	s->deleted = (s->base.rs_flags & SO_TYPE_ANALYZE) != 0 && inserted < s->gb->nrows ? sift_tbl_f2_vis_failed_inserts(s->gb, s->sel) : 0;
 	n = inserted == 0 ? 0 : sift_tbl_f2_vis_deletes(&s->vis, s->gb, s->pdel, s->sel);
@@ -864,7 +851,7 @@ page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 	const SiftColDeltaGranMap *gm = sift_col_delta_scan_map(pl->s->delta, entry, gb);
 	SiftColDeltaPartMap *pm = sift_col_delta_scan_part_map(pl->s->delta);
 
-	select_pending(pl->s, entry);
+	select_pending(pl->s, entry, InvalidBlockNumber, false);
 	if (gm != NULL)
 		sift_col_delta_part_map_hold_in(pg->cx, pm);
 	for (uint16 r = first_row_from(gb, (uint64) pl->vblock << 16); r < gb->nrows; r++)
@@ -965,32 +952,20 @@ sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner)
 void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets) { page_load((SiftTblF2Scan *) scan, vblock, offsets, noffsets); }
 bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot) { return page_emit((SiftTblF2Scan *) scan, slot); }
 
-OffsetNumber
-sift_tbl_f2_scan_page_max_off(TableScanDesc scan)
+OffsetNumber sift_tbl_f2_scan_page_max_off(TableScanDesc scan)
 {
 	SiftTblF2Page *pg = ((SiftTblF2Scan *) scan)->page;
-
 	return pg->n > 0 ? pg->rows[pg->n - 1].off : InvalidOffsetNumber;
 }
 
-bool
-sift_tbl_f2_scan_page_seek(TableScanDesc scan, OffsetNumber off)
+bool sift_tbl_f2_scan_page_seek(TableScanDesc scan, OffsetNumber off)
 {
 	SiftTblF2Page *pg = ((SiftTblF2Scan *) scan)->page;
-
-	while (pg->pos < pg->n && pg->rows[pg->pos].off < off)
-		pg->pos++;
+	while (pg->pos < pg->n && pg->rows[pg->pos].off < off) pg->pos++;
 	return pg->pos < pg->n && pg->rows[pg->pos].off == off;
 }
 
-SiftTblF2Sample **
-sift_tbl_f2_scan_sample_slot(TableScanDesc scan)
-{
-	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
-
-	page_ensure(s);
-	return &s->page->sample;
-}
+SiftTblF2Sample **sift_tbl_f2_scan_sample_slot(TableScanDesc scan) { page_ensure((SiftTblF2Scan *) scan); return &((SiftTblF2Scan *) scan)->page->sample; }
 
 bool
 sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid)
