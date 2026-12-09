@@ -304,8 +304,6 @@ cuts(Cur *c, double *cut)
 static const char *
 bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *leaf)
 {
-	const SiftColDef *d;
-
 	*leaf = find_elem_leaf(s, name);
 	if (*leaf < 0)
 		*leaf = find_leaf(s, name);
@@ -313,7 +311,14 @@ bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *le
 		*leaf = find_path_leaf(s, name);
 	if (*leaf < 0)
 		return NULL;
-	d = &s->cols[*leaf];
+	return sift_preagg_bucket_check(&s->cols[*leaf], name, cut);
+}
+
+const char *
+sift_preagg_bucket_check(const SiftColDef *d, const char *name, const double *cut)
+{
+	if (!isfinite(cut[0]) || !isfinite(cut[1]) || cut[0] >= cut[1])
+		return "buckets require two finite ascending cuts";
 	if (d->store != SIFT_COLS_INT && d->store != SIFT_COLS_F4 && d->store != SIFT_COLS_F8)
 		return psprintf("bucket leaf \"%s\" is not a number", name);
 	if (d->store == SIFT_COLS_INT && d->scale > 0)

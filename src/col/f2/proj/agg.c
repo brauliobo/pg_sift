@@ -11,7 +11,7 @@
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/proj/proj.h"
-#include "core/int128.h"
+#include "col/f2/preagg/measure.h"
 #include "core/memtrack.h"
 
 /* Where the stored columns of a measure are in the layout of the part a row is absorbed from: found once for the layout, not for each row */
@@ -145,7 +145,7 @@ sift_proj_cube_new(const SiftProjSpec *s, const SiftProjColumns *cols)
 	c->cols = cols;
 	c->settled = true;
 	c->key_bytes = sizeof(SiftProjGroup) + s->nkeys * sizeof(SiftCell);
-	c->group_bytes = c->key_bytes + _Alignof(SiftProjMState) - 1 + s->nmeas * sizeof(SiftProjMState);
+	c->group_bytes = c->key_bytes + _Alignof(SiftPreaggMeasure) - 1 + s->nmeas * sizeof(SiftPreaggMeasure);
 	c->groups = SlabContextCreate(cx, "sift projection groups", SLAB_DEFAULT_BLOCK_SIZE, c->group_bytes);
 	for (int i = 0; i < s->nmeas; i++)
 		c->filters[i] = sift_proj_compile_preds(cx, c->spec.meas[i].filter, c->spec.meas[i].nfilter);
@@ -190,7 +190,7 @@ proj_group_init(const void *probe, uint64 id)
 	for (int i = 0; i < c->spec.nkeys; i++)
 		if (!key[i].isnull && key_kind(&c->spec, c->cols, i) == SIFT_CELL_STR && key[i].s != NULL)
 			g->key[i].s = sift_str_arena_copy(&c->strs, key[i].s, key[i].slen);
-	g->st = (SiftProjMState *) TYPEALIGN(_Alignof(SiftProjMState), (uintptr_t) g + c->key_bytes);
+	g->st = (SiftPreaggMeasure *) TYPEALIGN(_Alignof(SiftPreaggMeasure), (uintptr_t) g + c->key_bytes);
 	c->g[id] = g;
 }
 
@@ -210,34 +210,6 @@ group_for(SiftProjCube *c, const SiftCell *key)
 	return c->g[id];
 }
 
-/* PostgreSQL's order of float8: NaN is greater than every number and equal to itself */
-static bool
-f8_less(double a, double b)
-{
-	return isnan(b) ? !isnan(a) : (!isnan(a) && a < b);
-}
-
-static void
-take_extreme(SiftProjMState *st, SiftCellKind kind, bool is_min, bool has, int64 i, double f)
-{
-	bool		better;
-
-	if (!has)
-		return;
-	if (!st->has)
-		better = true;
-	else if (kind == SIFT_CELL_F8)
-		better = is_min ? f8_less(f, st->mf) : f8_less(st->mf, f);
-	else
-		better = is_min ? i < st->mi : i > st->mi;
-	if (better)
-	{
-		st->has = true;
-		st->mi = i;
-		st->mf = f;
-	}
-}
-
 bool
 sift_proj_spec_preds_pass(const SiftProjSpecPred *p, int n, const SiftCell *row)
 {
@@ -254,33 +226,29 @@ sift_proj_spec_preds_pass(const SiftProjSpecPred *p, int n, const SiftCell *row)
 }
 
 static void
-measure_add(SiftProjMState *st, const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftProjPred *filters, const SiftCell *row, int sign)
+measure_add(SiftPreaggMeasure *st, const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftProjPred *filters, const SiftCell *row, int sign)
 {
 	const SiftCell *x = m->leaf >= 0 ? &row[m->leaf] : NULL;
 
-	if (!sift_proj_preds_pass(filters, m->nfilter, row))
+	if (!sift_proj_preds_pass(filters, m->nfilter, row) || (x != NULL && x->isnull))
 		return;
 	switch (m->fn)
 	{
 		case SPM_COUNT_DISTINCT:
 			break;
 		case SPM_COUNT_STAR:
-			st->cnt += sign;
-			break;
 		case SPM_COUNT:
-			st->cnt += x->isnull ? 0 : sign;
+			st->count_nonnull += sign;
 			break;
 		case SPM_SUM:
 		case SPM_AVG:
-			if (!x->isnull)
-			{
-				st->sum += sign * (int128) x->i;
-				st->cnt += sign;
-			}
+			sift_preagg_sum_i64(st, x->i, sign);
 			break;
 		default:
-			if (!x->isnull)
-				take_extreme(st, cols->col[m->leaf].kind, m->fn == SPM_MIN, true, x->i, x->f);
+			if (cols->col[m->leaf].kind == SIFT_CELL_F8)
+				sift_preagg_add_f8(st, x->f, false);
+			else
+				sift_preagg_add_i64(st, x->i);
 			break;
 	}
 }
@@ -355,51 +323,37 @@ stored_cols_of(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLayoutCol
 	return sc;
 }
 
-static SiftProjMState
-state_of_stored(const SiftProjSpec *src, const int *at, int m, const SiftCell *stored)
+static SiftPreaggMeasure
+state_of_stored(const SiftProjMeasure *m, const SiftProjColumns *cols, const int *at, const SiftCell *stored)
 {
-	SiftProjMState st = {0};
+	const SiftCell *x = &stored[at[0]];
+	SiftPreaggMeasure st = {0};
 
-	switch (src->meas[m].fn)
-	{
-		case SPM_COUNT_STAR:
-		case SPM_COUNT:
-			st.cnt = stored[at[0]].i;
-			break;
-		case SPM_SUM:
-		case SPM_AVG:
-			st.sum = sift_i128_from_parts(stored[at[0]].i, (uint64) stored[at[1]].i);
-			st.cnt = stored[at[2]].i;
-			break;
-		default:
-			st.has = !stored[at[0]].isnull;
-			st.mi = stored[at[0]].i;
-			st.mf = stored[at[0]].f;
-			break;
-	}
-	return st;
-}
-
-static void
-measure_merge(SiftProjMState *dst, const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftProjMState *in)
-{
 	switch (m->fn)
 	{
 		case SPM_COUNT_DISTINCT:
 			break;
 		case SPM_COUNT_STAR:
 		case SPM_COUNT:
-			dst->cnt += in->cnt;
+			st.count_nonnull = x->i;
 			break;
 		case SPM_SUM:
 		case SPM_AVG:
-			dst->sum += in->sum;
-			dst->cnt += in->cnt;
+			st.u.i.sum_hi = x->i;
+			st.u.i.sum_lo = stored[at[1]].i;
+			st.count_nonnull = stored[at[2]].i;
 			break;
 		default:
-			take_extreme(dst, cols->col[m->leaf].kind, m->fn == SPM_MIN, in->has, in->mi, in->mf);
+			if (!x->isnull)
+			{
+				if (cols->col[m->leaf].kind == SIFT_CELL_F8)
+					sift_preagg_add_f8(&st, x->f, false);
+				else
+					sift_preagg_add_i64(&st, x->i);
+			}
 			break;
 	}
+	return st;
 }
 
 /* A FILTER of the query that names group columns of the stored row only: tested on the stored key cells, laid out as the relation's columns */
@@ -434,12 +388,19 @@ sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLa
 	g->rows += rows;
 	for (int j = 0; j < c->spec.nmeas; j++)
 	{
-		SiftProjMState in;
+		const SiftProjMeasure *dst = &c->spec.meas[j];
+		const int	m = map->src_meas[j];
+		SiftPreaggMeasure in;
+		bool		ok;
 
-		if (map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, src, j, stored))
+		if (dst->fn == SPM_COUNT_DISTINCT ||
+			(map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, src, j, stored)))
 			continue;
-		in = map->src_meas[j] < 0 ? (SiftProjMState) {.cnt = rows} : state_of_stored(src, sc->at[map->src_meas[j]], map->src_meas[j], stored);
-		measure_merge(&g->st[j], &c->spec.meas[j], c->cols, &in);
+		in = m < 0 ? (SiftPreaggMeasure) {.count_nonnull = rows} : state_of_stored(&src->meas[m], c->cols, sc->at[m], stored);
+		if (dst->fn == SPM_COUNT)
+			in = (SiftPreaggMeasure) {.count_nonnull = in.count_nonnull};
+		ok = sift_preagg_measure_merge(&g->st[j], &in);
+		SIFT_INVARIANT(ok, "projection measure states are compatible");
 	}
 }
 
@@ -533,7 +494,7 @@ int_cell(int64 v)
 }
 
 static void
-stored_measure(const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftProjMState *st, SiftCell **at)
+stored_measure(const SiftProjMeasure *m, const SiftProjColumns *cols, const SiftPreaggMeasure *st, SiftCell **at)
 {
 	SiftCell   *o = *at;
 
@@ -543,18 +504,24 @@ stored_measure(const SiftProjMeasure *m, const SiftProjColumns *cols, const Sift
 			break;
 		case SPM_COUNT_STAR:
 		case SPM_COUNT:
-			*o++ = int_cell(st->cnt);
+			*o++ = int_cell(st->count_nonnull);
 			break;
 		case SPM_SUM:
 		case SPM_AVG:
-			*o++ = int_cell((int64) (st->sum >> 64));
-			*o++ = int_cell((int64) (uint64) st->sum);
-			*o++ = int_cell(st->cnt);
+			*o++ = int_cell(st->u.i.sum_hi);
+			*o++ = int_cell(st->u.i.sum_lo);
+			*o++ = int_cell(st->count_nonnull);
 			break;
 		default:
-			*o = (SiftCell) {.isnull = !st->has,.i = st->mi,.f = st->mf};
+			*o = (SiftCell) {.isnull = st->count_nonnull == 0};
+			if (!o->isnull)
+			{
+				if (cols->col[m->leaf].kind == SIFT_CELL_F8)
+					o->f = sift_preagg_extreme_f8(st, m->fn == SPM_MIN);
+				else
+					o->i = sift_preagg_extreme_i64(st, m->fn == SPM_MIN);
+			}
 			o++;
-			(void) cols;
 			break;
 	}
 	*at = o;

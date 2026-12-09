@@ -18,6 +18,7 @@
 #include "utils/uuid.h"
 
 #include "agg/win/datebin.h"
+#include "col/f2/preagg/measure.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/exec.h"
@@ -36,7 +37,7 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 	static const struct
 	{
 		SiftAggKind	kind;
-		SiftProjMeasureFn fn;
+		SiftPreaggMeasureFn fn;
 	}			map[] = {{SAGG_COUNT_STAR, SPM_COUNT_STAR}, {SAGG_COUNT, SPM_COUNT}, {SAGG_SUM, SPM_SUM}, {SAGG_AVG, SPM_AVG}, {SAGG_MIN, SPM_MIN}, {SAGG_MAX, SPM_MAX},
 	{SAGG_COUNT_DISTINCT, SPM_COUNT_DISTINCT}};
 
@@ -206,7 +207,7 @@ typedef struct SiftProjStream
 	uint8		key_scales[SIFT_PROJ_MAX_COLS];
 	SiftAggCol	key[SIFT_PROJ_MAX_COLS];
 	SiftAggCall agg[SIFT_PROJ_MAX_COLS];
-	SiftProjMState empty_st[SIFT_PROJ_MAX_COLS];
+	SiftPreaggMeasure empty_st[SIFT_PROJ_MAX_COLS];
 } SiftProjStream;
 
 static Datum
@@ -263,25 +264,25 @@ stream_open(const SiftF2Store *store, const SiftAggSpec *spec, SiftProjCube *cub
 }
 
 static Datum
-agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftProjMState *st, bool *isnull)
+agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftPreaggMeasure *st, bool *isnull)
 {
-	SiftI128	sum = {.lo = (uint64) st->sum,.hi = (int64) (st->sum >> 64)};
+	SiftI128	sum = {.lo = (uint64) st->u.i.sum_lo,.hi = st->u.i.sum_hi};
 
 	*isnull = false;
 	switch (a->kind)
 	{
 		case SAGG_COUNT_STAR:
-			return Int64GetDatum(a->fclause != 0 ? st->cnt : g->rows);
+			return Int64GetDatum(a->fclause != 0 ? st->count_nonnull : g->rows);
 		case SAGG_COUNT:
 		case SAGG_COUNT_DISTINCT:
-			return Int64GetDatum(st->cnt);
+			return Int64GetDatum(st->count_nonnull);
 		case SAGG_SUM:
 		case SAGG_AVG:
-			*isnull = st->cnt == 0;
-			if (st->cnt == 0)
+			*isnull = st->count_nonnull == 0;
+			if (st->count_nonnull == 0)
 				return (Datum) 0;
 			if (a->kind == SAGG_AVG)
-				return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(sum, a->arg.scale), NumericGetDatum(int64_to_numeric(st->cnt)));
+				return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(sum, a->arg.scale), NumericGetDatum(int64_to_numeric(st->count_nonnull)));
 			if (a->restype == INT8OID)
 			{
 				if ((sum.hi == 0 && (int64) sum.lo >= 0) || (sum.hi == -1 && (int64) sum.lo < 0))
@@ -290,16 +291,20 @@ agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftProjMState *st
 			}
 			return sift_agg_scaled_numeric(sum, a->arg.scale);
 		default:
-			*isnull = !st->has;
-			if (!st->has)
+			*isnull = st->count_nonnull == 0;
+			if (*isnull)
 				return (Datum) 0;
 			if (a->arg.typid == FLOAT4OID)
-				return Float4GetDatum((float4) st->mf);
+				return Float4GetDatum((float4) sift_preagg_extreme_f8(st, a->kind == SAGG_MIN));
 			if (a->arg.typid == FLOAT8OID)
-				return Float8GetDatum(st->mf);
-			if (a->arg.typid == NUMERICOID)
-				return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) st->mi,.hi = st->mi < 0 ? -1 : 0}, a->arg.scale);
-			return int_datum(a->arg.typid, st->mi);
+				return Float8GetDatum(sift_preagg_extreme_f8(st, a->kind == SAGG_MIN));
+			{
+				const int64 v = sift_preagg_extreme_i64(st, a->kind == SAGG_MIN);
+
+				if (a->arg.typid == NUMERICOID)
+					return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) v,.hi = v < 0 ? -1 : 0}, a->arg.scale);
+				return int_datum(a->arg.typid, v);
+			}
 	}
 }
 

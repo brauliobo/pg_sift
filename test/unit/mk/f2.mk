@@ -6,7 +6,8 @@ F2_TESTS = col/f2/check_blocks core/xid_cache core/f2/fsm_corrupt_pages core/f2/
 
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
-PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c
+PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SKETCH)
 
 LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
@@ -155,12 +156,13 @@ LIB_col/f2/compact/hybrid_splice = $(PREAGG_BUILD) col/f2/key/enc.c col/f2/key/m
 TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux
 XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c
+LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c $(PREAGG_SKETCH)
 
 TESTS += col/f2/preagg_hybrid_safety
 AUTOSTUB += col/f2/preagg_hybrid_safety
 XFLAGS_col/f2/preagg_hybrid_safety = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
-LIB_col/f2/preagg_hybrid_safety = core/par/arena.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/delta.c
+LIB_col/f2/preagg_hybrid_safety = core/par/arena.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/delta.c \
+                                   col/f2/proj/spec.c col/f2/proj/spec_util.c col/f2/agg/proj/pred.c
 
 TESTS += col/f2/cube/sdict_grow
 AUTOSTUB += col/f2/cube/sdict_grow
@@ -205,3 +207,7 @@ LIB_col/f2/cube/ent_month = $(filter-out col/f2/cube/ent_month.c,$(LIB_col/f2/cu
 TESTS += col/f2/preagg/merge
 AUTOSTUB += col/f2/preagg/merge
 LIB_col/f2/preagg/merge = $(PREAGG_BUILD) col/f2/preagg/merge.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+
+TESTS += col/f2/preagg/path
+AUTOSTUB += col/f2/preagg/path
+LIB_col/f2/preagg/path = col/f2/preagg/path.c col/f2/preagg/decl.c

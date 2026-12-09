@@ -8,8 +8,8 @@
  * columns carry a value the cube cannot keep (an exception), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
  *
  * Layout: SiftPreaggSecHdr, SiftPreaggCubeDesc[ncubes] at cubes_off, then for each cube uint32 cell_first[ngranules + 1] at gran_dir_off and the cells at cells_off, each cell a
- * SiftPreaggGroupHdr, SiftPreaggMeasure[nmeasures], SiftPreaggBins when the cube has bins (bin_meas) and SiftPreaggDistRef[ndistinct]; the sets of distinct values are one stream at dist_off.
- * Every offset is from the start of the section.
+ * SiftPreaggGroupHdr, measures, optional bins and per-fact data, and the distinct references. Version 3 places the sketch specs between the granule directory and the cells, and puts
+ * the sketch references before the distinct references in each cell. Both kinds of references address the stream at dist_off. The other offsets are from the start of the section.
  */
 #ifndef SIFT_PREAGG_V2_H
 #define SIFT_PREAGG_V2_H
@@ -23,10 +23,12 @@
 
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 #define SIFT_PREAGG_VERSION		2
+#define SIFT_PREAGG_SKETCH_VERSION	3
 #define SIFT_PREAGG_MAX_CUBES	48
 #define SIFT_PREAGG_MAX_DIMS	4
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
+#define SIFT_PREAGG_MAX_SKETCHES SIFT_PREAGG_MAX_MEAS
 #define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
 #define SIFT_DERIVED_LEAF_BASE 0xFF00
 #define SIFT_DERIVED_LEAF(i) (SIFT_DERIVED_LEAF_BASE + (i))
@@ -43,7 +45,7 @@ typedef struct SiftPreaggSecHdr
 	uint32		ngranules;
 	uint32		flags;			/* SIFT_PAG_* */
 	uint64		cubes_off;		/* SiftPreaggCubeDesc[ncubes], 8-byte aligned */
-	uint64		dist_off;		/* the stream of the sets of distinct values (0: none) */
+	uint64		dist_off;		/* the stream of distinct sets and sketch blobs (0: none) */
 } SiftPreaggSecHdr;
 
 StaticAssertDecl(sizeof(SiftPreaggSecHdr) == 32, "SiftPreaggSecHdr must be 32 bytes");
@@ -164,13 +166,43 @@ typedef struct SiftPreaggCubeDesc
 	uint16		dist_leaf[SIFT_PREAGG_MAX_DIST];
 	uint32		max_groups_per_gran;
 	uint8		bin_meas;		/* 1 + the measure whose values every cell counts in SiftPreaggBins, 0: none */
-	uint8		pad0;
+	uint8		nsketches;		/* version 3: specs immediately before cells_off */
 	uint16		enum_leaf;		/* SIFT_PCUBE_ELEM_ENUM: dict-coded string leaf of the same array */
 	uint8		pad[4];
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
 StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 88, "SiftPreaggCubeDesc must be 88 bytes");
+
+static inline uint64
+sift_pag_sketches_offset(const SiftPreaggCubeDesc *cd, uint32 ngranules)
+{
+	return cd->gran_dir_off + MAXALIGN(((uint64) ngranules + 1) * sizeof(uint32));
+}
+
+typedef enum SiftPreaggSketchKind
+{
+	SIFT_PSK_HLL32 = 1,
+	SIFT_PSK_HLL64,
+	SIFT_PSK_HLL_BYTES,
+	SIFT_PSK_KLL,
+	SIFT_PSK_KLL_DATE,
+	SIFT_PSK_KLL_TIMESTAMP
+} SiftPreaggSketchKind;
+
+typedef struct SiftPreaggSketchSpec
+{
+	uint16		leaf;
+	uint16		kind;
+	uint16		k;
+	uint16		pad;
+} SiftPreaggSketchSpec;
+
+typedef struct SiftPreaggSketchRef
+{
+	uint32		off;
+	uint32		len;
+} SiftPreaggSketchRef;
 
 #define SIFT_PM_HAS_NAN			(UINT32_C(1) << 0)
 #define SIFT_PM_HAS_PINF		(UINT32_C(1) << 1)
@@ -377,7 +409,8 @@ sift_pag_cell_ndist(const SiftPreaggCubeDesc *c)
 static inline uint32
 sift_pag_cell_size(const SiftPreaggCubeDesc *c)
 {
-	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c) + sift_pag_cell_ndist(c) * sizeof(SiftPreaggDistRef);
+	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c) + sift_pag_cell_ndist(c) * sizeof(SiftPreaggDistRef) +
+		c->nsketches * sizeof(SiftPreaggSketchRef);
 }
 
 /* The cells of granule g, cell_first pf[g] to pf[g + 1], lie within a section of slen bytes */
@@ -438,7 +471,13 @@ sift_pag_fact_enum_nn(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp
 static inline const SiftPreaggDistRef *
 sift_pag_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int d)
 {
-	return (const SiftPreaggDistRef *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c)) + d;
+	return (const SiftPreaggDistRef *) ((const char *) grp + sift_pag_cell_size(c)) - sift_pag_cell_ndist(c) + d;
+}
+
+static inline const SiftPreaggSketchRef *
+sift_pag_sketch(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int s)
+{
+	return (const SiftPreaggSketchRef *) sift_pag_dist(c, grp, 0) - c->nsketches + s;
 }
 
 static inline const SiftPreaggDistRef *
@@ -487,6 +526,9 @@ extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftC
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 
+struct SiftColDef;
+extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const char *name, const double *cut);
+
 /* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan
 {
@@ -494,6 +536,7 @@ typedef struct SiftPreaggPlan
 	int			ncols;			/* of the rows */
 	uint64		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
 } SiftPreaggPlan;
 
 /* Parts sharing a plan reuse its cubes when their columns hold them. */
@@ -579,9 +622,13 @@ extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
 extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
-extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
+extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
+									 const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
+									 uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
 
+extern bool sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *group, const char *sec,
+									  uint64 len, SiftPartBuf *data);
 extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
 
 /* ---- joining ---- */
@@ -589,7 +636,7 @@ extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggC
 struct SiftPart;
 /* The section of the parts joined end to end (dir: the granules of the joined part; decl: what the option preagg declares, NULL: nothing), or NULL when their cubes are not the same */
 /* Whether the cells and sets of a section of ng granules assemble: ncells, the cells of the cube that grew, fit 32 bits and no offset passes preagg_off_max */
-extern bool sift_preagg_v2_cells_fit(int ncubes, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells);
+extern bool sift_preagg_v2_cells_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells);
 extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
 /* The cube is one decl declares (decl NULL: none is): a cube of the rows when the rows are declared, or a cube of the elements of a list whose dimensions the rollup names */
 extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);
@@ -608,6 +655,7 @@ typedef struct SiftPreaggPart
 	const struct SiftPart *part;
 	SiftPreaggSecHdr hdr;
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
 	uint64		sec_len;
 	uint64		sec_base;
 	uint16		sec_tag;

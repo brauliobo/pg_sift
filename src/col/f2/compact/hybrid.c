@@ -96,17 +96,8 @@ same_preagg_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b)
 		const SiftPreaggCubeDesc *ca = &a->cube[k],
 				   *cb = &b->cube[k];
 
-		if (((ca->flags ^ cb->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) != 0 ||
-			((ca->flags & SIFT_PCUBE_ELEM_ENUM) != 0 && ca->enum_leaf != cb->enum_leaf) ||
-			ca->ndims != cb->ndims ||
-			ca->nmeasures != cb->nmeasures || ca->ndistinct != cb->ndistinct ||
-			ca->bin_meas != cb->bin_meas || ca->max_groups_per_gran != cb->max_groups_per_gran ||
-			memcmp(ca->bin_cut, cb->bin_cut, sizeof(ca->bin_cut)) != 0 ||
-			memcmp(ca->dim_leaf, cb->dim_leaf, sizeof(ca->dim_leaf)) != 0 ||
-			memcmp(ca->dim_kind, cb->dim_kind, sizeof(ca->dim_kind)) != 0 ||
-			memcmp(ca->meas_kind, cb->meas_kind, sizeof(ca->meas_kind)) != 0 ||
-			memcmp(ca->meas_leaf, cb->meas_leaf, sizeof(ca->meas_leaf)) != 0 ||
-			memcmp(ca->dist_leaf, cb->dist_leaf, sizeof(ca->dist_leaf)) != 0)
+		if (!sift_preagg_same_cube(ca, cb) ||
+			memcmp(a->sketches[k], b->sketches[k], ca->nsketches * sizeof(SiftPreaggSketchSpec)) != 0)
 			return false;
 	}
 	return true;
@@ -251,6 +242,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		for (int k = 0; k < pp0->hdr.ncubes; k++)
 		{
 			hx->pa_plan.cube[k] = pp0->cube[k];
+			memcpy(hx->pa_plan.sketches[k], pp0->sketches[k], sizeof(pp0->sketches[k]));
 			if (sift_preagg_cube_declared(hx->spec->preagg_decl, &pp0->cube[k]))
 				hx->pa_plan.exempt |= UINT64_C(1) << k;
 		}

@@ -10,6 +10,9 @@
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
+#include "col/f2/preagg/sketch.h"
+#include "col/hll.h"
+#include "col/kll.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/stats.h"
 #include "col/granule/part/int.h"
@@ -369,6 +372,42 @@ check_cells_keys(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd, const uint8
 }
 
 static const char *
+check_cells_sketches(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd,
+					 const uint8 *sec, uint64 len, uint32 ncells)
+{
+	const uint64 off = sift_pag_sketches_offset(cd, h->ngranules);
+
+	if (cd->nsketches == 0)
+		return NULL;
+	if (cd->cells_off != off + cd->nsketches * sizeof(SiftPreaggSketchSpec))
+		return "the sketch specs do not precede the cells of their cube";
+	for (int s = 0; s < cd->nsketches; s++)
+	{
+		SiftPreaggSketchSpec spec;
+
+		memcpy(&spec, sec + off + s * sizeof(spec), sizeof(spec));
+		if (!sift_preagg_sketch_spec_ok(&spec, p->ncols))
+			return "a sketch spec is not of a base column or has an invalid parameter";
+		for (uint32 i = 0; i < ncells; i++)
+		{
+			const SiftPreaggGroupHdr *cell = sift_pag_group(cd, sec + cd->cells_off, i);
+			SiftPreaggSketchRef ref;
+			const uint8 *blob;
+
+			memcpy(&ref, sift_pag_sketch(cd, cell, s), sizeof(ref));
+			if (ref.len == 0)
+				continue;
+			if (h->dist_off == 0 || !sift_range_within(ref.off, ref.len, len - h->dist_off))
+				return "a sketch lies past the end of its section";
+			blob = sec + h->dist_off + ref.off;
+			if (!(spec.kind < SIFT_PSK_KLL ? sift_hll_check(blob, ref.len) : sift_kll_check(blob, ref.len)))
+				return "a sketch has invalid bytes";
+		}
+	}
+	return NULL;
+}
+
+static const char *
 check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
 	SiftPreaggSecHdr h;
@@ -376,7 +415,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	if (len < sizeof(h))
 		return "the pre-aggregates are shorter than their header";
 	memcpy(&h, sec, sizeof(h));
-	if (h.magic != SIFT_PREAGG_MAGIC || h.version != SIFT_PREAGG_VERSION || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
+	if (h.magic != SIFT_PREAGG_MAGIC || (h.version != SIFT_PREAGG_VERSION && h.version != SIFT_PREAGG_SKETCH_VERSION) || h.ncubes < 1 || h.ncubes > SIFT_PREAGG_MAX_CUBES ||
 		h.ngranules != p->ngranules || !sift_range_within(h.cubes_off, (uint64) h.ncubes * sizeof(SiftPreaggCubeDesc), len) || h.dist_off > len)
 		return "the pre-aggregates have a header that is not of the part";
 	for (int k = 0; k < h.ncubes; k++)
@@ -389,6 +428,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		if (cd.bin_meas > cd.nmeasures || (cd.bin_meas != 0 && (!isfinite(cd.bin_cut[0]) || !isfinite(cd.bin_cut[1]) || !(cd.bin_cut[0] < cd.bin_cut[1]))))
 			return "a cube of the pre-aggregates has bins of no measure or cuts that are not finite and ascending";
 		if (cd.ndims > SIFT_PREAGG_MAX_DIMS || cd.nmeasures > SIFT_PREAGG_MAX_MEAS || cd.ndistinct > SIFT_PREAGG_MAX_DIST ||
+			cd.nsketches > SIFT_PREAGG_MAX_SKETCHES || (cd.nsketches != 0 && h.version != SIFT_PREAGG_SKETCH_VERSION) ||
 			!sift_range_within(cd.gran_dir_off, ((uint64) h.ngranules + 1) * sizeof(uint32), len))
 			return "a cube of the pre-aggregates lies past their end";
 		memcpy(&ncells, sec + cd.gran_dir_off + (uint64) h.ngranules * sizeof(uint32), sizeof(ncells));
@@ -397,7 +437,8 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		if (!sift_range_within(cd.cells_off, (uint64) ncells * sift_pag_cell_size(&cd), len))
 			return "the cells of a cube of the pre-aggregates lie past their end";
 		if ((err = check_cube_leaves(p, &cd)) != NULL || (err = check_cells_keys(p, &cd, sec, ncells)) != NULL ||
-			(err = check_cells_dist(p, &h, &cd, sec, len, ncells)) != NULL)
+			(err = check_cells_dist(p, &h, &cd, sec, len, ncells)) != NULL ||
+			(err = check_cells_sketches(p, &h, &cd, sec, len, ncells)) != NULL)
 			return err;
 	}
 	return NULL;

@@ -327,14 +327,14 @@ test_preagg_cells_fit(void)
 				dist = {.len = 16};
 	const uint64 dir_last = sizeof(SiftPreaggSecHdr) + 2 * sizeof(SiftPreaggCubeDesc) + MAXALIGN(3 * sizeof(uint32)) + 64;
 
-	SIFT_CHECK(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8));
-	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, (uint64) PG_UINT32_MAX + 1), "more cells than 32 bits count do not fit");
+	SIFT_CHECK(sift_preagg_v2_cells_fit(2, (SiftPreaggCubeDesc[2]) {{0}}, 2, cells, &dist, 8));
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, (SiftPreaggCubeDesc[2]) {{0}}, 2, cells, &dist, (uint64) PG_UINT32_MAX + 1), "more cells than 32 bits count do not fit");
 	sift_limit_eff[SIFT_LIM_preagg_off_max] = 15;
-	SIFT_CHECKF(!sift_preagg_v2_cells_fit(1, 2, cells, &dist, 8), "a stream of distinct values past the ceiling does not fit");
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(1, (SiftPreaggCubeDesc[1]) {{0}}, 2, cells, &dist, 8), "a stream of distinct values past the ceiling does not fit");
 	sift_limit_eff[SIFT_LIM_preagg_off_max] = dir_last;
-	SIFT_CHECKF(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube at the ceiling fits");
+	SIFT_CHECKF(sift_preagg_v2_cells_fit(2, (SiftPreaggCubeDesc[2]) {{0}}, 2, cells, &dist, 8), "the directory of the last cube at the ceiling fits");
 	cells[0].len++;
-	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube a byte past the ceiling does not fit");
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, (SiftPreaggCubeDesc[2]) {{0}}, 2, cells, &dist, 8), "the directory of the last cube a byte past the ceiling does not fit");
 	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
 }
 

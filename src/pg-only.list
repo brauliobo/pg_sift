@@ -840,7 +840,11 @@ col/f2/preagg/engine.h
 col/f2/preagg/measure.h
 col/f2/preagg/merge.c
 col/f2/preagg/merge.h
+col/f2/preagg/path.c
+col/f2/preagg/path.h
 col/f2/preagg/plan.c
+col/f2/preagg/sketch.c
+col/f2/preagg/sketch.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2.h

@@ -15,6 +15,7 @@
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/measure.h"
+#include "col/f2/preagg/sketch.h"
 #include "core/memtrack.h"
 
 /* ---- the cells of a granule ---- */
@@ -29,6 +30,7 @@ typedef struct Grp
 	SiftPreaggMeasure	   *m;
 	SiftPreaggMeasure	   *fm;
 	SiftPreaggDistinct    *d;
+	SiftPreaggSketch *sketch;
 	SiftPreaggBins bins;
 	SiftPreaggBins fact_bins;
 	SiftPreaggElemEnum elem_enum;
@@ -51,6 +53,7 @@ typedef struct RowFactAcc
 typedef struct GranCtx
 {
 	const SiftPreaggCubeDesc *cd;
+	const SiftPreaggSketchSpec *sketches;
 	const SiftColIn *cols;
 	const SiftDictEnc *const *dicts;
 	Grp		   *grp;
@@ -147,7 +150,8 @@ granule_group_init(const void *probe, uint64 id)
 		.nullmask = key->nullmask,
 		.m = palloc0(Max(cd->nmeasures, 1) * sizeof(SiftPreaggMeasure)),
 		.fm = (cd->flags & SIFT_PCUBE_PER_FACT) ? palloc0(Max(cd->nmeasures, 1) * sizeof(SiftPreaggMeasure)) : NULL,
-		.d = palloc0(Max(sift_pag_cell_ndist(cd), 1) * sizeof(SiftPreaggDistinct))
+		.d = palloc0(Max(sift_pag_cell_ndist(cd), 1) * sizeof(SiftPreaggDistinct)),
+		.sketch = cd->nsketches ? palloc0_array(SiftPreaggSketch, cd->nsketches) : NULL
 	};
 	memcpy(group->key, key->key, sizeof(int64) * cd->ndims);
 }
@@ -208,7 +212,7 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf, bool *full)
 			continue;
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
-			sift_preagg_add_f8(&g->m[m], c->f[mr]);
+			sift_preagg_add_f8(&g->m[m], c->f[mr], true);
 			if (rf != NULL)
 				sift_pag_fact_add_f8(&rf->fsum[m], &rf->fcomp[m], &rf->flags[m], ++rf->cnt[m], c->f[mr]);
 		}
@@ -239,6 +243,14 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf, bool *full)
 		if (col_value(c, SIFT_PDIM_INT64, dr, &v))
 			sift_preagg_distinct_add(&g->d[slot], v, c->kind == SIFT_CELL_STR ? x->dicts[cd->dist_leaf[d]] : NULL, 1);
 	}
+	for (int i = 0; i < cd->nsketches; i++)
+	{
+		const SiftPreaggSketchSpec *spec = &x->sketches[i];
+		const SiftColIn *c = &x->cols[spec->leaf];
+
+		sift_preagg_sketch_add(&g->sketch[i], spec, c, x->dicts != NULL ? x->dicts[spec->leaf] : NULL,
+							  c->group1 == 0 ? r : e, x->engine.cx);
+	}
 }
 
 static void
@@ -263,7 +275,7 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, const RowFactAcc *rfa, int nrfa)
 
 				favg = (double) isum / (double) rfa[k].cnt[m];
 			}
-			sift_preagg_add_f8(&g->fm[m], favg);
+			sift_preagg_add_f8(&g->fm[m], favg, true);
 			if (cd->bin_meas == m + 1)
 				g->fact_bins.n[sift_pag_bin_f8(cd->bin_cut, favg)]++;
 		}
@@ -276,12 +288,7 @@ grp_cmp(const void *a, const void *b)
 	const Grp  *x = a,
 			   *y = b;
 
-	if (x->nullmask != y->nullmask)
-		return x->nullmask < y->nullmask ? -1 : 1;
-	for (int d = 0; d < SIFT_PREAGG_MAX_DIMS; d++)
-		if (x->key[d] != y->key[d])
-			return x->key[d] < y->key[d] ? -1 : 1;
-	return 0;
+	return sift_preagg_key_cmp(x->nullmask, x->key, y->nullmask, y->key, SIFT_PREAGG_MAX_DIMS);
 }
 
 static void
@@ -326,6 +333,12 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 			sift_part_buf_append(cells, &g->elem_enum, sizeof(g->elem_enum));
 		if (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN)
 			sift_part_buf_append(cells, g->enum_nn, sizeof(g->enum_nn));
+	}
+	for (int i = 0; i < cd->nsketches; i++)
+	{
+		const SiftPreaggSketchRef ref = sift_preagg_sketch_write(&g->sketch[i], &x->sketches[i], dist);
+
+		sift_part_buf_append(cells, &ref, sizeof(ref));
 	}
 	for (uint32 slot = 0; slot < nd; slot++)
 	{
@@ -481,15 +494,16 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
 
 /* The cells of the granule in this cube, appended to cells and dist; false when it has more groups than the cube holds or a column it reads is not exact */
 static bool
-cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, const SiftDictEnc *const *dicts, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
+cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches, const SiftColIn *cols, int ncols, int nrows,
+			 const SiftDictEnc *const *dicts, SiftPartBuf *cells, SiftPartBuf *dist, uint32 *ncells, uint8 *cflags)
 {
 	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
 	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && cols[cd->dim_leaf[0]].group1 == 0;
-	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts,.engine = {.cx = CurrentMemoryContext}};
+	GranCtx		x = {.cd = cd,.sketches = sketches,.cols = cols,.dicts = dicts,.engine = {.cx = CurrentMemoryContext}};
 	bool		full = false;
 
-	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->flags == 0)
+	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
 	{
 		const SiftPreaggGroupHdr count = {.row_count = (uint64) nrows};
 
@@ -499,6 +513,14 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 	}
 	if (!cube_exact(cd, cols, ncols, nrows, nvals))
 		return false;
+	for (int i = 0; i < cd->nsketches; i++)
+	{
+		const uint16 leaf = sketches[i].leaf;
+		const SiftColIn *col = &cols[leaf];
+
+		if (!sift_preagg_sketch_exact(&sketches[i], col, dicts != NULL ? dicts[leaf] : NULL, col->group1 == 0 ? nrows : nvals))
+			return false;
+	}
 	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
 	{
 		const SiftDictEnc *ed;
@@ -574,7 +596,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 
 	sift_preagg_budget_add_granule(b->budget, granule_bytes, nrows, b->plan.ncols);
 	for (int k = 0; k < b->plan.ncubes; k++)
-		used_all += b->cells[k].len;
+		used_all += b->cells[k].len + b->plan.cube[k].nsketches * sizeof(SiftPreaggSketchSpec);
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		SiftPartBuf cells = {0},
@@ -588,7 +610,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 
 		ok = (exempt ? sift_preagg_v2_exempt_fits(b->budget, min_bytes)
 						: sift_preagg_v2_fits(b->budget, elements, min_bytes)) &&
-			cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
+			cube_granule(&b->plan.cube[k], b->plan.sketches[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&
 			used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP &&
@@ -599,7 +621,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 			uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc);
 
 			for (int j = 0; j < b->plan.ncubes - 1; j++)
-				dir_off += dir_bytes + (j == k ? cells.len : b->cells[j].len);
+				dir_off += dir_bytes + b->plan.cube[j].nsketches * sizeof(SiftPreaggSketchSpec) + (j == k ? cells.len : b->cells[j].len);
 			if (k < b->plan.ncubes - 1)
 				dir_off += b->cells[k].len;
 			ok = dir_off <= off_max && used_all + cells.len + dist.len <= PG_UINT32_MAX;
@@ -615,6 +637,13 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 			{
 				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (cells.data + (uint64) i * csize);
 
+				for (int j = 0; j < cd->nsketches; j++)
+				{
+					SiftPreaggSketchRef *ref = (SiftPreaggSketchRef *) sift_pag_sketch(cd, grp, j);
+
+					if (ref->len != 0)
+						ref->off += (uint32) b->dist.len;
+				}
 				for (uint32 slot = 0; slot < nd; slot++)
 					((SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) slot))->off += (uint32) b->dist.len;
 			}
@@ -643,7 +672,9 @@ pad8(SiftPartBuf *s)
 }
 
 void *
-sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
+sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
+						const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
+						uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
 {
 	SiftPartBuf out = {0};
 	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags};
@@ -657,6 +688,9 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, u
 		SIFT_INVARIANT(at <= PG_UINT32_MAX, "preagg granule directory offset fits 32 bits");
 		cd[k].gran_dir_off = (uint32) at;
 		at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
+		if (cd[k].nsketches != 0)
+			hdr.version = SIFT_PREAGG_SKETCH_VERSION;
+		at += cd[k].nsketches * sizeof(SiftPreaggSketchSpec);
 		cd[k].cells_off = at;
 		at += cells[k].len;
 	}
@@ -669,6 +703,8 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, u
 	{
 		sift_part_buf_append(&out, first[k], ((uint64) ng + 1) * sizeof(uint32));
 		pad8(&out);
+		if (cd[k].nsketches != 0)
+			sift_part_buf_append(&out, sketches[k], cd[k].nsketches * sizeof(SiftPreaggSketchSpec));
 		sift_part_buf_append(&out, cells[k].data, cells[k].len);
 	}
 	sift_part_buf_append(&out, dist->data, dist->len);
@@ -694,7 +730,7 @@ sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len)
 		cube[k] = b->plan.cube[k];
 		cube[k].flags |= b->cube_flags[k];
 	}
-	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, ng, b->flags, b->first, b->cells, &b->dist, len);
+	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->plan.sketches, ng, b->flags, b->first, b->cells, &b->dist, len);
 	/* Release multi-MB staging buffers before part write; small ones stay for bulk scratch teardown without mid-heap holes */
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{

@@ -204,6 +204,8 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 
 		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * size, size);
 		grp = (SiftPreaggGroupHdr *) (cells->data + cells->len - size);
+		if (!sift_preagg_copy_sketches(cd, grp, sec, slen, dist))
+			SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "a sketch of a preagg cell");
 		for (int d = 0; d < cd->ndims; d++)
 			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && !(grp->dim_null_mask & (1U << d)))
 			{
@@ -311,10 +313,15 @@ splice_rew_preagg_gran(const SiftHybridOutGran *og, int k, SiftPartBuf *cells, S
 
 	for (uint32 i = pf[0]; i < pf[1]; i++)
 	{
+		SiftPreaggGroupHdr *grp;
 		SiftPreaggDistRef *ref;
+		bool		copied;
 
 		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * csize, csize);
-		ref = (SiftPreaggDistRef *) (cells->data + cells->len - nd * sizeof(SiftPreaggDistRef));
+		grp = (SiftPreaggGroupHdr *) (cells->data + cells->len - csize);
+		copied = sift_preagg_copy_sketches(cd, grp, sec, og->rew_pa_len, dist);
+		SIFT_INVARIANT(copied, "the rebuilt preagg section holds its sketches");
+		ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, 0);
 		for (uint32 d = 0; d < nd; d++)
 		{
 			uint32		off = ref[d].off;
@@ -389,7 +396,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 			bytes = cells[k].len - at + dist.len - dat;
 			if (bytes == 0)
 				continue;
-			if (!sift_preagg_v2_cells_fit(ncubes, ng, cells, &dist, cells[k].len / csize) ||
+			if (!sift_preagg_v2_cells_fit(ncubes, cube, ng, cells, &dist, cells[k].len / csize) ||
 				(budgeted && !(explicit_cube
 							   ? sift_preagg_v2_exempt_fits(&budget, bytes)
 							   : sift_preagg_v2_fits(&budget, elements, bytes))))
@@ -403,7 +410,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 		}
 		first[k][ng] = (uint32) (cells[k].len / csize);
 	}
-	out = sift_preagg_v2_assemble(ncubes, cube, ng, flags, first, cells, &dist, len);
+	out = sift_preagg_v2_assemble(ncubes, cube, hx->pa_plan.sketches, ng, flags, first, cells, &dist, len);
 	for (int k = 0; k < ncubes; k++)
 	{
 		sift_part_buf_free(&cells[k]);

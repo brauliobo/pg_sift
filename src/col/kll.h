@@ -79,6 +79,11 @@ typedef struct SiftKllSecIn
 	SiftKll    *sketch;
 } SiftKllSecIn;
 
+extern uint32 sift_kll_wire_size(const SiftKll *s);
+extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
+extern bool sift_kll_check(const uint8 *blob, uint32 len);
+extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
+
 /* The section of the entries (ascending by column, then granule; an entry of an empty sketch says the column was sketched and had no value), allocated in cxt; NULL for no entry */
 extern uint8 *sift_kll_sec_build(const SiftKllSecIn *in, uint32 n, MemoryContext cxt, uint32 *len);
 extern bool sift_kll_sec_check(const uint8 *sec, uint32 len);

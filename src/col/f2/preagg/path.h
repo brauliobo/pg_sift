@@ -1,0 +1,40 @@
+#ifndef SIFT_PREAGG_PATH_H
+#define SIFT_PREAGG_PATH_H
+
+#include "col/f2/lookup/decl.h"
+#include "col/f2/preagg/measure.h"
+
+typedef struct SiftPreaggPathMeasure
+{
+	const char *name;
+	SiftPreaggMeasureFn fn;
+} SiftPreaggPathMeasure;
+
+typedef struct SiftPreaggPathSpec
+{
+	const char *unnest;
+	const char *const *dims;
+	int			ndims;
+	const SiftPreaggPathMeasure *measures;
+	int			nmeasures;
+	const char *bucket;
+	double		cuts[2];
+	bool		per_fact;
+	const SiftListLookupDecl *list_lookup;
+} SiftPreaggPathSpec;
+
+typedef struct SiftPreaggPaths
+{
+	int			group;
+	int			dim[SIFT_PREAGG_MAX_DIMS];
+	int		   *measure;
+	int			bucket;
+	int			fk, raw[2], bypass;
+} SiftPreaggPaths;
+
+/* Indexed names and canonical paths come from the base relation's schema. */
+extern const char *sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out);
+extern const char *sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k,
+										  SiftPreaggSketchSpec *out);
+
+#endif

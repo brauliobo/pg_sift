@@ -10,6 +10,7 @@
 
 #include "core/host.h"
 
+#include "col/f2/preagg/measure.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/proj.h"
@@ -64,17 +65,6 @@ typedef enum SiftProjUnit
 	SPU_YEAR
 } SiftProjUnit;
 
-typedef enum SiftProjMeasureFn
-{
-	SPM_COUNT_STAR = 0,
-	SPM_COUNT,
-	SPM_SUM,
-	SPM_AVG,
-	SPM_MIN,
-	SPM_MAX,
-	SPM_COUNT_DISTINCT			/* no cell of its own: the distinct column is a group key of the part and its rows are the multiplicity */
-} SiftProjMeasureFn;
-
 typedef enum SiftProjOp
 {
 	SPO_LT = 0,
@@ -116,7 +106,7 @@ typedef struct SiftProjKey
 
 typedef struct SiftProjMeasure
 {
-	uint8		fn;				/* SiftProjMeasureFn */
+	uint8		fn;				/* SiftPreaggMeasureFn */
 	int16		leaf;			/* -1 for count(*) */
 	int			nfilter;		/* FILTER (WHERE ..): the predicates, all of which must hold */
 	SiftProjSpecPred filter[SIFT_PROJ_FILTER_MAX];
@@ -195,20 +185,11 @@ extern int	sift_proj_layout(const SiftProjSpec *s, const SiftProjColumns *cols, 
 
 /* ---- the cube of a SIFT_PROJ_AGG part ---- */
 
-typedef struct SiftProjMState
-{
-	int64		cnt;			/* count(x), or the values a sum, avg, min or max is of */
-	int128		sum;
-	bool		has;			/* min and max: a value was seen */
-	int64		mi;
-	double		mf;
-} SiftProjMState;
-
 typedef struct SiftProjGroup
 {
 	SiftCell   *key;
 	int64		rows;
-	SiftProjMState *st;
+	SiftPreaggMeasure *st;
 } SiftProjGroup;
 
 typedef struct SiftProjCube SiftProjCube;

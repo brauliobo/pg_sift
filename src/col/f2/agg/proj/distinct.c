@@ -85,6 +85,6 @@ sift_proj_distinct_finish(SiftProjDistinct *d, SiftProjCube *cube)
 		const SiftProjGroup *g = sift_proj_cube_group(d->cube, i);
 
 		if (g->rows > 0 && !g->key[d->nq].isnull)
-			sift_proj_cube_touch(cube, g->key)->st[d->index].cnt++;
+			sift_proj_cube_touch(cube, g->key)->st[d->index].count_nonnull++;
 	}
 }

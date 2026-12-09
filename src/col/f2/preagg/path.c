@@ -1,0 +1,199 @@
+#include "col/f2/preagg/path.h"
+#include "col/f2/preagg/sketch.h"
+
+static bool
+suffix(const char *name, const char *end)
+{
+	const size_t n = strlen(name),
+				 len = strlen(end);
+
+	return n >= len && strcmp(name + n - len, end) == 0;
+}
+
+static int
+find_group(const SiftColSchema *base, const char *name)
+{
+	const size_t len = strlen(name);
+
+	for (int i = 0; i < base->ncols; i++)
+	{
+		const SiftColDef *leaf = &base->cols[i];
+
+		if (leaf->kind == SIFT_COLK_GROUP && leaf->path != NULL && leaf->path[0] != '\0' &&
+			(strcmp(leaf->path, name) == 0 || (strncmp(leaf->path, name, len) == 0 && strcmp(leaf->path + len, "[]") == 0)))
+			return i;
+	}
+	return -1;
+}
+
+static bool
+path_matches(const SiftColDef *leaf, const char *group, const char *name)
+{
+	const char *path = leaf->path;
+
+	if (path == NULL || *path == '\0')
+		return group == NULL && leaf->name != NULL && strcmp(leaf->name, name) == 0;
+	if (strcmp(path, name) == 0)
+		return true;
+	if (group != NULL)
+	{
+		const size_t len = strlen(group);
+
+		if (strncmp(path, group, len) != 0)
+			return false;
+		if (path[len] == '.' && strcmp(path + len + 1, name) == 0)
+			return true;
+		return suffix(group, ".*") &&
+			((path[len] == '\0' && strcmp(name, "value") == 0) || (strcmp(path + len, "#key") == 0 && strcmp(name, "key") == 0));
+	}
+	return false;
+}
+
+static int
+find_leaf(const SiftColSchema *base, int parent, const char *name)
+{
+	const char *group = parent >= 0 ? base->cols[parent].path : NULL;
+
+	if (name == NULL || *name == '\0')
+		return -1;
+	for (int i = 0; i < base->ncols; i++)
+	{
+		const SiftColDef *leaf = &base->cols[i];
+
+		if (leaf->parent == parent && leaf->kind == SIFT_COLK_SCALAR && leaf->lane == 0 && !(leaf->flags & SIFT_COLD_DERIVED) &&
+			path_matches(leaf, group, name))
+			return i;
+	}
+	return -1;
+}
+
+static bool
+numeric_leaf(const SiftColDef *leaf)
+{
+	return !sift_col_def_is_wide(leaf) &&
+		(leaf->type == SIFT_COLT_INT2 || leaf->type == SIFT_COLT_INT4 || leaf->type == SIFT_COLT_INT8 ||
+		 leaf->type == SIFT_COLT_FLOAT4 || leaf->type == SIFT_COLT_FLOAT8 ||
+		 (leaf->type == SIFT_COLT_NUMERIC && leaf->store == SIFT_COLS_INT));
+}
+
+static const char *
+lookup_paths(const SiftColSchema *base, const SiftListLookupDecl *decl, SiftPreaggPaths *out)
+{
+	const bool list = out->group >= 0 && suffix(base->cols[out->group].path, "[]");
+
+	if (!list || (decl->list_path != NULL && find_group(base, decl->list_path) != out->group))
+		return "list_lookup must name the shredded list selected by unnest";
+	out->fk = find_leaf(base, -1, decl->fk);
+	if (out->fk < 0 || base->cols[out->fk].path == NULL || base->cols[out->fk].path[0] != '\0' ||
+		(base->cols[out->fk].type != SIFT_COLT_INT2 && base->cols[out->fk].type != SIFT_COLT_INT4 && base->cols[out->fk].type != SIFT_COLT_INT8))
+		return psprintf("list_lookup foreign key \"%s\" is not an indexed integer column", decl->fk);
+	for (int i = 0; i < lengthof(decl->raw); i++)
+		if (decl->raw[i] != NULL)
+		{
+			out->raw[i] = find_leaf(base, out->group, decl->raw[i]);
+			if (out->raw[i] < 0 || base->cols[out->raw[i]].type != SIFT_COLT_TEXT)
+				return psprintf("list_lookup key \"%s\" is not a shredded text leaf of unnest", decl->raw[i]);
+		}
+	if (decl->bypass != NULL)
+	{
+		out->bypass = find_leaf(base, -1, decl->bypass);
+		if (out->bypass < 0 || (decl->out[1] != NULL && out->raw[1] < 0))
+			return "list_lookup bypass requires an indexed row leaf and a raw key for each output";
+	}
+	return NULL;
+}
+
+const char *
+sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)
+{
+	SiftPreaggPaths paths = {.group = -1,.bucket = -1,.fk = -1,.raw = {-1, -1},.bypass = -1};
+	const char *bad;
+
+	if (spec->unnest != NULL)
+	{
+		paths.group = find_group(base, spec->unnest);
+		if (paths.group < 0)
+			return psprintf("unnest path \"%s\" is not a group in the base paths", spec->unnest);
+	}
+	if (spec->per_fact && paths.group < 0)
+		return "per_fact requires a shredded unnest group";
+	if (spec->ndims > SIFT_PREAGG_MAX_DIMS)
+		return "too many preagg dimensions";
+	for (int i = 0; i < spec->ndims; i++)
+	{
+		const int leaf = find_leaf(base, paths.group, spec->dims[i]);
+
+		if (leaf < 0)
+			return psprintf("dimension \"%s\" is not in the selected base paths", spec->dims[i]);
+		if (sift_col_def_is_wide(&base->cols[leaf]) ||
+			(base->cols[leaf].store != SIFT_COLS_INT && base->cols[leaf].store != SIFT_COLS_STR))
+			return psprintf("dimension \"%s\" cannot be grouped in preagg cells", spec->dims[i]);
+		for (int d = 0; d < i; d++)
+			if (paths.dim[d] == leaf)
+				return psprintf("dimension \"%s\" is listed more than once", spec->dims[i]);
+		paths.dim[i] = leaf;
+	}
+	if (spec->nmeasures > 0)
+		paths.measure = palloc0_array(int, spec->nmeasures);
+	for (int i = 0; i < spec->nmeasures; i++)
+	{
+		const SiftPreaggPathMeasure *m = &spec->measures[i];
+		const int leaf = find_leaf(base, paths.group, m->name);
+
+		if (m->fn == SPM_COUNT_STAR)
+		{
+			if (m->name != NULL)
+				return "count(*) takes no base leaf";
+			paths.measure[i] = -1;
+			continue;
+		}
+		if (leaf < 0)
+			return psprintf("measure \"%s\" is not in the selected base paths", m->name != NULL ? m->name : "");
+		if (m->fn != SPM_COUNT && m->fn != SPM_COUNT_DISTINCT && !numeric_leaf(&base->cols[leaf]))
+			return psprintf("measure \"%s\" requires a numeric base leaf", m->name);
+		paths.measure[i] = leaf;
+	}
+	if (spec->bucket != NULL)
+	{
+		paths.bucket = find_leaf(base, paths.group, spec->bucket);
+		if (paths.bucket < 0 || !numeric_leaf(&base->cols[paths.bucket]))
+			return psprintf("bucket \"%s\" is not a numeric leaf of the selected base paths", spec->bucket);
+		bad = sift_preagg_bucket_check(&base->cols[paths.bucket], spec->bucket, spec->cuts);
+		if (bad != NULL)
+			return bad;
+	}
+	if (spec->list_lookup != NULL && (bad = lookup_paths(base, spec->list_lookup, &paths)) != NULL)
+		return bad;
+	*out = paths;
+	return NULL;
+}
+
+const char *
+sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k, SiftPreaggSketchSpec *out)
+{
+	const int	leaf = find_leaf(base, group, name);
+	const SiftColDef *d = leaf < 0 ? NULL : &base->cols[leaf];
+	SiftPreaggSketchSpec spec = {.leaf = leaf,.k = kll ? k : 0};
+
+	if (d == NULL || sift_col_def_is_wide(d))
+		return psprintf("sketch \"%s\" is not a supported leaf of the selected base paths", name);
+	if (kll)
+	{
+		if (d->type == SIFT_COLT_DATE)
+			spec.kind = SIFT_PSK_KLL_DATE;
+		else if (d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_TIMESTAMPTZ)
+			spec.kind = SIFT_PSK_KLL_TIMESTAMP;
+		else if (numeric_leaf(d))
+			spec.kind = SIFT_PSK_KLL;
+	}
+	else if (d->store == SIFT_COLS_STR && (d->type == SIFT_COLT_TEXT || d->type == SIFT_COLT_UUID))
+		spec.kind = SIFT_PSK_HLL_BYTES;
+	else if (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_DATE)
+		spec.kind = SIFT_PSK_HLL32;
+	else if (d->type == SIFT_COLT_INT8 || d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_TIMESTAMPTZ)
+		spec.kind = SIFT_PSK_HLL64;
+	if (!sift_preagg_sketch_spec_ok(&spec, base->ncols))
+		return psprintf("sketch \"%s\" has an unsupported type or parameter", name);
+	*out = spec;
+	return NULL;
+}

@@ -21,9 +21,17 @@ typedef struct SiftPreaggMergePart
 	const void *remap_arg;
 } SiftPreaggMergePart;
 
+typedef struct SiftPreaggMergeDicts
+{
+	const SiftDictEnc *const *base;
+	const SiftDictEnc *const *derived;
+	int			ncols;
+	int			nderived;
+} SiftPreaggMergeDicts;
+
 /* A missing remap means the source and output use the same dictionary codes. */
 extern void *sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts,
-									SiftPreaggGranularity granularity, const SiftDictEnc *const *dicts,
+									SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts,
 									uint64 *len);
 
 #endif
