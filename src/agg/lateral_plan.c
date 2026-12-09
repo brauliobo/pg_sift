@@ -704,10 +704,9 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 }
 
 static bool
-sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
+sift_agg_lateral_dim(PlannerInfo *root, const RangeTblEntry *lrte, const RangeTblEntry *rte, const Index *map,
+					RelOptInfo *lateral, Index relid, bool unread, const Ties *t, const Bitmapset *attrs, SiftAggLateralDim *out)
 {
-	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
-	const RangeTblEntry *rte = linitial_node(RangeTblEntry, lrte->subquery->rtable);
 	Levels		r = {0};
 	Query	   *dq;
 	PlannerInfo *sub;
@@ -912,17 +911,18 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 				kld = {0};
 	SiftAggLateralDim *used;
 	const RangeTblEntry *rte = planner_rt_fetch(lateral->relid, home);
+	const RangeTblEntry *source;
 	Ties		t = {.map = map};
 	List	   *krels = NIL;
 	Bitmapset  *attrs;
 	bool		unread, has_keyed, has_dimension;
 
 	if (lateral->rtekind != RTE_SUBQUERY || lateral->lateral_relids == NULL ||
-		one_row_table(rte->subquery) == NULL || !split_ties(rte->subquery, &t))
+		(source = one_row_table(rte->subquery)) == NULL || !split_ties(rte->subquery, &t))
 		return false;
 	attrs = needed_columns(lateral);
 	unread = unread_left(home, lateral, rte, d->mode, attrs);
-	has_dimension = sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &t, attrs, &ld);
+	has_dimension = sift_agg_lateral_dim(root, rte, source, map, lateral, relid, unread, &t, attrs, &ld);
 	has_keyed = has_dimension && !unread && keyed_dim(root, home, map, lateral, relid, sh, at, &t, attrs, &kld, &krels);
 	bms_free(attrs);
 	if (!has_dimension)
