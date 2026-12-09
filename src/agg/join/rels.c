@@ -228,7 +228,7 @@ sift_agg_batch_path_rows(const Path *path)
 		{
 			const SiftAggSpec *spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 
-			return spec->rows || sift_agg_has_numeric_paths(spec) ? 0 : path->rows;
+			return sift_agg_has_numeric_paths(spec) ? 0 : path->rows;
 		}
 		return cp->methods == &sift_agg_batch_agg_path_methods || cp->methods == &sift_agg_join_path_methods ? path->rows : 0;
 	}
