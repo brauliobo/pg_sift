@@ -9,11 +9,14 @@
 #include "access/heapam.h"
 #include "access/htup_details.h"
 #include "access/visibilitymap.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
 #include "storage/procarray.h"
 #include "storage/read_stream.h"
 #include "storage/smgr.h"
+#include "utils/tuplesort.h"
 #ifdef SIFT_TESTING
 #include "funcapi.h"
 #include "utils/builtins.h"
@@ -138,7 +141,7 @@ load_visible(SiftHeapProbe *pr)
 }
 
 void
-sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap)
+sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible)
 {
 	Size		counters = ((Size) 1 << SIFT_RADIX_MAX_DIGIT) * sizeof(uint32);
 	Size		derived = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), (Size) MaxAllocSize - counters);
@@ -156,7 +159,11 @@ sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap)
 		.cx = CurrentMemoryContext,
 		.max_entries = max_entries,
 	};
-	load_visible(pr);
+	if (skip_visible)
+		load_visible(pr);
+	else
+		pr->ordered = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false,
+											Max(64, (int) (derived / 1024)), NULL, TUPLESORT_NONE);
 }
 
 void
@@ -182,6 +189,8 @@ sift_heap_probe_end(SiftHeapProbe *pr)
 		pfree(pr->visible);
 		freed += ((Size) pr->cached_blocks + 7) / 8;
 	}
+	if (pr->ordered != NULL)
+		tuplesort_end(pr->ordered);
 	if (pr->entries != NULL)
 	{
 		pfree(pr->entries);
@@ -334,10 +343,9 @@ filter_vm_overflow(SiftHeapProbe *pr, int n)
 	return out;
 }
 
-void
-sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg)
+static void
+probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void *arg)
 {
-	int			keep;
 	ProbeStreamState st;
 	BufferAccessStrategy bas;
 	ReadStream *rs;
@@ -346,18 +354,8 @@ sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg
 	int			nhits = 0,
 				cap = 0;
 
-	if (pr->nentries == 0)
-		return;
-#ifdef SIFT_TESTING
-	pr->batches++;
-#endif
-	probe_sort_entries(pr->entries, pr->nentries);
-	keep = filter_vm_overflow(pr, pr->nentries);
 	if (keep == 0)
-	{
-		pr->nentries = 0;
 		return;
-	}
 	st = (ProbeStreamState) {.entries = pr->entries,.n = keep,.pos = 0};
 	bas = GetAccessStrategy(BAS_BULKREAD);
 	rs = PROBE_IO_STREAM_ON
@@ -442,7 +440,60 @@ sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg
 		apply(arg, hits, nhits);
 	if (hits != NULL)
 		pfree(hits);
-	pr->nentries = 0;
+}
+
+static void
+reserve_probe_entries(SiftHeapProbe *pr)
+{
+	if (pr->entries == NULL)
+	{
+		/* check-memory: allow bounded by probe_batch_bytes (at most maint_mem / 4) */
+		pr->entries = MemoryContextAlloc(pr->cx, (Size) pr->max_entries * sizeof(SiftProbeEntry));
+	}
+}
+
+/* A full seal reads the index's whole TID stream in heap-page order, including when the sort spills. */
+static void
+probe_ordered(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg)
+{
+	Datum		d;
+	bool		isnull;
+	int			n = 0;
+
+	reserve_probe_entries(pr);
+	tuplesort_performsort(pr->ordered);
+	while (tuplesort_getdatum(pr->ordered, true, false, &d, &isnull, NULL))
+	{
+		const uint64 packed = (uint64) DatumGetInt64(d) ^ (UINT64CONST(1) << 63);
+
+		pr->entries[n++] = (SiftProbeEntry) {.tid = packed >> 16,.part_slot = (uint16) packed};
+		if (n == pr->max_entries)
+		{
+			probe_read_sorted(pr, n, apply, arg);
+			n = 0;
+		}
+	}
+	probe_read_sorted(pr, n, apply, arg);
+	tuplesort_reset(pr->ordered);
+	pr->ordered_pending = false;
+}
+
+void
+sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg)
+{
+	if (pr->nentries == 0 && !pr->ordered_pending)
+		return;
+#ifdef SIFT_TESTING
+	pr->batches++;
+#endif
+	if (pr->ordered_pending)
+		probe_ordered(pr, apply, arg);
+	else
+	{
+		probe_sort_entries(pr->entries, pr->nentries);
+		probe_read_sorted(pr, filter_vm_overflow(pr, pr->nentries), apply, arg);
+		pr->nentries = 0;
+	}
 }
 
 void
@@ -460,11 +511,15 @@ sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapPro
 #endif
 		return;
 	}
-	if (pr->entries == NULL)
+	if (pr->ordered != NULL)
 	{
-		/* check-memory: allow bounded by probe_batch_bytes (at most maint_mem / 4) */
-		pr->entries = MemoryContextAlloc(pr->cx, (Size) pr->max_entries * sizeof(SiftProbeEntry));
+		const uint64 packed = (tid << 16) | part_slot;
+
+		tuplesort_putdatum(pr->ordered, Int64GetDatum((int64) (packed ^ (UINT64CONST(1) << 63))), false);
+		pr->ordered_pending = true;
+		return;
 	}
+	reserve_probe_entries(pr);
 	pr->entries[pr->nentries++] = (SiftProbeEntry) {
 		.tid = tid,
 		.part_slot = part_slot,

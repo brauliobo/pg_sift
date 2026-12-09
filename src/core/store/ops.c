@@ -219,6 +219,7 @@ scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
 		return a == b ? a : NULL;
 	o = MemoryContextAlloc(cx, sizeof(*o));
 	*o = *a;
+	o->readiness = BOTH(readiness);
 	o->derived_layout = BOTH(derived_layout);
 	o->excl_ok = BOTH(excl_ok);
 	o->ring_col = BOTH(ring_col);

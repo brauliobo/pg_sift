@@ -1,0 +1,11 @@
+\set ECHO none
+sealed|t
+direct|t|t|t
+two-hop|t|t|t
+staged|t
+delete|t|t
+cancelled validation|t|t
+cancelled old snapshots|t|t
+rebuilt|t
+cancelled reindex|t|t
+unsealed|t|t

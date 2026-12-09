@@ -34,6 +34,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/journal.h"
+#include "col/f2/scope/int.h"
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
@@ -566,7 +567,7 @@ trigger_whole(Relation heap, Relation index, uint32 *witness)
 bool
 sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness)
 {
-	return trigger_whole(heap, index, witness);
+	return sift_col_track_on(index) && sift_col_track_deaf(heap) == NULL && trigger_whole(heap, index, witness);
 }
 
 /*
@@ -678,9 +679,10 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_BUSY;
 	}
-	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED) || witness == 0 || m.track_witness != witness)
-		sift_f2_track_probe_heap(index, heap);
+	/* Older CIC validation set TRACK_PROBED after skipping slabs and all-visible heap pages. */
+	sift_f2_track_probe_heap(index, heap);
 	sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+	CacheInvalidateRelcache(heap);
 	table_close(heap, NoLock);
 	return SIFT_MSTEP_DONE;
 }
@@ -757,26 +759,34 @@ track_xid_ended_before(TransactionId track_xid, Snapshot snap)
  * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
  * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
  */
-bool
-sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
+SiftScopeReadiness
+sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 {
 	SiftColMetaPageData m;
 	uint32		witness;
 
-	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable())
-		return false;
+	if (IsolationIsSerializable())
+		return SIFT_SCOPE_SERIALIZABLE;
+	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
+		return SIFT_SCOPE_SNAPSHOT;
 	m = sift_col_meta_read(index);
-	if (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD))
+	if (!index->rd_index->indisvalid || !(m.state_flags & SIFT_META_FLAG_DELETES_HEARD) || !trigger_state(heap, index, &witness) ||
+		witness != m.track_witness)
 	{
 		track_seal_ask(index, heap);
-		return false;
+		return SIFT_SCOPE_TRACKING_UNSEALED;
 	}
-	if (!track_xid_ended_before(m.track_xid, snap) || AfterTriggerPendingOnRel(RelationGetRelid(heap)) ||
-		sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !trigger_state(heap, index, &witness))
-		return false;
-	if (witness != m.track_witness)
-		track_seal_ask(index, heap);
-	return witness == m.track_witness;
+	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE))
+		return SIFT_SCOPE_STALE;
+	if (!track_xid_ended_before(m.track_xid, snap))
+		return SIFT_SCOPE_SNAPSHOT;
+	return AfterTriggerPendingOnRel(RelationGetRelid(heap)) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
+}
+
+bool
+sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
+{
+	return sift_f2_track_readiness(index, heap, snap) == SIFT_SCOPE_READY;
 }
 
 /* sift.col_tracking: whether the trigger is the one the option made, and whether the word of the build that every delete reaches the index still holds for it */
@@ -788,7 +798,7 @@ sift_f2_track_state(Relation index, bool *triggers, bool *heard)
 	uint32		witness;
 
 	*triggers = trigger_state(heap, index, &witness);
-	*heard = *triggers && (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && witness == m.track_witness;
+	*heard = index->rd_index->indisvalid && *triggers && (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && witness == m.track_witness;
 	table_close(heap, AccessShareLock);
 }
 

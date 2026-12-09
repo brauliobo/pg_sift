@@ -171,8 +171,10 @@ SELECT count(*) AS differ FROM all_shapes();
 CREATE INDEX CONCURRENTLY ev_text_c ON ev_text USING sift_col (member, created_at, amount, kind) WITH (scope = 'k: member -> pm_text(member, key)', track_changes = 'ctid');
 SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('ev_text_c');
 DROP INDEX ev_text_i;
--- a concurrent build has not sealed its tracking (the maintenance worker does, which this test runs without): the statements answer from the join, with the same rows
+-- A concurrent build seals its tracking after it becomes valid.
+\pset format unaligned
 SELECT result, count(*) FROM after_dml() WHERE member_type = 'text' GROUP BY 1;
+\pset format aligned
 REINDEX INDEX CONCURRENTLY ev_varchar_i;
 SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('ev_varchar_i');
 SELECT result, count(*) FROM after_dml() WHERE member_type = 'varchar' GROUP BY 1;

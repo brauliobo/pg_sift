@@ -424,7 +424,8 @@ extern bool sift_f2s_schema_matches(const SiftF2Store *store, const SiftScopeMet
 /* The members whose pairs of the scope keys changed since the summary, ascending, palloc'd in *out (NULL: none); false when the journals cannot name them, or they are more than a read overlays. nkeys 0: every key, and any change is false */
 extern bool sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, int64 **out, uint32 *nout);
 /* Can this transaction not count the rows from the summary (a change of the relation that is not written, or SSI) */
-extern bool sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap);
+extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
+extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 /* Does no column delta of a partition of the manifest patch a column the summary of the scope reads */
 extern bool sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr);
 extern bool sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr);

@@ -68,7 +68,7 @@ SET sift.test_limits = 'f2_granule_rows=512,probe_vm_bytes=8';
 SELECT (probe_stats(true)).batches >= 0 AS stats_reset;
 
 CREATE INDEX CONCURRENTLY facts_single_idx ON facts USING sift_col (id, entity_id, event_date, payload)
-	WITH (key_order = 'entity_id, id');
+	WITH (key_order = 'entity_id, id', track_changes = 'off');
 
 SELECT batches = 1 AS single_batch,
 	   vm_overflow_skips > 0 AS vm_overflow,
@@ -85,7 +85,7 @@ SET sift.test_limits = 'f2_granule_rows=512,probe_batch_bytes=4096,probe_vm_byte
 SELECT (probe_stats(true)).batches >= 0 AS stats_reset;
 
 CREATE INDEX CONCURRENTLY facts_cic_idx ON facts USING sift_col (id, entity_id, event_date, payload)
-	WITH (key_order = 'entity_id, id');
+	WITH (key_order = 'entity_id, id', track_changes = 'off');
 
 SELECT batches >= 3 AS multi_batch,
 	   vm_overflow_skips > 0 AS vm_overflow,
@@ -126,11 +126,13 @@ UPDATE facts SET payload = 'conc-' || id WHERE id BETWEEN 10021 AND 10040;
 SELECT pg_advisory_unlock(x'51F7'::int, 20);
 
 SELECT finish_dblink('cic');
+\pset format unaligned
 SELECT dead_found >= 140 AS found_pretrigger_dead,
 	   batches = 1 AS single_global_flush,
-	   tids_vm_skipped > 0 AS skipped_clean_vm
+	   tids_vm_skipped = 0 AND tids_offered = tids_probed AS probed_clean_vm
 FROM dblink('cic', 'SELECT * FROM probe_stats(true)')
 	AS s(vm_pages_read int8, heap_pages_read int8, batches int8, tids_offered int8, tids_vm_skipped int8, tids_probed int8, dead_found int8, vm_overflow_skips int8);
+\pset format aligned
 SELECT dblink_disconnect('cic');
 
 SELECT indisvalid FROM pg_index WHERE indexrelid = 'facts_conc_idx'::regclass;

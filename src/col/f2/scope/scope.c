@@ -634,7 +634,7 @@ sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot sn
 	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftF2Scope *volatile sc = NULL;
 
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) ||
+	if (sift_f2s_readiness(rel, snap) != SIFT_SCOPE_READY ||
 		(summary == rel && !sift_f2s_supported(rel, store, ord)))
 		return NULL;
 	if (summary != rel)

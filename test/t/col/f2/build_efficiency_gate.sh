@@ -208,6 +208,7 @@ SET max_parallel_maintenance_workers = 4;
 CREATE INDEX CONCURRENTLY events_wide_idx ON events USING sift_col (entity_id, ts, score, payload)
   WITH (key_order = 'entity_id, ts', paths = 'payload.kind text, payload.val int, payload.tag text', scope = 'g: entity_id -> grp_map(entity_id, grp_id)');
 $BUILD_STATS_SQL
+SELECT 'PROBE:' || heap_pages_read FROM sift._test_f2_probe_stats();
 SELECT pg_current_wal_lsn() AS l1 \gset
 SELECT 'WAL:' || coalesce(sum(record_length), 0)
 FROM pg_get_wal_records_info(:'l0', :'l1')
@@ -229,7 +230,11 @@ check "arch1: workers_launched == 4 (got $wl1)" test "$wl1" -eq 4
 check "arch1: compression_ratio >= 1.5 and b_per_row <= 100 (ratio=$ratio1 bpr=$bpr1)" \
 	awk -v r="$ratio1" -v b="$bpr1" 'BEGIN { exit !(r >= 1.5 && b <= 100.0) }'
 check "arch1: sift_wal_bytes <= 1.25 * idx_bytes ($wal_cic / $idx_bytes1)" float_le "$wal_cic" "$(awk -v b="$idx_bytes1" 'BEGIN { printf "%.0f", 1.25 * b }')"
-check "arch1: CIC heap read amplification <= 2.20 * heap_pages ($cic_heap_ios / $heap_pages)" float_le "$cic_heap_ios" "$(awk -v p="$heap_pages" 'BEGIN { printf "%.0f", 2.20 * p }')"
+probe_pages=$(sed -n 's/^PROBE://p' <<<"$arch1_out")
+check "arch1: the full tracking probe visits at most 1.02x the heap pages ($probe_pages / $heap_pages)" \
+	float_le "$probe_pages" "$(awk -v p="$heap_pages" 'BEGIN { printf "%.0f", 1.02 * p }')"
+check "arch1: CIC build and PostgreSQL validation heap reads <= 2.20x the heap pages" \
+	float_le "$((cic_heap_ios - probe_pages))" "$(awk -v p="$heap_pages" 'BEGIN { printf "%.0f", 2.20 * p }')"
 
 partition_layout events_wide_idx
 diag "arch1 layout: partns=$P_PARTNS parts=$P_PARTS disjoint=$P_DISJOINT overlap=$P_OVERLAP rows=$P_ROWS"

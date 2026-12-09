@@ -37,6 +37,9 @@
 	X(DETACHED, "detached", "the derived index has no usable columnar base", 0, 0, "Create or identify a covering Format 2 sift_col index, bind it with ALTER INDEX SET (base = ...), and run sift.maintain.") \
 	X(STALE, "stale", "the stored parts belong to an earlier base or index definition", 0, 0, "Run sift.maintain on the derived index to rebuild its stored parts.") \
 	X(SERIALIZABLE, "serializable", "the stored summary cannot cover the scan under SERIALIZABLE", 0, 1, "Keep SERIALIZABLE to use the regular plan, or use READ COMMITTED if the query can use that isolation level.") \
+	X(TRACKING_UNSEALED, "tracking_unsealed", "the base index has no current delete tracking seal", 0, 1, "Enable track_changes on the base index and run sift.maintain on it.") \
+	X(SNAPSHOT, "snapshot", "the stored summary is unavailable to this snapshot", 0, 1, "Start a new transaction to use a newer snapshot.") \
+	X(STAGED, "staged", "the stored summary cannot cover this transaction's staged writes", 0, 1, "Commit the writes before reading the stored summary.") \
 	X(DERIVED_SHAPE, "derived_shape", "the query does not match the stored order, grouping, measures or lookup keys", 0, 0, "Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query.") \
 	X(GROUP_MEMORY, "group_memory", "the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan", 0, 1, "None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory.")
 

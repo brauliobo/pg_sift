@@ -537,7 +537,7 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 	RouteMetaSlot *volatile slot = NULL;
 	SiftCachePin *volatile pin = NULL;
 
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || (summary == rel && !sift_f2s_supported(rel, store, ord)))
+	if (sift_f2s_readiness(rel, snap) != SIFT_SCOPE_READY || (summary == rel && !sift_f2s_supported(rel, store, ord)))
 		return NULL;
 	if (summary != rel)
 	{

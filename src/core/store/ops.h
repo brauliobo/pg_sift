@@ -227,9 +227,20 @@ typedef struct SiftScopeMembers
 	uint32	   *nkeys;
 } SiftScopeMembers;
 
+typedef enum SiftScopeReadiness
+{
+	SIFT_SCOPE_READY,
+	SIFT_SCOPE_STALE,
+	SIFT_SCOPE_SERIALIZABLE,
+	SIFT_SCOPE_TRACKING_UNSEALED,
+	SIFT_SCOPE_SNAPSHOT,
+	SIFT_SCOPE_STAGED
+} SiftScopeReadiness;
+
 typedef struct SiftScopeOps
 {
 	bool		(*readable) (Relation rel);
+	SiftScopeReadiness (*readiness) (Relation rel, Snapshot snap);
 	int			(*nscopes) (Relation rel);
 	bool		(*layout) (Relation rel, int ord, SiftScopeLayout *out);
 	bool		(*derived_layout) (Relation base, Relation summary, SiftScopeLayout *out);

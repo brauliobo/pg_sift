@@ -18,6 +18,7 @@
 #include "col/f2/vacuum/run.h"
 #include "core/horizon.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/derived.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
@@ -366,32 +367,28 @@ sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
 	return true;
 }
 
-/* The index heard every delete the snapshot sees (sift_f2_deletes_heard), its heap opened under the lock the query holds */
-static bool
-index_heard(Relation rel, Snapshot snap)
+SiftScopeReadiness
+sift_f2s_readiness(Relation rel, Snapshot snap)
 {
-	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
-	bool		heard = sift_f2_deletes_heard(rel, heap, snap);
-
-	table_close(heap, AccessShareLock);
-	return heard;
-}
-
-/*
- * Can this transaction not count the rows from the summary: it reads under SSI, whose predicate locks the cubes do not take, or it has a change of the relation that is not written (an index
- * must have heard of every delete of the heap the snapshot sees and has no row of the stage; a table has no row or delete staged).
- */
-bool
-sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap)
-{
+	Relation	heap;
+	SiftScopeReadiness status;
 	int			nstaged;
 
 	if (IsolationIsSerializable())
-		return true;
-	if (sift_f2s_is_table(store))
-		return sift_stage_has_pending(rel);
-	if (!sift_col_rel(rel)->track || sift_stage_rows(rel) > 0 || !index_heard(rel, snap))
-		return true;
+		return SIFT_SCOPE_SERIALIZABLE;
+	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
+		return SIFT_SCOPE_SNAPSHOT;
+	if (rel->rd_index == NULL)
+		return sift_stage_has_pending(rel) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
+	if (sift_col_rel(rel)->stale)
+		return SIFT_SCOPE_STALE;
+	heap = table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
+	status = sift_f2_track_readiness(rel, heap, snap);
+	table_close(heap, AccessShareLock);
+	if (status != SIFT_SCOPE_READY)
+		return status;
+	if (sift_stage_rows(rel) > 0)
+		return SIFT_SCOPE_STAGED;
 	(void) sift_stage_dead(rel, snap, &nstaged);
-	return nstaged != 0;
+	return nstaged != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
 }

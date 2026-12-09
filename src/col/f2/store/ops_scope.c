@@ -65,8 +65,7 @@ scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 static bool
 derived_layout(Relation base, Relation summary, SiftScopeLayout *out)
 {
-	return (base->rd_index == NULL || (sift_col_rel(base)->track && !sift_col_rel(base)->stale)) &&
-		scope_layout_storage(base, summary, 0, out);
+	return scope_layout_storage(base, summary, 0, out);
 }
 
 /* An integer to an integer, a date, timestamp or timestamptz to its own type, a string to a string, a uuid to a uuid: the codes of the key map, or the word itself */
@@ -237,6 +236,7 @@ scope_router_counts(const struct SiftScopeRouter *r, int64 *kept, int64 *total)
 
 const SiftScopeOps sift_f2_scope_ops = {
 	.readable = scope_readable,
+	.readiness = sift_f2s_readiness,
 	.nscopes = sift_f2_nscopes,
 	.layout = scope_layout,
 	.derived_layout = derived_layout,

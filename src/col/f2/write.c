@@ -284,7 +284,7 @@ typedef struct DeadList
 	const uint64 *sparse_tids;
 	int			sparse_ntids;
 	bool		use_sparse;
-	bool		probe_all;		/* true for online track_seal: probe slabs, L0 parts, non-BUILT parts, and VM all-visible heap pages */
+	bool		probe_all;		/* true when sealing: probe slabs, L0 parts, non-BUILT parts, and VM all-visible heap pages */
 	bool		folded;			/* the pending deletes of the partition were resolved by a flush of dead rows */
 } DeadList;
 
@@ -664,18 +664,7 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, 0);
 	if (use_probe)
 	{
-		sift_heap_probe_begin(&probe, heap);
-		/* Online track_seal must probe VM all-visible heap pages too (VACUUM(INDEX_CLEANUP OFF) leaves dead index entries on all-visible pages). */
-		if (probe_all)
-		{
-			if (probe.visible != NULL)
-			{
-				pfree(probe.visible);
-				probe.visible = NULL;
-			}
-			probe.cached_blocks = 0;
-			probe.vm_heap_blocks = 0;
-		}
+		sift_heap_probe_begin(&probe, heap, !probe_all);
 		probe_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete probe");
 	}
 	mr = sift_manifest_read_range(rel, NULL, NULL);
@@ -809,8 +798,11 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	PG_TRY();
 	{
 		sift_stage_flush(rel);
+		uint32		witness = 0;
+		bool		seal = info->report_progress && sift_f2_track_trigger_witness(info->heaprel, rel, &witness);
+
 		sift_f2_trace_phase(&tr, "bulkdelete");
-		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, false);
+		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, seal);
 		sift_f2_trace_step(1, 0);
 		if (info->report_progress)
 		{
@@ -820,13 +812,12 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 			log_older_snapshots("validation");
 			if (sift_col_track_on(rel))
 			{
-				uint32		witness = 0;
-
-				if (sift_f2_track_trigger_witness(info->heaprel, rel, &witness) && witness != 0)
-					sift_col_meta_set_probed(rel, witness);
+				if (seal)
+					sift_f2_track_defer_seal(rel, witness);
 				if (sift_f2_journal_on(rel))
 					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
-				(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
+				if (!seal)
+					(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
 			}
 		}
 	}

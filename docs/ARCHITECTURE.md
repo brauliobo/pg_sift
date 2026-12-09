@@ -87,6 +87,9 @@ Inspect refusals with `SET sift.explain_refusals = on`, `EXPLAIN (SIFT)` (PG 18+
 | `detached` | semantic | the derived index has no usable columnar base | Create or identify a covering Format 2 sift_col index, bind it with ALTER INDEX SET (base = ...), and run sift.maintain. |
 | `stale` | semantic | the stored parts belong to an earlier base or index definition | Run sift.maintain on the derived index to rebuild its stored parts. |
 | `serializable` | semantic (by design) | the stored summary cannot cover the scan under SERIALIZABLE | Keep SERIALIZABLE to use the regular plan, or use READ COMMITTED if the query can use that isolation level. |
+| `tracking_unsealed` | semantic (by design) | the base index has no current delete tracking seal | Enable track_changes on the base index and run sift.maintain on it. |
+| `snapshot` | semantic (by design) | the stored summary is unavailable to this snapshot | Start a new transaction to use a newer snapshot. |
+| `staged` | semantic (by design) | the stored summary cannot cover this transaction's staged writes | Commit the writes before reading the stored summary. |
 | `derived_shape` | semantic | the query does not match the stored order, grouping, measures or lookup keys | Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query. |
 | `group_memory` | semantic (by design) | the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan | None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory. |
 <!-- refusals:end -->

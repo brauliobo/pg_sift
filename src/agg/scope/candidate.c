@@ -7,6 +7,7 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
+#include "utils/snapmgr.h"
 
 #include "agg/plan/part.h"
 #include "agg/refuse.h"
@@ -102,8 +103,10 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 	p->summary_index = NULL;
 	if (ix->relam == sift_catalog()->scope_am)
 	{
-		Oid         oid;
-		Relation    heap;
+		Oid			oid;
+		Relation	heap;
+		Relation	base_rel;
+		SiftScopeReadiness status;
 
 		if (p->scope->derived_layout == NULL || ix->hypothetical)
 			return false;
@@ -129,8 +132,24 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 		p->ops = sift_store_ops_for_oid(oid, base == NULL);
 		if (p->ops == NULL || p->ops->scope != p->scope)
 			return false;
-		if (IsolationIsSerializable())
-			return refuse_scope_index(ix, AGG_REFUSE_SERIALIZABLE);
+		base_rel = relation_open(oid, AccessShareLock);
+		status = p->scope->readiness(base_rel, GetActiveSnapshot());
+		relation_close(base_rel, NoLock);
+		switch (status)
+		{
+			case SIFT_SCOPE_READY:
+				break;
+			case SIFT_SCOPE_STALE:
+				return refuse_scope_index(ix, AGG_REFUSE_STALE);
+			case SIFT_SCOPE_SERIALIZABLE:
+				return refuse_scope_index(ix, AGG_REFUSE_SERIALIZABLE);
+			case SIFT_SCOPE_TRACKING_UNSEALED:
+				return refuse_scope_index(ix, AGG_REFUSE_TRACKING_UNSEALED);
+			case SIFT_SCOPE_SNAPSHOT:
+				return refuse_scope_index(ix, AGG_REFUSE_SNAPSHOT);
+			case SIFT_SCOPE_STAGED:
+				return refuse_scope_index(ix, AGG_REFUSE_STAGED);
+		}
 		p->summary_index = p->leaf != NULL ? sift_agg_index_as_parent(p->root, p->leaf, p->fact->relid, ix) : ix;
 		if (p->summary_index == NULL)
 			return false;

@@ -37,6 +37,8 @@ typedef struct SiftHeapProbe
 	BlockNumber cached_blocks;
 	uint8	   *visible;
 	SiftProbeEntry *entries;
+	struct Tuplesortstate *ordered;
+	bool		ordered_pending;
 	int			nentries;
 	int			max_entries;
 #ifdef SIFT_TESTING
@@ -67,7 +69,7 @@ typedef struct SiftHotWalk
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 
-extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap);
+extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);
 extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg);
 extern void sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg);

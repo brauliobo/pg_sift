@@ -3,14 +3,21 @@
  */
 #include "core/host.h"
 
+#include "access/genam.h"
+#include "access/table.h"
+#include "access/xact.h"
 #include "access/xloginsert.h"
+#include "catalog/pg_index.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/bulk_write.h"
+#include "utils/memutils.h"
+#include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
+#include "core/cachebudget.h"
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
@@ -113,29 +120,73 @@ sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId 
 	sift_xlog_done(&x);
 }
 
-void
-sift_col_meta_set_probed(Relation rel, uint32 witness)
+typedef struct PendingTrackSeal
 {
-	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	const SiftColMetaPageData *cur = SIFT_COL_META(BufferGetPage(buf));
+	Oid			index;
+	uint32		witness;
+} PendingTrackSeal;
 
-	if ((cur->state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0 && cur->track_witness == witness &&
-		(cur->state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0)
-	{
-		UnlockReleaseBuffer(buf);
-		return;
-	}
-	{
-		SiftXlog	x = sift_xlog_start(rel);
-		Page		page = sift_xlog_register(&x, buf, 0);
-		SiftColMetaPageData *m = SIFT_COL_META(page);
+static List *pending_track_seals;
+static MemoryContext pending_track_cx;
 
-		m->state_flags = (m->state_flags | SIFT_META_FLAG_TRACK_PROBED) & ~SIFT_META_FLAG_DELETES_HEARD;
-		m->track_witness = witness;
-		m->track_xid = InvalidTransactionId;
-		sift_meta_seal(page, m->common.struct_size);
-		sift_xlog_done(&x);
+/* The proof spans the validation commit and the validity commit, which can arrive in separate protocol messages. */
+static void
+concurrent_seal_xact(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_PRE_COMMIT && TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	{
+		CommandCounterIncrement();
+		foreach_ptr(PendingTrackSeal, proof, pending_track_seals)
+		{
+			HeapTuple	tuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(proof->index));
+
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_index form = (Form_pg_index) GETSTRUCT(tuple);
+				Oid			heap_oid = form->indisvalid ? form->indrelid : InvalidOid;
+				Relation	heap;
+				Relation	index;
+				uint32		witness;
+
+				ReleaseSysCache(tuple);
+				if (!OidIsValid(heap_oid))
+					continue;
+				heap = table_open(heap_oid, AccessShareLock);
+				index = index_open(proof->index, AccessShareLock);
+				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness == proof->witness)
+					sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+				index_close(index, AccessShareLock);
+				table_close(heap, AccessShareLock);
+			}
+			pfree(proof);
+			pending_track_seals = foreach_delete_current(pending_track_seals, proof);
+		}
 	}
+	if (event == XACT_EVENT_ABORT || pending_track_seals == NIL)
+	{
+		UnregisterXactCallback(concurrent_seal_xact, NULL);
+		sift_cache_delete_context(pending_track_cx);
+		pending_track_cx = NULL;
+		pending_track_seals = NIL;
+	}
+}
+
+void
+sift_f2_track_defer_seal(Relation index, uint32 witness)
+{
+	MemoryContext old;
+	PendingTrackSeal *proof;
+
+	if (pending_track_cx == NULL)
+	{
+		RegisterXactCallback(concurrent_seal_xact, NULL);
+		pending_track_cx = sift_cache_create_context("sift concurrent track seals");
+	}
+	old = MemoryContextSwitchTo(pending_track_cx);
+	proof = palloc(sizeof(*proof));
+	*proof = (PendingTrackSeal) {RelationGetRelid(index), witness};
+	pending_track_seals = lappend(pending_track_seals, proof);
+	MemoryContextSwitchTo(old);
 }
 
 /* The metapage as a step of the maintenance leaves it: fn changes the copy under the exclusive lock of block 0, one generic WAL record */
