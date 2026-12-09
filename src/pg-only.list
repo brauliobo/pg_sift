@@ -41,6 +41,7 @@ agg/exec/
 agg/exists_plan.c
 agg/exists_plan.h
 agg/explain.c
+agg/explain_reads.c
 agg/explain.h
 agg/explain_test.c
 agg/expr/
@@ -446,6 +447,7 @@ col/f2/agg/lead.c
 col/f2/agg/map_preagg.c
 col/f2/agg/map_preagg.h
 col/f2/agg/map_preagg_dim.c
+col/f2/agg/map_preagg_emit.c
 col/f2/agg/map_preagg_int.h
 col/f2/agg/map_preagg_kmap.c
 col/f2/agg/member.c
@@ -459,6 +461,7 @@ col/f2/agg/preagg_elem.c
 col/f2/agg/preagg_elem.h
 col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_internal.h
+col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_pred.c
 col/f2/agg/preagg_source.c

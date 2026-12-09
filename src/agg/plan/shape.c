@@ -1,6 +1,19 @@
 /*
  * agg/plan/shape.c - the questions the planner asks before it offers the path of an operator of this directory (agg/plan/shape.h).
  */
+#include "postgres.h"
+
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/tlist.h"
+#include "parser/parsetree.h"
+
+#include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/plan/qual.h"
+#include "agg/safety.h"
+#include "agg/settings.h"
+#include "agg/source_rel.h"
 #include "agg/plan/shape.h"
 #include "core/limits.h"
 
@@ -182,4 +195,86 @@ sift_shape_winx(const SiftWinShape *s)
 		needed |= f->has_filter || sift_winx_is_var(f->kind) || (takes_arg && (f->arg_type == SVEC_NUM64 || f->arg_type == SVEC_NUM128));
 	}
 	return needed ? SSV_OK : SSV_WIN_NO_NEED;
+}
+
+bool
+sift_agg_plan_query_ok(PlannerInfo *root, RelOptInfo *output_rel)
+{
+	const Query *parse = root->parse;
+
+	return sift_enable_agg && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
+		(parse->hasAggs || parse->groupClause != NIL || parse->distinctClause != NIL) && output_rel->reltarget != NULL &&
+		!sift_agg_nulled_placeholder((Node *) list_make3(parse->targetList, parse->havingQual, parse->jointree), root);
+}
+
+bool
+sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel)
+{
+	const RangeTblEntry *rte;
+
+	if (rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || agg_query_has_rls(root) || !agg_rel_security_ok(root, rel) ||
+		sift_agg_reads_other_score(root, rel->relid))
+		return false;
+	rte = planner_rt_fetch(rel->relid, root);
+	return sift_agg_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && sift_agg_rel_has_source(root, rel);
+}
+
+Relids
+sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel)
+{
+	Relids		base = NULL;
+	int			r = -1;
+
+	while ((r = bms_next_member(rel->relids, r)) >= 0)
+		if (r < root->simple_rel_array_size && root->simple_rel_array[r] != NULL && root->simple_rel_array[r]->reloptkind == RELOPT_BASEREL)
+			base = bms_add_member(base, r);
+	return base;
+}
+
+bool
+sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
+{
+	RangeTblEntry *rte;
+
+	if (!sift_agg_plan_query_ok(root, output_rel) ||
+		(input_rel->reloptkind != RELOPT_BASEREL && input_rel->reloptkind != RELOPT_OTHER_MEMBER_REL))
+		return false;
+	rte = planner_rt_fetch(input_rel->relid, root);
+	return rte->rtekind == RTE_RELATION && rte->tablesample == NULL && input_rel->lateral_relids == NULL && output_rel->reltarget != NULL && agg_rel_security_ok(root, input_rel) &&
+		((sift_agg_rte_stored(rte) && !rte->inh) ||
+		 (rte->relkind == RELKIND_PARTITIONED_TABLE && rte->inh && input_rel->reloptkind == RELOPT_BASEREL && input_rel->part_scheme != NULL));
+}
+
+typedef struct DependentCols
+{
+	List	   *keys;
+	List	   *grouped;
+} DependentCols;
+
+/* a column the output reads that is no key and no argument of an aggregate: PostgreSQL allows it only when the keys decide it (a primary key), so it is one more key that splits no group.
+ * So is a key of the statement PostgreSQL dropped (a constant of its equivalence class) that reads a column: it is the key, not the columns it reads, which may split its groups */
+static bool
+dependent_cols(Node *n, DependentCols *c)
+{
+	if (n == NULL || list_member(c->keys, n) || IsA(n, Aggref) || IsA(n, GroupingFunc) || IsA(n, WindowFunc))
+		return false;
+	if ((IsA(n, Var) && ((Var *) n)->varlevelsup == 0) || (list_member(c->grouped, n) && contain_var_clause(n)))
+	{
+		c->keys = lappend(c->keys, n);
+		return false;
+	}
+	return expression_tree_walker(n, dependent_cols, c);
+}
+
+List *
+sift_agg_group_exprs_of(PlannerInfo *root)
+{
+	const PathTarget *target = root->upper_targets[UPPERREL_GROUP_AGG];
+	DependentCols c = {NIL, get_sortgrouplist_exprs(root->parse->groupClause, root->parse->targetList)};
+
+	foreach_node(SortGroupClause, sgc, root->processed_groupClause)
+		c.keys = lappend(c.keys, get_sortgroupclause_expr(sgc, root->parse->targetList));
+	if (target != NULL && root->parse->groupingSets == NIL)
+		dependent_cols((Node *) target->exprs, &c);
+	return c.keys;
 }
