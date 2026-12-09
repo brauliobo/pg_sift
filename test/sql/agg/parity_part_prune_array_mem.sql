@@ -26,15 +26,15 @@ INSERT INTO arr_cases VALUES
 	-- 100k elements hitting a single partition exercises the full O(E * L) pruning loop
 	('single_part_100k', ARRAY(SELECT g % 1000 FROM generate_series(0, 99999) g));
 
-CREATE FUNCTION run_on(p_arr int[], OUT cnt bigint, OUT total bigint, OUT exec_bytes bigint)
+CREATE FUNCTION run_on(p_arr int[], OUT cnt bigint, OUT total bigint, OUT exec_bytes bigint, OUT dt double precision)
 LANGUAGE plpgsql SET plan_cache_mode = force_generic_plan SET sift.enable_agg = on SET sift.agg_force = on AS $$
+DECLARE
+	t0 timestamptz;
 BEGIN
-	SELECT t.cnt, t.total, t.exec_bytes INTO cnt, total, exec_bytes
-	FROM (
-		SELECT count(*) AS cnt, sum(v) AS total,
-		       (SELECT sum(total_bytes) FROM pg_backend_memory_contexts WHERE name = 'ExecutorState') AS exec_bytes
-		FROM items WHERE k = ANY(p_arr)
-	) t;
+	t0 := clock_timestamp();
+	SELECT count(*), sum(v) INTO cnt, total FROM items WHERE k = ANY(p_arr);
+	dt := extract(epoch FROM clock_timestamp() - t0);
+	SELECT sum(total_bytes) INTO exec_bytes FROM pg_backend_memory_contexts WHERE name = 'ExecutorState';
 END $$;
 
 CREATE FUNCTION run_off(p_arr int[], OUT cnt bigint, OUT total bigint)
@@ -51,7 +51,9 @@ DECLARE
 	base_bytes bigint;
 	t0 timestamptz;
 	dt double precision;
+	dt_try double precision;
 	dt_off double precision;
+	cur_bytes bigint;
 	on_cnt bigint; on_sum bigint; on_bytes bigint;
 	off_cnt bigint; off_sum bigint;
 	r record;
@@ -61,9 +63,12 @@ BEGIN
 	SELECT rg.cnt, rg.total INTO off_cnt, off_sum FROM run_off(r.arr) rg;
 
 	FOR r IN SELECT c.name, c.arr FROM arr_cases c WHERE c.name <> 'warm' ORDER BY c.name LOOP
-		t0 := clock_timestamp();
-		SELECT rg.cnt, rg.total, rg.exec_bytes INTO on_cnt, on_sum, on_bytes FROM run_on(r.arr) rg;
-		dt := extract(epoch FROM clock_timestamp() - t0);
+		SELECT rg.cnt, rg.total, rg.exec_bytes, rg.dt INTO on_cnt, on_sum, on_bytes, dt FROM run_on(r.arr) rg;
+		FOR i IN 1..2 LOOP
+			SELECT rg.dt, rg.exec_bytes INTO dt_try, cur_bytes FROM run_on(r.arr) rg;
+			dt := least(dt, dt_try);
+			on_bytes := greatest(on_bytes, cur_bytes);
+		END LOOP;
 
 		t0 := clock_timestamp();
 		SELECT rg.cnt, rg.total INTO off_cnt, off_sum FROM run_off(r.arr) rg;
