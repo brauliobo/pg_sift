@@ -12,6 +12,8 @@
 GRANULE_ROWS=$(knob SIFT_WAL_DURABILITY_GRANULE_ROWS 8192 2048)
 BUILD_ROWS=$(knob SIFT_WAL_DURABILITY_BUILD_ROWS 100000 25000)
 WRITE_ROWS=$(knob SIFT_WAL_DURABILITY_WRITE_ROWS 300000 75000)
+# CIC validation reads the row data. The cube leaves separately written pages that validation does not read.
+BUILD_OPTIONS="WITH (preagg = 'cube(v: id)')"
 plan 17
 node_init p 3 "wal_level = replica
 max_wal_senders = 5
@@ -45,7 +47,7 @@ no_bulk_pages() { local from=$(lsn) to; sql p "${@:2}" >/dev/null || return 1; t
 
 # 1: files that exist before the statement
 from=$(lsn)
-sql p "CREATE INDEX CONCURRENTLY w_cic ON w USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX CONCURRENTLY failed"
+sql p "CREATE INDEX CONCURRENTLY w_cic ON w USING sift_col (id, v) $BUILD_OPTIONS" >/dev/null || bail "CREATE INDEX CONCURRENTLY failed"
 check "CREATE INDEX CONCURRENTLY keeps the bulk run for the index no backend uses before it is ready" test "$(full_pages "$from" "$(lsn)" w_cic)" -gt 0
 sql p "CREATE TABLE c (id int, v int)" "INSERT INTO c SELECT i, i % 7 FROM generate_series(1, 1000) i" "CREATE INDEX c_idx ON c USING sift_col (id, v)" >/dev/null || bail "setup of c failed"
 check "writes and sift.col_maintain rewrite parts without bulk full-page records" no_bulk_pages c_idx \
@@ -53,7 +55,7 @@ check "writes and sift.col_maintain rewrite parts without bulk full-page records
 sql p "CREATE TABLE st (id int, v int) USING sift_table" "COPY (SELECT i, i % 7 FROM generate_series(1, $WRITE_ROWS) i) TO '$D/st.csv' CSV" >/dev/null || bail "setup of st failed"
 check "a bulk COPY into a sift_table writes no bulk full-page records into its committed file" no_bulk_pages st "COPY st FROM '$D/st.csv' CSV"
 from=$(lsn)
-sql p "CREATE INDEX w_new ON w USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX failed"
+sql p "CREATE INDEX w_new ON w USING sift_col (id, v) $BUILD_OPTIONS" >/dev/null || bail "CREATE INDEX failed"
 check "an index file the statement creates keeps the bulk run (control)" test "$(full_pages "$from" "$(lsn)" w_new)" -gt 0
 
 # 2: quarantine
@@ -104,10 +106,11 @@ sess_close ss
 check "a session of the standby that planned the index plans without it once the primary flags it" \
 	bash -c 'grep -qE "Sift|m_idx" <<<"$1" && ! grep -qE "Sift|m_idx" <<<"$2"' _ "$before" "$after"
 
-# 3: a part in object storage
+# 3: a part in object storage needs a stream outside its header page.
 sql p "CREATE TABLE evi (id int8, ts timestamp NOT NULL, v int)" \
-	"INSERT INTO evi SELECT i, timestamp '2020-01-01' + i * interval '1 hour', i % 100 FROM generate_series(1, 5000) i" "CREATE INDEX evi_col ON evi USING sift_col (id, ts, v)" "VACUUM evi" \
-	"INSERT INTO evi SELECT 5000 + i, localtimestamp - i * interval '1 minute', i % 100 FROM generate_series(1, 5000) i" >/dev/null || bail "setup of evi failed"
+	"INSERT INTO evi SELECT i, timestamp '2020-01-01' + i * interval '1 hour', hashint4(i) FROM generate_series(1, 5000) i" \
+	"CREATE INDEX evi_col ON evi USING sift_col (id, ts, v)" "VACUUM evi" \
+	"INSERT INTO evi SELECT 5000 + i, localtimestamp - i * interval '1 minute', hashint4(i) FROM generate_series(1, 5000) i" >/dev/null || bail "setup of evi failed"
 mkdir -p "$D/tier"
 sql p "SELECT sift.set_tier_policy('evi_col', 'file://$D/tier', '30 days')" "VACUUM evi" >/dev/null || bail "tiering failed"
 check "a part is in object storage" test "$(sql p "SELECT count(*) > 0 FROM sift.tier_status")" == t

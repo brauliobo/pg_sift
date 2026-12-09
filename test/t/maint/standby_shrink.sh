@@ -5,8 +5,8 @@
 # Under the default sift.standby_conflicts = on nothing is cut while the standby streams, so a VACUUM of an idle primary whose quarantine waits on the next xid writes no WAL for the index.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-# Keep the 90% delete in both modes and retain multiple granules before compaction.
-ROWS=$(knob SIFT_STANDBY_SHRINK_ROWS 400000 100000)
+# Keep the 90% delete and enough reusable blocks for tail relocation after compaction.
+ROWS=$(knob SIFT_STANDBY_SHRINK_ROWS 400000 200000)
 GRANULE_ROWS=$(knob SIFT_STANDBY_SHRINK_GRANULE_ROWS 8192 2048)
 plan 5
 node_init primary 2 "wal_level = replica

@@ -19,9 +19,10 @@ node_init "$p" 72 "autovacuum = off
 max_parallel_maintenance_workers = 0
 sift.async_maintenance = off"
 node_start "$p" || bail "start failed"
+# Keep the main index large enough for the leaked extents to stay below the sweep's half-file limit.
 sql "$p" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "$F2" \
 	"CREATE TABLE h (id int PRIMARY KEY, a bigint NOT NULL, b int NOT NULL, pad text NOT NULL)" \
-	"INSERT INTO h SELECT g, g, g % 100, repeat('x', 30) FROM generate_series(1, $ROWS) g" \
+	"INSERT INTO h SELECT g, g, hashint4(g), repeat('x', 30) FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX h_col ON h USING sift_col (id, a, b) WITH (track_changes = 'ctid')" \
 	"UPDATE h SET a = a + 1 WHERE id % 7 = 0" "DELETE FROM h WHERE id % 11 = 0" >/dev/null || bail "setup failed"
 
