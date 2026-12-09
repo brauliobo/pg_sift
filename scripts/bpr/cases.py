@@ -100,6 +100,11 @@ PAIRS = 'CREATE TABLE pairs (member int NOT NULL, key int NOT NULL, PRIMARY KEY 
 SCOPE_SRC = 'SELECT id, 1 + id % 2048 AS member, ts, v1, v2 FROM bpr_base_wide'
 SCOPE_COLS = 'id, member, ts, v1, v2'
 SCOPE_OPTS = f"scope = 'k: member -> pairs(member, key)', {TRACK}"
+SCOPE_HEAP = f'{PAIRS}; CREATE TABLE t AS {SCOPE_SRC}; VACUUM (FREEZE) t; {wide_index(cols=SCOPE_COLS, opts=TRACK)}'
+SCOPE_TABLE = f'{PAIRS}; CREATE TABLE t USING sift_table AS {SCOPE_SRC}; VACUUM (FREEZE) t'
+DERIVED_SCOPE = "CREATE INDEX t_scope ON t USING sift_scope (member) WITH (pairs = 'pairs(member, key)', measures = 'v1')"
+DERIVED_PREAGG = "CREATE INDEX t_rollup ON t USING sift_preagg (grp) INCLUDE (v1) WITH (granularity = '%s')"
+DERIVED_PROJ = "CREATE INDEX t_proj ON t USING sift_proj (v2, id) INCLUDE (grp)"
 L0_PARTS = (4779, 4779, 4778)
 TINY_PARTS = """CREATE TABLE t (v int); CREATE INDEX t_ix ON t USING sift_store_test (v); SELECT sift._test_f2_init('t_ix');
 SELECT sift._test_f2_split_many('t_ix', 1, NULL, 15, 1000);
@@ -196,6 +201,18 @@ CASES = (
             maint='INSERT INTO t SELECT * FROM bpr_base_text WHERE id > 1500 AND id <= 3500; SELECT count(*) FROM t', idle='; '.join([READ] * 20),
             limits=Ceilings(wal_bpr=0.0, idle_wal_bytes=0)),
 
+    BprCase('col_sift_preagg_part', 'col', N, 't_rollup', setup=HEAP_IDX, op=DERIVED_PREAGG % 'part',
+            limits=Ceilings(disk_bpr=6, sift_wal_bpr=2.03)),
+    BprCase('col_sift_preagg_global', 'col', N, 't_rollup', setup=HEAP_IDX, op=DERIVED_PREAGG % 'global',
+            limits=Ceilings(disk_bpr=6, sift_wal_bpr=2.45)),
+    BprCase('col_sift_scope', 'col', N, 't_scope', setup=SCOPE_HEAP, op=DERIVED_SCOPE,
+            limits=Ceilings(disk_bpr=6, sift_wal_bpr=2.09)),
+    BprCase('tbl_sift_preagg_global', 'table', N, 't_rollup', setup=TBL_FULL, op=DERIVED_PREAGG % 'global',
+            limits=Ceilings(disk_bpr=6, sift_wal_bpr=2.45)),
+    BprCase('tbl_sift_proj', 'table', N, 't_proj', setup=TBL_FULL, op=DERIVED_PROJ,
+            limits=Ceilings(disk_bpr=10.92, sift_wal_bpr=5.92)),
+    BprCase('tbl_sift_scope', 'table', N, 't_scope', setup=SCOPE_TABLE, op=DERIVED_SCOPE,
+            limits=Ceilings(disk_bpr=6, sift_wal_bpr=2.09)),
     BprCase('proj_build_sort_agg', 'col', N, 't_ix', spread=0.01, setup=f'{HEAP_IDX}; VACUUM t', op=f'{PROJ}; {SORT}; VACUUM t',
             limits=Ceilings(grow_bpr=13.8, sift_wal_bpr=16.6)),
     BprCase('proj_unrelated_compact', 'col', N, 't_ix', op="SELECT sift.merge('t_ix', true)", base_rel='t2_ix',

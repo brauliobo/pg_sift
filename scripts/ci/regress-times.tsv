@@ -1,6 +1,9 @@
 # Seconds per SQL test. Hosted PG 18 VM-normalized medians from runs 46969238576, 46964766684 (uncontended ci: slow-sql and solo installcheck timings); sub-5s tests kept from prior local PG 18.7 measurements or initialized at 1.50s-2.50s.
 # TEST	SECONDS. scripts/ci/regress-times.sh reads the underlying pg_regress logs.
 agg/adaptive_star	0.93
+agg/analytics_10g_scope_derived_dims	0.40
+agg/analytics_derived_list_dims	1.50
+agg/analytics_derived_list_lookup	12.78
 agg/append_children	0.42
 agg/array/image_cost	2.17
 agg/array/image_native	1.27
@@ -649,6 +652,7 @@ agg/unnest/array_reread_hygiene	0.60
 agg/unnest/audit_wave_b	1.10
 agg/unnest/dict_map_and_par_each	1.00
 agg/unnest/exists_lookup	1.00
+agg/unnest/table_each_derived_filter	6.47
 agg/unnest/wide_and_xtest_per_granule	1.00
 agg/unnest_col_delta	0.70
 agg/unnest_filtered_elems	1.77
@@ -1031,9 +1035,13 @@ col/f2/delta_pred_prune	0.80
 col/f2/delta_pull_sink	0.32
 col/f2/delta_unnest_pull	3.68
 col/f2/delta_wrap_filter	1.00
-# Planning estimates for the derived AM overlay.
+col/f2/derived_inspection	1.50
 col/f2/derived_preagg_core	1.50
 col/f2/derived_preagg_dimensions	1.50
+col/f2/derived_preagg_lookup	1.50
+col/f2/derived_preagg_merge	2.00
+col/f2/derived_preagg_review	1.50
+col/f2/derived_preagg_table_xact	1.50
 col/f2/derived_preagg_unnest	1.50
 col/f2/derived_proj_lifecycle	2.50
 col/f2/derived_scale_bounds	5.00

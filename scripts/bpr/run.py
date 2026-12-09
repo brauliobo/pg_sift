@@ -39,8 +39,9 @@ PAGE = 8192
 HEADROOM, NOISE_BPR = 0.15, 1.0
 REQUIRED = {'full_page_writes': 'on', 'wal_compression': 'off', 'autovacuum': 'off', 'sift.async_maintenance': 'off'}
 SIFT_RMGRS = "('Generic', 'sift_table', 'sift_table_legacy', 'pg_sift_table_vm')"
-SIFT_RELS = """SELECT pg_relation_filenode(c.oid) FROM pg_class c JOIN pg_am a ON a.oid = c.relam
-               WHERE a.amname IN ('sift', 'sift_col', 'sift_table')"""
+SIFT_AMS = "('sift', 'sift_col', 'sift_table', 'sift_preagg', 'sift_proj', 'sift_scope')"
+SIFT_RELS = f"""SELECT pg_relation_filenode(c.oid) FROM pg_class c JOIN pg_am a ON a.oid = c.relam
+               WHERE a.amname IN {SIFT_AMS}"""
 WAL_SQL = f"""WITH r AS (SELECT '{{l0}}'::pg_lsn AS a, '{{l1}}'::pg_lsn AS b WHERE '{{l1}}'::pg_lsn > '{{l0}}'::pg_lsn),
   blocks AS (SELECT start_lsn, relfilenode, reldatabase FROM r, LATERAL pg_get_wal_block_info(r.a, r.b)),
   catalog AS (SELECT start_lsn FROM blocks GROUP BY start_lsn HAVING bool_and(relfilenode < 16384)),
@@ -207,7 +208,7 @@ def window(db: Psql, sql: str) -> Win:
 
 def footprint(db: Psql, rel: str) -> Foot:
     table, total = map(int, db.row(f"SELECT pg_table_size('{rel}'), pg_total_relation_size('{rel}')"))
-    if db.val(f"SELECT coalesce((SELECT a.amname IN ('sift', 'sift_col', 'sift_table') FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE c.oid = '{rel}'::regclass), false)") != 't':
+    if db.val(f"SELECT coalesce((SELECT a.amname IN {SIFT_AMS} FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE c.oid = '{rel}'::regclass), false)") != 't':
         return Foot(table, total)
     return Foot(table, total, *map(int, db.row(f"SELECT used_blocks, bytes, parts FROM sift.space('{rel}')")))
 

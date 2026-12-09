@@ -17,6 +17,10 @@ tap-shell-col/scope/replica	48	48	48	48
 tap-shell-fault/matrix-smoke-2	30	34	38	48
 tap-shell-col/scope/seekable_chunks	47	47	47	47
 tap-shell-compat/upgrade/standby	47	47	47	47
+tap-shell-col/f2/derived_cic_and_dump	12	12	12	12
+tap-shell-col/f2/scope_am_lifecycle	12	12	12	12
+tap-shell-col/f2/derived_preagg_restore	8	8	8	8
+tap-shell-col/f2/proj_am_refresh	5	5	5	5
 tap-shell-table/replica_mixed	0	46	0	46
 tap-shell-bm25/store/replica	40	26	34	44
 tap-shell-col/scope/oracle	42	42	42	42

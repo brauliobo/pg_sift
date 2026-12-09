@@ -45,7 +45,7 @@
 ^(test/common/sql/bm25/.*)$	^installcheck-(bm25/filter/.*|bm25/rank/.*|bm25/count_scan)|{ci}
 ^(test/common/sql/core/roles\.sql)$	^installcheck-(core/roles/.*)|{ci}
 ^(test/common/sql/core/ext_recreate\.sql)$	^installcheck-(core/ext_recreate)$|{ci}
-^test/common/sql/col/f2/derived\.sql$	^installcheck-col/f2/derived_.*$|{ci}
+^test/common/sql/col/f2/derived\.sql$	^installcheck-col/f2/(derived_.*|scope_am_refresh)$|{ci}
 ^test/(sql|expected)/(.+)\.(sql|out)$	^installcheck-\2$|{ci}
 ^test/expected/(.+)_[0-9]+\.out$	^installcheck-\1$|{ci}
 ^test/t/(.+)\.(pl|sh)$	^tap(-shell)?-\1$|{ci}
@@ -176,7 +176,7 @@
 ^(scripts/mem/slope(-legacy)?\.py|test/mem/(idle-series|slope-legacy|slope)\.tsv|scripts/check/mem-growth\.allow)$	^tap-shell-(mem/idle_series|mem/slope|mem/slope_legacy)$
 ^(scripts/compat/v510-fixture\.sh|test/t/SiftCompat\.pm|test/t/lib/SiftCompat\.pm)$	{compat}|gh:f1
 ^(test/common/sql/col/proj/.*)$	^installcheck-(col/proj/analytics_parity|col/proj/live_churn|col/proj/tail_reclaim)|{ci}
-^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-col/f2/derived_.*$|^tap-shell-col/f2/(derived_cic_and_dump|proj_building_crash)$|^isolation-[0-9]+$
+^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-(col/f2/(derived_.*|scope_am_refresh)|agg/(analytics_derived_list_(dims|lookup)|unnest/table_each_derived_filter))$|^tap-shell-col/f2/(derived_cic_and_dump|derived_preagg_restore|proj_am_refresh|proj_building_crash|scope_am_lifecycle)$|^tap-compat/dump_restore_projections$|^isolation-[0-9]+$
 ^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	fast:{compat}|{cheap}
 ^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	{compat}|{any}|gh:f1
 ^(test/mem/slope-f1\.tsv|test/sql/col/f2/index_format_compat\.sql|test/sql/compat/format_f1_f2\.sql|test/sql/compat/f1/scan_cache\.sql|test/sql/compat/f1/scan_dict_memory\.sql|test/sql/compat/f1/store_ops\.sql|test/sql/compat/f1/store_ops_ext\.sql|test/sql/compat/f1/store_ops_par_zone\.sql|test/sql/compat/f1/table_rewrite\.sql|test/sql/compat/f1/tomb_work_mem\.sql|test/sql/compat/f1/track_reindex\.sql|test/sql/compat/f1/unified_datum_fold\.sql|test/sql/compat/f1/unified_gorder_cursor\.sql|test/sql/compat/f1/unified_jsonb_typeof\.sql|test/sql/compat/f1/unified_preagg_cube\.sql|test/sql/compat/f1/unified_rows_scankey\.sql|test/sql/compat/f1/unified_scan\.sql|test/sql/compat/f1/unified_star_keys\.sql|test/sql/compat/f1/unified_text_rows\.sql|test/sql/compat/f1/unified_topn_rows\.sql|test/sql/compat/f1/vacuum_cap\.sql|test/t/col/f2/minimal_wal\.pl|test/t/col/f2/wal\.pl|test/t/compat/f1_slope\.sh|test/t/compat/v51_full\.pl|test/t/compat/dump_restore_tablespace\.pl)$	{compat}|gh:f1
