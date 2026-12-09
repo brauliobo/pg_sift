@@ -117,6 +117,9 @@ typedef struct SiftHybridCtx
 	bool		has_preagg;
 	bool		has_tstride;
 	bool		any_tid_hash;
+	void	   *fold;
+	SiftExtent *fold_release;
+	int			nfold_release;
 	SiftExtVec	wide;			/* the extents of the wide values of the rows the rewrites drop, released with the inputs */
 	MemoryContext out_cx;
 	int			out_cap;
@@ -144,7 +147,7 @@ extern void sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHy
 extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
 									  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
 									  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-									  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem,
+									  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold,
 									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 									  SiftPartDesc **out, int *nout);
 

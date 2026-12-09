@@ -236,8 +236,8 @@ typedef struct SiftCompactFold
 	void	   *(*open) (Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, FullTransactionId horizon);
 	/* The leaves whose values are folded in: read as strings, not as the codes of a merged dictionary */
 	const bool *(*folded_leaves) (void *fold);
-	/* The part has values to fold in: its granules are read, not copied as they are */
 	bool		(*folds_part) (void *fold, uint64 part_gen);
+	bool		(*folds_granule) (void *fold, uint64 part_gen, uint32 granule_id);
 	/* Rows of a granule of the part from row0 on, as stored, with the folds written over them; the extents of the wide values they replace are added to *release */
 	void		(*apply) (void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowBuf *rows, SiftExtent **release, int *nrelease);
 	/* The addresses the n rows of a granule of the part have in the outputs: the address changes that apply folds, laid over the stored ones in tids */

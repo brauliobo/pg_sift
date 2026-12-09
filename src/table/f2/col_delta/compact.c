@@ -250,7 +250,8 @@ enum
 	FATE_STAYS,					/* in its page, as it is */
 	FATE_MOVES,					/* of a part being rewritten: its address changes */
 	FATE_MASK = 3,
-	FATE_SETTLED = 4			/* its writer committed before the horizon */
+	FATE_SETTLED = 4,			/* its writer committed before the horizon */
+	FATE_FREEZE = 8
 };
 
 static uint8
@@ -501,7 +502,7 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
  */
 static void
 stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
-			   SiftColDeltaCompactPlan *plan)
+			   bool freeze, SiftColDeltaCompactPlan *plan)
 {
 	SiftColDeltaPass *pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, fold_limit);
 	uint32		seq = 0;
@@ -531,7 +532,18 @@ stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens,
 			}
 			else
 			{
-				fate_set(plan, seq, (cls == SIFT_CDC_CARRY_REMAP ? FATE_MOVES : FATE_STAYS) | (settled ? FATE_SETTLED : 0));
+				uint8		fate = cls == SIFT_CDC_CARRY_REMAP ? FATE_MOVES : FATE_STAYS;
+
+				if (settled)
+				{
+					fate |= FATE_SETTLED;
+					if (freeze && TransactionIdIsNormal(h.xmin))
+					{
+						fate |= FATE_FREEZE;
+						plan->stripped = sift_fxid_max(plan->stripped, fxid);
+					}
+				}
+				fate_set(plan, seq, fate);
 				plan->ncarry++;
 				plan->nmoved += record_new_tid(rec, &h) != 0;
 			}
@@ -548,7 +560,13 @@ void
 sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
 							  SiftColDeltaCompactPlan *plan)
 {
-	stream_records(src, gens, ngens, live, nlive, hz, fold_limit, plan);
+	stream_records(src, gens, ngens, live, nlive, hz, fold_limit, false, plan);
+}
+
+void
+sift_col_delta_freeze_plan(const SiftColDeltaPageSource *src, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, SiftColDeltaCompactPlan *plan)
+{
+	stream_records(src, NULL, 0, live, nlive, hz, 0, true, plan);
 }
 
 typedef struct ChainSource
@@ -729,11 +747,20 @@ carry_put(SiftColDeltaBatch *page, FullTransactionId next, const uint8 *recs, ui
 static bool
 carried(const SiftColDeltaCompactPlan *plan, uint32 seq, MovedMap *mm, const SiftColDeltaRemap *remap, const uint8 *rec, uint8 *buf, SiftColDeltaEntryHdr *h)
 {
-	if ((fate_of(plan, seq) & FATE_MASK) == FATE_GONE)
+	uint8		fate = fate_of(plan, seq);
+
+	if ((fate & FATE_MASK) == FATE_GONE)
 		return false;
 	memcpy(h, rec, sizeof(*h));
 	memcpy(buf, rec, h->rec_bytes);
-	if ((fate_of(plan, seq) & FATE_MASK) == FATE_MOVES)
+	if ((fate & FATE_FREEZE) != 0)
+	{
+		h->xmin = FrozenTransactionId;
+		h->cid = FirstCommandId;
+		h->flags &= ~SIFT_CDENT_FLAG_SUBXID;
+		memcpy(buf, h, sizeof(*h));
+	}
+	if ((fate & FATE_MASK) == FATE_MOVES)
 	{
 		if (!remap->locate(remap->ctx, sift_col_delta_hdr_tid(h), &h->part_gen, &h->granule_id, &h->row_ordinal) && !moved_to(mm, sift_col_delta_hdr_tid(h), h))
 			return false;

@@ -244,6 +244,92 @@ SELECT count(*) = 0 AS facts_clean FROM sift.check('facts', true);
 
 DROP TABLE events, entities, facts;
 DROP FUNCTION tid_hash_stats(bool);
+SET sift.async_maintenance = off;
+SET sift.test_limits = 'f2_granule_rows=2048';
+SET max_parallel_maintenance_workers = 0;
+\pset format unaligned
+CREATE TABLE events (id int PRIMARY KEY, v int, pad text) WITH (autovacuum_enabled = false);
+INSERT INTO events SELECT i, i, md5(i::text) FROM generate_series(1, 10000) i;
+CREATE INDEX events_col ON events USING sift_col (id, v, pad) WITH (key_order = 'id', track_changes = 'id');
+VACUUM (FREEZE) events;
+UPDATE events SET v = -v WHERE id <= 1000;
+SELECT bytes > 0 AS has_deltas FROM sift.index_size_breakdown('events_col') WHERE category = 'col_delta';
+has_deltas
+t
+(1 row)
+SELECT array_agg(part_gen ORDER BY part_gen) AS parts_before
+FROM sift._test_f2_parts('events_col', 1, NULL) \gset
+DO $$ BEGIN PERFORM sift.col_maintain('events_col'); END $$;
+SELECT array_agg(part_gen ORDER BY part_gen) = :'parts_before'::bigint[] AS parts_unchanged
+FROM sift._test_f2_parts('events_col', 1, NULL);
+parts_unchanged
+t
+(1 row)
+SELECT bytes > 0 AS patches_kept FROM sift.index_size_breakdown('events_col') WHERE category = 'col_delta';
+patches_kept
+t
+(1 row)
+SELECT sift_helpers.f2_same('SELECT id, v, pad FROM events WHERE v BETWEEN -10000 AND 10000') AS values_match;
+values_match
+same
+(1 row)
+SELECT done, granules_copied > 0 AS copied, granules_written > granules_copied AS rewritten, rows_out = 10000 AS rows_kept
+FROM sift._test_f2_compact('events_col', 1, NULL,
+	(SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('events_col', 1, NULL)), false, false);
+done|copied|rewritten|rows_kept
+t|t|t|t
+(1 row)
+SELECT bytes = 0 AS deltas_folded FROM sift.index_size_breakdown('events_col') WHERE category = 'col_delta';
+deltas_folded
+t
+(1 row)
+SELECT sift_helpers.f2_same('SELECT id, v, pad FROM events WHERE v BETWEEN -10000 AND 10000') AS values_match;
+values_match
+same
+(1 row)
+SELECT count(*) = 0 AS index_clean FROM sift.check('events_col', true);
+index_clean
+t
+(1 row)
+CREATE TABLE items (id int PRIMARY KEY, y float8, n numeric(10, 2), pad text) WITH (autovacuum_enabled = false);
+INSERT INTO items
+SELECT i, CASE WHEN i <= 1100 THEN -1 WHEN i = 1101 THEN 1 WHEN i = 10000 THEN 9
+               WHEN i % 11 = 0 THEN 'NaN'::float8 WHEN i % 13 <> 0 THEN 3 END,
+       CASE WHEN i <= 1100 THEN -2 WHEN i = 1101 THEN 2.50 WHEN i = 10000 THEN 8.75 WHEN i % 7 <> 0 THEN 4.25 END,
+       md5(i::text)
+FROM generate_series(1, 10000) i;
+CREATE INDEX items_col ON items USING sift_col (id, y, n, pad) WITH (key_order = 'id', track_changes = 'id', sketches = 'kll(y, n)');
+VACUUM (FREEZE) items;
+DELETE FROM items WHERE id <= 1100;
+SELECT sift._test_f2_compact_stats(true) IS NOT NULL AS stats_reset;
+stats_reset
+t
+(1 row)
+VACUUM items;
+SELECT granules_copied > 0 AS copied, granules_reencoded > 0 AS rewritten FROM sift._test_f2_compact_stats();
+copied|rewritten
+t|t
+(1 row)
+SELECT bytes > 0 AS has_sketches FROM sift.index_size_breakdown('items_col') WHERE category = 'preagg';
+has_sketches
+t
+(1 row)
+SELECT sift.approx_quantiles('items_col', 'y', ARRAY[0, 0.5, 1]) =
+       (SELECT percentile_disc(ARRAY[0, 0.5, 1]) WITHIN GROUP (ORDER BY y) FROM items WHERE y <> 'NaN') AS float_parity,
+       sift.approx_quantiles('items_col', 'n', ARRAY[0, 0.5, 1]) =
+       (SELECT percentile_disc(ARRAY[0, 0.5, 1]) WITHIN GROUP (ORDER BY n)::float8[] FROM items) AS numeric_parity;
+float_parity|numeric_parity
+t|t
+(1 row)
+SELECT sift_helpers.f2_same('SELECT id, y, n, pad FROM items WHERE id > 0') AS values_match;
+values_match
+same
+(1 row)
+SELECT count(*) = 0 AS index_clean FROM sift.check('items_col', true);
+index_clean
+t
+(1 row)
+DROP TABLE items, events;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

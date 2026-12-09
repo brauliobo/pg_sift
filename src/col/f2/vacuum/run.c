@@ -43,6 +43,7 @@
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
+#include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
@@ -55,6 +56,7 @@
 #include "core/worker.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/dir.h"
 
 /*
  * Whether a part of the list may be sealed or have its DV settled, read without the partition lock (which only the partitions that have one take): the parts whose inserters all
@@ -236,17 +238,24 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	pfree(mr.entries);
 }
 
-/*
- * The groups the plan makes for a partition: with the parts its column-delta chain has records for, when the chain is long enough to fold (SIFT_COL_DELTA_FOLD_PAGES) or the VACUUM someone runs leaves
- * none; all: every part (a forced merge)
- */
+/* Small chains can be settled as patches. A base rewrite has the same size test as absorbing an overlapping L2 run, with a ceiling on retained patch pages. */
+static bool
+fold_index_deltas(const SiftPartitionEntry *e, uint16 npages)
+{
+	uint32		ceiling = Min(SIFT_CDDIR_SOFT_FOLD_PAGES, sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES));
+
+	return npages >= ceiling || (npages >= SIFT_COL_DELTA_FOLD_PAGES && (uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= e->total_bytes);
+}
+
 static SiftCompactGroup *
-plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, SiftCompactCut cut, bool fold_short, bool all, bool keep_dead, int *ngroups)
+plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, SiftCompactCut cut, bool fold_short, bool all, bool keep_dead,
+			   int *ngroups, bool *settle_deltas)
 {
 	uint64	   *folds;
 	SiftCompactChain chain;
 	SiftCompactGroup *groups;
 
+	*settle_deltas = false;
 	if (all)
 		return sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, ngroups);
 	folds = palloc(Max(np, 1) * sizeof(uint64));
@@ -254,8 +263,12 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
-		chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold_short, folds, 0);
-		chain.dirty_time = sift_manifest_read_col_delta(rel, e).flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
+		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
+
+		*settle_deltas = rel->rd_rel->relkind == RELKIND_INDEX && spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages);
+		if (!*settle_deltas)
+			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold_short, folds, 0);
+		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
 	groups = sift_compact_plan_chained_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &chain, ngroups);
 	pfree(folds);
@@ -264,27 +277,28 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 
 /* The groups the plan of the partition has now */
 static int
-planned_groups(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
+planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
 {
 	int			np,
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
-	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, false, false, keep_dead, &ngroups);
+	bool		settle_deltas;
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, false, false, keep_dead, &ngroups, &settle_deltas);
 
 	for (int k = 0; k < ngroups; k++)
 		pfree(groups[k].gens);
 	pfree(groups);
 	pfree(parts);
-	return ngroups;
+	return ngroups + settle_deltas;
 }
 
 /* Whether the plan of the partition, as the groups it wrote left it, has a group: what a worker that wrote asks a second step for */
 static bool
-replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
+replan_due(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
 {
 	SiftPartitionEntry fresh;
 
-	return sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) && planned_groups(rel, &fresh, horizon, cut, keep_dead) > 0;
+	return sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) && planned_groups(rel, spec, &fresh, horizon, cut, keep_dead) > 0;
 }
 
 /*
@@ -412,11 +426,14 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	int			np,
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
-	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, paced == NULL && !AmAutoVacuumWorkerProcess(), all, keep_dead, &ngroups);
+	bool		settle_deltas;
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, paced == NULL && !AmAutoVacuumWorkerProcess(), all, keep_dead, &ngroups, &settle_deltas);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
 	const bool	scoped = sift_f2_scoped(rel);
 
+	if (ngroups == 0 && settle_deltas && !l0_only)
+		(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
 	for (int k = 0; k < ngroups; k++)
 	{
 		SiftCompactResult res = {0};
@@ -457,7 +474,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		MemoryContextReset(cx);
 		sift_f2_pace_pay();
 	}
-	if (r == SIFT_MSTEP_DONE && paced != NULL && *written > before && replan_due(rel, e, horizon, cut, keep_dead))
+	if (r == SIFT_MSTEP_DONE && paced != NULL && *written > before && replan_due(rel, spec, e, horizon, cut, keep_dead))
 	{
 		SiftPartitionEntry fresh;
 
@@ -521,7 +538,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 	for (int i = 0; i < mr->n; i++)
 	{
 		const SiftPartitionEntry *e = &mr->entries[i];
-		int			ngroups = planned_groups(rel, e, horizon, cut, false);
+		int			ngroups = planned_groups(rel, &f->spec, e, horizon, cut, false);
 
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;

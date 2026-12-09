@@ -216,7 +216,8 @@ A partition's `SiftColDeltaAnchor` (32 bytes, `core/f2/col_delta_anchor.h`) name
 | `SIFT_CDLA_INDEXED_DIR` | `1 << 4` of `SiftColDeltaAnchor.flags` | `anchor.delta_head_blkno` names the newest `SIFT_PT_COL_DELTA_DIR` page, not a data page; `anchor.npages` still counts data pages |
 | `SIFT_CDDIR_MAGIC` | `0x43444452` ("CDDR") | `table/f2/col_delta/dir.h` |
 | `SIFT_CDDIR_MAX_ENTRIES` | 250 | entries of one directory page |
-| `SIFT_CDDIR_SOFT_FOLD_PAGES` | 256 | a flush that leaves a chain this long asks the maintenance worker for a fold of the partition; the update that flushed does not wait and is not refused |
+| `SIFT_COL_DELTA_FOLD_PAGES` | 4 | a flush that leaves a chain this long asks the maintenance worker to compact it |
+| `SIFT_CDDIR_SOFT_FOLD_PAGES` | 256 | without declared embedded summaries, index maintenance keeps sparse patches in the chain until their size is at least one eighth of the partition's part bytes or this page ceiling is reached |
 | `SIFT_COL_DELTA_MAX_PAGES` | 60000 | what the 16-bit `anchor.npages` can name; the only length at which an UPDATE is not admitted |
 
 `SiftColDeltaDirHdr` (48 bytes): `magic` 0, `version` 4, `flags` 6, `crc32c` 8 (`SIFT_PAGE_CRC_OFF`), `part_id` 12, `nentries` 16, `total_delta_pages` 20, `next_dir_blk` 24 (the next older

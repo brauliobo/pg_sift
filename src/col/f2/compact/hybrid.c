@@ -301,6 +301,7 @@ classify_granules(SiftHybridCtx *hx, SiftHybClassItem **out_items, uint32 *out_t
 			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok ||
 				!sift_hybrid_granule_xid_passable(hx, &in->dir[g]) ||
 				granule_row_dead(&in->dead, g) ||
+				(hx->fold != NULL && sift_compact_fold->folds_granule(hx->fold, in->d.part_gen, g)) ||
 				in->tix == NULL || in->tid_end == NULL || in->zones == NULL ||
 				(hx->has_tstride && in->tstride_sec == NULL);
 			int64		ep = granule_epoch_of(hx, p, g, &ep_ok);
@@ -423,6 +424,8 @@ decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 		one = sift_rowbuf_new(hx->spec);
 		sift_rowbuf_add_granule(one, &v, vers, hx->spec, NULL);
 		MemoryContextSwitchTo(old);
+		if (hx->fold != NULL)
+			sift_compact_fold->apply(hx->fold, in->d.part_gen, it->g, 0, one, &hx->fold_release, &hx->nfold_release);
 		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
 		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
 		for (int r = 0; r < one->n; r++)
@@ -566,7 +569,7 @@ bool
 sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
 						  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
 						  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-						  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem,
+						  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold,
 						  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 						  SiftPartDesc **out, int *nout)
 {
@@ -574,7 +577,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	uint16		max_lvl = 0;
 	MemoryContext hcx,
 				old;
-	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens};
+	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens,.fold = fold};
 	SiftHybClassItem *items = NULL;
 	uint32		total_g = 0,
 				n_pass;
@@ -585,7 +588,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	bool		dom_has_pass = false;
 	SiftCompactResult hres = {.nparts_in = res->nparts_in};
 
-	if (ngens < 1 || spec->nsort == 0 || spec->kll != NULL || (split && !bounds_hold))
+	if (ngens < 1 || spec->nsort == 0 || (split && !bounds_hold))
 		return false;
 	for (int i = 0; i < ngens; i++)
 	{
@@ -672,6 +675,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		MemoryContextSwitchTo(hcx);
 	}
 	sift_ext_vec_drain(&hx.wide, rel_ext, nrel);
+	sift_ext_append(rel_ext, nrel, hx.fold_release, hx.nfold_release);
 	if (hx.dp.codecs != NULL)
 		sift_part_codecs_free(hx.dp.codecs);
 	{

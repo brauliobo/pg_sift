@@ -578,7 +578,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
 	SiftPart  **opened;
 	SiftCompactDead *deads;
-	bool		reorder,
+	bool		reorder, folding,
 				mapped = false;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
@@ -595,7 +595,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	out_level = keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL);
 	res->nparts_in = ngens;
 	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
-	if (!sift_list_lookup_option(rel) && !reorder && !slice && !mapped && !folds_any(fold, at, ngens) &&
+	folding = folds_any(fold, at, ngens);
+	if (!sift_list_lookup_option(rel) && !reorder && !slice && !mapped && !folding &&
 		sift_compact_join_parts_at_level(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, keep_level, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
@@ -612,7 +613,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (in[i].dead.unsettled)
 			return false;
-	if (!sift_list_lookup_option(rel) && !keep_dead && !reorder && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
+	if (!sift_list_lookup_option(rel) && !keep_dead && !reorder && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
 		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
 		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
@@ -620,8 +621,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));
 	for (int i = 0; i < ngens; i++)
 		deads[i] = in[i].dead;
-	if (!sift_list_lookup_option(rel) && !keep_dead && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
-		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, res, rel_ext, nrel, out, nout))
+	if (!sift_list_lookup_option(rel) && !keep_dead && !slice && !mapped && out_level >= SIFT_MAX_PART_LEVEL &&
+		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, folding ? fold : NULL, res, rel_ext, nrel, out, nout))
 		return true;
 	for (int i = 0; i < ngens; i++)
 	{
@@ -638,7 +639,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),.keep_dead = keep_dead,
+	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext};
 	sink.sources = at;
 	sink.source_rows = !slice && !mapped && !sink.folding ? total_rows : 0;

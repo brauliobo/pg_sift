@@ -167,6 +167,30 @@ sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrow
 }
 
 void
+sift_f2_kll_add_granule(SiftF2KllBuild *b, const SiftGranuleView *v, const SiftCellKind *kinds, const uint8 *scales)
+{
+	uint16		nrows = v->hdr->nrows;
+	/* check-memory: allow bounded to one granule */
+	bool	   *isnull = palloc_array(bool, nrows);
+	/* check-memory: allow bounded to one granule */
+	void	   *values = palloc(nrows * Max(sizeof(int64), sizeof(double)));
+
+	for (int slot = 0; slot < b->n; slot++)
+	{
+		uint16		col = b->col[slot];
+		SiftColIn	in = {.kind = kinds[col],.i = values,.f = values,.isnull = isnull,.scale = scales != NULL ? scales[col] : 0};
+
+		if (in.kind == SIFT_CELL_F8)
+			sift_granule_f8(v, col, values, isnull);
+		else
+			sift_granule_ints(v, col, values, isnull);
+		sift_f2_kll_add_col(b, slot, &in, nrows);
+	}
+	pfree(values);
+	pfree(isnull);
+}
+
+void
 sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec)
 {
 	SiftKllSecIn *in = palloc(Max(b->n, 1) * sizeof(SiftKllSecIn));

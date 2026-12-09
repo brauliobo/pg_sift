@@ -27,13 +27,12 @@
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "core/u64set.h"
+#include "core/wal_conflict.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
-
-/* ---- the pages of a chain, one at a time ---- */
 
 /* What is known of a page without reading it again: where its records start in the chain and how many there are */
 typedef struct TrailPage
@@ -189,7 +188,6 @@ trail_open(Trail *t, Relation rel, const SiftPartitionEntry *entry, const Trail 
 	return trail_open_anchor(t, rel, entry->part_id, (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ? sift_manifest_read_col_delta(rel, entry) : none, pre);
 }
 
-/* The page i of the chain from the page the trail's source starts at, in the one buffer of the trail: it is there until the next is read */
 static const char *
 trail_page(void *ctx, int i, uint32 *nrecords)
 {
@@ -202,7 +200,6 @@ trail_page(void *ctx, int i, uint32 *nrecords)
 	return t->page.data;
 }
 
-/* The data pages and the directory pages: what the chain frees when it goes */
 static SiftExtent *
 trail_extents(const Trail *t, int *n)
 {
@@ -216,7 +213,6 @@ trail_extents(const Trail *t, int *n)
 	return x;
 }
 
-/* The records of one page, the first nrecords of them, numbered from seq */
 typedef struct RecIter
 {
 	SiftColDeltaRecs recs;
@@ -237,7 +233,6 @@ rec_next(RecIter *it)
 	return true;
 }
 
-/* The records of page i that count */
 static RecIter
 trail_iter(Trail *t, int i)
 {
@@ -248,8 +243,6 @@ trail_iter(Trail *t, int i)
 	sift_col_delta_recs_init(&it.recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
 	return it;
 }
-
-/* ---- the fold ---- */
 
 typedef struct Fold
 {
@@ -262,13 +255,11 @@ typedef struct Fold
 	SiftPartDesc *parts;		/* of the partition */
 	int			nparts;
 	MemoryContext cx;			/* of the fold: what it keeps lives as long as it */
-	bool		had_chain;
 	Trail		trail;			/* the chain as open read it */
 	uint32		nrecords;		/* its records: the ones that may fold under the lock */
 	SiftColDeltaFoldIdx *idx;	/* the patches that fold, by part and granule */
 	bool	   *folded_leaf;
-	uint64	   *folded_gens;	/* ascending */
-	int			nfolded_gens;
+	bool		has_folds;
 	uint64		remap_gen;		/* the part remap was built for, 0: none */
 	const SiftColRemap *remap;
 	/* what stays of the chain as prepare read it (pre, of the parts pre_live), written before the partition lock as the start of the new chain (out, its anchor new_anchor) */
@@ -324,7 +315,6 @@ gen_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-/* The leaves a record writes */
 static void
 note_rec_leaves(Fold *f, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 {
@@ -361,16 +351,13 @@ survey(Fold *f, const SiftPartDesc *parts, int nparts)
 		while (rec_next(&it))
 			if (sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0}) == SIFT_CDC_FOLD)
 			{
+				f->has_folds = true;
 				sift_col_delta_fold_idx_add(f->idx, gen_at(f->gens, f->ngens, it.h.part_gen), i, it.seq, &it.h);
 				note_rec_leaves(f, it.rec, &it.h);
 			}
 	}
 	sift_col_delta_pass_end(pass);
 	pfree(live);
-	f->folded_gens = palloc(sizeof(uint64) * Max(f->ngens, 1));
-	for (int g = 0; g < f->ngens; g++)
-		if (sift_col_delta_fold_idx_has_part(f->idx, g))
-			f->folded_gens[f->nfolded_gens++] = f->gens[g];
 }
 
 static void *
@@ -383,7 +370,7 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	sift_xid_horizon_init(&f->hc, horizon);
 	f->hz = (SiftColDeltaHorizon) {.ctx = &f->hc,.status = sift_col_delta_horizon_status};
 	qsort(f->gens, ngens, sizeof(uint64), gen_cmp);
-	if ((f->had_chain = trail_open(&f->trail, rel, entry, NULL)))
+	if (trail_open(&f->trail, rel, entry, NULL))
 	{
 		f->nparts = nparts;
 		f->parts = memcpy(palloc(sizeof(SiftPartDesc) * Max(nparts, 1)), parts, sizeof(SiftPartDesc) * nparts);
@@ -394,10 +381,15 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	return f;
 }
 
-static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->had_chain ? ((Fold *) fold)->folded_leaf : NULL; }
+static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->folded_leaf; }
 
 static bool
-fold_folds_part(void *fold, uint64 part_gen) { return in_sorted(((Fold *) fold)->folded_gens, ((Fold *) fold)->nfolded_gens, part_gen); }
+fold_folds_part(void *fold, uint64 part_gen)
+{
+	Fold	   *f = fold;
+
+	return f->has_folds && sift_col_delta_fold_idx_has_part(f->idx, gen_at(f->gens, f->ngens, part_gen));
+}
 
 static void
 release_wide(Fold *f, const char *ref, uint32 len, SiftExtent **release, int *nrelease)
@@ -456,7 +448,13 @@ gran_patches(Fold *f, uint64 part_gen, uint32 granule_id, bool tid_remap_only)
 	return it;
 }
 
-/* The folds of the granule, the newest of each cell, laid over its rows from row0 on */
+static bool
+fold_folds_granule(void *fold, uint64 part_gen, uint32 granule_id)
+{
+	SiftColDeltaPatchIter it = gran_patches(fold, part_gen, granule_id, false);
+	return sift_col_delta_patch_next(&it) != NULL;
+}
+
 static void
 fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowBuf *rows, SiftExtent **release, int *nrelease)
 {
@@ -662,7 +660,6 @@ anchor_extents(Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, int *n)
 	x = trail_extents(&t, n); trail_free(&t); return x;
 }
 
-/* The new chain written so far goes back: no anchor names its pages */
 static void
 fold_forget(void *fold)
 {
@@ -800,7 +797,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	sift_col_delta_fold_idx_reset(f->idx);
 	trail_free(&f->trail);
 	has_chain = trail_open(&t, f->rel, entry, f->out != NULL ? &f->pre : NULL);
-	SIFT_INVARIANT(f->nfolded_gens == 0 || has_chain, "the chain of a partition went while its compaction held the lock");
+	SIFT_INVARIANT(!f->has_folds || has_chain, "the chain of a partition went while its compaction held the lock");
 	if (!has_chain)
 	{
 		fold_forget(f);
@@ -837,7 +834,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 }
 
 static const SiftCompactFold col_delta_fold = {
-	.open = fold_open,.folded_leaves = fold_folded_leaves,.folds_part = fold_folds_part,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.forget = fold_forget,
+	.open = fold_open,.folded_leaves = fold_folded_leaves,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.forget = fold_forget,
 };
 
 void
@@ -846,8 +843,6 @@ sift_col_delta_fold_install(void)
 	sift_compact_fold = &col_delta_fold;
 }
 
-/* ---- the records that no part has a use for ---- */
-
 static void
 count_page(void *ctx, SiftColDeltaBatch *page)
 {
@@ -855,21 +850,17 @@ count_page(void *ctx, SiftColDeltaBatch *page)
 	sift_col_delta_batch_free(page);
 }
 
-/* The records that stay, put on fewer pages than the chain has, in the one change of the manifest that replaces the chain; false when they would not take fewer */
-static bool
-shrink_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const SiftColDeltaPageSource *src, const SiftColDeltaCompactPlan *plan)
+static void
+replace_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const SiftColDeltaPageSource *src, const SiftColDeltaCompactPlan *plan)
 {
 	FullTransactionId next = ReadNextFullTransactionId();
 	SiftColDeltaAnchor anchor;
 	SiftExtent *release, *ax;
-	int			pages = 0, nrelease, na;
+	int			nrelease, na;
 	SiftUncommittedGuard guard;
 	volatile bool committed = false;
 	MemoryContext old_cx = CurrentMemoryContext;
 
-	sift_col_delta_compact_carry(plan, src, next, NULL, count_page, &pages);
-	if (pages >= t->npages)
-		return false;
 	sift_uncommitted_guard_init(&guard, rel);
 	PG_TRY();
 	{
@@ -878,6 +869,7 @@ shrink_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const Si
 		sift_uncommitted_guard_track_extents(&guard, ax, na);
 		if (ax != NULL) pfree(ax);
 		release = trail_extents(t, &nrelease);
+		(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, plan->stripped);
 		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.set_col_delta = true,.new_col_delta = anchor,.release = release,.nrelease = nrelease,.committed = &committed});
 		sift_uncommitted_guard_disarm(&guard);
 		pfree(release);
@@ -891,13 +883,19 @@ shrink_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const Si
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	return true;
 }
 
-/*
- * Every record is an aborted writer's or a gone part's: the pages go and the partition has no chain, and no row of any part is written. False when a record stays; the records that stay
- * are then written onto fewer pages when the chain holds dead ones.
- */
+static void
+shrink_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const SiftColDeltaPageSource *src, const SiftColDeltaCompactPlan *plan)
+{
+	int			pages = 0;
+
+	sift_col_delta_compact_carry(plan, src, ReadNextFullTransactionId(), NULL, count_page, &pages);
+	if (pages < t->npages)
+		replace_chain(rel, e, t, src, plan);
+}
+
+/* Retire unused records and freeze settled index patches. Returns true when the chain is empty. */
 bool
 sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransactionId oldest_fx)
 {
@@ -922,7 +920,10 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 		parts = sift_manifest_read_parts(rel, &e, &nparts);
 		live = sift_col_delta_sorted_gens(parts, nparts);
 		sift_xid_horizon_init(&hc, oldest_fx);
-		sift_col_delta_compact_stream(&src, NULL, 0, live, nparts, &hz, UINT32_MAX, &plan);
+		if (rel->rd_rel->relkind == RELKIND_INDEX)
+			sift_col_delta_freeze_plan(&src, live, nparts, &hz, &plan);
+		else
+			sift_col_delta_compact_stream(&src, NULL, 0, live, nparts, &hz, UINT32_MAX, &plan);
 		gone = plan.ncarry == 0;
 		if (gone)
 		{
@@ -932,9 +933,10 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = e.key_lo,.set_col_delta = true,.new_col_delta = sift_col_delta_anchor_none(),.release = release,.nrelease = nrelease});
 			pfree(release);
 		}
-		/* STOR[STOR-TBL-08]: partial col_delta chain compaction (reclaim up to 31/32 dead 8KiB pages when ncarry>0) */
+		else if (FullTransactionIdIsValid(plan.stripped))
+			replace_chain(rel, &e, &t, &src, &plan);
 		else if (plan.ndropped > 0)
-			(void) shrink_chain(rel, &e, &t, &src, &plan);
+			shrink_chain(rel, &e, &t, &src, &plan);
 		sift_col_delta_compact_plan_free(&plan);
 		trail_free(&t);
 		pfree(live);
@@ -956,8 +958,6 @@ sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry)
 	trail_free(&t);
 	return lo;
 }
-
-/* ---- the parts VACUUM sends to the compaction ---- */
 
 int
 sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool aggressive, uint64 *gens, int ngens)

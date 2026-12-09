@@ -5,7 +5,7 @@
  * of the chain, oldest first, that say what the page holds (the part, the granules, the attributes) without reading it. The anchor then names the newest directory page
  * (SIFT_CDLA_INDEXED_DIR) and the meta page says so for every reader (SIFT_COMPAT_COL_DELTA_DIR). The data pages keep their links and depths: the directory is an index over them, and a
  * reader that wants one part, a few granules or a few attributes reads the entries and only the pages they do not exclude. A chain has no length at which an update is refused;
- * SIFT_CDDIR_SOFT_FOLD_PAGES asks the maintenance worker for a fold.
+ * SIFT_CDDIR_SOFT_FOLD_PAGES bounds the index chains maintenance keeps as patches.
  *
  * Every directory page is immutable in its entries (copy-on-write on append) and committed via the partition's anchor; only the newest entry's summaries may widen in place together
  * with an in-place append to the newest data page under the partition lock.
@@ -19,7 +19,7 @@
 #define SIFT_CDDIR_VER					1
 #define SIFT_CDDIR_MAX_ENTRIES			250
 #define SIFT_CDDIR_FLAT_PAGES			4		/* a chain of this many pages or fewer has no directory */
-#define SIFT_CDDIR_SOFT_FOLD_PAGES		SIFT_COL_DELTA_FOLD_PAGES	/* the maintenance worker folds the chain, no update waits for it */
+#define SIFT_CDDIR_SOFT_FOLD_PAGES		256		/* this many pages force an index fold regardless of the part sizes */
 
 #define SIFT_CDD_FLAG_TID_ONLY			(UINT16_C(1) << 0)	/* the page holds address changes only (SIFT_CD_ATT_TID_REMAP) */
 #define SIFT_CDD_FLAG_HAS_BATCH			(UINT16_C(1) << 1)	/* the page holds SIFT_CDENT_FLAG_BATCH records */

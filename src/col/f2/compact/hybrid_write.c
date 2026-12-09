@@ -10,6 +10,7 @@
 
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/kll/kll.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
 #include "core/page_io.h"
@@ -334,12 +335,41 @@ add_source_generations(const SiftHybridCtx *hx, uint64 nrows, SiftSecInput *secs
 
 	for (int i = 0; i < hx->ngens; i++)
 		total += hx->in[i].d.nrows;
-	if (nrows != total)
+	if (hx->fold != NULL || nrows != total)
 		return;
 	gens = palloc_array(uint64, hx->ngens);
 	for (int i = 0; i < hx->ngens; i++)
 		gens[i] = hx->in[i].d.part_gen;
 	sift_part_add_section(secs, nsec, SEC_COMPACT_SOURCE_GENS, 0, gens, (uint64) hx->ngens * sizeof(*gens), false);
+}
+
+static void
+add_kll_section(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 gen, SiftSecInput *secs, int *nsec)
+{
+	const SiftPartSpec *spec = hx->spec;
+	SiftF2KllBuild *kll = sift_f2_kll_begin(CurrentMemoryContext, spec->kll, gen);
+	bool	   *want = palloc0(spec->ncols * sizeof(bool));
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid quantiles");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+
+	for (int slot = 0; slot < kll->n; slot++)
+		want[kll->col[slot]] = true;
+	for (uint32 g = 0; g < ng; g++)
+	{
+		const SiftHybridOutGran *og = &grans[g];
+		const SiftPart *part = og->is_pass ? hx->in[og->src_part].part : NULL;
+		SiftGranuleDesc gd = og->gd;
+		const char *rec = part != NULL ? sift_part_read_granule_cols(hx->rel, part, og->src_g, want, &gd) : og->rec;
+		SiftGranuleView v = sift_granule_open_part(hx->rel, part, rec, gd.data_len, &gd);
+
+		sift_f2_kll_add_granule(kll, &v, spec->kinds, spec->scales);
+		MemoryContextReset(scratch);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+	pfree(want);
+	sift_f2_kll_add_section(kll, secs, nsec);
+	sift_f2_kll_free(kll);
 }
 
 static SiftPartDesc
@@ -371,7 +401,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	bool		unfrozen = false;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[25];
+	SiftSecInput secs[26];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -548,6 +578,8 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	}
 	if (sift_hybrid_rebuild_point_dir(hx, grans, ng, nrows, gtotal, &pointsec))
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
+	if (hx->spec->kll != NULL)
+		add_kll_section(hx, grans, ng, gen, secs, &nsec);
 	add_source_generations(hx, nrows, secs, &nsec);
 	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;

@@ -59,6 +59,8 @@ extern void sift_f2_kll_free(SiftF2KllBuild *b);
 /* The values of a column of the rows a part is written from (SiftRows.cols[c]): an integer cell divided by 10^scale (a numeric is one), a float cell as it is; NULL cells and NaN are no values */
 extern void sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows);
 
+extern void sift_f2_kll_add_granule(SiftF2KllBuild *b, const SiftGranuleView *v, const SiftCellKind *kinds, const uint8 *scales);
+
 /* Adds SEC_KLL to the sections of the part written (optional: flags 0, so a reader of format major 2 that does not know it skips it) */
 extern void sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec);
 

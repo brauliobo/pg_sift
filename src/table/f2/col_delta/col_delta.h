@@ -744,7 +744,8 @@ typedef struct SiftColDeltaPageSource
 extern void sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
 										  SiftColDeltaCompactPlan *plan);
 
-/* Whether a plan would fold, drop or move a record, without keeping any */
+/* Settle the writers of the records that stay in an index's chain. */
+extern void sift_col_delta_freeze_plan(const SiftColDeltaPageSource *src, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, SiftColDeltaCompactPlan *plan);
 
 /* The same for a chain that is in memory */
 extern void sift_col_delta_compact_plan(const SiftColDeltaChain *chain, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
