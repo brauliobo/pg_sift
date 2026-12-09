@@ -332,13 +332,14 @@ struct SiftAggGenKeys
 };
 
 SiftAggGenKeys *
-sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec)
+sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec, bool code_text)
 {
 	SiftAggGenKeys *g = NULL;
 
 	for (int i = 0; i < spec->nkeys; i++)
 	{
-		if (!sift_agg_key_generic(spec, &spec->key[i]))
+		if (!sift_agg_key_generic(spec, &spec->key[i]) &&
+			!(code_text && sift_agg_class(spec->key[i].typid) == SAGG_C_TEXT))
 			continue;
 		if (g == NULL)
 		{

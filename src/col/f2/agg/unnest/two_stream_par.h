@@ -28,7 +28,7 @@ typedef void (*StreamParEmit) (void *arg, int arm, uint16 row, SiftVec *const *k
 typedef void (*StreamParSerial) (void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args,
 								 const uint64 (*keep)[SIFT_VEC_WORDS]);
 
-extern StreamPar *sift_two_stream_par_new(const StreamPlan *plan, uint64 budget, StreamParSerial serial, void (*finish_fact)(void *),
+extern StreamPar *sift_two_stream_par_new(const StreamPlan *plan, const SiftAggGenKeys *codes, uint32 coded, StreamParSerial serial, void (*finish_fact)(void *),
 										 StreamParEmit emit, void *arg, bool *rejected, TwoFold *fold,
 										 const TwoDirectInput *inputs, bool disjoint);
 extern uint64 sift_two_stream_par_batches(const StreamPar *par);
@@ -71,16 +71,9 @@ sift_two_stream_word(const SiftVec *v, Oid type, uint16 r)
 static inline SiftStrRef
 sift_two_stream_string(const SiftVec *v, uint16 r)
 {
-	if (v->type == SVEC_DICT32)
-	{
-		const SiftGranuleDict *d = v->dict;
-		const uint32 code = ((const uint32 *) v->data)[r];
+	const text *str = DatumGetTextPP(((const Datum *) v->data)[r]);
 
-		return (SiftStrRef) {(const uint8 *) d->bytes + d->off[code], d->off[code + 1] - d->off[code]};
-	}
-	const SiftStrView *s = &((const SiftStrView *) v->data)[r];
-
-	return (SiftStrRef) {(const uint8 *) sift_vstr_bytes(s), s->len};
+	return (SiftStrRef) {(const uint8 *) VARDATA_ANY(str), VARSIZE_ANY_EXHDR(str)};
 }
 
 #endif

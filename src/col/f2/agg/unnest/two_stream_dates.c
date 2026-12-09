@@ -118,7 +118,8 @@ sift_two_stream_date_key(const SiftAggExt *x, const Node *n, const SiftAggPipe *
 	if (unit->constisnull || v->varattno <= 0 || v->varattno > x->nrcol)
 		return false;
 	char *name = TextDatumGetCString(unit->constvalue);
-	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "week") == 0 || pg_strcasecmp(name, "month") == 0;
+	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "week") == 0 ||
+		pg_strcasecmp(name, "month") == 0 || pg_strcasecmp(name, "quarter") == 0 || pg_strcasecmp(name, "year") == 0;
 
 	pfree(name);
 	if (!supported)

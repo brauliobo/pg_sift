@@ -32,7 +32,7 @@ typedef struct StreamParBatch
 	SiftVec *keys[SIFT_AGG_MAX_KEYS];
 	SiftVec *args[STREAM_MAX_AGGS];
 	SiftVec *word_keys[SIFT_AGG_MAX_KEYS];
-	SiftAggGenKeys *genkeys;
+	SiftVec codevec[SIFT_AGG_MAX_KEYS];
 	uint64 keep[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
 	uint16 rows[SIFT_VEC_LEN];
 	uint16 fact[SIFT_VEC_LEN];
@@ -40,7 +40,6 @@ typedef struct StreamParBatch
 	uint16 nfacts;
 	uint16 nraw;
 	uint16 nrows;
-	uint64 bytes;
 	bool finished;
 	bool rejected;
 	bool helped;
@@ -52,13 +51,11 @@ struct StreamPar
 {
 	const StreamPlan *plan;
 	const SiftAggSpec *spec;
-	uint64 budget;
-	uint64 batch_budget;
+	const SiftAggGenKeys *codes;
 	int64 max_rows;
 	int threads;
 	int nslots;
-	uint32 strings;
-	uint32 jsonb;
+	uint32 coded;
 	uint32 averages;
 	pthread_mutex_t mu;
 	pthread_cond_t work;
@@ -92,33 +89,21 @@ keys_equal(const StreamPar *p, const StreamParBatch *b, uint32 valid, uint16 lef
 	for (uint32 m = valid; m != 0; m &= m - 1)
 	{
 		const int k = __builtin_ctz(m);
-		const SiftVec *v = b->keys[k];
+		const Oid type = ((p->coded >> k) & 1) ? INT8OID : p->spec->key[k].typid;
 
-		if ((p->strings >> k) & 1)
-		{
-			const SiftStrRef a = sift_two_stream_string(v, left), other = sift_two_stream_string(v, right);
-
-			if (a.len != other.len || memcmp(a.p, other.p, a.len) != 0)
-				return false;
-		}
-		else if (sift_two_stream_word(b->word_keys[k], p->spec->key[k].typid, left) !=
-				 sift_two_stream_word(b->word_keys[k], p->spec->key[k].typid, right))
+		if (sift_two_stream_word(b->word_keys[k], type, left) != sift_two_stream_word(b->word_keys[k], type, right))
 			return false;
 	}
 	return true;
 }
 
 static StreamParCell *
-find_cell(const StreamPar *p, const StreamParBatch *b, StreamParCell *cells, uint8 *count, uint16 row, uint32 valid, uint64 *bytes)
+find_cell(const StreamPar *p, const StreamParBatch *b, StreamParCell *cells, uint8 *count, uint16 row, uint32 valid)
 {
 	for (int j = 0; j < *count; j++)
 		if (cells[j].valid == valid && keys_equal(p, b, valid & ~(UINT32_C(1) << p->plan->base->id), row, cells[j].row))
 			return &cells[j];
 	if (*count == STREAM_MAX_CELLS)
-		return NULL;
-	for (uint32 m = valid & p->strings; m != 0; m &= m - 1)
-		*bytes += sift_two_stream_string(b->keys[__builtin_ctz(m)], row).len + VARHDRSZ;
-	if (*bytes > p->budget)
 		return NULL;
 	StreamParCell *cell = &cells[(*count)++];
 
@@ -134,7 +119,6 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParCell *cells, uint16 f)
 	const int narms = p->plan->narms;
 	const uint16 first = b->fact[f], end = b->fact[f + 1];
 	uint8 counts[32] = {0};
-	uint64 bytes = 0;
 	uint16 nresult = 0;
 
 	for (uint16 i = first; i < end; i++)
@@ -144,7 +128,7 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParCell *cells, uint16 f)
 		double score[STREAM_MAX_AGGS];
 
 		for (int k = 0; k < p->spec->nkeys; k++)
-			valid |= (uint32) sift_vec_valid_at(b->keys[k], row) << k;
+			valid |= (uint32) sift_vec_valid_at(b->word_keys[k], row) << k;
 		for (int j = 0; j < p->spec->naggs; j++)
 			if (((b->keep[j][row >> 6] >> (row & 63)) & 1) &&
 				(b->args[j] == NULL || sift_vec_valid_at(b->args[j], row)))
@@ -159,7 +143,7 @@ fold_fact(const StreamPar *p, StreamParBatch *b, StreamParCell *cells, uint16 f)
 
 			if ((valid & arm->notnull) != arm->notnull)
 				continue;
-			StreamParCell *cell = find_cell(p, b, cells + a * STREAM_MAX_CELLS, &counts[a], row, valid & arm->key_mask, &bytes);
+			StreamParCell *cell = find_cell(p, b, cells + a * STREAM_MAX_CELLS, &counts[a], row, valid & arm->key_mask);
 
 			if (cell == NULL)
 				return false;
@@ -278,7 +262,7 @@ emit_batch(StreamPar *p, const StreamParBatch *b)
 	const SiftBatchSel head = slice(b, 0, b->fact[1]);
 	const SiftBatchSel tail = slice(b, b->fact[b->nfacts - 1], b->nrows);
 
-	p->serial(p->arg, &head, b->keys, b->args, b->keep);
+	p->serial(p->arg, &head, b->word_keys, b->args, b->keep);
 	if (*p->rejected)
 		return;
 	p->finish_fact(p->arg);
@@ -296,7 +280,7 @@ emit_batch(StreamPar *p, const StreamParBatch *b)
 				p->emit(p->arg, result[i].arm, result[i].row, b->keys, result[i].key_valid, agg, result[i].agg_valid);
 			}
 		}
-	p->serial(p->arg, &tail, b->keys, b->args, b->keep);
+	p->serial(p->arg, &tail, b->word_keys, b->args, b->keep);
 }
 
 /* Only the leader reclaims slots, in scan order, with both boundary facts still on the serial path. */
@@ -328,7 +312,7 @@ reclaim(StreamPar *p, uint64 keep)
 }
 
 StreamPar *
-sift_two_stream_par_new(const StreamPlan *plan, uint64 budget, StreamParSerial serial, void (*finish_fact)(void *),
+sift_two_stream_par_new(const StreamPlan *plan, const SiftAggGenKeys *codes, uint32 coded, StreamParSerial serial, void (*finish_fact)(void *),
 						StreamParEmit emit, void *arg, bool *rejected, TwoFold *fold, const TwoDirectInput *inputs, bool disjoint)
 {
 	const SiftAggSpec *spec = plan->base->state->spec;
@@ -340,7 +324,7 @@ sift_two_stream_par_new(const StreamPlan *plan, uint64 budget, StreamParSerial s
 		(uint64) SIFT_VEC_LEN * (spec->nkeys * sizeof(SiftStrView) + spec->naggs * sizeof(double)) +
 		(spec->nkeys + spec->naggs) * (SIFT_VEC_WORDS * sizeof(uint64) + 2 * SIFT_VEC_PAD);
 	const int available = sift_par_pool_threads();
-	uint32 strings = 0, jsonb = 0, averages = 0;
+	uint32 averages = 0;
 
 	if (available < 2 || sift_agg_exact_float || mem < sizeof(StreamPar) + 2 * (per_batch + cells))
 		return NULL;
@@ -361,15 +345,6 @@ sift_two_stream_par_new(const StreamPlan *plan, uint64 budget, StreamParSerial s
 		if (kind != SAGG_AVG && kind != SAGG_SUM && kind != SAGG_COUNT && kind != SAGG_COUNT_STAR && kind != SAGG_COUNT_DISTINCT)
 			return NULL;
 	}
-	for (int k = 0; k < spec->nkeys; k++)
-	{
-		const Oid type = spec->key[k].typid;
-
-		if (type == JSONBOID)
-			jsonb |= UINT32_C(1) << k;
-		if (sift_agg_class(type) == SAGG_C_TEXT)
-			strings |= UINT32_C(1) << k;
-	}
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].kind == SAGG_AVG)
 			averages |= UINT32_C(1) << j;
@@ -379,13 +354,11 @@ sift_two_stream_par_new(const StreamPlan *plan, uint64 budget, StreamParSerial s
 	p->fold = fold;
 	p->outer = partial;
 	p->spec = spec;
-	p->budget = budget;
-	p->batch_budget = (mem - sizeof(*p) - slots * per_batch - threads * cells) / slots;
+	p->codes = codes;
+	p->coded = coded;
 	p->max_rows = sift_limit(float_sum_rows, SIFT_AGG_FSUM_MAX_ROWS);
 	p->threads = threads;
 	p->nslots = slots;
-	p->strings = strings;
-	p->jsonb = jsonb;
 	p->averages = averages;
 	p->cells = palloc((Size) threads * cells);
 	p->batch = palloc0(slots * sizeof(*p->batch));
@@ -462,103 +435,28 @@ copy_vector(const SiftVec *v, const SiftBatchSel *bs, bool values)
 	return copy;
 }
 
-static bool
-copy_strings(StreamParBatch *b, SiftVec *out, const SiftVec *v, uint64 budget)
-{
-	if (v->type == SVEC_DICT32)
-	{
-		const SiftGranuleDict *src = v->dict;
-		const Size offsets = ((Size) src->n + 1) * sizeof(uint32);
-		const Size bytes = src->off[src->n];
-
-		if (sizeof(SiftGranuleDict) + offsets + bytes > budget - b->bytes || Max(offsets, bytes) > MaxAllocSize)
-			return false;
-		SiftGranuleDict *dict = palloc(sizeof(*dict));
-		uint32 *off = palloc(offsets);
-		char *data = palloc(bytes);
-
-		memcpy(off, src->off, offsets);
-		memcpy(data, src->bytes, bytes);
-		*dict = (SiftGranuleDict) {.n = src->n,.off = off,.bytes = data};
-		out->dict = dict;
-		b->bytes += sizeof(*dict) + offsets + bytes;
-		return true;
-	}
-	SiftStrView *data = out->data;
-	Size bytes = 0;
-
-	for (uint16 i = 0; i < b->nrows; i++)
-	{
-		const uint16 r = b->rows[i];
-
-		if (sift_vec_valid_at(out, r) && data[r].len > 12)
-			bytes += data[r].len;
-	}
-	if (bytes > Min(MaxAllocSize, budget - b->bytes))
-		return false;
-	if (bytes == 0)
-		return true;
-	b->bytes += bytes;
-	char *at = palloc(bytes);
-
-	for (uint16 i = 0; i < b->nrows; i++)
-	{
-		const uint16 r = b->rows[i];
-
-		if (sift_vec_valid_at(out, r) && data[r].len > 12)
-		{
-			memcpy(at, data[r].u.ptr, data[r].len);
-			data[r].u.ptr = at;
-			at += data[r].len;
-		}
-	}
-	return true;
-}
-
-static bool
+static void
 copy_batch(const StreamPar *p, StreamParBatch *b, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
 {
-	b->bytes = 0;
 	for (int k = 0; k < p->spec->nkeys; k++)
 	{
-		const bool str = (p->strings >> k) & 1;
-		const bool jsonb = (p->jsonb >> k) & 1;
+		b->keyvec[k] = copy_vector(keys[k], bs, true);
+		b->keys[k] = b->word_keys[k] = &b->keyvec[k];
+		if (!((p->coded >> k) & 1))
+			continue;
+		const SiftVec *codes = &b->codevec[k];
+		Datum *data = palloc_array(Datum, b->nraw);
 
-		b->keys[k] = &b->keyvec[k];
-		b->word_keys[k] = b->keys[k];
-		b->keyvec[k] = copy_vector(keys[k], bs, !jsonb);
-		if (str && !copy_strings(b, b->keys[k], keys[k], p->batch_budget))
-			return false;
-	}
-	if (p->jsonb != 0)
-	{
-		SiftBatchSel slice;
-		SiftBatchIter it;
-
-		b->genkeys = sift_agg_genkeys_new(b->cx, p->spec);
-		sift_batch_iter_init(&it, bs);
-		sift_agg_genkeys_slice(b->genkeys, bs, keys, p->batch_budget - b->bytes, &it, &slice);
-		if (slice.n_active != bs->n_active)
-			return false;
-		SiftVec *const *codes = sift_agg_genkeys_apply(b->genkeys, bs, keys, true);
-		if (sift_agg_genkeys_bytes(b->genkeys) > p->batch_budget - b->bytes)
-			return false;
-		for (uint32 m = p->jsonb; m != 0; m &= m - 1)
+		b->codevec[k] = b->keyvec[k];
+		b->word_keys[k] = &b->codevec[k];
+		b->keyvec[k].type = SVEC_DATUM;
+		b->keyvec[k].data = data;
+		for (uint16 i = 0; i < b->nrows; i++)
 		{
-			const int k = __builtin_ctz(m);
-			Datum *data = palloc(b->nraw * sizeof(*data));
+			const uint16 r = b->rows[i];
 
-			b->word_keys[k] = codes[k];
-			b->keys[k]->data = data;
-			b->keys[k]->typid = JSONBOID;
-			b->keys[k]->typlen = -1;
-			for (uint16 i = 0; i < b->nrows; i++)
-			{
-				const uint16 r = b->rows[i];
-
-				if (sift_vec_valid_at(b->keys[k], r))
-					data[r] = sift_agg_genkeys_datum(b->genkeys, k, ((const int64 *) codes[k]->data)[r]);
-			}
+			if (sift_vec_valid_at(codes, r))
+				data[r] = sift_agg_genkeys_datum(p->codes, k, ((const int64 *) b->codevec[k].data)[r]);
 		}
 	}
 	for (int j = 0; j < p->spec->naggs; j++)
@@ -571,7 +469,6 @@ copy_batch(const StreamPar *p, StreamParBatch *b, const SiftBatchSel *bs, SiftVe
 		else
 			memcpy(b->keep[j], bs->mask, sizeof(b->keep[j]));
 	}
-	return true;
 }
 
 bool
@@ -583,8 +480,7 @@ sift_two_stream_par_batch(StreamPar *p, const SiftBatchSel *bs, SiftVec *const *
 	{
 		const SiftVecType type = keys[k]->type;
 
-		if (!keys[k]->dense || ((p->strings >> k) & 1 ? type != SVEC_STRVIEW && type != SVEC_DICT32 :
-								(p->jsonb >> k) & 1 ? type != SVEC_DATUM : !word_type(type)))
+		if (!keys[k]->dense || !word_type(type))
 			return false;
 	}
 	for (int j = 0; j < p->spec->naggs; j++)
@@ -599,14 +495,8 @@ sift_two_stream_par_batch(StreamPar *p, const SiftBatchSel *bs, SiftVec *const *
 		return false;
 	MemoryContextReset(b->cx);
 	MemoryContext old = MemoryContextSwitchTo(b->cx);
-	const bool copied = copy_batch(p, b, bs, keys, args);
-
+	copy_batch(p, b, bs, keys, args);
 	MemoryContextSwitchTo(old);
-	if (!copied)
-	{
-		MemoryContextReset(b->cx);
-		return false;
-	}
 	b->finished = b->rejected = b->helped = false;
 	if (!p->started)
 	{

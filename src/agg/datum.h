@@ -62,7 +62,7 @@ extern SiftVecType sift_agg_result_vec_type(Oid typid);
 typedef struct SiftAggGenKeys SiftAggGenKeys;
 
 /* NULL when no key of the spec is generic */
-extern SiftAggGenKeys *sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec);
+extern SiftAggGenKeys *sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec, bool code_text);
 extern void sift_agg_genkeys_presize(SiftAggGenKeys *g, uint64 est, uint64 budget);
 extern const SiftAggSpec *sift_agg_genkeys_spec(const SiftAggGenKeys *g);
 /* keyvec with the keys that are generic replaced by their codes for the active rows of bs; valid until the next call (insert false: lookup only, 0 on miss) */

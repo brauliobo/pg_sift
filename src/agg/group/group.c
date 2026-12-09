@@ -759,7 +759,7 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint32 all = spec->nkeys >= 32 ? UINT32_MAX : (((uint32) 1) << spec->nkeys) - 1;
 
-	g->gkeys = sift_agg_genkeys_new(cx, spec);
+	g->gkeys = sift_agg_genkeys_new(cx, spec, false);
 	g->spec = g->gkeys != NULL ? sift_agg_genkeys_spec(g->gkeys) : spec;
 	g->cx = cx;
 	g->desc = desc;

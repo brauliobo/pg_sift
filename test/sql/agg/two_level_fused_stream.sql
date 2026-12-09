@@ -143,6 +143,8 @@ SELECT label, (pg_temp.stream_check(pg_temp.stream_query(bucket, dim1, dim2), tr
 FROM (VALUES
   ('day', 'date_trunc(''day'', f.happened)::date', 'NULL::int', 'NULL::int'),
   ('week', 'date_trunc(''week'', f.happened)::date', 'NULL::int', 'NULL::int'),
+  ('quarter', 'date_trunc(''quarter'', f.happened)::date', 'NULL::int', 'NULL::int'),
+  ('year', 'date_trunc(''year'', f.happened)::date', 'NULL::int', 'NULL::int'),
   ('source and kind', 'NULL::int', 'f.src_id', 'f.kind_code'),
   ('text payload', 'NULL::int', 'e.code', 'NULL::int'),
   ('season', $$CASE WHEN extract(month FROM f.happened) = 12 THEN 1

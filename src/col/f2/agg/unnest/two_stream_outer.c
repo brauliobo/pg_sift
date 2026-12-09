@@ -171,61 +171,43 @@ outer_key(const StreamOuterPlan *p, const StreamParResult *row, int k, int *col)
 }
 
 static uint64
-key_hash(const StreamOuterPlan *p, SiftVec *const *keys, SiftVec *const *words, const StreamParResult *row)
+key_hash(const StreamOuterPlan *p, SiftVec *const *words, const StreamParResult *row)
 {
 	const SiftAggSpec *spec = p->plan->outer;
 	uint64 hash = 0;
 
 	for (int k = 0; k < spec->nkeys; k++)
 	{
+		const Oid type = ((p->strings >> k) & 1) ? INT8OID : spec->key[k].typid;
 		int j;
 
-		if (!outer_key(p, row, k, &j))
-			hash = sift_fold64(hash, SIFT_FIB64);
-		else if ((p->strings >> k) & 1)
-		{
-			const SiftStrRef str = sift_two_stream_string(keys[j], row->row);
-
-			hash = sift_fold64(hash, cmp_str_hash((const char *) str.p, str.len));
-		}
-		else
-			hash = sift_fold64(hash, (uint64) sift_two_stream_word(words[j], spec->key[k].typid, row->row));
+		hash = sift_fold64(hash, outer_key(p, row, k, &j) ? (uint64) sift_two_stream_word(words[j], type, row->row) : SIFT_FIB64);
 	}
 	return sift_fmix64(hash);
 }
 
 static bool
-key_equal(const StreamOuterPlan *p, SiftVec *const *keys, SiftVec *const *words, const StreamParResult *l, const StreamParResult *r)
+key_equal(const StreamOuterPlan *p, SiftVec *const *words, const StreamParResult *l, const StreamParResult *r)
 {
 	const SiftAggSpec *spec = p->plan->outer;
 
 	for (int k = 0; k < spec->nkeys; k++)
 	{
+		const Oid type = ((p->strings >> k) & 1) ? INT8OID : spec->key[k].typid;
 		int a, b;
 		const bool have = outer_key(p, l, k, &a);
 
-		if (have != outer_key(p, r, k, &b))
-			return false;
-		if (!have)
-			continue;
-		if ((p->strings >> k) & 1)
-		{
-			const SiftStrRef x = sift_two_stream_string(keys[a], l->row), y = sift_two_stream_string(keys[b], r->row);
-
-			if (x.len != y.len || memcmp(x.p, y.p, x.len) != 0)
-				return false;
-		}
-		else if (sift_two_stream_word(words[a], spec->key[k].typid, l->row) !=
-				 sift_two_stream_word(words[b], spec->key[k].typid, r->row))
+		if (have != outer_key(p, r, k, &b) || (have &&
+			sift_two_stream_word(words[a], type, l->row) != sift_two_stream_word(words[b], type, r->row)))
 			return false;
 	}
 	return true;
 }
 
 static int
-group_index(StreamOuterBatch *b, SiftVec *const *keys, SiftVec *const *words, const StreamParResult *row)
+group_index(StreamOuterBatch *b, SiftVec *const *words, const StreamParResult *row)
 {
-	const uint64 hash = key_hash(b->p, keys, words, row);
+	const uint64 hash = key_hash(b->p, words, row);
 	const uint32 mask = lengthof(b->group_at) - 1;
 	uint32 at = (uint32) hash & mask;
 
@@ -234,7 +216,7 @@ group_index(StreamOuterBatch *b, SiftVec *const *keys, SiftVec *const *words, co
 		const int i = b->group_at[at] - 1;
 		const StreamOuterGroup *g = &b->groups[i];
 
-		if (g->hash == hash && key_equal(b->p, keys, words, g->sample, row))
+		if (g->hash == hash && key_equal(b->p, words, g->sample, row))
 			return i;
 		at = (at + 1) & mask;
 	}
@@ -314,7 +296,7 @@ sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *keys, SiftVec *co
 
 	if (b->full)
 		return;
-	const int group = group_index(b, keys, words, row);
+	const int group = group_index(b, words, row);
 
 	if (group < 0)
 	{
