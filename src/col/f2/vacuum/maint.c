@@ -402,8 +402,13 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 					here = true;
 				}
 			}
-			else if (backpressure && claim->kind == SIFT_MK_COMPACT_L2)
+			else if (claim->tier < SIFT_TIER_P2 && e->l0_count < SIFT_COMPACT_L0_FANOUT &&
+					 !(!keep_dead && single_dead_l0(rel, e)) && !sift_f2_l0_crowded(rel) &&
+					 sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
+			{
+				sift_maint_skip(SIFT_SKIP_PACER_OLTP);
 				step = SIFT_MSTEP_DEFERRED;
+			}
 			else
 				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(), written, claim, false, backpressure, keep_dead, &here);
 			*progress |= here;
@@ -439,6 +444,11 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	SiftPartitionEntry target = {0};
 	SiftMaintCursor cursor = claim->cursor;
 
+	if (backpressure && claim->tier >= SIFT_TIER_P2)
+	{
+		sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+		return SIFT_MSTEP_DEFERRED;
+	}
 	(void) sift_fsm_reclaim(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
@@ -591,6 +601,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_MERGE_PART:
 				if (sift_fsm_quarantine_backpressure(rel))
 				{
+					sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
@@ -607,6 +618,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_SCOPE_REFRESH:
 				if (sift_fsm_quarantine_backpressure(rel))
 				{
+					sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
@@ -623,6 +635,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				}
 				if (sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(rel)))
 				{
+					sift_maint_skip(SIFT_SKIP_PACER_OLTP);
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}

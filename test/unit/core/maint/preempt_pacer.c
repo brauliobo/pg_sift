@@ -425,6 +425,25 @@ test_dynamic_starved_retire_and_handoff(void)
 				"dynamic handoff must spawn starved DB 6 (spawns=%d db=%u)", spawns, last_spawn_db);
 }
 
+static void
+test_pacer_deferral_rechecks_before_storage_deferral(void)
+{
+	const SiftMaintSkip reasons[] = {SIFT_SKIP_PACER_OLTP, SIFT_SKIP_UNSETTLED_DV};
+	SiftMaintClaim c;
+
+	for (int i = 0; i < lengthof(reasons); i++)
+	{
+		fresh(4);
+		(void) enq(5, 1, SIFT_MK_COMPACT_PART);
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+		m->slot[c.slot].last_skip = reasons[i];
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+		SIFT_CHECK(!sift_maint_has_work(m, &host, 5, true));
+		clock_now += SIFT_MAINT_BUSY_US;
+		SIFT_CHECK(sift_maint_has_work(m, &host, 5, true) == (reasons[i] == SIFT_SKIP_PACER_OLTP));
+	}
+}
+
 int
 main(void)
 {
@@ -433,6 +452,7 @@ main(void)
 	test_rel_has_other();
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();
+	test_pacer_deferral_rechecks_before_storage_deferral();
 	test_fast_lane_reserved_for_p0_p1();
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();

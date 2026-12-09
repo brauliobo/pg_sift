@@ -517,7 +517,10 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		if (l0_only && !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead))
 		{
 			if (paced != NULL && r == SIFT_MSTEP_DONE)
+			{
+				sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 				r = SIFT_MSTEP_DEFERRED;
+			}
 			continue;
 		}
 		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())) ||

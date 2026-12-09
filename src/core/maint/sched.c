@@ -572,7 +572,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			sift_maint_requeue(m, s, now + SIFT_MAINT_BUSY_US);
 			break;
 		case SIFT_MSTEP_DEFERRED:
-			sift_maint_requeue(m, s, now + SIFT_MAINT_DEFER_US);
+			sift_maint_requeue(m, s, now + (s->last_skip == SIFT_SKIP_PACER_OLTP ? SIFT_MAINT_BUSY_US : SIFT_MAINT_DEFER_US));
 			break;
 		case SIFT_MSTEP_FAILED:
 			s->failures++;

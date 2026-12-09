@@ -101,10 +101,28 @@ test_per_db_active_backends_isolation(void)
 				"idle DB B must NOT be deferred when DB A has 32 active backends");
 }
 
+static void
+test_relation_yield_ends_when_foreground_leaves(void)
+{
+	const Oid rel = 42;
+
+	sift_pacer_test_reset();
+	MyDatabaseId = 16385;
+	set_running_backends(MyDatabaseId, 1);
+	stub_now += USECS_PER_SEC;
+	sift_pacer_note_lock_yield(rel);
+	SIFT_CHECK(sift_pacer_defer(SIFT_TIER_P2, rel));
+
+	set_running_backends(MyDatabaseId, 0);
+	stub_now += SAMPLE_US;
+	SIFT_CHECK(!sift_pacer_defer(SIFT_TIER_P2, rel));
+}
+
 int
 main(void)
 {
 	test_per_db_latency_spike_isolation();
 	test_per_db_active_backends_isolation();
+	test_relation_yield_ends_when_foreground_leaves();
 	return sift_check_summary();
 }

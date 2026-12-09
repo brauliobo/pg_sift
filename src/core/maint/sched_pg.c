@@ -830,7 +830,7 @@ skip_of(SiftMaintStep r)
 {
 	if (step_skip != SIFT_SKIP_NONE)
 		return step_skip;
-	return r == SIFT_MSTEP_BUSY ? SIFT_SKIP_LOCK_BUSY : r == SIFT_MSTEP_DEFERRED ? SIFT_SKIP_PACER_OLTP : r == SIFT_MSTEP_FAILED ? SIFT_SKIP_ERROR : SIFT_SKIP_NONE;
+	return r == SIFT_MSTEP_BUSY ? SIFT_SKIP_LOCK_BUSY : r == SIFT_MSTEP_FAILED ? SIFT_SKIP_ERROR : SIFT_SKIP_NONE;
 }
 
 /* The pages a step reads and writes are paced at the tier of its claim (core/maint/pace.c); the slot keeps why the step ended as it did */

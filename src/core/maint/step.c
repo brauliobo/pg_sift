@@ -104,7 +104,10 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	}
 	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US &&
 		sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
+	{
+		sift_maint_skip(SIFT_SKIP_PACER_OLTP);
 		return SIFT_MSTEP_DEFERRED;
+	}
 	StartTransactionCommand();
 	if (claim->kind == SIFT_MK_DERIVED_REFRESH)
 	{

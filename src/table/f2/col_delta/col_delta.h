@@ -41,7 +41,7 @@
 #define SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR	(SIFT_COL_DELTA_MAX_COLS_INDEX + 1)	/* a record of a sift_col index also holds the new address of the row */
 #define SIFT_COL_DELTA_MAX_PAYLOAD		3840	/* the bytes of the column headers and values of one record, before the padding */
 #define SIFT_COL_DELTA_MAX_REC_BYTES	4096	/* what a record of the format may hold: the bound of a reader */
-#define SIFT_COL_DELTA_FOLD_PAGES		4		/* a chain of this many pages asks the maintenance worker for a fold */
+#define SIFT_COL_DELTA_FOLD_PAGES		16		/* a chain of this many pages asks the maintenance worker for a fold */
 #define SIFT_COL_DELTA_HIGH_FOLD_PAGES	(4 * SIFT_COL_DELTA_FOLD_PAGES)
 #define SIFT_COL_DELTA_HIGH_FOLD_BUDGET	(16 * 1024 * 1024)
 #define SIFT_COL_DELTA_STAGE_BYTES		(128 * 1024)

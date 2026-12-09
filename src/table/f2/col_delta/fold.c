@@ -13,9 +13,11 @@
 #include "col/f2/tid/hash.h"
 
 #include "access/transam.h"
+#include "commands/defrem.h"
 #include "commands/vacuum.h"
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
+#include "tcop/pquery.h"
 
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
@@ -170,8 +172,6 @@ trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anc
 		why = sift_col_delta_safe_cddir_entries(rel, part_id, 0, &anchor, &ent, &t->dir_blks, &t->ndir);
 	return trail_finish(t, rel, part_id, anchor, pre, why, ent);
 }
-
-/* The pages the entry's chain has; false when it has none */
 static bool
 trail_open(Trail *t, Relation rel, const SiftPartitionEntry *entry, const Trail *pre)
 {
@@ -936,42 +936,47 @@ sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry)
 	return lo;
 }
 
+/* IndexVacuumInfo omits FREEZE. Index cleanup runs in the leader with the VACUUM portal. */
+static bool
+index_fold_short(void)
+{
+	if (ActivePortal == NULL || ActivePortal->commandTag != CMDTAG_VACUUM)
+		return true;
+	VacuumStmt *vac = castNode(VacuumStmt, linitial_node(PlannedStmt, ActivePortal->stmts)->utilityStmt);
+	foreach_node(DefElem, opt, vac->options)
+		if (strcmp(opt->defname, "freeze") == 0)
+			return defGetBoolean(opt);
+	return false;
+}
+
 int
 sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool aggressive, uint64 *gens, int ngens)
 {
+	SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, entry);
 	Trail		t;
 	SiftXidHorizonCache hc;
 	SiftColDeltaHorizon hz = {.ctx = &hc,.status = sift_col_delta_horizon_status};
-	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts), *found = palloc(sizeof(uint64) * Max(nparts, 1));
-	SiftColDeltaPass *pass;
 	SiftU64Set	listed;
-	int			nfound = 0;
-	bool		stays = false;
 
-	if (!trail_open(&t, rel, entry, NULL)) return ngens;
-	pass = sift_col_delta_pass_begin(live, nparts, live, nparts, &hz, UINT32_MAX);
+	/* STOR[STOR-TBL-09]: routine maintenance batches small changes before rewriting a part */
+	if (anchor.npages < SIFT_COL_DELTA_FOLD_PAGES && (!aggressive || (rel->rd_rel->relkind == RELKIND_INDEX && !index_fold_short())))
+		return ngens;
+	if (!trail_open_anchor(&t, rel, entry->part_id, anchor, NULL)) return ngens;
+	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
+	SiftColDeltaPass *pass = sift_col_delta_pass_begin(live, nparts, live, nparts, &hz, UINT32_MAX);
 	sift_xid_horizon_init(&hc, horizon);
-	/* a part in object storage is not rewritten: its deltas stay in the chain and are applied when it is read */
 	sift_u64set_init(&listed, nparts + ngens);
 	for (int k = 0; k < ngens; k++) sift_u64set_add(&listed, gens[k]);
 	for (int i = 0; i < nparts; i++)
 		if (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) sift_u64set_add(&listed, parts[i].part_gen);
-	for (int i = 0; i < t.npages && !stays; i++)
+	for (int i = 0; i < t.npages; i++)
 	{
 		RecIter		it = trail_iter(&t, i);
-
 		while (rec_next(&it))
-		{
-			SiftColDeltaClass cls = sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0});
-
-			if (cls == SIFT_CDC_FOLD && sift_u64set_add(&listed, it.h.part_gen))
-				found[nfound++] = it.h.part_gen;
-			stays |= (cls == SIFT_CDC_CARRY_REMAP || cls == SIFT_CDC_CARRY_KEEP) && !aggressive && t.npages < SIFT_COL_DELTA_FOLD_PAGES;
-		}
+			if (sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0}) == SIFT_CDC_FOLD &&
+				sift_u64set_add(&listed, it.h.part_gen))
+				gens[ngens++] = it.h.part_gen;
 	}
-	/* STOR[STOR-TBL-09]: a short chain is folded only when the fold empties it: the parts it patches are rewritten once and the partition has no chain left */
-	if (!stays)
-		for (int i = 0; i < nfound; i++) gens[ngens++] = found[i];
-	sift_u64set_free(&listed); sift_col_delta_pass_end(pass); trail_free(&t);
+	sift_u64set_free(&listed); sift_col_delta_pass_end(pass); pfree(live); trail_free(&t);
 	return ngens;
 }

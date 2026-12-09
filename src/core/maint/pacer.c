@@ -345,7 +345,7 @@ current_for_db(SiftPacerTelemetry *t, Oid db, bool observer)
 
 	(void) slot_ptrs(t, db, true, &fg, &w);
 	last = pg_atomic_read_u64(&w->last_sample_ts);
-	if (now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&w->last_sample_ts, &last, now))
+	if (MyBEEntry != NULL && now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&w->last_sample_ts, &last, now))
 	{
 		RecentOltpArg arg = {.db = db,.since = now - SAMPLE_US};
 		uint32		running = (uint32) sift_backends_visit(recent_oltp_in, &arg);
@@ -486,7 +486,7 @@ relation_yielded(SiftPacerTelemetry *t, Oid db, Oid rel, TimestampTz now)
 	SpinLockAcquire(&y->lock);
 	recent = y->db == db && y->rel == rel && now - y->at < LOCK_YIELD_US;
 	SpinLockRelease(&y->lock);
-	return recent;
+	return recent && sift_pacer_running_backends(db) > 0;
 }
 
 void
@@ -593,11 +593,12 @@ sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 	SiftPaceDecision d;
 	TimestampTz now = GetCurrentTimestamp();
 
-	if (tier < SIFT_TIER_P2 || !OidIsValid(db))
+	/* The launcher leaves the pacing decision to a worker that can sample the database. */
+	if (tier < SIFT_TIER_P2 || !OidIsValid(db) || MyBEEntry == NULL)
 		return false;
+	d = current_for_db(t, db, false);
 	if (relation_yielded(t, db, rel, now))
 		return true;
-	d = current_for_db(t, db, false);
 	(void) slot_ptrs(t, db, true, &fg, &w);
 	if (now >= (TimestampTz) pg_atomic_read_u64(&w->defer_until))
 	{

@@ -26,6 +26,7 @@ TESTING_REGRESS += table/f2/col_delta_hot
 TESTING_REGRESS += table/f2/col_delta_maintain_window
 TESTING_REGRESS += table/f2/col_delta_summ
 TESTING_REGRESS += table/f2/col_delta_trigger
+TESTING_REGRESS += table/f2/col_delta_vacuum
 TESTING_REGRESS += table/f2/copy_schema_evol
 TESTING_REGRESS += table/f2/dml_error_release
 TESTING_REGRESS += table/f2/drop_in_txn

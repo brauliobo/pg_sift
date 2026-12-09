@@ -517,7 +517,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
 		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
-		ngens = sift_col_delta_fold_gens(rel, &e, parts, np, oldest_fx, aggressive || !AmAutoVacuumWorkerProcess(), gens, ngens);
+		ngens = sift_col_delta_fold_gens(rel, &e, parts, np, oldest_fx, aggressive, gens, ngens);
 	}
 	if (ngens > 0)
 		compact_chunks(rel, store, &e, parts, np, gens, ngens, keep_dead, oldest_fx, rewrite_left);
