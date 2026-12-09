@@ -62,7 +62,7 @@ col/fold_marks	0.3	quiet
 col/key_cut_merge_lock	2.2
 col/merge_keys	0.7	quiet
 col/proj_concurrent_dml	0.6
-col/refresh	0.5
+col/refresh	0.5	quiet
 col/reindex_readers	0.1
 col/scope/alter_deadlock	0.2
 col/scope/keystore_lock_order	0.2

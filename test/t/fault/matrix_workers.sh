@@ -2,7 +2,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The background workers of the maintenance, stopped in the middle of a step: a maintenance worker of a Format 1 sift_col index (the format whose worker promotes) held when it enters its promote phase (sift.test_progress_gate, a gate of the
 # worker only, no sleep), the worker that flushes the slab of a Format 2 sift_col index held where the flush starts (sift.test_phase_gate, the gate of the slab flush; the statements of the test
-# turn it off for themselves), and the worker that promotes a sealed buffer of a BM25 index held in its step (sift.test_progress_gate), each ended by a terminate of the worker and by an
+# turn it off for themselves), and the worker that promotes a sealed buffer of a BM25 index held in its step (sift.test_step_gate), each ended by a terminate of the worker and by an
 # immediate shutdown of the server. Afterwards nobody holds a lock, no progress slot is left, the index verifies, the answers through it are the table's, and the maintenance resumes: the
 # next request starts a worker that finishes what is due (no write buffer rows left in the sift_col index, no slab left of the Format 2 one, no sealed buffer left of the BM25 index).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -26,7 +26,7 @@ setup() { # KIND: a fresh table with an index of the kind
 		col_f2) sql wk "SET sift.test_create_format1 = off" "CREATE TABLE facts (id int, key int, amount numeric(10,2), pad text)" \
 			"INSERT INTO facts SELECT g, g % 1000, g % 997, repeat('x', 150) FROM generate_series(1, $COL_ROWS) g" \
 			"CREATE INDEX facts_idx ON facts USING sift_col (id, key, amount)" "VACUUM facts" >/dev/null ;;
-		bm25) sql wk "CREATE TABLE docs (id int, body text)" "CREATE INDEX docs_idx ON docs USING sift (body) WITH (write_buffer_limit = 64)" >/dev/null ;;
+		bm25) sql wk "CREATE TABLE docs (id int, body text)" "CREATE INDEX docs_idx ON docs USING sift (body) WITH (write_buffer_limit = 256)" >/dev/null ;;
 	esac
 }
 trigger() { # KIND: makes the worker start
@@ -36,16 +36,19 @@ trigger() { # KIND: makes the worker start
 		col_f2) sql wk "SET sift.test_phase_gate = 0" "UPDATE facts SET amount = amount + 1 WHERE id % 100 = 1" "DELETE FROM facts WHERE id % 100 = 51" \
 			"INSERT INTO facts SELECT 100000 + g, g % 1000, g % 997, repeat('x', 150) FROM generate_series(1, 600) g" \
 			"SELECT sift._test_maint_enqueue('facts_idx'::regclass::oid, 1)" >/dev/null ;;
+		# The first batch seals a buffer and two batches stay below the inserter's self-promotion threshold.
 		bm25) sql wk "INSERT INTO docs SELECT i, 'alpha' || i % 5 || ' beta' || i % 11 FROM generate_series(1, 6000) i" >/dev/null ;;
 	esac
 }
 configure() { # KIND on|off
+	local setting
 	if [[ $2 == on ]]; then
 		case $1 in
-			col) sql wk "ALTER DATABASE postgres SET sift.async_maintenance = on" "ALTER DATABASE postgres SET sift.test_progress_gate = 1" >/dev/null ;;
-			col_f2) sql wk "ALTER DATABASE postgres SET sift.async_maintenance = on" "ALTER DATABASE postgres SET sift.test_phase_gate = 7000" >/dev/null ;;
-			bm25) sql wk "ALTER DATABASE postgres SET sift.test_step_gate = on" >/dev/null ;;
+			col) setting='sift.test_progress_gate = 1' ;;
+			col_f2) setting='sift.test_phase_gate = 7000' ;;
+			bm25) setting='sift.test_step_gate = on' ;;
 		esac
+		sql wk "ALTER DATABASE postgres SET sift.async_maintenance = on" "ALTER DATABASE postgres SET $setting" >/dev/null
 	else
 		sql wk "ALTER DATABASE postgres RESET sift.test_progress_gate" "ALTER DATABASE postgres RESET sift.test_step_gate" "ALTER DATABASE postgres RESET sift.test_phase_gate" >/dev/null
 	fi
@@ -73,7 +76,7 @@ settled() { # KIND: the maintenance has nothing left
 	case $1 in
 		col) [[ $(sql wk "SELECT coalesce(sum(rows), 0) FROM sift.col_segments('facts_idx') WHERE kind <> 'immutable'") == 0 ]] ;;
 		col_f2) [[ $(sql wk "SELECT count(*) FROM sift.col_segments('facts_idx') WHERE kind = 'buffer'") == 0 ]] ;;
-		bm25) [[ $(sql wk "SELECT count(*) FROM sift.segments('docs_idx') WHERE kind LIKE 'wbuf%' OR kind LIKE 'sealed%'") == 0 ]] ;;
+		bm25) [[ $(sql wk "SELECT count(*) FROM sift.segments('docs_idx') WHERE kind = 'sealed buffer'") == 0 ]] ;;
 	esac
 }
 
