@@ -22,11 +22,18 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	Relation    heap;
 	Relation    base;
 	List       *clauses;
+	bool        any = false;
 
 	if (!sift_enable_scan || !OidIsValid(am) || sift_agg_limit_of(root->parse) != 0 || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
 		!bms_equal(root->all_baserels, rel->relids))
 		return best;
-	if (extract_actual_clauses(rel->baserestrictinfo, true) != NIL)
+	foreach_node(IndexOptInfo, ix, rel->indexlist)
+		if (ix->relam == am && (ix->indpred == NIL || ix->predOK))
+		{
+			any = true;
+			break;
+		}
+	if (!any || extract_actual_clauses(rel->baserestrictinfo, true) != NIL)
 		return best;
 	clauses = extract_actual_clauses(rel->baserestrictinfo, false);
 	heap = table_open(planner_rt_fetch(rel->relid, root)->relid, NoLock);

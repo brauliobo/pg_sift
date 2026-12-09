@@ -17,6 +17,8 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_asof_plan_methods;
 
 extern void sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 extern bool sift_agg_join_search_quals_raise(PlannerInfo *root);
+extern bool sift_agg_path_raises_lookup(PlannerInfo *root, const Path *path, bool *raises);
+extern void sift_agg_path_raises_store(PlannerInfo *root, const Path *path, bool raises);
 extern void sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 extern bool sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, List **restrictlist);
 extern void sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);

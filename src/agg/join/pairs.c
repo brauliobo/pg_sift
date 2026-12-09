@@ -444,11 +444,11 @@ sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt)
 	return pt != NULL && pt->exprs != NIL && agg_planned_expr_may_raise(root, (Node *) pt->exprs);
 }
 
+static bool path_tree_raises(PlannerInfo *root, const Path *p);
+
 static bool
-path_tree_raises(PlannerInfo *root, const Path *p)
+path_tree_raises_uncached(PlannerInfo *root, const Path *p)
 {
-	if (p == NULL)
-		return false;
 	if ((p->param_info != NULL && agg_planned_rinfos_may_raise(root, p->param_info->ppi_clauses)) ||
 		sift_agg_join_target_raises(root, p->pathtarget))
 		return true;
@@ -500,6 +500,20 @@ path_tree_raises(PlannerInfo *root, const Path *p)
 		default:
 			return false;
 	}
+}
+
+static bool
+path_tree_raises(PlannerInfo *root, const Path *p)
+{
+	bool		raises;
+
+	if (p == NULL)
+		return false;
+	if (sift_agg_path_raises_lookup(root, p, &raises))
+		return raises;
+	raises = path_tree_raises_uncached(root, p);
+	sift_agg_path_raises_store(root, p, raises);
+	return raises;
 }
 
 static bool

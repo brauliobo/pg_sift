@@ -538,25 +538,39 @@ static struct
 {
 	SiftShmInvalidateRelFn on_rel;
 	SiftShmInvalidateDbFn on_db;
+	bool		drop_only;
 } invalidators[MAX_INVALIDATORS];
 static int ninvalidators;
 
-void
-sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db)
+static void
+register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db, bool drop_only)
 {
 	for (int i = 0; i < ninvalidators; i++)
-		if (invalidators[i].on_rel == on_rel && invalidators[i].on_db == on_db)
+		if (invalidators[i].on_rel == on_rel && invalidators[i].on_db == on_db && invalidators[i].drop_only == drop_only)
 			return;
 	if (ninvalidators < MAX_INVALIDATORS)
 	{
 		invalidators[ninvalidators].on_rel = on_rel;
 		invalidators[ninvalidators].on_db = on_db;
+		invalidators[ninvalidators].drop_only = drop_only;
 		ninvalidators++;
 	}
 }
 
+void
+sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db)
+{
+	register_invalidator(on_rel, on_db, false);
+}
+
+void
+sift_shm_manifest_register_drop(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db)
+{
+	register_invalidator(on_rel, on_db, true);
+}
+
 static void
-invalidate(const RelFileLocator *locator, bool quarantine, SiftShmAreaMode mode)
+invalidate(const RelFileLocator *locator, bool quarantine, SiftShmAreaMode mode, bool committed_drop)
 {
 	Table	   *t;
 	LWLock	   *claim_lock;
@@ -566,7 +580,7 @@ invalidate(const RelFileLocator *locator, bool quarantine, SiftShmAreaMode mode)
 
 	sift_lease_invalidate(locator);
 	for (int i = 0; i < ninvalidators; i++)
-		if (invalidators[i].on_rel != NULL)
+		if (invalidators[i].on_rel != NULL && (!invalidators[i].drop_only || committed_drop))
 			invalidators[i].on_rel(locator);
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return;
@@ -589,13 +603,19 @@ invalidate(const RelFileLocator *locator, bool quarantine, SiftShmAreaMode mode)
 void
 sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 {
-	invalidate(locator, quarantine, SIFT_SHM_AREA_ATTACH);
+	invalidate(locator, quarantine, SIFT_SHM_AREA_ATTACH, false);
+}
+
+void
+sift_shm_manifest_drop_rel(const RelFileLocator *locator)
+{
+	invalidate(locator, false, SIFT_SHM_AREA_ATTACH, true);
 }
 
 void
 sift_shm_manifest_forget(const RelFileLocator *locator)
 {
-	invalidate(locator, false, SIFT_SHM_AREA_HELD);
+	invalidate(locator, false, SIFT_SHM_AREA_HELD, false);
 }
 
 /* One hold of the slot of the locator still held at `version` let go; a failed commit puts the slot out of service when it let go the last one */

@@ -202,6 +202,8 @@ extern void sift_shm_manifest_unhold(const RelFileLocator *locator, uint64 versi
 
 /* The index is no longer what the registry says (DROP, REINDEX, a damaged manifest): readers find nothing, the snapshot is released, the lease slot of the file (core/shm/lease.h) is given up; quarantine keeps the slot as one that is not to be trusted */
 extern void sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine);
+/* Committed relation drop cleanup: same invalidation plus drop-only listeners (e.g. row-lock cleanup on DROP/committed rewrite) */
+extern void sift_shm_manifest_drop_rel(const RelFileLocator *locator);
 /* The same for the abort of a (sub)transaction: it attaches nothing and raises nothing; a snapshot it cannot retire in the area this backend holds goes with the next writer of the slot */
 extern void sift_shm_manifest_forget(const RelFileLocator *locator);
 
@@ -227,6 +229,7 @@ extern void sift_shm_snap_unpin_cache(const SiftShmManifestSnap *snap);
 typedef void (*SiftShmInvalidateRelFn) (const RelFileLocator *locator);
 typedef void (*SiftShmInvalidateDbFn) (Oid db);
 extern void sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
+extern void sift_shm_manifest_register_drop(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
 
 /* The partition entries, the scope entries and the lists of a pinned snapshot, as addresses of this backend */
 extern const void *sift_shm_snap_part_entries(const SiftShmManifestSnap *snap);

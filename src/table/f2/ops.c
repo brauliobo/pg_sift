@@ -221,7 +221,7 @@ void
 sift_tbl_v2_init(void)
 {
 	sift_tbl_f2_locks_init();
-	sift_shm_manifest_register_invalidator(sift_tbl_rowlock_drop_rel, sift_tbl_rowlock_drop_db);
+	sift_shm_manifest_register_drop(sift_tbl_rowlock_drop_rel, sift_tbl_rowlock_drop_db);
 	sift_col_delta_fold_install();
 	sift_tbl_f2_cost_hook_init();
 	sift_epq_init();

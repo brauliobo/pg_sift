@@ -948,7 +948,7 @@ agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
 	foreach_node(RestrictInfo, ri, rinfos)
 		if (!ri->pseudoconstant)
 			clauses = lappend(clauses, ri->clause);
-	return agg_planned_qual_may_raise(root, (Node *) clauses);
+	return clauses != NIL && agg_planned_qual_may_raise(root, (Node *) clauses);
 }
 
 static bool

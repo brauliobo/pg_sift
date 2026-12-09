@@ -7,6 +7,8 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
+#include "utils/hsearch.h"
+
 #include "agg/join/batch_agg.h"
 #include "agg/join/join.h"
 #include "agg/join/pairs.h"
@@ -15,6 +17,13 @@
 #include "agg/plan_id.h"
 #include "agg/vexpr.h"
 #include "core/catalog.h"
+
+typedef struct PathRaiseEntry
+{
+	const Path *path;
+	const PathTarget *target;
+	bool		raises;
+} PathRaiseEntry;
 
 typedef struct PlanRels
 {
@@ -25,6 +34,7 @@ typedef struct PlanRels
 	Relids		touched;
 	bool		join_quals_checked;
 	bool		join_quals_raise;
+	HTAB	   *path_raises;
 } PlanRels;
 
 static PlanRels *plan_rels;
@@ -63,6 +73,38 @@ sift_agg_join_search_quals_raise(PlannerInfo *root)
 		pr->join_quals_checked = true;
 	}
 	return pr->join_quals_raise;
+}
+
+bool
+sift_agg_path_raises_lookup(PlannerInfo *root, const Path *path, bool *raises)
+{
+	PlanRels   *pr = plan_rels_of(root);
+	const PathRaiseEntry *entry;
+
+	if (pr->path_raises == NULL)
+		return false;
+	entry = hash_search(pr->path_raises, &path, HASH_FIND, NULL);
+	if (entry == NULL || entry->target != path->pathtarget)
+		return false;
+	*raises = entry->raises;
+	return true;
+}
+
+void
+sift_agg_path_raises_store(PlannerInfo *root, const Path *path, bool raises)
+{
+	PlanRels   *pr = plan_rels_of(root);
+	PathRaiseEntry *entry;
+
+	if (pr->path_raises == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(const Path *),.entrysize = sizeof(PathRaiseEntry),.hcxt = root->planner_cxt};
+
+		pr->path_raises = hash_create("sift agg path raises", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	entry = hash_search(pr->path_raises, &path, HASH_ENTER, NULL);
+	entry->target = path->pathtarget;
+	entry->raises = raises;
 }
 
 static void

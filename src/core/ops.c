@@ -387,7 +387,7 @@ forget_deleted_files(XactEvent event, void *arg pg_attribute_unused())
 			return;
 		if (sift_db_has_extension())
 			for (int i = 0; i < n; i++)
-				sift_shm_manifest_invalidate(&files[i], false);
+				sift_shm_manifest_drop_rel(&files[i]);
 		pfree(files);
 		return;
 	}
