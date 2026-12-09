@@ -23,6 +23,8 @@ typedef struct SiftMetaPeek
 	uint16		major;
 	uint16		minor;
 	uint32		flags;			/* SIFT_META_QUARANTINED when the metapage says the index is out of service, whichever format keeps the flag; 0 for a block 0 that is not a metapage */
+	uint32		magic;
+	uint32		used;
 } SiftMetaPeek;
 
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);

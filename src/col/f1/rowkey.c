@@ -338,7 +338,7 @@ other_tracker(Relation index, Relation heap, AttrNumber hatt)
 			continue;
 		other = sift_col_peer_open(oid);
 		same = sift_index_ready(other) && sift_col_is_index(other) && sift_col_row_key_on(other) &&
-			other->rd_index->indkey.values[sift_col_peer_rel(other, CurrentMemoryContext)->rowkey_attno - 1] == hatt;
+			get_attnum(RelationGetRelid(heap), sift_col_options_row_key(other)) == hatt;
 		sift_col_peer_close(other);
 		if (same)
 			return true;

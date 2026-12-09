@@ -38,47 +38,48 @@
 bool		sift_test_create_format1;
 #endif
 
-static bool
-is_metapage(Page page)
+static SiftMetaPeek
+peek_page(Page page)
 {
 	const SiftMetaPageData *meta = (const SiftMetaPageData *) SiftPageGetData(page);
+	SiftMetaPeek peek = {.status = SIFT_FMT_BAD};
 
-	return !PageIsNew(page) && sift_page_layout_ok(page) &&
-		SiftPageGetOpaque(page)->type == SIFT_PT_META && SiftPageGetUsed(page) >= SIFT_META_BASE_SIZE && meta->magic == SIFT_MAGIC;
+	if (PageIsNew(page) || !sift_page_layout_ok(page) ||
+		SiftPageGetOpaque(page)->type != SIFT_PT_META || SiftPageGetUsed(page) < SIFT_META_BASE_SIZE)
+		return peek;
+	if (meta->magic != SIFT_MAGIC)
+	{
+		peek.magic = meta->magic;
+		peek.used = SiftPageGetUsed(page);
+		return peek;
+	}
+	peek.major = meta->format_major;
+	peek.minor = meta->format_minor;
+	peek.status = peek.major == SIFT_FORMAT_MAJOR || peek.major == SIFT_FORMAT2_MAJOR ? SIFT_FMT_KNOWN : SIFT_FMT_OTHER;
+	if (peek.major == SIFT_FORMAT_MAJOR)
+		peek.flags = meta->flags & SIFT_META_QUARANTINED;
+	else if (peek.major == SIFT_FORMAT2_MAJOR)
+	{
+		uint32		state_flags;
+
+		memcpy(&state_flags, (const char *) meta + SIFT_F2_META_STATE_FLAGS_OFFSET, sizeof(state_flags));
+		if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED)
+			peek.flags = SIFT_META_QUARANTINED;
+	}
+	return peek;
 }
 
 SiftMetaPeek
 sift_meta_peek_format(Relation rel)
 {
-	SiftMetaPeek peek = {.status = SIFT_FMT_EMPTY};
+	SiftMetaPeek peek;
 	Buffer		buf;
-	Page		page;
 
 	if (!RELKIND_HAS_STORAGE(rel->rd_rel->relkind) || RelationGetNumberOfBlocks(rel) == 0)
-		return peek;
+		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
 	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
-	page = BufferGetPage(buf);
-	if (is_metapage(page))
-	{
-		const SiftMetaPageData *meta = (const SiftMetaPageData *) SiftPageGetData(page);
-
-		peek.major = meta->format_major;
-		peek.minor = meta->format_minor;
-		peek.status = peek.major == SIFT_FORMAT_MAJOR || peek.major == SIFT_FORMAT2_MAJOR ? SIFT_FMT_KNOWN : SIFT_FMT_OTHER;
-		if (peek.major == SIFT_FORMAT_MAJOR)
-			peek.flags = meta->flags & SIFT_META_QUARANTINED;
-		else if (peek.major == SIFT_FORMAT2_MAJOR)
-		{
-			uint32		state_flags;
-
-			memcpy(&state_flags, (const char *) meta + SIFT_F2_META_STATE_FLAGS_OFFSET, sizeof(state_flags));
-			if (state_flags & SIFT_F2_META_PREFIX_QUARANTINED)
-				peek.flags = SIFT_META_QUARANTINED;
-		}
-	}
-	else
-		peek.status = SIFT_FMT_BAD;
+	peek = peek_page(BufferGetPage(buf));
 	UnlockReleaseBuffer(buf);
 	return peek;
 }
@@ -317,6 +318,8 @@ resolve_meta_version(Relation rel, uint16 *major, uint16 *minor)
 		case SIFT_FMT_BAD:
 			break;
 	}
+	if (peek.used != 0)
+		SIFT_CORRUPT(rel, "Bad metapage (magic 0x%08x, %u bytes).", peek.magic, peek.used);
 	SIFT_CORRUPT(rel, "Block 0 is not a metapage.");
 	return false;
 }
