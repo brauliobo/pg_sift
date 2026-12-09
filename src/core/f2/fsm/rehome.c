@@ -81,8 +81,14 @@ static BlockNumber
 head_of(Relation rel, int cls)
 {
 	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
-	BlockNumber head = cls == SIFT_FSM_CLASS_QUEUE ? m->quarantine_head : m->class_head[cls];
+	Page root = BufferGetPage(rootbuf);
+	SiftFsmMetaPageData *m = FSMM(root);
+	BlockNumber head;
+
+	if (cls == SIFT_FSM_CLASS_STRUCT_Q)
+		head = sift_fsm_root_has_struct(root) ? FSMSTRUCT(root)->head : InvalidBlockNumber;
+	else
+		head = cls == SIFT_FSM_CLASS_QUEUE ? m->quarantine_head : m->class_head[cls];
 
 	UnlockReleaseBuffer(rootbuf);
 	return head;
@@ -142,11 +148,15 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 				FSMP(before)->next_blk = to;
 				sift_fsm_list_seal(before);
 			}
+			else if (cls == SIFT_FSM_CLASS_STRUCT_Q)
+				FSMSTRUCT(root)->head = to;
 			else if (cls == SIFT_FSM_CLASS_QUEUE)
 				m->quarantine_head = to;
 			else
 				m->class_head[cls] = to;
 			sift_fsm_window_forget(root, cls);
+			if (cls == SIFT_FSM_CLASS_STRUCT_Q && FSMSTRUCT(root)->tail == blk)
+				FSMSTRUCT(root)->tail = to;
 			if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
 				m->quarantine_tail = to;
 			freed = sift_fsm_dir_fits(&d, blk);
@@ -191,7 +201,7 @@ rehome_lists_try(FsmCtx *c, BlockNumber from, uint32 holdoff)
 
 	PG_TRY();
 	{
-		for (int cls = 0; cls <= SIFT_FSM_CLASS_QUEUE; cls++)
+		for (int cls = 0; cls <= SIFT_FSM_CLASS_STRUCT_Q; cls++)
 		{
 			BlockNumber prev = InvalidBlockNumber,
 						blk = head_of(c->rel, cls);

@@ -258,21 +258,29 @@ sift_col_meta_note_failure(Relation rel, const ErrorData *err)
 	meta_note(rel, note_failure, err);
 }
 
-SiftColMetaPageData
-sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n)
+void
+sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n)
 {
-	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	Page		page = BufferGetPage(buf);
-	SiftColMetaPageData copy = *SIFT_COL_META(page);
+	const SiftColMetaPageData *meta = SIFT_COL_META(page);
 
 	*inline_entries = NULL;
 	*n = 0;
-	if (copy.inline_len != 0)
+	if (meta->inline_len != 0)
 	{
 		*n = INLINE_HDR(page)->n_inline_parts;
 		*inline_entries = palloc(Max(*n, 1) * sizeof(SiftPartitionEntry));
 		memcpy(*inline_entries, (const char *) INLINE_HDR(page) + INLINE_HDR(page)->parts_off, *n * sizeof(SiftPartitionEntry));
 	}
+}
+
+SiftColMetaPageData
+sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n)
+{
+	Buffer buf = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	Page page = BufferGetPage(buf);
+	SiftColMetaPageData copy = *SIFT_COL_META(page);
+
+	sift_col_meta_copy_inline(page, inline_entries, n);
 	UnlockReleaseBuffer(buf);
 	return copy;
 }
@@ -310,7 +318,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
 	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor(),.am_kind = am,
-	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS,.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2};
+	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q,.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2};
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;
 	m->next_gen = 1;

@@ -114,6 +114,12 @@ sift_xact_touch(void)
 		dirty_xact_mask[w] |= xact_mask[w] | subxact_mask[w];
 }
 
+void
+sift_xact_touch_callback(int listener)
+{
+	xmask_set(dirty_xact_mask, listener);
+}
+
 #define PLAIN_CACHE_SIZE 256
 
 typedef struct PlainRelSlot
@@ -427,7 +433,7 @@ subxact_entry(SubXactEvent event, SubTransactionId sub, SubTransactionId parent,
 			listeners[i].sub(event, sub, parent, listeners[i].arg);
 }
 
-static void
+static int
 listen(Listener l)
 {
 	SIFT_INVARIANT(nlisteners < SIFT_XACT_LISTENERS, "more callbacks of the ends of transactions than the %d sites of the library", SIFT_XACT_LISTENERS);
@@ -437,13 +443,14 @@ listen(Listener l)
 		xmask_set(subxact_mask, nlisteners);
 	if (IsTransactionState())
 		xmask_set(dirty_xact_mask, nlisteners);
-	listeners[nlisteners++] = l;
+	listeners[nlisteners] = l;
+	return nlisteners++;
 }
 
-void
+int
 sift_xact_callback(XactCallback fn, void *arg)
 {
-	listen((Listener) {.xact = fn,.arg = arg});
+	return listen((Listener) {.xact = fn,.arg = arg});
 }
 
 void

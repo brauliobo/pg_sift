@@ -142,6 +142,7 @@ extern void sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, 
 extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
 
 /* The metapage and the partition entries its inline summary keeps, in one read of block 0; *inline_entries is NULL, *n 0, when it keeps none */
+extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
 
 /* Puts the entries (at most SIFT_META_INLINE_MAX_PARTS, in key order) in the inline summary of the page being logged, or takes the summary away when n < 0 */

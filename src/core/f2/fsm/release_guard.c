@@ -52,6 +52,7 @@ check_unheld(Relation rel, Page root, const SiftExtent *ext, int n)
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		sift_fsm_walk_list(rel, m->class_head[k], k, &held, &pages);
 	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &held, &pages);
+	sift_fsm_walk_struct_queue(rel, root, &held, &pages);
 	sift_fsm_ext_sort(&held);
 	for (int i = 0; i < n; i++)
 	{

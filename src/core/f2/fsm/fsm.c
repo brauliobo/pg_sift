@@ -101,6 +101,7 @@ sift_fsm_build_root(Page page, BlockNumber slab_start)
 	m = FSMM(page);
 	m->magic = SIFT_FSM_MAGIC;
 	sift_fsm_root_v2_init(page, (SiftFsmRootV2) {0});
+	sift_fsm_root_struct_init(page);
 	for (int c = 0; c < SIFT_FSM_NCLASSES; c++)
 		m->class_head[c] = InvalidBlockNumber;
 	m->quarantine_head = m->quarantine_tail = InvalidBlockNumber;
@@ -190,7 +191,7 @@ sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water)
 {
 	Page		p0;
 
-	Assert(!c->shared);
+	Assert(!c->shared && (x->n == 0 || x->buf[0] == c->buf0));
 	p0 = sift_xlog_register(x, c->buf0, 0);
 	SiftColMetaPageData *m = SIFT_COL_META(p0);
 
@@ -204,7 +205,7 @@ sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on)
 	Page		p0;
 	SiftColMetaPageData *m;
 
-	Assert(!c->shared);
+	Assert(!c->shared && (x->n == 0 || x->buf[0] == c->buf0));
 	p0 = sift_xlog_register(x, c->buf0, 0);
 	m = SIFT_COL_META(p0);
 	m->common.ro_compat_flags = on ? m->common.ro_compat_flags | SIFT_ROCOMPAT_FSM_CHAIN : m->common.ro_compat_flags & ~SIFT_ROCOMPAT_FSM_CHAIN;
@@ -798,21 +799,21 @@ typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
 static void reclaim_locked_cb(FsmCtx *c, void *arg) { ReclaimArg *a = arg; a->freed = sift_fsm_reclaim_locked(c, a->new_hw); }
 
 static uint64
-reclaim_rel(Relation rel, bool exclusive)
+reclaim_rel(Relation rel, bool exclusive, bool keep_empty)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 	FsmCtx		c = sift_fsm_ctx_open(rel);
 	ReclaimArg	a = {0};
 
 	c.exclusive = exclusive;
-	c.keep_empty = exclusive;
+	c.keep_empty = keep_empty;
 	sift_fsm_ctx_try(&c, reclaim_locked_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
 	return a.freed;
 }
 
-uint64 sift_fsm_reclaim(Relation rel) { return reclaim_rel(rel, false); }
-uint64 sift_fsm_reclaim_exclusive(Relation rel) { return reclaim_rel(rel, true); }
+uint64 sift_fsm_reclaim(Relation rel) { return reclaim_rel(rel, false, false); }
+uint64 sift_fsm_reclaim_exclusive(Relation rel, bool keep_empty) { return reclaim_rel(rel, true, keep_empty); }
 
 /* Marks the file blocked when a shrink could not cut it, once (a cut a streaming standby keeps blocked logs nothing on each idle VACUUM), or clears the mark when the file was cut */
 static void
@@ -906,7 +907,7 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionI
 	m = FSMM(copy.data);
 	free = sift_fsm_root_reusable(m);
 	if (upper_bound)
-		free += m->quarantine_blocks + m->meta_free_count + pg_popcount32(m->pool_mask);
+		free += m->quarantine_blocks + sift_fsm_struct_pending(copy.data) + m->meta_free_count + pg_popcount32(m->pool_mask);
 	else
 	{
 		ExtVec		idle = {0};

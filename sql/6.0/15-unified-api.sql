@@ -24,10 +24,10 @@ RETURNS TABLE (busy bool, dead_rows int8, promoted int4, merged int4, blocks_bef
 COMMENT ON FUNCTION sift.maintain(regclass) IS 'One maintenance step of a sift, sift_col or sift_table, now and in this session (for a job: pg_cron): buffers promoted, parts merged, dead rows cleared, free end of the file returned. busy: the lock is held and nothing was done. Background maintenance does the same by itself.';
 
 -- Everything about one relation (or every one the caller may look at, rel NULL) from the metapage and the directory alone: no data page is read, so a scrape takes milliseconds on a large table.
--- A relation that is invalid, locked, quarantined or in Format Major 1 is a row too, with what can be said of it. The result of the release candidate of 6.0 had neither dirty_granules
--- nor stale_scopes: its function and sift.indexes, which reads it (20-observability.sql makes it again), are dropped first.
+-- A relation that is invalid, locked, quarantined or in Format Major 1 is a row too, with what can be said of it. Replace older declarations before adding the structural pending count.
+-- 20-observability.sql recreates sift.indexes.
 DO $$ BEGIN
-	IF NOT 'stale_scopes' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)')), ARRAY['stale_scopes'])) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)') AND NOT ARRAY['stale_scopes', 'struct_pending_blocks'] <@ proargnames) THEN
 		DROP VIEW IF EXISTS sift.indexes;
 		DROP FUNCTION sift.status(regclass);
 	END IF;
@@ -39,7 +39,7 @@ RETURNS TABLE (relation regclass, table_name regclass, am text, format_major int
 			   data_bytes int8, meta_bytes int8, scope_bytes int8, skip_bytes int8, free_bytes int8, reusable_bytes int8, slack_bytes int8,
 			   partitions int4, l0_slabs int4, l0_parts int4, l1_parts int4, l2_parts int4, hot_parts int4, cold_parts int4, granules int8, scopes int2, vblocks_left int8,
 			   maint_running bool, maint_due text, maint_failures int4, last_maint_at timestamptz, last_shrink_at timestamptz, shrink_blocked_by text,
-			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2), dirty_granules int8, stale_scopes int2)
+			   shm_manifest_cached bool, shm_manifest_bytes int8, shm_hit_pct numeric(5,2), dirty_granules int8, stale_scopes int2, struct_pending_blocks int8)
 	AS 'MODULE_PATHNAME', 'sift_status' LANGUAGE C STABLE;
 COMMENT ON FUNCTION sift.status(regclass) IS 'Reports storage, rows, parts, scopes, shared memory, and maintenance for sift indexes and tables. Derived index states are ready, building, stale, detached, and failing. Reads the metapage and directory only. NULL means inapplicable or unknown, 0 means measured zero.';
 

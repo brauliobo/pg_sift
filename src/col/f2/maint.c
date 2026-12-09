@@ -123,7 +123,7 @@ put_extent_row(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, u
 		Int64GetDatum((int64) gen),
 		Int64GetDatum(start),
 		Int64GetDatum(nblocks),
-		BoolGetDatum(false)
+		BoolGetDatum(kind == SIFT_BLK_STRUCT_PENDING)
 	};
 	bool		nulls[5] = {false};
 
@@ -137,7 +137,6 @@ f2_extents(FunctionCallInfo fcinfo)
 	ExtentRows	er = {fcinfo, (ReturnSetInfo *) fcinfo->resultinfo};
 	SiftF2BlockWalk w = {
 		.rel = rel,
-		.meta = sift_col_meta_read(rel),
 		.emit = put_extent_row,
 		.ctx = &er,
 		.strict = true,
@@ -162,9 +161,9 @@ f2_space(FunctionCallInfo fcinfo)
 
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
 	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum((int64) meta.high_water - (int64) st.reusable_blocks - (int64) st.quarantine_blocks);
+	v[2] = Int64GetDatum((int64) meta.high_water - (int64) st.reusable_blocks - (int64) st.quarantine_blocks - (int64) st.struct_pending_blocks);
 	v[3] = Int64GetDatum(st.reusable_blocks);
-	v[4] = Int64GetDatum(st.quarantine_blocks);
+	v[4] = Int64GetDatum(st.quarantine_blocks + st.struct_pending_blocks);
 	v[5] = Int32GetDatum((int32) st.reusable_extents);
 	v[6] = Int64GetDatum(0);
 	nulls[6] = nulls[7] = nulls[8] = nulls[10] = nulls[11] = true;
@@ -239,7 +238,7 @@ f2_index_info(FunctionCallInfo fcinfo)
 
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
 	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum(st.reusable_blocks + st.quarantine_blocks);
+	v[2] = Int64GetDatum(st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks);
 	v[3] = Int64GetDatum(st.reusable_blocks);
 	v[4] = Int64GetDatum(st.reusable_extents);
 	v[5] = Int32GetDatum((int32) count.parts);

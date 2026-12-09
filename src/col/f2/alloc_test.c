@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "port/pg_bswap.h"
 #include "utils/snapmgr.h"
 
 #ifdef SIFT_TESTING
@@ -14,7 +15,9 @@
 #include "core/catname.h"
 #include "core/f2/fsm/int.h"
 #include "core/f2/fsm/release_guard.h"
+#include "core/f2/manifest/int.h"
 #include "core/horizon.h"
+#include "core/shm/struct_epoch.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc);
 PG_FUNCTION_INFO_V1(sift_test_f2_pin_scale);
@@ -27,6 +30,10 @@ PG_FUNCTION_INFO_V1(sift_test_f2_alloc_below);
 PG_FUNCTION_INFO_V1(sift_test_f2_release);
 PG_FUNCTION_INFO_V1(sift_test_f2_release_retry);
 PG_FUNCTION_INFO_V1(sift_test_f2_legacy_root_full);
+PG_FUNCTION_INFO_V1(sift_test_f2_v2_root_full);
+PG_FUNCTION_INFO_V1(sift_test_f2_struct_batch);
+PG_FUNCTION_INFO_V1(sift_test_f2_wide_manifest);
+PG_FUNCTION_INFO_V1(sift_test_f2_epoch_unwind);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim_batch);
 PG_FUNCTION_INFO_V1(sift_test_f2_sweep);
@@ -165,14 +172,15 @@ sift_test_f2_release_retry(PG_FUNCTION_ARGS)
 }
 
 static void
-make_full_legacy_root(Relation rel)
+make_full_root(Relation rel, bool legacy)
 {
 	FsmCtx		c = sift_fsm_ctx_open(rel);
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		meta = sift_xlog_register(&x, c.buf0, 0);
 	Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
 	BlockNumber start = sift_fsm_high_water(&c);
-	uint32		blocks = (SIFT_FSM_ROOT_SLABS_LEGACY - SLABS(root)->nslabs) * SIFT_FSM_SLAB_FIRST;
+	uint32		capacity = legacy ? SIFT_FSM_ROOT_SLABS_LEGACY : SIFT_FSM_ROOT_SLABS_V2;
+	uint32		blocks = (capacity - SLABS(root)->nslabs) * SIFT_FSM_SLAB_FIRST;
 	BlockNumber last = start + blocks - 1;
 	SiftFsmSlab *slab;
 	Page		queue;
@@ -184,12 +192,16 @@ make_full_legacy_root(Relation rel)
 	slab = &SLABS(root)->slab[SLABS(root)->nslabs - 1];
 	slab->free[0] &= ~UINT64CONST(1);
 	FSMM(root)->meta_free_count--;
-	FSMM(root)->quarantine_head = FSMM(root)->quarantine_tail = slab->start;
-	queue = sift_xlog_register(&x, sift_blk_new(rel, slab->start), GENERIC_XLOG_FULL_IMAGE);
-	sift_fsm_init_list_page(queue, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
-	sift_fsm_list_seal(queue);
-	FSMM(root)->version = SIFT_FSM_VERSION_LEGACY;
-	SIFT_COL_META(meta)->common.ro_compat_flags &= ~SIFT_ROCOMPAT_FSM_ROOT_V2;
+	if (legacy)
+	{
+		FSMM(root)->quarantine_head = FSMM(root)->quarantine_tail = slab->start;
+		queue = sift_xlog_register(&x, sift_blk_new(rel, slab->start), GENERIC_XLOG_FULL_IMAGE);
+		sift_fsm_init_list_page(queue, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+		sift_fsm_list_seal(queue);
+		SIFT_COL_META(meta)->common.ro_compat_flags &= ~SIFT_ROCOMPAT_FSM_ROOT_V2;
+	}
+	FSMM(root)->version = legacy ? SIFT_FSM_VERSION_LEGACY : SIFT_FSM_VERSION_V2;
+	SIFT_COL_META(meta)->common.compat_flags &= ~SIFT_COMPAT_FSM_STRUCT_Q;
 	sift_meta_seal(meta, SIFT_COL_META(meta)->common.struct_size);
 	sift_fsm_root_seal(root);
 	sift_fsm_xlog_done(&c, &x);
@@ -205,9 +217,93 @@ sift_test_f2_legacy_root_full(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(1))
 		sift_fsm_ensure_root_v2(rel);
 	else
-		make_full_legacy_root(rel);
+		make_full_root(rel, true);
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_f2_v2_root_full(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+
+	if (PG_GETARG_BOOL(1))
+		SIFT_INVARIANT(sift_fsm_prepare_struct_release(rel, 1), "the structural epoch is available");
+	else
+		make_full_root(rel, false);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_f2_struct_batch(PG_FUNCTION_ARGS)
+{
+	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	SiftExtent retired[SIFT_FSM_PAGE_CAP + 1];
+	BlockNumber queue_pages[2];
+	FsmCtx c;
+	SiftXlog x;
+
+	for (int i = 0; i < lengthof(retired); i++)
+		retired[i] = (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1};
+	for (int i = 0; i < lengthof(queue_pages); i++)
+		queue_pages[i] = sift_fsm_alloc_meta_page(rel);
+	SIFT_INVARIANT(sift_fsm_prepare_struct_release(rel, lengthof(retired)), "the structural epoch is available");
+	c = sift_fsm_ctx_open(rel);
+	x = sift_xlog_start(rel);
+	(void) sift_xlog_register(&x, c.buf0, 0);
+	sift_fsm_publish_release_in(rel, &x, retired, lengthof(retired), lengthof(retired), queue_pages, InvalidFullTransactionId);
+	sift_fsm_xlog_done(&c, &x);
+	sift_fsm_ctx_close(&c);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
+}
+
+static void
+wide_manifest(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
+{
+	bool seed = *(bool *) arg;
+	int n = (SIFT_FSM_PAGE_CAP + 1) * SIFT_PARTDIR_LEAF_CAP;
+
+	sift_mf_read_leaves(rel, t, 0, t->nleaves, ch, seed ? n : 0);
+	if (seed)
+	{
+		SiftPartitionEntry empty = ch->ents[0];
+
+		SIFT_INVARIANT(ch->nents == 1 && empty.nparts == 0, "the wide manifest fixture starts with an empty index");
+		for (int i = 0; i < n; i++)
+		{
+			SiftPartitionEntry *e = &ch->ents[i];
+			uint32 lo = pg_hton32(i), hi = pg_hton32(i + 1);
+
+			*e = empty;
+			e->part_id = i + 1;
+			memcpy(e->key_lo, &lo, sizeof(lo));
+			if (i + 1 < n)
+				memcpy(e->key_hi, &hi, sizeof(hi));
+		}
+		ch->nents = n;
+		ch->d_partitions = n - 1;
+	}
+}
+
+Datum
+sift_test_f2_wide_manifest(PG_FUNCTION_ARGS)
+{
+	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	bool seed = PG_GETARG_BOOL(1);
+
+	(void) sift_mf_run_change(rel, NULL, 0, wide_manifest, &seed, NULL, false);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_f2_epoch_unwind(PG_FUNCTION_ARGS)
+{
+	if (PG_GETARG_BOOL(0))
+		PG_RETURN_BOOL(sift_struct_epoch_enter());
+	PG_RETURN_BOOL(sift_struct_epoch_floor() == PG_UINT64_MAX);
 }
 
 Datum

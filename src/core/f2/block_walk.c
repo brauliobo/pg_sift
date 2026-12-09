@@ -18,6 +18,7 @@
 #include "core/f2/block_walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/manifest/int.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -44,6 +45,7 @@ static const char *const BLOCK_LABELS[SIFT_NBLK_KINDS] = {
 	[SIFT_BLK_SLAB_FREE] = "free slab",
 	[SIFT_BLK_FREE] = "free block",
 	[SIFT_BLK_POOL] = "metadata page of a lost pool",
+	[SIFT_BLK_STRUCT_PENDING] = "retired structural page",
 };
 
 static const char *const EXTENT_NAMES[SIFT_NBLK_KINDS] = {
@@ -67,6 +69,7 @@ static const char *const EXTENT_NAMES[SIFT_NBLK_KINDS] = {
 	[SIFT_BLK_SLAB_FREE] = "free_slab",
 	[SIFT_BLK_FREE] = "free_extent",
 	[SIFT_BLK_POOL] = "meta_pool",
+	[SIFT_BLK_STRUCT_PENDING] = "struct_pending",
 };
 
 const char *
@@ -271,11 +274,9 @@ walk_dir_page(SiftF2BlockWalk *w, BlockNumber blk, uint32 level, Page *out)
 }
 
 static bool
-walk_tree(SiftF2BlockWalk *w, BlockNumber blk, uint32 level)
+walk_tree(SiftF2BlockWalk *w, BlockNumber blk, uint32 level, SiftManifestRead *out, int *cap)
 {
 	Page		p = NULL;
-	const SiftPartDirKey *k;
-	int			n;
 	bool		ok = true;
 
 	if (level > SIFT_PARTDIR_MAX_LEVEL)
@@ -283,11 +284,20 @@ walk_tree(SiftF2BlockWalk *w, BlockNumber blk, uint32 level)
 	if (!walk_dir_page(w, blk, level, &p))
 		return false;
 	if (level > 0)
+		for (int i = 0; i < PDIR(p)->nentries && ok; i++)
+			ok = walk_tree(w, INTK(p)[i].child_blk, level - 1, out, cap);
+	else
 	{
-		k = (const SiftPartDirKey *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData));
-		n = ((const SiftPartDirPageData *) SiftPageGetData(p))->nentries;
-		for (int i = 0; i < n && ok; i++)
-			ok = walk_tree(w, k[i].child_blk, level - 1);
+		int n = PDIR(p)->nentries;
+
+		if (out->n + n > *cap)
+		{
+			*cap = Max(2 * *cap, out->n + n);
+			/* check-memory: allow one directory entry per partition */
+			out->entries = repalloc_extended(out->entries, (Size) *cap * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE);
+		}
+		memcpy(out->entries + out->n, LEAF(p), n * sizeof(SiftPartitionEntry));
+		out->n += n;
 	}
 	pfree(p);
 	return ok;
@@ -541,27 +551,17 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 }
 
 static bool
-walk_partitions(SiftF2BlockWalk *w)
+walk_partition_metadata(SiftF2BlockWalk *w, SiftManifestRead *mr)
 {
-	int			ntier;
+	int ntier;
+	int cap = SIFT_PARTDIR_LEAF_CAP;
 	BlockNumber *tier = sift_manifest_tier_blocks(w->rel, &w->meta, &ntier);
-	SiftManifestRead mr;
-	bool		ok = true;
 
 	emit_blocks(w, SIFT_BLK_TIER, tier, ntier);
 	if (tier != NULL)
 		pfree(tier);
-	if (!walk_tree(w, w->meta.partdir_root_blk, w->meta.partdir_level))
-		return false;
-	mr = sift_manifest_read_range(w->rel, NULL, NULL);
-	for (int i = 0; i < mr.n && ok; i++)
-	{
-		sift_vacuum_delay_point();
-		ok = walk_partition(w, &mr.entries[i]);
-	}
-	if (mr.entries != NULL)
-		pfree(mr.entries);
-	return ok;
+	mr->entries = palloc(cap * sizeof(SiftPartitionEntry));
+	return walk_tree(w, w->meta.partdir_root_blk, w->meta.partdir_level, mr, &cap);
 }
 
 static bool
@@ -633,26 +633,42 @@ walk_journal(SiftF2BlockWalk *w)
 static void
 walk_allocator(SiftF2BlockWalk *w)
 {
+	uint32 holdoff = InterruptHoldoffCount;
 	Buffer		buf = sift_fsm_share_root(w->rel);
 	const SiftFsmMetaPageData *m;
 	ExtVec		pages = {0},
-				free_ext = {0};
+				free_ext = {0},
+				struct_ext = {0};
 
-	memcpy(w->root.data, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
-	if (w->keep_slabs)
+	PG_TRY();
 	{
-		w->slabs = sift_fsm_dir_read(w->rel, memcpy(palloc(BLCKSZ), w->root.data, BLCKSZ), NULL);
-		w->slabs.own[0] = true;
+		memcpy(w->root.data, BufferGetPage(buf), BLCKSZ);
+		if (w->keep_slabs)
+		{
+			w->slabs = sift_fsm_dir_read(w->rel, memcpy(palloc(BLCKSZ), w->root.data, BLCKSZ), NULL);
+			w->slabs.own[0] = true;
+		}
+		else
+			w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
+		m = FSMM(w->root.data);
+		w->pool_lo = m->pool_lo;
+		w->pool_mask = m->pool_mask;
+		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+			sift_fsm_walk_list(w->rel, m->class_head[k], k, &free_ext, &pages);
+		sift_fsm_walk_list(w->rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &free_ext, &pages);
+		sift_fsm_walk_struct_queue(w->rel, w->root.data, &struct_ext, &pages);
 	}
-	else
-		w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
-	m = FSMM(w->root.data);
-	w->pool_lo = m->pool_lo;
-	w->pool_mask = m->pool_mask;
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		sift_fsm_walk_list(w->rel, m->class_head[k], k, &free_ext, &pages);
-	sift_fsm_walk_list(w->rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &free_ext, &pages);
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	UnlockReleaseBuffer(buf);
+	for (Size i = 0; i < struct_ext.n; i++)
+		emit_one(w, SIFT_BLK_STRUCT_PENDING, 0, struct_ext.v[i].start, struct_ext.v[i].nblocks);
+	if (struct_ext.v != NULL)
+		pfree(struct_ext.v);
 	for (Size i = 0; i < pages.n; i++)
 		emit_one(w, SIFT_BLK_FSM_LIST, 0, pages.v[i].start, 1);
 	if (w->walk_free)
@@ -697,6 +713,36 @@ emit_lost_pool(SiftF2BlockWalk *w)
 	}
 }
 
+static bool
+walk_owners(SiftF2BlockWalk *w)
+{
+	uint32 holdoff = InterruptHoldoffCount;
+	Buffer meta = sift_col_meta_lock(w->rel, BUFFER_LOCK_SHARE);
+	SiftManifestRead mr = {0};
+	bool ok;
+
+	PG_TRY();
+	{
+		w->meta = *SIFT_COL_META(BufferGetPage(meta));
+		walk_allocator(w);
+		ok = walk_partition_metadata(w, &mr);
+		for (int i = 0; i < mr.n && ok; i++)
+			ok = walk_partition(w, &mr.entries[i]);
+		if (ok)
+			ok = sift_am_is_derived(w->meta.common.am_kind) ? walk_derived(w) : walk_scopes(w) && walk_journal(w);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, meta);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	UnlockReleaseBuffer(meta);
+	if (mr.entries != NULL)
+		pfree(mr.entries);
+	return ok;
+}
+
 bool
 sift_f2_walk_blocks(SiftF2BlockWalk *w)
 {
@@ -711,9 +757,8 @@ sift_f2_walk_blocks(SiftF2BlockWalk *w)
 	w->packed = NULL;
 	w->slabs = (SiftFsmSlabDir) {0};
 	emit_one(w, SIFT_BLK_META, 0, 0, SIFT_FSM_BLKNO + 1);
-	walk_allocator(w);
-	ok = sift_am_is_derived(w->meta.common.am_kind) ? walk_tree(w, w->meta.partdir_root_blk, w->meta.partdir_level) && walk_derived(w) :
-		walk_partitions(w) && walk_scopes(w) && walk_journal(w);
+	sift_vacuum_delay_point();
+	ok = walk_owners(w);
 	if (ok)
 	{
 		flush_packed(w);

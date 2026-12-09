@@ -23,7 +23,8 @@
 
 #define SIFT_FSM_MAGIC			0x46534D32U		/* "FSM2" */
 #define SIFT_FSM_VERSION_LEGACY	1
-#define SIFT_FSM_VERSION		2
+#define SIFT_FSM_VERSION_V2		2
+#define SIFT_FSM_VERSION		3
 #define SIFT_FSM_NCLASSES		11
 #define SIFT_FSM_POOL_SPAN		32				/* the blocks of the window of a batch of metadata pages: a bit of pool_mask for each */
 #define SIFT_FSM_CLASS_BLOCKS(c) (1U << (c))
@@ -84,16 +85,33 @@ typedef struct SiftFsmRootV2
 
 StaticAssertDecl(sizeof(SiftFsmRootV2) == 24, "SiftFsmRootV2 must be 24 bytes");
 
+typedef struct SiftFsmStructQueue
+{
+	uint64		struct_epoch;
+	BlockNumber head;
+	BlockNumber tail;
+	uint32		extents;
+	uint32		reserved;
+	uint64		blocks;
+} SiftFsmStructQueue;
+
+StaticAssertDecl(sizeof(SiftFsmStructQueue) == 32, "SiftFsmStructQueue must be 32 bytes");
+
 #define SIFT_FSM_SLAB_ARRAY_OFF (SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab))
 #define SIFT_FSM_STAMP_OFF		(SIFT_PAGE_PAYLOAD - sizeof(uint64))
 #define SIFT_FSM_ROOT_V2_OFF	(SIFT_FSM_STAMP_OFF - sizeof(SiftFsmRootV2))
 #define SIFT_FSM_ROOT_SLABS_LEGACY	((SIFT_FSM_STAMP_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
-#define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_ROOT_SLABS_V2	((SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_STRUCT_OFF		(SIFT_FSM_ROOT_V2_OFF - sizeof(SiftFsmStructQueue))
+#define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+
+StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_STRUCT_OFF == 8088, "the structural queue starts at byte 8088 of the allocator root payload");
+StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_SLABS == 198, "the v3 root holds 198 slab descriptors");
 
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_V2_OFF == 8120, "the v2 summary starts at byte 8120 of the allocator root payload");
 
 /*
- * A page of the chain of the slabs that the root has no room for (core/f2/fsm/chain.c): it is the first block of its first slab, claimed with it in one record, and leaves the chain with that
+ * A page of the chain of the slabs that the root has no room for (core/f2/fsm/chain.c): it occupies a block of its first slab, claimed with it in one record, and leaves the chain with that
  * slab once the page holds nothing else. While the root names a chain, the metapage carries SIFT_ROCOMPAT_FSM_CHAIN.
  */
 #define SIFT_FSM_CHAIN_MAGIC	0x46534C42U		/* "FSLB" */
@@ -140,13 +158,20 @@ extern SiftFsmSlabDir sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x);
 extern void sift_fsm_dir_free(SiftFsmSlabDir *d);
 
 #define SIFT_FSM_PAGE_DEFERRED	(UINT16_C(1) << 0)
+#define SIFT_FSM_PAGE_STRUCT_BATCH (UINT16_C(1) << 1)
 #define SIFT_FSM_CLASS_QUEUE	SIFT_FSM_NCLASSES		/* size_class of a page of the queue of released extents */
+
+#define SIFT_FSM_CLASS_STRUCT_Q (SIFT_FSM_CLASS_QUEUE + 1)
 
 typedef struct SiftFsmExtent
 {
 	BlockNumber start;
 	uint32		nblocks;
-	FullTransactionId safexid;	/* the transaction that released it; invalid: reusable at once */
+	union
+	{
+		FullTransactionId safexid;
+		uint64 retire_epoch;
+	};
 } SiftFsmExtent;
 
 StaticAssertDecl(sizeof(SiftFsmExtent) == 16, "SiftFsmExtent must be 16 bytes");
@@ -222,13 +247,16 @@ extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks,
 extern void sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n);
 extern void sift_fsm_prepare_release(Relation rel, int n);
 extern bool sift_fsm_release_room(Relation rel, int n);
+extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
+extern bool sift_fsm_struct_release_room(Relation rel, int n);
+extern void sift_fsm_publish_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, int nstruct, const BlockNumber *queue_pages, FullTransactionId safexid);
 extern void sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */
 extern uint64 sift_fsm_reclaim(Relation rel);
 
-/* The same for a caller that holds AccessExclusiveLock on the relation: no reader of an older manifest exists, so every extent of the queue is reclaimed; no empty slab is given back (the caller is filling the slabs it made) */
-extern uint64 sift_fsm_reclaim_exclusive(Relation rel);
+/* Under AccessExclusiveLock no reader of an older manifest remains. keep_empty retains the empty allocator slabs for the caller. */
+extern uint64 sift_fsm_reclaim_exclusive(Relation rel, bool keep_empty);
 
 /*
  * Gives the extents that nothing names back to the allocator: what a crash, or a failure after the write of a part and before the commit that names it, leaves allocated. It has the relation to itself
@@ -257,6 +285,7 @@ typedef struct SiftFsmStats
 	uint32		class_extents[SIFT_FSM_NCLASSES];
 	uint64		meta_free;
 	uint64		meta_total;
+	uint64		struct_pending_blocks;
 	uint64		meta_idle;		/* the blocks of the slabs with no page in use that can be given back */
 	uint64		quarantine_blocks;
 	uint64		tail_blocks;	/* the free and queued blocks that end at the high-water mark: what a cut of the file can give back */

@@ -14,16 +14,26 @@
 #define FSMP(page)	((SiftFsmPageData *) SiftPageGetData(page))
 #define FSMV2(page)	((SiftFsmRootV2 *) (SiftPageGetData(page) + SIFT_FSM_ROOT_V2_OFF))
 
+#define FSMSTRUCT(page) ((SiftFsmStructQueue *) (SiftPageGetData(page) + SIFT_FSM_STRUCT_OFF))
+
+static inline bool
+sift_fsm_root_has_struct(Page root)
+{
+	return FSMM(root)->version == SIFT_FSM_VERSION;
+}
+
 static inline bool
 sift_fsm_root_v2(Page root)
 {
-	return FSMM(root)->version == SIFT_FSM_VERSION;
+	return FSMM(root)->version == SIFT_FSM_VERSION_V2 || sift_fsm_root_has_struct(root);
 }
 
 static inline uint32
 sift_fsm_root_slabs(Page root)
 {
-	return sift_fsm_root_v2(root) ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_LEGACY;
+	if (sift_fsm_root_has_struct(root))
+		return SIFT_FSM_ROOT_SLABS;
+	return sift_fsm_root_v2(root) ? SIFT_FSM_ROOT_SLABS_V2 : SIFT_FSM_ROOT_SLABS_LEGACY;
 }
 
 static inline int
@@ -48,7 +58,7 @@ sift_fsm_root_layout_ok(Page root)
 {
 	return FSMM(root)->magic == SIFT_FSM_MAGIC &&
 		(FSMM(root)->version == SIFT_FSM_VERSION_LEGACY ||
-		 (sift_fsm_root_v2(root) && SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD));
+		 ((FSMM(root)->version == SIFT_FSM_VERSION_V2 || sift_fsm_root_has_struct(root)) && SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD));
 }
 
 static inline void
@@ -61,6 +71,9 @@ sift_fsm_window_popped(Page root, int cls, BlockNumber head)
 }
 
 extern void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary);
+extern void sift_fsm_root_struct_init(Page root);
+extern Page sift_fsm_xlog_root(Relation rel, SiftXlog *x);
+extern void sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 #define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept in the slabs: a step that writes a list page never finds none, and no slab is given back that would leave fewer */
@@ -72,6 +85,8 @@ extern void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary);
 #define SIFT_FSM_REUSE_PIECES	16		/* a stream takes no more than this many extents of one class for what it still wants ... */
 #define SIFT_FSM_SMALL_PIECES	4		/* ... and of a class below SIFT_FSM_SMALL_CLASS, so that a part is never a run of single blocks */
 #define SIFT_FSM_LAG_PRESSURE_DIV 10	/* a standby-safe quarantine holding more than 1/this of the index is released at the raw horizon */
+#define SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES 64
+#define SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS 4
 #define SIFT_FSM_LAG_MIN_BLOCKS	64		/* floor on quarantine lag pressure so small relations keep standby-safe quarantine */
 
 /* One call of the allocator: block 0 held by the caller, exclusively unless shared says otherwise */
@@ -105,7 +120,7 @@ extern int	sift_fsm_ext_cmp(const void *a, const void *b);
 /* The extents of v by start */
 extern void sift_fsm_ext_sort(ExtVec *v);
 extern void sift_fsm_check_root(Relation rel, Buffer buf);
-extern void sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages);
+extern BlockNumber sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages);
 
 /* fsm.c: what the slab code and the reclaim need of the lists and of block 0 */
 extern int	sift_fsm_class_floor(uint64 nblocks);
@@ -157,6 +172,9 @@ extern void sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
+extern uint64 sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages);
+extern uint64 sift_fsm_struct_pending(Page root);
+extern void sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages);
 extern void sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid);
 typedef struct SiftFsmQuarantineTail
 {
@@ -166,7 +184,8 @@ typedef struct SiftFsmQuarantineTail
 
 extern void sift_fsm_quarantine_refresh(Relation rel, SiftFsmRootV2 *v2, const SiftFsmPageData *queue, SiftFsmQuarantineTail *tail);
 extern void sift_fsm_quarantine_upgrade(FsmCtx *c);
-extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root);
+extern void sift_fsm_struct_upgrade(FsmCtx *c);
+extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity);
 extern bool sift_fsm_coalesce_lists(FsmCtx *c, int target);
 extern bool sift_fsm_coalesce_window(FsmCtx *c, int target);
 extern void sift_fsm_coalesce_classes(Relation rel, ExtVec *data, ExtVec *byclass);

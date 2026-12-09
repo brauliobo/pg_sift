@@ -183,6 +183,10 @@ sift_fsm_check(Relation rel)
 	}
 	if (st.quarantine_blocks != m->quarantine_blocks)
 		SIFT_CORRUPT(rel, "The queue holds %llu blocks, the root counts %llu.", (unsigned long long) st.quarantine_blocks, (unsigned long long) m->quarantine_blocks);
+	sift_fsm_walk_struct_queue(rel, root, &all, &pages);
+	st.struct_pending_blocks = sift_fsm_struct_pending(root);
+	if (((meta->common.compat_flags & SIFT_COMPAT_FSM_STRUCT_Q) != 0) != sift_fsm_root_has_struct(root))
+		SIFT_CORRUPT(rel, "The structural queue format disagrees with the metapage.");
 	if (((meta->common.ro_compat_flags & SIFT_ROCOMPAT_FSM_ROOT_V2) != 0) != sift_fsm_root_v2(root))
 		SIFT_CORRUPT(rel, "The allocator root version disagrees with the metapage.");
 	if (sift_fsm_root_v2(root))
@@ -251,6 +255,7 @@ sift_fsm_stats_fast(Relation rel)
 		st.class_blocks[k] = (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
 	}
 	st.quarantine_blocks = m->quarantine_blocks;
+	st.struct_pending_blocks = sift_fsm_struct_pending(BufferGetPage(rootbuf));
 	st.quarantine_extents = m->quarantine_extents;
 	st.meta_free = m->meta_free_count;
 	UnlockReleaseBuffer(rootbuf);

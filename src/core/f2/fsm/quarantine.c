@@ -13,7 +13,7 @@ void
 sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary)
 {
 	*FSMV2(root) = summary;
-	FSMM(root)->version = SIFT_FSM_VERSION;
+	FSMM(root)->version = SIFT_FSM_VERSION_V2;
 	FSMM(root)->window_first = FSMM(root)->window_target = 0;
 	for (int k = 0; k < SIFT_FSM_WINDOW_CLASSES; k++)
 		FSMV2(root)->window_prev[k] = InvalidBlockNumber;
@@ -70,7 +70,7 @@ sift_fsm_quarantine_refresh(Relation rel, SiftFsmRootV2 *v2, const SiftFsmPageDa
 }
 
 static pg_noinline bool
-upgrade_root(FsmCtx *c, SiftXlog *x, uint32 holdoff)
+upgrade_root(FsmCtx *c, SiftXlog *x, bool structural, uint32 holdoff)
 {
 	bool		upgraded;
 
@@ -81,12 +81,20 @@ upgrade_root(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 		*x = sift_xlog_start(c->rel);
 		meta = sift_xlog_register(x, c->buf0, 0);
 		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
-		upgraded = sift_fsm_spill_root_slab(c, x, root);
+		upgraded = sift_fsm_spill_root_slab(c, x, root, structural ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_V2);
 		if (upgraded)
 		{
-			sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false));
+			if (structural)
+			{
+				sift_fsm_root_struct_init(root);
+				SIFT_COL_META(meta)->common.compat_flags |= SIFT_COMPAT_FSM_STRUCT_Q;
+			}
+			else
+			{
+				sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false));
+				SIFT_COL_META(meta)->common.ro_compat_flags |= SIFT_ROCOMPAT_FSM_ROOT_V2;
+			}
 			sift_fsm_root_seal(root);
-			SIFT_COL_META(meta)->common.ro_compat_flags |= SIFT_ROCOMPAT_FSM_ROOT_V2;
 			sift_meta_seal(meta, SIFT_COL_META(meta)->common.struct_size);
 			sift_fsm_xlog_done(c, x);
 		}
@@ -102,17 +110,20 @@ upgrade_root(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 	return upgraded;
 }
 
-void
-sift_fsm_quarantine_upgrade(FsmCtx *c)
+static void
+upgrade_layout(FsmCtx *c, bool structural)
 {
 	SiftXlog	x = {0};
 
-	if (!upgrade_root(c, &x, InterruptHoldoffCount))
+	if (!upgrade_root(c, &x, structural, InterruptHoldoffCount))
 	{
 		sift_fsm_claim_slab(c);
-		SIFT_INVARIANT(upgrade_root(c, &x, InterruptHoldoffCount), "claiming a slab makes room for the old root descriptor");
+		SIFT_INVARIANT(upgrade_root(c, &x, structural, InterruptHoldoffCount), "claiming a slab makes room for the old root descriptor");
 	}
 }
+
+void sift_fsm_quarantine_upgrade(FsmCtx *c) { upgrade_layout(c, false); }
+void sift_fsm_struct_upgrade(FsmCtx *c) { upgrade_layout(c, true); }
 
 static void
 ensure_v2(FsmCtx *c, void *arg)

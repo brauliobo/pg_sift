@@ -17,6 +17,7 @@
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/page_io.h"
+#include "core/shm/struct_epoch.h"
 #include "core/wal_conflict.h"
 
 /* lag: the standby-safe horizon an extent's id must precede too; invalid while no physical standby streams, and when the quarantine holds over a tenth of the index, which is then released at the raw horizon */
@@ -35,9 +36,11 @@ quarantine_lag(const FsmCtx *c, uint64 held)
 void
 sift_fsm_ctx_horizon(FsmCtx *c)
 {
-	Buffer		rootbuf = sift_fsm_share_root(c->rel);
+	Buffer		rootbuf;
 	bool		queued;
 	FullTransactionId self_fence = InvalidFullTransactionId;
+	sift_struct_epoch_attach();
+	rootbuf = sift_fsm_share_root(c->rel);
 	queued = FSMM(BufferGetPage(rootbuf))->quarantine_head != InvalidBlockNumber;
 	UnlockReleaseBuffer(rootbuf);
 	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
@@ -194,7 +197,6 @@ static void
 slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
 {
 	int			k = sift_fsm_dir_find(d, blk);
-
 	if (k >= 0 && d->on[k] > 0)
 		b->chain[b->nchain++] = blk;
 	else
@@ -218,7 +220,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
-
 	for (;;)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -249,13 +250,11 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			bool		lists_changed = false;
 			uint32		meta_free = m->meta_free_count;
 			FullTransactionId lag = quarantine_lag(c, m->quarantine_blocks);
-
 			sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
 			for (Size i = 0; i < queue.n; i++)
 			{
 				const SiftFsmExtent *q = &queue.v[i];
 				bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
-
 				CHECK_FOR_INTERRUPTS();
 				if (!matured(c, q->safexid, lag) || (meta_only && !meta))
 					sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
@@ -297,7 +296,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				if (claim_from_data && SLABS(root)->nslabs < sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 				{
 					uint32		need = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
-
 					for (Size i = 0; i < data.n; i++)
 						if (data.v[i].nblocks >= need)
 						{
@@ -338,7 +336,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				{
 					PGAlignedBlock copy;
 					Size		nput = pages.n;
-
 					taken = palloc(Max(newpages, 1) * sizeof(BlockNumber));
 					(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, max_matured);
 					memcpy(copy.data, root, BLCKSZ);
@@ -392,7 +389,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			SiftNewPageLog lists = SIFT_NEWLOG_BEGIN(rel);
 			BlockNumber heads[SIFT_FSM_NCLASSES];
 			BlockNumber qhead = InvalidBlockNumber, qtail = InvalidBlockNumber;
-
 			sift_fsm_slab_mark(rel, take.chain, take.nchain, false);
 			sift_fsm_repack_lists_newlog_try(rel, &lists, byclass, keep, meta_only, &pending, taken,
 											 heads, &qhead, &qtail, InterruptHoldoffCount);
@@ -421,7 +417,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 		break;
 	}
 	Size freed = MemoryContextMemAllocated(scratch, true);
-
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	sift_mem_release_os(freed);
@@ -434,7 +429,6 @@ static uint64
 list_extents(const SiftFsmMetaPageData *m)
 {
 	uint64		n = m->quarantine_extents;
-
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		n += m->class_free_extents[k];
 	return n;
@@ -778,7 +772,7 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 
 	sift_fsm_ctx_exclusive(c);
 	c->in_reclaim = true;
-	freed = repack_lists(c, new_hw, false);
+	freed = (outer ? sift_fsm_reclaim_struct_batch(c, PG_UINT32_MAX) : 0) + repack_lists(c, new_hw, false);
 	if (outer && new_hw == NULL && !c->keep_empty)
 		(void) sift_fsm_recycle_empty_slabs(c, PG_UINT32_MAX);
 	c->in_reclaim = !outer;
@@ -898,15 +892,12 @@ sift_fsm_release_room(Relation rel, int n)
 }
 
 void
-sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
+sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Page		root = sift_xlog_register(x, rootbuf, 0);
 	SiftFsmMetaPageData *m = FSMM(root);
 	Buffer		tail;
 	Page		page;
 
-	sift_fsm_release_guard(rel, root, ext, n);
 	tail = queue_tail_with_room(rel, root, n);
 	if (tail == InvalidBuffer)
 		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: no room was made for them.", n);
@@ -972,4 +963,13 @@ sift_fsm_quarantine_backpressure(Relation rel)
 	return FullTransactionIdPrecedes(sift_horizon(rel), ReadNextFullTransactionId()) ||
 		sift_horizon_vacuum_reading_other(rel, &dummy) ||
 		sift_maint_standby_streams();
+}
+
+void
+sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	Page root = sift_fsm_xlog_root(rel, x);
+
+	sift_fsm_release_guard(rel, root, ext, n);
+	sift_fsm_release_mvcc_in(rel, x, root, ext, n, safexid);
 }

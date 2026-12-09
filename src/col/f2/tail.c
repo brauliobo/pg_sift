@@ -656,7 +656,7 @@ rehome_headers(Relation rel, const Tail *t)
 	{
 		if (t->part[i].meta_hi == t->high_water &&
 			move_pieces(rel, t->span[i].kind, &t->item[i], &t->part[i], HEADER_ONLY, NULL) == PIECES_MOVED)
-			(void) sift_fsm_reclaim_exclusive(rel);
+			(void) sift_fsm_reclaim_exclusive(rel, true);
 		MemoryContextReset(move);
 	}
 	MemoryContextSwitchTo(old);
@@ -671,7 +671,7 @@ rehome_manifest(Relation rel, BlockNumber lo)
 	for (int i = 0; i < mr.n; i++)
 	{
 		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr.entries[i].part_id,.key_lo = mr.entries[i].key_lo,.relist = true});
-		(void) sift_fsm_reclaim_exclusive(rel);
+		(void) sift_fsm_reclaim_exclusive(rel, true);
 	}
 	if (sift_manifest_scopedir_from(rel, lo))
 	{
@@ -680,7 +680,7 @@ rehome_manifest(Relation rel, BlockNumber lo)
 
 		sift_manifest_find_key(rel, first_key, &ent);
 		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = ent.part_id,.key_lo = ent.key_lo,.relist_scopes = true});
-		(void) sift_fsm_reclaim_exclusive(rel);
+		(void) sift_fsm_reclaim_exclusive(rel, true);
 	}
 }
 
@@ -691,7 +691,8 @@ static bool
 reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + sift_fsm_stats_fast(rel).quarantine_blocks + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+	SiftFsmStats st = sift_fsm_stats_fast(rel);
+	uint64 reclaimable = sift_fsm_reusable_blocks(rel) + st.quarantine_blocks + st.struct_pending_blocks + (nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 
 	if (reclaimable == 0 || meta->high_water == 0)
 		return false;
@@ -730,7 +731,7 @@ rehome_run(Relation rel)
 	PG_TRY();
 	{
 		sift_fsm_meta_pool_drain(rel);
-		(void) sift_fsm_reclaim_exclusive(rel);
+		(void) sift_fsm_reclaim_exclusive(rel, true);
 		meta = sift_col_meta_read(rel);
 		top = sift_fsm_slab_rehome_start(rel, meta.high_water);
 		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
@@ -739,6 +740,7 @@ rehome_run(Relation rel)
 			t = collect(rel, &meta, top);
 			sift_fsm_meta_move_set(rel);
 			rehome_headers(rel, &t);
+			sift_compact_rehome_packed(rel, top);
 			rehome_manifest(rel, top);
 			(void) sift_fsm_rehome_lists(rel, top);
 			sift_fsm_meta_move_set(NULL);

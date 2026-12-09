@@ -201,16 +201,23 @@ reclaim_before_claim(FsmCtx *c)
 static BlockNumber
 claim_slab_record(FsmCtx *c, SiftXlog *x)
 {
+	Buffer		rootbuf;
 	Page		root;
 	uint32		nblocks;
+	int			cls;
 	SiftFsmExtent e = {.start = InvalidBlockNumber};
 	BlockNumber emptied = InvalidBlockNumber;
 	SiftFsmSlabDir d;
 
 	*x = sift_xlog_start(c->rel);
-	root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+	rootbuf = sift_fsm_lock_root(c->rel);
+	root = BufferGetPage(rootbuf);
 	nblocks = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
-	if (!sift_fsm_pop_class_in(c, x, root, pg_ceil_log2_32(nblocks), &e, &emptied))
+	cls = pg_ceil_log2_32(nblocks);
+	if (SLABS(root)->chain == 0 || FSMM(root)->class_head[cls] == InvalidBlockNumber)
+		(void) sift_xlog_register(x, c->buf0, 0);
+	root = sift_xlog_register(x, rootbuf, 0);
+	if (!sift_fsm_pop_class_in(c, x, root, cls, &e, &emptied))
 	{
 		e.start = sift_fsm_high_water(c);
 		sift_fsm_high_water_check(c->rel, e.start, nblocks);
@@ -272,6 +279,7 @@ adopt_slab_try(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, uint32 holdoff)
 		SiftFsmSlabDir d;
 
 		*x = sift_xlog_start(c->rel);
+		(void) sift_xlog_register(x, c->buf0, 0);
 		d = sift_fsm_dir_read(c->rel, sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0), x);
 		sift_fsm_dir_add(&d, c, ext->start, ext->nblocks);
 		sift_fsm_root_seal(d.page[0]);
@@ -310,10 +318,23 @@ sift_fsm_below_reserve(FsmCtx *c)
 	return low;
 }
 
-void
-sift_fsm_grow_meta(FsmCtx *c)
+static void
+reclaim_struct_for_alloc(FsmCtx *c, bool recycle)
 {
-	sift_fsm_ctx_exclusive(c);
+	uint64 reclaimed;
+
+	if (c->in_reclaim)
+		return;
+	c->in_reclaim = true;
+	reclaimed = sift_fsm_reclaim_struct_batch(c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES);
+	if (recycle && (reclaimed > 0 || sift_fsm_below_reserve(c)))
+		sift_fsm_recycle_empty_slabs(c, SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS);
+	c->in_reclaim = false;
+}
+
+static void
+grow_meta_reserve(FsmCtx *c)
+{
 	reclaim_before_claim(c);
 	if (sift_fsm_below_reserve(c))
 	{
@@ -324,6 +345,14 @@ sift_fsm_grow_meta(FsmCtx *c)
 		if (sift_fsm_below_reserve(c))
 			sift_fsm_claim_slab(c);
 	}
+}
+
+void
+sift_fsm_grow_meta(FsmCtx *c)
+{
+	sift_fsm_ctx_exclusive(c);
+	reclaim_struct_for_alloc(c, !c->keep_empty && !sift_fsm_meta_move_active(c->rel));
+	grow_meta_reserve(c);
 }
 
 /* A page of the slabs taken in one record x; InvalidBlockNumber, with nothing locked, when the slabs have none */
@@ -523,9 +552,12 @@ sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff
 
 	PG_TRY();
 	{
-		*grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(c);
+		bool moving = sift_fsm_meta_move_active(rel);
+
+		reclaim_struct_for_alloc(c, !moving);
+		*grew = !moving && sift_fsm_below_reserve(c);
 		if (*grew)
-			sift_fsm_grow_meta(c);
+			grow_meta_reserve(c);
 		blk = sift_fsm_alloc_meta_locked(c);
 	}
 	PG_CATCH();

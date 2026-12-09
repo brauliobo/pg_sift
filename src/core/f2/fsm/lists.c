@@ -21,7 +21,7 @@ sift_fsm_list_page_ok(Page page, uint16 size_class)
 
 	return p->magic == SIFT_FSM_MAGIC && p->size_class == size_class && sift_page_sum_ok(page) && p->nentries <= SIFT_FSM_PAGE_CAP &&
 		SiftPageGetUsed(page) == offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent) &&
-		(p->nentries > 0 || size_class == SIFT_FSM_CLASS_QUEUE);
+		(p->nentries > 0 || size_class >= SIFT_FSM_CLASS_QUEUE);
 }
 
 static int
@@ -193,6 +193,8 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 		SiftFsmMetaPageData *m;
 
 		*x = sift_xlog_start(rel);
+		if (new_hw != NULL && cut != InvalidBlockNumber)
+			(void) sift_xlog_register(x, c->buf0, 0);
 		wroot = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
 		sift_fsm_slabs_drop(wroot, idle);
 		if (home.nblocks > 0)
@@ -358,10 +360,10 @@ sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint3
 }
 
 /* Every entry of the list that starts at head, with the blocks of its pages; the pages are checked as they are read */
-void
+BlockNumber
 sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages)
 {
-	BlockNumber left = RelationGetNumberOfBlocks(rel);
+	BlockNumber left = RelationGetNumberOfBlocks(rel), tail = InvalidBlockNumber;
 
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
@@ -376,7 +378,9 @@ sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *ou
 		for (uint32 i = 0; i < FSMP(page)->nentries; i++)
 			sift_fsm_extvec_add(out, FSMP(page)->ext[i].start, FSMP(page)->ext[i].nblocks, FSMP(page)->ext[i].safexid);
 		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
+		tail = blk;
 		blk = FSMP(page)->next_blk;
 		UnlockReleaseBuffer(buf);
 	}
+	return tail;
 }

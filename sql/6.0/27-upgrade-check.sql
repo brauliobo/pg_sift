@@ -380,9 +380,9 @@ BEGIN
 		advice := format('6.0 drops sift.table_paths_maintained and changes sift.table_paths to key the declared paths by sift.tblref, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.dep);
 		RETURN NEXT;
 	END LOOP;
-	-- a 6.0 release candidate whose sift.status has no stale_scopes: the update drops sift.status(regclass) and sift.indexes and makes them again (15-unified-api.sql), which an object that
+	-- a 6.0 release candidate with an older sift.status signature: the update drops sift.status(regclass) and sift.indexes and makes them again (15-unified-api.sql), which an object that
 	-- depends on either stops (the rule of sift.indexes itself is the extension's)
-	IF NOT 'stale_scopes' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)')), ARRAY['stale_scopes'])) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)') AND NOT ARRAY['stale_scopes', 'struct_pending_blocks'] <@ proargnames) THEN
 		FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN (SELECT w.ev_class::regclass::text FROM pg_rewrite w WHERE w.oid = d.objid)
 												  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
 												  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep,
@@ -396,7 +396,7 @@ BEGIN
 				 ORDER BY 1, 2
 		LOOP
 			ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on ' || r.used; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
-			advice := format('the update drops %s and creates it again with the stale_scopes column, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.used, r.dep);
+			advice := format('the update drops %s and creates it again with the stale_scopes and struct_pending_blocks columns, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.used, r.dep);
 			RETURN NEXT;
 		END LOOP;
 	END IF;

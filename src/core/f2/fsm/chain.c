@@ -2,7 +2,7 @@
  * core/f2/fsm/chain.c - the bitmaps of the metadata slabs of the allocator of format major 2 (core/f2/fsm/fsm.h), the root's and those of the chain of SIFT_PT_FSM_SLABS pages that holds the
  * slabs the root has no room for: a horizon that a long snapshot holds keeps the released metadata pages from maturing, and the slabs grow with the writes until it moves.
  *
- * A page of the chain is the first block of the first slab it holds, claimed with it in one record (block 0, the root, the page before it and the new page), and it leaves the chain with that slab
+ * A page of the chain is in the first slab it holds, claimed with it in one record (block 0, the root, the page before it and the new page), and it leaves the chain with that slab
  * once it holds no other slab and the slab no other page in use. The pages of the chain change only under the exclusive lock of the root, which every writer of a bitmap holds, so a reader that holds
  * the root shared finds the chain the root names. A record registers a page of the chain the first time it changes one of its slabs: the steps that hold the root and the pages of a list
  * have room for one, and what does not fit is taken before the record that names it, or given back after the record that drops it (sift_fsm_slab_mark), so that a crash between the two leaves an
@@ -38,7 +38,8 @@ check_chain_page(Relation rel, Page page, BlockNumber blk)
 	const SiftFsmSlabTable *t = &CHAINP(page)->slabs;
 	sift_page_expect(rel, page, blk, SIFT_PT_FSM_SLABS, 0, 0);
 	if (CHAINP(page)->magic != SIFT_FSM_CHAIN_MAGIC || !sift_page_sum_ok(page) || t->nslabs == 0 || !sift_fsm_slabs_ok(t, SIFT_FSM_CHAIN_SLABS) ||
-		t->slab[0].start != blk || (t->slab[0].free[0] & 1) != 0)
+		blk < t->slab[0].start || blk - t->slab[0].start >= t->slab[0].nblocks ||
+		(t->slab[0].free[(blk - t->slab[0].start) / 64] & (UINT64CONST(1) << ((blk - t->slab[0].start) % 64))) != 0)
 		SIFT_CORRUPT(rel, "The page of metadata slabs at block %u is damaged.", blk);
 }
 
@@ -73,7 +74,6 @@ index_slabs(SiftFsmSlabDir *d)
 	uint32		k = 0;
 	bool		sorted = true;
 	uint32		words;
-
 	d->n = 0;
 	for (int p = 0; p < d->npages; p++)
 		d->n += table_of(d, p)->nslabs;
@@ -83,7 +83,6 @@ index_slabs(SiftFsmSlabDir *d)
 		for (uint32 i = 0; i < table_of(d, p)->nslabs; i++)
 		{
 			SiftFsmSlab *s = &table_of(d, p)->slab[i];
-
 			if (k > 0 && d->slab[k - 1]->start > s->start)
 				sorted = false;
 			d->slab[k] = s;
@@ -415,14 +414,14 @@ sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks
 }
 
 bool
-sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root)
+sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity)
 {
 	SiftFsmSlabTable *t = SLABS(root);
 	SiftFsmSlabDir d;
 	uint32		at;
 	Page		page;
 
-	if (t->nslabs <= SIFT_FSM_ROOT_SLABS)
+	if (t->nslabs <= capacity)
 		return true;
 	d = sift_fsm_dir_read(c->rel, root, x);
 	at = t->nslabs - 1;
@@ -921,6 +920,7 @@ recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, uint32 holdoff
 		bool		at_end;
 
 		*x = sift_xlog_start(c->rel);
+		(void) sift_xlog_register(x, c->buf0, 0);
 		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
 		d = sift_fsm_dir_read(c->rel, root, x);
 		if (n == 0)

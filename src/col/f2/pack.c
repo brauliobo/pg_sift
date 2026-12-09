@@ -79,7 +79,7 @@ survey_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Pa
 
 /* The standalone tiny parts, and the parts of the packed pages that are less than half in use */
 static PackCand *
-survey(Relation rel, int *n)
+survey(Relation rel, BlockNumber rehome_from, int *n)
 {
 	SiftManifestRead mr = sift_manifest_read_packable(rel);
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack survey");
@@ -99,7 +99,8 @@ survey(Relation rel, int *n)
 		{
 			MemoryContext old = MemoryContextSwitchTo(tmp);
 
-			survey_part(rel, &mr.entries[i], &parts[p], &cands, &nc, &cap);
+			if (!BlockNumberIsValid(rehome_from) || ((parts[p].flags & SIFT_PART_FLAG_PACKED_SLOT) && parts[p].header_blk >= rehome_from))
+				survey_part(rel, &mr.entries[i], &parts[p], &cands, &nc, &cap);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
 		}
@@ -112,7 +113,7 @@ survey(Relation rel, int *n)
 
 		for (j = i; j < nc && cands[j].from == cands[i].from; j++)
 			live += MAXALIGN(cands[j].len);
-		if (cands[i].from == InvalidBlockNumber || live < SIFT_PAGE_PAYLOAD / 2)
+		if (BlockNumberIsValid(rehome_from) || cands[i].from == InvalidBlockNumber || live < SIFT_PAGE_PAYLOAD / 2)
 			for (int k = i; k < j; k++)
 				cands[keep++] = cands[k];
 	}
@@ -448,7 +449,7 @@ sift_compact_pack_tails(Relation rel)
 	{
 		if (sift_manifest_pack_due(rel))
 		{
-			cands = survey(rel, &n);
+			cands = survey(rel, InvalidBlockNumber, &n);
 			if (n >= SIFT_PACKED_MIN_BATCH)
 			{
 				bins = palloc(n * sizeof(PackBin));
@@ -465,4 +466,30 @@ sift_compact_pack_tails(Relation rel)
 	}
 	PG_END_TRY();
 	return packed;
+}
+
+void
+sift_compact_rehome_packed(Relation rel, BlockNumber from)
+{
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(caller, "sift packed rehome");
+	int n;
+	PackCand *cands = survey(rel, from, &n);
+	SiftLivePackedSet live = {0};
+	bool live_valid = false;
+
+	for (int i = 0, j; i < n; i = j)
+	{
+		for (j = i + 1; j < n && cands[j].from == cands[i].from; j++)
+			;
+		MemoryContextSwitchTo(scratch);
+		if (pack_bin(rel, cands + i, j - i, &live, &live_valid, caller) > 0)
+			(void) sift_fsm_reclaim_exclusive(rel, true);
+		MemoryContextSwitchTo(caller);
+		MemoryContextReset(scratch);
+	}
+	if (live_valid)
+		sift_live_packed_set_free(&live);
+	pfree(cands);
+	MemoryContextDelete(scratch);
 }
