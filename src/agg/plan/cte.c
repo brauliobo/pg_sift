@@ -79,7 +79,8 @@ typedef struct CteRead
 	bool		inlined;
 	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
 	int			expanded_copies;	/* statement-wide copies after Sift inlining */
-	HTAB	   *body_copies;	/* already-inlined CTEs copied with this body */
+	HTAB	   *body_copy_index;
+	List	   *body_copies;	/* already-inlined CTEs copied with this body */
 	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
 	bool		raises;			/* the body itself may raise */
 	List	   *deps;			/* CommonTableExpr * referenced directly or transitively */
@@ -138,22 +139,23 @@ add_cte_copies(ScanWalk *w, CteRead *read, int copies)
 	bool		exists;
 	CteCopies  *entry;
 
-	if (w->body->body_copies == NULL)
-		w->body->body_copies = scan_memo_table("sift CTE body copies", sizeof(read), sizeof(CteCopies));
-	entry = hash_search(w->body->body_copies, &read, HASH_ENTER, &exists);
-	entry->copies = Min((exists ? entry->copies : 0) + copies, CTE_MAX_COPIES + 1);
+	if (w->body->body_copy_index == NULL)
+		w->body->body_copy_index = scan_memo_table("sift CTE body copies", sizeof(read), sizeof(CteCopies));
+	entry = hash_search(w->body->body_copy_index, &read, HASH_ENTER, &exists);
+	if (!exists)
+	{
+		entry->copies = 0;
+		w->body->body_copies = lappend(w->body->body_copies, entry);
+	}
+	entry->copies = Min(entry->copies + copies, CTE_MAX_COPIES + 1);
 }
 
 static void
 add_body_copies(ScanWalk *w, const CteRead *read)
 {
-	HASH_SEQ_STATUS seq;
-	const CteCopies *entry;
-
-	if (w->body == NULL || read->body_copies == NULL)
+	if (w->body == NULL)
 		return;
-	hash_seq_init(&seq, read->body_copies);
-	while ((entry = hash_seq_search(&seq)) != NULL)
+	foreach_ptr(const CteCopies, entry, read->body_copies)
 		add_cte_copies(w, entry->read, entry->copies);
 }
 
@@ -187,7 +189,8 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		read->inlined = false;
 		read->copies = 1;
 		read->expanded_copies = 0;
-		read->body_copies = NULL;
+		read->body_copy_index = NULL;
+		read->body_copies = NIL;
 		read->raises_below = false;
 		read->raises = false;
 		read->deps = NIL;
@@ -361,13 +364,8 @@ cte_copy_cap(const CteRead *read)
 {
 	const int	cap = read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 	int			max_copies = Max(cap / read->copies, 1);
-	HASH_SEQ_STATUS seq;
-	const CteCopies *entry;
 
-	if (read->body_copies == NULL)
-		return max_copies;
-	hash_seq_init(&seq, read->body_copies);
-	while ((entry = hash_seq_search(&seq)) != NULL)
+	foreach_ptr(const CteCopies, entry, read->body_copies)
 		max_copies = Min(max_copies, 1 + (CTE_MAX_COPIES - entry->read->expanded_copies) / entry->copies);
 	return max_copies;
 }
@@ -375,14 +373,10 @@ cte_copy_cap(const CteRead *read)
 static void
 charge_cte_copies(CteRead *read, int copies)
 {
-	HASH_SEQ_STATUS seq;
-	const CteCopies *entry;
-
 	read->expanded_copies = copies;
-	if (copies <= 1 || read->body_copies == NULL)
+	if (copies <= 1)
 		return;
-	hash_seq_init(&seq, read->body_copies);
-	while ((entry = hash_seq_search(&seq)) != NULL)
+	foreach_ptr(const CteCopies, entry, read->body_copies)
 		entry->read->expanded_copies += (copies - 1) * entry->copies;
 }
 
@@ -497,8 +491,11 @@ clear_cte_memo(ScanMemo *memo)
 		return;
 	hash_seq_init(&seq, memo->ctes);
 	while ((read = hash_seq_search(&seq)) != NULL)
-		if (read->body_copies != NULL)
-			hash_destroy(read->body_copies);
+		if (read->body_copy_index != NULL)
+		{
+			list_free(read->body_copies);
+			hash_destroy(read->body_copy_index);
+		}
 	hash_destroy(memo->ctes);
 	hash_destroy(memo->names);
 	memo->ctes = memo->names = NULL;
