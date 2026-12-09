@@ -106,10 +106,12 @@ SELECT * FROM pg_temp.reread_check(:'q');
 DELETE FROM events WHERE id = 20002;
 
 -- a JSON null array in a compacted granule whose array column holds no array raises too
-SELECT (SELECT value FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])') AS items_before;
+SELECT substring(value FROM 'all_null x([0-9]+)')::int AS empty_granules
+FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])' \gset
 INSERT INTO events VALUES (20003, 45, 0, date '2025-01-15', NULL, '{}', '{"items": null}');
 VACUUM (FREEZE, ANALYZE) events;
-SELECT (SELECT value FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])') AS items_after,
+SELECT (SELECT substring(value FROM 'all_null x([0-9]+)')::int = :empty_granules + 1
+        FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])') AS new_all_null_granule,
        (SELECT count(*) FROM sift.parts('events_col') WHERE kind <> 'immutable') AS uncompacted;
 :q;
 SET sift.enable_agg = off;

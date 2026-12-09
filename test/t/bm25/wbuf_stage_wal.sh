@@ -47,7 +47,8 @@ check "an UPDATE of every row that keeps the text logs at most 145 B and 0.05 re
 	awk -v v="$out" -v n="$ROWS" 'BEGIN { split(v, a, " "); exit !(a[1] / n <= 145 && a[2] / n <= 0.05) }'
 
 sql sw "TRUNCATE d" "INSERT INTO d SELECT i, i, $DOC FROM generate_series(1, 3000) i" "SET enable_indexonlyscan = off" "SELECT count(body) FROM d" >/dev/null || bail "buffer failed"
-sql sw "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), pg_current_wal_insert_lsn())" >/dev/null
+# Extension installation leaves pg_proc tuples that the first DO would otherwise prune and hint after the checkpoint.
+sql sw "VACUUM (FREEZE) pg_catalog.pg_proc" >/dev/null || bail "catalog vacuum failed"
 out=$(sql sw <<'EOF' | tail -n 1
 CHECKPOINT;
 SELECT pg_current_wal_insert_lsn() AS l0 \gset

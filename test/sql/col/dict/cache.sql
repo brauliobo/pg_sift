@@ -8,7 +8,11 @@ SET sift.test_create_format1 = on;
 SET sift.shared_cache_kb = 0;
 
 CREATE TABLE dc (id int, c0 text, c1 text, c2 text, c3 text, c4 text, c5 text);
-INSERT INTO dc SELECT g, v, v, v, v, v, v FROM (SELECT g, 'label ' || (g % 500) AS v FROM generate_series(1, 20000) g) s;
+-- Give each dictionary enough weight that the cache can hold its bookkeeping below the per-entry limit.
+INSERT INTO dc SELECT g, v, v, v, v, v, v FROM (
+	SELECT g, CASE WHEN g % 500 = 7 THEN 'label 7' ELSE rpad('label ' || (g % 500), 192, 'x') END AS v
+	FROM generate_series(1, 20000) g
+) s;
 CREATE INDEX dc_idx ON dc USING sift_col (c0, c1, c2, c3, c4, c5);
 SELECT count(*) > 0 AS has_segment FROM sift.col_segments('dc_idx'::regclass) WHERE kind = 'immutable';
 
