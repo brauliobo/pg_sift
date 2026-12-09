@@ -209,7 +209,7 @@ spill_partitions(uint64 budget)
 	const uint64 stage_total = budget / 2;
 	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 : budget / BLCKSZ;
 
-	return pg_prevpower2_32((uint32) Max(16, Min((uint64) SIFT_SPILL_PARTS, choices)));
+	return pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
 }
 
 static uint32
