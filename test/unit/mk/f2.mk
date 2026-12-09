@@ -209,3 +209,6 @@ LIB_col/f2/preagg/merge = $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/
 TESTS += col/f2/preagg/path
 AUTOSTUB += col/f2/preagg/path
 LIB_col/f2/preagg/path = col/f2/preagg/path.c col/f2/preagg/decl.c
+
+TESTS += scope_cow_test
+XFLAGS_scope_cow_test = $(XFLAGS_BASE)

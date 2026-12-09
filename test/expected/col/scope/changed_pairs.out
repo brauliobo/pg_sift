@@ -109,9 +109,9 @@ INSERT INTO tenant_scope VALUES (1, 12), (2, 12), (7, 12), (301, 12), (302, 3), 
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Current
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -128,9 +128,9 @@ DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 5 = 0
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Current
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -147,9 +147,9 @@ WITH d AS (DELETE FROM tenant_scope WHERE dim_a_id % 7 = 0 RETURNING dim_a_id, t
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -166,9 +166,9 @@ DELETE FROM tenant_scope WHERE dim_a_id IN (8, 9, 10, 14)
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -185,9 +185,9 @@ INSERT INTO events SELECT 20000 + i, CASE WHEN i % 3 = 0 THEN 8 + i % 3 WHEN i %
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Corrected with changes
  5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -207,15 +207,15 @@ SELECT sift.col_promote('events_col')
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |     route      |  cube   
----+-------------------------------------+---------+----------------+---------
- 1 | every key, count and sum            | same    | Stored summary | Current
- 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Current
- 3 | every key, min and max              | same    | Stored summary | Current
- 4 | one key, count and sum              | same    | Stored summary | Current
- 5 | one key, min and max                | same    | Stored summary | Current
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
- 7 | four keys, a row for each pair      | same    | Stored summary | Current
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 8 AS n, 'merged' AS state
@@ -231,15 +231,15 @@ SELECT sift.col_merge('events_col', true)
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |     route      |  cube   
----+-------------------------------------+---------+----------------+---------
- 1 | every key, count and sum            | same    | Stored summary | Current
- 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Current
- 3 | every key, min and max              | same    | Stored summary | Current
- 4 | one key, count and sum              | same    | Stored summary | Current
- 5 | one key, min and max                | same    | Stored summary | Current
+ n |                label                | verdict |     route      |          cube          
+---+-------------------------------------+---------+----------------+------------------------
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
+ 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
- 7 | four keys, a row for each pair      | same    | Stored summary | Current
+ 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
 (7 rows)
 
 SELECT 9 AS n, 'rebuilt (nothing changed since the summary)' AS state
@@ -271,9 +271,9 @@ INSERT INTO tenant_scope VALUES (5, 11), (6, 11) ON CONFLICT DO NOTHING; INSERT 
 SELECT * FROM probe('events', 'tenant_scope')
  n |                label                | verdict |     route      |          cube          
 ---+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Join           | 
- 2 | every key, count(DISTINCT dim_a_id) | same    | Join           | 
- 3 | every key, min and max              | same    | Join           | 
+ 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
+ 3 | every key, min and max              | same    | Stored summary | Corrected with changes
  4 | one key, count and sum              | same    | Stored summary | Current
  5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
@@ -354,7 +354,7 @@ UPDATE sd_pairs SET deleted_at = now() WHERE dim_a_id % 6 = 1 AND deleted_at IS 
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           7 |          3
+    7 |           7 |          6
 (1 row)
 
 SELECT 4 AS n, 'restore some' AS state
@@ -367,7 +367,7 @@ UPDATE sd_pairs SET deleted_at = NULL WHERE dim_a_id % 12 = 1
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           7 |          3
+    7 |           7 |          6
 (1 row)
 
 SELECT 5 AS n, 'an active pair inserted for a dim_a_id with only soft deleted pairs' AS state
@@ -380,7 +380,7 @@ INSERT INTO sd_pairs SELECT dim_a_id, 12 FROM sd_pairs GROUP BY 1 HAVING bool_an
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           7 |          3
+    7 |           7 |          6
 (1 row)
 
 SELECT 6 AS n, 'promoted' AS state
@@ -398,7 +398,7 @@ SELECT sift.col_promote('sd_events_col')
 SELECT * FROM sd_probe()
  same | scope_reads | with_delta 
 ------+-------------+------------
-    7 |           7 |          0
+    7 |           7 |          6
 (1 row)
 
 SELECT 7 AS n, 'rebuilt' AS state

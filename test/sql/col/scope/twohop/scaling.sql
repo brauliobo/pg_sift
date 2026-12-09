@@ -73,6 +73,10 @@ SELECT kind, pg_temp.same(body) AS matching,
 FROM key_sets ORDER BY kind;
 VACUUM facts;
 SELECT kind, pg_temp.same(body) AS matching,
+       pg_temp.bounded(body, CASE kind WHEN 'aggregate' THEN 'Stored summary' END) AS bounded
+FROM key_sets ORDER BY kind;
+REINDEX INDEX facts_col;
+SELECT kind, pg_temp.same(body) AS matching,
        pg_temp.bounded(body, CASE kind WHEN 'top' THEN 'Stored Top-N' ELSE 'Stored summary' END) AS bounded
 FROM key_sets ORDER BY kind;
 

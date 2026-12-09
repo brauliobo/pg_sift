@@ -192,7 +192,7 @@ SELECT sift.col_maintain('facts_col') AS rewritten;
 SELECT * FROM state_line();
  same | scope | cubes  
 ------+-------+--------
- t    | t     | cccccc
+ t    | t     | cdddcc
 (1 row)
 
 DROP TABLE states;

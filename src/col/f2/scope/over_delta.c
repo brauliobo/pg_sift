@@ -76,6 +76,109 @@ slot_dv_stamp(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->dv_stamp;
 }
 
+static SiftSlabCacheKey
+added_part_key(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	const SiftChainStamp dv = slot_dv_stamp(p, s);
+
+	return (SiftSlabCacheKey) {
+		.locator = p->rel->rd_locator,.relhash = sift_f2_rel_hash(p->rel),.has_relhash = true,
+		.part_id = s->part_id,.part_gen = s->part_gen,.dv_gen = s->d.dv_gen,.dv_lsn = dv.lsn,.dv_count = dv.count,.dv_pages = dv.pages,
+		.ord = p->sc->ord,.meta_gen = p->pair_gen,.excl_leaf = p->excl_leaf,.need = p->need,
+		.keyed = p->nfkeys > 0,.scope_key = p->nfkeys > 0 ? p->fkeys[0] : 0
+	};
+}
+
+static bool
+added_part_cacheable(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s)
+{
+	return s->d.level < 2 && s->d.nrows <= SIFT_SLAB_CACHE_MAX_ROWS &&
+		s->px == NULL && !s->px_lazy && s->d.col_delta_blk == InvalidBlockNumber &&
+		p->nchanged == 0 && p->nfkeys <= 1 && p->added_span.all && p->list_meas == 0 && p->map_meas == 0 &&
+		sift_f2s_snap_cacheable(p);
+}
+
+bool
+sift_f2s_added_part_cached(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, int slot, SiftSlabCacheKey *key)
+{
+	SiftF2ScopeSlot *s = &p->s[slot];
+	const SiftSlabCacheEntry *c;
+	SiftCachePin *pin;
+	uint32		n;
+
+	if (!added_part_cacheable(p, s))
+		return false;
+	*key = added_part_key(p, s);
+	c = sift_scope_slab_cache_get(key, p->snap, sift_vis_snap_xmin(p->snap), &pin);
+	if (c == NULL)
+		return false;
+	n = c->nrows;
+	if (n > 0)
+	{
+		const uint32 at = a->n;
+
+		sift_f2s_rowset_room(a, n);
+#define COPY(col, cached) do { if ((cached) != NULL) memcpy((col) + at, cached, n * sizeof(*(col))); } while (0)
+		COPY(a->member, c->member);
+		COPY(a->g, c->granule);
+		COPY(a->row, c->raw_row);
+		COPY(a->tid, c->tid);
+		COPY(a->time, c->time);
+		COPY(a->time_null, c->time_null);
+		for (int q = 1; q < c->nrings; q++)
+		{
+			COPY(a->ring[q - 1], c->ring[q - 1]);
+			COPY(a->ring_null[q - 1], c->ring_null[q - 1]);
+		}
+		for (int d = 0; d < c->ndims; d++)
+			COPY(a->dim[d], c->dim[d]);
+		for (int m = 0; m < c->nmeas; m++)
+		{
+			COPY(a->meas[m], c->meas[m]);
+			COPY(a->meas_null[m], c->meas_null[m]);
+		}
+#undef COPY
+		for (uint32 i = 0; i < n; i++)
+			a->src[at + i] = SIFT_F2S_SRC_PART | (uint32) slot;
+		a->n += n;
+	}
+	sift_pin_cache_unpin(pin);
+	return true;
+}
+
+void
+sift_f2s_cache_added_part(const struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, const SiftSlabCacheKey *key, uint32 at)
+{
+	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
+	const FullTransactionId dv_xid = s->dv_stamp.max_xid;
+	const bool settled = sift_vis_part_inserts_settled(&s->d, xmin) &&
+		(s->d.dv_blk == InvalidBlockNumber || (s->d.flags & SIFT_PART_FLAG_DV_SETTLED) ||
+		 (FullTransactionIdIsValid(dv_xid) && FullTransactionIdPrecedes(dv_xid, xmin)));
+	SiftSlabCacheEntry v = {
+		.nrows = a->n - at,.nmeas = a->shape.nmeas,.ndims = a->shape.ndims,.nrings = p->sc->nrings,.has_time = a->time != NULL,
+		.member = a->member + at,.raw_row = a->row + at,.granule = a->g + at
+	};
+
+#define SLICE(dst, src) ((dst) = (src) == NULL ? NULL : (src) + at)
+	SLICE(v.tid, a->tid);
+	SLICE(v.time, a->time);
+	SLICE(v.time_null, a->time_null);
+	for (int q = 1; q < v.nrings; q++)
+	{
+		SLICE(v.ring[q - 1], a->ring[q - 1]);
+		SLICE(v.ring_null[q - 1], a->ring_null[q - 1]);
+	}
+	for (int d = 0; d < v.ndims; d++)
+		SLICE(v.dim[d], a->dim[d]);
+	for (int m = 0; m < v.nmeas; m++)
+	{
+		SLICE(v.meas[m], a->meas[m]);
+		SLICE(v.meas_null[m], a->meas_null[m]);
+	}
+#undef SLICE
+	sift_scope_slab_cache_put(key, p->snap, settled, max_fxid(dv_xid, s->d.max_xid), &v);
+}
+
 /* ---- 1. MVCC-safe per-L0-slab mini-delta cache ---- */
 
 static inline bool

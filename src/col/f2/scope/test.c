@@ -471,14 +471,17 @@ Datum
 sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	Datum		v[3];
-	bool		nulls[3] = {false};
+	Datum		v[6];
+	bool		nulls[6] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	v[0] = Int64GetDatum(sift_f2_scope_chunk_stats.last_reused_chunks);
 	v[1] = Int64GetDatum(sift_f2_scope_chunk_stats.last_total_chunks);
 	v[2] = Int64GetDatum(sift_f2_scope_chunk_stats.decompressed_bytes);
+	v[3] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_writes);
+	v[4] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_reuses);
+	v[5] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_bytes_written);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};

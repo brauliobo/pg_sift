@@ -21,6 +21,7 @@
 #include "col/f2/cube/meta.h"
 #include "col/f2/marks.h"
 #include "col/f2/scope/chunk_cow.h"
+#include "col/f2/scope/scope.h"
 #include "col/f2/stats.h"
 #include "col/granule/int.h"
 #include "core/catname.h"
@@ -359,8 +360,24 @@ stream_bytes(Relation rel, const SiftPart *part, Census *c)
 
 		if (s->tag == SEC_GRANULES)
 			got = c->exact ? granule_bytes(rel, part, c) : granule_bytes_fast(rel, part, s->len, c);
-		else if (s->tag == SEC_SCOPE_HDR)
-			scope_bytes(rel, part, s->len, c);
+		else if (s->tag == SEC_SCOPE_HDR || s->tag == SEC_SCOPE_ROOT)
+		{
+			if (s->tag == SEC_SCOPE_ROOT)
+			{
+				ScopeChunkExtent *exts;
+				uint32		n;
+
+				(void) sift_scope_root_read(rel, part, s, &exts, &n);
+				for (uint32 j = 0; j < n; j++)
+					if (exts[j].extent_count > 0)
+					{
+						got += exts[j].len;
+						pages += SIFT_PAYLOAD_PAGES(exts[j].len);
+					}
+				pfree(exts);
+			}
+			scope_bytes(rel, part, got, c);
+		}
 		else
 			c->bytes[section_cat(s->tag)] += s->len;
 		if (s->flags & SIFT_SEC_FLAG_INLINE)

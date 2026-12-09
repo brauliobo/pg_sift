@@ -159,7 +159,7 @@ INSERT INTO memberships (group_id, dim_a_id) VALUES (5, 601), (3, 602);
 SELECT * FROM state('pairs changed');
      state     | differing | scope_reads | scope_without_workers | join_without_workers | forms 
 ---------------+-----------+-------------+-----------------------+----------------------+-------
- pairs changed |         0 |          10 |                     7 |                    7 |    11
+ pairs changed |         0 |          10 |                    10 |                   10 |    11
 (1 row)
 
 -- the facts move to another member and are deleted
@@ -169,7 +169,7 @@ UPDATE gevents SET dim_a_id = 1 + (dim_a_id + 17) % 640 WHERE id % 53 = 0;
 SELECT * FROM state('facts changed');
      state     | differing | scope_reads | scope_without_workers | join_without_workers | forms 
 ---------------+-----------+-------------+-----------------------+----------------------+-------
- facts changed |         0 |          10 |                     7 |                    7 |    11
+ facts changed |         0 |          10 |                    10 |                   10 |    11
 (1 row)
 
 -- a read of one key in a SERIALIZABLE transaction
@@ -197,7 +197,7 @@ SELECT sift.col_merge('events_col', true) >= 0 AND sift.col_merge('gevents_col',
 SELECT * FROM state('promoted and merged');
         state        | differing | scope_reads | scope_without_workers | join_without_workers | forms 
 ---------------------+-----------+-------------+-----------------------+----------------------+-------
- promoted and merged |         0 |          10 |                     9 |                    9 |    11
+ promoted and merged |         0 |          10 |                    10 |                   10 |    11
 (1 row)
 
 SELECT sift.col_verify('events_col', true), sift.col_verify('gevents_col', true), sift.col_verify('t_events_col', true), sift.col_verify('u_events_col', true);

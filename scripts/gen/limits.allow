@@ -226,12 +226,17 @@ HOT_STREAM_SLOTS	cross-query hot stream/exact-mask LRU cache slots (col/f2/scope
 HOT_DV_SLOTS	cross-query per-part DV mini-delta LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 MEMO_SLOTS	cross-query per-part address-to-granule memo slots (col/f2/scope/tid_memo.c): evicts the least recently used part on capacity; rows stay identical
 MEMO_PAIRS_MAX	addresses one part memo keeps (col/f2/scope/tid_memo.c): a part with more is looked up again by the next read, rows stay identical
-HOT_SLAB_SLOTS	cross-query per-L0-slab mini-delta LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
+HOT_SLAB_SLOTS	cross-query live-row mini-delta LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 HOT_LIVE_SLOTS	cross-query rebuilt object-live cube LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 SIFT_DV_PART_CACHE_MAX_ROWS	rows (16384) of one dirty part's deletion vector cached per backend (col/f2/scope/over_delta.c): dirtier parts fall back to granule scan; rows stay identical
-SIFT_SLAB_CACHE_MAX_ROWS	rows (16384) of one L0 micro-slab cached per backend (col/f2/scope/over_delta.c): larger slabs read uncached; rows stay identical
+SIFT_SLAB_CACHE_MAX_ROWS	rows (16384) of one L0 micro-slab or L0/L1 part cached per backend (col/f2/scope/over_delta.c): larger slabs read uncached; rows stay identical
 SIFT_SCOPE_TOPK_CAP	fixed wire capacity of a scope ring; a scope can choose to retain fewer entries
-SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (128) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
+SIFT_SCOPE_DUE_PAIR_EDITS	threshold in changed members for requesting a scope refresh (col/f2/cube/overlay.h)
+SIFT_SCOPE_DUE_MAX_ROWS	absolute cap on the added rows that can wait for a scope refresh (col/f2/scope/refresh_policy.h)
+SIFT_SCOPE_COW_TARGET_RAW	target uncompressed bytes of one independently stored scope chunk (col/f2/scope/chunk_tree.h)
+SIFT_BRIDGE_MAX_HOPS	maximum consecutive compactions a scope reader can follow (col/f2/scope/bridge.h)
+SIFT_BRIDGE_MAX_EXTENTS	maximum retired extents protected by one scope bridge slot (col/f2/scope/bridge.c)
+SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (1024) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
 SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
 SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum dynamic work-stealing key-range shard items (256) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): larger key spaces partition into at most this many shards; output is byte-identical
 SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum parallel scope merge sources (64) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): merges with more sources fall back to serial merge; output is byte-identical

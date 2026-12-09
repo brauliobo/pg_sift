@@ -72,7 +72,7 @@ INSERT INTO tenant_scope SELECT d, t FROM generate_series(1, 12) d, unnest(ARRAY
 SELECT * FROM own_probe('pairs added');
     state    | n | verdict |     route      | moved 
 -------------+---+---------+----------------+-------
- pairs added | 1 | same    | Join           | t
+ pairs added | 1 | same    | Stored summary | t
  pairs added | 2 | same    | Stored summary | t
  pairs added | 3 | same    | Member scan    | t
  pairs added | 4 | same    | Stored summary | t
@@ -82,7 +82,7 @@ DELETE FROM tenant_scope WHERE tenant_id = 3 AND dim_a_id % 4 = 0;
 SELECT * FROM own_probe('pairs removed');
      state     | n | verdict |     route      | moved 
 ---------------+---+---------+----------------+-------
- pairs removed | 1 | same    | Join           | t
+ pairs removed | 1 | same    | Stored summary | t
  pairs removed | 2 | same    | Stored summary | t
  pairs removed | 3 | same    | Member scan    | t
  pairs removed | 4 | same    | Stored summary | t
@@ -92,7 +92,7 @@ WITH d AS (DELETE FROM tenant_scope WHERE dim_a_id % 7 = 0 RETURNING dim_a_id, t
 SELECT * FROM own_probe('pairs moved');
     state    | n | verdict |     route      | moved 
 -------------+---+---------+----------------+-------
- pairs moved | 1 | same    | Join           | t
+ pairs moved | 1 | same    | Stored summary | t
  pairs moved | 2 | same    | Stored summary | t
  pairs moved | 3 | same    | Member scan    | t
  pairs moved | 4 | same    | Stored summary | t
@@ -102,7 +102,7 @@ UPDATE tenant_scope p SET tenant_id = 5 WHERE dim_a_id BETWEEN 20 AND 40 AND ten
 SELECT * FROM own_probe('a pair updated');
      state      | n | verdict |     route      | moved 
 ----------------+---+---------+----------------+-------
- a pair updated | 1 | same    | Join           | t
+ a pair updated | 1 | same    | Stored summary | t
  a pair updated | 2 | same    | Stored summary | t
  a pair updated | 3 | same    | Member scan    | t
  a pair updated | 4 | same    | Stored summary | t
@@ -112,7 +112,7 @@ INSERT INTO events SELECT 8000 + i, 1 + i % 120, timestamptz '2026-02-05', 4, 'u
 SELECT * FROM own_probe('events inserted (buffered)');
            state            | n | verdict |     route      | moved 
 ----------------------------+---+---------+----------------+-------
- events inserted (buffered) | 1 | same    | Join           | t
+ events inserted (buffered) | 1 | same    | Stored summary | t
  events inserted (buffered) | 2 | same    | Stored summary | t
  events inserted (buffered) | 3 | same    | Member scan    | t
  events inserted (buffered) | 4 | same    | Stored summary | t
@@ -123,7 +123,7 @@ DELETE FROM tenant_scope WHERE dim_a_id = 118;
 SELECT * FROM own_probe('a pair inserted and deleted by the transaction');
                      state                      | n | verdict |     route      | moved 
 ------------------------------------------------+---+---------+----------------+-------
- a pair inserted and deleted by the transaction | 1 | same    | Join           | t
+ a pair inserted and deleted by the transaction | 1 | same    | Stored summary | t
  a pair inserted and deleted by the transaction | 2 | same    | Stored summary | t
  a pair inserted and deleted by the transaction | 3 | same    | Member scan    | t
  a pair inserted and deleted by the transaction | 4 | same    | Stored summary | t
@@ -147,7 +147,7 @@ DELETE FROM tenant_scope WHERE tenant_id = 5 AND dim_a_id % 5 = 0;
 SELECT * FROM own_probe('inside the savepoint');
         state         | n | verdict |     route      | moved 
 ----------------------+---+---------+----------------+-------
- inside the savepoint | 1 | same    | Join           | t
+ inside the savepoint | 1 | same    | Stored summary | t
  inside the savepoint | 2 | same    | Stored summary | t
  inside the savepoint | 3 | same    | Member scan    | t
  inside the savepoint | 4 | same    | Stored summary | t
@@ -170,7 +170,7 @@ INSERT INTO events SELECT 9000 + i, 1 + i % 120, timestamptz '2026-02-06', 7, 'v
 SELECT * FROM own_probe('a change after ROLLBACK TO, and a nested savepoint');
                        state                        | n | verdict |     route      | moved 
 ----------------------------------------------------+---+---------+----------------+-------
- a change after ROLLBACK TO, and a nested savepoint | 1 | same    | Join           | t
+ a change after ROLLBACK TO, and a nested savepoint | 1 | same    | Stored summary | t
  a change after ROLLBACK TO, and a nested savepoint | 2 | same    | Stored summary | t
  a change after ROLLBACK TO, and a nested savepoint | 3 | same    | Member scan    | t
  a change after ROLLBACK TO, and a nested savepoint | 4 | same    | Stored summary | t
@@ -180,7 +180,7 @@ ROLLBACK TO b;
 SELECT * FROM own_probe('the nested savepoint rolled back, the outer change stays');
                           state                           | n | verdict |     route      | moved 
 ----------------------------------------------------------+---+---------+----------------+-------
- the nested savepoint rolled back, the outer change stays | 1 | same    | Join           | t
+ the nested savepoint rolled back, the outer change stays | 1 | same    | Stored summary | t
  the nested savepoint rolled back, the outer change stays | 2 | same    | Stored summary | t
  the nested savepoint rolled back, the outer change stays | 3 | same    | Member scan    | t
  the nested savepoint rolled back, the outer change stays | 4 | same    | Stored summary | t
@@ -192,7 +192,7 @@ RELEASE c;
 SELECT * FROM own_probe('a released savepoint');
         state         | n | verdict |     route      | moved 
 ----------------------+---+---------+----------------+-------
- a released savepoint | 1 | same    | Join           | t
+ a released savepoint | 1 | same    | Stored summary | t
  a released savepoint | 2 | same    | Stored summary | t
  a released savepoint | 3 | same    | Member scan    | t
  a released savepoint | 4 | same    | Stored summary | t
@@ -202,7 +202,7 @@ COMMIT;
 SELECT * FROM own_probe('committed');
    state   | n | verdict |     route      | moved 
 -----------+---+---------+----------------+-------
- committed | 1 | same    | Join           | t
+ committed | 1 | same    | Stored summary | t
  committed | 2 | same    | Stored summary | t
  committed | 3 | same    | Member scan    | t
  committed | 4 | same    | Stored summary | t
@@ -228,7 +228,7 @@ END $$;
 SELECT * FROM own_probe('after an exception block');
           state           | n | verdict |     route      | moved 
 --------------------------+---+---------+----------------+-------
- after an exception block | 1 | same    | Join           | f
+ after an exception block | 1 | same    | Stored summary | f
  after an exception block | 2 | same    | Stored summary | f
  after an exception block | 3 | same    | Member scan    | f
  after an exception block | 4 | same    | Stored summary | f
@@ -293,7 +293,7 @@ SELECT s.n, c.* FROM shapes s, LATERAL own_cursor(s.stmt, 'UPDATE tenant_scope p
 SELECT * FROM own_probe('after the cursors');
        state       | n | verdict |     route      | moved 
 -------------------+---+---------+----------------+-------
- after the cursors | 1 | same    | Join           | t
+ after the cursors | 1 | same    | Stored summary | t
  after the cursors | 2 | same    | Stored summary | t
  after the cursors | 3 | same    | Member scan    | t
  after the cursors | 4 | same    | Stored summary | t
@@ -303,7 +303,7 @@ ROLLBACK;
 SELECT * FROM own_probe('after the rollback of the cursors');
                state               | n | verdict |     route      | moved 
 -----------------------------------+---+---------+----------------+-------
- after the rollback of the cursors | 1 | same    | Join           | f
+ after the rollback of the cursors | 1 | same    | Stored summary | f
  after the rollback of the cursors | 2 | same    | Stored summary | f
  after the rollback of the cursors | 3 | same    | Member scan    | f
  after the rollback of the cursors | 4 | same    | Stored summary | f

@@ -44,9 +44,9 @@ SELECT scope_same(q('tenant-1'));
 (1 row)
 
 SELECT scope_same(:'every');
-    scope_same    
-------------------
- same sift Join -
+                   scope_same                    
+-------------------------------------------------
+ same sift Stored summary Corrected with changes
 (1 row)
 
 -- a key the summary has never seen, granted group 2: its code is the statement's own
@@ -76,9 +76,9 @@ SELECT sift._test_catalog_memos() - :memos - :memos_a AS stale_memo_reads;
 (1 row)
 
 SELECT scope_same(:'every');
-    scope_same    
-------------------
- same sift Join -
+                   scope_same                    
+-------------------------------------------------
+ same sift Stored summary Corrected with changes
 (1 row)
 
 -- both, and a direct grant to a third
@@ -102,9 +102,9 @@ SELECT scope_same(q('tenant-new-b'));
 (1 row)
 
 SELECT scope_same(:'every');
-    scope_same    
-------------------
- same sift Join -
+                   scope_same                    
+-------------------------------------------------
+ same sift Stored summary Corrected with changes
 (1 row)
 
 DROP FUNCTION scope_same, q;

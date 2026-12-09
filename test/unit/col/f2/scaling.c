@@ -422,6 +422,12 @@ test_tail_cut(void)
 	SIFT_CHECK(!sift_tail_pick_cut(&small_span, &small_part, 1, 48, false, 1, 1, 47, &cut));
 	SIFT_CHECK(sift_tail_pick_cut(&small_span, &small_part, 1, 48, false, 2, 2, 46, &cut));
 	SIFT_CHECK(cut == 46);
+
+	const SiftTailSpan fixed = {.kind = TAIL_SCOPE_CHUNK,.lo = 940,.hi = 1000,.blocks = 60};
+	SiftTailPick pick;
+
+	SIFT_CHECK(sift_tail_pick(&fixed, 1, 1000, 100, 4, &pick) && pick.top == 0 && pick.below_part == 940);
+	SIFT_CHECK(!sift_tail_pick_cut(&fixed, &(SiftTailPart) {0}, 1, 1000, false, 100, 4, 900, &cut));
 }
 
 int

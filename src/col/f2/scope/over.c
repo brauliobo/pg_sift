@@ -15,6 +15,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/marks.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/vis.h"
@@ -64,7 +65,8 @@ sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 				sift_f2_pending_dead_head(p->rel, p->mr.entries[k].part_id, tv->pd_head, p->snap, &ndead) :
 				sift_f2_pending_dead(p->rel, &p->mr.entries[k], p->snap, &ndead);
 			MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-			p->px_part[k] = ndead > 0 ? sift_pdel_idx_build(dead, ndead) : NULL;
+
+			p->px_part[k] = sift_pdel_idx_chain(dead, ndead, p->bridge_dead);
 			p->px_built[k] = true;
 			MemoryContextSwitchTo(old);
 			/* MEM[MEM-SCOPE-07]: pending_dead array freed after pdel_idx_build (8 B per pending delete) */
@@ -621,9 +623,9 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 				ok = true;
 	const bool	use_ks = sift_f2s_added_keyset(p, mr, &f, &ks, &ks_empty);
 	const SiftScopeReadMask *mask = NULL;
-	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && sift_f2s_pend_need_mask(p, mr);
+	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && (p->bridge_dead != NULL || sift_f2s_pend_need_mask(p, mr));
 	bool	   *wanted = palloc0(Max(mr->n, 1));
-	uint64		npend = 0;
+	uint64		npend = p->bridge_dead == NULL ? 0 : p->bridge_dead->n;
 	SiftGenMap	part_at;
 
 	*rows = 0;
@@ -662,7 +664,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 			sift_f2_pending_dead(p->rel, e, p->snap, &ndead);
 
 		npend += ndead;
-		p->px_part[k] = ndead > 0 ? sift_pdel_idx_build(dead, ndead) : NULL;
+		p->px_part[k] = sift_pdel_idx_chain(dead, ndead, p->bridge_dead);
 		p->px_built[k] = true;
 		/* MEM[MEM-SCOPE-07]: partition slabs stream one at a time in added_open (was all mr->n resident) */
 		if (dead != NULL)
@@ -680,7 +682,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		if (!wanted[k])
 		{
 			s->px = NULL;
-			s->px_lazy = sift_f2s_pd_head(p, (int) k) != InvalidBlockNumber;
+			s->px_lazy = sift_f2s_pd_head(p, (int) k) != InvalidBlockNumber || p->bridge_dead != NULL;
 			s->unseen = i >= p->n && (s->px_lazy || !settled);
 			continue;
 		}
@@ -724,8 +726,8 @@ slots_unseen_lazy(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 
 			if (s->part_id != mr->entries[k].part_id)
 				continue;
-			s->px_lazy = has_pd;
-			s->unseen = has_pd || !sift_vis_part_inserts_settled(&s->d, xmin);
+			s->px_lazy = has_pd || p->bridge_dead != NULL;
+			s->unseen = s->px_lazy || !sift_vis_part_inserts_settled(&s->d, xmin);
 		}
 	}
 }
@@ -779,7 +781,8 @@ add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftS
 				add_unnamed_slot(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id);
 	bu = sift_f2s_bridge_unnamed(p, &nbu);
 	for (uint32 i = 0; i < nbu; i++)
-		add_unnamed_slot(p, &bu[i].desc, bu[i].part_id);
+		if (!sift_f2s_bridge_is_replacement(p, bu[i].desc.part_gen))
+			add_unnamed_slot(p, &bu[i].desc, bu[i].part_id);
 }
 
 static bool slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
@@ -871,10 +874,14 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2K
 	for (int i = p->n; i < p->n + p->nadd; i++)
 	{
 		bool		checked = false;
+		const uint32 first = a->n;
+		SiftSlabCacheKey key = {0};
 
 		if (ks != NULL && !sift_f2_part_overlaps(&p->s[i].d, ks))
 			continue;
 		SIFT_XS_ADD(added_parts, 1);
+		if (sift_f2s_added_part_cached(a, p, i, &key))
+			continue;
 		if ((i - p->n) % SIFT_TIER_FETCH_BATCH == 0)
 			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, ks, false);
 		for (uint32 g = 0; g < p->s[i].ng; g++)
@@ -886,6 +893,8 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2K
 			if (!added_part_granule(a, p, &p->s[i], g, &checked))
 				return false;
 		}
+		if (key.part_gen != 0)
+			sift_f2s_cache_added_part(a, p, &p->s[i], &key, first);
 	}
 	return true;
 }

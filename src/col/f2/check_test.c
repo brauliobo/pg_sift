@@ -187,7 +187,11 @@ sift_test_check_flip(PG_FUNCTION_ARGS)
 			{
 				const SiftPart *part = first_scope_part(rel);
 
-				flip_stream(rel, part, sift_part_section(part, SEC_SCOPE_HDR)->off + off);
+				const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
+
+				if (sec == NULL)
+					sec = sift_part_section(part, SEC_SCOPE_ROOT);
+				flip_stream(rel, part, sec->off + off);
 			}
 			break;
 		case 3:

@@ -180,7 +180,7 @@ SELECT sift.col_maintain('events_col') AS rewritten;
 SELECT * FROM state_line();
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | cccccccc | c         | dddd
+ t    | t     | cddcdccd | d         | dddd
 (1 row)
 
 DROP TABLE states;

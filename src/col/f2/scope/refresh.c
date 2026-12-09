@@ -41,23 +41,11 @@ SiftF2ScopeRefreshes sift_f2_scope_refreshes;
 int sift_test_f2_scope_cas_misses;
 #endif
 
-#define SIFT_SCOPE_DUE_MIN_ROWS		(500 * 1000)
-#define SIFT_SCOPE_DUE_PERMILLE		5
-#define SIFT_SCOPE_URGENT_PCT		80
-
-/*
- * When a summary is worth writing again. A part it names that is gone, or pair edits past what the reads of one key patch, leave the reads without it: urgent, as are added rows that
- * fill most of the overlay. Any pair edit is due, since a read of every key does not patch one. Added parts the overlay serves wait for a share of the rows that pays for the rewrite.
- */
 SiftScopeDue
 sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
 {
-	if (d->nretired > 0 || changed_pairs > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS / 2 ||
-		d->added_rows * 100 >= sift_f2s_overlay_rows(d->kept_rows) * SIFT_SCOPE_URGENT_PCT)
-		return SIFT_SCOPE_URGENT;
-	if (changed_pairs > 0 || d->added_rows >= Max(SIFT_SCOPE_DUE_MIN_ROWS, (d->kept_rows + d->added_rows) * SIFT_SCOPE_DUE_PERMILLE / 1000))
-		return SIFT_SCOPE_DUE;
-	return SIFT_SCOPE_FRESH;
+	return sift_scope_refresh_tier(d->nretired, d->nbridged, changed_pairs, d->added_rows - d->bridged_rows, d->kept_rows + d->bridged_rows,
+								   sift_f2s_overlay_rows(d->kept_rows + d->bridged_rows));
 }
 
 /* The granules and the rows of a part, read from its header in a context that goes at once: the parts of a relation are not kept open together */
@@ -83,9 +71,12 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 {
 	uint32		nman = (uint32) sift_f2s_parts_in_manifest(mr);
 	bool	   *seen = palloc0(Max(old->hdr.nparts, 1));
-	SiftGenMap	named;
+	SiftGenMap	named, live, covered;
+	uint64	   *added_rows = palloc(Max(nman, 1) * sizeof(uint64));
 
 	sift_f2s_meta_map(old, &named);
+	sift_f2s_gen_map_init(&live, nman);
+	sift_f2s_gen_map_init(&covered, nman);
 	*d = (SiftF2PartDiff) {.retired = palloc(Max(old->hdr.nparts, 1) * sizeof(uint64)),.added = palloc(Max(nman, 1) * sizeof(SiftScopeNewPart))};
 	for (int k = 0; k < mr->n; k++)
 	{
@@ -98,11 +89,15 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 						at;
 			uint64		nrows;
 
+			sift_f2s_gen_map_put(&live, parts[j].part_gen, 0);
+			if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+				continue;
 			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
 			if (ngranules == 0)
 				continue;
 			if (!sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
 			{
+				added_rows[d->nadded] = nrows;
 				d->added[d->nadded++] = (SiftScopeNewPart) {parts[j].part_gen, ngranules};
 				d->added_rows += nrows;
 			}
@@ -115,12 +110,19 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 		pfree(parts);
 	}
 	for (uint32 e = 0; e < old->hdr.nparts; e++)
-		{
-			uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
+	{
+		uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
 
-			if (gen != 0 && !seen[e])
-				d->retired[d->nretired++] = gen;
+		if (gen != 0 && !seen[e])
+		{
+			d->retired[d->nretired++] = gen;
+			d->nbridged += sift_f2s_bridge_chain_live(rel, &live, &covered, gen, 0);
 		}
+	}
+	for (uint32 i = 0, at; i < d->nadded; i++)
+		if (sift_f2s_gen_map_find(&covered, d->added[i].part_gen, &at))
+			d->bridged_rows += added_rows[i];
+	pfree(added_rows);
 	pfree(seen);
 }
 
@@ -154,6 +156,8 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 						at;
 			uint64		nrows;
 
+			if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+				continue;
 			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
 			if (ngranules == 0)
 				continue;
@@ -188,7 +192,40 @@ sorted_members(int64 *v, uint32 n)
 	return u;
 }
 
-/* The summary after a compaction, pair edits, or both at once: each takes the one pass that rebuilds only the nodes it touches */
+static bool
+chunk_has_dirty_key(const ScopeKeyRangeChunk *chunk, const int64 *part_keys, const SiftScopeDirty *edits, uint32 nkeys)
+{
+	uint32		lo = 0, hi = nkeys;
+
+	if (chunk->key_count == 0)
+		return false;
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		int64		key = part_keys != NULL ? part_keys[mid] : edits[mid].key;
+
+		if (key < chunk->key_lo)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo < nkeys && (part_keys != NULL ? part_keys[lo] : edits[lo].key) <= chunk->key_hi;
+}
+
+static bool
+rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live)
+{
+	const ScopeChunkReader *r = arg;
+	uint32		dirty = 0;
+
+	if (4 * reread <= 3 * live)
+		return false;
+	for (uint16 c = 0; c < r->hdr.nchunks; c++)
+		dirty += chunk_has_dirty_key(&r->chunks[c], keys, NULL, nkeys);
+	return sift_scope_rebuild_cost(reread, live, dirty, r->hdr.nchunks);
+}
+
+
 static bool *
 refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
 {
@@ -209,6 +246,11 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	}
 	spec->dirty_keys_out = parts ? &part_keys : NULL;
 	spec->ndirty_keys_out = parts ? &npart_keys : NULL;
+	if (parts && old->chunk_reader != NULL)
+	{
+		spec->rebuild_cost = rebuild_smaller;
+		spec->rebuild_arg = old->chunk_reader;
+	}
 	if (parts && nd > 0)
 	{
 		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
@@ -233,72 +275,12 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 		const uint32 nkeys = parts ? npart_keys : nd;
 
 		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
-		for (uint16 c = 0; c < ocr->hdr.nchunks && nkeys > 0; c++)
-		{
-			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
-			uint32		lo = 0,
-						hi = nkeys;
-
-			if (ch->key_count == 0)
-				continue;
-			while (lo < hi)
-			{
-				uint32		mid = lo + (hi - lo) / 2;
-				int64		k = parts ? part_keys[mid] : dirty[mid].key;
-
-				if (k < ch->key_lo)
-					lo = mid + 1;
-				else
-					hi = mid;
-			}
-			if (lo < nkeys && (parts ? part_keys[lo] : dirty[lo].key) <= ch->key_hi)
-				chunk_dirty[c] = true;
-		}
+		for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
+			chunk_dirty[c] = chunk_has_dirty_key(&ocr->chunks[c], part_keys, dirty, nkeys);
 	}
 	if (part_keys != NULL)
 		pfree(part_keys);
 	return chunk_dirty;
-}
-
-static bool
-rebuild_smaller(const SiftScopeMeta *old, const SiftF2PartDiff *d)
-{
-	uint32		live_parts = 0,
-				dead_parts = 0;
-	uint64		live_granules = 0,
-				total64 = old->hdr.total_granules;
-	uint64	   *ret_sorted = NULL;
-
-	if (d->added_rows > d->kept_rows)
-		return true;
-	if (d->nretired > 0)
-	{
-		ret_sorted = memcpy(palloc(d->nretired * sizeof(uint64)), d->retired, d->nretired * sizeof(uint64));
-		qsort(ret_sorted, d->nretired, sizeof(uint64), sift_cmp_u64);
-	}
-	for (uint32 e = 0; e < old->hdr.nparts; e++)
-	{
-		SiftScopePartMapEntry pe;
-		const SiftScopePartMapEntry *p = sift_scope_part_at(old, e, &pe);
-		bool		retired = p->part_gen == 0 || (ret_sorted != NULL && bsearch(&p->part_gen, ret_sorted, d->nretired, sizeof(uint64), sift_cmp_u64) != NULL);
-
-		if (retired)
-			dead_parts++;
-		else
-		{
-			live_parts++;
-			live_granules += p->ngranules;
-		}
-	}
-	if (ret_sorted != NULL)
-		pfree(ret_sorted);
-	for (uint32 i = 0; i < d->nadded; i++)
-	{
-		live_parts++;
-		live_granules += d->added[i].ngranules;
-		total64 += d->added[i].ngranules;
-	}
-	return dead_parts > live_parts || total64 > 2 * live_granules || total64 > UINT32_MAX;
 }
 
 /* The pairs whose difference between the first pass of a concurrent build and now gives the members to refresh */
@@ -343,7 +325,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	sift_f2s_spec_init(owner, store, &cfg, snap, gen, &spec);
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
-									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY);
+									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_L2_ONLY);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)
@@ -477,13 +459,12 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		return false;
 	if (!defer && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
-	if (defer && diff.nretired == 0 && diff.nadded > 0 && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
+	if (defer && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return true;
 	}
-	return !rebuild_smaller(old, &diff) &&
-		sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
+	return sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
 }
 
 bool

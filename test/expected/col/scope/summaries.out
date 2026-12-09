@@ -113,7 +113,7 @@ SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
   9 | t    | Stored Top-N
  10 | t    | 
  11 | t    | Stored Top-N
- 12 | t    | Stored Top-N
+ 12 | t    | Join
 (12 rows)
 
 SELECT sift.col_verify('events_col', true), sift.col_verify('events_t_col', true);

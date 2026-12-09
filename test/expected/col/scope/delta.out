@@ -227,12 +227,12 @@ SELECT apply(9) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |     route      |  cube   
----+-----------------------------------+---------+----------------+---------
- 1 | one key, count and sum            | same    | Stored summary | Current
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
  2 | IN list of keys                   | same    | Member scan    | 
  3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
- 4 | a row for each pair of three keys | same    | Stored summary | Current
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
  5 | listing of one key                | same    | Join           | 
 (5 rows)
 
