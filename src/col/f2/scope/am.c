@@ -261,7 +261,7 @@ static bool
 scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
 {
-	const SiftScopeStorage storage = {.base = base->rel,.summaries = index,.build = build};
+	const SiftScopeStorage storage = {.base = base->rel,.summaries = index,.build = build,.publication_cost = build->publication_cost};
 	const SiftManifestRead parts = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftF2ScopeRun run = {.workers = info != NULL ? info->ii_ParallelWorkers : 0,.concurrent = info != NULL && info->ii_Concurrent};
 	SiftF2ScopeCfg cfg;
@@ -294,6 +294,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		return true;
 	if (record.part.part_gen != record.link.derived_gen)
 	{
+		build->publication_admitted = true;
 		record.link.derived_gen = record.part.part_gen;
 		sift_uncommitted_guard_track_part(&build->guard, &record.part, 0);
 		sift_f2s_unnamed_named(index);

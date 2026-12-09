@@ -202,6 +202,7 @@ extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 extern const SiftMetaCommon *sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write);
 
 /* Logs the record of x and unlocks and releases every buffer it registered */
+extern Relation sift_f2_track_metadata(Relation rel);
 extern void sift_xlog_done(SiftXlog *x);
 
 /*

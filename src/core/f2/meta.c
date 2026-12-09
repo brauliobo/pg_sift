@@ -14,6 +14,7 @@
 #include "col/f2/meta.h"
 #include "core/extlock.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
 #include "core/ring.h"
@@ -336,10 +337,23 @@ sift_meta_seal(Page page, Size struct_size)
 	hdr->crc32c = sift_crc32c((const char *) hdr + SIFT_META_CRC_FROM, struct_size - SIFT_META_CRC_FROM);
 }
 
+static Relation tracked_metadata;
+
+Relation
+sift_f2_track_metadata(Relation rel)
+{
+	Relation	prev = tracked_metadata;
+
+	tracked_metadata = rel;
+	return prev;
+}
+
 void
 sift_xlog_done(SiftXlog *x)
 {
 	sift_xlog_finish(x);
+	if (tracked_metadata != NULL && tracked_metadata == x->index)
+		sift_maint_written((uint64) x->n * BLCKSZ);
 	sift_xlog_release(x);
 }
 

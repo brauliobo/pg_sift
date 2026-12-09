@@ -297,7 +297,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
 	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
 	const uint64 started = sift_maint_step_bytes();
-	const uint64 gen = sift_manifest_new_gen(rel, 1);
+	const uint64 gen = 0;
 	int16		excl_leaf;
 
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
@@ -322,7 +322,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	return sift_f2s_write_object(rel, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started, storage->build);
+	return sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
 }
 
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */

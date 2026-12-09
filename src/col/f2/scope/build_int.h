@@ -63,7 +63,7 @@ extern SiftManifestScopeRef sift_f2s_write_sections(Relation rel, int ord, const
 												   uint64 gen, uint32 nkeys, SiftPartDesc *part);
 extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys, SiftPartDesc *part);
 /* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */
-extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys, uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started, struct SiftDerivedBuild *build);
+extern SiftManifestScopeRef sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys, uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started);
 extern void sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec);
 extern void sift_f2s_prepare_table_build(Relation heap, Relation index);
 extern bool sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap);

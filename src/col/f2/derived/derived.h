@@ -61,6 +61,8 @@ typedef struct SiftDerivedBuild
 	void	   *am_state;
 	int         capacity;
 	uint64      budget;
+	uint64      publication_cost;
+	bool        publication_admitted;
 	uint64      base_rows_rescanned;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;
@@ -154,6 +156,7 @@ extern bool sift_derived_ledger_first(Relation index, const SiftColMetaPageData 
 									  SiftDerivedRecord *first);
 extern bool sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header, SiftDerivedRecord *root);
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
+extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);

@@ -19,6 +19,7 @@
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
+#include "core/catalog.h"
 #include "core/catname.h"
 #include "core/cmp.h"
 #include "core/horizon.h"
@@ -179,11 +180,28 @@ measure_sum(const SiftScopeCubeAcc *c, uint32 m)
 	return (c->shape.float_meas >> m & 1) ? c->leaf[m].sum_f : (double) c->leaf[m].sum;
 }
 
+static Relation
+open_scoped_rel(FunctionCallInfo fcinfo)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	const SiftCatalog *cat = sift_catalog();
+
+	if (rel->rd_rel->relam != cat->col_am && rel->rd_rel->relam != cat->tbl_am)
+	{
+		char	   *name = pstrdup(RelationGetRelationName(rel));
+
+		relation_close(rel, AccessShareLock);
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+						errmsg("\"%s\" is not a sift_col index or sift_table", name)));
+	}
+	return rel;
+}
+
 /* (index, scope, month): for every key of the summary the rows, the time bounds and the sums of the measures of its cube, month 0 for all time; the deletions a snapshot sees are taken out */
 Datum
 sift_test_f2_scope_keys(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = open_scoped_rel(fcinfo);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
 	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
 	int32		month = PG_ARGISNULL(2) ? SIFT_SCOPE_NO_MONTH : PG_GETARG_INT32(2);
@@ -223,7 +241,7 @@ sift_test_f2_scope_keys(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_scope_latest(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = open_scoped_rel(fcinfo);
 	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
 	const SiftScopeL2Root *root;
 	uint32		n = PG_GETARG_INT32(3),
@@ -263,7 +281,7 @@ chunks_packed(const SiftScopeMeta *m)
 Datum
 sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = open_scoped_rel(fcinfo);
 	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
 	text	   *t;
 
@@ -290,7 +308,7 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_scope_current(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = open_scoped_rel(fcinfo);
 	bool		current = sift_f2_scope_current(rel, PG_GETARG_INT32(1));
 
 	index_close(rel, NoLock);
@@ -407,7 +425,7 @@ put_section(StringInfo d, const SiftScopeSection *s)
 Datum
 sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	Relation	rel = open_scoped_rel(fcinfo);
 	SiftF2Scope *sc = sift_f2_scope_open(rel, PG_GETARG_INT32(1), GetActiveSnapshot(), 0);
 	const SiftScopeMeta *m;
 	StringInfoData d;

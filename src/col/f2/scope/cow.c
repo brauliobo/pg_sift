@@ -156,10 +156,11 @@ static SiftManifestScopeRef write_root(Relation rel, int ord, SiftScopeWrite *pa
 									  uint32 nkeys, uint32 smeta_flags, SiftPartDesc *part, uint64 started, ScopeChunkTreeHdr tree);
 
 static SiftManifestScopeRef
-write_derived_root(Relation rel, int ord, SiftDerivedBuild *build, SiftScopeWrite *packed, const ScopeChunkReader *old,
+write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *packed, const ScopeChunkReader *old,
 				   PackedObjectOutput *obj, PackedObjectOutput *local, uint64 gen, uint32 nkeys, uint32 flags,
 				   SiftPartDesc *part, uint64 started)
 {
+	Relation	rel = storage->summaries;
 	SiftSecInput sections[2] = {{.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED}};
 	uint64		cost = 0;
 	SiftScopeWrite lw = {.append = packed_append,.arg = local};
@@ -178,19 +179,23 @@ write_derived_root(Relation rel, int ord, SiftDerivedBuild *build, SiftScopeWrit
 	const uint64 pages = SIFT_PAYLOAD_PAGES(lw.len + MAXALIGN(sections[1].len));
 	const uint32 ninline = (SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(sections)) / sizeof(SiftExtent);
 
-	cost += sift_part_write_cost(rel, pages, ninline);
+	cost += sift_part_write_cost(rel, pages, ninline) + storage->publication_cost;
 	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		return (SiftManifestScopeRef) {0};
 	enable_measure_only(rel, flags);
-	sift_scope_cow_write(rel, build, packed, dir);
+	if (gen == 0)
+		gen = sift_manifest_new_gen(rel, 1);
+	sift_scope_cow_write(rel, storage->build, packed, dir);
 	return sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, part);
 }
 
 /* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
 SiftManifestScopeRef
-sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys,
-					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started, SiftDerivedBuild *build)
+sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys,
+					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started)
 {
+	Relation rel = storage->summaries;
+	SiftDerivedBuild *build = storage->build;
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 	PackedObjectOutput *local = build != NULL ? palloc0(sizeof(*local)) : NULL;
 	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
@@ -211,7 +216,7 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 gen,
 
 		sift_f2s_obj_close(obj);
 		if (complete && local != NULL)
-			ref = write_derived_root(rel, ord, build, &pw, old_ctree, packed, local, gen, nkeys, smeta_flags, part, started);
+			ref = write_derived_root(storage, ord, &pw, old_ctree, packed, local, gen, nkeys, smeta_flags, part, started);
 		else if (complete)
 		{
 			ScopeChunkTreeHdr tree;
@@ -224,9 +229,11 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 gen,
 			if (cow && (pw.len >= Max(SIFT_SCOPE_COMPACT_BYTES, root_min_bytes) || (old_ctree != NULL && old_ctree->nextents != 0)))
 				ref = write_root(rel, ord, &pw, old_ctree, gen, nkeys, smeta_flags, part, started, tree);
 			else if (sift_maint_step_can_write_since(sift_f2_step_budget(),
-						   scope_part_cost(rel, pw.len, packed->file == NULL && scope_fits_inline(pw.len)), true, started))
+						   scope_part_cost(rel, pw.len, packed->file == NULL && scope_fits_inline(pw.len)) + storage->publication_cost, true, started))
 			{
 				enable_measure_only(rel, smeta_flags);
+				if (gen == 0)
+					gen = sift_manifest_new_gen(rel, 1);
 				section.len = pw.len;
 				if (packed->file != NULL)
 					section.fill = sift_f2_scope_file_read, section.fill_arg = packed->file;
@@ -504,6 +511,8 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 		}
 	}
 	enable_measure_only(rel, smeta_flags);
+	if (gen == 0)
+		gen = sift_manifest_new_gen(rel, 1);
 	root.hdr.owner_gen = gen;
 	root.hdr.first_gen = sift_manifest_new_gen(rel, root.hdr.nextents);
 	root.extents = palloc0(root.hdr.nextents * sizeof(*root.extents));

@@ -292,6 +292,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			const SiftDerivedLedger *old = same ? &previous : NULL;
 			const uint64 cap = more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX;
 
+			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
+				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
 			if (plan != NULL && ops->build != NULL && ops->build(heap, index, base, old, plan, build, info, cap))
 			{
 				Assert(more != NULL);
@@ -314,6 +316,12 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					(previous.n == 0 || memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) == 0);
 				changed = !records_same || (header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 					(ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
+				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
+					!sift_maint_step_can_write_est(sift_f2_step_budget(), build->publication_cost, true))
+				{
+					*more = true;
+					changed = false;
+				}
 				if (changed)
 				{
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);

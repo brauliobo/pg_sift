@@ -4,8 +4,10 @@
 
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/part/format.h"
+#include "core/catalog.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
 
@@ -313,15 +315,39 @@ retire_records(Relation index, const SiftDerivedLedger *ledger, const SiftDerive
 	}
 }
 
+uint64
+sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous)
+{
+	uint64		releases = previous->nblocks;
+
+	for (int i = 0; i < previous->n; i++)
+	{
+		const SiftDerivedRecord *r = &previous->records[i];
+
+		if (r->link.derived_gen != 0)
+		{
+			const SiftPart *part = sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
+			const uint64 n = 1 + part->nextlist_pages + part->hdr.total_extents;
+
+			releases += (n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP;
+		}
+	}
+	/* A single scope link, the metapage, two metadata allocations and the generation lease. Each retirement appends to or grows the queue. */
+	return sift_maint_page_write_cost(index, 5 + 5 * releases);
+}
+
 void
 sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)
 {
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
-	LedgerWrite w = {ledger, sift_manifest_new_gen(index, 1), guard};
+	LedgerWrite w = {ledger, 0, guard};
+	Relation	track = sift_maint_step_active() && index->rd_rel->relam == sift_catalog()->scope_am ? index : NULL;
+	Relation	old_track = sift_f2_track_metadata(track);
 
 	sift_uncommitted_guard_init(guard, index);
 	PG_TRY();
 	{
+		w.gen = sift_manifest_new_gen(index, 1);
 		BlockNumber *blocks = NULL;
 		int nblocks = 0;
 		BlockNumber blk = ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
@@ -357,8 +383,10 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	}
 	PG_CATCH();
 	{
+		(void) sift_f2_track_metadata(old_track);
 		sift_uncommitted_guard_rethrow(guard, !guard->armed);
 	}
 	PG_END_TRY();
+	(void) sift_f2_track_metadata(old_track);
 	pfree(guard);
 }

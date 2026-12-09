@@ -329,14 +329,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	SiftScopeWrite output = {.append = sift_scpool_write_cb,.arg = &out.pool,.borrow = sift_scpool_borrow,.borrow_source = old->chunk_reader};
 	ScopeObjectOutput rebuilt;
 	SiftScopeWrite scratch = {.append = sift_f2s_obj_append, .arg = &rebuilt, .read = sift_f2s_obj_read};
-	uint64		gen;
+	const uint64 gen = 0;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
 
 	const uint64 started = sift_maint_step_bytes();
 
 	sift_f2s_cfg_rings_of(&cfg, store, old);
 	sift_f2s_dims_of(&cfg, store, old);
-	gen = sift_manifest_new_gen(storage->summaries, 1);
 	sift_f2s_spec_init(owner, store, &cfg, snap, gen, &spec);
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
@@ -384,8 +383,8 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 
 		sift_f2s_obj_close(&rebuilt);
-		*ref = sift_f2s_write_object(storage->summaries, cfg.ord, &out, gen, pm->nkeys, spec.flags,
-									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started, storage->build);
+		*ref = sift_f2s_write_object(storage, cfg.ord, &out, gen, pm->nkeys, spec.flags,
+									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}

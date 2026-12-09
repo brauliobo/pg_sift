@@ -837,7 +837,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		merge_objects(fz, s, parts, (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);
-		ref = sift_f2s_write_object(fz->index, fs->ord, &out, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt, NULL, sift_maint_step_bytes(), NULL);
+		ref = sift_f2s_write_object(&(SiftScopeStorage) {fz->index, fz->index}, fs->ord, &out, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt, NULL, sift_maint_step_bytes());
 	}
 	PG_CATCH();
 	{
