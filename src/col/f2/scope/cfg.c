@@ -11,6 +11,7 @@
 #include "table/f2/tbl.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/map_meas.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/store/schema.h"
 
@@ -130,21 +131,6 @@ sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf)
 }
 
 static void
-cfg_note_bins(const SiftF2Store *store, SiftF2ScopeCfg *sc, int m, int leaf)
-{
-	const SiftPreaggDecl *dc = store->spec.preagg_decl;
-
-	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] == leaf)
-		{
-			sc->shape.bin_meas |= UINT32_C(1) << m;
-			sc->bin_cut[m][0] = dc->bcut[b][0];
-			sc->bin_cut[m][1] = dc->bcut[b][1];
-			return;
-		}
-}
-
-static void
 cfg_init(Relation rel, const SiftF2Store *store, int ord, const SiftScopeSpec *sp, int member_leaf, int time_leaf, SiftF2ScopeCfg *sc)
 {
 	const SiftColDef *member = &store->schema->cols[member_leaf];
@@ -161,7 +147,7 @@ cfg_init(Relation rel, const SiftF2Store *store, int ord, const SiftScopeSpec *s
 }
 
 static void
-cfg_measure(const SiftF2Store *store, SiftF2ScopeCfg *sc, int leaf)
+cfg_measure(const SiftF2Store *store, SiftF2ScopeCfg *sc, int leaf, const double *cut)
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
 	const int m = sc->shape.nmeas++;
@@ -170,7 +156,11 @@ cfg_measure(const SiftF2Store *store, SiftF2ScopeCfg *sc, int leaf)
 	sc->path_meas |= path_leaf(d) ? bit : 0;
 	sc->shape.float_meas |= is_float(d) ? bit : 0;
 	sc->meas_leaf[m] = leaf;
-	cfg_note_bins(store, sc, m, leaf);
+	if (cut != NULL)
+	{
+		sc->shape.bin_meas |= bit;
+		memcpy(sc->bin_cut[m], cut, sizeof(sc->bin_cut[m]));
+	}
 }
 
 static void
@@ -185,7 +175,7 @@ cfg_auto(const SiftF2Store *store, SiftF2ScopeCfg *sc, bool auto_dims, bool auto
 		if (i == sc->member_leaf || i == sc->time_leaf || sift_f2s_key_order_leaf(store, i) || !sift_f2s_kept(store, sp, i))
 			continue;
 		if (auto_meas && sift_f2s_plain_leaf(d) && sift_f2s_measure_leaf(d) && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP)
-			cfg_measure(store, sc, i);
+			cfg_measure(store, sc, i, sift_f2s_measure_cuts(sc, i));
 		else if (auto_dims && sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
 		{
 			sc->dim_desc[sc->shape.ndims] = (SiftScopeDimDesc) {.leaf = (int16) i,.kind = SIFT_SDIM_INT};
@@ -199,7 +189,7 @@ cfg_auto(const SiftF2Store *store, SiftF2ScopeCfg *sc, bool auto_dims, bool auto
 			const SiftColDef *d = &store->schema->cols[i];
 
 			if (path_leaf(d) && (d->type == SIFT_COLT_FLOAT4) == f4 && sift_f2s_kept(store, sp, i))
-				cfg_measure(store, sc, i);
+				cfg_measure(store, sc, i, sift_f2s_measure_cuts(sc, i));
 		}
 }
 
@@ -207,6 +197,7 @@ void
 sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc)
 {
 	cfg_init(rel, store, ord, sift_scope_specs(rel)->s[ord], member_leaf_of(store, ord), time_leaf_of(store, ord), sc);
+	sc->buckets = store->spec.preagg_decl;
 	cfg_auto(store, sc, true, true);
 }
 
@@ -271,13 +262,13 @@ leaf_list(const SiftF2Store *store, const char *option, const char *value, int l
 }
 
 static int
-find_map_measure(const SiftF2Store *store, const char *name)
+find_element_measure(const SiftF2Store *store, const char *name)
 {
 	for (int v = 0; v < store->ncols; v++)
 	{
 		const SiftColDef *d = &store->schema->cols[v];
 
-		if (d->path != NULL && strcmp(d->path, name) == 0 && sift_f2s_map_key_leaf(store, v) >= 0)
+		if (d->parent >= 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && strcmp(d->path, name) == 0)
 			return v;
 	}
 	return -1;
@@ -296,58 +287,40 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bo
 		int			leaf;
 		bool		has_bins = *end == ':';
 		double		cut[2] = {0};
-		bool		is_map;
+		bool		element;
 
 		while (isspace((unsigned char) *name))
 			name++;
 		for (char *tail = name + strlen(name); tail > name && isspace((unsigned char) tail[-1]);)
 			*--tail = '\0';
-		leaf = find_map_measure(store, name);
-		is_map = leaf >= 0;
-		if (!is_map)
+		leaf = find_element_measure(store, name);
+		element = leaf >= 0;
+		if (!element)
 			leaf = find_leaf(store, name);
 		if (leaf < 0 && missing_ok)
 			return false;
 		if (leaf < 0 || list_member_int(seen, leaf) || list_length(seen) == SIFT_SCOPE_MEAS_CAP ||
-			(!is_map && !sift_f2s_measure_leaf(&store->schema->cols[leaf])))
+			(element ? sift_f2s_map_key_leaf(store, leaf) < 0 && !sift_f2s_list_value_leaf(store, leaf) :
+			 !sift_f2s_measure_leaf(&store->schema->cols[leaf])))
 			bad_option("measures", name);
 		seen = lappend_int(seen, leaf);
 		if (has_bins)
 		{
-			const char *bad;
-			SiftPreaggDecl decl;
-			const char *close = strchr(end, ']');
-
-			if (close == NULL)
-				bad_option("measures", value);
-			bad = sift_preagg_buckets_parse(pnstrdup(at, close + 1 - at), store->schema, true, &decl);
-			if (bad != NULL || decl.nbuckets != 1)
-				bad_option("measures", value);
-			memcpy(cut, decl.bcut[0], sizeof(cut));
-			end = close + 1;
-			while (isspace((unsigned char) *end))
-				end++;
-			if (*end != ',' && *end != '\0')
+			end++;
+			if (sift_preagg_cuts_parse(&end, cut) != NULL ||
+				sift_preagg_bucket_check(&store->schema->cols[leaf], name, cut) != NULL ||
+				(*end != ',' && *end != '\0'))
 				bad_option("measures", value);
 		}
-		if (is_map)
+		if (element)
 		{
-			SiftScopeMapOption *map = palloc(sizeof(*map));
+			SiftScopeMeasureOption *option = palloc(sizeof(*option));
 
-			*map = (SiftScopeMapOption) {.leaf = leaf, .has_bins = has_bins, .cut = {cut[0], cut[1]}};
-			sc->map_options = lappend(sc->map_options, map);
+			*option = (SiftScopeMeasureOption) {.leaf = leaf,.has_bins = has_bins,.cut = {cut[0], cut[1]}};
+			sc->measure_options = lappend(sc->measure_options, option);
 		}
 		else
-		{
-			const int	m = sc->shape.nmeas;
-
-			cfg_measure(store, sc, leaf);
-			if (has_bins)
-			{
-				sc->shape.bin_meas |= UINT32_C(1) << m;
-				memcpy(sc->bin_cut[m], cut, sizeof(cut));
-			}
-		}
+			cfg_measure(store, sc, leaf, has_bins ? cut : NULL);
 		at = *end == ',' ? end + 1 : end;
 		if (*end == ',' && *at == '\0')
 			bad_option("measures", value);
@@ -405,10 +378,10 @@ sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const Sif
 	return true;
 }
 
-const SiftScopeMapOption *
-sift_f2s_map_option(const SiftF2ScopeCfg *cfg, int leaf)
+const SiftScopeMeasureOption *
+sift_f2s_measure_option(const SiftF2ScopeCfg *cfg, int leaf)
 {
-	foreach_ptr(SiftScopeMapOption, option, cfg->map_options)
+	foreach_ptr(SiftScopeMeasureOption, option, cfg->measure_options)
 		if (option->leaf == leaf)
 			return option;
 	return NULL;
@@ -417,24 +390,22 @@ sift_f2s_map_option(const SiftF2ScopeCfg *cfg, int leaf)
 bool
 sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf)
 {
-	return cfg->explicit_measures ? sift_f2s_map_option(cfg, leaf) != NULL : sift_f2s_kept(store, cfg->spec, leaf);
+	return cfg->explicit_measures ? sift_f2s_measure_option(cfg, leaf) != NULL : sift_f2s_kept(store, cfg->spec, leaf);
 }
 
-/* The bins of a map measure: the cuts the option buckets declares for its value leaf */
-void
-sift_f2s_map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m)
+const double *
+sift_f2s_measure_cuts(const SiftF2ScopeCfg *cfg, int leaf)
 {
-	const SiftPreaggDecl *dc = store->spec.preagg_decl;
+	const SiftScopeMeasureOption *option = sift_f2s_measure_option(cfg, leaf);
+	const SiftPreaggDecl *dc = cfg->buckets;
 
-	m->has_bins = 0, memset(m->bin_cut, 0, sizeof(m->bin_cut));
+	if (option != NULL)
+		return option->has_bins ? option->cut : NULL;
 	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] == m->val_leaf)
-		{
-			m->has_bins = 1, m->bin_cut[0] = dc->bcut[b][0], m->bin_cut[1] = dc->bcut[b][1];
-			return;
-		}
+		if (dc->bleaf[b] == leaf)
+			return dc->bcut[b];
+	return NULL;
 }
-
 
 typedef struct SiftScopePredicate
 {

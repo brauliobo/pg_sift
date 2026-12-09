@@ -18,12 +18,12 @@
 #include "core/cache_slot.h"
 #include "core/meta_peek.h"
 
-typedef struct SiftScopeMapOption
+typedef struct SiftScopeMeasureOption
 {
 	int			leaf;
 	bool		has_bins;
 	double		cut[2];
-} SiftScopeMapOption;
+} SiftScopeMeasureOption;
 
 /* What the leaves of the relation make of one declared scope: the member, the time, and the cube of the other leaves (measures: the numbers; dimensions: the booleans) */
 typedef struct SiftF2ScopeCfg
@@ -38,7 +38,8 @@ typedef struct SiftF2ScopeCfg
 	int64		time_unit;
 	int			topk;
 	List	   *dims;
-	List	   *map_options;
+	List	   *measure_options;
+	const SiftPreaggDecl *buckets;
 	List	   *predicate;
 	bool		explicit_dims;
 	bool		explicit_measures;
@@ -292,9 +293,9 @@ sift_f2s_use_l1_meas_only(Relation rel, const SiftScopeShape *shape)
 		(shape->ndims > 0 || shape->nrollups > 0 || shape->ndsets > 0);
 }
 
-extern const SiftScopeMapOption *sift_f2s_map_option(const SiftF2ScopeCfg *cfg, int leaf);
+extern const SiftScopeMeasureOption *sift_f2s_measure_option(const SiftF2ScopeCfg *cfg, int leaf);
 extern bool sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
-extern void sift_f2s_map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m);
+extern const double *sift_f2s_measure_cuts(const SiftF2ScopeCfg *cfg, int leaf);
 extern bool sift_f2s_key_order_leaf(const SiftF2Store *store, int leaf);
 extern int sift_f2s_fact_leaf(Relation base, const SiftF2Store *store, AttrNumber att);
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);

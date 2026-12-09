@@ -1,0 +1,4 @@
+\set ECHO none
+list|t|t
+cuts|t|t
+independent cuts|t|t|t|t

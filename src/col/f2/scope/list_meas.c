@@ -24,34 +24,23 @@ list_group_has_map_key(const SiftF2Store *store, int parent)
 	return false;
 }
 
-static bool
-list_val_bins(const SiftF2Store *store, int val_leaf, double bin_cut[2])
+bool
+sift_f2s_list_value_leaf(const SiftF2Store *store, int leaf)
 {
-	const SiftPreaggDecl *dc = store->spec.preagg_decl;
+	const SiftColDef *d = &store->schema->cols[leaf];
 
-	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] == val_leaf)
-		{
-			bin_cut[0] = dc->bcut[b][0];
-			bin_cut[1] = dc->bcut[b][1];
-			return true;
-		}
-	return false;
+	return d->parent >= 0 && store->schema->cols[d->parent].parent < 0 &&
+		d->kind == SIFT_COLK_SCALAR && !(d->flags & SIFT_COLD_LOSSY) &&
+		(d->type == SIFT_COLT_FLOAT4 || d->type == SIFT_COLT_FLOAT8 ||
+		(d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8)) &&
+		!list_group_has_map_key(store, d->parent);
 }
 
 static bool
-list_val_ok(const SiftF2Store *store, int val_leaf, double bin_cut[2])
+list_selected(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf)
 {
-	const SiftColDef *d = &store->schema->cols[val_leaf];
-
-	if (d->parent < 0 || store->schema->cols[d->parent].parent >= 0 ||
-		d->kind != SIFT_COLK_SCALAR || (d->flags & SIFT_COLD_LOSSY) ||
-		sift_f2_def_map_key(d) || list_group_has_map_key(store, d->parent))
-		return false;
-	if (d->type != SIFT_COLT_FLOAT4 && d->type != SIFT_COLT_FLOAT8 &&
-		(d->type < SIFT_COLT_INT2 || d->type > SIFT_COLT_INT8))
-		return false;
-	return list_val_bins(store, val_leaf, bin_cut);
+	return (cfg->explicit_measures ? sift_f2s_measure_option(cfg, leaf) != NULL : sift_f2s_measure_cuts(cfg, leaf) != NULL) &&
+		sift_f2s_list_value_leaf(store, leaf) && sift_f2s_kept(store, cfg->spec, leaf);
 }
 
 static bool
@@ -66,12 +55,11 @@ list_enum_leaf_ok(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int paren
 bool
 sift_f2s_lists_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
-	double		cut[2];
 
-	if (cfg->explicit_measures || store->spec.parent == NULL || cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
+	if (store->spec.parent == NULL || cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
 		return false;
 	for (int v = 0; v < store->ncols; v++)
-		if (list_val_ok(store, v, cut) && sift_f2s_kept(store, cfg->spec, v))
+		if (list_selected(store, cfg, v))
 			return true;
 	return false;
 }
@@ -79,7 +67,6 @@ sift_f2s_lists_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 bool
 sift_f2s_list_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf)
 {
-	double		cut[2];
 
 	if (store->spec.parent == NULL)
 		return false;
@@ -87,7 +74,7 @@ sift_f2s_list_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int lea
 	{
 		const int	parent = store->schema->cols[v].parent;
 
-		if (!list_val_ok(store, v, cut) || !sift_f2s_kept(store, cfg->spec, v))
+		if (!list_selected(store, cfg, v))
 			continue;
 		if (leaf == v || leaf == parent || list_enum_leaf_ok(store, cfg, parent, leaf))
 			return true;
@@ -145,10 +132,9 @@ sift_f2s_bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftSco
 	for (int i = 0; i < lists->n; i++)
 	{
 		const SiftScopeListMeasure *m = &lists->entry[i];
-		double		cut[2];
 
 		if (m->val_leaf >= store->ncols || m->parent_leaf != store->schema->cols[m->val_leaf].parent ||
-			!list_val_ok(store, m->val_leaf, cut) || !sift_f2s_kept(store, cfg->spec, m->val_leaf))
+			!sift_f2s_list_value_leaf(store, m->val_leaf) || !sift_f2s_kept(store, cfg->spec, m->val_leaf))
 			return false;
 		if (m->avg_slot != expect_slot || m->cnt_slot != expect_slot + 1 ||
 			m->cnt_slot + m->nenums >= SIFT_SCOPE_MEAS_CAP || m->nenums > SIFT_SCOPE_LIST_ENUM_MAX)
@@ -175,11 +161,13 @@ sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftF2ScopeCfg *bas
 	for (int v = 0; v < store->ncols && i < SIFT_SCOPE_LIST_MAX && slot + 2 <= SIFT_SCOPE_MEAS_CAP; v++)
 	{
 		const SiftScopeListMeasure *m = &lists->entry[i];
-		double		cut[2];
 
-		if (!list_val_ok(store, v, cut) || !sift_f2s_kept(store, base->spec, v))
+		if (!list_selected(store, base, v))
 			continue;
-		if (i == lists->n || m->val_leaf != v || !m->has_bins || memcmp(cut, m->bin_cut, sizeof(cut)) != 0)
+		const double *cut = sift_f2s_measure_cuts(base, v);
+
+		if (i == lists->n || m->val_leaf != v || m->has_bins != (cut != NULL) ||
+			(cut != NULL && (cut[0] != m->bin_cut[0] || cut[1] != m->bin_cut[1])))
 			return false;
 		slot += 2 + m->nenums;
 		i++;
@@ -292,8 +280,8 @@ list_measure_init(int parent, int val, const SiftF2ScopeCfg *cfg, const double c
 		.val_leaf = (uint16) val,
 		.avg_slot = (uint16) cfg->shape.nmeas,
 		.cnt_slot = (uint16) (cfg->shape.nmeas + 1),
-		.has_bins = 1,
-		.bin_cut = {cut[0], cut[1]}
+		.has_bins = cut != NULL,
+		.bin_cut = {cut != NULL ? cut[0] : 0, cut != NULL ? cut[1] : 0}
 	};
 }
 
@@ -307,18 +295,17 @@ sift_f2s_lists_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *co
 		return false;
 	for (int v = 0; v < store->ncols && lists->n < SIFT_SCOPE_LIST_MAX; v++)
 	{
-		double		cut[2];
 		int			parent;
 		EnumCand	cands[16];
 		int			ncands = 0;
 		SiftScopeListMeasure m;
 
-		if (!list_val_ok(store, v, cut) || !sift_f2s_kept(store, cfg->spec, v))
+		if (!list_selected(store, cfg, v))
 			continue;
 		if (cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
 			break;
 		parent = store->schema->cols[v].parent;
-		m = list_measure_init(parent, v, cfg, cut);
+		m = list_measure_init(parent, v, cfg, sift_f2s_measure_cuts(cfg, v));
 		cfg->shape.nmeas += 2;
 		for (int e = 0; e < store->ncols && ncands < lengthof(cands); e++)
 		{
@@ -403,18 +390,17 @@ sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeas
 		return;
 	for (int v = 0; v < store->ncols && lists->n < SIFT_SCOPE_LIST_MAX; v++)
 	{
-		double		cut[2];
 		int			parent;
 		EnumCand	cands[16];
 		int			ncands = 0;
 		SiftScopeListMeasure m = {0};
 
-		if (!list_val_ok(store, v, cut) || !sift_f2s_kept(store, cfg->spec, v))
+		if (!list_selected(store, cfg, v))
 			continue;
 		if (cfg->shape.nmeas + 2 > SIFT_SCOPE_MEAS_CAP)
 			break;
 		parent = store->schema->cols[v].parent;
-		m = list_measure_init(parent, v, cfg, cut);
+		m = list_measure_init(parent, v, cfg, sift_f2s_measure_cuts(cfg, v));
 
 		for (int e = 0; e < store->ncols && ncands < lengthof(cands); e++)
 		{

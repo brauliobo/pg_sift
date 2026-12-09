@@ -100,10 +100,25 @@ sift_f2s_bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScop
 	{
 		const SiftScopeMapMeasure *m = &maps->entry[i];
 
-		if (m->val_leaf >= store->ncols || sift_f2s_map_key_leaf(store, m->val_leaf) != m->key_leaf || !sift_f2s_kept(store, cfg->spec, m->val_leaf))
+		if (m->val_leaf >= store->ncols || sift_f2s_map_key_leaf(store, m->val_leaf) != m->key_leaf ||
+			!sift_f2s_kept(store, cfg->spec, m->val_leaf))
 			return false;
 	}
 	bind_maps(cfg, store, maps);
+	return true;
+}
+
+bool
+sift_f2s_map_cuts_match(const SiftF2ScopeCfg *cfg, const SiftScopeMapMeasures *maps)
+{
+	for (int i = 0; i < maps->n; i++)
+	{
+		const SiftScopeMapMeasure *m = &maps->entry[i];
+		const double *cut = sift_f2s_measure_cuts(cfg, m->val_leaf);
+
+		if (m->has_bins != (cut != NULL) || (cut != NULL && (m->bin_cut[0] != cut[0] || m->bin_cut[1] != cut[1])))
+			return false;
+	}
 	return true;
 }
 
@@ -369,20 +384,6 @@ sift_f2s_maps_sort(void)
 	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
 }
 
-bool
-sift_f2s_maps_buckets_match(const SiftF2Store *store, const SiftScopeMapMeasures *maps)
-{
-	for (int i = 0; i < maps->n; i++)
-	{
-		SiftScopeMapMeasure m = maps->entry[i];
-
-		sift_f2s_map_bins(store, &m);
-		if (m.has_bins != maps->entry[i].has_bins || (m.has_bins && memcmp(m.bin_cut, maps->entry[i].bin_cut, sizeof(m.bin_cut)) != 0))
-			return false;
-	}
-	return true;
-}
-
 static void
 finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_ovf,
 				 const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
@@ -400,14 +401,11 @@ finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_
 				ls = &st[s];
 		top[i].m.slot = cfg->shape.nmeas + i;
 		top[i].m.complete = (!st_ovf && ls != NULL && !ls->inexact && ls->distinct == picked) ? 1 : 0;
-		if (cfg->explicit_measures)
-		{
-			const SiftScopeMapOption *option = sift_f2s_map_option(cfg, top[i].m.val_leaf);
-			top[i].m.has_bins = option->has_bins;
-			memcpy(top[i].m.bin_cut, option->cut, sizeof(option->cut));
-		}
-		else
-			sift_f2s_map_bins(store, &top[i].m);
+		const double *cut = sift_f2s_measure_cuts(cfg, top[i].m.val_leaf);
+
+		top[i].m.has_bins = cut != NULL;
+		if (cut != NULL)
+			memcpy(top[i].m.bin_cut, cut, sizeof(top[i].m.bin_cut));
 		maps->entry[maps->n++] = top[i].m;
 	}
 	bind_maps(cfg, store, maps);

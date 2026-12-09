@@ -328,6 +328,17 @@ cuts(Cur *c, double *cut)
 	return cut[0] < cut[1] ? NULL : "the first cut must be below the second";
 }
 
+const char *
+sift_preagg_cuts_parse(const char **at, double cut[2])
+{
+	Cur			c = {*at};
+	const char *bad = cuts(&c, cut);
+
+	skip_ws(&c);
+	*at = c.p;
+	return bad;
+}
+
 /* The leaf of an entry: a numeric leaf of the elements of a map or a list, whose cuts an integer leaf holds exactly; -1: no element leaf of that name */
 static const char *
 bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *leaf)

@@ -158,3 +158,5 @@ Check `EXPLAIN (ANALYZE, SIFT)` (PG 18+) or `sift.explain_why(query)` to verify 
 | Trigger-denormalized copy | G× (2–5×) | Heavy multi-row write | Yes (with extra B-trees) | Custom triggers + table |
 | `pg_ivm` matview | Per-view | Synchronous on commit | Fixed query shapes only | One matview per query |
 | Periodic `REFRESH MATERIALIZED VIEW` | Per-view | Stale until refresh | Fixed query shapes only | Cron + full refresh |
+
+A standalone scope's `measures` accepts scalar numeric columns, wildcard map values, and numeric list leaves such as `doc.items[].score: [6, 8]`. The cuts belong to the scope. A scope embedded in a columnar index takes its cuts from that index's `buckets` option.

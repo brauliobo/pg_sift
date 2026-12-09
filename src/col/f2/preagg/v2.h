@@ -534,6 +534,7 @@ extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColS
  * The option buckets ('leaf: [c0, c1]; ...', a leaf of the elements of a map or a list, metrics.* or items[].weight) into decl: NULL when it is valid, else why not. A name that is no element leaf
  * is an error when strict and left out otherwise; no schema: the syntax alone is checked.
  */
+extern const char *sift_preagg_cuts_parse(const char **at, double cut[2]);
 extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl);
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);

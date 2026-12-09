@@ -6,12 +6,15 @@
 
 #include <stdlib.h>
 
+#include "access/attmap.h"
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/array.h"
 #include "utils/date.h"
 #include "utils/lsyscache.h"
@@ -29,6 +32,7 @@
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/scope/map_meas.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
 #include "core/zoneoff.h"
@@ -402,21 +406,49 @@ parse_time_pred(const SiftColPred *pr, DaySpan spans[SIFT_PREAGG_VQUAL_MAX_SPANS
 	return true;
 }
 
+static List *
+list_fact_quals(const TwoScopePlan *tp, Relation heap)
+{
+	List	   *where = tp->inner_spec->ext->where;
+	AttrMap    *map;
+	List	   *pred;
+	List	   *rest = NIL;
+	bool		whole_row;
+
+	if (tp->cfg.predicate == NIL)
+		return where;
+	map = make_attrmap(RelationGetDescr(heap)->natts);
+	for (int i = 0; i < tp->index->rd_index->indnatts; i++)
+	{
+		const AttrNumber att = tp->index->rd_index->indkey.values[i];
+
+		if (att > 0 && map->attnums[att - 1] == 0)
+			map->attnums[att - 1] = i + 1;
+	}
+	pred = (List *) map_variable_attnos((Node *) tp->cfg.predicate, 1, 0, map, InvalidOid, &whole_row);
+	ChangeVarNodes((Node *) pred, 1, INDEX_VAR, 0);
+	free_attrmap(map);
+	foreach_ptr(Node, qual, where)
+		if (!predicate_implied_by(list_make1(qual), pred, false))
+			rest = lappend(rest, qual);
+	return rest;
+}
+
 static bool
-bind_quals_and_dims(TwoScopePlan *tp, ScanKey keys, int nkeys)
+bind_quals_and_dims(TwoScopePlan *tp, Relation heap, ScanKey keys, int nkeys)
 {
 	const UnLeaves r = {.schema = tp->store->schema,.first = tp->store->att_first,.key_leaf = sift_f2_path_key_leaves(tp->store)};
 
 	tp->base_spans[0] = (DaySpan) {PG_INT64_MIN, PG_INT64_MAX};
 	tp->n_base_spans = 1;
-	if (!sift_f2_unnest_parse_quals(tp->index, &r, tp->inner_spec->ext->where, keys, nkeys, &tp->preds, &tp->npred))
+	if (!sift_f2_unnest_parse_quals(tp->index, &r, list_fact_quals(tp, heap), keys, nkeys, &tp->preds, &tp->npred))
 		return false;
 	for (int i = 0; i < tp->npred; i++)
 	{
 		const SiftColPred *pr = &tp->preds[i];
 
 		if (pr->op == SIFT_COLOP_ISNULL && pr->col >= 0 && pr->col < tp->store->ncols &&
-			tp->store->schema->cols[pr->col].parent < 0 && tp->excl_col == 0 &&
+			tp->store->schema->cols[pr->col].parent < 0 && tp->excl_col == 0 && tp->cfg.owner == NULL &&
 			sift_f2_scope_excl_ok(tp->index, tp->ord, tp->store->schema->cols[pr->col].attno))
 		{
 			tp->excl_col = tp->store->schema->cols[pr->col].attno;
@@ -688,6 +720,27 @@ eval_route_keys(const Expr *keys_expr, PlanState *ps, int64 *key_out)
 	return n;
 }
 
+static bool
+load_scope_plan(TwoScopePlan *tp, SiftScopeStorage *storage)
+{
+	SiftScopeMeta meta;
+	bool		ok = false;
+
+	if (!sift_scope_storage_open(storage, tp->ord, &meta, 0))
+		return false;
+	sift_f2s_storage_cfg(storage, tp->store, tp->ord, &tp->cfg);
+	if (sift_f2s_maps_of(&tp->cfg, tp->store, &meta) && sift_f2s_lists_of(&tp->cfg, tp->store, &meta))
+	{
+		tp->list_copy = meta.list_meas;
+		tp->cfg.list_meas = &tp->list_copy;
+		sift_f2s_dims_of(&tp->cfg, tp->store, &meta);
+		storage->summary_gen = meta.hdr.meta_epoch;
+		ok = true;
+	}
+	sift_scope_meta_close(&meta);
+	return ok;
+}
+
 bool
 sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
 						 const SiftTwoExtPlan *ext, const SiftAggSpec *inner_spec,
@@ -698,8 +751,8 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 	MemoryContext tcx;
 	MemoryContext old_cx;
 	TwoScopePlan tp = {0};
-	SiftF2Store *store;
-	SiftScopeMeta meta;
+	Relation	summary;
+	SiftScopeStorage storage;
 	int64		scope_key = 0;
 	int			n_scope_keys;
 	SiftF2Scope *sc = NULL;
@@ -727,97 +780,65 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 		!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || sift_agg_preagg_fn_map(inner_spec->ext->elem.fn))
 		return false;
 
-	store = sift_f2_store_open(index);
-	if (store == NULL || !sift_f2s_supported(index, store, inner_spec->route->ord) ||
-		snap->snapshot_type != SNAPSHOT_MVCC)
+	tp.store = sift_f2_store_open(index);
+	tp.ord = inner_spec->route->ord;
+	if (tp.store == NULL || sift_f2s_readiness(index, snap) != SIFT_SCOPE_READY)
 		return false;
 
+	summary = OidIsValid(inner_spec->route->summary_oid) ?
+		try_index_open(inner_spec->route->summary_oid, AccessShareLock) : index;
+	if (summary == NULL || (summary == index && !sift_f2s_supported(index, tp.store, tp.ord)))
+		return false;
+	storage = (SiftScopeStorage) {index, summary};
 	tcx = sift_mem_allocset_create(CurrentMemoryContext, "sift two scope");
 	old_cx = MemoryContextSwitchTo(tcx);
 	tp.outer_spec = outer_spec;
 	tp.ext = ext;
 	tp.inner_spec = inner_spec;
-	tp.store = store;
 	tp.index = index;
-	tp.ord = inner_spec->route->ord;
 
-	if (!sift_f2s_object(index, tp.ord, &meta, 0))
+	sift_horizon_vacuum_read_begin(summary);
+	PG_TRY();
 	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
+		ok = load_scope_plan(&tp, &storage);
 	}
-	sift_f2s_cfg(index, store, tp.ord, &tp.cfg);
-	if (!sift_f2s_maps_of(&tp.cfg, store, &meta) || !sift_f2s_lists_of(&tp.cfg, store, &meta))
+	PG_FINALLY();
 	{
-		sift_scope_meta_close(&meta);
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
+		sift_horizon_vacuum_read_end(summary);
 	}
-	tp.list_copy = meta.list_meas;
-	tp.cfg.list_meas = &tp.list_copy;
-	sift_f2s_dims_of(&tp.cfg, store, &meta);
-	sift_scope_meta_close(&meta);
+	PG_END_TRY();
+	if (!ok)
+		goto done;
 
 	if (!check_inner_joins(&tp, star) || !find_list_measure(&tp) || !bind_aggs_plan(&tp) ||
-		!bind_quals_and_dims(&tp, keys, nkeys))
-	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
-	}
+		!bind_quals_and_dims(&tp, heap, keys, nkeys))
+		goto refused;
 	for (int i = 0; i < outer_spec->nkeys; i++)
 		if (!check_key_plan(&tp, &ext->keys[i], outer_spec->key[i].typid, &tp.kbind[i], spine_hash != NULL))
-		{
-			MemoryContextSwitchTo(old_cx);
-			MemoryContextDelete(tcx);
-			return false;
-		}
+			goto refused;
 	for (int s = 0; s < ext->n_spine_keys; s++)
 	{
 		const AttrNumber att = ext->spine_keys[s].attno;
 		const Oid	typid = att >= 1 && arm_desc != NULL ? TupleDescAttr(arm_desc, att - 1)->atttypid : InvalidOid;
 
 		if (!check_key_plan(&tp, &ext->spine_keys[s], typid, &tp.skbind[s], false))
-		{
-			MemoryContextSwitchTo(old_cx);
-			MemoryContextDelete(tcx);
-			return false;
-		}
+			goto refused;
 	}
 
 	n_scope_keys = eval_route_keys(inner_spec->route->keys, inner_ps, &scope_key);
 	if (n_scope_keys < 0 || n_scope_keys > 1)
-	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
-	}
+		goto refused;
 	if (n_scope_keys == 0)
-	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return true;
-	}
+		goto done;
 
-	sc = sift_f2_scope_open_keys_ex(index, tp.ord, snap, tp.excl_col, &scope_key, 1, NULL,
+	sc = sift_f2_scope_open_storage(&storage, tp.ord, snap, tp.excl_col, &scope_key, 1, NULL,
 									tp.measures, tp.dim_mask, NIL, SIFT_SPAN_ALL,
 									tp.need_dist_ent, false, tp.need_bins);
 	if (sc == NULL)
-	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
-	}
+		goto refused;
 	if ((tp.scope_dim != NULL && !scope_members_match(tp.scope_dim, sc, scope_key)) ||
 		!sift_f2_scope_prepare_exclusions(sc, SIFT_SPAN_ALL))
-	{
-		sift_f2_scope_close(sc);
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(tcx);
-		return false;
-	}
+		goto refused;
 	two_scope_prepare_dim_filters(&tp, sc);
 
 	q = (SiftScopeQueryNeeds) {
@@ -870,7 +891,15 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 
 	if (ok && n_emit > 0)
 		two_scope_emit_groups(&tp, sc, outer_group, spine_hash, arm_desc, emit_buf, n_emit);
-	sift_f2_scope_close(sc);
+	goto done;
+
+refused:
+	ok = false;
+done:
+	if (sc != NULL)
+		sift_f2_scope_close(sc);
+	else if (summary != index)
+		index_close(summary, NoLock);
 	MemoryContextSwitchTo(old_cx);
 	MemoryContextDelete(tcx);
 	return ok;
