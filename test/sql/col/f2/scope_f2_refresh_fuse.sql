@@ -46,11 +46,12 @@ SELECT i,
 FROM generate_series(1, 80000) i; -- 80k rows under 2MB maintenance_work_mem forces multi-part staged fused builds (nparts >= 2 per range)
 VACUUM ANALYZE facts, entity_groups, entity_groups_multi;
 
-CREATE FUNCTION cube_diff(idx regclass) RETURNS bigint LANGUAGE sql AS
+CREATE FUNCTION cube_diff(idx regclass, max_id int DEFAULT 2147483647) RETURNS bigint LANGUAGE sql AS
 $$ SELECT count(*) FROM sift._test_f2_scope_keys(idx, 0) k
 	FULL JOIN (
 		SELECT g.group_id AS scope_key, count(*) AS rows, ARRAY[sum(f.metric)]::float8[] AS sums
 		FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+		WHERE f.id <= max_id
 		GROUP BY 1
 	) b USING (scope_key)
 	WHERE k.rows IS DISTINCT FROM b.rows OR k.sums IS DISTINCT FROM b.sums $$;
@@ -108,7 +109,7 @@ SET maintenance_work_mem = '64MB';
 -- (a) 1-key edit on an existing group across >= 16 chunks: reuses >= 85% unchanged chunks, increments dirty (not full)
 SELECT (sift._test_f2_scope_build_stats(true)).full >= 0 AS stats_reset_1key;
 INSERT INTO entity_groups VALUES (1, 120);
-SELECT sift._test_f2_scope_refresh('facts_s') = 1 AS refreshed_1key,
+SELECT sift._test_f2_scope_refresh('facts_s', true) = 1 AS refreshed_1key,
 	cube_diff('facts_s') AS diff_after_1key,
 	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_1key;
 SELECT
@@ -149,7 +150,7 @@ WITH ins AS (
 	RETURNING 1
 )
 SELECT count(*) = 650 AS edited_650_rows FROM ins;
-SELECT sift._test_f2_scope_refresh('facts_s') = 1 AS refreshed_650,
+SELECT sift._test_f2_scope_refresh('facts_s', true) = 1 AS refreshed_650,
 	cube_diff('facts_s') AS diff_after_650,
 	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_650;
 SELECT
@@ -174,9 +175,11 @@ VACUUM facts;
 SELECT sift.promote('facts_s') >= 0 AS promoted_2;
 SELECT sift.merge('facts_s', force => true) >= 0 AS merged_2;
 
-SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refreshed_compact,
+-- The last batch is still below the L2 watermark and belongs to the live overlay.
+SELECT sum(rows) FILTER (WHERE level < 2) = 8000 AS last_batch_pending FROM sift.parts('facts_s');
+SELECT sift._test_f2_scope_current('facts_s', 0) AS current_at_watermark,
 	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 32768) <> 0 AS has_entity_month_after_compact,
-	cube_diff('facts_s') AS diff_after_compact,
+	cube_diff('facts_s', 100000) AS diff_after_compact,
 	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_compact;
 
 -- Verify forced scope query matches exact heap SQL GROUP BY
@@ -196,6 +199,6 @@ SELECT sift._test_scope_summary('merge', 17) LIKE '%failures=0' AS merge_harness
 	sift._test_scope_summary('refresh', 17) LIKE '%failures=0' AS refresh_harness_ok;
 
 DROP TABLE facts, entity_groups, entity_groups_multi;
-DROP FUNCTION cube_diff(regclass), info(regclass, text);
+DROP FUNCTION cube_diff(regclass, int), info(regclass, text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

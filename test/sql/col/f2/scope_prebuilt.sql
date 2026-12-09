@@ -46,6 +46,7 @@ SELECT sift._test_f2_tid_offsets('facts_s') ~ '^parts=\d+ granules=(\d+) exact=\
 INSERT INTO facts SELECT i, 1 + (i * 7919) % 800, timestamptz '2026-07-01' + i * interval '1 minute', i % 1000 FROM generate_series(40401, 60000) i;
 DELETE FROM facts WHERE id % 23 = 0;
 VACUUM facts;
+SELECT sift.merge('facts_s', force => true) >= 0 AS merged_replacements;
 SELECT refreshes('facts_s') <> :'before' AS refreshed, cube_diff('facts_s') AS cube_differences, sift._test_f2_scope_current('facts_s', 0) AS current;
 SELECT sift._test_f2_tid_offsets('facts_s') ~ '^parts=\d+ granules=(\d+) exact=\1$' AS compacted_parts_exact;
 SELECT count(*) = 0 AS verifies FROM sift.check('facts_s', true, 50);

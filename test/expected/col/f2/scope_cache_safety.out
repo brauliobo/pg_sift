@@ -127,10 +127,10 @@ INSERT INTO sf SELECT 30000 + i, 1 + (i * 11) % 6000, timestamptz '2024-03-15 00
 SELECT k, n, label, stored(replace(q, '$K', k::text)) AS outcome FROM forms, (VALUES (2), (9)) v(k) ORDER BY k, n;
  k | n |  label  |   outcome   
 ---+---+---------+-------------
- 2 | 1 | bins    | same join
- 2 | 2 | sums    | same join
- 2 | 3 | month   | same join
- 2 | 4 | newest  | same join
+ 2 | 1 | bins    | same stored
+ 2 | 2 | sums    | same stored
+ 2 | 3 | month   | same stored
+ 2 | 4 | newest  | same stored
  2 | 5 | members | same join
  9 | 1 | bins    | same stored
  9 | 2 | sums    | same stored

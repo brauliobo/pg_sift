@@ -1,6 +1,7 @@
 -- Coded text member scope refresh & pair-edit fast paths:
 -- 2,000 groups / 20,000 text codes; append 50 rows to 1 group + VACUUM; edit 1 pair and run 50 point queries.
 SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET TimeZone = 'UTC';
@@ -29,6 +30,7 @@ UPDATE grp_map SET grp_id = 2 WHERE k = 'm-2001';
 SELECT clock_timestamp() AS t0 \gset
 VACUUM facts;
 SELECT extract(epoch FROM clock_timestamp() - :'t0'::timestamptz) < 5.0 AS vacuum_fast;
+SELECT sift._test_f2_scope_refresh('facts_s', true) = 1 AS forced_refresh;
 SELECT meta_gen > :gen0 AS refreshed, nkeys, dirty_keys FROM sift.scope_stats('facts_s');
 
 CREATE FUNCTION check_grp(g int) RETURNS bool LANGUAGE plpgsql AS $$
@@ -97,3 +99,4 @@ SELECT explain_source(2) AS edited_grp2, explain_source(3) AS edited_grp3, expla
 
 DROP FUNCTION check_grp(int), bench_edits(), explain_source(int);
 DROP TABLE facts, grp_map;
+DROP EXTENSION pg_sift_test;

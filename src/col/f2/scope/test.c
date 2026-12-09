@@ -331,7 +331,7 @@ sift_test_f2_scope_refresh_cas(PG_FUNCTION_ARGS)
 	sift_test_f2_scope_cas_misses = PG_GETARG_INT32(1);
 	PG_TRY();
 	{
-		n = refresh(relid, false);
+		n = refresh(relid, true);
 		values[0] = Int32GetDatum(n);
 		values[1] = Int32GetDatum(PG_GETARG_INT32(1) - sift_test_f2_scope_cas_misses);
 	}
@@ -471,8 +471,8 @@ Datum
 sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	Datum		v[6];
-	bool		nulls[6] = {false};
+	Datum		v[11];
+	bool		nulls[11] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -482,6 +482,11 @@ sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 	v[3] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_writes);
 	v[4] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_reuses);
 	v[5] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_bytes_written);
+	v[6] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_payload_written);
+	v[7] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_hot_hits);
+	v[8] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_hot_misses);
+	v[9] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_bytes_written);
+	v[10] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_decompressed_bytes);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};

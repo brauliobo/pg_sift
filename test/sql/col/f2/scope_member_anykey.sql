@@ -150,7 +150,7 @@ DELETE FROM pm_uuid WHERE key = 4;
 UPDATE pm_text SET key = 12 WHERE key = 7;
 UPDATE pm_varchar SET key = 12 WHERE key = 7;
 UPDATE pm_uuid SET key = 12 WHERE key = 7;
--- a read of every key answers from the pairs as the summary was built: the join answers it while they have moved, whatever the member type
+-- Grouped reads overlay the pair edits for all three member types.
 SELECT * FROM after_dml() WHERE result <> 'same summary';
 SELECT * FROM all_shapes();
 SELECT same(format('SELECT count(*), sum(e.amount) FROM ev_%s e JOIN pm_%s p ON p.member = e.member WHERE p.key = 12', t, t)) AS new_key FROM unnest(ARRAY['text', 'varchar', 'uuid']) t;

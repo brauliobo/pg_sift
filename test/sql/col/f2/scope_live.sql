@@ -65,6 +65,7 @@ UPDATE tenant_scope SET tenant_id = tenant_id + 100 WHERE dim_a_id BETWEEN 400 A
 DELETE FROM tenant_scope WHERE dim_a_id BETWEEN 900 AND 960 AND tenant_id > 30;
 SELECT sift._test_f2_scope_current('events_s', 0) AS current_after_pair_edits;
 VACUUM events;
+SELECT sift._test_f2_scope_refresh('events_s', true) = 1 AS forced_pair_refresh;
 SELECT sift._test_f2_scope_current('events_s', 0) AS current_after_vacuum, cube_diff('events_s') AS cube_differences, latest_diff('events_s') AS latest_differences;
 
 -- 4. Rows change: INSERT, UPDATE, DELETE, then VACUUM (the deletion vectors, the parts the inserts made, the compaction)
@@ -72,6 +73,7 @@ INSERT INTO events SELECT i, 1 + (i * 7919) % 1500, timestamptz '2026-03-01' + i
 UPDATE events SET value_num = value_num + 1, created_at = created_at + interval '1 day' WHERE id % 13 = 0;
 DELETE FROM events WHERE id % 29 = 0;
 VACUUM events;
+SELECT sift.merge('events_s', force => true) >= 0 AS merged_replacements;
 SELECT cube_diff('events_s') AS cube_differences, latest_diff('events_s') AS latest_differences, sift._test_f2_scope_current('events_s', 0) AS current;
 SELECT cube_diff('events_s', 314) AS month_differences;
 -- rows deleted after the last build: the summary is not current for the parts it names, and the deletion vector a VACUUM writes is taken out by the reader

@@ -150,45 +150,82 @@ SELECT sum(granules) AS total_granules FROM sift.parts('events_ref_idx') \gset
 -- 3d-1: Edit 3 pairs in dim_a + refresh -> dirty refresh (not full, bounded granule reads).
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_dirty;
 INSERT INTO dim_a VALUES (10, 41), (11, 41), (12, 41);
-SELECT sift._test_f2_scope_refresh('events_ref_idx') = 1 AS refreshed_dirty;
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS refreshed_dirty;
 SELECT dirty = 1 AND "full" = 0 AND last_mode = 'dirty' AND granules < (:total_granules * 25) / 100 AS mode_dirty_incremental
 FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_dirty, scope_plan_uses_summary(false) AS plan_dirty;
 
--- 3d-2: Delete 30% in 1 partition + VACUUM -> parts refresh (untouched partitions not re-read).
+-- 3d-2: Deleting 30% of one partition leaves bridge coverage that can serve reads.
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_parts;
 DELETE FROM events WHERE entity_id BETWEEN 1 AND 20 AND id % 3 = 0;
 VACUUM events;
-SELECT parts >= 1 AND "full" = 0 AND last_mode = 'parts' AND granules < (:total_granules * 45) / 100 AS mode_parts_incremental
+SELECT parts = 0 AND "full" = 0 AND last_mode = 'overlay_skipped' AND granules = 0 AS bridged_parts_deferred
 FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_parts, scope_plan_uses_summary(false) AS plan_parts;
 
--- 3d-3: Rewrite >50% of rows across all partitions + VACUUM -> full rebuild (leaves 1 clean L2 part).
-SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_full;
+-- 3d-3: Force the bridged L2 rewrite through the incremental parts path.
+SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_part_refresh;
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS refreshed_parts;
+SELECT parts = 1 AND "full" = 0 AND last_mode = 'parts'
+       AND granules > 0 AND 100 * granules <= 45 * :total_granules
+       AND granules < (SELECT sum(granules) FROM sift.parts('events_ref_idx') WHERE level = 2) AS bounded_parts_reread
+FROM sift._test_f2_scope_build_stats(true);
+SELECT scope_agg_ok() AS parity_refreshed_parts, scope_plan_uses_summary(false) AS plan_refreshed_parts;
+
+-- 3d-4: Replace one L2 part and edit pairs while the rewrite is pending.
+WITH target AS (
+	SELECT p.part_id, p.part_gen, d.key_lo FROM sift.parts('events_ref_idx') p
+	JOIN sift._test_f2_partitions('events_ref_idx') d USING (part_id)
+	WHERE p.level = 2 ORDER BY p.granules, p.part_gen LIMIT 1
+)
+SELECT c.done AS replaced_l2, c.new_gen AS replacement_gen
+FROM target, LATERAL sift._test_f2_compact('events_ref_idx', part_id, key_lo, ARRAY[part_gen]) c \gset
+SELECT :'replaced_l2'::bool AND EXISTS (
+	SELECT FROM sift.parts('events_ref_idx') WHERE part_gen = :replacement_gen AND level = 2
+) AS replacement_l2;
+INSERT INTO dim_a VALUES (22, 43), (23, 43);
+SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_combined_l2;
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS refreshed_combined;
+SELECT combined = 1 AND "full" = 0 AND last_mode = 'combined' AND granules > 0
+       AND granules < (SELECT sum(granules) FROM sift.parts('events_ref_idx') WHERE level = 2) AS incremental_combined
+FROM sift._test_f2_scope_build_stats(true);
+SELECT scope_agg_ok() AS parity_combined_l2, scope_plan_uses_summary(false) AS plan_combined_l2;
+
+
+-- 3d-5: Promoted rows below the L2 watermark are served by the overlay.
 DELETE FROM events WHERE id % 5 IN (2, 3, 4);
 VACUUM events;
-SELECT "full" >= 1 AND last_mode = 'full' AS mode_full_rebuild
-FROM sift._test_f2_scope_build_stats(true);
-SELECT scope_agg_ok() AS parity_full, scope_plan_uses_summary(false) AS plan_full;
-
--- 3d-4: Small insert (<10% rows) on clean index + promote -> overlay_skipped (no rewrite, overlay serves reads).
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_overlay;
 INSERT INTO events
 SELECT 20000 + g, 1 + (g % 20), date '2025-06-01' + (g % 20), 5, 6, 7, 1.5, 2.5, 3.5, md5(g::text)
 FROM generate_series(1, 200) g;
 SELECT sift.promote('events_ref_idx') >= 0 AS promoted_small;
 SELECT sift._test_f2_scope_refresh('events_ref_idx') = 0 AS refresh_skipped_rewrite;
-SELECT overlay_skipped >= 1 AND "full" = 0 AND last_mode = 'overlay_skipped' AS mode_overlay_skipped
+SELECT parts = 0 AND "full" = 0 AND granules = 0 AS below_watermark
 FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_overlay, scope_plan_uses_summary(true) AS plan_overlay;
 
--- 3d-5: Pending added part from 3d-4 + edit 2 pairs in dim_a + refresh -> combined refresh (not full).
+-- 3d-6: Pending part below the watermark and a pair edit refresh only the affected keys.
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_combined;
 INSERT INTO dim_a VALUES (20, 42), (21, 42);
-SELECT sift._test_f2_scope_refresh('events_ref_idx') = 1 AS refreshed_combined;
-SELECT combined = 1 AND "full" = 0 AND last_mode = 'combined' AS mode_combined_incremental
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS refreshed_pending;
+SELECT dirty = 1 AND combined = 0 AND "full" = 0 AND last_mode = 'dirty' AS refreshed_keys_only
 FROM sift._test_f2_scope_build_stats(true);
 SELECT scope_agg_ok() AS parity_combined, scope_plan_uses_summary(false) AS plan_combined;
+
+-- 3d-7: A new journal epoch forces the full build over all eligible parts.
+CREATE TEMP TABLE saved_pairs AS TABLE dim_a;
+TRUNCATE dim_a;
+INSERT INTO dim_a SELECT * FROM saved_pairs;
+DROP TABLE saved_pairs;
+SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_full;
+SELECT (regexp_match(sift._test_f2_scope_info('events_ref_idx', 0), 'reread_granules=([0-9]+)'))[1]::bigint AS reread_before \gset
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS rebuilt_full;
+SELECT "full" = 1 AND last_mode = 'full' AND parts = 0 AND dirty = 0 AND combined = 0
+       AND (regexp_match(sift._test_f2_scope_info('events_ref_idx', 0), 'reread_granules=([0-9]+)'))[1]::bigint - :reread_before
+           = (SELECT sum(granules) FROM sift.parts('events_ref_idx') WHERE level = 2) AS full_l2_rebuild
+FROM sift._test_f2_scope_build_stats(true);
+SELECT scope_agg_ok() AS parity_full, scope_plan_uses_summary(false) AS plan_full;
 SELECT count(*) = 0 AS ref_check_clean FROM sift.check('events_ref_idx', true);
 
 -- 3e. High-multiplicity pair map (5 groups per entity) + scope_batch_entries limit stays sound on F2.

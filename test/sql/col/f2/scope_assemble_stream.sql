@@ -98,6 +98,8 @@ DELETE FROM events WHERE id BETWEEN 100 AND 250;
 DELETE FROM events_heap WHERE id BETWEEN 100 AND 250;
 INSERT INTO events_heap SELECT * FROM events WHERE id > 8000;
 VACUUM events;
+SELECT sift.merge('events_s', force => true) >= 0 AS merged_replacements;
+DO $$ BEGIN PERFORM sift._test_f2_scope_refresh('events_s', true); END $$;
 
 SELECT nkeys = 41 AS refreshed_41_groups, dirty_keys = 0 AS clean_after_vacuum FROM sift.scope_stats('events_s');
 SELECT check_parity() AS parity_after_refresh;

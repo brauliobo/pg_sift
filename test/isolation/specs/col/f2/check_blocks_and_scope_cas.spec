@@ -52,7 +52,7 @@ step queued
 	SELECT EXISTS (SELECT FROM sift_internal.maint_queue()
 		WHERE relation = 'iso_guard_idx'::regclass AND job = 'scope_refresh' AND queued) AS queued;
 	SET sift.async_maintenance = off;
-	SELECT sift._test_f2_scope_refresh('iso_guard_idx') AS refreshed;
+	SELECT sift._test_f2_scope_refresh('iso_guard_idx', true) AS refreshed;
 	SELECT sift._test_maint_workers_hold(0) AS workers_released;
 }
 

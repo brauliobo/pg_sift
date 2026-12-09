@@ -75,10 +75,20 @@ FROM generate_series(1, 200000) i;  -- Enough time buckets to put the summary in
 CREATE INDEX CONCURRENTLY cow_facts_col ON cow_facts USING sift_col (member, happened, id, amount, active)
 	WITH (scope = 'scope_key: member -> cow_pairs(member, scope_key)');
 VACUUM (FREEZE, ANALYZE) cow_facts, cow_pairs;
+DO $$ BEGIN PERFORM count(*) FROM scope_read('SELECT count(*), sum(amount) FROM cow_facts f JOIN cow_pairs p USING (member) WHERE p.scope_key = 1000'); END $$;
 DELETE FROM cow_pairs WHERE member BETWEEN 100 AND 1299;
+SELECT pg_current_wal_insert_lsn() AS refresh_lsn \gset
 SELECT sift._test_f2_scope_refresh('cow_facts_col') = 1 AS refreshed_bulk_edits;
 SELECT extent_writes > 0 AS dirty_extents, extent_reuses > 9 * extent_writes AS mostly_reused,
-       reused_bytes_written = 0 AS zero_reused_writes
+       reused_bytes_written = 0 AS zero_reused_writes,
+       pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'refresh_lsn') <= 1.15 * extent_payload_written + 131072 AS refresh_wal_bounded,
+       extent_bytes_written <= 1.25 * extent_payload_written + 131072 AS refresh_writes_bounded
+FROM sift._test_f2_scope_pack_stats();
+-- Open the new root and its directories before testing the warmed payload.
+DO $$ BEGIN PERFORM sift._test_f2_scope_info('cow_facts_col', 0); PERFORM sift._test_f2_scope_pack_stats(true); END $$;
+SELECT same AND route IS NOT NULL AS untouched_parity
+FROM scope_read('SELECT count(*), sum(amount) FROM cow_facts f JOIN cow_pairs p USING (member) WHERE p.scope_key = 1000');
+SELECT reused_decompressed_bytes = 0 AS no_reused_decompression, reused_hot_hits > 0 AND reused_hot_misses = 0 AS all_extent_hits
 FROM sift._test_f2_scope_pack_stats();
 SELECT same AS refreshed_parity FROM scope_read('SELECT count(*), sum(amount) FROM cow_facts f JOIN cow_pairs p USING (member) WHERE p.scope_key = 1');
 SELECT pg_relation_size('cow_facts_col') AS settled_size \gset
@@ -97,6 +107,33 @@ FROM refresh_cycles;
 SELECT count(*) = 0 AS scope_blocks_valid FROM sift.check('cow_facts_col', true);
 DROP TABLE cow_facts, cow_pairs;
 DROP TABLE facts, pairs, regions, entity_types, lookup_rules;
+CREATE TABLE wa4_pairs (member int, scope_key int, PRIMARY KEY (member, scope_key));
+INSERT INTO wa4_pairs SELECT i, CASE WHEN i <= 20 THEN 1 ELSE 2 + i % 16 END FROM generate_series(1, 2000) i;
+CREATE INDEX wa4_pairs_journal ON wa4_pairs USING sift_col (member, scope_key) WITH (track_changes = 'ctid');
+CREATE TABLE wa4_facts (id int, member int, happened timestamptz, amount int, cat int, sub int) WITH (autovacuum_enabled = false);
+INSERT INTO wa4_facts
+SELECT i,
+       CASE WHEN i <= 40 THEN 1 ELSE 2 + (i % 1999) END,
+       timestamptz '2025-01-01' + ((i / 1000) * interval '1 day') + ((i % 20) * interval '1 minute'),
+       i % 100,
+       i % 4,
+       i % 5
+FROM generate_series(1, 49152) i;
+CREATE INDEX wa4_facts_col ON wa4_facts USING sift_col (member, happened, id, amount, cat, sub)
+	WITH (rollup_columns = 'cat, sub: amount', scope = 'scope_key: member -> wa4_pairs(member, scope_key)');
+VACUUM (FREEZE, ANALYZE) wa4_facts, wa4_pairs;
+SELECT sift._test_f2_scope_info('wa4_facts_col', 0) ~ 'flags=[0-9a-f]*[2367abef][0-9a-f]{5} ' AS wa4_meas_only;
+DO $$ BEGIN PERFORM sift._test_f2_scope_build_stats(true); END $$;
+DELETE FROM wa4_pairs WHERE member = 1;
+SELECT sift._test_f2_scope_refresh('wa4_facts_col', true) = 1 AS wa4_refreshed_1member;
+SELECT granules <= 2 AS wa4_reread_bounded FROM sift._test_f2_scope_build_stats(true);
+SELECT count(*) = 0 AS wa4_parity FROM (
+	SELECT k.scope_key, k.rows, k.sums FROM sift._test_f2_scope_keys('wa4_facts_col', 0) k
+	EXCEPT ALL
+	SELECT p.scope_key, count(*), ARRAY[sum(f.id), sum(f.amount), sum(f.cat), sum(f.sub)]::float8[]
+	FROM wa4_facts f JOIN wa4_pairs p USING (member) GROUP BY 1
+) diff;
+DROP TABLE wa4_facts, wa4_pairs;
 DROP FUNCTION scope_run(text, text), scope_group_run(text), scope_reason_ok(text), scope_read(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
