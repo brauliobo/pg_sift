@@ -19,6 +19,7 @@ typedef struct SiftPreaggPathSpec
 	const SiftPreaggPathMeasure *measures;
 	int			nmeasures;
 	const char *bucket;
+	const char *element_enum;
 	double		cuts[2];
 	bool		per_fact;
 	const SiftListLookupDecl *list_lookup;
@@ -30,6 +31,7 @@ typedef struct SiftPreaggPaths
 	int			dim[SIFT_PREAGG_MAX_DIMS];
 	int		   *measure;
 	int			bucket;
+	int			enum_leaf;
 	int			fk, raw[2], bypass;
 } SiftPreaggPaths;
 

@@ -140,7 +140,7 @@ lookup_paths(const SiftColSchema *base, const SiftListLookupDecl *decl, SiftPrea
 const char *
 sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out)
 {
-	SiftPreaggPaths paths = {.group = -1,.bucket = -1,.fk = -1,.raw = {-1, -1},.bypass = -1};
+	SiftPreaggPaths paths = {.group = -1,.bucket = -1,.enum_leaf = -1,.fk = -1,.raw = {-1, -1},.bypass = -1};
 	const char *bad;
 
 	if (spec->unnest != NULL)
@@ -203,6 +203,13 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 	}
 	if (spec->list_lookup != NULL && (bad = lookup_paths(base, spec->list_lookup, &paths)) != NULL)
 		return bad;
+	if (spec->element_enum != NULL)
+	{
+		paths.enum_leaf = find_leaf(base, paths.group, spec->element_enum);
+		if (!spec->per_fact || paths.group < 0 || !suffix(base->cols[paths.group].path, "[]") ||
+			paths.enum_leaf < 0 || sift_preagg_dimension_kind(&base->cols[paths.enum_leaf]) != SIFT_PDIM_DICT32)
+			return "element_enum requires a shredded text leaf of a per_fact list.";
+	}
 	*out = paths;
 	return NULL;
 }

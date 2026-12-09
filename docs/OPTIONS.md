@@ -92,12 +92,13 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `populate` | `sync` | `sync`, `async` | Build projection parts during index creation or request background population ([ANALYTICS.md](ANALYTICS.md)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
 
-### Preaggregate Index (`sift_preagg`) — 9 Reloptions
+### Preaggregate Index (`sift_preagg`) — 10 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `base` | `'auto'` | `auto` or a covering index name | Choose the columnar source for the preaggregate ([ANALYTICS.md](ANALYTICS.md)) |
 | `dims` | `''` | A comma-separated list of leaves | Group elements on these additional dimensions ([ANALYTICS.md](ANALYTICS.md)) |
+| `element_enum` | `''` | A text element leaf | Store per-fact list counts filtered by this element ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
 | `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `measures` | `''` | Aggregate declarations | Store aggregate states such as count, sum and distinct sets ([ANALYTICS.md](ANALYTICS.md)) |

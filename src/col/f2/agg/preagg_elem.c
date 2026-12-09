@@ -250,16 +250,16 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return false;
 	if (kind == SIFT_PDIM_NULLFLAG)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
-	if (kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH || kind == SIFT_PDIM_MONTH)
+	if (kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH || sift_agg_preagg_month_dim(kind))
 	{
-		const SiftColType want_type = kind == SIFT_PDIM_MONTH ? SIFT_COLT_DATE : SIFT_COLT_TIMESTAMP;
+		const SiftColType want_type = sift_agg_preagg_month_dim(kind) ? SIFT_COLT_DATE : SIFT_COLT_TIMESTAMP;
 
 		if (d->type != want_type || sift_col_def_has_kinds(d))
 			return false;
 		if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 			return true;
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
-			boundary_aligned(p->op, p->vals[0].v.i, kind == SIFT_PDIM_MONTH ? 1 : SIFT_PAG_DAY_US, kind != SIFT_PDIM_TS_DAY);
+			boundary_aligned(p->op, p->vals[0].v.i, sift_agg_preagg_month_dim(kind) ? 1 : SIFT_PAG_DAY_US, kind != SIFT_PDIM_TS_DAY);
 	}
 	if (sift_preagg_trunc_stride(kind) != 0)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
@@ -352,8 +352,8 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 		return p->op == SIFT_COLOP_NOTIN && p->nvals == 0;
 	if (cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_TS_DAY || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
 		return int_dim_pred(ps, p, grp->keys[d]);
-	if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
-		return sift_agg_preagg_month_pred_verdict(p, (int32) grp->keys[d]) == Z_ALL;
+	if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
+		return sift_agg_preagg_month_pred_verdict(p, sift_agg_preagg_cell_month(cd, grp, d)) == Z_ALL;
 	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
 	{
 		const SiftGranuleDict *dict = &dicts[d].d;
@@ -616,7 +616,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 			return false;
 		return true;
 	}
-	if (cd == NULL || month_dim < 0 || cd->dim_kind[month_dim] != SIFT_PDIM_MONTH ||
+	if (cd == NULL || month_dim < 0 || !sift_agg_preagg_month_dim(cd->dim_kind[month_dim]) ||
 		cd->dim_leaf[month_dim] != phys || def->type != SIFT_COLT_DATE ||
 		z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX)
 		return false;

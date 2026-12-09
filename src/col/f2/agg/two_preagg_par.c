@@ -182,7 +182,7 @@ project_native(const TwoPreaggCtx *ctx, const TwoFoldGran *f,
 
 			if (!f->has_const_month && ((grp->dim_null_mask >> d) & 1))
 				continue;
-			month = f->has_const_month ? sift_pag_date_month(f->const_month) : (int32) grp->keys[d];
+			month = f->has_const_month ? sift_pag_date_month(f->const_month) : sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d);
 			if (ext != NULL)
 			{
 				month = two_preagg_month_unit_id(month, ext->month_unit);
@@ -238,7 +238,7 @@ two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const S
 	const int d = pb->eb.range_month_dim;
 
 	return !((grp->dim_null_mask >> d) & 1) &&
-		sift_agg_preagg_month_cell_matches(ctx->u->pipe->dim[ctx->range_dim], (int32) grp->keys[d], true,
+		sift_agg_preagg_month_cell_matches(ctx->u->pipe->dim[ctx->range_dim], sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d), true,
 										  ctx->rpay, ctx->outer_spec->nkeys, rows, nmatch) && *nmatch > 0;
 }
 

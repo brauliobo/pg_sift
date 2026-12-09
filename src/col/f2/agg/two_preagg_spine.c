@@ -655,7 +655,7 @@ two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp,
 	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)
 		return;
 	else
-		month = (int32) grp->keys[ctx->pb.eb.month_key_dim];
+		month = sift_agg_preagg_cell_month(&ctx->pb.pp->cube[ctx->pb.cube], grp, ctx->pb.eb.month_key_dim);
 	month = two_preagg_month_unit_id(month, unit);
 	if (ctx->ext != NULL && ctx->ext->month_shifted)
 	{

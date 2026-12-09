@@ -37,6 +37,14 @@ typedef struct SiftPreaggElemBind
 	bool		month_zones_done;
 } SiftPreaggElemBind;
 
+static inline bool
+sift_agg_preagg_month_dim(uint8 kind)
+{
+	return kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH;
+}
+
+extern int32 sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim);
+
 struct SiftPredSet;
 struct SiftStarDim;
 
@@ -102,7 +110,7 @@ extern bool sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const Si
 											  const SiftPreaggElemBind *eb, struct SiftPredSet *psets,
 											  int key_dim, bool is_per_fact, bool use_vq_cells, bool check_month_tz);
 extern void sift_agg_preagg_dist_dvals_grow(MemoryContext cx, int64 **dvals, uint32 *cap, uint32 need);
-extern void sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, int month_key_dim,
+extern void sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, const SiftPreaggCubeDesc *cd, int month_key_dim,
 										  bool has_const, int32 const_month,
 										  const SiftPreaggGroupHdr *grp, uint32 n);
 extern void sift_agg_preagg_pred_bind_alloc(SiftPreaggPredBind *pbind, int npred, bool zones);

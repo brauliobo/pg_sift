@@ -728,7 +728,7 @@ sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer 
 			if (m->use_month_cells &&
 				(((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
 				 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-													 (int32) grp->keys[m->pb.eb.range_month_dim],
+													 sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
 													 m->has_count_rows, m->dist_rpay,
 													 spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
 				continue;

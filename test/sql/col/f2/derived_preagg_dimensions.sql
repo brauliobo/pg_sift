@@ -40,6 +40,7 @@ SELECT source, bool_and(pg_temp.check_trunc(source, unit, ARRAY[unit]))
 FROM inputs CROSS JOIN units GROUP BY source ORDER BY source;
 SELECT 'coarser buckets', pg_temp.check_trunc('t', 'hour', ARRAY['day', 'week', 'month', 'quarter', 'year']),
 	pg_temp.check_trunc('d::timestamp', 'day', ARRAY['month', 'quarter', 'year']),
+	pg_temp.check_trunc('d::timestamp', 'month', ARRAY['quarter', 'year']),
 	pg_temp.check_trunc('z AT TIME ZONE ''Etc/UTC''', 'month', ARRAY['quarter', 'year']),
 	pg_temp.check_trunc('t', 'quarter', ARRAY['year']);
 

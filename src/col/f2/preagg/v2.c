@@ -365,9 +365,34 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 	}
 }
 
+static bool
+tags_exact(const SiftColIn *col, const SiftColIn *len, int nrows, int nvals, const bool *selected)
+{
+	if (col->tag == NULL)
+		return true;
+	if (selected == NULL || col->group1 == 0)
+	{
+		const int n = col->group1 == 0 ? nrows : nvals;
+
+		for (int r = 0; r < n; r++)
+			if ((selected == NULL || selected[r]) && col->tag[r] != 0 && col->tag[r] != SIFT_COLTAG_JNULL)
+				return false;
+	}
+	else
+		for (int r = 0; r < nrows; r++)
+		{
+			if (!selected[r])
+				continue;
+			for (uint32 e = len->eoff[r] - len->eoff[0]; e < len->eoff[r + 1] - len->eoff[0]; e++)
+				if (col->tag[e] != 0 && col->tag[e] != SIFT_COLTAG_JNULL)
+					return false;
+		}
+	return true;
+}
+
 /* A column the cube reads that holds a value the column cannot keep leaves the granule out */
 static bool
-cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int nvals, const bool *selected)
+cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, const SiftColIn *len, int nrows, int nvals, const bool *selected)
 {
 	for (int i = 0; i < cd->ndims + cd->nmeasures + cd->ndistinct; i++)
 	{
@@ -376,9 +401,8 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 		const int	n = c->group1 == 0 ? nrows : nvals;
 		const bool *keep = c->group1 == 0 ? selected : NULL;
 
-		for (int r = 0; c->tag != NULL && r < n; r++)
-			if ((keep == NULL || keep[r]) && c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
-				return false;
+		if (!tags_exact(c, len, nrows, nvals, selected))
+			return false;
 		if (i < cd->ndims && (cd->dim_kind[i] == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(cd->dim_kind[i]) != 0))
 		{
 			if (c->kind != SIFT_CELL_INT)
@@ -395,15 +419,8 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 			}
 		}
 	}
-	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
-	{
-		const SiftColIn *c = &cols[cd->enum_leaf];
-		const int	n = c->group1 == 0 ? nrows : nvals;
-
-		for (int r = 0; c->tag != NULL && r < n; r++)
-			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
-				return false;
-	}
+	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && !tags_exact(&cols[cd->enum_leaf], len, nrows, nvals, selected))
+		return false;
 	return true;
 }
 
@@ -425,38 +442,19 @@ elem_lengths(const SiftPreaggCubeDesc *cd, const SiftColIn *cols)
 	return &cols[cols[elem_group_leaf(cd, cols)].group1 - 1];
 }
 
-/* The arrays of every row are ones the leaves hold: a row whose document they cannot (a tag on its lengths) sends its elements to the heap */
 static bool
-lengths_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
+cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, const SiftColIn *len,
+		   int ncols, int nrows, int nvals, const bool *selected)
 {
-	const SiftColIn *len = elem_lengths(cd, cols);
-
-	for (int r = 0; len->tag != NULL && r < nrows; r++)
-		if (len->tag[r] != 0)
-			return false;
-	return true;
-}
-
-/* No leaf of the elements of a SIFT_PCUBE_LIST cube holds a value it cannot (a JSON null is the NULL of a declared column) */
-static bool
-list_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nvals)
-{
-	const int	group1 = cols[elem_group_leaf(cd, cols)].group1;
-
-	for (int c = 0; c < ncols; c++)
-		for (int r = 0; cols[c].group1 == group1 && cols[c].tag != NULL && r < nvals; r++)
-			if (cols[c].tag[r] != 0 && cols[c].tag[r] != SIFT_COLTAG_JNULL)
+	if (len != NULL)
+		for (int r = 0; len->tag != NULL && r < nrows; r++)
+			if ((selected == NULL || selected[r]) && len->tag[r] != 0)
 				return false;
-	return true;
-}
-
-/* The granule is one the cube can hold: the columns it reads, and those of the elements it folds, hold no value they cannot */
-static bool
-cube_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nrows, int nvals, const bool *selected)
-{
 	if (cd->flags & SIFT_PCUBE_LIST)
-		return list_exact(cd, cols, ncols, nvals) && cols_exact(cd, cols, nrows, nvals, selected) && lengths_exact(cd, cols, nrows);
-	return cols_exact(cd, cols, nrows, nvals, selected) && (!(cd->flags & SIFT_PCUBE_ELEMENTS) || lengths_exact(cd, cols, nrows));
+		for (int c = 0; c < ncols; c++)
+			if (cols[c].group1 == (len - cols) + 1 && !tags_exact(&cols[c], len, nrows, nvals, selected))
+				return false;
+	return cols_exact(cd, cols, len, nrows, nvals, selected);
 }
 
 static RowFactAcc *
@@ -540,7 +538,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
 		*ncells = 1;
 		return true;
 	}
-	if (!cube_exact(cd, cols, ncols, nrows, nvals, selected))
+	if (!cube_exact(cd, cols, len, ncols, nrows, nvals, selected))
 		return false;
 	for (int i = 0; i < cd->nsketches; i++)
 	{

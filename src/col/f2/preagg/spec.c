@@ -175,6 +175,7 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	List       *names = NIL;
 
 	d->paths.unnest = opt != NULL ? GET_STRING_RELOPTION(opt, unnest) : NULL;
+	d->paths.element_enum = opt != NULL ? GET_STRING_RELOPTION(opt, element_enum) : NULL;
 	d->paths.measures = d->measures;
 	d->paths.dims = d->dims;
 	if (lookup != NULL)
@@ -351,6 +352,28 @@ add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, con
 	return NULL;
 }
 
+static void
+list_rollups(SiftPreaggPlan *plan, int first_out)
+{
+	const SiftPreaggCubeDesc *full = &plan->cube[0];
+
+	for (int k = 1; k <= 2; k++)
+	{
+		SiftPreaggCubeDesc *c = &plan->cube[k];
+
+		*c = *full;
+		c->ndims = 0;
+		for (int d = 0; d < full->ndims; d++)
+			if (full->dim_leaf[d] <= first_out - (k - 1))
+			{
+				c->dim_leaf[c->ndims] = full->dim_leaf[d];
+				c->dim_kind[c->ndims++] = full->dim_kind[d];
+			}
+		memcpy(plan->sketches[k], plan->sketches[0], sizeof(plan->sketches[k]));
+	}
+	plan->ncubes = 3;
+}
+
 static const char *
 preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPreaggIndexSpec *s)
 {
@@ -409,6 +432,13 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 				c->bin_meas = m + 1;
 		memcpy(c->bin_cut, d.paths.cuts, sizeof(c->bin_cut));
 	}
+	s->plan.ncubes = 1;
+	if (paths.enum_leaf >= 0)
+	{
+		c->enum_leaf = paths.enum_leaf;
+		s->input_leaves = bms_add_member(s->input_leaves, paths.enum_leaf);
+		s->dict_leaves = bms_add_member(s->dict_leaves, paths.enum_leaf);
+	}
 	s->group_leaf = paths.group;
 	if (paths.group >= 0)
 	{
@@ -423,6 +453,8 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 			c->flags |= SIFT_PCUBE_LIST;
 		if (d.paths.per_fact || lookup != NULL)
 			c->flags |= SIFT_PCUBE_PER_FACT;
+		if (paths.enum_leaf >= 0)
+			c->flags |= SIFT_PCUBE_ELEM_ENUM | (c->bin_meas > 0 ? SIFT_PCUBE_ELEM_ENUM_NN : 0);
 		s->input_leaves = bms_add_member(s->input_leaves, paths.group);
 	}
 	if (lookup != NULL)
@@ -436,6 +468,13 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 			s->input_leaves = bms_add_member(s->input_leaves, paths.bypass);
 		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols);
 		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols + 1);
+		if (d.paths.per_fact && d.paths.ndims == 2 &&
+			paths.dim[0] == schema->ncols && paths.dim[1] == schema->ncols + 1)
+		{
+			if (c->nmeasures == 0 || schema->cols[c->meas_leaf[0]].parent != paths.group)
+				return "Mapped per_fact rollups require an element measure.";
+			list_rollups(&s->plan, schema->ncols);
+		}
 	}
 	return NULL;
 }
@@ -483,10 +522,10 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 		sift_list_lookup_ddl(&s->lookup);
 	s->granularity = sift_preagg_index_granularity(index);
 	s->predicate = RelationGetIndexPredicate(index);
-	s->plan.ncubes = 1;
 	s->plan.ncols = base->store->ncols;
-	s->plan.exempt = 1;
-	s->plan.cube[0].max_groups_per_gran = UINT32_MAX;
+	s->plan.exempt = (UINT64_C(1) << s->plan.ncubes) - 1;
+	for (int k = 0; k < s->plan.ncubes; k++)
+		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
 	mark_inputs(s, base);
 	return s;
 }

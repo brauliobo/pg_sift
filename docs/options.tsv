@@ -121,6 +121,7 @@ sift_preagg(sketches)	sift_preagg	Sketch declarations	Store HLL distinct or KLL 
 sift_preagg(unnest)	sift_preagg	A shredded path	Summarize elements from the selected map or list	ANALYTICS.md#derived-list-keys-list_lookup	6.0
 sift_preagg(dims)	sift_preagg	A comma-separated list of leaves	Group elements on these additional dimensions	ANALYTICS.md	6.0	
 sift_preagg(list_lookup)	sift_preagg	A list lookup declaration	Store list dimensions resolved through two journaled tables	ANALYTICS.md#derived-list-keys-list_lookup	6.0
+sift_preagg(element_enum)	sift_preagg	A text element leaf	Store per-fact list counts filtered by this element	ANALYTICS.md#derived-list-keys-list_lookup	6.0
 sift_preagg(granularity)	sift_preagg	`part`, `granule`, `global`	Store states by part, granule, or as a cross-part rollup	TABLES.md#8-derived-projections-using-sift_proj--sift_preagg	6.0
 sift_scope(base)	sift_scope	`auto` or a covering index name	Choose the columnar base that supplies compressed parts	SCOPES.md	6.0	
 sift_scope(populate)	sift_scope	`sync`, `async`	Build the summary at creation or populate it in the background	SCOPES.md	6.0	

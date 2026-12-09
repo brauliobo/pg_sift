@@ -168,7 +168,8 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 			(cd->flags & SIFT_PCUBE_PER_FACT) && cd->enum_leaf == f_phys;
 		const SiftPartDict *pd = NULL;
 
-		if (!has_enum || pb->nn_meas >= 0)
+		if (!has_enum || (pb->nn_meas >= 0 &&
+						 (cd->bin_meas != pb->nn_meas + 1 || !(cd->flags & SIFT_PCUBE_ELEM_ENUM_NN))))
 			for (int k = 0; k < pb->pp->hdr.ncubes; k++)
 				if (match_companion_cube(ctx, o, cd, &pb->pp->cube[k], f_phys, f_kind, pb))
 				{
@@ -400,7 +401,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 				d0 = ctx->const_month;
 			else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
 				continue;
-			else if ((d0 = sift_agg_preagg_month_start_date((int32) grp->keys[pb->eb.month_key_dim], &ok)), !ok)
+			else if ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok)
 				return false;
 			if (ext->month_iv_pay < 0)
 			{
@@ -415,7 +416,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 				{
 					if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
 						continue;
-					if (!sift_agg_preagg_month_cell_matches(rdim, (int32) grp->keys[pb->eb.range_month_dim],
+					if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
 															true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
 						return false;
 				}
@@ -910,7 +911,7 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 		else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
 			continue;
 		else
-			d0 = month_unit_start_date((int32) grp->keys[pb->eb.month_key_dim], ext->month_unit, &ok);
+			d0 = month_unit_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), ext->month_unit, &ok);
 		if (!ok)
 			return false;
 		if (!ext->month_shifted)
@@ -928,7 +929,7 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 			{
 				if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
 					continue;
-				if (!sift_agg_preagg_month_cell_matches(rdim, (int32) grp->keys[pb->eb.range_month_dim],
+				if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
 														true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
 					return false;
 			}

@@ -671,7 +671,7 @@ month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, in
 	}
 	if ((grp->dim_null_mask >> m->pb.eb.month_key_dim) & 1)
 		return false;
-	*d0_out = month_unit_start_date((int32) grp->keys[m->pb.eb.month_key_dim], unit, &ok);
+	*d0_out = month_unit_start_date(sift_agg_preagg_cell_month(&m->pb.pp->cube[m->pb.cube], grp, m->pb.eb.month_key_dim), unit, &ok);
 	*ok_out = ok;
 	return ok;
 }
@@ -726,7 +726,7 @@ sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, con
 		{
 			if (((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
 				!sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-													(int32) grp->keys[m->pb.eb.range_month_dim],
+													sift_agg_preagg_cell_month(&m->pb.pp->cube[m->pb.cube], grp, m->pb.eb.range_month_dim),
 													m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
 													m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0)
 				continue;

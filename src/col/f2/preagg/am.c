@@ -18,6 +18,7 @@ static const relopt_parse_elt preagg_relopt_tab[] = {
 	{"unnest", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, unnest)},
 	{"dims", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, dims)},
 	{"list_lookup", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, list_lookup)},
+	{"element_enum", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, element_enum)},
 	{"granularity", RELOPT_TYPE_ENUM, offsetof(SiftPreaggIndexOptions, granularity)}
 };
 
@@ -37,6 +38,7 @@ preagg_reloptions(Datum opts, bool validate)
 		add_string_reloption(preagg_relopt_kind, "unnest", "Shredded path to aggregate", NULL, NULL, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "dims", "Additional dimensions", NULL, NULL, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "list_lookup", "List dimension lookup", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "element_enum", "Text element for filtered counts", NULL, NULL, ShareUpdateExclusiveLock);
 		add_enum_reloption(preagg_relopt_kind, "granularity", "Rollup granularity", granularity, SIFT_PREAGG_PART, NULL, ShareUpdateExclusiveLock);
 	}
 	return (bytea *) build_reloptions(opts, validate, preagg_relopt_kind, sizeof(SiftPreaggIndexOptions), preagg_relopt_tab, lengthof(preagg_relopt_tab));
@@ -129,7 +131,8 @@ preagg_hash(Relation index, StringInfo out)
 			const int off = *(const int *) ((const char *) opts + preagg_relopt_tab[i].offset);
 			const char *value = off > 0 ? (const char *) opts + off : "";
 
-			appendStringInfo(out, " %zu:%s", strlen(value), value);
+			if (preagg_relopt_tab[i].offset != offsetof(SiftPreaggIndexOptions, element_enum) || off > 0)
+				appendStringInfo(out, " %zu:%s", strlen(value), value);
 		}
 }
 

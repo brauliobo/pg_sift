@@ -2,7 +2,7 @@
 d::timestamp|t
 t|t
 z AT TIME ZONE 'Etc/UTC'|t
-coarser buckets|t|t|t|t
+coarser buckets|t|t|t|t|t
 incompatible buckets|t|t|t
 group keys|t|t
 distinct and HLL|t|t

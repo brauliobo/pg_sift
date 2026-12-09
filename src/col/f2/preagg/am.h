@@ -13,6 +13,7 @@ typedef struct SiftPreaggIndexOptions
 	int         unnest;
 	int         dims;
 	int         list_lookup;
+	int         element_enum;
 	int         granularity;
 } SiftPreaggIndexOptions;
 
