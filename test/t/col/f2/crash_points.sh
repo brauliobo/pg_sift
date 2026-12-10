@@ -69,8 +69,8 @@ sql "$p" "VACUUM ev" >/dev/null
 check "f2_proj_refresh_post_p1_pre_p2: the refresh runs again and the projection is ready" \
 	test "$(sql "$p" "SELECT state FROM sift.status('by_k')")" == ready
 
-# a part older than the policy goes to object storage (a directory here) in VACUUM: uploaded, then its pages released by the manifest record. The store holds no object that is
-# neither a part a commit names (sift.tier_status) nor marked by a sweep as an orphan, which it deletes once the grace has passed
+# The tier fixture has a payload that requires a data stream. VACUUM uploads the old part, then its manifest record releases the local pages.
+# The store holds only objects a commit names or an orphan sweep marks for deletion.
 named_objects() { sql "$p" "SELECT substr(location, 8) FROM sift.tier_status"; }
 store_tracked() {
 	local named o
@@ -81,8 +81,9 @@ store_tracked() {
 }
 tier_setup() {
 	rm -rf "$STORE"
-	sql "$p" "DROP TABLE IF EXISTS tr" "CREATE TABLE tr (id int8, ts timestamp NOT NULL, v int) USING sift_table" \
-		"INSERT INTO tr SELECT i, timestamp '2020-01-01' + i * interval '1 hour', i % 100 FROM generate_series(1, 5000) i" "VACUUM (FREEZE) tr" \
+	sql "$p" "DROP TABLE IF EXISTS tr" "CREATE TABLE tr (id int8, ts timestamp NOT NULL, v int, pad text) USING sift_table" \
+		"INSERT INTO tr SELECT i, timestamp '2020-01-01' + i * interval '1 hour', i % 100, md5(i::text) FROM generate_series(1, 5000) i" \
+		"VACUUM (FREEZE) tr" \
 		"SELECT sift.set_tier_policy('tr', 'file://$STORE', '30 days')" >/dev/null || bail "tier setup failed"
 }
 for tag in f2_tier_upload_post_remote_pre_commit f2_tier_evict_post_p2; do
