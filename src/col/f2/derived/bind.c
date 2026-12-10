@@ -185,7 +185,7 @@ sift_derived_has_preagg(Relation base)
 {
 	const Oid	am = sift_catalog()->preagg_am;
 	const Oid	baseoid = RelationGetRelid(base);
-	Relation	heap = table_open(base->rd_index->indrelid, AccessShareLock);
+	Relation	heap = table_open(sift_rel_must_exist(base->rd_index->indrelid), AccessShareLock);
 	bool		found = false;
 
 	foreach_oid(oid, RelationGetIndexList(heap))

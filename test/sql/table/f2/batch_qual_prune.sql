@@ -23,6 +23,7 @@ INSERT INTO events SELECT i, 's' || g, 'c' || lpad(g::text, 2, '0'),
 	CASE WHEN i IN (40000, 40001) THEN 'NaN' WHEN i % 89 = 0 THEN NULL ELSE g * 100 + (i % 7) / 4.0 END,
 	CASE WHEN i = 70000 THEN 'NaN' WHEN i = 90000 THEN 'Infinity' WHEN i = 100000 THEN '-Infinity' ELSE g * 1.5 + (i % 3) / 1000.0 END,
 	jsonb_build_object('n', g, 'f', g + 0.5, 'b', g % 2 = 0, 't', 't' || g, 'd', (date '2026-01-01' + g)::text)
+-- Fill sixteen granules across both partitions to test pruning with separate part dictionaries.
 FROM generate_series(0, 131071) i, LATERAL (SELECT i / 8192 AS g) x;
 VACUUM (FREEZE, ANALYZE) events;
 

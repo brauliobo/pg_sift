@@ -26,6 +26,7 @@
 #include "core/memtrack.h"
 #include "agg/two/two.h"
 #include "core/compat.h"
+#include "core/sift.h"
 
 List *
 sift_agg_two_input_states(const CustomScanState *node)
@@ -249,7 +250,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 		volatile bool bailed_inner = false;
 		ErrorData *volatile raised = NULL;
 
-		PG_TRY();
+		SIFT_PG_TRY_QUIET();
 		{
 			if (src->nrt > 0)
 				ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
@@ -306,14 +307,14 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 				}
 			}
 		}
-		PG_CATCH();
+		SIFT_PG_CATCH_QUIET();
 		{
 			/* a cast error's strings live in icx; copy them out before that context is deleted */
 			MemoryContextSwitchTo(old_cx);
 			raised = CopyErrorData();
 			FlushErrorState();
 		}
-		PG_END_TRY();
+		SIFT_PG_END_TRY_QUIET();
 		MemoryContextSwitchTo(old_cx);
 		sift_agg_group_free(igroup);
 		MemoryContextDelete(icx);
