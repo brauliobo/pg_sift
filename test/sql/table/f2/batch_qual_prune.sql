@@ -1,26 +1,28 @@
 -- Batch quals such as text IN, C-ordered text ranges, numeric comparisons and lower(text) can prune by zone map, dictionary or skip index.
 -- Potentially raising JSON casts remain row filters. Check pruning and parity with sift.enable_agg = off.
 SET client_min_messages = warning;
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
 CREATE DOMAIN d_text AS text;
--- 16 granules of 8,192 rows: granule g holds status s<g>, code c<g>, amounts g * 100 + a fraction and documents of key n = g; the label of a few rows of granule 12 starts with the
+-- 16 groups of 8,192 rows: group g holds status s<g>, code c<g>, amounts g * 100 + a fraction and documents of key n = g; the label of a few rows of group 12 starts with the
 -- Kelvin sign, which lower() folds to k: the part that holds them is read for any lower(label) constant
 CREATE TABLE events (id int, status text, code text COLLATE "C", label text COLLATE "und-x-icu", tlabel text COLLATE "tr-x-icu", amt numeric(12,2), raw numeric, doc jsonb)
 	USING sift_table WITH (autovacuum_enabled = false);
 SELECT sift.table_set_option('events', 'key_order', 'id') IS NOT NULL AS key_order_set;
 SELECT sift.table_set_option('events', 'skip_index', 'status: bloom') IS NOT NULL AS skip_index_set;
 SELECT sift.table_set_paths('events', 'doc', 'doc->n int4, doc->f float8, doc->b bool, doc->t text') IS NOT NULL AS paths_set;
+-- Keep groups 0–7 and 8–15 in separate partitions so compaction preserves the dictionary boundary.
+SELECT sift._test_f2_split('events', 1, NULL, 65536) > 0 AS partition_split;
 INSERT INTO events SELECT i, 's' || g, 'c' || lpad(g::text, 2, '0'),
 	CASE WHEN i BETWEEN 100000 AND 100009 THEN U&'\212Aey' || g WHEN i % 37 = 0 THEN 'KEY' || g ELSE 'key' || g END,
 	CASE WHEN i % 41 = 0 THEN 'ITEM' || g ELSE 'item' || g END,
 	CASE WHEN i IN (40000, 40001) THEN 'NaN' WHEN i % 89 = 0 THEN NULL ELSE g * 100 + (i % 7) / 4.0 END,
 	CASE WHEN i = 70000 THEN 'NaN' WHEN i = 90000 THEN 'Infinity' WHEN i = 100000 THEN '-Infinity' ELSE g * 1.5 + (i % 3) / 1000.0 END,
 	jsonb_build_object('n', g, 'f', g + 0.5, 'b', g % 2 = 0, 't', 't' || g, 'd', (date '2026-01-01' + g)::text)
--- 131,072 rows: the bulk insert writes two parts of 65,536, so a part whose dictionary or skip index rules a clause out is pruned whole while the other is read
 FROM generate_series(0, 131071) i, LATERAL (SELECT i / 8192 AS g) x;
 VACUUM (FREEZE, ANALYZE) events;
 
@@ -157,3 +159,4 @@ SELECT w, pg_temp.fsame(w) FROM (VALUES
 
 DROP TABLE events, heap_events, wide, fdocs;
 DROP DOMAIN d_text;
+DROP EXTENSION pg_sift_test, pg_sift;

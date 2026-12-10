@@ -14,6 +14,7 @@ TESTING_REGRESS += table/f1/vacuum_truncate
 TESTING_REGRESS += table/f2/abort_scan_refs
 TESTING_REGRESS += table/f2/alter_type_prune
 TESTING_REGRESS += table/f2/autottl_rekey
+TESTING_REGRESS += table/f2/batch_qual_prune
 TESTING_REGRESS += table/f2/bitmap_lossy_col_delta
 TESTING_REGRESS += table/f2/blob_stream_fragmented
 TESTING_REGRESS += table/f2/cic_validate_budget
