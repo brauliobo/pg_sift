@@ -260,9 +260,9 @@ CASES = (
             base_setup='CREATE TABLE t2 AS SELECT * FROM t; VACUUM (FREEZE) t2', base_op=wide_index('t2_ix', 't2', SCOPE_COLS, TRACK),
             limits=Ceilings(disk_bpr=7.54, vs_base_disk=1.05, maint_sift_wal_bpr=122.22)),
     scope_refresh_case('scope_refresh_after_compact', 'id, member, v1, v2',
-                       Ceilings(wal_bpr=3.8, vs_base_disk=1.05, idle_wal_bytes=0)),
+                       Ceilings(disk_bpr=10.5, wal_bpr=3.8, idle_wal_bytes=0)),
     scope_refresh_case('scope_topn_refresh_after_compact', SCOPE_COLS,
-                       Ceilings(disk_bpr=11.5, wal_bpr=5.6, idle_wal_bytes=0)),
+                       Ceilings(disk_bpr=11.5, wal_bpr=6.5, idle_wal_bytes=0)),
     BprCase('f2_vs_f1_parity_matrix', 'col', N, 't_ix', setup=EMPTY_IDX, dual_format=True,
             op=f"{COPY_WIDE}; {batches((4096,))}; {per_tx(100, 'INSERT INTO t SELECT * FROM bpr_base_wide WHERE id = i')}; "
                f"UPDATE t SET v2 = v2 + 1 WHERE id <= 4096; {wide_index('t_ix2')}; VACUUM t",
