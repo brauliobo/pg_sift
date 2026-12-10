@@ -13,6 +13,7 @@
 #include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/index.h"
+#include "catalog/pg_am_d.h"
 #include "executor/executor.h"
 #include "storage/lmgr.h"
 #include "storage/read_stream.h"
@@ -191,6 +192,8 @@ cursor_fetch(void *ctx, const SiftL0HeapRef *ref, SiftHrefTuple *out)
 	htup = ExecFetchSlotHeapTuple(c->slot, false, &shouldFree);
 	out->frozen = HeapTupleHeaderXminFrozen(htup->t_data);
 	out->cmin = TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(htup->t_data)) ? HeapTupleHeaderGetCmin(htup->t_data) : 0;
+	if (shouldFree)
+		heap_freetuple(htup);
 	return true;
 }
 
@@ -249,7 +252,8 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 	c->rb = rb;
 	c->blks = palloc(Max(n, 1) * sizeof(BlockNumber));
 	c->nblks = sift_href_unique_blocks(refs, n, c->blks);
-	if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS)
+	/* A sift_table address is a virtual block: the heap stream would read it as a page of MAIN. */
+	if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS && c->heap->rd_rel->relam == HEAP_TABLE_AM_OID)
 		c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, next_block, c, 0);
 	c->held = InvalidBuffer;
 	return c;

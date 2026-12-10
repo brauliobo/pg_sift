@@ -23,8 +23,8 @@
 
 /*
  * The rows a view read of each slab, kept while the view is: a part this backend makes again from the descriptor is made from them. A process that did not list the view reads the slab
- * again, which its writers append to meanwhile (a directory of hot shards is read shard by shard and newest page first): only a standby lists a slab for a parallel scan, and there both
- * reads keep the rows the snapshot of the statement sees, the same rows (seen_rows)
+ * again, which its writers append to meanwhile (a directory of hot shards is read shard by shard and newest page first): a primary lists a slab for a parallel scan only when its flush
+ * does not land, and a standby always does; on a standby both reads keep the rows the snapshot of the statement sees, the same rows (seen_rows)
  */
 typedef struct SlabRows
 {
@@ -277,6 +277,7 @@ sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 {
 	const SiftPlanSnapshot *snap;
 	bool		saw_slab = false;
+	bool		unflushed = false;
 
 	if (RecoveryInProgress())
 		return sift_f2_view(rel, store, mcxt);
@@ -287,8 +288,11 @@ sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 		if (snap->tails[i].l0_head != InvalidBlockNumber)
 		{
 			saw_slab = true;
-			/* Re-fetch even when flush returns false: another backend may have just flushed it. */
-			(void) sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec);
+			/* A flush that does not land (lock held, chain moved, step spent) still holds those rows. */
+			if (!sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec))
+				unflushed = true;
 		}
+	if (unflushed)
+		return sift_f2_slab_view(rel, store, sift_plan_hydrated_get(rel, mcxt), mcxt);
 	return saw_slab ? sift_plan_hydrated_get(rel, mcxt) : snap;
 }

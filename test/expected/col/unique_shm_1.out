@@ -461,11 +461,12 @@ SELECT oc.opcname FROM pg_index x JOIN pg_opclass oc ON oc.oid = x.indclass[0] W
  col_int4_ops
 (1 row)
 
--- a sift_col index of a sift_table is refused as before
+-- a sift_col index of a sift_table still refuses the default ctid tombstones
 CREATE TABLE tbl_t (id int, v text) USING sift_table;
 CREATE UNIQUE INDEX tbl_i ON tbl_t USING sift_col (id);
-ERROR:  sift_col indexes require a heap table
-HINT:  Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.
+ERROR:  track_changes: table "tbl_t" is not a heap table
+DETAIL:  track_changes = 'ctid' tombstones the heap address of a row version.
+HINT:  WITH (track_changes = 'off') builds the index without it: reads of the index check the heap.
 -- every pair of types of an equality in a typed family has the two-argument comparison function of its btree family as FUNCTION 1 (what a row comparison and an ordering index ask for)
 SELECT f.opfname, count(*) AS pairs, count(p.amproc) AS with_cmp, bool_and(pr.pronargs = 2) AS two_args
 FROM pg_amop ao JOIN pg_opfamily f ON f.oid = ao.amopfamily JOIN pg_am a ON a.oid = f.opfmethod AND a.amname = 'sift_col'

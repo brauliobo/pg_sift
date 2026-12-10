@@ -275,7 +275,7 @@ END $$;
 SELECT * FROM f1_res;
 SELECT oc.opcname FROM pg_index x JOIN pg_opclass oc ON oc.oid = x.indclass[0] WHERE x.indexrelid = 'f1_i'::regclass;
 
--- a sift_col index of a sift_table is refused as before
+-- a sift_col index of a sift_table still refuses the default ctid tombstones
 CREATE TABLE tbl_t (id int, v text) USING sift_table;
 CREATE UNIQUE INDEX tbl_i ON tbl_t USING sift_col (id);
 

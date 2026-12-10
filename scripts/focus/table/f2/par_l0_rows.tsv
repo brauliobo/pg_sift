@@ -1,0 +1,1 @@
+table/f2/par_l0_rows	src/col/f2/l0/slab_flush.c:sift_l0_slab_flush src/col/f2/slab_view.c:sift_f2_parallel_view src/table/f2/scan.c:sift_tbl_f2_parallelscan_estimate

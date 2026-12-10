@@ -5,7 +5,6 @@
 #include "postgres.h"
 #include <math.h>
 #include "col/granule/granule.h"
-
 #include "access/htup_details.h"
 #include "access/table.h"
 #include "access/tableam.h"
@@ -22,6 +21,7 @@
 #include "utils/pg_lsn.h"
 
 #include "col/f2/f2.h"
+#include "table/dispatch.h"
 #include "col/f2/heap_probe.h"
 #include "col/f2/lookup/decl.h"
 #include "col/pg.h"
@@ -841,7 +841,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_f2_build_stats_reset();
 	last_sample_bytes = 0;
 #endif
-	if (heap->rd_tableam != GetHeapamTableAmRoutine())
+	if (heap->rd_tableam != GetHeapamTableAmRoutine() && !sift_tbl_is_table(heap))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes require a heap table"),
 						errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
 	info->ii_ParallelWorkers = sift_f2_build_workers(heap, info);

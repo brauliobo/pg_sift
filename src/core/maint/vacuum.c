@@ -25,6 +25,9 @@
 #include "core/sql/sql.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
+#ifdef SIFT_TESTING
+#include "core/shm/dsmreg.h"
+#endif
 
 typedef struct BulkDelete
 {
@@ -257,7 +260,13 @@ vacuumcleanup_index(void *arg)
 		if (ops->vacuum_net)
 			ops->vacuum_net(index);
 		sift_progress_phase(index, "merge");
-		limited = vacuum_merge(ops, index, info->message_level);
+#ifdef SIFT_TESTING
+		/* Keep a fully dead segment: its rewrite would drop the short dead-posting table the next refresh leaves in place. */
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bm25_short_dead") != NULL)
+			limited = false;
+		else
+#endif
+			limited = vacuum_merge(ops, index, info->message_level);
 		sift_mem_assert_within(&mt_index_vacuum);
 		SIFT_TEST_GATE(sift_test_cleanup_gate, 2);
 		if (ops->vacuum_refresh)

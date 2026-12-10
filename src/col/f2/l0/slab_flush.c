@@ -15,6 +15,9 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+#ifdef SIFT_TESTING
+#include "core/shm/dsmreg.h"
+#endif
 
 bool
 sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry)
@@ -70,6 +73,10 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
 	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget()))
 		return false;
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_slab_flush_skip") != NULL)
+		return false;
+#endif
 	for (;;)
 	{
 		SiftPartTailView tv;

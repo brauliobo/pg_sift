@@ -47,6 +47,7 @@ TESTING_REGRESS += table/f2/lock_savepoint_promote
 TESTING_REGRESS += table/f2/merge_promote
 TESTING_REGRESS += table/f2/native_strings_legacy
 TESTING_REGRESS += table/f2/owner_sql_search_path
+TESTING_REGRESS += table/f2/par_l0_rows
 TESTING_REGRESS += table/f2/par_scan_savepoint
 TESTING_REGRESS += table/f2/parity
 TESTING_REGRESS += table/f2/partition_point

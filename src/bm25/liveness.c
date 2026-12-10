@@ -469,7 +469,8 @@ sift_seg_term_stats(SiftSegment *seg, SiftTermInfo *info)
 		{
 			double		f = (double) (seg->hdr->ndocs - kh->ndead) / (double) (seg->hdr->ndocs - kh->tbl_ndead);
 
-			info->ldf = Max(1, (uint32) (info->ldf * f + 0.5));
+			/* No live doc remains: a term of the segment has no posting. A positive share keeps one so a term that may still be live is not rounded away. */
+			info->ldf = f == 0.0 ? 0 : Max(1, (uint32) (info->ldf * f + 0.5));
 		}
 	}
 	else

@@ -81,7 +81,7 @@ $$);
  17 | rrd_owner | ALTER TABLE rrd.docs SET TABLESPACE pg_default                                                         | ok
  18 | rrd_owner | SELECT count(*) FROM rrd.docs WHERE body @@> 'alpha'                                                   | ok: (300)
  19 | rrd_owner | ALTER TABLE rrd.docs SET SCHEMA rrd2                                                                   | ok
- 20 | rrd_owner | ALTER TABLE rrd2.docs SET ACCESS METHOD sift_table                                                     | ERROR: sift_col indexes require a heap table
+ 20 | rrd_owner | ALTER TABLE rrd2.docs SET ACCESS METHOD sift_table                                                     | ERROR: track_changes: table "docs" is not a heap table
  21 | rrd_owner | DROP INDEX rrd2.docs_col                                                                               | ok
  22 | rrd_owner | ALTER TABLE rrd2.docs SET ACCESS METHOD sift_table                                                     | ok
  23 | rrd_owner | ALTER TABLE rrd2.docs ALTER COLUMN doc TYPE json USING doc::json                                       | ok
@@ -317,7 +317,7 @@ $$);
   4 | rrd_owner  | CREATE TABLE rrd.part_3 (id int, body text, g int)                                            | ok
   5 | rrd_owner  | INSERT INTO rrd.part SELECT i, 'alpha beta ' || i, i % 3 FROM generate_series(0, 199) i       | ok (200)
   6 | rrd_owner  | CREATE INDEX part_idx ON rrd.part USING sift (body)                                           | ok
-  7 | rrd_owner  | CREATE INDEX part_col ON rrd.part USING sift_col (id, g)                                      | ERROR: sift_col indexes require a heap table
+  7 | rrd_owner  | CREATE INDEX part_col ON rrd.part USING sift_col (id, g)                                      | ERROR: track_changes: table "part_2" is not a heap table
   8 | rrd_owner  | CREATE INDEX part_1_idx ON rrd.part_1 USING sift (body)                                       | ok
   9 | rrd_owner  | CREATE INDEX part_3_idx ON rrd.part_3 USING sift (body)                                       | ok
  10 | rrd_owner  | ALTER TABLE rrd.part ATTACH PARTITION rrd.part_3 FOR VALUES FROM (200) TO (300)               | ok

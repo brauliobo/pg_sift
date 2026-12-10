@@ -8,6 +8,7 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
+#include "catalog/pg_am_d.h"
 #include "miscadmin.h"
 #include "storage/predicate.h"
 
@@ -28,6 +29,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+#include "core/catname.h"
 #include "core/sift.h"
 
 typedef struct UncommittedLayout
@@ -418,6 +420,21 @@ fused_run(Relation rel, const SiftStagePart *p, const DelRun *run)
 		!sift_l0_hot_active(rel, p->part_id);
 }
 
+/* References name tuples of a heap. A sift_table stores virtual addresses, so an index on it keeps the rows. */
+static bool
+index_over_heap(Relation rel)
+{
+	Relation	heap;
+	bool		heapam;
+
+	if (rel->rd_rel->relkind != RELKIND_INDEX)
+		return false;
+	heap = relation_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
+	heapam = heap->rd_rel->relam == HEAP_TABLE_AM_OID;
+	relation_close(heap, AccessShareLock);
+	return heapam;
+}
+
 /* The rows of a partition of an index over a heap as references to the tuples the heap holds: the rows are not written */
 static SiftL0Append
 append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
@@ -543,7 +560,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
-	if (!st->by_value && store->host->host_kind == SIFT_F2_HOST_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
+	if (!st->by_value && store->host->host_kind == SIFT_F2_HOST_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX && index_over_heap(rel))
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done == SIFT_L0_NO_ROOM)
 	{

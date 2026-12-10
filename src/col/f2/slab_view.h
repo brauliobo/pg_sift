@@ -28,7 +28,8 @@ extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *stor
 
 /*
  * The view a parallel scan lists its units from, in mcxt: on a primary the slabs are written out as parts first and the view lists none, so that every participant opens the parts the leader
- * listed. A slab that writers start after the flush holds no row the snapshot of the scan sees: it was taken before, and a transaction appends its rows before it commits.
+ * listed. A flush that does not land leaves that slab in the view. A slab that writers start after the flush holds no row the snapshot of the scan sees: it was taken before, and a
+ * transaction appends its rows before it commits.
  */
 extern const SiftPlanSnapshot *sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
 
