@@ -291,7 +291,7 @@ proj_build_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 }
 
 static bool
-proj_reuse_part(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
+proj_reuse_part(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	const SiftPartDesc *part = &source->part;
 	SiftProjLink link;

@@ -13,6 +13,8 @@
  * DLST v1: offsets are relative to this header. The optional predicate is SQL
  * text without a terminator. A dictionary is a uint32 string count followed
  * by count + 1 uint32 offsets into its concatenated, bytewise-sorted strings.
+ * The aligned space between the dictionaries and PAG2 can hold a bitmap of
+ * granules that use a lookup. Without it the header flags apply to every granule.
  * The embedded PAG2 uses ordinary part leaves except for its derived dims.
  */
 typedef struct SiftDerivedListHdr
@@ -46,10 +48,20 @@ typedef struct SiftDerivedListPart
 	SiftPartDict dict[2];
 	SiftPreaggPart *preagg;
 	char	   *where;
+	const uint8 *dependent;
+	bool		lookup_stale;
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
+static inline uint64
+sift_derived_list_dependency_bytes(uint32 ng)
+{
+	return ((uint64) ng + 7) / 8;
+}
+
+extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
+extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
 extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);

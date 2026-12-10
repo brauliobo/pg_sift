@@ -9,7 +9,6 @@
 
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
-#include "col/f2/del/delvec_delta.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "col/f2/proj/overlay.h"
@@ -200,11 +199,6 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	MemoryContext old;
 	const SiftPart *part;
 	const SiftGranuleDesc *dir;
-	const SiftDvHeaderData *hdr;
-	uint16	   *grows;
-	uint64		len;
-	SiftDvHorizon hz;
-	const char *why;
 
 	if (stored->dv_part_gen == record->link.derived_gen)
 		return stored->dv;
@@ -212,20 +206,10 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	MemoryContextReset(stored->dv_cx);
 	old = MemoryContextSwitchTo(stored->dv_cx);
 	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
-	hdr = sift_part_read_section(stored->index, part, SEC_DELVEC, &len);
-	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
-		hdr->ngranules != o->part->hdr.ngranules || hdr->dv_gen == 0 || hdr->dv_gen > record->link.src_dv_gen)
-		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector.");
-	grows = palloc_array(uint16, hdr->ngranules);
-	for (uint32 g = 0; g < hdr->ngranules; g++)
-		grows[g] = dir[g].nrows;
-	sift_dvd_horizon_open(&hz);
-	stored->dv = sift_dvd_deserialize((const char *) hdr, (uint32) len, o->desc->part_gen, hdr->dv_gen, grows, &hz.ops, &why);
-	if (stored->dv == NULL)
-		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector: %s.", why);
+	if (part->hdr.ngranules != o->part->hdr.ngranules)
+		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has a different granule count from its base part.");
+	stored->dv = sift_preagg_packed_dv(stored->index, record, part, dir);
 	stored->dv_part_gen = record->link.derived_gen;
-	pfree(grows);
-	pfree((void *) hdr);
 	MemoryContextSwitchTo(old);
 	return stored->dv;
 }
@@ -244,7 +228,6 @@ packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record
 		return dead == 0;
 	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;
 }
-
 const SiftDerivedRecord *
 sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 {

@@ -7,7 +7,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/sketch.h"
 #include "col/f2/preagg/distinct.h"
-#include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/v2_int.h"
 #include "core/limits.h"
 #include "core/par/arena.h"
 #include "core/page_io.h"
@@ -121,6 +121,16 @@ sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
 	return base <= slen && sift_range_within(off, len, slen - base);
 }
 
+static void
+check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, const uint32 *dir, uint32 ng, uint64 len)
+{
+	if (dir[0] != 0)
+		CORRUPT(rel, part, "the start of a cube's cell directory");
+	for (uint32 g = 0; g < ng; g++)
+		if (!sift_pag_gran_cells_ok(cd, dir, g, len))
+			CORRUPT(rel, part, "the cells of a granule");
+}
+
 void
 sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
 {
@@ -142,9 +152,8 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 
 		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
 		preagg_read(rel, pp, cd->gran_dir_off, bytes, r->dir);
+		check_granule_dir(rel, pp->part, cd, r->dir, pp->hdr.ngranules, pp->sec_len);
 	}
-	if (!sift_pag_gran_cells_ok(cd, r->dir, g, pp->sec_len))
-		CORRUPT(rel, pp->part, "the cells of a granule");
 	from = cd->cells_off + (uint64) r->dir[g] * size;
 	to = cd->cells_off + (uint64) r->dir[g + 1] * size;
 	len = to - from;
@@ -394,6 +403,60 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 	return cells->len + dist->len - before;
 }
 
+bool
+sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPart *src, const char *sec,
+						   uint32 g, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg)
+{
+	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	bool complete = true;
+
+	SIFT_INVARIANT(src->hdr.ncubes == b->plan.ncubes, "the rebuilt preaggregate keeps its cube count");
+	sift_preagg_budget_add_granule(b->budget, gd->data_len, gd->nrows, b->plan.ncols);
+	for (int k = 0; k < b->plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &src->cube[k];
+		const uint32 *dir = (const uint32 *) (sec + cd->gran_dir_off);
+		const uint64 at = b->cells[k].len, dat = b->dist.len;
+		const uint32 csize = sift_pag_cell_size(cd);
+		const bool elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
+		const bool exempt = (b->plan.exempt >> k) & 1;
+		uint64 bytes;
+		uint64 ncells;
+		bool fits;
+
+		SIFT_INVARIANT(csize == sift_pag_cell_size(&b->plan.cube[k]), "the rebuilt preaggregate keeps its cube cell size");
+		b->first[k][g] = b->ncells[k];
+		bytes = copy_cells(rel, src->part, sec, src->sec_len, cd, dir, g, &b->cells[k], &b->dist);
+		ncells = b->cells[k].len / csize;
+		fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, ncells) &&
+			(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
+		if (fits && map_key != NULL)
+			for (uint64 i = at; fits && i < b->cells[k].len; i += csize)
+			{
+				SiftPreaggGroupHdr *group = (SiftPreaggGroupHdr *) (b->cells[k].data + i);
+
+				for (int d = 0; fits && d < cd->ndims; d++)
+					if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE && !(group->dim_null_mask & (1 << d)))
+						fits = map_key(arg, cd->dim_leaf[d] - SIFT_DERIVED_LEAF_BASE, &group->keys[d]);
+			}
+		if (fits)
+		{
+			sift_preagg_budget_use(b->budget, exempt, elements, bytes);
+			b->ncells[k] = ncells;
+			b->cube_flags[k] |= cd->flags & SIFT_PCUBE_NULL_GROUPS;
+		}
+		else
+		{
+			b->cells[k].len = at;
+			b->dist.len = dat;
+		}
+		b->first[k][g + 1] = b->ncells[k];
+		complete &= fits;
+	}
+	MemoryContextSwitchTo(old);
+	return complete;
+}
+
 /*
  * The cells of the first part are kept as they are; those of the parts after it are kept while the cubes of the joined part stay within the budget of a part (SiftPreaggBudget) over the bytes of
  * its granules so far, as if it had been written whole: a granule a cube leaves out is marked in dir (SIFT_GDESC_PREAGG_SKIP)
@@ -473,8 +536,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 				pfree(sec);
 				goto done;
 			}
-			if (cd[k].cells_off + (uint64) pf[hdr->ngranules] * sift_pag_cell_size(&cd[k]) > slen)
-				CORRUPT(rel, src[i], "the cells of a cube");
+			check_granule_dir(rel, src[i], &cd[k], pf, hdr->ngranules, slen);
 			cube[k].flags |= cd[k].flags;
 		}
 		for (uint32 g = 0; g < hdr->ngranules; g++)

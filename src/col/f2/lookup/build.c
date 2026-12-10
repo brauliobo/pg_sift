@@ -8,6 +8,7 @@
 #include "col/f2/lookup/cache.h"
 #include "col/f2/preagg/elem.h"
 #include "core/memtrack.h"
+#include "core/page_io.h"
 
 #define DERIVED_ELEMENT_BYTES 128
 #define DERIVED_ROW_SLACK (UINT64CONST(2) << 20)
@@ -44,6 +45,8 @@ struct SiftDerivedListBuild
 	SiftPreaggBudget budget;
 	bool		skip;
 	bool		explicit_plan;
+	uint8	   *dependent;
+	uint32		ndependent;
 };
 
 static uint32
@@ -231,11 +234,11 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	return b;
 }
 
-static SiftDerivedListBuild *
-begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
-		   uint64 cap, SiftDerivedListBuildView *view, bool bypass_only)
+SiftDerivedListBuild *
+sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
+							   SiftDerivedListBuildView *view, bool track_granules)
 {
-	SiftDerivedListBuild *b = begin(source, ncols, view);
+	SiftDerivedListBuild *b = begin(source, plan->ncols, view);
 
 	if (b != NULL)
 	{
@@ -244,33 +247,15 @@ begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *
 
 		definition.ncols += b->h.n_out;
 		b->explicit_plan = true;
-		if (bypass_only)
+		if (track_granules)
+		{
 			b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
-		b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
-		b->pa = sift_preagg_v2_begin(&definition, ng, cap != 0 ? &b->budget : NULL);
+			b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
+		}
+		b->pa = sift_preagg_v2_begin(&definition, ng, NULL);
 		MemoryContextSwitchTo(old);
 	}
 	return b;
-}
-
-SiftDerivedListBuild *
-sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng)
-{
-	return sift_derived_list_begin_on_view(source, ncols, plan, ng, NULL, false);
-}
-
-SiftDerivedListBuild *
-sift_derived_list_begin_on_view(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
-							   SiftDerivedListBuildView *view, bool bypass_only)
-{
-	return begin_plan(source, ncols, plan, ng, 0, view, bypass_only);
-}
-
-SiftDerivedListBuild *
-sift_derived_list_begin_granule(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint64 cap,
-							   SiftDerivedListBuildView *view)
-{
-	return begin_plan(source, plan->ncols, plan, 1, cap, view, true);
 }
 
 static bool
@@ -299,18 +284,23 @@ static bool
 dict_intern(SiftDerivedListBuild *b, int i, const char *p, uint32 len, uint32 hash, uint32 *code_out)
 {
 	DictKey		dkey = {.p = p,.len = len,.hash = hash};
-	bool		found;
-	DictEntry  *d = hash_search(b->dict[i], &dkey, HASH_ENTER, &found);
+	DictEntry  *d = hash_search(b->dict[i], &dkey, HASH_FIND, NULL);
 
-	if (!found)
+	if (d == NULL)
 	{
 		MemoryContext old;
 		char	   *copy;
 
-		d->code = hash_get_num_entries(b->dict[i]) - 1;
-		b->dict_bytes[i] += (uint64) len + sizeof(uint32);
-		if (b->dict_bytes[i] > DERIVED_DICT_BYTES)
+		const uint64 bytes = (uint64) len + sizeof(uint32);
+
+		if (b->dict_bytes[i] + bytes > DERIVED_DICT_BYTES)
+		{
+			b->skip = true;
 			return false;
+		}
+		d = hash_search(b->dict[i], &dkey, HASH_ENTER, NULL);
+		d->code = hash_get_num_entries(b->dict[i]) - 1;
+		b->dict_bytes[i] += bytes;
 		old = MemoryContextSwitchTo(b->cx);
 		copy = palloc(len + 1);
 		if (len > 0)
@@ -325,7 +315,7 @@ dict_intern(SiftDerivedListBuild *b, int i, const char *p, uint32 len, uint32 ha
 }
 
 static bool
-derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, const bool *selected, SiftColIn *out)
+derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, const bool *selected, SiftColIn *out, bool *dependent)
 {
 	SiftDerivedListCache *c = b->cache;
 	const SiftColIn *fk = &cols[c->r.fk];
@@ -352,7 +342,7 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 		if (selected != NULL && !selected[row])
 			continue;
 		if (!bypass && list->eoff[row] != list->eoff[row + 1])
-			b->h.flags &= ~SIFT_DERIVED_LIST_BYPASS_ONLY;
+			*dependent = true;
 		if (!bypass && !(fk->isnull && fk->isnull[row]) && !sift_derived_cache_entity(c, fk->i[row], &attr))
 			return false;
 
@@ -457,6 +447,69 @@ sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp)
 	MemoryContextSwitchTo(old);
 }
 
+static void
+mark_dependent(SiftDerivedListBuild *b, uint32 g)
+{
+	b->h.flags &= ~SIFT_DERIVED_LIST_BYPASS_ONLY;
+	if (b->dependent != NULL)
+	{
+		b->dependent[g / 8] |= UINT8_C(1) << (g % 8);
+		b->ndependent++;
+	}
+}
+
+typedef struct LookupCopy
+{
+	SiftDerivedListBuild *build;
+	const SiftDerivedListPart *src;
+} LookupCopy;
+
+static bool
+copy_key(void *arg, int leaf, int64 *key)
+{
+	const LookupCopy *copy = arg;
+	const SiftPartDict *dict = &copy->src->dict[leaf];
+	uint32 code, off, len;
+
+	if ((uint64) *key >= dict->n)
+		SIFT_SEG_CORRUPT(copy->src->source, copy->src->preagg->part->hdr.part_gen,
+						 "The derived list cell uses a code outside its dictionary.");
+	off = dict->off[*key];
+	len = dict->off[*key + 1] - off;
+	if (!dict_intern(copy->build, leaf, dict->bytes + off, len, sift_derived_str_hash(dict->bytes + off, len), &code))
+		return false;
+	*key = code;
+	return true;
+}
+
+bool
+sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src)
+{
+	const bool current = sift_derived_list_mvcc_ok(src, b->cache->snap);
+
+	if (current)
+		sift_derived_list_unlock(src);
+	return current;
+}
+
+bool
+sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
+							  uint32 g, const SiftGranuleDesc *gd)
+{
+	LookupCopy copy = {.build = b,.src = src};
+
+	if (sift_derived_list_granule_dependent(src, g))
+		mark_dependent(b, g);
+	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, gd, copy_key, &copy);
+}
+
+void
+sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g)
+{
+	if (b->pa != NULL)
+		sift_preagg_v2_skip_granule(b->pa, g);
+}
+
 void
 sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected)
 {
@@ -465,13 +518,14 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	const SiftDictEnc **adict;
 	int			n;
 	const SiftListLookupResolved *r;
+	bool		dependent = false;
+	bool		derived;
 
 	if (!b || b->skip)
 		return;
 	if (!derive_granule_ok(b, cols, nrows, selected))
 	{
-		if (b->pa)
-			sift_preagg_v2_skip_granule(b->pa, g);
+		sift_derived_list_skip_granule(b, g);
 		return;
 	}
 	r = &b->cache->r;
@@ -482,17 +536,18 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	memcpy(all, cols, b->ncols * sizeof(*all));
 	if (dicts)
 		memcpy(adict, dicts, b->ncols * sizeof(*adict));
-	if (!derive(b, cols, adict, nrows, selected, all + b->ncols))
+	derived = derive(b, cols, adict, nrows, selected, all + b->ncols, &dependent);
+	MemoryContextReset(b->cache->scratch_cx);
+	if (dependent || !derived)
+		mark_dependent(b, g);
+	if (!derived)
 	{
-		b->skip = !b->explicit_plan;
-		if (b->pa != NULL)
-			sift_preagg_v2_skip_granule(b->pa, g);
-		MemoryContextReset(b->cache->scratch_cx);
+		b->skip |= !b->explicit_plan;
+		sift_derived_list_skip_granule(b, g);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(b->granule);
 		return;
 	}
-	MemoryContextReset(b->cache->scratch_cx);
 	if (!b->skip && !b->pa)
 	{
 		SiftPreaggPlan plan = {0};
@@ -577,7 +632,7 @@ cell_cmp(const void *a, const void *b)
 }
 
 static void
-virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint32 **rank)
+virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint64 len, uint32 **rank)
 {
 	SiftPreaggCubeDesc *cubes = (SiftPreaggCubeDesc *) ((char *) pa + pa->cubes_off);
 
@@ -588,6 +643,9 @@ virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint32 **rank)
 		uint32		cell = sift_pag_cell_size(cd);
 		char	   *cells = (char *) pa + cd->cells_off;
 
+		SIFT_INVARIANT(dir[0] == 0, "lookup granule directory begins at zero");
+		for (uint32 g = 0; g < pa->ngranules; g++)
+			SIFT_INVARIANT(sift_pag_gran_cells_ok(cd, dir, g, len), "lookup granule %u has an invalid cell range", g);
 		for (int d = 0; d < cd->ndims; d++)
 		{
 			int			i = cd->dim_leaf[d] - b->ncols;
@@ -600,7 +658,11 @@ virtualize(SiftDerivedListBuild *b, SiftPreaggSecHdr *pa, uint32 **rank)
 				SiftPreaggGroupHdr *gh = (SiftPreaggGroupHdr *) (cells + (uint64) k * cell);
 
 				if (!(gh->dim_null_mask & (1 << d)))
+				{
+					SIFT_INVARIANT((uint64) gh->keys[d] < b->dict_entries[i].len / sizeof(DictEntry *),
+								   "lookup cell dictionary code was interned");
 					gh->keys[d] = rank[i][gh->keys[d]];
+				}
 			}
 		}
 		for (uint32 g = 0; g < pa->ngranules; g++)
@@ -659,8 +721,13 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len)
 				rank[i] = put_dict(&b->dict_entries[i], &out);
 				h->dict_len[i] = out.len - h->dict_off[i];
 			}
-			virtualize(b, pa, rank);
+			virtualize(b, pa, pa_len, rank);
 			sift_part_buf_pad8(&out);
+			if (b->ndependent > 0 && b->ndependent < ng)
+			{
+				sift_part_buf_append(&out, b->dependent, sift_derived_list_dependency_bytes(ng));
+				sift_part_buf_pad8(&out);
+			}
 			h->preagg_off = out.len;
 			h->preagg_len = pa_len;
 			sift_part_buf_append(&out, pa, pa_len);

@@ -1,6 +1,7 @@
 /*
  * col/f2/part/read.c - the bytes of an opened part of format major 2: its sections, its pages and the ranges of its stream (col/f2/part/format.h).
  */
+#include "core/limits.h"
 #include "core/host.h"
 
 #include "executor/instrument.h"
@@ -493,8 +494,11 @@ decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 	entry = &decoded[sec - part->secdir];
 	if (entry->data == NULL)
 	{
-		char *stored = read_stored_section(rel, part, sec);
+		char *stored;
 
+		if (sec->len >= SIFT_SEC_DECOMP_MAX)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Compressed section 0x%04x exceeds its size limit.", sec->tag);
+		stored = read_stored_section(rel, part, sec);
 		entry->data = sift_part_decompress_section(rel, part, sec, stored, cx, &entry->len);
 		pfree(stored);
 	}
@@ -524,7 +528,6 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 	*len = sec->len;
 	return read_stored_section(rel, part, sec);
 }
-
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {

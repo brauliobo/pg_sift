@@ -31,18 +31,19 @@ typedef struct SiftDerivedListBuildView
 extern SiftDerivedListBuildView sift_derived_list_prepare(Relation index);
 extern void sift_derived_list_view_end(SiftDerivedListBuildView *view);
 extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows);
-extern SiftDerivedListBuild *sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng);
-extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
-															SiftDerivedListBuildView *view, bool bypass_only);
+extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
+															SiftDerivedListBuildView *view, bool track_granules);
+extern bool sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src);
+extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
+										   uint32 g, const SiftGranuleDesc *gd);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
+extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);
 extern void sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected);
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 
 extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLookupSource *source);
-extern SiftDerivedListBuild *sift_derived_list_begin_granule(const SiftListLookupSource *source, const SiftPreaggPlan *plan,
-															uint64 cap, SiftDerivedListBuildView *view);
 
 #ifdef SIFT_TESTING
 extern int sift_test_derived_entity_batches;

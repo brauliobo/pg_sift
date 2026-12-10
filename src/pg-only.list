@@ -867,6 +867,7 @@ col/f2/preagg/spec.c
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2.h
+col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
 col/f2/pred/pred.c
 col/f2/pred/pred.h

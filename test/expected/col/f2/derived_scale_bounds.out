@@ -30,4 +30,10 @@ orders_map|t|t
 orders_items|t|t
 items|t|t|t
 map|t|t|t
+map refresh|256
+items refresh|256
+items|t|t
+map|t|t
+lookup bypass|t|t
+lookup refresh|t|t|t
 packed integrity|t

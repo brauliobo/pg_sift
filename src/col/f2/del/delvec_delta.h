@@ -64,6 +64,10 @@ typedef struct SiftDvOps
 
 /* The serialized form of the vector, with the palette where it pays: palloc'd, *len its bytes */
 extern char *sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *len);
+/* Packed granule preaggregates keep their source row counts after the settled vector. */
+extern char *sift_dvd_serialize_packed(const SiftDv *dv, const SiftGranuleDesc *dir, const SiftDvOps *ops, uint64 *len);
+extern SiftDv *sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const SiftGranuleDesc *dir,
+										const SiftDvOps *ops, const char **why);
 
 /* The serialized form made one granule at a time, in ascending granule order: a granule of rows, or one whose entry and bytes are another stream's and are copied as they are */
 typedef struct SiftDvBuilder SiftDvBuilder;

@@ -281,7 +281,10 @@ decode_granule(SiftDvGran *g, const SiftDvGranuleEntry *e, const SiftDvGranuleEn
 	if (e->granule_id >= h->ngranules || (prev != NULL && e->granule_id <= prev->granule_id) || e->ndead == 0)
 		return "the deletion vector lists a granule out of order";
 	g->granule_id = e->granule_id;
-	g->granule_rows = nr = granule_rows[g->granule_id];
+	nr = granule_rows[e->granule_id];
+	if (nr > SIFT_GRANULE_ROWS || e->ndead > nr)
+		return "a granule of the deletion vector has too many dead rows";
+	g->granule_rows = nr;
 	g->ndead = e->ndead;
 	g->xid_max = e->xid_max;
 	g->rows = palloc(g->ndead * sizeof(uint16));
@@ -300,9 +303,15 @@ decode_granule(SiftDvGran *g, const SiftDvGranuleEntry *e, const SiftDvGranuleEn
 		const uint8 *bm = (const uint8 *) bytes + e->payload_off;
 		int			k = 0;
 
-		for (uint32 r = 0; r < nr && k < g->ndead; r++)
-			if ((bm[r >> 3] >> (r & 7)) & 1)
-				g->rows[k++] = r;
+		for (uint32 i = 0; i < SIFT_DV_BITMAP_BYTES; i++)
+			for (uint32 bits = bm[i]; bits != 0; bits &= bits - 1)
+			{
+				const uint32 row = i * 8 + pg_rightmost_one_pos32(bits);
+
+				if (row >= nr || k == g->ndead)
+					return "the bitmap of a granule has extra or out of range dead rows";
+				g->rows[k++] = row;
+			}
 		if (k != g->ndead)
 			return "the bitmap of a granule holds another count of dead rows than its entry";
 	}
@@ -482,6 +491,41 @@ sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_g
 		pfree(dv);
 		return NULL;
 	}
+	return dv;
+}
+
+SiftDv *
+sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const SiftGranuleDesc *dir,
+							const SiftDvOps *ops, const char **why)
+{
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
+	uint64		tail, rows = 0;
+	bool		packed;
+	uint16	   *grows;
+	SiftDv	   *dv = NULL;
+
+	*why = "the packed deletion vector has invalid base granule row counts";
+	if (len < sizeof(*h) || (h->flags & SIFT_DV_FLAG_DELTA_TAIL) || h->stream_len < sizeof(*h))
+		return NULL;
+	tail = (uint64) h->ngranules * sizeof(uint16);
+	packed = len == h->stream_len + tail;
+	if (!packed && !(dir != NULL && len == h->stream_len))
+		return NULL;
+	grows = palloc_array(uint16, h->ngranules);
+	if (packed)
+		memcpy(grows, bytes + h->stream_len, (Size) tail);
+	for (uint32 g = 0; g < h->ngranules; g++)
+	{
+		if (!packed)
+			grows[g] = dir[g].nrows;
+		if (grows[g] == 0 || grows[g] > SIFT_GRANULE_ROWS || (dir != NULL && grows[g] != dir[g].nrows))
+			goto done;
+		rows += grows[g];
+	}
+	if (rows == nrows)
+		dv = sift_dvd_deserialize(bytes, h->stream_len, h->part_gen, h->dv_gen, grows, ops, why);
+done:
+	pfree(grows);
 	return dv;
 }
 

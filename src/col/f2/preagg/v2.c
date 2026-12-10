@@ -8,7 +8,7 @@
 
 #include "col/api/leaf.h"
 #include "col/f2/part/format.h"
-#include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/v2_int.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/limits.h"
@@ -63,21 +63,6 @@ typedef struct GranCtx
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
 
-struct SiftPreaggBuild
-{
-	MemoryContext cx;
-	MemoryContext gcx;
-	SiftPreaggPlan plan;
-	uint32		ng;
-	SiftPreaggBudget own;
-	SiftPreaggBudget *budget;
-	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES];
-	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
-	uint32		ncells[SIFT_PREAGG_MAX_CUBES];
-	SiftPartBuf dist;
-	uint32		flags;
-	uint8		cube_flags[SIFT_PREAGG_MAX_CUBES];
-};
 
 SiftPreaggBuild *
 sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget)

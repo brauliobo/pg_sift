@@ -324,17 +324,18 @@ sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes)
 	note_deleters(b, e, x, nrec);
 }
 
-char *
-sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
+static char *
+finish(SiftDvBuilder *b, const SiftGranuleDesc *dir, uint32 *len)
 {
 	const uint64 base = sizeof(SiftDvHeaderData) + (uint64) b->nent * sizeof(SiftDvGranuleEntry),
-				total = base + b->pay_len - PAY_LEAD;
+				total = base + b->pay_len - PAY_LEAD,
+				size = total + (dir != NULL ? (uint64) b->ngranules * sizeof(uint16) : 0);
 	char	   *buf;
 	SiftDvHeaderData *h;
 
-	check_stream_limit(total);
+	check_stream_limit(size);
 	/* check-memory: allow the serialized deletion vector of one part, bounded by UINT32_MAX */
-	buf = MemoryContextAllocHuge(CurrentMemoryContext, (Size) total);
+	buf = MemoryContextAllocHuge(CurrentMemoryContext, (Size) size);
 	memset(buf, 0, (Size) total);
 	h = (SiftDvHeaderData *) buf;
 	for (uint32 i = 0; i < b->nent; i++)
@@ -358,7 +359,9 @@ sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
 		memcpy(buf + sizeof(*h), b->ent, (Size) b->nent * sizeof(SiftDvGranuleEntry));
 	memcpy(buf + base, b->pay + PAY_LEAD, (Size) (b->pay_len - PAY_LEAD));
 	h->crc32c = sift_crc32c(buf + 12, (Size) total - 12);
-	*len = (uint32) total;
+	for (uint32 g = 0; dir != NULL && g < b->ngranules; g++)
+		memcpy(buf + total + (Size) g * sizeof(uint16), &dir[g].nrows, sizeof(uint16));
+	*len = (uint32) size;
 	if (b->ent != NULL)
 		pfree(b->ent);
 	pfree(b->pay);
@@ -367,13 +370,35 @@ sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
 }
 
 char *
-sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *len)
+sift_dvb_finish(SiftDvBuilder *b, uint32 *len)
+{
+	return finish(b, NULL, len);
+}
+
+static char *
+serialize(const SiftDv *dv, const SiftGranuleDesc *dir, const SiftDvOps *ops, uint32 *len)
 {
 	SiftDvBuilder *b = sift_dvb_new(ops, dv->ngranules, dv->part_gen, dv->dv_gen);
 
 	for (int i = 0; i < dv->ndirty; i++)
 		sift_dvb_gran(b, &dv->gran[i]);
-	return sift_dvb_finish(b, len);
+	return finish(b, dir, len);
+}
+
+char *
+sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *len)
+{
+	return serialize(dv, NULL, ops, len);
+}
+
+char *
+sift_dvd_serialize_packed(const SiftDv *dv, const SiftGranuleDesc *dir, const SiftDvOps *ops, uint64 *len)
+{
+	uint32		size;
+	char	   *bytes = serialize(dv, dir, ops, &size);
+
+	*len = size;
+	return bytes;
 }
 
 #ifndef SIFT_HREF_STANDALONE

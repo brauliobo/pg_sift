@@ -1,10 +1,3 @@
-/*
- * test/unit/col/f2/delvec_preagg_keystore.c - Batch 17C unit regressions:
- *   - C9:  preagg shared-plan distinct cardinality escalation & put_dist uint16 guard
- *   - C13: multi-extent deletion vectors via sift_fsm_alloc_stream past SIFT_FSM_MAX_EXTENT
- *   - H9:  keystore bounded runs (< 1 GiB) in write_run / merge_runs
- *   - T3-18a: O(1) slot lookup in row_fact_for (v2.c) and sub_fact_for (delta.c)
- */
 #include "postgres.h"
 
 #include <math.h>
@@ -673,6 +666,27 @@ ops_fxid(void *ctx, TransactionId xmax)
 static const SiftDvOps test_dv_ops = {.committed = ops_committed, .fxid = ops_fxid};
 
 static void
+test_packed_delvec_row_bound(void)
+{
+	SiftGranuleDesc dir[] = {{.nrows = 128}, {.nrows = 64}};
+	uint16		row = 63;
+	SiftDvXmaxEntry xmax = {0};
+	SiftDvGran	gran = {.granule_id = 1, .granule_rows = 64, .ndead = 1, .rows = &row, .xmax = &xmax};
+	SiftDv		dv = {.part_gen = 77, .dv_gen = 88, .ngranules = 2, .ndirty = 1, .gran = &gran};
+	uint64		len; const char *why = NULL;
+	char	   *bytes = sift_dvd_serialize_packed(&dv, dir, &test_dv_ops, &len);
+	SiftDvHeaderData *h = (SiftDvHeaderData *) bytes;
+	const SiftDvGranuleEntry *e = (const SiftDvGranuleEntry *) (h + 1);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, dir, &test_dv_ops, &why) != NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, dir, &test_dv_ops, &why) != NULL);
+	memcpy(bytes + e->payload_off, &(uint16) {64}, sizeof(row));
+	h->crc32c = sift_crc32c(bytes + 12, h->stream_len - 12);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, dir, &test_dv_ops, &why) == NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, dir, &test_dv_ops, &why) == NULL);
+	pgshim_reset();
+}
+
+static void
 run_c13_multi_extent(void *arg)
 {
 	const uint32 ng = 135;		/* 135 granules * ~66 KiB = ~8.9 MiB > SIFT_FSM_MAX_EXTENT (1024 pages) */
@@ -977,6 +991,7 @@ main(void)
 {
 	test_c9_preagg_dist_escalation();
 	test_c13_delvec_multi_extent();
+	test_packed_delvec_row_bound();
 	test_h9_keystore_bounded_run();
 	test_keystore_intern_race();
 	test_t3_18a_fact_slot_o1();

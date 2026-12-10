@@ -99,14 +99,14 @@ static bool
 source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
-	if (!ops->reuse_part(source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
+	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
 		return false;
 	if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 		for (uint32 g = 1; g < source->part.ngranules; g++)
 		{
 			const SiftDerivedRecord *r = sift_derived_granule_record(ledger, source->part.part_gen, g);
 
-			if (!ops->reuse_part(source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
+			if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
 				return false;
 		}
 	return true;

@@ -95,7 +95,7 @@ typedef struct SiftDerivedOps
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
-	bool		(*reuse_part)(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
+	bool		(*reuse_part)(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 	bool		(*check_source)(Relation index, const SiftDerivedRecord *old);
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);

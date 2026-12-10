@@ -424,15 +424,20 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	volatile BlockNumber extlist = InvalidBlockNumber,
 				hdr_blk = InvalidBlockNumber;
 	MemoryContext cx, compressed;
-	uint16		hdr_ver = sift_part_write_version(rel, fmt21_flags);
+	uint16		hdr_ver;
 	SiftPartDesc result;
 
 	*in = *input;
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
+	hdr_ver = sift_part_write_version(rel, fmt21_flags);
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
 	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
 	compressed = sift_part_compress_sections(secs, nsec);
+	for (int i = 0; i < nsec; i++)
+		if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)
+			fmt21_flags |= SIFT_PART_F21_SEC_COMP;
+	hdr_ver = sift_part_write_version(rel, fmt21_flags);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)
 		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
@@ -557,11 +562,12 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 	}
 	if (rel != NULL && hdr_ver >= SIFT_PARTHDR_VERSION_2_1 &&
-		(fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB)) != 0 &&
+		(fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_SEC_COMP)) != 0 &&
 		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
 	{
 		uint64		add_bits = ((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_F21_WIDE_PARTS : 0) |
-			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0);
+			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
+			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0);
 
 		if ((sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
 			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add_bits);
@@ -668,6 +674,9 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu has a required section 0x%04x this pg_sift does not know",
 																		   RelationGetRelationName(rel), (unsigned long long) part_gen, s->tag),
 							errhint("Install the pg_sift release that wrote the index.")));
+		if ((s->flags & SIFT_SEC_FLAG_COMPRESSED) &&
+			(!(h->fmt21_flags & SIFT_PART_F21_SEC_COMP) || (s->tag != SEC_PREAGG && s->tag != SEC_DERIVED_LIST)))
+			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x has an invalid compression flag.", s->tag);
 		if (inl ? (s->off < h->inline_meta_off || !sift_range_within(s->off - h->inline_meta_off, s->len, h->inline_meta_len))
 			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || !sift_range_within(s->off, s->len, h->stream_bytes)))
 			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x of the part lies outside its bytes.", s->tag);

@@ -176,13 +176,15 @@ CREATE INDEX vendors_col ON vendors USING sift_col (id, category) WITH (track_ch
 CREATE INDEX category_map_col ON category_map USING sift_col (id, category, kind, subkind, mapped_kind, mapped_subkind) WITH (track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) vendors, category_map;
 
-CREATE TABLE orders (id int PRIMARY KEY, vendor_id int, metrics jsonb, events jsonb) WITH (autovacuum_enabled = off);
-CREATE INDEX orders_col ON orders USING sift_col (id, vendor_id, metrics, events)
-WITH (key_order = 'id', preagg = 'off', track_changes = 'id',
+CREATE TABLE orders (id int PRIMARY KEY, occurred date, vendor_id int, metrics jsonb, events jsonb)
+WITH (autovacuum_enabled = off);
+CREATE INDEX orders_col ON orders USING sift_col (occurred, id, vendor_id, metrics, events)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off', track_changes = 'id',
 	paths = 'metrics.* float8, events.mapped astext, events.items[]{kind astext, subkind astext, score float8}');
 SELECT format($load$INSERT INTO orders
-	SELECT i, 1 + i %% 2, jsonb_build_object('first', i %% 11, 'second', i %% 13),
+	SELECT i, DATE '2025-01-01' + (i - 1) / 1024, 1 + i %% 2, jsonb_build_object('first', i %% 11, 'second', i %% 13),
 		jsonb_build_object('items', jsonb_build_array(jsonb_build_object('kind', 'first', 'subkind', 'one', 'score', i %% 11)))
+			|| CASE WHEN (i - 1) %% 1024 < 256 THEN '{"mapped":"yes"}'::jsonb ELSE '{}'::jsonb END
 	FROM generate_series(%s, %s) i$load$, b * 1024 + 1, (b + 1) * 1024)
 FROM generate_series(0, 15) b ORDER BY b \gexec
 SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
@@ -245,7 +247,8 @@ CREATE TEMP TABLE packed_plans AS
 SELECT 'initial' AS stage, name, pg_temp.packed_granules(query) AS preagg, pg_temp.derived_same(query) AS parity
 FROM packed_queries;
 DELETE FROM orders WHERE id = 10;
-UPDATE orders SET metrics = '{"first":99}', events = '{"items":[{"kind":"first","subkind":"one","score":99}]}' WHERE id = 11;
+UPDATE orders SET occurred = occurred + 16, metrics = '{"first":99}',
+	events = '{"items":[{"kind":"first","subkind":"one","score":99}]}' WHERE id = 11;
 SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
 FROM sift._test_f2_partitions('orders_col') \g /dev/null
 INSERT INTO packed_plans
@@ -253,9 +256,22 @@ SELECT 'dirty', name, pg_temp.packed_granules(query), pg_temp.derived_same(query
 SELECT initial.name, initial.preagg = :base_granules, dirty.preagg = initial.preagg - 1, initial.parity AND dirty.parity
 FROM packed_plans initial JOIN packed_plans dirty USING (name)
 WHERE initial.stage = 'initial' AND dirty.stage = 'dirty' ORDER BY 1;
+VACUUM (INDEX_CLEANUP ON) orders;
+SELECT sift.stats_reset() \g /dev/null
+SELECT sift.maintain('orders_map') \g /dev/null
+SELECT 'map refresh', value FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+SELECT sift.stats_reset() \g /dev/null
+SELECT sift.maintain('orders_items') \g /dev/null
+SELECT 'items refresh', value FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+SELECT name, pg_temp.packed_granules(query) = 64, pg_temp.derived_same(query) FROM packed_queries ORDER BY 1;
+UPDATE category_map SET mapped_kind = 'updated' WHERE id = 1;
+SELECT 'lookup bypass', pg_temp.packed_granules(:'packed_items_q') = 16, pg_temp.derived_same(:'packed_items_q');
+SELECT sift.stats_reset() \g /dev/null
+SELECT sift.maintain('orders_items') \g /dev/null
+SELECT 'lookup refresh', value = 48 * 256, pg_temp.packed_granules(:'packed_items_q') = 64, pg_temp.derived_same(:'packed_items_q')
+FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 SELECT 'packed integrity', pg_temp.derived_clean('orders_col', 'orders_map', 'orders_items');
 DROP TABLE orders, category_map, vendors;
-
 DROP VIEW event_io;
 DROP TABLE events, items, org_members, samples;
 DROP SCHEMA derived_scale_bounds;

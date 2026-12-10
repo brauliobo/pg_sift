@@ -35,6 +35,7 @@ SET sift.test_limits = 'scope_periods=2';
 SET sift.test_limits = 'scope_dim_filters=1';
 SET sift.test_limits = 'scope_dim_joins=1';
 SET sift.test_limits = 'merge_disk_peak=1';
+SET sift.test_limits = 'sec_decomp_max=134217728';
 SET sift.test_limits = 'phrase_terms=1';
 SET sift.test_limits = 'query_bytes=-1';
 SET sift.test_limits = 'query_bytes=9999999';

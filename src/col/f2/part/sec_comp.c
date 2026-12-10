@@ -3,6 +3,7 @@
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/part/format.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -31,7 +32,7 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec)
 
 		if ((sec->tag != SEC_PREAGG && sec->tag != SEC_DERIVED_LIST) || sec->fill != NULL ||
 			(sec->flags & SIFT_SEC_FLAG_COMPRESSED) || sec->len <= sizeof(SiftSecCompression) ||
-			!AllocSizeIsValid(sec->len))
+			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
 			continue;
 		bound = sift_colz_bound(alg, sec->len);
 		if (bound == 0 || !AllocSizeIsValid(bound + sizeof(SiftSecCompression)))
@@ -62,7 +63,7 @@ sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDi
 	char	   *data;
 
 	if ((sec->flags & SIFT_SEC_FLAG_NO_CRC) || sec->len <= sizeof(*hdr) ||
-		!AllocSizeIsValid(hdr->raw_len) || hdr->raw_len <= sec->len ||
+		!AllocSizeIsValid(hdr->raw_len) || hdr->raw_len > SIFT_SEC_DECOMP_MAX || hdr->raw_len <= sec->len ||
 		(hdr->alg != SIFT_CC_ALG_ZSTD && hdr->alg != SIFT_CC_ALG_LZ4) ||
 		memcmp(hdr->reserved, reserved, sizeof(reserved)) != 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has an invalid compression header.", sec->tag);

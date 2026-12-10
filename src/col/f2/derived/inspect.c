@@ -14,7 +14,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
-#include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/am.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "core/catalog.h"
@@ -141,6 +141,38 @@ typedef struct DerivedCheckCtx
 	Relation    index;
 } DerivedCheckCtx;
 
+typedef struct BaseDirSeek
+{
+	Relation	index;
+	uint64		src_gen;
+	uint32		ngranules;
+	const SiftGranuleDesc *dir;
+} BaseDirSeek;
+
+/* The base granule directory bounds a packed deletion vector, stored counts or not. */
+static bool
+base_dir_match(Relation base, const SiftPartitionEntry *entry, void *arg)
+{
+	BaseDirSeek *seek = arg;
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(base, entry, &np);
+
+	for (int p = 0; p < np; p++)
+	{
+		SiftPart   *bpart;
+
+		if (parts[p].part_gen != seek->src_gen)
+			continue;
+		bpart = sift_part_open_desc(base, &parts[p], (uint32) entry->part_id);
+		if (bpart->hdr.ngranules != seek->ngranules)
+			SIFT_SEG_CORRUPT(seek->index, seek->src_gen,
+							 "The packed pre-aggregate granule count differs from its base part.");
+		seek->dir = sift_part_granule_dir(base, bpart);
+		return true;
+	}
+	return false;
+}
+
 static void
 check_storage(void *arg)
 {
@@ -153,6 +185,9 @@ check_storage(void *arg)
 	SiftProjPartSpec proj_layout;
 	uint64      rows = 0;
 	uint64      bytes = 0;
+	SiftDerivedBase dv_base = {0};
+	bool        check_dv;
+	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift check derived part");
 
 	if (kind == SIFT_AM_PROJ)
 	{
@@ -174,15 +209,21 @@ check_storage(void *arg)
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, false);
+	check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_PART_1TO1 &&
+		sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
+	if (check_dv)
+		dv_base = sift_derived_bind(ctx->heap, index);
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftDerivedRecord *r = &ledger.records[i];
 		SiftPart   *part;
 		int         n;
+		MemoryContext saved;
 
 		CHECK_FOR_INTERRUPTS();
 		if (r->link.derived_gen == 0)
 			continue;
+		saved = MemoryContextSwitchTo(part_cx);
 		part = sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
 		if ((r->part.flags & SIFT_PART_FLAG_SCOPE) != 0)
 		{
@@ -213,6 +254,21 @@ check_storage(void *arg)
 			if (lookup != NULL)
 				sift_derived_list_close(lookup);
 			sift_part_dicts_verify(index, part);
+			if (check_dv)
+			{
+				BaseDirSeek seek = {.index = index,.src_gen = r->link.src_gen,.ngranules = part->hdr.ngranules};
+				const SiftGranuleDesc *dir = NULL;
+
+				if (sift_part_section(part, SEC_DELVEC) != NULL)
+				{
+					if (dv_base.rel == NULL)
+						SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate deletion vector has no base index.");
+					if (!sift_manifest_any_partition(dv_base.rel, base_dir_match, &seek))
+						SIFT_SEG_CORRUPT(index, r->link.src_gen, "The packed pre-aggregate names a base part that is gone.");
+					dir = seek.dir;
+				}
+				(void) sift_preagg_packed_dv(index, r, part, dir);
+			}
 		}
 		else if (kind == SIFT_AM_PROJ)
 		{
@@ -229,7 +285,12 @@ check_storage(void *arg)
 		if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
 			rows += r->part.nrows;
 		bytes += r->part.nbytes;
+		MemoryContextSwitchTo(saved);
+		MemoryContextReset(part_cx);
 	}
+	MemoryContextDelete(part_cx);
+	if (check_dv)
+		sift_derived_base_close(&dv_base, ctx->heap);
 	if (rows != ledger.header.total_linked_rows || rows != meta.total_rows ||
 		bytes != ledger.header.total_derived_bytes || bytes != meta.total_bytes)
 		SIFT_CORRUPT(index, "The derived link ledger totals do not agree with its parts.");

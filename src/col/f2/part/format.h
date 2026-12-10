@@ -25,7 +25,8 @@
 #define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
 #define SIFT_PART_F21_DYN_JSONB		(UINT32_C(1) << 1)
 #define SIFT_PART_F21_COPART_HYBRID	(UINT32_C(1) << 2)
-#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID)
+#define SIFT_PART_F21_SEC_COMP		(UINT32_C(1) << 3)
+#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID | SIFT_PART_F21_SEC_COMP)
 
 typedef struct SiftSecDirEntry
 {
@@ -149,6 +150,7 @@ typedef struct SiftPartIn
 	bool		bulk_tail;		/* the pages of the stream past the end of the file are written with smgr_bulk_write (core/extlock.h): a part that is written once, whole, by one backend */
 	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 for default */
 	const SiftPartAdmission *admission;
+	bool		compress_sections;
 } SiftPartIn;
 
 /* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */

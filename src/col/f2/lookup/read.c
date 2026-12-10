@@ -124,6 +124,19 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list section is damaged: %s.", error);
 	if (dlp->hdr.where_str_len)
 		dlp->where = pnstrdup((char *) data + dlp->hdr.where_str_off, dlp->hdr.where_str_len);
+	{
+		const int last = hdr.n_out - 1;
+		const uint64 off = MAXALIGN((uint64) dlp->hdr.dict_off[last] + dlp->hdr.dict_len[last]);
+
+		if (hdr.preagg_off != off)
+		{
+			const uint64 bytes = sift_derived_list_dependency_bytes(part->hdr.ngranules);
+
+			if (hdr.preagg_off != off + MAXALIGN(bytes) || bytes == 0 || (dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY))
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has an invalid granule dependency bitmap.");
+			dlp->dependent = (const uint8 *) data + off;
+		}
+	}
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
 	MemoryContextSwitchTo(old);
 	return dlp;
@@ -172,11 +185,9 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 	return ok;
 }
 
-bool
-sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
+static bool
+mvcc_lock(const SiftDerivedListHdr *h, Snapshot snap, bool dependent)
 {
-	const SiftDerivedListHdr *h = &dlp->hdr;
-	const bool dependent = !(h->flags & SIFT_DERIVED_LIST_BYPASS_ONLY);
 
 	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, dependent ? &h->entity_stamp : NULL, snap))
 		return false;
@@ -185,6 +196,25 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->entity_relid, AccessShareLock);
 	return false;
+}
+
+bool
+sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
+{
+	return !(dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) &&
+		(dlp->dependent == NULL || ((dlp->dependent[g / 8] >> (g % 8)) & 1));
+}
+
+bool
+sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
+{
+	return mvcc_lock(&dlp->hdr, snap, !(dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY));
+}
+
+bool
+sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap)
+{
+	return dlp->dependent != NULL && mvcc_lock(&dlp->hdr, snap, false);
 }
 
 bool

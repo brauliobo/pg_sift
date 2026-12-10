@@ -27,6 +27,8 @@
 
 #include <stdint.h>
 
+#define SIFT_SEC_DECOMP_MAX 135266304
+
 #define SIFT_LIMITS(X) \
 	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/maint/int.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 1) \
@@ -365,6 +367,8 @@
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
 	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1) \
+	X(sec_decomp_max, "SIFT_SEC_DECOMP_MAX", "core/limits.h", SIFT_SEC_DECOMP_MAX, "bytes", \
+	  "uncompressed bytes of a compressed part section", "a section exceeding the bound is written plain, or rejected as corrupt on read", "-", 0) \
 	X(preagg_off_max, "SIFT_PREAGG_MAX_OFF", "col/f2/preagg/v2.h", SIFT_PREAGG_MAX_OFF, "bytes", \
 	  "granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2", "granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned", "-", 1) \
 	X(skip_off_max, "SIFT_SKIP_MAX_OFF", "col/skip/skip.h", SIFT_SKIP_MAX_OFF, "bytes", \

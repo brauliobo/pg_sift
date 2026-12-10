@@ -89,6 +89,7 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 		in.nsections = lengthof(sec);
 	}
 	in.part_gen = out->link.derived_gen = sift_manifest_new_gen(index, 1);
+	in.compress_sections = true;
 	out->part = sift_part_write(index, &in);
 	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_DERIVED_PART_ID);
 	return true;
@@ -367,6 +368,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 						.nrows = total_nrows, .ngranules = 1, .sections = sec, .nsections = nsections, .inline_extent_cap = -1};
 
 					in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
+					in.compress_sections = true;
 					record.part = sift_part_write(index, &in);
 					sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
 					done = true;

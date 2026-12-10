@@ -266,8 +266,15 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, 
 	/* The builder omits the section if any probed key has more than one match. */
 	if (h->list_group1 == sift_f2_offer_leaf(o, ctx->u->x->elem.group_leaf) + 1 &&
 		(!mapped || (h->lookup_relid == ext->dead_lookup.plan.lookup_relid && h->bypass_leaf == bypass &&
-					 keys_match(ctx, o, h) && outputs_match(ctx, o, h))) && sift_derived_list_mvcc_ok(dlp, o->snap))
+					 keys_match(ctx, o, h) && outputs_match(ctx, o, h))))
 	{
+		dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
+		if (dlp->lookup_stale &&
+			(sift_derived_list_granule_dependent(dlp, o->g) || !sift_derived_list_mvcc_bypass(dlp, o->snap)))
+		{
+			sift_derived_list_close(dlp);
+			return NULL;
+		}
 		if (!mapped || quals_match(source, dlp, ext->dead_lookup.plan.static_quals))
 			return dlp;
 		sift_derived_list_unlock(dlp);
@@ -574,7 +581,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	MemoryContext old;
 
 	if (ctx->bound && pb->record == record && pb->stored == stored)
-		return pb->usable;
+		return pb->usable && (pb->derived == NULL || !pb->derived->lookup_stale ||
+							  !sift_derived_list_granule_dependent(pb->derived, o->g));
 	two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
 		sift_derived_list_unlock(ctx->derived_cubes->derived);
