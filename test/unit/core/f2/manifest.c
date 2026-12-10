@@ -471,7 +471,7 @@ run_partdir_4level(void *arg)
 	mr.entries = palloc(cap * sizeof(SiftPartitionEntry));
 	make_key(0, lo);
 	make_key((int64) NLEAVES * 10, hi);
-	sift_mf_collect_range(NULL, meta.partdir_root_blk, meta.partdir_level, lo, hi, &mr, &cap);
+	sift_mf_collect_range(NULL, meta.partdir_root_blk, meta.partdir_level, lo, hi, &mr, &cap, false);
 	SIFT_CHECKF(mr.n == NLEAVES, "collect_range returned %d entries, expected %d", mr.n, NLEAVES);
 
 	/* Rehome pages_from picks up a high level-2 interior page on a 4-level tree */

@@ -53,6 +53,7 @@ dir_seal(Page page)
 {
 	SiftPartDirPageData *h = PDIR(page);
 
+	h->pack_count = sift_mf_dir_pack_count(page) + 1;
 	SiftPageSetUsed(page, sizeof(*h) + h->nentries * (h->level == 0 ? sizeof(SiftPartitionEntry) : sizeof(SiftPartDirKey)));
 	sift_page_seal(page);
 }

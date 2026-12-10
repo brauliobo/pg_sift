@@ -9,14 +9,30 @@
 #include "core/f2/manifest/int.h"
 #include "core/page_io.h"
 
+uint32
+sift_mf_dir_pack_count(Page page)
+{
+	const SiftPartDirPageData *h = PDIR(page);
+	uint32		count = 0;
+
+	for (int i = 0; i < h->nentries; i++)
+		count += h->level == 0 ? sift_mf_entry_pack_count(&LEAF(page)[i]) : sift_mf_child_pack_count(&INTK(page)[i]);
+	return count;
+}
+
 Page
 sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 {
 	Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, 0, 0, pages);
+	const SiftPartDirPageData *h = PDIR(p);
 	size_t		cap = level == 0 ? SIFT_PARTDIR_LEAF_CAP : SIFT_PARTDIR_INT_CAP;
+	Size		entry_size = level == 0 ? sizeof(SiftPartitionEntry) : sizeof(SiftPartDirKey);
 
-	if (PDIR(p)->level != level || PDIR(p)->nentries == 0 || PDIR(p)->nentries > cap)
-		SIFT_CORRUPT(rel, "Block %u: a partition directory page of level %u holds %u entries, expected level %u.", blk, PDIR(p)->level, PDIR(p)->nentries, level);
+	if (h->level != level || h->nentries == 0 || h->nentries > cap ||
+		SiftPageGetUsed(p) != sizeof(*h) + h->nentries * entry_size)
+		SIFT_CORRUPT(rel, "Block %u: a partition directory page of level %u holds %u entries, expected level %u.", blk, h->level, h->nentries, level);
+	if (h->pack_count != 0 && h->pack_count != sift_mf_dir_pack_count(p) + 1)
+		SIFT_CORRUPT(rel, "Block %u: the packing candidate count of the partition directory page does not match its entries.", blk);
 	return p;
 }
 
@@ -25,10 +41,9 @@ sift_manifest_pack_due(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
-	uint32		count = 0;
+	uint32		count = PDIR(page)->pack_count;
 
-	for (int i = 0; i < PDIR(page)->nentries && count < SIFT_PACKED_MIN_BATCH; i++)
-		count += meta.partdir_level == 0 ? sift_mf_entry_pack_count(&LEAF(page)[i]) : sift_mf_child_pack_count(&INTK(page)[i]);
+	count = count == 0 ? sift_mf_dir_pack_count(page) : count - 1;
 	pfree(page);
 	return count >= SIFT_PACKED_MIN_BATCH;
 }
@@ -247,13 +262,21 @@ leaf_first(const SiftPartitionEntry *ents, int n, const uint8 *lo)
 	return lo == NULL ? 0 : sift_mf_leaf_search(ents, n, lo);
 }
 
-static bool
+typedef struct ManifestMatchResult
+{
+	bool		found;
+	uint32		pack_count;
+} ManifestMatchResult;
+
+static ManifestMatchResult
 match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestMatch match, void *arg, int *pages, bool pack)
 {
 	Page		p = sift_mf_read_dir(rel, blk, level, pages);
 	int			n = PDIR(p)->nentries;
+	uint32		count = PDIR(p)->pack_count;
 	bool		found = false;
 
+	count = count == 0 ? sift_mf_dir_pack_count(p) : count - 1;
 	if (level == 0)
 		for (int i = leaf_first(LEAF(p), n, lo); i < n && !found; i++)
 		{
@@ -272,10 +295,17 @@ match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uin
 			if (hi != NULL && !bound_inf(hi) && bound_cmp(k->key_lo, hi) >= 0)
 				break;
 			if (!pack || sift_mf_child_pack_count(k) > 0)
-				found = match_range(rel, k->child_blk, level - 1, lo, hi, match, arg, pages, pack);
+			{
+				ManifestMatchResult child = match_range(rel, k->child_blk, level - 1, lo, hi, match, arg, pages, pack);
+
+				if (k->pack_count >= SIFT_PACK_COUNT_BASE && sift_mf_child_pack_count(k) != Min(child.pack_count, SIFT_PACKED_MIN_BATCH))
+					SIFT_CORRUPT(rel, "Block %u: the packing candidate count for partition directory block %u does not match its entries.",
+								 blk, k->child_blk);
+				found = child.found;
+			}
 		}
 	pfree(p);
-	return found;
+	return (ManifestMatchResult) {.found = found, .pack_count = count};
 }
 
 typedef struct ManifestCollect
@@ -316,7 +346,7 @@ sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg)
 	bool		found = false;
 
 	if (inl == NULL)
-		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false);
+		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false).found;
 	for (int i = 0; i < ninl && !found; i++)
 		found = match(rel, &inl[i], arg);
 	pfree(inl);

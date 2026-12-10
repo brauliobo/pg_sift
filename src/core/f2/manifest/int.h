@@ -229,6 +229,7 @@ extern void sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *create
 extern int	sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire);
 extern void sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e);
 extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap, bool pack);
+extern uint32 sift_mf_dir_pack_count(Page page);
 extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
 /* The time bounds of a partition without a part: every range is empty, so that no query that names a time meets it */
 extern void sift_mf_entry_no_parts_time(SiftPartitionEntry *e);

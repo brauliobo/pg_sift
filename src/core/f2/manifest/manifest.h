@@ -137,7 +137,7 @@ typedef struct SiftPartDirPageData
 	uint16		level;			/* 0: leaf (SiftPartitionEntry), 1..3: interior (SiftPartDirKey) */
 	uint16		nentries;
 	uint32		crc32c;
-	uint32		pad;
+	uint32		pack_count;		/* sum of the candidate counts of the entries plus one, zero on old pages */
 	uint64		manifest_version;
 } SiftPartDirPageData;
 
