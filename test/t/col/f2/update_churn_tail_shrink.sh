@@ -126,7 +126,12 @@ check "the repeatable-read snapshot holds the quarantined tail through an unlock
 tap_tx_release snapshot || bail "snapshot release failed"
 sql churn "SELECT sift._test_maint_enqueue('events_col', 8)" >/dev/null || bail "request tail cut"
 check "workers drain L0, L1 and the maintenance queue" wait_for drained 20
-out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND relation_blocks <= $tail_start
+# The quarantine-list head, one allocator extent-list page, can remain at the recorded tail start.
+out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND CASE
+		WHEN relation_blocks <= $tail_start THEN true
+		WHEN relation_blocks = $((tail_start + 1))
+			THEN (SELECT type FROM sift._test_page('events_col', $tail_start)) = 40
+		ELSE false END
 	FROM sift.space('events_col')") || bail "read tail shrink result"
 check "releasing the snapshot lets the worker truncate the index and clear the blocker" test "$out" = t
 kill "$receiver_pid"
