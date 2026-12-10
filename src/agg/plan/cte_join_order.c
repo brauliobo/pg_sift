@@ -841,22 +841,6 @@ sift_cte_swapped_join_order(const PlannedStmt *plain, const PlannedStmt *rewritt
 		join_inputs_match_pair(lsecond(a.inputs), linitial(a.inputs), linitial(b.inputs), lsecond(b.inputs));
 }
 
-bool
-sift_cte_inspect_two_inputs(const PlannedStmt *plain, const SiftJoinOrigins *origins,
-							Bitmapset **outer_only, Bitmapset **inner_only)
-{
-	JoinOrder	a = {.stmt = plain,.origins = origins,.allow_quiet_gather = true};
-	const JoinInput *x0, *x1;
-
-	if (origins == NULL || !inspect_order(&a) || list_length(a.inputs) != 2)
-		return false;
-	x0 = linitial(a.inputs);
-	x1 = lsecond(a.inputs);
-	*outer_only = bms_difference(x0->scans, x1->scans);
-	*inner_only = bms_difference(x1->scans, x0->scans);
-	return true;
-}
-
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_unmapped_cte_scan);
 Datum

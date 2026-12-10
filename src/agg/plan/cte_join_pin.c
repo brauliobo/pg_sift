@@ -5,7 +5,6 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
-#include "parser/parsetree.h"
 
 #include "agg/agg.h"
 #include "agg/jsonb_check.h"
@@ -19,9 +18,6 @@
 #define ORIGIN_PREFIX "pg_sift full join input origin (planner metadata, never an SQL identifier) "
 #define ORIGIN_PREFIX_LEN (sizeof(ORIGIN_PREFIX) - 1)
 StaticAssertDecl(ORIGIN_PREFIX_LEN >= NAMEDATALEN, "input origin exceeds the identifier length");
-
-static Bitmapset *pin_full_outer_only,
-		   *pin_full_inner_only;
 
 static bool
 has_full_join(Node *n, void *ctx)
@@ -281,71 +277,4 @@ int
 sift_cte_scan_origin_id(const RangeTblEntry *rte)
 {
 	return scan_origin(rte);
-}
-
-static bool
-collect_rel_origins(Node *n, Bitmapset **out)
-{
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, RangeTblEntry))
-	{
-		const RangeTblEntry *rte = (const RangeTblEntry *) n;
-		const int	id = scan_origin(rte);
-
-		if (id >= 0)
-			*out = bms_add_member(*out, id);
-		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
-			return query_tree_walker(rte->subquery, collect_rel_origins, out, QTW_EXAMINE_RTES_BEFORE);
-		return false;
-	}
-	if (IsA(n, Query))
-		return query_tree_walker((Query *) n, collect_rel_origins, out, QTW_EXAMINE_RTES_BEFORE);
-	return false;
-}
-
-static Bitmapset *
-rel_origins(const PlannerInfo *root, const RelOptInfo *rel)
-{
-	Bitmapset  *out = NULL;
-	int			r = -1;
-
-	while ((r = bms_next_member(rel->relids, r)) >= 0)
-		if (r >= 1 && r <= list_length(root->parse->rtable))
-			(void) collect_rel_origins((Node *) rt_fetch(r, root->parse->rtable), &out);
-	return out;
-}
-
-void
-sift_cte_pin_full_join_push(const PlannedStmt *plain, const SiftJoinOrigins *origins)
-{
-	sift_cte_pin_full_join_pop();
-	(void) sift_cte_inspect_two_inputs(plain, origins, &pin_full_outer_only, &pin_full_inner_only);
-}
-
-void
-sift_cte_pin_full_join_pop(void)
-{
-	bms_free(pin_full_outer_only);
-	bms_free(pin_full_inner_only);
-	pin_full_outer_only = pin_full_inner_only = NULL;
-}
-
-bool
-sift_cte_full_join_swapped_side(const PlannerInfo *root, const RelOptInfo *outerrel, const RelOptInfo *innerrel)
-{
-	Bitmapset  *lo,
-			   *ro;
-	bool		swapped;
-
-	if (bms_is_empty(pin_full_outer_only) || bms_is_empty(pin_full_inner_only))
-		return false;
-	lo = rel_origins(root, outerrel);
-	ro = rel_origins(root, innerrel);
-	swapped = bms_overlap(lo, pin_full_inner_only) && !bms_overlap(lo, pin_full_outer_only) &&
-		bms_overlap(ro, pin_full_outer_only) && !bms_overlap(ro, pin_full_inner_only);
-	bms_free(lo);
-	bms_free(ro);
-	return swapped;
 }

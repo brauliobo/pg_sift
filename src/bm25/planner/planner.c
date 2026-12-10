@@ -29,7 +29,6 @@
 #include "core/compat.h"
 #include "core/visibility/visibility.h"
 #include "bm25/am.h"
-#include "agg/plan/cte_join_order.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "bm25/score_fallback.h"
@@ -286,41 +285,6 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
 	sift_agg_materialize_inner(root, joinrel, outerrel, innerrel, jointype, extra);
-	if (jointype == JOIN_FULL && sift_cte_full_join_swapped_side(root, outerrel, innerrel))
-	{
-		static bool rebuilding_full = false;
-		ListCell   *lc;
-
-		foreach(lc, joinrel->pathlist)
-		{
-			const Path *p = lfirst(lc);
-			const JoinPath *jp = (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) ?
-				(const JoinPath *) p : NULL;
-			if (jp != NULL && jp->outerjoinpath->parent == outerrel && jp->innerjoinpath->parent == innerrel)
-				joinrel->pathlist = foreach_delete_current(joinrel->pathlist, lc);
-		}
-		foreach(lc, joinrel->partial_pathlist)
-		{
-			const Path *p = lfirst(lc);
-			const JoinPath *jp = (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) ?
-				(const JoinPath *) p : NULL;
-			if (jp != NULL && jp->outerjoinpath->parent == outerrel && jp->innerjoinpath->parent == innerrel)
-				joinrel->partial_pathlist = foreach_delete_current(joinrel->partial_pathlist, lc);
-		}
-		if (joinrel->pathlist == NIL && !rebuilding_full)
-		{
-			rebuilding_full = true;
-			PG_TRY();
-			{
-				add_paths_to_joinrel(root, joinrel, innerrel, outerrel, jointype, extra->sjinfo, extra->restrictlist);
-			}
-			PG_FINALLY();
-			{
-				rebuilding_full = false;
-			}
-			PG_END_TRY();
-		}
-	}
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{

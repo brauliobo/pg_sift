@@ -440,7 +440,6 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			saved = sift_agg_arms_save();
 			MemoryContextSwitchTo(cx);
 			enable_hashjoin = false;
-			sift_cte_pin_full_join_push(plain, w->join_origins);
 			PG_TRY();
 			{
 				merge_rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt_retry), alt_orig, fences, w,
@@ -448,7 +447,6 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			}
 			PG_FINALLY();
 			{
-				sift_cte_pin_full_join_pop();
 				enable_hashjoin = save_hj;
 			}
 			PG_END_TRY();
