@@ -1263,3 +1263,5 @@ src/col/f2/scope/chunk_plane_spans.c	src/col/f2/scope/chunk_pack.c	sift_scope_pl
 src/table/f2/scan.c	src/table/f2/vacuum.c	sift_tbl_f2_scan_analyze_next
 src/table/f2/vm/clear.c	src/table/f2/vm/vm.c	sift_vm_words_mark
 src/core/maint/sched_vacuum.c	src/core/maint/sched_pg.c	sift_maint_rel_vacuum
+src/table/f2/col_delta/scan.c	src/table/f2/col_delta/io.c	sift_col_delta_
+src/table/f2/col_delta/scan.c	src/table/f2/f2_col_delta_io.c	sift_col_delta_
