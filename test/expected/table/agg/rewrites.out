@@ -9,7 +9,7 @@ DO $$ BEGIN
         PERFORM sift.table_set_option('items', 'preagg', 'cube(set_id, cat: amt)');
     END IF;
 END $$;
-INSERT INTO items SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 40 END, i % 9, (i * 7) % 100, date '2024-01-01' + i % 300 FROM generate_series(1, 16500) i;
+INSERT INTO items SELECT i, CASE WHEN i % 17 = 0 THEN NULL ELSE i % 40 END, i % 9, (i * 7) % 100, date '2024-01-01' + i % 300 FROM generate_series(1, 24000) i;
 CREATE INDEX items_owner ON items (set_id);
 VACUUM (FREEZE, ANALYZE) key_sets;
 VACUUM (FREEZE, ANALYZE) items;

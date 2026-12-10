@@ -579,6 +579,22 @@ has_uncovered_emptying_dim(PlannerInfo *root, const SiftAggExt *x, const SiftAgg
 }
 
 static bool
+element_function_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	foreach_node(RangeTblFunction, fn, planner_rt_fetch(sh->elem->relid, root)->functions)
+	{
+		Node	   *expr = fn->funcexpr;
+		const FuncExpr *call = IsA(expr, FuncExpr) ? (FuncExpr *) expr : NULL;
+		const char *kind = call != NULL ? sift_agg_jsonb_srf_want_type(call->funcid) : NULL;
+
+		if (agg_planned_expr_may_raise(root, expr) &&
+			(kind == NULL || !sift_agg_jsonb_expr_typeof_checked(root, sh->fact, sh->fact->relid, linitial(call->args), kind)))
+			return true;
+	}
+	return false;
+}
+
+static bool
 fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
 	PlannerInfo *root = p->root;
@@ -607,7 +623,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		return sift_agg_preserved_exists_reads(p, sh, nontest || tests);
 	if (!nontest && !tests && !(sh->elem != NULL && d >= 0 && sift_star_preserves_only_dim(sh->dim[d].mode) &&
 		(agg_planned_rinfos_may_raise(root, sh->elem->baserestrictinfo) ||
-		 agg_planned_expr_may_raise(root, (Node *) planner_rt_fetch(sh->elem->relid, root)->functions))))
+		 element_function_may_raise(root, sh))))
 	{
 		x->quals_first = false, x->empty_reads = SAGG_EMPTY_NONE;
 		return false;

@@ -3,7 +3,8 @@
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
-CREATE TABLE gs_facts (id int PRIMARY KEY, dim_a_id int, day date, kind text, metrics_a jsonb);
+CREATE TABLE gs_facts (id int PRIMARY KEY, dim_a_id int, day date, kind text,
+	metrics_a jsonb CHECK (jsonb_typeof(metrics_a) = 'object'));
 INSERT INTO gs_facts SELECT i, i % 7, date '2024-01-01' + i % 5, (ARRAY['a', 'b', NULL])[1 + i % 3],
 	jsonb_build_object('catg_i_catg_a', i % 10, 'catg_i', 3, 'catg_m', i % 4) FROM generate_series(1, 3000) i;
 SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 'auto'
@@ -25,7 +26,8 @@ SELECT * FROM check_query($q$
  LEFT JOIN parsed p ON p.day = d.day
  GROUP BY GROUPING SETS ((p.category, p.val, p.attribute, d.day), (p.category, p.val, d.day))
 $q$);
--- the same with a ROLLUP over the placeholders
+-- the same with a ROLLUP over the placeholders and a parameterized native index path
+SET enable_seqscan = off;
 SELECT * FROM check_query($q$
  WITH parsed AS (
    SELECT f.id, f.day, split_part(e.key, '_', 1) AS category, e.value::float8 AS v
@@ -36,6 +38,8 @@ SELECT * FROM check_query($q$
  LEFT JOIN parsed p ON p.day = d.day
  GROUP BY ROLLUP (p.category, d.day)
 $q$);
+
+RESET enable_seqscan;
 
 -- a constant key: the scan groups by none of it, computes its GROUPING() and the empty set nulls it in the output (PostgreSQL 17 hands it over as the bare constant, 18 as a placeholder)
 SELECT * FROM check_query($q$
