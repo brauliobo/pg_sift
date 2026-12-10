@@ -74,9 +74,9 @@ streaming() {
 }
 wait_for streaming 20 || bail "WAL receiver did not start: $(tail -n 15 "$D/receiver.log")"
 
-# Opened before the tail is released, and it never locks the index. A later session does not pin this extent.
+# Opened before the tail is released. A snapshot only: an xmin, no xid, and no lock on the heap or the index.
 tap_tx_hold churn snapshot "SET application_name = 'snapshot'; BEGIN ISOLATION LEVEL REPEATABLE READ;
-	SELECT pg_current_xact_id(), pg_current_snapshot()"
+	SELECT pg_current_snapshot()"
 tail=$(sql churn <<'SQL'
 BEGIN;
 SELECT * FROM sift._test_f2_alloc('events_col', 640) \gset
@@ -89,7 +89,8 @@ SQL
 ) || bail "prepare quarantined tail"
 IFS='|' read -r tail_start tail_end release_xid <<<"$tail"
 
-# An open index cursor holds AccessShareLock. Releasing it must leave the tail blocked by the snapshot.
+# An open index cursor holds AccessShareLock and the cut skips. Once that lock is gone the cut
+# drops the eight blocks past the recorded tail and stops on the snapshot.
 tap_tx_hold churn locker "SET application_name = 'locker'; BEGIN; SET enable_seqscan = off; SET enable_bitmapscan = off;
 	SET enable_indexonlyscan = off; DECLARE holdcur CURSOR FOR SELECT id FROM events WHERE value >= 0;
 	FETCH 1 FROM holdcur"
@@ -100,7 +101,7 @@ tap_tx_release locker || bail "locker release failed"
 snapshot_blocks_cut() {
 	local i cut
 	for i in 1 2 3 4 5; do
-		out=$(sql churn "SELECT lock_skipped, file_blocks >= $tail_end
+		out=$(sql churn "SELECT lock_skipped, file_blocks = $tail_end, blocks_truncated > 0
 			FROM sift._test_f2_tail_shrink('events_col')") || return
 		cut=$out
 		[[ $cut == f\|* ]] || continue
@@ -108,12 +109,14 @@ snapshot_blocks_cut() {
 				AND age(a.backend_xmin) >= age(d.horizon_xid::xid)
 				AND age(a.backend_xmin) >= age('$release_xid'::xid8::xid)
 				AND d.quarantine_blocks >= $((tail_end - tail_start)),
-			(SELECT count(*) FROM pg_locks WHERE pid = a.pid AND relation = 'events_col'::regclass)
+			(SELECT count(*) FROM pg_locks WHERE pid = a.pid
+				AND relation IN ('events'::regclass, 'events_col'::regclass))
 			FROM pg_stat_activity a, sift_internal.shrink_detail('events_col') d
 			WHERE a.datname = current_database() AND a.application_name = 'snapshot'
-				AND a.state = 'idle in transaction' AND a.backend_xmin IS NOT NULL") || return
+				AND a.state = 'idle in transaction'
+				AND a.backend_xmin IS NOT NULL AND a.backend_xid IS NULL") || return
 		out="$cut|$out"
-		[[ $out == 'f|t|t|0' ]] && return
+		[[ $out == 'f|t|t|t|0' ]] && return
 		return 1
 	done
 	return 1
