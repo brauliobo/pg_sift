@@ -345,6 +345,10 @@ extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 										const char *stored, MemoryContext cx, uint64 *len);
+extern void sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+										const char *stored, void *dst, uint64 len);
+extern void sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 len, void *dst);
+extern const void *sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 /* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
 /* The same bytes copied into cx once read: a read cut by an error or a cancel leaves nothing in cx a cache would keep */

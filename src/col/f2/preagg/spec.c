@@ -525,6 +525,14 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		if (paths.enum_leaf >= 0)
 			c->flags |= SIFT_PCUBE_ELEM_ENUM | (c->bin_meas > 0 ? SIFT_PCUBE_ELEM_ENUM_NN : 0);
 		s->input_leaves = bms_add_member(s->input_leaves, paths.group);
+		if (c->flags & SIFT_PCUBE_LIST)
+			for (int leaf = 0; leaf < schema->ncols; leaf++)
+			{
+				const SiftColDef *col = &schema->cols[leaf];
+
+				if (col->parent == paths.group && col->type != SIFT_COLT_TEXT && col->type != SIFT_COLT_JSONB)
+					s->input_leaves = bms_add_member(s->input_leaves, leaf);
+			}
 	}
 	if (lookup != NULL)
 	{

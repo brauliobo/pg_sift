@@ -54,13 +54,11 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec)
 	return cx;
 }
 
-char *
-sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-							 const char *stored, MemoryContext cx, uint64 *len)
+static const SiftSecCompression *
+compression_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, const char *stored)
 {
 	const SiftSecCompression *hdr = (const SiftSecCompression *) stored;
 	const uint8 reserved[sizeof(hdr->reserved)] = {0};
-	char	   *data;
 
 	if ((sec->flags & SIFT_SEC_FLAG_NO_CRC) || sec->len <= sizeof(*hdr) ||
 		!AllocSizeIsValid(hdr->raw_len) || hdr->raw_len > SIFT_SEC_DECOMP_MAX || hdr->raw_len <= sec->len ||
@@ -71,9 +69,29 @@ sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDi
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 						errmsg("sift: section 0x%04x uses unavailable compression algorithm %u", sec->tag, hdr->alg),
 						errhint("Build pg_sift with support for the compression library that wrote the section.")));
-	data = MemoryContextAlloc(cx, hdr->raw_len);
+	return hdr;
+}
+
+char *
+sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+							 const char *stored, MemoryContext cx, uint64 *len)
+{
+	const SiftSecCompression *hdr = compression_header(rel, part, sec, stored);
+	char	   *data = MemoryContextAlloc(cx, hdr->raw_len);
+
 	if (!sift_colz_decompress(hdr->alg, stored + sizeof(*hdr), sec->len - sizeof(*hdr), data, hdr->raw_len))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x could not be decompressed.", sec->tag);
 	*len = hdr->raw_len;
 	return data;
+}
+
+void
+sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+							const char *stored, void *dst, uint64 len)
+{
+	const SiftSecCompression *hdr = compression_header(rel, part, sec, stored);
+
+	if (len > hdr->raw_len ||
+		!sift_colz_decompress_prefix(hdr->alg, stored + sizeof(*hdr), sec->len - sizeof(*hdr), dst, len))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x could not be decompressed.", sec->tag);
 }

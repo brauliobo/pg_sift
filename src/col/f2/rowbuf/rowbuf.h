@@ -256,6 +256,7 @@ extern void sift_rowbuf_add_granule_mapped(SiftRowBuf *rb, const SiftGranuleView
 										   int r0, int r1);
 
 /* Rows [r0, r1) of a decoded granule (frozen, the columns of the spec); a column whose want is false (want: NULL for all) is not decoded and its cells are NULL */
+extern void sift_rowbuf_reserve_child(SiftRowBuf *rb, int c, uint32 extra);
 extern void sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, int r0, int r1, const bool *want);
 extern void sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want);
 

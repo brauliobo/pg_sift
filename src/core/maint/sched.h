@@ -373,6 +373,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 			uint32		magic;
 			uint32		tranche;
 			uint64		req_seq;
+			pg_atomic_uint32 launcher_async;
 		};
 		char		pad0[PG_CACHE_LINE_SIZE];
 	};

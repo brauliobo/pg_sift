@@ -6,6 +6,7 @@ TESTING_REGRESS += col/f2/am
 TESTING_REGRESS += col/f2/array_root_key
 TESTING_REGRESS += col/f2/arrays
 TESTING_REGRESS += col/f2/arrlen_intexact
+TESTING_REGRESS += col/f2/build_eff_preagg_matrix
 TESTING_REGRESS += col/f2/build_eff_proj
 TESTING_REGRESS += col/f2/build_range_partitions
 TESTING_REGRESS += col/f2/build_regress

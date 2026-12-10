@@ -153,7 +153,7 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 	if (options != NIL)
 	{
 		sift_derived_set_options(index, options);
-		if (!partitioned)
+		if (!partitioned && sift_derived_needs_refresh(heap, index))
 			sift_derived_request(index);
 	}
 	if (partitioned)

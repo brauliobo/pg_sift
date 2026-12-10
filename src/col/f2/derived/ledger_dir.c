@@ -147,7 +147,7 @@ typedef struct DirWrite
 	const DirShape *shape;
 	const BlockNumber *blocks;
 	int level;
-	int at;
+	const int *ordinals;
 	uint64 gen;
 } DirWrite;
 
@@ -162,7 +162,8 @@ static void
 fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 {
 	const DirWrite *w = arg;
-	const int n = entry_count(w->shape, w->level, w->at);
+	const int at = w->ordinals[p];
+	const int n = entry_count(w->shape, w->level, at);
 	const Size bytes = n * (w->level == 0 ? sizeof(SiftDerivedRecord) : sizeof(BlockNumber));
 	GranuleDirPage *page;
 
@@ -171,11 +172,11 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 	page->magic = GRANULE_DIR_MAGIC;
 	page->level = w->level;
 	page->n = n;
-	page->ordinal = w->at;
+	page->ordinal = at;
 	if (w->level == w->shape->levels - 1)
 		page->root = w->ledger->header;
 	if (n != 0)
-		memcpy(page->entries, node_items(w->ledger, w->shape, w->blocks, w->level, w->at), bytes);
+		memcpy(page->entries, node_items(w->ledger, w->shape, w->blocks, w->level, at), bytes);
 	SiftPageSetUsed(image, DIR_HEADER + bytes);
 	sift_page_seal(image);
 }
@@ -192,6 +193,13 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	DirWrite w = {.ledger = ledger,.shape = &shape,.blocks = pages,.gen = gen};
 
 	for (int level = 0; level < shape.levels; level++)
+	{
+		BlockNumber pending[64];
+		int ordinals[64];
+		int nwrites = 0;
+
+		w.level = level;
+		w.ordinals = ordinals;
 		for (int at = 0; at < shape.count[level]; at++)
 		{
 			BlockNumber *out = &pages[shape.offset[level] + at];
@@ -206,11 +214,17 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 				*out = previous->blocks[old.offset[level] + at];
 				continue;
 			}
-			w.level = level;
-			w.at = at;
-			*out = sift_uncommitted_guard_alloc_meta(guard, index);
-			sift_f2_pages_write(index, out, 1, fill_node, &w);
+			*out = pending[nwrites] = sift_uncommitted_guard_alloc_meta(guard, index);
+			ordinals[nwrites++] = at;
+			if (nwrites == lengthof(pending))
+			{
+				sift_f2_pages_write(index, pending, nwrites, fill_node, &w);
+				nwrites = 0;
+			}
 		}
+		if (nwrites > 0)
+			sift_f2_pages_write(index, pending, nwrites, fill_node, &w);
+	}
 	*blocks = pages;
 	*nblocks = shape.npages;
 	return pages[shape.npages - 1];

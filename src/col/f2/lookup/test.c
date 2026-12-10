@@ -5,6 +5,8 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/test_int.h"
+#include "core/derived.h"
+#include "core/horizon.h"
 
 PG_FUNCTION_INFO_V1(sift_test_derived_list);
 PG_FUNCTION_INFO_V1(sift_test_derived_list_cubes);
@@ -123,20 +125,47 @@ report_cubes(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired)
 	sift_derived_list_close(dl);
 }
 
+typedef struct ListReport
+{
+	void (*part)(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired);
+	ReturnSetInfo *rsi;
+	bool paired;
+} ListReport;
+
+static void
+report_desc(Relation rel, uint64 part_id, const SiftPartDesc *desc, void *arg)
+{
+	const ListReport *report = arg;
+
+	report->part(rel, sift_part_open_desc(rel, desc, part_id), report->rsi, report->paired);
+}
+
 static Datum
 report_parts(FunctionCallInfo fcinfo, void (*report)(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired), bool paired)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
-	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	Relation rel = f2t_open_index(fcinfo, AccessShareLock);
+	ListReport visit = {report, f2t_srf_begin(fcinfo), paired};
 
-	for (int i = 0; i < mr.n; i++)
+	if (sift_am_oid_is_derived(rel->rd_rel->relam))
 	{
-		int			np;
-		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+		const bool guarded = sift_horizon_read_guard(rel);
+		const SiftColMetaPageData meta = sift_col_meta_read(rel);
 
-		for (int k = 0; k < np; k++)
-			report(rel, sift_part_open(rel, pd[k].header_blk, pd[k].part_gen, (uint32) mr.entries[i].part_id), rsi, paired);
+		sift_derived_inspect_parts(rel, &meta, report_desc, &visit);
+		sift_horizon_read_unguard(rel, guarded);
+	}
+	else
+	{
+		const SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+		for (int i = 0; i < mr.n; i++)
+		{
+			int np;
+			const SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+			for (int k = 0; k < np; k++)
+				report_desc(rel, mr.entries[i].part_id, &pd[k], &visit);
+		}
 	}
 	index_close(rel, NoLock);
 	return (Datum) 0;

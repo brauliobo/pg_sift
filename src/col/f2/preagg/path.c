@@ -14,16 +14,23 @@ static int
 find_group(const SiftColSchema *base, const char *name)
 {
 	const size_t len = strlen(name);
+	const size_t wildcard_prefix = suffix(name, ".*") ? len - 2 : 0;
+	int array = -1;
 
 	for (int i = 0; i < base->ncols; i++)
 	{
 		const SiftColDef *leaf = &base->cols[i];
 
-		if (leaf->kind == SIFT_COLK_GROUP && leaf->path != NULL && leaf->path[0] != '\0' &&
-			(strcmp(leaf->path, name) == 0 || (strncmp(leaf->path, name, len) == 0 && strcmp(leaf->path + len, "[]") == 0)))
+		if (leaf->kind != SIFT_COLK_GROUP || leaf->path == NULL || leaf->path[0] == '\0')
+			continue;
+		if (strcmp(leaf->path, name) == 0 ||
+			(strncmp(leaf->path, name, len) == 0 && strcmp(leaf->path + len, "[]") == 0))
 			return i;
+		if (wildcard_prefix > 0 && strncmp(leaf->path, name, wildcard_prefix) == 0 &&
+			strcmp(leaf->path + wildcard_prefix, "[]") == 0)
+			array = i;
 	}
-	return -1;
+	return array;
 }
 
 static bool

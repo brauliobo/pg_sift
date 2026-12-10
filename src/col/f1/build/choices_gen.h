@@ -131,4 +131,5 @@ static const SiftMsgRow sift_msg_rows[] = {
 	{"check-left-out", "", "", "NOTICE", "sift relation \"%s\": %s were not checked, as %s", "", "Run sift.check on the primary in a read-write transaction to check them.", "None: the rest of the check runs; the message says which part of it was left out.", "", "", "", "OPERATIONS.md"},
 	{"derived-base-bound", "", "", "NOTICE", "bound to base index \"%s\"", "", "", "Binds to the covering base.", "", "", "", "ANALYTICS.md"},
 	{"derived-base-ranked", "", "", "NOTICE", "bound to base index \"%s\" among %d covering indexes", "", "Pin a base explicitly with WITH (base = 'index_name').", "Prefers the closest sort prefix, then the narrowest base, then the lowest OID.", "", "", "", "ANALYTICS.md"},
+	{"derived-population-no-workers", "", "", "WARNING", "asynchronous population of derived index \"%s\" has no maintenance workers", "", "Set sift.max_maint_workers above zero or run sift.maintain().", "None.", "", "", "", "OPERATIONS.md"},
 };

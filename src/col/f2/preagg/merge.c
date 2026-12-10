@@ -386,63 +386,57 @@ emit_groups(MergeGroups *groups, SiftPartBuf *cells, SiftPartBuf *dist, uint32 n
 }
 
 void *
-sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity,
-						const SiftPreaggMergeDicts *dicts, uint64 *len)
+sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
+						 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)
 {
-	const bool	by_granule = granularity == SIFT_PREAGG_GRANULE;
+	const bool by_granule = granularity == SIFT_PREAGG_GRANULE;
 	SiftPreaggCubeDesc cube;
-	const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES];
-	uint64		ng = by_granule ? 0 : 1;
-	uint32		flags = 0,
-				gout = 0;
-	MemoryContext cx,
-				  gcx,
-				  outer;
-	SiftPartBuf cells = {0},
-				dist = {0};
-	uint32	   *first;
-	void	   *result = NULL;
+	SiftPreaggSketchSpec sketches[1][SIFT_PREAGG_MAX_SKETCHES];
+	uint32 gout = 0;
+	MemoryContext outer = CurrentMemoryContext;
+	MemoryContext cx, gcx, input_cx;
+	SiftPartBuf cells = {0}, dist = {0};
+	uint32 *first;
+	void *result = NULL;
 	MergeGroups groups;
 
 	*len = 0;
-	if (nparts <= 0 || parts[0].part == NULL || parts[0].cube < 0 || parts[0].cube >= parts[0].part->hdr.ncubes)
+	if (n <= 0 || (ng + 1) * sizeof(uint32) > SIFT_PAG_AGG_CAP)
 		return NULL;
-	cube = parts[0].part->cube[parts[0].cube];
-	sketches = parts[0].part->sketches + parts[0].cube;
-	for (int p = 0; p < nparts; p++)
-	{
-		const SiftPreaggPart *src = parts[p].part;
-
-		SiftPreaggCubeDesc shape;
-
-		if (src == NULL || parts[p].cube < 0 || parts[p].cube >= src->hdr.ncubes)
-			return NULL;
-		shape = src->cube[parts[p].cube];
-		shape.max_groups_per_gran = cube.max_groups_per_gran;
-		if (!sift_preagg_same_cube(&cube, &shape) ||
-			memcmp(*sketches, src->sketches[parts[p].cube], cube.nsketches * sizeof(SiftPreaggSketchSpec)) != 0)
-			return NULL;
-		cube.flags |= src->cube[parts[p].cube].flags & SIFT_PCUBE_NULL_GROUPS;
-		flags |= src->hdr.flags;
-		if (by_granule)
-			ng += src->hdr.ngranules;
-	}
-	if ((ng + 1) * sizeof(uint32) > SIFT_PAG_AGG_CAP)
-		return NULL;
-	outer = CurrentMemoryContext;
 	cx = sift_mem_allocset_create(outer, "sift merge preagg parts");
 	gcx = sift_mem_allocset_create(cx, "sift merge preagg groups");
+	input_cx = sift_mem_allocset_create(cx, "sift merge preagg input");
 	MemoryContextSwitchTo(cx);
 	first = palloc0_array(uint32, ng + 1);
 	groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
-			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
-	for (int p = 0; p < nparts; p++)
-		for (uint32 g = 0; g < parts[p].part->hdr.ngranules; g++)
+				.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
+	for (int p = 0; p < n; p++)
+	{
+		MemoryContextSwitchTo(input_cx);
+		const SiftPreaggMergePart in = read(arg, p);
+		const SiftPreaggPart *src = in.part;
+		SiftPreaggCubeDesc shape;
+
+		if (src == NULL || in.cube < 0 || in.cube >= src->hdr.ncubes)
+			goto done;
+		shape = src->cube[in.cube];
+		if (p == 0)
+		{
+			cube = shape;
+			memcpy(*sketches, src->sketches[in.cube], sizeof(*sketches));
+		}
+		shape.max_groups_per_gran = cube.max_groups_per_gran;
+		if (!sift_preagg_same_cube(&cube, &shape) ||
+			memcmp(*sketches, src->sketches[in.cube], cube.nsketches * sizeof(SiftPreaggSketchSpec)) != 0)
+			goto done;
+		cube.flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
+		MemoryContextSwitchTo(cx);
+		for (uint32 g = 0; g < src->hdr.ngranules; g++)
 		{
 			SiftPreaggGran gran;
 
 			CHECK_FOR_INTERRUPTS();
-			sift_preagg_gran_read(parts[p].rel, parts[p].part, parts[p].cube, g, &gran);
+			sift_preagg_gran_read(in.rel, src, in.cube, g, &gran);
 			if (gran.ncells == 0)
 			{
 				pfree(gran.cells);
@@ -455,7 +449,7 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreagg
 			}
 			MemoryContextSwitchTo(gcx);
 			for (uint32 i = 0; i < gran.ncells; i++)
-				if (!merge_group(&groups, &parts[p], &gran, i))
+				if (!merge_group(&groups, &in, &gran, i))
 					goto done;
 			MemoryContextSwitchTo(cx);
 			pfree(gran.cells);
@@ -469,6 +463,8 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts, SiftPreagg
 			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 			}
 		}
+		MemoryContextReset(input_cx);
+	}
 	if (!by_granule)
 	{
 		if (!emit_groups(&groups, &cells, &dist, 1))
@@ -482,4 +478,32 @@ done:
 	MemoryContextSwitchTo(outer);
 	MemoryContextDelete(cx);
 	return result;
+}
+
+static SiftPreaggMergePart
+read_part(const void *arg, int at)
+{
+	return ((const SiftPreaggMergePart *) arg)[at];
+}
+
+void *
+sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int n, SiftPreaggGranularity granularity,
+						const SiftPreaggMergeDicts *dicts, uint64 *len)
+{
+	const bool by_granule = granularity == SIFT_PREAGG_GRANULE;
+	uint64 ng = by_granule ? 0 : 1;
+	uint32 flags = 0;
+
+	*len = 0;
+	for (int p = 0; p < n; p++)
+	{
+		const SiftPreaggPart *src = parts[p].part;
+
+		if (src == NULL)
+			return NULL;
+		flags |= src->hdr.flags;
+		if (by_granule)
+			ng += src->hdr.ngranules;
+	}
+	return sift_preagg_merge_inputs(read_part, parts, n, ng, flags, granularity, dicts, len);
 }

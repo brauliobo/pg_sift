@@ -174,32 +174,32 @@ reserve(SiftRowBuf *rb, int extra)
 }
 
 static void
-reserve_elems(SiftRowBuf *rb, int gi, uint32 extra)
+reserve_elems(SiftRowBuf *rb, int c, uint64 need)
 {
-	uint64		max_elems = (uint64) sift_rowbuf_elem_cap();
-	int			g = rb->groups[gi];
-	uint64		need = (uint64) rb->nelem[g] + extra;
-	size_t		newcap;
+	const uint64 max_elems = sift_rowbuf_elem_cap();
+	const uint32 oldcap = rb->ecap[c];
+	size_t newcap;
 
-	if (need <= rb->ecap[g])
+	if (need <= oldcap)
 		return;
 	if (need > max_elems)
 		over_capacity("elements of a group", max_elems);
-	newcap = (size_t) Min(Max(Max(64, (uint64) rb->ecap[g] + rb->ecap[g] / 4), need), max_elems);
-	for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
-	{
-		int			c = rb->children[k];
+	newcap = (size_t) Min(Max(Max(64, (uint64) oldcap + oldcap / 4), need), max_elems);
+	grow_column(rb, c, oldcap, newcap);
+	rb->mem_bytes += (uint64) (newcap - oldcap) * value_slot_bytes(rb->kinds[c]);
+	rb->ecap[c] = (uint32) newcap;
+}
 
-		grow_column(rb, c, rb->ecap[g], newcap);
-		rb->mem_bytes += (uint64) (newcap - rb->ecap[g]) * value_slot_bytes(rb->kinds[c]);
-	}
-	rb->ecap[g] = (uint32) newcap;
+void
+sift_rowbuf_reserve_child(SiftRowBuf *rb, int c, uint32 extra)
+{
+	reserve_elems(rb, c, (uint64) rb->nelem[rb->parent[c]] + extra);
 }
 
 static uint32
 column_cap(const SiftRowBuf *rb, int c)
 {
-	return sift_rowbuf_is_child(rb, c) ? rb->ecap[rb->parent[c]] : (uint32) rb->max;
+	return sift_rowbuf_is_child(rb, c) ? rb->ecap[c] : (uint32) rb->max;
 }
 
 static void
@@ -314,7 +314,8 @@ static void
 group_begin(SiftRowBuf *rb, int gi, uint32 cnt)
 {
 	rb->estart[rb->groups[gi]][rb->n] = rb->nelem[rb->groups[gi]];
-	reserve_elems(rb, gi, cnt);
+	for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
+		sift_rowbuf_reserve_child(rb, rb->children[k], cnt);
 }
 
 static void
@@ -546,7 +547,7 @@ fill_range(SiftRowBuf *rb, int c, uint32 at, uint32 cnt, const SiftCell *cell)
 
 /*
  * Rows [r0, r1) of the granule appended to the buffer, a column at a time: only the values of the column being stored are decoded, so what a granule holds in memory beside the buffer is its
- * widest column and not all of them. A column the part lacks (phys < 0) or that want leaves out gets one cell for every row.
+ * widest column and not all of them. A missing column uses its default. The projection omits unrequested groups and element columns.
  */
 static void
 add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *vers, const SiftPartSpec *spec, const SiftCodeMap *code_map, const SiftColRemap *remap, int r0, int r1, const bool *want)
@@ -576,7 +577,7 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 	for (int c = 0; c < rb->ncols; c++)
 	{
 		int			pc = remap != NULL ? remap->phys[c] : c;
-		bool		constant = pc < 0 || (want != NULL && !want[c] && !sift_rowbuf_is_group(rb, c) && !sift_rowbuf_is_child(rb, c));
+		bool		constant = pc < 0 || (want != NULL && !want[c]);
 
 		if (sift_rowbuf_is_child(rb, c))
 			continue;
@@ -607,7 +608,6 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 		}
 		from = first[g][r0];
 		total = first[g][r1] - from;
-		reserve_elems(rb, gi, total);
 		for (int r = r0; r <= r1; r++)
 			rb->estart[g][base + r - r0] = rb->nelem[g] + first[g][r] - from;
 		for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
@@ -616,6 +616,9 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 						pc = remap != NULL ? remap->phys[c] : c;
 			DecodedCol	d;
 
+			if (want != NULL && !want[c])
+				continue;
+			sift_rowbuf_reserve_child(rb, c, total);
 			if (pc < 0)
 				fill_range(rb, c, rb->nelem[g], total, &remap->missing[c]);
 			if (pc < 0 || total == 0)
@@ -731,6 +734,7 @@ gather_column(SiftRowBuf *rb, int c, const uint32 *src_start, const uint32 *cnt,
 		rb->xpay[c] = xpay;
 		rb->xplen[c] = xplen;
 	}
+	rb->ecap[c] = cap;
 }
 
 /* The rows are in the order perm[0..n): the elements of each group follow them (before the rows' own arrays are permuted, which the starts are read from) */
@@ -758,7 +762,6 @@ reorder_elements(SiftRowBuf *rb, const int *perm)
 			total += cnt[k];
 		}
 		start[rb->n] = total;
-		rb->ecap[g] = Max(rb->nelem[g], 1);
 		pfree(src);
 		pfree(cnt);
 	}

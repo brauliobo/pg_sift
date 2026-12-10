@@ -54,6 +54,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	pg_atomic_init_u32(&m->active_workers, 0);
 	pg_atomic_init_u32(&m->max_workers, Min(max_workers, (uint32) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)));
 	pg_atomic_init_u32(&m->launcher, 0);
+	pg_atomic_init_u32(&m->launcher_async, 0);
 	pg_atomic_init_u64(&m->wal_next, 0);
 	pg_atomic_init_u64(&m->fg_write_ops, 0);
 	pg_atomic_init_u64(&m->fg_read_ops, 0);

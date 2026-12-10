@@ -482,6 +482,14 @@ typedef struct SiftSecDecoded
 	uint64		len;
 } SiftSecDecoded;
 
+static char *
+read_compressed_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	if (sec->len >= SIFT_SEC_DECOMP_MAX)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Compressed section 0x%04x exceeds its size limit.", sec->tag);
+	return read_stored_section(rel, part, sec);
+}
+
 static const SiftSecDecoded *
 decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 {
@@ -494,11 +502,8 @@ decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 	entry = &decoded[sec - part->secdir];
 	if (entry->data == NULL)
 	{
-		char *stored;
+		char *stored = read_compressed_section(rel, part, sec);
 
-		if (sec->len >= SIFT_SEC_DECOMP_MAX)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Compressed section 0x%04x exceeds its size limit.", sec->tag);
-		stored = read_stored_section(rel, part, sec);
 		entry->data = sift_part_decompress_section(rel, part, sec, stored, cx, &entry->len);
 		pfree(stored);
 	}
@@ -528,6 +533,30 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 	*len = sec->len;
 	return read_stored_section(rel, part, sec);
 }
+
+const void *
+sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+		return decoded_section(rel, part, sec)->data;
+	return read_stored_section(rel, part, sec);
+}
+
+void
+sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 len, void *dst)
+{
+	if ((sec->flags & SIFT_SEC_FLAG_COMPRESSED) &&
+		(part->decoded == NULL || part->decoded[sec - part->secdir].data == NULL))
+	{
+		char	   *stored = read_compressed_section(rel, part, sec);
+
+		sift_part_decompress_prefix(rel, part, sec, stored, dst, len);
+		pfree(stored);
+	}
+	else
+		sift_part_read_section_bytes(rel, part, sec, 0, len, dst);
+}
+
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {
@@ -549,12 +578,18 @@ void *
 sift_part_read_section_kept(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, MemoryContext cx)
 {
 	/* check-memory: allow a slice of one section of one part, which the caller bounds */
-	void	   *read = palloc(Max(len, 1));
-	void	   *kept;
+	void	   *kept = MemoryContextAlloc(cx, Max(len, 1));
 
-	sift_part_read_section_bytes(rel, part, sec, off, len, read);
-	kept = memcpy(MemoryContextAlloc(cx, Max(len, 1)), read, len);
-	pfree(read);
+	PG_TRY();
+	{
+		sift_part_read_section_bytes(rel, part, sec, off, len, kept);
+	}
+	PG_CATCH();
+	{
+		pfree(kept);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return kept;
 }
 

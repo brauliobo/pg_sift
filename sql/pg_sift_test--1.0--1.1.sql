@@ -81,6 +81,8 @@ CREATE FUNCTION sift._test_f2_slab(index regclass, part_id int8, plo int8) RETUR
 CREATE FUNCTION sift._test_f2_slab_flush(index regclass, part_id int8, plo int8) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_slab_flush' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_delete(index regclass, part_id int8, plo int8, tid_base int8, first int4, count int4, step int4 DEFAULT 1, xmax int8 DEFAULT 0) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_delete' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_pending(index regclass, part_id int8, plo int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_pending' LANGUAGE C;
+CREATE FUNCTION sift._test_f2_dv_append(index regclass, part_id int8, plo int8, gen int8, granule int4, row_ordinal int4) RETURNS bool
+	AS 'MODULE_PATHNAME', 'sift_test_f2_dv_append' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_dv(index regclass, part_id int8, plo int8, gen int8, OUT granule int4, OUT kind text, OUT ndead int4, OUT unsettled bool) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_dv' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_visible(index regclass, part_id int8, plo int8, gen int8, OUT visible int8, OUT judged text) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_visible' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_seal(index regclass, part_id int8, plo int8, gen int8, OUT sealed bool, OUT flags int4) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_seal' LANGUAGE C;

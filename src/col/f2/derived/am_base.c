@@ -18,6 +18,8 @@
 #include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/progress.h"
+#include "core/maint/sched.h"
+#include "core/sift.h"
 
 static const SiftDerivedOptions *
 derived_options(Relation index)
@@ -274,6 +276,12 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_fsm_mark_clean_init(index);
 	(void) sift_fsm_tail_shrink(index, false);
 	result->heap_tuples = -1;
+	if (!sync && sift_async_maintenance && sift_maint_workers_disabled())
+		ereport(WARNING,
+				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				 errmsg("asynchronous population of derived index \"%s\" has no maintenance workers",
+						RelationGetRelationName(index)),
+				 errhint("Set sift.max_maint_workers above zero or run sift.maintain().")));
 	if (sync)
 		result->index_tuples = sift_col_meta_read(index).total_rows;
 	else if (!info->ii_Concurrent)

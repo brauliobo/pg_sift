@@ -394,46 +394,12 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 		uint32		edst = rb->nelem[g];
 
 		rb->estart[g][dst] = edst;
-		if (edst + cnt > rb->ecap[g])
-		{
-			MemoryContext old = MemoryContextSwitchTo(rb->cx);
-			uint32		oldcap = rb->ecap[g];
-			uint32		newcap = Max(edst + cnt, Max(256, oldcap * 2));
-
-			for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
-			{
-				int			c = rb->children[k];
-
-				rb->isnull[c] = rb->isnull[c] ? repalloc(rb->isnull[c], (Size) newcap * sizeof(bool)) : palloc0((Size) newcap * sizeof(bool));
-				rb->tag[c] = rb->tag[c] ? repalloc(rb->tag[c], (Size) newcap) : palloc0((Size) newcap);
-				if (rb->kinds[c] == SIFT_CELL_INT)
-					rb->i[c] = rb->i[c] ? repalloc(rb->i[c], (Size) newcap * sizeof(int64)) : palloc0((Size) newcap * sizeof(int64));
-				else if (rb->kinds[c] == SIFT_CELL_F8)
-					rb->f[c] = rb->f[c] ? repalloc(rb->f[c], (Size) newcap * sizeof(double)) : palloc0((Size) newcap * sizeof(double));
-				else
-				{
-					rb->s[c] = rb->s[c] ? repalloc(rb->s[c], (Size) newcap * sizeof(char *)) : palloc0((Size) newcap * sizeof(char *));
-					rb->slen[c] = rb->slen[c] ? repalloc(rb->slen[c], (Size) newcap * sizeof(uint32)) : palloc0((Size) newcap * sizeof(uint32));
-				}
-				if (rb->xpay[c] != NULL)
-				{
-					rb->xpay[c] = repalloc(rb->xpay[c], (Size) newcap * sizeof(char *));
-					rb->xplen[c] = repalloc(rb->xplen[c], (Size) newcap * sizeof(uint32));
-					if (newcap > oldcap)
-					{
-						memset(rb->xpay[c] + oldcap, 0, (Size) (newcap - oldcap) * sizeof(char *));
-						memset(rb->xplen[c] + oldcap, 0, (Size) (newcap - oldcap) * sizeof(uint32));
-					}
-				}
-			}
-			rb->ecap[g] = newcap;
-			MemoryContextSwitchTo(old);
-		}
 		for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
 		{
 			int			c = rb->children[k];
 			const StageColView *cv = &cur->cols[c];
 
+			sift_rowbuf_reserve_child(rb, c, cnt);
 			for (uint32 j = 0; j < cnt; j++)
 			{
 				bool		nu = cv->all_null || (cv->isnull != NULL && cv->isnull[e0 + j]);
@@ -460,8 +426,8 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 
 					if (rb->xpay[c] == NULL)
 					{
-						rb->xpay[c] = palloc0((Size) rb->ecap[g] * sizeof(char *));
-						rb->xplen[c] = palloc0((Size) rb->ecap[g] * sizeof(uint32));
+						rb->xpay[c] = palloc0((Size) rb->ecap[c] * sizeof(char *));
+						rb->xplen[c] = palloc0((Size) rb->ecap[c] * sizeof(uint32));
 					}
 					rb->xpay[c][edst + j] = memcpy(palloc(cv->xplen[e0 + j]), cv->xpay[e0 + j], cv->xplen[e0 + j]);
 					rb->xplen[c][edst + j] = cv->xplen[e0 + j];

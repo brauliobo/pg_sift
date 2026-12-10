@@ -29,6 +29,11 @@ typedef struct SiftPreaggMergeDicts
 	int			nderived;
 } SiftPreaggMergeDicts;
 
+typedef SiftPreaggMergePart (*SiftPreaggMergeRead)(const void *arg, int at);
+
+extern void *sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
+									 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len);
+
 extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out);
 
 /* A missing remap means the source and output use the same dictionary codes. */

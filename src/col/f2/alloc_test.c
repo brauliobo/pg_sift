@@ -10,6 +10,7 @@
 
 #include "col/f2/test_int.h"
 #include "col/f2/agg/bridge.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/pin_win.h"
 #include "col/f2/store/store.h"
 #include "core/catname.h"
@@ -56,6 +57,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_stage_rows);
 PG_FUNCTION_INFO_V1(sift_test_f2_slab);
 PG_FUNCTION_INFO_V1(sift_test_f2_slab_flush);
 PG_FUNCTION_INFO_V1(sift_test_f2_delete);
+PG_FUNCTION_INFO_V1(sift_test_f2_dv_append);
 PG_FUNCTION_INFO_V1(sift_test_f2_pending);
 PG_FUNCTION_INFO_V1(sift_test_f2_dv);
 PG_FUNCTION_INFO_V1(sift_test_f2_visible);
@@ -744,6 +746,30 @@ f2t_dir_rows(Relation rel, const SiftPart *p)
 	for (uint32 g = 0; g < p->hdr.ngranules; g++)
 		rows[g] = dir[g].nrows;
 	return rows;
+}
+
+Datum
+sift_test_f2_dv_append(PG_FUNCTION_ARGS)
+{
+	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	SiftPartitionEntry entry;
+	int n;
+	SiftPartDesc *parts = f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
+	SiftPartDesc *d = f2t_find_gen(parts, n, PG_GETARG_INT64(3));
+	const uint32 granule = PG_GETARG_INT32(4);
+	const uint32 row = PG_GETARG_INT32(5);
+	const SiftPart *part = sift_part_open_desc(rel, d, entry.part_id);
+	const uint16 *rows = f2t_dir_rows(rel, part);
+	const SiftDvMark mark = {.granule = granule,.row = row};
+	bool unaborted, appended;
+
+	if (d->dv_blk == InvalidBlockNumber || granule >= part->hdr.ngranules || row >= rows[granule])
+		elog(ERROR, "a deletion vector and valid row ordinal are required");
+	const SiftDvImage *image = sift_dv_image_read(rel, d, rows, &unaborted);
+
+	appended = !unaborted && sift_dv_append_delta(rel, d, image, &mark, 1);
+	index_close(rel, NoLock);
+	PG_RETURN_BOOL(appended);
 }
 
 Datum

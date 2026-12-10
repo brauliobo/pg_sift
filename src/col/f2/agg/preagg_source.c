@@ -189,7 +189,7 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 	const SiftDerivedRecord *record = sift_derived_record(&stored->ledger, desc->part_gen);
 
 	return record != NULL && record->link.derived_gen != 0 &&
-		record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
+		!(record->link.flags & SIFT_DERIVED_UNSETTLED_DV) && record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
 		record->link.src_ndead == desc->ndead ? record : NULL;
 }
 
@@ -221,7 +221,7 @@ packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record
 	const SiftDvGran *dg;
 	uint64 baseline[SIFT_DV_MASK_WORDS];
 
-	if (record->link.src_ndead == 0)
+	if (record->link.src_ndead == 0 || (record->link.flags & SIFT_DERIVED_UNSETTLED_DV))
 		return dead == 0;
 	dg = sift_dv_granule(stored_dv(stored, record, o), o->g);
 	if (dg == NULL || dg->ndead == 0)

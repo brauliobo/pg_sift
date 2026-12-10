@@ -1,0 +1,35 @@
+\set ECHO none
+t|t|t
+part|t|t
+granule|t|t
+global|t|t
+unnest|t|t
+unnest coverage|t
+list_lookup|t|t
+distinct|t|t
+packed distinct coverage|t
+sketches|t|t
+buckets|t|t
+per_fact|t|t
+buckets|t|t|t|t|t|t
+distinct|t|t|t|t|t|t
+global|t|t|t|t|t|t
+granule|t|t|t|t|t|t
+list_lookup|t|t|t|t|t|t
+part|t|t|t|t|t|t
+per_fact|t|t|t|t|t|t
+sketches|t|t|t|t|t|t
+unnest|t|t|t|t|t|t
+range fixture|t
+range workers|t|t|t
+interval predicate|t|t
+empty ranges|t|t|t|t
+serial lookup refresh|t|t|t
+parallel projection temp|t|t|t
+unused typed recordset child|t
+lookup skipped granule|t|t|t|t
+in-place DV append|t
+DV manifest unchanged|t|t
+DV refresh|t|t|t
+tail delta manifest unchanged|t
+tail delta refresh|t|t

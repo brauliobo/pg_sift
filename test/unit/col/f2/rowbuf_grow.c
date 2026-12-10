@@ -69,12 +69,27 @@ missing_elements(void)
 	SiftGranuleHeader hdr = {.nrows = 2,.nchunks = 4};
 	SiftRowBuf *rb = sift_rowbuf_new(&spec);
 
-	reserve_elems(rb, 0, 3);
-	memset(rb->isnull[2], 0, rb->ecap[0]);
+	sift_rowbuf_reserve_child(rb, 2, 3);
+	memset(rb->isnull[2], 0, rb->ecap[2]);
 	sift_rowbuf_add_granule_mapped(rb, &(SiftGranuleView) {.hdr = &hdr}, NULL, &spec, NULL, &remap, 0, 2);
 	SIFT_CHECK(rb->n == 2 && rb->nelem[0] == 3);
 	for (int e = 0; e < 3; e++)
 		SIFT_CHECKF(rb->isnull[2][e] && rb->i[1][e] == 10 + e, "element %d of the missing column is null", e);
+}
+
+static void
+projected_elements(void)
+{
+	SiftCellKind kinds[] = {SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_STR};
+	int16 parent[] = {-1, 0, 0};
+	const bool want[] = {true, true, false};
+	SiftPartSpec spec = {.ncols = lengthof(kinds),.kinds = kinds,.parent = parent};
+	SiftGranuleHeader hdr = {.nrows = 2,.nchunks = 4};
+	SiftRowBuf *rb = sift_rowbuf_new(&spec);
+
+	sift_rowbuf_add_granule_rows(rb, &(SiftGranuleView) {.hdr = &hdr}, &spec, 0, 2, want);
+	SIFT_CHECK(rb->nelem[0] == 3 && rb->i[1][2] == 12);
+	SIFT_CHECK(rb->ecap[2] == 0 && rb->isnull[2] == NULL && rb->tag[2] == NULL && rb->s[2] == NULL);
 }
 
 static void
@@ -89,8 +104,8 @@ elements_past_uint32(void *arg)
 	SiftRowBuf *rb = arg;
 	int			g = rb->groups[0];
 
-	rb->nelem[g] = rb->ecap[g] = PG_UINT32_MAX - 8;
-	reserve_elems(rb, 0, 64);
+	rb->nelem[g] = rb->ecap[1] = PG_UINT32_MAX - 8;
+	sift_rowbuf_reserve_child(rb, 1, 64);
 }
 
 int
@@ -112,5 +127,6 @@ main(void)
 	SIFT_CHECKF(!pgshim_try(elements_past_uint32, rb) && strncmp(pgshim_errmsg, LIMIT_MESSAGE, strlen(LIMIT_MESSAGE)) == 0, "elements past 2^32 in a group are refused, not wrapped");
 	pgshim_reset();
 	missing_elements();
+	projected_elements();
 	return sift_check_summary();
 }

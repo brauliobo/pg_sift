@@ -24,6 +24,7 @@ extern Size sift_colz_bound(int alg, Size n);
 extern Size sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size cap);
 
 /* Decompresses exactly rawlen bytes into dst from clen bytes; false on any error, including a stream that does not produce exactly rawlen */
+extern bool sift_colz_decompress_prefix(int alg, const void *src, Size clen, void *dst, Size len);
 extern bool sift_colz_decompress(int alg, const void *src, Size clen, void *dst, Size rawlen);
 
 /*

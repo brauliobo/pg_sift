@@ -74,17 +74,19 @@ sift_preagg_index_granularity(Relation index)
 }
 
 static bool
-preagg_reuse(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
+preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	const SiftPartDesc *part = &source->part;
+	const bool has_dv = part->dv_blk != InvalidBlockNumber;
+	const bool unsettled = has_dv && !(part->flags & SIFT_PART_FLAG_DV_SETTLED);
 
 	if (old == NULL || source->patched != ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0))
 		return false;
-	if (!(old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
-		sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE && !(part->flags & SIFT_PART_FLAG_DV_SETTLED))
-		return old->link.src_dv_gen == 0 && old->link.src_ndead == 0;
-	return old->link.src_dv_gen == (part->dv_blk == InvalidBlockNumber ? 0 : part->dv_gen) &&
-		((old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) || old->link.src_ndead == part->ndead);
+	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
+		return old->link.src_dv_gen == (has_dv ? part->dv_gen : 0);
+	return old->link.src_dv_gen == (has_dv ? part->dv_gen : 0) &&
+		old->link.src_ndead == (has_dv ? part->ndead : 0) &&
+		unsettled == ((old->link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 }
 
 SiftDv *
@@ -99,6 +101,12 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 	const uint16 allowed = SIFT_DV_FLAG_ALL_SETTLED | SIFT_DV_FLAG_HAS_XMAX |
 		SIFT_DV_FLAG_SINGLE_XMAX | SIFT_DV_FLAG_RLE_XMAX;
 
+	if (record->link.flags & SIFT_DERIVED_UNSETTLED_DV)
+	{
+		if (hdr != NULL)
+			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate stores an unsettled deletion vector.");
+		return NULL;
+	}
 	if (hdr == NULL && record->link.src_dv_gen == 0 && record->link.src_ndead == 0)
 		return NULL;
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
@@ -137,9 +145,9 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
 	sec = sift_part_section(part, SEC_DERIVED_LIST);
-	if (sec == NULL || sift_part_section_length(index, part, sec) < sizeof(lookup.hdr))
+	if (sec == NULL)
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-	sift_part_read_section_bytes(index, part, sec, 0, sizeof(lookup.hdr), &lookup.hdr);
+	sift_part_read_section_prefix(index, part, sec, sizeof(lookup.hdr), &lookup.hdr);
 	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
 	{
 		lookup.hdr.entity_stamp = old->lookup_stamp[0];
@@ -153,18 +161,6 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
 	return current;
-}
-
-static bool
-preagg_refresh_needed(Relation index, const SiftDerivedLedger *previous)
-{
-	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
-
-	if (opt != NULL && opt->list_lookup != 0)
-		for (int i = 0; i < previous->n; i++)
-			if (!sift_preagg_index_source_current(index, &previous->records[i]))
-				return true;
-	return false;
 }
 
 static void
@@ -194,7 +190,6 @@ const SiftDerivedOps sift_preagg_derived_ops = {
 	.build_part = sift_preagg_index_part,
 	.reuse_part = preagg_reuse,
 	.check_source = sift_preagg_index_source_current,
-	.refresh_needed = preagg_refresh_needed,
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,
 	.hash_options = preagg_hash

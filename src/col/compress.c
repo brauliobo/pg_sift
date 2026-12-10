@@ -157,6 +157,32 @@ sift_colz_decompress(int alg, const void *src, Size clen, void *dst, Size rawlen
 	return false;
 }
 
+bool
+sift_colz_decompress_prefix(int alg, const void *src, Size clen, void *dst, Size len)
+{
+#ifdef SIFT_HAVE_LZ4
+	if (alg == SIFT_CC_ALG_LZ4)
+		return clen <= INT_MAX && len <= INT_MAX &&
+			LZ4_decompress_safe_partial(src, dst, (int) clen, (int) len, (int) len) == (int) len;
+#endif
+#ifdef SIFT_HAVE_ZSTD
+	if (alg == SIFT_CC_ALG_ZSTD)
+	{
+		ZSTD_DCtx *cx = ZSTD_createDCtx();
+		ZSTD_inBuffer input = {src, clen, 0};
+		ZSTD_outBuffer output = {dst, len, 0};
+		size_t rc;
+
+		if (cx == NULL)
+			return false;
+		rc = ZSTD_decompressStream(cx, &output, &input);
+		ZSTD_freeDCtx(cx);
+		return !ZSTD_isError(rc) && output.pos == len;
+	}
+#endif
+	return false;
+}
+
 Size
 sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Size *sample_sizes, unsigned nsamples)
 {

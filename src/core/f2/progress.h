@@ -50,6 +50,7 @@ extern void sift_f2_progress_part_done(Relation index, uint64 rows);
 
 #ifdef SIFT_TESTING
 extern void sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written);
+extern void sift_f2_build_add_derived_temp(uint64 bytes);
 extern void sift_f2_build_set_derived_workers(int32 workers_launched);
 #endif
 

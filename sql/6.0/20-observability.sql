@@ -23,6 +23,9 @@ CREATE OR REPLACE FUNCTION sift_internal.shared_memory_pools_visible(OUT pool te
 	AS 'MODULE_PATHNAME', 'sift_shared_memory_pools_visible' LANGUAGE C STABLE;
 COMMENT ON FUNCTION sift_internal.shared_memory_pools_visible() IS 'Internal: the rows of sift.shared_memory_pools() for a member of pg_read_all_stats, none for another role';
 
+CREATE OR REPLACE FUNCTION sift_internal.maint_blocker() RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_maint_blocker' LANGUAGE C STABLE;
+
 -- sift.health: one row per thing to do, error first, then warn, then info; no row when everything is as it should be. action_sql is a statement to run (or a setting to change).
 -- Format 1 is never an error: a sift_col index or sift_table of Format 1 is listed once as info, with the optional upgrade.
 -- The checks of sift.health over the rows of sift.status given as jsonb (one object per relation, relation and table_name as oids), so that a caller that has the rows already (sift.indexes) reads
@@ -32,6 +35,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH cfg AS (
 		SELECT coalesce((SELECT setting FROM pg_settings WHERE name = 'sift.async_maintenance'), 'on') = 'off' AS async_off,
+			   sift_internal.maint_blocker() AS maint_blocker,
 			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb
 	), st AS MATERIALIZED (
 		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
@@ -69,6 +73,13 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT s.relation, 'warn', 'derived_stale', 'The derived index was built for a different base or definition and needs a refresh',
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
 		FROM st s WHERE s.state = 'stale'
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_building_starved',
+			   'Asynchronous population has no maintenance workers',
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s CROSS JOIN cfg c
+		WHERE s.state = 'building' AND s.is_valid AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope')
+		  AND c.maint_blocker IN ('async_disabled', 'workers_disabled', 'launcher_unavailable')
 		UNION ALL
 		SELECT s.relation, 'warn', 'derived_lag', d.detail,
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
@@ -218,9 +229,6 @@ CREATE OR REPLACE FUNCTION sift_internal.maint_queue_progress(OUT pid int4, OUT 
 						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
-
-CREATE OR REPLACE FUNCTION sift_internal.maint_blocker() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_maint_blocker' LANGUAGE C STABLE;
 
 CREATE OR REPLACE FUNCTION sift.activity(include_jobs boolean)
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,

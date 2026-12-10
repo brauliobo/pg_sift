@@ -6,6 +6,7 @@
 #include "col/f2/lookup/decl.h"
 
 #define SIFT_DERIVED_SRC_PATCHED (UINT32_C(1) << 5)
+#define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
 
 typedef struct SiftPreaggIndexOptions
 {

@@ -267,7 +267,8 @@ static bool
 mergeable(const SiftDerivedRecord *r)
 {
 	return r != NULL && r->link.derived_gen != 0 &&
-		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_SRC_PATCHED));
+		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF |
+						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV));
 }
 
 bool
@@ -329,7 +330,6 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	uint64		total_nrows = 0;
 	bool        incremental;
 
-	sift_derived_list_view_end(build->lookup_view);
 	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;

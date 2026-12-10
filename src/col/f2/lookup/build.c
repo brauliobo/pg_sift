@@ -236,7 +236,7 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 
 SiftDerivedListBuild *
 sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
-							   SiftDerivedListBuildView *view, bool track_granules)
+							   SiftDerivedListBuildView *view, bool track_granules, uint64 cap)
 {
 	SiftDerivedListBuild *b = begin(source, plan->ncols, view);
 
@@ -252,7 +252,8 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 			b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
 			b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
 		}
-		b->pa = sift_preagg_v2_begin(&definition, ng, NULL);
+		b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
+		b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
 		MemoryContextSwitchTo(old);
 	}
 	return b;
@@ -510,7 +511,7 @@ sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g)
 		sift_preagg_v2_skip_granule(b->pa, g);
 }
 
-void
+bool
 sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected)
 {
 	MemoryContext old;
@@ -520,13 +521,14 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	const SiftListLookupResolved *r;
 	bool		dependent = false;
 	bool		derived;
+	bool complete = false;
 
 	if (!b || b->skip)
-		return;
+		return false;
 	if (!derive_granule_ok(b, cols, nrows, selected))
 	{
 		sift_derived_list_skip_granule(b, g);
-		return;
+		return false;
 	}
 	r = &b->cache->r;
 	n = b->ncols + b->h.n_out;
@@ -546,7 +548,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		sift_derived_list_skip_granule(b, g);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(b->granule);
-		return;
+		return false;
 	}
 	if (!b->skip && !b->pa)
 	{
@@ -573,11 +575,12 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		const uint32 *off = cols[r->group].eoff;
 
 		sift_preagg_v2_grow(b->pa, g + 1);
-		sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected,
+		complete = sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected,
 								   Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES));
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(b->granule);
+	return complete;
 }
 
 static int
@@ -680,8 +683,6 @@ close_build(SiftDerivedListBuild *b, LOCKMODE lock)
 		return;
 	if (b->owns_cache)
 		sift_derived_cache_close(b->cache, lock);
-	else
-		sift_derived_cache_end_scans(b->cache);
 	MemoryContextDelete(b->cx);
 }
 

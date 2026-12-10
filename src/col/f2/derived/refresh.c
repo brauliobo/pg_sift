@@ -19,6 +19,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/lookup/build.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/vacuum/run.h"
@@ -140,7 +141,7 @@ compressed_parts(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, 
 
 static bool
 build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
-			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
+			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap, bool building)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	void       *spec = ops->prepare(heap, index, base, false);
@@ -157,6 +158,19 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		return false;
 	}
 	build->previous = previous;
+	if (ops->kind == SIFT_AM_PREAGG)
+	{
+		const SiftPreaggIndexSpec *preagg = spec;
+
+		if (preagg->lookup.decl != NULL)
+		{
+			SiftDerivedListBuildView *view = palloc_object(SiftDerivedListBuildView);
+
+			*view = sift_derived_list_prepare_on(&preagg->lookup);
+			view->cx = build->guard.cx;
+			build->lookup_view = view;
+		}
+	}
 	parts = compressed_parts(base->rel, plan,
 		track_col_delta(heap, base->rel, index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, &n);
@@ -167,8 +181,20 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	if (info != NULL)
 		sift_f2_progress_parts(index, rows, n);
-	if (info == NULL || !ops->parallel || (ops->allow_parallel != NULL && !ops->allow_parallel(spec)) ||
-		!sift_derived_parallel_build(heap, index, base, info, parts, n, build))
+	int parallel_n = n;
+
+	if (info == NULL)
+	{
+		parallel_n = 0;
+		if (building && (previous == NULL || previous->n == 0))
+			for (uint64 bytes = 0; parallel_n < n && bytes < cap; parallel_n++)
+				if (!parts[parallel_n].patched)
+					bytes += parts[parallel_n].part.nbytes;
+	}
+	if (parallel_n > 0 && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec)) &&
+		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, build))
+		more = parallel_n < n;
+	else
 	{
 		part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived base part");
 		for (int i = 0; i < n; i++)
@@ -191,7 +217,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			{
 				MemoryContext cx = MemoryContextSwitchTo(part_cx);
 
-				sift_vacuum_delay_point();
+				if (!building)
+					sift_vacuum_delay_point();
 				if (ops->merge_part == NULL || previous == NULL || !ops->merge_part(index, base, spec, s, previous, build))
 				{
 					ops->build_part(heap, index, base, spec, s, build);
@@ -200,7 +227,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				}
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);
-				sift_f2_pace_pay();
+				if (!building)
+					sift_f2_pace_pay();
 			}
 			if (info != NULL)
 				sift_f2_progress_part_done(index, s->part.nrows);
@@ -209,8 +237,11 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	if (info != NULL)
 		sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-	if (ops->finish != NULL)
+	if (ops->finish != NULL &&
+		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
 		ops->finish(index, spec, previous, build);
+	sift_derived_list_view_end(build->lookup_view);
+	build->lookup_view = NULL;
 #ifdef SIFT_TESTING
 	if (info != NULL)
 		sift_f2_build_set_derived_parts(n, build->guard.nparts);
@@ -256,9 +287,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			if (!source_current(index, ops, ledger, &source, sift_derived_record(ledger, part->part_gen)))
 				return false;
 		}
-	if (n != prev_gens)
-		return false;
-	return ops->refresh_needed == NULL || !ops->refresh_needed(index, ledger);
+	return n == prev_gens;
 }
 
 bool
@@ -301,12 +330,14 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		if (!scope_hot && same && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			l1_parts_current(heap, index, base, ops, &previous, plan))
 			sift_uncommitted_guard_disarm(&build->guard);
-		else if (scope_hot || !same || header->derived_state != previous.header.derived_state ||
+		else if (scope_hot || !same || (plan != NULL && ops->build == NULL) || header->derived_state != previous.header.derived_state ||
 			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
-			const uint64 cap = more != NULL ? Min(sift_vacuum_rewrite_cap(), build->budget) : UINT64_MAX;
+			const bool building = previous.header.derived_state == SIFT_DERIVED_BUILDING;
+			const uint64 cap = more == NULL ? UINT64_MAX :
+				building && ops->build == NULL ? build->budget : Min(sift_vacuum_rewrite_cap(), build->budget);
 
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
@@ -320,7 +351,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			{
 				bool		records_same;
 
-				if (plan != NULL && ops->build == NULL && build_parts(heap, index, base, old, plan, build, info, cap))
+				if (plan != NULL && ops->build == NULL && build_parts(heap, index, base, old, plan, build, info, cap, building))
 				{
 					*more = true;
 					header->synced_base_manifest_version = 0;
@@ -359,6 +390,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	}
 	PG_CATCH();
 	{
+		sift_derived_list_view_end(build->lookup_view);
 		sift_horizon_read_unguard(base->rel, guarded);
 		sift_uncommitted_guard_rethrow(&build->guard, !build->guard.armed);
 	}
@@ -404,8 +436,9 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 			identity_ok = sift_derived_same_base(&ledger.header, &identity);
 			same = identity_ok && ledger.header.synced_base_manifest_version == bmeta.manifest_version;
 		}
-		if (!same && identity_ok && ops->build == NULL && binding.rel != NULL)
+		if (identity_ok && ops->build == NULL)
 		{
+			const bool base_guarded = sift_horizon_read_guard(binding.rel);
 			const SiftPlanSnapshot *plan = sift_plan_cache_get(binding.rel, CurrentMemoryContext);
 
 			sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
@@ -414,6 +447,7 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 			sift_derived_ledger_read(index, &meta, &ledger, false);
 			same = l1_parts_current(heap, index, &binding, ops, &ledger, plan);
 			sift_horizon_read_unguard(index, guarded);
+			sift_horizon_read_unguard(binding.rel, base_guarded);
 			if (base == NULL && heap != NULL)
 				sift_derived_base_close(&binding, heap);
 			if (binding.leaf != NULL)
@@ -512,23 +546,23 @@ derived_step(Oid indexoid, MaintainResult *res)
 
 	if (!OidIsValid(heapoid))
 		return SIFT_MSTEP_GONE;
-	if (!ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
+	if (!ConditionalLockRelationOid(heapoid, AccessShareLock))
 		return SIFT_MSTEP_BUSY;
 	heap = try_relation_open(heapoid, NoLock);
 	if (heap == NULL)
 	{
-		UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
+		UnlockRelationOid(heapoid, AccessShareLock);
 		return SIFT_MSTEP_GONE;
 	}
 	if (!list_member_oid(RelationGetIndexList(heap), indexoid))
 	{
-		table_close(heap, ShareUpdateExclusiveLock);
+		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_GONE;
 	}
 
 	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock))
 	{
-		table_close(heap, ShareUpdateExclusiveLock);
+		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_BUSY;
 	}
 	index = try_index_open(indexoid, NoLock);
@@ -538,7 +572,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 			index_close(index, ShareUpdateExclusiveLock);
 		else
 			UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
-		table_close(heap, ShareUpdateExclusiveLock);
+		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_GONE;
 	}
 	if (res != NULL)
@@ -558,7 +592,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		res->blocks_after = RelationGetNumberOfBlocks(index);
 	index_close(index, ShareUpdateExclusiveLock);
 	sift_derived_base_close(&base, heap);
-	table_close(heap, ShareUpdateExclusiveLock);
+	table_close(heap, AccessShareLock);
 	return more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 

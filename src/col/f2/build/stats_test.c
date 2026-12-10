@@ -64,6 +64,13 @@ sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written)
 }
 
 void
+sift_f2_build_add_derived_temp(uint64 bytes)
+{
+	last_build_stats.ambuild_temp_bytes += bytes;
+	last_build_stats.ambuild_temp_files++;
+}
+
+void
 sift_f2_build_set_derived_workers(int32 workers_launched)
 {
 	last_build_stats.workers_launched = workers_launched;

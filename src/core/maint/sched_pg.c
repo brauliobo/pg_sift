@@ -311,11 +311,12 @@ sift_maint_blocker_reason(void)
 
 	if (cfg.max_workers == 0)
 		return "workers_disabled";
-	if (!cfg.async)
-		return "async_disabled";
 	m = sift_maint_table();
 	if (m == NULL || (launcher_registered && pg_atomic_read_u32(&m->launcher) == 0))
 		return "launcher_unavailable";
+	if (launcher_registered ? !pg_atomic_read_u32(&m->launcher_async) :
+		strcmp(GetConfigOptionResetString("sift.async_maintenance"), "off") == 0)
+		return "async_disabled";
 	if (sift_maint_effective_max(cfg.max_workers, max_worker_processes, cached_other_bgworkers(m)) <= 0)
 		return "worker_capacity";
 	return NULL;
@@ -434,13 +435,14 @@ sleep_until_woken(void)
 }
 
 /* A reload of the configuration (pg_reload_conf) reaches the settings of the scheduler and of the pacer in the processes that run it, between two of their rounds */
-static void
+static bool
 reload_config(void)
 {
 	if (!ConfigReloadPending)
-		return;
+		return false;
 	ConfigReloadPending = false;
 	ProcessConfigFile(PGC_SIGHUP);
+	return true;
 }
 
 /* The claim whose step runs now (stepping), and the reason it gave for its end (sift_maint_skip) */
@@ -826,12 +828,14 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	BackgroundWorkerUnblockSignals();
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
+	pg_atomic_write_u32(&m->launcher_async, cfg.async);
 	pg_atomic_write_u32(&m->launcher, MyProcNumber + 1);
 	before_shmem_exit(launcher_exit_cb, 0);
 	for (;;)
 	{
 		ResetLatch(MyLatch);
-		reload_config();
+		if (reload_config())
+			pg_atomic_write_u32(&m->launcher_async, cfg.async);
 		sift_standby_horizon_heartbeat();
 		if (sift_maint_idle(m))
 		{
