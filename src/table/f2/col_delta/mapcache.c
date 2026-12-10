@@ -574,9 +574,20 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 
 /* ---- the ask ---- */
 
+static bool
+slot_hit(const MapSlot *s, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 appends)
+{
+	if (!s->counted || s->cut || s->appends != appends)
+		return false;
+	if (tail != NULL)
+		return s->tail_blk == tail->tail_blk && s->tail_seq == tail->tail_seq && sift_col_delta_watch_matches(&s->watch, entry, &tail->col_delta);
+	return s->tail_blk == sift_partentry_disk_tail_blk(entry) && s->watch.manifest_blk == entry->manifest_blk && s->watch.manifest_gen == entry->manifest_gen;
+}
+
 bool
-sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope,
-							SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled)
+sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail,
+									uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope, SiftTblVis *vis,
+									uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled)
 {
 	SiftPartTailView tv;
 	SiftColDeltaAnchor a;
@@ -591,6 +602,17 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || RecoveryInProgress() || !snapshot_supported(vis))
 		return false;
 	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
+	s = slots != NULL ? slot_find(&key) : NULL;
+	if ((tail != NULL || key.mvcc) && s != NULL && slot_hit(s, entry, tail, appends) &&
+		(want & s->skipped_bloom) == 0 && slot_settled_for(s, vis))
+	{
+		slot_widen(s, want);
+		s->tick = sift_cache_tick();
+		dlist_move_tail(&slot_lru, &s->lru);
+		*map = sift_col_delta_part_map_ref(s->map);
+		*settled = true;
+		return true;
+	}
 	sift_part_tail_read(rel, entry, &tv);
 	a = tv.col_delta;
 	if (!tv.has_col_delta || !sift_col_delta_anchor_sane(&a) || !sift_col_delta_anchor_has_chain(&a))
@@ -616,9 +638,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	}
 	other.mvcc = !key.mvcc;
 	slot_catch_up(s, slot_find(&other), vis, &a, want);
-	hit = s->counted && !s->cut && s->appends == appends &&
-		s->tail_blk == tv.tail_blk && s->tail_seq == tv.tail_seq &&
-		sift_col_delta_watch_matches(&s->watch, entry, &a);
+	hit = slot_hit(s, entry, &tv, appends);
 	if (hit)
 		*map = sift_col_delta_part_map_ref(s->map);
 	else

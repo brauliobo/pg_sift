@@ -895,8 +895,9 @@ extern SiftColDeltaPartMap *sift_col_delta_scan_part_map(const SiftColDeltaScan 
  * patch reads them. The map is a new reference, NULL when no record patches the part.
  */
 /* The settled map covers scope and its snapshot-specific tail covers granule. PG_UINT32_MAX means the whole part. */
-extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope,
-										SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled);
+extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail,
+									uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope, SiftTblVis *vis,
+										uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled);
 
 /*
  * What a cache of the records of a chain remembers of the chain it read: its last page and the prefix of records it saw there. Earlier pages are immutable once linked. read visits that page from the

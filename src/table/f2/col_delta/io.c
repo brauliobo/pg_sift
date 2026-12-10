@@ -220,7 +220,7 @@ load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 	SettledOps	so = {.vis = vis};
 	SiftColDeltaPartMap *map;
 	const char *why = NULL;
-	if (tv != NULL)
+	if (tv != NULL && (tv->cd_entries != NULL || (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0))
 	{
 		SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id,.snap_manifest_ver = snap_manifest_ver};
 		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
@@ -278,6 +278,9 @@ typedef struct MapKey
 {
 	uint64		part_id;
 	uint64		part_gen;
+	uint64		manifest_gen;
+	BlockNumber manifest_blk;
+	BlockNumber tail_blk;
 	bool		one_granule;	/* the map holds the patches of the pages that can name granule only */
 	uint32		granule;
 	SiftColDeltaAnchor anchor;
@@ -455,9 +458,14 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 	if (!latest && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
 		return false;
 	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.recovery = RecoveryInProgress(),
+		.manifest_gen = entry->manifest_gen,.manifest_blk = entry->manifest_blk,.tail_blk = sift_partentry_disk_tail_blk(entry),
 		.snap_xcc = latest ? TransamVariables->xactCompletionCount : snap->snapXactCompletionCount,.snap_xmin = snap->xmin,.snap_xmax = snap->xmax,.curcid = snap->curcid,.subxid = GetCurrentSubTransactionId()};
 	if (!k->recovery)
+	{
 		k->appends = sift_part_appends(&ds->rel->rd_locator, (uint32) entry->part_id);
+		if (!latest)
+			return true;
+	}
 	k->anchor = tv != NULL ? tv->col_delta : sift_manifest_read_col_delta(ds->rel, entry);
 	if (k->recovery)
 	{
@@ -482,6 +490,7 @@ static bool
 map_key_same(const MapKey *a, const MapKey *b)
 {
 	return a->part_id == b->part_id && a->part_gen == b->part_gen && a->one_granule == b->one_granule && a->granule == b->granule &&
+		a->manifest_gen == b->manifest_gen && a->manifest_blk == b->manifest_blk && a->tail_blk == b->tail_blk &&
 		a->recovery == b->recovery && a->appends == b->appends && memcmp(&a->anchor, &b->anchor, sizeof(a->anchor)) == 0 &&
 		a->head_gen == b->head_gen && a->head_lsn == b->head_lsn && a->head_used == b->head_used && a->head_crc == b->head_crc && a->snap_xcc == b->snap_xcc && a->snap_xmin == b->snap_xmin && a->snap_xmax == b->snap_xmax &&
 		a->curcid == b->curcid && a->subxid == b->subxid;
@@ -520,6 +529,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	const bool	point = latest && pin->part->hdr.ngranules > 1;
 	const bool	held = (sp->retained || (latest && sp->valid)) && (!sp->key.one_granule || sp->key.granule == granule_id);
 	const bool	whole = !point && (sp->valid || (latest && pin->part->hdr.ngranules == 1) || (held && !sp->key.one_granule));
+	const SiftPartTailView *tail = sift_col_delta_view_tail(ds->view, entry);
 	MapKey		now = {.part_id = entry->part_id,.part_gen = pin->part_gen};
 	bool		keyed = map_key_now(ds, entry, pin, &now);
 	MemoryContext map_cx;
@@ -534,7 +544,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	if (sift_col_delta_mapcache_get(ds->rel, entry, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id,
+	if (sift_col_delta_mapcache_get(ds->rel, entry, tail, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id,
 								   point ? granule_id : PG_UINT32_MAX, ds->vis, ds->attnum_bloom, &loaded, &settled))
 	{
 		if (settled && !point)
@@ -549,7 +559,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	}
 	map_cx = sift_col_delta_part_map_context(ds->cx);
 	old = MemoryContextSwitchTo(map_cx);
-	loaded = load_part_map_view(ds->rel, entry, sift_col_delta_view_tail(ds->view, entry), &prune, pin->part->hdr.ngranules,
+	loaded = load_part_map_view(ds->rel, entry, tail, &prune, pin->part->hdr.ngranules,
 								ds->vis, ds->view != NULL ? ds->view->manifest_version : 0, &settled);
 	MemoryContextSwitchTo(old);
 	sp->map = sift_col_delta_part_map_share(map_cx, loaded);

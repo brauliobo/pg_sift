@@ -640,7 +640,7 @@ static const SiftPlanSnapshot *
 scan_view(SiftStoreScan *s)
 {
 	if (s->view == NULL)
-		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view_matching(s->o->rel, s->store, scan_part_match, s, s->vis == &table_vis, s->cx);
+		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view_matching(s->o->rel, s->store, scan_part_match, s, false, s->cx);
 	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
 	sift_col_delta_scan_set_view(s->delta, s->view);
 	return s->view;

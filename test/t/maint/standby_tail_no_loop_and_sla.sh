@@ -44,26 +44,44 @@ check "the late standby prevents both page and truncate WAL after reclamation" t
 catchup primary standby || bail "standby did not replay WAL markers"
 
 d=$(dir standby)
-printf '%s\n' 'SELECT sum(v) FROM t WHERE id BETWEEN 1 AND 3000;' >"$d/read.sql"
-bench() {
-	PGAPPNAME=sift_standby_probe PGOPTIONS="-c enable_seqscan=off" pgbench -n -M prepared -c 1 -j 1 -t 512 \
-		-h "$(node_sock standby)" -p "$(port standby)" -U postgres -f "$d/read.sql" -l --log-prefix "$d/$1" postgres
+sess_open primary writer
+sess_say writer $'\\set ON_ERROR_STOP on\nSELECT \'ready\';'
+wait_for "grep -qx ready '$(dir primary)/writer.out'" 15 || bail "the primary writer did not connect"
+WARMUP=32
+SAMPLES=512
+ROUNDS=8
+BURST_ROWS=250
+BURST=$((WARMUP + SAMPLES + 1))
+cat >"$d/read.sql" <<EOF
+\\set sample :sample + 1
+\\if :sample = $BURST
+\\shell cat $d/burst.sql > $(dir primary)/writer.in
+\\endif
+SELECT sum(v) FROM t WHERE id BETWEEN 1 AND 3000;
+EOF
+# Pair idle and burst samples on each prepared connection so one scheduler spike cannot dominate a phase.
+replay_lag=()
+for ((round = 0; round < ROUNDS; round++)); do
+	lo=$((10001 + round * BURST_ROWS))
+	printf '%s\n' "INSERT INTO t SELECT g, g FROM generate_series($lo, $((lo + BURST_ROWS - 1))) g;" \
+		"\\echo burst-$round" >"$d/burst.sql"
+	PGOPTIONS="-c enable_seqscan=off" pgbench -n -M prepared -c 1 -j 1 -D sample=0 -t "$((BURST + SAMPLES))" \
+		-h "$(node_sock standby)" -p "$(port standby)" -U postgres -f "$d/read.sql" -l --log-prefix "$d/sample-$round" postgres \
+		>"$d/bench-$round.out" || bail "standby read benchmark failed"
+	wait_for "grep -qx burst-$round '$(dir primary)/writer.out'" 15 || bail "the primary writer did not finish the burst"
+	replay_lag+=("$(sql primary "SELECT bool_and(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), replay_lsn) < 16777216) FROM pg_stat_replication")")
+	catchup primary standby || bail "standby did not replay the burst"
+done
+sess_close writer || bail "insert failed"
+p99() {
+	awk -v start="$1" -v size="$SAMPLES" '$2 > start && $2 <= start + size {print $3}' "$d"/sample-*.* |
+		sort -n | sed -n "$(((99 * ROUNDS * SAMPLES + 99) / 100))p"
 }
-p99() { awk '{print $3}' "$d/$1".* | sort -n | sed -n '507p'; }
-bench idle >"$d/idle.out" || bail "idle read benchmark failed"
-bench burst >"$d/burst.out" &
-reader=$!
-reading() { [[ $(sql standby "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'sift_standby_probe'") == 1 ]]; }
-wait_for reading 10 || bail "the standby reader did not start"
-sql primary "INSERT INTO t SELECT g, g FROM generate_series(10001, 10250) g" >/dev/null || bail "insert failed"
-wait "$reader" || bail "concurrent read benchmark failed"
-idle_p99=$(p99 idle)
-burst_p99=$(p99 burst)
+idle_p99=$(p99 "$WARMUP")
+burst_p99=$(p99 "$BURST")
 diag "standby p99 was $idle_p99 us idle and $burst_p99 us during the burst"
 check "standby read p99 stays under twice idle" test "$burst_p99" -lt "$((2 * idle_p99))"
-check "the burst stays under 16 MB of replay lag" test "$(sql primary \
-	"SELECT bool_and(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), replay_lsn) < 16777216) FROM pg_stat_replication")" = t
-catchup primary standby || bail "standby did not replay the burst"
+check "the bursts stay under 16 MB of replay lag" test "$(printf '%s\n' "${replay_lag[@]}" | sort -u)" = t
 check "the standby reads the burst through the index" test "$(sql standby "SET enable_seqscan = off" \
-	"SELECT count(*) FROM t WHERE id > 10000")" = 250
+	"SELECT count(*) FROM t WHERE id > 10000")" = "$((ROUNDS * BURST_ROWS))"
 finish
