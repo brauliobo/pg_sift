@@ -74,6 +74,12 @@ dict_hash_create(MemoryContext cx)
 	return hash_create("sift derived dictionary", 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
 }
 
+static bool
+list_lookup_enabled(Relation index)
+{
+	return sift_list_lookup_option(index) != NULL && !sift_preagg_decl_disabled(sift_col_options_preagg(index));
+}
+
 static SiftDerivedListBuildView
 prepare_view(Relation index, const SiftListLookupSource *binding)
 {
@@ -84,7 +90,7 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	MemoryContext cx,
 				old;
 
-	if (binding != NULL ? binding->decl == NULL : !sift_list_lookup_option(index))
+	if (binding != NULL ? binding->decl == NULL : !list_lookup_enabled(index))
 		return view;
 	cx = sift_mem_allocset_create(parent, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
@@ -240,7 +246,7 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 	SiftListLookupSource source;
 	SiftDerivedListBuild *b;
 
-	if (!sift_list_lookup_option(index))
+	if (!list_lookup_enabled(index))
 		return NULL;
 	source = sift_list_lookup_source(index);
 	b = begin(&source, ncols, view);

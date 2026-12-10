@@ -19,7 +19,8 @@ autovacuum = off"
 node_start primary || bail "primary start failed"
 sql primary "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE h (id int, a bigint, b int)" "INSERT INTO h SELECT g, g, g % 100 FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX h_col ON h USING sift_col (id, a, b)" >/dev/null || bail "setup failed"
-node_clone primary standby 3 "hot_standby_feedback = off"
+node_clone primary standby 3 "hot_standby_feedback = off
+wal_receiver_status_interval = 1s"
 node_start standby || bail "standby start failed"
 catchup primary standby || bail "the standby did not catch up"
 size() { sql primary "SELECT relation_blocks FROM sift.space('h_col')"; }
@@ -40,8 +41,7 @@ check "the standby reads the cut index as the primary does" test "$(sql standby 
 check "sift.check finds nothing in the index" test "$(sql primary "SELECT count(*) FROM sift.check('h_col', true)")" == 0
 
 # The horizon under sift.standby_conflicts is the sample of the primary's horizon at least SIFT_STANDBY_SAFE_LAG_SECS (60 s) old, one taken every 15 s: on an idle primary it reaches the
-# next xid, which the quarantine of the compaction also waits on, a minute after the sample that follows the compaction. The first VACUUM after that does what the horizon let go; the
-# ones after it find the quarantine still waiting (no cut runs to take an xid) and write nothing.
+# next xid, which the quarantine of the compaction also waits on, a minute after the sample that follows the compaction.
 conflicts() { sql primary "SET sift.standby_conflicts = on" "$@"; }
 conflicts "CREATE TABLE g (id int, a bigint)" "INSERT INTO g SELECT g, g FROM generate_series(1, $ROWS) g" "CREATE INDEX g_col ON g USING sift_col (id, a)" \
 	"DELETE FROM g WHERE id > $((ROWS / 10))" >/dev/null || bail "setup under standby conflicts"
@@ -52,7 +52,11 @@ conflicts "VACUUM g" >/dev/null || bail "vacuum that samples the horizon"
 t1=$SECONDS
 wait_for "((SECONDS - t1 >= 62))" 75
 conflicts "VACUUM g" >/dev/null || bail "vacuum at the lagged horizon"
-check "the quarantine still holds blocks before the idle VACUUMs" test "$(sql primary "SELECT pending_blocks > 0 FROM sift.space('g_col')")" == t
+compacted=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "compaction lsn"
+wait_for "[[ \$(sql primary \"SELECT bool_and(replay_lsn >= '$compacted') FROM pg_stat_replication\") == t ]]" 30 || bail "compaction replay feedback"
+conflicts "VACUUM g" >/dev/null || bail "vacuum that reclaims structural pages"
+check "only the transaction quarantine holds blocks before the idle VACUUMs" test "$(sql primary \
+	"SELECT pending_blocks > 0 FROM sift.space('g_col')" "SELECT struct_pending_blocks = 0 FROM sift.status('g_col')")" == $'t\nt'
 l0=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "lsn"
 for _ in 1 2 3; do conflicts "VACUUM g" >/dev/null || bail "idle vacuum under standby conflicts"; done
 l1=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "lsn"

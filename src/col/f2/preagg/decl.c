@@ -63,6 +63,12 @@ only(const char *p, const char *w)
 	return word(&c, w) && (skip_ws(&c), *c.p == '\0');
 }
 
+bool
+sift_preagg_decl_disabled(const char *opt)
+{
+	return opt != NULL && only(opt, "off");
+}
+
 /*
  * A name up to ":,;)", blanks around it taken off; a column "in double quotes" at its head is taken as written ("" is a quote), and the path of the leaf after it as it is
  * ("Items"[].kind); empty at the end of the text
@@ -279,7 +285,7 @@ sift_preagg_decl_parse(const char *opt, const SiftColSchema *schema, bool strict
 	if (*c.p == '\0' || only(c.p, "default") || only(c.p, "basic"))
 		return NULL;
 	c.p = opt;
-	if (only(c.p, "off"))
+	if (sift_preagg_decl_disabled(opt))
 	{
 		*off = true;
 		return NULL;

@@ -14,8 +14,9 @@ sift.test_create_format1 = off
 sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'
 sift.async_maintenance = off"
 node_start p || bail "start failed"
-sql p "CREATE EXTENSION pg_sift" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
+sql p "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
 	"CREATE INDEX sh_ix ON sh USING sift_col (id, v)" "DELETE FROM sh WHERE id > 1000" >/dev/null || bail "setup"
+sql p "VACUUM (TRUNCATE false) sh" "SELECT sift._test_f2_bulk_extent('sh_ix', 64)" >/dev/null || bail "free tail setup"
 D=$(dir p)
 sess_open p rd
 sess_say rd "BEGIN; SELECT count(*) FROM sh WHERE id < 0; \\echo held"
@@ -27,6 +28,8 @@ out=$(sql p "SELECT check_name FROM sift.health('sh_ix') WHERE check_name = 'tai
 check "and sift.health reads it without an error" test $? -eq 0
 sess_say rd "COMMIT;"
 sess_close rd
-out=$(sql p "VACUUM sh" "SELECT coalesce(shrink_blocked_by, 'none') FROM sift.status('sh_ix')")
-check "a cut that runs clears it" test "$out" == "none"
+before=$(sql p "SELECT relation_blocks FROM sift.space('sh_ix')")
+out=$(sql p "VACUUM sh" "SELECT shrink_blocked_by IS NULL FROM sift.status('sh_ix')" \
+	"SELECT last_shrink IS NOT NULL AND relation_blocks < $before FROM sift.space('sh_ix')")
+check "a cut that runs clears it" test "$out" == $'t\nt'
 finish

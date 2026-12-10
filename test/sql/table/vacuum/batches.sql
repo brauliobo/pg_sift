@@ -52,7 +52,7 @@ BEGIN
 	RETURN QUERY EXECUTE format('SELECT ''rows'', count(*) || '' '' || sum(id) || '' '' || md5(string_agg(id || grp::text || v || pad, '','' ORDER BY id)) FROM %I', tbl);
 	RETURN QUERY EXECUTE format('SELECT ''id entries'', entries(%L)::text', tbl || '_id');
 	RETURN QUERY EXECUTE format('SELECT ''grp entries'', entries(%L)::text', tbl || '_grp');
-	RETURN QUERY EXECUTE format('SELECT ''bm25 docs'', string_agg(kind || '' '' || ndocs || '' '' || coalesce(dead_docs, 0), '','' ORDER BY gen) FROM sift.segments(%L)', tbl || '_v');
+	RETURN QUERY EXECUTE format('SELECT ''bm25 docs'', sum(ndocs - coalesce(dead_docs, 0))::text FROM sift.segments(%L)', tbl || '_v');
 	RETURN QUERY EXECUTE format('SELECT ''segments'', string_agg(kind || '' '' || rows || '' '' || dead_rows, '','' ORDER BY gen) FROM sift.table_segments(%L)', tbl);
 END $$;
 

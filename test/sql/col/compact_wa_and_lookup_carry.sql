@@ -170,7 +170,22 @@ FROM storage_holes h JOIN sift.col_extents('storage_i') e
   ON e.first_block < h.start + h.nblocks AND h.start < e.first_block + e.nblocks
 WHERE e.what = 'part';
 
+-- Keep the relocation hole reserved until the live parts and deletion vector are above it.
+TRUNCATE storage_rows;
+SELECT (sift._test_f2_alloc('storage_i', 256)).start AS tail_hole \gset
+DO $$
+BEGIN
+  FOR b IN 1..12 LOOP
+    INSERT INTO storage_rows SELECT -256 * b - g, repeat(md5((b * 256 + g)::text), 7)
+    FROM generate_series(1, 256) g;
+    COMMIT;
+    PERFORM sift._test_f2_slab_flush('storage_i', 1, NULL);
+    COMMIT;
+  END LOOP;
+END $$;
+INSERT INTO storage_rows SELECT i, repeat(md5(i::text), 7) FROM generate_series(1, 8192) i;
 DELETE FROM storage_rows WHERE id BETWEEN 1 AND 6800;
+SELECT sift._test_f2_release('storage_i', :tail_hole, 256, 'none') IS NOT NULL AS tail_hole_released;
 BEGIN;
 SET LOCAL enable_indexscan = off;
 SET LOCAL enable_indexonlyscan = off;

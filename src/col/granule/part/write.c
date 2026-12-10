@@ -560,7 +560,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	uint32	   *tid_end;
 	SiftZone   *zones;
 	SiftColIn  *gcols = palloc(Max(nc, 1) * sizeof(SiftColIn));
-	bool		want_preagg;
+	bool		summarize;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
 	SiftSecInput secs[24];
@@ -606,7 +606,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		from += sift_rows_granule_len(rows, from);
 	}
 	gstart[ng] = n;
-	want_preagg = rows->preagg && level > 0 && !(rows->defer_preagg && ng < 16);
+	summarize = level > 0 && !(rows->defer_preagg && ng < 16);
 	f8_codec = sample_f8_codecs(rows, gstart, ng, tier);
 	/* check-memory: allow one entry per granule of the part */
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
@@ -627,9 +627,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		if (dicts != NULL || codecs->nentries > 0)
 			put_dicts(rows, tier, dicts, codecs, &dictsec);
 	}
-	if (want_preagg && memory == NULL)
+	if (summarize && memory == NULL)
 		dl = sift_derived_list_begin(rel, nc, rows->preagg_decl, rows->derived, NULL, rows);
-	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
+	if (summarize && rows->preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
 	sum.col_stats = sift_col_stats_begin((uint16) nc);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");

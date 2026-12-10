@@ -525,6 +525,7 @@ typedef struct SiftPreaggDecl
 } SiftPreaggDecl;
 
 struct SiftColSchema;
+extern bool sift_preagg_decl_disabled(const char *opt);
 /*
  * The option preagg read: NULL when it is valid, else why not. decl is what it declares (ndims 0: nothing, the cubes are chosen from the data), off whether it is 'off'. A column that is not a leaf of the
  * schema is an error when strict and left out otherwise; no schema: the syntax alone is checked.

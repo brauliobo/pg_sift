@@ -109,7 +109,8 @@ INSERT INTO doc_events
 SELECT 1, DATE '2026-01-01', i,
        CASE i % 3 WHEN 0 THEN '{}' WHEN 1 THEN '{"label":"a"}' ELSE '{"label":"b"}' END::jsonb
 FROM generate_series(1, 2048) AS i;
-CREATE INDEX doc_base ON doc_events USING sift_col (member, at, score, doc) WITH (paths = 'doc.label text');
+CREATE INDEX doc_base ON doc_events USING sift_col (member, at, score, doc)
+WITH (paths = 'doc.label text', preagg = 'cube("doc.label": score)');
 CREATE INDEX doc_predicate ON doc_events (member);
 SELECT test_scope_storage('doc_base', 'events_summaries', 'doc_predicate', '"doc.label"', 'score', 3, '') @> '{"rows":2048,"dims":1}' AS shredded_text;
 shredded_text

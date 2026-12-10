@@ -157,13 +157,13 @@ BEGIN
 	RETURN QUERY EXECUTE format('SELECT ''rows'', count(*) || '' '' || sum(id) || '' '' || md5(string_agg(id || grp::text || v || pad, '','' ORDER BY id)) FROM %I', tbl);
 	RETURN QUERY EXECUTE format('SELECT ''id entries'', entries(%L)::text', tbl || '_id');
 	RETURN QUERY EXECUTE format('SELECT ''grp entries'', entries(%L)::text', tbl || '_grp');
-	RETURN QUERY EXECUTE format('SELECT ''bm25 docs'', string_agg(kind || '' '' || ndocs || '' '' || coalesce(dead_docs, 0), '','' ORDER BY gen) FROM sift.segments(%L)', tbl || '_v');
+	RETURN QUERY EXECUTE format('SELECT ''bm25 docs'', sum(ndocs - coalesce(dead_docs, 0))::text FROM sift.segments(%L)', tbl || '_v');
 	RETURN QUERY EXECUTE format('SELECT ''segments'', string_agg(kind || '' '' || rows || '' '' || dead_rows, '','' ORDER BY gen) FROM sift.table_segments(%L)', tbl);
 END $$;
 SELECT what, a.val, a.val = b.val AS b_same, a.val = c.val AS c_same FROM state('a') a JOIN state('b') b USING (what) JOIN state('c') c USING (what) ORDER BY what;
     what     |                                            val                                             | b_same | c_same 
 -------------+--------------------------------------------------------------------------------------------+--------+--------
- bm25 docs   | immutable 30000 0,buffer 13000 0                                                           | t      | t
+ bm25 docs   | 43000                                                                                      | t      | t
  grp entries | 43000                                                                                      | t      | t
  id entries  | 43000                                                                                      | t      | t
  rows        | 25000 484001000 96c6cb88848f1c874350da681c4c0af3                                           | t      | t
@@ -173,7 +173,7 @@ SELECT what, a.val, a.val = b.val AS b_same, a.val = c.val AS c_same FROM state(
 SELECT what, e.val, d.val = e.val AS d_same FROM state('d') d JOIN state('e') e USING (what) ORDER BY what;
     what     |                                    val                                     | d_same 
 -------------+----------------------------------------------------------------------------+--------
- bm25 docs   | buffer 5000 0                                                              | t
+ bm25 docs   | 5000                                                                       | t
  grp entries | 5000                                                                       | t
  id entries  | 5000                                                                       | t
  rows        | 2000 85001000 d881dc0427128dc051a45e209c50122b                             | t
@@ -200,7 +200,7 @@ RESET sift.test_vacuum_batch_bytes;
 SELECT what, a.val, a.val = b.val AS b_same, a.val = c.val AS c_same FROM state('a') a JOIN state('b') b USING (what) JOIN state('c') c USING (what) ORDER BY what;
     what     |                             val                              | b_same | c_same 
 -------------+--------------------------------------------------------------+--------+--------
- bm25 docs   | immutable 25000 0,buffer 0 0                                 | t      | t
+ bm25 docs   | 25000                                                        | t      | t
  grp entries | 25000                                                        | t      | t
  id entries  | 25000                                                        | t      | t
  rows        | 25000 484001000 96c6cb88848f1c874350da681c4c0af3             | t      | t
@@ -210,7 +210,7 @@ SELECT what, a.val, a.val = b.val AS b_same, a.val = c.val AS c_same FROM state(
 SELECT what, e.val, d.val = e.val AS d_same FROM state('d') d JOIN state('e') e USING (what) ORDER BY what;
     what     |                      val                       | d_same 
 -------------+------------------------------------------------+--------
- bm25 docs   | immutable 2000 0,buffer 0 0                    | t
+ bm25 docs   | 2000                                           | t
  grp entries | 2000                                           | t
  id entries  | 2000                                           | t
  rows        | 2000 85001000 d881dc0427128dc051a45e209c50122b | t

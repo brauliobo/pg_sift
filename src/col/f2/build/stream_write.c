@@ -491,7 +491,8 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->has_km_spec = sift_f2_rel_key_spec(f, &w->km_spec);
 	if (w->has_km_spec)
 		w->km_builder = sift_key_marks_begin(&w->km_spec, true);
-	w->derived = f->spec.preagg ? sift_derived_list_begin(w->rel, f->ncols, f->spec.preagg_decl, &bs->derived, shared != NULL ? shared->int_card : NULL, NULL) : NULL;
+	w->derived = sift_derived_list_begin(w->rel, f->ncols, f->spec.preagg_decl, &bs->derived,
+										shared != NULL ? shared->int_card : NULL, NULL);
 	w->want_preagg = f->spec.preagg;
 	if (w->want_preagg)
 	{

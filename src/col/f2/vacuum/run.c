@@ -525,7 +525,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 
 	if (!all && ngroups == 0 && plan_budget < full_budget &&
 		planned_groups(rel, spec, e, horizon, cut, keep_dead, mode, NULL) > 0)
-		return paced != NULL && *written == 0 ? SIFT_MSTEP_DEFERRED : SIFT_MSTEP_MORE;
+		return SIFT_MSTEP_MORE;
 	if (ngroups == 0 && settle_deltas && !l0_only && !sift_maint_step_spent(sift_f2_step_budget()))
 		(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
 	for (int k = 0; k < ngroups; k++)
@@ -542,10 +542,11 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			}
 			continue;
 		}
-		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())) ||
-			!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))
-			return paced != NULL && *written == 0 && !*progress ?
-				(r == SIFT_MSTEP_DONE ? SIFT_MSTEP_DEFERRED : r) : SIFT_MSTEP_MORE;
+		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
+			return SIFT_MSTEP_MORE;
+		if (!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))
+			return paced == NULL || *written > 0 || *progress || (spent > 0 && groups[k].output_bytes <= sift_f2_vac_output_budget())
+				? SIFT_MSTEP_MORE : (r == SIFT_MSTEP_DONE ? SIFT_MSTEP_DEFERRED : r);
 		sift_vacuum_delay_point();
 		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
 		ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
