@@ -309,12 +309,7 @@ mapcache_evict_all(void *ctx pg_attribute_unused())
 	dlist_mutable_iter it;
 
 	dlist_foreach_modify(it, &slot_lru)
-	{
-		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
-
-		if (slot_evictable(s))
-			slot_drop(s);
-	}
+		slot_retire(dlist_container(MapSlot, lru, it.cur));
 }
 
 static const SiftCacheKind mapcache_kind = {"table_f2_col_delta_map_cache", mapcache_oldest, mapcache_evict_one, mapcache_evict_all};
