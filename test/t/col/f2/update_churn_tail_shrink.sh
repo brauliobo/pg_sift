@@ -126,14 +126,21 @@ check "the repeatable-read snapshot holds the quarantined tail through an unlock
 tap_tx_release snapshot || bail "snapshot release failed"
 sql churn "SELECT sift._test_maint_enqueue('events_col', 8)" >/dev/null || bail "request tail cut"
 check "workers drain L0, L1 and the maintenance queue" wait_for drained 20
-# The quarantine-list head, one allocator extent-list page, can remain at the recorded tail start.
+# A slab claimed at the old high water advances that mark by the whole slab, and each extent-list
+# page written there extends the file. Those pages stay when each is an allocator extent list and
+# the file is no longer than the high water. A file left near its old length still fails.
 out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND CASE
 		WHEN relation_blocks <= $tail_start THEN true
-		WHEN relation_blocks = $((tail_start + 1))
-			THEN (SELECT type FROM sift._test_page('events_col', $tail_start)) = 40
-		ELSE false END
+		WHEN relation_blocks <= high_water THEN (
+			SELECT bool_and(p.type = 40)
+			FROM generate_series($tail_start::int8, relation_blocks - 1) AS g(n),
+				sift._test_page('events_col', g.n) AS p)
+		ELSE false END,
+		relation_blocks, high_water
 	FROM sift.space('events_col')") || bail "read tail shrink result"
-check "releasing the snapshot lets the worker truncate the index and clear the blocker" test "$out" = t
+IFS='|' read -r shrunk blocks hw <<<"$out"
+diag "tail_start=$tail_start relation_blocks=$blocks high_water=$hw"
+check "releasing the snapshot lets the worker truncate the index and clear the blocker" test "$shrunk" = t
 kill "$receiver_pid"
 wait "$receiver_pid" || :
 
