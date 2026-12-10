@@ -192,32 +192,32 @@ out="got=$single_res want=$single_want"
 check "single-writer sift_mf_run_change pre-WAL manifest_reserve: 0 deadlock and SeqScan parity" \
 	test "$single_res" == "$single_want"
 
-# 3b. Concurrent combined publish_batch pre-WAL manifest_reserve failure across 4 partitions
+# 3b. A flush of a legacy slab can join publish_batch because it does not retire a PartTail page.
 sql pcm \
+	"SET sift.test_legacy_part_tail = on" \
 	"CREATE TABLE mf_batch (id int8 NOT NULL, entity_id int4 NOT NULL, event_date date NOT NULL, val int8 NOT NULL) WITH (autovacuum_enabled = false)" \
-	"CREATE INDEX mf_batch_idx ON mf_batch USING sift_col (id, entity_id, event_date, val)" \
+	"CREATE INDEX mf_batch_idx ON mf_batch USING sift_col (id, entity_id, event_date, val) WITH (key_order = 'id')" \
 	"SELECT sift._test_f2_split_many('mf_batch_idx', 1, NULL, 3, 10000)" \
-	"INSERT INTO mf_batch SELECT i, i % 500, DATE '2025-01-01' + (i % 10), i FROM generate_series(1, 100) i" \
-	"INSERT INTO mf_batch SELECT 10000 + i, i % 500, DATE '2025-01-01' + (i % 10), i FROM generate_series(1, 100) i" \
-	"INSERT INTO mf_batch SELECT 20000 + i, i % 500, DATE '2025-01-01' + (i % 10), i FROM generate_series(1, 100) i" \
-	"INSERT INTO mf_batch SELECT 30000 + i, i % 500, DATE '2025-01-01' + (i % 10), i FROM generate_series(1, 100) i" \
-	"SELECT sift.col_maintain('mf_batch_idx')" >/dev/null || bail "mf_batch setup failed"
+	"INSERT INTO mf_batch
+	 SELECT base + i, i % 500, DATE '2025-01-01' + (i % 10), base + i
+	 FROM generate_series(0, 30000, 10000) base CROSS JOIN generate_series(501, 580) i" >/dev/null || bail "mf_batch setup failed"
+[[ $(sql pcm "SELECT count(*) = 4 AND bool_and(has_slab) FROM sift._test_f2_partitions('mf_batch_idx')") == t ]] ||
+	bail "mf_batch needs four partitions with a slab each"
 
-# 4 concurrent writers each targeting a distinct partition with SAVEPOINT/EXCEPTION + manifest_reserve:
-# Phase A: all 4 writers keep manifest_reserve armed while racing in combined publish_batch.
+# Phase A: release all four faulting flushes together at SIFT_F2_GATE_MANIFEST (10).
+batch_gate=77110
+tap_tx_hold pcm batch_start "SELECT pg_advisory_lock($((batch_gate + 10)))"
 batch_pids=()
 for w in 0 1 2 3; do
-	base=$((w * 10000 + 500))
 	(
-		sql pcm \
-			"INSERT INTO mf_batch SELECT $base + i, i % 500, DATE '2025-01-01' + (i % 10), $base + i FROM generate_series(1, 80) i" \
+		sql pcm "SET sift.test_phase_gate = $batch_gate" \
 			"DO \$\$
 			 DECLARE
 			   p record;
 			   caught int := 0;
 			 BEGIN
-			   SELECT part_id, key_lo INTO p FROM sift._test_f2_partitions('mf_batch_idx')
-			    WHERE coalesce(key_lo, -2147483648) <= $base ORDER BY coalesce(key_lo, -2147483648) DESC LIMIT 1;
+			   SELECT part_id, key_lo INTO STRICT p FROM sift._test_f2_partitions('mf_batch_idx')
+			    WHERE key_lo IS NOT DISTINCT FROM NULLIF($w * 10000, 0);
 			   FOR round IN 1..3 LOOP
 			     BEGIN
 			       PERFORM set_config('sift.test_dsm_fail', 'manifest_reserve', true);
@@ -235,6 +235,8 @@ for w in 0 1 2 3; do
 	) &
 	batch_pids+=($!)
 done
+tap_tx_wait_blocked pcm 4 || bail "four faulting flushes did not reach the manifest gate"
+tap_tx_release batch_start
 batch_ok=1
 batch_diag=""
 for w in 0 1 2 3; do
@@ -255,9 +257,11 @@ for w in 0 1 2 3; do
 			 DECLARE
 			   p record;
 			 BEGIN
-			   SELECT part_id, key_lo INTO p FROM sift._test_f2_partitions('mf_batch_idx')
-			    WHERE coalesce(key_lo, -2147483648) <= $base ORDER BY coalesce(key_lo, -2147483648) DESC LIMIT 1;
-			   PERFORM sift._test_f2_slab_flush('mf_batch_idx', p.part_id, p.key_lo);
+			   SELECT part_id, key_lo INTO STRICT p FROM sift._test_f2_partitions('mf_batch_idx')
+			    WHERE key_lo IS NOT DISTINCT FROM NULLIF($w * 10000, 0);
+			   IF NOT sift._test_f2_slab_flush('mf_batch_idx', p.part_id, p.key_lo) THEN
+			     RAISE EXCEPTION 'worker $w recovery did not flush its slab';
+			   END IF;
 			 END \$\$" \
 			"INSERT INTO mf_batch SELECT $((base + 200)) + i, i % 500, DATE '2025-01-01' + (i % 10), $((base + 200)) + i FROM generate_series(1, 80) i" \
 			>"$D/batch_b_$w.out" 2>"$D/batch_b_$w.err"
@@ -273,7 +277,10 @@ for w in 0 1 2 3; do
 		batch_diag+="phaseB w$w(rc=$rc): $(cat "$D/batch_b_$w.err")"$'\n'
 	fi
 done
-sql pcm "SELECT sift.col_maintain('mf_batch_idx')" >/dev/null || batch_ok=0
+if ! maint_out=$(sql pcm "SELECT sift.col_maintain('mf_batch_idx')" 2>&1); then
+	batch_ok=0
+	batch_diag+="maintenance: $maint_out"
+fi
 out=$batch_diag
 check "concurrent combined publish_batch pre-WAL manifest_reserve: 4 writers succeed with 0 deadlock" test "$batch_ok" == "1"
 
