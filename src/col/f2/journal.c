@@ -16,6 +16,7 @@
 #include "utils/inval.h"
 
 #include "col/am.h"
+#include "col/f2/f2.h"
 #include "col/f2/meta.h"
 #include "col/f2/connect.h"
 #include "col/f2/journal.h"
@@ -593,7 +594,7 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
 	h->lineage = new_lineage();
 	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;
 	h->trim = drained ? GetLatestSnapshot()->xmin : ReadNextTransactionId();
-	if (!track_state(heap, index, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_col_swap_witness(heap, index, h->witness)))
+	if (!track_state(heap, index, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_f2_track_swap_witness(heap, index, h->witness)))
 		memset(h->witness, 0, sizeof(h->witness));
 }
 

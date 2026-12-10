@@ -569,6 +569,29 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 	CommandCounterIncrement();
 }
 
+/* A REINDEX copy hears the origin's trigger through the dependency recorded in its own metapage. */
+bool
+sift_f2_track_swap_witness(Relation heap, Relation index, uint32 witness[2])
+{
+	Oid			origin = sift_col_swap_origin(heap, index, false);
+	Relation	orig = OidIsValid(origin) ? try_relation_open(origin, AccessShareLock) : NULL;
+	List	   *trigs;
+	Hear		h[2];
+	bool		ok;
+
+	if (orig == NULL)
+		return false;
+	trigs = sift_col_hear_find(orig, true);
+	relation_close(orig, AccessShareLock);
+	sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
+	ok = h[0].ok && h[1].ok && (!OidIsValid(sift_col_ric_origin(index)) ||
+								sift_col_meta_copies_trigger(index, ((HearTrig *) linitial(trigs))->oid));
+	list_free_deep(trigs);
+	witness[0] = h[0].witness;
+	witness[1] = h[1].witness;
+	return ok;
+}
+
 /* The trigger is the one the option made, on the table alone and enabled for every role: the identity it has now */
 static bool
 trigger_whole(Relation heap, Relation index, SiftTrackWitness *witness)

@@ -100,7 +100,6 @@ extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
 extern void sift_col_ric_record(Oid copy, Oid am);
 extern Oid sift_col_ric_origin(Relation index);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
-extern bool sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2]);
 extern void sift_col_track_rechain(Oid relid);
 extern void sift_col_track_reconcile(Relation index);
 extern void sift_col_f1_track_reconcile(Relation index);

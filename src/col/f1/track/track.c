@@ -431,29 +431,6 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 }
 
 /*
- * The identities of the triggers the copy of a concurrent build takes at the swap: those of its origin, when they are as the option made them for the copy, which they serve after the swap
- * (read against the copy, so that the block 0 of an origin out of service is not read)
- */
-bool
-sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2])
-{
-	Oid			origin = sift_col_swap_origin(heap, index, false);
-	Relation	orig = OidIsValid(origin) ? try_relation_open(origin, AccessShareLock) : NULL;
-	List	   *trigs;
-	Hear		h[2];
-
-	if (orig == NULL)
-		return false;
-	trigs = sift_col_hear_find(orig, true);
-	relation_close(orig, AccessShareLock);
-	sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
-	list_free_deep(trigs);
-	witness[0] = h[0].witness;
-	witness[1] = h[1].witness;
-	return h[0].ok && h[1].ok;
-}
-
-/*
  * Installs the two triggers and makes the log complete: unless all is in place already (a new baseline whenever a trigger is new or another row). A NOTICE says it. Triggers that are not what
  * the option makes and cannot be made under the lock the caller holds (may_make_triggers) are left, and the log stays incomplete: the reads check the heap.
  */

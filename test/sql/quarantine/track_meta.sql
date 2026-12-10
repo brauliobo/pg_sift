@@ -41,8 +41,7 @@ BEGIN
 END $$;
 SELECT join_differ() AS differ;
 
--- REINDEX INDEX CONCURRENTLY of a connected format 2.0 parent out of service: the copy takes the triggers of the old index at the swap, and its key journal is complete under them at once
--- (format major 1 re-baselines the log of any concurrent build)
+-- REINDEX INDEX CONCURRENTLY of a quarantined format 2.0 parent publishes a complete key journal that keeps recording changes.
 SET sift.test_create_format1 = off;
 DROP INDEX ev_col, dim_col;
 CREATE INDEX dim_col ON dim USING sift_col (k, a, b);
@@ -53,7 +52,7 @@ SELECT index, error_code FROM sift.quarantine;
 REINDEX INDEX CONCURRENTLY dim_col;
 SELECT count(*) AS quarantined, (SELECT stamp FROM sift.col_connection_state('dim_col')) FROM sift.quarantine;
 UPDATE dim SET a = 8 WHERE k BETWEEN 300 AND 310;
-SELECT stamp FROM sift.col_connection_state('dim_col');
+SELECT stamp FROM sift.col_connection_state('dim_col') WHERE records >= 11;
 SELECT join_differ() AS differ;
 DROP FUNCTION join_differ;
 RESET sift.test_create_format1;

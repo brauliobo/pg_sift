@@ -914,7 +914,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 			bool		can_seal = sift_col_track_deaf(info->heaprel) == NULL;
 			uint32		w[2];
 
-			if (OidIsValid(origin) && sift_col_swap_witness(info->heaprel, rel, w) && w[0] == w[1])
+			if (OidIsValid(origin) && sift_f2_track_swap_witness(info->heaprel, rel, w) && w[0] == w[1])
 			{
 				witness = w[0];
 				seal = can_seal;
