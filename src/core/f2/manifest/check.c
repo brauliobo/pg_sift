@@ -66,7 +66,6 @@ sift_manifest_check(Relation rel)
 	int			ninl;
 	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
 	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
-	int			cap = 16;
 	uint64		rows = 0, dead = 0, bytes = 0, nparts = 0;
 	int			nscopes;
 	int			ntier,
@@ -77,7 +76,7 @@ sift_manifest_check(Relation rel)
 	HeaderRef  *refs;
 	uint64		nrefs = 0;
 
-	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, &cap);
+	sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, &all, 16);
 	for (int i = 0; i < all.n; i++)
 		nparts += all.entries[i].nparts;
 	/* check-memory: allow one reference to a header page for each part, which the entries count; one array is the check */

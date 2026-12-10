@@ -434,6 +434,7 @@ extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 /* Does no column delta of a partition of the manifest patch a column the summary of the scope reads */
 extern bool sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr);
+extern bool sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr);
 extern SiftScopePairMap *sift_f2s_pairs(SiftF2ScopeParts *p);
 /* The pairs of the object with those of the changed members as the snapshot sees them, for the scope keys the read asks for (f2_scope_pairs.c) */

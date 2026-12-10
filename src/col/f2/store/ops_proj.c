@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "col/f2/agg/proj/sort_plan.h"
+#include "core/store/ops.h"
 
 bool
 sift_agg_proj_sort_offered(const RelOptInfo *rel)

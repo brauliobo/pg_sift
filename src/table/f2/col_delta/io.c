@@ -628,10 +628,12 @@ protect_declared(Bitmapset *s, Relation rel, const SiftF2Store *store)
 	foreach_oid(oid, indexes)
 		if (sift_derived_kind(sift_relid_relam(oid)) == SIFT_AM_SCOPE)
 		{
-			Relation index = index_open(oid, AccessShareLock);
+			Relation index = try_index_open(oid, AccessShareLock);
 			SiftScopeOptions options;
 			SiftF2ScopeCfg cfg;
 
+			if (index == NULL)
+				continue;
 			sift_scope_am_options(index, &options);
 			if (sift_f2s_cfg_options(rel, store, 0, &options, &cfg, true))
 				s = bms_join(s, sift_f2s_index_attrs(store, &cfg));

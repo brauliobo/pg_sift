@@ -579,7 +579,7 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 		changed = sift_derived_drop_bases(heap, drop, stmt->concurrent && heap->rd_rel->relpersistence != RELPERSISTENCE_TEMP);
 		if (changed != NIL)
 		{
-			MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
+			MemoryContext old = MemoryContextSwitchTo(MessageContext);
 
 			session->changed = copyObject(changed);
 			MemoryContextSwitchTo(old);
@@ -737,7 +737,7 @@ rename_derived_base(const RenameStmt *stmt, bool before)
 		SPI_finish();
 		foreach_oid(oid, indexes)
 		{
-			Relation heap = table_open(IndexGetRelation(oid, false), NoLock);
+			Relation heap = table_open(sift_rel_must_exist(IndexGetRelation(oid, false)), NoLock);
 
 			sift_derived_renamed_base(heap, oid);
 			table_close(heap, NoLock);

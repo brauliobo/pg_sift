@@ -29,6 +29,7 @@
 #include "col/f2/preagg/am.h"
 #include "col/scope/scope.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/meta_peek.h"
 #include "core/restrict.h"
 
@@ -262,7 +263,7 @@ sift_derived_named_base(Relation heap, const char *name)
 	{
 		Oid         index = get_relname_relid(llast(names), OidIsValid(schema) ? schema : get_rel_namespace(oid));
 
-		if (sift_relid_relam(index) == sift_catalog()->col_am && IndexGetRelation(index, true) == oid)
+		if (OidIsValid(index) && sift_relid_relam(index) == sift_catalog()->col_am && IndexGetRelation(index, true) == oid)
 		{
 			base = index;
 			break;
@@ -328,7 +329,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 	candidate.required = best.required = required_attrs(index);
 	if (building && OidIsValid(named) && !OidIsValid(pinned))
 	{
-		Relation    parent = table_open(IndexGetRelation(named, false), AccessShareLock);
+		Relation    parent = table_open(sift_rel_must_exist(IndexGetRelation(named, false)), AccessShareLock);
 
 		ancestor = index_open(named, AccessShareLock);
 		ancestor_info = BuildIndexInfo(ancestor);

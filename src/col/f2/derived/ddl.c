@@ -85,11 +85,11 @@ sift_derived_localize_base(Relation index)
 
 	if (name == NULL)
 		return;
-	heap = table_open(index->rd_index->indrelid, NoLock);
+	heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), NoLock);
 	base = index->rd_rel->relkind == RELKIND_PARTITIONED_INDEX
 		? sift_derived_partition_base(pinned_base(heap, index), heap)
 		: sift_derived_base_oid(heap, RelationGetRelid(index));
-	local = OidIsValid(base) ? get_rel_name(base) : NULL;
+	local = OidIsValid(base) ? sift_rel_name(base) : NULL;
 	if (local != NULL && strcmp(name, local) != 0)
 		sift_derived_set_options(index, set_option(NIL, "base", local));
 	table_close(heap, NoLock);
@@ -118,8 +118,8 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 		[SIFT_DERIVED_ASYNC] = "async", [SIFT_DERIVED_VACUUM] = "vacuum", [SIFT_DERIVED_MANUAL] = "manual"
 	};
 	Oid         heapoid = IndexGetRelation(oid, false);
-	Relation    heap = table_open(heapoid, AccessShareLock);
-	Relation    index = index_open(oid, ShareUpdateExclusiveLock);
+	Relation    heap = table_open(sift_rel_must_exist(heapoid), AccessShareLock);
+	Relation    index = index_open(sift_rel_must_exist(oid), ShareUpdateExclusiveLock);
 	bool        partitioned = index->rd_rel->relkind == RELKIND_PARTITIONED_INDEX;
 	Oid         base = InvalidOid;
 	List       *options = NIL;
@@ -128,6 +128,7 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 	if (OidIsValid(parent_base))
 	{
 		const char *name = sift_derived_base_name(index);
+		const char *local;
 
 		Oid         bound = partitioned ? sift_derived_partition_base(pinned_base(heap, index), heap) : sift_derived_base_oid(heap, oid);
 
@@ -140,9 +141,10 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 		if (!OidIsValid(base) || (!partitioned && bound != base))
 			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 							errmsg("derived index \"%s\" must bind to a partition of base index \"%s\"",
-								   RelationGetRelationName(index), get_rel_name(parent_base))));
-		if (name == NULL || strcmp(name, get_rel_name(base)) != 0)
-			options = set_option(options, "base", get_rel_name(base));
+								   RelationGetRelationName(index), sift_rel_name(parent_base))));
+		local = sift_rel_name(base);
+		if (name == NULL || strcmp(name, local) != 0)
+			options = set_option(options, "base", local);
 	}
 	else if (partitioned)
 		base = pinned_base(heap, index);
@@ -169,7 +171,7 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 static void
 sync_attached(Relation parent, Oid child, bool attach)
 {
-	Relation    heap = table_open(IndexGetRelation(RelationGetRelid(parent), false), NoLock);
+	Relation    heap = table_open(sift_rel_must_exist(parent->rd_index->indrelid), NoLock);
 	Oid         named = pinned_base(heap, parent);
 	Oid         base = sift_derived_partition_base(named, heap);
 	SiftDerivedRefresh refresh = sift_derived_refresh_mode(parent);
@@ -186,7 +188,7 @@ static void
 sync_table_partition(RangeVar *name, bool attaching)
 {
 	Oid         oid = RangeVarGetRelid(name, NoLock, false);
-	Relation    heap = table_open(oid, NoLock);
+	Relation    heap = table_open(sift_rel_must_exist(oid), NoLock);
 
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 		if (sift_am_oid_is_derived(sift_relid_relam(indexoid)))
@@ -219,10 +221,10 @@ sync_created_index(IndexStmt *stmt)
 	oid = RangeVarGetRelid(stmt->relation, NoLock, false);
 	if (get_rel_relkind(oid) != RELKIND_PARTITIONED_TABLE || !stmt->relation->inh)
 		return;
-	heap = table_open(oid, NoLock);
+	heap = table_open(sift_rel_must_exist(oid), NoLock);
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 		if (sift_relid_relam(indexoid) == am &&
-			(stmt->idxname == NULL || strcmp(stmt->idxname, get_rel_name(indexoid)) == 0))
+			(stmt->idxname == NULL || strcmp(stmt->idxname, sift_rel_name(indexoid)) == 0))
 		{
 			Relation    parent = index_open(indexoid, NoLock);
 			List       *children = find_inheritance_children(indexoid, NoLock);
@@ -257,7 +259,7 @@ sift_derived_partition_ddl(Node *stmt)
 
 					if (sift_am_oid_is_derived(sift_relid_relam(parent)))
 					{
-						Relation    index = index_open(parent, NoLock);
+						Relation    index = index_open(sift_rel_must_exist(parent), NoLock);
 
 						sync_attached(index, RangeVarGetRelid(name, NoLock, false), true);
 						index_close(index, NoLock);

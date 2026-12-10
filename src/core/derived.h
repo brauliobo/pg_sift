@@ -14,6 +14,7 @@ typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct Sif
 extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
 
 extern bool sift_am_oid_is_derived(Oid am);
+extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
 extern void sift_derived_check(struct SiftCheck *ck, Oid indexoid);
 extern Oid sift_derived_base_oid(Relation heap, Oid indexoid);
 extern void sift_derived_status(struct StatusRow *row, Relation heap, Relation base, Relation index);

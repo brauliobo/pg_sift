@@ -146,9 +146,6 @@ typedef struct SiftPreaggOps
 	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
 } SiftPreaggOps;
 
-/*
- * 3. Sorted projections: whether a sift_proj path was offered for a row query.
- */
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
 #define SIFT_SCOPE_LAYOUT_MEAS	32
 #define SIFT_SCOPE_LAYOUT_DIMS	8
@@ -476,6 +473,7 @@ extern const SiftStoreOps *sift_store_ops_for_oid(Oid relid, bool is_table);
 extern const SiftStoreOps *sift_store_ops_require(Oid relid, bool is_table);
 /* the order the owner of the relation keeps its parts in, NULL when no format owns it or it keeps none */
 extern const SiftOrderOps *sift_store_order_ops(Oid relid, bool is_table);
+extern bool sift_agg_proj_sort_offered(const RelOptInfo *rel);
 /* Can a relation of access method relam be owned by a format: false is the answer for a B-tree, GIN or heap relation, from the catalog cache, with no open and no lock */
 extern bool sift_store_ops_may_own(Oid relam, bool is_table);
 /* The format scans a store for the hybrid aggregate (BM25 hits joined with the store's rows) and folds its rows into groups: both entries of the 7-pointer shape are there */

@@ -342,6 +342,11 @@ sift_time_meets(int64 tmin, int64 tmax, int64 lo, int64 hi)
 
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 
+typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
+
+/* Search in key order, keeping only the directory pages on the current path. */
+extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg);
+
 /*
  * Takes the change lock of the partition (part_id, key_lo) and returns its entry, read under the lock, with *mr the read it is in. A split or a merge that ran since the caller read the manifest may have
  * moved the partition (a merge drops one of two and may move the lower bound of the other): the lock is then let go and taken for the partition that holds key_lo now, and *part_id and *key_lo name it.

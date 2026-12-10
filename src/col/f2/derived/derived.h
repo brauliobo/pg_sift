@@ -115,7 +115,6 @@ extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerived
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
-extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
 typedef struct SiftDerivedPredicate
 {
 	EState     *estate;

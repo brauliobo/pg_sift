@@ -229,14 +229,11 @@ sift_f2s_prepare_table_build(Relation heap, Relation index)
 	SiftF2Store *store = sift_f2_store_open(heap);
 	const SiftScopeStorage storage = {.base = heap,.summaries = index};
 	SiftF2ScopeCfg cfg;
-	SiftManifestRead mr;
 
 	sift_tbl_f2_flush_all_slabs(heap);
 	sift_f2s_storage_cfg(&storage, store, 0, &cfg);
-	mr = sift_manifest_read_range(heap, NULL, NULL);
-	if (!sift_f2s_cfg_deltas_clear(heap, store, &cfg, NULL, &mr))
+	if (!sift_f2s_table_deltas_clear(heap, store, &cfg))
 		sift_tbl_f2_fold_col_deltas(heap, "build a scope index on");
-	pfree(mr.entries);
 }
 
 bool

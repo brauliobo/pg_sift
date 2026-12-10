@@ -202,39 +202,77 @@ leaf_first(const SiftPartitionEntry *ents, int n, const uint8 *lo)
 	return lo == NULL ? 0 : sift_mf_leaf_search(ents, n, lo);
 }
 
-void
-sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int *cap)
+static bool
+match_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestMatch match, void *arg, int *pages)
 {
-	Page		p = sift_mf_read_dir(rel, blk, level, &out->pages);
+	Page		p = sift_mf_read_dir(rel, blk, level, pages);
 	int			n = PDIR(p)->nentries;
+	bool		found = false;
 
 	if (level == 0)
-	{
-		for (int i = leaf_first(LEAF(p), n, lo); i < n; i++)
+		for (int i = leaf_first(LEAF(p), n, lo); i < n && !found; i++)
 		{
 			const SiftPartitionEntry *e = &LEAF(p)[i];
 
 			if (hi != NULL && !bound_inf(hi) && bound_cmp(e->key_lo, hi) >= 0)
 				break;
-			if (!sift_manifest_overlaps(e->key_lo, e->key_hi, lo, hi))
-				continue;
-			if (out->n == *cap)
-			{
-				*cap *= 2;
-				out->entries = repalloc_extended(out->entries, (Size) *cap * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE);
-			}
-			out->entries[out->n++] = *e;
+			if (sift_manifest_overlaps(e->key_lo, e->key_hi, lo, hi))
+				found = match(rel, e, arg);
 		}
-		pfree(p);
-		return;
-	}
-	for (int i = lo == NULL ? 0 : sift_mf_int_search(INTK(p), n, lo); i < n; i++)
-	{
-		const SiftPartDirKey *k = &INTK(p)[i];
+	else
+		for (int i = lo == NULL ? 0 : sift_mf_int_search(INTK(p), n, lo); i < n && !found; i++)
+		{
+			const SiftPartDirKey *k = &INTK(p)[i];
 
-		if (hi != NULL && !bound_inf(hi) && bound_cmp(k->key_lo, hi) >= 0)
-			break;
-		sift_mf_collect_range(rel, k->child_blk, level - 1, lo, hi, out, cap);
-	}
+			if (hi != NULL && !bound_inf(hi) && bound_cmp(k->key_lo, hi) >= 0)
+				break;
+			found = match_range(rel, k->child_blk, level - 1, lo, hi, match, arg, pages);
+		}
 	pfree(p);
+	return found;
+}
+
+typedef struct ManifestCollect
+{
+	SiftManifestRead *out;
+	int			cap;
+} ManifestCollect;
+
+static bool
+collect_entry(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry, void *arg)
+{
+	ManifestCollect *collect = arg;
+	SiftManifestRead *out = collect->out;
+
+	if (out->n == collect->cap)
+	{
+		collect->cap *= 2;
+		out->entries = repalloc_extended(out->entries, (Size) collect->cap * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE);
+	}
+	out->entries[out->n++] = *entry;
+	return false;
+}
+
+void
+sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap)
+{
+	ManifestCollect collect = {.out = out, .cap = cap};
+
+	(void) match_range(rel, blk, level, lo, hi, collect_entry, &collect, &out->pages);
+}
+
+bool
+sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg)
+{
+	SiftPartitionEntry *inl;
+	int			ninl;
+	SiftColMetaPageData meta = sift_col_meta_read_inline(rel, &inl, &ninl);
+	bool		found = false;
+
+	if (inl == NULL)
+		return match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL);
+	for (int i = 0; i < ninl && !found; i++)
+		found = match(rel, &inl[i], arg);
+	pfree(inl);
+	return found;
 }

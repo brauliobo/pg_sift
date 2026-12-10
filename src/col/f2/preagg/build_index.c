@@ -763,6 +763,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 		if (!sift_preagg_dv_subtract_section(index, base->rel, spec, old, &delta, 1, sections, &nsections))
 			goto cleanup;
 		dvdata = serialize_dv(dv, &dvlen);
+		SIFT_INVARIANT(nsections < lengthof(sections), "append a delete vector to the pre-aggregate sections");
 		sections[nsections++] = (SiftSecInput) {.tag = SEC_DELVEC, .data = dvdata, .len = dvlen};
 	}
 	{
@@ -864,7 +865,10 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 			SiftPartBuf dictsec = sift_dicts_section(dicts, spec->plan.ncols, base->store->spec.compress_alg, NULL);
 
 			if (dictsec.len > 0)
+			{
+				SIFT_INVARIANT(in.nsections < lengthof(sections), "append dictionaries to the pre-aggregate sections");
 				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
+			}
 		}
 		if (dv != NULL && dv_settled && spec->lookup.decl == NULL &&
 			!(record.link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))
@@ -872,6 +876,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 			uint32		dvlen = 0;
 			char	   *dvdata = serialize_dv(dv, &dvlen);
 
+			SIFT_INVARIANT(in.nsections < lengthof(sections), "append a delete vector to the pre-aggregate sections");
 			sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DELVEC, .data = dvdata, .len = dvlen};
 		}
 		write_payload(index, &in, &record, build);

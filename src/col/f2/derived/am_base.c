@@ -14,6 +14,7 @@
 #include "col/f2/preagg/am.h"
 #include "col/f2/proj/proj.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
 
 static const SiftDerivedOptions *
@@ -173,7 +174,7 @@ sift_derived_restore_bases(Relation heap, Relation base, List *changed)
 void
 sift_derived_renamed_base(Relation heap, Oid base)
 {
-	const char *name = get_rel_name(base);
+	const char *name = sift_rel_name(base);
 
 	foreach_oid(oid, RelationGetIndexList(heap))
 	{
@@ -187,7 +188,7 @@ sift_derived_renamed_base(Relation heap, Oid base)
 		if (option != NULL)
 		{
 			const bool qualified = list_length(sift_derived_base_names(option)) == 2 || strcmp(name, "auto") == 0;
-			const char *schema = qualified ? get_namespace_name(get_rel_namespace(base)) : NULL;
+			const char *schema = qualified ? sift_namespace_name(get_rel_namespace(base)) : NULL;
 
 			sift_col_set_option(index, "base", quote_qualified_identifier(schema, name));
 		}

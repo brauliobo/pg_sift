@@ -137,6 +137,29 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2Scope
 	return bloom;
 }
 
+static bool
+delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, void *arg)
+{
+	const uint64 bloom = *(const uint64 *) arg;
+	SiftColDeltaChain chain;
+	bool		overlaps = false;
+
+	if (!sift_col_delta_load_chain(rel, entry, 0, &chain))
+		return false;
+	for (int i = 0; i < chain.npages && !overlaps; i++)
+		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & bloom) != 0;
+	sift_col_delta_chain_free(&chain);
+	return overlaps;
+}
+
+bool
+sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+{
+	uint64		bloom = read_bloom(store, cfg, NULL);
+
+	return !sift_manifest_any_partition(rel, delta_chain_overlaps, &bloom);
+}
+
 bool
 sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr)
 {
@@ -153,19 +176,10 @@ bool
 sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr)
 {
 	uint64		bloom = read_bloom(store, cfg, layout);
-	for (int k = 0; k < mr->n; k++)
-	{
-		SiftColDeltaChain chain;
-		bool		clear = true;
 
-		if (!sift_col_delta_load_chain(rel, &mr->entries[k], 0, &chain))
-			continue;
-		for (int i = 0; i < chain.npages; i++)
-			clear &= (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & bloom) == 0;
-		sift_col_delta_chain_free(&chain);
-		if (!clear)
+	for (int k = 0; k < mr->n; k++)
+		if (delta_chain_overlaps(rel, &mr->entries[k], &bloom))
 			return false;
-	}
 	return true;
 }
 

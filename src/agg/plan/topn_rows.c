@@ -50,7 +50,6 @@
 #include "bm25/planner/planner.h"
 #include "core/compat.h"
 #include "core/limits.h"
-#include "col/f2/agg/proj/sort_plan.h"
 #include "core/store/ops.h"
 
 /* the sort expressions of the query as the keys of the spec: columns of the index and what PostgreSQL's own expression machinery computes from them. The keys past the first that the scan

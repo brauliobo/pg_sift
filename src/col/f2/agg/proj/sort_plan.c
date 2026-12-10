@@ -59,6 +59,7 @@
 #include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/opclass.h"
+#include "core/store/ops.h"
 #include "table/dispatch.h"
 #include "table/f2/cost_hook.h"
 #include "table/f2/slot.h"

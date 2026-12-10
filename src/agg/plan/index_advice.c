@@ -17,7 +17,7 @@
 #include "agg/cube.h"
 #include "agg/plan/int.h"
 #include "agg/stats.h"
-#include "col/f2/derived/derived.h"
+#include "core/derived.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/calendar.h"

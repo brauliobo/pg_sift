@@ -205,7 +205,7 @@ sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 		pfree(inl);
 	}
 	else
-		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, &cap);
+		sift_mf_collect_range(rel, meta.partdir_root_blk, meta.partdir_level, lo, hi, &out, cap);
 	return out;
 }
 

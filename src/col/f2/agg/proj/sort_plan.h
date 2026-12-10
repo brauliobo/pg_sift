@@ -17,7 +17,4 @@ extern const CustomPathMethods sift_agg_proj_sort_path_methods;
 
 extern void sift_agg_proj_sort_plan_init(void);
 
-/* A ready projection serves the statement of the relation: its path, which carries the pathkeys, stands among those of the relation, and no generic top-N competes with it */
-extern bool sift_agg_proj_sort_offered(const RelOptInfo *rel);
-
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H */
