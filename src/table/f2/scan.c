@@ -743,8 +743,8 @@ sift_tbl_f2_scan_getnextslot_tidrange(TableScanDesc scan, ScanDirection directio
 }
 
 /* The granules of the table are shared out over its blocks in order, each block the granules whose place falls in its share (none when the blocks outnumber the granules) */
-bool
-sift_tbl_f2_scan_analyze_granules(TableScanDesc scan, BlockNumber blk, BlockNumber nblocks)
+static bool
+scan_analyze_granules(TableScanDesc scan, BlockNumber blk, BlockNumber nblocks)
 {
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
 
@@ -754,8 +754,8 @@ sift_tbl_f2_scan_analyze_granules(TableScanDesc scan, BlockNumber blk, BlockNumb
 	return s->an_next < s->an_end;
 }
 
-bool
-sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *deadrows)
+static bool
+scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *deadrows)
 {
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
 	int			r;
@@ -777,6 +777,31 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 		*deadrows += s->deleted;
 		s->r = -1;
 	}
+}
+
+bool
+sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
+{
+	const BlockNumber nblocks = Max(RelationGetNumberOfBlocks(scan->rs_rd), 1);
+
+	for (;;)
+	{
+		const BlockNumber blk = sift_read_stream_next_block(stream);
+
+		if (blk == InvalidBlockNumber)
+			return false;
+		if (scan_analyze_granules(scan, blk, nblocks))
+			return true;
+	}
+}
+
+bool
+sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot)
+{
+	if (!scan_analyze_next(scan, slot, deadrows))
+		return false;
+	(*liverows)++;
+	return true;
 }
 
 typedef struct SiftTblF2PageRow

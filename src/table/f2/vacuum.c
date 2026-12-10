@@ -983,30 +983,3 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	sift_derived_request_for_base(rel);
 	sift_mem_trim_os();
 }
-
-/* ---- ANALYZE ---- */
-
-bool
-sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
-{
-	const BlockNumber nblocks = Max(RelationGetNumberOfBlocks(scan->rs_rd), 1);
-
-	for (;;)
-	{
-		const BlockNumber blk = sift_read_stream_next_block(stream);
-
-		if (blk == InvalidBlockNumber)
-			return false;
-		if (sift_tbl_f2_scan_analyze_granules(scan, blk, nblocks))
-			return true;
-	}
-}
-
-bool
-sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot)
-{
-	if (!sift_tbl_f2_scan_analyze_next(scan, slot, deadrows))
-		return false;
-	(*liverows)++;
-	return true;
-}

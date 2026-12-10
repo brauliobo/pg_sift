@@ -485,8 +485,8 @@ test_vacuum_read_fence(void)
 	SIFT_CHECK(!c.vacuum_reading);
 	SIFT_CHECK(FullTransactionIdEquals(c.horizon, FullTransactionIdFromEpochAndXid(0, 150)));
 	/* Pre-begin extent (120 < 150) IS matured; post-begin extent (160 >= 150) is NOT matured */
-	SIFT_CHECK(matured(&c, &(SiftFsmExtent) {200, 16, FullTransactionIdFromEpochAndXid(0, 120)}, InvalidFullTransactionId));
-	SIFT_CHECK(!matured(&c, &(SiftFsmExtent) {200, 16, FullTransactionIdFromEpochAndXid(0, 160)}, InvalidFullTransactionId));
+	SIFT_CHECK(matured(&c, &(SiftFsmExtent) {.start = 200,.nblocks = 16,.safexid = FullTransactionIdFromEpochAndXid(0, 120)}, InvalidFullTransactionId));
+	SIFT_CHECK(!matured(&c, &(SiftFsmExtent) {.start = 200,.nblocks = 16,.safexid = FullTransactionIdFromEpochAndXid(0, 160)}, InvalidFullTransactionId));
 
 	/* Nested reader pin forces block_all = true */
 	sift_horizon_vacuum_read_pin(&mock_rel);
@@ -508,7 +508,7 @@ test_bridge_fence(void)
 	SIFT_CHECK(!c.vacuum_reading);
 	for (TransactionId xid = 149; xid <= 151; xid++)
 	{
-		SiftFsmExtent extent = {200, 16, FullTransactionIdFromEpochAndXid(0, xid)};
+		SiftFsmExtent extent = {.start = 200,.nblocks = 16,.safexid = FullTransactionIdFromEpochAndXid(0, xid)};
 
 		SIFT_CHECK(matured(&c, &extent, InvalidFullTransactionId) == (xid < 150));
 		extent.start = 216;

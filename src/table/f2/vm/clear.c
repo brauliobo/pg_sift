@@ -18,6 +18,27 @@
 #include "core/shm/manifest.h"
 #include "table/f2/vm/int.h"
 
+void
+sift_vm_words_mark(uint64 *words, uint64 base, uint64 lo, uint64 hi)
+{
+	uint64		last = base + SIFT_VM_BLOCKS_PER_PAGE - 1;
+
+	if (hi < base || lo > last)
+		return;
+	lo = Max(lo, base) - base;
+	hi = Min(hi, last) - base;
+	for (uint64 w = lo / SIFT_VM_BLOCKS_PER_WORD; w < hi / SIFT_VM_BLOCKS_PER_WORD + 1; w++)
+	{
+		uint64		m = SIFT_VM_EVEN_BITS;
+
+		if (w == lo / SIFT_VM_BLOCKS_PER_WORD)
+			m &= ~UINT64CONST(0) << ((lo % SIFT_VM_BLOCKS_PER_WORD) * BITS_PER_HEAPBLOCK);
+		if (w == hi / SIFT_VM_BLOCKS_PER_WORD)
+			m &= ~UINT64CONST(0) >> ((SIFT_VM_BLOCKS_PER_WORD - 1 - hi % SIFT_VM_BLOCKS_PER_WORD) * BITS_PER_HEAPBLOCK);
+		words[w] |= m;
+	}
+}
+
 static uint64
 meta_ro_flags(Relation rel)
 {

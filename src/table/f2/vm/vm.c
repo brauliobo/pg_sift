@@ -45,8 +45,6 @@
 #include "table/f2/vacuum_index.h"
 #include "table/f2/vm/int.h"
 
-#define EVEN_BITS	UINT64CONST(0x5555555555555555)
-
 /* ---- the spans ---- */
 
 typedef struct VmPlan
@@ -275,27 +273,6 @@ plan_relation(Relation rel, SiftF2Store *store, FullTransactionId oldest, FullTr
 }
 
 /* ---- the words of a page of the map ---- */
-
-void
-sift_vm_words_mark(uint64 *words, uint64 base, uint64 lo, uint64 hi)
-{
-	uint64		last = base + SIFT_VM_BLOCKS_PER_PAGE - 1;
-
-	if (hi < base || lo > last)
-		return;
-	lo = Max(lo, base) - base;
-	hi = Min(hi, last) - base;
-	for (uint64 w = lo / SIFT_VM_BLOCKS_PER_WORD; w < hi / SIFT_VM_BLOCKS_PER_WORD + 1; w++)
-	{
-		uint64		m = EVEN_BITS;
-
-		if (w == lo / SIFT_VM_BLOCKS_PER_WORD)
-			m &= ~UINT64CONST(0) << ((lo % SIFT_VM_BLOCKS_PER_WORD) * BITS_PER_HEAPBLOCK);
-		if (w == hi / SIFT_VM_BLOCKS_PER_WORD)
-			m &= ~UINT64CONST(0) >> ((SIFT_VM_BLOCKS_PER_WORD - 1 - hi % SIFT_VM_BLOCKS_PER_WORD) * BITS_PER_HEAPBLOCK);
-		words[w] |= m;
-	}
-}
 
 static int
 span_cmp(const void *a, const void *b)
@@ -691,8 +668,8 @@ set_page(Relation rel, SiftF2Store *store, VmPlan *plan, VmSweep *sw, uint64 bas
 		{
 			uint64		word = sift_vm_page_word(BufferGetPage(vmbuf), w);
 
-			vis[w] = word & EVEN_BITS;
-			frz[w] = (word >> 1) & EVEN_BITS;
+			vis[w] = word & SIFT_VM_EVEN_BITS;
+			frz[w] = (word >> 1) & SIFT_VM_EVEN_BITS;
 		}
 		ReleaseBuffer(vmbuf);
 		vmbuf = InvalidBuffer;

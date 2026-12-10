@@ -1257,3 +1257,9 @@ src/core/f2/fsm/lists.c	src/core/f2/fsm/fsm.c	sift_fsm_
 src/core/shm/manifest_snap.c	src/core/shm/manifest_pub.c	sift_shm_snap_build
 src/col/f2/scope/cow.c	src/col/f2/scope/build.c	
 src/col/f2/cube/dirty.c	src/col/f2/cube/refresh.c	
+src/col/f2/track_test.c	src/col/f2/alloc_test.c	sift_test_f2_track
+src/col/f2/cube/build_end.c	src/col/f2/cube/build.c	sift_scope_build_pass
+src/col/f2/scope/chunk_plane_spans.c	src/col/f2/scope/chunk_pack.c	sift_scope_plane_spans
+src/table/f2/scan.c	src/table/f2/vacuum.c	sift_tbl_f2_scan_analyze_next
+src/table/f2/vm/clear.c	src/table/f2/vm/vm.c	sift_vm_words_mark
+src/core/maint/sched_vacuum.c	src/core/maint/sched_pg.c	sift_maint_rel_vacuum

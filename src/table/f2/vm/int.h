@@ -8,6 +8,8 @@
 #include "core/f2/vm_xlog.h"
 #include "table/f2/vm/vm.h"
 
+#define SIFT_VM_EVEN_BITS UINT64CONST(0x5555555555555555)
+
 typedef struct Span
 {
 	uint64		lo;
