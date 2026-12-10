@@ -132,10 +132,10 @@ list_load(ScopeList *l, MemoryContext cx, const ScopeSrc *src, Snapshot snap, Si
 
 	/* the counting scan meets every key of the relation: a map has them interned together, one run, before the scan that lists the pairs reads their codes */
 	if (src->km != NULL)
-		sift_keymap_collect(src->km, true);
+		sift_keymap_collect_begin(src->km);
 	sift_conn_scan_pairs(src->rel, src->btree, src->a, src->kma, src->b, src->km, snap, count_pair, &n);
 	if (src->km != NULL)
-		sift_keymap_collect(src->km, false);
+		(void) sift_keymap_collect_end(src->km, false);
 	if (n > *budget / sizeof(SiftScopePair))
 		return false;
 	*budget -= n * sizeof(SiftScopePair);

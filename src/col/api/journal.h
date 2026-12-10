@@ -157,7 +157,8 @@ extern void sift_keymap_forget(SiftKeyMap *m);
 extern SiftKeyMap *sift_keymap_open(Relation rel, AttrNumber att, bool write);
 extern Oid	sift_keymap_collation(const SiftKeyMap *m);
 extern Oid	sift_keymap_typid(const SiftKeyMap *m);
-extern void sift_keymap_collect(SiftKeyMap *m, bool on);
+extern void sift_keymap_collect_begin(SiftKeyMap *m);
+extern uint32 *sift_keymap_collect_end(SiftKeyMap *m, bool keep_codes);
 /* Keeps the store of the map open for a loop that asks for many codes (every hold is released) */
 extern void sift_keymap_hold(SiftKeyMap *m);
 extern void sift_keymap_release(SiftKeyMap *m);

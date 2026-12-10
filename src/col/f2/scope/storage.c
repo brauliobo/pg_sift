@@ -8,6 +8,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
 #include "core/compat.h"
+#include "core/f2/bulk_run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/horizon.h"
@@ -54,7 +55,7 @@ SiftManifestScopeRef
 sift_f2s_write_sections(Relation rel, int ord, const SiftSecInput *sec, int nsec, uint64 gen, uint32 nkeys, SiftPartDesc *part)
 {
 	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
-	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = nsec,.inline_extent_cap = -1,.bulk_tail = sec->tag != SEC_SCOPE_ROOT && sec->tag != SEC_SCOPE_CHUNK};
+	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = nsec,.inline_extent_cap = -1,.bulk_tail = sift_bulk_run_eligible(rel) || (sec->tag != SEC_SCOPE_ROOT && sec->tag != SEC_SCOPE_CHUNK)};
 	BufferAccessStrategy ring = GetAccessStrategy(BAS_BULKWRITE);
 	BufferAccessStrategy prev_ring = sift_maint_ring;
 	SiftPartDesc d = {0};

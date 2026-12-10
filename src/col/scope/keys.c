@@ -82,21 +82,20 @@ sift_keymap_same_kind(Oid a, Oid b)
 		(a != UUIDOID && b != UUIDOID && sift_keymap_type(a) && sift_keymap_type(b));
 }
 
-static void
+static struct varlena *
 value_bytes(Oid typid, Datum d, const char **s, uint32 *len)
 {
 	if (typid == UUIDOID)
 	{
 		*s = (const char *) DatumGetUUIDP(d)->data;
 		*len = UUID_LEN;
+		return NULL;
 	}
-	else
-	{
-		struct varlena *v = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
+	struct varlena *v = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
 
-		*s = VARDATA_ANY(v);
-		*len = VARSIZE_ANY_EXHDR(v);
-	}
+	*s = VARDATA_ANY(v);
+	*len = VARSIZE_ANY_EXHDR(v);
+	return (Pointer) v != DatumGetPointer(d) ? v : NULL;
 }
 
 /*
@@ -110,8 +109,12 @@ sift_member_hash(Oid typid, Datum d)
 	const char *s;
 	uint32		len;
 
-	value_bytes(typid, d, &s, &len);
-	return sift_member_hash_bytes(s, len);
+	struct varlena *owned = value_bytes(typid, d, &s, &len);
+	const uint64 hash = sift_member_hash_bytes(s, len);
+
+	if (owned != NULL)
+		pfree(owned);
+	return hash;
 }
 
 uint64
@@ -284,38 +287,41 @@ sift_keymap_typid(const SiftKeyMap *m)
 
 /* The values of batch have a code: the ones the store lacks are appended as one run */
 static void
-intern_batch(SiftKeyMap *m, SiftCDict *batch)
+intern_batch(SiftKeyMap *m, SiftCDict *batch, uint32 *codes)
 {
 	SiftKeyStore *vs = store_open(m);
-	uint32	   *map = palloc(Max(batch->n, 1) * sizeof(uint32));
 
-	(void) sift_keystore_intern(vs, batch, &m->pol, map);
+	(void) sift_keystore_intern(vs, batch, &m->pol, codes);
 	sift_keystore_refresh(vs);
 	store_close(m, vs);
-	pfree(map);
 }
 
-/*
- * A writer's pass that meets every key of a relation: the values the store lacks are remembered, not interned one at a time (each would be a run of the store), and a code of 0 stands for them until
- * the pass is over (collect false), when they are appended as one run.
- */
 void
-sift_keymap_collect(SiftKeyMap *m, bool on)
+sift_keymap_collect_begin(SiftKeyMap *m)
 {
 	if (!OidIsValid(m->store))
 		return;
-	Assert(m->write);
-	if (on)
-	{
-		m->pending = sift_cdict_create(m->cx);
-		return;
-	}
-	if (m->pending->n > 0)
-		intern_batch(m, m->pending);
-	m->pending = NULL;
+	Assert(m->write && OidIsValid(m->store) && m->pending == NULL);
+	m->pending = sift_cdict_create(sift_mem_allocset_create(m->cx, "sift scope pair codes"));
 }
 
-/* The code the store of the key has for the value, appended first by a writer (or, collecting, remembered to be: 0); -1 for a reader's value the store lacks */
+/* Negative codes assigned while collecting map to the newly interned codes by -1 - code. */
+uint32 *
+sift_keymap_collect_end(SiftKeyMap *m, bool keep_codes)
+{
+	if (!OidIsValid(m->store))
+		return NULL;
+
+	SiftCDict  *batch = m->pending;
+	uint32	   *codes = batch->n > 0 ? MemoryContextAlloc(keep_codes ? CurrentMemoryContext : batch->mcxt,
+														  sizeof(*codes) * batch->n) : NULL;
+
+	intern_batch(m, batch, codes);
+	m->pending = NULL;
+	MemoryContextDelete(batch->mcxt);
+	return keep_codes ? codes : NULL;
+}
+
 static int64
 stored_code(SiftKeyMap *m, const char *s, uint32 len)
 {
@@ -330,19 +336,16 @@ stored_code(SiftKeyMap *m, const char *s, uint32 len)
 	}
 	store_close(m, vs);
 	if (c < 0 && m->pending != NULL)
-	{
-		(void) sift_cdict_intern(m->pending, s, len);
-		return 0;
-	}
+		return -1 - (int64) sift_cdict_intern(m->pending, s, len);
 	if (c < 0 && m->write)
 	{
 		SiftCDict  *one = sift_cdict_create(CurrentMemoryContext);
 
+		uint32		code;
+
 		(void) sift_cdict_intern(one, s, len);
-		intern_batch(m, one);
-		vs = store_open(m);
-		c = sift_keystore_find_code(vs, s, len);
-		store_close(m, vs);
+		intern_batch(m, one, &code);
+		c = code;
 	}
 	return c;
 }
@@ -355,8 +358,12 @@ sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code)
 	const char *s;
 	uint32		len;
 
-	value_bytes(m->typid, d, &s, &len);
-	return sift_keymap_code_bytes(m, s, len, code);
+	struct varlena *owned = value_bytes(m->typid, d, &s, &len);
+	const bool ok = sift_keymap_code_bytes(m, s, len, code);
+
+	if (owned != NULL)
+		pfree(owned);
+	return ok;
 }
 
 static bool
@@ -365,7 +372,7 @@ sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code)
 	int64		c;
 
 	c = OidIsValid(m->store) ? stored_code(m, s, len) : -1;
-	if (c < 0)
+	if (c < 0 && m->pending == NULL)
 	{
 		if (m->extra_cx == NULL)
 			m->extra_cx = sift_mem_allocset_create(m->cx, "sift keymap transient codes");

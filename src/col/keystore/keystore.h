@@ -38,6 +38,8 @@ extern void sift_keystore_follow_names(Oid heapoid);
 extern void sift_keystore_init(void);
 extern void sift_keystore_note_drop(Oid relid);
 
+extern void sift_keystore_finish_layout(Relation rel);
+
 /*
  * The keys of a store (col/keystore/run.c). A store is opened with a lock for the length of the call that uses it; the view of its keys
  * is kept by the backend and read up to the newest run when it is asked for.

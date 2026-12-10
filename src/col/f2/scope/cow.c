@@ -30,14 +30,21 @@ packed_mark(void *arg, uint64 off, uint64 len, uint16 tag)
 {
 	PackedObjectOutput *obj = arg;
 
-	if (obj->nspans == obj->cap)
+	while (len > 0)
 	{
-		obj->cap = sift_alloc_grow(obj->cap * sizeof(*obj->spans), (obj->nspans + 1) * sizeof(*obj->spans),
-								  "scope chunk directory") / sizeof(*obj->spans);
-		obj->spans = obj->spans == NULL ? palloc_array(ScopeCowSpan, obj->cap) :
-			repalloc_array(obj->spans, ScopeCowSpan, obj->cap);
+		const uint64 take = Min(len, SIFT_SCOPE_COW_TARGET_PACKED);
+
+		if (obj->nspans == obj->cap)
+		{
+			obj->cap = sift_alloc_grow(obj->cap * sizeof(*obj->spans), (obj->nspans + 1) * sizeof(*obj->spans),
+									  "scope chunk directory") / sizeof(*obj->spans);
+			obj->spans = obj->spans == NULL ? palloc_array(ScopeCowSpan, obj->cap) :
+				repalloc_array(obj->spans, ScopeCowSpan, obj->cap);
+		}
+		obj->spans[obj->nspans++] = (ScopeCowSpan) {.off = off,.len = take,.tag = tag};
+		off += take;
+		len -= take;
 	}
-	obj->spans[obj->nspans++] = (ScopeCowSpan) {.off = off,.len = len,.tag = tag};
 }
 
 static void
@@ -156,7 +163,7 @@ static SiftManifestScopeRef write_root(Relation rel, int ord, SiftScopeWrite *pa
 									  uint32 nkeys, uint32 smeta_flags, SiftPartDesc *part, uint64 started, ScopeChunkTreeHdr tree);
 
 static SiftManifestScopeRef
-write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *packed, const ScopeChunkReader *old,
+write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 				   PackedObjectOutput *obj, PackedObjectOutput *local, uint64 gen, uint32 nkeys, uint32 flags,
 				   SiftPartDesc *part, uint64 started)
 {
@@ -171,7 +178,7 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	dir = sift_scope_cow_plan(rel, packed, old, obj->spans, obj->nspans, &lw, &cost);
 	sections[0].len = lw.len;
 	sections[1] = (SiftSecInput) {.tag = SEC_SCOPE_COW_DIR,.flags = SIFT_SEC_FLAG_REQUIRED,
-		.data = dir,.len = sift_scope_cow_size(dir->n)};
+		.len = sift_scope_cow_size(dir->n)};
 	if (local->file != NULL)
 		sections[0].fill = sift_f2_scope_file_read, sections[0].fill_arg = local->file;
 	else
@@ -182,10 +189,13 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	cost += sift_part_write_cost(rel, pages, ninline) + storage->publication_cost;
 	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		return (SiftManifestScopeRef) {0};
-	enable_measure_only(rel, flags);
+	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | ((flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0);
+
+	sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, compat);
 	if (gen == 0)
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);
+	sections[1].data = sift_scope_cow_encode(dir, &sections[1].len);
 	return sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, part);
 }
 

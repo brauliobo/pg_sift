@@ -48,6 +48,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "core/catalog.h"
 #include "core/dispatch.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
@@ -178,6 +179,7 @@ store_name(Relation heap, const char *col, int pass)
 	return makeObjectName(RelationGetRelationName(heap), col, label);
 }
 
+static List *pending_layout;
 static void init_store(Oid store);
 
 /* The relation of the first name that holds the column: the store, when a restored dump has it without its dependency on the table */
@@ -207,12 +209,9 @@ adopt_by_name(Relation heap, const char *col)
 	return cand;
 }
 
-/* The metapage of a store that has none: a new store, or one a restored dump made (the relation without its pages). The store has the layout of core/f1/store/store.h whatever format new indexes have */
-static void
-init_store(Oid store)
+void
+sift_keystore_finish_layout(Relation rel)
 {
-	Relation	rel = table_open(store, AccessExclusiveLock);
-
 	if (RelationGetNumberOfBlocks(rel) == 0)
 	{
 		SiftWriteTarget *wt;
@@ -230,6 +229,14 @@ init_store(Oid store)
 		}
 		PG_END_TRY();
 	}
+}
+
+static void
+init_store(Oid store)
+{
+	Relation	rel = table_open(store, AccessExclusiveLock);
+
+	sift_keystore_finish_layout(rel);
 	table_close(rel, NoLock);
 }
 
@@ -251,7 +258,7 @@ make_unpopulated_view(Oid store, const char *col)
 }
 
 static Oid
-create_store(Relation heap, const char *col)
+create_store(Relation heap, Relation index, const char *col)
 {
 	char	   *name = ChooseRelationName(RelationGetRelationName(heap), col, SIFT_KEYSTORE_LABEL, RelationGetNamespace(heap), false);
 	TupleDesc	td = CreateTemplateTupleDesc(1);
@@ -274,7 +281,15 @@ create_store(Relation heap, const char *col)
 	depend_on(RelationRelationId, store, RelationGetRelid(heap), DEPENDENCY_AUTO);
 	CreateComments(store, RelationRelationId, 0,
 				   psprintf(keystore_comment, col, RelationGetRelationName(heap)));
-	init_store(store);
+	if (index->rd_rel->relam == sift_catalog()->scope_am)
+	{
+		MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
+
+		pending_layout = lappend_oid(pending_layout, store);
+		MemoryContextSwitchTo(old);
+	}
+	else
+		init_store(store);
 	return store;
 }
 
@@ -315,7 +330,7 @@ sift_keystore_ensure(Relation heap, Relation index, AttrNumber attno)
 	if (!OidIsValid(store))
 		store = adopt_by_name(heap, col);
 	if (!OidIsValid(store))
-		store = create_store(heap, col);
+		store = create_store(heap, index, col);
 	if (!index_depends_on(RelationGetRelid(index), store))
 	{
 		depend_on(RelationRelationId, RelationGetRelid(index), store, DEPENDENCY_NORMAL);
@@ -522,8 +537,16 @@ gone_xact(XactEvent event, void *arg)
 	List	   *heaps = NIL;
 
 	if (sift_xact_is_end(event))
+	{
 		ngone = 0;
-	if (!sift_xact_is_pre_end(event) || ngone == 0 || RecoveryInProgress())
+		pending_layout = NIL;
+	}
+	if (!sift_xact_is_pre_end(event) || RecoveryInProgress())
+		return;
+	foreach_oid(store, pending_layout)
+		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(store)))
+			init_store(store);
+	if (ngone == 0)
 		return;
 	for (int i = 0; i < ngone; i++)
 		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(gone[i])))

@@ -6,12 +6,15 @@
  * numbers granules as the whole build does; its object goes to a shared file, and the leader joins the objects (sift_scope_merge). The inference of the map
  * measures, which the spec needs, goes the same way first: each participant counts the map keys of the parts it claims, the leader sorts the counts and picks.
  * The builders together take the memory of a serial build, half of it in the validation of a concurrent build, where PostgreSQL's sort of the addresses holds
- * the rest. A build the workers cannot help (one part, coded members, probed pairs, a temporary index, no worker launched) is the serial one.
+ * the rest. The same participants count map keys and build and merge their summaries.
  */
 #include "postgres.h"
 
 #include "access/genam.h"
 #include "access/parallel.h"
+#include "access/table.h"
+#include "storage/dsm.h"
+#include "utils/memutils.h"
 #include "miscadmin.h"
 #include "storage/barrier.h"
 #include "storage/buffile.h"
@@ -23,13 +26,17 @@
 #include "utils/wait_event.h"
 
 #include "col/f2/cube/merge_par.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/scope/scope.h"
+#include "core/f2/gate.h"
 #include "core/memtrack.h"
+#include "core/maint/sched.h"
 #include "core/parbuild.h"
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/lz4file.h"
+#include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/tempfile.h"
@@ -71,7 +78,12 @@ typedef struct ParShared
 	uint32		pm_nmembers;
 	uint64		pm_npairs;
 	uint32		dict_n;
-	Size		dict_bytes;
+	bool		pm_from_btree;
+	bool		pm_probed;
+	bool		pm_repeat;
+	bool		pm_has_multi;
+	uint32		pm_nsingle;
+	int64		pm_first_multi;
 	Size		items_off;
 	Size		keys_off;
 	Size		members_off;
@@ -88,6 +100,12 @@ typedef struct ParShared
 	SharedFileSet fileset;
 } ParShared;
 
+typedef struct ParPool
+{
+	SiftParLeader *leader;
+	SiftParMember phase;
+} ParPool;
+
 struct SiftF2ScopePar
 {
 	Relation	heap;
@@ -99,6 +117,7 @@ struct SiftF2ScopePar
 	ParItem    *items;
 	uint32		nitems;
 	int			nworkers;
+	ParPool    *pool;
 };
 
 #define PARTS_OF(sh)	((ParPart *) ((char *) (sh) + MAXALIGN(sizeof(ParShared))))
@@ -132,7 +151,7 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	SiftF2ScopePar *par;
 	int			np;
 
-	if (cfg->run == NULL || cfg->mem != NULL || pm->probe != NULL || pm->base != NULL ||
+	if (cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
 	np = Min(Min(cfg->run->workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / SIFT_SCOPE_BUILD_MEM_MIN, INT_MAX));
@@ -152,8 +171,8 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 static SiftScopePairMap
 pm_view(ParShared *sh)
 {
-	return (SiftScopePairMap) {.nmembers = sh->pm_nmembers,.npairs = sh->pm_npairs,.nkeys = sh->pm_nkeys,.member_ids = AT(sh, sh->members_off),
-	.offsets = AT(sh, sh->offsets_off),.key_ordinals = AT(sh, sh->ords_off),.scope_keys = AT(sh, sh->keys_off)};
+	return (SiftScopePairMap) {.nmembers = sh->pm_nmembers,.npairs = sh->pm_npairs,.nkeys = sh->pm_nkeys,.member_ids = sh->pm_probed ? NULL : AT(sh, sh->members_off),
+	.offsets = sh->pm_probed ? NULL : AT(sh, sh->offsets_off),.key_ordinals = sh->pm_probed ? NULL : AT(sh, sh->ords_off),.scope_keys = AT(sh, sh->keys_off),.from_btree = sh->pm_from_btree};
 }
 
 static bool
@@ -323,6 +342,18 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	sift_f2s_storage_cfg(storage, store, sh->ord, &cfg);
 	if (sh->mode == MODE_BUILD)
 	{
+		Relation owner = sift_scope_am_owner(storage);
+
+		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
+		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
+		if (sh->pm_probed)
+		{
+			pm.probe = sift_f2s_open_pair_probe(heap, owner, &cfg, snap);
+			pm.probe->nsingle = sh->pm_nsingle;
+			pm.probe->repeat = sh->pm_repeat;
+			pm.probe->has_multi = sh->pm_has_multi;
+			pm.probe->first_multi = sh->pm_first_multi;
+		}
 		cfg.nrings = sh->nrings;
 		memcpy(cfg.ring_leaf, sh->ring_leaf, sizeof(cfg.ring_leaf));
 		memcpy(cfg.ring_unit, sh->ring_unit, sizeof(cfg.ring_unit));
@@ -379,6 +410,8 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	if (pm.probe != NULL)
+		pm.probe->close(pm.probe->arg);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }
@@ -514,16 +547,26 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	par_worker_active = &wc;
 	PG_TRY();
 	{
-		if (sh->mode == MODE_BUILD)
-			sift_par_barrier_join(&phase, &sh->phase, NULL);
+		sift_par_barrier_join(&phase, &sh->phase, NULL);
 		Relation	base = sh->base_oid == RelationGetRelid(w.index) ? w.index :
 			sh->base_oid == RelationGetRelid(w.heap) ? w.heap : index_open(sh->base_oid, AccessShareLock);
 		const SiftScopeStorage storage = {base, w.index};
 
-		participate(&storage, w.heap, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
+		const uint32 event = par_barrier_event();
+		bool		ready = true;
+
+		if (sh->mode == MODE_MAPS)
+		{
+			participate(&storage, w.heap, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
+			ready = sift_par_barrier_arrive(&phase, event) && sift_par_barrier_arrive(&phase, event);
+		}
+		else
+			ready = sift_par_barrier_arrive(&phase, event);
+		if (ready)
+			participate(&storage, w.heap, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
 		if (base != w.index && base != w.heap)
 			index_close(base, AccessShareLock);
-		if (sh->mode == MODE_BUILD && sift_par_barrier_arrive(&phase, par_barrier_event()) && sift_par_barrier_arrive(&phase, par_barrier_event()))
+		if (ready && sift_par_barrier_arrive(&phase, event) && sift_par_barrier_arrive(&phase, event))
 		{
 			sift_par_barrier_finish(&phase);
 			if (sh->merge_active)
@@ -550,20 +593,23 @@ layout(const SiftF2ScopePar *par, ParShared *sh)
 	at = add_size(at, MAXALIGN(mul_size(sizeof(ParItem), par->nitems)));
 	sh->keys_off = at;
 	at = add_size(at, MAXALIGN(mul_size(sizeof(int64), par->pm->nkeys)));
-	sh->members_off = at;
-	at = add_size(at, MAXALIGN(mul_size(sizeof(int64), par->pm->nmembers)));
-	sh->offsets_off = at;
-	at = add_size(at, MAXALIGN(mul_size(sizeof(uint64), (Size) par->pm->nmembers + 1)));
-	sh->ords_off = at;
-	at = add_size(at, MAXALIGN(mul_size(sizeof(uint32), par->pm->npairs)));
+	if (par->pm->probe == NULL)
+	{
+		sh->members_off = at;
+		at = add_size(at, MAXALIGN(mul_size(sizeof(int64), par->pm->nmembers)));
+		sh->offsets_off = at;
+		at = add_size(at, MAXALIGN(mul_size(sizeof(uint64), (Size) par->pm->nmembers + 1)));
+		sh->ords_off = at;
+		at = add_size(at, MAXALIGN(mul_size(sizeof(uint32), par->pm->npairs)));
+	}
 	sh->dict_lens_off = at;
-	at = add_size(at, MAXALIGN(mul_size(sizeof(uint32), sh->dict_n)));
+	at = add_size(at, MAXALIGN(sizeof(uint32) * SIFT_F2S_DIM_DICT_BUDGET));
 	sh->dict_data_off = at;
-	return add_size(at, MAXALIGN(sh->dict_bytes));
+	return add_size(at, MAXALIGN(SIFT_F2S_DIM_DICT_BUDGET * SIFT_F2S_DIM_STR_MAX));
 }
 
 static void
-fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftScopeDimPlan *dim_plan)
+fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr)
 {
 	const SiftScopePairMap *pm = par->pm;
 
@@ -573,6 +619,7 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftS
 	sh->pm_nkeys = pm->nkeys;
 	sh->pm_nmembers = pm->nmembers;
 	sh->pm_npairs = pm->npairs;
+	sh->pm_from_btree = pm->from_btree;
 	pg_atomic_init_u32(&sh->next_item, 0);
 	sh->em_dropped = 0;
 	sh->nparticipants = 0;
@@ -581,71 +628,80 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftS
 	memcpy(PARTS_OF(sh), par->parts, sizeof(ParPart) * par->nparts);
 	memcpy(AT(sh, sh->items_off), par->items, sizeof(ParItem) * par->nitems);
 	memcpy(AT(sh, sh->keys_off), pm->scope_keys, sizeof(int64) * pm->nkeys);
-	memcpy(AT(sh, sh->members_off), pm->member_ids, sizeof(int64) * pm->nmembers);
-	memcpy(AT(sh, sh->offsets_off), pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
-	memcpy(AT(sh, sh->ords_off), pm->key_ordinals, sizeof(uint32) * pm->npairs);
-	if (dim_plan != NULL && dim_plan->ndict > 0)
+	sh->pm_probed = pm->probe != NULL;
+	if (sh->pm_probed)
 	{
-		uint32	   *lens = AT(sh, sh->dict_lens_off);
-		char	   *data = AT(sh, sh->dict_data_off);
-		Size		off = 0;
-
-		for (uint32 k = 0; k < dim_plan->ndict; k++)
-		{
-			lens[k] = dim_plan->dict_len[k];
-			if (dim_plan->dict_len[k] > 0)
-				memcpy(data + off, dim_plan->dict_str[k], dim_plan->dict_len[k]);
-			off += dim_plan->dict_len[k];
-		}
+		sh->pm_nsingle = pm->probe->nsingle;
+		sh->pm_repeat = pm->probe->repeat;
+		sh->pm_has_multi = pm->probe->has_multi;
+		sh->pm_first_multi = pm->probe->first_multi;
+	}
+	else
+	{
+		memcpy(AT(sh, sh->members_off), pm->member_ids, sizeof(int64) * pm->nmembers);
+		memcpy(AT(sh, sh->offsets_off), pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
+		memcpy(AT(sh, sh->ords_off), pm->key_ordinals, sizeof(uint32) * pm->npairs);
 	}
 }
 
-typedef void (*ParCollect) (void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int nparticipants);
-
-/* One launch of the workers in mode, the leader taking part; collect reads the files before they go. False when no worker could be launched */
-static bool
-launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_plan, ParCollect collect, void *arg)
+static void
+pool_detach(dsm_segment *seg, Datum arg)
 {
-	SiftParLeader *ldr = sift_par_enter(false);
-	ParShared	probe = *hdr;
-	Size		size = layout(par, &probe);
-	ParShared  *sh;
-	SiftParMember phase = {0};
-	int			np;
+	ParPool    *pool = (ParPool *) DatumGetPointer(arg);
 
+	sift_par_barrier_leave(&pool->phase);
+	sift_maint_aux_workers(-pool->leader->aux_workers);
+	pfree(pool->leader);
+	pfree(pool);
+}
+
+static bool
+launch(SiftF2ScopePar *par, const ParShared *hdr)
+{
+	MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
+	SiftParLeader *ldr = sift_par_enter(false);
+	ParShared	header = *hdr;
+	const Size	size = layout(par, &header);
+	ParShared  *sh;
+
+	MemoryContextSwitchTo(old);
 	ldr->snapshot = RegisterSnapshot(par->snap);
-	if (!sift_par_setup(ldr, "sift_f2_scope_par_worker", par->nworkers, size, mul_size(sizeof(uint64), par->nworkers + 1), ldr->snapshot))
+	if (!sift_par_setup(ldr, "sift_f2_scope_par_worker", par->nworkers, size, sizeof(uint64) * (par->nworkers + 1), ldr->snapshot))
+	{
+		pfree(ldr);
 		return false;
+	}
 	sh = ldr->shared;
-	fill(par, sh, &probe, dim_plan);
+	fill(par, sh, &header);
 	memset(ldr->parts, 0, sizeof(uint64) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
-	if (sh->mode == MODE_BUILD)
-		sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
 	if (!sift_par_launch(ldr, par->storage.base == par->storage.summaries ? "sift_col scope" : "sift_scope",
 						 par->storage.summaries, par->nworkers))
+	{
+		pfree(ldr);
 		return false;
-	PG_TRY();
-	{
-		np = ldr->pcxt->nworkers_launched + 1;
-		if (sh->mode == MODE_BUILD)
-		{
-			sh->nparticipants = np;
-			sift_par_barrier_await(&phase, np, par_barrier_event());
-		}
-		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
-		if (sh->mode != MODE_BUILD)
-			sift_par_wait(ldr);
-		collect(arg, ldr, &phase, sh, ldr->parts, np);
-		sift_f2_scope_refreshes.par_workers = np - 1;
 	}
-	PG_FINALLY();
-	{
-		sift_par_barrier_leave(&phase);
-		sift_par_end(ldr);
-	}
-	PG_END_TRY();
+	par->pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
+	par->pool->leader = ldr;
+	on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(par->pool));
+	sift_par_barrier_join(&par->pool->phase, &sh->phase, ldr->pcxt);
+	sh->nparticipants = ldr->pcxt->nworkers_launched + 1;
+	sift_par_barrier_await(&par->pool->phase, sh->nparticipants, par_barrier_event());
 	return true;
+}
+
+static void
+pool_end(SiftF2ScopePar *par)
+{
+	ParPool    *pool = par->pool;
+	SiftParLeader *ldr = pool->leader;
+
+	cancel_on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(pool));
+	sift_par_barrier_leave(&pool->phase);
+	sift_par_end(ldr);
+	pfree(ldr);
+	pfree(pool);
+	par->pool = NULL;
 }
 
 static ParShared
@@ -658,14 +714,9 @@ header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 }
 
 static void
-collect_maps(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int np)
+collect_maps(Tuplesortstate *sort, ParShared *sh)
 {
-	Tuplesortstate *sort = arg;
-
-	(void) ldr;
-	(void) phase;
-	(void) out_len;
-	for (int who = 0; who < np; who++)
+	for (int who = 0; who < sh->nparticipants; who++)
 	{
 		char		name[MAXPGPATH];
 		BufFile    *volatile f = NULL;
@@ -694,14 +745,27 @@ bool
 sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	ParShared	hdr = header(par, cfg, MODE_MAPS);
-	Tuplesortstate *sort = sift_f2s_maps_sort();
-
-	if (!launch(par, &hdr, NULL, collect_maps, sort))
+	if (!launch(par, &hdr))
 	{
-		tuplesort_end(sort);
+		par->nworkers = 0;
 		return false;
 	}
-	sift_f2s_maps_pick(sort, store, cfg, maps);
+	PG_TRY();
+	{
+		Tuplesortstate *sort = sift_f2s_maps_sort();
+		SiftParLeader *ldr = par->pool->leader;
+
+		participate(&par->storage, par->heap, par->snap, ldr->shared, ldr->parts, 0, NULL);
+		sift_par_barrier_lead(&par->pool->phase, par_barrier_event());
+		collect_maps(sort, ldr->shared);
+		sift_f2s_maps_pick(sort, store, cfg, maps);
+	}
+	PG_CATCH();
+	{
+		pool_end(par);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return true;
 }
 
@@ -719,9 +783,8 @@ flat_write_cb(void *arg, const void *bytes, uint64 n)
 }
 
 static void
-collect_objects(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int np)
+collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int np)
 {
-	BuildOut   *bo = arg;
 	uint32		ev = par_barrier_event();
 	MemoryContext mcx;
 	MemoryContext old;
@@ -786,37 +849,68 @@ collect_objects(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *
 	sift_f2_scope_refreshes.merge_peak_bytes = (int64) peak;
 }
 
+static void
+fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan)
+{
+	sh->nrings = cfg->nrings;
+	memcpy(sh->ring_leaf, cfg->ring_leaf, sizeof(sh->ring_leaf));
+	memcpy(sh->ring_unit, cfg->ring_unit, sizeof(sh->ring_unit));
+	sh->excl_leaf = excl_leaf;
+	if (cfg->map_meas != NULL)
+		sh->maps = *cfg->map_meas;
+	if (cfg->list_meas != NULL)
+		sh->lists = *cfg->list_meas;
+	sh->spec = *spec;
+	sh->spec.map_meas = NULL;
+	sh->spec.list_meas = NULL;
+	sh->spec.output = sh->spec.scratch = NULL;
+	sh->spec.em_dropped = NULL;
+	sh->spec.end_peak_bytes = NULL;
+	sh->spec.mem_budget = spec->mem_budget / sh->nparticipants;
+	sh->spec.pool_limit = sift_scope_inline_pool_cap(Max(sh->spec.mem_budget / 8, (uint64) BLCKSZ));
+	if (dim_plan != NULL)
+	{
+		uint32	   *lens = AT(sh, sh->dict_lens_off);
+		char	   *data = AT(sh, sh->dict_data_off);
+
+		sh->dict_n = dim_plan->ndict;
+		Assert(sh->dict_n <= SIFT_F2S_DIM_DICT_BUDGET);
+		for (uint32 k = 0; k < sh->dict_n; k++)
+		{
+			lens[k] = dim_plan->dict_len[k];
+			memcpy(data, dim_plan->dict_str[k], lens[k]);
+			data += lens[k];
+		}
+	}
+	pg_atomic_write_u32(&sh->next_item, 0);
+	sh->mode = MODE_BUILD;
+}
+
 bool
 sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan, StringInfo out)
 {
 	ParShared	hdr = header(par, cfg, MODE_BUILD);
 	BuildOut	bo = {par, spec, out};
-	const int	np = par->nworkers + 1;
 
-	hdr.nrings = cfg->nrings;
-	memcpy(hdr.ring_leaf, cfg->ring_leaf, sizeof(hdr.ring_leaf));
-	memcpy(hdr.ring_unit, cfg->ring_unit, sizeof(hdr.ring_unit));
-	hdr.excl_leaf = excl_leaf;
-	if (cfg->map_meas != NULL)
-		hdr.maps = *cfg->map_meas;
-	if (cfg->list_meas != NULL)
-		hdr.lists = *cfg->list_meas;
-	hdr.spec = *spec;
-	hdr.spec.map_meas = NULL;
-	hdr.spec.list_meas = NULL;
-	hdr.spec.output = hdr.spec.scratch = NULL;
-	hdr.spec.em_dropped = NULL;
-	hdr.spec.end_peak_bytes = NULL;
-	hdr.spec.mem_budget = spec->mem_budget / np;
-	hdr.spec.pool_limit = sift_scope_inline_pool_cap(Max(hdr.spec.mem_budget / 8, (uint64) BLCKSZ));
-	if (dim_plan != NULL && dim_plan->ndict > 0)
-	{
-		hdr.dict_n = dim_plan->ndict;
-		for (uint32 k = 0; k < dim_plan->ndict; k++)
-			hdr.dict_bytes += dim_plan->dict_len[k];
-	}
-	if (!launch(par, &hdr, dim_plan, collect_objects, &bo))
+	if (par->nworkers == 0 || (par->pool == NULL && !launch(par, &hdr)))
 		return false;
+	PG_TRY();
+	{
+		ParPool    *pool = par->pool;
+		SiftParLeader *ldr = pool->leader;
+		ParShared  *sh = ldr->shared;
+
+		fill_build(sh, cfg, excl_leaf, spec, dim_plan);
+		sift_par_barrier_lead(&pool->phase, par_barrier_event());
+		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
+		collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
+		sift_f2_scope_refreshes.par_workers = sh->nparticipants - 1;
+	}
+	PG_FINALLY();
+	{
+		pool_end(par);
+	}
+	PG_END_TRY();
 	sift_f2_scope_refreshes.par_built++;
 	return true;
 }

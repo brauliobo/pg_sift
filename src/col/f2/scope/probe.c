@@ -292,6 +292,30 @@ source_open(Relation rel, Oid btree, AttrNumber member, AttrNumber key, SiftKeyM
 	return s;
 }
 
+static SiftScopePairProbe *
+probe_new(PairSource *source)
+{
+	SiftScopePairProbe *probe = palloc0(sizeof(*probe));
+
+	probe->arg = source;
+	probe->member_keys = source_member_keys;
+	probe->range_hits = source_range_hits;
+	probe->close = source_close;
+	return probe;
+}
+
+SiftScopePairProbe *
+sift_f2s_open_pair_probe(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap)
+{
+	Relation	rel;
+	AttrNumber	member,
+				key;
+	const Oid	btree = sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
+	SiftKeyMap *km = sift_keymap_open(rel, key, false);
+
+	return probe_new(source_open(rel, btree, member, key, km, sift_scope_pairs_multiset(index, sc->spec), snap));
+}
+
 /* The distinct keys of the sorted (key, 0) rows of the spool, counted by a first read so that the array is allocated once at its size */
 static int64 *
 spilled_keys(SiftScopeSpool *spill, uint32 *n)
@@ -388,11 +412,11 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	s = source_open(rel, btree, member, key, km, sift_scope_pairs_multiset(index, sc->spec), snap);
 	if (km != NULL)
 	{
-		sift_keymap_collect(km, true);
+		sift_keymap_collect_begin(km);
 		survey_pass(s, snap, NULL);
-		sift_keymap_collect(km, false);
+		(void) sift_keymap_collect_end(km, false);
 	}
-	probe = palloc0(sizeof(SiftScopePairProbe));
+	probe = probe_new(s);
 	sift_mem_init(&mem, "scope pair keys", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	old = MemoryContextSwitchTo(mem.root_cx);
 	sift_u64_set_init(&sv.keys, 16);
@@ -406,10 +430,6 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	MemoryContextSwitchTo(old);
 	keys = set_keys(&sv, &nkeys);
 	sift_mem_end(&mem);
-	probe->arg = s;
-	probe->member_keys = source_member_keys;
-	probe->range_hits = source_range_hits;
-	probe->close = source_close;
 	pm = sift_spm_probed(keys, nkeys, sv.nmembers, sv.npairs, probe);
 	return pm;
 }

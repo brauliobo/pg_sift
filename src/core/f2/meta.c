@@ -304,6 +304,45 @@ refuse_old_layout(Relation rel, const SiftMetaCommon *hdr, Size min_size)
 			 errhint("%s", rebuild_hint(rel))));
 }
 
+static void
+sift_meta_check_compat(Relation rel, const SiftMetaCommon *hdr, uint64 known_compat, bool for_write)
+{
+	if ((hdr->compat_flags & ~known_compat) != 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("sift index \"%s\" needs features this pg_sift does not have", RelationGetRelationName(rel)),
+				 errdetail("Required feature bits 0x%llx are unknown.", (unsigned long long) (hdr->compat_flags & ~known_compat)),
+				 errhint("Install the pg_sift release that wrote the index.")));
+	if (for_write && (hdr->ro_compat_flags & ~SIFT_KNOWN_ROCOMPAT_MASK) != 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("sift index \"%s\" can be read but not written by this pg_sift", RelationGetRelationName(rel)),
+				 errdetail("Write-protected feature bits 0x%llx are unknown.", (unsigned long long) (hdr->ro_compat_flags & ~SIFT_KNOWN_ROCOMPAT_MASK)),
+				 errhint("Install the pg_sift release that wrote the index.")));
+}
+
+#ifdef SIFT_TESTING
+#include "fmgr.h"
+
+#include "access/genam.h"
+
+#include "core/catname.h"
+
+PG_FUNCTION_INFO_V1(sift_test_f2_require_compat);
+
+Datum
+sift_test_f2_require_compat(PG_FUNCTION_ARGS)
+{
+	Relation	rel = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	const uint64 known_compat = PG_GETARG_INT64(1);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+
+	sift_meta_check_compat(rel, &meta.common, known_compat, false);
+	index_close(rel, AccessShareLock);
+	PG_RETURN_VOID();
+}
+#endif
+
 const SiftMetaCommon *
 sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write)
 {
@@ -330,18 +369,7 @@ sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool
 		SIFT_CORRUPT(rel, "The metapage checksum does not match its bytes.");
 	if (hdr->struct_size < min_size)
 		refuse_old_layout(rel, hdr, min_size);
-	if ((hdr->compat_flags & ~SIFT_KNOWN_COMPAT_MASK) != 0)
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("sift index \"%s\" needs features this pg_sift does not have", RelationGetRelationName(rel)),
-				 errdetail("Required feature bits 0x%llx are unknown.", (unsigned long long) (hdr->compat_flags & ~SIFT_KNOWN_COMPAT_MASK)),
-				 errhint("Install the pg_sift release that wrote the index.")));
-	if (for_write && (hdr->ro_compat_flags & ~SIFT_KNOWN_ROCOMPAT_MASK) != 0)
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("sift index \"%s\" can be read but not written by this pg_sift", RelationGetRelationName(rel)),
-				 errdetail("Write-protected feature bits 0x%llx are unknown.", (unsigned long long) (hdr->ro_compat_flags & ~SIFT_KNOWN_ROCOMPAT_MASK)),
-				 errhint("Install the pg_sift release that wrote the index.")));
+	sift_meta_check_compat(rel, hdr, SIFT_KNOWN_COMPAT_MASK, for_write);
 	return hdr;
 }
 

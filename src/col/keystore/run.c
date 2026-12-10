@@ -39,6 +39,7 @@
 #include "col/keystore/int.h"
 #include "core/extlock.h"
 #include "core/limits.h"
+#include "core/maint/maint.h"
 #include "core/sift.h"
 #include "core/f1/store/store.h"
 #include "core/visibility/visibility.h"
@@ -300,6 +301,12 @@ view_find(const KeyStoreView *v, const char *s, uint32 len, uint32 hash)
 	}
 }
 
+static bool
+uninitialized_store(const SiftKeyStore *ks)
+{
+	return ks->view->total == 0 && sift_maint_file_is_new(ks->rel) && RelationGetNumberOfBlocks(ks->rel) == 0;
+}
+
 /* The view up to the newest run published (a read of the directory and of the runs it has not read) */
 static SiftDirSnapshot *
 view_refresh(SiftKeyStore *ks)
@@ -308,7 +315,7 @@ view_refresh(SiftKeyStore *ks)
 	SiftSegEntry *runs;
 	int			n;
 
-	snap = sift_dir_read(ks->rel);
+	snap = uninitialized_store(ks) ? sift_dir_alloc(0) : sift_dir_read(ks->rel);
 	runs = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
 	n = dir_runs(ks->rel, snap, ks->view->key.epoch, runs);
 	if (!ks->view->loaded)
@@ -355,6 +362,7 @@ dir_edit(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 	}
 	dir->segs[k++] = ed->neu;
 	dir->nsegs = k;
+	meta->next_gen = Max(meta->next_gen, ed->neu.gen + 1);
 }
 
 static inline uint64
@@ -414,6 +422,8 @@ write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, ui
 	SiftExtent *rel_ext = NULL;
 	int			nrel = 0;
 
+	const bool	bulk = uninitialized_store(ks);
+
 	SIFT_INVARIANT(n > 0, "sift keystore: an empty run at code %u", lo);
 	for (uint32 c = 0; c < n; c++)
 	{
@@ -426,9 +436,11 @@ write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, ui
 	appendBinaryStringInfo(&out, (const char *) &head, sizeof(head));
 	t->packperm = true;
 	sift_cdict_serialize(t, pol, DICT_LOOKUP, &out);
-	wt = sift_wt_begin(rel, SIFT_WRITE_SHARED);
+	wt = sift_wt_begin(rel, bulk ? SIFT_WRITE_BULK : SIFT_WRITE_SHARED);
+	if (bulk)
+		sift_store_init_meta_ex(wt, 0, 0, 0, SIFT_KEYSTORE_META_FLAG);
 	sift_wt_expect(wt, out.len + BLCKSZ);
-	gen = sift_store_new_gen(rel);
+	gen = bulk ? 1 : sift_store_new_gen(rel);
 	sw = sift_sw_begin(wt, gen);
 	sift_sw_write(sw, out.data, out.len);
 	ext = sift_sw_finish(sw, &next);
@@ -570,11 +582,12 @@ merge_when_idle(SiftKeyStore *ks, const SiftCcPolicy *pol)
 }
 
 /* map[i] = the code of the key i of the batch for the keys the table of the view has (the others are left as they are) */
-static void
+static uint32
 map_codes(SiftKeyStore *ks, SiftCDict *batch, uint32 *map)
 {
 	KeyStoreView *v = ks->view;
 	uint32		hash[KEYSTORE_PREFETCH];
+	uint32		missing = 0;
 
 	view_index(ks);
 	for (uint32 i = 0; i < batch->n; i += KEYSTORE_PREFETCH)
@@ -600,8 +613,10 @@ map_codes(SiftKeyStore *ks, SiftCDict *batch, uint32 *map)
 			s = sift_cdict_str(batch, i + j, &len);
 			code = view_find(v, s, len, hash[j]);
 			map[i + j] = code < 0 ? PG_UINT32_MAX : (uint32) code;
+			missing += code < 0;
 		}
 	}
+	return missing;
 }
 
 void
@@ -735,16 +750,6 @@ sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, in
 	return true;
 }
 
-static uint32
-unmapped(const uint32 *map, uint32 n)
-{
-	uint32		missing = 0;
-
-	for (uint32 i = 0; i < n; i++)
-		missing += map[i] == PG_UINT32_MAX;
-	return missing;
-}
-
 /* Appends the keys of the batch that map does not code as one run, under the extension lock; returns how many */
 static uint32
 append_missing(SiftKeyStore *ks, SiftCDict *batch, const SiftCcPolicy *pol, uint32 *map)
@@ -787,16 +792,26 @@ sift_keystore_intern(SiftKeyStore *ks, const SiftCDict *batch_in, const SiftCcPo
 {
 	SiftCDict  *batch = (SiftCDict *) batch_in;
 	uint32		appended;
+	uint32		missing;
+	uint32		total;
 
+	if (batch->n == 0)
+	{
+		if (uninitialized_store(ks))
+			sift_keystore_finish_layout(ks->rel);
+		return 0;
+	}
 	memset(map, 0xff, batch->n * sizeof(uint32));
 	sift_dir_free(view_refresh(ks));
-	map_codes(ks, batch, map);
-	if (unmapped(map, batch->n) == 0)
+	total = ks->view->total;
+	missing = map_codes(ks, batch, map);
+	if (missing == 0)
 		return 0;
 	lock_extend(ks);
 	sift_dir_free(view_refresh(ks));
-	map_codes(ks, batch, map);
-	appended = unmapped(map, batch->n) > 0 ? append_missing(ks, batch, pol, map) : 0;
+	if (ks->view->total != total)
+		missing = map_codes(ks, batch, map);
+	appended = missing > 0 ? append_missing(ks, batch, pol, map) : 0;
 	sift_extension_unlock(ks->rel);
 	if (appended > 0)
 		merge_when_idle(ks, pol);

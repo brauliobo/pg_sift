@@ -20,6 +20,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/api/journal.h"
+#include "col/api/predicate.h"
 #include "col/ixscan.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -36,7 +37,6 @@ sift_f2s_int_type(Oid type)
 	return type == INT2OID || type == INT4OID || type == INT8OID;
 }
 
-/* The rows (a, b) of the btree of rel under snap: the pairs when a is the member and b the key; the (group, key) or (group, member) rows of a hop. A string column is read as the codes of its map; out NULL: the rows are only met, so that a writer's map holds every key */
 static void
 scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, SiftKeyMap *mb, Snapshot snap, SiftScopeSpool *out)
 {
@@ -63,8 +63,7 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 			const int64 code_a = sift_scope_key_code(ta, ma, x),
 						code_b = sift_scope_key_code(tb, mb, y);
 
-			if (out != NULL)
-				sift_scope_spool_put(out, code_a, code_b);
+			sift_scope_spool_put(out, code_a, code_b);
 		}
 	}
 	if (mb != NULL)
@@ -119,15 +118,12 @@ join_via(SiftScopeSpool *groups, SiftScopeSpool *hop, SiftScopeSpool *out)
 		pfree(keys);
 }
 
-/*
- * The pairs the joined path of a scope of two paths gives (the members of the via relation, coded by the member map mm, with the keys of their groups, coded by km), into pairs; NULL: the rows are
- * only met, so that a writer's maps hold every key and member
- */
 static void
-scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap, SiftMemTracker *mem, SiftScopeSpool *pairs)
+scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap,
+		  SiftMemTracker *mem, SiftScopeSpool *pairs)
 {
-	SiftScopeSpool *groups = pairs != NULL ? sift_scope_spool_new(mem) : NULL,
-			   *hop = pairs != NULL ? sift_scope_spool_new(mem) : NULL;
+	SiftScopeSpool *groups = sift_scope_spool_new(mem),
+			   *hop = sift_scope_spool_new(mem);
 	Relation	joined,
 				via;
 	AttrNumber	g1,
@@ -139,12 +135,9 @@ scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *
 
 	scan_pairs(b1, joined, g1, NULL, k1, km, snap, groups);
 	scan_pairs(b2, via, g2, NULL, m2, mm, snap, hop);
-	if (pairs != NULL)
-	{
-		join_via(groups, hop, pairs);
-		sift_scope_spool_free(groups);
-		sift_scope_spool_free(hop);
-	}
+	join_via(groups, hop, pairs);
+	sift_scope_spool_free(groups);
+	sift_scope_spool_free(hop);
 	table_close(via, NoLock);
 	table_close(joined, NoLock);
 }
@@ -156,7 +149,6 @@ sift_f2s_pairs_array(uint64 n, Size width)
 	return MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, (uint64) 1) * width);
 }
 
-/* The distinct keys of the sorted (key, 0) rows */
 static int64 *
 distinct_keys(SiftScopeSpool *keys, uint32 *nk)
 {
@@ -228,7 +220,6 @@ sorted_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 	return pm;
 }
 
-/* The map of the codes of the scope key of the pairs relation: NULL for an integer key; a writer's interns the keys the store lacks, all of them as one run (the pass that meets them comes first) */
 SiftKeyMap *
 sift_f2s_key_map(Relation heap, Relation index, const SiftScopeSpec *spec, bool write)
 {
@@ -256,13 +247,6 @@ check_pair_types(Relation rel, AttrNumber member, AttrNumber key, const char *wh
 						errhint("Format major 2 summarizes scopes whose member is an integer, text, varchar or uuid column and whose key is an integer, date, timestamp, timestamptz, text, varchar or uuid column.")));
 }
 
-static void
-collect(SiftKeyMap *m, bool on)
-{
-	if (m != NULL)
-		sift_keymap_collect(m, on);
-}
-
 static SiftScopePairMap *
 spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 {
@@ -282,6 +266,12 @@ spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 	return pm;
 }
 
+static int64
+resolve_code(const uint32 *codes, int64 code)
+{
+	return codes != NULL && code < 0 ? codes[-1 - code] : code;
+}
+
 SiftScopePairMap *
 sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern)
 {
@@ -292,25 +282,57 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 				k0;
 	const Oid	b0 = sift_scope_relation_index(heap, index, sc->spec, &rel, &m0, &k0);
 	SiftKeyMap *mm = sift_f2s_mem_map(sc->mem);
+	uint32	   *member_codes;
+	uint32	   *key_codes;
 	const bool	multiset = sift_scope_pairs_multiset(index, sc->spec);
 
 	check_pair_types(rel, m0, k0, sc->spec->key_name);
 	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem);
-	if (intern && (km != NULL || mm != NULL))
-	{
-		collect(km, true);
-		collect(mm, true);
-		scan_pairs(b0, rel, m0, mm, k0, km, snap, NULL);
-		if (sc->spec->joined != NULL)
-			scan_hops(heap, index, sc->spec, mm, km, snap, &mem, NULL);
-		collect(km, false);
-		collect(mm, false);
-	}
+	if (intern && mm != NULL)
+		sift_keymap_collect_begin(mm);
+	if (intern && km != NULL)
+		sift_keymap_collect_begin(km);
 	scan_pairs(b0, rel, m0, mm, k0, km, snap, pairs);
-	table_close(rel, NoLock);
 	if (sc->spec->joined != NULL)
 		scan_hops(heap, index, sc->spec, mm, km, snap, &mem, pairs);
+	member_codes = intern && mm != NULL ? sift_keymap_collect_end(mm, true) : NULL;
+	key_codes = intern && km != NULL ? sift_keymap_collect_end(km, true) : NULL;
+	table_close(rel, NoLock);
+	if (member_codes != NULL || key_codes != NULL)
+	{
+		if (sift_scope_spool_spilled(pairs))
+		{
+			SiftScopeSpool *mapped = sift_scope_spool_new(&mem);
+			int64		a,
+						b;
+
+			sift_scope_spool_sort(pairs);
+			while (sift_scope_spool_next(pairs, &a, &b))
+			{
+				CHECK_FOR_INTERRUPTS();
+				sift_scope_spool_put(mapped, resolve_code(member_codes, a), resolve_code(key_codes, b));
+			}
+			sift_scope_spool_free(pairs);
+			pairs = mapped;
+		}
+		else
+		{
+			uint32		n;
+			SiftScopeMemberKey *rows = sift_scope_spool_rows(pairs, &n);
+
+			for (uint32 i = 0; i < n; i++)
+			{
+				CHECK_FOR_INTERRUPTS();
+				rows[i].member = resolve_code(member_codes, rows[i].member);
+				rows[i].key = resolve_code(key_codes, rows[i].key);
+			}
+		}
+	}
+	if (member_codes != NULL)
+		pfree(member_codes);
+	if (key_codes != NULL)
+		pfree(key_codes);
 	return spool_map(pairs, &mem, multiset);
 }
 
@@ -325,7 +347,6 @@ probe_collect(int64 **collected, uint32 *cap, uint32 *nc, int64 code)
 	}
 	(*collected)[(*nc)++] = code;
 }
-
 
 static bool
 key_leads(Relation ix, Form_pg_attribute key, Oid equality)
@@ -363,7 +384,6 @@ read_predicate(Relation rel, Relation ix, AttrNumber key, AttrNumber cover)
 	return pred;
 }
 
-/* Do the btrees hold the same rows for a read of key and cover */
 static bool
 same_predicate(Relation rel, Relation a, Relation b, AttrNumber key, AttrNumber cover)
 {
@@ -382,7 +402,6 @@ covers(Relation ix, AttrNumber key, AttrNumber cover)
 	return cover == InvalidAttrNumber || (sift_ix_att_pos(ix, key) > 0 && sift_ix_att_pos(ix, cover) > 0);
 }
 
-/* A btree of rel led by key with the rows of btree: one that also holds cover when there is one, else the first; open, or NULL */
 static Relation
 key_index(Relation rel, Oid btree, Form_pg_attribute key, AttrNumber cover)
 {

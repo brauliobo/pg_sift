@@ -1,0 +1,15 @@
+\set ECHO none
+direct build|t|t|t|t
+two-hop build|t|t|t|t
+build scans|t|t
+two-hop parity|t|t
+two-hop check|t
+COW directory v2|t
+keystore batches|t|t|t|t
+direct parity|t|t
+ring parity|t|t
+check|t
+inferred text|t|t|t
+Format 1 two-hop|text|t
+Format 1 two-hop|character varying|t
+Format 1 two-hop|uuid|t

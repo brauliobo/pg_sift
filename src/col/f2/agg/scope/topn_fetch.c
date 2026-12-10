@@ -188,7 +188,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 		TupleTableSlot *dim_slot,
 				   *null_slot;
 		IndexScanDesc scan;
-		List	   *qual_states = NIL;
+		List	   *qual_states;
 		int			col_idx[SIFT_AGG_MAX_KEYS];
 		ExprState  *out_states[SIFT_AGG_MAX_KEYS];
 		int16		out_len[SIFT_AGG_MAX_KEYS];
@@ -211,8 +211,8 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 		dim_slot = table_slot_create(dim_heap, NULL);
 		null_slot = table_slot_create(dim_heap, NULL);
 		ExecStoreAllNullTuple(null_slot);
-		foreach_ptr(Expr, q, sp->topk_dims[d].quals)
-			qual_states = lappend(qual_states, ExecInitExpr(q, &css->ss.ps));
+		/* These expressions read dimension slots, whose layout is independent of the custom scan's output slot. */
+		qual_states = ExecInitExprList(sp->topk_dims[d].quals, NULL);
 		for (int j = 0; j < f->out->nkeys; j++)
 		{
 			const int	eidx = scope_col_idx(f->out->key[j].attno, SCOPE_COL_TOPK_DIM);
@@ -224,7 +224,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 			if (intVal(linitial(pair)) != d)
 				continue;
 			col_idx[nout] = j;
-			out_states[nout] = ExecInitExpr((Expr *) lsecond(pair), &css->ss.ps);
+			out_states[nout] = ExecInitExpr((Expr *) lsecond(pair), NULL);
 			get_typlenbyval(f->out->key[j].typid, &out_len[nout], &out_byval[nout]);
 			nout++;
 		}

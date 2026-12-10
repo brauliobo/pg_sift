@@ -1,14 +1,10 @@
-/*
- * col/f2/scope/dims.c - low-cardinality scope dimensions (INT, DICT, KEY_EXISTS, ARR_FLAGS)
- * and multi-column rollups: discovery, canonical dictionary seeding, granule/slab decoding,
- * and SiftF2ScopeLayout export.
- */
-/* check-memory: allow-allocs bounded to <= SIFT_F2S_DIM_MAX_CARD strings per dim and one granule */
+/* check-memory: allow-allocs bounded strings per dim and one granule */
 #include "postgres.h"
 
 #include "mb/pg_wchar.h"
 #include "utils/memutils.h"
 
+#include "col/api/predicate.h"
 #include "col/f2/f2.h"
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/store/jsonb_path.h"
@@ -140,19 +136,27 @@ int_dim_card(SiftF2ScopeParts *p, int leaf, uint32 *card_out)
 	}
 }
 
-bool
-sift_f2s_dim_str_add(SiftDimStrItem *items, uint32 *n, uint32 cap, const char *s, uint32 len, uint64 freq, bool allow_overflow)
+static bool
+dim_str_add(SiftCDict *seen, SiftDimStrItem *items, uint32 *n, uint32 cap, const char *s, uint32 len, uint64 freq, bool allow_overflow)
 {
-	if (len > SIFT_F2S_DIM_STR_MAX || (len > 0 && pg_encoding_verifymbstr(PG_UTF8, s, (int) len) != (int) len))
+	int64		c = -1;
+
+	if (len > SIFT_F2S_DIM_STR_MAX)
 		return allow_overflow;
-	for (uint32 i = 0; i < *n; i++)
-		if (items[i].len == len && (len == 0 || memcmp(items[i].s, s, len) == 0))
-		{
-			items[i].freq += freq;
-			return true;
-		}
-	if (*n >= cap)
+	if (seen != NULL)
+		c = sift_cdict_find(seen, s, len);
+	for (uint32 i = 0; seen == NULL && c < 0 && i < *n; i++)
+		if (items[i].len == len && memcmp(items[i].s, s, len) == 0)
+			c = i;
+	if (c >= 0)
+	{
+		items[c].freq += freq;
+		return true;
+	}
+	if (*n >= cap || (len > 0 && pg_encoding_verifymbstr(PG_UTF8, s, (int) len) != (int) len))
 		return allow_overflow;
+	if (seen != NULL)
+		(void) sift_cdict_intern(seen, s, len);
 	items[*n].s = palloc(len + 1);
 	if (len > 0)
 		memcpy(items[*n].s, s, len);
@@ -163,13 +167,18 @@ sift_f2s_dim_str_add(SiftDimStrItem *items, uint32 *n, uint32 cap, const char *s
 	return true;
 }
 
-/* Collect distinct strings for a plain/shredded text leaf or array-of-objects text child leaf */
+bool
+sift_f2s_dim_str_add(SiftDimStrItem *items, uint32 *n, uint32 cap, const char *s, uint32 len, uint64 freq, bool allow_overflow)
+{
+	return dim_str_add(NULL, items, n, cap, s, len, freq, allow_overflow);
+}
+
 static bool
-str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *items, uint32 *nitems, uint32 cap)
+str_dim_scan(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *items, uint32 *nitems, uint32 cap,
+			 SiftCDict *seen)
 {
 	const int	parent = is_child ? p->store->schema->cols[leaf].parent : -1;
 	uint32		sampled_grans = 0;
-
 	*nitems = 0;
 	for (int i = 0; i < p->n; i++)
 	{
@@ -193,7 +202,7 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *it
 				const char *str = dict->bytes + dict->off[c];
 				const uint32 len = dict->off[c + 1] - dict->off[c];
 
-				if (!sift_f2s_dim_str_add(items, nitems, cap, str, len, 1, false))
+				if (!dim_str_add(seen, items, nitems, cap, str, len, 1, false))
 					return false;
 			}
 		}
@@ -236,7 +245,7 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *it
 					sift_granule_strs(&v, phys, cells);
 					MemoryContextSwitchTo(old);
 					for (uint32 r = 0; r < nc && ok; r++)
-						if (!cells[r].isnull && !sift_f2s_dim_str_add(items, nitems, cap, cells[r].p, cells[r].len, 1, is_child))
+						if (!cells[r].isnull && !dim_str_add(seen, items, nitems, cap, cells[r].p, cells[r].len, 1, is_child))
 							ok = false;
 					MemoryContextSwitchTo(tmp);
 				}
@@ -249,6 +258,16 @@ str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *it
 		}
 	}
 	return !is_child || *nitems > 0;
+}
+
+static bool
+str_dim_collect(SiftF2ScopeParts *p, int leaf, bool is_child, SiftDimStrItem *items, uint32 *nitems, uint32 cap)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope dim distinct", ALLOCSET_SMALL_SIZES);
+	const bool	ok = str_dim_scan(p, leaf, is_child, items, nitems, cap, sift_cdict_create(cx));
+
+	MemoryContextDelete(cx);
+	return ok;
 }
 
 bool
@@ -387,13 +406,11 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 			!dim_eligible(store, cfg, d))
 			continue;
 
-		/* 1. Plain BOOL */
 		if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sift_f2s_leaf_direct(p, i))
 		{
 			add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = 3});
 			continue;
 		}
-		/* 2. Low-cardinality plain INT2/INT4/INT8 */
 		if (int_dim(d) && sift_f2s_leaf_direct(p, i))
 		{
 			uint32		card = 0;
@@ -402,7 +419,6 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 				add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_INT},.card = card});
 			continue;
 		}
-		/* 3. Plain TEXT or top-level shredded JSONB scalar TEXT */
 		if (text_dim(d))
 		{
 			SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
@@ -430,13 +446,11 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 				add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 			continue;
 		}
-		/* 4. Non-text top-level JSONB key leaf: selective key existence */
 		if (is_jkey && sift_f2s_dim_key_exists_selective(p, i))
 		{
 			add_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
 			continue;
 		}
-		/* 5. Shredded JSONB array-of-objects child TEXT leaf -> 3-bit ARR_FLAGS */
 		if (d->parent >= 0 && store->schema->cols[d->parent].kind == SIFT_COLK_GROUP &&
 			d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT &&
 			!sift_f2_def_map_key(d) && sift_f2s_dim_leaf_exact_all(p, d->parent) && sift_f2s_dim_leaf_exact_all(p, i))
@@ -462,7 +476,6 @@ sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDim
 	SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
 	uint32		nitems;
 	const uint32 nold = sift_scope_dict_count(old);
-
 	for (int d = 0; d < spec->shape.ndims; d++)
 	{
 		const SiftScopeDimDesc *desc = &spec->dim_desc[d];
@@ -575,7 +588,6 @@ void
 sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 dim_mask, bool *want)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
-
 	for (int d = 0; d < sc->shape.ndims; d++)
 	{
 		const SiftScopeDimDesc *desc = &sc->dim_desc[d];
@@ -805,7 +817,6 @@ sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 					 const uint16 *at, uint32 nsel, uint32 dim_mask, SiftScopeRows *r)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
-
 	for (int d = 0; d < sc->shape.ndims; d++)
 	{
 		const SiftScopeDimDesc *desc = &sc->dim_desc[d];
@@ -929,7 +940,6 @@ sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32
 {
 	const SiftF2ScopeCfg *sc = p->sc;
 	uint32		exact = want;
-
 	for (int d = 0; d < sc->shape.ndims; d++)
 		if ((want >> d) & 1 && !dim_slab_exact(p, rb, &sc->dim_desc[d]))
 			exact &= ~(UINT32_C(1) << d);

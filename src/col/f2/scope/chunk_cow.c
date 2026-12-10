@@ -3,13 +3,15 @@
 #include "access/transam.h"
 #include "port/pg_crc32c.h"
 
+#include "col/codec/codec.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "core/span.h"
 #include "core/page_io.h"
 #include "core/maint/sched.h"
 
-#define SIFT_SCOPE_COW_VERSION 1
+#define SIFT_SCOPE_COW_VERSION 2
+#define LEGACY_SPAN_BYTES (offsetof(ScopeCowSpan, part_off) + sizeof(uint32))
 
 uint64
 sift_scope_cow_size(uint32 n)
@@ -17,11 +19,32 @@ sift_scope_cow_size(uint32 n)
 	return offsetof(ScopeCowDir, spans) + (uint64) n * sizeof(ScopeCowSpan);
 }
 
+void *
+sift_scope_cow_encode(const ScopeCowDir *dir, uint64 *len)
+{
+	const Size	hdr = sift_scope_cow_size(0);
+	const Size	raw = sift_scope_cow_size(dir->n) - hdr;
+	const Size	bound = sift_colz_bound(SIFT_CC_ALG_ZSTD, raw);
+	const Size	cap = bound <= MaxAllocSize - hdr ? bound : 0;
+	char	   *bytes = palloc(hdr + Max(raw, cap));
+	Size		n = cap > 0 ? sift_colz_compress(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_BULK_LEVEL,
+											  (const char *) dir->spans, raw, bytes + hdr, cap) : 0;
+
+	memcpy(bytes, dir, hdr);
+	if (n == 0 || n >= raw)
+	{
+		memcpy(bytes + hdr, dir->spans, raw);
+		n = raw;
+	}
+	*len = hdr + n;
+	return bytes;
+}
+
 const ScopeCowDir *
 sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *data)
 {
 	const SiftSecDirEntry *sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
-	const ScopeCowDir *dir;
+	ScopeCowDir *dir;
 	uint64		bytes,
 				end = 0,
 				nlocal;
@@ -30,9 +53,45 @@ sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *d
 		return NULL;
 	if (sec->len < sift_scope_cow_size(0) || sec->len > MaxAllocSize || data == NULL)
 		SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid scope chunk directory size.");
-	dir = sift_part_read_section(rel, root, SEC_SCOPE_COW_DIR, &bytes);
-	if (dir->version != SIFT_SCOPE_COW_VERSION || sec->len != sift_scope_cow_size(dir->n))
+	dir = (ScopeCowDir *) sift_part_read_section(rel, root, SEC_SCOPE_COW_DIR, &bytes);
+	if (dir->version == 1 && sec->len == sift_scope_cow_size(0) + dir->n * (uint64) LEGACY_SPAN_BYTES)
+	{
+		ScopeCowDir *legacy = dir;
+		const char *raw = (const char *) legacy->spans;
+
+		if (sift_scope_cow_size(legacy->n) > MaxAllocSize)
+			SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Scope chunk directory exceeds size limit.");
+		dir = palloc0(sift_scope_cow_size(legacy->n));
+		dir->len = legacy->len;
+		dir->n = legacy->n;
+		dir->version = SIFT_SCOPE_COW_VERSION;
+		for (uint32 i = 0; i < dir->n; i++)
+		{
+			memcpy(&dir->spans[i], raw + i * LEGACY_SPAN_BYTES, offsetof(ScopeCowSpan, part_off));
+			dir->spans[i].part_slot = i;
+		}
+		pfree(legacy);
+	}
+	else if (dir->version != SIFT_SCOPE_COW_VERSION || sec->len > sift_scope_cow_size(dir->n) ||
+			 sift_scope_cow_size(dir->n) > MaxAllocSize)
 		SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid scope chunk directory.");
+	else if (sec->len < sift_scope_cow_size(dir->n))
+	{
+		ScopeCowDir *packed = dir;
+		const uint64 hdr = sift_scope_cow_size(0);
+		const uint64 size = sift_scope_cow_size(dir->n);
+
+		if (!sift_colz_available(SIFT_CC_ALG_ZSTD))
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("sift index \"%s\" has a scope chunk directory compressed with Zstandard", RelationGetRelationName(rel)),
+							errhint("Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD.")));
+		dir = palloc(size);
+		memcpy(dir, packed, hdr);
+		if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, (const char *) packed->spans, sec->len - hdr,
+								  (char *) dir->spans, size - hdr))
+			SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid compressed scope chunk directory.");
+		pfree(packed);
+	}
 	nlocal = dir->len;
 	for (uint32 i = 0; i < dir->n; i++)
 	{
@@ -40,6 +99,9 @@ sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *d
 
 		if (s->off < end || s->len == 0 || !sift_range_within(s->off, s->len, dir->len) ||
 			s->part_gen == 0 || s->part_gen == root->hdr.part_gen || s->header_blk == root->header_blk ||
+			s->part_slot > i || dir->spans[s->part_slot].part_gen != s->part_gen ||
+			dir->spans[s->part_slot].header_blk != s->header_blk || dir->spans[s->part_slot].tag != s->tag ||
+			dir->spans[s->part_slot].part_len != s->part_len ||
 			!BlockNumberIsValid(s->header_blk) || (s->tag < SEC_SCOPE_COW_CHUNK || s->tag > SEC_SCOPE_COW_MM))
 			SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid scope chunk reference.");
 		end = s->off + s->len;
@@ -54,10 +116,26 @@ static const SiftSecDirEntry *
 payload_section(Relation rel, const SiftPart *part, const ScopeCowSpan *span)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, span->tag);
+	const uint64 len = span->part_len > 0 ? span->part_len : span->len;
 
-	if (sec == NULL || sec->len != span->len)
+	if (sec == NULL || sec->len != len || !sift_range_within(span->part_off, span->len, len))
 		SIFT_SEG_CORRUPT(rel, span->part_gen, "Invalid scope chunk payload.");
 	return sec;
+}
+
+static SiftPart *
+span_part(ScopeChunkReader *r, const ScopeCowSpan *s)
+{
+	SiftPart  **cached = &r->cow_parts[s->part_slot];
+
+	if (*cached == NULL)
+	{
+		MemoryContext prev = MemoryContextSwitchTo(r->cx);
+
+		*cached = sift_part_open(r->rel, s->header_blk, s->part_gen, 0);
+		MemoryContextSwitchTo(prev);
+	}
+	return *cached;
 }
 
 void
@@ -96,16 +174,9 @@ sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
 		if (len > 0 && off < s->off + s->len)
 		{
 			const uint64 n = Min(len, s->off + s->len - off);
-			SiftPart   *part = r->cow_parts[i];
+			SiftPart   *part = span_part(r, s);
 
-			if (part == NULL)
-			{
-				MemoryContext prev = MemoryContextSwitchTo(r->cx);
-
-				part = r->cow_parts[i] = sift_part_open(r->rel, s->header_blk, s->part_gen, 0);
-				MemoryContextSwitchTo(prev);
-			}
-			sift_part_read_section_bytes(r->rel, part, payload_section(r->rel, part, s), off - s->off, n, to);
+			sift_part_read_section_bytes(r->rel, part, payload_section(r->rel, part, s), s->part_off + off - s->off, n, to);
 			off += n, len -= n, to += n;
 		}
 		external = r->cow_ends[i];
@@ -148,9 +219,10 @@ span_crc(const CowInput *s, uint64 len)
 }
 
 static bool
-same_payload(Relation rel, const ScopeCowSpan *s, const CowInput *src)
+same_payload(ScopeChunkReader *old, const ScopeCowSpan *s, const CowInput *src)
 {
-	SiftPart   *part = sift_part_open(rel, s->header_blk, s->part_gen, 0);
+	Relation	rel = old->rel;
+	SiftPart   *part = span_part(old, s);
 	const SiftSecDirEntry *sec = payload_section(rel, part, s);
 	char		a[BLCKSZ],
 				b[BLCKSZ];
@@ -159,7 +231,7 @@ same_payload(Relation rel, const ScopeCowSpan *s, const CowInput *src)
 	{
 		const uint64 n = Min(s->len - off, sizeof(a));
 
-		sift_part_read_section_bytes(rel, part, sec, off, n, a);
+		sift_part_read_section_bytes(rel, part, sec, s->part_off + off, n, a);
 		read_input((void *) src, off, n, b);
 		if (memcmp(a, b, n) != 0)
 			return false;
@@ -169,18 +241,18 @@ same_payload(Relation rel, const ScopeCowSpan *s, const CowInput *src)
 }
 
 static SiftPartDesc
-write_payload(Relation rel, SiftDerivedBuild *build, const ScopeCowSpan *s, CowInput *src)
+write_payload(Relation rel, SiftDerivedBuild *build, uint16 tag, uint64 len, CowInput *src)
 {
-	SiftSecInput sec = {.tag = s->tag,.flags = SIFT_SEC_FLAG_REQUIRED,.len = s->len,.fill = read_input,.fill_arg = src};
+	SiftSecInput sec = {.tag = tag,.flags = SIFT_SEC_FLAG_REQUIRED,.len = len,.fill = read_input,.fill_arg = src};
 	SiftPartIn in = {.part_gen = sift_manifest_new_gen(rel, 1),.granule_rows = SIFT_GRANULE_ROWS,.sections = &sec,.nsections = 1,.inline_extent_cap = -1,
 		.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.bulk_tail = true};
 	SiftPartDesc d;
 
-	if (s->len <= SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry)))
+	if (MAXALIGN(len) <= SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry)))
 	{
-		char	   *bytes = palloc(s->len);
+		char	   *bytes = palloc(len);
 
-		read_input(src, 0, s->len, bytes);
+		read_input(src, 0, len, bytes);
 		sec.data = bytes;
 		sec.fill = NULL;
 	}
@@ -207,12 +279,32 @@ copy_local(const SiftScopeWrite *packed, SiftScopeWrite *local, uint64 from, uin
 	}
 }
 
+static uint32
+plan_payloads(ScopeCowDir *dir, uint32 first, uint64 *len)
+{
+	const ScopeCowSpan *head = &dir->spans[first];
+	uint32		i = first + 1;
+
+	*len = head->len;
+	for (; i < dir->n; i++)
+	{
+		const ScopeCowSpan *s = &dir->spans[i];
+
+		if (s->part_gen != 0 || s->tag != head->tag || s->off != head->off + *len ||
+			s->len > SIFT_SCOPE_COW_TARGET_PACKED - *len)
+			break;
+		*len += s->len;
+	}
+	return i;
+}
+
 ScopeCowDir *
-sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, const ScopeChunkReader *old,
+sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader *old,
 					const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local, uint64 *cost)
 {
 	const ScopeCowDir *prior = old != NULL ? old->cow : NULL;
 	bool	   *used = prior != NULL ? palloc0_array(bool, prior->n) : NULL;
+	uint32	   *slots = prior != NULL ? palloc0_array(uint32, prior->n) : NULL;
 	ScopeCowDir *dir = palloc0(sift_scope_cow_size(nspans));
 	uint64		at = 0;
 
@@ -235,44 +327,71 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, const ScopeChunk
 			const ScopeCowSpan *prev = &prior->spans[p];
 
 			if (!used[p] && prev->tag == s->tag && prev->len == s->len && prev->crc == s->crc &&
-				same_payload(rel, prev, &input))
+				same_payload(old, prev, &input))
 			{
 				s->part_gen = prev->part_gen;
 				s->part_bytes = prev->part_bytes;
 				s->header_blk = prev->header_blk;
+				s->part_off = prev->part_off;
+				s->part_len = prev->part_len;
+				if (slots[prev->part_slot] == 0)
+					slots[prev->part_slot] = i + 1;
+				s->part_slot = slots[prev->part_slot] - 1;
 				used[p] = true;
 				break;
 			}
 		}
-		if (s->part_gen == 0)
-		{
-			const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
-			const uint64 pages = MAXALIGN(s->len) <= room ? 0 : SIFT_PAYLOAD_PAGES(s->len);
-
-			*cost += sift_part_write_cost(rel, pages, room / sizeof(SiftExtent));
-		}
 	}
 	copy_local(packed, local, at, packed->len);
-	if (used != NULL)
+	for (uint32 i = 0; i < dir->n;)
+	{
+		uint64		len;
+		const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
+
+		if (dir->spans[i].part_gen != 0)
+		{
+			i++;
+			continue;
+		}
+		i = plan_payloads(dir, i, &len);
+		*cost += sift_part_write_cost(rel, MAXALIGN(len) <= room ? 0 : SIFT_PAYLOAD_PAGES(len), room / sizeof(SiftExtent));
+	}
+	if (prior != NULL)
+	{
 		pfree(used);
+		pfree(slots);
+	}
 	return dir;
 }
 
 void
 sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir)
 {
-	for (uint32 i = 0; i < dir->n; i++)
+	for (uint32 i = 0; i < dir->n;)
 	{
-		ScopeCowSpan *s = &dir->spans[i];
+		const ScopeCowSpan *head = &dir->spans[i];
+		uint64		len;
 
-		if (s->part_gen == 0)
+		if (head->part_gen != 0)
 		{
-			CowInput input = {packed, s->off};
-			const SiftPartDesc d = write_payload(rel, build, s, &input);
+			i++;
+			continue;
+		}
+		const uint32 first = i;
+		const uint32 end = plan_payloads(dir, i, &len);
+		CowInput input = {packed, head->off};
+		const SiftPartDesc d = write_payload(rel, build, head->tag, len, &input);
+
+		for (; i < end; i++)
+		{
+			ScopeCowSpan *s = &dir->spans[i];
 
 			s->part_gen = d.part_gen;
 			s->part_bytes = d.nbytes;
 			s->header_blk = d.header_blk;
+			s->part_off = (uint32) (s->off - head->off);
+			s->part_slot = first;
+			s->part_len = len;
 		}
 	}
 }
@@ -298,6 +417,9 @@ sift_scope_cow_link(Relation rel, const SiftPartDesc *root, SiftDerivedBuild *bu
 	for (uint32 i = 0; i < dir->n; i++)
 	{
 		const ScopeCowSpan *s = &dir->spans[i];
+
+		if (i > 0 && s->part_gen == dir->spans[i - 1].part_gen)
+			continue;
 		const FullTransactionId frozen = sift_xid_to_fxid(FrozenTransactionId);
 		SiftDerivedRecord record = {.link = {.src_gen = s->part_gen + 1,.derived_gen = s->part_gen},
 			.part = {.part_gen = s->part_gen,.header_blk = s->header_blk,.nbytes = s->part_bytes,

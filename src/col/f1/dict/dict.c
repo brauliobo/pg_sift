@@ -164,16 +164,16 @@ sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 				 errmsg("a value of %u bytes does not fit %s (at most %lld bytes)", len, sift_cleaf_label(d->leaf), (long long) max_value),
 				 errhint("Leave the column out of the index, or index left(column, N) or a hash of it.")));
-	if (d->nbytes + len > max_value)
-		ereport(ERROR,
-				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("the strings of one unit of %s exceed %lld bytes", sift_cleaf_label(d->leaf), (long long) max_value),
-				 errhint("Leave the column out of the index, or index left(column, N) or a hash of it.")));
 	cdict_ready(d);
 	hash = cdict_hash(s, len);
 	slot = cdict_probe(d, s, len, hash);
 	if ((uint32) *slot)
 		return (uint32) *slot - 1;
+	if (d->nbytes + len > max_value)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("the strings of one unit of %s exceed %lld bytes", sift_cleaf_label(d->leaf), (long long) max_value),
+				 errhint("Leave the column out of the index, or index left(column, N) or a hash of it.")));
 	if (d->n == d->cap)
 	{
 		d->cap *= 2;
