@@ -1,0 +1,263 @@
+/*
+ * agg/plan/cte_scan.c - CTE dependency, scannable-relation, and copy-count discovery for agg/plan/cte.c.
+ */
+#include "postgres.h"
+
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "parser/parsetree.h"
+#include "utils/memutils.h"
+
+#include "agg/agg.h"
+#include "agg/plan/ast.h"
+#include "agg/plan/cte_hoist.h"
+#include "agg/plan/cte_read.h"
+#include "agg/plan/cte_read_int.h"
+#include "agg/plan/cte_scan.h"
+#include "agg/plan/cte_scope.h"
+#include "agg/safety.h"
+#include "agg/source_rel.h"
+
+typedef struct NamedCte
+{
+	CteName		key;
+	const CommonTableExpr *cte;
+} NamedCte;
+
+HTAB *
+sift_cte_scan_memo_table(const char *name, Size key, Size entry)
+{
+	HASHCTL		ctl = {.keysize = key, .entrysize = entry, .hcxt = CurrentMemoryContext};
+
+	return hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+}
+
+static bool
+rel_scannable(ScanMemo *memo, Oid relid)
+{
+	bool		exists;
+	RelRead    *read = hash_search(memo->rels, &relid, HASH_ENTER, &exists);
+
+	if (!exists)
+		read->scannable = sift_agg_rel_scannable(relid);
+	return read->scannable;
+}
+
+bool
+sift_cte_discover_scans(Node *n, ScanDiscovery *d)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
+
+		if (rte->rtekind == RTE_RELATION && !d->scannable)
+			d->scannable = rel_scannable(d->memo, rte->relid);
+		return d->has_cte && d->scannable;
+	}
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		d->has_cte |= q->cteList != NIL;
+		return (d->has_cte && d->scannable) ||
+			query_tree_walker(q, sift_cte_discover_scans, d, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+	}
+	return expression_tree_walker(n, sift_cte_discover_scans, d);
+}
+
+static void
+add_cte_copies(ScanWalk *w, CteRead *read, int copies)
+{
+	bool		exists;
+	CteCopies  *entry;
+
+	if (w->body->body_copy_index == NULL)
+		w->body->body_copy_index = sift_cte_scan_memo_table("sift CTE body copies", sizeof(read), sizeof(CteCopies));
+	entry = hash_search(w->body->body_copy_index, &read, HASH_ENTER, &exists);
+	if (!exists)
+	{
+		entry->copies = 0;
+		w->body->body_copies = lappend(w->body->body_copies, entry);
+	}
+	entry->copies = Min(entry->copies + copies, CTE_MAX_COPIES + 1);
+}
+
+static void
+add_body_copies(ScanWalk *w, const CteRead *read)
+{
+	if (w->body == NULL)
+		return;
+	foreach_ptr(const CteCopies, entry, read->body_copies)
+		add_cte_copies(w, entry->read, entry->copies);
+}
+
+static CteRead *
+cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
+{
+	const CteKey key = {owner, cte};
+	bool		exists;
+	CteRead    *read = hash_search(parent->memo->ctes, &key, HASH_ENTER, &exists);
+
+	if (!exists)
+	{
+		ScanWalk	w = {.memo = parent->memo, .rewrite = parent->rewrite, .mark_cte = parent->mark_cte,
+			.outer = list_copy(parent->outer), .body = read};
+		List	   *hoist_quals = NIL;
+
+		if (IsA(cte->ctequery, Query))
+		{
+			const Query *body = (const Query *) cte->ctequery;
+
+			if (body->jointree != NULL &&
+				((cte->ctematerialized != CTEMaterializeNever &&
+				  (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways)) ||
+				 body->cteList == NIL))
+				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
+					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false, owner, cte))
+						hoist_quals = lappend(hoist_quals, qual);
+		}
+		w.hoist_quals = hoist_quals;
+		read->scannable = false;
+		read->inlined = false;
+		read->copies = 1;
+		read->expanded_copies = 0;
+		read->body_copy_index = NULL;
+		read->body_copies = NIL;
+		read->raises_below = false;
+		read->raises = false;
+		read->deps = NIL;
+		sift_cte_reads_scannable_walker(cte->ctequery, &w);
+		list_free(hoist_quals);
+		list_free(w.outer);
+		read->scannable = w.scannable;
+		read->copies = Max(w.copies, 1);
+		read->raises_below = w.raises;
+		read->deps = w.deps;
+		if (IsA(cte->ctequery, Query))
+		{
+			List	   *parents = NIL;
+			Query	   *chk;
+
+			for (int i = list_length(parent->outer) - 1; i >= 0; i--)
+				parents = lappend(parents, list_nth(parent->outer, i));
+			chk = sift_cte_resolve_values_rtes(castNode(Query, cte->ctequery), parents);
+			read->raises = sift_cte_body_may_raise(chk);
+			list_free(parents);
+		}
+		else
+			read->raises = agg_cte_query_may_raise(cte->ctequery);
+		parent->mark_cte(owner, cte, read, parent->rewrite);
+	}
+	return read;
+}
+
+static void
+register_ctes(ScanWalk *w, Query *q)
+{
+	if (q->cteList == NIL)
+		return;
+	if (w->memo->ctes == NULL)
+	{
+		w->memo->ctes = sift_cte_scan_memo_table("sift CTE dependencies", sizeof(CteKey), sizeof(CteRead));
+		w->memo->names = sift_cte_scan_memo_table("sift CTE names", sizeof(CteName), sizeof(NamedCte));
+	}
+	w->memo->with_queries = lappend(w->memo->with_queries, q);
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		CteName key = {.owner = q};
+		NamedCte *entry;
+
+		strlcpy(key.name, cte->ctename, sizeof(key.name));
+		entry = hash_search(w->memo->names, &key, HASH_ENTER, NULL);
+		entry->cte = cte;
+	}
+}
+
+static void
+cte_reference(ScanWalk *w, const RangeTblEntry *rte)
+{
+	const int	at = list_length(w->outer) - 1 - (int) rte->ctelevelsup;
+	CteName		name;
+	const NamedCte *entry;
+	CteRead    *read;
+
+	if (at < 0 || rte->self_reference)
+		return;
+	memset(&name, 0, sizeof(name));
+	name.owner = list_nth(w->outer, at);
+	strlcpy(name.name, rte->ctename, sizeof(name.name));
+	entry = hash_search(w->memo->names, &name, HASH_FIND, NULL);
+	if (entry == NULL || entry->cte->cterecursive)
+		return;
+	const CteKey key = {name.owner, entry->cte};
+
+	read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+	Assert(read != NULL);
+	w->raises |= read->raises_below || read->raises;
+	w->deps = list_append_unique_ptr(w->deps, unconstify(CommonTableExpr *, entry->cte));
+	w->deps = list_concat_unique_ptr(w->deps, read->deps);
+	if (w->body != NULL && read->inlined)
+	{
+		if (read->expanded_copies > 0)
+			add_cte_copies(w, read, 1);
+		add_body_copies(w, read);
+	}
+	if (read->scannable && read->inlined)
+	{
+		w->scannable = true;
+		if (!w->skip_copies)
+			w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
+	}
+}
+
+bool
+sift_cte_reads_scannable_walker(Node *n, ScanWalk *w)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		w->outer = lappend(w->outer, q);
+		register_ctes(w, q);
+		foreach_node(CommonTableExpr, cte, q->cteList)
+		{
+			const CteRead *read = cte_read(w, q, cte);
+
+			if (!read->inlined && cte->cterefcount > 0)
+				add_body_copies(w, read);
+		}
+		query_tree_walker(q, sift_cte_reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
+		w->outer = list_delete_last(w->outer);
+		return false;
+	}
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = (RangeTblEntry *) n;
+
+		if (rte->rtekind == RTE_CTE)
+			cte_reference(w, rte);
+		else if (rte->rtekind == RTE_RELATION)
+			w->scannable |= rel_scannable(w->memo, rte->relid);
+		return false;
+	}
+	if (IsA(n, SubLink) && w->hoist_quals != NIL && list_member_ptr(w->hoist_quals, n))
+	{
+		const SubLink *sl = (const SubLink *) n;
+		const bool	prev_skip = w->skip_copies;
+		bool		r;
+
+		if (sift_cte_reads_scannable_walker(sl->testexpr, w))
+			return true;
+		w->skip_copies = true;
+		r = sift_cte_reads_scannable_walker(sl->subselect, w);
+		w->skip_copies = prev_skip;
+		return r;
+	}
+	return expression_tree_walker(n, sift_cte_reads_scannable_walker, w);
+}

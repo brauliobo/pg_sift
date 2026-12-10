@@ -27,6 +27,7 @@
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/plan/cte_rewrite.h"
+#include "agg/plan/cte_scan.h"
 #include "agg/plan/cte_scope.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
@@ -46,349 +47,10 @@
 
 static planner_hook_type prev_planner_hook;
 
-/*
- * the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level.
- */
-#define CTE_MAX_NESTED_COPIES	8
-
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
 #define CTE_COST_FUZZ	1.01
 
-typedef struct CteKey
-{
-	const Query *owner;
-	const CommonTableExpr *cte;
-} CteKey;
-
-typedef struct CteName
-{
-	const Query *owner;
-	char		name[NAMEDATALEN];
-} CteName;
-
-typedef struct NamedCte
-{
-	CteName		key;
-	const CommonTableExpr *cte;
-} NamedCte;
-
-typedef struct CteRead
-{
-	CteKey		key;
-	bool		scannable;
-	bool		inlined;
-	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
-	int			expanded_copies;	/* statement-wide copies after Sift inlining */
-	HTAB	   *body_copy_index;
-	List	   *body_copies;	/* already-inlined CTEs copied with this body */
-	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
-	bool		raises;			/* the body itself may raise */
-	List	   *deps;			/* CommonTableExpr * referenced directly or transitively */
-} CteRead;
-
-typedef struct CteCopies
-{
-	CteRead	   *read;
-	int			copies;
-} CteCopies;
-
-typedef struct RelRead
-{
-	Oid			oid;
-	bool		scannable;
-} RelRead;
-
-typedef struct ScanMemo
-{
-	HTAB	   *ctes;
-	HTAB	   *rels;
-	HTAB	   *names;
-	List	   *with_queries;
-} ScanMemo;
-
-typedef struct CteWalk CteWalk;
-
-typedef struct ScanWalk
-{
-	ScanMemo   *memo;
-	CteWalk    *rewrite;
-	List	   *outer;
-	bool		scannable;
-	int			copies;
-	CteRead    *body;
-	bool		raises;
-	List	   *deps;
-	const List *hoist_quals;
-	bool		skip_copies;
-} ScanWalk;
-
-static bool reads_scannable_walker(Node *n, ScanWalk *w);
 static void mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w);
-
-static HTAB *
-scan_memo_table(const char *name, Size key, Size entry)
-{
-	HASHCTL ctl = {.keysize = key, .entrysize = entry, .hcxt = CurrentMemoryContext};
-
-	return hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-}
-
-static bool
-rel_scannable(ScanMemo *memo, Oid relid)
-{
-	bool		exists;
-	RelRead    *read = hash_search(memo->rels, &relid, HASH_ENTER, &exists);
-
-	if (!exists)
-		read->scannable = sift_agg_rel_scannable(relid);
-	return read->scannable;
-}
-
-typedef struct ScanDiscovery
-{
-	ScanMemo   *memo;
-	bool		scannable;
-	bool		has_cte;
-} ScanDiscovery;
-
-static bool
-discover_scans(Node *n, ScanDiscovery *d)
-{
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, RangeTblEntry))
-	{
-		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
-
-		if (rte->rtekind == RTE_RELATION && !d->scannable)
-			d->scannable = rel_scannable(d->memo, rte->relid);
-		return d->has_cte && d->scannable;
-	}
-	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
-
-		d->has_cte |= q->cteList != NIL;
-		return (d->has_cte && d->scannable) ||
-			query_tree_walker(q, discover_scans, d, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
-	}
-	return expression_tree_walker(n, discover_scans, d);
-}
-
-static void
-add_cte_copies(ScanWalk *w, CteRead *read, int copies)
-{
-	bool		exists;
-	CteCopies  *entry;
-
-	if (w->body->body_copy_index == NULL)
-		w->body->body_copy_index = scan_memo_table("sift CTE body copies", sizeof(read), sizeof(CteCopies));
-	entry = hash_search(w->body->body_copy_index, &read, HASH_ENTER, &exists);
-	if (!exists)
-	{
-		entry->copies = 0;
-		w->body->body_copies = lappend(w->body->body_copies, entry);
-	}
-	entry->copies = Min(entry->copies + copies, CTE_MAX_COPIES + 1);
-}
-
-static void
-add_body_copies(ScanWalk *w, const CteRead *read)
-{
-	if (w->body == NULL)
-		return;
-	foreach_ptr(const CteCopies, entry, read->body_copies)
-		add_cte_copies(w, entry->read, entry->copies);
-}
-
-static CteRead *
-cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
-{
-	const CteKey key = {owner, cte};
-	bool		exists;
-	CteRead    *read = hash_search(parent->memo->ctes, &key, HASH_ENTER, &exists);
-
-	if (!exists)
-	{
-		ScanWalk	w = {.memo = parent->memo, .rewrite = parent->rewrite, .outer = list_copy(parent->outer), .body = read};
-		List	   *hoist_quals = NIL;
-
-		if (IsA(cte->ctequery, Query))
-		{
-			const Query *body = (const Query *) cte->ctequery;
-
-			if (body->jointree != NULL &&
-				((cte->ctematerialized != CTEMaterializeNever &&
-				  (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways)) ||
-				 body->cteList == NIL))
-				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false, owner, cte))
-						hoist_quals = lappend(hoist_quals, qual);
-		}
-		w.hoist_quals = hoist_quals;
-		read->scannable = false;
-		read->inlined = false;
-		read->copies = 1;
-		read->expanded_copies = 0;
-		read->body_copy_index = NULL;
-		read->body_copies = NIL;
-		read->raises_below = false;
-		read->raises = false;
-		read->deps = NIL;
-		reads_scannable_walker(cte->ctequery, &w);
-		list_free(hoist_quals);
-		list_free(w.outer);
-		read->scannable = w.scannable;
-		read->copies = Max(w.copies, 1);
-		read->raises_below = w.raises;
-		read->deps = w.deps;
-		if (IsA(cte->ctequery, Query))
-		{
-			List	   *parents = NIL;
-			Query	   *chk;
-
-			for (int i = list_length(parent->outer) - 1; i >= 0; i--)
-				parents = lappend(parents, list_nth(parent->outer, i));
-			chk = sift_cte_resolve_values_rtes(castNode(Query, cte->ctequery), parents);
-			read->raises = sift_cte_body_may_raise(chk);
-			list_free(parents);
-		}
-		else
-			read->raises = agg_cte_query_may_raise(cte->ctequery);
-		mark_cte(owner, cte, read, parent->rewrite);
-	}
-	return read;
-}
-
-static void
-register_ctes(ScanWalk *w, Query *q)
-{
-	if (q->cteList == NIL)
-		return;
-	if (w->memo->ctes == NULL)
-	{
-		w->memo->ctes = scan_memo_table("sift CTE dependencies", sizeof(CteKey), sizeof(CteRead));
-		w->memo->names = scan_memo_table("sift CTE names", sizeof(CteName), sizeof(NamedCte));
-	}
-	w->memo->with_queries = lappend(w->memo->with_queries, q);
-	foreach_node(CommonTableExpr, cte, q->cteList)
-	{
-		CteName key = {.owner = q};
-		NamedCte *entry;
-
-		strlcpy(key.name, cte->ctename, sizeof(key.name));
-		entry = hash_search(w->memo->names, &key, HASH_ENTER, NULL);
-		entry->cte = cte;
-	}
-}
-
-static void
-cte_reference(ScanWalk *w, const RangeTblEntry *rte)
-{
-	const int	at = list_length(w->outer) - 1 - (int) rte->ctelevelsup;
-	CteName		name;
-	const NamedCte *entry;
-	CteRead    *read;
-
-	if (at < 0 || rte->self_reference)
-		return;
-	memset(&name, 0, sizeof(name));
-	name.owner = list_nth(w->outer, at);
-	strlcpy(name.name, rte->ctename, sizeof(name.name));
-	entry = hash_search(w->memo->names, &name, HASH_FIND, NULL);
-	if (entry == NULL || entry->cte->cterecursive)
-		return;
-	const CteKey key = {name.owner, entry->cte};
-
-	read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
-	Assert(read != NULL);
-	w->raises |= read->raises_below || read->raises;
-	w->deps = list_append_unique_ptr(w->deps, unconstify(CommonTableExpr *, entry->cte));
-	w->deps = list_concat_unique_ptr(w->deps, read->deps);
-	if (w->body != NULL && read->inlined)
-	{
-		if (read->expanded_copies > 0)
-			add_cte_copies(w, read, 1);
-		add_body_copies(w, read);
-	}
-	if (read->scannable && read->inlined)
-	{
-		w->scannable = true;
-		if (!w->skip_copies)
-			w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
-	}
-}
-
-static bool
-reads_scannable_walker(Node *n, ScanWalk *w)
-{
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
-
-		w->outer = lappend(w->outer, q);
-		register_ctes(w, q);
-		foreach_node(CommonTableExpr, cte, q->cteList)
-		{
-			const CteRead *read = cte_read(w, q, cte);
-
-			if (!read->inlined && cte->cterefcount > 0)
-				add_body_copies(w, read);
-		}
-		query_tree_walker(q, reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
-		w->outer = list_delete_last(w->outer);
-		return false;
-	}
-	if (IsA(n, RangeTblEntry))
-	{
-		const RangeTblEntry *rte = (RangeTblEntry *) n;
-
-		if (rte->rtekind == RTE_CTE)
-			cte_reference(w, rte);
-		else if (rte->rtekind == RTE_RELATION)
-			w->scannable |= rel_scannable(w->memo, rte->relid);
-		return false;
-	}
-	if (IsA(n, SubLink) && w->hoist_quals != NIL && list_member_ptr(w->hoist_quals, n))
-	{
-		const SubLink *sl = (const SubLink *) n;
-		const bool	prev_skip = w->skip_copies;
-		bool		r;
-
-		if (reads_scannable_walker(sl->testexpr, w))
-			return true;
-		w->skip_copies = true;
-		r = reads_scannable_walker(sl->subselect, w);
-		w->skip_copies = prev_skip;
-		return r;
-	}
-	return expression_tree_walker(n, reads_scannable_walker, w);
-}
-
-struct CteWalk
-{
-	Query	   *top;			/* the statement walked */
-	ScanMemo   *memo;
-	HTAB	   *folded_cache;
-	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
-	List	   *hoist_reads;	/* CteRead entries */
-	List	   *keep_materialized;	/* materialized CTEs relied on by reader proofs */
-	List	   *fence_rtes;		/* RangeTblEntry *s to fence with OFFSET 0 */
-	List	   *deferred_fence_rtes;
-	bool		scope_dimensions;
-	bool		plain_dimension;
-	bool		scope_only;		/* inline the scope-key CTEs alone */
-	int			found;
-	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
-	int			hoisted;
-	bool		serial_append_needed, full_join_order_needed, union_collapsed;
-	const SiftJoinOrigins *join_origins;
-	List	   *union_raising_rels;
-};
 
 /* Replacing at least one shared body with N readers adds at most N - 1 copies of each inline inside it. */
 static int
@@ -442,7 +104,8 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 	const SiftCteReaders proof = union_body ? SIFT_CTE_READERS_UNION : SIFT_CTE_READERS_TAKE_OR_EVALUATE;
 
 	ok = sift_cte_readers_raise_alike(w->top, owner, cte, w->folded_cache, proof, max_copies, copies_out, eval_safe, force_where_raises,
-									 &need_serial, w->join_origins != NULL ? &w->full_join_order_needed : NULL,
+									 &need_serial,
+									 w->join_origins != NULL ? &w->full_join_order_needed : NULL,
 									 mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok)
 		w->serial_append_needed |= need_serial;
@@ -537,7 +200,7 @@ clear_cte_memo(ScanMemo *memo)
 static void
 inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 {
-	ScanWalk	scan = {.memo = w->memo, .rewrite = w};
+	ScanWalk	scan = {.memo = w->memo, .rewrite = w, .mark_cte = mark_cte};
 
 	w->top = q;
 	w->scope_only = scope_only;
@@ -548,7 +211,7 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 		list_free(w->keep_materialized);
 		w->keep_materialized = sift_cte_prepare_filters(q, false);
 	}
-	reads_scannable_walker((Node *) q, &scan);
+	sift_cte_reads_scannable_walker((Node *) q, &scan);
 	/* Shared reader decisions determine which scans and copies the dimension will reach. */
 	if (!scope_only && sift_agg_scope)
 		foreach_ptr(Query, with, w->memo->with_queries)
@@ -777,6 +440,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			saved = sift_agg_arms_save();
 			MemoryContextSwitchTo(cx);
 			enable_hashjoin = false;
+			sift_cte_pin_full_join_push(plain, w->join_origins);
 			PG_TRY();
 			{
 				merge_rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt_retry), alt_orig, fences, w,
@@ -784,6 +448,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			}
 			PG_FINALLY();
 			{
+				sift_cte_pin_full_join_pop();
 				enable_hashjoin = save_hj;
 			}
 			PG_END_TRY();
@@ -846,13 +511,13 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	CteWalk		w = {.memo = &memo}, dw = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx, dcx = NULL;
-	Query	   *alt, *dimensions = NULL, *postgres = NULL;
+	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL;
 	PlannedStmt *best, *plain = NULL;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
-	memo.rels = scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead));
-	discover_scans((Node *) parse, &discovery);
+	memo.rels = sift_cte_scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead));
+	sift_cte_discover_scans((Node *) parse, &discovery);
 	if (!discovery.scannable)
 	{
 		hash_destroy(memo.rels);
@@ -882,47 +547,78 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		hash_destroy(memo.rels);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
-	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
-	MemoryContextSwitchTo(cx);
-	alt = copyObject(parse);
+	dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
+	MemoryContextSwitchTo(dcx);
+	dimensions = copyObject(parse);
 	if (has_cte)
 	{
-		w.keep_materialized = sift_cte_prepare_filters(alt, true);
-		w.union_collapsed = sift_agg_union_cte_collapse(alt, &w.union_raising_rels);
-		inline_ctes(alt, &w, false, false);
-	}
-	if (w.scope_dimensions)
-	{
-		dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
-		MemoryContextSwitchTo(dcx);
-		dimensions = copyObject(parse);
 		dw.keep_materialized = sift_cte_prepare_filters(dimensions, true);
-		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions, &dw.union_raising_rels);
-		inline_ctes(dimensions, &dw, false, true);
-		MemoryContextSwitchTo(cx);
+		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions, &dw.union_raising_rels, &dw.union_exact_bounded);
+		inline_ctes(dimensions, &dw, false, sift_agg_scope);
 	}
-	if (w.full_join_order_needed || dw.full_join_order_needed)
-		w.full_join_order_needed = dw.full_join_order_needed = true;
-	else
-		postgres = NULL;
-	if (dimensions != NULL && dw.union_collapsed && !dw.plain_dimension &&
-		w.scope_keys == 0 && w.union_raising_rels == NIL && dw.union_raising_rels == NIL &&
-		!w.full_join_order_needed && !sift_agg_force)
+	if (!dw.scope_dimensions && dw.union_collapsed && !dw.plain_dimension &&
+		dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
+		!dw.full_join_order_needed && !sift_agg_force)
 	{
 		MemoryContextSwitchTo(caller);
-		plain = plan_query(SIFT_PLANNER_ARGS(copyObject(parse)));
+		plain = plan_postgres(SIFT_PLANNER_ARGS(copyObject(parse)));
 		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, plain, plain);
 		if (best != plain)
 		{
-			MemoryContextDelete(cx);
 			hash_destroy(memo.rels);
-			if (w.join_origins != NULL)
-				sift_cte_restore_join_origins(best, w.join_origins);
+			if (dw.join_origins != NULL)
+				sift_cte_restore_join_origins(best, dw.join_origins);
 			return best;
 		}
+		plain = NULL;
 		dimensions = NULL;
-		MemoryContextSwitchTo(cx);
+		dcx = NULL;
 	}
+	else if (!dw.scope_dimensions)
+	{
+		w = dw;
+		alt = dimensions;
+		cx = dcx;
+		dimensions = NULL;
+		dcx = NULL;
+	}
+	else if (dw.union_collapsed && !dw.plain_dimension &&
+			 dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
+			 !dw.full_join_order_needed && !sift_agg_force)
+	{
+		MemoryContextSwitchTo(caller);
+		plain = plan_postgres(SIFT_PLANNER_ARGS(copyObject(parse)));
+		best = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, plain, plain);
+		if (best != plain)
+		{
+			hash_destroy(memo.rels);
+			if (dw.join_origins != NULL)
+				sift_cte_restore_join_origins(best, dw.join_origins);
+			return best;
+		}
+		plain = NULL;
+		dimensions = NULL;
+		dcx = NULL;
+	}
+	if (alt == NULL)
+	{
+		cx = sift_mem_allocset_create(caller, "sift rewritten plan");
+		MemoryContextSwitchTo(cx);
+		alt = copyObject(parse);
+		if (has_cte)
+		{
+			w.keep_materialized = sift_cte_prepare_filters(alt, true);
+			w.union_collapsed = sift_agg_union_cte_collapse(alt, &w.union_raising_rels, &w.union_exact_bounded);
+			inline_ctes(alt, &w, false, false);
+		}
+		if (w.full_join_order_needed || dw.full_join_order_needed)
+			w.full_join_order_needed = dw.full_join_order_needed = true;
+		else
+			postgres = NULL;
+	}
+	else if (!w.full_join_order_needed)
+		postgres = NULL;
+	MemoryContextSwitchTo(cx);
 	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
 								dimensions != NULL || plain != NULL ? &plain : NULL, postgres);
 	hash_destroy(memo.rels);
