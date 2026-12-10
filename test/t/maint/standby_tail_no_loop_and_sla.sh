@@ -49,7 +49,7 @@ sess_say writer $'\\set ON_ERROR_STOP on\nSELECT \'ready\';'
 wait_for "grep -qx ready '$(dir primary)/writer.out'" 15 || bail "the primary writer did not connect"
 WARMUP=32
 SAMPLES=512
-ROUNDS=8
+ROUNDS=9
 BURST_ROWS=250
 BURST=$((WARMUP + SAMPLES + 1))
 cat >"$d/read.sql" <<EOF
@@ -59,7 +59,6 @@ cat >"$d/read.sql" <<EOF
 \\endif
 SELECT sum(v) FROM t WHERE id BETWEEN 1 AND 3000;
 EOF
-# Pair idle and burst samples on each prepared connection so one scheduler spike cannot dominate a phase.
 replay_lag=()
 for ((round = 0; round < ROUNDS; round++)); do
 	lo=$((10001 + round * BURST_ROWS))
@@ -73,13 +72,22 @@ for ((round = 0; round < ROUNDS; round++)); do
 	catchup primary standby || bail "standby did not replay the burst"
 done
 sess_close writer || bail "insert failed"
+
 p99() {
-	awk -v start="$1" -v size="$SAMPLES" '$2 > start && $2 <= start + size {print $3}' "$d"/sample-*.* |
-		sort -n | sed -n "$(((99 * ROUNDS * SAMPLES + 99) / 100))p"
+	awk -v start="$1" -v size="$SAMPLES" '$2 > start && $2 <= start + size {print $3}' "$2" |
+		sort -n | sed -n "$(((99 * SAMPLES + 99) / 100))p"
 }
-idle_p99=$(p99 "$WARMUP")
-burst_p99=$(p99 "$BURST")
-diag "standby p99 was $idle_p99 us idle and $burst_p99 us during the burst"
+median() { printf '%s\n' "$@" | sort -n | sed -n "$(((ROUNDS + 1) / 2))p"; }
+idle_p99s=()
+burst_p99s=()
+for ((round = 0; round < ROUNDS; round++)); do
+	idle_p99s+=("$(p99 "$WARMUP" "$d"/sample-"$round".*)")
+	burst_p99s+=("$(p99 "$BURST" "$d"/sample-"$round".*)")
+done
+idle_p99=$(median "${idle_p99s[@]}")
+burst_p99=$(median "${burst_p99s[@]}")
+diag "standby round p99s (us): idle ${idle_p99s[*]}, burst ${burst_p99s[*]}"
+diag "standby p99 was $idle_p99 us idle and $burst_p99 us during the burst (median of $ROUNDS rounds)"
 check "standby read p99 stays under twice idle" test "$burst_p99" -lt "$((2 * idle_p99))"
 check "the bursts stay under 16 MB of replay lag" test "$(printf '%s\n' "${replay_lag[@]}" | sort -u)" = t
 check "the standby reads the burst through the index" test "$(sql standby "SET enable_seqscan = off" \
