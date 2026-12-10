@@ -831,7 +831,7 @@ extern void sift_col_delta_chain_out_end(SiftColDeltaChainOut *o);
 extern SiftPartitionEntry sift_col_delta_fresh_entry(Relation rel, uint64 part_id, const uint8 *key_lo);
 
 /* The parts of the entry that hold a record a compaction at the horizon would fold, added to gens (no duplicate); the new count. VACUUM names them to the compaction */
-extern int	sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool aggressive, uint64 *gens, int ngens);
+extern int	sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool fold_short, uint64 *gens, int ngens);
 
 /* The pages a batch takes when its records are put on pages of their own */
 extern uint32 sift_col_delta_batch_pages(const SiftColDeltaBatch *b);

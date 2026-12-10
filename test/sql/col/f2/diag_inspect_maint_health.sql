@@ -42,7 +42,7 @@ SELECT bytes > 0 AS col_delta_counted FROM sift.index_size_breakdown('dgt') WHER
 -- 2. the note of the maintenance on the metapage: none after the build, a VACUUM, then a step of a worker
 CREATE TABLE dm (id int, v int);
 INSERT INTO dm SELECT g, g % 7 FROM generate_series(1, 5000) g;
-CREATE INDEX dm_idx ON dm USING sift_col (id, v);
+CREATE INDEX dm_idx ON dm USING sift_col (id, v) WITH (track_changes = 'ctid');
 SELECT last_maint_at IS NULL AS none_after_build FROM sift.status('dm_idx');
 VACUUM dm;
 SELECT s.last_maint_at IS NOT NULL AS noted_by_vacuum, h.last_job, h.failures_total FROM sift.status('dm_idx') s, sift.worker_history('dm_idx') h;
@@ -60,8 +60,9 @@ BEGIN
 	END LOOP;
 	RETURN false;
 END $$;
+DELETE FROM dm WHERE id <= 2500;
 SET sift.async_maintenance = on;
-SELECT sift._test_maint_enqueue('dm_idx', 3) IS NOT NULL AS queued;
+SELECT sift._test_maint_enqueue('dm_idx', 11) = 'queued' AS queued;
 SELECT noted_after('dm_idx', :'vacuum_ok', 30) AS noted_by_worker;
 SELECT last_job FROM sift.worker_history('dm_idx');
 SELECT running, failures, error_code FROM sift.worker_state('dm_idx');

@@ -30,10 +30,11 @@ DELETE FROM facts WHERE id = 2;
 UPDATE pairs_a SET scope_key = 10 WHERE member_id = 2;
 CREATE INDEX scope_b_idx ON scope_source USING sift_col (member_id)
 	WITH (scope = 'scope_b: member_id -> pairs_b(member_id, scope_key)', track_changes = 'ctid');
+-- The small change to scope_a can wait while VACUUM builds scope_b.
 VACUUM facts;
 SELECT scope_name, dirty_keys FROM sift.scope_stats('facts') ORDER BY scope_ord;
 scope_name|dirty_keys
-scope_a|0
+scope_a|
 scope_b|0
 (2 rows)
 DROP TABLE facts, scope_source, pairs_a, pairs_b;

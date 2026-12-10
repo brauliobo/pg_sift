@@ -11,11 +11,13 @@
 #include "access/parallel.h"
 #include "access/relation.h"
 #include "access/transam.h"
+#include "commands/defrem.h"
 #include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
+#include "tcop/pquery.h"
 #include "utils/builtins.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
@@ -272,8 +274,33 @@ fold_index_deltas(const SiftPartitionEntry *e, uint16 npages)
 	return npages >= ceiling || (npages >= SIFT_COL_DELTA_FOLD_PAGES && (uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= e->total_bytes);
 }
 
+typedef enum IndexDeltaFold
+{
+	INDEX_DELTA_BATCH,
+	INDEX_DELTA_FOLD_AGG,
+	INDEX_DELTA_FOLD_ALL
+} IndexDeltaFold;
+
+/* IndexVacuumInfo omits FREEZE. */
+static IndexDeltaFold
+index_delta_fold(SiftCompactMode mode)
+{
+	if (mode != SIFT_COMPACT_FOREGROUND)
+		return INDEX_DELTA_BATCH;
+	if (ActivePortal == NULL || ActivePortal->commandTag != CMDTAG_VACUUM)
+		return INDEX_DELTA_FOLD_AGG;
+	VacuumStmt *vac = castNode(VacuumStmt, linitial_node(PlannedStmt, ActivePortal->stmts)->utilityStmt);
+
+	foreach_node(DefElem, opt, vac->options)
+		if (strcmp(opt->defname, "freeze") == 0 && defGetBoolean(opt))
+			return INDEX_DELTA_FOLD_ALL;
+	return INDEX_DELTA_BATCH;
+}
+
 static SiftCompactGroup *
-plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, FullTransactionId horizon, SiftCompactCut cut, bool fold_short, bool all, bool keep_dead, SiftCompactMode mode, uint64 budget, int *ngroups, bool *settle_deltas)
+plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
+			   FullTransactionId horizon, SiftCompactCut cut, IndexDeltaFold fold, bool all, bool keep_dead,
+			   SiftCompactMode mode, uint64 budget, int *ngroups, bool *settle_deltas)
 {
 	uint64	   *folds;
 	SiftCompactChain chain;
@@ -300,9 +327,10 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 	{
 		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
 
-		*settle_deltas = rel->rd_rel->relkind == RELKIND_INDEX && spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages);
+		*settle_deltas = fold != INDEX_DELTA_FOLD_ALL && rel->rd_rel->relkind == RELKIND_INDEX &&
+			spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages);
 		if (!*settle_deltas)
-			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold_short, folds, 0);
+			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold != INDEX_DELTA_BATCH, folds, 0);
 		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
 	chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
@@ -320,7 +348,7 @@ planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		settle_deltas;
-	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, false, false, keep_dead, mode, UINT64_MAX, &ngroups, &settle_deltas);
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, INDEX_DELTA_BATCH, false, keep_dead, mode, UINT64_MAX, &ngroups, &settle_deltas);
 
 	for (int k = 0; k < ngroups; k++)
 		pfree(groups[k].gens);
@@ -502,7 +530,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	bool		settle_deltas;
 	const SiftCompactMode mode = paced != NULL ? (paced->kind == SIFT_MK_COMPACT_L2 ? SIFT_COMPACT_BACKGROUND : SIFT_COMPACT_LIGHT) :
 		AmAutoVacuumWorkerProcess() ? SIFT_COMPACT_AUTOVACUUM : SIFT_COMPACT_FOREGROUND;
-	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, mode == SIFT_COMPACT_FOREGROUND, all, keep_dead, mode, budget, &ngroups, &settle_deltas);
+	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, index_delta_fold(mode), all, keep_dead, mode, budget, &ngroups, &settle_deltas);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
 	const bool	scoped = sift_f2_scoped(rel);

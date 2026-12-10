@@ -13,11 +13,9 @@
 #include "col/f2/tid/hash.h"
 
 #include "access/transam.h"
-#include "commands/defrem.h"
 #include "commands/vacuum.h"
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
-#include "tcop/pquery.h"
 
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
@@ -943,21 +941,8 @@ sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry)
 	return lo;
 }
 
-/* IndexVacuumInfo omits FREEZE. Index cleanup runs in the leader with the VACUUM portal. */
-static bool
-index_fold_short(void)
-{
-	if (ActivePortal == NULL || ActivePortal->commandTag != CMDTAG_VACUUM)
-		return true;
-	VacuumStmt *vac = castNode(VacuumStmt, linitial_node(PlannedStmt, ActivePortal->stmts)->utilityStmt);
-	foreach_node(DefElem, opt, vac->options)
-		if (strcmp(opt->defname, "freeze") == 0)
-			return defGetBoolean(opt);
-	return false;
-}
-
 int
-sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool aggressive, uint64 *gens, int ngens)
+sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool fold_short, uint64 *gens, int ngens)
 {
 	SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, entry);
 	Trail		t;
@@ -966,7 +951,7 @@ sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const Si
 	SiftU64Set	listed;
 
 	/* STOR[STOR-TBL-09]: routine maintenance batches small changes before rewriting a part */
-	if (anchor.npages < SIFT_COL_DELTA_FOLD_PAGES && (!aggressive || (rel->rd_rel->relkind == RELKIND_INDEX && !index_fold_short())))
+	if (anchor.npages < SIFT_COL_DELTA_FOLD_PAGES && !fold_short)
 		return ngens;
 	if (!trail_open_anchor(&t, rel, entry->part_id, anchor, NULL)) return ngens;
 	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);

@@ -389,9 +389,9 @@ SELECT 'about five percent' AS dead, parts, granules, with_dead, corrected, resc
 SELECT f2_same('SELECT g, count(*), sum(v) FROM pa WHERE id BETWEEN 1 AND 39500 GROUP BY g');
 SELECT idx_rows('SELECT * FROM pa WHERE id BETWEEN 1 AND 39500') AS rows_after, count(*) AS heap FROM pa WHERE id BETWEEN 1 AND 39500;
 
--- VACUUM folds what the triggers marked, compaction keeps the key invariants
-VACUUM tk;
-VACUUM pa;
+-- VACUUM FREEZE folds short delta chains, and compaction keeps the key invariants
+VACUUM (FREEZE) tk;
+VACUUM (FREEZE) pa;
 SELECT sift._test_f2_check_keys('tk_i') AS tk_keys, sift._test_f2_check_keys('pa_i') AS pa_keys;
 SELECT f2_same('SELECT * FROM tk WHERE id BETWEEN 1 AND 60000');
 SELECT idx_rows('SELECT * FROM pa WHERE id BETWEEN 1 AND 39500') AS pa_rows, count(*) AS heap FROM pa WHERE id BETWEEN 1 AND 39500;
