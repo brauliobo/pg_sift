@@ -817,7 +817,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	const bool has_dv = part->dv_blk != InvalidBlockNumber;
 	const bool unsettled = has_dv && !(part->flags & SIFT_PART_FLAG_DV_SETTLED);
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,.src_ndead = has_dv ? part->ndead : 0,
+	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,.src_ndead = unsettled || !has_dv ? 0 : part->ndead,
 		.src_dv_gen = has_dv ? part->dv_gen : 0,.flags = unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0}};
 	SiftSecInput sections[3] = {{.tag = SEC_PREAGG}};
 	SiftSecInput *sec = &sections[0];

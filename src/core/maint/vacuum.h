@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "utils/snapmgr.h"
 
 /* The limit in bytes whoever asks, UINT64_MAX for 0: the size of a step that holds a lock (the rounds of the space step, the partitions of a rewrite), which an explicit limit bounds in any process */
 extern uint64 sift_vacuum_rewrite_cap(void);
@@ -24,5 +25,17 @@ extern void sift_vacuum_say_deferred(int message_level, uint64 written);
  */
 typedef void (*SiftVacuumSpace) (Relation index, const void *arg, int message_level);
 extern bool sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg);
+
+/* Parallel VACUUM cleanup has no active snapshot: GetActiveSnapshot aborts and a new query snapshot is refused. */
+extern bool sift_vacuum_snapshot_blocked(void);
+
+/*
+ * The snapshot a maintenance read may use. Outside a parallel operation, latest is GetLatestSnapshot and otherwise the active or transaction snapshot.
+ * In parallel mode only the active snapshot is legal; NULL when there is none (sift_vacuum_defer runs the read at pre-commit).
+ */
+extern Snapshot sift_vacuum_maint_snap(bool latest);
+
+/* Queue space for that pre-commit when the leader has no snapshot (true). A parallel worker does not queue. */
+extern bool sift_vacuum_defer(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg);
 
 #endif

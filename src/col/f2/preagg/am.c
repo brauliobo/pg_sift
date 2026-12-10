@@ -10,6 +10,7 @@
 #include "col/f2/journal.h"
 #include "core/page_io.h"
 #include "core/memtrack.h"
+#include "core/maint/vacuum.h"
 
 PG_FUNCTION_INFO_V1(sift_preagg_handler);
 
@@ -79,13 +80,16 @@ preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *
 	const SiftPartDesc *part = &source->part;
 	const bool has_dv = part->dv_blk != InvalidBlockNumber;
 	const bool unsettled = has_dv && !(part->flags & SIFT_PART_FLAG_DV_SETTLED);
+	const uint64 gen = has_dv ? part->dv_gen : 0;
+	const uint64 ndead = unsettled ? 0 : (has_dv ? part->ndead : 0);
 
 	if (old == NULL || source->patched != ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0))
 		return false;
 	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
-		return old->link.src_dv_gen == (has_dv ? part->dv_gen : 0);
-	return old->link.src_dv_gen == (has_dv ? part->dv_gen : 0) &&
-		old->link.src_ndead == (has_dv ? part->ndead : 0) &&
+		return old->link.src_dv_gen == gen &&
+			unsettled == ((old->link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+	/* ndead stays 0 until the vector settles, so an open snapshot does not rebuild the part. */
+	return old->link.src_dv_gen == gen && old->link.src_ndead == ndead &&
 		unsettled == ((old->link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 }
 
@@ -149,6 +153,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 
 	if (opt == NULL || opt->list_lookup == 0)
 		return true;
+	if (sift_vacuum_snapshot_blocked())
+		return false;
 	if (old->link.derived_gen == 0)
 		return (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
@@ -165,7 +171,17 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	}
 	if (!IsParallelWorker())
 		sift_f2_journal_flush();
-	current = sift_derived_list_mvcc_ok(&lookup, ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot());
+	{
+		Snapshot	snap = sift_vacuum_maint_snap(false);
+
+		if (snap == NULL)
+		{
+			MemoryContextSwitchTo(saved);
+			MemoryContextDelete(cx);
+			return false;
+		}
+		current = sift_derived_list_mvcc_ok(&lookup, snap);
+	}
 	if (current)
 		sift_derived_list_unlock(&lookup);
 	MemoryContextSwitchTo(saved);

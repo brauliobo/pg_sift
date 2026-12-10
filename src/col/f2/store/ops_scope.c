@@ -186,7 +186,7 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 			{
 				Snapshot	snap = sift_f2s_fresh_snapshot();
 
-				if (sift_f2s_pairs_unchanged(summary, ord, &meta, snap))
+				if (snap != NULL && sift_f2s_pairs_unchanged(summary, ord, &meta, snap))
 				{
 					for (int i = 0; i < nkeys; i++)
 					{
@@ -198,7 +198,8 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 					}
 					ok = true;
 				}
-				UnregisterSnapshot(snap);
+				if (snap != NULL)
+					UnregisterSnapshot(snap);
 				sift_scope_meta_close(&meta);
 			}
 		}

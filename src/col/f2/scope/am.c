@@ -220,11 +220,12 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 	bool		current;
 
 	sift_derived_ledger_read(summary, &cm, &ledger, true);
-	current = ledger.header.derived_state == SIFT_DERIVED_READY &&
+	current = snap != NULL && ledger.header.derived_state == SIFT_DERIVED_READY &&
 		(base->rd_rel->relkind == RELKIND_INDEX || !sift_plan_has_l0(base, &plan, CurrentMemoryContext)) &&
 		ledger.header.synced_base_manifest_version == plan->manifest_version &&
 		sift_f2s_pairs_unchanged(summary, 0, meta, snap);
-	UnregisterSnapshot(snap);
+	if (snap != NULL)
+		UnregisterSnapshot(snap);
 	return current;
 }
 
@@ -240,6 +241,8 @@ scope_refresh_needed(Relation index, const SiftDerivedLedger *previous)
 		return true;
 	ref = summary_ref(&previous->records[0]);
 	snap = sift_f2s_fresh_snapshot();
+	if (snap == NULL)
+		return true;
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap);
 	sift_scope_meta_close(&meta);
@@ -270,6 +273,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	Snapshot snap = sift_f2s_fresh_snapshot();
 	SiftScopeRefreshResult result = SIFT_SCOPE_REFRESH_REBUILD;
 
+	if (snap == NULL)
+		return true;
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
 	if (!sift_f2s_buildable(heap, base->rel, base->store, &cfg, &parts, snap))
 	{

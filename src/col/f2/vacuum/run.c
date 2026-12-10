@@ -38,6 +38,7 @@
 #include "col/f2/vacuum/int.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/lookup/decl.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/pg.h"
@@ -730,6 +731,40 @@ hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, Ful
 	return sift_f2_maint_queue_rewrites(rel, mr, backpressure);
 }
 
+static bool
+lookup_compact_owed(Relation rel)
+{
+	return sift_f2_rel(rel)->spec.preagg && sift_list_lookup_option(rel) != NULL && sift_vacuum_snapshot_blocked();
+}
+
+typedef struct OwedCompact
+{
+	int			n;
+	SiftPartitionEntry entries[];
+} OwedCompact;
+
+static void
+owed_lookup_compact(Relation rel, const void *arg, int message_level pg_attribute_unused())
+{
+	const OwedCompact *c = arg;
+	SiftF2Rel *f = sift_f2_rel(rel);
+	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
+	SiftCompactCut cut = sift_f2_rel_cut(f);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift owed compaction");
+	uint64		written = 0, folded = 0;
+
+	bool		compact = true;
+
+	for (int i = 0; i < c->n && compact; i++)
+	{
+		SiftMaintStep step = compact_foreground(rel, &f->spec, &c->entries[i], horizon, cut, cx,
+												sift_vacuum_rewrite_budget(false), &written, false, false, &folded);
+
+		compact = step != SIFT_MSTEP_MORE;
+	}
+	MemoryContextDelete(cx);
+}
+
 /* The tail of the file a VACUUM in parallel mode owed to the end of its transaction: the scope refresh, relocation and cuts it could not run (core/maint/vacuum.h) */
 static void
 owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level pg_attribute_unused())
@@ -832,9 +867,23 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			vac_read = false;
 			if (here)
 			{
-				bool		compact = true;
-				bool		compacted = true;
+				const bool	owe_lookup = lookup_compact_owed(rel);
+				bool		compact = !owe_lookup;
+				bool		compacted = !owe_lookup;
 				SiftU64Set finished;
+
+				if (owe_lookup)
+				{
+					MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
+					OwedCompact *c = (OwedCompact *) palloc(offsetof(OwedCompact, entries) + (Size) mr.n * sizeof(SiftPartitionEntry));
+
+					c->n = mr.n;
+					if (mr.n > 0)
+						memcpy(c->entries, mr.entries, (Size) mr.n * sizeof(SiftPartitionEntry));
+					MemoryContextSwitchTo(old);
+					if (!sift_vacuum_defer(info, owed_lookup_compact, c))
+						pfree(c);
+				}
 
 				sift_u64set_init(&finished, 0);
 

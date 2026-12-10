@@ -8,6 +8,7 @@
 
 #include "access/genam.h"
 #include "access/multixact.h"
+#include "access/parallel.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "commands/vacuum.h"
@@ -80,14 +81,11 @@ owed_xact(XactEvent event, void *arg pg_attribute_unused())
 			run_owed(o);
 }
 
-bool
-sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
+static bool
+owe(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
 {
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
 
-	if (!sift_xid_unassignable())
-		return false;
-	old = MemoryContextSwitchTo(TopTransactionContext);
 	sift_xact_touch();
 	owed = lappend(owed, memcpy(palloc(sizeof(Owed)), &(Owed) {RelationGetRelid(info->index), RelationGetRelid(info->heaprel), info->message_level, space, arg}, sizeof(Owed)));
 	MemoryContextSwitchTo(old);
@@ -95,4 +93,36 @@ sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
 		sift_xact_callback(owed_xact, NULL);
 	hooked = true;
 	return true;
+}
+
+bool
+sift_vacuum_snapshot_blocked(void)
+{
+	return IsInParallelMode() && !ActiveSnapshotSet();
+}
+
+Snapshot
+sift_vacuum_maint_snap(bool latest)
+{
+	if (IsInParallelMode())
+		return ActiveSnapshotSet() ? GetActiveSnapshot() : NULL;
+	if (latest)
+		return GetLatestSnapshot();
+	return ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+}
+
+bool
+sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
+{
+	if (!sift_xid_unassignable())
+		return false;
+	return owe(info, space, arg);
+}
+
+bool
+sift_vacuum_defer(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg)
+{
+	if (!sift_vacuum_snapshot_blocked() || IsParallelWorker())
+		return false;
+	return owe(info, space, arg);
 }

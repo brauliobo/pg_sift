@@ -2,6 +2,7 @@
 
 #include "access/detoast.h"
 #include "access/nbtree.h"
+#include "access/parallel.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/pg_type_d.h"
@@ -20,6 +21,7 @@
 #include "col/f2/lookup/cache.h"
 #include "core/catname.h"
 #include "core/compat.h"
+#include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/simd_kern.h"
 
@@ -605,12 +607,16 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
 
 	if (agg_relid_has_rls(RelationGetRelid(r->heap[0])) || agg_relid_has_rls(RelationGetRelid(r->heap[1])))
 		return view;
-	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	snap = sift_vacuum_maint_snap(false);
+	if (snap == NULL)
+		return view;
 	if (!IsParallelWorker())
 		sift_f2_journal_flush();
 	why = take_stamps(r, snap, false, view.stamps.stamp);
 	if (why == SIFT_CONN_TRIMMED)
 	{
+		if (IsInParallelMode())
+			return view;
 		snap = GetLatestSnapshot();
 		why = take_stamps(r, snap, true, view.stamps.stamp);
 	}

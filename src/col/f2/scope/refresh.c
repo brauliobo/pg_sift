@@ -608,6 +608,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		SiftManifestScopeRef *volatile expect = NULL;
 		volatile int nbuilt = 0;
 		volatile bool applied;
+		volatile bool no_snap = false;
 		MemoryContext old_cx = CurrentMemoryContext;
 
 		CHECK_FOR_INTERRUPTS();
@@ -622,31 +623,36 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 			}
 			if (stale > 0 && sift_f2_try_settled_manifest(rel, &store->spec, budget, &mr))
 			{
-				news = palloc(stale * sizeof(SiftManifestScopeRef));
-				expect = palloc(stale * sizeof(SiftManifestScopeRef));
 				snap = sift_f2s_fresh_snapshot();
-				expect_all = sift_f2s_expect_refs(rel, nscope);
-				if (!keystores_ensured)
+				if (snap == NULL)
+					no_snap = true;
+				else
 				{
-					sift_scope_keystores(heap, rel);
-					keystores_ensured = true;
-				}
-				for (int s = 0; s < nscope && !sift_maint_step_spent(budget); s++)
-				{
-					SiftF2ScopeCfg sc;
-					SiftManifestScopeRef ref;
-
-					if (!needs_refresh[s])
-						continue;
-					sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, s, nscope);
-					sift_vacuum_delay_point();
-					sift_f2s_cfg(rel, store, s, &sc);
-					ref = sift_f2s_build_scratch(build, heap, rel, store, &sc, &mr, snap);
-					sift_f2_pace_pay();
-					if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+					news = palloc(stale * sizeof(SiftManifestScopeRef));
+					expect = palloc(stale * sizeof(SiftManifestScopeRef));
+					expect_all = sift_f2s_expect_refs(rel, nscope);
+					if (!keystores_ensured)
 					{
-						expect[nbuilt] = expect_all[s];
-						news[nbuilt++] = ref;
+						sift_scope_keystores(heap, rel);
+						keystores_ensured = true;
+					}
+					for (int s = 0; s < nscope && !sift_maint_step_spent(budget); s++)
+					{
+						SiftF2ScopeCfg sc;
+						SiftManifestScopeRef ref;
+
+						if (!needs_refresh[s])
+							continue;
+						sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, s, nscope);
+						sift_vacuum_delay_point();
+						sift_f2s_cfg(rel, store, s, &sc);
+						ref = sift_f2s_build_scratch(build, heap, rel, store, &sc, &mr, snap);
+						sift_f2_pace_pay();
+						if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+						{
+							expect[nbuilt] = expect_all[s];
+							news[nbuilt++] = ref;
+						}
 					}
 				}
 			}
@@ -669,6 +675,14 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		if (stale == 0)
 		{
 			pfree(needs_refresh);
+			break;
+		}
+		if (no_snap)
+		{
+			if (mr.entries != NULL)
+				pfree(mr.entries);
+			pfree(needs_refresh);
+			(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
 			break;
 		}
 #ifdef SIFT_TESTING

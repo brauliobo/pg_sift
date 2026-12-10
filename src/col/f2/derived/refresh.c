@@ -122,7 +122,14 @@ compressed_parts(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, 
 	SiftTblVis vis;
 
 	if (att_bloom != 0)
-		sift_tbl_f2_vis_begin(&vis, base, GetLatestSnapshot());
+	{
+		Snapshot	snap = sift_vacuum_maint_snap(true);
+
+		if (snap == NULL)
+			att_bloom = 0;
+		else
+			sift_tbl_f2_vis_begin(&vis, base, snap);
+	}
 	for (int i = 0; i < plan->npartitions; i++)
 		cap += plan->partlists[i].nparts;
 	/* check-memory: allow one reference per compressed base part */
@@ -265,10 +272,15 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 	{
 		const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, base, false);
 
+		Snapshot	snap;
+
 		if (spec == NULL)
 			return false;
+		snap = sift_vacuum_maint_snap(true);
+		if (snap == NULL)
+			return false;
 		att_bloom = spec->att_bloom;
-		sift_tbl_f2_vis_begin(&vis, base->rel, GetLatestSnapshot());
+		sift_tbl_f2_vis_begin(&vis, base->rel, snap);
 	}
 	for (int i = 0; i < ledger->n; i++)
 		if (ledger->records[i].link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
@@ -295,6 +307,13 @@ bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
+
+	if (populate && sift_vacuum_snapshot_blocked())
+	{
+		if (more != NULL)
+			*more = true;
+		return false;
+	}
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger previous;
 	SiftDerivedBuild *build = palloc0(sizeof(*build));

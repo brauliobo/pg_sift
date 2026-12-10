@@ -19,6 +19,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/progress.h"
 #include "core/maint/sched.h"
+#include "core/maint/vacuum.h"
 #include "core/sift.h"
 
 static const SiftDerivedOptions *
@@ -220,6 +221,12 @@ ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDelet
 	return stats;
 }
 
+static void
+owed_refresh(Relation index, const void *arg pg_attribute_unused(), int message_level pg_attribute_unused())
+{
+	(void) sift_derived_step(RelationGetRelid(index));
+}
+
 static IndexBulkDeleteResult *
 amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 {
@@ -232,7 +239,7 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 	{
 		if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
 			sift_derived_request(index);
-		else
+		else if (!sift_vacuum_defer(info, owed_refresh, NULL))
 			(void) sift_derived_step(RelationGetRelid(index));
 	}
 	if (stats == NULL)

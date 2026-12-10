@@ -18,6 +18,7 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/vacuum/run.h"
 #include "core/horizon.h"
+#include "core/maint/vacuum.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/derived.h"
@@ -315,7 +316,9 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 Snapshot
 sift_f2s_fresh_snapshot(void)
 {
-	return RegisterSnapshot(IsInParallelMode() ? GetActiveSnapshot() : GetLatestSnapshot());
+	Snapshot	snap = sift_vacuum_maint_snap(true);
+
+	return snap != NULL ? RegisterSnapshot(snap) : NULL;
 }
 
 /* Is the summary of scope ord what the entity parts and the pairs are now: every part it names is in the manifest, no part of a later generation is there, the journals have not moved */
@@ -323,9 +326,12 @@ bool
 sift_f2_scope_current(Relation rel, int ord)
 {
 	Snapshot	snap = sift_f2s_fresh_snapshot();
-	SiftF2Store *store = sift_f2_store_open(rel);
+	SiftF2Store *store;
 	volatile bool ok = false;
 
+	if (snap == NULL)
+		return false;
+	store = sift_f2_store_open(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
