@@ -25,6 +25,10 @@
 typedef struct RunIO
 {
 	BufFile    *file;
+	const uint8 *data;
+	uint8	   *dest;
+	Size		capacity;
+	SiftRun    *out;
 	uint8	   *buf;
 	uint8	   *cbuf;			/* LZ4 compression/decompression staging buffer */
 	int			cap;			/* of buf when reading */
@@ -60,7 +64,8 @@ typedef struct Batch
 } Batch;
 
 extern SIFT_INTERNAL void io_flush(RunIO *io);
-extern SIFT_INTERNAL void io_init_write(RunIO *io, BufFile *file, bool compress);
+extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run, uint8 *dest, Size capacity);
+extern SIFT_INTERNAL void io_write(RunIO *io, const void *src, Size bytes);
 extern SIFT_INTERNAL void io_seek_phys(RunIO *io, uint64 phys_off);
 extern SIFT_INTERNAL uint8 io_refill(RunIO *io);
 
@@ -75,9 +80,8 @@ io_put(RunIO *io, const void *p, int n)
 			io_flush(io);
 		if (!io->lz4 && io->len == 0 && n > IO_BUF)
 		{
-			BufFileWrite(io->file, src, n);
+			io_write(io, src, n);
 			io->off += n;
-			io->phys_off += n;
 			return;
 		}
 		{
@@ -99,6 +103,16 @@ io_varint(RunIO *io, uint64 x)
 	io->len = sift_put_varint(io->buf + io->len, x) - io->buf;
 }
 
+static inline void
+io_put_attrs(RunIO *io, uint16 layout, const int64 *values, uint8 nulls)
+{
+	uint8		present = SIFT_ATTR_INTLIKE(layout) & ~nulls;
+
+	io_varint(io, nulls);
+	for (; present; present &= present - 1)
+		io_varint(io, sift_zigzag(values[__builtin_ctz(present)]));
+}
+
 /* The offset of the next byte of a run being written */
 static inline uint64
 io_tell(const RunIO *io)
@@ -110,6 +124,7 @@ io_tell(const RunIO *io)
 extern SIFT_INTERNAL void run_sample(RunIO *io, const char *term, int len);
 extern SIFT_INTERNAL void run_finish(SiftRun *run, RunIO *io);
 extern SIFT_INTERNAL SiftRun *run_new(MemoryContext mcxt, SharedFileSet *fileset, int worker, int id);
+extern SIFT_INTERNAL BufFile *run_create_file(SiftRun *run);
 extern SIFT_INTERNAL void batch_flush(Batch *bt);
 extern SIFT_INTERNAL void batch_put(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 len);
 

@@ -511,7 +511,7 @@ struct SiftUniqueBuild
 };
 
 SiftUniqueBuild *
-sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx)
+sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx, Size budget)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftUniqueBuild *ub = palloc0(sizeof(SiftUniqueBuild));
@@ -524,17 +524,20 @@ sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx)
 	TupleDescInitEntry(ub->desc, 1, "key", INT8OID, -1, 0);
 	TupleDescInitEntry(ub->desc, 2, "tid", TIDOID, -1, 0);
 	sift_tupdesc_finalize(ub->desc);
+	/* tuplesort grows past the work_mem it is given before it spills; a third stays inside the share */
 	ub->sort = tuplesort_begin_heap(ub->desc, 1, &col, &lt, &coll, &nulls_first,
-									(int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024), NULL, TUPLESORT_NONE);
+									(int) Max(budget / 3072, (Size) 64), NULL, TUPLESORT_NONE);
 	ub->put = MakeSingleTupleTableSlot(ub->desc, &TTSOpsVirtual);
-	prober_open(&ub->p, heap, index);
-	prober_open(&ub->row, heap, index);
+	ub->p.heap = heap;
+	ub->p.index = index;
+	ub->row.heap = heap;
+	ub->row.index = index;
 	MemoryContextSwitchTo(old);
 	return ub;
 }
 
 void
-sift_unique_build_add(SiftUniqueBuild *ub, ItemPointer tid, uint64 key, const Datum *values, const bool *isnull)
+sift_unique_build_add(SiftUniqueBuild *ub, ItemPointer tid, uint64 key)
 {
 	ExecClearTuple(ub->put);
 	ub->put->tts_values[0] = Int64GetDatum((int64) key);
@@ -582,6 +585,8 @@ sift_unique_build_end(SiftUniqueBuild *ub)
 	int64		key = 0;
 	bool		isnull;
 
+	prober_open(&ub->p, ub->p.heap, ub->p.index);
+	prober_open(&ub->row, ub->row.heap, ub->row.index);
 	tuplesort_performsort(ub->sort);
 	while (tuplesort_gettupleslot(ub->sort, true, false, got, NULL))
 	{

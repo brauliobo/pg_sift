@@ -8,6 +8,7 @@
  */
 #include "bm25/build/int.h"
 #include "core/spill_gate.h"
+#include "bm25/dict/fst.h"
 
 #include "utils/wait_event.h"
 #include "core/memtrack.h"
@@ -23,6 +24,31 @@ range_file(int gen, int range, char kind)
 
 	snprintf(name, sizeof(name), "sift-range-%d-%d-%c", gen, range, kind);
 	return name;
+}
+
+SiftSpoolArena *
+sift_build_spool_arena(SiftBuildShared *shared)
+{
+	return shared->spool_offset ? (SiftSpoolArena *) ((char *) shared + shared->spool_offset) : NULL;
+}
+
+SiftSpoolRef
+sift_build_spool_export(SiftSpool *sp)
+{
+	SiftSpoolRef ref = sift_spool_ref(sp);
+	BufFile    *file = sift_spool_file(sp);
+
+	if (file)
+		BufFileExportFileSet(file);
+	sift_spool_close(sp);
+	return ref;
+}
+
+void
+sift_build_spool_delete(SiftBuildShared *shared, const char *name, SiftSpoolRef ref)
+{
+	if (ref.mem < ref.len)
+		BufFileDeleteFileSet(&shared->fileset.fs, name, false);
 }
 
 static void
@@ -66,6 +92,9 @@ plan_runs(SiftBuildShared *shared)
 		runs[i]->worker = rg->run[i].worker;
 		runs[i]->id = rg->run[i].id;
 		runs[i]->trailer = rg->run[i].trailer;
+		runs[i]->bytes = rg->run[i].bytes;
+		if (runs[i]->bytes)
+			runs[i]->data = sift_build_run_memory(shared, runs[i]->worker) + rg->run[i].offset;
 	}
 	return runs;
 }
@@ -101,23 +130,21 @@ write_one(SiftBuildShared *shared, Relation index, int gen, int i, Size budget)
 	SiftBuildRanges *rg = &shared->ranges;
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift range");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	BufFile    *post = BufFileCreateFileSet(&shared->fileset.fs, range_file(gen, i, 'p'));
-	BufFile    *ent = BufFileCreateFileSet(&shared->fileset.fs, range_file(gen, i, 'e'));
+	SiftSpoolArena *arena = sift_build_spool_arena(shared);
+	SiftSpool  *post = sift_spool_shared(arena, &shared->fileset.fs, range_file(gen, i, 'p'));
+	SiftSpool  *ent = sift_spool_shared(arena, &shared->fileset.fs, range_file(gen, i, 'e'));
 	SiftStreamWriter *sw = sift_sw_begin_spool(post);
 	SiftSegmentWriter *rw = sift_segw_begin_range(sw, ent, &rg->ref, cxt, shared->f21);
 
 	sift_segw_spool(rw, sift_merge_term_postings(budget));
 	/* the plan stays as it is until the ranges taken are done */
 	write_terms(shared, index, i, rw, budget);
-	BufFileExportFileSet(post);
-	BufFileExportFileSet(ent);
+	rg->range[i].post = sift_build_spool_export(post);
+	rg->range[i].ent = sift_build_spool_export(ent);
 	SpinLockAcquire(&shared->mutex);
-	rg->range[i].post_len = sift_sw_tell(sw);
 	rg->range[i].nterms = sift_segw_range_terms(rw);
 	rg->range[i].fin = true;
 	SpinLockRelease(&shared->mutex);
-	BufFileClose(post);
-	BufFileClose(ent);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
 	ConditionVariableBroadcast(&rg->cv);
@@ -142,6 +169,71 @@ take_range(SiftBuildShared *shared, int gen)
 	return i;
 }
 
+static bool range_fin(SiftBuildShared *shared, int i);
+
+static bool
+claim_fst(SiftBuildShared *shared, int gen)
+{
+	SiftBuildRanges *rg = &shared->ranges;
+	bool		claimed = false;
+
+	SpinLockAcquire(&shared->mutex);
+	if (rg->gen == gen && rg->external_fst && !rg->fst_claimed)
+	{
+		rg->fst_claimed = true;
+		claimed = true;
+	}
+	SpinLockRelease(&shared->mutex);
+	return claimed;
+}
+
+static void
+write_fst(SiftBuildShared *shared, int gen)
+{
+	SiftBuildRanges *rg = &shared->ranges;
+	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift range fst");
+	MemoryContext old = MemoryContextSwitchTo(cxt);
+	SiftSpoolArena *arena = sift_build_spool_arena(shared);
+	SiftSpool  *out = sift_spool_shared(arena, &shared->fileset.fs, range_file(gen, 0, 'f'));
+	SiftStreamWriter *sw = sift_sw_begin_spool(out);
+	SiftFstBuilder *fst = sift_fst_builder_stream(sw);
+	uint64		ordinal = 0;
+
+	for (int i = 0; i < rg->nranges; i++)
+	{
+		SiftSpool  *ent;
+
+		wait_for(shared, range_fin, i);
+		ent = sift_spool_open(arena, &shared->fileset.fs, range_file(gen, i, 'e'), rg->range[i].ent);
+		for (uint64 j = 0; j < rg->range[i].nterms; j++)
+		{
+			SiftTermInfo info;
+			char		term[SIFT_MAX_TERM_BYTES];
+			int			len = sift_segw_range_entry(ent, term, &info);
+
+			sift_fst_builder_add(fst, term, len, ordinal++ / SIFT_DICT_BLOCK);
+#ifdef SIFT_TESTING
+			if (ordinal == 1)
+				TEST_PHASE_GATE(PHASE_FST_PROGRESS);
+#endif
+			if ((info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS)) == (SIFT_TERM_INLINE | SIFT_TERM_POS))
+				sift_spool_skip(ent, info.pos_len);
+			if ((j & 1023) == 0)
+				CHECK_FOR_INTERRUPTS();
+		}
+		sift_spool_close(ent);
+	}
+	rg->fst_estimate = sift_fst_builder_bytes(fst);
+	sift_fst_builder_finish_stream(fst);
+	rg->fst = sift_build_spool_export(out);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cxt);
+	SpinLockAcquire(&shared->mutex);
+	rg->fst_finished = true;
+	SpinLockRelease(&shared->mutex);
+	ConditionVariableBroadcast(&rg->cv);
+}
+
 /* Writes ranges of group gen until none is left */
 static void
 write_ranges(SiftBuildShared *shared, Relation index, int gen)
@@ -161,9 +253,62 @@ news(SiftBuildShared *shared, int seen)
 	return ok;
 }
 
+static bool
+unique_ready(SiftBuildShared *shared, int unused)
+{
+	bool		ready;
+
+	SpinLockAcquire(&shared->mutex);
+	ready = shared->unique_sources > 0;
+	SpinLockRelease(&shared->mutex);
+	return ready;
+}
+
+static bool
+unique_finished(SiftBuildShared *shared, int unused)
+{
+	bool		done;
+
+	SpinLockAcquire(&shared->mutex);
+	done = shared->unique_done == shared->unique_partitions;
+	SpinLockRelease(&shared->mutex);
+	return done;
+}
+
+static void
+check_unique(SiftBuildShared *shared, Relation heap, Relation index)
+{
+	for (;;)
+	{
+		int			partition;
+
+		SpinLockAcquire(&shared->mutex);
+		partition = shared->unique_next++;
+		SpinLockRelease(&shared->mutex);
+		if (partition >= shared->unique_partitions)
+			return;
+		sift_build_unique_partition(shared, heap, index, partition);
+		SpinLockAcquire(&shared->mutex);
+		shared->unique_done++;
+		SpinLockRelease(&shared->mutex);
+		ConditionVariableBroadcast(&shared->ranges.cv);
+	}
+}
+
+void
+sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources)
+{
+	SpinLockAcquire(&shared->mutex);
+	shared->unique_sources = sources;
+	SpinLockRelease(&shared->mutex);
+	ConditionVariableBroadcast(&shared->ranges.cv);
+	check_unique(shared, heap, index);
+	wait_for(shared, unique_finished, 0);
+}
+
 /* A worker, its runs handed over (a worker of a merge has none): writes ranges of the groups the leader publishes, until it closes them */
 void
-sift_ranges_worker(SiftBuildShared *shared, Relation index)
+sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	int			seen = 0;
@@ -176,6 +321,11 @@ sift_ranges_worker(SiftBuildShared *shared, Relation index)
 	rg->nscanned++;
 	SpinLockRelease(&shared->mutex);
 	ConditionVariableBroadcast(&rg->cv);
+	if (shared->unique_partitions)
+	{
+		wait_for(shared, unique_ready, 0);
+		check_unique(shared, heap, index);
+	}
 	for (;;)
 	{
 		int			gen;
@@ -187,6 +337,8 @@ sift_ranges_worker(SiftBuildShared *shared, Relation index)
 		if (gen == seen)
 			return;
 		write_ranges(shared, index, gen);
+		if (claim_fst(shared, gen))
+			write_fst(shared, gen);
 		seen = gen;
 	}
 }
@@ -233,15 +385,16 @@ static void
 stitch(SiftBuildShared *shared, SiftSegmentWriter *sw, int gen, int i)
 {
 	SiftBuildRanges *rg = &shared->ranges;
-	BufFile    *post = BufFileOpenFileSet(&shared->fileset.fs, range_file(gen, i, 'p'), O_RDONLY, false);
-	BufFile    *ent = BufFileOpenFileSet(&shared->fileset.fs, range_file(gen, i, 'e'), O_RDONLY, false);
+	SiftSpoolArena *arena = sift_build_spool_arena(shared);
+	SiftSpool  *post = sift_spool_open(arena, &shared->fileset.fs, range_file(gen, i, 'p'), rg->range[i].post);
+	SiftSpool  *ent = sift_spool_open(arena, &shared->fileset.fs, range_file(gen, i, 'e'), rg->range[i].ent);
 
-	sift_segw_adopt_range(sw, post, rg->range[i].post_len, ent, rg->range[i].nterms, rg->ref.avgdl);
+	sift_segw_adopt_range(sw, post, ent, rg->range[i].nterms, &rg->ref);
 	MEM_SAMPLE();
-	BufFileClose(post);
-	BufFileClose(ent);
-	BufFileDeleteFileSet(&shared->fileset.fs, range_file(gen, i, 'p'), false);
-	BufFileDeleteFileSet(&shared->fileset.fs, range_file(gen, i, 'e'), false);
+	sift_spool_close(ent);
+	sift_build_spool_delete(shared, range_file(gen, i, 'p'), rg->range[i].post);
+	if (!rg->external_fst)
+		sift_build_spool_delete(shared, range_file(gen, i, 'e'), rg->range[i].ent);
 }
 
 /* Gives the plan, cut at ncuts terms, to the participants; the average length of the docs of the group is in rg->ref */
@@ -250,16 +403,37 @@ sift_ranges_publish(SiftBuildShared *shared, int ncuts)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 
+	SiftSpoolArena *arena = sift_build_spool_arena(shared);
+
+	if (arena)
+		pg_atomic_write_u64(&arena->next, 0);
 	rg->nranges = ncuts + 1;
 	MemSet(rg->range, 0, sizeof(rg->range));
 	SpinLockAcquire(&shared->mutex);
 	rg->next = 0;
+	rg->fst_claimed = rg->fst_finished = false;
+	rg->external_fst = shared->f21;
+#ifdef SIFT_TESTING
+	if (sift_test_segfmt > 0)
+		rg->external_fst = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT) >= SIFT_SEGFMT_F21;
+#endif
 	rg->gen++;
 	SpinLockRelease(&shared->mutex);
 	ConditionVariableBroadcast(&rg->cv);
 #ifdef SIFT_TESTING
 	sift_test_range_pieces += rg->nranges;
 #endif
+}
+
+static bool
+fst_finished(SiftBuildShared *shared, int unused)
+{
+	bool		ok;
+
+	SpinLockAcquire(&shared->mutex);
+	ok = shared->ranges.fst_finished;
+	SpinLockRelease(&shared->mutex);
+	return ok;
 }
 
 static bool
@@ -278,7 +452,7 @@ range_taken(SiftBuildShared *shared, int i)
  * one it appends next: while another participant has it, appending what is done overlaps with the encoding of the rest.
  */
 void
-sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw)
+sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw, SiftSegEntry *entry)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	int			g = rg->gen;
@@ -286,12 +460,20 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 
 	/* A segment merge keeps its destination writer live while making a range. Give each its own maintenance slice. */
 	if (rg->nsegs > 0)
+		{
 		budget = budget >= 2 * SIFT_MEM_MIN_MAINT_BYTES ? budget - SIFT_MEM_MIN_MAINT_BYTES : 0;
+		if (rg->nsegs > sift_seg_merge_fanin(budget))
+			budget = 0;
+	}
+	else
+		budget /= 2;
 #ifdef SIFT_TESTING
 	if (sift_test_fail_who == 1)
 		budget = shared->budget;
 #endif
 
+	if (rg->external_fst)
+		sift_segw_external_fst(sw);
 	for (int next = 0; next < rg->nranges;)
 	{
 		int			i;
@@ -309,6 +491,43 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 		else
 			wait_for(shared, range_fin, next);
 	}
+	if (rg->external_fst)
+	{
+		SiftSpool  *fst;
+
+		wait_for(shared, fst_finished, 0);
+		fst = sift_spool_open(sift_build_spool_arena(shared), &shared->fileset.fs, range_file(g, 0, 'f'), rg->fst);
+		sift_segw_adopt_fst(sw, fst, rg->fst_estimate);
+		for (int i = 0; i < rg->nranges; i++)
+			sift_build_spool_delete(shared, range_file(g, i, 'e'), rg->range[i].ent);
+	}
+	sift_segw_finish(sw, entry);
+	if (rg->external_fst)
+		sift_build_spool_delete(shared, range_file(g, 0, 'f'), rg->fst);
+}
+
+static SiftScoreRef
+runs_score_ref(SiftScoreRef ref, SiftRun **runs, int nruns)
+{
+	uint64		docs = 0,
+				dl = 0,
+				fdl[SIFT_MAX_FIELDS] = {0};
+
+	for (int i = 0; i < nruns; i++)
+	{
+		docs += runs[i]->ndocs;
+		dl += runs[i]->sum_dl;
+		for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+			fdl[f] += runs[i]->sum_fdl[f];
+	}
+	ref.avgdl = (float4) ((double) dl / docs);
+#ifdef SIFT_TESTING
+	if (sift_test_segfmt > 0 && sift_test_segfmt < SIFT_SEGFMT_FIELDLIVE)
+		return ref;
+#endif
+	for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+		ref.avgdl_ref[f] = (float4) ((double) fdl[f] / docs);
+	return ref;
 }
 
 /*
@@ -337,15 +556,17 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSeg
 		rg->run[i].worker = runs[i]->worker;
 		rg->run[i].id = runs[i]->id;
 		rg->run[i].trailer = runs[i]->trailer;
+		rg->run[i].bytes = runs[i]->bytes;
+		if (runs[i]->data)
+			rg->run[i].offset = runs[i]->data - sift_build_run_memory(shared, runs[i]->worker);
 	}
 	rg->nruns = nruns;
 	rg->nsegs = 0;
-	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
-	sw = sift_runs_write_docs(runs, nruns, bs->budget, bs->wt, gen, &bs->ref, cxt);
-	rg->ref = sift_segw_score_ref(sw);
+	rg->ref = runs_score_ref(bs->ref, runs, nruns);
 	sift_ranges_publish(shared, ncuts);
-	sift_ranges_stitch(shared, bs->index, sw);
-	sift_segw_finish(sw, entry);
+	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
+	sw = sift_runs_write_docs(runs, nruns, shared->budget, bs->wt, gen, &bs->ref, cxt, progress_segment, bs);
+	sift_ranges_stitch(shared, bs->index, sw, entry);
 	sift_runs_close(runs, nruns);
 	MemoryContextDelete(cxt);
 	return true;

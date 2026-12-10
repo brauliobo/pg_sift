@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+
+plan 30
+rows=16000
+gate=7910
+node_init be 2 "autovacuum = off
+sift.async_maintenance = off
+sift.format_version = '2.1'
+max_worker_processes = 8
+max_parallel_workers = 4
+max_parallel_maintenance_workers = 2
+maintenance_work_mem = '32MB'"
+node_start be || bail "start failed"
+sql be "CREATE EXTENSION pg_sift" \
+	"CREATE TABLE docs (id int, title text, body text, grp bigint) WITH (parallel_workers = 2)" \
+	"INSERT INTO docs SELECT i, CASE WHEN i % 4 = 0 THEN 'ordered' ELSE 'pending' END, CASE WHEN i % 2 = 0 THEN 'item ' ELSE 'event ' END || 'token' || i, CASE WHEN i % 11 <> 0 THEN i % 19 - 9 END FROM generate_series(1, $rows) i" \
+	"CREATE TABLE items USING sift_table AS SELECT * FROM docs" \
+	"ALTER TABLE items SET (parallel_workers = 2)" >/dev/null || bail "setup failed"
+
+plain_io=$(sql be "SELECT pg_stat_reset()" "SET sift.test_par_workers = 0" "SET sift.test_run_docs = 4096" \
+	"SET temp_file_limit = '0'" \
+	"CREATE INDEX docs_plain ON docs USING sift (body)" "SELECT pg_stat_force_next_flush()" \
+	"SELECT current_setting('sift.test_par_workers'), pg_stat_get_blocks_fetched('docs'::regclass),
+		(SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database())" | tail -n 1)
+IFS='|' read -r workers plain_blocks temp_bytes <<<"$plain_io"
+diag "plain build: $workers workers, $plain_blocks table buffer accesses, $temp_bytes temporary bytes"
+check "plain BM25 starts two workers" test "$workers" -eq 2
+check "small runs stay in memory with temp_file_limit zero" test "$temp_bytes" -eq 0
+check "the in-memory build writes one segment" test "$(sql be "SELECT count(*) FROM sift.segments('docs_plain')")" -eq 1
+check "plain BM25 finds all matching documents" test "$(sql be "SET enable_seqscan = off" "SELECT count(*) FROM docs WHERE body @@> 'item'")" -eq "$((rows / 2))"
+check "plain BM25 passes the index check" test "$(sql be "SELECT count(*) FROM sift.check('docs_plain', true)")" -eq 0
+sql be "DROP INDEX docs_plain" >/dev/null || bail "drop failed"
+table_plain=$(sql be "SELECT pg_stat_reset()" "SET temp_file_limit = '0'" "CREATE INDEX items_plain ON items USING sift (body)" \
+	"SELECT pg_stat_force_next_flush()" "SELECT pg_stat_get_blocks_fetched('items'::regclass)" | tail -n 1)
+sql be "DROP INDEX items_plain" >/dev/null || bail "drop failed"
+
+sess_open be guards
+sess_say guards "SELECT pg_advisory_lock($((gate + 7))); \\echo attr_locked"
+wait_for "grep -q '^attr_locked$' $(dir be)/guards.out" 10 || bail "attribute guard failed"
+attr_timeout="SET lock_timeout = '2s'" # timeout-ok: the guard holds the attribute lookup lock until the build returns
+for rel in docs items; do
+	build=$(sql be "$attr_timeout" "SET sift.test_phase_gate = $gate" "SET sift.test_par_workers = 0" \
+		"SELECT pg_stat_reset()" "CREATE INDEX ${rel}_inc ON $rel USING sift (body) INCLUDE (grp)" "SELECT pg_stat_force_next_flush()" \
+		"SELECT current_setting('sift.test_par_workers'), pg_stat_get_blocks_fetched('$rel'::regclass) AS table_blks_fetched" | tail -n 1)
+	IFS='|' read -r workers blocks <<<"$build"
+	diag "$rel INCLUDE build: $workers workers, $blocks table buffer accesses"
+	check "$rel INCLUDE build completes without opening a second attribute source" test "${workers:-0}" -eq 2
+	check "$rel INCLUDE filters agree with the fixture and the index passes the index check" test "$(sql be "SET enable_seqscan = off" \
+		"SELECT (SELECT count(*) FROM sift.check('${rel}_inc', true)) = 0 AND
+			(SELECT count(*) FROM $rel WHERE body @@> 'item' AND grp < 0) =
+			(SELECT count(*) FROM generate_series(1, $rows) i WHERE i % 2 = 0 AND i % 11 <> 0 AND i % 19 < 9)")" = t
+	baseline=$plain_blocks
+	[[ $rel == docs ]] || baseline=$table_plain
+	diag "$rel plain build: $baseline table buffer accesses"
+	check "$rel INCLUDE adds at most four table buffer accesses" test "$blocks" -le "$((baseline + 4))"
+done
+sess_say guards "SELECT pg_advisory_unlock($((gate + 7)));"
+
+fields=$(sql be "SET sift.test_range_bytes = 4096" "SET sift.test_run_docs = 4096" "SET sift.test_range_pieces = 0" \
+	"CREATE INDEX docs_fields ON docs USING sift (sift.sections(title, body)) INCLUDE (grp) WITH (fields = 'title,body', prefix_index = 3)" \
+	"SELECT current_setting('sift.test_range_pieces')" | tail -n 1)
+diag "fields and prefix build: $fields term ranges"
+check "fields and prefix build uses multiple term ranges" test "$fields" -gt 1
+check "field prefix lookup and index check agree with the fixture" test "$(sql be "SET enable_seqscan = off" \
+	"SELECT (SELECT count(*) FROM sift.check('docs_fields', true)) = 0 AND
+		(SELECT count(*) FROM docs WHERE sift.sections(title, body) @@> 'title:orde*') = $((rows / 4))")" = t
+
+sql be "CREATE TABLE fitting WITH (parallel_workers = 2) AS SELECT i, 'term' || md5(i::text) AS body FROM generate_series(1, 40000) i" \
+	"CREATE TABLE distinct_keys WITH (parallel_workers = 2) AS SELECT 'token' || i AS body FROM generate_series(1, 50000) i" \
+	"CREATE TABLE wide WITH (parallel_workers = 2) AS SELECT body, id::bigint a, grp b, id::bigint c, grp d, id::bigint e, grp f, id::bigint g, grp h FROM docs" \
+	>/dev/null || bail "budget fixtures failed"
+for range_bytes in 0 4096; do
+	fits=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
+		"CREATE INDEX fitting_idx ON fitting USING sift (body)" \
+		"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('fitting_idx', true)) = 0
+			AND (SELECT count(*) FROM sift.segments('fitting_idx')) = 1 AND
+			CASE WHEN $range_bytes = 0 THEN current_setting('sift.test_range_pieces')::int = 0
+			ELSE current_setting('sift.test_range_pieces')::int > 1 END" | tail -n 1)
+	check "40000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fits" = t
+	sql be "DROP INDEX IF EXISTS fitting_idx" >/dev/null || bail "drop failed"
+done
+unique_fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 2000" \
+	"CREATE UNIQUE INDEX distinct_idx ON distinct_keys USING sift (body)" \
+	"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('distinct_idx', true)) = 0" | tail -n 1)
+check "50000 UNIQUE rows fit at 32 MiB and zero temp bytes" test "$unique_fit" = t
+wide_fit=$(sql be "SET maintenance_work_mem = '2MB'" "SET sift.test_build_peak = 0" \
+	"CREATE UNIQUE INDEX wide_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
+	"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+		(SELECT count(*) FROM sift.check('wide_idx', true))" | tail -n 1)
+diag "wide INCLUDE build (workers, peak, check): $wide_fit"
+check "eight INCLUDE columns and UNIQUE fit in 2 MiB" bash -c \
+	'IFS="|" read -r workers peak findings <<<"$1"; [[ $workers == 2 && $peak =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 2048 && $findings == 0 ]]' _ "$wide_fit"
+
+workers=$(sql be "SET sift.test_par_workers = 0" "SET temp_file_limit = '0'" "CREATE UNIQUE INDEX docs_unique ON docs USING sift (body)" \
+	"SELECT current_setting('sift.test_par_workers')" | tail -n 1)
+check "unique BM25 starts parallel workers" test "${workers:-0}" -ge 1
+check "unique BM25 passes the index check" test "$(sql be "SELECT count(*) FROM sift.check('docs_unique', true)")" -eq 0
+table_unique=$(sql be "SET sift.test_par_workers = 0" "SET temp_file_limit = '0'" \
+	"CREATE UNIQUE INDEX items_unique ON items USING sift (body)" \
+	"SELECT current_setting('sift.test_par_workers')::int >= 1 AND (SELECT count(*) FROM sift.check('items_unique', true)) = 0" | tail -n 1)
+check "sift_table unique BM25 builds in parallel with no temporary files" test "$table_unique" = t
+sql be "INSERT INTO docs VALUES (0, 'ordered', 'item token2', -1)" >/dev/null 2>&1 &&
+	bail "the unique index accepted a duplicate"
+sql be "DROP INDEX docs_unique" "INSERT INTO docs VALUES (0, 'ordered', 'item token2', -1)" >/dev/null || bail "duplicate fixture failed"
+sess_say guards "SELECT pg_advisory_lock($((gate + 5))); \echo write_locked"
+wait_for "grep -q '^write_locked$' $(dir be)/guards.out" 10 || bail "write guard failed"
+sess_open be unique
+sess_say unique "SET sift.test_phase_gate = $gate; SET sift.test_par_workers = 0; SET maintenance_work_mem = '2MB'; CREATE UNIQUE INDEX docs_duplicate ON docs USING sift (body); \echo unique_state :SQLSTATE"
+sess_say unique "SELECT 'unique_workers ' || current_setting('sift.test_par_workers');"
+wait_for "grep -q '^unique_workers ' $(dir be)/unique.out" 10 || bail "unique build reached the segment writer"
+check "parallel unique build rejects duplicates with SQLSTATE 23505" grep -qx 'unique_state 23505' "$(dir be)/unique.out"
+check "the duplicate build launched workers and aborted before writing any segment" \
+	bash -c 'grep -Eq "^unique_workers [1-9][0-9]*$" "$1" && [[ $2 == t ]]' _ "$(dir be)/unique.out" \
+	"$(sql be "SELECT to_regclass('docs_duplicate') IS NULL")"
+sess_close unique
+sess_say guards "SELECT pg_advisory_unlock($((gate + 5)));"
+sql be "DELETE FROM docs WHERE id = 0" >/dev/null || bail "duplicate fixture cleanup failed"
+
+sess_say guards "SELECT pg_advisory_lock($((gate + 9))), pg_advisory_lock($((gate + 10))); \echo merge_locked"
+wait_for "grep -q '^merge_locked$' $(dir be)/guards.out" 10 || bail "merge guard failed"
+sess_open be shrink
+sess_say shrink "SET sift.test_phase_gate = $gate; SET max_parallel_maintenance_workers = 0; SET sift.test_run_docs = 1300; SET sift.test_merge_fanin = 2; CREATE INDEX fitting_shrink ON fitting USING sift (body); \echo shrink_state :SQLSTATE"
+merging="SELECT tuples_done, tuples_total FROM pg_stat_progress_create_index WHERE phase LIKE '%merging runs'"
+wait_for '[[ $(sql be "$merging AND tuples_done = 1024") == 1024\|* ]]' 10 || bail "run shrinking did not report live progress"
+IFS='|' read -r done total <<<"$(sql be "$merging")"
+diag "early merge progress: $done/$total"
+check "shrinking runs reports its first batch within five percent" test "$((done * 20))" -le "$total"
+sess_say guards "SELECT pg_advisory_unlock($((gate + 9)));"
+wait_for '[[ -n $(sql be "$merging AND tuples_done = tuples_total AND tuples_total > 0") ]]' 10 || bail "run shrinking did not report completion"
+out=$(sql be "$merging")
+diag "final merge progress: $out"
+check "subsequent merge passes finish against the initial total" test "$out" = "$total|$total"
+sess_say guards "SELECT pg_advisory_unlock($((gate + 10)));"
+wait_for "grep -q '^shrink_state 00000$' $(dir be)/shrink.out" 10 || bail "run shrinking failed"
+sess_close shrink
+sql be "DROP INDEX fitting_shrink" >/dev/null || bail "drop failed"
+
+sess_say guards "SELECT pg_advisory_lock($((gate + 8))); \echo fst_locked"
+wait_for "grep -q '^fst_locked$' $(dir be)/guards.out" 10 || bail "FST guard failed"
+sess_open be fst
+sess_say fst "SET application_name = 'build_fst_abort'; SET sift.test_phase_gate = $gate; SET sift.test_run_docs = 4096; SET sift.test_range_bytes = 4096; CREATE INDEX docs_fst_abort ON docs USING sift (body); \echo fst_state :SQLSTATE"
+fst_wait="SELECT w.pid FROM pg_stat_activity w JOIN pg_stat_activity l ON l.pid = w.leader_pid WHERE l.application_name = 'build_fst_abort' AND w.wait_event = 'advisory'"
+wait_for '[[ -n $(sql be "$fst_wait") ]]' 10 || bail "FST worker did not reach the gate"
+sql be "SELECT pg_cancel_backend(pid) FROM ($fst_wait) w" >/dev/null || bail "FST worker cancellation failed"
+wait_for "grep -q '^fst_state ' $(dir be)/fst.out" 10 || bail "FST cancellation did not finish"
+check "FST worker cancellation cleans up the aborted index and its temporary files" \
+	bash -c 'grep -qx "fst_state 57014" "$1" && [[ $2 == t ]]' _ "$(dir be)/fst.out" \
+	"$(sql be "SELECT to_regclass('docs_fst_abort') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_ls_dir('base/pgsql_tmp', true, false))")"
+sess_close fst
+sess_say guards "SELECT pg_advisory_unlock($((gate + 8)));"
+
+sess_say guards "SELECT pg_advisory_lock($((gate + 6))); \\echo progress_locked"
+wait_for "grep -q '^progress_locked$' $(dir be)/guards.out" 10 || bail "progress guard failed"
+sess_open be builder
+sess_say builder "SET sift.test_phase_gate = $gate; CREATE INDEX CONCURRENTLY docs_cic ON docs USING sift (body) INCLUDE (grp); \\echo built :SQLSTATE"
+progress="SELECT tuples_done, tuples_total, blocks_total > 0 AND blocks_done <= blocks_total FROM pg_stat_progress_create_index WHERE command = 'CREATE INDEX CONCURRENTLY' AND phase LIKE '%writing segments' AND tuples_done BETWEEN 1 AND tuples_total - 1"
+wait_for "[[ -n \$(sql be \"$progress\") ]]" 10 || bail "write progress did not reach the gate"
+out=$(sql be "$progress")
+diag "live write progress: $out"
+check "single-segment concurrent build reports partial write progress" test "$out" = "1024|$rows|t"
+check "the CIC index is unready during the build" test "$(sql be "SELECT NOT indisready FROM pg_index WHERE indexrelid = 'docs_cic'::regclass")" = t
+writer_timeout="SET lock_timeout = '200ms'" # timeout-ok: the paused concurrent build must leave row writers unblocked
+sql be "$writer_timeout" "INSERT INTO docs VALUES ($((rows + 1)), 'ordered', 'item', -1)" \
+	"UPDATE docs SET grp = 99 WHERE id = 2" "DELETE FROM docs WHERE id = 4" >/dev/null || bail "unready CIC blocked writers"
+sess_open be blocker
+sess_say blocker "BEGIN; LOCK TABLE docs IN ROW EXCLUSIVE MODE; \echo writer_locked"
+wait_for "grep -q '^writer_locked$' $(dir be)/blocker.out" 10 || bail "writer guard failed"
+sess_say guards "SELECT pg_advisory_unlock($((gate + 6)));"
+ready="SELECT indisready AND NOT indisvalid FROM pg_index WHERE indexrelid = 'docs_cic'::regclass"
+wait_for '[[ $(sql be "$ready") == t ]]' 10 || bail "CIC index did not become ready"
+sql be "$writer_timeout" "INSERT INTO docs VALUES ($((rows + 2)), 'ordered', 'item', -1)" \
+	"UPDATE docs SET grp = 99 WHERE id = 6" "DELETE FROM docs WHERE id = 8" >/dev/null || bail "ready CIC blocked writers"
+check "writes during the ready phase reach the CIC write buffer" test "$(sql be \
+	"SELECT EXISTS (SELECT 1 FROM sift.segments('docs_cic') WHERE kind = 'buffer' AND ndocs > 0)")" = t
+sess_say blocker "COMMIT;"
+sess_close blocker
+wait_for "grep -q '^built 00000$' $(dir be)/builder.out" 10 || bail "concurrent build failed"
+sess_close builder
+sess_close guards
+check "CIC publishes a valid index" test "$(sql be "SELECT indisvalid FROM pg_index WHERE indexrelid = 'docs_cic'::regclass")" = t
+sql be "DROP INDEX docs_inc" >/dev/null || bail "drop failed"
+check "concurrent build passes the index check and sees the committed writes" test "$(sql be "SET enable_seqscan = off" \
+	"SELECT (SELECT count(*) FROM sift.check('docs_cic', true)) = 0 AND
+		(SELECT array_agg(id ORDER BY id) FROM docs WHERE body @@> 'item' AND grp < 0 AND id IN (2, 4, 6, 8, $((rows + 1)), $((rows + 2)))) = ARRAY[$((rows + 1)), $((rows + 2))]")" = t
+finish

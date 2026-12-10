@@ -52,7 +52,6 @@ sift_run_file(int worker, int run)
 	return name;
 }
 
-/* An empty run with its file open for writing (a file of the fileset when there is one) */
 SiftRun *
 run_new(MemoryContext mcxt, SharedFileSet *fileset, int worker, int id)
 {
@@ -62,9 +61,18 @@ run_new(MemoryContext mcxt, SharedFileSet *fileset, int worker, int id)
 	run->fileset = fileset;
 	run->worker = worker;
 	run->id = id;
-	run->file = fileset ? BufFileCreateFileSet(&fileset->fs, sift_run_file(worker, id)) : BufFileCreateTemp(false);
 	MemoryContextSwitchTo(old);
 	return run;
+}
+
+BufFile *
+run_create_file(SiftRun *run)
+{
+	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(run));
+
+	run->file = run->fileset ? BufFileCreateFileSet(&run->fileset->fs, sift_run_file(run->worker, run->id)) : BufFileCreateTemp(false);
+	MemoryContextSwitchTo(old);
+	return run->file;
 }
 
 /* The file of a run another process wrote: opened when the run is merged, not while it waits */
@@ -82,7 +90,7 @@ run_close(SiftRun *run)
 {
 	if (run->file)
 		BufFileClose(run->file);
-	if (run->fileset)
+	if (run->fileset && run->data == NULL)
 		BufFileDeleteFileSet(&run->fileset->fs, sift_run_file(run->worker, run->id), false);
 }
 
@@ -95,13 +103,6 @@ runs_run_release(SiftRun *run)
 	run->file = NULL;
 }
 
-/* Runs one merge reads at a time: a reader each (the smallest has two blocks), within half the budget */
-int
-sift_merge_fanin(Size budget)
-{
-	return Max(2, TEST_KNOB(sift_test_fanin, Min(MAX_MERGE_FANIN, Max(8, budget / 2 / (2 * BLCKSZ)))));
-}
-
 /* Merges the runs into a new one of the home's files and closes them */
 SiftRun *
 sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
@@ -109,21 +110,25 @@ sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 	SiftRun    *out = run_new(CurrentMemoryContext, home->fileset, home->worker, home->nfiles++);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	MergeOut	mo = {.run = out};
+	MergeOut	mo = {.run = out,.home = home};
 	bool		positions;
 	RunReader  *rd;
 
-	io_init_write(&mo.io, out->file, true);
+	io_init_write(&mo.io, out, NULL, 0);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &out->ndocs);
 
 	io_varint(&mo.io, out->ndocs);
 	io_varint(&mo.io, positions);
 	io_varint(&mo.io, rd[0].nf);
+	io_varint(&mo.io, rd[0].attr_layout);
 	runs_merge_readers(rd, nruns, positions, &mo);
+	home->merge_done += out->ndocs;
 	run_finish(out, &mo.io);
 	for (int i = 0; i < nruns; i++)
 	{
 		out->sum_dl += runs[i]->sum_dl;
+		for (int f = 0; f < rd[0].nf; f++)
+			out->sum_fdl[f] += runs[i]->sum_fdl[f];
 		run_close(runs[i]);
 		pfree(runs[i]);
 	}
@@ -132,49 +137,95 @@ sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 	return out;
 }
 
-static int
-run_size_cmp(const void *a, const void *b)
+typedef struct ShrinkInput
 {
-	return pg_cmp_u64((*(SiftRun *const *) b)->ndocs, (*(SiftRun *const *) a)->ndocs);
+	SiftRun    *run;
+	uint64		docs;
+} ShrinkInput;
+
+static int
+shrink_cmp(Datum a, Datum b, void *unused)
+{
+	const ShrinkInput *x = (const ShrinkInput *) DatumGetPointer(a),
+			   *y = (const ShrinkInput *) DatumGetPointer(b);
+
+	return pg_cmp_u64(y->docs, x->docs);
 }
 
-/* Merges the smallest runs, as few as it takes, until target are left; returns their number */
+static uint64
+shrink(SiftRun **runs, int nruns, int target, Size budget, RunHome *home)
+{
+	int			fanin = sift_merge_fanin(budget);
+	uint64		total = 0;
+	binaryheap *heap = binaryheap_allocate(nruns, shrink_cmp, NULL);
+	ShrinkInput *inputs = palloc((Size) nruns * sizeof(*inputs));
+
+	for (int i = 0; i < nruns; i++)
+	{
+		inputs[i] = (ShrinkInput) {runs[i], runs[i]->ndocs};
+		binaryheap_add_unordered(heap, PointerGetDatum(&inputs[i]));
+	}
+	binaryheap_build(heap);
+	while (nruns > target)
+	{
+		SiftRun    *selected[MAX_MERGE_FANIN];
+		int			n = Min(fanin, nruns - target + 1);
+		ShrinkInput *slot = NULL;
+		uint64		docs = 0;
+
+		for (int i = 0; i < n; i++)
+		{
+			slot = (ShrinkInput *) DatumGetPointer(binaryheap_remove_first(heap));
+			selected[i] = slot->run;
+			docs += slot->docs;
+		}
+		*slot = (ShrinkInput) {home ? sift_merge_to_run(selected, n, budget, home) : NULL, docs};
+		binaryheap_add(heap, PointerGetDatum(slot));
+		total += docs;
+		nruns -= n - 1;
+	}
+	if (home)
+		for (int i = 0; i < nruns; i++)
+			runs[i] = ((ShrinkInput *) DatumGetPointer(binaryheap_remove_first(heap)))->run;
+	pfree(inputs);
+	binaryheap_free(heap);
+	return total;
+}
+
+uint64
+sift_shrink_work(SiftRun **runs, int nruns, int target, Size budget)
+{
+	return nruns > target ? shrink(runs, nruns, target, budget, NULL) : 0;
+}
+
 int
 sift_shrink_runs(SiftRun **runs, int nruns, int target, Size budget, RunHome *home)
 {
-	int			fanin = sift_merge_fanin(budget);
-
-	while (nruns > target)
-	{
-		int			k = Min(fanin, nruns - target + 1);
-
-		qsort(runs, nruns, sizeof(SiftRun *), run_size_cmp);
-		runs[nruns - k] = sift_merge_to_run(runs + nruns - k, k, budget, home);
-		nruns -= k - 1;
-	}
-	return nruns;
+	if (nruns <= target)
+		return nruns;
+	shrink(runs, nruns, target, budget, home);
+	return target;
 }
 
-/* A segment writer that also stores the values of the INCLUDE columns, which the process that merges the docs reads from the heap */
 SiftSegmentWriter *
-runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields)
+runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget)
 {
-	SiftSegmentWriter *sw = sift_segw_begin(wt, gen, ref, mcxt, positions);
-	SiftAttrSrc *as = sift_attr_src(wt, mcxt);
+	SiftSegmentWriter *sw = sift_segw_begin(wt, gen, ref, mcxt, positions, budget);
+	SiftAttrSrc *as = attr_layout ? NULL : sift_attr_src(wt, mcxt);
 
 	if (as != NULL)
 		sift_segw_attrs(sw, as);
+	else if (attr_layout)
+		sift_segw_captured_attrs(sw, attr_layout);
 	if (nfields > 0)
 		sift_segw_fields(sw, nfields);
 	return sw;
 }
 
 void
-sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
-				SiftSegEntry *entry)
+sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
+						SiftSegEntry *entry, SiftWriteProgress progress, void *arg)
 {
-	RunHome		tmp = {0};
-	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	MemoryContext cxt;
 	MemoryContext old;
 	MergeOut	mo = {0};
@@ -182,13 +233,12 @@ sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen, cons
 	uint64		ndocs;
 	RunReader  *rd;
 
-	/* more runs than readers fit the budget: merge the smallest into temporary ones first */
-	nruns = sift_shrink_runs(runs, nruns, sift_merge_fanin(budget), budget, &tmp);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
 	old = MemoryContextSwitchTo(cxt);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &ndocs);
 	/* the segment has positions when every run does */
-	mo.sw = runs_segw_begin(wt, gen, ref, cxt, positions, rd[0].nf);
+	mo.sw = runs_segw_begin(wt, gen, ref, cxt, positions, rd[0].nf, rd[0].attr_layout, budget);
+	sift_segw_track(mo.sw, progress, arg);
 	sift_segw_spool(mo.sw, sift_merge_term_postings(budget));
 	runs_merge_readers(rd, nruns, positions, &mo);
 	sift_segw_finish(mo.sw, entry);
@@ -196,6 +246,16 @@ sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen, cons
 		run_close(runs[i]);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
+}
+
+void
+sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
+{
+	RunHome		tmp = {0};
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+
+	nruns = sift_shrink_runs(runs, nruns, sift_merge_fanin(budget), budget, &tmp);
+	sift_runs_write_tracked(runs, nruns, budget, wt, gen, ref, entry, NULL, NULL);
 }
 
 void

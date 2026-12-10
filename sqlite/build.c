@@ -5,6 +5,7 @@
  * The merge of segments is in merge.c.
  */
 #include "api.h"
+#include "core/memtrack.h"
 #include "core/cmp.h"
 #include "core/hash.h"
 
@@ -486,7 +487,8 @@ sq_inv_write(SqInv *inv, SqStore *st)
 		return;
 	}
 	order = live_order(inv, &rank, &nlive);
-	sw = sift_segw_begin(wt, sq_store_new_gen(st), &ref, cx, inv->positions);
+	sw = sift_segw_begin(wt, sq_store_new_gen(st), &ref, cx, inv->positions,
+					 sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
 	for (uint32 i = 0; i < nlive; i += BATCH)
 	{
 		SiftKey		keys[BATCH];

@@ -62,6 +62,7 @@ extern SiftAttrSrc *sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt);
  * the terms' postings carry position records (SIFT_SEG_POSITIONS).
  */
 typedef struct SiftSegmentWriter SiftSegmentWriter;
+typedef void (*SiftWriteProgress) (void *arg, uint64 docs);
 
 #ifdef SIFT_TESTING
 /* sift.test_segfmt: the segment format a build, promotion or merge writes (0 = the build's own, SIFT_WRITE_SEGFMT) */
@@ -71,13 +72,20 @@ extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
 
 extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen,
-										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions);
+										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
 /* fdl: the lengths of the fields of each doc (nfields each, see sift_segw_fields), NULL for a segment without */
 extern void sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
 /* The segment keeps the length of each of nfields fields of its docs (format SIFT_SEGFMT_FIELDDL); before the first doc */
 extern void sift_segw_fields(SiftSegmentWriter *w, int nfields);
 /* The values of the INCLUDE columns of the docs that follow are fetched from src when an SB is flushed; before the first doc */
 extern void sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src);
+extern void sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg);
+extern void sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout);
+extern void sift_segw_add_docs_attrs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl,
+									const int64 *values, const uint8 *nulls, int n);
+
+#define SIFT_ATTR_COLS(layout)		((layout) & 0xff)
+#define SIFT_ATTR_INTLIKE(layout)	((layout) >> 8)
 
 /* Terms of min_postings postings or more are staged in temporary files as they arrive (sift_postw_spool), before the first term */
 extern void sift_segw_spool(SiftSegmentWriter *w, uint64 min_postings);
@@ -93,9 +101,12 @@ extern void sift_segw_end_term(SiftSegmentWriter *w);
  * term order (avgdl: what the ranges were scored with, which the docs must come to): the blobs of a range after the padding to 4 bytes the stream of a single writer has, the entries to the dictionary with
  * the offsets of the blobs moved to where they landed. The segment is the one a single writer makes, byte for byte.
  */
-extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
+extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
+extern void sift_segw_external_fst(SiftSegmentWriter *w);
+extern void sift_segw_adopt_fst(SiftSegmentWriter *w, SiftSpool *sp, uint64 estimate);
+extern int sift_segw_range_entry(SiftSpool *ent, char *term, SiftTermInfo *info);
 extern uint64 sift_segw_range_terms(const SiftSegmentWriter *w);
-extern void sift_segw_adopt_range(SiftSegmentWriter *w, BufFile *post, uint64 post_len, BufFile *ent, uint64 nterms, float4 avgdl);
+extern void sift_segw_adopt_range(SiftSegmentWriter *w, SiftSpool *post, SiftSpool *ent, uint64 nterms, const SiftScoreRef *ref);
 
 /* Writes sections, LIVE pages (all live) and the header; fills the directory entry */
 extern void sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry);

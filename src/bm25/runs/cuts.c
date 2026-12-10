@@ -122,22 +122,36 @@ sift_runs_cuts(SiftRun **runs, int nruns, Size budget, uint64 min_bytes, int tar
 static void
 reader_to_term(RunReader *rd, const SiftRun *run, const SiftTermCut *lo)
 {
+	uint64		at = 0;
 	int			n;
-	RunSample  *smp = run_samples(rd, run, &n);
-	uint64		at = n > 0 ? smp[0].off : 0;
 
-	if (lo && n > 1)
-	{
-		int			l = 1,
-					r = n;
-
-		SIFT_BISECT(int, mid, l, r, sift_term_cmp(smp[mid].term, smp[mid].len, lo->term, lo->len) <= 0);
-		at = smp[l - 1].off;
-	}
+	io_seek_phys(&rd->io, run->trailer);
+	n = io_get_varint(&rd->io);
+	(void) io_get_varint(&rd->io);
 	if (n == 0)
 	{
 		rd->len = 0;
 		return;
+	}
+	for (int i = 0; i < n; i++)
+	{
+		char		term[SIFT_MAX_TERM_BYTES];
+		int			len = io_get_varint(&rd->io);
+		uint64		off;
+
+		SIFT_INVARIANT(len > 0 && len <= SIFT_MAX_TERM_BYTES, "sift: invalid build run sample length");
+		for (int j = 0; j < len; j++)
+			term[j] = io_byte(&rd->io);
+		off = io_get_varint(&rd->io);
+		if (i > 0 && sift_term_cmp(term, len, lo->term, lo->len) > 0)
+			break;
+		at = off;
+		if (lo == NULL)
+			break;
+		if (rd->io.lz4)
+			(void) io_get_varint(&rd->io);
+		if ((i & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 	}
 	io_seek_phys(&rd->io, at);
 	runs_reader_next_term(rd);
@@ -152,7 +166,8 @@ reader_to_term(RunReader *rd, const SiftRun *run, const SiftTermCut *lo)
 }
 
 SiftSegmentWriter *
-sift_runs_write_docs(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt)
+sift_runs_write_docs(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
+					 MemoryContext mcxt, SiftWriteProgress progress, void *arg)
 {
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run docs");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
@@ -161,7 +176,8 @@ sift_runs_write_docs(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt
 	uint64		ndocs;
 	RunReader  *rd = runs_open_readers(runs, nruns, budget, &positions, &ndocs);
 
-	mo.sw = runs_segw_begin(wt, gen, ref, mcxt, positions, rd[0].nf);
+	mo.sw = runs_segw_begin(wt, gen, ref, mcxt, positions, rd[0].nf, rd[0].attr_layout, budget);
+	sift_segw_track(mo.sw, progress, arg);
 	runs_merge_docs(&mo, rd, nruns);
 	for (int i = 0; i < nruns; i++)
 		runs_run_release(runs[i]);

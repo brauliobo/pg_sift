@@ -41,6 +41,9 @@ struct SiftInvBuf
 	Size		budget;
 	uint64	   *docs;			/* key << 16 | dl, one cache line touch per posting */
 	int			nf;				/* fields whose length each doc has (sift_inv_fields) */
+	uint16		attr_layout;
+	int64	   *attrs;
+	uint8	   *nulls;
 	uint16	   *fdl;			/* [doc][field] */
 	uint32		ndocs;
 	uint32		maxdocs;
@@ -102,6 +105,8 @@ inv_init(SiftInvBuf *b)
 	b->maxdocs = 1024;
 	b->docs = palloc(b->maxdocs * sizeof(uint64));
 	b->fdl = b->nf ? palloc(b->maxdocs * b->nf * sizeof(uint16)) : NULL;
+	b->attrs = b->attr_layout ? palloc(b->maxdocs * SIFT_ATTR_COLS(b->attr_layout) * sizeof(int64)) : NULL;
+	b->nulls = b->attr_layout ? palloc(b->maxdocs) : NULL;
 	b->ndocs = 0;
 	b->sum_dl = 0;
 	b->maxterms = 1024;
@@ -130,7 +135,7 @@ sift_inv_create(Size budget, MemoryContext mcxt, bool positions)
 
 	b->positions = positions;
 	b->parent = mcxt;
-	b->budget = Max(Min(budget, INV_MAX_BUDGET), 1024 * 1024);
+	b->budget = Min(budget, INV_MAX_BUDGET);
 	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS),
 								sift_blob_max(false) / (4 * BLOB_POSTING_BYTES)),
 							PG_INT32_MAX), 1);
@@ -139,6 +144,13 @@ sift_inv_create(Size budget, MemoryContext mcxt, bool positions)
 	b->mcxt = sift_mem_allocset_create(mcxt, "sift inverted buffer");
 	inv_init(b);
 	return b;
+}
+
+void
+sift_inv_free(SiftInvBuf *b)
+{
+	MemoryContextDelete(b->mcxt);
+	pfree(b);
 }
 
 void
@@ -160,6 +172,17 @@ sift_inv_fields(SiftInvBuf *b, int nfields)
 	inv_reset(b);
 }
 
+void
+sift_inv_attrs(SiftInvBuf *b, uint16 layout)
+{
+	SIFT_INVARIANT(b->ndocs == 0, "sift: attributes set after the first doc");
+	if (layout)
+	{
+		b->attr_layout = layout;
+		inv_reset(b);
+	}
+}
+
 static void
 inv_reset(SiftInvBuf *b)
 {
@@ -170,7 +193,11 @@ inv_reset(SiftInvBuf *b)
 static Size
 inv_mem(const SiftInvBuf *b)
 {
-	return (Size) b->maxdocs * (sizeof(uint64) + b->nf * sizeof(uint16)) + (Size) b->maxterms * sizeof(InvTerm) +
+	Size			docbytes = sizeof(uint64) + b->nf * sizeof(uint16);
+
+	if (b->attr_layout)
+		docbytes += sizeof(uint8) + SIFT_ATTR_COLS(b->attr_layout) * sizeof(int64);
+	return (Size) b->maxdocs * docbytes + (Size) b->maxterms * sizeof(InvTerm) +
 		(Size) (b->mask + 1) * sizeof(uint64) + b->tcap + (Size) b->nblocks * POOL_BLOCK;
 }
 
@@ -393,20 +420,34 @@ term_get(SiftInvBuf *b, const SiftTermFreq *tf)
 }
 
 bool
-sift_inv_add(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl)
+sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const int64 *attrs, uint8 nulls)
 {
 	SiftKey		key = sift_key_from_tid(tid);
 	uint32		ord = b->ndocs;
+	int			nattrs = SIFT_ATTR_COLS(b->attr_layout);
 
 	SIFT_INVARIANT(!(ord > 0 && key <= DOC_KEY(b->docs[ord - 1])) && (nterms == 0) == (dl == 0),
 				   "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms");
 	if (ord == b->maxdocs)
 	{
-		b->maxdocs *= 2;
+		uint32		cap = b->maxdocs * 2;
+
 		/* check-memory: allow inv_full accounts for the doc and field arrays in the buffer budget. */
-		b->docs = repalloc_huge(b->docs, (Size) b->maxdocs * sizeof(uint64));
+		b->docs = repalloc_huge(b->docs, (Size) cap * sizeof(uint64));
 		if (b->nf)
-			b->fdl = repalloc_huge(b->fdl, (Size) b->maxdocs * b->nf * sizeof(uint16)); /* check-memory: allow the same budget */
+			b->fdl = repalloc_huge(b->fdl, (Size) cap * b->nf * sizeof(uint16)); /* check-memory: allow the same budget */
+		if (nattrs)
+		{
+			/* check-memory: allow inv_full accounts for captured attributes in the buffer budget. */
+			b->attrs = repalloc_huge(b->attrs, (Size) cap * nattrs * sizeof(int64));
+			b->nulls = repalloc(b->nulls, cap);
+		}
+		b->maxdocs = cap;
+	}
+	if (nattrs)
+	{
+		memcpy(b->attrs + (Size) ord * nattrs, attrs, nattrs * sizeof(int64));
+		b->nulls[ord] = nulls;
 	}
 	if (b->nf)
 		sift_field_dl(terms, nterms, b->nf, b->fdl + (Size) ord * b->nf);
@@ -452,6 +493,12 @@ sift_inv_add(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nter
 			b->term_full = true;
 	}
 	return inv_full(b);
+}
+
+bool
+sift_inv_add(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl)
+{
+	return sift_inv_add_attrs(b, tid, terms, nterms, dl, NULL, 0);
 }
 
 /* Next posting of a term: doc ordinal and tf (see term_chunk) */
@@ -552,21 +599,23 @@ sorted_terms(SiftInvBuf *b)
 
 /* Adds packed docs (key << 16 | dl) to a segment in batches */
 static void
-add_docs(SiftSegmentWriter *sw, const uint64 *docs, const uint16 *fdl, int nf, uint32 n)
+add_docs(SiftSegmentWriter *sw, const SiftInvBuf *b)
 {
 	SiftKey		keys[BATCH];
 	uint16		dl[BATCH];
 
-	for (uint32 i = 0; i < n; i += BATCH)
+	for (uint32 i = 0; i < b->ndocs; i += BATCH)
 	{
-		int			k = Min(BATCH, n - i);
+		int			k = Min(BATCH, b->ndocs - i);
 
 		for (int j = 0; j < k; j++)
 		{
-			keys[j] = DOC_KEY(docs[i + j]);
-			dl[j] = DOC_DL(docs[i + j]);
+			keys[j] = DOC_KEY(b->docs[i + j]);
+			dl[j] = DOC_DL(b->docs[i + j]);
 		}
-		sift_segw_add_docs(sw, keys, dl, nf ? fdl + (Size) i * nf : NULL, k);
+		sift_segw_add_docs_attrs(sw, keys, dl, b->nf ? b->fdl + (Size) i * b->nf : NULL,
+								b->attrs ? b->attrs + (Size) i * SIFT_ATTR_COLS(b->attr_layout) : NULL,
+								b->nulls ? b->nulls + i : NULL, k);
 	}
 }
 
@@ -579,21 +628,25 @@ posting_dl(const SiftInvBuf *b, const InvTerm *term, uint32 ord)
 }
 
 void
-sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
+sift_inv_write_tracked(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
+					   SiftSegEntry *entry, SiftWriteProgress progress, void *arg)
 {
 	MemoryContext cxt = sift_mem_allocset_create(b->parent, "sift segment write");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	SiftSegmentWriter *sw = sift_segw_begin(wt, gen, ref, cxt, b->positions);
-	SiftAttrSrc *as = sift_attr_src(wt, cxt);
+	SiftSegmentWriter *sw = sift_segw_begin(wt, gen, ref, cxt, b->positions, b->budget);
+	SiftAttrSrc *as = b->attr_layout ? NULL : sift_attr_src(wt, cxt);
 	SortTerm   *order = sorted_terms(b);
 	Batch	   *bt = palloc0(sizeof(Batch));
 	PosChunk   *pc = palloc0(sizeof(PosChunk));
 
 	if (as)
 		sift_segw_attrs(sw, as);
+	else if (b->attr_layout)
+		sift_segw_captured_attrs(sw, b->attr_layout);
 	if (b->nf)
 		sift_segw_fields(sw, b->nf);
-	add_docs(sw, b->docs, b->fdl, b->nf, b->ndocs);
+	sift_segw_track(sw, progress, arg);
+	add_docs(sw, b);
 	for (uint32 i = 0; i < b->nterms; i++)
 	{
 		const InvTerm *t = &b->terms[order[i].idx];
@@ -623,6 +676,12 @@ sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRe
 	inv_reset(b);
 }
 
+void
+sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
+{
+	sift_inv_write_tracked(b, wt, gen, ref, entry, NULL, NULL);
+}
+
 /*
  * Run file: varint ndocs, byte positions, (varint key delta, varint dl) per
  * doc; per term in byte order: varint len, bytes, varint df, byte (term has
@@ -630,7 +689,7 @@ sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRe
  * varint dl [position record]; varint 0 ends the run.
  */
 static SiftRun *
-spill_to(SiftInvBuf *b, SiftRun *run)
+spill_to(SiftInvBuf *b, SiftRun *run, uint8 *data, Size capacity)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 	RunIO		io;
@@ -640,19 +699,27 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 	uint64		maxblob = 0,
 				maxdf = 0;
 
-	io_init_write(&io, run->file, true);
+	io_init_write(&io, run, data, capacity);
 
 	run->ndocs = b->ndocs;
 	run->sum_dl = b->sum_dl;
 	io_varint(&io, b->ndocs);
 	io_varint(&io, b->positions);
 	io_varint(&io, b->nf);
+	io_varint(&io, b->attr_layout);
 	for (uint32 i = 0; i < b->ndocs; prev = DOC_KEY(b->docs[i++]))
 	{
 		io_varint(&io, DOC_KEY(b->docs[i]) - prev);
 		io_varint(&io, DOC_DL(b->docs[i]));
 		for (int f = 0; f < b->nf; f++)
-			io_varint(&io, b->fdl[(Size) i * b->nf + f]);
+		{
+			uint16		dl = b->fdl[(Size) i * b->nf + f];
+
+			run->sum_fdl[f] += dl;
+			io_varint(&io, dl);
+		}
+		if (b->attr_layout)
+			io_put_attrs(&io, b->attr_layout, b->attrs + (Size) i * SIFT_ATTR_COLS(b->attr_layout), b->nulls[i]);
 	}
 	for (uint32 i = 0; i < b->nterms; i++)
 	{
@@ -707,12 +774,12 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 SiftRun *
 sift_inv_spill(SiftInvBuf *b)
 {
-	return spill_to(b, run_new(b->parent, NULL, 0, 0));
+	return spill_to(b, run_new(b->parent, NULL, 0, 0), NULL, 0);
 }
 
 /* A run another process merges: the file sift-run-<worker>-<id> of the fileset, which the caller exports when done */
 SiftRun *
-sift_inv_spill_shared(SiftInvBuf *b, SharedFileSet *fileset, int worker, int id)
+sift_inv_spill_shared(SiftInvBuf *b, SharedFileSet *fileset, int worker, int id, uint8 *data, Size capacity)
 {
-	return spill_to(b, run_new(b->parent, fileset, worker, id));
+	return spill_to(b, run_new(b->parent, fileset, worker, id), data, capacity);
 }

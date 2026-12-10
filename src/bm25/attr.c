@@ -1,6 +1,6 @@
 /*
- * bm25/attr.c - the values of the first SIFT_ATTR_MAXCOLS INCLUDE columns of a sift index, read from the table row of each doc when a segment is
- * written (bm25/segment/segment.h, SIFT_SEGFMT_ATTR). A row never changes under its tid (an update that changes an indexed column gives the row a new one),
+ * bm25/attr.c - captures INCLUDE values from the index build scan and reads them from the table for promotion or compaction.
+ * A row never changes under its tid (an update that changes an indexed column gives the row a new one),
  * so the value a doc had when its segment was written is the one it keeps; a row that is gone (pruned, not yet removed from the index) leaves the doc
  * "unknown", which passes every test and is checked on the table as before. The columns past the first ones are checked on the table.
  */
@@ -15,6 +15,7 @@
 #include "storage/bufmgr.h"
 #include "utils/rel.h"
 
+#include "bm25/build/int.h"
 #include "bm25/planner/planner.h"
 #include "bm25/segment/segment.h"
 #include "core/f1/store/store.h"
@@ -50,6 +51,37 @@ sift_attr_datum(Oid t, Datum d)
 			return DatumGetInt32(d);
 		default:
 			return DatumGetInt64(d);
+	}
+}
+
+uint16
+sift_build_attr_layout(Relation index, Oid *types)
+{
+	int			nkey = IndexRelationGetNumberOfKeyAttributes(index),
+				ncols = Min(IndexRelationGetNumberOfAttributes(index) - nkey, SIFT_ATTR_MAXCOLS);
+	uint16		layout = ncols;
+
+	for (int c = 0; c < ncols; c++)
+	{
+		types[c] = TupleDescAttr(RelationGetDescr(index), nkey + c)->atttypid;
+		if (intlike(types[c]))
+			layout |= 1 << (8 + c);
+	}
+	return layout;
+}
+
+void
+sift_build_attr_capture(const BuildState *bs, PageDoc *doc, const Datum *values, const bool *isnull)
+{
+	int			nkey = IndexRelationGetNumberOfKeyAttributes(bs->index);
+	uint8		stored = SIFT_ATTR_INTLIKE(bs->attr_layout);
+
+	for (int c = 0; c < SIFT_ATTR_COLS(bs->attr_layout); c++)
+	{
+		if (isnull[nkey + c])
+			doc->nulls |= 1 << c;
+		else if (stored & (1 << c))
+			doc->attrs[c] = sift_attr_datum(bs->attr_types[c], values[nkey + c]);
 	}
 }
 
@@ -157,6 +189,7 @@ sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt)
 
 	if (IndexRelationGetNumberOfAttributes(index) <= nkey)
 		return NULL;
+	TEST_PHASE_GATE(PHASE_ATTR_SOURCE);
 	h = MemoryContextAllocZero(mcxt, sizeof(HeapAttrs));
 	h->heap = table_open(ix->indrelid, AccessShareLock);
 	h->desc = RelationGetDescr(h->heap);

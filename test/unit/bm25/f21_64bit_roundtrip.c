@@ -71,6 +71,13 @@ sift_spool_begin(void)
 	return palloc0(sizeof(SiftSpool));
 }
 
+SiftSpool *
+sift_spool_pool(SiftSpoolPool *pool)
+{
+	(void) pool;
+	return sift_spool_begin();
+}
+
 void
 sift_spool_write(SiftSpool *sp, const void *data, Size len)
 {
@@ -171,7 +178,7 @@ test_dict_64bit_offsets(void)
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
 	memset(&sr, 0, sizeof(sr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, true);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, true, (Size) 64 << 20);
 	for (int i = 0; i < 64; i++)
 	{
 		SiftTermInfo in = {0};
@@ -232,7 +239,7 @@ test_dict_64bit_offsets(void)
 	/* Verify Format 2.0 (32-bit) legacy dict round-trip alongside Format 2.1 */
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, false);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, false, (Size) 64 << 20);
 	cur_off = 0;
 	for (int i = 0; i < 16; i++)
 	{

@@ -10,6 +10,36 @@
 
 typedef struct SiftSpool SiftSpool;
 
+typedef struct SiftSpoolPool
+{
+	Size		budget;
+	Size		used;
+} SiftSpoolPool;
+
+typedef struct SiftSpoolArena
+{
+	pg_atomic_uint64 next;
+	Size		nblocks;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} SiftSpoolArena;
+
+typedef struct SiftSpoolRef
+{
+	uint64		len;
+	uint64		mem;
+	Size		first;
+} SiftSpoolRef;
+
+extern Size sift_spool_arena_size(Size budget);
+extern void sift_spool_arena_init(SiftSpoolArena *arena, Size budget);
+extern SiftSpool *sift_spool_budget(Size budget);
+extern SiftSpool *sift_spool_pool(SiftSpoolPool *pool);
+extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
+extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
+extern SiftSpoolRef sift_spool_ref(const SiftSpool *sp);
+extern BufFile *sift_spool_file(const SiftSpool *sp);
+extern void sift_spool_skip(SiftSpool *sp, Size len);
+
 /* An empty spool in the current memory context */
 extern SiftSpool *sift_spool_begin(void);
 extern void sift_spool_write(SiftSpool *sp, const void *data, Size len);

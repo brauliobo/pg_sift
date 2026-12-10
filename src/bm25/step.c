@@ -659,7 +659,9 @@ merge_soft_cap(SiftMergeGoal goal)
 static int
 merge_fanin_cap(void)
 {
-	return Min(MAX_MERGE_FANIN, Max(2, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / (2 * SIFT_SEG_CURSOR_MIN)));
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
+
+	return sift_seg_merge_fanin(budget);
 }
 
 /* The policy's choice (smallest first) cut to the smallest segments whose bytes fit one merge; a merge of fewer than two is none */

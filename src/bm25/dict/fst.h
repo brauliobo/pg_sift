@@ -29,6 +29,9 @@ typedef struct SiftFst SiftFst;
 
 /* Streaming builder: terms must arrive in strictly ascending byte order */
 extern SiftFstBuilder *sift_fst_builder_begin(void);
+extern SiftFstBuilder *sift_fst_builder_spool(SiftSpool *spool);
+extern SiftFstBuilder *sift_fst_builder_stream(SiftStreamWriter *sw);
+extern uint64 sift_fst_builder_finish_stream(SiftFstBuilder *b);
 extern void sift_fst_builder_add(SiftFstBuilder *b, const char *term, int len, uint64 val);
 extern uint64 sift_fst_builder_bytes(const SiftFstBuilder *b);
 /* Writes SiftFstHeader + FST payload to sw and frees the builder; returns total bytes written */

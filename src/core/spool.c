@@ -8,6 +8,13 @@
 
 #define SPOOL_FIRST_BYTES	4096
 #define SPOOL_SHARES		32
+#define SPOOL_BLOCK_BYTES	8192
+
+typedef struct SpoolBlock
+{
+	Size		next;
+	char		data[SPOOL_BLOCK_BYTES - sizeof(Size)];
+} SpoolBlock;
 
 struct SiftSpool
 {
@@ -16,18 +23,139 @@ struct SiftSpool
 	char	   *buf;
 	Size		cap;
 	Size		max;
-	Size		pos;
-	uint64		len;
+	uint64		pos;
+	SiftSpoolRef ref;
+	SiftSpoolArena *arena;
+	SiftSpoolPool *pool;
+	FileSet    *fs;
+	char	   *name;
+	Size		block;
 };
 
+Size
+sift_spool_arena_size(Size budget)
+{
+	return offsetof(SiftSpoolArena, data) + budget / SPOOL_BLOCK_BYTES * SPOOL_BLOCK_BYTES;
+}
+
+void
+sift_spool_arena_init(SiftSpoolArena *arena, Size budget)
+{
+	pg_atomic_init_u64(&arena->next, 0);
+	arena->nblocks = budget / SPOOL_BLOCK_BYTES;
+}
+
 SiftSpool *
-sift_spool_begin(void)
+sift_spool_budget(Size budget)
 {
 	SiftSpool  *sp = palloc0(sizeof(SiftSpool));
 
 	sp->mcxt = CurrentMemoryContext;
-	sp->max = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES, MaxAllocSize);
+	sp->max = Min(budget, MaxAllocSize);
 	return sp;
+}
+
+SiftSpool *
+sift_spool_pool(SiftSpoolPool *pool)
+{
+	SiftSpool  *sp = sift_spool_budget(pool->budget);
+
+	sp->pool = pool;
+	return sp;
+}
+
+SiftSpool *
+sift_spool_begin(void)
+{
+	return sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES);
+}
+
+SiftSpool *
+sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name)
+{
+	SiftSpool  *sp = sift_spool_budget(0);
+
+	sp->arena = arena;
+	sp->fs = fs;
+	sp->name = pstrdup(name);
+	return sp;
+}
+
+SiftSpool *
+sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref)
+{
+	SiftSpool  *sp = sift_spool_budget(0);
+
+	sp->arena = arena;
+	sp->ref = ref;
+	sp->block = ref.first;
+	if (ref.mem < ref.len)
+		sp->file = BufFileOpenFileSet(fs, name, O_RDONLY, false);
+	return sp;
+}
+
+SiftSpoolRef
+sift_spool_ref(const SiftSpool *sp)
+{
+	return sp->ref;
+}
+
+BufFile *
+sift_spool_file(const SiftSpool *sp)
+{
+	return sp->file;
+}
+
+static SpoolBlock *
+spool_block(SiftSpoolArena *arena, Size block)
+{
+	return (SpoolBlock *) (arena->data + (block - 1) * SPOOL_BLOCK_BYTES);
+}
+
+static Size
+shared_write(SiftSpool *sp, const char *data, Size len)
+{
+	Size		written = 0;
+
+	while (written < len)
+	{
+		Size		off = sp->ref.mem % sizeof(((SpoolBlock *) 0)->data);
+		Size		n = Min(len - written, sizeof(((SpoolBlock *) 0)->data) - off);
+
+		if (off == 0)
+		{
+			Size		next = pg_atomic_fetch_add_u64(&sp->arena->next, 1) + 1;
+
+			if (next > sp->arena->nblocks)
+				break;
+			if (sp->block)
+				spool_block(sp->arena, sp->block)->next = next;
+			else
+				sp->ref.first = next;
+			sp->block = next;
+			spool_block(sp->arena, next)->next = 0;
+		}
+		memcpy(spool_block(sp->arena, sp->block)->data + off, data + written, n);
+		sp->ref.mem += n;
+		written += n;
+	}
+	return written;
+}
+
+static Size
+spool_limit(const SiftSpool *sp)
+{
+	return sp->pool ? Min(sp->max, sp->cap + sp->pool->budget - sp->pool->used) : sp->max;
+}
+
+static void
+free_buffer(SiftSpool *sp)
+{
+	if (sp->pool)
+		sp->pool->used -= sp->cap;
+	pfree(sp->buf);
+	sp->buf = NULL;
+	sp->cap = 0;
 }
 
 static void
@@ -35,12 +163,13 @@ spill(SiftSpool *sp)
 {
 	MemoryContext old = MemoryContextSwitchTo(sp->mcxt);
 
-	sp->file = BufFileCreateTemp(false);
+	sp->file = sp->fs ? BufFileCreateFileSet(sp->fs, sp->name) : BufFileCreateTemp(false);
 	MemoryContextSwitchTo(old);
-	BufFileWrite(sp->file, sp->buf, sp->len);
-	pfree(sp->buf);
-	sp->buf = NULL;
-	sp->cap = 0;
+	if (sp->buf)
+	{
+		BufFileWrite(sp->file, sp->buf, sp->ref.len);
+		free_buffer(sp);
+	}
 }
 
 static void
@@ -50,53 +179,97 @@ grow(SiftSpool *sp, uint64 need)
 
 	while (cap < need)
 		cap *= 2;
-	cap = Min(cap, sp->max);
+	cap = Min(cap, spool_limit(sp));
 	sp->buf = sp->buf ? repalloc(sp->buf, cap) : MemoryContextAlloc(sp->mcxt, cap);
+	if (sp->pool)
+		sp->pool->used += cap - sp->cap;
 	sp->cap = cap;
 }
 
 void
 sift_spool_write(SiftSpool *sp, const void *data, Size len)
 {
-	if (!sp->file && sp->len + len > sp->max)
-		spill(sp);
-	if (sp->file)
-		BufFileWrite(sp->file, data, len);
-	else
+	Size		mem = 0;
+
+	if (len == 0)
+		return;
+	if (sp->arena && !sp->file)
+		mem = shared_write(sp, data, len);
+	if (mem < len)
 	{
-		if (sp->len + len > sp->cap)
-			grow(sp, sp->len + len);
-		memcpy(sp->buf + sp->len, data, len);
+		if (!sp->file && sp->ref.len + len > spool_limit(sp))
+			spill(sp);
+		if (sp->file)
+			BufFileWrite(sp->file, (const char *) data + mem, len - mem);
+		else
+		{
+			if (sp->ref.len + len > sp->cap)
+				grow(sp, sp->ref.len + len);
+			memcpy(sp->buf + sp->ref.len, data, len);
+		}
 	}
-	sp->len += len;
+	sp->ref.len += len;
 }
 
 uint64
 sift_spool_len(const SiftSpool *sp)
 {
-	return sp->len;
+	return sp->ref.len;
 }
 
 void
 sift_spool_rewind(SiftSpool *sp)
 {
 	sp->pos = 0;
+	sp->block = sp->ref.first;
 	if (sp->file)
 		SIFT_INVARIANT(BufFileSeek(sp->file, 0, 0, SEEK_SET) == 0, "sift: could not rewind a spool");
+}
+
+static void
+spool_read(SiftSpool *sp, char *dst, Size len)
+{
+	Size		read = 0;
+
+	SIFT_INVARIANT(sp->pos + len <= sp->ref.len, "sift: a spool of %llu bytes read to %llu",
+				   (unsigned long long) sp->ref.len, (unsigned long long) (sp->pos + len));
+	while (read < len && sp->pos < sp->ref.mem)
+	{
+		SpoolBlock *block = spool_block(sp->arena, sp->block);
+		Size		off = sp->pos % sizeof(block->data);
+		Size		n = Min(Min(len - read, sp->ref.mem - sp->pos), sizeof(block->data) - off);
+
+		if (dst)
+			memcpy(dst + read, block->data + off, n);
+		sp->pos += n;
+		read += n;
+		if (off + n == sizeof(block->data))
+			sp->block = block->next;
+	}
+	if (read == len)
+		return;
+	if (sp->file)
+	{
+		if (dst)
+			BufFileReadExact(sp->file, dst + read, len - read);
+		else
+			SIFT_INVARIANT(BufFileSeek(sp->file, 0, len - read, SEEK_CUR) == 0, "sift: could not skip spool bytes");
+	}
+	else if (dst)
+		memcpy(dst + read, sp->buf + sp->pos, len - read);
+	sp->pos += len - read;
 }
 
 void
 sift_spool_read(SiftSpool *sp, void *dst, Size len)
 {
-	if (sp->file)
-		BufFileReadExact(sp->file, dst, len);
-	else
-	{
-		SIFT_INVARIANT(sp->pos + len <= sp->len, "sift: a spool of %llu bytes read to %llu", (unsigned long long) sp->len,
-					   (unsigned long long) (sp->pos + len));
-		memcpy(dst, sp->buf + sp->pos, len);
-		sp->pos += len;
-	}
+	spool_read(sp, dst, len);
+}
+
+void
+sift_spool_skip(SiftSpool *sp, Size len)
+{
+	spool_read(sp, NULL, len);
 }
 
 void
@@ -105,6 +278,8 @@ sift_spool_close(SiftSpool *sp)
 	if (sp->file)
 		BufFileClose(sp->file);
 	if (sp->buf)
-		pfree(sp->buf);
+		free_buffer(sp);
+	if (sp->name)
+		pfree(sp->name);
 	pfree(sp);
 }

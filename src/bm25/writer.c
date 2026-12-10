@@ -12,6 +12,14 @@
 int			sift_test_segfmt = 0;
 #endif
 
+typedef struct SiftAttrInput
+{
+	SiftSpool  *rows;
+	int64		lo;
+	int64		hi;
+	bool		unknown;
+} SiftAttrInput;
+
 struct SiftSegmentWriter
 {
 	SiftWriteTarget *wt;
@@ -19,6 +27,9 @@ struct SiftSegmentWriter
 	MemoryContext mcxt;
 	SiftStreamWriter *sw;
 	SiftScoreRef ref;
+	SiftWriteProgress progress;
+	void	   *progress_arg;
+	uint64		reported_docs;
 	uint64		ndocs;
 	uint64		sum_dl;
 	SiftKey		last;
@@ -46,8 +57,9 @@ struct SiftSegmentWriter
 	uint32		maxreg;
 	/* the INCLUDE columns (SIFT_SEGFMT_ATTR): the values of the SB being accumulated, and the records of the SBs flushed, spooled until the docmap ends */
 	SiftAttrSrc attr;
-	int64	   *av;				/* [col][page][MAXOFF] */
-	uint8	   *as;				/* the SiftAttrState of each */
+	Size		budget;
+	Size		attr_spool_budget;
+	SiftAttrInput ain[SIFT_ATTR_MAXCOLS];
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
 	uint64		arec_len[SIFT_ATTR_MAXCOLS];
 	SiftAttrDirEntry *adir;			/* [SB][col] */
@@ -64,10 +76,25 @@ struct SiftSegmentWriter
 	char		term[SIFT_MAX_TERM_BYTES];
 	int			termlen;
 	/* a writer of a range of the terms (sift_segw_begin_range): the dictionary entries go to this file instead of dw */
-	BufFile    *ent;
+	SiftSpool  *ent;
 	uint64		nterms;
+	bool		external_fst;
 	SiftSegHeaderData hdr;		/* last: it ends in a flexible array */
 };
+
+void
+sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg)
+{
+	w->progress = progress;
+	w->progress_arg = arg;
+}
+
+static void
+report_write(SiftSegmentWriter *w)
+{
+	if (w->progress)
+		w->progress(w->progress_arg, w->ndocs);
+}
 
 static void
 sw_pad4(SiftStreamWriter *sw)
@@ -88,7 +115,7 @@ write_segfmt(bool f21)
 }
 
 SiftSegmentWriter *
-sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions)
+sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftSegmentWriter *w = palloc0(sizeof(SiftSegmentWriter));
@@ -99,6 +126,7 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->positions = positions;
+	w->budget = budget;
 	w->sw = sift_sw_begin(wt, gen);
 	w->offmask = palloc0(SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64));
 	w->slotcap = MAXOFF;
@@ -107,7 +135,7 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 	w->sbdir = palloc(w->maxsb * sizeof(SiftDocSBRef));
 	if (w->fmt >= SIFT_SEGFMT_LIVEROWS)
 	{
-		w->liverows = sift_spool_begin();
+		w->liverows = sift_spool_budget(w->budget / 32);
 		w->maxreg = 64;
 		w->reg = palloc(w->maxreg * sizeof(*w->reg));
 	}
@@ -206,7 +234,7 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 		w->fmt = Min(w->fmt, sift_test_segfmt);
 #endif
 	w->fdl = palloc0((Size) nfields * w->slotcap * sizeof(uint16));
-	w->frecs = sift_spool_begin();
+	w->frecs = sift_spool_budget(w->budget / 32);
 	w->fdir = palloc((Size) w->maxsb * nfields * sizeof(SiftFieldDlRef));
 	w->ft = (SiftFieldDlTrailer) {.magic = SIFT_FIELDDL_MAGIC,.nfields = nfields};
 	MemoryContextSwitchTo(old);
@@ -251,18 +279,25 @@ void
 sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->mcxt);
-	/* MEM[MEM-BM25-09]: SiftSegWriter attrs + stack buf (SIFT_ATTR_MAXCOLS*670KB -> src->ncols; 64KB stack buf) */
-	Size		n = (Size) src->ncols * SIFT_SB_PAGES * MAXOFF;
 
 	SIFT_INVARIANT(w->ndocs == 0 && src->ncols > 0 && src->ncols <= SIFT_ATTR_MAXCOLS, "sift: INCLUDE columns after the first doc, or %d of them", src->ncols);
 	w->attr = *src;
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_ATTR);
-	w->av = palloc(n * sizeof(int64));
-	w->as = palloc0(n);
+	w->attr_spool_budget = w->budget / 8 / src->ncols;
 	for (int c = 0; c < src->ncols; c++)
-		w->arecs[c] = sift_spool_begin();
+		w->arecs[c] = sift_spool_budget(w->attr_spool_budget);
 	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
 	MemoryContextSwitchTo(old);
+}
+
+void
+sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout)
+{
+	SiftAttrSrc src = {.ncols = SIFT_ATTR_COLS(layout)};
+
+	for (int c = 0; c < src.ncols; c++)
+		src.intlike[c] = (SIFT_ATTR_INTLIKE(layout) & (1 << c)) != 0;
+	sift_segw_attrs(w, &src);
 }
 
 /* Bits a code of up to max needs */
@@ -272,12 +307,36 @@ code_bits(uint64 max)
 	return max == 0 ? 1 : 64 - __builtin_clzll(max);
 }
 
-/* The records of the INCLUDE values of the SB being flushed, one per column (header, then the row of each present page), appended to the spool of the column (w->nsb is the SB's index) */
 static void
-flush_attr(SiftSegmentWriter *w)
+take_attr(SiftSegmentWriter *w, int col, int64 value, uint8 state)
 {
-	const Size	cols = (Size) SIFT_SB_PAGES * MAXOFF;
+	SiftAttrInput *in = &w->ain[col];
+	char		row[sizeof(value) + 1];
 
+	if (in->rows == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(w->mcxt);
+
+		in->rows = sift_spool_budget(w->attr_spool_budget);
+		MemoryContextSwitchTo(old);
+		in->lo = PG_INT64_MAX;
+		in->hi = PG_INT64_MIN;
+		in->unknown = false;
+	}
+	if (state == SIFT_AV_VALUE)
+	{
+		in->lo = Min(in->lo, value);
+		in->hi = Max(in->hi, value);
+	}
+	in->unknown |= state == SIFT_AV_UNKNOWN;
+	memcpy(row, &value, sizeof(value));
+	row[sizeof(value)] = state;
+	sift_spool_write(in->rows, row, sizeof(row));
+}
+
+static void
+fetch_attrs(SiftSegmentWriter *w)
+{
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
 	{
 		OffsetNumber offs[MAXOFF];
@@ -296,103 +355,93 @@ flush_attr(SiftSegmentWriter *w)
 		}
 		w->attr.fetch(w->attr.arg, (w->sb << SIFT_SB_SHIFT) + p, offs, n, vals, st);
 		for (int c = 0; c < w->attr.ncols; c++)
-			for (int i = 0; i < n; i++)
-			{
-				w->av[c * cols + p * MAXOFF + offs[i] - 1] = vals[c * n + i];
-				w->as[c * cols + p * MAXOFF + offs[i] - 1] = st[c * n + i];
-			}
+			for (int i = 0; w->attr.intlike[c] && i < n; i++)
+				take_attr(w, c, vals[c * n + i], st[c * n + i]);
 	}
+}
+
+static SiftAttrColHdr
+attr_header(const SiftAttrInput *in)
+{
+	bool		any = in->lo <= in->hi;
+	uint64		span = (uint64) in->hi - (uint64) in->lo;
+	SiftAttrColHdr hdr = {.flags = in->unknown ? 0 : SIFT_ATTR_NOUNK, .base = any ? in->lo : 0};
+
+	if (any && span >= (UINT64CONST(1) << SIFT_ATTR_MAXWIDTH) - 2)
+	{
+		hdr.width = SIFT_ATTR_RAW;
+		hdr.unk = (uint64) in->hi;
+	}
+	else
+	{
+		hdr.unk = any ? span + 2 : 1;
+		hdr.width = code_bits(hdr.unk);
+	}
+	return hdr;
+}
+
+static void
+write_attr_page(SiftSpool *out, SiftSpool *in, const SiftAttrColHdr *hdr, const uint64 *mask, int maxoff)
+{
+	uint8		row[MAXOFF * (sizeof(int64) + 1) + sizeof(uint64)];
+	Size		len = ATTR_ROW_BYTES(maxoff, hdr->width);
+
+	memset(row, 0, len + sizeof(uint64));
+	for (int s = 0; s < maxoff; s++)
+	{
+		uint8		raw[sizeof(int64) + 1];
+		int64		v;
+		uint8		st;
+		uint64		code,
+					bit = (uint64) s * hdr->width;
+
+		if (!(mask[s / 64] >> (s % 64) & 1))
+			continue;
+		sift_spool_read(in, raw, sizeof(raw));
+		memcpy(&v, raw, sizeof(v));
+		st = raw[sizeof(v)];
+		if (hdr->width == SIFT_ATTR_RAW)
+		{
+			if (st == SIFT_AV_VALUE)
+				memcpy(row + s * sizeof(v), &v, sizeof(v));
+			row[maxoff * sizeof(v) + s] = st;
+			continue;
+		}
+		code = st == SIFT_AV_NULL ? 0 : st == SIFT_AV_UNKNOWN ? hdr->unk : (uint64) v - (uint64) hdr->base + 1;
+		code <<= bit & 7;
+		for (int k = 0; k < 8 && code >> (8 * k); k++)
+			row[(bit >> 3) + k] |= (uint8) (code >> (8 * k));
+	}
+	sift_spool_write(out, row, len);
+}
+
+static void
+flush_attr(SiftSegmentWriter *w)
+{
+	if (w->attr.fetch)
+		fetch_attrs(w);
 	for (int c = 0; c < w->attr.ncols; c++)
 	{
-		SiftAttrColHdr hdr = {0};
-		Size		total = sizeof(hdr),
-					pad;
-		int64		lo = PG_INT64_MAX,
-					hi = PG_INT64_MIN;
-		bool		any = false,
-					unknown = false;
-		uint8	   *rec,
-				   *row;
+		SiftAttrInput *in = &w->ain[c];
+		SiftSpool  *out = w->arecs[c];
+		SiftAttrColHdr hdr = w->attr.intlike[c] ? attr_header(in) : (SiftAttrColHdr) {.flags = SIFT_ATTR_NOROWS};
+		uint64		start = sift_spool_len(out);
+		Size		total;
 
-		if (!w->attr.intlike[c])
-			hdr.flags = SIFT_ATTR_NOROWS;
-		else
+		sift_spool_write(out, &hdr, sizeof(hdr));
+		if (w->attr.intlike[c])
 		{
+			sift_spool_rewind(in->rows);
 			for (int p = 0; p < SIFT_SB_PAGES; p++)
-				for (int s = 0; s < w->maxoff[p]; s++)
-					if (!(w->offmask[p * SIFT_OFFMASK_WORDS + s / 64] >> (s % 64) & 1))
-						continue;
-					else if (w->as[c * cols + p * MAXOFF + s] == SIFT_AV_UNKNOWN)
-						unknown = true;
-					else if (w->as[c * cols + p * MAXOFF + s] == SIFT_AV_VALUE)
-					{
-						int64		v = w->av[c * cols + p * MAXOFF + s];
-
-						lo = Min(lo, v);
-						hi = Max(hi, v);
-						any = true;
-					}
+				if (w->maxoff[p])
+					write_attr_page(out, in->rows, &hdr, w->offmask + p * SIFT_OFFMASK_WORDS, w->maxoff[p]);
+			sift_spool_close(in->rows);
+			in->rows = NULL;
 		}
-		if (!(hdr.flags & SIFT_ATTR_NOROWS))
-		{
-			hdr.flags = unknown ? 0 : SIFT_ATTR_NOUNK;
-			hdr.base = any ? lo : 0;
-			if (any && (uint64) hi - (uint64) lo >= (UINT64CONST(1) << SIFT_ATTR_MAXWIDTH) - 2)
-			{
-				hdr.width = SIFT_ATTR_RAW;
-				hdr.unk = (uint64) hi;
-			}
-			else
-			{
-				hdr.unk = any ? (uint64) hi - (uint64) lo + 2 : 1;
-				hdr.width = code_bits(hdr.unk);
-			}
-			for (int p = 0; p < SIFT_SB_PAGES; p++)
-				if (w->pagemask[p / 64] & (1ULL << (p % 64)))
-					total += ATTR_ROW_BYTES(w->maxoff[p], hdr.width);
-		}
-		rec = palloc0(total + 16);
-		memcpy(rec, &hdr, sizeof(hdr));
-		row = rec + sizeof(hdr);
-		for (int p = 0; p < SIFT_SB_PAGES && !(hdr.flags & SIFT_ATTR_NOROWS); p++)
-		{
-			if (!(w->pagemask[p / 64] & (1ULL << (p % 64))))
-				continue;
-			for (int s = 0; s < w->maxoff[p]; s++)
-			{
-				uint64		code = 0,
-							x;
-				uint64		bit = (uint64) s * hdr.width;
-
-				if (w->offmask[p * SIFT_OFFMASK_WORDS + s / 64] >> (s % 64) & 1)
-				{
-					uint8		st = w->as[c * cols + p * MAXOFF + s];
-
-					int64		v = w->av[c * cols + p * MAXOFF + s];
-
-					if (hdr.width == SIFT_ATTR_RAW)
-					{
-						if (st == SIFT_AV_VALUE)
-							memcpy(row + s * sizeof(v), &v, sizeof(v));
-						row[w->maxoff[p] * sizeof(v) + s] = st;
-						continue;
-					}
-					code = st == SIFT_AV_NULL ? 0 : st == SIFT_AV_UNKNOWN ? hdr.unk :
-						(uint64) v - (uint64) hdr.base + 1;
-				}
-				x = code << (bit & 7);
-				for (int k = 0; k < 8 && x >> (8 * k); k++)
-					row[(bit >> 3) + k] |= (uint8) (x >> (8 * k));
-			}
-			row += ATTR_ROW_BYTES(w->maxoff[p], hdr.width);
-			memset(w->as + c * cols + p * MAXOFF, 0, MAXOFF);
-		}
-		pad = ALIGN4(total) - total;
-		w->adir[(Size) w->nsb * w->attr.ncols + c] = (SiftAttrDirEntry) {{w->arec_len[c], (uint32) total, 0}, hdr};
-		sift_spool_write(w->arecs[c], rec, total);
-		sift_spool_write(w->arecs[c], "\0\0\0", pad);
-		w->arec_len[c] += total + pad;
-		pfree(rec);
+		total = sift_spool_len(out) - start;
+		w->adir[(Size) w->nsb * w->attr.ncols + c] = (SiftAttrDirEntry) {{start, (uint32) total, 0}, hdr};
+		sift_spool_write(out, "\0\0\0", ALIGN4(total) - total);
+		w->arec_len[c] = sift_spool_len(out);
 	}
 }
 
@@ -481,7 +530,8 @@ reserve_slots(SiftSegmentWriter *w, uint32 need)
 }
 
 void
-sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n)
+sift_segw_add_docs_attrs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl,
+						const int64 *values, const uint8 *nulls, int n)
 {
 	SIFT_INVARIANT(!w->pw, "sift: segment docs must be added before terms");
 	SIFT_INVARIANT(w->nf == 0 || fdl != NULL, "sift: no field lengths for the docs of a segment of %d fields", w->nf);
@@ -513,6 +563,10 @@ sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, 
 			w->ft.sum_dl[f] += fdl[i * w->nf + f];
 			w->ft.ndocs_nz[f] += fdl[i * w->nf + f] > 0;
 		}
+		if (values)
+			for (int c = 0; c < w->attr.ncols; c++)
+				if (w->attr.intlike[c])
+					take_attr(w, c, values[i * w->attr.ncols + c], (nulls[i] & (1 << c)) ? SIFT_AV_NULL : SIFT_AV_VALUE);
 		w->maxoff[page] = Max(w->maxoff[page], off);
 		w->sb_maxdl = Max(w->sb_maxdl, dl[i]);
 		w->sb_ndocs++;
@@ -520,6 +574,17 @@ sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, 
 		w->sum_dl += dl[i];
 		w->last = keys[i];
 	}
+	if (w->progress && w->ndocs - w->reported_docs >= 1024)
+	{
+		report_write(w);
+		w->reported_docs = w->ndocs;
+	}
+}
+
+void
+sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n)
+{
+	sift_segw_add_docs_attrs(w, keys, dl, fdl, NULL, NULL, n);
 }
 
 static void
@@ -610,12 +675,15 @@ start_terms(SiftSegmentWriter *w)
 		sift_sw_write(w->sw, w->sbdir, (Size) w->nsb * sizeof(SiftDocSBRef));
 		sift_sw_write(w->sw, &w->nsb, sizeof(uint32));
 	}
+	report_write(w);
 	w->hdr.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w->sw);
 	w->hdr.sections[SIFT_SEC_POSTINGS].off = sift_sw_tell(w->sw);
 	w->ref = sift_segw_score_ref(w);
 	postw_open(w);
 	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
-									   w->fmt >= SIFT_SEGFMT_F21);
+									   w->fmt >= SIFT_SEGFMT_F21, w->budget / 2);
+	if (w->external_fst)
+		sift_dict_writer_external_fst(w->dw);
 	pfree(w->offmask);
 	pfree(w->dl);
 	if (w->fdl)
@@ -647,19 +715,21 @@ sift_segw_end_term(SiftSegmentWriter *w)
 	{
 		uint8		len = w->termlen;
 
-		BufFileWrite(w->ent, &len, 1);
-		BufFileWrite(w->ent, w->term, len);
-		BufFileWrite(w->ent, &info, sizeof(info));
+		sift_spool_write(w->ent, &len, 1);
+		sift_spool_write(w->ent, w->term, len);
+		sift_spool_write(w->ent, &info, sizeof(info));
 		if ((info.flags & SIFT_TERM_INLINE) && (info.flags & SIFT_TERM_POS))
-			BufFileWrite(w->ent, info.inline_pos, info.pos_len);
+			sift_spool_write(w->ent, info.inline_pos, info.pos_len);
 		w->nterms++;
 		return;
 	}
 	sift_dict_add(w->dw, w->term, w->termlen, &info);
+	if ((++w->nterms & 1023) == 0)
+		report_write(w);
 }
 
 SiftSegmentWriter *
-sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
+sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftSegmentWriter *w = palloc0(sizeof(SiftSegmentWriter));
@@ -681,31 +751,55 @@ sift_segw_range_terms(const SiftSegmentWriter *w)
 }
 
 void
-sift_segw_adopt_range(SiftSegmentWriter *w, BufFile *post, uint64 post_len, BufFile *ent, uint64 nterms, float4 avgdl)
+sift_segw_external_fst(SiftSegmentWriter *w)
 {
-	uint64		base;
+	w->external_fst = true;
+}
+
+void
+sift_segw_adopt_fst(SiftSegmentWriter *w, SiftSpool *sp, uint64 estimate)
+{
+	sift_dict_writer_adopt_fst(w->dw, sp, estimate);
+}
+
+int
+sift_segw_range_entry(SiftSpool *ent, char *term, SiftTermInfo *info)
+{
+	uint8		len;
+
+	sift_spool_read(ent, &len, 1);
+	sift_spool_read(ent, term, len);
+	sift_spool_read(ent, info, sizeof(*info));
+	return len;
+}
+
+void
+sift_segw_adopt_range(SiftSegmentWriter *w, SiftSpool *post, SiftSpool *ent, uint64 nterms, const SiftScoreRef *ref)
+{
+	uint64		base,
+				post_len = sift_spool_len(post);
 	uint8	   *pos = NULL;
 	Size		poscap = 0;
 
 	if (w->pw == NULL)
 		start_terms(w);
-	SIFT_INVARIANT(w->ref.avgdl == avgdl, "sift: the ranges of a segment were scored with an average length %g, its docs have %g", avgdl, w->ref.avgdl);
+	SIFT_INVARIANT(w->ref.avgdl == ref->avgdl && memcmp(w->ref.avgdl_ref, ref->avgdl_ref, sizeof(ref->avgdl_ref)) == 0,
+				   "sift: the ranges of a segment have different average lengths than its documents");
 	if (post_len > 0)
 	{
 		sift_sw_write(w->sw, "\0\0\0", ALIGN4(sift_sw_tell(w->sw)) - sift_sw_tell(w->sw));
-		sift_sw_write_file(w->sw, post, post_len);
+		sift_sw_write_spool(w->sw, post);
 	}
+	else
+		sift_spool_close(post);
+	report_write(w);
 	base = sift_sw_tell(w->sw) - post_len;
-	SIFT_INVARIANT(BufFileSeek(ent, 0, 0, SEEK_SET) == 0, "sift: could not rewind a range of terms");
+	sift_spool_rewind(ent);
 	for (uint64 i = 0; i < nterms; i++)
 	{
 		SiftTermInfo info;
 		char		term[SIFT_MAX_TERM_BYTES];
-		uint8		len;
-
-		BufFileReadExact(ent, &len, 1);
-		BufFileReadExact(ent, term, len);
-		BufFileReadExact(ent, &info, sizeof(info));
+		int			len = sift_segw_range_entry(ent, term, &info);
 		if (info.flags & SIFT_TERM_INLINE)
 		{
 			if (info.flags & SIFT_TERM_POS)
@@ -715,7 +809,7 @@ sift_segw_adopt_range(SiftSegmentWriter *w, BufFile *post, uint64 post_len, BufF
 					poscap = Max(info.pos_len, 256);
 					SIFT_REGROW(pos, poscap);
 				}
-				BufFileReadExact(ent, pos, info.pos_len);
+				sift_spool_read(ent, pos, info.pos_len);
 			}
 			info.inline_pos = pos;
 		}
@@ -737,7 +831,9 @@ sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry)
 	if (w->pw == NULL)
 		start_terms(w);
 	w->hdr.sections[SIFT_SEC_POSTINGS].len = sift_sw_tell(w->sw) - w->hdr.sections[SIFT_SEC_POSTINGS].off;
+	report_write(w);
 	sift_dict_writer_finish(w->dw, &w->hdr);
+	report_write(w);
 	ext = sift_sw_finish(w->sw, &n);
 	if (w->liverows)
 	{

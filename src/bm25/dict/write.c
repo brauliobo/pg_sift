@@ -7,7 +7,7 @@
 #include "core/limits.h"
 
 SiftDictWriter *
-sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64)
+sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, Size budget)
 {
 	SiftDictWriter *w = palloc0(sizeof(SiftDictWriter));
 
@@ -15,22 +15,17 @@ sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fm
 	w->packed = packed;
 	w->pos2 = pos2;
 	w->fmt64 = fmt64;
+	w->pool.budget = budget;
 	if (fmt64)
-		w->fst = sift_fst_builder_begin();
-	w->spool = sift_spool_begin();
+		w->fst = sift_fst_builder_spool(sift_spool_pool(&w->pool));
+	w->spool = sift_spool_pool(&w->pool);
 	w->post_end = sift_sw_tell(sw);
 	w->prevlen = -1;
-	w->idx = sift_spool_begin();
+	w->idx = sift_spool_pool(&w->pool);
 	w->maxroot = 64;
 	w->root = palloc(w->maxroot * sizeof(uint64));
 	initStringInfo(&w->blk);
 	return w;
-}
-
-SiftDictWriter *
-sift_dict_writer_begin(SiftStreamWriter *sw, bool packed, bool pos2)
-{
-	return sift_dict_writer_begin_fmt(sw, packed, pos2, false);
 }
 
 /* STOR[STOR-BM25-12]: DICT front-coded block fill + df=3..7 non-inline overhead (ALIGN4 + 2-4B varints) */
@@ -201,6 +196,47 @@ sift_dict_writer_nslots(const SiftDictWriter *w)
 }
 
 void
+sift_dict_writer_external_fst(SiftDictWriter *w)
+{
+	SIFT_INVARIANT(w->fst != NULL && w->nterms == 0, "sift: external FST after dictionary entries");
+	sift_fst_builder_abort(w->fst);
+	w->fst = NULL;
+}
+
+void
+sift_dict_writer_adopt_fst(SiftDictWriter *w, SiftSpool *sp, uint64 estimate)
+{
+	w->fst_spool = sp;
+	w->fst_estimate = estimate;
+}
+
+static void
+write_fst(SiftDictWriter *w)
+{
+	SiftFstHeader empty = {SIFT_FST_MAGIC, SIFT_FST_VERSION, 0};
+
+	if (w->fst_spool && w->fst_estimate <= w->dict_len)
+	{
+		SiftFstHeader hdr = {SIFT_FST_MAGIC, SIFT_FST_VERSION, sift_spool_len(w->fst_spool)};
+
+		sift_sw_write(w->sw, &hdr, sizeof(hdr));
+		sift_sw_write_spool(w->sw, w->fst_spool);
+		w->fst_spool = NULL;
+	}
+	else if (w->fst && sift_fst_builder_bytes(w->fst) <= w->dict_len)
+	{
+		sift_fst_builder_finish(w->fst, w->sw);
+		w->fst = NULL;
+	}
+	else
+		sift_sw_write(w->sw, &empty, sizeof(empty));
+	if (w->fst)
+		sift_fst_builder_abort(w->fst);
+	if (w->fst_spool)
+		sift_spool_close(w->fst_spool);
+}
+
+void
 sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr)
 {
 	flush_block(w);
@@ -214,20 +250,8 @@ sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr)
 	hdr->dictroot_off = sift_sw_tell(w->sw);
 	hdr->dictroot_n = (w->nidx + SIFT_DICT_ROOT_FANOUT - 1) / SIFT_DICT_ROOT_FANOUT;
 	sift_sw_write(w->sw, w->root, hdr->dictroot_n * sizeof(uint64));
-	if (w->fst)
-	{
-		/* Skip persisting FST when high-entropy terms (e.g., random hashes) make it larger than the dictionary itself */
-		if (sift_fst_builder_bytes(w->fst) <= w->dict_len)
-			sift_fst_builder_finish(w->fst, w->sw);
-		else
-		{
-			SiftFstHeader empty = {SIFT_FST_MAGIC, SIFT_FST_VERSION, 0};
-
-			sift_fst_builder_abort(w->fst);
-			sift_sw_write(w->sw, &empty, sizeof(empty));
-		}
-		w->fst = NULL;
-	}
+	if (w->fmt64)
+		write_fst(w);
 	pfree(w->root);
 	pfree(w->blk.data);
 }

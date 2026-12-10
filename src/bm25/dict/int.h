@@ -22,6 +22,9 @@ struct SiftDictWriter
 	bool		pos2;			/* and of format 4 */
 	bool		fmt64;			/* Format 2.1: 64-bit DICTIDX, BMW128, POS64, FST trailer */
 	void	   *fst;			/* SiftFstBuilder * when fmt64 */
+	SiftSpool  *fst_spool;
+	uint64		fst_estimate;
+	SiftSpoolPool pool;
 	SiftSpool  *spool;			/* DICT bytes */
 	uint64		dict_len;
 	StringInfoData blk;			/* entries of the open block */

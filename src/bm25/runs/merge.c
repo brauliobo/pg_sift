@@ -74,10 +74,11 @@ batch_to_run(Batch *bt)
 }
 
 static void
-out_docs(MergeOut *mo, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int nf, int n)
+out_docs(MergeOut *mo, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int nf,
+		 const int64 *attrs, const uint8 *nulls, uint16 layout, int n)
 {
 	if (mo->sw)
-		sift_segw_add_docs(mo->sw, keys, dl, nf ? fdl : NULL, n);
+		sift_segw_add_docs_attrs(mo->sw, keys, dl, nf ? fdl : NULL, layout ? attrs : NULL, nulls, n);
 	else
 		for (int i = 0; i < n; mo->prev = keys[i++])
 		{
@@ -85,6 +86,8 @@ out_docs(MergeOut *mo, const SiftKey *keys, const uint16 *dl, const uint16 *fdl,
 			io_varint(&mo->io, dl[i]);
 			for (int f = 0; f < nf; f++)
 				io_varint(&mo->io, fdl[i * nf + f]);
+			if (layout)
+				io_put_attrs(&mo->io, layout, attrs + i * SIFT_ATTR_COLS(layout), nulls[i]);
 		}
 }
 
@@ -109,6 +112,15 @@ out_begin_term(MergeOut *mo, Batch *bt, const char *term, int len, uint64 df)
 }
 
 /* All runs' docs in key order (the runs' key ranges may interleave) */
+static void
+report_merge_docs(const MergeOut *mo, uint64 done)
+{
+	RunHome    *home = mo->home;
+
+	if (home && home->progress)
+		home->progress(home->merge_done + done, home->merge_total);
+}
+
 void
 runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 {
@@ -116,6 +128,11 @@ runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 	SiftKey		keys[BATCH];
 	uint16		dl[BATCH];
 	uint16		fdl[BATCH * SIFT_MAX_FIELDS];
+	uint16		layout = nruns > 0 ? rd[0].attr_layout : 0;
+	int			na = SIFT_ATTR_COLS(layout);
+	int64	   *attrs = na ? palloc(BATCH * na * sizeof(int64)) : NULL;
+	uint8		nulls[BATCH];
+	uint64		done = 0;
 	int			nf = nruns > 0 ? rd[0].nf : 0,
 				n = 0;
 
@@ -129,6 +146,11 @@ runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 
 		keys[n] = top->dkey;
 		memcpy(fdl + n * nf, top->dfdl, nf * sizeof(uint16));
+		if (na)
+		{
+			memcpy(attrs + n * na, top->attrs, na * sizeof(int64));
+			nulls[n] = top->nulls;
+		}
 		dl[n++] = top->ddl;
 		if (runs_reader_next_doc(top))
 			binaryheap_replace_first(heap, PointerGetDatum(top));
@@ -136,13 +158,19 @@ runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 			binaryheap_remove_first(heap);
 		if (n == BATCH)
 		{
-			out_docs(mo, keys, dl, fdl, nf, n);
+			out_docs(mo, keys, dl, fdl, nf, attrs, nulls, layout, n);
+			done += n;
+			report_merge_docs(mo, done);
 			n = 0;
 			CHECK_FOR_INTERRUPTS();
 		}
 	}
 	if (n > 0)
-		out_docs(mo, keys, dl, fdl, nf, n);
+		out_docs(mo, keys, dl, fdl, nf, attrs, nulls, layout, n);
+	if (n > 0)
+		report_merge_docs(mo, done + n);
+	if (attrs)
+		pfree(attrs);
 	binaryheap_free(heap);
 }
 

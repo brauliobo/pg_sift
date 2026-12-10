@@ -23,6 +23,9 @@ typedef struct RunReader
 	uint16		ddl;
 	int			nf;				/* fields whose lengths the docs carry */
 	uint16		dfdl[SIFT_MAX_FIELDS];
+	uint16		attr_layout;
+	int64		attrs[SIFT_ATTR_MAXCOLS];
+	uint8		nulls;
 	/* postings of the current term */
 	uint64		pleft;
 	SiftKey		pkey;
@@ -41,6 +44,7 @@ typedef struct MergeOut
 	SiftRun    *run;			/* the run that is written, when there is no sw */
 	RunIO		io;
 	SiftKey		prev;
+	RunHome    *home;
 } MergeOut;
 
 /* The samples of a run (see run_sample), read through the reader's file: where its terms end, and the sample at index i starts and stops */
@@ -76,7 +80,7 @@ extern void	runs_merge_terms(RunReader *rd, int nruns, bool positions, MergeOut 
 
 extern void	runs_merge_readers(RunReader *rd, int nruns, bool positions, MergeOut *mo);
 
-extern SiftSegmentWriter *	runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields);
+extern SiftSegmentWriter *	runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget);
 
 extern int	runs_choose_cuts(RunSample *all, int nall, uint64 min_bytes, int target, SiftTermCut *cuts);
 

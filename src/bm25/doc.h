@@ -65,8 +65,8 @@ extern List *sift_bm25_unique_twins(Relation index, Relation heap, const ScanKey
 
 /* The keys of the rows a UNIQUE index build has seen, to refuse a duplicate before anything is written */
 typedef struct SiftUniqueBuild SiftUniqueBuild;
-extern SiftUniqueBuild *sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx);
-extern void sift_unique_build_add(SiftUniqueBuild *ub, ItemPointer tid, uint64 key, const Datum *values, const bool *isnull);
+extern SiftUniqueBuild *sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx, Size budget);
+extern void sift_unique_build_add(SiftUniqueBuild *ub, ItemPointer tid, uint64 key);
 extern void sift_unique_build_end(SiftUniqueBuild *ub);
 
 #endif							/* SIFT_BM25_DOC_H */

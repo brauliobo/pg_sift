@@ -37,7 +37,7 @@ sift_merge_worker(dsm_segment *seg, shm_toc *toc)
 #ifdef SIFT_TESTING
 	mem_watch(AllocSetContextCreate(CurrentMemoryContext, "sift merge worker", ALLOCSET_SMALL_SIZES));
 #endif
-	sift_ranges_worker(shared, w.index);
+	sift_ranges_worker(shared, NULL, w.index);
 	sift_par_worker_end(&w);
 }
 
@@ -118,6 +118,14 @@ range_bytes(void)
 }
 
 int
+sift_merge_range_workers(void)
+{
+	if (sift_in_vacuum() || sift_xid_unassignable())
+		return 0;
+	return Min(max_parallel_maintenance_workers, MAX_RANGES - 1);
+}
+
+int
 sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu)
 {
 	SiftSegment *segs[MAX_MERGE_FANIN];
@@ -132,12 +140,13 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 				sum_dl = 0;
 	int			nlive,
 				ncuts,
-				nworkers = Min(max_parallel_maintenance_workers, MAX_RANGES - 1);
+				nworkers = sift_merge_range_workers();
 	uint64		gen;
+	bool		needs_field_stats;
 
 	SIFT_INVARIANT(n <= MAX_MERGE_FANIN, "sift: a merge of %d segments, at most %d are merged at once", n, MAX_MERGE_FANIN);
 	/* the context of the workers needs a transaction id from before its parallel mode, which a VACUUM must not take: one process merges, streaming the segments with no file of ranges */
-	if (nworkers < 1 || sift_in_vacuum() || sift_xid_unassignable())
+	if (nworkers < 1)
 		return merge_alone(index, wt, in, n, ref, neu);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment merge");
 #ifdef SIFT_TESTING
@@ -162,6 +171,7 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 		MemoryContextDelete(cxt);
 		return merge_alone(index, wt, in, n, ref, neu);
 	}
+	needs_field_stats = sift_seg_index_nfields(segs[0]) > 0;
 	nworkers = Min(nworkers, ncuts);
 	/* the reads so far hold buffer locks (a reader keeps its page locked), and no worker starts while a process holds any */
 	close_live(segs, nlive);
@@ -196,13 +206,21 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	}
 	gen = sift_store_new_gen(index);
 	old = MemoryContextSwitchTo(cxt);
+	if (!needs_field_stats)
+	{
+		shared->ranges.ref = *ref;
+		shared->ranges.ref.avgdl = (float4) ((double) sum_dl / ndocs);
+		sift_ranges_publish(shared, ncuts);
+	}
 	sw = sift_segs_write_docs(segs, nlive, shared->budget, wt, gen, ref, cxt);
-	shared->ranges.ref = sift_segw_score_ref(sw);
-	sift_ranges_publish(shared, ncuts);
+	if (needs_field_stats)
+	{
+		shared->ranges.ref = sift_segw_score_ref(sw);
+		sift_ranges_publish(shared, ncuts);
+	}
 	/* a process that waits for the others holds no buffer lock: it would not hear of their errors */
 	close_live(segs, nlive);
-	sift_ranges_stitch(shared, index, sw);
-	sift_segw_finish(sw, neu);
+	sift_ranges_stitch(shared, index, sw, neu);
 	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);
 	sift_ranges_close(shared);

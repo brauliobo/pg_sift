@@ -44,6 +44,7 @@ struct SiftFstBuilder
 {
 	MemoryContext mcxt;
 	SiftSpool  *spool;
+	SiftStreamWriter *sw;
 	uint64		len;
 	FstBuildNode frontier[FST_MAX_DEPTH + 1];
 	uint8		prev[SIFT_MAX_TERM_BYTES];
@@ -93,6 +94,16 @@ node_add_arc(SiftFstBuilder *b, FstBuildNode *nd, uint8 label, uint64 target, ui
 		sift_regrow_safe(b->mcxt, nd->arcs, nd->cap, cap, sizeof(FstBuildArc));
 	}
 	nd->arcs[nd->narcs++] = (FstBuildArc) {.label = label, .target = target, .out = out};
+}
+
+static void
+fst_write(SiftFstBuilder *b, const void *data, Size len)
+{
+	if (b->sw)
+		sift_sw_write(b->sw, data, len);
+	else
+		sift_spool_write(b->spool, data, len);
+	b->len += len;
 }
 
 static uint64
@@ -192,8 +203,7 @@ compile_node(SiftFstBuilder *b, FstBuildNode *nd)
 				p = sift_put_varint(p, nd->arcs[i].out);
 		}
 	}
-	sift_spool_write(b->spool, b->tmp, (Size) (p - b->tmp));
-	b->len += (uint64) (p - b->tmp);
+	fst_write(b, b->tmp, p - b->tmp);
 
 	if (canon_len <= FST_REG_BUF_MAX)
 		slot->off = off;
@@ -202,15 +212,30 @@ compile_node(SiftFstBuilder *b, FstBuildNode *nd)
 }
 
 SiftFstBuilder *
-sift_fst_builder_begin(void)
+sift_fst_builder_stream(SiftStreamWriter *sw)
 {
 	SiftFstBuilder *b = palloc0(sizeof(SiftFstBuilder));
 
 	b->mcxt = CurrentMemoryContext;
-	b->spool = sift_spool_begin();
+	b->sw = sw;
 	b->reg = palloc0((Size) FST_REG_SIZE * sizeof(FstRegSlot));
 	b->reg_epoch = 1;
 	return b;
+}
+
+SiftFstBuilder *
+sift_fst_builder_spool(SiftSpool *spool)
+{
+	SiftFstBuilder *b = sift_fst_builder_stream(NULL);
+
+	b->spool = spool;
+	return b;
+}
+
+SiftFstBuilder *
+sift_fst_builder_begin(void)
+{
+	return sift_fst_builder_spool(sift_spool_begin());
 }
 
 void
@@ -300,12 +325,10 @@ sift_fst_builder_abort(SiftFstBuilder *b)
 	fst_builder_free(b);
 }
 
-uint64
-sift_fst_builder_finish(SiftFstBuilder *b, SiftStreamWriter *sw)
+static void
+fst_seal(SiftFstBuilder *b)
 {
-	uint64		root_off = PG_UINT64_MAX,
-				total;
-	SiftFstHeader hdr;
+	uint64		root_off = PG_UINT64_MAX;
 
 	if (b->has_terms)
 	{
@@ -318,16 +341,29 @@ sift_fst_builder_finish(SiftFstBuilder *b, SiftStreamWriter *sw)
 		}
 		root_off = compile_node(b, &b->frontier[0]);
 	}
-	sift_spool_write(b->spool, &root_off, sizeof(root_off));
-	b->len += sizeof(root_off);
+	fst_write(b, &root_off, sizeof(root_off));
+}
 
-	hdr.magic = SIFT_FST_MAGIC;
-	hdr.version = SIFT_FST_VERSION;
-	hdr.fst_bytes = b->len;
+uint64
+sift_fst_builder_finish_stream(SiftFstBuilder *b)
+{
+	uint64		bytes;
+
+	fst_seal(b);
+	bytes = b->len;
+	fst_builder_free(b);
+	return bytes;
+}
+
+uint64
+sift_fst_builder_finish(SiftFstBuilder *b, SiftStreamWriter *sw)
+{
+	fst_seal(b);
+	SiftFstHeader hdr = {SIFT_FST_MAGIC, SIFT_FST_VERSION, b->len};
+	uint64		total = sizeof(hdr) + b->len;
+
 	sift_sw_write(sw, &hdr, sizeof(hdr));
 	sift_sw_write_spool(sw, b->spool);
-
-	total = sizeof(hdr) + b->len;
 	fst_builder_free(b);
 	return total;
 }

@@ -44,7 +44,6 @@ src/bm25/dict/write.c	sift_dict_add	w->maxroot
 src/bm25/facet/rls.c	sift_facet_rls_page	r->pagecap
 src/bm25/inv.c	grow_term_bytes	b->tcap
 src/bm25/inv.c	pool_alloc	b->maxblocks
-src/bm25/inv.c	sift_inv_add	b->maxdocs
 src/bm25/inv.c	term_get	b->maxterms
 src/bm25/prefix.c	union_group_scratch	u->tf
 src/bm25/prefix.c	union_group_scratch	u->tids

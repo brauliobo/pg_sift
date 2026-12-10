@@ -58,7 +58,7 @@ struct SiftStreamWriter
 	uint32		grow;
 	uint64		blocks;			/* blocks taken for this stream */
 	SiftExtentList ext;
-	BufFile    *spool;			/* a stream of a range of a parallel build: the bytes go to this file, not to pages */
+	SiftSpool  *spool;			/* a stream of a range of a parallel build: the bytes go to this file, not to pages */
 };
 
 Relation
@@ -517,11 +517,11 @@ sift_sw_begin(SiftWriteTarget *wt, uint64 gen)
 }
 
 SiftStreamWriter *
-sift_sw_begin_spool(BufFile *file)
+sift_sw_begin_spool(SiftSpool *spool)
 {
 	SiftStreamWriter *sw = palloc0(sizeof(SiftStreamWriter));
 
-	sw->spool = file;
+	sw->spool = spool;
 	return sw;
 }
 
@@ -636,7 +636,7 @@ sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len)
 
 	if (sw->spool)
 	{
-		BufFileWrite(sw->spool, data, len);
+		sift_spool_write(sw->spool, data, len);
 		sw->pos += len;
 		return;
 	}

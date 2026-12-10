@@ -139,7 +139,16 @@ spill(BuildState *bs)
 	if (bs->home.fileset == NULL)
 		run = sift_inv_spill(bs->inv);
 	else
-		run = sift_inv_spill_shared(bs->inv, bs->home.fileset, bs->home.worker, bs->home.nfiles++);
+	{
+		Size		offset = bs->run_used + MAXALIGN(sizeof(SiftBuildRun));
+		Size		capacity = bs->shared->run_capacity;
+		uint8	   *arena = sift_build_run_memory(bs->shared, bs->home.worker);
+
+		run = sift_inv_spill_shared(bs->inv, bs->home.fileset, bs->home.worker, bs->home.nfiles++,
+									offset < capacity ? arena + offset : NULL, offset < capacity ? capacity - offset : 0);
+		if (run->data)
+			bs->run_used = MAXALIGN(offset + run->bytes);
+	}
 	bs->runs[bs->nruns++] = run;
 	while ((m = block_runs(bs->runs, bs->nruns)) >= fanin)
 		bs->nruns = merge_block(bs, m, fanin, &lim);
@@ -179,13 +188,76 @@ runs_df(SiftRun **runs, int nruns)
 	return df;
 }
 
-/* After the scan the progress counts the docs of the segments written, of all that were analyzed */
+static void
+progress_merge(uint64 done, uint64 total)
+{
+	int			params[] = {PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE};
+	int64		values[] = {total, done};
+
+	pgstat_progress_update_multi_param(lengthof(params), params, values);
+#ifdef SIFT_TESTING
+	if (done == PROGRESS_DOCS && done < total)
+		TEST_PHASE_GATE(PHASE_MERGE_PROGRESS);
+	if (done == total)
+		TEST_PHASE_GATE(PHASE_MERGE_DONE);
+#endif
+}
+
+static void
+progress_write(BuildState *bs)
+{
+	if (bs->scanned)
+	{
+		int			params[] = {PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
+			PROGRESS_SCAN_BLOCKS_TOTAL, PROGRESS_SCAN_BLOCKS_DONE};
+		int64		values[] = {bs->write_docs, bs->written, bs->write_blocks, (int64) ((double) bs->written * bs->write_blocks / Max(bs->write_docs, 1))};
+
+		pgstat_progress_update_multi_param(lengthof(params), params, values);
+	}
+	progress_phase(bs, PHASE_WRITE);
+}
+
+static bool
+write_ranges(BuildState *bs, SiftRun **runs, int nruns)
+{
+	if (!bs->shared)
+		return false;
+	if (TEST_KNOB(sift_test_range_bytes, 0) > 0)
+		return true;
+	for (int i = 0; i < nruns; i++)
+		if (!runs[i]->data)
+			return true;
+	return false;
+}
+
+void
+progress_segment(void *arg, uint64 docs)
+{
+	BuildState *bs = arg;
+	uint64		done = bs->written + docs;
+	int			params[] = {PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_SCAN_BLOCKS_DONE};
+	int64		values[] = {done, (int64) ((double) done * bs->write_blocks / Max(bs->write_docs, 1))};
+
+	if (!bs->scanned)
+		return;
+	pgstat_progress_update_multi_param(lengthof(params), params, values);
+#ifdef SIFT_TESTING
+	if (docs == PROGRESS_DOCS)
+		TEST_PHASE_GATE(PHASE_WRITE_PROGRESS);
+#endif
+}
+
 static void
 progress_written(BuildState *bs, const SiftSegEntry *entry)
 {
+	progress_segment(bs, entry->ndocs);
 	bs->written += entry->ndocs;
-	if (bs->scanned)
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, bs->written);
+}
+
+static int
+group_fanin(BuildState *bs, bool ranges)
+{
+	return sift_merge_fanin(ranges ? bs->shared->budget : bs->budget);
 }
 
 /* Writes the docs gathered since the last boundary as one or more segments */
@@ -202,21 +274,22 @@ end_segment(BuildState *bs)
 	int			wide_room = SIFT_DIR_WIDE_MAX - bs->nsegs - (bs->nbounds - bs->nextbound);
 
 	int			phase = bs->phase;
+	RunHome		tmp = {0};
+	RunHome    *home = bs->shared ? &bs->home : &tmp;
 
-	progress_phase(bs, PHASE_MERGE);
 	if (bs->nruns == 0)
 	{
-		if (!sift_inv_empty(bs->inv))
+		if (bs->inv && !sift_inv_empty(bs->inv))
 		{
 			entry = next_entry(bs, &gen);
-			progress_phase(bs, PHASE_WRITE);
-			sift_inv_write(bs->inv, bs->wt, gen, &bs->ref, entry);
+			progress_write(bs);
+			sift_inv_write_tracked(bs->inv, bs->wt, gen, &bs->ref, entry, progress_segment, bs);
 			progress_written(bs, entry);
 		}
 		progress_phase(bs, bs->scanned ? PHASE_WRITE : phase);
 		return;
 	}
-	if (!sift_inv_empty(bs->inv))
+	if (bs->inv && !sift_inv_empty(bs->inv))
 		spill(bs);
 	ereport(DEBUG2, errmsg("sift index \"%s\": merging %d runs into segments", RelationGetRelationName(bs->index), bs->nruns));
 	/*
@@ -238,21 +311,43 @@ end_segment(BuildState *bs)
 		}
 		lim.df *= 2;
 	}
+	if (bs->scanned)
+	{
+		home->merge_done = home->merge_total = 0;
+		for (int i = 0, last; i < bs->nruns; i = last)
+		{
+			int			n;
+			bool		ranges;
+
+			last = group_end(bs->runs, i, bs->nruns, &lim);
+			n = last - i;
+			ranges = write_ranges(bs, bs->runs + i, n);
+			home->merge_total += sift_shrink_work(bs->runs + i, n, group_fanin(bs, ranges), bs->budget);
+		}
+		home->progress = progress_merge;
+	}
 	while (first < bs->nruns)
 	{
 		int			last = group_end(bs->runs, first, bs->nruns, &lim);
-		RunHome		tmp = {0};
-		int			n;
+		int			n = last - first;
+		bool		ranges = write_ranges(bs, bs->runs + first, n);
+		int			fanin = group_fanin(bs, ranges);
 
-		progress_phase(bs, PHASE_MERGE);
-		n = sift_shrink_runs(bs->runs + first, last - first, sift_merge_fanin(bs->budget), bs->budget, bs->shared ? &bs->home : &tmp);
+		if (n > fanin)
+		{
+			if (home->progress)
+				progress_merge(home->merge_done, home->merge_total);
+			progress_phase(bs, PHASE_MERGE);
+			n = sift_shrink_runs(bs->runs + first, n, fanin, bs->budget, home);
+		}
 		entry = next_entry(bs, &gen);
-		progress_phase(bs, PHASE_WRITE);
-		if (!bs->shared || !sift_ranges_write(bs, bs->runs + first, n, gen, entry))
-			sift_runs_write(bs->runs + first, n, bs->wt, gen, &bs->ref, entry);
+		progress_write(bs);
+		if (!ranges || !sift_ranges_write(bs, bs->runs + first, n, gen, entry))
+			sift_runs_write_tracked(bs->runs + first, n, bs->budget, bs->wt, gen, &bs->ref, entry, progress_segment, bs);
 		progress_written(bs, entry);
 		first = last;
 	}
+	SIFT_INVARIANT(!bs->scanned || home->merge_done == home->merge_total, "sift: build run merge work did not match its plan");
 	bs->nruns = 0;
 	progress_phase(bs, bs->scanned ? PHASE_WRITE : phase);
 }
@@ -292,7 +387,7 @@ flush_page(BuildState *bs)
 	if (bs->ndocs > 0)
 		check_order(bs, &bs->docs[0].tid);
 	for (int i = 0; i < bs->ndocs; i++)
-		analyze_doc(bs, &bs->docs[i].tid, bs->text.data + bs->docs[i].off, bs->docs[i].len, bs->docs[i].keyed ? &bs->docs[i].key : NULL);
+		analyze_doc(bs, &bs->docs[i], bs->text.data + bs->docs[i].off);
 	bs->ndocs = 0;
 	resetStringInfo(&bs->text);
 	sift_analyzer_reset(bs->an);
