@@ -14,7 +14,7 @@ CREATE OR REPLACE VIEW sift.workers AS
 		   h.last_ok, h.last_job, h.last_ms, h.failures_total,
 		   qs.quarantined, qs.since AS quarantined_since, qs.reason AS quarantine_reason
 	FROM pg_class c
-	JOIN pg_am a ON a.oid = c.relam AND a.amname IN ('sift', 'sift_col')
+	JOIN pg_am a ON a.oid = c.relam AND a.amname IN ('sift', 'sift_col', 'sift_proj', 'sift_preagg', 'sift_scope')
 	JOIN pg_index i ON i.indexrelid = c.oid AND i.indisready
 	CROSS JOIN LATERAL sift._quarantine_state(c.oid) qs
 	LEFT JOIN LATERAL (SELECT c.oid WHERE NOT qs.quarantined) r ON true
@@ -29,7 +29,7 @@ CREATE OR REPLACE VIEW sift.workers AS
 	JOIN pg_am a ON a.oid = c.relam AND a.amname = 'sift_table'
 	CROSS JOIN LATERAL sift.worker_state(c.oid) w
 	WHERE c.relkind IN ('r', 'm') AND sift._may_inspect(c.oid) AND w.segments IS NOT NULL;
-COMMENT ON VIEW sift.workers IS 'One row per sift and sift_col index and per sift_table the caller can look at: segments, write buffers, whether maintenance runs, the failures in a row, the next retry, the last error, why a sift_col index would be rewritten, the last step that ended well, and whether the index is out of service (quarantined, since when and why).';
+COMMENT ON VIEW sift.workers IS 'One row per sift, sift_col, sift_proj, sift_preagg and sift_scope index and per sift_table the caller can look at: segments, write buffers, whether maintenance runs, the failures in a row, the next retry, the last error, why a sift_col index would be rewritten, the last step that ended well, and whether the index is out of service (quarantined, since when and why).';
 
 -- The maintenance jobs that run now, one row each: a rewrite, a merge, a promotion, the merges of a VACUUM, whether a worker or a session runs them. The slots are in shared memory (nothing on disk) and a job is listed while it runs.
 CREATE FUNCTION sift._progress(OUT pid int4, OUT index oid, OUT job text, OUT phase text, OUT segments_done int8, OUT segments_total int8, OUT bytes_written int8, OUT started timestamptz)

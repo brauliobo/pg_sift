@@ -5,6 +5,7 @@
 -- The declared paths of the sift_tables (5.0) and the named projections (5.0) are dumped like the other per-table definitions: a row of a table that is gone (a stale OID prints as a number) is never written
 SELECT pg_catalog.pg_extension_config_dump('sift.table_paths', 'WHERE relid::pg_catalog.oid IN (SELECT oid FROM pg_catalog.pg_class)');
 SELECT pg_catalog.pg_extension_config_dump('sift.projections', 'WHERE pg_catalog.to_regclass(source) IS NOT NULL');
+COMMENT ON TABLE sift.projections IS '@deprecated Use sift_proj and sift_preagg indexes for new projections and rollups.';
 
 -- Whether a part of a sift_table of Format 2.0 was written before the key_order or the paths the table has now: the options apply to new writes at once and to the parts as they are rewritten
 CREATE OR REPLACE FUNCTION sift_internal.table_options_unapplied(rel regclass) RETURNS bool
@@ -14,6 +15,13 @@ COMMENT ON FUNCTION sift_internal.table_options_unapplied(regclass) IS 'Internal
 CREATE OR REPLACE FUNCTION sift_internal.derived_lag(rel regclass) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_derived_lag' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp;
 COMMENT ON FUNCTION sift_internal.derived_lag(regclass) IS 'Internal: describes base or pairs changes awaiting refresh for a readable derived index';
+
+-- What sift.health and sift.activity say of the shared memory is for the roles that may read it (pg_read_all_stats); for another role the pool rows are not there, as the sift.shared_memory functions refuse it
+CREATE OR REPLACE FUNCTION sift_internal.shared_memory_pools_visible(OUT pool text, OUT limit_bytes int8, OUT used_bytes int8, OUT peak_bytes int8, OUT util_pct numeric(5,2), OUT evictions int8,
+																	 OUT refusals int8, OUT shared bool, OUT reason text)
+	RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_shared_memory_pools_visible' LANGUAGE C STABLE;
+COMMENT ON FUNCTION sift_internal.shared_memory_pools_visible() IS 'Internal: the rows of sift.shared_memory_pools() for a member of pg_read_all_stats, none for another role';
 
 -- sift.health: one row per thing to do, error first, then warn, then info; no row when everything is as it should be. action_sql is a statement to run (or a setting to change).
 -- Format 1 is never an error: a sift_col index or sift_table of Format 1 is listed once as info, with the optional upgrade.
@@ -26,16 +34,16 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT coalesce((SELECT setting FROM pg_settings WHERE name = 'sift.async_maintenance'), 'on') = 'off' AS async_off,
 			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb
 	), st AS MATERIALIZED (
-		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
+		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
 			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
-		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
+		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
 										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, live_rows int8, last_maint_at timestamptz,
 										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
-		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 THEN s.relation END) w ON true
+		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 AND s.am IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) w ON true
 	), found AS (
 		SELECT s.relation, 'info' AS severity, 'format_upgrade_available' AS check_name,
 			   'Format 1.x (fully supported; optional REINDEX INDEX CONCURRENTLY upgrades to Format 2.0)' AS detail,
@@ -53,6 +61,20 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   CASE WHEN s.am = 'sift_table' THEN format('SELECT * FROM sift.check(%L);', s.relation::text)
 					ELSE format('REINDEX INDEX CONCURRENTLY %s;', s.relation) END
 		FROM st s WHERE s.quarantined
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_detached', 'No covering Format 2 base is bound. Create or identify a covering sift_col index, then bind it.',
+			   format('ALTER INDEX %s SET (base = %L);', s.relation, 'auto')
+		FROM st s WHERE s.state = 'detached'
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_stale', 'The derived index was built for a different base or definition and needs a refresh',
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s WHERE s.state = 'stale'
+		UNION ALL
+		SELECT s.relation, 'warn', 'derived_lag', d.detail,
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s CROSS JOIN LATERAL sift_internal.derived_lag(
+			CASE WHEN s.state IN ('ready', 'failing') AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) d(detail)
+		WHERE d.detail IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'error', 'index_invalid', 'Interrupted concurrent index build left an invalid index',
 			   format('DROP INDEX CONCURRENTLY %s;', s.relation)
@@ -74,9 +96,10 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		FROM st s WHERE s.am = 'sift_table' AND s.format_major >= 2 AND NOT s.quarantined AND sift_internal.table_options_unapplied(s.relation)
 		UNION ALL
 		SELECT s.relation, 'warn', 'tail_shrink_blocked',
-			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), s.shrink_blocked_by),
-			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
-		FROM st s WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
+			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), coalesce(b.what, s.shrink_blocked_by)),
+			   coalesce(b.action, format('SELECT * FROM sift.maintain(%L);', s.relation::text))
+		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined AND s.am IN ('sift_col', 'sift_table') THEN s.relation END) b ON true
+		WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'warn', 'high_dead_rows', format('%s%% dead rows (%s rows)', s.dead_pct, s.dead_rows),
 			   CASE WHEN c.async_off THEN 'ALTER SYSTEM SET sift.async_maintenance = on; SELECT pg_reload_conf();'
@@ -97,12 +120,38 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('VACUUM %s;', s.table_name)
 		FROM st s WHERE s.am = 'sift_col' AND s.relpages >= 64 AND s.relallvisible::numeric / s.relpages < 0.5
 		UNION ALL
-		SELECT NULL::regclass, 'info', 'shared_cache_pressure',
-			   format('Shared cache (%s) at %s%% utilization (%s refusals)', pg_size_pretty(sum(p.limit_bytes)),
-					  round(100.0 * sum(p.used_bytes) / sum(p.limit_bytes)), sum(p.refusals)),
+		SELECT s.relation, 'info', 'parallel_gather_disabled',
+			   format('max_parallel_workers_per_gather = 0: every scan of these %s runs in one process', pg_size_pretty(s.size_bytes)),
+			   'ALTER SYSTEM SET max_parallel_workers_per_gather = 2; SELECT pg_reload_conf();'
+		FROM st s WHERE s.format_major >= 2 AND s.size_bytes > 104857600 AND current_setting('max_parallel_workers_per_gather')::int = 0
+		UNION ALL
+		SELECT s.relation, 'info', 'deprecated_reloptions',
+			   format('Options of Format 1 that Format 2.0 no longer documents: %s', string_agg(format('%s (%s)', o.name, o.successor), ', ' ORDER BY o.name)),
+			   format('ALTER INDEX %s RESET (%s);', s.relation, string_agg(o.name, ', ' ORDER BY o.name))
+		FROM st s JOIN pg_class c ON c.oid = s.relation
+		CROSS JOIN LATERAL (SELECT split_part(x, '=', 1) AS name, sift_internal.removed_col_options() ->> split_part(x, '=', 1) AS successor,
+								   split_part(x, '=', 2) ~ '^auto(:|$)' AS built FROM unnest(c.reloptions) x) o
+		WHERE s.am = 'sift_col' AND s.format_major >= 2 AND o.successor IS NOT NULL AND NOT o.built
+		GROUP BY s.relation
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'shared_cache_pressure',
+			   format('Shared cache pool %s (%s) at %s%% utilization (%s evictions, %s refusals%s)', p.pool, pg_size_pretty(p.limit_bytes), p.util_pct, p.evictions, p.refusals,
+					  CASE WHEN NOT p.shared THEN ', not shared: ' || coalesce(p.reason, 'no shared memory') ELSE '' END),
 			   format('ALTER SYSTEM SET sift.shared_cache_kb = %L; SELECT pg_reload_conf();', (SELECT shared_kb * 2 FROM cfg) || 'kB')
-		FROM sift.shared_memory_pools() p
-		WHERE rel IS NULL HAVING sum(p.limit_bytes) > 0 AND (sum(p.refusals) > 0 OR bool_or(NOT p.shared) OR 100.0 * sum(p.used_bytes) / sum(p.limit_bytes) >= 90)
+		FROM sift_internal.shared_memory_pools_visible() p
+		WHERE rel IS NULL AND p.limit_bytes > 0 AND (p.util_pct >= 90 OR p.refusals > 0 OR NOT p.shared)
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'maint_workers_starved',
+			   format('sift.async_maintenance is on but no maintenance worker can start (sift.max_maint_workers = %s, max_worker_processes = %s)',
+					  current_setting('sift.max_maint_workers'), current_setting('max_worker_processes')),
+			   'ALTER SYSTEM SET sift.max_maint_workers = 2; SELECT pg_reload_conf();'
+		FROM sift_internal.maint_pacer() p CROSS JOIN cfg c
+		WHERE rel IS NULL AND NOT c.async_off AND p.workers_max = 0
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'shared_preload_missing',
+			   'pg_sift is not in shared_preload_libraries: the maintenance launcher that starts with the server and the heartbeat of the standby horizon are off (sessions start the workers they need); restart the server after the change',
+			   format('ALTER SYSTEM SET shared_preload_libraries = %L;', concat_ws(', ', nullif(current_setting('shared_preload_libraries'), ''), 'pg_sift'))
+		WHERE rel IS NULL AND NOT sift_internal.preloads('shared_preload_libraries')
 		UNION ALL
 		SELECT NULL::regclass, 'info', 'extension_not_preloaded', 'pg_sift is not preloaded; the first statement of each session is planned twice', sift_internal.preload_hint()
 		WHERE rel IS NULL AND sift_internal.preload_hint() IS NOT NULL
@@ -174,9 +223,9 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
 	), shm AS (
-		SELECT coalesce(sum(p.used_bytes), 0)::int8 AS used, coalesce((SELECT setting::int8 * 1024 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 0)::int8 AS lim,
-			   coalesce(sum(p.refusals), 0)::int8 AS refusals
-		FROM sift.shared_memory_pools() p
+		SELECT sum(p.used_bytes)::int8 AS used, CASE WHEN count(p.pool) > 0 THEN (SELECT setting::int8 * 1024 FROM pg_settings WHERE name = 'sift.shared_cache_kb') END AS lim,
+			   sum(p.refusals)::int8 AS refusals
+		FROM sift_internal.shared_memory_pools_visible() p
 	), q AS (
 		SELECT j.*, greatest(extract(epoch FROM clock_timestamp() - j.started_at), 0) AS elapsed_s, a.wait_event
 		FROM sift_internal.maint_queue() j
