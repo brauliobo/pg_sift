@@ -166,7 +166,8 @@ SCENARIOS+=(
 	"f2_compact~$F2@@$COL@@DELETE FROM docs WHERE id % 3 = 0@@UPDATE docs SET n = n + 1 WHERE id % 7 = 0~$F2@@VACUUM docs"
 	"f2_tier~$F2TIER~$F2@@VACUUM docs"
 	"f2_scope_build~$F2@@$GP~$F2@@$SCOPEIX"
-	"f2_scope_refill~$F2@@$GP@@$SCOPEIX@@$(more 6001 8000)~$F2@@UPDATE gp SET t = 7 WHERE g = 0@@SELECT sift.col_maintain('docs_sc')"
+	# an overlay serves fewer than SIFT_SCOPE_DUE_PAIR_EDITS members, so the refill moves that many
+	"f2_scope_refill~$F2@@$GP@@INSERT INTO gp SELECT 1000 + i, 1 FROM generate_series(0, 1023) i@@$SCOPEIX@@$(more 6001 8000)~$F2@@UPDATE gp SET t = t + 10 WHERE g >= 1000@@SELECT sift.col_maintain('docs_sc')"
 	"f2_col_delta~$F2DELTA~$F2@@UPDATE tbl SET n = n + 1 WHERE id % 50 = 0; UPDATE tbl_h SET n = n + 1 WHERE id % 50 = 0"
 )
 # deletion records (core/f1/tomb/dv.h): a committed statement deletes a fifth of the rows of an index that tracks its changes, so that the log holds records; the VACUUM and the fold clear their rows and drop them, the merge carries them to marks
