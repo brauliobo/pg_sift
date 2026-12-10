@@ -400,7 +400,9 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	floor = sift_struct_epoch_floor();
 	if (floor == 0)
 		return 0;
-	replayed = RelationNeedsWAL(rel) ? sift_standby_replay_floor() : PG_UINT64_MAX;
+	/* A file created here is invisible to a standby, so its retired pages need not wait for replay. */
+	replayed = RelationNeedsWAL(rel) && rel->rd_createSubid == InvalidSubTransactionId &&
+		rel->rd_newRelfilelocatorSubid == InvalidSubTransactionId ? sift_standby_replay_floor() : PG_UINT64_MAX;
 	holdoff = InterruptHoldoffCount;
 	x = palloc0(sizeof(*x));
 	PG_TRY();

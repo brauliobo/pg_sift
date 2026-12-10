@@ -50,6 +50,7 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
+#include "core/maint/maint.h"
 #include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
@@ -957,6 +958,9 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_fsm_mark_clean_init(index);
 	if (tiny || sift_f2_scoped(index))
 		(void) sift_compact_pack_tails(index);
+	/* A standby skips the cut below. Retired pages of this new file would stay pending until it replays. */
+	if (sift_maint_standby_blocks_tail())
+		(void) sift_fsm_reclaim(index);
 	(void) sift_fsm_tail_shrink(index, false);
 #ifdef SIFT_TESTING
 	if (info->ii_Concurrent)
