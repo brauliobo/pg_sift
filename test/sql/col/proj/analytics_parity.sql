@@ -57,6 +57,9 @@ SELECT a_parity();
 UPDATE a SET qty = (qty + 1) % 90 WHERE id % 17 = 0;
 SELECT a_parity();
 VACUUM a;
+SELECT a_parity() \g /dev/null
+-- Routine VACUUM can retain short column delta chains. Fold them into the base before refreshing the stored granules.
+SELECT sift.merge('a_idx', true) \g /dev/null
 SELECT sift.maintain('a_dist') IS NOT NULL AS maintained;
 SELECT a_parity();
 SELECT p_check('distinct served after churn', p_uses('SELECT tenant, count(DISTINCT qty) FROM a GROUP BY tenant', 'a_dist'));

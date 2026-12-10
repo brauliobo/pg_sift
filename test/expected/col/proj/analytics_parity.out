@@ -139,6 +139,9 @@ SELECT a_parity();
 (1 row)
 
 VACUUM a;
+SELECT a_parity() \g /dev/null
+-- Routine VACUUM can retain short column delta chains. Fold them into the base before refreshing the stored granules.
+SELECT sift.merge('a_idx', true) \g /dev/null
 SELECT sift.maintain('a_dist') IS NOT NULL AS maintained;
  maintained 
 ------------
