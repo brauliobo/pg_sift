@@ -19,6 +19,7 @@
 #include "core/sift.h"
 #include "core/ops.h"
 #include "core/quarantine/quarantine.h"
+#include "table/utility/build.h"
 
 static const SiftColFormatOps *const format_ops[] = {[1] = &sift_col_f1_ops, [2] = &sift_col_v2_ops};
 
@@ -92,6 +93,7 @@ route_ambuild(Relation heap, Relation index, IndexInfo *info)
 			ereport(NOTICE, (errmsg("sift_col index \"%s\" will stay in Format 1", sift_col_final_name(index))));
 
 		result = ops->ambuild(heap, index, info);
+		sift_tbl_track_reindex_build(RelationGetRelid(index), info->ii_Concurrent);
 	}
 	PG_FINALLY();
 	{

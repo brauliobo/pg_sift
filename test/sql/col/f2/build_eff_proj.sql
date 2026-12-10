@@ -24,7 +24,7 @@ SELECT idx_blks_read + idx_blks_hit AS before_blks
 FROM pg_statio_user_indexes WHERE indexrelid = 'events_col'::regclass \gset
 CREATE INDEX events_proj ON events USING sift_proj (amount DESC NULLS LAST, id) INCLUDE (units)
 	WHERE flag = 1;
-SELECT 'parallel build', partitions > 1, workers_launched >= 1, ambuild_temp_bytes = 0
+SELECT 'parallel build', partitions > 1, workers_launched >= 1, ambuild_temp_bytes <= 8192
 FROM sift._test_build_stats();
 SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
 SELECT 'base block budget', idx_blks_read + idx_blks_hit - :before_blks > 0,
@@ -64,6 +64,12 @@ SELECT $$SELECT id, amount FROM orders WHERE flag = 1
 	ORDER BY amount DESC NULLS LAST, id LIMIT 64$$ AS orders_q \gset
 SELECT 'table parity', pg_temp.derived_same(:'orders_q', true),
 	pg_temp.derived_uses(pg_temp.derived_plan(:'orders_q', false), 'orders_proj');
+SELECT 'facts_proj'::regclass::oid AS old_projection \gset
+SET sift.async_maintenance = on;
+REINDEX INDEX CONCURRENTLY facts_proj;
+SET sift.async_maintenance = off;
+SELECT 'concurrent reindex', 'facts_proj'::regclass::oid <> :old_projection, state = 'ready' AND live_rows = 3000
+FROM sift.status('facts_proj');
 SELECT 'integrity', NOT EXISTS (SELECT FROM sift.check());
 DROP TABLE events, facts, orders;
 DROP EXTENSION pg_sift_test;

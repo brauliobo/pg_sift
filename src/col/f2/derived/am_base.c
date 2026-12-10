@@ -21,6 +21,7 @@
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/sift.h"
+#include "table/utility/build.h"
 #include "table/utility/validate.h"
 
 static const SiftDerivedOptions *
@@ -297,6 +298,7 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 		result->index_tuples = sift_col_meta_read(index).total_rows;
 	else if (!info->ii_Concurrent)
 		sift_derived_request(index);
+	sift_tbl_track_reindex_build(RelationGetRelid(index), info->ii_Concurrent);
 	sift_derived_base_close(&base, heap);
 	return result;
 }

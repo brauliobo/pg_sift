@@ -1,22 +1,24 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/htup_details.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "catalog/index.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_inherits.h"
-#include "miscadmin.h"
-#include "storage/sinval.h"
-#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
-#include "utils/snapmgr.h"
+#include "utils/syscache.h"
 
 #include "core/catalog.h"
 #include "core/derived.h"
 #include "core/maint/sched.h"
 #include "table/utility/build.h"
+
+static MemoryContext reindex_context;
+static List *reindex_builds;
 
 void
 sift_tbl_wake_built_index(Oid oid)
@@ -55,54 +57,54 @@ sift_tbl_wake_built_index(Oid oid)
 	table_close(heap, AccessShareLock);
 }
 
-static List *
-reindex_ready_indexes(Relation indexes, Oid heapoid, TransactionId xid, List *ready)
+/* Only the top-level REINDEX can run a concurrent build while its callback is registered. */
+void
+sift_tbl_track_reindex_build(Oid oid, bool concurrent)
 {
-	ScanKeyData key;
-	SysScanDesc scan;
-	HeapTuple   tuple;
+	MemoryContext old;
 
-	ScanKeyInit(&key, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
-	scan = systable_beginscan(indexes, IndexIndrelidIndexId, true, SnapshotSelf, 1, &key);
-	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	if (!concurrent || reindex_context == NULL)
+		return;
+	old = MemoryContextSwitchTo(reindex_context);
+	reindex_builds = lappend_oid(reindex_builds, oid);
+	MemoryContextSwitchTo(old);
+}
+
+static List *
+reindex_ready_indexes(TransactionId xid)
+{
+	List	   *ready = NIL;
+	ListCell   *cell;
+
+	foreach(cell, reindex_builds)
 	{
-		Form_pg_index idx = (Form_pg_index) GETSTRUCT(tuple);
+		Oid			oid = lfirst_oid(cell);
+		HeapTuple	tuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(oid));
+		Form_pg_index idx;
 
+		if (!HeapTupleIsValid(tuple))
+			continue;
+		idx = (Form_pg_index) GETSTRUCT(tuple);
 		if (idx->indisvalid && idx->indisready && TransactionIdEquals(HeapTupleHeaderGetXmin(tuple->t_data), xid))
-			ready = lappend_oid(ready, idx->indexrelid);
+		{
+			ready = lappend_oid(ready, oid);
+			reindex_builds = foreach_delete_current(reindex_builds, cell);
+		}
+		ReleaseSysCache(tuple);
 	}
-	systable_endscan(scan);
 	return ready;
 }
 
-/* Each concurrent swap invalidates its heap and publishes a valid replacement in its own transaction. */
+/* Each concurrent swap publishes its replacements in its own transaction. */
 static void
 wake_reindexed(XactEvent event, void *arg)
 {
 	TransactionId xid = GetTopTransactionIdIfAny();
-	SharedInvalidationMessage *msgs;
-	bool        init_file;
-	int         nmsgs;
-	List       *heaps = NIL;
-	List       *ready = NIL;
+	List	   *ready;
 
-	if (event != XACT_EVENT_PRE_COMMIT || !TransactionIdIsValid(xid))
+	if (event != XACT_EVENT_PRE_COMMIT || reindex_builds == NIL || !TransactionIdIsValid(xid))
 		return;
-	nmsgs = xactGetCommittedInvalidationMessages(&msgs, &init_file);
-	for (int i = 0; i < nmsgs; i++)
-		if (msgs[i].id == SHAREDINVALRELCACHE_ID && msgs[i].rc.dbId == MyDatabaseId && OidIsValid(msgs[i].rc.relId))
-			heaps = list_append_unique_oid(heaps, msgs[i].rc.relId);
-	if (msgs != NULL)
-		pfree(msgs);
-	if (heaps != NIL)
-	{
-		Relation indexes = table_open(IndexRelationId, AccessShareLock);
-
-		foreach_oid(heapoid, heaps)
-			ready = reindex_ready_indexes(indexes, heapoid, xid, ready);
-		table_close(indexes, AccessShareLock);
-		list_free(heaps);
-	}
+	ready = reindex_ready_indexes(xid);
 	foreach_oid(oid, ready)
 		sift_tbl_wake_built_index(oid);
 	list_free(ready);
@@ -111,9 +113,10 @@ wake_reindexed(XactEvent event, void *arg)
 bool
 sift_tbl_wake_reindex_begin(void)
 {
-	if (!sift_db_has_extension() || !sift_maint_here_available())
+	if (reindex_context != NULL || !sift_db_has_extension() || !sift_maint_here_available())
 		return false;
 	RegisterXactCallback(wake_reindexed, NULL);
+	reindex_context = PortalContext;
 	return true;
 }
 
@@ -121,4 +124,7 @@ void
 sift_tbl_wake_reindex_end(void)
 {
 	UnregisterXactCallback(wake_reindexed, NULL);
+	list_free(reindex_builds);
+	reindex_builds = NIL;
+	reindex_context = NULL;
 }

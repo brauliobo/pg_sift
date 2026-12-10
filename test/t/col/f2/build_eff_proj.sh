@@ -70,7 +70,6 @@ SELECT enqueued = :before AND (
 	FROM pg_partition_tree('orders_nested') p CROSS JOIN LATERAL sift.status(p.relid) s WHERE p.isleaf
 ) FROM sift._test_maint_stats();
 DROP EVENT TRIGGER create_nested_projection;
-DROP FUNCTION create_nested_projection();
 DROP INDEX orders_nested;
 SQL
 ) || bail "nested CREATE INDEX failed"
@@ -282,5 +281,25 @@ out=$(sql proj "SELECT NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid IN ('o
 check "DETACH preserves the ready projection and leaves the canceled build invalid" test "$out" = t
 check "the detached projection serves the query with exact scan parity" parity orders_second_leaf "$order_leaf"
 sql proj "DROP INDEX orders_canceled" || bail "drop canceled build"
+sql proj <<'SQL' || bail "set up the unrelated REINDEX target"
+CREATE TABLE rebuild_target (id int);
+CREATE INDEX rebuild_target_id ON rebuild_target (id);
+CREATE EVENT TRIGGER create_nested_projection ON ddl_command_start WHEN TAG IN ('REINDEX')
+	EXECUTE FUNCTION create_nested_projection();
+SQL
+for target in 'INDEX CONCURRENTLY rebuild_target_id' 'TABLE CONCURRENTLY rebuild_target'; do
+	out=$(sql proj <<SQL
+SELECT enqueued AS before FROM sift._test_maint_stats() \gset
+REINDEX $target;
+SELECT enqueued = :before AND (
+	SELECT count(*) = 1 AND bool_and(s.state = 'building' AND s.live_rows = 0)
+	FROM pg_partition_tree('orders_nested') p CROSS JOIN LATERAL sift.status(p.relid) s WHERE p.isleaf
+) FROM sift._test_maint_stats();
+DROP INDEX orders_nested;
+SQL
+	) || bail "nested REINDEX trigger failed"
+	check "REINDEX ${target%% *} leaves the unrelated trigger projection unpopulated" test "$out" = t
+done
+sql proj "DROP EVENT TRIGGER create_nested_projection" "DROP FUNCTION create_nested_projection()" || bail "remove the REINDEX trigger"
 check "all relations pass sift.check" test "$(sql proj "SELECT count(*) FROM sift.check()")" = 0
 finish

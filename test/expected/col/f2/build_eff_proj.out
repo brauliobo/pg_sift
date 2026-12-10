@@ -7,4 +7,5 @@ interval predicate|3000
 interval parity|t|t
 remapped predicate|t
 table parity|t|t
+concurrent reindex|t|t
 integrity|t
