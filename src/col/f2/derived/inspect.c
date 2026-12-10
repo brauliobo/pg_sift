@@ -187,6 +187,7 @@ check_storage(void *arg)
 	uint64      bytes = 0;
 	SiftDerivedBase dv_base = {0};
 	bool        check_dv;
+	bool        dv_base_matches = false;
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift check derived part");
 
 	if (kind == SIFT_AM_PROJ)
@@ -212,7 +213,12 @@ check_storage(void *arg)
 	check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_PART_1TO1 &&
 		sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
 	if (check_dv)
+	{
 		dv_base = sift_derived_bind(ctx->heap, index);
+		dv_base_matches = dv_base.rel != NULL &&
+			dv_base.rel->rd_locator.relNumber == ledger.header.base_relnumber &&
+			dv_base.rel->rd_locator.spcOid == ledger.header.base_spc_oid;
+	}
 	for (int i = 0; i < ledger.n; i++)
 	{
 		const SiftDerivedRecord *r = &ledger.records[i];
@@ -257,17 +263,16 @@ check_storage(void *arg)
 			if (check_dv)
 			{
 				BaseDirSeek seek = {.index = index,.src_gen = r->link.src_gen,.ngranules = part->hdr.ngranules};
-				const SiftGranuleDesc *dir = NULL;
 
 				if (sift_part_section(part, SEC_DELVEC) != NULL)
 				{
 					if (dv_base.rel == NULL)
 						SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate deletion vector has no base index.");
-					if (!sift_manifest_any_partition(dv_base.rel, base_dir_match, &seek))
+					if (dv_base_matches && !sift_manifest_any_partition(dv_base.rel, base_dir_match, &seek) &&
+						sift_col_meta_read(dv_base.rel).manifest_version <= ledger.header.synced_base_manifest_version)
 						SIFT_SEG_CORRUPT(index, r->link.src_gen, "The packed pre-aggregate names a base part that is gone.");
-					dir = seek.dir;
 				}
-				(void) sift_preagg_packed_dv(index, r, part, dir);
+				(void) sift_preagg_packed_dv(index, r, part, seek.dir);
 			}
 		}
 		else if (kind == SIFT_AM_PROJ)

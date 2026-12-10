@@ -115,6 +115,16 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 		hdr->ndead_total != record->link.src_ndead || hdr->ndead_total > part->hdr.nrows ||
 		!(hdr->flags & SIFT_DV_FLAG_ALL_SETTLED) || (hdr->flags & ~allowed))
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector header.");
+	if (dir == NULL && len == hdr->stream_len)
+	{
+		uint32 base_len;
+
+		why = sift_dvd_check_stream((const char *) hdr, len, record->link.src_gen, record->link.src_dv_gen, &base_len);
+		if (why != NULL)
+			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector: %s.", why);
+		pfree((void *) hdr);
+		return NULL;
+	}
 	sift_dvd_horizon_open(&hz);
 	dv = sift_dvd_deserialize_packed((const char *) hdr, len, part->hdr.nrows, dir, &hz.ops, &why);
 	if (dv == NULL)
@@ -140,7 +150,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	if (opt == NULL || opt->list_lookup == 0)
 		return true;
 	if (old->link.derived_gen == 0)
-		return !(old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD);
+		return (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));

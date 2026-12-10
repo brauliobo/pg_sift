@@ -512,6 +512,31 @@ SELECT pg_temp.derived_same(:'events_q') AND
 recovered_lookup_parity
 t
 (1 row)
+UPDATE category_map SET category = repeat(kind, 16 * 1024 * 1024);
+SELECT busy FROM sift.maintain('events_items_granule');
+busy
+f
+(1 row)
+SELECT count(*) AS parts_after_lookup_overflow FROM sift.parts('events_items_granule');
+parts_after_lookup_overflow
+0
+(1 row)
+UPDATE category_map SET category = CASE id WHEN 1 THEN 'third' ELSE 'second' END;
+SELECT sift.stats_reset() \g /dev/null
+SELECT busy FROM sift.maintain('events_items_granule');
+busy
+f
+(1 row)
+SELECT value AS rows_rescanned_after_lookup_overflow
+FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+rows_rescanned_after_lookup_overflow
+4096
+(1 row)
+SELECT pg_temp.derived_same(:'events_q') AND
+       pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS lookup_overflow_recovery;
+lookup_overflow_recovery
+t
+(1 row)
 CREATE INDEX events_items_partial ON events USING sift_preagg (tenant_id)
 WITH (unnest = 'events.items', dims = 'category', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'events_lookup') WHERE marker IS NOT NULL;

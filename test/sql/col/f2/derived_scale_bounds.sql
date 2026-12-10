@@ -326,6 +326,20 @@ SELECT sift.maintain('orders_items') \g /dev/null
 SELECT 'lookup refresh', value = 48 * 256, pg_temp.packed_granules(:'packed_items_q') = 64, pg_temp.derived_same(:'packed_items_q')
 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 SELECT 'packed integrity', pg_temp.derived_clean('orders_col', 'orders_map', 'orders_items');
+BEGIN;
+REINDEX INDEX orders_col;
+SELECT 'stale after base reindex', state FROM sift.status('orders_map');
+SELECT 'check after base reindex', count(*) FROM sift.check('orders_map');
+ROLLBACK;
+
+SELECT part_gen AS deleted_part_gen FROM sift.parts('orders_col') WHERE dead_rows = 2 \gset
+DELETE FROM orders WHERE occurred = DATE '2025-01-01';
+VACUUM (INDEX_CLEANUP ON) orders;
+SELECT 'base part removed by vacuum', NOT EXISTS (
+	SELECT FROM sift.parts('orders_col') WHERE part_gen = :deleted_part_gen);
+SELECT 'lag after vacuum', EXISTS (SELECT FROM sift.health('orders_map') WHERE check_name = 'derived_lag');
+SELECT 'check after vacuum', count(*) FROM sift.check('orders_map');
+
 DROP TABLE orders, category_map, vendors;
 DROP VIEW event_io;
 DROP TABLE events, items, org_members, samples;

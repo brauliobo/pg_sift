@@ -42,3 +42,8 @@ map|t|t
 lookup bypass|t|t
 lookup refresh|t|t|t
 packed integrity|t
+stale after base reindex|stale
+check after base reindex|0
+base part removed by vacuum|t
+lag after vacuum|t
+check after vacuum|0
