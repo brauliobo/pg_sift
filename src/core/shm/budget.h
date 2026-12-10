@@ -106,12 +106,11 @@ extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
 extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
 
 /*
- * Multiplexed SHM exit registration so all core/shm and dictshm subsystems share
- * a single PostgreSQL before_shmem_exit slot (preventing MAX_ON_EXITS exhaustion).
+ * Multiplexed SHM exit registration for all Sift subsystems.
  * Non-DSA callbacks run first (LIFO), then DSA detach callbacks (LIFO, while DSM
  * is still attached ahead of dsm_backend_shutdown), then ledger credit return.
  */
-#ifdef SIFT_TEST_CHECK_H
+#if defined(SIFT_TEST_CHECK_H) || defined(SIFT_BC_STANDALONE)
 #include "utils/dsa.h"
 
 static inline void
@@ -154,6 +153,8 @@ sift_shm_drop_context(MemoryContext *cx)
 #include "utils/dsa.h"
 #include "utils/memutils.h"
 
+/* Workers that register startup cleanup move the dispatcher ahead of ShutdownPostgres after connecting. */
+extern void sift_shm_exit_after_connect(void);
 extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
 extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
 extern bool sift_shm_is_exiting(void);

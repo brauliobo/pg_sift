@@ -1,10 +1,3 @@
-/*
- * test/unit/core/maint/sched.c - the queue of core/maint/sched.c on a fake host: one busy database gets as many workers as it has runnable requests (up to the cap), a request that
- * coalesces into a stranded one (no worker is there for it) still starts one, a request put back for a busy lock keeps the worker of its database, and the queue holds a request for every
- * partition of a large server. A worker that starts after its lease lapsed runs for its database on a slot no one took again, and never takes or gives back the slot reserved for another,
- * nor does a kick or a reservation over the shared limit whose slot was reaped meanwhile. A worker that starts on the pid of one that died while the reaper asked is never reaped. A lookup
- * without the lock never reads the queue at a key removed while it probes. A request of a relation a worker steps waits for that step instead of coming back busy.
- */
 #define SIFT_SHM_STANDALONE 1
 
 #include "postgres.h"
@@ -182,6 +175,7 @@ test_busy_keeps_worker(void)
 	SIFT_CHECKF(sift_maint_due_soon(m, &host, 5) && !sift_maint_due_soon(m, &host, 6), "it is due soon in its database only");
 	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
 	SIFT_CHECKF(spawns == 1 && m->worker[spawned.worker].db == 5, "dynamic dispatch gives unserved busy work a worker");
+	SIFT_CHECK(sift_maint_worker_started(m, spawned, 5, 4242, 1));
 	clock_now += SIFT_MAINT_BUSY_US;
 	SIFT_CHECKF(sift_maint_has_work(m, &host, 5, true), "the worker that waited claims it");
 	for (int i = 0; i < 12; i++)
@@ -192,7 +186,11 @@ test_busy_keeps_worker(void)
 	}
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
-	SIFT_CHECKF(!sift_maint_due_soon(m, &host, 5), "a request backed off for its failures keeps no worker");
+	SIFT_CHECKF(!sift_maint_due_soon(m, &host, 5), "a request backed off for its failures is outside the ready horizon");
+	SIFT_CHECK(!sift_maint_worker_handoff(m, &host, &spawned, 5, 4242, 1, false));
+	sift_maint_worker_exit(m, spawned.worker, 4242);
+	sift_maint_dispatch(m, &host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
+	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].db == 5, "dynamic dispatch starts a worker for long backoff");
 }
 
 /* A request of a relation a worker steps waits for that claim to end: another worker would find the lock of its table taken and put it back for SIFT_MAINT_BUSY_US */
@@ -784,32 +782,37 @@ test_l0_backoff_and_watchdog(void)
 	/* Compact stays backed off until its backoff window elapses */
 	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
 
-	/* Backoff-hit watchdog wakes SLAB_FLUSH after SIFT_MAINT_L0_WATCHDOG_HITS coalesces */
 	fresh(4);
-	r = req(7, 2, SIFT_MK_SLAB_FLUSH);
-	r.part_id = 1;
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_SLAB_FLUSH);
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
-	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
-	for (int hit = 1; hit < SIFT_MAINT_L0_WATCHDOG_HITS; hit++)
-		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
-	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_SLAB_FLUSH);
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	const SiftMaintKind drains[] = {SIFT_MK_SLAB_FLUSH, SIFT_MK_PEND_DEL_FOLD};
+	for (int i = 0; i < lengthof(drains); i++)
+	{
+		SiftMaintKind kind = drains[i];
 
-	/* Explicit wake_backoff immediately overrides active PEND_DEL_FOLD backoff */
-	r = req(7, 3, SIFT_MK_PEND_DEL_FOLD);
-	r.part_id = 1;
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD);
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
-	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
-	r.wake_backoff = true;
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD);
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+		r = req(7, 2, kind);
+		r.part_id = 1;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == kind);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+		r.wake_backoff = true;
+		for (int hit = 0; hit <= SIFT_MAINT_L0_WATCHDOG_HITS; hit++)
+			SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+		SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+		clock_now += sift_maint_kind_backoff_us(m, kind, 1);
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == kind);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+		r.wake_backoff = false;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_BUSY));
+		for (int hit = 1; hit < SIFT_MAINT_L0_WATCHDOG_HITS; hit++)
+			SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+		SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == kind);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	}
+	fresh(4);
 
 	/* TRACK_SEAL (P0) claims ahead of COMPACT_PART (P1) */
 	SIFT_CHECK(enq(7, 4, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);

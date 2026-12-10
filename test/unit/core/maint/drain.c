@@ -118,7 +118,7 @@ sift_shm_manifest_invalidate_db(Oid db)
 }
 
 void
-before_shmem_exit(pg_on_exit_callback function, Datum arg)
+sift_shm_register_before_exit(pg_on_exit_callback function, Datum arg)
 {
 	exit_cb = function;
 }

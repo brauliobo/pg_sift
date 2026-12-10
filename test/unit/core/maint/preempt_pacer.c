@@ -406,12 +406,12 @@ test_dynamic_starved_retire_and_handoff(void)
 
 	ran = sift_maint_run(m, &host, 5, 16, step_done, NULL, &yielded);
 	SIFT_CHECKF(ran == 1 && yielded, "sift_maint_run must yield after 1 step when DB 6 is starved (ran=%d yielded=%d)", ran, yielded);
-	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, false),
+	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, false),
 				"without yield, due-soon work on DB 5 keeps the dynamic worker");
 
 	/* When PG has no spare worker slot (spawn_ok=false), keep DB 5's worker alive for its due-soon work */
 	spawn_ok = false;
-	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, true),
+	SIFT_CHECKF(!sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, true),
 				"when handoff spawn fails, dynamic worker must stay alive for DB 5 due-soon work");
 	SIFT_CHECK(pg_atomic_read_u32(&m->active_workers) == 1 && m->worker[t.worker].db == 5);
 
@@ -419,7 +419,7 @@ test_dynamic_starved_retire_and_handoff(void)
 	spawn_ok = true;
 	spawns = 0;
 	last_spawn_db = InvalidOid;
-	SIFT_CHECKF(sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, clock_now, true),
+	SIFT_CHECKF(sift_maint_worker_handoff(m, &host, &t, 5, 4242, 1, true),
 				"on PICK_STARVED yield with spare PG slot, dynamic worker must hand off to DB 6");
 	SIFT_CHECKF(spawns == 1 && last_spawn_db == 6 && m->worker[t.worker].db == 6,
 				"dynamic handoff must spawn starved DB 6 (spawns=%d db=%u)", spawns, last_spawn_db);

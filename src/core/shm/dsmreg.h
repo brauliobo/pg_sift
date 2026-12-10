@@ -30,6 +30,10 @@ extern void *sift_dsm_join(const char *name, Size size, SiftDsmInit init);
 extern void sift_dsm_unmap(const char *name, Size size);
 /* A table of this library that exists, mapped in this backend; NULL where there is none: nothing is made. *size: what the directory records (may be NULL) */
 extern void *sift_dsm_find(const char *name, Size *size);
+#define SIFT_DSM_CODE_ID_BYTES 16
+extern const char *sift_dsm_code_id(void);
+/* Cross-build readers may interpret only stable shared memory layouts. */
+extern void *sift_dsm_find_build(const char *name, const char *build, Size *size);
 /* Entry i of the tables of this library, for sift.shared_memory(): false past the last, an empty name where the entry is free or another library's */
 #define SIFT_DSM_NAME_LEN	40
 extern bool sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size);
@@ -60,7 +64,7 @@ extern void *sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init
 /* sift.test_dsm_fail: parts of table names whose segment cannot be made, as when /dev/shm is full ("bgworker:" before a part: for background workers only) */
 extern PGDLLIMPORT char *sift_test_dsm_fail;
 /* The identity of the library that asks for a table, as a test sets it (sift._test_dsm_layout): a library of another layout */
-extern char sift_dsm_test_build[16];
+extern char sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
 /* Entry i of the directory of the tables (sift._test_dsm_entries): false past the last; a free entry has the handle DSM_HANDLE_INVALID */
 extern uint32 sift_dsm_test_magic(uint32 magic);
 extern void sift_dsm_test_leak_user(void);

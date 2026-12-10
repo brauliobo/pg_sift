@@ -16,6 +16,7 @@
 #include "utils/snapmgr.h"
 
 #include "core/host.h"
+#include "core/shm/budget.h"
 #include "core/parbuild.h"
 #include "core/maint/sched.h"
 
@@ -251,7 +252,7 @@ sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt
 	if (pcxt == NULL)
 	{
 		if (!hooked)
-			before_shmem_exit(members_exit, 0);
+			sift_shm_register_before_exit(members_exit, 0);
 		hooked = true;
 		m->next = members;
 		members = m;

@@ -797,7 +797,7 @@ wbuf_arena_rebuild_enter(Relation index, uint64 gen, int *slot)
 		return ARENA_REBUILD_NO_SLOT;
 	if (!registered)
 	{
-		before_shmem_exit(rebuild_release, 0);
+		sift_shm_register_before_exit(rebuild_release, 0);
 		registered = true;
 	}
 	ConditionVariablePrepareToSleep(&a->rebuilt);

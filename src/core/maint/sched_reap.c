@@ -6,6 +6,19 @@
 
 #include "datatype/timestamp.h"
 
+bool
+sift_maint_worker_starts_blocked(SiftMaintShmem *m)
+{
+	if (pg_atomic_read_u32(&m->incompatible) == 0)
+		return false;
+	sift_maint_begin(m);
+	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
+		if (m->worker[w].state == 1)
+			sift_maint_worker_free(m, w);
+	sift_maint_end(m);
+	return true;
+}
+
 /* The claim of a pid that will not complete it goes back to the queue; a failed step backs off, as an error of the step does */
 static int
 release_pid_locked(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed)

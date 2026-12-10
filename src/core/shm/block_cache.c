@@ -292,11 +292,7 @@ bc_area_attach(BcCtrl *c, bool create)
 		bc_area = a;
 		if (!bc_exit_registered)
 		{
-#ifdef SIFT_BC_STANDALONE
-			before_shmem_exit(bc_area_leave, 0);
-#else
 			sift_shm_register_dsa_exit(bc_area_leave, 0);
-#endif
 			bc_exit_registered = true;
 		}
 	}

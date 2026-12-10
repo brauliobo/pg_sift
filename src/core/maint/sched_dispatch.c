@@ -1,13 +1,12 @@
 #include "core/maint/sched_pick.h"
-
 #include "datatype/timestamp.h"
 
-/* In dynamic mode a worker owns the wake for a pacer deferral or a request due before the idle horizon. */
+/* In dynamic mode workers own the wake for deferred requests. */
 static SiftMaintKick
 kick_deferred(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip, SiftMaintKick kick)
 {
 	TimestampTz now = host->now();
-	SiftMaintDeferDbs defer = {.skip = skip,.ready_by = now + SIFT_MAINT_DEFER_US};
+	SiftMaintDeferDbs defer = {.skip = skip,.ready_by = PG_INT64_MAX};
 	SiftPacerTier tier;
 	Oid db;
 	int i;
@@ -38,12 +37,12 @@ dispatch_one(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, O
 }
 
 bool
-sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, TimestampTz now, bool yielded)
+sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded)
 {
 	bool		due;
 
 	sift_maint_begin(m);
-	due = sift_maint_due_soon_idx(m, db, now + SIFT_MAINT_DEFER_US);
+	due = sift_maint_due_soon_idx(m, db, PG_INT64_MAX);
 	if (due && !yielded)
 	{
 		sift_maint_end(m);

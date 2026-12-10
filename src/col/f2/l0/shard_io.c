@@ -2,6 +2,7 @@
  * col/f2/l0/shard_io.c - the hot partitions of the micro-slab (col/f2/l0/shard_dir.h): the shared table of the directories that writers go to without a lock of the partition, the
  * group commit of their appends, the promotion of a partition whose lock the writers contend for, and the flush of a directory.
  */
+#include "core/shm/budget.h"
 #include "core/host.h"
 
 #include "access/transam.h"
@@ -110,7 +111,7 @@ table_try(void)
 
 		if (raw == NULL)
 			return NULL;
-		before_shmem_exit(release_held, 0);
+		sift_shm_register_before_exit(release_held, 0);
 		table = table_base(raw);
 		sift_tranche_register(table->hot.claim_lock.tranche, TRANCHE_NAME);
 	}

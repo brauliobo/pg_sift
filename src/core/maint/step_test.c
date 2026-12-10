@@ -12,13 +12,16 @@
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
 #include "storage/latch.h"
+#include "storage/shmem.h"
 #include "tcop/tcopprot.h"
 #include "utils/wait_event.h"
 #include "utils/builtins.h"
+#include "utils/timestamp.h"
 
 #include "core/derived.h"
 #include "core/inspect.h"
 #include "core/maint/sched.h"
+#include "core/shm/dsmreg.h"
 #include "core/sql/sql.h"
 #include "core/worker.h"
 
@@ -32,6 +35,55 @@ PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers);
 PG_FUNCTION_INFO_V1(sift_test_maint_rescan);
+
+PG_FUNCTION_INFO_V1(sift_test_maint_delay);
+PG_FUNCTION_INFO_V1(sift_test_maint_build);
+PG_FUNCTION_INFO_V1(sift_test_exhaust_main_shmem);
+
+static TimestampTz
+delayed_now(void)
+{
+	return GetCurrentTimestamp() + SIFT_MAINT_DEFER_US + USECS_PER_SEC;
+}
+
+Datum
+sift_test_maint_delay(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintHost host = sift_maint_server_host;
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = SIFT_MK_SLAB_FLUSH,.tier = SIFT_TIER_P0};
+	SiftMaintClaim claim;
+
+	if (m == NULL || sift_maint_enqueue(m, &host, &req) != SIFT_ENQ_QUEUED ||
+		!sift_maint_claim(m, &host, MyDatabaseId, true, &claim))
+		elog(ERROR, "the test could not claim its maintenance request");
+	host.now = delayed_now;
+	if (!sift_maint_complete(m, &host, &claim, SIFT_MSTEP_FAILED))
+		elog(ERROR, "the test could not defer its maintenance request");
+	sift_maint_wake_here();
+	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_maint_build(PG_FUNCTION_ARGS)
+{
+	const char *build = text_to_cstring(PG_GETARG_TEXT_PP(0));
+
+	if (strlcpy(sift_dsm_test_build, build, sizeof(sift_dsm_test_build)) >= sizeof(sift_dsm_test_build))
+		elog(ERROR, "the test build ID is too long");
+	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_exhaust_main_shmem(PG_FUNCTION_ARGS)
+{
+	Size bytes = 0;
+
+	for (Size chunk = 1 << 20; chunk != 0; chunk >>= 1)
+		while (ShmemAllocNoError(chunk) != NULL)
+			bytes += chunk;
+	PG_RETURN_INT64(bytes);
+}
 
 PG_FUNCTION_INFO_V1(sift_test_maint_pg_worker);
 extern PGDLLEXPORT void sift_test_maint_pg_worker_main(Datum main_arg);
@@ -169,8 +221,8 @@ sift_test_maint_budgeted_step(PG_FUNCTION_ARGS)
 	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),.tier = SIFT_TIER_P1};
 	const uint64 seed = PG_GETARG_INT32(2);
 	const uint64 wal_at = pgWalUsage.wal_bytes;
-	Datum		v[3];
-	bool		n[3] = {0};
+	Datum		v[4];
+	bool		n[4] = {0};
 
 	(void) sift_maint_step_begin();
 	pgWalUsage.wal_bytes += seed;
@@ -190,6 +242,7 @@ sift_test_maint_budgeted_step(PG_FUNCTION_ARGS)
 		v[0] = BoolGetDatum(step == SIFT_MSTEP_MORE);
 		v[1] = Int64GetDatum(sift_maint_step_bytes());
 		v[2] = Int64GetDatum(pgWalUsage.wal_bytes - wal_at - seed);
+		v[3] = BoolGetDatum(step == SIFT_MSTEP_BUSY);
 	}
 	PG_FINALLY();
 	{

@@ -15,6 +15,7 @@
 #include "storage/procarray.h"
 #include "utils/memutils.h"
 
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/uniq/shm.h"
 #include "core/dispatch.h"
@@ -396,7 +397,7 @@ owned_ensure(void)
 	sift_xact_touch();
 	if (!registered)
 	{
-		before_shmem_exit(uniq_exit, 0);
+		sift_shm_register_before_exit(uniq_exit, 0);
 		sift_xact_callback(uniq_xact, NULL);
 		sift_subxact_callback(uniq_subxact, NULL);
 		registered = true;

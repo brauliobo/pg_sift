@@ -3,6 +3,7 @@
  * merge of a partition into an engine state. The morsels are those of core/par/morsel.h over the parts of the scan (the shared block holds the parts, one ref each); the engine decides
  * what a morsel is (group.c: the granules of a part of a sift_col index or of a sift_table, col/f2/sink/sink.h).
  */
+#include "core/shm/budget.h"
 #include "core/host.h"
 
 #include "access/parallel.h"
@@ -144,7 +145,7 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 
 	if (!hooked)
 	{
-		before_shmem_exit(guarded_exit, 0);
+		sift_shm_register_before_exit(guarded_exit, 0);
 		sift_xact_callback(guarded_xact_end, NULL);
 		hooked = true;
 	}

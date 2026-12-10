@@ -618,7 +618,7 @@ sift_col_track_orphans_main(Datum main_arg)
 		}
 		(void) LockAcquire(&tag, ExclusiveLock, true, false);
 	}
-	before_shmem_exit(orphan_worker_exit, (Datum) 0);
+	sift_shm_register_before_exit(orphan_worker_exit, (Datum) 0);
 	if (shm != NULL)
 	{
 		TimestampTz now = GetCurrentTimestamp();

@@ -609,6 +609,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					}
 				if (sift_maint_step_spent(budget))
 					r = SIFT_MSTEP_MORE;
+				else if (r == SIFT_MSTEP_MORE && !progress)
+					r = SIFT_MSTEP_BUSY;
 				pfree(mr.entries);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:

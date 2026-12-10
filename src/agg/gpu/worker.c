@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "miscadmin.h"
+#include "core/shm/budget.h"
 #include "core/sift.h"
 #include "postmaster/bgworker.h"
 #include "storage/ipc.h"
@@ -561,7 +562,7 @@ sift_gpu_worker_main(pg_attribute_unused() Datum main_arg)
 	worker = &w;
 	if (!worker_claim(w.shm))
 		proc_exit(0);
-	before_shmem_exit(worker_exit, PointerGetDatum(w.shm));
+	sift_shm_register_before_exit(worker_exit, PointerGetDatum(w.shm));
 	w.shm->worker_procno = MyProcNumber;
 	heartbeat(w.shm);
 	worker_loop(&w, &extra);

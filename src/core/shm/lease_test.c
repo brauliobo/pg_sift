@@ -23,6 +23,7 @@ PG_FUNCTION_INFO_V1(sift_test_lease_maint);
 PG_FUNCTION_INFO_V1(sift_test_lease_mix);
 PG_FUNCTION_INFO_V1(sift_test_lease_stat);
 PG_FUNCTION_INFO_V1(sift_test_tid_lease_claiming);
+PG_FUNCTION_INFO_V1(sift_test_tid_lease_claims);
 PG_FUNCTION_INFO_V1(sift_test_epoch_last_slot);
 
 static void
@@ -49,6 +50,17 @@ sift_test_tid_lease_claiming(PG_FUNCTION_ARGS)
 		}
 	}
 	PG_RETURN_BOOL(false);
+}
+
+Datum
+sift_test_tid_lease_claims(PG_FUNCTION_ARGS)
+{
+	Table	   *t = sift_shm_registry();
+	int			claims = 0;
+
+	for (int i = 0; i < SIFT_SHM_TID_LEASES; i++)
+		claims += pg_atomic_read_u32(&t->lease[i].owner) == SIFT_TID_LEASE_CLAIMING;
+	PG_RETURN_INT32(claims);
 }
 
 Datum

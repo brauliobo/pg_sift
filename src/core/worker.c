@@ -15,6 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
 
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "core/errctx.h"
 #include "core/maint/pace.h"
@@ -325,7 +326,7 @@ sift_worker_test_hold(int n)
 	static bool exit_hook;
 
 	if (!exit_hook)
-		before_shmem_exit(held_release, 0);
+		sift_shm_register_before_exit(held_release, 0);
 	exit_hook = true;
 	while (nheld > 0)
 	{
@@ -412,12 +413,13 @@ sift_worker_main(Datum main_arg)
 	my_slot = extra.slot;
 	my_claim = extra.claim;
 	my_kind = extra.kind;
-	before_shmem_exit(slot_release, 0);
+	sift_shm_register_before_exit(slot_release, 0);
 	slot_started(my_slot, my_claim);
 	pqsignal(SIGTERM, die);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
 	BackgroundWorkerInitializeConnectionByOid(extra.db, InvalidOid, 0);
+	sift_shm_exit_after_connect();
 	if (sift_worker_paced())
 	{
 		sift_maint_ring_open();

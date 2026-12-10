@@ -1,3 +1,4 @@
+#include "core/shm/budget.h"
 #include "core/host.h"
 
 #include "access/xlog.h"
@@ -64,7 +65,7 @@ sift_struct_epoch_attach(void)
 		if (raw != NULL)
 		{
 			epochs = (SiftStructEpochs *) TYPEALIGN(PG_CACHE_LINE_SIZE, (uintptr_t) raw);
-			before_shmem_exit(epoch_exit, 0);
+			sift_shm_register_before_exit(epoch_exit, 0);
 			listener = sift_xact_callback(epoch_xact, NULL);
 		}
 	}

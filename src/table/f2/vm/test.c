@@ -16,6 +16,7 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/store/store.h"
+#include "core/shm/budget.h"
 #include "core/catname.h"
 #include "core/f2/vm_xlog.h"
 #include "core/shm/lease.h"
@@ -95,7 +96,7 @@ sift_test_vm_lease_fill(PG_FUNCTION_ARGS)
 
 	if (!registered)
 	{
-		before_shmem_exit(lease_unfill, 0);
+		sift_shm_register_before_exit(lease_unfill, 0);
 		registered = true;
 	}
 	if (n >= SIFT_SHM_TID_LEASES)

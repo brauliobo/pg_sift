@@ -16,6 +16,7 @@
 #include "utils/timestamp.h"
 #include "utils/tuplestore.h"
 
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "core/dispatch.h"
 #include "core/inspect.h"
@@ -184,7 +185,7 @@ sift_progress_begin(Relation index, SiftJob job)
 		return false;
 	if (!hooked)
 	{
-		before_shmem_exit(progress_exit, (Datum) 0);
+		sift_shm_register_before_exit(progress_exit, (Datum) 0);
 		sift_xact_callback(progress_xact, NULL);
 		sift_subxact_callback(progress_subxact, NULL);
 		hooked = true;

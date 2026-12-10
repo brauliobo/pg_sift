@@ -30,6 +30,7 @@
 #include "utils/tuplestore.h"
 
 #include "col/f1/am.h"
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "col/f1/seg/seg.h"
 #include "col/f1/setsum.h"
@@ -324,7 +325,7 @@ sift_col_rollup_worker_main(Datum main_arg)
 	RollupReq	r;
 	MemoryContext cx = CurrentMemoryContext;
 
-	before_shmem_exit(worker_exit, ObjectIdGetDatum(db));
+	sift_shm_register_before_exit(worker_exit, ObjectIdGetDatum(db));
 	if (try_shared() == NULL)
 	{
 		ereport(LOG, (errmsg("sift: the rollup refresh worker has no queue to serve: %s", sift_dsm_why())));

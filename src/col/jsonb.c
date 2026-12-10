@@ -5,6 +5,7 @@
  * children; a map also gets the member name as a text child. A path inside an array inside another (a[].b[].c) is no leaf: it stays in the
  * jsonb column, which a query that reads it takes from the heap with the normal plan.
  */
+#include "core/shm/budget.h"
 #include "postgres.h"
 
 #include "access/htup_details.h"
@@ -378,7 +379,7 @@ track_shred_keys(SiftShred *sh)
 
 	if (!hooked)
 	{
-		before_shmem_exit(shred_keys_at_exit, 0);
+		sift_shm_register_before_exit(shred_keys_at_exit, 0);
 		hooked = true;
 	}
 	entry->shred = sh;

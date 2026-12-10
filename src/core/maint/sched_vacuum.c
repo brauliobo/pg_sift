@@ -1,3 +1,4 @@
+#include "core/shm/budget.h"
 #include "core/maint/sched.h"
 
 #include "access/xact.h"
@@ -141,7 +142,7 @@ sift_maint_rel_vacuum_begin(Oid relid, bool capture_cutoff)
 		return false;
 	if (!hooked)
 	{
-		before_shmem_exit(rel_hold_exit_cb, (Datum) 0);
+		sift_shm_register_before_exit(rel_hold_exit_cb, (Datum) 0);
 		sift_xact_callback(rel_hold_xact_cb, NULL);
 		sift_subxact_callback(rel_hold_subxact_cb, NULL);
 		hooked = true;

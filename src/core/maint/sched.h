@@ -360,6 +360,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	{
 		struct
 		{
+			pg_atomic_uint32 incompatible;	/* fixed startup flag at offset zero, also visible to workers of another build */
 			SiftShmLock lock;
 			pg_atomic_uint32 seq;			/* odd while a writer changes the table: the snapshot retries */
 			pg_atomic_uint32 active_workers;
@@ -549,10 +550,11 @@ extern int	sift_maint_effective_max(int configured, int max_worker_processes, in
 extern SiftMaintMode sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int worker_limit);
 extern int	sift_maint_other_bgworkers(void);
 extern SiftMaintTicket sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier);
+extern bool sift_maint_worker_starts_blocked(SiftMaintShmem *m);
 /* False when the slot was given up (its lease lapsed) and reserved again since: the worker must exit; a slot no one took again runs the worker for db */
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
-extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, TimestampTz now, bool yielded);
+extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded);
 /* A worker that left before it connected to db: its slot goes back at once to the queue (a kick: a request another kick found no slot for would wait for no one). One that could not connect (db dropped, closed to connections) and was not terminated also keeps db from being tried again for a while, and its queued requests go after SIFT_MAINT_CONNECT_GIVE_UP failures in a row */
 extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated);
 /* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller, except for sift_maint_db_held and sift_maint_db_state_blocks */

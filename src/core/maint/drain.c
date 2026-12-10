@@ -7,6 +7,7 @@
  * and the lease table (core/shm/manifest.h, core/shm/lease.h): a dropped database runs no hook for each of its relations. They are forgotten while the database is still held, so that the
  * launcher starts no worker for them in between. A statement that runs inside another (an event trigger, a DO block) takes and lets go a hold of its own.
  */
+#include "core/shm/budget.h"
 #include "core/maint/sched.h"
 #include "core/maint/drain.h"
 
@@ -186,7 +187,7 @@ hold(SiftMaintShmem *m, Oid db)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than %d nested statements drop, copy or move a database", HELD_MAX),
 						errhint("Run the statement outside the event trigger or function that runs it.")));
 	if (!exit_hook_set)
-		before_shmem_exit(release_all, (Datum) 0);
+		sift_shm_register_before_exit(release_all, (Datum) 0);
 	exit_hook_set = true;
 	held[nheld++] = sift_maint_db_hold(m, db) ? db : InvalidOid;
 }

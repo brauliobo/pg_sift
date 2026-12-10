@@ -13,6 +13,7 @@
 #include "utils/resowner.h"
 
 #include "core/dispatch.h"
+#include "core/host.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/budget.h"
 #include "core/shm/manifest_int.h"
@@ -75,7 +76,8 @@ static SiftShmEvictFn evictors[EVICTORS_MAX];
 static int	nevictors;
 static bool in_evict_cb;
 
-#define SHM_EXIT_CBS_MAX	32
+#define SHM_BEFORE_EXIT_CBS_MAX	128
+#define SHM_DSA_EXIT_CBS_MAX	32
 
 typedef struct ShmExitCb
 {
@@ -83,11 +85,11 @@ typedef struct ShmExitCb
 	Datum		arg;
 } ShmExitCb;
 
-static ShmExitCb before_exit_cbs[SHM_EXIT_CBS_MAX];
+static ShmExitCb before_exit_cbs[SHM_BEFORE_EXIT_CBS_MAX];
 static int	nbefore_exit_cbs;
-static ShmExitCb dsa_exit_cbs[SHM_EXIT_CBS_MAX];
+static ShmExitCb dsa_exit_cbs[SHM_DSA_EXIT_CBS_MAX];
 static int	ndsa_exit_cbs;
-static bool before_exit_hooked;
+static int before_exit_generation;
 static bool shm_exiting;
 
 static void return_credits(int code, Datum arg);
@@ -100,11 +102,17 @@ shm_before_exit_dispatch(int code, Datum arg)
 	 * triggers ResourceOwnerEnlarge() and aborts before clearing area_handle. */
 	ResourceOwner volatile saved = CurrentResourceOwner;
 
+	if (DatumGetInt32(arg) != before_exit_generation)
+		return;
 	CurrentResourceOwner = NULL;
 	PG_TRY();
 	{
-		for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
-			before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
+		while (nbefore_exit_cbs > 0)
+		{
+			ShmExitCb cb = before_exit_cbs[--nbefore_exit_cbs];
+
+			cb.fn(code, cb.arg);
+		}
 		/* Prevent late DSA re-attaches during ShutdownPostgres / AbortOutOfAnyTransaction after DSA detach. */
 		shm_exiting = true;
 		for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
@@ -124,14 +132,18 @@ sift_shm_is_exiting(void)
 	return shm_exiting;
 }
 
+void
+sift_shm_exit_after_connect(void)
+{
+	if (before_exit_generation != 0)
+		before_shmem_exit(shm_before_exit_dispatch, Int32GetDatum(++before_exit_generation));
+}
+
 static void
 shm_ensure_exit_hook(void)
 {
-	if (!before_exit_hooked)
-	{
-		before_shmem_exit(shm_before_exit_dispatch, 0);
-		before_exit_hooked = true;
-	}
+	if (before_exit_generation == 0)
+		before_shmem_exit(shm_before_exit_dispatch, Int32GetDatum(++before_exit_generation));
 }
 
 void
@@ -141,9 +153,8 @@ sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
 		if (before_exit_cbs[i].fn == fn && before_exit_cbs[i].arg == arg)
 			return;
 	shm_ensure_exit_hook();
-	Assert(nbefore_exit_cbs < SHM_EXIT_CBS_MAX);
-	if (nbefore_exit_cbs < SHM_EXIT_CBS_MAX)
-		before_exit_cbs[nbefore_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
+	SIFT_INVARIANT(nbefore_exit_cbs < SHM_BEFORE_EXIT_CBS_MAX, "sift: too many shared memory exit callbacks");
+	before_exit_cbs[nbefore_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
 }
 
 void
@@ -153,8 +164,8 @@ sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
 		if (dsa_exit_cbs[i].fn == fn && dsa_exit_cbs[i].arg == arg)
 			return;
 	shm_ensure_exit_hook();
-	Assert(ndsa_exit_cbs < SHM_EXIT_CBS_MAX);
-	if (ndsa_exit_cbs < SHM_EXIT_CBS_MAX)
+	Assert(ndsa_exit_cbs < SHM_DSA_EXIT_CBS_MAX);
+	if (ndsa_exit_cbs < SHM_DSA_EXIT_CBS_MAX)
 		dsa_exit_cbs[ndsa_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
 }
 

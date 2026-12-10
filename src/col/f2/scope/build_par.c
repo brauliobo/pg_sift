@@ -29,6 +29,7 @@
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/scope.h"
 #include "core/f2/gate.h"
+#include "core/shm/budget.h"
 #include "core/memtrack.h"
 #include "core/maint/sched.h"
 #include "core/parbuild.h"
@@ -541,7 +542,7 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	SharedFileSetAttach(&sh->fileset, seg);
 	if (!par_worker_exit_reg)
 	{
-		before_shmem_exit(par_worker_exit_cb, 0);
+		sift_shm_register_before_exit(par_worker_exit_cb, 0);
 		par_worker_exit_reg = true;
 	}
 	par_worker_active = &wc;

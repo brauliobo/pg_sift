@@ -2,6 +2,7 @@
  * agg/join/par.c - Parallel DSM coordination with PostgreSQL Barrier and bounded
  * per-worker build budget for Sift Hash Join (agg/join/par.h).
  */
+#include "core/shm/budget.h"
 #include "postgres.h"
 
 #include "miscadmin.h"
@@ -170,7 +171,7 @@ sift_jpar_guard_push(SiftJoinParDsm *dsm, bool *attached, bool is_builder)
 
 	if (!hooked)
 	{
-		before_shmem_exit(jpar_guard_exit, 0);
+		sift_shm_register_before_exit(jpar_guard_exit, 0);
 		hooked = true;
 	}
 	if (jpar_guard_depth >= lengthof(jpar_guard_stack))

@@ -21,13 +21,14 @@
 #include "utils/guc.h"
 #include "utils/wait_event.h"
 
-#include "core/shm/dsmreg.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"
+#include "core/shm/budget.h"
+#include "core/shm/dsmreg.h"
 #include "core/sift.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -50,7 +51,9 @@ static const char maint_launcher_type[] = "sift maintenance launcher";
 static Oid	worker_db;
 static SiftMaintTicket worker_ticket;
 
-StaticAssertDecl(sizeof(SiftMaintTicket) <= BGW_EXTRALEN, "bgw_extra holds the reservation of a worker");
+#define BOOT_BUILD_OFFSET (BGW_EXTRALEN - SIFT_DSM_CODE_ID_BYTES)
+StaticAssertDecl(sizeof(SiftMaintTicket) <= BOOT_BUILD_OFFSET, "bgw_extra holds the reservation and code ID");
+StaticAssertDecl(offsetof(SiftMaintShmem, incompatible) == 0, "maintenance startup flag offset is fixed");
 
 static void
 table_init(SIFT_DSM_INIT_ARGS)
@@ -84,6 +87,7 @@ sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 	cfg.async = async_maintenance;
 	cfg.max_workers = max_workers;
 	cfg.naptime_ms = naptime_ms;
+	table_tried = false;
 	if (table != NULL)
 		sift_maint_set_limits(table, max_workers, naptime_ms);
 }
@@ -153,6 +157,7 @@ host_spawn(Oid db, SiftMaintTicket t)
 	strlcpy(bw.bgw_type, maint_worker_type, BGW_MAXLEN);
 	bw.bgw_main_arg = ObjectIdGetDatum(db);
 	memcpy(bw.bgw_extra, &t, sizeof(t));
+	strlcpy(bw.bgw_extra + BOOT_BUILD_OFFSET, sift_dsm_code_id(), SIFT_DSM_CODE_ID_BYTES);
 	return RegisterDynamicBackgroundWorker(&bw, NULL);
 }
 
@@ -238,8 +243,9 @@ maint_mode(SiftMaintShmem *m)
 {
 	int configured = m != NULL ? (int) pg_atomic_read_u32(&m->max_workers) : cfg.max_workers;
 	int limit = sift_maint_effective_max(configured, max_worker_processes, 0);
+	bool available = m != NULL && !sift_maint_worker_starts_blocked(m);
 
-	return sift_maint_mode((cfg.async || sift_worker_in_queue()) && !RecoveryInProgress(), launcher_registered, m != NULL, limit);
+	return sift_maint_mode((cfg.async || sift_worker_in_queue()) && !RecoveryInProgress(), launcher_registered, available, limit);
 }
 
 static SiftMaintDiag
@@ -738,7 +744,27 @@ rescan_guarded(void)
 	PG_END_TRY();
 }
 
-/* A dynamic worker drains the highest priority requests of its database and leaves after SIFT_MAINT_IDLE_NAPS naps with nothing to do and nothing due soon */
+static void
+check_worker_build(void)
+{
+	const char *build = MyBgworkerEntry->bgw_extra + BOOT_BUILD_OFFSET;
+	const char *local_build = sift_dsm_code_id();
+	pg_atomic_uint32 *incompatible;
+
+	if (strncmp(build, local_build, SIFT_DSM_CODE_ID_BYTES) == 0)
+		return;
+	if (build[0] != '\0')
+	{
+		incompatible = sift_dsm_find_build(TABLE_NAME, build, NULL);
+		if (incompatible != NULL && pg_atomic_exchange_u32(incompatible, 1) != 0)
+			proc_exit(0);
+	}
+	ereport(LOG, (errmsg("sift: maintenance worker build %s differs from scheduler build %.15s", local_build, build),
+				  errhint("Restart PostgreSQL to load the same pg_sift library in all processes.")));
+	proc_exit(0);
+}
+
+/* A dynamic worker can retire after its database no longer needs it to wake deferred work. */
 void
 sift_maint_sched_worker_main(Datum main_arg)
 {
@@ -751,10 +777,12 @@ sift_maint_sched_worker_main(Datum main_arg)
 	pqsignal(SIGTERM, worker_term);
 	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
+	check_worker_build();
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
-	before_shmem_exit(worker_exit_cb, (Datum) 0);
+	sift_shm_register_before_exit(worker_exit_cb, (Datum) 0);
 	BackgroundWorkerInitializeConnectionByOid(db, InvalidOid, 0);
+	sift_shm_exit_after_connect();
 	worker_connected = true;
 	sift_worker_queue_enter();
 	sift_maint_db_connected(m, db);
@@ -779,7 +807,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 		if (launcher_registered)
 			sift_maint_reap_due(m, &sift_maint_server_host, GetCurrentTimestamp());
 		if ((idle >= SIFT_MAINT_IDLE_NAPS || yielded) &&
-			(launcher_registered || sift_maint_worker_handoff(m, &sift_maint_server_host, &worker_ticket, db, MyProcPid, MyProcNumber, GetCurrentTimestamp(), yielded)))
+			(launcher_registered || sift_maint_worker_handoff(m, &sift_maint_server_host, &worker_ticket, db, MyProcPid, MyProcNumber, yielded)))
 		{
 			if (!launcher_registered && !sift_maint_idle(m))
 				sift_maint_dispatch(m, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, yielded ? db : InvalidOid);
@@ -830,14 +858,14 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		proc_exit(0);
 	pg_atomic_write_u32(&m->launcher_async, cfg.async);
 	pg_atomic_write_u32(&m->launcher, MyProcNumber + 1);
-	before_shmem_exit(launcher_exit_cb, 0);
+	sift_shm_register_before_exit(launcher_exit_cb, 0);
 	for (;;)
 	{
 		ResetLatch(MyLatch);
 		if (reload_config())
 			pg_atomic_write_u32(&m->launcher_async, cfg.async);
 		sift_standby_horizon_heartbeat();
-		if (sift_maint_idle(m))
+		if (sift_maint_worker_starts_blocked(m) || sift_maint_idle(m))
 		{
 			if (sift_standby_horizon_streaming())
 				(void) nap(SIFT_HORIZON_SAMPLE_SECS * 1000);

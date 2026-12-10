@@ -47,7 +47,7 @@
 typedef struct DirEnt
 {
 	char		name[40];
-	char		build[16];
+	char		build[SIFT_DSM_CODE_ID_BYTES];
 	uint64		size;
 	dsm_handle	handle;			/* DSM_HANDLE_INVALID: the entry is free */
 	pg_atomic_uint32 users;		/* backends that map the table */
@@ -156,15 +156,46 @@ create_segment(const char *name, Size size)
 	return seg;
 }
 
-/* Set once the registry holds the directory, in the shared memory of the server: the registry is not asked, a restart of the server (which makes both again) clears it */
+static void *
+shmem_try_locked(const char *name, Size size, bool *found)
+{
+	MemoryContext cx = CurrentMemoryContext;
+	int holdoff = InterruptHoldoffCount;
+	void *volatile ptr = NULL;
+
+	Assert(LWLockHeldByMeInMode(AddinShmemInitLock, LW_EXCLUSIVE));
+	PG_TRY();
+	{
+		ptr = ShmemInitStruct(name, size, found);
+	}
+	PG_CATCH();
+	{
+		if (geterrcode() != ERRCODE_OUT_OF_MEMORY)
+			PG_RE_THROW();
+		MemoryContextSwitchTo(cx);
+		FlushErrorState();
+		InterruptHoldoffCount = holdoff;
+	}
+	PG_END_TRY();
+	return ptr;
+}
+
 static pg_atomic_uint32 *
 dir_made(void)
 {
 	static pg_atomic_uint32 *made;
+	static bool tried;
 	bool		found;
 
-	if (made == NULL)
-		made = ShmemInitStruct("pg_sift_dsm_dir_made", sizeof(pg_atomic_uint32), &found);
+	if (!tried)
+	{
+		tried = true;
+		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+		made = shmem_try_locked("pg_sift_dsm_dir_made", sizeof(*made), &found);
+		if (made != NULL && !found)
+			pg_atomic_init_u32(made, 0);
+		LWLockRelease(AddinShmemInitLock);
+	}
 	return made;
 }
 
@@ -205,20 +236,22 @@ static Dir *
 dir_segment(void)
 {
 	static Dir *dir;
-	pg_atomic_uint32 *made = dir_made();
+	pg_atomic_uint32 *made;
 	dsm_segment *probe;
 	bool		found;
 
 	if (dir != NULL)
 		return dir;
-	if (pg_atomic_read_u32(made) == 0)
+	made = dir_made();
+	if (made == NULL || pg_atomic_read_u32(made) == 0)
 	{
 		if ((probe = create_segment(DIR_NAME, sizeof(Dir))) == NULL)
 			return NULL;
 		dsm_detach(probe);
 	}
 	dir = sift_get_named_dsm_segment(DIR_NAME, sizeof(Dir), dir_init, &found);
-	pg_atomic_write_u32(made, 1);
+	if (made != NULL)
+		pg_atomic_write_u32(made, 1);
 	return dir;
 }
 
@@ -237,8 +270,8 @@ dir_get(void)
 	return NULL;
 }
 
-static const char *
-build_id(void)
+const char *
+sift_dsm_code_id(void)
 {
 #ifdef SIFT_TESTING
 	if (sift_dsm_test_build[0])
@@ -377,7 +410,7 @@ static void *
 dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 {
 	Dir		   *d = dir_get();
-	const char *build = build_id();
+	const char *build = sift_dsm_code_id();
 	SiftShmPoolId fixed_pool = sift_shm_fixed_pool(name);
 	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	MemoryContext cx;
@@ -461,7 +494,7 @@ void
 sift_dsm_unmap(const char *name, Size size)
 {
 	Dir		   *d = dir_get();
-	const char *build = build_id();
+	const char *build = sift_dsm_code_id();
 	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	DirEnt	   *e;
 	dsm_segment *seg;
@@ -487,10 +520,9 @@ sift_dsm_unmap(const char *name, Size size)
 
 /* A table of this library that exists, mapped in this backend and held like the ones it asks for; NULL where there is none (nothing is made) */
 void *
-sift_dsm_find(const char *name, Size *size)
+sift_dsm_find_build(const char *name, const char *build, Size *size)
 {
 	Dir		   *d = dir_get();
-	const char *build = build_id();
 	DirEnt	   *e = NULL;
 	dsm_segment *seg = NULL;
 	MemoryContext cx;
@@ -511,6 +543,12 @@ sift_dsm_find(const char *name, Size *size)
 	return seg ? dsm_segment_address(seg) : NULL;
 }
 
+void *
+sift_dsm_find(const char *name, Size *size)
+{
+	return sift_dsm_find_build(name, sift_dsm_code_id(), size);
+}
+
 /* Dynamic DSA mapped-byte side-table (outside Dir so DirEnt binary layout stays frozen forever). */
 #define DSM_DYN_MAX 8
 
@@ -521,18 +559,18 @@ typedef struct DsmDynBytes
 } DsmDynBytes;
 
 static DsmDynBytes *
-dsm_dyn_table(bool create)
+dsm_dyn_table(void)
 {
 	static DsmDynBytes *dyn;
 	static bool tried;
 	bool		found;
 
-	if (dyn == NULL && (create || !tried))
+	if (!tried)
 	{
 		tried = true;
 		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
-		dyn = ShmemInitStruct("pg_sift_dsm_dyn_bytes", sizeof(DsmDynBytes) * DSM_DYN_MAX, &found);
-		if (!found && dyn != NULL)
+		dyn = shmem_try_locked("pg_sift_dsm_dyn_bytes", sizeof(DsmDynBytes) * DSM_DYN_MAX, &found);
+		if (dyn != NULL && !found)
 		{
 			memset(dyn, 0, sizeof(DsmDynBytes) * DSM_DYN_MAX);
 			for (int i = 0; i < DSM_DYN_MAX; i++)
@@ -546,7 +584,7 @@ dsm_dyn_table(bool create)
 void
 sift_dsm_note_mapped_bytes(const char *name, uint64 bytes)
 {
-	DsmDynBytes *dyn = dsm_dyn_table(true);
+	DsmDynBytes *dyn = dsm_dyn_table();
 
 	if (dyn == NULL || name == NULL || name[0] == '\0')
 		return;
@@ -574,7 +612,7 @@ sift_dsm_note_mapped_bytes(const char *name, uint64 bytes)
 static uint64
 dsm_dyn_lookup(const char *raw_name)
 {
-	DsmDynBytes *dyn = dsm_dyn_table(false);
+	DsmDynBytes *dyn = dsm_dyn_table();
 
 	if (dyn == NULL)
 		return 0;
@@ -595,7 +633,7 @@ sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
 		return false;
 	e = &d->ent[i];
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
-	if (e->handle != DSM_HANDLE_INVALID && strcmp(e->build, build_id()) == 0)
+	if (e->handle != DSM_HANDLE_INVALID && strcmp(e->build, sift_dsm_code_id()) == 0)
 	{
 		uint64		dyn_bytes;
 
@@ -614,7 +652,7 @@ sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
 }
 
 #ifdef SIFT_TESTING
-char		sift_dsm_test_build[16];
+char		sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
 SiftDsmDeferred sift_dsm_deferred[SIFT_DSM_DEFERRED_MAX];
 
 bool

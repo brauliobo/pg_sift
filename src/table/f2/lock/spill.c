@@ -151,7 +151,7 @@ spill_ensure_env(void)
 {
 	if (!spill_exit_hooked)
 	{
-		before_shmem_exit(spill_exit_cb, (Datum) 0);
+		sift_shm_register_before_exit(spill_exit_cb, (Datum) 0);
 		spill_exit_hooked = true;
 	}
 	if (spill_cx == NULL)

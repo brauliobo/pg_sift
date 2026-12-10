@@ -50,6 +50,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	memset(m, 0, sizeof(*m));
 	sift_horizon_ring_init(&m->horizon);
 	sift_shm_lock_init(&m->lock, tranche_id);
+	pg_atomic_init_u32(&m->incompatible, 0);
 	pg_atomic_init_u32(&m->seq, 0);
 	pg_atomic_init_u32(&m->active_workers, 0);
 	pg_atomic_init_u32(&m->max_workers, Min(max_workers, (uint32) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)));
@@ -376,9 +377,9 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		}
 		if (s->part_id != eff.part_id)
 			s->part_id = 0;
-		if (s->state == SIFT_SLOT_QUEUED && s->not_before > now)
+		if (s->state == SIFT_SLOT_QUEUED && s->not_before > now && s->failures == 0)
 		{
-			if ((tier_up || eff.wake_backoff) && s->failures == 0)
+			if (tier_up || eff.wake_backoff)
 			{
 				/* A higher-tier upgrade or non-failure wake supersedes a defer/busy timer. */
 				s->not_before = 0;
@@ -388,7 +389,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			else if (sift_maint_is_l0_drain((SiftMaintKind) s->kind))
 			{
 				s->backoff_hits++;
-				if (eff.wake_backoff || s->backoff_hits >= SIFT_MAINT_L0_WATCHDOG_HITS)
+				if (s->backoff_hits >= SIFT_MAINT_L0_WATCHDOG_HITS)
 				{
 					s->not_before = 0;
 					s->backoff_hits = 0;
@@ -669,7 +670,7 @@ reserve_locked(SiftMaintShmem *m, Oid db, SiftPacerTier tier, TimestampTz now, i
 {
 	int			limit = Min(effective_max, (int) pg_atomic_read_u32(&m->max_workers));
 
-	if ((tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1) ||
+	if (pg_atomic_read_u32(&m->incompatible) || (tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1) ||
 		!sift_maint_pool_has_slot(m, limit, pool))
 		return (SiftMaintTicket) {-1};
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
@@ -728,7 +729,7 @@ sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid,
 	bool		ok;
 
 	sift_maint_begin(m);
-	ok = ws->gen == t.gen && ws->state != 2;
+	ok = !pg_atomic_read_u32(&m->incompatible) && ws->gen == t.gen && ws->state != 2;
 	if (ok && ws->state == 0)
 		pg_atomic_fetch_add_u32(&m->active_workers, 1);
 	if (ok)
@@ -892,6 +893,8 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 	SiftMaintTicket t = {-1};
 	int			i, j = -1, cap, wake[SIFT_MAINT_MAX_WORKERS];
 
+	if (sift_maint_worker_starts_blocked(m))
+		return SIFT_KICK_NONE;
 	sift_maint_reap_due(m, host, now);
 	sift_shm_lock_shared(&m->lock);
 	i = sift_maint_pick_paced(m, host, InvalidOid, true, now, PICK_BEST, true, false, &defer, NULL);

@@ -13,6 +13,7 @@
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 #include "storage/ipc.h"
+#include "core/shm/budget.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
@@ -151,7 +152,7 @@ sift_tbl_rel(Relation rel)
 
 		cache_tab = hash_create("sift_table relations", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		sift_xact_callback(cache_xact, NULL);
-		before_shmem_exit(cache_exit, 0);
+		sift_shm_register_before_exit(cache_exit, 0);
 		sift_cache_register(&cache_kind);
 	}
 	e = hash_search(cache_tab, &relid, HASH_ENTER, &found);
