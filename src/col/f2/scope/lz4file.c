@@ -49,7 +49,7 @@ lz4w_flush_block(SiftLz4Writer *w)
 		Size		clen;
 
 		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, w->wbuf, w->wlen, packed, cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 3, w->wbuf, w->wlen, packed, cap);
 		if (clen > 0 && clen < (Size) w->wlen)
 		{
 			src = packed;

@@ -50,7 +50,7 @@ pool_flush_block(SiftScopePool *p)
 		Size		clen;
 
 		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, p->wbuf, SIFT_SCPOOL_BLK, packed, cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 3, p->wbuf, SIFT_SCPOOL_BLK, packed, cap);
 		if (clen > 0 && clen < SIFT_SCPOOL_BLK)
 		{
 			src = packed;
