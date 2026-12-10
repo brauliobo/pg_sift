@@ -655,13 +655,13 @@ merge_soft_cap(SiftMergeGoal goal)
 	return goal == SIFT_GOAL_VACUUM ? sift_vacuum_rewrite_budget(false) : PG_UINT64_MAX;
 }
 
-/* The segments one merge reads at once: a cursor of SIFT_SEG_CURSOR_MIN each within half the maintenance memory */
+/* Keep pairwise merges possible even when the budget cannot cover two cursor caches. */
 static int
 merge_fanin_cap(void)
 {
 	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
 
-	return sift_seg_merge_fanin(budget);
+	return Max(2, sift_seg_merge_fanin(budget));
 }
 
 /* The policy's choice (smallest first) cut to the smallest segments whose bytes fit one merge; a merge of fewer than two is none */
