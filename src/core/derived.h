@@ -23,6 +23,7 @@ extern void sift_derived_alter(Relation heap, Relation index, bool rebind);
 extern void sift_derived_set_options(Relation index, const List *cmds);
 extern void sift_derived_localize_base(Relation index);
 extern void sift_derived_partition_ddl(Node *stmt);
+extern void sift_derived_sync_index_partitions(Oid oid);
 extern List *sift_derived_drop_bases(Relation heap, List *drop, bool concurrent);
 extern void sift_derived_restore_bases(Relation heap, Relation base, List *changed);
 extern void sift_derived_renamed_base(Relation heap, Oid base);

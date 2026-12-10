@@ -16,6 +16,7 @@
 #include "catalog/namespace.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_inherits.h"
+#include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
 #include "commands/event_trigger.h"
 #include "commands/tablecmds.h"
@@ -26,6 +27,7 @@
 #include "tcop/pquery.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -344,11 +346,13 @@ rebind_catalog(void)
 static bool
 reindex_concurrently(Node *parse)
 {
+	bool		concurrent = false;
+
 	if (IsA(parse, ReindexStmt))
 		foreach_ptr(DefElem, opt, castNode(ReindexStmt, parse)->params)
 			if (strcmp(opt->defname, "concurrently") == 0)
-				return defGetBoolean(opt);
-	return false;
+				concurrent = defGetBoolean(opt);
+	return concurrent;
 }
 
 static void
@@ -702,6 +706,33 @@ alter_derived(AlterTableStmt *stmt, bool before)
 	}
 }
 
+static List *
+ddl_indexes(const char *tag)
+{
+	List	   *indexes = NIL;
+	MemoryContext cx = CurrentMemoryContext;
+	Oid			type = TEXTOID;
+	Datum		value = CStringGetTextDatum(tag);
+	int			rc;
+
+	SPI_connect();
+	rc = SPI_execute_with_args("SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands()"
+							   " WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND command_tag = $1",
+							   1, &type, &value, NULL, true, 0);
+	SIFT_INVARIANT(rc == SPI_OK_SELECT, "collect index DDL addresses");
+	for (uint64 i = 0; i < SPI_processed; i++)
+	{
+		bool		isnull;
+		Oid			oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isnull));
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		indexes = lappend_oid(indexes, oid);
+		MemoryContextSwitchTo(old);
+	}
+	SPI_finish();
+	return indexes;
+}
+
 static void
 rename_derived_base(const RenameStmt *stmt, bool before)
 {
@@ -714,36 +745,40 @@ rename_derived_base(const RenameStmt *stmt, bool before)
 	}
 	else
 	{
-		List *indexes = NIL;
-		MemoryContext cx = CurrentMemoryContext;
-		int rc;
+		List	   *indexes = ddl_indexes("ALTER INDEX");
 
-		SPI_connect();
-		rc = SPI_execute("SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands()"
-						 " WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND command_tag = 'ALTER INDEX'", true, 0);
-		SIFT_INVARIANT(rc == SPI_OK_SELECT, "collect renamed index addresses");
-		for (uint64 i = 0; i < SPI_processed; i++)
-		{
-			bool isnull;
-			Oid oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isnull));
-
-			if (!isnull && sift_relid_relam(oid) == sift_catalog()->col_am)
-			{
-				MemoryContext old = MemoryContextSwitchTo(cx);
-
-				indexes = lappend_oid(indexes, oid);
-				MemoryContextSwitchTo(old);
-			}
-		}
-		SPI_finish();
 		foreach_oid(oid, indexes)
-		{
-			Relation heap = table_open(sift_rel_must_exist(IndexGetRelation(oid, false)), NoLock);
+			if (sift_relid_relam(oid) == sift_catalog()->col_am)
+			{
+				Relation heap = table_open(sift_rel_must_exist(IndexGetRelation(oid, false)), NoLock);
 
-			sift_derived_renamed_base(heap, oid);
-			table_close(heap, NoLock);
-		}
+				sift_derived_renamed_base(heap, oid);
+				table_close(heap, NoLock);
+			}
+		list_free(indexes);
 	}
+}
+
+static void
+finish_created_index(const IndexStmt *stmt)
+{
+	Oid			am = get_index_am_oid(stmt->accessMethod, true);
+	bool		derived = sift_am_oid_is_derived(am);
+	List	   *indexes;
+
+	if (!derived && am != sift_catalog()->col_am)
+		return;
+	indexes = ddl_indexes("CREATE INDEX");
+	foreach_oid(oid, indexes)
+	{
+		bool partitioned = get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX;
+
+		if (partitioned && derived && stmt->relation->inh)
+			sift_derived_sync_index_partitions(oid);
+		if (partitioned || stmt->concurrent)
+			sift_tbl_wake_built_index(oid);
+	}
+	list_free(indexes);
 }
 
 Datum
@@ -764,7 +799,9 @@ sift_derived_ddl(PG_FUNCTION_ARGS)
 		alter_derived(castNode(AlterTableStmt, stmt), before);
 	else if (IsA(stmt, RenameStmt) && castNode(RenameStmt, stmt)->renameType == OBJECT_INDEX)
 		rename_derived_base(castNode(RenameStmt, stmt), before);
-	if (!before)
+	if (!before && IsA(stmt, IndexStmt))
+		finish_created_index(castNode(IndexStmt, stmt));
+	else if (!before)
 		sift_derived_partition_ddl(stmt);
 	PG_RETURN_NULL();
 }
@@ -786,6 +823,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	bool		outer = rewriting;
 	bool		outer_full = vacuum_full_rewrite;
 	bool		reindex = reindex_concurrently(parse);
+	bool		wake_reindex;
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = named_indexes(reindex);
@@ -798,6 +836,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	each_table(relids, formats, named, parse, call_before);
 	if (drop != NULL && !drop->concurrent)
 		prepare_drop_indexes(drop, NULL);
+	wake_reindex = reindex && sift_tbl_wake_reindex_begin();
 	PG_TRY();
 	{
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
@@ -808,13 +847,14 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	}
 	PG_FINALLY();
 	{
+		if (wake_reindex)
+			sift_tbl_wake_reindex_end();
 		sift_vacuum_parallel_workers = workers;
 		rewriting = outer;
 		prepared_drop = previous_drop;
 		vacuum_full_rewrite = outer_full;
 	}
 	PG_END_TRY();
-	sift_tbl_wake_concurrent_build(parse, reindex);
 	check_new_partitions(parse);
 	rebind_rebuilt(rebuilt);
 	if (IsA(parse, DiscardStmt) && castNode(DiscardStmt, parse)->target == DISCARD_ALL)

@@ -209,40 +209,22 @@ sync_table_partition(RangeVar *name, bool attaching)
 	table_close(heap, NoLock);
 }
 
-static void
-sync_created_index(IndexStmt *stmt)
+void
+sift_derived_sync_index_partitions(Oid oid)
 {
-	Oid         am = get_index_am_oid(stmt->accessMethod, true);
-	Oid         oid;
-	Relation    heap;
+	Relation    parent = index_open(oid, NoLock);
+	List       *children = find_inheritance_children(oid, NoLock);
 
-	if (!sift_am_oid_is_derived(am))
-		return;
-	oid = RangeVarGetRelid(stmt->relation, NoLock, false);
-	if (get_rel_relkind(oid) != RELKIND_PARTITIONED_TABLE || !stmt->relation->inh)
-		return;
-	heap = table_open(sift_rel_must_exist(oid), NoLock);
-	foreach_oid(indexoid, RelationGetIndexList(heap))
-		if (sift_relid_relam(indexoid) == am &&
-			(stmt->idxname == NULL || strcmp(stmt->idxname, sift_rel_name(indexoid)) == 0))
-		{
-			Relation    parent = index_open(indexoid, NoLock);
-			List       *children = find_inheritance_children(indexoid, NoLock);
-
-			foreach_oid(child, children)
-				sync_attached(parent, child, false);
-			list_free(children);
-			index_close(parent, NoLock);
-		}
-	table_close(heap, NoLock);
+	foreach_oid(child, children)
+		sync_attached(parent, child, false);
+	list_free(children);
+	index_close(parent, NoLock);
 }
 
 void
 sift_derived_partition_ddl(Node *stmt)
 {
-	if (IsA(stmt, IndexStmt))
-		sync_created_index(castNode(IndexStmt, stmt));
-	else if (IsA(stmt, CreateStmt) && castNode(CreateStmt, stmt)->partbound != NULL)
+	if (IsA(stmt, CreateStmt) && castNode(CreateStmt, stmt)->partbound != NULL)
 		sync_table_partition(castNode(CreateStmt, stmt)->relation, true);
 	else if (IsA(stmt, AlterTableStmt))
 	{

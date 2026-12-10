@@ -1,0 +1,10 @@
+\set ECHO none
+parallel build|t|t|t
+base block budget|t|t
+predicate-only column|t
+heap parity|t|t
+interval predicate|3000
+interval parity|t|t
+remapped predicate|t
+table parity|t|t
+integrity|t

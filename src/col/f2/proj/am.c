@@ -196,6 +196,29 @@ flush_rows(ProjWriter *w)
 }
 
 static void
+proj_read_columns(Relation heap, const SiftDerivedBase *base, const SiftProjPartSpec *layout,
+				  const Bitmapset *attrs, bool *want)
+{
+	const SiftF2Store *store = base->store;
+	const int16 *indkey = base->rel == heap ? NULL : base->rel->rd_index->indkey.values;
+
+	for (int i = 0; i < layout->nlay; i++)
+		want[layout->lay[i].leaf] = true;
+	for (int c = 0; c < store->ncols; c++)
+	{
+		int			att = store->leaf_attno[c];
+
+		if (indkey != NULL && att > 0)
+			att = indkey[att - 1];
+		if (att > 0 && bms_is_member(att - FirstLowInvalidHeapAttributeNumber, attrs))
+			want[c] = true;
+		/* The row buffer decodes every group and all its children together. */
+		if (store->spec.parent != NULL && store->spec.parent[c] >= 0)
+			want[c] = want[store->spec.parent[c]] = true;
+	}
+}
+
+static void
 proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, const SiftProjSpec *spec,
 							const SiftProjPartSpec *layout, const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
 {
@@ -209,6 +232,8 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	SiftDerivedPredicate predicate = sift_derived_predicate_begin(heap, RelationGetIndexPredicate(index));
 	SiftCell    cells[SIFT_PROJ_LAYOUT_MAX];
 	const SiftColRemap *remap = NULL;
+	const SiftPartSpec *base_spec = &base->store->spec;
+	bool       *want = NULL;
 
 	if (base->store->host->build_col_remap != NULL)
 		remap = base->store->host->build_col_remap(base->store, base->rel, sift_part_open_desc(base->rel, part, part_id), CurrentMemoryContext);
@@ -219,9 +244,16 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		source.dv_blk = InvalidBlockNumber;
 		source.ndead = 0;
 	}
-	cursor = sift_proj_cursor_open(base->rel, &source, part_id, &base->store->spec, false);
+	cursor = sift_proj_cursor_open(base->rel, &source, part_id, base_spec, false);
+	/* A remapped part cannot share one mask between physical reads and logical decoding. */
 	if (remap != NULL)
 		sift_proj_cursor_remap(cursor, remap);
+	else
+	{
+		want = palloc0_array(bool, base_spec->ncols);
+		proj_read_columns(heap, base, layout, predicate.attrs, want);
+		sift_proj_cursor_columns(cursor, want);
+	}
 	while (sift_proj_cursor_next(cursor, &rb, &r))
 	{
 		uint8       key[SIFT_BOUND_BYTES];
@@ -243,6 +275,8 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		sift_rowbuf_add(w.rows, rb->tid[r], FrozenTransactionId, 0, 0, key, cells, NULL);
 	}
 	sift_proj_cursor_close(cursor);
+	if (want != NULL)
+		pfree(want);
 	if (w.rows->n > 0)
 		flush_rows(&w);
 	if (build->ledger.n == start)

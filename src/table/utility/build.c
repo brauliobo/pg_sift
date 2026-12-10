@@ -2,10 +2,16 @@
 
 #include "access/genam.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "catalog/index.h"
-#include "catalog/namespace.h"
+#include "catalog/pg_index.h"
+#include "catalog/pg_inherits.h"
+#include "miscadmin.h"
+#include "storage/sinval.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
 
 #include "core/catalog.h"
 #include "core/derived.h"
@@ -16,75 +22,103 @@ void
 sift_tbl_wake_built_index(Oid oid)
 {
 	Oid         am = sift_relid_relam(oid);
+	Oid         heapoid;
+	Relation    heap;
 	Relation    index;
 
 	if (am != sift_catalog()->col_am && !sift_am_oid_is_derived(am))
 		return;
 	if (!sift_maint_here_available())
 		return;
-	index = try_index_open(oid, AccessShareLock);
-	if (index == NULL)
+	if (get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX)
+	{
+		List       *children = find_all_inheritors(oid, NoLock, NULL);
+
+		foreach_oid(child, children)
+			if (get_rel_relkind(child) == RELKIND_INDEX)
+				sift_tbl_wake_built_index(child);
+		list_free(children);
 		return;
-	if (am == sift_catalog()->col_am)
-		sift_derived_request_for_base(index);
-	else if (index->rd_index->indisvalid && sift_derived_wants_restart(index))
-		sift_derived_request(index);
-	index_close(index, AccessShareLock);
+	}
+	heapoid = IndexGetRelation(oid, true);
+	if (!OidIsValid(heapoid) || (heap = try_table_open(heapoid, AccessShareLock)) == NULL)
+		return;
+	index = try_index_open(oid, AccessShareLock);
+	if (index != NULL)
+	{
+		if (am == sift_catalog()->col_am)
+			sift_derived_request_for_base(index);
+		else if (index->rd_index->indisvalid && sift_derived_wants_restart(index))
+			sift_derived_request(index);
+		index_close(index, AccessShareLock);
+	}
+	table_close(heap, AccessShareLock);
 }
 
-static bool
-is_maint_index_am(const char *am)
+static List *
+reindex_ready_indexes(Relation indexes, Oid heapoid, TransactionId xid, List *ready)
 {
-	return am != NULL && (strcmp(am, "sift_col") == 0 || strcmp(am, "sift_proj") == 0 ||
-						  strcmp(am, "sift_preagg") == 0 || strcmp(am, "sift_scope") == 0);
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple   tuple;
+
+	ScanKeyInit(&key, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
+	scan = systable_beginscan(indexes, IndexIndrelidIndexId, true, SnapshotSelf, 1, &key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Form_pg_index idx = (Form_pg_index) GETSTRUCT(tuple);
+
+		if (idx->indisvalid && idx->indisready && TransactionIdEquals(HeapTupleHeaderGetXmin(tuple->t_data), xid))
+			ready = lappend_oid(ready, idx->indexrelid);
+	}
+	systable_endscan(scan);
+	return ready;
+}
+
+/* Each concurrent swap invalidates its heap and publishes a valid replacement in its own transaction. */
+static void
+wake_reindexed(XactEvent event, void *arg)
+{
+	TransactionId xid = GetTopTransactionIdIfAny();
+	SharedInvalidationMessage *msgs;
+	bool        init_file;
+	int         nmsgs;
+	List       *heaps = NIL;
+	List       *ready = NIL;
+
+	if (event != XACT_EVENT_PRE_COMMIT || !TransactionIdIsValid(xid))
+		return;
+	nmsgs = xactGetCommittedInvalidationMessages(&msgs, &init_file);
+	for (int i = 0; i < nmsgs; i++)
+		if (msgs[i].id == SHAREDINVALRELCACHE_ID && msgs[i].rc.dbId == MyDatabaseId && OidIsValid(msgs[i].rc.relId))
+			heaps = list_append_unique_oid(heaps, msgs[i].rc.relId);
+	if (msgs != NULL)
+		pfree(msgs);
+	if (heaps != NIL)
+	{
+		Relation indexes = table_open(IndexRelationId, AccessShareLock);
+
+		foreach_oid(heapoid, heaps)
+			ready = reindex_ready_indexes(indexes, heapoid, xid, ready);
+		table_close(indexes, AccessShareLock);
+		list_free(heaps);
+	}
+	foreach_oid(oid, ready)
+		sift_tbl_wake_built_index(oid);
+	list_free(ready);
+}
+
+bool
+sift_tbl_wake_reindex_begin(void)
+{
+	if (!sift_db_has_extension() || !sift_maint_here_available())
+		return false;
+	RegisterXactCallback(wake_reindexed, NULL);
+	return true;
 }
 
 void
-sift_tbl_wake_concurrent_build(Node *parse, bool reindex)
+sift_tbl_wake_reindex_end(void)
 {
-	RangeVar   *rv;
-	const char *idxname = NULL;
-	Relation    heap;
-	Oid         oid;
-	Oid         target = InvalidOid;
-
-	if (IsA(parse, IndexStmt))
-	{
-		const IndexStmt *stmt = castNode(IndexStmt, parse);
-
-		if (!stmt->concurrent || !is_maint_index_am(stmt->accessMethod))
-			return;
-		rv = stmt->relation;
-		idxname = stmt->idxname;
-	}
-	else if (reindex)
-	{
-		const ReindexStmt *stmt = castNode(ReindexStmt, parse);
-
-		if (stmt->kind != REINDEX_OBJECT_INDEX && stmt->kind != REINDEX_OBJECT_TABLE)
-			return;
-		rv = stmt->relation;
-		if (stmt->kind == REINDEX_OBJECT_INDEX)
-		{
-			target = RangeVarGetRelid(rv, NoLock, true);
-			if (!OidIsValid(target))
-				return;
-		}
-	}
-	else
-		return;
-	oid = OidIsValid(target) ? IndexGetRelation(target, true) : RangeVarGetRelid(rv, NoLock, true);
-	if (!OidIsValid(oid))
-		return;
-	heap = try_table_open(oid, AccessShareLock);
-	if (heap == NULL)
-		return;
-	if (idxname != NULL)
-		target = get_relname_relid(idxname, RelationGetNamespace(heap));
-	if (OidIsValid(target))
-		sift_tbl_wake_built_index(target);
-	else if (idxname == NULL)
-		foreach_oid(indexoid, RelationGetIndexList(heap))
-			sift_tbl_wake_built_index(indexoid);
-	table_close(heap, AccessShareLock);
+	UnregisterXactCallback(wake_reindexed, NULL);
 }
