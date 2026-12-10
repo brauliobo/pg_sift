@@ -8,6 +8,7 @@ table/f2/col_delta	5
 table/f2/fetch	4
 table/f2/parity	2
 table/f2/vacuum_chunk	5
+agg/par/rows_dsm_radix_regress	3
 agg/scope/live_overlay	1
 agg/scope/member_router	1
 agg/scope/topn_parity	1

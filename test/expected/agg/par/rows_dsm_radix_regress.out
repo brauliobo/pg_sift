@@ -184,4 +184,62 @@ SELECT 'radix_sql_high_wm' AS tag, * FROM check_par_case(
 
 DROP FUNCTION check_par_case(text, bool, bool);
 DROP TABLE rdr_fact, rdr_dim;
+CREATE EXTENSION pg_sift_helpers;
+SET sift.async_maintenance = off;
+SET work_mem = '4MB';
+RESET hash_mem_multiplier;
+SET sift.test_limits = 'f2_granule_rows=1024';
+SET max_parallel_maintenance_workers = 0;
+\pset format unaligned
+CREATE TABLE facts (id int PRIMARY KEY, part_key int NOT NULL, grp int NOT NULL, score int NOT NULL)
+WITH (autovacuum_enabled = false);
+CREATE INDEX facts_idx ON facts USING sift_col (id, part_key, grp, score)
+WITH (key_order = 'part_key', track_changes = 'ctid', preagg = 'off');
+SELECT sift._test_f2_split_many('facts_idx', 1, NULL, 11, 1000) AS splits;
+splits
+11
+(1 row)
+INSERT INTO facts
+SELECT p * 8192 + i, p * 1000 + 42, i % 5, (i * 1031) % 9193
+FROM generate_series(0, 11) p, generate_series(1, 8192) i;
+ANALYZE facts;
+DELETE FROM facts WHERE id IN (SELECT p * 8192 + 1 FROM generate_series(0, 11) p);
+SELECT count(*) AS partitions, count(*) FILTER (WHERE has_pending) AS parts_with_pending
+FROM sift._test_f2_partitions('facts_idx');
+partitions|parts_with_pending
+12|12
+(1 row)
+SELECT count(DISTINCT part_id) AS parts_with_deletes FROM sift._test_f2_pending_dead('facts_idx');
+parts_with_deletes
+12
+(1 row)
+SET min_parallel_index_scan_size = 0;
+SET max_parallel_workers_per_gather = 1;
+SET parallel_leader_participation = off;
+\set grouped 'SELECT grp, count(*), sum(score), count(DISTINCT part_key) AS parts FROM facts GROUP BY grp ORDER BY grp'
+SELECT plan LIKE '%Parallel Custom Scan (Sift Aggregate)%' AND plan LIKE '%Workers Launched: 1%' AS worker,
+       sift_helpers.plan_granules_read(plan) AS granules
+FROM (SELECT sift_helpers.plan_text(:'grouped', true) AS plan) p;
+worker|granules
+t|96
+(1 row)
+SELECT sift_helpers.agg_check(:'grouped') AS grouped_differences;
+grouped_differences
+0
+(1 row)
+RESET parallel_leader_participation;
+\set rescanned 'SELECT v.shift, (SELECT max(id + v.shift) FROM (SELECT id, score FROM facts ORDER BY score, id LIMIT 7) s) FROM (VALUES (0), (4), (7)) v(shift)'
+SELECT plan LIKE '%Parallel Custom Scan (Sift Ordered Scan)%' AND plan LIKE '%Workers Launched: 1%' AS worker,
+       plan ~ 'Limit .*loops=3' AS rescanned,
+       sift_helpers.plan_granules_read(plan) BETWEEN 1 AND 95 AS stopped_early
+FROM (SELECT sift_helpers.plan_text(:'rescanned', true) AS plan) p;
+worker|rescanned|stopped_early
+t|t|t
+(1 row)
+SELECT sift_helpers.agg_check(:'rescanned') AS rescan_differences;
+rescan_differences
+0
+(1 row)
+DROP TABLE facts;
+DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;

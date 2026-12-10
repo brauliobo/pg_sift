@@ -564,13 +564,15 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 
 	if (!length && (!(p->members || (rel->ops != NULL && rel->ops->jsonb != NULL && rel->ops->jsonb->exact_values)) || !sift_agg_json_map_member(rel, e, out, &path)))
 		return false;
-	if (p->xseed != NULL && p->xseed->unnest && out->typid != FLOAT8OID && !out->jsonb_cast &&
+	const bool	numeric_match = path != NIL && IsA(llast(path), Const);
+
+	if (p->xseed != NULL && p->xseed->unnest && !numeric_match && out->typid != FLOAT8OID && !out->jsonb_cast &&
 		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0 &&
 		(!sift_agg_plan_unnest_keys(p) || sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 || !unnest_member_type_ok(out->typid)))
 		return false;
 	if (path == NIL && !length)
 		return true;
-	if (p->xseed != NULL && p->xseed->unnest && !sift_agg_plan_unnest_keys(p) && !length && !out->jsonb_cast &&
+	if (p->xseed != NULL && p->xseed->unnest && !sift_agg_plan_unnest_keys(p) && !length && !out->jsonb_cast && !numeric_match &&
 		(out->typid == BOOLOID || out->typid == INT2OID || out->typid == INT4OID || out->typid == INT8OID))
 		return false;
 	member = list_concat(list_make3(makeInteger(out->attno), makeInteger(out->jleaf - 1), makeInteger((int) out->typid)), path);

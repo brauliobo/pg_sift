@@ -47,6 +47,7 @@ VACUUM mm;
 SELECT 'after vacuum' AS stage, n, mm_check(replace(q, '@', 'mm')) AS outcome FROM shapes WHERE n <= 4 ORDER BY n;
 
 \pset format unaligned
+\pset null '<NULL>'
 CREATE TABLE items (id int, tag text, doc jsonb);
 INSERT INTO items
 SELECT i, v.tag, jsonb_build_object('metrics', v.metrics, 'items', '[{"n":1}]'::jsonb)
@@ -57,7 +58,9 @@ CREATE INDEX items_idx ON items USING sift_col (id, tag, doc)
 	WITH (paths = 'doc.metrics.* float8, doc.items[]{n int4}', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) items;
 \set unnest_eq 'SELECT tag, doc -> ''metrics'' -> ''score'' = ''5''::jsonb AS eq5, count(e.n) FROM items CROSS JOIN LATERAL jsonb_to_recordset(doc -> ''items'') e(n int) GROUP BY 1, 2 ORDER BY 1, 2'
-SELECT sift_helpers.plan_pushed(sift_helpers.plan_text(:'unnest_eq')) AS pushed;
+SELECT sift_helpers.plan_pushed(plan) AS pushed,
+       plan LIKE '%Rows Reread From Heap: 0%' AS heap_free
+FROM (SELECT sift_helpers.plan_text(:'unnest_eq', true) AS plan) p;
 :unnest_eq;
 DROP TABLE items;
 

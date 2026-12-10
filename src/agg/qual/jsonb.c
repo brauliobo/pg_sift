@@ -643,7 +643,7 @@ numeric_member_match(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List
 	bool		err = false;
 	int64		num;
 
-	if (rel->table != NULL || !rel->ops->jsonb->exact_values || e == NULL || !IsA(e, FuncExpr) || func_of(e) != F_JSONB_EQ ||
+	if (rel->table != NULL || !rel->ops->jsonb->exact_values || e == NULL || func_of(e) != F_JSONB_EQ ||
 		rhs == NULL || !IsA(rhs, Const) || rhs->constisnull || rhs->consttype != JSONBOID ||
 		!JsonbExtractScalar(&DatumGetJsonbP(rhs->constvalue)->root, &val) || val.type != jbvNumeric)
 		return false;
