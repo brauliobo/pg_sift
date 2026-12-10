@@ -779,7 +779,10 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 
 	sift_fsm_ctx_exclusive(c);
 	c->in_reclaim = true;
-	freed = (outer ? sift_fsm_reclaim_struct_batch(c, PG_UINT32_MAX) : 0) + repack_lists(c, new_hw, false);
+	freed = outer ? sift_fsm_reclaim_struct_batch(c, PG_UINT32_MAX) : 0;
+	if (new_hw != NULL)
+		sift_fsm_recycle_tail_slabs(c);
+	freed += repack_lists(c, new_hw, false);
 	if (outer && new_hw == NULL && !c->keep_empty)
 		(void) sift_fsm_recycle_empty_slabs(c, PG_UINT32_MAX);
 	c->in_reclaim = !outer;

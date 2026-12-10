@@ -843,7 +843,7 @@ lone_host(const SiftFsmSlabDir *d, int k)
 }
 
 static bool
-slab_can_drop(const SiftFsmSlabDir *d, int k, BlockNumber hw, uint32 meta_free)
+slab_can_drop(const SiftFsmSlabDir *d, int k, BlockNumber hw, uint32 meta_free, uint32 reserve)
 {
 	bool		lone = lone_host(d, k);
 	const SiftFsmSlab *s = d->slab[k];
@@ -854,22 +854,32 @@ slab_can_drop(const SiftFsmSlabDir *d, int k, BlockNumber hw, uint32 meta_free)
 		return false;
 	loss = lone ? s->nblocks - 1 : s->nblocks;
 	need = s->start + s->nblocks == hw ? 0 : (uint32) pg_popcount32(s->nblocks);
-	return meta_free >= loss + need + sift_fsm_meta_reserve(d->n - 1);
+	return meta_free >= loss + need + reserve;
 }
 
-/* The slab past the keep that goes back first: the highest empty slab of the chain, then of the root, that leaves room to push its run, or -1 */
 static int
-empty_slab(const SiftFsmSlabDir *d, BlockNumber hw)
+empty_slab(const SiftFsmSlabDir *d, BlockNumber hw, bool truncating)
 {
 	uint32		meta_free = FSMM(d->page[0])->meta_free_count;
+	int			top = (int) d->n - 1;
+	uint32		reserve;
 
 	if (d->n <= SIFT_FSM_KEEP_SLABS)
 		return -1;
-	for (int k = (int) d->n - 1; k >= 0; k--)
-		if (d->on[k] > 0 && slab_can_drop(d, k, hw, meta_free))
+	if (truncating)
+	{
+		/* The tail needs no free-list insertion, and repacking can free the pages of the lists it removes. */
+		const SiftFsmSlab *s = d->slab[top];
+
+		return s->start + s->nblocks == hw &&
+			slab_can_drop(d, top, hw, meta_free, SIFT_FSM_REHOME_SLACK) ? top : -1;
+	}
+	reserve = sift_fsm_meta_reserve(d->n - 1);
+	for (int k = top; k >= 0; k--)
+		if (d->on[k] > 0 && slab_can_drop(d, k, hw, meta_free, reserve))
 			return k;
-	for (int k = (int) d->n - 1; k >= SIFT_FSM_KEEP_SLABS; k--)
-		if (d->on[k] == 0 && slab_can_drop(d, k, hw, meta_free))
+	for (int k = top; k >= SIFT_FSM_KEEP_SLABS; k--)
+		if (d->on[k] == 0 && slab_can_drop(d, k, hw, meta_free, reserve))
 			return k;
 	return -1;
 }
@@ -910,7 +920,7 @@ drop_slab(SiftFsmSlabDir *d, FsmCtx *c, int k)
  * sweep finds, never a block with two owners (the order of fsm.c for every step that moves an extent).
  */
 static pg_noinline uint32
-recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, uint32 holdoff)
+recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, bool truncating, uint32 holdoff)
 {
 	uint32		got = 0;
 
@@ -929,7 +939,7 @@ recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, uint32 holdoff
 		d = sift_fsm_dir_read(c->rel, root, x);
 		if (n == 0)
 			*max = Min(*max, d.n);
-		victim = empty_slab(&d, hw);
+		victim = empty_slab(&d, hw, truncating);
 		if (victim < 0)
 		{
 			sift_fsm_dir_free(&d);
@@ -960,8 +970,8 @@ recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, uint32 holdoff
 	return got;
 }
 
-uint32
-sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
+static uint32
+recycle_slabs(FsmCtx *c, uint32 limit, bool truncating)
 {
 	uint32		returned = 0;
 	uint32		max = limit;
@@ -969,7 +979,7 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 	for (uint32 n = 0; n < max; n++)
 	{
 		SiftXlog	x = {0};
-		uint32		got = recycle_empty_step(c, &x, n, &max, InterruptHoldoffCount);
+		uint32		got = recycle_empty_step(c, &x, n, &max, truncating, InterruptHoldoffCount);
 
 		if (got == PG_UINT32_MAX)
 			return returned;
@@ -977,3 +987,6 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 	}
 	return returned;
 }
+
+uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit) { return recycle_slabs(c, limit, false); }
+void sift_fsm_recycle_tail_slabs(FsmCtx *c) { (void) recycle_slabs(c, PG_UINT32_MAX, true); }

@@ -96,7 +96,7 @@ extern Page sift_fsm_xlog_root(Relation rel, SiftXlog *x);
 extern void sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
-#define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept in the slabs: a step that writes a list page never finds none, and no slab is given back that would leave fewer */
+#define SIFT_FSM_META_RESERVE	16	/* free metadata blocks kept for ordinary writes and slab recycling */
 #define SIFT_FSM_SMALL_META_RESERVE	8
 #define SIFT_FSM_SMALL_SLAB_LIMIT	3
 #define SIFT_FSM_REHOME_SLACK	4	/* the free pages the slabs below keep over the pages they take down: the pages one commit writes before the ones it replaces are reclaimed (the list of its partition, the leaf and the two interior pages of the directory) */
@@ -266,6 +266,7 @@ extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
+extern void sift_fsm_recycle_tail_slabs(FsmCtx *c);
 extern bool sift_fsm_meta_move_active(Relation rel);
 extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool exclusive);
 extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
