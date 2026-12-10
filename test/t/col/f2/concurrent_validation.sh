@@ -140,4 +140,84 @@ COMMIT;
 SQL
 ) || bail "coverage scan failed"
 check "heap coverage uses one index pass" test "$coverage" = $'0\n1'
+
+sql cv <<'SQL' >/dev/null || bail "validation fixtures failed"
+CREATE TABLE large_rows (id int, note int, padding text) WITH (fillfactor = 40, parallel_workers = 4);
+INSERT INTO large_rows SELECT i, 0, repeat('x', 960) FROM generate_series(1, 50000) i;
+CREATE TABLE unique_rows (id int, key int, padding text);
+INSERT INTO unique_rows SELECT i, i, repeat('x', 100) FROM generate_series(1, 8192) i;
+VACUUM (FREEZE, ANALYZE) large_rows, unique_rows;
+SQL
+
+gated_build() {
+	sess_open cv validation_gate
+	sess_say validation_gate "SELECT pg_advisory_lock(20983, 8), pg_advisory_lock(20983, 20); SELECT 'locked';"
+	wait_for "grep -qx locked '$D/validation_gate.out'" 20 || bail "validation locks"
+	sess_open cv validation
+	sess_say validation '\set ON_ERROR_STOP on'
+	sess_say validation '\set VERBOSITY verbose'
+	sess_say validation "LOAD 'pg_sift'; SET application_name = 'validation'; SET sift.test_build_gate = on;
+		SET client_min_messages = DEBUG1; SET maintenance_work_mem = '1MB'; $1; SELECT 'validated';"
+	wait_for "gate_waiting 8" 20 || bail "validation build gate: $(tail -20 "$D/validation.out")"
+}
+
+release_validation_gate() {
+	sess_say validation_gate "SELECT pg_advisory_unlock(20983, $1);"
+}
+
+gated_build "SET temp_file_limit = '4MB';
+	CREATE INDEX CONCURRENTLY large_rows_idx ON large_rows USING sift_col (id) WITH (preagg = 'off')"
+sql cv "UPDATE large_rows SET note = 1" >/dev/null || bail "large snapshot HOT update"
+sess_close validation_gate
+sess_close validation
+out=$(tail -12 "$D/validation.out")
+check "large snapshot build stays within the temp-file limit" grep -qx validated "$D/validation.out"
+check "large snapshot index is ready and valid" test "$(sql cv "
+	SELECT indisready, indisvalid FROM pg_index WHERE indexrelid = 'large_rows_idx'::regclass")" = 't|t'
+check "large snapshot validates 50000 rows with no inserts" grep -Eq \
+	'[1-9][0-9]* parallel workers, 50000 heap tuples, 0 missing inserted' "$D/validation.out"
+coverage=$(sql cv "SET maintenance_work_mem = '512kB'" "SET temp_file_limit = 0" \
+	"SELECT count(*) FROM sift.check('large_rows_idx', true)")
+check "large heap coverage needs no temp files" test "$coverage" = 0
+unset out
+
+gated_build "CREATE UNIQUE INDEX CONCURRENTLY unique_rows_idx ON unique_rows USING sift_col (key) WITH (preagg = 'off')"
+sql cv "INSERT INTO unique_rows VALUES (8193, 8193, 'original')" || bail "insert before the reference snapshot"
+release_validation_gate 8
+wait_for "gate_waiting 20" 20 || bail "reference snapshot gate"
+sess_open cv replacement
+sess_say replacement '\set ON_ERROR_STOP on'
+sess_say replacement "BEGIN;
+	DELETE FROM unique_rows WHERE id = 8193;
+	INSERT INTO unique_rows VALUES (8194, 8193, 'replacement');
+	SELECT 'written';"
+wait_for "grep -qx written '$D/replacement.out'" 20 || bail "replace the validation candidate"
+sess_close validation_gate
+validation_waiting() {
+	[[ $(sess_count cv validation "wait_event = 'transactionid'") == 1 ]]
+}
+wait_for validation_waiting 20 || bail "validation did not wait for the replacement: $(tail -20 "$D/validation.out")"
+progress=$(sql cv "SELECT blocks_done, blocks_total FROM pg_stat_progress_create_index
+	WHERE relid = 'unique_rows'::regclass AND phase = 'index validation: scanning table'") || bail "validation progress"
+IFS='|' read -r blocks_done blocks_total <<<"$progress"
+diag "validation progress blocks=$blocks_done/$blocks_total"
+check "validation reports completed heap blocks" test "${blocks_done:-0}" -gt 0 -a "$blocks_done" -eq "$blocks_total"
+sess_say replacement "COMMIT;"
+sess_close replacement || bail "commit the replacement"
+sess_close validation
+out=$(tail -12 "$D/validation.out")
+check "unique validation accepts a committed replacement" grep -qx validated "$D/validation.out"
+check "unique replacement is indexed" test "$(sql cv "
+	SELECT indisready, indisvalid FROM pg_index WHERE indexrelid = 'unique_rows_idx'::regclass" \
+	"SELECT count(*) FROM sift.check('unique_rows_idx', true)")" = $'t|t\n0'
+unset out
+
+sql cv "DROP INDEX unique_rows_idx" >/dev/null || bail "drop replacement index"
+gated_build "CREATE UNIQUE INDEX CONCURRENTLY duplicate_rows_idx ON unique_rows USING sift_col (key) WITH (preagg = 'off')"
+sql cv "INSERT INTO unique_rows VALUES (8195, 8193, 'duplicate')" || bail "insert a committed duplicate"
+sess_close validation_gate
+sess_close validation
+check "duplicate violation uses SQLSTATE 23505" grep -q '23505' "$D/validation.out"
+check "duplicate index stays ready and invalid" test "$(sql cv "
+	SELECT indisready, indisvalid FROM pg_index WHERE indexrelid = 'duplicate_rows_idx'::regclass")" = 't|f'
 finish

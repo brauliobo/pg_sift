@@ -567,7 +567,13 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 		if (c.found == FOUND_NONE || deferred)
 			return c.found == FOUND_NONE;
 		if (c.found == FOUND_LIVE)
+		{
+			ItemPointerData candidate = *heap_tid;
+
+			if (info->ii_Concurrent && !table_index_fetch_tuple_check(heap, &candidate, SnapshotSelf, NULL))
+				return true;
 			key_violation(index, heap, values, isnull, false);
+		}
 		if (c.token != 0)
 			SpeculativeInsertionWait(c.xwait, c.token);
 		else

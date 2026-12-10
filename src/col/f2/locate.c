@@ -898,8 +898,6 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	VisitPart	vp;
 	bool		found;
 
-	if (sift_stage_holds_in(rel, tid, tid))
-		sift_stage_flush(rel);
 	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	for (uint32 tries = 0;; tries++)
 	{
