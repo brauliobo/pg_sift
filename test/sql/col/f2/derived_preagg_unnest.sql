@@ -203,6 +203,42 @@ SELECT 'edited lookup distincts', pg_temp.derived_same(:'events_q'),
 	pg_temp.derived_uses(pg_temp.derived_plan(:'events_q'), 'events_cube');
 SELECT 'packed set integrity', pg_temp.derived_clean('events_cube');
 DROP TABLE events, item_map;
+
+CREATE EXTENSION pg_sift_test;
+SET sift.test_limits = 'f2_granule_rows=128';
+CREATE TABLE events (id int, occurred date, metrics jsonb) WITH (parallel_workers = 2);
+INSERT INTO events
+SELECT i, DATE '2025-01-01' + (i - 1) / 256,
+       CASE i % 7 WHEN 0 THEN NULL WHEN 1 THEN '{}' WHEN 2 THEN '{"amount":null}'
+            ELSE jsonb_build_object('amount', i % 13, 'score', i % 7) END
+FROM generate_series(1, 4096) i;
+VACUUM (FREEZE, ANALYZE) events;
+CREATE INDEX events_col ON events USING sift_col (occurred, id, metrics)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off', paths = 'metrics.* float8');
+SELECT 'map base parts', count(*) >= 16 AND min(granules) = 2 FROM sift.parts('events_col') WHERE level > 0;
+
+CREATE INDEX events_map ON events USING sift_preagg (occurred)
+WITH (unnest = 'metrics.*', measures = 'avg(value), buckets(value, 4, 8)', granularity = 'granule');
+SELECT sum(preagg_bytes) AS map_bytes FROM sift.parts('events_map') \gset
+DROP INDEX events_map;
+
+BEGIN;
+SET LOCAL max_parallel_maintenance_workers = 2;
+CREATE INDEX events_map ON events USING sift_preagg (occurred)
+WITH (unnest = 'metrics.*', measures = 'avg(value), buckets(value, 4, 8), per_fact', granularity = 'granule');
+SELECT 'parallel granule map', workers_launched > 0 FROM sift._test_build_stats();
+COMMIT;
+SELECT 'map storage', count(*) = 16 AND sum(preagg_bytes) = :'map_bytes'::bigint AND sum(preagg_bytes) > 0,
+       pg_temp.derived_clean('events_map')
+FROM sift.parts('events_map');
+SELECT $$SELECT m.key, count(*), count(m.value::float8), sum(m.value::float8),
+       count(*) FILTER (WHERE m.value::float8 >= 8)
+FROM events e CROSS JOIN LATERAL jsonb_each_text(e.metrics) m GROUP BY 1$$ AS map_nulls_q \gset
+SELECT 'map null and empty inputs', pg_temp.derived_same(:'map_nulls_q'),
+       pg_temp.derived_uses(pg_temp.derived_plan(:'map_nulls_q'), 'events_map');
+DROP TABLE events;
+DROP EXTENSION pg_sift_test;
+RESET sift.test_limits;
 DROP TABLE telemetry, category_map, vendors;
 DROP SCHEMA derived_preagg_unnest;
 DROP EXTENSION pg_sift;

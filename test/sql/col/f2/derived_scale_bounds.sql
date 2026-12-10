@@ -165,6 +165,97 @@ SELECT sift.merge('samples_col', true) \g /dev/null
 SELECT sift.maintain('samples_global') \g /dev/null
 SELECT 'compacted global answer', pg_temp.derived_same(:'samples_q'), pg_temp.derived_clean('samples_global');
 
+SET sift.test_limits = 'f2_granule_rows=256,l0_slab_flush_rows=1024';
+SET sift.agg_force = on;
+CREATE TABLE vendors (id int PRIMARY KEY, category text NOT NULL);
+CREATE TABLE category_map (id int PRIMARY KEY, category text, kind text, subkind text, mapped_kind text NOT NULL,
+	mapped_subkind text NOT NULL, UNIQUE (category, kind, subkind));
+INSERT INTO vendors VALUES (1, 'a'), (2, 'b');
+INSERT INTO category_map VALUES (1, 'a', 'first', 'one', 'a', 'x'), (2, 'b', 'first', 'one', 'b', 'x');
+CREATE INDEX vendors_col ON vendors USING sift_col (id, category) WITH (track_changes = 'id');
+CREATE INDEX category_map_col ON category_map USING sift_col (id, category, kind, subkind, mapped_kind, mapped_subkind) WITH (track_changes = 'id');
+VACUUM (FREEZE, ANALYZE) vendors, category_map;
+
+CREATE TABLE orders (id int PRIMARY KEY, vendor_id int, metrics jsonb, events jsonb) WITH (autovacuum_enabled = off);
+CREATE INDEX orders_col ON orders USING sift_col (id, vendor_id, metrics, events)
+WITH (key_order = 'id', preagg = 'off', track_changes = 'id',
+	paths = 'metrics.* float8, events.mapped astext, events.items[]{kind astext, subkind astext, score float8}');
+SELECT format($load$INSERT INTO orders
+	SELECT i, 1 + i %% 2, jsonb_build_object('first', i %% 11, 'second', i %% 13),
+		jsonb_build_object('items', jsonb_build_array(jsonb_build_object('kind', 'first', 'subkind', 'one', 'score', i %% 11)))
+	FROM generate_series(%s, %s) i$load$, b * 1024 + 1, (b + 1) * 1024)
+FROM generate_series(0, 15) b ORDER BY b \gexec
+SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
+FROM sift._test_f2_partitions('orders_col') \g /dev/null
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP OFF) orders;
+CREATE INDEX orders_map ON orders USING sift_preagg (vendor_id)
+WITH (unnest = 'metrics.*', granularity = 'granule', refresh = 'manual',
+	measures = 'avg(value), count(DISTINCT id), buckets(value, 6, 8), per_fact');
+CREATE INDEX orders_items ON orders USING sift_preagg (vendor_id)
+WITH (unnest = 'events.items', granularity = 'granule', refresh = 'manual', dims = 'mapped_kind, mapped_subkind',
+	measures = 'avg(score), buckets(score, 6, 8), per_fact',
+	list_lookup = 'vendor_id -> vendors(id, category) | category_map(category, kind=kind, subkind=subkind) -> (mapped_kind, mapped_subkind) bypass events.mapped');
+
+SELECT count(*) AS base_parts, sum(granules) AS base_granules
+FROM sift.parts('orders_col') WHERE kind = 'immutable' \gset
+SELECT 'packed fixture', :base_parts >= 16, :base_granules >= 64;
+SELECT idx, (SELECT count(*) FROM sift.parts(idx::regclass)) <= :base_parts,
+	pg_relation_size(idx::regclass) * 2 <= pg_relation_size('orders_col') * 3 + 262144
+FROM (VALUES ('orders_map'), ('orders_items')) AS indexes(idx);
+
+SELECT $$SELECT o.vendor_id, m.key, count(DISTINCT o.id), round(avg(m.value::float8)::numeric, 8),
+	count(*) FILTER (WHERE m.value::float8 < 6), count(*) FILTER (WHERE m.value::float8 >= 8)
+FROM orders o CROSS JOIN LATERAL jsonb_each_text(o.metrics) m GROUP BY 1, 2$$ AS packed_map_q,
+$$WITH mapped AS NOT MATERIALIZED (
+	SELECT o.id, o.vendor_id, m.kind AS mapped_kind, m.subkind AS mapped_subkind, m.score
+	FROM orders o JOIN vendors v ON v.id = o.vendor_id
+	JOIN LATERAL (
+		SELECT CASE WHEN jsonb_exists(o.events, 'mapped') THEN i.kind ELSE cm.mapped_kind END AS kind,
+			CASE WHEN jsonb_exists(o.events, 'mapped') THEN i.subkind ELSE cm.mapped_subkind END AS subkind,
+			i.score
+		FROM LATERAL (
+			SELECT it.kind, it.subkind, it.score
+			FROM jsonb_to_recordset(o.events->'items') AS it(kind text, subkind text, score float8)
+			WHERE it.score IS NOT NULL
+		) i
+		LEFT JOIN LATERAL (
+			SELECT mapped_kind, mapped_subkind FROM category_map
+			WHERE category = v.category AND kind = i.kind AND subkind = i.subkind AND NOT jsonb_exists(o.events, 'mapped')
+			LIMIT 1
+		) cm ON true
+	) m ON true
+	WHERE m.kind IS NOT NULL AND m.subkind IS NOT NULL
+)
+SELECT vendor_id, mapped_kind, mapped_subkind, count(DISTINCT id), round(avg(score)::numeric, 8),
+	count(*) FILTER (WHERE score < 6), count(*) FILTER (WHERE score >= 6 AND score < 8),
+	count(*) FILTER (WHERE score >= 8)
+FROM (
+	SELECT id, vendor_id, mapped_kind, mapped_subkind, avg(score) AS score
+	FROM mapped GROUP BY 1, 2, 3, 4
+) items GROUP BY 1, 2, 3$$ AS packed_items_q \gset
+
+CREATE FUNCTION pg_temp.packed_granules(query text) RETURNS int LANGUAGE sql AS $$
+	SELECT max((value #>> '{}')::int)
+	FROM (SELECT pg_temp.derived_plan(query) AS plan OFFSET 0) p
+	CROSS JOIN (VALUES ('Answered From Stored Aggregates'), ('Pre-Aggregated Granules')) AS metric(key)
+	CROSS JOIN LATERAL jsonb_path_query(p.plan, format('$.**."%s"', metric.key)::jsonpath) value
+$$;
+CREATE TEMP VIEW packed_queries AS SELECT * FROM (VALUES ('map', :'packed_map_q'), ('items', :'packed_items_q')) AS q(name, query);
+CREATE TEMP TABLE packed_plans AS
+SELECT 'initial' AS stage, name, pg_temp.packed_granules(query) AS preagg, pg_temp.derived_same(query) AS parity
+FROM packed_queries;
+DELETE FROM orders WHERE id = 10;
+UPDATE orders SET metrics = '{"first":99}', events = '{"items":[{"kind":"first","subkind":"one","score":99}]}' WHERE id = 11;
+SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
+FROM sift._test_f2_partitions('orders_col') \g /dev/null
+INSERT INTO packed_plans
+SELECT 'dirty', name, pg_temp.packed_granules(query), pg_temp.derived_same(query) FROM packed_queries;
+SELECT initial.name, initial.preagg = :base_granules, dirty.preagg = initial.preagg - 1, initial.parity AND dirty.parity
+FROM packed_plans initial JOIN packed_plans dirty USING (name)
+WHERE initial.stage = 'initial' AND dirty.stage = 'dirty' ORDER BY 1;
+SELECT 'packed integrity', pg_temp.derived_clean('orders_col', 'orders_map', 'orders_items');
+DROP TABLE orders, category_map, vendors;
+
 DROP VIEW event_io;
 DROP TABLE events, items, org_members, samples;
 DROP SCHEMA derived_scale_bounds;

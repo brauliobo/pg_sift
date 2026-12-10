@@ -1,6 +1,5 @@
 #include "postgres.h"
 
-#include "access/parallel.h"
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
 
@@ -82,7 +81,7 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	MemoryContext cx,
 				old;
 
-	if (IsParallelWorker() || (binding != NULL ? binding->decl == NULL : !sift_list_lookup_option(index)))
+	if (binding != NULL ? binding->decl == NULL : !sift_list_lookup_option(index))
 		return view;
 	cx = sift_mem_allocset_create(parent, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
@@ -168,7 +167,7 @@ begin(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *v
 	SiftDerivedListCache *cache = NULL;
 	bool		owns_cache = false;
 
-	if (view ? !view->snapshot || view->cache_failed : IsParallelWorker() || source->decl == NULL)
+	if (view ? !view->snapshot || view->cache_failed : source->decl == NULL)
 		return NULL;
 	if (view && view->cache && view->cache->ncols == ncols)
 		cache = view->cache;
@@ -234,7 +233,7 @@ sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, S
 
 static SiftDerivedListBuild *
 begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
-		   uint64 cap, SiftDerivedListBuildView *view)
+		   uint64 cap, SiftDerivedListBuildView *view, bool bypass_only)
 {
 	SiftDerivedListBuild *b = begin(source, ncols, view);
 
@@ -245,7 +244,7 @@ begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *
 
 		definition.ncols += b->h.n_out;
 		b->explicit_plan = true;
-		if (view != NULL)
+		if (bypass_only)
 			b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
 		b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
 		b->pa = sift_preagg_v2_begin(&definition, ng, cap != 0 ? &b->budget : NULL);
@@ -257,14 +256,21 @@ begin_plan(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *
 SiftDerivedListBuild *
 sift_derived_list_begin_on(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng)
 {
-	return begin_plan(source, ncols, plan, ng, 0, NULL);
+	return sift_derived_list_begin_on_view(source, ncols, plan, ng, NULL, false);
+}
+
+SiftDerivedListBuild *
+sift_derived_list_begin_on_view(const SiftListLookupSource *source, int ncols, const SiftPreaggPlan *plan, uint32 ng,
+							   SiftDerivedListBuildView *view, bool bypass_only)
+{
+	return begin_plan(source, ncols, plan, ng, 0, view, bypass_only);
 }
 
 SiftDerivedListBuild *
 sift_derived_list_begin_granule(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint64 cap,
 							   SiftDerivedListBuildView *view)
 {
-	return begin_plan(source, plan->ncols, plan, 1, cap, view);
+	return begin_plan(source, plan->ncols, plan, 1, cap, view, true);
 }
 
 static bool

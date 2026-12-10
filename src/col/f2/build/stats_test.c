@@ -10,6 +10,7 @@
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
 #include "col/f2/lookup/build.h"
+#include "core/f2/progress.h"
 #include "core/host.h"
 
 typedef struct BuildStats
@@ -53,6 +54,19 @@ static int64
 stat_of(const pg_atomic_uint64 *v)
 {
 	return (int64) pg_atomic_read_u64(unconstify(pg_atomic_uint64 *, v));
+}
+
+void
+sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written)
+{
+	last_build_stats.partitions = partitions;
+	last_build_stats.parts_written = parts_written;
+}
+
+void
+sift_f2_build_set_derived_workers(int32 workers_launched)
+{
+	last_build_stats.workers_launched = workers_launched;
 }
 
 void

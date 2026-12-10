@@ -44,6 +44,12 @@ sift_part_section(const SiftPart *part, uint16 tag)
 	return &src->section;
 }
 
+uint64
+sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	return sec->len;
+}
+
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {

@@ -423,7 +423,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	uint64		chunk = input->max_extent_blocks > 0 ? input->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
 	volatile BlockNumber extlist = InvalidBlockNumber,
 				hdr_blk = InvalidBlockNumber;
-	MemoryContext cx;
+	MemoryContext cx, compressed;
 	uint16		hdr_ver = sift_part_write_version(rel, fmt21_flags);
 	SiftPartDesc result;
 
@@ -432,6 +432,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
 	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
+	compressed = sift_part_compress_sections(secs, nsec);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)
 		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
@@ -474,6 +475,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		admitted = sift_part_admit(rel, in, npages, ninline);
 		if (!admitted)
 		{
+			if (compressed != NULL)
+				MemoryContextDelete(compressed);
 			pfree(secs);
 			pfree(dir);
 			pfree(in);
@@ -544,6 +547,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	}
 	PG_END_TRY();
 
+	if (compressed != NULL)
+		MemoryContextDelete(compressed);
 	if (!admitted)
 	{
 		pfree(secs);

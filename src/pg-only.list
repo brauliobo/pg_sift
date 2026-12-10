@@ -815,6 +815,7 @@ col/f2/part/pin_scan.c
 col/f2/part/pin_scan.h
 col/f2/part/preferred.c
 col/f2/part/read.c
+col/f2/part/sec_comp.c
 col/f2/part/tags.h
 col/f2/part/vis.c
 col/f2/part/vis.h

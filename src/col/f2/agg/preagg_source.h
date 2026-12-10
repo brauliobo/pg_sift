@@ -24,6 +24,9 @@ typedef struct SiftPreaggStored
 	SiftPreaggGranularity granularity;
 	bool guarded;
 	bool scanned;
+	MemoryContext dv_cx;
+	const SiftDv *dv;
+	uint64 dv_part_gen;
 } SiftPreaggStored;
 
 extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
@@ -42,7 +45,7 @@ extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *store
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
 extern void sift_preagg_stored_close(SiftPreaggStored *stored);
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
-extern const SiftDerivedRecord *sift_preagg_stored_granule(const SiftPreaggStored *stored, const SiftF2GranOffer *o);
+extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 
 static inline uint32
 sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)

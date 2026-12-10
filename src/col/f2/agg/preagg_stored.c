@@ -105,7 +105,7 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 
 	if (pa->stored.index == NULL || o->pend_hit || o->patch != NULL ||
 		o->vis == SIFT_GVIS_PER_ROW ||
-		(pa->stored.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS && o->desc->dv_blk != InvalidBlockNumber &&
+		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->desc->dv_blk != InvalidBlockNumber &&
 		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
 		  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)) ||
 		!sift_agg_preagg_granule_visible(pa, o) ||

@@ -45,6 +45,14 @@ extern void sift_f2_progress_phase(int phase);
 /* The tuples the heap is expected to have, from the statistics of the table */
 extern void sift_f2_progress_heap(Relation heap);
 
+extern void sift_f2_progress_parts(Relation index, uint64 rows, int parts);
+extern void sift_f2_progress_part_done(Relation index, uint64 rows);
+
+#ifdef SIFT_TESTING
+extern void sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written);
+extern void sift_f2_build_set_derived_workers(int32 workers_launched);
+#endif
+
 /* The rows a participant has read, counted for the whole build whoever the participant is */
 typedef struct SiftF2RowTicker
 {

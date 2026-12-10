@@ -3,7 +3,7 @@
  * directory or the manifest and the headers of the parts: no data page is read. Format 1 and Format 2.0 alike; NULL is not applicable or not known, 0 is measured zero.
  *
  * The function never fails for a relation: one that is invalid, locked by another session, quarantined, of a newer format or unreadable is a row too, with what can be said of it. Each relation is
- * read in a subtransaction of its own, so a damaged one costs its row and not the scrape; a cancel is not swallowed. state is, in this order, invalid, locked, quarantined, failing (a background step
+ * read in a subtransaction of its own, so a damaged one costs its row and not the scrape; a cancel is not swallowed. state is, in this order, building, invalid, locked, quarantined, failing (a background step
  * failed since the last one that ended well), maintaining (a promotion, a merge or a VACUUM holds it) or ready; Format 1 is ready: upgrading it is optional.
  *
  * maint_due is the first, in the order of the spec, of the reasons that need no threshold of a worker: a slab or a pending deletion waits, a column delta chain is as long as a fold is asked for, a compaction plan is not empty, a part has the dead
@@ -23,10 +23,12 @@
 #include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
+#include "commands/progress.h"
 #include "datatype/timestamp.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "utils/backend_status.h"
 #include "utils/builtins.h"
 #include "utils/rel.h"
 #include "utils/resowner.h"
@@ -62,7 +64,49 @@ typedef struct Candidate
 	Oid			heap;			/* the table of an index, the relation itself for a sift_table */
 	SiftApiAm	am;
 	bool		valid;			/* an index that is valid and ready */
+	bool		building;
 } Candidate;
+
+static List *
+active_indexes(void)
+{
+	List	   *indexes = NIL;
+	List	   *reindex_pids = NIL;
+	int			nbackends = pgstat_fetch_stat_numbackends();
+
+	for (int i = 1; i <= nbackends; i++)
+	{
+		const PgBackendStatus *be = &pgstat_get_local_beentry_by_index(i)->backendStatus;
+		int64		command = be->st_progress_param[PROGRESS_CREATEIDX_COMMAND];
+		Oid			index = (Oid) be->st_progress_param[PROGRESS_CREATEIDX_INDEX_OID];
+
+		if (be->st_databaseid != MyDatabaseId || be->st_progress_command != PROGRESS_COMMAND_CREATE_INDEX)
+			continue;
+		if (OidIsValid(index))
+			indexes = lappend_oid(indexes, index);
+		if (command == PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY)
+			reindex_pids = lappend_int(reindex_pids, be->st_procpid);
+	}
+	if (reindex_pids != NIL)
+	{
+		LockData   *locks = GetLockStatusData();
+
+		/* REINDEX CONCURRENTLY holds both generations across its progress updates. */
+		for (int i = 0; i < locks->nelements; i++)
+		{
+			const LockInstanceData *lock = &locks->locks[i];
+			const LOCKTAG *tag = &lock->locktag;
+
+			if (tag->locktag_type == LOCKTAG_RELATION && tag->locktag_field1 == MyDatabaseId &&
+				(lock->holdMask & LOCKBIT_ON(ShareUpdateExclusiveLock)) && list_member_int(reindex_pids, lock->pid))
+				indexes = lappend_oid(indexes, tag->locktag_field2);
+		}
+		pfree(locks->locks);
+		pfree(locks);
+		list_free(reindex_pids);
+	}
+	return indexes;
+}
 
 static void
 put_ratio(StatusRow *row, int col, int64 num, int64 den)
@@ -160,13 +204,24 @@ fill_common(StatusRow *row, const Candidate *c, const SiftApiRel *r, const SiftA
 static void
 put_format(StatusRow *row, const SiftApiRel *r, int64 size)
 {
+	const char *note;
+
 	if (r->inspect != NULL || r->peek.status == SIFT_FMT_OTHER)
 	{
 		put(row, ST_FORMAT_MAJOR, Int16GetDatum((int16) r->peek.major));
 		put(row, ST_FORMAT_MINOR, Int16GetDatum((int16) r->peek.minor));
 	}
-	put_text(row, ST_FORMAT_NOTE, r->peek.status == SIFT_FMT_OTHER ? psprintf("Format %u.%u, written by a newer release", r->peek.major, r->peek.minor)
-			 : r->peek.status == SIFT_FMT_BAD ? "block 0 is not a metapage of pg_sift" : size == 0 || r->inspect == NULL ? "empty" : r->inspect->format_note[r->am]);
+	if (r->peek.status == SIFT_FMT_OTHER)
+		note = psprintf("Format %u.%u, written by a newer release", r->peek.major, r->peek.minor);
+	else if (r->peek.status == SIFT_FMT_BAD)
+		note = "block 0 is not a metapage of pg_sift";
+	else if (size == 0 || r->inspect == NULL)
+		note = "empty";
+	else if (r->inspect->format_note[r->am] != NULL)
+		note = r->inspect->format_note[r->am];
+	else
+		note = psprintf("Format %u.%u", r->peek.major, r->peek.minor);
+	put_text(row, ST_FORMAT_NOTE, note);
 }
 
 static bool
@@ -201,7 +256,7 @@ status_one(const Candidate *c, StatusRow *row)
 	row_begin(row, c);
 	if (!c->valid)
 	{
-		put_text(row, ST_STATE, "invalid");
+		put_text(row, ST_STATE, c->building ? "building" : "invalid");
 		return true;
 	}
 	Relation    heap = derived ? sift_try_open_listed(c->heap, AccessShareLock, &busy) : NULL;
@@ -239,8 +294,6 @@ status_one(const Candidate *c, StatusRow *row)
 	r.peek = sift_meta_peek_format(r.rel);
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	size = (int64) RelationGetNumberOfBlocks(r.rel) * BLCKSZ;
-	if (!derived)
-		put_format(row, &r, size);
 	quarantined = is_quarantined(&r);
 	put_quarantine(row, &r, quarantined);
 	if (r.peek.status == SIFT_FMT_OTHER || r.peek.status == SIFT_FMT_BAD || quarantined ||
@@ -266,6 +319,7 @@ status_one(const Candidate *c, StatusRow *row)
 			r.inspect->status(row, &r, &sp);
 		put_text(row, ST_STATE, state_of(&sp, row->nulls[ST_MAINT_FAILURES] ? 0 : DatumGetInt32(row->v[ST_MAINT_FAILURES])));
 	}
+	put_format(row, &r, size);
 	relation_close(r.rel, AccessShareLock);
 	if (base != NULL && base != heap)
 		relation_close(base, AccessShareLock);
@@ -392,6 +446,8 @@ sift_status(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	MemoryContext scratch;
 	List	   *found;
+	List	   *builds = NIL;
+	bool		scanned = false;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, status_types, ST_DIRTY_GRANULES, ST_NCOLS);	/* the release candidate of 6.0 has neither dirty_granules nor stale_scopes */
@@ -402,11 +458,19 @@ sift_status(PG_FUNCTION_ARGS)
 		StatusRow	row = {0};
 
 		CHECK_FOR_INTERRUPTS();
+		if (!c->valid)
+		{
+			if (!scanned)
+				builds = active_indexes();
+			scanned = true;
+			c->building = list_member_oid(builds, c->relid);
+		}
 		if (status_guarded(c, &row, scratch))
 			tuplestore_putvalues(rsi->setResult, rsi->setDesc, row.v, row.nulls);
 		MemoryContextReset(scratch);
 	}
 	MemoryContextDelete(scratch);
+	list_free(builds);
 	return (Datum) 0;
 }
 

@@ -297,7 +297,7 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 				if (spec != NULL && spec->group_leaf == ctx->u->x->elem.group_leaf)
 				{
 					ctx->stored = lappend(ctx->stored, stored);
-					ctx->stored_granules |= stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+					ctx->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
 					continue;
 				}
 				sift_preagg_stored_close(stored);

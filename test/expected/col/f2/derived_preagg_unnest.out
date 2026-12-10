@@ -80,3 +80,7 @@ mapped calendar|year|t|t
 dirty fact distincts|t|t
 edited lookup distincts|t|t
 packed set integrity|t
+map base parts|t
+parallel granule map|t
+map storage|t|t
+map null and empty inputs|t|t

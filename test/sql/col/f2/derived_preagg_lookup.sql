@@ -227,6 +227,50 @@ WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass
 SELECT busy FROM sift.maintain('t_facts_list');
 SELECT count(*) AS problems FROM sift.check('t_facts_list');
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
+
+CREATE TABLE tenants (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE category_map (id int PRIMARY KEY, kind text, raw_key text, category text);
+CREATE INDEX tenants_col ON tenants USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX category_map_col ON category_map USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX category_map_key ON category_map (kind, raw_key);
+INSERT INTO tenants VALUES (1, 'a'), (2, 'b');
+INSERT INTO category_map VALUES (1, 'a', 'x', 'first'), (2, 'b', 'x', 'second');
+CREATE TABLE events (id int, tenant_id int, occurred date, events jsonb) WITH (parallel_workers = 2);
+INSERT INTO events
+SELECT i, 1 + i % 2, DATE '2025-01-01' + (i - 1) / 256,
+       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'x', 'score', i % 13)))
+FROM generate_series(1, 4096) i;
+VACUUM (FREEZE, ANALYZE) events, tenants, category_map;
+CREATE INDEX events_col ON events USING sift_col (occurred, id, tenant_id, events)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off',
+      paths = 'events.items[]{key astext, score float8}');
+SELECT count(*) >= 16 AND min(granules) = 2 AS lookup_base_parts FROM sift.parts('events_col') WHERE level > 0;
+
+SELECT $$tenant_id -> tenants(id, kind) | category_map(kind, raw_key=key) -> (category) where category IS NOT NULL$$ AS events_lookup \gset
+BEGIN;
+SET LOCAL max_parallel_maintenance_workers = 2;
+UPDATE category_map SET category = 'third' WHERE id = 1;
+CREATE INDEX events_items_part ON events USING sift_preagg (tenant_id)
+WITH (unnest = 'events.items', dims = 'category', measures = 'avg(score), per_fact',
+      granularity = 'part', list_lookup = :'events_lookup');
+SELECT workers_launched > 0 AS parallel_part_lookup FROM sift._test_build_stats();
+CREATE INDEX events_items_granule ON events USING sift_preagg (tenant_id)
+WITH (unnest = 'events.items', dims = 'category', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'events_lookup');
+SELECT workers_launched > 0 AS parallel_granule_lookup FROM sift._test_build_stats();
+COMMIT;
+BEGIN;
+SET LOCAL max_parallel_maintenance_workers = 2;
+REINDEX INDEX events_items_granule;
+SELECT workers_launched > 0 AS parallel_granule_reindex FROM sift._test_build_stats();
+COMMIT;
+SELECT count(*) = 16 AND sum(rows) = 4096 AND min(preagg_bytes) > 0 AS part_lookup_populated
+FROM sift.parts('events_items_part');
+SELECT count(*) = 16 AND sum(rows) = 4096 AND min(preagg_bytes) > 0 AS granule_lookup_populated
+FROM sift.parts('events_items_granule');
+SELECT count(*) AS problems FROM sift.check('events_items_part');
+SELECT count(*) AS problems FROM sift.check('events_items_granule');
+DROP TABLE events, tenants, category_map;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
 DROP EXTENSION pg_sift;

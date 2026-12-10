@@ -78,7 +78,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		UNION ALL
 		SELECT s.relation, 'error', 'index_invalid', 'Interrupted concurrent index build left an invalid index',
 			   format('DROP INDEX CONCURRENTLY %s;', s.relation)
-		FROM st s WHERE NOT s.is_valid AND NOT EXISTS (SELECT 1 FROM pg_stat_progress_create_index p WHERE p.index_relid = s.relation)
+		FROM st s WHERE NOT s.is_valid AND s.state = 'invalid'
 		UNION ALL
 		SELECT s.relation, CASE WHEN s.vblocks_left < 85899345 THEN 'error' ELSE 'warn' END, 'vblocks_low',
 			   format('Only %s%% of virtual TID blocks remain (%s left)', round(100.0 * s.vblocks_left / 4294967294, 1), s.vblocks_left),

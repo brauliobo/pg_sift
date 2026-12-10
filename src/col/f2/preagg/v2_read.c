@@ -86,7 +86,7 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 	pp->sec_tag = tag;
 	pp->sec_base = off;
 	pp->sec_len = len;
-	if (len < sizeof(pp->hdr) || !sift_range_within(off, len, sec->len))
+	if (len < sizeof(pp->hdr) || !sift_range_within(off, len, sift_part_section_length(rel, part, sec)))
 		CORRUPT(rel, part, "its size");
 	preagg_read(rel, pp, 0, sizeof(pp->hdr), &pp->hdr);
 	check_places(rel, part, &pp->hdr, len);
@@ -111,7 +111,7 @@ sift_preagg_part_open(Relation rel, const SiftPart *part)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_PREAGG);
 
-	return sec ? sift_preagg_part_open_embedded(rel, part, SEC_PREAGG, 0, sec->len, 0) : NULL;
+	return sec ? sift_preagg_part_open_embedded(rel, part, SEC_PREAGG, 0, sift_part_section_length(rel, part, sec), 0) : NULL;
 }
 
 /* [base + off, + len) lies within a section of slen bytes, by comparisons that cannot wrap */

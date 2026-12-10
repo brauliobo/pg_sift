@@ -25,3 +25,9 @@ append fold|t
 incremental global answer|t|t|t|t
 dirty member full fold|t|t
 compacted global answer|t|t
+packed fixture|t|t
+orders_map|t|t
+orders_items|t|t
+items|t|t|t
+map|t|t|t
+packed integrity|t

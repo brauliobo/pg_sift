@@ -555,7 +555,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		return false;
 	if (!sift_agg_preagg_rows_known(&ctx->u->vet, &ctx->u->vis, o))
 		return false;
-	if ((pb->record == NULL || !(pb->record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)) &&
+	if ((pb->stored == NULL || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 		return false;
 	if (!sift_agg_preagg_elem_post_vis_ok(o, ctx->pcx, cd,

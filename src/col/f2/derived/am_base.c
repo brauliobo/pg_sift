@@ -8,6 +8,7 @@
 #include "storage/lmgr.h"
 
 #include "col/api/rel.h"
+#include "col/f2/build/par.h"
 #include "col/f2/derived/derived.h"
 #include "utils/builtins.h"
 #include "col/f2/f2.h"
@@ -16,6 +17,7 @@
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/progress.h"
 
 static const SiftDerivedOptions *
 derived_options(Relation index)
@@ -255,6 +257,11 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	IndexBuildResult *result = palloc0(sizeof(*result));
 	bool        sync = !sift_derived_async_build(index);
 
+#ifdef SIFT_TESTING
+	sift_f2_build_stats_reset();
+#endif
+	sift_f2_progress_parts(index, 0, 0);
+	sift_f2_progress_heap(heap);
 	if (base.rel == NULL)
 		base = sift_derived_choose_base(heap, index, NIL, true, true);
 	(void) derived_validate_spec(heap, index, &base, true);
@@ -323,6 +330,7 @@ sift_derived_routine(const SiftDerivedOps *ops)
 	am->amusemaintenanceworkmem = true;
 	am->ambuild = ambuild;
 	am->ambuildempty = ambuildempty;
+	am->ambuildphasename = sift_f2_ambuildphasename;
 	am->aminsert = aminsert;
 	am->ambulkdelete = ambulkdelete;
 	am->amvacuumcleanup = amvacuumcleanup;

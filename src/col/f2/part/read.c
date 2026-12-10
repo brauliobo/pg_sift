@@ -436,16 +436,14 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	pfree(slices);
 }
 
-void *
-sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len)
+static char *
+read_stored_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *s)
 {
-	const SiftSecDirEntry *s = sift_part_section(part, tag);
+	const uint16 tag = s->tag;
 	char	   *out;
 	bool		use_bc;
 	SiftShmBlockKey key;
 
-	if (s == NULL)
-		return NULL;
 	/* check-memory: allow one whole section, bounded by the part */
 	out = MemoryContextAllocHuge(CurrentMemoryContext, Max(s->len, 1));
 	use_bc = !(s->flags & SIFT_SEC_FLAG_INLINE) && s->len > 0 && s->len <= BC_MAX_SECTION_BYTES && part_bc_eligible(rel, part);
@@ -461,7 +459,6 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 			{
 				memcpy(out, pin.data, s->len);
 				sift_shm_block_cache_unpin(&pin);
-				*len = s->len;
 				return out;
 			}
 			sift_shm_block_cache_unpin(&pin);
@@ -475,17 +472,71 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x of the part does not match its checksum.", tag);
 	if (use_bc)
 		(void) sift_shm_block_cache_put(&key, out, (uint32) s->len, (uint32) tag, part->hdr.part_id, NULL);
-	*len = s->len;
 	return out;
+}
+
+typedef struct SiftSecDecoded
+{
+	const char *data;
+	uint64		len;
+} SiftSecDecoded;
+
+static const SiftSecDecoded *
+decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	MemoryContext cx = GetMemoryChunkContext(part->extents);
+	SiftSecDecoded *decoded = part->decoded;
+	SiftSecDecoded *entry;
+
+	if (decoded == NULL)
+		((SiftPart *) part)->decoded = decoded = MemoryContextAllocZero(cx, part->hdr.nsec * sizeof(*decoded));
+	entry = &decoded[sec - part->secdir];
+	if (entry->data == NULL)
+	{
+		char *stored = read_stored_section(rel, part, sec);
+
+		entry->data = sift_part_decompress_section(rel, part, sec, stored, cx, &entry->len);
+		pfree(stored);
+	}
+	return entry;
+}
+
+uint64
+sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	return sec->flags & SIFT_SEC_FLAG_COMPRESSED ? decoded_section(rel, part, sec)->len : sec->len;
+}
+
+void *
+sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, tag);
+
+	if (sec == NULL)
+		return NULL;
+	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+	{
+		const SiftSecDecoded *entry = decoded_section(rel, part, sec);
+
+		*len = entry->len;
+		return memcpy(palloc(entry->len), entry->data, entry->len);
+	}
+	*len = sec->len;
+	return read_stored_section(rel, part, sec);
 }
 
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {
-	if (!sift_range_within(off, len, sec->len))
+	const SiftSecDecoded *entry = sec->flags & SIFT_SEC_FLAG_COMPRESSED ? decoded_section(rel, part, sec) : NULL;
+	const uint64 size = entry != NULL ? entry->len : sec->len;
+
+	if (!sift_range_within(off, len, size))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.", (unsigned long long) len, (unsigned long long) off,
-						 (unsigned long long) sec->len, sec->tag);
-	if (sec->flags & SIFT_SEC_FLAG_INLINE)
+						 (unsigned long long) size, sec->tag);
+	if (entry != NULL)
+		memcpy(dst, entry->data + off, len);
+	else if (sec->flags & SIFT_SEC_FLAG_INLINE)
 		memcpy(dst, part->inline_payload + sec->off + off, len);
 	else
 		sift_part_read_bytes(rel, part, sec->off + off, len, dst);

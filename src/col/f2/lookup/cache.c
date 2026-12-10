@@ -606,7 +606,8 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
 	if (agg_relid_has_rls(RelationGetRelid(r->heap[0])) || agg_relid_has_rls(RelationGetRelid(r->heap[1])))
 		return view;
 	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
-	sift_f2_journal_flush();
+	if (!IsParallelWorker())
+		sift_f2_journal_flush();
 	why = take_stamps(r, snap, false, view.stamps.stamp);
 	if (why == SIFT_CONN_TRIMMED)
 	{

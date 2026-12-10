@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "miscadmin.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/preagg/am.h"
@@ -72,14 +73,6 @@ sift_preagg_index_granularity(Relation index)
 }
 
 static bool
-preagg_parallel(const void *opaque)
-{
-	const SiftPreaggIndexSpec *spec = opaque;
-
-	return spec->lookup.decl == NULL && spec->granularity != SIFT_PREAGG_GRANULE;
-}
-
-static bool
 preagg_reuse(const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	const SiftPartDesc *part = &source->part;
@@ -106,7 +99,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
 	sec = sift_part_section(part, SEC_DERIVED_LIST);
-	if (sec == NULL || sec->len < sizeof(lookup.hdr))
+	if (sec == NULL || sift_part_section_length(index, part, sec) < sizeof(lookup.hdr))
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
 	sift_part_read_section_bytes(index, part, sec, 0, sizeof(lookup.hdr), &lookup.hdr);
 	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
@@ -114,7 +107,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 		lookup.hdr.entity_stamp = old->lookup_stamp[0];
 		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
 	}
-	sift_f2_journal_flush();
+	if (!IsParallelWorker())
+		sift_f2_journal_flush();
 	current = sift_derived_list_mvcc_ok(&lookup, ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot());
 	if (current)
 		sift_derived_list_unlock(&lookup);
@@ -158,7 +152,6 @@ const SiftDerivedOps sift_preagg_derived_ops = {
 	.include = true,
 	.parallel = true,
 	.base_error = sift_preagg_index_base_error,
-	.allow_parallel = preagg_parallel,
 	.prepare = sift_preagg_index_prepare,
 	.build_part = sift_preagg_index_part,
 	.reuse_part = preagg_reuse,

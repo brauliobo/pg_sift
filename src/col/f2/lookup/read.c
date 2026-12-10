@@ -106,8 +106,10 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 
 	if (!sec)
 		return NULL;
+	const uint64 len = sift_part_section_length(rel, part, sec);
+
 	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
-	if (hdr.preagg_off < sizeof(hdr) || hdr.preagg_off > sec->len || !AllocSizeIsValid(hdr.preagg_off))
+	if (hdr.preagg_off < sizeof(hdr) || hdr.preagg_off > len || !AllocSizeIsValid(hdr.preagg_off))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list prefix lies outside the section.");
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived list");
 	old = MemoryContextSwitchTo(cx);
@@ -117,7 +119,7 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 	data = palloc(hdr.preagg_off);
 	memcpy(data, &hdr, sizeof(hdr));
 	sift_part_read_section_bytes(rel, part, sec, sizeof(hdr), hdr.preagg_off - sizeof(hdr), data + sizeof(hdr));
-	error = decode_prefix(data, hdr.preagg_off, sec->len, part->hdr.ncols, &dlp->hdr, dlp->dict);
+	error = decode_prefix(data, hdr.preagg_off, len, part->hdr.ncols, &dlp->hdr, dlp->dict);
 	if (error)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list section is damaged: %s.", error);
 	if (dlp->hdr.where_str_len)

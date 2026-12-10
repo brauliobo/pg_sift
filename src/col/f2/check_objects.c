@@ -2,7 +2,7 @@
  * col/f2/check_objects.c - what of a relation of format major 2 is not a part of its partitions, checked for sift.check() (col/f2/check_int.h): the micro-slab and the pending deletes of a
  * partition (every page and every batch or record decoded, a shard directory with the chains of its shards), the summary of every scope (every section
  * against its checksum, then every sub-chunk of its streams decompressed and checked against its own) and the parts of every projection (their sections, and every granule of them when the
- * definition the projection was built from is the one the relation has now). The checksum of a section is read a window at a time, so that a section of any size costs one window.
+ * definition the projection was built from is the one the relation has now). Uncompressed sections are checksummed a window at a time.
  */
 #include "core/host.h"
 
@@ -30,6 +30,11 @@ sift_f2_check_section_sums(Relation rel, const SiftPart *part)
 		const SiftSecDirEntry *s = &part->secdir[i];
 		pg_crc32c	crc;
 
+		if (s->flags & SIFT_SEC_FLAG_COMPRESSED)
+		{
+			(void) sift_part_section_length(rel, part, s);
+			continue;
+		}
 		if (s->flags & SIFT_SEC_FLAG_NO_CRC)
 			continue;
 		INIT_CRC32C(crc);

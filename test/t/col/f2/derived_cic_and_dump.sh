@@ -3,7 +3,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 24
+plan 36
 node_init derived 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -62,6 +62,91 @@ covered() {
 	[[ $(sql derived "SELECT state = 'ready' AND live_rows = 36000 FROM sift.status('events_pa')") == t ]]
 }
 check "async maintenance covers all rows after live writes" wait_for covered 60
+
+out=$(sql derived "SELECT format_note = 'Format 2.1' FROM sift.status('events_col')" \
+	"SELECT format_minor >= 1 AND format_note = format('Format %s.%s', format_major, format_minor) FROM sift.status('events_pa')") ||
+	bail "read format notes"
+check "format notes report the stored minor version on base and derived indexes" test "$out" = $'t\nt'
+
+observe_build() {
+	local mode=$1 workers=$2 target=$3 statement=$4 expected=$5 out
+	local phase="SELECT phase FROM pg_stat_progress_create_index WHERE relid = 'events'::regclass"
+	local gate_wait="SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 20983 AND objid = 8 AND NOT granted"
+	local health="SELECT NOT EXISTS (SELECT FROM sift.health('$target') WHERE severity IN ('error', 'warn'))"
+	local status="SELECT state FROM sift.status('$target')"
+	sess_open derived gate
+	sess_say gate "SELECT pg_advisory_lock(20983, 8); SELECT 'locked';"
+	wait_for "grep -qx locked '$D/gate.out'" 20 || bail "lock build gate"
+	sess_open derived writer
+	sess_say writer "BEGIN; LOCK TABLE events IN ROW EXCLUSIVE MODE; SELECT 'before_build';"
+	wait_for "grep -qx before_build '$D/writer.out'" 20 || bail "lock before build"
+	sess_open derived build
+	sess_say build "\set ON_ERROR_STOP on"
+	sess_say build "SET sift.test_build_gate = on; SET max_parallel_maintenance_workers = $workers;" \
+		"$statement; SELECT 'stats:' || (partitions > 0 AND parts_written > 0 AND workers_launched $expected) FROM sift._test_build_stats();"
+	wait_for '[[ $(sql derived "$phase") == "waiting for writers before build" ]]' 20 || bail "$mode did not wait before build"
+	out=$(sql derived "SET ROLE events_observer" "$status" "$health") || bail "read health before build"
+	check "$mode reports building before the first writer wait ends" test "$out" = $'building\nt'
+	sess_say writer "ROLLBACK;"
+	wait_for '[[ $(sql derived "$gate_wait") == 1 ]]' 20 ||
+		bail "$mode did not reach the build gate"
+	out=$(sql derived "SELECT phase = 'building index: writing parts',
+		tuples_done = tuples_total AND tuples_done > 0, partitions_done = partitions_total AND partitions_done > 0
+		FROM pg_stat_progress_create_index WHERE index_relid = '$target'::regclass") || bail "read build progress"
+	check "$mode reports the write subphase and completed source rows and parts" test "$out" = 't|t|t'
+	sess_say writer "BEGIN; LOCK TABLE events IN ROW EXCLUSIVE MODE; SELECT 'before_validation';"
+	wait_for "grep -qx before_validation '$D/writer.out'" 20 || bail "lock before validation"
+	sess_close gate
+	wait_for '[[ $(sql derived "$phase") == "waiting for writers before validation" ]]' 20 || bail "$mode did not wait before validation"
+	out=$(sql derived "SET ROLE events_observer" "$status" "$health" \
+		"SELECT indisready AND NOT indisvalid FROM pg_index WHERE indexrelid = '$target'::regclass") || bail "read health before validation"
+	check "$mode reports building while its ready index awaits validation" test "$out" = $'building\nt\nt'
+	if [[ $mode == REINDEX ]]; then
+		sess_open derived reader
+		sess_say reader "BEGIN; LOCK TABLE events IN ACCESS SHARE MODE; SELECT 'before_swap';"
+		wait_for "grep -qx before_swap '$D/reader.out'" 20 || bail "lock before swap"
+	fi
+	sess_say writer "ROLLBACK;"
+	sess_close writer
+	if [[ $mode == REINDEX ]]; then
+		wait_for '[[ $(sql derived "$phase") == "waiting for readers before marking dead" ]]' 20 || bail "REINDEX did not wait after swap"
+		out=$(sql derived "SET ROLE events_observer" "SELECT state FROM sift.status('events_proj_ccold')" \
+			"SELECT NOT EXISTS (SELECT FROM sift.health('events_proj_ccold') WHERE severity IN ('error', 'warn'))") ||
+			bail "read health after swap"
+		check "REINDEX reports the old index as building until it can remove it" test "$out" = $'building\nt'
+		sess_close reader
+	fi
+	sess_close build || bail "$mode failed"
+	check "$mode records source parts, parts written and actual worker participation" grep -qx 'stats:true' "$D/build.out"
+}
+
+if [[ -n ${SIFT_TESTING:-} ]]; then
+	sql derived "CREATE EXTENSION pg_sift_test" "ALTER TABLE events SET (parallel_workers = 2)" \
+		"CREATE ROLE events_observer" "GRANT USAGE ON SCHEMA sift TO events_observer" \
+		"GRANT SELECT ON events TO events_observer" >/dev/null || bail "configure build observer"
+	observe_build CIC 0 events_proj "CREATE INDEX CONCURRENTLY events_proj ON events USING sift_proj (amount DESC NULLS LAST, id)" '= 0'
+	sess_open derived writer
+	sess_say writer "BEGIN; LOCK TABLE events IN ROW EXCLUSIVE MODE; SELECT 'before_interrupt';"
+	wait_for "grep -qx before_interrupt '$D/writer.out'" 20 || bail "lock before interrupt"
+	sess_open derived build
+	sess_say build "\set ON_ERROR_STOP on"
+	sess_say build "CREATE INDEX CONCURRENTLY events_proj_interrupted ON events USING sift_proj (amount DESC NULLS LAST, id);"
+	interrupted="FROM pg_stat_progress_create_index WHERE index_relid = to_regclass('events_proj_interrupted') AND phase = 'waiting for writers before build'"
+	wait_for '[[ $(sql derived "SELECT count(*) $interrupted") == 1 ]]' 20 || bail "wait before interrupt"
+	[[ $(sql derived "SELECT pg_cancel_backend(pid) $interrupted") == t ]] || bail "interrupt build"
+	sess_close build
+	sess_close writer
+	observe_build REINDEX 2 events_proj_ccnew "REINDEX INDEX CONCURRENTLY events_proj" '> 0'
+	out=$(sql derived "SELECT state FROM sift.status('events_proj_interrupted')" \
+		"SELECT check_name FROM sift.health('events_proj_interrupted') WHERE severity = 'error'") || bail "read interrupted build"
+	check "an interrupted build remains invalid and is reported by health" test "$out" = $'invalid\nindex_invalid'
+	sql derived "DROP INDEX events_proj, events_proj_interrupted" >/dev/null || bail "remove progress fixtures"
+	out=$(sql derived "SELECT NOT EXISTS (SELECT FROM sift.status() WHERE table_name = 'events'::regclass AND state = 'building')") ||
+		bail "read completed builds"
+	check "completed concurrent builds leave no building row" test "$out" = t
+else
+	skip 11 "needs pg_sift_test"
+fi
 
 out=$(sql derived <<'SQL'
 SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null

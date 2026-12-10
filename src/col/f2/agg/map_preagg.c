@@ -673,7 +673,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "unsettled_visibility", true);
 		return false;
 	}
-	if ((pb->record == NULL || !(pb->record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)) &&
+	if ((pb->stored == NULL || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 	{
 		note_miss(m, o->rel, "dead_rows_in_granule", true);

@@ -121,6 +121,8 @@ typedef struct SiftSecInput
 	void	   *fill_arg;
 } SiftSecInput;
 
+extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec);
+
 typedef struct SiftPartAdmission
 {
 	uint64		started;
@@ -249,6 +251,7 @@ typedef struct SiftPart
 	bool		read_uncached;
 	struct PartAux *aux;
 	SiftPartReadPage *read_page;
+	struct SiftSecDecoded *decoded;
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */
 } SiftPart;
 
@@ -336,7 +339,11 @@ extern void *sift_part_read_section(Relation rel, const SiftPart *part, uint16 t
 /* len bytes of the stream from byte off: through a stream of the blocks when they span pages (core/io_stream.h) */
 extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
 
-/* len bytes of a section from byte off of it, without the checksum of the rest (a reader that takes a slice of a large section) */
+/* Logical length, after validating and decoding a compressed section. */
+extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
+extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+										const char *stored, MemoryContext cx, uint64 *len);
+/* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
 /* The same bytes copied into cx once read: a read cut by an error or a cancel leaves nothing in cx a cache would keep */
 extern void *sift_part_read_section_kept(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, MemoryContext cx);

@@ -70,6 +70,23 @@ sift_f2_progress_heap(Relation heap)
 }
 
 void
+sift_f2_progress_parts(Relation index, uint64 rows, int parts)
+{
+	pgstat_progress_update_multi_param(index->rd_rel->relispartition ? 3 : 5, (const int[]) {
+		PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
+		PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE
+	}, (const int64[]) {SIFT_F2_PHASE_SCAN, (int64) rows, 0, parts, 0});
+}
+
+void
+sift_f2_progress_part_done(Relation index, uint64 rows)
+{
+	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, rows);
+	if (!index->rd_rel->relispartition)
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
+}
+
+void
 sift_f2_progress_rows_flush(SiftF2RowTicker *t)
 {
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, t->pending);

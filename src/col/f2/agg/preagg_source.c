@@ -9,6 +9,9 @@
 
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
+#include "col/f2/del/delvec_delta.h"
+#include "core/memtrack.h"
+#include "core/page_io.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/part/vis.h"
 
@@ -109,6 +112,8 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->index = derived;
 	stored->granularity = sift_preagg_index_granularity(derived);
 	stored->guarded = guarded;
+	if (stored->granularity == SIFT_PREAGG_GRANULE && stored->ledger.header.link_mode == SIFT_DERIVED_PART_1TO1)
+		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
 	return true;
 }
 
@@ -172,6 +177,8 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 {
 	if (stored->index != NULL)
 	{
+		if (stored->dv_cx != NULL)
+			MemoryContextDelete(stored->dv_cx);
 		sift_horizon_read_unguard(stored->index, stored->guarded);
 		index_close(stored->index, AccessShareLock);
 	}
@@ -187,8 +194,59 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 		record->link.src_ndead == desc->ndead ? record : NULL;
 }
 
+static const SiftDv *
+stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	MemoryContext old;
+	const SiftPart *part;
+	const SiftGranuleDesc *dir;
+	const SiftDvHeaderData *hdr;
+	uint16	   *grows;
+	uint64		len;
+	SiftDvHorizon hz;
+	const char *why;
+
+	if (stored->dv_part_gen == record->link.derived_gen)
+		return stored->dv;
+	dir = sift_part_granule_dir(o->rel, o->part);
+	MemoryContextReset(stored->dv_cx);
+	old = MemoryContextSwitchTo(stored->dv_cx);
+	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
+	hdr = sift_part_read_section(stored->index, part, SEC_DELVEC, &len);
+	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
+		hdr->ngranules != o->part->hdr.ngranules || hdr->dv_gen == 0 || hdr->dv_gen > record->link.src_dv_gen)
+		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector.");
+	grows = palloc_array(uint16, hdr->ngranules);
+	for (uint32 g = 0; g < hdr->ngranules; g++)
+		grows[g] = dir[g].nrows;
+	sift_dvd_horizon_open(&hz);
+	stored->dv = sift_dvd_deserialize((const char *) hdr, (uint32) len, o->desc->part_gen, hdr->dv_gen, grows, &hz.ops, &why);
+	if (stored->dv == NULL)
+		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector: %s.", why);
+	stored->dv_part_gen = record->link.derived_gen;
+	pfree(grows);
+	pfree((void *) hdr);
+	MemoryContextSwitchTo(old);
+	return stored->dv;
+}
+
+static bool
+packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
+					   const uint64 *mask, uint32 dead)
+{
+	const SiftDvGran *dg;
+	uint64 baseline[SIFT_DV_MASK_WORDS];
+
+	if (record->link.src_ndead == 0)
+		return dead == 0;
+	dg = sift_dv_granule(stored_dv(stored, record, o), o->g);
+	if (dg == NULL || dg->ndead == 0)
+		return dead == 0;
+	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;
+}
+
 const SiftDerivedRecord *
-sift_preagg_stored_granule(const SiftPreaggStored *stored, const SiftF2GranOffer *o)
+sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 {
 	const SiftDerivedRecord *record;
 	uint64 mask[SIFT_DV_MASK_WORDS];
@@ -196,8 +254,14 @@ sift_preagg_stored_granule(const SiftPreaggStored *stored, const SiftF2GranOffer
 
 	if (o->pend_hit || o->patch != NULL)
 		return NULL;
-	if (stored->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+	if (stored->granularity != SIFT_PREAGG_GRANULE)
 		return sift_preagg_stored_part(stored, o->desc);
+	if (stored->ledger.header.link_mode == SIFT_DERIVED_PART_1TO1)
+	{
+		record = sift_derived_record(&stored->ledger, o->desc->part_gen);
+		return record != NULL && record->link.derived_gen != 0 &&
+			packed_granule_current(stored, record, o, mask, dead) ? record : NULL;
+	}
 	record = sift_derived_granule_record(&stored->ledger, o->desc->part_gen, o->g);
 	if (record == NULL || record->link.derived_gen == 0 || record->link.src_ndead != dead ||
 		(dead != 0 && (record->link.src_dv_gen != o->desc->dv_gen ||

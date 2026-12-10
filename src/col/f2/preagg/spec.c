@@ -3,6 +3,7 @@
 #include "table/f2/col_delta/col_delta.h"
 
 #include "access/sysattr.h"
+#include "access/xact.h"
 #include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
@@ -519,7 +520,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		c->flags = SIFT_PCUBE_ELEMENTS;
 		if (lookup != NULL || !base->store->spec.map_key || c->ndims == 0 || !base->store->spec.map_key[c->dim_leaf[c->ndims - 1]])
 			c->flags |= SIFT_PCUBE_LIST;
-		if (d.paths.per_fact || lookup != NULL)
+		if ((c->flags & SIFT_PCUBE_LIST) && (d.paths.per_fact || lookup != NULL))
 			c->flags |= SIFT_PCUBE_PER_FACT;
 		if (paths.enum_leaf >= 0)
 			c->flags |= SIFT_PCUBE_ELEM_ENUM | (c->bin_meas > 0 ? SIFT_PCUBE_ELEM_ENUM_NN : 0);
@@ -586,7 +587,7 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 							errdetail("%s", why)));
 		return NULL;
 	}
-	if (creating)
+	if (creating && !IsInParallelMode())
 		sift_list_lookup_ddl(&s->lookup);
 	s->granularity = sift_preagg_index_granularity(index);
 	s->predicate = RelationGetIndexPredicate(index);

@@ -295,7 +295,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 			if (definition != NULL && definition->group_leaf == m->u->x->elem.group_leaf)
 			{
 				m->stored = lappend(m->stored, stored);
-				m->stored_granules |= stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+				m->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
 				continue;
 			}
 			sift_preagg_stored_close(stored);

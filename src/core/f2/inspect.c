@@ -686,6 +686,5 @@ const SiftInspectOps sift_f2_inspect_ops = {
 	.progress_total = progress_total,
 	.quarantine_mark = quarantine_mark,
 	.maintain_with_promote = true,
-	.quarantine_on_write = true,
-	.format_note = {"Format 2.0", "Format 2.0", "Format 2.0"}
+	.quarantine_on_write = true
 };
