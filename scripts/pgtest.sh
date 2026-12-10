@@ -626,9 +626,16 @@ par_batch() {
 
 # tap [TEST...]: test/t/TEST.sh (every one without names) under prove. Several run SIFT_TAP_JOBS at a time (default SIFT_JOBS, else every core while free memory holds BATCH_MB for each),
 # each in a slot of its own (tap-slot): its SIFT_TMP and a block of 10 ports (the mock object stores listen on TCP at SIFT_PORT + 8), as the lanes of scripts/ci.sh
-tap() {
-	local tests=() t jobs=1 exec=("$REPO/scripts/run/budget.sh" tap)
+tap() (
+	local tests=() t jobs=1 scratch short exec=("$REPO/scripts/run/budget.sh" tap)
 	cd "$REPO"
+	mkdir -p "$TMP"
+	scratch=$(cd "$TMP" && pwd -P)
+	# The kernel counts the socket address before resolving symlinks. Keep all files in the caller's scratch directory.
+	short=$(mktemp -d /tmp/sift-tap.XXXXXX)
+	trap 'rm -rf "$short"' EXIT
+	ln -s "$scratch" "$short/work"
+	TMP=$short/work
 	for t; do tests+=("test/t/$t.sh"); done
 	(( ${#tests[@]} )) || tests=($(find test/t -name '*.sh' | LC_ALL=C sort))
 	if (( ${#tests[@]} > 1 )); then
@@ -636,9 +643,9 @@ tap() {
 		(( jobs > 1 )) && exec=("$0" tap-slot "$jobs") && rm -rf "$TMP/tap-slot" && mkdir -p "$TMP/tap-slot"
 	fi
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
-	( sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
-	  SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]}" "${tests[@]}" )
-}
+	sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
+	SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]}" "${tests[@]}"
+)
 
 # tap_slot JOBS FILE: FILE (prove --exec of tap) in the first free of JOBS slots: SIFT_TMP $TMP/tap-slot/K, ports SIFT_PORT + 10 K and up. prove runs at most JOBS at once, so one is free
 tap_slot() {
