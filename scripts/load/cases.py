@@ -404,7 +404,9 @@ def bp_burst_l0_starvation(ctx):
     ws = ctx.sessions(6, 'SET sift.async_maintenance = on')
     busy = ctx.phase({'w': (ws, ledger_writes('e', ('tbl', 'col')))}, 1.5, peak=f'SELECT coalesce(sum(l0_parts + l0_slabs), 0) {STATUS}')
     peak = ctx.obs.peak
-    backlog = f"SELECT ({DRAINED}) + (SELECT count(*) FROM sift.health() WHERE check_name IN ('l0_backlog', 'worker_failing'))"
+    l0_max = int(ctx.db.val("SELECT effective FROM sift._test_limits() WHERE id = 'compact_l0_max'")) if ctx.testing else 24
+    backlog = (f"SELECT ({DRAINED}) + (SELECT count(*) {STATUS} AND (l0_parts >= {l0_max} OR l0_slabs >= 32)) "
+               "+ (SELECT count(*) FROM sift.health() WHERE check_name = 'worker_failing')")
     unconv = until(ctx.db, backlog, drain_cap(ctx))
     left = int(ctx.db.val(f'SELECT coalesce(sum(l0_parts + l0_slabs), 0) {STATUS}'))
     return base(ctx, busy, 'w', **multi_kept(ctx.db, 'e', ws, ('tbl', 'col')), oracle_mismatch=oracle(ctx.db, AGG.format(t='e_col'), 'sift.enable_agg'),

@@ -402,10 +402,11 @@ def ddl_am_type_tblspc_dump(ctx):
                 out = w.do(f'BEGIN ISOLATION LEVEL REPEATABLE READ; {A_LOCK}; {ROW_DIGEST.format(row=A_ROW, t="a_sw")}; {ROW_DIGEST.format(row=A_ROW, t="a_tw")}; COMMIT')
                 w.ledger += out is not None and out[0] != out[1]
 
-        def ddl(w, i):
-            step = A_DDL[i % len(A_DDL)]
+        def ddl(w, _):
+            step = A_DDL[w.ok % len(A_DDL)]
+            allow = (('55000', 'cannot change the type of a column of "a_sw" while a transaction may still read its column updates'),) if 'ALTER COLUMN' in step else ()
             with gate:
-                w.do(f"BEGIN; {'; '.join(dict.fromkeys(step.format(t=t) for t in ('a_sw', 'a_tw')))}; COMMIT")
+                w.do(f"BEGIN; {'; '.join(dict.fromkeys(step.format(t=t) for t in ('a_sw', 'a_tw')))}; COMMIT", allow)
             paced(w)
 
         def dump(w, i):
@@ -418,7 +419,7 @@ def ddl_am_type_tblspc_dump(ctx):
         ctx.close_sessions()
         ids = set().union(*(getattr(w, 'ids', set()) for w in ws[:3]))
         return base(ctx, busy, 'w', **add(kept(db, 'a_sw', ids, 10 ** 6), {'dup_rows': dups(db, 'a_sw')}), oracle_mismatch=digest_differs(db, 'a_sw', 'a_tw', A_ROW) +
-                    sum(w.ledger for w in ws[3:5]), restore_mismatch=ws[6].ledger, restores=getattr(ws[6], 'restored', 0), ddl=busy['d'].ops)
+                    sum(w.ledger for w in ws[3:5]), restore_mismatch=ws[6].ledger, restores=getattr(ws[6], 'restored', 0), ddl=busy['d'].ops, ddl_deferred=busy['d'].expected)
     finally:
         ctx.close_sessions()
         db.q('ALTER TABLE IF EXISTS a_sw SET TABLESPACE pg_default; ALTER TABLE IF EXISTS a_tw SET TABLESPACE pg_default')
