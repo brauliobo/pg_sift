@@ -76,7 +76,13 @@ tap_shell() {
 		else job "tap-shell-$f" tap-shell 0 "$S/pgtest.sh" tap "$f"; fi
 	done
 }
-installcheck() { local t; for t in "$@"; do job "installcheck-$t" installcheck 1 "$S/pgtest.sh" regress "$t"; done; }
+installcheck() {
+	local t
+	for t in "$@"; do
+		if regress_isolated "$t"; then job "installcheck-$t" installcheck 0 "$S/pgtest.sh" run "$t"
+		else job "installcheck-$t" installcheck 1 "$S/pgtest.sh" regress "$t"; fi
+	done
+}
 # The regression tests are cut in two buckets. Solo (regress_solo): a job of its own, a test that changes what the cluster holds beyond its database (the roles, the
 # extension recreated under its own name) and the slow ones (SLOW_REGRESS, queued by the plan before the batches). Batched: everything else, in jobs of about
 # REGRESS_BATCH_SECS of the measured seconds of their tests (scripts/ci/regress-times.tsv; REGRESS_TEST_SECS for a test it does not know), packed longest test first into the lightest

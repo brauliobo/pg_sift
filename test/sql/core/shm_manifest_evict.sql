@@ -55,10 +55,11 @@ RESET sift.shared_cache_kb;
 DROP TABLE ev_base;
 \pset format unaligned
 CREATE EXTENSION dblink;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;
 CREATE TABLE ev_cross (id int, k int, label text) WITH (autovacuum_enabled = off);
-INSERT INTO ev_cross SELECT g, g % 40, 'item-' || md5((g % 300)::text) FROM generate_series(1, 10000) g;
+INSERT INTO ev_cross SELECT g, g % 40, 'item-' || md5(g::text) FROM generate_series(1, 10000) g;
 CREATE INDEX ev_cross_col ON ev_cross USING sift_col (id, k, label);
 ANALYZE ev_cross;
 SELECT count(*) FROM ev_cross WHERE label = 'item-' || md5('42');

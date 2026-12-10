@@ -86,15 +86,16 @@ RESET sift.shared_cache_kb;
 DROP TABLE ev_base;
 \pset format unaligned
 CREATE EXTENSION dblink;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;
 CREATE TABLE ev_cross (id int, k int, label text) WITH (autovacuum_enabled = off);
-INSERT INTO ev_cross SELECT g, g % 40, 'item-' || md5((g % 300)::text) FROM generate_series(1, 10000) g;
+INSERT INTO ev_cross SELECT g, g % 40, 'item-' || md5(g::text) FROM generate_series(1, 10000) g;
 CREATE INDEX ev_cross_col ON ev_cross USING sift_col (id, k, label);
 ANALYZE ev_cross;
 SELECT count(*) FROM ev_cross WHERE label = 'item-' || md5('42');
 count
-34
+1
 (1 row)
 SELECT used_bytes AS cache_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache' \gset
 SELECT :cache_bytes > 0 AS blocks_cached;
@@ -145,7 +146,7 @@ SET
 (1 row)
 SELECT counted FROM dblink('blocks', 'SELECT count(*) FROM ev_cross WHERE label = ''item-'' || md5(''42'')') AS t(counted bigint);
 counted
-34
+1
 (1 row)
 SELECT used_bytes >= :cache_bytes AS blocks_refilled FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache';
 blocks_refilled
