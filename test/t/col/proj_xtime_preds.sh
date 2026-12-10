@@ -6,7 +6,7 @@
 # projection that a numeric(18,2) cannot hold. Every answer is the heap's, and no backend crashes.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 12
+plan 14
 node_init r 1 "autovacuum = off
 sift.test_create_format1 = off"
 node_start r || bail "start failed"
@@ -33,21 +33,36 @@ dst() { q "SET TimeZone = 'America/Havana'" "SELECT p_rows(\$q\$SELECT count(*) 
 out="$(dst '<' true) $(dst '>=' true) / $(dst '<' false) $(dst '>=' false)"
 check "a date against a timestamptz in the fall-back hour before midnight: the index counts what the heap counts" test "$out" == "(1) (2) / (1) (2)"
 
-# 2. numeric, uuid, bytea, char(4): GROUP BY matches the heap via sift_col; sift_preagg is not served for char(4), and sift_proj orders numeric, uuid, bytea
+# 2. Scalar group keys and ordered projections
 q "CREATE TABLE g (id int, n numeric(10,2), u uuid, b bytea, c char(4), v int)" "CREATE INDEX g_idx ON g USING sift_col (id, n, u, b, c, v) WITH (key_order = 'id', preagg = 'off')" \
-	"INSERT INTO g SELECT i, (i % 5) + 0.25, ('00000000-0000-0000-0000-00000000000' || (i % 3))::uuid, decode(lpad((i % 4)::text, 2, '0'), 'hex'), (i % 3)::text, i
+	"INSERT INTO g SELECT i, (i % 5) + 0.25, ('00000000-0000-0000-0000-00000000000' || (i % 3))::uuid,
+	 decode((ARRAY['00ff', '01', 'ffff', 'ff'])[i % 4 + 1], 'hex'), (i % 3)::text, i
 	 FROM generate_series(1, 4000) i" >/dev/null
 q "VACUUM g" >/dev/null
-for k in n u b; do q "CREATE INDEX g_sort_$k ON g USING sift_proj ($k, id) INCLUDE (v) WITH (base = 'g_idx')" >/dev/null; done
+for k in n u b; do
+	q "CREATE INDEX g_sort_$k ON g USING sift_proj ($k, id) INCLUDE (v) WITH (base = 'g_idx')" >/dev/null || bail "g_sort_$k setup failed"
+done
 q "CREATE INDEX g_c ON g USING sift_preagg (c) WITH (measures = 'count(*)', base = 'g_idx')" >/dev/null
 out=$(for k in n u b c; do q "SELECT p_same('SELECT $k, count(*), sum(v) FROM g GROUP BY $k')"; done | paste -sd, -)
 check "GROUP BY numeric(10,2), uuid, bytea, char(4): the heap's groups" \
 	test "$out" == "same,same,same,same"
 check "sift_preagg on char(4) is not served (trailing blanks do not compare by bytes)" \
 	test "$(q "SELECT p_uses('SELECT c, count(*), sum(v) FROM g GROUP BY c', 'g_c')")" == f
-out_s=$(for k in n u b; do q "SELECT (p_uses('SELECT id, v FROM g ORDER BY $k, id LIMIT 10', 'g_sort_$k') AND p_same_order('SELECT id, v FROM g ORDER BY $k, id LIMIT 10', 'SELECT id, v FROM g ORDER BY $k, id LIMIT 10') = 'same')::text"; done | paste -sd, -)
-check "sift_proj on numeric(10,2), uuid, bytea serves ORDER BY LIMIT and matches the heap" \
-	test "$out_s" == "true,true,true"
+out=$(for k in n u; do
+	query="SELECT id, v FROM g ORDER BY $k, id LIMIT 10"
+	q "SELECT p_uses('$query', 'g_sort_$k') || '/' || p_same_order('$query', '$query')"
+done | paste -sd, -)
+check "sift_proj on numeric(10,2) and uuid serves ORDER BY LIMIT and matches the heap" test "$out" == "true/same,true/same"
+
+q "CREATE TABLE gb (LIKE g) USING sift_table" "INSERT INTO gb SELECT * FROM g" "VACUUM gb" \
+	"CREATE INDEX gb_sort_b ON gb USING sift_proj (b, id) INCLUDE (v)" >/dev/null || bail "bytea projection setup failed"
+heap_order="SELECT id, b, v FROM g ORDER BY b, id LIMIT 10"
+native_order="SELECT id, b, v FROM gb ORDER BY b, id LIMIT 10"
+heap_rows=$(q "SELECT p_rows_ordered('$heap_order', false)")
+out=$(q "SELECT p_uses('$heap_order', 'g_sort_b') || '/' || p_rows_ordered('$heap_order', true)")
+check "bytea stored with headers uses the base scan and matches the heap" test "$out" == "false/$heap_rows"
+out=$(q "SELECT p_uses('$native_order', 'gb_sort_b') || '/' || p_rows_ordered('$native_order', true)")
+check "sift_proj on native bytea serves ORDER BY LIMIT and matches the heap" test "$out" == "true/$heap_rows"
 
 # 3. numeric NaN in a sift_preagg index and in a column a sift_proj index includes; date_trunc of +-infinity
 q "CREATE TABLE h (id bigint, n numeric(10,2), ts timestamp, x numeric(18,2), v int)" "CREATE INDEX h_idx ON h USING sift_col (id, n, ts, x, v) WITH (key_order = 'id', preagg = 'off')" \
