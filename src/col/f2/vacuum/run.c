@@ -294,7 +294,7 @@ index_delta_fold(SiftCompactMode mode)
 	foreach_node(DefElem, opt, vac->options)
 		if (strcmp(opt->defname, "freeze") == 0 && defGetBoolean(opt))
 			return INDEX_DELTA_FOLD_ALL;
-	return INDEX_DELTA_BATCH;
+	return INDEX_DELTA_FOLD_AGG;
 }
 
 static SiftCompactGroup *
@@ -328,7 +328,8 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
 
 		*settle_deltas = fold != INDEX_DELTA_FOLD_ALL && rel->rd_rel->relkind == RELKIND_INDEX &&
-			spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages);
+			spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages) &&
+			!(fold == INDEX_DELTA_FOLD_AGG && sift_derived_has_preagg(rel));
 		if (!*settle_deltas)
 			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold != INDEX_DELTA_BATCH, folds, 0);
 		chain.dirty_time = anchor.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);

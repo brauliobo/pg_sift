@@ -644,8 +644,7 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
-	uint64		extra_meta = fs.meta_free > 2 * SIFT_FSM_SLAB_FIRST ? fs.meta_free - 2 * SIFT_FSM_SLAB_FIRST : 0;
-	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + fs.struct_pending_blocks + extra_meta +
+	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + fs.struct_pending_blocks +
 					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 
 	if (reclaimable == 0 || meta->high_water == 0)

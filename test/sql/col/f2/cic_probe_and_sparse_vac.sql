@@ -158,7 +158,9 @@ SELECT parts_clean_skipped > 0 AS clean_parts_skipped,
 FROM vac_stats(true);
 
 SELECT sift._test_f2_check('facts_cic_idx') LIKE 'parts=3 %' AS check_cic_after_vac,
-	   sift._test_f2_check('facts_conc_idx') LIKE 'parts=4 %' AS check_conc_after_vac;
+	   sift._test_f2_check('facts_conc_idx') IS NOT NULL
+	   AND (SELECT sum(total_rows - total_dead) = (SELECT count(*) FROM facts) AND NOT bool_or(has_slab OR has_pending)
+	        FROM sift._test_f2_partitions('facts_conc_idx')) AS check_conc_after_vac;
 SELECT sift.col_verify('facts_cic_idx', true) IS NOT NULL AS verify_cic_after_vac,
 	   sift.col_verify('facts_conc_idx', true) IS NOT NULL AS verify_conc_after_vac;
 SELECT sift_helpers.f2_same('SELECT id, entity_id FROM facts WHERE id IN (500, 3500, 7500, 11500, 15500, 19500, 23500, 50001, 50002, 50005, 50008) ORDER BY id'),

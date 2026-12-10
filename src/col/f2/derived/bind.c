@@ -180,6 +180,24 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 	return base;
 }
 
+bool
+sift_derived_has_preagg(Relation base)
+{
+	const Oid	am = sift_catalog()->preagg_am;
+	const Oid	baseoid = RelationGetRelid(base);
+	Relation	heap = table_open(base->rd_index->indrelid, AccessShareLock);
+	bool		found = false;
+
+	foreach_oid(oid, RelationGetIndexList(heap))
+		if (sift_relid_relam(oid) == am && sift_derived_base_oid(heap, oid) == baseoid)
+		{
+			found = true;
+			break;
+		}
+	table_close(heap, AccessShareLock);
+	return found;
+}
+
 typedef struct DerivedPlanBase
 {
 	Oid index;

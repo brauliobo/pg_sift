@@ -164,6 +164,7 @@ extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDe
 
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);
+extern bool sift_derived_has_preagg(Relation base);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more);
 
 #endif

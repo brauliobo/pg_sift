@@ -226,8 +226,7 @@ DROP TABLE events_oltp;
 
 RESET sift.test_limits;
 
--- 4f. Tail relocation can reuse space from compaction. Its buffer work scales with
--- the partitions it inspects, and packing stays local to the compacted partition.
+-- 4f. Cold partitions add no relocation or packing work after compacting one partition.
 SET maintenance_work_mem = '64MB';
 
 CREATE FUNCTION pg_temp.shared_buffers(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -239,7 +238,7 @@ BEGIN
 END
 $$;
 
-CREATE TEMP TABLE tail_io (partitions int, relocate_buffers bigint, pack_buffers bigint, copy_only boolean, clean boolean);
+CREATE TEMP TABLE tail_io (partitions int, relocate_buffers bigint, pack_buffers bigint, no_moves boolean, clean boolean);
 CREATE PROCEDURE pg_temp.measure_tail_io(partitions int) LANGUAGE plpgsql AS $$
 DECLARE part record;
         bytes_before bigint;
@@ -274,7 +273,7 @@ BEGIN
 	pack_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_pack_tails('items_idx')$q$);
 	INSERT INTO tail_io
 	SELECT partitions, relocate_buffers, pack_buffers,
-	       pg_relation_size('items_idx') <= bytes_before AND rewrite_calls = 0 AND pack_parts_packed = 0,
+	       pg_relation_size('items_idx') = bytes_before AND rewrite_calls = 0 AND pack_parts_packed = 0,
 	       NOT EXISTS (SELECT FROM sift.check('items_idx', true))
 	FROM sift._test_f2_compact_stats();
 	DROP TABLE items;
@@ -283,10 +282,9 @@ $$;
 
 CALL pg_temp.measure_tail_io(4);
 CALL pg_temp.measure_tail_io(64);
-SELECT small.relocate_buffers > 0
-       AND large.relocate_buffers * small.partitions <= small.relocate_buffers * large.partitions AS relocate_bounded,
+SELECT small.relocate_buffers > 0 AND large.relocate_buffers * 2 <= small.relocate_buffers * 3 AS relocate_bounded,
        small.pack_buffers > 0 AND large.pack_buffers * 2 <= small.pack_buffers * 3 AS pack_bounded,
-       small.copy_only AND large.copy_only AS copy_only,
+       small.no_moves AND large.no_moves AS no_moves,
        small.clean AND large.clean AS check_clean
 FROM tail_io small, tail_io large WHERE small.partitions = 4 AND large.partitions = 64;
 

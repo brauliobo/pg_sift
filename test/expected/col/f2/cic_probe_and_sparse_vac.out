@@ -254,7 +254,9 @@ FROM vac_stats(true);
 (1 row)
 
 SELECT sift._test_f2_check('facts_cic_idx') LIKE 'parts=3 %' AS check_cic_after_vac,
-	   sift._test_f2_check('facts_conc_idx') LIKE 'parts=4 %' AS check_conc_after_vac;
+	   sift._test_f2_check('facts_conc_idx') IS NOT NULL
+	   AND (SELECT sum(total_rows - total_dead) = (SELECT count(*) FROM facts) AND NOT bool_or(has_slab OR has_pending)
+	        FROM sift._test_f2_partitions('facts_conc_idx')) AS check_conc_after_vac;
  check_cic_after_vac | check_conc_after_vac 
 ---------------------+----------------------
  t                   | t

@@ -233,7 +233,7 @@ SELECT scope_same(q) FROM scope_queries() q WHERE q LIKE '%tenant_id = 7' OR q L
 VACUUM events;
 SELECT scope_same(q) FROM scope_queries() q;
 
--- 10d. The pairs change: the join answers until VACUUM builds the summary again
+-- 10d. The pairs change: grouped and filtered queries apply the pair edits to the stored summary
 INSERT INTO tenant_scope SELECT m, 41 + m % 3 FROM generate_series(1, 100) m;
 UPDATE tenant_scope SET tenant_id = tenant_id + 100 WHERE dim_a_id BETWEEN 130 AND 150 AND tenant_id < 10;
 DELETE FROM tenant_scope WHERE dim_a_id BETWEEN 300 AND 340 AND tenant_id > 30;
