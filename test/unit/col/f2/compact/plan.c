@@ -474,6 +474,27 @@ test_join_counts_copied_pages(void)
 	SIFT_CHECK(ng == 1 && g[0].join && g[0].n == nparts && g[0].output_bytes == (uint64) nparts * one);
 }
 
+static void
+test_small_rewrite_output_budget(void)
+{
+	for (int n = 3; n <= 4; n++)
+	{
+		Parts ps = {0};
+		int ng;
+
+		for (int i = 0; i < n; i++)
+		{
+			SiftPartDesc *part = add_part(&ps, 2, 8056, i * 10, i * 10 + 9);
+
+			part->flags = SIFT_PART_FLAG_BUILT;
+			part->dv_nblocks = 1;
+		}
+		const SiftCompactGroup *g = sift_compact_plan(ps.d, ps.n, (uint64) n * BLCKSZ, 0, &ng);
+
+		SIFT_CHECK(ng == 1 && !g->join && g->n == n && g->output_bytes == (uint64) n * 3 * BLCKSZ);
+	}
+}
+
 int
 main(void)
 {
@@ -488,6 +509,7 @@ main(void)
 	test_single_dead_l0();
 	test_join_output_budget();
 	test_join_counts_copied_pages();
+	test_small_rewrite_output_budget();
 	test_l1_keep_level();
 	test_chain_of_no_fold();
 	test_group_share();

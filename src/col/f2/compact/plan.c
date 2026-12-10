@@ -308,13 +308,13 @@ hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Str
 
 /* A stream can occupy an extent even when its bytes fit in one payload page. */
 static uint64
-join_output_bytes(const SiftPartDesc *part)
+part_output_bytes(const SiftPartDesc *part)
 {
 	return (UINT64CONST(1) + part->dv_nblocks + SIFT_PAYLOAD_PAGES(part->nbytes)) * BLCKSZ;
 }
 
 /* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */
-static void
+static SiftCompactGroup *
 add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, bool keep_level, Strays *sx)
 {
 	SiftCompactGroup *g;
@@ -341,7 +341,7 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 	for (int i = 0; i < taken; i++)
 	{
 		g->gens[i] = at[i]->part_gen;
-		g->output_bytes += g->join ? join_output_bytes(at[i]) : at[i]->nbytes;
+		g->output_bytes += g->join ? part_output_bytes(at[i]) : at[i]->nbytes;
 		if (sx != NULL)
 			sx->planned[at[i] - sx->parts] = true;
 	}
@@ -355,12 +355,13 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 			hosted--;
 		}
 	g->keep_level = keep_level;
+	return g;
 }
 
-static void
+static SiftCompactGroup *
 add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
 {
-	add_group_ex(out, ngroups, cap, at, taken, join, false, sx);
+	return add_group_ex(out, ngroups, cap, at, taken, join, false, sx);
 }
 
 static bool
@@ -416,17 +417,17 @@ plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *pa
 	{
 		int			fit = 1;
 		uint64		input = at[i]->nbytes,
-					output = join_output_bytes(at[i]);
+					output = part_output_bytes(at[i]);
 
 		for (; i + fit < n && input < target; fit++)
 		{
 			const SiftPartDesc *next = at[i + fit];
 
-			if (input + next->nbytes > budget || output + join_output_bytes(next) > budget ||
+			if (input + next->nbytes > budget || output + part_output_bytes(next) > budget ||
 				memcmp(at[i + fit - 1]->key_hi, next->key_lo, SIFT_BOUND_BYTES) >= 0)
 				break;
 			input += next->nbytes;
-			output += join_output_bytes(next);
+			output += part_output_bytes(next);
 		}
 		if (fit > 1)
 			add_group(out, ngroups, cap, at + i, fit, true, sx);
@@ -597,16 +598,18 @@ static void
 plan_l2_small(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
 {
 	int			n = 0;
-	uint64		bytes = 0;
+	uint64		bytes = 0,
+				output = 0;
 
 	for (int i = 0; i < nparts; i++)
 		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]))
 		{
 			at[n++] = &parts[i];
 			bytes += parts[i].nbytes;
+			output += part_output_bytes(&parts[i]);
 		}
 	if (n > SIFT_L2_TARGET_PARTS && bytes < SIFT_COMPACT_FLOOR_BYTES && bytes <= budget)
-		add_group(out, ngroups, cap, at, n, false, NULL);
+		add_group(out, ngroups, cap, at, n, false, NULL)->output_bytes = output;
 }
 
 static void
