@@ -53,6 +53,7 @@ col/f2/preagg_table_snapshot	3.5
 col/f2/proj_compact_rest_snapshot	0.5
 col/f2/proj_ddl_locks	0.1
 col/f2/reindex_conc_dml	0.3
+col/f2/scope_cow_mvcc	3.9	quiet
 col/f2/scope_vacuum_reclaim_pinned	1.0	quiet
 col/f2/ssi_proj_dv	0.3	quiet
 col/f2/ssi_scans	0.8
@@ -96,7 +97,6 @@ core/f2_hot_shard_combiner_fault	1.5
 core/f2_lock_order_and_cancel	0.2	quiet
 quarantine/scan	0.3
 quarantine/vacuum	0.2
-col/scope/cow_mvcc	3.9	quiet
 table/backpressure	0.8
 table/bigtx	3.1
 table/bm25_invalidate	0.1	quiet

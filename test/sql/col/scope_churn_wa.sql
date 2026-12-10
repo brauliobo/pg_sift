@@ -1,5 +1,6 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 SET sift.async_maintenance = off;

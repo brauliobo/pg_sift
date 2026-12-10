@@ -1,6 +1,7 @@
 \pset format unaligned
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_limits = 'f2_granule_rows=256,compact_l0_max=4';
@@ -142,7 +143,6 @@ BEGIN
   END LOOP;
 END $$;
 INSERT INTO storage_rows SELECT g, repeat(md5(g::text), 4) FROM generate_series(1, 8000) g;
-DELETE FROM storage_rows WHERE id BETWEEN 1 AND 6800;
 SELECT high_water AS before_reuse FROM sift.space('storage_i') \gset
 SELECT count(*) AS holes_released
 FROM (SELECT sift._test_f2_release('storage_i', start, nblocks, 'none') FROM storage_holes) h;
@@ -170,6 +170,7 @@ FROM storage_holes h JOIN sift.col_extents('storage_i') e
   ON e.first_block < h.start + h.nblocks AND h.start < e.first_block + e.nblocks
 WHERE e.what = 'part';
 
+DELETE FROM storage_rows WHERE id BETWEEN 1 AND 6800;
 BEGIN;
 SET LOCAL enable_indexscan = off;
 SET LOCAL enable_indexonlyscan = off;
@@ -181,7 +182,7 @@ CREATE FUNCTION pg_temp.part_blocks(regclass, bigint, bigint)
   AS '$libdir/pg_sift', 'sift_test_f2_part_blocks' LANGUAGE C;
 CREATE TEMP TABLE storage_before AS
 SELECT * FROM pg_temp.part_blocks('storage_i', 1, NULL) WHERE dv_block IS NOT NULL;
-CREATE FUNCTION pg_temp.tail_shrink(regclass, bool) RETURNS bigint
+CREATE FUNCTION pg_temp.tail_relocate(regclass, bool) RETURNS bigint
   AS '$libdir/pg_sift', 'sift_test_f2_tail_relocate' LANGUAGE C STRICT;
 SELECT dblink_connect('reader', format('dbname=%s port=%s host=%s user=%s', current_database(), current_setting('port'), current_setting('unix_socket_directories'), current_user)) AS connected;
 SELECT dblink_exec('reader', 'BEGIN ISOLATION LEVEL REPEATABLE READ') AS reading;
@@ -189,7 +190,7 @@ SELECT dblink_exec('reader', 'SET LOCAL enable_seqscan = off') AS scan_index;
 SELECT count(*) > 0 AS holds_index
 FROM dblink('reader', $$SELECT part_gen FROM sift._test_f2_parts('storage_i', 1, NULL)$$) AS p(part_gen bigint);
 SELECT pg_relation_size('storage_i') AS before_move \gset
-SELECT pg_temp.tail_shrink('storage_i', true) * current_setting('block_size')::int = :before_move AS reader_prevents_truncate;
+SELECT pg_temp.tail_relocate('storage_i', true) * current_setting('block_size')::int = :before_move AS reader_prevents_truncate;
 SELECT EXISTS (
   SELECT FROM storage_before b JOIN pg_temp.part_blocks('storage_i', 1, NULL) a USING (part_gen)
   WHERE a.header_block <> b.header_block AND a.dv_block < b.dv_block
@@ -207,7 +208,9 @@ SELECT NOT EXISTS ((TABLE observed EXCEPT ALL TABLE storage_expected) UNION ALL
                    (TABLE storage_expected EXCEPT ALL TABLE observed)) AS reader_correct;
 SELECT dblink_exec('reader', 'COMMIT') AS committed;
 SELECT dblink_disconnect('reader') AS disconnected;
-SELECT pg_temp.tail_shrink('storage_i', true) * current_setting('block_size')::int * 100 <= :before_move * 35 AS shrank_in_two_passes;
+SELECT done AS dead_part_rewritten
+FROM sift._test_f2_compact('storage_i', 1, NULL, (SELECT array_agg(part_gen) FROM storage_before));
+SELECT pg_temp.tail_relocate('storage_i', false) * current_setting('block_size')::int * 100 <= :before_move * 35 AS shrank_after_reader;
 SELECT count(*) = 0 AS storage_clean FROM sift.check('storage_i');
 
 DROP PROCEDURE reuse_batches();
