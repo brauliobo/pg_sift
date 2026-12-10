@@ -257,10 +257,17 @@ SELECT * FROM matrix();
       4 | date_range_count          | same scope, Stored summary
       4 | distinct_members_by_month | same scope, Stored summary
       4 | filtered_count            | same scope, Stored summary
-      4 | latest_20_rows            | same scope, Stored Top-N
+      4 | latest_20_rows            | same scope, Join
       4 | sum_by_month              | same scope, Stored summary
       4 | top_members               | same scope, Member scan
 (36 rows)
+
+SELECT sift.merge('events_col', true) \g /dev/null
+SELECT probe(q) AS refreshed FROM classes(4) WHERE class = 'latest_20_rows';
+        refreshed         
+--------------------------
+ same scope, Stored Top-N
+(1 row)
 
 DROP FUNCTION matrix(), classes(int), probe(text);
 DROP VIEW tenant_pairs;

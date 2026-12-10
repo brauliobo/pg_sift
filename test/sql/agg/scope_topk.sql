@@ -103,6 +103,9 @@ SELECT * FROM topk_matrix(ARRAY[1, 6], ARRAY['updated_at', 'spare']);
 VACUUM events;
 SELECT * FROM topk_matrix(ARRAY[1, 6], ARRAY['updated_at', 'spare']);
 
+SELECT sift.merge('events_s', true) \g /dev/null
+SELECT topk_check(6, '', 'updated_at', 'DESC', 20) AS refreshed;
+
 -- 4. The rows of this transaction, and a rollback
 BEGIN;
 INSERT INTO events SELECT 40000 + i, 1 + i % 400, DATE '2026-08-01', NULL, timestamptz '2026-08-01' + i * interval '1 minute', 1, 1, 'tx', 99, i FROM generate_series(1, 30) i;

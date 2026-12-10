@@ -86,9 +86,9 @@ SELECT * FROM pg_temp.check_route('star_dims_overlap', $q$
     WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND d.kind <> 'd3'
     GROUP BY g.group_id, d.kind
 $q$);
-     case_name     |    provider    | routed | pruned | parity | refused 
--------------------+----------------+--------+--------+--------+---------
- star_dims_overlap | Sift Aggregate | t      | t      | t      | -
+     case_name     |    provider    | routed | pruned | parity |  refused   
+-------------------+----------------+--------+--------+--------+------------
+ star_dims_overlap | Sift Aggregate | t      | t      | t      | scope:cost
 (1 row)
 
 -- a semi join counts a fact once, beside a LATERAL recordset and its key_mappings

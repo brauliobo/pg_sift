@@ -245,11 +245,22 @@ SELECT * FROM topk_matrix(ARRAY[1, 6], ARRAY['updated_at', 'spare']);
  spare      | DESC            | AND e.deleted_at IS NULL | same node Join 0         |          6
  spare      | DESC NULLS LAST |                          | same node Join 0         |          6
  spare      | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Join 0         |          6
- updated_at | DESC            |                          | same node Stored Top-N 0 |          6
- updated_at | DESC            | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          6
- updated_at | DESC NULLS LAST |                          | same node Stored Top-N 0 |          6
- updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          6
-(8 rows)
+ updated_at | DESC            |                          | same node Join 0         |          3
+ updated_at | DESC            |                          | same node Stored Top-N 0 |          3
+ updated_at | DESC            | AND e.deleted_at IS NULL | same node Join 0         |          3
+ updated_at | DESC            | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          3
+ updated_at | DESC NULLS LAST |                          | same node Join 0         |          3
+ updated_at | DESC NULLS LAST |                          | same node Stored Top-N 0 |          3
+ updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Join 0         |          3
+ updated_at | DESC NULLS LAST | AND e.deleted_at IS NULL | same node Stored Top-N 0 |          3
+(12 rows)
+
+SELECT sift.merge('events_s', true) \g /dev/null
+SELECT topk_check(6, '', 'updated_at', 'DESC', 20) AS refreshed;
+        refreshed         
+--------------------------
+ same node Stored Top-N 0
+(1 row)
 
 -- 4. The rows of this transaction, and a rollback
 BEGIN;

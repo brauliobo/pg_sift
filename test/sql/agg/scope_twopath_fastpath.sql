@@ -99,6 +99,9 @@ SELECT * FROM matrix();
 VACUUM events;
 SELECT * FROM matrix();
 
+SELECT sift.merge('events_col', true) \g /dev/null
+SELECT probe(q) AS refreshed FROM classes(4) WHERE class = 'latest_20_rows';
+
 DROP FUNCTION matrix(), classes(int), probe(text);
 DROP VIEW tenant_pairs;
 DROP TABLE events, grants, memberships;
