@@ -67,10 +67,12 @@ table_merge_ext(const SiftAggSpec *spec, Relation rel, const SiftF2Store *store,
 static void
 table_set_bound(const AggScan *s, SiftStoreScanOpts *o)
 {
-	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL && sift_f2_agg_rows_bound_leaf(s) >= 0)
+	const int	leaf = sift_f2_agg_rows_bound_leaf(s);
+
+	if (leaf >= 0)
 	{
 		o->bound = sift_agg_rows_bound(s->rows);
-		o->bound_leaf = s->cols[sift_f2_agg_rows_bound_leaf(s)].leaf;
+		o->bound_leaf = s->cols[leaf].leaf;
 	}
 }
 

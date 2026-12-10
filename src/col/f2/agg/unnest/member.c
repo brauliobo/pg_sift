@@ -83,6 +83,13 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	return u->ncols++;
 }
 
+static void
+put_match(UnRun *u, int i, uint32 r, bool match)
+{
+	((int64 *) u->jdata[i])[r] = match;
+	u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+}
+
 /* the cast of the member the leaves hold (a number) or the heap gives (a jsonb), at row r of the column; false when the cast raises, which it does not */
 static bool
 put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 len)
@@ -96,8 +103,7 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 		const int64 wanted = DatumGetInt64(c->numeric_match->constvalue);
 		int64		num;
 
-		((int64 *) u->jdata[i])[r] = sift_shred_held_int(pay, len, &num) && num == wanted;
-		u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+		put_match(u, i, r, sift_shred_held_int(pay, len, &num) && num == wanted);
 		return true;
 	}
 	if (number && c->cls != SAGG_C_F64 && sift_agg_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
@@ -183,10 +189,7 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 		if (f == (double) wanted && !sift_f8_exact_int(f))
 			heap_member(u, i, tid, r);
 		else
-		{
-			((int64 *) u->jdata[i])[r] = (f == (double) wanted);
-			u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-		}
+			put_match(u, i, r, f == (double) wanted);
 		return;
 	}
 	if (u->cols[i].cls != SAGG_C_F64 &&
@@ -217,13 +220,19 @@ find(const UnCol *c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, uint32 *a
 static void
 map_member(UnRun *u, int i, const SiftF2ExtBatch *b, uint32 r)
 {
-	const SiftF2ElemStream *es = &b->elem[u->nst + u->cols[i].map - 1];
+	const UnCol *c = &u->cols[i];
+	const SiftF2ElemStream *es = &b->elem[u->nst + c->map - 1];
 	uint32		at;
 
-	if (((es->poison[r >> 6] >> (r & 63)) & 1) || !find(&u->cols[i], es, es->layout.offsets[r], es->layout.offsets[r + 1], &at))
+	if (((es->poison[r >> 6] >> (r & 63)) & 1) || !find(c, es, es->layout.offsets[r], es->layout.offsets[r + 1], &at))
 		heap_member(u, i, b->tid[r], r);
-	else if (at != SIFT_GATHER_NONE && ((es->child_valid[1][at >> 6] >> (at & 63)) & 1))
-		number_member(u, i, b->tid[r], r, ((const double *) es->child_data[1])[at]);
+	else if (at != SIFT_GATHER_NONE)
+	{
+		if ((es->child_valid[1][at >> 6] >> (at & 63)) & 1)
+			number_member(u, i, b->tid[r], r, ((const double *) es->child_data[1])[at]);
+		else if (c->numeric_match != NULL)
+			put_match(u, i, r, false);
+	}
 }
 
 void

@@ -99,7 +99,7 @@ pred_zones(Relation rel, const F2Scan *s, SiftF2PartPin *pin, uint32 g0)
 bool
 sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 {
-	if (!b->active || exceptions || (z->flags & SIFT_ZONE_NONE) || (b->nulls_first && z->nnull > 0))
+	if (!b->active || exceptions || !sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
 		return false;
 	if (b->ties)
 		return b->desc ? z->max < b->value : z->min > b->value;

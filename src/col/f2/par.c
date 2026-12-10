@@ -12,6 +12,7 @@
 
 #include "col/f2/scan/par_int.h"
 #include "col/f2/cache.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/l0/stage.h"
@@ -129,7 +130,7 @@ typedef struct MorselCx
 {
 	const SiftPendDelIndex *staged_px;	/* the rows the transaction deleted (the leader's list), as one set for every partition */
 	uint64		px_part_id;
-	const SiftPendDelIndex *px;
+	SiftPendDelIndex *px;
 	bool		have_px;
 	MemoryContext part_cx;		/* what is built for the open part: reset when another is opened */
 	SiftF2PartPin *pin;
@@ -156,9 +157,19 @@ morsel_release(MorselCx *m)
 }
 
 static void
+morsel_release_px(MorselCx *m)
+{
+	sift_pdel_idx_release(m->px, m->staged_px);
+	m->px = NULL;
+}
+
+static void
 release_at_reset(void *arg)
 {
-	morsel_release(arg);
+	MorselCx   *m = arg;
+
+	morsel_release_px(m);
+	morsel_release(m);
 }
 
 void
@@ -199,6 +210,7 @@ morsel_px(Relation rel, MorselCx *m, const SiftParPartRef *ref, Snapshot snap)
 {
 	if (m->have_px && m->px_part_id == ref->part_id)
 		return m->px;
+	morsel_release_px(m);
 	m->px = sift_f2_pending_index_head(rel, ref->part_id, ref->pd_head, snap, m->staged_px);
 	m->px_part_id = ref->part_id;
 	m->have_px = true;

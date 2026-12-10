@@ -701,10 +701,13 @@ part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 int
 sift_f2_agg_rows_bound_leaf(const AggScan *s)
 {
-	const SiftVec *key = s->keyvec[s->spec->topk_item[0].pos];
+	const SiftVec *key;
 
+	if (s->rows == NULL || s->group != NULL || sift_agg_rows_bound(s->rows) == NULL)
+		return -1;
+	key = s->keyvec[s->spec->topk_item[0].pos];
 	for (int i = 0; i < s->ncols; i++)
-		if (&s->cols[i].vec == key)
+		if (&s->cols[i].vec == key && s->cols[i].leaf >= 0 && s->defs[s->cols[i].leaf].store == SIFT_COLS_INT)
 			return i;
 	return -1;
 }
@@ -713,7 +716,7 @@ sift_f2_agg_rows_bound_leaf(const AggScan *s)
 static void
 scan_set_rows_bound(const AggScan *s, IndexScanDesc scan)
 {
-	const int	leaf = s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL ? sift_f2_agg_rows_bound_leaf(s) : -1;
+	const int	leaf = sift_f2_agg_rows_bound_leaf(s);
 
 	if (leaf >= 0)
 		sift_f2_scan_set_bound(scan, leaf, sift_agg_rows_bound(s->rows));

@@ -115,6 +115,12 @@ typedef struct SiftF2PartZone
 typedef bool (*SiftF2ZoneSink) (void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone);
 extern void sift_f2_scan_set_zone_sink(IndexScanDesc scan, SiftF2ZoneSink zone_sink);
 
+static inline bool
+sift_f2_zone_has_ordered_int_range(const SiftZone *z)
+{
+	return z != NULL && sift_zone_has_int_range(z) && !(z->flags & SIFT_ZONE_PROMO);
+}
+
 extern void sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound);
 /* Whether no row of a granule with this zone sorts before the bound (nor ties with it, when a later sort column can tell them apart): a NULL cannot, unless NULLs sort first; a leaf a patch changed
  * (exceptions) is not what the zone says */

@@ -233,7 +233,7 @@ granule_rank(const SiftStorePart *p, const SiftZone *zones, uint32 g)
 {
 	const SiftF2Bound *b = p->s->o->bound;
 	const SiftZone *z = zones != NULL ? &zones[g] : NULL;
-	if (z == NULL || !sift_zone_has_int_range(z) || (b->nulls_first && z->nnull > 0))
+	if (!sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
 		return PG_INT64_MIN;
 	return b->desc ? ~z->max : z->min;
 }

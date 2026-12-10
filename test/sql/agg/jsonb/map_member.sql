@@ -46,6 +46,21 @@ SELECT 'after writes' AS stage, n, mm_check(replace(q, '@', 'mm')) AS outcome FR
 VACUUM mm;
 SELECT 'after vacuum' AS stage, n, mm_check(replace(q, '@', 'mm')) AS outcome FROM shapes WHERE n <= 4 ORDER BY n;
 
+\pset format unaligned
+CREATE TABLE items (id int, tag text, doc jsonb);
+INSERT INTO items
+SELECT i, v.tag, jsonb_build_object('metrics', v.metrics, 'items', '[{"n":1}]'::jsonb)
+FROM generate_series(1, 3000) i
+JOIN (VALUES (0, 'number', '{"score":5}'::jsonb), (1, 'json null', '{"score":null}'::jsonb), (2, 'missing', '{}'::jsonb))
+	AS v(k, tag, metrics) ON v.k = i % 3;
+CREATE INDEX items_idx ON items USING sift_col (id, tag, doc)
+	WITH (paths = 'doc.metrics.* float8, doc.items[]{n int4}', preagg = 'off');
+VACUUM (FREEZE, ANALYZE) items;
+\set unnest_eq 'SELECT tag, doc -> ''metrics'' -> ''score'' = ''5''::jsonb AS eq5, count(e.n) FROM items CROSS JOIN LATERAL jsonb_to_recordset(doc -> ''items'') e(n int) GROUP BY 1, 2 ORDER BY 1, 2'
+SELECT sift_helpers.plan_pushed(sift_helpers.plan_text(:'unnest_eq')) AS pushed;
+:unnest_eq;
+DROP TABLE items;
+
 DROP TABLE shapes, mm, mm_bad, mm_f1;
 DROP FUNCTION mm_check(text), mm_make(text, bool, bool);
 DROP EXTENSION pg_sift_helpers;

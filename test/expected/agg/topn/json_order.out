@@ -269,6 +269,53 @@ ORDER BY tag, t;
  win_json_a     | jo_repro_tbl_f2 | same error 22P02 
 (20 rows)
 
+\pset format unaligned
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET sift.agg_force = on;
+CREATE TABLE events (id int, doc jsonb);
+INSERT INTO events
+SELECT i, jsonb_build_object('k', v, 'metrics', CASE WHEN i BETWEEN 16385 AND 16389
+	THEN jsonb_build_object('other', 2000) ELSE jsonb_build_object('score', v, 'other', v) END)
+FROM generate_series(1, 20000) i
+CROSS JOIN LATERAL (SELECT CASE WHEN i <= 8192 THEN 1000 WHEN i <= 8197 THEN i - 8192 ELSE 2000 END) s(v);
+CREATE INDEX events_idx ON events USING sift_col (id, doc)
+	WITH (key_order = 'id', paths = 'doc.k float8, doc.metrics.* float8');
+NOTICE:  sift_col "events_idx": built 20,000 rows (80.0 KB, 4.1 B/row, 30.8x vs heap, 1 parts, 5 granules, codecs: 1 const, 1 delta, 5 coded)
+HINT:  Inspect layout with SELECT * FROM sift.status('public.events_idx');
+VACUUM (FREEZE, ANALYZE) events;
+\set float_leaf 'SELECT id, (doc -> ''k'')::int4 AS score FROM events ORDER BY 2 LIMIT 5'
+\set map_member 'SELECT id, (doc -> ''metrics'' -> ''score'')::int4 AS score FROM events ORDER BY 2 LIMIT 5'
+\set map_missing 'SELECT id, (doc -> ''metrics'' -> ''score'')::int4 AS score FROM events ORDER BY 2 NULLS FIRST, 1 LIMIT 5'
+SELECT jo_check(:'float_leaf') AS float_leaf, jo_check(:'map_member') AS map_member, jo_check(:'map_missing') AS map_missing;
+float_leaf|map_member|map_missing
+same+sift 5|same+sift 5|same+sift 5
+(1 row)
+:float_leaf;
+id|score
+8193|1
+8194|2
+8195|3
+8196|4
+8197|5
+(5 rows)
+:map_member;
+id|score
+8193|1
+8194|2
+8195|3
+8196|4
+8197|5
+(5 rows)
+:map_missing;
+id|score
+16385|
+16386|
+16387|
+16388|
+16389|
+(5 rows)
+DROP TABLE events;
 DROP TABLE jo_c, jo_u, jo_t, jo_q, jo_dim, jo_repro_f2, jo_repro_f1, jo_repro_tbl_f2, jo_repro_tbl_f1;
 DROP FUNCTION jo_check(text), jo_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
