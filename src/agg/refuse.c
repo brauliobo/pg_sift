@@ -444,26 +444,12 @@ arm_detail(const ArmPrice *a)
 	return why == AGG_REFUSE_GROUP_MEMORY ? a->spill_detail : why == a->why ? a->detail : NULL;
 }
 
-/*
- * the plan reads the scope relation where no site of the planner sees it: that is why the statement reads no scope summary, whatever the planner named. A plan that reads a scope summary
- * uses the arm: what a planning of another form of the statement (agg/plan/cte.c) refused is not about it
- */
-static void
-why_scope_used(const PlannedStmt *ps)
-{
-	if (sift_agg_scope_planned(ps))
-		foreach_ptr(ArmPrice, x, arms)
-			if (strcmp(x->name, "scope") == 0)
-				x->used = true;
-}
-
 static void
 why_scope_placed(const PlannedStmt *ps)
 {
 	const char *why = sift_agg_scope_placed(ps);
 	ArmPrice   *a;
 
-	why_scope_used(ps);
 	if (why == NULL)
 		return;
 	a = arm_of("scope");
@@ -524,7 +510,7 @@ why_arms(const PlannedStmt *ps)
 		if (ps != NULL)
 		{
 			if (strcmp(a->name, "scope") == 0)
-				a->used = sift_agg_scope_planned(ps);
+				a->used = isinf(a->scan) ? sift_agg_scope_planned(ps) : sift_agg_scope_scan_planned(ps);
 			else if (strncmp(a->name, "sift_", 5) == 0)
 			{
 				Oid		am = get_index_am_oid(a->name, true);
@@ -604,8 +590,6 @@ agg_explain_planned(const PlannedStmt *ps)
 {
 	if (!explaining && !noticing)
 		return;
-	if (ps != NULL)
-		why_scope_used(ps);
 	why_arms(ps);
 	reset_arms_state(); arms_cx = NULL; explaining = noticing = false;
 	set_explain_refusals();

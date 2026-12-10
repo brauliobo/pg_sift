@@ -433,6 +433,7 @@ extern const char *sift_agg_scope_unread(const PlannedStmt *ps);
 extern const char *sift_agg_scope_placed(const PlannedStmt *ps);
 /* unread.c: does the plan read a scope summary (a node of the scope aggregate, or a scan its scope route prunes) */
 extern bool sift_agg_scope_planned(const PlannedStmt *ps);
+extern bool sift_agg_scope_scan_planned(const PlannedStmt *ps);
 
 /* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */
 extern const char *sift_agg_scope_shape_why(PlannerInfo *root, Relids rels);

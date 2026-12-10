@@ -324,6 +324,12 @@ sift_agg_scope_planned(const PlannedStmt *ps)
 	return stmt_has(ps, reads_scope);
 }
 
+bool
+sift_agg_scope_scan_planned(const PlannedStmt *ps)
+{
+	return stmt_has(ps, sift_is_scope_scan);
+}
+
 const char *
 sift_agg_scope_unread(const PlannedStmt *ps)
 {
