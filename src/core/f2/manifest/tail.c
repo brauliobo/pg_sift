@@ -470,6 +470,56 @@ sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mc
 	return false;
 }
 
+/* Hash collisions only increase the sum and invalidate the estimate sooner. */
+static uint64
+plan_tail_appends(Relation rel, const SiftPlanSnapshot *plan)
+{
+	uint64		appends = 0;
+
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPartitionEntry *e = &plan->partitions[i];
+
+		if (BlockNumberIsValid(sift_partentry_disk_tail_blk(e)))
+			appends += sift_part_appends(&rel->rd_locator, (uint32) e->part_id);
+	}
+	return appends;
+}
+
+SiftPlanTailStats
+sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
+{
+	SiftPlanSnapshot *cached = (SiftPlanSnapshot *) *plan_p;
+	const bool	primary = !RecoveryInProgress();
+	const uint64 appends = primary ? plan_tail_appends(rel, cached) : 0;
+	SiftPartTailView *tails;
+	uint64		rows = 0,
+				addressed = 0;
+	SiftPlanTailStats stats = {0};
+
+	if (primary && cached->tail_stats_cached && cached->tail_appends == appends)
+		return cached->tail_stats;
+	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt, false);
+	for (int i = 0; i < (*plan_p)->npartitions; i++)
+	{
+		const uint64 part_rows = (*plan_p)->partitions[i].total_rows;
+
+		rows += part_rows;
+		stats.has_l0 |= BlockNumberIsValid(tails[i].l0_head);
+		if (BlockNumberIsValid(tails[i].pd_head) || tails[i].has_col_delta)
+			addressed += part_rows;
+	}
+	pfree(tails);
+	stats.addr_frac = rows > 0 ? (double) addressed / rows : 0.0;
+	if (primary && *plan_p == cached)
+	{
+		cached->tail_appends = appends;
+		cached->tail_stats = stats;
+		cached->tail_stats_cached = true;
+	}
+	return stats;
+}
+
 const SiftPlanSnapshot *
 sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
 {
@@ -542,12 +592,7 @@ update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 						errmsg("sift test: the commit fails after its hold (manifest_held)")));	/* check-errors: allow */
 	}
 #endif
-	{
-		pg_atomic_uint64 *cnt = sift_part_append_counter(&rel->rd_locator, (uint32) part_id);
-
-		sift_part_tail_write_xlog(rel, buf, &rec);
-		(void) pg_atomic_fetch_add_u64(cnt, 1);
-	}
+	sift_part_tail_write_xlog(rel, buf, &rec);
 }
 
 void

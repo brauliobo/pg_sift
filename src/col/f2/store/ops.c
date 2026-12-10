@@ -20,7 +20,6 @@
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/format.h"
 #include "core/catname.h"
-#include "core/f2/col_delta_anchor.h"
 #include "core/sift.h"
 #include "table/f2/tbl.h"
 #include "table/dispatch.h"
@@ -183,33 +182,15 @@ allvis_frac(Relation rel, bool is_table)
 	return frac;
 }
 
-/* Pending deletes and column deltas use addresses. Folded deletion vectors use row positions. */
-static double
-addr_frac(const SiftPlanSnapshot *plan)
-{
-	double		rows = 0,
-				hit = 0;
-
-	for (int i = 0; i < plan->npartitions; i++)
-	{
-		const SiftPartitionEntry *e = &plan->partitions[i];
-		const SiftPartTailView *tail = &plan->tails[i];
-
-		rows += e->total_rows;
-		if (tail->pd_head != InvalidBlockNumber || tail->has_col_delta)
-			hit += e->total_rows;
-	}
-	return rows > 0 ? hit / rows : 0.0;
-}
-
 static bool
 f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 {
 	Relation	rel = relation_open(relid, AccessShareLock);
-	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(rel, CurrentMemoryContext);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const double addr_frac = is_table ? 0.0 : sift_plan_tail_stats(rel, &plan, CurrentMemoryContext).addr_frac;
 
 	*out = (SiftStoreStats) {.live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows)),.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
-		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = is_table ? 0.0 : addr_frac(plan)};
+		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = addr_frac};
 	relation_close(rel, AccessShareLock);
 	return true;
 }

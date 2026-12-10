@@ -38,6 +38,12 @@ typedef struct SiftPlanCardPart
 	BlockNumber header_blk;
 } SiftPlanCardPart;
 
+typedef struct SiftPlanTailStats
+{
+	double		addr_frac;
+	bool		has_l0;
+} SiftPlanTailStats;
+
 typedef struct SiftPlanSnapshot
 {
 	RelFileLocator locator;
@@ -46,6 +52,9 @@ typedef struct SiftPlanSnapshot
 	uint64		total_rows;
 	uint64		total_dead;
 	uint64		total_bytes;
+	uint64		tail_appends;
+	SiftPlanTailStats tail_stats;
+	bool		tail_stats_cached;
 	int			npartitions;
 	SiftPartitionEntry *partitions;	/* in key order */
 	SiftPlanPartList *partlists;	/* [npartitions], the list of partitions[i] */
@@ -91,6 +100,7 @@ extern bool sift_plan_cache_open_cached(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
 extern bool sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
+extern SiftPlanTailStats sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
 
 /* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */
 extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);

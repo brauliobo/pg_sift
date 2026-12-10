@@ -931,7 +931,7 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	Relation	rel = relation_open(relid, AccessShareLock);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const CardRel cr = card_rel(rel, is_table);
-	const bool	has_l0 = sift_plan_has_l0(rel, &plan, CurrentMemoryContext);
+	const bool	has_l0 = sift_plan_tail_stats(rel, &plan, CurrentMemoryContext).has_l0;
 	const SiftCardStatsView *cached = sift_plan_card_get(plan);
 
 	if (am_leaf_plan == 0 || plan->checked_plan != am_leaf_plan)

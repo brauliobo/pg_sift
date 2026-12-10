@@ -14,6 +14,7 @@
 #include "core/f2/manifest/tail.h"
 #include "core/f2/vm_xlog.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 
 #define PT(p)	((SiftPartTailPageData *) SiftPageGetData(p))
 
@@ -68,6 +69,7 @@ void
 sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec)
 {
 	Page		page = BufferGetPage(buf);
+	pg_atomic_uint64 *appends = sift_part_append_counter(&rel->rd_locator, rec->part_id);
 
 	if (RelationNeedsWAL(rel) && !sift_vm_rmgr_active())
 	{
@@ -76,21 +78,23 @@ sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec
 
 		sift_part_tail_apply(pg, rec);
 		sift_xlog_finish(&x);
-		sift_xlog_release(&x);
-		return;
 	}
-	START_CRIT_SECTION();
-	sift_part_tail_apply(page, rec);
-	MarkBufferDirty(buf);
-	sift_xlog_pages_written++;
-	if (RelationNeedsWAL(rel))
+	else
 	{
-		XLogBeginInsert();
-		XLogRegisterData((char *) rec, sizeof(*rec));
-		XLogRegisterBuffer(0, buf, rec->is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
-		PageSetLSN(page, XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_PART_TAIL_SET));
+		START_CRIT_SECTION();
+		sift_part_tail_apply(page, rec);
+		MarkBufferDirty(buf);
+		sift_xlog_pages_written++;
+		if (RelationNeedsWAL(rel))
+		{
+			XLogBeginInsert();
+			XLogRegisterData((char *) rec, sizeof(*rec));
+			XLogRegisterBuffer(0, buf, rec->is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
+			PageSetLSN(page, XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_PART_TAIL_SET));
+		}
+		END_CRIT_SECTION();
 	}
-	END_CRIT_SECTION();
+	(void) pg_atomic_fetch_add_u64(appends, 1);
 	UnlockReleaseBuffer(buf);
 }
 
