@@ -125,10 +125,10 @@ decide_rel(PlanRels *pr, const RelOptInfo *r)
 
 	foreach_ptr(IndexOptInfo, ix, r->indexlist)
 	{
-		const bool usable = sift_agg_index_owned(ix) && !sift_scope_journal_managed(ix->indexoid);
+		const bool source = sift_agg_index_owned(ix);
 
-		owner |= usable;
-		sifted |= usable || (ix->relam == am && !sift_scope_journal_managed(ix->indexoid));
+		owner |= source && !sift_scope_journal_managed(ix->indexoid);
+		sifted |= source || ix->relam == am;
 	}
 	while (!owner && (part = bms_next_member(r->live_parts, part)) >= 0)
 	{

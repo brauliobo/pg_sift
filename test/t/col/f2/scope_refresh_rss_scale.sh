@@ -177,7 +177,7 @@ measure_refresh() {
 		SELECT (sift._test_f2_scope_pack_stats(true)).total_chunks >= 0;
 		SELECT count(*) FROM sift._test_mem_highwater(true);
 		SELECT 'BASE_RSS|' || sift._test_rss_peak_start();
-		SELECT 'REFRESHED|' || sift._test_f2_scope_refresh('$idx');
+		SELECT 'REFRESHED|' || sift._test_f2_scope_refresh('$idx', true);
 		SELECT 'PEAK_RSS|' || sift._test_rss_peak_stop();
 		SELECT 'EXACT|' || coalesce(max(peak), 0) || '|' || coalesce(string_agg(scope || '=' || peak, ','), '')
 		FROM sift._test_mem_highwater(false);

@@ -109,7 +109,7 @@ run_skew_scale() {
 		       NULL, (g % 4)::int2, 3.5
 		FROM generate_series(1, 32) g;
 		DELETE FROM facts_${tag} WHERE entity_id = 1 AND id <= 500;
-		SELECT 'REF|' || sift._test_f2_scope_refresh('facts_${tag}_idx');
+		SELECT 'REF|' || sift._test_f2_scope_refresh('facts_${tag}_idx', true);
 		SELECT 'CHECK_REF|' || count(*) FROM sift.check('facts_${tag}_idx', true);
 		SELECT 'TMPDIR_REF|' || count(*) FROM pg_ls_tmpdir();
 

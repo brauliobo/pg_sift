@@ -275,7 +275,7 @@ SET max_parallel_workers_per_gather = 0;
 SET maintenance_work_mem = '4MB';
 SET sift.test_limits = 'scope_build_mem_min=524288';
 SELECT (sift._test_f2_scope_build_stats(true)).full >= 0;
-SELECT 'REFRESHED|' || sift._test_f2_scope_refresh('facts_idx');
+SELECT 'REFRESHED|' || sift._test_f2_scope_refresh('facts_idx', true);
 SELECT 'BSTATS|' || dirty || '|' || "full" || '|' || combined || '|' || last_mode
 FROM sift._test_f2_scope_build_stats(false);
 SELECT 'STATS|' || nkeys || '|' || l0_slices || '|' || l1_nodes || '|' || bytes
