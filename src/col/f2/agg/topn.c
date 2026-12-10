@@ -110,12 +110,9 @@ partition_of(TopSrc *s, uint32 pi)
 
 	if (!tp->init)
 	{
-		const SiftPlanSnapshot *plan = s->c->plan;
-		const SiftPartitionEntry *e = &plan->partitions[pi];
-		BlockNumber pd_head = plan->tails != NULL ? plan->tails[pi].pd_head : sift_part_pd_head(s->c->index, e);
 		MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-		tp->px = f2agg_pending(s->c, e->part_id, pd_head);
+		tp->px = f2agg_pending(s->c, s->c->plan->partitions[pi].part_id, s->c->plan->tails[pi].pd_head);
 		tp->parts = palloc0(Max(s->c->plan->partlists[pi].nparts, 1) * sizeof(TopPart));
 		tp->init = true;
 		MemoryContextSwitchTo(old);

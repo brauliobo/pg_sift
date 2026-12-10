@@ -593,31 +593,6 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 
 /* ---- the partitions ---- */
 static void
-partition_dirty(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, bool dirty[SIFT_MANIFEST_TIME_COLS])
-{
-	const SiftPartTailView *tv = &s->view->tails[i];
-
-	if (!tv->has_col_delta)
-		return;
-	dirty[0] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
-	dirty[1] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
-}
-
-static bool
-partition_in_window(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
-{
-	BlockNumber l0_head = s->view->tails[i].l0_head;
-
-	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
-	{
-		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
-		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && l0_head == InvalidBlockNumber)
-			return false;
-	}
-	return sift_f2_entry_overlaps(e, &s->ks);
-}
-
-static void
 run_add_partition(SiftStoreScan *s, int i)
 {
 	const SiftPartitionEntry *e = &s->view->partitions[i];
@@ -625,8 +600,8 @@ run_add_partition(SiftStoreScan *s, int i)
 	bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
 	SiftPendDelIndex *px;
 
-	partition_dirty(s, i, e, dirty);
-	if (!partition_in_window(s, i, e, dirty)) return;
+	sift_store_partition_dirty(s, i, dirty);
+	if (!sift_store_partition_in_window(s, i, e, dirty)) return;
 	px = s->vis == &table_vis ? table_pending(s, e->part_id, s->view->tails[i].pd_head) : index_pending(s, e->part_id, s->view->tails[i].pd_head);
 	s->pxs = lappend(s->pxs, px);
 	for (int j = 0; j < list->nparts; j++)
@@ -640,7 +615,7 @@ static const SiftPlanSnapshot *
 scan_view(SiftStoreScan *s)
 {
 	if (s->view == NULL)
-		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view_matching(s->o->rel, s->store, scan_part_match, s, false, s->cx);
+		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_view_matching(s->o->rel, s->store, scan_part_match, s, s->cx);
 	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
 	sift_col_delta_scan_set_view(s->delta, s->view);
 	return s->view;
@@ -888,8 +863,8 @@ sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 		const SiftPartitionEntry *e = &s->view->partitions[i];
 		bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
 
-		partition_dirty(s, i, e, dirty);
-		if (!partition_in_window(s, i, e, dirty))
+		sift_store_partition_dirty(s, i, dirty);
+		if (!sift_store_partition_in_window(s, i, e, dirty))
 			continue;
 		for (int j = 0; j < s->view->partlists[i].nparts; j++)
 			if (part_wanted(s, i, &s->view->partlists[i].parts[j], dirty))
@@ -900,7 +875,6 @@ sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 }
 
 void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged) { s->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged); s->morsel = MemoryContextAllocZero(s->cx, sizeof(MorselPart)); }
-static SiftPartitionEntry entry_of(const SiftParPartRef *ref) { return sift_par_part_entry(ref); }
 
 /* The part of the unit, opened once for the runs of it that follow each other; the pending deletes of a partition are read once for the parts of it */
 static SiftStorePart *
@@ -917,7 +891,7 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 		SiftPartTailView tv = sift_par_part_tail_view(ref);
 
 		sift_pdel_idx_release(m->px, s->staged_px);
-		m->e = entry_of(ref);
+		m->e = sift_par_part_entry(ref);
 		sift_col_delta_scan_set_tail(s->delta, &m->e, &tv, ref->manifest_ver);
 		m->px = s->vis == &table_vis ? table_pending(s, ref->part_id, ref->pd_head) : index_pending(s, ref->part_id, ref->pd_head);
 		m->have_px = true;

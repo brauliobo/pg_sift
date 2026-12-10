@@ -165,17 +165,16 @@ begin_entry(SiftF2Pull *p)
 {
 	MemoryContextReset(p->ecx);
 	p->e = &p->plan->partitions[p->ent];
-	p->tv = p->plan->tails != NULL ? &p->plan->tails[p->ent] : NULL;
+	p->tv = &p->plan->tails[p->ent];
 	p->manifest_ver = p->plan->manifest_version;
 	p->list = &p->plan->partlists[p->ent];
 	p->pi = 0;
-	p->slab_pending = (p->l0_head = p->tv != NULL ? p->tv->l0_head : sift_part_l0_head(p->index, p->e)) != InvalidBlockNumber;
+	p->slab_pending = (p->l0_head = p->tv->l0_head) != InvalidBlockNumber;
 	p->px = NULL;
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->ecx);
-		p->px = p->tv != NULL ?
-			sift_f2_pending_index_head(p->index, p->e->part_id, p->tv->pd_head, p->snap, p->staged_px) :
-			sift_f2_pending_index(p->index, p->e, p->snap, p->staged_px);
+
+		p->px = sift_f2_pending_index_head(p->index, p->e->part_id, p->tv->pd_head, p->snap, p->staged_px);
 		MemoryContextSwitchTo(old);
 	}
 	p->ent++;

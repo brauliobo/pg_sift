@@ -1025,6 +1025,7 @@ col/f2/tid/dir.c
 col/f2/tid/dir.h
 col/f2/tid/hash.c
 col/f2/tid/hash.h
+col/f2/tid/interval.h
 col/f2/tid/offsets_test.c
 col/f2/tier/cache.c
 col/f2/tier/cache_int.h

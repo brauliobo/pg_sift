@@ -422,15 +422,15 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 }
 
 SiftPartTailView *
-sift_plan_hydrate_tails_matching(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
+sift_plan_hydrate_tails_matching(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, SiftPlanPartMatch match, void *arg)
 {
-	return plan_tails(rel, plan_p, mcxt, load_cddir, match, arg);
+	return plan_tails(rel, plan_p, mcxt, true, match, arg);
 }
 
 SiftPartTailView *
-sift_plan_hydrate_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir)
+sift_plan_hydrate_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
 {
-	return sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, load_cddir, NULL, NULL);
+	return sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, NULL, NULL);
 }
 
 static bool
@@ -501,10 +501,10 @@ sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mc
 }
 
 const SiftPlanSnapshot *
-sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
+sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg)
 {
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, mcxt);
-	SiftPartTailView *tails = sift_plan_hydrate_tails_matching(rel, &plan, mcxt, load_cddir, match, arg);
+	SiftPartTailView *tails = sift_plan_hydrate_tails_matching(rel, &plan, mcxt, match, arg);
 	SiftPlanSnapshot *copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 
 	*copy = *plan;
@@ -515,7 +515,7 @@ sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, bool load_cddi
 const SiftPlanSnapshot *
 sift_plan_hydrated_get(Relation rel, MemoryContext mcxt)
 {
-	return sift_plan_hydrated_get_matching(rel, mcxt, true, NULL, NULL);
+	return sift_plan_hydrated_get_matching(rel, mcxt, NULL, NULL);
 }
 
 void
@@ -526,7 +526,7 @@ sift_plan_ensure_hydrated(Relation rel, const SiftPlanSnapshot **plan_p, MemoryC
 
 	if ((*plan_p)->tails != NULL)
 		return;
-	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt, true);
+	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt);
 	copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 	*copy = **plan_p;
 	copy->tails = tails;

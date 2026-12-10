@@ -584,26 +584,6 @@ build_arrays(SiftGpuPlan *p, const SiftGpuQuery *q)
 }
 
 /* MEM[MEM-VK-12]: gpu_f2_plan heap_vm (the visibility map is read page by page as the granules ask for it, never as a bitmap of the heap: was up to 4MiB built before the plan was known to be eligible) */
-/* The pending deletes of the partition the snapshot sees; a sift_table folds its own and a sift_col index offers the addresses */
-static SiftPendDelIndex *
-pending_index(const SiftGpuQuery *q, const SiftPartitionEntry *e, const SiftPartTailView *tv)
-{
-	uint64	   *dead;
-	SiftPendDelIndex *px;
-	int			n;
-
-	if (tv->pd_head == InvalidBlockNumber)
-		return NULL;
-	if (q->heap == NULL)
-		return sift_tbl_f2_pending_index_head(q->rel, e->part_id, tv->pd_head, q->snap);
-	dead = sift_f2_pending_dead_head(q->rel, e->part_id, tv->pd_head, q->snap, &n);
-	/* MEM[MEM-VK-11]: pending_index dead array (the addresses are copied into the index, then freed; was kept until the plan's context went) */
-	px = n > 0 ? sift_pdel_idx_build(dead, n) : NULL;
-	if (dead != NULL)
-		pfree(dead);
-	return px;
-}
-
 static void
 plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, const KeyPrune *kp)
 {
@@ -618,21 +598,24 @@ plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, con
 		sift_vis_f2_begin(&proto->vm->guard, proto->q->rel, view->manifest_version);
 	for (int i = 0; i < view->npartitions; i++)
 	{
-		SiftPendDelIndex *px = pending_index(proto->q, &view->partitions[i], &view->tails[i]);
+		const SiftGpuQuery *q = proto->q;
+		const SiftPartTailView *tv = &view->tails[i];
 		Admit		a = *proto;
 
 		a.e = &view->partitions[i];
-		a.tv = &view->tails[i];
+		a.tv = tv;
 		a.manifest_ver = view->manifest_version;
+		SiftPendDelIndex *px = q->heap == NULL ? sift_tbl_f2_pending_index_head(q->rel, a.e->part_id, tv->pd_head, q->snap) :
+			sift_f2_pending_index_head(q->rel, a.e->part_id, tv->pd_head, q->snap, NULL);
 		a.pdel = px;
-		p->cpu_rest |= view->tails[i].l0_head != InvalidBlockNumber;
+		p->cpu_rest |= tv->l0_head != InvalidBlockNumber;
 		for (int j = 0; j < view->partlists[i].nparts; j++)
 		{
 			const SiftPartDesc *d = &view->partlists[i].parts[j];
 			const char *why = NULL;
 
 			p->nparts++;
-			if (d->nrows == 0 || (kp->ks.n_in_vals > 0 && !view->tails[i].has_col_delta && !sift_f2_part_overlaps(d, &kp->ks)))
+			if (d->nrows == 0 || (kp->ks.n_in_vals > 0 && !tv->has_col_delta && !sift_f2_part_overlaps(d, &kp->ks)))
 				continue;
 			if (pv->npart == cap)
 				pv->part = repalloc(pv->part, (cap *= 2) * sizeof(PlanPart));

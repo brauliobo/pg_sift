@@ -703,7 +703,7 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 		const SiftPartitionEntry *e = &mr.entries[i];
 		MemoryContext old = MemoryContextSwitchTo(partition_cx);
 		SiftPartDesc *parts;
-		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e, mr.version);
+		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e, NULL, mr.version);
 		int			np;
 		uint16		part_slot = 0;
 		DeadList	dead = {

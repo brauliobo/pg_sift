@@ -81,8 +81,8 @@ part_cursors(SiftOrdStream *os, int idx)
 	F2Scan	   *s = os->s;
 	const SiftPartitionEntry *e = &os->plan->partitions[idx];
 	const SiftPlanPartList *list = &os->plan->partlists[idx];
-	const SiftPartTailView *tv = os->plan->tails != NULL ? &os->plan->tails[idx] : NULL;
-	const SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv != NULL && tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
+	const SiftPartTailView *tv = &os->plan->tails[idx];
+	const SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
 	const bool	in_window = sift_f2_entry_meets_time(e, &win);
 	MemoryContext old;
 	MemoryContextCallback *cb;
@@ -99,11 +99,9 @@ part_cursors(SiftOrdStream *os, int idx)
 	MemoryContextRegisterResetCallback(os->pcx, cb);
 	os->cur = MemoryContextAllocZero(os->pcx, (list->nparts + 1) * sizeof(OrdCursor));
 	os->heap = MemoryContextAlloc(os->pcx, (list->nparts + 1) * sizeof(int));
-	BlockNumber l0_head = tv != NULL ? tv->l0_head : sift_part_l0_head(os->rel, e);
+	BlockNumber l0_head = tv->l0_head;
 
-	px = tv != NULL ?
-		sift_f2_pending_index_head(os->rel, e->part_id, tv->pd_head, os->snap, os->staged_px) :
-		sift_f2_pending_index(os->rel, e, os->snap, os->staged_px);
+	px = sift_f2_pending_index_head(os->rel, e->part_id, tv->pd_head, os->snap, os->staged_px);
 	if (l0_head != InvalidBlockNumber)
 	{
 		ord_cur_init(os, &os->cur[os->ncur], e, NULL, px);

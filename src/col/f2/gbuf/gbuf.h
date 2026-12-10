@@ -262,7 +262,7 @@ extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64
  * addresses in their descriptors (SiftPartDesc.tid_min, tid_max): the ones that cannot hold an address are not opened, and a lookup of one address on parts that do not overlap
  * is O(log parts). Of an opened part the granules are told by the TID index of the part and its bloom.
  */
-typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg);
+typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg);
 extern void sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleVisit cb, void *arg);
 
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
@@ -279,7 +279,7 @@ extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 
 /* The manifest as of now with the slabs written out as parts: valid until mcxt is reset */
 struct SiftPlanSnapshot;
-extern const struct SiftPlanSnapshot *sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, bool load_cddir, MemoryContext mcxt);
+extern const struct SiftPlanSnapshot *sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_f2_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
 
 #endif							/* SIFT_F2_GBUF_H */

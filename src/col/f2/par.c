@@ -195,12 +195,12 @@ entry_of(const SiftParPartRef *ref)
 
 /* The pending deletes of the partition and the staged ones as an index: built once for the runs of the same partition that follow each other */
 static const SiftPendDelIndex *
-morsel_px(Relation rel, MorselCx *m, const SiftPartitionEntry *e, BlockNumber pd_head, Snapshot snap)
+morsel_px(Relation rel, MorselCx *m, const SiftParPartRef *ref, Snapshot snap)
 {
-	if (m->have_px && m->px_part_id == e->part_id)
+	if (m->have_px && m->px_part_id == ref->part_id)
 		return m->px;
-	m->px = sift_f2_pending_index_head(rel, e->part_id, pd_head, snap, m->staged_px);
-	m->px_part_id = e->part_id;
+	m->px = sift_f2_pending_index_head(rel, ref->part_id, ref->pd_head, snap, m->staged_px);
+	m->px_part_id = ref->part_id;
 	m->have_px = true;
 	return m->px;
 }
@@ -239,7 +239,7 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 	SiftErrCtx	ctx;
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	px = morsel_px(rel, m, &e, ref->pd_head, snap);
+	px = morsel_px(rel, m, ref, snap);
 	if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
 		scan_slab(rel, s, sift_f2_rel(rel), schema, &e, ref->l0_head, px, snap);
 	else

@@ -748,7 +748,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 	const uint8 *lo = s->keys.hull.has_lo ? s->keys.hull.lo : NULL,
 			   *hi = s->keys.hull.has_hi ? s->keys.hull.hi : NULL;
 	const SiftPendDelIndex *staged_px = want_px ? sift_f2_staged_index(staged, nstaged) : NULL;
-	const SiftPartTailView *tails = plan->tails != NULL ? plan->tails : sift_plan_hydrate_tails(rel, &plan, s->cx, false);
+	const SiftPartTailView *tails = plan->tails != NULL ? plan->tails : sift_plan_hydrate_tails(rel, &plan, s->cx);
 
 	for (int i = sift_f2_first_reaching(plan, lo); i < plan->npartitions; i++)
 	{
@@ -842,7 +842,7 @@ f2_scan_part_match(const SiftPartitionEntry *e, void *arg)
 const SiftPlanSnapshot *
 sift_f2_scan_plan_get(Relation rel, const F2Scan *s)
 {
-	return sift_plan_hydrated_get_matching(rel, s->cx, false, f2_scan_part_match, (void *) s);
+	return sift_plan_hydrated_get_matching(rel, s->cx, f2_scan_part_match, (void *) s);
 }
 
 void

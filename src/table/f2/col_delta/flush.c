@@ -20,6 +20,7 @@
 #include "col/f2/meta.h"
 #include "core/crash_point.h"
 #include "core/f2/gate.h"
+#include "core/f2/manifest/int.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
@@ -66,7 +67,7 @@ rehome(SiftColDeltaStage *cd, SiftStageColDelta *it, const SiftPartitionEntry *t
  * took is gone, and its record with it. The stage is the one being flushed and still holds the row: the lookup leaves it alone (a lookup that flushes a stage holding its address would flush this one
  * again). Returns the records that left for another partition: the run is not the run of the partition any more */
 static int
-relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
+relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
 {
 	SiftU64Set	gens;
 	int			moved = 0;
@@ -84,7 +85,7 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 		if (sift_u64set_has(&gens, h.part_gen))
 			continue;
 		found = rel->rd_rel->relkind == RELKIND_INDEX ?
-			sift_cdi_locate_published(rel, store, st, sift_col_delta_hdr_tid(&h), &loc) :
+			sift_cdi_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc, NULL) :
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
 		if (!found)
 		{
@@ -465,6 +466,26 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
 	return done;
 }
 
+static SiftPartDesc *
+read_parts(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *entry, int *nparts)
+{
+	SiftStructRead read;
+	SiftPartDesc *volatile parts = NULL;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		if (sift_manifest_find_entry(rel, part_id, key_lo, entry))
+			parts = sift_manifest_read_parts(rel, entry, nparts);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return parts;
+}
+
 /* The records of ord[lo..hi), all of one partition, into its chain. Returns 0, or the records that a merge of the partitions since they were staged sent to the partition that holds their rows
  * now: nothing is written then, and the stage is grouped again. The lookups of the rows and the encoding of the run are made before the lock of the partition, on the parts the manifest has then;
  * under the lock every part the run names must still be a part of the partition, or a compaction, a split or a merge rewrote them and the work is made again (a part another writer added, or the
@@ -482,14 +503,12 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	{
 		SiftPartitionEntry e,
 					locked;
-		SiftPartDesc *parts = NULL;
 		int			nparts = 0;
+		SiftPartDesc *parts = read_parts(rel, part_id, key_lo, &e, &nparts);
 		SiftColDeltaBatch b = {0};
 		bool		stable;
 
-		if (sift_manifest_find_entry(rel, part_id, key_lo, &e))
-			parts = sift_manifest_read_parts(rel, &e, &nparts);
-		moved = relocate_stale(rel, store, st, cd, ord, lo, hi, parts, nparts);
+		moved = relocate_stale(rel, store, cd, ord, lo, hi, parts, nparts);
 		if (moved != 0 || parts == NULL)
 			break;
 		b = run_batch(cd, ord, lo, hi, next);

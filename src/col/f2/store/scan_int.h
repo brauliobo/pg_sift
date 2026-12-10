@@ -146,6 +146,8 @@ extern void sift_store_scan_init_phys(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
 
 /* scan_filter.c */
+extern void sift_store_partition_dirty(const SiftStoreScan *s, int i, bool dirty[SIFT_MANIFEST_TIME_COLS]);
+extern bool sift_store_partition_in_window(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS]);
 extern void sift_store_filter_compile(SiftStoreScan *s);
 extern bool sift_store_filter_part_init(SiftStorePart *p);
 extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions);

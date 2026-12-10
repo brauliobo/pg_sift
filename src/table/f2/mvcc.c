@@ -560,7 +560,7 @@ page_all_visible(PageFilter *f, SiftF2GranuleBuf *gb, const SiftPendDelIndex *in
 }
 
 static bool
-filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
+filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), void *arg)
 {
 	PageFilter *f = arg;
 	const SiftPendDelIndex *index = page_pdel_get(f->pdel, entry, f->vis, f->pdel_cx);

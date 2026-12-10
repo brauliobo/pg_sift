@@ -868,7 +868,7 @@ first_row_from(const SiftF2GranuleBuf *gb, uint64 addr)
 }
 
 static bool
-page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
+page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), void *arg)
 {
 	PageLoad   *pl = arg;
 	SiftTblF2Page *pg = pl->s->page;

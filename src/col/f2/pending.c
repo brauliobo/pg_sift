@@ -40,6 +40,7 @@ unsorted_pending_dead(Relation rel, uint64 part_id, BlockNumber pd_head, Snapsho
 			SIFT_INVARIANT(m < nrecs, "a pending deletion is offered once");
 			dead[m++] = recs[i].tid & SIFT_PD_TID_MASK;
 		}
+	pfree(recs);
 	*n = m;
 	return dead;
 }
@@ -79,10 +80,4 @@ sift_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Sn
 	if (dead != NULL)
 		pfree(dead);
 	return px;
-}
-
-SiftPendDelIndex *
-sift_f2_pending_index(Relation rel, const SiftPartitionEntry *e, Snapshot snap, const SiftPendDelIndex *staged_px)
-{
-	return sift_f2_pending_index_head(rel, e->part_id, sift_part_pd_head(rel, e), snap, staged_px);
 }

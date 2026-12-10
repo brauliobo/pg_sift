@@ -352,9 +352,8 @@ partition_open(F2Src *s)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[s->pi];
 		const SiftPlanPartList *list = &plan->partlists[s->pi];
-		const SiftPartTailView *tv = plan->tails != NULL ? &plan->tails[s->pi] : NULL;
-		BlockNumber l0_head = tv != NULL ? tv->l0_head : sift_part_l0_head(s->c->index, e);
-		BlockNumber pd_head = tv != NULL ? tv->pd_head : sift_part_pd_head(s->c->index, e);
+		const SiftPartTailView *tv = &plan->tails[s->pi];
+		BlockNumber l0_head = tv->l0_head;
 		const SiftPendDelIndex *px;
 		MemoryContext old;
 
@@ -374,7 +373,7 @@ partition_open(F2Src *s)
 		old = MemoryContextSwitchTo(s->part_cx);
 		s->runs = palloc((list->nparts + 1) * sizeof(F2Run));
 		s->heap = palloc((list->nparts + 1) * sizeof(int));
-		px = f2agg_pending(s->c, e->part_id, pd_head);
+		px = f2agg_pending(s->c, e->part_id, tv->pd_head);
 		if (l0_head != InvalidBlockNumber)
 			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px,.l0_head = l0_head};
 		for (int j = 0; j < list->nparts; j++)

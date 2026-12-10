@@ -68,8 +68,7 @@ part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitio
 static const SiftPendDelIndex *
 partition_pending(const SiftAggProjHost *h, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelIndex *staged_px)
 {
-	return h->heap == NULL ?
-		sift_tbl_f2_pending_index_head(h->rel, e->part_id, tv->pd_head, h->snap) :
+	return h->heap == NULL ? sift_tbl_f2_pending_index_head(h->rel, e->part_id, tv->pd_head, h->snap) :
 		sift_f2_pending_index_head(h->rel, e->part_id, tv->pd_head, h->snap, staged_px);
 }
 

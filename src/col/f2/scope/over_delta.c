@@ -252,7 +252,7 @@ sift_f2s_slab_meas_null(const SiftRowBuf *rb, int leaf, int r)
 }
 
 static void
-cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px,
+cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px,
 				 const SiftRowBuf *rb, const SiftSlabCacheKey *key, bool settled, FullTransactionId settled_after)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
@@ -267,7 +267,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, BlockNumber l
 	val.ndims = sc->shape.ndims;
 	val.nrings = (uint8) sc->nrings;
 	val.has_time = sc->time_leaf >= 0;
-	val.is_href = !sift_f2s_is_table(p->store) && sift_l0_slab_is_href(p->rel, e->part_id, l0_head);
+	val.is_href = !sift_f2s_is_table(p->store) && sift_l0_slab_is_href(p->rel, e->part_id, key->slab_blk);
 	val.exact = slab_exact_all(p, rb);
 	val.time_min = PG_INT64_MAX;
 	val.time_max = PG_INT64_MIN;
@@ -385,8 +385,8 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, BlockNumber l
 }
 
 static bool
-append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
-				   BlockNumber l0_head, const SiftSlabCacheEntry *c, uint64 *rows, uint64 max_rows)
+append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, BlockNumber slab_blk,
+				   const SiftSlabCacheEntry *c, uint64 *rows, uint64 max_rows)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
 	uint64		matched = 0;
@@ -457,7 +457,7 @@ append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const Sift
 	if ((*a)->n > before)
 		(*a)->cslabs[(*a)->ncslabs++] = (SiftF2CachedSlabRef) {
 			.part_id = e->part_id,
-			.slab_blk = l0_head,
+			.slab_blk = slab_blk,
 			.is_href = c->is_href
 		};
 	return true;
@@ -469,7 +469,6 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 {
 	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0 && p->list_meas == 0;
 	const FullTransactionId snap_xmin = can_cache ? sift_vis_snap_xmin(p->snap) : InvalidFullTransactionId;
-	SiftPartTailView local_tv;
 	SiftSlabCacheKey key = {0};
 	bool		settled = false;
 	FullTransactionId settled_after = InvalidFullTransactionId;
@@ -479,11 +478,6 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	uint32		before;
 	uint64		matched = 0;
 
-	if (tv == NULL)
-	{
-		sift_part_tail_read(p->rel, e, &local_tv);
-		tv = &local_tv;
-	}
 	if (can_cache)
 	{
 		const SiftChainStamp st = sift_l0_slab_stamp(p->rel, e->part_id, tv->l0_head);
@@ -534,7 +528,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	rb = sift_rowbuf_new(&p->store->spec);
 	sift_l0_slab_read(p->rel, e->part_id, tv->l0_head, rb, &p->store->spec, p->snap, &pages, &npages);
 	if (can_cache)
-		cache_slab_entry(p, e, tv->l0_head, px, rb, &key, settled, settled_after);
+		cache_slab_entry(p, e, px, rb, &key, settled, settled_after);
 	if (!p->added_span.all && p->sc->time_leaf >= 0)
 	{
 		for (int r = 0; r < rb->n; r++)

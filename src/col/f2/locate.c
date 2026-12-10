@@ -23,71 +23,15 @@
 #include "col/f2/slab_view.h"
 #include "col/f2/tid/dir.h"
 #include "col/f2/tid/hash.h"
+#include "col/f2/tid/interval.h"
 #include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
+#include "core/f2/manifest/int.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "table/f2/gcache.h"
-
-/*
- * Intervals [min, max] kept sorted by min with the greatest max of each subtree in a complete binary tree over them (leaf i is node leaves + i, a node holds the greater of its two): the
- * intervals that meet [lo, hi] are those of the first `first` ones (min <= hi) whose subtree holds a max of lo or more, found by a walk that leaves every other subtree unvisited, whatever
- * the intervals before are (one that spans every address does not make the walk linear).
- */
-typedef struct IntervalTree
-{
-	uint32		leaves;			/* a power of two, at least n */
-	uint64	   *max;			/* [2 * leaves] */
-} IntervalTree;
-
-static IntervalTree
-tree_build(MemoryContext cx, const uint64 *maxes, int n)
-{
-	IntervalTree t = {.leaves = pg_nextpower2_32(Max(n, 1))};
-	t.max = MemoryContextAllocZero(cx, 2 * (size_t) t.leaves * sizeof(uint64));
-	for (int i = 0; i < n; i++)
-		t.max[t.leaves + i] = maxes[i];
-	for (uint32 v = t.leaves - 1; v >= 1; v--)
-		t.max[v] = Max(t.max[2 * v], t.max[2 * v + 1]);
-	return t;
-}
-
-typedef struct TreeWalk
-{
-	uint32		node;
-	uint32		from;
-	uint32		to;
-} TreeWalk;
-
-/* Calls hit(i, arg) for the intervals i < first whose max is lo or more, the last first; hit returns true to stop; true when it did */
-static bool
-tree_walk(const IntervalTree *t, int first, uint64 lo, bool (*hit) (int i, void *arg), void *arg)
-{
-	TreeWalk	stack[64];
-	int			sp = 0;
-	if (first <= 0 || t->max[1] < lo)
-		return false;
-	stack[sp++] = (TreeWalk) {1, 0, t->leaves};
-	while (sp > 0)
-	{
-		TreeWalk	w = stack[--sp];
-		uint32		mid = (w.from + w.to) / 2;
-
-		if ((int) w.from >= first || t->max[w.node] < lo)
-			continue;
-		if (w.node >= t->leaves)
-		{
-			if (hit((int) (w.node - t->leaves), arg))
-				return true;
-			continue;
-		}
-		stack[sp++] = (TreeWalk) {2 * w.node, w.from, mid};
-		stack[sp++] = (TreeWalk) {2 * w.node + 1, mid, w.to};
-	}
-	return false;
-}
 
 /* ---- the granules of a part by address ---- */
 
@@ -513,7 +457,7 @@ slot_hit(int i, void *arg)
 }
 
 /* Calls visit for the parts that may hold an address of [lo, hi], the latest by tid_min first: by the envelope of each, in O(log parts + the parts that overlap), and the parts without an envelope; visit returns true to stop */
-static void
+static bool
 tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, void *arg)
 {
 	int			first = 0,
@@ -529,31 +473,13 @@ tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, vo
 			last = mid;
 	}
 	if (tree_walk(&ix->tree, first, lo, slot_hit, &w))
-		return;
+		return true;
 	for (int k = 0; k < ix->nloose; k++)
 		if (visit(&ix->loose[k], arg))
-			return;
+			return true;
+	return false;
 }
 
-/* ---- the manifest ---- */
-
-/* The view of a scan: the slabs of the partitions are read where they are, as parts made in memory (col/f2/slab_view.h), so that a reader writes nothing and takes no lock of a partition */
-static const SiftPlanSnapshot *
-view_with_slabs(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, bool load_cddir, MemoryContext mcxt)
-{
-	MemoryContext caller = MemoryContextSwitchTo(mcxt);
-	const SiftPlanSnapshot *snap = sift_f2_slab_view(rel, store, sift_plan_hydrated_get_matching(rel, mcxt, load_cddir, match, arg), mcxt);
-
-	MemoryContextSwitchTo(caller);
-	return snap;
-}
-const SiftPlanSnapshot *sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, bool load_cddir, MemoryContext mcxt)
-{
-	if (sift_stage_has_pending(rel))
-		sift_stage_flush(rel);
-	return view_with_slabs(rel, store, match, arg, load_cddir, mcxt);
-}
-const SiftPlanSnapshot *sift_f2_view(Relation rel, SiftF2Store *store, MemoryContext mcxt) { return sift_f2_view_matching(rel, store, NULL, NULL, true, mcxt); }
 
 typedef struct VisitPart
 {
@@ -573,7 +499,7 @@ typedef struct VisitPart
 
 /* Whether the visit of the granule stops */
 static bool
-visit_granule(const VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 g)
+visit_granule(const VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint32 g)
 {
 	const SiftGranuleDesc *gd = &pin->gdir[g];
 	SiftF2GranuleBuf *gb;
@@ -582,8 +508,15 @@ visit_granule(const VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry 
 	if (vp->load == NULL || gd->tid_max < vp->lo || gd->tid_min > vp->hi || (vp->one_block && (sift_f2_pin_tidx(vp->rel, pin)[g].blk_bloom & sift_tid_block_bit(vp->lo)) == 0))
 		return false;
 	gb = vp->load(vp->rel, vp->store, pin, g);
-	stop = vp->cb(gb, entry, vp->arg);
-	sift_f2_gbuf_unref(gb);
+	PG_TRY();
+	{
+		stop = vp->cb(gb, entry, tail, vp->arg);
+	}
+	PG_FINALLY();
+	{
+		sift_f2_gbuf_unref(gb);
+	}
+	PG_END_TRY();
 	return stop;
 }
 
@@ -639,7 +572,7 @@ point_granule(Relation rel, SiftF2PartPin *pin, uint64 tid)
 }
 
 static bool
-visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *desc)
+visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *desc, const SiftPartTailView *tail)
 {
 	bool		packed = vp->packed != NULL && (desc->ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
 	SiftF2PartPin *pin;
@@ -659,7 +592,7 @@ visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *d
 		bool		possible = in_part && candidate != POINT_NO_GRANULE;
 
 		if (candidate >= 0 && (!hashed || (vp->load == sift_f2_gcache_get && sift_f2_gcache_has(vp->rel, vp->store, pin, (uint32) candidate))))
-			stop = visit_granule(vp, pin, entry, (uint32) candidate);
+			stop = visit_granule(vp, pin, entry, tail, (uint32) candidate);
 		else if (possible && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
 		{
 			uint32	   *gids;
@@ -667,13 +600,13 @@ visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *d
 
 			stop = vp->packed_taken;
 			for (int k = 0; k < n && !stop; k++)
-				stop = visit_granule(vp, pin, entry, gids[k]);
+				stop = visit_granule(vp, pin, entry, tail, gids[k]);
 			if (gids != NULL)
 				pfree(gids);
 		}
 		else
 			for (uint32 g = 0; possible && g < ng && !stop; g++)
-				stop = visit_granule(vp, pin, entry, g);
+				stop = visit_granule(vp, pin, entry, tail, g);
 	}
 	PG_FINALLY();
 	{
@@ -688,7 +621,8 @@ visit_part(const TidSlot *slot, void *arg)
 {
 	VisitPart *vp = arg;
 
-	return visit_desc(vp, &vp->view->partitions[slot->partition], &vp->view->partlists[slot->partition].parts[slot->part]);
+	return visit_desc(vp, &vp->view->partitions[slot->partition], &vp->view->partlists[slot->partition].parts[slot->part],
+					  vp->view->tails != NULL ? &vp->view->tails[slot->partition] : NULL);
 }
 
 struct SiftF2TidScan
@@ -742,13 +676,11 @@ typedef struct LocateArg
 	Relation	rel;
 	uint64		tid;
 	SiftF2Loc  *loc;
-	bool		found;
 	bool		live_only;
 	SiftF2RowAccept accept;
 	void	   *accept_arg;
 } LocateArg;
 
-/* An index has no versions of its own: after a VACUUM the heap gives an address to a later row, so a part may hold a row of the address that is dead already and a live one after it */
 static bool
 row_removed(Relation rel, const SiftF2GranuleBuf *gb, int row)
 {
@@ -760,7 +692,6 @@ row_removed(Relation rel, const SiftF2GranuleBuf *gb, int row)
 	return dead;
 }
 
-/* The first row of the address that is not dead: the rows of the address are the adjacent ones of a granule whose addresses ascend, else those the table of the granule names in order */
 static int
 live_row_of(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const LocateArg *a)
 {
@@ -771,7 +702,7 @@ live_row_of(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const LocateA
 }
 
 static bool
-locate_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
+locate_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), void *arg)
 {
 	LocateArg  *a = arg;
 	int			row = a->live_only ? live_row_of(gb, entry, a) : sift_f2_gbuf_row_of(gb, a->tid);
@@ -781,7 +712,6 @@ locate_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 	a->loc->entry = *entry;
 	a->loc->gb = sift_f2_gbuf_ref(gb);
 	a->loc->row = (uint16) row;
-	a->found = true;
 	return true;
 }
 
@@ -790,12 +720,43 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2
 {
 	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX,.accept = accept,.accept_arg = arg};
-	const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pinned);
-	VisitPart	vp = {rel, store, v, tid, tid, true, sift_f2_gcache_get, locate_cb, &a};
+	bool volatile found;
 
-	tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
+	for (;;)
+	{
+		const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pinned);
+		VisitPart	vp = {rel, store, v, tid, tid, true, sift_f2_gcache_get, locate_cb, &a};
+		SiftStructRead read;
+		bool volatile current = false;
+
+		found = false;
+		loc->gb = NULL;
+		sift_struct_read_begin(rel, &read);
+		PG_TRY();
+		{
+			if (sift_mf_read_meta(&read, NULL, NULL).manifest_version == v->manifest_version)
+			{
+				found = tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
+				current = (found ? sift_mf_recheck_version(&read) : sift_mf_read_meta(&read, NULL, NULL).manifest_version) == v->manifest_version;
+			}
+		}
+		PG_FINALLY();
+		{
+			sift_struct_read_end(&read);
+			if (!current && loc->gb != NULL)
+			{
+				sift_f2_gbuf_unref(loc->gb);
+				loc->gb = NULL;
+			}
+		}
+		PG_END_TRY();
+		if (current)
+			break;
+		MemoryContextReset(pinned);
+		CHECK_FOR_INTERRUPTS();
+	}
 	MemoryContextDelete(pinned);
-	return a.found;
+	return found;
 }
 
 bool
@@ -821,7 +782,6 @@ sift_f2_locate_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Packed
 	return vp.packed_taken;
 }
 
-/* The first part that holds the address: its place in the manifest and its granule, as the key of the lookup of rows in the order they lie */
 static bool
 order_part(const TidSlot *slot, void *arg)
 {
@@ -936,6 +896,7 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	const SiftPlanSnapshot *v;
 	TidIndex   *ix;
 	VisitPart	vp;
+	bool		found;
 
 	if (sift_stage_holds_in(rel, tid, tid))
 		sift_stage_flush(rel);
@@ -949,10 +910,8 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 		ver = v->manifest_version;
 		ix = tid_index_of(rel, v, pins);
 		vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
-		tid_index_visit(ix, tid, tid, visit_part, &vp);
-		if (!a.found)
-			a.found = locate_in_slabs(rel, store, v, ix, tid, loc);
-		if (a.found || sift_f2_manifest_meta(rel).manifest_version == ver)
+		found = tid_index_visit(ix, tid, tid, visit_part, &vp) || locate_in_slabs(rel, store, v, ix, tid, loc);
+		if (found || sift_f2_manifest_meta(rel).manifest_version == ver)
 			break;
 		MemoryContextReset(pins);
 		CHECK_FOR_INTERRUPTS();
@@ -961,7 +920,7 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 		CHECK_FOR_INTERRUPTS();
 	}
 	MemoryContextDelete(pins);
-	return a.found;
+	return found;
 }
 
 #ifdef SIFT_TESTING

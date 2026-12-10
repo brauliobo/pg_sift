@@ -116,7 +116,6 @@ extern bool sift_cd_remap_granule_in_dirty(const SiftCdRemapMap *m, uint64 part_
 /* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
 struct SiftF2Loc;
 struct SiftF2Store;
-extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc);
 
 #ifndef SIFT_S49_STANDALONE
 struct F2Scan;
@@ -170,6 +169,7 @@ extern const SiftColDeltaPartMap *sift_cdi_scan_swap_map(struct F2Scan *s, const
  * from the record's commit. False when the update takes the way of a tombstone and a new entry.
  */
 extern bool sift_cdi_stage_update(const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
+extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail);
 
 /*
  * aminsert is told that an UPDATE that is not HOT changed no column of the index (indexUnchanged): the row trigger of track_changes, which stages the update as a record of the chain, then
@@ -181,7 +181,7 @@ extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
 extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc);
 
 /* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
-extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver);
+extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
 #endif
 
 /* ---- what a scan lays over a part ---- */

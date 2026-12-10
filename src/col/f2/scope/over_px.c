@@ -80,12 +80,8 @@ sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
 	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
 
 	for (int k = 0; k < mr->n; k++)
-	{
-		const SiftPartTailView *tv = sift_f2s_tail(p, k);
-
-		if ((tv != NULL ? tv->pd_head : sift_part_pd_head(p->rel, &mr->entries[k])) != InvalidBlockNumber)
+		if (p->tails[k].pd_head != InvalidBlockNumber)
 			return true;
-	}
 	for (int i = 0; i < p->n; i++)
 		if (!sift_vis_part_inserts_settled(&p->s[i].d, xmin))
 			return true;

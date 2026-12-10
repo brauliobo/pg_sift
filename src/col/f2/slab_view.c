@@ -257,6 +257,22 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 }
 
 const SiftPlanSnapshot *
+sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match, void *arg, MemoryContext mcxt)
+{
+	MemoryContext caller;
+	const SiftPlanSnapshot *snap;
+
+	if (sift_stage_has_pending(rel))
+		sift_stage_flush(rel);
+	caller = MemoryContextSwitchTo(mcxt);
+	snap = sift_f2_slab_view(rel, store, sift_plan_hydrated_get_matching(rel, mcxt, match, arg), mcxt);
+	MemoryContextSwitchTo(caller);
+	return snap;
+}
+
+const SiftPlanSnapshot *sift_f2_view(Relation rel, SiftF2Store *store, MemoryContext mcxt) { return sift_f2_view_matching(rel, store, NULL, NULL, mcxt); }
+
+const SiftPlanSnapshot *
 sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 {
 	const SiftPlanSnapshot *snap;

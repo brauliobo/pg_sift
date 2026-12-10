@@ -20,6 +20,31 @@ typedef struct StoreGranFilter
 	instr_time	t0;
 } StoreGranFilter;
 
+void
+sift_store_partition_dirty(const SiftStoreScan *s, int i, bool dirty[SIFT_MANIFEST_TIME_COLS])
+{
+	const SiftPartTailView *tv = &s->view->tails[i];
+
+	if (!tv->has_col_delta)
+		return;
+	dirty[0] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
+	dirty[1] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
+}
+
+bool
+sift_store_partition_in_window(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
+{
+	BlockNumber l0_head = s->view->tails[i].l0_head;
+
+	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
+	{
+		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
+		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && l0_head == InvalidBlockNumber)
+			return false;
+	}
+	return sift_f2_entry_overlaps(e, &s->ks);
+}
+
 static void
 prior_of(const SiftColDef *d, const SiftColPred *p, double *pass, double *ns)
 {
