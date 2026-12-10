@@ -66,8 +66,9 @@ FROM sift._test_f2_partitions('fact_scope') WHERE has_slab;
 flushed
 t
 (1 row)
-WITH gens AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('fact_scope', 1, NULL))
-SELECT done AS compacted FROM gens, sift._test_f2_compact('fact_scope', 1, NULL, gens.ids);
+WITH l0 AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('fact_scope', 1, NULL) WHERE level = 0)
+SELECT new_gen AS l1_gen FROM l0, sift._test_f2_compact('fact_scope', 1, NULL, l0.ids) \gset
+SELECT done AS compacted FROM sift._test_f2_compact('fact_scope', 1, NULL, ARRAY[:l1_gen]::bigint[]);
 compacted
 t
 (1 row)
