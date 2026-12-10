@@ -607,8 +607,9 @@ disk_new_page(void *ctx, const SiftColDeltaBatch *b, BlockNumber prev, uint16 de
 	SiftColDeltaDiskChain  *d = ctx;
 	Relation	rel = d->rel;
 	uint32		part_id = (uint32) d->entry->part_id;
-	/* Long index delta chains can pin slabs. Table appends take their pages from the metadata pool. */
-	bool data_page = rel->rd_rel->relkind == RELKIND_INDEX && depth > SIFT_COL_DELTA_FOLD_MAX_PAGES;
+	/* Beyond a flat index chain, limit the metadata footprint to the size of the indexed parts. */
+	uint64 meta_limit = Min(SIFT_COL_DELTA_FOLD_MAX_PAGES, Max(SIFT_CDDIR_FLAT_PAGES, d->entry->total_bytes / BLCKSZ));
+	bool data_page = rel->rd_rel->relkind == RELKIND_INDEX && depth > meta_limit;
 	BlockNumber blk = data_page ? sift_fsm_alloc(rel, 1).start : sift_fsm_alloc_meta_page(rel);
 	Page		page;
 

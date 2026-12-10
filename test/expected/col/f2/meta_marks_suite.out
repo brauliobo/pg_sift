@@ -93,7 +93,7 @@ SELECT partdir_level, npartitions, total_rows FROM sift._test_f2_meta('t_idx');
 SELECT sift._test_f2_check('t_idx');
              _test_f2_check              
 -----------------------------------------
- parts=1 quarantined=0/0 meta_free=20/32
+ parts=1 quarantined=0/0 meta_free=12/32
 (1 row)
 
 SELECT partitions, pages <= 3 AS few_pages FROM sift._test_f2_range('t_idx', 5000, 9000);
@@ -131,7 +131,7 @@ SELECT partdir_level, npartitions FROM sift._test_f2_meta('t_idx');
 SELECT sift._test_f2_check('t_idx');
               _test_f2_check              
 ------------------------------------------
- parts=1 quarantined=0/0 meta_free=26/256
+ parts=1 quarantined=0/0 meta_free=29/256
 (1 row)
 
 SELECT partitions, pages <= 4 AS few_pages FROM sift._test_f2_range('t_idx', 400000000, 401000000);
