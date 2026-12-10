@@ -47,7 +47,8 @@ SQL
 check "cancel during attach rolls back the parallel scope build" test "$canceled" = $'57014\nt'
 
 gate=6200
-tap_tx_hold scope lookup_gate "SELECT pg_advisory_lock($((gate + 40)))"
+lookup_gate=$((gate + 41))
+tap_tx_hold scope lookup_gate "SELECT pg_advisory_lock($lookup_gate)"
 sess_open scope build
 sess_say build "\\set ON_ERROR_STOP on"
 sess_say build "SET application_name = 'scope_build'; SET client_min_messages = warning; SET maintenance_work_mem = '2MB';" \
@@ -56,19 +57,27 @@ sess_say build "SET application_name = 'scope_build'; SET client_min_messages = 
 	 (base = 'facts_base', pairs = 'items(entity_id, scope_key)', measures = 'amount', refresh = 'manual');" \
 	"SELECT (sift._test_f2_scope_build_stats(false)).last_mode;"
 
-workers="FROM pg_stat_activity WHERE application_name = 'scope_build' AND backend_type = 'parallel worker' AND wait_event = 'advisory'"
+workers="FROM pg_stat_activity JOIN pg_locks USING (pid)
+ WHERE application_name = 'scope_build' AND backend_type = 'parallel worker'
+ AND locktype = 'advisory' AND classid = 0 AND objid = $lookup_gate AND objsubid = 1 AND NOT granted"
 wait_for '[[ $(sql scope "SELECT count(*) $workers") == 2 ]] || ! kill -0 "${SESS_PID[build]}" 2>/dev/null' 30 ||
 	bail "scope workers did not reach the lookup gate"
 pids=$(sql scope "SELECT pid $workers ORDER BY pid")
 check "two workers process a granule with a published build specification" test "$(wc -w <<<"$pids")" -eq 2
 
 worker_bytes() {
-	node_log scope | awk -v prefix="[$1]" '
-		$1 == prefix && /sift cache scope key store view:/ {
-			sub(/^.*sift cache scope key store view: /, "");
-			bytes += $1;
+	node_log scope | awk -F ': +|; ' -v prefix="[$1] LOG" '
+		$1 != prefix { next; }
+		$2 == "level" {
+			level = $3 + 0;
+			if (level <= view_level) in_view = 0;
+			if ($4 == "sift cache scope key store view") {
+				view_level = level;
+				in_view = 1;
+			}
+			if (in_view) bytes += $5;
 		}
-		$1 == prefix && /Grand total:/ { total = 1; }
+		$2 == "Grand total" { total = 1; }
 		END { if (total) print bytes + 0; }
 	'
 }
