@@ -126,10 +126,13 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	rel = try_relation_open(claim->rel, NoLock);
 	if (rel != NULL)
 	{
-		if (claim->kind == SIFT_MK_BM25_MERGE)
+		bool		pushed = claim->kind != SIFT_MK_QUARANTINE_MARK;
+
+		/* toast is read only under an active snapshot; a quarantine mark touches no heap tuple */
+		if (pushed)
 			PushActiveSnapshot(GetTransactionSnapshot());
 		step = step_of(rel, claim);
-		if (claim->kind == SIFT_MK_BM25_MERGE)
+		if (pushed)
 			PopActiveSnapshot();
 		relation_close(rel, NoLock);
 	}

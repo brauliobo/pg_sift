@@ -306,6 +306,7 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 	SiftHrefVis vis = {.ctx = &vc,.xid_status = vis_status,.pend_deleted = vis_pend_deleted};
 	HrefCursor *c;
 	SiftHrefHeap heap;
+	bool		pushed;
 
 	if (mvcc)
 		sift_xid_cache_init(&vc.xc, snap);
@@ -315,10 +316,17 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 	n = sift_href_sort_dedup(refs, n);
 	if (n == 0)
 		return;
+	/* Detoast reads the active snapshot, and that snapshot's xmin stops VACUUM from reclaiming the toast.
+	 * A parallel worker already has the leader's snapshot; taking the first one here is refused. */
+	pushed = !ActiveSnapshotSet() && (!IsInParallelMode() || FirstSnapshotSet);
+	if (pushed)
+		PushActiveSnapshot(GetTransactionSnapshot());
 	c = cursor_open(index, snap, refs, n, rb);
 	heap = (SiftHrefHeap) {.ctx = c,.fetch = cursor_fetch,.is_current = cursor_is_current,.hit = cursor_hit};
 	(void) sift_href_resolve(refs, n, &heap);
 	cursor_close(c);
+	if (pushed)
+		PopActiveSnapshot();
 }
 
 /* ---- the chain on buffers ---- */
