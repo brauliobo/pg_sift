@@ -385,12 +385,12 @@ frozen_parts
 (1 row)
 CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint)
 	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
-SELECT NOT more AND step_bytes - wal_bytes = (64 << 20) - 8192 AS yielded
+SELECT NOT more AND step_bytes <= (64 << 20) AND step_bytes - wal_bytes = (64 << 20) - 8192 AS yielded
 FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 8192);
 yielded
 t
 (1 row)
-SELECT step_bytes - wal_bytes > (64 << 20) - 65536 AS joined_within_remaining_budget
+SELECT step_bytes - wal_bytes > (64 << 20) - 65536 AND step_bytes <= (64 << 20) AS joined_within_remaining_budget
 FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 65536);
 joined_within_remaining_budget
 t
@@ -401,6 +401,31 @@ joined
 t
 (1 row)
 DROP TABLE join_budget;
+-- Many frozen parts under the floor, each a multi-page granule stream: one join step stays inside 64 MiB
+CREATE TABLE join_cap (id bigint, label text, value_num bigint, set_id bigint);
+CREATE INDEX join_cap_i ON join_cap USING sift_col (id, label, value_num, set_id) WITH (key_order = 'id', preagg = 'off');
+SELECT count(sift._test_f2_add_part('join_cap_i', 1, NULL, 150000, g * 150000, g, 0, 1)) AS cap_inputs
+FROM generate_series(1, 480) g;
+cap_inputs
+480
+(1 row)
+SELECT count(*) FILTER (WHERE c.done) AS cap_frozen
+FROM sift._test_f2_parts('join_cap_i', 1, NULL) p
+CROSS JOIN LATERAL sift._test_f2_compact('join_cap_i', 1, NULL, ARRAY[p.part_gen]) c;
+cap_frozen
+480
+(1 row)
+SELECT coalesce(sum(bytes), 0) > 32 * 1024 * 1024 AS cap_inputs_over_half
+FROM sift.parts('join_cap_i') WHERE kind = 'immutable';
+cap_inputs_over_half
+t
+(1 row)
+SELECT step_bytes > 1024 * 1024 AND step_bytes <= (64 << 20) AS cap_step
+FROM pg_temp.budgeted_step('join_cap_i', 11, 0);
+cap_step
+t
+(1 row)
+DROP TABLE join_cap;
 CREATE TABLE settled_delta (id int PRIMARY KEY, v int);
 INSERT INTO settled_delta SELECT i, i FROM generate_series(1, 10000) i;
 CREATE INDEX settled_delta_i ON settled_delta USING sift_col (id, v) WITH (key_order = 'id', track_changes = 'id', preagg = 'off');

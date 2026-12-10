@@ -594,8 +594,9 @@ uint64
 sift_maint_page_write_cost(Relation rel, uint64 pages)
 {
 	const uint64 image = BLCKSZ + SizeOfXLogRecord + MaxSizeOfXLogRecordBlockHeader;
+	const bool	wal = rel == NULL || RelationNeedsWAL(rel);
 
-	return pages * (BLCKSZ + (RelationNeedsWAL(rel) ? image : 0));
+	return pages * (BLCKSZ + (wal ? image : 0));
 }
 
 void

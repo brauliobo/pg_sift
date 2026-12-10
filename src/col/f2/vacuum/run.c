@@ -253,13 +253,16 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	pfree(mr.entries);
 }
 
+/* Data bytes that fit once each page pays its WAL image, with one page kept for incidental WAL. */
 static uint64
 rewrite_output_budget(uint64 spent)
 {
 	const uint64 budget = sift_f2_step_budget();
-	const uint64 half = (budget - Min(budget, spent)) / 2;
+	const uint64 avail = budget - Min(budget, spent);
+	const uint64 page = sift_maint_page_write_cost(NULL, 1);
+	const uint64 fit = avail / page;
 
-	return half - Min(half, BLCKSZ);
+	return (fit > 0 ? fit - 1 : 0) * BLCKSZ;
 }
 
 uint64
@@ -271,7 +274,9 @@ sift_f2_vac_output_budget(void)
 bool
 sift_f2_vac_can_rewrite(uint64 output, int nparts)
 {
-	return sift_maint_step_can_write_est(sift_f2_step_budget(), 2 * (output + BLCKSZ), nparts == 1);
+	const uint64 pages = (output + BLCKSZ - 1) / BLCKSZ + 1;
+
+	return sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(NULL, pages), nparts == 1);
 }
 
 /* Small chains can be settled as patches. A base rewrite has the same size test as absorbing an overlapping L2 run, with a ceiling on retained patch pages. */

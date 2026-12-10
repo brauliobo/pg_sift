@@ -6,6 +6,7 @@
 #include "storage/fd.h"
 
 #include "col/f2/compact/compact.h"
+#include "core/page.h"
 #include "col/f2/part/idx.h"
 #include "core/cmp.h"
 #include "core/limits.h"
@@ -305,10 +306,15 @@ hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Str
 	return false;
 }
 
+/* Header and deletion vector, plus granule pages of a stream that does not fit the header. */
 static uint64
 join_output_bytes(const SiftPartDesc *part)
 {
-	return (UINT64CONST(1) + part->dv_nblocks) * BLCKSZ;
+	uint64		pages = UINT64CONST(1) + part->dv_nblocks;
+
+	if (part->nbytes > SIFT_PAGE_PAYLOAD)
+		pages += SIFT_PAYLOAD_PAGES(part->nbytes);
+	return pages * BLCKSZ;
 }
 
 /* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */

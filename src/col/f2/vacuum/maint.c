@@ -487,6 +487,9 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 		return SIFT_MSTEP_DEFERRED;
 	}
+	/* Reclaim and the rest of the step log a page even when the rewrite does not run. */
+	if (sift_maint_step_active() && sift_maint_step_bytes() + sift_maint_page_write_cost(rel, 1) > sift_f2_step_budget())
+		return SIFT_MSTEP_DEFERRED;
 	(void) sift_fsm_reclaim(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
