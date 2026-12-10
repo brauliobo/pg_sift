@@ -89,7 +89,8 @@ disabled() { [[ $(sql cpu "SHOW sift.async_maintenance") == off ]]; }
 wait_for disabled 10 || bail "maintenance was not disabled"
 sql cpu "CREATE TABLE links (member int, grp int, PRIMARY KEY (member, grp))" \
 	"INSERT INTO links SELECT g, (g - 1) / 4 FROM generate_series(1, 512) g" \
-	"CREATE TABLE scoped (id int, member int, ts timestamptz, v float8) WITH (autovacuum_enabled = false, vacuum_index_cleanup = on)" \
+	"CREATE TABLE scoped (id int, member int, ts timestamptz, v float8) WITH (vacuum_index_cleanup = on,
+	 autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_insert_threshold = -1)" \
 	"INSERT INTO scoped SELECT g, 1 + (g * 131) % 512, timestamptz '2023-01-01 00:00:00+00' +
 		(g % 1080) * interval '1 day' + g * interval '1 second', g % 32 FROM generate_series(1, 24000) g" \
 	"SET sift.test_limits = 'f2_granule_rows=512'" "SET max_parallel_maintenance_workers = 0" \
@@ -111,26 +112,10 @@ PGAPPNAME=scope_control sql cpu "LOAD 'pg_sift'" "VACUUM (PARALLEL 2) scoped" >/
 check "the foreground full scope rebuild uses PG parallel workers" grep -Eq 'client backend scope_control .*building sift_col scope index "scoped_col" with [1-9][0-9]* parallel workers' "$log"
 check "the foreground scope rebuild spawns compute pthreads" grep -Eq 'client backend scope_control .*sift test: spawned [1-9][0-9]* pthread helpers' "$log"
 
-stale_scope || bail "scope did not become stale for the background refresh"
-sql cpu "ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable maintenance failed"
-wait_for enabled 10 || bail "maintenance was not enabled"
-tap_tx_hold cpu scope_gate "SELECT pg_advisory_lock(42013)"
-sql cpu "SELECT sift._test_maint_enqueue('scoped_col'::regclass::oid, 4)" >/dev/null || bail "scope enqueue failed"
-scope_held() { [[ $(sql cpu "SELECT count(*) FROM sift.activity(true) WHERE kind = 'worker'
-	AND job = 'scope_refresh' AND relation = 'scoped_col'::regclass AND wait_event = 'advisory'") == 1 ]]; }
-wait_for scope_held 20 || bail "background scope refresh did not write a summary"
-check "the background scope refresh has zero auxiliary workers" test "$(sql cpu 	"SELECT aux_workers FROM sift.activity(true) WHERE kind = 'worker' AND relation = 'scoped_col'::regclass")" = 0
-tap_tx_release scope_gate
-check "the background worker publishes the rebuilt scope" wait_for scope_current 20
-check "the background scope refresh spawned zero pthreads and zero PG helpers" test 	"$(grep -cE '^sift maintenance .*sift test: (spawned .* pthread helpers|launched .* PG parallel helpers)' "$log")" = 0
-
-sql cpu "ALTER SYSTEM SET sift.async_maintenance = off" "ALTER SYSTEM SET autovacuum = on" \
-	"SELECT pg_reload_conf()" >/dev/null || bail "enable autovacuum failed"
-wait_for disabled 10 || bail "maintenance was not disabled"
+# A background scope refresh can queue a paced tail shrink that holds the heap lock autovacuum needs.
 stale_scope || bail "scope did not become stale for autovacuum"
 sql cpu "DELETE FROM scoped WHERE id % 5 = 0" \
-	"ALTER TABLE scoped SET (autovacuum_enabled = true, autovacuum_vacuum_threshold = 0,
-	 autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_insert_threshold = -1)" >/dev/null || bail "autovacuum setup failed"
+	"ALTER SYSTEM SET autovacuum = on" "SELECT pg_reload_conf()" >/dev/null || bail "autovacuum setup failed"
 autovacuumed() { [[ $(sql cpu "SELECT last_autovacuum IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'scoped'") == t ]]; }
 autovacuum_pid() {
 	sed -nE 's/^autovacuum worker .*\[([0-9]+)\] .*automatic vacuum of table "[^"]+\.public\.scoped":.*/\1/p' "$log" | head -n 1
@@ -143,4 +128,18 @@ out=$(sed -nE "s/^autovacuum worker .*\\[$pid\\] .*sift test: autovacuum step pe
 zero_aux_workers() { grep -qx 0 <<<"$out" && ! grep -qvx 0 <<<"$out"; }
 check "the scoped autovacuum steps have zero peak auxiliary workers" zero_aux_workers
 check "autovacuum spawned zero pthreads and zero PG helpers" test 	"$(grep -cE "^autovacuum worker .*\\[$pid\\].*sift test: (spawned .* pthread helpers|launched .* PG parallel helpers)" "$log")" = 0
+
+stale_scope || bail "scope did not become stale for the background refresh"
+tap_tx_hold cpu scope_gate "SELECT pg_advisory_lock(42013)"
+sql cpu "ALTER SYSTEM SET autovacuum = off" \
+	"ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable maintenance failed"
+wait_for enabled 10 || bail "maintenance was not enabled"
+sql cpu "SELECT sift._test_maint_enqueue('scoped_col'::regclass::oid, 4)" >/dev/null || bail "scope enqueue failed"
+scope_held() { [[ $(sql cpu "SELECT count(*) FROM sift.activity(true) WHERE kind = 'worker'
+	AND job = 'scope_refresh' AND relation = 'scoped_col'::regclass AND wait_event = 'advisory'") == 1 ]]; }
+wait_for scope_held 20 || bail "background scope refresh did not write a summary"
+check "the background scope refresh has zero auxiliary workers" test "$(sql cpu 	"SELECT aux_workers FROM sift.activity(true) WHERE kind = 'worker' AND relation = 'scoped_col'::regclass")" = 0
+tap_tx_release scope_gate
+check "the background worker publishes the rebuilt scope" wait_for scope_current 20
+check "the background scope refresh spawned zero pthreads and zero PG helpers" test 	"$(grep -cE '^sift maintenance .*sift test: (spawned .* pthread helpers|launched .* PG parallel helpers)' "$log")" = 0
 finish
