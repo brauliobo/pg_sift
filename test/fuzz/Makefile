@@ -96,7 +96,7 @@ F2SRC    = col/fsst col/codec/a col/granule/enc col/granule/enc_frame col/granul
            col/granule/tid col/granule/granule col/granule/dec col/granule/dec_alprd col/granule/dec_fsst col/granule/dec_a col/granule/codes col/granule/point_decode col/f2/view \
            col/granule/cfilt/str_simd col/like/simd col/like/x86 col/like/neon col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_write \
            col/f2/del/delvec_append table/f2/col_delta/col_delta table/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride \
-           col/f2/part/format col/f2/part/read col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
+           col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
            col/f2/cube/object col/f2/cube/ring_io col/f2/cube/map_meas col/f2/cube/dayblock col/f2/cube/ent_month col/f2/cube/ent_month_read col/f2/cube/pool col/f2/cube/emit_stream col/f2/cube/emit \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
            col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter col/granule/vec
