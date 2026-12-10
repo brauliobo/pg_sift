@@ -1,7 +1,5 @@
-# A connect that makes the journal of its parent index reserves the parent table (ShareUpdateExclusiveLock, no writer held out) before it locks the parent index: a session that holds the parent table in the mode of a
-# VACUUM and then locks the parent index (COMMENT ON INDEX takes it in ShareUpdateExclusiveLock) waits for nothing of the connect, which waits for the table, and neither is chosen by the
-# deadlock detector. A connect that holds the parent index already (it resolved the connection under it) only tries the table briefly: a session that holds the parent table and
-# then takes the parent index exclusively (ALTER INDEX SET TABLESPACE, as DROP or REINDEX INDEX CONCURRENTLY do) is never waited for, by CREATE INDEX or by ALTER INDEX SET connect.
+# CREATE INDEX reserves the parent table before retaining the parent index lock, so the holder can lock the parent index and commit while the build waits for the table.
+# ALTER INDEX SET connect reserves the parent table conditionally and reports 55P03 while the holder has ShareUpdateExclusiveLock. The retry after commit makes the journal.
 # requires: col
 
 setup
@@ -33,4 +31,4 @@ step state	{ SELECT child::text AS child, parent::text AS parent, lineage IS NOT
 
 permutation hlock connect hcomment hend state
 permutation hlock connect hidx hend state
-permutation plain hlock alter hidx hend state
+permutation plain hlock alter hidx hend state alter state

@@ -327,6 +327,10 @@ end_segment(BuildState *bs)
 		}
 		home->progress = progress_merge;
 	}
+	/* Runs written into a segment report the merge phase, and its done count starts at zero. */
+	if (bs->scanned && !IsParallelWorker() && bs->phase != PHASE_MERGE)
+		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, 0);
+	progress_phase(bs, PHASE_MERGE);
 	while (first < bs->nruns)
 	{
 		int			last = group_end(bs->runs, first, bs->nruns, &lim);

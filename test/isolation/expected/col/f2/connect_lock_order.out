@@ -26,13 +26,19 @@ iso_cl_child_col|iso_cl_parent_col|t
 (1 row)
 
 
-starting permutation: plain hlock alter hidx hend state
+starting permutation: plain hlock alter hidx hend state alter state
 step plain: CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v);
 step hlock: BEGIN; LOCK TABLE iso_cl_parent IN SHARE UPDATE EXCLUSIVE MODE;
-step alter: ALTER INDEX iso_cl_child_col SET (connect = 'parent_id -> iso_cl_parent(id)'); <waiting ...>
+step alter: ALTER INDEX iso_cl_child_col SET (connect = 'parent_id -> iso_cl_parent(id)');
+ERROR:  could not lock table "iso_cl_parent" to make the key journal of its index
 step hidx: ALTER INDEX iso_cl_parent_col SET TABLESPACE pg_default;
 step hend: COMMIT;
-step alter: <... completed>
+step state: SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1;
+child|parent|journaled
+-----+------+---------
+(0 rows)
+
+step alter: ALTER INDEX iso_cl_child_col SET (connect = 'parent_id -> iso_cl_parent(id)');
 step state: SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1;
 child           |parent           |journaled
 ----------------+-----------------+---------
