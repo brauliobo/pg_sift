@@ -504,36 +504,36 @@ sift_maint_rel_has_other(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind,
 	return found;
 }
 
+static uint32
+db_dir_slot(const SiftMaintShmem *m, Oid db)
+{
+	const uint32 mask = SIFT_MAINT_DB_DIR_HASH - 1;
+	uint32		p = sift_fmix32(db) & mask;
+
+	for (uint32 n = 0; n < SIFT_MAINT_DB_DIR_HASH; n++, p = (p + 1) & mask)
+	{
+		const int idx = m->db_dir_hash[p];
+
+		if (idx < 0 || m->db_dir[idx].db == db)
+			return p;
+	}
+	pg_unreachable();
+}
+
 int
 sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db)
 {
-	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		p = sift_fmix32(db) & mask;
-
-	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
-	{
-		int			idx = m->db_dir_hash[p];
-
-		if (m->db_dir[idx].db == db)
-			return idx;
-	}
-	return -1;
+	return m->db_dir_hash[db_dir_slot(m, db)];
 }
 
 int
 sift_maint_db_dir_acquire(SiftMaintShmem *m, Oid db)
 {
-	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		p = sift_fmix32(db) & mask;
+	const uint32 p = db_dir_slot(m, db);
 	int			free_idx = -1;
 
-	for (; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
-	{
-		int			idx = m->db_dir_hash[p];
-
-		if (m->db_dir[idx].db == db)
-			return idx;
-	}
+	if (m->db_dir_hash[p] >= 0)
+		return m->db_dir_hash[p];
 	for (int w = 0; w < SIFT_MAINT_DB_DIR_WORDS; w++)
 	{
 		if (m->db_dir_free[w] != 0)
@@ -554,10 +554,9 @@ void
 sift_maint_db_dir_release(SiftMaintShmem *m, int idx)
 {
 	uint32		mask = SIFT_MAINT_DB_DIR_HASH - 1;
-	uint32		hole = sift_fmix32(m->db_dir[idx].db) & mask;
+	uint32		hole = db_dir_slot(m, m->db_dir[idx].db);
 
-	while (m->db_dir_hash[hole] != idx)
-		hole = (hole + 1) & mask;
+	Assert(m->db_dir_hash[hole] == idx);
 	for (uint32 p = (hole + 1) & mask; m->db_dir_hash[p] >= 0; p = (p + 1) & mask)
 	{
 		uint32		home = sift_fmix32(m->db_dir[m->db_dir_hash[p]].db) & mask;

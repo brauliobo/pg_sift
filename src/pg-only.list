@@ -926,6 +926,7 @@ col/f2/scope/chunk_cow.c
 col/f2/scope/chunk_cow.h
 col/f2/scope/chunk_em.c
 col/f2/scope/chunk_pack.c
+col/f2/scope/chunk_plane_spans.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
@@ -1044,6 +1045,7 @@ col/f2/tier/sql.c
 col/f2/tier/tier.c
 col/f2/tier/tier.h
 col/f2/track.c
+col/f2/track_test.c
 col/f2/ttl.c
 col/f2/ttl.h
 col/f2/uniq/parts.c
@@ -1324,6 +1326,7 @@ core/maint/sched_pg.c
 core/maint/sched_pick.c
 core/maint/sched_pick.h
 core/maint/sched_reap.c
+core/maint/sched_vacuum.c
 core/maint/snapshot.c
 core/maint/standby.c
 core/maint/sql.c

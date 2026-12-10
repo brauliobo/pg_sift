@@ -149,11 +149,18 @@ trail_finish(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, 
 	t->disk = (SiftColDeltaDiskReader) {.rel = rel,.part_id = (uint32) part_id};
 	t->reader = sift_col_delta_disk_reader(&t->disk);
 	t->npages = anchor.npages; t->pages = palloc(sizeof(TrailPage) * anchor.npages);
-	if (!sift_col_delta_anchor_sane(&anchor)) why = "the anchor of a chain is not one of this format";
-	if (why == NULL && (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
-		for (int i = 0; i < t->npages; i++) blks[i] = ent[i].blkno;
-	else if (why == NULL) why = flat_blocks(t, &anchor, blks);
-	if (ent != NULL) pfree(ent);
+	if (why != NULL)
+		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) part_id);
+	if (!sift_col_delta_anchor_sane(&anchor) || ((anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0) != (ent != NULL))
+		SIFT_CORRUPT(rel, "The column delta anchor does not match its directory (partition %llu).", (unsigned long long) part_id);
+	if (ent != NULL)
+	{
+		for (int i = 0; i < t->npages; i++)
+			blks[i] = ent[i].blkno;
+		pfree(ent);
+	}
+	else
+		why = flat_blocks(t, &anchor, blks);
 	if (why == NULL) why = trail_summarize(t, blks, pre);
 	if (why != NULL) SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) part_id);
 	pfree(blks);

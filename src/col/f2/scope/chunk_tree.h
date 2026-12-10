@@ -313,6 +313,15 @@ typedef struct ScopeStreamChunkPlan
 	uint32		crc;
 } ScopeStreamChunkPlan;
 
+static inline void
+sift_scope_chunk_raw_read(const SiftScopeSection *s, uint64 off, uint64 len, void *dst)
+{
+	if (s->p != NULL)
+		memcpy(dst, s->p + off, len);
+	else if (len > 0)
+		s->read(s->arg, s->off + off, len, dst);
+}
+
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The

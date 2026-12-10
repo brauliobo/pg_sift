@@ -140,7 +140,7 @@ load_chain_pruned(Relation rel, const SiftPartitionEntry *entry, uint64 snap_man
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	SiftStructRead read;
 	bool volatile need_retry = false;
-	const char *why;
+	const char *why = NULL;
 	memset(chain, 0, sizeof(*chain));
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return false;
@@ -160,9 +160,7 @@ load_chain_pruned(Relation rel, const SiftPartitionEntry *entry, uint64 snap_man
 	{
 		if (!sift_part_tail_read_chain(rel, entry, snap_manifest_ver, prune != NULL ? prune->part_gen : 0, &tv))
 			need_retry = true;
-		else if (!tv.has_col_delta)
-			why = NULL;
-		else
+		else if (tv.has_col_delta)
 			why = sift_col_delta_chain_read_pruned(&tv.col_delta, &reader, prune, chain);
 	}
 	PG_FINALLY();

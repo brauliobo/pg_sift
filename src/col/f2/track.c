@@ -796,8 +796,7 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 		if (inline_seal && (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) && TransactionIdIsNormal(m.track_xid) &&
 			!XactReadOnly && !RecoveryInProgress() && !IsParallelWorker() && !IsInParallelMode() &&
 			track_xid_ended_before(m.track_xid, snap) && !AfterTriggerPendingOnRel(RelationGetRelid(heap)) &&
-			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) && trigger_state(heap, index, &witness) &&
-			witness == m.track_witness && TransactionIdIsNormal(witness) &&
+			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) && TransactionIdIsNormal(witness) &&
 			GlobalVisCheckRemovableXid(heap, witness))
 			return sift_col_meta_try_heard(index, witness, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
 		track_seal_ask(index, heap);

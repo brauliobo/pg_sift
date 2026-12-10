@@ -862,7 +862,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 			{
 				if (seal)
 				{
-					sift_col_meta_set_probed(rel, witness, GetTopTransactionId());
+					if (OidIsValid(origin))
+						sift_col_meta_set_probed(rel, witness, GetTopTransactionId());
 					sift_f2_track_defer_seal(rel, witness, OidIsValid(origin));
 				}
 				if (sift_f2_journal_on(rel))

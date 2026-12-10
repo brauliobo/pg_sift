@@ -18,120 +18,6 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
-static int
-plane_span_cmp(const void *a, const void *b)
-{
-	const ScopePlaneSpan *x = a,
-			   *y = b;
-
-	return x->off < y->off ? -1 : x->off > y->off;
-}
-
-static void
-raw_read(const SiftScopeSection *s, uint64 off, uint64 len, void *dst)
-{
-	if (s->p != NULL)
-		memcpy(dst, s->p + off, len);
-	else if (len > 0)
-		s->read(s->arg, s->off + off, len, dst);
-}
-
-static bool
-footer_span_sec(const SiftScopeSection *obj, const SiftScopeSecEntry *e, uint32 width, ScopePlaneSpan *span, bool *emit)
-{
-	uint32		f[2];
-	uint64		extra,
-				span_off,
-				span_bytes;
-
-	*emit = false;
-	if (e->len < 16)
-		return false;
-	raw_read(obj, e->off + e->len - 16, sizeof(f), f);
-	extra = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0 ? (uint64) f[0] * sizeof(uint32) : 0;
-	span_bytes = (uint64) f[0] * width;
-	if (span_bytes > e->len - 16 || extra > e->len - 16 - span_bytes)
-		return false;
-	span_off = e->off + e->len - 16 - extra - span_bytes;
-	/* ScopePlaneSpan.off is uint32 on disk: skip transposition past 4 GiB */
-	if (span_off <= UINT32_MAX && span_bytes <= UINT32_MAX - span_off)
-	{
-		*span = (ScopePlaneSpan) {.off = (uint32) span_off,.nrec = f[0],.width = width};
-		*emit = true;
-	}
-	return true;
-}
-
-int
-sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans)
-{
-	SiftScopeTrailer tr;
-	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
-	SiftScopeMetaHeader hdr = {0};
-	uint32		ring;
-	int			n = 0;
-
-	if (obj->len < sizeof(tr))
-		return -1;
-	raw_read(obj, obj->len - sizeof(tr), sizeof(tr), &tr);
-	if (tr.magic != SIFT_SCOPE_META_MAGIC || tr.nsec > SIFT_SCOPE_SECTIONS_CAP ||
-		tr.dir_off > obj->len - sizeof(tr) || obj->len - sizeof(tr) - tr.dir_off != (uint64) tr.nsec * sizeof(*dir))
-		return -1;
-	raw_read(obj, tr.dir_off, tr.nsec * sizeof(*dir), dir);
-	for (uint32 i = 0; i < tr.nsec; i++)
-		if (dir[i].tag == SEC_SCOPE_HDR && dir[i].len >= sizeof(hdr))
-			raw_read(obj, dir[i].off, sizeof(hdr), &hdr);
-	if (hdr.magic != SIFT_SCOPE_META_MAGIC)
-		return -1;
-	ring = (hdr.flags & SIFT_SMETA_TOPK_WIDE) ? sizeof(SiftScopeTopKEntryWide) : sizeof(SiftScopeTopKEntry);
-	for (uint32 i = 0; i < tr.nsec; i++)
-	{
-		bool		ok = true;
-		bool		emit = false;
-
-		switch (dir[i].tag)
-		{
-			case SEC_SCOPE_L0_SLICE:
-				ok = footer_span_sec(obj, &dir[i], sizeof(SiftScopeL0SliceEntry), &spans[n], &emit);
-				n += emit;
-				break;
-			case SEC_SCOPE_L1:
-				ok = footer_span_sec(obj, &dir[i], sizeof(SiftScopeL1Node), &spans[n], &emit);
-				n += emit;
-				break;
-			case SEC_SCOPE_L2:
-				ok = footer_span_sec(obj, &dir[i], sizeof(SiftScopeL2Root), &spans[n], &emit);
-				n += emit;
-				break;
-			case SEC_SCOPE_TOPK:
-				if (dir[i].flags == 0)
-				{
-					uint64		nrec = dir[i].len / ring;
-
-					if (dir[i].off <= UINT32_MAX && nrec <= UINT32_MAX && nrec * ring <= UINT32_MAX - dir[i].off)
-						spans[n++] = (ScopePlaneSpan) {.off = (uint32) dir[i].off, .nrec = (uint32) nrec, .width = ring};
-				}
-				else if (dir[i].flags == SIFT_SEC_TOPK_BLOCKS && dir[i].len >= sizeof(SiftScopeTopKBlock))
-				{
-					SiftScopeTopKBlock end;
-					const uint64 body = dir[i].len - ((hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK + 1) * sizeof(end);
-					const uint64 nrec = body / ring;
-
-					raw_read(obj, dir[i].off + dir[i].len - sizeof(end), sizeof(end), &end);
-					if (end.raw_off == body && end.stored_off == body &&
-						dir[i].off <= UINT32_MAX && nrec <= UINT32_MAX && nrec * ring <= UINT32_MAX - dir[i].off)
-						spans[n++] = (ScopePlaneSpan) {.off = (uint32) dir[i].off, .nrec = (uint32) nrec, .width = ring};
-				}
-				break;
-		}
-		if (!ok)
-			return -1;
-	}
-	if (n > 1)
-		qsort(spans, n, sizeof(*spans), plane_span_cmp);
-	return n;
-}
-
 static void
 planes_move_bytes(char *to, const char *from, const ScopePlaneSpan *s, bool put)
 {
@@ -296,7 +182,7 @@ pack_single_blob(const SiftScopeSection *raw_obj, uint64 start, uint32 rlen, uin
 				compressed;
 	ScopeSubChunk sub;
 
-	raw_read(raw_obj, start, rlen, raw);
+	sift_scope_chunk_raw_read(raw_obj, start, rlen, raw);
 	crc = sift_crc32c(raw, rlen);
 	if (raw_crc_out != NULL)
 		*raw_crc_out = crc;
@@ -360,7 +246,7 @@ raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
 	{
 		uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, len - at);
 
-		raw_read(raw_obj, off + at, n, buf);
+		sift_scope_chunk_raw_read(raw_obj, off + at, n, buf);
 		COMP_CRC32C(crc, buf, n);
 		at += n;
 	}
@@ -613,7 +499,7 @@ read_cold(void *arg, uint64 off, uint64 len, void *dst)
 	const uint64 lo = Max(off, mm->raw_off);
 	const uint64 hi = Min(off + len, mm->raw_off + mm->raw_len);
 
-	raw_read(src->raw, off, len, dst);
+	sift_scope_chunk_raw_read(src->raw, off, len, dst);
 	if (hi > lo)
 		memset((char *) dst + lo - off, 0, hi - lo);
 }
@@ -703,13 +589,13 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 #endif
 	nspans = sift_scope_plane_spans(raw_obj, spans);
 	SIFT_INVARIANT(nspans >= 0, "scope summary: invalid chunk layout");
-	raw_read(raw_obj, raw_obj->len - sizeof(tr), sizeof(tr), &tr);
-	raw_read(raw_obj, tr.dir_off, tr.nsec * sizeof(*dir), dir);
+	sift_scope_chunk_raw_read(raw_obj, raw_obj->len - sizeof(tr), sizeof(tr), &tr);
+	sift_scope_chunk_raw_read(raw_obj, tr.dir_off, tr.nsec * sizeof(*dir), dir);
 	tail_start = tr.dir_off;
 	for (uint32 i = 0; i < tr.nsec; i++)
 	{
 		if (dir[i].tag == SEC_SCOPE_HDR)
-			raw_read(raw_obj, dir[i].off, sizeof(mh), &mh);
+			sift_scope_chunk_raw_read(raw_obj, dir[i].off, sizeof(mh), &mh);
 		if (out->mark != NULL && dir[i].tag == SEC_SCOPE_MONTHMAP)
 			cold.monthmap = (ScopePackedRange) {.raw_off = dir[i].off,.raw_len = dir[i].len};
 		if (dir[i].tag == SEC_SCOPE_L1)
@@ -856,8 +742,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				min_k = Max(min_k, k1);
 				chunks[c].key_first = k0;
 				chunks[c].key_count = k1 - k0;
-				raw_read(raw_obj, kl.l2_roots_base + (uint64) k0 * sizeof(r0), sizeof(r0), &r0);
-				raw_read(raw_obj, kl.l2_roots_base + (uint64) (k1 - 1) * sizeof(r1), sizeof(r1), &r1);
+				sift_scope_chunk_raw_read(raw_obj, kl.l2_roots_base + (uint64) k0 * sizeof(r0), sizeof(r0), &r0);
+				sift_scope_chunk_raw_read(raw_obj, kl.l2_roots_base + (uint64) (k1 - 1) * sizeof(r1), sizeof(r1), &r1);
 				chunks[c].key_lo = r0.scope_key;
 				chunks[c].key_hi = r1.scope_key;
 				chunks[c].l1_first = r0.l1_first;
@@ -899,8 +785,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 						errhint("Use fewer keys per member or cluster the scope.")));
 	/* check-memory: allow hot_hdr metadata fits in summary header */
 	hot_hdr_buf = MemoryContextAllocHuge(CurrentMemoryContext, Max(hot_hdr_raw_len, 1));
-	raw_read(raw_obj, hot_hdr_start, dict_start - hot_hdr_start, hot_hdr_buf);
-	raw_read(raw_obj, tail_start, raw_obj->len - tail_start, hot_hdr_buf + (dict_start - hot_hdr_start));
+	sift_scope_chunk_raw_read(raw_obj, hot_hdr_start, dict_start - hot_hdr_start, hot_hdr_buf);
+	sift_scope_chunk_raw_read(raw_obj, tail_start, raw_obj->len - tail_start, hot_hdr_buf + (dict_start - hot_hdr_start));
 	sift_scope_lz4_pack(hot_hdr_buf, hot_hdr_raw_len, &hot_hdr_lz4);
 	cth.hot_hdr_off = (uint32) out->len;
 	cth.hot_hdr_len = hot_hdr_lz4.len;

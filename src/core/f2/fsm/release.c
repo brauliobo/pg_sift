@@ -9,15 +9,19 @@
 
 typedef struct ReleaseOwner
 {
-	SiftExtent *extents;
-	const BlockNumber *blocks;
+	union
+	{
+		SiftExtent *extents;
+		const BlockNumber *blocks;
+	};
+	bool		single_blocks;
 	int		   *count;
 } ReleaseOwner;
 
 static SiftExtent
 owned_extent(ReleaseOwner owner, int i)
 {
-	return owner.extents != NULL ? owner.extents[i] : (SiftExtent) {owner.blocks[i], 1};
+	return owner.single_blocks ? (SiftExtent) {owner.blocks[i], 1} : owner.extents[i];
 }
 
 static void
@@ -28,16 +32,18 @@ check_owner(FsmCtx *c, ReleaseOwner owner)
 
 	PG_TRY();
 	{
-		SiftExtent *ext = owner.extents;
+		SiftExtent *ext;
 
-		if (ext == NULL)
+		if (owner.single_blocks)
 		{
 			ext = palloc_array(SiftExtent, *owner.count);
 			for (int i = 0; i < *owner.count; i++)
 				ext[i] = owned_extent(owner, i);
 		}
+		else
+			ext = owner.extents;
 		sift_fsm_release_guard(c->rel, BufferGetPage(buf), ext, *owner.count);
-		if (ext != owner.extents)
+		if (owner.single_blocks)
 			pfree(ext);
 	}
 	PG_CATCH();
@@ -92,6 +98,7 @@ release_batch(FsmCtx *c, SiftXlog *x, ReleaseOwner owner)
 	sift_xlog_finish(x);
 	if (off > 0)
 	{
+		Assert(!owner.single_blocks);
 		owner.extents[i].start += off;
 		owner.extents[i].nblocks -= off;
 	}
@@ -150,7 +157,7 @@ sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n)
 void
 sift_fsm_release_unpublished_blocks(Relation rel, const BlockNumber *blocks, int *n)
 {
-	release_unpublished(rel, (ReleaseOwner) {.blocks = blocks,.count = n});
+	release_unpublished(rel, (ReleaseOwner) {.blocks = blocks,.single_blocks = true,.count = n});
 }
 
 
@@ -182,5 +189,5 @@ sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n)
 void
 sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n)
 {
-	release_unpublished_quiet(rel, (ReleaseOwner) {.blocks = blocks,.count = n});
+	release_unpublished_quiet(rel, (ReleaseOwner) {.blocks = blocks,.single_blocks = true,.count = n});
 }

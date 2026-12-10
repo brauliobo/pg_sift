@@ -578,9 +578,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	{
 		w = dw;
 		alt = dimensions;
-		cx = dcx;
-		dimensions = NULL;
-		dcx = NULL;
 	}
 	else if (dw.union_collapsed && !dw.plain_dimension &&
 			 dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
@@ -600,7 +597,15 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		dimensions = NULL;
 		dcx = NULL;
 	}
-	if (alt == NULL)
+	if (alt != NULL)
+	{
+		cx = dcx;
+		dimensions = NULL;
+		dcx = NULL;
+		if (!w.full_join_order_needed)
+			postgres = NULL;
+	}
+	else
 	{
 		cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 		MemoryContextSwitchTo(cx);
@@ -616,8 +621,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		else
 			postgres = NULL;
 	}
-	else if (!w.full_join_order_needed)
-		postgres = NULL;
 	MemoryContextSwitchTo(cx);
 	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
 								dimensions != NULL || plain != NULL ? &plain : NULL, postgres);

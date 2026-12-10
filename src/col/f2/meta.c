@@ -11,12 +11,14 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/bulk_write.h"
+#include "storage/procarray.h"
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
+#include "col/f2/vacuum/run.h"
 #include "core/cachebudget.h"
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
@@ -225,7 +227,14 @@ concurrent_seal_xact(XactEvent event, void *arg)
 				index = index_open(proof->index, AccessShareLock);
 				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness == proof->witness &&
 					(!proof->reindex || TransactionIdPrecedes(witness, GetOldestNonRemovableTransactionId(heap))))
-					sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+				{
+					TransactionId xid = GetTopTransactionId();
+
+					if (!proof->reindex && sift_maint_workers_disabled())
+						sift_col_meta_set_probed(index, witness, xid);
+					else
+						sift_col_meta_set_heard(index, true, witness, xid);
+				}
 				else
 					(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0);
 				index_close(index, AccessShareLock);

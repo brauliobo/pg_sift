@@ -57,7 +57,6 @@ typedef struct TwoPartBind
 	struct SiftPreaggStored *stored;
 	const struct SiftDerivedRecord *record;
 	const SiftPreaggPart *pp;
-	SiftPreaggStored *stored;
 	int			cube;
 	int			key_dim;
 	int			cdim[SIFT_AGG_XELEM_COLS];

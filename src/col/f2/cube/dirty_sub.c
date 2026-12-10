@@ -40,9 +40,7 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 	for (uint32 i = 0; i < src->n; i++)
 	{
 		const SiftScopeDayEntry *se = &src->e[i];
-		const SiftScopeLeafAgg *sl = src->shape.nmeas > 0 ? src->meas + (Size) se->slot * src->shape.nmeas : NULL;
 		SiftScopeDayEntry *de = NULL;
-		SiftScopeLeafAgg *dl;
 
 		for (uint32 j = 0; j < dst->n; j++)
 			if (dst->e[j].day_id == se->day_id)
@@ -57,38 +55,39 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			de->row_count = 0;
 			continue;
 		}
-		dl = dst->shape.nmeas > 0 ? dst->meas + (Size) de->slot * dst->shape.nmeas : NULL;
 		for (uint32 m = 0; m < dst->shape.nmeas; m++)
 		{
+			SiftScopeLeafAgg *dl = &dst->meas[(Size) de->slot * dst->shape.nmeas + m];
+			const SiftScopeLeafAgg *sl = &src->meas[(Size) se->slot * src->shape.nmeas + m];
 			const bool	fl = ((dst->shape.float_meas >> m) & 1) != 0;
-			const double gross = dl[m].sum_f;
-			const bool	src_has = se->row_count > sl[m].nnull;
+			const double gross = dl->sum_f;
+			const bool	src_has = se->row_count > sl->nnull;
 
-			if (sl[m].zflags & SIFT_SLA_SKIP)
+			if (sl->zflags & SIFT_SLA_SKIP)
 			{
-				dl[m].zflags |= SIFT_SLA_SKIP;
+				dl->zflags |= SIFT_SLA_SKIP;
 				continue;
 			}
-			dl[m].nnull -= sl[m].nnull;
-			dl[m].sum -= sl[m].sum;
-			dl[m].sum_f -= sl[m].sum_f;
-			dl[m].sumsq -= sl[m].sumsq;
-			dl[m].zflags |= sl[m].zflags & SIFT_SLA_SUMSQ_OVF;
-			if (de->row_count - se->row_count == dl[m].nnull)
+			dl->nnull -= sl->nnull;
+			dl->sum -= sl->sum;
+			dl->sum_f -= sl->sum_f;
+			dl->sumsq -= sl->sumsq;
+			dl->zflags |= sl->zflags & SIFT_SLA_SUMSQ_OVF;
+			if (de->row_count - se->row_count == dl->nnull)
 			{
-				dl[m].sum_f = 0.0;
-				dl[m].min = 0;
-				dl[m].max = 0;
+				dl->sum_f = 0.0;
+				dl->min = 0;
+				dl->max = 0;
 			}
 			else
 			{
-				if (src_has && (sift_scube_measure_cmp(&tmp, m, sl[m].min, dl[m].min) == 0 ||
-								sift_scube_measure_cmp(&tmp, m, sl[m].max, dl[m].max) == 0))
+				if (src_has && (sift_scube_measure_cmp(&tmp, m, sl->min, dl->min) == 0 ||
+								sift_scube_measure_cmp(&tmp, m, sl->max, dl->max) == 0))
 					loss->leaves |= UINT32_C(1) << m;
-				if (src_has && fl && sub_float_cancelled(gross, dl[m].sum_f))
+				if (src_has && fl && sub_float_cancelled(gross, dl->sum_f))
 					loss->float_leaves |= UINT32_C(1) << m;
 			}
-			sift_scube_leaf_bin_sub(&dl[m], &sl[m]);
+			sift_scube_leaf_bin_sub(dl, sl);
 		}
 		de->row_count -= se->row_count;
 		if (de->row_count > 0 && se->has_time && de->has_time && (se->time_min == de->time_min || se->time_max == de->time_max))
