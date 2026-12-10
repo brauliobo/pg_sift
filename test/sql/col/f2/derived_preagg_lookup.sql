@@ -180,6 +180,7 @@ SELECT a.cat, a.sub, ad.period, round(avg(a.score)::numeric, 6), sum(a.positive)
 FROM all_dates ad LEFT JOIN arms a ON a.bperiod = ad.period
 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
 $q$ AS arms_q \gset
+SELECT used FROM sift.explain_why(:'arms_q') WHERE arm = 'sift_preagg';
 SELECT * FROM pg_temp.check_list(:'arms_q', 3, 3);
 SELECT * FROM pg_temp.check_list(:'arms_q', 3);
 

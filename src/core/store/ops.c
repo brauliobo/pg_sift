@@ -271,7 +271,6 @@ sift_store_caps_intersect(const SiftStoreOps *a, const SiftStoreOps *b, MemoryCo
 	o->zone = zone_intersect(a->zone, b->zone, cx);
 	o->jsonb = jsonb_intersect(a->jsonb, b->jsonb, cx);
 	o->preagg = BOTH(preagg);
-	o->proj = BOTH(proj);
 	o->scope = scope_intersect(a->scope, b->scope, cx);
 	o->hybrid = hybrid_intersect(a->hybrid, b->hybrid, cx);
 	o->gpu = BOTH(gpu);

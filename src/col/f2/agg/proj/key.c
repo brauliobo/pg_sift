@@ -29,6 +29,7 @@ typedef enum KeyClass
 	KC_INT,
 	KC_NUMERIC,
 	KC_TEXT,
+	KC_BYTEA,
 	KC_UUID
 } KeyClass;
 
@@ -63,6 +64,8 @@ class_of(Oid att, Oid arg)
 		case TEXTOID:
 		case VARCHAROID:
 			return KC_TEXT;
+		case BYTEAOID:
+			return KC_BYTEA;
 		case UUIDOID:
 			return KC_UUID;
 		default:
@@ -204,7 +207,7 @@ sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyD
 	if (array)
 		arg = ARR_ELEMTYPE(DatumGetArrayTypeP(sk->sk_argument));
 	kc = class_of(att, arg);
-	if (kc == KC_NONE || (kc == KC_TEXT || kc == KC_UUID ? store->kinds[leaf] != SIFT_CELL_STR : store->kinds[leaf] != SIFT_CELL_INT))
+	if ((kc == KC_BYTEA && !store->headerless) || kc == KC_NONE || (kc == KC_TEXT || kc == KC_UUID || kc == KC_BYTEA ? store->kinds[leaf] != SIFT_CELL_STR : store->kinds[leaf] != SIFT_CELL_INT))
 		goto done;
 	if (kc == KC_TEXT && !(OidIsValid(sk->sk_collation) && get_collation_isdeterministic(sk->sk_collation)))
 		goto done;
@@ -213,7 +216,7 @@ sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyD
 	if (kc == KC_TEXT && st != BTEqualStrategyNumber && st != COL_STRAT_NE && !sift_agg_proj_collation_bytewise(sk->sk_collation))
 		goto done;
 	vals = palloc(Max(array ? ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP(sk->sk_argument)), ARR_DIMS(DatumGetArrayTypeP(sk->sk_argument))) : 1, 1) * sizeof(SiftProjConst));
-	*out = (SiftProjPred) {.leaf = (int16) leaf,.op = array ? SPO_IN : (uint8) (st - BTLessStrategyNumber),.bytes = kc == KC_TEXT || kc == KC_UUID,.nvals = 1,.vals = vals};
+	*out = (SiftProjPred) {.leaf = (int16) leaf,.op = array ? SPO_IN : (uint8) (st - BTLessStrategyNumber),.bytes = kc == KC_TEXT || kc == KC_UUID || kc == KC_BYTEA,.nvals = 1,.vals = vals};
 	if (array)
 		ok = list_of(kc, store->scales[leaf], arg, sk->sk_argument, vals, &out->nvals);
 	else if (kc == KC_NUMERIC)

@@ -36,6 +36,16 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 	return result;
 }
 
+List *
+sift_preagg_stored_indexes(Relation heap, Oid preferred)
+{
+	List *indexes = RelationGetIndexList(heap);
+
+	if (OidIsValid(preferred) && list_member_oid(indexes, preferred))
+		indexes = lcons_oid(preferred, list_delete_oid(indexes, preferred));
+	return indexes;
+}
+
 bool
 sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals)
 {

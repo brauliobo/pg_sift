@@ -17,6 +17,7 @@
 #include "core/catalog.h"
 #include "col/f2/derived/proj.h"
 #include "col/am/format_ops.h"
+#include "col/am/preds.h"
 #include "agg/stats.h"
 #include "agg/plan/index_advice.h"
 #include "col/f2/agg/proj/plan_am.h"
@@ -196,7 +197,7 @@ sift_agg_proj_index_advice(PlannerInfo *root, RelOptInfo *rel, Oid table)
 	Bitmapset *required = NULL;
 	const char *base = NULL;
 
-	if (root->query_pathkeys == NIL || list_length(root->query_pathkeys) > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
+	if (list_length(root->query_pathkeys) > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
 		return;
 	initStringInfo(&keys);
 	foreach_ptr(PathKey, pk, root->query_pathkeys)
@@ -215,6 +216,31 @@ sift_agg_proj_index_advice(PlannerInfo *root, RelOptInfo *rel, Oid table)
 		appendStringInfo(&keys, "%s NULLS %s", sift_pathkey_descending(pk) ? " DESC" : "", pk->pk_nulls_first ? "FIRST" : "LAST");
 		required = bms_add_member(required, v->varattno);
 	}
+	if (root->query_pathkeys == NIL && root->parse->limitCount != NULL)
+		foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+		{
+			Oid op;
+			Datum *values;
+			int nvalues;
+			const Var *v = sift_col_or_consts((Node *) ri->clause, &op, &values, &nvalues);
+
+			if (v != NULL && v->varno == rel->relid && v->varattno > 0 &&
+				sift_derived_proj_orderable(v->vartype, v->varcollid) &&
+				get_op_opfamily_strategy(op, sift_default_btree_opfamily(v->vartype)) != 0)
+			{
+				const AttrNumber att = v->varattno;
+				const char *candidate = covering_projection_base(rel, bms_make_singleton(att));
+
+				if (candidate != NULL || sift_relid_relam(table) == sift_catalog()->tbl_am)
+				{
+					appendStringInfoString(&keys, quote_identifier(get_attname(table, att, false)));
+					required = bms_add_member(required, att);
+					break;
+				}
+			}
+		}
+	if (keys.len == 0)
+		return;
 	if (sift_relid_relam(table) != sift_catalog()->tbl_am &&
 		(base = covering_projection_base(rel, required)) == NULL)
 		return;

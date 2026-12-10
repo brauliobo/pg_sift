@@ -156,7 +156,7 @@ sift_agg_plan_uses_derived(const Plan *plan, Oid am)
 		const SiftAggSpec *spec = sift_agg_spec_unpack(scan->custom_private, NULL);
 
 		if (am == sift_catalog()->preagg_am)
-			return OidIsValid(spec->derived_preagg);
+			return OidIsValid(spec->derived_preagg) || OidIsValid(spec->derived_list_preagg);
 		if (am == sift_catalog()->scope_am)
 			return spec->route != NULL && OidIsValid(spec->route->summary_oid);
 	}

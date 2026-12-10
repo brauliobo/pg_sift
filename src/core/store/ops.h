@@ -149,11 +149,6 @@ typedef struct SiftPreaggOps
 /*
  * 3. Sorted projections: whether a sift_proj path was offered for a row query.
  */
-typedef struct SiftProjOps
-{
-	bool		(*sort_offered) (const RelOptInfo *rel);
-} SiftProjOps;
-
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
 #define SIFT_SCOPE_LAYOUT_MEAS	32
 #define SIFT_SCOPE_LAYOUT_DIMS	8
@@ -464,7 +459,6 @@ typedef struct SiftStoreOps
 	/* --- 11 independent optional capability sub-vtables (NULL = unsupported) --- */
 	const SiftOrderOps *order;
 	const SiftPreaggOps *preagg;
-	const SiftProjOps *proj;
 	const SiftScopeOps *scope;
 	const SiftHybridOps *hybrid;
 	const SiftGpuOps *gpu;

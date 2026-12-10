@@ -10,7 +10,10 @@
 #ifndef SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H
 #define SIFT_COL_F2_AGG_PROJ_SORT_PLAN_H
 
+#include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
+
+extern const CustomPathMethods sift_agg_proj_sort_path_methods;
 
 extern void sift_agg_proj_sort_plan_init(void);
 

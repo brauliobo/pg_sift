@@ -51,7 +51,7 @@ key_column(const SiftProjSpec *spec, const SiftAggProjSeek *s, const SiftProjPre
 	{
 		int			kind = s->ks.cols[k].kind;
 
-		if (spec->key[k].leaf == p->leaf && spec->key[k].fn == SPF_COLUMN && p->bytes == (kind == SIFT_KK_TEXT || kind == SIFT_KK_UUID) && (p->bytes || kind == SIFT_KK_INT8))
+		if (spec->key[k].leaf == p->leaf && p->bytes == (kind == SIFT_KK_TEXT || kind == SIFT_KK_UUID) && (p->bytes || kind == SIFT_KK_INT8))
 			return k;
 	}
 	return -1;

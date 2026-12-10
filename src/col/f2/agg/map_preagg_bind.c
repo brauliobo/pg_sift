@@ -280,7 +280,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	Relation base = m->u->host;
 	const Oid am = sift_catalog()->preagg_am;
 
-	foreach_oid(oid, RelationGetIndexList(heap))
+	foreach_oid(oid, sift_preagg_stored_indexes(heap, m->spec->derived_list_preagg))
 	{
 		SiftPreaggStored *stored;
 

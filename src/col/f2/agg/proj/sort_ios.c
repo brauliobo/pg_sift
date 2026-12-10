@@ -8,6 +8,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/agg/proj/sort_ios.h"
+#include "col/f2/derived/derived.h"
 
 bool
 sift_agg_sort_ios_type(Oid type)
@@ -21,31 +22,21 @@ sift_agg_sort_ios_type(Oid type)
 		case DATEOID:
 		case TIMESTAMPOID:
 		case TIMESTAMPTZOID:
+		case TEXTOID:
+		case VARCHAROID:
+		case UUIDOID:
+		case NUMERICOID:
+		case FLOAT4OID:
+		case FLOAT8OID:
+		case BYTEAOID:
 			return true;
 		default:
 			return false;
 	}
 }
 
-static Datum
-cell_datum(Oid type, int64 v)
-{
-	switch (type)
-	{
-		case BOOLOID:
-			return BoolGetDatum(v != 0);
-		case INT2OID:
-			return Int16GetDatum((int16) v);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum((int32) v);
-		default:
-			return Int64GetDatum(v);
-	}
-}
-
 bool
-sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row)
+sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftF2Store *store, const SiftCell *row, MemoryContext cx)
 {
 	const TupleDesc td = slot->tts_tupleDescriptor;
 
@@ -59,7 +50,7 @@ sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const Sift
 		if (cell->tag != 0)
 			return false;
 		slot->tts_isnull[at] = cell->isnull;
-		slot->tts_values[at] = cell->isnull ? (Datum) 0 : cell_datum(TupleDescAttr(td, at)->atttypid, cell->i);
+		slot->tts_values[at] = cell->isnull ? (Datum) 0 : sift_derived_scalar_datum(store, TupleDescAttr(td, at), cols->leaf[i], *cell, cx);
 	}
 	ExecStoreVirtualTuple(slot);
 	return true;

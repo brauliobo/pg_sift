@@ -26,6 +26,7 @@ typedef struct SiftPreaggStored
 	bool scanned;
 } SiftPreaggStored;
 
+extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,

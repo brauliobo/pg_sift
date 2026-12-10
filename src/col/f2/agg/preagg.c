@@ -381,7 +381,7 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 		return false;
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
 		.pred_dim = palloc_array(int, npreds),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
-		.quals = pa->quals,.nquals = pa->nquals,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
+		.quals = pa->quals,.nquals = pa->nquals,.nqual_leaves = pa->nqual_leaves,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
 	matches = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb) == plan->cube[0].ndims;
 	sift_agg_preagg_end(pa);
 	return matches;

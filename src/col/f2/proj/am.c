@@ -106,14 +106,14 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *reason = NULL;
 
-	*spec = (SiftProjSpec) {.nkeys = nkeys,.distinct_leaf = -1,.all_columns = proj_include_all(index)};
+	*spec = (SiftProjSpec) {.nkeys = nkeys,.all_columns = proj_include_all(index)};
 	if (RelationGetIndexExpressions(index) != NIL)
 		reason = "Sort keys must be columns.";
 	else if (nkeys > sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX))
 		reason = psprintf("A projection can sort by at most %d columns.", (int) sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX));
 	else if (td->natts > sift_limit(proj_cols, SIFT_PROJ_MAX_COLS))
 		reason = "The index has too many key and included columns.";
-	else if (!sift_derived_predicate_ok(predicate))
+	else if (!sift_derived_predicate_ok(predicate, true))
 		reason = "A projection predicate must use immutable, leakproof built-in functions.";
 	for (int i = 0; reason == NULL && i < td->natts; i++)
 	{
@@ -159,43 +159,14 @@ sift_derived_proj_spec(Relation index, const SiftDerivedBase *base, const SiftPr
 typedef struct ProjWriter
 {
 	Relation    index;
-	const SiftDerivedBase *base;
 	const SiftProjPartSpec *layout;
 	SiftDerivedBuild *build;
 	SiftRowBuf *rows;
 	const SiftPartDesc *source;
-	ExprContext *ecxt;
-	ExprState  *qual;
-	TupleTableSlot *slot;
-	Bitmapset  *pred_attrs;
+
 	bool        where_exc;
 	uint64      budget;
 } ProjWriter;
-
-static bool
-passes(ProjWriter *w, const SiftRowBuf *rb, int r)
-{
-	int         bit = -1;
-	bool        unknown = false;
-
-	if (w->qual == NULL)
-		return true;
-	ExecClearTuple(w->slot);
-	ResetExprContext(w->ecxt);
-	while ((bit = bms_next_member(w->pred_attrs, bit)) >= 0)
-	{
-		int         a = bit + FirstLowInvalidHeapAttributeNumber;
-		int         leaf = w->base->leaf[a];
-
-		w->slot->tts_isnull[a - 1] = sift_rowbuf_cell(rb, leaf, r).isnull;
-		w->slot->tts_values[a - 1] = sift_derived_cell_datum(w->base, w->ecxt->ecxt_per_tuple_memory, rb, r, leaf, TupleDescAttr(w->slot->tts_tupleDescriptor, a - 1), &unknown);
-	}
-	w->where_exc |= unknown;
-	if (unknown)
-		return false;
-	ExecStoreVirtualTuple(w->slot);
-	return ExecQual(w->qual, w->ecxt);
-}
 
 static void
 flush_rows(ProjWriter *w)
@@ -229,26 +200,19 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 							const SiftProjPartSpec *layout, const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
 {
 	SiftPartDesc source = *part;
-	ProjWriter  w = {.index = index,.base = base,.layout = layout,.build = build,.source = &source,
+	ProjWriter  w = {.index = index,.layout = layout,.build = build,.source = &source,
 		.budget = Max(build->budget / 2, UINT64_C(65536))};
 	SiftProjCursor *cursor;
 	const SiftRowBuf *rb;
 	int         r;
 	int         start = build->ledger.n;
-	List       *predicate = RelationGetIndexPredicate(index);
-	EState     *estate = CreateExecutorState();
+	SiftDerivedPredicate predicate = sift_derived_predicate_begin(heap, RelationGetIndexPredicate(index));
 	SiftCell    cells[SIFT_PROJ_LAYOUT_MAX];
 	const SiftColRemap *remap = NULL;
 
 	if (base->store->host->build_col_remap != NULL)
 		remap = base->store->host->build_col_remap(base->store, base->rel, sift_part_open_desc(base->rel, part, part_id), CurrentMemoryContext);
 	w.rows = sift_rowbuf_new(&layout->spec);
-	w.ecxt = GetPerTupleExprContext(estate);
-	w.qual = ExecPrepareQual(predicate, estate);
-	w.slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
-	memset(w.slot->tts_isnull, true, RelationGetDescr(heap)->natts * sizeof(bool));
-	w.ecxt->ecxt_scantuple = w.slot;
-	pull_varattnos((Node *) predicate, 1, &w.pred_attrs);
 
 	if (!(part->flags & SIFT_PART_FLAG_DV_SETTLED))
 	{
@@ -261,10 +225,14 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	while (sift_proj_cursor_next(cursor, &rb, &r))
 	{
 		uint8       key[SIFT_BOUND_BYTES];
+		bool        unknown = false;
 
 		build->base_rows_rescanned++;
-		if (!passes(&w, rb, r))
+		if (!sift_derived_predicate_pass(&predicate, base, rb, r, &unknown))
+		{
+			w.where_exc |= unknown;
 			continue;
+		}
 		for (int i = 0; i < layout->nlay; i++)
 			cells[i] = sift_rowbuf_cell(rb, layout->lay[i].leaf, r);
 		for (int k = 0; k < spec->nkeys; k++)
@@ -283,8 +251,7 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	for (int i = start; w.where_exc && i < build->ledger.n; i++)
 		build->ledger.records[i].link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 	sift_rowbuf_free(w.rows);
-	ExecDropSingleTupleTableSlot(w.slot);
-	FreeExecutorState(estate);
+	sift_derived_predicate_end(&predicate);
 }
 
 typedef struct ProjBuildSpec

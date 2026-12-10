@@ -751,13 +751,8 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
 		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, nleaves, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
-	if (((nkeys == 0 && nzones == 0) || s->spec->derived_quals_implied) && bridge == NULL && part_whole(s))
-	{
-		const struct SiftPlanSnapshot *plan = sift_agg_preagg_cover(s->preagg, heap, index, snap, &skip, &nskip);
-
-		if (plan != NULL)
-			sift_f2_scan_set_plan(scan, plan);
-	}
+	if (OidIsValid(s->spec->derived_preagg) && bridge == NULL && s->star == NULL && part_whole(s))
+		sift_f2_scan_set_plan(scan, sift_agg_preagg_index_cover(s->preagg, heap, index, snap, keys, nkeys, &skip, &nskip));
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
 	sift_f2_scan_set_scope_router(scan, s->router);

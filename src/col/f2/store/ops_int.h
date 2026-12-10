@@ -13,7 +13,6 @@
 extern const SiftStoreOps sift_f2_store_ops;
 extern const SiftOrderOps sift_f2_order_ops;
 extern const SiftPreaggOps sift_f2_preagg_ops;
-extern const SiftProjOps sift_f2_proj_ops;
 extern const SiftScopeOps sift_f2_scope_ops;
 extern const SiftHybridOps sift_f2_hybrid_ops;
 extern const SiftGpuOps sift_f2_gpu_ops;

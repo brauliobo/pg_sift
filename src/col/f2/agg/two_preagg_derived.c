@@ -275,7 +275,7 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 
 	if (ctx->u->x->elem.group_leaf < 0)
 		return;
-	foreach_oid(oid, RelationGetIndexList(heap))
+	foreach_oid(oid, sift_preagg_stored_indexes(heap, ctx->inner_spec->derived_list_preagg))
 		if (sift_relid_relam(oid) == am)
 		{
 			SiftPreaggStored *stored = palloc0(sizeof(*stored));

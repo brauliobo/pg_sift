@@ -401,7 +401,8 @@ bool
 sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2GranOffer *o)
 {
 	for (int k = 0; k < o->npreds; k++)
-		if (pb->pred_dim[k] < 0 && !o->decided[k] && !zone_all(&o->schema->cols[o->preds[k].col], &o->preds[k], o->zones[k], o->exceptions[k]))
+		if (pb->pred_dim[k] < 0 && (o->decided == NULL ||
+			(!o->decided[k] && !zone_all(&o->schema->cols[o->preds[k].col], &o->preds[k], o->zones[k], o->exceptions[k]))))
 			return false;
 	return true;
 }
@@ -472,7 +473,7 @@ bool
 sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
 	for (int k = 0; k < o->npreds; k++)
-		if (pb->pred_dim[k] >= 0 && !o->decided[k] && !sift_agg_preagg_dim_passes(cd, pb->dict, grp, pb->pred_dim[k], &o->preds[k], &o->psets[k]))
+		if (pb->pred_dim[k] >= 0 && (o->decided == NULL || !o->decided[k]) && !sift_agg_preagg_dim_passes(cd, pb->dict, grp, pb->pred_dim[k], &o->preds[k], &o->psets[k]))
 			return false;
 	for (int k = 0; k < pb->nquals; k++)
 		if (!qual_passes(pb, cd, grp, &pb->quals[k]))

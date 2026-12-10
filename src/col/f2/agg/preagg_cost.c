@@ -30,32 +30,40 @@ constant_scan_quals(const List *quals)
 	return true;
 }
 
+SiftStoreQuals
+sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys)
+{
+	ColKeys cols = sift_f2_scan_col_keys(base);
+	SiftStoreQuals quals = {.possible = true};
+
+	/* check-memory: allow the scan keys of one statement and their shape lanes */
+	quals.preds = palloc_array(SiftColPred, (Size) nkeys * (1 + SIFT_COL_SHAPE_PREDS));
+	quals.possible = sift_col_key_preds(keys, nkeys, &cols, quals.preds);
+	quals.recheck = cols.recheck;
+	quals.npreds = quals.possible ? sift_col_preds_keep(quals.preds, nkeys) : 0;
+	return quals;
+}
+
 static bool
 bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 			   const SiftPreaggIndexSpec *definition)
 {
 	SiftStoreQuals quals = {.possible = true};
 
-	if (!spec->derived_quals_implied && spec->vqual != NIL && definition->granularity != SIFT_PREAGG_GRANULE)
-		return false;
 	if (!spec->derived_quals_implied && (spec->indexqual != NIL || spec->jsonqual != NIL))
 	{
-		if (definition->granularity != SIFT_PREAGG_GRANULE || !constant_scan_quals(spec->indexqual))
+		if (!constant_scan_quals(spec->indexqual))
 			return false;
 		if (spec->is_table)
 			sift_f2_store_compile_quals(base, store, spec->indexqual, spec->jsonqual, CurrentMemoryContext, &quals);
 		else
 		{
-			ColKeys keys = sift_f2_scan_col_keys(base);
+			ScanKey keys;
+			int nkeys, nrt;
 			IndexRuntimeKeyInfo *runtime;
 
-			sift_agg_qual_scankeys(NULL, spec->jsonqual, base, spec->indexqual, 0,
-								  &quals.keys, &quals.nkeys, &runtime, &quals.nrt);
-			/* check-memory: allow the scan keys of one statement and their shape lanes */
-			quals.preds = palloc_array(SiftColPred, (Size) quals.nkeys * (1 + SIFT_COL_SHAPE_PREDS));
-			quals.possible = sift_col_key_preds(quals.keys, quals.nkeys, &keys, quals.preds);
-			quals.recheck = keys.recheck;
-			quals.npreds = quals.possible ? sift_col_preds_keep(quals.preds, quals.nkeys) : 0;
+			sift_agg_qual_scankeys(NULL, spec->jsonqual, base, spec->indexqual, 0, &keys, &nkeys, &runtime, &nrt);
+			quals = sift_agg_preagg_scan_preds(base, keys, nkeys);
 		}
 	}
 	return quals.possible && !quals.recheck &&
@@ -63,7 +71,7 @@ bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 }
 
 SiftDerivedPreaggCost
-sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows)
+sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
 	SiftDerivedBase binding;
 	SiftDerivedLedger ledger;
@@ -98,18 +106,20 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 		}
 		if (definition->granularity == SIFT_PREAGG_GLOBAL)
 		{
-			const SiftDerivedRecord *global;
+			uint64 global_derived_bytes = 0;
 
-			const bool  pinned = sift_horizon_read_guard(index);
-
-			meta = sift_col_meta_read(index);
-			sift_derived_ledger_read(index, &meta, &ledger, false);
-			global = sift_derived_record(&ledger, SIFT_DERIVED_GLOBAL_GEN);
-			if (global != NULL)
-				bytes = global->part.nbytes;
-			sift_horizon_read_unguard(index, pinned);
+			for (int i = 0; i < lengthof(ledger.header.global_derived_bytes); i++)
+				global_derived_bytes |= (uint64) ledger.header.global_derived_bytes[i] << (8 * i);
+			if (global_derived_bytes > 0)
+				bytes = global_derived_bytes;
+			cost.rows = rows - covered + Min(covered, Max(1.0, (double) bytes / BLCKSZ));
 		}
-		cost.rows = rows - covered + Min(covered, Max(groups, bytes / cell));
+		else
+		{
+			if (definition->granularity == SIFT_PREAGG_GRANULE)
+				bytes *= selectivity;
+			cost.rows = rows - covered + Min(covered, Max(groups, (double) bytes / cell));
+		}
 		/* Compare eligible summaries in common units so wider cells do not make their I/O cheaper. */
 		cost.rank = rows - covered + (double) bytes / sizeof(SiftPreaggGroupHdr);
 		if (cost.rows >= rows)

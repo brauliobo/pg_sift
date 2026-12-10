@@ -2,6 +2,9 @@
 
 #include "access/genam.h"
 #include "access/table.h"
+#include "catalog/namespace.h"
+#include "nodes/nodeFuncs.h"
+#include "core/horizon.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
@@ -36,6 +39,74 @@ base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpe
 	return Max(rel->tuples, rows);
 }
 
+typedef struct LookupRelations
+{
+	Oid relid[2];
+	bool found[2];
+} LookupRelations;
+
+static bool
+lookup_relations(Node *node, void *arg)
+{
+	LookupRelations *r = arg;
+
+	if (node != NULL && IsA(node, Query))
+		return query_tree_walker(castNode(Query, node), lookup_relations, r, QTW_EXAMINE_RTES_BEFORE);
+	if (node != NULL && IsA(node, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = castNode(RangeTblEntry, node);
+
+		if (rte->rtekind == RTE_RELATION)
+			for (int i = 0; i < 2; i++)
+				r->found[i] |= rte->relid == r->relid[i];
+		return r->found[0] && r->found[1];
+	}
+	return node != NULL && expression_tree_walker(node, lookup_relations, r);
+}
+
+static bool
+matches_lookup(PlannerInfo *root, Relation heap, Relation base, Relation index, const SiftAggSpec *spec)
+{
+	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+	const char *lookup = options != NULL ? GET_STRING_RELOPTION(options, list_lookup) : NULL;
+	SiftDerivedBase binding;
+	const SiftPreaggIndexSpec *definition;
+	SiftDerivedLedger ledger;
+	SiftDerivedLinkHeader identity;
+	SiftColMetaPageData meta;
+	LookupRelations relations = {0};
+	bool guarded;
+
+	if (lookup == NULL)
+		return false;
+	binding = sift_derived_bound(heap, index, base);
+	if (binding.rel == NULL)
+		return false;
+	definition = sift_preagg_index_prepare(heap, index, &binding, false);
+	if (definition == NULL || definition->group_leaf != spec->ext->elem.group_leaf)
+		return false;
+	for (int i = 0; i < 2; i++)
+	{
+		const SiftListLookupDecl *decl = definition->lookup.decl;
+		const char *schema = decl->schema[i];
+
+		relations.relid[i] = schema != NULL ? get_relname_relid(decl->relation[i], get_namespace_oid(schema, true)) :
+			RelnameGetRelid(decl->relation[i]);
+	}
+	for (PlannerInfo *level = root; level != NULL; level = level->parent_root)
+		if (lookup_relations((Node *) level->parse, &relations))
+			break;
+	if (!relations.found[0] || !relations.found[1])
+		return false;
+	guarded = sift_horizon_read_guard(index);
+	meta = sift_col_meta_read(index);
+	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	identity = sift_derived_identity(&binding, index);
+	return ledger.header.derived_state == SIFT_DERIVED_READY && ledger.header.total_linked_rows > 0 &&
+		sift_derived_same_base(&identity, &ledger.header);
+}
+
 static double
 choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows)
 {
@@ -44,32 +115,35 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	Relation    heap;
 	Relation    base;
 	List       *clauses;
-	bool        any = false;
+	const bool  lookup = spec->ext != NULL && spec->ext->unnest && spec->ext->elem.group_leaf >= 0;
+	List       *indexes = NIL;
 
-	if (!sift_enable_scan || !OidIsValid(am) || sift_agg_limit_of(root->parse) != 0 || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
-		!bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))
+	if (!sift_enable_scan || !OidIsValid(am))
 		return rows;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 		if (ix->relam == am && !ix->hypothetical)
-		{
-			any = true;
-			break;
-		}
-	if (!any || extract_actual_clauses(rel->baserestrictinfo, true) != NIL)
+			indexes = lappend(indexes, ix);
+	if (indexes == NIL)
 		return rows;
-	clauses = extract_actual_clauses(rel->baserestrictinfo, false);
+	if (spec->nparts != 0 || (!lookup && (sift_agg_limit_of(root->parse) != 0 || spec->tid_range ||
+		spec->route != NULL || spec->ext != NULL || !bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids) ||
+		extract_actual_clauses(rel->baserestrictinfo, true) != NIL)))
+	{
+		if (sift_agg_arms_noted())
+			foreach_node(IndexOptInfo, ix, indexes)
+				sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid));
+		return rows;
+	}
+	clauses = spec->fact_quals;
 	heap = table_open(planner_rt_fetch(rel->relid, root)->relid, NoLock);
 	base = spec->is_table ? heap : index_open(baserel, NoLock);
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
+	foreach_node(IndexOptInfo, ix, indexes)
 	{
 		Relation    index;
 		SiftDerivedPreaggCost cost;
 		SiftAggSpec probe = *spec;
-		bool		implied;
 		Oid			base_oid;
 
-		if (ix->relam != am || ix->hypothetical)
-			continue;
 		base_oid = sift_derived_base_oid(heap, ix->indexoid);
 		if (!OidIsValid(base_oid))
 		{
@@ -79,22 +153,35 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		}
 		if (base_oid != baserel)
 			continue;
-		implied = ix->indpred != NIL && predicate_implied_by(clauses, ix->indpred, false);
-		if (ix->indpred != NIL && !ix->predOK)
+		if (!lookup && ix->indpred != NIL && !ix->predOK)
 		{
 			if (sift_agg_arms_noted())
 				sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid));
 			continue;
 		}
 		index = index_open(ix->indexoid, AccessShareLock);
+		if (lookup)
+		{
+			if (predicate_implied_by(RelationGetIndexPredicate(index), clauses, false) &&
+				matches_lookup(root, heap, base, index, spec))
+			{
+				spec->derived_list_preagg = ix->indexoid;
+				root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
+				index_close(index, AccessShareLock);
+				break;
+			}
+			sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index));
+			index_close(index, AccessShareLock);
+			continue;
+		}
 		probe.derived_preagg = ix->indexoid;
-		probe.derived_quals_implied = implied;
-		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows);
+		probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
+		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank))
 		{
 			best = cost;
 			spec->derived_preagg = ix->indexoid;
-			spec->derived_quals_implied = implied;
+			spec->derived_quals_implied = probe.derived_quals_implied;
 		}
 		index_close(index, AccessShareLock);
 	}
@@ -117,7 +204,11 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 	const Cost emit = Max(path->total_cost - path->startup_cost, 0.0);
 
 	if (!OidIsValid(spec->derived_preagg))
+	{
+		if (OidIsValid(spec->derived_list_preagg))
+			sift_agg_arm_priced("sift_preagg", normal, normal);
 		return input_rows;
+	}
 	path->startup_cost *= scale;
 	path->total_cost = path->startup_cost + emit;
 	sift_agg_arm_priced("sift_preagg", path->total_cost, normal);

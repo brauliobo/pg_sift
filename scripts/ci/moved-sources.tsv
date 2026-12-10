@@ -1242,3 +1242,4 @@ src/agg/explain_stats.c	src/agg/explain.c
 src/col/f2/agg/preagg.c	src/col/f2/agg/preagg.c	sift_agg_preagg_
 src/col/f2/agg/map_preagg_bind.c	src/col/f2/agg/map_preagg.c	sift_agg_map_
 src/agg/scope/candidate.c	src/agg/scope/plan.c	sift_agg_scope_
+src/col/f2/store/ops_proj.c	src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_

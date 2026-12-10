@@ -242,7 +242,6 @@ const SiftStoreOps sift_f2_store_ops = {
 	.leaf_holds = sift_f2_ops_leaf_holds,
 	.order = &sift_f2_order_ops,
 	.preagg = &sift_f2_preagg_ops,
-	.proj = &sift_f2_proj_ops,
 	.scope = &sift_f2_scope_ops,
 	.hybrid = &sift_f2_hybrid_ops,
 	.gpu = &sift_f2_gpu_ops,

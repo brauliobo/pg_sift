@@ -1,0 +1,13 @@
+\set ECHO none
+filtered part|t|t
+filtered global|t|t
+summary check|t
+renamed base|t
+reverse without nulls|t|t
+ERROR:  cannot drop index items.orders_next because other objects depend on it
+failed concurrent drop restores binding|t
+auto rebind after cascade|t
+t
+projection check|t
+table projection|t|t
+table projection check|t

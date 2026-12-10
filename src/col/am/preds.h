@@ -17,6 +17,7 @@ typedef struct ColKeys
 	int			ndefs;			/* the number of leaves */
 	const int  *first;			/* first[attno]: the leaf of attribute attno */
 	TupleDesc	idesc;
+	bool		bare_bytea;
 	bool		whole_jsonb;		/* a table stores the whole document in its first leaf */
 	bool		infix;			/* a LIKE with no literal prefix but a literal run is a substring test of the leaf (the skipping indexes of format major 2 keep the three byte windows) */
 	int			(*key_leaf) (const void *arg, int attno, const char *key, int len);	/* the leaf that answers jsonb_exists(document, key) (-1: none keeps it); NULL: the index cannot */

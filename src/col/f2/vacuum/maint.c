@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "core/derived.h"
+
 #include "access/xact.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
@@ -446,7 +448,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				}
 				(void) sift_compact_merge_neighbours(rel);
 				sift_f2_pace_pay();
-				sift_f2_vac_refresh_projections(rel);
+				sift_derived_request_for_base(rel);
 				sift_f2_pace_pay();
 				(void) sift_compact_pack_tails(rel);
 				break;

@@ -106,6 +106,8 @@ struct SiftAggSortScan
 	int			npreds;
 	SiftProjPartSpec *pps;
 	SiftProjSpec order;
+	SiftProjKey first;
+	bool		backward;
 	MemoryContext seek_cx;
 	PartStream *streams;
 	int			nstreams;
@@ -200,7 +202,7 @@ first_key_bounds(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const Si
 
 	*lo = PG_INT64_MIN;
 	*hi = PG_INT64_MAX;
-	if (pps->kinds[0] != SIFT_CELL_INT || spec->key[0].fn != SPF_COLUMN)
+	if (pps->kinds[0] != SIFT_CELL_INT)
 		return false;
 	for (int i = 0; i < n; i++)
 	{
@@ -249,12 +251,14 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 				hi;
 
 	*p = (PartStream) {.cur = sift_proj_cursor_on(read, &s->pps->spec, false),
-		.pps = s->pps,.first = &spec->key[0],.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
+		.pps = s->pps,.first = &s->first,.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
 		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all,.heap_vis = h->heap != NULL,.dead = dead};
 	old = MemoryContextSwitchTo(s->seek_cx);
 	s->nseeked += sift_agg_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(s->seek_cx);
+	if (s->backward)
+		sift_proj_cursor_reverse(p->cur);
 	sift_proj_cursor_columns(p->cur, s->want);
 	sift_proj_cursor_progressive(p->cur);
 	if (first_key_bounds(s->pps, spec, preds, h->npreds, &lo, &hi))
@@ -335,7 +339,16 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 	s->seek_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj seek");
 	s->pps = palloc(sizeof(SiftProjPartSpec));
 	sift_proj_part_spec(h->store, spec, &s->ctx.cols, s->pps);
-	s->order = use.in_merge ? sift_agg_in_seek_order(q) : *spec;
+	s->backward = use.backward;
+	s->order = *spec;
+	for (int k = 0; use.backward && k < s->order.nkeys; k++)
+	{
+		s->order.key[k].desc = !s->order.key[k].desc;
+		s->order.key[k].nulls_first = !s->order.key[k].nulls_first;
+	}
+	s->first = s->order.key[0];
+	if (use.in_merge)
+		s->order = sift_agg_in_seek_order(q);
 	s->streams = palloc(Max(slots, 1) * sizeof(PartStream));
 	s->want = palloc0(Max(s->pps->nlay, 1) * sizeof(bool));
 	for (int i = 0; i < s->pps->nlay; i++)

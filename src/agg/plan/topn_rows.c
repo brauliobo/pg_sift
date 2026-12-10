@@ -50,17 +50,8 @@
 #include "bm25/planner/planner.h"
 #include "core/compat.h"
 #include "core/limits.h"
+#include "col/f2/agg/proj/sort_plan.h"
 #include "core/store/ops.h"
-
-/* a ready projection of a format serves the row query of the relation: its own path stands among those of the relation */
-static bool
-proj_sort_offered(const RelOptInfo *rel)
-{
-	for (int i = 0; i < sift_store_ops_count(); i++)
-		if (sift_store_ops_at(i)->proj != NULL && sift_store_ops_at(i)->proj->sort_offered(rel))
-			return true;
-	return false;
-}
 
 /* the sort expressions of the query as the keys of the spec: columns of the index and what PostgreSQL's own expression machinery computes from them. The keys past the first that the scan
  * cannot read (a column of the heap the index does not hold) are sorted above the node, which keeps every row that ties its K-th on the keys before them */
@@ -674,7 +665,7 @@ sift_agg_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 		return;
 	}
 	rel = find_base_rel(root, bms_singleton_member(root->all_baserels));
-	if (proj_sort_offered(rel))
+	if (sift_agg_proj_sort_offered(rel))
 		return;
 	if (sift_agg_partitioned_rel_ok(root, rel))
 	{

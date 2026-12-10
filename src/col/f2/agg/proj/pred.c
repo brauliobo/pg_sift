@@ -77,7 +77,7 @@ sift_proj_preds_decidable(const SiftProjPred *p, int n, const SiftCell *row)
 static bool
 sift_proj_pred_past_end(const SiftProjKey *first, const SiftProjPred *p, int n, const SiftCell *row)
 {
-	if (first->desc || first->nulls_first || first->fn != SPF_COLUMN)
+	if (first->desc || first->nulls_first)
 		return false;
 	for (int i = 0; i < n; i++)
 	{

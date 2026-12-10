@@ -85,6 +85,7 @@ typedef struct SiftAggSortUse
 	int			prefix;
 	double		prefix_sel;
 	bool		order;
+	bool		backward;
 	bool		in_merge;		/* the prefix holds one column to a list of values: one sorted stream for each value, merged in the order of the statement */
 	int			in_key_idx;		/* that column's place in the sort order */
 } SiftAggSortUse;

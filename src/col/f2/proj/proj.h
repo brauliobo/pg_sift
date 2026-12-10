@@ -35,19 +35,10 @@ typedef struct SiftProjParts
 
 /* ---- the columns of the relation a spec names ---- */
 
-typedef enum SiftProjTime
-{
-	SPT_NONE = 0,
-	SPT_TIMESTAMP,
-	SPT_DATE,
-	SPT_TIMESTAMPTZ
-} SiftProjTime;
-
 typedef struct SiftProjColumn
 {
 	const char *name;
 	SiftCellKind kind;
-	uint8		time;
 	uint8		scale;
 	bool		numeric;
 	bool		boolean;
@@ -61,24 +52,6 @@ typedef struct SiftProjColumns
 } SiftProjColumns;
 
 /* ---- the spec ---- */
-
-typedef enum SiftProjFn
-{
-	SPF_COLUMN = 0,
-	SPF_TRUNC
-} SiftProjFn;
-
-typedef enum SiftProjUnit
-{
-	SPU_NONE = 0,
-	SPU_MINUTE,
-	SPU_HOUR,
-	SPU_DAY,
-	SPU_WEEK,
-	SPU_MONTH,
-	SPU_QUARTER,
-	SPU_YEAR
-} SiftProjUnit;
 
 typedef enum SiftProjOp
 {
@@ -96,10 +69,9 @@ typedef enum SiftProjOp
 typedef struct SiftProjKey
 {
 	int16		leaf;
-	uint8		fn;
-	uint8		unit;
 	bool		desc;
 	bool		nulls_first;
+	bool		notnull;
 } SiftProjKey;
 
 typedef struct SiftProjSpec
@@ -109,7 +81,6 @@ typedef struct SiftProjSpec
 	bool		all_columns;
 	int			ninclude;
 	int16		include[SIFT_PROJ_MAX_COLS];
-	int16		distinct_leaf;
 } SiftProjSpec;
 
 /* ---- the columns of the parts of a projection ---- */
@@ -147,7 +118,6 @@ typedef enum SiftProjWhy
 	SPW_NOT_SETTLED,
 	SPW_DV_CHANGED,
 	SPW_COL_DELTA,
-	SPW_PEND_DEL,
 	SPW_WHERE_EXC
 } SiftProjWhy;
 
@@ -220,6 +190,7 @@ extern bool sift_proj_cursor_seek(SiftProjCursor *c, const struct SiftKeySpec *k
 extern void sift_proj_cursor_window(SiftProjCursor *c, int64 lo, int64 hi);
 extern void sift_proj_cursor_columns(SiftProjCursor *c, const bool *want);
 extern void sift_proj_cursor_remap(SiftProjCursor *c, const SiftColRemap *remap);
+extern void sift_proj_cursor_reverse(SiftProjCursor *c);
 extern void sift_proj_cursor_progressive(SiftProjCursor *c);
 extern void sift_proj_cursor_stats(const SiftProjCursor *c, uint32 *skipped, uint32 *read);
 

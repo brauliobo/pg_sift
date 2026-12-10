@@ -59,4 +59,27 @@ sift_proj_spans_next(SiftProjSpans *s, uint32 *g)
 	return true;
 }
 
+static inline void
+sift_proj_spans_reverse(SiftProjSpans *s)
+{
+	const uint32 (*span)[2] = s->extra != NULL ? s->extra : s->span;
+
+	s->at = s->n - 1;
+	s->next = s->at >= 0 ? span[s->at][1] : 0;
+}
+
+static inline bool
+sift_proj_spans_previous(SiftProjSpans *s, uint32 *g)
+{
+	const uint32 (*span)[2] = s->extra != NULL ? s->extra : s->span;
+
+	while (s->at >= 0 && s->next <= span[s->at][0])
+		if (--s->at >= 0)
+			s->next = span[s->at][1];
+	if (s->at < 0)
+		return false;
+	*g = --s->next;
+	return true;
+}
+
 #endif							/* SIFT_F2_PROJ_SPAN_H */

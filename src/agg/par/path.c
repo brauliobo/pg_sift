@@ -477,7 +477,7 @@ threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double
 	const SiftStoreOps *ops = spec->nparts == 0 ? sift_store_ops_for_oid(spec->relid, spec->is_table) : NULL;
 	double		granules;
 
-	if (ops == NULL || ops->order == NULL || !(ops->order->rows_serves & SIFT_ROWS_MORSELS))
+	if (OidIsValid(spec->derived_preagg) || ops == NULL || ops->order == NULL || !(ops->order->rows_serves & SIFT_ROWS_MORSELS))
 		return false;
 	granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
 	return (sift_agg_pin_wanted(spec) && granules >= 2.0) ||

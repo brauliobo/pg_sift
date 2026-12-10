@@ -268,7 +268,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 
 	if (p->spec.route != NULL)
 		return;
-	if (!sift_agg_scope || x == NULL || x->quals_first || p->index == NULL || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
+	if (!sift_agg_scope || x == NULL || x->quals_first || (!p->is_table && p->index == NULL) || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
 		return;
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
@@ -278,11 +278,11 @@ sift_agg_scope_route_attach(AggPlan *p)
 			Expr	   *keys;
 			Oid         summary = InvalidOid;
 
-			if (!routing_key(xd, k) || xd->fatt[k] > p->index->ncolumns)
+			if (!routing_key(xd, k) || (p->index != NULL && xd->fatt[k] > p->index->ncolumns))
 				continue;
 			RelOptInfo *dim = list_nth(p->dim_rels, d);
 
-			if (route_by(p, dim, xd, k, &ord, &keys, &summary) && !rescan_keys(p, keys))
+			if (p->index != NULL && route_by(p, dim, xd, k, &ord, &keys, &summary) && !rescan_keys(p, keys))
 			{
 				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
 				*p->spec.route = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
@@ -291,7 +291,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 			if (candidate == NULL && dim->reloptkind == RELOPT_BASEREL && xd->nkeys == 1)
 			{
 				candidate = dim;
-				fact = p->index->indexkeys[xd->fatt[k] - 1];
+				fact = p->is_table ? xd->fatt[k] : p->index->indexkeys[xd->fatt[k] - 1];
 				member = xd->kcol[k];
 			}
 		}

@@ -1,8 +1,4 @@
-/*
- * col/f2/agg/proj/sort_ios.h - Sift Projection Scan without the relation: when every attribute a statement reads (its output and its quals) is an integer-class column (bool, int2, int4, int8, date,
- * timestamp, timestamptz) that the projection keeps, the row of an address whose page the visibility map of the relation says is all visible is built from the cells of the projection, and
- * the relation is read only for the addresses of the other pages (the contract of an index-only scan).
- */
+/* col/f2/agg/proj/sort_ios.h - exact projection cells and their visibility checks. */
 #ifndef SIFT_COL_F2_AGG_PROJ_SORT_IOS_H
 #define SIFT_COL_F2_AGG_PROJ_SORT_IOS_H
 
@@ -28,11 +24,11 @@ typedef struct SortIosCols
 	int16		leaf[SORT_IOS_MAX];
 } SortIosCols;
 
-/* Whether the cells of a column of this type are integers that make its datum */
+/* Whether the cells of a column of this type can reconstruct its datum */
 extern bool sift_agg_sort_ios_type(Oid type);
 
 /* The tuple of the cells of the row in slot, the attributes the statement does not read NULL; false when a cell holds a value its column could not keep, and the relation must say */
-extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row);
+extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftF2Store *store, const SiftCell *row, MemoryContext cx);
 
 /*
  * Whether the visibility map of rel answers for the row at addr of the base part of guard (NULL: a row of no base part) under snap: an MVCC snapshot, no column delta moved the rows of

@@ -745,6 +745,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	p->spec.derived_preagg = InvalidOid;
+	p->spec.derived_list_preagg = InvalidOid;
 	p->spec.derived_quals_implied = false;
 	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);

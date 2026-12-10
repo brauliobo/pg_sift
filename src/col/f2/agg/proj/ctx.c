@@ -80,10 +80,10 @@ sift_agg_proj_ctx_open_ro(SiftAggProjCtx *c, const SiftAggProjHost *h)
 static SiftProjSpec
 base_order_of(const SiftF2Store *store)
 {
-	SiftProjSpec s = {.nkeys = store->nkey,.distinct_leaf = -1};
+	SiftProjSpec s = {.nkeys = store->nkey};
 
 	for (int k = 0; k < store->nkey; k++)
-		s.key[k] = (SiftProjKey) {.leaf = (int16) store->key_cols[k],.fn = SPF_COLUMN,.desc = (store->spec.sort_flags[k] & SIFT_KEY_DESC) != 0,
+		s.key[k] = (SiftProjKey) {.leaf = (int16) store->key_cols[k],.desc = (store->spec.sort_flags[k] & SIFT_KEY_DESC) != 0,
 		.nulls_first = (store->spec.sort_flags[k] & SIFT_KEY_NULLS_FIRST) != 0};
 	return s;
 }

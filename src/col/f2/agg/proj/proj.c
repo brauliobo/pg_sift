@@ -8,23 +8,35 @@
 #include "col/f2/agg/proj/proj.h"
 
 static bool
-same_expr(const SiftProjKey *a, const SiftProjKey *b)
+same_order(const SiftProjKey *a, const SiftProjKey *b, bool backward)
 {
-	return a->leaf == b->leaf && a->fn == b->fn && a->unit == b->unit;
+	return a->leaf == b->leaf && a->desc == (b->desc != backward) &&
+		(a->notnull || a->nulls_first == (b->nulls_first != backward));
 }
 
 static bool
-same_order(const SiftProjKey *a, const SiftProjKey *b)
+matches_order(const SiftProjSpec *order, const SiftAggProjQuery *q, int eqs, int in_key_idx, bool backward, bool *includes_in)
 {
-	return same_expr(a, b) && a->desc == b->desc && a->nulls_first == b->nulls_first;
+	int j = 0;
+
+	*includes_in = false;
+	for (int i = 0; i < q->norder; i++)
+	{
+		while (j < eqs && q->order[i].leaf != order->key[j].leaf)
+			j++;
+		if (j >= order->nkeys || !same_order(&q->order[i], &order->key[j], backward))
+			return false;
+		*includes_in |= j == in_key_idx;
+		j++;
+	}
+	return q->norder > 0;
 }
 
 SiftAggSortUse
 sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 {
 	SiftAggSortUse use = {.prefix_sel = 1.0};
-	int			eqs = 0,
-				j = 0;
+	int			eqs = 0;
 	bool		ranged = false,
 				order_includes_in = false;
 
@@ -33,7 +45,7 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 		const SiftAggProjPred *hit = NULL;
 
 		for (int i = 0; i < q->npred && hit == NULL; i++)
-			if (q->pred[i].leaf == order->key[k].leaf && order->key[k].fn == SPF_COLUMN && order->key[k].unit == SPU_NONE &&
+			if (q->pred[i].leaf == order->key[k].leaf &&
 				(q->pred[i].op == SAGG_P_EQ || q->pred[i].op == SAGG_P_RANGE || q->pred[i].op == SAGG_P_IN))
 				hit = &q->pred[i];
 		if (hit == NULL)
@@ -51,15 +63,9 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 		else
 			ranged = true;
 	}
-	use.order = q->norder > 0;
-	for (int i = 0; i < q->norder && use.order; i++)
-	{
-		while (j < eqs && !same_order(&q->order[i], &order->key[j]))
-			j++;
-		use.order = j < order->nkeys && same_order(&q->order[i], &order->key[j]);
-		order_includes_in |= j == use.in_key_idx;
-		j++;
-	}
+	use.order = matches_order(order, q, eqs, use.in_key_idx, false, &order_includes_in);
+	if (!use.order && q->norder > 0)
+		use.order = use.backward = matches_order(order, q, eqs, use.in_key_idx, true, &order_includes_in);
 	use.in_merge &= use.order && !order_includes_in;
 	return use;
 }
@@ -251,7 +257,7 @@ sift_agg_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
 	double		best,
 				rows;
 
-	base_use.order &= !base_use.in_merge;
+	base_use.order &= !base_use.in_merge && !base_use.backward;
 	ch.base_cost = base_cost(in, NULL, &base_use, &rows);
 	best = ch.base_cost;
 	ch.cost = best;

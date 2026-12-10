@@ -495,18 +495,12 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	return step;
 }
 
-void
-sift_f2_vac_refresh_projections(Relation rel)
-{
-	sift_derived_request_for_base(rel);
-}
-
 /* A base part the relocation rewrote has a generation its projection parts are not linked to: they are linked again here, not by the next maintenance */
 static void
 relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
 {
 	sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope, false);
-	sift_f2_vac_refresh_projections(rel);
+	sift_derived_request_for_base(rel);
 }
 
 /* The blocks a compaction freed wait in the quarantine for the readers of the manifest it replaced: the first cut frees them, so that the holders at the end of the file have room to move into */

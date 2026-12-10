@@ -87,7 +87,6 @@ sift_proj_columns_of_store(Relation rel, const SiftF2Store *store)
 		col[l].name = plain ? pstrdup(NameStr(att->attname)) : psprintf("#%d", l);
 		col[l].kind = store->kinds[l];
 		col[l].usable = plain;
-		col[l].time = !plain ? SPT_NONE : att->atttypid == TIMESTAMPOID ? SPT_TIMESTAMP : att->atttypid == DATEOID ? SPT_DATE : att->atttypid == TIMESTAMPTZOID ? SPT_TIMESTAMPTZ : SPT_NONE;
 		col[l].numeric = plain && att->atttypid == NUMERICOID;
 		col[l].scale = col[l].numeric ? store->scales[l] : 0;
 		col[l].boolean = plain && att->atttypid == BOOLOID;

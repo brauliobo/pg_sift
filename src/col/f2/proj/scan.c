@@ -35,6 +35,7 @@ struct SiftProjCursor
 	MemoryContext owned;
 	const SiftPartSpec *spec;
 	bool		dead_only;
+	bool		backward;
 	SiftProjSpans spans;		/* the granules to read */
 	uint32		nread;			/* granules read */
 	SiftDvCursor dgc;			/* the deletion vector's granule of the rows in hand */
@@ -152,6 +153,13 @@ sift_proj_cursor_window(SiftProjCursor *c, int64 lo, int64 hi)
 }
 
 void
+sift_proj_cursor_reverse(SiftProjCursor *c)
+{
+	c->backward = true;
+	sift_proj_spans_reverse(&c->spans);
+}
+
+void
 sift_proj_cursor_progressive(SiftProjCursor *c)
 {
 	SIFT_INVARIANT(c->spec->parent == NULL, "the rows of a projection part hold no arrays");
@@ -211,6 +219,7 @@ open_granule(SiftProjCursor *c, uint32 g)
 	MemoryContextSwitchTo(old);
 	c->g = g;
 	c->gn = gd->nrows;
+	c->lo = c->gn;
 	c->hi = 0;
 	sift_dv_cursor_init(&c->dgc, c->read->dv ? sift_dv_granule(c->read->dv, g) : NULL);
 	c->nread++;
@@ -228,7 +237,7 @@ load_whole(SiftProjCursor *c)
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 	sift_rowbuf_add_granule_cols(c->one, &c->view, c->spec, c->remap, r0, r1, c->want);
-	c->r = 0;
+	c->r = c->backward ? c->one->n - 1 : 0;
 	c->r0 = r0;
 	c->lo = 0;
 	c->hi = c->gn;
@@ -324,14 +333,14 @@ load_window(SiftProjCursor *c, int lo, int hi)
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 		c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 		add_window(c, c->one, lo, hi);
-		c->r = 0;
+		c->r = c->backward ? hi - lo - 1 : 0;
 		c->r0 = lo;
 		return;
 	}
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 	sift_rowbuf_add_granule_cols(c->one, &c->view, c->spec, c->remap, 0, c->gn, c->want);
-	c->r = lo;
+	c->r = c->backward ? hi - 1 : lo;
 	c->r0 = 0;
 }
 
@@ -349,18 +358,18 @@ load_next(SiftProjCursor *c)
 	uint32		g;
 
 	CHECK_FOR_INTERRUPTS();
-	if (windows && c->hi < c->gn)
-		load_window(c, c->hi, Min(c->gn, c->hi + win_width(c)));
-	else if (sift_proj_spans_next(&c->spans, &g))
+	if (!windows || (c->backward ? c->lo == 0 : c->hi == c->gn))
 	{
+		if (!(c->backward ? sift_proj_spans_previous(&c->spans, &g) : sift_proj_spans_next(&c->spans, &g)))
+			return false;
 		open_granule(c, g);
-		if (windows)
-			load_window(c, 0, Min(c->gn, win_width(c)));
-		else
-			load_whole(c);
 	}
+	if (!windows)
+		load_whole(c);
+	else if (c->backward)
+		load_window(c, Max(0, c->lo - win_width(c)), c->lo);
 	else
-		return false;
+		load_window(c, c->hi, Min(c->gn, c->hi + win_width(c)));
 	return true;
 }
 
@@ -369,10 +378,17 @@ sift_proj_cursor_next(SiftProjCursor *c, const SiftRowBuf **rows, int *r)
 {
 	for (;;)
 	{
-		while (c->one != NULL && c->r < c->one->n)
+		while (c->one != NULL && c->r >= 0 && c->r < c->one->n)
 		{
-			int			at = c->r++;
-			bool		dead = sift_dv_cursor_find(&c->dgc, (uint16) (c->r0 + at)) != NULL;
+			int			at = c->r;
+			uint16		row = c->r0 + at;
+			bool		dead = false;
+
+			if (c->backward && c->dgc.gran != NULL)
+				(void) sift_dv_find(c->dgc.gran, row, &dead);
+			else
+				dead = sift_dv_cursor_find(&c->dgc, row) != NULL;
+			c->r += c->backward ? -1 : 1;
 
 			if (dead == c->dead_only)
 			{

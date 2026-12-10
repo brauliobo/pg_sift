@@ -1,5 +1,4 @@
--- A sort projection of a sift_table answers ORDER BY .. LIMIT through Sift Projection Scan by the row addresses of the table, which no heap visibility map covers: the scan is never an
--- index-only one there and reads each row from the table, while the same projection of a sift_col index over a heap reads the index alone where the map lets it.
+-- An ordered projection can return cells directly from a visible sift_table part or from an all-visible heap page.
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE st (k int, v int) USING sift_table WITH (autovacuum_enabled = false);
@@ -24,7 +23,8 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM st ORDER BY k LIMIT 5;
          Derived Index: st_by_k
          Projection Parts Used: 1
          Projection: st_by_k
-(7 rows)
+         Index Only: true
+(8 rows)
 
 SELECT k, v FROM st ORDER BY k LIMIT 5;
  k | v  

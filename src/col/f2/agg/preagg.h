@@ -19,6 +19,7 @@
 #include "agg/vet.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/store/scan.h"
 
 typedef struct AggVisMap AggVisMap;
 typedef struct SiftAggPreagg SiftAggPreagg;
@@ -34,8 +35,11 @@ struct SiftPreaggCubeDesc;
 extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const struct SiftF2Store *store, const SiftPreaggPlan *plan,
 								   const SiftColPred *preds, int npreds);
 struct SiftPlanSnapshot;
+extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
-														   const uint64 **skip, int *nskip);
+														   const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip);
+extern const struct SiftPlanSnapshot *sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap,
+														 const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip);
 extern void sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base);
 extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema, bool visible);
 extern bool sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);

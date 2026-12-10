@@ -53,6 +53,7 @@ key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v)
 			break;
 		case TEXTOID:
 		case VARCHAROID:
+		case BYTEAOID:
 			{
 				struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
 
@@ -556,7 +557,7 @@ leaf_decides(const SiftColDef *def, Oid typid, Oid collid)
 static bool
 same_constant(const SiftColDef *def, const SiftColValue *a, const SiftColValue *b)
 {
-	if (def->type == SIFT_COLT_TEXT || def->type == SIFT_COLT_UUID)
+	if (def->type == SIFT_COLT_TEXT || def->type == SIFT_COLT_UUID || def->type == SIFT_COLT_BYTEA)
 		return a->len == b->len && memcmp(a->v.s, b->v.s, a->len) == 0;
 	return a->v.i == b->v.i;
 }
@@ -564,7 +565,7 @@ same_constant(const SiftColDef *def, const SiftColValue *a, const SiftColValue *
 static uint32
 constant_hash(const SiftColDef *def, const SiftColValue *v)
 {
-	if (def->type == SIFT_COLT_TEXT || def->type == SIFT_COLT_UUID)
+	if (def->type == SIFT_COLT_TEXT || def->type == SIFT_COLT_UUID || def->type == SIFT_COLT_BYTEA)
 		return hash_bytes((const unsigned char *) v->v.s, v->len);
 	return (uint32) (sift_fib64((uint64) v->v.i) >> 32);
 }
@@ -778,7 +779,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			p->op = SIFT_COLOP_NOTNULL;
 		else if (key->sk_flags & SK_ISNULL)
 			return false;
-		else if (!leaf_decides(&k->defs[leaf], coltype, key->sk_collation))
+		else if ((coltype == BYTEAOID && !k->bare_bytea) || !leaf_decides(&k->defs[leaf], coltype, key->sk_collation))
 			key_any(p, k);
 		else if (key->sk_strategy == COL_STRAT_NE && sift_col_def_shape(&k->defs[leaf]))
 			key_any(p, k);
