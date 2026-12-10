@@ -29,11 +29,13 @@ check "the queue drains" test "$(pending)" -eq 0
 check "1000 updates and their maintenance write at most 2 MiB of WAL" test "$(sql orders "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '$lsn')")" -le 2097152
 check "the table verifies" test "$(sql orders "SELECT count(*) FROM sift.check('orders', true)")" -eq 0
 
-sql orders "CREATE TABLE work (id int)" "CREATE INDEX work_col ON work USING sift_col (id)" >/dev/null || bail "index setup failed"
-job="FROM sift_internal.maint_queue() WHERE relation = 'work_col'::regclass AND job = 'merge'"
-queued_skip() { sql orders "SELECT last_skip $job AND queued"; }
-queue_merge() { [[ $(sql orders "SELECT sift._test_maint_enqueue('work_col'::regclass, 7)") == queued ]]; }
-merge_drained() { [[ $(sql orders "SELECT NOT EXISTS (SELECT 1 $job)") == t ]]; }
+sql orders "CREATE TABLE work (id int)" "CREATE INDEX work_col ON work USING sift_col (id)" \
+	"CREATE INDEX pinned_col ON work USING sift_col (id)" >/dev/null || bail "index setup failed"
+merge_index=work_col
+merge_job() { echo "FROM sift_internal.maint_queue() WHERE relation = '$merge_index'::regclass AND job = 'merge'"; }
+queued_skip() { sql orders "SELECT last_skip $(merge_job) AND queued"; }
+queue_merge() { [[ $(sql orders "SELECT sift._test_maint_enqueue('$merge_index'::regclass, 7)") == queued ]]; }
+merge_drained() { [[ $(sql orders "SELECT NOT EXISTS (SELECT 1 $(merge_job))") == t ]]; }
 
 tap_tx_hold orders heap_lock "BEGIN; LOCK TABLE work IN SHARE MODE"
 queue_merge || bail "enqueue under lock failed"
@@ -54,18 +56,19 @@ wait_for merge_drained 30 || bail "merge did not drain"
 idle_ms=$(sql orders "SELECT (extract(epoch FROM clock_timestamp() - '$idle_at'::timestamptz) * 1000)::int")
 check "merge drains within 1500 ms of foreground completion (${idle_ms} ms)" test "$idle_ms" -le 1500
 
+merge_index=pinned_col
 tap_tx_hold orders snapshot "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT pg_current_snapshot()"
-extent=$(sql orders "SELECT start FROM sift._test_f2_alloc('work_col', 256)") || bail "allocation failed"
-sql orders "SELECT sift._test_f2_release('work_col', $extent, 256, 'now')" >/dev/null || bail "release failed"
+extent=$(sql orders "SELECT start FROM sift._test_f2_alloc('$merge_index', 256)") || bail "allocation failed"
+sql orders "SELECT sift._test_f2_release('$merge_index', $extent, 256, 'now')" >/dev/null || bail "release failed"
 check "the repeatable read snapshot pins the released blocks" \
-	test "$(sql orders "SELECT pending_blocks FROM sift.space('work_col')")" -ge 256
+	test "$(sql orders "SELECT pending_blocks FROM sift.space('$merge_index')")" -ge 256
 queued_at=$(sql orders "SELECT clock_timestamp()")
 queue_merge || bail "enqueue under backpressure failed"
 retry_scheduled() {
 	retry=$(sql orders "SELECT last_skip, next_retry BETWEEN '$queued_at'::timestamptz + interval '5 seconds'
 		AND clock_timestamp() + interval '5 seconds'
 		FROM sift_internal.maint_queue() q CROSS JOIN LATERAL sift.worker_state(q.relation) w
-		WHERE q.relation = 'work_col'::regclass AND q.job = 'merge' AND q.queued AND w.next_retry > clock_timestamp()")
+		WHERE q.relation = '$merge_index'::regclass AND q.job = 'merge' AND q.queued AND w.next_retry > clock_timestamp()")
 	[[ -n $retry ]]
 }
 wait_for retry_scheduled 30 || bail "worker did not schedule the storage retry"
