@@ -175,6 +175,23 @@ VACUUM (FREEZE) dv;
 SELECT delvec_delete(1) \g /dev/null
 VACUUM (FREEZE) dv;
 SELECT delvec_probe(150);
+-- Thirty rows of 20-byte text with a byte cap of 200 seal three granules inside a row cap of 256. Each granule has rows, including the stream with no directory.
+SELECT set_config('sift.test_limits', 'f2_granule_rows=256,granule_bytes_max=200', false) \g /dev/null
+CREATE TABLE dv (id int, k int, v int, t text) WITH (autovacuum_enabled = false);
+INSERT INTO dv SELECT i, i % 4, i, repeat('x', 20) FROM generate_series(1, 30) i;
+VACUUM (FREEZE) dv;
+CREATE INDEX dv_base ON dv USING sift_col (id, k, v, t) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
+DELETE FROM dv WHERE id IN (1, 2);
+SELECT sift.maintain('dv_base') \g /dev/null
+VACUUM (FREEZE) dv;
+CREATE INDEX dv_rollup ON dv USING sift_preagg (k) INCLUDE (v) WITH (base = 'dv_base', granularity = 'granule', refresh = 'manual');
+SELECT problems('dv_rollup', '%');
+REINDEX INDEX dv_base;
+SELECT problems('dv_rollup', '%');
+SELECT check_legacy_delvec('dv_rollup', -1, false) \g /dev/null
+SELECT problems('dv_rollup', '%');
+DROP TABLE dv;
+SELECT set_config('sift.test_limits', '', false) \g /dev/null
 DROP FUNCTION delvec_load(int, int), delvec_delete(int), delvec_probe(int);
 DROP FUNCTION check_legacy_delvec(regclass, int, bool);
 

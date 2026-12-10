@@ -510,10 +510,12 @@ sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, uint32 
 	grows = palloc_array(uint16, Max(h->ngranules, 1));
 	if (packed)
 		memcpy(grows, bytes + h->stream_len, (Size) tail);
+	else if (bare && !sift_dvd_bare_rows(bytes, h->stream_len, grow, nrows, grows))
+		goto done;
 	for (uint32 g = 0; g < h->ngranules; g++)
 	{
-		if (!packed)
-			grows[g] = bare ? sift_dvd_span_rows(g, grow, nrows) : dir[g].nrows;
+		if (!packed && !bare)
+			grows[g] = dir[g].nrows;
 		if (grows[g] == 0 || grows[g] > SIFT_GRANULE_ROWS || (dir != NULL && grows[g] != dir[g].nrows))
 			goto done;
 		rows += grows[g];
