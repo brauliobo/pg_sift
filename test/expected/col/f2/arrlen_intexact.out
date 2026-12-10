@@ -201,7 +201,7 @@ SELECT q, same(q), scan_counts(q) FROM (VALUES
  SELECT count(*) FROM analysis WHERE NOT metrics @> '{"score": 5}'            | same: (16003) | pruned 0, reread 0
  SELECT count(*) FROM analysis WHERE (metrics @> '{"score": 5}') IS NOT TRUE  | same: (16004) | pruned 0, reread 0
  SELECT count(*) FROM analysis WHERE (metrics ->> 'score')::float8 = 5        | same: (10000) | pruned 0, reread 6000
- SELECT count(*) FROM analysis WHERE metrics -> 'score' = '5'                 | same: (4000)  | pruned -, reread 0
+ SELECT count(*) FROM analysis WHERE metrics -> 'score' = '5'                 | same: (4000)  | pruned 0, reread 0
 (7 rows)
 
 -- the member of a map of float8 values: a JSON null equals no number, a missing key is NULL, a document that is no object has no member
