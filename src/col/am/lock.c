@@ -126,13 +126,27 @@ named_parents(Oid child, const char *text)
 	return keys;
 }
 
+/* Share or stronger conflicts with the child build lock. Waiting for it first can cycle. */
+static bool
+parent_held_strong(Oid relid)
+{
+	LOCKTAG		tag;
+	int			count = 0;
+	VirtualTransactionId *held;
+
+	SET_LOCKTAG_RELATION(tag, MyDatabaseId, relid);
+	held = GetLockConflicts(&tag, RowExclusiveLock, &count);
+	pfree(held);
+	return count > 0;
+}
+
 static void
 prelock_parent(const ParentKey *key, const SiftColFormatOps *ops)
 {
 	Relation	parent;
 	Oid			pidx;
 
-	if (CheckRelationOidLockedByMe(key->table, ShareLock, true))
+	if (CheckRelationOidLockedByMe(key->table, ShareLock, true) || parent_held_strong(key->table))
 		return;
 	parent = try_relation_open(key->table, AccessShareLock);
 	if (parent == NULL)
@@ -144,7 +158,8 @@ prelock_parent(const ParentKey *key, const SiftColFormatOps *ops)
 		bool		missing = !ops->journal->ready(parent, index);
 
 		index_close(index, AccessShareLock);
-		if (missing)
+		if (missing && !parent_held_strong(key->table) && !ConditionalLockRelation(parent, ShareLock) &&
+			!parent_held_strong(key->table))
 			LockRelation(parent, ShareLock);
 	}
 	relation_close(parent, AccessShareLock);
@@ -180,13 +195,32 @@ prepare_connect(IndexStmt *stmt)
 	if (ops->journal->ready == NULL)
 		return;
 	child = RangeVarGetRelidExtended(stmt->relation, NoLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
-	if (!OidIsValid(child) || get_rel_relam(child) != HEAP_TABLE_AM_OID)
+	if (!OidIsValid(child) || get_rel_relam(child) != HEAP_TABLE_AM_OID || CheckRelationOidLockedByMe(child, ShareLock, true))
 		return;
 	keys = strcmp(text, "auto") == 0 ? auto_parents(child, stmt->indexParams) : named_parents(child, text);
 	list_sort(keys, parent_key_cmp);
+	/* A later parent would cycle with the build that locks this child first. */
 	foreach_ptr(ParentKey, key, keys)
-		prelock_parent(key, ops);
+		if (key->table < child)
+			prelock_parent(key, ops);
 	list_free_deep(keys);
+}
+
+/* A blocking upgrade queues behind a waiter of the Share already held. */
+static void
+lock_child(IndexStmt *stmt)
+{
+	Oid			child = RangeVarGetRelidExtended(stmt->relation, NoLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
+
+	if (!OidIsValid(child) || !CheckRelationOidLockedByMe(child, ShareLock, true))
+	{
+		(void) RangeVarGetRelidExtended(stmt->relation, ShareRowExclusiveLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
+		return;
+	}
+	if (CheckRelationOidLockedByMe(child, ShareRowExclusiveLock, true) || ConditionalLockRelationOid(child, ShareRowExclusiveLock))
+		return;
+	ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to build the index", get_rel_name(child)),
+					errhint("Run the statement again.")));
 }
 
 void
@@ -249,7 +283,7 @@ sift_col_build_lock(PG_FUNCTION_ARGS)
 	{
 		/* A backend can load pg_sift for the first time through this trigger, after ProcessUtility entered. */
 		prepare_connect(stmt);
-		(void) RangeVarGetRelidExtended(stmt->relation, ShareRowExclusiveLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
+		lock_child(stmt);
 	}
 	PG_RETURN_NULL();
 }

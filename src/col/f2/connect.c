@@ -158,7 +158,8 @@ static const ParentPass give_keys = {key_missing, NULL, give_key};
 static const ParentPass enable_journals = {journal_missing, lock_for_journal, enable_journal};
 
 /*
- * Reserve the parent tables before giving their indexes a key and keeping a lock on them. Ordinary CREATE INDEX locks the parents that need a journal before locking the child.
+ * Reserve the parent tables before giving their indexes a key and keeping a lock on them. Ordinary CREATE INDEX prelocks a parent that precedes the child in OID order when that parent
+ * is not already held in Share or stronger and the child is still open to writers. Every other parent uses the conditional journal lock.
  */
 void
 sift_f2_connect_resolve(Relation heap, Relation index)

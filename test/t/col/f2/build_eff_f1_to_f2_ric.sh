@@ -220,5 +220,64 @@ for child in left_side right_side; do
 	check "$child reciprocal CIC succeeds or reports 55P03" grep -Exq 'cic (00000|55P03)' "$D/$child.out"
 done
 check "the reciprocal builds exercised a conditional lock conflict" grep -qx 'cic 55P03' "$D/left_side.out" "$D/right_side.out"
+sql ric "CREATE TABLE first_side (id int PRIMARY KEY, peer int)" "CREATE TABLE second_side (id int PRIMARY KEY, peer int)" \
+	"INSERT INTO first_side VALUES (1, 1)" "INSERT INTO second_side VALUES (1, 1)" \
+	"CREATE INDEX first_base ON first_side USING sift_col (id)" "CREATE INDEX second_base ON second_side USING sift_col (id)" >/dev/null || bail "reciprocal build setup failed"
+
+relation_waiting() {
+	[[ $(sql ric "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+		WHERE a.application_name = '$1' AND NOT l.granted AND l.relation IN ($2)") == 1 ]]
+}
+
+for side in first_side second_side; do
+	sess_open ric "${side}_gate"
+	sess_say "${side}_gate" "BEGIN; LOCK TABLE $side IN ROW EXCLUSIVE MODE; SELECT 'held';"
+	wait_for "grep -qx held '$D/${side}_gate.out'" 20 || bail "$side writer did not start"
+done
+for pair in 'first_side second_side' 'second_side first_side'; do
+	read -r child target <<<"$pair"
+	sess_open ric "$child"
+	sess_say "$child" "SET application_name = '$child';"
+	sess_say "$child" "CREATE INDEX ${child}_connected ON $child USING sift_col (id, peer) WITH (connect = 'peer -> $target(id)');"
+	sess_say "$child" '\echo build :SQLSTATE'
+	wait_for "relation_waiting '$child' \"'first_side'::regclass, 'second_side'::regclass\"" 20 || bail "$child build did not queue"
+done
+sess_say first_side_gate "COMMIT;"
+sess_close first_side_gate
+wait_for "relation_waiting second_side \"'second_side'::regclass\"" 20 || bail "second build did not reach its child lock"
+sess_say second_side_gate "COMMIT;"
+sess_close second_side_gate
+for side in first_side second_side; do
+	wait_for "grep -q '^build ' '$D/$side.out'" 20 || bail "$side build did not finish"
+	sess_close "$side"
+	diag "$side $(grep '^build ' "$D/$side.out")"
+done
+check "reciprocal ordinary CREATE INDEX returns 55P03 for the blocked build" grep -qx 'build 55P03' "$D/first_side.out"
+check "the other ordinary CREATE INDEX succeeds" grep -qx 'build 00000' "$D/second_side.out"
+check "the blocked reciprocal build reports a retry hint" grep -Fxq 'HINT:  Run the statement again.' "$D/first_side.out"
+
+sql ric "CREATE TABLE source_rows (id int PRIMARY KEY, value int)" "CREATE TABLE linked_rows (id int PRIMARY KEY, source_id int)" \
+	"INSERT INTO source_rows VALUES (1, 1)" "INSERT INTO linked_rows VALUES (1, 1)" \
+	"CREATE INDEX source_base ON source_rows USING sift_col (id)" >/dev/null || bail "child lock setup failed"
+sess_open ric locked_child
+sess_say locked_child "BEGIN; LOCK TABLE linked_rows IN SHARE MODE; SELECT 'held';"
+wait_for "grep -qx held '$D/locked_child.out'" 20 || bail "child SHARE lock was not granted"
+sess_open ric source_writer
+sess_say source_writer "SET application_name = 'source_writer'; BEGIN; UPDATE source_rows SET value = 2 WHERE id = 1;"
+sess_say source_writer "UPDATE linked_rows SET source_id = 1 WHERE id = 1;"
+sess_say source_writer '\echo writer :SQLSTATE'
+wait_for "relation_waiting source_writer \"'linked_rows'::regclass\"" 20 || bail "source writer did not reach the child lock"
+sess_say locked_child "CREATE INDEX linked_col ON linked_rows USING sift_col (id, source_id) WITH (connect = 'source_id -> source_rows(id)');"
+sess_say locked_child '\echo build :SQLSTATE'
+sess_say locked_child "ROLLBACK;"
+wait_for "grep -q '^build ' '$D/locked_child.out'" 20 || bail "build with the pre-held child SHARE lock did not finish"
+wait_for "grep -q '^writer ' '$D/source_writer.out'" 20 || bail "source writer did not finish"
+diag "locked child $(grep '^build ' "$D/locked_child.out"), source $(grep '^writer ' "$D/source_writer.out")"
+check "ordinary CREATE INDEX with the child already locked in SHARE mode returns 55P03" grep -qx 'build 55P03' "$D/locked_child.out"
+check "the source writer can update the child after the build fails" grep -qx 'writer 00000' "$D/source_writer.out"
+check "the build with the child already locked reports a retry hint" grep -Fxq 'HINT:  Run the statement again.' "$D/locked_child.out"
+sess_say source_writer "COMMIT;"
+sess_close source_writer
+sess_close locked_child
 check "ordinary and reciprocal connected builds cause zero deadlocks" test "$(grep -c 'deadlock detected' "$D/postgres.log" || true)" = 0
 finish
