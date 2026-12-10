@@ -147,7 +147,8 @@ typedef struct SiftBuildShared
 {
 	SiftParCommon common;
 	int			nparticipants;
-	Size		budget;				/* per participant, scan */
+	Size		budget;				/* per participant, inverted buffer and run processing */
+	Size		scan_budget;		/* per participant, including scan scratch */
 	Size		spool_offset;
 	Size		unique_offset;
 #ifdef SIFT_TESTING

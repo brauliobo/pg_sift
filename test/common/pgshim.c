@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include <sched.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <fcntl.h>
@@ -19,6 +20,7 @@
 #include "miscadmin.h"
 #include "storage/buffile.h"
 #include "storage/ipc.h"
+#include "storage/spin.h"
 
 #include "bm25/analyze/analyze.h"
 #include "core/cachebudget.h"
@@ -766,6 +768,14 @@ sift_damage_report(Relation index)
 	return 0;
 }
 
+int
+s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
+{
+	while (TAS_SPIN(lock))
+		sched_yield();
+	return 0;
+}
+
 struct BufFile
 {
 	FILE	   *fp;
@@ -873,6 +883,13 @@ BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok
 	if (fp == NULL && missing_ok)
 		return NULL;
 	return buffile_of(fp, "BufFileOpenFileSet");
+}
+
+void
+BufFileExportFileSet(BufFile *file)
+{
+	if (fflush(file->fp) != 0)
+		pgshim_unreached("BufFileExportFileSet");
 }
 
 void

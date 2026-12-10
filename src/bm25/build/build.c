@@ -391,6 +391,7 @@ build_scan(BuildState *bs, Relation heap, IndexInfo *info, TableScanDesc scan, b
 	double		reltuples = table_index_build_scan(heap, bs->index, info, scan != NULL, progress, build_cb, bs, scan);
 
 	flush_page(bs);
+	MemoryContextDelete(bs->scancxt);
 	progress_docs(bs, true);
 	return reltuples;
 }
@@ -413,31 +414,37 @@ init_scan(Relation heap, SiftBuildShared *shared, Snapshot snapshot)
 #define BUILD_SMALL_SLICE	((Size) 640 * 1024)
 #define BUILD_LARGE_BUDGET	((Size) 16 << 20)
 
-static void
-budget_split(Size total, int participants, Size *worker, Size *spool)
+static int
+budget_split(Size total, int requested, bool extra, Size *scan, Size *spool)
 {
 	bool		large = total >= BUILD_LARGE_BUDGET;
+	Size		min_scan = extra ? BUILD_SMALL_SLICE : BUILD_MIN_SLICE;
+	Size		min_spool = total / (large ? 8 : 16);
+	int			participants = Min((Size) requested + 1, (total - min_spool) / min_scan);
+	Size		scan_total;
 
-	*spool = large ? Min(total / 8 * 7, total - participants * BUILD_MIN_SLICE)
-		: total - Min(total / 16 * 15, participants * BUILD_SMALL_SLICE);
-	*worker = MAXALIGN_DOWN((total - *spool) / participants);
-	if (!large)
-		*worker = Min(*worker / 2, (Size) 256 << 10);
+	if (participants < 2)
+		return 0;
+	scan_total = large ? Max(total / 8, participants * min_scan)
+		: Min(total - min_spool, participants * BUILD_SMALL_SLICE);
+	*scan = MAXALIGN_DOWN(scan_total / participants);
+	*spool = total - *scan * participants;
+	return participants - 1;
 }
 
 /* NULL when no worker could be started: the leader then builds alone */
 static SiftParLeader *
-begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size total, bool unique)
+begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size total, bool unique, bool include)
 {
-	int			nworkers = Min(info->ii_ParallelWorkers, (int) ((total - total / 8) / BUILD_MIN_SLICE) - 1);
+	Size		scan_budget,
+				spool_budget;
+	int			nworkers = budget_split(total, info->ii_ParallelWorkers, unique || include, &scan_budget, &spool_budget);
 
 	if (nworkers < 1)
 		return NULL;
 	SiftParLeader *ldr = sift_par_enter(info->ii_Concurrent);
 	Size		scan_end = MAXALIGN(add_size(BUFFERALIGN(sizeof(SiftBuildShared)), table_parallelscan_estimate(heap, ldr->snapshot)));
 	int			participants = nworkers + 1;
-	Size		worker_budget,
-				spool_budget;
 	Size		parts_offset;
 	int			partitions = unique ? Min(participants * 2, UNIQUE_PARTITIONS) : 0;
 	Size		unique_offset;
@@ -446,7 +453,6 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	Size		shared_size;
 	SiftBuildShared *shared;
 
-	budget_split(total, participants, &worker_budget, &spool_budget);
 	unique_offset = scan_end;
 	parts_offset = add_size(unique_offset, mul_size(sizeof(SiftSpoolRef), (Size) participants * partitions));
 	spool_offset = parts_offset;
@@ -461,7 +467,8 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	MemSet(shared, 0, sizeof(SiftBuildShared));
 	shared->common = (SiftParCommon) {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent};
 	shared->nparticipants = participants;
-	shared->budget = worker_budget;
+	shared->scan_budget = scan_budget;
+	shared->budget = total >= BUILD_LARGE_BUDGET ? scan_budget : Min(scan_budget / 2, (Size) 256 << 10);
 	shared->unique_offset = unique_offset;
 	shared->spool_offset = spool_offset;
 #ifdef SIFT_TESTING
@@ -635,8 +642,7 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 #ifdef SIFT_TESTING
 	mem_track(shared, ParallelWorkerNumber);
 #endif
-	/* a worker's budget is a slice of the maintenance memory: the floor is what its buffers (the inverted buffer, the tuple and the runs) take at their smallest */
-	sift_mem_init_sub(&mt_bm25_build_worker, "bm25_build_worker", bs->cxt, false, Max(shared->budget, BUILD_WORKER_FLOOR));
+	sift_mem_init_sub(&mt_bm25_build_worker, "bm25_build_worker", bs->cxt, false, shared->scan_budget);
 	reltuples = build_scan(bs, w.heap, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(shared)), false);
 	sift_mem_assert_within(&mt_bm25_build_worker);
 	hand_over_runs(bs, &parts[ParallelWorkerNumber]);
@@ -719,7 +725,7 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 
 		/* the options are refused here: a worker that refuses them first reports the error to the leader with the context of the worker */
 		sift_analyzer_config_from_index(index, &cfg);
-		ldr = begin_parallel(heap, index, info, f21, total_budget, unique);
+		ldr = begin_parallel(heap, index, info, f21, total_budget, unique, include);
 	}
 	/* A unique index stores one extra term a row, so its buffer is smaller than a plain build's and the peak stays next to it. */
 	build_budget = ldr ? ((SiftBuildShared *) ldr->shared)->budget : (unique ? total_budget * 3 / 8 : total_budget - reserve);
@@ -762,7 +768,6 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 			spill(bs);
 		sift_inv_free(bs->inv);
 		bs->inv = NULL;
-		MemoryContextDelete(bs->scancxt);
 		add_counts(ldr->shared, res->heap_tuples, bs->indexed);
 		export_keys(bs);
 		adopt_runs(ldr, bs, res);

@@ -203,14 +203,6 @@ test_qset_oom_recover(void)
 }
 
 /* An inline writer that saw dsa_state 0 under the spinlock still writes while dsa_lock is ready: a refresh under dsa_lock waits for it */
-int
-s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
-{
-	while (TAS_SPIN(lock))
-		sched_yield();
-	return 0;
-}
-
 static pg_atomic_uint32 writer_held,
 			writer_go;
 

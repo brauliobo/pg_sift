@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 41
+plan 43
 rows=16000
 gate=7910
 node_init be 2 "autovacuum = off
@@ -130,30 +130,38 @@ for range_bytes in 0 4096; do
 done
 
 sql be "ALTER TABLE docs SET (parallel_workers = 128)" >/dev/null || bail "worker fixture failed"
-for mem in 1 16; do
-	fit=$(sql be "SET maintenance_work_mem = '${mem}MB'" "SET max_parallel_maintenance_workers = 128" \
+while read -r mem min_workers max_workers peak_limit; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 128" \
 		"CREATE INDEX docs_workers_idx ON docs USING sift (body)" \
 		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
 			(SELECT count(*) FROM sift.check('docs_workers_idx', true))")
-	diag "128 requested workers at ${mem} MiB (workers, peak, check): $fit"
-	check "16000 rows build at ${mem} MiB with 128 requested workers" bash -c \
-		'[[ $1 =~ ^([0-9]+)\|([0-9]+)kB\|0$ && ${BASH_REMATCH[2]} -le $((1024 * $2)) &&
-			($2 == 1 || ${BASH_REMATCH[1]} -ge 8) ]]' _ "$fit" "$mem"
+	diag "128 requested workers at ${mem} KiB (workers, peak, check): $fit"
+	check "16000 rows build at ${mem} KiB with 128 requested workers" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([0-9]+)kB\|0$ && ($4 == 0 || ${BASH_REMATCH[2]} -le $4) &&
+			${BASH_REMATCH[1]} -ge $2 && ${BASH_REMATCH[1]} -le $3 ]]' _ "$fit" "$min_workers" "$max_workers" "$peak_limit"
 	sql be "DROP INDEX IF EXISTS docs_workers_idx" >/dev/null || bail "drop failed"
-done
+done <<'EOF'
+512   0   0     0
+1024  1   1  1024
+16384 8 128 16384
+EOF
 sql be "ALTER TABLE docs SET (parallel_workers = 2)" >/dev/null || bail "worker fixture cleanup failed"
 
 unique_fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 2000" \
 	"CREATE UNIQUE INDEX distinct_idx ON distinct_keys USING sift (body)" \
 	"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('distinct_idx', true)) = 0" | tail -n 1)
 check "50000 UNIQUE rows fit at 32 MiB and zero temp bytes" test "$unique_fit" = t
-wide_fit=$(sql be "SET maintenance_work_mem = '2MB'" "SET sift.test_build_peak = 0" \
-	"CREATE UNIQUE INDEX wide_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
-	"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
-		(SELECT count(*) FROM sift.check('wide_idx', true))" | tail -n 1)
-diag "wide INCLUDE build (workers, peak, check): $wide_fit"
-check "eight INCLUDE columns and UNIQUE fit in 2 MiB" bash -c \
-	'IFS="|" read -r workers peak findings <<<"$1"; [[ $workers == 2 && $peak =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 2048 && $findings == 0 ]]' _ "$wide_fit"
+for requested in 2 128; do
+	sql be "ALTER TABLE wide SET (parallel_workers = $requested)" >/dev/null || bail "wide worker fixture failed"
+	wide_fit=$(sql be "SET maintenance_work_mem = '2MB'" "SET max_parallel_maintenance_workers = 128" \
+		"CREATE UNIQUE INDEX wide_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
+		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+			(SELECT count(*) FROM sift.check('wide_idx', true))")
+	diag "wide INCLUDE with $requested requested workers (workers, peak, check): $wide_fit"
+	check "eight INCLUDE columns and UNIQUE fit in 2 MiB with $requested workers requested" bash -c \
+		'[[ $1 =~ ^2\|([0-9]+)kB\|0$ && ${BASH_REMATCH[1]} -le 2048 ]]' _ "$wide_fit"
+	sql be "DROP INDEX IF EXISTS wide_idx" >/dev/null || bail "drop failed"
+done
 
 workers=$(sql be "SET sift.test_par_workers = 0" "SET temp_file_limit = '0'" "CREATE UNIQUE INDEX docs_unique ON docs USING sift (body)" \
 	"SELECT current_setting('sift.test_par_workers')" | tail -n 1)

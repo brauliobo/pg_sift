@@ -183,14 +183,6 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 	return parent;
 }
 
-int
-s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
-{
-	while (TAS(lock))
-		;
-	return 0;
-}
-
 /* Mock SiftHitSpill backed by malloc (simulating disk-spilled sorted tuplesort) */
 struct SiftHitSpill
 {

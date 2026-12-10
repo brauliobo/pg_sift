@@ -23,6 +23,7 @@
 #include "bm25/posting/posting.h"
 #include "bm25/posting/int.h"
 #include "bm25/bitmap/bitmap.h"
+#include "core/memtrack.h"
 #include "core/tidbridge.h"
 
 /* In-memory stream writer & reader backing SiftDictWriter / SiftDict */
@@ -57,65 +58,11 @@ sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len)
 	g_buf.len += len;
 }
 
-struct SiftSpool
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {
-	uint8	   *data;
-	Size		len;
-	Size		cap;
-	Size		pos;
-};
-
-SiftSpool *
-sift_spool_begin(void)
-{
-	return palloc0(sizeof(SiftSpool));
-}
-
-SiftSpool *
-sift_spool_pool(SiftSpoolPool *pool)
-{
-	(void) pool;
-	return sift_spool_begin();
-}
-
-void
-sift_spool_write(SiftSpool *sp, const void *data, Size len)
-{
-	if (sp->len + len > sp->cap)
-	{
-		sp->cap = Max(Max((Size) 4096, sp->cap * 2), sp->len + len);
-		sp->data = sp->data ? repalloc_huge(sp->data, sp->cap) : MemoryContextAllocHuge(CurrentMemoryContext, sp->cap);
-	}
-	memcpy(sp->data + sp->len, data, len);
-	sp->len += len;
-}
-
-uint64
-sift_spool_len(const SiftSpool *sp)
-{
-	return (uint64) sp->len;
-}
-
-void
-sift_spool_rewind(SiftSpool *sp)
-{
-	sp->pos = 0;
-}
-
-void
-sift_spool_read(SiftSpool *sp, void *dst, Size len)
-{
-	SIFT_CHECK(sp->pos + len <= sp->len);
-	memcpy(dst, sp->data + sp->pos, len);
-	sp->pos += len;
-}
-
-void
-sift_spool_close(SiftSpool *sp)
-{
-	if (sp->data)
-		pfree(sp->data);
-	pfree(sp);
+	SIFT_CHECK(cls == SIFT_BUDGET_MAINT_MEM && nparticipants == 1 && noperators == 1);
+	return (Size) 64 << 20;
 }
 
 void
@@ -178,7 +125,7 @@ test_dict_64bit_offsets(void)
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
 	memset(&sr, 0, sizeof(sr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, true, (Size) 64 << 20);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, true, (Size) 64 << 20, NULL);
 	for (int i = 0; i < 64; i++)
 	{
 		SiftTermInfo in = {0};
@@ -239,7 +186,7 @@ test_dict_64bit_offsets(void)
 	/* Verify Format 2.0 (32-bit) legacy dict round-trip alongside Format 2.1 */
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, false, (Size) 64 << 20);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, false, (Size) 64 << 20, NULL);
 	cur_off = 0;
 	for (int i = 0; i < 16; i++)
 	{
