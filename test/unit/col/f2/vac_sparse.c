@@ -184,10 +184,8 @@ run_probe_hash_case(int ng, bool check_dv_and_remap)
 	int			nprobes = 0;
 	uint64		probes_done = 0;
 	RecordedDead rd = {0};
-	SiftDv		dv = {.part_gen = 42,.ngranules = ng};
-	SiftDvGran	dvg = {.granule_id = 1,.granule_rows = 1,.ndead = 1};
-	uint16		dv_row = 0;
-	SiftDvXmaxEntry dv_xmax = {InvalidTransactionId, 0};
+	uint64		dv_bits = UINT64CONST(1);
+	SiftDvMask *masks = check_dv_and_remap ? calloc(ng, sizeof(*masks)) : NULL;
 	SiftCdRemap remap_slot = {.part_gen = 42,.granule_id = 2,.row = 0,.new_tid = 999999999ULL,.seq = 1};
 	SiftCdRemapMap rm = {.n = 1,.slot = &remap_slot,.by_new = &remap_slot};
 
@@ -213,16 +211,10 @@ run_probe_hash_case(int ng, bool check_dv_and_remap)
 	probes[nprobes++] = tids[ng - 1];
 	probes[nprobes++] = ((uint64) (ng + 100) << 16) | 7; /* absent */
 
-	if (check_dv_and_remap)
-	{
-		dvg.rows = &dv_row;
-		dvg.xmax = &dv_xmax;
-		dv.ndirty = 1;
-		dv.gran = &dvg;
-	}
+	if (masks != NULL)
+		masks[1] = (SiftDvMask) {.bits = &dv_bits,.ndead = 1};
 
-	sift_vac_sparse_probe_hash(&fake_rel, &part, &desc, dir,
-							   check_dv_and_remap ? &dv : NULL,
+	sift_vac_sparse_probe_hash(&fake_rel, &part, &desc, dir, masks,
 							   check_dv_and_remap ? &rm : NULL,
 							   probes, nprobes, record_cb, &rd, &probes_done);
 
@@ -239,6 +231,7 @@ run_probe_hash_case(int ng, bool check_dv_and_remap)
 		SIFT_CHECKF(rd.n == 4, "expected 4 live hits, got %d", rd.n);
 	}
 	pfree(sec);
+	free(masks);
 	free(tids);
 	free(gstart);
 	free(dir);
