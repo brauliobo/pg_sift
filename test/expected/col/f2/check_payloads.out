@@ -194,6 +194,33 @@ SELECT problems('pc_sort', '%');
 (1 row)
 
 DROP TABLE pc;
+-- A granule pre-aggregate keeps its deletion vector after REINDEX drops the base directory. The section is only the stream, so the entries are what a check can still read.
+CREATE FUNCTION check_legacy_delvec(regclass, int) RETURNS void AS '$libdir/pg_sift', 'sift_test_check_legacy_delvec' LANGUAGE C STRICT;
+CREATE TABLE dv (id int, k int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO dv SELECT i, i % 4, i FROM generate_series(1, 64) i;
+VACUUM (FREEZE) dv;
+CREATE INDEX dv_base ON dv USING sift_col (id, k, v) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
+DELETE FROM dv WHERE id <= 2;
+SELECT sift.maintain('dv_base') \g /dev/null
+VACUUM (FREEZE) dv;
+CREATE INDEX dv_rollup ON dv USING sift_preagg (k) INCLUDE (v) WITH (base = 'dv_base', granularity = 'granule', refresh = 'manual');
+REINDEX INDEX dv_base;
+SELECT check_legacy_delvec('dv_rollup', -1) \g /dev/null
+SELECT problems('dv_rollup', '%');
+ problems 
+----------
+ 0 none
+(1 row)
+
+SELECT check_legacy_delvec('dv_rollup', 256) \g /dev/null
+SELECT problems('dv_rollup', '%lists a dead row out of order or out of range%');
+ problems 
+----------
+ 1 true
+(1 row)
+
+DROP TABLE dv;
+DROP FUNCTION check_legacy_delvec(regclass, int);
 -- a batch of the micro-slab that claims rows it does not hold
 CREATE TABLE sl (id int, n bigint) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO sl SELECT i, i * 7 FROM generate_series(1, 50) i;

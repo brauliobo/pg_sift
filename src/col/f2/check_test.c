@@ -12,7 +12,9 @@
 #include "col/f2/key/marks.h"
 #include "col/f2/l0/href.h"
 #include "col/f2/l0/shard_dir.h"
+#include "col/f2/del/delvec.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
@@ -20,6 +22,7 @@
 #include "table/f2/blob.h"
 
 PG_FUNCTION_INFO_V1(sift_test_check_flip);
+PG_FUNCTION_INFO_V1(sift_test_check_legacy_delvec);
 PG_FUNCTION_INFO_V1(sift_test_check_rewrite);
 
 typedef struct First
@@ -102,19 +105,104 @@ slab_heapref(Relation rel)
 }
 
 static const SiftPart *
-first_projection_part(Relation rel)
+first_derived_part(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftDerivedLedger ledger;
 
 	if (!sift_am_is_derived(meta.common.am_kind))
-		elog(ERROR, "the relation is not a derived projection");
+		elog(ERROR, "the relation is not a derived index");
 	sift_derived_ledger_read(rel, &meta, &ledger, false);
 	for (int i = 0; i < ledger.n; i++)
 		if (ledger.records[i].part.part_gen != 0)
 			return sift_part_open(rel, ledger.records[i].part.header_blk, ledger.records[i].part.part_gen, sift_derived_part_id(rel));
-	elog(ERROR, "the relation has no projection part");
+	elog(ERROR, "the relation has no derived part");
 	pg_unreachable();
+}
+
+static char *
+derived_image(const SiftPart *part, Page page)
+{
+	char	   *data = SiftPageGetData(page);
+
+	if (part->is_packed)
+		data += ((SiftPackedPageData *) data)->slots[part->pack_slot].off;
+	return data;
+}
+
+static const SiftPart *
+delvec_part(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftDerivedLedger ledger;
+
+	if (!sift_am_is_derived(meta.common.am_kind))
+		elog(ERROR, "the relation is not a derived index");
+	sift_derived_ledger_read(rel, &meta, &ledger, false);
+	for (int i = 0; i < ledger.n; i++)
+	{
+		const SiftPart *part;
+
+		if (ledger.records[i].part.part_gen == 0)
+			continue;
+		part = sift_part_open(rel, ledger.records[i].part.header_blk, ledger.records[i].part.part_gen, sift_derived_part_id(rel));
+		if (sift_part_section(part, SEC_DELVEC) != NULL)
+			return part;
+	}
+	elog(ERROR, "the relation has no deletion vector");
+	pg_unreachable();
+}
+
+Datum
+sift_test_check_legacy_delvec(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	int			first_row = PG_GETARG_INT32(1);
+	const SiftPart *part = delvec_part(rel);
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DELVEC);
+	Buffer		buf, dbuf = InvalidBuffer;
+	Page		page;
+	char	   *image, *base;
+	SiftSecDirEntry *entry;
+	SiftDvHeaderData *hdr;
+	SiftDvGranuleEntry *gran;
+
+	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+		elog(ERROR, "the test requires an uncompressed deletion vector");
+	buf = sift_blk_read(rel, part->header_blk, BUFFER_LOCK_EXCLUSIVE);
+	page = BufferGetPage(buf);
+	image = derived_image(part, page);
+	entry = (SiftSecDirEntry *) (image + part->hdr.secdir_off) + (sec - part->secdir);
+	if (entry->flags & SIFT_SEC_FLAG_INLINE)
+		base = image + entry->off;
+	else if (SIFT_PAYLOAD_OFF(entry->off) + entry->len > SIFT_PAGE_PAYLOAD)
+		elog(ERROR, "the deletion vector spans a page");
+	else
+	{
+		dbuf = sift_blk_read(rel, sift_part_page_block(part, SIFT_PAYLOAD_PAGE(entry->off)), BUFFER_LOCK_EXCLUSIVE);
+		base = SiftPageGetData(BufferGetPage(dbuf)) + SIFT_PAYLOAD_OFF(entry->off);
+	}
+	hdr = (SiftDvHeaderData *) base;
+	gran = (SiftDvGranuleEntry *) (hdr + 1);
+	if (hdr->ndirty_granules != 1 || (gran->kind & SIFT_DVG_KIND_MASK) != SIFT_DV_ARRAY16 || gran->ndead != 2)
+		elog(ERROR, "the test requires one granule with two dead rows (granules %u kind %u ndead %u len %u stream %u)",
+			 hdr->ndirty_granules, gran->kind, gran->ndead, (unsigned) entry->len, hdr->stream_len);
+	if (first_row >= 0)
+		memcpy(base + gran->payload_off, &(uint16) {(uint16) first_row}, sizeof(uint16));
+	hdr->crc32c = sift_crc32c((char *) hdr + 12, hdr->stream_len - 12);
+	entry->len = hdr->stream_len;
+	entry->crc32c = sift_crc32c(hdr, entry->len);
+	if (dbuf != InvalidBuffer)
+	{
+		sift_page_seal(BufferGetPage(dbuf));
+		MarkBufferDirty(dbuf);
+		UnlockReleaseBuffer(dbuf);
+	}
+	sift_page_seal(page);
+	MarkBufferDirty(buf);
+	UnlockReleaseBuffer(buf);
+	relation_close(rel, NoLock);
+	PG_RETURN_VOID();
 }
 
 static const SiftPart *
@@ -181,7 +269,7 @@ sift_test_check_flip(PG_FUNCTION_ARGS)
 			what = flip_chunk(rel, first_part(rel).part, col, off);
 			break;
 		case 1:
-			what = flip_chunk(rel, first_projection_part(rel), col, off);
+			what = flip_chunk(rel, first_derived_part(rel), col, off);
 			break;
 		case 2:
 			{

@@ -497,30 +497,28 @@ sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const S
 							const SiftDvOps *ops, const char **why)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	uint64		tail, rows = 0;
-	bool		packed;
+	const bool head = len >= sizeof(*h) && h->stream_len >= sizeof(*h) && (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
+	const uint64 tail = head ? (uint64) h->ngranules * sizeof(uint16) : 0;
+	const bool packed = head && len == h->stream_len + tail;
+	const bool bare = head && !packed && dir == NULL && len == h->stream_len;
+	uint64		rows = 0;
 	uint16	   *grows;
 	SiftDv	   *dv = NULL;
-
 	*why = "the packed deletion vector has invalid base granule row counts";
-	if (len < sizeof(*h) || (h->flags & SIFT_DV_FLAG_DELTA_TAIL) || h->stream_len < sizeof(*h))
+	if (!packed && !bare && !(head && dir != NULL && len == h->stream_len))
 		return NULL;
-	tail = (uint64) h->ngranules * sizeof(uint16);
-	packed = len == h->stream_len + tail;
-	if (!packed && !(dir != NULL && len == h->stream_len))
-		return NULL;
-	grows = palloc_array(uint16, h->ngranules);
+	grows = palloc_array(uint16, Max(h->ngranules, 1));
 	if (packed)
 		memcpy(grows, bytes + h->stream_len, (Size) tail);
 	for (uint32 g = 0; g < h->ngranules; g++)
 	{
 		if (!packed)
-			grows[g] = dir[g].nrows;
+			grows[g] = bare ? (uint16) Min(nrows, (uint64) SIFT_GRANULE_ROWS) : dir[g].nrows;
 		if (grows[g] == 0 || grows[g] > SIFT_GRANULE_ROWS || (dir != NULL && grows[g] != dir[g].nrows))
 			goto done;
 		rows += grows[g];
 	}
-	if (rows == nrows)
+	if (bare || rows == nrows)
 		dv = sift_dvd_deserialize(bytes, h->stream_len, h->part_gen, h->dv_gen, grows, ops, why);
 done:
 	pfree(grows);
