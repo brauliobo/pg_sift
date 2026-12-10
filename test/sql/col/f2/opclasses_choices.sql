@@ -93,7 +93,10 @@ INSERT INTO ocf SELECT g, timestamp '2020-01-01' + g * interval '1 hour', g % 10
 SELECT value LIKE '1 partitions hold rows in an L0 slab%' AS in_slab FROM sift.index_choices('ocf_col') WHERE choice = 'l0_slab';
 SELECT * FROM oc_report('ocf_col') WHERE what = 'sections sum';
 INSERT INTO ocf SELECT g, timestamp '2020-01-01' + g * interval '1 hour', g % 100, g * 1.5, md5(g::text) FROM generate_series(21, 3000) g;
-SELECT sift.maintain('ocf_col');
+SELECT pg_relation_size('ocf_col') / current_setting('block_size')::int AS ocf_blocks_before \gset
+SELECT busy, dead_rows, promoted, merged, blocks_before = :ocf_blocks_before AS before_ok,
+	blocks_after = pg_relation_size('ocf_col') / current_setting('block_size')::int AS after_ok
+FROM sift.maintain('ocf_col');
 SELECT * FROM oc_report('ocf_col');
 SELECT choice, value ~ '^[a-z0-9_]+ x[0-9]+' AS names_encodings, cost ~ '^[0-9]+ bytes$' AS has_cost FROM sift.index_choices('ocf_col') WHERE choice LIKE 'encoding(%' ORDER BY choice;
 CREATE INDEX ocf_keyed ON ocf USING sift_col (id, ts, v, n, t) WITH (key_order = 'ts');

@@ -135,10 +135,13 @@ SELECT * FROM oc_report('ocf_col') WHERE what = 'sections sum';
 (1 row)
 
 INSERT INTO ocf SELECT g, timestamp '2020-01-01' + g * interval '1 hour', g % 100, g * 1.5, md5(g::text) FROM generate_series(21, 3000) g;
-SELECT sift.maintain('ocf_col');
-    maintain     
------------------
- (f,0,1,0,10,29)
+SELECT pg_relation_size('ocf_col') / current_setting('block_size')::int AS ocf_blocks_before \gset
+SELECT busy, dead_rows, promoted, merged, blocks_before = :ocf_blocks_before AS before_ok,
+	blocks_after = pg_relation_size('ocf_col') / current_setting('block_size')::int AS after_ok
+FROM sift.maintain('ocf_col');
+ busy | dead_rows | promoted | merged | before_ok | after_ok 
+------+-----------+----------+--------+-----------+----------
+ f    |         0 |        1 |      0 | t         | t
 (1 row)
 
 SELECT * FROM oc_report('ocf_col');
