@@ -127,7 +127,7 @@ vendor
 (5 rows)
 SELECT ddl FROM sift.suggest_indexes()
 WHERE ddl LIKE '% USING sift_preagg (vendor)%' AND ddl LIKE '%measures = ''count(*)''%' LIMIT 1 \gexec
-CREATE INDEX ON public.review_orders USING sift_preagg (vendor) WITH (measures = 'count(*)', base = 'review_base')
+CREATE INDEX ON public.review_orders USING sift_preagg (vendor) WITH (measures = 'count(*)', base = 'public.review_base')
 SELECT count(*) = 1 AS group_index_created
 FROM pg_indexes WHERE tablename = 'review_orders' AND indexdef LIKE '%measures=%count(*)%';
 group_index_created
