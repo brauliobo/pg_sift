@@ -185,13 +185,78 @@ DELETE FROM dv WHERE id IN (1, 2);
 SELECT sift.maintain('dv_base') \g /dev/null
 VACUUM (FREEZE) dv;
 CREATE INDEX dv_rollup ON dv USING sift_preagg (k) INCLUDE (v) WITH (base = 'dv_base', granularity = 'granule', refresh = 'manual');
-SELECT problems('dv_rollup', '%');
+SELECT problems('dv_rollup', '%') AS problems \gset
+\echo :problems
 REINDEX INDEX dv_base;
-SELECT problems('dv_rollup', '%');
+SELECT problems('dv_rollup', '%') AS problems \gset
+\echo :problems
 SELECT check_legacy_delvec('dv_rollup', -1, false) \g /dev/null
-SELECT problems('dv_rollup', '%');
+SELECT problems('dv_rollup', '%') AS problems \gset
+\echo :problems
 DROP TABLE dv;
 SELECT set_config('sift.test_limits', '', false) \g /dev/null
+-- A byte cap seals every granule short of the row cap. The dead row is past the uniform tail of the last granule, and the stream with no directory still accepts it.
+CREATE FUNCTION seal_load(rel text, n int, cap int, wide int, cut int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM set_config('sift.test_limits', format('f2_granule_rows=256,granule_bytes_max=%s', cap), false);
+	EXECUTE format('CREATE TABLE %I (entity_id int, event_date int, body text) WITH (autovacuum_enabled = false)', rel);
+	EXECUTE format('INSERT INTO %I SELECT i, i, repeat(%L, CASE WHEN i <= %s THEN %s ELSE 10 END) FROM generate_series(1, %s) i', rel, 'n', cut, wide, n);
+END $$;
+CREATE FUNCTION seal_delete(rel text, dead int) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+	idx text := rel || '_base';
+BEGIN
+	EXECUTE format('CREATE INDEX %I ON %I USING sift_col (entity_id, event_date, body) WITH (key_order = ''entity_id'', preagg = ''off'', track_changes = ''ctid'')', idx, rel);
+	EXECUTE format('DELETE FROM %I WHERE entity_id IN (%s, %s)', rel, dead, dead + 1);
+	PERFORM sift.maintain(idx);
+END $$;
+CREATE FUNCTION seal_probe(rel text, corrupt int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	roll text := rel || '_roll';
+	pat text := CASE WHEN corrupt < 0 THEN '%' ELSE '%lists a dead row out of order or out of range%' END;
+	dir text;
+	tail text;
+	bare text;
+BEGIN
+	EXECUTE format('CREATE INDEX %I ON %I USING sift_preagg (event_date) INCLUDE (entity_id) WITH (base = %L, granularity = ''granule'', refresh = ''manual'')', roll, rel, rel || '_base');
+	IF corrupt >= 0 THEN
+		PERFORM check_legacy_delvec(roll::regclass, corrupt, true);
+	END IF;
+	dir := problems(roll::regclass, pat);
+	EXECUTE format('REINDEX INDEX %I', rel || '_base');
+	tail := problems(roll::regclass, pat);
+	PERFORM check_legacy_delvec(roll::regclass, -1, false);
+	bare := problems(roll::regclass, pat);
+	EXECUTE format('DROP TABLE %I', rel);
+	PERFORM set_config('sift.test_limits', '', false);
+	RETURN dir || ' ' || tail || ' ' || bare;
+END $$;
+SELECT seal_load('orders', 360, 1800, 10, 360) \g /dev/null
+VACUUM (FREEZE) orders;
+SELECT seal_delete('orders', 331) \g /dev/null
+VACUUM (FREEZE) orders;
+SELECT seal_probe('orders', -1) AS orders \gset
+\echo :orders
+SELECT seal_load('events', 540, 1800, 10, 540) \g /dev/null
+VACUUM (FREEZE) events;
+SELECT seal_delete('events', 461) \g /dev/null
+VACUUM (FREEZE) events;
+SELECT seal_probe('events', -1) AS events \gset
+\echo :events
+SELECT seal_load('items', 280, 2000, 20, 100) \g /dev/null
+VACUUM (FREEZE) items;
+SELECT seal_delete('items', 201) \g /dev/null
+VACUUM (FREEZE) items;
+SELECT seal_probe('items', -1) AS items \gset
+\echo :items
+-- The rewritten offset fits a shorter earlier granule. The last stored row still fits the uniform tail, so the directory, the stored counts and the stream reject it.
+SELECT seal_load('facts', 360, 1800, 10, 360) \g /dev/null
+VACUUM (FREEZE) facts;
+SELECT seal_delete('facts', 181) \g /dev/null
+VACUUM (FREEZE) facts;
+SELECT seal_probe('facts', 200) AS facts \gset
+\echo :facts
+DROP FUNCTION seal_load(text, int, int, int, int), seal_delete(text, int), seal_probe(text, int);
 DROP FUNCTION delvec_load(int, int), delvec_delete(int), delvec_probe(int);
 DROP FUNCTION check_legacy_delvec(regclass, int, bool);
 

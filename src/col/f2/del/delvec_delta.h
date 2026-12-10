@@ -106,10 +106,35 @@ sift_dvd_bare_need(const char *bytes, uint32 len, const SiftDvGranuleEntry *e)
 	return 0;
 }
 
+/* True when every well-formed dead row sits in grows. A bad entry is left for the decoder. */
+static inline bool
+sift_dvd_bare_fit(const char *bytes, uint32 len, const uint16 *grows)
+{
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
+	const SiftDvGranuleEntry *ent;
+
+	if (h->ndirty_granules > h->ngranules || sizeof(*h) + (uint64) h->ndirty_granules * sizeof(*ent) > len)
+		return false;
+	ent = (const SiftDvGranuleEntry *) (bytes + sizeof(*h));
+	for (uint32 i = 0; i < h->ndirty_granules; i++)
+	{
+		uint32		id = ent[i].granule_id;
+		uint16		kind = ent[i].kind & SIFT_DVG_KIND_MASK;
+		uint32		need = id < h->ngranules && (i == 0 || id > ent[i - 1].granule_id) ? sift_dvd_bare_need(bytes, len, &ent[i]) : 0;
+
+		if (need == 0)
+			continue;
+		if (need > grows[id] || (kind == SIFT_DV_ALL_DEAD && need != grows[id]))
+			return false;
+	}
+	return true;
+}
+
 /*
- * Widths of a bare stream, written to grows[ngranules]. The stride is those widths when it accounts for every row and leaves no granule empty.
- * A granule sealed short of grow still has rows, so a later granule is not empty: the stride would invent one. Each granule then has at least one row,
- * a wholly dead granule has exactly its dead rows, every other dead row fits, and the rows that remain fill those granules up to grow.
+ * Widths of a bare stream, written to grows[ngranules]. The stride is those widths when it accounts for every row, leaves no granule empty, and
+ * holds every dead row. A byte cap can seal an earlier granule short of that stride, so the last granule is wider than the remainder and the stride
+ * clips a dead row there. Each granule then has at least one row, a wholly dead granule has exactly its dead rows, every other dead row fits, and
+ * the rows that remain fill those granules up to grow. The widths are one assignment: a row that fits only another does not.
  */
 static inline bool
 sift_dvd_bare_rows(const char *bytes, uint32 len, uint32 grow, uint64 nrows, uint16 *grows)
@@ -127,7 +152,8 @@ sift_dvd_bare_rows(const char *bytes, uint32 len, uint32 grow, uint64 nrows, uin
 			goto sealed_short;
 		sum += grows[g];
 	}
-	return sum == nrows;
+	if (sum == nrows && sift_dvd_bare_fit(bytes, len, grows))
+		return true;
 
 sealed_short:
 	if (grow < 1 || grow > SIFT_GRANULE_ROWS || nrows < h->ngranules || nrows > (uint64) h->ngranules * grow ||
