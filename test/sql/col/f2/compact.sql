@@ -173,6 +173,81 @@ RESET maintenance_work_mem;
 RESET sift.async_maintenance;
 DROP TABLE fold_mem;
 
+\pset format unaligned
+SET sift.async_maintenance = off;
+SET maintenance_work_mem = '32MB';
+CREATE TABLE keep_level (id bigint, batch int, pad text);
+CREATE FUNCTION pg_temp.part_payload(id bigint, batch int) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+	SELECT string_agg(encode(sha512(int8send(id * 1000 + batch * 10 + g)), 'hex'), '' ORDER BY g)
+	FROM generate_series(1, 8) g
+$$;
+INSERT INTO keep_level SELECT id, 0, pg_temp.part_payload(id, 0) FROM generate_series(1, 14000) id;
+CREATE INDEX keep_level_i ON keep_level USING sift_col (id, pad) WITH (key_order = 'id', preagg = 'off');
+SET maintenance_work_mem = '128MB';
+DO $$
+BEGIN
+	FOR b IN 1 .. 3 LOOP
+		FOR c IN 0 .. 8 + 2 * b LOOP
+			INSERT INTO keep_level
+			SELECT id, b, pg_temp.part_payload(id, b) FROM generate_series(c * 900 + 1, (c + 1) * 900) id;
+			COMMIT;
+			PERFORM sift._test_f2_slab_flush('keep_level_i', 1, NULL);
+			COMMIT;
+		END LOOP;
+		PERFORM sift._test_f2_compact('keep_level_i', 1, NULL, array_agg(part_gen))
+		FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE level = 0;
+		COMMIT;
+	END LOOP;
+END $$;
+DELETE FROM keep_level WHERE batch = 3 AND id <= 1500;
+SELECT count(*) = 4 AND count(*) FILTER (WHERE level = 2) = 1 AND count(*) FILTER (WHERE ndead * 10 >= nrows) = 1 AS layout
+FROM sift._test_f2_parts('keep_level_i', 1, NULL);
+SELECT array_agg(round(bytes / 1048576.0)::int ORDER BY bytes) = ARRAY[5, 6, 7] AS l1_sizes
+FROM sift.parts('keep_level_i') WHERE level = 1;
+SELECT part_gen AS dirty_gen FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE ndead * 10 >= nrows \gset
+SET maintenance_work_mem = '32MB';
+SELECT bool_or(step = 'done') AS reached_done
+FROM (SELECT sift._test_f2_compact_step('keep_level_i', 1, 1) AS step FROM generate_series(1, 4)) steps;
+SELECT bool_and(ndead = 0 AND part_gen <> :dirty_gen) AND sum(nrows) = 47600 AS rewrote_dirty_part
+FROM sift._test_f2_parts('keep_level_i', 1, NULL);
+RESET maintenance_work_mem;
+DROP TABLE keep_level;
+
+CREATE TABLE join_budget (id bigint, label text, value_num bigint, set_id bigint);
+CREATE INDEX join_budget_i ON join_budget USING sift_col (id, label, value_num, set_id) WITH (key_order = 'id', preagg = 'off');
+SELECT count(sift._test_f2_add_part('join_budget_i', 1, NULL, 64, g * 64, g * 64 + 1, 0, 1)) AS inputs
+FROM generate_series(1, 4) g;
+SELECT count(*) FILTER (WHERE c.done) AS frozen_parts
+FROM sift._test_f2_parts('join_budget_i', 1, NULL) p
+CROSS JOIN LATERAL sift._test_f2_compact('join_budget_i', 1, NULL, ARRAY[p.part_gen]) c;
+CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint)
+	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
+SELECT NOT more AND step_bytes - wal_bytes = (64 << 20) - 8192 AS yielded
+FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 8192);
+SELECT step_bytes - wal_bytes > (64 << 20) - 65536 AS joined_within_remaining_budget
+FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 65536);
+SELECT count(*) < 4 AND sum(nrows) = 256 AS joined
+FROM sift._test_f2_parts('join_budget_i', 1, NULL);
+DROP TABLE join_budget;
+
+CREATE TABLE settled_delta (id int PRIMARY KEY, v int);
+INSERT INTO settled_delta SELECT i, i FROM generate_series(1, 10000) i;
+CREATE INDEX settled_delta_i ON settled_delta USING sift_col (id, v) WITH (key_order = 'id', track_changes = 'id', preagg = 'off');
+UPDATE settled_delta SET v = -v WHERE id = 1;
+SELECT sift.col_maintain('settled_delta_i') IS NOT NULL AS settled;
+SELECT bytes > 0 AS patch_kept FROM sift.index_size_breakdown('settled_delta_i') WHERE category = 'col_delta';
+INSERT INTO settled_delta SELECT i, i FROM generate_series(10001, 15000) i;
+SELECT sift._test_maint_workers_hold(256) > 0 AS workers_held;
+SET sift.async_maintenance = on;
+SELECT sift._test_f2_compact_step('settled_delta_i', 1, 1) AS step;
+SET sift.async_maintenance = off;
+SELECT count(*) = 0 AS no_rewrite_queued FROM sift_internal.maint_queue()
+WHERE relation = 'settled_delta_i'::regclass AND job = 'compact_l2';
+SELECT sift._test_maint_workers_hold(0) AS workers_released;
+DROP TABLE settled_delta;
+RESET sift.async_maintenance;
+\pset format aligned
+
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

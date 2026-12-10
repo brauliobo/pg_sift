@@ -260,7 +260,7 @@ group_slots(const PackCand *c, int n, PackGroup *groups)
 
 /* The slots of a batch leave their pages in one commit of the manifest for all their partitions (those whose compaction is not running): the parts swapped */
 static int
-swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx,
+swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live, MemoryContext live_cx,
 			  SiftUncommittedGuard *guard, volatile bool *committed)
 {
 	PackGroup	groups[SIFT_PACKED_MAX_SLOTS];
@@ -311,7 +311,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 			sift_uncommitted_guard_disarm(guard);
 			SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
 
-			if (*live_valid)
+			if (live->slots != NULL)
 			{
 				if (committed_ver == live->version + 1)
 				{
@@ -323,7 +323,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 					live->version = committed_ver;
 				}
 				else
-					*live_valid = false;
+					sift_live_packed_set_free(live);
 			}
 		}
 	}
@@ -342,7 +342,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 }
 
 static int
-pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx)
+pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, MemoryContext live_cx)
 {
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
 	BlockNumber blk;
@@ -374,20 +374,19 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *
 
 				split_locked = true;
 				cur_ver = sift_col_meta_read(rel).manifest_version;
-				if (!*live_valid || live->version != cur_ver)
+				if (live->slots == NULL || live->version != cur_ver)
 				{
 					MemoryContext prev = MemoryContextSwitchTo(live_cx);
 
-					if (*live_valid)
+					if (live->slots != NULL)
 						sift_live_packed_set_free(live);
 					sift_live_packed_set_build(rel, live);
 					MemoryContextSwitchTo(prev);
-					*live_valid = true;
 				}
 			}
 		}
 		if (!from_packed || split_locked)
-			swapped = swap_to_slots(rel, c, n, blk, live, live_valid, live_cx, &guard, &committed);
+			swapped = swap_to_slots(rel, c, n, blk, live, live_cx, &guard, &committed);
 	}
 	PG_CATCH();
 	{
@@ -413,29 +412,33 @@ static int
 pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 {
 	int			packed = 0;
-	MemoryContext live_cx = CurrentMemoryContext;
-	MemoryContext tmp = sift_mem_allocset_create(live_cx, "sift pack batch");
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext live_cx = sift_mem_allocset_create(caller, "sift pack batch");
 	SiftLivePackedSet live = {0};
-	bool		live_valid = false;
+	const uint64 budget = sift_f2_step_budget();
 
-	uint64		budget = sift_f2_step_budget();
+	PG_TRY();
+	{
+		MemoryContext tmp = sift_mem_allocset_create(live_cx, "sift pack bin");
 
-	for (int b = 0, at = 0; b < nbins && !sift_maint_step_spent(budget); at += bins[b++].n)
-		if (bins[b].n >= SIFT_PACKED_MIN_BATCH && source_pages(cands + at, bins[b].n) >= 2)
-		{
-			MemoryContext old;
-
-			sift_maint_stage(SIFT_PHASE_PACK_TAILS, b, nbins);
-			old = MemoryContextSwitchTo(tmp);
-			packed += pack_bin(rel, cands + at, bins[b].n, &live, &live_valid, live_cx);
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(tmp);
-			sift_vacuum_delay_point();
-			sift_f2_pace_pay();
-		}
-	if (live_valid)
-		sift_live_packed_set_free(&live);
-	MemoryContextDelete(tmp);
+		for (int b = 0, at = 0; b < nbins && !sift_maint_step_spent(budget); at += bins[b++].n)
+			if (bins[b].n >= SIFT_PACKED_MIN_BATCH && source_pages(cands + at, bins[b].n) >= 2)
+			{
+				sift_maint_stage(SIFT_PHASE_PACK_TAILS, b, nbins);
+				MemoryContextSwitchTo(tmp);
+				packed += pack_bin(rel, cands + at, bins[b].n, &live, live_cx);
+				MemoryContextSwitchTo(caller);
+				MemoryContextReset(tmp);
+				sift_vacuum_delay_point();
+				sift_f2_pace_pay();
+			}
+	}
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(caller);
+		MemoryContextDelete(live_cx);
+	}
+	PG_END_TRY();
 	return packed;
 }
 
@@ -476,24 +479,33 @@ void
 sift_compact_rehome_packed(Relation rel, BlockNumber from)
 {
 	MemoryContext caller = CurrentMemoryContext;
-	MemoryContext scratch = sift_mem_allocset_create(caller, "sift packed rehome");
-	int n;
-	PackCand *cands = survey(rel, from, &n);
-	SiftLivePackedSet live = {0};
-	bool live_valid = false;
+	MemoryContext live_cx = sift_mem_allocset_create(caller, "sift packed rehome");
 
-	for (int i = 0, j; i < n; i = j)
+	PG_TRY();
 	{
-		for (j = i + 1; j < n && cands[j].from == cands[i].from; j++)
-			;
-		MemoryContextSwitchTo(scratch);
-		if (pack_bin(rel, cands + i, j - i, &live, &live_valid, caller) > 0)
-			(void) sift_fsm_reclaim_exclusive(rel, true);
-		MemoryContextSwitchTo(caller);
-		MemoryContextReset(scratch);
+		SiftLivePackedSet live = {0};
+		MemoryContext scratch = sift_mem_allocset_create(live_cx, "sift packed rehome bin");
+		PackCand   *cands;
+		int			n;
+
+		MemoryContextSwitchTo(live_cx);
+		cands = survey(rel, from, &n);
+
+		for (int i = 0, j; i < n; i = j)
+		{
+			for (j = i + 1; j < n && cands[j].from == cands[i].from; j++)
+				;
+			MemoryContextSwitchTo(scratch);
+			if (pack_bin(rel, cands + i, j - i, &live, live_cx) > 0)
+				(void) sift_fsm_reclaim_exclusive(rel, true);
+			MemoryContextSwitchTo(live_cx);
+			MemoryContextReset(scratch);
+		}
 	}
-	if (live_valid)
-		sift_live_packed_set_free(&live);
-	pfree(cands);
-	MemoryContextDelete(scratch);
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(caller);
+		MemoryContextDelete(live_cx);
+	}
+	PG_END_TRY();
 }

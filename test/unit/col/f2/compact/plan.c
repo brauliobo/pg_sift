@@ -389,6 +389,54 @@ test_single_dead_l0(void)
 	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false));
 }
 
+static void
+test_l1_keep_level(void)
+{
+	Parts ps = {0};
+	SiftCompactChain chain = {.mode = SIFT_COMPACT_LIGHT};
+	SiftPartDesc *dirty;
+	int ng;
+
+	add_part(&ps, 1, 5 * MB, 0, 99);
+	add_part(&ps, 1, 6 * MB, 0, 99);
+	dirty = add_part(&ps, 1, 7 * MB, 0, 99);
+	dirty->ndead = dirty->nrows / 10 + 1;
+	add_part(&ps, 2, 12 * MB, 0, 99);
+	const SiftCompactGroup *g = sift_compact_plan_chained(ps.d, ps.n, 8 * MB, 0, &chain, &ng);
+
+	SIFT_CHECK(ng == 1 && g->n == 1 && g->keep_level && g->gens[0] == dirty->part_gen);
+	dirty->ndead = 0;
+	sift_compact_plan_chained(ps.d, ps.n, 8 * MB, 0, &chain, &ng);
+	SIFT_CHECK(ng == 0);
+}
+
+static void
+test_join_output_budget(void)
+{
+	const int nparts = 4200;
+	const uint64 budget = 32 * MB - BLCKSZ;
+	SiftPartDesc *parts = palloc0(nparts * sizeof(*parts));
+	int ng;
+	int joined = 0;
+
+	for (int i = 0; i < nparts; i++)
+	{
+		parts[i] = (SiftPartDesc) {.part_gen = i + 1,.level = 2,.nbytes = 2048,.flags = SIFT_PART_FLAG_BUILT};
+		put_bound(parts[i].key_lo, i);
+		put_bound(parts[i].key_hi, i);
+	}
+	const SiftCompactGroup *g = sift_compact_plan(parts, nparts, budget, 0, &ng);
+
+	SIFT_CHECK(ng > 1);
+	for (int i = 0; i < ng; i++)
+	{
+		SIFT_CHECK(g[i].join && g[i].n > 1);
+		SIFT_CHECK(g[i].output_bytes == (uint64) g[i].n * BLCKSZ && 2 * (g[i].output_bytes + BLCKSZ) <= 64 * MB);
+		joined += g[i].n;
+	}
+	SIFT_CHECK(joined == nparts);
+}
+
 int
 main(void)
 {
@@ -400,6 +448,8 @@ main(void)
 	test_autovacuum_dead_gate();
 	test_autovacuum_cold_overlap();
 	test_single_dead_l0();
+	test_join_output_budget();
+	test_l1_keep_level();
 	test_chain_of_no_fold();
 	test_group_share();
 	test_gap_between_inputs();
