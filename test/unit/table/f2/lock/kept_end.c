@@ -116,10 +116,38 @@ sift_cache_create_context(const char *name)
 	return CurrentMemoryContext;
 }
 
-dsa_area *
-dsa_attach(dsa_handle handle)
+ResourceOwner
+ResourceOwnerCreate(ResourceOwner parent, const char *name)
 {
-	return (dsa_area *) rows;
+	return parent;
+}
+
+void
+ResourceOwnerDelete(ResourceOwner res)
+{
+}
+
+dsm_segment *
+dsm_attach(dsm_handle handle)
+{
+	return (dsm_segment *) rows;
+}
+
+void *
+dsm_segment_address(dsm_segment *seg)
+{
+	return seg;
+}
+
+void
+dsm_pin_mapping(dsm_segment *seg)
+{
+}
+
+dsa_area *
+dsa_attach_in_place(void *place, dsm_segment *seg)
+{
+	return place;
 }
 
 void
