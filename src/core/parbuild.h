@@ -46,9 +46,7 @@ extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers,
 /* Testing: the workers the last sift_par_launch of the session started (sift.test_par_workers; a test sets it to 0 before the build: a serial build leaves it) */
 extern PGDLLIMPORT int sift_test_par_workers;
 
-/* Starts the workers; false, with the context left, when none could be started (the leader then builds alone). what: "sift", "sift_col" */
 extern int sift_par_launch_workers(SiftParLeader *ldr);
-extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers);
 
 /* Waits for the workers and adds their WAL and buffer usage to the leader's */
 extern void sift_par_wait(SiftParLeader *ldr);
@@ -107,6 +105,9 @@ typedef struct SiftParMember
 	bool		joined;
 	struct SiftParMember *next;
 } SiftParMember;
+
+/* Starts the workers. If none start, leaves the supplied barrier before destroying the parallel context. */
+extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
 
 extern void sift_par_barrier_init(SiftParBarrier *b);
 extern void sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt);

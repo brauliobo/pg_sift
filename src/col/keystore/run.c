@@ -182,7 +182,7 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e)
 		sift_cache_room(e->bytes);
 		run = sift_cdict_parse(cx, data, bytes, &used);
 		sift_sr_release(&sr);
-		if (run == NULL || run->n != head.n)
+		if (run == NULL || run->n != head.n || !run->stored_order)
 			ks_corrupt(ks->rel, "a run does not parse");
 		if (sift_dictshm_write(&key, run) == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read_cached(&key, v->cx)) != NULL)
 		{
@@ -623,16 +623,27 @@ void
 sift_keystore_refresh(SiftKeyStore *ks)
 {
 	sift_dir_free(view_refresh(ks));
-	view_index(ks);
 }
 
 int64
 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len)
 {
-	if (!ks->view->loaded)
+	KeyStoreView *v = ks->view;
+
+	if (!v->loaded)
 		sift_dir_free(view_refresh(ks));
-	view_index(ks);
-	return view_find(ks->view, s, len, sift_cdict_mem_hash(s, len));
+	if (v->slots != NULL && v->indexed == v->total)
+		return view_find(v, s, len, sift_cdict_mem_hash(s, len));
+	for (int i = v->npiece - 1; i >= 0; i--)
+	{
+		const ViewPiece *piece = &v->piece[i];
+		SiftCDict  *d = piece->d;
+		int64		code = d->sorted != NULL ? sift_cdict_find_ordered(d, s, len) : sift_cdict_find(d, s, len);
+
+		if (code >= 0)
+			return piece->dbase + code;
+	}
+	return -1;
 }
 
 static inline uint32

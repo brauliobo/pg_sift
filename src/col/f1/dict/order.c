@@ -224,6 +224,16 @@ mem_str(const void *ctx, uint32 pos, uint32 *len)
 	return sift_cdict_str(d, d->sorted[pos], len);
 }
 
+int64
+sift_cdict_find_ordered(const SiftCDict *d, const char *s, uint32 len)
+{
+	const SiftCSorted order = {d->n, mem_str, d};
+	const SiftColValue value = {.v.s = s,.len = len};
+	const uint32 pos = sift_csorted_bound(&order, &value, false);
+
+	return pos < d->n && sift_csorted_cmp(&order, pos, &value) == 0 ? (int64) d->sorted[pos] : -1;
+}
+
 /*
  * The strings of bytes/off[0..n) that hold the needle c[0] (CONTAINS), or whose lower() does (ICONTAINS: the ASCII letters of the strings compared in lower case;
  * the other characters have a lower case that is not ASCII, but for U+0130 and U+212A, which a test of nvals 3 spells as c[1] and c[2] before the compare).

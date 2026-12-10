@@ -188,7 +188,7 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	for (int i = 0; i < nlive; i++)
 		shared->ranges.seg[i] = segs[i]->entry;
 	memcpy(shared->ranges.cut, cuts, ncuts * sizeof(SiftTermCut));
-	if (!sift_par_launch(ldr, "sift merge for", index, nworkers))
+	if (!sift_par_launch(ldr, "sift merge for", index, nworkers, NULL))
 	{
 		PopActiveSnapshot();
 		MemoryContextDelete(cxt);

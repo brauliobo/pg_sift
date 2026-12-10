@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+
+if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP needs Format 2 and pg_sift_test'; exit 0; fi
+
+plan 3
+node_init scope 0 "autovacuum = off
+sift.async_maintenance = off
+max_worker_processes = 8
+max_parallel_workers = 4
+max_parallel_maintenance_workers = 2
+log_line_prefix = '[%p] '
+statement_timeout = '120s'"
+node_start scope || bail "start failed"
+D=$(dir scope)
+
+sql scope <<'SQL' >/dev/null || bail "fixture setup failed"
+CREATE EXTENSION pg_sift_test CASCADE;
+CREATE TABLE items (entity_id text NOT NULL, scope_key int NOT NULL, PRIMARY KEY (entity_id, scope_key));
+INSERT INTO items SELECT 'item-' || g, g % 4 FROM generate_series(1, 33000) g;
+SET sift.test_create_format1 = on;
+CREATE INDEX items_journal ON items USING sift_col (entity_id, scope_key) WITH (track_changes = 'ctid', connect = 'off');
+RESET sift.test_create_format1;
+CREATE TABLE facts (id int, entity_id text, amount int) WITH (parallel_workers = 2);
+CREATE INDEX facts_base ON facts USING sift_col (id, entity_id, amount) WITH (key_order = 'id', preagg = 'off');
+SELECT sift._test_f2_split_many('facts_base', 1, NULL, 7, 4096);
+INSERT INTO facts SELECT g, 'item-' || g, g % 97 FROM generate_series(1, 36000) g;
+VACUUM (FREEZE, ANALYZE) facts, items;
+SQL
+
+gate=6200
+tap_tx_hold scope scan_gate "SELECT pg_advisory_lock($((gate + 2)))"
+sess_open scope build
+sess_say build "\\set ON_ERROR_STOP on"
+sess_say build "SET application_name = 'scope_build'; SET client_min_messages = warning; SET maintenance_work_mem = '2MB';" \
+	"SET sift.test_limits = 'scope_build_mem_min=524288'; SET sift.test_phase_gate = $gate;" \
+	"CREATE INDEX facts_scope ON facts USING sift_scope (entity_id) WITH
+	 (base = 'facts_base', pairs = 'items(entity_id, scope_key)', measures = 'amount', refresh = 'manual');" \
+	"SELECT (sift._test_f2_scope_build_stats(false)).last_mode;"
+
+workers="FROM pg_stat_activity WHERE application_name = 'scope_build' AND backend_type = 'parallel worker' AND wait_event = 'advisory'"
+wait_for '[[ $(sql scope "SELECT count(*) $workers") == 2 ]] || ! kill -0 "${SESS_PID[build]}" 2>/dev/null' 30 ||
+	bail "scope workers did not reach the scan gate"
+pids=$(sql scope "SELECT pid $workers ORDER BY pid")
+check "two workers start the scope scan with a published build specification" test "$(wc -w <<<"$pids")" -eq 2
+
+worker_bytes() {
+	node_log scope | awk -v prefix="[$1]" '
+		$1 == prefix && /sift cache scope key store view:/ {
+			sub(/^.*sift cache scope key store view: /, "");
+			bytes += $1;
+		}
+		$1 == prefix && /Grand total:/ { total = 1; }
+		END { if (total) print bytes + 0; }
+	'
+}
+budget_ok=true
+for pid in $pids; do
+	sql scope "SELECT pg_log_backend_memory_contexts($pid)" >/dev/null
+	wait_for '[[ -n $(worker_bytes "$pid") ]]' 30 || bail "worker did not report memory"
+	bytes=$(worker_bytes "$pid")
+	diag "worker keystore view uses $bytes bytes"
+	(( bytes > 0 && bytes <= 2 * 1024 * 1024 / 3 )) || budget_ok=false
+done
+check "each worker's keystore lookup fits its share of 2MB" test -n "$pids" -a "$budget_ok" = true
+tap_tx_release scan_gate
+sess_close build || diag "$(cat "$D/build.out")"
+
+check "the parallel build finishes and its index checks clean" test "$(cat "$D/build.out")" = parallel \
+	-a "$(sql scope "SELECT count(*) FROM sift.check('facts_scope')")" = 0
+finish

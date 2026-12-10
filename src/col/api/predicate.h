@@ -52,6 +52,7 @@ extern uint32 sift_cdict_intern(SiftCDict *d, const char *s, uint32 len);
 extern const char *sift_cleaf_label(const struct SiftColDef *leaf);
 /* The code, or -1 */
 extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
+extern int64 sift_cdict_find_ordered(const SiftCDict *d, const char *s, uint32 len);
 /* Whether a string passes a LT, LE, GT, GE (byte order) or PREFIX predicate on the string c */
 extern bool sift_cstr_matches(SiftColOp op, const char *s, uint32 len, const SiftColValue *c);
 /* Sets in lut the bit of every code whose string satisfies op (LT, LE, GT, GE in byte order, PREFIX) against c; returns how many */

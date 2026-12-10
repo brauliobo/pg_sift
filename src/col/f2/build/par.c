@@ -464,7 +464,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		{
 			sh = init_shared(ldr, &lay, heap, index, info, leader, nworkers, &sort);
 			sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
-			live = entered = sift_par_launch(ldr, "sift_col", index, nworkers);
+			live = entered = sift_par_launch(ldr, "sift_col", index, nworkers, &phase);
 		}
 		if (live)
 		{

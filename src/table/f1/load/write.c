@@ -183,7 +183,7 @@ load_write_parallel(const LoadRun *r, const char *rows, Relation rel, int ngroup
 	memcpy(sh + 1, rows, rowsz);
 	sh->ngroups = ngroups;
 	pg_atomic_init_u32(&sh->next, 0);
-	if (!sift_par_launch(ldr, "sift_table", rel, nworkers))
+	if (!sift_par_launch(ldr, "sift_table", rel, nworkers, NULL))
 		return false;
 	take_groups(sh, ldr->parts, rel);
 	sift_par_wait(ldr);

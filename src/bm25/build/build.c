@@ -292,7 +292,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21)
 	SharedFileSetInit(&shared->fileset, ldr->pcxt->seg);
 	SpinLockInit(&shared->mutex);
 	init_scan(heap, shared, ldr->snapshot);
-	return sift_par_launch(ldr, "sift", index, nworkers) ? ldr : NULL;
+	return sift_par_launch(ldr, "sift", index, nworkers, NULL) ? ldr : NULL;
 }
 
 /* Waits for the workers to hand their runs over and adds them to the leader's; returns the tuple counts through res */

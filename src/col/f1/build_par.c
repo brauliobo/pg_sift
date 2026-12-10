@@ -277,7 +277,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info)
 		return NULL;
 	sh = ldr->shared;
 	init_shared(sh, index, info, nblocks, nworkers + 1);
-	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
+	if (!sift_par_launch(ldr, "sift_col", index, nworkers, NULL))
 		return NULL;
 	open_gate(sh, heap, index, ldr->pcxt->nworkers_launched);
 	return ldr;
@@ -340,7 +340,7 @@ sift_colp_merge(Relation index, const SiftSegEntry *in, int n, int nworkers, int
 	pg_atomic_init_u32(&sh->next, 0);
 	memcpy(sh->in, in, n * sizeof(SiftSegEntry));
 	memset(out, 0, (Size) nslices * nmax * sizeof(SiftSegEntry));
-	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
+	if (!sift_par_launch(ldr, "sift_col", index, nworkers, NULL))
 		return false;
 	merge_slices(sh, out, index);
 	sift_par_wait(ldr);

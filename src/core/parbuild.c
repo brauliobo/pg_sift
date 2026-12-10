@@ -15,6 +15,7 @@
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
 
+#include "core/host.h"
 #include "core/parbuild.h"
 #include "core/maint/sched.h"
 
@@ -101,14 +102,17 @@ sift_par_launch_workers(SiftParLeader *ldr)
 }
 
 bool
-sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers)
+sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase)
 {
 	ParallelContext *pcxt = ldr->pcxt;
 
+	SIFT_INVARIANT(phase == NULL || phase->joined, "parallel build: leader must join the barrier before launch");
 	if (sift_par_launch_workers(ldr) == 0)
 	{
 		ereport(DEBUG1, errmsg("building %s index \"%s\" without parallel workers: none could be launched", what,
 							   RelationGetRelationName(index)));
+		if (phase != NULL)
+			sift_par_barrier_leave(phase);
 		sift_par_end(ldr);
 		return false;
 	}

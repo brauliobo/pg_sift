@@ -154,7 +154,7 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	if (cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
-	np = Min(Min(cfg->run->workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / SIFT_SCOPE_BUILD_MEM_MIN, INT_MAX));
+	np = Min(Min(cfg->run->workers, p->n - 1) + 1, (int) Min(sift_f2s_build_mem(cfg) / sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), INT_MAX));
 	if (np < 2)
 		return NULL;
 	par = palloc0(sizeof(*par));
@@ -344,7 +344,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	{
 		Relation owner = sift_scope_am_owner(storage);
 
-		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
 		if (sh->pm_probed)
 		{
@@ -354,6 +353,7 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 			pm.probe->has_multi = sh->pm_has_multi;
 			pm.probe->first_multi = sh->pm_first_multi;
 		}
+		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 		cfg.nrings = sh->nrings;
 		memcpy(cfg.ring_leaf, sh->ring_leaf, sizeof(cfg.ring_leaf));
 		memcpy(cfg.ring_unit, sh->ring_unit, sizeof(cfg.ring_unit));
@@ -663,6 +663,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	ParShared	header = *hdr;
 	const Size	size = layout(par, &header);
 	ParShared  *sh;
+	SiftParMember phase = {0};
 
 	MemoryContextSwitchTo(old);
 	ldr->snapshot = RegisterSnapshot(par->snap);
@@ -675,16 +676,17 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	fill(par, sh, &header);
 	memset(ldr->parts, 0, sizeof(uint64) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
+	sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
 	if (!sift_par_launch(ldr, par->storage.base == par->storage.summaries ? "sift_col scope" : "sift_scope",
-						 par->storage.summaries, par->nworkers))
+						 par->storage.summaries, par->nworkers, &phase))
 	{
 		pfree(ldr);
 		return false;
 	}
 	par->pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
 	par->pool->leader = ldr;
+	par->pool->phase = phase;
 	on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(par->pool));
-	sift_par_barrier_join(&par->pool->phase, &sh->phase, ldr->pcxt);
 	sh->nparticipants = ldr->pcxt->nworkers_launched + 1;
 	sift_par_barrier_await(&par->pool->phase, sh->nparticipants, par_barrier_event());
 	return true;

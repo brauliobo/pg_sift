@@ -188,7 +188,7 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 	ConditionVariableInit(&sh->readycv);
 	(void) init_ranges(sh, plan, att, pieces);
 	info->ii_BrokenHotChain = true;
-	if (!sift_par_launch(ldr, "sift_col", index, nworkers))
+	if (!sift_par_launch(ldr, "sift_col", index, nworkers, NULL))
 		return NULL;
 	open_gate(sh, index, ldr->pcxt->nworkers_launched);
 	res = palloc0(sizeof(IndexBuildResult));

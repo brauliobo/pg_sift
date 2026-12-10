@@ -198,7 +198,7 @@ sift_par_setup(SiftParLeader *ldr, const char *fn, int nworkers, Size shared_siz
 }
 
 bool
-sift_par_launch(SiftParLeader *ldr, const char *label, Relation index, int nworkers)
+sift_par_launch(SiftParLeader *ldr, const char *label, Relation index, int nworkers, SiftParMember *phase)
 {
 	return false;				/* stop cleanly right after dsa_create_in_place_ext */
 }
