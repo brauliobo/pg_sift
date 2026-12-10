@@ -68,8 +68,8 @@ tail_room(Relation rel, Page root, int n)
 	return room;
 }
 
-bool
-sift_fsm_struct_release_room(Relation rel, int n)
+static bool
+struct_release_room(Relation rel, int n, bool check_pressure)
 {
 	uint32 holdoff = InterruptHoldoffCount;
 	Buffer buf = sift_fsm_share_root(rel);
@@ -77,7 +77,10 @@ sift_fsm_struct_release_room(Relation rel, int n)
 
 	PG_TRY();
 	{
-		room = sift_fsm_root_has_struct(BufferGetPage(buf)) && tail_room(rel, BufferGetPage(buf), n);
+		Page root = BufferGetPage(buf);
+
+		room = sift_fsm_root_has_struct(root) &&
+			(!check_pressure || sift_fsm_struct_pending(root) + n <= SIFT_FSM_POOL_SPAN) && tail_room(rel, root, n);
 	}
 	PG_CATCH();
 	{
@@ -87,6 +90,12 @@ sift_fsm_struct_release_room(Relation rel, int n)
 	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return room;
+}
+
+bool
+sift_fsm_struct_release_room(Relation rel, int n)
+{
+	return struct_release_room(rel, n, false);
 }
 
 static void
@@ -161,6 +170,8 @@ sift_fsm_prepare_struct_release(Relation rel, int n)
 
 	if (n == 0 || !sift_struct_epoch_attach())
 		return false;
+	if (struct_release_room(rel, n, true))
+		return true;
 	c = sift_fsm_ctx_open(rel);
 	sift_fsm_ctx_try(&c, make_release_room, &n, holdoff);
 	sift_fsm_ctx_close(&c);
@@ -332,13 +343,25 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 	Relation rel = c->rel;
 	Page root = sift_fsm_xlog_root(rel, x);
 	SiftFsmStructQueue *q = FSMSTRUCT(root);
-	BlockNumber head = q->head;
-	Page page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_STRUCT_Q), 0);
-	SiftFsmPageData *p = FSMP(page);
+	BlockNumber head;
+	Page page;
+	SiftFsmPageData *p;
+	XLogRecPtr unlink_lsn;
+	uint32 n;
+	bool unlink;
+
+	if (!sift_fsm_root_has_struct(root) || q->head == InvalidBlockNumber)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return 0;
+	}
+	head = q->head;
+	page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_STRUCT_Q), 0);
+	p = FSMP(page);
 	/* A detached batch was built before unlink; the queue root fences its publication. */
-	XLogRecPtr unlink_lsn = PageGetLSN((p->flags & SIFT_FSM_PAGE_STRUCT_BATCH) != 0 ? root : page);
-	uint32 n = unlink_lsn <= replayed ? reclaim_entries(c, x, root, p, limit, oldest) : 0;
-	bool unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
+	unlink_lsn = PageGetLSN((p->flags & SIFT_FSM_PAGE_STRUCT_BATCH) != 0 ? root : page);
+	n = unlink_lsn <= replayed ? reclaim_entries(c, x, root, p, limit, oldest) : 0;
+	unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
 	if (n == 0 && !unlink)
 	{
 		sift_fsm_xlog_abort_own(c, x);
@@ -374,7 +397,6 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	SiftXlog *x;
 	uint32 holdoff;
 
-	sift_fsm_ctx_exclusive(c);
 	floor = sift_struct_epoch_floor();
 	if (floor == 0)
 		return 0;
@@ -385,14 +407,8 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	{
 		while (freed < max_pages)
 		{
-			Buffer buf = sift_fsm_share_root(rel);
-			Page root = BufferGetPage(buf);
-			bool pending = sift_fsm_root_has_struct(root) && FSMSTRUCT(root)->head != InvalidBlockNumber;
 			uint32 n;
 
-			UnlockReleaseBuffer(buf);
-			if (!pending)
-				break;
 			*x = sift_xlog_start(rel);
 			n = reclaim_head(c, x, (uint32) (max_pages - freed), floor, replayed, max_pages == PG_UINT32_MAX);
 			if (n == 0)

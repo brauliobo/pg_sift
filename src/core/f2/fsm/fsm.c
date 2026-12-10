@@ -724,8 +724,8 @@ sift_fsm_alloc_meta_page(Relation rel)
 	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
 		return blk;
 	holdoff = InterruptHoldoffCount;
-	c = sift_fsm_ctx_open(rel);
-	blk = sift_fsm_alloc_meta_page_try(rel, &c, &grew, holdoff);
+	c = ctx_open_shared(rel);
+	blk = sift_fsm_alloc_meta_page_try(&c, &grew, holdoff);
 	sift_fsm_ctx_close(&c);
 	if (grew)
 		meta_pool_entry(rel)->dry = false;

@@ -351,13 +351,18 @@ sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n)
 	}
 }
 
+static bool
+meta_below_reserve(Page root)
+{
+	return FSMM(root)->meta_free_count < sift_fsm_meta_reserve(SLABS(root)->nslabs);
+}
+
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 bool
 sift_fsm_below_reserve(FsmCtx *c)
 {
 	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-	Page		root = BufferGetPage(rootbuf);
-	bool		low = FSMM(root)->meta_free_count < sift_fsm_meta_reserve(SLABS(root)->nslabs);
+	bool		low = meta_below_reserve(BufferGetPage(rootbuf));
 
 	UnlockReleaseBuffer(rootbuf);
 	return low;
@@ -409,7 +414,7 @@ meta_take_record(FsmCtx *c, SiftXlog *x)
 
 	*x = sift_xlog_start(c->rel);
 	root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
-	blk = sift_fsm_slab_take(c->rel, x, root);
+	blk = c->shared && meta_below_reserve(root) ? InvalidBlockNumber : sift_fsm_slab_take(c->rel, x, root);
 	if (blk == InvalidBlockNumber)
 	{
 		sift_xlog_abort_release(x);
@@ -438,8 +443,8 @@ meta_take_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 	return blk;
 }
 
-BlockNumber
-sift_fsm_alloc_meta_locked(FsmCtx *c)
+static BlockNumber
+alloc_meta_locked(FsmCtx *c)
 {
 	SiftXlog	x = {0};
 	BlockNumber blk;
@@ -591,18 +596,30 @@ sift_fsm_free_meta_batch(Relation rel, const BlockNumber *blks, int n)
 }
 
 pg_noinline BlockNumber
-sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff)
+sift_fsm_alloc_meta_page_try(FsmCtx *c, bool *grew, uint32 holdoff)
 {
 	BlockNumber blk = InvalidBlockNumber;
 
 	PG_TRY();
 	{
-		bool moving = sift_fsm_meta_move_active(rel);
+		SiftXlog x = {0};
 
-		*grew = !moving && sift_fsm_below_reserve(c);
-		if (*grew)
-			sift_fsm_grow_meta(c);
-		blk = sift_fsm_alloc_meta_locked(c);
+		blk = meta_take_try(c, &x, holdoff);
+		if (blk == InvalidBlockNumber)
+		{
+			reclaim_struct_for_alloc(c, false);
+			blk = meta_take_try(c, &x, holdoff);
+		}
+		if (blk == InvalidBlockNumber)
+		{
+			bool moving = sift_fsm_meta_move_active(c->rel);
+
+			sift_fsm_ctx_exclusive(c);
+			*grew = !moving && sift_fsm_below_reserve(c);
+			if (*grew)
+				sift_fsm_grow_meta(c);
+			blk = alloc_meta_locked(c);
+		}
 	}
 	PG_CATCH();
 	{

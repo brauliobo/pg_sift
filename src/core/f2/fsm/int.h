@@ -151,7 +151,7 @@ extern void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff);
 extern bool sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32 holdoff);
 extern uint32 sift_fsm_push_free_run_step(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
 extern void sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff);
-extern BlockNumber sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff);
+extern BlockNumber sift_fsm_alloc_meta_page_try(FsmCtx *c, bool *grew, uint32 holdoff);
 extern void sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
 									  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
 									  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
@@ -213,7 +213,6 @@ extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, Blo
 extern uint32 sift_fsm_slab_used(const SiftFsmSlab *s);
 extern void sift_fsm_claim_slab(FsmCtx *c);
 extern void sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n);
-extern BlockNumber sift_fsm_alloc_meta_locked(FsmCtx *c);
 extern int	sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost);
 extern void sift_fsm_free_meta_batch(Relation rel, const BlockNumber *blks, int n);
 

@@ -40,9 +40,21 @@ gate_run() {
 	wait "${pids[@]}"
 }
 
+round_blocked() {
+	[[ $(sql ml "SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND classid = 7 AND objid = $1 AND objsubid = 2") == "$WRITERS" ]]
+}
+
+round_gate=
+# Give the combiner concurrent commit rounds on hosts that can run every writer at once.
+if (( CORES >= WRITERS )); then
+	round_gate='PERFORM pg_advisory_xact_lock_shared(7, i);'
+	for i in $(seq "$INSERTS"); do
+		tap_tx_hold ml "commit$i" "SELECT pg_advisory_lock(7, $i)"
+	done
+fi
 for w in $(seq 0 $((WRITERS - 1))); do
 	cat >"$D/w$w.sql" <<SQL
-DO \$\$ BEGIN FOR i IN 1..$INSERTS LOOP INSERT INTO t SELECT $((w * 10000)) + (i - 1) * $ROWS + g, i FROM generate_series(1, $ROWS) g; COMMIT; END LOOP; END \$\$
+DO \$\$ BEGIN FOR i IN 1..$INSERTS LOOP INSERT INTO t SELECT $((w * 10000)) + (i - 1) * $ROWS + g, i FROM generate_series(1, $ROWS) g; $round_gate COMMIT; END LOOP; END \$\$
 SQL
 done
 tap_tx_hold ml gate "SELECT pg_advisory_lock(7)"
@@ -51,6 +63,12 @@ for w in $(seq 0 $((WRITERS - 1))); do
 done
 tap_tx_wait_blocked ml "$WRITERS"
 tap_tx_release gate
+if [[ -n $round_gate ]]; then
+	for i in $(seq "$INSERTS"); do
+		wait_for "round_blocked $i" 60 || bail "writers did not reach commit $i"
+		tap_tx_release "commit$i"
+	done
+fi
 wait
 LOCKS=$(tail -qn1 "$D"/w*.out | awk -F'|' '{for (i = 1; i <= NF; i++) s[i] += $i} END {print s[1]; printf "counters %d allocator %d vblocks %d publish %d\n", s[2], s[3], s[4], s[5] > "/dev/stderr"}' 2>"$D/sites")
 diag "exclusive locks of Block 0 taken by $((WRITERS * INSERTS)) commits of a part: $LOCKS ($(cat "$D/sites"))"
