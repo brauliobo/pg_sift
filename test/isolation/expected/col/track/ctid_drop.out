@@ -1,0 +1,51 @@
+Parsed test spec with 3 sessions
+
+starting permutation: warm_update lock_drop drop_index update unlock_drop contents
+step warm_update: UPDATE events SET amount = 15 WHERE id = 1;
+step lock_drop: SELECT pg_advisory_lock(20983, 9);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step drop_index: DROP INDEX CONCURRENTLY events_amount; <waiting ...>
+step update: UPDATE events SET amount = 25 WHERE id = 2;
+step unlock_drop: SELECT pg_advisory_unlock(20983, 9);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step drop_index: <... completed>
+step contents: SELECT * FROM events ORDER BY id;
+id|amount
+--+------
+ 1|    15
+ 2|    25
+ 3|    30
+(3 rows)
+
+
+starting permutation: warm_delete lock_drop drop_index delete unlock_drop contents
+step warm_delete: DELETE FROM events WHERE id = 1;
+step lock_drop: SELECT pg_advisory_lock(20983, 9);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step drop_index: DROP INDEX CONCURRENTLY events_amount; <waiting ...>
+step delete: DELETE FROM events WHERE id = 2;
+step unlock_drop: SELECT pg_advisory_unlock(20983, 9);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step drop_index: <... completed>
+step contents: SELECT * FROM events ORDER BY id;
+id|amount
+--+------
+ 3|    30
+(1 row)
+

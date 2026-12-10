@@ -1,24 +1,17 @@
 /*
  * col/f1/wbuf/arena.c - the values of the REF records of a write buffer, in shared memory.
  *
- * The backend that inserts a row has its values: it keeps them here, under (index, buffer generation, TID, inserter xid), when it writes the 16 byte record (SIFT_COLR_REF), so that a reader of
- * the buffer takes them from here and never from the heap. The heap is read for a record only to build an entry again (col/f1/wbuf/ref.c): after a restart or a crash (the table is empty), on a
- * standby (replay makes the records, no one made the entries), after a promotion of a standby. One reader at a time does it for a buffer (rebuild_enter): the others wait and then find the entries.
- *
- * A buffer takes what it needs: the arena is a pool of ARENA_PAGE byte pages, the segments of the DSM registry that hold them (ARENA_SEG_PAGES pages, 1 MB) are made when the pool is empty, up to
- * ARENA_SEGS of them (the ceiling of the arena in the server, 128 MB, 28 buffers of the default write_buffer_limit), and nothing is allocated at postmaster start. A slot is the buffer of one
- * generation: a directory of the offsets of its rows (open addressing, pages that double with the rows) and a bump area of the encoded rows, in pages it takes one by one. A buffer of 500 rows
- * holds 64 kB. It is the buffer's from its first row to its promotion (sift_cwbuf_arena_drop), and is not taken from a buffer of this database that is in use: a row that finds no slot or no page,
- * or a slot that is full, is written as a record that holds its values, as a buffer without the setting does. A slot of an index that was dropped or rebuilt, or of a database that was dropped, is given back, and when
- * none is free (or the pool is at its ceiling) the buffer of the database written longest ago is asked back, by sealing it, which promotes it as any other, or when the database has none the slot of a buffer of another one is taken
- * (sift_cwbuf_arena_gc). A slot is full when it holds write_buffer_limit bytes: the seal of the buffer follows (sift_cwbuf_seal), so the limit counts the rows a buffer holds, not the pages of its records.
- * An entry is written once and never changed until its slot is given back (the epoch of the slot moves), so a reader copies it outside the spinlock and checks the epoch after. Every backend that
- * touches the arena has mapped all the segments made so far (arena_sync), so the pages a spinlock section reaches are mapped.
+ * A reader takes the values from here and reads the heap only to build an entry again (col/f1/wbuf/ref.c): after a restart, on a standby, after a promotion. One reader at a time
+ * rebuilds a buffer; the others wait. A slot is one generation. A row that finds no slot, or a temporary index (its buffers are local to the backend), is written with its values.
+ * GC gives back a slot whose index was dropped or rebuilt, or whose generation is no longer open or sealed, and when the arena is squeezed asks the oldest buffer of this database
+ * back by sealing it, without waiting for the lock of another table. An entry is unchanged until its slot is given back, so a reader copies it outside the spinlock and checks the epoch.
  */
 #include "postgres.h"
 
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "catalog/pg_class.h"
+#include "storage/lmgr.h"
 #include "fmgr.h"
 #include "funcapi.h"
 #include "utils/timestamp.h"
@@ -584,7 +577,7 @@ wbuf_arena_put(Relation index, uint64 gen, const ItemPointerData *tid, Transacti
 	ArenaPut	res;
 
 	Assert(CritSectionCount == 0);	/* a put may map or make a segment of shared memory, which allocates */
-	if (a == NULL)
+	if (a == NULL || RelationUsesLocalBuffers(index))
 		return ARENA_NOT_STORED;
 	if (a->slots_max == 0 || need > ARENA_PAGE)
 		return not_stored(a);
@@ -793,7 +786,7 @@ wbuf_arena_rebuild_enter(Relation index, uint64 gen, int *slot)
 	ArenaRebuild st;
 
 	*slot = -1;
-	if (a == NULL)
+	if (a == NULL || RelationUsesLocalBuffers(index))
 		return ARENA_REBUILD_NO_SLOT;
 	if (!registered)
 	{
@@ -854,15 +847,20 @@ sift_cwbuf_arena_gc_wanted(void)
 	return arena != NULL && arena->gc_wanted && gc_statement != GetCurrentStatementStartTimestamp();
 }
 
-/* Does the buffer of the slot still exist? Its index is of this database (the catalog of another one cannot be read) */
+/* The buffer still exists. A temp index, or one whose file changed, is not opened: another backend's temp relation is not this session's to read. */
 static bool
 slot_buffer_alive(const ArenaSlot *c)
 {
+	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(c->indexoid));
+	Form_pg_class class = HeapTupleIsValid(tup) ? (Form_pg_class) GETSTRUCT(tup) : NULL;
+	bool		open = class != NULL && class->relpersistence != RELPERSISTENCE_TEMP && class->relfilenode == c->rel;
 	Relation	index;
 	SiftDirSnapshot *snap;
 	bool		alive = false;
 
-	if ((index = try_relation_open(c->indexoid, AccessShareLock)) == NULL)
+	if (HeapTupleIsValid(tup))
+		ReleaseSysCache(tup);
+	if (!open || (index = try_relation_open(c->indexoid, AccessShareLock)) == NULL)
 		return false;
 	if (index->rd_locator.relNumber == c->rel)
 	{
@@ -883,12 +881,7 @@ typedef struct ArenaVictim
 	Oid			indexoid;
 } ArenaVictim;
 
-/*
- * The slots are looked at once a row found none: the slot of a buffer that is gone (an index that is dropped or rebuilt, a buffer without that generation, a database that is dropped) is given
- * back. When none was and the arena is squeezed, the buffer of this database that was written longest ago is asked back (its seal, which promotes it as any other); when this database has none,
- * the slot of the buffer of another database that was written longest ago is given back as it is, as the entries of a slot are a cache that the reader makes again from the heap. Called with
- * no lock held.
- */
+/* Gone slots are given back. Under pressure the oldest buffer of this database is sealed when its table lock is free; another database's slot is dropped as a cache. */
 void
 sift_cwbuf_arena_gc(void)
 {
@@ -944,7 +937,15 @@ sift_cwbuf_arena_gc(void)
 	SpinLockRelease(&a->mutex);
 	if (own.slot >= 0 && (index = try_relation_open(own.indexoid, RowExclusiveLock)) != NULL)
 	{
-		sift_col_maint_after_seal(index);
+		Oid			heapoid = index->rd_index->indrelid;
+		bool		held = ConditionalLockRelationOid(heapoid, RowExclusiveLock);
+
+		/* the table lock of an unrelated index is not waited for: an inserter must not queue behind ACCESS EXCLUSIVE on another table */
+		if (held)
+		{
+			sift_col_maint_after_seal(index);
+			UnlockRelationOid(heapoid, RowExclusiveLock);
+		}
 		relation_close(index, RowExclusiveLock);
 	}
 }

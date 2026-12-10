@@ -61,13 +61,13 @@ trigger_index(Trigger *trig)
 /*
  * What the row triggers of track_changes = ctid remember: the index of the trigger now firing (the catalog is asked once, not for each row), and the roots of the chains of the page
  * of the last version they ended. The entries of the index are at the address of the root of a HOT chain, and a version that was made by a HOT update is not: the roots of a page are read once
- * for the versions of it that a statement ends. The index is kept until a relcache invalidation names it, the roots until the transaction ends, because a command number is not the same in the next one.
+ * for the versions of it that a statement ends. The index is kept until a pg_class or pg_index invalidation names it (DROP INDEX CONCURRENTLY clears indislive before it deletes the pg_class row), the roots until the transaction ends, because a command number is not the same in the next one.
  */
 static struct
 {
 	Oid			trigger;
 	Oid			index;
-	uint32		index_hash;		/* of its pg_class row in the RELOID syscache */
+	uint32		index_hash[2];	/* RELOID, then INDEXRELID */
 	Oid			rel;
 	RelFileNumber relnumber;
 	BlockNumber blk;
@@ -89,7 +89,7 @@ rowmemo_reset(XactEvent event, void *arg)
 static void
 rowmemo_inval(Datum arg, int cacheid, uint32 hashvalue)
 {
-	if (hashvalue == 0 || hashvalue == rowmemo.index_hash)
+	if (hashvalue == 0 || hashvalue == rowmemo.index_hash[cacheid == INDEXRELID])
 		rowmemo.trigger = InvalidOid;
 }
 
@@ -137,12 +137,14 @@ track_row(TriggerData *td)
 	{
 		sift_xact_callback(rowmemo_reset, NULL);
 		sift_syscache_register(RELOID, rowmemo_inval, (Datum) 0);
+		sift_syscache_register(INDEXRELID, rowmemo_inval, (Datum) 0);
 		rowmemo.hooked = true;
 	}
 	if (rowmemo.trigger != td->tg_trigger->tgoid)
 	{
 		rowmemo.index = trigger_index(td->tg_trigger);
-		rowmemo.index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(rowmemo.index));
+		rowmemo.index_hash[0] = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(rowmemo.index));
+		rowmemo.index_hash[1] = GetSysCacheHashValue1(INDEXRELID, ObjectIdGetDatum(rowmemo.index));
 		rowmemo.live = sift_col_track_index_live(rowmemo.index);
 		if (!OidIsValid(rowmemo.index))
 			sift_col_track_orphan_fired();

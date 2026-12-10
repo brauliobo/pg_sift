@@ -3,14 +3,15 @@
  *
  * An UPDATE that moves a row to a new heap address writes a new entry; the entry of the version it replaced stays in the index until VACUUM. Under the unique index
  * the option requires, the row the key names has one live version, so the entry of the key that the new version does not own is the old one: it gets a tombstone
- * of the transaction and command of the update (the log is voided when the transaction aborts, as the entry of an aborted transaction is). The candidates come from
- * an ordinary scan of the index on the key, snapshot of the statement included: the version being updated is visible to it (the command's own change is not yet),
- * a candidate that is the point directory's fingerprint of another key is dropped by comparing the key in the heap tuple.
+ * of the transaction and command of the update (the log is voided when the transaction aborts, as the entry of an aborted transaction is). On a heap the version
+ * replaced is the one whose update link points at the new address, including after EvalPlanQual follows a concurrent update past the snapshot taken before the
+ * wait. A candidate that is the point directory's fingerprint of another key is dropped by comparing the key in the heap tuple.
  */
 #include "postgres.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
+#include "catalog/pg_am_d.h"
 #include "access/relation.h"
 #include "access/relscan.h"
 #include "access/skey.h"
@@ -223,6 +224,26 @@ tomb_replaced(Relation index, TupleTableSlot *slot, AttrNumber hatt, Form_pg_att
 	return true;
 }
 
+/* The heap index points at a HOT root. The member that links to newtid is the one this write ended, which a snapshot from before the wait does not name. */
+static bool
+find_replaced(IndexFetchTableData *fetch, ItemPointer tid, TupleTableSlot *slot, ItemPointer newtid)
+{
+	ItemPointerData member = *tid;
+	bool		again = false;
+
+	while (table_index_fetch_tuple(fetch, &member, SnapshotAny, slot, &again, NULL))
+	{
+		HeapTupleHeader hdr = ExecFetchSlotHeapTuple(slot, false, NULL)->t_data;
+
+		if (ItemPointerEquals(&hdr->t_ctid, newtid) && !(hdr->t_infomask & HEAP_XMAX_INVALID) && !HEAP_XMAX_IS_LOCKED_ONLY(hdr->t_infomask) &&
+			HeapTupleHeaderGetUpdateXid(hdr) == GetCurrentTransactionId())
+			return true;
+		if (!again)
+			break;
+	}
+	return false;
+}
+
 /*
  * The addresses of the key come from the table's unique index on it, which lists every version of a row that has an entry in this one (a version that is not a HOT member
  * has an entry in each index, and the one being updated is not dead, so neither index has dropped it): a probe of a b-tree where the index's own scan opens the
@@ -246,8 +267,11 @@ supersede_by_unique(Relation index, Relation heap, Oid uoid, Snapshot snap, Attr
 	{
 		ItemPointerData entry = *t;
 
-		/* the unique index lets the snapshot see one version of the key: the one it finds is the one replaced, and the entries after it are of older versions that are dead */
-		if (!ItemPointerEquals(&entry, newtid) && index_fetch_heap(scan, slot) && tomb_replaced(index, slot, hatt, att, tc, key, &entry, succ))
+		if (ItemPointerEquals(&entry, newtid))
+			continue;
+		/* SnapshotAny: the chain names the version this command ended. Any other snapshot sees one live version of the key, and that one is the predecessor */
+		if ((snap == SnapshotAny ? find_replaced(scan->xs_heapfetch, &entry, slot, newtid) : index_fetch_heap(scan, slot)) &&
+			tomb_replaced(index, slot, hatt, att, tc, key, &entry, succ))
 			break;
 	}
 	index_endscan(scan);
@@ -332,18 +356,33 @@ sift_col_supersede(Relation index, Relation heap, const Datum *values, const boo
 	tc = lookup_type_cache(att->atttypid, TYPECACHE_EQ_OPR_FINFO);
 	probed_found = false;
 	uoid = sift_col_row_key_unique(heap, hatt);
-	snap = RegisterSnapshot(GetLatestSnapshot());
-	snap->curcid = sift_col_stmt_cid();
 #ifdef SIFT_TESTING
 	if (sift_test_supersede_scan)
 		uoid = InvalidOid;
 #endif
-	/* the latest committed version (or the transaction's own) is the one being updated: a snapshot of now sees it, the version of this command not */
-	if (OidIsValid(uoid))
-		supersede_by_unique(index, heap, uoid, snap, hatt, att, tc, key, newtid, succ);
+	/*
+	 * A heap's unique index lists every version, and the update link says which one this command ended. GetLatestSnapshot() is still the snapshot from before a
+	 * READ COMMITTED wait, so it stops on the version already tombstoned, or sees nothing when the row was inserted by the transaction waited for. A table that
+	 * is not a heap keeps a copy: RegisterSnapshot shares a snapshot SPI already registered, and writing curcid there would change that snapshot.
+	 */
+	if (OidIsValid(uoid) && heap->rd_rel->relam == HEAP_TABLE_AM_OID)
+		supersede_by_unique(index, heap, uoid, SnapshotAny, hatt, att, tc, key, newtid, succ);
 	else
-		supersede_by_scan(index, heap, snap, attno, hatt, att, tc, key, newtid, succ);
-	UnregisterSnapshot(snap);
+	{
+		SnapshotData probe;
+
+		probe = *GetLatestSnapshot();
+		probe.copied = false;
+		probe.regd_count = 0;
+		probe.active_count = 0;
+		probe.curcid = sift_col_stmt_cid();
+		snap = RegisterSnapshot(&probe);
+		if (OidIsValid(uoid))
+			supersede_by_unique(index, heap, uoid, snap, hatt, att, tc, key, newtid, succ);
+		else
+			supersede_by_scan(index, heap, snap, attno, hatt, att, tc, key, newtid, succ);
+		UnregisterSnapshot(snap);
+	}
 	if (probed_found)
 		journal_hold(index, att->atttypid, key);
 	probed.heap = RelationGetRelid(heap);
