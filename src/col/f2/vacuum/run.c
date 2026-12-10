@@ -479,6 +479,7 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 	SiftMaintStep result = SIFT_MSTEP_DONE;
 	SiftPartitionEntry fresh;
 
+	*progress = false;
 	if (*written >= budget)
 		return SIFT_MSTEP_MORE;
 	parts = sift_manifest_read_parts(rel, e, &np);
@@ -614,7 +615,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	MemoryContext plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
 	SiftPartitionEntry e;
 	SiftMaintStep step = SIFT_MSTEP_DONE;
-	bool		progress;
+	bool		progress = false;
 
 	LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(initial->part_id), ExclusiveLock);
 	sift_horizon_vacuum_read_begin(rel);
