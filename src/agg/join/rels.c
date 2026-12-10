@@ -113,12 +113,14 @@ sift_agg_path_raises_store(PlannerInfo *root, const Path *path, bool raises)
 }
 
 static void
-decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
+decide_rel(PlanRels *pr, const RelOptInfo *r)
 {
+	const Index	i = r->relid;
 	const RangeTblEntry *rte = planner_rt_fetch(i, pr->root);
 	const Oid	am = sift_catalog()->am;
 	bool		owner = rte->rtekind == RTE_RELATION && sift_agg_rel_owned(rte->relid, true),
 				sifted = false;
+	int			part = -1;
 	MemoryContext old = MemoryContextSwitchTo(pr->root->planner_cxt);
 
 	foreach_ptr(IndexOptInfo, ix, r->indexlist)
@@ -128,8 +130,16 @@ decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
 		owner |= usable;
 		sifted |= usable || (ix->relam == am && !sift_scope_journal_managed(ix->indexoid));
 	}
+	while (!owner && (part = bms_next_member(r->live_parts, part)) >= 0)
+	{
+		const RelOptInfo *child = r->part_rels[part];
+
+		if (!bms_is_member(child->relid, pr->decided))
+			decide_rel(pr, child);
+		owner = bms_is_member(child->relid, pr->owned);
+	}
 	pr->decided = bms_add_member(pr->decided, i);
-	if (owner && r->reloptkind == RELOPT_BASEREL)
+	if (owner)
 		pr->owned = bms_add_member(pr->owned, i);
 	if (owner || sifted)
 		pr->touched = bms_add_member(pr->touched, i);
@@ -156,8 +166,8 @@ sift_agg_rels_have_index(PlannerInfo *root, Relids relids)
 		{
 			RelOptInfo *r = root->simple_rel_array[i];
 
-			if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
-				decide_rel(pr, i, r);
+			if (decidable(r) && !bms_is_member(i, pr->decided))
+				decide_rel(pr, r);
 		}
 	return bms_overlap(relids, pr->owned);
 }
@@ -174,8 +184,8 @@ sift_query_touches_sift(PlannerInfo *root)
 	{
 		RelOptInfo *r = root->simple_rel_array[i];
 
-		if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
-			decide_rel(pr, i, r);
+		if (decidable(r) && !bms_is_member(i, pr->decided))
+			decide_rel(pr, r);
 	}
 	return !bms_is_empty(pr->touched);
 }
