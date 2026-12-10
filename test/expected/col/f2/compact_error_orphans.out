@@ -59,6 +59,24 @@ SELECT pg_temp.state_of($$SELECT sift._test_f2_compact('items_idx', 1, NULL, (SE
 53100
 RESET sift.test_dsm_fail;
 DROP TABLE items;
+CREATE TABLE fold_items (id int PRIMARY KEY, amount text) WITH (autovacuum_enabled = false, fillfactor = 50);
+INSERT INTO fold_items SELECT i, md5(i::text) FROM generate_series(1, 3000) i;
+CREATE INDEX fold_items_col ON fold_items USING sift_col (id, amount) WITH (key_order = 'id', track_changes = 'id');
+INSERT INTO fold_items SELECT i, md5(i::text) FROM generate_series(3001, 6000) i;
+SELECT sift.col_promote('fold_items_col') IS NOT NULL AS promoted \gset
+\echo :promoted
+t
+UPDATE fold_items SET amount = md5((id * 997)::text) WHERE id = 42 OR id BETWEEN 3100 AND 3800;
+SET sift.test_dsm_fail = 'compact_fold_prepared';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_compact('fold_items_col', 1, NULL, ARRAY[(SELECT min(part_gen) FROM sift._test_f2_parts('fold_items_col', 1, NULL))])$$) AS failed_fold \gset
+\echo :failed_fold
+53100
+RESET sift.test_dsm_fail;
+SELECT sift._test_f2_sweep('fold_items_col') = 0 AS fold_released \gset
+SELECT count(*) AS fold_problems FROM sift.check('fold_items_col', true) \gset
+\echo :fold_released :fold_problems
+t 0
+DROP TABLE fold_items;
 CREATE TABLE tp (id bigint, tenant int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX tp_i ON tp USING sift_col (id, tenant, v) WITH (key_order = 'id');
 INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(1, 6000) i;

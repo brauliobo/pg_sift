@@ -34,6 +34,14 @@ volatile uint32 InterruptHoldoffCount;
 static int	attaches;
 static int	attaches_locked;
 
+struct dsm_segment
+{
+	bool		mapped;
+	bool		pinned;
+};
+
+static dsm_segment area_segment, existing_segment;
+
 static bool
 is_stripe(LWLock *l)
 {
@@ -76,11 +84,19 @@ sift_cache_create_context(const char *name)
 	return CurrentMemoryContext;
 }
 
-dsa_area *
-dsa_attach(dsa_handle handle)
+dsm_segment *
+dsm_attach(dsm_handle handle)
 {
 	attaches++;
 	attaches_locked += stripes_held > 0;
+	SIFT_CHECK(handle == 42);
+	return &existing_segment;
+}
+
+dsa_area *
+dsa_attach_in_place(void *place, dsm_segment *segment)
+{
+	SIFT_CHECK(place == &existing_segment && segment == &existing_segment);
 	return (dsa_area *) &chunk;
 }
 
@@ -106,6 +122,7 @@ void
 ResourceOwnerRelease(ResourceOwner res, ResourceReleasePhase phase, bool isCommit, bool isTopLevel)
 {
 	SIFT_CHECK(res == (ResourceOwner) &attempt_owner);
+	area_segment.mapped = false;
 	owners_released++;
 }
 
@@ -128,10 +145,50 @@ pg_re_throw(void)
 	siglongjmp(*PG_exception_stack, 1);
 }
 
-dsa_area *
-dsa_create_ext(int tranche, size_t init_segment_size, size_t max_segment_size)
+dsm_segment *
+dsm_create(Size size, int flags)
 {
 	SIFT_CHECK(CurrentResourceOwner == (ResourceOwner) &attempt_owner);
+	area_segment.mapped = true;
+	return &area_segment;
+}
+
+void
+dsm_pin_segment(dsm_segment *segment)
+{
+	SIFT_CHECK(segment->mapped);
+	segment->pinned = true;
+}
+
+dsm_handle
+dsm_segment_handle(dsm_segment *segment)
+{
+	SIFT_CHECK(segment == &area_segment);
+	return 1;
+}
+
+void *
+dsm_segment_address(dsm_segment *segment)
+{
+	return segment;
+}
+
+void
+dsm_unpin_segment(dsm_handle handle)
+{
+	SIFT_CHECK(handle == 1 && area_segment.pinned);
+	area_segment.pinned = false;
+}
+
+void
+dsm_pin_mapping(dsm_segment *segment)
+{
+}
+
+dsa_area *
+dsa_create_in_place_ext(void *place, size_t size, int tranche, dsm_segment *segment, size_t init_segment_size, size_t max_segment_size)
+{
+	SIFT_CHECK(place == &area_segment && segment == &area_segment && segment->mapped && segment->pinned);
 	InterruptHoldoffCount = 0;
 	pg_re_throw();
 }
@@ -141,7 +198,7 @@ check_failed_create(void)
 {
 	CurrentResourceOwner = (ResourceOwner) &parent_owner;
 	InterruptHoldoffCount = 1;
-	pg_atomic_init_u32(&tbl->area_handle, DSA_HANDLE_INVALID);
+	pg_atomic_init_u32(&tbl->area_handle, DSM_HANDLE_INVALID);
 	PG_TRY();
 	{
 		(void) area_of(tbl, true);
@@ -150,6 +207,8 @@ check_failed_create(void)
 	PG_CATCH();
 	{
 		SIFT_CHECKF(CurrentResourceOwner == (ResourceOwner) &parent_owner, "area creation restores the caller's resource owner");
+		SIFT_CHECKF(!area_segment.pinned && !area_segment.mapped, "failed area creation destroys the DSM segment");
+		SIFT_CHECKF(handle_of(tbl) == DSM_HANDLE_INVALID, "failed area creation leaves no published handle");
 		SIFT_CHECKF(owners_released == 1 && owners_deleted == 1, "area creation releases and deletes the attempt owner");
 		SIFT_CHECKF(area_locks == 0 && InterruptHoldoffCount == 1, "area creation releases its lock and preserves the caller's holdoff");
 	}

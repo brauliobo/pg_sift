@@ -11,6 +11,7 @@
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "storage/dsm.h"
 #include "storage/lwlock.h"
 #include "utils/memutils.h"
 #include "utils/resowner.h"
@@ -27,7 +28,7 @@ SIFT_BACKEND_LOCAL dsa_pointer emptied = InvalidDsaPointer;	/* the blocks remove
 SIFT_BACKEND_LOCAL dsa_pointer spare = InvalidDsaPointer;	/* the block a request took for a full stripe before it locked it */
 SIFT_BACKEND_LOCAL SiftRowLockTable *owner = NULL;	/* the table of the area */
 
-static dsa_handle
+static dsm_handle
 handle_of(SiftRowLockTable *t)
 {
 	return pg_atomic_read_membarrier_u32(&t->area_handle);
@@ -46,34 +47,55 @@ sift_rowlock_table_init(SiftRowLockTable *t, int tranche)
 		t->hdr[i].overflow = InvalidDsaPointer;
 	}
 	LWLockInitialize(&t->area_lock, tranche);
-	pg_atomic_init_u32(&t->area_handle, DSA_HANDLE_INVALID);
+	pg_atomic_init_u32(&t->area_handle, DSM_HANDLE_INVALID);
 	pg_atomic_init_u32(&t->chunks_out, 0);
 }
 
 /* The area made or attached, with the attempt in a resource owner of its own (the descriptor that a failed one leaves is released here); NULL where the system has no dynamic shared memory for it */
 static dsa_area *
-area_try(SiftRowLockTable *t, bool make)
+area_try(SiftRowLockTable *t, bool make, bool allow_shortage)
 {
 	MemoryContext cx = CurrentMemoryContext;
 	ResourceOwner res = CurrentResourceOwner,
 				attempt = ResourceOwnerCreate(res, "sift row lock area");
-	dsa_area   *a = NULL;
+	dsa_area   *a;
+	volatile dsm_handle pinned = DSM_HANDLE_INVALID;
 	uint32		holdoff = InterruptHoldoffCount;
 
 	CurrentResourceOwner = attempt;
 	PG_TRY();
 	{
-#ifdef SIFT_TESTING
-		if (make && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "sift_rowlock_area") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not create the area of the row lock chunks (test)")));
-		if (!make && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "sift_rowlock_attach") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not attach the area of the row lock chunks (test)")));
-#endif
-		/* MEM[MEM-SHM-16]: DSM-backed dsa_create for the row lock entries of the stripes that are full (8 KB chunks, freed when empty) */
-		a = make ? dsa_create(t->area_lock.tranche) : dsa_attach(handle_of(t));
+		dsm_segment *seg;
+
 		if (make)
+		{
+			/* MEM[MEM-SHM-16]: the initial segment of the DSA that holds the row lock chunks */
+			seg = dsm_create(DSA_DEFAULT_INIT_SEGMENT_SIZE, 0);
+			dsm_pin_segment(seg);
+			pinned = dsm_segment_handle(seg);
+#ifdef SIFT_TESTING
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "sift_rowlock_area") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not create the area of the row lock chunks (test)")));
+#endif
+			a = dsa_create_in_place(dsm_segment_address(seg), DSA_DEFAULT_INIT_SEGMENT_SIZE, t->area_lock.tranche, seg);
 			dsa_pin(a);
+		}
+		else
+		{
+#ifdef SIFT_TESTING
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "sift_rowlock_attach") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not attach the area of the row lock chunks (test)")));
+#endif
+			seg = dsm_attach(handle_of(t));
+			if (seg == NULL)
+				ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("could not attach to dynamic shared area"),
+								errdetail("The pinned row lock segment no longer exists.")));
+			a = dsa_attach_in_place(dsm_segment_address(seg), seg);
+		}
 		dsa_pin_mapping(a);
+		dsm_pin_mapping(seg);
+		if (make)
+			pg_atomic_write_membarrier_u32(&t->area_handle, pinned);
 	}
 	PG_CATCH();
 	{
@@ -82,9 +104,11 @@ area_try(SiftRowLockTable *t, bool make)
 		MemoryContextSwitchTo(cx);
 		InterruptHoldoffCount = holdoff;
 		CurrentResourceOwner = res;
+		if (pinned != DSM_HANDLE_INVALID)
+			dsm_unpin_segment(pinned);
 		ResourceOwnerRelease(attempt, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
 		ResourceOwnerDelete(attempt);
-		if (!shortage)
+		if (!allow_shortage || !shortage)
 			PG_RE_THROW();
 		FlushErrorState();
 		return NULL;
@@ -112,15 +136,15 @@ area_of(SiftRowLockTable *t, bool create)
 	old = MemoryContextSwitchTo(area_cx);
 	PG_TRY();
 	{
-		if (create && handle_of(t) == DSA_HANDLE_INVALID)
+		if (create && handle_of(t) == DSM_HANDLE_INVALID)
 		{
 			LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
 			uint32 holdoff = InterruptHoldoffCount;
 
 			PG_TRY(_create);
 			{
-				if (handle_of(t) == DSA_HANDLE_INVALID && (area = area_try(t, true)) != NULL)
-					pg_atomic_write_membarrier_u32(&t->area_handle, dsa_get_handle(area));
+				if (handle_of(t) == DSM_HANDLE_INVALID)
+					area = area_try(t, true, true);
 			}
 			PG_FINALLY(_create);
 			{
@@ -129,16 +153,8 @@ area_of(SiftRowLockTable *t, bool create)
 			}
 			PG_END_TRY(_create);
 		}
-		if (area == NULL && handle_of(t) != DSA_HANDLE_INVALID)
-		{
-#ifdef SIFT_TESTING
-			if (!create && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "sift_rowlock_attach") != NULL)
-				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("could not attach the area of the row lock chunks (test)")));
-#endif
-			area = create ? area_try(t, false) : dsa_attach(handle_of(t));
-		}
-		if (area != NULL)
-			dsa_pin_mapping(area);
+		if (area == NULL && handle_of(t) != DSM_HANDLE_INVALID)
+			area = area_try(t, false, create);
 	}
 	PG_FINALLY();
 	{
@@ -151,7 +167,7 @@ area_of(SiftRowLockTable *t, bool create)
 void
 sift_rowlock_area_map(SiftRowLockTable *t)
 {
-	if (area == NULL && handle_of(t) != DSA_HANDLE_INVALID && IsTransactionState())
+	if (area == NULL && handle_of(t) != DSM_HANDLE_INVALID && IsTransactionState())
 		(void) area_of(t, true);
 }
 

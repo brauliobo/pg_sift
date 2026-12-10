@@ -58,7 +58,7 @@ typedef struct SiftRowLockTable
 	SiftRowLockStripe stripes[SIFT_ROWLOCK_PARTITIONS];
 	SiftRowLockStripeHdr hdr[SIFT_ROWLOCK_PARTITIONS];
 	LWLock		area_lock pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-	pg_atomic_uint32 area_handle pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* a dsa_handle, written under area_lock with a barrier, read with one; the area is made once and lives as long as the server */
+	pg_atomic_uint32 area_handle pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the DSM handle, written under area_lock with a barrier, read with one; the area is made once and lives as long as the server */
 	LWLock		grow_lock[SIFT_ROWLOCK_PARTITIONS];	/* the holders past the room of an entry of the stripe grow its MultiXactId one at a time (f2_lock_mxid.h) */
 	pg_atomic_uint64 kept[SIFT_ROWLOCK_PARTITIONS];	/* the oldest updater of a committed update a stripe with chunks keeps (a FullTransactionId, 0: none), written under the stripe lock */
 	pg_atomic_uint32 chunks_out;	/* the chunks the area gave and was not given back */

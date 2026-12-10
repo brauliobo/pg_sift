@@ -818,6 +818,7 @@ any_packed_slot(const CompactIn *in, int ngens)
 
 typedef struct CompactRun
 {
+	void	   *fold;
 	SiftPartDesc *out;
 	int			nout;
 	volatile bool committed;
@@ -834,14 +835,12 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
 	CompactIn  *in;
-	int			nparts, nrel = 0, nout;
+	int			nparts, nrel = 0;
 	SiftExtent *rel_ext = palloc(sizeof(SiftExtent)), *packed_rel;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.drop_gens = gens,.ndrop = ngens,.key_sig = sift_f2_spec_key_sig(spec)};
-	SiftPartDesc *out;
 	SiftCompactDeletes delta = {0};
 	SiftXidHorizonCache hc;
 	SiftPartGenIndex by_gen = {0};
-	void	   *fold;
 	bool		bounds_hold, did_join = false, wrote;
 	uint64		slack;
 
@@ -852,7 +851,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
-	fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
+	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
 	if (spec->preagg)
@@ -862,8 +861,8 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_derived_list_view_end(&run->derived);
 	if (!wrote)
 		return false;
-	out = run->out;
-	nout = run->nout;
+	SiftPartDesc *out = run->out;
+	int			nout = run->nout;
 	if (join_only && nout == 0)
 		return true;
 	if (fold != NULL)
@@ -925,14 +924,13 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_compact_record_outputs(rel, res, out, nout, delta.n > 0);
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
 	sift_manifest_commit(rel, &e);
-	run->nout = 0;
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
 	return true;
 
 abandon:
 	run->nout = 0;
 	if (fold != NULL)
-		sift_compact_fold->forget(fold);
+		sift_compact_fold->finish(fold, false, InterruptHoldoffCount);
 	sift_compact_release_outputs(rel, part_id, out, nout);
 	return false;
 }
@@ -942,14 +940,13 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res)
 {
 	SiftMemTracker mem;
-	MemoryContext root, old;
 	CompactRun *run;
+	uint32		holdoff = InterruptHoldoffCount;
 	bool		done = false;
 
 	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
-	root = mem.root_cx;
-	old = MemoryContextSwitchTo(root);
+	MemoryContext root = mem.root_cx, old = MemoryContextSwitchTo(root);
 	run = palloc0_object(CompactRun);
 	memset(res, 0, sizeof(*res));
 	PG_TRY();
@@ -973,6 +970,8 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 			PG_END_TRY(_locks);
 			if (run->committed)
 			{
+				if (run->fold != NULL)
+					sift_compact_fold->finish(run->fold, true, InterruptHoldoffCount);
 				(void) sift_mem_used(&mem);
 				sift_derived_request_for_base(rel);
 			}
@@ -982,11 +981,12 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	{
 		ErrorData *edata = sift_error_take(old);
 		HOLD_INTERRUPTS();
+		if (run->fold != NULL)
+			sift_compact_fold->finish(run->fold, run->committed, holdoff + 1);
 		if (!run->committed)
 		{
 			sift_compact_release_outputs_quiet(rel, part_id, run->out, run->nout);
-			if (run->nout == 0)
-				sift_fsm_note_orphans(&rel->rd_locator);
+			sift_fsm_note_orphans(&rel->rd_locator);
 		}
 		RESUME_INTERRUPTS();
 		ReThrowError(edata);

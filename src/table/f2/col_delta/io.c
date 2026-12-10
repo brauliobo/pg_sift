@@ -626,9 +626,15 @@ sift_col_delta_chain_out_feed(SiftColDeltaChainOut *o, const SiftColDeltaCompact
 }
 
 void
-sift_col_delta_chain_out_end(SiftColDeltaChainOut *o)
+sift_col_delta_chain_out_seal(SiftColDeltaChainOut *o)
 {
 	sift_col_delta_carry_end(o->carry);
+}
+
+void
+sift_col_delta_chain_out_end(SiftColDeltaChainOut *o)
+{
+	sift_col_delta_chain_out_seal(o);
 	sift_col_delta_disk_finish(&o->d);
 	pfree(o);
 }

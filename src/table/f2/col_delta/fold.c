@@ -20,6 +20,7 @@
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
 #include "core/crash_point.h"
+#include "core/shm/dsmreg.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/maint/pace.h"
@@ -641,17 +642,24 @@ anchor_extents(Relation rel, uint64 part_id, SiftColDeltaAnchor anchor, int *n)
 }
 
 static void
-fold_forget(void *fold)
+fold_finish(void *fold, bool published, uint32 holdoff)
 {
 	Fold	   *f = fold;
-	int			n;
-	SiftExtent *x;
 
-	if (f->out == NULL) return;
-	sift_col_delta_chain_out_end(f->out);
-	f->out = NULL;
-	if ((x = anchor_extents(f->rel, f->pre_entry.part_id, f->new_anchor, &n)) != NULL)
-	{ sift_fsm_release(f->rel, x, n, InvalidFullTransactionId); pfree(x); }
+	if (f->out != NULL)
+	{
+		SiftColDeltaDiskChain *d = sift_col_delta_chain_out_disk(f->out);
+
+		if (published)
+			sift_col_delta_disk_finish(d);
+		else
+		{
+			sift_xlog_catch_release(&d->new_pages.x, holdoff, InvalidBuffer);
+			sift_col_delta_disk_abort(d);
+		}
+		pfree(f->out);
+		f->out = NULL;
+	}
 	trail_free(&f->pre);
 }
 
@@ -684,34 +692,15 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 		trail_free(&f->pre);
 		return;
 	}
-	MemoryContext old_cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
-
 	f->out = sift_col_delta_chain_out_begin(f->rel, &f->pre_entry, &f->new_anchor);
 	f->stripped = plan.stripped;
-	PG_TRY();
-	{
-		if (!carry_plan(f, part_id, out, nout, &plan, &src, ReadNextFullTransactionId()))
-			fold_forget(f);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *edata;
-		SiftColDeltaDiskChain *d = f->out != NULL ? sift_col_delta_chain_out_disk(f->out) : NULL;
-
-		if (d != NULL) sift_xlog_catch_release(&d->new_pages.x, holdoff, InvalidBuffer);
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
-		HOLD_INTERRUPTS();
-		if (d != NULL) { sift_col_delta_disk_abort(d); f->out = NULL; }
-		RESUME_INTERRUPTS();
-		trail_free(&f->pre);
-		sift_fsm_note_orphans(&f->rel->rd_locator);
-		ReThrowError(edata);
-	}
-	PG_END_TRY();
+	if (!carry_plan(f, part_id, out, nout, &plan, &src, ReadNextFullTransactionId()))
+		fold_finish(f, false, InterruptHoldoffCount);
 	sift_col_delta_compact_plan_free(&plan);
+#ifdef SIFT_TESTING
+	if (f->out != NULL && f->new_anchor.npages > 0 && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "compact_fold_prepared") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: compaction failed after preparing a column delta chain")));	/* check-errors: allow */
+#endif
 }
 
 /* The chain under the lock is the one prepare carried, with the records written since after its own: the same pages, the last of them with as many records or more, of parts that are all still there */
@@ -780,24 +769,23 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	SIFT_INVARIANT(!f->has_folds || has_chain, "the chain of a partition went while its compaction held the lock");
 	if (!has_chain)
 	{
-		fold_forget(f);
+		fold_finish(f, false, InterruptHoldoffCount);
 		return true;
 	}
 	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
 
 	if (f->out != NULL && !prepared_holds(f, &t, live, nparts))
-		fold_forget(f);
+		fold_finish(f, false, InterruptHoldoffCount);
 	sift_xid_horizon_init(&f->hc, f->hc.horizon);
 	rewritten = commit_records(f, &t, entry, live, nparts, out, nout, next, &placed);
 	pfree(live);
 	if (!rewritten || !placed)
 	{
-		fold_forget(f);
+		fold_finish(f, false, InterruptHoldoffCount);
 		trail_free(&t);
 		return placed;
 	}
-	sift_col_delta_chain_out_end(f->out);
-	f->out = NULL;
+	sift_col_delta_chain_out_seal(f->out);
 	trail_free(&f->pre);
 	edit->set_col_delta = true;
 	edit->new_col_delta = f->new_anchor;
@@ -815,7 +803,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 }
 
 static const SiftCompactFold col_delta_fold = {
-	.open = fold_open,.folded_leaves = fold_folded_leaves,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.forget = fold_forget,
+	.open = fold_open,.folded_leaves = fold_folded_leaves,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.finish = fold_finish,
 };
 
 void

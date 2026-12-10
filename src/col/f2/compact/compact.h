@@ -270,8 +270,8 @@ typedef struct SiftCompactFold
 	 */
 	bool		(*commit) (void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, const SiftPartDesc *out, int nout, SiftManifestEdit *edit,
 						   SiftExtent **release, int *nrelease, FullTransactionId *stripped);
-	/* The compaction gives up: what prepare wrote goes back */
-	void		(*forget) (void *fold);
+	/* Release private chain blocks after publication or abandonment. */
+	void		(*finish) (void *fold, bool published, uint32 holdoff);
 } SiftCompactFold;
 
 extern PGDLLIMPORT const SiftCompactFold *sift_compact_fold;

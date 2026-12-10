@@ -136,6 +136,7 @@ typedef struct SiftColDeltaDiskChain
 extern SiftColDeltaWriter sift_col_delta_disk_writer(SiftColDeltaDiskChain *d);
 extern void sift_col_delta_disk_abort(SiftColDeltaDiskChain *d);
 extern void sift_col_delta_disk_finish(SiftColDeltaDiskChain *d);
+extern void sift_col_delta_chain_out_seal(SiftColDeltaChainOut *o);
 extern SiftColDeltaDiskChain *sift_col_delta_chain_out_disk(SiftColDeltaChainOut *o);
 
 /* All the records of b appended in place to the newest page of the chain of anchor a, which they leave as it is (its flags, its pages); false, and nothing written, when they would change it */
