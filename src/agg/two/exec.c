@@ -247,6 +247,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 		int			nkeys = src->nkeys;
 		bool		ok;
 		volatile bool bailed_inner = false;
+		ErrorData *volatile raised = NULL;
 
 		PG_TRY();
 		{
@@ -305,13 +306,19 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 				}
 			}
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
+			/* a cast error's strings live in icx; copy them out before that context is deleted */
 			MemoryContextSwitchTo(old_cx);
-			sift_agg_group_free(igroup);
-			MemoryContextDelete(icx);
+			raised = CopyErrorData();
+			FlushErrorState();
 		}
 		PG_END_TRY();
+		MemoryContextSwitchTo(old_cx);
+		sift_agg_group_free(igroup);
+		MemoryContextDelete(icx);
+		if (raised != NULL)
+			ReThrowError(raised);
 		if (bailed_inner)
 			return false;
 	}
