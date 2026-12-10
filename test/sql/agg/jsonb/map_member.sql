@@ -54,14 +54,21 @@ SELECT i, v.tag, jsonb_build_object('metrics', v.metrics, 'items', '[{"n":1}]'::
 FROM generate_series(1, 3000) i
 JOIN (VALUES (0, 'number', '{"score":5}'::jsonb), (1, 'json null', '{"score":null}'::jsonb), (2, 'missing', '{}'::jsonb))
 	AS v(k, tag, metrics) ON v.k = i % 3;
+INSERT INTO items VALUES
+	(3001, 'exact', '{"metrics":{"score":9007199254740992},"items":[{"n":1}]}'),
+	(3002, 'rounded', '{"metrics":{"score":9007199254740993},"items":[{"n":1}]}');
 CREATE INDEX items_idx ON items USING sift_col (id, tag, doc)
 	WITH (paths = 'doc.metrics.* float8, doc.items[]{n int4}', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) items;
-\set unnest_eq 'SELECT tag, doc -> ''metrics'' -> ''score'' = ''5''::jsonb AS eq5, count(e.n) FROM items CROSS JOIN LATERAL jsonb_to_recordset(doc -> ''items'') e(n int) GROUP BY 1, 2 ORDER BY 1, 2'
-SELECT sift_helpers.plan_pushed(plan) AS pushed,
-       plan LIKE '%Rows Reread From Heap: 0%' AS heap_free
-FROM (SELECT sift_helpers.plan_text(:'unnest_eq', true) AS plan) p;
-:unnest_eq;
+\set unnest_eq 'SELECT tag, doc -> ''metrics'' -> ''score'' = %L::jsonb AS eq, count(e.n) FROM items CROSS JOIN LATERAL jsonb_to_recordset(doc -> ''items'') e(n int) GROUP BY 1, 2 ORDER BY 1, 2'
+SELECT format(:'unnest_eq', 5) AS eq_small, format(:'unnest_eq', 9007199254740992) AS eq_large \gset
+SELECT v.score, sift_helpers.plan_pushed(p.plan) AS pushed,
+       sift_helpers.plan_last(p.plan, 'Rows Reread From Heap: (\d+)') AS heap_rereads
+FROM (VALUES (5, :'eq_small'), (9007199254740992, :'eq_large')) v(score, q)
+CROSS JOIN LATERAL (SELECT sift_helpers.plan_text(v.q, true) AS plan) p
+ORDER BY v.score;
+:eq_small;
+:eq_large;
 DROP TABLE items;
 
 DROP TABLE shapes, mm, mm_bad, mm_f1;

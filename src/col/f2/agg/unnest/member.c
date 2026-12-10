@@ -172,6 +172,7 @@ heap_member(UnRun *u, int i, uint64 tid, uint32 r)
 	const bool	found = sift_agg_vet_fetch(&u->vet, tid);
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its map is read");
+	u->stats->heap_reread_rows++;
 	if (!slot_member(u, i, r, false))
 		raised(u, r);
 }

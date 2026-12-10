@@ -157,7 +157,7 @@ CREATE INDEX facts_idx ON facts USING sift_col (id, part_key, grp, score)
 WITH (key_order = 'part_key', track_changes = 'ctid', preagg = 'off');
 SELECT sift._test_f2_split_many('facts_idx', 1, NULL, 11, 1000) AS splits;
 INSERT INTO facts
-SELECT p * 8192 + i, p * 1000 + 42, i % 5, (i * 1031) % 9193
+SELECT p * 8192 + i, p * 1000 + 42, i % 5, CASE WHEN i = 1 THEN -1 ELSE (i * 1031) % 9193 END
 FROM generate_series(0, 11) p, generate_series(1, 8192) i;
 ANALYZE facts;
 DELETE FROM facts WHERE id IN (SELECT p * 8192 + 1 FROM generate_series(0, 11) p);
@@ -176,7 +176,7 @@ FROM (SELECT sift_helpers.plan_text(:'grouped', true) AS plan) p;
 SELECT sift_helpers.agg_check(:'grouped') AS grouped_differences;
 
 RESET parallel_leader_participation;
-\set rescanned 'SELECT v.shift, (SELECT max(id + v.shift) FROM (SELECT id, score FROM facts ORDER BY score, id LIMIT 7) s) FROM (VALUES (0), (4), (7)) v(shift)'
+\set rescanned 'SELECT v.shift, (SELECT array_agg(id + v.shift ORDER BY score, id) FROM (SELECT id, score FROM facts ORDER BY score, id LIMIT 7) s) FROM (VALUES (0), (4), (7)) v(shift)'
 SELECT plan LIKE '%Parallel Custom Scan (Sift Ordered Scan)%' AND plan LIKE '%Workers Launched: 1%' AS worker,
        plan ~ 'Limit .*loops=3' AS rescanned,
        sift_helpers.plan_granules_read(plan) BETWEEN 1 AND 95 AS stopped_early
