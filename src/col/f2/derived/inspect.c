@@ -210,8 +210,7 @@ check_storage(void *arg)
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, false);
-	check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_PART_1TO1 &&
-		sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
+	check_dv = kind == SIFT_AM_PREAGG && sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
 	if (check_dv)
 	{
 		dv_base = sift_derived_bind(ctx->heap, index);
@@ -260,10 +259,17 @@ check_storage(void *arg)
 			if (lookup != NULL)
 				sift_derived_list_close(lookup);
 			sift_part_dicts_verify(index, part);
-			if (check_dv)
+			if (check_dv && r->granule == 0 && !(r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			{
 				BaseDirSeek seek = {.index = index,.src_gen = r->link.src_gen,.ngranules = part->hdr.ngranules};
 
+				uint64 nrows = part->hdr.nrows;
+
+				for (int j = i + 1; j < ledger.n && ledger.records[j].link.src_gen == r->link.src_gen; j++)
+				{
+					seek.ngranules += sift_derived_granule_span(&ledger.records[j]);
+					nrows += ledger.records[j].part.nrows;
+				}
 				if (sift_part_section(part, SEC_DELVEC) != NULL)
 				{
 					if (dv_base.rel == NULL)
@@ -272,7 +278,7 @@ check_storage(void *arg)
 						sift_col_meta_read(dv_base.rel).manifest_version <= ledger.header.synced_base_manifest_version)
 						SIFT_SEG_CORRUPT(index, r->link.src_gen, "The packed pre-aggregate names a base part that is gone.");
 				}
-				(void) sift_preagg_packed_dv(index, r, part, seek.dir);
+				(void) sift_preagg_packed_dv(index, r, part, seek.ngranules, nrows, seek.dir);
 			}
 		}
 		else if (kind == SIFT_AM_PROJ)

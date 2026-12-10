@@ -405,7 +405,7 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 
 bool
 sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPart *src, const char *sec,
-						   uint32 g, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg)
+						   uint32 from, uint32 to, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->cx);
 	bool complete = true;
@@ -425,8 +425,8 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 		bool fits;
 
 		SIFT_INVARIANT(csize == sift_pag_cell_size(&b->plan.cube[k]), "the rebuilt preaggregate keeps its cube cell size");
-		b->first[k][g] = b->ncells[k];
-		bytes = copy_cells(rel, src->part, sec, src->sec_len, cd, dir, g, &b->cells[k], &b->dist);
+		b->first[k][to] = b->ncells[k];
+		bytes = copy_cells(rel, src->part, sec, src->sec_len, cd, dir, from, &b->cells[k], &b->dist);
 		ncells = b->cells[k].len / csize;
 		fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, ncells) &&
 			(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
@@ -450,7 +450,7 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 			b->cells[k].len = at;
 			b->dist.len = dat;
 		}
-		b->first[k][g + 1] = b->ncells[k];
+		b->first[k][to + 1] = b->ncells[k];
 		complete &= fits;
 	}
 	MemoryContextSwitchTo(old);

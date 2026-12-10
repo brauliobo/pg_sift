@@ -94,7 +94,8 @@ preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *
 }
 
 SiftDv *
-sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const SiftPart *part, const SiftGranuleDesc *dir)
+sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const SiftPart *part,
+					 uint32 ng, uint64 rows, const SiftGranuleDesc *dir)
 {
 	uint64		len;
 	const SiftDvHeaderData *hdr = sift_part_read_section(index, part, SEC_DELVEC, &len);
@@ -115,8 +116,8 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 		return NULL;
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
 		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 || hdr->dv_gen != record->link.src_dv_gen ||
-		hdr->ngranules != part->hdr.ngranules || hdr->ndirty_granules > hdr->ngranules ||
-		hdr->ndead_total != record->link.src_ndead || hdr->ndead_total > part->hdr.nrows ||
+		hdr->ngranules != ng || hdr->ndirty_granules > hdr->ngranules ||
+		hdr->ndead_total != record->link.src_ndead || hdr->ndead_total > rows ||
 		!(hdr->flags & SIFT_DV_FLAG_ALL_SETTLED) || (hdr->flags & ~allowed))
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector header.");
 	if (dir == NULL && len == hdr->stream_len)
@@ -130,7 +131,7 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 		return NULL;
 	}
 	sift_dvd_horizon_open(&hz);
-	dv = sift_dvd_deserialize_packed((const char *) hdr, len, part->hdr.nrows, dir, &hz.ops, &why);
+	dv = sift_dvd_deserialize_packed((const char *) hdr, len, rows, dir, &hz.ops, &why);
 	if (dv == NULL)
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector: %s.", why);
 	for (int i = 0; i < dv->ndirty; i++)

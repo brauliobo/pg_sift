@@ -111,7 +111,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->index = derived;
 	stored->granularity = sift_preagg_index_granularity(derived);
 	stored->guarded = guarded;
-	if (stored->granularity == SIFT_PREAGG_GRANULE && stored->ledger.header.link_mode == SIFT_DERIVED_PART_1TO1)
+	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
 	return true;
 }
@@ -206,9 +206,7 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	MemoryContextReset(stored->dv_cx);
 	old = MemoryContextSwitchTo(stored->dv_cx);
 	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
-	if (part->hdr.ngranules != o->part->hdr.ngranules)
-		SIFT_SEG_CORRUPT(stored->index, part->hdr.part_gen, "The packed pre-aggregate has a different granule count from its base part.");
-	stored->dv = sift_preagg_packed_dv(stored->index, record, part, dir);
+	stored->dv = sift_preagg_packed_dv(stored->index, record, part, o->part->hdr.ngranules, o->part->hdr.nrows, dir);
 	stored->dv_part_gen = record->link.derived_gen;
 	MemoryContextSwitchTo(old);
 	return stored->dv;
@@ -218,12 +216,14 @@ static bool
 packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
 					   const uint64 *mask, uint32 dead)
 {
+	const SiftDerivedRecord *first;
 	const SiftDvGran *dg;
 	uint64 baseline[SIFT_DV_MASK_WORDS];
 
 	if (record->link.src_ndead == 0 || (record->link.flags & SIFT_DERIVED_UNSETTLED_DV))
 		return dead == 0;
-	dg = sift_dv_granule(stored_dv(stored, record, o), o->g);
+	first = sift_derived_record(&stored->ledger, record->link.src_gen);
+	dg = sift_dv_granule(stored_dv(stored, first, o), o->g);
 	if (dg == NULL || dg->ndead == 0)
 		return dead == 0;
 	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;
@@ -239,14 +239,12 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 		return NULL;
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 		return sift_preagg_stored_part(stored, o->desc);
-	if (stored->ledger.header.link_mode == SIFT_DERIVED_PART_1TO1)
-	{
-		record = sift_derived_record(&stored->ledger, o->desc->part_gen);
-		return record != NULL && record->link.derived_gen != 0 &&
-			packed_granule_current(stored, record, o, mask, dead) ? record : NULL;
-	}
 	record = sift_derived_granule_record(&stored->ledger, o->desc->part_gen, o->g);
-	if (record == NULL || record->link.derived_gen == 0 || record->link.src_ndead != dead ||
+	if (record == NULL || record->link.derived_gen == 0)
+		return NULL;
+	if (!(record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+		return packed_granule_current(stored, record, o, mask, dead) ? record : NULL;
+	if (record->link.src_ndead != dead ||
 		(dead != 0 && (record->link.src_dv_gen != o->desc->dv_gen ||
 					  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)))
 		return NULL;

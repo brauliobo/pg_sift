@@ -16,6 +16,9 @@ typedef struct SiftPreaggRange
 extern const void *sift_preagg_build_range(Relation heap, const SiftDerivedBase *base,
 										   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
 										   uint32 first, uint32 end, SiftDerivedBuild *build, SiftPreaggRange *range);
+extern void sift_preagg_write_granule_range(Relation heap, Relation index, const SiftDerivedBase *base,
+										   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
+										   uint32 first, uint32 end, SiftDerivedBuild *build);
 typedef const void *(*SiftPreaggRangeRead)(const void *arg, int at);
 
 extern void *sift_preagg_merge_ranges(Relation index, const SiftPreaggIndexSpec *spec,

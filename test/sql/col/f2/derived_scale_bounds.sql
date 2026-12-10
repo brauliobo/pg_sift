@@ -191,6 +191,28 @@ SELECT 'compacted answer', pg_temp.derived_same(:'items_q'),
 	(jsonb_path_query_first(q.plan, '$.**."Answered From Stored Aggregates"') #>> '{}')::int > 0,
 	pg_temp.derived_clean('items_col', 'items_pa')
 FROM (SELECT pg_temp.derived_plan(:'items_q') AS plan OFFSET 0) q;
+DROP INDEX items_pa;
+BEGIN;
+SET LOCAL maintenance_work_mem = '1MB';
+SET LOCAL temp_file_limit = 0;
+CREATE INDEX items_granules ON items USING sift_preagg (id) INCLUDE (amount)
+	WITH (granularity = 'granule', refresh = 'manual');
+COMMIT;
+SELECT 'batched index coverage', count(*) > 1, sum(rows) = 50000,
+	sum(granules) = (SELECT sum(granules) FROM sift.parts('items_col') WHERE kind = 'immutable'),
+	pg_temp.derived_clean('items_granules')
+FROM sift.parts('items_granules');
+
+BEGIN;
+SET LOCAL sift.agg_force = on;
+SELECT $$SELECT count(*), sum(amount) FROM items$$ AS items_granules_q \gset
+SELECT 'batched aggregate answer', pg_temp.derived_same(:'items_granules_q'),
+	pg_temp.derived_uses(plan, 'items_granules'),
+	(jsonb_path_query_first(plan, '$.**."Answered From Stored Aggregates"') #>> '{}')::int =
+		(SELECT sum(granules) FROM sift.parts('items_col') WHERE kind = 'immutable')
+FROM (SELECT pg_temp.derived_plan(:'items_granules_q') AS plan OFFSET 0) q;
+COMMIT;
+
 CREATE TABLE samples (id int, kind int, amount int, actor uuid) WITH (autovacuum_enabled = off);
 CREATE INDEX samples_col ON samples USING sift_col (id, kind, amount, actor)
 	WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');

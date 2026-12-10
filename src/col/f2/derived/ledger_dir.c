@@ -101,13 +101,16 @@ read_node(Relation index, BlockNumber blk, uint64 gen, const DirShape *shape, Si
 }
 
 static void
-check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedRecord *r, const SiftDerivedRecord *prev)
+check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedRecord *r, const SiftDerivedRecord *prev, bool packed)
 {
-	const uint32 granule = prev != NULL && r->link.src_gen == prev->link.src_gen ? prev->granule + 1 : 0;
+	const uint64 granule = prev != NULL && r->link.src_gen == prev->link.src_gen ?
+		(uint64) prev->granule + sift_derived_granule_span(prev) : 0;
+	const uint32 span = sift_derived_granule_span(r);
+	const bool single = (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
 
 	if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
-		!(r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) ||
-		(r->link.derived_gen != 0 && r->part.ngranules != 1) || r->granule != granule ||
+		(!single && !packed) || (single && r->link.derived_gen != 0 && r->part.ngranules != 1) ||
+		span == 0 || r->granule != granule || granule + span > PG_UINT32_MAX ||
 		(prev != NULL && sift_derived_record_cmp(ledger, prev, r) >= 0))
 		SIFT_CORRUPT(index, "An invalid record is in the preaggregate granule directory.");
 }
@@ -117,6 +120,7 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 					 SiftDerivedRecord *first)
 {
 	const uint32 n = meta->nderived_links;
+	const bool packed = (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_RANGES) != 0;
 	DirShape shape;
 
 	if (n > MaxAllocSize / sizeof(SiftDerivedRecord))
@@ -133,12 +137,12 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 	if (header_only)
 	{
 		if (first != NULL && n > 0)
-			check_record(index, ledger, first, NULL);
+			check_record(index, ledger, first, NULL, packed);
 		return;
 	}
 	ledger->n = n;
 	for (uint32 i = 0; i < n; i++)
-		check_record(index, ledger, &ledger->records[i], i == 0 ? NULL : &ledger->records[i - 1]);
+		check_record(index, ledger, &ledger->records[i], i == 0 ? NULL : &ledger->records[i - 1], packed);
 }
 
 typedef struct DirWrite

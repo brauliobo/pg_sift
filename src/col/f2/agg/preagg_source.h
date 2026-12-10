@@ -50,7 +50,7 @@ extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *sto
 static inline uint32
 sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
 {
-	return record != NULL && (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) ? 0 : g;
+	return record != NULL ? g - record->granule : g;
 }
 
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);

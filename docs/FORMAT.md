@@ -201,7 +201,7 @@ Structures of Format 2.0 that a reader or writer outside the owning source file 
 
 A granule-grain preaggregate uses `SIFT_PT_DERIVED_LINK` (50) with the required compatibility bit `SIFT_F21_PREAGG_GRANULE_DIR` (17). The directory indexes immutable summary parts by source generation and granule ordinal. Its levels group entries into fixed-size pages. Refresh copies changed leaves and their paths to the root, then publishes the anchor through the derived ledger. Retired pages wait for the reader horizon before reuse.
 
-A granule record identifies its summary, the delete state used to build it, and the snapshot stamps of its effective lookup. A refresh can advance those stamps without rewriting the summary. Embedded preaggregate sections with packed integer distinct sets use version 4. Large sets store an ascending sequence as unsigned deltas or fixed-width integers and retain two-bit multiplicities.
+Packed granule ranges require `SIFT_F21_PREAGG_GRANULE_RANGES` (20). Each record names the first source granule and uses the summary part's granule count as the range length. The first summary for a source generation stores the settled delete vector for all its ranges. Single-granule records marked `SIFT_DERIVED_GRANULE_PAYLOAD` carry their own delete count and lookup snapshot stamps. Embedded preaggregate sections with packed integer distinct sets use version 4. Large sets store an ascending sequence as unsigned deltas or fixed-width integers and retain two-bit multiplicities.
 
 ## Column delta chain and its directory (Spec 83, WS-83-3)
 

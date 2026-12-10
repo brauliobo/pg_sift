@@ -593,7 +593,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	if (derived != NULL)
 		pp = derived->preagg;
 	else if (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
-			 (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			 (stored != NULL && stored->granularity == SIFT_PREAGG_GRANULE))
 		pp = sift_preagg_part_open(rel, part);
 	MemoryContextSwitchTo(old);
 	if (dict_record != NULL)

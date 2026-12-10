@@ -44,6 +44,12 @@ typedef struct SiftDerivedRecord
 	SiftConnStamp lookup_stamp[2];
 } SiftDerivedRecord;
 
+static inline uint32
+sift_derived_granule_span(const SiftDerivedRecord *record)
+{
+	return record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD ? 1 : record->part.ngranules;
+}
+
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;

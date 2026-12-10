@@ -200,12 +200,23 @@ sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen)
 const SiftDerivedRecord *
 sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g)
 {
-	const SiftDerivedRecord *first = sift_derived_record(ledger, src_gen);
+	int lo = 0;
+	int hi = ledger->n;
 
-	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS || first == NULL)
-		return first;
-	return g < ledger->n - (first - ledger->records) && first[g].link.src_gen == src_gen &&
-		first[g].granule == g ? &first[g] : NULL;
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return sift_derived_record(ledger, src_gen);
+	while (lo < hi)
+	{
+		const int mid = lo + (hi - lo) / 2;
+		const SiftDerivedRecord *r = &ledger->records[mid];
+
+		if (r->link.src_gen < src_gen || (r->link.src_gen == src_gen &&
+			(uint64) r->granule + sift_derived_granule_span(r) <= g))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo < ledger->n && ledger->records[lo].link.src_gen == src_gen ? &ledger->records[lo] : NULL;
 }
 
 typedef struct LedgerWrite
@@ -360,9 +371,9 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
 
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
-			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
+			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES;
 		else
-			meta->common.compat_flags &= ~SIFT_F21_PREAGG_GRANULE_DIR;
+			meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES);
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
 		meta->derived_link_gen = w.gen;

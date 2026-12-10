@@ -75,7 +75,7 @@ extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, c
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const SiftPart *part,
-											const SiftGranuleDesc *dir);
+											uint32 ng, uint64 rows, const SiftGranuleDesc *dir);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 

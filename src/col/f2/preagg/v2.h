@@ -686,7 +686,7 @@ typedef struct SiftPreaggPart
 /* The header and the cubes of the section of the part, validated against its size; NULL when the part has none */
 typedef bool (*SiftPreaggCopyKey)(void *arg, int leaf, int64 *key);
 extern bool sift_preagg_v2_copy_granule(SiftPreaggBuild *build, Relation rel, const SiftPreaggPart *src, const char *section,
-										uint32 g, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg);
+										uint32 from, uint32 to, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg);
 
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
 

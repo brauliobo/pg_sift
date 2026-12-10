@@ -90,13 +90,14 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 		const SiftPartDesc *part = visible.clean[i];
 		const uint32 ng = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? part->ngranules : 1;
 
-		for (uint32 g = 0; g < ng; g++)
+		for (uint32 g = 0; g < ng;)
 		{
 			const SiftDerivedRecord *record = sift_derived_granule_record(&ledger, part->part_gen, g);
 
 			if (record == NULL || record->link.derived_gen == 0 || record->link.src_dv_gen != 0 ||
 				record->link.src_ndead != 0 || (record->link.flags & SIFT_DERIVED_HAS_WHERE_EXC))
 				return false;
+			g += ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? sift_derived_granule_span(record) : 1;
 			members += (record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
 		}
 	}
@@ -108,9 +109,14 @@ fold_ledger(Relation heap, Relation index, const SiftDerivedBase *base, AttrNumb
 		const SiftPartDesc *part = visible.clean[i];
 		const uint32 ng = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? part->ngranules : 1;
 
-		for (uint32 g = 0; g < ng; g++)
-			if (!fold_part(index, sift_derived_granule_record(&ledger, part->part_gen, g), leaf, sketch))
+		for (uint32 g = 0; g < ng;)
+		{
+			const SiftDerivedRecord *record = sift_derived_granule_record(&ledger, part->part_gen, g);
+
+			if (!fold_part(index, record, leaf, sketch))
 				return false;
+			g += ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ? sift_derived_granule_span(record) : 1;
+		}
 	}
 	return true;
 }

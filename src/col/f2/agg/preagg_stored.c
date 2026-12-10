@@ -38,7 +38,7 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	if (pa->spec->derived_quals_implied)
 		bound.npreds = 0;
 	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
-		 (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)) && !sift_agg_preagg_bind_part(pa, &bound, record))
+		 pb->part->hdr.part_gen != record->link.derived_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
 		return false;
 	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound))
 		return false;

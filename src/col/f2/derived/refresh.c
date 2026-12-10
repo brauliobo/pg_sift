@@ -101,17 +101,20 @@ static bool
 source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
+	uint32 covered;
+
 	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
 		return false;
-	if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
-		for (uint32 g = 1; g < source->part.ngranules; g++)
-		{
-			const SiftDerivedRecord *r = sift_derived_granule_record(ledger, source->part.part_gen, g);
-
-			if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
-				return false;
-		}
-	return true;
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return true;
+	covered = sift_derived_granule_span(old);
+	for (const SiftDerivedRecord *r = old + 1; r < ledger->records + ledger->n && r->link.src_gen == old->link.src_gen; r++)
+	{
+		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
+			return false;
+		covered += sift_derived_granule_span(r);
+	}
+	return covered == source->part.ngranules;
 }
 
 static SiftDerivedSourcePart *
@@ -209,10 +212,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		{
 			const SiftDerivedSourcePart *s = &parts[i];
 			const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, s->part.part_gen) : NULL;
-			const bool  reuse = previous != NULL && source_current(index, ops, previous, s, old);
+			const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+				(old != NULL && sift_derived_granule_span(old) > 0);
+			const bool  reuse = covered && previous != NULL && source_current(index, ops, previous, s, old);
 
 			CHECK_FOR_INTERRUPTS();
-			if (reuse || (!s->patched && scanned >= cap && old != NULL))
+			if (reuse || (!s->patched && scanned >= cap && old != NULL && covered))
 			{
 				more |= !reuse;
 				do
@@ -320,6 +325,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	SiftDerivedLinkHeader *header = &build->ledger.header;
 	const SiftPlanSnapshot *plan = NULL;
 	bool        same;
+	bool        same_mode;
 	bool        scope_hot = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	volatile bool changed = false;
@@ -327,8 +333,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	build->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	*header = sift_derived_identity(base, index);
 	sift_derived_ledger_read(index, &meta, &previous, false);
-	same = sift_derived_same_base(header, &previous.header) &&
-		((header->link_mode == SIFT_DERIVED_GRANULE_LINKS) == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
+	same = sift_derived_same_base(header, &previous.header);
+	same_mode = ((header->link_mode == SIFT_DERIVED_GRANULE_LINKS) == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
 	sift_uncommitted_guard_init(&build->guard, index);
 	PG_TRY();
 	{
@@ -347,10 +353,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		}
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
-		if (!scope_hot && same && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
+		if (!scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			l1_parts_current(heap, index, base, ops, &previous, plan))
 			sift_uncommitted_guard_disarm(&build->guard);
-		else if (scope_hot || !same || (plan != NULL && ops->build == NULL) || header->derived_state != previous.header.derived_state ||
+		else if (scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) || header->derived_state != previous.header.derived_state ||
 			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{

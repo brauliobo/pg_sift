@@ -501,7 +501,7 @@ sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPar
 
 	if (sift_derived_list_granule_dependent(src, g))
 		mark_dependent(b, g);
-	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, gd, copy_key, &copy);
+	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, g, gd, copy_key, &copy);
 }
 
 void
