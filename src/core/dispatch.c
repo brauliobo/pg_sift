@@ -333,10 +333,18 @@ entry_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input,
 		before.upper_paths(root, stage, input, output, extra);
 }
 
+/* A single IndexScan has no node for the startup hooks to prepare. */
+static inline bool
+index_lookup(const PlannedStmt *stmt)
+{
+	return stmt->commandType == CMD_SELECT && !stmt->hasModifyingCTE &&
+		!stmt->parallelModeNeeded && stmt->subplans == NIL && IsA(stmt->planTree, IndexScan);
+}
+
 static void
 entry_start(QueryDesc *qd, int eflags)
 {
-	if (sift_db_has_extension())
+	if (sift_db_has_extension() && !index_lookup(qd->plannedstmt))
 	{
 		sift.start(qd, eflags);
 		sift_agg_fuse_dependencies(qd->estate, qd->planstate);

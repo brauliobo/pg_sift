@@ -846,6 +846,12 @@ wake_concurrent_build(Node *parse, bool reindex)
 }
 
 static void
+tbl_utility_next(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
+{
+	(prev_utility != NULL ? prev_utility : standard_ProcessUtility) (pstmt, query, readonly, context, params, env, dest, qc);
+}
+
+static void
 tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
 	Node	   *parse = pstmt->utilityStmt;
@@ -874,10 +880,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 		rewriting = rewriting || rewrites_tables(parse);
 		prepared_drop = drop;
 		vacuum_full_rewrite = vacuum_full_rewrite || vacuum_full(parse);
-		if (prev_utility != NULL)
-			prev_utility(pstmt, query, readonly, context, params, env, dest, qc);
-		else
-			standard_ProcessUtility(pstmt, query, readonly, context, params, env, dest, qc);
+		tbl_utility_next(pstmt, query, readonly, context, params, env, dest, qc);
 	}
 	PG_FINALLY();
 	{
@@ -918,7 +921,7 @@ undo_drop_rebind(const DropIndexSession *session)
 }
 
 static void
-tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
+tbl_utility_ddl(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
 	Node	   *parse = pstmt->utilityStmt;
 	DropIndexSession session = {0};
@@ -984,6 +987,36 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	PG_END_TRY();
 }
 
+
+static void
+tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
+{
+	switch (nodeTag(pstmt->utilityStmt))
+	{
+		case T_AlterObjectSchemaStmt:
+		case T_AlterTableStmt:
+		case T_CreateStmt:
+		case T_DiscardStmt:
+		case T_DropStmt:
+		case T_IndexStmt:
+		case T_ReindexStmt:
+		case T_VacuumStmt:
+#if PG_VERSION_NUM >= 190000
+		case T_RepackStmt:
+#else
+		case T_ClusterStmt:
+#endif
+			break;
+		default:
+			if (sift_vacuum_parallel_workers == 0)
+			{
+				tbl_utility_next(pstmt, query, readonly, context, params, env, dest, qc);
+				return;
+			}
+			break;
+	}
+	tbl_utility_ddl(pstmt, query, readonly, context, params, env, dest, qc);
+}
 
 void
 sift_tbl_utility_init(void)
