@@ -231,6 +231,7 @@ DECLARE
 	b text;
 BEGIN
 	SET LOCAL max_parallel_workers_per_gather = 2;
+	SET LOCAL parallel_leader_participation = off;
 	SET LOCAL parallel_setup_cost = 0;
 	SET LOCAL parallel_tuple_cost = 0;
 	SET LOCAL min_parallel_table_scan_size = 0;
@@ -286,6 +287,7 @@ DECLARE
 	k int;
 	obj jsonb;
 BEGIN
+	PERFORM sift.table_set_option('wide_par_tbl', 'time_slice', '5 days');
 	SELECT string_agg(
 		CASE
 			WHEN i <= 12 THEN format('repeat(md5(((g %% 400) + %s)::text), 2) || ''_'' || (g %% 1000)', i)
@@ -309,7 +311,7 @@ BEGIN
 		USING ext_pool;
 	SELECT string_agg(format('ext.m%s text', lpad(i::text, 2, '0')), ', ') INTO ext_paths FROM generate_series(13, 98) i;
 	EXECUTE format(
-		'CREATE INDEX wide_par_col_idx ON wide_par_col USING sift_col (id, entity_id, event_date, k_code, dim_tag, metric_a, m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, ext) WITH (key_order = ''event_date, id'', skip_index = ''k_code: bloom'', paths = %L)',
+		'CREATE INDEX wide_par_col_idx ON wide_par_col USING sift_col (id, entity_id, event_date, k_code, dim_tag, metric_a, m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, ext) WITH (key_order = ''event_date, id'', skip_index = ''k_code: bloom'', time_slice = ''5 days'', paths = %L)',
 		ext_paths);
 END $$;
 RESET maintenance_work_mem;
