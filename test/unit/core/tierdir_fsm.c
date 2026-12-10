@@ -652,13 +652,16 @@ run_fsm_slab_dir(void *arg)
 		SIFT_CHECK(lowest_with_free(&d) == 3);
 	}
 
-	/* 5. Verify empty_slab picks highest-address empty chain slab first, never slab 0..1 */
+	/* 5. Verify empty_slab picks highest-address empty chain slab first, never slab 0..1; truncating takes only the slab at the file tail */
 	{
-		int			v = empty_slab(&d, 9999999);
+		int			v = empty_slab(&d, 9999999, false);
+		const SiftFsmSlab *top = d.slab[d.n - 1];
 
 		SIFT_CHECK(v >= SIFT_FSM_KEEP_SLABS);
 		SIFT_CHECK(d.on[v] > 0);
 		SIFT_CHECK(all_free(d.slab[v]));
+		SIFT_CHECK(empty_slab(&d, 9999999, true) == -1);
+		SIFT_CHECK(empty_slab(&d, top->start + top->nblocks, true) == (int) d.n - 1);
 	}
 
 	/* 6. Exhaust ALL remaining free blocks and confirm lowest_with_free == -1 */
