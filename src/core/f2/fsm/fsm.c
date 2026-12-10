@@ -414,7 +414,8 @@ take_extent(FsmCtx *c, int k, uint32 n, SiftExtent *out)
 	out->start = k == SIFT_FSM_NCLASSES ? extend_high_water(c, n) : carve_free(c, k, n);
 	if (out->start == InvalidBlockNumber)
 		return false;
-	if (sift_fsm_below_reserve(c))
+	/* Filling the metadata reserve claims a slab and takes block 0 exclusive. An allocation the free lists served holds block 0 shared and leaves that to the next exclusive step. */
+	if (sift_fsm_below_reserve(c) && (k == SIFT_FSM_NCLASSES || !c->shared))
 		sift_fsm_grow_meta(c);
 	return true;
 }
