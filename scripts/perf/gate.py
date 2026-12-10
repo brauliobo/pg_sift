@@ -8,7 +8,6 @@ workers launched, the balance of the workers, and instructions:u of the postmast
 Without a usable PMU the instructions are not asserted and everything else is.
 """
 import argparse
-import glob
 import hashlib
 import json
 import math
@@ -203,8 +202,8 @@ def write_failures(cn, sift, base, rows):
         out.append(f'{sift.get("temp_bytes", 0) / rows:.1f} temp bytes per row, at most {cap}')
     if (cap := canaries.limit(cn, 'wal_ratio')) is not None and base.get('wal') and sift['wal'] / base['wal'] > cap:
         out.append(f'WAL {sift["wal"] / base["wal"]:.2f}x of the untracked table, at most {cap}')
-    if cn.kind == 'build' and cn.workers and sift.get('workers_launched', 0) != cn.workers:
-        out.append(f'{sift.get("workers_launched", 0)} workers launched, {cn.workers} expected')
+    if cn.kind == 'build' and cn.workers and (peak := sift['peak_workers']) != cn.workers:
+        out.append(f'peak of {peak} concurrent workers, {cn.workers} expected')
     return out
 
 
@@ -425,36 +424,38 @@ class Perf:
 
 
 class WorkerMonitor(threading.Thread):
-    """Count distinct parallel worker processes launched under the postmaster during the measured window."""
-    def __init__(self, pm, start_flag, stop_flag):
+    """Sample peak parallel worker concurrency during the measured window."""
+    def __init__(self, postmaster, start_flag, stop_flag):
         super().__init__(daemon=True)
-        self.pm, self.start_flag, self.stop_flag = pm, start_flag, stop_flag
+        self.postmaster, self.start_flag, self.stop_flag = postmaster, start_flag, stop_flag
         self.done = threading.Event()
-        self.pids = set()
+        self.peak = 0
 
     def run(self):
         while not self.done.is_set() and not self.start_flag.exists():
             time.sleep(0.002)
         while not self.done.is_set() and not self.stop_flag.exists():
-            for path in glob.glob(f'/proc/{self.pm}/task/*/children'):
+            pids = set()
+            for path in self.postmaster.glob('task/*/children'):
                 try:
-                    kids = Path(path).read_text().split()
+                    kids = path.read_text().split()
                 except OSError:
                     continue
                 for pid in kids:
-                    if pid in self.pids:
+                    if pid in pids:
                         continue
                     try:
-                        if b'parallel worker' in Path(f'/proc/{pid}/cmdline').read_bytes():
-                            self.pids.add(pid)
+                        if b'parallel worker' in (self.postmaster.parent / pid / 'cmdline').read_bytes():
+                            pids.add(pid)
                     except OSError:
                         pass
+            self.peak = max(self.peak, len(pids))
             time.sleep(0.002)
 
     def stop(self):
         self.done.set()
         self.join()
-        return len(self.pids)
+        return self.peak
 
 
 def session_script(home, sets, pre, sql, explain, window, build=False):
@@ -493,7 +494,7 @@ def measure(cl, home, mode, sql, pre='', rel='', sift_on=True, explain=False, ex
     script = home / 'session.sql'
     script.write_text(session_script(home, settings(mode, sift_on, extra), pre, sql, EXPLAIN_VERBOSE if verbose else EXPLAIN if explain else '', pmu, build=build))
     perf = Perf(home) if pmu else None
-    wmon = WorkerMonitor(cl.pm, start_flag, stop_flag) if build else None
+    wmon = WorkerMonitor(Path('/proc') / str(cl.pm), start_flag, stop_flag) if build else None
     try:
         env = cl.env
         if perf:
@@ -503,13 +504,13 @@ def measure(cl, home, mode, sql, pre='', rel='', sift_on=True, explain=False, ex
             wmon.start()
         run(['psql', '-X', '-q', '-A', '-t', '-F', '\x1f', '-v', 'ON_ERROR_STOP=1', '-d', DB, '-f', str(script)], env=env)
     finally:
-        workers_launched = wmon.stop() if wmon else 0
+        peak_workers = wmon.stop() if wmon else 0
         instr = perf.detach() if perf else None
     rows = [line.split('\x1f') for line in (home / 'rows.txt').read_text().splitlines()]
     out = {'instr': instr, 'rows': rows, 'wal': int((home / 'wal.txt').read_text().strip()), 'rel': int(cl.query(f"SELECT pg_relation_size('{rel}')") or 0) if rel else 0}
     if build:
         out['temp_bytes'] = int((home / 'temp.txt').read_text().strip())
-        out['workers_launched'] = workers_launched
+        out['peak_workers'] = peak_workers
     if explain:
         out['explain'] = json.loads((home / 'explain.json').read_text())
     return out
@@ -574,7 +575,7 @@ def describe(cn, r):
     if s.get('rel'):
         parts.append(f'rel={s["rel"]}')
     if cn.kind == 'build':
-        parts.append(f'temp={s.get("temp_bytes", 0)} workers={s.get("workers_launched", 0)}/{cn.workers}')
+        parts.append(f'temp={s["temp_bytes"]} workers={s["peak_workers"]}/{cn.workers}')
     return ' '.join(parts)
 
 

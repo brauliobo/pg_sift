@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the pure parts of the PR gate (scripts/perf/gate.py): the plan verifier, the perf parser, the verdicts, the catalog. No PostgreSQL, under a second.
+"""Tests of the PR gate (scripts/perf/gate.py): the plan verifier, the perf parser, the verdicts, the worker monitor, the catalog. No PostgreSQL, under a second.
 
   python3 -I scripts/perf/selftest.py
 """
@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 SCRATCH = '/dev/shm' if os.path.isdir('/dev/shm') else tempfile.gettempdir()
@@ -135,13 +136,13 @@ class Numbers(unittest.TestCase):
     def test_build_limits(self):
         cn = replace(AGG, kind='build', mode='4T', workers=4, baseline=False,
                      extra=(('temp_per_row', 0), ('wal_per_row', 45), ('bytes_per_row', 45)))
-        ok = {'rel': 64000 * 30, 'wal': 64000 * 30, 'temp_bytes': 0, 'workers_launched': 4}
+        ok = {'rel': 64000 * 30, 'wal': 64000 * 30, 'temp_bytes': 0, 'peak_workers': 4}
         self.assertEqual(gate.write_failures(cn, ok, {}, 64000), [])
-        bad = {'rel': 64000 * 50, 'wal': 64000 * 60, 'temp_bytes': 1024, 'workers_launched': 2}
+        bad = {'rel': 64000 * 50, 'wal': 64000 * 60, 'temp_bytes': 1024, 'peak_workers': 2}
         fails = gate.write_failures(cn, bad, {}, 64000)
         self.assertEqual(len(fails), 4, fails)
         self.assertIn('temp bytes per row', fails[2])
-        self.assertIn('2 workers launched, 4 expected', fails[3])
+        self.assertIn('peak of 2 concurrent workers, 4 expected', fails[3])
 
     def test_gpu_arbitration(self):
         cases = [('not used (build)', False), ('shared worker', True), ("backend's own device", True)]
@@ -149,6 +150,36 @@ class Numbers(unittest.TestCase):
             with self.subTest(note):
                 self.assertEqual(gate.gpu_device_used(doc(scan(GPU=note)))[0], want)
         self.assertEqual(gate.gpu_device_used(doc(scan()))[0], False)
+
+
+class BuildWorkers(unittest.TestCase):
+    def test_peak_of_sequential_and_overlapping_phases(self):
+        first, second = '1 2 3 4', '5 6 7 8'
+        for middle, peak in (('', 4), (f'{first} {second}', 8)):
+            with self.subTest(peak=peak), tempfile.TemporaryDirectory(dir=SCRATCH) as tmp:
+                proc = Path(tmp)
+                postmaster = proc / '9'
+                children = postmaster / 'task' / '9' / 'children'
+                children.parent.mkdir(parents=True)
+                for pid in (first + ' ' + second).split():
+                    worker = proc / pid
+                    worker.mkdir()
+                    (worker / 'cmdline').write_bytes(b'postgres: parallel worker')
+                start, stop = proc / 'start', proc / 'stop'
+                start.touch()
+                children.write_text(first)
+                samples = iter((middle, second, None))
+
+                def advance(_):
+                    if (sample := next(samples)) is None:
+                        stop.touch()
+                    else:
+                        children.write_text(sample)
+
+                monitor = gate.WorkerMonitor(postmaster, start, stop)
+                with patch('gate.time.sleep', side_effect=advance):
+                    monitor.run()
+                self.assertEqual(monitor.peak, peak)
 
 
 class Settings(unittest.TestCase):
