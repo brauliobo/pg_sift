@@ -68,7 +68,7 @@ extern void sift_lease_page_recovered(void);
 extern int	sift_lease_page_fill(const BlockNumber *blks, int n);
 /* Takes every page of the pool of the file out (blks holds SIFT_LEASE_PAGES); how many */
 extern int	sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks);
-/* Retired pages, with -1 when there was no lease to recover. */
+/* One batch of retired pages, with -1 when there is no lease left to recover. */
 extern int	sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages);
 
 /* The file is gone (DROP, TRUNCATE, a rewrite), or every file of the database is: their slots are given up with what is left of their chunks and pools, for the next file to take */

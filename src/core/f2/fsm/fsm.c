@@ -60,7 +60,8 @@ sift_fsm_root_seal(Page page)
 	bool		structural = sift_fsm_root_has_struct(page);
 	Size		used = sift_fsm_root_prefix(page);
 
-	h->pd_upper = structural ? SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF : h->pd_special;
+	if (!sift_fsm_root_has_replay_fence(page))
+		h->pd_upper = structural ? SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF : h->pd_special;
 	if (!structural && (sift_fsm_root_v2(page) || *sift_fsm_chain_stamp(page) != 0))
 		used = SIFT_PAGE_PAYLOAD;
 	SiftPageSetUsed(page, used);
@@ -650,6 +651,20 @@ meta_pool_entry(Relation rel)
 	return entry;
 }
 
+static bool
+meta_pool_reclaim_retired(Relation rel, BlockNumber *pages)
+{
+	int			n;
+	bool		recovered = false;
+
+	while ((n = sift_lease_retired_drain(&rel->rd_locator, pages)) >= 0)
+	{
+		sift_fsm_free_meta_batch(rel, pages, n);
+		recovered = true;
+	}
+	return recovered;
+}
+
 /*
  * The empty pool of the file takes the pages of one batch; what it keeps no room for goes back to the slabs. A batch that the slabs cannot give (they hold no more than their reserve) is not asked for
  * again by this backend until it has grown a slab itself, or has gone META_POOL_RETRY_EVERY pages without
@@ -670,14 +685,11 @@ meta_pool_refill(Relation rel)
 		return false;
 	PG_TRY();
 	{
-		int			nretired = pool_lost ? sift_lease_retired_drain(&rel->rd_locator, pages) : -1;
+		bool		recovered = pool_lost && meta_pool_reclaim_retired(rel, pages);
 
-		if (nretired >= 0)
-		{
-			sift_fsm_free_meta_batch(rel, pages, nretired);
+		if (recovered)
 			sift_lease_page_recovered();
-		}
-		n = sift_fsm_alloc_meta_batch(rel, pages, pool_lost && nretired < 0);
+		n = sift_fsm_alloc_meta_batch(rel, pages, pool_lost && !recovered);
 		if (n < 0)
 		{
 			sift_fsm_note_orphans(&rel->rd_locator);
@@ -708,9 +720,7 @@ sift_fsm_meta_pool_drain(Relation rel)
 	sift_fsm_track_alloc(rel);
 	n = sift_lease_page_drain(&rel->rd_locator, pages);
 	sift_fsm_free_meta_batch(rel, pages, n);
-	n = sift_lease_retired_drain(&rel->rd_locator, pages);
-	if (n > 0)
-		sift_fsm_free_meta_batch(rel, pages, n);
+	(void) meta_pool_reclaim_retired(rel, pages);
 }
 
 BlockNumber

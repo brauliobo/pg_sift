@@ -1,0 +1,217 @@
+#include "core/f2/fsm/check.c"
+#include "core/f2/block_walk.c"
+void sweep_note_orphans(const RelFileLocator *loc);
+#define sift_fsm_note_orphans sweep_note_orphans
+#include "core/f2/fsm/sweep.c"
+#undef sift_fsm_note_orphans
+
+#include "core/shm/lease_retired.c"
+#include "test/unit/core/shm/stub_lwlock.h"
+
+static SiftRetiredPools retired_pools;
+static RetiredOverflowVal overflow_value;
+static RelFileLocator overflow_key;
+static bool overflow_live;
+
+void
+sift_shm_dhash_ctrl_init(SiftShmDHashCtrl *ctrl, int tranche, uint32 key_size, uint32 val_size)
+{
+	*ctrl = (SiftShmDHashCtrl) {.key_size = key_size,.val_size = val_size};
+}
+
+bool
+sift_shm_dhash_attach(SiftShmDHashLocal *local, SiftShmDHashCtrl *ctrl, bool create, const char *name)
+{
+	local->ctrl = ctrl;
+	return true;
+}
+
+bool
+sift_shm_dhash_mutate(SiftShmDHashLocal *local, const void *key, uint64 hash, bool insert, SiftShmDHashMutateFn fn, void *arg, bool *created)
+{
+	SIFT_CHECK(insert && !overflow_live);
+	memcpy(&overflow_key, key, sizeof(overflow_key));
+	fn(&overflow_value, true, arg);
+	overflow_live = true;
+	return true;
+}
+
+bool
+sift_shm_dhash_take(SiftShmDHashLocal *local, const void *key, uint64 hash, void *out)
+{
+	if (!overflow_live || !RelFileLocatorEquals(overflow_key, *(const RelFileLocator *) key))
+		return false;
+	memcpy(out, &overflow_value, sizeof(overflow_value));
+	overflow_live = false;
+	return true;
+}
+
+int
+sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages)
+{
+	return sift_retired_pool_take(&retired_pools, loc, pages);
+}
+
+SiftColMetaPageData sift_col_meta_read(Relation rel) { return *SIFT_COL_META(mock_pages[0].data); }
+BlockNumber *sift_manifest_tier_blocks(Relation rel, const SiftColMetaPageData *meta, int *n) { *n = 0; return NULL; }
+SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const SiftColMetaPageData *meta, int *n) { *n = 0; return NULL; }
+SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *n) { *n = 0; return palloc(sizeof(SiftPartDesc)); }
+void
+sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	*out = (SiftPartTailView) {.l0_head = InvalidBlockNumber,.pd_head = InvalidBlockNumber,.col_delta = {.delta_head_blkno = InvalidBlockNumber}};
+}
+SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *disk) { return (SiftColDeltaPageReader) {0}; }
+bool CheckRelationLockedByMe(Relation rel, LOCKMODE mode, bool orstronger) { return false; }
+bool sift_cache_room(Size bytes) { return false; }
+bool sift_shm_is_exiting(void) { return false; }
+void *sift_dsm_try(const char *name, Size size, SiftDsmInit init) { return NULL; }
+void sift_shm_register_before_exit(pg_on_exit_callback cb, Datum arg) {}
+bool IsTransactionState(void) { return false; }
+TimestampTz GetCurrentStatementStartTimestamp(void) { return GetCurrentTimestamp(); }
+
+
+static void
+test_retired_pool_batches(void)
+{
+	const RelFileLocator *loc = &mock_rel.rd_locator;
+	BlockNumber retired[40];
+	RelFileLocator discarded;
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+	Page partdir = mock_pages[2].data;
+	SiftColMetaPageData *meta;
+	SiftRetiredPool *slot;
+
+	setup_mock_fsm(74, 0, InvalidFullTransactionId);
+	mock_index_info.indisready = true;
+	meta = SIFT_COL_META(mock_pages[0].data);
+	meta->partdir_root_blk = 2;
+	meta->scope_dir_blk = meta->jrnl_blk = InvalidBlockNumber;
+	meta->common.compat_flags = SIFT_COMPAT_FSM_STRUCT_Q;
+	meta->common.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2;
+	sift_meta_seal(mock_pages[0].data, sizeof(*meta));
+	sift_page_init_part(partdir, SIFT_PT_PARTDIR, 0, 0);
+	*PDIR(partdir) = (SiftPartDirPageData) {.magic = SIFT_PARTDIR_MAGIC,.nentries = 1};
+	LEAF(partdir)[0] = (SiftPartitionEntry) {.manifest_blk = InvalidBlockNumber};
+	SiftPageSetUsed(partdir, sizeof(SiftPartDirPageData) + sizeof(SiftPartitionEntry));
+	sift_page_seal(partdir);
+	sift_fsm_slab_add(root, 10, 64);
+	for (int i = 0; i < lengthof(retired); i++)
+	{
+		retired[i] = 10 + i;
+		SLABS(root)->slab[1].free[0] &= ~(UINT64CONST(1) << i);
+		FSMM(root)->meta_free_count--;
+	}
+	FSMM(root)->pool_lo = retired[SIFT_LEASE_PAGES];
+	FSMM(root)->pool_mask = 255;
+	sift_fsm_root_seal(root);
+
+	sift_retired_pool_init(&retired_pools, 0);
+	for (int i = 0; i < SIFT_RETIRED_PROBES; i++)
+	{
+		slot = retired_slot_at(&retired_pools, retired_hash(loc), i);
+		slot->locator = (RelFileLocator) {.dbOid = 1,.relNumber = i + 1};
+		slot->n = 1;
+	}
+	pg_atomic_write_u32(&retired_pools.count, SIFT_RETIRED_PROBES);
+	SIFT_CHECK(!sift_retired_pool_put(&retired_pools, loc, retired + SIFT_LEASE_PAGES, lengthof(retired) - SIFT_LEASE_PAGES, &discarded));
+	slot->n = -1;
+	pg_atomic_fetch_sub_u32(&retired_pools.count, 1);
+	SIFT_CHECK(!sift_retired_pool_put(&retired_pools, loc, retired, SIFT_LEASE_PAGES, &discarded));
+	SIFT_CHECK(overflow_live && slot->n == SIFT_LEASE_PAGES);
+
+	SIFT_CHECKF(sift_fsm_sweep_orphans(&mock_rel) == 0, "the sweep has no orphans once the retired pools are drained");
+	SIFT_CHECK(FSMM(root)->swept_start == server_start());
+	SIFT_CHECKF(!overflow_live, "both retired pools were drained before the sweep");
+	sift_fsm_meta_pool_drain(&mock_rel);
+	SIFT_CHECK(sift_fsm_check(&mock_rel).meta_free == 71);
+	mock_index_info.indisready = false;
+}
+
+static void
+test_recycle_slab_reserve(void)
+{
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+	FsmCtx c = {.rel = &mock_rel,.buf0 = 1};
+
+	setup_mock_fsm(34, 0, InvalidFullTransactionId);
+	sift_fsm_slab_add(root, 10, 8);
+	sift_fsm_slab_add(root, 18, 16);
+	SLABS(root)->slab[0].free[0] = 0;
+	SLABS(root)->slab[1].free[0] = 0;
+	FSMM(root)->meta_free_count = 16;
+	sift_fsm_root_seal(root);
+	SIFT_CHECKF(sift_fsm_recycle_empty_slabs(&c, 1) == 0, "the last free slab is retained");
+	SIFT_CHECKF(FSMM(root)->meta_free_count == 16, "retained slab keeps its free count");
+	SLABS(root)->slab[1].free[0] = 255;
+	FSMM(root)->meta_free_count = 24;
+	sift_fsm_root_seal(root);
+	SIFT_CHECKF(sift_fsm_recycle_empty_slabs(&c, 1) == 16, "the tail slab drops at the reserve");
+	SIFT_CHECKF(FSMM(root)->meta_free_count == SIFT_FSM_SMALL_META_RESERVE, "the full reserve remains after recycling");
+}
+
+int max_wal_senders = 1;
+static WalSndCtlData mock_replication = {.walsnds = {{0}}};
+WalSndCtlData *WalSndCtl = &mock_replication;
+
+static void
+test_struct_replay_batches(void)
+{
+	const uint32 entries = 2 * SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES + 2;
+	const BlockNumber head = 10;
+	const BlockNumber tail = head + entries + 2;
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+	Page page = mock_pages[head].data;
+	Page next = mock_pages[tail].data;
+	FsmCtx c = {.rel = &mock_rel,.buf0 = 1};
+
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	sift_fsm_root_struct_init(root);
+	sift_fsm_slab_add(root, head, 256);
+	SpinLockInit(&WalSndCtl->walsnds[0].mutex);
+	WalSndCtl->walsnds[0].pid = 1;
+	WalSndCtl->walsnds[0].kind = REPLICATION_KIND_PHYSICAL;
+	WalSndCtl->walsnds[0].apply = 99;
+	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
+	mock_struct_floor = 3;
+	mock_write_lsn = 300;
+	*FSMSTRUCT(root) = (SiftFsmStructQueue) {.struct_epoch = 1,.head = head,.tail = tail,.extents = entries,.blocks = entries};
+	SLABS(root)->slab[1].free[0] = 0;
+	SLABS(root)->slab[1].free[1] = 0;
+	SLABS(root)->slab[1].free[2] &= ~UINT64CONST(31);
+	FSMM(root)->meta_free_count -= entries + 3;
+	sift_fsm_root_seal(root);
+	PageSetLSN(root, 100);
+	sift_fsm_init_list_page(page, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_DEFERRED | SIFT_FSM_PAGE_STRUCT_BATCH, tail);
+	sift_fsm_init_list_page(next, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_DEFERRED | SIFT_FSM_PAGE_STRUCT_BATCH, InvalidBlockNumber);
+	for (uint32 i = 0; i < entries; i++)
+	{
+		SiftFsmPageData *p = FSMP(i + 1 == entries ? next : page);
+
+		p->ext[p->nentries++] = (SiftFsmExtent) {.start = head + 1 + i,.nblocks = 1,.retire_epoch = 1};
+	}
+	sift_fsm_list_seal(page);
+	sift_fsm_list_seal(next);
+	PageSetLSN(page, 90);
+	PageSetLSN(next, 91);
+
+	SIFT_CHECKF(sift_fsm_reclaim_struct_batch(&c, PG_UINT32_MAX) == 0, "detached pages wait for the publication record");
+	FSMSTRUCT(root)->struct_epoch++;
+	FSMSTRUCT(root)->blocks++;
+	FSMSTRUCT(root)->extents++;
+	FSMP(next)->ext[FSMP(next)->nentries++] = (SiftFsmExtent) {.start = tail - 1,.nblocks = 1,.retire_epoch = 2};
+	sift_fsm_root_seal(root);
+	sift_fsm_list_seal(next);
+	PageSetLSN(root, 200);
+	PageSetLSN(next, 200);
+	WalSndCtl->walsnds[0].apply = 100;
+	SIFT_CHECKF(sift_fsm_reclaim_struct_batch(&c, PG_UINT32_MAX) == entries + 1, "one replay position covers all records of the old batch");
+	SIFT_CHECK(FSMSTRUCT(root)->blocks == 1 && FSMSTRUCT(root)->head == tail);
+	WalSndCtl->walsnds[0].apply = 200;
+	SIFT_CHECK(sift_fsm_reclaim_struct_batch(&c, PG_UINT32_MAX) == 2);
+	SIFT_CHECK(FSMSTRUCT(root)->blocks == 0 && FSMSTRUCT(root)->head == InvalidBlockNumber);
+	mock_struct_floor = 0;
+	mock_write_lsn = InvalidXLogRecPtr;
+	mock_idx_rel.relpersistence = 0;
+	WalSndCtl->walsnds[0].pid = 0;
+}

@@ -15,6 +15,7 @@
 #define FSMV2(page)	((SiftFsmRootV2 *) (SiftPageGetData(page) + SIFT_FSM_ROOT_V2_OFF))
 
 #define FSMSTRUCT(page) ((SiftFsmStructQueue *) (SiftPageGetData(page) + SIFT_FSM_STRUCT_OFF))
+#define FSMFENCE(page) ((SiftFsmStructFence *) (SiftPageGetData(page) + SIFT_FSM_STRUCT_FENCE_OFF))
 
 static inline bool
 sift_fsm_root_has_struct(Page root)
@@ -28,11 +29,17 @@ sift_fsm_root_v2(Page root)
 	return FSMM(root)->version == SIFT_FSM_VERSION_V2 || sift_fsm_root_has_struct(root);
 }
 
+static inline bool
+sift_fsm_root_has_replay_fence(Page root)
+{
+	return ((PageHeader) root)->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF;
+}
+
 static inline uint32
 sift_fsm_root_slabs(Page root)
 {
 	if (sift_fsm_root_has_struct(root))
-		return SIFT_FSM_ROOT_SLABS;
+		return sift_fsm_root_has_replay_fence(root) ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_V3;
 	return sift_fsm_root_v2(root) ? SIFT_FSM_ROOT_SLABS_V2 : SIFT_FSM_ROOT_SLABS_LEGACY;
 }
 
@@ -69,7 +76,8 @@ sift_fsm_root_layout_ok(Page root)
 		return false;
 	if (h->pd_upper == h->pd_special)
 		return FSMM(root)->version == SIFT_FSM_VERSION_LEGACY || SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD;
-	return sift_fsm_root_has_struct(root) && h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF &&
+	return sift_fsm_root_has_struct(root) &&
+		(sift_fsm_root_has_replay_fence(root) || h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF) &&
 		SiftPageGetUsed(root) == sift_fsm_root_prefix(root);
 }
 

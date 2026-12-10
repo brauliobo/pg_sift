@@ -41,7 +41,8 @@ sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages)
 	if (!sift_fsm_root_has_struct(root))
 		return;
 	tail = sift_fsm_walk_list(rel, q->head, SIFT_FSM_CLASS_STRUCT_Q, out, pages);
-	if (tail != q->tail || out->n - first != q->extents || q->extents != q->blocks || q->reserved != 0)
+	if (tail != q->tail || out->n - first != q->extents || q->extents != q->blocks || q->reserved != 0 ||
+		(sift_fsm_root_has_replay_fence(root) && FSMFENCE(root)->epoch > q->struct_epoch))
 		SIFT_CORRUPT(rel, "The structural queue disagrees with the allocator root.");
 	for (Size i = first; i < out->n; i++)
 	{
@@ -309,17 +310,17 @@ sift_fsm_publish_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, in
 }
 
 static uint32
-reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uint32 limit, uint64 oldest)
+reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uint32 limit, uint64 through)
 {
 	Relation rel = c->rel;
 	SiftFsmExtent data[SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES];
 	uint32 n = 0;
 	bool in_slab;
 
-	if (p->nentries == 0 || p->ext[0].retire_epoch >= oldest)
+	if (through == 0 || p->nentries == 0 || p->ext[0].retire_epoch > through)
 		return 0;
 	in_slab = sift_fsm_slab_contains_in(rel, root, x, p->ext[0].start);
-	for (; n < Min(p->nentries, limit) && n < lengthof(data) && p->ext[n].retire_epoch < oldest; n++)
+	for (; n < Min(p->nentries, limit) && n < lengthof(data) && p->ext[n].retire_epoch <= through; n++)
 	{
 		BlockNumber blk = p->ext[n].start;
 
@@ -337,8 +338,47 @@ reclaim_entries(FsmCtx *c, SiftXlog *x, Page root, const SiftFsmPageData *p, uin
 	return in_slab ? n : sift_fsm_push_class_in(c, x, root, 0, data, n);
 }
 
+static bool
+prepare_replay_fence(FsmCtx *c, SiftXlog *x)
+{
+	Page root;
+
+	(void) sift_xlog_register(x, c->buf0, 0);
+	root = sift_fsm_xlog_root(c->rel, x);
+	if (!sift_fsm_root_has_struct(root) || FSMSTRUCT(root)->blocks == 0 || SLABS(root)->nslabs <= SIFT_FSM_ROOT_SLABS)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return true;
+	}
+	if (!sift_fsm_spill_root_slab(c, x, root, SIFT_FSM_ROOT_SLABS))
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return false;
+	}
+	sift_fsm_root_seal(root);
+	sift_fsm_xlog_done(c, x);
+	return true;
+}
+
+static bool
+record_replay_fence(Page root, const SiftFsmPageData *p, XLogRecPtr root_lsn, XLogRecPtr page_lsn, XLogRecPtr replayed)
+{
+	uint64		first = p->ext[0].retire_epoch;
+	SiftFsmStructFence *fence = FSMFENCE(root);
+
+	if (sift_fsm_root_has_replay_fence(root) && first <= fence->epoch)
+		return false;
+	((PageHeader) root)->pd_upper = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_FENCE_OFF;
+	/* Only the root covers detached pages until the record linking them to the manifest is replayed. */
+	if ((p->flags & SIFT_FSM_PAGE_STRUCT_BATCH) == 0 && root_lsn > replayed)
+		*fence = (SiftFsmStructFence) {.epoch = p->ext[p->nentries - 1].retire_epoch,.lsn = page_lsn};
+	else
+		*fence = (SiftFsmStructFence) {.epoch = FSMSTRUCT(root)->struct_epoch,.lsn = root_lsn};
+	return true;
+}
+
 static uint32
-reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr replayed, bool drain)
+reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr replayed, XLogRecPtr *root_lsn, bool drain)
 {
 	Relation rel = c->rel;
 	Page root = sift_fsm_xlog_root(rel, x);
@@ -346,23 +386,31 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 	BlockNumber head;
 	Page page;
 	SiftFsmPageData *p;
-	XLogRecPtr unlink_lsn;
+	uint64 through = oldest - 1;
 	uint32 n;
 	bool unlink;
+	bool fenced = false;
 
 	if (!sift_fsm_root_has_struct(root) || q->head == InvalidBlockNumber)
 	{
 		sift_fsm_xlog_abort_own(c, x);
 		return 0;
 	}
+	if (XLogRecPtrIsInvalid(*root_lsn))
+		*root_lsn = PageGetLSN(root);
 	head = q->head;
 	page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_STRUCT_Q), 0);
 	p = FSMP(page);
-	/* A detached batch was built before unlink; the queue root fences its publication. */
-	unlink_lsn = PageGetLSN((p->flags & SIFT_FSM_PAGE_STRUCT_BATCH) != 0 ? root : page);
-	n = unlink_lsn <= replayed ? reclaim_entries(c, x, root, p, limit, oldest) : 0;
+	if (replayed != PG_UINT64_MAX && p->nentries > 0 && p->ext[0].retire_epoch <= through)
+	{
+		const SiftFsmStructFence *fence = FSMFENCE(root);
+
+		fenced = record_replay_fence(root, p, *root_lsn, PageGetLSN(page), replayed);
+		through = fence->lsn <= replayed ? Min(through, fence->epoch) : 0;
+	}
+	n = reclaim_entries(c, x, root, p, limit, through);
 	unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
-	if (n == 0 && !unlink)
+	if (n == 0 && !unlink && !fenced)
 	{
 		sift_fsm_xlog_abort_own(c, x);
 		return 0;
@@ -394,6 +442,7 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	uint64 freed = 0;
 	uint64 floor;
 	XLogRecPtr replayed;
+	XLogRecPtr root_lsn = InvalidXLogRecPtr;
 	SiftXlog *x;
 	uint32 holdoff;
 
@@ -407,12 +456,22 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	x = palloc0(sizeof(*x));
 	PG_TRY();
 	{
+		if (replayed != PG_UINT64_MAX && SIFT_FSM_ROOT_SLABS < SIFT_FSM_ROOT_SLABS_V3)
+		{
+			*x = sift_xlog_start(rel);
+			if (!prepare_replay_fence(c, x))
+			{
+				sift_fsm_claim_slab(c);
+				*x = sift_xlog_start(rel);
+				SIFT_INVARIANT(prepare_replay_fence(c, x), "claiming a slab makes room for the structural replay fence");
+			}
+		}
 		while (freed < max_pages)
 		{
 			uint32 n;
 
 			*x = sift_xlog_start(rel);
-			n = reclaim_head(c, x, (uint32) (max_pages - freed), floor, replayed, max_pages == PG_UINT32_MAX);
+			n = reclaim_head(c, x, (uint32) (max_pages - freed), floor, replayed, &root_lsn, max_pages == PG_UINT32_MAX);
 			if (n == 0)
 				break;
 			freed += n;

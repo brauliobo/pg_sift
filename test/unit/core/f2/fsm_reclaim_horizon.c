@@ -27,6 +27,8 @@ static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
 static int mock_lock_count = 0;
 static int mock_xlog_finishes = 0;
+static XLogRecPtr mock_write_lsn;
+static uint64 mock_struct_floor;
 static int mock_buf0_releases = 0;
 static int mock_orphan_notes = 0;
 static bool mock_xlog_start_fail = false;
@@ -296,7 +298,8 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "test/common/pgtry.h"
 
 bool sift_struct_epoch_attach(void) { return true; }
-uint64 sift_struct_epoch_floor(void) { return 0; }
+uint64 sift_struct_epoch_floor(void) { return mock_struct_floor; }
+void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n) {}
 void sift_fsm_quarantine_note(SiftFsmRootV2 *v2 pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) {}
 void sift_fsm_quarantine_refresh(Relation rel pg_attribute_unused(), SiftFsmRootV2 *v2 pg_attribute_unused(),
 	const SiftFsmPageData *queue pg_attribute_unused(), SiftFsmQuarantineTail *tail pg_attribute_unused()) {}
@@ -375,7 +378,13 @@ GenericXLogFinish(GenericXLogState *state)
 	if (mock_xlog_finish_fail)
 		ereport(ERROR, (errmsg("mock xlog finish fail")));
 	for (int i = 0; i < mock_xlog_n; i++)
-		memcpy(BufferGetPage(mock_xlog_bufs[i]), mock_xlog_copy[i], BLCKSZ);
+	{
+		Page page = BufferGetPage(mock_xlog_bufs[i]);
+
+		memcpy(page, mock_xlog_copy[i], BLCKSZ);
+		if (mock_write_lsn != InvalidXLogRecPtr)
+			PageSetLSN(page, mock_write_lsn);
+	}
 	mock_xlog_n = 0;
 	mock_xlog_finishes++;
 	return 1;
@@ -401,20 +410,10 @@ sift_col_meta_lock(Relation rel pg_attribute_unused(), int mode pg_attribute_unu
 	return (Buffer) 1;
 }
 
-uint64
-sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
-{
-	uint64		total = 0;
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		total += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
-	return total;
-}
-
 bool sift_xid_unassignable(void) { return false; }
 bool sift_fsm_meta_move_active(Relation rel pg_attribute_unused()) { return false; }
 int sift_lease_page_drain(const RelFileLocator *loc pg_attribute_unused(), BlockNumber *pages) { pages[0] = InvalidBlockNumber; return 0; }
 bool sift_lease_page_room(const RelFileLocator *loc pg_attribute_unused(), bool *lost) { if (lost) *lost = false; return false; }
-int sift_lease_retired_drain(const RelFileLocator *loc pg_attribute_unused(), BlockNumber *pages pg_attribute_unused()) { return 0; }
 uint64 sift_cache_tick(void) { return 0; }
 bool sift_cache_commit(void) { return false; }
 MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name pg_attribute_unused()) { return AllocSetContextCreate(parent, "fsm_reclaim_horizon", ALLOCSET_DEFAULT_SIZES); }
@@ -972,6 +971,8 @@ test_fragmented_stream(void)
 	SIFT_CHECK(sift_fsm_alloc_below(&mock_rel, 5, 56, false, ext, 2) == 2 && SIFT_COL_META(mock_pages[0].data)->high_water == 250);
 }
 
+#include "fsm_reuse_cases.h"
+
 int
 main(void)
 {
@@ -986,5 +987,8 @@ main(void)
 	test_sift_fsm_release_quiet_corrupt_tail_no_deadlock();
 	test_fsm_alloc_and_batch_error_unwinds_block0();
 	test_fragmented_stream();
+	test_retired_pool_batches();
+	test_struct_replay_batches();
+	test_recycle_slab_reserve();
 	return sift_check_summary();
 }

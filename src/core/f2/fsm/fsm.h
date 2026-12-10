@@ -97,13 +97,24 @@ typedef struct SiftFsmStructQueue
 
 StaticAssertDecl(sizeof(SiftFsmStructQueue) == 32, "SiftFsmStructQueue must be 32 bytes");
 
+typedef struct SiftFsmStructFence
+{
+	uint64		epoch;
+	XLogRecPtr	lsn;
+} SiftFsmStructFence;
+
+#define SIFT_FSM_STRUCT_FENCE_BYTES 16
+StaticAssertDecl(sizeof(SiftFsmStructFence) == SIFT_FSM_STRUCT_FENCE_BYTES, "the structural replay fence is 16 bytes");
+
 #define SIFT_FSM_SLAB_ARRAY_OFF (SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab))
 #define SIFT_FSM_STAMP_OFF		(SIFT_PAGE_PAYLOAD - sizeof(uint64))
 #define SIFT_FSM_ROOT_V2_OFF	(SIFT_FSM_STAMP_OFF - sizeof(SiftFsmRootV2))
 #define SIFT_FSM_ROOT_SLABS_LEGACY	((SIFT_FSM_STAMP_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 #define SIFT_FSM_ROOT_SLABS_V2	((SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 #define SIFT_FSM_STRUCT_OFF		(SIFT_FSM_ROOT_V2_OFF - sizeof(SiftFsmStructQueue))
-#define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_STRUCT_FENCE_OFF (SIFT_FSM_STRUCT_OFF - SIFT_FSM_STRUCT_FENCE_BYTES)
+#define SIFT_FSM_ROOT_SLABS_V3	((SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
+#define SIFT_FSM_ROOT_SLABS		((SIFT_FSM_STRUCT_FENCE_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_STRUCT_OFF == 8088, "the structural queue starts at byte 8088 of the allocator root payload");
 StaticAssertDecl(BLCKSZ != 8192 || SIFT_FSM_ROOT_SLABS == 198, "the v3 root holds 198 slab descriptors");

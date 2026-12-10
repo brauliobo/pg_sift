@@ -854,7 +854,7 @@ slab_can_drop(const SiftFsmSlabDir *d, int k, BlockNumber hw, uint32 meta_free)
 		return false;
 	loss = lone ? s->nblocks - 1 : s->nblocks;
 	need = s->start + s->nblocks == hw ? 0 : (uint32) pg_popcount32(s->nblocks);
-	return meta_free >= loss + need;
+	return meta_free >= loss + need + sift_fsm_meta_reserve(d->n - 1);
 }
 
 /* The slab past the keep that goes back first: the highest empty slab of the chain, then of the root, that leaves room to push its run, or -1 */
