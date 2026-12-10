@@ -12,7 +12,7 @@
 GRANULE_ROWS=$(knob SIFT_WAL_DURABILITY_GRANULE_ROWS 8192 2048)
 BUILD_ROWS=$(knob SIFT_WAL_DURABILITY_BUILD_ROWS 100000 25000)
 WRITE_ROWS=$(knob SIFT_WAL_DURABILITY_WRITE_ROWS 300000 75000)
-# CIC validation reads the row data. The cube leaves separately written pages that validation does not read.
+# Give the cube enough groups to keep its own pages after compression, outside the row pages CIC validation reads.
 BUILD_OPTIONS="WITH (preagg = 'cube(v: id)')"
 plan 17
 node_init p 3 "wal_level = replica
@@ -25,7 +25,7 @@ sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
 node_start p || bail "start failed"
 D=$(dir p)
 sql p "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTENSION pg_walinspect" "CREATE EXTENSION pg_buffercache" \
-	"CREATE TABLE w (id int, v int)" "INSERT INTO w SELECT i, i % 7 FROM generate_series(1, $BUILD_ROWS) i" \
+	"CREATE TABLE w (id int, v int)" "INSERT INTO w SELECT i, hashint4(i) & 255 FROM generate_series(1, $BUILD_ROWS) i" \
 	"CREATE TABLE m (id int, v int)" "INSERT INTO m SELECT i, i % 7 FROM generate_series(1, 20000) i" "CREATE INDEX m_idx ON m USING sift_col (id, v)" \
 	"CREATE TABLE q (id int, v int)" "INSERT INTO q SELECT i, i % 7 FROM generate_series(1, 20000) i" "CREATE INDEX q_idx ON q USING sift_col (id, v)" \
 	"ANALYZE m" "ANALYZE q" >/dev/null || bail "setup failed"
