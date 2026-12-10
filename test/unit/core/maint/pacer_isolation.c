@@ -24,6 +24,27 @@ int			sift_maintenance_naptime = 1000;
 int			sift_maintenance_wal_rate = 0;
 
 static TimestampTz stub_now = 10 * USECS_PER_SEC;
+static SiftPacerTier worker_tier;
+static uint64 standby_lag;
+
+bool
+sift_worker_paced(void)
+{
+	return true;
+}
+
+int
+sift_worker_tier(void)
+{
+	return worker_tier;
+}
+
+bool
+sift_maint_standby_lag(uint64 *lag_bytes)
+{
+	*lag_bytes = standby_lag;
+	return standby_lag > 0;
+}
 
 void *
 sift_dsm_try(const char *name, Size size, SiftDsmInit init)
@@ -118,11 +139,35 @@ test_relation_yield_ends_when_foreground_leaves(void)
 	SIFT_CHECK(!sift_pacer_defer(SIFT_TIER_P2, rel));
 }
 
+static void
+test_urgent_wal_under_load(void)
+{
+	sift_pacer_test_reset();
+	MyDatabaseId = 16385;
+	set_running_backends(InvalidOid, 0);
+	stub_now += USECS_PER_SEC;
+	sift_pacer_record_foreground(1000);
+	stub_now += FG_RECORD_EVERY_US;
+	sift_pacer_record_foreground(50000);
+
+	worker_tier = SIFT_TIER_P1;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 1024);
+	worker_tier = SIFT_TIER_P0;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 4096);
+	sift_maintenance_wal_rate = 768;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 768);
+	sift_maintenance_wal_rate = 0;
+	standby_lag = SIFT_STANDBY_SLOW_LAG;
+	SIFT_CHECK(sift_pacer_wal_rate_kbps() == 512);
+	standby_lag = 0;
+}
+
 int
 main(void)
 {
 	test_per_db_latency_spike_isolation();
 	test_per_db_active_backends_isolation();
 	test_relation_yield_ends_when_foreground_leaves();
+	test_urgent_wal_under_load();
 	return sift_check_summary();
 }

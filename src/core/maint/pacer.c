@@ -672,7 +672,8 @@ sift_pacer_wal_rate_kbps(void)
 {
 	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
-	int			ceiling = d.mode == SIFT_PACE_FULL ? 8192 : d.mode == SIFT_PACE_MODERATE ? 4096 : 1024;
+	const int	moderate_ceiling = 4096;
+	int			ceiling = d.mode == SIFT_PACE_FULL ? 8192 : d.mode == SIFT_PACE_MODERATE ? moderate_ceiling : 1024;
 	uint64		lag;
 
 	if (sift_maintenance_wal_rate > 0)
@@ -682,9 +683,11 @@ sift_pacer_wal_rate_kbps(void)
 		ceiling = Max(1, ceiling / 2);
 		return lag >= SIFT_STANDBY_SLOW_LAG ? Min(ceiling, 1024) : ceiling;
 	}
-	if (sift_maintenance_wal_rate == 0 && d.mode == SIFT_PACE_MODERATE && sift_worker_paced() && sift_worker_tier() == SIFT_TIER_P0)
+	if (sift_maintenance_wal_rate > 0 || !sift_worker_paced() || sift_worker_tier() != SIFT_TIER_P0)
+		return ceiling;
+	if (d.mode == SIFT_PACE_MODERATE)
 		return ceiling * rel_wal_boost_pct(t, queue_rel) / 100;
-	return ceiling;
+	return Max(ceiling, moderate_ceiling);
 }
 
 Size
