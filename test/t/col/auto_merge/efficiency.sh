@@ -29,10 +29,10 @@ now_ms() { date +%s%3N; }
 wal_since() { sql ae "SELECT CASE WHEN pg_current_wal_flush_lsn() > '$1' THEN (SELECT coalesce(sum(record_length), 0)::bigint FROM pg_get_wal_records_info('$1', pg_current_wal_flush_lsn())
 	WHERE resource_manager NOT IN ('Standby', 'XLOG')) ELSE 0 END"; }
 temp_bytes() { awk '/temporary file: path/ { n += $NF } END { print n + 0 }' "$LOG"; }
-# snap REL [SQL...]: one session runs the statements and reads REL: S_USED blocks in use, S_BYTES of parts, S_DEAD pct, S_DIRTY rows, S_SLABS and the insert LSN S_LSN
+# snap REL [SQL...]: one session runs the statements and reads REL: S_BYTES of parts, S_DEAD pct, S_DIRTY rows, S_SLABS and the insert LSN S_LSN
 snap() {
 	local rel=$1; shift
-	IFS='|' read -r S_USED S_BYTES S_DEAD S_DIRTY S_SLABS S_LSN <<<"$(sql ae "$@" "SELECT sp.used_blocks, greatest(sp.bytes, 8192), st.dead_pct, coalesce(st.dirty_rows, 0), st.l0_slabs,
+	IFS='|' read -r S_BYTES S_DEAD S_DIRTY S_SLABS S_LSN <<<"$(sql ae "$@" "SELECT greatest(sp.bytes, 8192), st.dead_pct, coalesce(st.dirty_rows, 0), st.l0_slabs,
 		pg_current_wal_insert_lsn() FROM sift.space('$rel') sp, sift.status('$rel') st" | tail -n 1)"
 }
 # bm_dead_pct INDEX [SQL...]: the pct of the documents of the segments that are dead, after the statements
@@ -89,20 +89,21 @@ work() { # CASE TAG LSN0 TEMP0 DIRTY AFTER
 }
 
 run_scale() {
-	local tag=$1 n=$2 q=$(( $2 / 4 )) lsn0 temp0 dirty base
+	local tag=$1 n=$2 q=$(( $2 / 4 )) lsn0 temp0 dirty chain_pages
 
 	# 1. sift_table, one column of 25% of the rows changed: the chain of col_delta pages of the partition is folded
 	snap "t_cd_$tag" "CREATE TABLE t_cd_$tag (id int8, grp int4, ts timestamptz, c1 int4, c2 int4, c3 int4, c4 int4, c5 int4, c6 int4, c7 int4, c8 text, c9 text) USING sift_table" \
 		"SELECT sift.table_set_option('t_cd_$tag', 'key_order', 'grp, id')" \
 		"INSERT INTO t_cd_$tag SELECT g, g % 4 + 1, timestamptz '2025-01-01' + g * interval '1 second', hashtext(g || 'a'), hashtext(g || 'b'), hashtext(g || 'c'), hashtext(g || 'd'),
 			hashtext(g || 'e'), hashtext(g || 'f'), hashtext(g || 'g'), md5(g::text), md5(g || 'x') FROM generate_series(1, $n) g" "VACUUM t_cd_$tag"
-	base=$S_USED; temp0=$(temp_bytes)
+	chain_pages="SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('t_cd_$tag') WHERE what = 'col_delta' AND NOT pending"
+	temp0=$(temp_bytes)
 	snap "t_cd_$tag" "UPDATE t_cd_$tag SET c1 = c1 + 1 WHERE id <= $q"
-	V[tbl_f2_narrow_cd.chain_blocks0.$tag]=$(( S_USED - base )); dirty=$S_BYTES; lsn0=$S_LSN
-	settle "t_cd_$tag" -- "(SELECT used_blocks <= $base + 2 FROM sift.space('t_cd_$tag')) AND (SELECT coalesce(dirty_rows, 0) = 0 AND dead_pct < 15 FROM sift.status('t_cd_$tag'))"
+	V[tbl_f2_narrow_cd.chain_blocks0.$tag]=$(sql ae "$chain_pages"); dirty=$S_BYTES; lsn0=$S_LSN
+	settle "t_cd_$tag" -- "($chain_pages) = 0 AND (SELECT coalesce(dirty_rows, 0) = 0 AND dead_pct < 15 FROM sift.status('t_cd_$tag'))"
 	V[tbl_f2_narrow_cd.converged.$tag]=$CONV_OK; V[tbl_f2_narrow_cd.converge_ms.$tag]=$CONV_MS; V[tbl_f2_narrow_cd.worker_rss_kb.$tag]=$RSS_KB
 	snap "t_cd_$tag"
-	V[tbl_f2_narrow_cd.chain_blocks.$tag]=$(( S_USED - base )); V[tbl_f2_narrow_cd.dirty_rows.$tag]=$S_DIRTY
+	V[tbl_f2_narrow_cd.chain_blocks.$tag]=$(sql ae "$chain_pages"); V[tbl_f2_narrow_cd.dirty_rows.$tag]=$S_DIRTY
 	work tbl_f2_narrow_cd "$tag" "$lsn0" "$temp0" "$dirty" "$S_BYTES"
 
 	# 2. sift_table, 25% of the rows deleted: the dead rows are rewritten and the end of the file is given back
@@ -179,7 +180,7 @@ V[tbl_f2_narrow_cd.rss_b_per_row.4x]=$(bytes_per_row "${V[tbl_f2_narrow_cd.worke
 for c in tbl_f2_narrow_cd tbl_f2_delete col_f2_churn bm25_delete_25; do gate $c.converge_ms growth 4.5 "alpha_merge_time <= 4.5" 500; done
 gate tbl_f2_narrow_cd.chain_blocks0 ge 4 "the UPDATE left a chain of at least 4 blocks to fold"
 gate tbl_f2_narrow_cd.converged ge 1 "the chain is folded by the workers alone"
-gate tbl_f2_narrow_cd.chain_blocks le 2 "no block of the chain is left"
+gate tbl_f2_narrow_cd.chain_blocks le 0 "no block of the chain is left"
 gate tbl_f2_narrow_cd.dirty_rows le 0 "dirty_rows == 0"
 gate tbl_f2_narrow_cd.wa_merge le 2.5 "WA_merge <= 2.5"
 gate tbl_f2_narrow_cd.wal_eff le 2.5 "WAL_eff <= 2.5"

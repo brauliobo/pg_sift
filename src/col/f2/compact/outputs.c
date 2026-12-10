@@ -15,6 +15,16 @@
 #include "core/part_lock.h"
 #include "core/sift.h"
 
+/* One row is about 28 bytes. Keep a batch inside the maintenance budget so a merge does not follow the table. */
+int
+sift_compact_output_row_cap(const SiftMemTracker *mem)
+{
+	Size		budget = mem != NULL ? mem->budget : sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+	int			by_batch = (int) Min((Size) INT_MAX, Max(budget / 64, (Size) 1024));
+
+	return Min(sift_rowbuf_row_cap(), by_batch);
+}
+
 /* An input has its own context, which the caller deletes after its last use. */
 SiftPart *
 sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx)

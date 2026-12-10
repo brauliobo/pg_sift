@@ -172,6 +172,8 @@ extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const
 extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 									SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 
+struct SiftMemTracker;
+extern int sift_compact_output_row_cap(const struct SiftMemTracker *mem);
 extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
 									   FullTransactionId horizon, SiftCompactResult *res);
 extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es);

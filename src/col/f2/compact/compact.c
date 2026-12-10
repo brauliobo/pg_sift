@@ -279,20 +279,10 @@ row_goes(SiftRowBuf *one, int r, void *arg)
 	return true;
 }
 
-/* One row is about 28 bytes. Keep a batch inside the maintenance budget so a merge does not follow the table. */
-static int
-output_row_cap(const Sink *sink)
-{
-	Size		budget = sink->mem != NULL ? sink->mem->budget : (Size) maintenance_work_mem * 1024;
-	int			by_batch = (int) Min((Size) INT_MAX, Max(budget / 64, (Size) 1024));
-
-	return Min(sift_rowbuf_row_cap(), by_batch);
-}
-
 static void
 sink_take(Sink *sink, SiftRowBuf *one)
 {
-	int			max_rows = output_row_cap(sink);
+	int			max_rows = sift_compact_output_row_cap(sink->mem);
 
 	if (sink->reorder != NULL)
 		sift_compact_reorder_add(sink->reorder, one);
@@ -350,7 +340,7 @@ static int
 slice_rows(Sink *s, int nrows, int left)
 {
 	Size		held = sift_epoch_sink_held(&s->es);
-	int			row_cap = output_row_cap(s);
+	int			row_cap = sift_compact_output_row_cap(s->mem);
 
 	if (!s->cut_deferred && !granule_sliced(s, nrows))
 		return Min(left, row_cap);
