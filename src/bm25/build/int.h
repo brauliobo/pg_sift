@@ -208,6 +208,12 @@ typedef struct SiftBuildPart
 extern void mem_watch(MemoryContext cxt);
 extern void sift_test_phase_wait(int phase);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
+
+static inline bool
+sift_test_merge_participant(void)
+{
+	return sift_test_fail_who == 0 || sift_test_fail_who == (IsParallelWorker() ? 2 : 1);
+}
 #else
 #define TEST_PHASE_GATE(phase)	((void) 0)
 #endif

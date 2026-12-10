@@ -141,8 +141,8 @@ take_range(SiftBuildShared *shared, int gen)
 	int			i = -1;
 
 #ifdef SIFT_TESTING
-	/* sift.test_fail_who = 1 aims at the leader: it alone writes ranges, so that it has one to fail in however the workers are scheduled */
-	if (sift_test_fail_who == 1 && ParallelWorkerNumber >= 0)
+	/* Give ranges to the participants selected for cancellation regardless of scheduling. */
+	if (sift_test_fail_merge > 0 && !sift_test_merge_participant())
 		return -1;
 #endif
 	SpinLockAcquire(&shared->mutex);
@@ -452,7 +452,7 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 	else
 		budget /= 2;
 #ifdef SIFT_TESTING
-	if (sift_test_fail_who == 1)
+	if (sift_test_fail_merge > 0 && sift_test_fail_who == 1)
 		budget = shared->budget;
 #endif
 

@@ -78,8 +78,7 @@ test_merge_term(uint32 nterms, uint64 df)
 {
 	if (df >= 64)
 		mem_sample();
-	if (nterms != 3 || sift_test_fail_merge == 0 ||
-		(sift_test_fail_who != 0 && (sift_test_fail_who == 1) != (ParallelWorkerNumber < 0)))
+	if (nterms != 3 || sift_test_fail_merge == 0 || !sift_test_merge_participant())
 		return;
 	if (++test_merges == sift_test_fail_merge)
 		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to sift.test_fail_merge")));
