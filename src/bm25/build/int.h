@@ -53,6 +53,7 @@ typedef struct BuildState
 {
 	Relation	index;
 	MemoryContext cxt;
+	MemoryContext scancxt;
 	MemoryContext tmpcxt;
 	SiftAnalyzer *an;
 	SiftInvBuf *inv;
@@ -90,7 +91,6 @@ typedef struct BuildState
 	/* The parallel participants share the runs and the merge plan. */
 	struct SiftBuildShared *shared;
 	RunHome		home;
-	Size		run_used;
 	uint64		write_docs;
 	uint64		write_blocks;
 	/* progress (pg_stat_progress_create_index): the phase, docs reported, scan done, docs of the segments written */
@@ -120,8 +120,7 @@ typedef struct SiftBuildRanges
 		int			worker;
 		int			id;
 		uint64		trailer;
-		Size		bytes;
-		Size		offset;
+		SiftSpoolRef storage;
 	}			run[MAX_MERGE_FANIN];
 	int			nsegs;				/* a merge of segments (merge_ranges.c) has these, and no runs */
 	SiftSegEntry seg[MAX_MERGE_FANIN];
@@ -137,6 +136,7 @@ typedef struct SiftBuildRanges
 	struct
 	{
 		bool		fin;			/* written */
+		bool		ent_read;
 		SiftSpoolRef post;
 		SiftSpoolRef ent;
 		uint64		nterms;
@@ -148,14 +148,12 @@ typedef struct SiftBuildShared
 	SiftParCommon common;
 	int			nparticipants;
 	Size		budget;				/* per participant, scan */
-	Size		run_offset;
-	Size		run_capacity;
 	Size		spool_offset;
 	Size		unique_offset;
-	Size		unique_budget;		/* one handoff sort; the scan context is already freed */
-	Size		handoff_budget;	/* leader INCLUDE / post-scan private reserve */
-	Size		part_live[UNIQUE_PARTITIONS];
-	Size		spool_live;
+#ifdef SIFT_TESTING
+	Size		part_live_offset;
+	Size		parts_live;
+#endif
 	int		unique_partitions;
 	int		unique_sources;
 	int		unique_next;
@@ -172,10 +170,8 @@ typedef struct SiftBuildShared
 
 typedef struct SiftBuildRun
 {
-	Size		offset;
-	Size		next;
+	SiftSpoolRef storage;
 	int			id;
-	Size		bytes;
 	uint64		ndocs;
 	uint64		sum_dl;
 	uint64		trailer;
@@ -188,15 +184,8 @@ typedef struct SiftBuildRun
 typedef struct SiftBuildPart
 {
 	int			nruns;
-	bool		files;
-	Size		first;
+	SiftSpoolRef runs;
 } SiftBuildPart;
-
-static inline uint8 *
-sift_build_run_memory(SiftBuildShared *shared, int worker)
-{
-	return (uint8 *) shared + shared->run_offset + worker * shared->run_capacity;
-}
 
 /* Ranges are cut from volumes of this many bytes up, as many as four to a participant, so that one that is slower does not hold the others */
 #define RANGE_BYTES		(512 * 1024)
@@ -224,8 +213,6 @@ extern void sift_test_phase_wait(int phase);
 
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
-extern SiftSpoolRef sift_build_spool_export(SiftSpool *sp);
-extern void sift_build_spool_delete(SiftBuildShared *shared, const char *name, SiftSpoolRef ref);
 extern void sift_ranges_wait_scanned(SiftBuildShared *shared, int nworkers);
 extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index);
 extern void sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources);

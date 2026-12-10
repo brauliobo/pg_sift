@@ -28,6 +28,7 @@
 #include "utils/typcache.h"
 
 #include "bm25/doc.h"
+#include "bm25/runs.h"
 #include "bm25/segment/segment.h"
 #include "bm25/wbuf.h"
 #include "core/compat.h"
@@ -588,7 +589,9 @@ sift_unique_build_end(SiftUniqueBuild *ub)
 
 	prober_open(&ub->p, ub->p.heap, ub->p.index);
 	prober_open(&ub->row, ub->row.heap, ub->row.index);
+	MEM_SAMPLE();
 	tuplesort_performsort(ub->sort);
+	MEM_SAMPLE();
 	while (tuplesort_gettupleslot(ub->sort, true, false, got, NULL))
 	{
 		int64		k = DatumGetInt64(slot_getattr(got, 1, &isnull));

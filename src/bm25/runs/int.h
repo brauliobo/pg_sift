@@ -58,7 +58,7 @@ typedef struct RunSample
 
 extern void	runs_run_note_term(SiftRun *run, int len, uint64 df, uint64 posbytes);
 
-extern BufFile *	runs_run_open(SiftRun *run);
+extern SiftSpool *runs_run_open(SiftRun *run);
 
 extern void	runs_run_release(SiftRun *run);
 
@@ -80,7 +80,7 @@ extern void	runs_merge_terms(RunReader *rd, int nruns, bool positions, MergeOut 
 
 extern void	runs_merge_readers(RunReader *rd, int nruns, bool positions, MergeOut *mo);
 
-extern SiftSegmentWriter *	runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget);
+extern SiftSegmentWriter *	runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget, SiftSpoolArena *arena);
 
 extern int	runs_choose_cuts(RunSample *all, int nall, uint64 min_bytes, int target, SiftTermCut *cuts);
 

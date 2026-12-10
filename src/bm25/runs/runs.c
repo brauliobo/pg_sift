@@ -53,68 +53,69 @@ sift_run_file(int worker, int run)
 }
 
 SiftRun *
-run_new(MemoryContext mcxt, SharedFileSet *fileset, int worker, int id)
+run_new(MemoryContext mcxt, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftRun    *run = palloc0(sizeof(SiftRun));
 
 	run->fileset = fileset;
+	run->arena = arena;
 	run->worker = worker;
 	run->id = id;
 	MemoryContextSwitchTo(old);
 	return run;
 }
 
-BufFile *
-run_create_file(SiftRun *run)
+SiftSpool *
+run_open_write(SiftRun *run)
 {
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(run));
 
-	run->file = run->fileset ? BufFileCreateFileSet(&run->fileset->fs, sift_run_file(run->worker, run->id)) : BufFileCreateTemp(false);
+	run->spool = run->fileset ? sift_spool_shared(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id))
+		: sift_spool_budget(0);
 	MemoryContextSwitchTo(old);
-	return run->file;
+	return run->spool;
 }
 
 /* The file of a run another process wrote: opened when the run is merged, not while it waits */
-BufFile *
+SiftSpool *
 runs_run_open(SiftRun *run)
 {
-	if (run->file == NULL)
-		run->file = BufFileOpenFileSet(&run->fileset->fs, sift_run_file(run->worker, run->id), O_RDONLY, false);
-	return run->file;
+	if (run->spool == NULL)
+		run->spool = sift_spool_open(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id), run->storage);
+	return run->spool;
 }
 
 /* Closes a merged run; a fileset's file goes too, as the leader or the worker has no more use for it */
 static void
 run_close(SiftRun *run)
 {
-	if (run->file)
-		BufFileClose(run->file);
-	if (run->fileset && run->data == NULL)
-		BufFileDeleteFileSet(&run->fileset->fs, sift_run_file(run->worker, run->id), false);
+	if (run->spool)
+		sift_spool_close(run->spool);
+	if (run->fileset)
+		sift_spool_delete(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id), run->storage);
 }
 
 /* Closes the handle of a run another process wrote; the file stays for the next process to read */
 void
 runs_run_release(SiftRun *run)
 {
-	if (run->file)
-		BufFileClose(run->file);
-	run->file = NULL;
+	sift_spool_close(run->spool);
+	run->spool = NULL;
 }
 
 /* Merges the runs into a new one of the home's files and closes them */
 SiftRun *
 sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 {
-	SiftRun    *out = run_new(CurrentMemoryContext, home->fileset, home->worker, home->nfiles++);
+	SiftRun    *out = run_new(CurrentMemoryContext, home->fileset, home->arena, home->worker, home->nfiles++);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	MergeOut	mo = {.run = out,.home = home};
 	bool		positions;
 	RunReader  *rd;
 
-	io_init_write(&mo.io, out, NULL, 0);
+	io_init_write(&mo.io, out);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &out->ndocs);
 
 	io_varint(&mo.io, out->ndocs);
@@ -210,11 +211,12 @@ sift_shrink_runs(SiftRun **runs, int nruns, int target, Size budget, RunHome *ho
 }
 
 SiftSegmentWriter *
-runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget)
+runs_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, int nfields, uint16 attr_layout, Size budget, SiftSpoolArena *arena)
 {
 	SiftSegmentWriter *sw = sift_segw_begin(wt, gen, ref, mcxt, positions, budget);
 	SiftAttrSrc *as = attr_layout ? NULL : sift_attr_src(wt, mcxt);
 
+	sift_segw_use_arena(sw, arena);
 	if (as != NULL)
 		sift_segw_attrs(sw, as);
 	else if (attr_layout)
@@ -239,7 +241,7 @@ sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, SiftWriteTarget 
 	old = MemoryContextSwitchTo(cxt);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &ndocs);
 	/* the segment has positions when every run does */
-	mo.sw = runs_segw_begin(wt, gen, ref, cxt, positions, rd[0].nf, rd[0].attr_layout, budget);
+	mo.sw = runs_segw_begin(wt, gen, ref, cxt, positions, rd[0].nf, rd[0].attr_layout, budget, runs[0]->arena);
 	sift_segw_track(mo.sw, progress, arg);
 	sift_segw_spool(mo.sw, sift_merge_term_postings(budget));
 	runs_merge_readers(rd, nruns, positions, &mo);

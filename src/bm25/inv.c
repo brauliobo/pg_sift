@@ -704,7 +704,7 @@ sift_inv_write(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRe
  * varint dl [position record]; varint 0 ends the run.
  */
 static SiftRun *
-spill_to(SiftInvBuf *b, SiftRun *run, uint8 *data, Size capacity)
+spill_to(SiftInvBuf *b, SiftRun *run)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 	RunIO		io;
@@ -714,7 +714,7 @@ spill_to(SiftInvBuf *b, SiftRun *run, uint8 *data, Size capacity)
 	uint64		maxblob = 0,
 				maxdf = 0;
 
-	io_init_write(&io, run, data, capacity);
+	io_init_write(&io, run);
 
 	run->ndocs = b->ndocs;
 	run->sum_dl = b->sum_dl;
@@ -789,12 +789,12 @@ spill_to(SiftInvBuf *b, SiftRun *run, uint8 *data, Size capacity)
 SiftRun *
 sift_inv_spill(SiftInvBuf *b)
 {
-	return spill_to(b, run_new(b->parent, NULL, 0, 0), NULL, 0);
+	return spill_to(b, run_new(b->parent, NULL, NULL, 0, 0));
 }
 
 /* A run another process merges: the file sift-run-<worker>-<id> of the fileset, which the caller exports when done */
 SiftRun *
-sift_inv_spill_shared(SiftInvBuf *b, SharedFileSet *fileset, int worker, int id, uint8 *data, Size capacity)
+sift_inv_spill_shared(SiftInvBuf *b, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id)
 {
-	return spill_to(b, run_new(b->parent, fileset, worker, id), data, capacity);
+	return spill_to(b, run_new(b->parent, fileset, arena, worker, id));
 }

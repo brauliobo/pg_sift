@@ -24,11 +24,7 @@
 /* Buffered sequential IO on a run file */
 typedef struct RunIO
 {
-	BufFile    *file;
-	const uint8 *data;
-	uint8	   *dest;
-	Size		capacity;
-	SiftRun    *out;
+	SiftSpool  *spool;
 	uint8	   *buf;
 	uint8	   *cbuf;			/* LZ4 compression/decompression staging buffer */
 	int			cap;			/* of buf when reading */
@@ -64,7 +60,7 @@ typedef struct Batch
 } Batch;
 
 extern SIFT_INTERNAL void io_flush(RunIO *io);
-extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run, uint8 *dest, Size capacity);
+extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run);
 extern SIFT_INTERNAL void io_write(RunIO *io, const void *src, Size bytes);
 extern SIFT_INTERNAL void io_seek_phys(RunIO *io, uint64 phys_off);
 extern SIFT_INTERNAL uint8 io_refill(RunIO *io);
@@ -123,8 +119,8 @@ io_tell(const RunIO *io)
 /* runs.c */
 extern SIFT_INTERNAL void run_sample(RunIO *io, const char *term, int len);
 extern SIFT_INTERNAL void run_finish(SiftRun *run, RunIO *io);
-extern SIFT_INTERNAL SiftRun *run_new(MemoryContext mcxt, SharedFileSet *fileset, int worker, int id);
-extern SIFT_INTERNAL BufFile *run_create_file(SiftRun *run);
+extern SIFT_INTERNAL SiftRun *run_new(MemoryContext mcxt, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id);
+extern SIFT_INTERNAL SiftSpool *run_open_write(SiftRun *run);
 extern SIFT_INTERNAL void batch_flush(Batch *bt);
 extern SIFT_INTERNAL void batch_put(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 len);
 

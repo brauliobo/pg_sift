@@ -35,12 +35,10 @@ reader_buf(Size budget, int nruns)
 }
 
 void
-io_init_write(RunIO *io, SiftRun *run, uint8 *dest, Size capacity)
+io_init_write(RunIO *io, SiftRun *run)
 {
 	memset(io, 0, sizeof(*io));
-	io->out = run;
-	io->dest = dest;
-	io->capacity = capacity;
+	io->spool = run_open_write(run);
 	io->buf = palloc(IO_BUF);
 #ifdef SIFT_HAVE_LZ4
 	uint32		magic = RUN_LZ4_MAGIC;
@@ -54,33 +52,16 @@ io_init_write(RunIO *io, SiftRun *run, uint8 *dest, Size capacity)
 void
 io_write(RunIO *io, const void *src, Size bytes)
 {
-	if (io->file == NULL && bytes <= io->capacity - io->phys_off)
-		memcpy(io->dest + io->phys_off, src, bytes);
-	else
-	{
-		if (io->file == NULL)
-		{
-			io->file = run_create_file(io->out);
-			if (io->phys_off)
-				BufFileWrite(io->file, io->dest, io->phys_off);
-		}
-		BufFileWrite(io->file, (void *) src, bytes);
-	}
+	sift_spool_write(io->spool, src, bytes);
 	io->phys_off += bytes;
 }
 
 static Size
 io_read(RunIO *io, void *dst, Size bytes)
 {
-	Size		got;
+	Size		got = Min(bytes, sift_spool_len(io->spool) - io->phys_off);
 
-	if (io->data)
-	{
-		got = Min(bytes, io->capacity - io->phys_off);
-		memcpy(dst, io->data + io->phys_off, got);
-	}
-	else
-		got = BufFileRead(io->file, dst, bytes);
+	sift_spool_read(io->spool, dst, got);
 	io->phys_off += got;
 	return got;
 }
@@ -131,8 +112,7 @@ io_flush(RunIO *io)
 void
 io_seek_phys(RunIO *io, uint64 phys_off)
 {
-	SIFT_INVARIANT(io->data ? phys_off <= io->capacity : BufFileSeek(io->file, 0, (off_t) phys_off, SEEK_SET) == 0,
-				   "sift: could not seek in a build run");
+	sift_spool_seek(io->spool, phys_off);
 	io->pos = io->len = 0;
 	io->phys_off = phys_off;
 }
@@ -221,11 +201,13 @@ run_finish(SiftRun *run, RunIO *io)
 	if (io->smp_len > 0)
 		io_put(io, io->smp, io->smp_len);
 	io_flush(io);
-	if (io->file == NULL)
+	if (run->fileset)
 	{
-		run->data = io->dest;
-		run->bytes = io->phys_off;
+		run->storage = sift_spool_export(run->spool);
+		run->spool = NULL;
 	}
+	else
+		sift_spool_rewind(run->spool);
 	if (io->smp)
 		pfree(io->smp);
 	io->smp = NULL;
@@ -397,10 +379,7 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 	for (int i = 0; i < nruns; i++)
 	{
 		rd[i].idx = i;
-		rd[i].io.data = runs[i]->data;
-		rd[i].io.capacity = runs[i]->bytes;
-		if (runs[i]->data == NULL)
-			rd[i].io.file = runs_run_open(runs[i]);
+		rd[i].io.spool = runs_run_open(runs[i]);
 		io_seek_phys(&rd[i].io, 0);
 #ifdef SIFT_HAVE_LZ4
 		{

@@ -28,6 +28,7 @@ struct SiftSpool
 	SiftSpoolArena *arena;
 	SiftSpoolPool *pool;
 	FileSet    *fs;
+	bool		owned;
 	char	   *name;
 	Size		block;
 };
@@ -35,13 +36,14 @@ struct SiftSpool
 Size
 sift_spool_arena_size(Size budget)
 {
-	return offsetof(SiftSpoolArena, data) + budget / SPOOL_BLOCK_BYTES * SPOOL_BLOCK_BYTES;
+	return add_size(offsetof(SiftSpoolArena, data), budget / SPOOL_BLOCK_BYTES * SPOOL_BLOCK_BYTES);
 }
 
 void
 sift_spool_arena_init(SiftSpoolArena *arena, Size budget)
 {
-	pg_atomic_init_u64(&arena->next, 0);
+	SpinLockInit(&arena->lock);
+	arena->next = arena->free = 0;
 	pg_atomic_init_u64(&arena->live, 0);
 	arena->nblocks = budget / SPOOL_BLOCK_BYTES;
 }
@@ -84,7 +86,8 @@ sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name)
 
 	sp->arena = arena;
 	sp->fs = fs;
-	sp->name = pstrdup(name);
+	sp->name = name ? pstrdup(name) : NULL;
+	sp->owned = true;
 	return sp;
 }
 
@@ -101,37 +104,66 @@ sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolR
 	return sp;
 }
 
-SiftSpoolRef
-sift_spool_ref(const SiftSpool *sp)
-{
-	return sp->ref;
-}
-
-BufFile *
-sift_spool_file(const SiftSpool *sp)
-{
-	return sp->file;
-}
-
 static SpoolBlock *
 spool_block(SiftSpoolArena *arena, Size block)
 {
 	return (SpoolBlock *) (arena->data + (block - 1) * SPOOL_BLOCK_BYTES);
 }
 
-void
-sift_spool_arena_release(SiftSpoolArena *arena, SiftSpoolRef ref)
+static void
+arena_release(SiftSpoolArena *arena, Size first)
 {
-	Size		block = ref.first;
-	uint64		n = 0;
+	Size		last = first;
+	uint64		n = 1;
 
-	while (block != 0)
+	while (spool_block(arena, last)->next)
 	{
+		last = spool_block(arena, last)->next;
 		n++;
-		block = spool_block(arena, block)->next;
 	}
-	if (n > 0)
-		pg_atomic_fetch_add_u64(&arena->live, (uint64) 0 - n * SPOOL_BLOCK_BYTES);
+	SpinLockAcquire(&arena->lock);
+	spool_block(arena, last)->next = arena->free;
+	arena->free = first;
+	pg_atomic_fetch_add_u64(&arena->live, (uint64) 0 - n * SPOOL_BLOCK_BYTES);
+	SpinLockRelease(&arena->lock);
+}
+
+static Size
+arena_take(SiftSpoolArena *arena)
+{
+	Size		block;
+
+	SpinLockAcquire(&arena->lock);
+	block = arena->free;
+	if (block)
+		arena->free = spool_block(arena, block)->next;
+	else if (arena->next < arena->nblocks)
+		block = ++arena->next;
+	if (block)
+		pg_atomic_fetch_add_u64(&arena->live, SPOOL_BLOCK_BYTES);
+	SpinLockRelease(&arena->lock);
+	return block;
+}
+
+SiftSpoolRef
+sift_spool_export(SiftSpool *sp)
+{
+	SiftSpoolRef ref = sp->ref;
+
+	if (sp->file)
+		BufFileExportFileSet(sp->file);
+	sp->owned = false;
+	sift_spool_close(sp);
+	return ref;
+}
+
+void
+sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref)
+{
+	if (ref.mem < ref.len)
+		BufFileDeleteFileSet(fs, name, false);
+	if (ref.first)
+		arena_release(arena, ref.first);
 }
 
 static Size
@@ -146,11 +178,10 @@ shared_write(SiftSpool *sp, const char *data, Size len)
 
 		if (off == 0)
 		{
-			Size		next = pg_atomic_fetch_add_u64(&sp->arena->next, 1) + 1;
+			Size		next = arena_take(sp->arena);
 
-			if (next > sp->arena->nblocks)
+			if (next == 0)
 				break;
-			pg_atomic_fetch_add_u64(&sp->arena->live, SPOOL_BLOCK_BYTES);
 			if (sp->block)
 				spool_block(sp->arena, sp->block)->next = next;
 			else
@@ -296,8 +327,18 @@ sift_spool_skip(SiftSpool *sp, Size len)
 }
 
 void
+sift_spool_seek(SiftSpool *sp, uint64 pos)
+{
+	if (pos < sp->pos)
+		sift_spool_rewind(sp);
+	sift_spool_skip(sp, pos - sp->pos);
+}
+
+void
 sift_spool_close(SiftSpool *sp)
 {
+	if (sp->owned && sp->ref.first)
+		arena_release(sp->arena, sp->ref.first);
 	if (sp->file)
 		BufFileClose(sp->file);
 	if (sp->buf)

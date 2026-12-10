@@ -78,6 +78,8 @@ extern void sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const 
 /* The segment keeps the length of each of nfields fields of its docs (format SIFT_SEGFMT_FIELDDL); before the first doc */
 extern void sift_segw_fields(SiftSegmentWriter *w, int nfields);
 /* The values of the INCLUDE columns of the docs that follow are fetched from src when an SB is flushed; before the first doc */
+extern void sift_segw_use_arena(SiftSegmentWriter *w, SiftSpoolArena *arena);
+extern void sift_segw_finish_docs(SiftSegmentWriter *w);
 extern void sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src);
 extern void sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg);
 extern void sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout);

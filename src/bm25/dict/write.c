@@ -6,8 +6,14 @@
 #include "bm25/dict/fst.h"
 #include "core/limits.h"
 
+static SiftSpool *
+dict_spool(SiftDictWriter *w, SiftSpoolArena *arena)
+{
+	return arena ? sift_spool_shared(arena, NULL, NULL) : sift_spool_pool(&w->pool);
+}
+
 SiftDictWriter *
-sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, Size budget)
+sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, Size budget, SiftSpoolArena *arena)
 {
 	SiftDictWriter *w = palloc0(sizeof(SiftDictWriter));
 
@@ -17,11 +23,11 @@ sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fm
 	w->fmt64 = fmt64;
 	w->pool.budget = budget;
 	if (fmt64)
-		w->fst = sift_fst_builder_spool(sift_spool_pool(&w->pool));
-	w->spool = sift_spool_pool(&w->pool);
+		w->fst = sift_fst_builder_spool(dict_spool(w, arena));
+	w->spool = dict_spool(w, arena);
 	w->post_end = sift_sw_tell(sw);
 	w->prevlen = -1;
-	w->idx = sift_spool_pool(&w->pool);
+	w->idx = dict_spool(w, arena);
 	w->maxroot = 64;
 	w->root = palloc(w->maxroot * sizeof(uint64));
 	initStringInfo(&w->blk);

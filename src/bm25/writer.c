@@ -59,6 +59,7 @@ struct SiftSegmentWriter
 	SiftAttrSrc attr;
 	Size		budget;
 	SiftSpoolPool attr_pool;
+	SiftSpoolArena *arena;
 	SiftAttrInput ain[SIFT_ATTR_MAXCOLS];
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
 	uint64		arec_len[SIFT_ATTR_MAXCOLS];
@@ -276,6 +277,18 @@ flush_fields(SiftSegmentWriter *w)
 }
 
 void
+sift_segw_use_arena(SiftSegmentWriter *w, SiftSpoolArena *arena)
+{
+	w->arena = arena;
+}
+
+static SiftSpool *
+attr_spool(SiftSegmentWriter *w)
+{
+	return w->arena ? sift_spool_shared(w->arena, NULL, NULL) : sift_spool_pool(&w->attr_pool);
+}
+
+void
 sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->mcxt);
@@ -285,7 +298,7 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_ATTR);
 	w->attr_pool.budget = w->budget / 4;
 	for (int c = 0; c < src->ncols; c++)
-		w->arecs[c] = sift_spool_pool(&w->attr_pool);
+		w->arecs[c] = attr_spool(w);
 	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
 	MemoryContextSwitchTo(old);
 }
@@ -317,7 +330,7 @@ take_attr(SiftSegmentWriter *w, int col, int64 value, uint8 state)
 	{
 		MemoryContext old = MemoryContextSwitchTo(w->mcxt);
 
-		in->rows = sift_spool_pool(&w->attr_pool);
+		in->rows = attr_spool(w);
 		MemoryContextSwitchTo(old);
 		in->lo = PG_INT64_MAX;
 		in->hi = PG_INT64_MIN;
@@ -658,9 +671,8 @@ sift_segw_score_ref(const SiftSegmentWriter *w)
 	return ref;
 }
 
-/* Closes DOCMAP and opens POSTINGS on the first term */
-static void
-start_terms(SiftSegmentWriter *w)
+void
+sift_segw_finish_docs(SiftSegmentWriter *w)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->mcxt);
 
@@ -679,16 +691,26 @@ start_terms(SiftSegmentWriter *w)
 	w->hdr.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w->sw);
 	w->hdr.sections[SIFT_SEC_POSTINGS].off = sift_sw_tell(w->sw);
 	w->ref = sift_segw_score_ref(w);
-	postw_open(w);
-	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
-									   w->fmt >= SIFT_SEGFMT_F21,
-									   w->external_fst ? w->budget / 2 : w->budget);
-	if (w->external_fst)
-		sift_dict_writer_external_fst(w->dw);
 	pfree(w->offmask);
+	w->offmask = NULL;
 	pfree(w->dl);
 	if (w->fdl)
 		pfree(w->fdl);
+	MemoryContextSwitchTo(old);
+}
+
+static void
+start_terms(SiftSegmentWriter *w)
+{
+	MemoryContext old = MemoryContextSwitchTo(w->mcxt);
+
+	if (w->offmask)
+		sift_segw_finish_docs(w);
+	postw_open(w);
+	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
+									   w->fmt >= SIFT_SEGFMT_F21, w->budget, w->arena);
+	if (w->external_fst)
+		sift_dict_writer_external_fst(w->dw);
 	MemoryContextSwitchTo(old);
 }
 

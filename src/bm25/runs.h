@@ -17,6 +17,7 @@
 #define SIFT_RUNS_H
 
 #include "core/host.h"
+#include "core/spool.h"
 
 #include "bm25/analyze/analyze.h"
 #include "bm25/segment/segment.h"
@@ -48,9 +49,9 @@ typedef struct SiftRun SiftRun;
 /* A sorted run: a file, which the parallel build shares through a fileset */
 struct SiftRun
 {
-	BufFile    *file;
-	const uint8 *data;
-	Size		bytes;
+	SiftSpool  *spool;
+	SiftSpoolArena *arena;
+	SiftSpoolRef storage;
 	uint64		ndocs;
 	uint64		maxdf;			/* postings of its largest term */
 	uint64		maxblob;		/* bytes the largest term takes of a segment, at most */
@@ -108,7 +109,7 @@ extern void sift_inv_unpark(SiftInvBuf *buf);
 extern SiftRun *sift_inv_spill(SiftInvBuf *buf);
 
 /* Spills to a file of a fileset (parallel build workers hand their runs to the leader) */
-extern SiftRun *sift_inv_spill_shared(SiftInvBuf *buf, SharedFileSet *fileset, int worker, int id, uint8 *data, Size capacity);
+extern SiftRun *sift_inv_spill_shared(SiftInvBuf *buf, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id);
 
 /*
  * Spills the live part of an immutable segment (docs and postings VACUUM did
@@ -130,6 +131,7 @@ extern void sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, Sift
 typedef struct RunHome
 {
 	SharedFileSet *fileset;
+	SiftSpoolArena *arena;
 	int			worker;
 	int			nfiles;			/* ids taken */
 	uint64		merge_done;

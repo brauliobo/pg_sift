@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 37
+plan 41
 rows=16000
 gate=7910
 node_init be 2 "autovacuum = off
 sift.async_maintenance = off
 sift.format_version = '2.1'
-max_worker_processes = 8
-max_parallel_workers = 4
+max_worker_processes = 132
+max_parallel_workers = 128
 max_parallel_maintenance_workers = 2
 maintenance_work_mem = '32MB'"
 node_start be || bail "start failed"
@@ -111,6 +111,38 @@ legacy=$(sql be "SET temp_file_limit = 0" "SET sift.test_create_format1 = on" "S
 		AND (SELECT count(*) FROM sift.check('big_legacy', true)) = 0")
 check "Format 1 ranged build does not request an external FST" test "$legacy" = t
 sql be "DROP INDEX IF EXISTS big_legacy" >/dev/null || bail "drop failed"
+sql be "CREATE TABLE wide_payload WITH (parallel_workers = 2) AS
+	SELECT body, hashtextextended(grp::text, 1) a, hashtextextended(grp::text, 2) b,
+		hashtextextended(grp::text, 3) c, hashtextextended(grp::text, 4) d,
+		hashtextextended(grp::text, 5) e, hashtextextended(grp::text, 6) f,
+		hashtextextended(grp::text, 7) g, hashtextextended(grp::text, 8) h FROM big" >/dev/null || bail "wide fixture failed"
+for range_bytes in 0 4096; do
+	fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
+		"CREATE INDEX wide_payload_idx ON wide_payload USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
+		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+			current_setting('sift.test_range_pieces'),
+			(SELECT count(*) FROM sift.check('wide_payload_idx', true))")
+	diag "wide payload build (workers, peak, ranges, check): $fit"
+	check "110000 rows with eight bigint INCLUDE columns fit at 32 MiB (range size $range_bytes)" bash -c \
+		'[[ $1 =~ ^2\|([0-9]+)kB\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 32768 &&
+			(($2 == 0 && ${BASH_REMATCH[2]} == 0) || ($2 != 0 && ${BASH_REMATCH[2]} -gt 1)) ]]' _ "$fit" "$range_bytes"
+	sql be "DROP INDEX IF EXISTS wide_payload_idx" >/dev/null || bail "drop failed"
+done
+
+sql be "ALTER TABLE docs SET (parallel_workers = 128)" >/dev/null || bail "worker fixture failed"
+for mem in 1 16; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}MB'" "SET max_parallel_maintenance_workers = 128" \
+		"CREATE INDEX docs_workers_idx ON docs USING sift (body)" \
+		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+			(SELECT count(*) FROM sift.check('docs_workers_idx', true))")
+	diag "128 requested workers at ${mem} MiB (workers, peak, check): $fit"
+	check "16000 rows build at ${mem} MiB with 128 requested workers" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([0-9]+)kB\|0$ && ${BASH_REMATCH[2]} -le $((1024 * $2)) &&
+			($2 == 1 || ${BASH_REMATCH[1]} -ge 8) ]]' _ "$fit" "$mem"
+	sql be "DROP INDEX IF EXISTS docs_workers_idx" >/dev/null || bail "drop failed"
+done
+sql be "ALTER TABLE docs SET (parallel_workers = 2)" >/dev/null || bail "worker fixture cleanup failed"
+
 unique_fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 2000" \
 	"CREATE UNIQUE INDEX distinct_idx ON distinct_keys USING sift (body)" \
 	"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('distinct_idx', true)) = 0" | tail -n 1)

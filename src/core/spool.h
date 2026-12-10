@@ -18,7 +18,9 @@ typedef struct SiftSpoolPool
 
 typedef struct SiftSpoolArena
 {
-	pg_atomic_uint64 next;
+	slock_t		lock;
+	Size		next;
+	Size		free;
 	pg_atomic_uint64 live;		/* bytes of blocks a spool still holds */
 	Size		nblocks;
 	char		data[FLEXIBLE_ARRAY_MEMBER];
@@ -34,13 +36,13 @@ typedef struct SiftSpoolRef
 extern Size sift_spool_arena_size(Size budget);
 extern void sift_spool_arena_init(SiftSpoolArena *arena, Size budget);
 extern Size sift_spool_arena_used(SiftSpoolArena *arena);
-extern void sift_spool_arena_release(SiftSpoolArena *arena, SiftSpoolRef ref);
 extern SiftSpool *sift_spool_budget(Size budget);
 extern SiftSpool *sift_spool_pool(SiftSpoolPool *pool);
 extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
 extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-extern SiftSpoolRef sift_spool_ref(const SiftSpool *sp);
-extern BufFile *sift_spool_file(const SiftSpool *sp);
+extern SiftSpoolRef sift_spool_export(SiftSpool *sp);
+extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
+extern void sift_spool_seek(SiftSpool *sp, uint64 pos);
 extern void sift_spool_skip(SiftSpool *sp, Size len);
 
 /* An empty spool in the current memory context */

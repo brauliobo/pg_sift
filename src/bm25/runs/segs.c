@@ -121,7 +121,7 @@ sift_segs_write_docs(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget
 	bool		positions;
 	RunReader  *rd = open_seg_readers(segs, nsegs, budget, false, NULL, &positions);
 
-	mo.sw = runs_segw_begin(wt, gen, ref, mcxt, positions, rd[0].nf, 0, budget);
+	mo.sw = runs_segw_begin(wt, gen, ref, mcxt, positions, rd[0].nf, 0, budget, NULL);
 	runs_merge_docs(&mo, rd, nsegs);
 	MEM_SAMPLE();
 	close_seg_readers(rd, nsegs);
@@ -228,7 +228,7 @@ sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref, MemoryContext m
 		return NULL;
 	old = MemoryContextSwitchTo(mcxt);
 	run = palloc0(sizeof(SiftRun));
-	run->file = ds.io.file = BufFileCreateTemp(false);
+	ds.io.spool = run_open_write(run);
 	ds.run = run;
 	ds.io.buf = palloc(IO_BUF);
 	run->ndocs = ndocs;
@@ -240,6 +240,7 @@ sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref, MemoryContext m
 	SIFT_INVARIANT(ds.ndocs == 0, "sift: segment %llu lists %llu live docs but streamed another number", ULL(seg->entry.gen), ULL(ndocs));
 	io_varint(&ds.io, 0);
 	io_flush(&ds.io);
+	sift_spool_rewind(run->spool);
 	pfree(ds.io.buf);
 	MemoryContextSwitchTo(old);
 	return run;

@@ -70,6 +70,12 @@ BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok
 }
 
 void
+BufFileExportFileSet(BufFile *file)
+{
+	elog(ERROR, "sift: no shared file sets in this host");
+}
+
+void
 BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok)
 {
 	elog(ERROR, "sift: no shared file sets in this host");

@@ -139,16 +139,7 @@ spill(BuildState *bs)
 	if (bs->home.fileset == NULL)
 		run = sift_inv_spill(bs->inv);
 	else
-	{
-		Size		offset = bs->run_used + MAXALIGN(sizeof(SiftBuildRun));
-		Size		capacity = bs->shared->run_capacity;
-		uint8	   *arena = sift_build_run_memory(bs->shared, bs->home.worker);
-
-		run = sift_inv_spill_shared(bs->inv, bs->home.fileset, bs->home.worker, bs->home.nfiles++,
-									offset < capacity ? arena + offset : NULL, offset < capacity ? capacity - offset : 0);
-		if (run->data)
-			bs->run_used = MAXALIGN(offset + run->bytes);
-	}
+		run = sift_inv_spill_shared(bs->inv, bs->home.fileset, bs->home.arena, bs->home.worker, bs->home.nfiles++);
 	bs->runs[bs->nruns++] = run;
 	if ((m = block_runs(bs->runs, bs->nruns)) >= fanin)
 	{
@@ -234,7 +225,7 @@ write_ranges(BuildState *bs, SiftRun **runs, int nruns)
 	if (TEST_KNOB(sift_test_range_bytes, 0) > 0)
 		return true;
 	for (int i = 0; i < nruns; i++)
-		if (!runs[i]->data)
+		if (runs[i]->storage.mem < runs[i]->storage.len)
 			return true;
 	return false;
 }
@@ -249,6 +240,7 @@ progress_segment(void *arg, uint64 docs)
 
 	if (!bs->scanned || IsParallelWorker())
 		return;
+	MEM_SAMPLE();
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (docs == PROGRESS_DOCS)
