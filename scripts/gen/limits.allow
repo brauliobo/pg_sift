@@ -32,6 +32,7 @@ S3_MAX_PARTS	S3 API maximum number of parts per multipart upload
 SKIP_SPAN_SLOTS	number of cached skip-index read spans, independent of the number of indexed columns
 SIFT_ALLOC_MAX_LOCKED	invariant of the block allocator, not reachable by valid input
 SIFT_BUILD_MAX_PARTS	maximum range fanout and size of the build split array; the rows are the same at any fanout
+SIFT_COL_DELTA_FOLD_MAX_PAGES	column delta chain depth that schedules a fold regardless of partition size (longer index chains allocate data pages and SIFT_COL_DELTA_MAX_PAGES caps the chain)
 SIFT_COL_FORMAT_MAX_READ	the newest column format minor this build reads: a version, not a size
 SIFT_COL_MAX_LANES	array size of the lanes of one numeric leaf
 SIFT_CORDER_MAX_KEYS	an IN list of more keys than this is read from the units: each key seeks a chunk of the sorted keys of its own

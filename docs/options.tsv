@@ -10,7 +10,7 @@ sift.enable_col_scan	sift_col	`on`, `off`	Allow planner to use sift_col bitmap a
 sift.enable_scan	BM25, sift_proj	`on`, `off`	Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.0	
 sift.explain_refusals	sift_col, sift_table	`on`, `off`	Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan	ARCHITECTURE.md#refusal-slugs	3.6	
 sift.filter_pushdown	BM25	`off`, `on`, `force`	Push bitmap filters from other indexes into BM25 ranked scans	SEARCH.md#1-creating-a-sift-index-and-include-filters	1.2	
-sift.format_version	sift_col, sift_table	`2.1`, `2.0`	On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded)	ARCHITECTURE.md#1-on-disk-storage-format-major-2-21	6.1
+sift.format_version	sift_col, sift_table	`2.1`, `2.0`	On-disk Format Major 2 version for new relations (existing 2.0 relations preserve 2.0 unless upgraded)	ARCHITECTURE.md#1-on-disk-storage-format-major-2	6.1
 sift.gpu	sift_col	`off`, `auto`, `on`	Run the integer aggregates of a SiftAgg scan on a Vulkan device (opt-in; `make VULKAN=1`)	GPU.md#settings	3.1	
 sift.gpu_cache_mb	sift_col	`16..max` MB	Device memory per backend for column chunks kept on the Vulkan device between queries	GPU.md#settings	3.1	
 sift.gpu_device	sift_col	index or name part	Vulkan device used by sift.gpu: its index or part of its name (empty: the best one)	GPU.md#settings	3.1	
