@@ -683,11 +683,20 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 	m = sift_col_meta_read(index);
 	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness.id)
 	{
-		if (TransactionIdIsNormal(m.track_xid) &&
-			(witness.xmin == FrozenTransactionId || TransactionIdPrecedes(m.track_xid, GetOldestNonRemovableTransactionId(heap))))
+		if (TransactionIdIsNormal(m.track_xid))
 		{
-			(void) sift_wal_snapshot_conflict(index, InvalidBlockNumber, FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), m.track_xid));
-			sift_col_meta_set_heard(index, true, witness.id, FrozenTransactionId);
+			TransactionId oldest = GetOldestNonRemovableTransactionId(heap);
+			FullTransactionId next = ReadNextFullTransactionId();
+			FullTransactionId horizon = FullTransactionIdFromAllowableAt(next, oldest);
+			/* The seal XID was assigned before next, even if it is more than half an epoch old. */
+			uint32 epoch = EpochFromFullTransactionId(next) - (m.track_xid >= XidFromFullTransactionId(next));
+			FullTransactionId seal = FullTransactionIdFromEpochAndXid(epoch, m.track_xid);
+
+			if (FullTransactionIdPrecedes(seal, horizon))
+			{
+				(void) sift_wal_snapshot_conflict(index, InvalidBlockNumber, seal);
+				sift_col_meta_set_heard(index, true, witness.id, FrozenTransactionId);
+			}
 		}
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_DONE;

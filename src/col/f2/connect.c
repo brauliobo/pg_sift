@@ -62,7 +62,7 @@ journal_lock_error(Relation parent)
 					errhint("Run the statement again.")));
 }
 
-/* The build already holds its child table, so it can only reserve a parent table without waiting. */
+/* CREATE INDEX already holds ShareLock on its child table, so reserve the parent without waiting. */
 static void
 reserve_for_journal(Relation parent)
 {

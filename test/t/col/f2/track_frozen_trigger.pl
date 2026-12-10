@@ -45,8 +45,27 @@ for my $xid ($next - 1, $next)
 }
 $node->start;
 
-is($node->safe_psql('postgres', q{SELECT sift._test_f2_track_seal_step('events_col', true, NULL)}), 'done', 'an old frozen trigger can be sealed');
+my $seal = q{SELECT sift._test_f2_track_seal_step('events_col', true, NULL)};
+my $track = q{SELECT build_xid, heard FROM track('events_col')};
+is($node->safe_psql('postgres', $seal), 'done', 'an old frozen trigger can be sealed');
 is($node->safe_psql('postgres', q{SELECT heard FROM track('events_col')}), 't', 'the scan can rely on delete tracking');
+
+$node->safe_psql('postgres', q{SET sift.test_no_track = on; DELETE FROM events WHERE id = 2});
+my $old = $node->background_psql('postgres');
+$old->query_safe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+my $xmin_old = $old->query_safe('SELECT pg_snapshot_xmin(pg_current_snapshot())');
+$node->safe_psql('postgres', 'SELECT pg_current_xact_id()');
+is($node->safe_psql('postgres', $seal), 'done', 'maintenance seals against the frozen trigger');
+my ($build_xid, $heard) = split /\|/, $node->safe_psql('postgres', $track);
+is($heard, 't', 'a new snapshot can rely on delete tracking');
+cmp_ok($build_xid, '>', $xmin_old, 'the seal XID follows the older snapshot xmin');
+is($old->query_safe($track), "$build_xid|f", 'the older snapshot predates the seal');
+is($node->safe_psql('postgres', $seal), 'done', 'maintenance revisits the seal with the older snapshot open');
+is($old->query_safe($track), "$build_xid|f", 'the older snapshot keeps the seal XID from freezing');
+$old->query_safe('COMMIT');
+$old->quit;
+is($node->safe_psql('postgres', $seal), 'done', 'maintenance revisits the seal after the older snapshot ends');
+is($node->safe_psql('postgres', $track), '2|t', 'the seal XID can now freeze');
 $node->safe_psql('postgres', 'REINDEX INDEX CONCURRENTLY events_col');
 is($node->safe_psql('postgres', q{SELECT heard FROM track('events_col')}), 't', 'concurrent reindex seals against the same frozen trigger');
 $node->stop;
