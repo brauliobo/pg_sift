@@ -469,6 +469,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 		{
 			const SiftPartBuf dict = sift_dicts_section(dicts, spec->plan.ncols, input->base->store->spec.compress_alg, NULL);
 
+			SIFT_INVARIANT(in.nsections < lengthof(sections), "append a dictionary to the cube sections");
 			if (dict.len > 0)
 				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS,.data = dict.data,.len = dict.len};
 		}
@@ -491,6 +492,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 				dv.data = serialize_dv(input->dv, &len);
 				dv.len = len;
 			}
+			SIFT_INVARIANT(in.nsections < lengthof(sections), "append a delete vector to the cube sections");
 			if (dv.data != NULL)
 				sections[in.nsections++] = dv;
 		}
