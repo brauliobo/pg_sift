@@ -159,10 +159,12 @@ sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
 	return false;
 }
 
+static bool recovery_in_progress;
+
 bool
 RecoveryInProgress(void)
 {
-	return false;
+	return recovery_in_progress;
 }
 
 Buffer
@@ -706,6 +708,21 @@ test_part_tail_read_chain_guards(void)
 	stale.manifest_gen = 5;
 	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 14, 42, &out));
 	SIFT_CHECK(sift_part_tail_read_chain(&rel, &live, 15, 42, &out));
+
+	/* A standby keeps the tail this snapshot named. An unversioned read still refuses a moved entry. */
+	recovery_in_progress = true;
+	stale = live;
+	stale.manifest_gen = 5;
+	SIFT_CHECK(sift_part_tail_read_chain(&rel, &stale, 14, 42, &out));
+	SIFT_CHECK(out.tail_blk == 21 && out.tail_seq == 9 && out.has_col_delta);
+	sift_partentry_encode_tail(&live, 22);
+	mock_inline[0] = live;
+	SIFT_CHECK(sift_part_tail_read_chain(&rel, &stale, 14, 42, &out));
+	SIFT_CHECK(out.tail_blk == 21);
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 0, 0, &out));
+	recovery_in_progress = false;
+	sift_partentry_encode_tail(&live, 21);
+	mock_inline[0] = live;
 
 	live.flags &= ~SIFT_PARTENTRY_TAIL_BACKED;
 	live.l0_slab_blk = 51;

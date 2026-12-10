@@ -179,6 +179,12 @@ sift_part_tail_read_ver(Relation rel, const SiftPartitionEntry *entry, uint64 sn
 bool
 sift_part_tail_read_chain_at(const SiftStructRead *read, SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out)
 {
+	/* Replay may publish a newer manifest. This snapshot keeps the tail it named; a recycled page fails the page check. */
+	if (RecoveryInProgress() && snap_manifest_ver != 0)
+	{
+		read_entry_tail(read->rel, entry, snap_manifest_ver, out);
+		return true;
+	}
 	if (snap_manifest_ver == 0 || current_manifest_ver(read) != snap_manifest_ver)
 	{
 		SiftPartitionEntry now;
