@@ -723,7 +723,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 }
 
 static void
-flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, DistWork **dw, MemoryContext dist_cx)
+flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, DistWork **dw)
 {
 	const uint32 nd = sift_pag_cell_ndist(cd);
 
@@ -756,12 +756,10 @@ flush_dist_work(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, void *work, 
 				*ref = (SiftPreaggDistRef) {.mode = SIFT_PDIST_EMPTY};
 			else
 			{
-				MemoryContext saved = MemoryContextSwitchTo(dist_cx);
 				const uint32 off = (uint32) gran->dist.len;
 
 				sift_part_buf_append(&gran->dist, vals, (uint64) kept * sizeof(int64));
 				sift_part_buf_append(&gran->dist, mbytes, (kept + 3) / 4);
-				MemoryContextSwitchTo(saved);
 				*ref = (SiftPreaggDistRef) {.off = off,.len = (uint16) (gran->dist.len - off),
 					.mode = (uint8) (SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED | (sat_touched ? SIFT_PDIST_SAT_TOUCHED : 0)),.count = kept};
 			}
@@ -813,14 +811,12 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0 && reads->per_fact;
 	MemoryContext old,
-				scratch,
-				dist_cx;
+				scratch;
 	bool		ok = false;
 
 	if ((nrows != 0 && cd->nsketches != 0) || (per_fact && (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0))
 		return false;
 	old = CurrentMemoryContext;
-	dist_cx = gran->cells != NULL ? GetMemoryChunkContext(gran->cells) : old;
 	scratch = sift_mem_allocset_create(old, "sift preagg subtract");
 	MemoryContextSwitchTo(scratch);
 	{
@@ -926,7 +922,10 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 			}
 		}
 		if (dw != NULL)
-			flush_dist_work(cd, gran, work, dw, dist_cx);
+		{
+			MemoryContextSwitchTo(gran->cx);
+			flush_dist_work(cd, gran, work, dw);
+		}
 		if (gran->ncells > 0)
 			memcpy(gran->cells, work, (uint64) gran->ncells * size);
 		ok = true;

@@ -694,6 +694,7 @@ typedef struct SiftPreaggGran
 	void	   *cells;			/* ncells * sift_pag_cell_size cells; ncells 0: the cube left the granule out */
 	Relation	rel;
 	const SiftPreaggPart *pp;
+	MemoryContext cx;
 	SiftPartBuf dist;			/* modified distinct sets after subtraction (SIFT_PDIST_PATCHED) */
 } SiftPreaggGran;
 

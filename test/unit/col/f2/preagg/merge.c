@@ -362,6 +362,7 @@ check_distinct_overflow(void)
 static void
 check_merge_shape(void)
 {
+	const SiftPreaggGranularity rollups[] = {SIFT_PREAGG_GLOBAL, SIFT_PREAGG_PART};
 	SiftPreaggCubeDesc cube = {.ndims = 1,.dim_kind = {SIFT_PDIM_DICT32},.dim_leaf = {SIFT_DERIVED_LEAF(0)}};
 	SiftPreaggGroupHdr rows[] = {
 		{.row_count = 3,.dim_null_mask = 1,.keys = {8}},
@@ -384,8 +385,6 @@ check_merge_shape(void)
 	src.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 3, 0, first, &cells, &data, &src.section.len);
 	part = (SiftPreaggMergePart) {.part = sift_preagg_part_open_embedded(NULL, &src.part, SEC_PREAGG, 0, src.section.len, 1)};
 	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &(SiftPreaggMergeDicts) {.base = d,.ncols = 1}, &len) == NULL);
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &len) == NULL);
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_PART, &dicts, &len) == NULL);
 	dst.bytes = sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &dst.section.len);
 	SIFT_CHECK(dst.bytes != NULL);
 	pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
@@ -407,18 +406,18 @@ check_merge_shape(void)
 	part.cube = -1;
 	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &len) == NULL);
 	part.cube = 0;
-	dir[1] = dir[3];
-	src.part.hdr.ngranules = dst.part.hdr.ngranules = 1;
-	src.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 1, 0, first, &cells, &data, &src.section.len);
-	part.part = sift_preagg_part_open_embedded(NULL, &src.part, SEC_PREAGG, 0, src.section.len, 1);
-	dst.bytes = sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &dst.section.len);
-	SIFT_CHECK(dst.bytes != NULL);
-	pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
-	sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
-	SIFT_CHECK(gran.ncells == 3);
-	SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 0)->keys[0] == 0);
-	SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 1)->keys[0] == 1);
-	SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 2)->row_count == 8);
+	dst.part.hdr.ngranules = 1;
+	for (int i = 0; i < lengthof(rollups); i++)
+	{
+		dst.bytes = sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dst.section.len);
+		SIFT_CHECK(dst.bytes != NULL);
+		pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
+		sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
+		SIFT_CHECK(gran.ncells == 3);
+		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 0)->keys[0] == 0);
+		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 1)->keys[0] == 1);
+		SIFT_CHECK(sift_pag_group(&pp->cube[0], gran.cells, 2)->row_count == 8);
+	}
 }
 
 static void

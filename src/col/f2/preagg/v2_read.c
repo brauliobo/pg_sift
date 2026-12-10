@@ -135,7 +135,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	size = sift_pag_cell_size(cd);
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
-	*out = (SiftPreaggGran) {.rel = rel,.pp = pp};
+	*out = (SiftPreaggGran) {.rel = rel,.pp = pp,.cx = CurrentMemoryContext};
 	if (r->dir == NULL)
 	{
 		Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
