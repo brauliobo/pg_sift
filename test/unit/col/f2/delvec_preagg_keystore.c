@@ -568,26 +568,19 @@ test_c9_preagg_dist_escalation(void)
 {
 	const int	nrows = 128;
 	int64		dim_i[128];
-	uint32		codes1[128];
-	uint32		codes2[128];
-	SiftDictEnc dict1 = {.n = 100, .row_codes = codes1, .nrows = nrows};
-	SiftDictEnc dict2 = {.n = 600000, .row_codes = codes2, .nrows = nrows};	/* (600000+7)/8 = 75000 > UINT16_MAX */
-	const SiftDictEnc *dicts1[2] = {NULL, &dict1};
-	const SiftDictEnc *dicts2[2] = {NULL, &dict2};
-	SiftColIn	cols1[2] = {
+	uint32		codes[128];
+	SiftDictEnc dict = {.n = 100, .row_codes = codes, .nrows = nrows};
+	const SiftDictEnc *dicts[2] = {NULL, &dict};
+	SiftColIn	cols[2] = {
 		{.kind = SIFT_CELL_INT, .i = dim_i, .hint = SIFT_CHINT_AUTO},
-		{.kind = SIFT_CELL_STR, .dcode = codes1, .hint = SIFT_CHINT_AUTO},
+		{.kind = SIFT_CELL_STR, .dcode = codes, .hint = SIFT_CHINT_AUTO},
 	};
-	SiftColIn	cols2[2] = {
-		{.kind = SIFT_CELL_INT, .i = dim_i, .hint = SIFT_CHINT_AUTO},
-		{.kind = SIFT_CELL_STR, .dcode = codes2, .hint = SIFT_CHINT_AUTO},
+	SiftPreaggPlan forced = {
+		.ncols = 2, .ncubes = 1,
+		.cube = {{.ndistinct = 1, .dist_leaf = {1}, .max_groups_per_gran = 1}},
 	};
-	SiftPreaggShare share = {
-		.planned = true,
-		.plan = {.ncols = 2,.ncubes = 1,.cube = {{.ndistinct = 1,.dist_leaf = {1},.max_groups_per_gran = 1}}}
-	};
-	SiftRows	rows1 = {.ncols = 2, .nrows = nrows, .cols = cols1, .preagg = true, .preagg_share = &share};
-	SiftRows	rows2 = {.ncols = 2, .nrows = nrows, .cols = cols2, .preagg = true, .preagg_share = &share};
+	SiftPreaggShare share = {.planned = true, .plan = forced};
+	SiftRows	rows = {.ncols = 2, .nrows = nrows, .cols = cols, .preagg = true, .preagg_share = &share};
 	int			gstart[2] = {0, nrows};
 	SiftPreaggPlan plan1 = {0},
 				plan2 = {0};
@@ -595,11 +588,10 @@ test_c9_preagg_dist_escalation(void)
 	for (int r = 0; r < nrows; r++)
 	{
 		dim_i[r] = r % 2;
-		codes1[r] = (uint32) (r % 100);
-		codes2[r] = (uint32) (r * 4000);	/* 128 distinct codes > SIFT_PAG_DIST_LIST_MAX (64) */
+		codes[r] = (uint32) (r % 100);
 	}
 
-	SIFT_CHECK(sift_preagg_v2_plan(&rows1, dicts1, gstart, 1, &plan1));
+	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan1));
 	{
 		bool		has_leaf1 = false;
 
@@ -610,16 +602,18 @@ test_c9_preagg_dist_escalation(void)
 	}
 
 	/* Part 2 shares the plan, but leaf 1 escalated past SIFT_PAG_DIST_BM_BITS (32768) */
-	(void) sift_preagg_v2_plan(&rows2, dicts2, gstart, 1, &plan2);
+	dict.n = 600000;			/* (600000+7)/8 = 75000 > UINT16_MAX */
+	for (int r = 0; r < nrows; r++)
+		codes[r] = (uint32) (r * 4000);	/* 128 distinct codes > SIFT_PAG_DIST_LIST_MAX (64) */
+	(void) sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan2);
 	for (int k = 0; k < plan2.ncubes; k++)
 		for (int d = 0; d < plan2.cube[k].ndistinct; d++)
 			SIFT_CHECKF(plan2.cube[k].dist_leaf[d] != 1,
 						"C9: plan_holds accepted shared plan with dict->n=%u > SIFT_PAG_DIST_BM_BITS (%u)",
-						dict2.n, SIFT_PAG_DIST_BM_BITS);
+						dict.n, SIFT_PAG_DIST_BM_BITS);
 
 	/* Also verify put_dist / dist_add never truncates SiftPreaggDistRef.len when forced a high-card dict */
 	{
-		SiftPreaggPlan forced = {.ncubes = 1, .ncols = 2};
 		SiftPreaggBuild *b;
 		uint64		seclen = 0;
 		char	   *sec;
@@ -628,15 +622,8 @@ test_c9_preagg_dist_escalation(void)
 		const SiftPreaggGroupHdr *grp;
 		const SiftPreaggDistRef *ref;
 
-		forced.cube[0] = (SiftPreaggCubeDesc) {
-			.ndims = 0,
-			.nmeasures = 0,
-			.ndistinct = 1,
-			.dist_leaf = {1},
-			.max_groups_per_gran = 1,
-		};
 		b = sift_preagg_v2_begin(&forced, 1, NULL);
-		SIFT_CHECK(sift_preagg_v2_add_granule(b, 0, cols2, nrows, dicts2, 1024 * 1024));
+		SIFT_CHECK(sift_preagg_v2_add_granule(b, 0, cols, nrows, dicts, 1024 * 1024));
 		sec = sift_preagg_v2_finish(b, &seclen);
 		hdr = (const SiftPreaggSecHdr *) sec;
 		cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
@@ -644,7 +631,7 @@ test_c9_preagg_dist_escalation(void)
 		ref = sift_pag_dist(cd, grp, 0);
 		SIFT_CHECKF(ref->mode == SIFT_PDIST_OVERFLOW && ref->len == 0,
 					"C9: put_dist did not overflow on dict->n=%u (got mode=%u len=%u)",
-					dict2.n, ref->mode, ref->len);
+					dict.n, ref->mode, ref->len);
 		SIFT_CHECKF((grp->flags & SIFT_PGRP_DIST_OVERFLOW) != 0,
 					"C9: group header missing SIFT_PGRP_DIST_OVERFLOW flag");
 		pfree(sec);
@@ -682,10 +669,16 @@ test_packed_delvec_row_bound(void)
 	const SiftDvGranuleEntry *e = (const SiftDvGranuleEntry *) (h + 1);
 	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) != NULL);
 	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, dir, &test_dv_ops, &why) != NULL);
-	memcpy(bytes + e->payload_off, &(uint16) {64}, sizeof(row));
-	h->crc32c = sift_crc32c(bytes + 12, h->stream_len - 12);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) == NULL);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, NULL, &test_dv_ops, &why) == NULL);
+	/* Stream-only, a 192-row part may be sealed as [127, 65], so row 64 of granule 1 is legal; row 128 fits no split */
+	for (int i = 0; i < 2; i++)
+	{
+		uint16		bad = i == 0 ? 64 : 128;
+
+		memcpy(bytes + e->payload_off, &bad, sizeof(bad));
+		h->crc32c = sift_crc32c(bytes + 12, h->stream_len - 12);
+		SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) == NULL);
+		SIFT_CHECK((sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, NULL, &test_dv_ops, &why) != NULL) == (bad < 128));
+	}
 	pgshim_reset();
 }
 
