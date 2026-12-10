@@ -79,7 +79,6 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
 #define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_NO_POS			UINT16_MAX
-#define SIFT_HEAP_IN_READY			0x01
 #define SIFT_HEAP_IN_DELAY			0x02
 #define SIFT_HEAP_COLD				0x04
 
@@ -243,7 +242,7 @@ typedef struct SiftMaintSlot
 	int32		rel_next;
 	int32		db_prev;		/* intrusive per-db queued dlist (-1 = none) */
 	int32		db_next;
-	uint16		evict_pos;		/* position in evict_heap (SIFT_MAINT_NO_POS = none) */
+	uint16		evict_pos;		/* position in evict_heap while queued */
 	uint16		ready_pos;		/* position in ready_max[bucket] or delay_heap */
 	uint16		age_pos;		/* position in ready_age[bucket] */
 	uint16		db_dir_idx;		/* index in db_dir[] (SIFT_MAINT_NO_POS = none) */

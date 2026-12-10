@@ -125,6 +125,7 @@ test_pick_and_evict_no_full_scan(void)
 				"P0 claim on 65536-slot queue evaluated aged_score %llu times (expected <= 64, no full scan)",
 				(unsigned long long) (aged_score_evals - evals_before));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(m->nevict == m->nqueued);
 
 	evals_before = aged_score_evals;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 900001 && c.tier == SIFT_TIER_P1);

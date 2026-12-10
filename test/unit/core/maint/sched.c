@@ -631,6 +631,32 @@ test_covered_fastpath_and_kick_seq(void)
 }
 
 static void
+test_compact_part_replaces_l2(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r = req(5, 1, SIFT_MK_COMPACT_L2);
+
+	fresh(4);
+	for (uint64 part = 1; part <= 3; part++)
+	{
+		r.part_id = part;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	}
+	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 2, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
+
+	r.kind = SIFT_MK_COMPACT_PART;
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 3);
+	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 1);
+	sift_maint_rel_purge(m, 5, 1);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 2 && c.kind == SIFT_MK_COMPACT_L2);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
+static void
 test_slots_65536_and_coalesce_75pct(void)
 {
 	SiftMaintClaim c;
@@ -947,6 +973,7 @@ main(void)
 	test_stepping_rel_waits();
 	test_partition_claims();
 	test_capacity_and_drop();
+	test_compact_part_replaces_l2();
 	test_slots_65536_and_coalesce_75pct();
 	test_late_worker_keeps_db();
 	test_late_worker_no_hijack();

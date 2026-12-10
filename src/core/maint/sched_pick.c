@@ -135,7 +135,6 @@ heap_remove_at(SiftMaintShmem *m, HeapKind kind, uint16 *h, uint32 *n, uint32 po
 {
 	uint32		last = --(*n);
 
-	heap_set_pos(m, kind, h[pos], SIFT_MAINT_NO_POS);
 	if (pos == last)
 		return;
 	h[pos] = h[last];
@@ -202,18 +201,15 @@ sift_maint_idx_insert(SiftMaintShmem *m, int i)
 	}
 
 	/* Insert into eviction min-heap and ready/delay heaps. */
-	s->evict_pos = SIFT_MAINT_NO_POS;
-	s->ready_pos = SIFT_MAINT_NO_POS;
-	s->age_pos = SIFT_MAINT_NO_POS;
+	s->heap_flags = cold ? SIFT_HEAP_COLD : 0;
 	heap_push(m, HK_EVICT, m->evict_heap, &m->nevict, (uint16) i);
 	if (s->not_before > 0)
 	{
-		s->heap_flags = SIFT_HEAP_IN_DELAY | (cold ? SIFT_HEAP_COLD : 0);
+		s->heap_flags |= SIFT_HEAP_IN_DELAY;
 		heap_push(m, HK_DELAY, m->delay_heap, &m->ndelay, (uint16) i);
 	}
 	else
 	{
-		s->heap_flags = SIFT_HEAP_IN_READY | (cold ? SIFT_HEAP_COLD : 0);
 		heap_push(m, HK_READY_MAX, m->ready_max[cold], &m->nready_max[cold], (uint16) i);
 		heap_push(m, HK_READY_AGE, m->ready_age[cold], &m->nready_age[cold], (uint16) i);
 	}
@@ -259,19 +255,13 @@ sift_maint_idx_remove(SiftMaintShmem *m, int i)
 		m->db_dir_overflow--;
 
 	/* Remove from eviction heap and ready/delay heaps. */
-	if (s->evict_pos != SIFT_MAINT_NO_POS)
-		heap_remove_at(m, HK_EVICT, m->evict_heap, &m->nevict, s->evict_pos);
+	heap_remove_at(m, HK_EVICT, m->evict_heap, &m->nevict, s->evict_pos);
 	if (s->heap_flags & SIFT_HEAP_IN_DELAY)
+		heap_remove_at(m, HK_DELAY, m->delay_heap, &m->ndelay, s->ready_pos);
+	else
 	{
-		if (s->ready_pos != SIFT_MAINT_NO_POS)
-			heap_remove_at(m, HK_DELAY, m->delay_heap, &m->ndelay, s->ready_pos);
-	}
-	else if (s->heap_flags & SIFT_HEAP_IN_READY)
-	{
-		if (s->ready_pos != SIFT_MAINT_NO_POS)
-			heap_remove_at(m, HK_READY_MAX, m->ready_max[cold], &m->nready_max[cold], s->ready_pos);
-		if (s->age_pos != SIFT_MAINT_NO_POS)
-			heap_remove_at(m, HK_READY_AGE, m->ready_age[cold], &m->nready_age[cold], s->age_pos);
+		heap_remove_at(m, HK_READY_MAX, m->ready_max[cold], &m->nready_max[cold], s->ready_pos);
+		heap_remove_at(m, HK_READY_AGE, m->ready_age[cold], &m->nready_age[cold], s->age_pos);
 	}
 	s->heap_flags = 0;
 }

@@ -321,18 +321,16 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	SiftMaintEnq res = SIFT_ENQ_QUEUED;
 	SiftMaintSlot *s;
 
-	/* A P1 fold replaces a P2 request for this partition or the relation. dequeue moves the tail into the hole. */
 	if (eff.kind == SIFT_MK_COMPACT_PART)
-		for (int at = (int) m->nqueued - 1; at >= 0; at--)
+		for (int slot = m->rel_head[sift_maint_rel_bucket(eff.db, eff.rel)], next; slot >= 0; slot = next)
 		{
-			i = m->queued[at];
-			s = &m->slot[i];
+			s = &m->slot[slot];
+			next = s->rel_next;
 			if (s->db == eff.db && s->rel == eff.rel && s->kind == SIFT_MK_COMPACT_L2 &&
 				(s->part_id == eff.part_id || s->part_id == 0 || eff.part_id == 0))
 			{
 				dequeue(m, s);
-				slot_free(m, i);
-				at++;
+				slot_free(m, slot);
 			}
 		}
 	if (m->nqueued + m->nclaimed >= SIFT_MAINT_COALESCE_OCCUPANCY)
@@ -408,7 +406,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		m->cursor[i] = (SiftMaintCursor) {0};
 		return res;
 	}
-	if ((i = first_free(m)) < 0)
+	if (m->nqueued + m->nclaimed == SIFT_MAINT_SLOTS)
 	{
 		if ((i = sift_maint_evict_victim(m, score)) < 0)
 		{
@@ -422,6 +420,8 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		m->stats.evicted++;
 		res = SIFT_ENQ_EVICTED;
 	}
+	else
+		i = first_free(m);
 	s = &m->slot[i];
 	slot_take(m, i, h);
 	m->slot_seq[i] = req_seq;
