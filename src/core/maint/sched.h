@@ -237,7 +237,7 @@ typedef struct SiftMaintSlot
 	uint64		done;
 	uint64		total;
 	uint64		bytes_written;
-	uint32		backoff_hits;	/* coalesced L0 drain requests while backed off */
+	uint32		inherited_failures;
 	int32		rel_prev;		/* intrusive (db, rel) hash bucket dlist (-1 = none) */
 	int32		rel_next;
 	int32		db_prev;		/* intrusive per-db queued dlist (-1 = none) */
@@ -248,9 +248,11 @@ typedef struct SiftMaintSlot
 	uint16		db_dir_idx;		/* index in db_dir[] (SIFT_MAINT_NO_POS = none) */
 	uint8		heap_flags;		/* SIFT_HEAP_* membership flags */
 	uint8		last_skip;		/* SiftMaintSkip: why the last step of the slot did not end well */
-	bool		inherited_failures;
+	uint8		backoff_hits;	/* coalesced L0 drain requests while backed off */
 	uint8		pad1;
 } SiftMaintSlot;
+
+StaticAssertDecl(SIFT_MAINT_L0_WATCHDOG_HITS <= UINT8_MAX, "watchdog hits fit in a slot");
 
 typedef struct SiftMaintLive
 {

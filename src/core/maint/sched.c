@@ -177,10 +177,10 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	s->state = SIFT_SLOT_QUEUED;
 	s->pid = 0;
 	s->rerun = 0;
-	s->inherited_failures = false;
+	s->inherited_failures = 0;
 	s->phase = SIFT_PHASE_QUEUED;
-	s->not_before = not_before;
-	if (not_before == 0)
+	s->not_before = Max(s->not_before, not_before);
+	if (s->not_before == 0)
 		s->backoff_hits = 0;
 	s->active_pos = m->nqueued;
 	m->queued[m->nqueued++] = idx;
@@ -286,8 +286,9 @@ collapse_parallel(SiftMaintShmem *m)
 			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
 			d->not_before = Max(d->not_before, s->not_before);
 			d->failures = Max(d->failures, s->failures);
-			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
-			d->inherited_failures |= d->state == SIFT_SLOT_CLAIMED && s->failures != 0;
+			d->rerun |= !d_queued;
+			if (!d_queued)
+				d->inherited_failures = Max(d->inherited_failures, s->failures);
 			m->cursor[j] = (SiftMaintCursor) {0};
 			if (d_queued)
 				sift_maint_idx_insert(m, j);
@@ -574,8 +575,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 				*sift_maint_recent(m, s->db, s->rel, s->kind) = (SiftMaintRecent) {s->db, s->rel, now, s->kind, s->last_skip};
 			m->stats.completed++;
 			s->crashes = 0;
-			if (!s->inherited_failures)
-				s->failures = 0;
+			s->failures = s->inherited_failures;
 			s->enqueued_at = now;
 			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
 			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
@@ -596,7 +596,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			break;
 	}
 	if (requeue)
-		sift_maint_requeue(m, s, Max(s->not_before, not_before));
+		sift_maint_requeue(m, s, not_before);
 	else
 		slot_free(m, claim->slot);
 	requeue_refused(m);
