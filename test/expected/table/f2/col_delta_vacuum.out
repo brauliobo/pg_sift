@@ -30,8 +30,13 @@ reset_stats
 t
 (1 row)
 VACUUM items;
-SELECT rewrite_calls = 0 AS plain_vacuum_keeps_table_deltas FROM sift._test_f2_compact_stats();
-plain_vacuum_keeps_table_deltas
+SELECT rewrite_calls > 0 AS plain_vacuum_folds_table_deltas FROM sift._test_f2_compact_stats();
+plain_vacuum_folds_table_deltas
+t
+(1 row)
+UPDATE items SET amount = 4001 WHERE id = 42;
+SELECT sift._test_f2_compact_stats(true) IS NOT NULL AS reset_stats;
+reset_stats
 t
 (1 row)
 VACUUM (FREEZE) items;
@@ -41,7 +46,7 @@ t
 (1 row)
 SELECT amount FROM items WHERE id = 42;
 amount
-4000
+4001
 (1 row)
 SELECT count(*) AS problems FROM sift.check('items', true);
 problems

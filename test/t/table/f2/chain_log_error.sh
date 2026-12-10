@@ -21,7 +21,7 @@ sql cl "CREATE EXTENSION pg_sift" "CREATE EXTENSION injection_points" \
 	"CREATE TABLE p (k int PRIMARY KEY, v int) USING sift_table" \
 	"INSERT INTO s SELECT g, 0 FROM generate_series(1, 20000) g" \
 	"INSERT INTO p SELECT g, 0 FROM generate_series(1, 20000) g" \
-	"UPDATE s SET v = v + 1" "UPDATE s SET v = v + 1 WHERE k <= 10" >/dev/null || bail "setup failed"
+	"UPDATE s SET v = v + 1 WHERE k <= 100" "UPDATE s SET v = v + 1 WHERE k <= 10" >/dev/null || bail "setup failed"
 
 sess_open cl rd
 sess_say rd "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM p; \\echo snap"
@@ -42,6 +42,6 @@ sess_say a "$(fail_at sift-col-delta-log-load) UPDATE s SET v = v + 1 WHERE k = 
 sess_close a
 check "the update stops at the load of the log" grep -q "error triggered for injection point sift-col-delta-log-load" "$D/a.out"
 out=$(sql cl "SELECT sum(v) FROM s")
-check "the next updates of the backend read the chain again" test "$out" == $((20000 + 10 + 2))
+check "the next updates of the backend read the chain again" test "$out" == $((100 + 10 + 2))
 check "no backend died" test "$(grep -ac 'terminated by signal' "$D/postgres.log")" -eq 0
 finish

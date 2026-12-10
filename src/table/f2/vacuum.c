@@ -516,9 +516,9 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	sift_f2_vac_settle_or_seal_parts(rel, &e, false, settle, nsettle, true, oldest_fx, &seal_hc, NULL, 0);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
-		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
-		bool		fold_short = aggressive || (!AmAutoVacuumWorkerProcess() && store->spec.preagg_decl != NULL);
+		bool		fold_short = aggressive || !AmAutoVacuumWorkerProcess();
 
+		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
 		ngens = sift_col_delta_fold_gens(rel, &e, parts, np, oldest_fx, fold_short, gens, ngens);
 	}
 	if (ngens > 0)
