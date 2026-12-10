@@ -253,12 +253,11 @@ test_entry_past_ring_misses(void)
 
 enum
 {
+	STORM_REL = REL + 500,
 	STORM_WRITERS = 2,
 	STORM_READERS = 4,
 	STORM_ROUNDS = 4000,
 };
-
-static pg_atomic_uint64 storm_hits;
 
 /* A record of the counts of rel, written by lshm_put itself: the copy of sift_col_leafshm_pre_write allocates, which a worker may not */
 static void
@@ -270,21 +269,31 @@ storm_write(RelFileNumber rel)
 	lshm_put(rel, false, 1, rec, sizeof(rec), (LshmHdr) {.kind = LSHM_PRE});
 }
 
+static bool
+storm_read(RelFileNumber rel)
+{
+	SiftColPreStats pre;
+
+	if (!sift_col_leafshm_pre_read(rel, false, 1, &pre))
+		return false;
+	SIFT_CHECK(((const char *) &pre)[0] == (char) (rel & 0x7F));
+	return true;
+}
+
 static void
 storm(void *arg, int worker)
 {
+	if (worker >= STORM_WRITERS)
+		SIFT_CHECK(storm_read(STORM_REL));
+	pthread_barrier_wait(arg);
 	for (int i = 0; i < STORM_ROUNDS; i++)
 	{
-		RelFileNumber rel = REL + 500 + (worker + i) % 3;
-		SiftColPreStats pre;
+		RelFileNumber rel = STORM_REL + (worker + i) % 3;
 
 		if (worker < STORM_WRITERS)
 			storm_write(rel);
-		else if (sift_col_leafshm_pre_read(rel, false, 1, &pre))
-		{
-			SIFT_CHECKF(((const char *) &pre)[0] == (char) (rel & 0x7F), "a reader of index %u copied the record of another index", rel);
-			pg_atomic_fetch_add_u64(&storm_hits, 1);
-		}
+		else
+			storm_read(rel);
 	}
 }
 
@@ -292,11 +301,14 @@ storm(void *arg, int worker)
 static void
 test_readers_race_wrapping_writers(void)
 {
+	pthread_barrier_t go;
+
 	pool_bytes = record_size(LSHM_PRE, 0, 0, 0) * 5 / 2;
 	SIFT_CHECK(lshm_get() != NULL);
-	pg_atomic_init_u64(&storm_hits, 0);
-	unit_run_workers(STORM_WRITERS + STORM_READERS, storm, NULL);
-	SIFT_CHECKF(pg_atomic_read_u64(&storm_hits) > 0, "no reader found a record");
+	storm_write(STORM_REL);
+	SIFT_CHECK(pthread_barrier_init(&go, NULL, STORM_WRITERS + STORM_READERS) == 0);
+	unit_run_workers(STORM_WRITERS + STORM_READERS, storm, &go);
+	pthread_barrier_destroy(&go);
 	free(lshm);
 	lshm = NULL;
 }
