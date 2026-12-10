@@ -83,27 +83,19 @@ par_unit_granules(const SiftPlanSnapshot *v, const SiftTblF2Prune *prune)
 	return (uint32) Min(Max((est + SIFT_TBL_PAR_MAX_UNITS - 1) / SIFT_TBL_PAR_MAX_UNITS, SIFT_TBL_SCAN_UNIT_GRANULES), PG_UINT32_MAX);
 }
 
-/* Appends the units of the next part the range does not leave out (none with a part its address envelope excludes: that part is not even opened); false when the view has no part left */
-static bool
-cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, const uint64 *tid_range, const SiftTblF2Prune *prune, uint32 unit_gran)
+static void
+append_part_units(Relation rel, SiftF2Store *store, UnitList *out, int partition, const SiftPartDesc *d,
+				  const SiftTblF2Prune *prune, uint32 unit_gran)
 {
-	const SiftPlanSnapshot *v = c->view;
+	const SiftPlanSnapshot *v = out->view;
 	SiftF2Spans spans;
-	const SiftPartitionEntry *e;
-	const SiftPartDesc *d;
-	const SiftPartTailView *tv;
-	bool		has_cd;
+	const SiftPartitionEntry *e = &v->partitions[partition];
+	const SiftPartTailView *tv = &v->tails[partition];
+	bool		has_cd = tv->has_col_delta;
 	int			nspans;
 
-	while (c->part < v->npartitions && c->next >= v->partlists[c->part].nparts) { c->part++; c->next = 0; }
-	if (c->part >= v->npartitions)
-		return false;
-	e = &v->partitions[c->part];
-	tv = &v->tails[c->part];
-	has_cd = tv->has_col_delta;
-	d = &v->partlists[c->part].parts[c->next++];
-	if ((tid_range != NULL && sift_part_tid_excludes(d, tid_range[0], tid_range[1])) || sift_tbl_f2_prune_part(prune, has_cd, d))
-		return true;
+	if (sift_tbl_f2_prune_part(prune, has_cd, d))
+		return;
 	nspans = sift_tbl_f2_prune_spans(prune, rel, store, e, has_cd, d, &spans);
 	if (nspans > 0)
 	{
@@ -113,7 +105,7 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 			/* check-memory: allow deduplicated part descriptors for the scan */
 			out->parts = repalloc_huge(out->parts, sizeof(ScanPartRef) * (Size) (out->parts_cap *= 2));
 		out->parts[out->nparts++] = (ScanPartRef) {*e, *d, tv->col_delta,
-			tv->l0_head, tv->pd_head, v->manifest_version, has_cd, 0, c->part, 0};
+			tv->l0_head, tv->pd_head, v->manifest_version, has_cd, 0, partition, 0};
 		for (int i = 0; i < nspans; i++)
 			for (uint32 g = spans.items[i][0]; g < spans.items[i][1]; g += unit_gran)
 			{
@@ -124,6 +116,20 @@ cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, cons
 			}
 	}
 	sift_f2_spans_release(&spans);
+}
+
+static bool
+cursor_take(Relation rel, SiftF2Store *store, UnitCursor *c, UnitList *out, const uint64 *tid_range, const SiftTblF2Prune *prune, uint32 unit_gran)
+{
+	const SiftPlanSnapshot *v = c->view;
+	const SiftPartDesc *d;
+
+	while (c->part < v->npartitions && c->next >= v->partlists[c->part].nparts) { c->part++; c->next = 0; }
+	if (c->part >= v->npartitions)
+		return false;
+	d = &v->partlists[c->part].parts[c->next++];
+	if (tid_range == NULL || !sift_part_tid_excludes(d, tid_range[0], tid_range[1]))
+		append_part_units(rel, store, out, c->part, d, prune, unit_gran);
 	return true;
 }
 
@@ -236,6 +242,13 @@ sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), Parall
 	par_queue_init((SiftTblF2Parallel *) pscan);
 }
 
+typedef struct ValidatePart { const SiftPartDesc *desc; int partition; } ValidatePart;
+typedef struct ValidateParts
+{
+	uint64		count, begin, end, next;
+	ValidatePart parts[FLEXIBLE_ARRAY_MEMBER];
+} ValidateParts;
+
 typedef struct SiftTblF2Scan
 {
 	TableScanDescData base;
@@ -254,6 +267,7 @@ typedef struct SiftTblF2Scan
 	uint64	   *prefix;
 	int64		total;
 	UnitCursor	cursor;
+	ValidateParts *validate_parts;
 	bool		units_complete;	/* the cursor has no part left: nunits and total are the scan's */
 	SiftTblF2Parallel *par;
 
@@ -322,6 +336,21 @@ scan_units_restart(SiftTblF2Scan *s)
 	s->cursor.part = s->cursor.next = 0;
 }
 
+static bool
+scan_take_part(SiftTblF2Scan *s, UnitList *units, const uint64 *range)
+{
+	ValidateParts *v = s->validate_parts;
+
+	if (v == NULL)
+		return cursor_take(s->base.rs_rd, s->store, &s->cursor, units, range, s->prune, SIFT_TBL_SCAN_UNIT_GRANULES);
+	if (v->next == v->end)
+		return false;
+	ValidatePart *p = &v->parts[v->next++];
+
+	append_part_units(s->base.rs_rd, s->store, units, p->partition, p->desc, NULL, SIFT_TBL_SCAN_UNIT_GRANULES);
+	return true;
+}
+
 /* The units of the next part that has any */
 static void
 scan_open_next_part(SiftTblF2Scan *s)
@@ -331,7 +360,7 @@ scan_open_next_part(SiftTblF2Scan *s)
 	uint64		before = s->nunits;
 
 	while (!s->units_complete && l.n == before)
-		if (!cursor_take(s->base.rs_rd, s->store, &s->cursor, &l, s->has_range ? range : NULL, s->prune, SIFT_TBL_SCAN_UNIT_GRANULES))
+		if (!scan_take_part(s, &l, s->has_range ? range : NULL))
 			s->units_complete = true;
 	s->parts = l.parts;
 	s->nparts = l.nparts;
@@ -751,6 +780,65 @@ sift_tbl_f2_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointe
 		s->started = false;
 		s->span_hi = 0;
 	}
+}
+
+static uint64
+validate_part_start(const ValidatePart *p)
+{
+	return p->desc->tid_max == 0 ? 0 : p->desc->tid_min;
+}
+
+static int
+validate_part_cmp(const void *a, const void *b)
+{
+	return SIFT_CMP3(validate_part_start(a), validate_part_start(b));
+}
+
+static ValidateParts *
+validate_parts(SiftTblF2Scan *s)
+{
+	const SiftPlanSnapshot *view = s->cursor.view;
+	uint64		count = 0;
+	ValidateParts *v;
+
+	for (int p = 0; p < view->npartitions; p++)
+		count += view->partlists[p].nparts;
+	/* check-memory: allow one reference to each address envelope in the scan's manifest */
+	v = MemoryContextAllocHuge(s->cx, offsetof(ValidateParts, parts) + count * sizeof(ValidatePart));
+	*v = (ValidateParts) {.count = count};
+	count = 0;
+	for (int p = 0; p < view->npartitions; p++)
+		for (int i = 0; i < view->partlists[p].nparts; i++)
+		{
+			Assert(count < v->count);
+			v->parts[count++] = (ValidatePart) {&view->partlists[p].parts[i], p};
+		}
+	qsort(v->parts, v->count, sizeof(ValidatePart), validate_part_cmp);
+	return v;
+}
+
+void
+sift_tbl_f2_validate_window(TableScanDesc scan, ItemPointer lo, ItemPointer hi)
+{
+	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
+
+	sift_tbl_f2_scan_set_tidrange(scan, lo, hi);
+	if (s->validate_parts == NULL)
+		s->validate_parts = validate_parts(s);
+	ValidateParts *v = s->validate_parts;
+	uint64		keep = v->end;
+
+	/* Pack still-overlapping parts against the next unopened envelope. */
+	for (uint64 i = v->end; i > v->begin;)
+	{
+		ValidatePart p = v->parts[--i];
+
+		if (!sift_part_tid_excludes(p.desc, s->mintid, s->maxtid))
+			v->parts[--keep] = p;
+	}
+	v->begin = v->next = keep;
+	while (v->end < v->count && validate_part_start(&v->parts[v->end]) <= s->maxtid)
+		v->end++;
 }
 
 bool

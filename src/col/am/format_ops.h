@@ -113,5 +113,6 @@ extern const SiftColFormatOps *sift_col_ops(Relation index);
 extern const SiftColFormatOps *sift_col_ops_of_major(uint16 major);
 
 /* The table of the relations a CREATE INDEX makes (core/meta_peek.h: sift_new_relation_format_major) */
+extern const SiftColFormatOps *sift_col_ops_for_build(void);
 
 #endif

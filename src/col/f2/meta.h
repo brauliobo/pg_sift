@@ -35,7 +35,11 @@ typedef struct SiftColMetaPageData
 	uint64		total_rows;
 	uint64		total_dead;
 	uint64		total_bytes;
-	uint64		next_vblock;	/* sift_table: the next virtual block; 0 for sift_col */
+	union
+	{
+		uint64	next_vblock;
+		uint64	track_copy_trigger;	/* the trigger a concurrent reindex copy shares until the swap */
+	};
 
 	FullTransactionId oldest_active_xid;	/* the lowest min_xid of a part or deletion vector not yet frozen, or invalid */
 
@@ -130,6 +134,8 @@ extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 
 /* Records (heard) or ends (!heard) the word of the build that every delete is told to the index: the identity of its trigger and its transaction; one generic WAL record */
 extern void sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid);
+extern bool sift_col_meta_copies_trigger(Relation rel, Oid trigger);
+extern void sift_col_meta_set_copy_trigger(Relation rel, Oid trigger);
 extern void sift_f2_track_defer_seal(Relation index, uint32 witness, bool reindex);
 /* Records that every pre-trigger dead row of the index has been probed against the heap for the given trigger witness */
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);

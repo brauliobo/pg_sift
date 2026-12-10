@@ -65,6 +65,7 @@ extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
 extern AttrNumber sift_col_row_key_attno(Relation index, Relation rel);
 extern AttrNumber sift_col_index_attno_in(Relation index, int att, Relation rel);
 extern void sift_list_lookup_check_type(Oid heap, const char *col);
+extern void sift_col_prepare_connect(Node *parse);
 /* The option track_changes (col/f1/track/track.c): why the table is one a statement trigger cannot hear, the triggers and the baseline, their removal, the reconcile after ALTER INDEX, and whether the log may be taken for complete */
 extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
@@ -96,6 +97,8 @@ extern bool sift_col_track_incomplete(Relation index);
 extern void sift_col_track_check(Relation heap, Relation index);
 extern void sift_col_track_install(Relation heap, Relation index, bool concurrent);
 extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
+extern void sift_col_ric_record(Oid copy, Oid am);
+extern Oid sift_col_ric_origin(Relation index);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
 extern bool sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2]);
 extern void sift_col_track_rechain(Oid relid);

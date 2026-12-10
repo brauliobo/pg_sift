@@ -54,45 +54,34 @@ parent_refs(Relation heap, Relation index, const SiftConnSpecs *specs, ParentRef
 	return n;
 }
 
-/*
- * The parent table in ShareUpdateExclusiveLock, taken while this statement holds no lock of the parent index: the table before the index, as PostgreSQL locks them. It waits for (never
- * deadlocks with) a statement that holds the table and then takes the index (DROP or REINDEX INDEX CONCURRENTLY, ALTER TABLE), and holds no writer of the table out
- */
 static void
-reserve_for_journal(Relation parent, Oid pidx)
+journal_lock_error(Relation parent)
 {
-	LockRelationOid(RelationGetRelid(parent), ShareUpdateExclusiveLock);
+	ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to make the key journal of its index", RelationGetRelationName(parent)),
+					errhint("Run the statement again.")));
 }
 
-/*
- * The parent table in ShareLock for the journal of its index, its old writers drained first. A statement that holds the table reserved waits: no other session holds the table in a
- * mode that conflicts with ShareLock but writers, and writers never wait for the parent index. Parent writers so run while the child reads its table, at a price: a CREATE INDEX holds the
- * child table in ShareLock while it waits here, and a transaction that wrote the parent and then writes the child closes a cycle that the deadlock detector of PostgreSQL breaks.
- * One that holds the index without the reservation (the journal went missing after the statement resolved the connection) only tries the table briefly and waits for nothing, so that a
- * statement that holds the table and waits for the index is not deadlocked
- */
+/* The build already holds its child table, so it can only reserve a parent table without waiting. */
 static void
-lock_for_journal(Relation parent, Oid pidx)
+reserve_for_journal(Relation parent)
 {
-	Oid			table = RelationGetRelid(parent);
+	if (!CheckRelationLockedByMe(parent, ShareLock, true) && !ConditionalLockRelationOid(RelationGetRelid(parent), ShareUpdateExclusiveLock))
+		journal_lock_error(parent);
+}
 
-	if (CheckRelationOidLockedByMe(table, ShareLock, false))
-		return;
-	if (CheckRelationOidLockedByMe(table, ShareUpdateExclusiveLock, true) || !CheckRelationOidLockedByMe(pidx, AccessShareLock, true))
-	{
-		sift_col_drain_writers(table, ShareLock);
-		LockRelationOid(table, ShareLock);
-	}
-	else if (!sift_col_hear_lock_briefly(table, ShareLock))
-		ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to make the key journal of its index", RelationGetRelationName(parent)),
-						errdetail("This statement gave the index its key and holds it, and a statement that holds the table may be waiting for it."), errhint("Run the statement again.")));
+/* Journal initialization excludes parent writers without queuing behind them. */
+static void
+lock_for_journal(Relation parent)
+{
+	if (!CheckRelationLockedByMe(parent, ShareLock, true) && !sift_col_hear_lock_briefly(RelationGetRelid(parent), ShareLock))
+		journal_lock_error(parent);
 }
 
 /* A pass over the parent indexes: whether it has something to do to one (asked of the index under AccessShareLock, which is let go), how it locks the table first and what it does then */
 typedef struct ParentPass
 {
 	bool		(*wanted) (Relation parent, Relation pindex);
-	void		(*lock) (Relation parent, Oid pidx);
+	void		(*lock) (Relation parent);
 	void		(*apply) (Relation parent, Relation pindex, const SiftConnSpec *s);
 } ParentPass;
 
@@ -111,7 +100,7 @@ each_parent(Relation heap, Relation index, const ParentPass *pass)
 
 		index_close(pindex, AccessShareLock);
 		if (wanted && pass->lock != NULL)
-			pass->lock(parent, refs[i].index);
+			pass->lock(parent);
 		if (wanted && pass->apply != NULL)
 		{
 			pindex = index_open(refs[i].index, ShareUpdateExclusiveLock);
@@ -146,6 +135,16 @@ journal_missing(Relation parent, Relation pindex)
 	return !sift_f2_journal_ready(parent, pindex);
 }
 
+static bool
+require_journal(Relation parent, Relation pindex)
+{
+	if (journal_missing(parent, pindex))
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("parent index \"%s\" has no current key journal", RelationGetRelationName(pindex)),
+						errhint("Repair the parent journal before reindexing the connected index concurrently.")));
+	return false;
+}
+
 static void
 enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 {
@@ -153,12 +152,12 @@ enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 }
 
 static const ParentPass reserve_journals = {journal_missing, reserve_for_journal, NULL};
+static const ParentPass require_journals = {require_journal, NULL, NULL};
 static const ParentPass give_keys = {key_missing, NULL, give_key};
 static const ParentPass enable_journals = {journal_missing, lock_for_journal, enable_journal};
 
 /*
- * The tables of the parents whose journal is to be made are reserved first, while this statement holds none of their indexes: giving a key and resolving the connection keep the index.
- * Their writers are held out only once the journal is made (sift_f2_connect_build), after the child has read its table
+ * Reserve the parent tables before giving their indexes a key and keeping a lock on them. Ordinary CREATE INDEX locks the parents that need a journal before locking the child.
  */
 void
 sift_f2_connect_resolve(Relation heap, Relation index)
@@ -166,8 +165,13 @@ sift_f2_connect_resolve(Relation heap, Relation index)
 	if (strcmp(sift_col_options_connect(index), "auto") == 0)
 		sift_conn_auto(heap, index);
 	sift_conn_route_check_parents(heap, index, SIFT_FORMAT2_MAJOR);
-	each_parent(heap, index, &reserve_journals);
-	each_parent(heap, index, &give_keys);
+	if (OidIsValid(sift_col_ric_origin(index)))
+		each_parent(heap, index, &require_journals);
+	else
+	{
+		each_parent(heap, index, &reserve_journals);
+		each_parent(heap, index, &give_keys);
+	}
 	sift_conn_resolve(heap, index);
 }
 
@@ -181,7 +185,10 @@ sift_f2_connect_build(Relation heap, Relation index)
 		wanted = sift_conn_children(origin) != NIL;
 	if (wanted && sift_col_track_on(index))
 		(void) sift_f2_journal_make(heap, index, false);
-	each_parent(heap, index, &enable_journals);
+	if (OidIsValid(sift_col_ric_origin(index)))
+		each_parent(heap, index, &require_journals);
+	else
+		each_parent(heap, index, &enable_journals);
 }
 
 void

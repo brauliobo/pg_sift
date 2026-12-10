@@ -833,6 +833,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 		sift_index_retirement_begin();
 	check_brin_guard(parse);
 	check_lookup_types(parse, named, lock);
+	sift_col_prepare_connect(parse);
 	each_table(relids, formats, named, parse, call_before);
 	if (drop != NULL && !drop->concurrent)
 		prepare_drop_indexes(drop, NULL);

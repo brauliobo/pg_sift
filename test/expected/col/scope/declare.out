@@ -275,6 +275,7 @@ SELECT edges('events_col') AS after_reindex;
 (1 row)
 
 REINDEX INDEX CONCURRENTLY events_col;
+NOTICE:  sift_col index "events_col" will stay in Format 1
 NOTICE:  scope "tenant_id": the pairs of "tenant_scope" are the rows of its unique btree "tenant_scope_pkey"
 NOTICE:  sift_col index "events_col": track_changes log is not complete after a concurrent build
 HINT:  The next VACUUM completes the log; REINDEX INDEX events_col without CONCURRENTLY does it now.

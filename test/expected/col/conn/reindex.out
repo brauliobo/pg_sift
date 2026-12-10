@@ -82,6 +82,7 @@ SELECT why, key FROM sift._test_conn_changed('dim_a_col', :lin, :'hor');
 -- REINDEX CONCURRENTLY: the copy has a journal before writers use it; the log is not complete until a VACUUM makes it so, and nothing is vouched meanwhile
 SELECT lineage_of('dim_a_col') AS old_lineage \gset
 REINDEX INDEX CONCURRENTLY dim_a_col;
+NOTICE:  sift_col index "dim_a_col" will stay in Format 1
 NOTICE:  sift_col index "dim_a_col": track_changes log is not complete after a concurrent build
 HINT:  The next VACUUM completes the log; REINDEX INDEX dim_a_col without CONCURRENTLY does it now.
 NOTICE:  sift_col index "dim_a_col": 1 automatic choice (track_changes)

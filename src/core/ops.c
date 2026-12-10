@@ -467,6 +467,8 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 
 	if (prev_object_access_hook)
 		prev_object_access_hook(access, classId, objectId, subId, arg);
+	if (access == OAT_POST_CREATE && classId == RelationRelationId && subId == 0 && sift_db_has_extension())
+		sift_col_ric_record(objectId, sift_catalog()->col_am);
 	if ((access != OAT_DROP && access != OAT_POST_ALTER) || classId != RelationRelationId || subId != 0 || !sift_db_has_extension())
 		return;
 	cat = sift_catalog();

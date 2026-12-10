@@ -14,8 +14,6 @@
 #include "access/transam.h"
 #include "access/xlogutils.h"
 #include "catalog/index.h"
-#include "catalog/pg_operator.h"
-#include "catalog/pg_type.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
 #include "commands/progress.h"
@@ -32,6 +30,7 @@
 #include "utils/snapmgr.h"
 #include "utils/tuplesort.h"
 
+#include "core/catalog.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/shm/manifest.h"
@@ -553,7 +552,8 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 	Snapshot	snapshot = &any_snapshot;
 	bool		own_scan = scan == NULL;
 	bool		judge_alive = !index_info->ii_Concurrent && (index_info->ii_Unique || index_info->ii_ExclusionOps != NULL);
-	double		reltuples = 0;
+	int64		reltuples = 0;
+	int64		reported = 0;
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
@@ -579,20 +579,24 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 		sift_tbl_f2_scan_set_snapshot(scan, &any_snapshot);
 	if (judge_alive)
 		sift_tbl_f2_scan_judge_alive(scan, SnapshotSelf);
+	progress = (progress || scan->rs_parallel != NULL) && index_rel->rd_rel->relam != sift_catalog()->am;
 	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	{
 		CHECK_FOR_INTERRUPTS();
 		reltuples++;
+		if (progress && reltuples - reported == SIFT_TBL_PROGRESS_ROWS)
+		{
+			pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, reltuples - reported);
+			reported = reltuples;
+		}
 		MemoryContextReset(econtext->ecxt_per_tuple_memory);
 		if (predicate != NULL && !ExecQual(predicate, econtext))
 			continue;
 		FormIndexDatum(index_info, slot, estate, values, isnull);
 		callback(index_rel, &slot->tts_tid, values, isnull, !judge_alive || sift_tbl_f2_scan_row_alive(scan), callback_state);
-		if (progress && ((uint64) reltuples & (SIFT_TBL_PROGRESS_ROWS - 1)) == 0)
-			pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) reltuples);
 	}
-	if (progress)
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) reltuples);
+	if (progress && reltuples > reported)
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, reltuples - reported);
 	/* a column delta changed a row in place, as a HOT update of a heap: the index misses the old value a snapshot older than the delta reads (a broken HOT chain) */
 	if (!index_info->ii_Concurrent && sift_tbl_f2_scan_saw_col_delta(scan))
 		index_info->ii_BrokenHotChain = true;
@@ -606,10 +610,12 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 	return reltuples;
 }
 
-/*
- * One scan of the table feeds the visible, predicate-matching addresses into a Datum tuplesort, which is merge-joined with the addresses the index already holds (sorted in state->tuplesort):
- * one pass of the table at any maintenance_work_mem, spilling to disk only when the budget asks for it, with no allocation sized from nvblocks.
- */
+static uint64
+validate_window_bit(BlockNumber from, ItemPointer tid)
+{
+	return (uint64) (ItemPointerGetBlockNumber(tid) - from) * SIFT_TBL_ROWS_PER_VBLOCK + ItemPointerGetOffsetNumber(tid) - FirstOffsetNumber;
+}
+
 void
 sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, Snapshot snapshot, struct ValidateIndexState *state)
 {
@@ -626,47 +632,60 @@ sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct I
 	EState	   *estate = CreateExecutorState();
 	ExprContext *econtext = GetPerTupleExprContext(estate);
 	ExprState  *predicate = ExecPrepareQual(index_info->ii_Predicate, estate);
-	Tuplesortstate *heapsort = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false, Max(sift_mem_maint_kb() / 2, 64), NULL, TUPLESORT_NONE);
-	Datum		idx_val = 0,
-				heap_val = 0;
-	bool		idx_null = false,
-				heap_null = false,
-				have_idx;
+	uint64		nblocks = sift_tbl_f2_nvblocks(table_rel);
+	/* One bit per virtual address while PostgreSQL's full-budget index sort is read. */
+	Size		budget = Min((uint64) sift_mem_maint_kb() * 1024 / 3, MaxAllocSize);
+	uint64		step = Max(Min(nblocks, budget * UINT64CONST(8) / SIFT_TBL_ROWS_PER_VBLOCK), 1);
+	Size		bytes = (step * SIFT_TBL_ROWS_PER_VBLOCK + 7) / 8;
+	uint8	   *present = palloc(bytes);
+	Datum		idx_val;
+	bool		idx_null;
+	bool		have_idx = tuplesort_getdatum(state->tuplesort, true, false, &idx_val, &idx_null, NULL);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
 	econtext->ecxt_scantuple = slot;
-	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
+	for (uint64 from = 0; from < nblocks;)
 	{
-		CHECK_FOR_INTERRUPTS();
-		state->htups += 1;
-		MemoryContextReset(econtext->ecxt_per_tuple_memory);
-		if (predicate == NULL || ExecQual(predicate, econtext))
-			tuplesort_putdatum(heapsort, Int64GetDatum((int64) itemptr_encode(&slot->tts_tid)), false);
-	}
-	table_endscan(scan);
-	tuplesort_performsort(heapsort);
-	have_idx = tuplesort_getdatum(state->tuplesort, true, false, &idx_val, &idx_null, NULL);
-	while (tuplesort_getdatum(heapsort, true, false, &heap_val, &heap_null, NULL))
-	{
-		int64			heap_tid = DatumGetInt64(heap_val);
-		ItemPointerData tid;
+		uint64		first = have_idx ? (uint64) DatumGetInt64(idx_val) >> 16 : nblocks;
+		uint64		to = first > from ? first : Min(from + step, nblocks);
+		ItemPointerData lo, hi;
 
-		CHECK_FOR_INTERRUPTS();
-		for (; have_idx && DatumGetInt64(idx_val) < heap_tid; have_idx = tuplesort_getdatum(state->tuplesort, true, false, &idx_val, &idx_null, NULL))
-			state->itups += 1;
-		if (have_idx && DatumGetInt64(idx_val) == heap_tid)
-			continue;
-		itemptr_decode(&tid, heap_tid);
-		if (!table_tuple_fetch_row_version(table_rel, &tid, snapshot, slot))
-			continue;
-		MemoryContextReset(econtext->ecxt_per_tuple_memory);
-		FormIndexDatum(index_info, slot, estate, values, isnull);
-		SIFT_POINT("sift-tbl-validate-insert");
-		index_insert(index_rel, values, isnull, &tid, table_rel, index_info->ii_Unique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO, false, index_info);
-		state->tups_inserted += 1;
+		ItemPointerSet(&lo, (BlockNumber) from, FirstOffsetNumber);
+		ItemPointerSet(&hi, (BlockNumber) (to - 1), SIFT_TBL_ROWS_PER_VBLOCK);
+		if (first == from)
+			memset(present, 0, bytes);
+		while (have_idx && DatumGetInt64(idx_val) < (to << 16))
+		{
+			ItemPointerData tid;
+			uint64		bit;
+
+			itemptr_decode(&tid, DatumGetInt64(idx_val));
+			bit = validate_window_bit((BlockNumber) from, &tid);
+			present[bit / 8] |= 1 << (bit % 8);
+			have_idx = tuplesort_getdatum(state->tuplesort, true, false, &idx_val, &idx_null, NULL);
+		}
+		sift_tbl_f2_validate_window(scan, &lo, &hi);
+		while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
+		{
+			uint64		bit = validate_window_bit((BlockNumber) from, &slot->tts_tid);
+
+			CHECK_FOR_INTERRUPTS();
+			state->htups += 1;
+			if (first == from && (present[bit / 8] & (1 << (bit % 8))))
+				continue;
+			MemoryContextReset(econtext->ecxt_per_tuple_memory);
+			if (predicate != NULL && !ExecQual(predicate, econtext))
+				continue;
+			FormIndexDatum(index_info, slot, estate, values, isnull);
+			SIFT_POINT("sift-tbl-validate-insert");
+			index_insert(index_rel, values, isnull, &slot->tts_tid, table_rel, index_info->ii_Unique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO, false, index_info);
+			state->tups_inserted += 1;
+		}
+		from = to;
 	}
-	tuplesort_end(heapsort);
+	pfree(present);
+	table_endscan(scan);
 	ExecDropSingleTupleTableSlot(slot);
 	FreeExecutorState(estate);
 	index_info->ii_ExpressionsState = NIL;

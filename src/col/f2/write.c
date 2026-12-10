@@ -8,6 +8,7 @@
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "catalog/pg_trigger.h"
 #include "commands/progress.h"
 #include "commands/vacuum.h"
 #include "miscadmin.h"
@@ -17,6 +18,7 @@
 #include "storage/proc.h"
 #include "storage/procarray.h"
 #include "utils/backend_status.h"
+#include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 #ifdef SIFT_TESTING
@@ -25,6 +27,7 @@
 #endif
 
 #include "col/f2/f2.h"
+#include "col/track_hear.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/journal.h"
 #include "col/f2/part/idx.h"
@@ -58,6 +61,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/page_io.h"
+#include "core/restrict.h"
 #include "col/scope/scope.h"
 #include "core/xid_cache.h"
 #include "core/sql/sql.h"
@@ -805,6 +809,80 @@ sift_f2_track_probe_heap(Relation rel, Relation heap)
 	PG_END_TRY();
 }
 
+typedef struct TrackSwap
+{
+	Oid			origin;
+	Oid			copy;
+	Oid			trigger;
+} TrackSwap;
+
+static List *track_swaps;
+static MemoryContext track_swap_cx;
+
+static void
+move_trigger_dependency(Oid from, Oid to, Oid trigger)
+{
+	ObjectAddress idx, trg;
+
+	sift_undepend(RelationRelationId, from, DEPENDENCY_NORMAL, TriggerRelationId, trigger);
+	sift_undepend(TriggerRelationId, trigger, DEPENDENCY_AUTO, RelationRelationId, from);
+	ObjectAddressSet(idx, RelationRelationId, to);
+	ObjectAddressSet(trg, TriggerRelationId, trigger);
+	sift_depend(&idx, &trg, DEPENDENCY_NORMAL);
+}
+
+/* PostgreSQL exchanges the dependencies of both indexes. Keep each trigger
+ * with the format it served during validation, before the seal callback. */
+static void
+track_swap_xact(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_PRE_COMMIT && TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	{
+		CommandCounterIncrement();
+		foreach_ptr(TrackSwap, swap, track_swaps)
+		{
+			if (!get_index_isvalid(swap->copy))
+				continue;
+			if (!get_index_isvalid(swap->origin))
+			{
+				Relation	copy = index_open(swap->copy, NoLock);
+
+				foreach_ptr(HearTrig, t, sift_col_hear_find(copy, false))
+					move_trigger_dependency(swap->copy, swap->origin, t->oid);
+				move_trigger_dependency(swap->origin, swap->copy, swap->trigger);
+				index_close(copy, NoLock);
+			}
+			pfree(swap);
+			track_swaps = foreach_delete_current(track_swaps, swap);
+		}
+	}
+	if (event == XACT_EVENT_ABORT || track_swaps == NIL)
+	{
+		UnregisterXactCallback(track_swap_xact, NULL);
+		sift_cache_delete_context(track_swap_cx);
+		track_swap_cx = NULL;
+		track_swaps = NIL;
+	}
+}
+
+static void
+defer_track_swap(Oid origin, Relation copy, Oid trigger)
+{
+	MemoryContext old;
+	TrackSwap  *swap;
+
+	if (track_swap_cx == NULL)
+	{
+		RegisterXactCallback(track_swap_xact, NULL);
+		track_swap_cx = sift_cache_create_context("sift concurrent track swaps");
+	}
+	old = MemoryContextSwitchTo(track_swap_cx);
+	swap = palloc(sizeof(*swap));
+	*swap = (TrackSwap) {origin, RelationGetRelid(copy), trigger};
+	track_swaps = lappend(track_swaps, swap);
+	MemoryContextSwitchTo(old);
+}
+
 IndexBulkDeleteResult *
 sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state)
 {
@@ -824,25 +902,35 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		Oid			origin = info->report_progress ? sift_col_swap_origin(info->heaprel, rel, false) : InvalidOid;
+		Oid			origin = info->report_progress ? sift_col_ric_origin(rel) : InvalidOid;
 		uint32		witness = 0;
+		Oid			own_trigger = InvalidOid;
 		bool		seal = false;
 
-		/* The triggers stay on the index this copy replaces until the swap. Read them through the copy, whose metapage this build wrote: the origin may be out of service. */
-		if (info->report_progress && sift_col_track_on(rel) && sift_col_track_deaf(info->heaprel) == NULL)
+		if (info->report_progress && sift_col_track_on(rel))
 		{
-			if (OidIsValid(origin))
-			{
-				uint32		w[2];
+			bool		can_seal = sift_col_track_deaf(info->heaprel) == NULL;
+			uint32		w[2];
 
-				if (sift_col_swap_witness(info->heaprel, rel, w) && w[0] == w[1])
-				{
-					witness = w[0];
-					seal = true;
-				}
+			if (OidIsValid(origin) && sift_col_swap_witness(info->heaprel, rel, w) && w[0] == w[1])
+			{
+				witness = w[0];
+				seal = can_seal;
 			}
 			else
-				seal = sift_f2_track_trigger_witness(info->heaprel, rel, &witness);
+			{
+				List	   *own = sift_col_hear_find(rel, true);
+				Hear		h[2];
+
+				sift_col_hear_read(RelationGetRelid(info->heaprel), rel, own, h);
+				if (h[0].ok && h[1].ok && h[0].witness == h[1].witness)
+				{
+					own_trigger = ((HearTrig *) linitial(own))->oid;
+					witness = h[0].witness;
+					seal = can_seal;
+				}
+				list_free_deep(own);
+			}
 		}
 		sift_stage_flush(rel);
 
@@ -865,6 +953,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 						sift_col_meta_set_probed(rel, witness, GetTopTransactionId());
 					sift_f2_track_defer_seal(rel, witness, OidIsValid(origin));
 				}
+				if (OidIsValid(origin) && OidIsValid(own_trigger))
+					defer_track_swap(origin, rel, own_trigger);
 				if (sift_f2_journal_on(rel))
 					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
 				if (!seal)

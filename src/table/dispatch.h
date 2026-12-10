@@ -88,6 +88,9 @@ extern const SiftTableFormatOps *sift_tbl_ops_of_major(uint16 major);
 /* The table of the relations a CREATE TABLE or TRUNCATE makes (core/meta_peek.h: sift_new_relation_format_major) */
 extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);
 
+extern bool sift_tbl_bulk_load_pending(Oid relid);
+extern void sift_tbl_bulk_load_publish(Oid relid);
+
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);
 extern bool sift_tbl_is_f2(Relation rel);

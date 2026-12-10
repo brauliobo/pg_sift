@@ -38,6 +38,7 @@
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
+#include "core/catalog.h"
 #include "core/catmemo.h"
 #include "core/errctx.h"
 #include "core/dispatch.h"
@@ -145,23 +146,22 @@ ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
  * read for its format, and its writes are skipped. Only a copy of the index is locked for the transaction, and only it is looked at for service: those of other indexes are not its writes.
  */
 static void
-ctx_copies(TrackCtx *ctx, Relation heap, Oid index)
+ctx_copies(TrackCtx *ctx, Relation heap, Oid index, Oid trigger)
 {
 	List	   *list = RelationGetIndexList(heap);
 
 	ctx->copies = MemoryContextAllocZero(ctx->cx, list_length(list) * sizeof(TrackTarget));
 	foreach_oid(cand, list)
 	{
-		char	   *name = cand != index ? get_rel_name(cand) : NULL;
-		Relation	c = name != NULL && strstr(name, "_ccnew") != NULL && sift_col_track_index_live(cand) ? try_relation_open(cand, RowExclusiveLock) : NULL;
+		Relation	c = cand != index && !get_index_isvalid(cand) && get_rel_relam(cand) == sift_catalog()->col_am &&
+			sift_col_track_index_live(cand) ? try_relation_open(cand, RowExclusiveLock) : NULL;
 		bool		copy;
 
-		if (name != NULL)
-			pfree(name);
 		if (c == NULL)
 			continue;
-		copy = c->rd_index->indislive && c->rd_index->indisready && !c->rd_index->indisvalid && sift_col_is_index(c) && sift_col_swap_origin(heap, c, false) == index;
-		if (copy && !sift_quarantine_skips(c, SIFT_SKIP_WRITE) && sift_col_ops(c)->tracks_addresses)
+		copy = c->rd_index->indislive && c->rd_index->indisready && !c->rd_index->indisvalid &&
+			sift_col_meta_copies_trigger(c, trigger);
+		if (copy && !sift_quarantine_skips(c, SIFT_SKIP_WRITE))
 			ctx_key_columns(&ctx->copies[ctx->ncopies++], ctx->cx, c, heap);
 		relation_close(c, copy ? NoLock : RowExclusiveLock);
 	}
@@ -191,7 +191,7 @@ ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 		index = index_open(entry->index, RowExclusiveLock);
 		if (index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE) && sift_col_ops(index)->tracks_addresses)
 			ctx_key_columns(&ctx->own, ctx->cx, index, td->tg_relation);
-		ctx_copies(ctx, td->tg_relation, entry->index);
+		ctx_copies(ctx, td->tg_relation, entry->index, td->tg_trigger->tgoid);
 		ctx->live = OidIsValid(ctx->own.index) || ctx->ncopies > 0;
 		if (ctx->live)
 			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
@@ -523,8 +523,27 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 	sift_test_hold(sift_test_col_track_gate);
 #endif
 	sift_col_track_check(heap, index);
-	if (concurrent && OidIsValid(sift_col_swap_origin(heap, index, true)))
-		return;
+	if (concurrent)
+	{
+		Oid			origin = sift_col_swap_origin(heap, index, true);
+
+		if (OidIsValid(origin))
+		{
+			Relation	old = index_open(origin, AccessShareLock);
+			bool		reuse = sift_col_ops(old)->tracks_addresses;
+
+			if (reuse && OidIsValid(sift_col_ric_origin(index)))
+			{
+				List	   *triggers = sift_col_hear_find(old, true);
+
+				sift_col_meta_set_copy_trigger(index, ((HearTrig *) linitial(triggers))->oid);
+				list_free_deep(triggers);
+			}
+			index_close(old, AccessShareLock);
+			if (reuse)
+				return;
+		}
+	}
 	plan = sift_col_hear_plan(heap, index, sift_col_hear_find(index, true));
 	if (!plan.bad && sift_col_hear_plan_empty(&plan))
 		return;
@@ -539,9 +558,6 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 						 errhint("ALTER INDEX %s SET (track_changes = 'off'), then SET (track_changes = %s)", sift_col_index_ref(index), quote_literal_cstr(sift_col_options_row_key(index)))));
 		return;
 	}
-	if (concurrent)
-		foreach_oid(tbl, sift_col_hear_tables(RelationGetRelid(heap), sift_col_track_ctid(index)))
-			sift_col_drain_writers(tbl, ShareRowExclusiveLock);
 	if (plan.bad)
 	{
 		sift_col_hear_drop_all(index);

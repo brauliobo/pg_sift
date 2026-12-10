@@ -1,6 +1,5 @@
--- A Format 1 sift_col index with track_changes (ctid and a key) moved to Format 2.0 by REINDEX INDEX CONCURRENTLY: its Format 1 triggers stay with the index, and UPDATE, DELETE and
--- the reads that follow answer as the heap. The maintenance of the index replaces the triggers of the other format (a statement trigger of each event, for a key; a row trigger of
--- each event, for ctid, which hear the same rows but are not its shape) by its own one, so no table keeps two triggers for one index.
+-- A Format 1 sift_col index with either tracking mode takes one combined Format 2 row trigger at the swap.
+-- The validated delete proof is already complete when maintenance checks it.
 SET client_min_messages = warning;
 \set VERBOSITY terse
 

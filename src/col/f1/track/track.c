@@ -22,6 +22,7 @@
 #include "access/visibilitymap.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
+#include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
@@ -35,12 +36,15 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "tcop/cmdtag.h"
+#include "tcop/pquery.h"
 #include "storage/bufmgr.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
+#include "utils/portal.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/tuplestore.h"
@@ -287,55 +291,89 @@ copies(Relation heap, Relation index, Relation orig)
 		equal(RelationGetIndexExpressions(orig), RelationGetIndexExpressions(index)) && equal(RelationGetIndexPredicate(orig), RelationGetIndexPredicate(index));
 }
 
-/* The trailing _ccnew<N> of the name of a copy of REINDEX CONCURRENTLY (no N, or 1, 2, ...); NULL for any other name */
-static const char *
-ccnew_suffix(const char *name)
+typedef struct SiftReindexPair
 {
-	const char *p = NULL;
+	Oid			copy;
+	Oid			origin;
+} SiftReindexPair;
 
-	for (const char *s = name; (s = strstr(s, "_ccnew")) != NULL; s++)
-		p = s;
-	if (p == NULL || p[strlen("_ccnew")] == '0')
-		return NULL;
-	for (const char *d = p + strlen("_ccnew"); *d != '\0'; d++)
-		if (*d < '0' || *d > '9')
-			return NULL;
-	return p;
+static List *reindex_pairs;
+
+static void
+clear_reindex_pairs(void *arg)
+{
+	reindex_pairs = NIL;
 }
 
-/*
- * PostgreSQL cuts the name of the original at a character so that <cut><suffix> fits in NAMEDATALEN - 1 bytes (makeObjectName): the one valid index of the table it copies whose name is
- * cut to exactly <cut>
- */
-static Oid
-cut_origin(Relation heap, Relation index, const char *cut, int suffix_len)
+/* index_concurrently_create_copy holds RowExclusiveLock on its source through
+ * the catalog phase. All other source indexes are only held in
+ * ShareUpdateExclusiveLock until their own copies are created. */
+void
+sift_col_ric_record(Oid copy, Oid am)
 {
-	List	   *list = RelationGetIndexList(heap);
-	int			cut_len = strlen(cut);
-	Oid			found = InvalidOid;
-	int			n = 0;
+	Relation	indexes;
+	SysScanDesc scan;
+	ScanKeyData key;
+	Oid			heap;
+	Oid			origin = InvalidOid;
+	SiftReindexPair *pair;
+	MemoryContext old;
+	HeapTuple	tuple;
+	Form_pg_index form;
 
-	foreach_oid(cand, list)
+	if (ActivePortal == NULL || ActivePortal->commandTag != CMDTAG_REINDEX)
+		return;
+	CommandCounterIncrement();
+	if (get_rel_relam(copy) != am || get_rel_relkind(copy) != RELKIND_INDEX)
+		return;
+	tuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(copy));
+	SIFT_INVARIANT(HeapTupleIsValid(tuple), "created index has no pg_index row");
+	form = (Form_pg_index) GETSTRUCT(tuple);
+	heap = form->indisready ? InvalidOid : form->indrelid;
+	ReleaseSysCache(tuple);
+	if (!OidIsValid(heap))
+		return;
+	indexes = table_open(IndexRelationId, AccessShareLock);
+	ScanKeyInit(&key, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heap));
+	scan = systable_beginscan(indexes, IndexIndrelidIndexId, true, NULL, 1, &key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
 	{
-		char	   *name = cand == RelationGetRelid(index) ? NULL : get_rel_name(cand);
-		int			len = name != NULL ? strlen(name) : 0;
-		Relation	c;
+		Oid			oid = ((Form_pg_index) GETSTRUCT(tuple))->indexrelid;
+		bool		seen = false;
 
-		if (len + suffix_len > NAMEDATALEN - 1 && strncmp(name, cut, cut_len) == 0 && pg_mbcliplen(name, len, NAMEDATALEN - 1 - suffix_len) == cut_len &&
-			(c = try_relation_open(cand, AccessShareLock)) != NULL)
-		{
-			if (c->rd_index->indisvalid && copies(heap, index, c))
-			{
-				found = cand;
-				n++;
-			}
-			relation_close(c, AccessShareLock);
-		}
-		if (name != NULL)
-			pfree(name);
+		if (oid == copy || !CheckRelationOidLockedByMe(oid, RowExclusiveLock, false) || get_rel_relam(oid) != am)
+			continue;
+		foreach_ptr(SiftReindexPair, p, reindex_pairs)
+			seen |= p->origin == oid;
+		if (seen)
+			continue;
+		SIFT_INVARIANT(!OidIsValid(origin), "concurrent reindex copy has multiple sources");
+		origin = oid;
 	}
-	list_free(list);
-	return n == 1 ? found : InvalidOid;
+	systable_endscan(scan);
+	table_close(indexes, AccessShareLock);
+	SIFT_INVARIANT(OidIsValid(origin), "concurrent reindex copy has no source");
+	old = MemoryContextSwitchTo(ActivePortal->portalContext);
+	if (reindex_pairs == NIL)
+	{
+		MemoryContextCallback *cleanup = palloc(sizeof(*cleanup));
+
+		*cleanup = (MemoryContextCallback) {.func = clear_reindex_pairs};
+		MemoryContextRegisterResetCallback(ActivePortal->portalContext, cleanup);
+	}
+	pair = palloc(sizeof(*pair));
+	*pair = (SiftReindexPair) {copy, origin};
+	reindex_pairs = lappend(reindex_pairs, pair);
+	MemoryContextSwitchTo(old);
+}
+
+Oid
+sift_col_ric_origin(Relation index)
+{
+	foreach_ptr(SiftReindexPair, p, reindex_pairs)
+		if (p->copy == RelationGetRelid(index))
+			return p->origin;
+	return InvalidOid;
 }
 
 /* The index is out of service, or its block 0 does not say its format: one that no write has found damaged yet is not read either */
@@ -374,36 +412,21 @@ copied_from(Relation heap, Relation index, Oid origin, bool triggered)
 	return ok;
 }
 
-/*
- * The index that a concurrent build replaces by this copy, on the same table (triggered: and it has its two triggers): REINDEX CONCURRENTLY (<name>_ccnew, <name>_ccnew1, ..., not valid yet) and
- * pg_repack --only-indexes (index_<oid>, in the schema of the table). They are the triggers of the index after the swap: PostgreSQL moves what depends on the old index to the new one,
- * pg_repack swaps the files and leaves the oids. InvalidOid for any other index, and for an old index of another definition, or (triggered) one that has no triggers of its own.
- */
+/* A concurrent reindex records the source when PostgreSQL creates the copy.
+ * pg_repack --only-indexes builds index_<oid> and swaps the files itself. */
 Oid
 sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 {
 	const char *name = RelationGetRelationName(index);
-	const char *p = ccnew_suffix(name);
-	Oid			origin;
+	Oid			origin = sift_col_ric_origin(index);
 
-	if (p != NULL && !index->rd_index->indisvalid)
-	{
-		char	   *cut = pnstrdup(name, p - name);
-
-		origin = get_relname_relid(cut, RelationGetNamespace(index));
-		if (!copied_from(heap, index, origin, false))
-			origin = cut_origin(heap, index, cut, strlen(p));
-		pfree(cut);
-	}
-	else if (strncmp(name, "index_", 6) == 0)
+	if (!OidIsValid(origin) && strncmp(name, "index_", 6) == 0)
 	{
 		char	   *end;
 		unsigned long oid = strtoul(name + 6, &end, 10);
 
 		origin = *end == '\0' && oid != 0 ? (Oid) oid : InvalidOid;
 	}
-	else
-		return InvalidOid;
 	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
 

@@ -31,7 +31,7 @@ sift_col_ops_of_major(uint16 major)
 	return format_ops[major];
 }
 
-static const SiftColFormatOps *
+const SiftColFormatOps *
 sift_col_ops_for_build(void)
 {
 	return sift_col_ops_of_major(sift_new_relation_format_major());
@@ -87,6 +87,9 @@ route_ambuild(Relation heap, Relation index, IndexInfo *info)
 	PG_TRY();
 	{
 		const SiftColFormatOps *ops = ops_for_build(heap, index);
+
+		if (info->ii_Concurrent && ops->major == SIFT_FORMAT_MAJOR && OidIsValid(sift_col_ric_origin(index)))
+			ereport(NOTICE, (errmsg("sift_col index \"%s\" will stay in Format 1", sift_col_final_name(index))));
 
 		result = ops->ambuild(heap, index, info);
 	}

@@ -356,6 +356,7 @@ extern void sift_tbl_f2_scan_set_snapshot(TableScanDesc scan, Snapshot snapshot)
 /* The rows a scan that has not read a row yet returns are judged by snapshot too: sift_tbl_f2_scan_row_alive says whether it sees the row the last getnextslot returned */
 extern void sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot);
 extern bool sift_tbl_f2_scan_row_alive(TableScanDesc scan);
+extern void sift_tbl_f2_validate_window(TableScanDesc scan, ItemPointer lo, ItemPointer hi);
 extern void sift_tbl_f2_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid);
 extern bool sift_tbl_f2_scan_getnextslot_tidrange(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
 extern Size sift_tbl_f2_parallelscan_estimate(Relation rel);

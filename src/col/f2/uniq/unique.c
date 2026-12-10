@@ -746,33 +746,32 @@ sift_f2_unique_build_add(SiftF2UniqueBuild *u, const Datum *values, const bool *
 	tuplesort_puttupleslot(u->sort, u->put);
 }
 
-void
-sift_f2_unique_build_end(SiftF2UniqueBuild *u, bool partial)
+static void
+check_sorted_keys(SiftF2UniqueBuild *u)
 {
 	TupleTableSlot *prev = MakeSingleTupleTableSlot(u->desc, &TTSOpsMinimalTuple),
 			   *cur = MakeSingleTupleTableSlot(u->desc, &TTSOpsMinimalTuple);
-	bool		have = false;
 
-	tuplesort_performsort(u->sort);
-	while (!partial && tuplesort_gettupleslot(u->sort, true, true, cur, NULL))
+	while (tuplesort_gettupleslot(u->sort, true, true, cur, NULL))
 	{
-		slot_getallattrs(cur);
-		if (have)
-		{
-			slot_getallattrs(prev);
-			if (key_equal(&u->key, prev->tts_values, prev->tts_isnull, cur->tts_values, cur->tts_isnull))
-				key_violation(u->index, u->heap, cur->tts_values, cur->tts_isnull, true);
-		}
-		have = true;
-		{
-			TupleTableSlot *t = prev;
+		TupleTableSlot *t = prev;
 
-			prev = cur;
-			cur = t;
-		}
+		slot_getallattrs(cur);
+		if (!TupIsNull(prev) && key_equal(&u->key, prev->tts_values, prev->tts_isnull, cur->tts_values, cur->tts_isnull))
+			key_violation(u->index, u->heap, cur->tts_values, cur->tts_isnull, true);
+		prev = cur;
+		cur = t;
 	}
 	ExecDropSingleTupleTableSlot(prev);
 	ExecDropSingleTupleTableSlot(cur);
+}
+
+void
+sift_f2_unique_build_end(SiftF2UniqueBuild *u, bool partial)
+{
+	tuplesort_performsort(u->sort);
+	if (!partial)
+		check_sorted_keys(u);
 	ExecDropSingleTupleTableSlot(u->put);
 	tuplesort_end(u->sort);
 }

@@ -872,6 +872,7 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 
 const SiftColJournalOps sift_f2_journal_ops = {
 	.accepts_auto_key = true,
+	.ready = sift_f2_journal_ready,
 	.on = sift_f2_journal_on,
 	.take = f2_take,
 	.vouches = f2_vouches,

@@ -42,6 +42,7 @@
 #include "core/sql/sql.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
+#include "table/dispatch.h"
 
 #define BACKOFF_MAX_MS		3600000
 
@@ -390,6 +391,7 @@ sift_mops_make_room(const SiftMaintOps *ops, Relation index)
 	SiftErrCtx	ctx;
 	bool		room = false;
 
+	sift_tbl_bulk_load_publish(index->rd_index->indrelid);
 	snap = sift_dir_read(index);
 	if (!in_backoff(&snap->meta))
 	{
@@ -453,7 +455,7 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
-	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta))
+	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
 		sift_mops_promote(ops, index, false);
 	sift_dir_free(snap);
 }

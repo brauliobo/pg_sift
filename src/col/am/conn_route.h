@@ -12,6 +12,7 @@
 typedef struct SiftColJournalOps
 {
 	bool		accepts_auto_key;
+	bool		(*ready) (Relation heap, Relation index);
 	bool		(*on) (Relation index);
 	SiftConnWhy (*take) (Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
 	SiftConnWhy (*vouches) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);

@@ -51,6 +51,7 @@ REINDEX INDEX open_a;
 NOTICE:  sift_col index "open_a": 2 automatic choices (key_order, order_array_columns)
 NOTICE:  sift_col index "open_a" is column format minor 38, which a library before 3.7 cannot read
 REINDEX INDEX CONCURRENTLY open_b;
+NOTICE:  sift_col index "open_b" will stay in Format 1
 NOTICE:  sift_col index "open_b": 2 automatic choices (key_order, order_array_columns)
 NOTICE:  sift_col index "open_b" is column format minor 38, which a library before 3.7 cannot read
 REINDEX TABLE events;

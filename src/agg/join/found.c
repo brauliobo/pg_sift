@@ -194,7 +194,8 @@ sift_agg_found_flat_write(const SiftAggFound *f, char *dst)
 	int64	   *keys = (int64 *) (dst + MAXALIGN(sizeof(FoundFlat)));
 
 	*(FoundFlat *) dst = (FoundFlat) {.conn = f->conn,.mode = f->mode,.nchanged = f->changed.n,.npresent = f->present.n};
-	memcpy(keys, f->changed.keys, f->changed.n * sizeof(int64));
+	if (f->changed.n > 0)
+		memcpy(keys, f->changed.keys, f->changed.n * sizeof(int64));
 	memcpy(keys + f->changed.n, f->present.keys, f->present.n * sizeof(int64));
 }
 

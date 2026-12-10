@@ -22,6 +22,7 @@
 #include "col/f1/build/int.h"
 #include "col/f1/build/choices_gen.h"
 #include "agg/refuse.h"
+#include "core/catname.h"
 #include "col/scope/scope.h"
 
 #define SUMMARY_LINE	100		/* characters of the first line of the summary */
@@ -131,16 +132,12 @@ sift_col_index_ref(Relation index)
 	return quote_identifier(sift_col_final_name(index));
 }
 
-/* The index under the name it will have: REINDEX CONCURRENTLY builds "name_ccnew" and renames it */
 const char *
 sift_col_final_name(Relation index)
 {
-	const char *name = RelationGetRelationName(index);
-	const char *p = strstr(name, "_ccnew");
+	Oid			origin = sift_col_ric_origin(index);
 
-	if (p != NULL && p[6 + strspn(p + 6, "0123456789")] == '\0')
-		return pnstrdup(name, p - name);
-	return name;
+	return OidIsValid(origin) ? sift_rel_name(origin) : RelationGetRelationName(index);
 }
 
 /* ---- the choices, one function each: id and function in the table at the end of the section (scripts/gen/messages.sh reads the ids) ---- */

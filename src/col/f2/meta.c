@@ -316,6 +316,38 @@ meta_note(Relation rel, void (*fn) (SiftColMetaPageData *m, const void *arg), co
 	sift_xlog_done(&x);
 }
 
+/* Check the marker before opening a candidate: another invalid index might
+ * be unreadable and has no part in the trigger's write. */
+bool
+sift_col_meta_copies_trigger(Relation rel, Oid trigger)
+{
+	Buffer		buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
+	Page		page;
+	const SiftColMetaPageData *m;
+	bool		copy;
+
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
+	page = BufferGetPage(buf);
+	m = SIFT_COL_META(page);
+	copy = sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_META &&
+		SiftPageGetUsed(page) >= sizeof(*m) && m->common.magic == SIFT_MAGIC &&
+		m->common.format_major == SIFT_FORMAT2_MAJOR && m->track_copy_trigger == trigger;
+	UnlockReleaseBuffer(buf);
+	return copy;
+}
+
+static void
+note_copy_trigger(SiftColMetaPageData *m, const void *arg)
+{
+	m->track_copy_trigger = *(const Oid *) arg;
+}
+
+void
+sift_col_meta_set_copy_trigger(Relation rel, Oid trigger)
+{
+	meta_note(rel, note_copy_trigger, &trigger);
+}
+
 typedef struct OkNote
 {
 	SiftJob		job;

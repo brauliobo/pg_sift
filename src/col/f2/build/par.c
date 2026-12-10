@@ -314,18 +314,22 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 }
 
 static void
-lead_ranged_write(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, IndexInfo *info,
-				  SiftF2Build *leader, dsa_area *dsa, SortCoordinate sort)
+check_unique(SiftF2Build *leader, SortCoordinate sort, int nparticipants)
+{
+	if (sort->sharedsort == NULL)
+		return;
+	sort->isWorker = false;
+	sort->nParticipants = nparticipants;
+	sift_f2_unique_build_end(sift_f2_unique_build_begin(leader->heap, leader->index, 1, sort), false);
+}
+
+static void
+lead_ranged_write(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, IndexInfo *info, SiftF2Build *leader, dsa_area *dsa, SortCoordinate sort)
 {
 	SiftF2ScopeFuse *fz;
 
 	sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	if (sort->sharedsort != NULL)
-	{
-		sort->isWorker = false;
-		sort->nParticipants = ldr->pcxt->nworkers_launched + 1;
-		sift_f2_unique_build_end(sift_f2_unique_build_begin(leader->heap, leader->index, 1, sort), false);
-	}
+	check_unique(leader, sort, ldr->pcxt->nworkers_launched + 1);
 	sift_f2_stage_check_unique(leader->stage, leader);
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	fz = leader_publish_codecs(sh, leader, ldr->parts, dsa, ldr->pcxt);
@@ -395,6 +399,8 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 	if (ranged)
 		lead_ranged_write(sh, ldr, phase, info, leader, dsa, sort);
 	sift_par_wait(ldr);
+	if (!ranged)
+		check_unique(leader, sort, np);
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	if (ranged)
 		lead_ranged_commit(sh, info, leader, dsa);

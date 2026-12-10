@@ -456,6 +456,23 @@ sift_tbl_load_row(Relation rel, SiftTblRel *st, const Datum *values, const bool 
 	ld->bytes += MAXALIGN(hoff) + datasize;
 }
 
+bool
+sift_tbl_bulk_load_pending(Oid relid)
+{
+	Load	   *ld = find_load(relid);
+
+	return ld != NULL && !ld->refused;
+}
+
+void
+sift_tbl_bulk_load_publish(Oid relid)
+{
+	Load	   *ld = find_load(relid);
+
+	if (ld != NULL && !ld->refused)
+		flush_and_drop(ld);
+}
+
 void
 sift_tbl_load_finish(Relation rel)
 {
