@@ -248,7 +248,8 @@ typedef struct SiftMaintSlot
 	uint16		db_dir_idx;		/* index in db_dir[] (SIFT_MAINT_NO_POS = none) */
 	uint8		heap_flags;		/* SIFT_HEAP_* membership flags */
 	uint8		last_skip;		/* SiftMaintSkip: why the last step of the slot did not end well */
-	uint8		pad1[2];
+	bool		inherited_failures;
+	uint8		pad1;
 } SiftMaintSlot;
 
 typedef struct SiftMaintLive

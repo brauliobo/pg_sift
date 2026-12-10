@@ -213,11 +213,64 @@ test_collapse_keeps_backoff(SiftMaintKind kind, SiftMaintStep result, bool retry
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_COALESCE_OCCUPANCY && m->npart_queued == 2);
 	SIFT_CHECK(enq(7, SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_COALESCE_OCCUPANCY && m->npart_queued == 0);
+	r.part_id = 0;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
 	clock_now = due - 1;
 	SIFT_CHECKF(!sift_maint_has_work(m, &host, 5, true), "collapsed kind %d after result %d became runnable early", kind, result);
 	clock_now = due;
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 0);
 	SIFT_CHECKF(c.failures == failures, "collapsed kind %d after result %d lost failure count", kind, result);
+}
+
+static void
+test_claimed_collapse_keeps_backoff(SiftMaintKind kind)
+{
+	const struct
+	{
+		SiftMaintStep partition_result;
+		SiftMaintStep merged_result;
+		uint32		naptime_ms;
+		TimestampTz delay;
+		uint32		failures;
+	} cases[] = {
+		{SIFT_MSTEP_FAILED, SIFT_MSTEP_BUSY,   1000, 2000000,           1},
+		{SIFT_MSTEP_BUSY,   SIFT_MSTEP_FAILED,  200, SIFT_MAINT_BUSY_US, 1},
+		{SIFT_MSTEP_FAILED, SIFT_MSTEP_FAILED, 1000, 4000000,           2},
+		{SIFT_MSTEP_FAILED, SIFT_MSTEP_DONE,   1000, 2000000,           1},
+		{SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE,   1000, 2000000,           1},
+	};
+
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		SiftMaintReq r = {.db = 5,.rel = 1,.kind = kind,.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = 1};
+		SiftMaintClaim c = {0};
+		TimestampTz due;
+
+		fresh(4);
+		sift_maint_set_limits(m, 4, cases[i].naptime_ms);
+		due = clock_now + cases[i].delay;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 1);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, cases[i].partition_result));
+		r.part_id = 0;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 0);
+		for (Oid rel = 1; rel < SIFT_MAINT_COALESCE_OCCUPANCY - 1; rel++)
+			SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(m->npart_queued == 1 && m->nqueued + m->nclaimed == SIFT_MAINT_COALESCE_OCCUPANCY);
+		SIFT_CHECK(enq(7, SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(m->npart_queued == 0 && m->nclaimed == 1);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, cases[i].merged_result));
+		clock_now = due - 1;
+		SIFT_CHECKF(!sift_maint_has_work(m, &host, 5, true),
+					"collapsed kind %d after claimed result %d became runnable early", kind, cases[i].merged_result);
+		clock_now = due;
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 0);
+		SIFT_CHECKF(c.failures == cases[i].failures,
+					"collapsed kind %d after claimed result %d lost failure count", kind, cases[i].merged_result);
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.failures == 0);
+	}
 }
 
 int
@@ -233,6 +286,7 @@ main(void)
 		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_FAILED, false);
 		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_BUSY, false);
 		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_BUSY, true);
+		test_claimed_collapse_keeps_backoff(drains[i]);
 	}
 	free(m);
 	return sift_check_summary();

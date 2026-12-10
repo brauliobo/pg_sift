@@ -16,11 +16,7 @@ StaticAssertDecl(offsetof(SiftMaintShmem, heat) % PG_CACHE_LINE_SIZE == 0, "the 
 StaticAssertDecl(offsetof(SiftMaintShmem, horizon) % PG_CACHE_LINE_SIZE == 0, "the horizon ring starts on a line");
 StaticAssertDecl(sizeof(SiftMaintShmem) % PG_CACHE_LINE_SIZE == 0, "the table is a whole number of lines");
 
-static uint64
-partition_key(SiftMaintKind kind, uint64 part_id)
-{
-	return sift_maint_part_parallel(kind, part_id) ? part_id : 0;
-}
+static uint64 partition_key(SiftMaintKind kind, uint64 part) { return sift_maint_part_parallel(kind, part) ? part : 0; }
 
 static uint32
 key_hash(const SiftMaintReq *r)
@@ -34,11 +30,7 @@ key_hash(const SiftMaintReq *r)
 	return h ? h : 1;
 }
 
-Size
-sift_maint_shmem_size(void)
-{
-	return sizeof(SiftMaintShmem);
-}
+Size sift_maint_shmem_size(void) { return sizeof(SiftMaintShmem); }
 
 /* MEM[MEM-CORE-14]: SHM maintenance scheduler lock/queue state (inside MEM-SHM-06) */
 void
@@ -185,6 +177,7 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	s->state = SIFT_SLOT_QUEUED;
 	s->pid = 0;
 	s->rerun = 0;
+	s->inherited_failures = false;
 	s->phase = SIFT_PHASE_QUEUED;
 	s->not_before = not_before;
 	if (not_before == 0)
@@ -294,6 +287,7 @@ collapse_parallel(SiftMaintShmem *m)
 			d->not_before = Max(d->not_before, s->not_before);
 			d->failures = Max(d->failures, s->failures);
 			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
+			d->inherited_failures |= d->state == SIFT_SLOT_CLAIMED && s->failures != 0;
 			m->cursor[j] = (SiftMaintCursor) {0};
 			if (d_queued)
 				sift_maint_idx_insert(m, j);
@@ -535,6 +529,7 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->phase = SIFT_PHASE_SCAN;
 	s->done = s->total = s->bytes_written = 0;
 	dequeue(m, s);
+	s->not_before = 0;
 	s->active_pos = m->nclaimed;
 	m->live[m->nclaimed] = (SiftMaintLive) {.pool = sift_maint_pool_of_tier(s->tier)};
 	m->claimed[m->nclaimed++] = i;
@@ -557,9 +552,10 @@ bool
 sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim, SiftMaintStep result)
 {
 	TimestampTz now = host->now();
+	TimestampTz not_before = 0;
 	SiftMaintSlot *s = &m->slot[claim->slot];
-	int			wakes[SIFT_MAINT_REL_HOLDS];
-	int			nwake = 0;
+	int			wakes[SIFT_MAINT_REL_HOLDS], nwake;
+	bool		requeue = true;
 
 	sift_maint_begin(m);
 	if (!owns(s, claim, host->self_pid()))
@@ -572,38 +568,37 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	switch (result)
 	{
 		case SIFT_MSTEP_DONE:
-			if (s->kind == SIFT_MK_MERGE_PART || s->kind == SIFT_MK_SCOPE_REFRESH || s->kind == SIFT_MK_TAIL_SHRINK)
+		case SIFT_MSTEP_MORE:
+			if (result == SIFT_MSTEP_DONE &&
+				(s->kind == SIFT_MK_MERGE_PART || s->kind == SIFT_MK_SCOPE_REFRESH || s->kind == SIFT_MK_TAIL_SHRINK))
 				*sift_maint_recent(m, s->db, s->rel, s->kind) = (SiftMaintRecent) {s->db, s->rel, now, s->kind, s->last_skip};
 			m->stats.completed++;
-			s->failures = s->crashes = 0;
-			if (!s->rerun || s->last_skip == SIFT_SKIP_STANDBY_STREAM)
-			{
-				slot_free(m, claim->slot);
-				break;
-			}
+			s->crashes = 0;
+			if (!s->inherited_failures)
+				s->failures = 0;
 			s->enqueued_at = now;
-			sift_maint_requeue(m, s, sift_maint_debounce(m, s, now));
-			break;
-		case SIFT_MSTEP_MORE:
-			m->stats.completed++;
-			s->failures = s->crashes = 0;
-			s->enqueued_at = now; sift_maint_requeue(m, s, 0);
+			requeue = result == SIFT_MSTEP_MORE || (s->rerun && s->last_skip != SIFT_SKIP_STANDBY_STREAM);
+			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
 			break;
 		case SIFT_MSTEP_BUSY:
-			sift_maint_requeue(m, s, now + SIFT_MAINT_BUSY_US);
+			not_before = now + SIFT_MAINT_BUSY_US;
 			break;
 		case SIFT_MSTEP_DEFERRED:
-			sift_maint_requeue(m, s, now + (s->last_skip == SIFT_SKIP_PACER_OLTP ? SIFT_MAINT_BUSY_US : SIFT_MAINT_DEFER_US));
+			not_before = now + (s->last_skip == SIFT_SKIP_PACER_OLTP ? SIFT_MAINT_BUSY_US : SIFT_MAINT_DEFER_US);
 			break;
 		case SIFT_MSTEP_FAILED:
 			s->failures++;
-			sift_maint_requeue(m, s, now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures));
+			not_before = now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures);
 			break;
 		case SIFT_MSTEP_GONE:
 			m->stats.completed++;
-			slot_free(m, claim->slot);
+			requeue = false;
 			break;
 	}
+	if (requeue)
+		sift_maint_requeue(m, s, Max(s->not_before, not_before));
+	else
+		slot_free(m, claim->slot);
 	requeue_refused(m);
 	sift_maint_end(m);
 	if (host->wake != NULL)
