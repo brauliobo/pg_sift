@@ -19,3 +19,7 @@ bridge source retired|t
 standalone bridge parity|t|t
 standalone scope settled|t
 stale chunk move releases memory|t
+table scope source retired|t
+table scope blocks fenced|t
+table scope parity|t|t
+table scope blocks reclaimed|t

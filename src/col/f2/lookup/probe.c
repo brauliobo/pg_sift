@@ -4,7 +4,6 @@
 #include "access/nbtree.h"
 #include "access/table.h"
 #include "access/tableam.h"
-#include "access/xact.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
@@ -21,6 +20,7 @@
 #include "utils/syscache.h"
 
 #include "col/f2/lookup/cache.h"
+#include "core/catname.h"
 #include "core/compat.h"
 #include "core/subxact.h"
 
@@ -39,6 +39,24 @@ typedef struct BtreeCand
 	int16		const_len[DERIVED_LOOKUP_MAX_KEYS];
 	bool		const_byval[DERIVED_LOOKUP_MAX_KEYS];
 } BtreeCand;
+
+typedef struct LookupProbeKey
+{
+	AttrNumber	att;
+	int8		dynamic;
+	Oid			subtype;
+	Oid			collation;
+	RegProcedure proc;
+} LookupProbeKey;
+
+struct SiftDerivedLookupProbe
+{
+	Oid			index;
+	unsigned	mask;
+	int			nkeys;
+	LookupProbeKey keys[DERIVED_LOOKUP_MAX_KEYS];
+	char		args[FLEXIBLE_ARRAY_MEMBER];
+};
 
 static uint32
 lookup_hash(const SiftDerivedLookupKey *key)
@@ -545,10 +563,10 @@ match_const_scankey(Relation idx, int col, AttrNumber att, Node *expr, List *qua
 }
 
 static int
-lookup_btree_key(const SiftDerivedListCache *c, Relation idx, int col)
+lookup_btree_key(const SiftListLookupResolved *r, Relation idx, int col)
 {
 	AttrNumber	att = idx->rd_index->indkey.values[col];
-	int			key = att <= 0 ? -1 : att == c->r.lk_attr ? 0 : att == c->r.key[0] ? 1 : att == c->r.key[1] ? 2 : -1;
+	int			key = att <= 0 ? -1 : att == r->lk_attr ? 0 : att == r->key[0] ? 1 : att == r->key[1] ? 2 : -1;
 	Oid			opfamily = idx->rd_opfamily[col];
 	Oid			op;
 
@@ -564,37 +582,22 @@ lookup_btree_key(const SiftDerivedListCache *c, Relation idx, int col)
 }
 
 static bool
-lookup_index_predicate(Relation idx, List *qual, bool parallel)
-{
-	if (!parallel)
-		return predicate_implied_by(RelationGetIndexPredicate(idx), qual, false);
-	foreach_ptr(Node, clause, make_ands_implicit((Expr *) sift_list_lookup_raw_index_expr(idx, Anum_pg_index_indpred)))
-	{
-		fix_opfuncids(clause);
-		if (!list_member(qual, clause))
-			return false;
-	}
-	return true;
-}
-
-static bool
-eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
+eval_lookup_btree(const SiftListLookupResolved *r, Relation idx, BtreeCand *cand)
 {
 	int			nind = IndexRelationGetNumberOfKeyAttributes(idx);
 	int			nprefix = Min(nind, DERIVED_LOOKUP_MAX_KEYS);
 	int			last_key = -1;
 	int			keys[DERIVED_LOOKUP_MAX_KEYS];
 	unsigned	seen_mask = 0;
-	unsigned	want = c->r.key[1] ? 7U : 3U;
+	unsigned	want = r->key[1] ? 7U : 3U;
 	bool		partial = sift_derived_has_index_predicate(idx);
-	bool		parallel = IsInParallelMode();
 	List	   *indexprs = NIL;
 	ListCell   *expr_lc = NULL;
 	int			nconst = 0;
 
 	for (int i = 0; i < nprefix; i++)
 	{
-		int			k = lookup_btree_key(c, idx, i);
+		int			k = lookup_btree_key(r, idx, i);
 
 		keys[i] = k;
 		if (k >= 0 && !(seen_mask & (1U << k)))
@@ -603,7 +606,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 			last_key = i;
 		}
 	}
-	if (last_key < 0 || (partial && c->r.qual == NIL))
+	if (last_key < 0 || (partial && r->qual == NIL))
 		return false;
 	*cand = (BtreeCand) {.idx = idx};
 	for (int i = 0; i < nprefix; i++)
@@ -614,7 +617,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 
 		if (a == 0)
 		{
-			if (c->r.qual == NIL || i > last_key)
+			if (r->qual == NIL || i > last_key)
 				break;
 			if (indexprs == NIL)
 			{
@@ -622,8 +625,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 				expr_lc = list_head(indexprs);
 			}
 			expr = lfirst(expr_lc);
-			if (!parallel)
-				expr = eval_const_expressions(NULL, expr);
+			expr = eval_const_expressions(NULL, expr);
 			fix_opfuncids(expr);
 			expr_lc = lnext(indexprs, expr_lc);
 		}
@@ -639,7 +641,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 				break;
 			continue;
 		}
-		if (c->r.qual != NIL && match_const_scankey(idx, i, a, expr, c->r.qual,
+		if (r->qual != NIL && match_const_scankey(idx, i, a, expr, r->qual,
 													&cand->sk[cand->nprobe],
 													&cand->const_len[cand->nprobe], &cand->const_byval[cand->nprobe]))
 		{
@@ -653,7 +655,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	/* Require all lookup keys or at least one selective element key (key[0] or key[1]). */
 	if (cand->mask != want && (cand->mask & 6U) == 0)
 		return false;
-	if (partial && !lookup_index_predicate(idx, c->r.qual, parallel))
+	if (partial && !predicate_implied_by(RelationGetIndexPredicate(idx), r->qual, false))
 		return false;
 	cand->score = (cand->mask == want ? 1000 : 0) + pg_popcount32(cand->mask) * 100 +
 		(idx->rd_index->indisunique ? 20 : 0) + (partial ? 15 : 0) + nconst * 5 - nind;
@@ -662,7 +664,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 
 typedef struct BtreeEval
 {
-	SiftDerivedListCache *c;
+	const SiftListLookupResolved *r;
 	Relation	idx;
 	BtreeCand  *cand;
 	bool		matched;
@@ -673,19 +675,19 @@ eval_lookup_btree_cb(void *arg)
 {
 	BtreeEval  *eval = arg;
 
-	eval->matched = eval_lookup_btree(eval->c, eval->idx, eval->cand);
+	eval->matched = eval_lookup_btree(eval->r, eval->idx, eval->cand);
 }
 
 static bool
-lookup_btree_candidate(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
+lookup_btree_candidate(const SiftListLookupResolved *r, Snapshot snap, Relation idx, BtreeCand *cand)
 {
-	BtreeEval	eval = {.c = c,.idx = idx,.cand = cand};
+	BtreeEval	eval = {.r = r,.idx = idx,.cand = cand};
 	ErrorData  *e;
 
-	if (!sift_derived_btree_usable(idx, c->snap))
+	if (!sift_derived_btree_usable(idx, snap))
 		return false;
-	if (IsInParallelMode() || (!sift_derived_has_index_predicate(idx) && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indexprs, NULL)))
-		return eval_lookup_btree(c, idx, cand);
+	if (!sift_derived_has_index_predicate(idx) && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indexprs, NULL))
+		return eval_lookup_btree(r, idx, cand);
 	/* Normalization can execute immutable functions that throw. */
 	e = sift_run_in_subxact(eval_lookup_btree_cb, &eval, NULL, NULL, SIFT_SUBXACT_ROLLBACK);
 	if (e == NULL)
@@ -696,13 +698,41 @@ lookup_btree_candidate(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	return false;
 }
 
-bool
-sift_derived_lookup_btree(SiftDerivedListCache *c)
+static SiftDerivedLookupProbe *
+pack_lookup_probe(const BtreeCand *cand, MemoryContext cx, Size *size)
 {
-	List	   *oids = RelationGetIndexList(c->r.heap[1]);
+	SiftDerivedLookupProbe *probe;
+	Size		bytes = offsetof(SiftDerivedLookupProbe, args);
+	char	   *args;
+
+	for (int i = 0; i < cand->nprobe; i++)
+		if (cand->dyn[i] < 0)
+			bytes = add_size(bytes, datumEstimateSpace(cand->sk[i].sk_argument, false, cand->const_byval[i], cand->const_len[i]));
+	probe = MemoryContextAllocZero(cx, bytes);
+	*size = bytes;
+	probe->index = cand->idx != NULL ? RelationGetRelid(cand->idx) : InvalidOid;
+	probe->mask = cand->mask;
+	probe->nkeys = cand->nprobe;
+	args = probe->args;
+	for (int i = 0; i < cand->nprobe; i++)
+	{
+		const ScanKeyData *sk = &cand->sk[i];
+
+		probe->keys[i] = (LookupProbeKey) {.att = sk->sk_attno,.dynamic = cand->dyn[i],.subtype = sk->sk_subtype,
+			.collation = sk->sk_collation,.proc = sk->sk_func.fn_oid};
+		if (cand->dyn[i] < 0)
+			datumSerialize(sk->sk_argument, false, cand->const_byval[i], cand->const_len[i], &args);
+	}
+	return probe;
+}
+
+SiftDerivedLookupProbe *
+sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size)
+{
+	List	   *oids = RelationGetIndexList(r->heap[1]);
 	BtreeCand	best = {0};
-	MemoryContext old = MemoryContextSwitchTo(c->scratch_cx);
 	bool		blocked = false;
+	SiftDerivedLookupProbe *probe;
 
 	foreach_oid(oid, oids)
 	{
@@ -714,7 +744,7 @@ sift_derived_lookup_btree(SiftDerivedListCache *c)
 			blocked = true;
 			continue;
 		}
-		if (lookup_btree_candidate(c, idx, &cand) && (!best.idx || cand.score > best.score))
+		if (lookup_btree_candidate(r, snap, idx, &cand) && (!best.idx || cand.score > best.score))
 		{
 			if (best.idx)
 				index_close(best.idx, AccessShareLock);
@@ -724,23 +754,33 @@ sift_derived_lookup_btree(SiftDerivedListCache *c)
 			index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
-	MemoryContextSwitchTo(c->cx);
+	if (!best.idx && blocked)
+		return NULL;
+	probe = pack_lookup_probe(&best, cx, size);
 	if (best.idx)
+		index_close(best.idx, NoLock);
+	return probe;
+}
+
+void
+sift_derived_lookup_open_probe(SiftDerivedListCache *c, const SiftDerivedLookupProbe *probe)
+{
+	char	   *args = (char *) probe->args;
+
+	if (!OidIsValid(probe->index))
+		return;
+	c->btree = index_open(sift_rel_must_exist(probe->index), AccessShareLock);
+	c->btree_mask = probe->mask;
+	c->nprobe = probe->nkeys;
+	for (int i = 0; i < probe->nkeys; i++)
 	{
-		c->btree = best.idx;
-		c->btree_mask = best.mask;
-		c->nprobe = best.nprobe;
-		for (int i = 0; i < best.nprobe; i++)
-		{
-			c->probe_dyn[i] = best.dyn[i];
-			c->probe_sk[i] = best.sk[i];
-			if (best.dyn[i] < 0 && !best.const_byval[i])
-				c->probe_sk[i].sk_argument = datumCopy(best.sk[i].sk_argument, false, best.const_len[i]);
-		}
+		const LookupProbeKey *key = &probe->keys[i];
+		bool		isnull;
+		Datum		arg = key->dynamic < 0 ? datumRestore(&args, &isnull) : (Datum) 0;
+
+		c->probe_dyn[i] = key->dynamic;
+		ScanKeyEntryInitialize(&c->probe_sk[i], 0, key->att, BTEqualStrategyNumber, key->subtype, key->collation, key->proc, arg);
 	}
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(c->scratch_cx);
-	return best.idx || !blocked;
 }
 
 typedef struct ProbeLoopArg

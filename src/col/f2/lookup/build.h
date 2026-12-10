@@ -9,6 +9,7 @@
 
 typedef struct SiftDerivedListBuild SiftDerivedListBuild;
 typedef struct SiftDerivedListCache SiftDerivedListCache;
+typedef struct SiftDerivedLookupProbe SiftDerivedLookupProbe;
 
 typedef struct SiftDerivedListStamps
 {
@@ -20,6 +21,8 @@ typedef struct SiftDerivedListBuildView
 {
 	Snapshot	snapshot;
 	SiftDerivedListStamps stamps;
+	const SiftDerivedLookupProbe *probe;
+	Size		probe_bytes;
 	SiftDerivedListHdr header;
 	char	   *where;
 	MemoryContext cx;

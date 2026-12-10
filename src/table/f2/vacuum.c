@@ -48,6 +48,7 @@
 #include "table/f2/lock/mxid.h"
 #include "table/f2/vac_order.h"
 #include "col/f2/f2.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/run.h"
@@ -392,11 +393,13 @@ by_age(const void *a, const void *b)
 
 /* One compaction of the group (a join of its parts when join), in a context of its own that goes with it; the bytes it wrote */
 static uint64
-compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, FullTransactionId oldest_fx)
+compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
+			  const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, FullTransactionId oldest_fx)
 {
 	SiftCompactResult res = {0};
 
-	(void) sift_f2_vac_compact_group(rel, &store->spec, e, NULL, 0, gens, ngens, join, keep_level, keep_dead, false, oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
+	(void) sift_f2_vac_compact_group(rel, &store->spec, e, parts, np, gens, ngens, join, keep_level, keep_dead,
+									sift_f2s_bridge_needed(rel), oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
 	return res.bytes_out;
 }
 
@@ -444,7 +447,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 		}
 		if (!sift_f2_vac_can_rewrite(output, k))
 			break;
-		written = compact_group(rel, store, e, group, k, false, false, keep_dead, oldest_fx);
+		written = compact_group(rel, store, e, parts, np, group, k, false, false, keep_dead, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 	pfree(chosen);
@@ -476,7 +479,7 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 			break;
 
 		CHECK_FOR_INTERRUPTS();
-		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, oldest_fx);
+		written = compact_group(rel, store, &e, parts, np, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 }
@@ -954,6 +957,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			sift_horizon_vacuum_read_end(rel);
 		}
 		PG_END_TRY(2);
+		sift_f2s_bridge_prune(rel);
 		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);
 		if (!(truncate && sift_fsm_stats_fast(rel).quarantine_blocks > 0 && vacuum_reclaim_exclusive(rel, false)))
 			(void) sift_fsm_reclaim(rel);

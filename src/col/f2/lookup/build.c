@@ -91,7 +91,7 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	source = binding != NULL ? *binding : sift_list_lookup_source(index);
 	if (sift_list_lookup_resolve(&source, &r, false, NULL))
 	{
-		view = sift_derived_cache_prepare_view(&r);
+		view = sift_derived_cache_prepare_view(&r, parent);
 		if (view.snapshot && r.where)
 			view.where = MemoryContextStrdup(parent, r.where);
 	}
@@ -113,8 +113,14 @@ sift_derived_list_view_end(SiftDerivedListBuildView *view)
 		sift_derived_cache_close(view->cache, view->cache->published ? NoLock : AccessShareLock);
 		view->cache = NULL;
 	}
-	if (view->owns_snapshot && view->snapshot)
+	if (view->owns_snapshot)
+	{
 		UnregisterSnapshot(view->snapshot);
+		if (view->probe != NULL)
+			pfree((void *) view->probe);
+	}
+	view->probe = NULL;
+	view->probe_bytes = 0;
 	if (view->where)
 		pfree(view->where);
 	view->where = NULL;
@@ -240,22 +246,24 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 {
 	SiftDerivedListBuild *b = begin(source, plan->ncols, view);
 
-	if (b != NULL)
-	{
-		SiftPreaggPlan definition = *plan;
-		MemoryContext old = MemoryContextSwitchTo(b->cx);
+	SiftPreaggPlan definition = *plan;
+	MemoryContext old;
 
-		definition.ncols += b->h.n_out;
-		b->explicit_plan = true;
-		if (track_granules)
-		{
-			b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
-			b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
-		}
-		b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
-		b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
-		MemoryContextSwitchTo(old);
+	if (b == NULL)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("could not open the list_lookup cache for index \"%s\"", RelationGetRelationName(source->index)),
+						errhint("Check the lookup tables and their key journals. A large lookup table needs a matching btree index.")));
+	old = MemoryContextSwitchTo(b->cx);
+	definition.ncols += b->h.n_out;
+	b->explicit_plan = true;
+	if (track_granules)
+	{
+		b->h.flags |= SIFT_DERIVED_LIST_BYPASS_ONLY;
+		b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
 	}
+	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
+	b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
+	MemoryContextSwitchTo(old);
 	return b;
 }
 

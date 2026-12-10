@@ -583,6 +583,70 @@ problems
 0
 (1 row)
 DROP TABLE events, tenants, category_map;
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE orders (entity_id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE items (id int PRIMARY KEY, kind text, raw_key text, label text, state text);
+ALTER TABLE items ALTER COLUMN label SET STORAGE PLAIN;
+CREATE INDEX orders_col ON orders USING sift_col (entity_id) WITH (track_changes = 'entity_id');
+CREATE INDEX items_col ON items USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX items_key ON items (lower(state || left('x', 0)), kind, raw_key)
+WHERE lower(state || left('x', 0)) IS NOT NULL;
+INSERT INTO orders VALUES (1, 'a'), (2, 'b');
+INSERT INTO items VALUES (1, 'a', 'x', 'first', 'open'), (2, 'b', 'x', 'second', 'open');
+INSERT INTO items
+SELECT i, 'a', 'x', repeat('x', 2048), NULL FROM generate_series(3, 4202) i;
+SELECT pg_relation_size('items') / current_setting('block_size')::int > 1024 AS large_lookup;
+large_lookup
+t
+(1 row)
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int, event_date date, doc jsonb) WITH (parallel_workers = 2);
+INSERT INTO facts
+SELECT i, 1 + i % 2, date '2025-01-01' + (i - 1) / 256,
+       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'x', 'score', i % 13)))
+FROM generate_series(1, 4096) i;
+VACUUM (FREEZE, ANALYZE) facts, orders, items;
+CREATE INDEX facts_col ON facts USING sift_col (event_date, id, entity_id, doc)
+WITH (key_order = 'event_date, id', time_slice = '1 day', preagg = 'off',
+      paths = 'doc.items[]{key astext, score float8}');
+SELECT $$entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '') = 'open'$$ AS facts_lookup \gset
+CREATE INDEX facts_items ON facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'facts_lookup');
+SELECT state = 'ready' AND live_rows = 4096 AS serial_lookup_populated FROM sift.status('facts_items');
+serial_lookup_populated
+t
+(1 row)
+CREATE FUNCTION pg_temp.lookup_payloads(regclass) RETURNS TABLE(part_gen bigint, payload bytea)
+AS 'pg_sift', 'sift_test_derived_list_payloads' LANGUAGE C STRICT;
+SELECT array_agg(payload ORDER BY payload) AS serial_payloads
+FROM pg_temp.lookup_payloads('facts_items') \gset
+SET max_parallel_maintenance_workers = 2;
+REINDEX INDEX facts_items;
+SELECT (SELECT workers_launched > 0 FROM sift._test_build_stats()) AS launched,
+       state = 'ready' AND live_rows = 4096 AS parallel_lookup_populated
+FROM sift.status('facts_items');
+launched|parallel_lookup_populated
+t|t
+(1 row)
+SELECT array_agg(payload ORDER BY payload) = :'serial_payloads'::bytea[] AS parallel_payload_parity
+FROM pg_temp.lookup_payloads('facts_items');
+parallel_payload_parity
+t
+(1 row)
+DROP INDEX items_key;
+\set SHOW_CONTEXT never
+CREATE INDEX facts_items_unusable ON facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'facts_lookup');
+ERROR:  could not open the list_lookup cache for index "facts_items_unusable"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+\set SHOW_CONTEXT errors
+SELECT to_regclass('facts_items_unusable') IS NULL AS unusable_lookup_rejected;
+unusable_lookup_rejected
+t
+(1 row)
+DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
 DROP EXTENSION pg_sift;

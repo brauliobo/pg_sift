@@ -10,6 +10,7 @@
 
 PG_FUNCTION_INFO_V1(sift_test_derived_list);
 PG_FUNCTION_INFO_V1(sift_test_derived_list_cubes);
+PG_FUNCTION_INFO_V1(sift_test_derived_list_payloads);
 PG_FUNCTION_INFO_V1(sift_test_entity_batches);
 
 Datum
@@ -125,6 +126,25 @@ report_cubes(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired)
 	sift_derived_list_close(dl);
 }
 
+static void
+report_payload(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired pg_attribute_unused())
+{
+	uint64		len;
+	const char *data = sift_part_read_section(rel, part, SEC_DERIVED_LIST, &len);
+	bytea	   *payload;
+
+	if (data == NULL)
+		return;
+	SIFT_INVARIANT(len >= sizeof(SiftDerivedListHdr), "read the lookup payload after the snapshot header");
+	len -= sizeof(SiftDerivedListHdr);
+	payload = palloc(VARHDRSZ + len);
+	SET_VARSIZE(payload, VARHDRSZ + len);
+	memcpy(VARDATA(payload), data + sizeof(SiftDerivedListHdr), len);
+	f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(part->hdr.part_gen), PointerGetDatum(payload)}, (bool[]) {false, false});
+	pfree(payload);
+	pfree((void *) data);
+}
+
 typedef struct ListReport
 {
 	void (*part)(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired);
@@ -181,6 +201,12 @@ Datum
 sift_test_derived_list_cubes(PG_FUNCTION_ARGS)
 {
 	return report_parts(fcinfo, report_cubes, false);
+}
+
+Datum
+sift_test_derived_list_payloads(PG_FUNCTION_ARGS)
+{
+	return report_parts(fcinfo, report_payload, false);
 }
 
 #endif

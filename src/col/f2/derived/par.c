@@ -34,6 +34,7 @@ typedef struct DerivedParallel
 	pg_atomic_uint32 nrecords;
 	bool        has_lookup_view;
 	SiftDerivedListStamps lookup_stamps;
+	Size		lookup_probe_bytes;
 	pg_atomic_uint32 next;
 	pg_atomic_uint64 range_used;
 	pg_atomic_uint64 rows_rescanned;
@@ -193,6 +194,8 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 		build->lookup_view = MemoryContextAllocZero(build->guard.cx, sizeof(*build->lookup_view));
 		build->lookup_view->snapshot = w.snapshot;
 		build->lookup_view->stamps = sh->lookup_stamps;
+		if (sh->lookup_probe_bytes > 0)
+			build->lookup_view->probe = (const SiftDerivedLookupProbe *) (sh + 1);
 		build->lookup_view->cx = build->guard.cx;
 	}
 	PG_TRY();
@@ -347,8 +350,6 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	int         nworkers = refresh ? plan_create_index_workers(heapoid, indexoid) : info->ii_ParallelWorkers;
 	const SiftPreaggIndexSpec *range_spec = NULL;
-	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
-	SiftDerivedListBuildView *view = NULL;
 	SiftParLeader *ldr;
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
 	Snapshot snapshot = lookup_view != NULL ? lookup_view->snapshot : NULL;
@@ -368,21 +369,10 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	nworkers = Min(nworkers, range_spec != NULL ? (int) (parts->part.ngranules / 2) : n - 1);
 	if (nworkers < 1)
 		return false;
-	if (lookup_view == NULL && preagg != NULL && preagg->lookup.decl != NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
-
-		build->lookup_view = view = palloc_object(SiftDerivedListBuildView);
-		*view = sift_derived_list_prepare_on(&preagg->lookup);
-		lookup_view = view;
-		snapshot = view->snapshot;
-		MemoryContextSwitchTo(old);
-		if (snapshot == NULL)
-			return false;
-	}
 	if (refresh && snapshot == NULL)
 		snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	const int nranges = range_spec != NULL ? nworkers + 1 : 0;
+	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
 	const bool batched = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE && preagg->lookup.decl == NULL;
 	uint64 record_cap = preagg != NULL && n > 1 ? n : 0;
 
@@ -398,12 +388,13 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const int staged_ranges = record_cap == 0 ? nranges : 0;
 	const Size range_bytes = staged_ranges > 0 ? Min(build->budget, SIFT_PAG_AGG_CAP) : 0;
 	const Size shared_bytes = n * sizeof(*parts) + record_bytes + staged_ranges * sizeof(SiftPreaggRange) + range_bytes;
+	const Size probe_bytes = lookup_view != NULL ? lookup_view->probe_bytes : 0;
 
 	sift_f2_journal_flush();
 	ldr = sift_par_enter(concurrent);
 	PG_TRY();
 	{
-		entered = sift_par_setup(ldr, "sift_derived_build_worker", nworkers, sizeof(DerivedParallel), shared_bytes,
+		entered = sift_par_setup(ldr, "sift_derived_build_worker", nworkers, add_size(sizeof(DerivedParallel), probe_bytes), shared_bytes,
 								 snapshot);
 		if (entered)
 		{
@@ -419,10 +410,11 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			sh->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 			sh->record_cap = record_cap;
 			sh->has_lookup_view = lookup_view != NULL;
-			if (view != NULL)
-				sh->lookup_stamps = view->stamps;
-			else if (lookup_view != NULL)
+			if (lookup_view != NULL)
 				sh->lookup_stamps = lookup_view->stamps;
+			sh->lookup_probe_bytes = probe_bytes;
+			if (probe_bytes > 0)
+				memcpy(sh + 1, lookup_view->probe, probe_bytes);
 			pg_atomic_init_u32(&sh->next, 0);
 			pg_atomic_init_u32(&sh->nrecords, 0);
 			pg_atomic_init_u64(&sh->range_used, 0);

@@ -137,7 +137,8 @@ struct SiftDerivedListCache
 
 extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
 extern void sift_derived_lookup_cache_init(SiftDerivedListCache *c);
-extern bool sift_derived_lookup_btree(SiftDerivedListCache *c);
+extern SiftDerivedLookupProbe *sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size);
+extern void sift_derived_lookup_open_probe(SiftDerivedListCache *c, const SiftDerivedLookupProbe *probe);
 extern bool sift_derived_qual_direct(List *qual);
 extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
 extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx);
@@ -147,6 +148,6 @@ extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const 
 extern bool sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk, const SiftDerivedStr **out);
 extern SiftDerivedLookupEntry *sift_derived_cache_probe(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, SiftDerivedLookupEntry *scratch);
 extern uint32 sift_derived_str_hash(const char *p, uint32 len);
-extern SiftDerivedListBuildView sift_derived_cache_prepare_view(const SiftListLookupResolved *r);
+extern SiftDerivedListBuildView sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext cx);
 
 #endif

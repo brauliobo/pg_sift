@@ -60,6 +60,7 @@ typedef struct F2BuildShared
 {
 	SiftParCommon common;
 	SiftDerivedListStamps derived_stamps;
+	Size		derived_probe_offset;
 	int			nparticipants;
 	Size		sort_offset;
 	Size		range_offset;
@@ -290,6 +291,11 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 		.fuse_dp = InvalidDsaPointer
 	};
 	sh->derived_stamps = leader->derived.stamps;
+	if (leader->derived.probe_bytes > 0)
+	{
+		sh->derived_probe_offset = lay->shared_size;
+		memcpy((char *) sh + sh->derived_probe_offset, leader->derived.probe, leader->derived.probe_bytes);
+	}
 	SpinLockInit(&sh->mutex);
 	sift_par_barrier_init(&sh->phase);
 	if (lay->staged)
@@ -465,7 +471,8 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	PG_TRY();
 	{
 		layout(&lay, leader, ldr->snapshot, nworkers);
-		live = entered = sift_par_setup(ldr, "sift_f2_build_worker", nworkers, lay.shared_size, lay.parts_size, leader->derived.snapshot);
+		live = entered = sift_par_setup(ldr, "sift_f2_build_worker", nworkers,
+									  add_size(lay.shared_size, leader->derived.probe_bytes), lay.parts_size, leader->derived.snapshot);
 		if (live)
 		{
 			sh = init_shared(ldr, &lay, heap, index, info, leader, nworkers, &sort);
@@ -535,6 +542,8 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		bs->derived.snapshot = w.snapshot;
 		bs->derived.stamps = sh->derived_stamps;
+		if (sh->derived_probe_offset > 0)
+			bs->derived.probe = (const SiftDerivedLookupProbe *) ((const char *) sh + sh->derived_probe_offset);
 		bs->derived.cx = cx;
 	}
 	PG_TRY();

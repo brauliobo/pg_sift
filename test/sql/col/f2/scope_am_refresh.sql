@@ -154,6 +154,30 @@ CREATE FUNCTION pg_temp.scope_stale_chunk_move(regclass) RETURNS boolean
 AS 'pg_sift', 'sift_test_scope_stale_chunk_move' LANGUAGE C STRICT;
 SELECT 'stale chunk move releases memory', pg_temp.scope_stale_chunk_move('bridge_fused');
 
+
+CREATE TABLE orders (entity_id int, group_id int, PRIMARY KEY (entity_id, group_id));
+INSERT INTO orders VALUES (1, 1);
+CREATE TABLE events (entity_id int, event_date date, amount int) USING sift_table;
+INSERT INTO events SELECT 1, date '2025-01-01' + i, i FROM generate_series(1, 6000) i;
+VACUUM (FREEZE, ANALYZE) events;
+CREATE INDEX events_scope ON events USING sift_scope (entity_id, event_date)
+	WITH (pairs = 'orders(entity_id, group_id)', measures = 'amount', topk = '32', refresh = 'manual');
+SELECT part_gen AS old_table_gen FROM sift.parts('events') WHERE level >= 2 \gset
+DELETE FROM events WHERE amount <= 3000;
+VACUUM (FREEZE, ANALYZE, TRUNCATE false) events;
+SELECT 'table scope source retired', NOT EXISTS (SELECT FROM sift.parts('events') WHERE part_gen = :old_table_gen);
+SELECT sift._test_f2_reclaim('events') \g /dev/null
+SELECT 'table scope blocks fenced', pending_blocks > 0 FROM sift.space('events');
+WITH summary AS MATERIALIZED (
+	SELECT pg_temp.scope_storage('events', 'events_scope', 'events_scope', '', 'amount', 32, '', false) AS v
+)
+SELECT 'table scope parity', (v->>'live_rows')::int = n, (v->>'live_sum')::int = total
+FROM summary, (SELECT count(*) AS n, sum(amount) AS total FROM events) facts;
+SELECT busy FROM sift.maintain('events_scope') \g /dev/null
+SELECT sift._test_f2_reclaim('events') \g /dev/null
+SELECT 'table scope blocks reclaimed', pending_blocks = 0 FROM sift.space('events');
+
+DROP TABLE events, orders;
 DROP TABLE bridge_events, bridge_members;
 DROP TABLE scope_facts, scope_members;
 DROP EXTENSION dblink, pg_sift_test, pg_sift;

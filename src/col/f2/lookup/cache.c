@@ -599,7 +599,7 @@ derived_header(const SiftListLookupResolved *r, const SiftDerivedListBuildView *
 }
 
 SiftDerivedListBuildView
-sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
+sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext cx)
 {
 	SiftDerivedListBuildView view = {0};
 	Snapshot	snap;
@@ -625,6 +625,8 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r)
 		view.snapshot = RegisterSnapshot(snap);
 		view.owns_snapshot = true;
 		view.header = derived_header(r, &view);
+		/* Predicate normalization needs a subtransaction, which workers cannot start. */
+		view.probe = sift_derived_lookup_plan(r, snap, cx, &view.probe_bytes);
 		for (int i = 0; i < 2; i++)
 			view.stamps.journal[i] = RelationGetRelid(r->journal[i]);
 	}
@@ -704,7 +706,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 		c->snap = RegisterSnapshot(view->snapshot);
 	else
 	{
-		local = sift_derived_cache_prepare_view(r);
+		local = sift_derived_cache_prepare_view(r, cx);
 		view = &local;
 		c->snap = local.snapshot;
 		if (!c->snap)
@@ -713,7 +715,10 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	c->h = derived_header(r, view);
 	if (!entity_open_index(c))
 		goto fail;
-	if (!sift_derived_lookup_btree(c) || (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES))
+	if (view->probe == NULL)
+		goto fail;
+	sift_derived_lookup_open_probe(c, view->probe);
+	if (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES)
 		goto fail;
 	c->str_pool = str_pool_create(c->str_cx, 64, NULL);
 	if (!c->entity_idx && !scan_entity_fallback(c))
