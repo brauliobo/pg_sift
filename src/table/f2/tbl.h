@@ -303,7 +303,6 @@ extern bool sift_tbl_f2_vis_scan_dirty_row(SiftTblVis *v, SiftF2Store **store, S
 extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid);
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
-extern SiftPendDelIndex *sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap);
 extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
 
 /* SERIALIZABLE */
@@ -367,7 +366,7 @@ extern void sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data);
 extern void sift_tbl_f2_index_fetch_end(struct IndexFetchTableData *data);
 extern bool sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, bool *call_again, bool *all_dead);
 extern uint64 sift_tbl_f2_fetch_order(struct IndexFetchTableData *scan, const ItemPointerData *tid);
-extern void sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, TupleTableSlot *slot);
+extern bool sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, SiftF2Loc *loc, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 
 /* The callbacks of a row run in the context of the statement, where what a row allocates stays until the statement ends: each runs in a context of its own, gone with the row */

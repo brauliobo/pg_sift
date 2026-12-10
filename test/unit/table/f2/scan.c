@@ -16,6 +16,7 @@
 #include "test/common/bench.h"
 
 #include "table/f2/scan.c"
+#include "table/f2/page.c"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 MemoryContext TopTransactionContext = (MemoryContext) 1;
@@ -153,7 +154,7 @@ sift_tbl_f2_predicate_point(Relation rel, uint64 tid, Snapshot snap)
 }
 
 SiftPendDelIndex *
-sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap)
+sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap)
 {
 	return NULL;
 }
@@ -161,6 +162,12 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 void
 sift_pdel_idx_free(SiftPendDelIndex *px)
 {
+}
+
+const SiftPlanSnapshot *
+sift_col_delta_scan_set_view(SiftColDeltaScan *ds, const SiftPlanSnapshot *view)
+{
+	return view;
 }
 
 const SiftColDeltaGranMap *
@@ -220,12 +227,26 @@ sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb)
 	page_held--;
 }
 
+SiftF2TidScan *
+sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx)
+{
+	return NULL;
+}
+
+const SiftPlanSnapshot *
+sift_f2_tid_scan_view(const SiftF2TidScan *scan)
+{
+	return fake_view;
+}
+
 void
 sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg)
 {
 	SiftPartitionEntry entry = {.part_id = 1};
 
-	(void) cb(&page_gb, &entry, arg);
+	SiftPartTailView tail = {.pd_head = InvalidBlockNumber};
+
+	(void) cb(&page_gb, &entry, &tail, arg);
 }
 
 /* Every version of every offset, in order of offset; then the offsets of a bitmap, those out of a block left out */
@@ -233,7 +254,7 @@ static void
 check_page_versions(void)
 {
 	SiftTblF2Scan s = {0};
-	SiftTblF2Page pg = {.owner = CurrentMemoryContext,.cx = AllocSetContextCreate(CurrentMemoryContext, "page", ALLOCSET_SMALL_SIZES)};
+	SiftTblF2Page pg = {.vis = &s.vis,.owner = CurrentMemoryContext,.cx = AllocSetContextCreate(CurrentMemoryContext, "page", ALLOCSET_SMALL_SIZES)};
 	static const OffsetNumber offs[] = {0, 1, 5, PAGE_OFFS, PAGE_OFFS + 1, PG_UINT16_MAX};
 	OffsetNumber prev = 0;
 
@@ -241,7 +262,7 @@ check_page_versions(void)
 	for (int v = 0; v < PAGE_VERSIONS; v++)
 		for (int o = 1; o <= PAGE_OFFS; o++)
 			page_tids[v * PAGE_OFFS + o - 1] = ((uint64) PAGE_VBLOCK << 16) | (uint64) o;
-	page_load(&s, PAGE_VBLOCK, NULL, -1);
+	page_load(&pg, PAGE_VBLOCK, NULL, -1);
 	SIFT_CHECKF(pg.n == PAGE_OFFS * PAGE_VERSIONS, "a page of %d versions holds %u", PAGE_OFFS * PAGE_VERSIONS, pg.n);
 	SIFT_CHECKF(page_held == (int) pg.n, "%d granule references held for %u rows", page_held, pg.n);
 	for (uint32 i = 0; i < pg.n; i++)
@@ -250,10 +271,10 @@ check_page_versions(void)
 		prev = pg.rows[i].off;
 	}
 	SIFT_CHECK(sift_tbl_f2_scan_page_max_off(&s.base) == PAGE_OFFS);
-	page_load(&s, PAGE_VBLOCK, offs, lengthof(offs));
+	page_load(&pg, PAGE_VBLOCK, offs, lengthof(offs));
 	SIFT_CHECKF(pg.n == 3 * PAGE_VERSIONS, "the 3 offsets of a block of the bitmap read %u rows", pg.n);
 	SIFT_CHECK(!sift_tbl_f2_scan_page_seek(&s.base, 2) && sift_tbl_f2_scan_page_seek(&s.base, 5) && pg.rows[pg.pos].off == 5);
-	page_drop(&pg, false);
+	page_clear(&pg);
 	SIFT_CHECKF(page_held == 0, "%d granule references left after the page went", page_held);
 }
 
@@ -263,7 +284,9 @@ main(void)
 	enum { NPARTS = 20, GRANULES_PER_PART = 125000 };
 	RelationData rel = {.rd_id = 12345};
 	SiftPlanSnapshot view = {0};
-	SiftPartitionEntry part_entry = {.part_id = 1};
+	SiftPartitionEntry part_entry = {.part_id = 1,.flags = SIFT_PARTENTRY_HAS_COL_DELTA};
+	SiftColDeltaDirEntry cd_entries[5] = {{.blkno = 42}};
+	SiftPartTailView tail = {.has_col_delta = true,.cd_entries = cd_entries,.ncd_entries = lengthof(cd_entries)};
 	SiftPartDesc *descs;
 	SiftPlanPartList partlist = {0};
 	Size		est,
@@ -285,6 +308,7 @@ main(void)
 	view.npartitions = 1;
 	view.partitions = &part_entry;
 	view.partlists = &partlist;
+	view.tails = &tail;
 	fake_view = &view;
 
 	est = sift_tbl_f2_parallelscan_estimate(&rel);
@@ -293,6 +317,10 @@ main(void)
 	len = sift_tbl_f2_parallelscan_initialize(&rel, pscan);
 	SIFT_CHECKF(len <= est, "initialize len %zu exceeds estimate %zu", len, est);
 	par = (SiftTblF2Parallel *) pscan;
+	cd_entries[0].blkno = 43;
+	SIFT_CHECK(par_parts(par)[0].cd_nentries == lengthof(cd_entries));
+	SIFT_CHECK(par_parts(par)[NPARTS - 1].cd_off == par_parts(par)[0].cd_off);
+	SIFT_CHECK(((SiftColDeltaDirEntry *) ((char *) par + par_parts(par)[0].cd_off))[0].blkno == 42);
 	SIFT_CHECKF(last_morsel_parts == par->nunits, "morsel queue parts match nunits");
 	SIFT_CHECKF(last_morsel_total == (uint64) NPARTS * GRANULES_PER_PART, "total granules preserved (%llu)", (unsigned long long) last_morsel_total);
 	pfree(pscan);

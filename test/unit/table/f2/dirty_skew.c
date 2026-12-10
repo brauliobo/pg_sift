@@ -128,6 +128,11 @@ sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead)
 	return NULL;
 }
 
+void
+sift_test_phase_wait(int phase pg_attribute_unused())
+{
+}
+
 bool
 sift_stage_find_delete(Relation rel pg_attribute_unused(), uint64 tid pg_attribute_unused(),
 					   TransactionId *xmax pg_attribute_unused(), CommandId *cmax pg_attribute_unused(),

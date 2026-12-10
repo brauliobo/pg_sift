@@ -4,6 +4,9 @@
  * check-memory: allow-allocs the granule and frame caches are bounded by sift.backend_cache_kb and core/cachebudget.h
  */
 #include "postgres.h"
+#include "fmgr.h"
+
+#include "access/table.h"
 
 #include "lib/ilist.h"
 #include "utils/hsearch.h"
@@ -12,8 +15,12 @@
 
 #include "col/f2/gbuf/int.h"
 #include "core/cachebudget.h"
+#include "core/f2/meta.h"
+#include "core/catname.h"
+#include "table/dispatch.h"
 #include "table/f2/gcache.h"
 #include "table/f2/row/pack.h"
+#include "table/f2/tbl.h"
 
 typedef struct GKey
 {
@@ -833,3 +840,50 @@ sift_f2_locate_cached_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2L
 {
 	return sift_f2_locate_read(rel, store, tid, sift_f2_gcache_get, loc);
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_f2_locate_ref);
+Datum
+sift_test_f2_locate_ref(PG_FUNCTION_ARGS)
+{
+	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	ItemPointer tid = (ItemPointer) PG_GETARG_POINTER(1);
+	SiftF2Loc	loc;
+	bool		found;
+
+	sift_tbl_require(rel);
+	found = sift_f2_locate_published(rel, sift_f2_store_open(rel), sift_tbl_tid_pack(tid), &loc);
+
+	if (found)
+		sift_f2_gbuf_unref(loc.gb);
+	table_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(found);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_wait_meta_cleanup);
+Datum
+sift_test_f2_wait_meta_cleanup(PG_FUNCTION_ARGS)
+{
+	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Buffer		buf;
+
+	sift_tbl_require(rel);
+	buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO);
+	LockBufferForCleanup(buf);
+	UnlockReleaseBuffer(buf);
+	table_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(true);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_gcache_refs);
+Datum
+sift_test_f2_gcache_refs(PG_FUNCTION_ARGS)
+{
+	dlist_iter	it;
+	int64		refs = 0;
+
+	dlist_foreach(it, &gcache_lru)
+		refs += dlist_container(GEntry, lru, it.cur)->gb->refcnt - 1;
+	PG_RETURN_INT64(refs);
+}
+#endif

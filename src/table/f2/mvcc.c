@@ -18,6 +18,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"
+#include "core/f2/gate.h"
 #include "core/f2/vis.h"
 #include "core/horizon.h"
 #include "table/f2/chain_cache.h"
@@ -126,15 +127,6 @@ sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head
 	return px;
 }
 
-SiftPendDelIndex *
-sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap)
-{
-	SiftPartTailView tv;
-
-	sift_part_tail_read(rel, entry, &tv);
-	return sift_tbl_f2_pending_index_head(rel, entry->part_id, tv.pd_head, snap);
-}
-
 /* The snapshot sees the row at tid deleted by a pending delete of the partition or by one the transaction has not written yet: two lookups by address, none of them reads the chain again */
 bool
 sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid)
@@ -149,6 +141,7 @@ sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 
 		return false;
 	if (sift_stage_find_delete(v->rel, tid, &xmax, &cmax, &has_succ, &succ) && change_visible(v, xmax, cmax, false))
 		return true;
+	SIFT_F2_GATE(SIFT_F2_GATE_POINT_DELETE);
 	log = sift_pend_del_log(v->rel, entry, v->snap->curcid == v->pd_cid ? v->pd_epoch : 0);
 	for (int i = log != NULL ? sift_pend_del_log_newest(log, tid) : -1; i >= 0; i = sift_pend_del_log_prev(log, i))
 	{
@@ -465,21 +458,19 @@ page_pdel_bytes(const PagePdelEntry *e)
 }
 
 static const SiftPendDelIndex *
-page_pdel_get(SiftTblPagePdel *pdel, const SiftPartitionEntry *entry, SiftTblVis *vis, MemoryContext cx)
+page_pdel_get(SiftTblPagePdel *pdel, uint64 part_id, BlockNumber pd_head, SiftTblVis *vis, MemoryContext cx)
 {
 	PagePdelKey key;
 	PagePdelEntry *e;
-	SiftPartTailView tv;
 
-	sift_part_tail_read(vis->rel, entry, &tv);
 	memset(&key, 0, sizeof(key));
-	key.part_id = entry->part_id;
-	key.head = tv.pd_head;
+	key.part_id = part_id;
+	key.head = pd_head;
 	e = hash_search(pdel->entries, &key, HASH_FIND, NULL);
 	if (e == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		SiftPendDelIndex *index = sift_tbl_f2_pending_index_head(vis->rel, entry->part_id, tv.pd_head, vis->snap);
+		SiftPendDelIndex *index = sift_tbl_f2_pending_index_head(vis->rel, part_id, pd_head, vis->snap);
 
 		MemoryContextSwitchTo(old);
 		e = hash_search(pdel->entries, &key, HASH_ENTER, NULL);
@@ -560,10 +551,10 @@ page_all_visible(PageFilter *f, SiftF2GranuleBuf *gb, const SiftPendDelIndex *in
 }
 
 static bool
-filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), void *arg)
+filter_granule(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg)
 {
 	PageFilter *f = arg;
-	const SiftPendDelIndex *index = page_pdel_get(f->pdel, entry, f->vis, f->pdel_cx);
+	const SiftPendDelIndex *index = page_pdel_get(f->pdel, entry->part_id, tail->pd_head, f->vis, f->pdel_cx);
 	const uint64 *tids;
 
 	if (page_all_visible(f, gb, index))
@@ -610,25 +601,45 @@ sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTb
 	{
 		uint64		ver;
 		bool		retry = false;
-		bool		ok;
+		bool volatile ok = false;
 
 		*store = sift_f2_store_open(rel);
 		ver = sift_vis_f2_manifest_now(rel);
 		if (!sift_tbl_f2_locate_or_wait(rel, *store, tid, snapshot, loc, waiting))
-			return *waiting;
+		{
+			if (*waiting || sift_vis_f2_manifest_now(rel) == ver)
+				return *waiting;
+			CHECK_FOR_INTERRUPTS();
+			continue;
+		}
 		if (hold_gb)
 			loc->gb = sift_f2_gbuf_hold(loc->gb);
-		SIFT_POINT("sift-fetch-located");
-		ok = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
-			sift_tbl_f2_vis_dirty_point(vis, loc->gb, loc->row, &loc->entry, ver, &retry) :
-			sift_tbl_f2_vis_point(vis, loc->gb, loc->row, &loc->entry);
+		PG_TRY();
+		{
+			bool		visible;
+
+			SIFT_POINT("sift-fetch-located");
+			visible = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
+				sift_tbl_f2_vis_dirty_point(vis, loc->gb, loc->row, &loc->entry, ver, &retry) :
+				sift_tbl_f2_vis_point(vis, loc->gb, loc->row, &loc->entry);
+
+			retry |= sift_vis_f2_manifest_now(rel) != ver;
+			ok = visible && !retry;
+		}
+		PG_FINALLY();
+		{
+			if (!ok)
+			{
+				if (hold_gb)
+					sift_f2_gbuf_unhold(loc->gb);
+				else
+					sift_f2_gbuf_unref(loc->gb);
+				loc->gb = NULL;
+			}
+		}
+		PG_END_TRY();
 		if (!ok)
 		{
-			if (hold_gb)
-				sift_f2_gbuf_unhold(loc->gb);
-			else
-				sift_f2_gbuf_unref(loc->gb);
-			loc->gb = NULL;
 			if (retry)
 			{
 				CHECK_FOR_INTERRUPTS();

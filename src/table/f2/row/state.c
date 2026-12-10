@@ -15,6 +15,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/meta.h"
 #include "col/f2/l0/stage.h"
+#include "core/f2/gate.h"
 #include "core/f2/vis.h"
 #include "core/horizon.h"
 #include "table/f2/chain_cache.h"
@@ -346,14 +347,17 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 			sift_tbl_tid_unpack(&tmfd->ctid, tid);
 			return TM_Deleted;
 		}
-		if (raised)
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
+		SIFT_F2_GATE(SIFT_F2_GATE_ROW_STATE);
+		retry = sift_vis_f2_manifest_now(rel) != ver;
+		if (!retry && raised)
 		{
 			SiftRowState rs = sift_tbl_f2_row_raw_versions(rel, tid, &loc, ver, &retry);
 
 			if (!retry)
 				res = sift_row_state_result(&rs, cid, tmfd, tid);
 		}
-		if (!retry && res == TM_Ok && delta_snapshot != NULL && (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		if (!retry && res == TM_Ok && delta_snapshot != NULL)
 		{
 			SiftColDeltaVerdict v = sift_col_delta_modify_verdict(rel, &loc, tid, cid, delta_snapshot);
 
@@ -365,12 +369,11 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 				tmfd->cmax = v.cmax;
 				sift_tbl_tid_unpack(&tmfd->ctid, tid);
 			}
-			if (sift_vis_f2_manifest_now(rel) != ver)
-				retry = true;
+			retry = sift_vis_f2_manifest_now(rel) != ver;
 		}
 		if (retry)
 		{
-			sift_f2_gbuf_unref(loc.gb);
+			sift_f2_gbuf_unhold(loc.gb);
 			CHECK_FOR_INTERRUPTS();
 			continue;
 		}
@@ -380,12 +383,9 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 	if (res == TM_Ok && acked && locked != NULL)
 		sift_epq_ack_drop(&rel->rd_locator, tid, cid);
 	if (res == TM_Ok && locked != NULL)
-	{
-		loc.gb = sift_f2_gbuf_hold(loc.gb);
 		*locked = loc;
-	}
 	else
-		sift_f2_gbuf_unref(loc.gb);
+		sift_f2_gbuf_unhold(loc.gb);
 	return res;
 }
 

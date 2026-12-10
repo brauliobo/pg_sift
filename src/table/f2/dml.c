@@ -22,6 +22,7 @@
 
 #include "col/f2/l0/slab.h"
 #include "core/dispatch.h"
+#include "core/f2/gate.h"
 #include "core/f2/vm_xlog.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -556,7 +557,12 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 	if (published || sift_spec_int_keys(&store->spec) > 0)
 	{
 		old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
-		sift_tbl_f2_store_locked_row(rel, store, &loc, old);
+		if (!sift_tbl_f2_store_locked_row(rel, store, &loc, old))
+		{
+			sift_f2_gbuf_unhold(loc.gb);
+			ExecDropSingleTupleTableSlot(old);
+			return TM_Deleted;
+		}
 		key_of_slot(store, old, packed, key);
 	}
 	else
@@ -638,10 +644,16 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 
 	if (!sift_f2_locate_cached_read(rel, store, old_packed, &loc))
 		return TM_Deleted;
-	init_gb = sift_f2_gbuf_hold(loc.gb);
+	loc.gb = sift_f2_gbuf_hold(loc.gb);
 	old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
 	/* A change to an index key always makes a new TID; the key is compared as the row reads now, through a column delta written before its index */
-	sift_tbl_f2_store_locked_row(rel, store, &loc, old);
+	if (!sift_tbl_f2_store_locked_row(rel, store, &loc, old))
+	{
+		sift_f2_gbuf_unhold(loc.gb);
+		ExecDropSingleTupleTableSlot(old);
+		return TM_Deleted;
+	}
+	init_gb = loc.gb;
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
 	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
 	sift_f2_gbuf_unhold(init_gb);
@@ -668,7 +680,13 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 		}
 		loc.gb = sift_f2_gbuf_hold(loc.gb);
 	}
-	sift_tbl_f2_store_locked_row(rel, store, &loc, old);
+	SIFT_F2_GATE(SIFT_F2_GATE_LOCKED_FETCH);
+	if (!sift_tbl_f2_store_locked_row(rel, store, &loc, old))
+	{
+		sift_f2_gbuf_unhold(loc.gb);
+		ExecDropSingleTupleTableSlot(old);
+		return TM_Deleted;
+	}
 	sift_col_delta_plan(rel, store, &loc, old, slot, &patch);
 	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(otid));

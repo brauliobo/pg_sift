@@ -215,9 +215,9 @@ row_in_granule(SiftF2GranuleBuf *gb, uint64 tid)
 typedef struct PackedFetch
 {
 	SiftTblF2Fetch *f;
-	Snapshot	snapshot;
 	TupleTableSlot *slot;
 	uint64		tid;
+	uint64		manifest_ver;
 	bool		found;			/* the row is in the slot */
 } PackedFetch;
 
@@ -234,7 +234,7 @@ packed_inserted(SiftTblF2Fetch *f, const SiftF2PartPin *pin, const SiftGranuleDe
 
 /* Whether the row is there for the snapshot, as sift_tbl_f2_vis_row decides it for a row of a granule that has no versions of its own */
 static bool
-packed_visible(SiftTblF2Fetch *f, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 granule_id, uint64 tid, Snapshot snapshot)
+packed_visible(SiftTblF2Fetch *f, SiftF2PartPin *pin, const SiftPartitionEntry *entry, uint32 granule_id, uint64 tid)
 {
 	if (!packed_inserted(f, pin, &pin->gdir[granule_id]) || sift_f2_pin_dv_granule(f->vis.rel, pin, granule_id) != NULL)
 		return false;
@@ -247,21 +247,30 @@ packed_store(PackedFetch *p, SiftF2PartPin *pin, const SiftPartitionEntry *entry
 {
 	SiftTblF2Fetch *f = p->f;
 	Relation	rel = f->base.rel;
-	SiftF2GranuleBuf *gb = NULL;
+	SiftF2GranuleBuf *volatile gb = NULL;
 	const SiftColDeltaGranMap *gm = NULL;
 
-	if (!packed_visible(f, pin, entry, hit->granule_id, p->tid, p->snapshot))
+	if (!packed_visible(f, pin, entry, hit->granule_id, p->tid) || sift_vis_f2_manifest_now(rel) != p->manifest_ver)
 		return;
-	if (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA)
+	PG_TRY();
 	{
-		gb = sift_f2_gcache_get(rel, f->store, pin, hit->granule_id);
-		gm = sift_col_delta_scan_map(f->delta, entry, gb);
+		if (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA)
+			gb = sift_f2_gcache_get(rel, f->store, pin, hit->granule_id);
+		if (gb == NULL || sift_col_delta_scan_point(f->delta, entry, gb, p->manifest_ver, &gm))
+		{
+			sift_f2_slot_store_packed(p->slot, rel, f->store, pin, hit->granule_id,
+									 (uint16) (hit->row_idx - pin->gdir[hit->granule_id].row_base),
+									 sift_f2_gcache_row_pack_block(rel, pin, hit->row_idx / SIFT_ROW_PACK_ROWS), hit->row_idx % SIFT_ROW_PACK_ROWS,
+									 p->tid, gb, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx);
+			p->found = true;
+		}
 	}
-	sift_f2_slot_store_packed(p->slot, rel, f->store, pin, hit->granule_id, (uint16) (hit->row_idx - pin->gdir[hit->granule_id].row_base), sift_f2_gcache_row_pack_block(rel, pin, hit->row_idx / SIFT_ROW_PACK_ROWS),
-							  hit->row_idx % SIFT_ROW_PACK_ROWS, p->tid, gb, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx);
-	if (gb != NULL)
-		sift_f2_gbuf_unref(gb);
-	p->found = true;
+	PG_FINALLY();
+	{
+		if (gb != NULL)
+			sift_f2_gbuf_unref(gb);
+	}
+	PG_END_TRY();
 }
 
 /* The row of the address among the rows the hash names: true when it is one of them, whether or not the snapshot sees it (the granule path decides that again) */
@@ -287,9 +296,9 @@ packed_hit(SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHas
 }
 
 static bool
-fetch_packed(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot)
+fetch_packed(SiftTblF2Fetch *f, uint64 tid, TupleTableSlot *slot)
 {
-	PackedFetch p = {.f = f,.snapshot = snapshot,.slot = slot,.tid = tid};
+	PackedFetch p = {.f = f,.slot = slot,.tid = tid,.manifest_ver = sift_vis_f2_manifest_now(f->base.rel)};
 
 	f->store = sift_f2_store_open(f->base.rel);
 	return sift_f2_locate_packed(f->base.rel, f->store, tid, packed_hit, &p) && p.found;
@@ -346,41 +355,53 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	row = f->gb != NULL && snapshot->snapshot_type == SNAPSHOT_MVCC && !f->vis.serializable &&
-		!sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
-	if (row >= 0)
+	for (;;)
 	{
-		SIFT_POINT("sift-fetch-located");
-		if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
-			return false;
-	}
-	else
-	{
-		SiftF2Loc	loc;
-		bool		waiting;
+		row = f->gb != NULL && snapshot->snapshot_type == SNAPSHOT_MVCC && !f->vis.serializable &&
+			!sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
+		if (row >= 0)
+		{
+			SIFT_POINT("sift-fetch-located");
+			if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
+			{
+				if (f->gb_version == sift_vis_f2_manifest_now(rel))
+					return false;
+				fetch_drop_granule(f);
+				CHECK_FOR_INTERRUPTS();
+				continue;
+			}
+		}
+		else
+		{
+			SiftF2Loc	loc;
+			bool		waiting;
 
-		if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, snapshot, slot))
-			return true;
+			if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, slot))
+				return true;
+			fetch_drop_granule(f);
+			if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting))
+				return false;
+			if (waiting)
+			{
+				sift_tbl_f2_staged_stub(slot, tid);
+				return true;
+			}
+			f->gb = loc.gb;
+			if (!f->held)
+			{
+				f->gb->ext_holds++;
+				f->gb_ext_held = true;
+			}
+			f->entry = loc.entry;
+			row = loc.row;
+		}
+		if (sift_col_delta_scan_point(f->delta, &f->entry, f->gb, f->gb_version, &gm))
+			break;
 		fetch_drop_granule(f);
-		if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting))
-			return false;
-		if (waiting)
-		{
-			sift_tbl_f2_staged_stub(slot, tid);
-			return true;
-		}
-		f->gb = loc.gb;
-		if (!f->held)
-		{
-			f->gb->ext_holds++;
-			f->gb_ext_held = true;
-		}
-		f->entry = loc.entry;
-		row = loc.row;
+		CHECK_FOR_INTERRUPTS();
 	}
-	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
 	sift_f2_slot_store(slot, rel, f->store, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
 	return true;
 }
@@ -477,20 +498,36 @@ sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snap
 	return found;
 }
 
-void
-sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, TupleTableSlot *slot)
+bool
+sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, SiftF2Loc *loc, TupleTableSlot *slot)
 {
-	SiftColDeltaPartMap *map = NULL;
-	const SiftColDeltaGranMap *gm = NULL;
+	SiftTblF2Fetch *f = tx_fetch_for(rel);
+	const SiftColDeltaGranMap *gm;
+	uint64		tid = sift_f2_gbuf_tids(loc->gb)[loc->row];
 
-	if ((loc->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 &&
-		loc->gb->pin != NULL && loc->gb->pin->part_gen != 0)
+	fetch_snapshot(f, SnapshotAny);
+	for (int retry = 0; retry < 8; retry++)
 	{
-		SiftTblF2Fetch *f = tx_fetch_for(rel);
+		SiftF2Loc	now;
+		uint64		ver;
 
-		fetch_snapshot(f, SnapshotAny);
-		gm = sift_col_delta_scan_map(f->delta, &loc->entry, loc->gb);
-		map = sift_col_delta_scan_part_map(f->delta);
+		if (sift_col_delta_scan_point(f->delta, &loc->entry, loc->gb, 0, &gm))
+		{
+			sift_f2_slot_store(slot, rel, store, loc->gb, loc->row, sift_col_delta_scan_part_map(f->delta), gm, CurrentMemoryContext, NULL);
+			return true;
+		}
+		CHECK_FOR_INTERRUPTS();
+		ver = sift_vis_f2_manifest_now(rel);
+		if (sift_f2_locate_cached_read(rel, store, tid, &now))
+		{
+			now.gb = sift_f2_gbuf_hold(now.gb);
+			sift_f2_gbuf_unhold(loc->gb);
+			*loc = now;
+		}
+		else if (sift_vis_f2_manifest_now(rel) == ver)
+			return false;
 	}
-	sift_f2_slot_store(slot, rel, store, loc->gb, loc->row, map, gm, CurrentMemoryContext, NULL);
+	ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+					errmsg("sift table \"%s\": row moved repeatedly during materialization", RelationGetRelationName(rel))));
+	return false;
 }

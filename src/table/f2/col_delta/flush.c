@@ -296,16 +296,22 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 		cur_tid = fallback_cur_tid(&remapped, orig_tid);
 		if (!sift_f2_locate_cached_read(rel, store, cur_tid, &loc))
 			continue;
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
 		if (TransactionIdIsCurrentTransactionId(sift_row_state_at(rel, cur_tid, &loc).xmax))
 		{
 			SIFT_INVARIANT(sift_stage_delete_sub(st, cur_tid) <= it->subxid, "a staged column delta is older than the delete of its row by a later savepoint");
-			sift_f2_gbuf_unref(loc.gb);
+			sift_f2_gbuf_unhold(loc.gb);
 			continue;
 		}
 		old = MemoryContextSwitchTo(rowcx);
-		sift_tbl_f2_store_locked_row(rel, store, &loc, f2slot);
+		if (!sift_tbl_f2_store_locked_row(rel, store, &loc, f2slot))
+		{
+			MemoryContextSwitchTo(old);
+			sift_f2_gbuf_unhold(loc.gb);
+			continue;
+		}
 		slot_getallattrs(f2slot);
-		sift_f2_gbuf_unref(loc.gb);
+		sift_f2_gbuf_unhold(loc.gb);
 		ExecClearTuple(vslot);
 		memcpy(vslot->tts_values, f2slot->tts_values, sizeof(Datum) * desc->natts);
 		memcpy(vslot->tts_isnull, f2slot->tts_isnull, sizeof(bool) * desc->natts);
