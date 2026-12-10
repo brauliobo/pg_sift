@@ -60,8 +60,8 @@ rrd_owner | DROP TABLE rrd2.docs
 rrd_owner | DROP VIEW rrd.plain_v
 rrd_owner | DROP TABLE rrd.plain
 $$);
- n  |   role    |                                                  stmt                                                  |                    result                    
-----+-----------+--------------------------------------------------------------------------------------------------------+----------------------------------------------
+ n  |   role    |                                                  stmt                                                  |                         result                         
+----+-----------+--------------------------------------------------------------------------------------------------------+--------------------------------------------------------
   1 | rrd_owner | CREATE TABLE rrd.plain (id int, body text)                                                             | ok
   2 | rrd_owner | CREATE VIEW rrd.plain_v AS SELECT id FROM rrd.plain                                                    | ok
   3 | rrd_owner | CREATE TABLE rrd.docs (id int PRIMARY KEY, body text, g int, v float8, doc jsonb)                      | ok
@@ -309,8 +309,8 @@ rrd_owner | ALTER TABLE rrd.child INHERIT rrd.base
 rrd_owner | DROP TABLE rrd.child
 rrd_owner | DROP TABLE rrd.base
 $$);
- n  |    role    |                                             stmt                                              |                    result                    
-----+------------+-----------------------------------------------------------------------------------------------+----------------------------------------------
+ n  |    role    |                                             stmt                                              |                          result                          
+----+------------+-----------------------------------------------------------------------------------------------+----------------------------------------------------------
   1 | rrd_owner  | CREATE TABLE rrd.part (id int, body text, g int) PARTITION BY RANGE (id)                      | ok
   2 | rrd_owner  | CREATE TABLE rrd.part_1 PARTITION OF rrd.part FOR VALUES FROM (0) TO (100)                    | ok
   3 | rrd_owner  | CREATE TABLE rrd.part_2 PARTITION OF rrd.part FOR VALUES FROM (100) TO (200) USING sift_table | ok

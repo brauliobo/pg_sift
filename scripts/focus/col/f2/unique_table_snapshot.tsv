@@ -1,0 +1,1 @@
+col/f2/unique_table_snapshot	src/col/f2/build/build.c:read_ended src/table/f2/row/state.c:sift_row_state_read
