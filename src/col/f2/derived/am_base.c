@@ -12,6 +12,7 @@
 #include "col/f2/derived/derived.h"
 #include "utils/builtins.h"
 #include "col/f2/f2.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/proj/proj.h"
 #include "core/catalog.h"
@@ -101,13 +102,26 @@ sift_derived_part_id(Relation index)
 }
 
 static bool
-derived_validate_spec(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
+derived_validate_spec(Relation heap, Relation index, const SiftDerivedBase *base, bool creating, bool async_build)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
+	const void *spec;
 
 	if (ops->validate != NULL)
 		return ops->validate(index, base, creating);
-	return ops->prepare(heap, index, base, creating) != NULL;
+	spec = ops->prepare(heap, index, base, creating);
+	if (spec != NULL && async_build && ops->kind == SIFT_AM_PREAGG)
+	{
+		const SiftPreaggIndexSpec *preagg = spec;
+
+		if (preagg->lookup.decl != NULL)
+		{
+			SiftDerivedListBuildView view = sift_derived_list_prepare_on(&preagg->lookup);
+
+			sift_derived_list_view_end(&view);
+		}
+	}
+	return spec != NULL;
 }
 
 void
@@ -118,7 +132,7 @@ sift_derived_alter(Relation heap, Relation index, bool rebind)
 
 	if (base.rel != NULL)
 	{
-		(void) derived_validate_spec(heap, index, &base, true);
+		(void) derived_validate_spec(heap, index, &base, true, false);
 		sift_derived_depend(index, old, base.rel);
 		sift_derived_base_close(&base, heap);
 	}
@@ -145,7 +159,7 @@ sift_derived_drop_bases(Relation heap, List *drop, bool concurrent)
 		{
 			SiftDerivedBase base = sift_derived_choose_base(heap, index, drop, false, false);
 
-			if (base.rel != NULL && derived_validate_spec(heap, index, &base, false))
+			if (base.rel != NULL && derived_validate_spec(heap, index, &base, false, false))
 			{
 				sift_derived_depend(index, old, base.rel);
 				if (concurrent)
@@ -278,7 +292,7 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_f2_progress_heap(heap);
 	if (base.rel == NULL)
 		base = sift_derived_choose_base(heap, index, NIL, true, true);
-	(void) derived_validate_spec(heap, index, &base, true);
+	(void) derived_validate_spec(heap, index, &base, true, !sync);
 	if (ops->prepare_build != NULL)
 		ops->prepare_build(heap, index, info);
 	sift_derived_depend(index, old, base.rel);

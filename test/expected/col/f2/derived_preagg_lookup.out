@@ -694,7 +694,67 @@ SELECT to_regclass('new_facts_l0_lookup') IS NULL AS l0_lookup_rejected;
 l0_lookup_rejected
 t
 (1 row)
-DROP TABLE new_facts;
+CREATE TABLE empty_facts (LIKE facts);
+CREATE INDEX empty_facts_col ON empty_facts USING sift_col (event_date, id, entity_id, doc)
+WITH (key_order = 'event_date, id', time_slice = '1 day', preagg = 'off',
+      paths = 'doc.items[]{key astext, score float8}');
+\set SHOW_CONTEXT never
+SELECT format($ddl$CREATE INDEX%s %I ON %I USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = %L)$ddl$, modifier, base || suffix, base, :'facts_lookup')
+FROM (VALUES ('facts'), ('empty_facts'), ('new_facts')) AS bases(base)
+CROSS JOIN (VALUES ('', '_items_async'), (' CONCURRENTLY', '_items_async_cic')) AS modes(modifier, suffix)
+ORDER BY base, suffix \gexec
+CREATE INDEX empty_facts_items_async ON empty_facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "empty_facts_items_async"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+CREATE INDEX CONCURRENTLY empty_facts_items_async_cic ON empty_facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "empty_facts_items_async_cic"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+CREATE INDEX facts_items_async ON facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "facts_items_async"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+CREATE INDEX CONCURRENTLY facts_items_async_cic ON facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "facts_items_async_cic"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+CREATE INDEX new_facts_items_async ON new_facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "new_facts_items_async"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+CREATE INDEX CONCURRENTLY new_facts_items_async_cic ON new_facts USING sift_preagg (entity_id)
+WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
+        where lower(state || '''') = ''open''')
+ERROR:  could not open the list_lookup cache for index "new_facts_items_async_cic"
+HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
+\set SHOW_CONTEXT errors
+SELECT to_regclass('facts_items_async') IS NULL
+   AND to_regclass('empty_facts_items_async') IS NULL
+   AND to_regclass('new_facts_items_async') IS NULL AS async_lookup_rejected;
+async_lookup_rejected
+t
+(1 row)
+SELECT count(*) = 3 AND bool_and(NOT indisready AND NOT indisvalid) AS concurrent_async_lookup_rejected
+FROM pg_index WHERE indexrelid IN ('facts_items_async_cic'::regclass,
+    'empty_facts_items_async_cic'::regclass, 'new_facts_items_async_cic'::regclass);
+concurrent_async_lookup_rejected
+t
+(1 row)
+DROP TABLE new_facts, empty_facts;
 DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
