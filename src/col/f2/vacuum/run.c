@@ -621,7 +621,8 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	PG_TRY();
 	{
 		if (cd_written != NULL && sift_manifest_find_entry(rel, initial->part_id, initial->key_lo, &e) &&
-			sift_f2_vac_has_high_cd(rel, &e))
+			(e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 &&
+			sift_manifest_read_col_delta(rel, &e).npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
 			step = sift_f2_vac_fold_high_cd(rel, spec, &e, horizon, cut, cx, cd_written, false, &progress);
 		while (step == SIFT_MSTEP_DONE)
 		{

@@ -393,12 +393,22 @@ sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc
 	return hash_search(pins.by_key, &key, HASH_FIND, NULL) != NULL;
 }
 
+static bool pin_cache_off;
+
+void
+sift_f2_pin_cache_off(bool off)
+{
+	pin_cache_off = off;
+}
+
 SiftF2PartPin *
 sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
 	PinKey		key;
 	PinEntry   *e;
 	bool		built = false;
+	if (pin_cache_off)
+		return sift_f2_pin_open_uncached(rel, store, d, part_id);
 	if (pins.by_key == NULL)
 		pin_cache_init();
 	if (sift_f2_slab_desc(d))

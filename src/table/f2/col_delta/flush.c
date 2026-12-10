@@ -561,8 +561,12 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 #endif
 	}
 	if (sift_col_delta_fold_due(npages, part_bytes))
-		(void) sift_f2_maint_request_tier(rel, npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES ? SIFT_MK_COMPACT_PART : SIFT_MK_COMPACT_L2,
-										 npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES ? SIFT_TIER_P1 : SIFT_TIER_P2, part_id);
+	{
+		bool		high = npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+
+		(void) sift_f2_maint_request_tier(rel, high ? SIFT_MK_COMPACT_PART : SIFT_MK_COMPACT_L2,
+										 high ? SIFT_TIER_P1 : SIFT_TIER_P2, part_id);
+	}
 	return moved;
 }
 

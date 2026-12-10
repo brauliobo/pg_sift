@@ -5,7 +5,8 @@ plan 29
 node_init fold 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.test_create_format1 = off
-sift.async_maintenance = off"
+sift.async_maintenance = off
+sift.max_maint_workers = 4"
 node_start fold || bail "start fold node"
 sql fold <<'SQL' >/dev/null || bail "build the index and its delta chain"
 CREATE EXTENSION pg_sift;

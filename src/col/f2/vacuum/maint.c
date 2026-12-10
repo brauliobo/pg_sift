@@ -226,13 +226,17 @@ bool
 sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool planned)
 {
 	const bool	keep_dead = sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+	uint16		cdpages = 0;
 
+	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		cdpages = sift_manifest_read_col_delta(rel, e).npages;
 	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
 		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, true);
-	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) || sift_f2_vac_has_high_cd(rel, e))
+	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) ||
+		cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
 		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, false);
 	if (planned || (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct) ||
-		((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_col_delta_fold_due(sift_manifest_read_col_delta(rel, e).npages, e->total_bytes)))
+		(cdpages > 0 && sift_col_delta_fold_due(cdpages, e->total_bytes)))
 		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, false);
 	return true;
 }
@@ -391,26 +395,36 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 				continue;
 			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 			e = &fresh;
-			if (claim->kind == SIFT_MK_COMPACT_PART && sift_f2_vac_has_high_cd(rel, e))
 			{
-				uint64		cd_written = 0;
+				uint16		cdpages = 0;
+				bool		pressed;
 
-				step = sift_f2_vac_fold_high_cd(rel, spec, e, horizon, cut, cx, &cd_written, keep_dead, &here);
-				if (cd_written > 0 || here)
+				if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+					cdpages = sift_manifest_read_col_delta(rel, e).npages;
+				pressed = backpressure && claim->tier >= SIFT_TIER_P2 && cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+
+				if ((claim->kind == SIFT_MK_COMPACT_PART && cdpages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES) || pressed)
 				{
-					step = SIFT_MSTEP_MORE;
-					here = true;
+					uint64		cd_written = 0;
+
+					step = sift_f2_vac_fold_high_cd(rel, spec, e, horizon, cut, cx, &cd_written, keep_dead, &here);
+					if (cd_written > 0 || here)
+					{
+						step = SIFT_MSTEP_MORE;
+						here = true;
+					}
 				}
+				else if (claim->tier < SIFT_TIER_P2 && e->l0_count < SIFT_COMPACT_L0_FANOUT &&
+						 !(!keep_dead && single_dead_l0(rel, e)) && !sift_f2_l0_crowded(rel) &&
+						 sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
+				{
+					sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+					step = SIFT_MSTEP_DEFERRED;
+				}
+				else
+					step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(),
+														 written, claim, false, backpressure, keep_dead, &here);
 			}
-			else if (claim->tier < SIFT_TIER_P2 && e->l0_count < SIFT_COMPACT_L0_FANOUT &&
-					 !(!keep_dead && single_dead_l0(rel, e)) && !sift_f2_l0_crowded(rel) &&
-					 sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
-			{
-				sift_maint_skip(SIFT_SKIP_PACER_OLTP);
-				step = SIFT_MSTEP_DEFERRED;
-			}
-			else
-				step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(), written, claim, false, backpressure, keep_dead, &here);
 			*progress |= here;
 			if (*written > before || here)
 				*target = *e;
@@ -436,6 +450,30 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 	return cursor->retry;
 }
 
+/* A chain long enough to fold on its own still folds under a pinned quarantine. A shorter one waits. */
+static bool
+backpressure_fold_due(Relation rel, const SiftMaintClaim *claim)
+{
+	volatile bool due = false;
+
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftManifestRead mr = maint_read_all(rel);
+
+		for (int i = 0; i < mr.n && !due; i++)
+			if (claimed(claim, &mr.entries[i]) && (mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+				due = sift_manifest_read_col_delta(rel, &mr.entries[i]).npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+		pfree(mr.entries);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return due;
+}
+
 static SiftMaintStep
 compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead)
 {
@@ -444,7 +482,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	SiftPartitionEntry target = {0};
 	SiftMaintCursor cursor = claim->cursor;
 
-	if (backpressure && claim->tier >= SIFT_TIER_P2)
+	if (backpressure && claim->tier >= SIFT_TIER_P2 && !backpressure_fold_due(rel, claim))
 	{
 		sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 		return SIFT_MSTEP_DEFERRED;

@@ -162,6 +162,8 @@ extern void sift_f2_gbuf_forget(Relation rel);
 
 /* The part of the descriptor opened once (cached under sift.backend_cache_kb) and given back; the pin of a granule is held until it is released */
 extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
+/* VACUUM reads each part once: while this is set, pin_open does not keep the part in sift.backend_cache_kb */
+extern void sift_f2_pin_cache_off(bool off);
 extern bool sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc *d);
 
 /* The descriptor a holder opens the pin with: a pin other holders share keeps the newer deletion vector, as its entries are judged by each snapshot */

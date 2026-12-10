@@ -883,6 +883,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		VacuumUpdateCosts();
 	const bool budget_owner = AmAutoVacuumWorkerProcess() && sift_maint_step_begin();
 
+	sift_f2_pin_cache_off(true);
 	PG_TRY();
 	{
 		bool		rewrite_deferred;
@@ -973,6 +974,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	}
 	PG_FINALLY();
 	{
+		sift_f2_pin_cache_off(false);
 		if (vac_hold)
 			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_succeeded, false);
 		if (budget_owner)

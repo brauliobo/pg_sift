@@ -321,6 +321,20 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	SiftMaintEnq res = SIFT_ENQ_QUEUED;
 	SiftMaintSlot *s;
 
+	/* A P1 fold replaces a P2 request for this partition or the relation. dequeue moves the tail into the hole. */
+	if (eff.kind == SIFT_MK_COMPACT_PART)
+		for (int at = (int) m->nqueued - 1; at >= 0; at--)
+		{
+			i = m->queued[at];
+			s = &m->slot[i];
+			if (s->db == eff.db && s->rel == eff.rel && s->kind == SIFT_MK_COMPACT_L2 &&
+				(s->part_id == eff.part_id || s->part_id == 0 || eff.part_id == 0))
+			{
+				dequeue(m, s);
+				slot_free(m, i);
+				at++;
+			}
+		}
 	if (m->nqueued + m->nclaimed >= SIFT_MAINT_COALESCE_OCCUPANCY)
 	{
 		if (m->npart_queued > 0)
