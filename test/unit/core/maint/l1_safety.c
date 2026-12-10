@@ -186,12 +186,54 @@ test_heavy_claims_are_serial_per_relation(void)
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &b) && b.rel == 1 && b.part_id != a.part_id);
 }
 
+static void
+test_collapse_keeps_backoff(SiftMaintKind kind, SiftMaintStep result, bool retry)
+{
+	SiftMaintReq r = {.db = 5,.rel = 1,.kind = kind,.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = 1};
+	SiftMaintClaim c;
+	TimestampTz due;
+	uint32		failures = retry || result == SIFT_MSTEP_FAILED;
+
+	fresh(4);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 1);
+	if (retry)
+	{
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+		clock_now = m->slot[c.slot].not_before;
+		SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	}
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, result));
+	due = m->slot[c.slot].not_before;
+	SIFT_CHECK(due > clock_now && m->slot[c.slot].failures == failures);
+	r.part_id = 2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	for (Oid rel = 1; rel < SIFT_MAINT_COALESCE_OCCUPANCY - 1; rel++)
+		SIFT_CHECK(enq(7, rel, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(m->nqueued == SIFT_MAINT_COALESCE_OCCUPANCY && m->npart_queued == 2);
+	SIFT_CHECK(enq(7, SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(m->nqueued == SIFT_MAINT_COALESCE_OCCUPANCY && m->npart_queued == 0);
+	clock_now = due - 1;
+	SIFT_CHECKF(!sift_maint_has_work(m, &host, 5, true), "collapsed kind %d after result %d became runnable early", kind, result);
+	clock_now = due;
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.part_id == 0);
+	SIFT_CHECKF(c.failures == failures, "collapsed kind %d after result %d lost failure count", kind, result);
+}
+
 int
 main(void)
 {
+	const SiftMaintKind drains[] = {SIFT_MK_SLAB_FLUSH, SIFT_MK_PEND_DEL_FOLD};
+
 	test_heavy_claims_are_serial_per_relation();
 	test_mstep_more_fairness_and_scale();
 	test_quarantine_mark_queue_saturation();
+	for (int i = 0; i < lengthof(drains); i++)
+	{
+		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_FAILED, false);
+		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_BUSY, false);
+		test_collapse_keeps_backoff(drains[i], SIFT_MSTEP_BUSY, true);
+	}
 	free(m);
 	return sift_check_summary();
 }

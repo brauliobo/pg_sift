@@ -295,7 +295,8 @@ collapse_parallel(SiftMaintShmem *m)
 			}
 			m->slot_seq[j] = Max(m->slot_seq[j], m->slot_seq[i]);
 			d->enqueued_at = Min(d->enqueued_at, s->enqueued_at);
-			d->not_before = Min(d->not_before, s->not_before);
+			d->not_before = Max(d->not_before, s->not_before);
+			d->failures = Max(d->failures, s->failures);
 			d->rerun |= d->state == SIFT_SLOT_CLAIMED;
 			m->cursor[j] = (SiftMaintCursor) {0};
 			if (d_queued)
