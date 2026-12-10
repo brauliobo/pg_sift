@@ -20,6 +20,7 @@
 #include "col/f2/proj/proj.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/scope/bridge.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/vacuum/run.h"
@@ -192,7 +193,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 					bytes += parts[parallel_n].part.nbytes;
 	}
 	if (parallel_n > 0 && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec)) &&
-		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, build))
+		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
 		more = parallel_n < n;
 	else
 	{
@@ -583,6 +584,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
+		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)
+			sift_f2s_bridge_prune(base.rel);
 		if (changed && !spent)
 			(void) sift_fsm_tail_shrink(index, false);
 		if (changed || (!(more && spent) && sift_col_meta_read(index).failures_consec > 0))

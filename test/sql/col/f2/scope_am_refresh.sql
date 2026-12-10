@@ -120,5 +120,40 @@ WHERE active AND member IN (SELECT member FROM scope_members WHERE grp = 1);
 SELECT dblink_disconnect('scope_writer') AS disconnected \gset
 
 SELECT 'check', NOT EXISTS (SELECT FROM sift.check('scope_parallel', true));
+
+RESET sift.test_limits;
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE bridge_members (member_id int, tenant_id int, PRIMARY KEY (member_id, tenant_id));
+INSERT INTO bridge_members VALUES (1, 1);
+CREATE TABLE bridge_events (member_id int, event_date date, amount int);
+INSERT INTO bridge_events SELECT 1, date '2025-01-01' + i, i FROM generate_series(1, 3000) i;
+VACUUM (FREEZE, ANALYZE) bridge_events;
+CREATE INDEX bridge_base ON bridge_events USING sift_col (member_id, event_date, amount)
+	WITH (key_order = 'member_id, event_date', preagg = 'off', track_changes = 'ctid');
+CREATE INDEX bridge_scope ON bridge_events USING sift_scope (member_id, event_date)
+	WITH (pairs = 'bridge_members(member_id, tenant_id)', measures = 'amount', topk = '32', refresh = 'manual');
+CREATE FUNCTION pg_temp.scope_storage(regclass, regclass, regclass, text, text, int, text, bool)
+RETURNS jsonb AS 'pg_sift', 'sift_test_scope_storage' LANGUAGE C STRICT;
+SELECT part_gen AS old_gen FROM sift.parts('bridge_base') WHERE kind = 'immutable' \gset
+DELETE FROM bridge_events WHERE amount <= 1500;
+VACUUM bridge_events;
+SELECT sift.merge('bridge_base', force => true) \g /dev/null
+SELECT 'bridge source retired', NOT EXISTS (SELECT FROM sift.parts('bridge_base') WHERE part_gen = :old_gen);
+WITH summary AS MATERIALIZED (
+	SELECT pg_temp.scope_storage('bridge_base', 'bridge_scope', 'bridge_scope', '', 'amount', 32, '', false) AS v
+)
+SELECT 'standalone bridge parity', (v->>'live_rows')::int = n, (v->>'live_sum')::int = total
+FROM summary, (SELECT count(*) AS n, sum(amount) AS total FROM bridge_events) heap;
+SELECT busy FROM sift.maintain('bridge_scope') \g /dev/null
+SELECT 'standalone scope settled', pg_temp.derived_clean('bridge_base', 'bridge_scope');
+
+CREATE INDEX bridge_fused ON bridge_events USING sift_col (member_id, event_date, amount)
+	WITH (key_order = 'member_id, event_date', scope = 'tenant_id: member_id -> bridge_members(member_id, tenant_id)',
+		preagg = 'off', track_changes = 'ctid');
+CREATE FUNCTION pg_temp.scope_stale_chunk_move(regclass) RETURNS boolean
+AS 'pg_sift', 'sift_test_scope_stale_chunk_move' LANGUAGE C STRICT;
+SELECT 'stale chunk move releases memory', pg_temp.scope_stale_chunk_move('bridge_fused');
+
+DROP TABLE bridge_events, bridge_members;
 DROP TABLE scope_facts, scope_members;
 DROP EXTENSION dblink, pg_sift_test, pg_sift;

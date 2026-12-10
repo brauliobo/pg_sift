@@ -15,3 +15,7 @@ compaction|parts|t|t|t|t
 old snapshot|t|t|t
 new snapshot|t|t
 check|t
+bridge source retired|t
+standalone bridge parity|t|t
+standalone scope settled|t
+stale chunk move releases memory|t

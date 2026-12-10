@@ -75,7 +75,7 @@ typedef struct SiftDerivedSourcePart
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
-										const SiftDerivedSourcePart *parts, int n, SiftDerivedBuild *build);
+										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
 

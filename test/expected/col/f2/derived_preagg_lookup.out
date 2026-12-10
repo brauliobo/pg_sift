@@ -357,6 +357,16 @@ WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass AND
 lookup_index_dependencies
 3
 (1 row)
+BEGIN;
+ALTER TABLE t_entities ALTER COLUMN etype TYPE varchar;
+ERROR:  cannot alter type of a column used by list_lookup
+DETAIL:  Index t_facts_list depends on column "etype".
+ROLLBACK;
+BEGIN;
+ALTER TABLE t_lmap ALTER COLUMN mapped_sub TYPE varchar;
+ERROR:  cannot alter type of a column used by list_lookup
+DETAIL:  Index t_facts_list depends on column "mapped_sub".
+ROLLBACK;
 ALTER INDEX t_facts_list RESET (list_lookup, dims, element_enum);
 SELECT count(*) AS lookup_dependencies FROM pg_depend
 WHERE objid = 't_facts_list'::regclass AND refclassid = 'pg_class'::regclass
@@ -372,6 +382,34 @@ f
 SELECT count(*) AS problems FROM sift.check('t_facts_list');
 problems
 0
+(1 row)
+DROP INDEX t_facts_list;
+CREATE INDEX t_lmap_partial ON t_lmap (etype, cat, sub) WHERE mapped_cat IS NOT NULL;
+CREATE INDEX t_lmap_expression ON t_lmap (etype, lower(cat));
+INSERT INTO t_facts
+SELECT id + 768 * g, entity_id, event_date, deleted_at, doc, source_id, composition, metrics
+FROM t_facts CROSS JOIN generate_series(1, 5) g;
+VACUUM (FREEZE, ANALYZE) t_facts;
+SELECT count(*) >= 2 AS multiple_base_parts FROM sift.parts('t_facts_col') WHERE kind = 'immutable';
+multiple_base_parts
+t
+(1 row)
+ALTER TABLE t_facts SET (parallel_workers = 2);
+SET min_parallel_table_scan_size = 0;
+SET max_parallel_maintenance_workers = 2;
+SET sift.test_par_workers = 0;
+CREATE INDEX t_facts_list ON t_facts USING sift_preagg(entity_id, date_trunc('month', event_date::timestamp))
+WITH (unnest = 'doc.items', dims = 'mapped_cat, mapped_sub',
+      measures = 'avg(score), count(score), buckets(score, 6, 8), per_fact',
+      element_enum = 'pol', granularity = 'granule', list_lookup = :'lookup') WHERE deleted_at IS NULL;
+SELECT current_setting('sift.test_par_workers')::int >= 1 AS launched,
+       (SELECT count(*) FROM sift.check('t_facts_list')) AS problems;
+launched|problems
+t|0
+(1 row)
+SELECT parity, stored FROM pg_temp.check_list(:'q');
+parity|stored
+t|t
 (1 row)
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
 CREATE TABLE tenants (id int PRIMARY KEY, kind text NOT NULL);

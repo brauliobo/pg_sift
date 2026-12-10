@@ -14,6 +14,7 @@
 #include "col/f2/journal.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
+#include "col/f2/preagg/am.h"
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/proj/proj.h"
 #include "core/f2/progress.h"
@@ -42,10 +43,9 @@ PGDLLEXPORT void sift_derived_build_worker(dsm_segment *seg, shm_toc *toc);
 
 static void
 build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation heap, Relation index,
-			  const SiftDerivedBase *base, SiftDerivedBuild *build, SiftDerivedRecord *records)
+			  const SiftDerivedBase *base, const void *spec, SiftDerivedBuild *build, SiftDerivedRecord *records)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	void	   *spec = ops->prepare(heap, index, base, true);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived parallel part");
 
 	build->budget = sh->budget;
@@ -184,8 +184,13 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 			if (sh->nranges > 0)
 				build_worker_ranges(sh, w.parts, w.heap, w.index, &base);
 			else
-				build_parts(sh, w.parts, w.heap, w.index, &base, build,
+			{
+				const void *spec = sift_derived_ops(w.index)->prepare(w.heap, w.index, &base, false);
+
+				SIFT_INVARIANT(spec != NULL, "open the validated derived index specification in the build worker");
+				build_parts(sh, w.parts, w.heap, w.index, &base, spec, build,
 							sh->shared_records ? (SiftDerivedRecord *) ((SiftDerivedSourcePart *) w.parts + sh->n) : NULL);
+			}
 		}
 		PG_FINALLY(part);
 		{
@@ -307,21 +312,14 @@ collect_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *part, Relation 
 }
 
 static int
-record_cmp(const void *a, const void *b)
+record_cmp(const void *a, const void *b, void *ledger)
 {
-	const SiftDerivedRecord *ar = a;
-	const SiftDerivedRecord *br = b;
-
-	if (ar->link.src_gen != br->link.src_gen)
-		return (ar->link.src_gen > br->link.src_gen) - (ar->link.src_gen < br->link.src_gen);
-	if (ar->granule != br->granule)
-		return (ar->granule > br->granule) - (ar->granule < br->granule);
-	return (ar->link.derived_gen > br->link.derived_gen) - (ar->link.derived_gen < br->link.derived_gen);
+	return sift_derived_record_cmp(ledger, a, b);
 }
 
 bool
 sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
-							const SiftDerivedSourcePart *parts, int n, SiftDerivedBuild *build)
+							const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build)
 {
 	const Oid heapoid = RelationGetRelid(heap);
 	const Oid indexoid = RelationGetRelid(index);
@@ -332,6 +330,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const bool shared_records = ops->kind == SIFT_AM_PREAGG && n > 1;
 	const Size record_bytes = shared_records ? n * sizeof(SiftDerivedRecord) : 0;
 	const SiftPreaggIndexSpec *range_spec = NULL;
+	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
+	SiftDerivedListBuildView *view = NULL;
 	SiftParLeader *ldr;
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
 	Snapshot snapshot = lookup_view != NULL ? lookup_view->snapshot : NULL;
@@ -351,6 +351,18 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	nworkers = Min(nworkers, range_spec != NULL ? (int) (parts->part.ngranules / 2) : n - 1);
 	if (nworkers < 1)
 		return false;
+	if (lookup_view == NULL && preagg != NULL && preagg->lookup.decl != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
+
+		build->lookup_view = view = palloc_object(SiftDerivedListBuildView);
+		*view = sift_derived_list_prepare_on(&preagg->lookup);
+		lookup_view = view;
+		snapshot = view->snapshot;
+		MemoryContextSwitchTo(old);
+		if (snapshot == NULL)
+			return false;
+	}
 	if (refresh && snapshot == NULL)
 		snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	const int nranges = range_spec != NULL ? nworkers + 1 : 0;
@@ -377,7 +389,9 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			sh->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 			sh->shared_records = shared_records;
 			sh->has_lookup_view = lookup_view != NULL;
-			if (lookup_view != NULL)
+			if (view != NULL)
+				sh->lookup_stamps = view->stamps;
+			else if (lookup_view != NULL)
 				sh->lookup_stamps = lookup_view->stamps;
 			pg_atomic_init_u32(&sh->next, 0);
 			pg_atomic_init_u64(&sh->range_used, 0);
@@ -405,7 +419,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 				}
 				else
 				{
-					build_parts(sh, parts, heap, index, base, build, NULL);
+					build_parts(sh, parts, heap, index, base, spec, build, NULL);
 					sift_par_wait(ldr);
 					if (shared_records)
 						collect_shared_records(sh, records, sift_derived_part_id(index), build);
@@ -433,10 +447,11 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 		SiftDerivedLedger *l = &build->ledger;
 
 		if (l->n > 0)
-			qsort(l->records, l->n, sizeof(*l->records), record_cmp);
-		for (int i = 1; l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && i < l->n; i++)
-			if (l->records[i - 1].link.src_gen == l->records[i].link.src_gen)
-				l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+			qsort_arg(l->records, l->n, sizeof(*l->records), record_cmp, l);
+		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+			for (int i = 1; i < l->n; i++)
+				if (l->records[i - 1].link.src_gen == l->records[i].link.src_gen)
+					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 	}
 	return live;
 }

@@ -35,6 +35,7 @@ extern void sift_f2s_bridge_abort(int slot);
 /* Keep the retired extents until the active summaries no longer name any input of the bridge. */
 extern void sift_f2s_bridge_attach(void);
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
+extern bool sift_f2s_bridge_needed(Relation rel);
 extern void sift_f2s_bridge_prune(Relation rel);
 
 struct SiftPendDelIndex;

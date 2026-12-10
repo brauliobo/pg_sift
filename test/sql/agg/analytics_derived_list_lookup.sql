@@ -944,13 +944,15 @@ INSERT INTO t_facts
 SELECT id + 768 * g, entity_id, event_date, deleted_at, doc, source_id, composition
 FROM t_facts CROSS JOIN generate_series(1, 5) g;
 VACUUM (FREEZE, ANALYZE) t_facts;
+CREATE INDEX t_lmap_parallel_partial ON t_lmap (etype, cat, sub) WHERE mapped_cat IS NOT NULL;
+CREATE INDEX t_lmap_parallel_expression ON t_lmap (etype, lower(cat));
 ALTER TABLE t_facts SET (parallel_workers = 2);
 SET maintenance_work_mem = '1MB';
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_maintenance_workers = 2;
 SELECT format($ddl$ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (key_order = 'entity_id, id', paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
-        buckets = 'doc.items[].score: [6, 8]', list_lookup = %L)$ddl$, :'lookup') AS index_options \gset
+        preagg = 'basic', buckets = 'doc.items[].score: [6, 8]', list_lookup = %L)$ddl$, :'lookup') AS index_options \gset
 
 CREATE FUNCTION pg_temp.check_parallel(idx regclass, label text) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN

@@ -583,9 +583,13 @@ bool
 sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut,
 						 const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to)
 {
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope chunk move");
+	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftColMetaPageData meta;
 	SiftManifestScopeRef *refs;
 	int			nrefs;
+	SiftScopeMeta *m = palloc_object(SiftScopeMeta);
+	volatile bool opened = false;
 	volatile bool consumed = false;
 	volatile bool applied = false;
 
@@ -597,7 +601,6 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 		for (int i = 0; i < nrefs; i++)
 		{
 			SiftManifestScopeRef cur = refs[i];
-			SiftScopeMeta m;
 			const SiftPart *part;
 			ScopeChunkReader *r;
 			ScopeChunkExtent *ext;
@@ -609,9 +612,10 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 			if (cur.scope_ord != ord || !(cur.flags & SIFT_SCOPEREF_ACTIVE))
 				continue;
 			part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
-			if (!sift_scope_ctree_open(rel, part, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+			opened = sift_f2_scope_open_part(rel, part, m, SIFT_SMETA_OPEN_LAZY_TOPK);
+			if (!opened)
 				break;
-			r = m.chunk_reader;
+			r = m->chunk_reader;
 			if (slot >= r->nextents)
 				break;
 			ext = &r->extents[slot];
@@ -657,6 +661,10 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 	}
 	PG_FINALLY();
 	{
+		MemoryContextSwitchTo(old);
+		if (opened)
+			sift_scope_meta_close(m);
+		MemoryContextDelete(cx);
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();

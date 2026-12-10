@@ -492,7 +492,6 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 	SiftPartDesc *parts;
 	uint64	   *gens;
 	int			n;
-	bool		scoped = sift_f2_scoped(rel);
 	SiftMaintStep result = SIFT_MSTEP_DONE;
 	SiftPartitionEntry fresh;
 
@@ -502,6 +501,7 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 	parts = sift_manifest_read_parts(rel, e, &np);
 	gens = palloc(Max(np, 1) * sizeof(*gens));
 	n = sift_col_delta_fold_gens(rel, e, parts, np, horizon, false, gens, 0);
+	const bool	scoped = n > 0 && sift_f2s_bridge_needed(rel);
 	for (int i = 0; i < n; i++)
 	{
 		SiftCompactResult res = {0};
@@ -555,7 +555,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	SiftCompactGroup *groups = all ? sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &ngroups) :
 		plan_partition(rel, spec, e, parts, np, horizon, cut, index_delta_fold(mode), keep_dead, mode, plan_budget, &ngroups, &settle_deltas);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
-	const bool	scoped = sift_f2_scoped(rel);
+	const bool	scoped = ngroups > 0 && sift_f2s_bridge_needed(rel);
 
 	if (!all && ngroups == 0 && plan_budget < full_budget &&
 		planned_groups(rel, spec, e, horizon, cut, keep_dead, mode, NULL) > 0)
@@ -730,16 +730,16 @@ static void
 owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level pg_attribute_unused())
 {
 	bool		skip_scope = false;
+	bool		scoped = sift_f2_scoped(rel);
+	bool		backpressure = sift_fsm_quarantine_backpressure(rel);
 
-	if (sift_f2_scoped(rel))
+	if (scoped && !backpressure)
+		skip_scope = sift_f2_scope_refresh(rel) > 0;
+	else
 	{
-		if (sift_fsm_quarantine_backpressure(rel))
-		{
-			sift_f2s_bridge_prune(rel);
+		if (scoped)
 			(void) sift_f2_scope_request_refresh(rel);
-		}
-		else
-			skip_scope = sift_f2_scope_refresh(rel) > 0;
+		sift_f2s_bridge_prune(rel);
 	}
 	(void) sift_fsm_tail_shrink(rel, false);
 	relocate_tail(rel, sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)), skip_scope);
@@ -863,19 +863,22 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				else if (written >= budget)
 					sift_vacuum_say_deferred(info->message_level, written);
 				sift_f2_pace_pay();
-				if (sift_f2_scoped(rel) && !sift_xid_unassignable() && !IsInParallelMode())
+				if (!sift_xid_unassignable() && !IsInParallelMode())
 				{
-					if (backpressure)
-					{
-						(void) sift_f2_scope_request_refresh(rel);
-						sift_f2s_bridge_prune(rel);
-					}
-					else
+					const bool scoped = sift_f2_scoped(rel);
+
+					if (scoped && !backpressure)
 					{
 						sift_f2_trace_phase(&tr, "scope");
 						scopes_refreshed = mode == SIFT_F2_VACUUM_MERGE_ALL
 							? sift_f2_scope_refresh_merged(rel)
 							: sift_f2_scope_refresh(rel);
+					}
+					else
+					{
+						if (scoped)
+							(void) sift_f2_scope_request_refresh(rel);
+						sift_f2s_bridge_prune(rel);
 					}
 				}
 				if (within && !backpressure)

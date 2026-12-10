@@ -57,7 +57,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 		case TAIL_PART:
 			{
 				SiftCompactCut cut = sift_f2_store_cut(store);
-				const bool	scoped = sift_f2_scoped(rel);
+				const bool	scoped = sift_f2s_bridge_needed(rel);
 				SiftManifestRead mr = {0};
 				SiftPartDesc *before = NULL;
 				int			nbefore = 0,

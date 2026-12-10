@@ -14,6 +14,7 @@
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
+#include "utils/memutils.h"
 
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/dims.h"
@@ -23,6 +24,7 @@
 #include "core/catname.h"
 #include "core/cmp.h"
 #include "core/horizon.h"
+#include "core/memtrack.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_keys);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_latest);
@@ -35,6 +37,28 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
 
 PG_FUNCTION_INFO_V1(sift_test_scope_storage);
+PG_FUNCTION_INFO_V1(sift_test_scope_stale_chunk_move);
+
+Datum
+sift_test_scope_stale_chunk_move(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	const SiftManifestScopeRef *ref = sift_f2_scope_ref(sift_plan_cache_get(index, CurrentMemoryContext), 0);
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift test chunk moves");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const Size	bytes = MemoryContextMemAllocated(cx, true);
+	bool		moved = false;
+	bool		released;
+
+	SIFT_INVARIANT(ref != NULL, "the stale chunk move test needs a published scope");
+	for (int i = 0; i < 16; i++)
+		moved |= sift_f2_scope_move_chunk(index, 0, UINT32_MAX, 0, InvalidBlockNumber, 0, NULL, 0, NULL, 0);
+	released = MemoryContextMemAllocated(cx, true) == bytes;
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	index_close(index, AccessShareLock);
+	PG_RETURN_BOOL(!moved && released);
+}
 
 static void
 test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScopeOptions *options,

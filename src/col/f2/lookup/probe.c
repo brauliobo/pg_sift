@@ -4,11 +4,13 @@
 #include "access/nbtree.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "access/xact.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "utils/builtins.h"
@@ -562,6 +564,20 @@ lookup_btree_key(const SiftDerivedListCache *c, Relation idx, int col)
 }
 
 static bool
+lookup_index_predicate(Relation idx, List *qual, bool parallel)
+{
+	if (!parallel)
+		return predicate_implied_by(RelationGetIndexPredicate(idx), qual, false);
+	foreach_ptr(Node, clause, make_ands_implicit((Expr *) sift_list_lookup_raw_index_expr(idx, Anum_pg_index_indpred)))
+	{
+		fix_opfuncids(clause);
+		if (!list_member(qual, clause))
+			return false;
+	}
+	return true;
+}
+
+static bool
 eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 {
 	int			nind = IndexRelationGetNumberOfKeyAttributes(idx);
@@ -571,6 +587,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	unsigned	seen_mask = 0;
 	unsigned	want = c->r.key[1] ? 7U : 3U;
 	bool		partial = sift_derived_has_index_predicate(idx);
+	bool		parallel = IsInParallelMode();
 	List	   *indexprs = NIL;
 	ListCell   *expr_lc = NULL;
 	int			nconst = 0;
@@ -601,14 +618,12 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 				break;
 			if (indexprs == NIL)
 			{
-				Datum		d = SysCacheGetAttrNotNull(INDEXRELID, idx->rd_indextuple, Anum_pg_index_indexprs);
-				char	   *raw = TextDatumGetCString(d);
-
-				indexprs = (List *) stringToNode(raw);
-				pfree(raw);
+				indexprs = castNode(List, sift_list_lookup_raw_index_expr(idx, Anum_pg_index_indexprs));
 				expr_lc = list_head(indexprs);
 			}
-			expr = eval_const_expressions(NULL, lfirst(expr_lc));
+			expr = lfirst(expr_lc);
+			if (!parallel)
+				expr = eval_const_expressions(NULL, expr);
 			fix_opfuncids(expr);
 			expr_lc = lnext(indexprs, expr_lc);
 		}
@@ -638,7 +653,7 @@ eval_lookup_btree(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 	/* Require all lookup keys or at least one selective element key (key[0] or key[1]). */
 	if (cand->mask != want && (cand->mask & 6U) == 0)
 		return false;
-	if (partial && !predicate_implied_by(RelationGetIndexPredicate(idx), c->r.qual, false))
+	if (partial && !lookup_index_predicate(idx, c->r.qual, parallel))
 		return false;
 	cand->score = (cand->mask == want ? 1000 : 0) + pg_popcount32(cand->mask) * 100 +
 		(idx->rd_index->indisunique ? 20 : 0) + (partial ? 15 : 0) + nconst * 5 - nind;
@@ -669,9 +684,9 @@ lookup_btree_candidate(SiftDerivedListCache *c, Relation idx, BtreeCand *cand)
 
 	if (!sift_derived_btree_usable(idx, c->snap))
 		return false;
-	if (!sift_derived_has_index_predicate(idx) && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indexprs, NULL))
+	if (IsInParallelMode() || (!sift_derived_has_index_predicate(idx) && heap_attisnull(idx->rd_indextuple, Anum_pg_index_indexprs, NULL)))
 		return eval_lookup_btree(c, idx, cand);
-	/* Read-only normalization may execute immutable functions, including in parallel mode. */
+	/* Normalization can execute immutable functions that throw. */
 	e = sift_run_in_subxact(eval_lookup_btree_cb, &eval, NULL, NULL, SIFT_SUBXACT_ROLLBACK);
 	if (e == NULL)
 		return eval.matched;

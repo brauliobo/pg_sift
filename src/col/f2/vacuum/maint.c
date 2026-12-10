@@ -499,10 +499,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 			sift_f2_vac_seal_parts(rel, horizon, &target);
 			if (!backpressure && sift_manifest_find_entry(rel, target.part_id, target.key_lo, &fresh))
 				merge_due = sift_compact_merge_due(rel, &fresh);
-			if (sift_f2_scoped(rel))
-			{
-				sift_f2s_bridge_prune(rel);
-			}
+			sift_f2s_bridge_prune(rel);
 		}
 	}
 	PG_FINALLY();

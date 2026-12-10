@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
+#include "access/table.h"
 #include "access/xact.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
@@ -15,9 +17,13 @@
 #include "core/shm/dsmreg.h"
 #include "core/shm/port.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/int.h"
+#include "core/catalog.h"
+#include "core/catname.h"
+#include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/horizon.h"
 #include "core/memtrack.h"
@@ -342,6 +348,82 @@ typedef struct BridgeInputs
 	bool		named;
 } BridgeInputs;
 
+static List *
+scope_dependents(Relation rel)
+{
+	const Oid	base = RelationGetRelid(rel);
+	const Oid	am = sift_catalog()->scope_am;
+	Relation	heap = rel;
+	List	   *oids;
+	List	   *scopes = NIL;
+
+	if (rel->rd_index != NULL)
+		heap = table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
+	oids = RelationGetIndexList(heap);
+
+	foreach_oid(oid, oids)
+		if (sift_relid_relam(oid) == am && sift_derived_base_oid(heap, oid) == base)
+			scopes = lappend_oid(scopes, oid);
+	list_free(oids);
+	if (heap != rel)
+		table_close(heap, AccessShareLock);
+	return scopes;
+}
+
+bool
+sift_f2s_bridge_needed(Relation rel)
+{
+	List	   *scopes;
+	bool		needed;
+
+	if (sift_f2_scoped(rel))
+		return true;
+	scopes = scope_dependents(rel);
+	needed = scopes != NIL;
+	list_free(scopes);
+	return needed;
+}
+
+static void
+mark_summary(const SiftScopeMeta *summary, BridgeInputs *inputs)
+{
+	MemoryContext old = MemoryContextSwitchTo(summary->owner);
+	SiftGenMap	gens;
+
+	sift_f2s_meta_map(summary, &gens);
+	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+		for (uint32 j = 0, at; j < inputs[i].n && !inputs[i].named; j++)
+			inputs[i].named = sift_f2s_gen_map_find(&gens, inputs[i].gens[j], &at);
+	MemoryContextSwitchTo(old);
+}
+
+static void
+mark_derived(Relation base, Oid oid, BridgeInputs *inputs)
+{
+	Relation	index = try_index_open(oid, AccessShareLock);
+
+	if (index == NULL)
+		return;
+	sift_horizon_vacuum_read_begin(index);
+	PG_TRY();
+	{
+		SiftScopeStorage storage = {.base = base,.summaries = index};
+		SiftScopeMeta summary;
+
+		if (sift_index_ready(index) && sift_scope_storage_open(&storage, 0, &summary, SIFT_SMETA_OPEN_LAZY_TOPK))
+		{
+			mark_summary(&summary, inputs);
+			sift_scope_meta_close(&summary);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(index);
+		index_close(index, AccessShareLock);
+	}
+	PG_END_TRY();
+}
+
 static void
 mark_named(Relation rel, BridgeInputs *inputs)
 {
@@ -352,17 +434,15 @@ mark_named(Relation rel, BridgeInputs *inputs)
 	for (int i = 0; i < n; i++)
 	{
 		SiftScopeMeta summary;
-		SiftGenMap	gens;
 
 		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE))
 			continue;
 		sift_f2_scope_open_ref(rel, &refs[i], &summary, SIFT_SMETA_OPEN_LAZY_TOPK);
-		sift_f2s_meta_map(&summary, &gens);
-		for (int j = 0; j < SIFT_BRIDGE_STRIPE_SLOTS; j++)
-			for (uint32 k = 0, at; k < inputs[j].n && !inputs[j].named; k++)
-				inputs[j].named = sift_f2s_gen_map_find(&gens, inputs[j].gens[k], &at);
+		mark_summary(&summary, inputs);
 		sift_scope_meta_close(&summary);
 	}
+	foreach_oid(oid, scope_dependents(rel))
+		mark_derived(rel, oid, inputs);
 }
 
 void

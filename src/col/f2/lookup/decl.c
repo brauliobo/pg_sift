@@ -743,13 +743,20 @@ bad_leaf:
 	return false;
 }
 
-static Node *
-native_index_expr(Relation index, AttrNumber att)
+Node *
+sift_list_lookup_raw_index_expr(Relation index, AttrNumber att)
 {
 	bool		isnull;
 	Datum		expr = SysCacheGetAttr(INDEXRELID, index->rd_indextuple, att, &isnull);
+	char	   *raw;
+	Node	   *node;
 
-	return isnull ? NULL : stringToNode(TextDatumGetCString(expr));
+	if (isnull)
+		return NULL;
+	raw = TextDatumGetCString(expr);
+	node = stringToNode(raw);
+	pfree(raw);
+	return node;
 }
 
 static bool
@@ -881,8 +888,8 @@ sift_list_lookup_reset(Relation index, Datum before)
 	if (current != NULL && strcmp(lookup, current) == 0)
 		return;
 	d = sift_list_lookup_parse(lookup, unnest);
-	deps = (OldLookupDeps) {.predicate = native_index_expr(index, Anum_pg_index_indpred),
-		.expressions = native_index_expr(index, Anum_pg_index_indexprs),.fact = index->rd_index->indrelid,
+	deps = (OldLookupDeps) {.predicate = sift_list_lookup_raw_index_expr(index, Anum_pg_index_indpred),
+		.expressions = sift_list_lookup_raw_index_expr(index, Anum_pg_index_indexprs),.fact = index->rd_index->indrelid,
 		.standalone = index->rd_rel->relam == sift_catalog()->preagg_am};
 	for (int i = 0; i < lengthof(deps.table); i++)
 		deps.table[i] = sift_conn_relation_oid(deps.fact, d->schema[i], d->relation[i], NoLock, true);
@@ -910,7 +917,8 @@ sift_list_lookup_check_type(Oid heap, const char *col)
 		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tuple);
 
 		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
-			sift_col_is_index_oid(d->objid) && IndexGetRelation(d->objid, true) != heap)
+			(sift_col_is_index_oid(d->objid) || sift_relid_relam(d->objid) == sift_catalog()->preagg_am) &&
+			IndexGetRelation(d->objid, true) != heap)
 			ereport(ERROR, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
 							errmsg("cannot alter type of a column used by list_lookup"),
 							errdetail("Index %s depends on column \"%s\".", get_rel_name(d->objid), col)));
