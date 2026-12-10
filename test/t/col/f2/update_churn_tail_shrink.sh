@@ -6,6 +6,8 @@
 plan 12
 node_init churn 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
+wal_level = replica
+sift.standby_conflicts = off
 sift.test_create_format1 = off
 sift.async_maintenance = on
 sift.max_maint_workers = 2
@@ -29,11 +31,7 @@ check "the index starts with one partition" test "$out" = 1
 D=$(dir churn)
 index_scan="SET enable_seqscan = off; SET enable_indexscan = off; SET enable_indexonlyscan = off"
 query="SELECT id, value FROM events WHERE value >= 0 ORDER BY id, value"
-tap_tx_hold churn snapshot "SET application_name = 'snapshot'; BEGIN ISOLATION LEVEL REPEATABLE READ; $index_scan;
-	SET sift.enable_agg = off; SELECT count(*) FROM events WHERE value >= 0"
-
 sql churn "SELECT * FROM sift._test_maint_rel_stats('events_col', true)" >/dev/null || bail "start maintenance counters"
-# Give later writer batches a free tail to discover.
 tap_tx_hold churn writers "SELECT pg_advisory_lock(1)"
 cat >"$D/churn.sql" <<'SQL'
 \if :i = 2
@@ -50,44 +48,86 @@ tap_tx_wait_blocked churn 2 || bail "writers did not reach the allocation barrie
 out=$(sql churn "SELECT enqueued FROM sift._test_maint_rel_stats('events_col')") || bail "read writer enqueues"
 check "writer updates enqueue maintenance for events_col" test "$out" -gt 0
 
-# Health reports a blocked cut once at least 4 MiB is free.
-sql churn <<'SQL' >/dev/null || bail "prepare a free tail"
-BEGIN;
-SELECT * FROM sift._test_f2_alloc('events_col', 640) \gset free_
-SELECT * FROM sift._test_f2_alloc('events_col', 4) \gset
-SELECT sift._test_f2_extend_file('events_col', greatest(relation_blocks, high_water) + 8) FROM sift.space('events_col');
-SELECT sift._test_f2_release('events_col', :free_start, :free_nblocks_out, 'none');
-SELECT sift._test_f2_release('events_col', :start, :nblocks_out, 'now');
-COMMIT;
-SQL
 tap_tx_release writers || bail "writer barrier release failed"
 wait "$writers_pid" || bail "churn failed: $(cat "$D/churn.log")"
 out=$(sql churn "SET sift.enable_agg = off; SET sift.enable_col_scan = off" \
 	"SELECT count(*), count(*) FILTER (WHERE id > 8192 AND value = 1) FROM events") || bail "count updated rows"
 check "two writers committed all 4096 tracked key updates" test "$out" = '8192|4096'
 
-blocked() {
-	out=$(sql churn "SELECT shrink_blocked_by, pending_blocks > 0, last_shrink IS NULL,
-		EXISTS (SELECT FROM sift.health('events_col') WHERE check_name = 'tail_shrink_blocked'),
-		EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'snapshot'
-			AND state = 'idle in transaction' AND backend_xmin IS NOT NULL), relation_blocks
-		FROM sift.space('events_col')") && [[ $out == 'snapshot|t|t|t|'* ]]
-}
-snapshot_blocks_cut() { wait_for blocked 20 && [[ $out == 'snapshot|t|t|t|t|'* ]]; }
-check "the open repeatable-read snapshot pins storage and blocks the cut" snapshot_blocks_cut
-held_blocks=${out##*|}
-
-tap_tx_release snapshot || bail "snapshot release failed"
 drained() {
 	out=$(sql churn "SELECT partitions, l0_slabs, l0_parts, l1_parts, l2_parts > 0,
 		NOT EXISTS (SELECT FROM sift.activity(true) WHERE relation = 'events_col'::regclass AND kind IN ('queued', 'worker'))
 		FROM sift.status('events_col')") && [[ $out == '1|0|0|0|t|t' ]]
 }
+wait_for drained 20 || bail "maintenance before the tail did not finish: $out"
+
+# Conflicts off, a walsender makes the exclusive cut honor xmin. The receiver itself holds none.
+mkdir "$D/wal"
+PGAPPNAME=receiver pg_receivewal --no-loop -h "$(node_sock churn)" -p "$(port churn)" -U postgres \
+	-D "$D/wal" >"$D/receiver.log" 2>&1 &
+receiver_pid=$!
+streaming() {
+	local n
+	n=$(sql churn "SELECT count(*) FROM pg_stat_replication
+		WHERE application_name = 'receiver' AND state = 'streaming'")
+	[[ $n == 1 ]]
+}
+wait_for streaming 20 || bail "WAL receiver did not start: $(tail -n 15 "$D/receiver.log")"
+
+# Opened before the tail is released, and it never locks the index. A later session does not pin this extent.
+tap_tx_hold churn snapshot "SET application_name = 'snapshot'; BEGIN ISOLATION LEVEL REPEATABLE READ;
+	SELECT pg_current_xact_id(), pg_current_snapshot()"
+tail=$(sql churn <<'SQL'
+BEGIN;
+SELECT * FROM sift._test_f2_alloc('events_col', 640) \gset
+SELECT greatest(relation_blocks, high_water) AS hw FROM sift.space('events_col') \gset
+SELECT sift._test_f2_extend_file('events_col', :hw + 8) AS extended \gset
+SELECT sift._test_f2_release('events_col', :start, :nblocks_out, 'now') AS released \gset
+SELECT :start, :start + :nblocks_out, pg_current_xact_id();
+COMMIT;
+SQL
+) || bail "prepare quarantined tail"
+IFS='|' read -r tail_start tail_end release_xid <<<"$tail"
+
+# An open index cursor holds AccessShareLock. Releasing it must leave the tail blocked by the snapshot.
+tap_tx_hold churn locker "SET application_name = 'locker'; BEGIN; SET enable_seqscan = off; SET enable_bitmapscan = off;
+	SET enable_indexonlyscan = off; DECLARE holdcur CURSOR FOR SELECT id FROM events WHERE value >= 0;
+	FETCH 1 FROM holdcur"
+out=$(sql churn "SELECT lock_skipped FROM sift._test_f2_tail_shrink('events_col')") || bail "locked cut failed"
+[[ $out == t ]] || bail "the index cursor did not skip the cut: $out"
+tap_tx_release locker || bail "locker release failed"
+
+snapshot_blocks_cut() {
+	local i cut
+	for i in 1 2 3 4 5; do
+		out=$(sql churn "SELECT lock_skipped, file_blocks >= $tail_end
+			FROM sift._test_f2_tail_shrink('events_col')") || return
+		cut=$out
+		[[ $cut == f\|* ]] || continue
+		out=$(sql churn "SELECT age(a.backend_xmin) >= age(d.quarantine_min_safexid::xid)
+				AND age(a.backend_xmin) >= age(d.horizon_xid::xid)
+				AND age(a.backend_xmin) >= age('$release_xid'::xid8::xid)
+				AND d.quarantine_blocks >= $((tail_end - tail_start)),
+			(SELECT count(*) FROM pg_locks WHERE pid = a.pid AND relation = 'events_col'::regclass)
+			FROM pg_stat_activity a, sift_internal.shrink_detail('events_col') d
+			WHERE a.datname = current_database() AND a.application_name = 'snapshot'
+				AND a.state = 'idle in transaction' AND a.backend_xmin IS NOT NULL") || return
+		out="$cut|$out"
+		[[ $out == 'f|t|t|0' ]] && return
+		return 1
+	done
+	return 1
+}
+check "the repeatable-read snapshot holds the quarantined tail through an unlocked cut" snapshot_blocks_cut
+
+tap_tx_release snapshot || bail "snapshot release failed"
+sql churn "SELECT sift._test_maint_enqueue('events_col', 8)" >/dev/null || bail "request tail cut"
 check "workers drain L0, L1 and the maintenance queue" wait_for drained 20
-out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND relation_blocks < $held_blocks
-	AND NOT EXISTS (SELECT FROM sift.health('events_col') WHERE check_name = 'tail_shrink_blocked')
+out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND relation_blocks <= $tail_start
 	FROM sift.space('events_col')") || bail "read tail shrink result"
 check "releasing the snapshot lets the worker truncate the index and clear the blocker" test "$out" = t
+kill "$receiver_pid"
+wait "$receiver_pid" || :
 
 out=$(sql churn "SELECT attempts, enqueued, failures_total FROM sift._test_maint_rel_stats('events_col'),
 	sift.worker_history('events_col')") || bail "read maintenance counters"
