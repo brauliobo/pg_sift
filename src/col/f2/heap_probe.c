@@ -34,6 +34,8 @@
 #include "core/memtrack.h"
 #include "core/visibility/visibility.h"
 #include "core/sql/sql.h"
+#include "table/dispatch.h"
+#include "table/f2/row/state.h"
 
 #ifdef SIFT_TESTING
 typedef struct ProbeStatsAccum
@@ -155,11 +157,12 @@ sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible)
 
 	*pr = (SiftHeapProbe) {
 		.heap = heap,
+		.f2 = sift_tbl_is_f2(heap),
 		.oldest = GetOldestNonRemovableTransactionId(heap),
 		.cx = CurrentMemoryContext,
 		.max_entries = max_entries,
 	};
-	if (skip_visible)
+	if (skip_visible && !pr->f2)
 		load_visible(pr);
 	else
 		pr->ordered = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false,
@@ -312,7 +315,7 @@ filter_vm_overflow(SiftHeapProbe *pr, int n)
 	Buffer		vm = InvalidBuffer;
 	int			out = 0;
 
-	if (pr->cached_blocks >= pr->vm_heap_blocks)
+	if (pr->f2 || pr->cached_blocks >= pr->vm_heap_blocks)
 		return n;
 	for (int i = 0, end; i < n; i = end)
 	{
@@ -343,6 +346,74 @@ filter_vm_overflow(SiftHeapProbe *pr, int n)
 	return out;
 }
 
+/* A deleter every snapshot has passed is settled. A newer one stays, so that snapshot still finds the row. */
+static bool
+row_gone(SiftHeapProbe *pr, uint64 tid, SiftPendDelRec *rec)
+{
+	SiftRowState rs = sift_row_state_read(pr->heap, tid);
+	TransactionId xmax = rs.xmax;
+	bool		recent;
+
+	if (!rs.found || !TransactionIdIsValid(xmax) || TransactionIdIsInProgress(xmax) || TransactionIdDidAbort(xmax))
+		return false;
+	if (TransactionIdIsCurrentTransactionId(xmax) && rs.cmax >= GetCurrentCommandId(false))
+		return false;
+	recent = TransactionIdIsNormal(xmax) && !TransactionIdIsCurrentTransactionId(xmax) && !TransactionIdPrecedes(xmax, pr->oldest);
+	*rec = (SiftPendDelRec) {.tid = tid,.xmax = recent ? xmax : InvalidTransactionId};
+	return true;
+}
+
+/* Format 2 addresses are not heap pages: ReadBuffer and a HOT walk would call every live row gone. */
+static void
+probe_read_rows(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void *arg)
+{
+	int			hit_max,
+				nhits = 0,
+				cap = 0;
+	SiftProbeDeadHit *hits = NULL;
+
+	hit_max = (int) Max(64, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1) / sizeof(SiftProbeDeadHit),
+								MaxAllocSize / sizeof(SiftProbeDeadHit)));
+	for (int i = 0; i < keep;)
+	{
+		uint64		tid = pr->entries[i].tid;
+		int			next = i + 1;
+		SiftPendDelRec rec;
+
+		CHECK_FOR_INTERRUPTS();
+		while (next < keep && pr->entries[next].tid == tid)
+			next++;
+#ifdef SIFT_TESTING
+		pr->tids_probed++;
+#endif
+		if (row_gone(pr, tid, &rec))
+			for (int j = i; j < next; j++)
+			{
+				if (nhits == cap)
+				{
+					cap = (int) Min(Max(64, cap * 2), hit_max);
+					/* check-memory: allow bounded by maint_mem / 8 */
+					hits = hits != NULL ? repalloc(hits, (Size) cap * sizeof(SiftProbeDeadHit))
+						: MemoryContextAlloc(pr->cx, (Size) cap * sizeof(SiftProbeDeadHit));
+				}
+				hits[nhits++] = (SiftProbeDeadHit) {.part_slot = pr->entries[j].part_slot,.rec = rec};
+#ifdef SIFT_TESTING
+				pr->dead_found++;
+#endif
+			}
+		i = next;
+		if (nhits >= hit_max)
+		{
+			apply(arg, hits, nhits);
+			nhits = 0;
+		}
+	}
+	if (nhits > 0)
+		apply(arg, hits, nhits);
+	if (hits != NULL)
+		pfree(hits);
+}
+
 static void
 probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void *arg)
 {
@@ -356,6 +427,12 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 
 	if (keep == 0)
 		return;
+	if (pr->f2)
+	{
+		SIFT_TEST_GATE(sift_test_build_gate, 21);
+		probe_read_rows(pr, keep, apply, arg);
+		return;
+	}
 	st = (ProbeStreamState) {.entries = pr->entries,.n = keep,.pos = 0};
 	bas = GetAccessStrategy(BAS_BULKREAD);
 	rs = PROBE_IO_STREAM_ON
@@ -504,7 +581,7 @@ sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapPro
 #ifdef SIFT_TESTING
 	pr->tids_offered++;
 #endif
-	if (blk < pr->cached_blocks && (pr->visible[blk / 8] & (1U << (blk % 8))) != 0)
+	if (!pr->f2 && blk < pr->cached_blocks && (pr->visible[blk / 8] & (1U << (blk % 8))) != 0)
 	{
 #ifdef SIFT_TESTING
 		pr->tids_vm_skipped++;

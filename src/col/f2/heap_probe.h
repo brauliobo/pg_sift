@@ -31,6 +31,7 @@ typedef void (*SiftHeapProbeDeadBatch) (void *arg, const SiftProbeDeadHit *hits,
 typedef struct SiftHeapProbe
 {
 	Relation	heap;
+	bool		f2;				/* format 2 sift_table: addresses are virtual blocks, not heap pages */
 	TransactionId oldest;
 	MemoryContext cx;
 	BlockNumber vm_heap_blocks;

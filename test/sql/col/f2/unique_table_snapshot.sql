@@ -4,6 +4,7 @@ CREATE EXTENSION pg_sift;
 CREATE EXTENSION dblink;
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
+\pset tuples_only on
 
 CREATE TABLE readings (k int, v int) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO readings SELECT i, i FROM generate_series(1, 1500) i;
