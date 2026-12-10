@@ -172,6 +172,17 @@ class_blocks_pred(const ExcClassEntry *cls, const SiftColDef *def, const SiftCol
 	return true;
 }
 
+static void
+pin_sync_growth(SiftF2PartPin *pin)
+{
+	if (!pin->uncached)
+	{
+		sift_cache_resync_context(pin->cx);
+		if (!sift_cache_commit())
+			sift_f2_pin_uncache(pin);
+	}
+}
+
 bool
 sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part,
 						const SiftColDef *def, const SiftColPred *pred,
@@ -189,7 +200,10 @@ sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part,
 	if (pin != NULL && ex == pin->exc && idx < pin->nexc)
 	{
 		if (pin->exc_class == NULL)
+		{
 			pin->exc_class = MemoryContextAllocZero(pin->cx, (Size) Max(pin->nexc, 1) * sizeof(ExcClassEntry));
+			pin_sync_growth(pin);
+		}
 		cache = (ExcClassEntry *) pin->exc_class;
 		if (!(cache[idx].flags & EXC_CLS_LOADED))
 			cache[idx] = classify_granule_exc(rel, part, pin->gdir, g, col);
@@ -262,17 +276,6 @@ sift_f2_exc_has_wide_blob(Relation rel, const SiftPart *part)
 		pfree((void *) gdir);
 	pfree(ex);
 	return found;
-}
-
-static void
-pin_sync_growth(SiftF2PartPin *pin)
-{
-	if (!pin->uncached)
-	{
-		sift_cache_resync_context(pin->cx);
-		if (!sift_cache_commit())
-			sift_f2_pin_uncache(pin);
-	}
 }
 
 /* what a read in the current context gave, kept in the context of the pin: a read that fails leaves nothing there */
@@ -389,6 +392,7 @@ sift_f2_pin_dyn(Relation rel, SiftF2PartPin *pin)
 				PG_END_TRY();
 				pfree(buf);
 				pin->dyn = dp;
+				pin_sync_growth(pin);
 			}
 		}
 		pin->dyn_read = true;

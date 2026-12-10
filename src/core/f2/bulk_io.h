@@ -34,7 +34,7 @@ extern Page sift_bulk_page(SiftPartBulkWriter *w, BlockNumber blk);
 /* Logs what the batch holds */
 extern void sift_bulk_end(SiftPartBulkWriter *w);
 
-/* Unlocks and releases any buffered pages without logging (for PG_CATCH cleanup) */
-extern void sift_bulk_abort(SiftPartBulkWriter *w);
+/* Restores the pre-write interrupt holdoff and releases buffered pages without logging in PG_CATCH. */
+extern void sift_bulk_abort(SiftPartBulkWriter *w, uint32 holdoff);
 
 #endif							/* SIFT_BULK_IO_H */

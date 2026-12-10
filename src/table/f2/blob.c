@@ -5,12 +5,14 @@
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "core/compat.h"
 #include "core/damage.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/tempfile.h"
 
 #include "table/f2/tbl.h"
 
@@ -134,21 +136,23 @@ take_pages(const SiftExtent *ext, int *e, uint32 *off, uint64 npages, SiftExtent
 static void
 write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uint64 npages)
 {
+	SiftPartBulkWriter *w = palloc(sizeof(*w));
 	const int	max = (int) (npages / 1024) + 32;
 	SiftExtent *ext = palloc(sizeof(SiftExtent) * max),
 			   *cut = palloc(sizeof(SiftExtent) * max);
 	const int	next = sift_fsm_alloc_stream(rel, npages, ext, max);
-	SiftBulkRun *run = sift_bulk_run_begin(rel, ext, next);
+	SiftBulkRun *volatile run = NULL;
 	int			e = 0;
 	uint32		off = 0;
-	SiftPartBulkWriter w;
+	const uint32 holdoff = InterruptHoldoffCount;
 	MemoryContext cx = CurrentMemoryContext;
 
+	sift_bulk_begin(w, rel);
 	PG_TRY();
 	{
+		run = sift_bulk_run_begin(rel, ext, next);
 		if (run == NULL)
 			sift_bulk_extend(rel, ext, next);
-		sift_bulk_begin(&w, rel);
 		for (WideValue *v = vals; v < vals + nvals; v++)
 		{
 			int			k;
@@ -158,9 +162,11 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 			k = take_pages(ext, &e, &off, SIFT_PAYLOAD_PAGES(v->stored_len), cut);
 			v->ref = new_ref(rb, v, v->flags, (uint16) k);
 			memcpy(v->ref->ext, cut, sizeof(SiftExtent) * k);
-			write_pages(run, &w, v->ref, v->stored);
+			write_pages(run, w, v->ref, v->stored);
 		}
-		sift_bulk_end(&w);
+		if (w->n > 0)
+			SIFT_POINT("sift-table-blob-buffered");
+		sift_bulk_end(w);
 		if (run != NULL)
 			sift_bulk_run_end(run);
 	}
@@ -169,8 +175,9 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 		ErrorData  *err;
 
 		MemoryContextSwitchTo(cx);
-		err = CopyErrorData();
-		FlushErrorState();
+		sift_bulk_abort(w, holdoff);
+		pfree(w);
+		err = sift_error_take(cx);
 		if (run != NULL)
 			sift_bulk_run_abort(run);
 		HOLD_INTERRUPTS();
@@ -179,6 +186,7 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 		ReThrowError(err);
 	}
 	PG_END_TRY();
+	pfree(w);
 	pfree(ext);
 	pfree(cut);
 }

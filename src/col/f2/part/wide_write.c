@@ -23,12 +23,13 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/tempfile.h"
 
 #define SIFT_WIDE_MEM_SPOOL_BYTES	(UINT64CONST(16) << 20)
 
 typedef struct WideSpool
 {
-	BufFile *volatile file;
+	BufFile    *file;
 	char	   *mem;
 	Size		len;
 	Size		cap;
@@ -245,7 +246,6 @@ typedef struct WidePageEmitter
 	uint32		blk_i;
 	SiftPartBulkWriter bw;
 	SiftBulkRun *run;
-	bool		bw_open;
 	char		buf[SIFT_PAGE_PAYLOAD];
 	uint32		used;
 } WidePageEmitter;
@@ -425,13 +425,14 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 	char	   *comp_buf;
 	pg_crc32c	gran_crc;
 	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8);
-	WideSpool	spool = {.mem_limit = Min(SIFT_WIDE_MEM_SPOOL_BYTES, budget)};
-	WidePageEmitter wpe;
+	const uint32 holdoff = InterruptHoldoffCount;
 	volatile bool admitted = false;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift wide write");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
+	WideSpool  *spool = palloc0(sizeof(*spool));
+	WidePageEmitter *wpe = palloc0(sizeof(*wpe));
 
-	memset(&wpe, 0, sizeof(wpe));
+	sift_bulk_begin(&wpe->bw, rel);
 	PG_TRY();
 	{
 		WideIdxHdr	ih;
@@ -441,6 +442,9 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 		uint32		fixed,
 					ninline;
 
+		spool->mem_limit = Min(SIFT_WIDE_MEM_SPOOL_BYTES, budget);
+		if (stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES && temp_file_limit != 0)
+			spool->file = BufFileCreateTemp(false);
 		comp_buf = palloc(comp_cap);
 		wsw_init(&hdr_w, SIFT_WIDE_STREAM_HDR);
 		col_w = palloc0((Size) nstreams * sizeof(WideStreamWriter));
@@ -459,7 +463,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 				continue;
 			nongran[n_nongran++] = (SiftWideNonGranSeg) {dir[i].off, secs[i].len, hdr_w.raw_bytes};
 			if (secs[i].fill == NULL)
-				wsw_append(&hdr_w, &spool, comp_buf, comp_cap, secs[i].data, secs[i].len, false);
+				wsw_append(&hdr_w, spool, comp_buf, comp_cap, secs[i].data, secs[i].len, false);
 			else
 			{
 				pg_crc32c	scrc;
@@ -474,7 +478,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 					secs[i].fill(secs[i].fill_arg, off, take, fbuf);
 					MemoryContextSwitchTo(scratch);
 					COMP_CRC32C(scrc, fbuf, take);
-					wsw_append(&hdr_w, &spool, comp_buf, comp_cap, fbuf, take, false);
+					wsw_append(&hdr_w, spool, comp_buf, comp_cap, fbuf, take, false);
 					off += take;
 				}
 				FIN_CRC32C(scrc);
@@ -519,7 +523,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 			if (hdr_len > gd->data_len || gh->nchunks > nstreams)
 				SIFT_SEG_CORRUPT(rel, in->part_gen, "Wide write: granule %u header invalid (%u > %u).", g, hdr_len, gd->data_len);
 			gidx[g] = (SiftWideGranIdx) {dir[gran_idx].off + gd->data_off, hdr_w.raw_bytes, gd->data_len, hdr_len, g_chunk_base, 0};
-			wsw_append(&hdr_w, &spool, comp_buf, comp_cap, rec, hdr_len, false);
+			wsw_append(&hdr_w, spool, comp_buf, comp_cap, rec, hdr_len, false);
 			for (uint32 c = 0; c < gh->nchunks; c++)
 			{
 				const SiftChunkRef *cr = &gh->chunks[c];
@@ -535,7 +539,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 						: MemoryContextAlloc(scratch, (Size) chunks_cap * sizeof(SiftWideChunkLoc));
 				}
 				chunks[n_chunks++] = (SiftWideChunkLoc) {cr->off, cr->len, col_w[c].raw_bytes, (uint16) c, 0, 0};
-				wsw_append(&col_w[c], &spool, comp_buf, comp_cap, rec + cr->off, cr->len, (cr->flags & SIFT_CHUNK_COMPRESSED) != 0);
+				wsw_append(&col_w[c], spool, comp_buf, comp_cap, rec + cr->off, cr->len, (cr->flags & SIFT_CHUNK_COMPRESSED) != 0);
 				g_stored++;
 			}
 			for (uint32 i = 1; i < g_stored; i++)
@@ -573,11 +577,11 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 		}
 
 		/* Finalize stream headers & compute exact contiguous physical layout */
-		slocs[0] = (SiftWideStreamLoc) {phys_cursor, wsw_finalize(&hdr_w, &spool, comp_buf, comp_cap, &shdrs[0])};
+		slocs[0] = (SiftWideStreamLoc) {phys_cursor, wsw_finalize(&hdr_w, spool, comp_buf, comp_cap, &shdrs[0])};
 		phys_cursor += slocs[0].phys_len;
 		for (uint32 c = 0; c < nstreams; c++)
 		{
-			slocs[c + 1] = (SiftWideStreamLoc) {phys_cursor, wsw_finalize(&col_w[c], &spool, comp_buf, comp_cap, &shdrs[c + 1])};
+			slocs[c + 1] = (SiftWideStreamLoc) {phys_cursor, wsw_finalize(&col_w[c], spool, comp_buf, comp_cap, &shdrs[c + 1])};
 			phys_cursor += slocs[c + 1].phys_len;
 		}
 		idx_phys_off = phys_cursor;
@@ -648,62 +652,52 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 			*extlist_out = sift_extlist_write(rel, in->part_gen, in->part_id, *ext_out + ninline, *next_out - (int) ninline);
 		MemoryContextSwitchTo(scratch);
 
-		wpe.rel = rel;
-		wpe.in = in;
-		wpe.ext = *ext_out;
-		wpe.next = *next_out;
-		wpe.run = pre_extended ? sift_bulk_run_start_fresh(rel, wpe.ext, wpe.next) : in->bulk_tail ? sift_bulk_run_begin(rel, wpe.ext, wpe.next) : NULL;
-		if (wpe.run == NULL)
-			sift_bulk_extend(rel, wpe.ext, wpe.next);
-		sift_bulk_begin(&wpe.bw, rel);
-		wpe.bw_open = true;
+		wpe->rel = rel;
+		wpe->in = in;
+		wpe->ext = *ext_out;
+		wpe->next = *next_out;
+		wpe->run = pre_extended ? sift_bulk_run_start_fresh(rel, wpe->ext, wpe->next) : in->bulk_tail ? sift_bulk_run_begin(rel, wpe->ext, wpe->next) : NULL;
+		if (wpe->run == NULL)
+			sift_bulk_extend(rel, wpe->ext, wpe->next);
 
-		wpe_emit_stream(&wpe, &spool, &hdr_w, &shdrs[0], comp_buf);
+		wpe_emit_stream(wpe, spool, &hdr_w, &shdrs[0], comp_buf);
 		for (uint32 c = 0; c < nstreams; c++)
-			wpe_emit_stream(&wpe, &spool, &col_w[c], &shdrs[c + 1], comp_buf);
-		wpe_write(&wpe, &ih, sizeof(ih));
-		wpe_write(&wpe, slocs, (uint64) (nstreams + 1) * sizeof(SiftWideStreamLoc));
+			wpe_emit_stream(wpe, spool, &col_w[c], &shdrs[c + 1], comp_buf);
+		wpe_write(wpe, &ih, sizeof(ih));
+		wpe_write(wpe, slocs, (uint64) (nstreams + 1) * sizeof(SiftWideStreamLoc));
 		if (n_nongran > 0)
-			wpe_write(&wpe, nongran, (uint64) n_nongran * sizeof(*nongran));
+			wpe_write(wpe, nongran, (uint64) n_nongran * sizeof(*nongran));
 		if (ng > 0)
-			wpe_write(&wpe, gidx, (uint64) ng * sizeof(*gidx));
+			wpe_write(wpe, gidx, (uint64) ng * sizeof(*gidx));
 		if (n_chunks > 0)
-			wpe_write(&wpe, chunks, (uint64) n_chunks * sizeof(*chunks));
+			wpe_write(wpe, chunks, (uint64) n_chunks * sizeof(*chunks));
 		if (n_marks > 0)
-			wpe_write(&wpe, marks, (uint64) n_marks * sizeof(*marks));
-		wpe_flush_page(&wpe);
+			wpe_write(wpe, marks, (uint64) n_marks * sizeof(*marks));
+		wpe_flush_page(wpe);
 
-		sift_bulk_end(&wpe.bw);
-		wpe.bw_open = false;
-		if (wpe.run != NULL)
+		if (wpe->bw.n > 0)
+			SIFT_POINT("sift-part-wide-buffered");
+		sift_bulk_end(&wpe->bw);
+		if (wpe->run != NULL)
 		{
-			sift_bulk_run_end(wpe.run);
-			wpe.run = NULL;
+			sift_bulk_run_end(wpe->run);
+			wpe->run = NULL;
 		}
 close_spool:
-		if (spool.file != NULL)
-		{
-			BufFileClose(spool.file);
-			spool.file = NULL;
-		}
+		sift_buffile_close(&spool->file);
 	}
 	PG_CATCH();
 	{
-		if (wpe.bw_open)
-		{
-			sift_bulk_abort(&wpe.bw);
-			wpe.bw_open = false;
-		}
-		if (wpe.run != NULL)
-			sift_bulk_run_abort(wpe.run);
-		if (spool.file != NULL)
-		{
-			BufFileClose(spool.file);
-			spool.file = NULL;
-		}
+		ErrorData  *err;
+
 		MemoryContextSwitchTo(old);
+		sift_bulk_abort(&wpe->bw, holdoff);
+		err = sift_error_take(old);
+		if (wpe->run != NULL)
+			sift_bulk_run_abort(wpe->run);
+		sift_buffile_close_unwind(&spool->file);
 		MemoryContextDelete(scratch);
-		PG_RE_THROW();
+		ReThrowError(err);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);

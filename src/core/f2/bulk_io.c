@@ -63,8 +63,9 @@ sift_bulk_end(SiftPartBulkWriter *w)
 }
 
 void
-sift_bulk_abort(SiftPartBulkWriter *w)
+sift_bulk_abort(SiftPartBulkWriter *w, uint32 holdoff)
 {
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + (RelationUsesLocalBuffers(w->rel) ? 0 : w->n));
 	for (int i = 0; i < w->n; i++)
 		UnlockReleaseBuffer(w->buf[i]);
 	w->n = 0;

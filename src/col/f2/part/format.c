@@ -25,6 +25,7 @@
 #include "core/meta_peek.h"
 #include "core/page_io.h"
 #include "core/sift.h"
+#include "core/tempfile.h"
 
 #define PHDR(p)		((SiftPartHeaderData *) SiftPageGetData(p))
 
@@ -48,22 +49,24 @@ write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftS
 	uint64		npages = SIFT_PAYLOAD_PAGES(stream_bytes),
 				g = 0;
 	pg_crc32c  *crc = palloc(Max(nsec, 1) * sizeof(pg_crc32c));
-	SiftPartBulkWriter w;
+	SiftPartBulkWriter *w = palloc(sizeof(*w));
+	MemoryContext cx = CurrentMemoryContext;
+	const uint32 holdoff = InterruptHoldoffCount;
 	SiftBulkRun *run = pre_extended ? sift_bulk_run_start_fresh(rel, ext, next) : in->bulk_tail ? sift_bulk_run_begin(rel, ext, next) : NULL;
 
 	for (int i = 0; i < nsec; i++)
 		INIT_CRC32C(crc[i]);
+	sift_bulk_begin(w, rel);
 	PG_TRY();
 	{
 		if (run == NULL)
 			sift_bulk_extend(rel, ext, next);
-		sift_bulk_begin(&w, rel);
 		for (int e = 0; e < next && g < npages; e++)
 			for (uint32 b = 0; b < ext[e].nblocks && g < npages; b++, g++)
 			{
 				BlockNumber blk = ext[e].start + b;
 				bool		fresh = run != NULL && sift_bulk_run_fresh(run, blk);
-				Page		pg = fresh ? sift_bulk_run_page(run) : sift_bulk_page(&w, blk);
+				Page		pg = fresh ? sift_bulk_run_page(run) : sift_bulk_page(w, blk);
 				uint64		from = SIFT_PAYLOAD_BYTES(g),
 							n = Min(stream_bytes - from, (uint64) SIFT_PAGE_PAYLOAD);
 
@@ -89,17 +92,28 @@ write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftS
 				if (fresh)
 					sift_bulk_run_write(run, blk, pg);
 			}
-		sift_bulk_end(&w);
+		if (w->n > 0)
+			SIFT_POINT("sift-part-stream-buffered");
+		sift_bulk_end(w);
 		if (run != NULL)
 			sift_bulk_run_end(run);
 	}
 	PG_CATCH();
 	{
+		MemoryContextSwitchTo(cx);
+		sift_bulk_abort(w, holdoff);
+		pfree(w);
 		if (run != NULL)
+		{
+			ErrorData  *err = sift_error_take(cx);
+
 			sift_bulk_run_abort(run);
+			ReThrowError(err);
+		}
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	pfree(w);
 	for (int i = 0; i < nsec; i++)
 		if (secs[i].fill != NULL)
 		{
@@ -818,15 +832,13 @@ copy_stream_page(Relation rel, SiftPartBulkWriter *w, const SiftPart *part, Bloc
 
 /* The extents of the stream in its order, the pieces at and above cut being those of `to` in turn; the blocks the pieces left are added to freed */
 static int
-move_stream_pieces(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto, SiftExtent *ext, SiftExtent *freed, int *nfreed)
+copy_stream_pieces(Relation rel, SiftPartBulkWriter *w, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto,
+				   SiftExtent *ext, SiftExtent *freed, int *nfreed)
 {
-	SiftPartBulkWriter w;
 	int			next = 0,
 				at = 0;
 	uint32		used = 0;
 
-	sift_bulk_extend(rel, to, nto);
-	sift_bulk_begin(&w, rel);
 	for (uint32 i = 0; i < part->hdr.total_extents; i++)
 	{
 		SiftExtent	e = part->extents[i];
@@ -847,7 +859,7 @@ move_stream_pieces(Relation rel, const SiftPart *part, BlockNumber cut, const Si
 			take = (uint32) Min(end - from, (uint64) to[at].nblocks - used);
 
 			for (uint32 b = 0; b < take; b++)
-				copy_stream_page(rel, &w, part, from + b, to[at].start + used + b);
+				copy_stream_page(rel, w, part, from + b, to[at].start + used + b);
 			add_piece(ext, &next, to[at].start + used, take);
 			from += take;
 			used += take;
@@ -858,9 +870,37 @@ move_stream_pieces(Relation rel, const SiftPart *part, BlockNumber cut, const Si
 			}
 		}
 	}
-	sift_bulk_end(&w);
 	SIFT_INVARIANT(at == nto, "index \"%s\": the blocks reserved for the move of part %llu hold more pages than the stream has above block %u", RelationGetRelationName(rel),
 				   (unsigned long long) part->hdr.part_gen, cut);
+	return next;
+}
+
+static int
+move_stream_pieces(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto, SiftExtent *ext, SiftExtent *freed, int *nfreed)
+{
+	SiftPartBulkWriter *w = palloc(sizeof(*w));
+	MemoryContext cx = CurrentMemoryContext;
+	const uint32 holdoff = InterruptHoldoffCount;
+	int			next;
+
+	sift_bulk_extend(rel, to, nto);
+	sift_bulk_begin(w, rel);
+	PG_TRY();
+	{
+		next = copy_stream_pieces(rel, w, part, cut, to, nto, ext, freed, nfreed);
+		if (w->n > 0)
+			SIFT_POINT("sift-part-move-buffered");
+		sift_bulk_end(w);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(cx);
+		sift_bulk_abort(w, holdoff);
+		pfree(w);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	pfree(w);
 	return next;
 }
 

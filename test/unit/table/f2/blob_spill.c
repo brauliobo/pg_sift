@@ -11,6 +11,12 @@
 #undef snprintf
 
 #include "test/common/check.h"
+#include "test/common/pgtry.h"
+#include "core/f2/bulk_io.c"
+
+ErrorContextCallback *error_context_stack;
+sigjmp_buf *PG_exception_stack;
+volatile uint32 InterruptHoldoffCount;
 
 /* The scratch context of the flush: what is allocated in it is freed with it, as MemoryContextDelete does */
 static MemoryContext scratch = (MemoryContext) 0x5c;
@@ -51,6 +57,114 @@ uint32
 sift_crc32c(const void *data, Size len)
 {
 	return (uint32) len;
+}
+
+static bool fail_log;
+static bool locked[3];
+static int releases;
+static int logged;
+
+BlockNumber
+RelationGetNumberOfBlocksInFork(Relation rel, ForkNumber fork)
+{
+	return lengthof(locked);
+}
+
+int
+sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
+{
+	*out = (SiftExtent) {1, nblocks};
+	return 1;
+}
+
+SiftBulkRun *
+sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next)
+{
+	return NULL;
+}
+
+Buffer
+sift_blk_new(Relation rel, BlockNumber blk)
+{
+	SIFT_CHECK(blk < lengthof(locked) && !locked[blk]);
+	locked[blk] = true;
+	if (RelationUsesLocalBuffers(rel))
+		return -(Buffer) blk;
+	HOLD_INTERRUPTS();
+	return (Buffer) blk;
+}
+
+void
+UnlockReleaseBuffer(Buffer buf)
+{
+	int			blk = abs(buf);
+
+	SIFT_CHECK(locked[blk]);
+	locked[blk] = false;
+	if (!BufferIsLocal(buf))
+	{
+		SIFT_CHECK(InterruptHoldoffCount > 0);
+		RESUME_INTERRUPTS();
+	}
+}
+
+void
+sift_log_pages(Relation rel, Buffer *bufs, Page *pages, int n)
+{
+	if (fail_log)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("test write failed")));
+	logged += n;
+}
+
+void
+sift_maint_written(uint64 bytes)
+{
+}
+
+void
+sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
+{
+}
+
+void
+sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int next, FullTransactionId xid)
+{
+	SIFT_CHECK(!locked[1] && !locked[2] && InterruptHoldoffCount == 2);
+	releases++;
+}
+
+static void
+spill_pages(void *arg)
+{
+	static const char value[SIFT_PAGE_PAYLOAD + 1];
+	uint32		len = sizeof(value);
+	uint32	   *lens[] = {&len};
+	SiftRowBuf	rb = {.cx = CurrentMemoryContext,.xplen = lens};
+	WideValue	v = {.stored = value,.stored_len = sizeof(value)};
+
+	write_values(arg, &rb, &v, 1, 2);
+	pfree(v.ref);
+}
+
+static void
+test_write_error(char persistence)
+{
+	FormData_pg_class cls = {.relpersistence = persistence};
+	RelationData rel = {.rd_rel = &cls};
+
+	pgshim_error_hook = pgtry_throw;
+	fail_log = true;
+	releases = logged = 0;
+	InterruptHoldoffCount = 1;
+	SIFT_CHECK(!pgshim_try(spill_pages, &rel));
+	SIFT_CHECK(pgshim_sqlstate == ERRCODE_DISK_FULL && InterruptHoldoffCount == 1 && releases == 1 && logged == 0);
+	pgshim_reset();
+
+	fail_log = false;
+	SIFT_CHECK(pgshim_try(spill_pages, &rel));
+	SIFT_CHECK(!locked[1] && !locked[2] && InterruptHoldoffCount == 1 && logged == 2);
+	InterruptHoldoffCount = 0;
+	pgshim_error_hook = NULL;
 }
 
 static void
@@ -109,5 +223,7 @@ main(void)
 	SIFT_CHECKF(rb.xplen[0][0] == SIFT_TBL_BLOB_REF_SIZE(0) + sizeof(value), "the length is that of the reference");
 	pfree((void *) ref);
 	test_skip_child_column();
+	test_write_error(RELPERSISTENCE_PERMANENT);
+	test_write_error(RELPERSISTENCE_TEMP);
 	return sift_check_summary();
 }

@@ -20,6 +20,10 @@
 
 static char stream[1024];
 static int	reads_to_cancel;
+static int	resyncs;
+static int	commits;
+static bool cache_fits = true;
+static SiftF2PartPin pin;
 
 void
 sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst)
@@ -38,13 +42,15 @@ GetMemoryChunkContext(void *pointer)
 void
 sift_cache_resync_context(MemoryContext cx)
 {
-	(void) cx;
+	SIFT_CHECK(cx == pin.cx);
+	resyncs++;
 }
 
 bool
 sift_cache_commit(void)
 {
-	return true;
+	commits++;
+	return cache_fits;
 }
 
 void
@@ -85,7 +91,15 @@ part_new(void)
 	return part;
 }
 
-static SiftF2PartPin pin;
+static int dyn_part;
+
+SiftDynPart *
+sift_dyn_deserialize(const void *buf, uint64 len)
+{
+	SIFT_CHECK(CurrentMemoryContext == pin.cx);
+	return (SiftDynPart *) &dyn_part;
+}
+
 static const void *got;
 static int	nstrides;
 
@@ -118,6 +132,35 @@ check_after_cancel(void (*fn) (void *), int cancel_at, const char *what)
 	SIFT_CHECKF(pgshim_try(fn, NULL) && got != NULL, "%s: the read after the cancel answers: %s", what, pgshim_errmsg);
 }
 
+static void
+check_pin_growth(void)
+{
+	SiftVariantExcSummary exc = {.granule = 0,.col = 0};
+
+	pin.part->hdr.version = SIFT_PARTHDR_VERSION_2_1;
+	pin.exc = &exc;
+	pin.nexc = 1;
+	resyncs = commits = 0;
+	cache_fits = false;
+	SIFT_CHECK(sift_f2_exc_blocks_pred(NULL, &pin, pin.part, NULL, NULL, &exc, 1, 0, 0));
+	SIFT_CHECKF(pin.exc_class != NULL && resyncs == 1 && commits == 1 && pin.uncached, "exception classification growth is refused when the cache is full");
+	SIFT_CHECK(sift_f2_exc_blocks_pred(NULL, &pin, pin.part, NULL, NULL, &exc, 1, 0, 0));
+	SIFT_CHECKF(resyncs == 1 && commits == 1, "a cached lookup does not charge growth again");
+	pfree(pin.exc_class);
+
+	pin.uncached = false;
+	pin.cx = (MemoryContext) 2;
+	pin.part->hdr.nsec = 1;
+	pin.part->inline_payload = stream;
+	pin.part->secdir[0] = (SiftSecDirEntry) {.tag = SEC_DYN_JSONB,.flags = SIFT_SEC_FLAG_INLINE | SIFT_SEC_FLAG_NO_CRC,.len = 1};
+	resyncs = commits = 0;
+	SIFT_CHECK(sift_f2_pin_dyn(NULL, &pin) == (SiftDynPart *) &dyn_part);
+	SIFT_CHECK(CurrentMemoryContext != pin.cx);
+	SIFT_CHECKF(resyncs == 1 && commits == 1 && pin.uncached, "dynamic JSONB growth is refused when the cache is full");
+	SIFT_CHECK(sift_f2_pin_dyn(NULL, &pin) == (SiftDynPart *) &dyn_part);
+	SIFT_CHECKF(resyncs == 1 && commits == 1, "a cached lookup does not charge growth again");
+}
+
 int
 main(void)
 {
@@ -132,5 +175,6 @@ main(void)
 	check_after_cancel(read_strides, 2, "time stride offsets");
 	SIFT_CHECKF(nstrides == 1 && ((const SiftTimeStride *) got)->time_min == 20 && ((const SiftTimeStride *) got)->time_max == 29,
 				"granule 2 has its one stride (%d)", nstrides);
+	check_pin_growth();
 	return sift_check_summary();
 }
