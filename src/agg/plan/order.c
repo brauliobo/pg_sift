@@ -269,9 +269,19 @@ merged_order(PlannerInfo *root)
 void
 sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out)
 {
-	List	   *wanted = wanted_orders(root, merged_order(root));
+	List	   *wanted;
 	List	   *paths = NIL;
+	bool		has_custom = false;
 
+	foreach_ptr(Path, path, out->pathlist)
+		if (IsA(path, CustomPath))
+		{
+			has_custom = true;
+			break;
+		}
+	if (!has_custom)
+		return;
+	wanted = wanted_orders(root, merged_order(root));
 	foreach_ptr(Path, path, out->pathlist)
 		if (IsA(path, CustomPath))
 			paths = order_alternatives(root, (const CustomPath *) path, wanted, paths);

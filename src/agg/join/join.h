@@ -36,6 +36,8 @@ extern int	sift_agg_child_resno(const List *tlist, const Var *v);
 extern bool sift_agg_target_has(const PathTarget *target, const Var *v);
 /* whether any RTE in relids contains a volatile function (subquery, VALUES, or function RTE) */
 extern bool sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids);
+/* whether any base rel in relids has volatile baserestrictinfo */
+extern bool sift_agg_relids_have_volatile_quals(PlannerInfo *root, Relids relids);
 /* whether all Vars in expr are resolvable from outer/inner pathtargets without subplans/volatile funcs */
 extern bool sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner);
 

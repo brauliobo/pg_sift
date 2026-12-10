@@ -27,6 +27,7 @@
 #include "agg/dim_keys.h"
 #include "agg/ext.h"
 #include "agg/exists_plan.h"
+#include "agg/jsonb_check.h"
 #include "agg/join/pairs.h"
 #include "agg/join/plan.h"
 #include "agg/join/push.h"
@@ -219,22 +220,29 @@ rcol_in_kexpr_walker(Node *n, void *attno)
 }
 
 static bool
-ext_key_probes_raise(PlannerInfo *root, const SiftAggExt *x)
+ext_key_probes_raise(const AggPlan *p, PlannerInfo *root, const SiftAggExt *x)
 {
 	bool		raises = x->kexpr != NIL &&
 		(root != NULL ? agg_planned_virtual_expr_may_raise(root, (Node *) x->kexpr) : agg_node_may_raise((Node *) x->kexpr));
 
+	const bool	skip_td_late = p->test_dims != NIL && sift_agg_test_dim_keys_exact_safe(p);
+
 	for (int d = 0; d < x->ndims; d++)
+	{
+		if (skip_td_late && d >= x->nmain)
+			continue;
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_late_key(x, &x->dim[d], k))
 				return true;
+	}
 
 	for (int i = 0; !raises && i < x->nrcol; i++)
 	{
 		const SiftAggCol *c = &x->rcol[i];
 		int			att = i + 1;
 
-		raises = (rcol_raises(c) || sift_agg_late_col(x, c->src, c->slot)) && rcol_in_kexpr_walker((Node *) x->kexpr, &att);
+		raises = (rcol_raises(c) || (!skip_td_late && sift_agg_late_col(x, c->src, c->slot))) &&
+			rcol_in_kexpr_walker((Node *) x->kexpr, &att);
 	}
 	return raises;
 }
@@ -253,7 +261,7 @@ sift_agg_spec_ext(AggPlan *p)
 		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
 	else
 		x->empty_reads = x->quals_first && x->nmain > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid, p->elem_rel != NULL ? p->elem_rel->relids : NULL) : SAGG_EMPTY_NONE;
-	x->key_raises = ext_key_probes_raise(p->root, x);
+	x->key_raises = ext_key_probes_raise(p, p->root, x);
 	x->probe_empty = x->key_raises && x->ndims > 0 ?
 		sift_agg_join_probe_empty_reads(p->root, p->out, p->rel->relid, p->elem_rel != NULL ? p->elem_rel->relids : NULL, true) : SAGG_EMPTY_NONE;
 	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;

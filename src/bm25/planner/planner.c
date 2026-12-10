@@ -29,6 +29,7 @@
 #include "core/compat.h"
 #include "core/visibility/visibility.h"
 #include "bm25/am.h"
+#include "agg/plan/cte_join_order.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "bm25/score_fallback.h"
@@ -161,6 +162,7 @@ typedef struct JoinSources
 	MemoryContextCallback gone;
 	PlannerInfo *root;
 	List	   *scored;
+	Relids		op_rels;
 	bool		aggregate;
 } JoinSources;
 
@@ -190,8 +192,15 @@ join_sources_of(PlannerInfo *root)
 	{
 		RelOptInfo *rel = root->simple_rel_array[i];
 
-		if (rel != NULL && rel->reloptkind == RELOPT_BASEREL && has_scan_path(rel))
-			join_sources->scored = lappend(join_sources->scored, rel);
+		if (rel != NULL && rel->reloptkind == RELOPT_BASEREL)
+		{
+			if (has_scan_path(rel))
+				join_sources->scored = lappend(join_sources->scored, rel);
+			if (!join_sources->aggregate && sift_store_ops_any() && sift_db_has_extension() &&
+				rel->cheapest_total_path != NULL &&
+				sift_agg_path_has_sift_op(root, rel->cheapest_total_path))
+				join_sources->op_rels = bms_add_member(join_sources->op_rels, i);
+		}
 	}
 	MemoryContextSwitchTo(old);
 	return join_sources;
@@ -277,17 +286,55 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
 	sift_agg_materialize_inner(root, joinrel, outerrel, innerrel, jointype, extra);
+	if (jointype == JOIN_FULL && sift_cte_full_join_swapped_side(root, outerrel, innerrel))
+	{
+		static bool rebuilding_full = false;
+		ListCell   *lc;
+
+		foreach(lc, joinrel->pathlist)
+		{
+			const Path *p = lfirst(lc);
+			const JoinPath *jp = (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) ?
+				(const JoinPath *) p : NULL;
+			if (jp != NULL && jp->outerjoinpath->parent == outerrel && jp->innerjoinpath->parent == innerrel)
+				joinrel->pathlist = foreach_delete_current(joinrel->pathlist, lc);
+		}
+		foreach(lc, joinrel->partial_pathlist)
+		{
+			const Path *p = lfirst(lc);
+			const JoinPath *jp = (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) ?
+				(const JoinPath *) p : NULL;
+			if (jp != NULL && jp->outerjoinpath->parent == outerrel && jp->innerjoinpath->parent == innerrel)
+				joinrel->partial_pathlist = foreach_delete_current(joinrel->partial_pathlist, lc);
+		}
+		if (joinrel->pathlist == NIL && !rebuilding_full)
+		{
+			rebuilding_full = true;
+			PG_TRY();
+			{
+				add_paths_to_joinrel(root, joinrel, innerrel, outerrel, jointype, extra->sjinfo, extra->restrictlist);
+			}
+			PG_FINALLY();
+			{
+				rebuilding_full = false;
+			}
+			PG_END_TRY();
+		}
+	}
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{
 		if (join_scores(root, joinrel, sources->scored) == NIL)
 		{
 			sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
-			sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+			if (innerrel->reloptkind == RELOPT_BASEREL && innerrel->lateral_relids != NULL &&
+				outerrel->lateral_relids == NULL)
+				sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 		}
-		sift_agg_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		if (jointype == JOIN_UNIQUE_INNER || jointype == JOIN_UNIQUE_OUTER)
+			sift_agg_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
-	else if (sift_store_ops_any() && sift_db_has_extension() &&
+	else if (bms_overlap(joinrel->relids, sources->op_rels) &&
 			 join_scores(root, joinrel, sources->scored) == NIL &&
 			 (sift_agg_path_has_sift_op(root, outerrel->cheapest_total_path) ||
 			  sift_agg_path_has_sift_op(root, innerrel->cheapest_total_path)))
@@ -441,10 +488,7 @@ sift_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEnt
 		sift_agg_rel_paths(root, rel, rti, rte);
 	else if (rte->rtekind == RTE_SUBQUERY)
 		sift_agg_subquery_ordered(root, rel, rti);
-	if (!scannable(root, rel, rte))
-		return;
-	/* a relation the planner proved empty is left out of root->total_table_pages, which the page costs of a scan divide by */
-	if (IS_DUMMY_REL(rel))
+	if (!scannable(root, rel, rte) || IS_DUMMY_REL(rel))
 		return;
 	scores = score_exprs(root, rel);
 	if (is_partition(rel))
@@ -579,7 +623,8 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 	}
 	else if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(input_rel->relid, root)->rtekind == RTE_RELATION)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
-	sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
+	if (stage == UPPERREL_GROUP_AGG)
+		sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
 	sift_agg_refuse_leave_level(prev_level);
 	/* the aggregates read the scores out of the scan/join target, which holds only the Vars they use */
 	if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_JOINREL)

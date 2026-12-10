@@ -49,6 +49,7 @@
 #include "agg/plan/unnest.h"
 #include "agg/par/pg.h"
 #include "agg/join/batch_agg.h"
+#include "agg/join/join.h"
 #include "agg/join/push.h"
 #include "agg/expr/num.h"
 #include "agg/argext/argext.h"
@@ -795,6 +796,8 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 	}
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
+		if (!sift_agg_rels_have_index(root, input_rel->relids))
+			return;
 		group_exprs = sift_agg_group_exprs_of(root);
 		for (int i = 0; i < sift_store_ops_count(); i++)
 			if (sift_store_ops_at(i)->scope != NULL)
@@ -841,7 +844,6 @@ sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *inp
 	if (stage != UPPERREL_GROUP_AGG)
 		return;
 	group_agg_paths(root, input_rel, output_rel, extra);
-	sift_agg_batch_agg_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra);
 	sift_agg_order_paths(root, output_rel);
 }
 

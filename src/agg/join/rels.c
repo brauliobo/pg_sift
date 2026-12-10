@@ -16,6 +16,7 @@
 #include "agg/plan/int.h"
 #include "agg/plan_id.h"
 #include "agg/vexpr.h"
+#include "col/scope/scope.h"
 #include "core/catalog.h"
 
 typedef struct PathRaiseEntry
@@ -32,6 +33,10 @@ typedef struct PlanRels
 	Relids		decided;
 	Relids		owned;
 	Relids		touched;
+	Relids		vol_rte_checked;
+	Relids		vol_rte;
+	Relids		vol_ri_checked;
+	Relids		vol_ri;
 	bool		join_quals_checked;
 	bool		join_quals_raise;
 	HTAB	   *path_raises;
@@ -118,8 +123,10 @@ decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
 
 	foreach_ptr(IndexOptInfo, ix, r->indexlist)
 	{
-		owner |= sift_agg_index_owned(ix);
-		sifted |= ix->relam == am;
+		const bool usable = sift_agg_index_owned(ix) && !sift_scope_journal_managed(ix->indexoid);
+
+		owner |= usable;
+		sifted |= usable || (ix->relam == am && !sift_scope_journal_managed(ix->indexoid));
 	}
 	pr->decided = bms_add_member(pr->decided, i);
 	if (owner && r->reloptkind == RELOPT_BASEREL)
@@ -194,20 +201,61 @@ sift_agg_target_has(const PathTarget *target, const Var *v)
 bool
 sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids)
 {
+	PlanRels   *pr = plan_rels_of(root);
 	int			rti = -1;
+	MemoryContext old = NULL;
 
-	while ((rti = bms_next_member(relids, rti)) >= 0)
+	if (!bms_is_subset(relids, pr->vol_rte_checked))
 	{
-		const RangeTblEntry *rte = planner_rt_fetch(rti, root);
+		old = MemoryContextSwitchTo(root->planner_cxt);
+		while ((rti = bms_next_member(relids, rti)) >= 0)
+		{
+			if (!bms_is_member(rti, pr->vol_rte_checked))
+			{
+				const RangeTblEntry *rte = planner_rt_fetch(rti, root);
+				bool		vol = false;
 
-		if (rte->rtekind == RTE_SUBQUERY && contain_volatile_functions((Node *) rte->subquery))
-			return true;
-		if (rte->rtekind == RTE_VALUES && contain_volatile_functions((Node *) rte->values_lists))
-			return true;
-		if (rte->rtekind == RTE_FUNCTION && contain_volatile_functions((Node *) rte->functions))
-			return true;
+				if (rte->rtekind == RTE_SUBQUERY)
+					vol = contain_volatile_functions((Node *) rte->subquery);
+				else if (rte->rtekind == RTE_VALUES)
+					vol = contain_volatile_functions((Node *) rte->values_lists);
+				else if (rte->rtekind == RTE_FUNCTION)
+					vol = contain_volatile_functions((Node *) rte->functions);
+				pr->vol_rte_checked = bms_add_member(pr->vol_rte_checked, rti);
+				if (vol)
+					pr->vol_rte = bms_add_member(pr->vol_rte, rti);
+			}
+		}
+		MemoryContextSwitchTo(old);
 	}
-	return false;
+	return bms_overlap(relids, pr->vol_rte);
+}
+
+bool
+sift_agg_relids_have_volatile_quals(PlannerInfo *root, Relids relids)
+{
+	PlanRels   *pr = plan_rels_of(root);
+	int			rti = -1;
+	MemoryContext old;
+
+	if (!bms_is_subset(relids, pr->vol_ri_checked))
+	{
+		old = MemoryContextSwitchTo(root->planner_cxt);
+		while ((rti = bms_next_member(relids, rti)) >= 0)
+		{
+			if (!bms_is_member(rti, pr->vol_ri_checked))
+			{
+				const RelOptInfo *r = rti < root->simple_rel_array_size ? root->simple_rel_array[rti] : NULL;
+
+				pr->vol_ri_checked = bms_add_member(pr->vol_ri_checked, rti);
+				if (r != NULL && r->baserestrictinfo != NIL &&
+					contain_volatile_functions((Node *) r->baserestrictinfo))
+					pr->vol_ri = bms_add_member(pr->vol_ri, rti);
+			}
+		}
+		MemoryContextSwitchTo(old);
+	}
+	return bms_overlap(relids, pr->vol_ri);
 }
 
 typedef struct JoinVarCheck

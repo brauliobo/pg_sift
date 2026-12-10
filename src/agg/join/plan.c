@@ -554,7 +554,7 @@ place_join_clause(RestrictInfo *ri, void *arg)
 	JoinClauseCtx *ctx = arg;
 
 	ctx->seen = lappend(ctx->seen, ri);
-	if (sift_agg_exists_join_clause(ctx->sh, ri) ||
+	if (sift_agg_exists_join_clause(ctx->root, ctx->sh, ri) ||
 		(ctx->sh->elem != NULL && sift_agg_exists_subplan(sift_agg_guarded_qual(ctx->root, ctx->sh->fact, ri)) != NULL))
 		return (ctx->exists = lappend(ctx->exists, ri), true);
 	return place_clause(ctx->root, ctx->sh, ri);
@@ -914,7 +914,6 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	JoinStmt	js = *stmt;
 	const Relids base = sift_agg_plan_base_relids(root, js.input_rel);
 	bool		need_split = false;
-
 	js.sh = &sh;
 	if (!(elem != NULL ? sift_agg_plan_fact_ok(root, fact) && (sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series)) :
 		  sift_agg_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||

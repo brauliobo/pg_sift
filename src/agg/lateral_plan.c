@@ -923,7 +923,9 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 	attrs = needed_columns(lateral);
 	unread = unread_left(home, lateral, rte, d->mode, attrs);
 	has_dimension = sift_agg_lateral_dim(root, rte, source, map, lateral, relid, unread, &t, attrs, &ld);
-	has_keyed = has_dimension && !unread && keyed_dim(root, home, map, lateral, relid, sh, at, &t, attrs, &kld, &krels);
+	has_keyed = has_dimension && !unread &&
+		!(!check_raise && sift_agg_dim_rel_ok(root, ld.rel, ndims) && dim_load(root, sh->fact, ld.rel, false) <= 2.0) &&
+		keyed_dim(root, home, map, lateral, relid, sh, at, &t, attrs, &kld, &krels);
 	bms_free(attrs);
 	if (!has_dimension)
 		return false;

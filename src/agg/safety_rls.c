@@ -17,6 +17,25 @@ typedef struct RlsWalk
 	const Query *query;			/* whose range table the entries are of: the one that holds their permission info */
 } RlsWalk;
 
+typedef struct RlsRootMemo
+{
+	MemoryContextCallback gone;
+	const PlannerInfo *root;
+	const Query *parse;
+	bool		has_rls;
+} RlsRootMemo;
+
+static RlsRootMemo *rls_memos[8];
+static int rls_memo_next;
+
+static void
+rls_memo_gone(void *arg)
+{
+	for (int i = 0; i < lengthof(rls_memos); i++)
+		if (rls_memos[i] == arg)
+			rls_memos[i] = NULL;
+}
+
 static bool query_has_rls(const Query *q);
 
 /*
@@ -47,8 +66,6 @@ rls_walker(Node *node, RlsWalk *w)
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(node, false);
-	if (IsA(node, RangeTblEntry))
-		return rte_has_rls(w->query, (RangeTblEntry *) node, true);
 	if (IsA(node, Query))
 		return query_has_rls((Query *) node);
 	return expression_tree_walker(node, rls_walker, w);
@@ -57,9 +74,27 @@ rls_walker(Node *node, RlsWalk *w)
 static bool
 query_has_rls(const Query *q)
 {
-	RlsWalk		w = {.query = q};
+	if (q->hasRowSecurity)
+		return true;
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		if (rte_has_rls(q, rte, true))
+			return true;
+		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
+			query_has_rls(rte->subquery))
+			return true;
+	}
+	foreach_node(CommonTableExpr, cte, q->cteList)
+		if (IsA(cte->ctequery, Query) && query_has_rls((const Query *) cte->ctequery))
+			return true;
+	if (q->hasSubLinks)
+	{
+		RlsWalk		w = {.query = q};
 
-	return q->hasRowSecurity || query_tree_walker((Query *) q, rls_walker, &w, QTW_EXAMINE_RTES_BEFORE);
+		return query_tree_walker((Query *) q, rls_walker, &w,
+								 QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES | QTW_IGNORE_JOINALIASES);
+	}
+	return false;
 }
 
 bool
@@ -88,7 +123,24 @@ agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel)
 bool
 agg_query_has_rls(PlannerInfo *root)
 {
-	return root == NULL || root->parse == NULL || query_has_rls(root->parse);
+	RlsRootMemo *m;
+	MemoryContext old;
+
+	if (root == NULL || root->parse == NULL)
+		return true;
+	for (int i = 0; i < lengthof(rls_memos); i++)
+		if (rls_memos[i] != NULL && rls_memos[i]->root == root && rls_memos[i]->parse == root->parse)
+			return rls_memos[i]->has_rls;
+	old = MemoryContextSwitchTo(root->planner_cxt);
+	m = palloc0(sizeof(*m));
+	m->root = root;
+	m->parse = root->parse;
+	m->has_rls = query_has_rls(root->parse);
+	m->gone = (MemoryContextCallback) {.func = rls_memo_gone,.arg = m};
+	MemoryContextRegisterResetCallback(root->planner_cxt, &m->gone);
+	MemoryContextSwitchTo(old);
+	rls_memos[rls_memo_next++ & (lengthof(rls_memos) - 1)] = m;
+	return m->has_rls;
 }
 
 bool

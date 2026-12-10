@@ -129,7 +129,9 @@ sift_agg_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	RelOptInfo *keys;
 
 	if ((jointype != JOIN_UNIQUE_INNER && jointype != JOIN_UNIQUE_OUTER) || !sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || other->cheapest_total_path == NULL ||
-		other->cheapest_total_path->param_info != NULL || !keys_ok(sj) || (rel = right_rel(root, sj)) == NULL)
+		other->cheapest_total_path->param_info != NULL || !keys_ok(sj) || (rel = right_rel(root, sj)) == NULL ||
+		!sift_agg_rels_have_index(root, rel->relids) ||
+		(!sift_agg_force && rel->pages <= 2 && rel->tuples <= 200))
 		return;
 	keys = distinct_rel(root, rel, sj);
 	sift_agg_scan_paths(keys_root(root), rel, keys, NULL, sj->semi_rhs_exprs);

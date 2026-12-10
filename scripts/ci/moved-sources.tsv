@@ -15,6 +15,9 @@ src/agg/plan/cte_read_series.c	src/agg/plan/cte_read_left.c	sift_cte_
 src/agg/fuse/safety.c	src/agg/fuse/fuse.c	
 src/agg/fuse/safety_plan.c	src/agg/fuse/fuse.c	sift_agg_fuse_
 src/agg/fuse/safety_plan.c	src/agg/fuse/safety.c	sift_agg_fuse_
+src/agg/plan/cte_scan.c	src/agg/plan/cte.c	sift_cte_
+src/agg/plan/cte_join_pin.c	src/agg/plan/cte_join_order.c	sift_cte_
+src/agg/join/raise_dims.c	src/agg/join/raise_order.c	sift_agg_join_
 src/col/f1/scan/	src/col/scan.c	scan_
 src/col/f1/test/	src/col/test.c	ctest_
 src/col/f1/seg_write/	src/col/seg_write.c	segw_

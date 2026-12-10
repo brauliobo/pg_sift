@@ -239,8 +239,17 @@ sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *o
 {
 	List	   *materialized = NIL;
 	ListCell   *lc;
+	bool		has_gather = false;
 
-	if (!sift_nestloop_materialize_allowed(extra))
+	if (!sift_nestloop_materialize_allowed(extra) || joinrel->pathlist == NIL)
+		return;
+	foreach_ptr(Path, ip, innerrel->pathlist)
+		if (ip->param_info == NULL && gathers_sift_groups(ip))
+		{
+			has_gather = true;
+			break;
+		}
+	if (!has_gather)
 		return;
 	foreach(lc, joinrel->pathlist)
 	{
@@ -344,22 +353,21 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	SiftJoinType type;
 	double		build_bytes;
 
-	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
-		agg_query_has_rls(root) || root->qual_security_level > 0 ||
+	if (shape.type == SSJ_OTHER || (extra->restrictlist == NIL && jointype != JOIN_FULL) ||
+		!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
 		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
-		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL)
+		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL ||
+		agg_query_has_rls(root) || root->qual_security_level > 0)
 		return;
 	if (!sift_agg_rels_have_index(root, joinrel->relids) &&
 		!sift_agg_path_has_sift(root, op) && !sift_agg_path_has_sift(root, ip))
-		return;
-	if (sift_agg_relids_have_volatile_rte(root, joinrel->relids) ||
-		contain_volatile_functions((Node *) outerrel->baserestrictinfo) ||
-		contain_volatile_functions((Node *) innerrel->baserestrictinfo))
 		return;
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;
 	classify(joinrel, outerrel, innerrel, jointype, extra->restrictlist, &shape, &okeys, &ikeys, &resid, &post);
 	if (sift_shape_join(&shape, &type) != SSV_OK ||
+		sift_agg_relids_have_volatile_rte(root, joinrel->relids) ||
+		sift_agg_relids_have_volatile_quals(root, joinrel->relids) ||
 		sift_agg_join_search_paths_raise(root, joinrel->relids, op, ip, extra->restrictlist))
 		return;
 
