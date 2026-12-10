@@ -43,6 +43,12 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	return (Size) 64 * 1024 * 1024;
 }
 
+int
+sift_merge_range_workers(void)
+{
+	return 0;
+}
+
 bool
 sift_store_meta_has_flag(Relation index, uint32 flag)
 {
