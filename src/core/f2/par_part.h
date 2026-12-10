@@ -25,7 +25,7 @@ typedef struct SiftParPartRef
 	BlockNumber l0_head;		/* hydrated L0 slab head (legacy == l0_slab_blk; tail-backed == tv.l0_head) */
 	BlockNumber pd_head;		/* hydrated pending-delete head (legacy == pend_del_blk; tail-backed == tv.pd_head) */
 	uint8		key_lo[SIFT_BOUND_BYTES];
-	uint32		pad2;
+	uint32		cd_view_off;	/* byte offset of the captured column delta directory in the table's parallel view, zero when absent */
 } SiftParPartRef;
 
 StaticAssertDecl(offsetof(SiftParPartRef, hdr) == 0, "the scheduler reads the header at the start of a ref");

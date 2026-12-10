@@ -932,7 +932,7 @@ sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nst
 	if (s->scan != NULL)
 		sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->nleaves, staged_dead, nstaged);
 	else
-		sift_f2_store_scan_morsel_begin(s->store_scan, staged_dead, nstaged);
+		sift_f2_store_scan_morsel_begin(s->store_scan, staged_dead);
 }
 
 void

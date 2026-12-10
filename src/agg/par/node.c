@@ -291,6 +291,8 @@ list_units(SiftAggParNode *pn)
 		if (each[k].nstaged > 0)
 			memcpy(pn->plan.staged_dead + pn->plan.nstaged, each[k].staged_dead, each[k].nstaged * sizeof(uint64));
 		pn->plan.nstaged += each[k].nstaged;
+		if (each[k].staged_dead != NULL)
+			pfree(each[k].staged_dead);
 		pfree(each[k].refs);
 		sift_agg_src_par(&pn->sources[k])->end(scan[k]);
 	}

@@ -14,6 +14,7 @@
 
 #include "access/htup_details.h"
 #include "lib/ilist.h"
+#include "lib/stringinfo.h"
 #include "pgstat.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
@@ -42,6 +43,7 @@
 #include "table/f2/blob.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/dir.h"
 #include "table/f2/tbl.h"
 
 /* ---- the rows of a granule: what each host shows to the snapshot ---- */
@@ -813,6 +815,7 @@ sift_f2_store_scan_sink(const SiftStoreScanOpts *o, SiftF2Sink sink, void *sink_
 typedef struct MorselPart
 {
 	SiftStorePart *part;
+	const uint64 *view;
 	SiftPartitionEntry e;
 	SiftPartDesc d;
 	SiftPendDelIndex *px;
@@ -826,10 +829,9 @@ typedef struct UnitList
 } UnitList;
 
 static void
-add_part_units(SiftStoreScan *s, UnitList *u, int part_idx, const SiftPartitionEntry *e, const SiftPartDesc *d)
+add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPartTailView *tv, uint32 cd_view_off)
 {
-	const SiftPartTailView *tv = s->view->tails != NULL ? &s->view->tails[part_idx] : NULL;
-	SiftParPartRef ref = {.desc = *d};
+	SiftParPartRef ref = {.desc = *d,.cd_view_off = cd_view_off};
 	SiftF2Spans spans;
 	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id));
 	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
@@ -851,30 +853,56 @@ void
 sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 {
 	UnitList	u = {.out = out,.cap = 16};
+	StringInfoData shared;
 	int			nstaged;
+	uint64	   *staged;
+	uint64		count;
 
 	*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(u.cap * sizeof(SiftParPartRef))};
 	if (s->view == NULL)
 		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_parallel_view(s->o->rel, s->store, s->cx);
 	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
 	sift_col_delta_scan_set_view(s->delta, s->view);
+	staged = sift_stage_dead(s->o->rel, s->o->snap, &nstaged);
+	count = nstaged;
+	initStringInfo(&shared);
+	appendBinaryStringInfo(&shared, (const char *) &count, sizeof(count));
+	if (nstaged > 0)
+		appendBinaryStringInfo(&shared, (const char *) staged, nstaged * sizeof(*staged));
+	if (staged != NULL)
+		pfree(staged);
 	for (int i = 0; s->possible && i < s->view->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &s->view->partitions[i];
+		const SiftPartTailView *tv = &s->view->tails[i];
 		bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
+		uint32		cd_view_off = 0;
 
 		sift_store_partition_dirty(s, i, dirty);
 		if (!sift_store_partition_in_window(s, i, e, dirty))
 			continue;
 		for (int j = 0; j < s->view->partlists[i].nparts; j++)
 			if (part_wanted(s, i, &s->view->partlists[i].parts[j], dirty))
-				add_part_units(s, &u, i, e, &s->view->partlists[i].parts[j]);
+			{
+				if (cd_view_off == 0 && tv->ncd_entries > 0)
+				{
+					cd_view_off = shared.len;
+					appendBinaryStringInfo(&shared, (const char *) tv->cd_entries, tv->ncd_entries * sizeof(*tv->cd_entries));
+				}
+				add_part_units(s, &u, e, &s->view->partlists[i].parts[j], tv, cd_view_off);
+			}
 	}
-	out->staged_dead = sift_stage_dead(s->o->rel, s->o->snap, &nstaged);
-	out->nstaged = (uint32) nstaged;
+	out->staged_dead = (uint64 *) shared.data;
+	out->nstaged = shared.len / sizeof(uint64);
 }
 
-void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged) { s->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged); s->morsel = MemoryContextAllocZero(s->cx, sizeof(MorselPart)); }
+void
+sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *view)
+{
+	s->staged_px = sift_f2_staged_index(view + 1, (int) view[0]);
+	s->morsel = MemoryContextAllocZero(s->cx, sizeof(MorselPart));
+	s->morsel->view = view;
+}
 
 /* The part of the unit, opened once for the runs of it that follow each other; the pending deletes of a partition are read once for the parts of it */
 static SiftStorePart *
@@ -890,6 +918,11 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	{
 		SiftPartTailView tv = sift_par_part_tail_view(ref);
 
+		if (ref->cd_view_off != 0)
+		{
+			tv.cd_entries = (SiftColDeltaDirEntry *) ((const char *) m->view + ref->cd_view_off);
+			tv.ncd_entries = tv.col_delta.npages;
+		}
 		sift_pdel_idx_release(m->px, s->staged_px);
 		m->e = sift_par_part_entry(ref);
 		sift_col_delta_scan_set_tail(s->delta, &m->e, &tv, ref->manifest_ver);

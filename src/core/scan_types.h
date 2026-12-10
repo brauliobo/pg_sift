@@ -65,7 +65,7 @@ typedef struct SiftParPlan
 	void	   *refs;
 	Size		ref_bytes;
 	uint32		nrefs;
-	uint64	   *staged_dead;	/* the TIDs the transaction deleted that no partition holds yet, sorted */
+	uint64	   *staged_dead;	/* provider view passed to morsel_begin, including staged deletes */
 	uint32		nstaged;
 } SiftParPlan;
 

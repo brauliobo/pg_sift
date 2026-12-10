@@ -1,7 +1,7 @@
 # The participants of a parallel aggregate over a sift_table scan what the snapshot of the leader sees, whenever each of them opened the table: the leader
 # opens and holds on the test gate, the table is maintained and vacuumed (write buffers promoted, tombstones and liveness rewritten), then the workers open and
 # take the items. The aggregate (a grouping of the table, by Parallel Custom Scan (Sift Aggregate)) is the heap's at the snapshot. With the item gate every
-# participant has opened before the table changes.
+# participant reads the leader's column deltas after maintenance and later writes reuse the old directory pages.
 # requires: tam gates
 
 setup
@@ -71,4 +71,4 @@ step s3v	{ VACUUM iso_pt; }
 permutation s1b s2l s1q s3m s3v s2u s1c
 permutation s1b s2l s1q s3u s3d s3i s3m s3v s2u s1c
 permutation s1b s2l s1q s3i s3m s3v s2u s1c
-permutation s1b s2l s1g s3u s3d s3i s3m s3v s2u s1c
+permutation s1b s2l s1g s3m s3v s3u s3d s3i s3m s3v s2u s1c

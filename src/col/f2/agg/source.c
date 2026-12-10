@@ -713,7 +713,7 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	{
 		s->par = in->par;
 		s->par_gran_cx = sift_mem_allocset_create(cx, "sift agg source par gran");
-		sift_f2_store_scan_morsel_begin(s->scan, in->par->staged_dead, in->par->nstaged);
+		sift_f2_store_scan_morsel_begin(s->scan, in->par->staged_dead);
 	}
 	MemoryContextSwitchTo(old);
 	s->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};

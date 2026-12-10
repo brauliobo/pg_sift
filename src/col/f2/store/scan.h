@@ -117,12 +117,12 @@ extern void sift_f2_store_scan_close(SiftStoreScan *s);
 
 /*
  * A parallel scan of a sift_table, as the one of a sift_col index (col/f2/sink/sink.h): the leader lists the units of the scan (the granules of a part the key ranges and the zone maps leave, each with
- * the descriptor of its part) and the deletes of its own transaction that are not written yet (the staged_dead of the plan, which every participant is given in staged_dead of the morsel begin);
+ * the descriptor of its part). The shared view begins with the count of staged deletes and their TIDs, followed by the captured column delta directories;
  * every participant reads runs of granules [first, first + n) of a unit with the table's own versions, and hands the rows each predicate accepted exactly to the sink (closing the scan gives back the part it holds open). A transaction's rows not
  * written yet are written by the listing, so the units hold them.
  */
 extern void sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out);
-extern void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *staged_dead, uint32 nstaged);
+extern void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *view);
 extern void sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 first, uint32 n, SiftF2Sink sink, void *arg);
 
 /* The key of a quals' comparison whose operand is a parameter: the value it has when the scan starts is the argument of key */
