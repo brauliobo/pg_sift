@@ -693,10 +693,8 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	bool		done;
 	Datum		v[13];
 	bool		nl[13] = {0};
-	int64	   *src = (int64 *) ARR_DATA_PTR(a);
 
-	for (int i = 0; i < ng; i++)
-		gens[i] = src[i];
+	memcpy(gens, ARR_DATA_PTR(a), ng * sizeof(*gens));
 	sift_compact_dict_remap = PG_NARGS() < 6 || PG_GETARG_BOOL(5);
 	/* a relation of the test access method has no column-delta chain, and the leaves of the synthetic spec are not those of a store the fold could read */
 	if (!f2)
@@ -705,12 +703,14 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	{
 		SiftCompactCut cut = f2 ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
 
-		done = sift_partition_cut_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, cut, sift_horizon(rel), &res);
+		done = sift_partition_compact_opts(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, cut,
+											sift_horizon(rel), false, false, false, &res);
 	}
 	PG_FINALLY();
 	{
 		sift_compact_dict_remap = true;
 		sift_compact_fold = fold;
+		f2t_check_compact_locks(rel, PG_GETARG_INT64(1));
 	}
 	PG_END_TRY();
 	v[0] = BoolGetDatum(done);
@@ -743,12 +743,10 @@ sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
 	uint64	   *gens = palloc(Max(ng, 1) * sizeof(uint64));
 	SiftCompactResult res;
-	int64	   *src = (int64 *) ARR_DATA_PTR(a);
 	int			workers = sift_vacuum_parallel_workers;
 	bool volatile done = false;
 
-	for (int i = 0; i < ng; i++)
-		gens[i] = src[i];
+	memcpy(gens, ARR_DATA_PTR(a), ng * sizeof(*gens));
 	f2t_arg_bound(fcinfo, 2, lo);
 	if (PG_NARGS() > 5 && PG_GETARG_BOOL(5))
 		sift_compact_test_delete_aborted(rel, PG_GETARG_INT64(1), lo, gens[0], &sift_f2_rel(rel)->spec, PG_GETARG_INT32(4));
@@ -757,13 +755,15 @@ sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 	sift_vacuum_parallel_workers = PG_NARGS() > 7 ? PG_GETARG_INT32(7) : workers;
 	PG_TRY();
 	{
-		done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), lo, gens, ng, &sift_f2_rel(rel)->spec, sift_f2_hot_cut(sift_f2_rel(rel)), sift_horizon(rel), &res);
+		done = sift_partition_compact_opts(rel, PG_GETARG_INT64(1), lo, gens, ng, &sift_f2_rel(rel)->spec,
+											SIFT_COMPACT_HOT_CUT(sift_f2_hot_cut(sift_f2_rel(rel))), sift_horizon(rel), false, false, false, &res);
 	}
 	PG_FINALLY();
 	{
 		sift_test_compact_delete = 0;
 		sift_test_compact_delete_xid = false;
 		sift_vacuum_parallel_workers = workers;
+		f2t_check_compact_locks(rel, PG_GETARG_INT64(1));
 	}
 	PG_END_TRY();
 	index_close(rel, NoLock);

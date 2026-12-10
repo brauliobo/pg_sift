@@ -93,7 +93,7 @@ lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 {
 	Buffer		buf;
 
-	Assert(!sift_extension_held());
+	Assert(!sift_extension_any_held());
 	sift_standby_recycled_attach();
 	buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO);
 #ifdef SIFT_TESTING

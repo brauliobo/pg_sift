@@ -3,16 +3,12 @@
  */
 #include "core/host.h"
 
-#include "storage/lmgr.h"
-
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/preagg/v2.h"
 #include "core/cmp.h"
-#include "core/part_lock.h"
 #include "core/memtrack.h"
-#include "core/part_lock.h"
 #include "core/sift.h"
 
 /* One row is about 28 bytes. Keep a batch inside the maintenance budget so a merge does not follow the table. */
@@ -111,19 +107,6 @@ sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *o
 		sift_fsm_note_orphans(&rel->rd_locator);
 	}
 	SIFT_PG_END_TRY_QUIET();
-}
-
-bool
-sift_compact_abandon(Relation rel, uint64 part_id, SiftPartDesc *out, int nout, bool packed, void *fold)
-{
-	if (fold != NULL)
-		sift_compact_fold->forget(fold);
-	sift_compact_release_outputs(rel, part_id, out, nout);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	if (packed)
-		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-	return false;
 }
 
 void

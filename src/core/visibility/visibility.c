@@ -62,7 +62,7 @@ sift_test_wait(int key)
 {
 	LOCKTAG		tag;
 
-	SIFT_INVARIANT(!sift_extension_held(), "sift: a test gate waits for a heavyweight lock under the relation extension lock");
+	SIFT_INVARIANT(!sift_extension_any_held(), "sift: a test gate waits for a heavyweight lock under the relation extension lock");
 	SET_LOCKTAG_ADVISORY(tag, MyDatabaseId, 0x51F7, key, 2);
 	(void) LockAcquire(&tag, ShareLock, false, false);
 	LockRelease(&tag, ShareLock, false);

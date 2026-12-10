@@ -827,21 +827,17 @@ folds_flush_try(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftP
 		edata = CopyErrorData();
 		FlushErrorState();
 		sift_uncommitted_guard_finish(guard, *committed);
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
 }
 
 static int
-folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n)
+folds_flush_locked(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n)
 {
 	SiftPartitionEntry entry;
 	int			out = 0;
 
-	if (n == 0)
-		return 0;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	if (sift_manifest_find_entry(rel, part_id, key_lo, &entry))
 	{
 		int			np;
@@ -883,7 +879,26 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 			pfree(release);
 		pfree(streams);
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	return out;
+}
+
+static int
+folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n)
+{
+	int			out;
+
+	if (n == 0)
+		return 0;
+	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	PG_TRY();
+	{
+		out = folds_flush_locked(rel, part_id, key_lo, folds, n);
+	}
+	PG_FINALLY();
+	{
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	}
+	PG_END_TRY();
 	for (int i = 0; i < n; i++)
 		pfree(folds[i].stream.bytes);
 	return out;

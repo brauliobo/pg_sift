@@ -154,7 +154,7 @@ sift_extension_lock(Relation rel)
 }
 
 bool
-sift_extension_held(void)
+sift_extension_any_held(void)
 {
 	return mock_ext_held;
 }

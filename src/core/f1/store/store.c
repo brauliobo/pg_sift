@@ -89,7 +89,7 @@ static bool dir_wait_pending;
 static void
 dir_wait(void)
 {
-	if (sift_extension_held())
+	if (sift_extension_any_held())
 		dir_wait_pending = true;
 	else
 		sift_test_wait(13);

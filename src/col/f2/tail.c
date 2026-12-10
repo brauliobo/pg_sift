@@ -248,29 +248,39 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 				upd;
 	SiftManifestEdit e;
 	int			at;
-
+	bool		matches;
 	SiftExtent *freed = palloc_array(SiftExtent, mv->nfreed + dv->n);
 
 	memcpy(freed, mv->freed, mv->nfreed * sizeof(*freed));
 	if (dv->n > 0)
 		memcpy(freed + mv->nfreed, dv->from, dv->n * sizeof(*freed));
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	parts = find_part(rel, it, &mr, &at);
-	if (parts == NULL || parts[at].header_blk != planned->header_blk || parts[at].dv_blk != planned->dv_blk || parts[at].dv_gen != planned->dv_gen ||
-		(dv->n > 0 && !same_dv_stamp(rel, planned->dv_blk, dv)))
+	PG_TRY();
+	{
+		parts = find_part(rel, it, &mr, &at);
+		matches = parts != NULL && parts[at].header_blk == planned->header_blk && parts[at].dv_blk == planned->dv_blk &&
+			parts[at].dv_gen == planned->dv_gen && (dv->n == 0 || same_dv_stamp(rel, planned->dv_blk, dv));
+		if (matches)
+		{
+			upd = parts[at];
+			upd.header_blk = mv->header_blk;
+			if (dv->n > 0)
+				upd.dv_blk = dv->to[0].start;
+			e = (SiftManifestEdit) {.part_id = part_id,.key_lo = mr.entries[0].key_lo,.update_parts = &upd,.expect_parts = &parts[at],.nupdate = 1,.release = freed,.nrelease = mv->nfreed + dv->n};
+			sift_manifest_commit(rel, &e);
+		}
+	}
+	PG_FINALLY();
 	{
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	}
+	PG_END_TRY();
+	if (!matches)
+	{
 		sift_fsm_release(rel, mv->made, mv->nmade, InvalidFullTransactionId);
 		sift_fsm_release(rel, dv->to, dv->n, InvalidFullTransactionId);
 		return false;
 	}
-	upd = parts[at];
-	upd.header_blk = mv->header_blk;
-	if (dv->n > 0)
-		upd.dv_blk = dv->to[0].start;
-	e = (SiftManifestEdit) {.part_id = part_id,.key_lo = mr.entries[0].key_lo,.update_parts = &upd,.expect_parts = &parts[at],.nupdate = 1,.release = freed,.nrelease = mv->nfreed + dv->n};
-	sift_manifest_commit(rel, &e);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	sift_f2_invalidate_now(rel);
 	return true;
 }
@@ -432,8 +442,15 @@ move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTa
 	part_id = it->entry->part_id;
 	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
 		return PIECES_SKIPPED;
-	moved = move_pieces_locked(rel, it, cut, whole);
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	PG_TRY();
+	{
+		moved = move_pieces_locked(rel, it, cut, whole);
+	}
+	PG_FINALLY();
+	{
+		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	}
+	PG_END_TRY();
 	return moved;
 }
 

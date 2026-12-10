@@ -26,6 +26,12 @@ FROM unnest(ARRAY['error', 'quarantine']) m, unnest(ARRAY['t_col', 't_bm25']) i,
 ORDER BY m DESC, i, k;
 SELECT index, detections > 0 AS recorded FROM sift.quarantine ORDER BY index;
 
+SET client_min_messages = warning;
+CREATE FUNCTION pg_temp.release_other_extension(regclass, regclass) RETURNS void
+AS '$libdir/pg_sift', 'sift_test_release_other_extension' LANGUAGE C STRICT;
+SELECT pg_temp.release_other_extension('t_col', 't_bm25') \g /dev/null
+SET client_min_messages = error;
+
 DROP TABLE t;
 DROP FUNCTION expect(text);
 DROP EXTENSION pg_sift_test;

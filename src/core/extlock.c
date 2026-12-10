@@ -13,7 +13,7 @@
 #include "core/f1/store/store.h"
 
 static const char extend_owner;
-static LockRelId last_locked;
+static LockRelId last_extension;
 
 #ifdef SIFT_TESTING
 int			sift_test_disk_blocks = 0;
@@ -39,18 +39,28 @@ sift_extension_lock(Relation rel)
 {
 	sift_extension_prepare(rel);
 	LockRelationForExtension(rel, ExclusiveLock);
-	last_locked = rel->rd_lockInfo.lockRelId;
+	last_extension = rel->rd_lockInfo.lockRelId;
 }
 
-bool
-sift_extension_held(void)
+static bool
+extension_held(LockRelId id)
 {
 	LOCKTAG		tag;
 
-	if (!OidIsValid(last_locked.relId))
-		return false;
-	SET_LOCKTAG_RELATION_EXTEND(tag, last_locked.dbId, last_locked.relId);
+	SET_LOCKTAG_RELATION_EXTEND(tag, id.dbId, id.relId);
 	return LockHeldByMe(&tag, ExclusiveLock, false);
+}
+
+bool
+sift_extension_held(Relation rel)
+{
+	return extension_held(rel->rd_lockInfo.lockRelId);
+}
+
+bool
+sift_extension_any_held(void)
+{
+	return OidIsValid(last_extension.relId) && extension_held(last_extension);
 }
 
 void
@@ -64,7 +74,7 @@ sift_extension_unlock(Relation rel)
 void
 sift_extension_release(Relation rel)
 {
-	if (sift_extension_held())
+	if (sift_extension_held(rel))
 		sift_extension_unlock(rel);
 	else
 		sift_errctx_thaw(rel);

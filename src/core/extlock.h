@@ -35,8 +35,9 @@ extern void sift_extension_unlock(Relation rel);
 /* The end of sift_extension_prepare or sift_extension_lock on every path, an error before the lock was granted included */
 extern void sift_extension_release(Relation rel);
 
-/* Whether this backend holds the lock taken by sift_extension_lock now (an error or a rolled back subtransaction released it without a call to the unlock) */
-extern bool sift_extension_held(void);
+extern bool sift_extension_held(Relation rel);
+/* PostgreSQL forbids taking another heavyweight lock while holding an extension lock. */
+extern bool sift_extension_any_held(void);
 
 /* The blocks of the main fork, of a fake relcache entry too (RelationGetNumberOfBlocks asserts the relkind, which a fake entry has not) */
 static inline BlockNumber

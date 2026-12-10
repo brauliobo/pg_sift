@@ -77,20 +77,17 @@ area_try(SiftRowLockTable *t, bool make)
 	}
 	PG_CATCH();
 	{
-		ErrorData  *e;
+		bool		shortage = ERRCODE_TO_CATEGORY(geterrcode()) == ERRCODE_INSUFFICIENT_RESOURCES;
 
 		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
-		if (ERRCODE_TO_CATEGORY(e->sqlerrcode) != ERRCODE_INSUFFICIENT_RESOURCES)
-		{
-			FreeErrorData(e);
-			PG_RE_THROW();
-		}
-		FlushErrorState();
 		InterruptHoldoffCount = holdoff;
+		CurrentResourceOwner = res;
 		ResourceOwnerRelease(attempt, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
-		FreeErrorData(e);
-		a = NULL;
+		ResourceOwnerDelete(attempt);
+		if (!shortage)
+			PG_RE_THROW();
+		FlushErrorState();
+		return NULL;
 	}
 	PG_END_TRY();
 	CurrentResourceOwner = res;
@@ -118,9 +115,19 @@ area_of(SiftRowLockTable *t, bool create)
 		if (create && handle_of(t) == DSA_HANDLE_INVALID)
 		{
 			LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-			if (handle_of(t) == DSA_HANDLE_INVALID && (area = area_try(t, true)) != NULL)
-				pg_atomic_write_membarrier_u32(&t->area_handle, dsa_get_handle(area));
-			LWLockRelease(&t->area_lock);
+			uint32 holdoff = InterruptHoldoffCount;
+
+			PG_TRY(_create);
+			{
+				if (handle_of(t) == DSA_HANDLE_INVALID && (area = area_try(t, true)) != NULL)
+					pg_atomic_write_membarrier_u32(&t->area_handle, dsa_get_handle(area));
+			}
+			PG_FINALLY(_create);
+			{
+				InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff);
+				LWLockRelease(&t->area_lock);
+			}
+			PG_END_TRY(_create);
 		}
 		if (area == NULL && handle_of(t) != DSA_HANDLE_INVALID)
 		{

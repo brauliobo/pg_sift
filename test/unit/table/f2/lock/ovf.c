@@ -25,6 +25,12 @@ ErrorContextCallback *error_context_stack = NULL;
 static SiftRowLockTable *tbl;
 static SiftRowLockChunk chunk;
 static int	stripes_held;
+static int	area_locks;
+static int	owners_released;
+static int	owners_deleted;
+static char parent_owner, attempt_owner;
+ResourceOwner CurrentResourceOwner;
+volatile uint32 InterruptHoldoffCount;
 static int	attaches;
 static int	attaches_locked;
 
@@ -38,6 +44,11 @@ bool
 LWLockAcquire(LWLock *l, LWLockMode mode)
 {
 	stripes_held += is_stripe(l);
+	if (l == &tbl->area_lock)
+	{
+		area_locks++;
+		InterruptHoldoffCount++;
+	}
 	return true;
 }
 
@@ -45,6 +56,12 @@ void
 LWLockRelease(LWLock *l)
 {
 	stripes_held -= is_stripe(l);
+	if (l == &tbl->area_lock)
+	{
+		SIFT_CHECKF(InterruptHoldoffCount > 0, "the area lock has an interrupt holdoff at release");
+		area_locks--;
+		InterruptHoldoffCount--;
+	}
 }
 
 bool
@@ -78,6 +95,68 @@ dsa_get_address(dsa_area *a, dsa_pointer p)
 	return &chunk;
 }
 
+ResourceOwner
+ResourceOwnerCreate(ResourceOwner parent, const char *name)
+{
+	SIFT_CHECK(parent == (ResourceOwner) &parent_owner);
+	return (ResourceOwner) &attempt_owner;
+}
+
+void
+ResourceOwnerRelease(ResourceOwner res, ResourceReleasePhase phase, bool isCommit, bool isTopLevel)
+{
+	SIFT_CHECK(res == (ResourceOwner) &attempt_owner);
+	owners_released++;
+}
+
+void
+ResourceOwnerDelete(ResourceOwner res)
+{
+	SIFT_CHECK(res == (ResourceOwner) &attempt_owner && CurrentResourceOwner == (ResourceOwner) &parent_owner);
+	owners_deleted++;
+}
+
+int
+geterrcode(void)
+{
+	return ERRCODE_QUERY_CANCELED;
+}
+
+void
+pg_re_throw(void)
+{
+	siglongjmp(*PG_exception_stack, 1);
+}
+
+dsa_area *
+dsa_create_ext(int tranche, size_t init_segment_size, size_t max_segment_size)
+{
+	SIFT_CHECK(CurrentResourceOwner == (ResourceOwner) &attempt_owner);
+	InterruptHoldoffCount = 0;
+	pg_re_throw();
+}
+
+static void
+check_failed_create(void)
+{
+	CurrentResourceOwner = (ResourceOwner) &parent_owner;
+	InterruptHoldoffCount = 1;
+	pg_atomic_init_u32(&tbl->area_handle, DSA_HANDLE_INVALID);
+	PG_TRY();
+	{
+		(void) area_of(tbl, true);
+		SIFT_CHECKF(false, "a canceled area creation must rethrow");
+	}
+	PG_CATCH();
+	{
+		SIFT_CHECKF(CurrentResourceOwner == (ResourceOwner) &parent_owner, "area creation restores the caller's resource owner");
+		SIFT_CHECKF(owners_released == 1 && owners_deleted == 1, "area creation releases and deletes the attempt owner");
+		SIFT_CHECKF(area_locks == 0 && InterruptHoldoffCount == 1, "area creation releases its lock and preserves the caller's holdoff");
+	}
+	PG_END_TRY();
+	InterruptHoldoffCount = 0;
+}
+
 int
 main(void)
 {
@@ -85,6 +164,7 @@ main(void)
 	int			si = 3;
 
 	tbl = calloc(1, sizeof(SiftRowLockTable));
+	check_failed_create();
 	pg_atomic_init_u32(&tbl->area_handle, 42);
 	tbl->hdr[si].table_n = SIFT_ROWLOCK_BUCKETS;
 	tbl->hdr[si].overflow = 1;

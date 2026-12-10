@@ -76,7 +76,16 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 	{
 		CHECK_FOR_INTERRUPTS();
 		LockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
-		sift_manifest_find_key(rel, key, entry);
+		PG_TRY();
+		{
+			sift_manifest_find_key(rel, key, entry);
+		}
+		PG_CATCH();
+		{
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
 		if (entry->part_id == *part_id && bound_cmp(entry->key_lo, key) == 0)
 		{
 			*key_lo = entry->key_lo;

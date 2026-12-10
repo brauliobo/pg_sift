@@ -44,6 +44,7 @@ PG_FUNCTION_INFO_V1(sift_test_page);
 PG_FUNCTION_INFO_V1(sift_test_poke);
 PG_FUNCTION_INFO_V1(sift_test_raise);
 PG_FUNCTION_INFO_V1(sift_test_raise_extending);
+PG_FUNCTION_INFO_V1(sift_test_release_other_extension);
 PG_FUNCTION_INFO_V1(sift_test_live_clear);
 PG_FUNCTION_INFO_V1(sift_test_live2_clear);
 PG_FUNCTION_INFO_V1(sift_test_spool);
@@ -449,6 +450,21 @@ sift_test_raise_extending(PG_FUNCTION_ARGS)
 	sift_extension_unlock(index);
 	sift_errctx_pop(&ctx);
 	relation_close(index, AccessShareLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_release_other_extension(PG_FUNCTION_ARGS)
+{
+	Relation first = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Relation other = sift_test_open_index(PG_GETARG_OID(1), AccessShareLock);
+
+	sift_extension_prepare(other);
+	sift_extension_lock(first);
+	sift_extension_release(other);
+	sift_extension_unlock(first);
+	relation_close(other, AccessShareLock);
+	relation_close(first, AccessShareLock);
 	PG_RETURN_VOID();
 }
 

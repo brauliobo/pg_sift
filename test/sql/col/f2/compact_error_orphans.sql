@@ -22,6 +22,18 @@ VACUUM tm;
 SELECT count(*) AS problems FROM sift.check('tm_i', true);
 SELECT count(*) FROM tm WHERE id > 0;
 
+CREATE TABLE items (v int);
+CREATE INDEX items_idx ON items USING sift_store_test (v);
+SELECT sift._test_f2_init('items_idx') IS NOT NULL AS initialized \gset
+SELECT count(sift._test_f2_add_part('items_idx', 1, NULL, 8, 1000 + 100 * g, g * 100, 0, 1)) AS parts FROM generate_series(1, 16) g \gset
+SELECT sift._test_f2_pack_tails('items_idx') AS packed \gset
+\echo :initialized :parts :packed
+SET sift.test_dsm_fail = 'manifest_held';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_compact('items_idx', 1, NULL, (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('items_idx', 1, NULL)), false)$$) AS failed_publish \gset
+\echo :failed_publish
+RESET sift.test_dsm_fail;
+DROP TABLE items;
+
 CREATE TABLE tp (id bigint, tenant int, v int) WITH (autovacuum_enabled = false);
 CREATE INDEX tp_i ON tp USING sift_col (id, tenant, v) WITH (key_order = 'id');
 INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(1, 6000) i;

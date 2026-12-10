@@ -764,47 +764,54 @@ sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	int			pages = 0;
 
 	sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
-	sift_part_tail_read(rel, &entry, &tv);
-	head = tv.pd_head;
-	while (n > 0)
+	PG_TRY();
 	{
-		int			take;
-
-		if (head == InvalidBlockNumber)
+		sift_part_tail_read(rel, &entry, &tv);
+		head = tv.pd_head;
+		while (n > 0)
 		{
-			grow_chain(rel, part_id, &entry, &tv, key_lo, &head, &pages, recs, n, waiting);
-			take = n;
-		}
-		else
-		{
-			Buffer		buf = append_target(rel, (uint32) part_id, head, &pages);
+			int			take;
 
-			if (pd_room(BufferGetPage(buf), recs, n, waiting) > 0)
+			if (head == InvalidBlockNumber)
 			{
-				SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
-				SiftXlPdAppend rec = {.part_id = (uint32) part_id,.add_flags = waiting,.prev_blk = InvalidBlockNumber};
-
-				take = pd_put(BufferGetPage(buf), recs, n, &rec, enc);
-				if (sift_vm_rmgr_active())
-				{
-					sift_pd_xlog_append(rel, buf, &rec, enc);
-					UnlockReleaseBuffer(buf);
-				}
-				else
-				{
-					SiftXlog	x = sift_xlog_start(rel);
-
-					sift_pd_apply(sift_xlog_register(&x, buf, 0), &rec, enc);
-					sift_xlog_done(&x);
-				}
+				grow_chain(rel, part_id, &entry, &tv, key_lo, &head, &pages, recs, n, waiting);
+				take = n;
 			}
 			else
-				take = extend_chain(rel, part_id, &entry, &tv, key_lo, &head, buf, &pages, recs, n, waiting);
+			{
+				Buffer		buf = append_target(rel, (uint32) part_id, head, &pages);
+
+				if (pd_room(BufferGetPage(buf), recs, n, waiting) > 0)
+				{
+					SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+					SiftXlPdAppend rec = {.part_id = (uint32) part_id,.add_flags = waiting,.prev_blk = InvalidBlockNumber};
+
+					take = pd_put(BufferGetPage(buf), recs, n, &rec, enc);
+					if (sift_vm_rmgr_active())
+					{
+						sift_pd_xlog_append(rel, buf, &rec, enc);
+						UnlockReleaseBuffer(buf);
+					}
+					else
+					{
+						SiftXlog	x = sift_xlog_start(rel);
+
+						sift_pd_apply(sift_xlog_register(&x, buf, 0), &rec, enc);
+						sift_xlog_done(&x);
+					}
+				}
+				else
+					take = extend_chain(rel, part_id, &entry, &tv, key_lo, &head, buf, &pages, recs, n, waiting);
+			}
+			tv.pd_head = head;
+			recs += take;
+			n -= take;
 		}
-		tv.pd_head = head;
-		recs += take;
-		n -= take;
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	PG_FINALLY();
+	{
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	}
+	PG_END_TRY();
 	return pages;
 }

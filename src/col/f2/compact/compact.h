@@ -157,7 +157,6 @@ extern int	sift_compact_release_packed_pages(Relation rel, uint64 part_id, const
 extern void sift_compact_release_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
 extern void sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
 /* The compaction gives up under its locks: the outputs and what the fold wrote go back, nothing was committed; false */
-extern bool sift_compact_abandon(Relation rel, uint64 part_id, SiftPartDesc *out, int nout, bool packed, void *fold);
 extern void sift_compact_release_outputs_dv(Relation rel, const SiftPartDesc *out);
 
 /* The slack of the cubes of the outputs of the parts gens: the share of SIFT_PAG_BUDGET_SLACK their live rows are of the partition's (col/f2/preagg/v2.h) */
@@ -283,13 +282,6 @@ extern PGDLLIMPORT const SiftCompactFold *sift_compact_fold;
  */
 extern bool sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 										SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res);
-extern bool sift_partition_compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, int64 hot_cut, FullTransactionId horizon, SiftCompactResult *res);
-
-/* sift_partition_compact_online with the rows cut at cut: a part that holds rows on both sides of it is rewritten as one part of each side */
-extern bool sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactResult *res);
-extern bool sift_partition_cut_at_level(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, bool keep_level, SiftCompactResult *res);
-extern bool sift_partition_join_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactResult *res);
-extern bool sift_partition_join_cut_at_level(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, bool keep_level, SiftCompactResult *res);
 
 /*
  * Neighbouring partitions that hold less than SIFT_PARTITION_MERGE_BYTES together and have no slab and no pending deletes become one partition (the manifest keeps the lower one), the

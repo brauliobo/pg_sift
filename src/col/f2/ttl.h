@@ -2,7 +2,7 @@
  * col/f2/ttl.h - the retention of a sift_table (sift.set_ttl): which parts are wholly older than the retention and can leave the manifest in one commit.
  *
  * The drop is the one of ClickHouse's ttl_only_drop_parts: a part goes when the newest row it has is older than the cutoff. A settled part that holds rows on both sides of the cutoff is first
- * compacted into one part of each side (sift_partition_cut_online), so that its older rows leave too; one that is not settled yet stays whole, its older rows visible, until a later step.
+ * compacted into one part of each side (sift_partition_compact_opts), so that its older rows leave too; one that is not settled yet stays whole, its older rows visible, until a later step.
  * The drop reads, deletes and logs no row: it is the removal of descriptors from a part list in a commit of the manifest and the release of the blocks of the parts it names. The column
  * of the TTL is NOT NULL (sift.set_ttl checks it): the time bounds of a part are those of its non-null values, so a row without a time would be dropped with its part.
  */

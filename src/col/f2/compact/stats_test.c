@@ -7,9 +7,11 @@
 #ifdef SIFT_TESTING
 
 #include "funcapi.h"
+#include "storage/lock.h"
 
-#include "col/f2/compact/compact.h"
+#include "col/f2/test_int.h"
 #include "core/extent.h"
+#include "core/part_lock.h"
 
 typedef struct CompactTotals
 {
@@ -83,6 +85,22 @@ sift_test_f2_compact_stats(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(0))
 		totals = (CompactTotals) {0};
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, d, nulls)));
+}
+
+void
+f2t_check_compact_locks(Relation rel, uint64 part_id)
+{
+	LockRelId id = rel->rd_lockInfo.lockRelId;
+	BlockNumber pages[] = {SIFT_COMPACT_LOCK_BLKNO(part_id), SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_LOCK_BLKNO(part_id)};
+
+	for (int i = 0; i < lengthof(pages); i++)
+	{
+		LOCKTAG tag;
+
+		SET_LOCKTAG_PAGE(tag, id.dbId, id.relId, pages[i]);
+		if (LockHeldByMe(&tag, ExclusiveLock, false))
+			elog(ERROR, "compaction left a page lock held");
+	}
 }
 
 #endif							/* SIFT_TESTING */
