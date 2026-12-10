@@ -21,6 +21,7 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_CD_LOG		38
 #define SIFT_F2_GATE_LOCATE_META	39
 #define SIFT_F2_GATE_COMBINE	40	/* a combiner leader took its queue lock, before it detaches the batch */
+#define SIFT_F2_GATE_SCOPE_LOOKUP	41
 
 #define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/f1/build.h), so a test holds one gate for either format */
 #define SIFT_F2_GATE_BUILD_WRITE	3	/* a build writes a run of parts */

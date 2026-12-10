@@ -387,6 +387,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			else
 				SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
+			entered = false;
 			live = entered = sift_par_launch(ldr, get_am_name(index->rd_rel->relam), index, nworkers, NULL);
 			if (live)
 			{

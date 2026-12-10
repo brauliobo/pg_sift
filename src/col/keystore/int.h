@@ -10,17 +10,12 @@
 
 #include "col/f1/seg/int.h"
 
-/*
- * What a backend keeps of a store, up to the last code it has read: the runs as they were parsed (a piece covers the codes from lo, its strings from index
- * lo - dbase of the dictionary of the run), which is all that a reader of strings by code needs, and, for an appender whose batch is small beside the
- * store, a table of the hash of the strings (slots: hash << 32 | code + 1) that finds the code of a string
- */
-typedef struct ViewPiece
+typedef struct ViewRun
 {
-	uint64		lo;				/* the first code of the piece */
-	uint64		dbase;			/* the code of string 0 of d */
-	SiftCDict  *d;
-} ViewPiece;
+	uint64		base;
+	uint64		gen;
+	SiftCDict  *dict;
+} ViewRun;
 
 /* A view holds the runs of one epoch of a store: 6.0 writes epoch 0, a 5.x store has the epoch its compactions reached */
 typedef struct ViewKey
@@ -45,10 +40,11 @@ typedef struct KeyStoreView
 	int64	   *word_vals;		/* member_hash of each code 0 .. word_indexed - 1 */
 	uint64		word_indexed;
 	int			word_bits;
-	ViewPiece  *piece;
-	int			npiece;
-	int			cap;
-	uint64		total;			/* the codes the pieces cover */
+	MemoryContext runs_cx;
+	ViewRun    *runs;
+	int			nruns;
+	uint32		version;
+	uint64		total;
 	int			pins;			/* handles open on the store: a view in use is not dropped for room */
 	uint64 used;            /* sift_cache_tick() of the last open */
 	dlist_node lru;         /* views_lru: the loaded views in the order of their last open, the oldest first */
@@ -65,7 +61,6 @@ typedef struct ViewPin
 
 KeyStoreView *kview_open(Oid store, uint64 epoch, ViewPin **pin);
 void kview_release(ViewPin *pin);
-void kview_reset(KeyStoreView *v);
-void kview_add(KeyStoreView *v, uint64 lo, uint64 dbase, SiftCDict *d);
+void kview_set_runs(KeyStoreView *v, MemoryContext cx, ViewRun *runs, int n, uint32 version);
 
 #endif

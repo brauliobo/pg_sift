@@ -161,7 +161,6 @@ src/col/f2/tier/tier.c	keylist_add	l->cap
 src/col/f2/uniq/parts.c	refresh	f->covered
 src/col/f2/uniq/slab.c	filter_reset	f->tab
 src/col/f2/write.c	record_dead	dead->cap
-src/col/keystore/view.c	kview_add	v->cap
 src/col/kll.c	scratch	s->tmp
 src/col/kll.c	sift_kll_decode	s->items
 src/col/skip/build.c	stream_keep	b->cap

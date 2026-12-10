@@ -237,10 +237,23 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 		sift_f2s_dims_seed(b, dim_plan);
 		for (uint32 i = 0; i < sh->nparts; i++)
 			(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
+#ifdef SIFT_TESTING
+		bool		looked_up = false;
+#endif
+
 		while (claim(sh, &it))
 			for (uint32 i = it.lo; i < it.hi; i++)
 				for (uint32 g = 0; g < p->s[i].ng; g++)
+				{
 					sift_scope_build_on_granule(b, &src, p->s[i].base + g);
+#ifdef SIFT_TESTING
+					if (!looked_up)
+					{
+						SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
+						looked_up = true;
+					}
+#endif
+				}
 		sift_scope_build_end(b, NULL, NULL);
 	}
 	PG_CATCH();
@@ -664,7 +677,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	ParShared	header = *hdr;
 	const Size	size = layout(par, &header);
 	ParShared  *sh;
-	SiftParMember phase = {0};
+	ParPool    *pool;
 
 	MemoryContextSwitchTo(old);
 	ldr->snapshot = RegisterSnapshot(par->snap);
@@ -677,17 +690,14 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	fill(par, sh, &header);
 	memset(ldr->parts, 0, sizeof(uint64) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
-	sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
+	pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
+	pool->leader = ldr;
+	on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(pool));
+	sift_par_barrier_join(&pool->phase, &sh->phase, ldr->pcxt);
 	if (!sift_par_launch(ldr, par->storage.base == par->storage.summaries ? "sift_col scope" : "sift_scope",
-						 par->storage.summaries, par->nworkers, &phase))
-	{
-		pfree(ldr);
+						 par->storage.summaries, par->nworkers, &pool->phase))
 		return false;
-	}
-	par->pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
-	par->pool->leader = ldr;
-	par->pool->phase = phase;
-	on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(par->pool));
+	par->pool = pool;
 	sh->nparticipants = ldr->pcxt->nworkers_launched + 1;
 	sift_par_barrier_await(&par->pool->phase, sh->nparticipants, par_barrier_event());
 	return true;

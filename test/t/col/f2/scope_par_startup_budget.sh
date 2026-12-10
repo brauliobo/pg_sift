@@ -3,7 +3,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP needs Format 2 and pg_sift_test'; exit 0; fi
 
-plan 3
+plan 4
 node_init scope 0 "autovacuum = off
 sift.async_maintenance = off
 max_worker_processes = 8
@@ -28,8 +28,26 @@ INSERT INTO facts SELECT g, 'item-' || g, g % 97 FROM generate_series(1, 36000) 
 VACUUM (FREEZE, ANALYZE) facts, items;
 SQL
 
+canceled=$(sql scope <<'SQL'
+BEGIN;
+SET LOCAL maintenance_work_mem = '2MB';
+SET LOCAL sift.test_limits = 'scope_build_mem_min=524288';
+SET LOCAL sift.test_dsm_fail = 'parallel_attach';
+SAVEPOINT attach;
+\set ON_ERROR_STOP off
+CREATE INDEX canceled_scope ON facts USING sift_scope (entity_id) WITH
+ (base = 'facts_base', pairs = 'items(entity_id, scope_key)', measures = 'amount', refresh = 'manual');
+\echo :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK TO attach;
+SELECT current_setting('sift.test_par_workers')::int = 2 AND to_regclass('canceled_scope') IS NULL;
+COMMIT;
+SQL
+) || bail "cancel check failed"
+check "cancel during attach rolls back the parallel scope build" test "$canceled" = $'57014\nt'
+
 gate=6200
-tap_tx_hold scope scan_gate "SELECT pg_advisory_lock($((gate + 2)))"
+tap_tx_hold scope lookup_gate "SELECT pg_advisory_lock($((gate + 40)))"
 sess_open scope build
 sess_say build "\\set ON_ERROR_STOP on"
 sess_say build "SET application_name = 'scope_build'; SET client_min_messages = warning; SET maintenance_work_mem = '2MB';" \
@@ -40,9 +58,9 @@ sess_say build "SET application_name = 'scope_build'; SET client_min_messages = 
 
 workers="FROM pg_stat_activity WHERE application_name = 'scope_build' AND backend_type = 'parallel worker' AND wait_event = 'advisory'"
 wait_for '[[ $(sql scope "SELECT count(*) $workers") == 2 ]] || ! kill -0 "${SESS_PID[build]}" 2>/dev/null' 30 ||
-	bail "scope workers did not reach the scan gate"
+	bail "scope workers did not reach the lookup gate"
 pids=$(sql scope "SELECT pid $workers ORDER BY pid")
-check "two workers start the scope scan with a published build specification" test "$(wc -w <<<"$pids")" -eq 2
+check "two workers process a granule with a published build specification" test "$(wc -w <<<"$pids")" -eq 2
 
 worker_bytes() {
 	node_log scope | awk -v prefix="[$1]" '
@@ -63,7 +81,7 @@ for pid in $pids; do
 	(( bytes > 0 && bytes <= 2 * 1024 * 1024 / 3 )) || budget_ok=false
 done
 check "each worker's keystore lookup fits its share of 2MB" test -n "$pids" -a "$budget_ok" = true
-tap_tx_release scan_gate
+tap_tx_release lookup_gate
 sess_close build || diag "$(cat "$D/build.out")"
 
 check "the parallel build finishes and its index checks clean" test "$(cat "$D/build.out")" = parallel \

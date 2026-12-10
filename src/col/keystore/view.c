@@ -73,8 +73,10 @@ view_clear(KeyStoreView *v)
 	v->word_vals = NULL;
 	v->word_indexed = 0;
 	v->word_bits = 0;
-	v->piece = NULL;
-	v->npiece = v->cap = 0;
+	v->runs_cx = NULL;
+	v->runs = NULL;
+	v->nruns = 0;
+	v->version = 0;
 	v->total = 0;
 	v->loaded = false;
 }
@@ -167,59 +169,29 @@ view_get(const ViewKey *key)
 		views_drop_gone(key->store);
 	v = hash_search(views, key, HASH_ENTER, &found);
 	if (!found)
-	{
-		v->cx = sift_cache_create_context("sift cache scope key store view");
-		v->slots = NULL;
-		v->nslots = 0;
-		v->indexed = 0;
-		v->word_slots = NULL;
-		v->word_nslots = 0;
-		v->word_vals = NULL;
-		v->word_indexed = 0;
-		v->word_bits = 0;
-		v->loaded = false;
-		v->piece = NULL;
-		v->npiece = v->cap = 0;
-		v->total = 0;
-		v->pins = 0;
-		v->on_lru = false;
-	}
+		*v = (KeyStoreView) {.key = *key,.cx = sift_cache_create_context("sift cache scope key store view")};
 	return v;
 }
 
 void
-kview_reset(KeyStoreView *v)
+kview_set_runs(KeyStoreView *v, MemoryContext cx, ViewRun *runs, int n, uint32 version)
 {
-	MemoryContextReset(v->cx);
-	v->slots = NULL;
-	v->nslots = 0;
-	v->indexed = 0;
-	v->word_slots = NULL;
-	v->word_nslots = 0;
-	v->word_vals = NULL;
-	v->word_indexed = 0;
-	v->word_bits = 0;
-	v->piece = NULL;
-	v->npiece = v->cap = 0;
-	v->total = 0;
+	sift_cache_adopt_in(cx, v->cx);
+	for (int i = 0; i < n; i++)
+		if (runs[i].dict->mcxt->parent != cx)
+			sift_cache_adopt_in(runs[i].dict->mcxt, cx);
+	sift_cache_delete_context(v->runs_cx);
+	v->runs_cx = cx;
+	v->runs = runs;
+	v->nruns = n;
+	v->version = version;
+	v->total = n > 0 ? runs[n - 1].base + runs[n - 1].dict->n : 0;
 	v->loaded = true;
 	if (!v->on_lru)
 	{
 		dlist_push_tail(&views_lru, &v->lru);
 		v->on_lru = true;
 	}
-}
-
-void
-kview_add(KeyStoreView *v, uint64 lo, uint64 dbase, SiftCDict *d)
-{
-	if (v->npiece == v->cap)
-	{
-		v->cap = Max(8, 2 * v->cap);
-		v->piece = v->piece ? repalloc(v->piece, v->cap * sizeof(ViewPiece)) : MemoryContextAlloc(v->cx, v->cap * sizeof(ViewPiece));
-	}
-	v->piece[v->npiece++] = (ViewPiece) {lo, dbase, d};
-	v->total = lo + d->n - (lo - dbase);
 }
 
 /* The view of a store, pinned until kview_release or the end of the current memory context, whichever comes first */

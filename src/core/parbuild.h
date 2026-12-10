@@ -106,7 +106,7 @@ typedef struct SiftParMember
 	struct SiftParMember *next;
 } SiftParMember;
 
-/* Starts the workers. If none start, leaves the supplied barrier before destroying the parallel context. */
+/* Starts the workers. On an error or if none start, leaves the supplied barrier and ends the parallel context. */
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
 
 extern void sift_par_barrier_init(SiftParBarrier *b);

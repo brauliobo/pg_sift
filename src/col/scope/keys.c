@@ -292,7 +292,6 @@ intern_batch(SiftKeyMap *m, SiftCDict *batch, uint32 *codes)
 	SiftKeyStore *vs = store_open(m);
 
 	(void) sift_keystore_intern(vs, batch, &m->pol, codes);
-	sift_keystore_refresh(vs);
 	store_close(m, vs);
 }
 

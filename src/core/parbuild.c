@@ -19,6 +19,7 @@
 #include "core/shm/budget.h"
 #include "core/parbuild.h"
 #include "core/maint/sched.h"
+#include "core/shm/dsmreg.h"
 
 #define KEY_SHARED		UINT64CONST(0x5100000000000001)
 #define KEY_PARTS		UINT64CONST(0x5100000000000002)
@@ -106,24 +107,43 @@ bool
 sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase)
 {
 	ParallelContext *pcxt = ldr->pcxt;
+	volatile bool attached = false;
 
 	SIFT_INVARIANT(phase == NULL || phase->joined, "parallel build: leader must join the barrier before launch");
-	if (sift_par_launch_workers(ldr) == 0)
+	PG_TRY();
 	{
-		ereport(DEBUG1, errmsg("building %s index \"%s\" without parallel workers: none could be launched", what,
-							   RelationGetRelationName(index)));
-		if (phase != NULL)
-			sift_par_barrier_leave(phase);
-		sift_par_end(ldr);
-		return false;
+		if (sift_par_launch_workers(ldr) != 0)
+		{
+#ifdef SIFT_TESTING
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "parallel_attach") != NULL)
+			{
+				QueryCancelPending = true;
+				InterruptPending = true;
+			}
+#endif
+			WaitForParallelWorkersToAttach(pcxt);
+			ereport(DEBUG1, errmsg("building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index),
+								   pcxt->nworkers_launched));
+			if (pcxt->nworkers_launched < nworkers)
+				ereport(DEBUG1, errmsg("%s index \"%s\": %d of the %d parallel workers requested could not be launched", what,
+									   RelationGetRelationName(index), nworkers - pcxt->nworkers_launched, nworkers));
+			attached = true;
+		}
+		else
+			ereport(DEBUG1, errmsg("building %s index \"%s\" without parallel workers: none could be launched", what,
+								   RelationGetRelationName(index)));
 	}
-	WaitForParallelWorkersToAttach(pcxt);
-	ereport(DEBUG1, errmsg("building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index),
-						   pcxt->nworkers_launched));
-	if (pcxt->nworkers_launched < nworkers)
-		ereport(DEBUG1, errmsg("%s index \"%s\": %d of the %d parallel workers requested could not be launched", what,
-							   RelationGetRelationName(index), nworkers - pcxt->nworkers_launched, nworkers));
-	return true;
+	PG_FINALLY();
+	{
+		if (!attached)
+		{
+			if (phase != NULL)
+				sift_par_barrier_leave(phase);
+			sift_par_end(ldr);
+		}
+	}
+	PG_END_TRY();
+	return attached;
 }
 
 void
@@ -156,13 +176,16 @@ sift_par_stop(SiftParLeader *ldr)
 void
 sift_par_end(SiftParLeader *ldr)
 {
+	Snapshot snapshot = ldr->snapshot;
+
 	ConditionVariableCancelSleep();
+	sift_maint_aux_workers(-ldr->aux_workers);
+	ldr->aux_workers = 0;
 	if (ldr->pcxt != NULL)
 		DestroyParallelContext(ldr->pcxt);
-	sift_maint_aux_workers(-ldr->aux_workers);
 	ExitParallelMode();
-	if (IsMVCCSnapshot(ldr->snapshot))
-		UnregisterSnapshot(ldr->snapshot);
+	if (IsMVCCSnapshot(snapshot))
+		UnregisterSnapshot(snapshot);
 }
 
 void
