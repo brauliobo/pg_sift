@@ -40,7 +40,7 @@ static double
 choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows)
 {
 	const Oid   am = sift_catalog()->preagg_am;
-	double      best = rows;
+	SiftDerivedPreaggCost best = {.rows = rows};
 	Relation    heap;
 	Relation    base;
 	List       *clauses;
@@ -48,7 +48,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 
 	if (!sift_enable_scan || !OidIsValid(am) || sift_agg_limit_of(root->parse) != 0 || spec->ext != NULL || spec->nparts != 0 || spec->tid_range || spec->route != NULL ||
 		!bms_equal(root->all_baserels, rel->relids))
-		return best;
+		return rows;
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 		if (ix->relam == am && !ix->hypothetical)
 		{
@@ -56,14 +56,14 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 			break;
 		}
 	if (!any || extract_actual_clauses(rel->baserestrictinfo, true) != NIL)
-		return best;
+		return rows;
 	clauses = extract_actual_clauses(rel->baserestrictinfo, false);
 	heap = table_open(planner_rt_fetch(rel->relid, root)->relid, NoLock);
 	base = spec->is_table ? heap : index_open(baserel, NoLock);
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
 	{
 		Relation    index;
-		double      cost;
+		SiftDerivedPreaggCost cost;
 		SiftAggSpec probe = *spec;
 		bool		implied;
 		Oid			base_oid;
@@ -90,7 +90,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = implied;
 		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows);
-		if (cost < best)
+		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank))
 		{
 			best = cost;
 			spec->derived_preagg = ix->indexoid;
@@ -103,7 +103,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	table_close(heap, NoLock);
 	if (OidIsValid(spec->derived_preagg))
 		root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, spec->derived_preagg);
-	return best;
+	return best.rows;
 }
 
 double

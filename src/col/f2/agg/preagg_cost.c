@@ -62,7 +62,7 @@ bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 		sift_agg_preagg_matches(spec, base, store, &definition->plan, quals.preds, quals.npreds);
 }
 
-double
+SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows)
 {
 	SiftDerivedBase binding;
@@ -71,7 +71,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	SiftColMetaPageData meta;
 	SiftPreaggIndexSpec *definition;
 	const bool  guarded = sift_horizon_read_guard(index);
-	double      cost = rows;
+	SiftDerivedPreaggCost cost = {.rows = rows};
 
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);
@@ -89,10 +89,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	{
 		const double covered = Min(rows, (double) ledger.header.total_linked_rows);
 		uint64      bytes = ledger.header.total_derived_bytes;
-		/* The granule layout reads its own headers and dictionaries at each probe. Charge
-		 * the bytes in common units so a wider cell cannot make that I/O cheaper. */
-		const Size unit = ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
-			sizeof(SiftPreaggGroupHdr) : sift_pag_cell_size(&definition->plan.cube[0]);
+		const Size cell = sift_pag_cell_size(&definition->plan.cube[0]);
 
 		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
 		{
@@ -112,8 +109,10 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 				bytes = global->part.nbytes;
 			sift_horizon_read_unguard(index, pinned);
 		}
-		cost = rows - covered + Min(covered, Max(groups, bytes / unit));
-		if (cost >= rows)
+		cost.rows = rows - covered + Min(covered, Max(groups, bytes / cell));
+		/* Compare eligible summaries in common units so wider cells do not make their I/O cheaper. */
+		cost.rank = rows - covered + (double) bytes / sizeof(SiftPreaggGroupHdr);
+		if (cost.rows >= rows)
 			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_COST, RelationGetRelationName(index));
 	}
 	else

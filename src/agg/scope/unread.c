@@ -14,8 +14,9 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
-#include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/join/push.h"
+#include "agg/plan_id.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
@@ -23,10 +24,11 @@
 
 typedef bool (*ScanTest) (const CustomScan *cs);
 
-/* A node reads a scope summary: a node of the scope aggregate, or a scan of Sift Aggregate its scope route prunes (agg/scope/route.h) */
 static bool
 reads_scope(const CustomScan *cs)
 {
+	if (cs->methods == &sift_agg_push_plan_methods)
+		return sift_agg_spec_unpack(linitial(cs->custom_private), NULL)->route != NULL;
 	return sift_is_scope_scan(cs) || (sift_has_agg_spec(cs) && sift_agg_spec_unpack(cs->custom_private, NULL)->route != NULL);
 }
 

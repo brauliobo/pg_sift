@@ -3,14 +3,15 @@ src/agg/dim_keys.c	keys_param	list-first	rel is the relation keys_of_path made w
 src/agg/join/shape.c	left_function_rel	planner-array	a dim of one relation is a base relation of the query, and min_righthand the function rel dim_function read: both base relations of the query, with entries
 src/agg/join/shape.c	fold_dim_functions	planner-array	funcs holds the relations dim_function took, each a base relation of the query with an entry
 src/agg/join/rels.c	sift_agg_batch_path_rows	list-first	sift_agg_group_path_methods paths carry the packed spec first in custom_private
-src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make2 of the spec and the join
+src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make3 of the spec, join and semi-join flag
 src/agg/join/push.c	push_plan_path	list-first	best is a CustomPath of this node: its custom_private is the list_make4 of add_push_path (spec, scan tlist, quals, join)
 src/agg/order/rank.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
 src/agg/order/rank.c	rank_explain	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
 src/agg/plan/rewrite.c	ordered_group_path	list-first	cp is a CustomPath of sift_agg_group_methods, whose custom_private is the list_make3 of plan.c (spec, scan tlist, having)
-src/agg/plan/order.c	build_begin	list-first	path is a CustomPath of sift_agg_group_methods (the list_make3 of plan.c) or of the push node (the list_make5 of add_push_path), whose custom_private begins with the spec and the scan tlist
+src/agg/plan/order.c	build_begin	list-first	path is a CustomPath of sift_agg_group_methods (the list_make3 of plan.c) or of the push node (the list_make4 of add_push_path), whose custom_private begins with the spec and the scan tlist
 src/agg/plan/order.c	ordered_copy	list-first	cp is a CustomPath build_begin took: its custom_private begins with the spec
 src/agg/scope/plan.c	scope_plan_path	list-first	best is a CustomPath of scope_path_methods: its custom_private is the list of add_scope_path or sift_agg_scope_topk_paths (source specs, scan tlist, having, keys, then any scan specs and prices)
+src/agg/scope/unread.c	reads_scope	list-first	sift_agg_push_plan_methods identifies the CustomScan of push_plan_path, whose custom_private starts with the packed spec
 src/bm25/cscan/exec.c	sift_begin	list-first	custom_private is built by make_path with every SIFT_PRIV_ slot and custom_exprs by sift_plan_scan with its five lists
 src/bm25/cscan/exec.c	sift_explain	list-first	custom_exprs is built by sift_plan_scan and sift_plan_count with five lists, the first being the queries
 src/bm25/planner/plan.c	sift_plan_count	list-first	make_path builds custom_private with every SIFT_PRIV_ slot, the SIFT_NPRIV query after them and the keys

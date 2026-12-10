@@ -58,13 +58,16 @@ other|semantic
 predicate|semantic
 scope|semantic
 serializable|semantic
+snapshot|semantic
+staged|semantic
 stale|semantic
 topn_shape|semantic
+tracking_unsealed|semantic
 two_arms|semantic
 unlinked|semantic
 where|semantic
 window_first|semantic
-(21 rows)
+(24 rows)
 \a
 SELECT count(*) = count(*) FILTER (WHERE a.action <> '' AND a.action IS NOT NULL) AS every_slug_has_an_action FROM sift.refusal_slugs() LEFT JOIN sift.refusal_actions() a USING (slug);
  every_slug_has_an_action 

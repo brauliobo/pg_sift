@@ -76,6 +76,12 @@ t|review_filtered|review_filtered
 (1 row)
 DROP INDEX review_filtered;
 CREATE INDEX review_granule ON review_orders USING sift_preagg (vendor) INCLUDE (amount) WITH (granularity = 'granule');
+CREATE INDEX review_count ON review_orders USING sift_preagg (vendor) WITH (granularity = 'granule', measures = 'count(*)');
+SELECT * FROM pg_temp.review_summary('SELECT vendor, count(*) FROM review_orders GROUP BY vendor');
+parity|planned|derived
+t|review_count|review_count
+(1 row)
+DROP INDEX review_count;
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 GROUP BY vendor');
 parity|planned|derived
 t|review_granule|review_granule

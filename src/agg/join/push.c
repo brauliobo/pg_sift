@@ -263,18 +263,19 @@ sift_agg_push_methods(void)
 	return &sift_agg_push_path_methods;
 }
 
-/* The scope of the index whose summary keeps the scan to the granules of the keys the statement binds the small side to: (ordinal, keys expression), NIL for none */
-static List *
+static SiftAggScopeRoute *
 scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 {
-	int			ord;
-	Expr	   *key;
-
 	const SiftStoreOps *ops = ix != NULL ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
+	SiftAggScopeRoute route = {.once = j->semi};
+	SiftAggScopeRoute *out;
 
-	if (ops == NULL || ops->scope == NULL || ops->scope->route_key == NULL || !ops->scope->route_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &ord, &key, NULL))
-		return NIL;
-	return list_make2(makeInteger(ord), copyObject(key));
+	if (ops == NULL || ops->scope == NULL || ops->scope->route_key == NULL ||
+		!ops->scope->route_key(root, j->fact, j->dim, ix, j->fact_attno, j->dim_var->varattno, &route.ord, &route.keys, &route.summary_oid))
+		return NULL;
+	out = palloc_object(SiftAggScopeRoute);
+	*out = route;
+	return out;
 }
 
 /* the share of the fact the keys of the small side keep, when the parts of the index are sorted by the join column first (sift_agg_join_key_share) */
@@ -319,14 +320,14 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	else
 		sift_agg_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	spill = sift_agg_group_spill_cost(&spec, groups, j->rows, &need);
+	spec.route = scope_route(root, j, ix);
 	cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_push_path_methods, dim_path->total_cost + open + spill,
 		dim_path->total_cost + scan + spill + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
 		sift_agg_aggs_row_cost(root, &spec) * j->rows,
 		groups * (having == NIL ? 1.0 : sift_agg_quals_sel(root, having, 0)), NIL,
-		list_make5(sift_agg_spec_pack(&spec), scan_tlist, having,
+		list_make4(sift_agg_spec_pack(&spec), scan_tlist, having,
 				   list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
-							  makeBoolean(j->semi)),
-				   scope_route(root, j, ix)),
+							  makeBoolean(j->semi))),
 		list_make1((Path *) dim_path));
 	sift_agg_force_price(&cp->path);
 	sift_agg_order_push_paths(root, out, cp);
@@ -575,7 +576,6 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	CustomScan *cs = makeNode(CustomScan);
 	SiftAggSpec *spec = sift_agg_spec_unpack(linitial(best->custom_private), NULL);
 	List	   *join = lfourth(best->custom_private);
-	List	   *scope = list_nth(best->custom_private, 4);
 	const Var  *dim_var = lsecond(join);
 	const int	resno = sift_agg_child_resno(((Plan *) linitial(custom_plans))->targetlist, dim_var);
 
@@ -585,15 +585,15 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->flags = best->flags;
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
-	cs->custom_private = list_make2(linitial(best->custom_private),
-									list_make5(linitial(join), makeInteger(resno), makeInteger(dim_var->vartype), makeInteger(scope == NIL ? 0 : intVal(linitial(scope))),
-											   makeBoolean(scope != NIL)));
-	cs->custom_private = lappend(cs->custom_private, lthird(join));
-	cs->custom_exprs = scope == NIL ? NIL : list_make1(lsecond(scope));
+	cs->custom_private = list_make3(linitial(best->custom_private),
+									list_make3(linitial(join), makeInteger(resno), makeInteger(dim_var->vartype)),
+									lthird(join));
 	sift_agg_spec_collect_params(spec, &cs->custom_exprs);
 	cs->methods = &sift_agg_push_plan_methods;
 	cs->scan.plan.qual = lthird(best->custom_private);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
+	if (spec->route != NULL && OidIsValid(spec->route->summary_oid))
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->route->summary_oid);
 	return &cs->scan.plan;
 }
 
@@ -608,10 +608,8 @@ typedef struct PushState
 	ScalarArrayOpExpr *key;
 	int			resno;
 	Oid			elemtype;
-	int			scope_ord;		/* with scope_key: the scope whose summary routes the scan */
 	ExprState  *scope_key;		/* the keys the statement binds the small side to, NULL when the scan is not routed */
 	const SiftStoreOps *ops;
-	const struct SiftScopeRouter *router;
 	Relation	heap;
 	Relation	index;
 	MemoryContext gcx;
@@ -635,10 +633,9 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->key = linitial(join);
 	st->resno = intVal(lsecond(join));
 	st->elemtype = (Oid) intVal(lthird(join));
-	st->scope_ord = intVal(lfourth(join));
 	st->semi = boolVal(lthird(cs->custom_private));
-	if (boolVal(list_nth(join, 4)))
-		st->scope_key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
+	if (st->spec->route != NULL)
+		st->scope_key = ExecInitExpr(st->spec->route->keys, &node->ss.ps);
 	st->ops = sift_store_ops_require(st->spec->relid, st->spec->is_table);
 	st->index = st->spec->is_table ? NULL : index_open(st->spec->relid, AccessShareLock);
 	st->heap = table_open(st->spec->is_table ? st->spec->relid : st->index->rd_index->indrelid, AccessShareLock);
@@ -713,13 +710,17 @@ values_array(const PushState *st, const int64 *v, int n)
 	return construct_array(d, n, st->elemtype, len, byval, align);
 }
 
-/* The granules of the keys that the summary of the scope names; NULL when the scan is not routed, the keys are NULL, or the summary cannot route */
-static const struct SiftScopeRouter *
-scope_router(PushState *st, EState *estate)
+static void
+push_route(PushState *st, EState *estate)
 {
-	if (st->scope_key == NULL)
-		return NULL;
-	return sift_agg_scope_route_build(st->ops, st->index, InvalidOid, st->scope_ord, st->scope_key, st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);
+	SiftAggScopeRoute *route = st->spec->route;
+
+	if (route == NULL)
+		return;
+	route->router = sift_agg_scope_route_build(st->ops, st->index, route->summary_oid, route->ord, st->scope_key,
+											  st->css.ss.ps.ps_ExprContext, estate->es_snapshot, st->gcx);
+	if (route->router != NULL)
+		st->ops->scope->router_counts(route->router, &route->kept, &route->total);
 }
 
 /* One scan of the fact for the values of ids: each value is in one batch only, so the rows of the batches are the rows of the join */
@@ -747,7 +748,8 @@ push_scan(PushState *st, EState *estate, MemoryContext cx, ArrayType *ids)
 		sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, st->index, quals, 0, &keys, &nkeys, &rtkeys, &nrt);
 		if (nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
-		st->ops->zone->scan_run(st->spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
+		st->ops->zone->scan_run(st->spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0,
+							   sift_agg_scope_router(st->spec), &st->stats, NULL, NULL, NULL);
 	}
 }
 
@@ -808,7 +810,8 @@ push_scan_hash(PushState *st, EState *estate, MemoryContext cx, const int64 *v, 
 		sift_agg_qual_scankeys(&st->css.ss.ps, spec.jsonqual, st->index, spec.indexqual, 0, &keys, &nkeys, &rtkeys, &nrt);
 		if (nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
-		st->ops->zone->scan_run(&spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0, st->router, &st->stats, NULL, NULL, NULL);
+		st->ops->zone->scan_run(&spec, st->group, st->heap, st->index, keys, nkeys, estate->es_snapshot, NULL, 0,
+							   sift_agg_scope_router(&spec), &st->stats, NULL, NULL, NULL);
 	}
 }
 
@@ -825,7 +828,7 @@ push_run(PushState *st, EState *estate)
 
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg push groups");
 	st->ran = true;
-	st->router = scope_router(st, estate);
+	push_route(st, estate);
 	sift_mem_init(&mt, "agg_lookup", estate->es_query_cxt, true, SIFT_BUDGET_HASH_MEM, 1, 2);
 	v = small_side(st, mt.root_cx, &n);
 	sift_mem_assert_within(&mt);
@@ -900,7 +903,8 @@ push_release(PushState *st)
 		MemoryContextDelete(st->gcx);
 	st->group = NULL;
 	st->gcx = NULL;
-	st->router = NULL;
+	if (st->spec->route != NULL)
+		st->spec->route->router = NULL;
 }
 
 static void
@@ -944,15 +948,7 @@ push_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	sift_agg_explain_groups(st->spec, st->order, 0, es);
 	sift_agg_explain_lookup_reads(node->custom_ps, es);
-	if (st->router != NULL)
-	{
-		int64		kept,
-					total;
-
-		st->ops->scope->router_counts(st->router, &kept, &total);
-		ExplainPropertyInteger("Scope Granules Kept", NULL, kept, es);
-		ExplainPropertyInteger("Scope Granules Total", NULL, total, es);
-	}
+	sift_agg_scope_route_explain(st->spec->route, st->spec->relid, es);
 	if (es->analyze && st->ran)
 	{
 		SiftAggExplainStats ex = {0};

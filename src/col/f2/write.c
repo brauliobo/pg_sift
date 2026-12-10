@@ -284,7 +284,7 @@ typedef struct DeadList
 	const uint64 *sparse_tids;
 	int			sparse_ntids;
 	bool		use_sparse;
-	bool		probe_all;		/* true when sealing: probe slabs, L0 parts, non-BUILT parts, and VM all-visible heap pages */
+	bool		probe_all;		/* online track_seal also probes slabs, non-build parts and VM all-visible pages */
 	bool		folded;			/* the pending deletes of the partition were resolved by a flush of dead rows */
 } DeadList;
 
@@ -802,7 +802,9 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		bool		seal = info->report_progress && sift_f2_track_trigger_witness(info->heaprel, rel, &witness);
 
 		sift_f2_trace_phase(&tr, "bulkdelete");
-		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, seal);
+		/* CIC and RIC hold ShareUpdateExclusiveLock, so VACUUM cannot mark pages
+		 * with untracked deletes all-visible during the build. */
+		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, false);
 		sift_f2_trace_step(1, 0);
 		if (info->report_progress)
 		{

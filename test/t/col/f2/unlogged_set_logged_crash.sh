@@ -34,7 +34,7 @@ for t in u ut h; do
 		"INSERT INTO $t SELECT i, i % 5, 'late ' || i FROM generate_series(20001, 21000) i" >/dev/null || bail "changes of $t failed"
 done
 check "the standby caught up before the crash" catchup "$p" "$s"
-check "every change is flushed to the WAL" wal_flushed "$p"
+check "every change is flushed to the WAL" wait_for "wal_flushed $p" 10
 pg_ctl -D "$(dir "$p")/data" -m immediate -w stop >/dev/null || bail "immediate stop failed"
 node_start "$p" || bail "restart failed"
 

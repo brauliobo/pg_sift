@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The memory-safety gate of a change, before a push (make memsafe-gate): the structural checks of the PostgreSQL idioms (scripts/check/pg-struct.py, scripts/check/pg-catch.sh),
 # the static analysis of the files the change touches (scripts/check/analyze.sh --diff), then the unit tests of the allocation and decoding paths plain and under ASan+UBSan.
+# The analyzer runs clang-tidy in CI or with ANALYZE_TIDY=1.
 #   scripts/run/memsafe-gate.sh [BASE]   BASE as for analyze.sh --diff (default ANALYZE_BASE, else origin/main); the unit tests build in $SIFT_TMP/memsafe-unit (/tmp without SIFT_TMP)
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail

@@ -4,13 +4,14 @@
 #   gcc         -O2 -fanalyzer with the allocation attributes of scripts/check/pg-alloc-attrs.h: a use after pfree(), a double pfree(), a NULL argument and a dereference
 #               before its NULL check are errors
 #   clang-tidy  the bugprone checks that report no false positive here and the uninitialized reads of the clang analyzer, in the sources and the headers of src/, when
-#               clang-tidy is installed (required under CI)
+#               enabled under CI (required), or locally with ANALYZE_TIDY=1 or --tidy
 # A pass reports every finding; the exit status is 1 when any pass found an error. A warning made an error counts, with --diff, on a line of the change only; any other error
 # (a syntax error, a bad flag, a crash, a tool that fails without a diagnostic) counts wherever it is. ANALYZE_JOBS (default 4) files run at a time.
 #
 #   scripts/check/analyze.sh [--diff BASE]    the files changed from the merge base of BASE (default ANALYZE_BASE, else origin/$GITHUB_BASE_REF, else origin/main), committed or not
 #   scripts/check/analyze.sh --all            every source of src/
 #   scripts/check/analyze.sh --files FILE...  those files
+#   scripts/check/analyze.sh --tidy [...]    also run clang-tidy
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -40,6 +41,14 @@ sources() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+tools=(clang gcc)
+tidy=${ANALYZE_TIDY:-0}
+args=()
+for arg; do
+	if [[ $arg == --tidy ]]; then tidy=1; else args+=("$arg"); fi
+done
+set -- "${args[@]}"
+if [[ -n ${CI:-} || $tidy == 1 ]]; then tools+=(clang-tidy); fi
 diff_mode=0
 case ${1:---diff} in
 	--all) mapfile -t files < <(sources $(git ls-files 'src/*.c')) ;;
@@ -88,7 +97,7 @@ pass() {
 }
 
 bad=0
-for tool in clang gcc clang-tidy; do
+for tool in "${tools[@]}"; do
 	if ! command -v "$tool" >/dev/null; then
 		[[ $tool == gcc || ${CI:-} ]] && { echo "analyze: $tool: not installed"; exit 1; }
 		echo "analyze: $tool: not installed, skipped"

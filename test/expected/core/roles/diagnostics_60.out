@@ -56,7 +56,7 @@ $$);
  SELECT string_agg(DISTINCT scope, ',') FROM sift.cache_stats()                                                                                                                | ok: (backend)                               | rd_own, rd_rd, rd_non
  SELECT string_agg(DISTINCT scope, ',') FROM sift.cache_stats()                                                                                                                | ok: ("backend,shared")                      | rd_stats
  SELECT count(*) > 0 FROM sift.cache_stats('backend')                                                                                                                          | ok: (t)                                     | rd_own, rd_stats, rd_rd, rd_non
- SELECT count(*), bool_and(bytes >= 0 AND pct_of_total BETWEEN 0 AND 100), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.docs_col', true) | ok: (27,t,t)                                | rd_own, rd_rd
+ SELECT count(*), bool_and(bytes >= 0 AND pct_of_total BETWEEN 0 AND 100), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.docs_col', true) | ok: (28,t,t)                                | rd_own, rd_rd
  SELECT count(*), bool_and(bytes >= 0 AND pct_of_total BETWEEN 0 AND 100), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.docs_col', true) | ERROR: permission denied for index docs_col | rd_stats, rd_non
  SELECT block_cause FROM sift_internal.shrink_detail('rd.docs_col')                                                                                                            | ok: (none)                                  | rd_own, rd_rd
  SELECT block_cause FROM sift_internal.shrink_detail('rd.docs_col')                                                                                                            | ERROR: permission denied for index docs_col | rd_stats, rd_non
@@ -88,11 +88,11 @@ SELECT count(*) FROM sift.health('rd.docs')
 $$);
                                                          stmt                                                          |                             result                              | by_role 
 -----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------+---------
- SELECT count(*), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.empty_col', true) | ok: (27,f)                                                      | rd_own
+ SELECT count(*), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.empty_col', true) | ok: (28,f)                                                      | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.parted_col')                                                       | ERROR: "parted_col" is a partitioned index, which holds no data | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.old_col')                                                          | ERROR: index "old_col" is not a sift index of format major 2    | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.docs_bm')                                                          | ERROR: index "docs_bm" is not a sift index of format major 2    | rd_own
- SELECT count(*) FROM sift.index_size_breakdown('rd.facts')                                                            | ok: (27)                                                        | rd_own
+ SELECT count(*) FROM sift.index_size_breakdown('rd.facts')                                                            | ok: (28)                                                        | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.docs')                                                             | ERROR: "docs" is not a sift index                               | rd_own
  SELECT block_cause FROM sift_internal.shrink_detail('rd.empty_col')                                                   | ok: (none)                                                      | rd_own
  SELECT block_cause FROM sift_internal.shrink_detail('rd.parted_col')                                                  | ERROR: "parted_col" is a partitioned index, which holds no data | rd_own

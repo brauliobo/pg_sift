@@ -58,6 +58,9 @@ SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_ord
 DROP INDEX review_filtered;
 
 CREATE INDEX review_granule ON review_orders USING sift_preagg (vendor) INCLUDE (amount) WITH (granularity = 'granule');
+CREATE INDEX review_count ON review_orders USING sift_preagg (vendor) WITH (granularity = 'granule', measures = 'count(*)');
+SELECT * FROM pg_temp.review_summary('SELECT vendor, count(*) FROM review_orders GROUP BY vendor');
+DROP INDEX review_count;
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 GROUP BY vendor');
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 OR vendor > 3 GROUP BY vendor');
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE vendor = 2 OR id > 23000 GROUP BY vendor');
