@@ -9,6 +9,7 @@
 #include "bm25/build/int.h"
 #include "core/spill_gate.h"
 #include "bm25/dict/fst.h"
+#include "core/meta_peek.h"
 
 #include "utils/wait_event.h"
 #include "core/memtrack.h"
@@ -49,6 +50,8 @@ sift_build_spool_delete(SiftBuildShared *shared, const char *name, SiftSpoolRef 
 {
 	if (ref.mem < ref.len)
 		BufFileDeleteFileSet(&shared->fileset.fs, name, false);
+	if (ref.first != 0)
+		sift_spool_arena_release(sift_build_spool_arena(shared), ref);
 }
 
 static void
@@ -145,8 +148,10 @@ write_one(SiftBuildShared *shared, Relation index, int gen, int i, Size budget)
 	rg->range[i].nterms = sift_segw_range_terms(rw);
 	rg->range[i].fin = true;
 	SpinLockRelease(&shared->mutex);
+	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
+	MEM_SAMPLE();
 	ConditionVariableBroadcast(&rg->cv);
 }
 
@@ -198,8 +203,12 @@ write_fst(SiftBuildShared *shared, int gen)
 	SiftStreamWriter *sw = sift_sw_begin_spool(out);
 	SiftFstBuilder *fst = sift_fst_builder_stream(sw);
 	uint64		ordinal = 0;
+	int			nranges;
 
-	for (int i = 0; i < rg->nranges; i++)
+	SpinLockAcquire(&shared->mutex);
+	nranges = rg->gen == gen ? rg->nranges : 0;
+	SpinLockRelease(&shared->mutex);
+	for (int i = 0; i < nranges; i++)
 	{
 		SiftSpool  *ent;
 
@@ -226,8 +235,10 @@ write_fst(SiftBuildShared *shared, int gen)
 	rg->fst_estimate = sift_fst_builder_bytes(fst);
 	sift_fst_builder_finish_stream(fst);
 	rg->fst = sift_build_spool_export(out);
+	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
+	MEM_SAMPLE();
 	SpinLockAcquire(&shared->mutex);
 	rg->fst_finished = true;
 	SpinLockRelease(&shared->mutex);
@@ -313,10 +324,6 @@ sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index)
 	SiftBuildRanges *rg = &shared->ranges;
 	int			seen = 0;
 
-#ifdef SIFT_TESTING
-	/* the hooks of the build, which went with its context */
-	mem_watch(AllocSetContextCreate(CurrentMemoryContext, "sift ranges worker", ALLOCSET_SMALL_SIZES));
-#endif
 	SpinLockAcquire(&shared->mutex);
 	rg->nscanned++;
 	SpinLockRelease(&shared->mutex);
@@ -404,20 +411,26 @@ sift_ranges_publish(SiftBuildShared *shared, int ncuts)
 	SiftBuildRanges *rg = &shared->ranges;
 
 	SiftSpoolArena *arena = sift_build_spool_arena(shared);
+	bool		fst = shared->f21;
 
-	if (arena)
-		pg_atomic_write_u64(&arena->next, 0);
-	rg->nranges = ncuts + 1;
-	MemSet(rg->range, 0, sizeof(rg->range));
-	SpinLockAcquire(&shared->mutex);
-	rg->next = 0;
-	rg->fst_claimed = rg->fst_finished = false;
-	rg->external_fst = shared->f21;
 #ifdef SIFT_TESTING
-	if (sift_test_segfmt > 0)
-		rg->external_fst = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT) >= SIFT_SEGFMT_F21;
+	if (sift_test_create_format1)
+		fst = false;
+	else if (sift_test_segfmt > 0)
+		fst = Min(sift_test_segfmt, SIFT_WRITE_SEGFMT) >= SIFT_SEGFMT_F21;
 #endif
+	SpinLockAcquire(&shared->mutex);
 	rg->gen++;
+	rg->next = 0;
+	rg->nranges = ncuts + 1;
+	rg->fst_claimed = rg->fst_finished = false;
+	rg->external_fst = fst;
+	MemSet(rg->range, 0, sizeof(rg->range));
+	if (arena)
+	{
+		pg_atomic_write_u64(&arena->next, 0);
+		pg_atomic_write_u64(&arena->live, 0);
+	}
 	SpinLockRelease(&shared->mutex);
 	ConditionVariableBroadcast(&rg->cv);
 #ifdef SIFT_TESTING
@@ -565,7 +578,8 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSeg
 	rg->ref = runs_score_ref(bs->ref, runs, nruns);
 	sift_ranges_publish(shared, ncuts);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
-	sw = sift_runs_write_docs(runs, nruns, shared->budget, bs->wt, gen, &bs->ref, cxt, progress_segment, bs);
+	sw = sift_runs_write_docs(runs, nruns, shared->budget * (Size) shared->nparticipants,
+							  bs->wt, gen, &bs->ref, cxt, progress_segment, bs);
 	sift_ranges_stitch(shared, bs->index, sw, entry);
 	sift_runs_close(runs, nruns);
 	MemoryContextDelete(cxt);

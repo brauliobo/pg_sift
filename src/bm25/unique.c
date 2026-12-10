@@ -524,9 +524,10 @@ sift_unique_build_begin(Relation heap, Relation index, MemoryContext cx, Size bu
 	TupleDescInitEntry(ub->desc, 1, "key", INT8OID, -1, 0);
 	TupleDescInitEntry(ub->desc, 2, "tid", TIDOID, -1, 0);
 	sift_tupdesc_finalize(ub->desc);
-	/* tuplesort grows past the work_mem it is given before it spills; a third stays inside the share */
+	/* work_mem is KB. A slice of 256 kB cannot also keep a sort that grows several times past it. */
+	int			work_kb = budget <= ((Size) 256 << 10) ? 64 : (int) Max(budget / 1024, (Size) 64);
 	ub->sort = tuplesort_begin_heap(ub->desc, 1, &col, &lt, &coll, &nulls_first,
-									(int) Max(budget / 3072, (Size) 64), NULL, TUPLESORT_NONE);
+									work_kb, NULL, TUPLESORT_NONE);
 	ub->put = MakeSingleTupleTableSlot(ub->desc, &TTSOpsVirtual);
 	ub->p.heap = heap;
 	ub->p.index = index;

@@ -150,8 +150,14 @@ spill(BuildState *bs)
 			bs->run_used = MAXALIGN(offset + run->bytes);
 	}
 	bs->runs[bs->nruns++] = run;
-	while ((m = block_runs(bs->runs, bs->nruns)) >= fanin)
-		bs->nruns = merge_block(bs, m, fanin, &lim);
+	if ((m = block_runs(bs->runs, bs->nruns)) >= fanin)
+	{
+		sift_inv_park(bs->inv);
+		do
+			bs->nruns = merge_block(bs, m, fanin, &lim);
+		while ((m = block_runs(bs->runs, bs->nruns)) >= fanin);
+		sift_inv_unpark(bs->inv);
+	}
 	progress_phase(bs, phase);
 }
 
@@ -191,9 +197,11 @@ runs_df(SiftRun **runs, int nruns)
 static void
 progress_merge(uint64 done, uint64 total)
 {
-	int			params[] = {PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE};
-	int64		values[] = {total, done};
+	int			params[] = {PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE};
+	int64		values[] = {PHASE_MERGE, total, Min(done, total)};
 
+	if (total == 0 || IsParallelWorker())
+		return;
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (done == PROGRESS_DOCS && done < total)
@@ -206,11 +214,12 @@ progress_merge(uint64 done, uint64 total)
 static void
 progress_write(BuildState *bs)
 {
-	if (bs->scanned)
+	if (bs->scanned && !IsParallelWorker())
 	{
-		int			params[] = {PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
+		int			params[] = {PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
 			PROGRESS_SCAN_BLOCKS_TOTAL, PROGRESS_SCAN_BLOCKS_DONE};
-		int64		values[] = {bs->write_docs, bs->written, bs->write_blocks, (int64) ((double) bs->written * bs->write_blocks / Max(bs->write_docs, 1))};
+		int64		values[] = {PHASE_WRITE, bs->write_docs, bs->written, bs->write_blocks,
+			(int64) ((double) bs->written * bs->write_blocks / Max(bs->write_docs, 1))};
 
 		pgstat_progress_update_multi_param(lengthof(params), params, values);
 	}
@@ -235,10 +244,10 @@ progress_segment(void *arg, uint64 docs)
 {
 	BuildState *bs = arg;
 	uint64		done = bs->written + docs;
-	int			params[] = {PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_SCAN_BLOCKS_DONE};
-	int64		values[] = {done, (int64) ((double) done * bs->write_blocks / Max(bs->write_docs, 1))};
+	int			params[] = {PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_SCAN_BLOCKS_DONE};
+	int64		values[] = {PHASE_WRITE, done, (int64) ((double) done * bs->write_blocks / Max(bs->write_docs, 1))};
 
-	if (!bs->scanned)
+	if (!bs->scanned || IsParallelWorker())
 		return;
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
@@ -404,5 +413,7 @@ flush_page(BuildState *bs)
 Size
 page_text_max(const BuildState *bs)
 {
-	return TEST_KNOB(sift_test_page_text, Min(Max(bs->budget / 4, 1024 * 1024), 256 * 1024 * 1024));
+	/* A budget under 4 MiB cannot also keep a 1 MiB page; the text stays inside the slice. */
+	return TEST_KNOB(sift_test_page_text, Min(bs->budget >= ((Size) 4 << 20) ? Max(bs->budget / 4, (Size) 1 << 20) : bs->budget / 4,
+											 (Size) 256 << 20));
 }

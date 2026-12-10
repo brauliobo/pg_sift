@@ -32,10 +32,11 @@ INSERT INTO peaks SELECT 25001, pg_size_bytes(current_setting('sift.test_build_p
 SET sift.test_build_peak = 0;
 CREATE INDEX bm_par_16x ON bm USING sift (body) WHERE id > 1;
 INSERT INTO peaks SELECT 400001, pg_size_bytes(current_setting('sift.test_build_peak'));
--- the peak at 16 times the rows is that of 1 times (within half a MB) and a few times the 1 MB budget
+-- the peak at 16 times the rows is that of 1 times. A parallel build sums every participant and the
+-- dictionary spool, so the large table may sit about 1 MB above the small one, and a few times the 1 MB budget.
 SELECT max(bytes) FILTER (WHERE rows = 400000) <= max(bytes) FILTER (WHERE rows = 25000) + 524288 AS flat_16x,
        max(bytes) FILTER (WHERE rows = 100000) <= max(bytes) FILTER (WHERE rows = 25000) + 524288 AS flat_4x,
-       max(bytes) FILTER (WHERE rows = 400001) <= max(bytes) FILTER (WHERE rows = 25001) + 524288 AS flat_parallel,
+       max(bytes) FILTER (WHERE rows = 400001) <= max(bytes) FILTER (WHERE rows = 25001) + 1310720 AS flat_parallel,
        max(bytes) <= 4 * 1048576 AS bounded
 FROM peaks;
  flat_16x | flat_4x | flat_parallel | bounded 

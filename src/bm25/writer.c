@@ -58,7 +58,7 @@ struct SiftSegmentWriter
 	/* the INCLUDE columns (SIFT_SEGFMT_ATTR): the values of the SB being accumulated, and the records of the SBs flushed, spooled until the docmap ends */
 	SiftAttrSrc attr;
 	Size		budget;
-	Size		attr_spool_budget;
+	SiftSpoolPool attr_pool;
 	SiftAttrInput ain[SIFT_ATTR_MAXCOLS];
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
 	uint64		arec_len[SIFT_ATTR_MAXCOLS];
@@ -283,9 +283,9 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	SIFT_INVARIANT(w->ndocs == 0 && src->ncols > 0 && src->ncols <= SIFT_ATTR_MAXCOLS, "sift: INCLUDE columns after the first doc, or %d of them", src->ncols);
 	w->attr = *src;
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_ATTR);
-	w->attr_spool_budget = w->budget / 8 / src->ncols;
+	w->attr_pool.budget = w->budget / 4;
 	for (int c = 0; c < src->ncols; c++)
-		w->arecs[c] = sift_spool_budget(w->attr_spool_budget);
+		w->arecs[c] = sift_spool_pool(&w->attr_pool);
 	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
 	MemoryContextSwitchTo(old);
 }
@@ -317,7 +317,7 @@ take_attr(SiftSegmentWriter *w, int col, int64 value, uint8 state)
 	{
 		MemoryContext old = MemoryContextSwitchTo(w->mcxt);
 
-		in->rows = sift_spool_budget(w->attr_spool_budget);
+		in->rows = sift_spool_pool(&w->attr_pool);
 		MemoryContextSwitchTo(old);
 		in->lo = PG_INT64_MAX;
 		in->hi = PG_INT64_MIN;
@@ -681,7 +681,8 @@ start_terms(SiftSegmentWriter *w)
 	w->ref = sift_segw_score_ref(w);
 	postw_open(w);
 	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
-									   w->fmt >= SIFT_SEGFMT_F21, w->budget / 2);
+									   w->fmt >= SIFT_SEGFMT_F21,
+									   w->external_fst ? w->budget / 2 : w->budget);
 	if (w->external_fst)
 		sift_dict_writer_external_fst(w->dw);
 	pfree(w->offmask);
@@ -753,7 +754,8 @@ sift_segw_range_terms(const SiftSegmentWriter *w)
 void
 sift_segw_external_fst(SiftSegmentWriter *w)
 {
-	w->external_fst = true;
+	if (w->fmt >= SIFT_SEGFMT_F21)
+		w->external_fst = true;
 }
 
 void

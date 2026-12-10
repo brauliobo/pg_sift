@@ -42,7 +42,14 @@ void
 sift_spool_arena_init(SiftSpoolArena *arena, Size budget)
 {
 	pg_atomic_init_u64(&arena->next, 0);
+	pg_atomic_init_u64(&arena->live, 0);
 	arena->nblocks = budget / SPOOL_BLOCK_BYTES;
+}
+
+Size
+sift_spool_arena_used(SiftSpoolArena *arena)
+{
+	return (Size) pg_atomic_read_u64(&arena->live);
 }
 
 SiftSpool *
@@ -112,6 +119,21 @@ spool_block(SiftSpoolArena *arena, Size block)
 	return (SpoolBlock *) (arena->data + (block - 1) * SPOOL_BLOCK_BYTES);
 }
 
+void
+sift_spool_arena_release(SiftSpoolArena *arena, SiftSpoolRef ref)
+{
+	Size		block = ref.first;
+	uint64		n = 0;
+
+	while (block != 0)
+	{
+		n++;
+		block = spool_block(arena, block)->next;
+	}
+	if (n > 0)
+		pg_atomic_fetch_add_u64(&arena->live, (uint64) 0 - n * SPOOL_BLOCK_BYTES);
+}
+
 static Size
 shared_write(SiftSpool *sp, const char *data, Size len)
 {
@@ -128,6 +150,7 @@ shared_write(SiftSpool *sp, const char *data, Size len)
 
 			if (next > sp->arena->nblocks)
 				break;
+			pg_atomic_fetch_add_u64(&sp->arena->live, SPOOL_BLOCK_BYTES);
 			if (sp->block)
 				spool_block(sp->arena, sp->block)->next = next;
 			else

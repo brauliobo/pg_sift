@@ -117,8 +117,15 @@ report_merge_docs(const MergeOut *mo, uint64 done)
 {
 	RunHome    *home = mo->home;
 
-	if (home && home->progress)
-		home->progress(home->merge_done + done, home->merge_total);
+	if (home && home->progress && home->merge_total > 0)
+	{
+		uint64		at = home->merge_done + done;
+
+		/* The term pass of this merge is still ahead: do not publish the planned total yet. */
+		if (at >= home->merge_total)
+			at = home->merge_total - 1;
+		home->progress(at, home->merge_total);
+	}
 }
 
 void

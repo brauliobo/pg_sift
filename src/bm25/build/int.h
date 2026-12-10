@@ -147,12 +147,15 @@ typedef struct SiftBuildShared
 {
 	SiftParCommon common;
 	int			nparticipants;
-	Size		budget;				/* per participant */
+	Size		budget;				/* per participant, scan */
 	Size		run_offset;
 	Size		run_capacity;
 	Size		spool_offset;
 	Size		unique_offset;
-	Size		unique_budget;
+	Size		unique_budget;		/* one handoff sort; the scan context is already freed */
+	Size		handoff_budget;	/* leader INCLUDE / post-scan private reserve */
+	Size		part_live[UNIQUE_PARTITIONS];
+	Size		spool_live;
 	int		unique_partitions;
 	int		unique_sources;
 	int		unique_next;

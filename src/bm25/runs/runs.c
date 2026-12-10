@@ -123,6 +123,8 @@ sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 	io_varint(&mo.io, rd[0].attr_layout);
 	runs_merge_readers(rd, nruns, positions, &mo);
 	home->merge_done += out->ndocs;
+	if (home->progress && home->merge_total > 0)
+		home->progress(Min(home->merge_done, home->merge_total), home->merge_total);
 	run_finish(out, &mo.io);
 	for (int i = 0; i < nruns; i++)
 	{

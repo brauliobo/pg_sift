@@ -103,6 +103,8 @@ extern void sift_inv_write_tracked(SiftInvBuf *buf, SiftWriteTarget *wt, uint64 
 								   SiftSegEntry *entry, SiftWriteProgress progress, void *arg);
 
 /* Spills the buffer to a sorted run (temporary file, freed by sift_runs_write); then resets */
+extern void sift_inv_park(SiftInvBuf *buf);
+extern void sift_inv_unpark(SiftInvBuf *buf);
 extern SiftRun *sift_inv_spill(SiftInvBuf *buf);
 
 /* Spills to a file of a fileset (parallel build workers hand their runs to the leader) */

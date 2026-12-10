@@ -19,6 +19,7 @@ typedef struct SiftSpoolPool
 typedef struct SiftSpoolArena
 {
 	pg_atomic_uint64 next;
+	pg_atomic_uint64 live;		/* bytes of blocks a spool still holds */
 	Size		nblocks;
 	char		data[FLEXIBLE_ARRAY_MEMBER];
 } SiftSpoolArena;
@@ -32,6 +33,8 @@ typedef struct SiftSpoolRef
 
 extern Size sift_spool_arena_size(Size budget);
 extern void sift_spool_arena_init(SiftSpoolArena *arena, Size budget);
+extern Size sift_spool_arena_used(SiftSpoolArena *arena);
+extern void sift_spool_arena_release(SiftSpoolArena *arena, SiftSpoolRef ref);
 extern SiftSpool *sift_spool_budget(Size budget);
 extern SiftSpool *sift_spool_pool(SiftSpoolPool *pool);
 extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);

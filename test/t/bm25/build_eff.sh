@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 30
+plan 37
 rows=16000
 gate=7910
 node_init be 2 "autovacuum = off
@@ -80,6 +80,37 @@ for range_bytes in 0 4096; do
 	check "40000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fits" = t
 	sql be "DROP INDEX IF EXISTS fitting_idx" >/dev/null || bail "drop failed"
 done
+sql be "CREATE TABLE big WITH (parallel_workers = 2) AS SELECT 'token' || left(md5(i::text), 18) AS body, i::bigint AS grp FROM generate_series(1, 110000) i" \
+	>/dev/null || bail "big fixture failed"
+for range_bytes in 0 4096; do
+	big=$(sql be "SET temp_file_limit = 0" "SET maintenance_work_mem = '32MB'" "SET sift.test_build_peak = 0" \
+		"SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
+		"CREATE INDEX big_idx ON big USING sift (body)" \
+		"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('big_idx', true)) = 0
+			AND CASE WHEN $range_bytes = 0 THEN current_setting('sift.test_range_pieces')::int = 0
+				ELSE current_setting('sift.test_range_pieces')::int > 1 END,
+			current_setting('sift.test_build_peak')")
+	IFS='|' read -r fit peak <<<"$big"
+	check "110000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fit" = t
+	check "110000-row build stays inside 32 MiB (range size $range_bytes)" \
+		bash -c '[[ $1 =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
+	sql be "DROP INDEX IF EXISTS big_idx" >/dev/null || bail "drop failed"
+done
+dense=$(sql be "SET temp_file_limit = 0" "SET maintenance_work_mem = '32MB'" "SET sift.test_build_peak = 0" \
+	"SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = 4096" \
+	"CREATE INDEX big_inc ON big USING sift (body) INCLUDE (grp)" \
+	"SELECT current_setting('sift.test_par_workers')::int = 2 AND current_setting('sift.test_range_pieces')::int > 1
+		AND (SELECT count(*) FROM sift.check('big_inc', true)) = 0, current_setting('sift.test_build_peak')")
+IFS='|' read -r fit peak <<<"$dense"
+check "dense INCLUDE with ranges fits at 32 MiB and zero temp bytes" test "$fit" = t
+check "dense INCLUDE build stays inside 32 MiB" bash -c '[[ $1 =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
+sql be "DROP INDEX IF EXISTS big_inc" >/dev/null || bail "drop failed"
+legacy=$(sql be "SET temp_file_limit = 0" "SET sift.test_create_format1 = on" "SET sift.test_run_docs = 4096" \
+	"SET sift.test_range_bytes = 4096" "CREATE INDEX big_legacy ON big USING sift (body)" \
+	"SELECT current_setting('sift.test_par_workers')::int = 2 AND current_setting('sift.test_range_pieces')::int > 1
+		AND (SELECT count(*) FROM sift.check('big_legacy', true)) = 0")
+check "Format 1 ranged build does not request an external FST" test "$legacy" = t
+sql be "DROP INDEX IF EXISTS big_legacy" >/dev/null || bail "drop failed"
 unique_fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 2000" \
 	"CREATE UNIQUE INDEX distinct_idx ON distinct_keys USING sift (body)" \
 	"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('distinct_idx', true)) = 0" | tail -n 1)

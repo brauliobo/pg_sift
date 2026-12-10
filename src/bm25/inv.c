@@ -190,6 +190,21 @@ inv_reset(SiftInvBuf *b)
 	inv_init(b);
 }
 
+/* Drops the buffer's blocks so a merge can use the slice, then builds the empty buffer again. */
+void
+sift_inv_park(SiftInvBuf *b)
+{
+	MemoryContextDelete(b->mcxt);
+	b->mcxt = NULL;
+}
+
+void
+sift_inv_unpark(SiftInvBuf *b)
+{
+	b->mcxt = sift_mem_allocset_create(b->parent, "sift inverted buffer");
+	inv_init(b);
+}
+
 static Size
 inv_mem(const SiftInvBuf *b)
 {
