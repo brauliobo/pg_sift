@@ -390,8 +390,8 @@ plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 }
 
 /*
- * The frozen parts of the last level that are under the floor, as a compaction under a small budget leaves them (one granule each, written whole): runs of them whose keys ascend from one to the
- * next are joined, their granules copied as they are. The rewrites of a table also join the parts a join left small, as no merge by size takes them.
+ * Join ascending runs of small frozen L2 parts by copying their granules. The size floor is the target for index maintenance. A table's post-rewrite pass uses the write budget
+ * to consolidate the small parts emitted by the rewrite.
  */
 static bool
 part_is_joinable(const SiftPartDesc *d, bool rewrites)
@@ -402,6 +402,7 @@ part_is_joinable(const SiftPartDesc *d, bool rewrites)
 static void
 plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget, const EpochFilter *ef)
 {
+	const uint64 target = sx != NULL ? budget : SIFT_COMPACT_FLOOR_BYTES;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	int			n = 0;
 
@@ -415,15 +416,15 @@ plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *pa
 		uint64		input = at[i]->nbytes,
 					output = join_output_bytes(at[i]);
 
-		for (; i + fit < n; fit++)
+		for (; i + fit < n && input < target; fit++)
 		{
 			const SiftPartDesc *next = at[i + fit];
 
-			input += next->nbytes;
-			output += join_output_bytes(next);
-			if (input > budget || output > budget ||
+			if (input + next->nbytes > budget || output + join_output_bytes(next) > budget ||
 				memcmp(at[i + fit - 1]->key_hi, next->key_lo, SIFT_BOUND_BYTES) >= 0)
 				break;
+			input += next->nbytes;
+			output += join_output_bytes(next);
 		}
 		if (fit > 1)
 			add_group(out, ngroups, cap, at + i, fit, true, sx);

@@ -296,6 +296,23 @@ test_strays_fit_budget(void)
 }
 
 static void
+test_join_stops_at_floor(void)
+{
+	Parts ps = {0};
+	const uint64 bytes = SIFT_COMPACT_FLOOR_BYTES * 3 / 4;
+	int ng;
+
+	for (int i = 0; i < 6; i++)
+		add_part(&ps, SIFT_MAX_PART_LEVEL, bytes, i * 10, i * 10 + 9);
+
+	const SiftCompactGroup *g = sift_compact_plan(ps.d, ps.n, BUDGET, 0, &ng);
+
+	SIFT_CHECK(ng == 3);
+	for (int i = 0; i < ng; i++)
+		SIFT_CHECK(g[i].join && g[i].n == 2 && g[i].gens[0] == ps.d[i * 2].part_gen && g[i].gens[1] == ps.d[i * 2 + 1].part_gen);
+}
+
+static void
 test_autovacuum_dead_gate(void)
 {
 	Parts ps = {0};
@@ -445,6 +462,7 @@ main(void)
 	sift_limit_eff[SIFT_LIM_compact_l0_max] = SIFT_COMPACT_L0_MAX;
 	sift_limit_eff[SIFT_LIM_compact_l1_max] = SIFT_COMPACT_L1_MAX;
 	test_l0_crowded_needs_a_pair();
+	test_join_stops_at_floor();
 	test_autovacuum_dead_gate();
 	test_autovacuum_cold_overlap();
 	test_single_dead_l0();
