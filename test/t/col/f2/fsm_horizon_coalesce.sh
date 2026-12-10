@@ -2,7 +2,7 @@
 # tap: pooled
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 10
+plan 11
 node_init fsm 1 "autovacuum = off
 sift.async_maintenance = off
 sift.shared_cache_kb = 0"
@@ -84,6 +84,16 @@ SELECT 'before=' || (sift._test_f2_check('mixed_idx') LIKE 'parts=0 quarantined=
 SELECT reclaim_batch('mixed_idx');
 SELECT 'after=' || (sift._test_f2_check('mixed_idx') LIKE 'parts=0 quarantined=1020/1020 %' AND
                     sift._test_f2_fsm('mixed_idx') LIKE '%c1=2 c2=1 c3=1 %');
+
+CREATE INDEX rotated_idx ON events USING sift_store_test (id);
+SELECT sift._test_f2_init('rotated_idx');
+CREATE TEMP TABLE rotated AS
+SELECT i, (sift._test_f2_alloc('rotated_idx', 1)).start AS blk FROM generate_series(1, 510) i;
+SELECT count(sift._test_f2_release('rotated_idx', blk, 1, 'none')) FROM rotated WHERE i <= 508;
+SELECT sift._test_f2_release('rotated_idx', blk, 1, 'now') FROM rotated WHERE i = 509;
+SELECT sift._test_f2_release('rotated_idx', blk, 1, 'future') FROM rotated WHERE i = 510;
+SELECT reclaim_batch('rotated_idx');
+SELECT 'rotated=' || (sift._test_f2_check('rotated_idx') LIKE 'parts=0 quarantined=1/1 %');
 SQL
 ) || bail "allocator workload failed"
 check "the large free list starts with 521 class-3 runs" grep -Fxq class3=true <<<"$out"
@@ -97,4 +107,5 @@ check "the small-list allocation fetches at most 32 buffers ($reads)" test "${re
 check "the small-list allocation leaves the pinned quarantine intact" grep -Fxq small_held=true <<<"$out"
 check "the queue counts both copies of the minimum before promotion" grep -Fxq before=true <<<"$out"
 check "one batch promotes three successive minima and keeps the exact horizon of the remaining pages" grep -Fxq after=true <<<"$out"
+check "reclaim keeps the exact quarantine horizon after advancing to a new head" grep -Fxq rotated=true <<<"$out"
 finish

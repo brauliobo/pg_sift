@@ -725,10 +725,11 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	UnlockReleaseBuffer(rootbuf);
 	{
 		BlockNumber first_head = head;
-		SiftFsmQuarantineTail tail = {0};
 
 		for (uint32 rotated = 0;;)
 		{
+			SiftFsmQuarantineTail tail = {0};
+
 			CHECK_FOR_INTERRUPTS();
 			conflict = InvalidFullTransactionId;
 			buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
