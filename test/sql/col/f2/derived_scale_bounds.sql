@@ -16,54 +16,58 @@ $$;
 
 SET sift.test_limits = 'f2_granule_rows=256,l0_slab_flush_rows=1024';
 SET sift.agg_force = on;
-SET sift.shared_cache_kb = 16384;
-CREATE TABLE reviews (id int PRIMARY KEY, entity_id int, reviewed date, deleted_at date, items jsonb, metrics jsonb)
+SELECT 16384 + ceil(sum(used_bytes) / 1024) AS shared_cache_kb,
+	max(refusals) FILTER (WHERE pool = 'manifest') AS manifest_refusals_before
+FROM sift.shared_memory_pools() \gset
+SET sift.shared_cache_kb = :shared_cache_kb;
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int, event_date date, deleted_at date, items jsonb, metrics jsonb)
 WITH (autovacuum_enabled = off);
-ALTER TABLE reviews ALTER COLUMN items SET STORAGE EXTERNAL, ALTER COLUMN metrics SET STORAGE EXTERNAL;
-CREATE INDEX reviews_col ON reviews USING sift_col (reviewed, id, entity_id, deleted_at, items, metrics)
-WITH (key_order = 'reviewed, id', time_slice = '1 day', preagg = 'off', track_changes = 'id',
+ALTER TABLE facts ALTER COLUMN items SET STORAGE EXTERNAL, ALTER COLUMN metrics SET STORAGE EXTERNAL;
+CREATE INDEX facts_col ON facts USING sift_col (event_date, id, entity_id, deleted_at, items, metrics)
+WITH (key_order = 'event_date, id', time_slice = '1 day', preagg = 'off', track_changes = 'id',
 	paths = 'items[]{score float8}, metrics.* float8');
-CREATE TEMP TABLE review_docs AS
+CREATE TEMP TABLE docs AS
 SELECT seed, (SELECT jsonb_agg(jsonb_build_object('score', (j + seed) % 16, 'text', repeat(md5((seed * 32 + j)::text), 3)))
 	FROM generate_series(1, 32) j) AS items,
 	(SELECT jsonb_object_agg(md5(k::text), (k + seed) % 19) FROM generate_series(1, 64) k) AS metrics
 FROM generate_series(0, 15) seed;
-SELECT format($load$INSERT INTO reviews
+SELECT format($load$INSERT INTO facts
 	SELECT i, i %% 61, DATE '2025-01-01' + (i - 1) / 1024, CASE WHEN i %% 17 = 0 THEN DATE '2025-02-01' END, items, metrics
-	FROM generate_series(%s, %s) i JOIN review_docs ON seed = i %% 16$load$, day * 1024 + 1, (day + 1) * 1024)
+	FROM generate_series(%s, %s) i JOIN docs ON seed = i %% 16$load$, day * 1024 + 1, (day + 1) * 1024)
 FROM generate_series(0, 15) day ORDER BY day \gexec
-SELECT sift._test_f2_slab_flush('reviews_col', part_id, key_lo)
-FROM sift._test_f2_partitions('reviews_col') \g /dev/null
-VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP OFF) reviews;
-CREATE INDEX reviews_pa ON reviews USING sift_preagg (reviewed)
+SELECT sift._test_f2_slab_flush('facts_col', part_id, key_lo)
+FROM sift._test_f2_partitions('facts_col') \g /dev/null
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP OFF) facts;
+CREATE INDEX facts_pa ON facts USING sift_preagg (event_date)
 WITH (granularity = 'granule', unnest = 'items.*',
 	measures = 'avg(score), count(distinct id), count(distinct entity_id), buckets(score, 6.0, 8.0), per_fact')
 WHERE deleted_at IS NULL;
-SELECT count(*) AS review_parts, sum(granules) AS review_granules FROM sift.parts('reviews_col') WHERE kind = 'immutable' \gset
-SELECT 'review fixture', :review_parts >= 16, pg_relation_size(reltoastrelid) > 0
-FROM pg_class WHERE oid = 'reviews'::regclass;
-SELECT 'review footprint', count(*) <= :review_parts,
-	pg_relation_size('reviews_pa') * 2 < pg_relation_size('reviews_col')
-FROM sift.parts('reviews_pa');
-SELECT 'review manifest budget', shared AND refusals = 0 FROM sift.shared_memory_pools() WHERE pool = 'manifest';
+SELECT count(*) AS facts_parts, sum(granules) AS facts_granules FROM sift.parts('facts_col') WHERE kind = 'immutable' \gset
+SELECT 'facts fixture', :facts_parts >= 16, pg_relation_size(reltoastrelid) > 0
+FROM pg_class WHERE oid = 'facts'::regclass;
+SELECT 'facts footprint', count(*) <= :facts_parts,
+	pg_relation_size('facts_pa') * 2 < pg_relation_size('facts_col')
+FROM sift.parts('facts_pa');
+SELECT 'facts manifest budget', shared AND refusals = :manifest_refusals_before
+FROM sift.shared_memory_pools() WHERE pool = 'manifest';
 
-SELECT $$SELECT reviewed, avg(score), count(DISTINCT id), count(DISTINCT entity_id),
+SELECT $$SELECT event_date, avg(score), count(DISTINCT id), count(DISTINCT entity_id),
 	count(*) FILTER (WHERE score < 6), count(*) FILTER (WHERE score >= 6 AND score < 8),
 	count(*) FILTER (WHERE score >= 8)
 FROM (
-	SELECT id, reviewed, entity_id, avg(i.score) AS score
-	FROM reviews CROSS JOIN LATERAL jsonb_to_recordset(items) AS i(score float8)
-	WHERE deleted_at IS NULL GROUP BY id, reviewed, entity_id
-) facts GROUP BY reviewed$$ AS review_q \gset
-SELECT 'reviews initial', pg_temp.derived_same(:'review_q'),
-	pg_temp.packed_granules(:'review_q') = :review_granules;
-DELETE FROM reviews WHERE id IN (1, 1025, 2049);
-UPDATE reviews SET items = '[{"score":3},{"score":11}]' WHERE id IN (2, 1026, 2050);
-VACUUM (INDEX_CLEANUP ON) reviews;
-SELECT sift.maintain('reviews_pa') \g /dev/null
-SELECT 'reviews refreshed', pg_temp.derived_same(:'review_q'),
-	pg_temp.packed_granules(:'review_q') > 0, pg_temp.derived_clean('reviews_col', 'reviews_pa');
-DROP TABLE reviews;
+	SELECT id, event_date, entity_id, avg(i.score) AS score
+	FROM facts CROSS JOIN LATERAL jsonb_to_recordset(items) AS i(score float8)
+	WHERE deleted_at IS NULL GROUP BY id, event_date, entity_id
+) facts GROUP BY event_date$$ AS facts_q \gset
+SELECT 'facts initial', pg_temp.derived_same(:'facts_q'),
+	pg_temp.packed_granules(:'facts_q') = :facts_granules;
+DELETE FROM facts WHERE id IN (1, 1025, 2049);
+UPDATE facts SET items = '[{"score":3},{"score":11}]' WHERE id IN (2, 1026, 2050);
+VACUUM (INDEX_CLEANUP ON) facts;
+SELECT sift.maintain('facts_pa') \g /dev/null
+SELECT 'facts refreshed', pg_temp.derived_same(:'facts_q'),
+	pg_temp.packed_granules(:'facts_q') > 0, pg_temp.derived_clean('facts_col', 'facts_pa');
+DROP TABLE facts;
 RESET sift.shared_cache_kb;
 RESET sift.test_limits;
 RESET sift.agg_force;

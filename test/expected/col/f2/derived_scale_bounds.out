@@ -1,9 +1,9 @@
 \set ECHO none
-review fixture|t|t
-review footprint|t|t
-review manifest budget|t
-reviews initial|t|t
-reviews refreshed|t|t|t
+facts fixture|t|t
+facts footprint|t|t
+facts manifest budget|t
+facts initial|t|t
+facts refreshed|t|t|t
 base fixture|t|t|t
 events_proj|t|t
 events_proj_async|t|t
