@@ -492,7 +492,8 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return true;
 	}
-	return sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
+	return (summary != NULL || diff.kept_rows > 0 || diff.nadded == 0) &&
+		sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
 }
 
 SiftScopeRefreshResult
@@ -523,6 +524,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	const SiftScopeStorage storage = {rel, rel};
 	SiftScopeMeta old;
 	SiftManifestScopeRef ref = {0};
+	SiftF2ScopeCfg cfg = *base;
 	bool		patched;
 
 	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
@@ -530,8 +532,14 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	if (!sift_f2s_object(rel, base->ord, &old, 0))
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, &ref, NULL);
+	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)
+	{
+		sift_f2s_cfg_rings_of(&cfg, store, &old);
+		cfg.topk = base->topk;
+		cfg.explicit_rings = true;
+	}
 	sift_scope_meta_close(&old);
-	return patched ? ref : rebuild_full(heap, rel, store, base, mr, snap);
+	return patched ? ref : rebuild_full(heap, rel, store, &cfg, mr, snap);
 }
 
 static void

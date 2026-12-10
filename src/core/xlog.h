@@ -1,11 +1,9 @@
 /*
  * core/xlog.h - the one way the extension changes a page through generic WAL, and the rule every such change keeps.
  *
- * A page of the index holds its bytes in [SIFT_PAGE_DATA_OFFSET, pd_lower); [pd_lower, pd_special) is the hole that generic WAL and
- * full-page images replay as zeros and the special space (SiftPageOpaqueData: type, flags, generation) is written only when a page is
- * built (sift_page_init, a full image). So a change of a page that is not a full image must leave pd_special, pd_upper and every
- * byte from pd_lower on as the buffer had them (a byte written there is damage the next reader finds, or a change the log does not
- * carry), and pd_lower inside the payload. sift_xlog_finish checks that for every page of the record before the record is made:
+ * Generic WAL and full-page images replay [pd_lower, pd_upper) as zeros. The special space (SiftPageOpaqueData: type, flags,
+ * generation) is written only when a page is built (sift_page_init, a full image). The allocator root may use the bytes between
+ * pd_upper and pd_special for its fixed-size trailer. sift_xlog_finish checks every page before making the record:
  * a write that computed its offset wrongly ends in an ERROR, with nothing logged and the buffers as they were, and not in a page
  * that every later read of the index refuses. Writers do not check their offsets one by one: this is the check.
  */
@@ -27,11 +25,12 @@ sift_page_write_violation(const char *before, const char *after)
 	const PageHeaderData *b = (const PageHeaderData *) before,
 			   *a = (const PageHeaderData *) after;
 
-	if (a->pd_special != b->pd_special || a->pd_upper != b->pd_upper || a->pd_upper > BLCKSZ)
+	if (a->pd_special != b->pd_special || a->pd_special != BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) || a->pd_upper > a->pd_special ||
+		(a->pd_upper != b->pd_upper && SiftPageGetOpaque(after)->type != SIFT_PT_FSM_META))
 		return "the page header's pd_special or pd_upper changed";
 	if (a->pd_lower < SIFT_PAGE_DATA_OFFSET || a->pd_lower > a->pd_upper)
 		return "pd_lower lies outside the payload of the page";
-	if (memcmp(before + a->pd_upper, after + a->pd_upper, BLCKSZ - a->pd_upper) != 0)
+	if (memcmp(before + a->pd_special, after + a->pd_special, BLCKSZ - a->pd_special) != 0)
 		return "a byte of the special space changed";
 	if (memcmp(before + a->pd_lower, after + a->pd_lower, a->pd_upper - a->pd_lower) != 0)
 		for (uint32 i = a->pd_lower; i < a->pd_upper; i++)

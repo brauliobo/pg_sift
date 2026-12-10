@@ -2,10 +2,9 @@
  * core/page.h - on-disk page envelope. Changing anything here
  * requires a SIFT_FORMAT_MAJOR or _MINOR bump.
  *
- * Every page: standard PageHeader + SiftPageOpaqueData special space, and
- * pd_upper == pd_special. Content lives in [SIFT_PAGE_DATA_OFFSET, pd_lower):
- * generic WAL and full-page images treat [pd_lower, pd_upper) as a hole and
- * replay it as zeros, so pd_lower must always cover every used byte.
+ * Every page has a standard PageHeader and SiftPageOpaqueData special space.
+ * Generic WAL and full-page images replay [pd_lower, pd_upper) as zeros.
+ * Only the allocator root stores data between pd_upper and pd_special.
  * Data pages carry a raw byte stream of SIFT_PAGE_PAYLOAD bytes.
  */
 #ifndef SIFT_PAGE_H
@@ -86,16 +85,15 @@ typedef SiftPageOpaqueData *SiftPageOpaque;
 #define SiftPageGetUsed(page)	((uint32) (((PageHeader) (page))->pd_lower - SIFT_PAGE_DATA_OFFSET))
 #define SiftPageSetUsed(page, n) (((PageHeader) (page))->pd_lower = SIFT_PAGE_DATA_OFFSET + (n))
 
-/* A page as the index lays it out: pd_upper == pd_special in front of the special space, and the bytes in use inside the payload */
 static inline bool
 sift_page_layout_ok(const char *page)
 {
 	const PageHeaderData *ph = (const PageHeaderData *) page;
-
 	uint16		lower = __atomic_load_n(&ph->pd_lower, __ATOMIC_RELAXED);
 
-	return ph->pd_special == BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) && ph->pd_upper == ph->pd_special &&
-		lower >= SIFT_PAGE_DATA_OFFSET && lower <= ph->pd_upper;
+	return ph->pd_special == BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) &&
+		lower >= SIFT_PAGE_DATA_OFFSET && lower <= ph->pd_upper && ph->pd_upper <= ph->pd_special &&
+		(ph->pd_upper == ph->pd_special || SiftPageGetOpaque(page)->type == SIFT_PT_FSM_META);
 }
 
 #endif							/* SIFT_PAGE_H */

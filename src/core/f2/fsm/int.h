@@ -53,12 +53,24 @@ sift_fsm_window_forget(Page root, int cls)
 		FSMV2(root)->window_prev[slot] = InvalidBlockNumber;
 }
 
+static inline Size
+sift_fsm_root_prefix(Page root)
+{
+	return SIFT_FSM_SLAB_ARRAY_OFF + SLABS(root)->nslabs * sizeof(SiftFsmSlab);
+}
+
 static inline bool
 sift_fsm_root_layout_ok(Page root)
 {
-	return FSMM(root)->magic == SIFT_FSM_MAGIC &&
-		(FSMM(root)->version == SIFT_FSM_VERSION_LEGACY ||
-		 ((FSMM(root)->version == SIFT_FSM_VERSION_V2 || sift_fsm_root_has_struct(root)) && SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD));
+	const PageHeaderData *h = (const PageHeaderData *) root;
+
+	if (FSMM(root)->magic != SIFT_FSM_MAGIC ||
+		(FSMM(root)->version != SIFT_FSM_VERSION_LEGACY && !sift_fsm_root_v2(root)))
+		return false;
+	if (h->pd_upper == h->pd_special)
+		return FSMM(root)->version == SIFT_FSM_VERSION_LEGACY || SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD;
+	return sift_fsm_root_has_struct(root) && h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF &&
+		SiftPageGetUsed(root) == sift_fsm_root_prefix(root);
 }
 
 static inline void

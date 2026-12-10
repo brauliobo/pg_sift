@@ -38,12 +38,25 @@ sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)
 	SiftPageGetOpaque(page)->part_id = part_id;
 }
 
+static uint32
+page_payload_crc(const Page page)
+{
+	const PageHeaderData *h = (const PageHeaderData *) page;
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	COMP_CRC32C(crc, SiftPageGetData(page) + SIFT_PAGE_CRC_FROM, SiftPageGetUsed(page) - SIFT_PAGE_CRC_FROM);
+	COMP_CRC32C(crc, page + h->pd_upper, h->pd_special - h->pd_upper);
+	FIN_CRC32C(crc);
+	return crc;
+}
+
 void
 sift_page_seal(Page page)
 {
 	uint32	   *crc = (uint32 *) (SiftPageGetData(page) + SIFT_PAGE_CRC_OFF);
 
-	*crc = sift_crc32c(SiftPageGetData(page) + SIFT_PAGE_CRC_FROM, SiftPageGetUsed(page) - SIFT_PAGE_CRC_FROM);
+	*crc = page_payload_crc(page);
 }
 
 bool
@@ -52,7 +65,7 @@ sift_page_sum_ok(const Page page)
 	const uint32 *crc = (const uint32 *) (SiftPageGetData(page) + SIFT_PAGE_CRC_OFF);
 
 	return SiftPageGetUsed(page) >= SIFT_PAGE_CRC_FROM &&
-		*crc == sift_crc32c(SiftPageGetData(page) + SIFT_PAGE_CRC_FROM, SiftPageGetUsed(page) - SIFT_PAGE_CRC_FROM);
+		*crc == page_payload_crc(page);
 }
 
 Buffer

@@ -110,6 +110,17 @@ TINY_PARTS = """CREATE TABLE t (v int); CREATE INDEX t_ix ON t USING sift_store_
 SELECT sift._test_f2_split_many('t_ix', 1, NULL, 15, 1000);
 SELECT count(sift._test_f2_add_part('t_ix', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) FROM sift._test_f2_partitions('t_ix')"""
 
+# The forced merge replaces the covered part. Budget the summary with and without Top-N rings separately.
+def scope_refresh_case(name: str, cols: str, limits: Ceilings) -> BprCase:
+    return BprCase(name, 'col', N, 't_ix', op="SELECT sift.merge('t_ix', true)", base_rel='t2_ix',
+                   base_op="SELECT sift.merge('t2_ix', true)",
+                   setup=f'{PAIRS}; CREATE TABLE t AS {SCOPE_SRC} WHERE id <= 2048; VACUUM (FREEZE) t; {wide_index(cols=cols, opts=SCOPE_OPTS)}; '
+                         f'VACUUM t; {batches(L0_PARTS, src=f"({SCOPE_SRC}) w", start=2048)}',
+                   base_setup=f'CREATE TABLE t2 AS {SCOPE_SRC} WHERE id <= 2048; VACUUM (FREEZE) t2; {wide_index("t2_ix", "t2", cols, TRACK)}; '
+                              f'VACUUM t2; {batches(L0_PARTS, "t2", src=f"({SCOPE_SRC}) w", start=2048)}',
+                   idle='SELECT count(*), sum(v1) FROM t WHERE member BETWEEN 10 AND 90', limits=limits)
+
+
 CASES = (
     BprCase('tbl_copy_wide', 'table', N, 't', setup=TBL, op=COPY_WIDE, maint='VACUUM t', dual_format=True,
             open='W-05,W-10,HIST-34', limits=Ceilings(disk_bpr=25.0, wal_bpr=18.0, post_maint_disk_bpr=25.0, maint_wal_bpr=0.0)),
@@ -231,14 +242,10 @@ CASES = (
                   'DELETE FROM pairs WHERE member <= 50; UPDATE t SET v1 = v1 + 1 WHERE id <= 600; VACUUM t',
             base_setup='CREATE TABLE t2 AS SELECT * FROM t; VACUUM (FREEZE) t2', base_op=wide_index('t2_ix', 't2', SCOPE_COLS, TRACK),
             limits=Ceilings(disk_bpr=7.54, vs_base_disk=1.05, maint_sift_wal_bpr=122.22)),
-    BprCase('scope_unrelated_compact', 'col', N, 't_ix', op="SELECT sift.merge('t_ix', true)", base_rel='t2_ix',
-            base_op="SELECT sift.merge('t2_ix', true)",
-            setup=f'{PAIRS}; CREATE TABLE t AS {SCOPE_SRC} WHERE id <= 2048; VACUUM (FREEZE) t; {wide_index(cols=SCOPE_COLS, opts=SCOPE_OPTS)}; '
-                  f'VACUUM t; {batches(L0_PARTS, src=f"({SCOPE_SRC}) w", start=2048)}',
-            base_setup=f'CREATE TABLE t2 AS {SCOPE_SRC} WHERE id <= 2048; VACUUM (FREEZE) t2; {wide_index("t2_ix", "t2", SCOPE_COLS, TRACK)}; '
-                       f'VACUUM t2; {batches(L0_PARTS, "t2", src=f"({SCOPE_SRC}) w", start=2048)}',
-            idle='SELECT count(*), sum(v1) FROM t WHERE member BETWEEN 10 AND 90',
-            limits=Ceilings(sift_wal_bpr=8.02, vs_base_disk=1.05, vs_base_wal=1.10, idle_wal_bytes=0)),
+    scope_refresh_case('scope_refresh_after_compact', 'id, member, v1, v2',
+                       Ceilings(wal_bpr=3.8, vs_base_disk=1.05, idle_wal_bytes=0)),
+    scope_refresh_case('scope_topn_refresh_after_compact', SCOPE_COLS,
+                       Ceilings(disk_bpr=11.5, wal_bpr=5.6, idle_wal_bytes=0)),
     BprCase('f2_vs_f1_parity_matrix', 'col', N, 't_ix', setup=EMPTY_IDX, dual_format=True,
             op=f"{COPY_WIDE}; {batches((4096,))}; {per_tx(100, 'INSERT INTO t SELECT * FROM bpr_base_wide WHERE id = i')}; "
                f"UPDATE t SET v2 = v2 + 1 WHERE id <= 4096; {wide_index('t_ix2')}; VACUUM t",

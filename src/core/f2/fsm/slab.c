@@ -599,10 +599,9 @@ sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff
 	{
 		bool moving = sift_fsm_meta_move_active(rel);
 
-		reclaim_struct_for_alloc(c, !moving);
 		*grew = !moving && sift_fsm_below_reserve(c);
 		if (*grew)
-			grow_meta_reserve(c);
+			sift_fsm_grow_meta(c);
 		blk = sift_fsm_alloc_meta_locked(c);
 	}
 	PG_CATCH();

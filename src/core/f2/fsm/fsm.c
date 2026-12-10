@@ -56,9 +56,12 @@ sift_fsm_ext_cmp(const void *a, const void *b)
 void
 sift_fsm_root_seal(Page page)
 {
-	Size		used = SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab) + SLABS(page)->nslabs * sizeof(SiftFsmSlab);
+	PageHeader	h = (PageHeader) page;
+	bool		structural = sift_fsm_root_has_struct(page);
+	Size		used = sift_fsm_root_prefix(page);
 
-	if (sift_fsm_root_v2(page) || *sift_fsm_chain_stamp(page) != 0)
+	h->pd_upper = structural ? SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF : h->pd_special;
+	if (!structural && (sift_fsm_root_v2(page) || *sift_fsm_chain_stamp(page) != 0))
 		used = SIFT_PAGE_PAYLOAD;
 	SiftPageSetUsed(page, used);
 	sift_page_seal(page);
