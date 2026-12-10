@@ -522,12 +522,16 @@ memo_create(void)
 static SlabMemo *
 memo_refresh(Relation rel, Page root, SiftXlog *x, SlabMemo *scratch)
 {
-	uint64		stamp = SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD ? *sift_fsm_chain_stamp(root) : 0;
+	/* v3 keeps this stamp past pd_lower, in the checksummed tail; a legacy root stores slabs there */
+	uint64		stamp = 0;
 	BlockNumber head = SLABS(root)->chain;
 	SlabMemo   *memo = chain_memos != NULL ? hash_search(chain_memos, &rel->rd_locator, HASH_FIND, NULL) : NULL;
 	SiftFsmSlabDir d;
 	int			n;
 	Size		bytes;
+
+	if (sift_fsm_root_v2(root) || SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD)
+		stamp = *sift_fsm_chain_stamp(root);
 
 	if (memo != NULL && memo->stamp == stamp && memo->head == head)
 	{
