@@ -871,7 +871,7 @@ sort_next(ScanState *ss)
 		return tuplesort_gettupleslot(st->sort, true, false, st->sort_slot, NULL) ? ExecCopySlot(slot, st->sort_slot) : NULL;
 	while (sift_agg_proj_sort_next(st->scan, &tid, &row))
 	{
-		if (st->spec->ios &&
+		if (st->spec->ios && sift_agg_proj_sort_cells_current(st->scan) &&
 			(st->index == NULL || sift_agg_sort_ios_answers(sift_agg_proj_sort_guard(st->scan), ss->ps.state->es_snapshot, ss->ss_currentRelation, tid, &st->vmbuf)) &&
 			sift_agg_sort_ios_fill(slot, &st->spec->iosc, st->store, row, ss->ps.ps_ExprContext->ecxt_per_tuple_memory))
 			return slot;

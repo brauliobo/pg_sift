@@ -41,6 +41,9 @@ extern bool sift_agg_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftC
 /* The base part of the row the last sift_agg_proj_sort_next gave (core/f2/vis.h); NULL for a row of no base part */
 extern SiftVisF2Guard *sift_agg_proj_sort_guard(const SiftAggSortScan *s);
 
+/* The cells of that row are the projection's own. False when a column delta patched a stored column: fetch the row. */
+extern bool sift_agg_proj_sort_cells_current(const SiftAggSortScan *s);
+
 extern const char *sift_agg_proj_sort_name(const SiftAggSortScan *s);
 
 /* For EXPLAIN: projection parts read and how many of them were sought by their marks, base parts read from the relation, rows the relation's scan found, granules left out and read so far */

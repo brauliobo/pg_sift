@@ -39,6 +39,7 @@ typedef struct PartStream
 	SiftAggSortVetFn vet;
 	void	   *vet_arg;
 	bool		heap_vis;
+	bool		stale;			/* a column delta patched a stored column: the order stands, the cells do not */
 	uint32		skipped;
 	uint32		read;
 } PartStream;
@@ -241,7 +242,7 @@ first_key_bounds(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const Si
 
 /* The stream of part i of the projection for the predicates given: sought by its marks when they bound the sort columns */
 static void
-open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftProjPred *preds)
+open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftProjPred *preds, bool stale)
 {
 	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->spec;
@@ -253,7 +254,7 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 
 	*p = (PartStream) {.cur = sift_proj_cursor_on(read, &s->pps->spec, false),
 		.pps = s->pps,.first = &s->first,.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
-		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all,.heap_vis = h->heap != NULL,.dead = dead};
+		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all || (stale && h->npreds > 0),.heap_vis = h->heap != NULL,.stale = stale,.dead = dead};
 	old = MemoryContextSwitchTo(s->seek_cx);
 	s->nseeked += sift_agg_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);
 	MemoryContextSwitchTo(old);
@@ -285,7 +286,7 @@ open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams,
 
 		s->nparts++;
 		for (int v = 0; v < nstreams; v++)
-			open_stream(s, read, dead, streams[v]);
+			open_stream(s, read, dead, streams[v], s->src->serve[i].why == SPW_COL_DELTA);
 	}
 }
 
@@ -420,6 +421,14 @@ sift_agg_proj_sort_guard(const SiftAggSortScan *s)
 	PartStream *p = sift_proj_merge_source(s->merge);
 
 	return p >= s->streams && p < s->streams + s->nstreams ? &p->dead->guard : NULL;
+}
+
+bool
+sift_agg_proj_sort_cells_current(const SiftAggSortScan *s)
+{
+	PartStream *p = sift_proj_merge_source(s->merge);
+
+	return p < s->streams || p >= s->streams + s->nstreams || !p->stale;
 }
 
 const char *

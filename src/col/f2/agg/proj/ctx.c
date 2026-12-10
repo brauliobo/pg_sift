@@ -28,7 +28,8 @@ serve_source(const SiftAggProjCtx *c, SiftAggProjSource *s)
 	for (int i = 0; i < b->n; i++)
 	{
 		SiftProjServeIn in = {.base = &b->part[i],.link = sift_proj_link_of(&s->parts, b->part[i].part_gen),.vis = b->vis[i],
-		.part_has_pend = sift_proj_part_meets_pend(&b->part[i], b->seg_pdel[b->part_seg[i]]),.col_delta_bloom = b->cd_bloom[i],.proj_att_bloom = s->att_bloom};
+		.part_has_pend = sift_proj_part_meets_pend(&b->part[i], b->seg_pdel[b->part_seg[i]]),.col_delta_bloom = b->cd_bloom[i],
+		.proj_att_bloom = s->att_bloom,.proj_key_bloom = s->key_bloom};
 
 		s->serve[i] = sift_proj_serve_part(&in);
 		s->nserved += s->serve[i].serve != SPS_BASE;

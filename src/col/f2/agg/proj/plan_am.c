@@ -150,6 +150,8 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 	}
 	qsort(source->parts.parts, source->parts.nparts, sizeof(SiftPartDesc), part_cmp);
 	source->att_bloom = projection_bloom(index, &base, &source->spec, &ctx->cols);
+	for (int k = 0; k < source->spec.nkeys; k++)
+		source->key_bloom |= sift_cd_att_bit(base.store->leaf_attno[source->spec.key[k].leaf]);
 	return true;
 }
 

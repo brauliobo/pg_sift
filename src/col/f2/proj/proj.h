@@ -141,6 +141,7 @@ typedef struct SiftProjServeIn
 	bool		part_has_pend;
 	uint64		col_delta_bloom;
 	uint64		proj_att_bloom;
+	uint64		proj_key_bloom;	/* sort keys only: a patch of one of them sends the part to the base */
 } SiftProjServeIn;
 
 typedef struct SiftProjPartServe

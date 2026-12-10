@@ -15,6 +15,7 @@ typedef struct SiftAggProjSource
 	SiftProjSpec spec;
 	SiftProjParts parts;
 	uint64      att_bloom;
+	uint64      key_bloom;
 	SiftProjPartServe *serve;	/* for each base part */
 	int			nserved;
 } SiftAggProjSource;

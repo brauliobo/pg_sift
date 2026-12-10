@@ -46,7 +46,7 @@ sql retry "SET sift.async_maintenance = on" "DELETE FROM quiet_rows WHERE id = 1
 check "a committed quiet delete keeps a queued P0 request" test "$(queued retry quiet_idx)" = 1
 
 check "a short pending chain starts behind the slab" test "$(pending slab_idx)" = 'recs=64 pages=1'
-tap_tx_hold retry hot_flush_gate 'SELECT pg_advisory_lock(8125)'
+tap_tx_hold retry hot_flush_gate 'SELECT pg_advisory_lock(8127)'
 sql retry "SET sift.async_maintenance = on" "SELECT sift._test_maint_enqueue_part('slab_idx', 1, 1)" >/dev/null || bail "queue the slab flush"
 sess_say legacy 'SELECT sift._test_worker_slots(0); \echo legacy-released'
 wait_for "grep -qx legacy-released '$D/legacy.out'" 10 || bail "release Sift worker slots"

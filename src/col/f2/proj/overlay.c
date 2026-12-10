@@ -3,8 +3,9 @@
  *
  * A projection part answers for a base part exactly when the part is what the link says it was: nothing has happened to it since. What happens to a part without changing it is a delete: a
  * deletion vector that grows (in place, with a delta tail that does not change its generation), a pending delete of its partition, a heap row that died. Each of those is a set of rows the
- * host can name, so a SORT part is read with those addresses left out and an invertible AGG part has those rows taken away from its cells, each exactly once. Only what the overlay cannot name
- * (column patches on a column the projection reads, inserters not settled, too many dead rows) sends the part to the base.
+ * host can name, so a SORT part is read with those addresses left out and an invertible AGG part has those rows taken away from its cells, each exactly once. A patch of a sort key moves the row, so that
+ * part is read from the base. A patch of a column the projection only stores keeps the order and the address: the part is served and the caller fetches the row. Inserters that are not settled, or too
+ * many dead rows, still send the part to the base.
  */
 #include "core/host.h"
 
@@ -50,10 +51,25 @@ verdict(SiftProjServe serve, SiftProjWhy why, const SiftProjLink *link)
 	return (SiftProjPartServe) {.serve = serve,.why = why,.proj_gen = serve == SPS_BASE ? 0 : link->proj_gen};
 }
 
+/* A chain that names no attribute may patch a sort key. One that names only other columns does not move the row. */
 static bool
-columns_patched(const SiftProjServeIn *in)
+keys_patched(const SiftProjServeIn *in)
 {
-	return in->base->col_delta_blk != InvalidBlockNumber || (in->col_delta_bloom & in->proj_att_bloom) != 0;
+	if ((in->col_delta_bloom & in->proj_key_bloom) != 0)
+		return true;
+	return in->col_delta_bloom == 0 && in->base->col_delta_blk != InvalidBlockNumber && in->proj_key_bloom != 0;
+}
+
+static bool
+payload_patched(const SiftProjServeIn *in)
+{
+	uint64		payload = in->proj_att_bloom & ~in->proj_key_bloom;
+
+	if (payload == 0 || keys_patched(in))
+		return false;
+	if ((in->col_delta_bloom & payload) != 0)
+		return true;
+	return in->col_delta_bloom == 0 && in->base->col_delta_blk != InvalidBlockNumber;
 }
 
 static SiftProjPartServe
@@ -68,9 +84,11 @@ sift_proj_serve_part(const SiftProjServeIn *in)
 	bool		unchanged,
 				clean;
 
+	SiftProjPartServe r;
+
 	if (in->link == NULL)
 		return verdict(SPS_BASE, SPW_NO_LINK, in->link);
-	if (columns_patched(in))
+	if (keys_patched(in))
 		return verdict(SPS_BASE, SPW_COL_DELTA, in->link);
 	if (in->vis == SPV_UNSETTLED || !(in->base->flags & SIFT_PART_FLAG_ALL_VISIBLE))
 		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
@@ -80,9 +98,10 @@ sift_proj_serve_part(const SiftProjServeIn *in)
 		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
 	unchanged = sift_proj_dv_unchanged(in->base, in->link);
 	clean = in->vis == SPV_CLEAN || in->vis == SPV_SETTLED_DV;
-	if (unchanged && !in->part_has_pend && clean)
-		return verdict(SPS_EXACT, SPW_SERVED, in->link);
-	return serve_sort(in, unchanged);
+	r = unchanged && !in->part_has_pend && clean ? verdict(SPS_EXACT, SPW_SERVED, in->link) : serve_sort(in, unchanged);
+	if (r.serve != SPS_BASE && payload_patched(in))
+		r.why = SPW_COL_DELTA;
+	return r;
 }
 
 void
