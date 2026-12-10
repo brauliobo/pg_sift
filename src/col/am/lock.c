@@ -141,6 +141,13 @@ parent_held_strong(Oid relid)
 }
 
 static void
+lock_unavailable(Oid relid)
+{
+	ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to build the index", get_rel_name(relid)),
+					errhint("Run the statement again.")));
+}
+
+static void
 prelock_parent(const ParentKey *key, const SiftColFormatOps *ops)
 {
 	Relation	parent;
@@ -148,9 +155,15 @@ prelock_parent(const ParentKey *key, const SiftColFormatOps *ops)
 
 	if (CheckRelationOidLockedByMe(key->table, ShareLock, true) || parent_held_strong(key->table))
 		return;
-	parent = try_relation_open(key->table, AccessShareLock);
+	/* GetLockConflicts sees granted locks only, so an ungranted AccessExclusive request still blocks AccessShare. */
+	if (!ConditionalLockRelationOid(key->table, AccessShareLock))
+		lock_unavailable(key->table);
+	parent = try_relation_open(key->table, NoLock);
 	if (parent == NULL)
+	{
+		UnlockRelationOid(key->table, AccessShareLock);
 		return;
+	}
 	if (parent->rd_rel->relkind == RELKIND_RELATION && parent->rd_rel->relam == HEAP_TABLE_AM_OID &&
 		OidIsValid(pidx = sift_conn_serving_index(parent, key->att, ops->major)))
 	{
@@ -195,7 +208,8 @@ prepare_connect(IndexStmt *stmt)
 	if (ops->journal->ready == NULL)
 		return;
 	child = RangeVarGetRelidExtended(stmt->relation, NoLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
-	if (!OidIsValid(child) || get_rel_relam(child) != HEAP_TABLE_AM_OID || CheckRelationOidLockedByMe(child, ShareLock, true))
+	/* RowExclusive or ShareUpdateExclusive on the child cycles with a blocking parent ShareLock, as Share or stronger does. */
+	if (!OidIsValid(child) || get_rel_relam(child) != HEAP_TABLE_AM_OID || CheckRelationOidLockedByMe(child, RowExclusiveLock, true))
 		return;
 	keys = strcmp(text, "auto") == 0 ? auto_parents(child, stmt->indexParams) : named_parents(child, text);
 	list_sort(keys, parent_key_cmp);
@@ -206,21 +220,20 @@ prepare_connect(IndexStmt *stmt)
 	list_free_deep(keys);
 }
 
-/* A blocking upgrade queues behind a waiter of the Share already held. */
+/* A blocking upgrade queues behind a waiter of the RowExclusive or stronger lock already held. */
 static void
 lock_child(IndexStmt *stmt)
 {
 	Oid			child = RangeVarGetRelidExtended(stmt->relation, NoLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
 
-	if (!OidIsValid(child) || !CheckRelationOidLockedByMe(child, ShareLock, true))
+	if (!OidIsValid(child) || !CheckRelationOidLockedByMe(child, RowExclusiveLock, true))
 	{
 		(void) RangeVarGetRelidExtended(stmt->relation, ShareRowExclusiveLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
 		return;
 	}
 	if (CheckRelationOidLockedByMe(child, ShareRowExclusiveLock, true) || ConditionalLockRelationOid(child, ShareRowExclusiveLock))
 		return;
-	ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to build the index", get_rel_name(child)),
-					errhint("Run the statement again.")));
+	lock_unavailable(child);
 }
 
 void
