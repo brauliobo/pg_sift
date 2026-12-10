@@ -361,10 +361,17 @@ plan_postgres(SIFT_PLANNER_PARAMS)
 }
 
 static bool
+bounded_union(const CteWalk *w)
+{
+	return w->union_exact_bounded && w->union_raising_rels == NIL;
+}
+
+static bool
 alternative_order_ok(const CteWalk *w, const PlannedStmt *plain, const PlannedStmt *rewritten)
 {
 	return (!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-		(!w->full_join_order_needed || (w->hoisted == 0 && sift_cte_same_join_order(plain, rewritten, w->join_origins)));
+		(!w->full_join_order_needed || (w->hoisted == 0 &&
+			(bounded_union(w) || sift_cte_same_join_order(plain, rewritten, w->join_origins))));
 }
 
 static PlannedStmt *
@@ -377,6 +384,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	PlannedStmt *rewritten;
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 	const bool changed = (rewrites.rows || rewrites.priced) && !equal(alt, parse);
+	const bool forced = sift_agg_force && (!w->union_collapsed || bounded_union(w));
 
 	if (postgres == NULL && !rewrites.priced && rewrites.rows && changed)
 	{
@@ -458,7 +466,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		}
 		if (order_ok &&
 			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
-			 ((!w->union_collapsed && (!rewrites.priced || sift_agg_force)) ||
+			 (forced || (!w->union_collapsed && !rewrites.priced) ||
 			  no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ)) :
 			 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))

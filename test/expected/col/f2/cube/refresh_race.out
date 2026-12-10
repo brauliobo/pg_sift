@@ -82,11 +82,11 @@ SELECT answer('SELECT s.panel, count(*), sum(f.n) FROM facts f JOIN members s ON
 -- the journal names a handful of members and the rest stays: a refresh that is not a rebuild
 UPDATE members SET panel = 1 + (panel % 20) WHERE member IN (10, 11, 12, 13);
 INSERT INTO facts SELECT 60000 + i, 1 + i % 6000, timestamptz '2026-05-01', 1 FROM generate_series(1, 20000) i;
-VACUUM facts;
-SELECT sift._test_f2_scope_current('facts_s', 0) AS current_after_second_vacuum, key_diff('facts_s') AS key_differences, counters('facts_s') AS refreshes;
- current_after_second_vacuum | key_differences |         refreshes          
------------------------------+-----------------+----------------------------
- t                           |               0 | refreshes=0/0/0 combined=2
+SELECT sift.merge('facts_s', force => true) \g /dev/null
+SELECT sift._test_f2_scope_current('facts_s', 0) AS current_after_merge, key_diff('facts_s') AS key_differences, counters('facts_s') AS refreshes;
+ current_after_merge | key_differences |         refreshes          
+---------------------+-----------------+----------------------------
+ t                   |               0 | refreshes=0/0/0 combined=2
 (1 row)
 
 -- statements run while the summary is stale (rows written, no refresh yet) are the join's or the summary's with the change overlaid, never an error

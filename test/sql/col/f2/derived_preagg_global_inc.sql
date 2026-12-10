@@ -50,12 +50,14 @@ BEGIN
 	rollups := coalesce((jsonb_path_query_first(plan, '$.**."Global Rollups Used"') #>> '{}')::int, 0);
 END $$;
 
+-- Start both WAL measurements after a checkpoint to compare the same full-page image costs.
 -- N = 30k measurement
 SELECT pg_temp.setup_case5(30000) \g /dev/null
 VACUUM (FREEZE) events;
 CREATE TEMP TABLE _fl(x int);
 DROP TABLE _fl;
 SELECT value AS r0 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned' \gset c30_
+CHECKPOINT;
 SELECT pg_current_wal_insert_lsn() AS lsn0 \gset c30_
 DELETE FROM events WHERE id = 42;
 VACUUM events;
@@ -72,6 +74,7 @@ VACUUM (FREEZE) events;
 CREATE TEMP TABLE _fl(x int);
 DROP TABLE _fl;
 SELECT value AS r0 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned' \gset c120_
+CHECKPOINT;
 SELECT pg_current_wal_insert_lsn() AS lsn0 \gset c120_
 DELETE FROM events WHERE id = 42;
 VACUUM events;
