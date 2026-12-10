@@ -130,7 +130,7 @@ SELECT i, 1 + (i - 1) / 64, jsonb_build_object('score', (i % 21) * 0.5, 'lat', (
 FROM generate_series(1, 3072) i;
 
 CREATE INDEX m10b_idx ON m10b USING sift_col (entity_id, id, metrics)
-	WITH (key_order = 'entity_id, id', paths = 'metrics.* float8', buckets = 'metrics.*: [6.0, 8.0]');
+	WITH (key_order = 'entity_id, id', paths = 'metrics.* float8', preagg = 'rollup(metrics.*)', buckets = 'metrics.*: [6.0, 8.0]');
 VACUUM (FREEZE) m10b;
 
 SELECT done AS m10b_l2_done

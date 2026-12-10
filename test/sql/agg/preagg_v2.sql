@@ -219,28 +219,26 @@ VACUUM churn;
 SELECT 'vacuum again' AS txn, * FROM churn_checks();
 RESET sift.agg_force;
 
--- The default and explicit basic each keep exactly one count cell per granule.
-CREATE TABLE cubes_basic (id int PRIMARY KEY, g int, v int, pad text) WITH (autovacuum_enabled = off);
--- Build enough full granules to measure the per-granule footprint without one part header dominating.
-INSERT INTO cubes_basic SELECT i, i % 5, i, md5(i::text) || md5((i + 1)::text) || md5((i + 2)::text) FROM generate_series(1, 100000) i;
+-- Basic counts use the granule directory.
+CREATE TABLE cubes_basic (id int PRIMARY KEY, g int, v int) WITH (autovacuum_enabled = off);
+INSERT INTO cubes_basic SELECT i, i % 5, i FROM generate_series(1, 30000) i;
 CREATE TABLE cubes_off (LIKE cubes_basic) WITH (autovacuum_enabled = off);
 INSERT INTO cubes_off SELECT * FROM cubes_basic;
 ALTER TABLE cubes_off ADD PRIMARY KEY (id);
-CREATE INDEX cubes_basic_col ON cubes_basic USING sift_col (id, g, v, pad) WITH (key_order = 'id');
-CREATE INDEX cubes_off_col ON cubes_off USING sift_col (id, g, v, pad) WITH (key_order = 'id', preagg = 'off');
+CREATE INDEX cubes_basic_col ON cubes_basic USING sift_col (id, g, v) WITH (key_order = 'id');
+CREATE INDEX cubes_off_col ON cubes_off USING sift_col (id, g, v) WITH (key_order = 'id', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) cubes_basic, cubes_off;
-SELECT sum(preagg_bytes) > 0 AS basic_stores_cells,
-       sum(preagg_bytes) * 200 <= pg_relation_size('cubes_basic_col') * 3 AS basic_within_budget,
-       (SELECT sum(preagg_bytes) = 0 FROM sift.col_segments('cubes_off_col')) AS off_stores_none
-FROM sift.col_segments('cubes_basic_col');
-SELECT with_preagg = parts AND cubes = parts AND cells = granules AND skipped = 0 AND mismatched = 0 AS one_cell_per_granule
-FROM sift._test_preagg_v2_check('cubes_basic_col');
+SELECT (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_basic_col')) = 0 AS basic_omits_cubes,
+       (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_off_col')) = 0 AS off_omits_cubes \gset
+\echo :basic_omits_cubes :off_omits_cubes
 SELECT parity('SELECT count(*) FROM cubes_basic') AS basic, parity('SELECT count(*) FROM cubes_off') AS off;
 ALTER INDEX cubes_off_col SET (preagg = 'basic');
 REINDEX INDEX cubes_off_col;
-SELECT (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_off_col')) =
-       (SELECT sum(preagg_bytes) FROM sift.col_segments('cubes_basic_col')) AS explicit_matches_default;
-CREATE INDEX cubes_auto_col ON cubes_basic USING sift_col (id, g, v, pad) WITH (preagg = 'auto');
+SELECT sum(preagg_bytes) = 0 AS explicit_omits_cubes,
+       parity('SELECT count(*) FROM cubes_off') AS explicit_basic
+FROM sift.col_segments('cubes_off_col') \gset
+\echo :explicit_omits_cubes :explicit_basic
+CREATE INDEX cubes_auto_col ON cubes_basic USING sift_col (id, g, v) WITH (preagg = 'auto');
 
 -- a column that is NULL in nearly every row (a soft-delete stamp) with a value of its own in each of the others is a dimension of the cubes: its few rows make few cells, and the NULL group answers IS NULL
 CREATE TABLE soft (id int PRIMARY KEY, kind int, val int8, stamp timestamptz, pad text) WITH (autovacuum_enabled = off);

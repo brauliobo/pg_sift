@@ -49,13 +49,13 @@ SELECT with_preagg > 0 AND cubes = 4 * with_preagg AS joint_cube FROM sift._test
 \echo :joint_cube
 CREATE TABLE tiny (id int PRIMARY KEY, g int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO tiny SELECT i, i % 7, i FROM generate_series(1, 30000) i;
-CREATE INDEX tiny_col ON tiny USING sift_col (id, g, v) WITH (key_order = 'id');
+CREATE INDEX tiny_col ON tiny USING sift_col (id, g, v) WITH (key_order = 'id', preagg = 'cube(g: v)');
 SELECT * FROM oracle('tiny_col');
 
--- A table without a number or a key worth a cube
+-- High-cardinality text leaves only the ungrouped cube.
 CREATE TABLE words (id int PRIMARY KEY, w text) WITH (autovacuum_enabled = false);
 INSERT INTO words SELECT i, md5(i::text) FROM generate_series(1, 20000) i;
-CREATE INDEX words_col ON words USING sift_col (id, w) WITH (key_order = 'id');
+CREATE INDEX words_col ON words USING sift_col (id, w) WITH (key_order = 'id', preagg = 'cube(w)');
 SELECT * FROM oracle('words_col');
 
 -- The declared stamp dimension keeps its sparse values and its NULL group.

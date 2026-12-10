@@ -273,6 +273,7 @@ SELECT i, 1 + i % 2, DATE '2025-01-01' + (i - 1) / 256,
        CASE WHEN i = 129 THEN 'NaN'::numeric ELSE 1 END
 FROM generate_series(1, 4096) i;
 VACUUM (FREEZE, ANALYZE) events, tenants, category_map;
+SET max_parallel_maintenance_workers = 0;
 CREATE INDEX events_col ON events USING sift_col (occurred, id, tenant_id, events, marker)
 WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off',
       paths = 'events.mapped astext, events.items[]{key astext, score float8}');
