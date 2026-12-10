@@ -447,7 +447,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	if (sift_dyn_part_build_sec(rel, in, secs, &nsec, hdr_ver))
 		fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
 	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
-	compressed = sift_part_compress_sections(secs, nsec);
+	compressed = hdr_ver >= SIFT_PARTHDR_VERSION_2_1 ? sift_part_compress_sections(secs, nsec) : NULL;
 	for (int i = 0; i < nsec; i++)
 		if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)
 			fmt21_flags |= SIFT_PART_F21_SEC_COMP;
