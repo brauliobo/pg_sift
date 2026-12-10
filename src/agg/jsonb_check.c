@@ -12,7 +12,10 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
@@ -311,6 +314,7 @@ typedef struct NumericPaths
 {
 	AggPlan    *plan;
 	Bitmapset  *leaves;
+	bool		found;
 } NumericPaths;
 
 static bool
@@ -319,8 +323,44 @@ fact_numeric_paths_walker(Node *n, NumericPaths *paths)
 	SiftAggCol	col;
 
 	if (n != NULL && numeric_cast_path(paths->plan, n, &col))
+	{
 		paths->leaves = bms_add_member(paths->leaves, col.jleaf - 1);
+		paths->found = true;
+	}
 	return n != NULL && expression_tree_walker(n, fact_numeric_paths_walker, paths);
+}
+
+static bool
+partial_indpred_tested_before(AggPlan *p, double min_cast_cost)
+{
+	if (p->index == NULL || p->index->indpred == NIL)
+		return true;
+	if (!p->index->predOK)
+		return false;
+	foreach_ptr(Node, raw_pred, p->index->indpred)
+	{
+		Node	   *pred = copyObject(raw_pred);
+		bool		matched = false;
+
+		ChangeVarNodes(pred, 1, p->rel->relid, 0);
+		foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+		{
+			QualCost	qc;
+
+			if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) ||
+				agg_planned_qual_may_raise(p->root, (Node *) ri->clause) || !equal(ri->clause, pred))
+				continue;
+			cost_qual_eval_node(&qc, (Node *) ri->clause, p->root);
+			if (qc.startup + qc.per_tuple < min_cast_cost)
+			{
+				matched = true;
+				break;
+			}
+		}
+		if (!matched)
+			return false;
+	}
+	return true;
 }
 
 List *
@@ -329,15 +369,31 @@ sift_agg_fact_numeric_paths(AggPlan *p)
 	NumericPaths paths = {.plan = p};
 	Relation	host;
 	List	   *leaves = NIL;
+	double		min_cast_cost = 1e100;
 
-	if (p->pg_input == NULL || p->spec.ext == NULL || (p->index != NULL && p->index->indpred != NIL) ||
+	if (p->pg_input == NULL || p->spec.ext == NULL ||
 		p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->paths_exact == NULL)
 		return NIL;
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
-		if (!ri->pseudoconstant)
-			fact_numeric_paths_walker((Node *) ri->clause, &paths);
-	if (paths.leaves == NULL)
+	{
+		if (ri->pseudoconstant)
+			continue;
+		paths.found = false;
+		fact_numeric_paths_walker((Node *) ri->clause, &paths);
+		if (paths.found)
+		{
+			QualCost	qc;
+
+			cost_qual_eval_node(&qc, (Node *) ri->clause, p->root);
+			if (qc.startup + qc.per_tuple < min_cast_cost)
+				min_cast_cost = qc.startup + qc.per_tuple;
+		}
+	}
+	if (paths.leaves == NULL || !partial_indpred_tested_before(p, min_cast_cost))
+	{
+		bms_free(paths.leaves);
 		return NIL;
+	}
 	host = relation_open(p->relid, AccessShareLock);
 	if (p->ops->jsonb->paths_exact(host, p->is_table, paths.leaves))
 		for (int leaf = bms_next_member(paths.leaves, -1); leaf >= 0; leaf = bms_next_member(paths.leaves, leaf))

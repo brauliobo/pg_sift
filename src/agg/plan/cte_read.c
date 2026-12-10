@@ -65,6 +65,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
+	int			cte_refcount;
 	int			copies;
 	int			max_copies;
 	bool		evaluate_all, inline_dimension, check_join_order, full_join_order_needed;
@@ -73,6 +74,11 @@ typedef struct ReadWalk
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
 	bool		union_sibling_raises;	/* a non-reading UNION ALL sibling branch raises */
 	bool		where_raises;	/* body->jointree->quals may raise */
+	bool		exact_where;	/* where_raises is proven exact and float8-bounded on a complete sift_col index */
+	bool		used_exact_where;
+	const Query *exact_union_owner;	/* NULL if unread or non-union readers; else the topmost UNION ALL owning all direct readers */
+	int			exact_union_arms;
+	bool		exact_mixed_readers;
 	bool		only_hoist_where;	/* raising == NULL and body only raises in hoistable WHERE ANY_SUBLINKs */
 	bool		quiet_body;		/* raising == NULL && !where_raises && !rest_raises */
 	bool		where_covered;	/* at least one unconditional reader scans all rows of body before any filter */
@@ -544,6 +550,8 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 			{
 				rw->readers++;
 				rw->seen = lappend(rw->seen, rte);
+				sift_cte_note_exact_reader(q, rw->stack, rw->readers,
+										   &rw->exact_union_owner, &rw->exact_union_arms, &rw->exact_mixed_readers);
 			}
 			if (!bms_is_subset(rw->raising, cols))
 			{
@@ -766,23 +774,27 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		}
 		if (own_raises)
 		{
+			const bool	exact_fold = rw->exact_where && !rw->exact_mixed_readers &&
+				(rw->exact_union_owner == NULL || rw->exact_union_arms == rw->cte_refcount);
 			const bool	where_only = rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
-				uncond && f->jointree != NULL && f->havingQual == NULL && f->sortClause == NIL &&
-				(f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals));
+				(uncond || exact_fold) && f->jointree != NULL && f->havingQual == NULL && f->sortClause == NIL &&
+				(f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals) || exact_fold);
 			const bool	plain_mat_reader = !reads && no_where_conds && list_length(local_mat_deps) == 1 &&
 				list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef);
 
 			bool		where_float_fold = false;
 
-			if (((reads && (rw->quiet_body || where_only)) || (where_only && plain_mat_reader)) &&
-				sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
+			if (((reads && (rw->quiet_body || where_only)) || (where_only && (plain_mat_reader || exact_fold))) &&
+				sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, exact_fold, read_reach_rtis,
 													  all_read_rtis, rw->inline_dimension, rw->stack, rw->parents_top_first, rw->owner,
 													  rw->body, rw->name, rw->safe_queries,
 													  &rw->fence_rtes, &rw->deferred_fence_rtes, &where_float_fold))
 			{
-				if (where_float_fold && !plain_mat_reader)
+				if (exact_fold)
+					rw->used_exact_where = true;
+				if (where_float_fold && !plain_mat_reader && !exact_fold)
 					own_unexcused = true;
-				else if (where_float_fold)
+				else if (where_float_fold && plain_mat_reader && !exact_fold)
 					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
 			else if (reads && quiet_barrier)
@@ -898,10 +910,12 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, (ReaderOutputs) {{NULL, true}, {NULL, true}}, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
 	ok = !rw.aborted && (rw.max_copies == 0 || rw.copies <= rw.max_copies) && !rw.other_raises &&
-		(!rw.full_join_order_needed || full_join_order_needed != NULL) &&
+		(rw.exact_where || !rw.full_join_order_needed || full_join_order_needed != NULL) &&
+		(!rw.used_exact_where || (!rw.exact_mixed_readers && (rw.exact_union_owner == NULL || rw.exact_union_arms == cte->cterefcount))) &&
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
-		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
+		  (!rw.where_raises || rw.where_covered || rw.used_exact_where) &&
+		  (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
 		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
 		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
 		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups, &rw.mat_barriers)));
@@ -912,8 +926,8 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
 	if (ok && full_join_order_needed != NULL)
-		*full_join_order_needed |= rw.full_join_order_needed;
-	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
+		*full_join_order_needed |= !rw.exact_where && rw.full_join_order_needed;
+	if (ok && mat_barriers_out != NULL && !rw.quiet_body && !rw.exact_where)
 	{
 		foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
 			rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
@@ -956,6 +970,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.check_join_order = full_join_order_needed != NULL && !raises.where;
 		rw.rest_raises = raises.rest;
 		rw.where_raises = raises.where;
+		rw.exact_where = raises.exact_where;
+		rw.cte_refcount = cte->cterefcount;
 		rw.quiet_body = raises.raising == NULL && !raises.where && !raises.rest;
 		rw.only_hoist_where = raises.only_hoist_where;
 		rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);

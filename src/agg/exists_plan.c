@@ -46,11 +46,12 @@ sift_agg_exists_subplan(const Expr *clause)
 }
 
 bool
-sift_agg_exists_join_clause(const SiftAggJoinShape *sh, const RestrictInfo *ri)
+sift_agg_exists_join_clause(PlannerInfo *root, const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	const SiftAggJoinDim *d = &sh->dim[1];
 
-	return sift_agg_exists_subplan(ri->clause) != NULL && ri->is_pushed_down && !ri->is_clone &&
+	return sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri)) != NULL &&
+		ri->is_pushed_down && !ri->is_clone &&
 		(bms_is_empty(ri->outer_relids) || (sh->nd == 2 && d->closing && d->mode == SAGG_J_RIGHT_EQUI &&
 		 bms_equal(ri->outer_relids, d->rels) && bms_is_subset(ri->required_relids, d->under)));
 }
@@ -286,14 +287,14 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 static bool
 extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	const SubPlan *sp = (const SubPlan *) ri->clause;
+	const SubPlan *sp = sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri));
 	Exists		x = {.root = root,.sp = sp,.ok = true};
 	RelOptInfo *elem = NULL;
 	List	   *lateral = NIL;
 	bool	   *left;
 	int			outer_resid_len;
 
-	if (!sift_agg_exists_join_clause(sh, ri) ||
+	if (!sift_agg_exists_join_clause(root, sh, ri) || sp == NULL ||
 		sh->elem != NULL || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);

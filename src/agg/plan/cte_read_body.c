@@ -72,6 +72,8 @@ sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, 
 	}
 	out->only_hoist_where = out->raising == NULL && out->where && !out->rest &&
 		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, cte, safe_queries);
+	out->exact_where = out->raising == NULL && out->where && !out->rest &&
+		sift_agg_cte_body_exact_bounded(top, parents_top_first, cte);
 	return true;
 }
 

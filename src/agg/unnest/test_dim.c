@@ -162,6 +162,23 @@ semi_chained_key_rel(PlannerInfo *root, Relids relids)
 	return krelid;
 }
 
+static Index
+cte_semi_key_rtr(const Node *n)
+{
+	check_stack_depth();
+	if (IsA(n, RangeTblRef))
+		return ((const RangeTblRef *) n)->rtindex;
+	if (IsA(n, FromExpr))
+	{
+		const FromExpr *fe = (const FromExpr *) n;
+
+		return list_length(fe->fromlist) == 1 ? cte_semi_key_rtr(linitial(fe->fromlist)) : 0;
+	}
+	if (IsA(n, JoinExpr) && ((const JoinExpr *) n)->jointype == JOIN_SEMI)
+		return cte_semi_key_rtr(((const JoinExpr *) n)->larg);
+	return 0;
+}
+
 static PlannerInfo *
 test_dim_cte_source(PlannerInfo *root, RangeTblEntry *rte)
 {
@@ -169,7 +186,7 @@ test_dim_cte_source(PlannerInfo *root, RangeTblEntry *rte)
 	const Query *q = source != NULL ? source->parse : NULL;
 
 	return q != NULL && q->setOperations == NULL && !q->hasAggs && q->groupingSets == NIL && !q->hasTargetSRFs &&
-		list_length(q->jointree->fromlist) == 1 && IsA(linitial(q->jointree->fromlist), RangeTblRef) ? source : NULL;
+		list_length(q->jointree->fromlist) == 1 && cte_semi_key_rtr(linitial(q->jointree->fromlist)) > 0 ? source : NULL;
 }
 
 static bool
@@ -201,7 +218,7 @@ test_dim_outer_ok(AggPlan *p, int md)
 			source = test_dim_cte_source(p->root, planner_rt_fetch(krelid, p->root));
 			if (source == NULL)
 				return false;
-			krelid = linitial_node(RangeTblRef, source->parse->jointree->fromlist)->rtindex;
+			krelid = cte_semi_key_rtr(linitial(source->parse->jointree->fromlist));
 			brel = find_base_rel(source, krelid);
 		}
 	}

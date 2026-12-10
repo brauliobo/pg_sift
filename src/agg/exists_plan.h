@@ -41,7 +41,7 @@ typedef struct SiftAggExistsTestDim
 
 /* the clause is an EXISTS sub-plan */
 extern const SubPlan *sift_agg_exists_subplan(const Expr *clause);
-extern bool sift_agg_exists_join_clause(const SiftAggJoinShape *sh, const RestrictInfo *ri);
+extern bool sift_agg_exists_join_clause(PlannerInfo *root, const SiftAggJoinShape *sh, const RestrictInfo *ri);
 
 /* The EXISTS clause ri of the join of sh as the elements, dimensions and conditions it adds to it; false when the sub-select is not of the shape above */
 extern bool sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri);

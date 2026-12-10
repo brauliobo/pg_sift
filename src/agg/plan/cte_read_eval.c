@@ -746,9 +746,80 @@ cte_projects_derived_columns(const Query *body, const List *parents_top_first)
 	return derived;
 }
 
+static bool
+passthrough_wrapper_query(const Query *q)
+{
+	return q->setOperations == NULL && !q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL &&
+		!q->hasWindowFuncs && !q->hasTargetSRFs && q->havingQual == NULL && q->distinctClause == NIL &&
+		q->limitCount == NULL && q->limitOffset == NULL && q->jointree != NULL &&
+		q->jointree->quals == NULL && list_length(q->jointree->fromlist) == 1 &&
+		IsA(linitial(q->jointree->fromlist), RangeTblRef);
+}
+
+static int
+count_union_arms(const Query *uq, const Node *n)
+{
+	const SetOperationStmt *s;
+
+	if (n == NULL)
+		return 0;
+	if (IsA(n, RangeTblRef))
+	{
+		const Index rti = castNode(RangeTblRef, n)->rtindex;
+		const RangeTblEntry *rte = rti >= 1 && rti <= list_length(uq->rtable) ? rt_fetch(rti, uq->rtable) : NULL;
+		const Query *sub = rte != NULL && rte->rtekind == RTE_SUBQUERY ? rte->subquery : NULL;
+
+		while (sub != NULL && sub->setOperations == NULL && passthrough_wrapper_query(sub) &&
+			   sub->jointree != NULL && sub->jointree->fromlist != NIL)
+		{
+			const Index srti = linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex;
+			const RangeTblEntry *srte = srti >= 1 && srti <= list_length(sub->rtable) ? rt_fetch(srti, sub->rtable) : NULL;
+
+			sub = srte != NULL && srte->rtekind == RTE_SUBQUERY ? srte->subquery : NULL;
+		}
+		if (sub != NULL && sub->setOperations != NULL && sift_cte_union_all(sub->setOperations))
+			return count_union_arms(sub, sub->setOperations);
+		return 1;
+	}
+	s = castNode(SetOperationStmt, n);
+	return count_union_arms(uq, s->larg) + count_union_arms(uq, s->rarg);
+}
+
+void
+sift_cte_note_exact_reader(const Query *q, const List *stack, int readers,
+						   const Query **union_owner, int *union_arms, bool *mixed_readers)
+{
+	const Query *owner_q = NULL;
+	bool		in_union = q->hasAggs && q->groupClause != NIL && list_length(stack) >= 2;
+	int			lvl = 1;
+
+	while (in_union && lvl < list_length(stack))
+	{
+		const Query *uq = list_nth_node(Query, stack, lvl);
+
+		if (uq->setOperations != NULL && sift_cte_union_all(uq->setOperations))
+		{
+			owner_q = uq;
+			lvl++;
+		}
+		else if (passthrough_wrapper_query(uq))
+			lvl++;
+		else
+			break;
+	}
+	in_union = owner_q != NULL;
+	if (readers == 1)
+	{
+		*union_owner = in_union ? owner_q : NULL;
+		*union_arms = in_union ? count_union_arms(owner_q, owner_q->setOperations) : 0;
+	}
+	else if (in_union != (*union_owner != NULL) || (in_union && *union_owner != owner_q))
+		*mixed_readers = true;
+}
+
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
-							 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
+							 bool exact_where, const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
 							 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,
 							 const Query *body, const char *name, const List *safe_queries,
 							 List **fence_rtes, List **deferred_fence_rtes, bool *where_float_fold)
@@ -770,7 +841,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);
 	sift_cte_strip_sublinks((Node *) chk, true);
 	raw_tlist = chk->targetList;
-	if (!where_raises || uncond)
+	if (!where_raises || uncond || exact_where)
 	{
 		StripFloatAggCx cx = {.q = chk,.quiet_args = where_raises};
 
@@ -795,12 +866,22 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			const int	rti = foreach_current_index(lc) + 1;
 			bool		is_jsonb = false;
 			const bool	fn_raises = agg_query_expr_may_raise(&no_quals, (Node *) rte->functions);
+			const RangeTblFunction *rtf = list_length(rte->functions) == 1 ? linitial_node(RangeTblFunction, rte->functions) : NULL;
+			const bool	exact_srf = exact_where && rtf != NULL && IsA(rtf->funcexpr, FuncExpr) &&
+				sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid);
 
+			if (exact_srf)
+			{
+				reach_rtis = bms_add_member(reach_rtis, rti);
+				jsonb_rtis = bms_add_member(jsonb_rtis, rti);
+				continue;
+			}
 			if (!fn_raises && (!rte->lateral || rte->securityQuals != NIL || rti > list_length(f->rtable)))
 				continue;
 			if (!rte->lateral || rte->securityQuals != NIL || rti > list_length(f->rtable) ||
 				!sift_cte_lateral_fn_after_body_ok(f, rt_fetch(rti, f->rtable), uncond_reach_rtis, stack,
-												   parents_top_first, owner, body, name, safe_queries, where_raises, &is_jsonb))
+												   parents_top_first, owner, body, name, safe_queries,
+												   where_raises && !exact_where, &is_jsonb))
 			{
 				if (fn_raises) ok = false;
 				continue;
@@ -829,11 +910,11 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	{
 		bool		need_fence = false, only_jsonb = true;
 
-		if (where_raises ||
+		if ((where_raises && !exact_where) ||
 			!tlist_raising_ok(chk, f, raw_tlist, uncond, filters, check_plain_agg,
 							  !bms_is_empty(uncond_reach_rtis), reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
 			ok = false;
-		else if (need_fence && fence_raises)
+		else if (need_fence && fence_raises && !exact_where)
 			append_fence_rtis(q, all_read_rtis, only_jsonb ? deferred_fence_rtes : fence_rtes);
 	}
 	bms_free(reach_rtis); bms_free(jsonb_rtis);

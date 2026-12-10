@@ -229,3 +229,293 @@ sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid
 	list_free(stk);
 	return found;
 }
+
+static bool
+index_exact_and_bounded(Relation ir, Oid ix, Index fact_varno, const Query *arm_q, const Node *arm_quals,
+						Oid relid, const Query *top)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(ix, false);
+	SiftStoreSchema schema = {0};
+	const SiftColSchema *cs;
+	Bitmapset  *exact = NULL,
+			   *f8 = NULL,
+			   *groups = NULL;
+	bool		ok;
+	ExactQueryCx cx = {.target_relid = relid,.ir = ir};
+
+	if (!ir->rd_index->indisvalid || ops == NULL || ops->schema == NULL || ops->jsonb == NULL ||
+		ops->jsonb->paths_exact == NULL || ops->jsonb->float8_paths_bounded == NULL ||
+		ops->jsonb->recordset_exact == NULL)
+		return false;
+	if (!indpred_checked_before(ir, fact_varno, arm_q, arm_quals))
+		return false;
+	if (!ops->schema(ix, false, &schema) || schema.leaves == NULL)
+		return false;
+	cs = schema.leaves;
+	for (int l = 0; l < cs->ncols; l++)
+	{
+		const SiftColDef *d = &cs->cols[l];
+
+		if (d->kind == SIFT_COLK_GROUP)
+			groups = bms_add_member(groups, l);
+		else if (d->kind == SIFT_COLK_SCALAR && (d->parent >= 0 || (d->path != NULL && strchr(d->path, '.') != NULL)))
+		{
+			if (d->type == SIFT_COLT_FLOAT8 || d->type == SIFT_COLT_FLOAT4)
+			{
+				exact = bms_add_member(exact, l);
+				f8 = bms_add_member(f8, l);
+			}
+			else if (d->type != SIFT_COLT_TEXT && d->type != SIFT_COLT_JSONB)
+				exact = bms_add_member(exact, l);
+		}
+	}
+	ok = (exact == NULL || ops->jsonb->paths_exact(ir, false, exact)) &&
+		(f8 == NULL || ops->jsonb->float8_paths_bounded(ir, false, f8, 0x1p400));
+	for (int g = bms_next_member(groups, -1); ok && g >= 0; g = bms_next_member(groups, g))
+	{
+		Bitmapset  *ch = NULL;
+
+		for (int l = 0; l < cs->ncols; l++)
+			if (cs->cols[l].parent == g && cs->cols[l].kind == SIFT_COLK_SCALAR &&
+				cs->cols[l].type != SIFT_COLT_TEXT && cs->cols[l].type != SIFT_COLT_JSONB)
+				ch = bms_add_member(ch, l);
+		ok = ops->jsonb->recordset_exact(ir, false, g, ch);
+		bms_free(ch);
+	}
+	bms_free(exact);
+	bms_free(f8);
+	bms_free(groups);
+	if (!ok)
+		return false;
+	cx.ops = ops;
+	cx.cs = cs;
+	if (arm_q != NULL && arm_quals != NULL)
+	{
+		cx.allow_float_arith = false;
+		cx.stack = list_make1(unconstify(Query *, arm_q));
+		(void) sift_exact_expr_walker(unconstify(Node *, arm_quals), &cx);
+		list_free(cx.stack);
+		cx.stack = NIL;
+	}
+	if (!cx.bad && top != NULL)
+	{
+		cx.allow_float_arith = true;
+		(void) sift_exact_expr_walker((Node *) unconstify(Query *, top), &cx);
+	}
+	return !cx.bad;
+}
+
+bool
+sift_agg_rel_exact_bounded(Oid relid, Index fact_varno, const Query *arm_q, const Node *arm_quals, const Query *top)
+{
+	Oid			col_am = sift_catalog()->col_am;
+	Relation	heap;
+	bool		ok = false;
+
+	if (!OidIsValid(relid) || !OidIsValid(col_am) || sift_relid_is_sift_table(relid))
+		return false;
+	heap = table_open(relid, AccessShareLock);
+	if (heap->rd_rel->relkind != RELKIND_PARTITIONED_TABLE && !(heap->rd_rel->relhassubclass))
+		foreach_oid(ix, RelationGetIndexList(heap))
+		{
+			Relation	ir;
+
+			if (sift_relid_relam(ix) != col_am || sift_scope_journal_managed(ix))
+				continue;
+			ir = index_open(ix, AccessShareLock);
+			ok = index_exact_and_bounded(ir, ix, fact_varno, arm_q, arm_quals, relid, top);
+			index_close(ir, NoLock);
+			if (ok)
+				break;
+		}
+	table_close(heap, NoLock);
+	return ok;
+}
+
+typedef struct BodyRaisingWalk
+{
+	const Query *top;
+	List	   *stack;
+	List	   *seen;
+	bool		saw_raising;
+	bool		ok;
+} BodyRaisingWalk;
+
+static bool
+body_raising_walk(Node *n, BodyRaisingWalk *w)
+{
+	if (n == NULL || !w->ok)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = (Query *) n;
+
+		if (list_member_ptr(w->seen, q))
+			return false;
+		w->seen = lappend(w->seen, q);
+		w->stack = lcons(q, w->stack);
+		if (q->setOperations == NULL && q->jointree != NULL && q->jointree->quals != NULL &&
+			agg_query_qual_may_raise(q, q->jointree->quals))
+		{
+			bool		found_rel = false;
+
+			w->saw_raising = true;
+			foreach_node(RangeTblEntry, rte, q->rtable)
+			{
+				const Index rti = foreach_current_index(rte) + 1;
+
+				if (rte->rtekind == RTE_RELATION &&
+					sift_agg_rel_exact_bounded(rte->relid, rti, q, q->jointree->quals, w->top))
+				{
+					found_rel = true;
+					break;
+				}
+			}
+			if (!found_rel)
+			{
+				w->ok = false;
+				w->stack = list_delete_first(w->stack);
+				return true;
+			}
+		}
+		foreach_node(RangeTblEntry, rte, q->rtable)
+		{
+			if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(w->stack))
+			{
+				const Query *owner = list_nth_node(Query, w->stack, rte->ctelevelsup);
+
+				foreach_node(CommonTableExpr, cte, owner->cteList)
+					if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
+					{
+						List	   *saved = w->stack;
+
+						w->stack = list_copy_tail(saved, rte->ctelevelsup);
+						(void) body_raising_walk(cte->ctequery, w);
+						list_free(w->stack);
+						w->stack = saved;
+						break;
+					}
+			}
+			else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+				(void) body_raising_walk((Node *) rte->subquery, w);
+		}
+		w->stack = list_delete_first(w->stack);
+		return !w->ok;
+	}
+	return expression_tree_walker(n, body_raising_walk, w);
+}
+
+bool
+sift_agg_cte_body_exact_bounded(const Query *top, const List *parents_top_first, const CommonTableExpr *cte)
+{
+	BodyRaisingWalk w = {.top = top,.ok = true};
+
+	if (top == NULL || cte == NULL || !IsA(cte->ctequery, Query))
+		return false;
+	foreach_ptr(Query, p, parents_top_first)
+		w.stack = lcons(p, w.stack);
+	(void) body_raising_walk(cte->ctequery, &w);
+	list_free(w.stack);
+	list_free(w.seen);
+	return w.ok && w.saw_raising;
+}
+
+bool
+sift_agg_unnest_tests_exact_safe(const AggPlan *p)
+{
+	const SiftAggExt *x = p != NULL ? p->xseed : NULL;
+	const SiftColSchema *cs = p != NULL ? p->leaves.schema : NULL;
+	Relation	host;
+	bool		ok = true;
+
+	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 || x->nstreams == 0 || cs == NULL ||
+		p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->recordset_exact == NULL)
+		return false;
+	foreach_ptr(List, tq, x->test_quals)
+		if (agg_planned_expr_may_raise(p->root, linitial(tq)) ||
+			agg_planned_expr_may_raise(p->root, lsecond(tq)) ||
+			agg_planned_expr_may_raise(p->root, lthird(tq)))
+			return false;
+	host = relation_open(p->relid, AccessShareLock);
+	if (!p->is_table && p->index != NULL && p->index->indpred != NIL &&
+		!indpred_checked_before(host, p->rel->relid, p->root->parse,
+								(const Node *) make_ands_explicit(extract_actual_clauses(p->rel->baserestrictinfo, false))))
+	{
+		relation_close(host, NoLock);
+		return false;
+	}
+	for (int t = 0; ok && t < x->ntests; t++)
+	{
+		const SiftAggXTest *xt = &x->test[t];
+		const int	s = xt->stream;
+		const SiftAggXElem *el;
+		Bitmapset  *ch = NULL;
+
+		if (xt->joined || xt->doc_leaf >= 0 || s <= 0 || s > x->nstreams)
+		{
+			ok = false;
+			break;
+		}
+		el = &x->streams[s - 1];
+		if (el->fn != SAGG_E_RECORDSET || el->group_leaf < 0)
+		{
+			ok = false;
+			break;
+		}
+		for (int c = 0; c < el->ncols; c++)
+			if (!el->col_kind[c] && el->col_leaf[c] >= 0 &&
+				el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
+				ch = bms_add_member(ch, el->col_leaf[c]);
+		ok = p->ops->jsonb->recordset_exact(host, p->is_table, el->group_leaf, ch);
+		bms_free(ch);
+	}
+	relation_close(host, NoLock);
+	return ok;
+}
+
+bool
+sift_agg_test_dim_keys_exact_safe(const AggPlan *p)
+{
+	const SiftAggExt *x = p != NULL ? p->xseed : NULL;
+	const SiftColSchema *cs = p != NULL ? p->leaves.schema : NULL;
+	Relation	host;
+	bool		ok = true;
+
+	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 || x->nstreams == 0 ||
+		p->test_dims == NIL || cs == NULL || p->ops == NULL || p->ops->jsonb == NULL ||
+		p->ops->jsonb->recordset_exact == NULL)
+		return false;
+	host = relation_open(p->relid, AccessShareLock);
+	if (!p->is_table && p->index != NULL && p->index->indpred != NIL &&
+		!indpred_checked_before(host, p->rel->relid, p->root->parse,
+								(const Node *) make_ands_explicit(extract_actual_clauses(p->rel->baserestrictinfo, false))))
+	{
+		relation_close(host, NoLock);
+		return false;
+	}
+	for (int t = 0; ok && t < x->ntests; t++)
+	{
+		const SiftAggXTest *xt = &x->test[t];
+		const SiftAggXElem *el;
+		Bitmapset  *ch = NULL;
+
+		if (xt->dim < x->nmain || xt->doc_leaf >= 0 || xt->stream <= 0 || xt->stream > x->nstreams)
+			continue;
+		el = &x->streams[xt->stream - 1];
+		if (el->fn != SAGG_E_RECORDSET || el->group_leaf < 0)
+		{
+			ok = false;
+			break;
+		}
+		for (int c = 0; c < el->ncols; c++)
+			if (!el->col_kind[c] && el->col_leaf[c] >= 0 &&
+				el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
+				ch = bms_add_member(ch, el->col_leaf[c]);
+		ok = p->ops->jsonb->recordset_exact(host, p->is_table, el->group_leaf, ch);
+		bms_free(ch);
+	}
+	relation_close(host, NoLock);
+	return ok;
+}

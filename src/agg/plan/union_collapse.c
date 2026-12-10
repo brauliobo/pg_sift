@@ -20,6 +20,7 @@
 #include "utils/typcache.h"
 
 #include "agg/call_raises.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/union_collapse.h"
@@ -414,11 +415,29 @@ raises_at_join(const FromExpr *from, const Relids relids)
 }
 
 static bool
-guarded_quals(const List *parents, Query *arm, List **common, Node *range, Index fact, Oid *raising_rel)
+fact_membership_sublink(const List *parents, Query *arm, Node *n, Index fact)
 {
-	List	   *quiet = NIL;
+	const SubLink *sl = IsA(n, SubLink) ? (const SubLink *) n : NULL;
+	Relids		r;
+	bool		ok;
+
+	if (sl == NULL || sl->subLinkType != ANY_SUBLINK || contain_volatile_functions(n) ||
+		agg_cte_body_expr_may_raise_stack(parents, arm, n, NIL, false))
+		return false;
+	r = pull_varnos_of_level(NULL, sl->testexpr, 0);
+	ok = bms_membership(r) == BMS_SINGLETON && bms_singleton_member(r) == fact;
+	bms_free(r);
+	return ok;
+}
+
+static bool
+guarded_quals(const List *parents, Query *arm, List **common, Node *range, Index fact, Oid *raising_rel, bool *need_exact)
+{
+	List	   *quiet = NIL,
+			   *guard_quals = NIL;
 	Node	   *raising = NULL;
 
+	*need_exact = false;
 	foreach_ptr(Node, qual, *common)
 	{
 		if (!agg_cte_body_expr_may_raise_stack(parents, arm, qual, NIL, false))
@@ -444,10 +463,14 @@ guarded_quals(const List *parents, Query *arm, List **common, Node *range, Index
 			const Node *arg = test != NULL && !test->argisrow ? (const Node *) test->arg : n;
 			const Var  *v = sift_agg_plain_var(arg);
 
-			if (v == NULL || v->varno != fact)
+			if (v != NULL && v->varno == fact)
+				guard_quals = lappend(guard_quals, n);
+			else if (fact_membership_sublink(parents, arm, n, fact))
+				*need_exact = true;
+			else
 				return false;
 		}
-		guard = make_and_qual(range, (Node *) make_ands_explicit(quiet));
+		guard = make_and_qual(range, (Node *) make_ands_explicit(guard_quals));
 		quiet = lappend(quiet, sift_agg_case_when(guard, raising));
 		*raising_rel = rte->relid;
 	}
@@ -455,8 +478,21 @@ guarded_quals(const List *parents, Query *arm, List **common, Node *range, Index
 	return true;
 }
 
+typedef struct UnionWalk
+{
+	List	   *parents;
+	bool		changed;
+	bool		checked_aggs, aggs_raise;
+	bool		exact_safe;
+	List	   *raising_rels;
+	int			ref_delta;
+	int			ref_depth;
+} UnionWalk;
+
+static bool raising_filter_safe(UnionWalk *w, Oid raising_rel, const UnionCollapse *u, bool need_exact, bool *exact_safe);
+
 static Query *
-collapse_union(Query *q, const List *parents, Oid *raising_rel)
+collapse_union(Query *q, const List *parents, Oid *raising_rel, UnionWalk *w)
 {
 	UnionCollapse u = {0};
 	const SetOperationStmt *set;
@@ -468,7 +504,9 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	Query	   *first, *body;
 	FromExpr   *common;
 	bool		has_sublinks = false;
-	bool		has_rows = false;
+	bool		has_rows = false,
+				need_exact = false,
+				exact_safe = false;
 	int			ncols;
 	const int	nrtes = list_length(q->rtable);
 
@@ -511,8 +549,15 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
 							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
 	range_qual = (Node *) make_orclause(bounds);
-	if (!guarded_quals(stack, first, &quals, range_qual, u.date->varno, raising_rel))
+	if (!guarded_quals(stack, first, &quals, range_qual, u.date->varno, raising_rel, &need_exact))
 		return NULL;
+	if (OidIsValid(*raising_rel) && !raising_filter_safe(w, *raising_rel, &u, need_exact, &exact_safe))
+		return NULL;
+	if (exact_safe)
+	{
+		*raising_rel = InvalidOid;
+		w->exact_safe = true;
+	}
 	common = makeFromExpr(first->jointree->fromlist, (Node *) make_ands_explicit(quals));
 	guard = make_and_qual(range_qual, agg_inner_quals((Node *) common));
 
@@ -588,26 +633,26 @@ query_aggs_may_raise(Node *n, void *context)
 	return expression_tree_walker(n, query_aggs_may_raise, context);
 }
 
-typedef struct UnionWalk
-{
-	List	   *parents;
-	bool		changed;
-	bool		checked_aggs, aggs_raise;
-	List	   *raising_rels;
-	int			ref_delta;
-	int			ref_depth;
-} UnionWalk;
-
 /* Collapsing branches can interleave rows that originally reached a raising aggregate first. */
 static bool
-raising_filter_safe(UnionWalk *w)
+raising_filter_safe(UnionWalk *w, Oid raising_rel, const UnionCollapse *u, bool need_exact, bool *exact_safe)
 {
+	Query	   *top = linitial_node(Query, w->parents);
+
+	*exact_safe = false;
 	if (!w->checked_aggs)
 	{
-		w->aggs_raise = query_aggs_may_raise(linitial(w->parents), NULL);
+		w->aggs_raise = query_aggs_may_raise((Node *) top, NULL);
 		w->checked_aggs = true;
 	}
-	return !w->aggs_raise;
+	if (!w->aggs_raise && !need_exact)
+		return true;
+	if (u != NULL && u->narms > 0 && u->date != NULL &&
+		sift_agg_rel_exact_bounded(raising_rel, u->date->varno, u->arms[0].query,
+								   u->arms[0].query->jointree != NULL ? u->arms[0].query->jointree->quals : NULL,
+								   top))
+		return (*exact_safe = true), true;
+	return false;
 }
 
 static bool
@@ -630,8 +675,8 @@ walk_union_ctes(Node *n, UnionWalk *w)
 
 				if (cte->cterecursive || cte->cterefcount == 0 || !IsA(cte->ctequery, Query))
 					continue;
-				body = collapse_union(castNode(Query, cte->ctequery), w->parents, &raising_rel);
-				if (body == NULL || (OidIsValid(raising_rel) && !raising_filter_safe(w)))
+				body = collapse_union(castNode(Query, cte->ctequery), w->parents, &raising_rel, w);
+				if (body == NULL)
 					continue;
 
 				/* Removing a set-operation level also removes the repeated references to enclosing CTEs. */
@@ -673,12 +718,14 @@ walk_union_ctes(Node *n, UnionWalk *w)
 }
 
 bool
-sift_agg_union_cte_collapse(Query *parse, List **raising_rels)
+sift_agg_union_cte_collapse(Query *parse, List **raising_rels, bool *exact_safe)
 {
 	UnionWalk	w = {0};
 
 	walk_union_ctes((Node *) parse, &w);
 	*raising_rels = w.raising_rels;
+	if (exact_safe != NULL)
+		*exact_safe = w.exact_safe;
 	return w.changed;
 }
 

@@ -25,4 +25,10 @@ extern bool sift_agg_jsonb_expr_typeof_checked(PlannerInfo *root, const RelOptIn
 /* Strips CHECK-proven JSONB element SRFs from a Query copy (and its subqueries/SubLinks) so CTE raise checks ignore provably non-raising SRFs. */
 extern void sift_agg_strip_checked_jsonb_srfs(Query *q, const List *stack, const Query *owner, const Query *body, const char *cte_name);
 
+/* True when a complete sift_col index on relid proves all JSONB casts/SRFs/float8 folds in arm_q/top cannot raise on indexed rows. */
+extern bool sift_agg_rel_exact_bounded(Oid relid, Index fact_varno, const Query *arm_q, const Node *arm_quals, const Query *top);
+extern bool sift_agg_cte_body_exact_bounded(const Query *top, const List *parents_top_first, const CommonTableExpr *cte);
+extern bool sift_agg_unnest_tests_exact_safe(const AggPlan *p);
+extern bool sift_agg_test_dim_keys_exact_safe(const AggPlan *p);
+
 #endif							/* SIFT_AGG_JSONB_CHECK_H */
