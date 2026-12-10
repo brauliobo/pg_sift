@@ -70,12 +70,14 @@ worker_bytes() {
 		$1 != prefix { next; }
 		$2 == "level" {
 			level = $3 + 0;
+			omitted_children = sub(/^[0-9]+ more child contexts containing /, "", $4);
+			if (omitted_children) level++;
 			if (level <= view_level) in_view = 0;
 			if ($4 == "sift cache scope key store view") {
 				view_level = level;
 				in_view = 1;
 			}
-			if (in_view) bytes += $5;
+			if (in_view) bytes += (omitted_children ? $4 : $5);
 		}
 		$2 == "Grand total" { total = 1; }
 		END { if (total) print bytes + 0; }
