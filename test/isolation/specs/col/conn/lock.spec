@@ -1,16 +1,15 @@
-# The first child index connected to a parent index makes the journal of the parent, which holds the writers of the parent table out; that starts after the child has read its table
-# (the build waits to enter the write phase for the advisory lock sift.test_phase_gate + 3, which another session holds) and lasts to the end of the transaction. A second child of the
-# same parent finds the journal made and holds nobody out.
+# With the child created before the parent, the first connect takes the parent lock to make its journal after the write gate and holds it until commit.
+# A second child index finds the journal ready and lets the parent update proceed.
 # requires: build gates col
 
 setup
 {
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
+	CREATE TABLE iso_cl_fact (id int PRIMARY KEY, dim_id int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = off);
+	INSERT INTO iso_cl_fact SELECT i, 1 + i % 500, i FROM generate_series(1, 2000) i;
 	CREATE TABLE iso_cl_dim (id int PRIMARY KEY, category_id int NOT NULL) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_cl_dim SELECT i, i % 10 FROM generate_series(1, 500) i;
 	CREATE INDEX iso_cl_dim_c ON iso_cl_dim USING sift_col (id, category_id);
-	CREATE TABLE iso_cl_fact (id int PRIMARY KEY, dim_id int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = off);
-	INSERT INTO iso_cl_fact SELECT i, 1 + i % 500, i FROM generate_series(1, 2000) i;
 }
 
 teardown

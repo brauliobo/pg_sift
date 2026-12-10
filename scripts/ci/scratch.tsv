@@ -73,6 +73,7 @@ tap-table/autodefrag	310
 tap-shell-col/online_compact	300
 tap-shell-col/cic_temp_files	290
 tap-shell-compat/pg_upgrade/v33	290
+isolation-3	290
 tap-table/bulk_groups	280
 tap-shell-col/index_replica	280
 tap-shell-col/dict/shared_shm	270
