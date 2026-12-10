@@ -77,7 +77,7 @@ SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, 0) AS col_upgraded,
 -- Monotonic: upgrading to 0 does not downgrade
 SELECT sift._test_f2_upgrade_format('f20_facts_col', 0, 0) AS col_no_downgrade;
 -- Reject unknown capability bit and future minor
-SELECT sift._test_f2_upgrade_format('f20_facts_col', 2, 0);
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 3, 0);
 SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, (1::int8 << 60));
 
 -- Append new batches under 2.1 so new flushed parts have hdr_version = 2 alongside existing hdr_version = 1 parts
@@ -112,6 +112,12 @@ SELECT count(*) > 0 AS col_compacted, bool_and(hdr_version = 2 AND desc_f21) AS 
 FROM sift._test_f2_part_versions('f20_facts_col');
 SELECT f21_same('SELECT dim_id, count(*), sum(metric) FROM f20_facts GROUP BY dim_id') AS post_compact_agg_same;
 SELECT count(*) AS post_compact_check_errors FROM sift.check('f20_facts_col', true);
+
+-- Upgrade the metapage to 2.2 with the existing 2.1 parts in place
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 2, 0) AS col_upgraded_22,
+       sift._test_f2_upgrade_format('f20_tbl', 2, 0) AS tbl_upgraded_22;
+SELECT f21_same('SELECT dim_id, count(*), sum(metric) FROM f20_facts GROUP BY dim_id') AS upgraded_22_agg_same;
+SELECT count(*) AS upgraded_22_check_errors FROM sift.check('f20_tbl', true);
 
 -- 4. New relations under default sift.format_version = '2.1' start at 2.1 directly
 RESET sift.format_version;

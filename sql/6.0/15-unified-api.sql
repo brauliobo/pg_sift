@@ -70,7 +70,7 @@ COMMENT ON FUNCTION sift.upgrade_table(regclass) IS 'Rewrites a Format 1 sift_ta
 -- The queue and the pace of the background maintenance, for sift.activity: the jobs that run and those that wait (the worker, the part, the phase, the priority), and what the workers are doing to the server.
 -- The release candidate of 6.0 had neither last_skip nor last_sqlstate: its function goes first (sift.activity names it in its body only)
 DO $$ BEGIN
-	IF NOT 'last_skip' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()')), ARRAY['last_skip'])) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()') AND NOT ARRAY['last_skip', 'last_sqlstate'] <@ proargnames) THEN
 		DROP FUNCTION sift_internal.maint_queue();
 	END IF;
 END $$;

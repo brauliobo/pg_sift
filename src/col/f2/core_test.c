@@ -281,8 +281,12 @@ sift_test_f2_plan_snapshot(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_init(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Relation	rel;
 
+	/* Rewrites block 0. Only a sift_store_test index is an empty store waiting for that; a sift or sift_col index keeps the metapage it was built with. */
+	sift_inspect_expect(relid, "sift_store_test", NULL);
+	rel = relation_open(relid, AccessExclusiveLock);
 	sift_col_meta_init(rel, SIFT_AM_COL, 0, 0x5EED, SIFT_META_FLAG_UNKEYED);
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();

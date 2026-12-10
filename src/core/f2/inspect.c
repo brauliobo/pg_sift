@@ -620,6 +620,10 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	Relation	rel = r->rel;
 	bool		col = r->am == SIFT_API_COL;
 	Oid			heapoid = col ? rel->rd_index->indrelid : RelationGetRelid(rel);
+
+	/* Format major 2 on a sift (BM25) index is a metapage that does not belong to this access method. The table path reads rd_amcache as a table header. */
+	if (!col && r->am != SIFT_API_TABLE)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift_col index or a sift_table", RelationGetRelationName(rel))));
 	F2Shape		before,
 				after;
 

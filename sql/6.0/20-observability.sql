@@ -209,7 +209,7 @@ COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who hol
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
 DO $$ BEGIN
-	IF NOT 'last_skip' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift.activity()')), ARRAY['last_skip'])) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.activity()') AND NOT ARRAY['last_skip', 'last_sqlstate'] <@ proargnames) THEN
 		DROP FUNCTION sift.activity();
 	END IF;
 END $$;

@@ -40,12 +40,48 @@ SQL
 		!skip
 	' "$INSTALL"
 	echo 'DROP FUNCTION sift.activity();'
-	echo 'DROP FUNCTION IF EXISTS sift.activity(boolean);'
+	echo 'DROP FUNCTION sift.activity(boolean);'
+	echo 'DROP FUNCTION sift_internal.maint_queue_progress();'
+	echo 'DROP FUNCTION sift_internal.maint_blocker();'
 	echo 'DROP FUNCTION sift_internal.maint_queue();'
 	echo "CREATE FUNCTION sift_internal.maint_queue() RETURNS TABLE (pid int4, relation oid, part_id int8, job text, phase text, priority int4, done int8, total int8,
 	bytes_written int8, started_at timestamptz, queued bool) AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;"
-	awk '/^CREATE OR REPLACE FUNCTION sift\.activity\(\)/ { body = ""; on = 1 } on { body = body $0 "\n" } on && /^\$fn\$;/ { on = 0; if (!first) first = body } END { printf "%s", first }' "$INSTALL" |
-		sed -e 's/, last_skip text, last_sqlstate text)/)/' -e 's/, q\.last_skip, q\.last_sqlstate$//' -e 's/shm\.refusals, NULL, NULL$/shm.refusals/'
+	cat <<'SQL'
+CREATE OR REPLACE FUNCTION sift.activity()
+RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric(5,2),
+			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric(8,2), eta_s numeric(10,1), started_at timestamptz, wait_event text,
+			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric(5,2), shm_refusals int8)
+	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
+	WITH pc AS (
+		SELECT * FROM sift_internal.maint_pacer()
+	), shm AS (
+		SELECT coalesce(sum(p.used_bytes), 0)::int8 AS used, coalesce((SELECT setting::int8 * 1024 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 0)::int8 AS lim,
+			   coalesce(sum(p.refusals), 0)::int8 AS refusals
+		FROM sift.shared_memory_pools() p
+	), q AS (
+		SELECT j.*, extract(epoch FROM now() - j.started_at) AS elapsed_s, a.wait_event
+		FROM sift_internal.maint_queue() j
+		LEFT JOIN pg_index i ON i.indexrelid = j.relation
+		LEFT JOIN pg_stat_activity a ON a.pid = j.pid
+		WHERE sift._may_inspect(coalesce(i.indrelid, j.relation)::regclass)
+	)
+	SELECT CASE WHEN q.queued THEN 'queued' ELSE 'worker' END, q.pid, q.relation::regclass, q.part_id, q.job, q.phase, q.priority, q.done, q.total,
+		   round(100.0 * q.done / NULLIF(q.total, 0), 2),
+		   q.bytes_written, CASE WHEN NOT q.queued THEN (q.elapsed_s * 1000)::int8 END,
+		   CASE WHEN NOT q.queued THEN round(q.bytes_written / 1048576.0 / NULLIF(q.elapsed_s, 0), 2) END,
+		   CASE WHEN NOT q.queued AND q.done > 0 THEN round((q.elapsed_s * (q.total - q.done) / q.done)::numeric, 1) END,
+		   q.started_at, q.wait_event,
+		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+	FROM q CROSS JOIN pc CROSS JOIN shm
+	UNION ALL
+	SELECT 'summary', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+	FROM pc CROSS JOIN shm
+$fn$;
+SQL
 	echo 'DROP FUNCTION sift.index_size_breakdown(regclass, bool);'
 	echo "CREATE FUNCTION sift.index_size_breakdown(idx regclass) RETURNS TABLE (category text, bytes bigint, pct_of_total numeric, bytes_per_row numeric)
 	AS 'MODULE_PATHNAME', 'sift_index_size_breakdown' LANGUAGE C STRICT STABLE;"
@@ -60,8 +96,10 @@ BLOCKER="SELECT sift_internal.maint_worker_blocker() = 'sift.async_maintenance i
 blocked() { q "$1" "SET sift.async_maintenance = off" "$BLOCKER"; }
 MEMBERS="SELECT pg_describe_object(classid, objid, objsubid) || ' ' || coalesce((SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.oid = objid AND classid = 'pg_proc'::regclass AND p.prokind <> 'a'), '')
 	FROM pg_depend WHERE refclassid = 'pg_extension'::regclass AND deptype = 'e' AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pg_sift') ORDER BY 1"
-OVERLOADS="SELECT coalesce(string_agg(n.nspname || '.' || p.proname || ':' || p.c, ',' ORDER BY 1), 'none') FROM (SELECT pronamespace, proname, count(*) c FROM pg_proc
-	WHERE pronamespace IN ('sift'::regnamespace, 'sift_internal'::regnamespace) GROUP BY 1, 2 HAVING count(*) > 1) p JOIN pg_namespace n ON n.oid = p.pronamespace"
+OVERLOADS="SELECT sig FROM (
+	SELECT oid::regprocedure::text sig, count(*) OVER (PARTITION BY pronamespace, proname) n
+	FROM pg_proc WHERE pronamespace IN ('sift'::regnamespace, 'sift_internal'::regnamespace)
+	) p WHERE n > 1 ORDER BY sig"
 ANSWERS="SELECT md5(string_agg(x, '|' ORDER BY x)) FROM (
 	SELECT 'ev ' || grp || ':' || count(*) || ':' || sum(v) x FROM ev GROUP BY grp
 	UNION ALL SELECT 'evw ' || count(*) || ':' || sum(v) FROM ev WHERE id BETWEEN 100 AND 900
@@ -73,6 +111,8 @@ CALL_ALL="CREATE FUNCTION pg_temp.call_all(rels regclass[]) RETURNS TABLE (fn te
 DECLARE p record; a text;
 BEGIN
 	FOR p IN SELECT pp.oid::regprocedure::text AS sig, n.nspname, pp.proname, pp.pronargs - pp.pronargdefaults AS req FROM pg_proc pp JOIN pg_namespace n ON n.oid = pp.pronamespace
+			 JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = pp.oid AND d.deptype = 'e' AND d.refclassid = 'pg_extension'::regclass
+			 JOIN pg_extension e ON e.oid = d.refobjid AND e.extname = 'pg_sift'
 			 WHERE n.nspname IN ('sift', 'sift_internal') AND pp.prokind = 'f' AND pp.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype, 'internal'::regtype)
 			   AND (pp.pronargs = pp.pronargdefaults OR (pp.pronargs - pp.pronargdefaults = 1 AND pp.proargtypes[0] = 'regclass'::regtype))
 			   AND pp.proname !~ '(drop|reset|cleanup|clear|unfollow|expire|upgrade_table|repair)' ORDER BY 1
@@ -100,8 +140,8 @@ swept() { [[ $1 =~ ^[1-9][0-9]*\ ok,\ unexpected:\ none$ ]]; }
 answers() { local a; a=$(q "$@" "$ANSWERS") && [[ $a =~ ^[0-9a-f]{32}$ ]] && echo "$a"; }
 # queued SELECT...: the reads, in one session that holds every maintenance worker slot while a compaction of ev_col is queued, so the job stays in the queue
 queued() {
-	q rc "CREATE EXTENSION pg_sift_test" "SELECT sift._test_maint_workers_hold(256) > 0" "SELECT sift._test_maint_enqueue('ev_col', 3)" "$@" \
-		"SELECT sift._test_maint_workers_hold(0)" "DROP EXTENSION pg_sift_test" 2>&1 | sed -n "2,$(($# + 2))p" | paste -sd'|' -
+	q rc "BEGIN" "CREATE EXTENSION pg_sift_test" "SELECT sift._test_maint_workers_hold(256) > 0" "SELECT sift._test_maint_enqueue('ev_col', 3)" "$@" \
+		"SELECT sift._test_maint_workers_hold(0)" "ROLLBACK" 2>&1 | sed -n "2,$(($# + 2))p" | paste -sd'|' -
 }
 
 q postgres "CREATE DATABASE rc" "CREATE DATABASE fresh" "CREATE DATABASE prior" >/dev/null || bail "databases failed"
@@ -154,13 +194,14 @@ check "the update installs the maintenance worker blocker helper" test "$(q rc "
 check "the helper reports disabled maintenance after the 6.0rc upgrade" test "$(blocked rc)" == t
 D=$(dir rc)
 fresh=$(q fresh "$OVERLOADS") || bail "the overloads of the fresh install failed"
-check "no duplicate pg_proc overload in sift or sift_internal: the overloads of a fresh install ($fresh)" test "$(q rc "$OVERLOADS")" == "$fresh"
+check "the overload signatures are exactly those of a fresh install" test "$(q rc "$OVERLOADS")" == "$fresh"
 q fresh "$MEMBERS" >"$D/members.fresh" && q rc "$MEMBERS" >"$D/members.rc" || bail "the members failed"
 out=$(diff "$D/members.fresh" "$D/members.rc" | head -n 40)
 check "the members of the extension and their definitions are those of a fresh 6.0 install" test -s "$D/members.fresh" -a -z "$out"
 out="$(q rc "$COLS")|$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued AND last_sqlstate IS NULL" \
-	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass")"
-check "maint_queue has its 13 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "13|coalesced|1|1"
+	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass" \
+	"SELECT count(*) FROM sift.activity(true) WHERE kind = 'queued' AND relation = 'ev_col'::regclass AND last_sqlstate IS NULL")"
+check "maint_queue has its 13 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "13|coalesced|1|1|1"
 check "index_size_breakdown has its one overload, with exact" \
 	test "$(q rc "SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'")" == "sift.index_size_breakdown(regclass,boolean)"
 out=$(sweep rc)

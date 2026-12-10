@@ -2,9 +2,9 @@
 
 Internals of `pg_sift` 6.0: unified Format Major 2 storage (`sift_col` and `sift_table`), two-tier adaptive compression, the 2,048-row SIMD vectorized `Sift Aggregate` engine, the single-pass planner, refusal slugs, `EXPLAIN` labels, and C memory safety.
 
-## 1. On-Disk Storage: Format Major 2 (`2.1`)
+## 1. On-Disk Storage: Format Major 2
 
-`pg_sift` 6.0 unifies `sift_col` and `sift_table` on a single on-disk layout (**Format Major `2`, Minor `1`**, `SIFT_FORMAT2_MAJOR = 2`, `SIFT_FORMAT2_MINOR = 1`). New fielded BM25 full-text indexes (`sift`) default to **Format `1.10`**, with 64-bit segments, 128-doc BMW, an FST dictionary, and inline write-buffer positions. With `sift.format_version = '2.0'`, they use **Format `1.9`**, which stores vacuumed field-length totals in fielded segments. Format `1.8` stores field-length totals in write-buffer pages. Earlier BM25 indexes stay on their format and upgrade without rebuilding. Existing Format 2.0 columnar relations preserve their format until upgraded.
+`pg_sift` 6.0 unifies `sift_col` and `sift_table` on Format Major 2. New base relations default to **Format `2.1`**. The reader supports **Format `2.2`**, which covers derived indexes and copy-on-write scope summaries. New fielded BM25 full-text indexes (`sift`) default to **Format `1.10`**, with 64-bit segments, 128-doc BMW, an FST dictionary, and inline write-buffer positions. With `sift.format_version = '2.0'`, they use **Format `1.9`**, which stores vacuumed field-length totals in fielded segments. Format `1.8` stores field-length totals in write-buffer pages. Earlier BM25 indexes stay on their format and upgrade without rebuilding. Existing Format 2.0 columnar relations preserve their format until upgraded.
 
 ```text
 Block 0: SiftColMetaPageData (432 B, CRC32C)

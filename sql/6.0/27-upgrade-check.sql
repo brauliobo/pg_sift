@@ -400,13 +400,13 @@ BEGIN
 			RETURN NEXT;
 		END LOOP;
 	END IF;
-	-- a 6.0 release candidate: the update drops sift.activity() and sift_internal.maint_queue() without last_skip, and sift.index_size_breakdown(regclass) without exact, which an object
+	-- a 6.0 release candidate: the update drops sift.activity() and sift_internal.maint_queue() without last_skip or last_sqlstate, and sift.index_size_breakdown(regclass) without exact, which an object
 	-- that depends on one stops
 	FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN (SELECT w.ev_class::regclass::text FROM pg_rewrite w WHERE w.oid = d.objid)
 											  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
 											  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep, f.oid::regprocedure::text AS used
 			 FROM (SELECT p.oid FROM pg_proc p
-				   WHERE (p.oid IN (to_regprocedure('sift.activity()'), to_regprocedure('sift_internal.maint_queue()')) AND NOT 'last_skip' = ANY (coalesce(p.proargnames, '{}')))
+				   WHERE (p.oid IN (to_regprocedure('sift.activity()'), to_regprocedure('sift_internal.maint_queue()')) AND NOT ARRAY['last_skip', 'last_sqlstate'] <@ p.proargnames)
 					  OR p.oid = to_regprocedure('sift.index_size_breakdown(regclass)')) f
 			 JOIN pg_depend d ON d.refclassid = 'pg_proc'::regclass AND d.refobjid = f.oid AND d.deptype = 'n'
 			 WHERE NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype = 'e')
