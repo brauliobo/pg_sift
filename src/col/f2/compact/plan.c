@@ -306,15 +306,11 @@ hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Str
 	return false;
 }
 
-/* Header and deletion vector, plus granule pages of a stream that does not fit the header. */
+/* A stream can occupy an extent even when its bytes fit in one payload page. */
 static uint64
 join_output_bytes(const SiftPartDesc *part)
 {
-	uint64		pages = UINT64CONST(1) + part->dv_nblocks;
-
-	if (part->nbytes > SIFT_PAGE_PAYLOAD)
-		pages += SIFT_PAYLOAD_PAGES(part->nbytes);
-	return pages * BLCKSZ;
+	return (UINT64CONST(1) + part->dv_nblocks + SIFT_PAYLOAD_PAGES(part->nbytes)) * BLCKSZ;
 }
 
 /* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */

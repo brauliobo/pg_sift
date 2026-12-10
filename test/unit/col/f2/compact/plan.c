@@ -448,7 +448,7 @@ test_join_output_budget(void)
 	for (int i = 0; i < ng; i++)
 	{
 		SIFT_CHECK(g[i].join && g[i].n > 1);
-		SIFT_CHECK(g[i].output_bytes == (uint64) g[i].n * BLCKSZ && 2 * (g[i].output_bytes + BLCKSZ) <= 64 * MB);
+		SIFT_CHECK(g[i].output_bytes == (uint64) g[i].n * 2 * BLCKSZ && 2 * (g[i].output_bytes + BLCKSZ) <= 64 * MB);
 		joined += g[i].n;
 	}
 	SIFT_CHECK(joined == nparts);

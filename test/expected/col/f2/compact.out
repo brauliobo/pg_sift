@@ -390,8 +390,8 @@ FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 8192);
 yielded
 t
 (1 row)
-SELECT step_bytes - wal_bytes > (64 << 20) - 65536 AND step_bytes <= (64 << 20) AS joined_within_remaining_budget
-FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 65536);
+SELECT step_bytes - wal_bytes > (64 << 20) - (96 << 10) AND step_bytes <= (64 << 20) AS joined_within_remaining_budget
+FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - (96 << 10));
 joined_within_remaining_budget
 t
 (1 row)

@@ -224,8 +224,8 @@ CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT ste
 	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
 SELECT NOT more AND step_bytes <= (64 << 20) AND step_bytes - wal_bytes = (64 << 20) - 8192 AS yielded
 FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 8192);
-SELECT step_bytes - wal_bytes > (64 << 20) - 65536 AND step_bytes <= (64 << 20) AS joined_within_remaining_budget
-FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - 65536);
+SELECT step_bytes - wal_bytes > (64 << 20) - (96 << 10) AND step_bytes <= (64 << 20) AS joined_within_remaining_budget
+FROM pg_temp.budgeted_step('join_budget_i', 11, (64 << 20) - (96 << 10));
 SELECT count(*) < 4 AND sum(nrows) = 256 AS joined
 FROM sift._test_f2_parts('join_budget_i', 1, NULL);
 DROP TABLE join_budget;
