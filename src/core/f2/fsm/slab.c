@@ -99,7 +99,7 @@ slab_start_desc(const void *a, const void *b)
 
 /*
  * The blocks of the slabs that are free space of the file, the highest slab first: a slab with no page in use goes whole when the others keep the reserve free, and any slab gives up the
- * blocks behind the pages it holds and the reserve. After relocating an index tail, a populated interior slab can give back its exact unused suffix for the next move.
+ * blocks behind the pages it holds and the reserve. An empty interior index slab can make room for relocation, which can then trim populated interior slabs to their exact size.
  * The first slab holds the root of the partition directory and stays whole.
  */
 void
@@ -128,11 +128,15 @@ sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, B
 			continue;
 		}
 		keep = Max(used_prefix(s), used + need);
-		if (!trim_inner || used == 0 || s->start + s->nblocks >= end)
+		const bool at_end = s->start + s->nblocks == end;
+		const bool trim_reserve = used == 0 && !at_end && rel->rd_rel->relkind == RELKIND_INDEX &&
+			s->nblocks >= keep + SIFT_TAIL_SHRINK_MIN_BLOCKS;
+
+		if (!trim_reserve && (!trim_inner || used == 0 || at_end))
 		{
 			keep = pg_nextpower2_32(keep);
-			if ((used > 0 && (s->start + s->nblocks >= end || s->nblocks < keep + SIFT_TAIL_SHRINK_MIN_BLOCKS)) ||
-				(used == 0 && (s->start + s->nblocks != end || rel->rd_rel->relkind != RELKIND_RELATION)))
+			if ((used > 0 && (at_end || s->nblocks < keep + SIFT_TAIL_SHRINK_MIN_BLOCKS)) ||
+				(used == 0 && (!at_end || rel->rd_rel->relkind != RELKIND_RELATION)))
 				keep = Max(keep, SIFT_FSM_SLAB_FIRST);
 		}
 		if (keep < s->nblocks)

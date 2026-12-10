@@ -62,7 +62,8 @@ problems() {
 footprint() { sql ch "SELECT pg_relation_size('$1') || ' ' || used_blocks FROM sift.space('$1')"; }
 # fresh_footprint INDEX: the footprint of a new index of the same definition on the rows the table holds now: the clean size of what a churn that changes how the rows code leaves
 fresh_footprint() {
-	sql ch "$(sql ch "SELECT regexp_replace(pg_get_indexdef('$1'::regclass), '^CREATE INDEX $1 ON', 'CREATE INDEX ${1}_fresh ON')")" >/dev/null || bail "fresh $1 failed"
+	sql ch "$(sql ch "SELECT regexp_replace(pg_get_indexdef('$1'::regclass), '^CREATE INDEX $1 ON', 'CREATE INDEX ${1}_fresh ON')")" \
+		"SELECT sift.maintain('${1}_fresh')" >/dev/null || bail "fresh $1 failed"
 	footprint "${1}_fresh"
 	sql ch "DROP INDEX ${1}_fresh" >/dev/null
 }
@@ -296,12 +297,12 @@ N=16384
 sql ch "CREATE TABLE hc (id int PRIMARY KEY, a bigint NOT NULL, b bigint NOT NULL, c int NOT NULL, pad text NOT NULL)" \
 	"INSERT INTO hc SELECT g, g, g * 3, g % 1000, repeat('x', 40) FROM generate_series(1, $N) g" \
 	"CREATE INDEX hc_col ON hc USING sift_col (id, a, b, c) WITH (track_changes = 'ctid')" "VACUUM hc" "SELECT sift.maintain('hc_col')" >/dev/null || bail "load hc failed"
-clean=$(footprint hc_col)
 tb0=$(temp_bytes)
 churn_cycles col_f2_churn hc_col "VACUUM hc"
 cycle_rows col_f2_churn
 # The churn turns the linear columns of the load into ones that code worse, so the settled index is held to a new index of the rows it holds, not to the one of the load
-settled_rows col_f2_churn hc "$(fresh_footprint hc_col)" "$tb0" hc_col
+clean=$(fresh_footprint hc_col)
+settled_rows col_f2_churn hc "$clean" "$tb0" hc_col
 blocks_rows col_f2_churn "$clean"
 sql ch "DROP TABLE hc" >/dev/null
 done_case col_f2_churn
