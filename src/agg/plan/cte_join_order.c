@@ -15,35 +15,19 @@
 #include "agg/agg.h"
 #include "agg/call_raises.h"
 #include "agg/fuse/safety_int.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_join_int.h"
 #include "agg/plan/cte_join_order.h"
+
+static inline int
+scan_origin(const RangeTblEntry *rte)
+{
+	return sift_cte_scan_origin_id(rte);
+}
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
-
-#define ORIGIN_PREFIX "pg_sift full join input origin (planner metadata, never an SQL identifier) "
-#define ORIGIN_PREFIX_LEN (sizeof(ORIGIN_PREFIX) - 1)
-StaticAssertDecl(ORIGIN_PREFIX_LEN >= NAMEDATALEN, "input origin exceeds the identifier length");
-
-typedef struct ScanOrigin
-{
-	const RangeTblEntry *rte;
-	const CommonTableExpr *cte;
-	const Query *cte_owner;
-	List	   *cte_ancestors;
-	int			id, cte_id;
-} ScanOrigin;
-
-struct SiftJoinOrigins
-{
-	List	   *scans;
-	List	   *ctes;
-	List	   *queries;
-	List	   *stack;
-	Bitmapset  *raising_ctes;
-	Bitmapset  *nonempty_quiet_ctes;
-	Bitmapset  *quiet_lookups;
-};
 
 typedef struct JoinInput
 {
@@ -62,225 +46,6 @@ typedef struct JoinOrder
 	Bitmapset  *root_subplans;
 	bool		allow_quiet_gather;
 } JoinOrder;
-
-static bool
-has_full_join(Node *n, void *ctx)
-{
-	if (n == NULL)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-		return query_tree_walker(castNode(Query, n), has_full_join, ctx, 0);
-	if (IsA(n, JoinExpr) && castNode(JoinExpr, n)->jointype == JOIN_FULL)
-		return true;
-	return expression_tree_walker(n, has_full_join, ctx);
-}
-
-static bool cte_body_raises(Query *q, const List *ancestors);
-
-static int
-cte_origin(SiftJoinOrigins *origins, const CommonTableExpr *cte, int owner_index)
-{
-	int			id;
-	ListCell   *lc;
-	Query	   *body = castNode(Query, cte->ctequery);
-	List	   *outer = NIL;
-
-	foreach(lc, origins->ctes)
-		if (lfirst(lc) == cte)
-			return foreach_current_index(lc) + 1;
-
-	origins->ctes = lappend(origins->ctes, unconstify(CommonTableExpr *, cte));
-	id = list_length(origins->ctes);
-	for (int i = 0; i <= owner_index; i++)
-		outer = lcons(list_nth(origins->stack, i), outer);
-	if (cte_body_raises(body, outer))
-		origins->raising_ctes = bms_add_member(origins->raising_ctes, id);
-	else if (sift_cte_target_series_nonempty(body, outer) || sift_cte_series_nonempty(body, outer))
-		origins->nonempty_quiet_ctes = bms_add_member(origins->nonempty_quiet_ctes, id);
-	list_free(outer);
-	return id;
-}
-
-static ScanOrigin *
-scan_description(const RangeTblEntry *rte, SiftJoinOrigins *origins)
-{
-	ScanOrigin *origin = palloc0(sizeof(*origin));
-
-	origin->rte = rte;
-	origin->id = list_length(origins->scans);
-	origins->scans = lappend(origins->scans, origin);
-	if (rte->rtekind == RTE_CTE && !rte->self_reference)
-	{
-		const int	at = list_length(origins->stack) - 1 - (int) rte->ctelevelsup;
-		const Query *owner = list_nth_node(Query, origins->stack, at);
-
-		foreach_node(CommonTableExpr, cte, owner->cteList)
-			if (strcmp(cte->ctename, rte->ctename) == 0)
-			{
-				origin->cte = cte;
-				origin->cte_owner = owner;
-				for (int i = 0; i <= at; i++)
-					origin->cte_ancestors = lcons(list_nth(origins->stack, i), origin->cte_ancestors);
-				origin->cte_id = cte_origin(origins, cte, at);
-				break;
-			}
-	}
-	return origin;
-}
-
-static bool
-describe_queries(Node *n, SiftJoinOrigins *origins)
-{
-	if (n == NULL)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
-		const int	id = list_length(origins->queries);
-		List	   *scans = NIL;
-
-		if (origins->stack != NIL)
-			q->queryId = -(id + 1);
-		origins->queries = lappend(origins->queries, NIL);
-		origins->stack = lappend(origins->stack, n);
-		query_tree_walker(q, describe_queries, origins, 0);
-		foreach_node(RangeTblEntry, rte, q->rtable)
-			if (!rte->lateral && (rte->rtekind == RTE_CTE || rte->rtekind == RTE_SUBQUERY || rte->rtekind == RTE_RELATION))
-				scans = lappend(scans, scan_description(rte, origins));
-		origins->stack = list_delete_last(origins->stack);
-		lfirst(list_nth_cell(origins->queries, id)) = scans;
-		return false;
-	}
-	if (IsA(n, SubLink))
-	{
-		const SubLink *sl = castNode(SubLink, n);
-		int			id;
-
-		describe_queries(sl->testexpr, origins);
-		id = list_length(origins->queries);
-		describe_queries(sl->subselect, origins);
-		if (sl->subLinkType == ANY_SUBLINK && !sift_agg_has_outer_vars(sl->subselect, 0) &&
-			!contain_volatile_functions(n) && !agg_cte_body_expr_may_raise_stack(origins->stack, NULL, n, NIL, false))
-			foreach_ptr(ScanOrigin, origin, (List *) list_nth(origins->queries, id))
-				origins->quiet_lookups = bms_add_member(origins->quiet_lookups, origin->id);
-		return false;
-	}
-	return expression_tree_walker(n, describe_queries, origins);
-}
-
-SiftJoinOrigins *
-sift_cte_mark_join_origins(Query *query)
-{
-	SiftJoinOrigins *origins;
-
-	if (!has_full_join((Node *) query, NULL))
-		return NULL;
-	origins = palloc0(sizeof(*origins));
-	describe_queries((Node *) query, origins);
-	return origins;
-}
-
-static bool
-same_rte(const RangeTblEntry *a, const ScanOrigin *origin, const List *stack)
-{
-	const RangeTblEntry *b = origin->rte;
-
-	if (a->rtekind != b->rtekind || a->relid != b->relid || a->lateral != b->lateral ||
-		strcmp(a->eref->aliasname, b->eref->aliasname) != 0 || !equal(a->alias, b->alias))
-		return false;
-	if (a->rtekind == RTE_CTE)
-	{
-		const int	level = list_length(stack) - 1 - (int) a->ctelevelsup;
-
-		return origin->cte_owner != NULL && level >= 0 && strcmp(a->ctename, b->ctename) == 0 &&
-			(list_length(origin->cte_ancestors) == 1 ? level == 0 :
-			 list_nth_node(Query, stack, level)->queryId == origin->cte_owner->queryId);
-	}
-	if (a->rtekind == RTE_SUBQUERY)
-		return a->subquery->queryId == b->subquery->queryId;
-	return true;
-}
-
-typedef struct TagWalk
-{
-	const SiftJoinOrigins *origins;
-	List	   *stack;
-} TagWalk;
-
-static bool
-tag_inputs(Node *n, TagWalk *walk)
-{
-	if (n == NULL)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
-		const int64 id = walk->stack == NIL ? 0 : q->queryId < 0 ? -(q->queryId + 1) : -1;
-		const List *scans = id >= 0 && id < list_length(walk->origins->queries) ? list_nth(walk->origins->queries, id) : NIL;
-
-		walk->stack = lappend(walk->stack, q);
-		foreach_node(RangeTblEntry, rte, q->rtable)
-		{
-			const ScanOrigin *match = NULL;
-
-			foreach_ptr(ScanOrigin, origin, scans)
-				if (same_rte(rte, origin, walk->stack))
-				{
-					if (match != NULL)
-					{
-						match = NULL;
-						break;
-					}
-					match = origin;
-				}
-			if (match != NULL)
-				rte->alias = makeAlias(psprintf(ORIGIN_PREFIX "%d", match->id), rte->alias != NULL ? rte->alias->colnames : NIL);
-		}
-		query_tree_walker(q, tag_inputs, walk, 0);
-		walk->stack = list_delete_last(walk->stack);
-		return false;
-	}
-	return expression_tree_walker(n, tag_inputs, walk);
-}
-
-void
-sift_cte_tag_join_inputs(Query *query, const SiftJoinOrigins *origins)
-{
-	TagWalk		walk = {.origins = origins};
-
-	/* Install scan origins after query rewrites so they never affect parse-tree equality. */
-	tag_inputs((Node *) query, &walk);
-}
-
-static int
-scan_origin(const RangeTblEntry *rte)
-{
-	const char *name = rte->alias != NULL ? rte->alias->aliasname : "";
-
-	return strncmp(name, ORIGIN_PREFIX, ORIGIN_PREFIX_LEN) == 0 ? atoi(name + ORIGIN_PREFIX_LEN) : -1;
-}
-
-void
-sift_cte_restore_join_origins(PlannedStmt *stmt, const SiftJoinOrigins *origins)
-{
-	foreach_node(RangeTblEntry, rte, stmt->rtable)
-	{
-		const int	id = scan_origin(rte);
-
-		if (id >= 0)
-		{
-			const ScanOrigin *origin = list_nth(origins->scans, id);
-
-			rte->alias = copyObject(origin->rte->alias);
-		}
-	}
-}
 
 static Index
 scan_relid(const Plan *p)
@@ -429,34 +194,6 @@ merge_outer_keys_nonnull(const MergeJoin *merge, const Plan *outer)
 	return true;
 }
 
-static bool
-cte_body_raises(Query *q, const List *ancestors)
-{
-	check_stack_depth();
-	if (q->setOperations == NULL || !sift_cte_union_all(q->setOperations))
-		return sift_cte_body_may_raise(sift_cte_resolve_values_rtes(q, ancestors)) &&
-			!sift_cte_values_query_quiet(q, ancestors) &&
-			!sift_cte_series_query_safe(q, ancestors);
-
-	Query		shell = *q;
-	List	   *outer;
-	bool		raises = false;
-
-	shell.rtable = NIL;
-	if (agg_cte_query_may_raise((Node *) &shell))
-		return true;
-	outer = lcons(q, list_copy(ancestors));
-	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind != RTE_SUBQUERY || rte->security_barrier || rte->securityQuals != NIL ||
-			cte_body_raises(rte->subquery, outer))
-		{
-			raises = true;
-			break;
-		}
-	list_free(outer);
-	return raises;
-}
-
 static bool quiet_plan(const Plan *p);
 static bool quiet_sort(const Sort *sort);
 static bool inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_only);
@@ -491,10 +228,28 @@ quiet_nonempty_spine(const Plan *p, JoinOrder *order, JoinInput *input)
 }
 
 static bool
+agg_sorted_drains_ok(const Plan *p)
+{
+	const Agg  *agg = sift_cast_const(Agg, p);
+
+	if (agg->aggstrategy != AGG_SORTED || agg->groupingSets != NIL || !agg_node_quiet((Node *) p->qual) ||
+		contain_volatile_functions((Node *) p->targetlist) || contain_subplans((Node *) p->targetlist))
+		return false;
+	foreach_node(TargetEntry, te, p->targetlist)
+		if (!contain_agg_clause((Node *) te->expr) && !agg_node_quiet((Node *) te->expr))
+			return false;
+	return true;
+}
+
+static bool
 incremental_merge_drains(const Plan *p, JoinOrder *order, JoinInput *input)
 {
 	check_stack_depth();
-	if (p == NULL || !serial_plan(p) || !quiet_plan(p))
+	if (p == NULL || !serial_plan(p))
+		return false;
+	if (IsA(p, Agg))
+		return agg_sorted_drains_ok(p) && incremental_merge_drains(p->lefttree, order, input);
+	if (!quiet_plan(p))
 		return false;
 	if (IsA(p, IncrementalSort) && quiet_sort(&sift_cast_const(IncrementalSort, p)->sort))
 		return incremental_merge_drains(p->lefttree, order, input);
@@ -596,6 +351,70 @@ inspect_tree(const Plan *p, JoinOrder *order, bool *drains)
 	input = palloc0(sizeof(*input));
 	order->inputs = lappend(order->inputs, input);
 	return inspect_plan_walk(p, order, input, false);
+}
+
+typedef struct ExprSubplanWalk
+{
+	Bitmapset  *ids;
+} ExprSubplanWalk;
+
+static bool
+collect_expr_subplans(Node *n, ExprSubplanWalk *w)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, SubPlan))
+	{
+		w->ids = bms_add_member(w->ids, ((const SubPlan *) n)->plan_id);
+		return false;
+	}
+	if (IsA(n, AlternativeSubPlan))
+	{
+		foreach_node(SubPlan, sp, ((const AlternativeSubPlan *) n)->subplans)
+			w->ids = bms_add_member(w->ids, sp->plan_id);
+		return false;
+	}
+	return expression_tree_walker(n, collect_expr_subplans, w);
+}
+
+static bool
+walk_plan_subplans(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_only)
+{
+	ExprSubplanWalk sw = {0};
+	int			id = -1;
+
+	collect_expr_subplans((Node *) p->qual, &sw);
+	collect_expr_subplans((Node *) p->targetlist, &sw);
+	if (IsA(p, CustomScan))
+		collect_expr_subplans((Node *) sift_cast_const(CustomScan, p)->custom_exprs, &sw);
+	else if (IsA(p, NestLoop) || IsA(p, MergeJoin) || IsA(p, HashJoin))
+		collect_expr_subplans((Node *) ((const Join *) p)->joinqual, &sw);
+	while ((id = bms_next_member(sw.ids, id)) >= 0)
+	{
+		if (input != NULL && id >= 1 && id <= list_length(order->stmt->subplans) &&
+			!bms_is_member(id, input->subplans))
+		{
+			input->subplans = bms_add_member(input->subplans, id);
+			if (!inspect_plan_walk(list_nth(order->stmt->subplans, id - 1), order, input, quiet_only))
+			{
+				bms_free(sw.ids);
+				return false;
+			}
+		}
+		else if (input == NULL && !bms_is_member(id, order->root_subplans))
+		{
+			if (id < 1 || id > list_length(order->stmt->subplans) ||
+				!inspect_plan_walk(list_nth(order->stmt->subplans, id - 1), order, NULL, true))
+			{
+				bms_free(sw.ids);
+				return false;
+			}
+		}
+	}
+	bms_free(sw.ids);
+	return true;
 }
 
 static bool
@@ -701,6 +520,8 @@ inspect_plan_walk(const Plan *p, JoinOrder *order, JoinInput *input, bool quiet_
 				return false;
 		}
 	}
+	if (!walk_plan_subplans(p, order, input, quiet_only))
+		return false;
 	foreach_ptr(Plan, child, children)
 		if (!inspect_plan_walk(child, order, input, quiet_only))
 			return false;
@@ -871,10 +692,58 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort, bool *via_cte_out
 	return false;
 }
 
+static void
+collect_used_subplans_plan(const Plan *p, const PlannedStmt *stmt, Bitmapset **used)
+{
+	ExprSubplanWalk sw = {0};
+	List	   *children = NIL;
+	int			id = -1;
+
+	if (p == NULL)
+		return;
+	check_stack_depth();
+	collect_expr_subplans((Node *) p->qual, &sw);
+	collect_expr_subplans((Node *) p->targetlist, &sw);
+	foreach_node(SubPlan, sp, p->initPlan)
+		sw.ids = bms_add_member(sw.ids, sp->plan_id);
+	if (IsA(p, CteScan))
+		sw.ids = bms_add_member(sw.ids, sift_cast_const(CteScan, p)->ctePlanId);
+	if (IsA(p, SubqueryScan))
+		collect_used_subplans_plan(sift_cast_const(SubqueryScan, p)->subplan, stmt, used);
+	if (IsA(p, CustomScan))
+	{
+		const CustomScan *cs = sift_cast_const(CustomScan, p);
+
+		collect_expr_subplans((Node *) cs->custom_exprs, &sw);
+		children = cs->custom_plans;
+	}
+	else if (IsA(p, Append))
+		children = sift_cast_const(Append, p)->appendplans;
+	else if (IsA(p, MergeAppend))
+		children = sift_cast_const(MergeAppend, p)->mergeplans;
+	else if (IsA(p, BitmapAnd))
+		children = sift_cast_const(BitmapAnd, p)->bitmapplans;
+	else if (IsA(p, BitmapOr))
+		children = sift_cast_const(BitmapOr, p)->bitmapplans;
+	else if (IsA(p, NestLoop) || IsA(p, MergeJoin) || IsA(p, HashJoin))
+		collect_expr_subplans((Node *) ((const Join *) p)->joinqual, &sw);
+	while ((id = bms_next_member(sw.ids, id)) >= 0)
+		if (id >= 1 && id <= list_length(stmt->subplans) && !bms_is_member(id, *used))
+		{
+			*used = bms_add_member(*used, id);
+			collect_used_subplans_plan(list_nth(stmt->subplans, id - 1), stmt, used);
+		}
+	bms_free(sw.ids);
+	foreach_ptr(Plan, child, children)
+		collect_used_subplans_plan(child, stmt, used);
+	collect_used_subplans_plan(p->lefttree, stmt, used);
+	collect_used_subplans_plan(p->righttree, stmt, used);
+}
+
 static bool
 inspect_order(JoinOrder *order)
 {
-	Bitmapset  *subplans = NULL, *raising_ctes = NULL;
+	Bitmapset  *subplans = NULL, *raising_ctes = NULL, *used_subplans = NULL;
 	bool		via_cte = false;
 
 	if (!inspect_root(order->stmt->planTree, order, false, &via_cte) || order->n_joins < 1 ||
@@ -888,10 +757,19 @@ inspect_order(JoinOrder *order)
 		subplans = bms_add_members(subplans, input->subplans);
 	}
 	subplans = bms_add_members(subplans, order->root_subplans);
+	collect_used_subplans_plan(order->stmt->planTree, order->stmt, &used_subplans);
 	foreach_ptr(Plan, sub, order->stmt->subplans)
-		if (!bms_is_member(foreach_current_index(sub) + 1, subplans) &&
+	{
+		const int	id = foreach_current_index(sub) + 1;
+
+		if (bms_is_member(id, used_subplans) && !bms_is_member(id, subplans) &&
 			!quiet_lookup_plan(sub, order) && !root_side_uses_root_ctes(sub, order, via_cte))
+		{
+			bms_free(used_subplans);
 			return false;
+		}
+	}
+	bms_free(used_subplans);
 	return true;
 }
 
@@ -961,6 +839,22 @@ sift_cte_swapped_join_order(const PlannedStmt *plain, const PlannedStmt *rewritt
 		return false;
 	return join_inputs_match_pair(linitial(a.inputs), lsecond(a.inputs), lsecond(b.inputs), linitial(b.inputs)) &&
 		join_inputs_match_pair(lsecond(a.inputs), linitial(a.inputs), linitial(b.inputs), lsecond(b.inputs));
+}
+
+bool
+sift_cte_inspect_two_inputs(const PlannedStmt *plain, const SiftJoinOrigins *origins,
+							Bitmapset **outer_only, Bitmapset **inner_only)
+{
+	JoinOrder	a = {.stmt = plain,.origins = origins,.allow_quiet_gather = true};
+	const JoinInput *x0, *x1;
+
+	if (origins == NULL || !inspect_order(&a) || list_length(a.inputs) != 2)
+		return false;
+	x0 = linitial(a.inputs);
+	x1 = lsecond(a.inputs);
+	*outer_only = bms_difference(x0->scans, x1->scans);
+	*inner_only = bms_difference(x1->scans, x0->scans);
+	return true;
 }
 
 #ifdef SIFT_TESTING
