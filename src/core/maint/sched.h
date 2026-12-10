@@ -196,6 +196,9 @@ typedef struct SiftMaintCursor
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	SiftMaintStep retry;
 	bool		active;
+	bool		rewind;
+	uint8		compact;
+	uint64		compact_part;
 } SiftMaintCursor;
 
 typedef struct SiftMaintClaim

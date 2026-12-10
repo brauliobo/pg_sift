@@ -407,6 +407,28 @@ test_single_dead_l0(void)
 }
 
 static void
+test_partition_delete_batch(void)
+{
+	Parts ps = {0};
+	SiftPartDesc *dense = add_part(&ps, 2, MB, 0, 99);
+	SiftPartDesc *sparse = add_part(&ps, 2, 2 * MB, 100, 199);
+	SiftCompactChain chain = {.mode = SIFT_COMPACT_BACKGROUND};
+	int ng;
+
+	dense->ndead = dense->nrows / 4;
+	sparse->ndead = sparse->nrows / 20;
+	const SiftCompactGroup *g = sift_compact_plan_chained(ps.d, ps.n, BUDGET, 0, &chain, &ng);
+
+	SIFT_CHECK(ng == 1 && !g->join && g->n == 1 && g->gens[0] == dense->part_gen);
+	chain.rewrite_dead = true;
+	g = sift_compact_plan_chained(ps.d, ps.n, BUDGET, 0, &chain, &ng);
+	SIFT_CHECK(ng == 1 && !g->join && g->n == 2 && g->gens[1] == sparse->part_gen);
+	dense->ndead = 0;
+	g = sift_compact_plan_chained(ps.d, ps.n, BUDGET, 0, &chain, &ng);
+	SIFT_CHECK(ng == 1 && !g->join && g->n == 1 && g->gens[0] == sparse->part_gen);
+}
+
+static void
 test_l1_keep_level(void)
 {
 	Parts ps = {0};
@@ -507,6 +529,7 @@ main(void)
 	test_autovacuum_dead_gate();
 	test_autovacuum_cold_overlap();
 	test_single_dead_l0();
+	test_partition_delete_batch();
 	test_join_output_budget();
 	test_join_counts_copied_pages();
 	test_small_rewrite_output_budget();

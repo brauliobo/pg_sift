@@ -222,6 +222,12 @@ sift_f2_vac_has_high_cd(Relation rel, const SiftPartitionEntry *e)
 		sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES;
 }
 
+static bool
+partition_dead_due(const SiftPartitionEntry *e)
+{
+	return e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct;
+}
+
 bool
 sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool planned)
 {
@@ -235,7 +241,7 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) ||
 		cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
 		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, false);
-	if (planned || (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct) ||
+	if (planned || (!keep_dead && partition_dead_due(e)) ||
 		(cdpages > 0 && sift_col_delta_fold_due(cdpages, e->total_bytes)))
 		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, false);
 	return true;
@@ -389,18 +395,27 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 			const SiftPartitionEntry *e = &mr.entries[i];
 			uint64		before = *written;
 			bool		here = false;
+			uint8		compact;
 			SiftMaintStep step;
 
 			if (!claimed(claim, e) || !sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) || fresh.nparts == 0)
 				continue;
 			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 			e = &fresh;
+			compact = cursor->compact_part == e->part_id ? cursor->compact : 0;
 			{
 				uint16		cdpages = 0;
 				bool		pressed;
 
 				if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 					cdpages = sift_manifest_read_col_delta(rel, e).npages;
+				if (rel->rd_rel->relkind != RELKIND_INDEX)
+				{
+					if (sift_col_delta_fold_due(cdpages, e->total_bytes))
+						compact |= SIFT_COMPACT_FOLD_DELTA;
+					if (!keep_dead && partition_dead_due(e))
+						compact |= SIFT_COMPACT_REWRITE_DEAD;
+				}
 				pressed = backpressure && claim->tier >= SIFT_TIER_P2 && cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
 
 				if ((claim->kind == SIFT_MK_COMPACT_PART && cdpages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES) || pressed)
@@ -423,11 +438,28 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 				}
 				else
 					step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(),
-														 written, claim, false, backpressure, keep_dead, &here);
+														 written, claim, false, backpressure, keep_dead, compact, &here);
 			}
 			*progress |= here;
 			if (*written > before || here)
 				*target = *e;
+			if (step != SIFT_MSTEP_DONE && compact != 0)
+			{
+				cursor->compact = compact;
+				cursor->compact_part = e->part_id;
+				memcpy(cursor->key_lo, e->key_lo, sizeof(cursor->key_lo));
+				cursor->active = whole;
+				pfree(mr.entries);
+				return step;
+			}
+			cursor->compact = 0;
+			cursor->compact_part = 0;
+			if (cursor->rewind)
+			{
+				*cursor = (SiftMaintCursor) {0};
+				pfree(mr.entries);
+				return SIFT_MSTEP_MORE;
+			}
 			if (step != SIFT_MSTEP_MORE)
 				cursor->retry = later_of(cursor->retry, step);
 			if (step == SIFT_MSTEP_MORE || (whole && target->part_id != 0 && e->key_hi[0] != 0))
@@ -447,6 +479,12 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 		if (!whole || cursor->key_lo[0] == 0)
 			break;
 	}
+	if (cursor->rewind)
+	{
+		*cursor = (SiftMaintCursor) {0};
+		return SIFT_MSTEP_MORE;
+	}
+	cursor->compact = 0;
 	return cursor->retry;
 }
 
@@ -515,8 +553,8 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		(void) sift_fsm_reclaim(rel);
 		chain_after_compaction(rel, merge_due, backpressure);
 	}
-	if (cursor.active)
-		sift_maint_set_cursor(claim, r == SIFT_MSTEP_MORE ? &cursor : &(SiftMaintCursor) {0});
+	if (cursor.active || cursor.compact != 0 || claim->cursor.active || claim->cursor.compact != 0)
+		sift_maint_set_cursor(claim, r == SIFT_MSTEP_MORE || cursor.compact != 0 ? &cursor : &(SiftMaintCursor) {0});
 	return r;
 }
 

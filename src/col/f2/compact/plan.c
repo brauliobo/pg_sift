@@ -562,9 +562,10 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 }
 
 static bool
-bucket_part_is_dead(const SiftPartDesc *part, SiftCompactMode mode)
+bucket_part_is_dead(const SiftPartDesc *part, SiftCompactMode mode, bool rewrite_dead)
 {
-	return part_is_dead(part) && (mode == SIFT_COMPACT_FOREGROUND || part->level < SIFT_MAX_PART_LEVEL || !part_is_cold(part) ||
+	return (rewrite_dead ? part->ndead > 0 : part_is_dead(part)) &&
+		(mode == SIFT_COMPACT_FOREGROUND || part->level < SIFT_MAX_PART_LEVEL || !part_is_cold(part) ||
 		part->nbytes < SIFT_COMPACT_FLOOR_BYTES || l2_dead_bytes_due(part));
 }
 
@@ -619,6 +620,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 {
 	bool		rewrites = sx != NULL;
 	bool		keep_dead = chain != NULL && chain->keep_dead;
+	bool		rewrite_dead = chain != NULL && chain->rewrite_dead;
 	SiftCompactMode mode = chain != NULL ? chain->mode : SIFT_COMPACT_FOREGROUND;
 	bool		dead_only = ((mode == SIFT_COMPACT_AUTOVACUUM || mode == SIFT_COMPACT_LIGHT) && level == SIFT_MAX_PART_LEVEL) ||
 					(mode == SIFT_COMPACT_BACKGROUND && level == 0);
@@ -652,7 +654,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 
 		if (taken[i] || !plannable(part, level, cold) || !ef_match(ef, parts, part))
 			continue;
-		needs_rewrite = (!rewrites && ((!keep_dead && bucket_part_is_dead(part, mode)) ||
+		needs_rewrite = (!rewrites && ((!keep_dead && bucket_part_is_dead(part, mode, rewrite_dead)) ||
 									  (!dead_only && sift_epoch_part_aged(part, cut, bounds_hold)) ||
 									  part_has_long_delta_chain(part, chain))) ||
 			(!dead_only && ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);

@@ -642,13 +642,15 @@ test_compact_part_replaces_l2(void)
 	}
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(enq(5, 2, SIFT_MK_COMPACT_L2) == SIFT_ENQ_QUEUED);
-
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 1 && c.part_id == 1);
+	m->cursor[c.slot] = (SiftMaintCursor) {.compact = 1,.compact_part = c.part_id};
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_MORE));
 	r.kind = SIFT_MK_COMPACT_PART;
 	r.part_id = 1;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 3);
+	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 4);
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 1);
+	SIFT_CHECK(m->queued_tier[SIFT_TIER_P2] == 2);
 	sift_maint_rel_purge(m, 5, 1);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 2 && c.kind == SIFT_MK_COMPACT_L2);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));

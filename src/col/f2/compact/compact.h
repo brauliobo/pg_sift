@@ -180,6 +180,7 @@ typedef struct SiftCompactChain
 	uint16		dirty_time;
 	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
 	bool		defer_l2_tiered;
+	bool		rewrite_dead;
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
 	SiftCompactMode mode;
 	SiftCompactRanges *ranges;

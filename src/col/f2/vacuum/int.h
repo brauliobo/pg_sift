@@ -14,12 +14,15 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/sched.h"
 
+#define SIFT_COMPACT_FOLD_DELTA  (1U << 0)
+#define SIFT_COMPACT_REWRITE_DEAD (1U << 1)
+
 /* run.c: sealing, per-partition compaction, projection refresh and tail shrinking */
 extern void sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target);
 extern SiftMaintStep sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
 												  FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx,
 												  uint64 budget, uint64 *written, const SiftMaintClaim *paced,
-												  bool all, bool l0_only, bool keep_dead, bool *progress);
+												  bool all, bool l0_only, bool keep_dead, uint8 compact, bool *progress);
 extern SiftMaintStep sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon,
 											SiftCompactCut cut, MemoryContext cx, uint64 *written, bool keep_dead, bool *progress);
 extern SiftTailShrinkResult sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut);

@@ -586,7 +586,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	SiftPart  **opened;
 	SiftCompactDead *deads;
 	bool		reorder, folding,
-				mapped = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
+				mapped = false, carries_dead = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
 
@@ -599,12 +599,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		level = Max(level, at[i]->level);
 		input_bytes += at[i]->nbytes;
 		mapped |= remap[i] != NULL;
+		carries_dead |= !join_only && !keep_dead && at[i]->ndead > 0;
 	}
 	out_level = keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL);
 	res->nparts_in = ngens;
 	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
 	folding = folds_any(fold, at, ngens);
-	if (!carry_lookup && !reorder && !slice && !mapped && !folding &&
+	if (!carry_lookup && !reorder && !slice && !mapped && !folding && !carries_dead &&
 		sift_compact_join_parts_at_level(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, keep_level, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));

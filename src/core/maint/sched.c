@@ -260,7 +260,7 @@ collapse_parallel(SiftMaintShmem *m)
 		uint32		h0;
 		int			j;
 
-		if (!sift_maint_part_parallel(s->kind, s->part_id))
+		if (!sift_maint_part_parallel(s->kind, s->part_id) || m->cursor[i].compact != 0)
 			continue;
 		h0 = key_hash(&r0);
 		j = find(m, h0, &r0);
@@ -289,7 +289,9 @@ collapse_parallel(SiftMaintShmem *m)
 			d->rerun |= !d_queued;
 			if (!d_queued)
 				d->inherited_failures = Max(d->inherited_failures, s->failures);
-			m->cursor[j] = (SiftMaintCursor) {0};
+			if (m->cursor[j].compact == 0)
+				m->cursor[j] = (SiftMaintCursor) {0};
+			m->cursor[j].rewind = m->cursor[j].compact != 0;
 			if (d_queued)
 				sift_maint_idx_insert(m, j);
 			dequeue(m, s);
@@ -321,6 +323,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s = &m->slot[slot];
 			next = s->rel_next;
 			if (s->db == eff.db && s->rel == eff.rel && s->kind == SIFT_MK_COMPACT_L2 &&
+				s->state == SIFT_SLOT_QUEUED && m->cursor[slot].compact == 0 &&
 				(s->part_id == eff.part_id || s->part_id == 0 || eff.part_id == 0))
 			{
 				dequeue(m, s);
@@ -397,7 +400,9 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if (reidx)
 			sift_maint_idx_insert(m, i);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
-		m->cursor[i] = (SiftMaintCursor) {0};
+		if (m->cursor[i].compact == 0)
+			m->cursor[i] = (SiftMaintCursor) {0};
+		m->cursor[i].rewind |= m->cursor[i].compact != 0 && s->part_id == 0;
 		return res;
 	}
 	if (m->nqueued + m->nclaimed == SIFT_MAINT_SLOTS)
