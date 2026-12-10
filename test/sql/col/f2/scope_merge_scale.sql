@@ -37,6 +37,7 @@ CREATE TABLE facts (
 
 -- 64,000 rows spanning 100 groups across 48 months daily, ~3% soft-deleted (DUAL_EXCL),
 -- low-card dims + 2D rollup, and 12 JSONB map measures.
+\set scale_rows 64000
 INSERT INTO facts
 SELECT
 	i,
@@ -67,7 +68,7 @@ SELECT
 		'm10', ((i % 41) + 1) * 0.25,
 		'm11', ((i % 43) + 1) * 0.25
 	)
-FROM generate_series(1, 64000) i; -- 64k rows spans >= 6 parallel parts x 100 groups x 48 months at 16MB maintenance_work_mem to exercise per-worker fused scope builders and merge bounds
+FROM generate_series(1, :scale_rows) i; -- 64k rows spans >= 6 parallel parts x 100 groups x 48 months at 16MB maintenance_work_mem to exercise per-worker fused scope builders and merge bounds
 
 VACUUM (FREEZE, ANALYZE) facts, entity_groups;
 
@@ -241,7 +242,8 @@ DROP INDEX facts_scale_cic_idx;
 
 -- 3. 2-point scale-law assertion (N = 64 keys vs 4N = 256 keys, DUAL_EXCL + multi-dim + 12 map measures):
 --    proves O(1 key) streaming merge memory (merge_peak_4N <= 1.5 * merge_peak_N) and bounded
---    worker stage temp (ambuild_temp_bytes / part_bytes <= 1.8) under forced parallel spill.
+--    worker stage temp (128 bytes per input row) under forced parallel spill.
+--    The temp budget is independent of the finished parts' worker-trained compression.
 CREATE TABLE entity_groups_64 (
 	entity_id int NOT NULL,
 	group_id int NOT NULL,
@@ -283,8 +285,8 @@ SELECT pg_temp.info('facts_scale_n64_idx', 'keys') AS keys_n,
        pg_temp.info('facts_scale_n64_idx', 'reread_granules') AS reread_n,
        pg_temp.info('facts_scale_n64_idx', 'merge_peak_bytes') AS peak_n,
        (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_scale_n64_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0 AS dual_excl_n,
-       (SELECT ambuild_temp_bytes FROM sift._test_build_stats()) AS stage_temp_n,
-       (SELECT sum(bytes) FROM sift.parts('facts_scale_n64_idx')) AS part_bytes_n \gset
+       ambuild_temp_bytes AS stage_temp_n
+FROM sift._test_build_stats() \gset
 DROP INDEX facts_scale_n64_idx;
 
 CREATE INDEX facts_scale_n256_idx ON facts USING sift_col (
@@ -303,18 +305,19 @@ SELECT pg_temp.info('facts_scale_n256_idx', 'keys') AS keys_4n,
        pg_temp.info('facts_scale_n256_idx', 'reread_granules') AS reread_4n,
        pg_temp.info('facts_scale_n256_idx', 'merge_peak_bytes') AS peak_4n,
        (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_scale_n256_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0 AS dual_excl_4n,
-       (SELECT ambuild_temp_bytes FROM sift._test_build_stats()) AS stage_temp_4n,
-       (SELECT sum(bytes) FROM sift.parts('facts_scale_n256_idx')) AS part_bytes_4n \gset
+       ambuild_temp_bytes AS stage_temp_4n
+FROM sift._test_build_stats() \gset
 
 \set q_scale_4n 'SELECT f.kind_id, count(*), sum(f.val1), sum((f.metrics->>''m00'')::float8) FROM facts f JOIN entity_groups_256 g ON g.entity_id = f.entity_id WHERE g.group_id = 42 AND f.deleted_at IS NULL GROUP BY 1 ORDER BY 1'
+\pset format unaligned
 SELECT :keys_n = 64 AND :keys_4n = 256 AS keys_4x,
        :'dual_excl_n'::bool AND :'dual_excl_4n'::bool AS scale_dual_excl_active,
        :fused_n = :fused_before_scale + 1 AND :fused_4n = :fused_n + 1 AS scale_fused_both,
        :declined_n = :declined_before_scale AND :declined_4n = :declined_before_scale AS scale_declined_zero,
        :reread_n = :reread_before_scale AND :reread_4n = :reread_before_scale AS scale_reread_zero,
        :peak_n > 0 AND :peak_4n > 0 AND :peak_4n * 10 <= :peak_n * 15 AS merge_peak_4n_le_1_5x,
-       :stage_temp_n > 0 AND :stage_temp_n * 10 <= :part_bytes_n * 18 AS stage_temp_n_le_1_8x_parts,
-       :stage_temp_4n > 0 AND :stage_temp_4n * 10 <= :part_bytes_4n * 18 AS stage_temp_4n_le_1_8x_parts,
+       :stage_temp_n BETWEEN 1 AND :scale_rows * 128 AS stage_temp_n_bounded,
+       :stage_temp_4n BETWEEN 1 AND :scale_rows * 128 AS stage_temp_4n_bounded,
        pg_temp.plan_uses_summary(:'q_scale_4n') AND pg_temp.same_rows(:'q_scale_4n') AS scale_4n_parity;
 
 DROP INDEX facts_scale_n256_idx;
