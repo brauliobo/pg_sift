@@ -15,14 +15,15 @@
 #include "col/f2/build/stage_int.h"
 #include "core/hash.h"
 
-static int
-pick_stage_alg(void)
+static Size
+compress_stage(int alg, const StringInfo raw, StringInfo comp)
 {
-	if (sift_colz_available(SIFT_CC_ALG_ZSTD))
-		return SIFT_CC_ALG_ZSTD;
-	if (sift_colz_available(SIFT_CC_ALG_LZ4))
-		return SIFT_CC_ALG_LZ4;
-	return SIFT_CC_ALG_NONE;
+	Size		bound = sift_colz_bound(alg, (Size) raw->len);
+
+	if (bound == 0 || bound > MaxAllocSize)
+		return 0;
+	enlargeStringInfo(comp, (int) bound);
+	return sift_colz_compress(alg, 1, raw->data, (Size) raw->len, comp->data, bound);
 }
 
 static inline int
@@ -465,7 +466,7 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 	uint32		nrows = (uint32) (hi - lo);
 	bool		all_frozen = true;
 	uint8		cflags = 0;
-	int			alg;
+	int			start = payloads->len;
 
 	SIFT_STAGE_COUNT(chunks_encoded);
 	resetStringInfo(raw);
@@ -573,29 +574,34 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 		appendBinaryStringInfo(raw, (const char *) &rel_del, sizeof(rel_del));
 	}
 
-	alg = pick_stage_alg();
-	*hdr = (StageChunkHdr) {.raw_len = (uint32) raw->len,.nrows = nrows,.ndels = (uint32) ndels,.alg = SIFT_CC_ALG_NONE};
-	if (alg != SIFT_CC_ALG_NONE && raw->len >= 64)
+	*hdr = (StageChunkHdr) {.raw_len = (uint32) raw->len,.nrows = nrows,.ndels = (uint32) ndels,
+		.alg = SIFT_CC_ALG_NONE,.comp_len = (uint32) raw->len};
+	if (raw->len >= 64 && sift_colz_available(SIFT_CC_ALG_LZ4))
 	{
-		Size		bound = sift_colz_bound(alg, (Size) raw->len);
+		Size		clen = compress_stage(SIFT_CC_ALG_LZ4, raw, comp_tmp);
 
-		if (bound > 0 && bound <= MaxAllocSize)
+		if (clen > 0 && clen * 20 < (Size) raw->len * 19)
 		{
-			Size		clen;
-
-			enlargeStringInfo(comp_tmp, (int) bound);
-			clen = sift_colz_compress(alg, 1, raw->data, (Size) raw->len, comp_tmp->data, bound);
-			if (clen > 0 && clen * 20 < (Size) raw->len * 19)
-			{
-				hdr->alg = (uint8) alg;
-				hdr->comp_len = (uint32) clen;
-				appendBinaryStringInfo(payloads, comp_tmp->data, (int) clen);
-				return;
-			}
+			hdr->alg = SIFT_CC_ALG_LZ4;
+			hdr->comp_len = (uint32) clen;
+			appendBinaryStringInfo(payloads, comp_tmp->data, (int) clen);
 		}
 	}
-	hdr->comp_len = (uint32) raw->len;
-	appendBinaryStringInfo(payloads, raw->data, raw->len);
+	/* Use the entropy codec when LZ4 leaves more than a quarter of the slice for the spill. */
+	if (raw->len >= 64 && hdr->comp_len > (uint32) raw->len / 4 && sift_colz_available(SIFT_CC_ALG_ZSTD))
+	{
+		Size		clen = compress_stage(SIFT_CC_ALG_ZSTD, raw, comp_tmp);
+
+		if (clen > 0 && clen * 20 < (Size) hdr->comp_len * 19)
+		{
+			hdr->alg = SIFT_CC_ALG_ZSTD;
+			hdr->comp_len = (uint32) clen;
+			payloads->len = start;
+			appendBinaryStringInfo(payloads, comp_tmp->data, (int) clen);
+		}
+	}
+	if (hdr->alg == SIFT_CC_ALG_NONE)
+		appendBinaryStringInfo(payloads, raw->data, raw->len);
 }
 
 Size

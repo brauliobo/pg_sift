@@ -131,6 +131,13 @@ typedef struct SiftPartAdmission
 	void	   *arg;
 } SiftPartAdmission;
 
+typedef struct SiftPartWriteOut
+{
+	uint32		total_extents;
+	uint32		extlist_pages;
+	uint64		data_pages;
+} SiftPartWriteOut;
+
 typedef struct SiftPartIn
 {
 	uint32		part_id;
@@ -151,6 +158,7 @@ typedef struct SiftPartIn
 	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 for default */
 	const SiftPartAdmission *admission;
 	bool		compress_sections;
+	SiftPartWriteOut *write_out;
 } SiftPartIn;
 
 /* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */

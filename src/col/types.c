@@ -623,11 +623,12 @@ sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Da
 					/* an array of other dimensions or bounds than one from 1 keeps its image: the lists cannot tell it from the one that is */
 					v->isnull |= (def->flags & SIFT_COLD_NOIMAGE) != 0 && (ARR_NDIM(a) == 0 || (ARR_NDIM(a) == 1 && ARR_LBOUND(a)[0] == 1));
 				}
+				if (sift_col_def_shape(def))
+					sift_col_shape_values(def, PointerGetDatum(image), v);
 			}
-			if (sift_col_def_shape(def))
-				sift_col_shape_values(def, d, v);
 			break;
 		case SIFT_COLT_NUMERIC:
+			d = NumericGetDatum(DatumGetNumeric(d));
 			if (def->store == SIFT_COLS_STR)
 			{
 				int32		dscale;

@@ -42,7 +42,13 @@ sift_manifest_new_gen(Relation rel, uint32 n)
 }
 
 uint64
+sift_manifest_new_part_ids(Relation rel, int n)
+{
+	return bump_counter(rel, true, n);
+}
+
+uint64
 sift_manifest_new_part_id(Relation rel)
 {
-	return bump_counter(rel, true, 1);
+	return sift_manifest_new_part_ids(rel, 1);
 }

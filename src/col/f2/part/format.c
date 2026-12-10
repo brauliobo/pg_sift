@@ -574,6 +574,12 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	}
 
 	result = part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);
+	if (in->write_out != NULL)
+		*in->write_out = (SiftPartWriteOut) {
+			.total_extents = next,
+			.extlist_pages = (next - ninline + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP,
+			.data_pages = wide_mode ? SIFT_PAYLOAD_PAGES(wmeta.phys_bytes) : npages
+		};
 	pfree(in);
 	return result;
 }

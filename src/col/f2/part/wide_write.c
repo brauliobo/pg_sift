@@ -32,6 +32,7 @@ typedef struct WideSpool
 	char	   *mem;
 	Size		len;
 	Size		cap;
+	Size		mem_limit;
 } WideSpool;
 
 static void
@@ -43,7 +44,7 @@ wide_spool_write(WideSpool *sp, const void *src, uint32 len, int *fileno, off_t 
 		BufFileWrite(sp->file, src, len);
 		return;
 	}
-	if (sp->len + len > SIFT_WIDE_MEM_SPOOL_BYTES && temp_file_limit != 0)
+	if (sp->len + len > sp->mem_limit && temp_file_limit != 0)
 	{
 		sp->file = BufFileCreateTemp(false);
 		if (sp->len > 0)
@@ -72,6 +73,8 @@ wide_spool_write(WideSpool *sp, const void *src, uint32 len, int *fileno, off_t 
 			ncap *= 2;
 		if (ncap < need)
 			ncap = need;
+		if (temp_file_limit != 0)
+			ncap = Min(ncap, sp->mem_limit);
 		sp->mem = sp->mem ? repalloc(sp->mem, ncap) : palloc(ncap);
 		sp->cap = ncap;
 	}
@@ -108,6 +111,7 @@ typedef struct WideStreamWriter
 	char	   *raw_buf;
 	uint32		raw_len;
 	uint32		raw_cap;
+	bool		compress_block;
 	WideTmpBlock *blocks;
 	uint32		nblocks;
 	uint32		blocks_cap;
@@ -123,7 +127,6 @@ wsw_init(WideStreamWriter *w, uint32 stream_id)
 static void
 wsw_flush_block(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_cap)
 {
-	bool		use_lz4 = sift_colz_available(SIFT_CC_ALG_LZ4);
 	const void *src = w->raw_buf;
 	uint32		store_len = w->raw_len;
 	uint16		alg = SIFT_CC_ALG_NONE;
@@ -132,7 +135,7 @@ wsw_flush_block(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_c
 
 	if (w->raw_len == 0)
 		return;
-	if (use_lz4 && w->raw_len >= 128)
+	if (w->compress_block && w->raw_len >= 128 && sift_colz_available(SIFT_CC_ALG_LZ4))
 	{
 		Size		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 1, w->raw_buf, w->raw_len, comp_buf, comp_cap);
 
@@ -164,10 +167,11 @@ wsw_flush_block(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_c
 	};
 	w->payload_len += store_len;
 	w->raw_len = 0;
+	w->compress_block = false;
 }
 
 static void
-wsw_append(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_cap, const void *data, uint64 len)
+wsw_append(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_cap, const void *data, uint64 len, bool compressed)
 {
 	const char *p = data;
 
@@ -187,6 +191,7 @@ wsw_append(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_cap, c
 		}
 		memcpy(w->raw_buf + w->raw_len, p, take);
 		w->raw_len += take;
+		w->compress_block |= !compressed;
 		w->raw_bytes += take;
 		p += take;
 		len -= take;
@@ -419,7 +424,8 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 	Size		comp_cap = Max((Size) SIFT_WIDE_BLOCK_SIZE + 1024, sift_colz_bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE));
 	char	   *comp_buf;
 	pg_crc32c	gran_crc;
-	WideSpool	spool = {0};
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8);
+	WideSpool	spool = {.mem_limit = Min(SIFT_WIDE_MEM_SPOOL_BYTES, budget)};
 	WidePageEmitter wpe;
 	volatile bool admitted = false;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift wide write");
@@ -435,8 +441,6 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 		uint32		fixed,
 					ninline;
 
-		if (stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES && temp_file_limit != 0)
-			spool.file = BufFileCreateTemp(false);
 		comp_buf = palloc(comp_cap);
 		wsw_init(&hdr_w, SIFT_WIDE_STREAM_HDR);
 		col_w = palloc0((Size) nstreams * sizeof(WideStreamWriter));
@@ -455,7 +459,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 				continue;
 			nongran[n_nongran++] = (SiftWideNonGranSeg) {dir[i].off, secs[i].len, hdr_w.raw_bytes};
 			if (secs[i].fill == NULL)
-				wsw_append(&hdr_w, &spool, comp_buf, comp_cap, secs[i].data, secs[i].len);
+				wsw_append(&hdr_w, &spool, comp_buf, comp_cap, secs[i].data, secs[i].len, false);
 			else
 			{
 				pg_crc32c	scrc;
@@ -470,7 +474,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 					secs[i].fill(secs[i].fill_arg, off, take, fbuf);
 					MemoryContextSwitchTo(scratch);
 					COMP_CRC32C(scrc, fbuf, take);
-					wsw_append(&hdr_w, &spool, comp_buf, comp_cap, fbuf, take);
+					wsw_append(&hdr_w, &spool, comp_buf, comp_cap, fbuf, take, false);
 					off += take;
 				}
 				FIN_CRC32C(scrc);
@@ -515,7 +519,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 			if (hdr_len > gd->data_len || gh->nchunks > nstreams)
 				SIFT_SEG_CORRUPT(rel, in->part_gen, "Wide write: granule %u header invalid (%u > %u).", g, hdr_len, gd->data_len);
 			gidx[g] = (SiftWideGranIdx) {dir[gran_idx].off + gd->data_off, hdr_w.raw_bytes, gd->data_len, hdr_len, g_chunk_base, 0};
-			wsw_append(&hdr_w, &spool, comp_buf, comp_cap, rec, hdr_len);
+			wsw_append(&hdr_w, &spool, comp_buf, comp_cap, rec, hdr_len, false);
 			for (uint32 c = 0; c < gh->nchunks; c++)
 			{
 				const SiftChunkRef *cr = &gh->chunks[c];
@@ -531,7 +535,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 						: MemoryContextAlloc(scratch, (Size) chunks_cap * sizeof(SiftWideChunkLoc));
 				}
 				chunks[n_chunks++] = (SiftWideChunkLoc) {cr->off, cr->len, col_w[c].raw_bytes, (uint16) c, 0, 0};
-				wsw_append(&col_w[c], &spool, comp_buf, comp_cap, rec + cr->off, cr->len);
+				wsw_append(&col_w[c], &spool, comp_buf, comp_cap, rec + cr->off, cr->len, (cr->flags & SIFT_CHUNK_COMPRESSED) != 0);
 				g_stored++;
 			}
 			for (uint32 i = 1; i < g_stored; i++)

@@ -267,8 +267,7 @@ test_stage_slice_and_cursor_zero_alloc_emit(void)
 	memcpy(&shdr, slice_buf.data, sizeof(shdr));
 	SIFT_CHECK(shdr.magic == STAGE_SLICE_MAGIC && shdr.nrows == NROWS && shdr.nchunks >= 1);
 	memcpy(&chdr, slice_buf.data + sizeof(shdr), sizeof(chdr));
-	/* Single-pass Zstd-1 should be chosen when Zstd is available, and raw_len stays compact with narrow child encoding */
-	SIFT_CHECKF(chdr.alg == SIFT_CC_ALG_ZSTD, "expected single-pass ZSTD-1 stage chunk, got alg=%u", chdr.alg);
+	SIFT_CHECKF(chdr.alg == SIFT_CC_ALG_LZ4, "expected LZ4 stage chunk, got alg=%u", chdr.alg);
 	SIFT_CHECKF(chdr.raw_len < (uint32) (NROWS * 24),
 				"expected narrow-int child/group encoding to keep raw_len compact, got %u bytes for %d rows",
 				chdr.raw_len, NROWS);

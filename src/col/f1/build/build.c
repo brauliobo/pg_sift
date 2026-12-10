@@ -211,7 +211,7 @@ build_index(Relation heap, Relation index, IndexInfo *info)
 	sift_colb_peak_begin();
 #endif
 	sift_col_auto_arrlen(index);
-	sift_col_auto_paths(heap, index);
+	sift_col_auto_paths(heap, index, NULL);
 	sift_col_auto_cube(heap, index);
 	sift_col_auto_rows(heap, index);
 	chosen = sift_col_auto_keys(heap, index);

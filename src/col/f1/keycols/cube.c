@@ -210,59 +210,75 @@ arr_set_add(ArrSet *s, uint64 h)
 }
 
 static void
+arr_row(TupleTableSlot *slot, ArrCand *cand, int n, MemoryContext row_cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(row_cx);
+
+	CHECK_FOR_INTERRUPTS();
+	for (int k = 0; k < n; k++)
+	{
+		ArrCand    *c = &cand[k];
+		bool		isnull;
+		Datum		d = slot_getattr(slot, c->hatt, &isnull);
+		ArrayType  *a;
+		bool		byval = get_typbyval(c->elem);
+		ArrayIterator it;
+		Datum		val;
+
+		c->seen++;
+		if (isnull)
+			continue;
+		a = DatumGetArrayTypeP(d);
+		c->rows++;
+		c->bytes += VARSIZE(a);
+		arr_set_add(&c->arrs, DatumGetUInt64(hash_any_extended((unsigned char *) a, VARSIZE(a), 0)));
+		/* the elements one at a time: an array of a gigabyte holds more of them than a Datum array may */
+		it = array_create_iterator(a, 0, NULL);
+		while (c->els.n < ARR_SAMPLE_ELEMS && array_iterate(it, &val, &isnull))
+		{
+			c->elems++;
+			if (isnull)
+				continue;
+			if (byval)
+				arr_set_add(&c->els, sift_fib64((uint64) DatumGetInt64(val)));
+			else
+			{
+				text	   *t = DatumGetTextPP(val);
+
+				arr_set_add(&c->els, DatumGetUInt64(hash_any_extended((unsigned char *) VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t), 0)));
+			}
+		}
+		array_free_iterator(it);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(row_cx);
+}
+
+static void
 arr_stretch(Relation heap, BlockNumber start, BlockNumber len, ArrCand *cand, int n, uint32 quota, MemoryContext row_cx)
 {
 	TableScanDesc scan = table_beginscan_strat(heap, GetActiveSnapshot(), 0, NULL, true, false);
 	TupleTableSlot *slot = table_slot_create(heap, NULL);
-	uint32		got = 0;
 
 	heap_setscanlimits(scan, start, len);
-	while (got < quota && table_scan_getnextslot(scan, ForwardScanDirection, slot))
-	{
-		MemoryContext old = MemoryContextSwitchTo(row_cx);
-
-		CHECK_FOR_INTERRUPTS();
-		got++;
-		for (int k = 0; k < n; k++)
-		{
-			ArrCand    *c = &cand[k];
-			bool		isnull;
-			Datum		d = slot_getattr(slot, c->hatt, &isnull);
-			ArrayType  *a;
-			bool		byval = get_typbyval(c->elem);
-			ArrayIterator it;
-			Datum		val;
-
-			c->seen++;
-			if (isnull)
-				continue;
-			a = DatumGetArrayTypeP(d);
-			c->rows++;
-			c->bytes += VARSIZE(a);
-			arr_set_add(&c->arrs, DatumGetUInt64(hash_any_extended((unsigned char *) a, VARSIZE(a), 0)));
-			/* the elements one at a time: an array of a gigabyte holds more of them than a Datum array may */
-			it = array_create_iterator(a, 0, NULL);
-			while (c->els.n < ARR_SAMPLE_ELEMS && array_iterate(it, &val, &isnull))
-			{
-				c->elems++;
-				if (isnull)
-					continue;
-				if (byval)
-					arr_set_add(&c->els, sift_fib64((uint64) DatumGetInt64(val)));
-				else
-				{
-					text	   *t = DatumGetTextPP(val);
-
-					arr_set_add(&c->els, DatumGetUInt64(hash_any_extended((unsigned char *) VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t), 0)));
-				}
-			}
-			array_free_iterator(it);
-		}
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(row_cx);
-	}
+	for (uint32 r = 0; r < quota && table_scan_getnextslot(scan, ForwardScanDirection, slot); r++)
+		arr_row(slot, cand, n, row_cx);
 	ExecDropSingleTupleTableSlot(slot);
 	table_endscan(scan);
+}
+
+static void
+arr_sample(Relation heap, const SiftColSample *sample, ArrCand *cand, int n, MemoryContext row_cx)
+{
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsHeapTuple);
+	int			rows = Min(sample->nrows, ARR_SAMPLE_ROWS);
+
+	for (int r = 0; r < rows; r++)
+	{
+		ExecStoreHeapTuple(sample->rows[(uint64) r * sample->nrows / rows].tuple, slot, false);
+		arr_row(slot, cand, n, row_cx);
+	}
+	ExecDropSingleTupleTableSlot(slot);
 }
 
 /* the type name a path spec gives the elements */
@@ -298,7 +314,7 @@ arr_both_pays(Relation heap, const ArrCand *c, double growth)
  * The arrays of the index that get their elements, from a sample of the table: appends 'col[] type' to spec and the names to added.
  */
 void
-keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringInfo only, StringInfo both)
+keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringInfo only, StringInfo both, const SiftColSample *sample)
 {
 	ArrCand		cand[ARR_MAX_CANDS];
 	int			n = 0;
@@ -325,14 +341,16 @@ keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringI
 	if (n == 0)
 		return;
 	row_cx = AllocSetContextCreate(CurrentMemoryContext, "sift array sample row", ALLOCSET_DEFAULT_SIZES);
-	for (int st = 0; st < nst; st++)
-	{
-		BlockNumber start,
-					len;
+	if (sample != NULL)
+		arr_sample(heap, sample, cand, n, row_cx);
+	else
+		for (int st = 0; st < nst; st++)
+		{
+			BlockNumber start, len;
 
-		cube_stretch_at(nblocks, nst, st, &start, &len);
-		arr_stretch(heap, start, len, cand, n, ARR_SAMPLE_ROWS / nst, row_cx);
-	}
+			cube_stretch_at(nblocks, nst, st, &start, &len);
+			arr_stretch(heap, start, len, cand, n, ARR_SAMPLE_ROWS / nst, row_cx);
+		}
 	MemoryContextDelete(row_cx);
 	base = keycols_est_index_bytes(heap, index);
 	for (int k = 0; k < n; k++)

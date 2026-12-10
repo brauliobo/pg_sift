@@ -434,75 +434,106 @@ emit(Ctx *cx, SNode *n, const char *prefix, bool group, int steps, int max_bytes
 	}
 }
 
+static bool
+suggest_doc(Ctx *cx, SNode *root, TupleTableSlot *slot, AttrNumber attno, MemoryContext doc_cx)
+{
+	bool		isnull;
+	Datum		d = slot_getattr(slot, attno, &isnull);
+	MemoryContext old;
+	JsonbIterator *it;
+	JsonbValue	v;
+	JsonbIteratorToken tok;
+
+	CHECK_FOR_INTERRUPTS();
+	if (isnull)
+		return false;
+	old = MemoryContextSwitchTo(doc_cx);
+	it = JsonbIteratorInit(&DatumGetJsonbP(d)->root);
+	tok = JsonbIteratorNext(&it, &v, false);
+	if (tok == WJB_BEGIN_OBJECT || tok == WJB_BEGIN_ARRAY)
+	{
+		root->seen++;
+		root->nobj += tok == WJB_BEGIN_OBJECT;
+		root->narr += tok == WJB_BEGIN_ARRAY;
+		container(cx, root, &it, tok == WJB_BEGIN_OBJECT, 1);
+		cx->docs++;
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(doc_cx);
+	return tok == WJB_BEGIN_OBJECT || tok == WJB_BEGIN_ARRAY;
+}
+
+static void
+suggest_sample(Ctx *cx, SNode *root, Relation heap, AttrNumber attno, int count,
+			   MemoryContext doc_cx, const SiftColSample *sample)
+{
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsHeapTuple);
+	int			quota = (count + Max(sample->nranges, 1) - 1) / Max(sample->nranges, 1);
+	int			range = -1, got = 0;
+
+	for (int i = 0; i < sample->nrows && cx->docs < count; i++)
+	{
+		const SiftColSampleRow *row = &sample->rows[i];
+
+		if (row->range != range)
+		{
+			range = row->range;
+			got = 0;
+		}
+		if (got < quota)
+		{
+			ExecStoreHeapTuple(row->tuple, slot, false);
+			got += suggest_doc(cx, root, slot, attno, doc_cx);
+		}
+	}
+	ExecDropSingleTupleTableSlot(slot);
+}
+
+static void
+suggest_heap(Ctx *cx, SNode *root, Relation rel, AttrNumber attno, int count, MemoryContext doc_cx)
+{
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	bool		heap = rel->rd_tableam == GetHeapamTableAmRoutine();
+	int			nchunks = heap ? (int) Min(SAMPLE_CHUNKS, nblocks) : 1;
+	Snapshot	snap = GetActiveSnapshot();
+	TupleTableSlot *slot = table_slot_create(rel, NULL);
+
+	for (int c = 0; c < nchunks && cx->docs < count; c++)
+	{
+		BlockNumber start = (BlockNumber) ((uint64) c * nblocks / nchunks),
+					len = Min(CHUNK_BLOCKS, Max(1, nblocks / nchunks));
+		int			quota = (count + nchunks - 1) / nchunks, got = 0;
+		TableScanDesc scan = table_beginscan_strat(rel, snap, 0, NULL, true, false);
+
+		if (heap)
+			heap_setscanlimits(scan, start, len);
+		while (got < quota && table_scan_getnextslot(scan, ForwardScanDirection, slot))
+			got += suggest_doc(cx, root, slot, attno, doc_cx);
+		table_endscan(scan);
+	}
+	ExecDropSingleTupleTableSlot(slot);
+}
+
 /*
  * The spec of column col (attribute attno of heap) read from sample of its documents; NULL when no key qualifies. *ncols and *ngroups count what earlier calls
  * of the same index took of the limits of a spec. The caller holds a lock and a snapshot.
  */
 char *
-sift_col_suggest_spec(Relation rel, AttrNumber attno, const char *col, int sample, int *ncols, int *ngroups)
+sift_col_suggest_spec(Relation rel, AttrNumber attno, const char *col, int count, int *ncols, int *ngroups, const SiftColSample *sample)
 {
 	Ctx			cx = {.tree = sift_mem_allocset_create(CurrentMemoryContext, "sift suggest paths"), .ncols = *ncols, .ngroups = *ngroups};
 	MemoryContext doc_cx = AllocSetContextCreate(CurrentMemoryContext, "sift suggest document", ALLOCSET_SMALL_SIZES);
 	SNode	   *root;
-	BlockNumber nblocks;
-	bool		heap;
-	int			nchunks;
-	Snapshot	snap;
-	TupleTableSlot *slot;
 	StringInfoData out;
 	char	   *result;
 
 	sift_mem_init_sub(&cx.mt, "col_suggest", cx.tree, false, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1));
 	root = node_new(&cx, NULL);
 	cx.sink = node_new(&cx, NULL);
-	nblocks = RelationGetNumberOfBlocks(rel);
-	/* stretches of blocks are a heap's: another table access method is read by one scan from its start, up to the sample */
-	heap = rel->rd_tableam == GetHeapamTableAmRoutine();
-	nchunks = heap ? (int) Min(SAMPLE_CHUNKS, nblocks) : 1;
-	snap = GetActiveSnapshot();
-	slot = table_slot_create(rel, NULL);
-	for (int c = 0; c < nchunks && cx.docs < (uint32) sample; c++)
-	{
-		BlockNumber start = (BlockNumber) ((uint64) c * nblocks / nchunks),
-					len = Min(CHUNK_BLOCKS, Max(1, nblocks / nchunks));
-		uint32		quota = (uint32) ((sample + nchunks - 1) / nchunks),
-					got = 0;
-		TableScanDesc scan = table_beginscan_strat(rel, snap, 0, NULL, true, false);
-
-		if (heap)
-			heap_setscanlimits(scan, start, len);
-		while (got < quota && table_scan_getnextslot(scan, ForwardScanDirection, slot))
-		{
-			bool		isnull;
-			Datum		d = slot_getattr(slot, attno, &isnull);
-			MemoryContext old;
-			Jsonb	   *jb;
-			JsonbIterator *it;
-			JsonbValue	v;
-			JsonbIteratorToken tok;
-
-			CHECK_FOR_INTERRUPTS();
-			if (isnull)
-				continue;
-			old = MemoryContextSwitchTo(doc_cx);
-			jb = DatumGetJsonbP(d);
-			it = JsonbIteratorInit(&jb->root);
-			tok = JsonbIteratorNext(&it, &v, false);
-			if (tok == WJB_BEGIN_OBJECT || tok == WJB_BEGIN_ARRAY)
-			{
-				root->seen++;
-				root->nobj += tok == WJB_BEGIN_OBJECT;
-				root->narr += tok == WJB_BEGIN_ARRAY;
-				container(&cx, root, &it, tok == WJB_BEGIN_OBJECT, 1);
-				cx.docs++;
-				got++;
-			}
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(doc_cx);
-		}
-		table_endscan(scan);
-	}
-	ExecDropSingleTupleTableSlot(slot);
+	if (sample != NULL)
+		suggest_sample(&cx, root, rel, attno, count, doc_cx, sample);
+	else
+		suggest_heap(&cx, root, rel, attno, count, doc_cx);
 	initStringInfo(&out);
 	{
 		StringInfoData col_prefix;
@@ -562,7 +593,7 @@ sift_col_suggest_paths(PG_FUNCTION_ARGS)
 	if (sift_attr_is_virtual(TupleDescAttr(RelationGetDescr(rel), attno - 1)))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("column \"%s\" is a virtual generated column: no row stores its documents", col),
 						errhint("Ask for the paths of the column it is computed from.")));
-	result = sift_col_suggest_spec(rel, attno, col, sample, &ncols, &ngroups);
+	result = sift_col_suggest_spec(rel, attno, col, sample, &ncols, &ngroups, NULL);
 	/* the answer is a spec the option accepts: a spec the parser refuses is a bug here, not in the documents */
 	if (result != NULL)
 		(void) sift_shred_spec_parse(result);

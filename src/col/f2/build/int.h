@@ -71,4 +71,16 @@ struct SiftF2Build
 };
 typedef struct SiftF2Build BuildState;
 
+static inline bool
+sift_f2_build_needs_stage(const SiftF2Build *bs, const IndexInfo *info)
+{
+	return bs->ranges > 1 || info->ii_Unique;
+}
+
+static inline bool
+sift_f2_build_needs_unique_sort(const SiftF2Build *bs)
+{
+	return bs->index->rd_index->indisunique && !sift_f2_unique_order_matches(bs->index, bs->f);
+}
+
 #endif							/* SIFT_F2_BUILD_INT_H */

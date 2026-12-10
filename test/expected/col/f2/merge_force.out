@@ -11,7 +11,8 @@ SET max_parallel_workers_per_gather = 0;
 CREATE TABLE mf (id int, grp int, items jsonb) WITH (autovacuum_enabled = off);
 INSERT INTO mf SELECT g, g % 7, jsonb_build_array(jsonb_build_object('kind', 'k' || g % 5, 'qty', g % 9), jsonb_build_object('kind', 'k' || g % 3, 'qty', g % 4))
 FROM generate_series(1, 6000) g;
-CREATE INDEX mf_col ON mf USING sift_col (id, grp, items) WITH (paths = 'items[]{kind text, qty int4}');
+CREATE INDEX mf_col ON mf USING sift_col (id, grp, items)
+WITH (paths = 'items[]{kind text, qty int4}', preagg = 'rollup(items[].kind)');
 INSERT INTO mf SELECT g, g % 7, jsonb_build_array(jsonb_build_object('kind', 'k1', 'qty', 1)) FROM generate_series(6001, 6300) g;
 SELECT sift.promote('mf_col') >= 0 AS promoted;
  promoted 

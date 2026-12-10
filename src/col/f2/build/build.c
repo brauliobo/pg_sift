@@ -7,15 +7,19 @@
 #include "col/granule/granule.h"
 
 #include "access/htup_details.h"
+#include "access/table.h"
 #include "access/tableam.h"
 #include "access/xact.h"
+#include "access/xlog.h"
 #include "catalog/index.h"
 #include "datatype/timestamp.h"
+#include "executor/executor.h"
 #include "storage/bufmgr.h"
 #include "storage/fd.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
+#include "utils/pg_lsn.h"
 
 #include "col/f2/f2.h"
 #include "col/f2/heap_probe.h"
@@ -345,10 +349,7 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool tupl
 	}
 }
 
-typedef struct BuildKey
-{
-	uint8		bytes[SIFT_BOUND_BYTES];
-} BuildKey;
+typedef uint8 BuildKey[SIFT_BOUND_BYTES];
 
 static int
 build_key_cmp(const void *a, const void *b)
@@ -360,78 +361,85 @@ typedef struct BuildSample
 {
 	BuildState *bs;
 	BuildKey   *split_keys;
-	BuildKey   *full_keys;
 	SiftRowBuf *rb;
 	Size		rb_cap;
 	int			n;
-	int			limit;
 	int			cur_range;
 	int			nranges;
-	bool		range_has_row[SIFT_BUILD_SAMPLE_RANGES];
-	BuildKey	range_first[SIFT_BUILD_SAMPLE_RANGES];
-	BuildKey	range_last[SIFT_BUILD_SAMPLE_RANGES];
+	int			last_range;
+	int			inversions;
+	bool		boundary_inversion;
+	BuildKey	last;
+	IndexInfo  *info;
+	EState	   *estate;
+	ExprContext *econtext;
+	ExprState  *qual;
 } BuildSample;
 
 static void
-sample_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive pg_attribute_unused(), void *arg)
+sample_cb(BuildSample *sample, ItemPointer tid, const Datum *values, const bool *isnull)
 {
-	BuildSample *sample = arg;
 	BuildState *bs = sample->bs;
 	SiftPartSpec spec = bs->f->spec;
-	uint8		full_key[SIFT_BOUND_BYTES];
-	uint64		range_cap;
+	BuildKey	key;
+	uint64		range_cap = (uint64) sample->rb_cap * (sample->cur_range + 1) / sample->nranges;
 
-	if (sample->n >= sample->limit)
-		return;
-	range_cap = (uint64) sample->rb_cap * (uint64) (sample->cur_range + 1) / (uint64) sample->nranges;
 	if (sample->rb->mem_bytes < range_cap && !sift_rowbuf_at_cap(sample->rb, 0))
 	{
-		sift_f2_row(index, bs->f, bs->rowcxt, tid, values, isnull, bs->cells, bs->elem, full_key);
-		sift_rowbuf_add(sample->rb, sift_f2_tid(tid), FrozenTransactionId, 0, 0, full_key,
-						bs->cells, (const SiftCell *const *) bs->elem);
+		sift_f2_row(bs->index, bs->f, bs->rowcxt, tid, values, isnull, bs->cells, bs->elem, key);
+		sift_rowbuf_add(sample->rb, sift_f2_tid(tid), FrozenTransactionId, 0, 0, key, bs->cells, (const SiftCell *const *) bs->elem);
 	}
 	else
-		sift_f2_key_of(sift_col_rel(index), bs->f, bs->cells, tid, values, isnull, full_key);
-
-	memcpy(sample->full_keys[sample->n].bytes, full_key, SIFT_BOUND_BYTES);
-	if (!sample->range_has_row[sample->cur_range])
+		sift_f2_key_of(sift_col_rel(bs->index), bs->f, bs->cells, tid, values, isnull, key);
+	if (sample->n > 0 && build_key_cmp(key, sample->last) < 0)
 	{
-		sample->range_has_row[sample->cur_range] = true;
-		memcpy(sample->range_first[sample->cur_range].bytes, full_key, SIFT_BOUND_BYTES);
+		sample->inversions++;
+		sample->boundary_inversion |= sample->last_range != sample->cur_range;
 	}
-	memcpy(sample->range_last[sample->cur_range].bytes, full_key, SIFT_BOUND_BYTES);
+	memcpy(sample->last, key, sizeof(key));
+	sample->last_range = sample->cur_range;
 	spec.nsort = 1;
-	sift_row_key_prefix(&spec, bs->cells, sample->split_keys[sample->n].bytes);
-	sample->n++;
+	sift_row_key_prefix(&spec, bs->cells, sample->split_keys[sample->n++]);
 	MemoryContextReset(bs->rowcxt);
 }
 
 static bool
-sample_is_monotonic(const BuildSample *sample)
+sample_slot(TupleTableSlot *slot, int range, void *arg)
 {
-	int			inversions = 0;
-	int			boundary_inversions = 0;
-	bool		have_prev = false;
-	BuildKey	prev_last = {0};
+	BuildSample *sample = arg;
+	Datum		values[INDEX_MAX_KEYS];
+	bool		isnull[INDEX_MAX_KEYS];
 
-	if (sample->n < 2)
-		return true;
-	for (int i = 1; i < sample->n; i++)
-	{
-		if (build_key_cmp(&sample->full_keys[i], &sample->full_keys[i - 1]) < 0)
-			inversions++;
-	}
-	for (int r = 0; r < sample->nranges; r++)
-	{
-		if (!sample->range_has_row[r])
-			continue;
-		if (have_prev && build_key_cmp(&sample->range_first[r], &prev_last) < 0)
-			boundary_inversions++;
-		prev_last = sample->range_last[r];
-		have_prev = true;
-	}
-	return boundary_inversions == 0 && inversions * 200 <= sample->n;
+	sample->econtext->ecxt_scantuple = slot;
+	ResetExprContext(sample->econtext);
+	if (!ExecQual(sample->qual, sample->econtext))
+		return false;
+	FormIndexDatum(sample->info, slot, sample->estate, values, isnull);
+	sample->cur_range = range;
+	sample_cb(sample, &slot->tts_tid, values, isnull);
+	return true;
 }
+
+#ifdef SIFT_TESTING
+static Size last_sample_bytes;
+static XLogRecPtr last_build_init_lsn;
+
+PG_FUNCTION_INFO_V1(sift_test_build_sample_bytes);
+
+Datum
+sift_test_build_sample_bytes(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64(last_sample_bytes);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_build_init_lsn);
+
+Datum
+sift_test_build_init_lsn(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_LSN(last_build_init_lsn);
+}
+#endif
 
 static double
 build_part_target_bytes(Size budget)
@@ -478,20 +486,34 @@ build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, S
 	return Min(target, max_parts);
 }
 
-static void
-build_ranges(BuildState *bs, IndexInfo *info)
+static SiftColSample
+build_sample_plan(Relation heap, Size budget)
 {
-	BlockNumber pages;
-	double		tuples,
-				allvisfrac;
-	int			capacity,
-				ranges,
-				target;
-	MemoryContext sample_cx,
-				old;
-	BuildSample sample = {0};
-	uint64		used_mem;
-	Size		comp_len;
+	SiftColSample sample = {0};
+	double		allvisfrac;
+	BlockNumber toast_pages = 0;
+
+	table_relation_estimate_size(heap, NULL, &sample.pages, &sample.tuples, &allvisfrac);
+	sample.pages = RelationGetNumberOfBlocks(heap);
+	if (OidIsValid(heap->rd_rel->reltoastrelid))
+	{
+		Relation	toast = table_open(heap->rd_rel->reltoastrelid, AccessShareLock);
+
+		toast_pages = RelationGetNumberOfBlocks(toast);
+		table_close(toast, AccessShareLock);
+	}
+	sample.capacity = build_sample_capacity(((double) sample.pages + toast_pages) * BLCKSZ, budget);
+	sample.nranges = Min(sample.pages, SIFT_BUILD_SAMPLE_RANGES);
+	return sample;
+}
+
+static void
+build_ranges(BuildState *bs, IndexInfo *info, const SiftColSample *plan)
+{
+	double		tuples = plan->tuples;
+	int			capacity = plan->capacity, target;
+	MemoryContext sample_cx, old;
+	BuildSample sample;
 	double		mem_bpr,
 				comp_bpr,
 				est_mem_bytes,
@@ -501,122 +523,93 @@ build_ranges(BuildState *bs, IndexInfo *info)
 				est_spill;
 	Size		pool_cap;
 	SiftF2BuildRange *splits;
+	BuildKey   *bounds;
+	Size		freed;
 
-	if (sift_spec_int_keys(&bs->f->spec) == 0)
-		return;
-	table_relation_estimate_size(bs->heap, NULL, &pages, &tuples, &allvisfrac);
-	pages = RelationGetNumberOfBlocks(bs->heap);
-	if (pages == 0 || tuples < 2)
+	if (sift_spec_int_keys(&bs->f->spec) == 0 || plan->pages == 0 || tuples < 2)
 		return;
 	sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-
-	capacity = build_sample_capacity((double) pages * BLCKSZ, bs->budget);
-	ranges = Min(pages, SIFT_BUILD_SAMPLE_RANGES);
 	sample_cx = sift_mem_allocset_create(bs->cx, "sift f2 build sample");
 	old = MemoryContextSwitchTo(sample_cx);
 	sample = (BuildSample) {
 		.bs = bs,
 		.split_keys = palloc((Size) capacity * sizeof(BuildKey)),
-		.full_keys = palloc((Size) capacity * sizeof(BuildKey)),
 		.rb = sift_rowbuf_new(&bs->f->spec),
-		.rb_cap = Max(bs->budget / 2, (Size) 256 * 1024),
-		.nranges = ranges
+		.rb_cap = Min(bs->budget / 8, (Size) 32 << 20),
+		.nranges = plan->nranges,
+		.info = info,
+		.estate = CreateExecutorState()
 	};
-
-	for (int i = 0; i < ranges; i++)
+	sample.econtext = GetPerTupleExprContext(sample.estate);
+	sample.qual = ExecPrepareQual(info->ii_Predicate, sample.estate);
+	sift_col_sample_visit(bs->heap, plan, sample_slot, &sample);
+	FreeExecutorState(sample.estate);
+	info->ii_ExpressionsState = NIL;
+#ifdef SIFT_TESTING
+	last_sample_bytes = MemoryContextMemAllocated(sample_cx, true);
+#endif
+	if (sample.rb->n > 0 && sample.n >= 2)
 	{
-		BlockNumber start = (uint64) i * pages / ranges;
-		BlockNumber end = (uint64) (i + 1) * pages / ranges;
-		BlockNumber len = (BlockNumber) Min(end - start, Max(1, ceil((double) capacity * pages / (ranges * tuples))));
+		uint64		used_mem = sample.rb->mem_bytes - (uint64) (sample.rb->max - sample.rb->n) * sample.rb->row_slot_bytes;
 
-		sample.cur_range = i;
-		sample.limit = Min(capacity, sample.n + (capacity + ranges - 1) / ranges);
-		(void) table_index_build_range_scan(bs->heap, bs->index, info, false, false, false, start, len, sample_cb, &sample, NULL);
+		mem_bpr = Max(1.0, (double) used_mem / sample.rb->n);
+		sift_rowbuf_sort(sample.rb, &bs->f->spec);
+		comp_bpr = Max(1.0, (double) sift_f2_stage_measure_slice(sample.rb, &bs->f->spec) / sample.rb->n);
 	}
-	if (sample.rb->n == 0 || sample.n < 2)
-	{
-		Size		freed = sample.rb->mem_bytes;
-
-		sift_rowbuf_free(sample.rb);
-		sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(sample_cx);
-		sift_mem_release_os(freed);
-		return;
-	}
-
-	used_mem = sample.rb->mem_bytes - (uint64) (sample.rb->max - sample.rb->n) * sample.rb->row_slot_bytes;
-	mem_bpr = Max(1.0, (double) used_mem / (double) sample.rb->n);
-	sift_rowbuf_sort(sample.rb, &bs->f->spec);
-	comp_len = sift_f2_stage_measure_slice(sample.rb, &bs->f->spec);
-	comp_bpr = Max(1.0, (double) comp_len / (double) sample.rb->n);
-	{
-		Size		freed = sample.rb->mem_bytes;
-
-		sift_rowbuf_free(sample.rb);
-		sample.rb = NULL;
-		sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
-		sift_mem_release_os(freed);
-	}
-
+	else
+		mem_bpr = comp_bpr = 0;
+	freed = sample.rb->mem_bytes;
+	sift_rowbuf_free(sample.rb);
+	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
+	sift_mem_release_os(freed);
+	if (mem_bpr == 0)
+		goto done;
 	est_mem_bytes = tuples * mem_bpr;
 	est_comp_bytes = tuples * comp_bpr;
 	bs->est_comp_bytes = est_comp_bytes;
-
 	total_work_budget = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) bs->budget * bs->nparticipants);
 	if (est_mem_bytes <= total_work_budget)
-	{
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(sample_cx);
-		return;
-	}
-	if (sample_is_monotonic(&sample))
+		goto done;
+	if (!sample.boundary_inversion && sample.inversions * 200 <= sample.n)
 	{
 #ifdef SIFT_TESTING
 		sift_f2_build_stats_monotonic();
 #endif
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(sample_cx);
-		return;
+		goto done;
 	}
-
 	pool_cap = sift_f2_stage_pool_cap(bs->budget);
 	total_pool_cap = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) pool_cap * bs->nparticipants);
-	/* Add 3 B/row headroom for tid/key delta entropy across full-table slices vs the 16-range clustered sample. */
-	est_spill = Max(0.0, est_comp_bytes * 1.25 + tuples * 3.0 - total_pool_cap);
+	est_spill = Max(0.0, est_comp_bytes * 1.25 + tuples * 3.0 - total_pool_cap); /* 3 B/row for TID and key deltas */
 	if (temp_file_limit >= 0 && est_spill > (double) temp_file_limit * 1024.0)
-	{
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(sample_cx);
-		return;
-	}
-
-	/*
-	 * Calibrate stage Zstd-1 sample size to final cold L2 part size (which adds global
-	 * dicts, FSST/Zstd-3, and FOR/bitpacking) so build_target_parts targets final part size.
-	 */
+		goto done;
 	target = build_target_parts(est_comp_bytes * 0.70, est_mem_bytes, tuples, bs->budget, bs->nparticipants, mem_bpr, capacity);
 	if (target < 2)
-	{
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(sample_cx);
-		return;
-	}
-
-	MemoryContextSwitchTo(old);
-	splits = repalloc0((void *) bs->splits, sizeof(*splits), (Size) target * sizeof(*splits));
-	bs->splits = splits;
+		goto done;
+	bounds = palloc_array(BuildKey, target);
 	qsort(sample.split_keys, sample.n, sizeof(BuildKey), build_key_cmp);
 	for (int i = 1; i < target; i++)
 	{
-		const BuildKey *key = &sample.split_keys[(int) ((int64) i * sample.n / target)];
+		const uint8 *key = sample.split_keys[(int) ((int64) i * sample.n / target)];
+		const uint8 *prev = bs->ranges > 1 ? bounds[bs->ranges - 2] : sample.split_keys[0];
 
-		if (build_key_cmp(key, &sample.split_keys[0]) > 0 && build_key_cmp(key, splits[bs->ranges - 1].lo) > 0)
-			memcpy(splits[bs->ranges++].lo, key->bytes, SIFT_BOUND_BYTES);
+		if (build_key_cmp(key, prev) > 0)
+			memcpy(bounds[bs->ranges++ - 1], key, SIFT_BOUND_BYTES);
 	}
+	if (bs->ranges > 1)
+	{
+		uint64		id = sift_manifest_split_empty(bs->index, bounds, bs->ranges - 1);
+
+		splits = repalloc0((void *) bs->splits, sizeof(*splits), (Size) bs->ranges * sizeof(*splits));
+		bs->splits = splits;
+		for (int i = 1; i < bs->ranges; i++)
+		{
+			splits[i].id = id++;
+			memcpy(splits[i].lo, bounds[i - 1], SIFT_BOUND_BYTES);
+		}
+	}
+done:
+	MemoryContextSwitchTo(old);
 	MemoryContextDelete(sample_cx);
-	for (int i = 1; i < bs->ranges; i++)
-		splits[i].id = sift_manifest_split(bs->index, splits[i - 1].id, splits[i - 1].lo, splits[i].lo);
 }
 
 uint64
@@ -658,8 +651,7 @@ sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 	bs->elem = palloc0(bs->f->ncols * sizeof(SiftCell *));
 	bs->rb = sift_rowbuf_new(&bs->f->spec);
 	bs->runcx = sift_mem_allocset_create(bs->cx, "sift f2 build run");
-	bs->budget = sift_f2_build_budget(nparticipants, index->rd_index->indisunique ? 2 : 1);
-	bs->nparticipants = nparticipants;
+	sift_f2_build_refresh_budget(bs, nparticipants);
 	return bs;
 }
 
@@ -668,7 +660,8 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 {
 	double		reltuples;
 
-	bs->unique = sift_f2_unique_build_begin(bs->heap, bs->index, bs->nparticipants, sort);
+	if (sort != NULL || sift_f2_build_needs_unique_sort(bs))
+		bs->unique = sift_f2_unique_build_begin(bs->heap, bs->index, bs->nparticipants, sort);
 	reltuples = table_index_build_scan(bs->heap, bs->index, info, true, progress, build_cb, bs, scan);
 	if (bs->unique != NULL)
 		sift_f2_unique_build_end(bs->unique, sort != NULL);
@@ -769,23 +762,6 @@ sift_f2_build_end(SiftF2Build *bs)
 	sift_mem_release_os(freed);
 }
 
-/*
- * The options a bare 'auto' stands for, chosen from the rows (written for the rebuilds that follow); AUTO_PENDING when the table had too few rows for the choice or no jsonb document to
- * read paths from. An automatic track_changes is off for a table no statement trigger hears (sift_col_track_deaf), as Format 1 decides it: only a column the user named is an error.
- */
-static uint32
-resolve_auto(Relation heap, Relation index)
-{
-	bool		deferred;
-
-	if (!IsBinaryUpgrade && strcmp(sift_col_options_row_key(index), "auto") == 0 && sift_col_track_deaf(heap) != NULL)
-		sift_col_set_option(index, "track_changes", "off");
-	if (sift_col_paths_redecide(index))
-		sift_col_auto_paths(heap, index);
-	deferred = sift_f2_auto_key_order(heap, index);
-	return deferred || sift_col_rel(index)->paths_pending ? SIFT_META_FLAG_AUTO_PENDING : 0;
-}
-
 static uint32
 meta_flags(const SiftF2Rel *f, uint32 pending)
 {
@@ -863,6 +839,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 
 #ifdef SIFT_TESTING
 	sift_f2_build_stats_reset();
+	last_sample_bytes = 0;
 #endif
 	if (heap->rd_tableam != GetHeapamTableAmRoutine())
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes require a heap table"),
@@ -880,23 +857,38 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_col_building = RelationGetRelid(index);
 	PG_TRY();
 	{
+		Size		budget = sift_f2_build_budget(info->ii_ParallelWorkers + 1, index->rd_index->indisunique ? 2 : 1);
+		SiftColSample plan = {0};
+		MemoryContext sample_cx = sift_mem_allocset_create(cx, "sift f2 auto sample");
+		MemoryContext old = MemoryContextSwitchTo(sample_cx);
 		uint32		pending;
 
-		if (choices.key_order || choices.paths)
+		if (sift_col_key_order_auto_pending(index) || choices.paths)
+		{
 			sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-		pending = resolve_auto(heap, index);
+			plan = build_sample_plan(heap, budget);
+			sift_col_sample_collect(heap, &plan, budget / 4);
+		}
+		pending = sift_f2_resolve_auto(heap, index, &plan);
+		MemoryContextSwitchTo(old);
 		SiftListLookupSource lookup = sift_list_lookup_source(index);
 		sift_list_lookup_ddl(&lookup);
 		bs = sift_f2_build_begin(heap, index, info->ii_ParallelWorkers + 1);
 		bs->derived = sift_derived_list_prepare(index);
 		sift_col_meta_init(index, SIFT_AM_COL, sift_col_track_on(index) ? SIFT_COMPAT_TRACK_DELETES : 0, sift_col_rel(index)->schema->hash, meta_flags(bs->f, pending));
-		build_ranges(bs, info);
+		if (plan.rows == NULL && sift_spec_int_keys(&bs->f->spec) > 0)
+			plan = build_sample_plan(heap, bs->budget);
+		build_ranges(bs, info, &plan);
+		sift_mem_delete_release(sample_cx);
+#ifdef SIFT_TESTING
+		last_build_init_lsn = GetXLogInsertRecPtr();
+#endif
 		sift_f2_progress_heap(heap);
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 		if (!sift_f2_build_par(heap, index, info, bs, res))
 		{
-			sift_f2_build_refresh_budget(bs, 1, index->rd_index->indisunique);
-			if (bs->ranges > 1)
+			sift_f2_build_refresh_budget(bs, 1);
+			if (sift_f2_build_needs_stage(bs, info))
 			{
 				bool		direct_spill = sift_f2_stage_direct_spill(bs->est_comp_bytes, sift_f2_stage_pool_cap(bs->budget));
 
@@ -913,6 +905,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				SiftP1WorkerSummary *p1 = sift_f2_stage_p1_summary(bs->stage);
 				SiftBuildSharedCodecs *sc;
 
+				sift_f2_stage_check_unique(bs->stage, bs);
 				sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 				sc = sift_p1_build_shared_codecs(bs->f, SIFT_BUILD_TIER, &p1, NULL, NULL, 1);
 				sift_f2_stage_set_shared_codecs(bs->stage, sc);
@@ -950,11 +943,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_scope_build(heap, index, fused);
 		sift_f2_progress_scopes_done(heap, index);
 	}
-	/*
-	 * Finish index-local tail work BEFORE sift_scope_resolve() / sift_f2_track_install()
-	 * upgrade relation locks to ShareRowExclusiveLock (make.c / track_hear.c:lock_to_arm),
-	 * and mark swept_start on fresh init so tail_shrink never triggers a full orphan sweep while holding locks.
-	 */
+	/* Finish index-local tail work before scope and tracking upgrade relation locks. */
 	sift_fsm_mark_clean_init(index);
 	if (tiny || sift_f2_scoped(index))
 		(void) sift_compact_pack_tails(index);

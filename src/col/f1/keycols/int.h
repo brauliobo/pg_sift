@@ -62,6 +62,6 @@ extern void	keycols_analyze_if_unknown(Relation heap, Relation index);
 extern bool	keycols_arrays_open(Relation index);
 extern void	keycols_append_name(StringInfo s, const char *name);
 
-extern void	keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringInfo only, StringInfo both);
+extern void	keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringInfo only, StringInfo both, const SiftColSample *sample);
 extern double	keycols_est_col_bytes(Relation heap, const FormData_pg_attribute *att, double d, int32 width);
 #endif	/* SIFT_COL_KEYCOLS_INT_H */

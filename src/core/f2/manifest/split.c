@@ -95,6 +95,46 @@ sift_manifest_split(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	return a.new_id;
 }
 
+typedef struct EmptySplitArg
+{
+	const uint8 (*keys)[SIFT_BOUND_BYTES];
+	int			n;
+	uint64		first_id;
+} EmptySplitArg;
+
+static void
+build_split_empty(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
+{
+	const EmptySplitArg *a = arg;
+	SiftPartitionEntry initial;
+
+	sift_mf_read_leaves(rel, t, 0, 1, ch, a->n);
+	initial = ch->ents[0];
+	SIFT_INVARIANT(t->meta.manifest_version == 1 && ch->nents == 1 && initial.part_id == 1,
+				   "sift: expected a newly initialized manifest");
+	for (int i = 0; i < a->n; i++)
+	{
+		SiftPartitionEntry *ent = &ch->ents[i];
+
+		SIFT_INVARIANT(bound_cmp(a->keys[i], ent->key_lo) > 0 && bound_inf(ent->key_hi), "sift: invalid initial partition bounds");
+		ent[1] = initial;
+		ent[1].part_id = a->first_id + i;
+		memcpy(ent[1].key_lo, a->keys[i], SIFT_BOUND_BYTES);
+		memcpy(ent->key_hi, a->keys[i], SIFT_BOUND_BYTES);
+	}
+	ch->nents += a->n;
+	ch->d_partitions = a->n;
+}
+
+uint64
+sift_manifest_split_empty(Relation rel, const uint8 (*keys)[SIFT_BOUND_BYTES], int n)
+{
+	EmptySplitArg a = {.keys = keys,.n = n,.first_id = sift_manifest_new_part_ids(rel, n)};
+
+	sift_mf_run_change(rel, NULL, 0, build_split_empty, &a, NULL, false);
+	return a.first_id;
+}
+
 typedef struct MergeArg
 {
 	uint64		keep_id;

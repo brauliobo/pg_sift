@@ -604,7 +604,7 @@ sift_col_auto_keys_report(Relation index)
  * key qualifies nothing is written and the build refuses the jsonb column as before.
  */
 void
-sift_col_auto_paths(Relation heap, Relation index)
+sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample)
 {
 	const char *opt = pstrdup(sift_col_options_paths_raw(index));
 	StringInfoData spec;
@@ -623,7 +623,7 @@ sift_col_auto_paths(Relation heap, Relation index)
 
 		if (att->atttypid != JSONBOID || hatt == 0)
 			continue;
-		one = sift_col_suggest_spec(heap, hatt, NameStr(att->attname), SIFT_COL_AUTO_PATHS_SAMPLE, &ncols, &ngroups);
+		one = sift_col_suggest_spec(heap, hatt, NameStr(att->attname), SIFT_COL_AUTO_PATHS_SAMPLE, &ncols, &ngroups, sample);
 		if (one != NULL && spec.len + (spec.len ? 2 : 0) + strlen(one) <= SIFT_SHRED_MAX_SPEC_BYTES)
 			appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", one);
 	}
@@ -636,7 +636,7 @@ sift_col_auto_paths(Relation heap, Relation index)
 		initStringInfo(&arrs);
 		initStringInfo(&only);
 		initStringInfo(&both);
-		keycols_auto_array_specs(heap, index, &arrs, &only, &both);
+		keycols_auto_array_specs(heap, index, &arrs, &only, &both, sample);
 		if (arrs.len > 0 && spec.len + (spec.len ? 2 : 0) + arrs.len <= SIFT_SHRED_MAX_SPEC_BYTES)
 			appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", arrs.data);
 	}

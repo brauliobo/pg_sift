@@ -122,6 +122,7 @@ extern void sift_f2_stage_scan_done(SiftF2Stage *st);
 extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCodecs *sc);
 extern dsa_area *sift_f2_stage_dsa(const SiftF2Stage *st);
 extern SiftP1WorkerSummary *sift_f2_stage_p1_summary(const SiftF2Stage *st);
+extern void sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs);
 extern void sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs);
 extern void sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims);
 extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims *claims);

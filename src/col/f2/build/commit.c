@@ -18,13 +18,6 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 
-int
-sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges)
-{
-	*ranges = bs->splits;
-	return bs->ranges;
-}
-
 void
 sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n)
 {
@@ -39,17 +32,13 @@ sift_f2_build_use_range_out(SiftF2Build *bs, SiftF2BuildRangeOut *out)
 	bs->range_out = out;
 }
 
-double
-sift_f2_build_est_comp_bytes(const SiftF2Build *bs)
-{
-	return bs->est_comp_bytes;
-}
-
 void
-sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique)
+sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants)
 {
+	bool		sort = sift_f2_build_needs_unique_sort(bs);
+
 	bs->nparticipants = nparticipants;
-	bs->budget = sift_f2_build_budget(nparticipants, is_unique ? 2 : 1);
+	bs->budget = sift_f2_build_budget(nparticipants, sort ? 2 : 1);
 }
 
 void
@@ -272,9 +261,9 @@ sift_f2_build_abort_ranged(SiftF2Build *bs)
 {
 	dsa_area   *dsa;
 
-	if (bs == NULL || bs->ranged_committed || bs->ranges <= 1)
+	if (bs == NULL || bs->ranged_committed || bs->stage == NULL)
 		return;
-	dsa = bs->stage != NULL ? sift_f2_stage_dsa(bs->stage) : NULL;
+	dsa = sift_f2_stage_dsa(bs->stage);
 	for (int r = 0; r < bs->ranges; r++)
 	{
 		if (bs->range_out != NULL)
@@ -325,10 +314,11 @@ sift_f2_build_commit_ranged(SiftF2Build *bs)
 {
 	SiftManifestEdit *edits;
 	int			nedits = 0;
-	dsa_area   *dsa = bs->stage != NULL ? sift_f2_stage_dsa(bs->stage) : NULL;
+	dsa_area   *dsa;
 
-	if (bs->ranges <= 1)
+	if (bs->stage == NULL)
 		return false;
+	dsa = sift_f2_stage_dsa(bs->stage);
 	edits = palloc0((Size) bs->ranges * sizeof(SiftManifestEdit));
 	for (int r = 0; r < bs->ranges; r++)
 	{

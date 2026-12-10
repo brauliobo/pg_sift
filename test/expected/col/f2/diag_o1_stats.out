@@ -41,7 +41,7 @@ SELECT i, date '2025-01-01' + (i % 90),
        'code-' || lpad((i % 4500)::text, 5, '0') || '-' || repeat('x', 24),
        i % 100, repeat('p', 64)
 FROM generate_series(1, 17000) i;
-CREATE INDEX facts_idx ON facts USING sift_col (entity_id, event_date, code, metrics);
+CREATE INDEX facts_idx ON facts USING sift_col (entity_id, event_date, code, metrics) WITH (preagg = 'cube(metrics)');
 VACUUM (FREEZE, ANALYZE) facts;
 -- Warm relcache and plan snapshot before measuring diagnostic buffer fetches
 SELECT count(*) FROM sift.col_leaves('facts_idx');

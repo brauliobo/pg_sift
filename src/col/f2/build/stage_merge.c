@@ -14,6 +14,7 @@
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
 
+#include "col/f2/build/int.h"
 #include "col/f2/build/stage_int.h"
 #include "col/f2/build/stream_write.h"
 #include "col/f2/compact/epoch.h"
@@ -43,7 +44,6 @@ typedef struct StageEpochSlot
 	SiftPartStreamWriter *sw;
 } StageEpochSlot;
 
-/* The rows of the epochs that found no open writer, in key order: the file of an epoch is the pass that opens its writer (its first row's rank among them by open_max), the last file holding the rest */
 typedef struct StageOvfFile
 {
 	BufFile    *file;
@@ -536,9 +536,9 @@ epoch_sink_abort(StageEpochSink *es)
 static void
 stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *batch, int k,
 				  const bool *is_group_parent, const StageReduce *rd, int reduce_out_slot,
-				  SiftF2StageSlice *reduced_out, SiftPartStreamWriter *sw, StageEpochSink *es)
+				  SiftF2StageSlice *reduced_out, SiftPartStreamWriter *sw, StageEpochSink *es, SiftF2UniqueOrdered *unique, bool retain)
 {
-	BufFile    *reduce_out = sw == NULL && es == NULL ? rd->files[reduce_out_slot] : NULL;
+	BufFile    *reduce_out = reduced_out != NULL ? rd->files[reduce_out_slot] : NULL;
 	MemoryContext batch_cx = sift_mem_allocset_create(merge_cx, "sift f2 stage batch");
 	MemoryContext old_cx = MemoryContextSwitchTo(batch_cx);
 	const SiftPartSpec *spec = &st->f->spec;
@@ -556,7 +556,7 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	Size		batch_freed;
 
 	initStringInfo(&shared_comp);
-	if (sw == NULL && es == NULL)
+	if (reduced_out != NULL)
 	{
 		Size		hdr_written pg_attribute_unused() = sift_f2_stage_stream_begin(reduce_out, &reduced_out->fileno, &reduced_out->offset);
 
@@ -580,7 +580,9 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 			if (top == NULL)
 				break;
 			CHECK_FOR_INTERRUPTS();
-			if (es != NULL)
+			if (unique != NULL)
+				sift_f2_unique_order_visit(unique, top);
+			else if (es != NULL)
 				epoch_sink_push_row(es, top);
 			else if (sw != NULL)
 				sift_part_stream_push_cursor_row(sw, top);
@@ -616,11 +618,12 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 
 				sift_f2_stage_cursor_close(cursors[exhausted]);
 				cursors[exhausted] = NULL;
-				free_consumed_slice(st, done_slice);
+				if (!retain)
+					free_consumed_slice(st, done_slice);
 			}
 		}
 
-		if (sw == NULL && es == NULL)
+		if (reduced_out != NULL)
 		{
 			Size		freed = dst_rb->mem_bytes;
 			Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
@@ -654,12 +657,6 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 			BufFileClose(handles[h].file);
 	}
 	PG_END_TRY();
-	pfree(handles);
-	if (shared_comp.data != NULL)
-		pfree(shared_comp.data);
-	pfree(cursors);
-	if (dels != NULL)
-		pfree(dels);
 	/* check-complexity: allow mem-alloc-hot: called once at teardown of k-way merge batch, not per row */
 	batch_freed = MemoryContextMemAllocated(batch_cx, true);
 	MemoryContextSwitchTo(old_cx);
@@ -667,14 +664,24 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	sift_mem_release_os(batch_freed);
 }
 
+static SiftF2StageSlice *
+reserve_slices(SiftF2StageSlice *slices, int *cap, int want)
+{
+	if (want > *cap)
+	{
+		Size		bytes = sift_alloc_grow((Size) *cap * sizeof(*slices), (Size) want * sizeof(*slices), "staged partition slices");
+
+		*cap = (int) (bytes / sizeof(*slices));
+		slices = repalloc(slices, bytes);
+	}
+	return slices;
+}
+
 static int
 collect_part_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out)
 {
-	int			cap = 16;
-	int			n = 0;
-	uint64		total_rows = 0;
-	uint64		est_bytes = 0;
-	SiftF2StageSlice *arr = palloc((Size) cap * sizeof(SiftF2StageSlice));
+	int			cap = 16, n = 0;
+	SiftF2StageSlice *arr = palloc_array(SiftF2StageSlice, cap);
 
 	if (st->parallel)
 	{
@@ -683,74 +690,48 @@ collect_part_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out,
 			const SiftF2StageWorkerSlot *slot = &st->slots[w];
 			const SiftF2StageSlice *ws;
 			const uint32 *part_off;
-			uint32		lo,
-						hi,
-						add;
+			uint32		lo, add;
 
 			if (slot->nslices == 0)
 				continue;
 			ws = dsa_get_address(st->dsa, slot->slices_dp);
 			part_off = (const uint32 *) (ws + slot->nslices);
 			lo = part_off[part_idx];
-			hi = part_off[part_idx + 1];
-			add = hi - lo;
-			if (add == 0)
-				continue;
-			if (n + (int) add > cap)
-			{
-				Size		bytes = sift_alloc_grow((Size) cap * sizeof(SiftF2StageSlice),
-													(Size) (n + (int) add) * sizeof(SiftF2StageSlice),
-													"staged partition slices");
-
-				cap = (int) (bytes / sizeof(SiftF2StageSlice));
-				arr = repalloc(arr, (Size) cap * sizeof(SiftF2StageSlice));
-			}
-			for (uint32 i = lo; i < hi; i++)
-			{
-				arr[n++] = ws[i];
-				total_rows += ws[i].nrows;
-				est_bytes += ws[i].comp_len;
-			}
+			add = part_off[part_idx + 1] - lo;
+			arr = reserve_slices(arr, &cap, n + add);
+			memcpy(arr + n, ws + lo, add * sizeof(*arr));
+			n += add;
 		}
 	}
 	else
-	{
 		for (int idx = st->part_head[part_idx]; idx >= 0; idx = st->local[idx].next_in_part)
 		{
-			if (n == cap)
-			{
-				Size		bytes = sift_alloc_grow((Size) cap * sizeof(SiftF2StageSlice),
-													(Size) (n + 1) * sizeof(SiftF2StageSlice),
-													"staged partition slices");
-
-				cap = (int) (bytes / sizeof(SiftF2StageSlice));
-				arr = repalloc(arr, (Size) cap * sizeof(SiftF2StageSlice));
-			}
+			arr = reserve_slices(arr, &cap, n + 1);
 			arr[n++] = st->local[idx].s;
-			total_rows += st->local[idx].s.nrows;
-			est_bytes += st->local[idx].s.comp_len;
 		}
+	*total_rows_out = *est_bytes_out = 0;
+	for (int i = 0; i < n; i++)
+	{
+		*total_rows_out += arr[i].nrows;
+		*est_bytes_out += arr[i].comp_len;
 	}
 	*out = arr;
-	*total_rows_out = total_rows;
-	*est_bytes_out = est_bytes;
 	return n;
 }
 
 static void
 reduce_into(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *in, int n, const bool *is_group_parent, const StageReduce *rd,
-			int rslot, SiftF2StageSlice *out)
+			int rslot, SiftF2StageSlice *out, bool retain)
 {
 	SiftF2StageSlice merged;
 
-	stage_merge_batch(st, merge_cx, in, n, is_group_parent, rd, rslot, &merged, NULL, NULL);
+	stage_merge_batch(st, merge_cx, in, n, is_group_parent, rd, rslot, &merged, NULL, NULL, NULL, retain);
 	*out = merged;
 }
 
-/* Merges slices[0 .. k) into at most fanin slices of the reduce files, each pass into the slot the previous one did not write; the fan-in narrows to what the cursors of the merged slices fit */
-int
-sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,
-					 StageReduce *rd)
+static int
+stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,
+					 StageReduce *rd, bool retain)
 {
 	for (int pass = 0; k > fanin; pass++)
 	{
@@ -778,7 +759,7 @@ sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *
 			if (take == 1)
 				slices[next_k++] = slices[off];
 			else
-				reduce_into(st, merge_cx, slices + off, take, is_group_parent, rd, rslot, &slices[next_k++]);
+				reduce_into(st, merge_cx, slices + off, take, is_group_parent, rd, rslot, &slices[next_k++], retain);
 			off += take;
 		}
 		k = next_k;
@@ -786,10 +767,16 @@ sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *
 		/* The next pass writes the other slot: slices carried there move into this one so no input aliases its output */
 		for (int i = 0; i < k && k > fanin; i++)
 			if (slices[i].in_spill && slices[i].worker_id == UINT32_MAX && slices[i].bucket_id != (uint16) rslot)
-				reduce_into(st, merge_cx, slices + i, 1, is_group_parent, rd, rslot, &slices[i]);
+				reduce_into(st, merge_cx, slices + i, 1, is_group_parent, rd, rslot, &slices[i], retain);
 		BufFileTell(rd->files[rslot], &rd->end_fileno[rslot], &rd->end_offset[rslot]);
 	}
 	return k;
+}
+
+int
+sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext cx, SiftF2StageSlice *slices, int k, int fanin, const bool *groups, StageReduce *rd)
+{
+	return stage_reduce(st, cx, slices, k, fanin, groups, rd, false);
 }
 
 static void
@@ -802,7 +789,7 @@ merge_epochs(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 	epoch_sink_init(es, bs, st, part_idx, sift_f2_rel_cut(st->f), total_rows, est_bytes, merge_cx);
 	PG_TRY();
 	{
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, es);
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, es, NULL, false);
 		epoch_sink_finish_all(es, is_group_parent);
 		if (es->ndone > 0)
 		{
@@ -835,7 +822,7 @@ merge_one(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, 
 		int			nended = 0;
 
 		sw = sift_part_stream_begin(bs, part_idx, st->shared_codecs, total_rows, est_bytes);
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, sw, NULL);
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, sw, NULL, NULL, false);
 		*desc = sift_part_stream_finish(sw, &ended, &nended);
 		unrecorded = true;
 		sift_f2_build_record_parts(bs, part_idx, desc, 1, ended, nended);
@@ -898,7 +885,7 @@ sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices,
 }
 
 static void
-merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, StageReduce *rd)
+merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, StageReduce *rd, bool validate)
 {
 	SiftF2StageSlice *slices = NULL;
 	uint64		total_rows = 0;
@@ -916,15 +903,21 @@ merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 		any_spilled = slices[i].in_spill;
 	fanin = !any_spilled && temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, any_spilled);
 	is_group_parent = sift_stage_group_parents(merge_cx, &st->f->spec);
+	/* Validation keeps the original slices for the write pass. */
 	if (k > fanin)
-		k = sift_f2_stage_reduce(st, merge_cx, slices, k, fanin, is_group_parent, rd);
-	if (split_epochs)
+		k = stage_reduce(st, merge_cx, slices, k, fanin, is_group_parent, rd, validate);
+	if (validate)
+	{
+		SiftF2UniqueOrdered *unique = sift_f2_unique_order_begin(bs->heap, bs->index, bs->f);
+
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, NULL, unique, true);
+	}
+	else if (split_epochs)
 		merge_epochs(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
 	else
 		merge_one(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
 }
 
-/* Closes the reduce files, or with a keep_below only those a skewed partition grew past it, so they do not hold temp_file_limit */
 static void
 close_reduce(StageReduce *rd, void (*close_file) (BufFile *volatile *), int64 keep_below)
 {
@@ -933,9 +926,8 @@ close_reduce(StageReduce *rd, void (*close_file) (BufFile *volatile *), int64 ke
 			close_file(&rd->files[r]);
 }
 
-/* The memory of the merge of a partition goes with it, on an error too; its reduce passes write from the start of the participant's reduce files */
 static void
-merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
+merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, bool validate)
 {
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext merge_cx = sift_mem_allocset_create(st->cx, "sift f2 stage merge");
@@ -945,7 +937,7 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 	MemoryContextSwitchTo(merge_cx);
 	PG_TRY();
 	{
-		merge_slices(st, bs, part_idx, caller, merge_cx, rd);
+		merge_slices(st, bs, part_idx, caller, merge_cx, rd, validate);
 	}
 	PG_CATCH();
 	{
@@ -962,6 +954,16 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 }
 
 void
+sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs)
+{
+	if (!sift_f2_unique_order_matches(bs->index, bs->f))
+		return;
+	for (int p = 0; p < st->nparts; p++)
+		merge_partition(st, bs, p, true);
+	close_reduce(&st->reduce, sift_buffile_close, 0);
+}
+
+void
 sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs)
 {
 	uint32	   *order = palloc((Size) st->nparts * sizeof(uint32));
@@ -972,7 +974,7 @@ sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs)
 	{
 		int			p = (int) order[i];
 
-		merge_partition(st, bs, p);
+		merge_partition(st, bs, p, false);
 		if (--rem[p % st->nbuckets] == 0)
 			sift_stage_drop_bucket(st, p % st->nbuckets);
 	}
@@ -990,7 +992,7 @@ sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims
 		int			p = (int) order[i];
 
 		SIFT_INVARIANT(p < st->nparts, "sift: staged merge claimed partition %d of %d", p, st->nparts);
-		merge_partition(st, bs, p);
+		merge_partition(st, bs, p, false);
 		if (pg_atomic_sub_fetch_u32(&claims->bucket_rem[p % st->nbuckets], 1) == 0)
 			sift_stage_drop_bucket(st, p % st->nbuckets);
 	}

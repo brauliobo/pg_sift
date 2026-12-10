@@ -100,7 +100,7 @@ CREATE INDEX events_col ON events USING sift_col (
 ) WITH (key_order = 'entity_id, event_date', preagg = 'basic', paths = 'metrics.* int4, items[]{kind int4, score int4}');
 COMMIT;
 SELECT 'base fixture', count(*) >= 16, sum(rows) = 200000,
-	sum(preagg_bytes) > 0 AND sum(preagg_bytes) * 1000 <= pg_relation_size('events_col') * 15
+	sum(preagg_bytes) = 0
 FROM sift.parts('events_col') WHERE kind = 'immutable';
 
 SELECT $$SELECT c03, count(*), sum(amount), sum(c04), sum(c05), sum(c06), sum(c07), sum(c08)

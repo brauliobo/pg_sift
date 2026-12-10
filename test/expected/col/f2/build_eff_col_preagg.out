@@ -1,0 +1,14 @@
+\set ECHO none
+basic omits SEC_PREAGG|t
+basic wide parts|t
+exact count|t
+count heap fetches zero|t
+off wide parts|t
+workers|t
+no temp|t
+wal bounded|t
+toast bounded|t
+sample bounded|t
+point directory kept|t
+split WAL bounded|t
+split rows exact|t

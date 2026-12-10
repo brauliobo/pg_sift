@@ -622,6 +622,19 @@ point_stream_init(SiftPartStreamWriter *w, const SiftColIn *gcols)
 	}
 }
 
+static void
+point_stream_free(SiftPartStreamWriter *w, PointStreamCol *pc)
+{
+	if (pc->cap == 0)
+		return;
+	pfree(pc->hashes);
+	pfree(pc->refs);
+	w->pt_mem_used -= (Size) pc->cap * (sizeof(*pc->hashes) + sizeof(*pc->refs));
+	pc->hashes = NULL;
+	pc->refs = NULL;
+	pc->n = pc->cap = 0;
+}
+
 void
 sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)
 {
@@ -641,6 +654,7 @@ sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols,
 			for (int r = 0; r < cnt; r++)
 				if (c->tag[r] != 0)
 				{
+					point_stream_free(w, pc);
 					pc->dropped = true;
 					break;
 				}
@@ -660,6 +674,7 @@ sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols,
 
 				if (w->pt_mem_used + add_bytes > w->pt_mem_cap)
 				{
+					point_stream_free(w, pc);
 					pc->dropped = true;
 					break;
 				}
@@ -726,16 +741,5 @@ void
 sift_stream_point_free(SiftPartStreamWriter *w)
 {
 	for (int k = 0; k < w->npt_cols; k++)
-	{
-		PointStreamCol *pc = &w->pt_cols[k];
-
-		if (pc->hashes != NULL)
-			pfree(pc->hashes);
-		if (pc->refs != NULL)
-			pfree(pc->refs);
-		pc->hashes = NULL;
-		pc->refs = NULL;
-		pc->n = pc->cap = 0;
-	}
-	w->pt_mem_used = 0;
+		point_stream_free(w, &w->pt_cols[k]);
 }

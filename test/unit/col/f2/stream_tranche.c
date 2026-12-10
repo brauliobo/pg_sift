@@ -1,12 +1,3 @@
-/*
- * test/unit/col/f2/stream_tranche.c - Batch 17A unit regressions:
- *   - C1: sift_stream_km_add() deep-copies string key bytes into w->cx instead of dangling into freed w->gbuf->strs across granules (zero ASan UAF)
- *   - H5: sift_f2_build_par() allocates SIFT_STAGE_DSA_TRANCHE once globally in shmem instead of leaking a new named tranche per build (PG19+ MAX_NAMED_TRANCHES=256)
- *   - H6a: SiftPartStreamWriter.vers uses SiftPartBuf (64-bit len + MCXT_ALLOC_HUGE)
- *   - T3-6: sift_stream_write_bytes() uses cursor advance + single tail shift (O(L), exact parity)
- *   - T3-18b: sift_f2_stage_scan_done() + collect_part_slices() indexed by part_idx
- *   - T4-18b: build_ranges() scales sample_capacity past 8192 when target_parts > 4096
- */
 #include "postgres.h"
 
 #include <time.h>
@@ -37,6 +28,7 @@
 /* Include static helpers directly so tests compile identically before and after fixes. */
 #include "core/shm/dsmreg.c"
 #include "col/f2/build/build.c"
+#include "col/f2/order.c"
 #include "col/f2/build/stage_merge.c"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
@@ -56,7 +48,6 @@ LWLockPadded *MainLWLockArray = mock_main_lwlocks;
 sigjmp_buf *PG_exception_stack = NULL;
 ErrorContextCallback *error_context_stack = NULL;
 
-/* ---- Common shims ---- */
 Size
 add_size(Size s1, Size s2)
 {
@@ -119,7 +110,6 @@ appendStringInfoSpaces(StringInfo str, int count)
 		appendStringInfoChar(str, ' ');
 }
 
-/* ---- H5 shmem + tranche + parallel-build mocks ---- */
 typedef struct MockShmemEntry
 {
 	char		name[64];
@@ -186,8 +176,6 @@ static SiftParLeader mock_par_ldr;
 static ParallelContext mock_pcxt;
 static char mock_shared_buf[131072];
 static char mock_parts_buf[8192];
-static int	mock_par_nranges = 2;
-static double mock_par_est_comp = 1024 * 1024;
 static uint64 mock_next_gen_val = 1;
 
 SiftParLeader *
@@ -290,21 +278,6 @@ sift_manifest_new_gen(Relation rel, uint32 n)
 	return g;
 }
 
-int
-sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges)
-{
-	static SiftF2BuildRange dummy_ranges[4];
-
-	*ranges = dummy_ranges;
-	return mock_par_nranges;
-}
-
-double
-sift_f2_build_est_comp_bytes(const SiftF2Build *bs)
-{
-	return mock_par_est_comp;
-}
-
 void
 sift_f2_build_fuse_begin(SiftF2Build *bs)
 {
@@ -321,7 +294,6 @@ sift_f2_build_drop(SiftF2Build *bs, bool unwind)
 	Assert(bs->fuse == NULL && bs->stage == NULL);
 }
 
-/* ---- T3-6 streaming page capture mocks ---- */
 static char *mock_stream_captured = NULL;
 static uint64 mock_stream_captured_len = 0;
 static uint64 mock_stream_captured_cap = 0;
@@ -386,7 +358,6 @@ sift_page_init_part(Page pg, SiftPageType page_type, uint64 part_gen, uint32 par
 	((PageHeader) pg)->pd_special = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
 }
 
-/* ---- T3-18b mock DSA pool ---- */
 #define MOCK_DSA_SLOTS 64
 static void *mock_dsa_ptrs[MOCK_DSA_SLOTS];
 static int	mock_dsa_n = 0;
@@ -426,7 +397,6 @@ mock_dsa_reset(void)
 	mock_dsa_n = 0;
 }
 
-/* ---- T4-18b mock heap/sampling hooks for build_ranges() ---- */
 static BlockNumber mock_heap_pages = 0;
 static double mock_heap_tuples = 0.0;
 static int	mock_sample_rows_seen = 0;
@@ -439,12 +409,10 @@ table_parallelscan_estimate(Relation rel, Snapshot snapshot)
 {
 	return 64;
 }
-
 void
 table_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan, Snapshot snapshot)
 {
 }
-
 static void
 mock_table_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber *pages, double *tuples, double *allvisfrac)
 {
@@ -452,35 +420,86 @@ mock_table_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber 
 	*tuples = mock_heap_tuples;
 	*allvisfrac = 1.0;
 }
-
-static double
-mock_table_index_build_range_scan(Relation table_rel, Relation index_rel, IndexInfo *index_info,
-								  bool allow_sync, bool anyvisible, bool progress,
-								  BlockNumber start_blockno, BlockNumber numblocks,
-								  IndexBuildCallback callback, void *callback_state, TableScanDesc scan)
+static TableScanDescData mock_scan;
+static ItemPointerData mock_scan_lo;
+static uint64 mock_scan_rows_left;
+static TupleTableSlot mock_slot;
+static ExprContext mock_expr;
+static EState mock_estate = {.es_per_tuple_exprcontext = &mock_expr};
+static TableScanDesc
+mock_scan_begin(Relation heap, Snapshot snapshot, int nkeys, ScanKey key, ParallelTableScanDesc pscan, uint32 flags)
 {
-	BuildSample *sample = (BuildSample *) callback_state;
-	int			n = 0;
-
-	while (sample->n < sample->limit)
-	{
-		ItemPointerData tid;
-		int64		key_val = (int64) (((uint64) (sample->n + 1) * UINT64CONST(2654435761)) & UINT64CONST(0x7FFFFFFF));
-		Datum		vals[1] = {Int64GetDatum(key_val)};
-		bool		isnull[1] = {false};
-
-		ItemPointerSet(&tid, start_blockno, (OffsetNumber) ((n % 100) + 1));
-		callback(index_rel, &tid, vals, isnull, true, callback_state);
-		mock_sample_rows_seen++;
-		n++;
-	}
-	return (double) n;
+	mock_scan = (TableScanDescData) {.rs_rd = heap,.rs_flags = flags};
+	return &mock_scan;
 }
-
+static void
+mock_scan_end(TableScanDesc scan)
+{}
+static void
+mock_scan_set_tidrange(TableScanDesc scan, ItemPointer lo, ItemPointer hi)
+{
+	mock_scan_lo = *lo;
+	mock_scan_rows_left = (uint64) (ItemPointerGetBlockNumber(hi) - ItemPointerGetBlockNumber(lo) + 1) *
+		(uint64) ceil(mock_heap_tuples / mock_heap_pages);
+}
+static bool
+mock_scan_getnextslot(TableScanDesc scan, ScanDirection dir, TupleTableSlot *slot)
+{
+	if (mock_scan_rows_left == 0)
+		return false;
+	mock_scan_rows_left--;
+	slot->tts_tid = mock_scan_lo;
+	mock_sample_rows_seen++;
+	return true;
+}
 static const TableAmRoutine mock_tableam = {
 	.relation_estimate_size = mock_table_relation_estimate_size,
-	.index_build_range_scan = mock_table_index_build_range_scan
+	.scan_begin = mock_scan_begin,
+	.scan_end = mock_scan_end,
+	.scan_set_tidrange = mock_scan_set_tidrange,
+	.scan_getnextslot_tidrange = mock_scan_getnextslot
 };
+Snapshot
+GetTransactionSnapshot(void)
+{
+	return NULL;
+}
+Snapshot
+RegisterSnapshot(Snapshot snapshot)
+{
+	return snapshot;
+}
+void
+UnregisterSnapshot(Snapshot snapshot)
+{}
+EState *
+CreateExecutorState(void)
+{
+	return &mock_estate;
+}
+void
+FreeExecutorState(EState *estate)
+{}
+ExprState *
+ExecPrepareQual(List *qual, EState *estate)
+{
+	SIFT_CHECK(qual == NIL);
+	return NULL;
+}
+TupleTableSlot *
+table_slot_create(Relation rel, List **reglist)
+{
+	return &mock_slot;
+}
+void
+ExecDropSingleTupleTableSlot(TupleTableSlot *slot)
+{}
+void
+FormIndexDatum(IndexInfo *info, TupleTableSlot *slot, EState *estate, Datum *values, bool *isnull)
+{
+	values[0] = Int64GetDatum(((uint64) mock_sample_rows_seen * UINT64CONST(2654435761)) & UINT64CONST(0x7FFFFFFF));
+	isnull[0] = false;
+}
 
 BlockNumber
 smgrnblocks(SMgrRelation reln, ForkNumber forknum)
@@ -533,10 +552,12 @@ sift_f2_stage_measure_slice(const SiftRowBuf *rb, const SiftPartSpec *spec)
 }
 
 uint64
-sift_manifest_split(Relation rel, uint64 part_id, const uint8 *lo, const uint8 *mid)
+sift_manifest_split_empty(Relation rel, const uint8 (*keys)[SIFT_BOUND_BYTES], int n)
 {
-	mock_manifest_splits++;
-	return (uint64) (mock_manifest_splits + 1);
+	uint64		first = mock_manifest_splits + 2;
+
+	mock_manifest_splits += n;
+	return first;
 }
 
 void
@@ -553,7 +574,6 @@ now_ms(void)
 	return (double) ts.tv_sec * 1000.0 + (double) ts.tv_nsec / 1e6;
 }
 
-/* ---- C1: multi-granule string-key streaming key_marks deep copy ---- */
 static void
 test_c1_stream_km_str_uaf(void)
 {
@@ -661,23 +681,23 @@ test_c1_stream_km_str_uaf(void)
 	pfree(marks);
 }
 
-/* ---- H5: global shmem tranche stability across 300 parallel ranged builds ---- */
 static void
 test_h5_stage_dsa_tranche_reuse(void)
 {
 	FormData_pg_class heap_cls = {0};
 	FormData_pg_class idx_cls = {0};
+	FormData_pg_index idx_index = {0};
 	RelationData heap = {.rd_id = 1001,.rd_rel = &heap_cls,.rd_tableam = &mock_tableam};
-	RelationData idx = {.rd_id = 1002,.rd_rel = &idx_cls};
+	RelationData idx = {.rd_id = 1002,.rd_rel = &idx_cls,.rd_index = &idx_index};
 	IndexInfo	info = {.ii_ParallelWorkers = 2,.ii_Unique = false,.ii_Concurrent = false};
 	IndexBuildResult res = {0};
-	SiftF2Build leader = {0};
+	SiftF2BuildRange ranges[2] = {0};
+	SiftF2Build leader = {.heap = &heap,.index = &idx,.ranges = 2,.splits = ranges,.est_comp_bytes = 1024 * 1024};
 
 	mock_shmem_n = 0;
 	mock_new_tranche_calls = 0;
 	mock_register_tranche_calls = 0;
 	mock_dsa_create_calls = 0;
-	mock_par_nranges = 2;
 
 	for (int i = 0; i < 300; i++)
 		(void) sift_f2_build_par(&heap, &idx, &info, &leader, &res);
@@ -707,7 +727,6 @@ test_h5_stage_dsa_tranche_reuse(void)
 				mock_new_tranche_calls);
 }
 
-/* ---- H6a: SiftPartStreamWriter.vers uses SiftPartBuf (64-bit len, huge alloc) ---- */
 static void
 test_h6a_stream_vers_partbuf(void)
 {
@@ -733,7 +752,6 @@ test_h6a_stream_vers_partbuf(void)
 	sift_part_buf_free(&w.vers);
 }
 
-/* ---- T3-6: sift_stream_write_bytes O(L) cursor advance + exact byte parity ---- */
 static void
 test_t3_6_stream_write_bytes(void)
 {
@@ -794,7 +812,6 @@ test_t3_6_stream_write_bytes(void)
 	free(src);
 }
 
-/* ---- T3-18b: scan_done indexes slices by part_idx & collect_part_slices is O(1)/worker ---- */
 static void
 test_t3_18b_collect_part_slices_indexed(void)
 {
@@ -896,7 +913,6 @@ test_t3_18b_collect_part_slices_indexed(void)
 	mock_dsa_reset();
 }
 
-/* ---- T4-18b: sample_capacity scales past 8192 when target_parts > 4096 ---- */
 static void
 test_t4_18b_sample_capacity_scaling(void)
 {
@@ -913,70 +929,35 @@ test_t4_18b_sample_capacity_scaling(void)
 	IndexInfo	info = {0};
 	SiftCell	cells[1] = {{0}};
 	SiftCell   *elem[1] = {NULL};
-
-	/* Case 1: 1 TiB heap (134,217,728 pages) with 256 MiB budget -> part_target = 128 MiB -> 8192 target parts (> 4096) */
+	const struct
 	{
-		BuildState	bs = {0};
-		SiftF2BuildRange *init_split = palloc0(sizeof(*init_split));
+		uint64		gib;
+		double		tuples;
+		int			min_rows, max_rows, min_parts, max_parts;
+	} cases[] = {
+		{1024, 1e10, SIFT_BUILD_SAMPLE_ROWS + 1, INT_MAX, 4097, SIFT_BUILD_MAX_PARTS},
+		{10, 1e8, SIFT_BUILD_SAMPLE_ROWS, SIFT_BUILD_SAMPLE_ROWS, 50, 100}
+	};
 
-		init_split->id = 1;
-		bs.heap = &heap;
-		bs.index = &idx;
-		bs.f = &f;
-		bs.cx = CurrentMemoryContext;
-		bs.rowcxt = CurrentMemoryContext;
-		bs.cells = cells;
-		bs.elem = elem;
-		bs.budget = (uint64) 256 << 20;
-		bs.nparticipants = 1;
-		bs.ranges = 1;
-		bs.splits = init_split;
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		SiftF2BuildRange *initial = palloc0(sizeof(*initial));
+		BuildState bs = {.heap = &heap,.index = &idx,.f = &f,.cx = CurrentMemoryContext,.rowcxt = CurrentMemoryContext,
+			.cells = cells,.elem = elem,.budget = (uint64) 256 << 20,.nparticipants = 1,.ranges = 1,.splits = initial};
+		SiftColSample plan;
 
-		mock_heap_pages = (BlockNumber) (1024ULL * 1024 * 1024 * 1024 / BLCKSZ);
-		mock_heap_tuples = 1e10;
-		mock_sample_comp_bpr = 100.0;	/* ~1000 GB compressed -> ~7451 parts > 4096 */
+		initial->id = 1;
+		mock_heap_pages = (BlockNumber) ((cases[i].gib << 30) / BLCKSZ);
+		mock_heap_tuples = cases[i].tuples;
 		mock_sample_rows_seen = 0;
 		mock_manifest_splits = 0;
-
-		build_ranges(&bs, &info);
-		SIFT_CHECKF(mock_sample_rows_seen > SIFT_BUILD_SAMPLE_ROWS,
-					"T4-18b: 1 TiB build sampled only %d rows (capped at %d)",
-					mock_sample_rows_seen, SIFT_BUILD_SAMPLE_ROWS);
-		SIFT_CHECKF(bs.ranges > 4096,
-					"T4-18b: 1 TiB build clamped to %d partitions (expected > 4096)", bs.ranges);
-		pfree((void *) bs.splits);
-	}
-
-	/* Case 2: Normal 10 GiB heap -> target_parts = 80 <= 4096 -> stays at default 8192 sample cap */
-	{
-		BuildState	bs = {0};
-		SiftF2BuildRange *init_split = palloc0(sizeof(*init_split));
-
-		init_split->id = 1;
-		bs.heap = &heap;
-		bs.index = &idx;
-		bs.f = &f;
-		bs.cx = CurrentMemoryContext;
-		bs.rowcxt = CurrentMemoryContext;
-		bs.cells = cells;
-		bs.elem = elem;
-		bs.budget = (uint64) 256 << 20;
-		bs.nparticipants = 1;
-		bs.ranges = 1;
-		bs.splits = init_split;
-
-		mock_heap_pages = (BlockNumber) (10ULL * 1024 * 1024 * 1024 / BLCKSZ);
-		mock_heap_tuples = 1e8;
-		mock_sample_comp_bpr = 100.0;	/* ~10 GB compressed -> ~75 parts <= 4096 */
-		mock_sample_rows_seen = 0;
-		mock_manifest_splits = 0;
-
-		build_ranges(&bs, &info);
-		SIFT_CHECKF(mock_sample_rows_seen == SIFT_BUILD_SAMPLE_ROWS,
-					"T4-18b: 10 GiB build sampled %d rows, expected default %d",
-					mock_sample_rows_seen, SIFT_BUILD_SAMPLE_ROWS);
-		SIFT_CHECKF(bs.ranges >= 50 && bs.ranges <= 100,
-					"T4-18b: 10 GiB build produced %d partitions (expected ~75)", bs.ranges);
+		plan = build_sample_plan(bs.heap, bs.budget);
+		build_ranges(&bs, &info, &plan);
+		SIFT_CHECKF(mock_sample_rows_seen >= cases[i].min_rows && mock_sample_rows_seen <= cases[i].max_rows,
+					"%llu GiB build sampled %d rows", (unsigned long long) cases[i].gib, mock_sample_rows_seen);
+		SIFT_CHECKF(bs.ranges >= cases[i].min_parts && bs.ranges <= cases[i].max_parts,
+					"%llu GiB build produced %d partitions", (unsigned long long) cases[i].gib, bs.ranges);
+		SIFT_CHECK(bs.ranges == mock_manifest_splits + 1);
 		pfree((void *) bs.splits);
 	}
 }

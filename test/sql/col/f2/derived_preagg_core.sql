@@ -123,7 +123,7 @@ SELECT format(:'load', 12501, 16596) \gexec
 SELECT sift.promote('orders_col'), sift.promote('orders_basic') \g /dev/null
 VACUUM (FREEZE, ANALYZE) orders;
 
-SELECT 'basic is default', base.bytes > 0 AND base.bytes = explicit.bytes
+SELECT 'basic is default', base.bytes = 0 AND explicit.bytes = 0
 FROM (SELECT sum(preagg_bytes) AS bytes FROM sift.parts('orders_col') WHERE kind = 'immutable') base
 CROSS JOIN (SELECT sum(preagg_bytes) AS bytes FROM sift.parts('orders_basic') WHERE kind = 'immutable') explicit;
 DROP INDEX orders_basic;

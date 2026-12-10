@@ -37,6 +37,13 @@ typedef struct SiftUniqLookup
 extern bool sift_f2_unique_lookup(IndexScanDesc scan, MemoryContext cx, SiftUniqLookup *out);
 
 typedef struct SiftF2UniqueBuild SiftF2UniqueBuild;
+typedef struct SiftF2UniqueOrdered SiftF2UniqueOrdered;
+struct SiftF2Rel;
+struct StageSliceCursor;
+
+extern bool sift_f2_unique_order_matches(Relation index, const struct SiftF2Rel *f);
+extern SiftF2UniqueOrdered *sift_f2_unique_order_begin(Relation heap, Relation index, const struct SiftF2Rel *f);
+extern void sift_f2_unique_order_visit(SiftF2UniqueOrdered *u, struct StageSliceCursor *cur);
 
 /* The rows of a build, collected by their key in a sort bounded by the share of the maintenance budget of one of nparticipants and of the two operators of a unique build: NULL for an index that is not unique */
 extern SiftF2UniqueBuild *sift_f2_unique_build_begin(Relation heap, Relation index, int nparticipants, SortCoordinate sort);

@@ -153,20 +153,23 @@ time_leaves(SiftF2Rel *f, const SiftColSchema *schema)
 		}
 }
 
-/* What the option preagg of the index declares: the cubes it names (NULL: none, they are chosen from the data); *on is whether the parts get cubes at all */
+/* The cubes the preagg and buckets options declare; basic counts use the granule directory. */
 static const SiftPreaggDecl *
 sift_f2_preagg_decl(Relation index, const SiftColSchema *schema, bool *on)
 {
 	SiftPreaggDecl *decl = palloc0(sizeof(SiftPreaggDecl));
 	bool		off;
-	const char *bad = sift_preagg_decl_parse(sift_col_options_preagg(index), schema, false, decl, &off);
+	bool		declared;
+	const char *preagg = sift_col_options_preagg(index);
+	const char *bad = sift_preagg_decl_parse(preagg, schema, false, decl, &off);
 
 	if (bad != NULL)
-		sift_col_option_error("preagg", sift_col_options_preagg(index), bad);
+		sift_col_option_error("preagg", preagg, bad);
 	if ((bad = sift_preagg_buckets_parse(sift_col_options_buckets(index), schema, false, decl)) != NULL)
 		sift_col_option_error("buckets", sift_col_options_buckets(index), bad);
-	*on = !off;
-	return sift_preagg_decl_any(decl) ? decl : NULL;
+	declared = sift_preagg_decl_any(decl);
+	*on = !off && declared;
+	return declared ? decl : NULL;
 }
 
 /* Per-leaf SIFT_SKIP_DECL_* bitmask parsed from the sift_col skip_index option (NULL when none). */
@@ -406,20 +409,17 @@ sift_f2_key_of(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const I
 
 /* A column whose value the leaf cannot hold keeps the datum as its payload; the leaves of a path got theirs from the shredder */
 static void
-keep_datums(Relation index, const SiftColRel *r, MemoryContext rowcxt, const Datum *values, const bool *isnull, SiftColRow *row)
+keep_datums(const SiftColRel *r, const Datum *values, const bool *isnull, SiftColRow *row)
 {
-	MemoryContext old = MemoryContextSwitchTo(rowcxt);
-
 	for (int a = 1; a <= r->natts; a++)
 	{
 		SiftColValue *v = &row->val[r->first[a]];
 
-		if (r->json[a] || isnull[a - 1] || !v->overflow || TupleDescAttr(index->rd_att, a - 1)->attlen != -1)
+		if (r->json[a] || isnull[a - 1] || !v->overflow || r->attlen[a] != -1)
 			continue;
-		v->xp = (const char *) PG_DETOAST_DATUM_PACKED(values[a - 1]);
+		v->xp = DatumGetPointer(values[a - 1]);
 		v->xplen = VARSIZE_ANY(v->xp);
 	}
-	MemoryContextSwitchTo(old);
 }
 
 /*
@@ -481,42 +481,24 @@ sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointe
 	/* check-memory: allow the row is made from the entry before anything is read */
 	SiftColRel *r = sift_col_rel(index);
 	SiftColRow	row;
-	const Datum *vals = values;
-	Datum		detoast_buf[INDEX_MAX_KEYS];
+	Datum		detoasted[INDEX_MAX_KEYS];
+	MemoryContext old = MemoryContextSwitchTo(rowcxt);
 
-	if (f->has_keys && r->natts <= INDEX_MAX_KEYS)
+	for (int a = 0; a < r->natts; a++)
 	{
-		bool		copied = false;
-		MemoryContext old = NULL;
-
-		for (int a = 1; a <= r->natts; a++)
-		{
-			if (!r->json[a] || isnull[a - 1] || TupleDescAttr(index->rd_att, a - 1)->atttypid != JSONBOID)
-				continue;
-			if (VARATT_IS_EXTENDED(DatumGetPointer(values[a - 1])))
-			{
-				if (!copied)
-				{
-					memcpy(detoast_buf, values, (Size) r->natts * sizeof(Datum));
-					old = MemoryContextSwitchTo(rowcxt);
-					copied = true;
-				}
-				detoast_buf[a - 1] = JsonbPGetDatum(DatumGetJsonbP(values[a - 1]));
-			}
-		}
-		if (copied)
-		{
-			MemoryContextSwitchTo(old);
-			vals = detoast_buf;
-		}
+		detoasted[a] = values[a];
+		if (!isnull[a] && r->attlen[a + 1] == -1 &&
+			(VARATT_IS_EXTERNAL(DatumGetPointer(values[a])) || VARATT_IS_COMPRESSED(DatumGetPointer(values[a]))))
+			detoasted[a] = PointerGetDatum(PG_DETOAST_DATUM(values[a]));
 	}
-	sift_col_make_row(r, (ItemPointer) tid, vals, isnull, &row, rowcxt);
-	keep_datums(index, r, rowcxt, vals, isnull, &row);
+	MemoryContextSwitchTo(old);
+	sift_col_make_row(r, (ItemPointer) tid, detoasted, isnull, &row, rowcxt);
+	keep_datums(r, detoasted, isnull, &row);
 	for (int c = 0; c < f->ncols; c++)
 		if (f->parent[c] < 0)
 			cells[c] = sift_f2_value_cell(f->kinds[c], &row.val[c]);
 	if (f->has_keys)
-		tag_root_keys(f, r->natts, rowcxt, vals, isnull, cells);
+		tag_root_keys(f, r->natts, rowcxt, detoasted, isnull, cells);
 	if (f->has_groups)
 		sift_f2_overflow_large_groups(r->schema, f->ncols, cells);
 	for (int c = 0; c < f->ncols; c++)

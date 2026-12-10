@@ -11,7 +11,7 @@
  * so of two writers of one key the second finds the first. It is never held while waiting for a transaction: the second writer lets go, waits for the one it found (XactLockTableWait, or
  * SpeculativeInsertionWait for an INSERT ... ON CONFLICT), and looks again.
  *
- * The rows of a build are collected by their key in a sort and compared with their neighbours in the final sorted run.
+ * A build compares adjacent live keys in its staged merge order or in a sort over the unique key.
  */
 #include "postgres.h"
 
@@ -37,6 +37,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
+#include "col/f2/build/stage_int.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/uniq/parts.h"
 #include "col/f2/uniq/shm.h"
@@ -576,6 +577,122 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 }
 
 /* ---- the check of a build ---- */
+
+bool
+sift_f2_unique_order_matches(Relation index, const SiftF2Rel *f)
+{
+	int			n = IndexRelationGetNumberOfKeyAttributes(index);
+	const SiftColSchema *schema;
+
+	if (!index->rd_index->indisunique || f->nkey < n)
+		return false;
+	schema = sift_col_rel(index)->schema;
+	for (int k = 0; k < n; k++)
+	{
+		const SiftColDef *d = &schema->cols[f->key_cols[k]];
+		Oid			type = TupleDescAttr(RelationGetDescr(index), k)->atttypid;
+
+		/* A numeric exception shares the order position of a NULL. */
+		if (d->attno != k + 1 || d->path[0] != '\0' || d->lane != 0 || d->kind != SIFT_COLK_SCALAR ||
+			(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) != 0 ||
+			getBaseType(type) == NUMERICOID || !key_exact(type, index->rd_indcollation[k]))
+			return false;
+	}
+	return true;
+}
+
+struct SiftF2UniqueOrdered
+{
+	Relation	heap;
+	Relation	index;
+	const SiftF2Rel *f;
+	const SiftColSchema *schema;
+	int			n;
+	bool		have_previous;
+	SiftColValue previous[INDEX_MAX_KEYS];
+	StringInfoData strings;
+};
+
+SiftF2UniqueOrdered *
+sift_f2_unique_order_begin(Relation heap, Relation index, const SiftF2Rel *f)
+{
+	SiftF2UniqueOrdered *u = palloc0(sizeof(*u));
+
+	u->heap = heap;
+	u->index = index;
+	u->f = f;
+	u->schema = sift_col_rel(index)->schema;
+	u->n = IndexRelationGetNumberOfKeyAttributes(index);
+	initStringInfo(&u->strings);
+	return u;
+}
+
+static void
+ordered_key_violation(const SiftF2UniqueOrdered *u, const SiftColValue *key)
+{
+	Datum		values[INDEX_MAX_KEYS] = {0};
+	bool		isnull[INDEX_MAX_KEYS];
+
+	for (int k = 0; k < u->n; k++)
+	{
+		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(u->index), k);
+
+		isnull[k] = key[k].isnull;
+		if (!isnull[k])
+			values[k] = sift_col_values_datum(&u->schema->cols[u->f->key_cols[k]], att->atttypid, att->attlen,
+											 att->attbyval, &key[k], CurrentMemoryContext);
+	}
+	key_violation(u->index, u->heap, values, isnull, true);
+}
+
+void
+sift_f2_unique_order_visit(SiftF2UniqueOrdered *u, StageSliceCursor *cur)
+{
+	SiftColValue key[INDEX_MAX_KEYS];
+	uint32		row = cur->row;
+	bool		equal = u->have_previous;
+	Size		str_at = 0;
+
+	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == row)
+	{
+		cur->del_at++;
+		return;
+	}
+	for (int k = 0; k < u->n; k++)
+	{
+		int			col = u->f->key_cols[k];
+		const StageColView *v = &cur->cols[col];
+		bool		isnull = v->all_null || (v->isnull != NULL && v->isnull[row]);
+		bool		integer = u->f->kinds[col] == SIFT_CELL_INT;
+		const SiftColValue *prev = &u->previous[k];
+
+		if (isnull && !u->index->rd_index->indnullsnotdistinct)
+			return;
+		key[k] = (SiftColValue) {.isnull = isnull};
+		equal = equal && isnull == prev->isnull;
+		if (!isnull && integer)
+		{
+			key[k].v.i = v->i[row];
+			equal = equal && key[k].v.i == prev->v.i;
+		}
+		else if (!isnull)
+		{
+			key[k].v.s = v->s[row];
+			key[k].len = v->slen[row];
+			equal = equal && key[k].len == prev->len &&
+				(key[k].len == 0 || memcmp(key[k].v.s, u->strings.data + str_at, key[k].len) == 0);
+		}
+		str_at += prev->len;
+	}
+	if (equal)
+		ordered_key_violation(u, key);
+	resetStringInfo(&u->strings);
+	for (int k = 0; k < u->n; k++)
+		if (key[k].len > 0)
+			appendBinaryStringInfo(&u->strings, key[k].v.s, key[k].len);
+	memcpy(u->previous, key, u->n * sizeof(SiftColValue));
+	u->have_previous = true;
+}
 
 struct SiftF2UniqueBuild
 {

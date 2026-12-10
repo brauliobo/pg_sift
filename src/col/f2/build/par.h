@@ -58,11 +58,9 @@ struct SiftF2StageStats;
 struct SiftF2StageWorkerSlot;
 struct SiftF2StageClaims;
 
-extern int	sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges);
 extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
 extern void sift_f2_build_use_range_out(SiftF2Build *bs, SiftF2BuildRangeOut *out);
-extern double sift_f2_build_est_comp_bytes(const SiftF2Build *bs);
-extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique);
+extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants);
 extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_stage_bytes,
 									  int worker_id, int nparticipants,
 									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots,

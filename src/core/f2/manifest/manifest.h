@@ -488,6 +488,9 @@ extern bool sift_manifest_scopedir_from(Relation rel, BlockNumber lo);
 /* Cuts the new partition [split_key, key_hi) off the end of a partition none of whose parts reaches split_key; returns its id */
 extern uint64 sift_manifest_split(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *split_key);
 
+/* Set the sorted split bounds of a newly initialized manifest before build workers start. Returns the first new partition ID. */
+extern uint64 sift_manifest_split_empty(Relation rel, const uint8 (*keys)[SIFT_BOUND_BYTES], int n);
+
 /* Merges an empty partition into its neighbour that comes just before or after it: the neighbour's range grows over it */
 extern void sift_manifest_merge(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 drop_id, const uint8 *drop_lo);
 /* Takes (acquire) or lets go the locks of two partitions in the order a split or a merge takes them: a merge judged under them sees every commit of a writer to either */
@@ -496,6 +499,7 @@ extern void sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acqui
 /* Reserves n generations of parts, deletion vectors and manifest pages (P6): the first of them; and one partition id */
 extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
 extern uint64 sift_manifest_new_part_id(Relation rel);
+extern uint64 sift_manifest_new_part_ids(Relation rel, int n);
 
 /* The empty root leaf of a new index: partition 1, the whole key space */
 extern void sift_partdir_build_root(Page page, bool tail_backed);

@@ -175,8 +175,29 @@ extern bool sift_attr_is_unique(Relation heap, AttrNumber attno);
 extern bool sift_col_key_order_auto_pending(Relation index);
 extern bool sift_col_paths_unresolved(Relation index);
 
+typedef struct SiftColSampleRow
+{
+	HeapTuple	tuple;
+	int			range;
+} SiftColSampleRow;
+
+typedef struct SiftColSample
+{
+	BlockNumber pages;
+	double		tuples;
+	int			capacity;
+	int			nranges;
+	int			nrows;
+	SiftColSampleRow *rows;
+} SiftColSample;
+
+typedef bool (*SiftColSampleVisit) (TupleTableSlot *slot, int range, void *arg);
+
+extern void sift_col_sample_visit(Relation heap, const SiftColSample *sample, SiftColSampleVisit visit, void *arg);
+extern void sift_col_sample_collect(Relation heap, SiftColSample *sample, Size budget);
+
 /* Writes the key_order a bare 'auto' stands for from the rows; true when the table has too few of them to choose and the index stays unkeyed */
-extern bool sift_f2_auto_key_order(Relation heap, Relation index);
+extern uint32 sift_f2_resolve_auto(Relation heap, Relation index, const SiftColSample *sample);
 extern bool sift_col_options_key_cut_auto(Relation index);
 /* a column name that looks rewritten often (a timestamp of the last change, a counter, a version): an UPDATE of it is not a HOT update while the index covers it (col/f1/build/build.c) */
 #define SIFT_COL_AUTO_ADD_PCT	40		/* a merge of every segment adds a key list to a column the cube holds in fewer of the units than this; the report drops one it holds in SIFT_COL_AUTO_KEEP_PCT or more, so a column that sits between is not added and dropped in turn */
@@ -184,7 +205,7 @@ extern bool sift_col_redecide_busy(Relation index);
 extern void sift_col_auto_redecide(Relation index);
 /* paths = 'auto' (col/f1/keycols/keycols.c, col/suggest.c): before a build, the paths read from a sample of the jsonb documents and written to the option as 'auto: spec' */
 #define SIFT_COL_AUTO_PATHS_SAMPLE	2000
-extern void sift_col_auto_paths(Relation heap, Relation index);
+extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
 /* preagg = 'auto' or none (col/f1/keycols/keycols.c): before a build of an index with more plain columns than the cube holds, the columns ranked by data and written to the option as 'auto: a, b' */
 extern void sift_col_auto_cube(Relation heap, Relation index);
 /* rollup_columns = 'auto' (col/f1/keycols/keycols.c): the columns whose combinations fit the rollup of the rows of a unit, written to the option as 'auto: a, b' */
@@ -200,7 +221,7 @@ extern void sift_col_set_option(Relation index, const char *name, const char *va
 extern void sift_col_set_options(Relation index, List *defs);
 extern bool sift_cschema_same_leaves(const SiftColSchema *old, const SiftColSchema *cur, TupleDesc desc);
 extern bool sift_col_rekey(Relation index, int attno, const char *from, const char *to);
-extern char *sift_col_suggest_spec(Relation heap, AttrNumber attno, const char *col, int sample, int *ncols, int *ngroups);
+extern char *sift_col_suggest_spec(Relation heap, AttrNumber attno, const char *col, int count, int *ncols, int *ngroups, const SiftColSample *sample);
 extern const char *sift_col_options_paths_raw(Relation index);
 extern bool sift_col_paths_auto(const char *opt);
 extern bool sift_col_paths_redecide(Relation index);

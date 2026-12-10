@@ -6,7 +6,10 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/htup_details.h"
+#include "miscadmin.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/pg_type_d.h"
@@ -16,6 +19,8 @@
 
 #include "col/am.h"
 #include "col/f2/f2.h"
+#include "core/compat.h"
+#include "core/f2/meta.h"
 
 #define F2_AUTO_SAMPLE				4096
 #define F2_AUTO_MIN_SAMPLE			64
@@ -117,17 +122,103 @@ note(AutoCand *a, int64 v)
 	}
 }
 
-static uint32
-sample(Relation heap, Relation index, AutoCand *c, int n)
+void
+sift_col_sample_visit(Relation heap, const SiftColSample *sample, SiftColSampleVisit visit, void *arg)
 {
-	Snapshot	snap = RegisterSnapshot(GetTransactionSnapshot());
-	TableScanDesc scan = table_beginscan_strat(heap, snap, 0, NULL, true, false);
-	TupleTableSlot *slot = table_slot_create(heap, NULL);
-	uint32		rows = 0;
+	TupleTableSlot *slot;
+	int			ranges = sample->nranges;
 
-	while (rows < F2_AUTO_SAMPLE && table_scan_getnextslot(scan, ForwardScanDirection, slot))
+	if (sample->rows != NULL)
 	{
-		rows++;
+		slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsHeapTuple);
+		for (int i = 0; i < sample->nrows; i++)
+		{
+			ExecStoreHeapTuple(sample->rows[i].tuple, slot, false);
+			visit(slot, sample->rows[i].range, arg);
+		}
+	}
+	else
+	{
+		Snapshot snap = RegisterSnapshot(GetTransactionSnapshot());
+		int		seen = 0,
+				quota = (sample->capacity + ranges - 1) / ranges;
+
+		slot = table_slot_create(heap, NULL);
+		for (int i = 0; i < ranges && seen < sample->capacity; i++)
+		{
+			BlockNumber start = (uint64) i * sample->pages / ranges;
+			BlockNumber end = (uint64) (i + 1) * sample->pages / ranges;
+			BlockNumber len = Min(end - start, Max(1, ceil((double) sample->capacity * sample->pages / (ranges * Max(1.0, sample->tuples)))));
+			ItemPointerData lo, hi;
+			TableScanDesc scan;
+			int			limit = Min(sample->capacity, seen + quota);
+
+			ItemPointerSet(&lo, start, FirstOffsetNumber);
+			ItemPointerSet(&hi, start + len - 1, MaxOffsetNumber);
+			scan = sift_table_beginscan_tidrange(heap, snap, &lo, &hi);
+			while (seen < limit && table_scan_getnextslot_tidrange(scan, ForwardScanDirection, slot))
+				seen += visit(slot, i, arg);
+			table_endscan(scan);
+		}
+		UnregisterSnapshot(snap);
+	}
+	ExecDropSingleTupleTableSlot(slot);
+}
+
+typedef struct SampleCopy
+{
+	SiftColSample *sample;
+	SiftColSampleRow *rows;
+	Size		per_range;
+	Size		used;
+	int			range;
+} SampleCopy;
+
+static bool
+copy_sample_row(TupleTableSlot *slot, int range, void *arg)
+{
+	SampleCopy *copy = arg;
+	bool		free_tuple;
+	HeapTuple	tuple = ExecFetchSlotHeapTuple(slot, false, &free_tuple);
+	Size		bytes = HEAPTUPLESIZE + tuple->t_len;
+
+	if (copy->range != range)
+	{
+		copy->range = range;
+		copy->used = 0;
+	}
+	if (copy->used + bytes <= copy->per_range)
+	{
+		copy->rows[copy->sample->nrows++] = (SiftColSampleRow) {heap_copytuple(tuple), range};
+		copy->used += bytes;
+	}
+	if (free_tuple)
+		heap_freetuple(tuple);
+	return true;
+}
+
+void
+sift_col_sample_collect(Relation heap, SiftColSample *sample, Size budget)
+{
+	SampleCopy copy = {.sample = sample,.rows = palloc_array(SiftColSampleRow, sample->capacity)};
+
+	if (sample->nranges > 0)
+	{
+		copy.per_range = Max((Size) BLCKSZ, budget / sample->nranges);
+		sift_col_sample_visit(heap, sample, copy_sample_row, &copy);
+	}
+	sample->rows = copy.rows;
+}
+
+static uint32
+sample_order(Relation heap, const SiftColSample *sample, AutoCand *c, int n)
+{
+	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsHeapTuple);
+	uint32		rows = Min(sample->nrows, F2_AUTO_SAMPLE);
+
+	for (uint32 r = 0; r < rows; r++)
+	{
+		ExecStoreHeapTuple(sample->rows[(uint64) r * sample->nrows / rows].tuple, slot, false);
 		for (int i = 0; i < n; i++)
 		{
 			bool		isnull;
@@ -138,8 +229,6 @@ sample(Relation heap, Relation index, AutoCand *c, int n)
 		}
 	}
 	ExecDropSingleTupleTableSlot(slot);
-	table_endscan(scan);
-	UnregisterSnapshot(snap);
 	return rows;
 }
 
@@ -178,8 +267,8 @@ pick_time(const AutoCand *c, int n, uint32 rows, bool catalog_only)
 	return -1;
 }
 
-bool
-sift_f2_auto_key_order(Relation heap, Relation index)
+static bool
+resolve_key_order(Relation heap, Relation index, const SiftColSample *sample)
 {
 	int			n;
 	AutoCand   *c;
@@ -203,7 +292,7 @@ sift_f2_auto_key_order(Relation heap, Relation index)
 	if (!pending)
 		return false;
 	c = candidates(heap, index, &n);
-	rows = sample(heap, index, c, n);
+	rows = sample_order(heap, sample, c, n);
 	catalog_only = rows < F2_AUTO_MIN_SAMPLE;
 	entity = pick_entity(c, n, rows, catalog_only);
 	time = pick_time(c, n, rows, catalog_only);
@@ -218,4 +307,18 @@ sift_f2_auto_key_order(Relation heap, Relation index)
 		appendStringInfo(&v, "%s%s", v.len ? ", " : "", get_attname(RelationGetRelid(heap), c[time].hatt, false));
 	sift_col_set_option(index, "key_order", psprintf("auto: %s", v.data));
 	return false;
+}
+
+
+uint32
+sift_f2_resolve_auto(Relation heap, Relation index, const SiftColSample *sample)
+{
+	bool		deferred;
+
+	if (!IsBinaryUpgrade && strcmp(sift_col_options_row_key(index), "auto") == 0 && sift_col_track_deaf(heap) != NULL)
+		sift_col_set_option(index, "track_changes", "off");
+	if (sift_col_paths_redecide(index))
+		sift_col_auto_paths(heap, index, sample);
+	deferred = resolve_key_order(heap, index, sample);
+	return deferred || sift_col_rel(index)->paths_pending ? SIFT_META_FLAG_AUTO_PENDING : 0;
 }
