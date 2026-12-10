@@ -3,7 +3,7 @@
  *
  * The granule of the last row stays with the fetch, so that the rows of one granule in a row of calls cost one lookup; what the snapshot sees of the pending deletes (the stage of the
  * transaction being part of them) is asked of the row, by its address, in each call that is not of SnapshotAny: a fetch holds no index of them, so a probe costs the same at the first
- * delete of a transaction and at the last. The patches of column deltas are read again for each call.
+ * delete of a transaction and at the last. Point fetches reuse column delta state while its partition and snapshot stamps hold.
  *
  * A row of a part that has a row pack (f2_row_pack.h) is found by the address hash of the part and read from its block, with no granule: when its granule needs no version (frozen, settled for the
  * snapshot, or the rows of one transaction) and holds no deleted row. A part with a column delta reads the granule too, for the map of the patches. Any other row is read from its granule.

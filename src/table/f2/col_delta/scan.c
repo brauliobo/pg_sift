@@ -14,6 +14,7 @@
 #include "core/f2/manifest/int.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
+#include "core/shm/manifest.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/io.h"
@@ -66,6 +67,15 @@ typedef struct ScanPartRef
 	ScanPart   *part;
 } ScanPartRef;
 
+typedef struct PointTail
+{
+	uint64		manifest_ver;
+	uint64		manifest_gen;
+	uint64		part_id;
+	uint64		appends;
+	SiftPartTailView view;
+} PointTail;
+
 struct SiftColDeltaScan
 {
 	Relation	rel;
@@ -75,6 +85,7 @@ struct SiftColDeltaScan
 	SiftPlanSnapshot par_view;
 	SiftPartitionEntry par_entry;
 	SiftPartTailView par_tv;
+	PointTail	point_tail;
 	bool		point_lookup;
 	uint64		attnum_bloom;
 	ScanPart   *cur;
@@ -360,6 +371,30 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 	return scan_granule(ds, entry, pin, granule_id, sift_col_delta_view_tail(ds->view, entry), ds->view != NULL ? ds->view->manifest_version : 0);
 }
 
+static bool
+point_tail_read(SiftColDeltaScan *ds, const SiftStructRead *read, SiftPartitionEntry *entry, uint64 ver, uint64 part_gen, SiftPartTailView *tv)
+{
+	const RelFileLocator *loc = &ds->rel->rd_locator;
+	PointTail  *tail = &ds->point_tail;
+	SiftShmIndexMeta meta;
+	const bool	cacheable = ver != 0 && ds->vis->snap->snapshot_type == SNAPSHOT_MVCC && !ds->vis->serializable &&
+		sift_shm_manifest_peek(loc, &meta) && meta.manifest_version == ver;
+	/* Sample before reading the tail so an overlapping append invalidates the cached view. */
+	const uint64 appends = cacheable ? sift_part_appends(loc, (uint32) entry->part_id) : 0;
+
+	if (cacheable && tail->manifest_ver == ver && tail->manifest_gen == entry->manifest_gen &&
+		tail->part_id == entry->part_id && tail->appends == appends && tail->view.tail_blk == sift_partentry_disk_tail_blk(entry))
+	{
+		*tv = tail->view;
+		return true;
+	}
+	if (!sift_part_tail_read_chain_at(read, entry, ver, part_gen, tv))
+		return false;
+	if (cacheable)
+		*tail = (PointTail) {.manifest_ver = ver,.manifest_gen = entry->manifest_gen,.part_id = entry->part_id,.appends = appends,.view = *tv};
+	return true;
+}
+
 bool
 sift_col_delta_scan_point(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb, uint64 manifest_ver, const SiftColDeltaGranMap **map)
 {
@@ -377,7 +412,7 @@ sift_col_delta_scan_point(SiftColDeltaScan *ds, const SiftPartitionEntry *entry,
 	{
 		SiftPartitionEntry now = *entry;
 
-		current = sift_part_tail_read_chain_at(&read, &now, manifest_ver, gb->pin->part_gen, &tv);
+		current = point_tail_read(ds, &read, &now, manifest_ver, gb->pin->part_gen, &tv);
 		if (current)
 			*map = scan_granule(ds, &now, gb->pin, gb->granule_id, &tv, 0);
 	}

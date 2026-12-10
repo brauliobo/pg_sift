@@ -176,8 +176,9 @@ dir_page_span(const char *page, int npages, bool newest, int *lo, int *hi)
 	return NULL;
 }
 
-const char *
-sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir)
+static const char *
+read_dir_chain(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start,
+			   BlockNumber **dir_blks, int *ndir, SiftColDeltaDirEntry *entries)
 {
 	char	   *buf = palloc(BLCKSZ);
 	BlockNumber blk = anchor->delta_head_blkno;
@@ -200,6 +201,8 @@ sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPage
 			break;
 		*dir_blks = grow_blks(*dir_blks, *ndir);
 		(*dir_blks)[(*ndir)++] = blk;
+		if (entries != NULL)
+			memcpy(entries + lo, sift_cddir_page_entries(buf), (hi - lo) * sizeof(*entries));
 		filled = lo;
 		blk = sift_cddir_page_hdr(buf)->next_dir_blk;
 	}
@@ -213,6 +216,12 @@ sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPage
 		*ndir = 0;
 	}
 	return why;
+}
+
+const char *
+sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir)
+{
+	return read_dir_chain(anchor, reader, start, dir_blks, ndir, NULL);
 }
 
 const char *
@@ -241,32 +250,17 @@ sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageRe
 	return why;
 }
 
-static const char *
-copy_entry(void *arg, int i, const SiftColDeltaDirEntry *e)
-{
-	((SiftColDeltaDirEntry *) arg)[i] = *e;
-	return NULL;
-}
-
 const char *
 sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir)
 {
-	SiftColDeltaDirEntry *ent;
-	const char *why = sift_cddir_chain_blocks(anchor, reader, 0, dir_blks, ndir);
+	SiftColDeltaDirEntry *ent = palloc(sizeof(*ent) * anchor->npages);
+	const char *why = read_dir_chain(anchor, reader, 0, dir_blks, ndir, ent);
+
 	if (why != NULL)
-		return why;
-	ent = palloc(sizeof(SiftColDeltaDirEntry) * anchor->npages);
-	why = sift_cddir_chain_walk(anchor, reader, 0, *dir_blks, *ndir, copy_entry, ent);
-	if (why != NULL)
-	{
 		pfree(ent);
-		pfree(*dir_blks);
-		*dir_blks = NULL;
-		*ndir = 0;
-		return why;
-	}
-	*entries = ent;
-	return NULL;
+	else
+		*entries = ent;
+	return why;
 }
 
 const char *
