@@ -23,6 +23,7 @@ src/col/f1/test/	src/col/test.c	ctest_
 src/col/f1/seg_write/	src/col/seg_write.c	segw_
 src/col/f1/seg/	src/col/seg.c	seg_
 src/table/f1/funcs_test.c	src/table/v1/funcs.c	
+src/table/utility/build.c	src/table/utility.c	sift_tbl_
 src/col/f1/keycols/	src/col/keycols.c	
 src/col/f1/keycols/	src/col/keycols_cube.c	
 src/col/f1/keycols/	src/col/keycols_gorder.c	
