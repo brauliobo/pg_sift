@@ -29,11 +29,6 @@ sift_sw_tell(const SiftStreamWriter *sw)
 }
 
 void
-sift_spool_write(SiftSpool *sp, const void *data, size_t len)
-{
-}
-
-void
 sift_sr_unlock(SiftStreamReader *sr)
 {
 }
@@ -128,17 +123,6 @@ check_pos_reader_huge(void)
 }
 
 static void
-stub_attr_fetch(void *arg, BlockNumber blk, const OffsetNumber *offs, int n, int64 *vals, uint8 *state)
-{
-	for (int c = 0; c < 4; c++)
-		for (int i = 0; i < n; i++)
-		{
-			vals[c * n + i] = 1;
-			state[c * n + i] = SIFT_AV_VALUE;
-		}
-}
-
-static void
 run_flush_sb(void *arg)
 {
 	flush_sb(arg);
@@ -152,11 +136,9 @@ run_flush_sb(void *arg)
 static void
 check_writer_dir_huge(void)
 {
-	SiftSegmentWriter w = {0};
+	SiftSegmentWriter w = {.budget = 128 * 1024};
 	uint64		offmask[SIFT_SB_PAGES * SIFT_OFFMASK_WORDS] = {0};
 	uint16		dl[1] = {1};
-	uint16		fdl[5] = {1, 1, 1, 1, 1};
-	Size		acols = (Size) 4 * SIFT_SB_PAGES * MAXOFF;
 
 	w.mcxt = CurrentMemoryContext;
 	w.fmt = SIFT_SEGFMT_RANKBITS;
@@ -172,18 +154,13 @@ check_writer_dir_huge(void)
 	w.maxsb = 4194304;
 	w.nsb = w.maxsb;
 	w.sbdir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) w.maxsb * sizeof(SiftDocSBRef));
-	w.attr = (SiftAttrSrc) {.ncols = 4, .intlike = {false, false, false, false}, .fetch = stub_attr_fetch};
-	w.av = palloc0(acols * sizeof(int64));
-	w.as = palloc0(acols);
-	w.adir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) w.maxsb * w.attr.ncols * sizeof(SiftAttrDirEntry));
+	sift_segw_attrs(&w, &(SiftAttrSrc) {.ncols = 4});
 	SIFT_CHECKF(pgshim_try(run_flush_sb, &w), "writer adir grow failed: %s", pgshim_errmsg);
 	SIFT_CHECK(w.maxsb == 8388608);
 	pfree(w.adir);
-	pfree(w.av);
-	pfree(w.as);
+	for (int c = 0; c < w.attr.ncols; c++)
+		sift_spool_close(w.arecs[c]);
 	w.adir = NULL;
-	w.av = NULL;
-	w.as = NULL;
 	w.attr.ncols = 0;
 
 	w.pagemask[0] = 1;
@@ -192,12 +169,14 @@ check_writer_dir_huge(void)
 	w.sb_ndocs = 1;
 	w.sb_maxdl = 1;
 	w.nslots = 1;
-	w.nf = 5;
-	w.fdl = fdl;
 	w.nsb = w.maxsb;
-	w.fdir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) w.maxsb * w.nf * sizeof(SiftFieldDlRef));
+	sift_segw_fields(&w, 5);
+	for (int f = 0; f < w.nf; f++)
+		w.fdl[f] = 1;
 	SIFT_CHECKF(pgshim_try(run_flush_sb, &w), "writer fdir grow failed: %s", pgshim_errmsg);
 	SIFT_CHECK(w.maxsb == 16777216);
+	sift_spool_close(w.frecs);
+	pfree(w.fdl);
 	pfree(w.fdir);
 	pfree(w.sbdir);
 }

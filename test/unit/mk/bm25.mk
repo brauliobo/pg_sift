@@ -25,7 +25,7 @@ LIB_bm25/par_units_spill = core/par/topk.c
 LIB_bm25/posblk_postw   = bm25/blob.c bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 LIB_bm25/post_bounds_huge = $(BITMAP_KERNELS)
 LIB_bm25/post_attach_grouped = $(BITMAP_KERNELS)
-LIB_bm25/writer_posblk_huge = bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
+LIB_bm25/writer_posblk_huge = $(BITMAP_KERNELS) core/cpu.c core/spool.c
 
 TESTS    += bm25/corrupt_bounds bm25/analyze_doc_guards
 AUTOSTUB += bm25/corrupt_bounds bm25/analyze_doc_guards

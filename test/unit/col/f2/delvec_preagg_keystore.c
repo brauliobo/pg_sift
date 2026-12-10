@@ -12,6 +12,7 @@
 #include "port/pg_crc32c.h"
 #include "storage/proc.h"
 
+#include "col/dictshm/dictshm.h"
 #include "col/f1/enc/enc.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -19,6 +20,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/keystore/int.h"
 #include "col/keystore/keystore.h"
+#include "core/cachebudget.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/limits.h"
@@ -296,20 +298,19 @@ sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind)
 	return NULL;
 }
 
-/* ---- Mock keystore harness for H9 ---- */
-
 #define KS_MAX_SEGS 64
+#define KS_FIRST_GEN 100
 
 static SiftSegEntry ks_segs[KS_MAX_SEGS];
-static int	ks_nsegs = 0;
-static uint64 ks_next_gen = 100;
-static uint64 ks_max_written_bytes = 0;
+static ViewRun ks_runs[KS_MAX_SEGS];
+static char *ks_payloads[KS_MAX_SEGS];
+static int	ks_nsegs;
+static uint32 ks_version;
+static uint64 ks_next_gen;
 static int	ks_merge_updates = 0;
 static int	ks_append_updates = 0;
-static bool ks_reject_over_1g_merge = false;
 static KeyStoreView ks_view;
 static ViewPin ks_pin;
-static uint64 ks_last_sw_len = 0;
 static SiftExtent ks_sw_ext = {10, 1};
 
 bool
@@ -354,25 +355,14 @@ kview_release(ViewPin *pin)
 }
 
 void
-kview_reset(KeyStoreView *v)
+kview_set_runs(KeyStoreView *v, MemoryContext cx, ViewRun *runs, int n, uint32 version)
 {
-	v->npiece = 0;
-	v->total = 0;
-	v->indexed = 0;
+	memcpy(ks_runs, runs, n * sizeof(*runs));
+	v->nruns = n;
+	v->version = version;
+	v->total = n > 0 ? runs[n - 1].base + runs[n - 1].dict->n : 0;
 	v->loaded = true;
-}
-
-void
-kview_add(KeyStoreView *v, uint64 lo, uint64 dbase, SiftCDict *d)
-{
-	if (v->npiece == v->cap)
-	{
-		v->cap = v->cap == 0 ? 16 : v->cap * 2;
-		v->piece = v->piece ? repalloc(v->piece, v->cap * sizeof(ViewPiece)) : palloc(v->cap * sizeof(ViewPiece));
-	}
-	v->piece[v->npiece++] = (ViewPiece) {.lo = lo, .dbase = dbase, .d = d};
-	if (dbase + d->n > v->total)
-		v->total = dbase + d->n;
+	pfree(runs);
 }
 
 SiftDirSnapshot *
@@ -380,6 +370,7 @@ sift_dir_read(Relation rel)
 {
 	SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + ks_nsegs * sizeof(SiftSegEntry));
 
+	snap->version = ks_version;
 	snap->nsegs = ks_nsegs;
 	if (ks_nsegs > 0)
 		memcpy(snap->segs, ks_segs, ks_nsegs * sizeof(SiftSegEntry));
@@ -406,33 +397,14 @@ sift_dir_update(Relation rel, const SiftDirChange *chg)
 		memcpy(dir->segs, ks_segs, ks_nsegs * sizeof(SiftSegEntry));
 	chg->fn(&meta, dir, NULL, chg->arg);
 	if (dir->nsegs < old_n)
-	{
 		ks_merge_updates++;
-		if (ks_reject_over_1g_merge)
-			SIFT_CHECKF(false, "H9: merge_runs attempted to merge runs whose combined size exceeds 1 GiB");
-	}
 	else
 		ks_append_updates++;
 	SIFT_CHECK(dir->nsegs <= KS_MAX_SEGS);
+	ks_version++;
 	ks_nsegs = dir->nsegs;
 	memcpy(ks_segs, dir->segs, ks_nsegs * sizeof(SiftSegEntry));
 	pfree(dir);
-}
-
-void
-sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out)
-{
-	uint64		est = d->nbytes + (uint64) d->n * 8 + 16;
-
-	/* Record serialized payload bytes and enforce real StringInfo 1 GiB ceiling */
-	SIFT_CHECKF((uint64) out->len + est <= MaxAllocSize,
-				"H9: write_run serialized payload %llu exceeds 1 GiB StringInfo ceiling",
-				(unsigned long long) ((uint64) out->len + est));
-	if (est > 4096)
-		est = 4096;
-	enlargeStringInfo(out, (int) est);
-	memset(out->data + out->len, 0, (size_t) est);
-	out->len += (int) est;
 }
 
 SiftWriteTarget *
@@ -455,16 +427,57 @@ sift_store_new_gen(Relation rel)
 SiftStreamWriter *
 sift_sw_begin(SiftWriteTarget *wt, uint64 gen)
 {
-	ks_last_sw_len = 0;
-	return (SiftStreamWriter *) 1;
+	return (SiftStreamWriter *) &ks_payloads[gen - KS_FIRST_GEN];
 }
 
 void
 sift_sw_write(SiftStreamWriter *sw, const void *data, Size len)
 {
-	ks_last_sw_len += len;
-	if (ks_last_sw_len > ks_max_written_bytes)
-		ks_max_written_bytes = ks_last_sw_len;
+	char **payload = (char **) sw;
+
+	*payload = palloc(len);
+	memcpy(*payload, data, len);
+}
+
+void
+sift_sr_init(SiftStreamReader *sr, Relation rel, const SiftExtent *ext, int next, uint64 gen)
+{
+	sr->gen = gen;
+}
+
+const void *
+sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
+{
+	return ks_payloads[sr->gen - KS_FIRST_GEN] + off;
+}
+
+void
+sift_sr_release(SiftStreamReader *sr)
+{
+}
+
+SiftCDict *
+sift_dictshm_read_cached(const DictKey *key, MemoryContext parent)
+{
+	return NULL;
+}
+
+SiftDictShmWrite
+sift_dictshm_write(const DictKey *key, const SiftCDict *dict)
+{
+	return SIFT_DICTSHM_SKIPPED;
+}
+
+MemoryContext
+sift_cache_create_context_in(MemoryContext parent, const char *name)
+{
+	return parent;
+}
+
+bool
+sift_cache_room(Size need)
+{
+	return true;
 }
 
 SiftExtent *
@@ -500,7 +513,9 @@ ks_add_run(uint64 gen, uint64 lo, uint64 bytes, const char *key)
 	SiftCDict  *d = sift_cdict_create(CurrentMemoryContext);
 
 	(void) sift_cdict_intern(d, key, (uint32) strlen(key));
-	kview_add(&ks_view, lo, lo, d);
+	ks_runs[ks_view.nruns++] = (ViewRun) {.base = lo, .gen = gen, .dict = d};
+	ks_view.total = lo + d->n;
+	ks_version++;
 	ks_segs[ks_nsegs++] = (SiftSegEntry) {.gen = gen, .kind = SIFT_SEG_VALRUN, .format = SIFT_COL_FORMAT_VSTORE,
 										  .ndocs = 1, .sum_dl = lo, .bytes = bytes, .header_blk = DV_BASE_BLK};
 }
@@ -539,18 +554,6 @@ ReadBuffer(Relation reln, BlockNumber blockNum)
 void
 LockBuffer(Buffer buffer, int mode)
 {
-}
-
-void
-sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
-{
-}
-
-const char *
-sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len)
-{
-	*len = d->off[code + 1] - d->off[code];
-	return d->bytes + d->off[code];
 }
 
 void
@@ -769,6 +772,14 @@ test_c13_delvec_multi_extent(void)
 /* ---- H9: keystore bounded runs (< 1 GiB) ---- */
 
 static void
+ks_reset(void)
+{
+	ks_view = (KeyStoreView) {.cx = CurrentMemoryContext, .runs = ks_runs};
+	ks_nsegs = ks_version = ks_merge_updates = ks_append_updates = 0;
+	ks_next_gen = KS_FIRST_GEN;
+}
+
+static void
 test_h9_keystore_bounded_run(void)
 {
 	SiftKeyStore *ks;
@@ -777,13 +788,7 @@ test_h9_keystore_bounded_run(void)
 	SiftCcPolicy pol = {.mode = SIFT_CCM_NONE};
 
 	dv_store_reset();
-	memset(&ks_view, 0, sizeof(ks_view));
-	ks_view.cx = CurrentMemoryContext;
-	ks_view.loaded = true;
-	ks_nsegs = 0;
-	ks_merge_updates = 0;
-	ks_append_updates = 0;
-	ks_max_written_bytes = 0;
+	ks_reset();
 
 	/* Seed 13 existing runs > VRUN_MERGE_ABOVE (12), each 300 MiB so any 4-run merge is 1.2 GiB > 1 GiB */
 	for (int i = 0; i < 13; i++)
@@ -793,14 +798,10 @@ test_h9_keystore_bounded_run(void)
 	batch = sift_cdict_create(CurrentMemoryContext);
 	(void) sift_cdict_intern(batch, "fresh_key_0", 11);
 
-	/* On unpatched code, merge_runs blindly merges 4 x 300 MiB = 1.2 GiB runs */
-	ks_reject_over_1g_merge = true;
 	SIFT_CHECK(sift_keystore_intern(ks, batch, &pol, map) == 1);
 	SIFT_CHECK(map[0] == 13);
 	SIFT_CHECKF(ks_merge_updates == 0, "H9: oversized runs must not be merged past run ceiling");
-	ks_reject_over_1g_merge = false;
 
-	/* Now add 4 small runs beside the large ones: merge_runs should merge ONLY the small window */
 	for (int i = 0; i < 4; i++)
 		ks_add_run((uint64) (50 + i), (uint64) (14 + i), 1024, psprintf("small_key_%02d", i));
 	batch = sift_cdict_create(CurrentMemoryContext);
@@ -828,10 +829,7 @@ test_keystore_intern_race(void)
 	SiftCcPolicy pol = {.mode = SIFT_CCM_NONE};
 	int			appends;
 
-	memset(&ks_view, 0, sizeof(ks_view));
-	ks_view.cx = CurrentMemoryContext;
-	ks_view.loaded = true;
-	ks_nsegs = 0;
+	ks_reset();
 	for (int i = 0; i < 13; i++)
 		ks_add_run((uint64) i + 1, (uint64) i, 1024, psprintf("seed_key_%02d", i));
 	ks = sift_keystore_open(1, AccessShareLock);
@@ -845,9 +843,11 @@ test_keystore_intern_race(void)
 	for (int i = 0; i < ks_nsegs; i++)
 		SIFT_CHECKF(ks_segs[i].ndocs > 0, "run %d is empty", i);
 	ks_segs[ks_nsegs++] = (SiftSegEntry) {.gen = 97, .kind = SIFT_SEG_VALRUN, .sum_dl = 14, .ndocs = 0, .bytes = 16};
+	ks_version++;
 	sift_keystore_refresh(ks);
 	ks_segs[ks_nsegs++] = (SiftSegEntry) {.gen = 98, .kind = SIFT_SEG_VALRUN, .sum_dl = 14, .ndocs = 2, .bytes = 16};
 	ks_segs[ks_nsegs++] = (SiftSegEntry) {.gen = 99, .kind = SIFT_SEG_VALRUN, .sum_dl = 15, .ndocs = 1, .bytes = 16};
+	ks_version++;
 	SIFT_CHECK(!pgshim_try(ks_refresh, ks));
 	SIFT_CHECKF(strstr(pgshim_errmsg, "not contiguous") != NULL, "%s", pgshim_errmsg);
 	sift_keystore_close(ks);

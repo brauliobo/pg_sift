@@ -59,7 +59,7 @@ LIB_col/f2/cube/refresh = $(SCOPE_CUBE_META) col/f2/cube/sdict.c col/f2/cube/emi
 TESTS += col/f2/delvec_preagg_keystore
 AUTOSTUB += col/f2/delvec_preagg_keystore
 XFLAGS_col/f2/delvec_preagg_keystore = $(XFLAGS_BASE)
-LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c core/f2/fsm/release_guard.c
+LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c col/f1/dict/order.c col/f1/dict/parse.c col/f1/dict/serialize.c col/f1/enc/enc.c col/compress.c core/f2/fsm/release_guard.c
 
 TESTS += col/f2/build/stream_row_elems
 AUTOSTUB += col/f2/build/stream_row_elems

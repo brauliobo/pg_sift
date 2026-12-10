@@ -35,6 +35,8 @@ SQL
 {
 	awk -v check="$RC_WORKER_CHECK" '
 		/^CREATE OR REPLACE FUNCTION sift_internal[.]maint_worker_blocker[(][)]/ { getline; next }
+		/sift_internal[.]maint_blocker[(][)] AS maint_blocker,/ { next }
+		/SELECT s[.]relation, .warn., .derived_building_starved.,/, /UNION ALL/ { next }
 		/SELECT NULL::regclass, .warn., .maint_workers_starved.,/ { print; print check; skip = 1; next }
 		/UNION ALL/ { skip = 0 }
 		!skip

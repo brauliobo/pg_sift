@@ -951,7 +951,7 @@ test_t4_18b_sample_capacity_scaling(void)
 		mock_heap_tuples = cases[i].tuples;
 		mock_sample_rows_seen = 0;
 		mock_manifest_splits = 0;
-		plan = build_sample_plan(bs.heap, bs.budget);
+		plan = build_sample_plan(bs.heap, bs.budget, info.ii_Concurrent);
 		build_ranges(&bs, &info, &plan);
 		SIFT_CHECKF(mock_sample_rows_seen >= cases[i].min_rows && mock_sample_rows_seen <= cases[i].max_rows,
 					"%llu GiB build sampled %d rows", (unsigned long long) cases[i].gib, mock_sample_rows_seen);

@@ -237,7 +237,7 @@ test_dsm_unwind(void)
 	CurrentResourceOwner = (ResourceOwner) &caller_owner;
 	SIFT_DSM_INIT_CALL(dir_init, &directory);
 	strlcpy(e->name, "sift_test_existing", sizeof(e->name));
-	strlcpy(e->build, build_id(), sizeof(e->build));
+	strlcpy(e->build, sift_dsm_code_id(), sizeof(e->build));
 	e->size = 1024;
 	e->handle = 1;
 	for (int i = 0; i < 4; i++)
