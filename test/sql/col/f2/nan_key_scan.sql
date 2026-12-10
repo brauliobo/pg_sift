@@ -76,20 +76,15 @@ INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['x', 'f8', 'w']
 
 -- the rows of the predicate through the plan the mode leaves to the planner and through the heap twin, compared as multisets: the rows one has and the other has not
 CREATE FUNCTION nk_diff(tbl text, p text, mode text) RETURNS bigint LANGUAGE plpgsql AS $$
-DECLARE n bigint;
+DECLARE n bigint; cols text;
 BEGIN
 	PERFORM set_config('enable_seqscan', (mode = 'seq')::text, true), set_config('enable_indexscan', (mode = 'index')::text, true),
 		set_config('enable_indexonlyscan', (mode = 'index')::text, true), set_config('enable_bitmapscan', (mode = 'bitmap')::text, true),
 		set_config('sift.enable_agg', (mode = 'agg')::text, true);
-	IF mode = 'agg' THEN
-		EXECUTE format('CREATE TEMP TABLE nk_on AS SELECT count(*) AS n, sum(v) AS s FROM %I WHERE %s', tbl, p);
-		EXECUTE format('CREATE TEMP TABLE nk_off AS SELECT count(*) AS n, sum(v) AS s FROM nk_heap WHERE %s', p);
-	ELSE
-		EXECUTE format('CREATE TEMP TABLE nk_on AS SELECT k, x, f8, f4, w, v FROM %I WHERE %s', tbl, p);
-		EXECUTE format('CREATE TEMP TABLE nk_off AS SELECT k, x, f8, f4, w, v FROM nk_heap WHERE %s', p);
-	END IF;
-	SELECT count(*) INTO n FROM ((TABLE nk_on EXCEPT ALL TABLE nk_off) UNION ALL (TABLE nk_off EXCEPT ALL TABLE nk_on)) d;
-	DROP TABLE nk_on, nk_off;
+	cols := CASE WHEN mode = 'agg' THEN 'count(*) AS n, sum(v) AS s' ELSE 'k, x, f8, f4, w, v' END;
+	EXECUTE format('WITH nk_on AS MATERIALIZED (SELECT %1$s FROM %2$I WHERE %3$s),
+		nk_off AS MATERIALIZED (SELECT %1$s FROM nk_heap WHERE %3$s)
+		SELECT count(*) FROM ((TABLE nk_on EXCEPT ALL TABLE nk_off) UNION ALL (TABLE nk_off EXCEPT ALL TABLE nk_on)) d', cols, tbl, p) INTO n;
 	RETURN n;
 END $$;
 
