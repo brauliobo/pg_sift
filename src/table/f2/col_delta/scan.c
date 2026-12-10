@@ -10,6 +10,8 @@
 
 #include "col/f2/cache.h"
 #include "core/cachebudget.h"
+#include "core/f2/gate.h"
+#include "core/f2/manifest/int.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "table/f2/col_delta/cddir_xlog.h"
@@ -102,6 +104,7 @@ scan_release(void *arg)
 {
 	SiftColDeltaScan *ds = arg;
 	dlist_iter	it;
+
 	dlist_foreach(it, &ds->lru)
 		sift_col_delta_part_map_unref(dlist_container(ScanPart, lru, it.cur)->map);
 }
@@ -111,6 +114,7 @@ sift_col_delta_scan_begin(Relation rel, SiftTblVis *vis, MemoryContext cx, bool 
 {
 	SiftColDeltaScan *ds = MemoryContextAllocZero(cx, sizeof(SiftColDeltaScan));
 	MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(*cb));
+
 	ds->rel = rel;
 	ds->vis = vis;
 	ds->cx = cx;
@@ -126,6 +130,7 @@ void
 sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 {
 	dlist_iter	it;
+
 	dlist_foreach(it, &ds->lru)
 		dlist_container(ScanPart, lru, it.cur)->valid = false;
 }
@@ -133,8 +138,11 @@ sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 const SiftPlanSnapshot *
 sift_col_delta_scan_set_view(SiftColDeltaScan *ds, const SiftPlanSnapshot *view)
 {
-	if (ds != NULL)
+	if (ds != NULL && ds->view != view)
+	{
 		ds->view = view;
+		SIFT_F2_GATE(SIFT_F2_GATE_SCAN_VIEW);
+	}
 	return view;
 }
 
@@ -186,6 +194,7 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 	const SiftF2ColMap *map = gb->pin->col_map;
 	int			leaf = map == NULL ? phys : phys < map->phys_ncols ? map->leaf_of_phys[phys] : -1;
 	SiftColDeltaCells cells;
+
 	if (leaf < 0 || (map != NULL && map->phys_kind[leaf] != store->kinds[leaf]))
 		return;
 	cells = (SiftColDeltaCells) {.kind = store->kinds[leaf],.i = gb->col_i[phys],.f = gb->col_f[phys],.s = gb->col_s[phys],.isnull = gb->col_isnull[phys],
@@ -195,11 +204,11 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 
 /* The key a map asked for now would have; false for a snapshot whose view of a record can change without the chain changing */
 static bool
-map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, MapKey *k)
+map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, const SiftPartTailView *tv, MapKey *k)
 {
 	Snapshot	snap = ds->vis->snap;
 	const bool	latest = snap->snapshot_type == SNAPSHOT_ANY;
-	const SiftPartTailView *tv = sift_col_delta_view_tail(ds->view, entry);
+
 	if (!latest && (snap->snapshot_type != SNAPSHOT_MVCC || snap->snapXactCompletionCount == 0))
 		return false;
 	*k = (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.recovery = RecoveryInProgress(),
@@ -208,15 +217,16 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 	if (!k->recovery)
 	{
 		k->appends = sift_part_appends(&ds->rel->rd_locator, (uint32) entry->part_id);
-		if (!latest)
+		if (!latest && tv == NULL)
 			return true;
 	}
 	k->anchor = tv != NULL ? tv->col_delta : sift_manifest_read_col_delta(ds->rel, entry);
-	if (k->recovery)
+	if (k->recovery && (tv == NULL || tv->cd_entries == NULL))
 	{
 		const SiftColDeltaAnchor *a = &k->anchor;
 		Buffer		buf;
 		Page		page;
+
 		if (!sift_col_delta_anchor_has_chain(a))
 			return false;
 		buf = sift_blk_read(ds->rel, a->delta_head_blkno, BUFFER_LOCK_SHARE);
@@ -247,15 +257,18 @@ scan_part_get(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF
 	ScanPartKey	key = {entry->part_id, pin->part_gen};
 	ScanPartRef *ref;
 	bool		found;
+
 	if (ds->parts == NULL)
 	{
 		HASHCTL		ctl = {.keysize = sizeof(key),.entrysize = sizeof(ScanPartRef),.hcxt = ds->cx};
+
 		ds->parts = hash_create("sift column delta scan parts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
 	ref = hash_search(ds->parts, &key, HASH_FIND, NULL);
 	if (ref == NULL)
 	{
 		ScanPart   *sp = MemoryContextAllocZero(ds->cx, sizeof(ScanPart));
+
 		ref = hash_search(ds->parts, &key, HASH_ENTER, &found);
 		Assert(!found);
 		ref->part = sp;
@@ -268,20 +281,21 @@ scan_part_get(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF
 
 /* Reuse the settled map of the part across statements. The first lookup needs snapshot-specific patches only for its granule. */
 static void
-scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
+scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id,
+			  const SiftPartTailView *tv, uint64 ver)
 {
 	const bool	latest = ds->point_lookup && ds->vis->snap->snapshot_type == SNAPSHOT_ANY;
 	const bool	point = latest && pin->part->hdr.ngranules > 1;
 	const bool	held = (sp->retained || (latest && sp->valid)) && (!sp->key.one_granule || sp->key.granule == granule_id);
 	const bool	whole = !point && (sp->valid || (latest && pin->part->hdr.ngranules == 1) || (held && !sp->key.one_granule));
-	const SiftPartTailView *tail = sift_col_delta_view_tail(ds->view, entry);
 	MapKey		now = {.part_id = entry->part_id,.part_gen = pin->part_gen};
-	bool		keyed = map_key_now(ds, entry, pin, &now);
+	bool		keyed = map_key_now(ds, entry, pin, tv, &now);
 	MemoryContext map_cx;
 	MemoryContext old;
 	SiftColDeltaPrune prune = {.part_gen = pin->part_gen,.by_granule = !whole,.granule_lo = granule_id,.granule_hi = granule_id,.attnum_bloom = ds->attnum_bloom};
 	bool		settled = false;
 	SiftColDeltaPartMap *loaded;
+
 	sp->valid = true;
 	now.one_granule = !whole;
 	now.granule = whole ? 0 : granule_id;
@@ -289,7 +303,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
-	if (sift_col_delta_mapcache_get(ds->rel, entry, tail, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id,
+	if (sift_col_delta_mapcache_get(ds->rel, entry, tv, ver, pin->part_gen, pin->part->hdr.ngranules, whole ? PG_UINT32_MAX : granule_id,
 								   point ? granule_id : PG_UINT32_MAX, ds->vis, ds->attnum_bloom, &loaded, &settled))
 	{
 		if (settled && !point)
@@ -304,8 +318,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	}
 	map_cx = sift_col_delta_part_map_context(ds->cx);
 	old = MemoryContextSwitchTo(map_cx);
-	loaded = sift_col_delta_load_map_pruned(ds->rel, entry, tail, &prune, pin->part->hdr.ngranules,
-								ds->vis, ds->view != NULL ? ds->view->manifest_version : 0, &settled);
+	loaded = sift_col_delta_load_map_pruned(ds->rel, entry, tv, &prune, pin->part->hdr.ngranules, ds->vis, ver, &settled);
 	MemoryContextSwitchTo(old);
 	sp->map = sift_col_delta_part_map_share(map_cx, loaded);
 	sp->key = keyed ? now : (MapKey) {.part_id = entry->part_id,.part_gen = pin->part_gen,.one_granule = !whole,.granule = whole ? 0 : granule_id};
@@ -314,20 +327,24 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 
 /* The map is of the part the granule is in; a second granule of the part is a scan's, and reads the whole of it once. The first granule a scan asks of a part reads only the pages of the chain that can name it.
  * A SERIALIZABLE scan looks again for conflicting writes. A point fetch with a non-MVCC snapshot revalidates its map because appends and commits can change the latest row. */
-const SiftColDeltaGranMap *
-sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
+static const SiftColDeltaGranMap *
+scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id, const SiftPartTailView *tv, uint64 ver)
 {
 	ScanPart   *sp;
 	const bool	mutable_snapshot = ds->point_lookup && ds->vis->snap->snapshot_type != SNAPSHOT_MVCC;
 
 	/* L0 micro-slabs (part == NULL or part_gen == 0) never hold column deltas. */
-	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || pin == NULL || pin->part == NULL || pin->part_gen == 0)
+	if ((tv != NULL ? !tv->has_col_delta : (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || pin == NULL || pin->part_gen == 0)
+	{
+		ds->cur = NULL;
 		return NULL;
+	}
 	sp = scan_part_get(ds, entry, pin);
 	if (!sp->valid || mutable_snapshot || ds->vis->serializable || (sp->key.one_granule && sp->key.granule != granule_id))
 	{
 		Size		had = scan_part_bytes(sp);
-		scan_load_map(ds, sp, entry, pin, granule_id);
+
+		scan_load_map(ds, sp, entry, pin, granule_id, tv, ver);
 		ds->bytes = ds->bytes - had + scan_part_bytes(sp);
 	}
 	dlist_move_tail(&ds->lru, &sp->lru);
@@ -335,6 +352,41 @@ sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entr
 		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
 	ds->cur = sp;
 	return sp->map != NULL ? sift_col_delta_gran_map(sp->map, granule_id) : NULL;
+}
+
+const SiftColDeltaGranMap *
+sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id)
+{
+	return scan_granule(ds, entry, pin, granule_id, sift_col_delta_view_tail(ds->view, entry), ds->view != NULL ? ds->view->manifest_version : 0);
+}
+
+bool
+sift_col_delta_scan_point(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb, uint64 manifest_ver, const SiftColDeltaGranMap **map)
+{
+	SiftStructRead read;
+	SiftPartTailView tv;
+	bool volatile current = true;
+
+	*map = NULL;
+	ds->cur = NULL;
+	if (gb->pin == NULL || gb->pin->part_gen == 0)
+		return true;
+	SIFT_F2_GATE(SIFT_F2_GATE_CD_FETCH);
+	sift_struct_read_begin(ds->rel, &read);
+	PG_TRY();
+	{
+		SiftPartitionEntry now = *entry;
+
+		current = sift_part_tail_read_chain_at(&read, &now, manifest_ver, gb->pin->part_gen, &tv);
+		if (current)
+			*map = scan_granule(ds, &now, gb->pin, gb->granule_id, &tv, 0);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return current;
 }
 
 const SiftColDeltaGranMap *
@@ -347,6 +399,7 @@ void
 sift_col_delta_scan_attach(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, SiftF2GranuleBuf *gb)
 {
 	const SiftColDeltaGranMap *gm = sift_col_delta_scan_map(ds, entry, gb);
+
 	if (gm == NULL)
 		return;
 	sift_col_delta_part_map_hold_in(gb->cx, ds->cur->map);

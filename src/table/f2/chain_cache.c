@@ -16,6 +16,7 @@
 #include "utils/rel.h"
 
 #include "core/cachebudget.h"
+#include "core/f2/gate.h"
 #include "core/compat.h"
 #include "core/f2/meta.h"
 #include "core/part_lock.h"
@@ -24,6 +25,7 @@
 #include "table/f2/chain_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/io.h"
 
 typedef struct RowIndex
 {
@@ -639,12 +641,11 @@ cd_read_newer(SiftColDeltaLog *l, const SiftColDeltaPageReader *reader, const Si
 static bool cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent);
 
 static bool
-cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
+cd_extend(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, Slot *s)
 {
 	SiftColDeltaLog *l = &s->log.cd;
 	SiftColDeltaChain *c = &l->chain;
-	SiftPartTailView tv;
-	SiftColDeltaAnchor a;
+	const SiftColDeltaAnchor a = tv->col_delta;
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	SiftColDeltaDirEntry *ent;
@@ -656,9 +657,7 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 				had = SiftPageGetUsed(sift_col_delta_chain_page(c, held - 1)),
 				nnew;
 
-	sift_part_tail_read(rel, entry, &tv);
-	a = tv.col_delta;
-	if (!tv.has_col_delta || !sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
+	if (!sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
 		sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, &a, &ent, &dir_blks, &ndir) != NULL)
 		return false;
 	if (!cd_entries_fit(a.npages, ent))
@@ -690,8 +689,8 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 	s->stamp = stamp_of_page(sift_col_delta_chain_page(c, a.npages - 1), c->blks[a.npages - 1]);
 	s->head_blk = entry->manifest_blk;
 	s->manifest_gen = entry->manifest_gen;
-	s->tail_blk = tv.tail_blk;
-	s->tail_seq = tv.tail_seq;
+	s->tail_blk = tv->tail_blk;
+	s->tail_seq = tv->tail_seq;
 	s->cd_head = a.delta_head_blkno;
 	s->cd_npages = a.npages;
 	pfree(now);
@@ -701,19 +700,16 @@ cd_extend(Relation rel, const SiftPartitionEntry *entry, Slot *s)
 
 /* The log is the chain's as it is now: the same entry of the manifest, the same PartTail anchor (on standby / in-place), and the newest page as the stamp has it */
 static bool
-cd_hit(Relation rel, const SiftPartitionEntry *entry, Slot *s, uint64 appends)
+cd_hit(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, Slot *s, uint64 appends)
 {
 	PageStamp	now;
-	SiftPartTailView tv;
 
-	if (s->head_blk != entry->manifest_blk || s->manifest_gen != entry->manifest_gen)
+	if (s->head_blk != entry->manifest_blk || s->manifest_gen != entry->manifest_gen ||
+		s->tail_blk != tv->tail_blk || s->tail_seq != tv->tail_seq ||
+		tv->col_delta.delta_head_blkno != s->cd_head || tv->col_delta.npages != s->cd_npages)
 		return false;
 	if (s->counted && s->appends == appends && !RecoveryInProgress())
 		return true;
-	sift_part_tail_read(rel, entry, &tv);
-	if (!tv.has_col_delta || s->tail_blk != tv.tail_blk || s->tail_seq != tv.tail_seq ||
-		tv.col_delta.delta_head_blkno != s->cd_head || tv.col_delta.npages != s->cd_npages)
-		return false;
 	now = stamp_read(rel, s->stamp.blk);
 	if (!stamp_same(&now, &s->stamp))
 		return false;
@@ -801,22 +797,19 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 }
 
 const SiftColDeltaLog *
-sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
+sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 appends)
 {
 	Slot	   *s;
 	Slot		local;
 	MemoryContext cx,
 				old;
-	uint64		appends;
-	bool		has;
+	bool		extended;
 	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = InvalidBlockNumber};
 
-	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-		return NULL;
-	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
 	s = slots != NULL ? slot_find(&key) : NULL;
-	if (s != NULL && cd_hit(rel, entry, s, appends))
+	if (s != NULL && cd_hit(rel, entry, tv, s, appends))
 	{
+		SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
 		slot_touch(s);
 		return &s->log.cd;
 	}
@@ -825,9 +818,9 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 		s->ready = false;
 		slot_touch(s);
 		old = MemoryContextSwitchTo(s->cx);
-		has = cd_extend(rel, entry, s);
+		extended = cd_extend(rel, entry, tv, s);
 		MemoryContextSwitchTo(old);
-		if (has)
+		if (extended)
 		{
 			s->ready = true;
 			s->appends = appends;
@@ -846,39 +839,26 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 		}
 		slot_drop(s);
 	}
+	SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
 	local = (Slot) {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
 	SIFT_POINT("sift-col-delta-log-load");
 	old = MemoryContextSwitchTo(cx);
-	has = sift_col_delta_load_chain(rel, entry, 0, &local.log.cd.chain);
-	if (has)
-	{
-		SiftColDeltaChain *c = &local.log.cd.chain;
-
-		local.log.cd.room = c->npages;
+	(void) sift_col_delta_read_captured_chain(rel, entry, tv, 0, NULL, &local.log.cd.chain);
+	local.log.cd.room = local.log.cd.chain.npages;
 #ifdef SIFT_TESTING
-		sift_chain_cache_pages += c->npages;
+	sift_chain_cache_pages += local.log.cd.chain.npages;
 #endif
-		local.stamp = stamp_of_page(sift_col_delta_chain_page(c, c->npages - 1), c->blks[c->npages - 1]);
-		cd_index(&local.log.cd);
-	}
+	local.stamp = stamp_of_page(sift_col_delta_chain_page(&local.log.cd.chain, local.log.cd.chain.npages - 1),
+								local.log.cd.chain.blks[local.log.cd.chain.npages - 1]);
+	cd_index(&local.log.cd);
 	MemoryContextSwitchTo(old);
-	if (!has)
-	{
-		sift_cache_delete_context(cx);
-		return NULL;
-	}
 	local.head_blk = entry->manifest_blk;
 	local.manifest_gen = entry->manifest_gen;
-	{
-		SiftPartTailView tv;
-
-		sift_part_tail_read(rel, entry, &tv);
-		local.tail_blk = tv.tail_blk;
-		local.tail_seq = tv.tail_seq;
-		local.cd_head = tv.col_delta.delta_head_blkno;
-		local.cd_npages = tv.col_delta.npages;
-	}
+	local.tail_blk = tv->tail_blk;
+	local.tail_seq = tv->tail_seq;
+	local.cd_head = tv->col_delta.delta_head_blkno;
+	local.cd_npages = tv->col_delta.npages;
 	local.appends = appends;
 	local.counted = true;
 	local.ready = true;

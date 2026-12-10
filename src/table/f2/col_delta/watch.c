@@ -115,11 +115,20 @@ walk_entry(void *arg, int i, const SiftColDeltaDirEntry *e)
 
 /* The pages its directory lists, one directory page in memory at a time */
 static bool
-walk_dir(WatchWalk *ww, int start)
+walk_dir(WatchWalk *ww, int start, const SiftColDeltaDirEntry *entries)
 {
 	BlockNumber *dir_blks;
 	int			ndir;
-	const char *why = sift_cddir_chain_blocks(ww->a, ww->reader, start, &dir_blks, &ndir);
+	const char *why;
+
+	if (entries != NULL)
+	{
+		for (int i = start; i < ww->a->npages; i++)
+			if (walk_entry(ww, i, &entries[i]) != NULL)
+				return false;
+		return true;
+	}
+	why = sift_cddir_chain_blocks(ww->a, ww->reader, start, &dir_blks, &ndir);
 
 	if (why != NULL)
 		return false;
@@ -162,10 +171,11 @@ sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntr
 }
 
 bool
-sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
+sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a,
+						  const SiftColDeltaDirEntry *entries, uint64 manifest_ver, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 						  SiftColDeltaWatchRead *r)
 {
-	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
+	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id,.snap_manifest_ver = manifest_ver};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	WatchWalk	ww = {.reader = &reader,.a = a,.w = w,.prune = prune,.visit = visit,.arg = arg,.r = r,.prev = InvalidBlockNumber};
 	int			start = Max(w->npages - 1, 0);
@@ -185,7 +195,7 @@ sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const S
 	if (sift_col_delta_watch_matches(w, entry, a))
 		ok = watch_read_head(&ww);
 	else
-		ok = (a->flags & SIFT_CDLA_INDEXED_DIR) != 0 ? walk_dir(&ww, start) : walk_flat(&ww, start);
+		ok = (a->flags & SIFT_CDLA_INDEXED_DIR) != 0 ? walk_dir(&ww, start, entries) : walk_flat(&ww, start);
 	if (!ok)
 		sift_col_delta_watch_release(r);
 	return ok;

@@ -333,6 +333,7 @@ log_settle(void)
 		log_reset();
 }
 
+/* The caller holds the structural read guard that captured the entry and anchor. */
 static void
 log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a)
 {
@@ -342,11 +343,13 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 
 	flog->following = true;
 	sorted = flog->n;
-	if (!sift_col_delta_watch_read_safe(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
+	if (!sift_col_delta_watch_read(rel, entry, a, NULL, 0, &flog->watch, &prune, log_visit, NULL, &r))
 	{
+		bool		had_watch = flog->watch.npages > 0;
+
 		log_reset();
 		sorted = 0;
-		if (!sift_col_delta_watch_read_safe(rel, entry, a, &flog->watch, &prune, log_visit, NULL, &r))
+		if (!had_watch || !sift_col_delta_watch_read(rel, entry, a, NULL, 0, &flog->watch, &prune, log_visit, NULL, &r))
 			SIFT_CORRUPT(rel, "the column delta chain of partition %llu cannot be read.", (unsigned long long) entry->part_id);
 	}
 	sift_col_delta_watch_set(&flog->watch, a, &r);
@@ -356,10 +359,9 @@ log_follow(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnch
 }
 
 static const ForeignLog *
-log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t)
+log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t, uint64 appends)
 {
 	bool		primary = !RecoveryInProgress();
-	uint64		appends = primary ? sift_part_appends(&rel->rd_locator, (uint32) entry->part_id) : 0;
 	bool		changed;
 
 	log_open(rel, entry->part_id, t);
@@ -428,9 +430,9 @@ seq_desc(const void *a, const void *b)
  * addresses before) are merged into them by the seq of their record of tid.
  */
 SiftColDeltaWriters
-sift_col_delta_foreign_writers(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops)
+sift_col_delta_foreign_writers(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops, uint64 appends)
 {
-	const ForeignLog *l = log_of(rel, entry, anchor, t);
+	const ForeignLog *l = log_of(rel, entry, anchor, t, appends);
 	SiftColDeltaWriters w = {0};
 	int			at = runs_from(l, t->tid),
 				end = runs_from(l, t->tid + 1),

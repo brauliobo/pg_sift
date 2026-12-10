@@ -26,7 +26,6 @@
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/col_delta_anchor.h"
-#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "core/xid_cache.h"
@@ -77,6 +76,8 @@ typedef struct MapSlot
 	BlockNumber tail_blk;
 	uint64		tail_seq;
 	bool		counted;
+	bool		building;		/* the rebuild is using the slot: a nested reservation must not evict it, and its map stays the sole reference so its own layers can merge */
+	bool		doomed;			/* an invalidation or an abort asked to drop the slot during that rebuild */
 	uint64		tick;
 } MapSlot;
 
@@ -252,6 +253,22 @@ slot_drop(MapSlot *s)
 	hash_search(slots, &key, HASH_REMOVE, NULL);
 }
 
+static bool
+slot_evictable(const MapSlot *s)
+{
+	return !s->building && (s->map == NULL || s->map->refcnt == 1);
+}
+
+/* The slot is dropped, or marked when the rebuild still uses it */
+static void
+slot_retire(MapSlot *s)
+{
+	if (s->building)
+		s->doomed = true;
+	else
+		slot_drop(s);
+}
+
 static MapSlot *
 oldest_evictable(void)
 {
@@ -261,7 +278,7 @@ oldest_evictable(void)
 	{
 		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
 
-		if (s->map == NULL || s->map->refcnt == 1)
+		if (slot_evictable(s))
 			return s;
 	}
 	return NULL;
@@ -295,7 +312,7 @@ mapcache_evict_all(void *ctx pg_attribute_unused())
 	{
 		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
 
-		if (s->map == NULL || s->map->refcnt == 1)
+		if (slot_evictable(s))
 			slot_drop(s);
 	}
 }
@@ -314,7 +331,7 @@ own_end(bool commit)
 		if (commit)
 			slot_own(s, false);
 		else
-			slot_drop(s);
+			slot_retire(s);
 	}
 }
 
@@ -342,7 +359,7 @@ mapcache_invalidate(uint32 hashvalue)
 		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
 
 		if (sift_f2_inval_hits(s->relhash, hashvalue))
-			slot_drop(s);
+			slot_retire(s);
 	}
 }
 
@@ -523,7 +540,8 @@ map_with(SiftColDeltaPartMap *base, bool base_goes, SiftColDeltaCollector *c, ui
 /* The slot made to cover the chain of the anchor up to its cut, its map the old one with the settled records over it; *map: what the snapshot sees, the tail over the slot's. False: the chain is not the
  * slot's with pages added */
 static bool
-slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a, SiftTblVis *vis, SiftColDeltaPartMap **map)
+slot_build(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a,
+			 const SiftPartTailView *view_tail, uint64 ver, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
 	MemoryContext c_cx = s->map == NULL ? sift_col_delta_part_map_context(CurrentMemoryContext) : NULL;
 	News		n = {.st = {.vis = vis,.writers = {.settled_through = s->writers.settled_through}},
@@ -538,7 +556,10 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 		n.st.writers = writers_advance(&s->writers, vis->snap->xmin);
 	sift_col_delta_ops_make(&n.ops, &n.st, settled_visible);
 	sift_col_delta_ops_init(&n.tail_ops, vis);
-	advanced = sift_col_delta_watch_read_safe(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
+	if (view_tail != NULL && (ver == 0 || view_tail->cd_entries != NULL))
+		advanced = sift_col_delta_watch_read(rel, entry, a, view_tail->cd_entries, ver, &s->watch, &prune, collect_news, &n, &r);
+	else
+		advanced = sift_col_delta_watch_read_safe(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
 	if (advanced)
 	{
 		SiftColDeltaPartMap *base;
@@ -572,6 +593,33 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 n
 	return advanced;
 }
 
+/* Pins the slot across the rebuild. The reservation that caches a legacy anchor runs from the chain read and would otherwise evict this slot after its temporary reference is gone. */
+static bool
+slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a,
+			 const SiftPartTailView *view_tail, uint64 ver, SiftTblVis *vis, SiftColDeltaPartMap **map)
+{
+	bool volatile advanced = false;
+
+	s->building = true;
+	PG_TRY();
+	{
+		if (s->map != NULL)
+			(void) sift_cache_room(512 * 1024);
+		advanced = slot_build(rel, entry, s, ngranules, granule, a, view_tail, ver, vis, map);
+		if (advanced && s->doomed)
+		{
+			sift_col_delta_part_map_unref(*map);
+			advanced = false;
+		}
+	}
+	PG_FINALLY();
+	{
+		s->building = false;
+	}
+	PG_END_TRY();
+	return advanced;
+}
+
 /* ---- the ask ---- */
 
 static bool
@@ -585,9 +633,8 @@ slot_hit(const MapSlot *s, const SiftPartitionEntry *entry, const SiftPartTailVi
 }
 
 bool
-sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail,
-									uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope, SiftTblVis *vis,
-									uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled)
+sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *view_tail, uint64 ver, uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope,
+							SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled)
 {
 	SiftPartTailView tv;
 	SiftColDeltaAnchor a;
@@ -599,11 +646,11 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 	bool		hit;
 	bool		advanced = true;
 
-	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || RecoveryInProgress() || !snapshot_supported(vis))
+	if ((view_tail == NULL && (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || RecoveryInProgress() || !snapshot_supported(vis))
 		return false;
 	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
 	s = slots != NULL ? slot_find(&key) : NULL;
-	if ((tail != NULL || key.mvcc) && s != NULL && slot_hit(s, entry, tail, appends) &&
+	if ((view_tail != NULL || key.mvcc) && s != NULL && slot_hit(s, entry, view_tail, appends) &&
 		(want & s->skipped_bloom) == 0 && slot_settled_for(s, vis))
 	{
 		slot_widen(s, want);
@@ -613,15 +660,16 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 		*settled = true;
 		return true;
 	}
-	sift_part_tail_read(rel, entry, &tv);
+	if (view_tail != NULL)
+		tv = *view_tail;
+	else
+		sift_part_tail_read(rel, entry, &tv);
 	a = tv.col_delta;
 	if (!tv.has_col_delta || !sift_col_delta_anchor_sane(&a) || !sift_col_delta_anchor_has_chain(&a))
 		return false;
 	if (slots == NULL)
 		mapcache_init();
-	s = slot_find(&key);
-	if (s != NULL && (s->watch.npages > a.npages || s->tail_blk != tv.tail_blk || s->tail_seq != tv.tail_seq ||
-					  s->watch.delta_head_blkno != a.delta_head_blkno))
+	if (s != NULL && (s->watch.npages > a.npages || s->tail_blk != tv.tail_blk))
 	{
 		slot_drop(s);
 		s = NULL;
@@ -633,7 +681,6 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 	if (s == NULL)
 	{
 		(void) sift_cache_room(512 * 1024);
-		sift_mem_trim_if_free(512 * 1024);
 		s = slot_open(rel, &key, want);
 	}
 	other.mvcc = !key.mvcc;
@@ -643,24 +690,16 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 		*map = sift_col_delta_part_map_ref(s->map);
 	else
 	{
-		SiftColDeltaPartMap *keep = sift_col_delta_part_map_ref(s->map);
-
 		s->tick = sift_cache_tick();
 		dlist_move_tail(&slot_lru, &s->lru);
-		if (keep != NULL)
-		{
-			(void) sift_cache_room(512 * 1024);
-			sift_mem_trim_if_free(512 * 1024);
-		}
-		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, vis, map);
-		sift_col_delta_part_map_unref(keep);
+		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, view_tail, ver, vis, map);
 	}
 	if (!advanced && s->watch.npages > 0)
 	{
 		want = s->built_bloom;
 		slot_drop(s);
 		s = slot_open(rel, &key, want);
-		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, vis, map);
+		advanced = slot_advance(rel, entry, s, ngranules, granule, &a, view_tail, ver, vis, map);
 	}
 	if (!advanced)
 	{

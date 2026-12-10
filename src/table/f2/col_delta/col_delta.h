@@ -883,6 +883,7 @@ extern void sift_col_delta_scan_attach(SiftColDeltaScan *ds, const SiftPartition
 
 /* The patches of the granule the scan's snapshot sees, NULL for none: the map of the part is read once for the scan and stays while its granules change; the granule is not touched */
 extern const SiftColDeltaGranMap *sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id);
+extern bool sift_col_delta_scan_point(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb, uint64 manifest_ver, const SiftColDeltaGranMap **map);
 extern const SiftColDeltaGranMap *sift_col_delta_scan_map(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb);
 
 /* The map the last sift_col_delta_scan_map read from, which owns the granule map it returned: a holder that outlives the next call takes a reference of it */
@@ -895,9 +896,8 @@ extern SiftColDeltaPartMap *sift_col_delta_scan_part_map(const SiftColDeltaScan 
  * patch reads them. The map is a new reference, NULL when no record patches the part.
  */
 /* The settled map covers scope and its snapshot-specific tail covers granule. PG_UINT32_MAX means the whole part. */
-extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail,
-									uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope, SiftTblVis *vis,
-										uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled);
+extern bool sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *view_tail, uint64 ver, uint64 part_gen, uint32 ngranules, uint32 granule, uint32 scope,
+										SiftTblVis *vis, uint64 attnum_bloom, SiftColDeltaPartMap **map, bool *settled);
 
 /*
  * What a cache of the records of a chain remembers of the chain it read: its last page and the prefix of records it saw there. Earlier pages are immutable once linked. read visits that page from the
@@ -938,7 +938,8 @@ typedef bool (*SiftColDeltaPageVisit) (void *arg, BlockNumber blk, const char *p
 
 extern void sift_col_delta_watch_reset(SiftColDeltaWatch *w);
 extern bool sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a);
-extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
+extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a,
+									 const struct SiftColDeltaDirEntry *entries, uint64 manifest_ver, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 									  SiftColDeltaWatchRead *r);
 extern bool sift_col_delta_watch_read_safe(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 										   SiftColDeltaWatchRead *r);

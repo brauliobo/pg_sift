@@ -236,63 +236,32 @@ sift_col_delta_safe_cddir_open(Relation rel, const SiftPartitionEntry *entry,
 							   SiftColDeltaAnchor *anchor_out, SiftColDeltaDirEntry **entries,
 							   BlockNumber **dir_blks, int *ndir, bool *has_out)
 {
-	SiftPartitionEntry cur = *entry;
+	SiftStructRead read;
+	SiftPartTailView tv;
+	const char *volatile why = NULL;
 
 	*entries = NULL;
 	*dir_blks = NULL;
 	*ndir = 0;
 	*has_out = false;
 	*anchor_out = sift_col_delta_anchor_none();
-	if (!sift_partentry_is_tail_backed(entry) ||
-		sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
-		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
 	{
-		SiftPartTailView tv;
-
-		sift_part_tail_read(rel, entry, &tv);
-		*has_out = tv.has_col_delta;
-		if (!tv.has_col_delta)
-			return NULL;
-		*anchor_out = tv.col_delta;
-		if ((tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0)
-			return NULL;
-		return sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, anchor_out, entries, dir_blks, ndir);
+		if (sift_part_tail_read_current(&read, entry, &tv) && tv.has_col_delta)
+		{
+			*has_out = true;
+			*anchor_out = tv.col_delta;
+			if ((tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+				why = sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, anchor_out, entries, dir_blks, ndir);
+		}
 	}
-	for (int tries = 0; tries < SIFT_MF_RETRY_MAX; tries++)
+	PG_FINALLY();
 	{
-		SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) cur.part_id};
-		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
-		SiftStructRead read;
-		SiftPartTailView tv;
-		bool volatile ok = false;
-		const char *volatile why = NULL;
-
-		sift_struct_read_begin(rel, &read);
-		PG_TRY();
-		{
-			ok = sift_part_tail_read_chain(rel, &cur, 0, 0, &tv);
-			if (ok && tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0)
-				why = sift_cddir_chain_entries(&tv.col_delta, &reader, entries, dir_blks, ndir);
-		}
-		PG_FINALLY();
-		{
-			sift_struct_read_end(&read);
-		}
-		PG_END_TRY();
-		if (ok)
-		{
-			*has_out = tv.has_col_delta;
-			if (tv.has_col_delta)
-				*anchor_out = tv.col_delta;
-			return why;
-		}
-		if (!sift_manifest_find_entry(rel, entry->part_id, entry->key_lo, &cur))
-			return NULL;
+		sift_struct_read_end(&read);
 	}
-	ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-					errmsg("sift table \"%s\": column delta anchor of partition %llu moved during open, retry",
-						   RelationGetRelationName(rel), (unsigned long long) entry->part_id)));
-	return NULL;
+	PG_END_TRY();
+	return why;
 }
 
 bool
@@ -305,18 +274,17 @@ sift_col_delta_watch_read_safe(Relation rel, const SiftPartitionEntry *entry, co
 	if ((a->flags & SIFT_CDLA_INDEXED_DIR) == 0 ||
 		sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
 		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
-		return sift_col_delta_watch_read(rel, entry, a, w, prune, visit, arg, r);
+		return sift_col_delta_watch_read(rel, entry, a, NULL, 0, w, prune, visit, arg, r);
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
 		SiftPartTailView tv;
 
-		if (sift_partentry_is_tail_backed(entry) &&
-			(!sift_part_tail_read_chain(rel, entry, 0, 0, &tv) || !tv.has_col_delta ||
-			 tv.col_delta.delta_head_blkno != a->delta_head_blkno || tv.col_delta.npages < a->npages))
+		if (!sift_part_tail_read_chain(rel, entry, 0, prune != NULL ? prune->part_gen : 0, &tv) || !tv.has_col_delta ||
+			tv.col_delta.delta_head_blkno != a->delta_head_blkno || tv.col_delta.npages < a->npages)
 			ok = false;
 		else
-			ok = sift_col_delta_watch_read(rel, entry, a, w, prune, visit, arg, r);
+			ok = sift_col_delta_watch_read(rel, entry, a, NULL, 0, w, prune, visit, arg, r);
 	}
 	PG_FINALLY();
 	{

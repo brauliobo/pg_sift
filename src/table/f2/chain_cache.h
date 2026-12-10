@@ -30,8 +30,8 @@ extern int	sift_pend_del_log_prev(const SiftPendDelLog *l, int i);
 extern int	sift_pend_del_log_count(const SiftPendDelLog *l);
 extern const SiftPendDelRec *sift_pend_del_log_rec(const SiftPendDelLog *l, int i);
 
-/* The column delta chain of the partition of the entry, whole and checked, NULL when it has none */
-extern const SiftColDeltaLog *sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry);
+/* The log of the captured chain, which the caller protects with a structural read guard. */
+extern const SiftColDeltaLog *sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 appends);
 
 /* Whether the log of the chain fits a quarter of the backend cache budget based on its pages and directory row counts */
 extern bool sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor);
