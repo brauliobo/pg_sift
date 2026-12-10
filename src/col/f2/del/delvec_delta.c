@@ -28,8 +28,6 @@
 
 #define DV_HDR(pg)	((SiftDvHeaderData *) SiftPageGetData(pg))
 
-/* ---- the checksum of a stream with a delta tail ---- */
-
 uint32
 sift_dvd_base_crc(const char *bytes, uint32 base_len)
 {

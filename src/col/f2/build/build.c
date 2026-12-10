@@ -1,7 +1,3 @@
-/*
- * col/f2/build/build.c - CREATE INDEX writes cold parts. Large keyed builds stage shredded
- * compressed slices in RAM (spilling only on overflow) and k-way merge per partition.
- */
 #include "postgres.h"
 #include <math.h>
 #include "col/granule/granule.h"
@@ -27,6 +23,7 @@
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
+#include "col/api/validate.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
@@ -61,7 +58,6 @@
 #include "core/tempfile.h"
 #include "core/visibility/visibility.h"
 #include "table/dispatch.h"
-
 /* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
 static bool
 run_full(const BuildState *bs)
@@ -487,7 +483,7 @@ build_target_parts(double est_comp_bytes, double est_mem_bytes, double tuples, S
 }
 
 static SiftColSample
-build_sample_plan(Relation heap, Size budget)
+build_sample_plan(Relation heap, Size budget, bool concurrent)
 {
 	SiftColSample sample = {0};
 	double		allvisfrac;
@@ -503,7 +499,8 @@ build_sample_plan(Relation heap, Size budget)
 		table_close(toast, AccessShareLock);
 	}
 	sample.capacity = build_sample_capacity(((double) sample.pages + toast_pages) * BLCKSZ, budget);
-	sample.nranges = Min(sample.pages, SIFT_BUILD_SAMPLE_RANGES);
+	sample.page_budget = concurrent ? Max(1, (BlockNumber) ((uint64) sample.pages * 7 / 100)) : sample.pages;
+	sample.nranges = Min(sample.page_budget, SIFT_BUILD_SAMPLE_RANGES);
 	return sample;
 }
 
@@ -659,7 +656,8 @@ double
 sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress, SortCoordinate sort)
 {
 	double		reltuples;
-
+	if (progress && info->ii_Concurrent)
+		scan = sift_f2_concurrent_build_scan(bs->heap, bs->index, scan);
 	if (sort != NULL || sift_f2_build_needs_unique_sort(bs))
 		bs->unique = sift_f2_unique_build_begin(bs->heap, bs->index, bs->nparticipants, sort);
 	reltuples = table_index_build_scan(bs->heap, bs->index, info, true, progress, build_cb, bs, scan);
@@ -866,7 +864,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (sift_col_key_order_auto_pending(index) || choices.paths)
 		{
 			sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-			plan = build_sample_plan(heap, budget);
+			plan = build_sample_plan(heap, budget, info->ii_Concurrent);
 			sift_col_sample_collect(heap, &plan, budget / 4);
 		}
 		pending = sift_f2_resolve_auto(heap, index, &plan);
@@ -877,7 +875,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		bs->derived = sift_derived_list_prepare(index);
 		sift_col_meta_init(index, SIFT_AM_COL, sift_col_track_on(index) ? SIFT_COMPAT_TRACK_DELETES : 0, sift_col_rel(index)->schema->hash, meta_flags(bs->f, pending));
 		if (plan.rows == NULL && sift_spec_int_keys(&bs->f->spec) > 0)
-			plan = build_sample_plan(heap, bs->budget);
+			plan = build_sample_plan(heap, bs->budget, info->ii_Concurrent);
 		build_ranges(bs, info, &plan);
 		sift_mem_delete_release(sample_cx);
 #ifdef SIFT_TESTING

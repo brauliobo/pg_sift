@@ -148,7 +148,8 @@ sift_col_sample_visit(Relation heap, const SiftColSample *sample, SiftColSampleV
 		{
 			BlockNumber start = (uint64) i * sample->pages / ranges;
 			BlockNumber end = (uint64) (i + 1) * sample->pages / ranges;
-			BlockNumber len = Min(end - start, Max(1, ceil((double) sample->capacity * sample->pages / (ranges * Max(1.0, sample->tuples)))));
+			BlockNumber budget = (uint64) (i + 1) * sample->page_budget / ranges - (uint64) i * sample->page_budget / ranges;
+			BlockNumber len = Min(Min(end - start, budget), Max(1, ceil((double) sample->capacity * sample->pages / (ranges * Max(1.0, sample->tuples)))));
 			ItemPointerData lo, hi;
 			TableScanDesc scan;
 			int			limit = Min(sample->capacity, seen + quota);

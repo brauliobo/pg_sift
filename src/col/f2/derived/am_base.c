@@ -21,6 +21,7 @@
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/sift.h"
+#include "table/utility/validate.h"
 
 static const SiftDerivedOptions *
 derived_options(Relation index)
@@ -214,9 +215,12 @@ ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDelet
 	if (info->report_progress)
 	{
 		const SiftDerivedOps *ops = sift_derived_ops(info->index);
+		bool		custom = sift_concurrent_validation_start(info->heaprel, info->index);
 
 		if (ops->validate_concurrent != NULL)
 			ops->validate_concurrent(info->index);
+		if (custom)
+			sift_concurrent_validation_arm(info->heaprel, info->index);
 	}
 	return stats;
 }

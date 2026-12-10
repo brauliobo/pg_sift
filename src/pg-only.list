@@ -299,6 +299,7 @@ col/am.h
 col/am/
 col/api/journal.h
 col/api/rel.h
+col/api/validate.h
 col/cache_stats.c
 col/chunk_hint.h
 col/cluster.c
@@ -579,6 +580,7 @@ col/f2/build/p1_summary.c
 col/f2/build/p1_summary.h
 col/f2/build/par.c
 col/f2/build/par.h
+col/f2/build/validate.c
 col/f2/build/stage.c
 col/f2/build/stage.h
 col/f2/build/stage_cursor.c

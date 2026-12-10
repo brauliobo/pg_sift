@@ -187,6 +187,7 @@ typedef struct SiftColSampleRow
 typedef struct SiftColSample
 {
 	BlockNumber pages;
+	BlockNumber page_budget;
 	double		tuples;
 	int			capacity;
 	int			nranges;

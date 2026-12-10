@@ -156,7 +156,7 @@ if [[ $MODE == affected ]]; then
 	[[ $RE == . ]] && sanitizers=true
 	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f =~ ^(src/.*\.[ch]|test/(unit|common)/|scripts/mem/leaks-asan\.(sh|tests)$) ]] && sanitizers=true; done
 	# the fast tier of a pull request (SIFT_CI_JOBS): the regression tests, the cheap checks, and the tests the diff itself touches; the rest runs on main
-	FAST='^(installcheck-|isolation-emulated$|coverage$|tools-build$|format-isolation$|perf-gate-|f2-perf-gate$|tap-shell-(agg/viability_gate|col/f2/(build_efficiency_gate|perf_cic_concurrent|perf_f2_mem_gate|perf_maint_async_storm)|core/storage_bpr)$)'
+	FAST='^(installcheck-|isolation-emulated$|coverage$|tools-build$|format-isolation$|perf-gate-|f2-perf-gate$|tap-shell-(agg/viability_gate|col/f2/(build_efficiency_gate|concurrent_validation|perf_cic_concurrent|perf_f2_mem_gate|perf_maint_async_storm)|core/storage_bpr)$)'
 	for f in ${FILES[@]+"${FILES[@]}"}; do
 		if [[ $f =~ ^test/t/(.+)\.(pl|sh)$ ]]; then FAST+="|^tap(-shell)?-${BASH_REMATCH[1]}\$"
 		elif [[ $f == test/isolation/* ]]; then FAST+='|^isolation-[0-9]+$'

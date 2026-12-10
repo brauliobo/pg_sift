@@ -44,6 +44,7 @@
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
 #include "table/utility/build.h"
+#include "table/utility/validate.h"
 #include "table/wal.h"
 
 static ProcessUtility_hook_type prev_utility;
@@ -828,6 +829,8 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = named_indexes(reindex);
 	const DropStmt *previous_drop = prepared_drop;
+	bool		concurrent = reindex || (IsA(parse, IndexStmt) && castNode(IndexStmt, parse)->concurrent);
+	SiftConcurrentValidation *validation = concurrent ? MemoryContextAlloc(PortalContext, sizeof(*validation)) : NULL;
 
 	if (reindex || (drop != NULL && drop->concurrent && drop->removeType == OBJECT_INDEX))
 		sift_index_retirement_begin();
@@ -838,6 +841,8 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	if (drop != NULL && !drop->concurrent)
 		prepare_drop_indexes(drop, NULL);
 	wake_reindex = reindex && sift_tbl_wake_reindex_begin();
+	if (validation != NULL)
+		sift_concurrent_validation_begin(validation);
 	PG_TRY();
 	{
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
@@ -853,6 +858,8 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 		sift_vacuum_parallel_workers = workers;
 		rewriting = outer;
 		prepared_drop = previous_drop;
+		if (validation != NULL)
+			sift_concurrent_validation_end(validation);
 		vacuum_full_rewrite = outer_full;
 	}
 	PG_END_TRY();

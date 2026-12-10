@@ -891,7 +891,7 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 bool
 sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
 {
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc};
 	MemoryContext pins;
 	const SiftPlanSnapshot *v;
 	TidIndex   *ix;

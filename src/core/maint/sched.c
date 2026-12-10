@@ -1,7 +1,5 @@
-/* core/maint/sched.c - see sched.h */
 #include "core/maint/pool.h"
 #include "core/maint/sched_pick.h"
-
 #include "datatype/timestamp.h"
 #include "port/pg_bitutils.h"
 
@@ -111,7 +109,6 @@ first_free(const SiftMaintShmem *m)
 	return -1;
 }
 
-/* Takes slot i for the key of hash h */
 static void
 slot_take(SiftMaintShmem *m, int i, uint32 h)
 {
@@ -247,7 +244,6 @@ refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 scor
 
 static SiftMaintEnq enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq);
 
-/* The refused requests take the slots that are free again, the newest first */
 static void
 requeue_refused(SiftMaintShmem *m)
 {
@@ -711,7 +707,6 @@ reserve_over_shared_limit(SiftMaintShmem *m, const SiftMaintHost *host, SiftMain
 	return over;
 }
 
-/* The cap on workers, asked of the host only when a worker is to be started */
 static int
 effective_max_of(SiftMaintShmem *m, const SiftMaintHost *host)
 {

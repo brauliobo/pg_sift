@@ -65,6 +65,7 @@
 #include "col/scope/scope.h"
 #include "core/xid_cache.h"
 #include "core/sql/sql.h"
+#include "table/utility/validate.h"
 
 #define F2_TID_BATCH_GRANULES		1024
 #define CIC_SNAPSHOT_LOG_MS		5000
@@ -890,6 +891,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	SiftErrCtx	ctx;
 	SiftF2Trace tr;
 	volatile bool scope_replaced = false;
+	bool		custom = info->report_progress && sift_concurrent_validation_start(info->heaprel, rel);
 
 	if (!info->report_progress && !AmAutoVacuumWorkerProcess())
 		(void) sift_maint_rel_vacuum_begin(RelationGetRelid(rel), true);
@@ -937,7 +939,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		sift_f2_trace_phase(&tr, "bulkdelete");
 		/* CIC and RIC hold ShareUpdateExclusiveLock, so VACUUM cannot mark pages
 		 * with untracked deletes all-visible during the build. */
-		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, false);
+		probe_index_parts(rel, info->heaprel, stats, custom ? NULL : callback, callback_state,
+						  info->report_progress && !custom, info->report_progress, false);
 		sift_f2_trace_step(1, 0);
 		if (info->report_progress)
 		{
@@ -982,6 +985,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	}
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);
+	if (custom)
+		sift_concurrent_validation_arm(info->heaprel, rel);
 	if (!info->report_progress)
 		SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_BULK_SETTLED);
 	return stats;

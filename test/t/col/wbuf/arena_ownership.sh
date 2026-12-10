@@ -24,7 +24,7 @@ tap_tx_release temp
 sql arena "INSERT INTO events VALUES (2, 40)" >/dev/null || bail "permanent arena setup failed"
 
 tap_tx_hold arena lock "BEGIN; LOCK TABLE events IN ACCESS EXCLUSIVE MODE"
-check "an insert under arena pressure takes no lock on the unrelated index" sql arena "SET lock_timeout = '5s'" "INSERT INTO orders VALUES (1, 30)"
+check "an insert under arena pressure takes no lock on the unrelated index" sql arena "SET lock_timeout = '5s'" "INSERT INTO orders VALUES (1, 30)" # timeout-ok: the lock holder stays open through the insert
 tap_tx_release lock
 check "the permanent tables contain both inserts" test "$(sql arena 'SELECT sum(amount) FROM (SELECT amount FROM events UNION ALL SELECT amount FROM orders) AS amounts')" = 90
 finish
