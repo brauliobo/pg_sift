@@ -246,7 +246,6 @@ extern SiftChainStamp sift_l0_dir_stamp(Relation rel, uint64 part_id, BlockNumbe
 
 /* Calls visit for every block a directory owns, its own, its slab and pending delete pages, and those of the directory it drains; ctx and the page as the scan has it share-locked */
 extern void sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx);
-extern void sift_l0_dir_pages_frozen(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx);
 
 #ifdef SIFT_TESTING
 /* Holds the entry of the partition (claimed when it has none) and exits as a FATAL error does; the backends that hold the entry of the partition */

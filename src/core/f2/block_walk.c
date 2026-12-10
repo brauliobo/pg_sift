@@ -481,8 +481,9 @@ walk_slab(SiftF2BlockWalk *w, const SiftPartitionEntry *e, BlockNumber l0_head)
 		return false;
 	is_dir = sift_l0_page_is_dir((const char *) p);
 	pfree(p);
+	/* The directory buffer gives a snapshot of the shard heads, and appends keep the links from those heads alive. */
 	if (is_dir)
-		sift_l0_dir_pages_frozen(w->rel, e->part_id, l0_head, walk_slab_page_cb, w);
+		sift_l0_dir_pages(w->rel, e->part_id, l0_head, walk_slab_page_cb, w);
 	else if (!walk_chain(w, SIFT_BLK_SLAB, l0_head, &L0_SLAB))
 		return false;
 	walk_slab_wide(w, e, l0_head);

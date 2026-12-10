@@ -28,6 +28,7 @@ static int	released_outputs;
 static int	requeued_flushes;
 static int	lock_shards_calls;
 static int	unlock_shards_calls;
+static bool	page_locked;
 
 static const char *
 read_dir(void *ctx, BlockNumber blk, SiftPageType type)
@@ -35,6 +36,15 @@ read_dir(void *ctx, BlockNumber blk, SiftPageType type)
 	SIFT_CHECK(blk == 7 && type == SIFT_PT_L0_SLAB);
 	if (fail_read)
 		pg_re_throw();
+	if (ctx != NULL)
+	{
+		SiftHrefIo *h = ctx;
+
+		SIFT_CHECK(!page_locked);
+		page_locked = true;
+		h->rd = 1;
+		HOLD_INTERRUPTS();
+	}
 	return dir_page.data;
 }
 
@@ -42,6 +52,23 @@ static void
 unlock_dir(void *ctx, BlockNumber blk)
 {
 	SIFT_CHECK(blk == 7);
+	if (ctx != NULL)
+	{
+		SiftHrefIo *h = ctx;
+
+		SIFT_CHECK(page_locked);
+		page_locked = false;
+		h->rd = InvalidBuffer;
+		RESUME_INTERRUPTS();
+	}
+}
+
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
+{
+	SIFT_CHECK(x->n == 0 && extra == 1 && page_locked && holdoff == 1);
+	InterruptHoldoffCount = holdoff;
+	page_locked = false;
 }
 
 static BlockNumber
@@ -118,7 +145,7 @@ sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 			.record_begin = noop_begin,.record_page = stub_record_page,.record_done = noop_done,
 			.read_lock = read_stub,.read_unlock = unlock_stub}};
 	else
-		*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
+		*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.ctx = h,.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
 }
 
 void
@@ -244,13 +271,16 @@ uint32
 sift_l0_gc_lock_shards(SiftL0GroupCommit *gc, const RelFileLocator *loc, uint64 part_id, uint32 nshards, uint32 *held)
 {
 	lock_shards_calls++;
-	return 0;
+	InterruptHoldoffCount += nshards;
+	return nshards;
 }
 
 void
 sift_l0_gc_unlock_shards(SiftL0GroupCommit *gc, const uint32 *held, uint32 nheld)
 {
 	unlock_shards_calls++;
+	SIFT_CHECK(InterruptHoldoffCount >= nheld);
+	InterruptHoldoffCount -= nheld;
 }
 
 void
@@ -426,6 +456,54 @@ test_phase1_commit_faults(void)
 
 /* P0-03: desynced shm->dir_blk != NO_BLOCK guards sift_l0_shm_load with shard locks */
 static void
+test_failed_sync_restores_shard_holdoff(void)
+{
+	SiftL0PageIO io = {.read_lock = read_dir,.read_unlock = unlock_dir};
+
+	init_stub_dir();
+	pg_atomic_init_u32(&entry.dir_blk, 3);
+	pg_atomic_init_u32(&entry.nshards, 2);
+	lock_shards_calls = unlock_shards_calls = 0;
+	fail_read = true;
+	HOLD_INTERRUPTS();
+	shm_load_quiet(&t, &io, &entry, &rel, 1, 7);
+	SIFT_CHECK(InterruptHoldoffCount == 1);
+	RESUME_INTERRUPTS();
+	fail_read = false;
+	SIFT_CHECK(lock_shards_calls == 1 && unlock_shards_calls == 1);
+	SIFT_CHECK(pg_atomic_read_u32(&entry.dir_blk) == 3);
+}
+
+static void
+fail_visitor(void *ctx, BlockNumber blk, const char *pg)
+{
+	SIFT_CHECK(page_locked && InterruptHoldoffCount == 2);
+	pg_re_throw();
+}
+
+static void
+test_failed_dir_visit_unlocks_buffer(void)
+{
+	volatile bool caught = false;
+
+	init_stub_dir();
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		sift_l0_dir_pages(&rel, 1, 7, fail_visitor, NULL);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		SIFT_CHECK(!page_locked && InterruptHoldoffCount == 1);
+		caught = true;
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
+	SIFT_CHECK(caught);
+}
+
+static void
 test_desynced_shm_load_locks_shards(void)
 {
 	HotFlush	hf = {.rel = &rel,.part_id = 1,.seal_dir = NO_BLOCK};
@@ -474,6 +552,8 @@ main(void)
 	test_failed_flush(false);
 	test_phase2_error_requeues_and_releases_part();
 	test_phase1_commit_faults();
+	test_failed_sync_restores_shard_holdoff();
+	test_failed_dir_visit_unlocks_buffer();
 	test_desynced_shm_load_locks_shards();
 #endif
 	return sift_check_summary();

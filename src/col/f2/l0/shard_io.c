@@ -414,10 +414,12 @@ shm_load_sync(SiftL0Table *t, const SiftL0PageIO *io, SiftL0ShardShm *shm, Relat
 		uint32		held[SIFT_L0_SHARD_ABS_MAX],
 					nheld;
 		uint32		nshards;
+		uint32		holdoff;
 
 		pg_read_barrier();
 		nshards = pg_atomic_read_u32(&shm->nshards);
 		nheld = sift_l0_gc_lock_shards(&t->gc, &rel->rd_locator, part_id, nshards, held);
+		holdoff = InterruptHoldoffCount;
 		PG_TRY();
 		{
 			if (pg_atomic_read_u32(&shm->dir_blk) != dir_blk)
@@ -425,6 +427,7 @@ shm_load_sync(SiftL0Table *t, const SiftL0PageIO *io, SiftL0ShardShm *shm, Relat
 		}
 		PG_FINALLY();
 		{
+			InterruptHoldoffCount = holdoff;
 			sift_l0_gc_unlock_shards(&t->gc, held, nheld);
 		}
 		PG_END_TRY();
@@ -852,6 +855,23 @@ sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk)
 	return dir;
 }
 
+static void
+scan_dir_pages(SiftHrefIo *h, BlockNumber anchor, const SiftL0ScanVisitor *v)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+
+	PG_TRY();
+	{
+		sift_l0_scan(&h->io, anchor, v, true);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&h->x, holdoff, h->rd);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 void
 sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx)
 {
@@ -859,27 +879,7 @@ sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit
 	SiftL0ScanVisitor v = {.page = visit,.ctx = ctx};
 
 	sift_href_io_init(&h, rel, (uint32) part_id);
-	sift_l0_scan(&h.io, anchor, &v, true);
-}
-
-/* The pages of a directory while its writers stand still: a hot partition's stripes are held, as a writer changes the directory under them and not under the lock of the partition */
-void
-sift_l0_dir_pages_frozen(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx)
-{
-	SiftL0Table *t = table_try();
-	SiftL0ShardShm *shm = find_held(t, rel, part_id);
-	uint32		stripes[SIFT_L0_SHARD_ABS_MAX],
-				nstripes = 0;
-	bool		live = shm != NULL && pg_atomic_read_u32(&shm->dir_blk) == anchor;
-
-	pg_read_barrier();
-	if (live)
-		nstripes = sift_l0_gc_lock_shards(&t->gc, &rel->rd_locator, part_id, pg_atomic_read_u32(&shm->nshards), stripes);
-	if (shm != NULL)
-		unhold(shm);
-	sift_l0_dir_pages(rel, part_id, anchor, visit, ctx);
-	if (nstripes > 0)
-		sift_l0_gc_unlock_shards(&t->gc, stripes, nstripes);
+	scan_dir_pages(&h, anchor, &v);
 }
 
 static void

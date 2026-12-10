@@ -4,6 +4,7 @@
 #include "core/shm/combiner.h"
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
 #include "core/shm/dsmreg.h"
+extern void sift_test_phase_wait(int phase);
 #endif
 
 /* What a leader detached and owes a state, from the first detach to its resolve (n is 0 outside of it), and the pool slot of a parked leader (own): a backend that exits in between resolves them on its way out */
@@ -143,6 +144,7 @@ static void
 gather(const SiftCombArena *a pg_attribute_unused(), SiftCombQueue *q)
 {
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
+	sift_test_phase_wait(40);	/* phase 40: the queue lock is held, before the batch detaches */
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_gather") != NULL)
 	{
 		uint32		want = strstr(sift_test_dsm_fail, "l0_shard_gather_2") != NULL ? 2 : 1;
@@ -371,6 +373,9 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 {
 	CombLead   *ld = &lead_state;
 	bool		key_local = key_idx == SIFT_COMB_NONE;
+#ifndef SIFT_SHM_STANDALONE
+	uint32		holdoff = InterruptHoldoffCount - 1;
+#endif
 
 	Assert(ops->max_batch >= 1 && ops->max_batch <= SIFT_COMB_BATCH_MAX);
 	Assert(q->appliers == 0);
@@ -385,10 +390,11 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 	}
 	SIFT_SHM_CATCH();
 	{
-		/* the error dropped the interrupt holdoff the queue lock took: the release gives back one taken again */
+#ifndef SIFT_SHM_STANDALONE
+		InterruptHoldoffCount = holdoff + ld->locked;
+#endif
 		if (ld->locked)
 		{
-			SIFT_SHM_HOLD_INTERRUPTS();
 			sift_shm_unlock(&q->lock);
 			ld->locked = false;
 		}

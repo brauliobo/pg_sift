@@ -292,6 +292,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
+	uint32		holdoff = InterruptHoldoffCount;
 	volatile uint64 version = 0;
 	volatile bool batch_committed = false;
 
@@ -356,6 +357,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		ErrorData  *edata;
 
 		MemoryContextSwitchTo(old);
+		InterruptHoldoffCount = holdoff;
 		if (batch_committed)
 		{
 			if (c->committed != NULL)

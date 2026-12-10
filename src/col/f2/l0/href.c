@@ -524,11 +524,21 @@ static const char *
 href_rdlock(void *ctx, BlockNumber blk, SiftPageType type)
 {
 	SiftHrefIo *h = ctx;
-	Page		pg;
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf = sift_blk_read(h->rel, blk, BUFFER_LOCK_SHARE);
+	Page		pg = BufferGetPage(buf);
 
-	h->rd = sift_blk_read(h->rel, blk, BUFFER_LOCK_SHARE);
-	pg = BufferGetPage(h->rd);
-	sift_page_expect(h->rel, pg, blk, type, 0, h->part_id);
+	PG_TRY();
+	{
+		sift_page_expect(h->rel, pg, blk, type, 0, h->part_id);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	h->rd = buf;
 	return pg;
 }
 

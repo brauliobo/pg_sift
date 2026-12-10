@@ -133,6 +133,7 @@ create_segment(const char *name, Size size)
 		ErrorData  *e;
 
 		MemoryContextSwitchTo(cx);
+		InterruptHoldoffCount = holdoff;
 		e = CopyErrorData();
 		ResourceOwnerRelease(attempt, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
 		CurrentResourceOwner = owner;
@@ -143,7 +144,6 @@ create_segment(const char *name, Size size)
 			PG_RE_THROW();
 		}
 		FlushErrorState();
-		InterruptHoldoffCount = holdoff;	/* errfinish zeroed it, and a caller may hold an lwlock (sift_dsm_try holds AddinShmemInitLock) */
 		strlcpy(why_text, e->message, sizeof(why_text));
 		why = why_text;
 		why_hint = "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).";
@@ -374,9 +374,8 @@ static DirEnt *last_held;		/* the table this backend mapped last (sift._test_lea
 static void
 hold(dsm_segment *seg, DirEnt *e)
 {
-	last_held = e;
-	dsm_pin_mapping(seg);
 	on_dsm_detach(seg, release_users, PointerGetDatum(&e->users));
+	dsm_pin_mapping(seg);
 	pg_atomic_fetch_add_u32(&e->users, 1);
 }
 
@@ -388,21 +387,59 @@ map_entry(DirEnt *e)
 	if (seg == NULL)
 	{
 		/* hold() pins the mapping for the session; detach from CurrentResourceOwner so mapping during abort/exit release cannot hit ResourceOwnerEnlarge(). */
-		ResourceOwner volatile saved = CurrentResourceOwner;
+		ResourceOwner saved = CurrentResourceOwner;
+		uint32		holdoff = InterruptHoldoffCount;
 
 		CurrentResourceOwner = NULL;
 		PG_TRY();
 		{
 			seg = dsm_attach(e->handle);
+			SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
+			hold(seg, e);
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
+			dsm_segment *partial = dsm_find_mapping(e->handle);
+
+			InterruptHoldoffCount = holdoff;
 			CurrentResourceOwner = saved;
+			if (partial != NULL)
+				dsm_detach(partial);
+			PG_RE_THROW();
 		}
 		PG_END_TRY();
-		SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
-		hold(seg, e);
+		CurrentResourceOwner = saved;
+		last_held = e;
 	}
+	return seg;
+}
+
+static dsm_segment *
+create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmInit init)
+{
+	dsm_segment *seg = create_segment(name, size);
+	uint32		holdoff = InterruptHoldoffCount;
+
+	if (seg == NULL)
+		return NULL;
+	PG_TRY();
+	{
+		SIFT_DSM_INIT_CALL(init, dsm_segment_address(seg));
+		hold(seg, e);
+		dsm_pin_segment(seg);
+	}
+	PG_CATCH();
+	{
+		InterruptHoldoffCount = holdoff;
+		dsm_detach(seg);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	strlcpy(e->name, name, sizeof(e->name));
+	strlcpy(e->build, build, sizeof(e->build));
+	e->size = size;
+	e->handle = dsm_segment_handle(seg);
+	last_held = e;
 	return seg;
 }
 
@@ -414,63 +451,57 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	SiftShmPoolId fixed_pool = sift_shm_fixed_pool(name);
 	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	MemoryContext cx;
-	dsm_segment *seg;
+	dsm_segment *seg = NULL;
 	DirEnt	   *e;
+	uint32		holdoff;
+	bool		exclusive;
 
 	if (d == NULL)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
 	if (fixed_pool < SIFT_SHM_NPOOL)
 		sift_shm_fixed_prepare();
-	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	e = dir_find(d, name, build, first_size ? 0 : size);
-	if (e == NULL || dsm_find_mapping(e->handle) == NULL)
+	exclusive = e == NULL || dsm_find_mapping(e->handle) == NULL;
+	if (exclusive)
 	{
 		LWLockRelease(AddinShmemInitLock);
 		LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 		e = dir_find(d, name, build, first_size ? 0 : size);
 	}
-	if (e != NULL)
+	holdoff = InterruptHoldoffCount;
+	cx = MemoryContextSwitchTo(TopMemoryContext);
+	PG_TRY();
 	{
-		seg = map_entry(e);
-		if (LWLockHeldByMeInMode(AddinShmemInitLock, LW_EXCLUSIVE))
-			dir_reap(d, name, build, e->size, deferred);
+		if (e != NULL)
+		{
+			seg = map_entry(e);
+			if (exclusive)
+				dir_reap(d, name, build, e->size, deferred);
+		}
+		else
+		{
+			dir_reap(d, name, build, size, deferred);
+			e = dir_claim(d, build, deferred);
+			if (e == NULL)
+			{
+				why = "the directory of the shared tables is full";
+				why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
+			}
+			else if ((seg = create_entry(e, name, build, size, init)) != NULL && fixed_pool < SIFT_SHM_NPOOL)
+				sift_shm_fixed_add_locked(fixed_pool, size);
+		}
 	}
-	else
+	PG_FINALLY();
 	{
-		dir_reap(d, name, build, size, deferred);
-		if ((e = dir_claim(d, build, deferred)) == NULL)
-		{
-			why = "the directory of the shared tables is full";
-			why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
-			LWLockRelease(AddinShmemInitLock);
-			MemoryContextSwitchTo(cx);
-			apply_fixed_deferred(name, deferred);
-			return NULL;
-		}
-		if ((seg = create_segment(name, size)) == NULL)
-		{
-			LWLockRelease(AddinShmemInitLock);
-			MemoryContextSwitchTo(cx);
-			apply_fixed_deferred(name, deferred);
-			return NULL;
-		}
-		SIFT_DSM_INIT_CALL(init, dsm_segment_address(seg));
-		dsm_pin_segment(seg);
-		strlcpy(e->name, name, sizeof(e->name));
-		strlcpy(e->build, build, sizeof(e->build));
-		e->size = size;
-		pg_atomic_write_u32(&e->users, 0);
-		e->handle = dsm_segment_handle(seg);
-		hold(seg, e);
-		if (fixed_pool < SIFT_SHM_NPOOL)
-			sift_shm_fixed_add_locked(fixed_pool, size);
+		MemoryContextSwitchTo(cx);
+		InterruptHoldoffCount = holdoff;
+		LWLockRelease(AddinShmemInitLock);
 	}
-	LWLockRelease(AddinShmemInitLock);
-	MemoryContextSwitchTo(cx);
+	PG_END_TRY();
 	apply_fixed_deferred(name, deferred);
-	return dsm_segment_address(seg);
+	return seg != NULL ? dsm_segment_address(seg) : NULL;
 }
 
 void *
@@ -526,20 +557,32 @@ sift_dsm_find_build(const char *name, const char *build, Size *size)
 	DirEnt	   *e = NULL;
 	dsm_segment *seg = NULL;
 	MemoryContext cx;
+	uint32		holdoff;
 
 	if (d == NULL)
 		return NULL;
-	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
-	for (int i = 0; i < DIR_ENTRIES && e == NULL; i++)
-		if (d->ent[i].handle != DSM_HANDLE_INVALID && strcmp(d->ent[i].name, name) == 0 && strcmp(d->ent[i].build, build) == 0)
-			e = &d->ent[i];
-	if (e != NULL)
-		seg = map_entry(e);
-	if (seg != NULL && size != NULL)
-		*size = e->size;
-	LWLockRelease(AddinShmemInitLock);
-	MemoryContextSwitchTo(cx);
+	holdoff = InterruptHoldoffCount;
+	cx = MemoryContextSwitchTo(TopMemoryContext);
+	PG_TRY();
+	{
+		for (int i = 0; i < DIR_ENTRIES && e == NULL; i++)
+			if (d->ent[i].handle != DSM_HANDLE_INVALID && strcmp(d->ent[i].name, name) == 0 && strcmp(d->ent[i].build, build) == 0)
+				e = &d->ent[i];
+		if (e != NULL)
+		{
+			seg = map_entry(e);
+			if (size != NULL)
+				*size = e->size;
+		}
+	}
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(cx);
+		InterruptHoldoffCount = holdoff;
+		LWLockRelease(AddinShmemInitLock);
+	}
+	PG_END_TRY();
 	return seg ? dsm_segment_address(seg) : NULL;
 }
 
