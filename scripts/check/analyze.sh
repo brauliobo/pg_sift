@@ -65,6 +65,10 @@ case ${1:---diff} in
 esac
 ((${#files[@]})) || { echo "analyze: no C source changed"; exit 0; }
 
+build="$tmp/build"
+make -s -j2 USE_PGXS=1 SIFT_TESTING=1 SIFT_BUILD_DIR="$build" "$build/gen/core/build_id.h" "$build/gen/core/code_id.h"
+INC="$INC -I$build/gen"
+
 clang_file() { clang -fsyntax-only $CLANG_FLAGS $INC "$1"; }
 gcc_file() { gcc -c -o /dev/null $GCC_FLAGS $INC "$1"; }
 clang_tidy_file() { clang-tidy --quiet --header-filter="(^|$PWD/)src/" --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
