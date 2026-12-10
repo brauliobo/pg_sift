@@ -298,6 +298,9 @@ extern bool sift_f2s_map_selected(const SiftF2Store *store, const SiftF2ScopeCfg
 extern const double *sift_f2s_measure_cuts(const SiftF2ScopeCfg *cfg, int leaf);
 extern bool sift_f2s_key_order_leaf(const SiftF2Store *store, int leaf);
 extern int sift_f2s_fact_leaf(Relation base, const SiftF2Store *store, AttrNumber att);
+extern void sift_scope_validate_dims(const char *value);
+extern void sift_scope_validate_measures(const char *value);
+extern void sift_scope_validate_ring_cols(const char *value);
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
 extern int sift_f2s_predicate_col(Relation rel, const SiftF2Store *store, AttrNumber att);
 extern struct SiftScopePredicate *sift_f2s_predicate_init(const SiftF2ScopeParts *p);

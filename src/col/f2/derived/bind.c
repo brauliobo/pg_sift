@@ -8,6 +8,7 @@
 #include "access/table.h"
 #include "catalog/index.h"
 #include "catalog/indexing.h"
+#include "catalog/namespace.h"
 #include "catalog/partition.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
@@ -17,7 +18,9 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "storage/lmgr.h"
+#include "utils/builtins.h"
 #include "utils/fmgroids.h"
+#include "utils/varlena.h"
 #include "utils/lsyscache.h"
 
 #include "col/api/rel.h"
@@ -230,17 +233,34 @@ sift_derived_depend(Relation index, Oid old, Relation base)
 	sift_depend(&from, &to, DEPENDENCY_NORMAL);
 }
 
+List *
+sift_derived_base_names(const char *name)
+{
+	List *names = NIL;
+
+	if (name == NULL)
+		return NIL;
+	if (!SplitIdentifierString(pstrdup(name), '.', &names) || names == NIL || list_length(names) > 2)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid base index name: \"%s\"", name)));
+	return names;
+}
+
 Oid
 sift_derived_named_base(Relation heap, const char *name)
 {
+	List       *names = sift_derived_base_names(name);
 	List       *heaps = list_make1_oid(RelationGetRelid(heap));
 	Oid         base = InvalidOid;
+	Oid         schema = list_length(names) == 2 ? get_namespace_oid(linitial(names), true) : InvalidOid;
+
+	if (list_length(names) == 2 && !OidIsValid(schema))
+		return InvalidOid;
 
 	if (heap->rd_rel->relispartition)
 		heaps = list_concat(heaps, get_partition_ancestors(RelationGetRelid(heap)));
 	foreach_oid(oid, heaps)
 	{
-		Oid         index = get_relname_relid(name, get_rel_namespace(oid));
+		Oid         index = get_relname_relid(llast(names), OidIsValid(schema) ? schema : get_rel_namespace(oid));
 
 		if (sift_relid_relam(index) == sift_catalog()->col_am && IndexGetRelation(index, true) == oid)
 		{

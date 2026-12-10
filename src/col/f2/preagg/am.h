@@ -32,6 +32,11 @@ typedef struct SiftPreaggIndexSpec
 	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 
+extern void sift_preagg_validate_measures(const char *value);
+extern void sift_preagg_validate_sketches(const char *value);
+extern void sift_preagg_validate_unnest(const char *value);
+extern void sift_preagg_validate_dims(const char *value);
+
 extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);

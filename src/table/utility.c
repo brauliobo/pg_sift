@@ -27,6 +27,7 @@
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/snapmgr.h"
@@ -529,6 +530,7 @@ typedef struct DropIndexSession
 {
 	LockRelId   heap;
 	LockRelId   index;
+	List       *changed;
 } DropIndexSession;
 
 static void
@@ -539,8 +541,8 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 	Oid         col_am = sift_catalog()->col_am;
 	LOCKMODE    lock = stmt->concurrent ? ShareUpdateExclusiveLock : AccessExclusiveLock;
 
-	if (stmt->removeType != OBJECT_INDEX || stmt->behavior != DROP_RESTRICT ||
-		(stmt->concurrent && list_length(stmt->objects) != 1))
+	if (stmt->removeType != OBJECT_INDEX ||
+		(stmt->concurrent && (stmt->behavior != DROP_RESTRICT || list_length(stmt->objects) != 1)))
 		return;
 	foreach_ptr(List, names, stmt->objects)
 	{
@@ -570,11 +572,17 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 	foreach_oid(oid, heaps)
 	{
 		Relation    heap = try_table_open(oid, lock);
+		List       *changed;
 
 		if (heap == NULL)
 			continue;
-		if (sift_derived_drop_bases(heap, drop) && stmt->concurrent && heap->rd_rel->relpersistence != RELPERSISTENCE_TEMP)
+		changed = sift_derived_drop_bases(heap, drop, stmt->concurrent && heap->rd_rel->relpersistence != RELPERSISTENCE_TEMP);
+		if (changed != NIL)
 		{
+			MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
+
+			session->changed = copyObject(changed);
+			MemoryContextSwitchTo(old);
 			session->heap = heap->rd_lockInfo.lockRelId;
 			session->index = (LockRelId) {.dbId = session->heap.dbId,.relId = linitial_oid(drop)};
 		}
@@ -693,6 +701,50 @@ alter_derived(AlterTableStmt *stmt, bool before)
 	}
 }
 
+static void
+rename_derived_base(const RenameStmt *stmt, bool before)
+{
+	if (before)
+	{
+		Oid oid = RangeVarGetRelid(stmt->relation, NoLock, true);
+
+		if (OidIsValid(oid) && sift_relid_relam(oid) == sift_catalog()->col_am && owns_drop_index(oid))
+			LockRelationOid(IndexGetRelation(oid, false), ShareUpdateExclusiveLock);
+	}
+	else
+	{
+		List *indexes = NIL;
+		MemoryContext cx = CurrentMemoryContext;
+		int rc;
+
+		SPI_connect();
+		rc = SPI_execute("SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands()"
+						 " WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND command_tag = 'ALTER INDEX'", true, 0);
+		SIFT_INVARIANT(rc == SPI_OK_SELECT, "collect renamed index addresses");
+		for (uint64 i = 0; i < SPI_processed; i++)
+		{
+			bool isnull;
+			Oid oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isnull));
+
+			if (!isnull && sift_relid_relam(oid) == sift_catalog()->col_am)
+			{
+				MemoryContext old = MemoryContextSwitchTo(cx);
+
+				indexes = lappend_oid(indexes, oid);
+				MemoryContextSwitchTo(old);
+			}
+		}
+		SPI_finish();
+		foreach_oid(oid, indexes)
+		{
+			Relation heap = table_open(IndexGetRelation(oid, false), NoLock);
+
+			sift_derived_renamed_base(heap, oid);
+			table_close(heap, NoLock);
+		}
+	}
+}
+
 Datum
 sift_derived_ddl(PG_FUNCTION_ARGS)
 {
@@ -709,6 +761,8 @@ sift_derived_ddl(PG_FUNCTION_ARGS)
 		prepare_drop_indexes(castNode(DropStmt, stmt), NULL);
 	else if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_INDEX)
 		alter_derived(castNode(AlterTableStmt, stmt), before);
+	else if (IsA(stmt, RenameStmt) && castNode(RenameStmt, stmt)->renameType == OBJECT_INDEX)
+		rename_derived_base(castNode(RenameStmt, stmt), before);
 	if (!before)
 		sift_derived_partition_ddl(stmt);
 	PG_RETURN_NULL();
@@ -842,10 +896,34 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 }
 
 static void
+undo_drop_rebind(const DropIndexSession *session)
+{
+	Relation heap;
+	Relation base;
+
+	AbortCurrentTransaction();
+	StartTransactionCommand();
+	heap = try_table_open(session->heap.relId, ShareUpdateExclusiveLock);
+	if (heap != NULL)
+	{
+		base = try_index_open(session->index.relId, ShareUpdateExclusiveLock);
+		if (base != NULL)
+		{
+			sift_derived_restore_bases(heap, base, session->changed);
+			index_close(base, NoLock);
+		}
+		table_close(heap, NoLock);
+	}
+	CommitTransactionCommand();
+}
+
+static void
 tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
 	Node	   *parse = pstmt->utilityStmt;
 	DropIndexSession session = {0};
+	volatile bool committed = false;
+	volatile bool session_locked = true;
 
 	if (IsA(parse, DropStmt) && castNode(DropStmt, parse)->concurrent && castNode(DropStmt, parse)->removeType == OBJECT_INDEX)
 	{
@@ -863,17 +941,45 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	LockRelationIdForSession(&session.index, ShareUpdateExclusiveLock);
 	PG_TRY();
 	{
-		PopActiveSnapshot();
-		CommitTransactionCommand();
-		StartTransactionCommand();
-		MemoryContextSwitchTo(PortalContext);
-		EnsurePortalSnapshotExists();
-		tbl_utility_run(pstmt, query, readonly, context, params, env, dest, qc);
+		PG_TRY(drop);
+		{
+			PopActiveSnapshot();
+			CommitTransactionCommand();
+			committed = true;
+			StartTransactionCommand();
+			MemoryContextSwitchTo(PortalContext);
+			EnsurePortalSnapshotExists();
+			tbl_utility_run(pstmt, query, readonly, context, params, env, dest, qc);
+		}
+		PG_CATCH(drop);
+		{
+			if (committed)
+			{
+				ErrorData *error;
+
+				MemoryContextSwitchTo(MessageContext);
+				error = CopyErrorData();
+				FlushErrorState();
+				HOLD_INTERRUPTS();
+				session_locked = false;
+				undo_drop_rebind(&session);
+				RESUME_INTERRUPTS();
+				ReThrowError(error);
+			}
+			PG_RE_THROW();
+		}
+		PG_END_TRY(drop);
+		foreach_ptr(List, binding, session.changed)
+			wake_built_index(linitial_oid(binding));
 	}
 	PG_FINALLY();
 	{
-		UnlockRelationIdForSession(&session.index, ShareUpdateExclusiveLock);
-		UnlockRelationIdForSession(&session.heap, ShareUpdateExclusiveLock);
+		list_free_deep(session.changed);
+		if (session_locked)
+		{
+			UnlockRelationIdForSession(&session.index, ShareUpdateExclusiveLock);
+			UnlockRelationIdForSession(&session.heap, ShareUpdateExclusiveLock);
+		}
 	}
 	PG_END_TRY();
 }

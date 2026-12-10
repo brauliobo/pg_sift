@@ -59,6 +59,9 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 	l->records[l->n++] = *record;
 	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
 		l->header.total_linked_rows += record->part.nrows;
+	else
+		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
+			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
 	l->header.total_derived_bytes += record->part.nbytes;
 }
 

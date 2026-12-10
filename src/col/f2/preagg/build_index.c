@@ -17,34 +17,8 @@
 #include "col/granule/int.h"
 #include "core/memtrack.h"
 
-typedef struct PreaggPredicate
-{
-	EState     *estate;
-	ExprContext *context;
-	ExprState  *qual;
-	TupleTableSlot *slot;
-	Bitmapset  *attrs;
-} PreaggPredicate;
-
-static PreaggPredicate
-predicate_begin(Relation heap, List *quals)
-{
-	PreaggPredicate p = {0};
-
-	if (quals == NIL)
-		return p;
-	p.estate = CreateExecutorState();
-	p.context = GetPerTupleExprContext(p.estate);
-	p.qual = ExecPrepareQual(quals, p.estate);
-	p.slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
-	memset(p.slot->tts_isnull, true, RelationGetDescr(heap)->natts * sizeof(bool));
-	p.context->ecxt_scantuple = p.slot;
-	pull_varattnos((Node *) quals, 1, &p.attrs);
-	return p;
-}
-
 static bool *
-selected_rows(const SiftDerivedBase *base, const PreaggPredicate *p, const SiftRowBuf *rb, bool *unknown)
+selected_rows(const SiftDerivedBase *base, const SiftDerivedPredicate *p, const SiftRowBuf *rb, bool *unknown)
 {
 	bool       *selected;
 
@@ -52,21 +26,7 @@ selected_rows(const SiftDerivedBase *base, const PreaggPredicate *p, const SiftR
 		return NULL;
 	selected = palloc_array(bool, rb->n);
 	for (int r = 0; r < rb->n && !*unknown; r++)
-	{
-		ExecClearTuple(p->slot);
-		ResetExprContext(p->context);
-		for (int bit = -1; (bit = bms_next_member(p->attrs, bit)) >= 0;)
-		{
-			int         att = bit + FirstLowInvalidHeapAttributeNumber;
-			int         leaf = base->leaf[att];
-
-			p->slot->tts_isnull[att - 1] = sift_rowbuf_cell(rb, leaf, r).isnull;
-			p->slot->tts_values[att - 1] = sift_derived_cell_datum(base, p->context->ecxt_per_tuple_memory,
-																rb, r, leaf, TupleDescAttr(p->slot->tts_tupleDescriptor, att - 1), unknown);
-		}
-		ExecStoreVirtualTuple(p->slot);
-		selected[r] = !*unknown && ExecQual(p->qual, p->context);
-	}
+		selected[r] = sift_derived_predicate_pass(p, base, rb, r, unknown);
 	return selected;
 }
 
@@ -129,7 +89,7 @@ typedef struct PreaggPartInput
 	const SiftDerivedBase *base;
 	const SiftPart *part;
 	const SiftColRemap *remap;
-	const PreaggPredicate *predicate;
+	const SiftDerivedPredicate *predicate;
 	const SiftDv *dv;
 } PreaggPartInput;
 
@@ -550,7 +510,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	SiftPreaggBudget pa_budget = {.slack = SIFT_PAG_BUDGET_SLACK,.cap = Max(build->budget / 2, UINT64_C(65536))};
 	SiftDerivedListBuild *lookup = has_lookup && !directory ? sift_derived_list_begin_on(&spec->lookup, spec->plan.ncols, &spec->plan, part->hdr.ngranules) : NULL;
 	SiftPreaggBuild *pa = has_lookup || directory ? NULL : sift_preagg_v2_begin(&spec->plan, part->hdr.ngranules, &pa_budget);
-	PreaggPredicate predicate = predicate_begin(heap, spec->predicate);
+	SiftDerivedPredicate predicate = sift_derived_predicate_begin(heap, spec->predicate);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg base granule");
 	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
 	bool       *want = palloc0_array(bool, spec->plan.ncols);
@@ -618,11 +578,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		sec->data = sift_preagg_v2_finish(pa, &sec->len);
 cleanup:
 	MemoryContextDelete(cx);
-	if (predicate.estate != NULL)
-	{
-		ExecDropSingleTupleTableSlot(predicate.slot);
-		FreeExecutorState(predicate.estate);
-	}
+	sift_derived_predicate_end(&predicate);
 }
 
 void

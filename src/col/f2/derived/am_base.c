@@ -7,7 +7,9 @@
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 
+#include "col/api/rel.h"
 #include "col/f2/derived/derived.h"
+#include "utils/builtins.h"
 #include "col/f2/f2.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/proj/proj.h"
@@ -43,6 +45,12 @@ sift_derived_refresh_mode(Relation index)
 	return derived_options(index)->refresh;
 }
 
+static void
+validate_base(const char *value)
+{
+	(void) sift_derived_base_names(value);
+}
+
 relopt_kind
 sift_derived_register_options(void)
 {
@@ -54,7 +62,7 @@ sift_derived_register_options(void)
 	};
 	relopt_kind derived_relopt_kind = add_reloption_kind();
 
-	add_string_reloption(derived_relopt_kind, "base", "Covering columnar base index", "auto", NULL, ShareUpdateExclusiveLock);
+	add_string_reloption(derived_relopt_kind, "base", "Covering columnar base index", "auto", validate_base, ShareUpdateExclusiveLock);
 	add_enum_reloption(derived_relopt_kind, "populate", "Initial population policy", populate, 0, NULL, ShareUpdateExclusiveLock);
 	add_enum_reloption(derived_relopt_kind, "refresh", "Refresh policy", refresh, SIFT_DERIVED_ASYNC, NULL, ShareUpdateExclusiveLock);
 	return derived_relopt_kind;
@@ -109,10 +117,10 @@ sift_derived_alter(Relation heap, Relation index, bool rebind)
 	sift_derived_request(index);
 }
 
-bool
-sift_derived_drop_bases(Relation heap, List *drop)
+List *
+sift_derived_drop_bases(Relation heap, List *drop, bool concurrent)
 {
-	bool        changed = false;
+	List *changed = NIL;
 
 	foreach_oid(oid, RelationGetIndexList(heap))
 	{
@@ -132,14 +140,59 @@ sift_derived_drop_bases(Relation heap, List *drop)
 			if (base.rel != NULL && derived_validate_spec(heap, index, &base, false))
 			{
 				sift_derived_depend(index, old, base.rel);
-				sift_derived_request(index);
-				changed = true;
+				if (concurrent)
+					changed = lappend(changed, list_make2_oid(oid, RelationGetRelid(base.rel)));
+				else
+					sift_derived_request(index);
 			}
 			sift_derived_base_close(&base, heap);
 		}
 		index_close(index, AccessShareLock);
 	}
 	return changed;
+}
+
+void
+sift_derived_restore_bases(Relation heap, Relation base, List *changed)
+{
+	foreach_ptr(List, binding, changed)
+	{
+		Oid oid = linitial_oid(binding);
+		Oid replacement = lsecond_oid(binding);
+
+		if (sift_derived_base_oid(heap, oid) == replacement)
+		{
+			Relation index = index_open(oid, AccessShareLock);
+
+			sift_derived_depend(index, replacement, base);
+			index_close(index, AccessShareLock);
+		}
+	}
+}
+
+void
+sift_derived_renamed_base(Relation heap, Oid base)
+{
+	const char *name = get_rel_name(base);
+
+	foreach_oid(oid, RelationGetIndexList(heap))
+	{
+		Relation index;
+		const char *option;
+
+		if (!sift_am_oid_is_derived(sift_relid_relam(oid)) || sift_derived_base_oid(heap, oid) != base)
+			continue;
+		index = index_open(oid, ShareUpdateExclusiveLock);
+		option = sift_derived_base_name(index);
+		if (option != NULL)
+		{
+			const bool qualified = list_length(sift_derived_base_names(option)) == 2 || strcmp(name, "auto") == 0;
+			const char *schema = qualified ? get_namespace_name(get_rel_namespace(base)) : NULL;
+
+			sift_col_set_option(index, "base", quote_qualified_identifier(schema, name));
+		}
+		index_close(index, NoLock);
+	}
 }
 
 static bool

@@ -114,12 +114,24 @@ extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerived
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
-extern bool sift_derived_predicate_ok(List *predicate);
-extern Datum sift_derived_cell_datum(const SiftDerivedBase *base, MemoryContext cx, const SiftRowBuf *rb, int r,
-									int leaf, Form_pg_attribute att, bool *unknown);
+extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
+typedef struct SiftDerivedPredicate
+{
+	EState     *estate;
+	ExprContext *context;
+	ExprState  *qual;
+	TupleTableSlot *slot;
+	Bitmapset  *attrs;
+} SiftDerivedPredicate;
+
+extern Datum sift_derived_scalar_datum(const SiftF2Store *store, Form_pg_attribute att, int leaf, SiftCell cell, MemoryContext cx);
+extern SiftDerivedPredicate sift_derived_predicate_begin(Relation heap, List *quals);
+extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const SiftDerivedBase *base, const SiftRowBuf *rows, int r, bool *unknown);
+extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
+extern List *sift_derived_base_names(const char *name);
 extern const char *sift_derived_base_name(Relation index);
 extern bool sift_derived_async_build(Relation index);
 extern SiftDerivedRefresh sift_derived_refresh_mode(Relation index);

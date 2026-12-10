@@ -22,6 +22,13 @@ static const relopt_parse_elt preagg_relopt_tab[] = {
 	{"granularity", RELOPT_TYPE_ENUM, offsetof(SiftPreaggIndexOptions, granularity)}
 };
 
+static void
+validate_list_lookup(const char *value)
+{
+	if (value != NULL)
+		(void) sift_list_lookup_parse(value, "");
+}
+
 static bytea *
 preagg_reloptions(Datum opts, bool validate)
 {
@@ -33,11 +40,11 @@ preagg_reloptions(Datum opts, bool validate)
 	if (preagg_relopt_kind == 0)
 	{
 		preagg_relopt_kind = sift_derived_register_options();
-		add_string_reloption(preagg_relopt_kind, "measures", "Aggregate measures", NULL, NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(preagg_relopt_kind, "sketches", "Aggregate sketches", NULL, NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(preagg_relopt_kind, "unnest", "Shredded path to aggregate", NULL, NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(preagg_relopt_kind, "dims", "Additional dimensions", NULL, NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(preagg_relopt_kind, "list_lookup", "List dimension lookup", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "measures", "Aggregate measures", NULL, sift_preagg_validate_measures, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "sketches", "Aggregate sketches", NULL, sift_preagg_validate_sketches, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "unnest", "Shredded path to aggregate", NULL, sift_preagg_validate_unnest, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "dims", "Additional dimensions", NULL, sift_preagg_validate_dims, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "list_lookup", "List dimension lookup", NULL, validate_list_lookup, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "element_enum", "Text element for filtered counts", NULL, NULL, ShareUpdateExclusiveLock);
 		add_enum_reloption(preagg_relopt_kind, "granularity", "Rollup granularity", granularity, SIFT_PREAGG_PART, NULL, ShareUpdateExclusiveLock);
 	}

@@ -168,13 +168,55 @@ read_measure(PreaggDeclaration *d, Node *node)
 	return true;
 }
 
+static List *
+dimension_names(const char *value)
+{
+	List *names = NIL;
+
+	if (value != NULL && (!SplitIdentifierString(pstrdup(value), ',', &names) || list_length(names) > SIFT_PREAGG_MAX_DIMS))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid preaggregate dimension list")));
+	return names;
+}
+
+static bool
+read_measures(PreaggDeclaration *decl, const char *value)
+{
+	foreach_node(ResTarget, item, option_items(value))
+		if (item->name != NULL || !read_measure(decl, item->val))
+			return false;
+	return true;
+}
+
+void
+sift_preagg_validate_measures(const char *value)
+{
+	PreaggDeclaration decl = {0};
+
+	if (!read_measures(&decl, value))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid preaggregate measures"),
+						errdetail("Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact.")));
+}
+
+void
+sift_preagg_validate_dims(const char *value)
+{
+	(void) dimension_names(value);
+}
+
+void
+sift_preagg_validate_unnest(const char *value)
+{
+	if (value != NULL && value[strspn(value, " \t\n\r\f\v")] == '\0')
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("empty preaggregate unnest path")));
+}
+
 static const char *
 read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 {
 	const char *dims = opt != NULL ? GET_STRING_RELOPTION(opt, dims) : NULL;
 	const char *measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
 	const char *lookup = opt != NULL ? GET_STRING_RELOPTION(opt, list_lookup) : NULL;
-	List       *names = NIL;
+	List       *names = dimension_names(dims);
 
 	d->paths.unnest = opt != NULL ? GET_STRING_RELOPTION(opt, unnest) : NULL;
 	d->paths.element_enum = opt != NULL ? GET_STRING_RELOPTION(opt, element_enum) : NULL;
@@ -182,13 +224,10 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	d->paths.dims = d->dims;
 	if (lookup != NULL)
 		d->paths.list_lookup = sift_list_lookup_parse(lookup, d->paths.unnest);
-	if (dims != NULL && (!SplitIdentifierString(pstrdup(dims), ',', &names) || list_length(names) > lengthof(d->dims)))
-		return "Invalid dimension list.";
 	foreach_ptr(const char, name, names)
 		d->dims[d->paths.ndims++] = name;
-	foreach_node(ResTarget, item, option_items(measures))
-		if (item->name != NULL || !read_measure(d, item->val))
-			return "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.";
+	if (!read_measures(d, measures))
+		return "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.";
 	return NULL;
 }
 
@@ -330,21 +369,48 @@ add_declared_measures(SiftPreaggIndexSpec *s, const SiftColSchema *schema,
 }
 
 static const char *
+sketch_leaf(const ResTarget *item, bool *kll)
+{
+	const FuncCall *f = IsA(item->val, FuncCall) ? castNode(FuncCall, item->val) : NULL;
+	const char *name;
+
+	if (f == NULL)
+		return NULL;
+	name = call_name(f);
+	*kll = strcmp(name, "kll") == 0;
+	if ((!*kll && strcmp(name, "hll") != 0) || list_length(f->args) != 1 ||
+		f->agg_filter != NULL || f->agg_distinct || f->agg_order != NIL || f->over != NULL || item->name != NULL)
+		return NULL;
+	return column_name(linitial(f->args));
+}
+
+void
+sift_preagg_validate_sketches(const char *value)
+{
+	List *items = option_items(value);
+
+	foreach_node(ResTarget, item, items)
+	{
+		bool kll;
+
+		if (sketch_leaf(item, &kll) == NULL || list_length(items) > SIFT_PREAGG_MAX_SKETCHES)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid preaggregate sketches"),
+							errdetail("Expected hll(column) or kll(column).")));
+	}
+}
+
+static const char *
 add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, const char *text)
 {
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
 
 	foreach_node(ResTarget, item, option_items(text))
 	{
-		const FuncCall *f = IsA(item->val, FuncCall) ? castNode(FuncCall, item->val) : NULL;
-		const char *name = f != NULL ? call_name(f) : "";
-		const bool  kll = strcmp(name, "kll") == 0;
-		const char *leaf;
+		bool kll;
+		const char *leaf = sketch_leaf(item, &kll);
 		const char *why;
 
-		if ((!kll && strcmp(name, "hll") != 0) || list_length(f->args) != 1 ||
-			(leaf = column_name(linitial(f->args))) == NULL || c->nsketches == SIFT_PREAGG_MAX_SKETCHES ||
-			f->agg_filter != NULL || f->agg_distinct || f->agg_order != NIL || f->over != NULL || item->name != NULL)
+		if (leaf == NULL || c->nsketches == SIFT_PREAGG_MAX_SKETCHES)
 			return "Expected hll(column) or kll(column) in sketches.";
 		why = sift_preagg_sketch_path(schema, group, leaf, kll, SIFT_KLL_K_DEFAULT, &s->plan.sketches[0][c->nsketches]);
 		if (why != NULL)
@@ -392,7 +458,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	if (why != NULL)
 		return why;
 	physical_schema.ncols = base->store->ncols;
-	if (!sift_derived_predicate_ok(RelationGetIndexPredicate(index)))
+	if (!sift_derived_predicate_ok(RelationGetIndexPredicate(index), true))
 		return "A preaggregate predicate must use immutable, leakproof built-in functions.";
 	if ((why = sift_preagg_paths_validate(schema, &d.paths, &paths)) != NULL)
 		return why;

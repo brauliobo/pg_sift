@@ -241,15 +241,34 @@ find_leaf(const SiftF2Store *store, const char *name)
 	return -1;
 }
 
+static List *
+scope_leaf_names(const char *option, const char *value, int limit)
+{
+	List *names = NIL;
+
+	if (!automatic(value) && (!SplitIdentifierString(pstrdup(value), ',', &names) || list_length(names) > limit))
+		bad_option(option, value);
+	return names;
+}
+
+void
+sift_scope_validate_dims(const char *value)
+{
+	(void) scope_leaf_names("dims", value, SIFT_SCOPE_DIMS_CAP);
+}
+
+void
+sift_scope_validate_ring_cols(const char *value)
+{
+	(void) scope_leaf_names("ring_cols", value, SIFT_SCOPE_TOPK_RINGS_CAP - 1);
+}
+
 static bool
 leaf_list(const SiftF2Store *store, const char *option, const char *value, int limit, bool missing_ok, List **leaves)
 {
-	List	   *names = NIL;
+	List *names = scope_leaf_names(option, value, limit);
 
 	*leaves = NIL;
-
-	if (!SplitIdentifierString(pstrdup(value), ',', &names) || list_length(names) > limit)
-		bad_option(option, value);
 	foreach_ptr(char, name, names)
 	{
 		const int	leaf = find_leaf(store, name);
@@ -276,6 +295,54 @@ find_element_measure(const SiftF2Store *store, const char *name)
 	return -1;
 }
 
+static const char *
+measure_name(const char **at, bool *has_bins, double *cut)
+{
+	const char *end = *at + strcspn(*at, ",:");
+	const char *begin = *at;
+
+	while (begin < end && isspace((unsigned char) *begin))
+		begin++;
+	*at = end;
+	*has_bins = *end == ':';
+	while (begin < end && isspace((unsigned char) end[-1]))
+		end--;
+	if (begin == end)
+		return NULL;
+	if (*has_bins)
+	{
+		(*at)++;
+		if (sift_preagg_cuts_parse(at, cut) != NULL)
+			return NULL;
+	}
+	if (**at == ',')
+	{
+		(*at)++;
+		if (**at == '\0')
+			return NULL;
+	}
+	else if (**at != '\0')
+		return NULL;
+	return pnstrdup(begin, end - begin);
+}
+
+void
+sift_scope_validate_measures(const char *value)
+{
+	const char *at = value;
+	int count = 0;
+
+	if (!automatic(value))
+		while (*at != '\0')
+		{
+			bool has_bins;
+			double cut[2];
+
+			if (measure_name(&at, &has_bins, cut) == NULL || ++count > SIFT_SCOPE_MEAS_CAP)
+				bad_option("measures", value);
+		}
+}
+
 static bool
 cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bool missing_ok)
 {
@@ -284,17 +351,14 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bo
 
 	while (*at != '\0')
 	{
-		const char *end = at + strcspn(at, ",:");
-		char	   *name = pnstrdup(at, end - at);
-		int			leaf;
-		bool		has_bins = *end == ':';
 		double		cut[2] = {0};
+		bool		has_bins;
+		const char *name = measure_name(&at, &has_bins, cut);
+		int			leaf;
 		bool		element;
 
-		while (isspace((unsigned char) *name))
-			name++;
-		for (char *tail = name + strlen(name); tail > name && isspace((unsigned char) tail[-1]);)
-			*--tail = '\0';
+		if (name == NULL)
+			bad_option("measures", value);
 		leaf = find_element_measure(store, name);
 		element = leaf >= 0;
 		if (!element)
@@ -306,14 +370,8 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bo
 			 !sift_f2s_measure_leaf(&store->schema->cols[leaf])))
 			bad_option("measures", name);
 		seen = lappend_int(seen, leaf);
-		if (has_bins)
-		{
-			end++;
-			if (sift_preagg_cuts_parse(&end, cut) != NULL ||
-				sift_preagg_bucket_check(&store->schema->cols[leaf], name, cut) != NULL ||
-				(*end != ',' && *end != '\0'))
-				bad_option("measures", value);
-		}
+		if (has_bins && sift_preagg_bucket_check(&store->schema->cols[leaf], name, cut) != NULL)
+			bad_option("measures", value);
 		if (element)
 		{
 			SiftScopeMeasureOption *option = palloc(sizeof(*option));
@@ -323,9 +381,6 @@ cfg_measures(const SiftF2Store *store, SiftF2ScopeCfg *sc, const char *value, bo
 		}
 		else
 			cfg_measure(store, sc, leaf, has_bins ? cut : NULL);
-		at = *end == ',' ? end + 1 : end;
-		if (*end == ',' && *at == '\0')
-			bad_option("measures", value);
 	}
 	return true;
 }

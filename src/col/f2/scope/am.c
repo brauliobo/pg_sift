@@ -8,6 +8,7 @@
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
+#include "utils/varlena.h"
 
 #include "col/f2/cache.h"
 #include "col/f2/derived/derived.h"
@@ -37,6 +38,17 @@ static const relopt_parse_elt scope_relopt_tab[] = {
 	{"ring_cols", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, ring_cols)}
 };
 
+static void
+validate_pairs(const char *value)
+{
+	const char *error = NULL;
+	const SiftScopeSpecs *specs = value != NULL ? sift_scope_parse(psprintf("_scope: member -> %s", value), &error) : NULL;
+
+	if (value != NULL && (specs == NULL || specs->n != 1 || specs->s[0]->cols != NIL || specs->s[0]->max_multiplicity != 0))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope pairs: \"%s\"", value),
+						errdetail("%s", error != NULL ? error : "Specify one pairs declaration.")));
+}
+
 static bytea *
 scope_options(Datum opts, bool validate)
 {
@@ -45,11 +57,11 @@ scope_options(Datum opts, bool validate)
 	if (scope_relopt_kind == 0)
 	{
 		scope_relopt_kind = sift_derived_register_options();
-		add_string_reloption(scope_relopt_kind, "pairs", "Relations that define the scope", NULL, NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(scope_relopt_kind, "dims", "Scope dimensions", "auto", NULL, ShareUpdateExclusiveLock);
-		add_string_reloption(scope_relopt_kind, "measures", "Scope measures", "auto", NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "pairs", "Relations that define the scope", NULL, validate_pairs, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "dims", "Scope dimensions", "auto", sift_scope_validate_dims, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "measures", "Scope measures", "auto", sift_scope_validate_measures, ShareUpdateExclusiveLock);
 		add_int_reloption(scope_relopt_kind, "topk", "Rows to keep in each scope ring", SIFT_SCOPE_TOPK_CAP, 1, SIFT_SCOPE_TOPK_CAP, ShareUpdateExclusiveLock);
-		add_string_reloption(scope_relopt_kind, "ring_cols", "Scope ring columns", "auto", NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(scope_relopt_kind, "ring_cols", "Scope ring columns", "auto", sift_scope_validate_ring_cols, ShareUpdateExclusiveLock);
 	}
 	return (bytea *) build_reloptions(opts, validate, scope_relopt_kind, sizeof(ScopeReloptions), scope_relopt_tab, lengthof(scope_relopt_tab));
 }
@@ -109,18 +121,6 @@ hash_options(Relation index, StringInfo spec)
 }
 
 static bool
-bad_function(Oid function, void *arg)
-{
-	return function >= FirstNormalObjectId || func_volatile(function) != PROVOLATILE_IMMUTABLE;
-}
-
-static bool
-bad_predicate(Node *node, void *arg)
-{
-	return node != NULL && (check_functions_in_node(node, bad_function, NULL) || expression_tree_walker(node, bad_predicate, NULL));
-}
-
-static bool
 scope_covers(Relation index, const SiftDerivedBase *base)
 {
 	SiftScopeOptions options;
@@ -143,7 +143,7 @@ scope_validate(Relation index, const SiftDerivedBase *base, bool creating)
 	else if (sift_scope_am_pairs(index) == NULL || specs == NULL || specs->n != 1 ||
 		specs->s[0]->cols != NIL || specs->s[0]->max_multiplicity != 0)
 		reason = "Specify one pairs declaration.";
-	else if (bad_predicate((Node *) RelationGetIndexPredicate(index), NULL))
+	else if (!sift_derived_predicate_ok(RelationGetIndexPredicate(index), false))
 		reason = "The predicate must use immutable built-in functions.";
 	if (reason != NULL)
 	{

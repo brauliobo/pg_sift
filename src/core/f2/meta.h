@@ -64,13 +64,12 @@ typedef struct SiftDerivedLinkHeader
 	uint32      spec_hash;
 	uint8       derived_state;
 	uint8       link_mode;
-	uint8       reserved[6];
+	uint8       global_derived_bytes[6];
 	uint64      synced_base_manifest_version;
 	uint64      total_linked_rows;
 	uint64      total_derived_bytes;
 } SiftDerivedLinkHeader;
 
-#define SIFT_DERIVED_INVERTIBLE    (UINT32_C(1) << 0)
 #define SIFT_DERIVED_HAS_WHERE_EXC (UINT32_C(1) << 1)
 #define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
 #define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
