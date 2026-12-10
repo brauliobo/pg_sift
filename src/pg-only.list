@@ -588,6 +588,7 @@ col/f2/build/stage_int.h
 col/f2/build/stage_merge.c
 col/f2/build/stage_slice.c
 col/f2/build/stats_test.c
+col/f2/build/stream_abort_test.c
 col/f2/build/stream_aux.c
 col/f2/build/stream_finish.c
 col/f2/build/stream_int.h

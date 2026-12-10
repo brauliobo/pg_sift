@@ -407,17 +407,11 @@ sift_part_stream_abort(SiftPartStreamWriter *w)
 	}
 	if (w->fallback_open)
 	{
-		/* errfinish() zeroes InterruptHoldoffCount on the error path; restore enough holdoff for the locked fallback buffers. */
-		if (w->fallback_w.n > 0 && InterruptHoldoffCount < (uint32) w->fallback_w.n)
-			InterruptHoldoffCount = (uint32) w->fallback_w.n;
-		for (int i = 0; i < w->fallback_w.n; i++)
-			UnlockReleaseBuffer(w->fallback_w.buf[i]);
-		w->fallback_w.n = 0;
-		if (w->fallback_w.page != NULL)
-		{
-			pfree(w->fallback_w.page);
-			w->fallback_w.page = NULL;
-		}
+		const uint32 holdoff = InterruptHoldoffCount;
+
+		/* Shared buffers resume once per page; local buffers do not. Add n only then, and leave the caller's count. */
+		sift_bulk_abort(&w->fallback_w, holdoff);
+		InterruptHoldoffCount = holdoff;
 		w->fallback_open = false;
 	}
 	if (w->nextents > 0 || w->extlist_blk != InvalidBlockNumber || w->hdr_blk != InvalidBlockNumber)
