@@ -28,6 +28,7 @@
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue);
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);
 PG_FUNCTION_INFO_V1(sift_test_maint_stats);
+PG_FUNCTION_INFO_V1(sift_test_maint_rel_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_can_write);
 PG_FUNCTION_INFO_V1(sift_test_maint_budgeted_step);
 PG_FUNCTION_INFO_V1(sift_test_maint_queue_diag);
@@ -192,6 +193,29 @@ sift_test_maint_stats(PG_FUNCTION_ARGS)
 	v[2] = Int64GetDatum(st.stats.completed);
 	v[3] = Int64GetDatum(st.stats.spawned);
 	v[4] = Int32GetDatum(st.queued[0] + st.queued[1] + st.queued[2] + st.queued[3] + st.claimed);
+	return sift_result_row(fcinfo, v, n);
+}
+
+Datum
+sift_test_maint_rel_stats(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	Oid			rel = PG_GETARG_OID(0);
+	SiftMaintTestWatch watch;
+	Datum		v[2];
+	bool		n[2] = {0};
+
+	if (m == NULL)
+		elog(ERROR, "the maintenance queue is unavailable");
+	sift_shm_lock(&m->lock);
+	if (PG_GETARG_BOOL(1))
+		m->test_watch = (SiftMaintTestWatch) {.db = MyDatabaseId, .rel = rel};
+	watch = m->test_watch;
+	sift_shm_unlock(&m->lock);
+	if (watch.db != MyDatabaseId || watch.rel != rel)
+		elog(ERROR, "the maintenance queue is not watching this index");
+	v[0] = Int64GetDatum(watch.enqueued);
+	v[1] = Int64GetDatum(watch.attempts);
 	return sift_result_row(fcinfo, v, n);
 }
 

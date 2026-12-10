@@ -437,6 +437,10 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	s->enqueued_at = now;
 	sift_maint_requeue(m, s, sift_maint_debounce(m, s, now));
 	m->stats.enqueued++;
+#ifdef SIFT_TESTING
+	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)
+		m->test_watch.enqueued++;
+#endif
 	return res;
 }
 
@@ -539,6 +543,10 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	m->claimed[m->nclaimed++] = i;
 	m->claim_seq++;
 	m->stats.claimed++;
+#ifdef SIFT_TESTING
+	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)
+		m->test_watch.attempts++;
+#endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
 		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i]};
 	sift_maint_end(m);

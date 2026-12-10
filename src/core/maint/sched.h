@@ -346,6 +346,16 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintCoalesced
 	pg_atomic_uint64 n;
 } SiftMaintCoalesced;
 
+#ifdef SIFT_TESTING
+typedef struct SiftMaintTestWatch
+{
+	Oid			db;
+	Oid			rel;
+	uint64		enqueued;
+	uint64		attempts;
+} SiftMaintTestWatch;
+#endif
+
 typedef struct SiftMaintDbDir
 {
 	Oid			db;
@@ -441,6 +451,9 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
 	uint32		rel_holds_active;
 	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
+#ifdef SIFT_TESTING
+	SiftMaintTestWatch test_watch;
+#endif
 } SiftMaintShmem;
 
 typedef struct SiftMaintRow
