@@ -345,6 +345,7 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 	{
 		const SiftAggParWorkerStats *s = sift_agg_par_stats(pn->hdr, i);
 
+		stats->heap_reread_rows += s->heap_reread_rows;
 		stats->heap_vet_rows += s->heap_vet_rows;
 		stats->heap_rows_dead += s->heap_rows_dead;
 		stats->heap_vet_blocks += s->heap_vet_blocks;

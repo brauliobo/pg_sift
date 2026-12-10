@@ -37,6 +37,7 @@ typedef struct SiftAggParSummary
 	uint64		grans_preagg_net;
 	uint64		grans_except_read;
 	uint64		point_rows;
+	uint64		heap_reread_rows;
 	uint64		heap_vet_rows;
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;

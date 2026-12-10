@@ -144,7 +144,7 @@ sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 		.morsels_stolen = pn->total.morsels_stolen,.radix_parts = pn->radix_parts,.partial_recs = pn->ring_recs,.partial_bytes = pn->ring_bytes,
 		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
-		.point_rows = pn->total.point_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
+		.point_rows = pn->total.point_rows,.heap_reread_rows = pn->total.heap_reread_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
 		.heap_rows_dead = pn->total.heap_rows_dead,.heap_vet_blocks = pn->total.heap_vet_blocks,.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
 		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers,.dirty_rows = pn->total.dirty_rows};
 	memcpy(out->heap_vet_why, pn->total.heap_vet_why, sizeof(out->heap_vet_why));
@@ -513,6 +513,7 @@ sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *
 		work->grans_pruned_zone = stats->grans_pruned_zone;
 		work->grans_pruned_skip = stats->grans_pruned_skip;
 		work->grans_pruned_dict = stats->grans_pruned_dict;
+		work->heap_reread_rows = stats->heap_reread_rows;
 		work->heap_vet_rows = stats->heap_vet_rows;
 		work->log_vet_rows = stats->log_vet_rows;
 		work->heap_rows_dead = stats->heap_rows_dead;

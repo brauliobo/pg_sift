@@ -150,6 +150,7 @@ typedef struct SiftAggParWorkerStats
 	uint64		cfilt_grans_total;
 	uint64		cfilt_grans_hit;
 	uint64		rows_scanned;
+	uint64		heap_reread_rows;
 	uint64		heap_vet_rows;
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;
@@ -165,7 +166,7 @@ typedef struct SiftAggParWorkerStats
 	uint64		topk_dropped;	/* the groups the heap of an ORDER BY .. LIMIT of the participant left out */
 	uint64		workers;		/* 1 for a parallel worker, 0 for the leader: summed, the workers that ran */
 	uint64		dirty_rows;
-	uint64		pad[13];
+	uint64		pad[12];
 } SiftAggParWorkerStats;
 
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */

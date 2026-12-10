@@ -69,6 +69,12 @@ CROSS JOIN LATERAL (SELECT sift_helpers.plan_text(v.q, true) AS plan) p
 ORDER BY v.score;
 :eq_small;
 :eq_large;
+SET sift.test_agg_par_min_rows = 0;
+SET max_parallel_workers_per_gather = 1;
+SET parallel_leader_participation = off;
+SELECT plan LIKE '%Parallel Custom Scan (Sift Aggregate)%' AND plan LIKE '%Workers Launched: 1%' AS worker,
+       sift_helpers.plan_last(plan, 'Rows Reread From Heap: (\d+)') AS heap_rereads
+FROM (SELECT sift_helpers.plan_text(:'eq_large', true) AS plan) p;
 DROP TABLE items;
 
 DROP TABLE shapes, mm, mm_bad, mm_f1;

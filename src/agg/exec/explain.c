@@ -13,13 +13,9 @@
 
 /* the groups the heaps of the top-N left out: the node's, or those of every participant of a parallel run */
 static uint64
-topk_dropped(const SiftAggState *st)
+topk_dropped(const SiftAggState *st, const SiftAggParSummary *ps)
 {
-	SiftAggParSummary ps = {0};
-
-	if (st->par != NULL)
-		sift_agg_par_node_summary(st->par, &ps);
-	return ps.ran ? ps.topk_dropped : st->topk != NULL ? sift_agg_topk_run_dropped(st->topk) : 0;
+	return ps->ran ? ps->topk_dropped : st->topk != NULL ? sift_agg_topk_run_dropped(st->topk) : 0;
 }
 
 void
@@ -27,6 +23,8 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 	SiftAggExplainStats ex = {0};
+	SiftAggParSummary ps = {0};
+	uint64		heap_reread_rows;
 	uint32		dim_hits,
 				dim_built;
 
@@ -36,6 +34,9 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		return;
 	}
 
+	if (es->analyze && st->par != NULL)
+		sift_agg_par_node_summary(st->par, &ps);
+	heap_reread_rows = st->stats.heap_reread_rows + ps.heap_reread_rows;
 	sift_agg_explain_index(es, sift_agg_spec_part_oid(st->spec, 0), sift_agg_spec_part_is_table(st->spec, 0));
 	sift_agg_explain_parts(st->spec, es);
 	if (st->nsources > 0)
@@ -61,7 +62,7 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		if (es->verbose && !st->star_multipass)
 			sift_agg_explain_rows_counted(st->spec, es);
 		if (es->analyze && (st->topk != NULL || (st->par != NULL && st->spec->topk > 0)))
-			ExplainPropertyUInteger("Groups Dropped By Top-N", NULL, topk_dropped(st), es);
+			ExplainPropertyUInteger("Groups Dropped By Top-N", NULL, topk_dropped(st, &ps), es);
 	}
 	if (OidIsValid(st->spec->text_indexoid) && es->analyze)
 	{
@@ -69,8 +70,8 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Candidate Tuple IDs", NULL, st->stats.bridge_tids, es);
 		ExplainPropertyInteger("Candidate Rows Read", NULL, st->stats.bridge_rows, es);
 	}
-	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || st->stats.heap_reread_rows > 0))
-		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
+	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || heap_reread_rows > 0))
+		ExplainPropertyUInteger("Rows Reread From Heap", NULL, heap_reread_rows, es);
 	sift_agg_fuse_explain(&st->arm, es);
 	sift_agg_explain_preagg(st->spec, &st->stats, es);
 	if (st->group != NULL)
