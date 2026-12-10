@@ -5,7 +5,6 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
-#include "access/relation.h"
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
@@ -826,12 +825,25 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	PG_TRY();
 	{
 		Oid			origin = info->report_progress ? sift_col_swap_origin(info->heaprel, rel, false) : InvalidOid;
-		Relation	tracked = OidIsValid(origin) ? relation_open(origin, AccessShareLock) : rel;
 		uint32		witness = 0;
-		bool		seal = info->report_progress && sift_f2_track_trigger_witness(info->heaprel, tracked, &witness);
+		bool		seal = false;
 
-		if (tracked != rel)
-			relation_close(tracked, AccessShareLock);
+		/* The triggers stay on the index this copy replaces until the swap. Read them through the copy, whose metapage this build wrote: the origin may be out of service. */
+		if (info->report_progress && sift_col_track_on(rel) && sift_col_track_deaf(info->heaprel) == NULL)
+		{
+			if (OidIsValid(origin))
+			{
+				uint32		w[2];
+
+				if (sift_col_swap_witness(info->heaprel, rel, w) && w[0] == w[1])
+				{
+					witness = w[0];
+					seal = true;
+				}
+			}
+			else
+				seal = sift_f2_track_trigger_witness(info->heaprel, rel, &witness);
+		}
 		sift_stage_flush(rel);
 
 		sift_f2_trace_phase(&tr, "bulkdelete");
