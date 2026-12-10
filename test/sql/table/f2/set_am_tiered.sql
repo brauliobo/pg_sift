@@ -7,8 +7,10 @@ SET client_min_messages = warning;
 SELECT current_setting('data_directory') || '/set_am_tiered' AS tierdir \gset
 \set mk 'cat >/dev/null && rm -rf ' :tierdir ' && mkdir -p ' :tierdir
 COPY (SELECT 1) TO PROGRAM :'mk';
-CREATE TABLE events (id int8, created_at timestamp NOT NULL, value_num int) USING sift_table;
-INSERT INTO events SELECT g, timestamp '2020-01-01' + g * interval '1 hour', g % 100 FROM generate_series(1, 5000) g;
+-- The payload keeps the part larger than its header page so VACUUM can tier it.
+CREATE TABLE events (id int8, created_at timestamp NOT NULL, value_num int, payload text) USING sift_table;
+INSERT INTO events
+SELECT g, timestamp '2020-01-01' + g * interval '1 hour', g % 100, md5(g::text) FROM generate_series(1, 5000) g;
 VACUUM (FREEZE) events;
 SELECT sift.set_tier_policy('events', 'file://' || :'tierdir', '30 days') IS NOT NULL AS policy;
 VACUUM events;
