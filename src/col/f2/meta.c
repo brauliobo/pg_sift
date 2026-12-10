@@ -22,10 +22,15 @@
 #include "core/cachebudget.h"
 #include "core/extlock.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/meta_peek.h"
 #include "core/page_io.h"
 #include "core/sift.h"
+
+#ifdef SIFT_TESTING
+bool sift_test_legacy_part_tail = false;
+#endif
 
 #define INLINE_HDR(p)	((const SiftMetaInlineHeader *) (SiftPageGetData(p) + SIFT_COL_META(p)->inline_off))
 
@@ -83,17 +88,37 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 	return m;
 }
 
-Buffer
-sift_col_meta_lock(Relation rel, int lockmode)
+static inline Buffer
+lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 {
 	Buffer		buf;
 
 	Assert(!sift_extension_held());
 	sift_standby_recycled_attach();
-	buf = sift_blk_read(rel, SIFT_METAPAGE_BLKNO, lockmode);
-
+	buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO);
+#ifdef SIFT_TESTING
+	if (recheck)
+		SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_META);
+#endif
+	LockBuffer(buf, lockmode);
 	sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
 	return buf;
+}
+
+Buffer
+sift_col_meta_lock(Relation rel, int lockmode)
+{
+	return lock_meta(rel, lockmode, false);
+}
+
+uint64
+sift_col_meta_recheck_version(Relation rel)
+{
+	Buffer		buf = lock_meta(rel, BUFFER_LOCK_SHARE, true);
+	uint64		version = SIFT_COL_META(BufferGetPage(buf))->manifest_version;
+
+	UnlockReleaseBuffer(buf);
+	return version;
 }
 
 SiftColMetaPageData
@@ -395,12 +420,16 @@ static void
 build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
 {
 	SiftColMetaPageData *m;
+	bool		tail_backed = true;
 	BlockNumber high_water = (BlockNumber) ((uint64) SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS);
 
+#ifdef SIFT_TESTING
+	tail_backed = !sift_test_legacy_part_tail;
+#endif
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
 	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor(),.am_kind = am,
-	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL,.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2};
+	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | (tail_backed ? SIFT_COMPAT_PART_TAIL : 0),.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2};
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;
 	m->next_gen = 1;
@@ -415,7 +444,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 	m->derived_link_blk = InvalidBlockNumber;
 	m->tier_dir_blk = InvalidBlockNumber;
 	m->jrnl_blk = InvalidBlockNumber;
-	sift_partdir_build_root(p1);
+	sift_partdir_build_root(p1, tail_backed);
 	sift_col_meta_set_inline(p0, (const SiftPartitionEntry *) (SiftPageGetData(p1) + sizeof(SiftPartDirPageData)), 1);
 	sift_fsm_build_root(p2, SIFT_FIRST_SLAB_BLKNO);
 }

@@ -105,6 +105,10 @@ StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 b
 #define SIFT_F21_L1_MEAS_ONLY		(UINT64CONST(1) << 13)	/* scope summaries keep L1 node cubes measure-only (dims/rollups/dsets on L2/L0) */
 #define SIFT_F21_DERIVED_INDEX		(UINT64CONST(1) << 16)
 #define SIFT_COMPAT_FSM_STRUCT_Q		(UINT64CONST(1) << 14)
+#ifdef SIFT_TESTING
+extern bool sift_test_legacy_part_tail;
+#endif
+
 #define SIFT_COMPAT_PART_TAIL			(UINT64CONST(1) << 15)	/* tail-backed partition entries + appendable CDDIR (core/f2/manifest/tail.h) */
 #define SIFT_F21_PREAGG_GRANULE_DIR	(UINT64CONST(1) << 17)
 #define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX | SIFT_F21_PREAGG_GRANULE_DIR)
@@ -187,6 +191,7 @@ extern bool sift_page_sum_ok(const Page page);
 
 /* The block of a relation read or overwritten for a record of generic WAL: an exclusively locked buffer; sift_blk_new extends the relation to the block when it is past its end and zeroes it */
 extern bool sift_blk_share_now(Buffer buf);
+extern Buffer sift_blk_pin(Relation rel, BlockNumber blk);
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
 /* The relation reaches the highest of the blocks (extended with zeroed pages where it ends before): a later sift_blk_new of them, under a lock that excludes extension, only reads */

@@ -122,6 +122,7 @@ extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaP
 
 /* Block 0 read and checked, locked in the mode (BUFFER_LOCK_SHARE or _EXCLUSIVE) */
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);
+extern uint64 sift_col_meta_recheck_version(Relation rel);
 
 /* A copy of the metapage as of now, for a reader */
 extern SiftColMetaPageData sift_col_meta_read(Relation rel);

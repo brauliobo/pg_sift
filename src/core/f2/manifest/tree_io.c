@@ -281,6 +281,13 @@ sift_struct_read_end(SiftStructRead *read)
 	}
 }
 
+uint64
+sift_mf_recheck_version(const SiftStructRead *read)
+{
+	return read->meta == InvalidBuffer ? sift_col_meta_recheck_version(read->rel) :
+		SIFT_COL_META(BufferGetPage(read->meta))->manifest_version;
+}
+
 SiftColMetaPageData
 sift_mf_read_meta(const SiftStructRead *read, SiftPartitionEntry **inl, int *ninl)
 {

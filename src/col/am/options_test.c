@@ -32,6 +32,7 @@ show_open_stats(void)
 }
 
 static const SiftTestBoolGuc col_bool_gucs[] = {
+	{"sift.test_legacy_part_tail", "Testing: new Format 2 relations store tail pointers in the manifest instead of in PartTail pages.", &sift_test_legacy_part_tail},
 	{"sift.test_io_read_stream", "Testing: off, the blocks of a part are read one ReadBuffer after another in the order a ReadStream would ask for them (the answers are the same).", &sift_test_io_read_stream, true},
 	{"sift.test_col_open_all", "Testing: a scan opens every segment of the index, not only those of the partitions that may hold the keys its conditions confine it to (the answer is the same).", &sift_test_col_open_all},
 	{"sift.test_col_merge_panic", "Testing: a column merge (promotion excepted) PANICs after it wrote the new segment, before it replaces the old ones.", &sift_test_col_merge_panic},

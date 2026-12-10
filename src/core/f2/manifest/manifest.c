@@ -72,7 +72,7 @@ sift_mf_entry_no_parts_time(SiftPartitionEntry *e)
 }
 
 void
-sift_partdir_build_root(Page page)
+sift_partdir_build_root(Page page, bool tail_backed)
 {
 	SiftPartitionEntry *e;
 
@@ -81,8 +81,9 @@ sift_partdir_build_root(Page page)
 	e = LEAF(page);
 	memset(e, 0, sizeof(*e));
 	e->part_id = 1;
-	e->manifest_blk = InvalidBlockNumber;
-	sift_partentry_encode_tail(e, InvalidBlockNumber);
+	e->manifest_blk = e->l0_slab_blk = e->pend_del_blk = InvalidBlockNumber;
+	if (tail_backed)
+		sift_partentry_encode_tail(e, InvalidBlockNumber);
 	e->min_xid = e->max_xid = InvalidFullTransactionId;
 	sift_mf_entry_no_parts_time(e);
 	dir_seal(page);

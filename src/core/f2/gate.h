@@ -9,6 +9,18 @@
 #ifdef SIFT_TESTING
 extern void sift_test_phase_wait(int phase);
 
+#define SIFT_F2_GATE_CD_LOCATE	30	/* a writer found a candidate before checking its generation */
+#define SIFT_F2_GATE_CD_FETCH	31	/* a table fetch found a candidate before reading its column deltas */
+
+#define SIFT_F2_GATE_BITMAP_VIEW	32
+#define SIFT_F2_GATE_LOCKED_FETCH	33
+#define SIFT_F2_GATE_SCAN_VIEW	34
+#define SIFT_F2_GATE_ROW_STATE	35
+#define SIFT_F2_GATE_CD_WRITERS	36
+#define SIFT_F2_GATE_POINT_DELETE	37
+#define SIFT_F2_GATE_CD_LOG		38
+#define SIFT_F2_GATE_LOCATE_META	39
+
 #define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/f1/build.h), so a test holds one gate for either format */
 #define SIFT_F2_GATE_BUILD_WRITE	3	/* a build writes a run of parts */
 #define SIFT_F2_GATE_MANIFEST	10	/* a commit of the manifest, before it takes a page */

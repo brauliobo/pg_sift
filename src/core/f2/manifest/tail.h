@@ -105,6 +105,9 @@ extern void sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPa
 
 extern void sift_part_tail_read(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
 extern bool sift_part_tail_read_ver(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftPartTailView *out);
+struct SiftStructRead;
+extern bool sift_part_tail_read_chain_at(const struct SiftStructRead *read, struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out);
+extern bool sift_part_tail_read_current(const struct SiftStructRead *read, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
 extern bool sift_part_tail_read_chain(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out);
 
 /* Hydrates PartTail views paired with *plan_p, refreshing *plan_p if any partition's manifest_gen or tail_blk moved. */

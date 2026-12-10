@@ -706,6 +706,19 @@ test_part_tail_read_chain_guards(void)
 	stale.manifest_gen = 5;
 	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 14, 42, &out));
 	SIFT_CHECK(sift_part_tail_read_chain(&rel, &live, 15, 42, &out));
+
+	live.flags &= ~SIFT_PARTENTRY_TAIL_BACKED;
+	live.l0_slab_blk = 51;
+	live.pend_del_blk = 61;
+	mock_inline[0] = live;
+	stale = live;
+	stale.manifest_gen--;
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 0, 42, &out));
+	stale = live;
+	stale.part_id++;
+	SIFT_CHECK(!sift_part_tail_read_chain(&rel, &stale, 0, 42, &out));
+	SIFT_CHECK(sift_part_tail_read_chain(&rel, &live, 0, 42, &out));
+	SIFT_CHECK(!out.tail_backed && out.l0_head == 51 && out.pd_head == 61);
 	mock_ninline = 0;
 }
 

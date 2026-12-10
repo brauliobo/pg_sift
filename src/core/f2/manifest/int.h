@@ -268,6 +268,7 @@ extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *p
 extern Tree *sift_mf_read_tree_path(Relation rel, const uint8 *key_lo);
 extern Tree *sift_mf_read_tree_paths(Relation rel, const uint8 *keys, int nkeys);
 extern int	sift_mf_find_leaf(const Tree *t, const uint8 *key_lo);
+extern uint64 sift_mf_recheck_version(const SiftStructRead *read);
 extern SiftColMetaPageData sift_mf_read_meta(const SiftStructRead *read, SiftPartitionEntry **inl, int *ninl);
 extern void sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, const uint8 *key, SiftPartitionEntry *out);
 /* The change of a commit: its leaves read into ch, the entry of a partition in it, its effect on the totals, the record that makes it the manifest (false: another commit moved the version, read again) and the pages of a record that was not made */

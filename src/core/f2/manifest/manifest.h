@@ -498,7 +498,7 @@ extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
 extern uint64 sift_manifest_new_part_id(Relation rel);
 
 /* The empty root leaf of a new index: partition 1, the whole key space */
-extern void sift_partdir_build_root(Page page);
+extern void sift_partdir_build_root(Page page, bool tail_backed);
 
 /* Walks the whole manifest and checks it: ranges tile the key space, counts and sums match the metapage; ERROR otherwise */
 extern uint64 sift_manifest_check(Relation rel);

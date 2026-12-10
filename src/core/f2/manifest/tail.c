@@ -108,6 +108,19 @@ read_legacy_tail(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView
 		out->col_delta = sift_manifest_read_col_delta(rel, entry);
 }
 
+static void
+read_entry_tail(Relation rel, const SiftPartitionEntry *entry, uint64 ver, SiftPartTailView *out)
+{
+	BlockNumber blk = sift_partentry_disk_tail_blk(entry);
+
+	if (!sift_partentry_is_tail_backed(entry))
+		read_legacy_tail(rel, entry, out);
+	else if (blk == InvalidBlockNumber)
+		*out = tail_view_none(true);
+	else
+		read_tail_page(rel, blk, (uint32) entry->part_id, ver, out);
+}
+
 static bool
 lookup_current_entry(const SiftStructRead *read, const uint8 *key_lo, uint64 *ver_out, SiftPartitionEntry *out)
 {
@@ -164,57 +177,37 @@ sift_part_tail_read_ver(Relation rel, const SiftPartitionEntry *entry, uint64 sn
 }
 
 bool
+sift_part_tail_read_chain_at(const SiftStructRead *read, SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out)
+{
+	if (snap_manifest_ver == 0 || current_manifest_ver(read) != snap_manifest_ver)
+	{
+		SiftPartitionEntry now;
+		bool		moved;
+
+		lookup_current_entry(read, entry->key_lo, NULL, &now);
+		moved = now.part_id != entry->part_id || now.manifest_gen != entry->manifest_gen ||
+			sift_partentry_disk_tail_blk(&now) != sift_partentry_disk_tail_blk(entry);
+		if (moved && (snap_manifest_ver != 0 || RecoveryInProgress() || part_gen == UINT64_MAX ||
+					  part_gen == 0 || now.part_id != entry->part_id ||
+					  (now.manifest_gen != entry->manifest_gen && !entry_has_part_gen(read->rel, &now, part_gen))))
+			return false;
+		*entry = now;
+	}
+	read_entry_tail(read->rel, entry, snap_manifest_ver, out);
+	return true;
+}
+
+bool
 sift_part_tail_read_chain(Relation rel, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out)
 {
-	BlockNumber tblk;
+	SiftPartitionEntry now = *entry;
 	SiftStructRead read;
-	bool volatile ok = true;
+	bool volatile ok;
 
-	if (!sift_partentry_is_tail_backed(entry))
-	{
-		read_legacy_tail(rel, entry, out);
-		return true;
-	}
-	tblk = sift_partentry_disk_tail_blk(entry);
-	if (sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
-		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
-	{
-		if (tblk == InvalidBlockNumber)
-			*out = tail_view_none(true);
-		else
-			read_tail_page(rel, tblk, (uint32) entry->part_id, snap_manifest_ver, out);
-		return true;
-	}
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		SiftPartitionEntry now = *entry;
-		bool		check_entry = (snap_manifest_ver == 0) || (current_manifest_ver(&read) != snap_manifest_ver);
-
-		if (check_entry)
-		{
-			bool		moved;
-
-			lookup_current_entry(&read, entry->key_lo, NULL, &now);
-			moved = now.part_id != entry->part_id ||
-				now.manifest_gen != entry->manifest_gen ||
-				sift_partentry_disk_tail_blk(&now) != tblk;
-			if (moved && (snap_manifest_ver != 0 || RecoveryInProgress() || part_gen == UINT64_MAX ||
-						  part_gen == 0 || now.part_id != entry->part_id ||
-						  (now.manifest_gen != entry->manifest_gen && !entry_has_part_gen(rel, &now, part_gen))))
-				ok = false;
-		}
-		if (ok)
-		{
-			BlockNumber now_tblk = sift_partentry_disk_tail_blk(&now);
-
-			if (!sift_partentry_is_tail_backed(&now))
-				read_legacy_tail(rel, &now, out);
-			else if (now_tblk == InvalidBlockNumber)
-				*out = tail_view_none(true);
-			else
-				read_tail_page(rel, now_tblk, (uint32) now.part_id, snap_manifest_ver, out);
-		}
+		ok = sift_part_tail_read_chain_at(&read, &now, snap_manifest_ver, part_gen, out);
 	}
 	PG_FINALLY();
 	{
@@ -222,6 +215,19 @@ sift_part_tail_read_chain(Relation rel, const SiftPartitionEntry *entry, uint64 
 	}
 	PG_END_TRY();
 	return ok;
+}
+
+bool
+sift_part_tail_read_current(const SiftStructRead *read, const SiftPartitionEntry *entry, SiftPartTailView *out)
+{
+	SiftPartitionEntry now;
+	uint64		ver;
+
+	lookup_current_entry(read, entry->key_lo, &ver, &now);
+	if (now.part_id != entry->part_id)
+		return false;
+	read_entry_tail(read->rel, &now, ver, out);
+	return true;
 }
 
 void
@@ -248,11 +254,7 @@ sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailV
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		SiftPartitionEntry now;
-		uint64		ver;
-
-		lookup_current_entry(&read, entry->key_lo, &ver, &now);
-		if (now.part_id != entry->part_id)
+		if (!sift_part_tail_read_current(&read, entry, out))
 		{
 			if (tblk != InvalidBlockNumber && (!RecoveryInProgress() || sift_standby_recycled(rel, tblk, 0, 0)))
 				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -260,12 +262,6 @@ sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailV
 									   RelationGetRelationName(rel), (unsigned long long) entry->part_id)));
 			*out = tail_view_none(true);
 		}
-		else if (!sift_partentry_is_tail_backed(&now))
-			read_legacy_tail(rel, &now, out);
-		else if (sift_partentry_disk_tail_blk(&now) == InvalidBlockNumber)
-			*out = tail_view_none(true);
-		else
-			read_tail_page(rel, sift_partentry_disk_tail_blk(&now), (uint32) now.part_id, ver, out);
 	}
 	PG_FINALLY();
 	{
@@ -275,7 +271,7 @@ sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailV
 }
 
 static bool
-plan_needs_hydration(const SiftPlanSnapshot *plan, bool load_cddir, SiftPlanPartMatch match, void *arg)
+plan_needs_hydration(const SiftPlanSnapshot *plan, SiftPlanPartMatch match, void *arg)
 {
 	for (int i = 0; i < plan->npartitions; i++)
 	{
@@ -285,7 +281,7 @@ plan_needs_hydration(const SiftPlanSnapshot *plan, bool load_cddir, SiftPlanPart
 			continue;
 		if (sift_partentry_disk_tail_blk(e) != InvalidBlockNumber)
 			return true;
-		if (load_cddir && !sift_partentry_is_tail_backed(e) && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		if (!sift_partentry_is_tail_backed(e) && (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 			return true;
 	}
 	return false;
@@ -362,61 +358,49 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 	v->ncd_entries = v->col_delta.npages;
 }
 
-static bool
+static void
 read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, bool load_cddir,
 				SiftPlanPartMatch match, void *arg, SiftPartTailView *tails)
 {
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
-		SiftPartTailView scratch;
-		SiftPartTailView *tv = tails != NULL ? &tails[i] : &scratch;
+		SiftPartTailView *tv = &tails[i];
 
 		if ((match != NULL && !match(e, arg)) ||
 			(sift_partentry_is_tail_backed(e) && sift_partentry_disk_tail_blk(e) == InvalidBlockNumber))
 			*tv = tail_view_none(sift_partentry_is_tail_backed(e));
 		else if (!sift_partentry_is_tail_backed(e))
-		{
-			if (tails == NULL)
-				tv->l0_head = e->l0_slab_blk;
-			else
-				read_legacy_tail(rel, e, tv);
-		}
+			read_legacy_tail(rel, e, tv);
 		else
 			read_tail_page(rel, sift_partentry_disk_tail_blk(e), (uint32) e->part_id, plan->manifest_version, tv);
-		if (tails == NULL)
-		{
-			if (BlockNumberIsValid(tv->l0_head))
-				return true;
-		}
-		else if (load_cddir)
+		if (load_cddir)
 			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
 	}
-	return false;
 }
 
-static bool
+static SiftPartTailView *
 plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir,
-		   SiftPlanPartMatch match, void *arg, SiftPartTailView **out)
+		   SiftPlanPartMatch match, void *arg)
 {
 	for (int tries = 0;; tries++)
 	{
 		const SiftPlanSnapshot *plan = *plan_p;
-		SiftPartTailView *tails = out != NULL ? MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails)) : NULL;
+		SiftPartTailView *tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
 		SiftStructRead read;
 		bool volatile stale = false;
-		bool volatile has_l0 = false;
 
-		if (!plan_needs_hydration(plan, load_cddir, match, arg))
-			has_l0 = read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+		if (load_cddir && !plan_needs_hydration(plan, match, arg))
+			read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
 		else
 		{
 			sift_struct_read_begin(rel, &read);
 			PG_TRY();
 			{
-				stale = current_manifest_ver(&read) != plan->manifest_version && !snapshot_entries_match(&read, plan);
+				stale = current_manifest_ver(&read) != plan->manifest_version &&
+					(!load_cddir || !snapshot_entries_match(&read, plan));
 				if (!stale)
-					has_l0 = read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+					read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
 			}
 			PG_FINALLY();
 			{
@@ -425,13 +409,8 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 			PG_END_TRY();
 		}
 		if (!stale)
-		{
-			if (out != NULL)
-				*out = tails;
-			return has_l0;
-		}
-		if (tails != NULL)
-			pfree(tails);
+			return tails;
+		pfree(tails);
 		CHECK_FOR_INTERRUPTS();
 		if (tries + 1 >= SIFT_MF_RETRY_MAX)
 			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -445,10 +424,7 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 SiftPartTailView *
 sift_plan_hydrate_tails_matching(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir, SiftPlanPartMatch match, void *arg)
 {
-	SiftPartTailView *tails;
-
-	(void) plan_tails(rel, plan_p, mcxt, load_cddir, match, arg, &tails);
-	return tails;
+	return plan_tails(rel, plan_p, mcxt, load_cddir, match, arg);
 }
 
 SiftPartTailView *
@@ -457,17 +433,12 @@ sift_plan_hydrate_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryCon
 	return sift_plan_hydrate_tails_matching(rel, plan_p, mcxt, load_cddir, NULL, NULL);
 }
 
-bool
-sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
+static bool
+plan_manifest_matches_shm(Relation rel, const SiftPlanSnapshot *plan)
 {
-	const SiftPartTailView *tails = (*plan_p)->tails;
+	SiftShmIndexMeta meta;
 
-	if (tails == NULL)
-		return plan_tails(rel, plan_p, mcxt, false, NULL, NULL, NULL);
-	for (int i = 0; i < (*plan_p)->npartitions; i++)
-		if (BlockNumberIsValid(tails[i].l0_head))
-			return true;
-	return false;
+	return sift_shm_manifest_peek(&rel->rd_locator, &meta) && meta.manifest_version == plan->manifest_version;
 }
 
 /* Hash collisions only increase the sum and invalidate the estimate sooner. */
@@ -490,16 +461,18 @@ SiftPlanTailStats
 sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
 {
 	SiftPlanSnapshot *cached = (SiftPlanSnapshot *) *plan_p;
-	const bool	primary = !RecoveryInProgress();
-	const uint64 appends = primary ? plan_tail_appends(rel, cached) : 0;
-	SiftPartTailView *tails;
+	const bool	cacheable = cached->tails == NULL && !cached->slabs_in_memory && !cached->retired && !RecoveryInProgress();
+	const uint64 appends = cacheable ? plan_tail_appends(rel, cached) : 0;
+	SiftPartTailView *owned = NULL;
+	const SiftPartTailView *tails = cached->tails;
 	uint64		rows = 0,
 				addressed = 0;
 	SiftPlanTailStats stats = {0};
 
-	if (primary && cached->tail_stats_cached && cached->tail_appends == appends)
+	if (cacheable && cached->tail_stats_cached && cached->tail_appends == appends && plan_manifest_matches_shm(rel, cached))
 		return cached->tail_stats;
-	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt, false);
+	if (tails == NULL)
+		tails = owned = plan_tails(rel, plan_p, mcxt, false, NULL, NULL);
 	for (int i = 0; i < (*plan_p)->npartitions; i++)
 	{
 		const uint64 part_rows = (*plan_p)->partitions[i].total_rows;
@@ -509,15 +482,22 @@ sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContex
 		if (BlockNumberIsValid(tails[i].pd_head) || tails[i].has_col_delta)
 			addressed += part_rows;
 	}
-	pfree(tails);
+	if (owned != NULL)
+		pfree(owned);
 	stats.addr_frac = rows > 0 ? (double) addressed / rows : 0.0;
-	if (primary && *plan_p == cached)
+	if (cacheable && *plan_p == cached && appends == plan_tail_appends(rel, cached) && plan_manifest_matches_shm(rel, cached))
 	{
 		cached->tail_appends = appends;
 		cached->tail_stats = stats;
 		cached->tail_stats_cached = true;
 	}
 	return stats;
+}
+
+bool
+sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
+{
+	return sift_plan_tail_stats(rel, plan_p, mcxt).has_l0;
 }
 
 const SiftPlanSnapshot *
