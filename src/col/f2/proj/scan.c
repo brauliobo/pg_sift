@@ -355,12 +355,13 @@ static bool
 load_next(SiftProjCursor *c)
 {
 	const bool	windows = c->progressive && !c->keyed;
-	uint32		g;
 
 	CHECK_FOR_INTERRUPTS();
 	if (!windows || (c->backward ? c->lo == 0 : c->hi == c->gn))
 	{
-		if (!(c->backward ? sift_proj_spans_previous(&c->spans, &g) : sift_proj_spans_next(&c->spans, &g)))
+		uint32		g = c->backward ? sift_proj_spans_previous(&c->spans) : sift_proj_spans_next(&c->spans);
+
+		if (g == UINT32_MAX)
 			return false;
 		open_granule(c, g);
 	}

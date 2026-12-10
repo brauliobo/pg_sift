@@ -35,6 +35,17 @@ ConditionalLockRelationOid(Oid relid, LOCKMODE lockmode)
 	return true;
 }
 
+List *
+lcons_oid(Oid oid, List *list)
+{
+	static ListCell cell;
+	static List locks = {.type = T_OidList,.length = 1,.max_length = 1,.elements = &cell};
+
+	SIFT_CHECK(list == NIL);
+	cell.oid_value = oid;
+	return &locks;
+}
+
 Relation
 try_relation_open(Oid relationId, LOCKMODE lockmode)
 {
@@ -57,9 +68,12 @@ member_bloom(SiftF2HostKind kind)
 int
 main(void)
 {
+	List *locks = NIL;
+
 	SIFT_CHECK(member_bloom(SIFT_F2_HOST_INDEX) == sift_cd_att_bit(3));
 	SIFT_CHECK(member_bloom(SIFT_F2_HOST_TABLE) == sift_cd_att_bit(2));
-	SIFT_CHECK(!lock_with_indexes_nowait(42));
+	SIFT_CHECK(!lock_with_indexes_nowait(42, &locks));
+	SIFT_CHECK(list_length(locks) == 1 && linitial_oid(locks) == 42);
 	puts("test_scope_cur: ok");
 	return 0;
 }

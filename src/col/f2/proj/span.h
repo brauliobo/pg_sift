@@ -45,8 +45,8 @@ sift_proj_spans_whole(SiftProjSpans *s, uint32 ngranules)
 	sift_proj_spans_set(s, whole, 1, ngranules);
 }
 
-static inline bool
-sift_proj_spans_next(SiftProjSpans *s, uint32 *g)
+static inline uint32
+sift_proj_spans_next(SiftProjSpans *s)
 {
 	const uint32 (*span)[2] = s->extra != NULL ? s->extra : s->span;
 
@@ -54,9 +54,8 @@ sift_proj_spans_next(SiftProjSpans *s, uint32 *g)
 		if (++s->at < s->n)
 			s->next = span[s->at][0];
 	if (s->at >= s->n)
-		return false;
-	*g = s->next++;
-	return true;
+		return UINT32_MAX;
+	return s->next++;
 }
 
 static inline void
@@ -68,8 +67,8 @@ sift_proj_spans_reverse(SiftProjSpans *s)
 	s->next = s->at >= 0 ? span[s->at][1] : 0;
 }
 
-static inline bool
-sift_proj_spans_previous(SiftProjSpans *s, uint32 *g)
+static inline uint32
+sift_proj_spans_previous(SiftProjSpans *s)
 {
 	const uint32 (*span)[2] = s->extra != NULL ? s->extra : s->span;
 
@@ -77,9 +76,8 @@ sift_proj_spans_previous(SiftProjSpans *s, uint32 *g)
 		if (--s->at >= 0)
 			s->next = span[s->at][1];
 	if (s->at < 0)
-		return false;
-	*g = --s->next;
-	return true;
+		return UINT32_MAX;
+	return --s->next;
 }
 
 #endif							/* SIFT_F2_PROJ_SPAN_H */
