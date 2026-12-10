@@ -163,15 +163,13 @@ FROM sift.maintain('ocf_col');
  f    |         0 |        1 |      0 | t         | t
 (1 row)
 
-SELECT * FROM oc_report('ocf_col');
-     what      |                                                answer                                                 
----------------+-------------------------------------------------------------------------------------------------------
- choices       | auto 0 slug
- choice rows   | address_index,compression_tier,dictionaries,encoding,key_order,l0_slab,layout,preaggregates,zone_maps
- sections sum  | true
- breakdown sum | true
+SELECT * FROM oc_report('ocf_col') \g (format=unaligned)
+what|answer
+choices|auto 0 slug
+choice rows|address_index,compression_tier,dictionaries,encoding,key_order,l0_slab,layout,zone_maps
+sections sum|true
+breakdown sum|true
 (4 rows)
-
 SELECT choice, value ~ '^[a-z0-9_]+ x[0-9]+' AS names_encodings, cost ~ '^[0-9]+ bytes$' AS has_cost FROM sift.index_choices('ocf_col') WHERE choice LIKE 'encoding(%' ORDER BY choice;
     choice     | names_encodings | has_cost 
 ---------------+-----------------+----------

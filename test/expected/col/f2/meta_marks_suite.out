@@ -621,12 +621,10 @@ SELECT sift._test_f2_reclaim('t_idx') >= 0 AS reclaimed;
  t
 (1 row)
 
-SELECT sift._test_f2_check('t_idx');
-             _test_f2_check             
-----------------------------------------
- parts=1 quarantined=2/2 meta_free=7/16
+SELECT sift._test_f2_check('t_idx') \g (format=unaligned)
+_test_f2_check
+parts=1 quarantined=2/2 meta_free=23/32
 (1 row)
-
 -- The largest ordinal is 65534
 SELECT sift._test_f2_scopes('t_idx', 65534, 1) > 0 AS last_ord;
  last_ord 

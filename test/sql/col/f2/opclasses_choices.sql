@@ -97,7 +97,7 @@ SELECT pg_relation_size('ocf_col') / current_setting('block_size')::int AS ocf_b
 SELECT busy, dead_rows, promoted, merged, blocks_before = :ocf_blocks_before AS before_ok,
 	blocks_after = pg_relation_size('ocf_col') / current_setting('block_size')::int AS after_ok
 FROM sift.maintain('ocf_col');
-SELECT * FROM oc_report('ocf_col');
+SELECT * FROM oc_report('ocf_col') \g (format=unaligned)
 SELECT choice, value ~ '^[a-z0-9_]+ x[0-9]+' AS names_encodings, cost ~ '^[0-9]+ bytes$' AS has_cost FROM sift.index_choices('ocf_col') WHERE choice LIKE 'encoding(%' ORDER BY choice;
 CREATE INDEX ocf_keyed ON ocf USING sift_col (id, ts, v, n, t) WITH (key_order = 'ts');
 SELECT choice, value FROM sift.index_choices('ocf_keyed') WHERE choice IN ('key_order', 'layout') ORDER BY choice;

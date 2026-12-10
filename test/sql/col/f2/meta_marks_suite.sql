@@ -276,7 +276,7 @@ SELECT sift._test_f2_check('t_idx');
 -- The pages of the directories a commit replaced are queued for reuse, and the allocator is whole
 SELECT sift._test_f2_fsm('t_idx') IS NOT NULL AS fsm_ok;
 SELECT sift._test_f2_reclaim('t_idx') >= 0 AS reclaimed;
-SELECT sift._test_f2_check('t_idx');
+SELECT sift._test_f2_check('t_idx') \g (format=unaligned)
 
 -- The largest ordinal is 65534
 SELECT sift._test_f2_scopes('t_idx', 65534, 1) > 0 AS last_ord;
