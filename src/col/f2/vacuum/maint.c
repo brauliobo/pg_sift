@@ -232,7 +232,7 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) || sift_f2_vac_has_high_cd(rel, e))
 		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, false);
 	if (planned || (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct) ||
-		((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES))
+		((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_col_delta_fold_due(sift_manifest_read_col_delta(rel, e).npages, e->total_bytes)))
 		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, false);
 	return true;
 }

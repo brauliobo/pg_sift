@@ -555,7 +555,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 static bool
 bucket_part_is_dead(const SiftPartDesc *part, SiftCompactMode mode)
 {
-	return part_is_dead(part) && (mode == SIFT_COMPACT_FOREGROUND || part->level < SIFT_MAX_PART_LEVEL ||
+	return part_is_dead(part) && (mode == SIFT_COMPACT_FOREGROUND || part->level < SIFT_MAX_PART_LEVEL || !part_is_cold(part) ||
 		part->nbytes < SIFT_COMPACT_FLOOR_BYTES || l2_dead_bytes_due(part));
 }
 

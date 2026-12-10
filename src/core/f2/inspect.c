@@ -337,7 +337,7 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 		due_note(t, DUE_SLAB_FLUSH);
 	if (tv->pd_head != InvalidBlockNumber)
 		due_note(t, pend_del_pages(rel, e->part_id, tv->pd_head) >= SIFT_PEND_DEL_FOLD_PAGES ? DUE_PEND_DEL : DUE_PEND_DEL_SHORT);
-	if (tv->has_col_delta && tv->col_delta.npages >= SIFT_COL_DELTA_FOLD_PAGES)
+	if (tv->has_col_delta && sift_col_delta_fold_due(tv->col_delta.npages, e->total_bytes))
 		due_note(t, DUE_COL_DELTA_FOLD);
 	if (e->flags & SIFT_PARTENTRY_SPLITTING)
 		due_note(t, DUE_SPLIT);

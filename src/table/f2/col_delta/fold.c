@@ -951,7 +951,7 @@ sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const Si
 	SiftU64Set	listed;
 
 	/* STOR[STOR-TBL-09]: routine maintenance batches small changes before rewriting a part */
-	if (anchor.npages < SIFT_COL_DELTA_FOLD_PAGES && !fold_short)
+	if (!fold_short && !sift_col_delta_fold_due(anchor.npages, entry->total_bytes))
 		return ngens;
 	if (!trail_open_anchor(&t, rel, entry->part_id, anchor, NULL)) return ngens;
 	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);

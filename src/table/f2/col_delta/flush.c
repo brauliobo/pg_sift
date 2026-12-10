@@ -474,6 +474,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 {
 	uint64		part_id = cd->items[ord[lo]].part_id;
 	const uint8 *key_lo = cd->items[ord[lo]].key_lo;
+	uint64		part_bytes = 0;
 	uint32		npages = 0;
 	int			moved = 0;
 
@@ -493,6 +494,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 			break;
 		b = run_batch(cd, ord, lo, hi, next);
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA_RUN);
+		part_bytes = e.total_bytes;
 		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &npages, &stable))
 		{
 			sift_col_delta_batch_free(&b);
@@ -533,7 +535,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 		sift_col_delta_reencodes++;
 #endif
 	}
-	if (npages >= SIFT_COL_DELTA_FOLD_PAGES)
+	if (sift_col_delta_fold_due(npages, part_bytes))
 		(void) sift_f2_maint_request_tier(rel, npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES ? SIFT_MK_COMPACT_PART : SIFT_MK_COMPACT_L2,
 										 npages >= SIFT_COL_DELTA_HIGH_FOLD_PAGES ? SIFT_TIER_P1 : SIFT_TIER_P2, part_id);
 	return moved;

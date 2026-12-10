@@ -271,7 +271,7 @@ fold_index_deltas(const SiftPartitionEntry *e, uint16 npages)
 {
 	uint32		ceiling = Min(SIFT_CDDIR_SOFT_FOLD_PAGES, sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES));
 
-	return npages >= ceiling || (npages >= SIFT_COL_DELTA_FOLD_PAGES && (uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= e->total_bytes);
+	return npages >= ceiling || (npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES && (uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= e->total_bytes);
 }
 
 typedef enum IndexDeltaFold

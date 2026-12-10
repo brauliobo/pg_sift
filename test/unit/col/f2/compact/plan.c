@@ -299,26 +299,29 @@ static void
 test_autovacuum_dead_gate(void)
 {
 	Parts ps = {0};
-	SiftPartDesc *cold = add_part(&ps, 2, 16 * MB, 0, 99);
+	SiftPartDesc *part = add_part(&ps, 2, 16 * MB, 0, 99);
 	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
-	const struct { int dead_pct; uint64 bytes; int auto_groups; int manual_groups; } cases[] = {
+	const struct { int dead_pct; uint64 bytes; int cold_groups; int hot_groups; } cases[] = {
 		{9, 64 * MB, 0, 0},
 		{25, 8 * MB, 0, 1},
 		{25, 16 * MB, 1, 1},
 	};
 
-	cold->flags |= SIFT_PART_FLAG_TIME_COLD;
 	for (int i = 0; i < lengthof(cases); i++)
 	{
 		int ng;
 		SiftCompactChain chain = {.mode = SIFT_COMPACT_AUTOVACUUM};
 
-		cold->nbytes = cases[i].bytes;
-		cold->ndead = cold->nrows * cases[i].dead_pct / 100;
+		part->nbytes = cases[i].bytes;
+		part->ndead = part->nrows * cases[i].dead_pct / 100;
+		part->flags |= SIFT_PART_FLAG_TIME_COLD;
 		(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
-		SIFT_CHECKF(ng == cases[i].auto_groups, "automatic vacuum gate case %d", i);
+		SIFT_CHECKF(ng == cases[i].cold_groups, "cold automatic vacuum case %d", i);
 		(void) sift_compact_plan_cut(ps.d, ps.n, BUDGET, &cut, &ng);
-		SIFT_CHECKF(ng == cases[i].manual_groups, "manual vacuum case %d", i);
+		SIFT_CHECKF(ng == cases[i].hot_groups, "manual vacuum case %d", i);
+		part->flags &= ~SIFT_PART_FLAG_TIME_COLD;
+		(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+		SIFT_CHECKF(ng == cases[i].hot_groups, "hot automatic vacuum case %d", i);
 	}
 }
 
