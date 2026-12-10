@@ -11,6 +11,7 @@
 #include "col/api/ident.h"
 #include "col/f2/f2.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/v2.h"
 #include "col/pg.h"
 #include "col/scope/scope.h"
@@ -168,7 +169,7 @@ sift_f2_preagg_decl(Relation index, const SiftColSchema *schema, bool *on)
 	if ((bad = sift_preagg_buckets_parse(sift_col_options_buckets(index), schema, false, decl)) != NULL)
 		sift_col_option_error("buckets", sift_col_options_buckets(index), bad);
 	declared = sift_preagg_decl_any(decl);
-	*on = !off && declared;
+	*on = !off && (declared || sift_list_lookup_option(index) != NULL);
 	return declared ? decl : NULL;
 }
 
