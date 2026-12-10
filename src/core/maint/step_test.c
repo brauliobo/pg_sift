@@ -14,6 +14,7 @@
 #include "storage/latch.h"
 #include "storage/shmem.h"
 #include "tcop/tcopprot.h"
+#include "utils/snapmgr.h"
 #include "utils/wait_event.h"
 #include "utils/builtins.h"
 #include "utils/timestamp.h"
@@ -23,7 +24,25 @@
 #include "core/maint/sched.h"
 #include "core/shm/dsmreg.h"
 #include "core/sql/sql.h"
+#include "core/test_phase.h"
 #include "core/worker.h"
+
+extern void sift_test_maint_snapshot_gate(SiftMaintKind kind);
+
+void
+sift_test_maint_snapshot_gate(SiftMaintKind kind)
+{
+	if (sift_test_phase_gate == 0)
+		return;
+	if (kind == SIFT_MK_SLAB_FLUSH)
+	{
+		/* A cached catalog snapshot can advertise xmin independently of the flush snapshot. */
+		InvalidateCatalogSnapshot();
+		sift_test_phase_wait(SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT);
+	}
+	else if (kind == SIFT_MK_QUARANTINE_MARK && !ActiveSnapshotSet())
+		sift_test_phase_wait(SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT);
+}
 
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue);
 PG_FUNCTION_INFO_V1(sift_test_maint_enqueue_part);

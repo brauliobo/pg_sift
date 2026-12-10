@@ -21,6 +21,10 @@
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 
+#ifdef SIFT_TESTING
+extern void sift_test_maint_snapshot_gate(SiftMaintKind kind);
+#endif
+
 static LOCKMODE
 step_lock(const SiftMaintClaim *claim)
 {
@@ -131,6 +135,9 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		/* toast is read only under an active snapshot; a quarantine mark touches no heap tuple */
 		if (pushed)
 			PushActiveSnapshot(GetTransactionSnapshot());
+#ifdef SIFT_TESTING
+		sift_test_maint_snapshot_gate(claim->kind);
+#endif
 		step = step_of(rel, claim);
 		if (pushed)
 			PopActiveSnapshot();
