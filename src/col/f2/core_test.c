@@ -12,6 +12,7 @@
 #ifdef SIFT_TESTING
 
 #include "col/f2/test_int.h"
+#include "col/f2/scan/int.h"
 #include "col/granule/cfilt/cc.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
@@ -23,6 +24,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scan_counters);
 PG_FUNCTION_INFO_V1(sift_test_f2_prune_counters);
 PG_FUNCTION_INFO_V1(sift_test_f2_plan_cache);
 PG_FUNCTION_INFO_V1(sift_test_f2_plan_snapshot);
+PG_FUNCTION_INFO_V1(sift_test_f2_scan_owns_cddir);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta);
 PG_FUNCTION_INFO_V1(sift_test_f2_scopes);
 PG_FUNCTION_INFO_V1(sift_test_f2_plan_cache_shm);
@@ -254,6 +256,28 @@ sift_test_f2_plan_cache_drop(PG_FUNCTION_ARGS)
 {
 	sift_plan_cache_evict_all();
 	PG_RETURN_VOID();
+}
+
+Datum
+sift_test_f2_scan_owns_cddir(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	F2Scan		scan = {.cx = CurrentMemoryContext};
+	const SiftPlanSnapshot *plan = sift_f2_scan_plan_get(rel, &scan);
+	bool		indexed = false;
+	bool		complete = true;
+
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPartTailView *tail = &plan->tails[i];
+
+		if ((tail->col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0)
+			continue;
+		indexed = true;
+		complete &= tail->cd_entries != NULL && tail->ncd_entries == tail->col_delta.npages;
+	}
+	index_close(rel, NoLock);
+	PG_RETURN_BOOL(indexed && complete);
 }
 
 /* (index): the partitions, the parts of their lists and the rows the plan cache holds for the index, and the version of the manifest they were read at */

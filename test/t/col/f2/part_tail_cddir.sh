@@ -7,7 +7,44 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test' >&2; exit 0; }
 
-plan 30
+plan 39
+
+plan_l0_after_tail_creation() {
+	local p=$1 reader warm cold before old after new blocks
+	local reader_log="$(dir "$p")/plan-l0.out"
+
+	sql "$p" <<'SQL' >/dev/null || bail "plan L0 fixture"
+CREATE FUNCTION pt_plan_l0(regclass, bigint) RETURNS text
+AS 'pg_sift', 'sift_test_f2_l0_plan_probe' LANGUAGE C STRICT;
+CREATE TABLE pt_plan_rows (id bigint PRIMARY KEY, v int)
+WITH (autovacuum_enabled = false);
+INSERT INTO pt_plan_rows SELECT i, i FROM generate_series(1, 100) i;
+CREATE INDEX pt_plan_idx ON pt_plan_rows USING sift_col (id, v)
+WITH (key_order = 'id', track_changes = 'id');
+VACUUM (FREEZE) pt_plan_rows;
+SELECT sift._test_f2_split('pt_plan_idx', 1, NULL, 200);
+DELETE FROM pt_plan_rows WHERE id = 1;
+SQL
+	check "plan L0 starts with two partitions and one delete-only tail" test \
+		"$(sql "$p" "SELECT count(*), count(*) FILTER (WHERE has_pending), count(*) FILTER (WHERE has_slab)
+			FROM sift._test_f2_partitions('pt_plan_idx')")" = '2|1|0'
+	tap_tx_hold "$p" plan_l0 "SELECT pg_advisory_lock(7801)"
+	sql "$p" "SELECT pt_plan_l0('pt_plan_idx', 7801)" >"$reader_log" 2>&1 &
+	reader=$!
+	tap_tx_wait_blocked "$p" || bail "plan L0 reader gate: $(cat "$reader_log")"
+	sql "$p" "INSERT INTO pt_plan_rows VALUES (201, 201)" >/dev/null || bail "create the second partition tail"
+	cold=$(sql "$p" "SELECT pt_plan_l0('pt_plan_idx', 0)") || bail "cold plan L0 reader"
+	tap_tx_release plan_l0
+	wait "$reader" || bail "warm plan L0 reader: $(cat "$reader_log")"
+	warm=$(cat "$reader_log")
+	IFS='|' read -r before old after new blocks <<<"$warm"
+	check "second partition has its first slab" test \
+		"$(sql "$p" "SELECT has_slab FROM sift._test_f2_partitions('pt_plan_idx') WHERE key_lo = 200")" = t
+	check "warm plan finds L0 and advances the pinned manifest ($warm)" \
+		test "$before|$after" = '0|1' -a "$new" -gt "$old"
+	check "warm and cold plans agree on L0 and manifest ($cold)" test "${cold%|*}" = "1|$new|1|$new"
+	check "unchanged warm L0 probe touches zero shared buffers" test "$blocks" = 0
+}
 
 run_lane() {
 	local lane=$1 preload='' p=pt_p$1 s=pt_s$1
@@ -75,6 +112,9 @@ SQL
 	check "lane $lane in-place PartTail + multi-page CDDIR keep partdir/partlist O(1) ($res)" \
 		test "$res" = "true|true|true|true"
 
+	check "lane $lane scan snapshot owns the CDDIR entries" test \
+		"$(sql "$p" "SELECT sift._test_f2_scan_owns_cddir('pt_idx')")" = t
+
 	if [[ $lane == 1 ]]; then
 		local recs
 		recs=$(sql "$p" "SELECT count(DISTINCT record_type) FROM pg_get_wal_records_info('$lsn0', pg_current_wal_flush_lsn()) WHERE resource_manager = 'pg_sift_table_vm' AND record_type IN ('PART_TAIL_SET', 'CDDIR_APPEND')")
@@ -86,6 +126,9 @@ SQL
 	fi
 
 	check "lane $lane standby catches up over PART_TAIL_SET + CDDIR_APPEND" catchup "$p" "$s"
+	check "lane $lane standby scan snapshot owns the CDDIR entries" test \
+		"$(sql "$s" "SELECT sift._test_f2_scan_owns_cddir('pt_idx')")" = t
+
 	check "lane $lane standby parity matches primary" test \
 		"$(sql "$s" "SET enable_seqscan = off; SELECT count(*), sum(v), sum(length(payload)) FROM pt_rows")" = \
 		"$(sql "$p" "SET enable_seqscan = on; SET enable_bitmapscan = off; SELECT count(*), sum(v), sum(length(payload)) FROM pt_rows")"
@@ -273,4 +316,5 @@ SQL
 
 run_lane 0
 run_lane 1
+plan_l0_after_tail_creation pt_p1
 finish

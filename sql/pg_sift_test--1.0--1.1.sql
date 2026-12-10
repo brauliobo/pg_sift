@@ -10,6 +10,7 @@ CREATE FUNCTION sift._test_f2_plan_cache(reset bool) RETURNS int8[] AS 'MODULE_P
 CREATE FUNCTION sift._test_f2_plan_cache_shm(reset bool) RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_f2_plan_cache_shm' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_plan_cache_drop() RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_plan_cache_drop' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_plan_snapshot(index regclass, OUT partitions int4, OUT parts int8, OUT total_rows int8, OUT manifest_version int8) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_plan_snapshot' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scan_owns_cddir(index regclass) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_scan_owns_cddir' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_init(index regclass) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_init' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_meta(index regclass, OUT major int4, OUT minor int4, OUT struct_size int4, OUT high_water int8, OUT meta_slab_end int8,
 								   OUT npartitions int4, OUT manifest_version int8, OUT next_gen int8, OUT next_part_id int8, OUT total_rows int8,
@@ -259,6 +260,7 @@ CREATE FUNCTION sift._test_preagg_v2_check(index regclass, OUT parts int4, OUT w
 
 -- The runs of column deltas the backend encoded again since the last call: the parts they named left their partition between the encoding and the lock (src/table/f2/col_delta/flush.c)
 CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_reencodes' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_cd_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_cd_reads' LANGUAGE C STRICT;
 
 -- src/col/f2/build/stats_test.c: telemetry from the most recent sift_f2_ambuild (serial or parallel): spill, staged chunks encoded and decoded, spill seeks,
 -- partitions evicted to spill, reduce passes of a merge wider than its fan-in, whether the sample found the rows already in key order, and the partition a parallel

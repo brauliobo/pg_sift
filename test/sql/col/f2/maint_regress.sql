@@ -549,4 +549,17 @@ SELECT f3_row_pack_policy(40) = 100000 AS m17b_policy_restored;
 DROP TABLE m17a, m17b;
 DROP FUNCTION f3_answer(text), f3_preagg_same(text), f3_point_keys(regclass), f3_row_pack_parts(regclass), f3_row_pack_policy(int);
 RESET ALL;
+
+\pset format unaligned
+SET sift.async_maintenance = off;
+\ir test/common/sql/col/f2/cow_workload.sql
+CALL pg_temp.cow_churn(3999, 0, 0);
+SELECT sift._test_f2_cd_reads() AS before_reads \gset
+CALL pg_temp.cow_churn(1, 0, 0, 4000);
+SELECT sift._test_f2_cd_reads() - :before_reads <= 4 AS bounded_delta_reads;
+DROP VIEW pg_temp.cow_space;
+DROP TABLE cow_rows;
+\pset format aligned
+RESET ALL;
+
 DROP EXTENSION pg_sift_helpers, pg_sift_test, pg_sift;
