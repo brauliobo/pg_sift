@@ -35,7 +35,6 @@
 #include "core/visibility/visibility.h"
 #include "core/sql/sql.h"
 #include "table/dispatch.h"
-#include "table/f2/row/state.h"
 
 #ifdef SIFT_TESTING
 typedef struct ProbeStatsAccum
@@ -157,12 +156,12 @@ sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible)
 
 	*pr = (SiftHeapProbe) {
 		.heap = heap,
-		.f2 = sift_tbl_is_f2(heap),
+		.sift_table = sift_tbl_is_table(heap),
 		.oldest = GetOldestNonRemovableTransactionId(heap),
 		.cx = CurrentMemoryContext,
 		.max_entries = max_entries,
 	};
-	if (skip_visible && !pr->f2)
+	if (skip_visible && !pr->sift_table)
 		load_visible(pr);
 	else
 		pr->ordered = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false,
@@ -315,7 +314,7 @@ filter_vm_overflow(SiftHeapProbe *pr, int n)
 	Buffer		vm = InvalidBuffer;
 	int			out = 0;
 
-	if (pr->f2 || pr->cached_blocks >= pr->vm_heap_blocks)
+	if (pr->sift_table || pr->cached_blocks >= pr->vm_heap_blocks)
 		return n;
 	for (int i = 0, end; i < n; i = end)
 	{
@@ -346,24 +345,55 @@ filter_vm_overflow(SiftHeapProbe *pr, int n)
 	return out;
 }
 
+typedef struct ProbeXid
+{
+	bool		found;
+	TransactionId xmin;
+	CommandId	cmin;
+	TransactionId xmax;
+	CommandId	cmax;
+} ProbeXid;
+
+static ProbeXid
+probe_xid(Relation heap, uint64 tid)
+{
+	ProbeXid	x = {0};
+
+	x.found = sift_tbl_ops(heap)->row_ends(heap, tid, &x.xmin, &x.cmin, &x.xmax, &x.cmax);
+	return x;
+}
+
 /* A deleter every snapshot has passed is settled. A newer one stays, so that snapshot still finds the row. */
 static bool
 row_gone(SiftHeapProbe *pr, uint64 tid, SiftPendDelRec *rec)
 {
-	SiftRowState rs = sift_row_state_read(pr->heap, tid);
-	TransactionId xmax = rs.xmax;
+	ProbeXid	x = probe_xid(pr->heap, tid);
+	TransactionId xmax = x.xmax;
 	bool		recent;
 
-	if (!rs.found || !TransactionIdIsValid(xmax) || TransactionIdIsInProgress(xmax) || TransactionIdDidAbort(xmax))
+	if (!x.found || !TransactionIdIsValid(xmax) || TransactionIdIsInProgress(xmax) || TransactionIdDidAbort(xmax))
 		return false;
-	if (TransactionIdIsCurrentTransactionId(xmax) && rs.cmax >= GetCurrentCommandId(false))
+	if (TransactionIdIsCurrentTransactionId(xmax) && x.cmax >= GetCurrentCommandId(false))
 		return false;
 	recent = TransactionIdIsNormal(xmax) && !TransactionIdIsCurrentTransactionId(xmax) && !TransactionIdPrecedes(xmax, pr->oldest);
 	*rec = (SiftPendDelRec) {.tid = tid,.xmax = recent ? xmax : InvalidTransactionId};
 	return true;
 }
 
-/* Format 2 addresses are not heap pages: ReadBuffer and a HOT walk would call every live row gone. */
+bool
+sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)
+{
+	ProbeXid	x = probe_xid(heap, tid);
+
+	if (!x.found || !TransactionIdIsNormal(x.xmax) || TransactionIdDidAbort(x.xmax))
+		return false;
+	*xmin = x.xmin;
+	*cmin = TransactionIdIsCurrentTransactionId(x.xmin) ? x.cmin : 0;
+	*del = (SiftPendDelRec) {.tid = tid,.xmax = x.xmax,.cmax = TransactionIdIsCurrentTransactionId(x.xmax) ? x.cmax : 0};
+	return true;
+}
+
+/* A sift_table address is not a heap page: ReadBuffer and a HOT walk would call every live row gone. */
 static void
 probe_read_rows(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void *arg)
 {
@@ -427,7 +457,7 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 
 	if (keep == 0)
 		return;
-	if (pr->f2)
+	if (pr->sift_table)
 	{
 		SIFT_TEST_GATE(sift_test_build_gate, 21);
 		probe_read_rows(pr, keep, apply, arg);
@@ -581,7 +611,7 @@ sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapPro
 #ifdef SIFT_TESTING
 	pr->tids_offered++;
 #endif
-	if (!pr->f2 && blk < pr->cached_blocks && (pr->visible[blk / 8] & (1U << (blk % 8))) != 0)
+	if (!pr->sift_table && blk < pr->cached_blocks && (pr->visible[blk / 8] & (1U << (blk % 8))) != 0)
 	{
 #ifdef SIFT_TESTING
 		pr->tids_vm_skipped++;

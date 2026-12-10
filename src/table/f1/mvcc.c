@@ -38,6 +38,57 @@ sift_tbl_hot_next(const SiftTblRel *st, uint64 key, uint64 *succ)
 }
 
 bool
+sift_tbl_f1_chain_end(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax)
+{
+	SiftTblRel *st = sift_tbl_rel(rel);
+	uint64		key = tid;
+	bool		have = false;
+
+	*xmin = InvalidTransactionId;
+	*cmin = 0;
+	*xmax = InvalidTransactionId;
+	*cmax = 0;
+	sift_tbl_refresh(rel, st);
+	sift_tomb_sync(rel, &st->tomb);
+	for (;;)
+	{
+		ItemPointerData ip;
+		SiftTblRowVer rv;
+		SiftTblDel	del;
+
+		sift_key_to_tid(key, &ip);
+		if (!sift_tbl_fetch_lazy(rel, st, &ip, &rv))
+			return have;
+		if (!have)
+		{
+			*xmin = TransactionIdIsValid(rv.xmin) ? rv.xmin : FrozenTransactionId;
+			*cmin = rv.cmin;
+			have = true;
+		}
+		sift_tbl_free_row(&rv);
+		sift_tbl_del_state(st, key, &del);
+		if (del.state == SIFT_TBL_DEL_UPDATED && del.hot)
+		{
+			*xmax = del.xid;
+			*cmax = del.cid;
+			key = del.succ;
+			continue;
+		}
+		if (del.state == SIFT_TBL_DEL_NONE || del.state == SIFT_TBL_DEL_INPROGRESS)
+		{
+			*xmax = InvalidTransactionId;
+			*cmax = 0;
+		}
+		else
+		{
+			*xmax = del.xid;
+			*cmax = del.cid;
+		}
+		return true;
+	}
+}
+
+bool
 sift_tbl_xid_removable(Relation rel, TransactionId xid)
 {
 	return !TransactionIdIsNormal(xid) || GlobalVisCheckRemovableXid(rel, xid);

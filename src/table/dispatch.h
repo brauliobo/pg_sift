@@ -38,6 +38,8 @@ typedef struct SiftTableFormatOps
 	uint64		(*fetch_order) (IndexFetchTableData *fetch, const ItemPointerData *tid);
 	/* the virtual blocks of a table, the block space its TIDs are handed out in */
 	uint64		(*nvblocks) (Relation rel);
+	/* the inserter of the row at an address and the deleter of the newest version its update chain reached, InvalidTransactionId while that version is live; false: no row is stored there */
+	bool		(*row_ends) (Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
 	/* the sift_table side of sift.check(): the problems of an open table, a row each */
 	void		(*check) (struct SiftCheck *ck, Relation rel);
 } SiftTableFormatOps;

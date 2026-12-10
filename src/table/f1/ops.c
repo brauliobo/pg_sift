@@ -15,6 +15,7 @@ const SiftTableFormatOps sift_tbl_f1_ops = {
 	.filter_page = sift_tbl_filter_page,
 	.paths_check = sift_tbl_f1_paths_check,
 	.nvblocks = sift_tbl_nvblocks,
+	.row_ends = sift_tbl_f1_chain_end,
 	.check = sift_tbl_f1_check,
 };
 

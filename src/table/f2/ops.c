@@ -19,6 +19,7 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/cost_hook.h"
 #include "table/f2/lock/rowlock.h"
+#include "table/f2/row/state.h"
 #include "table/f2/tbl.h"
 
 static bool
@@ -156,6 +157,18 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.scan_sample_next_tuple = sift_tbl_f2_scan_sample_next_tuple_in_scope,
 };
 
+static bool
+row_ends(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax)
+{
+	SiftRowState rs = sift_row_state_read(rel, tid);
+
+	*xmin = rs.xmin;
+	*cmin = rs.cmin;
+	*xmax = rs.xmax;
+	*cmax = rs.cmax;
+	return rs.found;
+}
+
 const SiftTableFormatOps sift_tbl_v2_ops = {
 	.format_major = 2,
 	.name = "v2",
@@ -174,6 +187,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.slot_getattr_single = sift_f2_slot_getattr_single,
 	.fetch_order = sift_tbl_f2_fetch_order_in_scope,
 	.nvblocks = sift_tbl_f2_nvblocks,
+	.row_ends = row_ends,
 	.check = check_diagnostic,
 };
 

@@ -18,7 +18,6 @@
 
 #include "col/f2/f2.h"
 #include "table/dispatch.h"
-#include "table/f2/row/state.h"
 #include "col/f2/heap_probe.h"
 #include "col/f2/lookup/decl.h"
 #include "col/pg.h"
@@ -247,24 +246,14 @@ write_run(BuildState *bs)
  * that uses the index finds it. It is no frozen row: the row keeps the transaction that inserted it, and the transaction that deleted it is written as a delete of the part, which
  * every snapshot that sees that transaction commit takes the row out by. The address is the root of the row's HOT chain: the first version holds the inserter of the row, the last
  * one (the version the build was given) its deleter. The heap lets go of the page before it hands the row: a prune in between may have taken the chain, which then no snapshot
- * sees, and its slot may hold a row of its own. Such a row is not written (false). A format 2 sift_table address is a virtual block: unique and exclusion
+ * sees, and its slot may hold a row of its own. Such a row is not written (false). A sift_table address is a virtual block: unique and exclusion
  * builds read the inserter and the deleter from the row, and a settled delete (no normal deleter) is not written.
  */
 static bool
 read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)
 {
-	if (sift_tbl_is_f2(bs->heap))
-	{
-		uint64		addr = sift_f2_tid(tid);
-		SiftRowState rs = sift_row_state_read(bs->heap, addr);
-
-		if (!rs.found || !TransactionIdIsNormal(rs.xmax) || TransactionIdDidAbort(rs.xmax))
-			return false;
-		*xmin = rs.xmin;
-		*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? rs.cmin : 0;
-		*del = (SiftPendDelRec) {.tid = addr,.xmax = rs.xmax,.cmax = TransactionIdIsCurrentTransactionId(rs.xmax) ? rs.cmax : 0};
-		return true;
-	}
+	if (sift_tbl_is_table(bs->heap))
+		return sift_heap_probe_ended(bs->heap, sift_f2_tid(tid), xmin, cmin, del);
 	Buffer		buf = ReadBuffer(bs->heap, ItemPointerGetBlockNumber(tid));
 	SiftHotWalk w;
 	HeapTupleHeader first,

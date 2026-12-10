@@ -310,6 +310,8 @@ typedef struct SiftTblDel
 extern bool sift_tbl_hot_next(const SiftTblRel *st, uint64 key, uint64 *succ);
 /* The deletion state of key by the log as it is now (no snapshot: the writers' view) */
 extern void sift_tbl_del_state(const SiftTblRel *st, uint64 key, SiftTblDel *del);
+/* The inserter of tid and the deleter of the last version a HOT update reached. xmax is invalid when that version is still live. false: tid is not stored */
+extern bool sift_tbl_f1_chain_end(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
 /*
  * The first member of the HOT chain from key (key itself included) that no HOT update the snapshot sees ended: the members before it are not visible to the snapshot whatever
  * their rows say, and no row of theirs is read. *dead (when not NULL): cleared unless every member passed is dead for every snapshot

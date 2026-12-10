@@ -31,7 +31,7 @@ typedef void (*SiftHeapProbeDeadBatch) (void *arg, const SiftProbeDeadHit *hits,
 typedef struct SiftHeapProbe
 {
 	Relation	heap;
-	bool		f2;				/* format 2 sift_table: addresses are virtual blocks, not heap pages */
+	bool		sift_table;		/* sift_table: the address is a virtual block */
 	TransactionId oldest;
 	MemoryContext cx;
 	BlockNumber vm_heap_blocks;
@@ -70,6 +70,7 @@ typedef struct SiftHotWalk
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 
+extern bool sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del);
 extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);
 extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg);
