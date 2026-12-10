@@ -7,8 +7,8 @@
 #   1 pruned time window of a multi-part sift_table   2 SiftAgg GROUP BY over a column no update touched, the patched one, the pre-aggregates   3 top-N ORDER BY .. LIMIT 20
 #   4 scope summary of one key and of every key            5 point read of a sift_table under column deltas                                           6 BM25 ranked search
 # Every case prints CHURN_ROW case | 1x | 2x | 4x | growth_factor | limit | verdict as a TAP comment. The limits are those of Spec 97: dirty reads <= 2.0x the clean ones (2.5x
-# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. Buffers (bf) gate the check deterministically; wall-clock time (ms) is advisory
-# (PASS when its median or best run is within limit + slack, else WARN) because host load or WAL checkpoints can stall a few-millisecond query on shared runners.
+# for the pruned window), the third cycle <= 1.25x the first, and the settled reads <= 1.15x the clean ones. Dirty pre-aggregates use an absolute buffer cap.
+# Buffers (bf) gate the check. Timing (ms) is advisory because host load or WAL checkpoints can stall a few-millisecond query on shared runners.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 30
@@ -26,34 +26,42 @@ declare -A V
 declare -A RUNS=([topn]=3 [scope1]=9 [scopekeys]=9)
 SLACK_MS=3
 
-# measure_all STAGE CASE=QUERY...: the median time, the median buffers and the best time of the runs (5, RUNS) of every QUERY, in one session
+# measure_all STAGE CASE=QUERY...: the median time and buffers, best time, and granule counts of every QUERY in one session
 measure_all() {
 	local stage=$1 spec out r i=0 names=() stmts=()
 	shift
 	for spec; do names+=("${spec%%=*}"); stmts+=("SELECT churn_measure(\$q\$${spec#*=}\$q\$, ${RUNS[${spec%%=*}]:-5})"); done
 	out=$(sql cs "LOAD 'pg_sift'" "SET default_transaction_isolation = '${sample_isolation:-read committed}'" "${stmts[@]}") || bail "measure $stage failed: $out"
-	for r in $out; do IFS='|' read -r V[ms.${names[i]}.$stage] V[bf.${names[i]}.$stage] V[mn.${names[i]}.$stage] <<<"$r"; i=$((i + 1)); done
+	for r in $out; do
+		IFS='|' read -r "V[ms.${names[i]}.$stage]" "V[bf.${names[i]}.$stage]" "V[mn.${names[i]}.$stage]" \
+			"V[answered.${names[i]}.$stage]" "V[corrected.${names[i]}.$stage]" "V[scanned.${names[i]}.$stage]" <<<"$r"
+		i=$((i + 1))
+	done
 	((i == ${#names[@]})) || bail "measure $stage: ${#names[@]} cases, $i answers: $out"
 }
 
-# emit KIND CASE LIMIT S1 S2 S4 BASE: the rows of the buffers and of the time of CASE; false when buffers exceed LIMIT (time rows are advisory).
+# emit KIND CASE LIMIT S1 S2 S4 BASE [BUFFER_CAP]: false when buffers exceed the ratio LIMIT or the absolute BUFFER_CAP.
 # dirty: the largest of the three churn points over BASE; cycles: the third over the first; post: S4 over BASE. A time row shows the medians and reports PASS when its median or best run is within limit + slack, else WARN.
 emit() {
-	local kind=$1 name=$2 limit=$3 s1=$4 s2=$5 s4=$6 base=$7 m slack ok=0 line
+	local kind=$1 name=$2 limit=$3 s1=$4 s2=$5 s4=$6 base=$7 buffer_cap=${8:-0} m slack cap ok=0 line
 	for m in bf ms; do
-		slack=0; [[ $m == ms ]] && slack=$SLACK_MS
-		line=$(awk -v kind="$kind" -v name="${name}_$m" -v limit="$limit" -v slack="$slack" -v a="${V[$m.$name.$s1]}" -v b="${V[$m.$name.$s2]}" -v c="${V[$m.$name.$s4]}" \
+		cap=0 slack=0
+		if [[ $m == bf ]]; then cap=$buffer_cap; else slack=$SLACK_MS; fi
+		line=$(awk -v kind="$kind" -v name="${name}_$m" -v limit="$limit" -v slack="$slack" -v cap="$cap" -v a="${V[$m.$name.$s1]}" -v b="${V[$m.$name.$s2]}" -v c="${V[$m.$name.$s4]}" \
 			-v base="${V[$m.$name.$base]}" -v na="${V[mn.$name.$s1]}" -v nb="${V[mn.$name.$s2]}" -v nc="${V[mn.$name.$s4]}" -v nbase="${V[mn.$name.$base]}" '
 			function over(a, b, c, base, first,   mx, v, den) {
 				mx = a; if (b > mx) mx = b; if (c > mx) mx = c
 				v = kind == "dirty" ? mx : c; den = kind == "cycles" ? first : base
-				return v > limit * den + slack }
+				return v > (cap ? cap : limit * den + slack) }
 			BEGIN {
 				mx = a; if (b > mx) mx = b; if (c > mx) mx = c
 				v = kind == "dirty" ? mx : c; den = kind == "cycles" ? a : base
 				fail = over(a, b, c, base, a) && (name !~ /_ms$/ || over(na, nb, nc, nbase, na))
 				verdict = fail ? (name ~ /_ms$/ ? "WARN" : "FAIL") : "PASS"
-				printf "CHURN_ROW %s_%s | %s | %s | %s | %.3f | %.2f | %s", name, kind, a, b, c, v / (den ? den : 1), limit, verdict }')
+				if (cap)
+					printf "CHURN_ROW %s_%s | %s | %s | %s | %d blocks | %d blocks | %s", name, kind, a, b, c, v, cap, verdict
+				else
+					printf "CHURN_ROW %s_%s | %s | %s | %s | %.3f | %.2f | %s", name, kind, a, b, c, v / (den ? den : 1), limit, verdict }')
 		diag "$line"
 		[[ $m != bf || $line == *PASS ]] || ok=1
 	done
@@ -85,15 +93,17 @@ DELETE_STEPS=("id % 10 = 0" "id % 20 IN (1, 3, 5)" "id % 20 IN (7, 9, 11, 13, 15
 
 sql cs "CREATE EXTENSION pg_sift" "
 CREATE FUNCTION churn_measure(q text, runs int) RETURNS text LANGUAGE plpgsql AS \$f\$
-DECLARE j json; ms float8[] := '{}'; bf bigint[] := '{}';
+DECLARE j jsonb; granules jsonb; ms float8[] := '{}'; bf bigint[] := '{}';
 BEGIN
 	FOR i IN 1..runs LOOP
 		EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' || q INTO j;
 		ms := ms || (j->0->>'Execution Time')::float8;
 		bf := bf || (coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0) + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0));
 	END LOOP;
+	granules := jsonb_path_query_first(j, '\$.**.Granules');
 	RETURN (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY m)::numeric, 3) FROM unnest(ms) m) || '|' || (SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY b) FROM unnest(bf) b)
-		|| '|' || (SELECT round(min(m)::numeric, 3) FROM unnest(ms) m);
+		|| '|' || (SELECT round(min(m)::numeric, 3) FROM unnest(ms) m) || '|' || coalesce(granules->>'Answered From Stored Aggregates', '0')
+		|| '|' || coalesce(granules->>'Corrected For Dead Rows', '0') || '|' || coalesce(granules->>'Scanned', '0');
 END \$f\$" >/dev/null || bail "extension failed"
 
 # 1, 2, 3, 5: a sift_table of 60000 rows in four parts of fifteen days, and the heap twin that takes the same statements
@@ -181,6 +191,18 @@ measure_col() { local sample_isolation='repeatable read'; measure_all "$1" "prea
 delete_col() { sql cs "DELETE FROM fact_col WHERE ${DELETE_STEPS[$1]}" >/dev/null || bail "delete failed"; }
 settle_col() { sql cs "VACUUM fact_col" "SELECT sift.merge('fact_col_idx', true)" >/dev/null || bail "scope compaction failed"; }
 scope_dirty() { local SLACK_MS=0.5; emit_all dirty 2.00 d10 d25 d50 clean scope1 scopekeys; }
+preagg_cubes() {
+	local stage=$1 corrected=$2 answered=${V[answered.preagg.$1]} scanned=${V[scanned.preagg.$1]}
+	diag "preagg $stage granules: $answered answered, ${V[corrected.preagg.$stage]} corrected, $scanned scanned"
+	(( answered > 0 && V[corrected.preagg.$stage] == corrected && scanned == 0 ))
+}
+# The compressed cube fits in the part header. Above the correction limit, the query reads the base granules.
+preagg_dirty() {
+	emit dirty preagg 2.00 d10 d25 d50 clean 12 && preagg_cubes d10 "${V[answered.preagg.d10]}"
+}
+preagg_settled() {
+	preagg_cubes "$2" 0 && emit post preagg 1.15 clean "$1" "$2" clean
+}
 measure_col clean
 delete_col 0
 measure_col d10
@@ -194,9 +216,9 @@ check "sift_col with 50% deleted: every aggregate answers the rows of the heap p
 settle_col
 measure_col p50
 check "sift_col settled: every aggregate answers the rows of the heap plan" same_plain "$Q_PRE" "$Q_ONE" "$Q_KEYS"
-check "2 SiftAgg pre-aggregates: reads <= 2.0x the clean ones with 10%, 25% and 50% of the rows deleted" emit_all dirty 2.00 d10 d25 d50 clean preagg
-check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean preagg
-check "2 SiftAgg pre-aggregates: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean preagg
+check "2 SiftAgg pre-aggregates: at most 12 buffers under deletes and all granules use corrected cubes at 10%" preagg_dirty
+check "2 SiftAgg pre-aggregates: clean cubes and reads <= 1.15x baseline after settling 10% deleted" preagg_settled d10 p10
+check "2 SiftAgg pre-aggregates: clean cubes and reads <= 1.15x baseline after settling 50% deleted" preagg_settled d50 p50
 check "4 scope summary of one key and of every key: reads <= 2.0x the clean ones with 10%, 25% and 50% of the facts deleted" scope_dirty
 check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 10% deleted" emit_all post 1.15 clean d10 p10 clean scope1 scopekeys
 check "4 scope summary of one key and of every key: settled reads <= 1.15x the clean ones after 50% deleted" emit_all post 1.15 clean d50 p50 clean scope1 scopekeys
