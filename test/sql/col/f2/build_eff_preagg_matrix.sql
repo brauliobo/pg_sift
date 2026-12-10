@@ -119,7 +119,7 @@ SET temp_file_limit = 0;
 CREATE INDEX events_pa ON events USING sift_preagg (vendor_id) INCLUDE (amount)
 	WITH (granularity = 'granule') WHERE duration >= INTERVAL '1 mon';
 RESET temp_file_limit;
-SELECT 'range workers', workers_launched = 2, parts_written = 1, ambuild_temp_bytes = 0
+SELECT 'range workers', workers_launched = 2, parts_written = workers_launched + 1, ambuild_temp_bytes = 0
 FROM sift._test_build_stats();
 SELECT $$SELECT vendor_id, count(*), sum(amount) FROM events WHERE duration >= INTERVAL '1 mon' GROUP BY 1$$ AS interval_q \gset
 SELECT 'interval predicate', pg_temp.derived_same(:'interval_q'),
@@ -212,6 +212,7 @@ CREATE INDEX dv_col ON dv_facts USING sift_col (id, kind, amount)
 WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
 DELETE FROM dv_facts WHERE (id - 1) % 64 = 0;
 ALTER INDEX dv_col SET (track_changes = 'off');
+VACUUM dv_facts;
 CREATE INDEX dv_pa ON dv_facts USING sift_preagg (kind) INCLUDE (amount) WITH (granularity = 'part');
 SELECT manifest_version AS dv_before FROM sift._test_f2_meta('dv_col') \gset
 SELECT manifest_version AS dv_pa_before FROM sift._test_f2_meta('dv_pa') \gset

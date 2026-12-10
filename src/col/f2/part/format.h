@@ -109,7 +109,7 @@ typedef void (*SiftSecFill) (void *arg, uint64 off, uint64 n, char *out);
 
 /*
  * What a writer gives for a section: the payload, and whether it goes in the header page. A section that is large and made of what is already stored (the granules of parts that are joined) is
- * given as fill, which the writer calls for one page at a time while it writes the stream: nothing of it is held in memory, and its checksum is made on the way. It does not go in the header page.
+ * given as fill. The writer fills the header for a single-page part or fills one data page at a time, computing the checksum as it writes.
  */
 typedef struct SiftSecInput
 {

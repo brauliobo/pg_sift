@@ -168,8 +168,10 @@ SELECT i, jsonb_build_object('k', v, 'metrics', CASE WHEN i BETWEEN 16385 AND 16
 	THEN jsonb_build_object('other', 2000) ELSE jsonb_build_object('score', v, 'other', v) END)
 FROM generate_series(1, 20000) i
 CROSS JOIN LATERAL (SELECT CASE WHEN i <= 8192 THEN 1000 WHEN i <= 8197 THEN i - 8192 ELSE 2000 END) s(v);
+SET sift.test_create_format1 = off;
 CREATE INDEX events_idx ON events USING sift_col (id, doc)
 	WITH (key_order = 'id', paths = 'doc.k float8, doc.metrics.* float8');
+RESET sift.test_create_format1;
 VACUUM (FREEZE, ANALYZE) events;
 
 \set float_leaf 'SELECT id, (doc -> ''k'')::int4 AS score FROM events ORDER BY 2 LIMIT 5'

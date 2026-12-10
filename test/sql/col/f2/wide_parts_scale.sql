@@ -37,8 +37,9 @@ BEGIN
 	EXECUTE format('INSERT INTO facts_wide SELECT %s FROM generate_series(1, 4000) i', vals);
 END $$;
 
-SELECT sift.promote('facts_wide') >= 0 AS promoted;
+-- Collect statistics before promotion so ANALYZE leaves the wide stream directories cold.
 ANALYZE facts_wide;
+SELECT sift.promote('facts_wide') >= 0 AS promoted;
 -- Warm planner / relcache metadata once before measuring 3-col vs 20-col projection I/O
 SELECT count(*) FROM facts_wide WHERE id > 0;
 
