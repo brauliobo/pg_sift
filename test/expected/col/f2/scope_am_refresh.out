@@ -23,3 +23,8 @@ table scope source retired|t
 table scope blocks fenced|t
 table scope parity|t|t
 table scope blocks reclaimed|t
+concurrent delete source retired|t
+concurrent delete blocks fenced|t
+concurrent delete scope parity|t|t
+concurrent delete scope settled|t
+concurrent delete blocks reclaimed|t

@@ -409,6 +409,36 @@ WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'facts_lookup');
 \set SHOW_CONTEXT errors
 SELECT to_regclass('facts_items_unusable') IS NULL AS unusable_lookup_rejected;
+
+CREATE TABLE new_facts (LIKE facts);
+CREATE INDEX new_facts_col ON new_facts USING sift_col (event_date, id, entity_id, doc)
+WITH (key_order = 'event_date, id', time_slice = '1 day', preagg = 'off',
+      paths = 'doc.items[]{key astext, score float8}');
+SELECT NOT EXISTS (SELECT FROM sift.parts('new_facts_col')) AS empty_base;
+\set SHOW_CONTEXT never
+CREATE INDEX new_facts_lookup ON new_facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'facts_lookup');
+CREATE INDEX CONCURRENTLY new_facts_concurrent ON new_facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'facts_lookup');
+\set SHOW_CONTEXT errors
+SELECT to_regclass('new_facts_lookup') IS NULL AS empty_lookup_rejected;
+SELECT NOT indisready AND NOT indisvalid AS concurrent_lookup_rejected
+FROM pg_index WHERE indexrelid = 'new_facts_concurrent'::regclass;
+DROP INDEX new_facts_concurrent;
+
+INSERT INTO new_facts SELECT * FROM facts WHERE id <= 32;
+SELECT sift._test_f2_slab_flush('new_facts_col', part_id, key_lo)
+FROM sift._test_f2_partitions('new_facts_col') WHERE has_slab \g /dev/null
+SELECT sum(rows) = 32 AND max(level) = 0 AS l0_only FROM sift.parts('new_facts_col');
+\set SHOW_CONTEXT never
+CREATE INDEX new_facts_l0_lookup ON new_facts USING sift_preagg (entity_id)
+WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'facts_lookup');
+\set SHOW_CONTEXT errors
+SELECT to_regclass('new_facts_l0_lookup') IS NULL AS l0_lookup_rejected;
+DROP TABLE new_facts;
 DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;

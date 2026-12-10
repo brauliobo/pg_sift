@@ -36,7 +36,7 @@ extern uint64 sift_f2_vac_output_budget(void);
 extern bool sift_f2_vac_can_rewrite(uint64 output, int nparts);
 
 extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *spec,
-									  const struct SiftPartitionEntry *e, const struct SiftPartDesc *parts, int np,
+									  const struct SiftPartitionEntry *e,
 									  const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, bool scoped,
 									  FullTransactionId horizon, struct SiftCompactCut cut,
 									  MemoryContext cx, struct SiftCompactResult *res, bool *progress);

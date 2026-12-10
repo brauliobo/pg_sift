@@ -57,48 +57,10 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 		case TAIL_PART:
 			{
 				SiftCompactCut cut = sift_f2_store_cut(store);
-				const bool	scoped = sift_f2s_bridge_needed(rel);
-				SiftManifestRead mr = {0};
-				SiftPartDesc *before = NULL;
-				int			nbefore = 0,
-							at = 0,
-							bslot = -1;
-				bool		ok = false;
 
 				(void) hot_cut;
-				if (scoped)
-				{
-					SiftPartitionEntry fresh;
-
-					if (sift_manifest_find_entry(rel, it->entry->part_id, it->entry->key_lo, &fresh))
-					{
-						before = sift_manifest_read_parts(rel, &fresh, &nbefore);
-						for (at = 0; at < nbefore && before[at].part_gen != gen; at++)
-							;
-						if (at < nbefore)
-							bslot = sift_f2s_bridge_begin(rel, it->entry->part_id, &before[at], 1);
-					}
-					(void) mr;
-				}
-				PG_TRY();
-				{
-					ok = sift_partition_compact_opts(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, false, false, keep_dead, &res);
-				}
-				PG_CATCH();
-				{
-					sift_f2s_bridge_abort(bslot);
-					if (before != NULL)
-						pfree(before);
-					PG_RE_THROW();
-				}
-				PG_END_TRY();
-				if (ok)
-					sift_f2s_bridge_finish(bslot, rel, it->entry->part_id, it->entry->key_lo, &res, before, nbefore);
-				else
-					sift_f2s_bridge_abort(bslot);
-				if (before != NULL)
-					pfree(before);
-				return ok;
+				return sift_partition_compact_opts(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut,
+												   horizon, false, false, keep_dead, sift_f2s_bridge_needed(rel), &res);
 			}
 		case TAIL_SCOPE_CHUNK:
 			return false;

@@ -13,24 +13,16 @@
 
 #include "utils/rel.h"
 
-#include "col/f2/compact/compact.h"
 #include "core/f2/manifest/manifest.h"
 
 #define SIFT_BRIDGE_MAX_OLD		32
 #define SIFT_BRIDGE_MAX_HOPS	4
-#ifndef SIFT_BRIDGE_MAX_NEW
 #define SIFT_BRIDGE_MAX_NEW		8
-#endif
 
-/* Publish retired part descriptors before compact_online commits; returns slot index or -1 */
-extern int	sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold);
-
-/* Record replacement part_gens once compact_online commits; makes a safe entry ready for readers */
-extern void sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_lo,
-								   const SiftCompactResult *res, const SiftPartDesc *before_parts, int nbefore);
-
-/* Drop an uncommitted bridge slot when compaction defers or aborts */
-extern void sift_f2s_bridge_abort(int slot);
+/* Register the retiring descriptors under the partition lock before publishing the manifest. */
+extern int	sift_f2s_bridge_begin(Relation rel, uint64 part_id, const char *inputs, Size stride, int nold,
+								  const SiftPartDesc *outputs, int nnew);
+extern void sift_f2s_bridge_finish(int slot, bool committed);
 
 /* Keep the retired extents until the active summaries no longer name any input of the bridge. */
 extern void sift_f2s_bridge_attach(void);

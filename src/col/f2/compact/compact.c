@@ -23,6 +23,7 @@
 #include "col/f2/kll/kll.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/store/store.h"
 #include "core/cmp.h"
 #include "core/compat.h"
@@ -821,16 +822,16 @@ typedef struct CompactRun
 	void	   *fold;
 	SiftPartDesc *out;
 	int			nout;
+	int			bridge_slot;
 	volatile bool committed;
 	bool		split_locked;
 	bool		part_locked;
 	SiftDerivedListBuildView derived;
 } CompactRun;
 
-/* The compaction lock protects the inputs and the partition lock serializes the manifest swap. */
 static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
-			   bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
+			   bool join_only, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
 {
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
@@ -841,26 +842,24 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SiftCompactDeletes delta = {0};
 	SiftXidHorizonCache hc;
 	SiftPartGenIndex by_gen = {0};
-	bool		bounds_hold, did_join = false, wrote;
-	uint64		slack;
+	bool		did_join = false;
 
 	sift_xid_horizon_init(&hc, horizon);
 	sift_fsm_meta_pool_drain(rel);
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &entry))
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
-	bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
+	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
 	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
-	slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
+	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
 	if (spec->preagg)
 		run->derived = sift_derived_list_prepare(rel);
-	wrote = write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, keep_dead, &hc,
-						  fold, slack, &run->derived, res, &rel_ext, &nrel, mem, &run->out, &run->nout, &did_join);
-	sift_derived_list_view_end(&run->derived);
-	if (!wrote)
+	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, keep_dead, &hc,
+					   fold, slack, &run->derived, res, &rel_ext, &nrel, mem, &run->out, &run->nout, &did_join))
 		return false;
+	sift_derived_list_view_end(&run->derived);
 	SiftPartDesc *out = run->out;
 	int			nout = run->nout;
 	if (join_only && nout == 0)
@@ -892,7 +891,6 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 			MemoryContext vector_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact vector");
 			MemoryContext keep = MemoryContextSwitchTo(vector_cx);
 			SiftDv	   *now = sift_dv_read(rel, now_d, (uint32) part_id, in[i].grows);
-
 			MemoryContextSwitchTo(keep);
 			dv_delta(rel, (uint32) part_id, &in[i], now, fold, &delta);
 			MemoryContextDelete(vector_cx);
@@ -915,14 +913,15 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
-		res->locked_in_dv_sig ^= sift_compact_part_dv_sig(&in[i].d, in[i].d.dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, in[i].d.dv_blk) : 0);
 		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel);
 	}
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
 		goto abandon;
 	e.nadd = nout; e.add_parts = out; e.release = rel_ext; e.nrelease = nrel; e.committed = &run->committed;
-	sift_compact_record_outputs(rel, res, out, nout, delta.n > 0);
+	res->nparts_out = nout;
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
+	if (scoped)
+		run->bridge_slot = sift_f2s_bridge_begin(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout);
 	sift_manifest_commit(rel, &e);
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
 	return true;
@@ -937,7 +936,7 @@ abandon:
 
 bool
 sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
-							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, SiftCompactResult *res)
+							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)
 {
 	SiftMemTracker mem;
 	CompactRun *run;
@@ -947,7 +946,8 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	MemoryContext root = mem.root_cx, old = MemoryContextSwitchTo(root);
-	run = palloc0_object(CompactRun);
+	run = palloc_object(CompactRun);
+	*run = (CompactRun) {.bridge_slot = -1};
 	memset(res, 0, sizeof(*res));
 	PG_TRY();
 	{
@@ -955,10 +955,11 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 		{
 			PG_TRY(_locks);
 			{
-				done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, keep_level, keep_dead, res, &mem, run);
+				done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, keep_level, keep_dead, scoped, res, &mem, run);
 			}
 			PG_FINALLY(_locks);
 			{
+				sift_f2s_bridge_finish(run->bridge_slot, run->committed);
 				if (run->part_locked)
 					UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 				if (run->split_locked)

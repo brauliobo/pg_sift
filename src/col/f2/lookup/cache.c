@@ -25,7 +25,6 @@
 #include "core/memtrack.h"
 #include "core/simd_kern.h"
 
-#define LOOKUP_HEAP_PAGES 1024
 #define ENTITY_CACHE_INIT 256
 #define ENTITY_CACHE_MAX 262144
 #define ENTITY_BATCH_MAX 512
@@ -345,7 +344,7 @@ scan_entity_fallback(SiftDerivedListCache *c)
 	TupleTableSlot *slot;
 	bool		ok = true;
 
-	if (RelationGetNumberOfBlocks(heap) > LOOKUP_HEAP_PAGES)
+	if (RelationGetNumberOfBlocks(heap) > DERIVED_LOOKUP_HEAP_PAGES)
 		return false;
 	c->entity_full = hash_create("sift derived entity fallback", 256, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	scan = sift_table_beginscan(heap, c->snap, 0, NULL);
@@ -718,7 +717,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	if (view->probe == NULL)
 		goto fail;
 	sift_derived_lookup_open_probe(c, view->probe);
-	if (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > LOOKUP_HEAP_PAGES)
+	if (!c->btree && RelationGetNumberOfBlocks(r->heap[1]) > DERIVED_LOOKUP_HEAP_PAGES)
 		goto fail;
 	c->str_pool = str_pool_create(c->str_cx, 64, NULL);
 	if (!c->entity_idx && !scan_entity_fallback(c))

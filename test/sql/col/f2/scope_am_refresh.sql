@@ -177,6 +177,48 @@ SELECT busy FROM sift.maintain('events_scope') \g /dev/null
 SELECT sift._test_f2_reclaim('events') \g /dev/null
 SELECT 'table scope blocks reclaimed', pending_blocks = 0 FROM sift.space('events');
 
+CREATE TABLE event_log (LIKE events) USING sift_table;
+INSERT INTO event_log SELECT 1, date '2025-01-01' + i, i FROM generate_series(1, 6000) i;
+VACUUM (FREEZE, ANALYZE) event_log;
+CREATE INDEX event_log_scope ON event_log USING sift_scope (entity_id, event_date)
+	WITH (pairs = 'orders(entity_id, group_id)', measures = 'amount', topk = '32', refresh = 'manual');
+SELECT part_gen AS event_log_gen FROM sift.parts('event_log') WHERE level >= 2 \gset
+DELETE FROM event_log WHERE amount <= 3000;
+SELECT dblink_connect('compactor', format('host=%L port=%L dbname=%L user=%L',
+	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
+SELECT dblink_exec('compactor', 'SET sift.test_phase_gate = 7600') AS configured \gset
+SELECT pg_advisory_lock(7611) IS NULL AS locked \gset
+SELECT dblink_send_query('compactor', 'VACUUM (FREEZE, ANALYZE, TRUNCATE false) event_log') AS sent \gset
+DO $$
+DECLARE deadline timestamptz := clock_timestamp() + interval '30 seconds';
+BEGIN
+	WHILE NOT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory'
+		AND classid = 0 AND objid = 7611 AND objsubid = 1 AND NOT granted) LOOP
+		IF clock_timestamp() >= deadline THEN
+			RAISE EXCEPTION 'compaction did not reach its gate';
+		END IF;
+		PERFORM pg_sleep(0.01);
+	END LOOP;
+END $$;
+DELETE FROM event_log WHERE amount BETWEEN 3001 AND 4500;
+SELECT pg_advisory_unlock(7611) AS unlocked \gset
+SELECT outcome FROM dblink_get_result('compactor') AS r(outcome text) \gset
+SELECT dblink_disconnect('compactor') AS disconnected \gset
+SELECT 'concurrent delete source retired', NOT EXISTS (SELECT FROM sift.parts('event_log') WHERE part_gen = :event_log_gen);
+SELECT sift._test_f2_reclaim('event_log') \g /dev/null
+SELECT 'concurrent delete blocks fenced', pending_blocks > 0 FROM sift.space('event_log');
+WITH summary AS MATERIALIZED (
+	SELECT pg_temp.scope_storage('event_log', 'event_log_scope', 'event_log_scope', '', 'amount', 32, '', false) AS v
+)
+SELECT 'concurrent delete scope parity', (v->>'live_rows')::int = n AND n = 1500,
+	(v->>'live_sum')::int = total AND total = 7875750
+FROM summary, (SELECT count(*) AS n, sum(amount) AS total FROM event_log) facts;
+SELECT busy FROM sift.maintain('event_log_scope') \g /dev/null
+SELECT 'concurrent delete scope settled', pg_temp.derived_clean('event_log', 'event_log_scope');
+SELECT sift._test_f2_reclaim('event_log') \g /dev/null
+SELECT 'concurrent delete blocks reclaimed', pending_blocks = 0 FROM sift.space('event_log');
+DROP TABLE event_log;
+
 DROP TABLE events, orders;
 DROP TABLE bridge_events, bridge_members;
 DROP TABLE scope_facts, scope_members;

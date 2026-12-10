@@ -382,27 +382,6 @@ planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 	return ngroups;
 }
 
-/*
- * The groups of one partition, compacted in the order of the plan while the bytes written stay under budget (and, in a worker, while the pacer does not ask it to yield); the bytes written are
- * added to *written. A worker asks the pacer once its step has written: a higher tier that waits for a worker (of another database, say) would otherwise send every turn of this one back
- * with nothing done. MORE: groups remain after compaction made progress, or after the budget or pacer stopped a step that wrote outputs. DEFERRED: earlier work exhausted the budget
- * before compaction wrote, a group found an unsettled deletion, or the partition is under another compaction (BUSY, the shorter wait, when it holds SIFT_COMPACT_L0_FANOUT level-0 parts).
- */
-static int
-group_old_descs(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, SiftPartDesc *out)
-{
-	int			n = 0;
-
-	for (int i = 0; i < ngens; i++)
-		for (int j = 0; j < np; j++)
-			if (parts[j].part_gen == gens[i])
-			{
-				out[n++] = parts[j];
-				break;
-			}
-	return n;
-}
-
 static int
 group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId horizon, uint64 *out)
 {
@@ -428,12 +407,10 @@ group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *ge
 }
 
 bool
-sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
+sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
 						  const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
 						  MemoryContext cx, SiftCompactResult *res, bool *progress)
 {
-	int			bslot = -1;
-	bool		ok = false;
 	MemoryContext tmp = NULL,
 				old = NULL;
 
@@ -444,30 +421,9 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 		tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum compaction");
 		old = MemoryContextSwitchTo(tmp);
 	}
-	if (scoped && ngens > 0)
+	if (!sift_partition_compact_opts(rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon,
+								  join, keep_level, keep_dead, scoped, res))
 	{
-		SiftPartDesc *old_descs = palloc((Size) ngens * sizeof(SiftPartDesc));
-		int			nold = group_old_descs(parts, np, gens, ngens, old_descs);
-
-		if (nold == ngens)
-			bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
-		pfree(old_descs);
-	}
-	PG_TRY();
-	{
-		ok = sift_partition_compact_opts(rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon, join, keep_level, keep_dead, res);
-	}
-	PG_CATCH();
-	{
-		if (scoped)
-			sift_f2s_bridge_abort(bslot);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (!ok)
-	{
-		if (scoped)
-			sift_f2s_bridge_abort(bslot);
 		MemoryContextSwitchTo(old);
 		if (tmp != NULL)
 			MemoryContextDelete(tmp);
@@ -475,8 +431,6 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 			MemoryContextReset(cx);
 		return false;
 	}
-	if (scoped)
-		sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, res, parts, np);
 	if (progress != NULL)
 		*progress |= res->promoted || res->dead_dropped > 0 || res->aborted_dropped > 0 || (res->nparts_out > 0 && res->nparts_out < ngens);
 	MemoryContextSwitchTo(old);
@@ -519,7 +473,7 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 			break;
 		}
 		sift_vacuum_delay_point();
-		if (sift_f2_vac_compact_group(rel, spec, e, parts, np, &gens[i], 1, false, true, keep_dead, scoped, horizon, cut, cx, &res, progress))
+		if (sift_f2_vac_compact_group(rel, spec, e, &gens[i], 1, false, true, keep_dead, scoped, horizon, cut, cx, &res, progress))
 		{
 			*written += res.bytes_out;
 			sift_f2_trace_step(1, res.bytes_out);
@@ -545,6 +499,12 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 	return result;
 }
 
+/*
+ * The groups of one partition, compacted in the order of the plan while the bytes written stay under budget (and, in a worker, while the pacer does not ask it to yield); the bytes written are
+ * added to *written. A worker asks the pacer once its step has written: a higher tier that waits for a worker (of another database, say) would otherwise send every turn of this one back
+ * with nothing done. MORE: groups remain after compaction made progress, or after the budget or pacer stopped a step that wrote outputs. DEFERRED: earlier work exhausted the budget
+ * before compaction wrote, a group found an unsettled deletion, or the partition is under another compaction (BUSY, the shorter wait, when it holds SIFT_COMPACT_L0_FANOUT level-0 parts).
+ */
 SiftMaintStep
 sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written,
 							  const SiftMaintClaim *paced, bool all, bool l0_only, bool keep_dead, bool *progress)
@@ -588,7 +548,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				(r == SIFT_MSTEP_DONE ? SIFT_MSTEP_DEFERRED : r) : SIFT_MSTEP_MORE;
 		sift_vacuum_delay_point();
 		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
-		ok = sift_f2_vac_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
+		ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
 		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
@@ -602,7 +562,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
 
 				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
-					ok = sift_f2_vac_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
+					ok = sift_f2_vac_compact_group(rel, spec, &fresh, clean, nclean, false, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
 			}
 		}
 		if (!ok && paced != NULL)

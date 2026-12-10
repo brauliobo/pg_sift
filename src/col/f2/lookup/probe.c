@@ -12,6 +12,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "storage/bufmgr.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
@@ -754,7 +755,7 @@ sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryC
 			index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
-	if (!best.idx && blocked)
+	if (!best.idx && (blocked || RelationGetNumberOfBlocks(r->heap[1]) > DERIVED_LOOKUP_HEAP_PAGES))
 		return NULL;
 	probe = pack_lookup_probe(&best, cx, size);
 	if (best.idx)

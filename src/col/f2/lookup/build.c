@@ -135,10 +135,25 @@ sift_derived_list_prepare(Relation index)
 	return prepare_view(index, NULL);
 }
 
+static void
+lookup_unavailable(Relation index)
+{
+	ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+					errmsg("could not open the list_lookup cache for index \"%s\"", RelationGetRelationName(index)),
+					errhint("Check the lookup tables and their key journals. A large lookup table needs a matching btree index.")));
+}
+
 SiftDerivedListBuildView
 sift_derived_list_prepare_on(const SiftListLookupSource *source)
 {
-	return prepare_view(source->index, source);
+	SiftDerivedListBuildView view = prepare_view(source->index, source);
+
+	if (view.snapshot == NULL || view.probe == NULL)
+	{
+		sift_derived_list_view_end(&view);
+		lookup_unavailable(source->index);
+	}
+	return view;
 }
 
 static uint8 *
@@ -250,9 +265,7 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 	MemoryContext old;
 
 	if (b == NULL)
-		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-						errmsg("could not open the list_lookup cache for index \"%s\"", RelationGetRelationName(source->index)),
-						errhint("Check the lookup tables and their key journals. A large lookup table needs a matching btree index.")));
+		lookup_unavailable(source->index);
 	old = MemoryContextSwitchTo(b->cx);
 	definition.ncols += b->h.n_out;
 	b->explicit_plan = true;

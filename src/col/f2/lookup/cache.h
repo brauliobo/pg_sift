@@ -17,6 +17,7 @@
 #include "core/memtrack.h"
 
 #define DERIVED_LOOKUP_MAX_KEYS 8
+#define DERIVED_LOOKUP_HEAP_PAGES 1024
 #define DERIVED_DICT_BYTES (UINT64CONST(32) << 20)
 
 typedef struct SiftDerivedStr
