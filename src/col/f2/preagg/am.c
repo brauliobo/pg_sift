@@ -6,6 +6,7 @@
 
 #include "col/f2/preagg/am.h"
 #include "col/f2/del/delvec_delta.h"
+#include "core/granule_rows.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/journal.h"
 #include "core/page_io.h"
@@ -121,7 +122,13 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 		!(hdr->flags & SIFT_DV_FLAG_ALL_SETTLED) || (hdr->flags & ~allowed))
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector header.");
 	sift_dvd_horizon_open(&hz);
-	dv = sift_dvd_deserialize_packed((const char *) hdr, len, rows, dir, &hz.ops, &why);
+	{
+		uint32		grow = part->hdr.granule_rows;
+
+		if (grow < 1 || grow > SIFT_GRANULE_ROWS)
+			grow = (uint32) sift_f2_granule_rows();
+		dv = sift_dvd_deserialize_packed((const char *) hdr, len, rows, grow, dir, &hz.ops, &why);
+	}
 	if (dv == NULL)
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector: %s.", why);
 	for (int i = 0; i < dv->ndirty; i++)

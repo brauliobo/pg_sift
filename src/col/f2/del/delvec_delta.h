@@ -66,8 +66,16 @@ typedef struct SiftDvOps
 extern char *sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *len);
 /* Packed granule preaggregates keep their source row counts after the settled vector. */
 extern char *sift_dvd_serialize_packed(const SiftDv *dv, const SiftGranuleDesc *dir, const SiftDvOps *ops, uint64 *len);
-extern SiftDv *sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const SiftGranuleDesc *dir,
-										const SiftDvOps *ops, const char **why);
+/* Rows of granule g when a full granule holds grow rows and the part holds nrows. */
+static inline uint16
+sift_dvd_span_rows(uint32 g, uint32 grow, uint64 nrows)
+{
+	uint64		at = (uint64) g * grow;
+
+	return grow == 0 || grow > SIFT_GRANULE_ROWS || at >= nrows ? 0 : (uint16) Min((uint64) grow, nrows - at);
+}
+extern SiftDv *sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, uint32 grow,
+										const SiftGranuleDesc *dir, const SiftDvOps *ops, const char **why);
 
 /* The serialized form made one granule at a time, in ascending granule order: a granule of rows, or one whose entry and bytes are another stream's and are copied as they are */
 typedef struct SiftDvBuilder SiftDvBuilder;

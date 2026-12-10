@@ -493,7 +493,7 @@ sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_g
 }
 
 SiftDv *
-sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const SiftGranuleDesc *dir,
+sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, uint32 grow, const SiftGranuleDesc *dir,
 							const SiftDvOps *ops, const char **why)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
@@ -513,12 +513,12 @@ sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, const S
 	for (uint32 g = 0; g < h->ngranules; g++)
 	{
 		if (!packed)
-			grows[g] = bare ? (uint16) Min(nrows, (uint64) SIFT_GRANULE_ROWS) : dir[g].nrows;
+			grows[g] = bare ? sift_dvd_span_rows(g, grow, nrows) : dir[g].nrows;
 		if (grows[g] == 0 || grows[g] > SIFT_GRANULE_ROWS || (dir != NULL && grows[g] != dir[g].nrows))
 			goto done;
 		rows += grows[g];
 	}
-	if (bare || rows == nrows)
+	if (rows == nrows)
 		dv = sift_dvd_deserialize(bytes, h->stream_len, h->part_gen, h->dv_gen, grows, ops, why);
 done:
 	pfree(grows);

@@ -158,6 +158,7 @@ sift_test_check_legacy_delvec(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
 	int			first_row = PG_GETARG_INT32(1);
+	bool		keep = PG_GETARG_BOOL(2);
 	const SiftPart *part = delvec_part(rel);
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DELVEC);
 	Buffer		buf, dbuf = InvalidBuffer;
@@ -190,7 +191,8 @@ sift_test_check_legacy_delvec(PG_FUNCTION_ARGS)
 	if (first_row >= 0)
 		memcpy(base + gran->payload_off, &(uint16) {(uint16) first_row}, sizeof(uint16));
 	hdr->crc32c = sift_crc32c((char *) hdr + 12, hdr->stream_len - 12);
-	entry->len = hdr->stream_len;
+	if (!keep)
+		entry->len = hdr->stream_len;
 	entry->crc32c = sift_crc32c(hdr, entry->len);
 	if (dbuf != InvalidBuffer)
 	{

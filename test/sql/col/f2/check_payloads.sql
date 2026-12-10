@@ -94,7 +94,7 @@ SELECT problems('pc_sort', '%');
 DROP TABLE pc;
 
 -- A granule pre-aggregate keeps its deletion vector after REINDEX drops the base directory. The section is only the stream, so the entries are what a check can still read.
-CREATE FUNCTION check_legacy_delvec(regclass, int) RETURNS void AS '$libdir/pg_sift', 'sift_test_check_legacy_delvec' LANGUAGE C STRICT;
+CREATE FUNCTION check_legacy_delvec(regclass, int, bool DEFAULT false) RETURNS void AS '$libdir/pg_sift', 'sift_test_check_legacy_delvec' LANGUAGE C STRICT;
 CREATE TABLE dv (id int, k int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO dv SELECT i, i % 4, i FROM generate_series(1, 64) i;
 VACUUM (FREEZE) dv;
@@ -109,7 +109,74 @@ SELECT problems('dv_rollup', '%');
 SELECT check_legacy_delvec('dv_rollup', 256) \g /dev/null
 SELECT problems('dv_rollup', '%lists a dead row out of order or out of range%');
 DROP TABLE dv;
-DROP FUNCTION check_legacy_delvec(regclass, int);
+-- An offset past one granule's rows, or past the part, is one finding with the directory, with the stored counts, and with only the stream.
+CREATE FUNCTION delvec_load(n int, gran int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM set_config('sift.test_limits', CASE WHEN gran > 0 THEN 'f2_granule_rows=' || gran ELSE '' END, false);
+	CREATE TABLE dv (id int, k int, v int) WITH (autovacuum_enabled = false);
+	EXECUTE format('INSERT INTO dv SELECT i, i %% 4, i FROM generate_series(1, %s) i', n);
+END $$;
+CREATE FUNCTION delvec_delete(dead int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	CREATE INDEX dv_base ON dv USING sift_col (id, k, v) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
+	EXECUTE format('DELETE FROM dv WHERE id IN (%s, %s)', dead, dead + 1);
+	PERFORM sift.maintain('dv_base');
+END $$;
+CREATE FUNCTION delvec_probe(off int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	dir text;
+	tail text;
+	bare text;
+BEGIN
+	CREATE INDEX dv_rollup ON dv USING sift_preagg (k) INCLUDE (v) WITH (base = 'dv_base', granularity = 'granule', refresh = 'manual');
+	IF off < 0 THEN
+		REINDEX INDEX dv_base;
+		PERFORM check_legacy_delvec('dv_rollup', -1, false);
+		bare := problems('dv_rollup', '%lists a dead row out of order or out of range%');
+	ELSE
+		PERFORM check_legacy_delvec('dv_rollup', off, true);
+		dir := problems('dv_rollup', '%lists a dead row out of order or out of range%');
+		REINDEX INDEX dv_base;
+		tail := problems('dv_rollup', '%lists a dead row out of order or out of range%');
+		PERFORM check_legacy_delvec('dv_rollup', -1, false);
+		bare := problems('dv_rollup', '%lists a dead row out of order or out of range%');
+	END IF;
+	DROP TABLE dv;
+	PERFORM set_config('sift.test_limits', '', false);
+	RETURN CASE WHEN off < 0 THEN bare ELSE dir || ' ' || tail || ' ' || bare END;
+END $$;
+SELECT delvec_load(260, 256) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(257) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(-1);
+SELECT delvec_load(260, 256) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(257) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(100);
+SELECT delvec_load(8196, 0) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(8195) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(-1);
+SELECT delvec_load(8196, 0) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(8195) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(100);
+SELECT delvec_load(512, 256) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(1) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(259);
+SELECT delvec_load(200, 100) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_delete(1) \g /dev/null
+VACUUM (FREEZE) dv;
+SELECT delvec_probe(150);
+DROP FUNCTION delvec_load(int, int), delvec_delete(int), delvec_probe(int);
+DROP FUNCTION check_legacy_delvec(regclass, int, bool);
 
 -- a batch of the micro-slab that claims rows it does not hold
 CREATE TABLE sl (id int, n bigint) USING sift_table WITH (autovacuum_enabled = false);

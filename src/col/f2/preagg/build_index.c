@@ -458,7 +458,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = desc->level,.ncols = spec->plan.ncols,
 		.nrows = rows,.ngranules = !by_granule && sec.tag == SEC_PREAGG ? 1 : ng,
 		.sections = sections,.nsections = 1,.inline_extent_cap = -1};
-
+	in.granule_rows = input->part->hdr.granule_rows;
 	record.part.ngranules = in.ngranules;
 	if (sec.data != NULL)
 	{

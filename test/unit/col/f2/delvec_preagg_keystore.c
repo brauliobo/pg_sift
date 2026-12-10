@@ -677,12 +677,12 @@ test_packed_delvec_row_bound(void)
 	char	   *bytes = sift_dvd_serialize_packed(&dv, dir, &test_dv_ops, &len);
 	SiftDvHeaderData *h = (SiftDvHeaderData *) bytes;
 	const SiftDvGranuleEntry *e = (const SiftDvGranuleEntry *) (h + 1);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, dir, &test_dv_ops, &why) != NULL);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, dir, &test_dv_ops, &why) != NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) != NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, dir, &test_dv_ops, &why) != NULL);
 	memcpy(bytes + e->payload_off, &(uint16) {64}, sizeof(row));
 	h->crc32c = sift_crc32c(bytes + 12, h->stream_len - 12);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, dir, &test_dv_ops, &why) == NULL);
-	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, dir, &test_dv_ops, &why) == NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) == NULL);
+	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, NULL, &test_dv_ops, &why) == NULL);
 	pgshim_reset();
 }
 
