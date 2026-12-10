@@ -120,6 +120,7 @@ sift_test_agg_query_rls(PG_FUNCTION_ARGS)
 	char	   *sql = text_to_cstring(PG_GETARG_TEXT_PP(0));
 
 	root->parse = rewritten(sql);
+	root->planner_cxt = CurrentMemoryContext;	/* agg_query_has_rls keeps its memo in this context */
 	PG_RETURN_BOOL(agg_query_has_rls(root));
 }
 
