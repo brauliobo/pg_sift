@@ -188,6 +188,7 @@ extern void sift_dv_walk_begin(SiftDvWalk *w, Relation rel, const SiftPartDesc *
 extern bool sift_dv_walk_next(SiftDvWalk *w, SiftDvGran *g);
 extern void sift_dv_walk_end(SiftDvWalk *w);
 extern void sift_dv_gran_free(SiftDvGran *g);
+extern uint64 *sift_dv_gran_bits(const SiftDvGran *g);
 
 /*
  * The vector of a part as the stream it was read from, a granule decoded when asked: what a delete merges its marks into, so that what it holds is the stream (a few bytes for a granule that
@@ -207,8 +208,20 @@ extern SiftExtent sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, 
 
 extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
 
-/* The vector without the rows whose deleter aborted, which are alive again: what a VACUUM asks the heap about, since a later delete may have ended them */
-extern SiftDv *sift_dv_read_unaborted(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
+typedef struct SiftDvMask
+{
+	const uint64 *bits;
+	int			ndead;
+} SiftDvMask;
+
+extern SiftDvMask *sift_dv_read_masks(Relation rel, const SiftPartDesc *desc,
+									 const SiftGranuleDesc *dir, uint32 ngranules);
+
+static inline bool
+sift_dv_mask_has(const SiftDvMask *mask, uint16 row)
+{
+	return mask != NULL && mask->bits != NULL && (mask->bits[row >> 6] & (UINT64CONST(1) << (row & 63))) != 0;
+}
 
 /* The same, with the length of the stream it read: the one a later sift_dv_stream_len is compared with */
 extern SiftDv *sift_dv_read_stream(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows, uint32 *stream_len);

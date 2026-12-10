@@ -16,6 +16,7 @@
 #include "col/f2/store/store.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
@@ -587,16 +588,15 @@ gran_unabort(SiftDvGran *g, SiftXidHorizonCache *hc)
 	return true;
 }
 
-SiftDv *
-sift_dv_read_unaborted(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows)
+uint64 *
+sift_dv_gran_bits(const SiftDvGran *g)
 {
-	SiftDv	   *dv = sift_dv_read(rel, desc, part_id, granule_rows);
-	SiftXidHorizonCache hc;
+	/* check-memory: allow one bit per row of a granule, at most 8192 rows */
+	uint64 *bits = palloc0(((g->granule_rows + 63) / 64) * sizeof(uint64));
 
-	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
-	for (int i = 0; i < dv->ndirty; i++)
-		(void) gran_unabort(&dv->gran[i], &hc);
-	return dv;
+	for (int i = 0; i < g->ndead; i++)
+		bits[g->rows[i] >> 6] |= UINT64CONST(1) << (g->rows[i] & 63);
+	return bits;
 }
 
 void
@@ -668,6 +668,40 @@ sift_dv_walk_end(SiftDvWalk *w)
 	pfree(w->tail);
 	if (w->bytes != NULL)
 		pfree((char *) w->bytes);
+}
+
+SiftDvMask *
+sift_dv_read_masks(Relation rel, const SiftPartDesc *desc, const SiftGranuleDesc *dir, uint32 ngranules)
+{
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(caller, "sift vacuum dv walk");
+	SiftDvMask *masks = palloc0(ngranules * sizeof(SiftDvMask));
+	SiftXidHorizonCache hc;
+	SiftDvWalk walk;
+	SiftDvGran g;
+	uint16 *rows;
+
+	MemoryContextSwitchTo(scratch);
+	rows = palloc(ngranules * sizeof(uint16));
+	for (uint32 i = 0; i < ngranules; i++)
+		rows[i] = dir[i].nrows;
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	sift_dv_walk_begin(&walk, rel, desc, rows);
+	while (sift_dv_walk_next(&walk, &g))
+	{
+		(void) gran_unabort(&g, &hc);
+		if (g.ndead > 0)
+		{
+			MemoryContextSwitchTo(caller);
+			masks[g.granule_id] = (SiftDvMask) {.bits = sift_dv_gran_bits(&g),.ndead = g.ndead};
+			MemoryContextSwitchTo(scratch);
+		}
+		sift_dv_gran_free(&g);
+	}
+	sift_dv_walk_end(&walk);
+	MemoryContextSwitchTo(caller);
+	sift_mem_delete_release(scratch);
+	return masks;
 }
 
 /* The granule, one at a time, so that what is held is the stream, a few bytes for a granule that is all dead or has one deleter, and not the rows it stands for: the granules that the delta tail names

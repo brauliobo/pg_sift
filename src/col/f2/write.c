@@ -237,16 +237,6 @@ sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 	return mr;
 }
 
-static uint16 *
-granule_rows(const SiftGranuleDesc *dir, uint32 n)
-{
-	uint16	   *rows = palloc(Max(n, 1) * sizeof(uint16));
-
-	for (uint32 g = 0; g < n; g++)
-		rows[g] = dir[g].nrows;
-	return rows;
-}
-
 typedef struct ProbeApplyCtx
 {
 	Relation	rel;
@@ -375,7 +365,7 @@ typedef struct PartOffer
 	IndexBulkDeleteCallback callback;
 	void	   *state;
 	DeadList   *dead;
-	const SiftDv *dv;
+	const SiftDvMask *masks;
 	uint64		gen;
 	uint64		live;
 	uint16		part_slot;
@@ -397,11 +387,11 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 {
 	PartOffer  *offer = arg;
 	DeadList   *dead = offer->dead;
-	const SiftDvGran *dg = offer->dv != NULL ? sift_dv_granule(offer->dv, g) : NULL;
-	const int	live = nrows - (dg != NULL ? dg->ndead : 0);
+	const SiftDvMask *mask = offer->masks != NULL ? &offer->masks[g] : NULL;
+	const int	live = nrows - (mask != NULL ? mask->ndead : 0);
 
 	CHECK_FOR_INTERRUPTS();
-	if (dg == NULL && dead->rm == NULL)
+	if ((mask == NULL || mask->ndead == 0) && dead->rm == NULL)
 	{
 		for (int r = 0; r < nrows; r++)
 		{
@@ -417,17 +407,15 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 	}
 	else
 	{
-		SiftDvCursor dc;
 		SiftCdRemapCursor moves;
 
-		sift_dv_cursor_init(&dc, dg);
 		sift_cd_remap_cursor_init(&moves, dead->rm, offer->gen, g);
 		for (int r = 0; r < nrows; r++)
 		{
 			uint64		tid;
 			ItemPointerData ip;
 
-			if (sift_dv_cursor_find(&dc, (uint16) r) != NULL)
+			if (sift_dv_mask_has(mask, (uint16) r))
 				continue;
 			tid = offered_tid(&moves, r, tids[r]);
 			sift_f2_tid_set(&ip, tid);
@@ -494,7 +482,8 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	if (dead->probe == NULL)
 		part->io_mode = SIFT_IOS_MAINT_SEQ;
 	dir = sift_part_granule_dir(rel, part);
-	offer.dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read_unaborted(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
+	if (d->dv_blk != InvalidBlockNumber)
+		offer.masks = sift_dv_read_masks(rel, d, dir, part->hdr.ngranules);
 	if (dead->use_sparse && part->remote == NULL && d->tid_max != 0 && sift_part_section(part, SEC_TID_HASH) != NULL)
 	{
 #ifdef SIFT_TESTING
@@ -504,7 +493,7 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 #else
 		uint64	   *probes = NULL;
 #endif
-		sift_vac_sparse_probe_hash(rel, part, d, dir, offer.dv, dead->rm, dead->sparse_tids + c0, c1 - c0, record_dead, dead, probes);
+		sift_vac_sparse_probe_hash(rel, part, d, dir, offer.masks, dead->rm, dead->sparse_tids + c0, c1 - c0, record_dead, dead, probes);
 		return d->nrows - d->ndead;
 	}
 #ifdef SIFT_TESTING
@@ -520,9 +509,7 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 
 		if (skip)
 		{
-			const SiftDvGran *dg = offer.dv != NULL ? sift_dv_granule(offer.dv, g0) : NULL;
-
-			offer.live += dir[g0].nrows - (dg != NULL ? dg->ndead : 0);
+			offer.live += dir[g0].nrows - (offer.masks != NULL ? offer.masks[g0].ndead : 0);
 			g0++;
 #ifdef SIFT_TESTING
 			vac_stats.granules_clean_skipped++;

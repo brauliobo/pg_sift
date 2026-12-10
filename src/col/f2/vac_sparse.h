@@ -38,7 +38,7 @@ extern bool sift_vac_sparse_granule_hits(const SiftCdRemapMap *rm, const SiftVmD
 
 /* Batch-probe SEC_TID_HASH in hash-bucket order under BAS_VACUUM / sift_maint_ring and verify matching TIDs per granule. */
 extern void sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir,
-									   const SiftDv *dv, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
+									   const SiftDvMask *masks, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
 									   SiftSparseRecordFn record, void *arg, uint64 *probes_done);
 
 #endif							/* SIFT_COL_F2_VAC_SPARSE_H */

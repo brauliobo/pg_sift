@@ -156,10 +156,9 @@ sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPart
 					   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
 					   SiftSparseRecordFn record, void *arg)
 {
-	SiftDv	   *dv = NULL;
-	bool		dv_loaded = false;
-	SiftDvCursor cur = {0};
-	uint32		cur_granule = UINT32_MAX;
+	SiftPart *part = NULL;
+	const SiftGranuleDesc *dir;
+	const SiftDvMask *masks = NULL;
 
 	if (rm == NULL || sparse_ntids == 0)
 		return;
@@ -169,27 +168,20 @@ sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPart
 
 		if (m->part_gen != d->part_gen || !sparse_has_tid(sparse_tids, sparse_ntids, m->new_tid))
 			continue;
-		if (!dv_loaded)
+		if (d->dv_blk != InvalidBlockNumber)
 		{
-			if (d->dv_blk != InvalidBlockNumber)
+			if (masks == NULL)
 			{
-				SiftPart   *part = sift_part_open_desc(rel, d, (uint32) e->part_id);
-				SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
-				uint16	   *grows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
-
-				for (uint32 g = 0; g < part->hdr.ngranules; g++)
-					grows[g] = dir[g].nrows;
-				dv = sift_dv_read_unaborted(rel, d, (uint32) e->part_id, grows);
+				part = sift_part_open_desc(rel, d, (uint32) e->part_id);
+				dir = sift_part_granule_dir(rel, part);
+				masks = sift_dv_read_masks(rel, d, dir, part->hdr.ngranules);
 			}
-			dv_loaded = true;
+			if (m->granule_id >= part->hdr.ngranules || m->row >= dir[m->granule_id].nrows)
+				SIFT_DAMAGE_DATA(rel, errmsg("sift: a column delta names a row outside its part"));
+			if (sift_dv_mask_has(&masks[m->granule_id], m->row))
+				continue;
 		}
-		if (m->granule_id != cur_granule)
-		{
-			sift_dv_cursor_init(&cur, dv != NULL ? sift_dv_granule(dv, m->granule_id) : NULL);
-			cur_granule = m->granule_id;
-		}
-		if (sift_dv_cursor_find(&cur, m->row) == NULL)
-			record(arg, (SiftPendDelRec) {.tid = m->new_tid,.xmax = InvalidTransactionId});
+		record(arg, (SiftPendDelRec) {.tid = m->new_tid,.xmax = InvalidTransactionId});
 	}
 }
 
@@ -265,7 +257,7 @@ read_sec_ranges(Relation rel, const SiftPart *part, const SiftSecDirEntry *se, S
 
 void
 sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir,
-						   const SiftDv *dv, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
+						   const SiftDvMask *masks, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
 						   SiftSparseRecordFn record, void *arg, uint64 *probes_done)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_TID_HASH);
@@ -422,14 +414,10 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 						if (row_idx != SIFT_TID_HASH_NO_ROW)
 						{
 							uint32		row = row_idx - dir[g].row_base;
-							const SiftDvGran *dg;
-							bool		dead;
 
 							if (row >= dir[g].nrows)
 								SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash entry names a row outside its granule"));
-							dg = dv != NULL ? sift_dv_granule(dv, g) : NULL;
-							/* check-complexity: allow bsearch-in-seq-loop: the rows of a hash bucket are in hash order */
-							if (dg != NULL && sift_dv_find(dg, (uint16) row, &dead) != NULL)
+							if (masks != NULL && sift_dv_mask_has(&masks[g], (uint16) row))
 								continue;
 							if (rm != NULL && sift_cd_remap_supersedes(rm, d->part_gen, g, (uint16) row, tid))
 								continue;
@@ -458,7 +446,7 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 			{
 				uint32		g = vfy[g0].granule;
 				uint64	   *gtids;
-				const SiftDvGran *dg = dv != NULL ? sift_dv_granule(dv, g) : NULL;
+				const SiftDvMask *mask = masks != NULL ? &masks[g] : NULL;
 
 				for (g1 = g0 + 1; g1 < nvfy && vfy[g1].granule == g; g1++)
 					;
@@ -469,14 +457,11 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 						continue;
 					if (vfy[j].row == SIFT_TID_HASH_NO_ROW)
 					{
-						SiftDvCursor rc;
-
-						sift_dv_cursor_init(&rc, dg);
 						for (uint16 r = 0; r < dir[g].nrows; r++)
 						{
 							if (gtids[r] != vfy[j].tid)
 								continue;
-							if (sift_dv_cursor_find(&rc, r) == NULL && (rm == NULL || !sift_cd_remap_supersedes(rm, d->part_gen, g, r, vfy[j].tid)))
+							if (!sift_dv_mask_has(mask, r) && (rm == NULL || !sift_cd_remap_supersedes(rm, d->part_gen, g, r, vfy[j].tid)))
 								record(arg, (SiftPendDelRec) {.tid = vfy[j].tid,.xmax = InvalidTransactionId});
 						}
 					}

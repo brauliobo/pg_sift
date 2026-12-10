@@ -6,17 +6,6 @@
 #include "core/memtrack.h"
 
 static uint64 *
-gran_bits(const SiftDvGran *g, uint16 rows)
-{
-	/* check-memory: allow one bit per row of a granule, at most 8192 rows */
-	uint64 *bits = palloc0(((rows + 63) / 64) * sizeof(uint64));
-
-	for (int i = 0; i < g->ndead; i++)
-		bits[g->rows[i] >> 6] |= UINT64CONST(1) << (g->rows[i] & 63);
-	return bits;
-}
-
-static uint64 *
 without_row(uint64 *bits, const uint64 *all, uint16 rows, uint16 row)
 {
 	if (bits == all)
@@ -86,7 +75,7 @@ sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, cons
 		uint32 id = g.granule_id;
 
 		MemoryContextSwitchTo(caller_cx);
-		dead.all[id] = gran_bits(&g, grows[id]);
+		dead.all[id] = sift_dv_gran_bits(&g);
 		if (!sealed)
 			settle_gran(&dead, &g, grows[id], hc);
 		MemoryContextSwitchTo(walk_cx);
