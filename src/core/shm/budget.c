@@ -15,6 +15,7 @@
 #include "core/dispatch.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/budget.h"
+#include "core/shm/manifest_int.h"
 #include "core/shm/port.h"
 
 #define LEDGER_NAME		"sift_shm_ledger_2"
@@ -170,6 +171,7 @@ sift_shm_budget_define_gucs(void)
 							"Triggers cross-pool eviction and spill/backpressure above 80% and refuses new cache growth at 100% before OOM.",
 							&sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+	sift_shm_register_evictor(sift_shm_manifest_evict_bytes);
 }
 
 void
@@ -185,14 +187,21 @@ sift_shm_register_evictor(SiftShmEvictFn fn)
 static Size
 run_evictors(Size want)
 {
-	Size		freed = 0;
+	volatile Size freed = 0;
 
 	if (in_evict_cb || nevictors == 0)
 		return 0;
 	in_evict_cb = true;
-	for (int i = 0; i < nevictors && freed < want; i++)
-		freed += evictors[i] (want - freed);
-	in_evict_cb = false;
+	PG_TRY();
+	{
+		for (int i = 0; i < nevictors && freed < want; i++)
+			freed += evictors[i] (want - freed);
+	}
+	PG_FINALLY();
+	{
+		in_evict_cb = false;
+	}
+	PG_END_TRY();
 	return freed;
 }
 
@@ -334,30 +343,29 @@ ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 	Size		srv_limit = sift_shm_server_memory_limit();
 	uint64		fixed = pg_atomic_read_u64(&l->fixed_total);
 	uint64		used = pg_atomic_read_u64(&l->total);
-	bool		evicted = false;
 
 	for (uint32 spins = 0;;)
 	{
-		bool		over_shm = bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes;
-		bool		over_srv = false;
+		uint64		ceiling;
 
-		if (!over_shm && srv_limit > 0)
+		if (bytes > limit || fixed > limit - bytes)
+			return false;
+		ceiling = limit - bytes - fixed;
+		if (srv_limit > 0)
 		{
 			uint64		bm = pg_atomic_read_u64(&l->backend_mem);
-			uint64		srv_used = used + fixed + bm;
 
-			over_srv = bytes > srv_limit || srv_used > srv_limit - bytes;
+			if (bytes > srv_limit || fixed > srv_limit - bytes || bm > srv_limit - bytes - fixed)
+				return false;
+			ceiling = Min(ceiling, srv_limit - bytes - fixed - bm);
 		}
-		if (over_shm || over_srv)
+		if (used > ceiling)
 		{
-			if (!evicted && run_evictors(Max(bytes, (Size) 256 * 1024)) > 0)
-			{
-				evicted = true;
-				fixed = pg_atomic_read_u64(&l->fixed_total);
-				used = pg_atomic_read_u64(&l->total);
-				continue;
-			}
-			return false;
+			if (run_evictors(used - ceiling) == 0)
+				return false;
+			fixed = pg_atomic_read_u64(&l->fixed_total);
+			used = pg_atomic_read_u64(&l->total);
+			continue;
 		}
 		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
 			break;

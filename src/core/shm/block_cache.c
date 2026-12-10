@@ -30,7 +30,6 @@
 #define BC_INIT_BUCKETS		64U
 #define BC_MAX_BUCKETS		65536U
 #define BC_EVICT_BATCH		16
-#define BC_EVICT_SHARD_TRIES 256
 #define BC_PAYLOAD_ALIGN	64U
 
 #define BC_LINE				pg_attribute_aligned(PG_CACHE_LINE_SIZE)
@@ -100,7 +99,6 @@ static bool bc_ctrl_tried;
 BC_LOCAL dsa_area *bc_area;
 BC_LOCAL MemoryContext bc_area_cx;
 BC_LOCAL bool bc_exit_registered;
-BC_LOCAL bool bc_evictor_registered;
 BC_LOCAL dlist_head bc_session_pins;
 BC_LOCAL dlist_head bc_ro_pins;
 BC_LOCAL bool bc_session_pins_init;
@@ -168,6 +166,7 @@ bc_tick_now(BcCtrl *c)
 void
 sift_shm_block_cache_init(void)
 {
+	sift_shm_register_evictor(sift_shm_block_cache_evict_bytes);
 #ifndef SIFT_BC_STANDALONE
 	sift_shm_manifest_register_invalidator(sift_shm_block_cache_invalidate_rel,
 										   sift_shm_block_cache_invalidate_db);
@@ -176,7 +175,6 @@ sift_shm_block_cache_init(void)
 
 static inline BcCtrl *ctrl_base(void *raw) { return (BcCtrl *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw); }
 bool sift_shm_block_cache_enabled(void) { return sift_shared_cache_kb > 0; }
-static Size bc_evictor_cb(Size target_bytes) { return sift_shm_block_cache_evict_bytes(target_bytes); }
 
 static void
 ctrl_init(SIFT_DSM_INIT_ARGS)
@@ -208,14 +206,15 @@ ctrl_init(SIFT_DSM_INIT_ARGS)
 }
 
 static BcCtrl *
-bc_ctrl_get(void)
+bc_ctrl_get(bool create)
 {
 	if (!bc_ctrl_tried)
 	{
 		/* MEM[MEM-SHM-23]: DSM unified columnar block cache control table (64 cache-line shards) */
-		void	   *raw = sift_dsm_try(BC_DSM_NAME, sizeof(BcCtrl) + PG_CACHE_LINE_SIZE, ctrl_init);
+		void	   *raw = create ? sift_dsm_try(BC_DSM_NAME, sizeof(BcCtrl) + PG_CACHE_LINE_SIZE, ctrl_init)
+			: sift_dsm_find(BC_DSM_NAME, NULL);
 
-		bc_ctrl_tried = true;
+		bc_ctrl_tried = create || raw != NULL;
 		if (raw != NULL)
 		{
 			bc_ctrl = ctrl_base(raw);
@@ -299,15 +298,6 @@ bc_area_attach(BcCtrl *c, bool create)
 			sift_shm_register_dsa_exit(bc_area_leave, 0);
 #endif
 			bc_exit_registered = true;
-		}
-		if (!bc_evictor_registered)
-		{
-			sift_shm_register_evictor(bc_evictor_cb);
-#ifndef SIFT_BC_STANDALONE
-			sift_shm_manifest_register_invalidator(sift_shm_block_cache_invalidate_rel,
-												   sift_shm_block_cache_invalidate_db);
-#endif
-			bc_evictor_registered = true;
 		}
 	}
 	return a;
@@ -604,7 +594,7 @@ bc_get_internal(const SiftShmBlockKey *key, SiftShmBlockPin *pin, bool session_p
 	BcEntry    *e;
 
 	memset(pin, 0, sizeof(*pin));
-	if (!sift_shm_block_cache_enabled() || (c = bc_ctrl_get()) == NULL)
+	if (!sift_shm_block_cache_enabled() || (c = bc_ctrl_get(true)) == NULL)
 		return false;
 	a = bc_area_attach(c, false);
 	if (a == NULL)
@@ -640,7 +630,7 @@ sift_shm_block_cache_prepare(void)
 {
 	BcCtrl	   *c;
 
-	if (!sift_shm_block_cache_enabled() || (c = bc_ctrl_get()) == NULL)
+	if (!sift_shm_block_cache_enabled() || (c = bc_ctrl_get(true)) == NULL)
 		return false;
 	return bc_area_attach(c, !IsInParallelMode()) != NULL;
 }
@@ -682,6 +672,7 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 	dsa_pointer drop[BC_EVICT_BATCH];
 	int			ndrop = 0;
 	Size		freed = 0;
+	uint64		evictions[SIFT_SHM_NPOOL] = {0};
 	uint64		now;
 	uint64		cutoff;
 
@@ -695,12 +686,11 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 	{
 		dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
 		uint32		nb = sh->nbuckets;
-		uint32		scan = Min(nb, 32U);
 		uint32		start = sh->evict_bucket & (nb - 1);
 
 		for (int pass = 0; pass < 2 && freed < want_bytes && ndrop < BC_EVICT_BATCH; pass++)
 		{
-			for (uint32 k = 0; k < scan && freed < want_bytes && ndrop < BC_EVICT_BATCH; k++)
+			for (uint32 k = 0; k < nb && freed < want_bytes && ndrop < BC_EVICT_BATCH; k++)
 			{
 				uint32		bidx = (start + k) & (nb - 1);
 				dsa_pointer *link = &buckets[bidx];
@@ -727,15 +717,16 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 						sh->entries--;
 						bc_account_unlink(c, sh, e);
 						freed += e->total_bytes;
-						if (ndrop < BC_EVICT_BATCH)
-							drop[ndrop++] = victim;
+						Assert(ndrop < BC_EVICT_BATCH);
+						drop[ndrop++] = victim;
+						evictions[kind_to_pool(e->key.kind)]++;
 						continue;
 					}
 					link = &e->next_dp;
 				}
 			}
 		}
-		sh->evict_bucket = (start + scan) & (nb - 1);
+		sh->evict_bucket = (start + 1) & (nb - 1);
 	}
 	LWLockRelease(&sh->lock);
 	for (int i = 0; i < ndrop; i++)
@@ -743,7 +734,9 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 	if (ndrop > 0)
 	{
 		pg_atomic_fetch_add_u64(&sh->evictions, (uint64) ndrop);
-		sift_shm_note_eviction(SIFT_SHM_MANIFEST, (uint64) ndrop);
+		for (int pool = 0; pool < SIFT_SHM_NPOOL; pool++)
+			if (evictions[pool] > 0)
+				sift_shm_note_eviction(pool, evictions[pool]);
 	}
 	return freed;
 }
@@ -751,15 +744,15 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 Size
 sift_shm_block_cache_evict_bytes(Size target_bytes)
 {
-	BcCtrl	   *c = bc_ctrl;
-	dsa_area   *a = bc_area;
+	BcCtrl	   *c;
+	dsa_area   *a;
 	Size		freed = 0;
 	uint32		start;
 
-	if (c == NULL || a == NULL || target_bytes == 0)
+	if (target_bytes == 0 || (c = bc_ctrl_get(false)) == NULL || (a = bc_area_attach(c, false)) == NULL)
 		return 0;
 	start = pg_atomic_fetch_add_u32(&c->evict_shard, 1) & (BC_SHARDS - 1);
-	for (uint32 t = 0; t < BC_EVICT_SHARD_TRIES && freed < target_bytes; t++)
+	for (uint32 t = 0; t < BC_SHARDS && freed < target_bytes; t++)
 	{
 		uint32		sid = (start + t) & (BC_SHARDS - 1);
 
@@ -787,7 +780,7 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 	if (out_pin != NULL)
 		memset(out_pin, 0, sizeof(*out_pin));
 	if (!sift_shm_block_cache_enabled() || key->kind >= SIFT_SHM_BLK_NKINDS ||
-		(c = bc_ctrl_get()) == NULL)
+		(c = bc_ctrl_get(true)) == NULL)
 		return false;
 	a = bc_area_attach(c, true);
 	if (a == NULL)
@@ -809,11 +802,7 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 #endif
 	pool = kind_to_pool(key->kind);
 	if (!sift_shm_reserve_shared(pool, total))
-	{
-		(void) sift_shm_block_cache_evict_bytes(Max(total * 2, (Size) 256 * 1024));
-		if (!sift_shm_reserve_shared(pool, total))
-			return false;
-	}
+		return false;
 	dp = dsa_allocate_extended(a, total, DSA_ALLOC_NO_OOM);
 	if (dp == InvalidDsaPointer)
 	{
@@ -894,7 +883,7 @@ sift_shm_block_cache_put_or_get(const SiftShmBlockKey *key, const void *data, ui
 static void
 invalidate_matching(const RelFileLocator *loc, Oid db)
 {
-	BcCtrl	   *c = bc_ctrl_get();
+	BcCtrl	   *c = bc_ctrl_get(true);
 	dsa_area   *a;
 
 	if (c == NULL || (a = bc_area_attach(c, false)) == NULL)
@@ -958,7 +947,7 @@ void sift_shm_block_cache_invalidate_db(Oid db) { invalidate_matching(NULL, db);
 void
 sift_shm_block_cache_stats(SiftShmBlockCacheStats *stats)
 {
-	BcCtrl	   *c = bc_ctrl_get();
+	BcCtrl	   *c = bc_ctrl_get(true);
 	dsa_area   *a;
 
 	memset(stats, 0, sizeof(*stats));

@@ -84,5 +84,116 @@ FROM ev_base;
 
 RESET sift.shared_cache_kb;
 DROP TABLE ev_base;
+\pset format unaligned
+CREATE EXTENSION dblink;
+SET max_parallel_workers_per_gather = 0;
+SET enable_seqscan = off;
+CREATE TABLE ev_cross (id int, k int, label text) WITH (autovacuum_enabled = off);
+INSERT INTO ev_cross SELECT g, g % 40, 'item-' || md5((g % 300)::text) FROM generate_series(1, 10000) g;
+CREATE INDEX ev_cross_col ON ev_cross USING sift_col (id, k, label);
+ANALYZE ev_cross;
+SELECT count(*) FROM ev_cross WHERE label = 'item-' || md5('42');
+count
+34
+(1 row)
+SELECT used_bytes AS cache_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache' \gset
+SELECT :cache_bytes > 0 AS blocks_cached;
+blocks_cached
+t
+(1 row)
+-- A fresh backend building a snapshot can evict blocks cached by this session.
+SELECT dblink_connect('manifest', format('dbname=%s user=%s', current_database(), current_user));
+dblink_connect
+OK
+(1 row)
+SELECT dblink_exec('manifest', format('SET sift.shared_cache_kb = %s', sift._test_shm_total() / 1024 + 1));
+dblink_exec
+SET
+(1 row)
+SELECT published FROM dblink('manifest', 'SELECT sift._test_shm_manifest_publish(960024, 1, 128, true)') AS t(published bool);
+published
+t
+(1 row)
+SELECT used_bytes < :cache_bytes AS blocks_evicted FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache';
+blocks_evicted
+t
+(1 row)
+SELECT dblink_disconnect('manifest');
+dblink_disconnect
+OK
+(1 row)
+SELECT sift._test_shm_manifest_invalidate(960024, false);
+_test_shm_manifest_invalidate
+
+(1 row)
+-- Refilling the block cache can evict a cold snapshot from another session.
+SELECT sift._test_shm_manifest_publish(960025, 1, 800, true) AS cold_published;
+cold_published
+t
+(1 row)
+SELECT dblink_connect('blocks', format('dbname=%s user=%s', current_database(), current_user));
+dblink_connect
+OK
+(1 row)
+SELECT dblink_exec('blocks', format('SET sift.shared_cache_kb = %s', sift._test_shm_total() / 1024 + 1));
+dblink_exec
+SET
+(1 row)
+SELECT dblink_exec('blocks', 'SET max_parallel_workers_per_gather = 0; SET enable_seqscan = off');
+dblink_exec
+SET
+(1 row)
+SELECT counted FROM dblink('blocks', 'SELECT count(*) FROM ev_cross WHERE label = ''item-'' || md5(''42'')') AS t(counted bigint);
+counted
+34
+(1 row)
+SELECT used_bytes >= :cache_bytes AS blocks_refilled FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache';
+blocks_refilled
+t
+(1 row)
+SELECT sift._test_shm_manifest_read(960025, -1, 0) IS NULL AS cold_evicted;
+cold_evicted
+t
+(1 row)
+SELECT dblink_disconnect('blocks');
+dblink_disconnect
+OK
+(1 row)
+SELECT sift._test_shm_manifest_invalidate(960025, false);
+_test_shm_manifest_invalidate
+
+(1 row)
+DROP TABLE ev_cross;
+DROP EXTENSION dblink;
+-- A single reservation needs more cold snapshots than one eviction pass can select.
+SELECT count(*) FILTER (WHERE sift._test_shm_manifest_publish(rel::oid, 1, 128, true)) AS retry_fixtures
+FROM generate_series(960100, 960171) AS rel;
+retry_fixtures
+72
+(1 row)
+SELECT sift._test_shm_manifest_stat('snap_bytes') AS retry_bytes,
+       sift._test_shm_manifest_stat('evictions') AS retry_evictions \gset
+SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 1)::text, false) IS NOT NULL AS budget_tightened;
+budget_tightened
+t
+(1 row)
+SELECT sift._test_shm_reserve(2, :retry_bytes) AS retried;
+retried
+t
+(1 row)
+SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS counted_each_snapshot;
+counted_each_snapshot
+t
+(1 row)
+SELECT sift._test_shm_release(2, :retry_bytes);
+_test_shm_release
+
+(1 row)
+SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
+FROM generate_series(960100, 960171) AS rel;
+invalidated
+72
+(1 row)
+RESET sift.shared_cache_kb;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

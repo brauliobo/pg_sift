@@ -90,10 +90,11 @@ extern bool sift_shm_area_attached(void);
 extern dsa_pointer sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 /* The meta of a slot, written by the holder of its build_lock (exclusive): the writers of a slot are serialized by that lock */
 extern void sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta);
-extern void sift_shm_reclaim_shard(Table *t, dsa_area *a, uint32 sh, bool everything, bool conditional);
-extern void sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything);
-extern void sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp);
+extern Size sift_shm_reclaim_shard(Table *t, dsa_area *a, uint32 sh, bool everything, bool conditional);
+extern Size sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything);
+extern Size sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp);
 extern uint64 sift_shm_oldest_epoch(Table *t);
+extern Size sift_shm_manifest_evict_bytes(Size target);
 extern bool sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need);
 extern dsa_pointer sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec);
 extern SiftShmManifestSnap *sift_shm_snap_ref(Table *t, SiftShmIndexSlot *s, dsa_area *a);

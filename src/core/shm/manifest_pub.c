@@ -760,9 +760,24 @@ typedef struct EvictCand
 	uint64		tick;
 } EvictCand;
 
-/* The EVICT_STEP_CAP coldest slots with a snapshot, coldest first, in one pass over the slots from the hand (an equal tick keeps the one nearer the hand): how many */
+static dsa_pointer
+lock_evictable_snap(SiftShmIndexSlot *s, dsa_area *a, const RelFileLocator *keep)
+{
+	dsa_pointer dp;
+
+	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer ||
+		!LWLockConditionalAcquire(&s->build_lock, LW_EXCLUSIVE))
+		return InvalidDsaPointer;
+	dp = pg_atomic_read_u64(&s->current_snap_dp);
+	if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)) &&
+		pg_atomic_read_u32(&((SiftShmManifestSnap *) dsa_get_address(a, dp))->refcount) == 1)
+		return dp;
+	LWLockRelease(&s->build_lock);
+	return InvalidDsaPointer;
+}
+
 static int
-evict_candidates(Table *t, const RelFileLocator *keep, EvictCand *c)
+evict_candidates(Table *t, dsa_area *a, const RelFileLocator *keep, EvictCand *c)
 {
 	uint32		hand = pg_atomic_read_u32(&t->evict_hand) & (SIFT_SHM_MANIFEST_SLOTS - 1);
 	int			n = 0;
@@ -771,14 +786,12 @@ evict_candidates(Table *t, const RelFileLocator *keep, EvictCand *c)
 	{
 		uint32		idx = (hand + k) & (SIFT_SHM_MANIFEST_SLOTS - 1);
 		SiftShmIndexSlot *s = &t->slot[idx];
-		uint64		tick;
+		uint64		tick = pg_atomic_read_u64(&s->last_used_tick);
 		int			at;
 
-		if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer || (keep != NULL && RelFileLocatorEquals(s->meta.locator, *keep)))
+		if ((n == EVICT_STEP_CAP && tick >= c[n - 1].tick) || lock_evictable_snap(s, a, keep) == InvalidDsaPointer)
 			continue;
-		tick = pg_atomic_read_u64(&s->last_used_tick);
-		if (n == EVICT_STEP_CAP && tick >= c[n - 1].tick)
-			continue;
+		LWLockRelease(&s->build_lock);
 		at = Min(n, EVICT_STEP_CAP - 1);
 		for (; at > 0 && c[at - 1].tick > tick; at--)
 			c[at] = c[at - 1];
@@ -788,62 +801,72 @@ evict_candidates(Table *t, const RelFileLocator *keep, EvictCand *c)
 	return n;
 }
 
-/*
- * Clock/LRU snapshot eviction when sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need) fails.
- * Reclaims already-retired snapshots first, then evicts the coldest unpinned snapshot(s)
- * (lowest last_used_tick, broken by rotating clock hand) until `need` bytes can be reserved.
- * Caller holds no registry locks.
- */
+static Size
+evict_snapshot(Table *t, dsa_area *a, const RelFileLocator *keep, uint32 victim)
+{
+	SiftShmIndexSlot *s = &t->slot[victim];
+	dsa_pointer dp = lock_evictable_snap(s, a, keep);
+	SiftShmIndexMeta meta;
+
+	if (dp == InvalidDsaPointer)
+		return 0;
+	meta = s->meta;
+	sift_shm_slot_set_snap(s, InvalidDsaPointer);
+	meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
+	sift_shm_meta_write(s, &meta);
+	LWLockRelease(&s->build_lock);
+	sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
+	pg_atomic_write_u32(&t->evict_hand, (victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
+	return sift_shm_snap_retire(t, a, dp);
+}
+
+static const RelFileLocator *evict_keep;
+
+Size
+sift_shm_manifest_evict_bytes(Size target)
+{
+	Table	   *t;
+	dsa_area   *a;
+	const RelFileLocator *keep = evict_keep;
+	EvictCand	cand[EVICT_STEP_CAP];
+	Size		freed;
+	int			ncand;
+
+	if (sift_shm_pool_used(SIFT_SHM_MANIFEST) == 0 || (t = sift_shm_registry()) == NULL ||
+		pg_atomic_read_u32(&t->snaps_live) == 0 || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
+		return 0;
+	freed = sift_shm_reclaim_now(t, a, false);
+	if (freed >= target || sift_shm_oldest_epoch(t) != UINT64_MAX)
+		return freed;
+	if (keep == NULL && claim.t == t)
+		keep = &claim.locator;
+	pg_atomic_fetch_add_u64(&t->clock, 1);
+	ncand = evict_candidates(t, a, keep, cand);
+	for (int i = 0; i < ncand && freed < target; i++)
+		freed += evict_snapshot(t, a, keep, cand[i].idx);
+	return freed;
+}
+
 bool
 sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need)
 {
-	EvictCand	cand[EVICT_STEP_CAP];
-	int			ncand;
+	const RelFileLocator *save = evict_keep;
+	volatile bool reserved = false;
 
 	if (t == NULL || a == NULL)
 		return false;
-	sift_shm_reclaim_now(t, a, false);
-	if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
-		return true;
-	/* Cannot reclaim newly retired snapshots while this backend holds an active epoch. */
-	if ((uint32) MyProcNumber < (uint32) MaxBackends &&
-		pg_atomic_read_u64(&t->epoch[MyProcNumber].epoch) != 0)
-		return false;
-
-	pg_atomic_fetch_add_u64(&t->clock, 1);
-	ncand = evict_candidates(t, keep, cand);
-	for (int i = 0; i < ncand; i++)
+	evict_keep = keep;
+	PG_TRY();
 	{
-		uint32		victim = cand[i].idx;
-		SiftShmIndexSlot *s = &t->slot[victim];
-		dsa_pointer dp;
-
-		if (!LWLockConditionalAcquire(&s->build_lock, LW_EXCLUSIVE))
-			continue;
-		dp = pg_atomic_read_u64(&s->current_snap_dp);
-		if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)) &&
-			pg_atomic_read_u32(&((SiftShmManifestSnap *) dsa_get_address(a, dp))->refcount) == 1)
-		{
-			SiftShmIndexMeta meta = s->meta;
-			dsa_pointer old = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-
-			meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
-			sift_shm_meta_write(s, &meta);
-			LWLockRelease(&s->build_lock);
-			sift_shm_snap_retire(t, a, old);
-			sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
-			pg_atomic_write_u32(&t->evict_hand, (victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
-			if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
-				return true;
-			continue;
-		}
-		LWLockRelease(&s->build_lock);
+		reserved = sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
 	}
-	sift_shm_reclaim_now(t, a, false);
-	return sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
+	PG_FINALLY();
+	{
+		evict_keep = save;
+	}
+	PG_END_TRY();
+	return reserved;
 }
-
-/* ---------- snapshot build, sharded retirement & cache-lifetime pins ---------- */
 
 #define RECLAIM_BATCH	64
 
@@ -884,51 +907,65 @@ reclaim_unlink(Table *t, SiftRetireShard *rs, dsa_area *a, bool everything, dsa_
 	return n;
 }
 
-static void
+static Size
 reclaim_free(dsa_area *a, const dsa_pointer *batch, int n)
 {
+	Size		freed = 0;
+
 	for (int i = 0; i < n; i++)
-		sift_shm_snap_free(a, dsa_get_address(a, batch[i]));
+	{
+		SiftShmManifestSnap *snap = dsa_get_address(a, batch[i]);
+
+		freed += snap->base_bytes;
+		sift_shm_snap_free(a, snap);
+	}
+	return freed;
 }
 
-void
+Size
 sift_shm_reclaim_shard(Table *t, dsa_area *a, uint32 sh, bool everything, bool conditional)
 {
 	SiftRetireShard *rs = &t->retire[sh];
 	dsa_pointer batch[RECLAIM_BATCH];
+	Size		freed = 0;
 	int			n;
 
 	if (!everything && pg_atomic_read_u32(&rs->count) == 0)
-		return;
+		return 0;
 	do
 	{
 		if (conditional)
 		{
 			if (!LWLockConditionalAcquire(&rs->lock, LW_EXCLUSIVE))
-				return;
+				return freed;
 		}
 		else
 			LWLockAcquire(&rs->lock, LW_EXCLUSIVE);
 		n = reclaim_unlink(t, rs, a, everything, batch);
 		LWLockRelease(&rs->lock);
-		reclaim_free(a, batch, n);
+		freed += reclaim_free(a, batch, n);
 	} while (n == RECLAIM_BATCH);
+	return freed;
 }
 
-void
+Size
 sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything)
 {
+	Size		freed = 0;
+
 	for (uint32 sh = 0; sh < SIFT_SHM_RETIRE_SHARDS; sh++)
-		sift_shm_reclaim_shard(t, a, sh, everything, false);
+		freed += sift_shm_reclaim_shard(t, a, sh, everything, false);
+	return freed;
 }
 
-void
+Size
 sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp)
 {
 	SiftShmManifestSnap *snap = dsa_get_address(a, dp);
 	uint32		sh = pub_retire_shard_of(dp);
 	SiftRetireShard *rs = &t->retire[sh];
 	dsa_pointer batch[RECLAIM_BATCH];
+	Size		freed;
 	int			n;
 
 	pg_atomic_write_u32(&snap->retired, 1);
@@ -945,11 +982,12 @@ sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp)
 	pg_atomic_sub_fetch_u32(&snap->refcount, 1);
 	n = reclaim_unlink(t, rs, a, false, batch);
 	LWLockRelease(&rs->lock);
-	reclaim_free(a, batch, n);
+	freed = reclaim_free(a, batch, n);
 	if (n == RECLAIM_BATCH)
-		sift_shm_reclaim_shard(t, a, sh, false, false);
+		freed += sift_shm_reclaim_shard(t, a, sh, false, false);
 	if (n > 0)
 		for (uint32 k = 0; k < SIFT_SHM_RETIRE_SHARDS; k++)
 			if (k != sh && pg_atomic_read_u32(&t->retire[k].count) > 0)
-				sift_shm_reclaim_shard(t, a, k, false, true);
+				freed += sift_shm_reclaim_shard(t, a, k, false, true);
+	return freed;
 }

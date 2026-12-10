@@ -18,6 +18,7 @@
 #include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
 #include "core/shm/manifest_snap.c"
+#include "core/shm/block_cache.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
@@ -108,6 +109,17 @@ bool
 RecoveryInProgress(void)
 {
 	return false;
+}
+
+bool
+IsInParallelMode(void)
+{
+	return false;
+}
+
+void
+sift_dsm_note_mapped_bytes(const char *name, uint64 bytes)
+{
 }
 
 MemoryContext
@@ -294,6 +306,17 @@ test_manifest_eviction_tight_budget(void)
 	SIFT_CHECKF(st_after.snaps_live > 0 && st_after.snaps_live < (uint32) nrels,
 				"eviction must keep working set within budget (snaps_live=%u)", st_after.snaps_live);
 
+	{
+		Size		limit = sift_shm_limit_bytes();
+		bool		borrowed = sift_shm_reserve_shared(SIFT_SHM_COL_DICT, limit);
+
+		SIFT_CHECKF(borrowed, "dictionary pressure can reclaim the manifest pool");
+		sift_shm_manifest_stats(&st_after);
+		SIFT_CHECK(st_after.snap_bytes == 0 && st_after.snaps_live == 0);
+		if (borrowed)
+			sift_shm_release_shared(SIFT_SHM_COL_DICT, limit);
+	}
+
 	for (int i = 0; i < nrels; i++)
 	{
 		RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = 50000 + i};
@@ -306,11 +329,93 @@ test_manifest_eviction_tight_budget(void)
 				st_after.snaps_live, (unsigned long long) st_after.snap_bytes);
 }
 
+static Size evictable_bytes;
+
+static Size
+evict_one_chunk(Size target)
+{
+	Size		freed = Min(evictable_bytes, Min(target, (Size) 64 * 1024));
+
+	evictable_bytes -= freed;
+	sift_shm_release_shared(SIFT_SHM_COL_DICT, freed);
+	return freed;
+}
+
+static void
+test_retry_partial_evictions(void)
+{
+	const Size held = 240 * 1024;
+	const Size need = 128 * 1024;
+	bool		reserved;
+
+	sift_shared_cache_kb = 256;
+	sift_shm_register_evictor(evict_one_chunk);
+	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_COL_DICT, held));
+	evictable_bytes = held;
+	reserved = sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
+	SIFT_CHECKF(reserved, "a reservation succeeds when multiple eviction passes make room");
+	SIFT_CHECK(sift_shm_total_bytes() <= sift_shm_limit_bytes());
+	if (reserved)
+		sift_shm_release_shared(SIFT_SHM_MANIFEST, need);
+	sift_shm_release_shared(SIFT_SHM_COL_DICT, evictable_bytes);
+	evictable_bytes = 0;
+	SIFT_CHECK(sift_shm_total_bytes() == 0);
+}
+
+static void
+test_block_eviction_pool_counters(void)
+{
+	static const struct
+	{
+		SiftShmBlockKind kind;
+		SiftShmPoolId pool;
+	} samples[] = {
+		{SIFT_SHM_BLK_DICT, SIFT_SHM_COL_DICT},
+		{SIFT_SHM_BLK_ZONE_MAP, SIFT_SHM_COL_LEAF},
+		{SIFT_SHM_BLK_CHUNK, SIFT_SHM_MANIFEST},
+	};
+	const RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = 55000};
+	const uint8 data[128] = {0};
+	SiftShmPoolStat before[lengthof(samples)];
+	SiftShmBlockCacheStats stats;
+	Size		limit = sift_shm_limit_bytes();
+	bool		reserved;
+
+	for (int i = 0; i < lengthof(samples); i++)
+	{
+		SiftShmBlockKey key;
+
+		sift_shm_pool_stat(samples[i].pool, &before[i]);
+		sift_shm_block_key_init(&key, &loc, 1, 0, 0, samples[i].kind, 0);
+		SIFT_CHECK(sift_shm_block_cache_put(&key, data, sizeof(data), 0, 0, NULL));
+	}
+
+	reserved = sift_shm_reserve_shared(SIFT_SHM_MANIFEST, limit);
+	SIFT_CHECK(reserved);
+	for (int i = 0; i < lengthof(samples); i++)
+	{
+		SiftShmPoolStat after;
+
+		sift_shm_pool_stat(samples[i].pool, &after);
+		SIFT_CHECK(after.evictions == before[i].evictions + 1);
+	}
+	sift_shm_block_cache_stats(&stats);
+	SIFT_CHECK(stats.evictions == lengthof(samples) && stats.live_entries == 0);
+	if (reserved)
+		sift_shm_release_shared(SIFT_SHM_MANIFEST, limit);
+	bc_area_leave(0, (Datum) 0);
+	SIFT_CHECK(sift_shm_total_bytes() == 0);
+}
+
 int
 main(void)
 {
 	SIFT_CHECK(sift_shm_registry() != NULL);
 	test_fixed_ring_accounting();
+	sift_shm_register_evictor(sift_shm_manifest_evict_bytes);
 	test_manifest_eviction_tight_budget();
+	test_retry_partial_evictions();
+	sift_shm_block_cache_init();
+	test_block_eviction_pool_counters();
 	return sift_check_summary();
 }

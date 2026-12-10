@@ -108,8 +108,9 @@ sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes)
 		reserve_fails = false;
 		throw_error();
 	}
-	if (reserve_cap > 0 && reserved + (int64) bytes > reserve_cap)
-		return false;
+	while (reserve_cap > 0 && reserved + (int64) bytes > reserve_cap)
+		if (sift_shm_manifest_evict_bytes(reserved + (int64) bytes - reserve_cap) == 0)
+			return false;
 	reserved += bytes;
 	return true;
 }
@@ -118,6 +119,12 @@ void
 sift_shm_release_shared(SiftShmPoolId pool, Size bytes)
 {
 	reserved -= bytes;
+}
+
+Size
+sift_shm_pool_used(SiftShmPoolId pool)
+{
+	return reserved;
 }
 
 static uint64 evictions;
