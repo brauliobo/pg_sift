@@ -571,17 +571,17 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 
 /* The trigger is the one the option made, on the table alone and enabled for every role: the identity it has now */
 static bool
-trigger_whole(Relation heap, Relation index, uint32 *witness)
+trigger_whole(Relation heap, Relation index, SiftTrackWitness *witness)
 {
 	Hear		h[2];
 
 	sift_col_hear_read(RelationGetRelid(heap), index, sift_col_hear_find(index, true), h);
-	*witness = h[0].witness;
+	*witness = (SiftTrackWitness) {h[0].witness, (h[0].frozen && h[1].frozen) ? FrozenTransactionId : h[0].witness};
 	return h[0].ok && h[1].ok && h[0].witness == h[1].witness;
 }
 
 bool
-sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness)
+sift_f2_track_trigger_witness(Relation heap, Relation index, SiftTrackWitness *witness)
 {
 	return sift_col_track_on(index) && sift_col_track_deaf(heap) == NULL && trigger_whole(heap, index, witness);
 }
@@ -595,10 +595,10 @@ sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness)
 void
 sift_f2_track_seal(Relation heap, Relation index)
 {
-	uint32		witness;
+	SiftTrackWitness witness;
 
 	if (trigger_whole(heap, index, &witness) && sift_col_track_deaf(heap) == NULL)
-		sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+		sift_col_meta_set_heard(index, true, witness.id, GetTopTransactionId());
 }
 
 /* True when another backend holds ShareUpdateExclusiveLock (or stronger) on relid (e.g. CIC Phase 3/4). */
@@ -627,7 +627,7 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 {
 	Relation	heap;
 	SiftColMetaPageData m;
-	uint32		witness;
+	SiftTrackWitness witness;
 	TransactionId oldest_active;
 
 	if (index->rd_rel->relkind != RELKIND_INDEX || !sift_col_track_on(index) || !index->rd_index->indisready)
@@ -673,29 +673,32 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 			return SIFT_MSTEP_BUSY;
 		}
 		CommandCounterIncrement();
+		if (sift_f2_journal_on(index) && trigger_whole(heap, index, &witness))
+			sift_f2_journal_enable(heap, index);
 		if (sift_col_meta_read(index).state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_MORE;
 	}
 	m = sift_col_meta_read(index);
-	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness)
+	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness.id)
 	{
-		if (TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, GetOldestNonRemovableTransactionId(heap)))
+		if (TransactionIdIsNormal(m.track_xid) &&
+			(witness.xmin == FrozenTransactionId || TransactionIdPrecedes(m.track_xid, GetOldestNonRemovableTransactionId(heap))))
 		{
 			(void) sift_wal_snapshot_conflict(index, InvalidBlockNumber, FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), m.track_xid));
-			sift_col_meta_set_heard(index, true, witness, FrozenTransactionId);
+			sift_col_meta_set_heard(index, true, witness.id, FrozenTransactionId);
 		}
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_DONE;
 	}
 	oldest_active = GetOldestNonRemovableTransactionId(heap);
-	if (TransactionIdIsNormal(witness) && !TransactionIdPrecedes(witness, oldest_active))
+	if (TransactionIdIsNormal(witness.xmin) && !TransactionIdPrecedes(witness.xmin, oldest_active))
 	{
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_BUSY;
 	}
-	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED) || !TransactionIdIsNormal(m.track_xid) || witness == 0 || m.track_witness != witness)
+	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED) || !TransactionIdIsNormal(m.track_xid) || witness.id == 0 || m.track_witness != witness.id)
 	{
 		if (!allow_probe)
 		{
@@ -706,7 +709,7 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 		sift_f2_track_probe_heap(index, heap);
 		m.track_xid = InvalidTransactionId;
 	}
-	sift_col_meta_set_heard(index, true, witness, TransactionIdIsValid(m.track_xid) ? m.track_xid : GetTopTransactionId());
+	sift_col_meta_set_heard(index, true, witness.id, TransactionIdIsValid(m.track_xid) ? m.track_xid : GetTopTransactionId());
 	CacheInvalidateRelcache(heap);
 	table_close(heap, NoLock);
 	return SIFT_MSTEP_DONE;
@@ -725,12 +728,12 @@ static struct TriggerMemo
 	Oid			index;
 	uint64		gen;
 	bool		whole;
-	uint32		witness;
+	SiftTrackWitness witness;
 } trigger_memo[TRIGGER_MEMO_N];
 static SiftCatMemo trigger_memo_ring;
 
 static bool
-trigger_state(Relation heap, Relation index, uint32 *witness)
+trigger_state(Relation heap, Relation index, SiftTrackWitness *witness)
 {
 	const SiftCatMemoSnap snap = sift_catmemo_begin(&trigger_memo_ring);
 	struct TriggerMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
@@ -788,7 +791,7 @@ SiftScopeReadiness
 sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 {
 	SiftColMetaPageData m;
-	uint32		witness;
+	SiftTrackWitness witness;
 	bool		inline_seal = sift_maint_workers_disabled();
 
 	if (IsolationIsSerializable())
@@ -802,7 +805,7 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 	}
 	else
 		m = sift_col_meta_read(index);
-	if (!index->rd_index->indisvalid || !trigger_state(heap, index, &witness) || witness != m.track_witness)
+	if (!index->rd_index->indisvalid || !trigger_state(heap, index, &witness) || witness.id != m.track_witness)
 	{
 		track_seal_ask(index, heap);
 		return SIFT_SCOPE_TRACKING_UNSEALED;
@@ -812,9 +815,9 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 		if (inline_seal && (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) && TransactionIdIsNormal(m.track_xid) &&
 			!XactReadOnly && !RecoveryInProgress() && !IsParallelWorker() && !IsInParallelMode() &&
 			track_xid_ended_before(m.track_xid, snap) && !AfterTriggerPendingOnRel(RelationGetRelid(heap)) &&
-			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) && TransactionIdIsNormal(witness) &&
-			GlobalVisCheckRemovableXid(heap, witness))
-			return sift_col_meta_try_heard(index, witness, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
+			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) &&
+			(witness.xmin == FrozenTransactionId || GlobalVisCheckRemovableXid(heap, witness.xmin)))
+			return sift_col_meta_try_heard(index, witness.id, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
 		track_seal_ask(index, heap);
 		return SIFT_SCOPE_TRACKING_UNSEALED;
 	}
@@ -837,10 +840,10 @@ sift_f2_track_state(Relation index, bool *triggers, bool *heard)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	SiftColMetaPageData m = sift_col_meta_read(index);
-	uint32		witness;
+	SiftTrackWitness witness;
 
 	*triggers = trigger_state(heap, index, &witness);
-	*heard = index->rd_index->indisvalid && *triggers && (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && witness == m.track_witness;
+	*heard = index->rd_index->indisvalid && *triggers && (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && witness.id == m.track_witness;
 	table_close(heap, AccessShareLock);
 }
 
@@ -852,7 +855,7 @@ void
 sift_f2_track_reconcile(Relation index)
 {
 	Relation	heap;
-	uint32		witness;
+	SiftTrackWitness witness;
 	SiftColMetaPageData m;
 	bool		initialized = RelationGetNumberOfBlocks(index) != 0;
 
@@ -873,7 +876,7 @@ sift_f2_track_reconcile(Relation index)
 	sift_f2_track_install(heap, index, false);
 	m = sift_col_meta_read(index);
 	if (!((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && trigger_whole(heap, index, &witness) &&
-		  witness == m.track_witness && sift_col_track_deaf(heap) == NULL))
+		  witness.id == m.track_witness && sift_col_track_deaf(heap) == NULL))
 	{
 		if (m.state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);

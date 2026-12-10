@@ -35,6 +35,7 @@ typedef struct HearTrig
 	bool		ok;
 	bool		origin;			/* what ok says, but enabled for the origin only (ENABLE TRIGGER) */
 	uint32		witness;
+	bool		frozen;
 } HearTrig;
 
 /* What the triggers of an index are for one event: [0] AFTER DELETE, [1] AFTER UPDATE */
@@ -45,6 +46,7 @@ typedef struct Hear
 	bool		ok;				/* whole, each as the option made it */
 	bool		origin;			/* whole, each as the option made it or enabled for the origin only, and one of them so */
 	uint32		witness;
+	bool		frozen;
 } Hear;
 
 /*

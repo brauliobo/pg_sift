@@ -141,7 +141,13 @@ extern void sift_f2_track_defer_seal(Relation index, uint32 witness, bool reinde
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);
 extern bool sift_col_meta_try_heard(Relation rel, uint32 witness, TransactionId xid);
 /* Current whole track_changes trigger witness on heap for index; false when trigger is missing or disabled */
-extern bool sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness);
+typedef struct SiftTrackWitness
+{
+	uint32		id;
+	TransactionId xmin;
+} SiftTrackWitness;
+
+extern bool sift_f2_track_trigger_witness(Relation heap, Relation index, SiftTrackWitness *witness);
 
 /*
  * The note of a step of the maintenance or a VACUUM that ended well (when, the job, its time; the failures in a row cleared), and of one that failed (the failures, when, the SQLSTATE and the

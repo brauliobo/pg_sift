@@ -153,33 +153,27 @@ tracks_key(Relation idx, AttrNumber key)
 }
 
 /*
- * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and not yet decided (track_changes auto)
+ * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and without a tracked key (track_changes auto or off)
  * with the key the primary key of the table. The catalog decides first and a peek of block 0 last, so that a damaged sibling is passed over, not read
  */
 static uint16
-serving_major(Relation parent, Relation idx, AttrNumber key)
+serving_major(Relation parent, Relation idx, AttrNumber key, bool *untracked)
 {
 	AttrNumber	pk;
+	const char *rk;
 	bool		automatic;
 	uint16		major;
 
 	if (!sift_col_is_index(idx) || !sift_index_ready(idx) || !idx->rd_index->indisvalid)
 		return 0;
-	automatic = strcmp(sift_col_options_row_key(idx), "auto") == 0;
-	if (!(sift_col_row_key_on(idx) ? tracks_key(idx, key) : automatic && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key))
+	rk = sift_col_options_row_key(idx);
+	automatic = strcmp(rk, "auto") == 0;
+	*untracked = strcmp(rk, "off") == 0;
+	if (!(sift_col_row_key_on(idx) ? tracks_key(idx, key) : (automatic || *untracked) && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key))
 		return 0;
 	if ((major = in_service_major(idx)) == 0)
 		return 0;
-	return !automatic || sift_col_ops_of_major(major)->journal->accepts_auto_key ? major : 0;
-}
-
-/* Does an index of format major serve better than found: the first of want_major, or with want_major 0 the first of format major 2 and else the first of any */
-static bool
-better(uint16 major, uint16 want_major, Oid found, uint16 found_major)
-{
-	if (want_major != 0)
-		return major == want_major && !OidIsValid(found);
-	return !OidIsValid(found) || (major == SIFT_FORMAT2_MAJOR && found_major != SIFT_FORMAT2_MAJOR);
+	return !(automatic || *untracked) || sift_col_ops_of_major(major)->journal->accepts_auto_key ? major : 0;
 }
 
 Oid
@@ -188,16 +182,20 @@ sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major)
 	List	   *oids = RelationGetIndexList(parent);
 	Oid			found = InvalidOid;
 	uint16		found_major = 0;
+	bool		found_untracked = false;
 
 	foreach_oid(ioid, oids)
 	{
 		Relation	idx = index_open(ioid, AccessShareLock);
-		uint16		major = serving_major(parent, idx, key);
+		bool		untracked = false;
+		uint16		major = serving_major(parent, idx, key, &untracked);
 
-		if (major != 0 && better(major, want_major, found, found_major))
+		if (major != 0 && (want_major == 0 || major == want_major) &&
+			(!OidIsValid(found) || (found_untracked != untracked ? found_untracked : major > found_major)))
 		{
 			found = ioid;
 			found_major = major;
+			found_untracked = untracked;
 		}
 		index_close(idx, AccessShareLock);
 	}

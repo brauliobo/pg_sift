@@ -562,6 +562,21 @@ sift_test_seg_write(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64(gen);
 }
 
+PG_FUNCTION_INFO_V1(sift_test_f1_check_header);
+
+Datum
+sift_test_f1_check_header(PG_FUNCTION_ARGS)
+{
+	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
+	Buffer		buf = ReadBuffer(index, (BlockNumber) PG_GETARG_INT64(1));
+
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
+	sift_store_check_page(index, buf, SIFT_PT_SEGHEADER, PG_GETARG_INT64(2));
+	UnlockReleaseBuffer(buf);
+	relation_close(index, AccessShareLock);
+	PG_RETURN_VOID();
+}
+
 Datum
 sift_test_seg_read(PG_FUNCTION_ARGS)
 {

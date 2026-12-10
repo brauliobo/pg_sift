@@ -262,7 +262,7 @@ sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailV
 	{
 		if (!sift_part_tail_read_current(&read, entry, out))
 		{
-			if (tblk != InvalidBlockNumber && (!RecoveryInProgress() || sift_standby_recycled(rel, tblk, 0, 0)))
+			if (RecoveryInProgress() || tblk != InvalidBlockNumber)
 				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 								errmsg("sift index \"%s\": partition %llu changed during the scan, retry",
 									   RelationGetRelationName(rel), (unsigned long long) entry->part_id)));

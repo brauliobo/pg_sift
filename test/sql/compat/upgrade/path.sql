@@ -30,6 +30,19 @@ SELECT object, kind, status FROM sift.upgrade_check() WHERE object IN ('pg_sift'
 SELECT count(*) AS blockers FROM sift.upgrade_check() WHERE status = 'blocker' AND object !~ '^sift[.]';
 -- a target release says what it could not read
 SELECT object, status FROM sift.upgrade_check('3.0') WHERE object ~ '^up_' ORDER BY object;
+CREATE TABLE items (id int NOT NULL, grp int NOT NULL, PRIMARY KEY (id, grp));
+INSERT INTO items SELECT i, i % 3 FROM generate_series(0, 9) i;
+CREATE INDEX items_col ON items USING sift_col (id, grp) WITH (track_changes = 'ctid');
+CREATE TABLE events (id int PRIMARY KEY, item_id int, score int);
+INSERT INTO events SELECT i, i % 10, i FROM generate_series(1, 200) i;
+CREATE INDEX events_col ON events USING sift_col (id, item_id, score) WITH (track_changes = 'ctid');
+CREATE INDEX events_proj ON events USING sift_proj (score, id) WITH (base = 'events_col');
+CREATE INDEX events_preagg ON events USING sift_preagg (item_id) WITH (measures = 'count(*)', base = 'events_col');
+CREATE INDEX events_scope ON events USING sift_scope (item_id)
+	WITH (pairs = 'items(id, grp)', measures = 'score', base = 'events_col');
+SELECT object, status, advice ~ 'DROP INDEX' AS drop_index FROM sift.upgrade_check('5.1')
+WHERE object ~ 'events_(proj|preagg|scope)$' ORDER BY object;
+DROP TABLE events, items;
 -- going back to 4.3 with the SQL of 5.0: its event triggers call functions that 4.3 lacks and would fail every CREATE INDEX and DROP of the database
 SELECT object, kind, status, advice ~ '^ALTER EVENT TRIGGER .* DISABLE' AS says_disable FROM sift.upgrade_check('4.3') WHERE kind = 'trigger' ORDER BY object;
 SELECT pg_describe_object(classid, objid, objsubid) FROM pg_depend

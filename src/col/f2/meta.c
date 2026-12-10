@@ -11,12 +11,16 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/bulk_write.h"
+#include "storage/lmgr.h"
 #include "storage/procarray.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/f2.h"
+#include "col/f2/journal.h"
 #include "col/f2/meta.h"
 #include "col/f2/vacuum/run.h"
 #include "core/cachebudget.h"
@@ -226,6 +230,20 @@ typedef struct PendingTrackSeal
 static List *pending_track_seals;
 static MemoryContext pending_track_cx;
 
+/* A journal whose witness the swap dropped is made again under ShareRowExclusiveLock, the lock a trigger takes. */
+static void
+journal_after_swap(Relation heap, Relation index)
+{
+	SiftTrackWitness witness;
+
+	LockRelationOid(RelationGetRelid(heap), ShareRowExclusiveLock);
+	PushActiveSnapshot(GetTransactionSnapshot());
+	sift_f2_track_install(heap, index, true);
+	if (sift_f2_track_trigger_witness(heap, index, &witness))
+		sift_f2_journal_enable(heap, index);
+	PopActiveSnapshot();
+}
+
 /* The proof spans the validation commit and the validity commit, which can arrive in separate protocol messages. */
 static void
 concurrent_seal_xact(XactEvent event, void *arg)
@@ -243,22 +261,24 @@ concurrent_seal_xact(XactEvent event, void *arg)
 				Oid			heap_oid = form->indisvalid ? form->indrelid : InvalidOid;
 				Relation	heap;
 				Relation	index;
-				uint32		witness;
+				SiftTrackWitness witness;
 
 				ReleaseSysCache(tuple);
 				if (!OidIsValid(heap_oid))
 					continue;
 				heap = table_open(heap_oid, AccessShareLock);
 				index = index_open(proof->index, AccessShareLock);
-				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness == proof->witness &&
-					(!proof->reindex || TransactionIdPrecedes(witness, GetOldestNonRemovableTransactionId(heap))))
+				if (proof->witness == 0)
+					journal_after_swap(heap, index);
+				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness.id == proof->witness &&
+					(!proof->reindex || witness.xmin == FrozenTransactionId || TransactionIdPrecedes(witness.xmin, GetOldestNonRemovableTransactionId(heap))))
 				{
 					TransactionId xid = GetTopTransactionId();
 
 					if (!proof->reindex && sift_maint_workers_disabled())
-						sift_col_meta_set_probed(index, witness, xid);
+						sift_col_meta_set_probed(index, witness.id, xid);
 					else
-						sift_col_meta_set_heard(index, true, witness, xid);
+						sift_col_meta_set_heard(index, true, witness.id, xid);
 				}
 				else
 					(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0);

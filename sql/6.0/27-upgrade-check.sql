@@ -289,7 +289,7 @@ BEGIN
 	-- 4. index and table: the format of what is written
 	FOR r IN SELECT c.oid AS relid, c.oid::regclass::text AS rel, a.amname::text AS am, pg_relation_size(c.oid) AS bytes, coalesce(i.indisvalid AND i.indisready, true) AS is_valid
 			 FROM pg_class c JOIN pg_am a ON a.oid = c.relam LEFT JOIN pg_index i ON i.indexrelid = c.oid
-			 WHERE a.amname IN ('sift', 'sift_col', 'sift_table') AND c.relkind IN ('i', 'r', 'm')
+			 WHERE a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') AND c.relkind IN ('i', 'r', 'm')
 			   AND (c.relpersistence <> 't' OR c.relnamespace = pg_my_temp_schema()) AND (c.relpersistence <> 'u' OR NOT pg_is_in_recovery())
 			 ORDER BY 4, 2
 	LOOP
@@ -321,9 +321,10 @@ BEGIN
 			ELSIF maj >= 2 THEN
 				IF string_to_array(tgt, '.')::int[] < ARRAY[6, 0] THEN
 					status := 'blocker'; phase := 'pre_dep';
-					advice := format('%s cannot read Format 2.0: %s', tgt, CASE r.am WHEN 'sift_col' THEN 'drop the index and build it again with that release'
-										   ELSE format('ALTER TABLE %s SET ACCESS METHOD heap before going back', r.rel) END);
-					action_sql := CASE r.am WHEN 'sift_table' THEN format('ALTER TABLE %s SET ACCESS METHOD heap;', r.rel) END;
+					advice := format('%s cannot read Format 2.0: %s', tgt, CASE r.am WHEN 'sift_table' THEN format('ALTER TABLE %s SET ACCESS METHOD heap before going back', r.rel)
+										   WHEN 'sift_col' THEN 'drop the index and build it again with that release' ELSE format('DROP INDEX %s before going back', r.rel) END);
+					action_sql := CASE WHEN r.am = 'sift_table' THEN format('ALTER TABLE %s SET ACCESS METHOD heap;', r.rel)
+									   WHEN r.am <> 'sift_col' THEN format('DROP INDEX %s;', r.rel) END;
 				END IF;
 			ELSIF r.am = 'sift_col' THEN
 				detected := detected || ' (Format Major 1)'; status := 'info'; phase := 'post_optional_upgrade';

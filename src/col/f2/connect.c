@@ -11,6 +11,7 @@
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "col/f2/connect.h"
+#include "col/f2/f2.h"
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
 #include "core/cmp.h"
@@ -69,11 +70,11 @@ reserve_for_journal(Relation parent)
 		journal_lock_error(parent);
 }
 
-/* Journal initialization excludes parent writers without queuing behind them. */
+/* ShareRowExclusiveLock covers trigger installation and does not queue behind parent writers. */
 static void
 lock_for_journal(Relation parent)
 {
-	if (!CheckRelationLockedByMe(parent, ShareLock, true) && !sift_col_hear_lock_briefly(RelationGetRelid(parent), ShareLock))
+	if (!CheckRelationLockedByMe(parent, ShareRowExclusiveLock, true) && !sift_col_hear_lock_briefly(RelationGetRelid(parent), ShareRowExclusiveLock))
 		journal_lock_error(parent);
 }
 
@@ -126,7 +127,6 @@ give_key(Relation parent, Relation pindex, const SiftConnSpec *s)
 	if (sift_col_row_key_on(pindex))
 		return;
 	sift_col_set_option(pindex, "track_changes", get_attname(RelationGetRelid(parent), get_attnum(RelationGetRelid(parent), s->parent_key), false));
-	CommandCounterIncrement();
 }
 
 static bool
@@ -148,6 +148,7 @@ require_journal(Relation parent, Relation pindex)
 static void
 enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 {
+	sift_f2_track_install(parent, pindex, false);
 	sift_f2_journal_enable(parent, pindex);
 }
 

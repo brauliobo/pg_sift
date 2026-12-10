@@ -88,6 +88,7 @@ read_trigger(Oid funcoid, Oid toid, List **trigs, bool row)
 			h->name = tg->tgname;
 			h->events = ((tg->tgtype & TRIGGER_TYPE_DELETE) ? HEAR_EVENT(0) : 0) | ((tg->tgtype & TRIGGER_TYPE_UPDATE) ? HEAR_EVENT(1) : 0);
 			h->witness = HeapTupleHeaderGetRawXmin(tp->t_data);
+			h->frozen = HeapTupleHeaderXminFrozen(tp->t_data);
 			h->shape = shape;
 			h->ok = shape && tg->tgenabled == TRIGGER_FIRES_ALWAYS;
 			h->origin = shape && tg->tgenabled == TRIGGER_FIRES_ON_ORIGIN;
@@ -203,6 +204,7 @@ sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2])
 	{
 		List	   *mine = NIL;
 		bool		whole,
+					frozen,
 					ok = true,
 					enabled = true,
 					any_origin = false;
@@ -211,9 +213,11 @@ sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2])
 			if (t->events & HEAR_EVENT(e))
 				mine = lappend(mine, t);
 		whole = list_length(mine) == list_length(tables);
+		frozen = list_length(mine) > 0;
 		foreach_ptr(HearTrig, t, mine)
 		{
 			whole &= list_member_oid(tables, t->relid);
+			frozen &= t->frozen;
 			ok &= t->ok && t->events == slot_events(index, e);
 			enabled &= t->ok || t->origin;
 			any_origin |= t->origin;
@@ -227,7 +231,10 @@ sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2])
 				on += t->relid == tbl;
 			whole &= on == 1;
 		}
-		h[e] = (Hear) {.n = list_length(mine), .whole = whole, .ok = whole && ok, .origin = whole && enabled && any_origin, .witness = sift_col_hear_witness(mine, e)};
+		h[e] = (Hear) {
+			.n = list_length(mine), .whole = whole, .ok = whole && ok, .origin = whole && enabled && any_origin,
+			.witness = sift_col_hear_witness(mine, e), .frozen = frozen
+		};
 	}
 }
 

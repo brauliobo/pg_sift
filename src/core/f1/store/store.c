@@ -18,6 +18,7 @@
 #include "col/col.h"
 #include "core/f1/dirchain/dirchain.h"
 #include "core/f1/dirpart.h"
+#include "core/f1/live/live.h"
 #include "core/limits.h"
 #include "core/ops.h"
 #include "core/restrict.h"
@@ -193,13 +194,41 @@ sift_store_clear_test_point(void)
 #endif
 
 static bool
-dir_has_gen(Relation index, uint64 gen)
+extent_contains(SiftExtent extent, BlockNumber blk)
+{
+	return blk >= extent.start && blk - extent.start < extent.nblocks;
+}
+
+static bool
+segment_has_page(Relation index, const SiftSegEntry *seg, SiftPageType type, BlockNumber blk)
+{
+	SiftSegHeaderData *hdr;
+	bool		found = false;
+
+	if (type == SIFT_PT_SEGHEADER)
+		return seg->header_blk == blk;
+	if (seg->kind != SIFT_SEG_IMMUTABLE || (type != SIFT_PT_DATA && type != SIFT_PT_LIVE))
+		return true;
+
+	hdr = sift_seg_read_header(index, seg);
+	if (type == SIFT_PT_LIVE)
+		found = extent_contains((SiftExtent) {hdr->live_first, hdr->live_npages}, blk);
+	else
+		for (uint32 i = 0; i < hdr->nextents && !found; i++)
+			found = extent_contains(hdr->extents[i], blk);
+	pfree(hdr);
+	return found;
+}
+
+static bool
+dir_has_page(Relation index, uint64 gen, SiftPageType type, BlockNumber blk)
 {
 	SiftDirSnapshot *snap = sift_dir_read_segs(index);
 	bool		found = false;
 
 	for (int i = 0; i < snap->nsegs && !found; i++)
-		found = snap->segs[i].gen == gen;
+		if (snap->segs[i].gen == gen)
+			found = segment_has_page(index, &snap->segs[i], type, blk);
 	sift_dir_free(snap);
 	return found;
 }
@@ -222,22 +251,21 @@ void
 sift_store_check_page(Relation index, Buffer buf, SiftPageType type, uint64 gen)
 {
 	Page		page = BufferGetPage(buf);
-	PageHeader	ph = (PageHeader) page;
+	PageHeaderData ph = *(PageHeader) page;
 	BlockNumber blkno = BufferGetBlockNumber(buf);
-	SiftPageOpaqueData found;
+	bool		layout_ok = sift_page_layout_ok(page);
+	SiftPageOpaqueData found = layout_ok ? *SiftPageGetOpaque(page) : (SiftPageOpaqueData) {0};
 
-	if (!sift_page_layout_ok(page))
-		PAGE_CORRUPT(index, type, "Block %u has an invalid page layout (lower %u, upper %u, special %u).",
-					 blkno, ph->pd_lower, ph->pd_upper, ph->pd_special);
-	found = *SiftPageGetOpaque(page);
-	if (likely(found.type == type && found.gen == gen && found.flags == 0 && found.part_id == 0))
-		return;
-	if (found.type == type && found.gen == gen)
+	if (likely(layout_ok && found.type == type && found.gen == gen))
+	{
+		if (likely(found.flags == 0 && found.part_id == 0))
+			return;
 		PAGE_CORRUPT(index, type, "Block %u: the page flags (%u) or partition word (%u) of the special space are not zero.", blkno, found.flags, found.part_id);
+	}
 	if (RecoveryInProgress() && gen != 0)
 	{
 		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
-		if (!dir_has_gen(index, gen))
+		if (!dir_has_page(index, gen, type, blkno))
 			ereport(ERROR,
 					(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 					 errmsg("sift segment recycled during scan, retry"),
@@ -245,6 +273,9 @@ sift_store_check_page(Relation index, Buffer buf, SiftPageType type, uint64 gen)
 							   RelationGetRelationName(index), ULL(gen), blkno),
 					 errhint("Set hot_standby_feedback = on on the standby to avoid this.")));
 	}
+	if (!layout_ok)
+		PAGE_CORRUPT(index, type, "Block %u has an invalid page layout (lower %u, upper %u, special %u).",
+					 blkno, ph.pd_lower, ph.pd_upper, ph.pd_special);
 	PAGE_CORRUPT(index, type, "Block %u: expected page type %d generation %llu, found type %d generation %llu.",
 				 blkno, type, ULL(gen), found.type, ULL(found.gen));
 }

@@ -956,7 +956,11 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 				if (OidIsValid(origin) && OidIsValid(own_trigger))
 					defer_track_swap(origin, rel, own_trigger);
 				if (sift_f2_journal_on(rel))
+				{
 					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
+					if (!seal && OidIsValid(origin))
+						sift_f2_track_defer_seal(rel, 0, true);
+				}
 				if (!seal)
 					(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
 			}

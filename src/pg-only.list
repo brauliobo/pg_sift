@@ -1025,6 +1025,7 @@ col/f2/store/store.h
 col/f2/tail.c
 col/f2/tail_collect.c
 col/f2/tail_int.h
+col/f2/tail_test.c
 col/f2/test_int.h
 col/f2/tid/dir.c
 col/f2/tid/dir.h
