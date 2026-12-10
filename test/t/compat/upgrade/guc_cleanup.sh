@@ -24,6 +24,7 @@ q clean_db "CREATE EXTENSION pg_sift VERSION '5.1'" >/dev/null || bail "5.1 inst
 qn postgres clean_db "ALTER EXTENSION pg_sift UPDATE TO '6.0'" >/dev/null; rc=$?
 check "clean 5.1 -> 6.0 upgrade succeeds" test $rc -eq 0
 check "clean upgrade emits no upgrade cleanup notice or warning" test "$(grep -c -E 'pg_sift 6\.0 upgrade:|WARNING:' "$TAPDIR/err.txt")" == 0
+cache_default=$(q clean_db "LOAD 'pg_sift'" "SELECT boot_val FROM pg_settings WHERE name = 'sift.backend_cache_kb'") || bail "cannot read backend cache default"
 
 # 2. Stale removed sift.* settings in pg_db_role_setting across all scopes + active 6.0 & non-sift settings preserved
 q app "CREATE EXTENSION pg_sift VERSION '5.1'" >/dev/null || bail "5.1 install on app failed"
@@ -50,7 +51,7 @@ check "notice logged for reset of sift.col_format_minor" grep -qF 'pg_sift 6.0 u
 check "detail names ALTER ROLE IN DATABASE RESET sift.col_format_minor" grep -qF 'ALTER ROLE app_role IN DATABASE app RESET sift.col_format_minor;' "$TAPDIR/err.txt"
 check "notice logged for reset of sift.table_auto_defrag" grep -qF 'pg_sift 6.0 upgrade: reset removed setting sift.table_auto_defrag (use sift.async_maintenance)' "$TAPDIR/err.txt"
 check "detail names ALTER ROLE ALL RESET sift.table_auto_defrag" grep -qF 'ALTER ROLE ALL RESET sift.table_auto_defrag;' "$TAPDIR/err.txt"
-check "notice logged for reset of sift.backend_cache_kb = -1" grep -qF 'pg_sift 6.0 upgrade: reset removed setting sift.backend_cache_kb (its value -1 (unlimited); 6.0 takes a cap in kB, 32768 by default)' "$TAPDIR/err.txt"
+check "notice logged for reset of sift.backend_cache_kb = -1" grep -qF "pg_sift 6.0 upgrade: reset removed setting sift.backend_cache_kb (its value -1 (unlimited); 6.0 takes a cap in kB, $cache_default by default)" "$TAPDIR/err.txt"
 check "the -1 of sift.backend_cache_kb is gone from pg_db_role_setting" test "$(q postgres "SELECT count(*) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE c = 'sift.backend_cache_kb=-1'")" == 0
 
 stale_left=$(q postgres "SELECT count(*) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE split_part(c, '=', 1) IN ('sift.col_auto_merge', 'sift.eval_methods', 'sift.col_format_minor', 'sift.table_auto_defrag')")
