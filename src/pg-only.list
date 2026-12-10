@@ -97,6 +97,9 @@ agg/int_bounds.h
 agg/join/
 agg/jsonb_check.c
 agg/jsonb_check.h
+agg/jsonb_exact.c
+agg/jsonb_exact_int.h
+agg/jsonb_exact_safe.c
 agg/jsonb_order.c
 agg/jsonpath.c
 agg/jsonpath.h
