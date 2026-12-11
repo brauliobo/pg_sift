@@ -898,6 +898,7 @@ col/f2/rel.c
 col/f2/rel_ops.c
 col/f2/rel_ops.h
 col/f2/rowbuf/cluster.c
+col/f2/rowbuf/reorder.c
 col/f2/rowbuf/rowbuf.c
 col/f2/rowbuf/rowbuf.h
 col/f2/rowbuf/sort.c
