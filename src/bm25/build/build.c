@@ -147,26 +147,17 @@ progress_phase(BuildState *bs, int phase)
 }
 
 /*
- * The docs analyzed since the last report, at least PROGRESS_DOCS of them unless all is set. Workers add
- * theirs to the shared count, which the leader reports: a worker's message could reach the leader after
- * the merge and write phases took tuples_done over.
+ * The docs analyzed since the last report, at least PROGRESS_DOCS of them unless all is set. A worker's
+ * reach the leader as progress messages, which it handles even while its own scan waits on a row; it
+ * drains the last ones before the merge takes tuples_done over (wait_for_scans).
  */
 void
 progress_docs(BuildState *bs, bool all)
 {
-	uint64		docs = bs->indexed - bs->reported;
-
-	if (docs < (all ? 1 : PROGRESS_DOCS))
+	if (bs->indexed - bs->reported < (all ? 1 : PROGRESS_DOCS))
 		return;
+	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) (bs->indexed - bs->reported));
 	bs->reported = bs->indexed;
-	if (bs->shared)
-		docs = pg_atomic_add_fetch_u64(&bs->shared->analyzed, docs);
-	else
-		docs = bs->indexed;
-	if (IsParallelWorker())
-		ConditionVariableSignal(&bs->shared->scan_cv);
-	else
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) docs);
 }
 typedef struct BuildKey
 {
@@ -497,7 +488,6 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	ConditionVariableInit(&shared->scan_cv);
 	SharedFileSetInit(&shared->fileset, ldr->pcxt->seg);
 	SpinLockInit(&shared->mutex);
-	pg_atomic_init_u64(&shared->analyzed, 0);
 	init_scan(heap, shared, ldr->snapshot);
 	return sift_par_launch(ldr, "sift", index, nworkers, NULL) ? ldr : NULL;
 }
@@ -513,12 +503,12 @@ wait_for_scans(SiftBuildShared *shared, int nworkers)
 		SpinLockAcquire(&shared->mutex);
 		done = shared->nscanned == nworkers;
 		SpinLockRelease(&shared->mutex);
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) pg_atomic_read_u64(&shared->analyzed));
 		if (done)
 			break;
 		ConditionVariableSleep(&shared->scan_cv, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	}
 	ConditionVariableCancelSleep();
+	sift_read_parallel_messages();
 	TEST_PHASE_GATE(PHASE_SCAN_DONE);
 }
 

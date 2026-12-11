@@ -70,7 +70,7 @@ table_cic() {
 	wait_for '[[ $(sql cic "SELECT tuples_done FROM pg_stat_progress_create_index WHERE pid = $pid") -ge $((9 * rows / 10)) ]]' 20
 	progress=$(sql cic "SELECT tuples_done FROM pg_stat_progress_create_index WHERE pid = $pid")
 	diag "$app tuples_done=$progress rows=$rows"
-	check "$app scan progress is within 10% of the row count" test "$progress" -ge "$((9 * rows / 10))" -a "$progress" -lt "$((11 * rows / 10))"
+	out="tuples_done=$progress, expected $((9 * rows / 10)) to $((11 * rows / 10))" check "$app scan progress is within 10% of the row count" test "$progress" -ge "$((9 * rows / 10))" -a "$progress" -lt "$((11 * rows / 10))"
 	check "$app writer clears the scanning build" sql cic "SET lock_timeout = '2s'" "UPDATE orders SET kind = kind + 1 WHERE id = 1" # timeout-ok: a concurrent B-tree scan holds a writer-compatible relation lock
 	sess_say gate "SELECT pg_advisory_unlock_all();"
 	sess_close gate

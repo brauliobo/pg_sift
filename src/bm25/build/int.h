@@ -172,7 +172,6 @@ typedef struct SiftBuildShared
 	double		indexed;
 	ConditionVariable scan_cv;
 	int			nscanned;			/* workers that handed their runs over */
-	pg_atomic_uint64 analyzed;	/* docs the participants analyzed so far: the leader alone reports them */
 	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
 	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
 	SiftBuildRanges ranges;
