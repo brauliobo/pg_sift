@@ -503,9 +503,24 @@ indexed_group(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix, co
 }
 
 static bool
+take_extrema(SiftPreaggMeasure *pm, bool min, bool max, bool uniform, bool read)
+{
+	const uint32 nmin = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN);
+	const uint32 nmax = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX);
+
+	if (read && !uniform && pm->count_nonnull > 1 && ((min && nmin <= 1) || (max && nmax <= 1)))
+		return false;
+	if (min && nmin > 0)
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN, nmin - 1);
+	if (max && nmax > 0)
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX, nmax - 1);
+	return true;
+}
+
+static bool
 take_int(SiftPreaggMeasure *pm, int64 x, bool minmax)
 {
-	if (minmax && pm->count_nonnull > 1 && pm->u.i.min_i != pm->u.i.max_i && (x == pm->u.i.min_i || x == pm->u.i.max_i))
+	if (!take_extrema(pm, x == pm->u.i.min_i, x == pm->u.i.max_i, pm->u.i.min_i == pm->u.i.max_i, minmax))
 		return false;
 	sift_preagg_sum_i64(pm, x, -1);
 	return true;
@@ -514,6 +529,10 @@ take_int(SiftPreaggMeasure *pm, int64 x, bool minmax)
 static bool
 take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 {
+	const bool	same_min = sift_preagg_f8_same(x, pm->u.f.min_f);
+	const bool	same_max = sift_preagg_f8_same(x, pm->u.f.max_f);
+	const bool	uniform = sift_preagg_f8_same(pm->u.f.min_f, pm->u.f.max_f) && pm->u.f.min_f != 0.0 && pm->non_finite == 0;
+
 	if (!isfinite(x))
 		return false;
 	if (sum_read)
@@ -528,8 +547,7 @@ take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 		pm->u.f.sum_hi = t;
 		pm->u.f.sum_lo = lo;
 	}
-	if (minmax && pm->count_nonnull > 1 && (x == pm->u.f.min_f || x == pm->u.f.max_f) &&
-		(pm->u.f.min_f != pm->u.f.max_f || pm->non_finite != 0))
+	if (!take_extrema(pm, same_min, same_max, uniform, minmax))
 		return false;
 	pm->count_nonnull--;
 	if (sum_read && pm->count_nonnull == 0)

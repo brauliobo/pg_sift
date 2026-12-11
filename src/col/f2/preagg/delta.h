@@ -2,7 +2,7 @@
  * col/preagg_delta.h - the pre-aggregate of a granule and its correction for the rows a query leaves out.
  *
  * A granule with dead rows is not given up: when few of its rows are dead (at most 15%, 1228 at most) their values are read, and subtracted from the groups they fall in, which costs the dead rows
- * and not the granule. A granule is given up past the share of dead rows at which a compaction rewrites its part (15%), so that every granule a compaction leaves alone is still corrected. A dead row that is the least or the greatest of its group cannot be subtracted from the extremes (nor one that is NaN or infinite from a float), and the sum of a float
+ * and not the granule. A granule is given up past the share of dead rows at which a compaction rewrites its part (15%), so that every granule a compaction leaves alone is still corrected. The last occurrence of an extreme of a non-uniform group cannot be subtracted from the extremes (nor one that is NaN or infinite from a float), and the sum of a float
  * is not subtracted from at all: the caller then scans the granule, as it does when more rows are dead.
  */
 #ifndef SIFT_PREAGG_DELTA_H
@@ -72,8 +72,8 @@ typedef struct SiftPreaggReads
 
 /*
  * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a
- * row is found by its dimensions, which are read at the rows only. A group left with no row keeps its cell with row_count 0. False, with the cells untouched, when a row is the least or the
- * greatest of its group and the query reads the minimum or the maximum of that measure, is NaN or infinite, has a float_sum measure that contains non-finite values, has a distinct set that cannot be
+ * row is found by its dimensions, which are read at the rows only. A group left with no row keeps its cell with row_count 0. False, with the cells untouched, when a row exhausts an extreme of a non-uniform group
+ * and the query reads the minimum or maximum of that measure, is NaN or infinite, has a float_sum measure that contains non-finite values, has a distinct set that cannot be
  * subtracted, or its group is not in the cube.
  */
 /* Sets want[leaf] for the columns sift_preagg_v2_subtract reads at the rows: the dimensions, measures, and distinct columns the query reads */

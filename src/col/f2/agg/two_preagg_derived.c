@@ -18,7 +18,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
-#include "col/f2/lookup/decl.h"
+#include "col/f2/lookup/cache.h"
 #include "col/f2/part/pin_scan.h"
 
 static const Var *
@@ -269,8 +269,7 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, 
 					 keys_match(ctx, o, h) && outputs_match(ctx, o, h))))
 	{
 		dlp->lookup_stale = !sift_derived_list_mvcc_ok(dlp, o->snap);
-		if (dlp->lookup_stale &&
-			(sift_derived_list_granule_dependent(dlp, o->g) || !sift_derived_list_mvcc_bypass(dlp, o->snap)))
+		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
 		{
 			sift_derived_list_close(dlp);
 			return NULL;
@@ -569,6 +568,48 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 }
 
 static bool
+lookup_granule_current(SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record)
+{
+	const uint32 slot = sift_preagg_stored_slot(record, o->g);
+	bool		ok;
+
+	if (lookup == NULL || !lookup->lookup_stale || !sift_derived_list_granule_dependent(lookup, slot))
+		return true;
+	if (lookup->refs == NULL || lookup->refs[slot].len == 0)
+		return false;
+	if (!lookup->checked_validation)
+	{
+		Relation index = lookup->source;
+		const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+		const char *list = sift_list_lookup_option(index);
+		MemoryContext old;
+		SiftDerivedListCache *cache;
+
+		if (record == NULL || list == NULL)
+			return false;
+		old = MemoryContextSwitchTo(lookup->cx);
+		const SiftListLookupSource source = {.index = index,.base = o->rel,.schema = o->schema,
+			.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
+
+		cache = sift_derived_cache_open(&source, o->schema->ncols, NULL, o->snap, lookup->cx);
+		if (cache != NULL && !sift_derived_list_matches_view(lookup,
+			&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
+		{
+			sift_derived_cache_close(cache, AccessShareLock);
+			cache = NULL;
+		}
+		lookup->validation = cache;
+		lookup->checked_validation = true;
+		MemoryContextSwitchTo(old);
+	}
+	if (lookup->validation == NULL)
+		return false;
+	ok = sift_derived_list_refs_match(lookup, slot, lookup->validation);
+	MemoryContextReset(lookup->validation->scratch_cx);
+	return ok;
+}
+
+static bool
 bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
 	const SiftDerivedRecord *dict_record = record != NULL && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? record : NULL;
@@ -581,11 +622,13 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	MemoryContext old;
 
 	if (ctx->bound && pb->record == record && pb->stored == stored)
-		return pb->usable && (pb->derived == NULL || !pb->derived->lookup_stale ||
-							  !sift_derived_list_granule_dependent(pb->derived, o->g));
+		return pb->usable && lookup_granule_current(pb->derived, o, record);
 	two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
+	{
 		sift_derived_list_unlock(ctx->derived_cubes->derived);
+		sift_derived_list_close(ctx->derived_cubes->derived);
+	}
 	MemoryContextReset(ctx->payload_cx);
 	old = MemoryContextSwitchTo(ctx->payload_cx);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : o->part;
@@ -654,7 +697,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	pb->pp = pp;
 	pb->record = record;
 	ctx->bound = true;
-	return pb->usable;
+	return pb->usable && lookup_granule_current(pb->derived, o, record);
 }
 
 static void

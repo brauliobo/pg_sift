@@ -4,10 +4,12 @@
 #include "col/pg.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
+#include "core/f2/meta.h"
 
 #define SIFT_DERIVED_MAGIC UINT32_C(0x54534c44)
 #define SIFT_DERIVED_VERSION 1
 #define SIFT_DERIVED_LIST_BYPASS_ONLY UINT16_C(1)
+#define SIFT_DERIVED_LIST_REFS UINT16_C(2)
 
 /*
  * DLST v1: offsets are relative to this header. The optional predicate is SQL
@@ -15,7 +17,10 @@
  * by count + 1 uint32 offsets into its concatenated, bytewise-sorted strings.
  * The aligned space between the dictionaries and PAG2 can hold a bitmap of
  * granules that use a lookup. Without it the header flags apply to every granule.
- * The embedded PAG2 uses ordinary part leaves except for its derived dims.
+ * With REFS it holds the bitmap, then one span per granule and the concatenated
+ * lookup requests and their results. A zero-length span on a dependent granule
+ * means its requests were not retained. The embedded PAG2 uses ordinary part
+ * leaves except for its derived dims.
  */
 typedef struct SiftDerivedListHdr
 {
@@ -40,6 +45,19 @@ typedef struct SiftDerivedListHdr
 
 StaticAssertDecl(sizeof(SiftDerivedListHdr) == 168, "SiftDerivedListHdr must be 168 bytes");
 
+typedef struct SiftDerivedListRefSpan
+{
+	uint32		off;
+	uint32		len;
+} SiftDerivedListRefSpan;
+
+typedef struct SiftDerivedListRef
+{
+	int64		fk;
+	uint32		key_len[2];
+	uint32		out_len[2];
+} SiftDerivedListRef;
+
 typedef struct SiftDerivedListPart
 {
 	MemoryContext cx;
@@ -49,7 +67,11 @@ typedef struct SiftDerivedListPart
 	SiftPreaggPart *preagg;
 	char	   *where;
 	const uint8 *dependent;
+	const SiftDerivedListRefSpan *refs;
+	const char *ref_data;
 	bool		lookup_stale;
+	bool		checked_validation;
+	struct SiftDerivedListCache *validation;
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);
@@ -60,6 +82,15 @@ sift_derived_list_dependency_bytes(uint32 ng)
 	return ((uint64) ng + 7) / 8;
 }
 
+/* The link flags of a record whose payload is this section (NULL: none) */
+static inline uint32
+sift_derived_list_link_flags(const void *section)
+{
+	return section != NULL && (((const SiftDerivedListHdr *) section)->flags & SIFT_DERIVED_LIST_REFS) ? SIFT_DERIVED_LOOKUP_REFS : 0;
+}
+
+struct SiftDerivedListCache;
+extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache);
 extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);

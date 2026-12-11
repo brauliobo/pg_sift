@@ -46,11 +46,42 @@ sift_preagg_extreme_f8(const SiftPreaggMeasure *a, bool min)
 	return a->flags & SIFT_PM_HAS_NAN ? NAN : a->u.f.max_f;
 }
 
+/* A zero count in an older measure means unknown. Saturation keeps a lower bound. */
+#define SIFT_PM_COUNT_SHIFT_MIN 8
+#define SIFT_PM_COUNT_SHIFT_MAX 20
+#define SIFT_PM_COUNT_MASK UINT32_C(0xfff)
+#define SIFT_PM_EXTREMA_MASK (UINT32_MAX << SIFT_PM_COUNT_SHIFT_MIN)
+
+static inline uint32
+sift_preagg_extreme_count(const SiftPreaggMeasure *a, unsigned shift)
+{
+	return (a->flags >> shift) & SIFT_PM_COUNT_MASK;
+}
+
+static inline void
+sift_preagg_set_extreme_count(SiftPreaggMeasure *a, unsigned shift, uint32 count)
+{
+	a->flags = (a->flags & ~(SIFT_PM_COUNT_MASK << shift)) | (Min(count, SIFT_PM_COUNT_MASK) << shift);
+}
+
+static inline void
+sift_preagg_merge_extreme_count(SiftPreaggMeasure *a, unsigned shift, uint32 count, bool better, bool equal)
+{
+	if (better)
+		sift_preagg_set_extreme_count(a, shift, count);
+	else if (equal)
+		sift_preagg_set_extreme_count(a, shift, sift_preagg_extreme_count(a, shift) + count);
+}
+
 static inline void
 sift_preagg_add_i64(SiftPreaggMeasure *a, int64 v)
 {
-	a->u.i.min_i = a->count_nonnull == 0 ? v : Min(a->u.i.min_i, v);
-	a->u.i.max_i = a->count_nonnull == 0 ? v : Max(a->u.i.max_i, v);
+	const bool first = a->count_nonnull == 0;
+
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, 1, first || v < a->u.i.min_i, v == a->u.i.min_i);
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, 1, first || v > a->u.i.max_i, v == a->u.i.max_i);
+	a->u.i.min_i = first ? v : Min(a->u.i.min_i, v);
+	a->u.i.max_i = first ? v : Max(a->u.i.max_i, v);
 	sift_preagg_sum_i64(a, v, 1);
 }
 
@@ -66,12 +97,23 @@ sift_preagg_add_finite(SiftPreaggMeasure *a, double v)
 		a->flags |= SIFT_PM_SUM_OVERFLOW;
 }
 
-static inline void
-sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max)
+/* -0.0 and +0.0 compare equal but are different results: an extreme counts only the rows with its bits */
+static inline bool
+sift_preagg_f8_same(double a, double b)
 {
-	if (!(a->flags & SIFT_PM_HAS_NONNAN) || min < a->u.f.min_f)
+	return memcmp(&a, &b, sizeof(a)) == 0;
+}
+
+static inline void
+sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin, uint32 nmax)
+{
+	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN);
+
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, first || min < a->u.f.min_f, sift_preagg_f8_same(min, a->u.f.min_f));
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, first || max > a->u.f.max_f, sift_preagg_f8_same(max, a->u.f.max_f));
+	if (first || min < a->u.f.min_f)
 		a->u.f.min_f = min;
-	if (!(a->flags & SIFT_PM_HAS_NONNAN) || max > a->u.f.max_f)
+	if (first || max > a->u.f.max_f)
 		a->u.f.max_f = max;
 	a->flags |= SIFT_PM_HAS_NONNAN;
 }
@@ -94,7 +136,7 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	}
 	else if (sum)
 		sift_preagg_add_finite(a, v);
-	sift_preagg_extend_f8(a, v, v);
+	sift_preagg_extend_f8(a, v, v, 1, 1);
 }
 
 static inline bool
@@ -132,7 +174,8 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 			sift_preagg_add_finite(dst, src->u.f.sum_lo);
 		}
 		if (src->flags & SIFT_PM_HAS_NONNAN)
-			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f);
+			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,
+								 sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN), sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX));
 	}
 	else
 	{
@@ -143,11 +186,15 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 			return false;
 		dst->u.i.sum_hi = hi;
 		dst->u.i.sum_lo = (int64) lo;
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MIN, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN),
+									   src->u.i.min_i < dst->u.i.min_i, src->u.i.min_i == dst->u.i.min_i);
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MAX, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX),
+									   src->u.i.max_i > dst->u.i.max_i, src->u.i.max_i == dst->u.i.max_i);
 		dst->u.i.min_i = Min(dst->u.i.min_i, src->u.i.min_i);
 		dst->u.i.max_i = Max(dst->u.i.max_i, src->u.i.max_i);
 	}
 	dst->count_nonnull += src->count_nonnull;
-	dst->flags |= src->flags;
+	dst->flags |= src->flags & ~SIFT_PM_EXTREMA_MASK;
 	return true;
 }
 

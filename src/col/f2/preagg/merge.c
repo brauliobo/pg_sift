@@ -1,5 +1,9 @@
 #include "col/f2/preagg/merge.h"
 
+#include "lib/binaryheap.h"
+
+#include "agg/stats.h"
+
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
@@ -27,52 +31,137 @@ compare_dict_values(const void *a, const void *b)
 	return cmp != 0 ? cmp : (x->len > y->len) - (x->len < y->len);
 }
 
+static DictValue
+dict_value(const SiftPartDict *dict, uint32 code, uint32 source_code)
+{
+	const uint32 off = dict->off[code];
+
+	return (DictValue) {dict->bytes + off, dict->off[code + 1] - off, source_code};
+}
+
+static SiftDictEnc *
+dict_union(uint64 total)
+{
+	SiftDictEnc *dict = palloc(sizeof(*dict));
+	const uint32 cap = Min(total, SIFT_DICT_PART_MAX);
+
+	*dict = (SiftDictEnc) {.p = palloc_array(const char *, cap),.len = palloc_array(uint32, cap),
+		/* check-memory: allow the remap uses the checked aggregate byte cap */
+		.row_codes = palloc_array(uint32, total),.nrows = (int) total};
+	return dict;
+}
+
+static bool
+dict_emit(SiftDictEnc *dict, DictValue value)
+{
+	const uint32 n = dict->n;
+	const DictValue last = n > 0 ? (DictValue) {dict->p[n - 1], dict->len[n - 1], 0} : (DictValue) {0};
+	const int cmp = n > 0 ? compare_dict_values(&last, &value) : -1;
+
+	if (cmp < 0)
+	{
+		if (n == SIFT_DICT_PART_MAX)
+			return false;
+		dict->p[n] = value.bytes;
+		dict->len[n] = value.len;
+		dict->n++;
+	}
+	else if (cmp > 0)
+		return false;
+	dict->row_codes[value.source_code] = dict->n - 1;
+	return true;
+}
+
+bool
+sift_preagg_sort_dictionary(const SiftPartDict *source, SiftDictEnc **out)
+{
+	DictValue  *values;
+	SiftDictEnc *dict;
+
+	*out = NULL;
+	if (source->n == 0)
+		return true;
+	if (source->n > SIFT_PAG_AGG_CAP / (sizeof(*values) + sizeof(uint32) + sizeof(char *) + sizeof(uint32)))
+		return false;
+	/* check-memory: allow the sort array is bounded by the aggregate byte cap */
+	values = palloc_array(DictValue, source->n);
+	for (uint32 c = 0; c < source->n; c++)
+		values[c] = dict_value(source, c, c);
+	qsort(values, source->n, sizeof(*values), compare_dict_values);
+	sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, source->n);
+	dict = dict_union(source->n);
+	for (uint32 c = 0; c < source->n; c++)
+		if (!dict_emit(dict, values[c]))
+			return false;
+	pfree(values);
+	*out = dict;
+	return true;
+}
+
+typedef struct DictCursor
+{
+	const SiftPartDict *dict;
+	uint32      code;
+	uint32      base;
+	DictValue   value;
+} DictCursor;
+
+static int
+dict_cursor_cmp(Datum a, Datum b, void *arg)
+{
+	const DictCursor *x = (const DictCursor *) DatumGetPointer(a);
+	const DictCursor *y = (const DictCursor *) DatumGetPointer(b);
+
+	return compare_dict_values(&y->value, &x->value);
+}
+
 bool
 sift_preagg_merge_dictionary(const SiftPartDict *const *source, int n, SiftDictEnc **out)
 {
 	uint64      total = 0;
-	DictValue  *values;
+	uint32      base = 0;
 	SiftDictEnc *dict;
-	uint32      at = 0;
-	uint32      cap;
+	binaryheap *heap;
+	DictCursor *cursors;
 
+	*out = NULL;
 	for (int p = 0; p < n; p++)
 		total += source[p]->n;
-	*out = NULL;
 	if (total == 0)
 		return true;
-	if (total > SIFT_PAG_AGG_CAP / (sizeof(*values) + sizeof(uint32) + sizeof(char *) + sizeof(uint32)))
+	if (total * sizeof(uint32) + Min(total, SIFT_DICT_PART_MAX) * (sizeof(char *) + sizeof(uint32)) +
+		(uint64) n * (sizeof(*cursors) + sizeof(Datum)) > SIFT_PAG_AGG_CAP)
 		return false;
-	cap = Min(total, SIFT_DICT_PART_MAX);
-	/* check-memory: allow the union arrays are bounded by the aggregate byte cap */
-	values = palloc(total * sizeof(*values));
+	heap = binaryheap_allocate(n, dict_cursor_cmp, NULL);
+	cursors = palloc_array(DictCursor, n);
 	for (int p = 0; p < n; p++)
-		for (uint32 c = 0; c < source[p]->n; c++)
-		{
-			const uint32 off = source[p]->off[c];
-
-			values[at] = (DictValue) {source[p]->bytes + off, source[p]->off[c + 1] - off, at};
-			at++;
-		}
-	qsort(values, total, sizeof(*values), compare_dict_values);
-	dict = palloc(sizeof(*dict));
-	*dict = (SiftDictEnc) {.p = palloc((Size) cap * sizeof(*dict->p)),.len = palloc((Size) cap * sizeof(*dict->len)),
-		/* check-memory: allow the remap is bounded by the aggregate byte cap */
-		.row_codes = palloc(total * sizeof(*dict->row_codes)),.nrows = (int) total};
-	for (uint32 i = 0; i < total; i++)
 	{
-		const DictValue *v = &values[i];
-
-		if (i == 0 || compare_dict_values(v - 1, v) != 0)
+		if (source[p]->n != 0)
 		{
-			if (dict->n == cap)
-				return false;
-			dict->p[dict->n] = v->bytes;
-			dict->len[dict->n++] = v->len;
+			cursors[p] = (DictCursor) {source[p], 0, base, dict_value(source[p], 0, base)};
+			binaryheap_add_unordered(heap, PointerGetDatum(&cursors[p]));
 		}
-		dict->row_codes[v->source_code] = dict->n - 1;
+		base += source[p]->n;
 	}
-	pfree(values);
+	binaryheap_build(heap);
+	dict = dict_union(total);
+	while (!binaryheap_empty(heap))
+	{
+		const Datum top = binaryheap_first(heap);
+		DictCursor *cursor = (DictCursor *) DatumGetPointer(top);
+
+		if (!dict_emit(dict, cursor->value))
+			return false;
+		if (++cursor->code == cursor->dict->n)
+			(void) binaryheap_remove_first(heap);
+		else
+		{
+			cursor->value = dict_value(cursor->dict, cursor->code, cursor->base + cursor->code);
+			binaryheap_replace_first(heap, top);
+		}
+	}
+	binaryheap_free(heap);
+	pfree(cursors);
 	*out = dict;
 	return true;
 }

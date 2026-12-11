@@ -157,5 +157,406 @@ DROP TABLE granules, old_payloads, old_blocks;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pageinspect, pg_walinspect;
 DROP TABLE telemetry, expected;
+\ir test/common/sql/col/f2/preagg_churn_cost.sql
+\ir derived.sql
+SET client_min_messages = warning;
+SET sift.async_maintenance = off;
+SET jit = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET timezone = 'UTC';
+CREATE FUNCTION pg_temp.derived_same(q text, ordered bool DEFAULT false)
+RETURNS boolean LANGUAGE plpgsql SET sift.enable_agg = on SET sift.enable_scan = on AS $$
+DECLARE
+	statement text := format('SELECT ARRAY(SELECT r::text FROM (%s) r%s)', q, CASE WHEN ordered THEN '' ELSE ' ORDER BY r::text COLLATE "C"' END);
+	actual text[];
+	oracle text[];
+BEGIN
+	EXECUTE statement INTO actual;
+	SET LOCAL sift.enable_agg = off;
+	SET LOCAL sift.enable_scan = off;
+	EXECUTE statement INTO oracle;
+	RETURN cardinality(oracle) > 0 AND actual = oracle;
+END $$;
+CREATE FUNCTION pg_temp.derived_plan(q text, run bool DEFAULT true, sift_details bool DEFAULT false)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+	EXECUTE format('EXPLAIN (%sCOSTS OFF, FORMAT JSON%s) %s',
+		CASE WHEN run THEN 'ANALYZE, BUFFERS, TIMING OFF, ' ELSE '' END,
+		CASE WHEN sift_details AND current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END, q)
+		INTO plan;
+	RETURN plan->0->'Plan';
+END $$;
+CREATE FUNCTION pg_temp.derived_nodes(plan jsonb)
+RETURNS SETOF jsonb LANGUAGE sql IMMUTABLE AS $$
+	WITH RECURSIVE nodes(node) AS (
+		SELECT plan
+		UNION ALL
+		SELECT child FROM nodes CROSS JOIN LATERAL jsonb_array_elements(node->'Plans') AS children(child)
+	)
+	SELECT node FROM nodes
+$$;
+CREATE FUNCTION pg_temp.derived_clean(VARIADIC indexes regclass[])
+RETURNS boolean LANGUAGE sql AS $$
+	SELECT NOT EXISTS (SELECT FROM unnest(indexes) AS i(idx) CROSS JOIN LATERAL sift.check(idx) AS c)
+$$;
+CREATE FUNCTION pg_temp.derived_uses(plan jsonb, idx text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+	SELECT EXISTS (
+		SELECT FROM pg_temp.derived_nodes(plan) AS n(node)
+		CROSS JOIN LATERAL jsonb_each_text(node) AS a(key, value)
+		WHERE value = idx OR starts_with(value, idx || ' (')
+	)
+$$;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=64';
+SET sift.agg_force = on;
+SET maintenance_work_mem = '2MB';
+CREATE FUNCTION pg_temp.churn_parity(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+    same boolean;
+BEGIN
+    EXECUTE 'CREATE TEMP TABLE actual ON COMMIT DROP AS ' || q;
+    SET LOCAL sift.enable_agg = off;
+    SET LOCAL sift.enable_scan = off;
+    EXECUTE 'CREATE TEMP TABLE expected ON COMMIT DROP AS ' || q;
+    SET LOCAL sift.enable_scan = on;
+    SET LOCAL sift.enable_agg = on;
+    SELECT NOT EXISTS ((TABLE actual EXCEPT ALL TABLE expected) UNION ALL
+                       (TABLE expected EXCEPT ALL TABLE actual)) INTO same;
+    RETURN same;
+END $$;
+CREATE FUNCTION pg_temp.extrema_gate(n int, stage text, q text)
+RETURNS TABLE (rows int, phase text, rows_rescanned int, stored_granules int, delta_granules int, parity bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+BEGIN
+    rows := n;
+    phase := stage;
+    rows_rescanned := 0;
+    stored_granules := 0;
+    delta_granules := 0;
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
+        rows_rescanned := rows_rescanned + 64 * coalesce(substring(line from '(\d+) scanned')::int, 0);
+        stored_granules := stored_granules + coalesce(substring(line from '(\d+) answered from stored aggregates')::int, 0);
+        delta_granules := delta_granules + coalesce(substring(line from '(\d+) corrected for dead rows')::int, 0);
+    END LOOP;
+    parity := pg_temp.churn_parity(q);
+    RETURN NEXT;
+END $$;
+SELECT $$SELECT dim, min(v) AS min_i, max(v) AS max_i, min(f) AS min_f, max(f) AS max_f, sum(v), count(*)
+FROM events GROUP BY dim$$ AS extrema_query \gset
+SELECT 256 AS n \gset
+\ir preagg_churn_extrema.sql
+CREATE TABLE events(id int PRIMARY KEY, dim int, v bigint, f float8);
+INSERT INTO events SELECT i, 1, CASE WHEN i IN (1, 2) THEN -100 WHEN i IN (3, 4) THEN 100 ELSE i % 17 END,
+    CASE WHEN i IN (1, 2) THEN -100 WHEN i IN (3, 4) THEN 100 ELSE i % 17 END
+FROM generate_series(1,:n) i;
+CREATE INDEX events_col ON events USING sift_col(id, dim, v, f) WITH (key_order = 'id', preagg = 'cube(dim)');
+VACUUM (FREEZE, ANALYZE) events;
+DELETE FROM events WHERE id IN (1, 3);
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT * FROM pg_temp.extrema_gate(:n, 'duplicates remain', :'extrema_query');
+rows|phase|rows_rescanned|stored_granules|delta_granules|parity
+256|duplicates remain|0|4|1|t
+(1 row)
+DELETE FROM events WHERE id = 2;
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT * FROM pg_temp.extrema_gate(:n, 'minimum exhausted', :'extrema_query');
+rows|phase|rows_rescanned|stored_granules|delta_granules|parity
+256|minimum exhausted|64|3|0|t
+(1 row)
+UPDATE events SET v = 42, f = 42 WHERE id = 5;
+INSERT INTO events VALUES (:n + 1, 1, -200, 200);
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT pg_temp.churn_parity(:'extrema_query') AS mixed_dml_parity;
+mixed_dml_parity
+t
+(1 row)
+DROP TABLE events;
+SELECT 512 AS n \gset
+\ir preagg_churn_extrema.sql
+CREATE TABLE events(id int PRIMARY KEY, dim int, v bigint, f float8);
+INSERT INTO events SELECT i, 1, CASE WHEN i IN (1, 2) THEN -100 WHEN i IN (3, 4) THEN 100 ELSE i % 17 END,
+    CASE WHEN i IN (1, 2) THEN -100 WHEN i IN (3, 4) THEN 100 ELSE i % 17 END
+FROM generate_series(1,:n) i;
+CREATE INDEX events_col ON events USING sift_col(id, dim, v, f) WITH (key_order = 'id', preagg = 'cube(dim)');
+VACUUM (FREEZE, ANALYZE) events;
+DELETE FROM events WHERE id IN (1, 3);
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT * FROM pg_temp.extrema_gate(:n, 'duplicates remain', :'extrema_query');
+rows|phase|rows_rescanned|stored_granules|delta_granules|parity
+512|duplicates remain|0|8|1|t
+(1 row)
+DELETE FROM events WHERE id = 2;
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT * FROM pg_temp.extrema_gate(:n, 'minimum exhausted', :'extrema_query');
+rows|phase|rows_rescanned|stored_granules|delta_granules|parity
+512|minimum exhausted|64|7|0|t
+(1 row)
+UPDATE events SET v = 42, f = 42 WHERE id = 5;
+INSERT INTO events VALUES (:n + 1, 1, -200, 200);
+VACUUM (INDEX_CLEANUP ON) events;
+SELECT pg_temp.churn_parity(:'extrema_query') AS mixed_dml_parity;
+mixed_dml_parity
+t
+(1 row)
+DROP TABLE events;
+SELECT $$SELECT label, min(amount), max(amount), sum(amount), count(*) FROM events GROUP BY label$$ AS merge_query \gset
+SELECT 4096 AS n, 5 AS keys \gset
+\ir preagg_churn_merge.sql
+SELECT format('SET sift.test_limits = %L', 'f2_granule_rows=64,l0_slab_flush_rows=' || (:n / 2)) \gexec
+SET sift.test_limits = 'f2_granule_rows=64,l0_slab_flush_rows=2048'
+CREATE TABLE events (id int, label uuid, amount int);
+CREATE INDEX events_col ON events USING sift_col (id, label, amount) WITH (key_order = 'id', preagg = 'off');
+INSERT INTO events SELECT i, md5((i % :keys)::text)::uuid, i % 7 FROM generate_series(1, :n / 2) i;
+SELECT sift._test_f2_slab_flush('events_col', 1, NULL) \g /dev/null
+INSERT INTO events SELECT i, md5((2 + i % :keys)::text)::uuid, i % 7 FROM generate_series(:n / 2 + 1, :n) i;
+SELECT sift._test_f2_slab_flush('events_col', 1, NULL) \g /dev/null
+SELECT count(*) AS l1_parts FROM sift._test_f2_parts('events_col', 1, NULL) WHERE level = 1;
+l1_parts
+2
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+CREATE INDEX events_summary ON events USING sift_preagg (label) INCLUDE (amount) WITH (granularity = 'global');
+SELECT :n AS rows,
+       max(value) FILTER (WHERE name = 'global_rollup_inputs') AS merge_inputs,
+       max(value) FILTER (WHERE name = 'preagg_dict_merge_values') AS values_merged,
+       max(value) FILTER (WHERE name = 'preagg_dict_sort_values') - 2 * :keys AS values_resorted
+FROM sift.stats(local => true);
+rows|merge_inputs|values_merged|values_resorted
+4096|2|10|0
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+SELECT done, rows_in, rows_out
+FROM sift._test_f2_compact('events_col', 1, NULL,
+    ARRAY(SELECT part_gen FROM sift._test_f2_parts('events_col', 1, NULL) WHERE level = 1 ORDER BY part_gen));
+done|rows_in|rows_out
+t|4096|4096
+(1 row)
+SELECT NOT busy AS refreshed FROM sift.maintain('events_summary');
+refreshed
+t
+(1 row)
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'merge_query'), '$.**."Global Rollups Used"') #>> '{}')::int AS global_rollups,
+       pg_temp.churn_parity(:'merge_query') AS parity;
+global_rollups|parity
+1|t
+(1 row)
+DELETE FROM events WHERE id = 7;
+UPDATE events SET amount = 23 WHERE id = 129;
+INSERT INTO events VALUES (:n + 1, md5('1')::uuid, 42);
+VACUUM (FREEZE, ANALYZE) events;
+SELECT NOT busy AS refreshed FROM sift.maintain('events_summary');
+refreshed
+t
+(1 row)
+SELECT pg_temp.churn_parity(:'merge_query') AS mixed_dml_parity;
+mixed_dml_parity
+t
+(1 row)
+SELECT pg_temp.derived_clean('events_summary') AS clean;
+clean
+t
+(1 row)
+DROP TABLE events;
+SELECT 8192 AS n, 9 AS keys \gset
+\ir preagg_churn_merge.sql
+SELECT format('SET sift.test_limits = %L', 'f2_granule_rows=64,l0_slab_flush_rows=' || (:n / 2)) \gexec
+SET sift.test_limits = 'f2_granule_rows=64,l0_slab_flush_rows=4096'
+CREATE TABLE events (id int, label uuid, amount int);
+CREATE INDEX events_col ON events USING sift_col (id, label, amount) WITH (key_order = 'id', preagg = 'off');
+INSERT INTO events SELECT i, md5((i % :keys)::text)::uuid, i % 7 FROM generate_series(1, :n / 2) i;
+SELECT sift._test_f2_slab_flush('events_col', 1, NULL) \g /dev/null
+INSERT INTO events SELECT i, md5((2 + i % :keys)::text)::uuid, i % 7 FROM generate_series(:n / 2 + 1, :n) i;
+SELECT sift._test_f2_slab_flush('events_col', 1, NULL) \g /dev/null
+SELECT count(*) AS l1_parts FROM sift._test_f2_parts('events_col', 1, NULL) WHERE level = 1;
+l1_parts
+2
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+CREATE INDEX events_summary ON events USING sift_preagg (label) INCLUDE (amount) WITH (granularity = 'global');
+SELECT :n AS rows,
+       max(value) FILTER (WHERE name = 'global_rollup_inputs') AS merge_inputs,
+       max(value) FILTER (WHERE name = 'preagg_dict_merge_values') AS values_merged,
+       max(value) FILTER (WHERE name = 'preagg_dict_sort_values') - 2 * :keys AS values_resorted
+FROM sift.stats(local => true);
+rows|merge_inputs|values_merged|values_resorted
+8192|2|18|0
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+SELECT done, rows_in, rows_out
+FROM sift._test_f2_compact('events_col', 1, NULL,
+    ARRAY(SELECT part_gen FROM sift._test_f2_parts('events_col', 1, NULL) WHERE level = 1 ORDER BY part_gen));
+done|rows_in|rows_out
+t|8192|8192
+(1 row)
+SELECT NOT busy AS refreshed FROM sift.maintain('events_summary');
+refreshed
+t
+(1 row)
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'merge_query'), '$.**."Global Rollups Used"') #>> '{}')::int AS global_rollups,
+       pg_temp.churn_parity(:'merge_query') AS parity;
+global_rollups|parity
+1|t
+(1 row)
+DELETE FROM events WHERE id = 7;
+UPDATE events SET amount = 23 WHERE id = 129;
+INSERT INTO events VALUES (:n + 1, md5('1')::uuid, 42);
+VACUUM (FREEZE, ANALYZE) events;
+SELECT NOT busy AS refreshed FROM sift.maintain('events_summary');
+refreshed
+t
+(1 row)
+SELECT pg_temp.churn_parity(:'merge_query') AS mixed_dml_parity;
+mixed_dml_parity
+t
+(1 row)
+SELECT pg_temp.derived_clean('events_summary') AS clean;
+clean
+t
+(1 row)
+DROP TABLE events;
+SET sift.test_limits = 'f2_granule_rows=64';
+RESET sift.agg_force;
+CREATE TABLE tenants (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE category_map (id int PRIMARY KEY, kind text, raw_key text, category text);
+CREATE INDEX tenants_journal ON tenants USING sift_col (id, kind) WITH (track_changes = 'id');
+CREATE INDEX category_journal ON category_map USING sift_col (id, kind) WITH (track_changes = 'id');
+CREATE INDEX category_key ON category_map (kind, raw_key);
+INSERT INTO tenants VALUES (1, 'a'), (2, 'b');
+INSERT INTO category_map VALUES (1, 'a', 'x', 'first'), (2, 'b', 'x', 'second');
+SELECT $$tenant_id -> tenants(id, kind) | category_map(kind, raw_key=key) -> (category)
+  where category IS NOT NULL bypass doc.mapped$$ AS lookup \gset
+SELECT $$WITH mapped AS NOT MATERIALIZED (
+  SELECT e.id, e.tenant_id, m.category, m.score
+  FROM events e JOIN tenants t ON t.id = e.tenant_id
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(e.doc, 'mapped') THEN it.key ELSE cm.category END AS category, it.score
+    FROM LATERAL (
+      SELECT key, score FROM jsonb_to_recordset(e.doc->'items') r(key text, score float8) WHERE score IS NOT NULL
+    ) it
+    LEFT JOIN LATERAL (
+      SELECT category FROM category_map
+      WHERE kind = t.kind AND raw_key = it.key AND category IS NOT NULL AND NOT jsonb_exists(e.doc, 'mapped')
+      LIMIT 1
+    ) cm ON true
+  ) m ON true
+  WHERE m.category IS NOT NULL
+)
+SELECT tenant_id, category, count(DISTINCT id) AS n, round(avg(score)::numeric, 6) AS score
+FROM (SELECT id, tenant_id, category, avg(score) AS score FROM mapped GROUP BY 1, 2, 3) f
+GROUP BY 1, 2$$ AS lookup_q \gset
+SELECT 256 AS n \gset
+\ir preagg_churn_lookup.sql
+CREATE TABLE events (id int PRIMARY KEY, tenant_id int, occurred date, doc jsonb);
+INSERT INTO events
+SELECT i, CASE WHEN i <= 64 THEN 1 ELSE 2 END, DATE '2025-01-01',
+       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'x', 'score', i % 13)))
+FROM generate_series(1,:n) i;
+VACUUM (FREEZE, ANALYZE) events, tenants, category_map;
+CREATE INDEX events_col ON events USING sift_col (occurred, id, tenant_id, doc)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off', paths = 'doc.mapped astext, doc.items[]{key astext, score float8}');
+CREATE INDEX events_items ON events USING sift_preagg (tenant_id)
+WITH (unnest = 'doc.items', dims = 'category', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'lookup');
+UPDATE category_map SET category = 'changed' WHERE id = 1;
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_before_refresh,
+       pg_temp.churn_parity(:'lookup_q') AS parity;
+granules_before_refresh|parity
+3|t
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+SELECT NOT busy AS refreshed FROM sift.maintain('events_items');
+refreshed
+t
+(1 row)
+SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+rows|base_rows_rescanned
+256|64
+(1 row)
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_after_refresh,
+       pg_temp.churn_parity(:'lookup_q') AS parity;
+granules_after_refresh|parity
+4|t
+(1 row)
+UPDATE tenants SET kind = 'b' WHERE id = 1;
+SELECT sift.stats_reset() \g /dev/null
+SELECT NOT busy AS refreshed FROM sift.maintain('events_items');
+refreshed
+t
+(1 row)
+SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+rows|base_rows_rescanned
+256|64
+(1 row)
+SELECT pg_temp.churn_parity(:'lookup_q') AS entity_update_parity;
+entity_update_parity
+t
+(1 row)
+SELECT pg_temp.derived_clean('events_items') AS clean;
+clean
+t
+(1 row)
+DROP TABLE events;
+UPDATE tenants SET kind = 'a' WHERE id = 1;
+UPDATE category_map SET category = 'first' WHERE id = 1;
+SELECT 512 AS n \gset
+\ir preagg_churn_lookup.sql
+CREATE TABLE events (id int PRIMARY KEY, tenant_id int, occurred date, doc jsonb);
+INSERT INTO events
+SELECT i, CASE WHEN i <= 64 THEN 1 ELSE 2 END, DATE '2025-01-01',
+       jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'x', 'score', i % 13)))
+FROM generate_series(1,:n) i;
+VACUUM (FREEZE, ANALYZE) events, tenants, category_map;
+CREATE INDEX events_col ON events USING sift_col (occurred, id, tenant_id, doc)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off', paths = 'doc.mapped astext, doc.items[]{key astext, score float8}');
+CREATE INDEX events_items ON events USING sift_preagg (tenant_id)
+WITH (unnest = 'doc.items', dims = 'category', measures = 'avg(score), per_fact',
+      granularity = 'granule', list_lookup = :'lookup');
+UPDATE category_map SET category = 'changed' WHERE id = 1;
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_before_refresh,
+       pg_temp.churn_parity(:'lookup_q') AS parity;
+granules_before_refresh|parity
+7|t
+(1 row)
+SELECT sift.stats_reset() \g /dev/null
+SELECT NOT busy AS refreshed FROM sift.maintain('events_items');
+refreshed
+t
+(1 row)
+SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+rows|base_rows_rescanned
+512|64
+(1 row)
+SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_after_refresh,
+       pg_temp.churn_parity(:'lookup_q') AS parity;
+granules_after_refresh|parity
+8|t
+(1 row)
+UPDATE tenants SET kind = 'b' WHERE id = 1;
+SELECT sift.stats_reset() \g /dev/null
+SELECT NOT busy AS refreshed FROM sift.maintain('events_items');
+refreshed
+t
+(1 row)
+SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+rows|base_rows_rescanned
+512|64
+(1 row)
+SELECT pg_temp.churn_parity(:'lookup_q') AS entity_update_parity;
+entity_update_parity
+t
+(1 row)
+SELECT pg_temp.derived_clean('events_items') AS clean;
+clean
+t
+(1 row)
+DROP TABLE events;
+UPDATE tenants SET kind = 'a' WHERE id = 1;
+UPDATE category_map SET category = 'first' WHERE id = 1;
+DROP TABLE category_map, tenants;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

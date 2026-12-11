@@ -280,6 +280,36 @@ FROM sift._test_f2_part_versions('f21_tbl');
  t             | t
 (1 row)
 
+-- 5. A granule list lookup that keeps the lookup requests of its granules sets SIFT_F21_LOOKUP_REFS (bit 22): a library without it refuses the index as needing a
+-- feature, not as damaged
+CREATE FUNCTION pg_temp.require_compat(regclass, bigint) RETURNS void AS 'pg_sift', 'sift_test_f2_require_compat' LANGUAGE C STRICT;
+CREATE TABLE lr_tenants (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE lr_categories (id int PRIMARY KEY, kind text, raw_key text, category text);
+CREATE INDEX lr_tenants_journal ON lr_tenants USING sift_col (id, kind) WITH (track_changes = 'id');
+CREATE INDEX lr_categories_journal ON lr_categories USING sift_col (id, kind) WITH (track_changes = 'id');
+CREATE INDEX lr_categories_key ON lr_categories (kind, raw_key);
+INSERT INTO lr_tenants VALUES (1, 'a');
+INSERT INTO lr_categories VALUES (1, 'a', 'x', 'first');
+CREATE TABLE lr_facts (id int PRIMARY KEY, tenant_id int, occurred date, doc jsonb);
+INSERT INTO lr_facts SELECT i, 1, DATE '2025-01-01', jsonb_build_object('items', jsonb_build_array(jsonb_build_object('key', 'x', 'score', i % 13)))
+FROM generate_series(1, 256) i;
+VACUUM (FREEZE, ANALYZE) lr_facts, lr_tenants, lr_categories;
+CREATE INDEX lr_facts_col ON lr_facts USING sift_col (occurred, id, tenant_id, doc)
+WITH (key_order = 'occurred, id', time_slice = '1 day', preagg = 'off', paths = 'doc.mapped astext, doc.items[]{key astext, score float8}');
+CREATE INDEX lr_facts_items ON lr_facts USING sift_preagg (tenant_id)
+WITH (unnest = 'doc.items', dims = 'category', measures = 'avg(score), per_fact', granularity = 'granule',
+	  list_lookup = 'tenant_id -> lr_tenants(id, kind) | lr_categories(kind, raw_key=key) -> (category) where category IS NOT NULL bypass doc.mapped');
+\pset format unaligned
+SELECT c.relname, (m.compat_flags & (1::bigint << 22)) <> 0 AS lookup_refs
+FROM pg_class c, LATERAL sift._test_f2_meta_caps(c.oid) m WHERE c.relname IN ('lr_facts_col', 'lr_facts_items') ORDER BY 1;
+relname|lookup_refs
+lr_facts_col|f
+lr_facts_items|t
+(2 rows)
+\pset format aligned
+SELECT pg_temp.require_compat('lr_facts_items', compat_flags & ~(1::bigint << 22)) FROM sift._test_f2_meta_caps('lr_facts_items');
+ERROR:  sift index "lr_facts_items" needs features this pg_sift does not have
+DROP TABLE lr_facts, lr_categories, lr_tenants;
 DROP TABLE f21_tbl, f20_docs, f20_tbl, f20_facts, f20_groups CASCADE;
 DROP FUNCTION f21_same(text);
 DROP EXTENSION pg_sift_test;

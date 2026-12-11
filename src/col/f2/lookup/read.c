@@ -4,8 +4,8 @@
 #include "storage/lmgr.h"
 #include "agg/safety.h"
 #include "col/am/conn_route.h"
+#include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/decl.h"
-#include "col/f2/lookup/build.h"
 #include "col/granule/part/int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -62,7 +62,7 @@ decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDeriv
 	if (size < sizeof(*h))
 		return "the derived list header is truncated";
 	memcpy(h, data, sizeof(*h));
-	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~SIFT_DERIVED_LIST_BYPASS_ONLY) != 0 ||
+	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~(SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS)) != 0 ||
 		h->n_out < 1 || h->n_out > 2 || h->fk_leaf < 0 || h->fk_leaf >= ncols || h->list_group1 < 1 || h->list_group1 > ncols ||
 		h->bypass_leaf < -1 || h->bypass_leaf >= ncols || h->raw_key_leaf[0] < 0 || h->raw_key_leaf[0] >= ncols ||
 		h->raw_key_leaf[1] < -1 || h->raw_key_leaf[1] >= ncols || h->entity_pk_attnum < 1 ||
@@ -92,6 +92,37 @@ const char *
 sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict)
 {
 	return decode_prefix(section, len, len, ncols, h, dict);
+}
+
+static bool
+read_dependencies(SiftDerivedListPart *dlp, const char *data, uint64 off, uint32 ng)
+{
+	const SiftDerivedListHdr *h = &dlp->hdr;
+	const uint64 bitmap = MAXALIGN(sift_derived_list_dependency_bytes(ng));
+	const uint64 dir_bytes = (uint64) ng * sizeof(SiftDerivedListRefSpan);
+	uint64		used = 0;
+
+	if (h->preagg_off == off)
+		return !(h->flags & SIFT_DERIVED_LIST_REFS);
+	if (bitmap == 0 || (h->flags & SIFT_DERIVED_LIST_BYPASS_ONLY) || off + bitmap > h->preagg_off)
+		return false;
+	dlp->dependent = (const uint8 *) data + off;
+	off += bitmap;
+	if (!(h->flags & SIFT_DERIVED_LIST_REFS))
+		return off == h->preagg_off;
+	if (off + dir_bytes > h->preagg_off)
+		return false;
+	dlp->refs = (const SiftDerivedListRefSpan *) (data + off);
+	off += dir_bytes;
+	dlp->ref_data = data + off;
+	for (uint32 g = 0; g < ng; g++)
+		if (dlp->refs[g].len != 0)
+		{
+			if (dlp->refs[g].off != used || !sift_range_within(used, dlp->refs[g].len, h->preagg_off - off))
+				return false;
+			used += dlp->refs[g].len;
+		}
+	return MAXALIGN(used) == h->preagg_off - off;
 }
 
 SiftDerivedListPart *
@@ -128,14 +159,8 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 		const int last = hdr.n_out - 1;
 		const uint64 off = MAXALIGN((uint64) dlp->hdr.dict_off[last] + dlp->hdr.dict_len[last]);
 
-		if (hdr.preagg_off != off)
-		{
-			const uint64 bytes = sift_derived_list_dependency_bytes(part->hdr.ngranules);
-
-			if (hdr.preagg_off != off + MAXALIGN(bytes) || bytes == 0 || (dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY))
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has an invalid granule dependency bitmap.");
-			dlp->dependent = (const uint8 *) data + off;
-		}
+		if (!read_dependencies(dlp, data, off, part->hdr.ngranules))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list has invalid granule dependencies.");
 	}
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
 	MemoryContextSwitchTo(old);
@@ -145,6 +170,7 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 void
 sift_derived_list_close(SiftDerivedListPart *dlp)
 {
+	sift_derived_cache_close(dlp->validation, AccessShareLock);
 	MemoryContextDelete(dlp->cx);
 }
 
@@ -203,6 +229,70 @@ sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
 {
 	return !(dlp->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) &&
 		(dlp->dependent == NULL || ((dlp->dependent[g / 8] >> (g % 8)) & 1));
+}
+
+bool
+sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDerivedListCache *cache)
+{
+	SiftSpan refs;
+
+	if (dlp->refs == NULL || dlp->refs[g].len == 0)
+		return false;
+	refs = sift_span_make(dlp->ref_data + dlp->refs[g].off, dlp->refs[g].len);
+	while (sift_span_remaining(refs) != 0)
+	{
+		SiftDerivedListRef ref;
+		SiftDerivedLookupKey key = {0};
+		SiftDerivedLookupEntry scratch;
+		SiftDerivedLookupEntry *entry = NULL;
+		const SiftDerivedStr *attr;
+		SiftSpan bytes;
+
+		if (!sift_span_try_take(&refs, sizeof(ref), &bytes))
+			goto damaged;
+		memcpy(&ref, sift_span_ptr(bytes), sizeof(ref));
+		if (ref.key_len[0] == PG_UINT32_MAX || ((ref.key_len[1] == PG_UINT32_MAX) != (dlp->hdr.lk_key_attnum[1] == 0)))
+			goto damaged;
+		for (int i = 0; i < 2; i++)
+			if (ref.key_len[i] != PG_UINT32_MAX)
+			{
+				if (!sift_span_try_take(&refs, ref.key_len[i], &bytes))
+					goto damaged;
+				key.p[i + 1] = (const char *) sift_span_ptr(bytes);
+				key.len[i + 1] = ref.key_len[i];
+			}
+		if (!sift_derived_cache_entity(cache, ref.fk, &attr))
+			return false;
+		if (attr)
+		{
+			key.p[0] = attr->data;
+			key.len[0] = attr->len;
+			entry = sift_derived_cache_probe(cache, &key, &scratch);
+			if (entry != NULL && entry->invalid)
+				return false;
+		}
+		for (int i = 0; i < dlp->hdr.n_out; i++)
+		{
+			const SiftDerivedStr *out = entry != NULL ? entry->out[i] : NULL;
+
+			if (ref.out_len[i] == PG_UINT32_MAX)
+			{
+				if (out != NULL)
+					return false;
+			}
+			else
+			{
+				if (!sift_span_try_take(&refs, ref.out_len[i], &bytes))
+					goto damaged;
+				if (out == NULL || out->len != ref.out_len[i] || memcmp(out->data, sift_span_ptr(bytes), out->len) != 0)
+					return false;
+			}
+		}
+	}
+	return true;
+
+damaged:
+	SIFT_SEG_CORRUPT(dlp->source, dlp->preagg->part->hdr.part_gen, "A derived list granule reference is truncated.");
 }
 
 bool

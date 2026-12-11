@@ -76,5 +76,6 @@ DROP TABLE granules, old_payloads, old_blocks;
 DROP TABLE preagg_wal_mark;
 DROP EXTENSION pageinspect, pg_walinspect;
 DROP TABLE telemetry, expected;
+\ir test/common/sql/col/f2/preagg_churn_cost.sql
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

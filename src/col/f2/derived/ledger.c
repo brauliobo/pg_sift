@@ -347,6 +347,15 @@ sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous
 	return sift_maint_page_write_cost(index, 5 + 5 * releases);
 }
 
+static bool
+ledger_has_lookup_refs(const SiftDerivedLedger *ledger)
+{
+	for (int i = 0; i < ledger->n; i++)
+		if (ledger->records[i].link.flags & SIFT_DERIVED_LOOKUP_REFS)
+			return true;
+	return false;
+}
+
 void
 sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)
 {
@@ -370,10 +379,11 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		Page        page = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
 
+		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS);
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES;
-		else
-			meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES);
+		if (ledger_has_lookup_refs(ledger))
+			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
 		meta->derived_link_gen = w.gen;

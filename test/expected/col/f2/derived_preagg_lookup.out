@@ -288,7 +288,7 @@ wal_bytes|dirty_blocks
 UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 1;
 SELECT parity, stored FROM pg_temp.check_list(:'q');
 parity|stored
-t|f
+t|t
 (1 row)
 CREATE TEMP TABLE old_list_blocks AS SELECT * FROM pg_temp.preagg_payload_blocks('t_facts_list') AS payload(blk);
 CREATE TEMP TABLE old_list_payloads AS SELECT part_gen FROM sift.parts('t_facts_list');

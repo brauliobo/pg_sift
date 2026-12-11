@@ -82,7 +82,7 @@ SELECT 'map_dim1_minmax_nonextreme' AS label, * FROM check_delta($q$SELECT dim1_
 
 DELETE FROM events_map WHERE id = 16;
 VACUUM (INDEX_CLEANUP ON) events_map;
-SELECT 'map_dim1_minmax_extreme_fallback' AS label, * FROM check_delta($q$SELECT dim1_id, min((metrics->>'k1')::float8), max((metrics->>'k1')::float8), count(*) FROM events_map WHERE dim1_id = 1 GROUP BY dim1_id$q$);
+SELECT 'map_dim1_minmax_repeated_extreme' AS label, * FROM check_delta($q$SELECT dim1_id, min((metrics->>'k1')::float8), max((metrics->>'k1')::float8), count(*) FROM events_map WHERE dim1_id = 1 GROUP BY dim1_id$q$);
 
 -- 3. 2-bit saturating multiplicity in small SIFT_PDIST_I64_LIST cells
 CREATE TABLE entities (id int, dim1_id int, entity_id int) WITH (autovacuum_enabled = false);
@@ -177,6 +177,32 @@ AS p(stored bool, delta bool, parity bool);
 SELECT dblink_exec('reader', 'COMMIT');
 SELECT dblink_disconnect('reader');
 
-DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2;
+-- 5. Signed zeros: -0.0 and +0.0 compare equal, but an extreme counts only the rows with its bits
+CREATE TABLE facts_z (id int, dim1_id int, f float8) WITH (autovacuum_enabled = false);
+INSERT INTO facts_z VALUES (1, 1, '-0'), (2, 1, '0'), (3, 1, '0'), (4, 2, '0'), (5, 2, '-0'), (6, 2, '-0'),
+	(7, 3, '-0'), (8, 3, '0'), (9, 3, '0'), (10, 4, '-0'), (11, 4, '0'), (12, 5, '0'), (13, 5, '-0');
+INSERT INTO facts_z SELECT i, 0, i FROM generate_series(14, 1000) i;
+CREATE INDEX facts_z_idx ON facts_z USING sift_col (id, dim1_id, f) WITH (key_order = 'id', preagg = 'cube(dim1_id)');
+VACUUM (FREEZE, ANALYZE) facts_z;
+DELETE FROM facts_z WHERE id IN (1, 4, 8, 9, 10, 12);
+VACUUM (INDEX_CLEANUP ON) facts_z;
+\pset format unaligned
+SELECT 'signed_zero_extremes' AS label, * FROM check_delta('SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits FROM facts_z WHERE dim1_id > 0 GROUP BY dim1_id');
+SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits FROM facts_z WHERE dim1_id > 0 GROUP BY dim1_id ORDER BY 1;
+\pset format aligned
+
+-- a zero extreme that other rows with its bits still hold is corrected without a rescan
+CREATE TABLE facts_z2 (LIKE facts_z) WITH (autovacuum_enabled = false);
+INSERT INTO facts_z2 VALUES (1, 1, '-0'), (2, 1, '-0'), (3, 1, '-0');
+INSERT INTO facts_z2 SELECT i, 0, i FROM generate_series(4, 1000) i;
+CREATE INDEX facts_z2_idx ON facts_z2 USING sift_col (id, dim1_id, f) WITH (key_order = 'id', preagg = 'cube(dim1_id)');
+VACUUM (FREEZE, ANALYZE) facts_z2;
+DELETE FROM facts_z2 WHERE id = 1;
+VACUUM (INDEX_CLEANUP ON) facts_z2;
+\pset format unaligned
+SELECT 'signed_zero_repeated_extreme' AS label, * FROM check_delta('SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits FROM facts_z2 GROUP BY dim1_id');
+\pset format aligned
+
+DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2, facts_z, facts_z2;
 DROP FUNCTION check_delta(text);
 DROP EXTENSION dblink;

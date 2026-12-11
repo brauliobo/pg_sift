@@ -259,10 +259,9 @@ build_image_dictionaries(const PreaggPartInput *input, const SiftGranuleDesc *di
 	{
 		const ImageDictionary *d = &images[c];
 		const SiftPartDict image = {.n = d->engine.ngroups,.off = (uint32 *) d->offsets.data,.bytes = d->bytes.data};
-		const SiftPartDict *source = &image;
 		SiftDictEnc *sorted;
 
-		complete = sift_preagg_merge_dictionary(&source, 1, &sorted);
+		complete = sift_preagg_sort_dictionary(&image, &sorted);
 		dicts[c] = sorted;
 	}
 	MemoryContextDelete(dict_cx);
@@ -367,7 +366,6 @@ serialize_dv(const SiftDv *dv, uint32 *len)
 
 typedef struct PackedPreaggSource
 {
-	Relation index;
 	const SiftPreaggPart *preagg;
 	const SiftDerivedListPart *lookup;
 	const char *section;
@@ -424,7 +422,7 @@ static PackedPreaggSource
 packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggIndexSpec *spec,
 			  SiftDerivedListBuild *lookup, const SiftDictEnc *const *dicts)
 {
-	PackedPreaggSource source = {.index = index};
+	PackedPreaggSource source = {0};
 	SiftPart *part;
 
 	if (old == NULL || old->link.derived_gen == 0 || (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
@@ -617,11 +615,12 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			MemoryContextSwitchTo(gran_cx);
 			if (prior.preagg != NULL && same_granule_deletes(prior_dv, input.dv, g) &&
-				(prior.lookup == NULL || prior.lookup_current || !sift_derived_list_granule_dependent(prior.lookup, g)))
+				(prior.lookup == NULL || prior.lookup_current ||
+				 sift_derived_list_build_granule_current(lookup, prior.lookup, g - prior_record->granule)))
 			{
 				batch_record.link.flags |= prior_record->link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
 				if (lookup != NULL)
-					complete &= sift_derived_list_copy_granule(lookup, prior.lookup, prior.section, g, &dir[g]);
+					complete &= sift_derived_list_copy_granule(lookup, prior.lookup, prior.section, g - prior_record->granule, slot, &dir[g]);
 				else
 					complete &= sift_preagg_v2_copy_granule(pa, index, prior.preagg, prior.section,
 														 g - prior_record->granule, slot, &dir[g], NULL, NULL);
@@ -644,6 +643,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		{
 			sec.tag = SEC_DERIVED_LIST;
 			sec.data = sift_derived_list_finish(lookup, g - start, &sec.len);
+			batch_record.link.flags |= sift_derived_list_link_flags(sec.data);
 		}
 		else if (stream != NULL && complete)
 			sec.data = sift_preagg_stream_finish(stream, &sec.len);

@@ -5,6 +5,7 @@
 #include "access/parallel.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
@@ -673,7 +674,7 @@ sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock)
 }
 
 SiftDerivedListCache *
-sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, MemoryContext parent_cx)
+sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx)
 {
 	SiftDerivedListBuildView local = {0};
 	MemoryContext cx,
@@ -701,7 +702,15 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	binding.schema = &stored;
 	if (!sift_list_lookup_resolve(&binding, r, false, view ? view->stamps.journal : NULL))
 		goto fail;
-	if (view)
+	if (snap)
+	{
+		if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable() || !sift_derived_qual_direct(r->qual))
+			goto fail;
+		local.snapshot = c->snap = RegisterSnapshot(snap);
+		local.probe = sift_derived_lookup_plan(r, snap, cx, &local.probe_bytes);
+		view = &local;
+	}
+	else if (view)
 		c->snap = RegisterSnapshot(view->snapshot);
 	else
 	{

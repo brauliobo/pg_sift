@@ -45,11 +45,14 @@ union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, bool
 	if (!sift_preagg_merge_dictionary(source, n, out))
 		return false;
 	if (*out != NULL)
+	{
+		sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, (*out)->nrows);
 		for (int p = 0; p < n; p++)
 		{
 			inputs[p].codes[leaf] = (*out)->row_codes + at;
 			at += source[p]->n;
 		}
+	}
 	return true;
 }
 

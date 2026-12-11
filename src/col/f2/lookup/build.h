@@ -37,8 +37,9 @@ extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, 
 extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
 															SiftDerivedListBuildView *view, bool track_granules, uint64 cap);
 extern bool sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src);
+extern bool sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g);
 extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
-										   uint32 g, const SiftGranuleDesc *gd);
+										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);
