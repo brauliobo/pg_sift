@@ -82,9 +82,9 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 }
 
 static SiftPreaggRange *
-range_headers(const SiftDerivedSourcePart *part)
+range_headers(const DerivedParallel *sh, const SiftDerivedSourcePart *part)
 {
-	return (SiftPreaggRange *) (part + 1);
+	return (SiftPreaggRange *) ((SiftDerivedRecord *) (part + 1) + sh->record_cap);
 }
 
 static char *
@@ -107,37 +107,56 @@ reserve_range(DerivedParallel *sh, Size len)
 	return off;
 }
 
+typedef struct RangeStage
+{
+	DerivedParallel *shared;
+	SiftPreaggRange *ranges;
+	uint32 first;
+	uint32 end;
+	int at;
+} RangeStage;
+
+static bool
+stage_range(void *arg, const void *data, SiftPreaggRange range)
+{
+	const RangeStage *stage = arg;
+	DerivedParallel *sh = stage->shared;
+	const bool by_granule = sh->record_cap > 0;
+
+	if (by_granule && (range.len == 0 || range.first != stage->first || range.ngranules != stage->end - stage->first))
+		return false;
+	if (range.len > 0)
+	{
+		range.format_flags = ((const SiftPreaggSecHdr *) data)->flags;
+		range.buffer_offset = reserve_range(sh, range.len);
+		if (range.buffer_offset != UINT64_MAX)
+			memcpy(range_buffer(sh, stage->ranges) + range.buffer_offset, data, range.len);
+		else if (by_granule)
+			return false;
+		else
+		{
+			BufFile *file = BufFileCreateFileSet(&sh->files.fs, psprintf("granules-%d", stage->at));
+
+			BufFileWrite(file, (void *) data, range.len);
+			BufFileExportFileSet(file);
+			BufFileClose(file);
+		}
+	}
+	stage->ranges[stage->at] = range;
+	return true;
+}
+
 static void
 build_range(DerivedParallel *sh, int at, const SiftDerivedSourcePart *part, Relation heap,
-			Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *output)
+			Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build)
 {
-	const uint32 first = (uint64) at * part->part.ngranules / sh->nranges;
-	const uint32 end = (uint64) (at + 1) * part->part.ngranules / sh->nranges;
-	if (sh->record_cap > 0)
-	{
-		output->budget = sh->budget;
-		sift_preagg_write_granule_range(heap, index, base, part, spec, first, end, output);
-		return;
-	}
+	RangeStage stage = {sh, range_headers(sh, part),
+		(uint64) at * part->part.ngranules / sh->nranges,
+		(uint64) (at + 1) * part->part.ngranules / sh->nranges, at};
+	const SiftPreaggRangeSink sink = {stage_range, &stage};
 
-	SiftDerivedBuild build = {.budget = sh->budget};
-	SiftPreaggRange *ranges = range_headers(part);
-	SiftPreaggRange *range = &ranges[at];
-	const void *data = sift_preagg_build_range(heap, base, part, spec, first, end, &build, range);
-
-	if (range->len == 0)
-		return;
-	range->buffer_offset = reserve_range(sh, range->len);
-	if (range->buffer_offset != UINT64_MAX)
-		memcpy(range_buffer(sh, ranges) + range->buffer_offset, data, range->len);
-	else
-	{
-		BufFile *file = BufFileCreateFileSet(&sh->files.fs, psprintf("granules-%d", at));
-
-		BufFileWrite(file, (void *) data, range->len);
-		BufFileExportFileSet(file);
-		BufFileClose(file);
-	}
+	build->budget = sh->budget;
+	sift_preagg_build_range(heap, index, base, part, spec, stage.first, stage.end, build, &sink);
 }
 
 static void
@@ -225,9 +244,9 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 				PopActiveSnapshot();
 		}
 		PG_END_TRY(part);
-		if (records != NULL)
+		if (records != NULL || sh->nranges > 0)
 			pg_atomic_fetch_add_u64(&sh->rows_rescanned, build->base_rows_rescanned);
-		else if (sh->nranges == 0)
+		else
 		{
 			file = BufFileCreateFileSet(&sh->files.fs, psprintf("links-%d", ParallelWorkerNumber));
 			BufFileWrite(file, &build->base_rows_rescanned, sizeof(build->base_rows_rescanned));
@@ -321,7 +340,7 @@ static void
 collect_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *part, Relation index,
 			   const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build)
 {
-	const SiftPreaggRange *ranges = range_headers(part);
+	const SiftPreaggRange *ranges = range_headers(sh, part);
 	const RangeRead input = {sh, ranges};
 
 #ifdef SIFT_TESTING
@@ -385,9 +404,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord))
 		return false;
 	const Size record_bytes = record_cap * sizeof(SiftDerivedRecord);
-	const int staged_ranges = record_cap == 0 ? nranges : 0;
-	const Size range_bytes = staged_ranges > 0 ? Min(build->budget, SIFT_PAG_AGG_CAP) : 0;
-	const Size shared_bytes = n * sizeof(*parts) + record_bytes + staged_ranges * sizeof(SiftPreaggRange) + range_bytes;
+	const Size range_bytes = nranges == 0 ? 0 : batched ? sift_preagg_batch_target(build->budget) : Min(build->budget, SIFT_PAG_AGG_CAP);
+	const Size shared_bytes = n * sizeof(*parts) + record_bytes + nranges * sizeof(SiftPreaggRange) + range_bytes;
 	const Size probe_bytes = lookup_view != NULL ? lookup_view->probe_bytes : 0;
 
 	sift_f2_journal_flush();
@@ -408,6 +426,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			sh->nranges = nranges;
 			sh->range_bytes = range_bytes;
 			sh->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+			if (batched && nranges > 0)
+				sh->budget = Min(sh->budget, (build->budget - range_bytes) / nranges);
 			sh->record_cap = record_cap;
 			sh->has_lookup_view = lookup_view != NULL;
 			if (lookup_view != NULL)
@@ -422,6 +442,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			if (record_cap == 0)
 				SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
+			if (nranges > 0)
+				memset(range_headers(sh, ldr->parts), 0, nranges * sizeof(SiftPreaggRange));
 			entered = false;
 			live = entered = sift_par_launch(ldr, get_am_name(index->rd_rel->relam), index, nworkers, NULL);
 			if (live)
@@ -440,12 +462,10 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 					MemoryContextDelete(cx);
 					sift_par_wait(ldr);
 					if (record_cap > 0)
-					{
 						collect_shared_records(sh, records, sift_derived_part_id(index), build);
-						sift_f2_progress_part_done(index, shared_part->part.nrows);
-					}
 					else
-						collect_ranges(sh, shared_part, index, range_spec, build);
+						build->base_rows_rescanned += pg_atomic_read_u64(&sh->rows_rescanned);
+					collect_ranges(sh, shared_part, index, range_spec, build);
 				}
 				else
 				{

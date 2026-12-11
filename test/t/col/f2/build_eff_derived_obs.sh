@@ -6,7 +6,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 	exit 0
 fi
 
-plan 10
+plan 11
 node_init derived 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -106,6 +106,27 @@ SQL
 ) || bail "build derived index on a single compressed part"
 check "synchronous partitioned DDL enqueues zero jobs" test "$(sed -n '2p' <<<"$out")" = t
 check "the leaf builds one output part across parallel workers" test "$(sed -n '1p;3p' <<<"$out")" = $'t\nt'
+
+out=$(sql derived <<'SQL'
+CREATE TABLE many_vendors (id int, vendor_id int, amount int) WITH (parallel_workers = 0);
+INSERT INTO many_vendors SELECT i, CASE WHEN i <= 12000 THEN i % 8 ELSE i END, i % 97
+FROM generate_series(1, 32768) i;
+VACUUM (FREEZE, ANALYZE) many_vendors;
+SET sift.test_limits = 'f2_granule_rows=128';
+CREATE INDEX many_vendors_col ON many_vendors USING sift_col (id, vendor_id, amount)
+	WITH (key_order = 'id', preagg = 'off');
+ALTER TABLE many_vendors SET (parallel_workers = 2);
+SET maintenance_work_mem = '1MB';
+SET temp_file_limit = 0;
+CREATE INDEX many_vendors_pa ON many_vendors USING sift_preagg (vendor_id) INCLUDE (amount)
+	WITH (granularity = 'granule');
+SELECT count(*) = 1 FROM sift.parts('many_vendors_col');
+SELECT workers_launched = 2 AND parts_written > 1 AND ambuild_temp_bytes = 0 FROM sift._test_build_stats();
+SELECT sum(rows) = 32768 AND sum(granules) = 256 FROM sift.parts('many_vendors_pa');
+SELECT count(*) = 0 FROM sift.health('many_vendors_pa') WHERE severity = 'error';
+SQL
+) || bail "build a granule preaggregate under a small budget"
+check "parallel batches cover the whole source part without temporary files" test "$out" = $'t\nt\nt\nt'
 
 sql derived "ALTER ROLE postgres SET sift.async_maintenance = off" >/dev/null || bail "set role maintenance default"
 out=$(sql derived <<'SQL'

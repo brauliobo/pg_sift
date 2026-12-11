@@ -119,7 +119,7 @@ SET temp_file_limit = 0;
 CREATE INDEX events_pa ON events USING sift_preagg (vendor_id) INCLUDE (amount)
 	WITH (granularity = 'granule') WHERE duration >= INTERVAL '1 mon';
 RESET temp_file_limit;
-SELECT 'range workers', workers_launched = 2, parts_written = workers_launched + 1, ambuild_temp_bytes = 0
+SELECT 'range workers', workers_launched = 2, parts_written = 1, ambuild_temp_bytes = 0
 FROM sift._test_build_stats();
 SELECT $$SELECT vendor_id, count(*), sum(amount) FROM events WHERE duration >= INTERVAL '1 mon' GROUP BY 1$$ AS interval_q \gset
 SELECT 'interval predicate', pg_temp.derived_same(:'interval_q'),

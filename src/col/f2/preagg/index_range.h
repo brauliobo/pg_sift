@@ -5,7 +5,9 @@
 
 typedef struct SiftPreaggRange
 {
+	uint32 first;
 	uint32 ngranules;
+	uint32 granule_rows;
 	uint32 flags;
 	uint32 format_flags;
 	uint64 rows;
@@ -13,16 +15,26 @@ typedef struct SiftPreaggRange
 	uint64 buffer_offset;
 } SiftPreaggRange;
 
-extern const void *sift_preagg_build_range(Relation heap, const SiftDerivedBase *base,
-										   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
-										   uint32 first, uint32 end, SiftDerivedBuild *build, SiftPreaggRange *range);
-extern void sift_preagg_write_granule_range(Relation heap, Relation index, const SiftDerivedBase *base,
-										   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
-										   uint32 first, uint32 end, SiftDerivedBuild *build);
+typedef bool (*SiftPreaggRangeStage)(void *arg, const void *data, SiftPreaggRange range);
 typedef const void *(*SiftPreaggRangeRead)(const void *arg, int at);
 
+typedef struct SiftPreaggRangeSink
+{
+	SiftPreaggRangeStage stage;
+	void *arg;
+} SiftPreaggRangeSink;
+
+static inline uint64
+sift_preagg_batch_target(uint64 budget)
+{
+	return Min(Max(budget / 4, UINT64_C(65536)), SIFT_PAG_EXPLICIT_SLACK / 2);
+}
+
+extern void sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *base,
+								   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
+								   uint32 first, uint32 end, SiftDerivedBuild *build, const SiftPreaggRangeSink *sink);
 extern void *sift_preagg_merge_ranges(Relation index, const SiftPreaggIndexSpec *spec,
-									const SiftPreaggRange *ranges, int n, SiftPreaggRangeRead read, const void *arg, uint64 *len);
+									  const SiftPreaggRange *ranges, int n, SiftPreaggRangeRead read, const void *arg, uint64 *len);
 extern void sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
 									 const SiftPreaggRange *ranges, int n, SiftPreaggRangeRead read, const void *arg, SiftDerivedBuild *build);
 
