@@ -490,6 +490,23 @@ relocate_pieces(Relation rel, Tail *t, BlockNumber hw, uint64 free_blocks, bool 
 	return false;
 }
 
+static BlockNumber
+skip_packed(Tail *t, BlockNumber hw)
+{
+	BlockNumber next_hi = 0;
+	bool		skipped_top = false;
+
+	for (int i = 0; i < t->n; i++)
+		if (t->item[i].packed)
+		{
+			skipped_top |= t->span[i].hi == hw;
+			t->span[i].hi = 0;
+		}
+		else
+			next_hi = Max(next_hi, t->span[i].hi);
+	return skipped_top ? next_hi : hw;
+}
+
 static bool
 relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead, uint8 *key)
 {
@@ -522,6 +539,8 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks, skip_scope, move);
 				if (pieces)
 					break;
+				if (!t.complete)
+					meta.high_water = skip_packed(&t, meta.high_water);
 			}
 			if (!sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
 				break;
@@ -532,7 +551,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			const SiftTailPart *part = &t.part[pick.top];
 			const TailItem *it = &t.item[pick.top];
 
-			if (t.span[pick.top].blocks > budget || (it->packed && !t.complete))
+			if (t.span[pick.top].blocks > budget)
 				break;
 			if (part->nstream > 0 || part->dv_blocks > 0 || t.span[pick.top].kind == TAIL_SCOPE_CHUNK)
 				moved = move_pieces(rel, t.span[pick.top].kind, it, part, part->nstream > 0 || part->dv_blocks > 0 ? 0 : HEADER_ONLY, &pick) == PIECES_MOVED;
@@ -703,7 +722,10 @@ sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransacti
 
 	keep_dead |= sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
 	if (sift_xid_unassignable() || sift_maint_standby_blocks_tail())
+	{
+		memset(key, 0, SIFT_BOUND_BYTES);
 		return false;
+	}
 	(void) sift_fsm_tail_shrink(rel, false);
 	meta = sift_col_meta_read(rel);
 	reusable = sift_fsm_reusable_blocks(rel);
@@ -722,22 +744,46 @@ sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransacti
 	(void) sift_fsm_reclaim(rel);
 	if (sift_fsm_reusable_blocks(rel) != 0)
 		(void) relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead, key);
-	else
+	else if (memcmp(rehome_key, key, sizeof(rehome_key)) != 0)
 		memcpy(key, rehome_key, sizeof(rehome_key));
+	else
+		memset(key, 0, SIFT_BOUND_BYTES);
 	freed = MemoryContextMemAllocated(pass, true);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass);
 	sift_mem_release_os(freed);
-	return key[0] != 0 || sift_col_meta_read(rel).high_water < meta.high_water ||
+	return sift_col_meta_read(rel).high_water < meta.high_water ||
 		sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
 }
 
+/*
+ * A maintenance step resumes the store's cursor for a few windows. A foreground pass sweeps every window, and sweeps again while a sweep moves something,
+ * at most SIFT_TAIL_MAX_STALL_SWEEPS times in a row without lowering the high-water mark.
+ */
 void
 sift_f2_tail_relocate_ex(Relation rel, SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
 {
-	for (int i = 0; i < 4 && !sift_maint_step_spent(sift_f2_step_budget()); i++)
-		if (!sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, store->tail_key))
-			break;
+	uint8		key[SIFT_BOUND_BYTES] = {0};
+	bool		progress = true;
+
+	if (sift_maint_step_active())
+	{
+		for (int i = 0; i < SIFT_TAIL_STEP_WINDOWS && !sift_maint_step_spent(sift_f2_step_budget()); i++)
+			if (!sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, store->tail_key) && store->tail_key[0] == 0)
+				break;
+		return;
+	}
+	for (uint32 stall = 0; progress && stall < SIFT_TAIL_MAX_STALL_SWEEPS;)
+	{
+		BlockNumber hw = sift_col_meta_read(rel).high_water;
+
+		CHECK_FOR_INTERRUPTS();
+		progress = false;
+		do
+			progress |= sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, key);
+		while (key[0] != 0);
+		stall = sift_col_meta_read(rel).high_water < hw ? 0 : stall + 1;
+	}
 }
 
 void

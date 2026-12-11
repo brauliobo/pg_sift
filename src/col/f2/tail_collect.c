@@ -4,6 +4,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/tail_int.h"
+#include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 
@@ -181,6 +182,7 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 					full = true;
 					break;
 				}
+				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e->part_id, e->key_lo);
 			}
 			list->entry = *e;
 			list->path_hi = i == 0 ? leaf.path_hi : 0;

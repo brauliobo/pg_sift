@@ -396,6 +396,87 @@ FROM tail_io;
 relocate_bounded|partlists_bounded|scan_flat|pack_bounded|check_clean
 t|t|t|t|t
 (1 row)
+-- 4g. The packed headers leave the top metadata slab when the directory spans several relocation windows: window by window
+-- from the store's cursor (across a merge and a split in the middle of a cycle), and in one foreground sweep past four windows.
+CREATE TEMP TABLE packed_tail (partitions int, mode text, blocks_before bigint, packed_after_steps bigint, blocks bigint, packed_above bigint,
+	clean boolean);
+CREATE FUNCTION pg_temp.packed_above(top bigint) RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN (SELECT count(*) FROM sift._test_f2_partitions('packed_items_idx') p,
+	        LATERAL sift._test_f2_pack_info('packed_items_idx', p.part_id, p.key_lo) i WHERE i.packed AND i.header_blk >= top);
+END
+$$;
+CREATE PROCEDURE pg_temp.packed_tail(partitions int, mode text) LANGUAGE plpgsql AS $$
+DECLARE hole record;
+        meta_filler bigint;
+        fillers bigint[] := '{}';
+        top bigint;
+        blocks_before bigint;
+        packed_after_steps bigint;
+        last record;
+BEGIN
+	CREATE TABLE packed_items (id bigint, label text, value_num bigint) WITH (autovacuum_enabled = false);
+	CREATE INDEX packed_items_idx ON packed_items USING sift_col (id, label, value_num) WITH (key_order = 'id');
+	SELECT * INTO hole FROM sift._test_f2_alloc('packed_items_idx', 1024);
+	PERFORM sift._test_f2_split_many('packed_items_idx', 1, NULL, partitions - 1, 1000);
+	PERFORM sift._test_f2_add_part('packed_items_idx', part_id, key_lo, 40, coalesce(key_lo, 0) + 10, part_id * 1000, 0, 1)
+	FROM sift._test_f2_partitions('packed_items_idx');
+	-- Put the packed pages in a fresh metadata slab, then make room below them.
+	SELECT high_water INTO top FROM sift.space('packed_items_idx');
+	LOOP
+		meta_filler := sift._test_f2_meta_alloc('packed_items_idx');
+		EXIT WHEN meta_filler >= top;
+		fillers := array_append(fillers, meta_filler);
+	END LOOP;
+	PERFORM sift._test_f2_release('packed_items_idx', meta_filler, 1, 'old');
+	PERFORM sift._test_f2_pack_tails('packed_items_idx');
+	PERFORM sift._test_f2_release('packed_items_idx', f, 1, 'old') FROM unnest(fillers) f;
+	PERFORM sift._test_f2_release('packed_items_idx', hole.start, hole.nblocks_out, 'old');
+	COMMIT;
+
+	SELECT relation_blocks INTO blocks_before FROM sift.space('packed_items_idx');
+	IF mode <> 'sweep' THEN
+		FOR step IN 1 .. partitions / 32 + 2 LOOP
+			PERFORM sift._test_f2_tail_relocate('packed_items_idx', true);
+			COMMIT;
+			IF mode = 'reshape' AND step = 1 THEN
+				SELECT part_id, key_lo INTO last FROM sift._test_f2_partitions('packed_items_idx') ORDER BY key_lo DESC NULLS LAST LIMIT 1;
+				PERFORM sift._test_f2_merge('packed_items_idx', part_id, key_lo, last.part_id, last.key_lo)
+				FROM sift._test_f2_partitions('packed_items_idx') WHERE key_lo = last.key_lo - 1000;
+				PERFORM sift._test_f2_split('packed_items_idx', part_id, NULL, 500)
+				FROM sift._test_f2_partitions('packed_items_idx') WHERE key_lo IS NULL;
+				COMMIT;
+			END IF;
+		END LOOP;
+		packed_after_steps := pg_temp.packed_above(top);
+	END IF;
+	PERFORM sift._test_f2_tail_relocate('packed_items_idx');
+	COMMIT;
+	PERFORM sift._test_f2_tail_shrink('packed_items_idx');
+	COMMIT;
+	INSERT INTO packed_tail
+	SELECT partitions, mode, blocks_before, packed_after_steps, relation_blocks, pg_temp.packed_above(top),
+	       sift._test_f2_check('packed_items_idx') LIKE 'parts=' || partitions || ' %' AND sift._test_f2_sweep('packed_items_idx') = 0
+	FROM sift.space('packed_items_idx');
+	DROP TABLE packed_items;
+	COMMIT;
+END
+$$;
+CALL pg_temp.packed_tail(8, 'step');
+CALL pg_temp.packed_tail(40, 'step');
+CALL pg_temp.packed_tail(80, 'step');
+CALL pg_temp.packed_tail(80, 'reshape');
+CALL pg_temp.packed_tail(160, 'sweep');
+SELECT partitions, mode, blocks_before > 1000 AS tail_pinned, packed_after_steps = 0 AS steps_moved_packed,
+       blocks <= 2 * partitions + 16 AS tail_shrunk, packed_above = 0 AS packed_moved, clean
+FROM packed_tail ORDER BY partitions, mode;
+partitions|mode|tail_pinned|steps_moved_packed|tail_shrunk|packed_moved|clean
+8|step|t|t|t|t|t
+40|step|t|t|t|t|t
+80|reshape|t|t|t|t|t
+80|step|t|t|t|t|t
+160|sweep|t||t|t|t
+(5 rows)
 RESET maintenance_work_mem;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;

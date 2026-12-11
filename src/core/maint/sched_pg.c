@@ -653,12 +653,7 @@ sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor
 	sift_maint_begin(table);
 	slot = &table->slot[claim->slot];
 	if (slot->state == SIFT_SLOT_CLAIMED && slot->pid == MyProcPid && slot->gen == claim->gen)
-	{
-		SiftMaintCursor *stored = &table->cursor[claim->slot];
-
-		*stored = !slot->rerun || cursor->compact != 0 ? *cursor : (SiftMaintCursor) {0};
-		stored->rewind |= stored->compact != 0 && slot->rerun && slot->part_id == 0;
-	}
+		sift_maint_cursor_save(slot, &table->cursor[claim->slot], cursor);
 	sift_maint_end(table);
 }
 

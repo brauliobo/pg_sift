@@ -289,9 +289,7 @@ collapse_parallel(SiftMaintShmem *m)
 			d->rerun |= !d_queued;
 			if (!d_queued)
 				d->inherited_failures = Max(d->inherited_failures, s->failures);
-			if (m->cursor[j].compact == 0)
-				m->cursor[j] = (SiftMaintCursor) {0};
-			m->cursor[j].rewind = m->cursor[j].compact != 0;
+			sift_maint_cursor_coalesce(d, &m->cursor[j]);
 			if (d_queued)
 				sift_maint_idx_insert(m, j);
 			dequeue(m, s);
@@ -400,9 +398,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if (reidx)
 			sift_maint_idx_insert(m, i);
 		s->rerun = s->state == SIFT_SLOT_CLAIMED;
-		if (m->cursor[i].compact == 0)
-			m->cursor[i] = (SiftMaintCursor) {0};
-		m->cursor[i].rewind |= m->cursor[i].compact != 0 && s->part_id == 0;
+		sift_maint_cursor_coalesce(s, &m->cursor[i]);
 		return res;
 	}
 	if (m->nqueued + m->nclaimed == SIFT_MAINT_SLOTS)

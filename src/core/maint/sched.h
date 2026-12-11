@@ -269,6 +269,33 @@ typedef struct SiftMaintSlot
 	uint8		pad1;
 } SiftMaintSlot;
 
+static inline bool
+sift_maint_tail_cycle_more(SiftMaintCursor *cursor)
+{
+	bool		more = cursor->active || cursor->rewind;
+
+	if (cursor->key_lo[0] == 0)
+		cursor->rewind = false;
+	return more;
+}
+
+static inline void
+sift_maint_cursor_coalesce(const SiftMaintSlot *slot, SiftMaintCursor *cursor)
+{
+	if (cursor->compact != 0 || (slot->kind == SIFT_MK_TAIL_SHRINK && cursor->active))
+		cursor->rewind |= slot->part_id == 0;
+	else
+		*cursor = (SiftMaintCursor) {0};
+}
+
+static inline void
+sift_maint_cursor_save(const SiftMaintSlot *slot, SiftMaintCursor *stored, const SiftMaintCursor *cursor)
+{
+	*stored = *cursor;
+	if (slot->rerun)
+		sift_maint_cursor_coalesce(slot, stored);
+}
+
 StaticAssertDecl(SIFT_MAINT_L0_WATCHDOG_HITS <= UINT8_MAX, "watchdog hits fit in a slot");
 
 typedef struct SiftMaintLive

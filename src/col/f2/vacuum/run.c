@@ -658,7 +658,7 @@ sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, 
 	if (shrink.standby_skipped)
 		return shrink;
 	sift_maint_stage(SIFT_PHASE_RELOCATE, 0, 0);
-	cursor->active = sift_f2_tail_relocate_step(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false, cursor->key_lo);
+	cursor->active = sift_f2_tail_relocate_step(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false, cursor->key_lo) || cursor->key_lo[0] != 0;
 	sift_derived_request_for_base(rel);
 	sift_maint_stage(SIFT_PHASE_TRUNCATE, 1, 2);
 	return sift_fsm_tail_shrink(rel, false);

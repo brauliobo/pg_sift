@@ -795,13 +795,15 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &cursor);
 					if (shrink.standby_skipped)
 						break;
+					bool more = sift_maint_tail_cycle_more(&cursor);
+
 					if (shrink.lock_skipped)
 					{
 						if (sift_worker_paced())
 							sift_pacer_note_lock_yield(RelationGetRelid(rel));
 						r = SIFT_MSTEP_BUSY;
 					}
-					else if (cursor.active || sift_maint_step_spent(budget))
+					else if (more || sift_maint_step_spent(budget))
 						r = SIFT_MSTEP_MORE;
 					if (cursor.active || claim->cursor.active)
 						sift_maint_set_cursor(claim, &cursor);

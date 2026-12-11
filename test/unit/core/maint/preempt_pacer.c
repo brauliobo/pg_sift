@@ -364,6 +364,36 @@ test_upgrade(void)
 }
 
 static void
+test_tail_cycle_coalescing(void)
+{
+	SiftMaintClaim claim;
+	SiftMaintReq req = {.db = 5,.rel = 1,.kind = SIFT_MK_TAIL_SHRINK,.tier = SIFT_MAINT_TIER_DEFAULT};
+	const int	parts = 4;
+
+	fresh(4);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &req) == SIFT_ENQ_QUEUED);
+	for (int cycle = 0; cycle < 2; cycle++)
+		for (int part = 0; part < parts; part++)
+		{
+			SIFT_CHECK(sift_maint_claim(m, &host, req.db, true, &claim));
+			SIFT_CHECK(claim.rel == req.rel && claim.cursor.key_lo[0] == part);
+			SiftMaintCursor cursor = claim.cursor;
+
+			cursor.active = part + 1 < parts;
+			cursor.key_lo[0] = cursor.active ? part + 1 : 0;
+			if (cycle == 0 && part + 1 < parts)
+				SIFT_CHECK(sift_maint_enqueue(m, &host, &req) == SIFT_ENQ_COALESCED);
+			bool more = sift_maint_tail_cycle_more(&cursor);
+
+			sift_maint_cursor_save(&m->slot[claim.slot], &m->cursor[claim.slot], &cursor);
+			SIFT_CHECK(sift_maint_complete(m, &host, &claim, more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE));
+			if (cycle == 0 && part + 1 < parts)
+				SIFT_CHECK(sift_maint_enqueue(m, &host, &req) == SIFT_ENQ_COALESCED);
+		}
+	SIFT_CHECK(!sift_maint_claim(m, &host, req.db, true, &claim));
+}
+
+static void
 test_rel_has_other(void)
 {
 	SiftMaintClaim c = {0};
@@ -449,6 +479,7 @@ main(void)
 {
 	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
 	test_upgrade();
+	test_tail_cycle_coalescing();
 	test_rel_has_other();
 	test_dynamic_starved_retire_and_handoff();
 	test_p0_signals_yield_when_db_busy();

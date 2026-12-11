@@ -82,7 +82,7 @@ survey_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Pa
 
 /* The standalone tiny parts, and the parts of the packed pages that are less than half in use */
 static PackCand *
-survey(Relation rel, BlockNumber rehome_from, int *n)
+survey(Relation rel, int *n)
 {
 	SiftManifestRead mr = sift_manifest_read_packable(rel);
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift pack survey");
@@ -102,8 +102,7 @@ survey(Relation rel, BlockNumber rehome_from, int *n)
 		{
 			MemoryContext old = MemoryContextSwitchTo(tmp);
 
-			if (!BlockNumberIsValid(rehome_from) || ((parts[p].flags & SIFT_PART_FLAG_PACKED_SLOT) && parts[p].header_blk >= rehome_from))
-				survey_part(rel, &mr.entries[i], &parts[p], &cands, &nc, &cap);
+			survey_part(rel, &mr.entries[i], &parts[p], &cands, &nc, &cap);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
 		}
@@ -116,7 +115,7 @@ survey(Relation rel, BlockNumber rehome_from, int *n)
 
 		for (j = i; j < nc && cands[j].from == cands[i].from; j++)
 			live += MAXALIGN(cands[j].len);
-		if (BlockNumberIsValid(rehome_from) || cands[i].from == InvalidBlockNumber || live < SIFT_PAGE_PAYLOAD / 2)
+		if (cands[i].from == InvalidBlockNumber || live < SIFT_PAGE_PAYLOAD / 2)
 			for (int k = i; k < j; k++)
 				cands[keep++] = cands[k];
 	}
@@ -210,7 +209,7 @@ swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const Sif
 		nupd++;
 		if (cand->from == InvalidBlockNumber)
 			rel_ext[(*nrel)++] = (SiftExtent) {cand->d.header_blk, 1};
-		else if (live != NULL)
+		else
 		{
 			sift_live_packed_set_remove(live, cand->from, cand->d.part_gen);
 			if (sift_packed_unreferenced_in(rel, cand->from, NULL, 0, live))
@@ -307,22 +306,12 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 		}
 		if (nedits > 0)
 		{
-			uint64		committed_ver = 0;
-
-			if (live != NULL)
-				committed_ver = sift_manifest_commit_many(rel, edits, nedits);
-			else
-			{
-				/* Slots outside the current window can still name the source page. */
-				sift_fsm_note_orphans(&rel->rd_locator);
-				for (int i = 0; i < nedits; i++)
-					sift_manifest_commit(rel, &edits[i]);
-			}
+			uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
 			*committed = true;
 			sift_uncommitted_guard_disarm(guard);
 			SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
 
-			if (live != NULL && live->slots != NULL)
+			if (live->slots != NULL)
 			{
 				if (committed_ver == live->version + 1)
 				{
@@ -377,7 +366,7 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, Memory
 	sift_uncommitted_guard_track_blocks(&guard, &blk, 1);
 	PG_TRY();
 	{
-		if (from_packed && live != NULL)
+		if (from_packed)
 		{
 			if (ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
 			{
@@ -396,7 +385,7 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, Memory
 				}
 			}
 		}
-		if (!from_packed || live == NULL || split_locked)
+		if (!from_packed || split_locked)
 			swapped = swap_to_slots(rel, c, n, blk, live, live_cx, &guard, &committed);
 	}
 	PG_CATCH();
@@ -467,7 +456,7 @@ sift_compact_pack_tails(Relation rel)
 	{
 		if (sift_manifest_pack_due(rel))
 		{
-			cands = survey(rel, InvalidBlockNumber, &n);
+			cands = survey(rel, &n);
 			if (n >= SIFT_PACKED_MIN_BATCH)
 			{
 				bins = palloc(n * sizeof(PackBin));
@@ -512,13 +501,13 @@ sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 				MemoryContextSwitchTo(caller);
 				MemoryContextReset(scratch);
 			}
-		qsort(cands, n, sizeof(PackCand), cand_from_cmp);
-		for (int i = 0, j; i < n; i = j)
+		PackBin    *bins = MemoryContextAlloc(live_cx, Max(n, 1) * sizeof(PackBin));
+		int			nbins = assign_bins(cands, n, bins);
+
+		for (int b = 0, at = 0; b < nbins; at += bins[b++].n)
 		{
-			for (j = i + 1; j < n && cands[j].from == cands[i].from; j++)
-				;
 			MemoryContextSwitchTo(scratch);
-			if (pack_bin(rel, cands + i, j - i, t->complete ? &live : NULL, live_cx) > 0)
+			if (pack_bin(rel, cands + at, bins[b].n, &live, live_cx) > 0)
 				(void) sift_fsm_reclaim_exclusive(rel, true);
 			MemoryContextSwitchTo(caller);
 			MemoryContextReset(scratch);
