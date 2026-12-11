@@ -85,10 +85,14 @@ extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
 extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
 extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
 extern const char *sift_cddir_page_check(const char *page);
+extern const char *sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi);
 
 /* The chain of an anchor with a directory: the pages its entries name that the prune (NULL: none) does not leave out */
 extern const char *sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
+
+typedef void (*SiftColDeltaReversePage) (void *arg, const char *page, int depth);
+extern const char *sift_col_delta_walk_reverse(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaReversePage visit, void *arg);
 
 /* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
 extern const char *sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir);

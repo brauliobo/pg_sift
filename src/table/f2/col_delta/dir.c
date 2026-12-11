@@ -162,8 +162,8 @@ grow_blks(BlockNumber *v, int n)
 }
 
 /* The pages of the chain the entries of a directory page count, [*lo, *hi): newest head may grow in place past captured npages */
-static const char *
-dir_page_span(const char *page, int npages, bool newest, int *lo, int *hi)
+const char *
+sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi)
 {
 	const char *why = sift_cddir_page_check(page);
 	const SiftColDeltaDirHdr *h;
@@ -195,7 +195,7 @@ read_dir_chain(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *r
 		CHECK_FOR_INTERRUPTS();
 		why = blk == InvalidBlockNumber ? "the directory of a chain is shorter than its anchor says" : reader->read_dir(reader->ctx, blk, buf);
 		if (why == NULL)
-			why = dir_page_span(buf, anchor->npages, *ndir == 0, &lo, &hi);
+			why = sift_cddir_page_span(buf, anchor->npages, *ndir == 0, &lo, &hi);
 		if (why == NULL && hi != filled)
 			why = "a page of the directory does not hold the pages its anchor counts";
 		if (why != NULL)
@@ -238,7 +238,7 @@ sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageRe
 		CHECK_FOR_INTERRUPTS();
 		why = reader->read_dir(reader->ctx, dir_blks[k], buf);
 		if (why == NULL)
-			why = dir_page_span(buf, anchor->npages, k == 0, &lo, &hi);
+			why = sift_cddir_page_span(buf, anchor->npages, k == 0, &lo, &hi);
 		if (why == NULL && (k == ndir - 1 ? lo > start || hi <= start : lo != next))
 			why = "a page of the directory does not hold the pages its anchor counts";
 		if (why != NULL)

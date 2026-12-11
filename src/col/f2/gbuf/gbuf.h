@@ -253,11 +253,14 @@ typedef struct SiftF2Loc
 /* The row as the parts the manifest lists have it, without writing the stage or the slabs: a row they hold is not found */
 extern bool sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
 
-/* A row of an index that has the address and is not dead, for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes */
+/*
+ * A row that has the address (with live_only, one that is not dead), for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes.
+ * remap looks further, in the same manifest version, when no part holds the address; it may find a row it names without loading it (loc->gb NULL).
+ */
 typedef bool (*SiftF2RowAccept) (const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int row, void *arg);
 struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
-extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
+extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 extern bool sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, uint32 granule, uint16 row, SiftF2Loc *loc);
 
 /* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */

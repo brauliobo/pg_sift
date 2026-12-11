@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "port/pg_crc32c.h"
 #include "utils/memutils.h"
 
@@ -225,4 +226,55 @@ sift_col_delta_watch_release(SiftColDeltaWatchRead *r)
 	if (r->last != NULL)
 		pfree(r->last);
 	*r = (SiftColDeltaWatchRead) {0};
+}
+
+const char *
+sift_col_delta_walk_reverse(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaReversePage visit, void *arg)
+{
+	PGAlignedBlock dir, data;
+	BlockNumber head = anchor->delta_head_blkno;
+	bool		indexed = (anchor->flags & SIFT_CDLA_INDEXED_DIR) != 0;
+	BlockNumber prev = indexed ? InvalidBlockNumber : head;
+
+	for (int depth = anchor->npages; depth > 0;)
+	{
+		int			lo = 0;
+		int			hi = depth;
+		const SiftColDeltaDirEntry *entries = NULL;
+		const char *why;
+
+		if (indexed)
+		{
+			if (head == InvalidBlockNumber)
+				return "the directory of a chain is shorter than its anchor says";
+			why = reader->read_dir(reader->ctx, head, dir.data);
+			if (why == NULL)
+				why = sift_cddir_page_span(dir.data, anchor->npages, depth == anchor->npages, &lo, &hi);
+			if (why != NULL)
+				return why;
+			if (hi != depth)
+				return "a page of the directory does not hold the pages its anchor counts";
+			entries = sift_cddir_page_entries(dir.data);
+			head = sift_cddir_page_hdr(dir.data)->next_dir_blk;
+			if (depth == anchor->npages)
+				prev = entries[hi - lo - 1].blkno;
+		}
+		for (; depth > lo; depth--)
+		{
+			CHECK_FOR_INTERRUPTS();
+			if (prev == InvalidBlockNumber || (indexed && prev != entries[depth - lo - 1].blkno))
+				return "a column delta page does not match its chain";
+			why = reader->read(reader->ctx, prev, data.data);
+			if (why == NULL)
+				why = sift_col_delta_page_check(data.data);
+			if (why != NULL)
+				return why;
+			prev = sift_col_delta_page_hdr(data.data)->prev_blk;
+			why = sift_col_delta_check_link(data.data, depth, depth == 1 ? InvalidBlockNumber : prev);
+			if (why != NULL)
+				return why;
+			visit(arg, data.data, depth);
+		}
+	}
+	return indexed && head != InvalidBlockNumber ? "the directory of a chain is longer than its anchor says" : NULL;
 }

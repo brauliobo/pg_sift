@@ -197,10 +197,10 @@ test_cddir_prefix_and_append_bounds(void)
 	SIFT_CHECK(sift_cddir_page_check(m.newer.data) == NULL);
 
 	/* Newest page allows in-place growth past captured npages, while older page and short newest page fail */
-	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, true, &lo, &hi) == NULL);
+	SIFT_CHECK(sift_cddir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, true, &lo, &hi) == NULL);
 	SIFT_CHECK(lo == SIFT_CDDIR_MAX_ENTRIES && hi == SIFT_CDDIR_MAX_ENTRIES + 1);
-	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 3, true, &lo, &hi) != NULL);
-	SIFT_CHECK(dir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, false, &lo, &hi) == NULL);
+	SIFT_CHECK(sift_cddir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 3, true, &lo, &hi) != NULL);
+	SIFT_CHECK(sift_cddir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, false, &lo, &hi) == NULL);
 	SIFT_CHECK(lo == SIFT_CDDIR_MAX_ENTRIES && hi == SIFT_CDDIR_MAX_ENTRIES + 2);
 	{
 		SiftColDeltaAnchor bad_anchor = anchor;

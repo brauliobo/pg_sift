@@ -457,6 +457,7 @@ tap-shell-col/scope/journal_reindex	1	1	1	1
 tap-shell-col/scope/pair_gain	1	1	1	1
 tap-shell-col/scope/parallel_vacuum	1	1	1	1
 tap-shell-col/scope/reindex_cc_deletes	1	1	1	1
+tap-shell-col/scope/reindex_cc_updates	13	13	13	13
 tap-shell-col/tomb_hold_exit	1	1	1	1
 tap-shell-col/track/heard	1	1	1	1
 tap-shell-col/vacuum/track_snapshot	1	1	1	1

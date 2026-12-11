@@ -24,6 +24,7 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_SCOPE_LOOKUP	41
 #define SIFT_F2_GATE_KLL_VIEW	42	/* a quantile reader took its view of the manifest and has not read the parts */
 #define SIFT_F2_GATE_SCOPE_DELTAS	43	/* routing has a manifest version and is about to check the deltas */
+#define SIFT_F2_GATE_VALIDATE_MOVED	44	/* a concurrent validation found no row written at a candidate's address, before it looks for one moved there */
 
 #define SIFT_F2_GATE_BUILD_SCAN	2	/* a build scans the table: the number of the phase of format major 1 (col/f1/build.h), so a test holds one gate for either format */
 #define SIFT_F2_GATE_BUILD_WRITE	3	/* a build writes a run of parts */

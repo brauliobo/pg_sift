@@ -172,6 +172,13 @@ extern bool sift_cdi_stage_update(const SiftF2DiffEnv *env, struct SiftTxnStage 
 extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail);
 extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 
+/* A concurrent validation's lookups of the addresses the index holds, for the reference snapshot: the moves it sees, kept per partition within work_mem until end */
+struct SiftCdRemapCache;
+typedef struct SiftCdiValidation SiftCdiValidation;
+extern SiftCdiValidation *sift_cdi_validation_begin(Snapshot snapshot);
+extern void sift_cdi_validation_end(SiftCdiValidation *c);
+extern bool sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid);
+
 /*
  * aminsert is told that an UPDATE that is not HOT changed no column of the index (indexUnchanged): the row trigger of track_changes, which stages the update as a record of the chain, then
  * writes the new address of the row and nothing else, without reading a column of either version. The note is of the new version's address and lasts until its trigger takes it or the transaction ends.

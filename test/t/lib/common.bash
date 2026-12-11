@@ -125,7 +125,7 @@ slope_case() { diag "$1"; if [[ $1 == *" PASS" ]]; then ok "${1#SLOPE }"; else n
 # a failed check shows what the test had captured in $out: a hosted run lost the cause of one failure because its log said only which check failed
 check() { local desc=$1; shift; if "$@"; then ok "$desc"; else not_ok "$desc"; [[ -z ${out:-} ]] || diag "what the check read (out):"$'\n'"$(head -n 40 <<<"$out" | cut -c1-240)"; fi; }
 skip() { local n=$1; shift; for _ in $(seq "$n"); do NTEST=$((NTEST + 1)); echo "ok $NTEST # skip $*"; done; }
-bail() { BAILED=1; NFAIL=$((NFAIL + 1)); echo "Bail out! $*"; exit 1; }   # a bail keeps the node logs
+bail() { BAILED=1; not_ok "$*"; plan_close; exit 1; }   # a bail keeps the node logs
 # sed -i in place on GNU and BSD sed (BSD's takes the next word as the suffix)
 sed_i() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
 # build_old REF: sets OLDROOT to the root of the released library REF (scripts/compat/old-lib.sh); the test is skipped when the release cannot be built on this host

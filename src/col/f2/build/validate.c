@@ -16,6 +16,7 @@
 
 #include "col/f2/f2.h"
 #include "col/api/validate.h"
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/store/store.h"
 #include "core/compat.h"
@@ -92,6 +93,7 @@ static void
 scan_candidates(Relation heap, Relation index, TableScanDesc scan, Snapshot build, Candidate candidate, void *arg, pg_atomic_uint64 *total)
 {
 	TupleTableSlot *slot = table_slot_create(heap, NULL);
+	SiftCdiValidation *moves = sift_cdi_validation_begin(scan->rs_snapshot);
 	BlockNumber block_seen = InvalidBlockNumber;
 	BlockNumber root_block = InvalidBlockNumber;
 	OffsetNumber roots[MaxHeapTuplesPerPage];
@@ -103,7 +105,6 @@ scan_candidates(Relation heap, Relation index, TableScanDesc scan, Snapshot buil
 		HeapTuple	tuple = ExecFetchSlotHeapTuple(slot, false, NULL);
 		ItemPointerData root = tuple->t_self;
 		BlockNumber block = ItemPointerGetBlockNumber(&root);
-		SiftF2Loc	loc;
 
 		CHECK_FOR_INTERRUPTS();
 		scanned++;
@@ -135,15 +136,13 @@ scan_candidates(Relation heap, Relation index, TableScanDesc scan, Snapshot buil
 				SIFT_DAMAGE_OTHER_DATA(errmsg("heap-only tuple (%u,%u) has no root in table \"%s\"", block, off, RelationGetRelationName(heap)));
 			ItemPointerSetOffsetNumber(&root, roots[off - 1]);
 		}
-		/* An entry ended after the reference snapshot still covers this root. */
-		if (sift_f2_locate_read(index, sift_f2_store_open(index), sift_f2_tid(&root), sift_f2_gbuf_load, &loc))
-		{
-			sift_f2_gbuf_unref(loc.gb);
+		/* An entry ended after the reference snapshot still covers this root, and so does a row a column delta moved to it. */
+		if (sift_cdi_validation_holds(index, moves, sift_f2_tid(&root)))
 			continue;
-		}
 		if (!candidate(tuple, &root, arg))
 			break;
 	}
+	sift_cdi_validation_end(moves);
 	ExecDropSingleTupleTableSlot(slot);
 	table_endscan(scan);
 	pg_atomic_fetch_add_u64(total, scanned);

@@ -742,10 +742,10 @@ sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntr
 }
 
 bool
-sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
+sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
 {
 	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX,.accept = accept,.accept_arg = arg};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.accept = accept,.accept_arg = arg};
 	bool volatile found;
 
 	for (;;)
@@ -790,7 +790,7 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2
 bool
 sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {
-	return sift_f2_locate_published_if(rel, store, tid, NULL, NULL, NULL, loc);
+	return sift_f2_locate_published_if(rel, store, tid, rel->rd_rel->relkind == RELKIND_INDEX, NULL, NULL, NULL, loc);
 }
 
 bool
