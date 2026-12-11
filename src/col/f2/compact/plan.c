@@ -192,28 +192,38 @@ by_key_hi(const void *a, const void *b)
 	return memcmp((*(const SiftPartDesc *const *) a)->key_hi, (*(const SiftPartDesc *const *) b)->key_hi, SIFT_BOUND_BYTES);
 }
 
+static int
+component_end(const SiftPartDesc *const *at, int start, int n)
+{
+	const uint8 *hi = at[start]->key_hi;
+	int end = start + 1;
+
+	for (; end < n && memcmp(at[end]->key_lo, hi, SIFT_BOUND_BYTES) <= 0; end++)
+		if (memcmp(at[end]->key_hi, hi, SIFT_BOUND_BYTES) > 0)
+			hi = at[end]->key_hi;
+	return end;
+}
+
 static bool
 has_key_range(const SiftPartDesc *d)
 {
 	return d->level == SIFT_MAX_PART_LEVEL && d->key_lo[0] != 0;
 }
 
-bool
-sift_compact_should_reorder(const SiftPartDesc *const *at, int n)
+static bool
+reorder_allowed(int n)
 {
-	const SiftPartDesc **starts, **ends;
+	/* Compressed part sizes cannot bound the space needed to sort decoded rows. */
+	return temp_file_limit < 0 && n >= 16;
+}
+
+static bool
+should_reorder_sorted(const SiftPartDesc *const *starts, int n)
+{
+	const SiftPartDesc **ends = memcpy(palloc(n * sizeof(*ends)), starts, n * sizeof(*ends));
 	int			expired = 0;
 	uint64		depth = 0;
 
-	/* Compressed part sizes cannot bound the space needed to sort decoded rows. */
-	if (temp_file_limit >= 0 || n < 16)
-		return false;
-	for (int i = 0; i < n; i++)
-		if (!has_key_range(at[i]))
-			return false;
-	starts = memcpy(palloc(n * sizeof(*starts)), at, n * sizeof(*starts));
-	ends = memcpy(palloc(n * sizeof(*ends)), at, n * sizeof(*ends));
-	qsort(starts, n, sizeof(*starts), by_key_lo);
 	qsort(ends, n, sizeof(*ends), by_key_hi);
 	for (int i = 0; i < n; i++)
 	{
@@ -221,9 +231,25 @@ sift_compact_should_reorder(const SiftPartDesc *const *at, int n)
 			expired++;
 		depth += i + 1 - expired;
 	}
-	pfree(starts);
 	pfree(ends);
 	return depth >= (uint64) n * 4;
+}
+
+bool
+sift_compact_should_reorder(const SiftPartDesc *const *at, int n)
+{
+	if (!reorder_allowed(n))
+		return false;
+	for (int i = 0; i < n; i++)
+		if (!has_key_range(at[i]))
+			return false;
+	const SiftPartDesc **starts = memcpy(palloc(n * sizeof(*starts)), at, n * sizeof(*starts));
+
+	qsort(starts, n, sizeof(*starts), by_key_lo);
+	bool reorder = should_reorder_sorted(starts, n);
+
+	pfree(starts);
+	return reorder;
 }
 
 /* How many of the first parts fit the budget: at least one */
@@ -373,19 +399,21 @@ plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 	for (int i = 0; i < nparts; i++)
 		if ((taken == NULL || !taken[i]) && has_key_range(&parts[i]) && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && ef_match(ef, parts, &parts[i]))
 			at[n++] = &parts[i];
-	if (!sift_compact_should_reorder(at, n))
+	if (!reorder_allowed(n))
 		return false;
 	qsort(at, n, sizeof(*at), by_key_lo);
-	for (int i = 0; i + 1 < n; i++)
+	for (int i = 0, end; i < n; i = end)
 	{
-		int			fit;
-
-		if (!sift_compact_parts_overlap(at[i], at[i + 1]))
+		end = component_end(at, i, n);
+		if (!reorder_allowed(end - i) || !should_reorder_sorted(at + i, end - i))
 			continue;
-		fit = fit_budget(at + i, n - i, budget, 1);
-		if (fit >= 2)
+		for (int j = i; j + 1 < end; j++)
 		{
-			add_group(out, ngroups, cap, at + i, fit, false, NULL);
+			if (!sift_compact_parts_overlap(at[j], at[j + 1]) || fit_budget(at + j, 2, budget, 1) < 2)
+				continue;
+			int limit = j == i ? end : component_end(at, j, end);
+
+			add_group(out, ngroups, cap, at + j, fit_budget(at + j, limit - j, budget, 1), false, NULL);
 			return true;
 		}
 	}

@@ -155,6 +155,50 @@ test_gap_between_inputs(void)
 	SIFT_CHECK(g != NULL && !g->keep_level && levels_in(&ps, g, 2) == 0);
 }
 
+static void
+test_l1_overlap_singletons(void)
+{
+	Parts ps = {0};
+	int ng;
+
+	for (int i = 0; i < 3; i++)
+	{
+		add_part(&ps, 2, 16 * MB, i * 100, i * 100 + 50);
+		add_part(&ps, 1, MB, i * 100 + 10, i * 100 + 20);
+	}
+	const SiftCompactGroup *g = sift_compact_plan(ps.d, ps.n, BUDGET, 0, &ng);
+
+	SIFT_CHECK(ng == 1 && g[0].keep_level && g[0].n == 3 && levels_in(&ps, &g[0], 1) == 3);
+}
+
+static void
+test_l2_overlap_components(void)
+{
+	const int sizes[] = {8, 48};
+
+	for (int s = 0; s < lengthof(sizes); s++)
+	{
+		Parts ps = {0};
+		int ng;
+
+		for (int i = 0; i < 16; i++)
+			add_part(&ps, 2, MB, i, i + 32);
+		for (int i = 0; i < sizes[s]; i++)
+			add_part(&ps, 2, MB, 100 + i * 2, 100 + i * 2);
+		const SiftCompactGroup *g = sift_compact_plan(ps.d, ps.n, 20 * MB, 0, &ng);
+
+		SIFT_CHECKF(ng == 1 && g[0].n == 16 && g[0].output_bytes == 16 * MB && !g[0].join, "%d disjoint parts", sizes[s]);
+		for (int i = 0; ng > 0 && i < g[0].n; i++)
+			SIFT_CHECK(g[0].gens[i] <= 16);
+		ps.d[0].nbytes = 21 * MB;
+		put_bound(ps.d[0].key_hi, 100);
+		g = sift_compact_plan(ps.d, ps.n, 20 * MB, 0, &ng);
+		SIFT_CHECK(ng == 1 && g[0].n == 15 && g[0].output_bytes == 15 * MB);
+		for (int i = 0; i < g[0].n; i++)
+			SIFT_CHECK(g[0].gens[i] > 1 && g[0].gens[i] <= 16);
+	}
+}
+
 /* The parts of a merge as one part of the last level over their keys */
 static void
 apply(Parts *ps, const SiftCompactGroup *g, uint64 *written)
@@ -537,6 +581,8 @@ main(void)
 	test_chain_of_no_fold();
 	test_group_share();
 	test_gap_between_inputs();
+	test_l1_overlap_singletons();
+	test_l2_overlap_components();
 	test_strays_fit_budget();
 	test_stream_write_amp();
 	return sift_check_summary();
