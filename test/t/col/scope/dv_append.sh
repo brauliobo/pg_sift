@@ -2,15 +2,21 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 ((PG_MAJOR >= 18)) || { echo '1..0 # SKIP EXPLAIN (SIFT) needs PostgreSQL 18'; exit 0; }
 
-plan 5
-node_init dv 1 "autovacuum = off
+plan 12
+
+# run_case NODE OFFSET SHARED_CACHE_KB: the reused DV prefix lives in the backend cache (0 kB) or in shared memory, where
+# another backend reads it while the first one keeps the area attached
+run_case() {
+	local node=$1 kb=$3 b decoded peer peer_out
+	node_init "$node" "$2" "autovacuum = off
 sift.async_maintenance = off
+sift.shared_cache_kb = $kb
 sift.test_create_format1 = off
 sift.test_limits = 'f2_granule_rows=64'"
-node_start dv || bail "start failed"
-export PGHOST="$(node_sock dv)" PGPORT="$(port dv)" PGUSER=postgres PGDATABASE="$(node_db dv)"
+	node_start "$node" || bail "start failed"
+	export PGHOST="$(node_sock "$node")" PGPORT="$(port "$node")" PGUSER=postgres PGDATABASE="$(node_db "$node")"
 
-out=$(sql dv <<'SQL'
+	out=$(sql "$node" <<'SQL'
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 SET maintenance_work_mem = '2MB';
@@ -61,19 +67,34 @@ SELECT pg_current_snapshot() IS NOT NULL AS snapshot_taken \gset
 SELECT check_read('old');
 COMMIT;
 SELECT check_read('fresh');
+\! psql -XAtq -v ON_ERROR_STOP=1 -c "LOAD 'pg_sift'" -c "SELECT check_read('peer')" -c 'DELETE FROM facts WHERE id % 16 = 10' -c "SELECT check_read('peer_append')"
+\if :SHELL_ERROR
+\quit 1
+\endif
 SQL
 ) || bail "fixture failed"
-diag "$out"
-check "all reads use the stored summary and match the stock plan" test "$(awk -F'|' '$2 == "Stored summary" && $4 == "t" {n++} END {print n}' <<<"$out")" = 11
-check "the same DV extent accumulates exactly 64 marks per batch" awk -F'|' '
-	NR == 1 { block = $5 }
-	$5 != block || $6 != 64 * (NR < 10 ? NR : 10) {exit 1}
-	END {if (NR != 11) exit 1}' <<<"$out"
-for b in 4 8; do
-	decoded=$(awk -F'|' -v b="$b" '$1 ~ /^[1-8]$/ && $1 <= b {sum += $3} END {print sum}' <<<"$out")
-	diag "$b appends decoded $decoded rows"
-	check "$b appends decode exactly $((64 * b)) new rows" test "$decoded" = "$((64 * b))"
-done
-check "the old snapshot sees no new deletions and the fresh snapshot decodes only the new batch" \
-	test "$(awk -F'|' '$1 == "old" || $1 == "fresh" {print $1, $3}' <<<"$out")" = $'old 0\nfresh 64'
+	diag "$out"
+	peer_out=$(grep '^peer' <<<"$out")
+	out=$(grep -v '^peer' <<<"$out")
+	check "$node: all reads use the stored summary and match the stock plan" \
+		test "$(awk -F'|' '$2 == "Stored summary" && $4 == "t" {n++} END {print n}' <<<"$out")" = 11
+	check "$node: the same DV extent accumulates exactly 64 marks per batch" awk -F'|' '
+		NR == 1 { block = $5 }
+		$5 != block || $6 != 64 * (NR < 10 ? NR : 10) {exit 1}
+		END {if (NR != 11) exit 1}' <<<"$out"
+	for b in 4 8; do
+		decoded=$(awk -F'|' -v b="$b" '$1 ~ /^[1-8]$/ && $1 <= b {sum += $3} END {print sum}' <<<"$out")
+		diag "$node: $b appends decoded $decoded rows"
+		check "$node: $b appends decode exactly $((64 * b)) new rows" test "$decoded" = "$((64 * b))"
+	done
+	check "$node: the old snapshot sees no new deletions and the fresh snapshot decodes only the new batch" \
+		test "$(awk -F'|' '$1 == "old" || $1 == "fresh" {print $1, $3}' <<<"$out")" = $'old 0\nfresh 64'
+
+	((kb > 0)) && peer=0 || peer=640
+	check "$node: another backend decodes $peer rows, then only the appended batch" \
+		test "$(awk -F'|' '$4 == "t" {print $1, $3}' <<<"$peer_out")" = "peer $peer"$'\npeer_append 64'
+}
+
+run_case dv_local 1 0
+run_case dv_shared 2 131072
 finish

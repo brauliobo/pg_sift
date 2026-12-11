@@ -6,7 +6,7 @@
 #include "postgres.h"
 
 #include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/hot_cache.h"
+#include "col/f2/scope/hot_cache_layout.h"
 #include "col/f2/scope/xstats.h"
 #include "col/f2/store/store.h"
 #include "core/cache_slot.h"
@@ -63,7 +63,7 @@ typedef struct DvSlot
 	HotHead		h;
 	HotVis		mv;
 	SiftDvDeltaKey key;
-	SiftDvDeltaEntry *val;
+	SiftDvDeltaEntry *val;		/* NULL: the settled entry of key lives in shared memory */
 } DvSlot;
 
 typedef struct SlabSlot
@@ -369,23 +369,13 @@ hot_hit(const SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
 static bool
 settled_visible(const HotVis *mv, FullTransactionId snap_xmin)
 {
-	return mv->settled && FullTransactionIdIsValid(snap_xmin) &&
-		(!FullTransactionIdIsValid(mv->settled_after) || FullTransactionIdPrecedes(mv->settled_after, snap_xmin));
+	return mv->settled && sift_delta_settled_visible(mv->settled_after, snap_xmin);
 }
 
 static bool
 mvcc_matches(const HotVis *mv, Snapshot snap, FullTransactionId snap_xmin)
 {
 	return settled_visible(mv, snap_xmin) || sift_snap_vis_equal(&mv->vis, snap);
-}
-
-static bool
-need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
-{
-	return (have.meas_mask & want.meas_mask) == want.meas_mask &&
-		(have.dim_mask & want.dim_mask) == want.dim_mask &&
-		(have.map_mask & want.map_mask) == want.map_mask &&
-		(!want.distinct || have.distinct) && (!want.dim_bins || have.dim_bins);
 }
 
 const char *
@@ -562,21 +552,6 @@ sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint6
 }
 
 static bool
-dv_key_base_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
-{
-	return RelFileLocatorEquals(a->locator, b->locator) &&
-		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
-		RelFileLocatorEquals(a->summary, b->summary) &&
-		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_key == b->excl_key;
-}
-
-static bool
-dv_stamp_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
-{
-	return a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages;
-}
-
-static bool
 dv_same(const SiftCacheSlot *s, const void *key)
 {
 	const DvSlot *e = (const DvSlot *) s;
@@ -584,34 +559,50 @@ dv_same(const SiftCacheSlot *s, const void *key)
 
 	return dv_key_base_eq(&e->key, &v->key) &&
 		((dv_stamp_eq(&e->key, &v->key) && (!e->mv.settled || v->mv.settled)) ||
-		 (e->mv.settled && v->mv.settled && e->key.dv_pages < v->key.dv_pages && need_covers(v->key.need, e->key.need)));
+		 (e->mv.settled && v->mv.settled && e->key.dv_pages < v->key.dv_pages && sift_scope_need_covers(v->key.need, e->key.need)));
 }
 
-static inline void *
-pack_copy(char **p, const void *src, Size bytes)
+static void
+dv_claim(const SiftDvDeltaKey *key, HotVis mv, SiftDvDeltaEntry *val, MemoryContext cx)
 {
-	void	   *dst = *p;
+	const DvSlot claim = {.key = *key,.mv = mv};
+	DvSlot	   *e;
 
-	if (src != NULL)
-		memcpy(dst, src, bytes);
-	else
-		memset(dst, 0, bytes);
-	*p += bytes;
-	return dst;
+	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, &claim, cx)) == NULL)
+		return;
+	e->mv = mv;
+	e->key = *key;
+	e->val = val;
+	hot_commit(&dv_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
 }
 
-static Size
-dv_data_bytes(const SiftDvDeltaEntry *v)
+#ifndef PGSHIM_H
+/* Remember a shared settled entry that can seed the next read after an append */
+static void
+dv_share(const SiftDvDeltaKey *key, FullTransactionId settled_after, uint32 nselected)
 {
-	Size		per_row = sizeof(int64) + ((v->has_time && v->time != NULL) ? sizeof(int64) + 1 : 0);
+	if (nselected > 0 && sift_cache_room(sizeof(DvSlot)))
+		dv_claim(key, (HotVis) {.settled = true,.settled_after = settled_after}, NULL, NULL);
+}
+#endif
 
-	for (uint16 d = 0; d < v->ndims; d++)
-		if (v->dim[d] != NULL)
-			per_row += sizeof(int64);
-	for (uint16 m = 0; m < v->nmeas; m++)
-		if (v->meas[m] != NULL)
-			per_row += sizeof(int64) + 1;
-	return (Size) v->nrows * per_row;
+static const SiftDvDeltaEntry *
+dv_hit(DvSlot *e, FullTransactionId snap_xmin, SiftCachePin **pin)
+{
+#ifndef PGSHIM_H
+	if (e != NULL && e->val == NULL)
+	{
+		const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(&e->key, snap_xmin, pin, NULL);
+
+		if (shm == NULL)
+			sift_pin_cache_drop(&dv_cache, &e->h.slot);
+		else
+			e->h.slot.used = sift_cache_tick();
+		sift_cache_counted(&hot_counts, shm != NULL);
+		return shm;
+	}
+#endif
+	return hot_hit(&dv_cache, e != NULL ? &e->h : NULL, pin) ? e->val : NULL;
 }
 
 const SiftDvDeltaEntry *
@@ -619,138 +610,81 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 {
 	DvSlot	   *hit = NULL;
 	DvSlot	   *prefix = NULL;
+	const SiftDvDeltaEntry *v;
 
-	*exact = true;
 #ifndef PGSHIM_H
-	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin, pin);
+	FullTransactionId settled_after;
 
-	if (shm != NULL)
+	if ((v = sift_scope_dv_shm_get(key, snap_xmin, pin, &settled_after)) != NULL)
 	{
 		SIFT_XS_CACHE(dv_delta, true);
-		return shm;
+		*exact = true;
+		dv_share(key, settled_after, v->nselected);
+		return v;
 	}
 #endif
 	for (int i = 0; hit == NULL && i < HOT_DV_SLOTS; i++)
 	{
 		DvSlot	   *e = &dv_slots[i];
 
-		if (!sift_cache_slot_live(&e->h.slot) || !dv_key_base_eq(&e->key, key) || !need_covers(e->key.need, key->need))
+		if (!sift_cache_slot_live(&e->h.slot) || !dv_key_base_eq(&e->key, key) || !sift_scope_need_covers(e->key.need, key->need))
 			continue;
 		if (dv_stamp_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
 			hit = e;
-		else if (e->val->nselected > 0 && e->key.dv_pages < key->dv_pages && settled_visible(&e->mv, snap_xmin) &&
-				 (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
+		else if ((e->val == NULL || e->val->nselected > 0) && e->key.dv_pages < key->dv_pages &&
+				 settled_visible(&e->mv, snap_xmin) && (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
 			prefix = e;
 	}
-	SIFT_XS_CACHE(dv_delta, hit != NULL);
-	*exact = hit != NULL;
-	if (hit == NULL)
-		hit = prefix;
-	return hot_hit(&dv_cache, hit != NULL ? &hit->h : NULL, pin) ? hit->val : NULL;
+	v = dv_hit(hit != NULL ? hit : prefix, snap_xmin, pin);
+	*exact = hit != NULL && v != NULL;
+	SIFT_XS_CACHE(dv_delta, *exact);
+	return v;
 }
 
 void
 sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val)
 {
-	const Size	dbytes = dv_data_bytes(val);
-	const Size	selected_bytes = (Size) val->nselected * sizeof(uint64);
-	const Size	sz = MAXALIGN(sizeof(*val)) + selected_bytes + dbytes;
-	const uint32 n = val->nrows;
+	const SiftDeltaLayout layout = sift_delta_layout(val, NULL);
+	const Size	dbytes = sift_delta_bytes(&layout, false);
+	const Size	sz = MAXALIGN(sizeof(*val)) + dbytes;
 	MemoryContext cx,
 				old;
 	SiftDvDeltaEntry *v;
 	HotVis		mv;
-	DvSlot	   *e;
 
 #ifndef PGSHIM_H
-	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes) && selected_bytes == 0)
+	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes))
+	{
+		dv_share(key, settled_after, val->nselected);
 		return;
+	}
 #endif
 	if (!sift_cache_room(sz))
 		return;
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope dv delta");
 	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
-	{
-		char	   *buf = palloc(sz);
-		char	   *p = buf + MAXALIGN(sizeof(*v));
-
-		v = (SiftDvDeltaEntry *) buf;
-		*v = (SiftDvDeltaEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.has_time = val->has_time};
-		if (selected_bytes > 0)
-		{
-			v->nselected = val->nselected;
-			v->selected = pack_copy(&p, val->selected, selected_bytes);
-		}
-		if (n > 0)
-		{
-			const Size	n8 = (Size) n * sizeof(int64);
-
-			v->member = pack_copy(&p, val->member, n8);
-			if (val->has_time && val->time != NULL)
-				v->time = pack_copy(&p, val->time, n8);
-			for (uint16 d = 0; d < val->ndims; d++)
-				if (val->dim[d] != NULL)
-					v->dim[d] = pack_copy(&p, val->dim[d], n8);
-			for (uint16 m = 0; m < val->nmeas; m++)
-				if (val->meas[m] != NULL)
-					v->meas[m] = pack_copy(&p, val->meas[m], n8);
-			if (val->has_time && val->time != NULL)
-				v->time_null = pack_copy(&p, val->time_null, n);
-			for (uint16 m = 0; m < val->nmeas; m++)
-				if (val->meas[m] != NULL)
-					v->meas_null[m] = pack_copy(&p, val->meas_null[m], n);
-		}
-	}
+	v = palloc(sz);
+	memset(v, 0, sizeof(*v));
+	sift_delta_payload(&layout, v, NULL, (char *) v + MAXALIGN(sizeof(*v)), val, NULL);
 	MemoryContextSwitchTo(old);
-	const DvSlot claim = {.key = *key,.mv = mv};
-
-	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, &claim, cx)) == NULL)
-		return;
-	e->mv = mv;
-	e->key = *key;
-	e->val = v;
-	hot_commit(&dv_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
+	dv_claim(key, mv, v, cx);
 }
 
 static bool
 slab_key_eq(const SiftSlabCacheKey *a, const SiftSlabCacheKey *b)
 {
-	return RelFileLocatorEquals(a->locator, b->locator) &&
-		a->part_id == b->part_id && a->slab_blk == b->slab_blk &&
+	return slab_key_base_eq(a, b) &&
 		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
 		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
 		a->keyed == b->keyed && (!a->keyed || a->scope_key == b->scope_key) &&
-		need_covers(a->need, b->need) && need_covers(b->need, a->need) &&
-		a->slab_lsn == b->slab_lsn && a->slab_count == b->slab_count && a->slab_pages == b->slab_pages &&
-		a->pend_del_blk == b->pend_del_blk && a->pd_lsn == b->pd_lsn &&
-		a->pd_count == b->pd_count && a->pd_pages == b->pd_pages &&
-		RelFileLocatorEquals(a->summary, b->summary) &&
-		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_leaf == b->excl_leaf;
+		sift_scope_need_covers(a->need, b->need) && sift_scope_need_covers(b->need, a->need);
 }
 
 static bool
 slab_same(const SiftCacheSlot *s, const void *key)
 {
 	return slab_key_eq(&((const SlabSlot *) s)->key, key);
-}
-
-static Size
-slab_data_bytes(const SiftSlabCacheEntry *v)
-{
-	Size		per_row = sizeof(int64) + sizeof(uint64) + sizeof(uint32) + (v->granule != NULL ? sizeof(uint32) : 0) +
-		((v->has_time && v->time != NULL) ? sizeof(int64) + 1 : 0);
-
-	for (uint8 q = 1; q < v->nrings; q++)
-		if (v->ring[q - 1] != NULL)
-			per_row += sizeof(int64) + 1;
-	for (uint16 d = 0; d < v->ndims; d++)
-		if (v->dim[d] != NULL)
-			per_row += sizeof(int64);
-	for (uint16 m = 0; m < v->nmeas; m++)
-		if (v->meas[m] != NULL)
-			per_row += sizeof(int64) + 1;
-	return (Size) v->nrows * per_row;
 }
 
 const SiftSlabCacheEntry *
@@ -781,9 +715,9 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 void
 sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftSlabCacheEntry *val)
 {
-	const Size	dbytes = slab_data_bytes(val);
+	const SiftDeltaLayout layout = sift_delta_layout(&val->columns, val);
+	const Size	dbytes = sift_delta_bytes(&layout, true);
 	const Size	sz = MAXALIGN(sizeof(*val)) + dbytes;
-	const uint32 n = val->nrows;
 	MemoryContext cx,
 				old;
 	SiftSlabCacheEntry *v;
@@ -799,44 +733,15 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope slab delta");
 	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
-	{
-		/* check-memory: allow bounded by SIFT_SLAB_CACHE_MAX_ROWS and sift_cache_room */
-		char	   *buf = palloc(sz);
-		char	   *p = buf + MAXALIGN(sizeof(*v));
-
-		v = (SiftSlabCacheEntry *) buf;
-		*v = (SiftSlabCacheEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.nrings = val->nrings,.has_time = val->has_time,
-			.is_href = val->is_href,.exact = val->exact,.time_min = val->time_min,.time_max = val->time_max};
-		if (n > 0)
-		{
-			const Size	n8 = (Size) n * sizeof(int64);
-
-			v->member = pack_copy(&p, val->member, n8);
-			v->tid = pack_copy(&p, val->tid, n8);
-			if (val->has_time && val->time != NULL)
-				v->time = pack_copy(&p, val->time, n8);
-			for (uint8 q = 1; q < val->nrings; q++)
-				if (val->ring[q - 1] != NULL)
-					v->ring[q - 1] = pack_copy(&p, val->ring[q - 1], n8);
-			for (uint16 d = 0; d < val->ndims; d++)
-				if (val->dim[d] != NULL)
-					v->dim[d] = pack_copy(&p, val->dim[d], n8);
-			for (uint16 m = 0; m < val->nmeas; m++)
-				if (val->meas[m] != NULL)
-					v->meas[m] = pack_copy(&p, val->meas[m], n8);
-			v->raw_row = pack_copy(&p, val->raw_row, (Size) n * sizeof(uint32));
-			if (val->granule != NULL)
-				v->granule = pack_copy(&p, val->granule, (Size) n * sizeof(uint32));
-			if (val->has_time && val->time != NULL)
-				v->time_null = pack_copy(&p, val->time_null, n);
-			for (uint8 q = 1; q < val->nrings; q++)
-				if (val->ring[q - 1] != NULL)
-					v->ring_null[q - 1] = pack_copy(&p, val->ring_null[q - 1], n);
-			for (uint16 m = 0; m < val->nmeas; m++)
-				if (val->meas[m] != NULL)
-					v->meas_null[m] = pack_copy(&p, val->meas_null[m], n);
-		}
-	}
+	/* check-memory: allow bounded by SIFT_SLAB_CACHE_MAX_ROWS and sift_cache_room */
+	v = palloc(sz);
+	memset(v, 0, sizeof(*v));
+	v->nrings = val->nrings;
+	v->is_href = val->is_href;
+	v->exact = val->exact;
+	v->time_min = val->time_min;
+	v->time_max = val->time_max;
+	sift_delta_payload(&layout, &v->columns, v, (char *) v + MAXALIGN(sizeof(*v)), &val->columns, val);
 	MemoryContextSwitchTo(old);
 	if ((e = (SlabSlot *) hot_claim(&slab_cache, slab_same, key, cx)) == NULL)
 		return;
@@ -872,7 +777,7 @@ sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransact
 	{
 		LiveCubeSlot *e = &live_slots[i];
 
-		if (sift_cache_slot_live(&e->h.slot) && live_key_base_eq(&e->key, key) && need_covers(e->key.need, key->need) && mvcc_matches(&e->mv, snap, snap_xmin))
+		if (sift_cache_slot_live(&e->h.slot) && live_key_base_eq(&e->key, key) && sift_scope_need_covers(e->key.need, key->need) && mvcc_matches(&e->mv, snap, snap_xmin))
 			hit = e;
 	}
 	SIFT_XS_CACHE(live_cube, hit != NULL);

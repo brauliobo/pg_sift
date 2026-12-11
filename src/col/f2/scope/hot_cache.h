@@ -39,26 +39,29 @@ typedef struct SiftDvDeltaKey
 	SiftScopeNeedMask need;
 } SiftDvDeltaKey;
 
+#define SIFT_DELTA_COLUMNS \
+	uint32		nrows; \
+	uint32		nselected; \
+	uint64	   *selected; \
+	uint16		nmeas; \
+	uint16		ndims; \
+	bool		has_time; \
+	int64	   *member; \
+	int64	   *time; \
+	uint8	   *time_null; \
+	int64	   *dim[SIFT_SCOPE_DIMS_CAP]; \
+	int64	   *meas[SIFT_SCOPE_MEAS_CAP]; \
+	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP]
+
 typedef struct SiftDvDeltaEntry
 {
-	uint32		nrows;
-	uint32		nselected;
-	uint64	   *selected;
-	uint16		nmeas;
-	uint16		ndims;
-	bool		has_time;
-	int64	   *member;
-	int64	   *time;
-	uint8	   *time_null;
-	int64	   *dim[SIFT_SCOPE_DIMS_CAP];
-	int64	   *meas[SIFT_SCOPE_MEAS_CAP];
-	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP];
+	SIFT_DELTA_COLUMNS;
 } SiftDvDeltaEntry;
 
 /* Every hit returns a pin released on context reset or by sift_pin_cache_unpin. */
 extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, bool *exact);
 extern void sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val);
-extern const SiftDvDeltaEntry *sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin, SiftCachePin **pin);
+extern const SiftDvDeltaEntry *sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin, SiftCachePin **pin, FullTransactionId *settled_after);
 extern bool sift_scope_dv_shm_put(const SiftDvDeltaKey *key, FullTransactionId settled_after, const SiftDvDeltaEntry *v, Size dbytes);
 
 /* MVCC-safe per-L0-slab live-row + extra-ring mini-delta cache */
@@ -100,27 +103,27 @@ typedef struct SiftSlabExact
 
 typedef struct SiftSlabCacheEntry
 {
-	uint32		nrows;
-	uint16		nmeas;
-	uint16		ndims;
+	union
+	{
+		SiftDvDeltaEntry columns;
+		struct
+		{
+			SIFT_DELTA_COLUMNS;
+		};
+	};
 	uint8		nrings;
-	bool		has_time;
 	bool		is_href;
 	SiftSlabExact exact;
 	int64		time_min;
 	int64		time_max;
-	int64	   *member;
 	uint64	   *tid;
 	uint32	   *raw_row;
 	uint32	   *granule;
-	int64	   *time;
-	uint8	   *time_null;
 	int64	   *ring[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	uint8	   *ring_null[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
-	int64	   *dim[SIFT_SCOPE_DIMS_CAP];
-	int64	   *meas[SIFT_SCOPE_MEAS_CAP];
-	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP];
 } SiftSlabCacheEntry;
+
+#undef SIFT_DELTA_COLUMNS
 
 /* Pinned like sift_scope_dv_delta_get */
 extern const SiftSlabCacheEntry *sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
