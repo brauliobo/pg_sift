@@ -67,6 +67,7 @@ typedef struct SiftDerivedBuild
 	void	   *am_state;
 	int         capacity;
 	uint64      budget;
+	struct SiftMemTracker *mem;	/* the share of a participant of a parallel build: measured as each record is appended */
 	uint64      publication_cost;
 	bool        publication_admitted;
 	uint64      base_rows_rescanned;

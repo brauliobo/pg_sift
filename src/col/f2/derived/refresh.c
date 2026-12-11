@@ -63,6 +63,8 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 {
 	SiftDerivedLedger *l = &build->ledger;
 
+	if (build->mem != NULL)
+		(void) sift_mem_used(build->mem);
 	if (l->n == build->capacity)
 	{
 		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);

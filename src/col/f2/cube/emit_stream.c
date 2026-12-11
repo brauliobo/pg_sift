@@ -18,7 +18,6 @@
 
 struct SiftEmitStream
 {
-	MemoryContext caller_mcxt;
 	MemoryContext mcxt;
 	MemoryContext peak_root;
 	uint64	   *peak_bytes;
@@ -297,7 +296,6 @@ emit_stream_alloc_init(MemoryContext caller, bool wide, uint32 nrings,
 		desc_limit = sec_limit;
 	}
 
-	st->caller_mcxt = caller;
 	st->mcxt = mcxt;
 	st->desc_limit = desc_limit;
 	st->shard_mode = shard_mode;
@@ -529,18 +527,15 @@ sift_emit_stream_key_begin(SiftEmitStream *st)
 void
 sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr)
 {
-	MemoryContext prev_cx;
 	SiftScopeL1Node d;
 	uint32		hi = 0;
 
 	SIFT_INVARIANT(st->in_key, "scope emit stream: l1_node without key_begin");
-	prev_cx = MemoryContextSwitchTo(st->caller_mcxt);
 	sift_emit_l1_node(st->out, st->l1_start, st->nnodes, st->nkeys, nr, &d, &hi, &st->l1_off64);
 	sift_emit_stream_stitch_l1_desc(st, &d, hi, st->l1_off64);
 	st->key_l1_count++;
 	if ((st->key_l1_count & 15) == 0 || st->key_l1_count == 1)
 		stream_sample_peak(st);
-	MemoryContextSwitchTo(prev_cx);
 }
 
 static void

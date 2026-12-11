@@ -17,12 +17,14 @@
 
 #include "core/host.h"
 #include "core/memtrack.h"
+#include "core/shm/budget.h"
 #include "core/sift.h"
 #include "core/test_guc.h"
 
 PG_FUNCTION_INFO_V1(sift_test_mem_highwater);
 PG_FUNCTION_INFO_V1(sift_test_mem_kinds_fn);
 PG_FUNCTION_INFO_V1(sift_test_mem_trace_fn);
+PG_FUNCTION_INFO_V1(sift_test_mem_admitted);
 
 #define MARK_NAMES 256
 #define ASSERT_PCT 115
@@ -333,6 +335,13 @@ sift_test_mem_highwater(PG_FUNCTION_ARGS)
 			}
 		}
 	return (Datum) 0;
+}
+
+/* sift._test_mem_admitted(): the bytes of sift.max_server_memory_usage the trackers of this backend hold admitted */
+Datum
+sift_test_mem_admitted(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64((int64) sift_shm_mem_admitted());
 }
 
 /* sift._test_mem_trace() returns setof (scope text, seq int8, kind text, bytes int8): the samples of the trace of each tracker (sift.test_mem_trace), a row "(tree)" with the whole tree and one for each of its largest kinds */

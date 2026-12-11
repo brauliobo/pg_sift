@@ -746,7 +746,7 @@ shard_convert_l1_off64(const char *name, uint64 *shard_len, uint32 local_hi_val)
 	rawbuf_append(&raw, &ft, sizeof(ft));
 	ent->buf.len = 0;
 	f = mock_bf_alloc(ent, true);
-	sift_lz4w_init(&lw, f);
+	sift_lz4w_init(&lw, f, CurrentMemoryContext);
 	sift_lz4w_write(&lw, raw.data, raw.len);
 	*shard_len = sift_lz4w_finish(&lw);
 	mock_bf_close(f);

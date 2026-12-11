@@ -527,6 +527,14 @@ sift_shm_mem_admit(Size bytes)
 	}
 }
 
+#ifdef SIFT_TESTING
+Size
+sift_shm_mem_admitted(void)
+{
+	return (Size) Max(local_admitted, 0);
+}
+#endif
+
 void
 sift_shm_mem_release(Size bytes)
 {

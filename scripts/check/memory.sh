@@ -13,6 +13,9 @@
 #     documents, units, slots, keys, entries, postings or blocks: the allocation that follows the table is the one that fails a build of hundreds of millions of rows
 #     at 1 GB ("invalid memory alloc request size", 16 bytes a row in one segment). Bound it by a memory budget, say what bounds the count: `check-memory: allow <why>` on the line
 #     or the line above, or `check-memory: allow-allocs <why>` in the first 40 lines of a file whose arrays all follow one unit, one plan or one query.
+#   - an append callback of a SiftScopeWrite (`f(void *arg, const void *bytes, uint64 len)`) runs under whatever context its caller has, which may be reset between two
+#     writes (the map discovery of a parallel scope build resets one per part): it and every function of its file it reaches allocate in the context the writer took at
+#     init (MemoryContextAlloc(w->mcxt, ...), or after MemoryContextSwitchTo in the same function), never in CurrentMemoryContext (palloc, BufFileCreate*, initStringInfo, psprintf).
 #   - a plain palloc/repalloc/MemoryContextAlloc of a data_len: the record of a granule may be over 1 GB, so it takes MemoryContextAllocHuge (or is read in slices, col/f2/gbuf/slice.c).
 #   - the memory budget rules of the three-budget model (core/memtrack.h, core/cachebudget.h), each counted for every file against scripts/check/memory-static.allow (rule, file, the
 #     sites the file has today): a file over its count, or a file with sites and no row, fails; a count above what the file has fails too, so that a clean-up lowers the row.
@@ -71,6 +74,61 @@ MESSAGES = {
     "rowbuf_notrim": "{n} sift_rowbuf_new() site(s) in a file that never calls sift_mem_release_os() (scripts/check/memory-static.allow allows {have}): return the memory of every flushed batch to the OS",
 }
 held = re.compile(r"\bSiftColRel\s*\*\s*\w+\s*=\s*sift_col_rel\(")
+APPEND_CB = re.compile(r"^(\w+)\(void \*\w+, const void \*\w+, uint64 \w+\)$")
+FUNC_DEF = re.compile(r"^(\w+)\(.*\)?$")
+CALL = re.compile(r"\b(\w+)\s*\(")
+LVALUE = r"\w+(?:(?:->|\.)\w+)*"
+SWITCH = re.compile(rf"(?:\b({LVALUE})\s*=\s*)?\bMemoryContextSwitchTo\(\s*({LVALUE})\s*\)")
+SAVE_CURRENT = re.compile(rf"\b({LVALUE})\s*=\s*CurrentMemoryContext\b")
+CURRENT_ALLOC = re.compile(
+    r"\b(?:(?:palloc0?(?:_array|_object)?|repalloc0?(?:_array)?|pstrdup|BufFileCreate\w*|makeStringInfo|initStringInfo|psprintf)\s*\("
+    r"|MemoryContextAlloc\w*\s*\(\s*CurrentMemoryContext\b)"
+)
+
+
+def functions(lines):
+    out, name, start = {}, None, 0
+    for i, line in enumerate(lines):
+        m = FUNC_DEF.match(line)
+        if m and i + 1 < len(lines) and lines[i + 1] == "{" and name is None:
+            name, start = m.group(1), i
+        elif name is not None and line == "}":
+            out[name] = (start, i)
+            name = None
+    return out
+
+
+def append_allocs(rel, lines):
+    funcs = functions(lines)
+    todo = [n for n, (s, _) in funcs.items() if APPEND_CB.match(lines[s])]
+    roots, seen, bad = dict.fromkeys(todo, None), set(), []
+    for n in todo:
+        roots[n] = n
+    while todo:
+        n = todo.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        s, e = funcs[n]
+        switched, held = False, {}
+        for i in range(s + 2, e):
+            code = code_of(lines[i])
+            if "check-memory: allow" in lines[i] or "check-memory: allow" in lines[i - 1]:
+                continue
+            for var in SAVE_CURRENT.findall(code):
+                held[var] = switched
+            for var, to in SWITCH.findall(code):
+                if var:
+                    held[var] = switched
+                switched = held.get(to, to != "CurrentMemoryContext" or switched)
+            if CURRENT_ALLOC.search(code) and not switched:
+                bad.append(f"{rel}:{i + 1}: {n} allocates in CurrentMemoryContext on the path of the append callback {roots[n]}: a writer runs under the context of each caller, "
+                           "which may be reset before its next write; allocate in the context the writer took at init (MemoryContextAlloc(w->mcxt, ...) or MemoryContextSwitchTo(w->mcxt))")
+            for c in CALL.findall(code):
+                if c in funcs and c not in seen:
+                    roots.setdefault(c, roots[n])
+                    todo.append(c)
+    return bad
 
 
 def code_of(line):
@@ -90,6 +148,8 @@ def scan(src, allow=None, strict=False):
                 lines = f.read().split("\n")
             files += 1
             allocs_ok = any("check-memory: allow-allocs" in l for l in lines[:40])
+            if name.endswith(".c"):
+                bad += append_allocs(rel, lines)
             budgeted = bool(ROWBUF_BUDGET.search("\n".join(code_of(l) for l in lines)))
             trims = any("sift_mem_release_os" in code_of(l) for l in lines)
             for i, line in enumerate(lines):
@@ -199,8 +259,19 @@ def selftest():
         "t.c": "q = palloc_array(uint32, ntuples);\n",
         "u.c": "rec = palloc(gd->data_len);\n",
         "v.c": "rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);\n",
+        "w1.c": "static void\nflush(W *w)\n{\n\tw->buf = palloc(8);\n}\n\nvoid\nw_write(void *arg, const void *bytes, uint64 len)\n{\n\tflush(arg);\n}\n",
+        "w2.c": "void\nw_write(void *arg, const void *bytes, uint64 len)\n{\n\tW *w = arg;\n\tMemoryContext old = MemoryContextSwitchTo(w->mcxt);\n\n"
+                "\tw->file = BufFileCreateTemp(false);\n\tMemoryContextSwitchTo(old);\n\tw->buf = MemoryContextAlloc(w->mcxt, 8);\n}\n\nvoid\nw_open(W *w)\n{\n\tw->buf = palloc(8);\n}\n",
+        "w4.c": "void\nw_write(void *arg, const void *bytes, uint64 len)\n{\n\tW *w = arg;\n\tMemoryContext old = MemoryContextSwitchTo(w->mcxt);\n\n"
+                "\tw->file = BufFileCreateTemp(false);\n\tMemoryContextSwitchTo(old);\n\tw->data = palloc(8);\n}\n",
+        "w5.c": "void\nw_write(void *arg, const void *bytes, uint64 len)\n{\n\tW *w = arg;\n\n"
+                "\tw->old = MemoryContextSwitchTo(w->mcxt);\n\tMemoryContextSwitchTo(w->old);\n\tw->data = palloc(8);\n}\n",
+        "w3.c": "void\nw_write(void *arg, const void *bytes, uint64 len)\n{\n\tW *w = arg;\n\n\tif (w->file == NULL)\n\t\tw->file = BufFileCreateFileSet(w->fs, w->name);\n}\n",
     }
-    want = {"col/other.c", "a.c", "f.c", "p.c", "t.c", "u.c"}
+    extra_allocs = ("palloc_object(int)", "palloc0_object(int)", 'pstrdup("text")', "repalloc(w->buf, 8)")
+    for i, alloc in enumerate(extra_allocs):
+        cases[f"alloc{i}.c"] = f"void\nw_write(void *arg, const void *bytes, uint64 len)\n{{\n\tw->buf = {alloc};\n}}\n"
+    want = {"col/other.c", "a.c", "f.c", "p.c", "t.c", "u.c", "w1.c", "w3.c", "w4.c", "w5.c", *(f"alloc{i}.c" for i in range(len(extra_allocs)))}
     with tempfile.TemporaryDirectory() as d:
         for name, text in cases.items():
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)

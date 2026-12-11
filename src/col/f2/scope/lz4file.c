@@ -17,9 +17,9 @@ typedef struct SiftLz4Footer
 } SiftLz4Footer;
 
 void
-sift_lz4w_init(SiftLz4Writer *w, BufFile *f)
+sift_lz4w_init(SiftLz4Writer *w, BufFile *f, MemoryContext mcxt)
 {
-	sift_scope_spill_init(w, f, CurrentMemoryContext, "scope summary");
+	sift_scope_spill_init(w, f, mcxt, "scope summary");
 }
 
 void

@@ -10,7 +10,7 @@
 typedef SiftScopeSpill SiftLz4Writer;
 typedef SiftScopeSpill SiftLz4Reader;
 
-extern void sift_lz4w_init(SiftLz4Writer *w, BufFile *f);
+extern void sift_lz4w_init(SiftLz4Writer *w, BufFile *f, MemoryContext mcxt);
 extern void sift_lz4w_write(void *arg, const void *bytes, uint64 len);
 /* Flushes final block and trailer; returns total physical bytes written to f */
 extern uint64 sift_lz4w_finish(SiftLz4Writer *w);

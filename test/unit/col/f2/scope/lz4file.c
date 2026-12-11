@@ -117,7 +117,7 @@ main(void)
 
 	for (int i = 0; i < RAW_LEN; i++)
 		raw[i] = (char) (i % 61);
-	sift_lz4w_init(&w, f);
+	sift_lz4w_init(&w, f, CurrentMemoryContext);
 	sift_lz4w_write(&w, raw, RAW_LEN);
 	disk_len = sift_lz4w_finish(&w);
 	sift_lz4r_open(&reader, f, disk_len);

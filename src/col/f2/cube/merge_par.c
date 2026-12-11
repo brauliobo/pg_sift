@@ -266,7 +266,7 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 			SiftLz4Writer lz4w;
 
 			f = BufFileCreateFileSet(&fs->fs, name);
-			sift_lz4w_init(&lz4w, f);
+			sift_lz4w_init(&lz4w, f, wcx);
 			wr = (SiftScopeWrite) {.append = sift_lz4w_write, .arg = &lz4w, .len = 0};
 			st = sift_emit_stream_shard_begin(&wr, plan->wide, plan->nrings, has_time, has_excl, shard_lim);
 			sift_scope_merge_key_range(job, plan->slice_base, plan->depth, plan->nrings,

@@ -3,6 +3,7 @@
 #include "access/genam.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "common/int.h"
 #include "optimizer/optimizer.h"
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
@@ -11,6 +12,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/derived/span.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
@@ -28,6 +30,8 @@ typedef struct DerivedParallel
 	Oid         refresh_heap;
 	int         n;
 	int         nranges;
+	int         span_participants;
+	uint64      span_granules;
 	Size        range_bytes;
 	uint64      budget;
 	uint32      record_cap;
@@ -79,6 +83,167 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 		sift_f2_progress_part_done(index, parts[at].part.nrows);
 	}
 	MemoryContextDelete(cx);
+}
+
+static bool
+can_split(const SiftDerivedSourcePart *part)
+{
+	return part->part.ngranules > 0 && !part->patched && part->part.dv_blk == InvalidBlockNumber;
+}
+
+typedef struct SpanPlan
+{
+	uint64	   *loads;
+	int		   *owner;
+	uint64		spanned;
+} SpanPlan;
+
+static int
+least_loaded(const uint64 *loads, int participants)
+{
+	int at = 0;
+
+	for (int p = 1; p < participants; p++)
+		if (loads[p] < loads[at])
+			at = p;
+	return at;
+}
+
+/* Parts that cannot split first, largest first; the others in part order */
+static int
+span_order_cmp(const void *a, const void *b, void *arg)
+{
+	const SiftDerivedSourcePart *parts = arg;
+	const int i = *(const int *) a;
+	const int j = *(const int *) b;
+	const bool split_i = can_split(&parts[i]);
+
+	if (split_i != can_split(&parts[j]))
+		return split_i ? 1 : -1;
+	if (!split_i && parts[i].part.ngranules != parts[j].part.ngranules)
+		return pg_cmp_u32(parts[j].part.ngranules, parts[i].part.ngranules);
+	return pg_cmp_s32(i, j);
+}
+
+/*
+ * Parts that cannot split go whole, largest first, each to the least loaded participant (LPT). A splittable part goes whole there
+ * when that keeps it within cap; the granules of the others (owner -1) fill every participant to one level, at most the even share.
+ * No participant passes cap unless the parts that cannot split do: then the bound is max(cap, (U + (P - 1) * u) / P) for P
+ * participants, U granules in parts that cannot split and the largest such part of u (the last part placed on the most loaded
+ * participant found it at most at the mean of the others). A single part over cap alone sets max(u, cap).
+ */
+static SpanPlan
+plan_spans(const DerivedParallel *sh, const SiftDerivedSourcePart *parts)
+{
+	const int participants = sh->span_participants;
+	SpanPlan plan = {palloc0_array(uint64, participants), palloc_array(int, sh->n), 0};
+	int *order = palloc_array(int, sh->n);
+	uint64 total = 0;
+
+	for (int i = 0; i < sh->n; i++)
+	{
+		total += Max(parts[i].part.ngranules, 1);
+		order[i] = i;
+	}
+	qsort_arg(order, sh->n, sizeof(*order), span_order_cmp, (void *) parts);
+
+	const uint64 share = (total + participants - 1) / participants;
+	const uint64 cap = Min((total + 1) / 2, share + share / 2);
+
+	for (int k = 0; k < sh->n; k++)
+	{
+		const int i = order[k];
+		const uint64 load = Max(parts[i].part.ngranules, 1);
+		const int at = least_loaded(plan.loads, participants);
+
+		plan.owner[i] = can_split(&parts[i]) && plan.loads[at] + load > cap ? -1 : at;
+		if (plan.owner[i] < 0)
+			plan.spanned += load;
+		else
+			plan.loads[at] += load;
+	}
+	pfree(order);
+	return plan;
+}
+
+static void
+build_span_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation heap, Relation index,
+				 const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
+				 SiftDerivedRecord *records, int who, MemoryContext cx)
+{
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	SpanPlan plan = plan_spans(sh, parts);
+	const SiftBuildSpan span = sift_build_span_level(plan.spanned, plan.loads, who, sh->span_participants);
+	uint64 base_g = 0;
+#ifdef SIFT_TESTING
+	uint64 granules = 0;
+
+	sift_test_granule_dir_loads = 0;
+#endif
+
+	for (int i = 0; i < sh->n; i++)
+	{
+		const SiftDerivedSourcePart *source = &parts[i];
+		const SiftPartDesc *part = &source->part;
+		const bool spanned = plan.owner[i] < 0;
+		const uint64 part_base = base_g;
+		const uint64 lo = Max(part_base, span.first);
+		const uint64 hi = Min(part_base + part->ngranules, span.end);
+
+		if (spanned)
+			base_g += part->ngranules;
+		if (spanned ? lo >= hi : plan.owner[i] != who)
+			continue;
+
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		if (spanned)
+			sift_preagg_build_range(heap, index, base, source, spec, lo - part_base, hi - part_base, build, NULL);
+		else
+			ops->build_part(heap, index, base, spec, source, build);
+#ifdef SIFT_TESTING
+		granules += spanned ? hi - lo : part->ngranules;
+#endif
+		(void) sift_mem_used(build->mem);
+		if (records != NULL)
+			share_records(sh, records, build);
+		MemoryContextSwitchTo(old);
+		MemoryContextResetOnly(cx);
+	}
+	pfree(plan.loads);
+	pfree(plan.owner);
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "sift preagg build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",
+		 granules, sift_test_granule_dir_loads, build->mem->peak_bytes, build->mem->budget);
+#endif
+}
+
+/* The whole parts of a participant and its span of the granules of the spanned parts in order, each source part opened once */
+static void
+build_spans(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation heap, Relation index,
+			const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
+			SiftDerivedRecord *records, int who)
+{
+	const uint64 budget = build->budget;
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived source part");
+	SiftMemTracker *const mem = palloc0_object(SiftMemTracker);
+
+	sift_mem_init_sub(mem, "preagg_par_build", cx, false, sh->budget);
+	build->budget = sh->budget;
+	build->mem = mem;
+	PG_TRY();
+	{
+		build_span_parts(sh, parts, heap, index, base, spec, build, records, who, cx);
+	}
+	PG_FINALLY();
+	{
+		build->budget = budget;
+		build->mem = NULL;
+		sift_mem_end(mem);
+		MemoryContextDelete(cx);
+	}
+	PG_END_TRY();
+	pfree(mem);
 }
 
 static SiftPreaggRange *
@@ -230,7 +395,10 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 				const void *spec = sift_derived_ops(w.index)->prepare(w.heap, w.index, &base, false);
 
 				SIFT_INVARIANT(spec != NULL, "open the validated derived index specification in the build worker");
-				build_parts(sh, w.parts, w.heap, w.index, &base, spec, build, records);
+				if (sh->span_participants > 0)
+					build_spans(sh, w.parts, w.heap, w.index, &base, spec, build, records, ParallelWorkerNumber + 1);
+				else
+					build_parts(sh, w.parts, w.heap, w.index, &base, spec, build, records);
 			}
 		}
 		PG_FINALLY(part);
@@ -377,22 +545,24 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 
 	if (nworkers < 1 || n == 0 || IsInParallelMode() || (lookup_view != NULL && snapshot == NULL))
 		return false;
-	if (n == 1 && ops->kind == SIFT_AM_PREAGG && parts->part.ngranules >= 2 &&
-		!parts->patched && parts->part.dv_blk == InvalidBlockNumber)
-	{
-		const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, base, false);
+	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
+	const bool batched = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE && preagg->lookup.decl == NULL;
+	const bool independent = preagg != NULL && preagg->lookup.decl == NULL && preagg->dict_leaves == NULL;
+	uint64 span_granules = 0;
 
-		if (spec != NULL && spec->lookup.decl == NULL && spec->dict_leaves == NULL)
-			range_spec = spec;
-	}
-	nworkers = Min(nworkers, range_spec != NULL ? (int) (parts->part.ngranules / 2) : n - 1);
+	if (independent && n == 1 && parts->part.ngranules >= 2 && can_split(parts))
+		range_spec = preagg;
+	if (independent && batched && n > 1)
+		for (int i = 0; i < n; i++)
+			if (can_split(&parts[i]))
+				span_granules += parts[i].part.ngranules;
+	nworkers = Min(nworkers, range_spec != NULL ? (int) (parts->part.ngranules / 2) :
+				   Max(n - 1, (int) Min(Max(span_granules, 1) - 1, INT_MAX)));
 	if (nworkers < 1)
 		return false;
 	if (refresh && snapshot == NULL)
 		snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	const int nranges = range_spec != NULL ? nworkers + 1 : 0;
-	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
-	const bool batched = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE && preagg->lookup.decl == NULL;
 	uint64 record_cap = preagg != NULL && n > 1 ? n : 0;
 
 	if (batched)
@@ -425,6 +595,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			sh->base = RelationGetRelid(base->rel);
 			sh->n = n;
 			sh->nranges = nranges;
+			sh->span_participants = span_granules >= 2 ? nworkers + 1 : 0;
+			sh->span_granules = span_granules;
 			sh->range_bytes = range_bytes;
 			sh->budget = share;
 			sh->record_cap = record_cap;
@@ -465,6 +637,18 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 					else
 						build->base_rows_rescanned += pg_atomic_read_u64(&sh->rows_rescanned);
 					collect_ranges(sh, shared_part, index, range_spec, build);
+				}
+				else if (sh->span_participants > 0)
+				{
+					const int launched = ldr->pcxt->nworkers_launched;
+
+					build_spans(sh, parts, heap, index, base, preagg, build, NULL, 0);
+					for (int who = launched + 1; who < sh->span_participants; who++)
+						build_spans(sh, parts, heap, index, base, preagg, build, NULL, who);
+					sift_par_wait(ldr);
+					collect_shared_records(sh, records, sift_derived_part_id(index), build);
+					for (int i = 0; i < n; i++)
+						sift_f2_progress_part_done(index, parts[i].part.nrows);
 				}
 				else
 				{

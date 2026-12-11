@@ -587,7 +587,7 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 		PG_TRY();
 		{
 			f = obj_create(fz, s, fz->who);
-			sift_lz4w_init(&lz4w, f);
+			sift_lz4w_init(&lz4w, f, fcx);
 			wb->out = (SiftScopeWrite) {.append = sift_lz4w_write,.arg = &lz4w};
 			sift_scope_build_end(wb->b, NULL, NULL);
 			wb->b = NULL;

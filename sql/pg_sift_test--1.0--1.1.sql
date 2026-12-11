@@ -358,3 +358,5 @@ CREATE FUNCTION sift._test_f2_poke_sealed(rel regclass, blkno int8, "offset" int
 	AS 'MODULE_PATHNAME', 'sift_test_f2_poke_sealed' LANGUAGE C STRICT;
 -- The barrier of the phases of a parallel build with a leader and two workers, one of which stops as the scenario says (src/core/parbuild_test.c): the phases the workers passed
 CREATE FUNCTION sift._test_par_barrier(scenario text) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_par_barrier' LANGUAGE C STRICT;
+-- The bytes of sift.max_server_memory_usage the memory trackers of this backend hold admitted (src/core/memtrack_test.c)
+CREATE FUNCTION sift._test_mem_admitted() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_mem_admitted' LANGUAGE C STRICT;

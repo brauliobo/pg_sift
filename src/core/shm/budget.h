@@ -44,6 +44,9 @@ extern Size sift_shm_server_memory_used(void);
 extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
+#ifdef SIFT_TESTING
+extern Size sift_shm_mem_admitted(void);
+#endif
 extern void sift_shm_backend_cache_note(int64 delta);
 
 /* the bytes a pool is sized at: its share of the limit */

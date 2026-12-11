@@ -699,6 +699,9 @@ extern void sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftG
 
 /* The directory of the granules of an opened part (ngranules entries) */
 extern SiftGranuleDesc *sift_part_granule_dir(Relation rel, const SiftPart *part);
+#ifdef SIFT_TESTING
+extern uint64 sift_test_granule_dir_loads;	/* the granule directories this backend read: a test resets it */
+#endif
 
 /*
  * Parts that can be joined as they are: the same schema and dictionaries, rows frozen or one part with a proven-committed inserter. sift_part_write_joined writes one part whose granules are those of the

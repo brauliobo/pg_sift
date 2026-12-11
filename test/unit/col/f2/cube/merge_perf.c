@@ -247,7 +247,7 @@ build_part_lz4(const SiftScopeBuildSpec *base_spec, SiftScopePairMap *pm, uint32
 	SiftScopeGranSource src = {&s, mp_head, NULL, NULL, mp_rows, NULL, NULL};
 	SiftScopeBuild *b;
 
-	sift_lz4w_init(&lz4w, f);
+	sift_lz4w_init(&lz4w, f, CurrentMemoryContext);
 	spec.output = &out;
 	b = sift_scope_build_begin(&spec, pm);
 	(void) sift_scope_build_add_part(b, 100 + part_idx, MP_PART_GRANS);

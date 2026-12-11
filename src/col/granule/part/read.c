@@ -325,12 +325,19 @@ sift_part_codec_dicts(Relation rel, const SiftPart *part)
 	return ds;
 }
 
+#ifdef SIFT_TESTING
+uint64		sift_test_granule_dir_loads = 0;
+#endif
+
 SiftGranuleDesc *
 sift_part_granule_dir(Relation rel, const SiftPart *part)
 {
 	uint64		len = 0;
 	SiftGranuleDesc *dir = sift_part_read_section(rel, part, SEC_GRANULE_DIR, &len);
 
+#ifdef SIFT_TESTING
+	sift_test_granule_dir_loads++;
+#endif
 	if (dir == NULL || len != (uint64) part->hdr.ngranules * sizeof(SiftGranuleDesc))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule directory of the part holds %llu bytes for %u granules.", (unsigned long long) len, part->hdr.ngranules);
 	return dir;

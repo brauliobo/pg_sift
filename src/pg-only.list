@@ -953,6 +953,8 @@ col/f2/scope/dims_int.h
 col/f2/scope/dims_p1.c
 col/f2/scope/ent.c
 col/f2/scope/ent_batch.c
+col/f2/scope/handoff.c
+col/f2/scope/handoff.h
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/hot_cache_layout.h

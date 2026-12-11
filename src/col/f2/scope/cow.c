@@ -20,6 +20,7 @@ typedef struct PackedObjectOutput
 {
 	StringInfoData bytes;
 	BufFile    *file;
+	MemoryContext mcxt;
 	uint64		limit;
 	ScopeCowSpan *spans;
 	uint32		nspans;
@@ -37,10 +38,11 @@ packed_mark(void *arg, uint64 off, uint64 len, uint16 tag)
 
 		if (obj->nspans == obj->cap)
 		{
-			obj->cap = sift_alloc_grow(obj->cap * sizeof(*obj->spans), (obj->nspans + 1) * sizeof(*obj->spans),
-									  "scope chunk directory") / sizeof(*obj->spans);
-			obj->spans = obj->spans == NULL ? palloc_array(ScopeCowSpan, obj->cap) :
-				repalloc_array(obj->spans, ScopeCowSpan, obj->cap);
+			const uint32 cap = sift_alloc_grow(obj->cap * sizeof(*obj->spans), (obj->nspans + 1) * sizeof(*obj->spans),
+											   "scope chunk directory") / sizeof(*obj->spans);
+
+			obj->spans = obj->spans == NULL ? MemoryContextAlloc(obj->mcxt, cap * sizeof(*obj->spans)) : repalloc_array(obj->spans, ScopeCowSpan, cap);
+			obj->cap = cap;
 		}
 		obj->spans[obj->nspans++] = (ScopeCowSpan) {.off = off,.len = take,.tag = tag};
 		off += take;
@@ -55,7 +57,10 @@ packed_append(void *arg, const void *bytes, uint64 len)
 
 	if (obj->file == NULL && (len > obj->limit || (uint64) obj->bytes.len > obj->limit - len))
 	{
+		MemoryContext old = MemoryContextSwitchTo(obj->mcxt);
+
 		obj->file = BufFileCreateTemp(false);
+		MemoryContextSwitchTo(old);
 		BufFileWrite(obj->file, obj->bytes.data, obj->bytes.len);
 		pfree(obj->bytes.data);
 		obj->bytes = (StringInfoData) {0};
@@ -175,6 +180,7 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	ScopeCowDir *dir;
 
 	local->limit = obj->limit;
+	local->mcxt = obj->mcxt;
 	initStringInfo(&local->bytes);
 	dir = sift_scope_cow_plan(rel, packed, old, obj->spans, obj->nspans, &lw, &cost);
 	sections[0].len = lw.len;
@@ -220,6 +226,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 
 	pw.reference_reused = cow;
 	packed->limit = obj->limit;
+	packed->mcxt = cx;
 	initStringInfo(&packed->bytes);
 	PG_TRY();
 	{
