@@ -326,7 +326,8 @@ typedef struct PartOffer
 	bool		probe_part;
 } PartOffer;
 
-static void
+/* The live entries a validation's index pass covered, probed or certified clean by the visibility map: n, for the caller's num_index_tuples */
+static uint64
 validation_progress(DeadList *dead, uint64 n)
 {
 	if (dead->scanned != NULL)
@@ -334,6 +335,7 @@ validation_progress(DeadList *dead, uint64 n)
 		*dead->scanned += n;
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, *dead->scanned);
 	}
+	return n;
 }
 
 static void
@@ -380,7 +382,6 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 		}
 	}
 	offer->live += live;
-	validation_progress(dead, live);
 }
 
 /*
@@ -707,19 +708,14 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 
 			sift_part_tail_read(rel, e, &tv);
 			if (tv.l0_head != InvalidBlockNumber)
-			{
-				uint64		n = offer_slab(rel, e, tv.l0_head, &f->spec, callback, callback_state, &dead);
-
-				stats->num_index_tuples += n;
-				validation_progress(&dead, n);
-			}
+				stats->num_index_tuples += validation_progress(&dead, offer_slab(rel, e, tv.l0_head, &f->spec, callback, callback_state, &dead));
 		}
 		parts = sift_manifest_read_parts(rel, e, &np);
 		for (int p = 0; p < np; p++)
 		{
 			sift_vacuum_delay_point();
 			MemoryContextSwitchTo(part_cx);
-			stats->num_index_tuples += offer_part(rel, e, &parts[p], callback, callback_state, &dead, batch_granules);
+			stats->num_index_tuples += validation_progress(&dead, offer_part(rel, e, &parts[p], callback, callback_state, &dead, batch_granules));
 			MemoryContextSwitchTo(partition_cx);
 			MemoryContextReset(part_cx);
 		}
@@ -936,7 +932,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);
 	if (custom)
-		sift_concurrent_validation_arm(info->heaprel, rel);
+		sift_concurrent_validation_arm(info->heaprel);
 	if (!info->report_progress)
 		SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_BULK_SETTLED);
 	return stats;

@@ -235,7 +235,7 @@ ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDelet
 		if (ops->validate_concurrent != NULL)
 			ops->validate_concurrent(info->index);
 		if (custom)
-			sift_concurrent_validation_arm(info->heaprel, info->index);
+			sift_concurrent_validation_arm(info->heaprel);
 	}
 	return stats;
 }
@@ -284,6 +284,9 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	SiftDerivedBase base = OidIsValid(old) && old != RelationGetRelid(heap) ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
 	IndexBuildResult *result = palloc0(sizeof(*result));
 	bool        sync = !sift_derived_async_build(index);
+
+	if (info->ii_Concurrent)
+		sift_concurrent_validation_remember(heap, index, NULL);
 
 #ifdef SIFT_TESTING
 	sift_f2_build_stats_reset();
