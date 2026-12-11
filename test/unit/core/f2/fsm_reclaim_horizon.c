@@ -984,6 +984,7 @@ main(void)
 	test_vacuum_read_subxact_and_aborts();
 	test_quarantine_backpressure();
 	test_pinned_quarantine_reads();
+	test_alloc_shrink_blocked();
 	test_rotate_past_unmatured_head();
 	test_two_page_pinned_rotation_stops_on_wraparound();
 	test_sift_fsm_release_error_unwinds_block0();

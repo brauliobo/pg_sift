@@ -323,7 +323,7 @@ peek_lowest(FsmCtx *c, const SiftFsmMetaPageData *m, int cls, BlockNumber *start
 	return true;
 }
 
-/* The class, from `cls` up, of the free extent that starts lowest, in one look at the root; SIFT_FSM_NCLASSES when there is none */
+/* Choose the lowest address for shrink, or preserve larger runs if the last shrink was blocked. */
 typedef struct FsmBestClass
 {
 	int			id;
@@ -336,6 +336,7 @@ lowest_class(FsmCtx *c, int cls)
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		rootbuf = sift_fsm_share_root(c->rel);
 	FsmBestClass found = {.id = SIFT_FSM_NCLASSES};
+	bool		best_fit = SIFT_COL_META(BufferGetPage(c->buf0))->shrink_blocked != 0;
 
 	PG_TRY();
 	{
@@ -351,6 +352,8 @@ lowest_class(FsmCtx *c, int cls)
 			if (peek_lowest(c, m, k, &start) && (found.id == SIFT_FSM_NCLASSES || start < lowest))
 			{
 				found.id = k;
+				if (best_fit)
+					break;
 				lowest = start;
 			}
 		}

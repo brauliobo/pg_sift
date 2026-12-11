@@ -263,3 +263,36 @@ test_pinned_quarantine_reads(void)
 		mock_queue_pages = 0;
 	}
 }
+
+static void
+test_alloc_shrink_blocked(void)
+{
+	const uint32 sizes[] = {32, 64};
+	const BlockNumber high_water = 220;
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+	Page meta = mock_pages[0].data;
+
+	for (int i = 0; i < lengthof(sizes); i++)
+	{
+		setup_mock_fsm(high_water, 0, InvalidFullTransactionId);
+		SIFT_COL_META(meta)->shrink_blocked = 1;
+		sift_meta_seal(meta, SIFT_COL_META(meta)->common.struct_size);
+		sift_fsm_slab_add(root, 10, 16);
+		sift_fsm_root_seal(root);
+
+		FsmCtx c = sift_fsm_ctx_open(&mock_rel);
+
+		sift_fsm_push_free_run(&c, 70, sizes[i]);
+		sift_fsm_push_free_run(&c, 180, 1);
+		sift_fsm_push_free_run(&c, 160, 1);
+		sift_fsm_ctx_close(&c);
+
+		const SiftExtent small = sift_fsm_alloc(&mock_rel, 1);
+		const SiftExtent large = sift_fsm_alloc(&mock_rel, sizes[i]);
+		const BlockNumber growth = SIFT_COL_META(meta)->high_water - high_water;
+
+		printf("blocked shrink, 1 then %u blocks: %u high-water growth\n", sizes[i], growth);
+		SIFT_CHECKF(growth == 0, "both allocations must fit below the high-water mark");
+		SIFT_CHECKF(small.start == 160 && large.start == 70, "smallest fitting class, then lowest address");
+	}
+}
