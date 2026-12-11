@@ -42,6 +42,9 @@ typedef struct SiftF2StageSlice
 	uint32		ndels;
 	uint32		raw_len;
 	uint32		comp_len;
+	uint32		key_raw_len;
+	uint32		key_comp_len;
+	bool		keys_only;
 	bool		in_spill;
 	int			fileno;
 	int64		offset;
@@ -82,16 +85,23 @@ typedef struct SiftF2StageStats
 	pg_atomic_uint64 chunks_decoded;
 	pg_atomic_uint64 evictions;
 	pg_atomic_uint64 reduce_passes;
+	pg_atomic_uint64 validation_payload_bytes_decoded;
+	pg_atomic_uint64 validation_temp_bytes;
+	pg_atomic_uint64 write_payload_rows;
+	pg_atomic_uint64 stream_parts_written;
 	pg_atomic_uint64 first_claim;	/* the partition a parallel merge claims first */
 } SiftF2StageStats;
 
 /* The counters of the stage this process runs (NULL outside a build): staging code without the stage at hand counts into them */
 extern SiftF2StageStats *sift_f2_stage_stats_cur;
-#define SIFT_STAGE_COUNT(field) \
-	do { if (sift_f2_stage_stats_cur != NULL) (void) pg_atomic_fetch_add_u64(&sift_f2_stage_stats_cur->field, 1); } while (0)
+extern bool sift_f2_stage_in_validation;
+extern void sift_f2_build_unique_stats_error(const SiftF2StageStats *stage);
+#define SIFT_STAGE_ADD(field, count) \
+	do { if (sift_f2_stage_stats_cur != NULL) (void) pg_atomic_fetch_add_u64(&sift_f2_stage_stats_cur->field, (count)); } while (0)
 #else
-#define SIFT_STAGE_COUNT(field) ((void) 0)
+#define SIFT_STAGE_ADD(field, count) ((void) 0)
 #endif
+#define SIFT_STAGE_COUNT(field) SIFT_STAGE_ADD(field, 1)
 
 /* Sizing helpers shared by Phase 0 sampling and Phase 1 pool setup. */
 extern Size sift_f2_stage_pool_cap(Size budget);
@@ -101,13 +111,13 @@ extern bool sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap);
 extern Size sift_f2_stage_measure_slice(const SiftRowBuf *rb, const SiftPartSpec *spec);
 
 /* Encode rows [lo, hi) of a SiftRowBuf (or indirectly via perm[lo..hi)) plus sorted dels into out; returns the bytes its chunks decode to */
-extern Size sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
-											const SiftPartSpec *spec, const SiftF2StageDel *dels, int ndels, StringInfo out);
+extern Size sift_f2_stage_append_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
+											const SiftF2StageDel *dels, int ndels, StringInfo out);
 extern void sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec,
 									   const SiftF2StageDel *dels, int ndels, StringInfo out);
 
 /* Serial and parallel lifecycle. */
-extern SiftF2Stage *sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
+extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 										Size budget, bool parallel, bool direct_spill, Size est_stage_bytes,
 										int worker_id, int nparticipants,
 										dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
@@ -122,7 +132,7 @@ extern void sift_f2_stage_scan_done(SiftF2Stage *st);
 extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCodecs *sc);
 extern dsa_area *sift_f2_stage_dsa(const SiftF2Stage *st);
 extern SiftP1WorkerSummary *sift_f2_stage_p1_summary(const SiftF2Stage *st);
-extern void sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs);
+extern bool sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs, pg_atomic_uint32 *next);
 extern void sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs);
 extern void sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims);
 extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims *claims);

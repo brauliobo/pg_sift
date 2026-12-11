@@ -397,6 +397,7 @@ sample_cb(BuildSample *sample, ItemPointer tid, const Datum *values, const bool 
 	}
 	memcpy(sample->last, key, sizeof(key));
 	sample->last_range = sample->cur_range;
+	/* A prefix bound keeps equal UNIQUE keys in one build partition. */
 	spec.nsort = 1;
 	sift_row_key_prefix(&spec, bs->cells, sample->split_keys[sample->n++]);
 	MemoryContextReset(bs->rowcxt);
@@ -906,7 +907,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				SiftP1WorkerSummary *p1 = sift_f2_stage_p1_summary(bs->stage);
 				SiftBuildSharedCodecs *sc;
 
-				sift_f2_stage_check_unique(bs->stage, bs);
+				sift_f2_stage_check_unique(bs->stage, bs, NULL);
 				sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 				sc = sift_p1_build_shared_codecs(bs->f, SIFT_BUILD_TIER, &p1, NULL, NULL, 1);
 				sift_f2_stage_set_shared_codecs(bs->stage, sc);
@@ -925,6 +926,10 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	{
 		ErrorData  *e = sift_error_take(cx);
 
+#ifdef SIFT_TESTING
+		if (sift_f2_stage_stats_cur != NULL)
+			sift_f2_build_unique_stats_error(sift_f2_stage_stats_cur);
+#endif
 		serial_end(bs, outer, true);
 		sift_error_rethrow(e);
 	}

@@ -83,11 +83,12 @@ typedef struct F2BuildShared
 	LWLock		commit_lock;
 	SharedFileSet fileset;
 	SiftF2StageClaims claims;
+	pg_atomic_uint32 unique_next;
 	pg_atomic_uint64 pool_used;
 	slock_t		mutex;
 	double		reltuples;
 	uint64		indexed;
-	SiftParBarrier phase;		/* joined: set up to scan; a ranged build's phases: scanned, codecs and claims published */
+	SiftParBarrier phase;		/* joined: set up to scan; ranged phases: scanned, optional UNIQUE validation, codecs and claims published */
 #ifdef SIFT_TESTING
 	SiftF2StageStats stage_stats;
 	pg_atomic_uint32 parts_written;
@@ -267,6 +268,7 @@ init_ranged(F2BuildShared *sh, const ParLayout *lay, const SiftF2Build *leader, 
 	}
 	SharedFileSetInit(&sh->fileset, seg);
 	pg_atomic_init_u64(&sh->pool_used, 0);
+	pg_atomic_init_u32(&sh->unique_next, 0);
 	sh->dsa_tranche = stage_dsa_tranche();
 	dsa_detach(dsa_create_in_place_ext(dsa_place, lay->dsa_size, sh->dsa_tranche, seg, init_seg, DSA_MAX_SEGMENT_SIZE));
 }
@@ -336,8 +338,9 @@ lead_ranged_write(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, I
 	SiftF2ScopeFuse *fz;
 
 	sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	if (sift_f2_stage_check_unique(leader->stage, leader, &sh->unique_next))
+		sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	check_unique(leader, sort, ldr->pcxt->nworkers_launched + 1);
-	sift_f2_stage_check_unique(leader->stage, leader);
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	fz = leader_publish_codecs(sh, leader, ldr->parts, dsa, ldr->pcxt);
 	sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
@@ -430,6 +433,10 @@ leader_end(SiftParLeader *ldr, SiftParMember *phase, SiftF2Build *leader, bool l
 	{
 		sift_par_barrier_leave(phase);
 		sift_par_stop(ldr);
+#ifdef SIFT_TESTING
+		if (unwind && sift_f2_stage_stats_cur != NULL)
+			sift_f2_build_unique_stats_error(sift_f2_stage_stats_cur);
+#endif
 		sift_f2_build_abort_ranged(leader);
 		if (ranged)
 			sift_f2_build_use_range_out(leader, NULL);
@@ -498,6 +505,17 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	PG_END_TRY();
 	leader_end(ldr, &phase, leader, live, entered, lay.staged, dsa, false);
 	return live;
+}
+
+static bool
+worker_stage_ready(F2BuildShared *sh, SiftF2Build *bs, SiftParMember *phase)
+{
+	if (!sift_par_barrier_arrive(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
+		return false;
+	if (sift_f2_stage_check_unique(bs->stage, bs, &sh->unique_next) &&
+		!sift_par_barrier_arrive(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
+		return false;
+	return sift_par_barrier_arrive(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 }
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
@@ -580,8 +598,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);	/* the workers wait, the leader does not: a test that holds the gate finds a worker still scanning */
 		reltuples = sift_f2_build_scan(bs, w.info, sift_table_beginscan_parallel(w.heap, SCAN_OF(sh)), false,
 									   sort.sharedsort != NULL ? &sort : NULL);
-		if (ranged && sift_par_barrier_arrive(&phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN) &&
-			sift_par_barrier_arrive(&phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
+		if (ranged && worker_stage_ready(sh, bs, &phase))
 		{
 			sift_par_barrier_finish(&phase);
 			worker_take_codecs(sh, bs, dsa);

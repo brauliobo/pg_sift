@@ -1,0 +1,17 @@
+\set ECHO none
+parallel spill|t|t|t
+narrow validation|t|t|t
+stock plan|t
+sift plan|t
+payload parity|t
+ERROR:  23505
+early rejection|t|t|t|t
+stock rejection|t
+mixed keys|t|t
+ERROR:  23505
+nulls not distinct|t|t
+t
+t
+t
+serial live selection|t|t|t
+t

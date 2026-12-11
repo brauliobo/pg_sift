@@ -261,7 +261,7 @@ test_stage_slice_and_cursor_zero_alloc_emit(void)
 		perm[r] = r;
 
 	initStringInfo(&slice_buf);
-	sift_f2_stage_encode_slice_perm(rb, perm, 0, NROWS, &spec, NULL, 0, &slice_buf);
+	sift_f2_stage_append_slice_perm(rb, perm, 0, NROWS, NULL, 0, &slice_buf);
 	SIFT_CHECK(slice_buf.len > (int) (sizeof(StageSliceHdr) + sizeof(StageChunkHdr)));
 
 	memcpy(&shdr, slice_buf.data, sizeof(shdr));

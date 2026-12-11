@@ -16,6 +16,7 @@
 
 #include "col/f2/build/stage_int.h"
 #include "col/f2/build/stream_write.h"
+#include "col/f2/uniq/unique.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/range.h"
@@ -86,8 +87,27 @@ sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap)
 	return est_comp_bytes > (double) pool_cap * 0.8 && (temp_file_limit < 0 || est_comp_bytes * 1.25 <= (double) temp_file_limit * 1024.0);
 }
 
+static void
+init_key_spec(SiftF2Stage *st, Relation index)
+{
+	int			nkeys = IndexRelationGetNumberOfKeyAttributes(index);
+
+	if (!sift_f2_unique_order_matches(index, st->f))
+		return;
+
+	st->key_spec = (SiftPartSpec) {
+		.ncols = nkeys,.kinds = st->key_kinds,.nsort = nkeys,.sort_cols = st->key_order,.sort_without_tid = true
+	};
+	memcpy(st->key_spec.sort_flags, st->f->spec.sort_flags, nkeys);
+	for (int k = 0; k < nkeys; k++)
+	{
+		st->key_order[k] = k;
+		st->key_kinds[k] = st->f->spec.kinds[st->f->key_cols[k]];
+	}
+}
+
 SiftF2Stage *
-sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
+sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 					Size budget, bool parallel, bool direct_spill, Size est_stage_bytes,
 					int worker_id, int nparticipants,
 					dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
@@ -102,6 +122,7 @@ sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int npar
 	SiftF2Stage *st = palloc0(sizeof(SiftF2Stage));
 
 	st->f = f;
+	init_key_spec(st, index);
 	st->splits = splits;
 	st->nparts = nparts;
 	st->budget = budget;
@@ -287,6 +308,10 @@ void
 sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices)
 {
 	stats_add_spill(st, bytes, files, slices);
+#ifdef SIFT_TESTING
+	if (sift_f2_stage_in_validation)
+		SIFT_STAGE_ADD(validation_temp_bytes, bytes);
+#endif
 }
 
 static BufFile *
@@ -322,6 +347,7 @@ write_to_spill(SiftF2Stage *st, SiftF2StageSlice *s, const void *data, uint32 le
 	BufFileWrite(f, data, len);
 	s->in_spill = true;
 	stats_add_spill(st, len, 0, 1);
+	SIFT_STAGE_ADD(validation_temp_bytes, s->key_comp_len);
 }
 
 static Size
@@ -378,6 +404,7 @@ evict_largest_partition(SiftF2Stage *st, Size need)
 	for (int idx = st->part_head[victim]; idx >= 0 && (need == 0 || freed < need); idx = st->local[idx].next_in_part)
 	{
 		SiftF2StageSlice *s = &st->local[idx].s;
+		Size		bytes = (Size) s->comp_len + s->key_comp_len;
 
 		if (s->in_spill)
 			continue;
@@ -385,73 +412,68 @@ evict_largest_partition(SiftF2Stage *st, Size need)
 		{
 			void	   *ptr = dsa_get_address(st->dsa, s->dp);
 
-			write_to_spill(st, s, ptr, s->comp_len);
+			write_to_spill(st, s, ptr, bytes);
 			dsa_free(st->dsa, s->dp);
 			s->dp = InvalidDsaPointer;
 		}
 		else
 		{
-			write_to_spill(st, s, s->local_ptr, s->comp_len);
+			write_to_spill(st, s, s->local_ptr, bytes);
 			pfree(s->local_ptr);
 			s->local_ptr = NULL;
 		}
-		st->in_ram_bytes[victim] = st->in_ram_bytes[victim] > s->comp_len ? st->in_ram_bytes[victim] - s->comp_len : 0;
-		pool_used_add(st, -(int64) s->comp_len);
-		freed += s->comp_len;
+		st->in_ram_bytes[victim] -= bytes;
+		pool_used_add(st, -(int64) bytes);
+		freed += bytes;
 	}
 	return freed > 0;
 }
 
 static void
-store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 raw_len, const char *data, uint32 comp_len)
+store_slice(SiftF2Stage *st, SiftF2StageSlice s)
 {
-	SiftF2StageSlice s = {
-		.part_idx = (uint32) part_idx,
-		.worker_id = (uint32) st->worker_id,
-		.nrows = nrows,
-		.ndels = ndels,
-		.raw_len = raw_len,
-		.comp_len = comp_len
-	};
+	const char *data = st->slice_buf.data;
+	uint32		bytes = st->slice_buf.len;
+	int			part_idx = (int) s.part_idx;
 	int			idx;
 
 	if (st->direct_spill)
-		write_to_spill(st, &s, data, comp_len);
+		write_to_spill(st, &s, data, bytes);
 	else
 	{
-		while (pool_used_now(st) + comp_len > st->pool_cap)
+		while (pool_used_now(st) + bytes > st->pool_cap)
 		{
-			Size		need = pool_used_now(st) + comp_len - st->pool_cap;
+			Size		need = pool_used_now(st) + bytes - st->pool_cap;
 
 			if (!evict_largest_partition(st, need))
 				break;
 		}
-		if (pool_used_now(st) + comp_len <= st->pool_cap)
+		if (pool_used_now(st) + bytes <= st->pool_cap)
 		{
 			if (st->parallel)
 			{
-				dsa_pointer dp = dsa_allocate_extended(st->dsa, comp_len, DSA_ALLOC_NO_OOM);
+				dsa_pointer dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 
-				while (dp == InvalidDsaPointer && evict_largest_partition(st, comp_len))
-					dp = dsa_allocate_extended(st->dsa, comp_len, DSA_ALLOC_NO_OOM);
+				while (dp == InvalidDsaPointer && evict_largest_partition(st, bytes))
+					dp = dsa_allocate_extended(st->dsa, bytes, DSA_ALLOC_NO_OOM);
 				if (dp != InvalidDsaPointer)
 				{
-					memcpy(dsa_get_address(st->dsa, dp), data, comp_len);
+					memcpy(dsa_get_address(st->dsa, dp), data, bytes);
 					s.dp = dp;
 				}
 			}
 			else
 			{
-				s.local_ptr = MemoryContextAlloc(st->pool_cx, comp_len);
-				memcpy(s.local_ptr, data, comp_len);
+				s.local_ptr = MemoryContextAlloc(st->pool_cx, bytes);
+				memcpy(s.local_ptr, data, bytes);
 			}
 		}
 		if (!s.in_spill && s.dp == InvalidDsaPointer && s.local_ptr == NULL)
-			write_to_spill(st, &s, data, comp_len);
+			write_to_spill(st, &s, data, bytes);
 		else
 		{
-			st->in_ram_bytes[part_idx] += comp_len;
-			pool_used_add(st, (int64) comp_len);
+			st->in_ram_bytes[part_idx] += bytes;
+			pool_used_add(st, (int64) bytes);
 		}
 	}
 
@@ -470,6 +492,36 @@ store_slice(SiftF2Stage *st, int part_idx, uint32 nrows, uint32 ndels, uint32 ra
 	st->local[idx].s = s;
 	st->local[idx].next_in_part = st->part_head[part_idx];
 	st->part_head[part_idx] = idx;
+}
+
+static void
+append_keys(SiftF2Stage *st, const SiftRowBuf *rb, int lo, int hi, SiftF2StageSlice *slice)
+{
+	int64		*ints[INDEX_MAX_KEYS];
+	const char **strs[INDEX_MAX_KEYS];
+	uint32		*lens[INDEX_MAX_KEYS];
+	bool		*nulls[INDEX_MAX_KEYS];
+	uint8		*tags[INDEX_MAX_KEYS];
+	const char **xpay[INDEX_MAX_KEYS];
+	uint32		*xplen[INDEX_MAX_KEYS];
+	SiftRowBuf key = {.ncols = st->key_spec.ncols,.kinds = st->key_kinds,.tid = rb->tid,.xmin = rb->xmin,.cmin = rb->cmin,
+		.i = ints,.s = strs,.slen = lens,.isnull = nulls,.tag = tags,.xpay = xpay,.xplen = xplen};
+
+	for (int k = 0; k < key.ncols; k++)
+	{
+		int			c = st->f->key_cols[k];
+
+		ints[k] = rb->i[c];
+		strs[k] = rb->s[c];
+		lens[k] = rb->slen[c];
+		nulls[k] = rb->isnull[c];
+		tags[k] = rb->tag[c];
+		xpay[k] = rb->xpay[c];
+		xplen[k] = rb->xplen[c];
+	}
+	slice->key_raw_len = sift_f2_stage_append_slice_perm(&key, st->perm, lo, hi,
+													 st->dels_tmp, slice->ndels, &st->slice_buf);
+	slice->key_comp_len = (uint32) st->slice_buf.len - slice->comp_len;
 }
 
 void
@@ -503,7 +555,7 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 	{
 		int			hi = (p + 1 < st->nparts) ? sift_stage_find_split_perm(rb, st->perm, cur_lo, rb->n, st->splits[p + 1].lo) : rb->n;
 		int			ndels = 0;
-		Size		raw_len;
+		SiftF2StageSlice slice = {.part_idx = (uint32) p,.worker_id = (uint32) st->worker_id};
 
 		CHECK_FOR_INTERRUPTS();
 		if (hi <= cur_lo)
@@ -525,8 +577,14 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 				st->dels_tmp[ndels++] = (SiftF2StageDel) {.row_idx = (uint32) (k - cur_lo),.xmax = d->xmax,.cmax = d->cmax};
 			}
 		}
-		raw_len = sift_f2_stage_encode_slice_perm(rb, st->perm, cur_lo, hi, &st->f->spec, st->dels_tmp, ndels, &st->slice_buf);
-		store_slice(st, p, (uint32) (hi - cur_lo), (uint32) ndels, (uint32) raw_len, st->slice_buf.data, (uint32) st->slice_buf.len);
+		slice.nrows = (uint32) (hi - cur_lo);
+		slice.ndels = (uint32) ndels;
+		resetStringInfo(&st->slice_buf);
+		slice.raw_len = sift_f2_stage_append_slice_perm(rb, st->perm, cur_lo, hi, st->dels_tmp, ndels, &st->slice_buf);
+		slice.comp_len = (uint32) st->slice_buf.len;
+		if (st->key_spec.ncols > 0)
+			append_keys(st, rb, cur_lo, hi, &slice);
+		store_slice(st, slice);
 		cur_lo = hi;
 	}
 	if (dh.slots != NULL)
@@ -691,4 +749,59 @@ void
 sift_f2_stage_abort(SiftF2Stage *st)
 {
 	stage_close(st, sift_buffile_close_unwind);
+}
+
+static SiftF2StageSlice *
+reserve_slices(SiftF2StageSlice *slices, int *cap, int want)
+{
+	if (want > *cap)
+	{
+		Size		bytes = sift_alloc_grow((Size) *cap * sizeof(*slices), (Size) want * sizeof(*slices), "staged partition slices");
+
+		*cap = (int) (bytes / sizeof(*slices));
+		slices = repalloc(slices, bytes);
+	}
+	return slices;
+}
+
+int
+sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out)
+{
+	int			cap = 16, n = 0;
+	SiftF2StageSlice *arr = palloc_array(SiftF2StageSlice, cap);
+
+	if (st->parallel)
+	{
+		for (int w = 0; w < st->nparticipants; w++)
+		{
+			const SiftF2StageWorkerSlot *slot = &st->slots[w];
+			const SiftF2StageSlice *ws;
+			const uint32 *part_off;
+			uint32		lo, add;
+
+			if (slot->nslices == 0)
+				continue;
+			ws = dsa_get_address(st->dsa, slot->slices_dp);
+			part_off = (const uint32 *) (ws + slot->nslices);
+			lo = part_off[part_idx];
+			add = part_off[part_idx + 1] - lo;
+			arr = reserve_slices(arr, &cap, n + add);
+			memcpy(arr + n, ws + lo, add * sizeof(*arr));
+			n += add;
+		}
+	}
+	else
+		for (int idx = st->part_head[part_idx]; idx >= 0; idx = st->local[idx].next_in_part)
+		{
+			arr = reserve_slices(arr, &cap, n + 1);
+			arr[n++] = st->local[idx].s;
+		}
+	*total_rows_out = *est_bytes_out = 0;
+	for (int i = 0; i < n; i++)
+	{
+		*total_rows_out += arr[i].nrows;
+		*est_bytes_out += arr[i].comp_len;
+	}
+	*out = arr;
+	return n;
 }

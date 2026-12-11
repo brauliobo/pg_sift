@@ -32,6 +32,9 @@ typedef struct BuildStats
 } BuildStats;
 
 static BuildStats last_build_stats;
+static int64 unique_stats[4];
+
+bool sift_f2_stage_in_validation;
 
 SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
 int			sift_test_derived_entity_batches = 0;
@@ -40,6 +43,8 @@ void
 sift_f2_build_stats_reset(void)
 {
 	memset(&last_build_stats, 0, sizeof(last_build_stats));
+	memset(unique_stats, 0, sizeof(unique_stats));
+	sift_f2_stage_in_validation = false;
 	sift_f2_stage_stats_cur = NULL;
 	sift_test_derived_entity_batches = 0;
 }
@@ -54,6 +59,36 @@ static int64
 stat_of(const pg_atomic_uint64 *v)
 {
 	return (int64) pg_atomic_read_u64(unconstify(pg_atomic_uint64 *, v));
+}
+
+static void
+set_unique_stats(const SiftF2StageStats *stage, bool failed)
+{
+	unique_stats[0] = stat_of(&stage->validation_payload_bytes_decoded);
+	unique_stats[1] = stat_of(&stage->validation_temp_bytes);
+	unique_stats[2] = stat_of(&stage->write_payload_rows);
+	unique_stats[3] = failed ? stat_of(&stage->stream_parts_written) : 0;
+}
+
+void
+sift_f2_build_unique_stats_error(const SiftF2StageStats *stage)
+{
+	set_unique_stats(stage, true);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_build_unique_stats);
+
+Datum
+sift_test_build_unique_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc desc;
+	Datum values[lengthof(unique_stats)];
+	bool nulls[lengthof(unique_stats)] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	for (int i = 0; i < lengthof(unique_stats); i++)
+		values[i] = Int64GetDatum(unique_stats[i]);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
 }
 
 void
@@ -79,6 +114,7 @@ sift_f2_build_set_derived_workers(int32 workers_launched)
 void
 sift_f2_build_set_stats(const SiftF2StageStats *stage, int32 partitions, int32 parts_written, int32 workers_launched)
 {
+	set_unique_stats(stage, false);
 	last_build_stats.ambuild_temp_bytes = stat_of(&stage->temp_bytes);
 	last_build_stats.ambuild_temp_files = stat_of(&stage->temp_files);
 	last_build_stats.partitions = partitions;

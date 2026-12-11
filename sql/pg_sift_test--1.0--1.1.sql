@@ -280,6 +280,9 @@ CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_
 									  OUT stage_chunks_decoded int8, OUT stage_evictions int8, OUT reduce_passes int8,
 									  OUT sample_monotonic bool, OUT first_claim int4) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_build_unique_stats(OUT validation_payload_bytes_decoded int8, OUT validation_temp_bytes int8,
+											 OUT write_payload_rows int8, OUT parts_written_before_error int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_build_unique_stats' LANGUAGE C STRICT;
 -- src/col/f2/tid/offsets_test.c: SEC_TID_OFFSETS of every entity part against the headers of its granules
 CREATE FUNCTION sift._test_f2_tid_offsets(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_tid_offsets' LANGUAGE C STRICT;
 -- src/col/f2/scope/test.c: the summaries of an index built again as CREATE INDEX builds them (the workers of the last one), and the digest of what a read gets of one

@@ -187,6 +187,9 @@ struct SiftF2Stage
 	bool		parallel;
 	bool		direct_spill;
 	bool		keys_cover_order;
+	SiftPartSpec key_spec;
+	SiftCellKind key_kinds[INDEX_MAX_KEYS];
+	uint16		key_order[INDEX_MAX_KEYS];
 	int			worker_id;
 	int			nparticipants;
 	dsa_area   *dsa;
@@ -233,6 +236,10 @@ sift_stage_rowbuf_used(const SiftRowBuf *rb)
 extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id);
 extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);
 extern void sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint32 *rem);
+
+extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
+struct SiftF2UniqueOrdered;
+extern void sift_f2_stage_merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, struct SiftF2UniqueOrdered *unique);
 extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);
 extern int	sift_f2_stage_own_fds(Size budget, int k);
 extern int	sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,

@@ -882,7 +882,7 @@ test_t3_18b_collect_part_slices_indexed(void)
 		}
 	}
 
-	/* Verify collect_part_slices returns exact slices/rows/bytes for every partition */
+	/* Verify sift_f2_stage_collect_slices returns exact slices/rows/bytes for every partition */
 	reader.nparts = nparts;
 	reader.parallel = true;
 	reader.nparticipants = nworkers;
@@ -896,7 +896,7 @@ test_t3_18b_collect_part_slices_indexed(void)
 					bytes = 0;
 		uint64		exp_rows = (uint64) nworkers * (10 + 11 + 12 + 13);
 		uint64		exp_bytes = 0;
-		int			k = collect_part_slices(&reader, p, &out, &rows, &bytes);
+		int			k = sift_f2_stage_collect_slices(&reader, p, &out, &rows, &bytes);
 
 		for (int w = 0; w < nworkers; w++)
 			exp_bytes += (uint64) flushes * (uint64) (100 + p + w);

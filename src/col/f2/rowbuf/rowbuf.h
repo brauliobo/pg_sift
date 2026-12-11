@@ -38,6 +38,7 @@ typedef struct SiftPartSpec
 	int			nsort;
 	const uint16 *sort_cols;
 	uint8		sort_flags[SIFT_KEY_ORDER_MAX];	/* of each sort column: SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST; none: ascending, NULLs last */
+	bool		sort_without_tid;
 	bool		preagg;
 	const struct SiftPreaggDecl *preagg_decl;	/* the cubes the user declared, NULL: chosen from the data */
 	const uint8 *hints;			/* per column the SiftChunkHint, NULL: all automatic */

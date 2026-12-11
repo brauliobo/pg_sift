@@ -53,7 +53,7 @@ sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Siz
 {
 	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
-	bs->stage = sift_f2_stage_begin(bs->f, bs->splits, bs->ranges, bs->budget, parallel,
+	bs->stage = sift_f2_stage_begin(bs->index, bs->f, bs->splits, bs->ranges, bs->budget, parallel,
 									direct_spill, est_stage_bytes,
 									worker_id, nparticipants, dsa, fileset, slots,
 									shared_pool_used
@@ -202,6 +202,7 @@ sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs
 		bs->ranged_has_part[range] = true;
 		MemoryContextSwitchTo(old);
 	}
+	SIFT_STAGE_ADD(stream_parts_written, nparts);
 	bs->parts_written += nparts;
 }
 

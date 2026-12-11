@@ -3,6 +3,7 @@
 \set QUIET on
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_walinspect;
 \pset format unaligned
 \pset tuples_only on

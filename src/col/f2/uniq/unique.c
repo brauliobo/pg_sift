@@ -609,14 +609,12 @@ sift_f2_unique_order_matches(Relation index, const SiftF2Rel *f)
 
 struct SiftF2UniqueOrdered
 {
-	Relation	heap;
-	Relation	index;
+	Relation heap;
+	Relation index;
 	const SiftF2Rel *f;
-	const SiftColSchema *schema;
-	int			n;
-	bool		have_previous;
-	SiftColValue previous[INDEX_MAX_KEYS];
-	StringInfoData strings;
+	int n;
+	StringInfoData previous;
+	StringInfoData current;
 };
 
 SiftF2UniqueOrdered *
@@ -627,77 +625,73 @@ sift_f2_unique_order_begin(Relation heap, Relation index, const SiftF2Rel *f)
 	u->heap = heap;
 	u->index = index;
 	u->f = f;
-	u->schema = sift_col_rel(index)->schema;
 	u->n = IndexRelationGetNumberOfKeyAttributes(index);
-	initStringInfo(&u->strings);
+	initStringInfo(&u->previous);
+	initStringInfo(&u->current);
 	return u;
 }
 
 static void
-ordered_key_violation(const SiftF2UniqueOrdered *u, const SiftColValue *key)
+ordered_key_violation(Relation heap, Relation index, const SiftF2Rel *f, const char *key)
 {
-	Datum		values[INDEX_MAX_KEYS] = {0};
-	bool		isnull[INDEX_MAX_KEYS];
+	const SiftColSchema *schema = sift_col_rel(index)->schema;
+	Datum values[INDEX_MAX_KEYS] = {0};
+	bool isnull[INDEX_MAX_KEYS];
 
-	for (int k = 0; k < u->n; k++)
+	for (int k = 0; k < IndexRelationGetNumberOfKeyAttributes(index); k++)
 	{
-		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(u->index), k);
+		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(index), k);
+		int col = f->key_cols[k];
+		uint32 len;
+		SiftColValue cell = {0};
 
-		isnull[k] = key[k].isnull;
-		if (!isnull[k])
-			values[k] = sift_col_values_datum(&u->schema->cols[u->f->key_cols[k]], att->atttypid, att->attlen,
-											 att->attbyval, &key[k], CurrentMemoryContext);
+		memcpy(&len, key, sizeof(len));
+		key += sizeof(len);
+		isnull[k] = len == PG_UINT32_MAX;
+		if (isnull[k])
+			continue;
+		if (f->kinds[col] == SIFT_CELL_INT)
+			memcpy(&cell.v.i, key, sizeof(cell.v.i));
+		else
+		{
+			cell.v.s = key;
+			cell.len = len;
+		}
+		values[k] = sift_col_values_datum(&schema->cols[col], att->atttypid, att->attlen, att->attbyval, &cell, CurrentMemoryContext);
+		key += len;
 	}
-	key_violation(u->index, u->heap, values, isnull, true);
+	key_violation(index, heap, values, isnull, true);
 }
 
 void
 sift_f2_unique_order_visit(SiftF2UniqueOrdered *u, StageSliceCursor *cur)
 {
-	SiftColValue key[INDEX_MAX_KEYS];
-	uint32		row = cur->row;
-	bool		equal = u->have_previous;
-	Size		str_at = 0;
+	uint32 row = cur->row;
+	StringInfoData previous = u->previous;
 
 	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == row)
 	{
 		cur->del_at++;
 		return;
 	}
+	resetStringInfo(&u->current);
 	for (int k = 0; k < u->n; k++)
 	{
-		int			col = u->f->key_cols[k];
-		const StageColView *v = &cur->cols[col];
-		bool		isnull = v->all_null || (v->isnull != NULL && v->isnull[row]);
-		bool		integer = u->f->kinds[col] == SIFT_CELL_INT;
-		const SiftColValue *prev = &u->previous[k];
+		const StageColView *v = &cur->cols[k];
+		bool isnull = v->all_null || (v->isnull != NULL && v->isnull[row]);
+		bool integer = cur->spec->kinds[k] == SIFT_CELL_INT;
+		uint32 len = isnull ? PG_UINT32_MAX : (integer ? sizeof(int64) : v->slen[row]);
 
 		if (isnull && !u->index->rd_index->indnullsnotdistinct)
 			return;
-		key[k] = (SiftColValue) {.isnull = isnull};
-		equal = equal && isnull == prev->isnull;
-		if (!isnull && integer)
-		{
-			key[k].v.i = v->i[row];
-			equal = equal && key[k].v.i == prev->v.i;
-		}
-		else if (!isnull)
-		{
-			key[k].v.s = v->s[row];
-			key[k].len = v->slen[row];
-			equal = equal && key[k].len == prev->len &&
-				(key[k].len == 0 || memcmp(key[k].v.s, u->strings.data + str_at, key[k].len) == 0);
-		}
-		str_at += prev->len;
+		appendBinaryStringInfo(&u->current, (const char *) &len, sizeof(len));
+		if (!isnull && len > 0)
+			appendBinaryStringInfo(&u->current, integer ? (const char *) &v->i[row] : v->s[row], len);
 	}
-	if (equal)
-		ordered_key_violation(u, key);
-	resetStringInfo(&u->strings);
-	for (int k = 0; k < u->n; k++)
-		if (key[k].len > 0)
-			appendBinaryStringInfo(&u->strings, key[k].v.s, key[k].len);
-	memcpy(u->previous, key, u->n * sizeof(SiftColValue));
-	u->have_previous = true;
+	if (u->current.len == previous.len && memcmp(u->current.data, previous.data, previous.len) == 0)
+		ordered_key_violation(u->heap, u->index, u->f, u->current.data);
+	u->previous = u->current;
+	u->current = previous;
 }
 
 struct SiftF2UniqueBuild

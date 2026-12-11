@@ -605,7 +605,7 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 }
 
 Size
-sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const SiftPartSpec *spec pg_attribute_unused(),
+sift_f2_stage_append_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
 								const SiftF2StageDel *dels, int ndels, StringInfo out)
 {
 	int			total_rows = hi - lo;
@@ -649,7 +649,6 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 		c_lo = c_hi;
 	}
 	shdr.nchunks = (uint32) nchunks;
-	resetStringInfo(out);
 	appendBinaryStringInfo(out, (const char *) &shdr, sizeof(shdr));
 	appendBinaryStringInfo(out, (const char *) hdrs, (int) ((Size) nchunks * sizeof(StageChunkHdr)));
 	appendBinaryStringInfo(out, payloads.data, payloads.len);
@@ -661,10 +660,11 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 }
 
 void
-sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec,
+sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec pg_attribute_unused(),
 						   const SiftF2StageDel *dels, int ndels, StringInfo out)
 {
-	sift_f2_stage_encode_slice_perm(rb, NULL, lo, hi, spec, dels, ndels, out);
+	resetStringInfo(out);
+	sift_f2_stage_append_slice_perm(rb, NULL, lo, hi, dels, ndels, out);
 }
 
 Size

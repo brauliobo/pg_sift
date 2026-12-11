@@ -559,7 +559,7 @@ load_chunk(StageSliceCursor *cur)
 					else
 						sift_bound_push_key_i64(&b, cv->i[r], sf);
 				}
-				if (ncomp == cur->spec->nsort)
+				if (ncomp == cur->spec->nsort && !cur->spec->sort_without_tid)
 					sift_bound_push_tid(&b, cur->tid[r]);
 				sift_bound_pack(&b, keys[r]);
 			}
@@ -578,6 +578,10 @@ load_chunk(StageSliceCursor *cur)
 	else
 		cur->dels = NULL;
 	cursor_set_key_prefix(cur);
+#ifdef SIFT_TESTING
+	if (sift_f2_stage_in_validation && !cur->slice->keys_only)
+		SIFT_STAGE_ADD(validation_payload_bytes_decoded, hdr.raw_len);
+#endif
 	SIFT_STAGE_COUNT(chunks_decoded);
 	return true;
 }
@@ -596,7 +600,7 @@ sift_f2_stage_cursor_open(MemoryContext merge_cx, const SiftF2StageSlice *slice,
 	cur->slice = slice;
 	cur->spec = spec;
 	cur->is_group_parent = is_group_parent;
-	cur->mem_base = mem_base;
+	cur->mem_base = mem_base != NULL ? (const char *) mem_base + slice->offset : NULL;
 	cur->spill_file = spill_file;
 	cur->owns_file = owns_file;
 	cur->comp_scratch = comp_scratch;
@@ -728,7 +732,7 @@ sift_f2_stage_cursor_cmp_tail(const StageSliceCursor *a, const StageSliceCursor 
 		if (cmp != 0)
 			return cmp;
 	}
-	return a->tid[ra] < b->tid[rb] ? -1 : a->tid[ra] > b->tid[rb];
+	return a->spec->sort_without_tid ? 0 : (a->tid[ra] < b->tid[rb] ? -1 : a->tid[ra] > b->tid[rb]);
 }
 
 static SiftCell
