@@ -1,5 +1,5 @@
 /*
- * core/spool.h - a byte spool that is memory until it outgrows its share of maintenance_work_mem, then a temporary file.
+ * core/spool.h - a byte spool in memory up to its share of maintenance_work_mem, the bytes beyond that share in a temporary file.
  * The small sections a segment writer produces out of order (dictionary, live rows, field lengths, INCLUDE records) are written
  * and read once, front to back: they cost no temporary file unless the segment is large.
  */

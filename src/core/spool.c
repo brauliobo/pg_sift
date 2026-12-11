@@ -1,5 +1,5 @@
 /*
- * core/spool.c - a byte spool in memory within its share of maintenance_work_mem, in a temporary file beyond it (core/spool.h)
+ * core/spool.c - a byte spool in memory within its share of maintenance_work_mem, the bytes beyond it in a temporary file (core/spool.h)
  */
 #include "core/host.h"
 
@@ -221,7 +221,7 @@ shared_write(SiftSpool *sp, const char *data, Size len)
 static Size
 spool_limit(const SiftSpool *sp)
 {
-	return sp->pool ? Min(sp->max, sp->cap + sp->pool->budget - sp->pool->used) : sp->max;
+	return sp->pool ? Min(sp->max, sp->cap + (sp->pool->budget > sp->pool->used ? sp->pool->budget - sp->pool->used : 0)) : sp->max;
 }
 
 static void
@@ -241,11 +241,6 @@ spill(SiftSpool *sp)
 
 	sp->file = sp->fs ? BufFileCreateFileSet(sp->fs, sp->name) : BufFileCreateTemp(false);
 	MemoryContextSwitchTo(old);
-	if (sp->buf)
-	{
-		BufFileWrite(sp->file, sp->buf, sp->ref.len);
-		free_buffer(sp);
-	}
 }
 
 static void
@@ -262,6 +257,23 @@ grow(SiftSpool *sp, uint64 need)
 	sp->cap = cap;
 }
 
+/* What of data fits the spool's share of memory after the bytes it holds */
+static Size
+local_write(SiftSpool *sp, const char *data, Size len)
+{
+	Size		limit = spool_limit(sp);
+	Size		n = limit > sp->ref.mem ? Min(len, limit - sp->ref.mem) : 0;
+
+	if (n == 0)
+		return 0;
+	if (sp->ref.mem + n > sp->cap)
+		grow(sp, sp->ref.mem + n);
+	memcpy(sp->buf + sp->ref.mem, data, n);
+	sp->ref.mem += n;
+	return n;
+}
+
+/* The bytes go to memory while the spool's share holds them, the rest to a file: what overflows is written once, what fit never */
 void
 sift_spool_write(SiftSpool *sp, const void *data, Size len)
 {
@@ -269,20 +281,13 @@ sift_spool_write(SiftSpool *sp, const void *data, Size len)
 
 	if (len == 0)
 		return;
-	if (sp->arena && !sp->file)
-		mem = shared_write(sp, data, len);
+	if (!sp->file)
+		mem = sp->arena ? shared_write(sp, data, len) : local_write(sp, data, len);
 	if (mem < len)
 	{
-		if (!sp->file && sp->ref.len + len > spool_limit(sp))
+		if (!sp->file)
 			spill(sp);
-		if (sp->file)
-			BufFileWrite(sp->file, (const char *) data + mem, len - mem);
-		else
-		{
-			if (sp->ref.len + len > sp->cap)
-				grow(sp, sp->ref.len + len);
-			memcpy(sp->buf + sp->ref.len, data, len);
-		}
+		BufFileWrite(sp->file, (const char *) data + mem, len - mem);
 	}
 	sp->ref.len += len;
 }
@@ -309,6 +314,13 @@ spool_read(SiftSpool *sp, char *dst, Size len)
 
 	SIFT_INVARIANT(sp->pos + len <= sp->ref.len, "sift: a spool of %llu bytes read to %llu",
 				   (unsigned long long) sp->ref.len, (unsigned long long) (sp->pos + len));
+	if (sp->buf && sp->pos < sp->ref.mem)
+	{
+		read = Min(len, sp->ref.mem - sp->pos);
+		if (dst)
+			memcpy(dst, sp->buf + sp->pos, read);
+		sp->pos += read;
+	}
 	while (read < len && sp->pos < sp->ref.mem)
 	{
 		SpoolBlock *block = spool_block(sp->arena, sp->block);
@@ -324,15 +336,10 @@ spool_read(SiftSpool *sp, char *dst, Size len)
 	}
 	if (read == len)
 		return;
-	if (sp->file)
-	{
-		if (dst)
-			BufFileReadExact(sp->file, dst + read, len - read);
-		else
-			SIFT_INVARIANT(BufFileSeek(sp->file, 0, len - read, SEEK_CUR) == 0, "sift: could not skip spool bytes");
-	}
-	else if (dst)
-		memcpy(dst + read, sp->buf + sp->pos, len - read);
+	if (dst)
+		BufFileReadExact(sp->file, dst + read, len - read);
+	else
+		SIFT_INVARIANT(BufFileSeek(sp->file, 0, len - read, SEEK_CUR) == 0, "sift: could not skip spool bytes");
 	sp->pos += len - read;
 }
 
