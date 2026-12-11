@@ -67,7 +67,7 @@ rehome(SiftColDeltaStage *cd, SiftStageColDelta *it, const SiftPartitionEntry *t
  * took is gone, and its record with it. The stage is the one being flushed and still holds the row: the lookup leaves it alone (a lookup that flushes a stage holding its address would flush this one
  * again). Returns the records that left for another partition: the run is not the run of the partition any more */
 static int
-relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
+relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartDesc *parts, int nparts)
 {
 	SiftU64Set	gens;
 	int			moved = 0;
@@ -85,7 +85,7 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftColDeltaStage *cd, const in
 		if (sift_u64set_has(&gens, h.part_gen))
 			continue;
 		found = rel->rd_rel->relkind == RELKIND_INDEX ?
-			sift_cdi_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc, NULL) :
+			sift_cdi_locate_published(rel, store, st, it->anchor_tid, &loc, NULL) :
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
 		if (!found)
 		{
@@ -514,7 +514,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 		SiftColDeltaBatch b = {0};
 		bool		stable;
 
-		moved = relocate_stale(rel, store, cd, ord, lo, hi, parts, nparts);
+		moved = relocate_stale(rel, store, st, cd, ord, lo, hi, parts, nparts);
 		if (moved != 0 || parts == NULL)
 			break;
 		b = run_batch(cd, ord, lo, hi, next);

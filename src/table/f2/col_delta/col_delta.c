@@ -786,7 +786,7 @@ sift_col_delta_stage_holds_in(const void *stage, uint64 lo, uint64 hi)
 	}
 }
 
-void
+SiftStageColDelta *
 sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key_lo, SubTransactionId subxid, const uint8 *rec)
 {
 	SiftColDeltaEntryHdr h;
@@ -801,6 +801,7 @@ sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key
 	}
 	it = &st->items[st->n++];
 	it->part_id = part_id;
+	it->anchor_tid = sift_col_delta_hdr_tid(&h);
 	memcpy(it->key_lo, key_lo, SIFT_BOUND_BYTES);
 	it->subxid = subxid;
 	if (st->records == NULL)
@@ -809,6 +810,7 @@ sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key
 	memcpy(it->rec, rec, h.rec_bytes);
 	tids_add(st, sift_col_delta_hdr_tid(&h));
 	sift_col_delta_stage_book(st, it, h.rec_bytes, 1);
+	return it;
 }
 
 static uint32

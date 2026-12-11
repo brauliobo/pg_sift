@@ -169,7 +169,8 @@ extern const SiftColDeltaPartMap *sift_cdi_scan_swap_map(struct F2Scan *s, const
  * from the record's commit. False when the update takes the way of a tombstone and a new entry.
  */
 extern bool sift_cdi_stage_update(const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
-extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail);
+extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail);
+extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 
 /*
  * aminsert is told that an UPDATE that is not HOT changed no column of the index (indexUnchanged): the row trigger of track_changes, which stages the update as a record of the chain, then

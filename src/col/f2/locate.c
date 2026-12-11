@@ -716,7 +716,33 @@ locate_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartT
 }
 
 bool
-sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, void *arg, SiftF2Loc *loc)
+sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, uint32 granule, uint16 row, SiftF2Loc *loc)
+{
+	SiftF2PartPin *pin = sift_f2_pin_open(rel, store, desc, (uint32) entry->part_id);
+
+	PG_TRY();
+	{
+		if (granule >= pin->part->hdr.ngranules || row >= pin->gdir[granule].nrows)
+			SIFT_DAMAGE_DATA(rel, errmsg("sift: a column delta names a row outside its granule"));
+		loc->gb = sift_f2_gcache_get(rel, store, pin, granule);
+		if (row_removed(rel, loc->gb, row))
+		{
+			sift_f2_gbuf_unref(loc->gb);
+			loc->gb = NULL;
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_f2_pin_release(pin);
+	}
+	PG_END_TRY();
+	loc->entry = *entry;
+	loc->row = row;
+	return loc->gb != NULL;
+}
+
+bool
+sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
 {
 	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = rel->rd_rel->relkind == RELKIND_INDEX,.accept = accept,.accept_arg = arg};
@@ -737,6 +763,8 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2
 			if (sift_mf_read_meta(&read, NULL, NULL).manifest_version == v->manifest_version)
 			{
 				found = tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
+				if (!found && remap != NULL)
+					found = remap(v, &read, tid, loc, arg);
 				current = (found ? sift_mf_recheck_version(&read) : sift_mf_read_meta(&read, NULL, NULL).manifest_version) == v->manifest_version;
 			}
 		}
@@ -762,7 +790,7 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2
 bool
 sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {
-	return sift_f2_locate_published_if(rel, store, tid, NULL, NULL, loc);
+	return sift_f2_locate_published_if(rel, store, tid, NULL, NULL, NULL, loc);
 }
 
 bool

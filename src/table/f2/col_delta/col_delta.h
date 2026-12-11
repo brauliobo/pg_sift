@@ -601,6 +601,7 @@ extern SiftColDeltaVerdict sift_col_delta_judge(const RelFileLocator *loc, uint6
 typedef struct SiftStageColDelta
 {
 	uint64		part_id;
+	uint64		anchor_tid;
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	SubTransactionId subxid;
 	uint8	   *rec;
@@ -638,7 +639,7 @@ extern uint32 sift_col_delta_merge_records(uint8 *dst, uint32 cap, const uint8 *
 struct SiftColDeltaStage;
 extern int	sift_col_delta_stage_coalesce(struct SiftColDeltaStage *st);
 
-extern void sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key_lo, SubTransactionId subxid, const uint8 *rec);
+extern SiftStageColDelta *sift_col_delta_stage_add(SiftColDeltaStage *st, uint64 part_id, const uint8 *key_lo, SubTransactionId subxid, const uint8 *rec);
 
 /* A subtransaction rolled back drops its records; one released hands them to its parent */
 extern void sift_col_delta_stage_drop_sub(SiftColDeltaStage *st, SubTransactionId sub);

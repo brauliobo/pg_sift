@@ -34,9 +34,10 @@ UPDATE c SET s = CASE WHEN id % 5 = 0 THEN 'shipped ' || id ELSE 'shipped' END;
 UPDATE ch SET s = CASE WHEN id % 5 = 0 THEN 'shipped ' || id ELSE 'shipped' END;
 SELECT 'the rows are those of the twin after the strings' AS check, same('c', 'ch') AS ok;
 
+SELECT delta_bytes('c_idx') AS before_null \gset
 UPDATE c SET b = NULL;
 UPDATE ch SET b = NULL;
-SELECT 'a NULL of every row is a few bytes more' AS check, delta_bytes('c_idx') BETWEEN 1 AND 6000 * 16 AS ok;
+SELECT 'a NULL of every row is a few bytes more' AS check, delta_bytes('c_idx') - :before_null BETWEEN 1 AND 6000 * 8 AS ok;
 SELECT 'the rows are those of the twin after the NULLs' AS check, same('c', 'ch') AS ok;
 SELECT 'the index agrees with the twin' AS check, (SELECT count(*) FROM c WHERE b IS NULL AND a > 1 AND s LIKE 'shipped%') = (SELECT count(*) FROM ch WHERE b IS NULL AND a > 1 AND s LIKE 'shipped%') AS ok;
 VACUUM c;
@@ -69,3 +70,39 @@ SELECT 'sift.check is clean' AS check, count(*) = 0 AS ok FROM sift.check('s'::r
 
 DROP TABLE c, ch, s, sh;
 DROP FUNCTION delta_bytes(regclass), same(regclass, regclass);
+
+\pset format unaligned
+\pset tuples_only on
+CREATE TABLE repeated_rows (id int, k int, v int, pad text);
+CREATE TABLE repeated_heap (LIKE repeated_rows);
+INSERT INTO repeated_rows SELECT i, i % 50, i, repeat('x', 32) FROM generate_series(1, 1024) i;
+INSERT INTO repeated_heap SELECT * FROM repeated_rows;
+CREATE INDEX repeated_idx ON repeated_rows USING sift_col (id, k) INCLUDE (v, pad) WITH (key_order = 'id', track_changes = 'id');
+
+SET enable_bitmapscan = off;
+BEGIN;
+UPDATE repeated_rows SET k = k + 1 WHERE id <= 12;
+UPDATE repeated_heap SET k = k + 1 WHERE id <= 12;
+SAVEPOINT undo;
+UPDATE repeated_rows SET v = -1 WHERE id <= 12;
+ROLLBACK TO undo;
+UPDATE repeated_rows SET v = v + 100 WHERE id <= 12;
+UPDATE repeated_heap SET v = v + 100 WHERE id <= 12;
+COMMIT;
+
+SELECT live_rows = 1024 AND dirty_rows = 0 AND dead_rows = 0 AS delta_only FROM sift.status('repeated_idx');
+
+UPDATE repeated_rows SET k = k + 2 WHERE id <= 12;
+UPDATE repeated_heap SET k = k + 2 WHERE id <= 12;
+SELECT live_rows = 1024 AND dirty_rows = 0 AND dead_rows = 0 AS delta_only FROM sift.status('repeated_idx');
+
+SET enable_seqscan = off;
+SET enable_indexscan = off;
+SET enable_indexonlyscan = off;
+SET enable_bitmapscan = on;
+EXPLAIN (COSTS OFF) SELECT * FROM repeated_rows WHERE k >= 0;
+WITH p AS MATERIALIZED (SELECT * FROM repeated_rows WHERE k >= 0),
+     h AS MATERIALIZED (SELECT * FROM repeated_heap WHERE k >= 0)
+SELECT count(*) AS diff FROM ((TABLE p EXCEPT ALL TABLE h) UNION ALL (TABLE h EXCEPT ALL TABLE p)) d;
+
+DROP TABLE repeated_rows, repeated_heap;

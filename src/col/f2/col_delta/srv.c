@@ -10,6 +10,9 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "access/xlog.h"
+#include "miscadmin.h"
+#include "storage/procarray.h"
+#include "utils/hsearch.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
@@ -44,7 +47,20 @@ snapshot_sees(void *ctx, TransactionId xmin, CommandId cid)
 static bool
 committed_or_current(void *ctx, TransactionId xmin, CommandId cid)
 {
-	return TransactionIdIsCurrentTransactionId(xmin) || TransactionIdDidCommit(xmin);
+	bool	   *settled = ctx;
+
+	if (TransactionIdIsCurrentTransactionId(xmin))
+	{
+		if (settled != NULL && xmin != GetTopTransactionIdIfAny())
+			*settled = false;
+		return true;
+	}
+	if (settled != NULL && TransactionIdIsInProgress(xmin))
+	{
+		*settled = false;
+		return false;
+	}
+	return TransactionIdDidCommit(xmin);
 }
 
 static bool
@@ -71,8 +87,8 @@ chain_of(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, 
 	return true;
 }
 
-SiftCdRemapMap *
-sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver)
+static SiftCdRemapMap *
+remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, bool *settled)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
@@ -80,10 +96,16 @@ sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPar
 
 	if (!chain_of(rel, entry, tv, NULL, snap_manifest_ver, &chain))
 		return NULL;
-	sift_col_delta_ops_make(&ops, NULL, committed_or_current);
+	sift_col_delta_ops_make(&ops, settled, committed_or_current);
 	rm = sift_cd_remap_build(&chain, &ops);
 	sift_col_delta_chain_free(&chain);
 	return rm;
+}
+
+SiftCdRemapMap *
+sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver)
+{
+	return remap_load(rel, entry, tv, snap_manifest_ver, NULL);
 }
 
 /* ---- the scan ---- */
@@ -304,11 +326,24 @@ typedef struct CdCacheEntry
 	uint64		part_id;
 	uint64		staged_bytes;
 	bool		staged_valid;
+	uint64		manifest_gen;
+	uint64		appends;
+	SiftColDeltaAnchor anchor;
+	MemoryContext remap_cx;
+	SiftCdRemapMap *remap;
 } CdCacheEntry;
+
+typedef struct StagedMove
+{
+	uint64		new_tid;
+	uint64		anchor_tid;
+} StagedMove;
 
 struct SiftCdRemapCache
 {
 	MemoryContext cx;
+	MemoryContext remaps;
+	HTAB	   *staged;
 	CdCacheEntry *entries;
 	int			n;
 	int			cap;
@@ -325,6 +360,7 @@ cache_of(SiftTxnStage *st)
 		return c;
 	c = MemoryContextAllocZero(TopTransactionContext, sizeof(*c));
 	c->cx = AllocSetContextCreate(TopTransactionContext, "sift col delta remap cache", ALLOCSET_SMALL_SIZES);
+	c->remaps = AllocSetContextCreate(c->cx, "sift published TID remaps", ALLOCSET_SMALL_SIZES);
 	c->cap = 8;
 	c->entries = MemoryContextAlloc(c->cx, c->cap * sizeof(CdCacheEntry));
 	c->mask = 15;
@@ -372,8 +408,15 @@ cache_entry(struct SiftCdRemapCache *c, uint64 part_id)
 void
 sift_cdi_cache_staged_changed(SiftTxnStage *st)
 {
-	for (int i = 0; st->cd_cache != NULL && i < st->cd_cache->n; i++)
-		st->cd_cache->entries[i].staged_valid = false;
+	struct SiftCdRemapCache *c = st->cd_cache;
+
+	if (c == NULL)
+		return;
+	for (int i = 0; i < c->n; i++)
+		c->entries[i].staged_valid = false;
+	if (c->staged != NULL)
+		hash_destroy(c->staged);
+	c->staged = NULL;
 }
 
 void
@@ -384,6 +427,94 @@ sift_cdi_cache_free(SiftTxnStage *st)
 	MemoryContextDelete(st->cd_cache->cx);
 	pfree(st->cd_cache);
 	st->cd_cache = NULL;
+}
+
+static void
+staged_move_add(HTAB *staged, uint64 new_tid, uint64 anchor_tid)
+{
+	StagedMove *move = hash_search(staged, &new_tid, HASH_ENTER, NULL);
+
+	move->anchor_tid = anchor_tid;
+}
+
+static const StagedMove *
+staged_move_of(SiftTxnStage *st, uint64 tid)
+{
+	const SiftColDeltaStage *cd = st->host_stage;
+	struct SiftCdRemapCache *c;
+
+	if (cd == NULL || cd->n == 0)
+		return NULL;
+	c = cache_of(st);
+	if (c->staged == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(uint64),.entrysize = sizeof(StagedMove),.hcxt = c->cx};
+
+		c->staged = hash_create("sift staged TID remaps", cd->n, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		for (int i = 0; i < cd->n; i++)
+		{
+			const SiftStageColDelta *item = &cd->items[i];
+			SiftColDeltaEntryHdr h;
+			SiftColDeltaPatch col;
+			const uint8 *rec = item->rec;
+
+			if (rec == NULL)
+				continue;
+			memcpy(&h, rec, sizeof(h));
+			SIFT_INVARIANT(sift_col_delta_decode_col(rec + sizeof(h), rec + h.rec_bytes, &col) != NULL &&
+						   col.attnum == SIFT_CD_ATT_TID_REMAP, "a staged index column delta starts with its new TID");
+			staged_move_add(c->staged, (uint64) col.val.i, item->anchor_tid);
+		}
+	}
+	return hash_search(c->staged, &tid, HASH_FIND, NULL);
+}
+
+static SiftCdRemap
+published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
+				uint64 ver, uint64 appends, uint64 tid)
+{
+	CdCacheEntry *ent = cache_entry(c, entry->part_id);
+	MemoryContext cx, old;
+	SiftCdRemapMap *map;
+	const SiftCdRemap *hit;
+	SiftCdRemap result;
+	bool		settled = true;
+	Size		budget = (Size) work_mem * 1024;
+
+	if (ent->remap_cx != NULL && ent->manifest_gen == entry->manifest_gen && ent->appends == appends &&
+		memcmp(&ent->anchor, &tv->col_delta, sizeof(ent->anchor)) == 0)
+	{
+		hit = sift_cd_remap_by_new(ent->remap, tid);
+		return hit == NULL ? (SiftCdRemap) {0} : *hit;
+	}
+	if (ent->remap_cx != NULL)
+		MemoryContextDelete(ent->remap_cx);
+	ent->remap_cx = NULL;
+
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift partition TID remaps", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(cx);
+	map = remap_load(rel, entry, tv, ver, &settled);
+	MemoryContextSwitchTo(old);
+	hit = sift_cd_remap_by_new(map, tid);
+	result = hit == NULL ? (SiftCdRemap) {0} : *hit;
+	if (settled && MemoryContextMemAllocated(cx, true) <= budget)
+	{
+		if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
+		{
+			MemoryContextReset(c->remaps);
+			for (int i = 0; i < c->n; i++)
+				c->entries[i].remap_cx = NULL;
+		}
+		MemoryContextSetParent(cx, c->remaps);
+		ent->remap_cx = cx;
+		ent->manifest_gen = entry->manifest_gen;
+		ent->appends = appends;
+		ent->anchor = tv->col_delta;
+		ent->remap = map;
+	}
+	else
+		MemoryContextDelete(cx);
+	return result;
 }
 
 static bool
@@ -415,6 +546,8 @@ address_is_current(Relation index, const SiftPartitionEntry *entry, const SiftPa
 typedef struct LocateCurrent
 {
 	Relation	index;
+	SiftF2Store *store;
+	struct SiftCdRemapCache *cache;
 	SiftPartTailView *tail;
 } LocateCurrent;
 
@@ -433,12 +566,48 @@ not_moved_on(const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int ro
 	return true;
 }
 
-bool
-sift_cdi_locate_published(Relation index, SiftF2Store *store, uint64 tid, SiftF2Loc *loc, SiftPartTailView *tail)
+static bool
+locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg)
 {
-	LocateCurrent current = {index, tail};
+	LocateCurrent *current = arg;
 
-	return sift_f2_locate_published_if(index, store, tid, not_moved_on, &current, loc);
+	for (int i = 0; i < view->npartitions; i++)
+	{
+		SiftPartitionEntry entry = view->partitions[i];
+		const SiftPlanPartList *list = &view->partlists[i];
+		SiftPartTailView tv;
+		SiftCdRemap hit;
+		uint64		appends;
+
+		CHECK_FOR_INTERRUPTS();
+		if (list->nparts == 0 || ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
+								 sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
+			continue;
+		appends = sift_part_appends(&current->index->rd_locator, (uint32) entry.part_id);
+		if (!sift_part_tail_read_chain_at(read, &entry, view->manifest_version, UINT64_MAX, &tv) || !tv.has_col_delta)
+			continue;
+		hit = published_remap(current->index, current->cache, &entry, &tv, view->manifest_version, appends, tid);
+		if (hit.part_gen == 0)
+			continue;
+		SIFT_F2_GATE(SIFT_F2_GATE_CD_LOCATE);
+		for (int p = 0; p < list->nparts; p++)
+			if (list->parts[p].part_gen == hit.part_gen &&
+				sift_f2_locate_ordinal(current->index, current->store, &entry, &list->parts[p], hit.granule_id, hit.row, loc))
+			{
+				if (current->tail != NULL)
+					*current->tail = tv;
+				return true;
+			}
+	}
+	return false;
+}
+
+bool
+sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, SiftPartTailView *tail)
+{
+	LocateCurrent current = {index, store, cache_of(st), tail};
+
+	return sift_f2_locate_published_if(index, store, tid, not_moved_on, locate_remapped, &current, loc);
 }
 
 static void
@@ -462,9 +631,10 @@ stage_pages(const SiftTxnStage *st, CdCacheEntry *ent)
 }
 
 static void
-stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, const uint8 *rec)
+stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, uint64 anchor_tid, uint64 new_tid, const uint8 *rec)
 {
 	SiftColDeltaEntryHdr h;
+	SiftStageColDelta *item;
 
 	if (st->host_stage == NULL)
 	{
@@ -473,7 +643,10 @@ stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, c
 		st->host_holds_in = sift_col_delta_stage_holds_in;
 	}
 	memcpy(&h, rec, sizeof(h));
-	sift_col_delta_stage_add(st->host_stage, e->part_id, e->key_lo, GetCurrentSubTransactionId(), rec);
+	item = sift_col_delta_stage_add(st->host_stage, e->part_id, e->key_lo, GetCurrentSubTransactionId(), rec);
+	item->anchor_tid = anchor_tid;
+	if (st->cd_cache->staged != NULL)
+		staged_move_add(st->cd_cache->staged, new_tid, anchor_tid);
 	ent->staged_bytes += h.rec_bytes;
 	st->host_pending++;
 	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
@@ -483,6 +656,15 @@ static void
 flush_stage_if_full(Relation index, SiftTxnStage *st)
 {
 	if (((const SiftColDeltaStage *) st->host_stage)->bytes < SIFT_COL_DELTA_STAGE_BYTES)
+		return;
+	sift_col_delta_stage_event(index, st, SIFT_STAGE_FLUSH, 0, 0);
+	sift_cdi_cache_staged_changed(st);
+}
+
+void
+sift_cdi_flush_remapped_delete(Relation index, SiftTxnStage *st, uint64 tid)
+{
+	if (staged_move_of(st, tid) == NULL)
 		return;
 	sift_col_delta_stage_event(index, st, SIFT_STAGE_FLUSH, 0, 0);
 	sift_cdi_cache_staged_changed(st);
@@ -532,6 +714,8 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 	uint8		rec[SIFT_COL_DELTA_MAX_REC_BYTES];
 	uint32		len;
 	const uint64 new_tid = sift_f2_tid(&newt->t_self);
+	const StagedMove *move;
+	uint64		anchor_tid;
 
 	if (!new_row_staged(env->index, new_tid))
 		return false;
@@ -540,7 +724,11 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 	else
 		sift_f2_diff_update(env, oldt, newt, &res);
 	if (res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected || unique_key_changed(env->index, &res.leaves) ||
-		sift_f2_scope_reads_any(env->index, res.leaves.leaf, res.leaves.nchanged) || !sift_cdi_locate_published(env->index, store, old_tid, &loc, &tv))
+		sift_f2_scope_reads_any(env->index, res.leaves.leaf, res.leaves.nchanged))
+		return false;
+	move = staged_move_of(st, old_tid);
+	anchor_tid = move == NULL ? old_tid : move->anchor_tid;
+	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv))
 		return false;
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
@@ -554,7 +742,7 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 		sift_f2_gbuf_unref(loc.gb);
 		return false;
 	}
-	stage_record(st, ent, &loc.entry, rec);
+	stage_record(st, ent, &loc.entry, anchor_tid, new_tid, rec);
 	sift_f2_gbuf_unref(loc.gb);
 	flush_stage_if_full(env->index, st);
 	return true;

@@ -424,6 +424,7 @@ stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 		direct_key(t, index, td->tg_relation, td->tg_trigtuple, tid, key);
 	else if (!read_key(t, index, td->tg_trigtuple, tid, key))
 		return;
+	sift_cdi_flush_remapped_delete(index, t->stage, sift_f2_tid(tid));
 	sift_stage_delete(t->stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
 }
 
