@@ -4,7 +4,7 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 7
+plan 11
 G=7800
 node_init kll 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
@@ -36,7 +36,19 @@ wait "$reader" || rc=$?
 out=$(cat "$reader_log")
 check "the quantile sees the patched maximum across compaction" test "$rc|$out" = '0|10000'
 
+sketch_memory() {
+	sql kll <<'SQL'
+SELECT sift.approx_quantiles('peak', 'v', ARRAY[0, 1]);
+SELECT peak || '|' || checks FROM sift._test_mem_highwater(false) WHERE scope = 'kll sketch';
+SQL
+}
+
+chain_state() {
+	sql kll "SELECT count(*) FILTER (WHERE has_pending) || '|' || count(*) FILTER (WHERE has_slab) FROM sift._test_f2_partitions('peak_col')"
+}
+
 peaks=()
+chain_peaks=()
 sql kll 'CREATE EXTENSION pageinspect' >/dev/null || bail "pageinspect setup failed"
 for parts in 48 64 96; do
 	rows=$((parts * 64))
@@ -60,17 +72,31 @@ SELECT count(*) FROM sift._test_f2_partitions('peak_col');
 SELECT count(*) FROM sift.col_extents('peak_col') e
 CROSS JOIN LATERAL (SELECT get_raw_page('peak_col', e.first_block) AS page) p
 WHERE what = 'col_delta' AND get_byte(page, 8176) + 256 * get_byte(page, 8177) = 47;
-SELECT sift.approx_quantiles('peak', 'v', ARRAY[0, 1]);
-SELECT peak, checks FROM sift._test_mem_highwater(false) WHERE scope = 'kll sketch';
 SQL
-	) || bail "memory measurement failed at $parts partitions"
+	)$'\n'$(sketch_memory) || bail "memory measurement failed at $parts partitions"
 	mapfile -t stats <<<"$out"
 	IFS='|' read -r peak checks <<<"${stats[3]:-}"
 	check "quantiles merge $parts partitions with indexed deltas ($peak bytes over $checks samples)" \
 		test "${stats[0]}|${stats[1]}|${stats[2]}" = "$parts|$parts|{1,$rows}" -a "${checks:-0}" -ge "$((3 * parts))"
 	peaks+=("${peak:-0}")
+
+	sql kll 'DELETE FROM peak WHERE id % 64 = 7' >/dev/null || bail "pending deletes failed at $parts partitions"
+	out=$(chain_state)$'\n'$(sketch_memory) || bail "pending delete measurement failed at $parts partitions"
+	mapfile -t stats <<<"$out"
+	IFS='|' read -r pend_peak pend_checks <<<"${stats[2]:-}"
+	sql kll "INSERT INTO peak SELECT i, i, repeat(md5(i::text), 80) FROM generate_series(1, $rows) i WHERE i % 64 BETWEEN 9 AND 12" \
+		>/dev/null || bail "slab rows failed at $parts partitions"
+	out=$out$'\n'$(chain_state)$'\n'$(sketch_memory) || bail "slab measurement failed at $parts partitions"
+	mapfile -t stats <<<"$out"
+	IFS='|' read -r chain_peak chain_checks <<<"${stats[5]:-}"
+	check "the row count pass holds the slab rows of $parts partitions ($pend_peak then $chain_peak bytes)" \
+		test "${stats[0]}|${stats[1]}|${stats[3]}|${stats[4]}" = "$parts|0|{1,$rows}|$parts|$parts|{1,$rows}" -a \
+		"${pend_checks:-0}" -ge "$parts" -a "${chain_checks:-0}" -ge "$parts" -a "${chain_peak:-0}" -ge "$((pend_peak + 8192))"
+	chain_peaks+=("${chain_peak:-0}")
 	sql kll 'DROP TABLE peak' >/dev/null || bail "cleanup failed"
 done
 check "quantile memory stays flat as partitions double (${peaks[*]} bytes)" \
 	test "${peaks[0]}" -gt 0 -a "${peaks[1]}" -le "$((peaks[0] + 8192))" -a "${peaks[2]}" -le "$((peaks[0] + 8192))"
+check "row count memory stays flat as partitions with slabs double (${chain_peaks[*]} bytes)" \
+	test "${chain_peaks[1]}" -le "$((chain_peaks[0] + 8192))" -a "${chain_peaks[2]}" -le "$((chain_peaks[0] + 8192))"
 finish

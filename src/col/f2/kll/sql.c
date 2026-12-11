@@ -186,6 +186,7 @@ exact_answer(const KllTarget *t, const char *where, bool scalar, Datum ps, Datum
 
 /* ---------- the sketch answer ---------- */
 
+/* The rows of the slab and the pending deletes of a partition; their buffers stay in the partition context until the walk samples it */
 static uint64
 chain_rows(Relation idx, const SiftPartitionEntry *e, const SiftPartTailView *tv)
 {
@@ -199,15 +200,12 @@ chain_rows(Relation idx, const SiftPartitionEntry *e, const SiftPartTailView *tv
 
 		sift_l0_slab_read(idx, e->part_id, tv->l0_head, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
 		n += rb->n;
-		sift_rowbuf_free(rb);
 	}
 	if (tv->pd_head != InvalidBlockNumber)
 	{
 		int			ndel;
 
-		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, tv->pd_head, &ndel, NULL, NULL);
-
-		pfree(dead);
+		(void) sift_pend_del_read(idx, e->part_id, tv->pd_head, &ndel, NULL, NULL);
 		n += ndel;
 	}
 	return n;
@@ -261,8 +259,8 @@ note_memory(void *arg)
 
 	sift_memtrack_note(&k->mem, MemoryContextMemAllocated(k->mem.root_cx, false) +
 					   MemoryContextMemAllocated(k->read_cx, false) +
-					   MemoryContextMemAllocated(k->partition_cx, false) +
-					   MemoryContextMemAllocated(k->part_cx, false));
+					   MemoryContextMemAllocated(k->partition_cx, true) +
+					   MemoryContextMemAllocated(k->part_cx, true));
 }
 
 static bool
