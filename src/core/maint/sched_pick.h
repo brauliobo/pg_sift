@@ -107,12 +107,12 @@ sift_maint_cold_claims(const SiftMaintShmem *m)
 	return n;
 }
 
-/* Whether a runnable P0 slot is blocked behind a lower-tier claim on the same relation/partition. */
-static inline bool
+/* The database of a runnable P0 slot blocked behind a lower-tier claim on the same relation/partition, or InvalidOid */
+static inline Oid
 sift_maint_p0_blocked_by_lower(const SiftMaintShmem *m, TimestampTz now)
 {
 	if (m->queued_tier[SIFT_TIER_P0] == 0 || !sift_maint_has_lower_claim(m, SIFT_TIER_P0))
-		return false;
+		return InvalidOid;
 	for (uint32 k = 0; k < m->nclaimed; k++)
 	{
 		const SiftMaintSlot *c = &m->slot[m->claimed[k]];
@@ -128,10 +128,10 @@ sift_maint_p0_blocked_by_lower(const SiftMaintShmem *m, TimestampTz now)
 			if (s->tier == SIFT_TIER_P0 && s->db == c->db && s->rel == c->rel &&
 				sift_maint_runnable(s, InvalidOid, true, now) &&
 				(cpart == 0 || spart == 0 || spart == cpart))
-				return true;
+				return s->db;
 		}
 	}
-	return false;
+	return InvalidOid;
 }
 
 /* Pick the best runnable slot under lock, checking host->defer_cold(cand_db) unlocked per candidate database. */

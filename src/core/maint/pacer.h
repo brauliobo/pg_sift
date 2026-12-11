@@ -98,11 +98,11 @@ extern void sift_pacer_queue_relation(Oid rel);
 /* Foreground write bytes on rel: feeds per-table adaptive maintenance WAL budgets */
 extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
 
-/* A request for a worker of tier found none free at now */
-extern void sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now);
+/* A request of db for a worker of tier found none free at now */
+extern void sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now);
 
-/* Does a worker of tier leave after its step at now, for a request of a higher tier that found none free (within the last sift.maintenance_naptime)? */
-extern bool sift_pacer_should_yield(SiftPacerTier tier, TimestampTz now);
+/* Does a worker of tier give way at now to a request of a higher tier that found no worker free (within the last sift.maintenance_naptime): a request of db, or of any database for InvalidOid? */
+extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now);
 
 /* Must a step of a worker of this tier wait for a quieter moment? True for P2 and P3 under THROTTLED, and then they ask again after the backoff */
 extern bool sift_pacer_defer(SiftPacerTier tier, Oid rel);

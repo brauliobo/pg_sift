@@ -384,7 +384,7 @@ sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg)
 	bw.bgw_main_arg = main_arg;
 	if ((extra.slot = slot_claim(kinds[kind].tier, &extra.claim)) < 0)
 	{
-		sift_pacer_note_starved(kinds[kind].tier, GetCurrentTimestamp());
+		sift_pacer_note_starved(kinds[kind].tier, MyDatabaseId, GetCurrentTimestamp());
 		refused(job, subject);
 		return false;
 	}
@@ -499,11 +499,11 @@ sift_worker_tier(void)
 }
 
 bool
-sift_worker_should_yield(void)
+sift_worker_should_yield(Oid db)
 {
 	if (sift_worker_in_queue())
-		return sift_pacer_should_yield(queue_tier, GetCurrentTimestamp());
-	return my_kind != SIFT_WK_N && sift_pacer_should_yield(kinds[my_kind].tier, GetCurrentTimestamp());
+		return sift_pacer_should_yield(queue_tier, db, GetCurrentTimestamp());
+	return my_kind != SIFT_WK_N && sift_pacer_should_yield(kinds[my_kind].tier, db, GetCurrentTimestamp());
 }
 
 static const char *

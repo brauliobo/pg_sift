@@ -99,8 +99,8 @@ extern bool sift_worker_in_queue(void);
 /* The tier of the steps of this worker (core/maint/pacer.h: 0 is P0, the first to be served and the last to give way); 0 for a process that is no worker */
 extern int	sift_worker_tier(void);
 
-/* Does this worker leave after its step, because a request of a tier before its own found no free worker? */
-extern bool sift_worker_should_yield(void);
+/* Does this worker give way, because a request of a tier before its own found no free worker: a request of db, or of any database for InvalidOid (the worker leaves after its step)? */
+extern bool sift_worker_should_yield(Oid db);
 
 /* The subject of this worker, as its name has it ("schema.index"; "database name" for a job of the database) */
 

@@ -54,7 +54,7 @@ host_defer_cold(Oid db)
 		return true;
 	return OidIsValid(deferred_lo) && db >= deferred_lo && db <= deferred_hi;
 }
-static void host_starved(SiftPacerTier tier, TimestampTz now) { starved_by_tier[tier]++; }
+static void host_starved(SiftPacerTier tier, Oid db, TimestampTz now) { starved_by_tier[tier]++; }
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
 static int host_bgw(void) { return 0; }
 

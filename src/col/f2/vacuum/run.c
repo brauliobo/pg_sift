@@ -466,7 +466,7 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 		SiftCompactResult res = {0};
 
 		if (*written >= budget ||
-			(sift_worker_paced() && *written > 0 && sift_pacer_should_yield(SIFT_TIER_P1, GetCurrentTimestamp())))
+			(sift_worker_paced() && *written > 0 && sift_pacer_should_yield(SIFT_TIER_P1, InvalidOid, GetCurrentTimestamp())))
 		{
 			result = SIFT_MSTEP_MORE;
 			break;
@@ -542,7 +542,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			}
 			continue;
 		}
-		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
+		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, InvalidOid, GetCurrentTimestamp())))
 			return SIFT_MSTEP_MORE;
 		if (!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))
 			return paced == NULL || *written > 0 || *progress || (spent > 0 && groups[k].output_bytes <= sift_f2_vac_output_budget())

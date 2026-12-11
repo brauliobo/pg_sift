@@ -715,7 +715,7 @@ sift_maint_worker_stay(Oid indexoid, TimestampTz start, SiftWorkerStep step)
 		{
 			worked = true;
 			CHECK_FOR_INTERRUPTS();
-			yield = sift_worker_should_yield();
+			yield = sift_worker_should_yield(InvalidOid);
 		}
 		idle = worked || r == SIFT_STEP_BUSY ? 0 : idle + 1;
 		if (r == SIFT_STEP_FAILED || left <= 0 || idle >= 2 || yield)
@@ -735,7 +735,7 @@ sift_maint_worker_stay(Oid indexoid, TimestampTz start, SiftWorkerStep step)
 	while (r != SIFT_STEP_FAILED && !yield && (r = step(indexoid, start, true)) == SIFT_STEP_DONE)
 	{
 		CHECK_FOR_INTERRUPTS();
-		yield = sift_worker_should_yield();
+		yield = sift_worker_should_yield(InvalidOid);
 	}
 }
 

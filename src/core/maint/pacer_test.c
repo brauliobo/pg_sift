@@ -23,7 +23,7 @@ static const char *const mode_names[] = {"FULL", "MODERATE", "THROTTLED", "DEFER
 Datum
 sift_test_pacer_starve(PG_FUNCTION_ARGS)
 {
-	sift_pacer_note_starved(PG_GETARG_INT32(0), PG_GETARG_INT64(1));
+	sift_pacer_note_starved(PG_GETARG_INT32(0), MyDatabaseId, PG_GETARG_INT64(1));
 	PG_RETURN_VOID();
 }
 
@@ -31,7 +31,7 @@ sift_test_pacer_starve(PG_FUNCTION_ARGS)
 Datum
 sift_test_pacer_yield(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_BOOL(sift_pacer_should_yield(PG_GETARG_INT32(0), PG_GETARG_INT64(1)));
+	PG_RETURN_BOOL(sift_pacer_should_yield(PG_GETARG_INT32(0), InvalidOid, PG_GETARG_INT64(1)));
 }
 
 /* sift._test_pacer_foreground(usecs, scans): scans of usecs each finish; "ewma base" of the telemetry after them (one scan in 64 counts: a test gives multiples of 64) */

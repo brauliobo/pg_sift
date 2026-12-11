@@ -890,10 +890,10 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 {
 	TimestampTz now = host->now();
 	SiftMaintDeferDbs defer = {.skip = skip};
-	bool		busy = false, rescan = false, p0_blocked = false, lower_claimed = false;
+	bool		busy = false, rescan = false, lower_claimed = false;
 	SiftPacerTier tier = SIFT_TIER_P0;
 	SiftMaintKick res = SIFT_KICK_WOKE;
-	Oid			db = InvalidOid;
+	Oid			db = InvalidOid, p0_blocked;
 	SiftMaintTicket t = {-1};
 	int			i, j = -1, cap, wake[SIFT_MAINT_MAX_WORKERS];
 
@@ -915,8 +915,8 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		{
 			res = defer.n > 0 ? SIFT_KICK_DEFERRED : SIFT_KICK_NONE;
 			sift_shm_unlock(&m->lock);
-			if (p0_blocked)
-				host->note_starved(SIFT_TIER_P0, now);
+			if (OidIsValid(p0_blocked))
+				host->note_starved(SIFT_TIER_P0, p0_blocked, now);
 			return res;
 		}
 	}
@@ -948,7 +948,7 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 			tier = (SiftPacerTier) m->slot[j].tier;
 		}
 		else if (best_tier == SIFT_TIER_P0 && sift_maint_has_lower_claim(m, SIFT_TIER_P0))
-			p0_blocked = true;
+			p0_blocked = best_db;
 	}
 	sift_shm_unlock(&m->lock);
 	if (rescan || j >= 0)
@@ -973,18 +973,18 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		if (wake[w] >= 0)
 			host->wake(wake[w]);
-	if (p0_blocked)
-		host->note_starved(SIFT_TIER_P0, now);
+	if (OidIsValid(p0_blocked))
+		host->note_starved(SIFT_TIER_P0, p0_blocked, now);
 	if (res == SIFT_KICK_NOSLOT)
 	{
 		if (!busy || (tier == SIFT_TIER_P0 && lower_claimed))
-			host->note_starved(tier, now);
+			host->note_starved(tier, db, now);
 		return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
 	}
 	if (res != SIFT_KICK_SPAWNED || sift_maint_spawn_reserved(m, host, db, t))
 		return res;
 	if (!busy || (tier == SIFT_TIER_P0 && lower_claimed))
-		host->note_starved(tier, now);
+		host->note_starved(tier, db, now);
 	return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
 }
 

@@ -58,7 +58,7 @@ try_lock_truncate(Relation rel, bool foreground)
 			return (SiftTailShrinkResult) {.standby_skipped = true};
 		if (ConditionalLockRelation(rel, AccessExclusiveLock))
 			break;
-		if (--attempts == 0 || sift_worker_should_yield())
+		if (--attempts == 0 || sift_worker_should_yield(MyDatabaseId))
 			return (SiftTailShrinkResult) {.lock_skipped = true};
 		SIFT_TAIL_WAIT_GATE();
 		CHECK_FOR_INTERRUPTS();

@@ -552,19 +552,29 @@ rel_wal_boost_pct(SiftPacerTelemetry *t, Oid rel)
 }
 
 void
-sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now)
+sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now)
 {
-	pg_atomic_write_u64(&telemetry()->w.starved_at[tier], now);
+	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
+
+	pg_atomic_write_u64(&t->w.starved_at[tier], now);
+	(void) slot_ptrs(t, db, true, &fg, &w);
+	pg_atomic_write_u64(&w->starved_at[tier], now);
 }
 
 bool
-sift_pacer_should_yield(SiftPacerTier tier, TimestampTz now)
+sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now)
 {
 	SiftPacerTelemetry *t = telemetry();
+	SiftPacerForeground *fg;
+	SiftPacerWorker *w;
 	int64		window = (int64) Max(sift_maintenance_naptime, 1000) * 1000;
 
+	if (!slot_ptrs(t, db, false, &fg, &w))
+		return false;
 	for (int higher = SIFT_TIER_P0; higher < (int) tier; higher++)
-		if (now - (TimestampTz) pg_atomic_read_u64(&t->w.starved_at[higher]) < window)
+		if (now - (TimestampTz) pg_atomic_read_u64(&w->starved_at[higher]) < window)
 			return true;
 	return false;
 }

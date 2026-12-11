@@ -169,15 +169,15 @@ host_defer_cold(Oid db)
 }
 
 static void
-host_note_starved(SiftPacerTier tier, TimestampTz now)
+host_note_starved(SiftPacerTier tier, Oid db, TimestampTz now)
 {
-	sift_pacer_note_starved(tier, now);
+	sift_pacer_note_starved(tier, db, now);
 }
 
 static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
-	return sift_pacer_should_yield(tier, now);
+	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
 
 /* A step is one unit of the pace of its tier, whatever it wrote: the steps that a stream of triggers asks for do not take the CPU of the clients */
@@ -598,7 +598,7 @@ bool
 sift_maint_step_spent(uint64 budget)
 {
 	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget ||
-							  ((step_written > 0 || step_cut) && sift_worker_should_yield()));
+							  ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId)));
 }
 
 bool
