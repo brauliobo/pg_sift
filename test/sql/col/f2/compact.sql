@@ -56,6 +56,12 @@ SELECT sift._test_f2_plan('d_idx', 1, NULL) ~ '^\d+(,\d+){3}$' AS level_one_in_o
 SELECT done, rows_in, rows_out
 FROM sift._test_f2_compact('d_idx', 1, NULL, (SELECT array_agg(part_gen)::int8[] FROM sift._test_f2_parts('d_idx', 1, NULL) WHERE level = 1));
 SELECT level, count(*) AS parts, sum(nrows) AS rows FROM sift._test_f2_parts('d_idx', 1, NULL) GROUP BY level ORDER BY level;
+
+-- An empty selection of generations is an error that leaves the parts as they were
+\pset format unaligned
+SELECT * FROM sift._test_f2_compact('d_idx', 1, NULL, ARRAY[]::int8[]);
+SELECT level, count(*) AS parts, sum(nrows) AS rows FROM sift._test_f2_parts('d_idx', 1, NULL) GROUP BY level ORDER BY level;
+\pset format aligned
 SELECT sift._test_f2_check_keys('d_idx');
 SELECT sift_helpers.f2_same('SELECT id, status, v FROM d WHERE id BETWEEN 15000 AND 25000') AS joined_range, sift_helpers.f2_same('SELECT count(*) FROM d WHERE status = ''closed''') AS joined_filter;
 

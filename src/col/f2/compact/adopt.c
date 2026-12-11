@@ -13,6 +13,60 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 
+/* A row an input holds dead now that the outputs hold alive: its deleter had not committed when the compaction read the input (a join carries the committed ones), nor aborted */
+static bool
+dead_meanwhile(const DeadBits committed, const SiftDvGran *dg, int k, SiftXidHorizonCache *hc)
+{
+	TransactionId x = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId;
+
+	CHECK_FOR_INTERRUPTS();
+	return !sift_compact_bits_dead(committed, dg->granule_id, dg->rows[k]) &&
+		!(TransactionIdIsNormal(x) && sift_xid_horizon_status(hc, x) == SIFT_H_ABORTED);
+}
+
+void
+sift_compact_collect_meanwhile(Relation rel, uint32 part_id, const SiftPartDesc *d, const DeadBits committed, const SiftDv *now, void *fold, SiftCompactDeletes *del)
+{
+	MemoryContext icx = NULL;
+	SiftPart   *part = NULL;
+	SiftGranuleDesc *dir = NULL;
+	SiftXidHorizonCache hc;
+	int64		n = 0;
+
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	for (int i = 0; i < now->ndirty; i++)
+		for (int k = 0; k < now->gran[i].ndead; k++)
+			n += dead_meanwhile(committed, &now->gran[i], k, &hc);
+	sift_compact_deletes_reserve(del, n);
+	for (int i = 0; i < now->ndirty; i++)
+	{
+		const SiftDvGran *dg = &now->gran[i];
+		uint64	   *tids = NULL;
+
+		for (int k = 0; k < dg->ndead; k++)
+		{
+			if (!dead_meanwhile(committed, dg, k, &hc))
+				continue;
+			if (part == NULL)
+			{
+				part = sift_compact_open_input(rel, d, part_id, &icx);
+				dir = sift_part_granule_dir(rel, part);
+			}
+			if (tids == NULL)
+			{
+				tids = sift_part_read_tids(rel, part, dir, dg->granule_id);
+				if (fold != NULL)
+					sift_compact_fold->row_tids(fold, d->part_gen, dg->granule_id, tids, dir[dg->granule_id].nrows);
+			}
+			del->recs[del->n++] = (SiftPendDelRec) {.tid = tids[dg->rows[k]],.xmax = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId,.cmax = dg->xmax ? dg->xmax[k].cmax : 0};
+		}
+		if (tids != NULL)
+			pfree(tids);
+	}
+	if (icx != NULL)
+		MemoryContextDelete(icx);
+}
+
 #ifdef SIFT_TESTING
 static void
 delete_first(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec, int count, TransactionId xmax)

@@ -493,10 +493,13 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 static CompactIn *
 read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc)
 {
-	CompactIn  *in = palloc0(Max(ngens, 1) * sizeof(CompactIn));
+	CompactIn  *in;
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftPartGenIndex by_gen;
 
+	if (ngens < 1)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a compaction of partition %llu needs at least one part generation", (unsigned long long) part_id)));
+	in = palloc0(ngens * sizeof(CompactIn));
 	sift_part_gen_idx_init(&by_gen, parts, nparts);
 	for (int i = 0; i < ngens; i++)
 	{
@@ -753,61 +756,6 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	return result;
 }
 
-/* A row an input holds dead now that the outputs hold alive: its deleter had not committed when the compaction read the input (a join carries the committed ones), nor aborted */
-static bool
-dead_meanwhile(const CompactIn *in, const SiftDvGran *dg, int k, SiftXidHorizonCache *hc)
-{
-	TransactionId x = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId;
-
-	CHECK_FOR_INTERRUPTS();
-	return !sift_compact_bits_dead(in->dead.committed, dg->granule_id, dg->rows[k]) &&
-		!(TransactionIdIsNormal(x) && sift_xid_horizon_status(hc, x) == SIFT_H_ABORTED);
-}
-
-/* The rows dead_meanwhile: the addresses they have in the outputs and their deleters */
-static void
-dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, void *fold, SiftCompactDeletes *del)
-{
-	MemoryContext icx = NULL;
-	SiftPart   *part = NULL;
-	SiftGranuleDesc *dir = NULL;
-	SiftXidHorizonCache hc;
-	int64		n = 0;
-
-	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
-	for (int i = 0; i < now->ndirty; i++)
-		for (int k = 0; k < now->gran[i].ndead; k++)
-			n += dead_meanwhile(in, &now->gran[i], k, &hc);
-	sift_compact_deletes_reserve(del, n);
-	for (int i = 0; i < now->ndirty; i++)
-	{
-		const SiftDvGran *dg = &now->gran[i];
-		uint64	   *tids = NULL;
-
-		for (int k = 0; k < dg->ndead; k++)
-		{
-			if (!dead_meanwhile(in, dg, k, &hc))
-				continue;
-			if (part == NULL)
-			{
-				part = sift_compact_open_input(rel, &in->d, part_id, &icx);
-				dir = sift_part_granule_dir(rel, part);
-			}
-			if (tids == NULL)
-			{
-				tids = sift_part_read_tids(rel, part, dir, dg->granule_id);
-				if (fold != NULL)
-					sift_compact_fold->row_tids(fold, in->d.part_gen, dg->granule_id, tids, dir[dg->granule_id].nrows);
-			}
-			del->recs[del->n++] = (SiftPendDelRec) {.tid = tids[dg->rows[k]],.xmax = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId,.cmax = dg->xmax ? dg->xmax[k].cmax : 0};
-		}
-		if (tids != NULL)
-			pfree(tids);
-	}
-	if (icx != NULL)
-		MemoryContextDelete(icx);
-}
-
 /* A packed page is shared by the slots of parts of other partitions: whether a page is still referenced is decided, and its release committed, under the relation-wide lock of the splits */
 static bool
 any_packed_slot(const CompactIn *in, int ngens)
@@ -892,7 +840,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 			MemoryContext keep = MemoryContextSwitchTo(vector_cx);
 			SiftDv	   *now = sift_dv_read(rel, now_d, (uint32) part_id, in[i].grows);
 			MemoryContextSwitchTo(keep);
-			dv_delta(rel, (uint32) part_id, &in[i], now, fold, &delta);
+			sift_compact_collect_meanwhile(rel, (uint32) part_id, &in[i].d, in[i].dead.committed, now, fold, &delta);
 			MemoryContextDelete(vector_cx);
 			in[i].d = *now_d;
 		}

@@ -254,8 +254,9 @@ typedef enum SiftCompactAction
 } SiftCompactAction;
 
 /*
- * Compacts the parts of the given generations of the partition; false (nothing changed) when a deletion in them is not settled yet (it neither committed nor aborted before the
- * horizon), which a later pass finds settled. With a time column in the spec and a hot_cut, the rows are written as a hot and a cold part (one when only one side has rows).
+ * Compacts the parts of the given generations of the partition (at least one, each of a part of it, else an error); false (nothing changed) when a deletion in them is not settled
+ * yet (it neither committed nor aborted before the horizon), which a later pass finds settled. With a time column in the spec and a hot_cut, the rows are written as a hot and a cold
+ * part (one when only one side has rows).
  */
 extern bool sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 										SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res);

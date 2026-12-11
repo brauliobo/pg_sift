@@ -93,6 +93,15 @@ SELECT level, count(*) AS parts, sum(nrows) AS rows FROM sift._test_f2_parts('d_
      2 |     1 | 64000
 (1 row)
 
+-- An empty selection of generations is an error that leaves the parts as they were
+\pset format unaligned
+SELECT * FROM sift._test_f2_compact('d_idx', 1, NULL, ARRAY[]::int8[]);
+ERROR:  sift: a compaction of partition 1 needs at least one part generation
+SELECT level, count(*) AS parts, sum(nrows) AS rows FROM sift._test_f2_parts('d_idx', 1, NULL) GROUP BY level ORDER BY level;
+level|parts|rows
+2|1|64000
+(1 row)
+\pset format aligned
 SELECT sift._test_f2_check_keys('d_idx');
          _test_f2_check_keys         
 -------------------------------------

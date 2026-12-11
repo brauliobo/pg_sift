@@ -6,6 +6,7 @@
 #define SIFT_COMPACT_ADOPT_H
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/compact/dead.h"
 #include "col/f2/del/pend.h"
 
 /* The deletes that reached the inputs: at most SIFT_COMPACT_ADOPT_MAX, so that their paired probes count in an int */
@@ -22,6 +23,12 @@ extern void sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more);
 extern void sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
 											  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
 											  void *fold, SiftCompactDeletes *del);
+/*
+ * The rows the vector now of the input d holds dead that were not committed dead when the compaction read it (committed) and whose deleter did not abort: their addresses in the outputs
+ * and their deleters
+ */
+extern void sift_compact_collect_meanwhile(Relation rel, uint32 part_id, const SiftPartDesc *d, const DeadBits committed, const SiftDv *now, void *fold,
+										   SiftCompactDeletes *del);
 extern bool sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout);
 
 #ifdef SIFT_TESTING
