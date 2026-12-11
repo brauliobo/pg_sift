@@ -471,6 +471,26 @@ test_flush_pending_pages(void)
 	SIFT_CHECK(totals.pd_pages == pending && totals.pages == published.totals.pages);
 }
 
+/* Pending-delete pages alone want the flush that bounds their uint16 count, at a cap reduced to 16 pages */
+static void
+test_pending_pages_want_flush(void)
+{
+	SiftL0ShardShm shm;
+	SiftL0ShardCtx c = {.io = &io,.shm = &shm,.flush_now_pages = 16};
+	uint32		async_at = 0;
+
+	(void) fresh_dir(&shm);
+	for (uint32 i = 1; pg_atomic_read_u32(&shm.flush_wanted) != SIFT_L0_FLUSH_NOW; i++)
+	{
+		SIFT_CHECK(i <= 16);
+		rotate_pd(&c, 0, io.alloc(io.ctx));
+		if (async_at == 0 && pg_atomic_read_u32(&shm.flush_wanted) == SIFT_L0_FLUSH_ASYNC)
+			async_at = i;
+	}
+	SIFT_CHECKF(async_at == 16 / 4 - NSHARDS, "the async flush was wanted at %u pending-delete pages", async_at);
+	SIFT_CHECK(sift_l0_dir_read(&io, pg_atomic_read_u32(&shm.dir_blk)).pd_pages[0] == 16 - NSHARDS);
+}
+
 enum { NPARTS = 300 };
 
 static SiftL0HotTable hot;
@@ -683,6 +703,7 @@ main(void)
 	test_flush_holds_no_stripe_across_io();
 	test_flush_totals();
 	test_flush_pending_pages();
+	test_pending_pages_want_flush();
 	test_hot_entries_are_reclaimed(true);
 	test_hot_entries_are_reclaimed(false);
 	test_pinned_entry_stays();

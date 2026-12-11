@@ -544,6 +544,9 @@ count_successors(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, 
 	return need;
 }
 
+StaticAssertDecl(SIFT_L0_SLAB_ADAPT_MAX_PAGES < PG_UINT16_MAX, "a flush is wanted before a uint16 page count of a shard wraps");
+
+/* Slab and pending-delete pages count alike: both are bounded by the flush they request */
 static void
 note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm, uint32 limit)
 {
@@ -557,7 +560,7 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm, uint32 limit)
 	for (uint32 s = 0; s < d->nshards; s++)
 	{
 		rows += d->slab_rows[s];
-		pages += d->slab_pages[s];
+		pages += d->slab_pages[s] + d->pd_pages[s];
 	}
 	want = pages >= flush_now ? SIFT_L0_FLUSH_NOW :
 		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= flush_async) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
@@ -625,6 +628,7 @@ rotate_pd(const SiftL0ShardCtx *c, uint32 s, BlockNumber nb)
 	pages = ++dir->pd_pages[s];
 	sift_l0_pd_format(np, old, pages);
 	dir->pd_tail[s] = nb;
+	note_flush(dir, c->shm, c->flush_now_pages);
 	io->record_done(io->ctx);
 	pg_atomic_write_u32(&c->shm->pd_tail[s], nb);
 }

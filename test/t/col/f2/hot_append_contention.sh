@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Writers of a hot partition append to their own shards without meeting on one page: WRITERS sessions that insert one row at a time into the hot directory of a sift_col index log
-# records of the index that each name only the pages of their shard, so no block is in more than half of them (a directory page written by every append would be in all), and every
-# committed row is there. The rate of the writers and the sessions that wait for a buffer lock are reported (diag) to compare builds: SIFT_HOT_APPEND_SECS and SIFT_HOT_APPEND_WRITERS.
+# records of the index that each name only the pages of their shard, so no block is in more than half of them (a directory page written by every append would be in all), and the index
+# answers every committed row. The rate of the writers and the sessions that wait for a buffer lock are reported (diag) to compare builds: SIFT_HOT_APPEND_SECS and SIFT_HOT_APPEND_WRITERS.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
@@ -41,5 +41,8 @@ read -r records hottest <<<"$(sql ha "WITH r AS (SELECT DISTINCT start_lsn, relb
 diag "$WRITERS writers, $SECS s: $ROWS rows, $(grep -E '^tps' "$D/pgbench.log" | awk '{print $3}') tps; $records index records, the hottest block in $hottest;" \
 	"$(awk -v w="$waiting" -v s="$samples" 'BEGIN { printf "%.2f", s ? w / s : 0 }') writers waiting for a buffer lock on average ($samples samples)"
 check "no block is in more than half of the $records index records of the writers ($hottest)" test "$records" -gt 0 -a "$((2 * hottest))" -le "$records"
-check "every committed row is there ($ROWS)" test "$(sql ha "SELECT count(*) - 1 FROM hc")" = "$ROWS"
+THROUGH=("SET enable_seqscan = off" "SET enable_indexscan = off" "SET sift.enable_agg = off")
+plan_through=$(sql ha "${THROUGH[@]}" "EXPLAIN (COSTS OFF) SELECT count(*) FROM hc WHERE id > 0")
+check "the index answers every committed row ($ROWS)" test "$plan_through" != "${plan_through/Bitmap Index Scan on hc_idx/}" -a \
+	"$(sql ha "${THROUGH[@]}" "SELECT count(*) - 1 FROM hc WHERE id > 0")" = "$ROWS" -a "$(sql ha "SELECT count(*) - 1 FROM hc")" = "$ROWS"
 finish
