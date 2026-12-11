@@ -162,7 +162,7 @@ worker_at_truncate() {
 wait_for worker_at_truncate 30 || bail "worker did not reach the truncate gate"
 tap_tx_release truncate_gate || bail "truncate gate release failed"
 check "workers drain L0, L1 and the maintenance queue" wait_for drained 20
-out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND relation_blocks < $tail_end
+out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AND relation_blocks < $tail_end AND relation_blocks = high_water
 		AND (quarantine_blocks = 0 OR quarantine_min_safexid > '$release_xid'::xid8), relation_blocks, high_water
 	FROM sift.space('events_col'), sift_internal.shrink_detail('events_col')") || bail "read tail shrink result"
 IFS='|' read -r shrunk blocks hw <<<"$out"
