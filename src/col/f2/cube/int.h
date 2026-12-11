@@ -5,6 +5,7 @@
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
 
+#include "col/f2/scope/spill.h"
 #include <math.h>
 #include "storage/buffile.h"
 
@@ -273,9 +274,6 @@ typedef struct SiftKeyRec
 } SiftKeyRec;
 
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
-#define SIFT_SCPOOL_BLK			(64 * 1024)
-#define SIFT_SCPOOL_CACHE_SLOTS	8
-
 typedef struct SiftScopePoolRef
 {
 	uint64		off;
@@ -288,7 +286,6 @@ typedef struct SiftScopePool
 {
 	MemoryContext mcxt;
 	StringInfoData bytes;
-	BufFile    *file;
 	uint64		len;
 	uint64		limit;
 	uint64		owned_len;
@@ -296,20 +293,7 @@ typedef struct SiftScopePool
 	SiftScopePoolRef *refs;
 	uint32		nrefs;
 	uint32		cap_refs;
-	uint64		disk_len;
-	uint64	   *blk_off;
-	uint8	   *blk_flags;
-	uint32		nblks;
-	uint32		cap_blks;
-	char	   *wbuf;
-	uint32		wlen;
-	char	   *rbuf[SIFT_SCPOOL_CACHE_SLOTS];
-	uint32		rblk[SIFT_SCPOOL_CACHE_SLOTS];
-	uint64		rlru[SIFT_SCPOOL_CACHE_SLOTS];
-	uint64		lru_clock;
-	uint64		blks_decompressed;
-	uint64		bytes_decompressed;
-	bool		need_seek;
+	SiftScopeSpill spill;
 } SiftScopePool;
 
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);

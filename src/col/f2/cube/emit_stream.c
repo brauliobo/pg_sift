@@ -12,6 +12,7 @@
 #include "storage/fd.h"
 
 #include "col/compress.h"
+#include "col/f2/scope/spill_impl.h"
 #include "col/f2/cube/emit_stream.h"
 #include "core/memtrack.h"
 
@@ -159,7 +160,7 @@ void
 sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
 {
 	limit = Min(limit, (uint64) (MaxAllocSize / 2) - 1);
-#define RAISE_POOL(p) if (st->has_##p && st->p.file == NULL) st->p.limit = Max(st->p.limit, limit);
+#define RAISE_POOL(p) if (st->has_##p && st->p.spill.file == NULL) st->p.limit = Max(st->p.limit, limit);
 	STREAM_POOLS(RAISE_POOL)
 #undef RAISE_POOL
 }
@@ -234,46 +235,30 @@ sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 {
 	if (p->nrefs > 0)
 		sift_scope_stream_range(out, &(SiftScopeSection) {.len = p->len,.read = sift_scpool_read,.arg = p}, 0, p->len);
-	else if (p->file == NULL)
+	else if (p->spill.file == NULL)
 	{
 		if (p->len > 0)
 			sift_scope_write(out, p->bytes.data, p->len);
 	}
 	else
 	{
-		char	   *raw = palloc(SIFT_SCPOOL_BLK);
-		char	   *cbuf = NULL;
-		uint32		ccap = 0;
+		SiftScopeSpill *spill = &p->spill;
+		char	   *raw = palloc(SIFT_SCOPE_SPILL_BLK);
+		char	   *compressed = NULL;
+		Size		capacity = 0;
 
-		if (p->nblks > 0 && BufFileSeek(p->file, 0, 0, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind scope pool file: %m")));
-		for (uint32 b = 0; b < p->nblks; b++)
+		if (spill->nblks > 0)
+			sift_scope_spill_seek(spill, 0);
+		for (uint32 b = 0; b < spill->nblks; b++)
 		{
-			uint32		clen = (uint32) (p->blk_off[b + 1] - p->blk_off[b]);
-
 			CHECK_FOR_INTERRUPTS();
-			if (p->blk_flags[b] & 1)
-			{
-				if (clen > ccap)
-				{
-					ccap = Max(clen, SIFT_SCPOOL_BLK);
-					cbuf = cbuf == NULL ? palloc(ccap) : repalloc(cbuf, ccap);
-				}
-				BufFileReadExact(p->file, cbuf, clen);
-				SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, raw, SIFT_SCPOOL_BLK),
-							   "scope emit stream: damaged LZ4 pool block");
-				sift_scope_write(out, raw, SIFT_SCPOOL_BLK);
-			}
-			else
-			{
-				BufFileReadExact(p->file, raw, SIFT_SCPOOL_BLK);
-				sift_scope_write(out, raw, SIFT_SCPOOL_BLK);
-			}
+			sift_scope_spill_read_block(spill, b, SIFT_SCOPE_SPILL_BLK, raw, &compressed, &capacity);
+			sift_scope_write(out, raw, SIFT_SCOPE_SPILL_BLK);
 		}
-		if (p->wlen > 0)
-			sift_scope_write(out, p->wbuf, p->wlen);
-		if (cbuf != NULL)
-			pfree(cbuf);
+		if (spill->wlen > 0)
+			sift_scope_write(out, spill->wbuf, spill->wlen);
+		if (compressed != NULL)
+			pfree(compressed);
 		pfree(raw);
 	}
 	sift_scpool_close(p);

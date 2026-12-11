@@ -985,6 +985,8 @@ col/f2/scope/route.h
 col/f2/scope/scope.c
 col/f2/scope/scope.h
 col/f2/scope/slot.c
+col/f2/scope/spill.h
+col/f2/scope/spill_impl.h
 col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/stats_test.c

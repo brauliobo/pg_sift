@@ -13,7 +13,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#define RAW_LEN		(3 * SIFT_LZ4F_BLK + 100)
+#define RAW_LEN		(3 * SIFT_SCOPE_SPILL_BLK + 100)
 #define DIR_ERR		"lz4file: a directory of"
 #define RAW_ERR		"lz4file: raw bytes"
 
@@ -99,13 +99,13 @@ dir_past_end(SiftLz4Footer *ft)
 static void
 raw_past_blocks(SiftLz4Footer *ft)
 {
-	ft->raw_len += SIFT_LZ4F_BLK;
+	ft->raw_len += SIFT_SCOPE_SPILL_BLK;
 }
 
 static void
 raw_short_of_blocks(SiftLz4Footer *ft)
 {
-	ft->raw_len = (uint64) (ft->nblks - 1) * SIFT_LZ4F_BLK;
+	ft->raw_len = (uint64) (ft->nblks - 1) * SIFT_SCOPE_SPILL_BLK;
 }
 
 int
@@ -125,7 +125,7 @@ main(void)
 	SIFT_CHECKF(pgshim_try(read_all, NULL) && memcmp(raw, got, RAW_LEN) == 0, "the reader reads back what the writer wrote");
 	sift_lz4r_close(&reader);
 	SIFT_CHECKF(read_with_span(f, disk_len, (uint64) 1 << 30), "a block spanning 1 GiB is an error naming the block");
-	SIFT_CHECKF(read_with_span(f, disk_len, SIFT_LZ4F_BLK), "a compressed block as long as its raw bytes is an error naming the block");
+	SIFT_CHECKF(read_with_span(f, disk_len, SIFT_SCOPE_SPILL_BLK), "a compressed block as long as its raw bytes is an error naming the block");
 	SIFT_CHECKF(open_with_footer(f, disk_len, huge_nblks, DIR_ERR), "a footer of 2^32 - 1 blocks is an error before the directory is allocated");
 	SIFT_CHECKF(open_with_footer(f, disk_len, more_nblks, DIR_ERR), "a footer of one block more than the directory holds is an error");
 	SIFT_CHECKF(open_with_footer(f, disk_len, dir_past_end, DIR_ERR), "a directory offset past the end of the file is an error");

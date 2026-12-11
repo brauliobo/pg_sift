@@ -953,8 +953,8 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 		return;
 	b->closed = true;
 	close_file(&b->spills);
-	close_file(&b->l0pool.file);
-	close_file(&b->l1pool.file);
+	close_file(&b->l0pool.spill.file);
+	close_file(&b->l1pool.spill.file);
 	drop_em(b->em);
 	b->em = NULL;
 }

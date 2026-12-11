@@ -675,27 +675,27 @@ static void
 test_scpool_lru_cache(void)
 {
 	const uint32 nblks = 16;
-	const uint32 total_bytes = nblks * SIFT_SCPOOL_BLK;
-	char	   *pattern = palloc(SIFT_SCPOOL_BLK);
+	const uint32 total_bytes = nblks * SIFT_SCOPE_SPILL_BLK;
+	char	   *pattern = palloc(SIFT_SCOPE_SPILL_BLK);
 	char		got[256];
 	SiftScopePool pool;
 	uint32		hot_blks[4] = {1, 5, 9, 13};
 	uint64		blks_after_hot;
 
 	/* Spill to LZ4-compressed BufFile after 1 block */
-	sift_scpool_init(&pool, CurrentMemoryContext, SIFT_SCPOOL_BLK);
+	sift_scpool_init(&pool, CurrentMemoryContext, SIFT_SCOPE_SPILL_BLK);
 	for (uint32 b = 0; b < nblks; b++)
 	{
 		/* Compressible block with unique per-block & per-256B-stripe signature */
-		for (uint32 off = 0; off < SIFT_SCPOOL_BLK; off += 8)
+		for (uint32 off = 0; off < SIFT_SCOPE_SPILL_BLK; off += 8)
 		{
 			uint64		sig = ((uint64) b << 32) | (off & ~UINT32_C(0xFF));
 
 			memcpy(pattern + off, &sig, sizeof(sig));
 		}
-		sift_scpool_append(&pool, pattern, SIFT_SCPOOL_BLK);
+		sift_scpool_append(&pool, pattern, SIFT_SCOPE_SPILL_BLK);
 	}
-	SIFT_CHECK(pool.file != NULL && pool.len == total_bytes);
+	SIFT_CHECK(pool.spill.file != NULL && pool.len == total_bytes);
 
 	/* Alternate 100 rounds across 4 blocks (400 reads total); LRU must decompress each only once */
 	for (uint32 iter = 0; iter < 100; iter++)
@@ -703,18 +703,18 @@ test_scpool_lru_cache(void)
 		for (uint32 j = 0; j < 4; j++)
 		{
 			uint32		b = hot_blks[j];
-			uint32		boff = (iter * 256) % (SIFT_SCPOOL_BLK - 256);
+			uint32		boff = (iter * 256) % (SIFT_SCOPE_SPILL_BLK - 256);
 			uint64		want = ((uint64) b << 32) | (boff & ~UINT32_C(0xFF));
 			uint64		actual;
 
-			sift_scpool_read(&pool, (uint64) b * SIFT_SCPOOL_BLK + boff, sizeof(got), got);
+			sift_scpool_read(&pool, (uint64) b * SIFT_SCOPE_SPILL_BLK + boff, sizeof(got), got);
 			memcpy(&actual, got, sizeof(actual));
 			SIFT_CHECKF(actual == want, "pool hot read mismatch blk=%u off=%u", b, boff);
 		}
 	}
-	blks_after_hot = pool.blks_decompressed;
+	blks_after_hot = pool.spill.blks_decompressed;
 	fprintf(stderr, "pool_lru: 400 alternating 4-region reads -> blks_decompressed=%llu bytes=%llu\n",
-			(unsigned long long) blks_after_hot, (unsigned long long) pool.bytes_decompressed);
+			(unsigned long long) blks_after_hot, (unsigned long long) pool.spill.bytes_decompressed);
 	SIFT_CHECKF(blks_after_hot <= 8,
 				"SiftScopePool thrashed on 4-region random reads: blks_decompressed=%llu (want <= 8)",
 				(unsigned long long) blks_after_hot);
@@ -725,7 +725,7 @@ test_scpool_lru_cache(void)
 		uint64		want = ((uint64) b << 32) | 512;
 		uint64		actual;
 
-		sift_scpool_read(&pool, (uint64) b * SIFT_SCPOOL_BLK + 512, sizeof(actual), &actual);
+		sift_scpool_read(&pool, (uint64) b * SIFT_SCOPE_SPILL_BLK + 512, sizeof(actual), &actual);
 		SIFT_CHECKF(actual == want, "pool eviction read mismatch blk=%u", b);
 	}
 	sift_scpool_close(&pool);

@@ -574,7 +574,7 @@ route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsec
 			.max_part_gen = max_part_gen
 		};
 		SiftEntRoutePartsHdr ph = {.magic = SIFT_ENT_ROUTE_PARTS_MAGIC, .nparts = pgen_set.n, .nentries = (uint32) nentries};
-		uint64		plim = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 : (uint64) SIFT_SCPOOL_BLK;
+		uint64		plim = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 : (uint64) SIFT_SCOPE_SPILL_BLK;
 		SiftScopePool ids_p,
 					refs_p,
 					over_p,
