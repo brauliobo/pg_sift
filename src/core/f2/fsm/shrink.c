@@ -20,6 +20,7 @@
 #include "core/f2/fsm/int.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
+#include "core/maint/sched.h"
 #include "core/restrict.h"
 #include "core/worker.h"
 #include "core/f2/gate.h"
@@ -175,7 +176,10 @@ tail_shrink_pass(Relation rel, bool relocated)
 	nblocks = RelationGetNumberOfBlocks(rel);
 	res.standby_skipped = nblocks > new_hw && !truncate_main(rel, new_hw);
 	if (nblocks > new_hw && !res.standby_skipped)
+	{
 		res.blocks_truncated = nblocks - new_hw;
+		sift_maint_step_note_cut();
+	}
 	UnlockRelation(rel, AccessExclusiveLock);
 	return res;
 }

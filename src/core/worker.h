@@ -91,6 +91,9 @@ extern bool sift_worker_paced(void);
 /* The worker of the queue (core/maint/sched.h) is paced like the others: it enters once, after it connected, and sets the tier of each claim before its step */
 extern void sift_worker_queue_enter(void);
 extern void sift_worker_queue_tier(SiftPacerTier tier);
+#ifdef SIFT_TESTING
+extern void sift_worker_queue_leave(void);
+#endif
 extern bool sift_worker_in_queue(void);
 
 /* The tier of the steps of this worker (core/maint/pacer.h: 0 is P0, the first to be served and the last to give way); 0 for a process that is no worker */

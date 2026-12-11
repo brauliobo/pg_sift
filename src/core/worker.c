@@ -468,6 +468,14 @@ sift_worker_queue_tier(SiftPacerTier tier)
 	queue_tier = tier;
 }
 
+#ifdef SIFT_TESTING
+void
+sift_worker_queue_leave(void)
+{
+	queue_tier = NOT_A_QUEUE_WORKER;
+}
+#endif
+
 bool
 sift_worker_in_queue(void)
 {

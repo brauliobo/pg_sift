@@ -705,6 +705,7 @@ extern const char *sift_maint_blocker_reason(void);
 extern bool sift_maint_workers_disabled(void);
 extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
 extern void sift_maint_written(uint64 bytes);
+extern void sift_maint_step_note_cut(void);
 extern void sift_maint_objects(uint64 bytes);
 extern void sift_maint_aux_workers(int change);
 extern bool sift_maint_step_begin(void);

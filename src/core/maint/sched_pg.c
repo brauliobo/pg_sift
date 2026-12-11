@@ -482,6 +482,7 @@ reload_config(void)
 static SiftMaintClaim step_claim;
 static bool stepping;
 static bool step_accounting;
+static bool step_cut;
 static bool step_write_deferred;
 static bool step_oversize_admitted;
 static SiftMaintSkip step_skip;
@@ -523,6 +524,12 @@ sift_maint_written(uint64 bytes)
 }
 
 void
+sift_maint_step_note_cut(void)
+{
+	step_cut = step_accounting;
+}
+
+void
 sift_maint_objects(uint64 bytes)
 {
 	if (stepping)
@@ -552,6 +559,7 @@ sift_maint_step_begin(void)
 	if (step_accounting)
 		return false;
 	step_accounting = true;
+	step_cut = false;
 	step_write_deferred = step_oversize_admitted = false;
 	step_wal_at = pgWalUsage.wal_bytes;
 	step_written = step_objects = 0;
@@ -585,10 +593,12 @@ sift_maint_step_bytes(void)
 	return step_written + (pgWalUsage.wal_bytes - step_wal_at);
 }
 
+/* WAL uses the byte budget, but lock records alone do not count as progress. */
 bool
 sift_maint_step_spent(uint64 budget)
 {
-	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget);
+	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget ||
+							  ((step_written > 0 || step_cut) && sift_worker_should_yield()));
 }
 
 bool

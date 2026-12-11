@@ -46,6 +46,7 @@ static int	lock_attempts;
 bool sift_maint_standby_streams(void) { return streaming; }
 bool sift_maint_standby_blocks_tail(void) { return sift_standby_conflicts && sift_maint_standby_streams(); }
 bool sift_worker_should_yield(void) { return higher_tier_waiting; }
+void sift_maint_step_note_cut(void) {}
 void sift_test_hold(int64 key) { SIFT_CHECK(key == 0); }
 
 bool

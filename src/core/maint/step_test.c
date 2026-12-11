@@ -12,6 +12,7 @@
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
 #include "storage/latch.h"
+#include "storage/lmgr.h"
 #include "storage/shmem.h"
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
@@ -50,6 +51,7 @@ PG_FUNCTION_INFO_V1(sift_test_maint_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_rel_stats);
 PG_FUNCTION_INFO_V1(sift_test_maint_can_write);
 PG_FUNCTION_INFO_V1(sift_test_maint_budgeted_step);
+PG_FUNCTION_INFO_V1(sift_test_maint_step_spent);
 PG_FUNCTION_INFO_V1(sift_test_maint_queue_diag);
 PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
@@ -262,6 +264,31 @@ sift_test_maint_can_write(PG_FUNCTION_ARGS)
 	pgWalUsage.wal_bytes = wal;
 	sift_maint_step_end();
 	PG_RETURN_BOOL(allowed);
+}
+
+Datum
+sift_test_maint_step_spent(PG_FUNCTION_ARGS)
+{
+	Oid			lock_rel = PG_GETARG_OID(3);
+	bool		lock_wal = false;
+	bool		spent;
+
+	(void) sift_maint_step_begin();
+	if (OidIsValid(lock_rel))
+	{
+		const uint64 wal_at = pgWalUsage.wal_bytes;
+
+		LockRelationOid(lock_rel, AccessExclusiveLock);
+		lock_wal = pgWalUsage.wal_bytes > wal_at;
+	}
+	sift_maint_written((uint64) PG_GETARG_INT32(1) << 10);
+	sift_worker_queue_tier(PG_GETARG_INT32(0));
+	spent = sift_maint_step_spent(PG_GETARG_INT32(2));
+	sift_worker_queue_leave();
+	sift_maint_step_end();
+	if (OidIsValid(lock_rel) && !lock_wal)
+		elog(ERROR, "test maintenance lock generated no WAL");
+	PG_RETURN_BOOL(spent);
 }
 
 Datum
