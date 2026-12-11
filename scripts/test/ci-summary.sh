@@ -42,7 +42,7 @@ for locale in C en_US.UTF-8; do
 	sed -n '/^    == lane1\/regression\.diffs$/,/^jobs by state/{ /^jobs by state/d; p; }' "$t/out" >"$t/diffs"
 	[[ $(wc -l <"$t/diffs") -eq 200 ]] || { echo 'FAIL: cap the displayed diff lines across all failed jobs'; exit 1; }
 	LC_ALL=C awk 'length > 400 { exit 1 }' "$t/diffs" || { echo 'FAIL: cap the displayed diff line in bytes'; exit 1; }
-	iconv -f UTF-8 -t UTF-8 "$t/diffs" >/dev/null || { echo 'FAIL: truncate diff lines at a UTF-8 character boundary'; exit 1; }
+	python3 -I -c 'import sys; sys.stdin.buffer.read().decode()' <"$t/diffs" || { echo 'FAIL: truncate diff lines at a UTF-8 character boundary'; exit 1; }
 	grep -Fxq "    -$workspace/test/data.csv" "$t/diffs" && grep -Fxq '    +test/data.csv' "$t/diffs" ||
 		{ echo 'FAIL: preserve the absolute and relative path values in a diff hunk'; exit 1; }
 	grep -Fxq "    --- $workspace/test/expected/example.out" "$t/diffs"
