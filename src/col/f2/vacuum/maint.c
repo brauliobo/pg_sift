@@ -247,11 +247,49 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	return true;
 }
 
+static bool
+partition_l1_due(Relation rel, const SiftPartitionEntry *e)
+{
+	uint32		l1 = 0,
+				small_l1 = 0;
+
+	if (sift_partentry_has_l1_count(e))
+		return sift_compact_l1_due(sift_partentry_l1_count(e), sift_partentry_small_l1_count(e));
+	if (!sift_compact_l1_due(e->nparts - e->l0_count, e->nparts - e->l0_count))
+		return false;
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftPartitionEntry fresh;
+
+		if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
+		{
+			int			nparts;
+			SiftPartDesc *parts = sift_manifest_read_parts(rel, &fresh, &nparts);
+
+			for (int i = 0; i < nparts; i++)
+			{
+				l1 += parts[i].level == 1;
+				small_l1 += parts[i].level == 1 && sift_part_small(&parts[i]);
+			}
+			pfree(parts);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return sift_compact_l1_due(l1, small_l1);
+}
+
 void
 sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int n)
 {
 	bool		waits = false;
 
+	if (!sift_maint_here_available())
+		return;
 	sift_f2_maint_note_parts(rel, entries, n, NULL, NULL);
 	for (int i = 0; i < n; i++)
 		if (entries[i].l0_count > SIFT_COMPACT_L0_FANOUT)
@@ -259,7 +297,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		else
 		{
 			waits |= entries[i].l0_count > 0;
-			if (entries[i].nparts - entries[i].l0_count >= SIFT_COMPACT_L1_MAX)
+			if (partition_l1_due(rel, &entries[i]))
 				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
 		}
 	if (waits && sift_f2_l0_crowded(rel))

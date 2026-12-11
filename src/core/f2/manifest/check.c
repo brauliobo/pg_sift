@@ -146,7 +146,12 @@ sift_manifest_check(Relation rel)
 		if (sift_partentry_is_tail_backed(e))
 			fold.flags |= SIFT_PARTENTRY_TAIL_BACKED;
 		sift_mf_refresh_hot_active(&fold);
-		if (((fold.flags ^ e->flags) & ~SIFT_PARTENTRY_PACK_MASK) != 0 || fold.hot_parts != e->hot_parts || memcmp(fold.time_min, e->time_min, sizeof(fold.time_min)) != 0 ||
+		if (sift_partentry_has_l1_count(e) && (!(meta.common.compat_flags & SIFT_COMPAT_PART_L1_COUNT) ||
+			sift_partentry_l1_count(&fold) != sift_partentry_l1_count(e) ||
+			sift_partentry_small_l1_count(&fold) != sift_partentry_small_l1_count(e)))
+			SIFT_CORRUPT(rel, "The L1 count of partition %llu does not match its parts.", (unsigned long long) e->part_id);
+		if (((fold.flags ^ e->flags) & ~(SIFT_PARTENTRY_PACK_MASK | SIFT_PARTENTRY_L1_MASK)) != 0 ||
+			sift_mf_has_hot_part(&fold) != sift_mf_has_hot_part(e) || memcmp(fold.time_min, e->time_min, sizeof(fold.time_min)) != 0 ||
 			memcmp(fold.time_max, e->time_max, sizeof(fold.time_max)) != 0)
 			SIFT_CORRUPT(rel, "The time bounds of partition %llu are not those of its parts.", (unsigned long long) e->part_id);
 		if (sift_mf_entry_pack_count(&fold) > sift_mf_entry_pack_count(e))

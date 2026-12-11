@@ -377,8 +377,10 @@ void
 sift_mf_fold_add(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 {
 	uint32		l0 = e->l0_count;
-	uint32		hot = e->hot_parts;
+	uint32		l1 = sift_partentry_l1_count(e);
+	uint32		small_l1 = sift_partentry_small_l1_count(e);
 	uint32		pack = sift_mf_entry_pack_count(e);
+	bool		hot = sift_mf_has_hot_part(e);
 
 	e->nparts += (uint32) n;
 	for (int i = 0; i < n; i++)
@@ -390,8 +392,10 @@ sift_mf_fold_add(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 		e->total_dead += parts[i].ndead;
 		e->total_bytes += parts[i].nbytes;
 		l0 += parts[i].level == 0;
+		l1 += parts[i].level == 1;
+		small_l1 += parts[i].level == 1 && sift_part_small(&parts[i]);
 		pack += sift_part_packable(&parts[i]);
-		hot += (parts[i].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
+		hot |= (parts[i].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
 		if (FullTransactionIdIsValid(parts[i].min_xid) && (!FullTransactionIdIsValid(e->min_xid) || FullTransactionIdPrecedes(parts[i].min_xid, e->min_xid)))
 			e->min_xid = parts[i].min_xid;
 		if (FullTransactionIdIsValid(hi) && (!FullTransactionIdIsValid(e->max_xid) || FullTransactionIdFollows(hi, e->max_xid)))
@@ -418,6 +422,6 @@ sift_mf_fold_add(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 	}
 	e->l0_count = (uint16) Min(l0, (uint32) PG_UINT16_MAX);
 	sift_mf_set_pack_count(e, pack);
-	e->hot_parts = (uint16) Min(hot, (uint32) PG_UINT16_MAX);
+	sift_mf_set_l1_summary(e, l1, small_l1, hot);
 	sift_mf_refresh_hot_active(e);
 }

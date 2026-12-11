@@ -110,6 +110,22 @@ sift_mf_set_pack_count(SiftPartitionEntry *e, uint32 count)
 	e->flags = (e->flags & ~SIFT_PARTENTRY_PACK_MASK) | ((Min(count, SIFT_PACKED_MIN_BATCH) + 1) << SIFT_PARTENTRY_PACK_SHIFT);
 }
 
+#define SIFT_PARTENTRY_L1_MASK (SIFT_PARTENTRY_L1_SUMMARY | SIFT_PARTENTRY_HAS_HOT_PART | SIFT_PARTENTRY_SMALL_L1_MASK | SIFT_PARTENTRY_L1_HIGH_MASK)
+
+static inline bool
+sift_mf_has_hot_part(const SiftPartitionEntry *e)
+{
+	return sift_partentry_has_l1_count(e) ? (e->flags & SIFT_PARTENTRY_HAS_HOT_PART) != 0 : e->l1_count_low != 0;
+}
+
+static inline void
+sift_mf_set_l1_summary(SiftPartitionEntry *e, uint32 count, uint32 small, bool hot)
+{
+	e->l1_count_low = (uint16) count;
+	e->flags = (e->flags & ~SIFT_PARTENTRY_L1_MASK) | SIFT_PARTENTRY_L1_SUMMARY | (count & SIFT_PARTENTRY_L1_HIGH_MASK) |
+		(Min(small, SIFT_PARTENTRY_SMALL_L1_MAX) << SIFT_PARTENTRY_SMALL_L1_SHIFT) | (hot ? SIFT_PARTENTRY_HAS_HOT_PART : 0);
+}
+
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
 
 static inline bool
@@ -260,7 +276,7 @@ extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, cons
 extern uint32 sift_mf_dir_pack_count(Page page);
 extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
 /* The time bounds of a partition without a part: every range is empty, so that no query that names a time meets it */
-extern void sift_mf_entry_no_parts_time(SiftPartitionEntry *e);
+extern void sift_mf_entry_no_parts(SiftPartitionEntry *e);
 extern void sift_mf_refresh_hot_active(SiftPartitionEntry *e);
 extern void sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);

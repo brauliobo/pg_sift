@@ -466,11 +466,10 @@ tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p
 	F2Tally	   *t = arg;
 	SiftPartTailView tv;
 	SiftPendDelIndex *pend_px;
-	uint32		slab_rows = 0;
+	uint32		slab_rows = 0, hot_parts = 0;
 
 	sift_part_tail_read(rel, e, &tv);
 	pend_px = partition_pend_index(rel, e, &tv);
-	t->hot_parts += e->hot_parts;
 	t->dirty_rows += partition_dirty_rows(rel, e, &tv, &slab_rows);
 	if (slab_rows > 0)
 		t->dirty_granules += (int64) ((slab_rows + SIFT_GRANULE_ROWS - 1) / SIFT_GRANULE_ROWS);
@@ -481,6 +480,7 @@ tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p
 		t->l0_parts += pd[p].level == 0;
 		t->l1_parts += pd[p].level == 1;
 		t->l2_parts += pd[p].level >= 2;
+		hot_parts += (pd[p].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
 		t->cold_parts += (pd[p].flags & SIFT_PART_FLAG_TIME_COLD) != 0;
 		if (!(pd[p].ext_flags & SIFT_PART_EXT_REMOTE))
 		{
@@ -489,6 +489,7 @@ tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p
 		}
 		t->dirty_granules += part_dirty_granules(rel, &pd[p], part, pend_px);
 	}
+	t->hot_parts += Min(hot_parts, (uint32) PG_UINT16_MAX);
 	sift_pdel_idx_free(pend_px);
 	partition_due(t, rel, e, &tv, pd, np);
 	return true;

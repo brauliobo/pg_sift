@@ -209,6 +209,25 @@ sift_part_packable(const SiftPartDesc *d)
 		((d->flags & SIFT_PART_FLAG_PACKED_SLOT) || (d->level > 0 && d->nbytes <= SIFT_PACKED_SLOT_MAX_BYTES));
 }
 
+/* A part under the floor is merged with another one under it: the compaction merges small parts once SIFT_COMPACT_SMALL_MIN are there */
+#define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
+#define SIFT_COMPACT_SMALL_MIN		2
+StaticAssertDecl(SIFT_COMPACT_SMALL_MIN <= SIFT_PARTENTRY_SMALL_L1_MAX, "the manifest summary counts enough small L1 parts");
+
+/* A part a build or compaction consolidated. Dead rows and tier changes can still require rewriting it. */
+static inline bool
+sift_part_consolidated(const SiftPartDesc *d)
+{
+	return d->level > 0 && (d->flags & SIFT_PART_FLAG_BUILT) != 0;
+}
+
+/* A part the compaction merges with the other small ones: a build packs whole granules into parts that can end under the floor, and those stay as they are */
+static inline bool
+sift_part_small(const SiftPartDesc *d)
+{
+	return !sift_part_consolidated(d) && d->nbytes < SIFT_COMPACT_FLOOR_BYTES;
+}
+
 typedef struct SiftPackedSlot
 {
 	uint64		part_gen;

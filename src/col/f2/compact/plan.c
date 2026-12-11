@@ -13,6 +13,18 @@
 
 int			sift_dead_rewrite_pct = 10;
 
+static uint32
+l1_threshold(void)
+{
+	return Min(sift_limit(compact_fanout, SIFT_COMPACT_FANOUT), sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX));
+}
+
+bool
+sift_compact_l1_due(uint32 l1, uint32 small_l1)
+{
+	return l1 >= l1_threshold() || small_l1 >= SIFT_COMPACT_SMALL_MIN;
+}
+
 /* A part the long column-delta chain of its partition has records for: the host's own list (SiftCompactChain, sorted by sift_compact_plan_chained), as the chain is the partition's and no part holds its address */
 static bool
 part_has_long_delta_chain(const SiftPartDesc *p, const SiftCompactChain *chain)
@@ -130,20 +142,6 @@ sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactG
 				(parts[j].level != 0 || (dead_only && !sift_compact_dead_l0(&parts[j]))))
 				return false;
 	return true;
-}
-
-/* A part a build or compaction consolidated. Dead rows and tier changes can still require rewriting it. */
-static bool
-part_is_consolidated(const SiftPartDesc *d)
-{
-	return d->level > 0 && (d->flags & SIFT_PART_FLAG_BUILT) != 0;
-}
-
-/* A part the compaction merges with the other small ones: a build packs whole granules into parts that can end under the floor, and those stay as they are */
-static bool
-part_is_small(const SiftPartDesc *d)
-{
-	return !part_is_consolidated(d) && d->nbytes < SIFT_COMPACT_FLOOR_BYTES;
 }
 
 /* The bytes of the parts above level 0 of a tier: what the parts of level 0 are small beside */
@@ -302,7 +300,7 @@ part_is_stray(const SiftPartDesc *parts, int nparts, int s)
 {
 	const SiftPartDesc *d = &parts[s];
 
-	if (d->level == 0 || part_is_consolidated(d) || (d->flags & SIFT_PART_FLAG_UNFROZEN) ||
+	if (d->level == 0 || sift_part_consolidated(d) || (d->flags & SIFT_PART_FLAG_UNFROZEN) ||
 		(d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
 		return false;
 	for (int i = 0; i < nparts; i++)
@@ -427,7 +425,7 @@ plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 static bool
 part_is_joinable(const SiftPartDesc *d, bool rewrites)
 {
-	return d->level == SIFT_MAX_PART_LEVEL && (d->flags & SIFT_PART_FLAG_UNFROZEN) == 0 && d->nbytes < SIFT_COMPACT_FLOOR_BYTES && (rewrites || part_is_consolidated(d));
+	return d->level == SIFT_MAX_PART_LEVEL && (d->flags & SIFT_PART_FLAG_UNFROZEN) == 0 && d->nbytes < SIFT_COMPACT_FLOOR_BYTES && (rewrites || sift_part_consolidated(d));
 }
 
 static void
@@ -468,7 +466,7 @@ plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *pa
 static bool
 part_is_unsettled_small(const SiftPartDesc *d)
 {
-	return (d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && part_is_small(d);
+	return (d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && sift_part_small(d);
 }
 
 /* Each unclaimed stray goes with the smallest unclaimed host that covers its keys. */
@@ -666,13 +664,13 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	for (int i = 0; i < nparts; i++)
 		if (plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]))
 		{
-			count += level == 1 || !part_is_consolidated(&parts[i]);
-			small += rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i]);
+			count += level == 1 || !sift_part_consolidated(&parts[i]);
+			small += rewrites ? part_is_unsettled_small(&parts[i]) : sift_part_small(&parts[i]);
 			level_bytes += parts[i].nbytes;
 		}
 	if (!dead_only && !rewrites)
 		all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded) :
-			level < SIFT_MAX_PART_LEVEL && count >= Min(sift_limit(compact_fanout, SIFT_COMPACT_FANOUT), sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX));
+			level == 1 && (uint32) count >= l1_threshold();
 	if (dead_only || level == 0)
 		small = 0;
 	for (int i = 0; i < nparts; i++)
@@ -688,8 +686,8 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			(!dead_only && ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
 		if (needs_rewrite && (rewrite == NULL || part->nbytes < rewrite->nbytes))
 			rewrite = part;
-		if (needs_rewrite || (all && (level == 1 || !part_is_consolidated(part))) ||
-			(small >= 2 && (rewrites ? part_is_unsettled_small(part) : part_is_small(part))))
+		if (needs_rewrite || (all && (level == 1 || !sift_part_consolidated(part))) ||
+			(small >= SIFT_COMPACT_SMALL_MIN && (rewrites ? part_is_unsettled_small(part) : sift_part_small(part))))
 		{
 			taken[i] = true;
 			at[n++] = part;

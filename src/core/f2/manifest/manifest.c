@@ -59,10 +59,13 @@ dir_seal(Page page)
 }
 
 void
-sift_mf_entry_no_parts_time(SiftPartitionEntry *e)
+sift_mf_entry_no_parts(SiftPartitionEntry *e)
 {
 	e->flags = (e->flags & ~SIFT_PARTENTRY_HOT_ACTIVE) | SIFT_PARTENTRY_HAS_TIME0 | SIFT_PARTENTRY_HAS_TIME1;
-	e->hot_parts = 0;
+	e->nparts = e->l0_count = 0;
+	e->total_rows = e->total_dead = e->total_bytes = 0;
+	e->min_xid = e->max_xid = InvalidFullTransactionId;
+	sift_mf_set_l1_summary(e, 0, 0, false);
 	sift_mf_set_pack_count(e, 0);
 	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
 	{
@@ -84,8 +87,7 @@ sift_partdir_build_root(Page page, bool tail_backed)
 	e->manifest_blk = e->l0_slab_blk = e->pend_del_blk = InvalidBlockNumber;
 	if (tail_backed)
 		sift_partentry_encode_tail(e, InvalidBlockNumber);
-	e->min_xid = e->max_xid = InvalidFullTransactionId;
-	sift_mf_entry_no_parts_time(e);
+	sift_mf_entry_no_parts(e);
 	dir_seal(page);
 }
 
@@ -105,42 +107,6 @@ sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic
 	return copy;
 }
 
-/*
- * The bounds of slot s over the parts: exact when every part has them (SIFT_PART_FLAG_HAS_TIMEs), else the slot is unknown (its flag cleared, the range is all of int64) and no query prunes by it.
- * The flag of a partition that has a slab or a hot part is set separately: the slab's rows are in no part.
- */
-static void
-fold_time(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
-{
-	sift_mf_entry_no_parts_time(e);
-	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
-	{
-		uint32		has = s == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
-		bool		known = true;
-
-		for (int i = 0; i < n && known; i++)
-		{
-			known = (parts[i].flags & has) != 0;
-			if (known)
-			{
-				e->time_min[s] = Min(e->time_min[s], parts[i].time_min[s]);
-				e->time_max[s] = Max(e->time_max[s], parts[i].time_max[s]);
-			}
-		}
-		if (!known)
-		{
-			e->flags &= ~(s == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1);
-			e->time_min[s] = PG_INT64_MIN;
-			e->time_max[s] = PG_INT64_MAX;
-		}
-	}
-	uint32		hot = 0;
-
-	for (int i = 0; i < n; i++)
-		hot += (parts[i].flags & SIFT_PART_FLAG_TIME_HOT) != 0;
-	e->hot_parts = (uint16) Min(hot, (uint32) PG_UINT16_MAX);
-}
-
 void
 sift_mf_refresh_hot_active(SiftPartitionEntry *e)
 {
@@ -148,13 +114,13 @@ sift_mf_refresh_hot_active(SiftPartitionEntry *e)
 	{
 		bool		has_tail = sift_partentry_disk_tail_blk(e) != InvalidBlockNumber;
 
-		if (e->hot_parts > 0 || has_tail)
+		if (sift_mf_has_hot_part(e) || has_tail)
 			e->flags |= SIFT_PARTENTRY_HOT_ACTIVE;
 		else
 			e->flags &= ~SIFT_PARTENTRY_HOT_ACTIVE;
 		return;
 	}
-	if (e->hot_parts > 0 || e->l0_slab_blk != InvalidBlockNumber)
+	if (sift_mf_has_hot_part(e) || e->l0_slab_blk != InvalidBlockNumber)
 		e->flags |= SIFT_PARTENTRY_HOT_ACTIVE;
 	else
 		e->flags &= ~SIFT_PARTENTRY_HOT_ACTIVE;
@@ -163,31 +129,8 @@ sift_mf_refresh_hot_active(SiftPartitionEntry *e)
 void
 sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 {
-	uint32		l0 = 0, pack = 0;
-
-	e->nparts = n;
-	e->total_rows = e->total_dead = e->total_bytes = 0;
-	e->l0_count = 0;
-	e->min_xid = e->max_xid = InvalidFullTransactionId;
-	fold_time(e, parts, n);
-	sift_mf_refresh_hot_active(e);
-	for (int i = 0; i < n; i++)
-	{
-		FullTransactionId hi = FullTransactionIdFollows(parts[i].dv_max_xid, parts[i].max_xid) && FullTransactionIdIsValid(parts[i].dv_max_xid) ?
-			parts[i].dv_max_xid : parts[i].max_xid;
-
-		e->total_rows += parts[i].nrows;
-		e->total_dead += parts[i].ndead;
-		e->total_bytes += parts[i].nbytes;
-		l0 += parts[i].level == 0;
-		pack += sift_part_packable(&parts[i]);
-		if (FullTransactionIdIsValid(parts[i].min_xid) && (!FullTransactionIdIsValid(e->min_xid) || FullTransactionIdPrecedes(parts[i].min_xid, e->min_xid)))
-			e->min_xid = parts[i].min_xid;
-		if (FullTransactionIdIsValid(hi) && (!FullTransactionIdIsValid(e->max_xid) || FullTransactionIdFollows(hi, e->max_xid)))
-			e->max_xid = hi;
-	}
-	e->l0_count = (uint16) Min(l0, (uint32) PG_UINT16_MAX);
-	sift_mf_set_pack_count(e, pack);
+	sift_mf_entry_no_parts(e);
+	sift_mf_fold_add(e, parts, n);
 }
 
 bool

@@ -266,7 +266,7 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 	m->total_bytes += ch->d_bytes;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
+	m->common.compat_flags |= SIFT_COMPAT_PART_L1_COUNT | (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
 		(ch->set_part_tail ? SIFT_COMPAT_PART_TAIL : 0) |
 		(sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
 	if (ch->set_tier)
@@ -370,7 +370,7 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 		(e->set_col_delta ? sift_col_delta_anchor_has_chain(&e->new_col_delta) : (ent->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0);
 
 	/* Format 2.1 O(1) ADD-only fast path: peek head page only once the partlist exceeds one page */
-	if (f21 && !e->relist && e->ndrop == 0 && e->nupdate == 0 && e->nadd > 0 &&
+	if (f21 && sift_partentry_has_l1_count(ent) && !e->relist && e->ndrop == 0 && e->nupdate == 0 && e->nadd > 0 &&
 		ent->manifest_blk != InvalidBlockNumber && ent->nparts > 0 &&
 		ent->nparts + (uint32) e->nadd > SIFT_PARTLIST_CAP && t->meta.key_order_change_gen == 0 &&
 		sift_mf_delta_fits(0, e->nadd, 0, has_new_anchor))

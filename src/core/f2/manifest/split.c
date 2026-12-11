@@ -73,11 +73,8 @@ build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	neu.flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
 	if (sift_partentry_is_tail_backed(ent))
 		sift_partentry_encode_tail(&neu, InvalidBlockNumber);
-	neu.nparts = neu.l0_count = 0;
 	neu.manifest_gen = 0;
-	neu.total_rows = neu.total_dead = neu.total_bytes = 0;
-	neu.min_xid = neu.max_xid = InvalidFullTransactionId;
-	sift_mf_entry_no_parts_time(&neu);
+	sift_mf_entry_no_parts(&neu);
 	memcpy(ent->key_hi, a->split_key, SIFT_BOUND_BYTES);
 	memmove(ent + 2, ent + 1, (ch->ents + ch->nents - (ent + 1)) * sizeof(SiftPartitionEntry));
 	ent[1] = neu;

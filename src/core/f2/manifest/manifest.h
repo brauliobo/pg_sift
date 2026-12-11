@@ -33,9 +33,15 @@
 #define SIFT_PARTENTRY_SPLITTING	(UINT32_C(1) << 1)
 #define SIFT_PARTENTRY_HAS_TIME0	(UINT32_C(1) << 2)	/* time_min[0] and time_max[0] bound every part of the partition (an empty range when it has none) */
 #define SIFT_PARTENTRY_HAS_TIME1	(UINT32_C(1) << 3)
+#define SIFT_PARTENTRY_HOT_ACTIVE	(UINT32_C(1) << 4)	/* the partition has a hot part or a slab: rows newer than the bounds may be there */
 #define SIFT_PARTENTRY_PACK_SHIFT	6
 #define SIFT_PARTENTRY_PACK_MASK	(UINT32_C(3) << SIFT_PARTENTRY_PACK_SHIFT)
-#define SIFT_PARTENTRY_HOT_ACTIVE	(UINT32_C(1) << 4)	/* the partition has a hot part or a slab: rows newer than the bounds may be there */
+#define SIFT_PARTENTRY_L1_SUMMARY	(UINT32_C(1) << 9)
+#define SIFT_PARTENTRY_HAS_HOT_PART	(UINT32_C(1) << 10)
+#define SIFT_PARTENTRY_SMALL_L1_SHIFT	11
+#define SIFT_PARTENTRY_SMALL_L1_MAX	UINT32_C(3)	/* the small L1 parts (sift_part_small) are counted up to this */
+#define SIFT_PARTENTRY_SMALL_L1_MASK	(SIFT_PARTENTRY_SMALL_L1_MAX << SIFT_PARTENTRY_SMALL_L1_SHIFT)
+#define SIFT_PARTENTRY_L1_HIGH_MASK	UINT32_C(0xffff0000)
 
 /*
  * The summary part of one scope: a scope has no replicated partitions, its part is anchored in the scope directory (a chain of SIFT_PT_SCOPEDIR pages the metapage names) and the
@@ -102,7 +108,7 @@ typedef struct SiftPartitionEntry
 	BlockNumber l0_slab_blk;
 	BlockNumber pend_del_blk;
 	uint32		flags;			/* SIFT_PARTENTRY_* */
-	uint16		hot_parts;		/* the parts of the list flagged SIFT_PART_FLAG_TIME_HOT */
+	uint16		l1_count_low;	/* low bits of L1 count, or legacy hot part count */
 	uint16		l0_count;
 
 	uint64		total_rows;
@@ -120,7 +126,28 @@ StaticAssertDecl(offsetof(SiftPartitionEntry, manifest_blk) == 88, "SiftPartitio
 StaticAssertDecl(offsetof(SiftPartitionEntry, l0_slab_blk) == 104, "SiftPartitionEntry.l0_slab_blk at 104");
 StaticAssertDecl(offsetof(SiftPartitionEntry, pend_del_blk) == 108, "SiftPartitionEntry.pend_del_blk at 108");
 StaticAssertDecl(offsetof(SiftPartitionEntry, flags) == 112, "SiftPartitionEntry.flags at 112");
+StaticAssertDecl(offsetof(SiftPartitionEntry, l1_count_low) == 116, "SiftPartitionEntry.l1_count_low at 116");
 StaticAssertDecl(offsetof(SiftPartitionEntry, l0_count) == 118, "SiftPartitionEntry.l0_count at 118");
+
+static inline bool
+sift_partentry_has_l1_count(const SiftPartitionEntry *e)
+{
+	return (e->flags & SIFT_PARTENTRY_L1_SUMMARY) != 0;
+}
+
+static inline uint32
+sift_partentry_l1_count(const SiftPartitionEntry *e)
+{
+	Assert(sift_partentry_has_l1_count(e));
+	return (e->flags & SIFT_PARTENTRY_L1_HIGH_MASK) | e->l1_count_low;
+}
+
+static inline uint32
+sift_partentry_small_l1_count(const SiftPartitionEntry *e)
+{
+	Assert(sift_partentry_has_l1_count(e));
+	return (e->flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT;
+}
 
 /* Explicit disk encode/decode boundary for tail-backed vs legacy entries. */
 static inline bool

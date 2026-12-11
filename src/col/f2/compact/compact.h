@@ -11,6 +11,7 @@
 #include "col/f2/compact/epoch.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/part/format.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
 
@@ -21,9 +22,8 @@ extern PGDLLIMPORT int sift_dead_rewrite_pct;
 extern PGDLLIMPORT int sift_test_compact_delete;
 #endif
 
-/* Parts of a level are merged into one of the next level when this many are there; a part under the floor is merged with another one under it */
+/* Parts of a level are merged into one of the next level when this many are there */
 #define SIFT_COMPACT_FANOUT			4
-#define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
 /* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
 #define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
 /* Last-level subrange target, max part cap, and ClickHouse-style size-ratio tiered compaction parameters. */
@@ -142,6 +142,9 @@ extern int sift_compact_output_row_cap(const struct SiftMemTracker *mem);
 extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
 									   FullTransactionId horizon, SiftCompactResult *res);
 extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es);
+
+/* A partition with this many L1 parts, small ones among them, has an L1 merge for the compaction to plan */
+extern bool sift_compact_l1_due(uint32 l1, uint32 small_l1);
 
 /* The parts of a partition whose dead rows are at least sift.dead_rewrite_pct of their rows: their generations, in the order of the list */
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
