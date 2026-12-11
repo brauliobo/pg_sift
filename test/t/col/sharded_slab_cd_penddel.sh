@@ -84,14 +84,13 @@ update_run() {
 	cp "$D/pgbench.log" "$D/upd_$1.log"
 	TPS=$(tps_of "$D/pgbench.log")
 	TXNS=$(txns_of "$D/pgbench.log")
-	STALLS=$(awk -v oid="$oid" '$0 ~ " (still waiting for|acquired) [[:alpha:]]+Lock on page [0-9]+ of relation " oid " of database " && $(NF - 1) > 50 {n++}
-		END {print n + 0}' "$D/postgres.log")
+	STALLS=$(awk -v re="$(sift_lock_log_re "$oid")" '$0 ~ re && $(NF - 1) > 50 {n++} END {print n + 0}' "$D/postgres.log")
 }
 update_run 1; up1=$TPS; up1_txns=$TXNS
 update_run 16; up16=$TPS; up16_txns=$TXNS
-diag "col_delta UPDATE beside 2 block deleters: 1 writer $up1 tps, 16 writers $up16 tps, $STALLS page-lock reports over 50 ms"
+diag "col_delta UPDATE beside 2 block deleters: 1 writer $up1 tps, 16 writers $up16 tps, $STALLS lock-wait reports over 50 ms"
 check "16 updaters do >= ${UPD_X}x the work of 1 ($up16 vs $up1 tps)" ratio_ge "$up16" "$up1" "$UPD_X"
-check "none of the 16 updaters waited more than 50 ms on a page lock ($STALLS reports)" test "$STALLS" -eq 0
+check "none of the 16 updaters waited more than 50 ms on a partition or page lock ($STALLS reports)" test "$STALLS" -eq 0
 errors=$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D"/{upd,del}_{1,16}.log |
 	awk -F: '{n += $NF} END {print n + 0}')
 check "the updates and the deletes ended without error" test "$errors" -eq 0

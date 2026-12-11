@@ -322,6 +322,11 @@ sess_open() {
 sess_say() { echo "${*:2}" >&"${SESS_FD[$1]}"; }
 sess_close() { local fd=${SESS_FD[$1]}; exec {fd}>&-; wait "${SESS_PID[$1]}"; rm -f "${SESS_DIR[$1]}/$1.in"; }
 sess_count() { sql "$1" "SELECT count(*) FROM pg_stat_activity WHERE application_name = '$2' AND $3"; }
+# sift_lock_waits NODE KIND QUERY: the sessions running a statement that starts with QUERY that wait for a pg_sift lock of KIND, as sift.locks names it (partition, slab flush,
+# compaction, row lock, maintenance...): the partition locks are advisory tags (core/part_lock.h), so a wait for them is no page lock
+sift_lock_waits() { sql "$1" "SELECT count(*) FROM sift.locks l JOIN pg_stat_activity a USING (pid) WHERE l.kind = '$2' AND NOT l.granted AND a.query LIKE '$3%'"; }
+# sift_lock_log_re OID: a log_lock_waits line of a lock pg_sift takes on relation OID: a page lock, or a partition, slab flush or compaction lock (advisory, kinds 20986-20988)
+sift_lock_log_re() { echo " (still waiting for|acquired) [[:alpha:]]+Lock on (page [0-9]+ of relation $1 of database [0-9]+|advisory lock [[][0-9]+,$1,[0-9]+,2098[678][]])"; }
 # race NODE FIRST SECOND [END]: a session opens a transaction that runs FIRST, another runs SECOND, which waits for it or fails at once, and the first ends it with END (COMMIT);
 # RACE_WAITED is 1 when the second waited on a lock; the outputs are <node directory>/ra.out and rb.out
 race() {
