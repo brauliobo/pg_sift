@@ -881,9 +881,9 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 	bool		gone = false;
 	uint64		before = sift_xlog_pages_written;
 
-	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
+	if (!sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
 		return (SiftColDeltaGc) {0};
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	e = sift_col_delta_fresh_entry(rel, part_id, key_lo);
 	if (trail_open(&t, rel, &e, NULL))
 	{
@@ -913,8 +913,8 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 		pfree(live);
 		pfree(parts);
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock);
 	return (SiftColDeltaGc) {.gone = gone,.bytes_written = (sift_xlog_pages_written - before) * BLCKSZ};
 }
 

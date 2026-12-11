@@ -232,10 +232,10 @@ typedef struct PackGroup
 static int
 by_part_lock(const void *a, const void *b)
 {
-	return SIFT_CMP3(SIFT_PART_LOCK_BLKNO(((const PackGroup *) a)->part_id), SIFT_PART_LOCK_BLKNO(((const PackGroup *) b)->part_id));
+	return SIFT_CMP3(((const PackGroup *) a)->part_id, ((const PackGroup *) b)->part_id);
 }
 
-/* The slots grouped by partition, in the order of the pages that lock the partitions: a backend that locks several takes them in one order */
+/* Group slots in ascending partition ID order for the change locks. */
 static int
 group_slots(const PackCand *c, int n, PackGroup *groups)
 {
@@ -278,11 +278,11 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 	PG_TRY();
 	{
 		for (int g = 0; g < ng; g++)
-			groups[g].compact_locked = ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+			groups[g].compact_locked = sift_part_lock_acquire(rel, groups[g].part_id, SIFT_PART_COMPACT, ExclusiveLock, true);
 		for (int g = 0; g < ng; g++)
 			if (groups[g].compact_locked)
 			{
-				LockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+				sift_part_lock_acquire(rel, groups[g].part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 				groups[g].part_locked = true;
 			}
 		for (int g = 0; g < ng; g++)
@@ -333,9 +333,9 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 		for (int g = ng - 1; g >= 0; g--)
 		{
 			if (groups[g].part_locked)
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+				sift_part_lock_release(rel, groups[g].part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			if (groups[g].compact_locked)
-				UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+				sift_part_lock_release(rel, groups[g].part_id, SIFT_PART_COMPACT, ExclusiveLock);
 		}
 	}
 	PG_END_TRY();

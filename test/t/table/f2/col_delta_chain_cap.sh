@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # Concurrent column-delta flush at cap - 1: three writers all plan column deltas when the chain has cap - 1 pages; W1 and W2 hold SIFT_F2_GATE_COL_DELTA_RUN while W3 commits page cap,
-# then W1 and W2 resume (one fills page cap in place, the other needs a new page and must re-check under SIFT_PART_LOCK_BLKNO and fall back cleanly to regular delete+reinsert).
+# then W1 and W2 resume (one fills page cap in place, the other needs a new page and must re-check under the partition change lock and fall back cleanly to regular delete+reinsert).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 G=7800

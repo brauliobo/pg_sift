@@ -338,7 +338,8 @@ CREATE FUNCTION sift._test_part_lock_try(rel oid, part int4, exclusive bool) RET
 CREATE FUNCTION sift._test_part_unlock(rel oid, part int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_unlock' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_part_lock_pair(rel oid, a int4, b int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_lock_pair' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_part_unlock_pair(rel oid, a int4, b int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_unlock_pair' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_part_lock_blkno(part int4) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_part_lock_blkno' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_partition_lock(rel regclass, part bigint, second bigint) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_partition_lock' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_partition_lock_tag(rel oid, part bigint) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_partition_lock_tag' LANGUAGE C STRICT;
 
 -- the documents queries walked in the open write buffer of a sift (BM25) index, the documents it holds, and whether their promotion is due (sift_maint_wbuf_read_due)
 CREATE FUNCTION sift._test_wbuf_reads(index regclass, OUT walked int8, OUT ndocs int8, OUT due bool, OUT format int4) RETURNS record

@@ -124,7 +124,7 @@ sift_f2_vac_settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand,
 
 	if (!all && ngens == 0)
 		return;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, cand->part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	if (sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 	{
 		parts = sift_manifest_read_parts(rel, &e, &np);
@@ -181,7 +181,7 @@ sift_f2_vac_settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand,
 		if (release != NULL)
 			pfree(release);
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
+	sift_part_lock_release(rel, cand->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 }
 
 static void
@@ -608,7 +608,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	SiftMaintStep step = SIFT_MSTEP_DONE;
 	bool		progress = false;
 
-	LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(initial->part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, initial->part_id, SIFT_PART_COMPACT, ExclusiveLock, false);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
@@ -632,7 +632,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	PG_FINALLY();
 	{
 		sift_horizon_vacuum_read_end(rel);
-		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(initial->part_id), ExclusiveLock);
+		sift_part_lock_release(rel, initial->part_id, SIFT_PART_COMPACT, ExclusiveLock);
 	}
 	PG_END_TRY();
 	MemoryContextDelete(plan_cx);

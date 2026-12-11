@@ -93,7 +93,6 @@ PRICE_BYTES	bytes of rows the pricing of the key ranges' files may take (col/f1/
 SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the backend cache budget: one row for each cache of the source tree, fixed when the code is
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
 SIFT_VM_LOCK_SLOTS	virtual block range stripes for visibility map validation (core/part_lock.h): bounds page locks held per writer, with overlapping ranges sharing a stripe
-SIFT_PART_LOCK_SLOTS	the virtual page locks of the partitions of a relation (core/part_lock.h): a part id is taken modulo it, so two partitions may share a lock and wait for each other; no count is refused
 SIFT_PART_APPEND_SLOTS	the counters of the in-place writes of the newest pages of the column delta chains (core/part_lock.h): a partition takes one by its hash, so partitions that share one read their chain again for each other's writes; no count is refused
 SIFT_UNIQUE_LOCK_SLOTS	the virtual page locks of the keys of a unique index (core/part_lock.h): the hash of a key is taken modulo it, so two keys may share a lock and wait for each other; no count is refused
 SIFT_SHM_MANIFEST_SLOTS	the slots of the manifest registry (core/shm/manifest.h): an index the registry has no slot for is read from its pages, and the least used slot is given up; no count is refused
@@ -141,7 +140,6 @@ SIFT_COL_DELTA_MAX_RATIO_NUM	bound of an on-disk or shared-memory record or of a
 SIFT_COL_DELTA_MAX_REC_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COL_DELTA_MAX_ROW_ORDINAL	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COMB_POOL_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_COMPACT_LOCK_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_DISTINCT_MAX_LEVEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_DV_DELTA_MAX_MARKS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_DVG_RLE_MAX_UNIQ	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach

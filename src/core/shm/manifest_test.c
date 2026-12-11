@@ -33,7 +33,6 @@ PG_FUNCTION_INFO_V1(sift_test_part_lock_try);
 PG_FUNCTION_INFO_V1(sift_test_part_unlock);
 PG_FUNCTION_INFO_V1(sift_test_part_lock_pair);
 PG_FUNCTION_INFO_V1(sift_test_part_unlock_pair);
-PG_FUNCTION_INFO_V1(sift_test_part_lock_blkno);
 
 #define ENTRY_BYTES		32
 #define SCOPE_BYTES		16
@@ -431,13 +430,6 @@ sift_test_part_unlock_pair(PG_FUNCTION_ARGS)
 
 	sift_part_unlock_pair(&loc, PG_GETARG_INT32(1), PG_GETARG_INT32(2));
 	PG_RETURN_VOID();
-}
-
-/* sift._test_part_lock_blkno(part int4): the block of the page lock of the partition */
-Datum
-sift_test_part_lock_blkno(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_INT64((int64) SIFT_PART_LOCK_BLKNO((uint32) PG_GETARG_INT32(0)));
 }
 
 #endif							/* SIFT_TESTING */

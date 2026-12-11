@@ -658,40 +658,37 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	return true;
 }
 
-/* The pages that lock the partitions (one or two), in the order of their blocks and once each: backends that lock two partitions at once (a split, a merge) take them in one order, whatever the ids of the partitions */
 static int
-part_lock_blocks(const uint64 *lock_ids, int nlocks, BlockNumber *blks)
+ordered_part_ids(const uint64 *lock_ids, int nlocks, uint64 *ids)
 {
-	for (int i = 0; i < nlocks; i++)
-		blks[i] = SIFT_PART_LOCK_BLKNO(lock_ids[i]);
-	if (nlocks == 2 && blks[0] > blks[1])
+	if (nlocks == 2)
 	{
-		BlockNumber lower = blks[1];
-
-		blks[1] = blks[0];
-		blks[0] = lower;
+		ids[0] = Min(lock_ids[0], lock_ids[1]);
+		ids[1] = Max(lock_ids[0], lock_ids[1]);
+		return ids[0] == ids[1] ? 1 : 2;
 	}
-	return nlocks == 2 && blks[0] == blks[1] ? 1 : nlocks;
+	if (nlocks == 1)
+		ids[0] = lock_ids[0];
+	return nlocks;
 }
 
 void
 sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acquire)
 {
-	uint64		ids[2] = {a, b};
-	BlockNumber blks[2];
-	int			n = part_lock_blocks(ids, 2, blks);
+	uint64		ids[2];
+	int			n = ordered_part_ids((uint64[]) {a, b}, 2, ids);
 
 	for (int i = 0; i < n; i++)
 		if (acquire)
-			LockPage(rel, blks[i], ExclusiveLock);
+			sift_part_lock_acquire(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock, false);
 		else
-			UnlockPage(rel, blks[n - 1 - i], ExclusiveLock);
+			sift_part_lock_release(rel, ids[n - 1 - i], SIFT_PART_CHANGE, ExclusiveLock);
 }
 
 uint64
 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn build, void *arg, const uint8 *path_key, bool combine)
 {
-	BlockNumber blks[2];
+	uint64		ids[2];
 	uint64		version = 0;
 	int volatile locked = 0;
 	volatile bool combined_committed = false;
@@ -699,13 +696,13 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
 
-	Assert(nlocks <= lengthof(blks));
-	nlocks = part_lock_blocks(lock_ids, nlocks, blks);
+	Assert(nlocks <= lengthof(ids));
+	nlocks = ordered_part_ids(lock_ids, nlocks, ids);
 	PG_TRY();
 	{
 		for (int i = 0; i < nlocks; i++)
 		{
-			LockPage(rel, blks[i], ExclusiveLock);
+			sift_part_lock_acquire(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock, false);
 			locked++;
 		}
 		MemoryContextSwitchTo(scratch);
@@ -754,7 +751,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		MemoryContextDelete(scratch);
 		pfree(created);
 		for (int i = locked - 1; i >= 0; i--)
-			UnlockPage(rel, blks[i], ExclusiveLock);
+			sift_part_lock_release(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock);
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
@@ -762,7 +759,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	MemoryContextDelete(scratch);
 	pfree(created);
 	for (int i = locked - 1; i >= 0; i--)
-		UnlockPage(rel, blks[i], ExclusiveLock);
+		sift_part_lock_release(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock);
 	return version;
 }
 

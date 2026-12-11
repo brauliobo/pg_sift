@@ -311,7 +311,7 @@ COMMENT ON VIEW sift.indexes IS 'Sift relations the caller can read, including s
 GRANT SELECT ON sift.indexes TO PUBLIC;
 
 -- sift.locks: the page locks of a sift index or sift_table named. A Format 2.0 relation locks virtual blocks at the top of the block range (the key of a unique index, the rows of a transaction, a partition
--- stripe, the relation, a bulk load, a worker, a split, a compaction); pg_locks.page is a signed int4, so a block above 2^31 is read back unsigned. The decoding of Format 1 and of the advisory locks is as in 5.1.
+-- stripe, the relation, a bulk load, a worker, a split, a compaction); pg_locks.page is a signed int4, so a block above 2^31 is read back unsigned.
 -- The ranges are those of core/part_lock.h, table/f2/lock/esc.h and table/f2/lock/2pc.h.
 CREATE OR REPLACE FUNCTION sift_internal.lock_block(blk int8) RETURNS TABLE (kind text, detail text)
 	LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $fn$
@@ -337,20 +337,26 @@ $fn$;
 COMMENT ON FUNCTION sift_internal.lock_block(int8) IS 'Internal: the kind and the detail that sift.locks gives to the block (unsigned) of a page lock of a sift relation';
 
 CREATE OR REPLACE VIEW sift.locks AS
-	SELECT l.relation::regclass AS relation, k.kind, k.detail, l.mode, l.granted, l.waitstart AS waiting_since, l.pid
+	SELECT c.oid::regclass AS relation, coalesce(p.kind, k.kind) AS kind,
+		   CASE WHEN p.kind IS NULL THEN k.detail ELSE 'partition ' || l.objid::text END AS detail,
+		   l.mode, l.granted, l.waitstart AS waiting_since, l.pid
 	FROM pg_locks l
-	JOIN pg_class c ON c.oid = l.relation
+	-- In the tags defined by core/part_lock.h, objsubid encodes the partition lock kind. classid and objid identify the relation and partition.
+	LEFT JOIN (VALUES (20986, 'partition'), (20987, 'slab flush'), (20988, 'compaction')) p(tag, kind)
+		ON l.locktype = 'advisory' AND l.objsubid = p.tag
+	JOIN pg_class c ON c.oid = coalesce(l.relation, l.classid)
 	JOIN pg_am a ON a.oid = c.relam AND a.amname IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope')
 	LEFT JOIN pg_index i ON i.indexrelid = c.oid
-	CROSS JOIN LATERAL sift_internal.lock_block(l.page::int8 + CASE WHEN l.page < 0 THEN 4294967296 ELSE 0 END) k
-	WHERE l.locktype = 'page' AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND sift._may_inspect(COALESCE(i.indrelid, c.oid))
+	LEFT JOIN LATERAL sift_internal.lock_block(l.page::int8 + CASE WHEN l.page < 0 THEN 4294967296 ELSE 0 END) k ON l.locktype = 'page'
+	WHERE (l.locktype = 'page' OR p.tag IS NOT NULL)
+	  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND sift._may_inspect(COALESCE(i.indrelid, c.oid))
 	UNION ALL
 	SELECT CASE WHEN l.classid = 20984 AND l.objsubid = 3 THEN l.objid::regclass END, k.kind, k.detail, l.mode, l.granted, l.waitstart, l.pid
 	FROM pg_locks l
-	CROSS JOIN LATERAL (SELECT CASE WHEN l.classid = 20983 AND l.objid >= 1397948416::oid AND l.objid < 1397948480::oid THEN 'rewrite slot'
+	CROSS JOIN LATERAL (SELECT CASE WHEN l.objsubid = 2 AND l.classid = 20983 AND l.objid >= 1397948416::oid AND l.objid < 1397948480::oid THEN 'rewrite slot'
 									WHEN l.classid = 20984 AND l.objsubid = 3 THEN 'table vacuum'
-									WHEN l.classid = 20984 AND l.objid = 1::oid THEN 'orphan sweep' END AS kind,
+									WHEN l.objsubid = 2 AND l.classid = 20984 AND l.objid = 1::oid THEN 'orphan sweep' END AS kind,
 							   CASE WHEN l.classid = 20983 THEN 'slot ' || (l.objid::text::int8 - 1397948416) END AS detail) k
 	WHERE l.locktype = 'advisory' AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND k.kind IS NOT NULL
 	  AND (l.classid <> 20984 OR l.objsubid <> 3 OR sift._may_inspect(l.objid::regclass));
-COMMENT ON VIEW sift.locks IS 'The page and advisory locks of pg_sift held or waited for now, each named by what it protects (maintenance, worker, load, a unique key, a partition stripe, a split, a compaction, a rewrite slot, a table vacuum), with the mode, whether it is granted, since when a session waits and which one holds it.';
+COMMENT ON VIEW sift.locks IS 'The page and advisory locks of pg_sift held or waited for now, each named by what it protects (maintenance, worker, load, a unique key, a partition, a slab flush, a split, a compaction, a rewrite slot, a table vacuum), with the mode, whether it is granted, since when a session waits and which one holds it.';

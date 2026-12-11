@@ -13,14 +13,24 @@ static uint64
 bump_counter(Relation rel, bool part_id, uint64 n)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	const SiftColMetaPageData *before = SIFT_COL_META(BufferGetPage(buf));
+	uint64		first = part_id ? before->next_part_id : before->next_gen;
+
+	if (part_id && (first >= SIFT_PART_ID_ANY || n > SIFT_PART_ID_ANY - first))
+	{
+		UnlockReleaseBuffer(buf);
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("sift relation \"%s\": partition IDs exhausted", RelationGetRelationName(rel)),
+						errhint("Rebuild the relation to allocate new partition IDs.")));
+	}
+
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		p0 = sift_xlog_register(&x, buf, 0);
 	SiftColMetaPageData *m = SIFT_COL_META(p0);
 	uint64	   *counter = part_id ? &m->next_part_id : &m->next_gen;
-	uint64		first = *counter;
 
 	SIFT_NOTE_BLOCK0_X(SIFT_B0_COUNTER);
-	*counter += n;
+	*counter = first + n;
 	sift_meta_seal(p0, m->common.struct_size);
 	sift_xlog_done(&x);
 	return first;

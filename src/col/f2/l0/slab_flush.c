@@ -21,15 +21,14 @@
 bool
 sift_l0_slab_flush_available(Relation rel, const SiftPartitionEntry *entry)
 {
-	BlockNumber lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(entry->part_id);
 	SiftPartTailView tv;
 
 	sift_part_tail_read(rel, entry, &tv);
 	if (tv.l0_head == InvalidBlockNumber)
 		return true;
-	if (!ConditionalLockPage(rel, lock, ExclusiveLock))
+	if (!sift_part_lock_acquire(rel, entry->part_id, SIFT_PART_FLUSH, ExclusiveLock, true))
 		return false;
-	UnlockPage(rel, lock, ExclusiveLock);
+	sift_part_lock_release(rel, entry->part_id, SIFT_PART_FLUSH, ExclusiveLock);
 	return true;
 }
 
@@ -61,7 +60,6 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	SiftPartitionEntry entry;
 	BlockNumber head;
 	BlockNumber first_seen = expect_head;
-	BlockNumber flush_lock;
 	bool		flushed;
 	const uint64 started = sift_maint_step_bytes();
 	const uint64 *admission = sift_maint_step_active() ? &started : NULL;
@@ -70,7 +68,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget()))
+	if (sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget()))
 		return false;
 #ifdef SIFT_TESTING
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_slab_flush_skip") != NULL)
@@ -83,16 +81,15 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
 		sift_part_tail_read(rel, &entry, &tv);
 		head = tv.l0_head;
-		flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
 		if (head != InvalidBlockNumber && (first_seen == InvalidBlockNumber || head == first_seen) &&
-			ConditionalLockPage(rel, flush_lock, ExclusiveLock))
+			sift_part_lock_acquire(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock, true))
 			break;
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (head == InvalidBlockNumber || (first_seen != InvalidBlockNumber && head != first_seen))
 			return false;
 		first_seen = head;
-		LockPage(rel, flush_lock, ExclusiveLock);
-		UnlockPage(rel, flush_lock, ExclusiveLock);
+		sift_part_lock_acquire(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock, false);
+		sift_part_lock_release(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock);
 		key_lo = start;
 		part_id = requested;
 	}
@@ -113,9 +110,9 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	}
 	PG_FINALLY();
 	{
-		if (sift_part_page_lock_held(rel, part_id, ExclusiveLock))
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		UnlockPage(rel, flush_lock, ExclusiveLock);
+		if (sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock))
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock);
 	}
 	PG_END_TRY();
 	sift_f2_pace_pay();

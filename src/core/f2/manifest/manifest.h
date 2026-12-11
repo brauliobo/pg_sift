@@ -8,7 +8,7 @@
  * outside the pages exists: a reader that has the root has the manifest.
  *
  * Commits of different partitions run side by side up to the switch; the version of the manifest, read again under block 0, sends the one that lost to build its pages
- * anew. A partition's lock (SIFT_PART_LOCK_BASE + part_id % SIFT_PART_LOCK_SLOTS, a page lock) serializes the writers of the same partition: slab and delete buffer appends included.
+ * anew. A partition's heavyweight change lock serializes the writers of the same partition: slab and delete buffer appends included.
  */
 #ifndef SIFT_MANIFEST_H
 #define SIFT_MANIFEST_H
@@ -463,7 +463,7 @@ extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, v
 /*
  * Takes the change lock of the partition (part_id, key_lo) and returns its entry, read under the lock, with *mr the read it is in. A split or a merge that ran since the caller read the manifest may have
  * moved the partition (a merge drops one of two and may move the lower bound of the other): the lock is then let go and taken for the partition that holds key_lo now, and *part_id and *key_lo name it.
- * The caller unlocks SIFT_PART_LOCK_BLKNO(*part_id).
+ * The caller releases the change lock for *part_id.
  */
 extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
 extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);

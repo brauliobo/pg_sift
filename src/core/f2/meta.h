@@ -20,7 +20,7 @@
 #define SIFT_FSM_BLKNO			1
 
 /* The page locks of format 2 name no block: they sit above the last block an index may have (SIFT_F2_LOCK_FLOOR), below it are the locks of format 1 (0..6) */
-#define SIFT_F2_LOCK_FLOOR			SIFT_PART_LOCK_BASE
+#define SIFT_F2_LOCK_FLOOR			0xFFFF6000U
 
 typedef enum SiftAmKind
 {

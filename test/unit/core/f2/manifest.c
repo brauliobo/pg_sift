@@ -148,7 +148,7 @@ sift_struct_epoch_leave(void)
 }
 
 bool
-sift_part_page_lock_held(Relation rel, uint32 part_id, LOCKMODE lockmode)
+sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE lockmode)
 {
 	return false;
 }

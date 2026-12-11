@@ -463,25 +463,25 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 
 			if (route == SIFT_L0_HOT)
 			{
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				continue;
 			}
 			if (route == SIFT_L0_REFUSED)
 			{
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				return SIFT_L0_NO_ROOM;
 			}
 		}
 		sift_part_tail_read(rel, &e, &tv);
 		if (tv.l0_head != InvalidBlockNumber && sift_l0_slab_is_dir(rel, part_id, tv.l0_head))
 		{
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			return SIFT_L0_NO_ROOM;
 		}
 		c = chain_to_append(rel, part_id, tv.l0_head);
 		if (!c.live && chain_has_room(&c, nrecs))
 			break;
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (tv.l0_head == InvalidBlockNumber)
 			return SIFT_L0_NO_ROOM;
 		(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, tv.l0_head);
@@ -523,7 +523,7 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 		*committed = true;
 	pfree(x);
 	pfree(guard);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	{
 		bool		watchdog = c.rows >= (uint32) (sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) / 2) ||
 			c.pages >= SIFT_L0_SLAB_WATCHDOG_PAGES || c.sealed;
@@ -553,7 +553,6 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 {
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
-	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
 	volatile bool published = false;
 	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = &published};
 	volatile bool		fused;
@@ -567,7 +566,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 
 	if (c.live || !chain_has_room(&c, 1) || !sift_pend_del_can_place(rel, &e, dels, ndel))
 	{
-		UnlockPage(rel, lock, ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
@@ -633,7 +632,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 	pfree(guard);
 	if (fused && ndel > 0)
 		sift_pend_del_request_ready(rel, part_id, key_lo);
-	UnlockPage(rel, lock, ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	if (fused && edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id, key_lo);
 	return fused ? SIFT_L0_APPENDED : SIFT_L0_NO_ROOM;

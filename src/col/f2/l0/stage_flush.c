@@ -237,7 +237,7 @@ write_deletes(Relation rel, const SiftTxnStage *st, bool at_end)
 
 			BlockNumber blocked_slab = sift_del_route(rel, e->part_id, e->key_lo, recs, nrecs, &st->spec);
 
-			sift_part_page_unlock(rel, e->part_id, ExclusiveLock);
+			sift_part_lock_release(rel, e->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			pfree(recs);
 			sift_del_route_finish(rel, e->part_id, e->key_lo, &st->spec, blocked_slab);
 		}
@@ -496,7 +496,7 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_h
 	}
 	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = d,.nadd = 1,
 		.key_sig = sift_f2_spec_key_sig(&st->spec),.committed = committed});
-	sift_part_page_unlock(rel, p->part_id, ExclusiveLock);
+	sift_part_lock_release(rel, p->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return true;
 }
 

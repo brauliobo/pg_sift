@@ -252,13 +252,14 @@ LWLockRelease(LWLock *lock)
 {
 }
 
-void
-LockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+bool
+sift_part_lock_acquire(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode, bool nowait)
 {
+	return true;
 }
 
 void
-UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+sift_part_lock_release(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode)
 {
 }
 

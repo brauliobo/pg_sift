@@ -811,7 +811,7 @@ sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	}
 	PG_FINALLY();
 	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	}
 	PG_END_TRY();
 	return pages;

@@ -634,7 +634,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 
 	nwaiting = unresolved_waiting(recs, n, done, running, wait, false, &waiting);
 
-	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO: what was read without it is validated under it, so the reclaim is let back in first */
+	/* Microsecond validation + atomic DV-tail/manifest swap under the partition change lock: what was read without it is validated under it, so the reclaim is let back in first */
 	sift_horizon_vacuum_read_end(rel);
 	hold->reading = false;
 	sift_manifest_lock_pair(rel, part_id, part_id, true);
@@ -876,13 +876,13 @@ done:
 			RESUME_INTERRUPTS();
 		}
 		sift_uncommitted_guard_finish(&guard, v_committed);
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	sift_uncommitted_guard_disarm(&guard);
 	MemoryContextDelete(part_cx);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return resolved;
 }
 
@@ -931,7 +931,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 static int
 del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem)
 {
-	bool		nested = sift_part_page_lock_held(rel, part_id, ExclusiveLock);
+	bool		nested = sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	const int	max_retries = (int) sift_limit(del_lockfree_retries, SIFT_DEL_LOCKFREE_RETRIES);
 
 	if (!nested && n_in > 0 && spec != NULL)

@@ -7,10 +7,12 @@
 #ifdef SIFT_TESTING
 
 #include "funcapi.h"
+#include "miscadmin.h"
 #include "storage/lock.h"
 
 #include "col/f2/test_int.h"
 #include "core/extent.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/part_lock.h"
 
 typedef struct CompactTotals
@@ -91,16 +93,42 @@ void
 f2t_check_compact_locks(Relation rel, uint64 part_id)
 {
 	LockRelId id = rel->rd_lockInfo.lockRelId;
-	BlockNumber pages[] = {SIFT_COMPACT_LOCK_BLKNO(part_id), SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_LOCK_BLKNO(part_id)};
+	LOCKTAG		tag;
 
-	for (int i = 0; i < lengthof(pages); i++)
-	{
-		LOCKTAG tag;
+	SET_LOCKTAG_PAGE(tag, id.dbId, id.relId, SIFT_F2_SPLIT_LOCK_BLKNO);
+	if (LockHeldByMe(&tag, ExclusiveLock, false) ||
+		sift_part_lock_mode_held(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock) ||
+		sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock))
+		elog(ERROR, "compaction left a heavyweight lock held");
+}
 
-		SET_LOCKTAG_PAGE(tag, id.dbId, id.relId, pages[i]);
-		if (LockHeldByMe(&tag, ExclusiveLock, false))
-			elog(ERROR, "compaction left a page lock held");
-	}
+PG_FUNCTION_INFO_V1(sift_test_f2_partition_lock);
+
+Datum
+sift_test_f2_partition_lock(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_col_index(fcinfo, AccessShareLock);
+	uint64		part_id = PG_GETARG_INT64(1);
+	uint64		second = PG_GETARG_INT64(2);
+
+	if (second == 0)
+		sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ShareLock, false);
+	else
+		sift_manifest_lock_pair(rel, part_id, second, true);
+	relation_close(rel, NoLock);
+	PG_RETURN_BOOL(true);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_partition_lock_tag);
+
+Datum
+sift_test_f2_partition_lock_tag(PG_FUNCTION_ARGS)
+{
+	LockRelId	id = {.dbId = MyDatabaseId, .relId = PG_GETARG_OID(0)};
+	LOCKTAG		tag = sift_part_lock_tag(id, PG_GETARG_INT64(1), SIFT_PART_CHANGE);
+
+	LockAcquire(&tag, ExclusiveLock, false, false);
+	PG_RETURN_VOID();
 }
 
 #endif							/* SIFT_TESTING */

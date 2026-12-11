@@ -248,8 +248,8 @@ sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailV
 		return;
 	}
 	tblk = sift_partentry_disk_tail_blk(entry);
-	if (sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
-		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+	if (sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ExclusiveLock) ||
+		sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ShareLock))
 	{
 		if (tblk == InvalidBlockNumber)
 			*out = tail_view_none(true);

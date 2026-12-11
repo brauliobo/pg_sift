@@ -885,14 +885,14 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 
 	if (n == 0)
 		return 0;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	PG_TRY();
 	{
 		out = folds_flush_locked(rel, part_id, key_lo, folds, n);
 	}
 	PG_FINALLY();
 	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	}
 	PG_END_TRY();
 	for (int i = 0; i < n; i++)

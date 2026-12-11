@@ -64,7 +64,7 @@ LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 }
 
 bool
-sift_part_page_lock_held(Relation rel pg_attribute_unused(), uint32 part_id pg_attribute_unused(), LOCKMODE mode pg_attribute_unused())
+sift_part_lock_mode_held(Relation rel pg_attribute_unused(), uint32 part_id pg_attribute_unused(), SiftPartLockKind kind, LOCKMODE mode pg_attribute_unused())
 {
 	return false;
 }

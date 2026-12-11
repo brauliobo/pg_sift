@@ -135,25 +135,25 @@ sift_tier_host_read_ranges(Relation rel, SiftTierRemote *remote, const SiftByteR
 bool
 sift_tier_lock_compaction(Relation rel, uint64 part_id)
 {
-	return ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	return sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true);
 }
 
 void
 sift_tier_unlock_compaction(Relation rel, uint64 part_id)
 {
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock);
 }
 
 void
 sift_tier_lock_part(Relation rel, uint64 part_id)
 {
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 }
 
 void
 sift_tier_unlock_part(Relation rel, uint64 part_id)
 {
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 }
 
 static int

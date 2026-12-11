@@ -145,7 +145,6 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	int			nsettled;
 	SiftPendDelIndex * volatile px = NULL;
 	SiftRowBuf * volatile rb = NULL;
-	BlockNumber flush_lock;
 	SiftPartitionEntry entry;
 	bool		have_entry = false;
 
@@ -176,8 +175,7 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		pfree(tids);
 		return -1;
 	}
-	flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
-	if (!ConditionalLockPage(rel, flush_lock, ExclusiveLock))
+	if (!sift_part_lock_acquire(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock, true))
 	{
 		pfree(hit);
 		pfree(settled);
@@ -208,7 +206,7 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		pfree(pages);
 		pfree(refs);
 		pfree(tids);
-		UnlockPage(rel, flush_lock, ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_FLUSH, ExclusiveLock);
 	}
 	PG_END_TRY();
 	if (have_entry)

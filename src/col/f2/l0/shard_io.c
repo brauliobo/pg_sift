@@ -345,9 +345,9 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 bool
 sift_l0_lock_busy(Relation rel, uint64 part_id)
 {
-	if (!ConditionalLockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock))
+	if (!sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, true))
 		return true;
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return false;
 }
 
@@ -357,13 +357,13 @@ sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint
 	SiftManifestRead now;
 	bool		held;
 
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	now = sift_manifest_read_range(rel, key_lo, key_hi);
 	held = now.n == 1 && now.entries[0].part_id == part_id && memcmp(now.entries[0].key_lo, key_lo, SIFT_BOUND_BYTES) == 0;
 	if (held)
 		*e = now.entries[0];
 	else
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	pfree(now.entries);
 	return held;
 }
@@ -692,12 +692,11 @@ admit_hot_part(Relation rel, uint64 bytes, void *arg)
 {
 	HotFlush   *hf = arg;
 	SiftL0Flush *f = hf->shards;
-	BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
 	SiftPartitionEntry current;
 	const uint64 rotation = f->shm != NULL ? sift_maint_page_write_cost(rel, 24 + 4 * SIFT_L0_SHARD_ABS_MAX) : 0;
 	bool		matches;
 
-	LockPage(rel, lock, ExclusiveLock);
+	sift_part_lock_acquire(rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	sift_manifest_find_key(rel, hf->key_lo, &current);
 	matches = current.part_id == hf->part_id && sift_part_l0_head(rel, &current) == f->old_dir;
 	if (matches)
@@ -720,14 +719,14 @@ admit_hot_part(Relation rel, uint64 bytes, void *arg)
 			if (f->shm != NULL)
 			{
 				sift_l0_flush_seal(f, flush_anchor, hf);
-				UnlockPage(rel, lock, ExclusiveLock);
+				sift_part_lock_release(rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			}
 			return true;
 		}
 		if (f->shm != NULL)
 			sift_l0_flush_resume(f, f->old_dir);
 	}
-	UnlockPage(rel, lock, ExclusiveLock);
+	sift_part_lock_release(rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return false;
 }
 
@@ -738,7 +737,6 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 	SiftL0Flush *f = palloc(sizeof(*f));
 	SiftRowBuf * volatile rb = NULL;
 	MemoryContext old_cx = CurrentMemoryContext;
-	const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
 	const SiftPartAdmission admission = {.before_write = admit_hot_part,.arg = hf};
 	bool		admitted;
 
@@ -759,7 +757,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		}
 		else
 			sift_l0_flush_seal(f, flush_anchor, hf);
-		UnlockPage(hf->rel, lock, ExclusiveLock);
+		sift_part_lock_release(hf->rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (!budgeted)
 			SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH);
 		/* check-memory: allow bounded to one micro-slab: the rows of the directory */
@@ -777,16 +775,16 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 #endif
 			if (shm != NULL)
 			{
-				LockPage(hf->rel, lock, ExclusiveLock);
+				sift_part_lock_acquire(hf->rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 				f->flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES;
 				sift_l0_flush_publish(f, flush_publish, hf);
-				UnlockPage(hf->rel, lock, ExclusiveLock);
+				sift_part_lock_release(hf->rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				sift_l0_flush_retire(f);
 			}
 			else
 			{
 				flush_publish(hf, NO_BLOCK);
-				UnlockPage(hf->rel, lock, ExclusiveLock);
+				sift_part_lock_release(hf->rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				sift_l0_dir_release(&h.io, anchor, true);
 			}
 		}
@@ -951,7 +949,7 @@ sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
 		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(e.part_id), ExclusiveLock);
+	sift_part_lock_release(rel, e.part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return route == SIFT_L0_HOT;
 }
 

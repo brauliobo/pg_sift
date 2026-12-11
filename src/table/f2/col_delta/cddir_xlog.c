@@ -216,7 +216,7 @@ sift_col_delta_safe_cddir_entries(Relation rel, uint64 part_id, uint64 snap_mani
 	SiftStructRead read;
 	const char *volatile why = NULL;
 
-	if (sift_part_page_lock_held(rel, part_id, ExclusiveLock) || sift_part_page_lock_held(rel, part_id, ShareLock))
+	if (sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock) || sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ShareLock))
 		return sift_cddir_chain_entries(anchor, &reader, entries, dir_blks, ndir);
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
@@ -272,8 +272,8 @@ sift_col_delta_watch_read_safe(Relation rel, const SiftPartitionEntry *entry, co
 	bool volatile ok = false;
 
 	if ((a->flags & SIFT_CDLA_INDEXED_DIR) == 0 ||
-		sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) ||
-		sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+		sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ExclusiveLock) ||
+		sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ShareLock))
 		return sift_col_delta_watch_read(rel, entry, a, NULL, 0, w, prune, visit, arg, r);
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
@@ -324,8 +324,8 @@ sift_col_delta_load_chain_view(Relation rel, const SiftPartitionEntry *entry, co
 	if ((tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 && tv->cd_entries != NULL)
 		why = sift_cddir_read_entries(tv->cd_entries, tv->ncd_entries, reader, prune, chain);
 	else if ((tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 &&
-			 !sift_part_page_lock_held(rel, entry->part_id, ExclusiveLock) &&
-			 !sift_part_page_lock_held(rel, entry->part_id, ShareLock))
+			 !sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ExclusiveLock) &&
+			 !sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ShareLock))
 	{
 		SiftStructRead read;
 

@@ -133,36 +133,37 @@ sift_part_lock_held(void)
 		{
 			const PROCLOCK *lock = dlist_container(PROCLOCK, procLink, iter.cur);
 			const LOCKTAG *tag = &lock->tag.myLock->tag;
-			BlockNumber blk = tag->locktag_field3;
 
-			if (lock->holdMask != 0 && tag->locktag_type == LOCKTAG_PAGE &&
-				((blk >= SIFT_PART_LOCK_BASE && blk < SIFT_PART_LOCK_BASE + SIFT_PART_LOCK_SLOTS) ||
-				 (blk >= SIFT_SLAB_FLUSH_LOCK_BASE && blk < SIFT_SLAB_FLUSH_LOCK_BASE + SIFT_PART_LOCK_SLOTS &&
-				  (lock->holdMask & LOCKBIT_ON(ExclusiveLock)) != 0)))
+			if (lock->holdMask != 0 && tag->locktag_type == LOCKTAG_ADVISORY &&
+				(tag->locktag_field4 == SIFT_PART_CHANGE ||
+				 (tag->locktag_field4 == SIFT_PART_FLUSH && (lock->holdMask & LOCKBIT_ON(ExclusiveLock)) != 0)))
 				return true;
 		}
 	}
 	return false;
 }
 
-void
-sift_part_page_lock(Relation rel, uint32 part_id, LOCKMODE mode)
+bool
+sift_part_lock_acquire(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode, bool nowait)
 {
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), mode);
+	LOCKTAG		tag = sift_part_lock_tag(rel->rd_lockInfo.lockRelId, part_id, kind);
+
+	return LockAcquire(&tag, mode, false, nowait) != LOCKACQUIRE_NOT_AVAIL;
 }
 
 void
-sift_part_page_unlock(Relation rel, uint32 part_id, LOCKMODE mode)
+sift_part_lock_release(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode)
 {
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), mode);
+	LOCKTAG		tag = sift_part_lock_tag(rel->rd_lockInfo.lockRelId, part_id, kind);
+
+	LockRelease(&tag, mode, false);
 }
 
 bool
-sift_part_page_lock_held(Relation rel, uint32 part_id, LOCKMODE mode)
+sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode)
 {
-	LOCKTAG		tag;
+	LOCKTAG		tag = sift_part_lock_tag(rel->rd_lockInfo.lockRelId, part_id, kind);
 
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
 	return LockHeldByMe(&tag, mode, false);
 }
 

@@ -822,7 +822,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
 	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock)))
 		goto abandon;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	run->part_locked = true;
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
 	if (parts != NULL)
@@ -899,7 +899,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	memset(res, 0, sizeof(*res));
 	PG_TRY();
 	{
-		if (ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
+		if (sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
 		{
 			PG_TRY(_locks);
 			{
@@ -909,10 +909,10 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 			{
 				sift_f2s_bridge_finish(run->bridge_slot, run->committed);
 				if (run->part_locked)
-					UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+					sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				if (run->split_locked)
 					UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-				UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_part_lock_release(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock);
 				MemoryContextSwitchTo(root);
 				sift_derived_list_view_end(&run->derived);
 			}

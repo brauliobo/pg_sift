@@ -452,7 +452,7 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
 	bool		done = false;
 	bool		stable = false;
 
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(e->part_id), ShareLock);
+	sift_part_lock_acquire(rel, e->part_id, SIFT_PART_CHANGE, ShareLock, false);
 	if (b->nentries > 0 && (stable = run_stable(rel, e, cd, ord, lo, hi, &locked)))
 	{
 		SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, &locked);
@@ -468,7 +468,7 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
 		SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(e->part_id), ShareLock);
+	sift_part_lock_release(rel, e->part_id, SIFT_PART_CHANGE, ShareLock);
 	*stable_out = stable;
 	return done;
 }
@@ -529,7 +529,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 		}
 		if (stable)
 		{
-			LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 			stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
 			if (stable)
 			{
@@ -537,7 +537,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 
 				if (!appended)
 				{
-					UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+					sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 					sift_col_delta_batch_free(&b);
 					pfree(parts);
 					if (rel->rd_rel->relkind == RELKIND_INDEX)
@@ -551,7 +551,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 				SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
 				SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
 			}
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		}
 		sift_col_delta_batch_free(&b);
 		pfree(parts);

@@ -217,7 +217,7 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 	memcpy(freed, mv->freed, mv->nfreed * sizeof(*freed));
 	if (dv->n > 0)
 		memcpy(freed + mv->nfreed, dv->from, dv->n * sizeof(*freed));
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	PG_TRY();
 	{
 		parts = find_part(rel, it, &mr, &at);
@@ -235,7 +235,7 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 	}
 	PG_FINALLY();
 	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	}
 	PG_END_TRY();
 	if (!matches)
@@ -403,7 +403,7 @@ move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTa
 	if (is_scope(kind))
 		return move_scope(rel, kind, it, part, cut, whole);
 	part_id = it->entry->part_id;
-	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
+	if (!sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
 		return PIECES_SKIPPED;
 	PG_TRY();
 	{
@@ -411,7 +411,7 @@ move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTa
 	}
 	PG_FINALLY();
 	{
-		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock);
 	}
 	PG_END_TRY();
 	return moved;

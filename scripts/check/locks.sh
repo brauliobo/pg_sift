@@ -27,7 +27,7 @@ scan() {
 	function modeindex(call) {
 		if (call ~ /^(LockRelationOid|LockRelation|ConditionalLockRelationOid|ConditionalLockRelation|LockRelationForExtension|ConditionalLockRelationForExtension|RangeVarGetRelidExtended|LWLockAcquire|LWLockConditionalAcquire|LockAcquire|LockAcquireExtended|LockRelationIdForSession|table_open|index_open|relation_open|try_table_open|try_index_open|try_relation_open|sift_keystore_open|sift_try_open_index|sift_col_open_index)$/) return 2
 		if (call ~ /^(LockPage|ConditionalLockPage|LockTuple|ConditionalLockTuple)$/) return 3
-		if (call ~ /^(LockDatabaseObject|LockSharedObject|ConditionalLockDatabaseObject)$/) return 4
+		if (call ~ /^(LockDatabaseObject|LockSharedObject|ConditionalLockDatabaseObject|sift_part_lock_acquire)$/) return 4
 		if (call ~ /^(UnlockRelationOid|UnlockRelation|UnlockRelationForExtension|LockRelease)$/) return 2
 		if (call ~ /^(UnlockPage|UnlockTuple|UnlockDatabaseObject|UnlockSharedObject)$/) return 3
 		return 0
@@ -85,6 +85,7 @@ scan() {
 				}
 				if (call ~ /^(XactLockTableWait|ConditionalXactLockTableWait)$/) mode = "wait"
 				else mode = ARG[mi]
+				if (call == "sift_part_lock_acquire") mode = ARG[3] " " mode (ARG[5] == "true" ? " conditional" : "")
 				if (mode ~ /LOCKMODE/) continue
 				if (call ~ /^(table_open|index_open|relation_open|try_table_open|try_index_open|try_relation_open|sift_keystore_open|sift_try_open_index|sift_col_open_index)$/ && mode ~ benign) continue
 				printf "row\t%s\t%s\t%s\t%s\n", file, FN[i], call, mode

@@ -59,7 +59,7 @@ next_forced_slab_blocker(Relation rel, uint64 *part_id, uint8 *key_lo, BlockNumb
 	sift_manifest_lock_part(rel, part_id, &k, &e);
 	memcpy(key_lo, e.key_lo, SIFT_BOUND_BYTES);
 	more = forced_fold_at(rel, *part_id, &e, blocked_slab);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+	sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return more;
 }
 
@@ -88,7 +88,7 @@ BlockNumber
 sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec)
 {
 	bool		maint = sift_maint_here_available();
-	bool		may_flush_slab = !sift_part_page_lock_held(rel, part_id, ExclusiveLock);
+	bool		may_flush_slab = !sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	BlockNumber blocked_slab = InvalidBlockNumber;
 
 	if (n >= SIFT_BULK_DEL_MIN || (!maint && fills_last_page(rel, part_id, key_lo, n) &&

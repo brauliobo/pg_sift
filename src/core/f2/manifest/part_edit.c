@@ -75,14 +75,14 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 	for (int tries = 0;; tries++)
 	{
 		CHECK_FOR_INTERRUPTS();
-		LockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+		sift_part_lock_acquire(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 		PG_TRY();
 		{
 			sift_manifest_find_key(rel, key, entry);
 		}
 		PG_CATCH();
 		{
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+			sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			PG_RE_THROW();
 		}
 		PG_END_TRY();
@@ -91,7 +91,7 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 			*key_lo = entry->key_lo;
 			return;
 		}
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
+		sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		*part_id = entry->part_id;
 		memcpy(key, entry->key_lo, sizeof(key));
 		if (tries + 1 >= SIFT_PART_LOCK_RETRIES)

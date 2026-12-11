@@ -691,12 +691,12 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 
 			if (route == SIFT_L0_HOT)
 			{
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				continue;
 			}
 			if (route == SIFT_L0_REFUSED)
 			{
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				return SIFT_L0_NO_ROOM;
 			}
 		}
@@ -704,12 +704,12 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 			break;
 		if (flush_cold && n < SIFT_L0_MICRO_MIN && !sift_l0_slab_is_dir(rel, part_id, head) && sift_l0_slab_is_href(rel, part_id, head))
 		{
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 			SIFT_L0_NOTE(SIFT_L0_EV_COLD_HREF_FLUSH);
 			(void) sift_l0_slab_flush_at(rel, part_id, key_lo, spec, head);
 			continue;
 		}
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
 	first = head == InvalidBlockNumber;
@@ -717,7 +717,7 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	{
 		bool		watchdog = seal_if_full(rel, part_id, tail);
 
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (first || watchdog)
 			sift_l0_slab_request_flush_ex(rel, part_id, key_lo, watchdog);
 	}
@@ -745,7 +745,6 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 {
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
-	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
 	volatile bool published = false;
 	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = &published};
 	SiftUncommittedGuard *guard;
@@ -757,7 +756,7 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	sift_part_tail_read(rel, &e, &tv);
 	if (!href_place_room(rel, part_id, tv.l0_head, n) || !sift_pend_del_can_place(rel, &e, dels, ndel))
 	{
-		UnlockPage(rel, lock, ExclusiveLock);
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
 
@@ -816,7 +815,7 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	pfree(x);
 	pfree(guard);
 	sift_pend_del_request_ready(rel, part_id, key_lo);
-	UnlockPage(rel, lock, ExclusiveLock);
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	if (edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id, key_lo);
 	return SIFT_L0_APPENDED;
