@@ -6,13 +6,15 @@
 # each .c file is also compiled without code generation (-fsyntax-only, 4 at a time, warnings kept out of the answer, an implicit declaration an error as in the Makefile) in the release
 # flavour and, when it names the macro or includes a file of src/ that does, with -DSIFT_TESTING and with -DSIFT_VULKAN. The Vulkan declarations are in the tree: it needs no SDK header.
 # A compile that passed is remembered (scripts/check/lint-cache.sh's directory, pg-includes.json) by the content of the file and of every file of src/ it includes, the compiler and the server: only the
-# files a change reaches are compiled again. CI and SIFT_LINT_NOCACHE=1 compile all of them.
+# files a change reaches are compiled again. CI and SIFT_LINT_NOCACHE=1 compile all of them. The compiles run against the server of the pg_config on PATH and against one server of every
+# other major that scripts/build/pg-assert.sh built ($SIFT_PG_CACHE, default ~/.cache/sift/pg; SIFT_PG_CONFIGS: the pg_config paths instead): a header PostgreSQL 17 or 19 no longer pulls in
+# fails here, not in the build jobs of CI (storage/proc.h, MyProc in bm25/build/ranges.c, 2026-12-11).
 #   scripts/check/pg-includes.sh            the files of src/ (a header counts for itself, not for the files that include it), then the compile of the flavours
 #   scripts/check/pg-includes.sh --selftest
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 exec python3 -I - "$here" "${1:-}" <<'PY'
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import glob, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 root, arg = sys.argv[1], sys.argv[2]
@@ -66,13 +68,27 @@ def jobs(files):
             for name, macro in FLAVOURS for f in (users(files, macro) if macro else [f for f, _ in files if f.endswith('.c')])]
 
 
-def server_flags():
-    """The compiler flags of the server's headers, or None where they are not installed (the lint job has no PostgreSQL)."""
-    if not shutil.which('pg_config'):
-        return None
-    pg = lambda *a: subprocess.run(['pg_config', *a], capture_output=True, text=True, check=True).stdout.split()
+def server_flags(pg_config):
+    """The compiler flags of the server's headers, or None where they are not installed."""
+    pg = lambda *a: subprocess.run([pg_config, *a], capture_output=True, text=True, check=True).stdout.split()
     inc = pg('--includedir-server')[0]
     return [*pg('--cppflags'), '-I' + inc] if os.path.exists(os.path.join(inc, 'postgres.h')) else None
+
+
+def major(pg_config):
+    return subprocess.run([pg_config, '--version'], capture_output=True, text=True, check=True).stdout.split()[1].split('.')[0]
+
+
+def servers():
+    """(major, pg_config, flags) of the server on PATH, then of one server of each other major (the lint job has no PostgreSQL: none)."""
+    cache = os.environ.get('SIFT_PG_CACHE') or os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'sift', 'pg')
+    found = os.environ['SIFT_PG_CONFIGS'].split() if 'SIFT_PG_CONFIGS' in os.environ else sorted(glob.glob(os.path.join(cache, '*', 'bin', 'pg_config')))
+    out = {}
+    for pg_config in [p for p in [shutil.which('pg_config')] if p] + found:
+        m = major(pg_config)
+        if m not in out and (flags := server_flags(pg_config)) is not None:
+            out[m] = (m, pg_config, flags)
+    return list(out.values())
 
 
 def compile_failures(root, jobs, flags):
@@ -93,10 +109,10 @@ def compile_failures(root, jobs, flags):
             return [r for r in pool.map(run, jobs) if r]
 
 
-def toolchain(flags):
+def toolchain(flags, pg_config):
     """What a pass depends on besides the sources: the compiler, its flags and the server's version."""
     cc = subprocess.run([os.environ.get('CC', 'cc'), '--version'], capture_output=True, text=True).stdout.splitlines()[0]
-    return '\0'.join([cc, *flags, subprocess.run(['pg_config', '--version'], capture_output=True, text=True).stdout.strip()])
+    return '\0'.join([cc, *flags, subprocess.run([pg_config, '--version'], capture_output=True, text=True).stdout.strip()])
 
 
 def job_keys(files, jobs, base):
@@ -124,11 +140,12 @@ def cache_path():
     return os.path.join(base, 'pg-includes.json')
 
 
-def incremental_failures(root, files, jobs, flags, cache):
+def incremental_failures(root, files, jobs, server, cache):
     """(failures, number of compiles): the jobs whose key is not the one that passed are compiled, the passes are remembered in the file CACHE (None: no memory)."""
+    pg_major, pg_config, flags = server
     passed = json.load(open(cache)) if cache and os.path.exists(cache) else {}
-    keys = job_keys(files, jobs, toolchain(flags))
-    label = lambda j: ' '.join([j[0], j[1]])
+    keys = job_keys(files, jobs, toolchain(flags, pg_config))
+    label = lambda j: ' '.join([j[0], j[1], pg_major])
     todo = [(j, k) for j, k in zip(jobs, keys) if passed.get(label(j)) != k]
     failed = compile_failures(root, [j for j, _ in todo], flags) if todo else []
     if cache and todo:
@@ -151,8 +168,9 @@ if arg == '--selftest':
     assert not bad([('a.c', '#include "utils/timestamp.h"\n' + use)], table)
     assert not bad([('a.c', '#include "datatype/timestamp.h"\n' + use)], table)
     assert not bad([('a.c', '/* GetCurrentTimestamp */ int x; // TimestampTz\n')], table)
-    flags = server_flags()
-    if flags is not None:
+    server = next(iter(servers()), None)
+    if server:
+        flags = server[2]
         with tempfile.TemporaryDirectory() as d:
             os.mkdir(os.path.join(d, 'src'))
             for name, text in (('a.c', '#include "postgres.h"\nint a(void) { return 1; }\n'),
@@ -166,14 +184,14 @@ if arg == '--selftest':
             files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
             cache = os.path.join(d, 'cache.json')
             todo = [j for j in jobs(files) if j[1] != 'testing' or j[0] == 'src/a.c']
-            assert incremental_failures(d, files, todo, flags, cache) == ([], len(todo))
-            assert incremental_failures(d, files, todo, flags, cache) == ([], 0), 'a pass is not remembered'
+            assert incremental_failures(d, files, todo, server, cache) == ([], len(todo))
+            assert incremental_failures(d, files, todo, server, cache) == ([], 0), 'a pass is not remembered'
             open(os.path.join(d, 'src', 'h.h'), 'w').write('int h(void);\nint h2(void);\n')
             files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
-            assert incremental_failures(d, files, todo, flags, cache)[1] == sum(j[0] == 'src/a.c' for j in todo), 'a change of an included header does not compile exactly its includers'
+            assert incremental_failures(d, files, todo, server, cache)[1] == sum(j[0] == 'src/a.c' for j in todo), 'a change of an included header does not compile exactly its includers'
             open(os.path.join(d, 'src', 'h.h'), 'w').write('int h(void)\n')
             files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
-            assert [f for f, _, _ in incremental_failures(d, files, todo, flags, cache)[0]] == ['src/a.c'] * sum(j[0] == 'src/a.c' for j in todo), 'a failure is remembered as a pass'
+            assert [f for f, _, _ in incremental_failures(d, files, todo, server, cache)[0]] == ['src/a.c'] * sum(j[0] == 'src/a.c' for j in todo), 'a failure is remembered as a pass'
     print('check-pg-includes selftest: ok')
     sys.exit(0)
 
@@ -184,15 +202,15 @@ hits = bad(files, table)
 for f, sym, h in hits:
     print(f'{f}: uses {sym} and does not include "{h}"')
 print(f'check-pg-includes: {len(hits)} file(s) without the header of a symbol they use, {len(files)} files, {len(table)} rows')
-flags = server_flags()
-if flags is None:
+found = servers()
+if not found:
     print('check-pg-includes: the flavours were not compiled: no PostgreSQL server headers (pg_config --includedir-server)')
-else:
+for server in found:
     todo = jobs(files)
-    failed, compiled = incremental_failures(root, files, todo, flags, cache_path())
+    failed, compiled = incremental_failures(root, files, todo, server, cache_path())
     for f, name, err in failed:
-        print(f'{f}: does not compile in the {name} flavour: {err}')
-    print(f'check-pg-includes: {len(todo)} compiles (release, SIFT_TESTING, SIFT_VULKAN) of which {compiled} not remembered, {len(failed)} failure(s)')
+        print(f'{f}: does not compile in the {name} flavour on PostgreSQL {server[0]}: {err}')
+    print(f'check-pg-includes: PostgreSQL {server[0]}: {len(todo)} compiles (release, SIFT_TESTING, SIFT_VULKAN) of which {compiled} not remembered, {len(failed)} failure(s)')
     hits += failed
 sys.exit(1 if hits else 0)
 PY

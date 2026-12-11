@@ -4,3 +4,4 @@ TimestampTz	datatype/timestamp.h utils/timestamp.h core/host.h
 LockAcquire|LockRelease|LOCKACQUIRE_NOT_AVAIL	storage/lock.h
 get_database_name	commands/dbcommands.h utils/lsyscache.h
 WAIT_EVENT_[A-Z0-9_]+	utils/wait_event.h core/host.h
+MyProc	storage/proc.h

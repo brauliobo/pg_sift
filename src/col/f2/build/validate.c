@@ -8,6 +8,7 @@
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "storage/bufmgr.h"
+#include "storage/proc.h"
 #include "storage/shm_mq.h"
 #include "utils/guc.h"
 #include "utils/snapmgr.h"
