@@ -8,7 +8,8 @@ tap_tx_hold() {
 	local node=$1 name=$2 d
 	d=$(dir "$node")
 	rm -f "$d/held.$name" "$d/release.$name"
-	{ echo "$3;"; echo "\\! touch '$d/held.$name'"; echo "\\! while [ ! -e '$d/release.$name' ]; do sleep 0.05; done"; } | sql "$node" >/dev/null 2>&1 &
+	(sess_unshare
+	 { echo "$3;"; echo "\\! touch '$d/held.$name'"; echo "\\! while [ ! -e '$d/release.$name' ]; do sleep 0.05; done"; } | sql "$node") >/dev/null 2>&1 &
 	TAP_TX_PID[$name]=$! TAP_TX_DIR[$name]=$d
 	wait_for "[[ -e $d/held.$name ]]" 60 || bail "the holder $name did not start on $node"
 }

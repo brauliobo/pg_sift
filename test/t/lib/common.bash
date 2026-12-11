@@ -309,10 +309,12 @@ sql() {
 
 # sess_open NODE NAME: a psql session of NODE that reads its statements from a FIFO (sess_say NAME STATEMENTS), the output in <node directory>/NAME.out; sess_close NAME ends it and waits for it
 declare -A SESS_FD=() SESS_PID=() SESS_DIR=()
+# sess_unshare: closes the FIFOs of the sessions in a child, so that sess_close of each still ends its psql
+sess_unshare() { local fd; for fd in "${SESS_FD[@]}"; do exec {fd}>&-; done; }
 sess_open() {
-	local d=$(dir "$1") fd other
+	local d=$(dir "$1") fd
 	mkfifo "$d/$2.in"
-	(for other in "${SESS_FD[@]}"; do exec {other}>&-; done
+	(sess_unshare
 	 exec psql -X -At -q -h "$(node_sock "$1")" -p "$(port "$1")" -U postgres -d "$(node_db "$1")" <"$d/$2.in") >"$d/$2.out" 2>&1 &
 	SESS_PID[$2]=$!
 	SESS_DIR[$2]=$d
