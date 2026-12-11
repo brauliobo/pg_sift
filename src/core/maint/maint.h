@@ -125,8 +125,8 @@ extern void sift_bm25_maint_init(void);
 extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index);
 extern void sift_maint_after_seal(Relation index);
 
-/* Promote every sealed write buffer; returns the number promoted */
-extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait);
+/* Promote up to limit sealed write buffers; returns the number promoted */
+extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait, int limit);
 
 /*
  * Waits for the maintenance lock and merges until the directory has room for

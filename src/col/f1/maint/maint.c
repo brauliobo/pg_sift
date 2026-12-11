@@ -231,7 +231,7 @@ sift_col_maint_after_seal(Relation index)
 {
 	sift_mops_after_seal(&maint_col_ops, index);
 	if (sift_cwbuf_arena_asked_back(index))
-		sift_mops_promote(&maint_col_ops, index, false);
+		sift_mops_promote(&maint_col_ops, index, false, INT_MAX);
 }
 
 bool
@@ -243,7 +243,7 @@ sift_col_maint_make_room(Relation index)
 static int
 sift_col_maint_promote(Relation index, bool wait)
 {
-	return sift_mops_promote(&maint_col_ops, index, wait);
+	return sift_mops_promote(&maint_col_ops, index, wait, INT_MAX);
 }
 
 static bool

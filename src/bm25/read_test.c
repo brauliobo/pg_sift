@@ -27,6 +27,17 @@
 
 PG_FUNCTION_INFO_V1(sift_test_read_stats);
 PG_FUNCTION_INFO_V1(sift_test_wbuf_reads);
+PG_FUNCTION_INFO_V1(sift_test_bm25_wbuf_seal);
+
+Datum
+sift_test_bm25_wbuf_seal(PG_FUNCTION_ARGS)
+{
+	Relation	index = sift_test_open_index_am(PG_GETARG_OID(0), RowExclusiveLock, "sift");
+	bool		sealed = sift_wbuf_seal(index, true) != 0;
+
+	index_close(index, RowExclusiveLock);
+	PG_RETURN_BOOL(sealed);
+}
 
 /* (reset bool) returns setof (key text, value int8) */
 Datum

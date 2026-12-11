@@ -285,7 +285,7 @@ sift_test_maint_budgeted_step(PG_FUNCTION_ARGS)
 		{
 			Relation	rel = sift_open_target(claim.rel, ShareUpdateExclusiveLock, ACL_MAINTAIN);
 
-			step = sift_maint_storage_step(rel, &claim);
+			step = sift_maint_relation_step(rel, &claim);
 			relation_close(rel, NoLock);
 		}
 		v[0] = BoolGetDatum(step == SIFT_MSTEP_MORE);

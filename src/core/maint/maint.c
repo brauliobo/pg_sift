@@ -310,24 +310,30 @@ in_backoff(const SiftMetaPageData *meta)
 
 static bool make_room_locked(const SiftMaintOps *ops, Relation index);
 
-/* Promotes every sealed segment, oldest first, until one fails; returns the number promoted */
-int
-promote_locked(const SiftMaintOps *ops, Relation index, bool seal_active, bool propagate)
+static int
+promote_sealed(const SiftMaintOps *ops, Relation index, bool propagate, int limit)
 {
 	uint64		busy = 0;
 	int			n = 0;
 
-	if (seal_active)
-	{
-		make_room_locked(ops, index);
-		ops->seal(index, true);
-	}
-	while (ops->promote_next(index, propagate, &busy) == SIFT_STEP_DONE)
+	while (n < limit && ops->promote_next(index, propagate, &busy) == SIFT_STEP_DONE)
 	{
 		n++;
 		CHECK_FOR_INTERRUPTS();
 	}
 	return n;
+}
+
+/* Promotes every sealed segment, oldest first, until one fails; returns the number promoted */
+int
+promote_locked(const SiftMaintOps *ops, Relation index, bool seal_active, bool propagate)
+{
+	if (seal_active)
+	{
+		make_room_locked(ops, index);
+		ops->seal(index, true);
+	}
+	return promote_sealed(ops, index, propagate, INT_MAX);
 }
 
 /*
@@ -366,7 +372,7 @@ make_room_locked(const SiftMaintOps *ops, Relation index)
 }
 
 int
-sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait)
+sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait, int limit)
 {
 	SiftErrCtx	ctx;
 	int			n;
@@ -377,7 +383,7 @@ sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait)
 	sift_errctx_push(&ctx, RelationGetRelid(index));
 	began = sift_progress_begin(index, SIFT_JOB_PROMOTE);
 	sift_progress_phase(index, "promote");
-	n = promote_locked(ops, index, false, false);
+	n = promote_sealed(ops, index, false, limit);
 	sift_progress_end(began);
 	sift_errctx_pop(&ctx);
 	maint_unlock_mode(index, ops->step_lock);
@@ -456,7 +462,7 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 	for (int i = 0; i < snap->nsegs; i++)
 		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
 	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
-		sift_mops_promote(ops, index, false);
+		sift_mops_promote(ops, index, false, INT_MAX);
 	sift_dir_free(snap);
 }
 

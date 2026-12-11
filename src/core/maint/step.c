@@ -42,11 +42,11 @@ bm25_step(Relation index)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index that is merged in the background", RelationGetRelationName(index))));
 	if (sift_meta_peek_format(index).major != SIFT_FORMAT_MAJOR)
 		return SIFT_MSTEP_DONE;
-	return sift_mops_promote(ops, index, false) > 0 || sift_mops_merge_step(ops, index, false) ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+	return sift_mops_promote(ops, index, false, 1) > 0 || sift_mops_merge_step(ops, index, false) ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
-static SiftMaintStep
-step_of(Relation rel, const SiftMaintClaim *claim)
+SiftMaintStep
+sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim)
 {
 	if (claim->kind == SIFT_MK_QUARANTINE_MARK)
 	{
@@ -138,7 +138,7 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 #ifdef SIFT_TESTING
 		sift_test_maint_snapshot_gate(claim->kind);
 #endif
-		step = step_of(rel, claim);
+		step = sift_maint_relation_step(rel, claim);
 		if (pushed)
 			PopActiveSnapshot();
 		relation_close(rel, NoLock);
