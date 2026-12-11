@@ -263,7 +263,7 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 
 /* The plan of a compact_l1 job (SIFT_COMPACT_LIGHT) of the partition has groups: the flush queues the job on the plan it runs, never an empty one and never short of one */
 static bool
-partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut)
+partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
 {
 	bool		due = false;
 
@@ -273,7 +273,7 @@ partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitio
 		SiftPartitionEntry fresh;
 
 		due = sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) &&
-			sift_f2_vac_planned_groups(rel, &store->spec, &fresh, horizon, cut, keeps_dead(rel), SIFT_COMPACT_LIGHT, 0, NULL) > 0;
+			sift_f2_vac_planned_groups(rel, &store->spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_LIGHT, 0, NULL) > 0;
 	}
 	PG_FINALLY();
 	{
@@ -287,20 +287,25 @@ void
 sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int n)
 {
 	bool		waits = false;
-	const SiftF2Store *store;
-	FullTransactionId horizon;
+	FullTransactionId horizon = InvalidFullTransactionId;
 
 	if (!sift_maint_here_available())
 		return;
-	store = sift_f2_store_open(rel);
-	horizon = sift_standby_safe_horizon(rel, false);
+	const SiftF2Store *store = sift_f2_store_open(rel);
+	const SiftCompactCut cut = sift_f2_store_cut(store);
+	const bool	keep_dead = keeps_dead(rel);
+
 	sift_f2_maint_note_parts(rel, entries, n);
 	for (int i = 0; i < n; i++)
 	{
 		bool		urgent = entries[i].l0_count > SIFT_COMPACT_L0_FANOUT;
 
 		waits |= !urgent && entries[i].l0_count > 0;
-		if (!partition_compact_due(rel, store, &entries[i], horizon, sift_f2_store_cut(store)))
+		if (!sift_compact_light_maybe(&entries[i], &cut, keep_dead))
+			continue;
+		if (!FullTransactionIdIsValid(horizon))
+			horizon = sift_standby_safe_horizon(rel, false);
+		if (!partition_compact_due(rel, store, &entries[i], horizon, cut, keep_dead))
 			continue;
 		if (urgent)
 			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id, entries[i].key_lo);
@@ -827,6 +832,13 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_f2_maint_enqueue_part);
 PG_FUNCTION_INFO_V1(sift_test_f2_claim_route);
+PG_FUNCTION_INFO_V1(sift_test_f2_partlist_reads);
+
+Datum
+sift_test_f2_partlist_reads(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64((int64) sift_test_manifest_partlist_reads);
+}
 
 /* A worker finds a claimed partition by its key, so the request carries the key and the key must lead to the partition */
 Datum

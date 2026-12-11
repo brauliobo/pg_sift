@@ -3,7 +3,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 # A flush queues a compact_l1 job exactly when that job, run next, changes the parts of the partition.
-plan 7
+plan 11
 p=due
 node_init "$p" 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
@@ -48,6 +48,39 @@ flush_due 'a small L1 part of one day' days_col '' "$(day_rows 1 1 1024)" 0
 flush_due 'small L1 parts of two days' days_col '' "$(day_rows 2 1 1024)" 0
 flush_due 'a second small L1 part of one day' days_col '' "$(day_rows 2 2001 3024)" 1
 flush_due 'one L1 part across two days' days_col '' "SELECT DATE '2025-01-04' + i % 2, i, i % 17 FROM generate_series(1, 1024) g(i)" 1
+
+stage_reads() {
+	local mode=$1 tbl="spread_$1" round
+	local cmds=("CREATE TABLE $tbl (id bigint NOT NULL, v int NOT NULL) USING sift_table"
+		"CREATE INDEX ${tbl}_col ON $tbl USING sift_col (id, v) WITH (key_order = 'id', track_changes = 'off')"
+		"SELECT sift._test_f2_split_many('${tbl}_col', 1, NULL, 63, 1024)" "SET sift.async_maintenance = $mode"
+		'SELECT sift._test_stage_flushes(), sift._test_f2_partlist_reads()')
+	for round in 0 1 2; do
+		cmds+=("INSERT INTO $tbl SELECT part * 1024 + $round * 256 + i, i % 17
+			FROM generate_series(0, 63) part CROSS JOIN generate_series(0, 255) i"
+			'SELECT sift._test_stage_flushes(), sift._test_f2_partlist_reads()')
+	done
+	cmds+=("SELECT count(*), min(l0_parts), max(l0_parts) FROM sift._test_f2_partitions('${tbl}_col')")
+	sql "$p" "${cmds[@]}"
+}
+
+off=$(stage_reads off) && on=$(stage_reads on) || bail "many-partition inserts failed"
+mapfile -t off <<<"$off"
+mapfile -t on <<<"$on"
+check "the stage inserts leave three L0 parts in each of 64 partitions" test "${off[5]}|${on[5]}" = '64|3|3|64|3|3'
+for round in 1 2 3; do
+	IFS='|' read -r prev_flushes prev_reads <<<"${off[round]}"
+	IFS='|' read -r flushes reads <<<"${off[round + 1]}"
+	off_cost=$((reads - prev_reads))
+	IFS='|' read -r prev_on_flushes prev_on_reads <<<"${on[round]}"
+	IFS='|' read -r on_flushes on_reads <<<"${on[round + 1]}"
+	on_cost=$((on_reads - prev_on_reads))
+	want=65
+	if ((round == 1)); then want=0; fi
+	flush_count=$((on_flushes - prev_on_flushes))
+	check "round $round: $flush_count stage flushes read $on_cost part lists with scheduling ($off_cost without)" test \
+		"$((flushes - prev_flushes))|$flush_count|$((on_cost - off_cost))" = "2|2|$want"
+done
 
 sess_close worker
 out=$(sql "$p" "SELECT count(*) FROM sift.check('events_col', true)" "SELECT count(*) FROM sift.check('days_col', true)")

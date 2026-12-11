@@ -11,6 +11,7 @@
 #include "col/f2/compact/epoch.c"
 #include "col/f2/compact/plan.c"
 #include "col/f2/compact/tiered.c"
+#include "core/f2/manifest/int.h"
 
 #define MB			(UINT64_C(1) << 20)
 #define BUDGET		(UINT64_C(4) << 30)
@@ -561,7 +562,39 @@ test_small_rewrite_output_budget(void)
 	}
 }
 
-/* A flush queues a compact_l1 job when the plan of that job (SIFT_COMPACT_LIGHT) has groups: what each trigger of the plan makes of the parts beside an L2 */
+static void
+check_light_plan(const char *name, const Parts *ps, const SiftCompactCut *cut, const SiftCompactChain *chain, bool due)
+{
+	SiftPartitionEntry e = {.nparts = ps->n,.flags = chain->nfold > 0 ? SIFT_PARTENTRY_HAS_COL_DELTA : 0};
+	uint32 l1 = 0, small = 0;
+	bool hot = false;
+	int ng;
+
+	for (int i = 0; i < ps->n; i++)
+	{
+		const SiftPartDesc *d = &ps->d[i];
+
+		e.l0_count += d->level == 0;
+		l1 += d->level == 1;
+		small += d->level == 1 && sift_part_small(d);
+		e.total_bytes += d->nbytes;
+		e.total_rows += d->nrows;
+		e.total_dead += d->ndead;
+		hot |= (d->flags & SIFT_PART_FLAG_TIME_HOT) != 0;
+	}
+	if (hot)
+		e.flags |= SIFT_PARTENTRY_HOT_ACTIVE;
+	SiftCompactGroup *groups = sift_compact_plan_chained_cut(ps->d, ps->n, BUDGET, cut, chain, &ng);
+
+	SIFT_CHECKF((ng > 0) == due, "%s: %d groups", name, ng);
+	SIFT_CHECKF(ng == 0 || sift_compact_light_maybe(&e, cut, chain->keep_dead), "%s: legacy entry admits the plan", name);
+	sift_mf_set_l1_summary(&e, l1, small, hot);
+	SIFT_CHECKF(ng == 0 || sift_compact_light_maybe(&e, cut, chain->keep_dead), "%s: summarized entry admits the plan", name);
+	for (int i = 0; i < ng; i++)
+		pfree(groups[i].gens);
+	pfree(groups);
+}
+
 static void
 test_light_plan_triggers(void)
 {
@@ -584,7 +617,6 @@ test_light_plan_triggers(void)
 	{
 		Parts ps = {0};
 		SiftCompactChain chain = {.mode = SIFT_COMPACT_LIGHT};
-		int			ng;
 
 		sift_limit_eff[SIFT_LIM_compact_l0_max] = cases[i].l0_max;
 		add_part(&ps, 2, 64 * MB, 0, 999);
@@ -598,10 +630,70 @@ test_light_plan_triggers(void)
 			d->time_min[0] = cases[i].days[j] < 0 ? 1 : cases[i].days[j];
 			d->time_max[0] = cases[i].days[j] < 0 ? 2 : cases[i].days[j];
 		}
-		(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, cases[i].cut, &chain, &ng);
-		SIFT_CHECKF((ng > 0) == cases[i].due, "%s: %d groups", cases[i].name, ng);
+		check_light_plan(cases[i].name, &ps, cases[i].cut, &chain, cases[i].due);
 	}
 	sift_limit_eff[SIFT_LIM_compact_l0_max] = SIFT_COMPACT_L0_MAX;
+}
+
+static void
+test_light_rewrite_triggers(void)
+{
+	const struct { const char *name; int level; int n; uint64 bytes; bool crowded; bool dead; bool fold; bool aged; bool keep_dead; bool due; } cases[] = {
+		{"L0 bytes", 0, 1, SIFT_COMPACT_L0_BYTES, .due = true},
+		{"L0 fanout and byte share", 0, SIFT_COMPACT_L0_FANOUT, 4096, .due = true},
+		{"L0 pair in a crowded index", 0, 2, 4096, .crowded = true,.due = true},
+		{"dead L0 rows", 0, 1, 4096, .dead = true,.due = true},
+		{"dead L1 rows", 1, 1, 4096, .dead = true,.due = true},
+		{"retained L1 rows", 1, 1, 4096, .dead = true,.keep_dead = true},
+		{"long delta chain", 1, 1, 4096, .fold = true,.due = true},
+		{"aged L0 part", 0, 1, 4096, .aged = true,.due = true},
+	};
+
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		Parts ps = {0};
+		const SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(10);
+		const uint64 fold_gen = 2;
+		SiftCompactChain chain = {.mode = SIFT_COMPACT_LIGHT,.l0_crowded = cases[i].crowded,
+			.keep_dead = cases[i].keep_dead,.fold_gens = &fold_gen,.nfold = cases[i].fold};
+
+		add_part(&ps, 2, 64 * 1024, 0, 99);
+		for (int j = 0; j < cases[i].n; j++)
+		{
+			SiftPartDesc *d = add_part(&ps, cases[i].level, cases[i].bytes, 200 + j, 299 + j);
+
+			d->ndead = cases[i].dead ? d->nrows : 0;
+			if (cases[i].aged)
+				d->flags = SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_HAS_TIME0;
+		}
+		check_light_plan(cases[i].name, &ps, &cut, &chain, cases[i].due);
+	}
+}
+
+/* Both compact_l1 callers use LIGHT. Deferral of tiered L2 applies to the background L2 plan. */
+static void
+test_light_excludes_tiered_l2(void)
+{
+	Parts ps = {0};
+	const SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
+	SiftPartitionEntry e = {.nparts = SIFT_TIERED_MIN_PARTS,.flags = SIFT_PARTENTRY_L1_SUMMARY,.total_bytes = SIFT_TIERED_MIN_PARTS * MB};
+	SiftCompactChain chain = {.mode = SIFT_COMPACT_BACKGROUND};
+	int ng;
+
+	for (int i = 0; i < SIFT_TIERED_MIN_PARTS; i++)
+		add_part(&ps, 2, MB, i * 10, i * 10 + 9);
+	(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+	SIFT_CHECK(ng == 1);
+	chain.defer_l2_tiered = true;
+	(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+	SIFT_CHECK(ng == 0);
+	chain.mode = SIFT_COMPACT_LIGHT;
+	check_light_plan("light worker with tiered L2 deferred", &ps, &cut, &chain, false);
+	chain.defer_l2_tiered = false;
+	check_light_plan("foreground scheduling beside tiered L2", &ps, &cut, &chain, false);
+	SIFT_CHECK(!sift_compact_light_maybe(&e, &cut, false));
+	e.flags = 0;
+	SIFT_CHECK(sift_compact_light_maybe(&e, &cut, false));
 }
 
 int
@@ -629,5 +721,7 @@ main(void)
 	test_strays_fit_budget();
 	test_stream_write_amp();
 	test_light_plan_triggers();
+	test_light_rewrite_triggers();
+	test_light_excludes_tiered_l2();
 	return sift_check_summary();
 }

@@ -3,6 +3,7 @@
 #include "col/f2/part/format.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/test.h"
 #include "core/f2/walk.h"
 #include "core/page_io.h"
 
@@ -14,6 +15,10 @@ typedef struct PartReadArg
 	BlkVec	   *blocks;
 	SiftColDeltaAnchor *anchor;
 } PartReadArg;
+
+#ifdef SIFT_TESTING
+uint64 sift_test_manifest_partlist_reads;
+#endif
 
 void
 sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
@@ -55,6 +60,9 @@ sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *npa
 {
 	PartReadArg a = {.entry = entry,.blocks = blocks,.anchor = anchor};
 
+#ifdef SIFT_TESTING
+	sift_test_manifest_partlist_reads += entry->manifest_blk != InvalidBlockNumber;
+#endif
 	if (entry->nparts > PG_INT32_MAX ||
 		(entry->nparts > SIFT_PARTLIST_CAP * SIFT_WALK_EAGER && entry->nparts / SIFT_PARTLIST_CAP >= RelationGetNumberOfBlocks(rel)))
 		SIFT_CORRUPT(rel, "The directory says partition %llu has %u parts, more than its part list pages can hold.", (unsigned long long) entry->part_id, entry->nparts);

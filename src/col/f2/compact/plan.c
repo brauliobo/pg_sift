@@ -164,6 +164,23 @@ l0_due(int count, uint64 bytes, uint64 settled, bool crowded)
 		(crowded && count >= 2);
 }
 
+/* A LIGHT plan starts groups only at L0 or L1. The directory bounds each bucket from above, and an L0 pair may be in a crowded index. */
+bool
+sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead)
+{
+	const bool summarized = sift_partentry_has_l1_count(e);
+	const uint32 l1 = summarized ? sift_partentry_l1_count(e) : e->nparts - e->l0_count;
+	const uint32 small = summarized ? sift_partentry_small_l1_count(e) : l1;
+
+	if (e->l0_count == 0 && l1 == 0)
+		return false;
+	return (e->l0_count > 0 && l0_due(e->l0_count, e->total_bytes, 0, true)) ||
+		l1 >= l1_threshold() || small >= SIFT_COMPACT_SMALL_MIN ||
+		(!keep_dead && e->total_dead > 0) || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
+		(cut->tier && cut->at != PG_INT64_MIN && (e->flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0) ||
+		(l1 > 0 && cut_epochs(cut));
+}
+
 bool
 sift_compact_l0_crowded_count(uint64 l0, uint32 n)
 {

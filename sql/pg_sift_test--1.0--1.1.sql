@@ -241,6 +241,7 @@ CREATE FUNCTION sift._test_maint_rescan() RETURNS void AS 'MODULE_PATHNAME', 'si
 CREATE FUNCTION sift._test_derived_requests(OUT request_keys int8, OUT plan_hydrations int8, OUT l1_parts_walked int8)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_derived_requests' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_stage_flushes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_stage_flushes' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_partlist_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_partlist_reads' LANGUAGE C STRICT;
 
 -- The reads of a chain of pending deletes since the backend started (src/col/f2/del/pend.c): a fetch by address asks the cached log of the partition, not the chain, so a statement reads it a few times and not once for a row.
 CREATE FUNCTION sift._test_pend_del_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_pend_del_reads' LANGUAGE C STRICT;
