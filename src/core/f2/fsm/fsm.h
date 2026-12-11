@@ -332,13 +332,21 @@ extern bool sift_fsm_quarantine_backpressure(Relation rel);
  * nothing is cut under sift.standby_conflicts (standby_skipped): a standby replays the lock of the cut and cancels the queries that hold the relation there. With it off the file is cut as a
  * VACUUM of a heap cuts it, and the quarantined extents of the cut are only those released before the standby-safe horizon (core/maint/pace.h). The standby guard precedes the sweep and reclaim.
  * The cut tries AccessExclusiveLock on the index without ever queueing for it, every SIFT_TAIL_SHRINK_WAIT_MS ms: SIFT_TAIL_SHRINK_FOREGROUND_TRIES times in a VACUUM of a session,
- * SIFT_TAIL_SHRINK_BACKGROUND_TRIES times in autovacuum and in the workers of sift. Still busy, nothing is cut and lock_skipped says so (a later pass tries again).
+ * SIFT_TAIL_SHRINK_BACKGROUND_TRIES times in autovacuum and in the workers of sift, where a worker stops at once while a job of a higher tier waits for a worker. Still busy, nothing is cut
+ * and lock_skipped says so (a later pass tries again).
  */
 #define SIFT_TAIL_SHRINK_FREE_PCT	3
 #define SIFT_TAIL_SHRINK_MIN_BLOCKS	4
 #define SIFT_TAIL_SHRINK_WAIT_MS	5
 #define SIFT_TAIL_SHRINK_FOREGROUND_TRIES	50
 #define SIFT_TAIL_SHRINK_BACKGROUND_TRIES	10
+
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT int sift_test_tail_wait_gate;	/* sift.test_tail_wait_gate */
+#define SIFT_TAIL_WAIT_GATE() sift_test_hold(sift_test_tail_wait_gate)
+#else
+#define SIFT_TAIL_WAIT_GATE() ((void) 0)
+#endif
 
 typedef struct SiftTailShrinkResult
 {

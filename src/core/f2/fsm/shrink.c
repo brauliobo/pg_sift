@@ -43,7 +43,7 @@ note_shrink(Relation rel, bool blocked, bool cut)
 
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 
-/* The lock of the cut is only ever tried, never queued for: a reader that arrives meanwhile never waits behind the cut, which slips into the first gap between the statements of the readers */
+/* Try the cut lock without queuing behind readers or keeping a higher-tier job waiting. */
 static SiftTailShrinkResult
 try_lock_truncate(Relation rel, bool foreground)
 {
@@ -57,8 +57,9 @@ try_lock_truncate(Relation rel, bool foreground)
 			return (SiftTailShrinkResult) {.standby_skipped = true};
 		if (ConditionalLockRelation(rel, AccessExclusiveLock))
 			break;
-		if (--attempts == 0)
+		if (--attempts == 0 || sift_worker_should_yield())
 			return (SiftTailShrinkResult) {.lock_skipped = true};
+		SIFT_TAIL_WAIT_GATE();
 		CHECK_FOR_INTERRUPTS();
 		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS + (foreground ? 0 : pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
 		ResetLatch(MyLatch);

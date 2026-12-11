@@ -18,6 +18,7 @@
 #include "core/meta_peek.h"
 #include "core/progress.h"
 #include "core/f1/tomb/tomb.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/worker.h"
 #include "core/visibility/visibility.h"
 #include "core/parbuild.h"
@@ -68,6 +69,8 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_space_error", "Testing: error after publishing an open write buffer relocation.", &sift_test_space_error},
 };
 
+int			sift_test_tail_wait_gate = 0;
+
 static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_segfmt", "Testing: segment format a build, promotion or merge writes (0 = the newest, 1 to 3).", &sift_test_segfmt, 0, 0, SIFT_SEGFMT_POSBLK},
 	{"sift.test_prefix_gather", "Testing: kB of postings one pass of a wide prefix gathers (the rest is built in windows).", &sift_prefix_gather_kb, 131072, 1, INT_MAX, GUC_UNIT_KB},
@@ -89,6 +92,7 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_vis_pause", "Testing: the Nth visibility-map read of a scan waits for advisory lock (0x51F7, 1) first (0 = none).", &sift_test_vis_pause},
 	{"sift.test_clog_horizon", "Testing: transactions older than this xid (not 0) are taken for older than the commit log keeps, as after its truncation.", &sift_test_clog_horizon},
 	{"sift.test_mutant", "Testing: a deliberate defect of the fault matrix: 1 a job keeps its progress slot, 2 the orphan triggers of a dropped index stay, 3 the VACUUM of a sift_col index clears no row, 4 the walk of the blocks of an index takes no maintenance lock (0 = none).", &sift_test_mutant, 0, 0, 4},
+	{"sift.test_tail_wait_gate", "Testing: a cut of the end of a sift_col file whose lock was busy waits for the advisory lock of this number before it sleeps to try again (0 = no gate).", &sift_test_tail_wait_gate},
 	{"sift.test_bulkdelete_gate", "Testing: the VACUUM of an index waits, before it reads each segment, for the advisory lock of this number (0 = no gate).", &sift_test_bulkdelete_gate},
 	{"sift.test_vis_jitter_us", "Testing: a scan sleeps up to this many microseconds before each visibility-map read (0 = no).", &sift_test_vis_jitter_us, 0, 0, 1000000},
 	{"sift.test_blob_max", "Testing: bytes the postings of one term may take (0 = 4 GB).", &sift_test_blob_max},

@@ -38,11 +38,15 @@ mock_fsm_reclaim(Relation rel)
 #undef sift_fsm_reclaim
 
 bool		sift_standby_conflicts = true;
+int			sift_test_tail_wait_gate;
 static bool	streaming;
+static bool	higher_tier_waiting;
 static int	lock_attempts;
 
 bool sift_maint_standby_streams(void) { return streaming; }
 bool sift_maint_standby_blocks_tail(void) { return sift_standby_conflicts && sift_maint_standby_streams(); }
+bool sift_worker_should_yield(void) { return higher_tier_waiting; }
+void sift_test_hold(int64 key) { SIFT_CHECK(key == 0); }
 
 bool
 sift_horizon_vacuum_reading(Relation rel)
@@ -77,6 +81,20 @@ test_standby_connects_during_retry(void)
 
 	SIFT_CHECK(result.standby_skipped && !result.lock_skipped);
 	SIFT_CHECK(lock_attempts == 1);
+}
+
+static void
+test_lock_retry_yields(void)
+{
+	RelationData rel = {0};
+
+	streaming = false;
+	lock_attempts = 0;
+	higher_tier_waiting = true;
+	const SiftTailShrinkResult result = try_lock_truncate(&rel, true);
+
+	SIFT_CHECK(result.lock_skipped && !result.standby_skipped);
+	SIFT_CHECK(lock_attempts == 1 && !streaming);
 }
 
 static void
@@ -181,5 +199,6 @@ main(void)
 	test_release_orphans_huge();
 	test_sweep_coalesce();
 	test_standby_connects_during_retry();
+	test_lock_retry_yields();
 	return sift_check_summary();
 }
