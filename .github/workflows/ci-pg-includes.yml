@@ -1,0 +1,42 @@
+name: PostgreSQL includes
+
+on:
+  workflow_call:
+
+jobs:
+  check:
+    name: PostgreSQL ${{ matrix.pg }} includes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [17, 18, 19]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/apt-limits
+
+      - name: Install PostgreSQL server headers
+        id: toolchain
+        env:
+          PG: ${{ matrix.pg }}
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh "postgresql-server-dev-$PG"
+          echo "/usr/lib/postgresql/$PG/bin" >> "$GITHUB_PATH"
+          echo "key=$({ cc --version; dpkg-query -W "postgresql-server-dev-$PG"; } | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache include compile results
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/pg_sift/lint/pg-includes-${{ matrix.pg }}.json.gz
+          key: pg-includes-${{ runner.arch }}-${{ matrix.pg }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('src/**', 'scripts/check/pg-includes.sh') }}
+          restore-keys: pg-includes-${{ runner.arch }}-${{ matrix.pg }}-${{ steps.toolchain.outputs.key }}-
+
+      - name: Check PostgreSQL includes
+        env:
+          PG: ${{ matrix.pg }}
+          SIFT_PG_CONFIGS: ''
+        run: |
+          nice scripts/check/pg-includes.sh --pg-major "$PG"
+          nice scripts/check/pg-includes.sh --selftest

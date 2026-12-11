@@ -5,19 +5,27 @@
 # A header another one pulled in can also differ by flavour (the files compiled only with SIFT_TESTING or SIFT_VULKAN are empty in the release one): where the server's headers are installed,
 # each .c file is also compiled without code generation (-fsyntax-only, 4 at a time, warnings kept out of the answer, an implicit declaration an error as in the Makefile) in the release
 # flavour and, when it names the macro or includes a file of src/ that does, with -DSIFT_TESTING and with -DSIFT_VULKAN. The Vulkan declarations are in the tree: it needs no SDK header.
-# A compile that passed is remembered (scripts/check/lint-cache.sh's directory, pg-includes.json) by the content of the file and of every file of src/ it includes, the compiler and the server: only the
-# files a change reaches are compiled again. CI and SIFT_LINT_NOCACHE=1 compile all of them. The compiles run against the server of the pg_config on PATH and against one server of every
-# other major that scripts/build/pg-assert.sh built ($SIFT_PG_CACHE, default ~/.cache/sift/pg; SIFT_PG_CONFIGS: the pg_config paths instead): a header PostgreSQL 17 or 19 no longer pulls in
-# fails here, not in the build jobs of CI (storage/proc.h, MyProc in bm25/build/ranges.c, 2026-12-11).
-#   scripts/check/pg-includes.sh            the files of src/ (a header counts for itself, not for the files that include it), then the compile of the flavours
+# A cached pass holds while the toolchain, the content of every file the compiler read (-MD) and which search candidates of the names they include exist are the same.
+# SIFT_LINT_NOCACHE=1 runs every compile. By default, use pg_config on PATH and one of each major built by scripts/build/pg-assert.sh
+# ($SIFT_PG_CACHE, default ~/.cache/sift/pg; SIFT_PG_CONFIGS: the pg_config paths instead).
+#   scripts/check/pg-includes.sh              check the symbols and compile against each installed major (17, 18 and 19 are required in CI)
+#   scripts/check/pg-includes.sh --pg-major N compile against the specified major, which must be installed
 #   scripts/check/pg-includes.sh --selftest
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
-exec python3 -I - "$here" "${1:-}" <<'PY'
-import glob, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+exec python3 -I - "$here" "$@" <<'PY'
+import argparse, glob, gzip, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pathlib import Path
 
-root, arg = sys.argv[1], sys.argv[2]
+root = Path(sys.argv[1])
+checker = root / 'scripts/check/pg-includes.sh'
+parser = argparse.ArgumentParser()
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--selftest', action='store_true')
+mode.add_argument('--pg-major', choices=('17', '18', '19'))
+args = parser.parse_args(sys.argv[2:])
 
 
 def rows(path):
@@ -44,6 +52,7 @@ def bad(files, table):
 
 
 FLAVOURS = (('release', None), ('testing', 'SIFT_TESTING'), ('vulkan', 'SIFT_VULKAN'))
+PG_MAJORS = ('17', '18', '19')
 
 
 def users(files, macro):
@@ -85,80 +94,145 @@ def servers():
     found = os.environ['SIFT_PG_CONFIGS'].split() if 'SIFT_PG_CONFIGS' in os.environ else sorted(glob.glob(os.path.join(cache, '*', 'bin', 'pg_config')))
     out = {}
     for pg_config in [p for p in [shutil.which('pg_config')] if p] + found:
-        m = major(pg_config)
+        try:
+            m = major(pg_config)
+        except FileNotFoundError:
+            message = f'check-pg-includes: pg_config missing: {pg_config}'
+            if os.environ.get('CI'):
+                sys.exit(message)
+            print(f'{message} (skipped)', file=sys.stderr)
+            continue
         if m not in out and (flags := server_flags(pg_config)) is not None:
             out[m] = (m, pg_config, flags)
     return list(out.values())
 
 
-def compile_failures(root, jobs, flags):
-    """(file, flavour, first error line) of every source that does not compile in a flavour."""
-    with tempfile.TemporaryDirectory() as gen:
-        os.mkdir(os.path.join(gen, 'core'))  # the Makefile writes core/build_id.h; a fresh checkout has none
-        open(os.path.join(gen, 'core', 'build_id.h'), 'w').write('#define SIFT_BUILD_ID "check"\n')
-        open(os.path.join(gen, 'core', 'code_id.h'), 'w').write('#define SIFT_CODE_ID "check"\n')
-        cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror=implicit-function-declaration', '-D_GNU_SOURCE',
-               '-I' + os.path.join(root, 'src'), '-I' + gen, *flags]
-
-        def run(job):
-            f, name, defs = job
-            r = subprocess.run([*cmd, *defs, f], cwd=root, capture_output=True, text=True)
-            return None if r.returncode == 0 else (f, name, next((l for l in r.stderr.splitlines() if 'error' in l), r.stderr.strip()))
-
-        with ThreadPoolExecutor(max(4, (os.cpu_count() or 4) // 4)) as pool:
-            return [r for r in pool.map(run, jobs) if r]
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
 
 
-def toolchain(flags, pg_config):
-    """What a pass depends on besides the sources: the compiler, its flags and the server's version."""
-    cc = subprocess.run([os.environ.get('CC', 'cc'), '--version'], capture_output=True, text=True).stdout.splitlines()[0]
-    return '\0'.join([cc, *flags, subprocess.run([pg_config, '--version'], capture_output=True, text=True).stdout.strip()])
+SPACE = r'[ \t\f\v]*'
+NAME = r'(<[^>\n]*>|"[^"\n]*")'
+LEX = re.compile(rf"""(?m:^){SPACE}#{SPACE}include(?:_next)?{SPACE}{NAME}|__has_include(?:_next)?{SPACE}\({SPACE}{NAME}{SPACE}\)"""
+                 rf"""|((?:defined{SPACE}\(?|(?m:^){SPACE}#{SPACE}ifn?def){SPACE}__has_include\b|/\*.*?(?:\*/|\Z)|//[^\n]*)"""
+                 r"""|("(?:\\[^\n]|[^"\\\n])*"?|'(?:\\[^\n]|[^'\\\n])*'?)|\.?\d(?:'?\w|[eEpP][+-]|\.)*|\w+|[^\w"'/.\n]+|.""", re.S)
+UNREAD = re.compile(r'\\[ \t\f\v\r]+\n|\r|\?\?[=/\'()!<>-]')
+UNSAFE = re.compile(r'#\s*(?:include|import|embed|\\)|%:|__has_(?:include|embed)|\\[uU]|\b(?:u8|[uUL])?R"')
 
 
-def job_keys(files, jobs, base):
-    """a digest of each job: its file and of the files of src/ it includes, transitively (the quoted includes are found in src/ or beside the includer)."""
-    text = dict(files)
-    own = {f: hashlib.sha256(t.encode(errors='replace')).hexdigest() for f, t in files}
-    inc = {f: [p for i in re.findall(r'#\s*include\s+"([^"]+)"', t) for p in ('src/' + i, os.path.join(os.path.dirname(f), i)) if p in text] for f, t in files}
-    keys = []
-    for job in jobs:
-        seen, todo = set(), [job[0]]
-        while todo:
-            f = todo.pop()
-            if f not in seen:
-                seen.add(f)
-                todo += inc.get(f, [])
-        keys.append(hashlib.sha256('\0'.join([base, job[1], *job[2], *(f + own[f] for f in sorted(seen))]).encode()).hexdigest())
-    return keys
-
-
-def cache_path():
-    if os.environ.get('CI') or os.environ.get('SIFT_LINT_NOCACHE'):
+def includes(text):
+    """The names that the include directives and __has_include of TEXT search, or None where TEXT may search a name
+    that this cannot read: a computed or unusual include, or a spelling the lexer may misread. Only costs a recompile."""
+    if UNREAD.search(text):
         return None
-    base = os.environ.get('SIFT_LINT_CACHE') or os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'pg_sift', 'lint')
-    os.makedirs(base, exist_ok=True)
-    return os.path.join(base, 'pg-includes.json')
+    names, code = [], []
+    for m in LEX.finditer(text.replace('\\\n', '')):
+        names += [n[1:-1] for n in m.group(1, 2) if n]
+        code.append(m[4][0] * 2 if m[4] else ' ' if m.lastindex else m[0])
+    return None if UNSAFE.search(''.join(code)) else sorted(set(names))
 
 
-def incremental_failures(root, files, jobs, server, cache):
-    """(failures, number of compiles): the jobs whose key is not the one that passed are compiled, the passes are remembered in the file CACHE (None: no memory)."""
-    pg_major, pg_config, flags = server
-    passed = json.load(open(cache)) if cache and os.path.exists(cache) else {}
-    keys = job_keys(files, jobs, toolchain(flags, pg_config))
-    label = lambda j: ' '.join([j[0], j[1], pg_major])
-    todo = [(j, k) for j, k in zip(jobs, keys) if passed.get(label(j)) != k]
-    failed = compile_failures(root, [j for j, _ in todo], flags) if todo else []
-    if cache and todo:
-        bad = {(f, name) for f, name, _ in failed}
-        latest = json.load(open(cache)) if os.path.exists(cache) else {}
-        latest.update({label(j): k for j, k in todo if (j[0], j[1]) not in bad})
-        tmp = f'{cache}.{os.getpid()}'
-        json.dump(latest, open(tmp, 'w'))
-        os.replace(tmp, cache)
-    return failed, len(todo)
+def normalized(trace, path, name):
+    """The trace with PATH as a whole path (followed by /, a quote, a space or the end of a line) spelled NAME."""
+    return re.sub(re.escape(str(path)) + r'(?=[/\'"\s]|$)', name, trace, flags=re.M)
 
 
-if arg == '--selftest':
+def toolchain(root, cmd, gen, pg_config):
+    """The stamp of what every compile shares (checker, compiler, its macros and ordered search path, server) and the search path."""
+    probe = subprocess.run([*cmd, '-v', '-dM', '-E', '-x', 'c', '-'], cwd=root, input=b'',
+                           capture_output=True, check=True, env={**os.environ, 'LC_ALL': 'C'})
+    trace = probe.stderr.decode(errors='surrogateescape')
+    search = trace.split('#include "..." search starts here:\n')[1].split('End of search list.')[0]
+    dirs = [root / p.strip().removesuffix(' (framework directory)') for p in search.splitlines() if p.startswith(' ')]
+    assert dirs, 'compiler did not report include search paths'
+    parts = [checker.read_bytes(), Path(shutil.which(cmd[0])).read_bytes(), subprocess.check_output([pg_config, '--version']), probe.stdout]
+    trace = normalized(normalized(trace, gen, '<generated>'), root, '<checkout>')
+    return digest(''.join([*map(digest, parts), trace]).encode(errors='surrogateescape')), dirs
+
+
+def dependencies(output, root, gen):
+    """The files the compiler read (-MD), those of the checkout relative to it, without the generated headers."""
+    # -MT supplies a fixed target. GCC and Clang quote spaces and #, double $, and wrap long lines.
+    words = re.findall(r'(?:\\[ \t#]|[^ \t\n])+', output.removeprefix('deps:').replace('\\\n', ' '))
+    paths = [Path(os.path.normpath(root / re.sub(r'\\([ \t#])', r'\1', w).replace('$$', '$'))) for w in words]
+    return [str(p.relative_to(root)) if p.is_relative_to(root) else str(p) for p in paths if not p.is_relative_to(gen)]
+
+
+def cache_path(pg_major):
+    if os.environ.get('SIFT_LINT_NOCACHE'):
+        return None
+    base = Path(os.environ.get('SIFT_LINT_CACHE') or Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'pg_sift/lint')
+    base.mkdir(parents=True, exist_ok=True)
+    return base / f'pg-includes-{pg_major}.json.gz'
+
+
+def compile_failures(root, jobs, server, cache):
+    _, pg_config, flags = server
+    with tempfile.TemporaryDirectory() as temp:
+        gen = Path(temp)
+        (gen / 'core').mkdir()
+        for name in ('build_id', 'code_id'):
+            (gen / f'core/{name}.h').write_text(f'#define SIFT_{name.upper()} "check"\n')
+        cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror=implicit-function-declaration',
+               '-D_GNU_SOURCE', '-Isrc', '-I' + temp, *flags]
+        stamp, dirs = toolchain(root, cmd, gen, pg_config) if cache else (None, [])
+
+        @lru_cache(None)
+        def dependency(path):
+            """Its content and which search candidates of its included names exist (a new one can shadow a dependency);
+            None where its included names are unknown (see includes): such a compile is never remembered."""
+            file = root / path
+            try:
+                data = file.read_bytes()
+            except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+                return ''
+            names = includes(data.decode(errors='surrogateescape'))
+            if names is None:
+                return None
+            return digest(data) + ''.join('01'[os.path.isfile(d / n)] for n in names for d in (file.parent, *dirs))
+
+        def key(paths):
+            parts = list(map(dependency, paths))
+            return None if None in parts else digest('\0'.join(parts).encode())
+
+        saved = json.loads(gzip.decompress(cache.read_bytes())) if cache and cache.exists() else {}
+        passed = saved.get('passed', {}) if saved.get('toolchain') == stamp else {}
+        todo = []
+        for job in jobs:
+            label = ' '.join(job[:2])
+            if label not in passed or key(passed[label][0]) != passed[label][1]:
+                todo.append((label, job))
+
+        def run(item):
+            n, (label, (f, name, defs)) = item
+            depfile = gen / f'{n}.d'
+            depflags = ['-MD', '-MF', depfile, '-MT', 'deps'] if cache else []
+            r = subprocess.run([*cmd, *depflags, *defs, f], cwd=root, capture_output=True, text=True, errors='surrogateescape')
+            if r.returncode:
+                return label, (f, name, next((l for l in r.stderr.splitlines() if 'error' in l), r.stderr.strip())), []
+            return label, None, dependencies(depfile.read_text(errors='surrogateescape'), root, gen) if cache else []
+
+        failed = []
+        with ThreadPoolExecutor(4) as pool:
+            for label, error, paths in pool.map(run, enumerate(todo)):
+                if error:
+                    failed.append(error)
+                    passed.pop(label, None)
+                elif cache:
+                    assert Path(label.rsplit(' ', 1)[0]).as_posix() in paths, f'no compiler dependencies for {label}'
+                    if remembered := key(paths):
+                        passed[label] = (paths, remembered)
+                    else:
+                        passed.pop(label, None)
+
+        if cache and todo:
+            tmp = cache.with_suffix(f'.{os.getpid()}')
+            tmp.write_bytes(gzip.compress(json.dumps({'toolchain': stamp, 'passed': passed}).encode(), compresslevel=1))
+            tmp.replace(cache)
+        return failed, len(todo)
+
+
+if args.selftest:
     with tempfile.NamedTemporaryFile('w', suffix='.tsv') as t:
         t.write('GetCurrentTimestamp|TimestampTz\tutils/timestamp.h datatype/timestamp.h\n')
         t.flush()
@@ -170,47 +244,135 @@ if arg == '--selftest':
     assert not bad([('a.c', '/* GetCurrentTimestamp */ int x; // TimestampTz\n')], table)
     server = next(iter(servers()), None)
     if server:
-        flags = server[2]
         with tempfile.TemporaryDirectory() as d:
             os.mkdir(os.path.join(d, 'src'))
             for name, text in (('a.c', '#include "postgres.h"\nint a(void) { return 1; }\n'),
                                ('b.c', '#include "postgres.h"\n#ifdef SIFT_TESTING\nint b(void) { return no_such_function(); }\n#endif\n')):
                 open(os.path.join(d, 'src', name), 'w').write(text)
             files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c')]
-            got = [(f, n) for f, n, _ in compile_failures(d, jobs(files), flags)]
+            got = [(f, n) for f, n, _ in compile_failures(Path(d), jobs(files), server, None)[0]]
             assert got == [('src/b.c', 'testing')], got
-            open(os.path.join(d, 'src', 'h.h'), 'w').write('int h(void);\n')
+            open(os.path.join(d, 'src', 'h.h'), 'w').write('#include <defs.inc>\n')
             open(os.path.join(d, 'src', 'a.c'), 'w').write('#include "postgres.h"\n#include "h.h"\nint a(void) { return h(); }\n')
-            files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
-            cache = os.path.join(d, 'cache.json')
+            names = ('src/a.c', 'src/b.c', 'src/h.h', 'src/defs.inc')
+            open(os.path.join(d, 'src', 'defs.inc'), 'w').write('int h(void);\n')
+            files = [(f, open(os.path.join(d, f)).read()) for f in names]
+            cache = Path(d) / 'cache/cache.json.gz'
+            cache.parent.mkdir()
             todo = [j for j in jobs(files) if j[1] != 'testing' or j[0] == 'src/a.c']
-            assert incremental_failures(d, files, todo, server, cache) == ([], len(todo))
-            assert incremental_failures(d, files, todo, server, cache) == ([], 0), 'a pass is not remembered'
-            open(os.path.join(d, 'src', 'h.h'), 'w').write('int h(void);\nint h2(void);\n')
-            files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
-            assert incremental_failures(d, files, todo, server, cache)[1] == sum(j[0] == 'src/a.c' for j in todo), 'a change of an included header does not compile exactly its includers'
-            open(os.path.join(d, 'src', 'h.h'), 'w').write('int h(void)\n')
-            files = [(f, open(os.path.join(d, f)).read()) for f in ('src/a.c', 'src/b.c', 'src/h.h')]
-            assert [f for f, _, _ in incremental_failures(d, files, todo, server, cache)[0]] == ['src/a.c'] * sum(j[0] == 'src/a.c' for j in todo), 'a failure is remembered as a pass'
+            assert compile_failures(Path(d), todo, server, cache) == ([], len(todo))
+            assert compile_failures(Path(d), todo, server, cache) == ([], 0), 'a pass is not remembered'
+            open(os.path.join(d, 'src', 'defs.inc'), 'w').write('int h(void);\nint h2(void);\n')
+            assert compile_failures(Path(d), todo, server, cache) == ([], 1), 'only the transitive includer should recompile'
+            open(os.path.join(d, 'src', 'defs.inc'), 'w').write('#error edited transitive include\n')
+            failed, compiled = compile_failures(Path(d), todo, server, cache)
+            assert compiled == 1 and [f for f, _, _ in failed] == ['src/a.c'], 'the edited angle-bracket include must fail'
+            open(os.path.join(d, 'src', 'postgres.h'), 'w').write('#error shadowed server header\n')
+            failed, compiled = compile_failures(Path(d), todo, server, cache)
+            assert compiled == len(todo) and len(failed) == len(todo), 'the new header must invalidate shadowed includes'
+        with tempfile.TemporaryDirectory() as d:
+            # checkouts that share a cache, with CPATH, scratch and an absolute symlink inside each
+            env, temp = dict(os.environ), tempfile.tempdir
+
+            def tree(name, text):
+                c = Path(d) / name
+                for sub in ('src', 'hdr', 'inc'):
+                    (c / sub).mkdir(parents=True)
+                (c / 'src/a.c').write_text(text)
+                if 'linked.h' in text:
+                    (c / 'src/target.h').write_text('')
+                    (c / 'src/linked.h').symlink_to(c / 'src/target.h')
+                (c / 'hdr/h.h').write_text('')
+                return c
+
+            def probe(checkout, cache, expected, why, scratch=None, cpath=None):
+                os.environ['CPATH'], tempfile.tempdir = str(cpath or checkout / 'hdr'), str(scratch or d)
+                failed, compiled = compile_failures(checkout, [('src/a.c', 'release', [])], server, Path(d) / f'{cache}.json.gz')
+                assert (compiled, len(failed)) == expected, (why, compiled, failed)
+
+            for text, why, change in (('#include <h.h>\n', 'an edit of a CPATH header', lambda c: (c / 'hdr/h.h').write_text('#error edited\n')),
+                                      ('#include "linked.h"\n', 'a removed absolute symlink target', lambda c: (c / 'src/target.h').unlink())):
+                a, b = tree(why + ' a', text), tree(why + ' b', text)
+                probe(a, why, (1, 0), why)
+                probe(b, why, (0, 0), why + ': another checkout with the same content must hit')
+                change(b)
+                probe(b, why, (1, 1), why + ' of the other checkout')
+            a, b = tree('pa/wt', '#include <h.h>\n'), tree('pb/wt', '#include <h.h>\n')
+            for c, text in ((a, ''), (b, '#error broken\n')):
+                (c.parent / 'wt-hdr').mkdir()
+                (c.parent / 'wt-hdr/h.h').write_text(text)
+            probe(a, 'prefix', (1, 0), 'seed', cpath=a.parent / 'wt-hdr')
+            probe(b, 'prefix', (1, 1), 'a sibling directory named after the checkout is not inside it', cpath=b.parent / 'wt-hdr')
+            a = tree('computed', '#define H "h.h"\n#include H\n')
+            probe(a, 'computed', (1, 0), 'seed')
+            probe(a, 'computed', (1, 0), 'a compile with a computed include is never remembered')
+            (a / 'src/h.h').write_text('#error shadow\n')
+            probe(a, 'computed', (1, 1), 'a header that shadows a computed include')
+            for n, (text, name) in enumerate((
+                    ('#include /* c */ H\n', 'h.h'), ('#/**/include H\n', 'h.h'), ('#include \\\nH\n', 'h.h'),
+                    ('#include \\\r\nH\r\n', 'h.h'), ('#include \\ \nH\n', 'h.h'), ('%:include H\n', 'h.h'), ('%:include "h.h"\n', 'h.h'),
+                    ('#import H\n', 'h.h'), ('#import "h.h"\n', 'h.h'), ('char *o = "/*";\n#include H\nchar *c = "*/";\n', 'h.h'),
+                    ("int o = '/*';\n#include H\nint c = '*/';\n", 'h.h'), ('#include "dir//h.h"\n', 'dir/h.h'),
+                    ('#include "x/*y*/h.h"\n', 'x/*y*/h.h'), ('#if __has_include(H)\n#error found\n#endif\n', 'new.h'),
+                    ('#define HAS __has_include\n#if HAS(H)\n#error found\n#endif\n', 'new.h'),
+                    ('#if __has_embed(H)\n#error found\n#endif\n', 'new.h'), ('#if __has_embed("new.h")\n#error found\n#endif\n', 'new.h'))):
+                a = tree(f'form{n}', f'#define H "{name}"\n' + text)
+                if name != 'new.h':
+                    (a / 'hdr' / name).parent.mkdir(parents=True, exist_ok=True)
+                    (a / 'hdr' / name).write_text('')
+                probe(a, f'form{n}', (1, 0), 'seed')
+                (a / 'src' / name).parent.mkdir(parents=True, exist_ok=True)
+                (a / 'src' / name).write_text('#error shadow\n')
+                probe(a, f'form{n}', (1, 1), f'a header that the include in {text!r} finds')
+            a = tree('plain', '#include <h.h> /* x */\n#ifdef __has_include\n#if __has_include("h.h") // y\n#endif\n#endif\n'
+                              '/* #include H, __has_include(H), %:include */\nchar *s = "%: #include H";\n')
+            probe(a, 'plain', (1, 0), 'seed')
+            probe(a, 'plain', (0, 0), 'plain includes, comments and strings must be remembered')
+            a = tree('scratch', '#include <h.h>\n')
+            probe(a, 'scratch', (1, 0), 'seed', a / 'src')
+            probe(a, 'scratch', (0, 0), 'a scratch directory under src/ must not change the key', a / 'src')
+            a = tree('names', '#include <h.h>\n#if __has_include("../inc/new.h")\n#include "../inc/new.h"\n#endif\n')
+            probe(a, 'names', (1, 0), 'seed')
+            (a / 'src/other.h').write_text('#error unrelated\n')
+            probe(a, 'names', (0, 0), 'a header that no compile names must not change the key')
+            for why, change, undo in (
+                    ('a quoted ../ header that appears', lambda: (a / 'inc/new.h').write_text('#error added\n'), (a / 'inc/new.h').unlink),
+                    ('a header that shadows a later search directory', lambda: (a / 'src/h.h').write_text('#error shadow\n'), (a / 'src/h.h').unlink),
+                    ('a renamed header', lambda: (a / 'hdr/h.h').rename(a / 'hdr/g.h'), lambda: (a / 'hdr/g.h').rename(a / 'hdr/h.h'))):
+                change()
+                probe(a, 'names', (1, 1), why)
+                undo()
+                probe(a, 'names', (1, 0), why + ', undone')
+            os.environ.clear()
+            os.environ.update(env)
+            tempfile.tempdir = temp
     print('check-pg-includes selftest: ok')
     sys.exit(0)
 
 table = rows(os.path.join(root, 'scripts', 'check', 'pg-includes.tsv'))
-names = subprocess.run(['git', '-C', root, 'ls-files', 'src/*.c', 'src/*.h'], capture_output=True, text=True, check=True).stdout.split()
+names = subprocess.run(['git', '-C', root, 'ls-files', '-z', 'src/'], capture_output=True, text=True, check=True).stdout.rstrip('\0').split('\0')
 files = [(f, open(os.path.join(root, f), errors='replace').read()) for f in names]
-hits = bad(files, table)
+sources = [(f, t) for f, t in files if f.endswith(('.c', '.h'))]
+hits = bad(sources, table)
 for f, sym, h in hits:
     print(f'{f}: uses {sym} and does not include "{h}"')
-print(f'check-pg-includes: {len(hits)} file(s) without the header of a symbol they use, {len(files)} files, {len(table)} rows')
-found = servers()
-if not found:
-    print('check-pg-includes: the flavours were not compiled: no PostgreSQL server headers (pg_config --includedir-server)')
+print(f'check-pg-includes: {len(hits)} file(s) without the header of a symbol they use, {len(sources)} files, {len(table)} rows')
+required = (args.pg_major,) if args.pg_major else PG_MAJORS
+found = [server for server in servers() if not args.pg_major or server[0] == args.pg_major]
+checked = {server[0] for server in found}
+missing = ', '.join(major for major in required if major not in checked)
+if missing and (args.pg_major or os.environ.get('CI')):
+    sys.exit(f'check-pg-includes: missing server headers for PostgreSQL {missing}')
+todo = jobs(files)
 for server in found:
-    todo = jobs(files)
-    failed, compiled = incremental_failures(root, files, todo, server, cache_path())
+    failed, compiled = compile_failures(root, todo, server, cache_path(server[0]))
     for f, name, err in failed:
         print(f'{f}: does not compile in the {name} flavour on PostgreSQL {server[0]}: {err}')
     print(f'check-pg-includes: PostgreSQL {server[0]}: {len(todo)} compiles (release, SIFT_TESTING, SIFT_VULKAN) of which {compiled} not remembered, {len(failed)} failure(s)')
     hits += failed
+if missing:
+    print(f'check-pg-includes: skipped PostgreSQL {missing} (server headers missing)')
+else:
+    print(f'check-pg-includes: checked PostgreSQL {", ".join(required)}')
 sys.exit(1 if hits else 0)
 PY

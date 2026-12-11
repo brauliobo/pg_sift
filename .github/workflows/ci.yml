@@ -1,6 +1,6 @@
 name: ci
 
-# Every pull request runs the fast tier: lint, and one PostgreSQL 18 job on x86 with the regression tests its diff can break (scripts/ci/areas.tsv, `scripts/ci.sh affected`)
+# Every pull request runs the fast tier: lint, the PostgreSQL include checks, and one PostgreSQL 18 job on x86 with the regression tests its diff can break (scripts/ci/areas.tsv, `scripts/ci.sh affected`)
 # and the tests it touches, a few minutes in all; a diff that touches a format directory, the core or the format compatibility tests (`gh:f1`) adds the same job on Format 1.0. A pull request from an `integration/` branch, or one labeled `ci-full` (one at a time: the Actions minutes of a private
 # repository are finite), adds the fast tier on PostgreSQL 17, 19 and AArch64, macOS, and the SQLite, MariaDB and replication jobs its diff can break. A push to main or to an
 # `integration/` branch runs everything the diff can break, PostgreSQL 17, 18 and 19, the TAP, differential and
@@ -50,7 +50,7 @@ on:
         description: 'The PostgreSQL majors of the quick tier, e.g. 18 for a branch with a large diff'
         default: '17 18 19'
       only:
-        description: 'A regex on job names, e.g. ^(installcheck|tap-shell)-(col/scope/merge_end|agg/spill_context)$: run only those tests, one job for each major in `versions` and one on arm64 when 18 is in it, and no other job but lint'
+        description: 'A regex on job names, e.g. ^(installcheck|tap-shell)-(col/scope/merge_end|agg/spill_context)$: run only those tests, one job for each major in `versions` and one on arm64 when 18 is in it, plus lint and the PostgreSQL include checks'
         default: ''
       formats:
         description: 'The formats of the quick tier: 2 (the default format of 6.0), 1 (Format 1.0, on the build of the Format 2.0 shards) or both'
@@ -84,7 +84,7 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci-full' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# `changes` and `lint` start the work and carry the condition; the other jobs skip through `needs`. Any label other than `ci-full` starts a run of its own that skips
+# `changes`, `lint` and `pg-includes` start independently; dependent jobs skip through `needs`. Any label other than `ci-full` starts a run of its own that skips
 # everything, in a group of its own, so it does not cancel the run of the pull request.
 jobs:
   changes:
@@ -310,13 +310,17 @@ jobs:
 
       - run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
-          scripts/lint.sh
+          scripts/lint.sh --without-pg-includes
           ccache -c >/dev/null || true
           ccache -s || true
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
+
+  pg-includes:
+    if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
+    uses: ./.github/workflows/ci-pg-includes.yml
 
   # the static analysis of the C lines a pull request changes (scripts/check/analyze.sh: clang, gcc -fanalyzer, clang-tidy of the runner); the merge commit's first parent is the base
   static-analysis:
@@ -965,7 +969,7 @@ jobs:
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches
   caches:
-    needs: [lint, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [lint, pg-includes, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -983,12 +987,12 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: '! ${{ contains(needs.*.result, ''failure'') || contains(needs.*.result, ''cancelled'') }}'
+      - run: '! ${{ contains(needs.*.result, ''failure'') || contains(needs.*.result, ''cancelled'') || needs.lint.result == ''success'' && needs.pg-includes.result != ''success'' }}'
 
       - name: The sanitizer jobs passed
         if: ${{ needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}

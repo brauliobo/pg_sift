@@ -6,6 +6,7 @@
 #   scripts/lint.sh            all of them
 #   scripts/lint.sh NAME...    only those (the names are the first column below)
 #   scripts/lint.sh --macos    only the checks that run the BSD tools and the clang of macOS (MACOS_CHECKS): the others read the same files as the Linux job
+#   scripts/lint.sh --without-pg-includes    the checks run by the CI lint job (pg-includes runs in parallel)
 #   scripts/lint.sh --selftest the runner itself
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 cd "$(dirname "$0")/.." || exit 2
@@ -79,7 +80,7 @@ CHECKS+=(
 	'load-gate-selftest	python3 -I scripts/load/run.py --selftest'
 	'mem-growth	scripts/check/mem-growth.sh --selftest && scripts/check/mem-growth.sh && python3 scripts/mem/slope.py selftest && python3 scripts/mem/slope-legacy.py selftest'
 	'leak-gate	python3 -I scripts/mem/report.py selftest && python3 -I scripts/mem/report.py check'
-	'pg-includes	scripts/check/pg-includes.sh && scripts/check/pg-includes.sh --selftest'
+	'pg-includes	scripts/check/pg-includes.sh --selftest && scripts/check/pg-includes.sh'
 	'alternates	scripts/check/alternates.sh --selftest && scripts/check/alternates.sh'
 	'quick-skip	scripts/check/quick-skip.sh --selftest && scripts/check/quick-skip.sh'
 	'undefined-symbols	scripts/check/undefined.sh --selftest'
@@ -270,6 +271,11 @@ if [[ ${1:-} == --selftest ]]; then
 	exit 0
 fi
 
-[[ ${1:-} != --macos ]] || set -- $MACOS_CHECKS
+case ${1:-} in
+	--macos) set -- $MACOS_CHECKS ;;
+	--without-pg-includes)
+		mapfile -t checks < <(printf '%s\n' "${CHECKS[@]}" | cut -f1 | grep -vx pg-includes)
+		set -- "${checks[@]}" ;;
+esac
 [[ -n ${CI:-} || -n ${SIFT_LINT_NOCACHE:-} ]] || tree_cache
 run_checks "$@"
