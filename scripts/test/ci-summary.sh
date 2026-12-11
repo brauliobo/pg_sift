@@ -23,6 +23,7 @@ for pair in lane1:installcheck-example lane2:isolation-1; do
 	printf 'not ok 1 - example\n# The differences can be viewed in the file "%s".\n' "$f" >"$t/logs/${pair#*:}.log"
 done
 cat "$t/logs/isolation-1.log" >>"$t/logs/installcheck-example.log"
+printf '%s\n' 'not ok 2 - progress' '# log of node n:' '# a server line' '# what the check read (out):' '# tuples_done=1, expected 2 to 3' '# a second line' >>"$t/logs/installcheck-example.log"
 
 run_summary() (
 	set +e
@@ -58,6 +59,8 @@ if CI= run_summary >"$t/out"; then
 	exit 1
 fi
 grep -Fq " logs $t/logs" "$t/out"
+grep -Fq '# tuples_done=1, expected 2 to 3' "$t/out" && ! grep -Eq '# (a server line|a second line)' "$t/out" ||
+	{ echo 'FAIL: show the first line of what a failed check read, and no line of the node logs'; exit 1; }
 # a shard with no job (scripts/ci/shards.sh keeps one): every array of the run is empty, which bash before 4.4 reads as unset under set -u
 mkdir -p "$t/empty/logs"
 printf '%s\n' 'build build PASS 0 0 main 0 0' 'simd-level simd-level PASS 0 0 main 0 0' 'leakcheck leakcheck PASS 0 0 main 1 1' >"$t/empty/logs/results"

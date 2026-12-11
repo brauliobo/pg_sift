@@ -60,11 +60,12 @@ for s in ${ORDER[@]+"${ORDER[@]}"} leakcheck; do
 	[[ $status == PASS ]] || { skipped=$(not_run "$s"); [[ -z $skipped ]] || echo "$red  not run:$skipped$off"; }
 	# on a hosted runner the failed ids are an annotation of the job (readable through the API while the run goes) and a line of the step summary
 	[[ -z ${bad:-} || -z ${GITHUB_ACTIONS:-} ]] || { echo "::error title=FAILED JOB::$s:$bad"; echo "- **$s** failed:$bad" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"; }
-	# Regression and TAP failures name the test or show why TAP stopped.
+	# Regression and TAP failures name the test or show why TAP stopped, with the first two lines of what a failed check read (check in test/t/lib/common.bash).
 	for id in ${bad:-}; do
 		key=${id//\//__}
 		pat='^(not ok|FAILED--Further testing stopped)'
-		if [[ $id == installcheck-* || $id == tap-* ]]; then grep -hE "$pat" "$LOG/$key.log" | head -30
+		if [[ $id == installcheck-* || $id == tap-* ]]; then
+			awk -v pat="$pat" '$0 ~ pat { print; n = 0; next } /^# what the check read/ { n = 2 } n > 0 && /^# / { print; n--; next } { n = 0 }' "$LOG/$key.log" | head -30
 		else tail -n 15 "$LOG/$key.log" 2>/dev/null; fi | relative_paths | limit_line_bytes 400 | sed "s/^/$red    /; s/\$/$off/"
 		failed_logs+=("$LOG/$key.log")
 	done
