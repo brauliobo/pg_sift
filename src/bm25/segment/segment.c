@@ -80,9 +80,12 @@ drop_buffer(void **buf)
 	*buf = NULL;
 }
 
-/* The buffers of the SB read last, as large as the largest SB the pass met: a segment read once gives them back when it is closed */
-static void
-drop_sb_scratch(SiftSegment *seg)
+/*
+ * The buffers of the SB read last, as large as the largest SB the pass met: a segment read once gives them back when it is closed, and a
+ * merge's input whenever it stops reading (its docs are read, or a term's postings)
+ */
+void
+sift_seg_release_sb(SiftSegment *seg)
 {
 	DocMap	   *dm = seg->docmap;
 	Live2	   *l2 = seg->l2;
@@ -90,9 +93,24 @@ drop_sb_scratch(SiftSegment *seg)
 	if (dm != NULL)
 	{
 		drop_buffer((void **) &dm->rec);
+		drop_buffer((void **) &dm->om);
+		drop_buffer((void **) &dm->live_om);
 		drop_buffer((void **) &dm->xdl);
 		drop_buffer((void **) &dm->live_bits);
-		dm->reccap = dm->live_cap = dm->xcap = 0;
+		drop_buffer((void **) &dm->frec);
+		dm->reccap = dm->live_cap = dm->xcap = dm->freccap = 0;
+		for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+		{
+			drop_buffer((void **) &dm->fxdl[f]);
+			dm->fxcap[f] = 0;
+			dm->fxsb[f] = -1;
+		}
+		for (int c = 0; c < SIFT_ATTR_MAXCOLS; c++)
+		{
+			drop_buffer((void **) &dm->arec[c]);
+			dm->arecap[c] = 0;
+			dm->acur[c] = -1;
+		}
 		dm->cur = -1;
 		dm->indexed = dm->live_ok = dm->live_om_ok = false;
 	}
@@ -109,7 +127,7 @@ sift_seg_close(SiftSegment *seg)
 {
 	sift_sr_release(&seg->sr);
 	if (seg->uncached)
-		drop_sb_scratch(seg);
+		sift_seg_release_sb(seg);
 }
 
 static const void *
@@ -653,6 +671,8 @@ attr_load(SiftSegment *seg, DocMap *dm, int col)
 	{
 		if (h->width == 0 || (h->width > SIFT_ATTR_MAXWIDTH && h->width != SIFT_ATTR_RAW))
 			corrupt(seg, "INCLUDE record of SB %u has a column of width %u.", dm->dir[i].sb, h->width);
+		if (dm->arow[col] == NULL)
+			dm->arow[col] = MemoryContextAlloc(seg->mcxt, SIFT_SB_PAGES * sizeof(uint32));
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
 			dm->arow[col][p] = 0;

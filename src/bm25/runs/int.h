@@ -39,6 +39,8 @@ typedef struct RunReader
 	bool		pos_header;
 	bool		pos_count;
 	SiftSegCursor *sc;			/* the reader of a segment, not of a run: its live docs and postings */
+	SiftKey		klo;			/* the keys it can hold (a segment's SBs; all for a run) */
+	SiftKey		khi;
 } RunReader;
 
 /* Where a merge writes: a segment, or a run (the format of spill_to) that a later merge reads */

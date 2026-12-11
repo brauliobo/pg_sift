@@ -105,7 +105,7 @@ typedef struct DocMap
 	uint8	   *arec[SIFT_ATTR_MAXCOLS];
 	Size		arecap[SIFT_ATTR_MAXCOLS];
 	SiftAttrColHdr ahdr[SIFT_ATTR_MAXCOLS];
-	uint32		arow[SIFT_ATTR_MAXCOLS][SIFT_SB_PAGES];	/* where the row of each present page starts, from the record of the column */
+	uint32	   *arow[SIFT_ATTR_MAXCOLS];	/* where the row of each present page starts, from the record of the column (SIFT_SB_PAGES, once read) */
 	int64		cur;			/* loaded SB (index into dir), -1 none */
 	uint8	   *rec;
 	Size		reccap;
@@ -143,6 +143,7 @@ typedef struct SBDocs
 {
 	struct SBDocs *newer;
 	struct SBDocs *older;
+	struct DocCache *dc;		/* whose entry it is */
 	int64		at;				/* in the SB directory */
 	Size		size;
 	uint8	   *dl;				/* the rows of its pages one after the other, bits bits a slot */
@@ -151,15 +152,27 @@ typedef struct SBDocs
 	uint32		start[SIFT_SB_PAGES + 1];	/* of the row of each page in dl, and the slots of all of them */
 } SBDocs;
 
+/*
+ * The entries of one or more doc caches, least recently used last, within budget: the bytes of the entries, or with held set what those
+ * contexts hold besides the entries (the inputs of a merge share one: SiftSegReaders)
+ */
+typedef struct DocLru
+{
+	SBDocs	   *newest;
+	SBDocs	   *oldest;
+	Size		used;
+	Size		budget;
+	MemoryContext held[2];
+	MemoryContext entries;		/* ... which are in this context, under held[1] */
+} DocLru;
+
 typedef struct DocCache
 {
 	SiftSegment *seg;
 	MemoryContext mcxt;
 	SBDocs	  **sb;				/* by position in the SB directory */
-	SBDocs	   *newest;
-	SBDocs	   *oldest;
-	Size		used;
-	Size		budget;
+	DocLru		own;
+	DocLru	   *lru;			/* own, or the one a merge's inputs share */
 } DocCache;
 
 /* livestream.c: the dl cache, for what looks the docs of the postings of a term up */

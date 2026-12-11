@@ -342,19 +342,12 @@ runs_post_read(void *arg, uint8 *dst, Size cap)
 	return n;
 }
 
-/* A run's postings of the current term */
+/* A run's postings of the current term: df of a run, a segment's until its cursor ends the term (and gives back what reading it held) */
 bool
 runs_post_next(RunReader *rd)
 {
 	uint64		v;
 
-	while (rd->pos_left)
-	{
-		runs_post_read(rd, NULL, BLCKSZ);
-		CHECK_FOR_INTERRUPTS();
-	}
-	if (rd->pleft == 0)
-		return false;
 	if (rd->sc)
 	{
 		const uint8 *rec;
@@ -362,9 +355,15 @@ runs_post_next(RunReader *rd)
 		if (!sift_seg_cursor_posting(rd->sc, &rd->pkey, &rd->ptf, &rd->pdl, &rec, &rd->prlen))
 			return false;
 		rd->prec = (uint8 *) rec;
-		rd->pleft--;
 		return true;
 	}
+	while (rd->pos_left)
+	{
+		runs_post_read(rd, NULL, BLCKSZ);
+		CHECK_FOR_INTERRUPTS();
+	}
+	if (rd->pleft == 0)
+		return false;
 	v = io_get_varint(&rd->io);
 	rd->ptf = (v & 1) ? io_byte(&rd->io) : 1;
 	rd->pkey += v >> 1;
@@ -390,6 +389,7 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 	for (int i = 0; i < nruns; i++)
 	{
 		rd[i].idx = i;
+		rd[i].khi = PG_UINT64_MAX;
 		rd[i].io.spool = runs_run_open(runs[i]);
 		io_seek_phys(&rd[i].io, 0);
 #ifdef SIFT_HAVE_LZ4

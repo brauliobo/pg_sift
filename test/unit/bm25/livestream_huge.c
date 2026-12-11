@@ -75,13 +75,14 @@ postings(void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl, cons
 
 static const SiftSegSink sink = {.postings = postings};
 static Stream s;
+static StreamWork work;
 static sift_grp g = {.pages = {1}};
 
 static void
 group(void *arg)
 {
 	stream_group_tf(&s, NULL, &g);
-	stream_slice_add(&s, &g, s.dc.newest, 0, 0, (SiftPosReader *) rec);
+	stream_slice_add(&s, &g, s.dc.sb[0], 0, 0, (SiftPosReader *) rec);
 }
 
 /* A stream whose one SB has NPOST docs on its first page, each of dl 1 */
@@ -95,7 +96,8 @@ stream_init(void)
 	for (int i = 0; i < NPOST; i++)
 		dl[i] = 1;
 	e.dl = dl;
-	s = (Stream) {.sink = &sink,.field = -1,.dc = {.mcxt = CurrentMemoryContext,.sb = &sb,.newest = &e,.oldest = &e}};
+	work = (StreamWork) {.cxt = CurrentMemoryContext};
+	s = (Stream) {.sink = &sink, .field = -1, .dc = {.sb = &sb}, .w = &work};
 	nsent = 0;
 }
 
@@ -103,9 +105,9 @@ static void
 check_grow(void)
 {
 	stream_init();
-	s.poslen = s.poscap = MaxAllocSize / 2 + 1;
-	s.pos = palloc(s.poscap);
-	SIFT_CHECKF(pgshim_try(group, NULL), "the records of a term grown past %zu bytes failed: %s", s.poscap, pgshim_errmsg);
+	s.poslen = work.poscap = MaxAllocSize / 2 + 1;
+	work.pos = palloc(work.poscap);
+	SIFT_CHECKF(pgshim_try(group, NULL), "the records of a term grown past %zu bytes failed: %s", work.poscap, pgshim_errmsg);
 	SIFT_CHECKF(s.n == NPOST && s.poslen == MaxAllocSize / 2 + 1 + NPOST * REC_LEN, "%u postings in %zu bytes", s.n, s.poslen);
 }
 
@@ -116,7 +118,7 @@ check_flush(void)
 	s.streaming = true;
 	SIFT_CHECKF(pgshim_try(group, NULL), "the group failed: %s", pgshim_errmsg);
 	SIFT_CHECKF(nsent > 0 && nsent + s.n == NPOST, "%d postings of %d went before the group ended", nsent, NPOST);
-	SIFT_CHECKF(s.poscap <= 2 * STREAM_POS_KEEP, "%zu bytes held for postings of %d bytes of records", s.poscap, REC_LEN);
+	SIFT_CHECKF(work.poscap <= 2 * STREAM_POS_KEEP, "%zu bytes held for postings of %d bytes of records", work.poscap, REC_LEN);
 }
 
 int

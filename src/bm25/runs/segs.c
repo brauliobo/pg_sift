@@ -22,12 +22,15 @@ static RunReader *
 open_seg_readers(SiftSegment **segs, int nsegs, Size budget, bool terms, const SiftTermCut *lo, bool *positions)
 {
 	RunReader  *rd = palloc0(nsegs * sizeof(RunReader));
+	SiftSegReaders *readers = terms ? sift_seg_readers(sift_merge_reader_bytes(budget), segs[0]->mcxt) : NULL;
 
 	*positions = true;
 	for (int i = 0; i < nsegs; i++)
 	{
 		rd[i].idx = i;
-		rd[i].sc = sift_seg_cursor(segs[i], terms ? sift_seg_cache_bytes(budget, nsegs) : 0, lo ? lo->term : NULL, lo ? lo->len : 0);
+		rd[i].klo = (SiftKey) segs[i]->hdr->sb_lo * SIFT_SB_PAGES << 16;
+		rd[i].khi = (((SiftKey) segs[i]->hdr->sb_hi + 1) * SIFT_SB_PAGES << 16) - 1;
+		rd[i].sc = sift_seg_cursor(segs[i], readers, lo ? lo->term : NULL, lo ? lo->len : 0);
 		rd[i].nf = sift_seg_cursor_nfields(rd[i].sc);
 		rd[i].haspos = (segs[i]->entry.flags & SIFT_SEG_POSITIONS) != 0;
 		*positions &= rd[i].haspos;

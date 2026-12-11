@@ -157,25 +157,22 @@ extern SiftRun *sift_inv_spill_fileset(SiftInvBuf *buf, RunHome *home);
 #define MAX_MERGE_FANIN	256
 
 /*
- * What a merge of segments holds for each input in the readers' share (sift_merge_reader_bytes): the SB its segment reads (offsets,
- * record and wide dl row), the cursor's posting arrays and the decode state of its term, then a doc cache of at least SIFT_SEG_CACHE_MIN
+ * What the readers' share (sift_merge_reader_bytes) leaves for the inputs of a merge of segments (sift_seg_input_bytes each) once those
+ * that read a term at once hold their work (SIFT_SEG_READING_AT_ONCE times sift_seg_reading_bytes), and so the most inputs of one SB
  */
-#define SIFT_SEG_INPUT_BYTES	(128 * 1024)
-#define SIFT_SEG_CACHE_MIN		(32 * 1024)
+static inline Size
+sift_seg_inputs_room(Size budget)
+{
+	Size		reader = sift_merge_reader_bytes(budget),
+				reading = SIFT_SEG_READING_AT_ONCE * sift_seg_reading_bytes();
+
+	return reader > reading ? reader - reading : 0;
+}
 
 static inline int
 sift_seg_merge_fanin(Size budget)
 {
-	return Min(MAX_MERGE_FANIN, sift_merge_reader_bytes(budget) / (SIFT_SEG_INPUT_BYTES + SIFT_SEG_CACHE_MIN));
-}
-
-/* The doc cache of each of nsegs inputs: what the readers' share leaves after their fixed part */
-static inline Size
-sift_seg_cache_bytes(Size budget, int nsegs)
-{
-	Size		each = sift_merge_reader_bytes(budget) / nsegs;
-
-	return Max(each > SIFT_SEG_INPUT_BYTES ? each - SIFT_SEG_INPUT_BYTES : 0, SIFT_SEG_CACHE_MIN);
+	return Min(MAX_MERGE_FANIN, sift_seg_inputs_room(budget) / sift_seg_input_bytes(1));
 }
 
 /*

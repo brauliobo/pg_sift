@@ -123,6 +123,12 @@ report_merge_docs(const MergeOut *mo, uint64 done)
 	}
 }
 
+static RunReader *
+heap_top(binaryheap *heap)
+{
+	return (RunReader *) DatumGetPointer(binaryheap_first(heap));
+}
+
 void
 runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 {
@@ -136,15 +142,29 @@ runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 	uint8		nulls[BATCH];
 	uint64		done = 0;
 	int			nf = nruns > 0 ? rd[0].nf : 0,
-				n = 0;
+				n = 0,
+				next = 0;
+	RunReader **order = palloc(Max(nruns, 1) * sizeof(RunReader *));
 
+	/* a run starts reading once the keys that came out reach its range, as in merge_postings */
 	for (int i = 0; i < nruns; i++)
-		if (runs_reader_next_doc(&rd[i]))
-			binaryheap_add_unordered(heap, PointerGetDatum(&rd[i]));
-	binaryheap_build(heap);
-	while (!binaryheap_empty(heap))
 	{
-		RunReader  *top = (RunReader *) DatumGetPointer(binaryheap_first(heap));
+		int			j = i;
+
+		for (; j > 0 && order[j - 1]->klo > rd[i].klo; j--)
+			order[j] = order[j - 1];
+		order[j] = &rd[i];
+	}
+	for (;;)
+	{
+		RunReader  *top;
+
+		while (next < nruns && (binaryheap_empty(heap) || order[next]->klo <= heap_top(heap)->dkey))
+			if (runs_reader_next_doc(order[next++]))
+				binaryheap_add(heap, PointerGetDatum(order[next - 1]));
+		if (binaryheap_empty(heap))
+			break;
+		top = heap_top(heap);
 
 		keys[n] = top->dkey;
 		memcpy(fdl + n * nf, top->dfdl, nf * sizeof(uint16));
@@ -173,11 +193,9 @@ runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns)
 		report_merge_docs(mo, done + n);
 	if (attrs)
 		pfree(attrs);
+	pfree(order);
 	binaryheap_free(heap);
 }
-
-/* Runs to merge before the next keys are a heap, not a scan */
-#define MERGE_HEAP_MIN	4
 
 /* act[0, n) as a min-heap on the next key of each run: sift act[i] down */
 static void
@@ -196,12 +214,22 @@ act_down(RunReader **act, int n, int i)
 	act[i] = x;
 }
 
+/* ... and sift act[i] up */
+static void
+act_up(RunReader **act, int i)
+{
+	RunReader  *x = act[i];
+
+	for (int p; i > 0 && act[p = (i - 1) / 2]->pkey > x->pkey; i = p)
+		act[i] = act[p];
+	act[i] = x;
+}
+
 /*
- * Postings of the n runs positioned on one term in key order, in batches;
- * act is scratch for n runs. A run drains while its key stays below the
- * others', so runs with disjoint ranges cost one pass each. Many runs are
- * a heap on their next key: the limit of the run on top is the smaller of
- * the keys of its two children.
+ * Postings of the n runs positioned on one term in key order, in batches; act is scratch for n runs. The runs are taken in the order of
+ * the keys they can hold (klo) and a run starts reading only once the keys that came out reach its range: readers whose ranges are apart
+ * (the segments of a merge, most often) read the term one after the other, so that only those whose ranges meet read it at once. The
+ * runs that read are a heap on their next key; the one on top drains while its key stays below its children's and the next run's start.
  */
 static void
 merge_posting(Batch *bt, RunReader *r, uint8 *buf, Size cap)
@@ -238,50 +266,52 @@ merge_posting(Batch *bt, RunReader *r, uint8 *buf, Size cap)
 static void
 merge_postings(Batch *bt, RunReader **cur, int n, RunReader **act)
 {
-	int			live = 0;
-	bool		heap;
+	int			live = 0,
+				next = 0;
 	uint8		pos[BLCKSZ];
 
-	for (int i = 0; i < n; i++)
+	for (int i = 1; i < n; i++)
+		for (int j = i; j > 0 && cur[j]->klo < cur[j - 1]->klo; j--)
+		{
+			RunReader  *t = cur[j];
+
+			cur[j] = cur[j - 1];
+			cur[j - 1] = t;
+		}
+	for (;;)
 	{
-		cur[i]->pleft = cur[i]->df;
-		cur[i]->pkey = 0;
-		if (runs_post_next(cur[i]))
-			act[live++] = cur[i];
-	}
-	heap = live > MERGE_HEAP_MIN;
-	for (int i = heap ? live / 2 - 1 : -1; i >= 0; i--)
-		act_down(act, live, i);
-	while (live > 0)
-	{
-		int			m = 0;
-		SiftKey		limit = PG_UINT64_MAX;
+		SiftKey		limit;
 		RunReader  *r;
 
-		if (heap)
-			limit = live == 1 ? limit : live == 2 ? act[1]->pkey : Min(act[1]->pkey, act[2]->pkey);
-		else
+		while (next < n && (live == 0 || cur[next]->klo <= act[0]->pkey))
 		{
-			for (int i = 1; i < live; i++)
-				if (act[i]->pkey < act[m]->pkey)
-					m = i;
-			for (int i = 0; i < live; i++)
-				if (i != m)
-					limit = Min(limit, act[i]->pkey);
+			r = cur[next++];
+			r->pleft = r->df;
+			r->pkey = 0;
+			if (runs_post_next(r))
+			{
+				act[live] = r;
+				act_up(act, live++);
+			}
 		}
-		r = act[m];
+		if (live == 0)
+			break;
+		r = act[0];
+		limit = next < n ? cur[next]->klo : PG_UINT64_MAX;
+		if (live > 1)
+			limit = Min(limit, live == 2 ? act[1]->pkey : Min(act[1]->pkey, act[2]->pkey));
 		for (;;)
 		{
 			merge_posting(bt, r, pos, sizeof(pos));
 			if (!runs_post_next(r))
 			{
-				act[m] = act[--live];
+				act[0] = act[--live];
 				break;
 			}
 			if (r->pkey >= limit)
 				break;
 		}
-		if (heap && live > 0)
+		if (live > 0)
 			act_down(act, live, 0);
 		CHECK_FOR_INTERRUPTS();
 	}
