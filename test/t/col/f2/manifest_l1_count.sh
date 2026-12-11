@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 26
+plan 31
 p=l1_count
 rel=events
 node_init "$p" 1 "shared_preload_libraries = 'pg_sift'
@@ -93,6 +94,26 @@ check "the format 2.1 append path counts every L1 on a multi-page part list" tes
 	"$(sql "$p" "SELECT sift._test_f2_check('parts_idx') LIKE 'parts=48 %'" \
 		"SELECT count(*) FROM sift._test_f2_parts('parts_idx', 1, NULL) WHERE level = 1")" = $'t\n16'
 
+rel=days
+day_insert() { sql "$p" "INSERT INTO days SELECT DATE '2025-01-01' + $1, i, i % 17 FROM generate_series(1, $2) g(i)"; }
+sql "$p" 'CREATE TABLE days (day date NOT NULL, id int NOT NULL, v int NOT NULL)' \
+	"INSERT INTO days SELECT DATE '2025-01-01', i, i % 17 FROM generate_series(1, 256) g(i)" \
+	"CREATE INDEX days_col ON days USING sift_col (day, id, v) WITH (key_order = 'day, id', time_slice = '1 day')" >/dev/null || bail "time slice setup failed"
+for day in 1 2; do day_insert $day 1024 && [[ $(flush) == t ]] || bail "time slice flush of day $day failed"; done
+check "two small L1 parts of two days sit beside the L2" test "$(levels)" = $'t\n0|2|1'
+day_insert 3 64 || bail "time slice gate insert failed"
+gate=('BEGIN' 'SET LOCAL sift.async_maintenance = on' "SELECT sift._test_f2_slab_flush('days_col', 1, NULL)" 'COMMIT'
+	"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass AND job = 'compact_l1'")
+requests=$(sql "$p" 'SELECT sift._test_maint_workers_hold(1) = 1' "${gate[@]}" \
+	"INSERT INTO days SELECT DATE '2025-01-03', i, i % 17 FROM generate_series(1, 1024) g(i)" "${gate[@]}" "SELECT sift.maintain('days_col') IS NOT NULL" \
+	"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass" 'SELECT sift._test_maint_workers_hold(0)') ||
+	bail "time slice gate flushes failed"
+mapfile -t requests <<<"$requests"
+check "flush beside small L1 parts of two days queues zero L1 compactions (${requests[*]:0:3})" test "${requests[*]:0:3}" = 't t 0'
+check "flush of a second small L1 part of one day queues one L1 compaction (${requests[*]:3:2})" test "${requests[*]:3:2}" = 't 1'
+check "the maintenance drains the queue of the time slice index (${requests[*]:5})" test "${requests[*]:5}" = 't 0 0'
+check "the L1 parts of the second day merge and the first day's part stays in L1" test "$(sql "$p" "SELECT count(*) FROM sift.parts('days_col') WHERE level = 1")" = 1
+
 rel=pairs
 sql "$p" 'CREATE TABLE pairs (id int NOT NULL, v int NOT NULL)' \
 	'INSERT INTO pairs SELECT i, i % 17 FROM generate_series(1, 256) g(i)' \
@@ -108,7 +129,7 @@ check "two unbuilt L1 parts under the floor sit beside the L2 (${pair_levels//$'
 insert 2305 2368 || bail "small L1 gate insert failed"
 requests=$(queued_flush 'SELECT sift._test_maint_workers_hold(1) = 1' 'ALTER SYSTEM SET sift.async_maintenance = on' 'SELECT pg_reload_conf()') || bail "small L1 gate flush failed"
 sql "$p" 'SELECT sift._test_maint_workers_hold(0)' >/dev/null || bail "maintenance slot release failed"
-check "flush beside two small L1 parts queues one L1 compaction (${requests##*$'\n'})" test "$requests" = $'t\nt\nt\n1'
+check "flush beside two small L1 parts queues one L1 compaction (${requests//$'\n'/ })" test "$requests" = $'t\nt\nt\n1'
 l1_drained() { [[ $(levels) == $'t\n'*'|0|'* ]]; }
 check "background maintenance merges the small L1 parts" wait_for l1_drained 60
 check "the small L1 parts merge into the L2" test "$(levels)" = $'t\n1|0|1'

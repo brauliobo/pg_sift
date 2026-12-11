@@ -256,17 +256,29 @@ mf_stamp_key(SiftColMetaPageData *m, const Change *ch)
 		m->key_order_change_gen = 0;
 }
 
+/* A leaf the change writes holds an entry with the L1 summary, which a library before SIFT_COMPAT_PART_L1_COUNT reads as a count of hot parts */
+static bool
+writes_l1_summary(const Change *ch)
+{
+	for (int i = 0; i < ch->nents; i++)
+		if (sift_partentry_has_l1_count(&ch->ents[i]))
+			return true;
+	return false;
+}
+
 /* The counters, directories, flags, tier and key of the metapage after the commit of the change */
 void
 sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 {
+	if (!(m->common.compat_flags & SIFT_COMPAT_PART_L1_COUNT) && writes_l1_summary(ch))
+		m->common.compat_flags |= SIFT_COMPAT_PART_L1_COUNT;
 	m->npartitions += ch->d_partitions;
 	m->total_rows += ch->d_rows;
 	m->total_dead += ch->d_dead;
 	m->total_bytes += ch->d_bytes;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-	m->common.compat_flags |= SIFT_COMPAT_PART_L1_COUNT | (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
+	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
 		(ch->set_part_tail ? SIFT_COMPAT_PART_TAIL : 0) |
 		(sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
 	if (ch->set_tier)

@@ -247,16 +247,18 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	return true;
 }
 
+/* The summary of the entry bounds the counts of every bucket of its L1 parts: it answers alone when the cut makes one bucket of them */
 static bool
-partition_l1_due(Relation rel, const SiftPartitionEntry *e)
+partition_l1_due(Relation rel, const SiftPartitionEntry *e, const SiftCompactCut *cut)
 {
-	uint32		l1 = 0,
-				small_l1 = 0;
+	bool		summary = sift_partentry_has_l1_count(e);
+	uint32		l1 = summary ? sift_partentry_l1_count(e) : e->nparts - e->l0_count;
+	bool		due = false;
 
-	if (sift_partentry_has_l1_count(e))
-		return sift_compact_l1_due(sift_partentry_l1_count(e), sift_partentry_small_l1_count(e));
-	if (!sift_compact_l1_due(e->nparts - e->l0_count, e->nparts - e->l0_count))
+	if (!sift_compact_l1_due(l1, summary ? sift_partentry_small_l1_count(e) : l1))
 		return false;
+	if (summary && !sift_compact_cut_buckets(cut))
+		return true;
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
@@ -267,11 +269,7 @@ partition_l1_due(Relation rel, const SiftPartitionEntry *e)
 			int			nparts;
 			SiftPartDesc *parts = sift_manifest_read_parts(rel, &fresh, &nparts);
 
-			for (int i = 0; i < nparts; i++)
-			{
-				l1 += parts[i].level == 1;
-				small_l1 += parts[i].level == 1 && sift_part_small(&parts[i]);
-			}
+			due = sift_compact_l1_due_parts(parts, nparts, cut);
 			pfree(parts);
 		}
 	}
@@ -280,16 +278,18 @@ partition_l1_due(Relation rel, const SiftPartitionEntry *e)
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();
-	return sift_compact_l1_due(l1, small_l1);
+	return due;
 }
 
 void
 sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int n)
 {
 	bool		waits = false;
+	SiftCompactCut cut;
 
 	if (!sift_maint_here_available())
 		return;
+	cut = sift_f2_store_cut(sift_f2_store_open(rel));
 	sift_f2_maint_note_parts(rel, entries, n, NULL, NULL);
 	for (int i = 0; i < n; i++)
 		if (entries[i].l0_count > SIFT_COMPACT_L0_FANOUT)
@@ -297,7 +297,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		else
 		{
 			waits |= entries[i].l0_count > 0;
-			if (partition_l1_due(rel, &entries[i]))
+			if (partition_l1_due(rel, &entries[i], &cut))
 				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
 		}
 	if (waits && sift_f2_l0_crowded(rel))

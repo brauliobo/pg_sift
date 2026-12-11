@@ -25,6 +25,18 @@ sift_compact_l1_due(uint32 l1, uint32 small_l1)
 	return l1 >= l1_threshold() || small_l1 >= SIFT_COMPACT_SMALL_MIN;
 }
 
+static bool
+cut_epochs(const SiftCompactCut *cut)
+{
+	return cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
+}
+
+bool
+sift_compact_cut_buckets(const SiftCompactCut *cut)
+{
+	return cut_epochs(cut) || (cut->tier && cut->at != PG_INT64_MIN);
+}
+
 /* A part the long column-delta chain of its partition has records for: the host's own list (SiftCompactChain, sorted by sift_compact_plan_chained), as the chain is the partition's and no part holds its address */
 static bool
 part_has_long_delta_chain(const SiftPartDesc *p, const SiftCompactChain *chain)
@@ -121,6 +133,55 @@ static bool
 plannable(const SiftPartDesc *p, int level, bool cold)
 {
 	return p->level == level && !(p->ext_flags & SIFT_PART_EXT_REMOTE) && part_is_cold(p) == cold;
+}
+
+/* The bucket plan_groups merges an L1 part in: its tier, and its epoch or the parts across epochs */
+typedef struct L1Bucket
+{
+	bool		cold;
+	bool		pure;
+	int64		ep;
+	bool		small;
+} L1Bucket;
+
+static int
+cmp_l1_bucket(const void *a, const void *b)
+{
+	const L1Bucket *x = a,
+			   *y = b;
+
+	if (x->cold != y->cold)
+		return x->cold - y->cold;
+	if (x->pure != y->pure)
+		return x->pure - y->pure;
+	return x->ep < y->ep ? -1 : x->ep > y->ep;
+}
+
+bool
+sift_compact_l1_due_parts(const SiftPartDesc *parts, int nparts, const SiftCompactCut *cut)
+{
+	L1Bucket   *b = palloc(Max(nparts, 1) * sizeof(L1Bucket));
+	int			n = 0;
+	bool		due = false;
+
+	for (int i = 0; i < nparts; i++)
+		if (plannable(&parts[i], 1, part_is_cold(&parts[i])))
+		{
+			int64		ep = 0;
+			bool		pure = cut_epochs(cut) && sift_epoch_of_part(&parts[i], cut, true, &ep);
+
+			b[n++] = (L1Bucket) {.cold = part_is_cold(&parts[i]),.pure = pure,.ep = pure ? ep : 0,.small = sift_part_small(&parts[i])};
+		}
+	qsort(b, n, sizeof(*b), cmp_l1_bucket);
+	for (int i = 0, first = 0, small = 0; i < n && !due; i++)
+	{
+		if (cmp_l1_bucket(&b[first], &b[i]) != 0)
+			first = i, small = 0;
+		small += b[i].small;
+		due = sift_compact_l1_due(i - first + 1, small);
+	}
+	pfree(b);
+	return due;
 }
 
 bool
@@ -727,7 +788,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
 	bool		rewrites = before != NULL;
-	bool		epoch_mode = cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
+	bool		epoch_mode = cut_epochs(cut);
 	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
 	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
@@ -848,7 +909,7 @@ sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, 
 	SiftCompactGroup *out = palloc((Size) cap * sizeof(SiftCompactGroup));
 	const SiftPartDesc **all = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
-	bool		epoch_mode = cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
+	bool		epoch_mode = cut_epochs(cut);
 	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
 	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
 	int			n = 0,
