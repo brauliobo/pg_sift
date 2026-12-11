@@ -15,13 +15,14 @@ setup
 	INSERT INTO iso_sp SELECT i, 1 + i % 10 FROM generate_series(1, 360) i;
 	CREATE INDEX iso_sp_j ON iso_sp USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 	CREATE TABLE iso_sf (id int PRIMARY KEY, dim_a_id int, kind text, amount int, at timestamp NOT NULL) WITH (autovacuum_enabled = off);
-	INSERT INTO iso_sf SELECT i, 1 + (i * 7919) % 360, 'k' || i % 4, i % 100, TIMESTAMP '2025-01-01' + i * interval '1 hour' FROM generate_series(1, 6000) i;
-	INSERT INTO iso_sf VALUES (90001, 2, 'k0', 7, '2025-03-01'), (90002, 3, 'k0', 7, '2025-03-01');
+	-- The index only scan and the projection scan need rows visible to every snapshot. iso_sf and iso_pj are loaded frozen (COPY FREEZE) and indexed after the load, so
+	-- they are whatever snapshot another session of the database holds; rows of an INSERT stay newer than that snapshot. Row i of iso_sf is at hour i of Julian day 2460677
+	COPY iso_sf FROM PROGRAM $$for i in $(seq 6000); do printf '%d\t%d\tk%d\t%d\tJ%d %d:00\n' $i $((1 + i * 7919 % 360)) $((i % 4)) $((i % 100)) $((2460677 + i / 24)) $((i % 24)); done
+		printf '90001\t2\tk0\t7\t2025-03-01\n90002\t3\tk0\t7\t2025-03-01\n'$$ WITH (FREEZE);
 	CREATE INDEX iso_sf_col ON iso_sf USING sift_col (id, dim_a_id, kind, amount, at) WITH (scope = 'tenant_id: dim_a_id -> iso_sp(dim_a_id, tenant_id)', track_changes = 'ctid');
 	CREATE TABLE iso_pj (id int PRIMARY KEY, k int4, v int4) WITH (autovacuum_enabled = off);
+	COPY iso_pj FROM PROGRAM $$for i in $(seq 2000); do printf '%d\t%d\t%d\n' $i $((i % 97)) $((i % 50)); done; printf '90001\t1000\t7\n90002\t1001\t7\n'$$ WITH (FREEZE);
 	CREATE INDEX iso_pj_idx ON iso_pj USING sift_col (id, k, v) WITH (key_order = 'id');
-	INSERT INTO iso_pj SELECT i, i % 97, i % 50 FROM generate_series(1, 2000) i;
-	INSERT INTO iso_pj VALUES (90001, 1000, 7), (90002, 1001, 7);
 }
 
 setup
