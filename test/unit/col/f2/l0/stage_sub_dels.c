@@ -18,6 +18,7 @@
 
 #include "col/f2/l0/stage.c"
 #include "col/f2/l0/stage_del.c"
+#include "col/f2/l0/stage_part.c"
 #include "col/f2/l0/stage_flush.c"
 
 MemoryContext TopTransactionContext = NULL;
@@ -39,6 +40,7 @@ GetTopTransactionId(void)
 int
 sift_rowbuf_drop_if(SiftRowBuf *rb, SiftRowDrop drop, void *arg)
 {
+	SIFT_CHECK(rb->n == 0);
 	return 0;
 }
 
@@ -158,9 +160,8 @@ check_end_flush_index(void)
 	stage_deletes(&st, subs, lengthof(subs));
 	write_stage(NULL, &st, true);
 	SIFT_CHECKF(st.ndels == lengthof(subs), "the flush at the end kept %d deletes of %d", st.ndels, (int) lengthof(subs));
-	for (int i = 0; i < st.ndels; i++)
-		SIFT_CHECKF(staged(&st, st.dels[i].tid), "the delete of address %llu is not found after the flush at the end sorted the deletes",
-					(unsigned long long) (st.dels[i].tid >> 16));
+	for (int i = 0; i < lengthof(subs); i++)
+		SIFT_CHECKF(staged(&st, (uint64) (i + 1) << 16), "the delete of address %d is not found after the flush at the end sorted the deletes", i + 1);
 }
 
 /* A transaction that staged no delete makes no context to flush them, and copies nothing from a list it does not have */

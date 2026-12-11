@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every check that needs no PostgreSQL, in one list: the lint job of the workflow, `make lint` and a local run before a push all read it. The checks run side by
+# The lint job of the workflow, `make lint` and a local run before a push all read this list. No check needs a running PostgreSQL server. The checks run side by
 # side (at most LINT_JOBS at a time, default half the cores and at least 8); the output of each is shown in the order below with its seconds, a failed one with its log, then the
 # five slowest checks; the exit status is 1 when any failed. LINT_TIMES=FILE appends the wall and cpu seconds of every check to FILE.
 #

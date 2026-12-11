@@ -279,7 +279,7 @@ jobs:
             "pg_arm_tests=" + ($parm.tests | tojson)
           ' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
 
-  # no PostgreSQL: the syntax of every script, the portable core, the map of areas against the tests, the workflows
+  # the syntax of every script, the portable core, the unit test builds, the map of areas against the tests, the workflows
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
     runs-on: ubuntu-24.04
@@ -296,8 +296,10 @@ jobs:
 
       - uses: ./.github/actions/apt-limits
 
-      - name: Install ccache
-        run: command -v ccache >/dev/null || scripts/build/apt-install.sh --update ccache
+      - name: Install lint build dependencies
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
 
       - name: Cache the lint compiler
         uses: actions/cache@v5
@@ -311,6 +313,8 @@ jobs:
           scripts/lint.sh
           ccache -c >/dev/null || true
           ccache -s || true
+        env:
+          PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 

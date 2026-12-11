@@ -80,7 +80,7 @@ def major(pg_config):
 
 
 def servers():
-    """(major, pg_config, flags) of the server on PATH, then of one server of each other major (the lint job has no PostgreSQL: none)."""
+    """(major, pg_config, flags) of the server on PATH, then of one server of each other major with headers installed."""
     cache = os.environ.get('SIFT_PG_CACHE') or os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'sift', 'pg')
     found = os.environ['SIFT_PG_CONFIGS'].split() if 'SIFT_PG_CONFIGS' in os.environ else sorted(glob.glob(os.path.join(cache, '*', 'bin', 'pg_config')))
     out = {}
