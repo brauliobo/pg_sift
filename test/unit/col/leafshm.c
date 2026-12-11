@@ -40,7 +40,7 @@ static void (*in_copy) (void);
 Size
 sift_shm_pool_bytes(SiftShmPoolId pool)
 {
-	return pool_bytes;
+	return offsetof(Lshm, data) + pool_bytes;
 }
 
 void *

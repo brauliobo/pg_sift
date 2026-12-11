@@ -18,11 +18,13 @@ SELECT pg_temp.held() = 8192 AS release_buffered;
 ROLLBACK;
 SELECT pg_temp.held() = 0 AS credit_returned_on_abort;
 
-SELECT sift._test_shm_reserve(2, 1000000) AS borrows_past_leaf_share;
-SELECT pg_temp.held() = 1000000 AS charged_to_leaf;
+SELECT NOT sift._test_shm_reserve(2, 1000000) AS refuses_past_leaf_share \gset
+SELECT sift._test_shm_reserve(2, 524288) AS reserves_within_leaf_share \gset
+\echo :refuses_past_leaf_share :reserves_within_leaf_share
+SELECT pg_temp.held() = 524288 AS charged_to_leaf;
 SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 64)::text, false) IS NOT NULL AS limit_just_over_what_is_held;
 SELECT NOT sift._test_shm_reserve(1, 100000) AS refuses_past_total;
-SELECT sift._test_shm_release(2, 1000000);
+SELECT sift._test_shm_release(2, 524288);
 SELECT sift._test_shm_total() = (SELECT total FROM base) AS all_returned;
 SELECT sift._test_shm_reserve(1, 100000) AS reserves_when_room_returns;
 SELECT sift._test_shm_release(1, 100000);

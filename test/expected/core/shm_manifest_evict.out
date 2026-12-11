@@ -178,7 +178,7 @@ SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 1)::t
 budget_tightened
 t
 (1 row)
-SELECT sift._test_shm_reserve(2, :retry_bytes) AS retried;
+SELECT sift._test_shm_reserve(0, :retry_bytes) AS retried;
 retried
 t
 (1 row)
@@ -186,7 +186,7 @@ SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS coun
 counted_each_snapshot
 t
 (1 row)
-SELECT sift._test_shm_release(2, :retry_bytes);
+SELECT sift._test_shm_release(0, :retry_bytes);
 _test_shm_release
 
 (1 row)

@@ -1,6 +1,6 @@
 /*
  * test/unit/core/shm/budget_lock_storm.c - Verify zero sift_dsm_list() calls on ledger_take()
- * and exact atomic fixed_bytes accounting across create/re-attach/unmap/reap.
+ * and shared admission for fixed DSM and cache reservations.
  */
 #include "postgres.h"
 
@@ -8,6 +8,8 @@
 #undef fprintf
 #undef snprintf
 #undef qsort
+
+#include <sched.h>
 
 #include "access/xact.h"
 #include "port/atomics.h"
@@ -98,9 +100,11 @@ test_zero_dsm_list_in_ledger_take(void)
 }
 
 static void
-test_fixed_bytes_create_destroy_and_no_underflow(void)
+test_fixed_dsm_accounting(void)
 {
 	SiftShmPoolStat st;
+	SiftShmPressure pressure;
+	int			segs_before = ndsm_segs;
 
 	sift_shared_cache_kb = 1024;	/* 1 MiB */
 	SIFT_CHECK(sift_shm_fixed_pool("sift_col_dict_ring_5") == SIFT_SHM_COL_DICT);
@@ -110,47 +114,81 @@ test_fixed_bytes_create_destroy_and_no_underflow(void)
 	SIFT_CHECK(sift_shm_fixed_pool("sift_shm_ledger") == SIFT_SHM_NPOOL);
 	SIFT_CHECK(sift_shm_fixed_pool("sift_maint") == SIFT_SHM_NPOOL);
 
-	sift_shm_fixed_prepare();
-	sift_shm_fixed_add(SIFT_SHM_COL_DICT, 400 * 1024);
-	sift_shm_fixed_add(SIFT_SHM_COL_LEAF, 200 * 1024);
+	sift_shm_budget_prepare();
+	SIFT_CHECK(sift_shm_reserve_locked(SIFT_SHM_COL_DICT, 400 * 1024, NULL));
+	SIFT_CHECK(sift_shm_reserve_locked(SIFT_SHM_COL_LEAF, 160 * 1024, NULL));
+	SIFT_CHECK(!sift_shm_reserve_locked(SIFT_SHM_COL_DICT, sift_shm_pool_bytes(SIFT_SHM_COL_DICT), &pressure));
+	SIFT_CHECK(pressure.pool == SIFT_SHM_COL_DICT && pressure.bytes == 400 * 1024);
 	SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_DICT) == 400 * 1024);
-	SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_LEAF) == 200 * 1024);
-	SIFT_CHECK(sift_shm_total_bytes() == 600 * 1024);
+	SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_LEAF) == 160 * 1024);
+	SIFT_CHECK(sift_shm_total_bytes() == 560 * 1024);
 
-	/* Remaining 424 KiB: 500 KiB manifest reservation refused, 256 KiB succeeds. */
 	SIFT_CHECK(!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, 500 * 1024));
 	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_MANIFEST, 256 * 1024));
 	sift_shm_release_shared(SIFT_SHM_MANIFEST, 256 * 1024);
 
-	/* Destroy fixed rings, including an extra sub to prove zero underflow. */
-	sift_shm_fixed_sub(SIFT_SHM_COL_DICT, 400 * 1024);
-	sift_shm_fixed_sub(SIFT_SHM_COL_DICT, 100 * 1024);
-	sift_shm_fixed_sub(SIFT_SHM_COL_LEAF, 200 * 1024);
+	SIFT_CHECK(sift_shm_release_locked(SIFT_SHM_COL_DICT, 400 * 1024));
+	SIFT_CHECK(sift_shm_release_locked(SIFT_SHM_COL_LEAF, 160 * 1024));
 	sift_shm_pool_stat(SIFT_SHM_COL_DICT, &st);
-	SIFT_CHECK(st.used_bytes == 0 && st.peak_bytes >= 400 * 1024);
+	SIFT_CHECK(st.used_bytes == 0 && st.peak_bytes == 400 * 1024);
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 	SIFT_CHECK(dsm_list_calls == 0);
+	SIFT_CHECK(ndsm_segs == segs_before);
+}
 
-	/* Locked fixed-ring helpers (called under AddinShmemInitLock) must update accounting without calling sift_dsm_try. */
+typedef struct AdmissionRace
+{
+	SiftShmPoolId pool;
+	pg_atomic_uint32 ready;
+	pg_atomic_uint32 tried;
+	pg_atomic_uint32 admitted;
+} AdmissionRace;
+
+static void
+admission_race(void *arg, int worker)
+{
+	AdmissionRace *race = arg;
+	Size		bytes = sift_shm_pool_bytes(race->pool) / 2 + 1;
+	bool		admitted;
+
+	pg_atomic_fetch_add_u32(&race->ready, 1);
+	while (pg_atomic_read_u32(&race->ready) != 2)
+		sched_yield();
+	admitted = worker == 0 ? sift_shm_reserve_locked(race->pool, bytes, NULL) : sift_shm_reserve_shared(race->pool, bytes);
+	pg_atomic_fetch_add_u32(&race->tried, 1);
+	while (pg_atomic_read_u32(&race->tried) != 2)
+		sched_yield();
+	if (admitted)
 	{
-		int			segs_before = ndsm_segs;
-
-		sift_shm_fixed_add_locked(SIFT_SHM_COL_DICT, 128 * 1024);
-		sift_shm_fixed_add_locked(SIFT_SHM_COL_LEAF, 64 * 1024);
-		SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_DICT) == 128 * 1024);
-		SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_LEAF) == 64 * 1024);
-		SIFT_CHECK(sift_shm_total_bytes() == 192 * 1024);
-		sift_shm_fixed_sub_locked(SIFT_SHM_COL_DICT, 128 * 1024);
-		sift_shm_fixed_sub_locked(SIFT_SHM_COL_LEAF, 64 * 1024);
-		SIFT_CHECK(sift_shm_total_bytes() == 0);
-		SIFT_CHECK(ndsm_segs == segs_before);
+		pg_atomic_fetch_add_u32(&race->admitted, 1);
+		sift_shm_release_shared(race->pool, bytes);
 	}
+}
+
+static void
+test_concurrent_admission(void)
+{
+	for (int pool = 0; pool < SIFT_SHM_NPOOL; pool++)
+	{
+		AdmissionRace race = {.pool = pool};
+		SiftShmPoolStat st;
+
+		pg_atomic_init_u32(&race.ready, 0);
+		pg_atomic_init_u32(&race.tried, 0);
+		pg_atomic_init_u32(&race.admitted, 0);
+		unit_run_workers(2, admission_race, &race);
+		sift_shm_pool_stat(pool, &st);
+		SIFT_CHECK(pg_atomic_read_u32(&race.admitted) == 1);
+		SIFT_CHECK(st.used_bytes == 0 && st.peak_bytes <= st.limit_bytes);
+	}
+	SIFT_CHECK(sift_shm_total_bytes() == 0);
 }
 
 int
 main(void)
 {
 	test_zero_dsm_list_in_ledger_take();
-	test_fixed_bytes_create_destroy_and_no_underflow();
+	test_fixed_dsm_accounting();
+	test_concurrent_admission();
 	return sift_check_summary();
 }

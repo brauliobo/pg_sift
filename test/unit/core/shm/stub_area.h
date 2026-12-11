@@ -115,7 +115,7 @@ sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes)
 		throw_error();
 	}
 	while (reserve_cap > 0 && reserved + (int64) bytes > reserve_cap)
-		if (sift_shm_manifest_evict_bytes(reserved + (int64) bytes - reserve_cap) == 0)
+		if (sift_shm_manifest_evict_bytes(SIFT_SHM_MANIFEST, reserved + (int64) bytes - reserve_cap) == 0)
 			return false;
 	reserved += bytes;
 	return true;

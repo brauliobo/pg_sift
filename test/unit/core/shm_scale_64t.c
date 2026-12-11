@@ -428,7 +428,7 @@ test_block_cache_64t(void)
 	}
 
 	/* Evict half and then invalidate entire DB -> must return to 0 entries and 0 bytes */
-	SIFT_CHECK(sift_shm_block_cache_evict_bytes(st.live_bytes / 2) > 0);
+	SIFT_CHECK(sift_shm_block_cache_evict_bytes(SIFT_SHM_NPOOL, st.live_bytes / 2) > 0);
 	sift_shm_block_cache_invalidate_db(5);
 	sift_shm_block_cache_stats(&st);
 	SIFT_CHECKF(st.live_entries == 0 && st.live_bytes == 0 && pg_atomic_read_u64(&ledger_used) == 0,

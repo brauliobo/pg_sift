@@ -836,7 +836,7 @@ evict_snapshot(Table *t, dsa_area *a, const RelFileLocator *keep, uint32 victim)
 static const RelFileLocator *evict_keep;
 
 Size
-sift_shm_manifest_evict_bytes(Size target)
+sift_shm_manifest_evict_bytes(SiftShmPoolId pool, Size target)
 {
 	Table	   *t;
 	dsa_area   *a;
@@ -845,7 +845,8 @@ sift_shm_manifest_evict_bytes(Size target)
 	Size		freed;
 	int			ncand;
 
-	if (sift_shm_pool_used(SIFT_SHM_MANIFEST) == 0 || (t = sift_shm_registry()) == NULL ||
+	if ((pool != SIFT_SHM_MANIFEST && pool != SIFT_SHM_NPOOL) ||
+		sift_shm_pool_used(SIFT_SHM_MANIFEST) == 0 || (t = sift_shm_registry()) == NULL ||
 		pg_atomic_read_u32(&t->snaps_live) == 0 || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
 		return 0;
 	freed = sift_shm_reclaim_now(t, a, false);

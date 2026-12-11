@@ -138,7 +138,6 @@ extern void sift_shm_block_cache_invalidate_rel(const RelFileLocator *locator);
 extern void sift_shm_block_cache_invalidate_db(Oid db);
 
 /* Evict at least target_bytes of cold unpinned entries across shards; returns bytes reclaimed. */
-extern Size sift_shm_block_cache_evict_bytes(Size target_bytes);
 
 /* Snapshot cluster-wide block cache statistics. */
 extern void sift_shm_block_cache_stats(SiftShmBlockCacheStats *stats);

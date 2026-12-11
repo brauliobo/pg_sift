@@ -94,9 +94,9 @@ FROM generate_series(960100, 960171) AS rel;
 SELECT sift._test_shm_manifest_stat('snap_bytes') AS retry_bytes,
        sift._test_shm_manifest_stat('evictions') AS retry_evictions \gset
 SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 1)::text, false) IS NOT NULL AS budget_tightened;
-SELECT sift._test_shm_reserve(2, :retry_bytes) AS retried;
+SELECT sift._test_shm_reserve(0, :retry_bytes) AS retried;
 SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS counted_each_snapshot;
-SELECT sift._test_shm_release(2, :retry_bytes);
+SELECT sift._test_shm_release(0, :retry_bytes);
 SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
 FROM generate_series(960100, 960171) AS rel;
 RESET sift.shared_cache_kb;

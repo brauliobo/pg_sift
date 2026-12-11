@@ -9,7 +9,7 @@ node_start warm || bail "start failed"
 sql warm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension setup failed"
 
 query="SELECT count(*) FROM warm_rows WHERE label = 'item-' || md5('42')"
-block_stats="SELECT hits, used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache'"
+block_stats="SELECT hits, misses, used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache'"
 coproc CACHE {
 	exec psql -XqAt -v ON_ERROR_STOP=1 -h "$(node_sock warm)" -p "$(port warm)" -U postgres -d "$(node_db warm)"
 }
@@ -54,17 +54,18 @@ SELECT sift._test_shm_manifest_read(960090, -1, 0) IS NOT NULL;
 $block_stats \gset
 SELECT sift._test_shm_pool_used(0) = $manifest_bytes AND :used_bytes = $block_bytes;
 $query;
-SELECT hits - :hits FROM ($block_stats) s;
+SELECT hits - :hits, misses - :misses FROM ($block_stats) s;
 SELECT sift._test_shm_manifest_invalidate(960090, false);
 DROP TABLE warm_rows;
 SQL
 ) || bail "fresh client failed"
 mapfile -t values <<<"$result"
-diag "other clients absent=${values[0]} manifest hit=${values[1]} charges retained=${values[2]} rows=${values[3]} block hits=${values[4]}"
+IFS='|' read -r hits misses <<<"${values[4]}"
+diag "other clients absent=${values[0]} manifest hit=${values[1]} charges retained=${values[2]} rows=${values[3]} block hits=$hits misses=$misses"
 check "no other client remains" test "${values[0]}" = t
 check "the new client hits the cached manifest" test "${values[1]}" = t
 check "the new client sees the previous cache charges" test "${values[2]}" = t
-check "the new client returns the row and hits a cached block" test "${values[3]}" = 1 -a "${values[4]}" -gt 0
+check "the new client returns the row and hits a cached block" test "${values[3]}" = 1 -a "$hits" -gt 0
 left=$(sql warm "SELECT sift._test_dsm_layout(1, 'cache_layout_probe', 8192) > 0" \
 	"SELECT count(*) FROM sift._test_dsm_entries() WHERE name IN ('sift_shm_manifest', 'sift_shm_block_cache_1', 'sift_shm_ledger_2')") ||
 	bail "layout change failed"

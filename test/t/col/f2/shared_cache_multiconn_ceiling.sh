@@ -159,7 +159,7 @@ SELECT 'PEAK_RSS|' || sift._test_rss_peak_stop();
 SELECT 'CACHE_KB|' || coalesce((sum(total_bytes) / 1024)::int, 0)
 FROM pg_backend_memory_contexts
 WHERE name LIKE 'sift cache%';
-SELECT 'SHM_OVER|' || count(*) FILTER (WHERE limit_bytes > 0 AND used_bytes > limit_bytes)
+SELECT 'SHM_OVER|' || count(*) FILTER (WHERE greatest(used_bytes, peak_bytes) > limit_bytes)
 FROM sift.shared_memory_pools();
 SELECT 'DONE';
 SQL
@@ -208,13 +208,14 @@ for i in $(seq 1 "$CONNS"); do
 done
 
 mid_pools=$(sql shm "SELECT string_agg(pool || '=' || used_bytes || '/' || limit_bytes || '(peak=' || peak_bytes || ')', ', ' ORDER BY pool) FROM sift.shared_memory_pools()")
-post_shm_over=$(sql shm "SELECT count(*) FILTER (WHERE limit_bytes > 0 AND used_bytes > limit_bytes) FROM sift.shared_memory_pools()")
+post_shm_over=$(sql shm "SELECT count(*) FILTER (WHERE greatest(used_bytes, peak_bytes) > limit_bytes) FROM sift.shared_memory_pools()")
+dict_ring=$(sql shm "SELECT count(*) FROM sift._test_dsm_entries() WHERE name LIKE 'sift_col_dict_ring%'")
 diag "after $CONNS concurrent sessions: errs=$errs mismatches=$mismatches max_cache_kb=${max_cache_kb}kB max_rss_delta=${max_rss_delta_kb}kB pools=[$mid_pools]"
 
 check "$CONNS concurrent sessions completed with 0 errors (errs=$errs)" test "$errs" -eq 0
 check "all $CONNS concurrent sessions matched PG SeqScan exactly on facts and facts_tbl (mismatches=$mismatches)" test "$mismatches" -eq 0
-check "sift.shared_memory_pools() used_bytes <= limit_bytes across all sessions (over=$shm_over, post=$post_shm_over)" \
-	test "$shm_over" -eq 0 -a "${post_shm_over:-1}" -eq 0
+check "live and peak bytes stayed within each pool share with the dictionary ring present (over=$shm_over, post=$post_shm_over, rings=$dict_ring)" \
+	test "$shm_over" -eq 0 -a "${post_shm_over:-1}" -eq 0 -a "$dict_ring" -eq 1
 check "per-session 'sift cache%' stayed within 2.5x backend_cache_kb (${max_cache_kb}kB <= ${CACHE_CEIL_KB}kB)" \
 	test "$max_cache_kb" -le "$CACHE_CEIL_KB"
 

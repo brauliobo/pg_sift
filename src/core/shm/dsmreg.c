@@ -307,7 +307,7 @@ sub_fixed_entry(const DirEnt *e, const char *build, uint64 deferred[SIFT_SHM_NPO
 	{
 		SiftShmPoolId pool = sift_shm_fixed_pool(e->name);
 
-		if (pool < SIFT_SHM_NPOOL && !sift_shm_fixed_sub_locked(pool, e->size) && deferred != NULL)
+		if (pool < SIFT_SHM_NPOOL && !sift_shm_release_locked(pool, e->size) && deferred != NULL)
 			deferred[pool] += e->size;
 	}
 }
@@ -319,7 +319,7 @@ apply_fixed_deferred(const char *name, const uint64 deferred[SIFT_SHM_NPOOL])
 		return;
 	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
 		if (deferred[p] > 0)
-			sift_shm_fixed_sub((SiftShmPoolId) p, deferred[p]);
+			sift_shm_release_shared((SiftShmPoolId) p, deferred[p]);
 }
 
 static dsa_area *
@@ -515,23 +515,26 @@ create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmI
 }
 
 static void *
-dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 retention)
+dsm_try_once(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 retention, SiftShmPressure *pressure)
 {
 	Dir		   *d = dir_get();
 	const char *build = sift_dsm_code_id();
 	SiftShmPoolId fixed_pool = sift_shm_fixed_pool(name);
 	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	MemoryContext cx;
-	dsm_segment *seg = NULL;
+	dsm_segment *volatile seg = NULL;
+	volatile bool charged = false;
 	DirEnt	   *e;
 	uint32		holdoff;
 	bool		exclusive;
 
+	if (pressure != NULL)
+		pressure->bytes = 0;
 	if (d == NULL)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
 	if (fixed_pool < SIFT_SHM_NPOOL)
-		sift_shm_fixed_prepare();
+		sift_shm_budget_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	e = dir_find(d, name, build, first_size ? 0 : size);
 	exclusive = e == NULL || dsm_find_mapping(e->handle) == NULL;
@@ -560,12 +563,19 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 r
 				why = "the directory of the shared tables is full";
 				why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
 			}
-			else if ((seg = create_entry(e, name, build, size, init, retention)) != NULL && fixed_pool < SIFT_SHM_NPOOL)
-				sift_shm_fixed_add_locked(fixed_pool, size);
+			else if (fixed_pool == SIFT_SHM_NPOOL || (charged = sift_shm_reserve_locked(fixed_pool, size, pressure)))
+				seg = create_entry(e, name, build, size, init, retention);
+			else
+			{
+				why = "the shared memory pool has insufficient budget for the table";
+				why_hint = "Increase sift.shared_cache_kb to give the pool more room.";
+			}
 		}
 	}
 	PG_FINALLY();
 	{
+		if (charged && seg == NULL)
+			sift_shm_release_locked(fixed_pool, size);
 		MemoryContextSwitchTo(cx);
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(AddinShmemInitLock);
@@ -573,6 +583,21 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 r
 	PG_END_TRY();
 	apply_fixed_deferred(name, deferred);
 	return seg != NULL ? dsm_segment_address(seg) : NULL;
+}
+
+static void *
+dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 retention)
+{
+	SiftShmPressure pressure;
+
+	do
+	{
+		void	   *ptr = dsm_try_once(name, size, init, first_size, retention, &pressure);
+
+		if (pressure.bytes == 0)
+			return ptr;
+	} while (sift_shm_evict(pressure.pool, pressure.bytes) > 0);
+	return dsm_try_once(name, size, init, first_size, retention, NULL);
 }
 
 void *
@@ -610,7 +635,7 @@ sift_dsm_unmap(const char *name, Size size)
 	if (d == NULL)
 		return;
 	if (sift_shm_fixed_pool(name) < SIFT_SHM_NPOOL)
-		sift_shm_fixed_prepare();
+		sift_shm_budget_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 	if ((e = dir_find(d, name, build, size)) != NULL && (seg = dsm_find_mapping(e->handle)) != NULL)
 	{

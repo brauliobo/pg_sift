@@ -2,7 +2,7 @@
  * core/shm/budget.h - the one budget of the dynamic shared memory the extension keeps for all the backends of a server.
  *
  * sift.shared_cache_kb caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares at creation.
- * Reservations are charged to their pool and to the common limit, so each pool can use bytes that the other pools have not reserved.
+ * Reservations are charged to their pool's share and the common limit, including fixed DSM segments.
  * A backend takes small requests (under SIFT_SHM_BATCH_BYTES) from a credit it draws from the ledger a batch at a time: they touch no shared counter, and the credit goes back at the end of the transaction or backend exit.
  */
 #ifndef SIFT_SHMBUDGET_H
@@ -35,9 +35,10 @@ typedef enum SiftMemAdmitState
 	SIFT_ADMIT_DENY = 2			/* >= 100% hard limit: refuse/backpressure before OOM */
 } SiftMemAdmitState;
 
-/* Cross-pool eviction hook registered by unified block cache and shared caches. */
-typedef Size (*SiftShmEvictFn) (Size target_bytes);
+/* SIFT_SHM_NPOOL requests eviction across all pools. */
+typedef Size (*SiftShmEvictFn) (SiftShmPoolId pool, Size target_bytes);
 extern void sift_shm_register_evictor(SiftShmEvictFn fn);
+extern Size sift_shm_evict(SiftShmPoolId pool, Size target_bytes);
 
 extern Size sift_shm_server_memory_limit(void);
 extern Size sift_shm_server_memory_used(void);
@@ -52,7 +53,7 @@ extern void sift_shm_backend_cache_note(int64 delta);
 /* the bytes a pool is sized at: its share of the limit */
 extern Size sift_shm_pool_bytes(SiftShmPoolId pool);
 
-/* Takes bytes for a pool from the common limit. */
+/* Takes bytes within the pool's share and the common limit. */
 extern bool sift_shm_reserve(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_release(SiftShmPoolId pool, Size bytes);
 
@@ -101,12 +102,16 @@ sift_shm_fixed_pool(const char *name)
 	return SIFT_SHM_NPOOL;
 }
 
-/* Fixed DSM ring accounting (maintained atomically under AddinShmemInitLock by col/dsmreg.c on create/destroy). */
-extern void sift_shm_fixed_prepare(void);
-extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
-extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
-extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
-extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
+typedef struct SiftShmPressure
+{
+	SiftShmPoolId pool;
+	Size		bytes;
+} SiftShmPressure;
+
+/* DSM creation reserves under the directory lock and handles eviction after releasing it. */
+extern void sift_shm_budget_prepare(void);
+extern bool sift_shm_reserve_locked(SiftShmPoolId pool, Size bytes, SiftShmPressure *pressure);
+extern bool sift_shm_release_locked(SiftShmPoolId pool, Size bytes);
 
 /*
  * Multiplexed SHM exit registration for all Sift subsystems.

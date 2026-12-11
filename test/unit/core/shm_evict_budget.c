@@ -222,8 +222,9 @@ test_fixed_ring_accounting(void)
 	sift_shared_cache_kb = 4096;	/* 4 MiB total */
 	fake_dict_ring_bytes = sift_shm_pool_bytes(SIFT_SHM_COL_DICT);	/* 42% = 1761607 B */
 	fake_leaf_ring_bytes = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);	/* 16% = 671088 B */
-	sift_shm_fixed_add(SIFT_SHM_COL_DICT, fake_dict_ring_bytes);
-	sift_shm_fixed_add(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes);
+	sift_shm_budget_prepare();
+	SIFT_CHECK(sift_shm_reserve_locked(SIFT_SHM_COL_DICT, fake_dict_ring_bytes, NULL));
+	SIFT_CHECK(sift_shm_reserve_locked(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes, NULL));
 
 	dsm_list_calls = 0;
 	sift_shm_pool_stat(SIFT_SHM_COL_DICT, &dict_st);
@@ -256,8 +257,8 @@ test_fixed_ring_accounting(void)
 				"fixed-ring accounting must never call sift_dsm_list() (got %llu)",
 				(unsigned long long) dsm_list_calls);
 
-	sift_shm_fixed_sub(SIFT_SHM_COL_DICT, fake_dict_ring_bytes);
-	sift_shm_fixed_sub(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes);
+	SIFT_CHECK(sift_shm_release_locked(SIFT_SHM_COL_DICT, fake_dict_ring_bytes));
+	SIFT_CHECK(sift_shm_release_locked(SIFT_SHM_COL_LEAF, fake_leaf_ring_bytes));
 	fake_dict_ring_bytes = 0;
 	fake_leaf_ring_bytes = 0;
 	SIFT_CHECKF(sift_shm_total_bytes() == 0,
@@ -274,7 +275,7 @@ test_manifest_eviction_tight_budget(void)
 	int			published = 0;
 	const int	nrels = 24;
 
-	sift_shared_cache_kb = 256;	/* 256 KiB total; each 800-part snapshot is ~32 KiB -> at most ~7 fit */
+	sift_shared_cache_kb = 256;	/* 256 KiB total; the manifest share holds four ~25 KiB snapshots. */
 	fake_dict_ring_bytes = 0;
 	fake_leaf_ring_bytes = 0;
 
@@ -312,21 +313,18 @@ test_manifest_eviction_tight_budget(void)
 	SIFT_CHECKF(st_after.evictions > st_before.evictions,
 				"tight budget must record snapshot evictions (before=%llu, after=%llu)",
 				(unsigned long long) st_before.evictions, (unsigned long long) st_after.evictions);
-	SIFT_CHECKF(st_after.snap_bytes <= sift_shm_limit_bytes(),
-				"live snap_bytes (%llu) must stay within shared_cache_kb (%zu)",
-				(unsigned long long) st_after.snap_bytes, sift_shm_limit_bytes());
+	SIFT_CHECK(st_after.snap_bytes <= sift_shm_pool_bytes(SIFT_SHM_MANIFEST));
 	SIFT_CHECKF(st_after.snaps_live > 0 && st_after.snaps_live < (uint32) nrels,
 				"eviction must keep working set within budget (snaps_live=%u)", st_after.snaps_live);
 
 	{
-		Size		limit = sift_shm_limit_bytes();
-		bool		borrowed = sift_shm_reserve_shared(SIFT_SHM_COL_DICT, limit);
+		Size		limit = sift_shm_pool_bytes(SIFT_SHM_COL_DICT);
 
-		SIFT_CHECKF(borrowed, "dictionary pressure can reclaim the manifest pool");
-		sift_shm_manifest_stats(&st_after);
-		SIFT_CHECK(st_after.snap_bytes == 0 && st_after.snaps_live == 0);
-		if (borrowed)
-			sift_shm_release_shared(SIFT_SHM_COL_DICT, limit);
+		SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_COL_DICT, limit));
+		SIFT_CHECK(!sift_shm_reserve_shared(SIFT_SHM_COL_DICT, 1));
+		sift_shm_manifest_stats(&st_before);
+		SIFT_CHECK(st_before.snaps_live == st_after.snaps_live);
+		sift_shm_release_shared(SIFT_SHM_COL_DICT, limit);
 	}
 
 	for (int i = 0; i < nrels; i++)
@@ -344,10 +342,12 @@ test_manifest_eviction_tight_budget(void)
 static Size evictable_bytes;
 
 static Size
-evict_one_chunk(Size target)
+evict_one_chunk(SiftShmPoolId pool, Size target)
 {
 	Size		freed = Min(evictable_bytes, Min(target, (Size) 64 * 1024));
 
+	if (pool != SIFT_SHM_COL_DICT && pool != SIFT_SHM_NPOOL)
+		return 0;
 	evictable_bytes -= freed;
 	sift_shm_release_shared(SIFT_SHM_COL_DICT, freed);
 	return freed;
@@ -356,21 +356,16 @@ evict_one_chunk(Size target)
 static void
 test_retry_partial_evictions(void)
 {
-	const Size held = 240 * 1024;
-	const Size need = 128 * 1024;
-	bool		reserved;
+	Size		limit;
 
 	sift_shared_cache_kb = 256;
+	limit = sift_shm_pool_bytes(SIFT_SHM_COL_DICT);
 	sift_shm_register_evictor(evict_one_chunk);
-	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_COL_DICT, held));
-	evictable_bytes = held;
-	reserved = sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
-	SIFT_CHECKF(reserved, "a reservation succeeds when multiple eviction passes make room");
-	SIFT_CHECK(sift_shm_total_bytes() <= sift_shm_limit_bytes());
-	if (reserved)
-		sift_shm_release_shared(SIFT_SHM_MANIFEST, need);
-	sift_shm_release_shared(SIFT_SHM_COL_DICT, evictable_bytes);
-	evictable_bytes = 0;
+	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_COL_DICT, limit));
+	evictable_bytes = limit;
+	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_COL_DICT, limit));
+	SIFT_CHECK(evictable_bytes == 0 && sift_shm_total_bytes() == limit);
+	sift_shm_release_shared(SIFT_SHM_COL_DICT, limit);
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 }
 
@@ -390,8 +385,6 @@ test_block_eviction_pool_counters(void)
 	const uint8 data[128] = {0};
 	SiftShmPoolStat before[lengthof(samples)];
 	SiftShmBlockCacheStats stats;
-	Size		limit = sift_shm_limit_bytes();
-	bool		reserved;
 
 	for (int i = 0; i < lengthof(samples); i++)
 	{
@@ -402,8 +395,7 @@ test_block_eviction_pool_counters(void)
 		SIFT_CHECK(sift_shm_block_cache_put(&key, data, sizeof(data), 0, 0, NULL));
 	}
 
-	reserved = sift_shm_reserve_shared(SIFT_SHM_MANIFEST, limit);
-	SIFT_CHECK(reserved);
+	SIFT_CHECK(sift_shm_evict(SIFT_SHM_NPOOL, sift_shm_limit_bytes()) > 0);
 	for (int i = 0; i < lengthof(samples); i++)
 	{
 		SiftShmPoolStat after;
@@ -413,9 +405,43 @@ test_block_eviction_pool_counters(void)
 	}
 	sift_shm_block_cache_stats(&stats);
 	SIFT_CHECK(stats.evictions == lengthof(samples) && stats.live_entries == 0);
-	if (reserved)
-		sift_shm_release_shared(SIFT_SHM_MANIFEST, limit);
 	bc_area_leave(0, (Datum) 0);
+	SIFT_CHECK(sift_shm_total_bytes() == 0);
+}
+
+static void
+test_per_pool_admission(void)
+{
+	static const SiftShmBlockKind kinds[SIFT_SHM_NPOOL] = {
+		[SIFT_SHM_MANIFEST] = SIFT_SHM_BLK_CHUNK,
+		[SIFT_SHM_COL_DICT] = SIFT_SHM_BLK_DICT,
+		[SIFT_SHM_COL_LEAF] = SIFT_SHM_BLK_ZONE_MAP
+	};
+	const RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = 55001};
+	const uint8 data[128] = {0};
+
+	for (int pool = 0; pool < SIFT_SHM_NPOOL; pool++)
+	{
+		SiftShmBlockKey key;
+
+		sift_shm_block_key_init(&key, &loc, 1, 0, 0, kinds[pool], 0);
+		SIFT_CHECK(sift_shm_block_cache_put(&key, data, sizeof(data), 0, 0, NULL));
+	}
+	for (int pool = 0; pool < SIFT_SHM_NPOOL; pool++)
+	{
+		Size		limit = sift_shm_pool_bytes(pool);
+		SiftShmPoolStat stat;
+		SiftShmBlockCacheStats blocks;
+
+		SIFT_CHECK(sift_shm_reserve_shared(pool, limit));
+		SIFT_CHECK(!sift_shm_reserve_shared(pool, 1));
+		sift_shm_pool_stat(pool, &stat);
+		sift_shm_block_cache_stats(&blocks);
+		SIFT_CHECK(stat.used_bytes == limit);
+		SIFT_CHECK(blocks.live_entries == SIFT_SHM_NPOOL - pool - 1);
+		sift_shm_release_shared(pool, limit);
+	}
+	sift_shm_block_cache_invalidate_rel(&loc);
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 }
 
@@ -434,7 +460,7 @@ test_manifest_victim_probes(int occupancy)
 	}
 	pg_atomic_write_u32(&table->evict_hand, 8171);
 	manifest_evict_probes = 0;
-	SIFT_CHECK(sift_shm_manifest_evict_bytes(1) > 0);
+	SIFT_CHECK(sift_shm_manifest_evict_bytes(SIFT_SHM_MANIFEST, 1) > 0);
 	fprintf(stderr, "manifest occupancy=%d probes=%u\n", occupancy, manifest_evict_probes);
 	SIFT_CHECKF(manifest_evict_probes == occupancy, "one probe per occupied slot");
 	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == occupancy - 1);
@@ -465,13 +491,13 @@ test_block_victim_probes(int occupancy, int expected)
 		}
 	}
 	bc_evict_probes = 0;
-	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, 1) == 0);
+	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, SIFT_SHM_MANIFEST, 1) == 0);
 	fprintf(stderr, "block occupancy=%d probes=%u\n", occupancy, bc_evict_probes);
 	SIFT_CHECKF(bc_evict_probes == expected, "bounded probes per shard lock");
 	pg_atomic_write_u64(&((BcEntry *) dsa_get_address(bc_area, pins[resume].entry_dp))->last_tick, 0);
 	sift_shm_block_cache_unpin(&pins[resume]);
 	bc_evict_probes = 0;
-	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, 1) > 0);
+	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, SIFT_SHM_MANIFEST, 1) > 0);
 	fprintf(stderr, "block occupancy=%d resumed probes=%u\n", occupancy, bc_evict_probes);
 	SIFT_CHECKF(bc_evict_probes == 1, "the next pass resumes at the clock cursor");
 	for (int i = 0; i < occupancy; i++)
@@ -490,6 +516,7 @@ main(void)
 	test_retry_partial_evictions();
 	sift_shm_block_cache_init();
 	test_block_eviction_pool_counters();
+	test_per_pool_admission();
 	test_manifest_victim_probes(8);
 	test_manifest_victim_probes(48);
 	test_block_victim_probes(8, 16);

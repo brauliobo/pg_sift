@@ -164,7 +164,7 @@ static void
 lshm_init(SIFT_DSM_INIT_ARGS)
 {
 	Lshm	   *s = ptr;
-	Size		total = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);
+	Size		total = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF) - offsetof(Lshm, data);
 	int			ns = lshm_shard_count(total);
 	Size		per_shard = total / (Size) ns;
 
@@ -205,11 +205,13 @@ lshm_init(SIFT_DSM_INIT_ARGS)
 static Lshm *
 lshm_get(void)
 {
-	if (sift_shm_pool_bytes(SIFT_SHM_COL_LEAF) == 0 || lshm_failed)
+	Size		bytes = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);
+
+	if (bytes <= offsetof(Lshm, data) || lshm_failed)
 		return NULL;
 	if (lshm == NULL)
 	{
-		lshm = sift_dsm_attach(LSHM_NAME, offsetof(Lshm, data) + sift_shm_pool_bytes(SIFT_SHM_COL_LEAF), lshm_init, &lshm_failed,
+		lshm = sift_dsm_attach(LSHM_NAME, bytes, lshm_init, &lshm_failed,
 							   "the statistics of the column indexes", "sift.shared_cache_kb", false);
 		if (lshm != NULL)
 			sift_tranche_register(lshm->tranche, LSHM_TRANCHE);

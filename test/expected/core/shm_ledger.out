@@ -61,13 +61,11 @@ SELECT pg_temp.held() = 0 AS credit_returned_on_abort;
  t
 (1 row)
 
-SELECT sift._test_shm_reserve(2, 1000000) AS borrows_past_leaf_share;
- borrows_past_leaf_share 
--------------------------
- t
-(1 row)
-
-SELECT pg_temp.held() = 1000000 AS charged_to_leaf;
+SELECT NOT sift._test_shm_reserve(2, 1000000) AS refuses_past_leaf_share \gset
+SELECT sift._test_shm_reserve(2, 524288) AS reserves_within_leaf_share \gset
+\echo :refuses_past_leaf_share :reserves_within_leaf_share
+t t
+SELECT pg_temp.held() = 524288 AS charged_to_leaf;
  charged_to_leaf 
 -----------------
  t
@@ -85,7 +83,7 @@ SELECT NOT sift._test_shm_reserve(1, 100000) AS refuses_past_total;
  t
 (1 row)
 
-SELECT sift._test_shm_release(2, 1000000);
+SELECT sift._test_shm_release(2, 524288);
  _test_shm_release 
 -------------------
  
