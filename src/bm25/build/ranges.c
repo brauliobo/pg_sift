@@ -53,7 +53,7 @@ plan_runs(SiftBuildShared *shared)
 	for (int i = 0; i < rg->nruns; i++)
 	{
 		runs[i] = palloc0(sizeof(SiftRun));
-		runs[i]->fileset = &shared->fileset;
+		runs[i]->fileset = &shared->fileset.fs;
 		runs[i]->worker = rg->run[i].worker;
 		runs[i]->id = rg->run[i].id;
 		runs[i]->trailer = rg->run[i].trailer;
@@ -331,8 +331,9 @@ send_chunk(RangeSend *send)
 }
 
 static void
-send_bytes(RangeSend *send, const void *data, Size len)
+send_bytes(void *arg, const void *data, Size len)
 {
+	RangeSend *send = arg;
 	const char *src = data;
 
 	while (len > 0)
@@ -349,7 +350,7 @@ send_bytes(RangeSend *send, const void *data, Size len)
 }
 
 static void
-send_term(void *arg, const char *term, int len, const SiftTermInfo *info, const uint8 *blob)
+send_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 {
 	RangeSend  *send = arg;
 	uint8		bytes = len;
@@ -357,9 +358,7 @@ send_term(void *arg, const char *term, int len, const SiftTermInfo *info, const 
 	send_bytes(send, &bytes, 1);
 	send_bytes(send, term, len);
 	send_bytes(send, info, sizeof(*info));
-	if (blob)
-		send_bytes(send, blob, info->post_len);
-	else if (info->flags & SIFT_TERM_POS)
+	if ((info->flags & (SIFT_TERM_INLINE | SIFT_TERM_POS)) == (SIFT_TERM_INLINE | SIFT_TERM_POS))
 		send_bytes(send, info->inline_pos, info->pos_len);
 }
 
@@ -403,13 +402,14 @@ stream_ranges(SiftBuildShared *shared, Relation index, dsm_segment *seg)
 	mq = range_queue(shared, worker);
 	shm_mq_set_sender(mq, MyProc);
 	send = (RangeSend) {.mq = shm_mq_attach(mq, seg, NULL)};
-	for (int i = worker; i < rg->nranges; i += rg->stream_workers)
+	for (int i = worker; i < rg->nranges; i += rg->writers)
 	{
 		MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift resident range");
 		MemoryContext old = MemoryContextSwitchTo(cxt);
-		SiftSegmentWriter *rw = sift_segw_begin_emit(send_term, &send, &rg->ref, cxt, shared->f21);
+		SiftStreamWriter *sw = sift_sw_begin_emit(send_bytes, &send);
+		SiftSegmentWriter *rw = sift_segw_begin_emit(sw, send_term, &send, &rg->ref, cxt, shared->f21);
 
-		write_terms(shared, index, i, rw, rg->stream_budget);
+		write_terms(shared, index, i, rw, rg->writer_mem);
 		send_bytes(&send, "", 1);
 		if (send.used > 0)
 			send_chunk(&send);
@@ -442,7 +442,7 @@ receive_ranges(SiftBuildShared *shared, RangeRecv *recv, SiftSegmentWriter *sw)
 
 	for (int i = 0; i < rg->nranges; i++)
 	{
-		RangeRecv  *r = &recv[i % rg->stream_workers];
+		RangeRecv  *r = &recv[i % rg->writers];
 		uint8		len;
 
 		recv_bytes(r, &len, 1);
@@ -460,8 +460,8 @@ receive_ranges(SiftBuildShared *shared, RangeRecv *recv, SiftSegmentWriter *sw)
 			recv_bytes(r, &len, 1);
 		}
 	}
-	wait_for(shared, streams_done, rg->stream_workers);
-	for (int w = 0; w < rg->stream_workers; w++)
+	wait_for(shared, streams_done, rg->writers);
+	for (int w = 0; w < rg->writers; w++)
 		shm_mq_detach(recv[w].mq);
 }
 
@@ -479,21 +479,20 @@ sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_s
 	}
 	for (;;)
 	{
-		int			gen, stream_workers;
+		int			gen;
+		bool		writer, stream;
 
 		wait_for(shared, news, seen);
 		SpinLockAcquire(&shared->mutex);
 		gen = rg->gen;
-		stream_workers = rg->stream_workers;
+		writer = ParallelWorkerNumber < rg->writers;
+		stream = rg->stream;
 		SpinLockRelease(&shared->mutex);
 		if (gen == seen)
 			return;
-		if (stream_workers > 0)
-		{
-			if (ParallelWorkerNumber < stream_workers)
-				stream_ranges(shared, index, seg);
-		}
-		else
+		if (writer && stream)
+			stream_ranges(shared, index, seg);
+		else if (writer)
 		{
 			write_ranges(shared, index, gen);
 			if (claim_fst(shared, gen))
@@ -543,7 +542,7 @@ stitch(SiftBuildShared *shared, SiftSegmentWriter *sw, int gen, int i)
 
 /* Gives the plan, cut at ncuts terms, to the participants; the average length of the docs of the group is in rg->ref */
 void
-sift_ranges_publish(SiftBuildShared *shared, int ncuts, int stream_workers)
+sift_ranges_publish(SiftBuildShared *shared, int ncuts, int writers, bool stream)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 
@@ -560,8 +559,9 @@ sift_ranges_publish(SiftBuildShared *shared, int ncuts, int stream_workers)
 	rg->next = 0;
 	rg->nranges = ncuts + 1;
 	rg->fst_claimed = rg->fst_finished = false;
-	rg->stream_workers = stream_workers;
-	rg->external_fst = fst && stream_workers == 0;
+	rg->writers = writers;
+	rg->stream = stream;
+	rg->external_fst = fst && !stream;
 	rg->stream_done = 0;
 	MemSet(rg->range, 0, sizeof(rg->range));
 	SpinLockRelease(&shared->mutex);
@@ -632,7 +632,7 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 #endif
 			stitch(shared, sw, g, next++);
 		}
-		else if (budget > 0 && !range_taken(shared, next) && (i = take_range(shared, g)) >= 0)
+		else if (budget > 0 && budget >= rg->writer_mem && !range_taken(shared, next) && (i = take_range(shared, g)) >= 0)
 			write_one(shared, index, g, i, budget);
 		else
 			wait_for(shared, range_fin, next);
@@ -661,7 +661,7 @@ runs_score_ref(SiftScoreRef ref, SiftRun **runs, int nruns)
 	{
 		docs += runs[i]->ndocs;
 		dl += runs[i]->sum_dl;
-		for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+		for (int f = 0; f < runs[i]->nfields; f++)
 			fdl[f] += runs[i]->sum_fdl[f];
 	}
 	ref.avgdl = (float4) ((double) dl / docs);
@@ -674,21 +674,17 @@ runs_score_ref(SiftScoreRef ref, SiftRun **runs, int nruns)
 	return ref;
 }
 
+/* The workers that write ranges at once, each holding the run readers and a term's keys, raw positions and encoding buffers */
 static int
-admit_streams(BuildState *bs, SiftRun **runs, int nruns, Size *budget)
+admit_writers(BuildState *bs, SiftRun **runs, int nruns)
 {
 	int			workers = bs->pcxt->nworkers_launched;
-	Size		pool = bs->shared->budget * (Size) workers;
-	Size		readers = sift_runs_reader_mem(nruns);
 	uint64		blob = 0;
 
 	for (int i = 0; i < nruns; i++)
 		blob += runs[i]->maxblob;
-	/* The keys, raw positions, encoded posting and handoff copy can overlap. */
-	if (blob > pool / 4 || readers >= pool)
-		return 0;
-	*budget = readers + 4 * blob;
-	return Min(workers, pool / *budget);
+	bs->shared->ranges.writer_mem = sift_runs_reader_mem(nruns) + 4 * blob;
+	return Min(workers, bs->shared->budget * (Size) workers / bs->shared->ranges.writer_mem);
 }
 
 /* False before writing when the runs cannot be split within the reader and encoder budget. */
@@ -700,16 +696,16 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 	SiftTermCut *cuts = rg->cut;
 	SiftSegmentWriter *sw;
 	int			ncuts;
-	int			stream_workers = 0;
+	int			writers;
 	MemoryContext cxt;
 
 	if (nruns > MAX_MERGE_FANIN || !sift_runs_splittable(runs, nruns))
 		return false;
-	if (!spool && (stream_workers = admit_streams(bs, runs, nruns, &rg->stream_budget)) == 0)
+	if ((writers = admit_writers(bs, runs, nruns)) == 0)
 		return false;
 	/* the plan is read by the workers once it has a gen: nothing of the last group is still in use */
 	ncuts = sift_runs_cuts(runs, nruns, shared->budget, TEST_KNOB(sift_test_range_bytes, RANGE_BYTES),
-						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (spool ? shared->nparticipants : stream_workers)), cuts);
+						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (spool ? shared->nparticipants : writers)), cuts);
 	if (ncuts == 0)
 		return false;
 	for (int i = 0; i < nruns; i++)
@@ -723,7 +719,7 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 	rg->nsegs = 0;
 	rg->ref = runs_score_ref(bs->ref, runs, nruns);
 	if (spool && !bs->attr_layout)
-		sift_ranges_publish(shared, ncuts, 0);
+		sift_ranges_publish(shared, ncuts, writers, false);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
 	sw = sift_runs_write_docs(runs, nruns, shared->budget * (Size) shared->nparticipants,
 							  bs->wt, gen, &bs->ref, cxt, progress_segment, bs);
@@ -732,9 +728,9 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 		ParallelContext *pcxt = bs->pcxt;
 		RangeRecv  *recv;
 
-		stream_workers = Min(stream_workers, ncuts + 1);
-		recv = MemoryContextAllocZero(cxt, stream_workers * sizeof(*recv));
-		for (int w = 0; w < stream_workers; w++)
+		writers = Min(writers, ncuts + 1);
+		recv = MemoryContextAllocZero(cxt, writers * sizeof(*recv));
+		for (int w = 0; w < writers; w++)
 		{
 			shm_mq	   *mq = shm_mq_create(range_queue(shared, w), RANGE_QUEUE_BYTES);
 
@@ -742,7 +738,7 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 			recv[w].mq = shm_mq_attach(mq, pcxt->seg, pcxt->worker[w].bgwhandle);
 		}
 		sift_segw_finish_docs(sw);
-		sift_ranges_publish(shared, ncuts, stream_workers);
+		sift_ranges_publish(shared, ncuts, writers, true);
 		receive_ranges(shared, recv, sw);
 		sift_runs_close(runs, nruns);
 		sift_segw_finish(sw, entry);
@@ -752,7 +748,7 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 		if (bs->attr_layout)
 		{
 			sift_segw_finish_docs(sw);
-			sift_ranges_publish(shared, ncuts, 0);
+			sift_ranges_publish(shared, ncuts, writers, false);
 		}
 		sift_ranges_stitch(shared, bs->index, sw, entry);
 		sift_runs_close(runs, nruns);

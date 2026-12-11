@@ -7,33 +7,48 @@
 #include "core/cmp.h"
 #include "bm25/runs/int.h"
 
-static void batch_to_run(Batch *bt);
-
-#define BATCH_POS_KEEP	(256 * 1024)
-
 void
 batch_flush(Batch *bt)
 {
-	if (bt->n && bt->run)
-		batch_to_run(bt);
-	else if (bt->n)
+	if (bt->n)
 		sift_postw_add(bt->pw, bt->keys, bt->tf, bt->dl, bt->n, bt->haspos ? bt->pos : NULL, bt->plen);
 	bt->n = 0;
-	bt->termpos += bt->poslen;
 	bt->poslen = 0;
-	/* the position records of one giant document must not stay for the rest of the merge */
-	if (bt->poscap > BATCH_POS_KEEP)
+}
+
+static void
+put_run_posting(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 len)
+{
+	io_varint(bt->run, (key - bt->prev) << 1 | (tf > 1));
+	if (tf > 1)
+		io_put(bt->run, &tf, 1);
+	io_varint(bt->run, dl);
+	if (bt->haspos)
 	{
-		pfree(bt->pos);
-		bt->pos = NULL;
-		bt->poscap = 0;
+		io_put(bt->run, rec, len);
+		bt->termpos += len;
 	}
+	bt->prev = key;
 }
 
 /* rec / len: the posting's position record, ignored unless the term has positions */
 void
 batch_put(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 len)
 {
+	if (bt->run)
+	{
+		put_run_posting(bt, key, tf, dl, rec, len);
+		return;
+	}
+	if (bt->haspos && bt->poslen + len > bt->pos_limit)
+	{
+		batch_flush(bt);
+		if (len > bt->pos_limit)
+		{
+			sift_postw_add(bt->pw, &key, &tf, &dl, 1, rec, &len);
+			return;
+		}
+	}
 	bt->keys[bt->n] = key;
 	bt->tf[bt->n] = tf;
 	bt->dl[bt->n] = dl;
@@ -41,36 +56,16 @@ batch_put(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 
 	{
 		if (bt->poslen + len > bt->poscap)
 		{
-			bt->poscap = Max(bt->poslen + len, Max((Size) 8192, bt->poscap * 2));
-			/* check-memory: allow bounded by one posting's position record plus BATCH_POS_KEEP */
+			bt->poscap = Min(bt->pos_limit, Max(bt->poslen + len, Max((Size) BLCKSZ, bt->poscap * 2)));
+			/* check-memory: allow bounded by the posting batch budget */
 			SIFT_REGROW_HUGE_IN(CurrentMemoryContext, bt->pos, bt->poscap);
 		}
 		memcpy(bt->pos + bt->poslen, rec, len);
 		bt->plen[bt->n] = len;
 		bt->poslen += len;
 	}
-	if (++bt->n == BATCH || bt->poslen >= BATCH_POS_KEEP / 2)
+	if (++bt->n == BATCH)
 		batch_flush(bt);
-}
-
-/* The postings of the batch in the run format (see spill_to) */
-static void
-batch_to_run(Batch *bt)
-{
-	Size		off = 0;
-
-	for (int k = 0; k < bt->n; bt->prev = bt->keys[k++])
-	{
-		io_varint(bt->run, (bt->keys[k] - bt->prev) << 1 | (bt->tf[k] > 1));
-		if (bt->tf[k] > 1)
-			io_put(bt->run, &bt->tf[k], 1);
-		io_varint(bt->run, bt->dl[k]);
-		if (bt->haspos)
-		{
-			io_put(bt->run, bt->pos + off, bt->plen[k]);
-			off += bt->plen[k];
-		}
-	}
 }
 
 static void
@@ -209,10 +204,43 @@ act_down(RunReader **act, int n, int i)
  * the keys of its two children.
  */
 static void
+merge_posting(Batch *bt, RunReader *r, uint8 *buf, Size cap)
+{
+	if (r->sc || !bt->haspos)
+	{
+		batch_put(bt, r->pkey, r->ptf, r->pdl, r->prec, r->prlen);
+		return;
+	}
+	Size n = runs_post_read(r, buf, cap);
+
+	if (!r->pos_left)
+	{
+		batch_put(bt, r->pkey, r->ptf, r->pdl, buf, n);
+		return;
+	}
+	if (bt->run)
+	{
+		put_run_posting(bt, r->pkey, r->ptf, r->pdl, buf, n);
+		while ((n = runs_post_read(r, buf, cap)) > 0)
+		{
+			io_put(bt->run, buf, n);
+			bt->termpos += n;
+			CHECK_FOR_INTERRUPTS();
+		}
+	}
+	else
+	{
+		batch_flush(bt);
+		sift_postw_add_source(bt->pw, r->pkey, r->ptf, r->pdl, buf, n, runs_post_read, r);
+	}
+}
+
+static void
 merge_postings(Batch *bt, RunReader **cur, int n, RunReader **act)
 {
 	int			live = 0;
 	bool		heap;
+	uint8		pos[BLCKSZ];
 
 	for (int i = 0; i < n; i++)
 	{
@@ -244,7 +272,7 @@ merge_postings(Batch *bt, RunReader **cur, int n, RunReader **act)
 		r = act[m];
 		for (;;)
 		{
-			batch_put(bt, r->pkey, r->ptf, r->pdl, r->prec, r->prlen);
+			merge_posting(bt, r, pos, sizeof(pos));
 			if (!runs_post_next(r))
 			{
 				act[m] = act[--live];
@@ -270,6 +298,7 @@ runs_merge_terms(RunReader *rd, int nruns, bool positions, MergeOut *mo, const S
 	uint32		nterms = 0;
 
 	bt->run = mo->sw ? NULL : &mo->io;
+	bt->pos_limit = batch_pos_limit(mo->budget);
 	for (int i = 0; i < nruns; i++)
 		if (rd[i].len)
 			binaryheap_add_unordered(heap, PointerGetDatum(&rd[i]));

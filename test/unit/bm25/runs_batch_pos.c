@@ -86,9 +86,7 @@ put_large_records(void *arg)
 	for (int i = 0; i < NPOST; i++)
 	{
 		batch_put(&bt, i + 1, 1, 1, rec, REC_LEN);
-		SIFT_CHECKF(bt.poscap <= 2 * REC_LEN + BATCH_POS_KEEP, "the batch holds %zu bytes of positions after %d postings", bt.poscap, i + 1);
-		if (bt.poscap > 2 * REC_LEN + BATCH_POS_KEEP)
-			return;
+		SIFT_CHECKF(bt.poscap <= bt.pos_limit, "the batch holds %zu bytes of positions after %d postings", bt.poscap, i + 1);
 	}
 	batch_flush(&bt);
 }
@@ -99,6 +97,7 @@ main(void)
 	uint8	   *rec = calloc(1, REC_LEN);
 
 	bt.haspos = true;
+	bt.pos_limit = batch_pos_limit(1024 * 1024);
 	SIFT_CHECKF(pgshim_try(put_large_records, rec), "the batch failed: %s", pgshim_errmsg);
 	SIFT_CHECKF(written == NPOST && written_pos == (Size) NPOST * REC_LEN, "%lld postings with %zu bytes of positions reached the writer",
 				(long long) written, written_pos);

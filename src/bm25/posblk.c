@@ -211,6 +211,244 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 		pfree(gap);
 }
 
+static inline uint64
+ckpt_read_one(BufFile *f, bool fmt64)
+{
+	uint64		v64 = 0;
+	uint32		v32 = 0;
+
+	if (fmt64)
+	{
+		BufFileReadExact(f, &v64, sizeof(v64));
+		return v64;
+	}
+	BufFileReadExact(f, &v32, sizeof(v32));
+	return v32;
+}
+
+typedef struct FileBits
+{
+	BufFile *file;
+	uint64 acc;
+	int bits;
+	uint32 used;
+	uint64 flushed;
+	uint8 bytes[BLCKSZ];
+} FileBits;
+
+static void
+file_bits(FileBits *w, uint32 value, int n)
+{
+	w->acc |= (uint64) value << w->bits;
+	w->bits += n;
+	while (w->bits >= 8)
+	{
+		if (w->used == sizeof(w->bytes))
+		{
+			BufFileWrite(w->file, w->bytes, w->used);
+			w->flushed += w->used;
+			w->used = 0;
+		}
+		w->bytes[w->used] = (uint8) w->acc;
+		w->used++;
+		w->acc >>= 8;
+		w->bits -= 8;
+	}
+}
+
+static void
+file_unary(FileBits *w, uint32 n)
+{
+	for (; n >= 32; n -= 32)
+		file_bits(w, 0, 32);
+	file_bits(w, 1U << n, n + 1);
+}
+
+static uint32
+file_leb(BufFile *file)
+{
+	uint32 v = 0;
+
+	for (int bits = 0;; bits += 7)
+	{
+		uint8 byte;
+
+		BufFileReadExact(file, &byte, 1);
+		SIFT_INVARIANT(bits < 35, "sift: invalid spooled position varint");
+		v |= (uint32) (byte & 0x7f) << bits;
+		if (!(byte & 0x80))
+			return v;
+	}
+}
+
+typedef struct PositionBlock
+{
+	uint32 first[SIFT_POS_EVERY];
+	uint32 count[SIFT_POS_EVERY];
+	uint32 gaps;
+	uint32 multi;
+	uint32 width;
+	uint64 sum;
+} PositionBlock;
+
+static PositionBlock
+read_block(BufFile *src, int k)
+{
+	PositionBlock block = {0};
+	uint32 largest = 0;
+
+	for (int i = 0; i < k; i++)
+	{
+		uint32 first = file_leb(src);
+		uint32 gaps = (first & 1) ? file_leb(src) + 1 : 0;
+
+		block.first[i] = first >> 1;
+		block.count[i] = gaps;
+		largest |= first >> 1;
+		if (gaps)
+			block.multi |= 1U << i;
+		block.gaps += gaps;
+		for (uint32 j = 0; j < gaps; j++)
+		{
+			block.sum += file_leb(src);
+			if ((j & 8191) == 0)
+				CHECK_FOR_INTERRUPTS();
+		}
+	}
+	block.width = largest ? pg_leftmost_one_pos32(largest) + 1 : 0;
+	return block;
+}
+
+static void
+stream_gaps(BufFile *src, int k, FileBits *w, int kr, bool upper)
+{
+	for (int i = 0; i < k; i++)
+	{
+		uint32 first = file_leb(src);
+		uint32 gaps = (first & 1) ? file_leb(src) + 1 : 0;
+
+		for (uint32 j = 0; j < gaps; j++)
+		{
+			uint32 gap = file_leb(src);
+
+			if (upper)
+				file_unary(w, gap >> kr);
+			else
+				file_bits(w, gap & ((1U << kr) - 1), kr);
+			if ((j & 8191) == 0)
+				CHECK_FOR_INTERRUPTS();
+		}
+	}
+}
+
+static uint64
+stream_block(BufFile *src, BufFile *dst, uint64 from, Size len, int k)
+{
+	PositionBlock b = read_block(src, k);
+	uint64 bits = (uint64) k * b.width, gbits = 0;
+	int kr = 0;
+	uint8 header;
+	FileBits w = {.file = dst};
+
+	if (b.multi)
+	{
+		kr = rice_param(b.gaps, b.sum, &gbits);
+		bits += k + RICE_BITS + gbits;
+		for (int i = 0; i < k; i++)
+			if (b.count[i])
+				bits += 2 * pg_leftmost_one_pos32(b.count[i]) + 1;
+	}
+	if ((bits + 7) / 8 > len)
+	{
+		SIFT_INVARIANT(BufFileSeek(src, 0, from, SEEK_SET) == 0, "sift: could not rewind the raw position block");
+		BufFileWrite(dst, &(uint8) {BLK_RAW}, 1);
+		for (Size left = len; left > 0;)
+		{
+			int take = Min(left, sizeof(w.bytes));
+
+			CHECK_FOR_INTERRUPTS();
+			BufFileReadExact(src, w.bytes, take);
+			BufFileWrite(dst, w.bytes, take);
+			left -= take;
+		}
+		return len + 1;
+	}
+	header = b.width | (b.multi ? BLK_MULTI : 0);
+	BufFileWrite(dst, &header, 1);
+	if (b.multi)
+		file_bits(&w, b.multi, k);
+	for (int i = 0; i < k; i++)
+		file_bits(&w, b.first[i], b.width);
+	if (b.multi)
+	{
+		file_bits(&w, kr, RICE_BITS);
+		for (int i = 0; i < k; i++)
+			if (b.count[i])
+			{
+				int nb = pg_leftmost_one_pos32(b.count[i]);
+
+				file_unary(&w, nb);
+				file_bits(&w, b.count[i] & ((1U << nb) - 1), nb);
+			}
+		if (kr)
+		{
+			SIFT_INVARIANT(BufFileSeek(src, 0, from, SEEK_SET) == 0, "sift: could not rewind position gaps");
+			stream_gaps(src, k, &w, kr, false);
+		}
+		SIFT_INVARIANT(BufFileSeek(src, 0, from, SEEK_SET) == 0, "sift: could not rewind position gaps");
+		stream_gaps(src, k, &w, kr, true);
+	}
+	if (w.bits)
+		file_bits(&w, 0, 8 - w.bits);
+	BufFileWrite(dst, w.bytes, w.used);
+	return 1 + w.flushed + w.used;
+}
+
+Size
+sift_posblk_spool(BufFile **records, BufFile **checkpoints, uint64 n, Size rawlen, bool fmt64, MemoryContext mcxt)
+{
+	uint64 nck = (n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
+	uint64 from, size = 0;
+	BufFile *blocks = BufFileCreateTemp(false), *ckpt = BufFileCreateTemp(false);
+	uint8 raw[BLCKSZ];
+	SiftPosBytes out = {.mcxt = mcxt};
+
+	SIFT_INVARIANT(BufFileSeek(*checkpoints, 0, 0, SEEK_SET) == 0 && BufFileSeek(*records, 0, 0, SEEK_SET) == 0,
+				   "sift: could not rewind build position blocks");
+	from = ckpt_read_one(*checkpoints, fmt64);
+	SIFT_INVARIANT(from == 0, "sift: invalid initial position checkpoint");
+	for (uint64 i = 0; i < nck; i++)
+	{
+		uint64 to = i + 1 < nck ? ckpt_read_one(*checkpoints, fmt64) : rawlen;
+		uint64 len = to - from;
+		uint32 k = Min(SIFT_POS_EVERY, n - i * SIFT_POS_EVERY);
+
+		CHECK_FOR_INTERRUPTS();
+		if (fmt64)
+			BufFileWrite(ckpt, &size, sizeof(size));
+		else
+			BufFileWrite(ckpt, &(uint32) {(uint32) size}, sizeof(uint32));
+		if (len > sizeof(raw))
+			size += stream_block(*records, blocks, from, len, k);
+		else
+		{
+			BufFileReadExact(*records, raw, len);
+			out.len = 0;
+			sift_posblk_put(raw, len, k, &out);
+			BufFileWrite(blocks, out.data, out.len);
+			size += out.len;
+		}
+		from = to;
+	}
+	BufFileClose(*records);
+	BufFileClose(*checkpoints);
+	*records = blocks;
+	*checkpoints = ckpt;
+	if (out.data)
+		pfree(out.data);
+	return size;
+}
+
 /* Bits of a block: nb <= 56 at bit bp (the 8 bytes from the byte of bp are readable) */
 static inline uint64
 br_get(const uint8 *b, uint64 bp, int nb)

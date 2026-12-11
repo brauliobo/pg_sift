@@ -9,19 +9,31 @@
 #include "core/limits.h"
 
 /* Grows *p to hold at least need elements of size sz (contents preserved) */
-static void
+static bool
 grow(SiftAnalyzer *a, void **p, size_t *cap, size_t need, size_t sz)
 {
 	size_t		n = Max(*cap * 2, Max(need, 64));
 
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (a->build_budget)
+	{
+		Size live = MemoryContextMemAllocated(a->mcxt, false);
+		Size charge = add_size(mul_size(n, sz), ALLOCSET_SMALL_MAXSIZE);
+
+		if (charge > a->build_budget - Min(live, a->build_budget))
+			return false;
+	}
+#endif
 	*p = *p ? repalloc_huge(*p, n * sz)
 		: MemoryContextAllocExtended(a->mcxt, n * sz, MCXT_ALLOC_HUGE);
 	*cap = n;
+	return true;
 }
 
 #define ENSURE(a, field, capfield, need) \
-	do { if ((need) > (a)->capfield) \
-		grow(a, (void **) &(a)->field, &(a)->capfield, need, sizeof(*(a)->field)); } while (0)
+	((need) <= (a)->capfield || grow(a, (void **) &(a)->field, &(a)->capfield, need, sizeof(*(a)->field)))
+#define REQUIRE_ROOM(a, field, capfield, need, result) \
+	do { if (!ENSURE(a, field, capfield, need)) return (result); } while (0)
 
 /* Scanner */
 
@@ -63,7 +75,7 @@ stem(SiftAnalyzer *a, char *w, int n)
 		a->gap += m < 0;
 		return Max(m, 0);
 	}
-	if (a->memo.tab == NULL && ++a->nstems < STEM_MEMO_AFTER)
+	if (a->build_budget || (a->memo.tab == NULL && ++a->nstems < STEM_MEMO_AFTER))
 		return stem_fixpoint(a->stem, w, n);
 	if (n > STEM_MEMO_MAXW)
 		return stem_fixpoint(a->stem, w, n);
@@ -284,7 +296,67 @@ scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, c
 }
 #endif
 
-static int	fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst);
+typedef struct ScanSource
+{
+	SiftTextRead read;
+	void	   *arg;
+	uint8	   *buf;
+	int			cap;
+	int			first;
+	int			end;
+} ScanSource;
+
+static inline const uint8 *
+scan_at(const uint8 *s, ScanSource *source, int len, int offset, int need)
+{
+	if (!source)
+		return s + offset;
+	if (offset < source->first || offset + need > source->end)
+	{
+		int first = offset - offset % source->cap;
+		int end = Min(len, first + source->cap);
+
+		if (end < offset + need)
+			first = offset, end = Min(len, first + source->cap);
+		source->read(source->arg, first, source->buf, end - first);
+		source->first = first;
+		source->end = end;
+	}
+	return source->buf + offset - source->first;
+}
+
+static inline const uint8 *
+scan_char(const uint8 *s, ScanSource *source, int len, int offset)
+{
+	return scan_at(s, source, len, offset, Min(4, len - offset));
+}
+
+static inline uint8
+scan_byte(const uint8 *s, ScanSource *source, int len, int offset)
+{
+	return *scan_at(s, source, len, offset, 1);
+}
+
+static inline int
+fold_char(const SiftAnalyzer *a, const uint8 *s, int len, char *dst, int *nout)
+{
+	int n = 0;
+	int cap = SIFT_FOLD_MAX_EXPAND * 4;
+	int clen;
+	uint32 cp;
+	uint16 info;
+
+	if (s[0] < 0x80)
+		dst[n++] = a->ascii[s[0]] ? a->ascii[s[0]] : s[0], clen = 1;
+	else if (!a->utf8 || !(clen = utf8_decode(s, len, &cp)))
+		dst[n++] = s[0], clen = 1;
+	else if ((info = cp_info(cp)) >> 13 == C_WORD || info >> 13 == C_MARK || info >> 13 == C_IDEO)
+		append_fold(a, info, s, clen, dst, &n, &cap);
+	else if (info >> 13 != C_IGN)
+		memcpy(dst, s, clen), n = clen;
+	*nout = n;
+	return clen;
+}
 
 /* The longest text whose folding (SIFT_FOLD_MAX_EXPAND bytes a byte, and a terminator) has an int length */
 #define FOLD_MAX_LEN	((PG_INT32_MAX - 1) / SIFT_FOLD_MAX_EXPAND)
@@ -307,18 +379,25 @@ fold_len_check(int len)
  * start stay apart (an error would stop an INSERT or the end of a long CREATE INDEX, a cut would merge them), whatever
  * the path that builds the term, an index build, an insert or a query. Writes the term to dst; returns its length.
  */
-static int
-term_hashed(const uint8 *s, int len, int head, bool utf8, char *dst)
-{
-	static const char hex[] = "0123456789abcdef";
-	uint64		h = UINT64CONST(0xcbf29ce484222325);
-	int			cut = head;
+#define TERM_HASH_INIT UINT64CONST(0xcbf29ce484222325)
 
+static inline uint64
+term_hash_update(uint64 h, const uint8 *s, int len)
+{
 	for (int i = 0; i < len; i++)
 		h = (h ^ s[i]) * UINT64CONST(0x100000001b3);
+	return h;
+}
+
+static int
+term_hash_tail(uint64 h, const uint8 *s, int head, bool utf8, char *dst)
+{
+	static const char hex[] = "0123456789abcdef";
+	int cut = head;
+
 	while (utf8 && cut > 0 && (s[cut] & 0xC0) == 0x80)
 		cut--;
-	memcpy(dst, s, cut);
+	memmove(dst, s, cut);
 	memcpy(dst + cut, "\xEF\xBF\xBF", 3);
 	for (int i = 0; i < 16; i++)
 		dst[cut + 3 + i] = hex[(h >> (60 - 4 * i)) & 15];
@@ -326,47 +405,72 @@ term_hashed(const uint8 *s, int len, int head, bool utf8, char *dst)
 }
 
 static int
-keyword_long(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
+term_hashed(const uint8 *s, int len, int head, bool utf8, char *dst)
 {
-	return term_hashed(s, len, SIFT_TERM_HEAD, a->utf8, dst);
+	return term_hash_tail(term_hash_update(TERM_HASH_INIT, s, len), s, head, utf8, dst);
 }
 
-/*
- * A word whose folded form is over TERM_CAP bytes was clipped by the scanners: it becomes the term keyword_long makes of
- * s[from..to), its source, so words that share their start stay apart. Returns the length of the term, 0 if the word fits.
- */
 static int
-long_word(SiftAnalyzer *a, const uint8 *s, int from, int to, char *dst)
+fold_term(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int from, int to, bool fold, char *dst, bool *hashed)
 {
-	int			n;
+	uint8 head[TERM_CAP];
+	uint64 hash = TERM_HASH_INIT;
+	int used = 0;
 
-	fold_len_check(to - from);
-	ENSURE(a, kw, kwcap, (size_t) (to - from) * SIFT_FOLD_MAX_EXPAND + 1);
-	n = fold_chars(a, s + from, to - from, a->kw);
-	return n > TERM_CAP ? keyword_long(a, (const uint8 *) a->kw, n, dst) : 0;
+	if (fold)
+		fold_len_check(to - from);
+	for (int i = from; i < to;)
+	{
+		int n;
+		char folded[SIFT_FOLD_MAX_EXPAND * 4];
+		const uint8 *raw = scan_char(s, source, to, i);
+
+		if (fold)
+		{
+			i += fold_char(a, raw, to - i, folded, &n);
+			raw = (const uint8 *) folded;
+		}
+		else
+		{
+			n = source ? Min(to, source->end) - i : to - i;
+			i += n;
+		}
+		if (used < TERM_CAP)
+			memcpy(head + used, raw, Min(n, TERM_CAP - used));
+		used += n;
+		hash = term_hash_update(hash, raw, n);
+		CHECK_FOR_INTERRUPTS();
+	}
+	*hashed = used > TERM_CAP;
+	if (*hashed)
+		return term_hash_tail(hash, head, SIFT_TERM_HEAD, a->utf8, dst);
+	memcpy(dst, head, used);
+	return used;
 }
 
-/* Keyword analyzer: the whole text is one token, none if it is empty or folds to nothing */
 static int
-scan_keyword(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char *dst)
+long_word(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int from, int to, char *dst)
 {
-	int			n = len;
+	char folded[DST_CAP];
+	bool hashed;
+	int n = fold_term(a, s, source, from, to, true, folded, &hashed);
+
+	if (hashed)
+		memcpy(dst, folded, n);
+	return hashed ? n : 0;
+}
+
+static int
+scan_keyword(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int len, int *off, int *start, char *dst)
+{
+	bool hashed;
 
 	if (*off >= len)
 		return -1;
 	*start = *off;
 	*off = len;
-	if (a->cfg.case_fold || a->cfg.accent_fold)
-	{
-		fold_len_check(len);
-		ENSURE(a, kw, kwcap, (size_t) len * SIFT_FOLD_MAX_EXPAND + 1);
-		n = fold_chars(a, s, len, a->kw);
-		s = (const uint8 *) a->kw;
-	}
-	if (n > TERM_CAP)
-		n = keyword_long(a, s, n, dst);
-	else
-		memcpy(dst, s, n);
+	int n = fold_term(a, s, source, 0, len, a->cfg.case_fold || a->cfg.accent_fold, dst, &hashed);
+
 	return n > 0 ? n : -1;
 }
 
@@ -376,12 +480,12 @@ scan_keyword(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, cha
  * the token. Tokens that fold to nothing are skipped.
  */
 static pg_attribute_always_inline int
-scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char *dst)
+scan_token(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int len, int *off, int *start, char *dst)
 {
 	int			i = *off;
 
 	if (unlikely(a->cfg.keyword))
-		return scan_keyword(a, s, len, off, start, dst);
+		return scan_keyword(a, s, source, len, off, start, dst);
 	for (;;)
 	{
 		int			n = 0,
@@ -393,9 +497,9 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 		uint16		info = 0;
 
 #ifdef SIFT_ASCII_FAST
-		if ((n = scan_ascii(a, s, len, &i, start, dst)) >= 0)
+		if (!source && (n = scan_ascii(a, s, len, &i, start, dst)) >= 0)
 		{
-			if (n >= TERM_CAP && (hashed = long_word(a, s, *start, i, dst)) > 0)
+			if (n >= TERM_CAP && (hashed = long_word(a, s, source, *start, i, dst)) > 0)
 			{
 				*off = i;
 				return hashed;
@@ -411,7 +515,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 		}
 		n = 0;
 #endif
-		while (i < len && s[i] < 0x80 && !a->ascii[s[i]])
+		while (i < len && scan_byte(s, source, len, i) < 0x80 && !a->ascii[scan_byte(s, source, len, i)])
 			i++;
 		if (i >= len)
 		{
@@ -419,9 +523,9 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 			return -1;
 		}
 		*start = i;
-		if (s[i] >= 0x80 && a->utf8)
+		if (scan_byte(s, source, len, i) >= 0x80 && a->utf8)
 		{
-			if (!(clen = utf8_decode(s + i, len - i, &cp)))
+			if (!(clen = utf8_decode(scan_char(s, source, len, i), len - i, &cp)))
 			{
 				i++;
 				continue;
@@ -433,7 +537,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 		{
 			while (i < len)
 			{
-				uint8		c = s[i];
+				uint8		c = scan_byte(s, source, len, i);
 
 				if (likely(c < 0x80))
 				{
@@ -453,12 +557,12 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 					i++;
 					continue;
 				}
-				if (!(clen = utf8_decode(s + i, len - i, &cp)))
+				if (!(clen = utf8_decode(scan_char(s, source, len, i), len - i, &cp)))
 					break;
 				info = cp_info(cp);
 				cls = info >> 13;
 				if (cls == C_WORD || cls == C_MARK)
-					append_fold(a, info, s + i, clen, dst, &n, &cap);
+					append_fold(a, info, scan_char(s, source, len, i), clen, dst, &n, &cap);
 				else if (cls != C_IGN)
 					break;
 				i += clen;
@@ -466,20 +570,20 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 		}
 		else if (cls >= C_IDEO && cls <= C_RI)
 		{
-			append_fold(a, info, s + i, clen, dst, &n, &cap);
+			append_fold(a, info, scan_char(s, source, len, i), clen, dst, &n, &cap);
 			i += clen;
-			if (cls == C_RI && i < len && utf8_decode(s + i, len - i, &cp) == 4 &&
+			if (cls == C_RI && i < len && utf8_decode(scan_char(s, source, len, i), len - i, &cp) == 4 &&
 				cp_info(cp) >> 13 == C_RI)
 			{
-				append_fold(a, cp_info(cp), s + i, 4, dst, &n, &cap);
+				append_fold(a, cp_info(cp), scan_char(s, source, len, i), 4, dst, &n, &cap);
 				i += 4;
 			}
 			/* attached marks fold with the character; emoji drop them */
-			while (i < len && s[i] >= 0x80 && (clen = utf8_decode(s + i, len - i, &cp)) &&
+			while (i < len && scan_byte(s, source, len, i) >= 0x80 && (clen = utf8_decode(scan_char(s, source, len, i), len - i, &cp)) &&
 				   ((info = cp_info(cp)) >> 13 == C_MARK || info >> 13 == C_IGN))
 			{
 				if (cls == C_IDEO && info >> 13 == C_MARK)
-					append_fold(a, info, s + i, clen, dst, &n, &cap);
+					append_fold(a, info, scan_char(s, source, len, i), clen, dst, &n, &cap);
 				i += clen;
 			}
 		}
@@ -488,7 +592,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 			i += clen;
 			continue;
 		}
-		if (n == cap && (hashed = long_word(a, s, *start, i, dst)) > 0)
+		if (n == cap && (hashed = long_word(a, s, source, *start, i, dst)) > 0)
 		{
 			*off = i;
 			return hashed;
@@ -532,10 +636,10 @@ sift_analyze_tokens(SiftAnalyzer *a, const char *text, int len, SiftToken **out)
 	{
 		int			prev = off;
 
-		ENSURE(a, buf, bufcap, used + DST_CAP);
-		if ((n = scan_token(a, s, len, &off, &start, a->buf + used)) < 0)
+		(void) ENSURE(a, buf, bufcap, used + DST_CAP);
+		if ((n = scan_token(a, s, NULL, len, &off, &start, a->buf + used)) < 0)
 			break;
-		ENSURE(a, toks, tokcap, ntok + 1);
+		(void) ENSURE(a, toks, tokcap, ntok + 1);
 		a->gap += section_gap(a, s + prev, start - prev);
 		pos += a->gap;
 		a->gap = 0;
@@ -571,7 +675,7 @@ sift_analyze_next(SiftAnalyzer *a, SiftTokenStream *ts, SiftToken *tok)
 		sift_ts_begin(a->ts);
 #endif
 	a->gap = 0;
-	n = scan_token(a, (const uint8 *) ts->text, ts->len, &ts->off, &start, a->scratch);
+	n = scan_token(a, (const uint8 *) ts->text, NULL, ts->len, &ts->off, &start, a->scratch);
 	if (n < 0)
 		return false;
 	a->gap += section_gap(a, (const uint8 *) ts->text + prev, start - prev);

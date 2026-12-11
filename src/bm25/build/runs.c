@@ -13,8 +13,11 @@ next_entry(BuildState *bs, uint64 *gen)
 	SIFT_INVARIANT(bs->nsegs < SIFT_DIR_WIDE_MAX, "sift: build of \"%s\" ran out of directory entries", RelationGetRelationName(bs->index));
 	if (bs->nsegs == bs->segcap)
 	{
-		bs->segcap = Max(2 * bs->segcap, SIFT_DIR_FLAT_MAX);
-		bs->segs = bs->segs ? repalloc(bs->segs, bs->segcap * sizeof(SiftSegEntry)) : MemoryContextAlloc(GetMemoryChunkContext(bs), bs->segcap * sizeof(SiftSegEntry));
+		int cap = Max(2 * bs->segcap, SIFT_DIR_FLAT_MAX);
+		Size bytes = cap * sizeof(SiftSegEntry);
+
+		bs->segs = bs->segs ? repalloc(bs->segs, bytes) : MemoryContextAlloc(bs->cxt, bytes);
+		bs->segcap = cap;
 	}
 	*gen = bs->nsegs + 1;
 	return &bs->segs[bs->nsegs++];
@@ -26,6 +29,7 @@ next_entry(BuildState *bs, uint64 *gen)
  */
 typedef struct SegLimits
 {
+	uint64		docs;
 	uint64		df;
 	uint64		blob;
 	uint64		dict;
@@ -34,12 +38,13 @@ typedef struct SegLimits
 static SegLimits
 seg_limits(Size budget, bool f21)
 {
-	return (SegLimits) {sift_seg_postings(budget), sift_blob_max(f21), sift_dict_max(f21)};
+	return (SegLimits) {PG_UINT64_MAX, sift_seg_postings(budget), sift_blob_max(f21), sift_dict_max(f21)};
 }
 
 /* What the runs of a segment add up to, an upper bound of what the merged run takes */
 typedef struct RunSum
 {
+	uint64		docs;
 	uint64		df;
 	uint64		blob;
 	uint64		dict;
@@ -48,6 +53,7 @@ typedef struct RunSum
 static RunSum
 sum_with(RunSum sum, const SiftRun *run)
 {
+	sum.docs += run->ndocs;
 	sum.df += run->maxdf;
 	sum.blob += run->maxblob;
 	sum.dict += run->dict;
@@ -57,7 +63,7 @@ sum_with(RunSum sum, const SiftRun *run)
 static bool
 sum_fits(RunSum sum, const SegLimits *lim)
 {
-	return sum.df <= lim->df && sum.blob <= lim->blob && sum.dict <= lim->dict;
+	return sum.docs <= lim->docs && sum.df <= lim->df && sum.blob <= lim->blob && sum.dict <= lim->dict;
 }
 
 /*
@@ -94,7 +100,7 @@ group_runs(SiftRun **runs, int first, int nruns, int fanin, const SegLimits *lim
 
 /* Merges the block of the m newest runs in groups, as above; returns the number of runs left */
 static int
-merge_block(BuildState *bs, int m, int fanin, const SegLimits *lim)
+merge_block(BuildState *bs, int m, int fanin, const SegLimits *lim, Size budget)
 {
 	int			first = bs->nruns - m;
 	int			level = bs->runs[first]->level + 1;
@@ -107,7 +113,7 @@ merge_block(BuildState *bs, int m, int fanin, const SegLimits *lim)
 
 		last = group_runs(bs->runs, i, bs->nruns, fanin, lim);
 		if (last - i > 1)
-			run = sift_merge_to_run(bs->runs + i, last - i, bs->budget, &bs->home);
+			run = sift_merge_to_run(bs->runs + i, last - i, budget, &bs->home);
 		MemoryContextSwitchTo(old);
 		run->level = last - i > 1 ? level : SEALED_LEVEL;
 		bs->runs[w++] = run;
@@ -115,40 +121,56 @@ merge_block(BuildState *bs, int m, int fanin, const SegLimits *lim)
 	return w;
 }
 
-/*
- * Spills the buffer to a run, then merges its block of runs while it is a fan-in long (merge_block). A participant keeps
- * few runs (their files and buffers fit the budget) and none a hot term would make larger than a segment
- * takes: with the table size the runs that stay are the segments, not levels of merges the term holds whole.
- */
-void
-spill(BuildState *bs)
+Size
+build_scan_left(const BuildState *bs)
 {
-	int			fanin = sift_merge_fanin(bs->budget);
-	SegLimits	lim = seg_limits(bs->budget, bs->f21);
-	SiftRun    *run;
-	int			m;
-	int			phase = bs->phase;
+	Size live = MemoryContextMemAllocated(bs->cxt, true);
 
-	MEM_SAMPLE();
-	progress_phase(bs, PHASE_SPILL);
-	if (bs->nruns + 1 >= bs->maxruns)
+	return bs->scan_budget - Min(live, bs->scan_budget);
+}
+
+/* Compaction can use the participant's inverted buffer space after the run closes. */
+void
+build_add_run(BuildState *bs, SiftRun *run)
+{
+	int fanin = sift_merge_fanin(bs->budget);
+	SegLimits lim = seg_limits(bs->budget, bs->f21);
+	int m;
+
+	lim.docs = build_group_docs(bs);
+	if (bs->nruns == bs->maxruns)
 	{
-		bs->maxruns *= 2;
-		bs->runs = repalloc(bs->runs, bs->maxruns * sizeof(SiftRun *));
+		int cap = 2 * bs->maxruns;
+
+		bs->runs = repalloc(bs->runs, cap * sizeof(SiftRun *));
+		bs->maxruns = cap;
 	}
-	if (bs->home.fileset == NULL)
-		run = sift_inv_spill(bs->inv);
-	else
-		run = sift_inv_spill_shared(bs->inv, bs->home.fileset, bs->home.arena, bs->home.worker, bs->home.nfiles++);
 	bs->runs[bs->nruns++] = run;
+	if (bs->home.resident_budget)
+		bs->home.resident_used += sift_spool_resident(run->storage);
 	if ((m = block_runs(bs->runs, bs->nruns)) >= fanin)
 	{
 		sift_inv_park(bs->inv);
+		Size budget = Min(bs->budget, build_scan_left(bs));
+
+		fanin = sift_merge_fanin(budget);
 		do
-			bs->nruns = merge_block(bs, m, fanin, &lim);
+			bs->nruns = merge_block(bs, m, fanin, &lim, budget);
 		while ((m = block_runs(bs->runs, bs->nruns)) >= fanin);
 		sift_inv_unpark(bs->inv);
 	}
+}
+
+void
+spill(BuildState *bs)
+{
+	int phase = bs->phase;
+
+	MEM_SAMPLE();
+	progress_phase(bs, PHASE_SPILL);
+	SiftRun *run = sift_inv_spill_fileset(bs->inv, &bs->home);
+
+	build_add_run(bs, run);
 	progress_phase(bs, phase);
 }
 
@@ -218,7 +240,7 @@ progress_write(BuildState *bs)
 }
 
 static bool
-write_ranges(BuildState *bs, SiftRun **runs, int nruns)
+spool_ranges(BuildState *bs, SiftRun **runs, int nruns)
 {
 	if (!bs->shared)
 		return false;
@@ -256,9 +278,9 @@ progress_written(BuildState *bs, const SiftSegEntry *entry)
 }
 
 static int
-group_fanin(BuildState *bs, bool ranges)
+group_fanin(BuildState *bs, bool spool)
 {
-	return sift_merge_fanin(ranges ? bs->shared->budget : bs->budget);
+	return sift_merge_fanin(spool ? bs->shared->budget : bs->budget);
 }
 
 /* Writes the docs gathered since the last boundary as one or more segments */
@@ -269,15 +291,21 @@ end_segment(BuildState *bs)
 	uint64		gen;
 	SiftSegEntry *entry;
 	SegLimits	lim = seg_limits(bs->budget, bs->f21);
+	/* the segment's writer has the scan memory of every participant */
+	bool		small = build_scan_total(bs) <= BUILD_SMALL_SCAN;
+	Size		write_budget = small ? bs->budget / 2 : bs->budget;
 	/* the entries the segments still to come (one per forced boundary, and the last) leave */
 	int			policy_max = Max(1, (int) sift_limit(max_segments, SIFT_DIR_POLICY_MAX));
 	int			room = policy_max - bs->nsegs - (bs->nbounds - bs->nextbound);
 	int			wide_room = SIFT_DIR_WIDE_MAX - bs->nsegs - (bs->nbounds - bs->nextbound);
 
 	int			phase = bs->phase;
-	RunHome		tmp = {0};
-	RunHome    *home = bs->shared ? &bs->home : &tmp;
+	RunHome    *home = &bs->home;
 
+	lim.docs = build_group_docs(bs);
+	if (bs->nruns == 0 && bs->inv && !sift_inv_empty(bs->inv) &&
+		!sift_inv_write_fits(bs->inv, build_scan_left(bs)))
+		spill(bs);
 	if (bs->nruns == 0)
 	{
 		if (bs->inv && !sift_inv_empty(bs->inv))
@@ -290,8 +318,16 @@ end_segment(BuildState *bs)
 		progress_phase(bs, bs->scanned ? PHASE_WRITE : phase);
 		return;
 	}
-	if (bs->inv && !sift_inv_empty(bs->inv))
-		spill(bs);
+	if (bs->inv)
+	{
+		if (!sift_inv_empty(bs->inv))
+			spill(bs);
+		if (bs->scanned)
+		{
+			sift_inv_free(bs->inv);
+			bs->inv = NULL;
+		}
+	}
 	ereport(DEBUG2, errmsg("sift index \"%s\": merging %d runs into segments", RelationGetRelationName(bs->index), bs->nruns));
 	/*
 	 * Each segment merges runs whose largest terms fit the budget together. The directory holds a
@@ -318,12 +354,12 @@ end_segment(BuildState *bs)
 		for (int i = 0, last; i < bs->nruns; i = last)
 		{
 			int			n;
-			bool		ranges;
+			bool		spool;
 
 			last = group_end(bs->runs, i, bs->nruns, &lim);
 			n = last - i;
-			ranges = write_ranges(bs, bs->runs + i, n);
-			home->merge_total += sift_shrink_work(bs->runs + i, n, group_fanin(bs, ranges), bs->budget);
+			spool = spool_ranges(bs, bs->runs + i, n);
+			home->merge_total += sift_shrink_work(bs->runs + i, n, group_fanin(bs, spool), bs->budget);
 		}
 		home->progress = progress_merge;
 	}
@@ -335,8 +371,8 @@ end_segment(BuildState *bs)
 	{
 		int			last = group_end(bs->runs, first, bs->nruns, &lim);
 		int			n = last - first;
-		bool		ranges = write_ranges(bs, bs->runs + first, n);
-		int			fanin = group_fanin(bs, ranges);
+		bool		spool = spool_ranges(bs, bs->runs + first, n);
+		int			fanin = group_fanin(bs, spool);
 
 		if (n > fanin)
 		{
@@ -347,8 +383,10 @@ end_segment(BuildState *bs)
 		}
 		entry = next_entry(bs, &gen);
 		progress_write(bs);
-		if (!bs->shared || !sift_ranges_write(bs, bs->runs + first, n, ranges, gen, entry))
-			sift_runs_write_tracked(bs->runs + first, n, bs->budget, bs->wt, gen, &bs->ref, entry, progress_segment, bs);
+		if (!bs->shared || !sift_ranges_write(bs, bs->runs + first, n, spool_ranges(bs, bs->runs + first, n), gen, entry))
+			sift_runs_write_tracked(bs->runs + first, n, write_budget, bs->wt, gen, &bs->ref, entry, progress_segment, bs);
+		for (int i = 0; i < n; i++)
+			pfree(bs->runs[first + i]);
 		progress_written(bs, entry);
 		first = last;
 	}
@@ -384,32 +422,96 @@ check_order(BuildState *bs, ItemPointer tid)
 }
 
 
-/* Analyzes the buffered docs of one heap page in tid order */
+static int
+analyze_terms(BuildState *bs, const PageDoc *doc, const char *text, SiftTermFreq **terms, uint32 *dl)
+{
+	Size left = build_scan_left(bs);
+	Size spill = sift_inv_spill_space(bs->inv);
+	Size active = MemoryContextMemAllocated(bs->anctx, false);
+
+	sift_analyzer_set_build_budget(bs->an, active + left - Min(left, spill));
+	int n = sift_analyze_doc(bs->an, text, doc->len, terms, dl);
+
+	return n >= 0 && doc->keyed ? sift_bm25_unique_terms(bs->an, *terms, n, doc->key, dl, terms) : n;
+}
+
+static bool
+admit_terms(BuildState *bs, SiftTermFreq *terms, int n)
+{
+	Size left = build_scan_left(bs);
+	Size reserve = sift_inv_spill_space(bs->inv) + (Size) n * 16;
+
+	return sift_inv_admit(bs->inv, terms, n, left - Min(left, reserve));
+}
+
+bool
+build_key_room(BuildState *bs, Size needed)
+{
+	Size left = build_scan_left(bs);
+
+	if (needed <= left - Min(left, sift_inv_spill_space(bs->inv)))
+		return false;
+	flush_page(bs);
+	build_analyzer_reset(bs);
+	if (!sift_inv_empty(bs->inv))
+		spill(bs);
+	sift_inv_park(bs->inv);
+	return true;
+}
+
+void
+build_stream_doc(BuildState *bs, PageDoc *doc, const BuildText *source, const Datum *values, const bool *isnull)
+{
+	MemoryContext old;
+	int phase = bs->phase;
+
+	build_analyzer_reset(bs);
+	if (!sift_inv_empty(bs->inv))
+		spill(bs);
+	sift_inv_park(bs->inv);
+	progress_phase(bs, PHASE_SPILL);
+	old = MemoryContextSwitchTo(bs->streamcxt);
+	SiftRun *run = sift_build_document_run(bs, doc, source, values, isnull);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(bs->streamcxt);
+	sift_inv_unpark(bs->inv);
+	build_add_run(bs, run);
+	progress_phase(bs, phase);
+}
+
+void
+analyze_doc(BuildState *bs, PageDoc *doc, const char *text)
+{
+	SiftTermFreq *terms;
+	uint32 dl;
+
+	check_order(bs, &doc->tid);
+	int n = analyze_terms(bs, doc, text, &terms, &dl);
+	bool fits = n >= 0 && admit_terms(bs, terms, n);
+
+	if (!fits && !sift_inv_empty(bs->inv))
+	{
+		spill(bs);
+		if (n < 0)
+			n = analyze_terms(bs, doc, text, &terms, &dl);
+		fits = n >= 0 && admit_terms(bs, terms, n);
+	}
+	if (!fits)
+		build_stream_doc(bs, doc, &(BuildText) {.buf = (char *) text, .len = doc->len}, NULL, NULL);
+	else if (sift_inv_add_attrs(bs->inv, &doc->tid, terms, n, dl, doc->attrs, doc->nulls))
+		spill(bs);
+	bs->indexed++;
+}
+
 void
 flush_page(BuildState *bs)
 {
 	sort_page(bs->docs, bs->ndocs);
-	if (bs->ndocs > 0)
-		check_order(bs, &bs->docs[0].tid);
 	for (int i = 0; i < bs->ndocs; i++)
-		analyze_doc(bs, &bs->docs[i], bs->text.data + bs->docs[i].off);
+		analyze_doc(bs, &bs->docs[i], bs->text + bs->docs[i].off);
 	bs->ndocs = 0;
-	resetStringInfo(&bs->text);
-	sift_analyzer_reset(bs->an);
+	bs->text_len = 0;
 	progress_docs(bs, false);
 	CHECK_FOR_INTERRUPTS();
-}
-
-/*
- * The text of the docs of a heap page is copied until the page is done, to analyze them in tid order (a
- * HOT chain reports its root's tid). A page of large docs does not hold them all: past this many bytes
- * what is buffered is analyzed, and a doc over it is analyzed at once. A later doc of the page with a
- * lower tid then starts a new run (check_order).
- */
-Size
-page_text_max(const BuildState *bs)
-{
-	/* A budget under 4 MiB cannot also keep a 1 MiB page; the text stays inside the slice. */
-	return TEST_KNOB(sift_test_page_text, Min(bs->budget >= ((Size) 4 << 20) ? Max(bs->budget / 4, (Size) 1 << 20) : bs->budget / 4,
-											 (Size) 256 << 20));
 }

@@ -434,6 +434,7 @@ typedef enum SiftWriteMode
 } SiftWriteMode;
 
 extern SiftWriteTarget *sift_wt_begin(Relation index, SiftWriteMode mode);
+extern void sift_wt_bulk_pages(SiftWriteTarget *wt, Size bytes);
 /* Whether a write target should emit Format 2.1 64-bit BM25 segments (persisted metapage flag, never session GUC) */
 extern bool sift_wt_bm25_f21(const SiftWriteTarget *wt);
 /* The index a target writes */
@@ -576,6 +577,8 @@ typedef struct SiftStreamWriter SiftStreamWriter;
 extern SiftStreamWriter *sift_sw_begin(SiftWriteTarget *wt, uint64 gen);
 /* PostgreSQL host only: a stream whose bytes go to file (offsets count from 0), for a range of a segment that another process appends (bm25/build/ranges.c) */
 extern SiftStreamWriter *sift_sw_begin_spool(SiftSpool *spool);
+typedef void (*SiftWriteBytes)(void *arg, const void *data, Size len);
+extern SiftStreamWriter *sift_sw_begin_emit(SiftWriteBytes emit, void *arg);
 extern uint64 sift_sw_tell(const SiftStreamWriter *sw);
 extern void sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len);
 /* The first len bytes of a temporary file (the spool of a section written out of order), from its start */

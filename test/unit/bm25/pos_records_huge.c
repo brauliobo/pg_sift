@@ -1,7 +1,5 @@
 /*
- * test/unit/bm25/pos_records_huge.c - the position record of one posting past 512 MB: the chunk the inverted buffer copies it to (bm25/inv.c) and the
- * record a run reader assembles (bm25/runs/reader.c) grow with the huge allocation (a doubling past 1 GB failed with "invalid memory alloc request
- * size", and the build or the merge of a large doc failed for good).
+ * A position record past 512 MB grows the inverted buffer's chunk and is read from a run in bounded pieces.
  */
 #include "postgres.h"
 
@@ -19,7 +17,6 @@
 #define FULL	(MaxAllocSize / 2 + 1)
 
 static PosChunk pc;
-static RunReader rd;
 
 static void
 chunk(void *arg)
@@ -30,7 +27,15 @@ chunk(void *arg)
 static void
 record(void *arg)
 {
-	record_put(&rd, 7);
+	uint8 bytes[BLCKSZ] = {1};
+	uint8 out[3];
+	RunReader rd = {.io = {.buf = bytes, .len = sizeof(bytes)}, .pos_left = 1, .pos_header = true};
+
+	sift_put_varint(bytes + 1, FULL);
+	SIFT_CHECKF(runs_post_read(&rd, out, sizeof(out)) == sizeof(out), "the first chunk holds its header");
+	SIFT_CHECKF(runs_post_read(&rd, out, sizeof(out)) == sizeof(out), "the next chunk finishes the count");
+	SIFT_CHECKF(rd.pos_left > FULL - sizeof(out), "the reader keeps the remaining position count");
+	SIFT_CHECKF(runs_post_read(&rd, NULL, sizeof(out)) == sizeof(out), "the reader can skip bounded chunks");
 }
 
 int
@@ -40,8 +45,6 @@ main(void)
 	SIFT_CHECKF(pgshim_try(chunk, NULL), "a chunk of %zu bytes failed to grow: %s", (size_t) FULL, pgshim_errmsg);
 	SIFT_CHECKF(pc.len == FULL + 1 && pc.buf[FULL] == 7, "the chunk holds %zu bytes", pc.len);
 	pfree(pc.buf);
-	rd = (RunReader) {.prec = palloc(FULL),.prlen = FULL,.prcap = FULL};
-	SIFT_CHECKF(pgshim_try(record, NULL), "a record of %zu bytes failed to grow: %s", (size_t) FULL, pgshim_errmsg);
-	SIFT_CHECKF(rd.prlen == FULL + 1 && rd.prec[FULL] == 7, "the record holds %u bytes", rd.prlen);
+	SIFT_CHECKF(pgshim_try(record, NULL), "the position stream failed: %s", pgshim_errmsg);
 	return sift_check_summary();
 }

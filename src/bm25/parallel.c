@@ -239,8 +239,10 @@ sift_par_filter_publish(SiftPar *par, const SiftFilter *f)
 	sh->filter_bm = dsa_allocate_extended(par->area, sizeof(hdr) + sbbytes + rowbytes, DSA_ALLOC_HUGE);
 	dst = dsa_get_address(par->area, sh->filter_bm);
 	memcpy(dst, &hdr, sizeof(hdr));
-	memcpy(dst + sizeof(hdr), f->sb, sbbytes);
-	memcpy(dst + sizeof(hdr) + sbbytes, f->row, rowbytes);
+	if (sbbytes)
+		memcpy(dst + sizeof(hdr), f->sb, sbbytes);
+	if (rowbytes)
+		memcpy(dst + sizeof(hdr) + sbbytes, f->row, rowbytes);
 	pg_atomic_write_membarrier_u32(&sh->filter_state, SIFT_PAR_FILTER_READY);
 	ConditionVariableBroadcast(&sh->filter_cv);
 }

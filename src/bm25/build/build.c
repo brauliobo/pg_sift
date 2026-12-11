@@ -5,6 +5,8 @@
  */
 #include "bm25/build/int.h"
 
+#include "access/detoast.h"
+#include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 #include "utils/wait_event.h"
@@ -18,101 +20,6 @@
 #include "core/meta_peek.h"
 
 #ifdef SIFT_TESTING
-int			sift_test_build_peak = 0;
-int			sift_test_page_text = 0;
-int			sift_test_fail_merge = 0;
-int			sift_test_fail_who = 0;
-int			sift_test_phase_gate = 0;
-
-/* The most memory (kB) the build allocated, sampled where a build is at its largest */
-static MemoryContext mem_root;
-static MemoryContextCallback mem_root_cb;
-static SiftBuildShared *mem_shared;
-static int	mem_slot;
-static int	test_merges;		/* merges so far of the build of this process */
-
-static void
-mem_track(SiftBuildShared *shared, int slot)
-{
-	mem_shared = shared;
-	mem_slot = slot;
-}
-
-/* A later index build in this backend must not sample the previous build's DSM. */
-static void
-mem_clear(void)
-{
-	mem_root = NULL;
-	mem_shared = NULL;
-	mem_slot = -1;
-}
-
-void
-mem_sample(void)
-{
-	Size		local = mem_root ? MemoryContextMemAllocated(mem_root, true) : 0;
-	int			kb = 0;
-
-	if (mem_shared == NULL)
-	{
-		sift_test_build_peak = Max(sift_test_build_peak, (int) Min(local / 1024, INT_MAX));
-		return;
-	}
-	Size	   *parts = (Size *) ((char *) mem_shared + mem_shared->part_live_offset);
-	SiftSpoolArena *arena = sift_build_spool_arena(mem_shared);
-
-	SpinLockAcquire(&mem_shared->mutex);
-	mem_shared->parts_live -= parts[mem_slot];
-	parts[mem_slot] = local;
-	mem_shared->parts_live += local;
-	local = mem_shared->parts_live + sift_spool_arena_used(arena);
-	kb = (int) Min(local / 1024, INT_MAX);
-	mem_shared->peak_kb = Max(mem_shared->peak_kb, kb);
-	kb = mem_shared->peak_kb;
-	SpinLockRelease(&mem_shared->mutex);
-	sift_test_build_peak = Max(sift_test_build_peak, kb);
-}
-
-/* The sift_test_fail_merge'th merge of the build participants selected by sift_test_fail_who is cancelled after a few terms */
-static void
-test_merge_term(uint32 nterms, uint64 df)
-{
-	if (df >= 64)
-		mem_sample();
-	if (nterms != 3 || sift_test_fail_merge == 0 || !sift_test_merge_participant())
-		return;
-	if (++test_merges == sift_test_fail_merge)
-		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to sift.test_fail_merge")));
-}
-
-static void
-mem_root_gone(void *arg)
-{
-	if (mem_root == arg)
-	{
-		mem_root = NULL;
-		sift_test_merge_term = NULL;
-	}
-}
-
-void
-mem_watch(MemoryContext cxt)
-{
-	mem_root = cxt;
-	test_merges = 0;
-	sift_test_merge_term = test_merge_term;
-	mem_root_cb.func = mem_root_gone;
-	mem_root_cb.arg = cxt;
-	MemoryContextRegisterResetCallback(cxt, &mem_root_cb);
-}
-/* With sift_test_phase_gate set, entering a phase of the build waits for the advisory lock gate + phase (held by the test) */
-void
-sift_test_phase_wait(int phase)
-{
-	if (sift_test_phase_gate > 0)
-		sift_test_hold(sift_test_phase_gate + phase);
-}
-
 /* The gate of a progress phase: the progress values are what pg_stat_progress_create_index shows, the gates are IDs of the registry */
 static void
 progress_gate(int phase)
@@ -268,26 +175,63 @@ sift_build_unique_partition(SiftBuildShared *shared, Relation heap, Relation ind
 	MEM_SAMPLE();
 }
 
+static Size
+document_allocations(BuildState *bs, const Datum *values, const bool *isnull, bool *convert)
+{
+	int n = IndexRelationGetNumberOfKeyAttributes(bs->index);
+	Size bytes = 0;
+	Size text = n - 1;
+
+	for (int k = 0; k < n; k++)
+	{
+		if (isnull[k])
+			continue;
+		if (OidIsValid(bs->keys.out[k].fn_oid))
+		{
+			*convert = true;
+			return 0;
+		}
+		struct varlena *datum = sift_build_datum(values[k]);
+		Datum d = PointerGetDatum(datum);
+		Size raw = toast_raw_datum_size(d);
+
+		text += raw - VARHDRSZ;
+		if (VARATT_IS_EXTERNAL(datum) || VARATT_IS_COMPRESSED(datum))
+			bytes += raw + toast_datum_size(d) + ALLOCSET_SMALL_MAXSIZE;
+	}
+
+	return bytes + (n > 1 ? text + ALLOCSET_SMALL_MAXSIZE : 0);
+}
+
+static void
+build_buffer_doc(BuildState *bs, PageDoc *doc, const char *data)
+{
+	if (bs->ndocs == bs->maxdocs || bs->text_len + doc->len > bs->page_text)
+		flush_page(bs);
+	if (doc->len > bs->page_text)
+		analyze_doc(bs, doc, data);
+	else
+	{
+		doc->off = bs->text_len;
+		memcpy(bs->text + doc->off, data, doc->len);
+		bs->text_len += doc->len;
+		bs->docs[bs->ndocs++] = *doc;
+	}
+}
+
 static void
 build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)
 {
 	BuildState *bs = state;
-	MemoryContext old;
-	text	   *t;
-	bool		keyed;
-	uint64		key = 0;
-	int			len;
+	PageDoc doc = {.tid = *tid};
 	BlockNumber blk = ItemPointerGetBlockNumber(tid);
-	PageDoc		doc = {0};
+	int n = IndexRelationGetNumberOfKeyAttributes(index);
+	bool has_text = false;
 
-	old = MemoryContextSwitchTo(bs->tmpcxt);
-	t = sift_bm25_assemble_doc(index, values, isnull, bs->tmpcxt);
-	keyed = t != NULL && sift_bm25_unique_key(index, values, isnull, &key);
-	MemoryContextSwitchTo(old);
-	if (t == NULL)
+	for (int i = 0; i < n; i++)
+		has_text |= !isnull[i];
+	if (!has_text && !(index->rd_index->indisunique && index->rd_index->indnullsnotdistinct))
 		return;
-	if (keyed && alive)
-		build_key(bs, tid, key);
 	if (blk != bs->page)
 	{
 		flush_page(bs);
@@ -295,46 +239,54 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool aliv
 		for (; bs->nextbound < bs->nbounds && blk >= bs->bounds[bs->nextbound]; bs->nextbound++)
 			end_segment(bs);
 	}
-	old = MemoryContextSwitchTo(bs->tmpcxt);
-	len = VARSIZE_ANY_EXHDR(t);
-	doc.tid = *tid;
-	doc.len = len;
-	doc.keyed = keyed;
-	doc.key = key;
 	if (bs->attr_layout)
 		sift_build_attr_capture(bs, &doc, values, isnull);
-	if (bs->text.len > 0 && bs->text.len + len > bs->page_text)
-		flush_page(bs);
-	if (len > bs->page_text)
+
+	bool convert = false;
+	Size bytes = document_allocations(bs, values, isnull, &convert);
+	Size left = build_scan_left(bs);
+	Size spill = sift_inv_spill_space(bs->inv);
+	MemoryContext old = MemoryContextSwitchTo(bs->tmpcxt);
+
+	doc.keyed = sift_bm25_keys_unique(&bs->keys, values, isnull, &doc.key);
+	if (doc.keyed && alive)
+		build_key(bs, tid, doc.key);
+	if (convert)
 	{
-		check_order(bs, tid);
-		analyze_doc(bs, &doc, VARDATA_ANY(t));
-		sift_analyzer_reset(bs->an);
+		char buf[BLCKSZ];
+		BuildText source = {.buf = buf, .cap = sizeof(buf)};
+
+		sift_build_key_text(bs, &source, values, isnull);
+		doc.len = source.len;
+		if (source.file)
+		{
+			flush_page(bs);
+			build_stream_doc(bs, &doc, &source, NULL, NULL);
+			BufFileClose(source.file);
+			bs->indexed++;
+		}
+		else
+			build_buffer_doc(bs, &doc, buf);
+	}
+	else if (bytes > left - Min(left, spill))
+	{
+		flush_page(bs);
+		build_stream_doc(bs, &doc, NULL, values, isnull);
+		bs->indexed++;
 	}
 	else
 	{
-		if (bs->ndocs == bs->maxdocs)
-		{
-			bs->maxdocs *= 2;
-			bs->docs = repalloc(bs->docs, bs->maxdocs * sizeof(PageDoc));
-		}
-		doc.off = bs->text.len;
-		bs->docs[bs->ndocs++] = doc;
-		if (bs->text.len + len < bs->text.maxlen)
-		{
-			memcpy(bs->text.data + bs->text.len, VARDATA_ANY(t), len);
-			bs->text.len += len;
-		}
-		else
-			appendBinaryStringInfo(&bs->text, VARDATA_ANY(t), len);
+		text *t = sift_bm25_keys_doc(&bs->keys, values, isnull, bs->tmpcxt);
+		doc.len = VARSIZE_ANY_EXHDR(t);
+		build_buffer_doc(bs, &doc, VARDATA_ANY(t));
 	}
 	MemoryContextSwitchTo(old);
+	MemoryContextReset(bs->tmpcxt);
+	progress_docs(bs, false);
 #ifdef SIFT_TESTING
 	if (sift_test_page_text)
 		mem_sample();
 #endif
-	/* Unique-key lookup allocates into the tuple context; it holds one row. */
-	MemoryContextReset(bs->tmpcxt);
 }
 
 static void
@@ -367,41 +319,53 @@ init_bounds(BuildState *bs, Relation heap, int nsegments)
 	}
 }
 
+void
+build_analyzer_reset(BuildState *bs)
+{
+	MemoryContextReset(bs->anctx);
+	bs->an = sift_analyzer_create(&bs->cfg, bs->anctx);
+	sift_analyzer_set_positions(bs->an, bs->positions);
+	sift_analyzer_set_build_budget(bs->an, bs->scan_budget);
+}
+
 /* Allocates the build state; the caller switches to bs->cxt for the scan */
 static BuildState *
-build_begin(Relation index, const SiftOptions *opts, Size budget, bool f21)
+build_begin(Relation index, const SiftOptions *opts, Size budget, Size fill, Size scan_budget, bool f21)
 {
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift build", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cxt);
 	BuildState *bs = palloc0(sizeof(BuildState));
-	SiftAnalyzerConfig cfg;
-	MemoryContext old;
 
-	sift_analyzer_config_from_index(index, &cfg);
+	bs->cxt = cxt;
+	sift_analyzer_config_from_index(index, &bs->cfg);
 	bs->index = index;
 	bs->f21 = f21;
-	bs->analyzer_hash = cfg.hash;
-	strlcpy(bs->analyzer_config, cfg.tsconfig, sizeof(bs->analyzer_config));
-	bs->cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift build");
-	old = MemoryContextSwitchTo(bs->cxt);
-	bs->scancxt = sift_mem_allocset_create(bs->cxt, "sift build scan");
-	bs->tmpcxt = sift_mem_allocset_create(bs->scancxt, "sift build tuple");
-	bs->an = sift_analyzer_create(&cfg, bs->scancxt);
-	bs->positions = opts->positions && !cfg.keyword;
-	sift_analyzer_set_positions(bs->an, bs->positions);
+	bs->analyzer_hash = bs->cfg.hash;
+	strlcpy(bs->analyzer_config, bs->cfg.tsconfig, sizeof(bs->analyzer_config));
+	bs->scancxt = AllocSetContextCreate(bs->cxt, "sift build scan", ALLOCSET_SMALL_SIZES);
+	bs->tmpcxt = AllocSetContextCreate(bs->scancxt, "sift build tuple", ALLOCSET_SMALL_SIZES);
+	bs->anctx = AllocSetContextCreate(bs->scancxt, "sift build analyzer", ALLOCSET_SMALL_SIZES);
+	bs->streamcxt = AllocSetContextCreate(bs->scancxt, "sift build document run", ALLOCSET_SMALL_SIZES);
+	bs->positions = opts->positions && !bs->cfg.keyword;
 	bs->budget = budget;
+	bs->scan_budget = scan_budget;
+	bs->key_space = sift_build_key_space(index);
+	build_analyzer_reset(bs);
+	sift_bm25_doc_keys(index, &bs->keys, bs->scancxt);
 	bs->inv = sift_inv_create(bs->budget, bs->cxt, bs->positions);
+	sift_inv_set_build_limit(bs->inv, scan_budget, fill);
 	sift_inv_f21(bs->inv, f21);
 	bs->attr_layout = sift_build_attr_layout(index, bs->attr_types);
 	sift_inv_attrs(bs->inv, bs->attr_layout);
-	if (cfg.nfields)
-		sift_inv_fields(bs->inv, cfg.nfields);
-	bs->small_doc = sift_inv_small_doc(bs->inv);
-	bs->page_text = page_text_max(bs);
+	if (bs->cfg.nfields)
+		sift_inv_fields(bs->inv, bs->cfg.nfields);
+	bs->page_text = Min(TEST_KNOB(sift_test_page_text, BLCKSZ), BLCKSZ);
 	bs->ref = (SiftScoreRef) {(float4) opts->k1, (float4) opts->b, 0};
 	bs->page = InvalidBlockNumber;
-	bs->maxdocs = 64;
+	bs->maxdocs = BLCKSZ / sizeof(PageDoc);
 	MemoryContextSwitchTo(bs->scancxt);
 	bs->docs = palloc(bs->maxdocs * sizeof(PageDoc));
-	initStringInfo(&bs->text);
+	bs->text = palloc(bs->page_text);
 	MemoryContextSwitchTo(bs->cxt);
 	bs->maxruns = 16;
 	bs->runs = palloc(bs->maxruns * sizeof(SiftRun *));
@@ -419,6 +383,7 @@ build_scan(BuildState *bs, Relation heap, IndexInfo *info, TableScanDesc scan, b
 	double		reltuples = table_index_build_scan(heap, bs->index, info, scan != NULL, progress, build_cb, bs, scan);
 
 	flush_page(bs);
+	MEM_SAMPLE();
 	MemoryContextDelete(bs->scancxt);
 	progress_docs(bs, true);
 	return reltuples;
@@ -438,35 +403,49 @@ init_scan(Relation heap, SiftBuildShared *shared, Snapshot snapshot)
 	AtEOXact_GUC(false, nest);
 }
 
-#define BUILD_MIN_SLICE		((Size) 384 * 1024)
-#define BUILD_SMALL_SLICE	((Size) 640 * 1024)
+static Size
+build_participant_minimum(Relation index, bool unique)
+{
+	Oid types[SIFT_ATTR_MAXCOLS];
+	SiftAnalyzerConfig cfg;
+	uint16 attrs = sift_build_attr_layout(index, types);
+	Size page = 2 * BLCKSZ;
+	Size contexts = 6 * ALLOCSET_SMALL_MAXSIZE;
+	Size writes = (unique ? UNIQUE_PARTITIONS : 0) * BLCKSZ;
+
+	sift_analyzer_config_from_index(index, &cfg);
+	Size workspace = Max(sift_inv_build_space(cfg.nfields, attrs), sift_build_document_space());
+
+	return page + contexts + writes + Max(workspace, sift_build_key_space(index));
+}
+
 #define BUILD_LARGE_BUDGET	((Size) 16 << 20)
 
 static int
-budget_split(Size total, int requested, bool extra, Size *scan, Size *spool)
+budget_split(Size total, int requested, Size minimum, Size *scan, Size *spool)
 {
-	bool		large = total >= BUILD_LARGE_BUDGET;
-	Size		min_scan = extra ? BUILD_SMALL_SLICE : BUILD_MIN_SLICE;
-	Size		min_spool = total / (large ? 8 : 16);
-	int			participants = Min((Size) requested + 1, (total - min_spool) / min_scan);
-	Size		scan_total;
+	Size available = total - Min(total / 8, (Size) 32 * BLCKSZ);
+	Size spool_floor = total / 16;
+	int participants = Min((Size) requested + 1, (available - spool_floor) / minimum);
 
 	if (participants < 2)
 		return 0;
-	scan_total = large ? Max(total / 8, participants * min_scan)
-		: Min(total - min_spool, participants * BUILD_SMALL_SLICE);
-	*scan = MAXALIGN_DOWN(scan_total / participants);
-	*spool = total - *scan * participants;
+	Size workspace = Max(total / 8, participants * minimum);
+	Size preferred = Max(workspace, Min(available - spool_floor, total * 5 / 6));
+
+	/* Small jobs trade spare arena blocks for larger local merge buffers. */
+	*scan = MAXALIGN_DOWN((total >= BUILD_LARGE_BUDGET ? workspace : preferred) / participants);
+	*spool = available - *scan * participants;
 	return participants - 1;
 }
 
 /* NULL when no worker could be started: the leader then builds alone */
 static SiftParLeader *
-begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size total, bool unique, bool include)
+begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size total, bool unique, Size minimum)
 {
 	Size		scan_budget,
 				spool_budget;
-	int			nworkers = budget_split(total, info->ii_ParallelWorkers, unique || include, &scan_budget, &spool_budget);
+	int			nworkers = budget_split(total, info->ii_ParallelWorkers, minimum, &scan_budget, &spool_budget);
 
 	if (nworkers < 1)
 		return NULL;
@@ -501,6 +480,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	shared->unique_offset = unique_offset;
 	shared->spool_offset = spool_offset;
 	shared->queue_offset = MAXALIGN(add_size(spool_offset, spool_size));
+	shared->resident_budget = spool_budget / participants;
 #ifdef SIFT_TESTING
 	shared->part_live_offset = parts_offset;
 #endif
@@ -553,9 +533,10 @@ adopt_runs(SiftParLeader *ldr, BuildState *bs, IndexBuildResult *res)
 		for (int i = 0; i < part->nruns; i++)
 		{
 			SiftBuildRun meta;
-			SiftRun    *run = palloc(sizeof(SiftRun));
+			SiftRun    *run;
 
 			sift_spool_read(manifest, &meta, sizeof(meta));
+			run = palloc(offsetof(SiftRun, sum_fdl) + (Size) meta.nfields * sizeof(uint64));
 			if (bs->nruns == bs->maxruns)
 			{
 				bs->maxruns *= 2;
@@ -563,9 +544,9 @@ adopt_runs(SiftParLeader *ldr, BuildState *bs, IndexBuildResult *res)
 			}
 			*run = (SiftRun) {.ndocs = meta.ndocs,.sum_dl = meta.sum_dl,.trailer = meta.trailer,
 				.maxdf = meta.maxdf,.maxblob = meta.maxblob,.dict = meta.dict,
-				.fileset = &shared->fileset,.worker = w,.id = meta.id,
-				.arena = arena,.storage = meta.storage};
-			memcpy(run->sum_fdl, meta.sum_fdl, sizeof(run->sum_fdl));
+				.fileset = &shared->fileset.fs,.worker = w,.id = meta.id,
+				.arena = arena,.storage = meta.storage,.nfields = meta.nfields};
+			memcpy(run->sum_fdl, meta.sum_fdl, (Size) meta.nfields * sizeof(uint64));
 			bs->runs[bs->nruns++] = run;
 		}
 		sift_spool_close(manifest);
@@ -589,19 +570,21 @@ add_counts(SiftBuildShared *shared, double reltuples, double indexed)
 
 /* End of the runs from first on that one segment holds together, as end_segment groups them: what their largest terms and dictionaries add up to fits its limits */
 static int
-segment_group_end(SiftRun **runs, int first, int nruns, Size budget, bool f21)
+segment_group_end(SiftRun **runs, int first, int nruns, Size budget, bool f21, uint64 maxdocs)
 {
-	uint64		df = runs[first]->maxdf,
+	uint64		docs = runs[first]->ndocs,
+				df = runs[first]->maxdf,
 				blob = runs[first]->maxblob,
 				dict = runs[first]->dict;
 	int			last = first + 1;
 
 	for (; last < nruns; last++)
 	{
+		docs += runs[last]->ndocs;
 		df += runs[last]->maxdf;
 		blob += runs[last]->maxblob;
 		dict += runs[last]->dict;
-		if (df > sift_seg_postings(budget) || blob > sift_blob_max(f21) || dict > sift_dict_max(f21))
+		if (docs > maxdocs || df > sift_seg_postings(budget) || blob > sift_blob_max(f21) || dict > sift_dict_max(f21))
 			break;
 	}
 	return last;
@@ -612,19 +595,23 @@ segment_group_end(SiftRun **runs, int first, int nruns, Size budget, bool f21)
  * at least one run per group so that runs never cross segment boundaries here.
  */
 static int
-shrink_by_group(SiftRun **runs, int nruns, int target, Size budget, RunHome *home, bool f21)
+shrink_by_group(BuildState *bs, int target)
 {
 	int			ngroups = 0,
-				kept = 0;
+				kept = 0,
+				nruns = bs->nruns;
+	SiftRun **runs = bs->runs;
+	Size budget = bs->budget;
+	uint64 maxdocs = build_group_docs(bs);
 
-	for (int first = 0; first < nruns; first = segment_group_end(runs, first, nruns, budget, f21))
+	for (int first = 0; first < nruns; first = segment_group_end(runs, first, nruns, budget, bs->f21, maxdocs))
 		ngroups++;
 	for (int first = 0, last; first < nruns; first = last)
 	{
 		int			n;
 
-		last = segment_group_end(runs, first, nruns, budget, f21);
-		n = sift_shrink_runs(runs + first, last - first, Max(1, target / ngroups), budget, home);
+		last = segment_group_end(runs, first, nruns, budget, bs->f21, maxdocs);
+		n = sift_shrink_runs(runs + first, last - first, Max(1, target / ngroups), budget, &bs->home);
 		memmove(runs + kept, runs + first, n * sizeof(SiftRun *));
 		kept += n;
 	}
@@ -647,25 +634,25 @@ hand_over_runs(BuildState *bs, SiftBuildPart *part)
 
 	if (!sift_inv_empty(bs->inv))
 		spill(bs);
+	sift_inv_free(bs->inv);
+	bs->inv = NULL;
 	for (int i = 0; i < bs->nruns; i++)
 		files |= bs->runs[i]->storage.mem < bs->runs[i]->storage.len;
 	if (files)
-		bs->nruns = shrink_by_group(bs->runs, bs->nruns, target, bs->budget, &bs->home, bs->f21);
+		bs->nruns = shrink_by_group(bs, target);
 	manifest = sift_spool_shared(bs->home.arena, &shared->fileset.fs, sift_run_file(worker, -1));
 	for (int i = 0; i < bs->nruns; i++)
 	{
 		SiftRun    *r = bs->runs[i];
 		SiftBuildRun meta = {.storage = r->storage,.id = r->id,.ndocs = r->ndocs,
-			.sum_dl = r->sum_dl,.trailer = r->trailer,.maxdf = r->maxdf,.maxblob = r->maxblob,.dict = r->dict};
+			.sum_dl = r->sum_dl,.trailer = r->trailer,.maxdf = r->maxdf,.maxblob = r->maxblob,.dict = r->dict,.nfields = r->nfields};
 
-		memcpy(meta.sum_fdl, r->sum_fdl, sizeof(meta.sum_fdl));
+		memcpy(meta.sum_fdl, r->sum_fdl, (Size) r->nfields * sizeof(uint64));
 		sift_spool_write(manifest, &meta, sizeof(meta));
 	}
 	*part = (SiftBuildPart) {.nruns = bs->nruns,.runs = sift_spool_export(manifest)};
 	MemoryContextSwitchTo(old);
 }
-
-#define BUILD_WORKER_FLOOR	((Size) 4 << 20)
 
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);
 
@@ -687,9 +674,10 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	MemoryContext root = sift_mem_allocset_create(CurrentMemoryContext, "sift build participant");
 	MemoryContext old = MemoryContextSwitchTo(root);
 
-	bs = build_begin(w.index, &opts, shared->budget, shared->f21);
+	bs = build_begin(w.index, &opts, shared->budget, shared->budget, shared->scan_budget, shared->f21);
 	bs->shared = shared;
-	bs->home = (RunHome) {.fileset = &shared->fileset,.arena = sift_build_spool_arena(shared),.worker = ParallelWorkerNumber};
+	bs->home = (RunHome) {.fileset = &shared->fileset.fs,.arena = sift_build_spool_arena(shared),
+		.worker = ParallelWorkerNumber, .resident_budget = shared->resident_budget};
 #ifdef SIFT_TESTING
 	mem_track(shared, ParallelWorkerNumber);
 #endif
@@ -747,6 +735,12 @@ forget_file(Relation index)
 	sift_estimate_drop_file(&index->rd_locator);
 }
 
+static void
+drop_run_files(void *arg)
+{
+	FileSetDeleteAll(arg);
+}
+
 IndexBuildResult *
 sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 {
@@ -755,12 +749,14 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	SiftParLeader *ldr = NULL;
 	BuildState *bs;
 	MemoryContext old;
+	MemoryContext unique_cxt = NULL;
 	TimestampTz began = GetCurrentTimestamp();
 	Size		total_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	bool		unique = index->rd_index->indisunique;
-	bool		include = IndexRelationGetNumberOfAttributes(index) > IndexRelationGetNumberOfKeyAttributes(index);
-	Size		reserve = (unique || include) ? MAXALIGN_DOWN(total_budget / 8) : 0;
-	Size		build_budget;
+	Size		minimum = build_participant_minimum(index, unique);
+	Size		reserve = unique ? MAXALIGN_DOWN(total_budget / 8) : 0;
+	Oid			attr_types[SIFT_ATTR_MAXCOLS];
+	uint16		attrs = sift_build_attr_layout(index, attr_types);
 	bool		f21 = sift_format_version >= SIFT_F2_FMT_2_1;
 
 #ifdef SIFT_TESTING
@@ -773,6 +769,11 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("sift indexes require a heap or sift_table table"),
 				 errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
+	if (total_budget < minimum)
+		ereport(ERROR,
+				(errcode(ERRCODE_INSUFFICIENT_RESOURCES),
+				 errmsg("maintenance_work_mem is too low to build sift index \"%s\"", RelationGetRelationName(index)),
+				 errhint("Set maintenance_work_mem to at least %zu kB.", minimum / 1024)));
 	forget_file(index);
 	if (opts.build_segments == 0 && info->ii_ParallelWorkers > 0)
 	{
@@ -780,28 +781,50 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 
 		/* the options are refused here: a worker that refuses them first reports the error to the leader with the context of the worker */
 		sift_analyzer_config_from_index(index, &cfg);
-		ldr = begin_parallel(heap, index, info, f21, total_budget, unique, include);
+		ldr = begin_parallel(heap, index, info, f21, total_budget, unique, minimum);
 	}
-	/* A unique index stores one extra term a row, so its buffer is smaller than a plain build's and the peak stays next to it. */
-	build_budget = ldr ? ((SiftBuildShared *) ldr->shared)->budget : (unique ? total_budget * 3 / 8 : total_budget - reserve);
-	bs = build_begin(index, &opts, build_budget, f21);
+	if (ldr)
+	{
+		SiftBuildShared *shared = ldr->shared;
+
+		bs = build_begin(index, &opts, shared->budget, shared->budget, shared->scan_budget, f21);
+	}
+	else
+	{
+		/* the buffer fills the budget; the run merges and the segment writes, which hold their readers and writers besides, a part */
+		Size workspace = total_budget - reserve;
+		Size spill = sift_inv_build_space(0, attrs) + 4 * BLCKSZ;
+
+		bs = build_begin(index, &opts, Max(spill, workspace / (attrs || unique ? 8 : 4)), workspace, total_budget, f21);
+	}
 	old = MemoryContextSwitchTo(bs->cxt);
 	SiftMemTracker mt_bm25_build;
 
 	if (unique && !ldr)
-		bs->uniq = sift_unique_build_begin(heap, index, bs->cxt, reserve);
+	{
+		unique_cxt = AllocSetContextCreate(bs->cxt, "sift build unique keys", ALLOCSET_SMALL_SIZES);
+		bs->uniq = sift_unique_build_begin(heap, index, unique_cxt, reserve);
+	}
 
 	sift_mem_init_sub(&mt_bm25_build, "bm25_build", bs->cxt, false,
 					  ldr ? ((SiftBuildShared *) ldr->shared)->budget * ((SiftBuildShared *) ldr->shared)->nparticipants : total_budget);
 	if (ldr == NULL)
+	{
+		MemoryContextCallback *cleanup = palloc(sizeof(*cleanup));
+
+		bs->home.fileset = palloc(sizeof(FileSet));
+		FileSetInit(bs->home.fileset);
+		*cleanup = (MemoryContextCallback) {.func = drop_run_files,.arg = bs->home.fileset};
+		MemoryContextRegisterResetCallback(bs->cxt, cleanup);
 		init_bounds(bs, heap, opts.build_segments);
+	}
 	else
 	{
 		/* the leader's runs are files of the fileset too: the participants read them to write the terms */
 		bs->shared = ldr->shared;
 		bs->pcxt = ldr->pcxt;
-		bs->home = (RunHome) {.fileset = &bs->shared->fileset,.arena = sift_build_spool_arena(bs->shared),
-			.worker = ldr->pcxt->nworkers_launched};
+		bs->home = (RunHome) {.fileset = &bs->shared->fileset.fs,.arena = sift_build_spool_arena(bs->shared),
+			.worker = ldr->pcxt->nworkers_launched, .resident_budget = bs->shared->resident_budget};
 #ifdef SIFT_TESTING
 		mem_track(bs->shared, bs->home.worker);
 #endif
@@ -809,15 +832,23 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (!ldr)
 	{
 		bs->wt = sift_wt_begin(index, SIFT_WRITE_BULK);
+		sift_wt_bulk_pages(bs->wt, total_budget / 16);
 		sift_store_init_meta(bs->wt, &opts, bs->analyzer_hash, bs->analyzer_config);
 	}
 	if (heap->rd_rel->reltuples > 0)
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	MEM_SAMPLE();
 	progress_phase(bs, PHASE_SCAN);
 	res->heap_tuples = build_scan(bs, heap, info, ldr ? sift_table_beginscan_parallel(heap, SCAN_OF(ldr->shared)) : NULL, true);
 	res->index_tuples = bs->indexed;
 	if (bs->uniq)
+	{
+		MemoryContext save = MemoryContextSwitchTo(unique_cxt);
+
 		sift_unique_build_end(bs->uniq);
+		MemoryContextSwitchTo(save);
+		MemoryContextDelete(unique_cxt);
+	}
 	if (ldr)
 	{
 		if (!sift_inv_empty(bs->inv))
@@ -831,6 +862,7 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (unique)
 			sift_ranges_check_unique(bs->shared, heap, index, ldr->pcxt->nworkers_launched + 1);
 		bs->wt = sift_wt_begin(index, SIFT_WRITE_BULK);
+		sift_wt_bulk_pages(bs->wt, total_budget / 16);
 		sift_store_init_meta(bs->wt, &opts, bs->analyzer_hash, bs->analyzer_config);
 		bs->budget *= bs->shared->nparticipants;
 	}

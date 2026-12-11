@@ -191,7 +191,7 @@ sift_runs_write_range(SiftRun **runs, int nruns, Size budget, const SiftTermCut 
 {
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run range");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	MergeOut	mo = {.sw = rw};
+	MergeOut	mo = {.sw = rw,.budget = budget};
 	bool		positions;
 	uint64		ndocs;
 	RunReader  *rd = runs_open_readers(runs, nruns, budget, &positions, &ndocs);

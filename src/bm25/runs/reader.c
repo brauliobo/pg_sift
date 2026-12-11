@@ -41,17 +41,18 @@ reader_buf(Size budget, int nruns)
 }
 
 void
-io_init_write(RunIO *io, SiftRun *run)
+io_init_write(RunIO *io, SiftRun *run, Size budget)
 {
 	memset(io, 0, sizeof(*io));
 	io->spool = run_open_write(run);
-	io->buf = palloc(IO_BUF);
+	io->cap = Min(IO_BUF, Max((Size) BLCKSZ, budget / 16));
+	io->buf = palloc(io->cap);
 #ifdef SIFT_HAVE_LZ4
-	uint32		magic = RUN_LZ4_MAGIC;
+	uint32		header[] = {RUN_LZ4_MAGIC, io->cap};
 
 	io->lz4 = true;
-	io->cbuf = palloc(LZ4_compressBound(IO_BUF));
-	io_write(io, &magic, sizeof(magic));
+	io->cbuf = palloc(LZ4_compressBound(io->cap));
+	io_write(io, header, sizeof(header));
 #endif
 }
 
@@ -90,7 +91,7 @@ io_flush(RunIO *io)
 	{
 		uint32		hdr[2];
 		int			clen = LZ4_compress_default((const char *) io->buf, (char *) io->cbuf,
-												  io->len, LZ4_compressBound(IO_BUF));
+												  io->len, LZ4_compressBound(io->cap));
 
 		hdr[0] = (uint32) io->len;
 		if (clen > 0 && clen < io->len)
@@ -132,7 +133,7 @@ io_refill(RunIO *io)
 		uint32		hdr[2];
 		size_t		got = io_read(io, hdr, sizeof(hdr));
 
-		SIFT_INVARIANT(got == sizeof(hdr) && hdr[0] > 0 && hdr[0] <= IO_BUF,
+		SIFT_INVARIANT(got == sizeof(hdr) && hdr[0] > 0 && hdr[0] <= (uint32) io->cap,
 					   "sift: unexpected end or corrupt chunk in compressed build run");
 		if (hdr[1] == 0)
 		{
@@ -142,7 +143,7 @@ io_refill(RunIO *io)
 		{
 			int			dec;
 
-			SIFT_INVARIANT(hdr[1] <= (uint32) LZ4_compressBound(IO_BUF), "sift: corrupt compressed build run chunk");
+			SIFT_INVARIANT(hdr[1] <= (uint32) LZ4_compressBound(io->cap), "sift: corrupt compressed build run chunk");
 			read_exact(io, io->cbuf, hdr[1]);
 			dec = LZ4_decompress_safe((const char *) io->cbuf, (char *) io->buf, (int) hdr[1], (int) hdr[0]);
 			SIFT_INVARIANT(dec == (int) hdr[0], "sift: LZ4 decompression failed in build run");
@@ -302,44 +303,43 @@ runs_reader_next_doc(RunReader *rd)
 	return true;
 }
 
-static inline void
-record_put(RunReader *rd, uint8 c)
+Size
+runs_post_read(void *arg, uint8 *dst, Size cap)
 {
-	if (rd->prlen == rd->prcap)
+	RunReader *rd = arg;
+	Size n = 0;
+
+	while (rd->pos_left && n < cap)
 	{
-		rd->prcap = Max(256, rd->prcap * 2);
-		SIFT_REGROW_HUGE_IN(CurrentMemoryContext, rd->prec, rd->prcap);
+		uint8 c = io_byte(&rd->io);
+
+		if (dst)
+			dst[n] = c;
+		n++;
+		if (rd->pos_header || rd->pos_count)
+			rd->pos_value |= (uint64) (c & 0x7f) << rd->pos_shift;
+		if (c & 0x80)
+		{
+			rd->pos_shift += 7;
+			SIFT_INVARIANT(rd->pos_shift < 35, "sift: invalid build run position");
+			continue;
+		}
+		rd->pos_shift = 0;
+		rd->pos_left--;
+		if (rd->pos_header)
+		{
+			rd->pos_header = false;
+			rd->pos_count = (rd->pos_value & 1) != 0;
+			rd->pos_left = rd->pos_count;
+		}
+		else if (rd->pos_count)
+		{
+			rd->pos_count = false;
+			rd->pos_left = rd->pos_value + 1;
+		}
+		rd->pos_value = 0;
 	}
-	rd->prec[rd->prlen++] = c;
-}
-
-static inline uint32
-record_varint(RunReader *rd)
-{
-	uint32		x = 0;
-
-	for (int s = 0;; s += 7)
-	{
-		uint8		c = io_byte(&rd->io);
-
-		record_put(rd, c);
-		x |= (uint32) (c & 0x7f) << s;
-		if (!(c & 0x80))
-			return x;
-	}
-}
-
-/* The position record of the current posting (see bm25/analyze/analyze.h) into rd->prec */
-static void
-read_record(RunReader *rd)
-{
-	if (record_varint(rd) & 1)
-	{
-		uint32		n = record_varint(rd);
-
-		for (uint32 i = 0; i <= n; i++)
-			record_varint(rd);
-	}
+	return n;
 }
 
 /* A run's postings of the current term */
@@ -348,6 +348,11 @@ runs_post_next(RunReader *rd)
 {
 	uint64		v;
 
+	while (rd->pos_left)
+	{
+		runs_post_read(rd, NULL, BLCKSZ);
+		CHECK_FOR_INTERRUPTS();
+	}
 	if (rd->pleft == 0)
 		return false;
 	if (rd->sc)
@@ -365,8 +370,7 @@ runs_post_next(RunReader *rd)
 	rd->pkey += v >> 1;
 	rd->pdl = io_get_varint(&rd->io);
 	rd->prlen = 0;
-	if (rd->thaspos)
-		read_record(rd);
+	rd->pos_left = rd->pos_header = rd->thaspos;
 	rd->pleft--;
 	return true;
 }
@@ -378,6 +382,7 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 	RunReader  *rd = palloc0(nruns * sizeof(RunReader));
 #ifdef SIFT_HAVE_LZ4
 	uint8	   *compressed = NULL;
+	uint32		frame_max = 0;
 #endif
 
 	*positions = true;
@@ -394,11 +399,18 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 
 			if (got == sizeof(magic) && magic == RUN_LZ4_MAGIC)
 			{
+				uint32 frame;
+
+				read_exact(&rd[i].io, &frame, sizeof(frame));
+				SIFT_INVARIANT(frame >= BLCKSZ && frame <= IO_BUF, "sift: invalid compressed build run frame size");
 				rd[i].io.lz4 = true;
-				rd[i].io.cap = IO_BUF;
-				rd[i].io.buf = palloc(IO_BUF);
-				if (compressed == NULL)
-					compressed = palloc(LZ4_compressBound(IO_BUF));
+				rd[i].io.cap = frame;
+				rd[i].io.buf = palloc(frame);
+				if (frame > frame_max)
+				{
+					frame_max = frame;
+					SIFT_REGROW_IN(CurrentMemoryContext, compressed, LZ4_compressBound(frame_max));
+				}
 				rd[i].io.cbuf = compressed;
 			}
 			else
@@ -421,5 +433,10 @@ runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint6
 		*ndocs += rd[i].dleft;
 		*positions &= rd[i].haspos;
 	}
+#ifdef SIFT_HAVE_LZ4
+	for (int i = 0; i < nruns; i++)
+		if (rd[i].io.lz4)
+			rd[i].io.cbuf = compressed;
+#endif
 	return rd;
 }

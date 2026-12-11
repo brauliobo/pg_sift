@@ -56,11 +56,12 @@ typedef struct Batch
 	uint8	   *pos;			/* of the n postings, back to back */
 	Size		poslen;
 	Size		poscap;
+	Size		pos_limit;
 	uint32		plen[BATCH];
 } Batch;
 
 extern SIFT_INTERNAL void io_flush(RunIO *io);
-extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run);
+extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run, Size budget);
 extern SIFT_INTERNAL void io_write(RunIO *io, const void *src, Size bytes);
 extern SIFT_INTERNAL void io_seek_phys(RunIO *io, uint64 phys_off);
 extern SIFT_INTERNAL uint8 io_refill(RunIO *io);
@@ -72,16 +73,16 @@ io_put(RunIO *io, const void *p, int n)
 
 	while (n > 0)
 	{
-		if (io->len == IO_BUF)
+		if (io->len == io->cap)
 			io_flush(io);
-		if (!io->lz4 && io->len == 0 && n > IO_BUF)
+		if (!io->lz4 && io->len == 0 && n > io->cap)
 		{
 			io_write(io, src, n);
 			io->off += n;
 			return;
 		}
 		{
-			int			take = Min(n, IO_BUF - io->len);
+			int			take = Min(n, io->cap - io->len);
 
 			memcpy(io->buf + io->len, src, take);
 			io->len += take;
@@ -94,7 +95,7 @@ io_put(RunIO *io, const void *p, int n)
 static inline void
 io_varint(RunIO *io, uint64 x)
 {
-	if (io->len > IO_BUF - 10)
+	if (io->len > io->cap - 10)
 		io_flush(io);
 	io->len = sift_put_varint(io->buf + io->len, x) - io->buf;
 }
@@ -119,8 +120,15 @@ io_tell(const RunIO *io)
 /* runs.c */
 extern SIFT_INTERNAL void run_sample(RunIO *io, const char *term, int len);
 extern SIFT_INTERNAL void run_finish(SiftRun *run, RunIO *io);
-extern SIFT_INTERNAL SiftRun *run_new(MemoryContext mcxt, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id);
+extern SIFT_INTERNAL SiftRun *run_new(MemoryContext mcxt, FileSet *fileset, SiftSpoolArena *arena, int worker, int id, int nfields);
+extern SIFT_INTERNAL SiftRun *run_new_home(MemoryContext mcxt, RunHome *home, int fields);
 extern SIFT_INTERNAL SiftSpool *run_open_write(SiftRun *run);
+static inline Size
+batch_pos_limit(Size budget)
+{
+	return Min((Size) 256 * 1024, Max((Size) BLCKSZ, budget / 8));
+}
+
 extern SIFT_INTERNAL void batch_flush(Batch *bt);
 extern SIFT_INTERNAL void batch_put(Batch *bt, SiftKey key, uint8 tf, uint16 dl, const uint8 *rec, uint32 len);
 

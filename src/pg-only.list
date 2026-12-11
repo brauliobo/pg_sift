@@ -245,11 +245,7 @@ bm25/analyze/ts.c
 bm25/analyze/ts_test.c
 bm25/attr.c
 bm25/bridge_test.c
-bm25/build/build.c
-bm25/build/build.h
-bm25/build/int.h
-bm25/build/ranges.c
-bm25/build/runs.c
+bm25/build/
 bm25/cscan/cscan.c
 bm25/cscan/exec.c
 bm25/cscan/int.h

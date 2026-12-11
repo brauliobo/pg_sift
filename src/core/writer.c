@@ -59,6 +59,8 @@ struct SiftStreamWriter
 	uint64		blocks;			/* blocks taken for this stream */
 	SiftExtentList ext;
 	SiftSpool  *spool;			/* a stream of a range of a parallel build: the bytes go to this file, not to pages */
+	SiftWriteBytes emit;
+	void	   *emit_arg;
 };
 
 Relation
@@ -94,6 +96,12 @@ sift_wt_begin(Relation index, SiftWriteMode mode)
 		wt->next = FIRST_DATA_BLKNO;
 	}
 	return wt;
+}
+
+void
+sift_wt_bulk_pages(SiftWriteTarget *wt, Size bytes)
+{
+	wt->bulk_pages = Min(bytes / BLCKSZ, PG_UINT16_MAX);
 }
 
 void
@@ -303,6 +311,8 @@ wt_put(SiftWriteTarget *wt, BlockNumber blkno, Page page)
 	{
 		sift_wt_charge(wt, 1);
 		smgr_bulk_write(wt->bulk, blkno, (BulkWriteBuffer) page, true);
+		if (wt->bulk_pages)
+			wt->bulk_active--;
 		return;
 	}
 	wt_log(wt, &blkno, &page, 1);
@@ -311,7 +321,23 @@ wt_put(SiftWriteTarget *wt, BlockNumber blkno, Page page)
 static Page
 wt_page(SiftWriteTarget *wt, PGIOAlignedBlock *local)
 {
-	return wt->bulk ? smgr_bulk_get_buf(wt->bulk)->data : local->data;
+	if (!wt->bulk)
+		return local->data;
+	if (wt->bulk_pages)
+	{
+		if (wt->bulk_active == 0 && wt->bulk_taken >= wt->bulk_pages)
+		{
+			MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(wt));
+
+			smgr_bulk_finish(wt->bulk);
+			wt->bulk = smgr_bulk_start_rel(wt->index, wt->mode == SIFT_WRITE_INIT ? INIT_FORKNUM : MAIN_FORKNUM);
+			MemoryContextSwitchTo(old);
+			wt->bulk_taken = 0;
+		}
+		wt->bulk_taken++;
+		wt->bulk_active++;
+	}
+	return smgr_bulk_get_buf(wt->bulk)->data;
 }
 
 BlockNumber
@@ -525,6 +551,16 @@ sift_sw_begin_spool(SiftSpool *spool)
 	return sw;
 }
 
+SiftStreamWriter *
+sift_sw_begin_emit(SiftWriteBytes emit, void *arg)
+{
+	SiftStreamWriter *sw = palloc0(sizeof(SiftStreamWriter));
+
+	sw->emit = emit;
+	sw->emit_arg = arg;
+	return sw;
+}
+
 uint64
 sift_sw_tell(const SiftStreamWriter *sw)
 {
@@ -634,6 +670,12 @@ sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len)
 {
 	const char *p = data;
 
+	if (sw->emit)
+	{
+		sw->emit(sw->emit_arg, data, len);
+		sw->pos += len;
+		return;
+	}
 	if (sw->spool)
 	{
 		sift_spool_write(sw->spool, data, len);

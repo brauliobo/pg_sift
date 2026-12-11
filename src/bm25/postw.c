@@ -200,21 +200,6 @@ ckpt_write_one(BufFile *f, uint64 v, bool fmt64)
 	BufFileWrite(f, fmt64 ? (const void *) &v : (const void *) &v32, fmt64 ? sizeof(uint64) : sizeof(uint32));
 }
 
-static inline uint64
-ckpt_read_one(BufFile *f, bool fmt64)
-{
-	uint64		v64 = 0;
-	uint32		v32 = 0;
-
-	if (fmt64)
-	{
-		BufFileReadExact(f, &v64, sizeof(v64));
-		return v64;
-	}
-	BufFileReadExact(f, &v32, sizeof(v32));
-	return v32;
-}
-
 /* The checkpoint of the posting at rank (a multiple of SIFT_POS_EVERY) in the term: the record bytes before it */
 static pg_attribute_always_inline void
 ckpt_put(SiftPostingWriter *w, uint64 rank, uint64 at, bool staged)
@@ -246,7 +231,8 @@ pos_put(SiftPostingWriter *w, const uint8 *pos, const uint32 *poslen, int n, uin
 
 			sift_regrow_safe(w->mcxt, w->pos, w->poscap, cap, 1);
 		}
-		memcpy(w->pos + w->poslen, pos, len);
+		if (len)
+			memcpy(w->pos + w->poslen, pos, len);
 	}
 	w->poslen += len;
 }
@@ -345,6 +331,24 @@ sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const
 		postw_add_staged(w, keys, tf, dl, n, pos, poslen);
 	else
 		postw_add(w, keys, tf, dl, n, pos, poslen, false);
+}
+
+void
+sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, uint16 dl, const uint8 *prefix, Size len,
+					  SiftPositionRead read, void *arg)
+{
+	uint32 zero = 0;
+	uint8 buf[BLCKSZ];
+
+	postw_add_staged(w, &key, &tf, &dl, 1, prefix, &zero);
+	do
+	{
+		check_blob_size(w, (uint64) w->poslen + len);
+		BufFileWrite(w->sp->pos, prefix, len);
+		w->poslen += len;
+		prefix = buf;
+		CHECK_FOR_INTERRUPTS();
+	} while ((len = read(arg, buf, sizeof(buf))) > 0);
 }
 
 static void
@@ -655,8 +659,11 @@ spool_begin(SiftPostingWriter *w)
 		else
 			for (uint32 i = 0; i < nc; i++)
 				ckpt_write_one(sp->ckpt, w->ckpt[i], false);
-		BufFileWrite(sp->pos, w->pos, w->poslen);
-		pfree(w->pos), w->pos = NULL, w->poscap = 0;
+		if (w->pos)
+		{
+			BufFileWrite(sp->pos, w->pos, w->poslen);
+			pfree(w->pos), w->pos = NULL, w->poscap = 0;
+		}
 	}
 }
 
@@ -770,58 +777,6 @@ spool_stage(SiftPostingWriter *w, uint32 upto)
 	w->open_start = 0;
 }
 
-/* The records of the spooled term as blocks: its files hold those, w->poslen their bytes; the checkpoints are read and written a block at a time, the records in one pass (checkpoint 0 is at 0, each block ends where the next begins) */
-static void
-spool_blocks(SiftPostingWriter *w)
-{
-	TermSpool  *sp = w->sp;
-	uint32		nck = (sp->nstaged + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
-	uint64		from,
-				next = 0;
-	BufFile    *blocks = BufFileCreateTemp(false),
-			   *ckpt = BufFileCreateTemp(false);
-	uint8	   *raw = NULL;
-	Size		rawcap = 0,
-				rawlen = w->poslen;
-	SiftPosBytes out = {.mcxt = w->mcxt};
-
-	SIFT_INVARIANT(BufFileSeek(sp->ckpt, 0, 0, SEEK_SET) == 0, "sift: could not rewind the checkpoints of a spooled term");
-	from = ckpt_read_one(sp->ckpt, w->fmt64);
-	SIFT_INVARIANT(from == 0 && BufFileSeek(sp->pos, 0, 0, SEEK_SET) == 0, "sift: could not rewind the positions of a spooled term");
-	w->poslen = 0;
-	for (uint32 b = 0; b < nck; b++)
-	{
-		uint64		to;
-
-		CHECK_FOR_INTERRUPTS();
-		if (b + 1 < nck)
-			next = ckpt_read_one(sp->ckpt, w->fmt64);
-		to = b + 1 < nck ? next : rawlen;
-		if (to - from > rawcap)
-		{
-			const Size	cap = to - from;
-
-			sift_regrow_safe(w->mcxt, raw, rawcap, cap, 1);
-		}
-		BufFileReadExact(sp->pos, raw, to - from);
-		out.len = 0;
-		sift_posblk_put(raw, to - from, Min(SIFT_POS_EVERY, sp->nstaged - (uint64) b * SIFT_POS_EVERY), &out);
-		check_blob_size(w, (uint64) w->poslen + out.len);
-		ckpt_write_one(ckpt, w->poslen, w->fmt64);
-		BufFileWrite(blocks, out.data, out.len);
-		w->poslen += out.len;
-		from = next;
-	}
-	BufFileClose(sp->pos);
-	BufFileClose(sp->ckpt);
-	sp->pos = blocks;
-	sp->ckpt = ckpt;
-	if (out.data)
-		pfree(out.data);
-	if (raw)
-		pfree(raw);
-}
-
 /* A file of the staging that the term may not have needed */
 static void
 spool_close(BufFile *file)
@@ -831,8 +786,20 @@ spool_close(BufFile *file)
 }
 
 /* The last groups of the term, and its blob out of the pieces, byte for byte what postw_encode makes of the term in memory */
+static void
+postw_blob_begin(SiftPostingWriter *w, SiftTermInfo *info, SiftPostingHeader header, void *arg)
+{
+	if (header)
+		header(arg, info);
+	else
+	{
+		sift_sw_write(w->sw, "\0\0\0", ALIGN4(sift_sw_tell(w->sw)) - sift_sw_tell(w->sw));
+		info->post_off = sift_sw_tell(w->sw);
+	}
+}
+
 static pg_noinline void
-spool_end(SiftPostingWriter *w, SiftTermInfo *info)
+spool_end(SiftPostingWriter *w, SiftTermInfo *info, SiftPostingHeader header, void *arg)
 {
 	TermSpool  *sp;
 	uint64		n,
@@ -852,7 +819,7 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	n = sp->nstaged;
 	nck = (n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
 	if (w->haspos && w->posblk)
-		spool_blocks(w);
+		w->poslen = sift_posblk_spool(&sp->pos, &sp->ckpt, n, w->poslen, w->fmt64, w->mcxt);
 	memset(info, 0, sizeof(SiftTermInfo));
 	info->df = n;
 	info->max_bound = sp->max_bound;
@@ -885,8 +852,7 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	info->pos_len = total - posoff;
 	info->post_len = total;
 	info->codec_len = clen;
-	sift_sw_write(w->sw, "\0\0\0", ALIGN4(sift_sw_tell(w->sw)) - sift_sw_tell(w->sw));
-	info->post_off = sift_sw_tell(w->sw);
+	postw_blob_begin(w, info, header, arg);
 	memcpy(hdr + 4, &(uint32) {n}, sizeof(uint32));
 	memcpy(hdr + 8, &sp->ng, sizeof(uint32));
 	sp->poff[sp->ng] = sp->npayload;
@@ -964,23 +930,38 @@ term_done(SiftPostingWriter *w)
 	w->blk.len = w->n = w->poslen = w->expected = 0;
 }
 
-void
-sift_postw_end_term(SiftPostingWriter *w, SiftTermInfo *info)
+static void
+postw_end_term(SiftPostingWriter *w, SiftTermInfo *info, SiftPostingHeader header, void *arg)
 {
 	if (w->sp)
-		spool_end(w, info);
+		spool_end(w, info, header, arg);
 	else
 	{
 		const uint8 *out = postw_encode(w, info);
 
 		if (out)
 		{
-			sift_sw_write(w->sw, "\0\0\0", ALIGN4(sift_sw_tell(w->sw)) - sift_sw_tell(w->sw));
-			info->post_off = sift_sw_tell(w->sw);
+			postw_blob_begin(w, info, header, arg);
 			sift_sw_write(w->sw, out, info->post_len);
 		}
+		else if (header)
+			header(arg, info);
 	}
 	term_done(w);
+}
+
+void
+sift_postw_end_term(SiftPostingWriter *w, SiftTermInfo *info)
+{
+	postw_end_term(w, info, NULL, NULL);
+}
+
+void
+sift_postw_emit_term(SiftPostingWriter *w, SiftPostingHeader header, void *arg)
+{
+	SiftTermInfo info;
+
+	postw_end_term(w, &info, header, arg);
 }
 
 const uint8 *

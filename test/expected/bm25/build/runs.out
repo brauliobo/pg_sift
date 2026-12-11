@@ -57,7 +57,7 @@ CREATE INDEX br_par ON br USING sift (body);
 SELECT current_setting('sift.test_par_workers')::int AS workers;
  workers 
 ---------
-       1
+       2
 (1 row)
 
 SELECT sift.verify('br_par', true);

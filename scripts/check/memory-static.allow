@@ -59,7 +59,6 @@ huge	bm25/inv.c	1
 huge	bm25/liveness.c	1
 huge	bm25/livestream.c	1
 huge	bm25/phrase.c	1
-huge	bm25/runs/reader.c	1
 huge	bm25/wbind.c	2
 huge	bm25/wread.c	4
 huge	col/keystore/run.c	1

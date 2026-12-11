@@ -227,6 +227,8 @@ sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, 
 	SiftTermFreq *merged = sift_analyzer_spare_terms(an, nterms + 1);
 	int			at = 0;
 
+	if (!merged)
+		return -1;
 	sift_bm25_unique_term(key, unique_key);
 	k.hash = sift_term_hash(k.term, k.len);
 	while (at < nterms && (terms[at].hash < k.hash || (terms[at].hash == k.hash && memcmp(terms[at].term, k.term, Min(terms[at].len, k.len)) < 0)))

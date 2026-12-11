@@ -3,7 +3,7 @@
 # The segment merge also uses posting ranges and logs the output pages in batches.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 20
+plan 22
 ROWS=$(knob SIFT_PBM_ROWS 200000 80000)
 
 node_init pbm 3 "autovacuum = off
@@ -71,6 +71,20 @@ done <<'EOF'
 26000 7  32  10240
 60000 7  16  10240
 EOF
+sql pbm "TRUNCATE fitting" \
+	"INSERT INTO fitting SELECT i, (SELECT string_agg($term_pair, ' ') FROM generate_series(1, 25) j) FROM generate_series(1, 22000) i" \
+	"INSERT INTO fitting VALUES (0, repeat('lateposition ', 160000) || 'anchor')" \
+	"ANALYZE fitting" >/dev/null || bail "wide posting fixture failed"
+out=$(sql pbm "SET maintenance_work_mem = '64MB'" "SET sift.test_run_docs = 1800" \
+	"SET max_parallel_maintenance_workers = 4" \
+	"CREATE INDEX fitting_i ON fitting USING sift (body) WITH (positions = on)" \
+	"SELECT current_setting('sift.test_build_worker_postings'), current_setting('sift.test_range_pieces')" \
+	"SET enable_seqscan = off" \
+	"SELECT id FROM fitting WHERE body @@> '\"lateposition anchor\"'" \
+	"SELECT count(*) FROM sift.check('fitting_i', true)") || bail "wide posting build failed"
+IFS='|' read -r postings ranges <<<"$(head -n 1 <<<"$out")"
+check "the wide posting build uses worker ranges" bash -c '(( $1 > 0 && $2 > 1 ))' _ "$postings" "$ranges"
+check "the index preserves the phrase at the end of the wide posting" test "$(tail -n 2 <<<"$out")" = $'0\n0'
 sql pbm "DROP TABLE fitting" >/dev/null || bail "resident fixture cleanup failed"
 
 sql pbm "CREATE TABLE m AS SELECT * FROM d WHERE id <= 32000" \

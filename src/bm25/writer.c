@@ -733,6 +733,14 @@ sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len)
 	return w->pw;
 }
 
+static void
+emit_term_header(void *arg, const SiftTermInfo *info)
+{
+	SiftSegmentWriter *w = arg;
+
+	w->emit(w->emit_arg, w->term, w->termlen, info);
+}
+
 void
 sift_segw_end_term(SiftSegmentWriter *w)
 {
@@ -740,11 +748,7 @@ sift_segw_end_term(SiftSegmentWriter *w)
 
 	if (w->emit)
 	{
-		const uint8 *blob = sift_postw_end_term_mem(w->pw, &info, w->mcxt);
-
-		w->emit(w->emit_arg, w->term, w->termlen, &info, blob);
-		if (blob)
-			pfree((void *) blob);
+		sift_postw_emit_term(w->pw, emit_term_header, w);
 		return;
 	}
 	sift_postw_end_term(w->pw, &info);
@@ -805,10 +809,11 @@ sift_segw_range_postings(const SiftSegmentWriter *w)
 #endif
 
 SiftSegmentWriter *
-sift_segw_begin_emit(SiftEmitTerm emit, void *arg, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
+sift_segw_begin_emit(SiftStreamWriter *sw, SiftEmitTerm emit, void *arg, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
 {
 	SiftSegmentWriter *w = begin_range(ref, mcxt, f21);
 
+	w->sw = sw;
 	w->emit = emit;
 	w->emit_arg = arg;
 	return w;

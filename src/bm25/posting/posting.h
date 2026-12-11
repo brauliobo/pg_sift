@@ -136,6 +136,11 @@ extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint
  * postings of its last group and 36 bytes of each group (a superblock), whatever its df; below min_postings it is the
  * postings (10 bytes each, as without). A writer without a stream stages nothing; none by default.
  */
+typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
+
+extern void sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, uint16 dl,
+								  const uint8 *prefix, Size len, SiftPositionRead read, void *arg);
+
 extern void sift_postw_spool(SiftPostingWriter *w, uint64 min_postings);
 
 /* Stage from the first batch if this term already exceeds the spool threshold. */
@@ -154,6 +159,8 @@ extern void sift_postw_f21(SiftPostingWriter *w);
  * SiftTermInfo field. Memory: about 10 bytes per posting of the term.
  */
 extern void sift_postw_end_term(SiftPostingWriter *w, SiftTermInfo *info);
+typedef void (*SiftPostingHeader)(void *arg, const SiftTermInfo *info);
+extern void sift_postw_emit_term(SiftPostingWriter *w, SiftPostingHeader header, void *arg);
 
 /*
  * The same without a stream (sift_postw_begin with a NULL sw): the term blob in mcxt, padded as the

@@ -210,13 +210,13 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	{
 		shared->ranges.ref = *ref;
 		shared->ranges.ref.avgdl = (float4) ((double) sum_dl / ndocs);
-		sift_ranges_publish(shared, ncuts, 0);
+		sift_ranges_publish(shared, ncuts, nworkers, false);
 	}
 	sw = sift_segs_write_docs(segs, nlive, shared->budget, wt, gen, ref, cxt);
 	if (needs_field_stats)
 	{
 		shared->ranges.ref = sift_segw_score_ref(sw);
-		sift_ranges_publish(shared, ncuts, 0);
+		sift_ranges_publish(shared, ncuts, nworkers, false);
 	}
 	/* a process that waits for the others holds no buffer lock: it would not hear of their errors */
 	close_live(segs, nlive);

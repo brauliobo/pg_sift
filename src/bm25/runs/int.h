@@ -33,7 +33,11 @@ typedef struct RunReader
 	uint16		pdl;
 	uint8	   *prec;			/* position record of the current posting */
 	uint32		prlen;
-	Size		prcap;
+	uint64		pos_value;
+	uint64		pos_left;
+	int			pos_shift;
+	bool		pos_header;
+	bool		pos_count;
 	SiftSegCursor *sc;			/* the reader of a segment, not of a run: its live docs and postings */
 } RunReader;
 
@@ -41,6 +45,7 @@ typedef struct RunReader
 typedef struct MergeOut
 {
 	SiftSegmentWriter *sw;
+	Size		budget;
 	SiftRun    *run;			/* the run that is written, when there is no sw */
 	RunIO		io;
 	SiftKey		prev;
@@ -73,6 +78,7 @@ extern bool	runs_reader_next_doc(RunReader *rd);
 extern void	runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns);
 
 extern bool	runs_post_next(RunReader *rd);
+extern Size runs_post_read(void *arg, uint8 *dst, Size cap);
 
 extern RunReader *	runs_open_readers(SiftRun **runs, int nruns, Size budget, bool *positions, uint64 *ndocs);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 44
+plan 80
 rows=16000
 gate=7910
 node_init be 2 "autovacuum = off
@@ -129,22 +129,154 @@ for range_bytes in 0 4096; do
 done
 
 sql be "ALTER TABLE docs SET (parallel_workers = 128)" >/dev/null || bail "worker fixture failed"
-while read -r mem min_workers max_workers peak_limit; do
-	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 128" \
+while read -r mem requested min_workers max_workers; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = $requested" \
 		"CREATE INDEX docs_workers_idx ON docs USING sift (body)" \
 		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
 			(SELECT count(*) FROM sift.check('docs_workers_idx', true))")
-	diag "128 requested workers at ${mem} KiB (workers, peak kB, check): $fit"
-	check "16000 rows build at ${mem} KiB with 128 requested workers" bash -c \
-		'[[ $1 =~ ^([0-9]+)\|([0-9]+)\|0$ && ($4 == 0 || ${BASH_REMATCH[2]} -le $4) &&
-			${BASH_REMATCH[1]} -ge $2 && ${BASH_REMATCH[1]} -le $3 ]]' _ "$fit" "$min_workers" "$max_workers" "$peak_limit"
+	diag "$requested requested workers at ${mem} KiB (workers, peak kB, check): $fit"
+	check "16000 rows build at ${mem} KiB with $requested requested workers" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([0-9]+)\|0$ && ${BASH_REMATCH[2]} -le $4 &&
+			${BASH_REMATCH[1]} -ge $2 && ${BASH_REMATCH[1]} -le $3 ]]' _ "$fit" "$min_workers" "$max_workers" "$mem"
 	sql be "DROP INDEX IF EXISTS docs_workers_idx" >/dev/null || bail "drop failed"
 done <<'EOF'
-512   0   0     0
-1024  1   1  1024
-16384 8 128 16384
+1024    0  0   0
+1024  128  1   3
+2048  128  2   7
+16384 128  8 128
 EOF
+
+sql be "ALTER TABLE wide SET (parallel_workers = 128)" \
+	"ALTER TABLE wide ADD j bigint DEFAULT 0, ADD k bigint DEFAULT 0, ADD l bigint DEFAULT 0, ADD m bigint DEFAULT 0,
+		ADD n bigint DEFAULT 0, ADD o bigint DEFAULT 0, ADD p bigint DEFAULT 0, ADD q bigint DEFAULT 0" \
+	"CREATE TABLE wide_text WITH (parallel_workers = 128) AS
+		SELECT w.*, body || repeat('internationalization localization ', 60) AS long_body FROM wide w" \
+	"CREATE TABLE toasted_text WITH (parallel_workers = 128) AS
+		SELECT body || repeat('internationalization localization ', 1920) AS body FROM docs WHERE id <= 4000" \
+	>/dev/null || bail "serial fixtures failed"
+while IFS='|' read -r mem variant build; do
+	rejected=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 128" \
+		"DO \$block\$ BEGIN $build; RAISE EXCEPTION 'build unexpectedly started';
+		EXCEPTION WHEN SQLSTATE '53000' THEN NULL; END \$block\$" \
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
+			to_regclass('small_idx') IS NULL")
+	diag "$variant at ${mem} KiB (workers, peak kB, index absent): $rejected"
+	check "$variant is rejected before building at ${mem} KiB" test "$rejected" = '0|0|t'
+done <<'EOF'
+64|plain|CREATE INDEX small_idx ON docs USING sift (body)
+64|wide text|CREATE INDEX small_idx ON wide_text USING sift (long_body)
+64|UNIQUE with eight INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)
+64|UNIQUE with sixteen INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+64|UNIQUE with eight INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)
+EOF
+while IFS='|' read -r mem expected variant build; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 128" \
+		"$build" "SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
+			(SELECT count(*) FROM sift.check('small_idx', true))")
+	diag "$variant at $mem KiB with 128 requested workers (workers, peak kB, check): $fit"
+	check "$variant fits at $mem KiB with $expected workers" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -eq $2 && ${BASH_REMATCH[2]} -le $3 ]]' \
+		_ "$fit" "$expected" "$mem"
+	sql be "DROP INDEX IF EXISTS small_idx" >/dev/null || bail "drop failed"
+done <<'EOF'
+512|0|plain|CREATE INDEX small_idx ON docs USING sift (body)
+512|0|wide text|CREATE INDEX small_idx ON wide_text USING sift (long_body)
+512|0|UNIQUE with eight INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)
+512|0|UNIQUE with sixteen INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+1024|1|UNIQUE with eight INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)
+EOF
+while IFS='|' read -r mem variant build; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 0" \
+		"$build" "SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
+			(SELECT count(*) FROM sift.check('small_idx', true))")
+	diag "serial $variant at ${mem} KiB (workers, peak kB, check): $fit"
+	check "$variant builds within ${mem} KiB in serial" \
+		bash -c '[[ $1 =~ ^0\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -le $2 ]]' _ "$fit" "$mem"
+	sql be "DROP INDEX small_idx" >/dev/null || bail "drop failed"
+done <<'EOF'
+1024|wide text|CREATE INDEX small_idx ON wide_text USING sift (long_body)
+1280|UNIQUE with eight INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)
+1280|UNIQUE with sixteen INCLUDE columns|CREATE UNIQUE INDEX small_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+EOF
+while IFS='|' read -r mem requested variant index_tail; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = $requested" \
+		"CREATE $index_tail" "SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
+			(SELECT count(*) FROM sift.check('wide_text_idx', true))")
+	diag "$variant at ${mem} KiB with $requested requested workers (workers, peak kB, check): $fit"
+	check "$variant stays within ${mem} KiB with $requested requested workers" \
+		bash -c '[[ $1 =~ ^([0-9]+)\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[2]} -le $2 &&
+			${BASH_REMATCH[1]} -le $3 && ($3 -eq 0 || ${BASH_REMATCH[1]} -gt 0) ]]' _ "$fit" "$mem" "$requested"
+	sql be "DROP INDEX wide_text_idx" >/dev/null || bail "drop failed"
+done <<'EOF'
+1024|128|wide text|INDEX wide_text_idx ON wide_text USING sift (long_body)
+2048|128|wide text|INDEX wide_text_idx ON wide_text USING sift (long_body)
+1280|128|toasted text|INDEX wide_text_idx ON toasted_text USING sift (body)
+2048|128|UNIQUE wide text with INCLUDE|UNIQUE INDEX wide_text_idx ON wide_text USING sift (long_body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+1024|0|wide text with INCLUDE|INDEX wide_text_idx ON wide_text USING sift (long_body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+1280|0|wide text with INCLUDE|INDEX wide_text_idx ON wide_text USING sift (long_body) INCLUDE (a, b, c, d, e, f, g, h, j, k, l, m, n, o, p, q)
+EOF
+sql be "CREATE TABLE long_docs WITH (parallel_workers = 128) AS
+		SELECT 'token' || i || repeat(' internationalization localization', 7680) AS body FROM generate_series(1, 4000) i" \
+	"CREATE TABLE very_long_docs AS SELECT repeat('internationalization localization ', 32768) AS body" \
+	"CREATE TABLE late_long_docs AS SELECT body FROM docs WHERE id <= 512" \
+	"INSERT INTO late_long_docs SELECT body FROM very_long_docs" \
+	>/dev/null || bail "long fixtures failed"
+for spec in 'long_docs 128' 'very_long_docs 0' 'late_long_docs 0'; do
+	read -r rel requested <<<"$spec"
+	fit=$(sql be "SET maintenance_work_mem = '1024kB'" "SET max_parallel_maintenance_workers = $requested" \
+		"CREATE INDEX long_doc_idx ON $rel USING sift (body)" \
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024, \
+			(SELECT count(*) FROM sift.check('long_doc_idx', true))")
+	diag "$rel at 1024 KiB with $requested requested workers (workers, peak kB, check): $fit"
+	check "$rel builds within 1024 KiB" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[2]} -le 1024 && \
+			(($2 == 0 && ${BASH_REMATCH[1]} == 0) || ($2 > 0 && ${BASH_REMATCH[1]} > 0)) ]]' _ "$fit" "$requested"
+	sql be "DROP INDEX IF EXISTS long_doc_idx" >/dev/null || bail "drop failed"
+done
 sql be "ALTER TABLE docs SET (parallel_workers = 2)" >/dev/null || bail "worker fixture cleanup failed"
+
+sql be "CREATE TABLE review_heap (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO review_heap SELECT repeat('tok ', 89600) FROM generate_series(1, 16)" \
+	"CREATE TABLE review_table USING sift_table AS SELECT * FROM review_heap" \
+	"ALTER TABLE review_table SET (parallel_workers = 2)" \
+	"CREATE TABLE review_medium (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO review_medium SELECT 'tok ' || i || repeat(' tok', 51200) FROM generate_series(1, 4000) i" \
+	"CREATE TABLE review_late (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO review_late SELECT 'tok ' || i FROM generate_series(1, 3157) i" \
+	"INSERT INTO review_late VALUES (repeat('tok ', 262144))" >/dev/null || bail "wide build fixtures failed"
+while IFS='|' read -r mem requested label tail; do
+	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = $requested" \
+		"CREATE INDEX review_idx ON $tail" \
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
+			(SELECT count(*) FROM sift.check('review_idx', true))")
+	diag "$label at $mem KiB with $requested workers requested (workers, peak kB, check): $fit"
+	check "$label builds within $mem KiB with $requested workers" bash -c \
+		'[[ $1 =~ ^([0-9]+)\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -eq $2 && ${BASH_REMATCH[2]} -le $3 ]]' \
+		_ "$fit" "$requested" "$mem"
+	sql be "DROP INDEX IF EXISTS review_idx" >/dev/null || bail "drop failed"
+done <<'EOF'
+4096|0|350 KiB heap|review_heap USING sift (body)
+4096|0|350 KiB sift_table|review_table USING sift (body)
+1024|0|350 KiB heap|review_heap USING sift (body)
+1152|0|350 KiB heap|review_heap USING sift (body)
+1024|0|350 KiB sift_table|review_table USING sift (body)
+16384|2|350 KiB heap|review_heap USING sift (body)
+16384|2|350 KiB sift_table|review_table USING sift (body)
+16384|2|4000 rows of 200 KiB each|review_medium USING sift (body)
+1024|0|late 1 MiB row with a predicate|review_late USING sift (body) WHERE body IS NOT NULL
+1024|0|late 1 MiB row with an expression|review_late USING sift ((coalesce(body, '')))
+2048|0|late 1 MiB row with a length predicate|review_late USING sift (body) WHERE length(body) > 0
+3072|0|late 1 MiB row with a concatenation expression|review_late USING sift ((body || ''))
+EOF
+sql be "CREATE TABLE review_lz4 (body text)" \
+	"ALTER TABLE review_lz4 ALTER COLUMN body SET COMPRESSION lz4" \
+	"INSERT INTO review_lz4 VALUES (repeat('élan tok ', 140000))" >/dev/null || bail "LZ4 fixture failed"
+fit=$(sql be "SET maintenance_work_mem = '1024kB'" "SET max_parallel_maintenance_workers = 0" \
+	"CREATE INDEX review_lz4_idx ON review_lz4 USING sift (body)" \
+	"SELECT pg_size_bytes(current_setting('sift.test_build_peak')) / 1024, (SELECT count(*) FROM sift.check('review_lz4_idx', true))")
+diag "LZ4 document at 1024 KiB with no workers requested (peak, check): $fit"
+check "LZ4 document builds within 1024 KiB" bash -c \
+	'[[ $1 =~ ^([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -le 1024 ]]' _ "$fit"
 
 unique_fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 2000" \
 	"CREATE UNIQUE INDEX distinct_idx ON distinct_keys USING sift (body)" \
@@ -158,7 +290,8 @@ for requested in 2 128; do
 			(SELECT count(*) FROM sift.check('wide_idx', true))")
 	diag "wide INCLUDE with $requested requested workers (workers, peak kB, check): $wide_fit"
 	check "eight INCLUDE columns and UNIQUE fit in 2 MiB with $requested workers requested" bash -c \
-		'[[ $1 =~ ^2\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 2048 ]]' _ "$wide_fit"
+		'[[ $1 =~ ^([0-9]+)\|([0-9]+)\|0$ && ${BASH_REMATCH[2]} -le 2048 &&
+			${BASH_REMATCH[1]} -ge 2 && ${BASH_REMATCH[1]} -le $2 ]]' _ "$wide_fit" "$requested"
 	sql be "DROP INDEX IF EXISTS wide_idx" >/dev/null || bail "drop failed"
 done
 

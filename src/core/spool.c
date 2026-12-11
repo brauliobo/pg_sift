@@ -23,6 +23,7 @@ struct SiftSpool
 	char	   *buf;
 	Size		cap;
 	Size		max;
+	Size		resident_blocks;
 	uint64		pos;
 	SiftSpoolRef ref;
 	SiftSpoolArena *arena;
@@ -52,6 +53,12 @@ Size
 sift_spool_arena_used(SiftSpoolArena *arena)
 {
 	return (Size) pg_atomic_read_u64(&arena->live);
+}
+
+Size
+sift_spool_arena_free(SiftSpoolArena *arena)
+{
+	return arena->nblocks * SPOOL_BLOCK_BYTES - sift_spool_arena_used(arena);
 }
 
 SiftSpool *
@@ -85,6 +92,7 @@ sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name)
 	SiftSpool  *sp = sift_spool_budget(0);
 
 	sp->arena = arena;
+	sp->resident_blocks = SIZE_MAX;
 	sp->fs = fs;
 	sp->name = name ? pstrdup(name) : NULL;
 	sp->owned = true;
@@ -166,6 +174,18 @@ sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoo
 		arena_release(arena, ref.first);
 }
 
+Size
+sift_spool_resident(SiftSpoolRef ref)
+{
+	return ((ref.mem + sizeof(((SpoolBlock *) 0)->data) - 1) / sizeof(((SpoolBlock *) 0)->data)) * SPOOL_BLOCK_BYTES;
+}
+
+void
+sift_spool_limit_resident(SiftSpool *sp, Size bytes)
+{
+	sp->resident_blocks = bytes / SPOOL_BLOCK_BYTES;
+}
+
 static Size
 shared_write(SiftSpool *sp, const char *data, Size len)
 {
@@ -178,7 +198,9 @@ shared_write(SiftSpool *sp, const char *data, Size len)
 
 		if (off == 0)
 		{
-			Size		next = arena_take(sp->arena);
+			if (sp->ref.mem / sizeof(((SpoolBlock *) 0)->data) >= sp->resident_blocks)
+				break;
+			Size next = arena_take(sp->arena);
 
 			if (next == 0)
 				break;

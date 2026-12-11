@@ -30,6 +30,9 @@ struct SiftWriteTarget
 	Relation	index;
 	SiftWriteMode mode;
 	BulkWriteState *bulk;		/* BULK, INIT */
+	uint16		bulk_pages;
+	uint16		bulk_taken;
+	uint16		bulk_active;
 	BlockNumber next;			/* BULK, INIT: first unused block */
 	bool		have_meta;
 	SiftMetaPageData meta;		/* BULK, INIT: written at finish */

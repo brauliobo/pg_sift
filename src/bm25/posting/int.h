@@ -129,6 +129,8 @@ sift_posbuf_reserve(SiftPosBuf *out, uint32 n)
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
 extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
 extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);
+extern Size sift_posblk_spool(BufFile **records, BufFile **checkpoints, uint64 n, Size rawlen,
+							  bool fmt64, MemoryContext mcxt);
 extern bool sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend);
 
 #endif							/* SIFT_POSTING_INT_H */

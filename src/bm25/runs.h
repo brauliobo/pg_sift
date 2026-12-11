@@ -52,17 +52,19 @@ struct SiftRun
 	SiftSpool  *spool;
 	SiftSpoolArena *arena;
 	SiftSpoolRef storage;
+	Size		resident_limit;
 	uint64		ndocs;
 	uint64		maxdf;			/* postings of its largest term */
 	uint64		maxblob;		/* bytes the largest term takes of a segment, at most */
 	uint64		dict;			/* bytes the terms take of a segment's dictionary, at most */
-	uint64		sum_fdl[SIFT_MAX_FIELDS];
 	uint64		sum_dl;			/* of its docs */
 	uint64		trailer;		/* where the term samples start after its end, 0 for a run without (see run_finish) */
 	int			level;			/* merge passes the run has been through (spill cascade) */
-	SharedFileSet *fileset;		/* NULL for a temporary file, else the file sift_run_file(worker, id) of the set */
+	FileSet *fileset;		/* NULL for a temporary file, else the file sift_run_file(worker, id) of the set */
 	int			worker;
 	int			id;
+	int			nfields;
+	uint64		sum_fdl[FLEXIBLE_ARRAY_MEMBER];
 };
 
 /*
@@ -71,6 +73,8 @@ struct SiftRun
  * the segments written from the buffer keep.
  */
 extern SiftInvBuf *sift_inv_create(Size budget, MemoryContext mcxt, bool positions);
+/* An index build: the buffer fills to fill bytes, its participant holds bytes at most (budget sizes its runs and writes) */
+extern void sift_inv_set_build_limit(SiftInvBuf *buf, Size bytes, Size fill);
 extern void sift_inv_free(SiftInvBuf *b);
 extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
 
@@ -81,10 +85,11 @@ extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
  */
 /* The docs of the buffer have the length of each of nfields fields, which sift_inv_add takes from the field words of their terms (sift_field_dl) and the segments written from it keep; before the first doc */
 extern void sift_inv_fields(SiftInvBuf *buf, int nfields);
-extern bool sift_inv_add(SiftInvBuf *buf, ItemPointer tid, const SiftTermFreq *terms,
+extern bool sift_inv_add(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms,
 						 int nterms, uint32 dl);
 extern void sift_inv_attrs(SiftInvBuf *buf, uint16 layout);
-extern bool sift_inv_add_attrs(SiftInvBuf *buf, ItemPointer tid, const SiftTermFreq *terms, int nterms,
+/* sift_inv_add with the terms that sift_inv_admit looked up, the buffer unchanged since */
+extern bool sift_inv_add_attrs(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms, int nterms,
 							  uint32 dl, const int64 *attrs, uint8 nulls);
 extern bool sift_inv_full(const SiftInvBuf *buf);
 
@@ -93,6 +98,11 @@ extern bool sift_inv_fits(const SiftInvBuf *buf, int nterms, Size textlen);
 extern Size sift_inv_small_doc(const SiftInvBuf *buf);
 
 /* Is the key of tid above that of the last doc added (or is the buffer empty)? Spill first if not */
+extern Size sift_inv_build_space(int fields, uint16 attrs);
+/* Do the doc's terms fit in available bytes? Looks them up for sift_inv_add_attrs */
+extern bool sift_inv_admit(const SiftInvBuf *b, SiftTermFreq *terms, int nterms, Size available);
+extern Size sift_inv_spill_space(const SiftInvBuf *b);
+extern bool sift_inv_write_fits(const SiftInvBuf *b, Size available);
 extern bool sift_inv_after(const SiftInvBuf *buf, ItemPointer tid);
 extern bool sift_inv_empty(const SiftInvBuf *buf);
 
@@ -109,7 +119,7 @@ extern void sift_inv_unpark(SiftInvBuf *buf);
 extern SiftRun *sift_inv_spill(SiftInvBuf *buf);
 
 /* Spills to a file of a fileset (parallel build workers hand their runs to the leader) */
-extern SiftRun *sift_inv_spill_shared(SiftInvBuf *buf, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id);
+
 
 /*
  * Spills the live part of an immutable segment (docs and postings VACUUM did
@@ -130,14 +140,18 @@ extern void sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, Sift
 /* Where the runs a build participant writes go: temporary files, or a fileset the leader reads */
 typedef struct RunHome
 {
-	SharedFileSet *fileset;
+	FileSet *fileset;
 	SiftSpoolArena *arena;
 	int			worker;
 	int			nfiles;			/* ids taken */
+	Size		resident_budget;
+	Size		resident_used;
 	uint64		merge_done;
 	uint64		merge_total;
 	void		(*progress) (uint64 done, uint64 total);
 } RunHome;
+
+extern SiftRun *sift_inv_spill_fileset(SiftInvBuf *buf, RunHome *home);
 
 /* The most runs one merge reads: its buffers must fit the budget, the leader reads this many of each worker */
 #define MAX_MERGE_FANIN	256

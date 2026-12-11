@@ -94,6 +94,14 @@ typedef struct SiftToken
 	uint32		end;
 } SiftToken;
 
+typedef struct SiftAnalyzer SiftAnalyzer;
+
+typedef void (*SiftTextRead)(void *arg, int offset, uint8 *dst, int len);
+typedef void (*SiftTermEmit)(void *arg, const char *term, int len, uint32 pos, bool positioned);
+
+extern uint32 sift_analyze_source(SiftAnalyzer *a, int len, SiftTextRead read, void *source,
+								 uint8 *buf, int capacity, SiftTermEmit emit, void *arg);
+
 /* A distinct term of a document with its frequency */
 typedef struct SiftTermFreq
 {
@@ -103,6 +111,7 @@ typedef struct SiftTermFreq
 	uint32		hash;			/* sift_term_hash(term, len) */
 	const uint8 *pos;			/* word terms with positions enabled: the occurrences, see sift_analyze_doc; else NULL */
 	uint32		poslen;			/* bytes at pos */
+	uint32		ref;			/* the inverted buffer's lookup of the term, see sift_inv_admit */
 } SiftTermFreq;
 
 /* Cursor of sift_analyze_next(); fields are private */
@@ -114,7 +123,6 @@ typedef struct SiftTokenStream
 	uint32		pos;
 } SiftTokenStream;
 
-typedef struct SiftAnalyzer SiftAnalyzer;
 
 /* Sets all fields including the hash */
 extern void sift_analyzer_config_set(SiftAnalyzerConfig *cfg, bool case_fold, bool accent_fold,
@@ -204,6 +212,7 @@ extern void sift_analyze_validate_stemmer(const char *name);
 extern SiftAnalyzer *sift_analyzer_create(const SiftAnalyzerConfig *cfg, MemoryContext mcxt);
 
 /* Invalidates results and frees buffers grown past a working-set size */
+extern void sift_analyzer_set_build_budget(SiftAnalyzer *a, Size budget);
 extern void sift_analyzer_reset(SiftAnalyzer *a);
 
 /* Full token stream with positions and byte offsets (phrase, highlight, tokenize) */

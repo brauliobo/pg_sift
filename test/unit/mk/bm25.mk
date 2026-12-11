@@ -33,3 +33,6 @@ XFLAGS_bm25/corrupt_bounds = -D_GNU_SOURCE -Wno-unused-function
 XFLAGS_bm25/analyze_doc_guards = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 LIB_bm25/analyze_doc_guards = $(SIMD_CPU) bm25/analyze/config.c bm25/analyze/stem.c
 FX_bm25/analyze_doc_guards  = $(SIMD_FX)
+
+TESTS += bm25/build/decode
+LIB_bm25/build/decode = bm25/build/decode.c

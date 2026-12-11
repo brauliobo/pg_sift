@@ -47,10 +47,19 @@ typedef struct BagTerm
 	uint16		len;
 } BagTerm;
 
+typedef struct BagPosition
+{
+	Size		start;
+	Size		bytes;
+	Size		cursor;
+	uint32		prev;
+} BagPosition;
+
 struct SiftAnalyzer
 {
 	SiftAnalyzerConfig cfg;
 	MemoryContext mcxt;
+	Size build_budget;
 	bool		utf8;
 	uint8		mode;			/* 0 none, 1 case, 2 accent, 3 both */
 	StemFn		stem;
@@ -65,8 +74,6 @@ struct SiftAnalyzer
 
 	char	   *buf;			/* folded token bytes */
 	size_t		bufcap;
-	char	   *kw;				/* keyword analyzer: the folded text */
-	size_t		kwcap;
 	SiftToken  *toks;
 	size_t		tokcap;
 
@@ -82,12 +89,10 @@ struct SiftAnalyzer
 	size_t		sparecap;
 
 	bool		positions;		/* the bag also carries the occurrences of the word terms */
-	int32	   *tokidx;			/* token -> bag index */
+	uint8	   *tokidx;			/* token -> bag index, encoded as varints */
 	size_t		tokidxcap;
-	uint32	   *pstart;			/* bag index -> first slot of its positions in plist, then past the last */
-	size_t		pstartcap;
-	uint32	   *plist;			/* positions grouped by bag index */
-	size_t		plistcap;
+	BagPosition *posgroup;
+	size_t		posgroupcap;
 	uint8	   *pbuf;			/* encoded position records */
 	size_t		pbufcap;
 
@@ -242,21 +247,25 @@ sift_analyzer_field(const SiftAnalyzer *a, const char *name, int len)
 }
 
 void
+sift_analyzer_set_build_budget(SiftAnalyzer *a, Size budget)
+{
+	a->build_budget = budget;
+}
+
+void
 sift_analyzer_reset(SiftAnalyzer *a)
 {
 #define DROP_BIG(p, cap, sz) \
 	if ((cap) * (sz) > KEEP_BYTES) { pfree(p); (p) = NULL; (cap) = 0; }
 	DROP_BIG(a->buf, a->bufcap, 1);
-	DROP_BIG(a->kw, a->kwcap, 1);
 	DROP_BIG(a->toks, a->tokcap, sizeof(SiftToken));
 	DROP_BIG(a->bag, a->bagcap, sizeof(BagTerm));
 	DROP_BIG(a->terms, a->termcap, sizeof(SiftTermFreq));
 	DROP_BIG(a->spare, a->sparecap, sizeof(SiftTermFreq));
 	DROP_BIG(a->slots, a->slotcap, sizeof(int32));
-	DROP_BIG(a->tokidx, a->tokidxcap, sizeof(int32));
+	DROP_BIG(a->tokidx, a->tokidxcap, 1);
 	DROP_BIG(a->tokpos, a->tokposcap, sizeof(uint32));
-	DROP_BIG(a->pstart, a->pstartcap, sizeof(uint32));
-	DROP_BIG(a->plist, a->plistcap, sizeof(uint32));
+	DROP_BIG(a->posgroup, a->posgroupcap, sizeof(BagPosition));
 	DROP_BIG(a->pbuf, a->pbufcap, 1);
 #undef DROP_BIG
 }
@@ -283,10 +292,10 @@ qsort_term_cmp(const void *a, const void *b)
 }
 
 /* Empties slots[0..nslots) and reinserts the first nterms terms */
-static void
+static bool
 bag_table(SiftAnalyzer *a, uint32 nslots, int nterms)
 {
-	ENSURE(a, slots, slotcap, nslots);
+	REQUIRE_ROOM(a, slots, slotcap, nslots, false);
 	memset(a->slots, 0xFF, nslots * sizeof(int32));
 	a->nslots = nslots;
 	a->shift = 32 - pg_leftmost_one_pos32(nslots);
@@ -298,6 +307,7 @@ bag_table(SiftAnalyzer *a, uint32 nslots, int nterms)
 			s = (s + 1) & (nslots - 1);
 		a->slots[s] = t;
 	}
+	return true;
 }
 
 /*
@@ -329,13 +339,23 @@ bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf, int max_terms
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 				 errmsg("sift: distinct term bytes of document exceed 4 GB"),
 				 errhint("Index smaller documents.")));
-	ENSURE(a, bag, bagcap, *nterms + 1);
+	REQUIRE_ROOM(a, bag, bagcap, *nterms + 1, -1);
 	a->bag[*nterms] = (BagTerm) {.h = h, .off = (uint32) *used, .tf = tf, .len = n};
 	a->slots[slot] = *nterms;
 	*used += n;
-	if ((uint32) ++*nterms * 2 > a->nslots)
-		bag_table(a, a->nslots * 2, *nterms);
+	if ((uint32) ++*nterms * 2 > a->nslots && !bag_table(a, a->nslots * 2, *nterms))
+		return -1;
 	return *nterms - 1;
+}
+
+static int
+prefix_end(const SiftAnalyzer *a, const char *word, int len, int prev)
+{
+	int end = prev + 1;
+
+	while (a->utf8 && end < len && ((uint8) word[end] & 0xC0) == 0x80)
+		end++;
+	return end;
 }
 
 /*
@@ -344,7 +364,7 @@ bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf, int max_terms
  * or the whole word if shorter), each once per occurrence of the word.
  */
 /* STOR[STOR-BM25-11]: prefix_index 1..prefix_len synthetic expansion (3x-5x postings; cost-based LIST/PACKED helps) */
-static void
+static bool
 bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords, int max_terms)
 {
 	for (int t = 0; t < nwords; t++)
@@ -364,22 +384,21 @@ bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords, int max
 		for (int l = 1; l <= a->cfg.prefix_len && prev < wlen; l++)
 		{
 			const char *w = a->buf + a->bag[t].off + skip;
-			int			n = prev + 1;
+			int			n = prefix_end(a, w, wlen, prev);
 			char	   *dst;
 
-			while (a->utf8 && n < wlen && ((uint8) w[n] & 0xC0) == 0x80)
-				n++;
-
-			ENSURE(a, buf, bufcap, *used + 2 + n + DST_CAP);
+			REQUIRE_ROOM(a, buf, bufcap, *used + 2 + n + DST_CAP, false);
 			dst = a->buf + *used;
 			if (field)
 				*dst++ = field;
 			*dst++ = SIFT_PREFIX_SEP;
 			memcpy(dst, a->buf + a->bag[t].off + skip, n);
-			bag_add(a, used, nterms, (dst - (a->buf + *used)) + n, tf, max_terms);
+			if (bag_add(a, used, nterms, (dst - (a->buf + *used)) + n, tf, max_terms) < 0)
+				return false;
 			prev = n;
 		}
 	}
+	return true;
 }
 
 int
@@ -400,7 +419,7 @@ sift_term_encode_field(char *dst, int field, const char *word, int n)
 static int
 bag_add_field_word(SiftAnalyzer *a, size_t *used, int *nterms, int t, int field, int max_terms)
 {
-	ENSURE(a, buf, bufcap, *used + SIFT_MAX_TERM_BYTES + DST_CAP);
+	REQUIRE_ROOM(a, buf, bufcap, *used + SIFT_MAX_TERM_BYTES + DST_CAP, -1);
 	return bag_add(a, used, nterms, sift_term_encode_field(a->buf + *used, field, a->buf + a->bag[t].off, a->bag[t].len), 1, max_terms);
 }
 
@@ -411,54 +430,75 @@ sift_analyzer_set_positions(SiftAnalyzer *a, bool on)
 }
 
 /* Records that the bag term idx occurs at position pos */
-static inline void
-occ_add(SiftAnalyzer *a, size_t *nocc, int idx, uint32 pos)
+static inline bool
+occ_add(SiftAnalyzer *a, size_t *nocc, size_t *used, int idx, uint32 pos, bool explicit)
 {
-	ENSURE(a, tokidx, tokidxcap, *nocc + 1);
-	ENSURE(a, tokpos, tokposcap, *nocc + 1);
-	a->tokidx[*nocc] = idx;
-	a->tokpos[*nocc] = pos;
-	++*nocc;
-}
-
-/* Groups the positions of the nocc occurrences (a word, or its field word) by bag index (counting sort); the bag holds nbag terms; explicit: tokpos holds the positions, else the occurrence is its position */
-static void
-group_positions(SiftAnalyzer *a, size_t nocc, int nbag, bool explicit)
-{
-	ENSURE(a, pstart, pstartcap, (size_t) nbag + 1);
-	ENSURE(a, plist, plistcap, nocc);
-	memset(a->pstart, 0, ((size_t) nbag + 1) * sizeof(uint32));
-	for (size_t t = 0; t < nocc; t++)
-		a->pstart[a->tokidx[t] + 1]++;
-	for (int b = 0; b < nbag; b++)
-		a->pstart[b + 1] += a->pstart[b];
-	/* fills each group from its start; the starts end up one group later, where the groups end */
+	REQUIRE_ROOM(a, tokidx, tokidxcap, *used + sift_varint_len(idx), false);
 	if (explicit)
-		for (size_t t = 0; t < nocc; t++)
-			a->plist[a->pstart[a->tokidx[t]]++] = a->tokpos[t];
-	else
-		for (size_t t = 0; t < nocc; t++)
-			a->plist[a->pstart[a->tokidx[t]]++] = t;
+	{
+		REQUIRE_ROOM(a, tokpos, tokposcap, *nocc + 1, false);
+		a->tokpos[*nocc] = pos;
+	}
+	*used = sift_put_varint(a->tokidx + *used, idx) - a->tokidx;
+	++*nocc;
+	return true;
 }
 
-/* Appends the record of bag term b (occurrences in plist) to pbuf at *used; returns its length */
-static uint32
-put_positions(SiftAnalyzer *a, int b, size_t *used)
+/* Positions are packed directly into one contiguous record per term. */
+static bool
+group_positions(SiftAnalyzer *a, size_t nocc, size_t bytes, int nbag, bool explicit)
 {
-	uint32		n = a->pstart[b] - (b > 0 ? a->pstart[b - 1] : 0),
-				*v = a->plist + a->pstart[b] - n;
-	uint8	   *p;
+	Size total = 0;
+	const uint8 *end = a->tokidx + bytes;
+	const uint8 *event = a->tokidx;
 
-	ENSURE(a, pbuf, pbufcap, *used + 5 * (size_t) n + 10);
-	p = a->pbuf + *used;
-	p = sift_put_varint(p, (uint64) v[0] << 1 | (n > 1));
-	if (n > 1)
-		p = sift_put_varint(p, n - 2);
-	for (uint32 i = 1; i < n; i++)
-		p = sift_put_varint(p, v[i] - v[i - 1] - 1);
-	n = p - (a->pbuf + *used);
-	*used += n;
-	return n;
+	REQUIRE_ROOM(a, posgroup, posgroupcap, nbag, false);
+	memset(a->posgroup, 0, (Size) nbag * sizeof(BagPosition));
+	for (size_t t = 0; t < nocc; t++)
+	{
+		uint64		idx;
+
+		event = sift_get_varint_n(event, end, &idx);
+		BagPosition *g = &a->posgroup[idx];
+		uint32		pos = explicit ? a->tokpos[t] : t;
+		uint32		tf = a->bag[idx].tf;
+
+		if (g->bytes == 0)
+			g->bytes = sift_varint_len((uint64) pos << 1 | (tf > 1)) + (tf > 1 ? sift_varint_len(tf - 2) : 0);
+		else
+			g->bytes += sift_varint_len(pos - g->prev - 1);
+		g->prev = pos;
+	}
+	for (int b = 0; b < nbag; b++)
+	{
+		a->posgroup[b].start = a->posgroup[b].cursor = total;
+		total += a->posgroup[b].bytes;
+	}
+	REQUIRE_ROOM(a, pbuf, pbufcap, total, false);
+	event = a->tokidx;
+	for (size_t t = 0; t < nocc; t++)
+	{
+		uint64		idx;
+
+		event = sift_get_varint_n(event, end, &idx);
+		BagPosition *g = &a->posgroup[idx];
+		uint32		pos = explicit ? a->tokpos[t] : t;
+		uint8	   *p = a->pbuf + g->cursor;
+
+		if (g->cursor == g->start)
+		{
+			uint32 tf = a->bag[idx].tf;
+
+			p = sift_put_varint(p, (uint64) pos << 1 | (tf > 1));
+			if (tf > 1)
+				p = sift_put_varint(p, tf - 2);
+		}
+		else
+			p = sift_put_varint(p, pos - g->prev - 1);
+		g->cursor = p - a->pbuf;
+		g->prev = pos;
+	}
+	return true;
 }
 
 /*
@@ -473,7 +513,8 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 	size_t		used = 0;
 	uint64		ntok = 0,
 				gaps = 0;
-	size_t		nocc = 0;
+	size_t		nocc = 0,
+				occ_bytes = 0;
 	int			nterms = 0,
 				nbag = 0,
 				off = 0,
@@ -486,14 +527,15 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 	const int	max_terms = (int) sift_limit(doc_terms, SIFT_MAX_DOC_TERMS);
 
 	a->gap = 0;
-	bag_table(a, pg_nextpower2_32(Min(Max(len / 4, 64), 1 << 16)), 0);
+	if (!bag_table(a, 64, 0))
+		return -1;
 	for (;;)
 	{
 		uint32		pos;
 
 		CHECK_FOR_INTERRUPTS();
-		ENSURE(a, buf, bufcap, used + DST_CAP);
-		if ((n = scan_token(a, s, len, &off, &start, a->buf + used)) < 0)
+		REQUIRE_ROOM(a, buf, bufcap, used + DST_CAP, -1);
+		if ((n = scan_token(a, s, NULL, len, &off, &start, a->buf + used)) < 0)
 			break;
 		if (sep && sep < s + start)
 		{
@@ -506,16 +548,20 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 		cur = bag_add(a, &used, &nterms, n, 1, max_terms);
 		pos = ts ? ntok + (gaps += a->gap) : ntok;
 		a->gap = 0;
-		if (a->positions)
-			occ_add(a, &nocc, cur, pos);
+		if (cur < 0 || (a->positions && !occ_add(a, &nocc, &occ_bytes, cur, pos, ts)))
+			return -1;
 		ntok++;
-		if (section < a->cfg.nfields && (cur = bag_add_field_word(a, &used, &nterms, cur, section + 1, max_terms)) >= 0 && a->positions)
-			occ_add(a, &nocc, cur, pos);
+		if (section < a->cfg.nfields)
+		{
+			cur = bag_add_field_word(a, &used, &nterms, cur, section + 1, max_terms);
+			if (cur < 0 || (a->positions && !occ_add(a, &nocc, &occ_bytes, cur, pos, ts)))
+				return -1;
+		}
 	}
-	if (a->positions && nocc > 0)
-		group_positions(a, nocc, nbag = nterms, ts);
-	if (a->cfg.prefix_len)
-		bag_add_prefixes(a, &used, &nterms, nterms, max_terms);
+	if (a->positions && nocc > 0 && !group_positions(a, nocc, occ_bytes, nbag = nterms, ts))
+		return -1;
+	if (a->cfg.prefix_len && !bag_add_prefixes(a, &used, &nterms, nterms, max_terms))
+		return -1;
 
 	/* compact the occupied slots in place, without branches */
 	for (uint32 slot = 0; slot < a->nslots; slot++)
@@ -523,13 +569,12 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 		a->slots[k] = a->slots[slot];
 		k += a->slots[slot] >= 0;
 	}
-	ENSURE(a, terms, termcap, nterms);
-	used = 0;
+	REQUIRE_ROOM(a, terms, termcap, nterms, -1);
 	for (k = 0; k < nterms; k++)
 	{
 		BagTerm    *b = &a->bag[a->slots[k]];
 		int			t = a->slots[k];
-		bool		word = t < nbag && a->pstart[t] > (t > 0 ? a->pstart[t - 1] : 0);
+		bool		word = t < nbag && a->posgroup[t].bytes > 0;
 
 		a->terms[k] = (SiftTermFreq)
 		{
@@ -538,16 +583,12 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 		};
 		if (word)
 		{
-			/* an offset (+ 1) until the buffer stops growing */
-			a->terms[k].pos = (const uint8 *) (uintptr_t) (used + 1);
-			a->terms[k].poslen = put_positions(a, t, &used);
+			a->terms[k].pos = a->pbuf + a->posgroup[t].start;
+			a->terms[k].poslen = a->posgroup[t].bytes;
 		}
 	}
 	if (nterms > 1)
 		qsort(a->terms, nterms, sizeof(SiftTermFreq), qsort_term_cmp);
-	for (k = 0; k < nterms; k++)
-		if (a->terms[k].poslen)
-			a->terms[k].pos = a->pbuf + ((uintptr_t) a->terms[k].pos - 1);
 	*dl = (uint32) Min(ntok, (uint64) sift_limit(doc_length, SIFT_MAX_DL));
 	*out = a->terms;
 	return nterms;
@@ -557,7 +598,7 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 SiftTermFreq *
 sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n)
 {
-	ENSURE(a, spare, sparecap, n);
+	REQUIRE_ROOM(a, spare, sparecap, n, NULL);
 	return a->spare;
 }
 
@@ -572,34 +613,91 @@ sift_analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out,
 	return a->ts || a->cfg.nfields ? analyze_doc(a, text, len, out, dl, true) : analyze_doc(a, text, len, out, dl, false);
 }
 
+static void
+emit_word(const SiftAnalyzer *a, const char *word, int len, uint32 pos, SiftTermEmit emit, void *arg)
+{
+	char prefix[SIFT_MAX_TERM_BYTES + 2];
+	int skip = SIFT_FIELD_TERM(word[0], a->cfg.nfields);
+	int prev = 0;
+
+	emit(arg, word, len, pos, a->positions);
+	if (!skip && SIFT_SYNTHETIC_TERM(word))
+		return;
+	if (skip)
+		prefix[0] = word[0];
+	prefix[skip] = SIFT_PREFIX_SEP;
+	for (int i = 0; i < a->cfg.prefix_len && prev < len - skip; i++)
+	{
+		int end = prefix_end(a, word + skip, len - skip, prev);
+
+		memcpy(prefix + skip + 1 + prev, word + skip + prev, end - prev);
+		emit(arg, prefix, skip + 1 + end, pos, false);
+		prev = end;
+	}
+}
+
+uint32
+sift_analyze_source(SiftAnalyzer *a, int len, SiftTextRead read, void *arg, uint8 *buf, int cap,
+					SiftTermEmit emit, void *out)
+{
+	ScanSource source = {.read = read, .arg = arg, .buf = buf, .cap = cap};
+	uint32 ntok = 0, pos = 0;
+	int off = 0, start, section = 0;
+
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (a->ts)
+		sift_ts_begin(a->ts);
+#endif
+	for (;;)
+	{
+		int prev = off;
+		int n;
+
+		CHECK_FOR_INTERRUPTS();
+		a->gap = 0;
+		n = scan_token(a, NULL, &source, len, &off, &start, a->scratch);
+		if (n < 0)
+			break;
+		int before = section;
+
+		while (section < a->cfg.nfields && prev < start)
+		{
+			const uint8 *chunk = scan_at(NULL, &source, len, prev, 1);
+			int take = Min(source.end, start) - prev;
+			const uint8 *sep = memchr(chunk, SIFT_FIELD_SEP, take);
+
+			section += sep != NULL;
+			prev += sep ? sep - chunk + 1 : take;
+		}
+		pos += a->gap + (section > before ? SIFT_FIELD_GAP : 0);
+		emit_word(a, a->scratch, n, pos, emit, out);
+		if (section < a->cfg.nfields)
+		{
+			char field[SIFT_MAX_TERM_BYTES];
+			int flen = sift_term_encode_field(field, section + 1, a->scratch, n);
+
+			emit_word(a, field, flen, pos, emit, out);
+		}
+		pos++;
+		ntok++;
+	}
+	return Min(ntok, (uint32) sift_limit(doc_length, SIFT_MAX_DL));
+}
+
 /* Literal folding */
 
 /* Folds s[0..len) into dst (room for len * SIFT_FOLD_MAX_EXPAND bytes); returns the length */
 static int
 fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
 {
-	int			n = 0,
-				cap = PG_INT32_MAX,
-				clen;
-	uint32		cp;
+	int n = 0;
 
-	for (int i = 0; i < len; i += clen)
+	for (int i = 0; i < len;)
 	{
-		uint16		info;
+		int count;
 
-		clen = 1;
-		if (s[i] < 0x80)
-			dst[n++] = a->ascii[s[i]] ? a->ascii[s[i]] : s[i];
-		else if (!a->utf8 || !(clen = utf8_decode(s + i, len - i, &cp)))
-			dst[n++] = s[i], clen = 1;
-		else if ((info = cp_info(cp)) >> 13 == C_WORD || info >> 13 == C_MARK ||
-				 info >> 13 == C_IDEO)
-			append_fold(a, info, s + i, clen, dst, &n, &cap);
-		else if (info >> 13 != C_IGN)
-		{
-			memcpy(dst + n, s + i, clen);
-			n += clen;
-		}
+		i += fold_char(a, s + i, len - i, dst + n, &count);
+		n += count;
 	}
 	return n;
 }
@@ -610,7 +708,7 @@ sift_analyze_fold(SiftAnalyzer *a, const char *str, int len, char **out)
 	int			n;
 
 	fold_len_check(len);
-	ENSURE(a, buf, bufcap, (size_t) len * SIFT_FOLD_MAX_EXPAND + 1);
+	(void) ENSURE(a, buf, bufcap, (size_t) len * SIFT_FOLD_MAX_EXPAND + 1);
 	n = fold_chars(a, (const uint8 *) str, len, a->buf);
 	a->buf[n] = '\0';
 	*out = a->buf;

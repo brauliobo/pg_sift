@@ -40,7 +40,7 @@ sift_seg_postings(Size budget)
 uint64
 sift_merge_term_postings(Size budget)
 {
-	return sift_seg_postings(budget) / 4;
+	return Min(sift_seg_postings(budget), budget / 10) / 4;
 }
 
 const char *
@@ -53,11 +53,14 @@ sift_run_file(int worker, int run)
 }
 
 SiftRun *
-run_new(MemoryContext mcxt, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id)
+run_new(MemoryContext mcxt, FileSet *fileset, SiftSpoolArena *arena, int worker, int id, int nfields)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
-	SiftRun    *run = palloc0(sizeof(SiftRun));
+	SiftRun    *run = palloc0(offsetof(SiftRun, sum_fdl) + (Size) nfields * sizeof(uint64));
 
+	run->nfields = nfields;
+
+	run->resident_limit = SIZE_MAX;
 	run->fileset = fileset;
 	run->arena = arena;
 	run->worker = worker;
@@ -66,14 +69,35 @@ run_new(MemoryContext mcxt, SharedFileSet *fileset, SiftSpoolArena *arena, int w
 	return run;
 }
 
+SiftRun *
+run_new_home(MemoryContext mcxt, RunHome *home, int fields)
+{
+	SiftRun *run = run_new(mcxt, home->fileset, home->arena, home->worker, home->nfiles++, fields);
+
+	if (home->resident_budget)
+	{
+		Size reserved = home->resident_budget - Min(home->resident_used, home->resident_budget);
+
+		run->resident_limit = Max(reserved, sift_spool_arena_free(home->arena));
+	}
+	return run;
+}
+
 SiftSpool *
 run_open_write(SiftRun *run)
 {
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(run));
+	if (run->fileset)
+	{
+		run->spool = sift_spool_shared(run->arena, run->fileset, sift_run_file(run->worker, run->id));
+		sift_spool_limit_resident(run->spool, run->resident_limit);
+	}
+	else
+	{
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(run));
 
-	run->spool = run->fileset ? sift_spool_shared(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id))
-		: sift_spool_budget(0);
-	MemoryContextSwitchTo(old);
+		run->spool = sift_spool_budget(0);
+		MemoryContextSwitchTo(old);
+	}
 	return run->spool;
 }
 
@@ -82,7 +106,7 @@ SiftSpool *
 runs_run_open(SiftRun *run)
 {
 	if (run->spool == NULL)
-		run->spool = sift_spool_open(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id), run->storage);
+		run->spool = sift_spool_open(run->arena, run->fileset, sift_run_file(run->worker, run->id), run->storage);
 	return run->spool;
 }
 
@@ -93,7 +117,7 @@ run_close(SiftRun *run)
 	if (run->spool)
 		sift_spool_close(run->spool);
 	if (run->fileset)
-		sift_spool_delete(run->arena, &run->fileset->fs, sift_run_file(run->worker, run->id), run->storage);
+		sift_spool_delete(run->arena, run->fileset, sift_run_file(run->worker, run->id), run->storage);
 }
 
 /* Closes the handle of a run another process wrote; the file stays for the next process to read */
@@ -108,14 +132,14 @@ runs_run_release(SiftRun *run)
 SiftRun *
 sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 {
-	SiftRun    *out = run_new(CurrentMemoryContext, home->fileset, home->arena, home->worker, home->nfiles++);
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
+	SiftRun    *out = run_new_home(CurrentMemoryContext, home, runs[0]->nfields);
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift run merge", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	MergeOut	mo = {.run = out,.home = home};
 	bool		positions;
 	RunReader  *rd;
 
-	io_init_write(&mo.io, out);
+	io_init_write(&mo.io, out, budget);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &out->ndocs);
 
 	io_varint(&mo.io, out->ndocs);
@@ -132,9 +156,13 @@ sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 		out->sum_dl += runs[i]->sum_dl;
 		for (int f = 0; f < rd[0].nf; f++)
 			out->sum_fdl[f] += runs[i]->sum_fdl[f];
+		if (home->resident_budget && runs[i]->worker == home->worker)
+			home->resident_used -= sift_spool_resident(runs[i]->storage);
 		run_close(runs[i]);
 		pfree(runs[i]);
 	}
+	if (home->resident_budget)
+		home->resident_used += sift_spool_resident(out->storage);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
 	return out;
@@ -232,12 +260,12 @@ sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, SiftWriteTarget 
 {
 	MemoryContext cxt;
 	MemoryContext old;
-	MergeOut	mo = {0};
+	MergeOut	mo = {.budget = budget};
 	bool		positions;
 	uint64		ndocs;
 	RunReader  *rd;
 
-	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
+	cxt = AllocSetContextCreate(CurrentMemoryContext, "sift run merge", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(cxt);
 	rd = runs_open_readers(runs, nruns, budget, &positions, &ndocs);
 	/* the segment has positions when every run does */

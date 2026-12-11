@@ -38,6 +38,14 @@
 #define BATCH			1024
 #define ULL(x)			((unsigned long long) (x))
 
+typedef struct BuildText
+{
+	BufFile *file;
+	char *buf;
+	int cap;
+	int len;
+} BuildText;
+
 typedef struct PageDoc
 {
 	ItemPointerData tid;
@@ -54,7 +62,11 @@ typedef struct BuildState
 	Relation	index;
 	MemoryContext cxt;
 	MemoryContext scancxt;
+	MemoryContext anctx;
 	MemoryContext tmpcxt;
+	MemoryContext streamcxt;
+	SiftAnalyzerConfig cfg;
+	SiftDocKeys keys;
 	SiftAnalyzer *an;
 	SiftInvBuf *inv;
 	Oid			attr_types[SIFT_ATTR_MAXCOLS];
@@ -62,8 +74,9 @@ typedef struct BuildState
 	SiftUniqueBuild *uniq;	/* serial unique build */
 	SiftSpool  *unique_keys[UNIQUE_PARTITIONS];
 	Size		budget;
+	Size		scan_budget;
+	Size		key_space;
 	Size		page_text;		/* bytes of text of a heap page held before they are analyzed (see page_text_max) */
-	Size		small_doc;		/* docs of fewer bytes of text always fit the buffer that is not full */
 	SiftWriteTarget *wt;
 	SiftScoreRef ref;
 	/* docs of the current heap page, sorted by offset before analysis */
@@ -71,7 +84,8 @@ typedef struct BuildState
 	PageDoc    *docs;
 	int			ndocs;
 	int			maxdocs;
-	StringInfoData text;
+	char	   *text;
+	Size		text_len;
 	/* forced segment boundaries (build_segments) */
 	BlockNumber *bounds;
 	int			nbounds;
@@ -128,9 +142,10 @@ typedef struct SiftBuildRanges
 	int			nranges;
 	SiftTermCut cut[MAX_RANGES - 1];	/* range i has the terms from cut i - 1 up to cut i */
 	int			next;				/* the next range to take */
-	int			stream_workers;
+	int			writers;			/* the workers that write ranges: the first ones, as many as the memory of the others admits */
+	bool		stream;			/* they send the ranges to the leader instead of spooling them */
 	int			stream_done;
-	Size		stream_budget;
+	Size		writer_mem;		/* what a range writer holds; the leader writes ranges too while its budget has it */
 	bool		external_fst;
 	bool		fst_claimed;
 	bool		fst_finished;
@@ -157,6 +172,7 @@ typedef struct SiftBuildShared
 	Size		scan_budget;		/* per participant, including scan scratch */
 	Size		spool_offset;
 	Size		queue_offset;
+	Size		resident_budget;
 	Size		unique_offset;
 #ifdef SIFT_TESTING
 	Size		part_live_offset;
@@ -182,6 +198,7 @@ typedef struct SiftBuildRun
 {
 	SiftSpoolRef storage;
 	int			id;
+	int			nfields;
 	uint64		ndocs;
 	uint64		sum_dl;
 	uint64		trailer;
@@ -211,6 +228,8 @@ typedef struct SiftBuildPart
 
 #ifdef SIFT_TESTING
 extern void mem_watch(MemoryContext cxt);
+extern void mem_track(SiftBuildShared *shared, int slot);
+extern void mem_clear(void);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 
 static inline bool
@@ -227,7 +246,7 @@ extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
 extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg);
 extern void sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources);
 extern void sift_build_unique_partition(SiftBuildShared *shared, Relation heap, Relation index, int partition);
-extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts, int stream_workers);
+extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts, int writers, bool stream);
 extern void sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw, SiftSegEntry *entry);
 extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry);
 extern void sift_ranges_close(SiftBuildShared *shared);
@@ -240,25 +259,41 @@ extern void spill(BuildState *bs);
 extern void end_segment(BuildState *bs);
 extern void check_order(BuildState *bs, ItemPointer tid);
 extern void flush_page(BuildState *bs);
-extern Size page_text_max(const BuildState *bs);
+extern SiftRun *sift_build_document_run(BuildState *bs, PageDoc *doc, const BuildText *source,
+									   const Datum *values, const bool *isnull);
+extern uint32 sift_build_text(BuildState *bs, const BuildText *source, const Datum *values,
+							 const bool *isnull, SiftTermEmit emit, void *arg);
+extern struct varlena *sift_build_datum(Datum value);
+extern void sift_build_varlena(BuildText *out, struct varlena *datum);
+extern void sift_build_text_write(BuildText *out, const void *src, int len);
+extern Size sift_build_key_space(Relation index);
+extern void sift_build_key_text(BuildState *bs, BuildText *out, const Datum *values, const bool *isnull);
+extern Size sift_build_document_space(void);
+extern Size build_scan_left(const BuildState *bs);
+extern bool build_key_room(BuildState *bs, Size needed);
+extern void build_add_run(BuildState *bs, SiftRun *run);
+extern void build_analyzer_reset(BuildState *bs);
+extern void analyze_doc(BuildState *bs, PageDoc *doc, const char *text);
+extern void build_stream_doc(BuildState *bs, PageDoc *doc, const BuildText *source, const Datum *values, const bool *isnull);
+
+#define BUILD_SMALL_SCAN	((Size) 1 << 20)
+
+/* The scan memory of the whole build: the participants together */
+static inline Size
+build_scan_total(const BuildState *bs)
+{
+	return bs->scan_budget * (bs->shared ? bs->shared->nparticipants : 1);
+}
+
+/* The docs of a segment the build writes within its scan memory: unlimited once that is past BUILD_SMALL_SCAN */
+static inline uint64
+build_group_docs(const BuildState *bs)
+{
+	Size scan = build_scan_total(bs);
+
+	return scan <= BUILD_SMALL_SCAN ? scan / 64 : PG_UINT64_MAX;
+}
 extern uint16 sift_build_attr_layout(Relation index, Oid *types);
 extern void sift_build_attr_capture(const BuildState *bs, PageDoc *doc, const Datum *values, const bool *isnull);
-
-/* Analyzes a doc into the buffer, which is spilled first when a large doc does not fit it */
-static inline void
-analyze_doc(BuildState *bs, PageDoc *doc, const char *text)
-{
-	SiftTermFreq *terms;
-	uint32		dl;
-	int			n = sift_analyze_doc(bs->an, text, doc->len, &terms, &dl);
-
-	if (doc->keyed)
-		n = sift_bm25_unique_terms(bs->an, terms, n, doc->key, &dl, &terms);
-	if (doc->len >= bs->small_doc && !sift_inv_empty(bs->inv) && !sift_inv_fits(bs->inv, n, doc->len))
-		spill(bs);
-	bs->indexed++;
-	if (sift_inv_add_attrs(bs->inv, &doc->tid, terms, n, dl, doc->attrs, doc->nulls))
-		spill(bs);
-}
 
 #endif

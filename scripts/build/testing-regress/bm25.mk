@@ -1,5 +1,6 @@
 # one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
 TESTING_REGRESS += bm25/analyze/version
+TESTING_REGRESS += bm25/build/jsonb_escape
 TESTING_REGRESS += bm25/build/limits
 TESTING_REGRESS += bm25/build/page_text
 TESTING_REGRESS += bm25/build/pool

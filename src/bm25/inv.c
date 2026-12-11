@@ -39,6 +39,8 @@ struct SiftInvBuf
 	MemoryContext parent;
 	MemoryContext mcxt;			/* reset with the buffer */
 	Size		budget;
+	Size		fill;			/* bytes at which the buffer is full */
+	Size		build_limit;
 	uint64	   *docs;			/* key << 16 | dl, one cache line touch per posting */
 	int			nf;				/* fields whose length each doc has (sift_inv_fields) */
 	uint16		attr_layout;
@@ -48,6 +50,7 @@ struct SiftInvBuf
 	uint32		ndocs;
 	uint32		maxdocs;
 	uint64		sum_dl;
+	uint64		pos_bytes;
 	InvTerm    *terms;
 	uint32		nterms;
 	uint32		maxterms;
@@ -64,8 +67,6 @@ struct SiftInvBuf
 	uint32		maxdf_full;		/* the buffer is full when a term has this many postings */
 	uint32		pool_room;		/* blocks of the pool the buffer leaves free for the doc it is about to take */
 	Size		small_doc;		/* a doc of fewer bytes of text always fits those blocks */
-	uint32	   *doc_terms;		/* term indexes of the doc being added */
-	int			maxdoc_terms;
 	bool		positions;		/* docs carry position records */
 	bool		f21;			/* Format 2.1 64-bit segment limits */
 };
@@ -98,23 +99,41 @@ typedef struct PosChunk
 } PosChunk;
 
 static void
+inv_reserve(const SiftInvBuf *b, Size bytes)
+{
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (b->build_limit)
+	{
+		Size live = MemoryContextMemAllocated(b->parent, true);
+
+		if (add_size(bytes, ALLOCSET_SMALL_MAXSIZE) > b->build_limit - Min(live, b->build_limit))
+			ereport(ERROR,
+					(errcode(ERRCODE_INSUFFICIENT_RESOURCES),
+					 errmsg("maintenance_work_mem is too low for the sift build postings"),
+					 errdetail("The participant holds %zu bytes and needs another %zu of its %zu bytes.", live, bytes, b->build_limit),
+					 errhint("Raise maintenance_work_mem.")));
+	}
+#endif
+}
+
+static void
 inv_init(SiftInvBuf *b)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 
-	b->maxdocs = 1024;
+	b->maxdocs = b->build_limit ? 256 : 1024;
 	b->docs = palloc(b->maxdocs * sizeof(uint64));
 	b->fdl = b->nf ? palloc(b->maxdocs * b->nf * sizeof(uint16)) : NULL;
 	b->attrs = b->attr_layout ? palloc(b->maxdocs * SIFT_ATTR_COLS(b->attr_layout) * sizeof(int64)) : NULL;
 	b->nulls = b->attr_layout ? palloc(b->maxdocs) : NULL;
 	b->ndocs = 0;
-	b->sum_dl = 0;
-	b->maxterms = 1024;
+	b->sum_dl = b->pos_bytes = 0;
+	b->maxterms = b->build_limit ? 256 : 1024;
 	b->terms = palloc(b->maxterms * sizeof(InvTerm));
 	b->nterms = 0;
 	b->mask = 2 * b->maxterms - 1;
 	b->slots = palloc0((b->mask + 1) * sizeof(uint64));
-	b->tcap = 16384;
+	b->tcap = b->build_limit ? BLCKSZ : 2 * BLCKSZ;
 	b->tbytes = palloc(b->tcap);
 	b->tlen = 0;
 	/* MEM[MEM-BM25-08]: SiftInvBuf blocks pointer array (60000*8 = 480KB eager even for 1-doc flush) */
@@ -123,8 +142,6 @@ inv_init(SiftInvBuf *b)
 	b->nblocks = 0;
 	b->pool_next = 0;
 	b->term_full = false;
-	b->doc_terms = NULL;
-	b->maxdoc_terms = 0;
 	MemoryContextSwitchTo(old);
 }
 
@@ -135,14 +152,13 @@ sift_inv_create(Size budget, MemoryContext mcxt, bool positions)
 
 	b->positions = positions;
 	b->parent = mcxt;
-	b->budget = Min(budget, INV_MAX_BUDGET);
+	b->budget = b->fill = Min(budget, INV_MAX_BUDGET);
 	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS),
 								sift_blob_max(false) / (4 * BLOB_POSTING_BYTES)),
 							PG_INT32_MAX), 1);
 	b->pool_room = Max(pool_max() / 32, 3);
 	b->small_doc = (Size) (b->pool_room - 2) * POOL_BLOCK / SMALL_DOC_BYTES;
-	b->mcxt = sift_mem_allocset_create(mcxt, "sift inverted buffer");
-	inv_init(b);
+	sift_inv_unpark(b);
 	return b;
 }
 
@@ -199,27 +215,46 @@ sift_inv_park(SiftInvBuf *b)
 }
 
 void
+sift_inv_set_build_limit(SiftInvBuf *b, Size bytes, Size fill)
+{
+	sift_inv_park(b);
+	b->build_limit = bytes;
+	b->fill = Min(fill, INV_MAX_BUDGET);
+	sift_inv_unpark(b);
+}
+
+void
 sift_inv_unpark(SiftInvBuf *b)
 {
-	b->mcxt = sift_mem_allocset_create(b->parent, "sift inverted buffer");
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	if (b->build_limit)
+		b->mcxt = AllocSetContextCreate(b->parent, "sift inverted buffer", ALLOCSET_SMALL_SIZES);
+	else
+#endif
+		b->mcxt = sift_mem_allocset_create(b->parent, "sift inverted buffer");
 	inv_init(b);
+}
+
+static Size
+inv_doc_bytes(const SiftInvBuf *b)
+{
+	return sizeof(uint64) + b->nf * sizeof(uint16) +
+		(b->attr_layout ? sizeof(uint8) + SIFT_ATTR_COLS(b->attr_layout) * sizeof(int64) : 0);
 }
 
 static Size
 inv_mem(const SiftInvBuf *b)
 {
-	Size			docbytes = sizeof(uint64) + b->nf * sizeof(uint16);
-
-	if (b->attr_layout)
-		docbytes += sizeof(uint8) + SIFT_ATTR_COLS(b->attr_layout) * sizeof(int64);
-	return (Size) b->maxdocs * docbytes + (Size) b->maxterms * sizeof(InvTerm) +
+	return (Size) b->maxdocs * inv_doc_bytes(b) + (Size) b->maxterms * sizeof(InvTerm) +
 		(Size) (b->mask + 1) * sizeof(uint64) + b->tcap + (Size) b->nblocks * POOL_BLOCK;
 }
 
 static inline bool
 inv_full(const SiftInvBuf *b)
 {
-	return inv_mem(b) >= b->budget || b->nblocks + b->pool_room >= pool_max() ||
+	Size next_docs = b->build_limit && b->ndocs == b->maxdocs ? (Size) b->maxdocs * inv_doc_bytes(b) : 0;
+
+	return inv_mem(b) + next_docs >= b->fill || b->nblocks + b->pool_room >= pool_max() ||
 		b->ndocs >= TEST_KNOB(sift_test_run_docs, PG_INT32_MAX / 2) ||
 		b->term_full || b->tlen + (Size) b->nterms * DICT_ENTRY_BYTES >= sift_dict_max(b->f21) / 4;
 }
@@ -272,9 +307,11 @@ pool_alloc(SiftInvBuf *b, uint32 size)
 		if (b->nblocks == b->maxblocks)
 		{
 			b->maxblocks *= 2;
+			inv_reserve(b, (Size) b->maxblocks * sizeof(uint8 *));
 			/* check-memory: allow pool blocks spill at budget or immediately after a single large doc. */
 			b->blocks = repalloc_huge(b->blocks, (Size) b->maxblocks * sizeof(uint8 *));
 		}
+		inv_reserve(b, POOL_BLOCK);
 		b->blocks[b->nblocks++] = MemoryContextAlloc(b->mcxt, POOL_BLOCK);
 		b->pool_next = (uint64) (b->nblocks - 1) << POOL_SHIFT;
 	}
@@ -327,9 +364,9 @@ chunk_put(PosChunk *pc, uint8 c)
 	pc->buf[pc->len++] = c;
 }
 
-/* Copies one varint of a slice stream to the chunk and returns its value */
+/* Copies one varint of a slice stream and returns its value. */
 static inline uint32
-slice_varint(const SiftInvBuf *b, SliceReader *r, PosChunk *pc)
+slice_varint(const SiftInvBuf *b, SliceReader *r, PosChunk *pc, RunIO *io)
 {
 	uint32		x = 0;
 
@@ -337,36 +374,37 @@ slice_varint(const SiftInvBuf *b, SliceReader *r, PosChunk *pc)
 	{
 		uint8		c = slice_get(b, r);
 
-		chunk_put(pc, c);
+		if (io)
+			io_put(io, &c, 1);
+		else
+			chunk_put(pc, c);
 		x |= (uint32) (c & 0x7f) << s;
 		if (!(c & 0x80))
 			return x;
 	}
 }
 
-/* Copies the position record at the reader to the chunk (see bm25/analyze/analyze.h); returns its length */
-static uint32
-slice_record(const SiftInvBuf *b, SliceReader *r, PosChunk *pc)
+static inline void
+slice_record(const SiftInvBuf *b, SliceReader *r, PosChunk *pc, RunIO *io)
 {
-	Size		start = pc->len;
-	uint32		v = slice_varint(b, r, pc);
-
-	if (v & 1)
+	if (slice_varint(b, r, pc, io) & 1)
 	{
-		uint32		n = slice_varint(b, r, pc);
+		uint32		n = slice_varint(b, r, pc, io);
 
 		for (uint32 i = 0; i <= n; i++)
-			slice_varint(b, r, pc);
+			slice_varint(b, r, pc, io);
 	}
-	return pc->len - start;
 }
 
 static void
 grow_slots(SiftInvBuf *b)
 {
 	uint32		mask = b->mask * 2 + 1;
-	uint64	   *slots = MemoryContextAllocExtended(b->mcxt, (Size) (mask + 1) * sizeof(uint64),
-												   MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	Size bytes = (Size) (mask + 1) * sizeof(uint64);
+	uint64 *slots;
+
+	inv_reserve(b, bytes);
+	slots = MemoryContextAllocExtended(b->mcxt, bytes, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 
 	for (uint32 i = 0; i <= b->mask; i++)
 	{
@@ -393,29 +431,63 @@ grow_term_bytes(SiftInvBuf *b, Size need)
 				 errmsg("sift: the distinct terms exceed the inverted buffer address range"),
 				 errhint("Split the document into several rows.")));
 	b->tcap = Min(b->tcap * 2, (Size) PG_UINT32_MAX);
+	inv_reserve(b, b->tcap);
 	/* check-memory: allow the arena is bounded by the uint32 term offsets. */
 	b->tbytes = repalloc_huge(b->tbytes, b->tcap);
 }
 
 static InvTerm *
-term_get(SiftInvBuf *b, const SiftTermFreq *tf)
+term_find(const SiftInvBuf *b, const SiftTermFreq *tf, uint32 *slot)
 {
-	uint32		h = tf->hash & b->mask;
-	InvTerm    *t;
+	uint32 h = tf->hash & b->mask;
 
 	for (; b->slots[h]; h = (h + 1) & b->mask)
 	{
-		if ((b->slots[h] >> 32) != tf->hash)
-			continue;
-		t = &b->terms[(uint32) b->slots[h] - 1];
-		if (t->len == tf->len && memcmp(b->tbytes + t->term_off, tf->term, tf->len) == 0)
+		InvTerm *t = &b->terms[(uint32) b->slots[h] - 1];
+
+		if (t->hash == tf->hash && t->len == tf->len && memcmp(b->tbytes + t->term_off, tf->term, tf->len) == 0)
 			return t;
 	}
+	*slot = h;
+	return NULL;
+}
+
+/* A term of the doc in ref: its index in the terms, or NEW_TERM and the free slot that ends its probe */
+#define NEW_TERM ((uint32) 1 << 31)
+
+/* Looks the doc's terms up, the slots first so their cache misses overlap; the number of new terms */
+static uint32
+resolve_terms(const SiftInvBuf *b, SiftTermFreq *terms, int nterms)
+{
+	uint32 fresh = 0;
+
+	for (int i = 0; i < nterms; i++)
+		__builtin_prefetch(&b->slots[terms[i].hash & b->mask]);
+	for (int i = 0; i < nterms; i++)
+	{
+		uint32 slot;
+		InvTerm *t = term_find(b, &terms[i], &slot);
+
+		terms[i].ref = t ? (uint32) (t - b->terms) : NEW_TERM | slot;
+		fresh += t == NULL;
+	}
+	return fresh;
+}
+
+/* A new term from slot h on: another new term of the doc may have taken h */
+static InvTerm *
+term_new(SiftInvBuf *b, const SiftTermFreq *tf, uint32 h)
+{
+	InvTerm *t;
+
 	if (b->nterms == b->maxterms)
 	{
-		b->maxterms *= 2;
+		uint32 cap = b->maxterms * 2;
+
+		inv_reserve(b, (Size) cap * sizeof(InvTerm));
 		/* check-memory: allow inv_full spills the terms at the inverted buffer budget. */
-		b->terms = repalloc_huge(b->terms, (Size) b->maxterms * sizeof(InvTerm));
+		b->terms = repalloc_huge(b->terms, (Size) cap * sizeof(InvTerm));
+		b->maxterms = cap;
 	}
 	if (b->tlen + tf->len > b->tcap)
 		grow_term_bytes(b, b->tlen + tf->len);
@@ -428,18 +500,118 @@ term_get(SiftInvBuf *b, const SiftTermFreq *tf)
 	b->tlen += tf->len;
 	t->head = t->cur = pool_alloc(b, slice_size[0]);
 	t->end = t->head + slice_size[0] - sizeof(uint64);
+	while (b->slots[h])
+		h = (h + 1) & b->mask;
 	b->slots[h] = (uint64) tf->hash << 32 | ++b->nterms;
-	if (b->nterms * 2 > b->mask)
-		grow_slots(b);
-	return &b->terms[b->nterms - 1];
+	return t;
+}
+
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+Size
+sift_inv_build_space(int fields, uint16 attrs)
+{
+	const Size slots = 256;
+	Size docs = slots * (sizeof(uint64) + fields * sizeof(uint16) + SIFT_ATTR_COLS(attrs) * sizeof(int64) + 1);
+	Size dict = slots * (sizeof(InvTerm) + 2 * sizeof(uint64)) + BLCKSZ;
+	Size chunks = POOL_BLOCK + 5 * BLCKSZ;
+
+	return docs + dict + chunks;
+}
+
+typedef struct InvPoolPlan
+{
+	uint64 block;
+	uint32 used;
+} InvPoolPlan;
+
+static void
+pool_plan(InvPoolPlan *pool, uint32 n)
+{
+	if (pool->used + n > POOL_BLOCK)
+		pool->block++, pool->used = 0;
+	pool->used += n;
+}
+
+static void
+post_plan(const SiftInvBuf *b, InvPoolPlan *pool, const InvTerm *t, const SiftTermFreq *term)
+{
+	int level = t ? t->level : 0;
+	uint32 room = t ? t->end - t->cur : slice_size[0] - sizeof(uint64);
+	uint64 bits = (uint64) (b->ndocs - (t ? t->last : 0)) << 1;
+	uint64 bytes = sift_varint_len(bits) + (term->tf > 1) + (b->positions ? term->poslen : 0);
+
+	if (!t)
+		pool_plan(pool, slice_size[0]);
+	while (bytes > room)
+	{
+		bytes -= room;
+		level = Min(level + 1, NLEVELS - 1);
+		pool_plan(pool, slice_size[level]);
+		room = slice_size[level] - sizeof(uint64);
+	}
+}
+
+static Size
+grow_plan(Size old, Size need, Size bytes)
+{
+	Size cost = 0;
+
+	for (; old < need; old *= 2)
+		cost += old * 2 * bytes + ALLOCSET_SMALL_MAXSIZE;
+	return cost;
 }
 
 bool
-sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const int64 *attrs, uint8 nulls)
+sift_inv_admit(const SiftInvBuf *b, SiftTermFreq *terms, int nterms, Size available)
+{
+	InvPoolPlan pool = {.block = Max(b->nblocks, 1) - 1, .used = b->nblocks ?
+		b->pool_next - ((b->nblocks - 1) << POOL_SHIFT) : 0};
+	uint32 distinct = b->nterms + resolve_terms(b, terms, nterms);
+	Size termbytes = b->tlen;
+	Size cost = 0;
+
+	for (int i = 0; i < nterms; i++)
+	{
+		bool fresh = terms[i].ref & NEW_TERM;
+
+		termbytes += fresh ? terms[i].len : 0;
+		post_plan(b, &pool, fresh ? NULL : &b->terms[terms[i].ref], &terms[i]);
+	}
+	if (pool.used && pool.block + 1 > b->nblocks)
+	{
+		uint64 blocks = pool.block + 1;
+
+		if (b->ndocs && blocks > pool_max())
+			return false;
+		cost += (blocks - b->nblocks) * (POOL_BLOCK + ALLOCSET_SMALL_MAXSIZE);
+		cost += grow_plan(b->maxblocks, blocks, sizeof(uint8 *));
+	}
+	if (b->ndocs == b->maxdocs)
+		cost += b->maxdocs * 2 * inv_doc_bytes(b) + 4 * ALLOCSET_SMALL_MAXSIZE;
+	cost += grow_plan(b->maxterms, distinct, sizeof(InvTerm));
+	/* sift_inv_add_attrs grows the slots before the terms reach half of them */
+	cost += grow_plan(b->mask + 1, (Size) distinct * 2 + 1, sizeof(uint64));
+	cost += grow_plan(b->tcap, termbytes, sizeof(char));
+	return cost <= available;
+}
+
+Size
+sift_inv_spill_space(const SiftInvBuf *b)
+{
+	Size io = Min(IO_BUF, Max((Size) BLCKSZ, b->budget / 16));
+
+	return 2 * io + (Size) b->nterms * 16 + 5 * BLCKSZ;
+}
+
+#endif
+
+bool
+sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, SiftTermFreq *terms, int nterms, uint32 dl, const int64 *attrs, uint8 nulls)
 {
 	SiftKey		key = sift_key_from_tid(tid);
 	uint32		ord = b->ndocs;
 	int			nattrs = SIFT_ATTR_COLS(b->attr_layout);
+	uint32		fresh = 0;
 
 	SIFT_INVARIANT(!(ord > 0 && key <= DOC_KEY(b->docs[ord - 1])) && (nterms == 0) == (dl == 0),
 				   "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms");
@@ -447,6 +619,7 @@ sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, in
 	{
 		uint32		cap = b->maxdocs * 2;
 
+		inv_reserve(b, (Size) cap * inv_doc_bytes(b));
 		/* check-memory: allow inv_full accounts for the doc and field arrays in the buffer budget. */
 		b->docs = repalloc_huge(b->docs, (Size) cap * sizeof(uint64));
 		if (b->nf)
@@ -470,24 +643,26 @@ sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, in
 	b->docs[ord] = key << 16 | dl;
 	b->sum_dl += dl;
 	b->ndocs++;
-	if (nterms > b->maxdoc_terms)
+	for (int i = 0; i < nterms; i++)
+		fresh += (terms[i].ref & NEW_TERM) != 0;
+	if ((b->nterms + fresh) * 2 > b->mask)
 	{
-		b->maxdoc_terms = Max(nterms, 2 * b->maxdoc_terms);
-		SIFT_REGROW_IN(b->mcxt, b->doc_terms, b->maxdoc_terms * sizeof(uint32));
+		while ((b->nterms + fresh) * 2 > b->mask)
+			grow_slots(b);
+		resolve_terms(b, terms, nterms);
 	}
-	/* three passes so the cache misses of the slots, terms and slices overlap */
-	for (int i = 0; i < nterms; i++)
-		__builtin_prefetch(&b->slots[terms[i].hash & b->mask]);
+	/* the slots were looked up by sift_inv_admit; the terms then the slices, so their cache misses overlap */
 	for (int i = 0; i < nterms; i++)
 	{
-		InvTerm    *t = term_get(b, &terms[i]);
+		uint32		ref = terms[i].ref;
+		InvTerm    *t = ref & NEW_TERM ? term_new(b, &terms[i], ref & ~NEW_TERM) : &b->terms[ref];
 
-		b->doc_terms[i] = t - b->terms;
+		terms[i].ref = t - b->terms;
 		__builtin_prefetch(POOL(b, t->cur), 1);
 	}
 	for (int i = 0; i < nterms; i++)
 	{
-		InvTerm    *t = &b->terms[b->doc_terms[i]];
+		InvTerm    *t = &b->terms[terms[i].ref];
 		uint64		v = (uint64) (ord - t->last) << 1 | (terms[i].tf > 1);
 
 		for (; v >= 0x80; v >>= 7)
@@ -500,8 +675,11 @@ sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, in
 		else
 			SIFT_INVARIANT(t->haspos == (b->positions && terms[i].pos != NULL), "sift: the postings of a term must all have positions or none");
 		if (t->haspos)
+		{
+			b->pos_bytes += terms[i].poslen;
 			for (uint32 k = 0; k < terms[i].poslen; k++)
 				slice_put(b, t, terms[i].pos[k]);
+		}
 		t->last = ord;
 		t->df++;
 		if (t->df >= b->maxdf_full)
@@ -511,8 +689,9 @@ sift_inv_add_attrs(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, in
 }
 
 bool
-sift_inv_add(SiftInvBuf *b, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl)
+sift_inv_add(SiftInvBuf *b, ItemPointer tid, SiftTermFreq *terms, int nterms, uint32 dl)
 {
+	resolve_terms(b, terms, nterms);
 	return sift_inv_add_attrs(b, tid, terms, nterms, dl, NULL, 0);
 }
 
@@ -564,7 +743,12 @@ term_chunk(const SiftInvBuf *b, TermIter *it, uint32 *ords, uint8 *tf, PosChunk 
 	{
 		term_next(b, &it->r, &it->ord, &tf[i]);
 		if (it->haspos)
-			pc->plen[i] = slice_record(b, &it->r, pc);
+		{
+			Size start = pc->len;
+
+			slice_record(b, &it->r, pc, NULL);
+			pc->plen[i] = pc->len - start;
+		}
 		ords[i] = it->ord;
 		__builtin_prefetch(&b->docs[it->ord]);
 	}
@@ -642,6 +826,17 @@ posting_dl(const SiftInvBuf *b, const InvTerm *term, uint32 ord)
 	return SIFT_FIELD_TERM(c, b->nf) ? b->fdl[(Size) ord * b->nf + c - SIFT_FIELD_BASE] : DOC_DL(b->docs[ord]);
 }
 
+bool
+sift_inv_write_fits(const SiftInvBuf *b, Size available)
+{
+	/* Position records, their encoded blob and the position block's decoded gaps can coexist. */
+	uint64 positions = b->pos_bytes * (sizeof(uint32) + 4);
+	uint64 docs = (uint64) b->ndocs * (inv_doc_bytes(b) + sizeof(SiftKey) + 4);
+	uint64 dict = (uint64) b->nterms * (sizeof(SortTerm) + DICT_ENTRY_BYTES) + b->tlen;
+
+	return positions + docs + dict + 16 * BLCKSZ <= available;
+}
+
 void
 sift_inv_write_tracked(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
 					   SiftSegEntry *entry, SiftWriteProgress progress, void *arg)
@@ -654,6 +849,7 @@ sift_inv_write_tracked(SiftInvBuf *b, SiftWriteTarget *wt, uint64 gen, const Sif
 	Batch	   *bt = palloc0(sizeof(Batch));
 	PosChunk   *pc = palloc0(sizeof(PosChunk));
 
+	bt->pos_limit = batch_pos_limit(b->budget);
 	if (as)
 		sift_segw_attrs(sw, as);
 	else if (b->attr_layout)
@@ -710,11 +906,10 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 	RunIO		io;
 	SortTerm   *order = sorted_terms(b);
 	SiftKey		prev = 0;
-	PosChunk   *pc = palloc0(sizeof(PosChunk));
 	uint64		maxblob = 0,
 				maxdf = 0;
 
-	io_init_write(&io, run);
+	io_init_write(&io, run, b->budget);
 
 	run->ndocs = b->ndocs;
 	run->sum_dl = b->sum_dl;
@@ -740,8 +935,6 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 	{
 		const InvTerm *t = &b->terms[order[i].idx];
 		TermIter	it;
-		uint32		ords[CHUNK];
-		uint8		tf[CHUNK];
 		uint64		posbytes = 0;
 
 		run_sample(&io, b->tbytes + t->term_off, t->len);
@@ -751,26 +944,25 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 		io_varint(&io, t->haspos);
 		prev = 0;
 		term_iter(b, t, &it);
-		for (int n; (n = term_chunk(b, &it, ords, tf, pc)) > 0;)
+		for (uint32 k = 0; k < t->df; k++)
 		{
-			Size		off = 0;
+			uint8 tf;
 
-			for (int k = 0; k < n; k++)
+			term_next(b, &it.r, &it.ord, &tf);
+			uint64 d = b->docs[it.ord];
+
+			io_varint(&io, (DOC_KEY(d) - prev) << 1 | (tf > 1));
+			if (tf > 1)
+				io_put(&io, &tf, 1);
+			io_varint(&io, posting_dl(b, t, it.ord));
+			if (t->haspos)
 			{
-				uint64		d = b->docs[ords[k]];
+				uint64 at = io_tell(&io);
 
-				io_varint(&io, (DOC_KEY(d) - prev) << 1 | (tf[k] > 1));
-				if (tf[k] > 1)
-					io_put(&io, &tf[k], 1);
-				io_varint(&io, posting_dl(b, t, ords[k]));
-				if (t->haspos)
-				{
-					io_put(&io, pc->buf + off, pc->plen[k]);
-					off += pc->plen[k];
-				}
-				prev = DOC_KEY(d);
+				slice_record(b, &it.r, NULL, &io);
+				posbytes += io_tell(&io) - at;
 			}
-			posbytes += off;
+			prev = DOC_KEY(d);
 		}
 		maxdf = Max(maxdf, t->df);
 		maxblob = Max(maxblob, t->df * BLOB_POSTING_BYTES + posbytes);
@@ -789,12 +981,12 @@ spill_to(SiftInvBuf *b, SiftRun *run)
 SiftRun *
 sift_inv_spill(SiftInvBuf *b)
 {
-	return spill_to(b, run_new(b->parent, NULL, NULL, 0, 0));
+	return spill_to(b, run_new(b->parent, NULL, NULL, 0, 0, b->nf));
 }
 
 /* A run another process merges: the file sift-run-<worker>-<id> of the fileset, which the caller exports when done */
 SiftRun *
-sift_inv_spill_shared(SiftInvBuf *b, SharedFileSet *fileset, SiftSpoolArena *arena, int worker, int id)
+sift_inv_spill_fileset(SiftInvBuf *b, RunHome *home)
 {
-	return spill_to(b, run_new(b->parent, fileset, arena, worker, id));
+	return spill_to(b, run_new_home(b->parent, home, b->nf));
 }

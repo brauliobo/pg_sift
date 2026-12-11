@@ -135,7 +135,7 @@ sift_segs_write_range(SiftSegment **segs, int nsegs, Size budget, const SiftTerm
 {
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment range");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	MergeOut	mo = {.sw = rw};
+	MergeOut	mo = {.sw = rw,.budget = budget};
 	bool		positions;
 	RunReader  *rd = open_seg_readers(segs, nsegs, budget, true, lo, &positions);
 
@@ -228,10 +228,11 @@ sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref, MemoryContext m
 	if (ndocs == 0)
 		return NULL;
 	old = MemoryContextSwitchTo(mcxt);
-	run = palloc0(sizeof(SiftRun));
+	run = run_new(mcxt, NULL, NULL, 0, 0, ds.nf);
 	ds.io.spool = run_open_write(run);
 	ds.run = run;
-	ds.io.buf = palloc(IO_BUF);
+	ds.io.cap = IO_BUF;
+	ds.io.buf = palloc(ds.io.cap);
 	run->ndocs = ndocs;
 	io_varint(&ds.io, ndocs);
 	io_varint(&ds.io, (seg->entry.flags & SIFT_SEG_POSITIONS) != 0);
