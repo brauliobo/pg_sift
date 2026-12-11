@@ -12,7 +12,8 @@ node_start pc || bail "start failed"
 sql pc "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "SELECT sift._test_pacer_reset()" "CREATE TABLE t (id int) USING sift_table" \
 	"INSERT INTO t SELECT g FROM generate_series(1, 1000) g" >/dev/null || bail "setup failed"
 sql pc "SELECT sift._test_maint_enqueue('t'::regclass::oid, 3)" >/dev/null
-wait_for "[[ \$(sql pc 'SELECT pending FROM sift._test_maint_stats()') == 0 ]]" 30 || bail "the worker that samples the pacer did not run"
+wait_for "[[ \$(sql pc 'SELECT count(*) FROM sift_internal.maint_queue()') == 0 ]]" 30 ||
+	bail "the worker that samples the pacer did not run: $(sql pc 'SELECT job, phase, last_skip, last_sqlstate FROM sift_internal.maint_queue()')"
 
 for i in $(seq 2); do sql pc "SELECT pg_sleep(6)" >/dev/null & done
 wait_for "[[ \$(sql pc \"SELECT count(*) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(6)' AND state = 'active'\") == 2 ]]" 10 || bail "the two queries did not start"
