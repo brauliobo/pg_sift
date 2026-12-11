@@ -194,6 +194,7 @@ extern void sift_runs_close(SiftRun **runs, int nruns);
 
 extern const char *sift_run_file(int worker, int run);
 extern int	sift_merge_fanin(Size budget);
+extern Size sift_runs_reader_mem(int nruns);
 extern SiftRun *sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home);
 extern uint64 sift_shrink_work(SiftRun **runs, int nruns, int target, Size budget);
 extern int	sift_shrink_runs(SiftRun **runs, int nruns, int target, Size budget, RunHome *home);

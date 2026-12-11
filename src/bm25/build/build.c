@@ -458,8 +458,9 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 #ifdef SIFT_TESTING
 	spool_offset = add_size(parts_offset, mul_size(sizeof(Size), participants));
 #endif
+	spool_budget -= mul_size(nworkers, RANGE_QUEUE_BYTES);
 	spool_size = sift_spool_arena_size(spool_budget);
-	shared_size = add_size(spool_offset, spool_size);
+	shared_size = add_size(MAXALIGN(add_size(spool_offset, spool_size)), mul_size(nworkers, RANGE_QUEUE_BYTES));
 	if (!sift_par_setup(ldr, "sift_build_worker", nworkers, shared_size, mul_size(sizeof(SiftBuildPart), nworkers), NULL))
 		return NULL;
 	shared = ldr->shared;
@@ -470,6 +471,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	shared->budget = total >= BUILD_LARGE_BUDGET ? scan_budget : Min(scan_budget / 2, (Size) 256 << 10);
 	shared->unique_offset = unique_offset;
 	shared->spool_offset = spool_offset;
+	shared->queue_offset = MAXALIGN(add_size(spool_offset, spool_size));
 #ifdef SIFT_TESTING
 	shared->part_live_offset = parts_offset;
 #endif
@@ -654,7 +656,7 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	mem_watch(root);
 	mem_sample();
 #endif
-	sift_ranges_worker(shared, w.heap, w.index);
+	sift_ranges_worker(shared, w.heap, w.index, seg);
 	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(root);
@@ -743,6 +745,7 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	{
 		/* the leader's runs are files of the fileset too: the participants read them to write the terms */
 		bs->shared = ldr->shared;
+		bs->pcxt = ldr->pcxt;
 		bs->home = (RunHome) {.fileset = &bs->shared->fileset,.arena = sift_build_spool_arena(bs->shared),
 			.worker = ldr->pcxt->nworkers_launched};
 #ifdef SIFT_TESTING

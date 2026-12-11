@@ -76,6 +76,11 @@ struct SiftSegmentWriter
 	SiftDictWriter *dw;
 	char		term[SIFT_MAX_TERM_BYTES];
 	int			termlen;
+	SiftEmitTerm emit;
+	void	   *emit_arg;
+#ifdef SIFT_TESTING
+	uint64		postings;
+#endif
 	/* a writer of a range of the terms (sift_segw_begin_range): the dictionary entries go to this file instead of dw */
 	SiftSpool  *ent;
 	uint64		nterms;
@@ -717,7 +722,7 @@ start_terms(SiftSegmentWriter *w)
 SiftPostingWriter *
 sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len)
 {
-	if (w->pw == NULL && w->ent)
+	if (w->pw == NULL && (w->ent || w->emit))
 		postw_open(w);
 	else if (w->pw == NULL)
 		start_terms(w);
@@ -733,7 +738,19 @@ sift_segw_end_term(SiftSegmentWriter *w)
 {
 	SiftTermInfo info;
 
+	if (w->emit)
+	{
+		const uint8 *blob = sift_postw_end_term_mem(w->pw, &info, w->mcxt);
+
+		w->emit(w->emit_arg, w->term, w->termlen, &info, blob);
+		if (blob)
+			pfree((void *) blob);
+		return;
+	}
 	sift_postw_end_term(w->pw, &info);
+#ifdef SIFT_TESTING
+	w->postings += info.df;
+#endif
 	if (w->ent)
 	{
 		uint8		len = w->termlen;
@@ -751,19 +768,25 @@ sift_segw_end_term(SiftSegmentWriter *w)
 		report_write(w);
 }
 
-SiftSegmentWriter *
-sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
+static SiftSegmentWriter *
+begin_range(const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
 {
-	MemoryContext old = MemoryContextSwitchTo(mcxt);
-	SiftSegmentWriter *w = palloc0(sizeof(SiftSegmentWriter));
+	SiftSegmentWriter *w = MemoryContextAllocZero(mcxt, sizeof(SiftSegmentWriter));
 
 	w->fmt = write_segfmt(f21);
 	w->mcxt = mcxt;
 	w->ref = *ref;
+	w->termlen = -1;
+	return w;
+}
+
+SiftSegmentWriter *
+sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
+{
+	SiftSegmentWriter *w = begin_range(ref, mcxt, f21);
+
 	w->sw = post;
 	w->ent = ent;
-	w->termlen = -1;
-	MemoryContextSwitchTo(old);
 	return w;
 }
 
@@ -771,6 +794,58 @@ uint64
 sift_segw_range_terms(const SiftSegmentWriter *w)
 {
 	return w->nterms;
+}
+
+#ifdef SIFT_TESTING
+uint64
+sift_segw_range_postings(const SiftSegmentWriter *w)
+{
+	return w->postings;
+}
+#endif
+
+SiftSegmentWriter *
+sift_segw_begin_emit(SiftEmitTerm emit, void *arg, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
+{
+	SiftSegmentWriter *w = begin_range(ref, mcxt, f21);
+
+	w->emit = emit;
+	w->emit_arg = arg;
+	return w;
+}
+
+void
+sift_segw_receive_term(SiftSegmentWriter *w, const char *term, int len, SiftTermInfo *info, SiftReadTerm read, void *arg)
+{
+	uint8		buf[4096];
+
+	if (w->pw == NULL)
+		start_terms(w);
+	if (info->flags & SIFT_TERM_INLINE)
+	{
+		info->inline_pos = buf;
+		if (info->flags & SIFT_TERM_POS)
+		{
+			SIFT_INVARIANT(info->pos_len <= sizeof(buf), "sift: oversized inline posting positions");
+			read(arg, buf, info->pos_len);
+		}
+	}
+	else
+	{
+		sw_pad4(w->sw);
+		info->post_off = sift_sw_tell(w->sw);
+		for (uint64 left = info->post_len; left > 0;)
+		{
+			Size		n = Min(left, sizeof(buf));
+
+			read(arg, buf, n);
+			sift_sw_write(w->sw, buf, n);
+			left -= n;
+		}
+	}
+	sift_dict_add(w->dw, term, len, info);
+	if ((++w->nterms & 1023) == 0)
+		report_write(w);
 }
 
 void

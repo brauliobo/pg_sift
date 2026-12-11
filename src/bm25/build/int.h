@@ -90,6 +90,7 @@ typedef struct BuildState
 	bool		f21;			/* Format 2.1 64-bit BM25 snapshot captured at CREATE INDEX */
 	/* The parallel participants share the runs and the merge plan. */
 	struct SiftBuildShared *shared;
+	ParallelContext *pcxt;
 	RunHome		home;
 	uint64		write_docs;
 	uint64		write_blocks;
@@ -128,6 +129,9 @@ typedef struct SiftBuildRanges
 	int			nranges;
 	SiftTermCut cut[MAX_RANGES - 1];	/* range i has the terms from cut i - 1 up to cut i */
 	int			next;				/* the next range to take */
+	int			stream_workers;
+	int			stream_done;
+	Size		stream_budget;
 	bool		external_fst;
 	bool		fst_claimed;
 	bool		fst_finished;
@@ -140,6 +144,9 @@ typedef struct SiftBuildRanges
 		SiftSpoolRef post;
 		SiftSpoolRef ent;
 		uint64		nterms;
+#ifdef SIFT_TESTING
+		uint64		worker_postings;
+#endif
 	}			range[MAX_RANGES];
 } SiftBuildRanges;
 
@@ -150,6 +157,7 @@ typedef struct SiftBuildShared
 	Size		budget;				/* per participant, inverted buffer and run processing */
 	Size		scan_budget;		/* per participant, including scan scratch */
 	Size		spool_offset;
+	Size		queue_offset;
 	Size		unique_offset;
 #ifdef SIFT_TESTING
 	Size		part_live_offset;
@@ -189,6 +197,7 @@ typedef struct SiftBuildPart
 } SiftBuildPart;
 
 /* Ranges are cut from volumes of this many bytes up, as many as four to a participant, so that one that is slower does not hold the others */
+#define RANGE_QUEUE_BYTES (8 * 1024)
 #define RANGE_BYTES		(512 * 1024)
 #define RANGES_PER_PARTICIPANT	4
 
@@ -221,12 +230,12 @@ sift_test_merge_participant(void)
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
 extern void sift_ranges_wait_scanned(SiftBuildShared *shared, int nworkers);
-extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index);
+extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg);
 extern void sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources);
 extern void sift_build_unique_partition(SiftBuildShared *shared, Relation heap, Relation index, int partition);
-extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts);
+extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts, int stream_workers);
 extern void sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw, SiftSegEntry *entry);
-extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSegEntry *entry);
+extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry);
 extern void sift_ranges_close(SiftBuildShared *shared);
 
 

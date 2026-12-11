@@ -347,7 +347,7 @@ end_segment(BuildState *bs)
 		}
 		entry = next_entry(bs, &gen);
 		progress_write(bs);
-		if (!ranges || !sift_ranges_write(bs, bs->runs + first, n, gen, entry))
+		if (!bs->shared || !sift_ranges_write(bs, bs->runs + first, n, ranges, gen, entry))
 			sift_runs_write_tracked(bs->runs + first, n, bs->budget, bs->wt, gen, &bs->ref, entry, progress_segment, bs);
 		progress_written(bs, entry);
 		first = last;

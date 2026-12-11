@@ -37,7 +37,7 @@ sift_merge_worker(dsm_segment *seg, shm_toc *toc)
 #ifdef SIFT_TESTING
 	mem_watch(AllocSetContextCreate(CurrentMemoryContext, "sift merge worker", ALLOCSET_SMALL_SIZES));
 #endif
-	sift_ranges_worker(shared, NULL, w.index);
+	sift_ranges_worker(shared, NULL, w.index, seg);
 	sift_par_worker_end(&w);
 }
 
@@ -210,13 +210,13 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	{
 		shared->ranges.ref = *ref;
 		shared->ranges.ref.avgdl = (float4) ((double) sum_dl / ndocs);
-		sift_ranges_publish(shared, ncuts);
+		sift_ranges_publish(shared, ncuts, 0);
 	}
 	sw = sift_segs_write_docs(segs, nlive, shared->budget, wt, gen, ref, cxt);
 	if (needs_field_stats)
 	{
 		shared->ranges.ref = sift_segw_score_ref(sw);
-		sift_ranges_publish(shared, ncuts);
+		sift_ranges_publish(shared, ncuts, 0);
 	}
 	/* a process that waits for the others holds no buffer lock: it would not hear of their errors */
 	close_live(segs, nlive);

@@ -74,9 +74,8 @@ for range_bytes in 0 4096; do
 	fits=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
 		"CREATE INDEX fitting_idx ON fitting USING sift (body)" \
 		"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('fitting_idx', true)) = 0
-			AND (SELECT count(*) FROM sift.segments('fitting_idx')) = 1 AND
-			CASE WHEN $range_bytes = 0 THEN current_setting('sift.test_range_pieces')::int = 0
-			ELSE current_setting('sift.test_range_pieces')::int > 1 END" | tail -n 1)
+			AND (SELECT count(*) FROM sift.segments('fitting_idx')) = 1 AND current_setting('sift.test_range_pieces')::int > 1
+			AND ($range_bytes > 0 OR current_setting('sift.test_build_worker_postings')::int > 0)" | tail -n 1)
 	check "40000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fits" = t
 	sql be "DROP INDEX IF EXISTS fitting_idx" >/dev/null || bail "drop failed"
 done
@@ -87,8 +86,8 @@ for range_bytes in 0 4096; do
 		"SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
 		"CREATE INDEX big_idx ON big USING sift (body)" \
 		"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('big_idx', true)) = 0
-			AND CASE WHEN $range_bytes = 0 THEN current_setting('sift.test_range_pieces')::int = 0
-				ELSE current_setting('sift.test_range_pieces')::int > 1 END,
+			AND current_setting('sift.test_range_pieces')::int > 1
+			AND ($range_bytes > 0 OR current_setting('sift.test_build_worker_postings')::int > 0),
 			current_setting('sift.test_build_peak')")
 	IFS='|' read -r fit peak <<<"$big"
 	check "110000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fit" = t
@@ -120,12 +119,12 @@ for range_bytes in 0 4096; do
 	fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
 		"CREATE INDEX wide_payload_idx ON wide_payload USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
 		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
-			current_setting('sift.test_range_pieces'),
+			current_setting('sift.test_range_pieces'), current_setting('sift.test_build_worker_postings'),
 			(SELECT count(*) FROM sift.check('wide_payload_idx', true))")
-	diag "wide payload build (workers, peak, ranges, check): $fit"
+	diag "wide payload build (workers, peak, ranges, worker postings, check): $fit"
 	check "110000 rows with eight bigint INCLUDE columns fit at 32 MiB (range size $range_bytes)" bash -c \
-		'[[ $1 =~ ^2\|([0-9]+)kB\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 32768 &&
-			(($2 == 0 && ${BASH_REMATCH[2]} == 0) || ($2 != 0 && ${BASH_REMATCH[2]} -gt 1)) ]]' _ "$fit" "$range_bytes"
+		'[[ $1 =~ ^2\|([0-9]+)kB\|([0-9]+)\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 32768 && ${BASH_REMATCH[2]} -gt 1 &&
+			($2 > 0 || ${BASH_REMATCH[3]} > 0) ]]' _ "$fit" "$range_bytes"
 	sql be "DROP INDEX IF EXISTS wide_payload_idx" >/dev/null || bail "drop failed"
 done
 

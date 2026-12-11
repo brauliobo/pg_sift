@@ -27,6 +27,7 @@ extern PGDLLIMPORT int sift_test_fail_merge;
 extern PGDLLIMPORT int sift_test_fail_who;
 /* ranges of terms the participants of the last parallel CREATE INDEX of this backend wrote (0 = none) */
 extern PGDLLIMPORT int sift_test_range_pieces;
+extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
 
 #endif							/* SIFT_BUILD_H */

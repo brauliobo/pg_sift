@@ -77,6 +77,7 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_compact_parallel_workers", "Testing: minimum participants requested for a Format 2 compaction.", &sift_test_compact_parallel_workers, 0, 0, 16},
 	{"sift.test_par_workers", "Testing: parallel workers the last CREATE INDEX of this session launched (a test sets it to 0 before the build).", &sift_test_par_workers},
 	{"sift.test_range_pieces", "Testing: ranges of terms the participants of the last parallel CREATE INDEX of this session wrote (a test sets it to 0 before the build).", &sift_test_range_pieces},
+	{"sift.test_build_worker_postings", "Testing: postings encoded by parallel BM25 build workers since this setting was reset.", &sift_test_build_worker_postings},
 	{"sift.test_range_bytes", "Testing: bytes of runs under which a range of terms of a parallel CREATE INDEX is not cut (0 = the default).", &sift_test_range_bytes},
 	{"sift.test_bitmap_bulk_rows", "Testing: rows of a superblock a bitmap heap scan of a sift_table selects before it reads its pages through the group scan, not by TID (0: always the group scan; a big number: always by TID).", &sift_test_bitmap_bulk_rows, 50, 0},
 	{"sift.test_load_publish", "Testing: segments of a COPY's ring the backend takes before it publishes them (0 = the default of 8).", &sift_test_load_publish},

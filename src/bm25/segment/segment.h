@@ -104,10 +104,17 @@ extern void sift_segw_end_term(SiftSegmentWriter *w);
  * the offsets of the blobs moved to where they landed. The segment is the one a single writer makes, byte for byte.
  */
 extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, SiftSpool *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
+typedef void (*SiftEmitTerm)(void *arg, const char *term, int len, const SiftTermInfo *info, const uint8 *blob);
+typedef void (*SiftReadTerm)(void *arg, void *out, Size len);
+extern SiftSegmentWriter *sift_segw_begin_emit(SiftEmitTerm emit, void *arg, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
+extern void sift_segw_receive_term(SiftSegmentWriter *w, const char *term, int len, SiftTermInfo *info, SiftReadTerm read, void *arg);
 extern void sift_segw_external_fst(SiftSegmentWriter *w);
 extern void sift_segw_adopt_fst(SiftSegmentWriter *w, SiftSpool *sp, uint64 estimate);
 extern int sift_segw_range_entry(SiftSpool *ent, char *term, SiftTermInfo *info);
 extern uint64 sift_segw_range_terms(const SiftSegmentWriter *w);
+#ifdef SIFT_TESTING
+extern uint64 sift_segw_range_postings(const SiftSegmentWriter *w);
+#endif
 extern void sift_segw_adopt_range(SiftSegmentWriter *w, SiftSpool *post, SiftSpool *ent, uint64 nterms, const SiftScoreRef *ref);
 
 /* Writes sections, LIVE pages (all live) and the header; fills the directory entry */

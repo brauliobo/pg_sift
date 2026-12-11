@@ -1,21 +1,22 @@
 /*
- * bm25/build/ranges.c - the segment of a parallel build, written by all its participants. The leader's merge of the runs is half
- * of a build with workers (the docs, then every term's postings through the posting writer), and it is one process. The terms of
- * the runs are cut into ranges (sift_runs_cuts), which the workers, once they handed their runs over, and the leader, once it has
- * merged the docs, take one at a time: each writes the blobs of its terms to a file and one record per term to another. The leader
- * appends the files in term order (sift_segw_adopt_range) and the segment is the one a single process writes, byte for byte.
- * The ranges of a merge of segments (merge_ranges.c) are written and stitched the same way, from the input segments instead of runs.
+ * bm25/build/ranges.c - the leader writes the documents, then appends the
+ * posting ranges in term order. Resident runs send bounded chunks directly
+ * to the leader. Disk-backed runs and merges of existing segments spool their
+ * ranges so encoding can overlap stitching and building the dictionary.
  */
 #include "bm25/build/int.h"
 #include "core/spill_gate.h"
 #include "bm25/dict/fst.h"
 #include "core/meta_peek.h"
 
+#include "storage/proc.h"
+#include "storage/shm_mq.h"
 #include "utils/wait_event.h"
 #include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_range_pieces = 0;
+int			sift_test_build_worker_postings = 0;
 #endif
 
 static const char *
@@ -124,6 +125,10 @@ write_one(SiftBuildShared *shared, Relation index, int gen, int i, Size budget)
 	rg->range[i].ent = sift_spool_export(ent);
 	SpinLockAcquire(&shared->mutex);
 	rg->range[i].nterms = sift_segw_range_terms(rw);
+#ifdef SIFT_TESTING
+	if (rg->nsegs == 0 && IsParallelWorker())
+		rg->range[i].worker_postings = sift_segw_range_postings(rw);
+#endif
 	rg->range[i].fin = true;
 	SpinLockRelease(&shared->mutex);
 	MEM_SAMPLE();
@@ -313,9 +318,174 @@ sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index,
 	wait_for(shared, unique_finished, 0);
 }
 
+#define RANGE_MESSAGE_BYTES (RANGE_QUEUE_BYTES / 2)
+
+typedef struct RangeSend
+{
+	shm_mq_handle *mq;
+	Size		used;
+	char		buf[RANGE_MESSAGE_BYTES];
+} RangeSend;
+
+typedef struct RangeRecv
+{
+	shm_mq_handle *mq;
+	Size		left;
+	const char *at;
+} RangeRecv;
+
+static shm_mq *
+range_queue(SiftBuildShared *shared, int worker)
+{
+	return (shm_mq *) ((char *) shared + shared->queue_offset + (Size) worker * RANGE_QUEUE_BYTES);
+}
+
+static void
+send_chunk(RangeSend *send)
+{
+	if (shm_mq_send(send->mq, send->used, send->buf, false, true) != SHM_MQ_SUCCESS)
+		ereport(ERROR, (errcode(ERRCODE_CONNECTION_FAILURE), errmsg("posting range receiver detached")));
+	send->used = 0;
+}
+
+static void
+send_bytes(RangeSend *send, const void *data, Size len)
+{
+	const char *src = data;
+
+	while (len > 0)
+	{
+		Size		n = Min(len, sizeof(send->buf) - send->used);
+
+		memcpy(send->buf + send->used, src, n);
+		send->used += n;
+		src += n;
+		len -= n;
+		if (send->used == sizeof(send->buf))
+			send_chunk(send);
+	}
+}
+
+static void
+send_term(void *arg, const char *term, int len, const SiftTermInfo *info, const uint8 *blob)
+{
+	RangeSend  *send = arg;
+	uint8		bytes = len;
+
+	send_bytes(send, &bytes, 1);
+	send_bytes(send, term, len);
+	send_bytes(send, info, sizeof(*info));
+	if (blob)
+		send_bytes(send, blob, info->post_len);
+	else if (info->flags & SIFT_TERM_POS)
+		send_bytes(send, info->inline_pos, info->pos_len);
+}
+
+static void
+recv_bytes(void *arg, void *data, Size len)
+{
+	RangeRecv  *recv = arg;
+	char	   *dst = data;
+
+	while (len > 0)
+	{
+		Size		n;
+
+		if (recv->left == 0)
+		{
+			void	   *chunk;
+
+			CHECK_FOR_INTERRUPTS();
+			if (shm_mq_receive(recv->mq, &recv->left, &chunk, false) != SHM_MQ_SUCCESS)
+				ereport(ERROR, (errcode(ERRCODE_CONNECTION_FAILURE), errmsg("posting range sender detached")));
+			recv->at = chunk;
+		}
+		n = Min(len, recv->left);
+		memcpy(dst, recv->at, n);
+		recv->at += n;
+		recv->left -= n;
+		dst += n;
+		len -= n;
+	}
+}
+
+/* Each worker owns every Nth range. Only bounded chunks can be ahead of the leader. */
+static void
+stream_ranges(SiftBuildShared *shared, Relation index, dsm_segment *seg)
+{
+	SiftBuildRanges *rg = &shared->ranges;
+	int			worker = ParallelWorkerNumber;
+	shm_mq	   *mq;
+	RangeSend	send;
+
+	mq = range_queue(shared, worker);
+	shm_mq_set_sender(mq, MyProc);
+	send = (RangeSend) {.mq = shm_mq_attach(mq, seg, NULL)};
+	for (int i = worker; i < rg->nranges; i += rg->stream_workers)
+	{
+		MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift resident range");
+		MemoryContext old = MemoryContextSwitchTo(cxt);
+		SiftSegmentWriter *rw = sift_segw_begin_emit(send_term, &send, &rg->ref, cxt, shared->f21);
+
+		write_terms(shared, index, i, rw, rg->stream_budget);
+		send_bytes(&send, "", 1);
+		if (send.used > 0)
+			send_chunk(&send);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cxt);
+		MEM_SAMPLE();
+	}
+	shm_mq_detach(send.mq);
+	SpinLockAcquire(&shared->mutex);
+	rg->stream_done++;
+	SpinLockRelease(&shared->mutex);
+	ConditionVariableBroadcast(&rg->cv);
+}
+
+static bool
+streams_done(SiftBuildShared *shared, int workers)
+{
+	bool		done;
+
+	SpinLockAcquire(&shared->mutex);
+	done = shared->ranges.stream_done == workers;
+	SpinLockRelease(&shared->mutex);
+	return done;
+}
+
+static void
+receive_ranges(SiftBuildShared *shared, RangeRecv *recv, SiftSegmentWriter *sw)
+{
+	SiftBuildRanges *rg = &shared->ranges;
+
+	for (int i = 0; i < rg->nranges; i++)
+	{
+		RangeRecv  *r = &recv[i % rg->stream_workers];
+		uint8		len;
+
+		recv_bytes(r, &len, 1);
+		while (len > 0)
+		{
+			char		term[SIFT_MAX_TERM_BYTES];
+			SiftTermInfo info;
+
+			recv_bytes(r, term, len);
+			recv_bytes(r, &info, sizeof(info));
+			sift_segw_receive_term(sw, term, len, &info, recv_bytes, r);
+#ifdef SIFT_TESTING
+			sift_test_build_worker_postings = Min(INT_MAX, (uint64) sift_test_build_worker_postings + info.df);
+#endif
+			recv_bytes(r, &len, 1);
+		}
+	}
+	wait_for(shared, streams_done, rg->stream_workers);
+	for (int w = 0; w < rg->stream_workers; w++)
+		shm_mq_detach(recv[w].mq);
+}
+
 /* A worker, its runs handed over (a worker of a merge has none): writes ranges of the groups the leader publishes, until it closes them */
 void
-sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index)
+sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 	int			seen = 0;
@@ -331,17 +501,26 @@ sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index)
 	}
 	for (;;)
 	{
-		int			gen;
+		int			gen, stream_workers;
 
 		wait_for(shared, news, seen);
 		SpinLockAcquire(&shared->mutex);
 		gen = rg->gen;
+		stream_workers = rg->stream_workers;
 		SpinLockRelease(&shared->mutex);
 		if (gen == seen)
 			return;
-		write_ranges(shared, index, gen);
-		if (claim_fst(shared, gen))
-			write_fst(shared, gen);
+		if (stream_workers > 0)
+		{
+			if (ParallelWorkerNumber < stream_workers)
+				stream_ranges(shared, index, seg);
+		}
+		else
+		{
+			write_ranges(shared, index, gen);
+			if (claim_fst(shared, gen))
+				write_fst(shared, gen);
+		}
 		seen = gen;
 	}
 }
@@ -376,6 +555,9 @@ stitch(SiftBuildShared *shared, SiftSegmentWriter *sw, int gen, int i)
 	SiftSpool  *ent = sift_spool_open(arena, &shared->fileset.fs, range_file(gen, i, 'e'), rg->range[i].ent);
 
 	sift_segw_adopt_range(sw, post, ent, rg->range[i].nterms, &rg->ref);
+#ifdef SIFT_TESTING
+	sift_test_build_worker_postings = Min(INT_MAX, (uint64) sift_test_build_worker_postings + rg->range[i].worker_postings);
+#endif
 	MEM_SAMPLE();
 	close_entries(shared, gen, i, ent);
 	sift_spool_delete(arena, &shared->fileset.fs, range_file(gen, i, 'p'), rg->range[i].post);
@@ -383,7 +565,7 @@ stitch(SiftBuildShared *shared, SiftSegmentWriter *sw, int gen, int i)
 
 /* Gives the plan, cut at ncuts terms, to the participants; the average length of the docs of the group is in rg->ref */
 void
-sift_ranges_publish(SiftBuildShared *shared, int ncuts)
+sift_ranges_publish(SiftBuildShared *shared, int ncuts, int stream_workers)
 {
 	SiftBuildRanges *rg = &shared->ranges;
 
@@ -400,7 +582,9 @@ sift_ranges_publish(SiftBuildShared *shared, int ncuts)
 	rg->next = 0;
 	rg->nranges = ncuts + 1;
 	rg->fst_claimed = rg->fst_finished = false;
-	rg->external_fst = fst;
+	rg->stream_workers = stream_workers;
+	rg->external_fst = fst && stream_workers == 0;
+	rg->stream_done = 0;
 	MemSet(rg->range, 0, sizeof(rg->range));
 	SpinLockRelease(&shared->mutex);
 	ConditionVariableBroadcast(&rg->cv);
@@ -512,25 +696,42 @@ runs_score_ref(SiftScoreRef ref, SiftRun **runs, int nruns)
 	return ref;
 }
 
-/*
- * The segment of the runs, written in ranges by all the participants; false, with nothing written, when the runs are too small to cut or
- * lack the samples of their terms (the leader then merges them alone).
- */
+static int
+admit_streams(BuildState *bs, SiftRun **runs, int nruns, Size *budget)
+{
+	int			workers = bs->pcxt->nworkers_launched;
+	Size		pool = bs->shared->budget * (Size) workers;
+	Size		readers = sift_runs_reader_mem(nruns);
+	uint64		blob = 0;
+
+	for (int i = 0; i < nruns; i++)
+		blob += runs[i]->maxblob;
+	/* The keys, raw positions, encoded posting and handoff copy can overlap. */
+	if (blob > pool / 4 || readers >= pool)
+		return 0;
+	*budget = readers + 4 * blob;
+	return Min(workers, pool / *budget);
+}
+
+/* False before writing when the runs cannot be split within the reader and encoder budget. */
 bool
-sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSegEntry *entry)
+sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry)
 {
 	SiftBuildShared *shared = bs->shared;
 	SiftBuildRanges *rg = &shared->ranges;
 	SiftTermCut *cuts = rg->cut;
 	SiftSegmentWriter *sw;
 	int			ncuts;
+	int			stream_workers = 0;
 	MemoryContext cxt;
 
 	if (nruns > MAX_MERGE_FANIN || !sift_runs_splittable(runs, nruns))
 		return false;
+	if (!spool && (stream_workers = admit_streams(bs, runs, nruns, &rg->stream_budget)) == 0)
+		return false;
 	/* the plan is read by the workers once it has a gen: nothing of the last group is still in use */
 	ncuts = sift_runs_cuts(runs, nruns, shared->budget, TEST_KNOB(sift_test_range_bytes, RANGE_BYTES),
-						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * shared->nparticipants), cuts);
+						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (spool ? shared->nparticipants : stream_workers)), cuts);
 	if (ncuts == 0)
 		return false;
 	for (int i = 0; i < nruns; i++)
@@ -543,18 +744,41 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, uint64 gen, SiftSeg
 	rg->nruns = nruns;
 	rg->nsegs = 0;
 	rg->ref = runs_score_ref(bs->ref, runs, nruns);
-	if (!bs->attr_layout)
-		sift_ranges_publish(shared, ncuts);
+	if (spool && !bs->attr_layout)
+		sift_ranges_publish(shared, ncuts, 0);
 	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
 	sw = sift_runs_write_docs(runs, nruns, shared->budget * (Size) shared->nparticipants,
 							  bs->wt, gen, &bs->ref, cxt, progress_segment, bs);
-	if (bs->attr_layout)
+	if (!spool)
 	{
+		ParallelContext *pcxt = bs->pcxt;
+		RangeRecv  *recv;
+
+		stream_workers = Min(stream_workers, ncuts + 1);
+		recv = MemoryContextAllocZero(cxt, stream_workers * sizeof(*recv));
+		for (int w = 0; w < stream_workers; w++)
+		{
+			shm_mq	   *mq = shm_mq_create(range_queue(shared, w), RANGE_QUEUE_BYTES);
+
+			shm_mq_set_receiver(mq, MyProc);
+			recv[w].mq = shm_mq_attach(mq, pcxt->seg, pcxt->worker[w].bgwhandle);
+		}
 		sift_segw_finish_docs(sw);
-		sift_ranges_publish(shared, ncuts);
+		sift_ranges_publish(shared, ncuts, stream_workers);
+		receive_ranges(shared, recv, sw);
+		sift_runs_close(runs, nruns);
+		sift_segw_finish(sw, entry);
 	}
-	sift_ranges_stitch(shared, bs->index, sw, entry);
-	sift_runs_close(runs, nruns);
+	else
+	{
+		if (bs->attr_layout)
+		{
+			sift_segw_finish_docs(sw);
+			sift_ranges_publish(shared, ncuts, 0);
+		}
+		sift_ranges_stitch(shared, bs->index, sw, entry);
+		sift_runs_close(runs, nruns);
+	}
 	MemoryContextDelete(cxt);
 	return true;
 }

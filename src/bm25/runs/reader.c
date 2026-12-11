@@ -27,6 +27,12 @@ sift_merge_fanin(Size budget)
 	return Max(2, TEST_KNOB(sift_test_fanin, Min(MAX_MERGE_FANIN, available / reader)));
 }
 
+Size
+sift_runs_reader_mem(int nruns)
+{
+	return (Size) nruns * (sizeof(RunReader) + IO_BUF) + 2 * IO_BUF;
+}
+
 /* Read buffer of each of nruns readers: what half the budget leaves after their file buffers, at most IO_BUF */
 static int
 reader_buf(Size budget, int nruns)
