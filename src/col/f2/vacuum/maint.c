@@ -5,9 +5,12 @@
 
 #include "core/derived.h"
 
+#include "access/relation.h"
 #include "access/xact.h"
+#include "fmgr.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
+#include "utils/array.h"
 #include "utils/hsearch.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
@@ -21,6 +24,7 @@
 #include "col/f2/del/slab.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/test_int.h"
 #include "col/f2/store/store.h"
 #include "col/f2/vacuum/int.h"
 #include "col/f2/vacuum/run.h"
@@ -28,6 +32,7 @@
 #include "core/cachebudget.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/f2/manifest/test.h"
 #include "core/f2/progress.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
@@ -42,11 +47,10 @@
 bool
 sift_f2_l0_crowded(Relation rel)
 {
-	SiftManifestRead mr = sift_plan_cache_directory(rel);
-	const bool	crowded = sift_compact_l0_crowded(mr.entries, mr.n);
+	uint32		n;
+	uint64		l0 = sift_plan_cache_l0_count(rel, &n);
 
-	pfree(mr.entries);
-	return crowded;
+	return sift_compact_l0_crowded_count(l0, n);
 }
 
 /* PREPARE publishes its requests with the transaction ID so a worker can wait for the outcome across sessions. */
@@ -114,7 +118,7 @@ sift_f2_vac_clear_asked_rel(Oid relid)
 }
 
 static bool
-maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, bool wake_backoff)
+maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, const uint8 *key_lo, bool wake_backoff)
 {
 	static bool registered;
 	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.urgency = urgency,.part_id = part_id,.wake_backoff = wake_backoff};
@@ -123,8 +127,11 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 	SiftMaintReq *queued;
 	bool		found;
 
+	Assert((part_id == 0) == (key_lo == NULL));
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
 		return false;
+	if (part_id != 0)
+		memcpy(req.part_key.lo, key_lo, sizeof(req.part_key.lo));
 	if (kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
 		return true;
 	sift_xact_touch();
@@ -159,13 +166,13 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 }
 
 bool
-sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id)
+sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo)
 {
-	return maint_request_opts(rel, kind, tier, 0, part_id, false);
+	return maint_request_opts(rel, kind, tier, 0, part_id, key_lo, false);
 }
 
 bool
-sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
+sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
 {
 	if (kind == SIFT_MK_TAIL_SHRINK && !sift_maint_standby_streams())
 	{
@@ -174,15 +181,15 @@ sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
 		uint64		reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > hw ? nblocks - hw : 0);
 
 		if (hw > 0 && reclaimable >= SIFT_TAIL_SHRINK_MIN_BLOCKS && reclaimable * 4 >= hw)
-			return maint_request_opts(rel, kind, SIFT_TIER_P1, 5000, part_id, true);
+			return maint_request_opts(rel, kind, SIFT_TIER_P1, 5000, part_id, key_lo, true);
 	}
-	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, false);
+	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 0, part_id, key_lo, false);
 }
 
 bool
-sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
+sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
 {
-	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, true);
+	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, key_lo, true);
 }
 
 /* A sift_table with indexes keeps its dead rows for their VACUUM: only an index drops them when it compacts */
@@ -244,13 +251,13 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		cdpages = sift_manifest_read_col_delta(rel, e).npages;
 	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
-		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, true);
+		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P0, e->l0_count, e->part_id, e->key_lo, true);
 	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT || (!keep_dead && single_dead_l0(rel, e)) ||
 		cdpages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
-		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, false);
+		return maint_request_opts(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P1, 0, e->part_id, e->key_lo, false);
 	if (planned || (!keep_dead && partition_dead_due(e)) ||
 		(cdpages > 0 && sift_col_delta_fold_due(cdpages, e->total_bytes)))
-		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, false);
+		return maint_request_opts(rel, SIFT_MK_COMPACT_L2, SIFT_TIER_P2, 0, e->part_id, e->key_lo, false);
 	return true;
 }
 
@@ -287,7 +294,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		return;
 	store = sift_f2_store_open(rel);
 	horizon = sift_standby_safe_horizon(rel, false);
-	sift_f2_maint_note_parts(rel, entries, n, NULL, NULL);
+	sift_f2_maint_note_parts(rel, entries, n);
 	for (int i = 0; i < n; i++)
 	{
 		bool		urgent = entries[i].l0_count > SIFT_COMPACT_L0_FANOUT;
@@ -296,26 +303,54 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 		if (!partition_compact_due(rel, store, &entries[i], horizon, sift_f2_store_cut(store)))
 			continue;
 		if (urgent)
-			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id, entries[i].key_lo);
 		else
-			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id, entries[i].key_lo);
 	}
 	if (waits && sift_f2_l0_crowded(rel))
-		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0, NULL);
 }
 
 void
-sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool (*wanted) (const SiftPartitionEntry *e, void *arg), void *arg)
+sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n)
 {
 	for (int i = 0; i < n; i++)
-		if (wanted == NULL || wanted(&entries[i], arg))
-			(void) sift_f2_vac_request_compact(rel, &entries[i], false);
+		(void) sift_f2_vac_request_compact(rel, &entries[i], false);
 }
+
+#ifdef SIFT_TESTING
+static uint64 claim_route_visits = PG_UINT64_MAX;
+#endif
 
 static SiftManifestRead
 maint_read_all(Relation rel)
 {
-	return sift_manifest_read_range(rel, NULL, NULL);
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+#ifdef SIFT_TESTING
+	if (claim_route_visits == 0)
+		claim_route_visits = Max(mr.pages, 1);
+#endif
+	return mr;
+}
+
+static SiftManifestRead
+maint_read_claim(Relation rel, const SiftMaintClaim *claim)
+{
+	if (claim->part_id == 0)
+		return maint_read_all(rel);
+
+	SiftPartitionEntry *entry = palloc(sizeof(*entry));
+#ifdef SIFT_TESTING
+	uint64		visits = sift_test_manifest_dir_visits;
+#endif
+	bool		found = sift_manifest_find_entry(rel, claim->part_id, claim->part_key.lo, entry);
+
+#ifdef SIFT_TESTING
+	if (claim_route_visits == 0)
+		claim_route_visits = Max(sift_test_manifest_dir_visits - visits, 1);
+#endif
+	return (SiftManifestRead) {.entries = entry,.n = found};
 }
 
 void
@@ -336,9 +371,9 @@ sift_f2_rescan_rel(Relation rel)
 			const SiftPartitionEntry *e = &mr.entries[i];
 
 			if (e->l0_slab_blk != InvalidBlockNumber)
-				(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id);
+				(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo);
 			if (e->pend_del_blk != InvalidBlockNumber)
-				(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id);
+				(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id, e->key_lo);
 			(void) sift_f2_vac_request_compact(rel, e, false);
 		}
 		(void) sift_f2_maint_queue_rewrites(rel, &mr, sift_fsm_quarantine_backpressure(rel));
@@ -350,20 +385,7 @@ sift_f2_rescan_rel(Relation rel)
 	}
 	PG_END_TRY();
 	if (index && sift_col_track_on(rel) && !(meta.state_flags & SIFT_META_FLAG_DELETES_HEARD))
-		(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
-}
-
-/* Requests of two partitions coalesce into one of part_id 0, the whole relation (core/maint/sched.h) */
-static bool
-claimed(const SiftMaintClaim *claim, const SiftPartitionEntry *e)
-{
-	return claim->part_id == 0 || e->part_id == claim->part_id;
-}
-
-static bool
-claimed_wanted(const SiftPartitionEntry *e, void *claim)
-{
-	return claimed(claim, e);
+		(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0, NULL);
 }
 
 bool
@@ -385,11 +407,11 @@ sift_f2_maint_queue_rewrites(Relation rel, const SiftManifestRead *mr, bool back
 	bool		ok = true;
 
 	if (!backpressure && sift_compact_neighbours_due(mr))
-		ok = sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
+		ok = sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0, NULL);
 	if (sift_f2_scoped(rel))
 		ok &= sift_f2_scope_request_refresh(rel);
 	if (!backpressure && sift_f2_maint_tail_due(rel))
-		ok &= sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+		ok &= sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
 	return ok;
 }
 
@@ -397,13 +419,13 @@ static void
 chain_after_compaction(Relation rel, bool merge_due, bool backpressure)
 {
 	if (merge_due)
-		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0, NULL);
 	else if (!backpressure)
 		sift_derived_request_for_base(rel);
 	if (sift_f2_scoped(rel))
 		(void) sift_f2_scope_request_refresh(rel);
 	if (!backpressure && sift_f2_maint_tail_due(rel))
-		(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
 }
 
 /* The step that must come again (the budget or the pacer stopped it) before the one that waits for a quieter moment, before the one that is done */
@@ -425,7 +447,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 
 	for (;;)
 	{
-		SiftManifestRead mr = whole ? sift_manifest_read_leaf_from(rel, cursor->key_lo) : maint_read_all(rel);
+		SiftManifestRead mr = whole ? sift_manifest_read_leaf_from(rel, cursor->key_lo) : maint_read_claim(rel, claim);
 
 		for (int i = 0; i < mr.n; i++)
 		{
@@ -436,10 +458,15 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 			uint8		compact;
 			SiftMaintStep step;
 
-			if (!claimed(claim, e) || !sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) || fresh.nparts == 0)
+			if (whole)
+			{
+				if (!sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
+					continue;
+				e = &fresh;
+			}
+			if (e->nparts == 0)
 				continue;
 			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
-			e = &fresh;
 			compact = cursor->compact_part == e->part_id ? cursor->compact : 0;
 			{
 				uint16		cdpages = 0;
@@ -467,9 +494,8 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 						here = true;
 					}
 				}
-				else if (claim->tier < SIFT_TIER_P2 && e->l0_count < SIFT_COMPACT_L0_FANOUT &&
-						 !(!keep_dead && single_dead_l0(rel, e)) && !sift_f2_l0_crowded(rel) &&
-						 sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
+				else if (claim->tier < SIFT_TIER_P2 && sift_worker_paced() && e->l0_count < SIFT_COMPACT_L0_FANOUT &&
+						 !(!keep_dead && single_dead_l0(rel, e)) && !sift_f2_l0_crowded(rel) && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
 				{
 					sift_maint_skip(SIFT_SKIP_PACER_OLTP);
 					step = SIFT_MSTEP_DEFERRED;
@@ -535,10 +561,10 @@ backpressure_fold_due(Relation rel, const SiftMaintClaim *claim)
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftManifestRead mr = maint_read_all(rel);
+		SiftManifestRead mr = maint_read_claim(rel, claim);
 
 		for (int i = 0; i < mr.n && !due; i++)
-			if (claimed(claim, &mr.entries[i]) && (mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			if ((mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 				due = sift_manifest_read_col_delta(rel, &mr.entries[i]).npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
 		pfree(mr.entries);
 	}
@@ -624,9 +650,9 @@ note_pend_del_parts(Relation rel, const SiftMaintClaim *claim)
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftManifestRead mr = maint_read_all(rel);
+		SiftManifestRead mr = maint_read_claim(rel, claim);
 
-		sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
+		sift_f2_maint_note_parts(rel, mr.entries, mr.n);
 		pfree(mr.entries);
 	}
 	PG_FINALLY();
@@ -666,9 +692,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_SLAB_FLUSH:
 				if (index && !rel->rd_index->indisvalid)
 					break;
-				mr = maint_read_all(rel);
+				mr = maint_read_claim(rel, claim);
 				for (int i = 0; i < mr.n; i++)
-					if (claimed(claim, &mr.entries[i]) && sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
+					if (sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
 						sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 						if (sift_maint_step_spent(budget))
@@ -690,9 +716,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				pfree(mr.entries);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:
-				mr = maint_read_all(rel);
+				mr = maint_read_claim(rel, claim);
 				for (int i = 0; i < mr.n; i++)
-					if (claimed(claim, &mr.entries[i]) && sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
+					if (sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 					{
 						sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 						if (sift_maint_step_spent(budget))
@@ -739,7 +765,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					break;
 				}
 				if (sift_f2_scope_refresh(rel) > 0 && sift_f2_maint_tail_due(rel))
-					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
 				if (sift_maint_step_spent(budget))
 					r = SIFT_MSTEP_MORE;
 				break;
@@ -797,3 +823,47 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);
 	return r;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_f2_maint_enqueue_part);
+PG_FUNCTION_INFO_V1(sift_test_f2_claim_route);
+
+/* A worker finds a claimed partition by its key, so the request carries the key and the key must lead to the partition */
+Datum
+sift_test_f2_maint_enqueue_part(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = PG_GETARG_INT32(1),.tier = PG_GETARG_INT32(4),
+		.part_id = (uint64) PG_GETARG_INT64(2)};
+	SiftPartitionEntry e;
+
+	if (!sift_maint_part_parallel(req.kind, req.part_id))
+		ereport(ERROR, errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("kind %d does not run on one partition", req.kind));
+	f2t_arg_bound(fcinfo, 3, req.part_key.lo);
+	if (!sift_manifest_find_entry(rel, req.part_id, req.part_key.lo, &e))
+		ereport(ERROR, errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				errmsg("the key leads to partition " UINT64_FORMAT " of \"%s\", not " UINT64_FORMAT, e.part_id, RelationGetRelationName(rel), req.part_id));
+	relation_close(rel, NoLock);
+	PG_RETURN_TEXT_P(cstring_to_text(sift_maint_enq_name(sift_maint_enqueue_here(&req))));
+}
+
+Datum
+sift_test_f2_claim_route(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = PG_GETARG_INT32(1),
+		.tier = SIFT_TIER_P1,.part_id = (uint64) PG_GETARG_INT64(2)};
+	uint64		full;
+	Datum		out[3];
+
+	f2t_arg_bound(fcinfo, 3, claim.part_key.lo);
+	full = sift_test_manifest_full_reads;
+	claim_route_visits = 0;
+	out[0] = Int64GetDatum(sift_f2_maint_step(rel, &claim));
+	out[1] = Int64GetDatum(sift_test_manifest_full_reads - full);
+	out[2] = Int64GetDatum(claim_route_visits);
+	claim_route_visits = PG_UINT64_MAX;
+	relation_close(rel, NoLock);
+	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(out, lengthof(out), INT8OID));
+}
+#endif

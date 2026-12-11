@@ -719,7 +719,7 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		if (first || watchdog)
-			sift_l0_slab_request_flush_ex(rel, part_id, watchdog);
+			sift_l0_slab_request_flush_ex(rel, part_id, key_lo, watchdog);
 	}
 	return SIFT_L0_APPENDED;
 }
@@ -818,7 +818,7 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	sift_pend_del_request_ready(rel, part_id, key_lo);
 	UnlockPage(rel, lock, ExclusiveLock);
 	if (edit.set_l0_slab)
-		sift_l0_slab_request_flush(rel, part_id);
+		sift_l0_slab_request_flush(rel, part_id, key_lo);
 	return SIFT_L0_APPENDED;
 }
 

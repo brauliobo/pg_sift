@@ -113,5 +113,5 @@ sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo)
 	if (tv.pd_head != InvalidBlockNumber &&
 		sift_pend_del_stamp(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED).pages < SIFT_PEND_DEL_FOLD_PAGES &&
 		chain_ready(rel, &e, 0, 0, true, NULL))
-		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id);
+		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id, key_lo);
 }

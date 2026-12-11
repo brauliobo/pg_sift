@@ -866,6 +866,27 @@ sift_plan_cache_directory(Relation rel)
 	return mr;
 }
 
+uint64
+sift_plan_cache_l0_count(Relation rel, uint32 *npartitions)
+{
+	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+
+	if (meta.l0_count_plus_one == 0)
+	{
+		SiftManifestRead mr = sift_plan_cache_directory(rel);
+
+		meta.l0_count_plus_one = 1;
+		for (int i = 0; i < mr.n; i++)
+			meta.l0_count_plus_one += mr.entries[i].l0_count;
+		pfree(mr.entries);
+		if (mr.version == meta.manifest_version)
+			(void) sift_shm_manifest_publish(&meta, NULL);
+		meta.npartitions = mr.n;
+	}
+	*npartitions = meta.npartitions;
+	return meta.l0_count_plus_one - 1;
+}
+
 bool
 sift_plan_cache_open_cached(Relation rel)
 {

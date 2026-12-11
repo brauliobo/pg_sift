@@ -7,6 +7,7 @@
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/test.h"
 #include "core/page_io.h"
 
 uint32
@@ -20,6 +21,10 @@ sift_mf_dir_pack_count(Page page)
 	return count;
 }
 
+#ifdef SIFT_TESTING
+uint64 sift_test_manifest_dir_visits;
+#endif
+
 Page
 sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 {
@@ -28,6 +33,9 @@ sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 	size_t		cap = level == 0 ? SIFT_PARTDIR_LEAF_CAP : SIFT_PARTDIR_INT_CAP;
 	Size		entry_size = level == 0 ? sizeof(SiftPartitionEntry) : sizeof(SiftPartDirKey);
 
+#ifdef SIFT_TESTING
+	sift_test_manifest_dir_visits++;
+#endif
 	if (h->level != level || h->nentries == 0 || h->nentries > cap ||
 		SiftPageGetUsed(p) != sizeof(*h) + h->nentries * entry_size)
 		SIFT_CORRUPT(rel, "Block %u: a partition directory page of level %u holds %u entries, expected level %u.", blk, h->level, h->nentries, level);

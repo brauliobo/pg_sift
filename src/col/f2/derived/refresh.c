@@ -556,7 +556,7 @@ sift_derived_needs_refresh(Relation heap, Relation index)
 void
 sift_derived_request(Relation index)
 {
-	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0);
+	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
 typedef struct DerivedRequestKey

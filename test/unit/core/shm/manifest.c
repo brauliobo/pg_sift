@@ -202,7 +202,7 @@ test_peek_miss_preserves_out(void)
 	m.nscopes = 0;
 	out = m;
 	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
-	sift_shm_manifest_hold(&m.locator, 6);
+	sift_shm_manifest_hold(&m.locator, 6, NULL);
 	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out), "a held slot is not returned by peek");
 	SIFT_CHECKF(out.scope_dir_blk == InvalidBlockNumber && out.manifest_version == 5, "a peek miss leaves the caller's meta untouched");
 	sift_shm_manifest_invalidate(&m.locator, false);
@@ -223,15 +223,15 @@ test_concurrent_holds_survive_unhold(void)
 	SiftShmIndexMeta out;
 
 	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
-	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 12) && sift_shm_manifest_hold(&m.locator, 12), "both commits of version 12 hold the slot");
-	SIFT_CHECKF(!sift_shm_manifest_hold(&m.locator, 11), "a commit of an older version does not hold a slot held at a newer one");
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 12, NULL) && sift_shm_manifest_hold(&m.locator, 12, NULL), "both commits of version 12 hold the slot");
+	SIFT_CHECKF(!sift_shm_manifest_hold(&m.locator, 11, NULL), "a commit of an older version does not hold a slot held at a newer one");
 	sift_shm_manifest_unhold(&m.locator, 12);
 	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL) && !sift_shm_manifest_peek(&m.locator, &out), "a failed commit undid the hold of the commit of version 12 still in flight");
 	sift_shm_manifest_hold_end(&m.locator, 12);
 	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL), "a commit that found Block 0 moved undid the hold of version 12");
 	SIFT_CHECK(sift_shm_manifest_publish(&winner, NULL));
 	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12, "the commit of version 12 publishes over its hold");
-	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 13), "a commit of version 13 holds the slot");
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 13, NULL), "a commit of version 13 holds the slot");
 	sift_shm_manifest_unhold(&m.locator, 13);
 	winner.manifest_version = 12;
 	SIFT_CHECKF(sift_shm_manifest_publish(&winner, NULL) && sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12,
@@ -249,11 +249,11 @@ test_hold_counts_one_version(void)
 	SiftShmIndexMeta m = meta_of(24, 21100, 11);
 	SiftShmIndexSlot *s;
 
-	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 11));
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 11, NULL));
 	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
 	s = slot_find(sift_shm_registry(), &m.locator);
 	SIFT_CHECKF(s != NULL && s->holds == 0, "a publication lets go the holds of the version it publishes");
-	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 12));
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 12, NULL));
 	SIFT_CHECKF(s->holds == 1, "a hold of a newer version counts from one");
 	sift_shm_manifest_unhold(&m.locator, 12);
 	SIFT_CHECKF((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && s->holds == 0, "the last failed hold of version 12 puts the slot out of service");
@@ -295,7 +295,7 @@ race_older(RelFileNumber rel, bool hold)
 	sift_test_dsm_fail = "none";
 	m.manifest_version = 2;
 	if (hold)
-		sift_shm_manifest_hold(&m.locator, 2);
+		sift_shm_manifest_hold(&m.locator, 2, NULL);
 	else
 		(void) sift_shm_manifest_publish(&m, NULL);
 	sift_test_dsm_fail = NULL;
@@ -553,7 +553,7 @@ test_hold_same_slot_ignores_drop_fail(void)
 	m.manifest_version = 4;
 	sift_test_dsm_fail = "manifest_drop_snap";
 	pgshim_error_hook = throw_error;
-	sift_shm_manifest_hold(&m.locator, m.manifest_version);
+	sift_shm_manifest_hold(&m.locator, m.manifest_version, NULL);
 	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out), "hold marks the index out of service even when dropping a snapshot would fail");
 	raised = raises(publish_meta, &m);
 	pgshim_error_hook = NULL;
@@ -726,7 +726,7 @@ test_hold_evicts_victim_snapshot(void)
 	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == before_snaps + SIFT_SHM_MANIFEST_PROBES);
 
 	/* Holding target evicts one victim slot and must retire its snapshot immediately */
-	sift_shm_manifest_hold(&target, 1);
+	sift_shm_manifest_hold(&target, 1, NULL);
 	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == before_snaps + SIFT_SHM_MANIFEST_PROBES - 1,
 				"SNAP_HOLD eviction retires victim snapshot (snaps_live=%u)", pg_atomic_read_u32(&table->snaps_live));
 

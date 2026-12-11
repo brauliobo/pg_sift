@@ -50,7 +50,7 @@ meta_of(Oid rel, uint64 v)
 	return (SiftShmIndexMeta) {
 		.locator = locator_of(rel), .manifest_version = v, .scope_dir_gen = v, .partdir_root_blk = (BlockNumber) v, .scope_dir_blk = (BlockNumber) v,
 		.partdir_level = (uint16) v, .nscopes = (uint16) v, .npartitions = (uint32) v, .total_rows = v, .total_dead = v, .total_bytes = v,
-		.oldest_active_xid = (TransactionId) v, .meta_flags = (uint32) v, .compat_flags = v, .ro_compat_flags = v, .inline_off = (uint16) v, .inline_len = (uint16) v
+		.oldest_active_xid = (TransactionId) v, .meta_flags = (uint32) v, .compat_flags = v, .ro_compat_flags = v, .l0_count_plus_one = v
 	};
 }
 
@@ -62,7 +62,7 @@ meta_whole(const SiftShmIndexMeta *m)
 	return m->scope_dir_gen == v && m->partdir_root_blk == (BlockNumber) v && m->scope_dir_blk == (BlockNumber) v && m->partdir_level == (uint16) v &&
 		m->nscopes == (uint16) v && m->npartitions == (uint32) v && m->total_rows == v && m->total_dead == v && m->total_bytes == v &&
 		m->oldest_active_xid == (TransactionId) v && m->meta_flags == (uint32) v && m->compat_flags == v && m->ro_compat_flags == v &&
-		m->inline_off == (uint16) v && m->inline_len == (uint16) v;
+		m->l0_count_plus_one == v;
 }
 
 static bool
@@ -131,7 +131,7 @@ sift_test_shm_manifest_reuse(PG_FUNCTION_ARGS)
 	meta = meta_of(900699, 2);
 	spec.manifest_version = 2;
 	spec.part_entries = second;
-	sift_shm_manifest_hold(&meta.locator, 2);
+	sift_shm_manifest_hold(&meta.locator, 2, NULL);
 	ok = sift_shm_manifest_publish(&meta, NULL);
 	next = sift_shm_snap_pin(&meta.locator);
 	ok &= next == NULL;

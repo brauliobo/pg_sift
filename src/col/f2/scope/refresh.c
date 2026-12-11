@@ -682,7 +682,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 			if (mr.entries != NULL)
 				pfree(mr.entries);
 			pfree(needs_refresh);
-			(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+			(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0, NULL);
 			break;
 		}
 #ifdef SIFT_TESTING
@@ -709,7 +709,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		}
 	}
 	if (attempt == 16 || (AmAutoVacuumWorkerProcess() && sift_maint_step_spent(budget)))
-		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0, NULL);
 	sift_f2s_bridge_prune(rel);
 	sift_errctx_pop(&ctx);
 	if (heap != rel)
@@ -801,6 +801,6 @@ sift_f2_scope_request_refresh(Relation rel)
 	}
 	PG_END_TRY();
 	if (due != SIFT_SCOPE_FRESH)
-		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0);
+		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0, NULL);
 	return ok;
 }

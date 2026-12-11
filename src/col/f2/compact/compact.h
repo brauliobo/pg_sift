@@ -188,6 +188,7 @@ typedef struct SiftCompactChain
 
 /* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together and one of them two to merge: each under the count that merges its own, they would otherwise wait
  * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
+extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 extern bool sift_compact_dead_l0(const SiftPartDesc *part);
 extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead);

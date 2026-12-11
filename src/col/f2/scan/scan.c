@@ -764,7 +764,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			break;
 		if (!sift_f2_entry_meets_keys(e, &s->keys))
 			continue;
-		sift_f2_maint_note_parts(rel, e, 1, NULL, NULL);
+		sift_f2_maint_note_parts(rel, e, 1);
 		if (!in_window && tv->l0_head == InvalidBlockNumber)
 		{
 			F2_STAT(partitions_time_skipped);

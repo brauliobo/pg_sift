@@ -179,6 +179,11 @@ typedef enum SiftMaintKick
 	SIFT_KICK_DEFERRED
 } SiftMaintKick;
 
+typedef struct SiftMaintPartKey
+{
+	uint8		lo[SIFT_BOUND_BYTES];
+} SiftMaintPartKey;
+
 typedef struct SiftMaintReq
 {
 	Oid			db;
@@ -189,6 +194,7 @@ typedef struct SiftMaintReq
 	uint64		part_id;		/* 0: the whole relation */
 	bool		wake_backoff;	/* watchdog: clear active backoff on a queued L0 drain slot and wake now */
 	TransactionId prepared_xid;
+	SiftMaintPartKey part_key;
 } SiftMaintReq;
 
 typedef struct SiftMaintCursor
@@ -215,6 +221,7 @@ typedef struct SiftMaintClaim
 	TimestampTz enqueued_at;
 	TransactionId prepared_xid;
 	SiftMaintCursor cursor;
+	SiftMaintPartKey part_key;
 } SiftMaintClaim;
 
 typedef struct SiftMaintSlot
@@ -329,6 +336,7 @@ typedef struct SiftMaintRefused
 	TimestampTz refused_at;		/* its age once it is queued */
 	uint64		req_seq;
 	TransactionId prepared_xid;
+	SiftMaintPartKey part_key;
 } SiftMaintRefused;
 
 typedef struct SiftMaintStats
@@ -420,6 +428,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	uint64		slot_seq[SIFT_MAINT_SLOTS];
 	TransactionId prepared_xid[SIFT_MAINT_SLOTS];
 	SiftMaintCursor cursor[SIFT_MAINT_SLOTS];
+	SiftMaintPartKey part_key[SIFT_MAINT_SLOTS];
 	pg_atomic_uint64 bgw_sample_ts_us;	/* when the host last counted the bgworkers that are not ours, 0 until then (the host reads it, a count is good for a second) */
 	pg_atomic_uint32 bgw_other_cached;
 	uint32		bgw_pad;
@@ -673,6 +682,10 @@ extern SiftMaintShmem *sift_maint_table(void);
 extern void sift_maint_wake_here(void);
 extern void sift_maint_wake_quiet(void);
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
+#ifdef SIFT_TESTING
+/* What sift._test_maint_enqueue and its kin return for an outcome */
+extern const char *sift_maint_enq_name(SiftMaintEnq res);
+#endif
 extern bool sift_maint_rel_vacuum_begin(Oid relid, bool capture_cutoff);
 extern void sift_maint_rel_vacuum_compacted(Oid relid, const struct SiftU64Set *parts);
 extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold);

@@ -153,6 +153,12 @@ static const char *const enq_names[] = {
 	[SIFT_ENQ_UNAVAILABLE] = "unavailable"
 };
 
+const char *
+sift_maint_enq_name(SiftMaintEnq res)
+{
+	return enq_names[res];
+}
+
 Datum
 sift_test_maint_enqueue(PG_FUNCTION_ARGS)
 {
@@ -160,20 +166,20 @@ sift_test_maint_enqueue(PG_FUNCTION_ARGS)
 
 	if (req.kind < 0 || req.kind >= SIFT_MK_N)
 		elog(ERROR, "invalid kind of maintenance");
-	PG_RETURN_TEXT_P(cstring_to_text(enq_names[sift_maint_enqueue_here(&req)]));
+	PG_RETURN_TEXT_P(cstring_to_text(sift_maint_enq_name(sift_maint_enqueue_here(&req))));
 }
 
 Datum
 sift_test_maint_enqueue_part(PG_FUNCTION_ARGS)
 {
-	SiftMaintReq req = {
-		.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),
-		.tier = PG_NARGS() == 4 ? PG_GETARG_INT32(3) : SIFT_MAINT_TIER_DEFAULT,.part_id = (uint64) PG_GETARG_INT64(2)
-	};
+	SiftMaintReq req = {.db = MyDatabaseId,.rel = PG_GETARG_OID(0),.kind = PG_GETARG_INT32(1),.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = (uint64) PG_GETARG_INT64(2)};
 
 	if (req.kind < 0 || req.kind >= SIFT_MK_N)
 		elog(ERROR, "invalid kind of maintenance");
-	PG_RETURN_TEXT_P(cstring_to_text(enq_names[sift_maint_enqueue_here(&req)]));
+	if (sift_maint_part_parallel(req.kind, req.part_id))
+		ereport(ERROR, errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("a request for one partition needs the key of the partition"),
+				errhint("Use sift._test_f2_maint_enqueue_part."));
+	PG_RETURN_TEXT_P(cstring_to_text(sift_maint_enq_name(sift_maint_enqueue_here(&req))));
 }
 
 Datum

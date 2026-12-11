@@ -64,10 +64,9 @@ typedef struct SiftShmIndexMeta
 	uint32		meta_flags;
 	uint64		compat_flags;
 	uint64		ro_compat_flags;
-	uint16		inline_off;
-	uint16		inline_len;
 	uint32		vm_all_visible_vblocks;	/* sift_table: the vblocks of the visibility map that are all visible and all frozen, and the vblocks it spans, as of the last VACUUM */
 	uint32		vm_all_frozen_vblocks;
+	uint64		l0_count_plus_one; /* exact for a valid version, its predecessor when held; zero when unknown */
 	uint64		vm_total_vblocks;
 } SiftShmIndexMeta;
 
@@ -188,7 +187,7 @@ extern void sift_shm_manifest_attach(void);
  * An index that is committing version `version` of its manifest, before Block 0 changes: the registry serves no snapshot of it and takes no older version of it until the commit publishes, even if
  * the publication fails. True when the slot counts the hold, which the commit then lets go once with sift_shm_manifest_hold_end or sift_shm_manifest_unhold
  */
-extern bool sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version);
+extern bool sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version, uint64 *previous_l0);
 /*
  * The hold of a commit of `version` that published, or that found Block 0 moved past it by another commit (whose hold, of a version no older, still guards the slot), is let go and the slot stays as
  * it is; a slot no longer held at `version` (published, invalidated, or held at a newer version) counts no hold of it

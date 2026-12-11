@@ -402,15 +402,15 @@ sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb
 }
 
 void
-sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, bool wake_backoff)
+sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, const uint8 *key_lo, bool wake_backoff)
 {
-	(void) (wake_backoff ? sift_f2_maint_wake : sift_f2_maint_request)(rel, SIFT_MK_SLAB_FLUSH, part_id);
+	(void) (wake_backoff ? sift_f2_maint_wake : sift_f2_maint_request)(rel, SIFT_MK_SLAB_FLUSH, part_id, key_lo);
 }
 
 void
-sift_l0_slab_request_flush(Relation rel, uint64 part_id)
+sift_l0_slab_request_flush(Relation rel, uint64 part_id, const uint8 *key_lo)
 {
-	sift_l0_slab_request_flush_ex(rel, part_id, false);
+	sift_l0_slab_request_flush_ex(rel, part_id, key_lo, false);
 }
 
 #endif							/* !SIFT_HREF_STANDALONE */

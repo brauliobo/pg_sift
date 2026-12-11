@@ -735,7 +735,7 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, Time
 	{
 		if (!allow_probe)
 		{
-			(void) sift_f2_maint_request(index, SIFT_MK_TRACK_PROBE, 0);
+			(void) sift_f2_maint_request(index, SIFT_MK_TRACK_PROBE, 0, NULL);
 			table_close(heap, NoLock);
 			return SIFT_MSTEP_DONE;
 		}
@@ -913,7 +913,7 @@ sift_f2_track_reconcile(Relation index)
 	{
 		if (m.state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
-		(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0);
+		(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0, NULL);
 	}
 	table_close(heap, NoLock);
 }

@@ -20,6 +20,7 @@
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/test.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -189,9 +190,17 @@ read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
 	return out;
 }
 
+#ifdef SIFT_TESTING
+uint64 sift_test_manifest_full_reads;
+#endif
+
 SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 {
+#ifdef SIFT_TESTING
+	if (lo == NULL && hi == NULL)
+		sift_test_manifest_full_reads++;
+#endif
 	return read_range_guarded(rel, lo, hi, false);
 }
 
@@ -447,6 +456,7 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 	ch->d_rows += (int64) after->total_rows - (int64) before->total_rows;
 	ch->d_dead += (int64) after->total_dead - (int64) before->total_dead;
 	ch->d_bytes += (int64) after->total_bytes - (int64) before->total_bytes;
+	ch->d_l0 += (int64) after->l0_count - before->l0_count;
 }
 
 
@@ -468,6 +478,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
+	uint64		previous_l0 = 0;
 	bool volatile matched = true,
 				held = false;
 	uint32		holdoff;
@@ -555,7 +566,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		if (!sift_manifest_unshared(rel))
 		{
 			sift_shm_manifest_attach();
-			held = sift_shm_manifest_hold(&rel->rd_locator, new_version);
+			held = sift_shm_manifest_hold(&rel->rd_locator, new_version, &previous_l0);
 		}
 		buf0 = sift_mf_lock_release_room(rel, queue_pages != NULL && nstruct == 0 ? 0 : first_batch - nstruct, queue_pages == NULL ? nstruct : 0);
 		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
@@ -622,7 +633,11 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 		return false;
 	}
+	if (t->meta.manifest_version == 1)
+		previous_l0 = 1;
 	shm_meta = sift_col_meta_shm(rel, &committed);
+	if (previous_l0 != 0)
+		shm_meta.l0_count_plus_one = previous_l0 + ch->d_l0;
 	PG_TRY();
 	{
 		(void) sift_shm_manifest_publish(&shm_meta, NULL);

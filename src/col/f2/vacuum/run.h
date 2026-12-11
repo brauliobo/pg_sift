@@ -58,16 +58,16 @@ extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBul
 extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);
 
 /* Asks the queue for the kind of work (part_id 0: the whole relation); false when there is no queue (the caller does the work), as for a temporary relation, which no other process can open */
-extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id);
+extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
 /* The same at a tier other than the one of the kind (core/maint/sched.h) */
-extern bool sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id);
-extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id);
+extern bool sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 part_id, const uint8 *key_lo);
+extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
 
 /*
  * A write or a read that finds a partition with SIFT_COMPACT_L0_FANOUT level-0 parts or more asks for their compaction: nothing waits for a VACUUM, which an append-only table never gets.
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
-extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool (*wanted) (const struct SiftPartitionEntry *e, void *arg), void *arg);
+extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n);
 /* A flush added a part of level 0 to each of the partitions entries: their compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, and that of every partition once the index is crowded with them */
 extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
 /* Whether the directory of rel is crowded with parts of level 0 (sift_compact_l0_crowded) */

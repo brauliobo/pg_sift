@@ -520,7 +520,7 @@ retry_manifest:;
 			(void) scope_abandon(sc, cx, old, rel, heap);
 			goto retry_manifest;
 		}
-		(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0);
+		(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 		return scope_abandon(sc, cx, old, rel, heap);
 	}
 	if (missing != 0)

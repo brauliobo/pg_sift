@@ -195,13 +195,17 @@ sift_shm_tick(Table *t)
  * and commits a newer version in between is not undone. The snapshot the slot had goes to *old
  */
 static Steady
-slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite write, dsa_pointer dp, dsa_pointer *old)
+slot_put(Table *t, SiftShmIndexSlot *s, SiftShmIndexMeta *meta, SnapWrite write, dsa_pointer dp, dsa_pointer *old)
 {
 	SiftShmIndexMeta m = *meta;
 
 	*old = InvalidDsaPointer;
 	if (slot_refuses(s, &m))
 		return STEADY_REFUSED;
+	if (m.l0_count_plus_one == 0 && RelFileLocatorEquals(s->meta.locator, m.locator) &&
+		((write == SNAP_HOLD && held_at(s, m.manifest_version)) ||
+		 ((s->meta.state_flags & SIFT_SHM_SLOT_VALID) && s->meta.manifest_version == m.manifest_version - (write == SNAP_HOLD))))
+		m.l0_count_plus_one = s->meta.l0_count_plus_one;
 	slot_adopt(s, &m.locator);
 	if (keeps_snapshot(s, &m))
 		m.state_flags |= s->meta.state_flags & (SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
@@ -213,6 +217,7 @@ slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite 
 	s->holds = write != SNAP_HOLD ? 0 : held_at(s, m.manifest_version) ? s->holds + 1 : 1;
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
+	*meta = m;
 	return STEADY_WRITTEN;
 }
 
@@ -272,7 +277,7 @@ slot_probe(Table *t, const RelFileLocator *loc)
 
 /* A writer of an index that the registry holds (valid or held, not quarantined or dead) takes the build_lock of its slot and nothing else; the snapshot it replaces is retired once the lock is let go */
 static Steady
-write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
+write_steady(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
 {
 	SiftShmIndexSlot *s = slot_probe(t, &m->locator);
 	dsa_pointer old;
@@ -301,7 +306,7 @@ write_steady(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, 
 
 /* The slot of the index is chosen under its shard claim lock; the snapshot it had is retired after the lock is let go */
 static Steady
-publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
+publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
 {
 	LWLock	   *claim_lock = &t->claim[sift_shm_claim_shard(&m->locator)].lock;
 	SiftShmIndexSlot *s;
@@ -360,7 +365,7 @@ sift_shm_manifest_attach(void)
 }
 
 bool
-sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
+sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version, uint64 *previous_l0)
 {
 	Table	   *t;
 	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
@@ -371,6 +376,8 @@ sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
 	sift_xact_track_file(locator);
 	if ((steady = write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer)) == STEADY_NO)
 		steady = publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+	if (steady == STEADY_WRITTEN && previous_l0 != NULL)
+		*previous_l0 = m.l0_count_plus_one;
 	return steady == STEADY_WRITTEN;
 }
 

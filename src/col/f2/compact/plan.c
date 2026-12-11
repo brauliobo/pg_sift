@@ -165,17 +165,19 @@ l0_due(int count, uint64 bytes, uint64 settled, bool crowded)
 }
 
 bool
+sift_compact_l0_crowded_count(uint64 l0, uint32 n)
+{
+	return l0 >= Max((uint64) 2 * n, (uint64) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX));
+}
+
+bool
 sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
 {
-	int			l0 = 0;
-	bool		pair = false;
+	uint64		l0 = 0;
 
 	for (int i = 0; i < n; i++)
-	{
 		l0 += entries[i].l0_count;
-		pair |= entries[i].l0_count >= 2;
-	}
-	return pair && l0 >= Max(2 * n, sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX));
+	return sift_compact_l0_crowded_count(l0, n);
 }
 
 static int

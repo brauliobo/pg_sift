@@ -652,7 +652,7 @@ scope_validated(Relation rel)
 	}
 	PG_END_TRY();
 	if (deferred)
-		(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, 0, NULL);
 	sift_f2_progress_scopes_done(heap, rel);
 	table_close(heap, NoLock);
 	return replaced;
@@ -965,7 +965,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 						sift_f2_track_defer_seal(rel, 0, true);
 				}
 				if (!seal)
-					(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
+					(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0, NULL);
 			}
 		}
 	}
@@ -981,7 +981,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)));
 		fs = sift_fsm_stats_fast(rel);
 		if (sift_fsm_reusable_blocks(rel) >= SIFT_TAIL_SHRINK_MIN_BLOCKS || fs.quarantine_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
-			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
 	}
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);

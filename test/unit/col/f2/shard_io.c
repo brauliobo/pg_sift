@@ -155,7 +155,7 @@ sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *o
 }
 
 void
-sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, bool wake_backoff)
+sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, const uint8 *key_lo, bool wake_backoff)
 {
 	requeued_flushes++;
 }

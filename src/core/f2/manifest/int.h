@@ -57,6 +57,7 @@ typedef struct Change
 	int64		d_dead;
 	int64		d_bytes;
 	int			d_partitions;
+	int64		d_l0;
 	BlkVec		old;			/* the pages of the lists the change replaces */
 	BlkVec		struct_release;	/* retired PartTail / CDDIR pages routed to struct_q */
 	const SiftExtent *release;

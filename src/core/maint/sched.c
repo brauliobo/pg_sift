@@ -232,7 +232,7 @@ refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 scor
 		if (score < m->refused[v].score) return;
 		memmove(&m->refused[v], &m->refused[v + 1], (SIFT_MAINT_REFUSED - 1 - v) * sizeof(SiftMaintRefused));
 	} else m->nrefused++;
-	m->refused[m->nrefused - 1] = (SiftMaintRefused) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = tier,.score = score,.part_id = r->part_id,.refused_at = now,.req_seq = req_seq,.prepared_xid = r->prepared_xid};
+	m->refused[m->nrefused - 1] = (SiftMaintRefused) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = tier,.score = score,.part_id = r->part_id,.refused_at = now,.req_seq = req_seq,.prepared_xid = r->prepared_xid,.part_key = r->part_key};
 }
 
 static SiftMaintEnq enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq);
@@ -243,7 +243,7 @@ requeue_refused(SiftMaintShmem *m)
 	while (m->nrefused > 0 && first_free(m) >= 0)
 	{
 		const SiftMaintRefused *f = &m->refused[--m->nrefused];
-		SiftMaintReq r = {.db = f->db,.rel = f->rel,.kind = f->kind,.tier = f->tier,.part_id = f->part_id,.prepared_xid = f->prepared_xid};
+		SiftMaintReq r = {.db = f->db,.rel = f->rel,.kind = f->kind,.tier = f->tier,.part_id = f->part_id,.prepared_xid = f->prepared_xid,.part_key = f->part_key};
 
 		(void) enqueue_locked(m, &r, (SiftPacerTier) f->tier, f->score, f->refused_at, f->req_seq);
 	}
@@ -425,6 +425,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	slot_take(m, i, h);
 	m->slot_seq[i] = req_seq;
 	m->prepared_xid[i] = eff.prepared_xid;
+	m->part_key[i] = eff.part_key;
 	s->db = eff.db;
 	s->rel = eff.rel;
 	s->kind = eff.kind;
@@ -546,11 +547,10 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 		m->test_watch.attempts++;
 #endif
 	*out = (SiftMaintClaim) {i, s->gen, s->db, s->rel, (SiftMaintKind) s->kind, (SiftPacerTier) s->tier, s->part_id, s->score,
-		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i]};
+		s->failures, s->enqueued_at, m->prepared_xid[i], m->cursor[i], m->part_key[i]};
 	sift_maint_end(m);
 	return true;
 }
-
 bool sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out) { return claim_next(m, host, db, allow_cold, false, out); }
 static bool owns(const SiftMaintSlot *s, const SiftMaintClaim *c, int pid) { return s->state == SIFT_SLOT_CLAIMED && s->gen == c->gen && s->pid == pid; }
 

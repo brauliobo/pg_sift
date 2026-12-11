@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 17
+plan 18
 node_init cpu 1 "autovacuum = off
 autovacuum_naptime = '1s'
 log_autovacuum_min_duration = 0
@@ -50,22 +50,20 @@ read -r first second < <(sql cpu "SELECT string_agg(part_id::text, ' ' ORDER BY 
 	FROM sift._test_f2_partitions('t_col')")
 sql cpu "ALTER DATABASE $(node_db cpu) SET sift.test_limits = 'compact_l0_fanout=2,compact_l0_max=2'" \
 	"ALTER DATABASE $(node_db cpu) SET sift.test_compact_parallel_workers = 2" \
-	"CREATE FUNCTION enqueue_part(regclass, int, bigint, int) RETURNS text
-	 LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_enqueue_part'" \
 	"ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "worker setup failed"
 enabled() { [[ $(sql cpu "SHOW sift.async_maintenance") == on ]]; }
 wait_for enabled 10 || bail "maintenance was not enabled"
 tap_tx_hold cpu gate "SELECT pg_advisory_lock(42011), pg_advisory_lock(42016)"
 
-sql cpu "SELECT enqueue_part('t_col', 3, $first, 1)" >/dev/null || bail "first compact enqueue failed"
+sql cpu "SELECT sift._test_f2_maint_enqueue_part('t_col', 3, part_id, key_lo, 1) FROM sift._test_f2_partitions('t_col') WHERE part_id = $first" >/dev/null || bail "first compact enqueue failed"
 held() { [[ $(sql cpu "SELECT count(*) FROM sift.activity(true)
 	WHERE kind = 'worker' AND pool = 'heavy' AND relation = 't_col'::regclass
 	  AND part_id = $first AND wait_event = 'advisory'") == 1 ]]; }
 wait_for held 20 || bail "first HEAVY claim did not reach the compaction gate"
 check "P0 upgrades the request for the running HEAVY partition" test "$(sql cpu \
-	"SELECT enqueue_part('t_col', 3, $first, 0)")" = upgraded
-sql cpu "SELECT enqueue_part('t_col', 3, $second, 1)" \
-	"SELECT enqueue_part('u_col', 3, 1, 1)" >/dev/null || bail "concurrent compact enqueue failed"
+	"SELECT sift._test_f2_maint_enqueue_part('t_col', 3, part_id, key_lo, 0) FROM sift._test_f2_partitions('t_col') WHERE part_id = $first")" = upgraded
+sql cpu "SELECT sift._test_f2_maint_enqueue_part('t_col', 3, part_id, key_lo, 1) FROM sift._test_f2_partitions('t_col') WHERE part_id = $second" \
+	"SELECT sift._test_f2_maint_enqueue_part('u_col', 3, part_id, key_lo, 1) FROM sift._test_f2_partitions('u_col') WHERE part_id = 1" >/dev/null || bail "concurrent compact enqueue failed"
 other_running() { [[ $(sql cpu "SELECT count(*) FROM sift.activity(true)
 	WHERE kind = 'worker' AND pool = 'heavy' AND relation = 'u_col'::regclass AND wait_event = 'advisory'") == 1 ]]; }
 check "a second HEAVY worker runs on the other relation" wait_for other_running 20
@@ -81,6 +79,8 @@ check "the two running claims have distinct PIDs and zero auxiliary workers" tes
 tap_tx_release gate
 idle() { [[ $(sql cpu "SELECT pending FROM sift._test_maint_stats()") == 0 ]]; }
 check "the promoted work and both partitions drain" wait_for idle 20
+check "the queued compactions of both partitions leave no level-0 parts" test "$(sql cpu \
+	"SELECT bool_and(l0_parts = 0) FROM sift._test_f2_partitions('t_col')")" = t
 log=$(dir cpu)/postgres.log
 check "the maintenance compactions launched no PG helpers" test "$(grep -cE '^sift maintenance .*sift test: launched .* PG parallel helpers' "$log")" = 0
 

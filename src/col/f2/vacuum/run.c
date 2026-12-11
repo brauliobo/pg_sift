@@ -584,7 +584,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				r = SIFT_MSTEP_MORE;
 			else if (mode == SIFT_COMPACT_LIGHT && !l0_only &&
 					 sift_f2_vac_planned_groups(rel, spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_BACKGROUND, compact, NULL) > 0)
-				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_L2, fresh.part_id);
+				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_L2, fresh.part_id, fresh.key_lo);
 		}
 	}
 	return r;
@@ -674,7 +674,7 @@ hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, Ful
 		bool		settle_deltas;
 		int			ngroups = sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM, 0, &settle_deltas);
 
-		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
+		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
 			return false;
 		if (sift_f2_vac_has_high_cd(rel, e) || (ngroups > 0 && e->l0_count >= SIFT_COMPACT_L0_FANOUT) ||
 			((ngroups > 0 || settle_deltas) &&
@@ -949,18 +949,18 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 
 #ifdef SIFT_TESTING
 static bool
-has_sub_l2_parts(Relation rel, uint64 part_id)
+has_sub_l2_parts(Relation rel, SiftMaintClaim *claim)
 {
 	bool		found = false;
-
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
 		SiftManifestRead mr = sift_plan_cache_directory(rel);
 
 		for (int i = 0; i < mr.n && !found; i++)
-			if (part_id == 0 || mr.entries[i].part_id == part_id)
+			if (claim->part_id == 0 || mr.entries[i].part_id == claim->part_id)
 			{
+				memcpy(claim->part_key.lo, mr.entries[i].key_lo, sizeof(claim->part_key.lo));
 				int			np;
 				SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
 
@@ -989,8 +989,8 @@ sift_test_f2_compact_step(PG_FUNCTION_ARGS)
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
 	SiftPacerTier tier = (SiftPacerTier) PG_GETARG_INT32(2);
 	uint64		part_id = (uint64) PG_GETARG_INT64(1);
-	SiftMaintKind kind = tier >= SIFT_TIER_P2 || !has_sub_l2_parts(rel, part_id) ? SIFT_MK_COMPACT_L2 : SIFT_MK_COMPACT_PART;
-	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = kind,.tier = tier,.part_id = part_id};
+	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.tier = tier,.part_id = part_id};
+	claim.kind = has_sub_l2_parts(rel, &claim) && tier < SIFT_TIER_P2 ? SIFT_MK_COMPACT_PART : SIFT_MK_COMPACT_L2;
 	SiftMaintStep step = sift_f2_maint_step(rel, &claim);
 
 	relation_close(rel, ShareUpdateExclusiveLock);

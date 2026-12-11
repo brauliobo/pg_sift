@@ -96,6 +96,7 @@ typedef struct SiftPlanSnapshot
  * it), or private to mcxt when it alone passes the budget. A snapshot a statement still pins when the manifest moves leaves the cache to it, and a new one takes its place.
  */
 extern SiftManifestRead sift_plan_cache_directory(Relation rel);
+extern uint64 sift_plan_cache_l0_count(Relation rel, uint32 *npartitions);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);

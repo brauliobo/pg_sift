@@ -102,8 +102,8 @@ extern uint32 sift_l0_href_chain_rows(Relation rel, uint64 part_id, BlockNumber 
 extern bool sift_l0_slab_is_href(Relation rel, uint64 part_id, BlockNumber blk);
 
 /* A slab was started in the partition: asks a worker to write it out as a part (nothing when no worker is there: a later write or a flush of the caller's does) */
-extern void sift_l0_slab_request_flush(Relation rel, uint64 part_id);
-extern void sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, bool wake_backoff);
+extern void sift_l0_slab_request_flush(Relation rel, uint64 part_id, const uint8 *key_lo);
+extern void sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, const uint8 *key_lo, bool wake_backoff);
 
 /* The references of the chain, oldest first, to offer to the VACUUM callback without a heap read (palloc'd) */
 extern SiftL0HeapRef *sift_l0_href_refs(Relation rel, uint64 part_id, BlockNumber tail, uint32 *n);

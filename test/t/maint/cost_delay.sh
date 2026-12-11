@@ -74,7 +74,7 @@ wait_for "grep -q '@@held' '$(dir delay)/holder.out'" 30 || bail "the lock was n
 dead() { sql delay "SELECT coalesce(sum(dead_rows), 0) FROM sift.parts('lk_col')"; }
 held_waits() { sql delay "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type LIKE 'sift %' AND wait_event_type = 'Lock'"; }
 no_lock_wait() { ! wait_for "[[ \$(held_waits) -gt 0 ]]" 5; }
-sql delay "SELECT sift._test_maint_enqueue_part('lk_col', 3, 1)" >/dev/null || bail "enqueue failed"
+sql delay "SELECT sift._test_f2_maint_enqueue_part('lk_col', 3, part_id, key_lo) FROM sift._test_f2_partitions('lk_col') WHERE part_id = 1" >/dev/null || bail "enqueue failed"
 check "no worker waits for the table with a snapshot" no_lock_wait
 check "the deleted rows wait for a compaction" test "$(dead)" -gt 0
 sess_say holder "COMMIT;"

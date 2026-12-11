@@ -691,7 +691,7 @@ meta_pool_refill(Relation rel)
 		if (n < 0)
 		{
 			sift_fsm_note_orphans(&rel->rd_locator);
-			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
 			n = 0;
 		}
 	}

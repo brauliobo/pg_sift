@@ -171,7 +171,7 @@ flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardSh
 	pg_read_barrier();
 	want = pg_atomic_read_u32(&shm->flush_wanted);
 	if (want == SIFT_L0_FLUSH_ASYNC && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_QUEUED))
-		sift_l0_slab_request_flush_ex(rel, part_id, true);
+		sift_l0_slab_request_flush_ex(rel, part_id, key_lo, true);
 	else if (want == SIFT_L0_FLUSH_NOW && dir != NO_BLOCK && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_RUNNING))
 	{
 		volatile bool flushed = false;
@@ -622,7 +622,7 @@ flush_publish(void *ctx, BlockNumber anchor)
 }
 
 static void
-requeue_draining_flush(Relation rel, uint64 part_id, SiftL0ShardShm *shm)
+requeue_draining_flush(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardShm *shm)
 {
 	uint32		cur = pg_atomic_read_u32(&shm->flush_wanted);
 
@@ -632,7 +632,7 @@ requeue_draining_flush(Relation rel, uint64 part_id, SiftL0ShardShm *shm)
 		(void) pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, SIFT_L0_FLUSH_ASYNC);
 	SIFT_PG_TRY_QUIET();
 	{
-		sift_l0_slab_request_flush_ex(rel, part_id, true);
+		sift_l0_slab_request_flush_ex(rel, part_id, key_lo, true);
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -807,7 +807,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		{
 			shm_load_quiet(t, &h.io, shm, hf->rel, hf->part_id, hf->seal_committed ? hf->seal_dir : anchor);
 			if (hf->seal_committed)
-				requeue_draining_flush(hf->rel, hf->part_id, shm);
+				requeue_draining_flush(hf->rel, hf->part_id, hf->key_lo, shm);
 		}
 		if (rb != NULL)
 			sift_rowbuf_free(rb);

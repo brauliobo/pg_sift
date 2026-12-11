@@ -21,7 +21,7 @@ note_dead(Relation rel, uint64 part_id, const uint8 *key_lo)
 	SiftPartitionEntry e;
 
 	if (sift_manifest_find_entry(rel, part_id, key_lo, &e))
-		sift_f2_maint_note_parts(rel, &e, 1, NULL, NULL);
+		sift_f2_maint_note_parts(rel, &e, 1);
 }
 
 static bool
@@ -106,8 +106,8 @@ sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPend
 
 		if (sift_pend_del_foldable(rel, part_id, key_lo, 0, may_flush_slab || (maint && !forced),
 								   forced && !may_flush_slab ? &blocked_slab : NULL) &&
-			(forced || !(watchdog ? sift_f2_maint_wake(rel, SIFT_MK_PEND_DEL_FOLD, part_id) :
-						 sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id))))
+			(forced || !(watchdog ? sift_f2_maint_wake(rel, SIFT_MK_PEND_DEL_FOLD, part_id, key_lo) :
+						 sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id, key_lo))))
 		{
 			(void) sift_del_bulk(rel, part_id, key_lo, NULL, 0, true, spec);
 			if (forced && !may_flush_slab)
@@ -140,5 +140,5 @@ sift_del_route_finish(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		more = next_forced_slab_blocker(rel, &part_id, cur_key, &blocked_slab);
 	}
 	sift_manifest_find_key(rel, cur_key, &e);
-	sift_f2_maint_note_parts(rel, &e, 1, NULL, NULL);
+	sift_f2_maint_note_parts(rel, &e, 1);
 }

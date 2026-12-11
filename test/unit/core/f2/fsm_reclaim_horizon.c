@@ -344,7 +344,7 @@ bool ConditionalLockRelation(Relation r pg_attribute_unused(), LOCKMODE m pg_att
 void UnlockRelation(Relation r pg_attribute_unused(), LOCKMODE m pg_attribute_unused()) {}
 TimestampTz GetCurrentTimestamp(void) { return 1000000; }
 const char *sift_index_ident(Relation r pg_attribute_unused()) { return "mock_idx"; }
-bool sift_f2_maint_request(Relation r pg_attribute_unused(), SiftMaintKind k pg_attribute_unused(), uint64 p pg_attribute_unused()) { return true; }
+bool sift_f2_maint_request(Relation r pg_attribute_unused(), SiftMaintKind k pg_attribute_unused(), uint64 p pg_attribute_unused(), const uint8 *key pg_attribute_unused()) { return true; }
 void ReleaseBuffer(Buffer b pg_attribute_unused()) {}
 bool RecoveryInProgress(void) { return false; }
 

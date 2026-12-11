@@ -227,26 +227,26 @@ test_partition_claims(void)
 	r.part_id = 1;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	r.part_id = 2;
+	r.part_key.lo[0] = 0x22;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
 	SIFT_CHECK(sift_maint_kick(m, &host) == SIFT_KICK_WOKE);
 	SIFT_CHECK(woken == 6);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &a));
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &b));
-	SIFT_CHECK(a.part_id == 1 && b.part_id == 2);
+	SIFT_CHECK(a.part_id == 1 && b.part_id == 2 && a.part_key.lo[0] == 0 && b.part_key.lo[0] == 0x22);
 	r.kind = SIFT_MK_PEND_DEL_FOLD;
 	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	(void) enq(5, 1, SIFT_MK_COMPACT_PART);
 	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECK(sift_maint_complete(m, &host, &b, SIFT_MSTEP_DONE));
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD && c.part_id == 2);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.kind == SIFT_MK_PEND_DEL_FOLD && c.part_id == 2 && c.part_key.lo[0] == 0x22);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
 	SIFT_CHECK(sift_maint_complete(m, &host, &a, SIFT_MSTEP_DONE));
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
 }
 
-/* A queued tail shrink (P3) asked for again at P0 is an upgrade the launcher is woken for */
 /* 1000 partitions times three kinds fit; the request refused when the queue is full is queued again when a dropped table gives its slots back */
 static void
 test_capacity_and_drop(void)

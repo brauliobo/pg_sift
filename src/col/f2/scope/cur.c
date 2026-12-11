@@ -208,7 +208,7 @@ refresh_for_edits(Relation rel)
 			sift_derived_request(rel);
 	}
 	else
-		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0, NULL);
 }
 
 static SiftConnWhy
