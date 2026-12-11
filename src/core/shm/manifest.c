@@ -1,13 +1,12 @@
 /*
  * core/shm/manifest.c - the registry of the manifests of the indexes in shared memory (core/shm/manifest.h).
  *
- * Writers (hold, publish and invalidate in manifest_pub.c, the eviction of a slot, the teardown of the area) write a slot under its build_lock, so a slot has one writer at a time: it moves the seqlock of line 0 from even to odd,
+ * Writers (hold, publish and invalidate in manifest_pub.c, and eviction) write a slot under its build_lock, so a slot has one writer at a time: it moves the seqlock of line 0 from even to odd,
  * writes the meta, and back to even. A writer of an index the registry holds takes only that lock; one that must find or give up a slot takes claim_lock first. A reader takes no lock: it copies the meta between two reads of the seqlock and tries again if they differ or the first is odd. The snapshot of a slot is pinned
  * inside an epoch (SiftEpochSlot): a snapshot nobody holds is retired and freed once no reader is in an epoch up to the one it was retired in, so a reader never pins a snapshot that is
  * freed under it, and takes no lock. A backend beyond the epoch slots pins under the build_lock of the slot (shared; the writer that swaps the snapshot holds it exclusive).
  *
- * Lock order: claim_lock, then area_lock, then a build_lock or the retire_lock; the snapshots a writer takes out of a slot are retired after its locks are let go. The area is attached before the first snapshot is touched; a backend that has attached counts itself in area_users and the last one
- * to leave frees every snapshot (they are in the area that goes with it) and gives their bytes back to the ledger.
+ * Lock order: claim_lock, then area_lock, then a build_lock or the retire_lock; the snapshots a writer takes out of a slot are retired after its locks are let go. The area stays pinned and a backend attaches before touching its first snapshot.
  */
 #include "postgres.h"
 
@@ -179,7 +178,7 @@ sift_shm_registry(void)
 	{
 		/* MEM[MEM-SHM-03]: DSM registry sift_shm_manifest (MaxBackends epochs + 8192 slots + 2048 vblock leases) */
 		Size		bytes = offsetof(Table, epoch) + MaxBackends * sizeof(SiftEpochSlot) + epoch_words() * sizeof(pg_atomic_uint64);
-		void	   *raw = sift_dsm_try(REGISTRY_NAME, bytes + PG_CACHE_LINE_SIZE, table_init);
+		void	   *raw = sift_dsm_try_warm(REGISTRY_NAME, bytes + PG_CACHE_LINE_SIZE, table_init, true);
 
 		registry_tried = true;
 		if (raw == NULL)
@@ -259,7 +258,7 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 	if (mode == SIFT_SHM_AREA_HELD)
 		return area;
 	return sift_shm_dsa_attach(&t->dsa, t->tranche, &area, &area_cx, &exit_registered,
-							   mode == SIFT_SHM_AREA_CREATE, false, "sift shm manifest area", "manifest_area", area_leave, 0);
+							   mode == SIFT_SHM_AREA_CREATE, true, "sift shm manifest area", "manifest_area", area_leave, 0);
 }
 
 dsa_pointer
@@ -323,32 +322,6 @@ sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta)
 	pg_atomic_write_u64(&s->seq, seq + 2);
 }
 
-/* The snapshot of a slot retired by the last backend to leave the area; a slot without one is passed over without its lock */
-static void
-drop_snapshot(Table *t, SiftShmIndexSlot *s)
-{
-	SiftShmIndexMeta meta;
-	dsa_pointer dp;
-
-	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
-		return;
-	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-	dp = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-	meta = s->meta;
-	meta.state_flags &= ~SIFT_SHM_SLOT_HAS_SNAP;
-	if (dp != InvalidDsaPointer)
-		sift_shm_meta_write(s, &meta);
-	LWLockRelease(&s->build_lock);
-	if (dp != InvalidDsaPointer)
-		sift_shm_snap_retire(t, area, dp);
-}
-
-/*
- * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays.
- * Drain both cache-lifetime pins and any ResourceOwner pins from an open transaction directly before detaching DSA, without calling
- * AbortOutOfAnyTransaction() (which would clobber ExecutorState ahead of other before_shmem_exit callbacks such as parallel scan guards).
- * One that is not the last takes area_lock alone and detaches with no lock held: the exits of parallel workers and pooled sessions do not queue the publishers of every index behind them
- */
 static void
 area_leave(int code, Datum arg)
 {
@@ -372,30 +345,11 @@ area_leave(int code, Datum arg)
 	if (area == NULL)
 		return;
 	LWLockAcquire(&t->dsa.lock, LW_EXCLUSIVE);
-	last = t->dsa.users == 1 && !t->dsa.pinned;
-	if (!last)
-		t->dsa.users--;
+	last = --t->dsa.users == 0;
 	LWLockRelease(&t->dsa.lock);
 	if (last)
-	{
-		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
-			LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
-		LWLockAcquire(&t->dsa.lock, LW_EXCLUSIVE);
-		if (--t->dsa.users == 0 && !t->dsa.pinned)
-		{
-			for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
-				drop_snapshot(t, &t->slot[i]);
-			sift_shm_reclaim_now(t, area, true);
-			t->dsa.handle = DSA_HANDLE_INVALID;
-		}
-	}
+		sift_shm_reclaim_now(t, area, false);
 	dsa_detach(area);
-	if (last)
-	{
-		LWLockRelease(&t->dsa.lock);
-		for (int sh = SIFT_SHM_CLAIM_SHARDS - 1; sh >= 0; sh--)
-			LWLockRelease(&t->claim[sh].lock);
-	}
 	area = NULL;
 	sift_shm_drop_context(&area_cx);
 }

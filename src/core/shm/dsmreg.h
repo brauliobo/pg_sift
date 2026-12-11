@@ -22,6 +22,8 @@ extern int	sift_tranche_shared(const char *name);
  * subtransaction of sift_dsm_attach): the caller goes without the table and decides what that costs
  */
 extern void *sift_dsm_try(const char *name, Size size, SiftDsmInit init);
+/* Retain an idle table with its build. A DSA control exposes the pinned handle in its first aligned word. */
+extern void *sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area);
 /* Why the last sift_dsm_try of this backend gave NULL */
 extern const char *sift_dsm_why(void);
 /* The table as sift_dsm_try gives it, an ERROR where that gives NULL: for sift_dsm_attach, which catches it, and the tests */

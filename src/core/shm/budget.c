@@ -261,7 +261,7 @@ ledger_get(void)
 	if (!ledger_tried)
 	{
 		/* MEM[MEM-SHM-02]: DSM ledger sift_shm_ledger (fixed; a line a pool and one for the limit) */
-		void	   *raw = sift_dsm_try(LEDGER_NAME, sizeof(SiftShmLedger) + PG_CACHE_LINE_SIZE, ledger_init);
+		void	   *raw = sift_dsm_try_warm(LEDGER_NAME, sizeof(SiftShmLedger) + PG_CACHE_LINE_SIZE, ledger_init, false);
 
 		ledger_tried = true;
 		if (raw != NULL)

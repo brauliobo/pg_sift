@@ -71,6 +71,12 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 	return stub_segment(size, init);
 }
 
+void *
+sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area)
+{
+	return sift_dsm_try(name, size, init);
+}
+
 void
 before_shmem_exit(pg_on_exit_callback function, Datum arg)
 {

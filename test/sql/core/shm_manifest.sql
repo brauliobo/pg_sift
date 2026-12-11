@@ -1,5 +1,5 @@
 -- The registry of the manifests of the indexes in shared memory (core/shm/manifest.c) and the locks of the partitions (core/part_lock.c). A slot is read without a lock between two reads of its
--- seqlock; the snapshot of a manifest is in a shared area, counted by its readers and freed by the last; its bytes are charged to the manifest pool of the ledger. An index is named by a relation number.
+-- seqlock; the snapshot of a manifest is in a shared area, pinned across sessions; its bytes are charged to the manifest pool of the ledger. An index is named by a relation number.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE TEMP TABLE base AS SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps, sift._test_shm_manifest_stat('snap_bytes') AS bytes,
   sift._test_shm_manifest_stat('evictions') AS evictions, sift._test_shm_pool_used(0) AS pool;
@@ -85,14 +85,18 @@ BEGIN
 	RETURN false;
 END $$;
 
--- the last backend of the area frees what it holds (the snapshots, their bytes in the ledger): a new session starts clean (the pool as it was when the test began: the write buffers of other tests hold their own pages in it)
-SELECT sift._test_shm_manifest_publish(900005, 1, 4096, true) AS published, sift._test_shm_manifest_publish(900006, 1, 4096, true) AS published;
+-- cached snapshots and their ledger charges survive the last backend of the area
+SELECT sift._test_shm_manifest_publish(900005, 1, 64, true) AS published, sift._test_shm_manifest_publish(900006, 1, 64, true) AS published;
 SELECT pg_backend_pid() AS old_pid \gset
 \c -
 SELECT gone(:old_pid) AS previous_session_gone;
-SELECT sift._test_shm_manifest_stat('snaps_live') AS snapshots, sift._test_shm_manifest_stat('snap_bytes') AS bytes_left, sift._test_shm_manifest_stat('area_users') AS area_users,
-  sift._test_shm_pool_used(0) - :base_pool AS pool_left;
-SELECT sift._test_shm_manifest_read(900005, -1, 0) IS NULL AS no_snapshot;
+\pset format unaligned
+SELECT sift._test_shm_manifest_stat('snaps_live') >= 2 AS snapshots_retained,
+  sift._test_shm_manifest_stat('area_users') = 0 AS previous_area_detached,
+  sift._test_shm_pool_used(0) > :base_pool AS charges_retained;
+SELECT sift._test_shm_manifest_read(900005, -1, 0) IS NOT NULL AS snapshot_hit;
+\pset format aligned
+
 SELECT sift._test_shm_manifest_invalidate(900005, false), sift._test_shm_manifest_invalidate(900006, false);
 
 -- a backend that ends inside a pin (FATAL runs no cleanup of the pin itself) takes its epoch back: no snapshot of the cluster stays unfreed behind it

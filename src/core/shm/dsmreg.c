@@ -44,6 +44,11 @@
 #define DIR_MAGIC		0x53494654
 #define DIR_ENTRIES		1024
 
+/* Retained entries never look idle to older libraries sharing this directory. */
+#define DIR_WARM_DSA		(UINT32_C(1) << 31)
+#define DIR_WARM_LEDGER		(UINT32_C(1) << 30)
+#define DIR_WARM_BITS		(DIR_WARM_DSA | DIR_WARM_LEDGER)
+
 typedef struct DirEnt
 {
 	char		name[40];
@@ -317,6 +322,61 @@ apply_fixed_deferred(const char *name, const uint64 deferred[SIFT_SHM_NPOOL])
 			sift_shm_fixed_sub((SiftShmPoolId) p, deferred[p]);
 }
 
+static dsa_area *
+attach_warm_area(dsm_handle handle)
+{
+	dsm_segment *seg = dsm_attach(handle);
+	dsa_handle	area_handle = *(dsa_handle *) TYPEALIGN(PG_CACHE_LINE_SIZE, dsm_segment_address(seg));
+
+	dsm_detach(seg);
+	return area_handle == DSA_HANDLE_INVALID ? NULL : dsa_attach(area_handle);
+}
+
+/* Release an idle build's warm caches with the ledger that charges for them. */
+static void
+reap_warm_build(Dir *d, const char *build)
+{
+	DirEnt	   *warm[DIR_ENTRIES];
+	dsa_area   *volatile areas[lengthof(warm)] = {NULL};
+	int			n = 0;
+	uint32		holdoff = InterruptHoldoffCount;
+
+	for (int i = 0; i < lengthof(warm); i++)
+	{
+		DirEnt	   *e = &d->ent[i];
+		uint32		users = pg_atomic_read_u32(&e->users);
+
+		if (e->handle == DSM_HANDLE_INVALID || strcmp(e->build, build) != 0)
+			continue;
+		if ((users & ~DIR_WARM_BITS) != 0)
+			return;
+		if (users != 0)
+			warm[n++] = e;
+	}
+	PG_TRY();
+	{
+		for (int i = 0; i < n; i++)
+			if (pg_atomic_read_u32(&warm[i]->users) == DIR_WARM_DSA)
+				areas[i] = attach_warm_area(warm[i]->handle);
+		for (int i = 0; i < n; i++)
+		{
+			if (areas[i] != NULL)
+				dsa_unpin(areas[i]);
+			dsm_unpin_segment(warm[i]->handle);
+			warm[i]->handle = DSM_HANDLE_INVALID;
+			pg_atomic_write_u32(&warm[i]->users, 0);
+		}
+	}
+	PG_FINALLY();
+	{
+		InterruptHoldoffCount = holdoff;
+		for (int i = 0; i < n; i++)
+			if (areas[i] != NULL)
+				dsa_detach(areas[i]);
+	}
+	PG_END_TRY();
+}
+
 /* Gives back the tables that no backend maps and that this request makes stale: the ones of another library, and the ones of the name at another size (sift.shared_cache_kb changed) */
 static void
 dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 deferred[SIFT_SHM_NPOOL])
@@ -325,13 +385,22 @@ dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 deferred
 	{
 		DirEnt	   *e = &d->ent[i];
 
-		if (e->handle != DSM_HANDLE_INVALID && pg_atomic_read_u32(&e->users) == 0 &&
-			(strcmp(e->build, build) != 0 || (strcmp(e->name, name) == 0 && e->size != size)))
+		uint32		users = pg_atomic_read_u32(&e->users);
+		bool		stale_build = strcmp(e->build, build) != 0;
+
+		if (e->handle == DSM_HANDLE_INVALID || (users & ~DIR_WARM_BITS) != 0)
+			continue;
+		if (users != 0)
 		{
-			sub_fixed_entry(e, build, deferred);
-			dsm_unpin_segment(e->handle);
-			e->handle = DSM_HANDLE_INVALID;
+			if (stale_build)
+				reap_warm_build(d, e->build);
+			continue;
 		}
+		if (!stale_build && (strcmp(e->name, name) != 0 || e->size == size))
+			continue;
+		sub_fixed_entry(e, build, deferred);
+		dsm_unpin_segment(e->handle);
+		e->handle = DSM_HANDLE_INVALID;
 	}
 }
 
@@ -415,7 +484,7 @@ map_entry(DirEnt *e)
 }
 
 static dsm_segment *
-create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmInit init)
+create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmInit init, uint32 retention)
 {
 	dsm_segment *seg = create_segment(name, size);
 	uint32		holdoff = InterruptHoldoffCount;
@@ -435,6 +504,8 @@ create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmI
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	if (retention != 0)
+		pg_atomic_fetch_or_u32(&e->users, retention);
 	strlcpy(e->name, name, sizeof(e->name));
 	strlcpy(e->build, build, sizeof(e->build));
 	e->size = size;
@@ -444,7 +515,7 @@ create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmI
 }
 
 static void *
-dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
+dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 retention)
 {
 	Dir		   *d = dir_get();
 	const char *build = sift_dsm_code_id();
@@ -489,7 +560,7 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 				why = "the directory of the shared tables is full";
 				why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
 			}
-			else if ((seg = create_entry(e, name, build, size, init)) != NULL && fixed_pool < SIFT_SHM_NPOOL)
+			else if ((seg = create_entry(e, name, build, size, init, retention)) != NULL && fixed_pool < SIFT_SHM_NPOOL)
 				sift_shm_fixed_add_locked(fixed_pool, size);
 		}
 	}
@@ -507,7 +578,13 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 void *
 sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 {
-	return dsm_try(name, size, init, false);
+	return dsm_try(name, size, init, false, 0);
+}
+
+void *
+sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area)
+{
+	return dsm_try(name, size, init, false, area ? DIR_WARM_DSA : DIR_WARM_LEDGER);
 }
 
 void *
@@ -712,7 +789,7 @@ sift_dsm_entry(int i, bool others_only, const char **name, const char **build, u
 	*build = e->build;
 	*size = e->size;
 	*handle = e->handle;
-	*users = pg_atomic_read_u32(&e->users);
+	*users = pg_atomic_read_u32(&e->users) & ~DIR_WARM_BITS;
 	if (others_only && *handle != DSM_HANDLE_INVALID && dsm_find_mapping(*handle) != NULL)
 		(*users)--;
 	return true;
@@ -797,7 +874,7 @@ dsm_attach_cb(void *arg)
 
 	if (ctx->test_fail)
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", ctx->what)));
-	if ((ctx->s = dsm_try(ctx->name, ctx->size, ctx->init, ctx->first_size)) == NULL)
+	if ((ctx->s = dsm_try(ctx->name, ctx->size, ctx->init, ctx->first_size, 0)) == NULL)
 		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", why), why_hint ? errhint("%s", why_hint) : 0));
 }
 
@@ -810,7 +887,7 @@ dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, co
 	/* a subtransaction cannot start where there is no transaction or a parallel operation: sift_dsm_try catches the shortage itself, and the backend goes without the table for good, as after a failure below */
 	if (!IsTransactionState() || IsInParallelMode())
 	{
-		if ((ctx.s = dsm_try(name, size, init, first_size)) == NULL)
+		if ((ctx.s = dsm_try(name, size, init, first_size, 0)) == NULL)
 			shortage(failed, name, what, guc, why, why_hint);
 		return ctx.s;
 	}

@@ -12,8 +12,9 @@
 
 typedef struct SiftShmDsa
 {
-	LWLock		lock;
+	/* The first aligned word of a warm DSM control lets the registry unpin its DSA across builds. */
 	dsa_handle	handle;
+	LWLock		lock;
 	bool		pinned;
 	uint32		users;
 } SiftShmDsa;

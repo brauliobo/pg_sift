@@ -110,7 +110,7 @@ area_to_replace(Table *t, SiftShmIndexSlot *s)
 					errhint("Shared memory is short; the snapshots are held until a session that can attach the area drops them.")));
 }
 
-/* A snapshot a writer took out of a slot is retired in the area the writer held attached when it took it: the last backend to leave the area frees only the snapshots the slots still hold */
+/* A snapshot a writer took out of a slot is retired in the same area */
 static void
 retire_if_any(Table *t, dsa_area *a, dsa_pointer dp)
 {

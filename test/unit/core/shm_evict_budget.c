@@ -55,6 +55,12 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 	return dsm_segs[ndsm_segs++];
 }
 
+void *
+sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area)
+{
+	return sift_dsm_try(name, size, init);
+}
+
 bool
 sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size)
 {
@@ -161,6 +167,11 @@ dsa_area *
 dsa_attach(dsa_handle handle)
 {
 	return (dsa_area *) &dummy_area;
+}
+
+void
+dsa_pin(dsa_area *a)
+{
 }
 
 void

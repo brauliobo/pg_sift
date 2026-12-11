@@ -48,9 +48,9 @@ typedef struct TABLE_LINE SiftRetireShard
 
 typedef struct Table
 {
+	SiftShmDsa	dsa TABLE_LINE;
 	int			tranche;
 	SiftClaimShard claim[SIFT_SHM_CLAIM_SHARDS];
-	SiftShmDsa	dsa TABLE_LINE;
 	pg_atomic_uint64 clock TABLE_LINE;
 	pg_atomic_uint32 evict_hand;
 	pg_atomic_uint64 next_snap_uid;

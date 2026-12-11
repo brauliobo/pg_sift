@@ -1,5 +1,5 @@
 -- The registry of the manifests of the indexes in shared memory (core/shm/manifest.c) and the locks of the partitions (core/part_lock.c). A slot is read without a lock between two reads of its
--- seqlock; the snapshot of a manifest is in a shared area, counted by its readers and freed by the last; its bytes are charged to the manifest pool of the ledger. An index is named by a relation number.
+-- seqlock; the snapshot of a manifest is in a shared area, pinned across sessions; its bytes are charged to the manifest pool of the ledger. An index is named by a relation number.
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 CREATE TEMP TABLE base AS SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps, sift._test_shm_manifest_stat('snap_bytes') AS bytes,
@@ -256,8 +256,8 @@ BEGIN
 	END LOOP;
 	RETURN false;
 END $$;
--- the last backend of the area frees what it holds (the snapshots, their bytes in the ledger): a new session starts clean (the pool as it was when the test began: the write buffers of other tests hold their own pages in it)
-SELECT sift._test_shm_manifest_publish(900005, 1, 4096, true) AS published, sift._test_shm_manifest_publish(900006, 1, 4096, true) AS published;
+-- cached snapshots and their ledger charges survive the last backend of the area
+SELECT sift._test_shm_manifest_publish(900005, 1, 64, true) AS published, sift._test_shm_manifest_publish(900006, 1, 64, true) AS published;
  published | published 
 -----------+-----------
  t         | t
@@ -271,19 +271,18 @@ SELECT gone(:old_pid) AS previous_session_gone;
  t
 (1 row)
 
-SELECT sift._test_shm_manifest_stat('snaps_live') AS snapshots, sift._test_shm_manifest_stat('snap_bytes') AS bytes_left, sift._test_shm_manifest_stat('area_users') AS area_users,
-  sift._test_shm_pool_used(0) - :base_pool AS pool_left;
- snapshots | bytes_left | area_users | pool_left 
------------+------------+------------+-----------
-         0 |          0 |          0 |         0
+\pset format unaligned
+SELECT sift._test_shm_manifest_stat('snaps_live') >= 2 AS snapshots_retained,
+  sift._test_shm_manifest_stat('area_users') = 0 AS previous_area_detached,
+  sift._test_shm_pool_used(0) > :base_pool AS charges_retained;
+snapshots_retained|previous_area_detached|charges_retained
+t|t|t
 (1 row)
-
-SELECT sift._test_shm_manifest_read(900005, -1, 0) IS NULL AS no_snapshot;
- no_snapshot 
--------------
- t
+SELECT sift._test_shm_manifest_read(900005, -1, 0) IS NOT NULL AS snapshot_hit;
+snapshot_hit
+t
 (1 row)
-
+\pset format aligned
 SELECT sift._test_shm_manifest_invalidate(900005, false), sift._test_shm_manifest_invalidate(900006, false);
  _test_shm_manifest_invalidate | _test_shm_manifest_invalidate 
 -------------------------------+-------------------------------

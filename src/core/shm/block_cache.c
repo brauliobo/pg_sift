@@ -70,8 +70,8 @@ typedef struct BC_LINE BcShard
 
 typedef struct BcCtrl
 {
-	int			tranche;
 	SiftShmDsa	dsa BC_LINE;
+	int			tranche;
 	pg_atomic_uint64 clock BC_LINE;
 	pg_atomic_uint32 evict_shard;
 	pg_atomic_uint64 kind_entries[SIFT_SHM_BLK_NKINDS];
@@ -208,7 +208,7 @@ bc_ctrl_get(bool create)
 	if (!bc_ctrl_tried)
 	{
 		/* MEM[MEM-SHM-23]: DSM unified columnar block cache control table (64 cache-line shards) */
-		void	   *raw = create ? sift_dsm_try(BC_DSM_NAME, sizeof(BcCtrl) + PG_CACHE_LINE_SIZE, ctrl_init)
+		void	   *raw = create ? sift_dsm_try_warm(BC_DSM_NAME, sizeof(BcCtrl) + PG_CACHE_LINE_SIZE, ctrl_init, true)
 			: sift_dsm_find(BC_DSM_NAME, NULL);
 
 		bc_ctrl_tried = create || raw != NULL;
@@ -225,7 +225,7 @@ static dsa_area *
 bc_area_attach(BcCtrl *c, bool create)
 {
 	return sift_shm_dsa_attach(&c->dsa, c->tranche, &bc_area, &bc_area_cx, &bc_exit_registered,
-							   create && !IsInParallelMode(), false, "sift shm block area", NULL, bc_area_leave, 0);
+							   create && !IsInParallelMode(), true, "sift shm block area", NULL, bc_area_leave, 0);
 }
 
 static void
@@ -356,49 +356,11 @@ bc_area_leave(int code, Datum arg)
 	if (bc_area == NULL || c == NULL)
 		return;
 	LWLockAcquire(&c->dsa.lock, LW_EXCLUSIVE);
-	if (--c->dsa.users == 0 && !c->dsa.pinned)
-	{
-		for (uint32 s = 0; s < BC_SHARDS; s++)
-		{
-			BcShard    *sh = &c->shard[s];
-
-			LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
-			if (sh->buckets_dp != InvalidDsaPointer)
-			{
-				dsa_pointer *b = dsa_get_address(bc_area, sh->buckets_dp);
-
-				for (uint32 i = 0; i < sh->nbuckets; i++)
-				{
-					dsa_pointer cur = b[i];
-
-					while (cur != InvalidDsaPointer)
-					{
-						BcEntry    *e = dsa_get_address(bc_area, cur);
-						dsa_pointer next = e->next_dp;
-
-						bc_account_unlink(c, sh, e);
-						bc_entry_free(bc_area, e);
-						cur = next;
-					}
-					b[i] = InvalidDsaPointer;
-				}
-				dsa_free(bc_area, sh->buckets_dp);
-				sh->buckets_dp = InvalidDsaPointer;
-				sh->nbuckets = 0;
-				sh->entries = 0;
-			}
-			LWLockRelease(&sh->lock);
-		}
-		c->dsa.handle = DSA_HANDLE_INVALID;
-	}
+	c->dsa.users--;
+	LWLockRelease(&c->dsa.lock);
 	dsa_detach(bc_area);
 	bc_area = NULL;
-	if (bc_area_cx != NULL)
-	{
-		MemoryContextDelete(bc_area_cx);
-		bc_area_cx = NULL;
-	}
-	LWLockRelease(&c->dsa.lock);
+	sift_shm_drop_context(&bc_area_cx);
 }
 
 /* Ensure shard bucket table exists and grows dynamically when load factor > 2 (shard lock held exclusive). */
