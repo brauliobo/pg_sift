@@ -88,21 +88,21 @@ for range_bytes in 0 4096; do
 		"SELECT current_setting('sift.test_par_workers')::int = 2 AND (SELECT count(*) FROM sift.check('big_idx', true)) = 0
 			AND current_setting('sift.test_range_pieces')::int > 1
 			AND ($range_bytes > 0 OR current_setting('sift.test_build_worker_postings')::int > 0),
-			current_setting('sift.test_build_peak')")
+			pg_size_bytes(current_setting('sift.test_build_peak')) / 1024")
 	IFS='|' read -r fit peak <<<"$big"
 	check "110000 rows fit at 32 MiB and zero temp bytes (range size $range_bytes)" test "$fit" = t
 	check "110000-row build stays inside 32 MiB (range size $range_bytes)" \
-		bash -c '[[ $1 =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
+		bash -c '[[ $1 =~ ^([0-9]+)$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
 	sql be "DROP INDEX IF EXISTS big_idx" >/dev/null || bail "drop failed"
 done
 dense=$(sql be "SET temp_file_limit = 0" "SET maintenance_work_mem = '32MB'" "SET sift.test_build_peak = 0" \
 	"SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = 4096" \
 	"CREATE INDEX big_inc ON big USING sift (body) INCLUDE (grp)" \
 	"SELECT current_setting('sift.test_par_workers')::int = 2 AND current_setting('sift.test_range_pieces')::int > 1
-		AND (SELECT count(*) FROM sift.check('big_inc', true)) = 0, current_setting('sift.test_build_peak')")
+		AND (SELECT count(*) FROM sift.check('big_inc', true)) = 0, pg_size_bytes(current_setting('sift.test_build_peak')) / 1024")
 IFS='|' read -r fit peak <<<"$dense"
 check "dense INCLUDE with ranges fits at 32 MiB and zero temp bytes" test "$fit" = t
-check "dense INCLUDE build stays inside 32 MiB" bash -c '[[ $1 =~ ^([0-9]+)kB$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
+check "dense INCLUDE build stays inside 32 MiB" bash -c '[[ $1 =~ ^([0-9]+)$ && ${BASH_REMATCH[1]} -le 32768 ]]' _ "$peak"
 sql be "DROP INDEX IF EXISTS big_inc" >/dev/null || bail "drop failed"
 legacy=$(sql be "SET temp_file_limit = 0" "SET sift.test_create_format1 = on" "SET sift.test_run_docs = 4096" \
 	"SET sift.test_range_bytes = 4096" "CREATE INDEX big_legacy ON big USING sift (body)" \
@@ -118,12 +118,12 @@ sql be "CREATE TABLE wide_payload WITH (parallel_workers = 2) AS
 for range_bytes in 0 4096; do
 	fit=$(sql be "SET temp_file_limit = 0" "SET sift.test_run_docs = 4096" "SET sift.test_range_bytes = $range_bytes" \
 		"CREATE INDEX wide_payload_idx ON wide_payload USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
-		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
 			current_setting('sift.test_range_pieces'), current_setting('sift.test_build_worker_postings'),
 			(SELECT count(*) FROM sift.check('wide_payload_idx', true))")
-	diag "wide payload build (workers, peak, ranges, worker postings, check): $fit"
+	diag "wide payload build (workers, peak kB, ranges, worker postings, check): $fit"
 	check "110000 rows with eight bigint INCLUDE columns fit at 32 MiB (range size $range_bytes)" bash -c \
-		'[[ $1 =~ ^2\|([0-9]+)kB\|([0-9]+)\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 32768 && ${BASH_REMATCH[2]} -gt 1 &&
+		'[[ $1 =~ ^2\|([0-9]+)\|([0-9]+)\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 32768 && ${BASH_REMATCH[2]} -gt 1 &&
 			($2 > 0 || ${BASH_REMATCH[3]} > 0) ]]' _ "$fit" "$range_bytes"
 	sql be "DROP INDEX IF EXISTS wide_payload_idx" >/dev/null || bail "drop failed"
 done
@@ -132,11 +132,11 @@ sql be "ALTER TABLE docs SET (parallel_workers = 128)" >/dev/null || bail "worke
 while read -r mem min_workers max_workers peak_limit; do
 	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = 128" \
 		"CREATE INDEX docs_workers_idx ON docs USING sift (body)" \
-		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
 			(SELECT count(*) FROM sift.check('docs_workers_idx', true))")
-	diag "128 requested workers at ${mem} KiB (workers, peak, check): $fit"
+	diag "128 requested workers at ${mem} KiB (workers, peak kB, check): $fit"
 	check "16000 rows build at ${mem} KiB with 128 requested workers" bash -c \
-		'[[ $1 =~ ^([0-9]+)\|([0-9]+)kB\|0$ && ($4 == 0 || ${BASH_REMATCH[2]} -le $4) &&
+		'[[ $1 =~ ^([0-9]+)\|([0-9]+)\|0$ && ($4 == 0 || ${BASH_REMATCH[2]} -le $4) &&
 			${BASH_REMATCH[1]} -ge $2 && ${BASH_REMATCH[1]} -le $3 ]]' _ "$fit" "$min_workers" "$max_workers" "$peak_limit"
 	sql be "DROP INDEX IF EXISTS docs_workers_idx" >/dev/null || bail "drop failed"
 done <<'EOF'
@@ -154,11 +154,11 @@ for requested in 2 128; do
 	sql be "ALTER TABLE wide SET (parallel_workers = $requested)" >/dev/null || bail "wide worker fixture failed"
 	wide_fit=$(sql be "SET maintenance_work_mem = '2MB'" "SET max_parallel_maintenance_workers = 128" \
 		"CREATE UNIQUE INDEX wide_idx ON wide USING sift (body) INCLUDE (a, b, c, d, e, f, g, h)" \
-		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_build_peak'),
+		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
 			(SELECT count(*) FROM sift.check('wide_idx', true))")
-	diag "wide INCLUDE with $requested requested workers (workers, peak, check): $wide_fit"
+	diag "wide INCLUDE with $requested requested workers (workers, peak kB, check): $wide_fit"
 	check "eight INCLUDE columns and UNIQUE fit in 2 MiB with $requested workers requested" bash -c \
-		'[[ $1 =~ ^2\|([0-9]+)kB\|0$ && ${BASH_REMATCH[1]} -le 2048 ]]' _ "$wide_fit"
+		'[[ $1 =~ ^2\|([0-9]+)\|0$ && ${BASH_REMATCH[1]} -le 2048 ]]' _ "$wide_fit"
 	sql be "DROP INDEX IF EXISTS wide_idx" >/dev/null || bail "drop failed"
 done
 
