@@ -567,7 +567,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 }
 
 static bool
-write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, bool join_only, bool slice, bool keep_level,
+write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, SiftCompactAction action, bool slice, bool keep_level,
 			  bool keep_dead, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftDerivedListBuildView *derived, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,
 			  bool *did_join)
 {
@@ -585,8 +585,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
 	SiftPart  **opened;
 	SiftCompactDead *deads;
-	bool		reorder, folding,
-				mapped = false, carries_dead = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
+	bool		join_only = action == SIFT_COMPACT_JOIN_ONLY, reorder, folding,
+				mapped = false, drop_dead = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
 
@@ -599,13 +599,13 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		level = Max(level, at[i]->level);
 		input_bytes += at[i]->nbytes;
 		mapped |= remap[i] != NULL;
-		carries_dead |= !join_only && !keep_dead && at[i]->ndead > 0;
+		drop_dead |= action == SIFT_COMPACT_DROP_DEAD && at[i]->ndead > 0;
 	}
 	out_level = keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL);
 	res->nparts_in = ngens;
 	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
 	folding = folds_any(fold, at, ngens);
-	if (!carry_lookup && !reorder && !slice && !mapped && !folding && !carries_dead &&
+	if (!carry_lookup && !reorder && !slice && !mapped && !folding && !drop_dead &&
 		sift_compact_join_parts_at_level(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, keep_level, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
@@ -736,7 +736,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc);
 	for (int i = 0; i < nin; i++)
 		ci[i] = (CompactIn) {.d = ci[i].d,.part = ci[i].part,.dir = ci[i].dir,.ngranules = ci[i].ngranules,.dead = ci[i].dead,.cx = ci[i].cx,.g_lo = lo[i],.g_hi = hi[i],.share = true};
-	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, false, true, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
+	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
 	if (*nout > out_cap)
 	{
 		sift_compact_release_outputs(rel, part_id, written, *nout);
@@ -832,7 +832,7 @@ typedef struct CompactRun
 
 static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
-			   bool join_only, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
+			   SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
 {
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
@@ -856,13 +856,13 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
 	run->derived = sift_derived_list_prepare(rel);
-	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, keep_dead, &hc,
+	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, action, false, keep_level, keep_dead, &hc,
 					   fold, slack, &run->derived, res, &rel_ext, &nrel, mem, &run->out, &run->nout, &did_join))
 		return false;
 	sift_derived_list_view_end(&run->derived);
 	SiftPartDesc *out = run->out;
 	int			nout = run->nout;
-	if (join_only && nout == 0)
+	if (action == SIFT_COMPACT_JOIN_ONLY && nout == 0)
 		return true;
 	if (fold != NULL)
 		sift_compact_fold->prepare(fold, part_id, key_lo, out, nout);
@@ -936,7 +936,7 @@ abandon:
 
 bool
 sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
-							SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)
+							SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)
 {
 	SiftMemTracker mem;
 	CompactRun *run;
@@ -955,7 +955,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 		{
 			PG_TRY(_locks);
 			{
-				done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, keep_level, keep_dead, scoped, res, &mem, run);
+				done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, action, keep_level, keep_dead, scoped, res, &mem, run);
 			}
 			PG_FINALLY(_locks);
 			{
@@ -993,7 +993,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	SIFT_COMPACT_NOTE(res, join_only, done);
+	SIFT_COMPACT_NOTE(res, action == SIFT_COMPACT_JOIN_ONLY, done);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
 	return done;

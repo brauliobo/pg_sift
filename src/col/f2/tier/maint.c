@@ -175,7 +175,7 @@ ttl_cut(const Step *s, int slot, int64 cutoff, const SiftPartitionEntry *listed)
 	}
 	sift_tier_unlock_part(s->rel, listed->part_id);
 	if (ncut > 0)
-		(void) sift_partition_compact_opts(s->rel, e->part_id, e->key_lo, gens, ncut, &s->store->spec, (SiftCompactCut) {.slot = slot,.at = cutoff}, s->horizon, false, false, s->keep_dead, false, &res);
+		(void) sift_partition_compact_opts(s->rel, e->part_id, e->key_lo, gens, ncut, &s->store->spec, (SiftCompactCut) {.slot = slot,.at = cutoff}, s->horizon, SIFT_COMPACT_TRY_JOIN, false, s->keep_dead, false, &res);
 }
 
 typedef struct TtlRun

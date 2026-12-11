@@ -398,7 +398,7 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e,
 {
 	SiftCompactResult res = {0};
 
-	(void) sift_f2_vac_compact_group(rel, &store->spec, e, gens, ngens, join, keep_level, keep_dead,
+	(void) sift_f2_vac_compact_group(rel, &store->spec, e, gens, ngens, join ? SIFT_COMPACT_JOIN_ONLY : SIFT_COMPACT_TRY_JOIN, keep_level, keep_dead,
 									sift_f2s_bridge_needed(rel), oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
 	return res.bytes_out;
 }

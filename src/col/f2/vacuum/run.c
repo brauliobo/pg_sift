@@ -408,7 +408,7 @@ group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *ge
 
 bool
 sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
-						  const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
+						  const uint64 *gens, int ngens, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
 						  MemoryContext cx, SiftCompactResult *res, bool *progress)
 {
 	MemoryContext tmp = NULL,
@@ -422,7 +422,7 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 		old = MemoryContextSwitchTo(tmp);
 	}
 	if (!sift_partition_compact_opts(rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon,
-								  join, keep_level, keep_dead, scoped, res))
+								  action, keep_level, keep_dead, scoped, res))
 	{
 		MemoryContextSwitchTo(old);
 		if (tmp != NULL)
@@ -473,7 +473,7 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 			break;
 		}
 		sift_vacuum_delay_point();
-		if (sift_f2_vac_compact_group(rel, spec, e, &gens[i], 1, false, true, keep_dead, scoped, horizon, cut, cx, &res, progress))
+		if (sift_f2_vac_compact_group(rel, spec, e, &gens[i], 1, SIFT_COMPACT_TRY_JOIN, true, keep_dead, scoped, horizon, cut, cx, &res, progress))
 		{
 			*written += res.bytes_out;
 			sift_f2_trace_step(1, res.bytes_out);
@@ -522,7 +522,8 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		plan_partition(rel, spec, e, parts, np, horizon, cut, keep_dead, mode, compact, plan_budget, &ngroups, &settle_deltas);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	const bool	scoped = ngroups > 0 && sift_f2s_bridge_needed(rel);
-
+	const SiftCompactAction rewrite = !keep_dead && (all || (compact & SIFT_COMPACT_REWRITE_DEAD) != 0)
+		? SIFT_COMPACT_DROP_DEAD : SIFT_COMPACT_TRY_JOIN;
 	if (!all && ngroups == 0 && plan_budget < full_budget &&
 		planned_groups(rel, spec, e, horizon, cut, keep_dead, mode, compact, NULL) > 0)
 		return SIFT_MSTEP_MORE;
@@ -531,8 +532,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	for (int k = 0; k < ngroups; k++)
 	{
 		SiftCompactResult res = {0};
-		bool		ok;
-
+		SiftCompactAction action = groups[k].join ? SIFT_COMPACT_JOIN_ONLY : rewrite;
 		if (l0_only && !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead))
 		{
 			if (paced != NULL && r == SIFT_MSTEP_DONE)
@@ -549,7 +549,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				? SIFT_MSTEP_MORE : (r == SIFT_MSTEP_DONE ? SIFT_MSTEP_DEFERRED : r);
 		sift_vacuum_delay_point();
 		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
-		ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
+		bool ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, action, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
 		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
@@ -563,7 +563,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
 
 				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
-					ok = sift_f2_vac_compact_group(rel, spec, &fresh, clean, nclean, false, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
+					ok = sift_f2_vac_compact_group(rel, spec, &fresh, clean, nclean, rewrite, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
 			}
 		}
 		if (!ok && paced != NULL)

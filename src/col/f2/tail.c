@@ -60,7 +60,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 
 				(void) hot_cut;
 				return sift_partition_compact_opts(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut,
-												   horizon, false, false, keep_dead, sift_f2s_bridge_needed(rel), &res);
+												   horizon, SIFT_COMPACT_TRY_JOIN, false, keep_dead, sift_f2s_bridge_needed(rel), &res);
 			}
 		case TAIL_SCOPE_CHUNK:
 			return false;

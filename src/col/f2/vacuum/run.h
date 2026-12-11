@@ -10,10 +10,9 @@
 #include "access/transam.h"
 #include "storage/block.h"
 
+#include "col/f2/compact/compact.h"
 #include "core/maint/sched.h"
 
-struct SiftCompactCut;
-struct SiftCompactResult;
 struct SiftManifestRead;
 struct SiftPartDesc;
 struct SiftPartSpec;
@@ -37,7 +36,7 @@ extern bool sift_f2_vac_can_rewrite(uint64 output, int nparts);
 
 extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *spec,
 									  const struct SiftPartitionEntry *e,
-									  const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, bool scoped,
+									  const uint64 *gens, int ngens, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped,
 									  FullTransactionId horizon, struct SiftCompactCut cut,
 									  MemoryContext cx, struct SiftCompactResult *res, bool *progress);
 

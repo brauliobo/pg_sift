@@ -481,6 +481,10 @@ SELECT sift._test_f2_preagg('t_idx', 1, NULL, :g, 0);
  fallback ndead=364 rows=8192 delta_ok=1
 (1 row)
 
+SELECT visible FROM sift._test_f2_visible('t_idx', 1, NULL, :g) \g (format=unaligned)
+visible
+19636
+(1 row)
 -- A part made by compaction carries its pre-aggregate
 SELECT done, rows_in, rows_out, dead_dropped FROM sift._test_f2_compact('t_idx', 1, NULL, ARRAY[:g], true);
  done | rows_in | rows_out | dead_dropped 
@@ -494,6 +498,11 @@ SELECT level, nrows, ndead FROM sift._test_f2_parts('t_idx', 1, NULL);
      2 | 20000 |   364
 (1 row)
 
+SELECT visible FROM sift._test_f2_parts('t_idx', 1, NULL),
+	LATERAL sift._test_f2_visible('t_idx', 1, NULL, part_gen) \g (format=unaligned)
+visible
+19636
+(1 row)
 SELECT sift._test_f2_check('t_idx');
              _test_f2_check              
 -----------------------------------------

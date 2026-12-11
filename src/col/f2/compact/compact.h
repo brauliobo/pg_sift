@@ -243,12 +243,19 @@ typedef struct SiftCompactFold
 
 extern PGDLLIMPORT const SiftCompactFold *sift_compact_fold;
 
+typedef enum SiftCompactAction
+{
+	SIFT_COMPACT_TRY_JOIN,
+	SIFT_COMPACT_JOIN_ONLY,
+	SIFT_COMPACT_DROP_DEAD
+} SiftCompactAction;
+
 /*
  * Compacts the parts of the given generations of the partition; false (nothing changed) when a deletion in them is not settled yet (it neither committed nor aborted before the
  * horizon), which a later pass finds settled. With a time column in the spec and a hot_cut, the rows are written as a hot and a cold part (one when only one side has rows).
  */
 extern bool sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
-										SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res);
+										SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res);
 
 /*
  * Neighbouring partitions that hold less than SIFT_PARTITION_MERGE_BYTES together and have no slab and no pending deletes become one partition (the manifest keeps the lower one), the

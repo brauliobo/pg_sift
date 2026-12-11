@@ -704,7 +704,7 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 		SiftCompactCut cut = f2 ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
 
 		done = sift_partition_compact_opts(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, cut,
-											sift_horizon(rel), false, false, false, false, &res);
+											sift_horizon(rel), SIFT_COMPACT_TRY_JOIN, false, false, false, &res);
 	}
 	PG_FINALLY();
 	{
@@ -756,7 +756,7 @@ sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 	PG_TRY();
 	{
 		done = sift_partition_compact_opts(rel, PG_GETARG_INT64(1), lo, gens, ng, &sift_f2_rel(rel)->spec,
-											SIFT_COMPACT_HOT_CUT(sift_f2_hot_cut(sift_f2_rel(rel))), sift_horizon(rel), false, false, false, false, &res);
+											SIFT_COMPACT_HOT_CUT(sift_f2_hot_cut(sift_f2_rel(rel))), sift_horizon(rel), SIFT_COMPACT_TRY_JOIN, false, false, false, &res);
 	}
 	PG_FINALLY();
 	{

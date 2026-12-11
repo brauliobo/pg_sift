@@ -221,9 +221,14 @@ SELECT sift._test_f2_delete('t_idx', 1, NULL, 1, 1000, 300, 2);
 SELECT granule, kind, ndead FROM sift._test_f2_dv('t_idx', 1, NULL, :g);
 SELECT sift._test_f2_preagg('t_idx', 1, NULL, :g, 0);
 
+SELECT visible FROM sift._test_f2_visible('t_idx', 1, NULL, :g) \g (format=unaligned)
+
 -- A part made by compaction carries its pre-aggregate
 SELECT done, rows_in, rows_out, dead_dropped FROM sift._test_f2_compact('t_idx', 1, NULL, ARRAY[:g], true);
 SELECT level, nrows, ndead FROM sift._test_f2_parts('t_idx', 1, NULL);
+SELECT visible FROM sift._test_f2_parts('t_idx', 1, NULL),
+	LATERAL sift._test_f2_visible('t_idx', 1, NULL, part_gen) \g (format=unaligned)
+
 SELECT sift._test_f2_check('t_idx');
 
 DROP TABLE t;
