@@ -25,6 +25,7 @@
 #include "agg/refuse.h"
 #include "core/catalog.h"
 #include "core/compat.h"
+#include "core/derived.h"
 #include "core/dispatch.h"
 #include "core/store/ops.h"
 
@@ -411,16 +412,19 @@ xact_entry(XactEvent event, void *arg)
 		pending[w] = (dirty_xact_mask[w] | statement_xact_mask[w]) & xact_mask[w];
 		any |= pending[w] != 0;
 	}
-	if (!any)
-		return;
+	if (any)
+	{
 #ifdef SIFT_TESTING
-	dispatches++;
+		dispatches++;
 #endif
-	for (int i = nlisteners - 1; i >= 0; i--)
-		if (xmask_has(pending, i))
-			listeners[i].xact(event, listeners[i].arg);
-	if (sift_xact_is_end(event))
-		memset(dirty_xact_mask, 0, sizeof(dirty_xact_mask));
+		for (int i = nlisteners - 1; i >= 0; i--)
+			if (xmask_has(pending, i))
+				listeners[i].xact(event, listeners[i].arg);
+		if (sift_xact_is_end(event))
+			memset(dirty_xact_mask, 0, sizeof(dirty_xact_mask));
+	}
+	if (event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE)
+		sift_derived_flush_requests();
 }
 
 static void
@@ -442,7 +446,7 @@ subxact_entry(SubXactEvent event, SubTransactionId sub, SubTransactionId parent,
 }
 
 static int
-listen(Listener l)
+register_listener(Listener l)
 {
 	SIFT_INVARIANT(nlisteners < SIFT_XACT_LISTENERS, "more callbacks of the ends of transactions than the %d sites of the library", SIFT_XACT_LISTENERS);
 	if (l.xact != NULL)
@@ -458,7 +462,7 @@ listen(Listener l)
 int
 sift_xact_callback(XactCallback fn, void *arg)
 {
-	return listen((Listener) {.xact = fn,.arg = arg});
+	return register_listener((Listener) {.xact = fn,.arg = arg});
 }
 
 void
@@ -477,7 +481,7 @@ sift_xact_keep_for_statement(XactCallback fn)
 void
 sift_subxact_callback(SubXactCallback fn, void *arg)
 {
-	listen((Listener) {.sub = fn,.arg = arg});
+	register_listener((Listener) {.sub = fn,.arg = arg});
 }
 
 static void

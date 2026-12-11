@@ -18,6 +18,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
 #include "core/damage.h"
+#include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
@@ -983,5 +984,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	}
 	PG_END_TRY();
 	pfree(rel_ext);
+	if (admitted)
+		sift_derived_request_for_base_part(rel, part_id, BlockNumberIsValid(d.header_blk) && d.level > 0);
 	return admitted;
 }

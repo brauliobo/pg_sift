@@ -17,6 +17,7 @@
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/store/store.h"
 #include "col/f2/l0/shard_dir.h"
+#include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/maint/maint.h"
@@ -839,7 +840,10 @@ sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftP
 	else
 		admitted = flush_shared(&hf, spec, t, shm, anchor, started != NULL);
 	if (admitted)
+	{
 		sift_comb_queue_cool(&sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]);
+		sift_derived_request_for_base_part(rel, part_id, hf.has_part && hf.part.level > 0);
+	}
 	return admitted;
 }
 

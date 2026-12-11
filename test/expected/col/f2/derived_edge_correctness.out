@@ -17,3 +17,31 @@ scope refresh|t
 scope parity|t
 check|t
 scope column dropped|t
+fixture|8|8|2048
+t
+slabs flushed|2
+L0|2|0|0
+L0 refresh jobs|0
+unmatched promotion|t
+unmatched WHERE|2|0|0
+unmatched refresh jobs|1
+matching promotion|t
+L1 promotion|1|0|0
+pending build refresh jobs|1
+mixed preagg|t|t
+scope refresh|t
+mixed scope|t|t
+fixture|48|48|12288
+t
+slabs flushed|2
+L0|2|0|0
+L0 refresh jobs|0
+unmatched promotion|t
+unmatched WHERE|2|0|0
+unmatched refresh jobs|1
+matching promotion|t
+L1 promotion|1|0|0
+pending build refresh jobs|1
+mixed preagg|t|t
+scope refresh|t
+mixed scope|t|t

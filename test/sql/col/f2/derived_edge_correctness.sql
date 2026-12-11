@@ -87,5 +87,29 @@ ALTER TABLE events DROP COLUMN kind;
 UPDATE events SET note = 'closed' WHERE id = 2;
 SELECT 'scope column dropped', note = 'closed' FROM events WHERE id = 2;
 DROP SCHEMA derived_edge CASCADE;
+CREATE SCHEMA derived_flush_requests;
+SET search_path = derived_flush_requests, public;
+SET sift.test_limits = 'f2_granule_rows=64';
+SET maintenance_work_mem = '2MB';
+SET sift.agg_force = on;
+
+CREATE FUNCTION pg_temp.same_rows(q text) RETURNS boolean
+LANGUAGE plpgsql SET sift.enable_agg = on SET sift.enable_scan = on AS $$
+DECLARE same boolean;
+BEGIN
+  EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || q;
+  SET LOCAL sift.enable_agg = off;
+  SET LOCAL sift.enable_scan = off;
+  EXECUTE format('SELECT NOT EXISTS ((TABLE got EXCEPT ALL (%1$s)) UNION ALL ((%1$s) EXCEPT ALL TABLE got))', q) INTO same;
+  DROP TABLE got;
+  RETURN same;
+END $$;
+
+\set parts 8
+\ir test/common/sql/col/f2/derived_flush_requests.sql
+\set parts 48
+\ir test/common/sql/col/f2/derived_flush_requests.sql
+
+DROP SCHEMA derived_flush_requests;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

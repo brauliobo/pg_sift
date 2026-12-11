@@ -504,7 +504,7 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_h
  * (a cancel, a lock_timeout while the lock is awaited) leaves unnamed are the next sweep's
  */
 static SiftL0Append
-write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi)
+write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, volatile bool *compressed)
 {
 	uint16		level = p->rb->n >= SIFT_L0_TO_L1_DIRECT_ROWS ? 1 : 0;
 	SiftCompressTier tier = level > 0 ? SIFT_TIER_WARM_L1 : SIFT_TIER_HOT_L0;
@@ -545,6 +545,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	*compressed = level > 0;
 	return applied ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 
@@ -557,6 +558,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 {
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftL0Append volatile done = SIFT_L0_NO_ROOM;
+	volatile bool compressed = false;
 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
@@ -579,7 +581,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 				if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
 					done = append_slab(rel, st, p, run, key_hi, &committed);
 				if (done == SIFT_L0_NO_ROOM)
-					done = write_part(rel, st, p, key_hi);
+					done = write_part(rel, st, p, key_hi, &compressed);
 			}
 			/* Disarm wide-blob ownership immediately on commit so a post-commit error cannot free live extents. */
 			if (done == SIFT_L0_APPENDED)
@@ -600,11 +602,14 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		}
 		PG_END_TRY();
 	}
-	if (done == SIFT_L0_APPENDED && store->host->reset_shred_keys != NULL)
-		store->host->reset_shred_keys(rel, store);
+	if (done == SIFT_L0_APPENDED)
+	{
+		if (store->host->reset_shred_keys != NULL)
+			store->host->reset_shred_keys(rel, store);
+		sift_derived_request_for_base_part(rel, p->part_id, compressed);
+	}
 	return done;
 }
-
 
 /* The context goes with what it held, which is given back to the system */
 static void
@@ -944,7 +949,6 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		sift_f2_maint_note_flushes(rel, entries, n);
 		pfree(entries);
 		pfree(flushed);
-		sift_derived_request_for_base(rel);
 	}
 	if (at_end)
 	{

@@ -186,7 +186,6 @@ src/col/f2/agg/scope/run_map_each.c	const_lists_equal	guarded	the type is the re
 src/col/f2/tier/policy.c	owner_execute	guarded	GetSysCacheHashValue1 only hashes the validated OID of sift.tier_policies (OidIsValid checked) for the invalidation callback; it needs no tuple
 src/col/f2/derived/inspect.c	sift_derived_check	guarded	IndexGetRelation with missing_ok false raises for an invalid index and table_open locks the owning table before the index is opened
 src/col/f2/derived/ddl.c	sift_derived_sync_index_partitions	guarded	PostgreSQL supplies the created index address at ddl_command_end while the creation holds its lock
-src/col/f2/derived/refresh.c	sift_derived_request_for_base	guarded	the caller holds the base table or the table and base index locks of index creation or maintenance
 src/col/f2/derived/am_base.c	sift_derived_drop_bases	guarded	the heap is locked against index DDL and supplies the index list
 src/col/f2/derived/bind.c	sift_derived_base_oid	guarded	pg_depend is a fixed system catalog
 src/col/f2/derived/bind.c	sift_derived_bind	guarded	sift_derived_bound accepts a missing relation and produces an empty binding

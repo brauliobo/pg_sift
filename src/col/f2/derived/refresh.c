@@ -9,6 +9,7 @@
 #include "datatype/timestamp.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
@@ -35,9 +36,27 @@
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/sql/inspect_ops.h"
+#include "core/sql/sql.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/visibility/visibility.h"
+
+#ifdef SIFT_TESTING
+static uint64 request_keys;
+static uint64 plan_hydrations;
+static uint64 l1_parts_walked;
+
+PG_FUNCTION_INFO_V1(sift_test_derived_requests);
+
+Datum
+sift_test_derived_requests(PG_FUNCTION_ARGS)
+{
+	Datum v[] = {Int64GetDatum(request_keys), Int64GetDatum(plan_hydrations), Int64GetDatum(l1_parts_walked)};
+	bool n[lengthof(v)] = {0};
+
+	return sift_result_row(fcinfo, v, n);
+}
+#endif
 
 void
 sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
@@ -300,6 +319,9 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			if (part->level == 0)
 				continue;
 			n++;
+#ifdef SIFT_TESTING
+			l1_parts_walked++;
+#endif
 			source = source_part(base->rel, plan, i, part, att_bloom, &vis);
 			(void) sift_dv_refresh_desc(base->rel, &source.part);
 			if (!source_current(index, ops, ledger, &source, sift_derived_record(ledger, part->part_gen)))
@@ -343,6 +365,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		else if (populate)
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
+#ifdef SIFT_TESTING
+			plan_hydrations += plan->tails == NULL;
+#endif
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
 			if (info != NULL && ops->build != NULL && plan->total_rows > 0)
 				sift_f2_progress_parts(index, plan->total_rows, 0);
@@ -426,7 +451,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 }
 
 static bool
-derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_refresh_mode)
+derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 {
 	bool        guarded;
 	SiftColMetaPageData meta;
@@ -448,8 +473,7 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 	if (ledger.header.derived_state == SIFT_DERIVED_DETACHED)
 		return false;
 	{
-		SiftDerivedBase binding = base != NULL ? sift_derived_bound(heap, index, base) :
-			heap != NULL ? sift_derived_bind(heap, index) : (SiftDerivedBase) {0};
+		SiftDerivedBase binding = sift_derived_bind(heap, index);
 		const bool  bound = binding.rel != NULL;
 		bool        same = false;
 		bool        identity_ok = false;
@@ -467,6 +491,9 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 			const bool base_guarded = sift_horizon_read_guard(binding.rel);
 			const SiftPlanSnapshot *plan = sift_plan_cache_get(binding.rel, CurrentMemoryContext);
 
+#ifdef SIFT_TESTING
+			plan_hydrations += plan->tails == NULL;
+#endif
 			sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
 			guarded = sift_horizon_read_guard(index);
 			meta = sift_col_meta_read(index);
@@ -474,15 +501,13 @@ derived_needs_refresh(Relation index, Relation heap, Relation base, bool check_r
 			same = l1_parts_current(heap, index, &binding, ops, &ledger, plan);
 			sift_horizon_read_unguard(index, guarded);
 			sift_horizon_read_unguard(binding.rel, base_guarded);
-			if (base == NULL && heap != NULL)
-				sift_derived_base_close(&binding, heap);
+			sift_derived_base_close(&binding, heap);
 			if (binding.leaf != NULL)
 				pfree(binding.leaf);
 			bms_free(binding.required);
 			return !same;
 		}
-		if (base == NULL)
-			sift_derived_base_close(&binding, heap);
+		sift_derived_base_close(&binding, heap);
 		if (binding.leaf != NULL)
 			pfree(binding.leaf);
 		bms_free(binding.required);
@@ -515,7 +540,7 @@ sift_derived_wants_restart(Relation index)
 	heap = try_relation_open(heapoid, NoLock);
 	if (heap != NULL)
 	{
-		needed = derived_needs_refresh(index, heap, NULL, true);
+		needed = derived_needs_refresh(index, heap, true);
 		relation_close(heap, NoLock);
 	}
 	UnlockRelationOid(heapoid, AccessShareLock);
@@ -525,7 +550,7 @@ sift_derived_wants_restart(Relation index)
 bool
 sift_derived_needs_refresh(Relation heap, Relation index)
 {
-	return derived_needs_refresh(index, heap, NULL, false);
+	return derived_needs_refresh(index, heap, false);
 }
 
 void
@@ -534,29 +559,131 @@ sift_derived_request(Relation index)
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0);
 }
 
-void
-sift_derived_request_for_base(Relation base)
+typedef struct DerivedRequestKey
 {
-	bool        is_index = base->rd_rel->relkind == RELKIND_INDEX;
-	Relation    heap;
+	uint64		part_id;
+	Oid			base;
+	uint32		pad;
+} DerivedRequestKey;
 
-	if (!sift_maint_here_available() || RecoveryInProgress() ||
-		(is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready)))
+typedef struct DerivedRequest
+{
+	DerivedRequestKey key;
+	bool		compressed;
+} DerivedRequest;
+
+static HTAB *base_requests;
+
+static void
+reset_base_requests(void *arg pg_attribute_unused())
+{
+	base_requests = NULL;
+}
+
+static bool
+derived_observes_l0(Relation index)
+{
+	SiftAmKind kind = sift_derived_kind(index->rd_rel->relam);
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	/* Scope reads hot rows. A lookup refresh also checks independent journal changes. */
+	return kind == SIFT_AM_SCOPE || (kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0);
+}
+
+static bool
+derived_auto_refresh(Relation index, bool compressed)
+{
+	SiftDerivedLedger ledger;
+	SiftColMetaPageData meta;
+	bool guarded;
+
+	if ((compressed || derived_observes_l0(index)) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+		return true;
+	if (!sift_derived_async_build(index))
+		return false;
+	guarded = sift_horizon_read_guard(index);
+	meta = sift_col_meta_read(index);
+	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	return ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
+}
+
+static void
+request_for_base(Relation base, bool compressed)
+{
+	const bool is_index = base->rd_rel->relkind == RELKIND_INDEX;
+	const Oid baseoid = RelationGetRelid(base);
+	Relation heap;
+
+	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
 		return;
 	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
 	foreach_oid(oid, RelationGetIndexList(heap))
-		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == RelationGetRelid(base))
+		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
 		{
-			Relation    index = try_relation_open(oid, AccessShareLock);
+			Relation index = try_relation_open(oid, AccessShareLock);
 
 			if (index == NULL)
 				continue;
-			if (index->rd_index->indisvalid && index->rd_index->indisready && derived_needs_refresh(index, heap, base, true))
+			if (index->rd_index->indisvalid && index->rd_index->indisready && derived_auto_refresh(index, compressed))
 				sift_derived_request(index);
 			relation_close(index, AccessShareLock);
 		}
 	if (is_index)
 		table_close(heap, AccessShareLock);
+}
+
+void
+sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed)
+{
+	DerivedRequestKey key = {.part_id = part_id,.base = RelationGetRelid(base)};
+	DerivedRequest *req;
+	bool found;
+
+	if (base->rd_rel->relpersistence == RELPERSISTENCE_TEMP || IsParallelWorker() || !sift_maint_here_available())
+		return;
+	if (base_requests == NULL)
+	{
+		static MemoryContextCallback cleanup = {.func = reset_base_requests};
+		HASHCTL ctl = {.keysize = sizeof(key),.entrysize = sizeof(DerivedRequest),.hcxt = TopTransactionContext};
+
+		base_requests = hash_create("sift derived base requests", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		MemoryContextRegisterResetCallback(TopTransactionContext, &cleanup);
+	}
+	req = hash_search(base_requests, &key, HASH_ENTER, &found);
+	req->compressed = compressed || (found && req->compressed);
+#ifdef SIFT_TESTING
+	request_keys += !found;
+#endif
+}
+
+void
+sift_derived_request_for_base(Relation base)
+{
+	sift_derived_request_for_base_part(base, 0, true);
+}
+
+/* By pre-commit the stages have drained and the writers have released their part locks. */
+void
+sift_derived_flush_requests(void)
+{
+	HASH_SEQ_STATUS scan;
+	DerivedRequest *req;
+
+	if (base_requests == NULL)
+		return;
+	PushActiveSnapshot(GetTransactionSnapshot());
+	hash_seq_init(&scan, base_requests);
+	while ((req = hash_seq_search(&scan)) != NULL)
+	{
+		Relation base = try_relation_open(req->key.base, AccessShareLock);
+
+		if (base == NULL)
+			continue;
+		request_for_base(base, req->compressed);
+		relation_close(base, AccessShareLock);
+	}
+	PopActiveSnapshot();
 }
 
 static SiftMaintStep

@@ -1,6 +1,7 @@
 /*
  * col/delete.c - deleting rows by TID (col/delete.h).
  */
+#include "core/derived.h"
 #include "core/host.h"
 
 #include "miscadmin.h"
@@ -30,17 +31,11 @@
 static void *
 del_array(Size n, Size width, int flags) { return palloc_extended(Max(n, 1) * width, MCXT_ALLOC_HUGE | flags); }
 
-/* The rows that are dead already: the stream of the vector of the part, the rows of aborted deleters dropped (sift_dv_image_read), NULL for none */
-typedef struct DeadRows
-{
-	const SiftDvImage *img;
-} DeadRows;
-
 /* A row that is dead already is an older one whose address a later row took after a VACUUM: a delete of that address is for another row */
 static bool
-row_dead(const DeadRows *dead_rows, uint32 g, uint16 row)
+row_dead(const SiftDvImage *dead_rows, uint32 g, uint16 row)
 {
-	return dead_rows->img != NULL && sift_dv_image_dead(dead_rows->img, g, row);
+	return dead_rows != NULL && sift_dv_image_dead(dead_rows, g, row);
 }
 
 /* The marks of a part, grown as its rows are found in cx: a part that holds none of the targets allocates none */
@@ -68,7 +63,7 @@ marks_add(Marks *mk, SiftDvMark m)
 
 /* The rows the deletes name by the address their row has now (an address change of the column delta chain): the row is where the chain puts it, whatever raw address the part holds */
 static void
-locate_remapped(const SiftPart *part, const SiftCdRemapMap *rm, const SiftPendDelRec *recs, int n, bool *done, Marks *mk, const DeadRows *dead_rows)
+locate_remapped(const SiftPart *part, const SiftCdRemapMap *rm, const SiftPendDelRec *recs, int n, bool *done, Marks *mk, const SiftDvImage *dead_rows)
 {
 	for (int i = 0; i < n; i++)
 	{
@@ -193,7 +188,7 @@ by_target_cmp(const void *a, const void *b)
 }
 
 static void
-mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, const CandSet *cs, bool *done, Marks *mk, const DeadRows *dead_rows,
+mark_granule(const SiftPart *part, uint32 g, const uint64 *tids, int nrows, const CandSet *cs, bool *done, Marks *mk, const SiftDvImage *dead_rows,
 			 const SiftCdRemapMap *rm, DelHit *hits)
 {
 	const DelOrder *o = &cs->order;
@@ -260,7 +255,7 @@ typedef struct HashMatchCtx
 {
 	const SiftPart *part;
 	const DelOrder *o;
-	const DeadRows *dead_rows;
+	const SiftDvImage *dead_rows;
 	const SiftCdRemapMap *rm;
 	bool	   *done;
 	int			cur_ord;
@@ -293,7 +288,7 @@ hash_match_cb(void *arg, uint32 g, uint16 row)
 /* Sparse bulk-delete probe via SEC_TID_HASH in bucket order without scanning every granule's _tid chunk. */
 static bool
 locate_via_tid_hash(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const CandSet *cs, bool *done,
-					int remaining, Marks *mk, const DeadRows *dead_rows, const SiftCdRemapMap *rm)
+					int remaining, Marks *mk, const SiftDvImage *dead_rows, const SiftCdRemapMap *rm)
 {
 	const SiftSecDirEntry *se;
 	const DelOrder *o = &cs->order;
@@ -359,7 +354,7 @@ locate_via_tid_hash(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 
 static void
 locate_ordered(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const CandSet *cs, bool *done, int remaining, Marks *mk,
-			   const DeadRows *dead_rows, const SiftCdRemapMap *rm)
+			   const SiftDvImage *dead_rows, const SiftCdRemapMap *rm)
 {
 	const DelOrder *o = &cs->order;
 	uint64		len;
@@ -403,11 +398,10 @@ sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, 
 {
 	CandSet		cs = cand_set(recs, n);
 	Marks		mk = {.cx = CurrentMemoryContext};
-	const DeadRows dead_rows = {.img = base};
 	int			remaining = 0;
 	for (int i = 0; i < n; i++)
 		remaining += !done[i];
-	locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
+	locate_ordered(rel, part, dir, &cs, done, remaining, &mk, base, rm);
 	pfree(cs.slots);
 	pfree(cs.order.ord);
 	*marks = mk.v;
@@ -594,7 +588,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		SiftPartDesc *d = &parts[p];
 		SiftPart   *part;
 		SiftGranuleDesc *dir;
-		DeadRows	dead_rows = {0};
+		const SiftDvImage *dead_rows = NULL;
 		bool		unaborted = false;
 
 		CHECK_FOR_INTERRUPTS();
@@ -611,17 +605,17 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		if (d->dv_blk != InvalidBlockNumber)
 		{
 			work[p].orig_stream_len = sift_dv_stream_len(rel, d->dv_blk);
-			dead_rows.img = sift_dv_image_read(rel, d, work[p].grows, &unaborted);
+			dead_rows = sift_dv_image_read(rel, d, work[p].grows, &unaborted);
 		}
-		locate_ordered(rel, part, dir, &cs, done, remaining, &work[p].mk, &dead_rows, rm);
+		locate_ordered(rel, part, dir, &cs, done, remaining, &work[p].mk, dead_rows, rm);
 		if (work[p].mk.n > 0)
 		{
 			work[p].has_marks = true;
-			if (!unaborted && sift_dvd_part_takes(d) && dead_rows.img != NULL && work[p].mk.n <= SIFT_DV_DELTA_MAX_MARKS)
+			if (!unaborted && sift_dvd_part_takes(d) && dead_rows != NULL && work[p].mk.n <= SIFT_DV_DELTA_MAX_MARKS)
 				work[p].can_append = true;
 			else
 			{
-				write_merged_dv(rel, (uint32) part_id, d, dead_rows.img, &work[p].mk, part->hdr.ngranules, work[p].grows,
+				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &work[p].mk, part->hdr.ngranules, work[p].grows,
 								&gen, &gen_end, (uint64) (nparts - p), guard, &work[p].out);
 				work[p].stream_written = true;
 			}
@@ -670,6 +664,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 
 		if (!w->has_marks)
 			continue;
+		sift_derived_request_for_base_part(rel, part_id, d->level > 0);
 		if (w->can_append)
 		{
 			bool		unaborted = false;
@@ -802,7 +797,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			SiftPart   *part;
 			SiftGranuleDesc *dir;
 			Marks		mk = {.cx = part_cx};
-			DeadRows	dead_rows = {0};
+			const SiftDvImage *dead_rows = NULL;
 			uint16	   *grows;
 			bool		unaborted = false;
 
@@ -814,9 +809,9 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			dir = sift_part_granule_dir(rel, part);
 			grows = granule_rows(dir, part->hdr.ngranules);
 			if (d->dv_blk != InvalidBlockNumber)
-				dead_rows.img = sift_dv_image_read(rel, d, grows, &unaborted);
-			locate_ordered(rel, part, dir, &cs, done, remaining, &mk, &dead_rows, rm);
-			if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d) && dead_rows.img != NULL && sift_dv_append_delta(rel, d, dead_rows.img, mk.v, mk.n))
+				dead_rows = sift_dv_image_read(rel, d, grows, &unaborted);
+			locate_ordered(rel, part, dir, &cs, done, remaining, &mk, dead_rows, rm);
+			if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d) && dead_rows != NULL && sift_dv_append_delta(rel, d, dead_rows, mk.v, mk.n))
 			{
 				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
 
@@ -824,10 +819,12 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			}
 			else if (mk.n > 0)
 			{
-				write_merged_dv(rel, (uint32) part_id, d, dead_rows.img, &mk, part->hdr.ngranules, grows,
+				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, part->hdr.ngranules, grows,
 								&gen, &gen_end, (uint64) (nparts - p), &guard, &updated[nupdated++]);
 				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 			}
+			if (mk.n > 0)
+				sift_derived_request_for_base_part(rel, part_id, d->level > 0);
 			resolved += mk.n; remaining -= mk.n;
 			MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 		}

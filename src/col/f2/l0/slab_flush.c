@@ -9,7 +9,6 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/vacuum/run.h"
 #include "core/damage.h"
-#include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
@@ -124,7 +123,6 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		return false;
 	sift_pend_del_request_ready(rel, entry.part_id, entry.key_lo);
 	sift_f2_maint_note_flushes(rel, &entry, 1);
-	sift_derived_request_for_base(rel);
 	return true;
 }
 

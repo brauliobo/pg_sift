@@ -30,6 +30,8 @@ extern void sift_derived_renamed_base(Relation heap, Oid base);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
 extern void sift_derived_request_for_base(Relation base);
+extern void sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed);
+extern void sift_derived_flush_requests(void);
 extern SiftMaintStep sift_derived_step(Oid indexoid);
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 
