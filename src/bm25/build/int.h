@@ -112,7 +112,6 @@ typedef struct BuildState
 typedef struct SiftBuildRanges
 {
 	ConditionVariable cv;
-	int			nscanned;			/* workers that handed their runs over */
 	int			gen;				/* the group of the plan, from 1 */
 	bool		closed;				/* no more groups */
 	int			nruns;
@@ -171,6 +170,9 @@ typedef struct SiftBuildShared
 	slock_t		mutex;				/* also guards the counters of ranges (the plan itself is read after gen) */
 	double		reltuples;
 	double		indexed;
+	ConditionVariable scan_cv;
+	int			nscanned;			/* workers that handed their runs over */
+	pg_atomic_uint64 analyzed;	/* docs the participants analyzed so far: the leader alone reports them */
 	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
 	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
 	SiftBuildRanges ranges;
@@ -211,6 +213,7 @@ typedef struct SiftBuildPart
 #define PHASE_FST_PROGRESS	8
 #define PHASE_MERGE_PROGRESS	9
 #define PHASE_MERGE_DONE	10
+#define PHASE_SCAN_DONE	11
 #define PROGRESS_DOCS	1024		/* docs analyzed between two reports of the scan */
 
 #ifdef SIFT_TESTING
@@ -229,7 +232,6 @@ sift_test_merge_participant(void)
 
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
-extern void sift_ranges_wait_scanned(SiftBuildShared *shared, int nworkers);
 extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg);
 extern void sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources);
 extern void sift_build_unique_partition(SiftBuildShared *shared, Relation heap, Relation index, int partition);

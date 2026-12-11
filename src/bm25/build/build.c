@@ -7,6 +7,7 @@
 
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
+#include "utils/wait_event.h"
 
 #include "bm25/deadkeys.h"
 #include "bm25/estimate.h"
@@ -145,14 +146,27 @@ progress_phase(BuildState *bs, int phase)
 	TEST_PHASE_GATE(phase);
 }
 
-/* The docs analyzed since the last report, at least PROGRESS_DOCS of them unless all is set */
+/*
+ * The docs analyzed since the last report, at least PROGRESS_DOCS of them unless all is set. Workers add
+ * theirs to the shared count, which the leader reports: a worker's message could reach the leader after
+ * the merge and write phases took tuples_done over.
+ */
 void
 progress_docs(BuildState *bs, bool all)
 {
-	if (bs->indexed - bs->reported < (all ? 1 : PROGRESS_DOCS))
+	uint64		docs = bs->indexed - bs->reported;
+
+	if (docs < (all ? 1 : PROGRESS_DOCS))
 		return;
-	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) (bs->indexed - bs->reported));
 	bs->reported = bs->indexed;
+	if (bs->shared)
+		docs = pg_atomic_add_fetch_u64(&bs->shared->analyzed, docs);
+	else
+		docs = bs->indexed;
+	if (IsParallelWorker())
+		ConditionVariableSignal(&bs->shared->scan_cv);
+	else
+		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) docs);
 }
 typedef struct BuildKey
 {
@@ -480,10 +494,32 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info, bool f21, Size to
 	sift_spool_arena_init(sift_build_spool_arena(shared), spool_budget);
 	shared->f21 = f21;
 	ConditionVariableInit(&shared->ranges.cv);
+	ConditionVariableInit(&shared->scan_cv);
 	SharedFileSetInit(&shared->fileset, ldr->pcxt->seg);
 	SpinLockInit(&shared->mutex);
+	pg_atomic_init_u64(&shared->analyzed, 0);
 	init_scan(heap, shared, ldr->snapshot);
 	return sift_par_launch(ldr, "sift", index, nworkers, NULL) ? ldr : NULL;
+}
+
+static void
+wait_for_scans(SiftBuildShared *shared, int nworkers)
+{
+	ConditionVariablePrepareToSleep(&shared->scan_cv);
+	for (;;)
+	{
+		bool		done;
+
+		SpinLockAcquire(&shared->mutex);
+		done = shared->nscanned == nworkers;
+		SpinLockRelease(&shared->mutex);
+		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) pg_atomic_read_u64(&shared->analyzed));
+		if (done)
+			break;
+		ConditionVariableSleep(&shared->scan_cv, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	}
+	ConditionVariableCancelSleep();
+	TEST_PHASE_GATE(PHASE_SCAN_DONE);
 }
 
 /* Waits for the workers to hand their runs over and adds them to the leader's; returns the tuple counts through res */
@@ -493,7 +529,7 @@ adopt_runs(SiftParLeader *ldr, BuildState *bs, IndexBuildResult *res)
 	SiftBuildShared *shared = ldr->shared;
 	SiftBuildPart *parts = ldr->parts;
 
-	sift_ranges_wait_scanned(shared, ldr->pcxt->nworkers_launched);
+	wait_for_scans(shared, ldr->pcxt->nworkers_launched);
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
 	{
 		const SiftBuildPart *part = &parts[w];
@@ -656,6 +692,10 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	mem_watch(root);
 	mem_sample();
 #endif
+	SpinLockAcquire(&shared->mutex);
+	shared->nscanned++;
+	SpinLockRelease(&shared->mutex);
+	ConditionVariableSignal(&shared->scan_cv);
 	sift_ranges_worker(shared, w.heap, w.index, seg);
 	MEM_SAMPLE();
 	MemoryContextSwitchTo(old);

@@ -43,24 +43,6 @@ wait_for(SiftBuildShared *shared, bool (*done) (SiftBuildShared *, int), int arg
 	ConditionVariableCancelSleep();
 }
 
-static bool
-all_scanned(SiftBuildShared *shared, int nworkers)
-{
-	bool		ok;
-
-	SpinLockAcquire(&shared->mutex);
-	ok = shared->ranges.nscanned >= nworkers;
-	SpinLockRelease(&shared->mutex);
-	return ok;
-}
-
-/* The leader: waits until the workers handed their runs over */
-void
-sift_ranges_wait_scanned(SiftBuildShared *shared, int nworkers)
-{
-	wait_for(shared, all_scanned, nworkers);
-}
-
 /* The runs of the plan, as this process opens them */
 static SiftRun **
 plan_runs(SiftBuildShared *shared)
@@ -490,10 +472,6 @@ sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_s
 	SiftBuildRanges *rg = &shared->ranges;
 	int			seen = 0;
 
-	SpinLockAcquire(&shared->mutex);
-	rg->nscanned++;
-	SpinLockRelease(&shared->mutex);
-	ConditionVariableBroadcast(&rg->cv);
 	if (shared->unique_partitions)
 	{
 		wait_for(shared, unique_ready, 0);

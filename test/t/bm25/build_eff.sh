@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 43
+plan 44
 rows=16000
 gate=7910
 node_init be 2 "autovacuum = off
@@ -220,10 +220,21 @@ check "FST worker cancellation cleans up the aborted index and its temporary fil
 sess_close fst
 sess_say guards "SELECT pg_advisory_unlock($((gate + 8)));"
 
-sess_say guards "SELECT pg_advisory_lock($((gate + 6))); \\echo progress_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + 2))), pg_advisory_lock($((gate + 11))), pg_advisory_lock($((gate + 6))); \\echo progress_locked"
 wait_for "grep -q '^progress_locked$' $(dir be)/guards.out" 10 || bail "progress guard failed"
 sess_open be builder
 sess_say builder "SET sift.test_phase_gate = $gate; CREATE INDEX CONCURRENTLY docs_cic ON docs USING sift (body) INCLUDE (grp); \\echo built :SQLSTATE"
+scan="SELECT pid, tuples_done FROM pg_stat_progress_create_index WHERE relid = 'docs'::regclass AND phase LIKE '%scanning table'"
+workers_done="SELECT count(*) FROM pg_stat_activity w JOIN ($scan) p ON p.pid = w.leader_pid WHERE w.wait_event = 'ParallelCreateIndexScan'"
+wait_for '[[ $(sql be "$workers_done") == 2 ]]' 10 || bail "workers did not finish the scan while the leader was gated"
+sess_say guards "SELECT pg_advisory_unlock($((gate + 2)));"
+scan_done="SELECT p.tuples_done FROM ($scan) p JOIN pg_locks l USING (pid)
+	WHERE l.locktype = 'advisory' AND l.classid = 0 AND l.objid = $((gate + 11)) AND l.objsubid = 1 AND NOT l.granted"
+wait_for '[[ -n $(sql be "$scan_done") ]]' 10 || bail "scan progress did not reach the gate"
+out=$(sql be "$scan_done")
+diag "final scan progress: $out / $rows"
+check "the leader reports every document scanned by the workers" test "$out" = "$rows"
+sess_say guards "SELECT pg_advisory_unlock($((gate + 11)));"
 progress="SELECT tuples_done, tuples_total, blocks_total > 0 AND blocks_done <= blocks_total FROM pg_stat_progress_create_index WHERE command = 'CREATE INDEX CONCURRENTLY' AND phase LIKE '%writing segments' AND tuples_done BETWEEN 1 AND tuples_total - 1"
 wait_for "[[ -n \$(sql be \"$progress\") ]]" 10 || bail "write progress did not reach the gate"
 out=$(sql be "$progress")
