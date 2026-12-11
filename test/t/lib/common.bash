@@ -161,6 +161,8 @@ node_log() {
 # real_node NAME WHAT: WHAT needs a server of its own; a pooled node fails the script with the way out
 real_node() { [[ ! -v POOL_DB[$1] ]] || bail "$2 on the pooled node $1: a script that does it is no \`# tap: pooled\` script"; }
 pool_psql() { psql -X -At -q -v ON_ERROR_STOP=1 -h "$POOL_SOCK" -p "$SIFT_PORT" -U postgres -d postgres "$@"; }
+# pool_drop DB: the database goes with sift loaded, so its queued maintenance goes with it (a session without sift drops it and leaves its requests to the next scripts of the lane)
+pool_drop() { pool_psql -c "LOAD 'pg_sift'" -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)"; }
 # pool_init NAME OFFSET [conf lines]: NAME is a database of the cluster of the lane when SIFT_POOLED_CLUSTER=1 and every setting of the conf is one a session may set
 # (ALTER DATABASE) or the value the cluster has already; 1, and the caller makes a server of its own, when one is not. One psql session decides and does it all
 # (a conf that does not fit creates nothing)
@@ -202,13 +204,13 @@ pool_init() {
 pool_end() {
 	local rc=0
 	leak_after "tap-$POOL_SCRIPT-$1" "$POOL_DATA" "${POOL_DB[$1]}" || rc=1
-	pool_psql -c "DROP DATABASE IF EXISTS ${POOL_DB[$1]} WITH (FORCE)" >/dev/null || rc=1
+	pool_drop "${POOL_DB[$1]}" >/dev/null || rc=1
 	unset "POOL_DB[$1]"
 	return $rc
 }
 pool_drop_all() {
 	local name
-	for name in "${!POOL_DB[@]}"; do pool_psql -c "DROP DATABASE IF EXISTS ${POOL_DB[$name]} WITH (FORCE)" >/dev/null 2>&1; [[ $NFAIL -ne 0 ]] || rm -rf "$(dir "$name")"; done
+	for name in "${!POOL_DB[@]}"; do pool_drop "${POOL_DB[$name]}" >/dev/null 2>&1; [[ $NFAIL -ne 0 ]] || rm -rf "$(dir "$name")"; done
 }
 
 # The settings of the tests whose point is WAL, crash recovery or replication: the checkpoint cadence, the buffer pool and the
