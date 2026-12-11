@@ -360,8 +360,9 @@ static void
 ledger_give(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	Assert(pg_atomic_read_u64(&l->pool[pool].bytes_used) >= bytes);
-	atomic_sub_sat(&l->pool[pool].bytes_used, bytes);
+	/* the reverse of admission (pool, then total): the total never holds bytes no pool holds, so its check cannot fail for a release in flight */
 	atomic_sub_sat(&l->total, bytes);
+	atomic_sub_sat(&l->pool[pool].bytes_used, bytes);
 }
 
 void
