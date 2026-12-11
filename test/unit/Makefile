@@ -4,6 +4,7 @@
 #   make all                           the tests and benchmarks, optimized
 #   make run-plain|run-asan|run-tsan   build and run every test: plain, ASan+UBSan, ThreadSanitizer (-jN: N at a time, the output of each in one piece), then
 #                                      the HEAVY ones one after another
+#   make compile                       compile every test and benchmark without linking or running them (scripts/lint.sh unit-compile)
 #   make check-PATH                    build and run one test (MODE=asan|tsan: under that sanitizer), aborted after SIFT_UNIT_TIMEOUT seconds (300)
 #   make bench                         the benchmarks, under flock /tmp/sift-perf.lock
 #   make PG_CONFIG=/path/to/pg_config  against another PostgreSQL
@@ -61,6 +62,8 @@ HEAVY    = agg/distinct/set agg/group/fast agg/ht/core agg/ht/dist agg/ht/rec ag
            bm25/posblk_huge bm25/pos_records_huge bm25/step_safety bm25/wbind_export_huge bm25/wread_huge bm25/writer_posblk_huge \
            col/f2/compact/adopt col/f2/compact/hybrid_dict col/f2/del/bulk_big col/f2/del/delvec_big col/f2/del/pend_big col/f2/scope/probe col/granule/part/limits \
            core/f2/fsm core/f2/manifest
+
+compile: $(addprefix $(B)/,$(addsuffix .o,$(TESTS) $(BENCHES)))
 
 test:
 	@$(MAKE) check-light; rc=$$?; $(MAKE) check-heavy && exit $$rc

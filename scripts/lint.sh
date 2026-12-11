@@ -46,6 +46,7 @@ CHECKS+=(
 	'worker-tests	scripts/check/lint-cache.sh worker-tests test/sql scripts/check/worker-tests.sh scripts/check/worker-tests.allow -- scripts/check/worker-tests.sh --selftest && scripts/check/worker-tests.sh'
 	'host-stubs	a=$(mktemp -d) b=$(mktemp -d) && trap "rm -rf $a $b" EXIT && make -s -C sqlite B=$a $a/host/stubs.o && make -s -C mariadb OUT=$b $b/sqhost/stubs.o && echo "host/stubs.c compiles for the SQLite and MariaDB hosts"'
 	'depfile-target	scripts/check/depfile-target.sh'
+	'unit-compile	scripts/check/unit-compile.sh'
 	'neutral	scripts/check/neutral.sh'
 	'pgtest-bisect		scripts/test/pgtest-bisect.sh'
 	'pgtest-auto-conf	d=$(mktemp -d) && trap "rm -rf $d" EXIT && echo "work_mem = 1GB" >$d/postgresql.auto.conf && scripts/pgtest.sh reset-auto-conf $d 2>/dev/null && [ ! -s $d/postgresql.auto.conf ]'
@@ -161,8 +162,8 @@ CHECKS+=(
 # pass takes it at once (a warm run spent 20 to 55 s on checks that computed the same answer). The tree is read once: the tracked files, their unstaged changes, and the untracked ones
 # with their content (a check that walks a directory sees them; a/ is a nested repository). bench-coverage (the commits since the last tag) and alternates (the commits after NEUTRAL_BASE)
 # read the history too: their key adds HEAD, the tags and the commit NEUTRAL_BASE names. Not cached: neutral reads a private vocabulary and the text of the pull request, pg-includes
-# remembers each compile with the compiler and the server itself.
-TREE_UNCACHED=' neutral pg-includes ' HISTORY=' bench-coverage alternates '
+# remembers each compile with the compiler and the server itself, and unit-compile can skip when PostgreSQL is unavailable.
+TREE_UNCACHED=' neutral pg-includes unit-compile ' HISTORY=' bench-coverage alternates '
 tree_digest() {
 	local u
 	git ls-files -s; git diff --no-ext-diff
