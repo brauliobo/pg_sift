@@ -44,7 +44,7 @@ sift_mf_read_parts_chain(Relation r, const SiftPartitionEntry *e, int *n, BlkVec
 }
 
 void
-sift_mf_entry_no_parts_time(SiftPartitionEntry *e)
+sift_mf_entry_no_parts(SiftPartitionEntry *e)
 {
 }
 

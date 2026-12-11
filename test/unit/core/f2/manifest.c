@@ -15,6 +15,7 @@
 #include "test/common/pgshim.h"
 
 #include "core/f2/manifest/manifest.c"
+#include "core/f2/manifest/log.c"
 #include "core/f2/manifest/tree_io.c"
 #include "core/f2/manifest/partlist.c"
 #include "core/f2/manifest/tierdir.c"
@@ -394,7 +395,7 @@ sift_manifest_new_gen(Relation rel, uint32 n)
 	return g - n;
 }
 
-/* #8: 65,536 L0 + hot parts saturate at PG_UINT16_MAX and keep HOT_ACTIVE set */
+/* #8: 65,536 L0 + hot parts saturate l0_count at PG_UINT16_MAX and keep HOT_ACTIVE set; 65,536 L1 parts count exactly, the small ones saturate */
 static void
 test_fold_entry_saturates(void)
 {
@@ -415,8 +416,18 @@ test_fold_entry_saturates(void)
 	sift_mf_fold_entry(&e, parts, N);
 	SIFT_CHECKF(e.nparts == N, "nparts %u", e.nparts);
 	SIFT_CHECKF(e.l0_count == PG_UINT16_MAX, "l0_count saturated: got %u, want %u", e.l0_count, PG_UINT16_MAX);
-	SIFT_CHECKF(e.hot_parts == PG_UINT16_MAX, "hot_parts saturated: got %u, want %u", e.hot_parts, PG_UINT16_MAX);
-	SIFT_CHECKF((e.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0, "HOT_ACTIVE must stay set when hot_parts saturates");
+	SIFT_CHECKF(sift_mf_has_hot_part(&e), "the hot part flag must survive 65,536 hot parts");
+	SIFT_CHECKF(sift_partentry_l1_count(&e) == 0, "l1 count %u of L0 parts", sift_partentry_l1_count(&e));
+	SIFT_CHECKF((e.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0, "HOT_ACTIVE must stay set past 65,535 hot parts");
+
+	for (int i = 0; i < N; i++)
+		parts[i].level = 1, parts[i].flags = SIFT_PART_FLAG_HAS_TIME0;
+	sift_mf_fold_entry(&e, parts, N);
+	SIFT_CHECKF(e.l0_count == 0, "l0_count %u of L1 parts", e.l0_count);
+	SIFT_CHECKF(sift_partentry_l1_count(&e) == N, "l1 count exact past 16 bits: got %u, want %u", sift_partentry_l1_count(&e), N);
+	SIFT_CHECKF(sift_partentry_small_l1_count(&e) == SIFT_PARTENTRY_SMALL_L1_MAX, "small l1 saturated: got %u, want %u",
+				sift_partentry_small_l1_count(&e), SIFT_PARTENTRY_SMALL_L1_MAX);
+	SIFT_CHECKF(!sift_mf_has_hot_part(&e) && (e.flags & SIFT_PARTENTRY_HOT_ACTIVE) == 0, "HOT_ACTIVE must clear once no part is hot");
 	pfree(parts);
 }
 
