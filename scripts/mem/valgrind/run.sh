@@ -156,7 +156,7 @@ trap cleanup EXIT
 if [[ -n $MASSIF ]]; then
 	mkdir -p "${ART:=$WORK/massif}"
 	python3 -I scripts/mem/massif-slope.py run --data "$DATA" --sock "$SOCK" --port "$PORT" --out "$ART" --rows "${SIFT_MASSIF_ROWS:-50000}" \
-		${TESTS[@]+--only "^($(IFS='|'; echo "${TESTS[*]-}"))$"} || rc=1
+		${TESTS[@]+--only "^($(IFS='|'; echo "${TESTS[*]}"))$"} || rc=1
 	(( rc == 0 )) || { echo "massif: FAILED (scratch directory kept: $WORK)"; exit 1; }
 	echo "massif: the profiles and growth_*.csv are in $ART"
 	exit 0
