@@ -44,7 +44,7 @@ extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
  * and measures old keeps. false when the changed members cannot be coded: the caller builds the summary again
  */
 extern bool sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
-								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref, SiftPartDesc *summary);
+								   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary);
 
 extern SiftManifestScopeRef sift_f2s_write_root_header(Relation rel, int ord, ScopeChunkReader *old, const ScopeChunkTreeHdr *tree,
 													   const char *hot, uint64 gen, uint32 nkeys);

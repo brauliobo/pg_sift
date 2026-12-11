@@ -1139,6 +1139,8 @@ col/proj.c
 col/scope/decl.c
 col/scope/guard.c
 col/scope/journal.c
+col/scope/journal_fill.c
+col/scope/journal_fill.h
 col/scope/keys.c
 col/scope/legs.c
 col/scope/make.c

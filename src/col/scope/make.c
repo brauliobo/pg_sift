@@ -42,6 +42,7 @@
 #include "core/errctx.h"
 #include "core/meta_peek.h"
 #include "col/am.h"
+#include "col/scope/journal_fill.h"
 #include "col/scope/scope.h"
 #include "core/restrict.h"
 
@@ -336,25 +337,6 @@ sift_scope_journal_drop_unused(void)
 	}
 }
 
-/* validate_index of a journal the statement made empty, which writes the pairs it adds and no record of them (sift_col_journal_validating) */
-static void
-journal_fill(Oid heap, Oid journal, Snapshot snap)
-{
-	JournalProgress progress = journal_progress_save();
-
-	sift_col_journal_validating = true;
-	PG_TRY();
-	{
-		validate_index(heap, journal, snap);
-	}
-	PG_FINALLY();
-	{
-		sift_col_journal_validating = false;
-	}
-	PG_END_TRY();
-	journal_progress_restore(&progress);
-}
-
 /* The step of the validation of the journals an error interrupts (a lock_timeout of a wait names which one) */
 typedef struct JournalPhase
 {
@@ -388,7 +370,7 @@ journal_table_cmp(const ListCell *a, const ListCell *b)
 /*
  * The validation pass of a concurrent build, for the journals it made empty (CREATE INDEX CONCURRENTLY and REINDEX CONCURRENTLY of a scope index over a relation of pairs without one): the
  * phases that PostgreSQL gives a concurrent index. The journal was ready for writes when the transaction of the build committed, so the writers that began after it keep it (aminsert); the writers
- * that began before it are waited for, and then the heap is read under a snapshot that sees all they did, adding the pairs the journal does not have (validate_index). The transactions whose
+ * that began before it are waited for, and then the heap is read under a snapshot that sees all they did, adding the pairs the journal does not have (one scan of each pairs table). The transactions whose
  * snapshots are older than the latest of those are waited for once, before the journals are valid, as for any index. No lock stronger than ShareUpdateExclusiveLock is held.
  *
  * The pairs that pass adds were written by transactions that finished before the lock that began the journal (the writers since record their own), so the pass writes the pairs into the index
@@ -416,12 +398,16 @@ sift_scope_journals_validate(void)
 		return;
 	list_sort(journals, journal_table_cmp);
 	error_context_stack = &cb;
-	foreach_oid(journal, journals)
+	for (int first = 0; first < list_length(journals);)
 	{
-		Oid			heap = IndexGetRelation(journal, false);
+		Oid			heap = IndexGetRelation(list_nth_oid(journals, first), false);
+		List	   *group = NIL;
 		Snapshot	snap;
+		JournalProgress progress;
 
-		phase.journal = journal;
+		while (first < list_length(journals) && IndexGetRelation(list_nth_oid(journals, first), false) == heap)
+			group = lappend_oid(group, list_nth_oid(journals, first++));
+		phase.journal = linitial_oid(group);
 		phase.what = "waiting for the writers of the table";
 		LockRelationOid(heap, ShareUpdateExclusiveLock);
 		sift_col_drain_writers(heap, ShareLock);
@@ -431,11 +417,14 @@ sift_scope_journals_validate(void)
 		phase.what = "filling";
 		snap = RegisterSnapshot(GetLatestSnapshot());
 		PushActiveSnapshot(snap);
-		journal_fill(heap, journal, snap);
+		progress = journal_progress_save();
+		sift_scope_journal_fill(heap, group, snap);
+		journal_progress_restore(&progress);
 		PopActiveSnapshot();
 		if (!TransactionIdIsValid(limit) || TransactionIdFollows(snap->xmin, limit))
 			limit = snap->xmin;
 		UnregisterSnapshot(snap);
+		list_free(group);
 	}
 	phase.journal = InvalidOid;
 	phase.what = "waiting for the transactions with older snapshots";

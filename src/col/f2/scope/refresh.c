@@ -296,33 +296,16 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	return chunk_dirty;
 }
 
-/* The pairs whose difference between the first pass of a concurrent build and now gives the members to refresh */
-static void
-changed_since(const SiftScopePairMap *then, const SiftScopePairMap *now, SiftConnKeys *changed)
-{
-	SiftScopeDirty *dirty;
-	uint32		nd = sift_spm_diff(then, now, &dirty);
-
-	*changed = (SiftConnKeys) {0};
-	for (uint32 i = 0; i < nd; i++)
-		changed->n += dirty[i].nmembers;
-	changed->keys = palloc(Max(changed->n, 1) * sizeof(int64));
-	changed->n = 0;
-	for (uint32 i = 0; i < nd; i++)
-		for (uint32 j = 0; j < dirty[i].nmembers; j++)
-			changed->keys[changed->n++] = dirty[i].members[j];
-}
-
 bool
 sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
-					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, const SiftScopePairMap *then, SiftManifestScopeRef *ref, SiftPartDesc *summary)
+					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
 	SiftF2ScopeCfg cfg = *of_old;
 	SiftScopeBuildSpec spec;
 	SiftScopeDimPlan dim_plan = {0};
-	SiftScopePairMap *pm;
+	SiftScopePairMap *pm = pairs;
 	SiftF2ScopeParts *p;
 	SiftScopeGranSource src;
 	ScopeObjectOutput out;
@@ -344,14 +327,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)
 		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
-	cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, true);
-	pm = then != NULL
-		? sift_f2s_load_pairs(heap, owner, &cfg, snap, sift_f2s_key_map(heap, owner, cfg.spec, true), true)
-		: sift_f2s_build_pairs(heap, owner, &cfg, snap, sift_f2s_key_map(heap, owner, cfg.spec, true));
+	if (pm == NULL)
+	{
+		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, true);
+		pm = sift_f2s_build_pairs(heap, owner, &cfg, snap, sift_f2s_key_map(heap, owner, cfg.spec, true));
+	}
 	cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
-	if (then != NULL)
-		changed_since(then, pm, changed);
-	else if (cfg.mem != NULL && changed->n > 0)
+	if (pairs == NULL && cfg.mem != NULL && changed->n > 0)
 	{
 		changed->n = sorted_members(changed->keys, changed->n);
 		if (!sift_f2s_mem_translate(&cfg, &changed->keys, &changed->n, member_cap))

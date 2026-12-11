@@ -658,14 +658,38 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	return true;
 }
 
+static SiftConnKeys
+changed_since(const SiftScopePairMap *then, const SiftScopePairMap *now)
+{
+	SiftScopeDirty *dirty;
+	uint32		nd = sift_spm_diff(then, now, &dirty);
+	SiftConnKeys changed = {0};
+	uint32		n = 0;
+
+	for (uint32 i = 0; i < nd; i++)
+		n += dirty[i].nmembers;
+	if (n > 0)
+	{
+		changed.keys = palloc_array(int64, n);
+		for (uint32 i = 0; i < nd; i++)
+		{
+			memcpy(changed.keys + changed.n, dirty[i].members, (Size) dirty[i].nmembers * sizeof(int64));
+			changed.n += dirty[i].nmembers;
+		}
+	}
+	pfree(dirty);
+	return changed;
+}
+
 SiftManifestScopeRef
 sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
 	SiftF2ScopeCfg cfg = *base;
 	SiftScopeMeta old;
 	SiftScopePairMap *then;
+	SiftScopePairMap *pm;
 	SiftF2PartDiff diff;
-	SiftConnKeys changed = {0};
+	SiftConnKeys changed;
 	SiftManifestScopeRef ref;
 
 	if (!sift_f2s_prebuilt(rel, base->ord, &old))
@@ -681,35 +705,28 @@ sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const Sif
 		sift_f2_scope_refreshes.prebuilt_rebuilt++;
 		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
 	}
-	if (diff.nadded == 0 && diff.nretired == 0 && old.chunk_reader != NULL)
+	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
+	pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
+	changed = changed_since(then, pm);
+	if (changed.n == 0 && diff.nadded == 0 && diff.nretired == 0 && old.chunk_reader != NULL)
 	{
-		SiftScopePairMap *pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
-		SiftScopeDirty *dirty = NULL;
-		uint32		nd = sift_spm_diff(then, pm, &dirty);
+		uint64		gen = sift_manifest_new_gen(rel, 1);
+		SiftScopeBuildSpec spec;
 
-		if (dirty != NULL)
-			pfree(dirty);
-		if (nd == 0)
+		sift_f2s_cfg_rings_of(&cfg, store, &old);
+		sift_f2s_dims_of(&cfg, store, &old);
+		sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
+		if (fast_flip_write(rel, cfg.ord, &old, &spec, gen, pm->nkeys, &ref))
 		{
-			uint64		gen = sift_manifest_new_gen(rel, 1);
-			SiftScopeBuildSpec spec;
-
-			sift_f2s_cfg_rings_of(&cfg, store, &old);
-			sift_f2s_dims_of(&cfg, store, &old);
-			sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
-			if (fast_flip_write(rel, cfg.ord, &old, &spec, gen, pm->nkeys, &ref))
-			{
-				sift_f2_scope_refreshes.prebuilt_flipped++;
-				SIFT_SCOPE_NOTE("fast_flip", false);
-				sift_spm_free(pm);
-				sift_spm_free(then);
-				sift_scope_meta_close(&old);
-				return ref;
-			}
+			sift_f2_scope_refreshes.prebuilt_flipped++;
+			SIFT_SCOPE_NOTE("fast_flip", false);
+			sift_spm_free(pm);
+			sift_spm_free(then);
+			sift_scope_meta_close(&old);
+			return ref;
 		}
-		sift_spm_free(pm);
 	}
-	(void) sift_f2s_refresh_write(&(SiftScopeStorage) {rel, rel}, heap, store, &cfg, mr, snap, &old, &diff, &changed, then, &ref, NULL);
+	(void) sift_f2s_refresh_write(&(SiftScopeStorage) {rel, rel}, heap, store, &cfg, mr, snap, &old, &diff, &changed, pm, &ref, NULL);
 	if (changed.n == 0 && diff.nadded == 0 && diff.nretired == 0)
 		sift_f2_scope_refreshes.prebuilt_flipped++;
 	else
