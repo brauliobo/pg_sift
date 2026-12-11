@@ -78,6 +78,11 @@ sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name)
 	rb->tag = MemoryContextAllocZero(cx, ncols * sizeof(uint8 *));
 	rb->xpay = MemoryContextAllocZero(cx, ncols * sizeof(char **));
 	rb->xplen = MemoryContextAllocZero(cx, ncols * sizeof(uint32 *));
+	rb->tid = MemoryContextAlloc(cx, 0);
+	rb->xmin = MemoryContextAlloc(cx, 0);
+	rb->cmin = MemoryContextAlloc(cx, 0);
+	rb->subxid = MemoryContextAlloc(cx, 0);
+	rb->keys = MemoryContextAlloc(cx, 0);
 	if (spec->parent != NULL)
 	{
 		rb->parent = MemoryContextAlloc(cx, ncols * sizeof(int16));
@@ -106,14 +111,16 @@ grow_zero(SiftRowBuf *rb, void **arr, size_t esz, size_t oldn, size_t newn)
 }
 
 static void *
-grow_huge(MemoryContext cx, void *arr, size_t bytes)
+grow_huge(MemoryContext cx, void *arr, size_t oldn, size_t bytes)
 {
+	const bool	zero = arr == NULL || oldn == 0;
 	/* check-memory: allow bounded by ROWBUF_MAX_ROWS / ROWBUF_MAX_ELEMS and caller flush budgets */
-	return arr == NULL ? memset(MemoryContextAllocHuge(cx, bytes), 0, bytes) : repalloc_huge(arr, bytes);
+	void	   *grown = arr == NULL ? MemoryContextAllocHuge(cx, bytes) : repalloc_huge(arr, bytes);
+
+	return zero ? memset(grown, 0, bytes) : grown;
 }
 
-#define GROW(arr, oldmax, newmax) \
-	((arr) = grow_huge(rb->cx, (arr), (size_t) (newmax) * sizeof(*(arr))))
+#define GROW(arr, oldmax, newmax) ((arr) = grow_huge(rb->cx, (arr), (oldmax), (size_t) (newmax) * sizeof(*(arr))))
 
 /* Room for `newn` values in the arrays of column c (they held `oldn`) */
 static void

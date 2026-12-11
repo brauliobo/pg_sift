@@ -1,7 +1,8 @@
 /*
  * test/unit/col/f2/rowbuf_grow.c - a row buffer (col/f2/rowbuf/rowbuf.c) refuses the rows and the elements one allocation of its arrays does not hold, with a limit that says how to stay
  * under it: no array asks for more than 1 GB (the 40 bytes of the key of a row reach it at 26.8 million rows), and the count of the elements of a group does not wrap past 2^32. The
- * elements of a column a part was written before (remap phys < 0) get the missing cell, as the rows of such a column do.
+ * elements of a column a part was written before (remap phys < 0) get the missing cell, as the rows of such a column do. A buffer that got no row holds arrays of none, which a
+ * reader copies as it copies any (the fold of pending deletes past an empty slab copied a null array).
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -93,6 +94,21 @@ projected_elements(void)
 }
 
 static void
+empty_rows(void)
+{
+	SiftCellKind kinds[] = {SIFT_CELL_INT};
+	SiftPartSpec spec = {.ncols = lengthof(kinds),.kinds = kinds};
+	SiftRowBuf *rb = sift_rowbuf_new(&spec);
+
+	uint64		tids[1];
+
+	SIFT_CHECK(rb->n == 0 && rb->tid != NULL && rb->xmin != NULL && rb->cmin != NULL && rb->subxid != NULL && rb->keys != NULL);
+	memcpy(tids, rb->tid, rb->n * sizeof(uint64));
+	row_begin(rb, 7, 1, 2, 3, NULL);
+	SIFT_CHECK(rb->n == 0 && rb->max >= 1 && rb->tid[0] == 7 && rb->subxid[0] == 3);
+}
+
+static void
 reserve_rows(void *arg)
 {
 	reserve(arg, ROWS_PAST_1GB);
@@ -128,5 +144,6 @@ main(void)
 	pgshim_reset();
 	missing_elements();
 	projected_elements();
+	empty_rows();
 	return sift_check_summary();
 }
