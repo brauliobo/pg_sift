@@ -24,7 +24,7 @@ struct SiftDictWriter
 	void	   *fst;			/* SiftFstBuilder * when fmt64 */
 	SiftSpool  *fst_spool;
 	uint64		fst_estimate;
-	SiftSpoolPool pool;
+	SiftSpoolPool *pool;		/* the segment writer's, which its other spools share */
 	SiftSpool  *spool;			/* DICT bytes */
 	uint64		dict_len;
 	StringInfoData blk;			/* entries of the open block */

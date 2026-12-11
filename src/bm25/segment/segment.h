@@ -71,6 +71,24 @@ extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
 
+/*
+ * The shares of the budget of a segment write: the inputs (a merge's cursors, the scratch of their segments and their doc caches) take half,
+ * the writer a quarter (its SB buffers and every spool of a section it writes out of order), the term being written an eighth, and the
+ * writer's fixed state (stream pages, FST registry, the buffers of a staged term) the last eighth
+ */
+static inline Size
+sift_merge_reader_bytes(Size budget)
+{
+	return budget / 2;
+}
+
+static inline Size
+sift_merge_writer_bytes(Size budget)
+{
+	return budget / 4;
+}
+
+/* budget: of the whole write, of which the writer takes its share (sift_merge_writer_bytes) */
 extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen,
 										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
 /* fdl: the lengths of the fields of each doc (nfields each, see sift_segw_fields), NULL for a segment without */
@@ -89,8 +107,8 @@ extern void sift_segw_add_docs_attrs(SiftSegmentWriter *w, const SiftKey *keys, 
 #define SIFT_ATTR_COLS(layout)		((layout) & 0xff)
 #define SIFT_ATTR_INTLIKE(layout)	((layout) >> 8)
 
-/* Terms of min_postings postings or more are staged in temporary files as they arrive (sift_postw_spool), before the first term */
-extern void sift_segw_spool(SiftSegmentWriter *w, uint64 min_postings);
+/* Terms that take more than term_bytes in memory are staged in temporary files as they arrive (sift_postw_spool), before the first term */
+extern void sift_segw_spool(SiftSegmentWriter *w, Size term_bytes);
 
 /* Returns the posting writer for this term; finish it with sift_segw_end_term */
 extern SiftScoreRef sift_segw_score_ref(const SiftSegmentWriter *w);

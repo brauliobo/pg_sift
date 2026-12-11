@@ -27,7 +27,7 @@ open_seg_readers(SiftSegment **segs, int nsegs, Size budget, bool terms, const S
 	for (int i = 0; i < nsegs; i++)
 	{
 		rd[i].idx = i;
-		rd[i].sc = sift_seg_cursor(segs[i], terms ? Max(budget / 2 / nsegs, SIFT_SEG_CURSOR_MIN) : 0, lo ? lo->term : NULL, lo ? lo->len : 0);
+		rd[i].sc = sift_seg_cursor(segs[i], terms ? sift_seg_cache_bytes(budget, nsegs) : 0, lo ? lo->term : NULL, lo ? lo->len : 0);
 		rd[i].nf = sift_seg_cursor_nfields(rd[i].sc);
 		rd[i].haspos = (segs[i]->entry.flags & SIFT_SEG_POSITIONS) != 0;
 		*positions &= rd[i].haspos;
@@ -150,10 +150,9 @@ void
 sift_segs_write(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
 {
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
-	/* The writer's quarter also holds the superblock and dictionary scratch. Give half of it to the output spools. */
-	SiftSegmentWriter *sw = sift_segs_write_docs(segs, nsegs, budget / 8, wt, gen, ref, cxt);
+	SiftSegmentWriter *sw = sift_segs_write_docs(segs, nsegs, budget, wt, gen, ref, cxt);
 
-	sift_segw_spool(sw, sift_merge_term_postings(budget));
+	sift_segw_spool(sw, sift_merge_term_bytes(budget));
 	sift_segs_write_range(segs, nsegs, budget, NULL, NULL, sw);
 	sift_segw_finish(sw, entry);
 	MemoryContextDelete(cxt);

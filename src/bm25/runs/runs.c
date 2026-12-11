@@ -36,11 +36,11 @@ sift_seg_postings(Size budget)
 	return TEST_KNOB(sift_test_segment_postings, budget / 10);
 }
 
-/* Postings from which a merge stages a term in files: its readers hold half the budget, the writer's superblock buffers and spools a quarter, the term the rest */
-uint64
-sift_merge_term_postings(Size budget)
+/* The memory of the term a merge writes, an eighth of its budget (sift_merge_reader_bytes); with sift.test_segment_postings, a quarter of those postings */
+Size
+sift_merge_term_bytes(Size budget)
 {
-	return Min(sift_seg_postings(budget), budget / 10) / 4;
+	return Min(TEST_KNOB((Size) sift_test_segment_postings / 4 * SIFT_POSTW_BYTES, budget / 8), budget / 8);
 }
 
 const char *
@@ -271,7 +271,7 @@ sift_runs_write_tracked(SiftRun **runs, int nruns, Size budget, SiftWriteTarget 
 	/* the segment has positions when every run does */
 	mo.sw = runs_segw_begin(wt, gen, ref, cxt, positions, rd[0].nf, rd[0].attr_layout, budget, runs[0]->arena);
 	sift_segw_track(mo.sw, progress, arg);
-	sift_segw_spool(mo.sw, sift_merge_term_postings(budget));
+	sift_segw_spool(mo.sw, sift_merge_term_bytes(budget));
 	runs_merge_readers(rd, nruns, positions, &mo);
 	sift_segw_finish(mo.sw, entry);
 	for (int i = 0; i < nruns; i++)

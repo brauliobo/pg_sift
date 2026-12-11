@@ -84,8 +84,12 @@ check "the memory it counts is the same at 4x as at 1x (at most 1.15 times)" \
 check "... and grows at most 2 B/row" \
 	awk -v a="${M[$R1.exact]}" -v c="${M[$R4.exact]}" -v r=$((R4 - R1)) 'BEGIN { exit !((c - a) / r <= 2) }'
 out="rss ${M[$R1.rss]} ${M[$R2.rss]} ${M[$R4.rss]} kB"
-check "its resident peak grows at most 8 B/row" \
-	awk -v a="${M[$R1.rss]}" -v c="${M[$R4.rss]}" -v r=$((R4 - R1)) 'BEGIN { exit !((c - a) * 1024 / r <= 8) }'
+if [[ -z ${SIFT_PRELOAD:-} ]]; then
+	check "its resident peak grows at most 8 B/row" \
+		awk -v a="${M[$R1.rss]}" -v c="${M[$R4.rss]}" -v r=$((R4 - R1)) 'BEGIN { exit !((c - a) * 1024 / r <= 8) }'
+else
+	skip 1 "a sanitizer's quarantine holds the freed chunks, so the resident peak follows what the rewrite freed (the counted scopes are judged)"
+fi
 out="cpu ms ${M[$R1.cpu]} ${M[$R2.cpu]} ${M[$R4.cpu]}"
 check "its CPU time grows at most 5.5 times over 4x the rows" \
 	awk -v a="${M[$R1.cpu]}" -v c="${M[$R4.cpu]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
@@ -111,14 +115,14 @@ check "the memory of a merge by several processes stays within twice maintenance
 	awk -v a="${Q[$R1]}" -v b="${Q[$R2]}" -v c="${Q[$R4]}" -v m=$((2 * MB)) -v x="${W[$R1]}" -v y="${W[$R2]}" -v z="${W[$R4]}" \
 	'BEGIN { exit !(x > 0 && y > 0 && z > 0 && a > 0 && a <= m && b > 0 && b <= m && c > 0 && c <= m) }'
 
-# a term of every document is staged in files for what it needs: an index without positions whose terms occur once has no file for the checkpoints, the records or the frequencies of it
+# a term of every document is staged in files for what it needs, by one merge: an index without positions whose terms occur once has no file for the checkpoints, the records or the frequencies of it
 tmplog() { grep -c "temporary file:" "$(dir bb)/postgres.log"; }
 emptylog() { grep -c "temporary file:.*size 0$" "$(dir bb)/postgres.log"; }
 sql bb "SET max_parallel_maintenance_workers = 0" "CREATE TABLE p (id int PRIMARY KEY, body text) WITH (autovacuum_enabled = off)" \
 	"INSERT INTO p SELECT i, 'common u' || i || ' v' || (i * 7919 % 100003) FROM generate_series(1, 150000) i" \
 	"CREATE INDEX p_i ON p USING sift (body) WITH (positions = false, build_segments = 4, vacuum_segments = 1)" >/dev/null || bail "table p failed"
 files0=$(tmplog) empty0=$(emptylog)
-sql bb "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '1MB'" "SET log_temp_files = 0" "SELECT sift.merge('p_i', true)" >/dev/null || bail "merge of p failed"
+sql bb "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '2MB'" "SET log_temp_files = 0" "SELECT sift.merge('p_i', true)" >/dev/null || bail "merge of p failed"
 out="temporary files of the merge: $(($(tmplog) - files0)), empty: $(($(emptylog) - empty0))"
 check "a merge opens no temporary file that stays empty" test "$(($(emptylog) - empty0))" -eq 0
 check "... and at most 5 (the live docs, the dictionary and its index, the blob of the term of every document)" test "$(($(tmplog) - files0))" -le 5

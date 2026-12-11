@@ -156,13 +156,26 @@ extern SiftRun *sift_inv_spill_fileset(SiftInvBuf *buf, RunHome *home);
 /* The most runs one merge reads: its buffers must fit the budget, the leader reads this many of each worker */
 #define MAX_MERGE_FANIN	256
 
-/* The least a cursor over a segment reads ahead, and so what a merge of segments takes of the budget for each of them (twice that is the budget of the fewest it merges) */
-#define SIFT_SEG_CURSOR_MIN	(64 * 1024)
+/*
+ * What a merge of segments holds for each input in the readers' share (sift_merge_reader_bytes): the SB its segment reads (offsets,
+ * record and wide dl row), the cursor's posting arrays and the decode state of its term, then a doc cache of at least SIFT_SEG_CACHE_MIN
+ */
+#define SIFT_SEG_INPUT_BYTES	(128 * 1024)
+#define SIFT_SEG_CACHE_MIN		(32 * 1024)
 
 static inline int
 sift_seg_merge_fanin(Size budget)
 {
-	return Min(MAX_MERGE_FANIN, budget / (2 * SIFT_SEG_CURSOR_MIN));
+	return Min(MAX_MERGE_FANIN, sift_merge_reader_bytes(budget) / (SIFT_SEG_INPUT_BYTES + SIFT_SEG_CACHE_MIN));
+}
+
+/* The doc cache of each of nsegs inputs: what the readers' share leaves after their fixed part */
+static inline Size
+sift_seg_cache_bytes(Size budget, int nsegs)
+{
+	Size		each = sift_merge_reader_bytes(budget) / nsegs;
+
+	return Max(each > SIFT_SEG_INPUT_BYTES ? each - SIFT_SEG_INPUT_BYTES : 0, SIFT_SEG_CACHE_MIN);
 }
 
 /*
@@ -215,7 +228,7 @@ extern int	sift_shrink_runs(SiftRun **runs, int nruns, int target, Size budget, 
 
 /* Postings of the largest term of a segment that fit its memory budget (the posting writer takes about 10 bytes of each) */
 extern uint64 sift_seg_postings(Size budget);
-/* Postings from which a term a merge writes is staged in files (sift_segw_spool) */
-extern uint64 sift_merge_term_postings(Size budget);
+/* The memory from which a term a merge writes is staged in files (sift_segw_spool) */
+extern Size sift_merge_term_bytes(Size budget);
 
 #endif							/* SIFT_RUNS_H */

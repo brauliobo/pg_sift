@@ -110,7 +110,7 @@ typedef struct SiftDictIdx64
  */
 typedef struct SiftDictWriter SiftDictWriter;
 
-extern SiftDictWriter *sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, Size budget, SiftSpoolArena *arena);
+extern SiftDictWriter *sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, SiftSpoolPool *pool, SiftSpoolArena *arena);
 extern void sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *info);
 
 /* Terms added so far that are not inline: each has a slot (0, 1, ...) in dictionary order */

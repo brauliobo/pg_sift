@@ -237,20 +237,19 @@ pos_put(SiftPostingWriter *w, const uint8 *pos, const uint32 *poslen, int n, uin
 	w->poslen += len;
 }
 
-/* The writer keeps about 10 bytes of each posting (sift_seg_postings), 24 with the records and checkpoints of positions: staging begins sooner by as much */
-#define POSTW_BYTES			10
+/* The writer keeps SIFT_POSTW_BYTES of each posting (sift_seg_postings), 24 with the records and checkpoints of positions: staging begins sooner by as much */
 #define POSTW_POS_BYTES		24
 
 static inline uint32
 spool_limit(const SiftPostingWriter *w, bool haspos)
 {
-	return haspos ? Max(w->grouped_min, (uint64) w->spool_min * POSTW_BYTES / POSTW_POS_BYTES) : w->spool_min;
+	return haspos ? Max(w->grouped_min, (uint64) w->spool_min * SIFT_POSTW_BYTES / POSTW_POS_BYTES) : w->spool_min;
 }
 
 static inline uint64
 spool_pos_limit(const SiftPostingWriter *w)
 {
-	return Max((uint64) w->spool_min * POSTW_BYTES, (uint64) SIFT_INLINE_POS_MAX + 1);
+	return Max((uint64) w->spool_min * SIFT_POSTW_BYTES, (uint64) SIFT_INLINE_POS_MAX + 1);
 }
 
 /*
@@ -619,10 +618,10 @@ sift_postw_pack(SiftPostingWriter *w)
 }
 
 void
-sift_postw_spool(SiftPostingWriter *w, uint64 min_postings)
+sift_postw_spool(SiftPostingWriter *w, Size term_bytes)
 {
 	if (w->sw)
-		w->spool_min = (uint32) Min(Max(min_postings, w->grouped_min), PG_INT32_MAX);
+		w->spool_min = (uint32) Min(Max(term_bytes / SIFT_POSTW_BYTES, w->grouped_min), PG_INT32_MAX);
 }
 
 void

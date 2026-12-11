@@ -34,7 +34,7 @@ struct SiftSegmentWriter
 	uint64		sum_dl;
 	SiftKey		last;
 	bool		positions;
-	uint64		spool_min;		/* postings from which a term is staged in files (sift_segw_spool), 0 = never */
+	Size		spool_bytes;	/* the memory from which a term is staged in files (sift_segw_spool), 0 = never */
 	/* SB being accumulated */
 	uint32		sb;
 	uint32		sb_ndocs;
@@ -57,8 +57,7 @@ struct SiftSegmentWriter
 	uint32		maxreg;
 	/* the INCLUDE columns (SIFT_SEGFMT_ATTR): the values of the SB being accumulated, and the records of the SBs flushed, spooled until the docmap ends */
 	SiftAttrSrc attr;
-	Size		budget;
-	SiftSpoolPool attr_pool;
+	SiftSpoolPool pool;			/* the writer's share of the budget: its SB buffers and every spool of a section written out of order */
 	SiftSpoolArena *arena;
 	SiftAttrInput ain[SIFT_ATTR_MAXCOLS];
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
@@ -87,6 +86,15 @@ struct SiftSegmentWriter
 	bool		external_fst;
 	SiftSegHeaderData hdr;		/* last: it ends in a flexible array */
 };
+
+#define OFFMASK_BYTES	((Size) SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64))
+
+/* The bytes of dl and of the fields of fdl at cap slots each */
+static Size
+slot_bytes(const SiftSegmentWriter *w, uint32 cap)
+{
+	return (Size) (1 + w->nf) * cap * sizeof(uint16);
+}
 
 void
 sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, void *arg)
@@ -132,16 +140,17 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->positions = positions;
-	w->budget = budget;
+	w->pool.budget = sift_merge_writer_bytes(budget);
 	w->sw = sift_sw_begin(wt, gen);
-	w->offmask = palloc0(SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64));
+	w->offmask = palloc0(OFFMASK_BYTES);
 	w->slotcap = MAXOFF;
 	w->dl = palloc0(w->slotcap * sizeof(uint16));
+	w->pool.used = OFFMASK_BYTES + slot_bytes(w, w->slotcap);
 	w->maxsb = 64;
 	w->sbdir = palloc(w->maxsb * sizeof(SiftDocSBRef));
 	if (w->fmt >= SIFT_SEGFMT_LIVEROWS)
 	{
-		w->liverows = sift_spool_budget(w->budget / 32);
+		w->liverows = sift_spool_pool(&w->pool);
 		w->maxreg = 64;
 		w->reg = palloc(w->maxreg * sizeof(*w->reg));
 	}
@@ -151,9 +160,9 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 }
 
 void
-sift_segw_spool(SiftSegmentWriter *w, uint64 min_postings)
+sift_segw_spool(SiftSegmentWriter *w, Size term_bytes)
 {
-	w->spool_min = min_postings;
+	w->spool_bytes = term_bytes;
 }
 
 /*
@@ -240,7 +249,8 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 		w->fmt = Min(w->fmt, sift_test_segfmt);
 #endif
 	w->fdl = palloc0((Size) nfields * w->slotcap * sizeof(uint16));
-	w->frecs = sift_spool_budget(w->budget / 32);
+	w->pool.used += (Size) nfields * w->slotcap * sizeof(uint16);
+	w->frecs = sift_spool_pool(&w->pool);
 	w->fdir = palloc((Size) w->maxsb * nfields * sizeof(SiftFieldDlRef));
 	w->ft = (SiftFieldDlTrailer) {.magic = SIFT_FIELDDL_MAGIC,.nfields = nfields};
 	MemoryContextSwitchTo(old);
@@ -290,7 +300,7 @@ sift_segw_use_arena(SiftSegmentWriter *w, SiftSpoolArena *arena)
 static SiftSpool *
 attr_spool(SiftSegmentWriter *w)
 {
-	return w->arena ? sift_spool_shared(w->arena, NULL, NULL) : sift_spool_pool(&w->attr_pool);
+	return w->arena ? sift_spool_shared(w->arena, NULL, NULL) : sift_spool_pool(&w->pool);
 }
 
 void
@@ -301,7 +311,6 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	SIFT_INVARIANT(w->ndocs == 0 && src->ncols > 0 && src->ncols <= SIFT_ATTR_MAXCOLS, "sift: INCLUDE columns after the first doc, or %d of them", src->ncols);
 	w->attr = *src;
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_ATTR);
-	w->attr_pool.budget = w->budget / 4;
 	for (int c = 0; c < src->ncols; c++)
 		w->arecs[c] = attr_spool(w);
 	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
@@ -534,6 +543,7 @@ reserve_slots(SiftSegmentWriter *w, uint32 need)
 
 	if (need <= w->slotcap)
 		return;
+	w->pool.used += slot_bytes(w, cap) - slot_bytes(w, w->slotcap);
 	w->dl = repalloc(w->dl, cap * sizeof(uint16));
 	memset(w->dl + w->slotcap, 0, (cap - w->slotcap) * sizeof(uint16));
 	if (w->nf)
@@ -609,8 +619,8 @@ static void
 postw_open(SiftSegmentWriter *w)
 {
 	w->pw = sift_postw_begin(w->sw, &w->ref, w->mcxt);
-	if (w->spool_min)
-		sift_postw_spool(w->pw, w->spool_min);
+	if (w->spool_bytes)
+		sift_postw_spool(w->pw, w->spool_bytes);
 	if (w->fmt >= SIFT_SEGFMT_PACKED)
 		sift_postw_pack(w->pw);
 	if (w->fmt >= SIFT_SEGFMT_POSBLK)
@@ -696,6 +706,7 @@ sift_segw_finish_docs(SiftSegmentWriter *w)
 	w->hdr.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w->sw);
 	w->hdr.sections[SIFT_SEC_POSTINGS].off = sift_sw_tell(w->sw);
 	w->ref = sift_segw_score_ref(w);
+	w->pool.used -= OFFMASK_BYTES + slot_bytes(w, w->slotcap);
 	pfree(w->offmask);
 	w->offmask = NULL;
 	pfree(w->dl);
@@ -713,7 +724,7 @@ start_terms(SiftSegmentWriter *w)
 		sift_segw_finish_docs(w);
 	postw_open(w);
 	w->dw = sift_dict_writer_begin_fmt(w->sw, w->fmt >= SIFT_SEGFMT_PACKED, w->fmt >= SIFT_SEGFMT_POSBLK,
-									   w->fmt >= SIFT_SEGFMT_F21, w->budget, w->arena);
+									   w->fmt >= SIFT_SEGFMT_F21, &w->pool, w->arena);
 	if (w->external_fst)
 		sift_dict_writer_external_fst(w->dw);
 	MemoryContextSwitchTo(old);

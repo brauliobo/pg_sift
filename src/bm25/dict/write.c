@@ -9,11 +9,11 @@
 static SiftSpool *
 dict_spool(SiftDictWriter *w, SiftSpoolArena *arena)
 {
-	return arena ? sift_spool_shared(arena, NULL, NULL) : sift_spool_pool(&w->pool);
+	return arena ? sift_spool_shared(arena, NULL, NULL) : sift_spool_pool(w->pool);
 }
 
 SiftDictWriter *
-sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, Size budget, SiftSpoolArena *arena)
+sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, SiftSpoolPool *pool, SiftSpoolArena *arena)
 {
 	SiftDictWriter *w = palloc0(sizeof(SiftDictWriter));
 
@@ -21,7 +21,7 @@ sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fm
 	w->packed = packed;
 	w->pos2 = pos2;
 	w->fmt64 = fmt64;
-	w->pool.budget = budget;
+	w->pool = pool;
 	if (fmt64)
 		w->fst = sift_fst_builder_spool(dict_spool(w, arena));
 	w->spool = dict_spool(w, arena);

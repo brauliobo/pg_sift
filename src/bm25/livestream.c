@@ -531,7 +531,8 @@ struct SiftSegCursor
 SiftSegCursor *
 sift_seg_cursor(SiftSegment *seg, Size budget, const char *lo, int lolen)
 {
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift cursor");
+	/* small blocks: what the cursor holds follows its doc cache and arrays, and an entry or an array that goes is given back */
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift cursor", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftSegCursor *c = palloc0(sizeof(SiftSegCursor));
 	Stream	   *s = &c->s;

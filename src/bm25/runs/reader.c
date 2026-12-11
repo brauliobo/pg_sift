@@ -15,7 +15,7 @@
 int
 sift_merge_fanin(Size budget)
 {
-	Size		available = budget / 2;
+	Size		available = sift_merge_reader_bytes(budget);
 	Size		reader = sizeof(RunReader) + BLCKSZ;
 
 #ifdef SIFT_HAVE_LZ4
@@ -33,11 +33,11 @@ sift_runs_reader_mem(int nruns)
 	return (Size) nruns * (sizeof(RunReader) + IO_BUF) + 2 * IO_BUF;
 }
 
-/* Read buffer of each of nruns readers: what half the budget leaves after their file buffers, at most IO_BUF */
+/* Read buffer of each of nruns readers: what the readers' share leaves after their file buffers, at most IO_BUF */
 static int
 reader_buf(Size budget, int nruns)
 {
-	return Min(IO_BUF, Max(BLCKSZ, (int) Min(budget / 2 / nruns, INT_MAX) - BLCKSZ - (int) sizeof(RunReader)));
+	return Min(IO_BUF, Max(BLCKSZ, (int) Min(sift_merge_reader_bytes(budget) / nruns, INT_MAX) - BLCKSZ - (int) sizeof(RunReader)));
 }
 
 void

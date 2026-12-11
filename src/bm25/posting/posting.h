@@ -130,18 +130,19 @@ extern SiftPostingWriter *sift_postw_begin(SiftStreamWriter *sw, const SiftScore
 extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf,
 						   const uint16 *dl, int n, const uint8 *pos, const uint32 *poslen);
 
-/*
- * A term that reaches min_postings postings (and SIFT_GROUPED_MIN_DF) is staged group by group in temporary files while it
- * arrives, and its blob is copied from them when it ends, the same bytes as from memory. The memory of a term is then the
- * postings of its last group and 36 bytes of each group (a superblock), whatever its df; below min_postings it is the
- * postings (10 bytes each, as without). A writer without a stream stages nothing; none by default.
- */
 typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
 
 extern void sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, uint16 dl,
 								  const uint8 *prefix, Size len, SiftPositionRead read, void *arg);
 
-extern void sift_postw_spool(SiftPostingWriter *w, uint64 min_postings);
+/*
+ * A term that takes term_bytes (SIFT_POSTW_BYTES a posting, and SIFT_GROUPED_MIN_DF postings) is staged group by group
+ * in temporary files while it arrives, and its blob is copied from them when it ends, the same bytes as from memory. The
+ * memory of a term is then the postings of its last group and 36 bytes of each group (a superblock), whatever its df;
+ * below term_bytes it is the postings (SIFT_POSTW_BYTES each, as without). A writer without a stream stages nothing.
+ */
+#define SIFT_POSTW_BYTES	10
+extern void sift_postw_spool(SiftPostingWriter *w, Size term_bytes);
 
 /* Stage from the first batch if this term already exceeds the spool threshold. */
 extern void sift_postw_expect(SiftPostingWriter *w, uint64 df);
