@@ -140,10 +140,18 @@ sweep() { q "$1" "$CALL_ALL" "$SWEEP" 2>&1; }
 swept() { [[ $1 =~ ^[1-9][0-9]*\ ok,\ unexpected:\ none$ ]]; }
 # answers DB SET...: the digest of ANSWERS under the settings, nothing when the query fails or answers no rows
 answers() { local a; a=$(q "$@" "$ANSWERS") && [[ $a =~ ^[0-9a-f]{32}$ ]] && echo "$a"; }
-# queued SELECT...: the reads, in one session that holds every maintenance worker slot while a compaction of ev_col is queued, so the job stays in the queue
+# queued SELECT...: the reads, in one session that holds every maintenance worker slot while a compaction of ev_col is queued, so the job stays in the queue; a worker woken
+# earlier (the sweep writes to st, whose sift_proj index is asked for a refresh) would claim it, so the reads wait until it retired
+no_worker() { [[ $(q rc "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'") == 0 ]]; }
 queued() {
-	q rc "BEGIN" "CREATE EXTENSION pg_sift_test" "SELECT sift._test_maint_workers_hold(256) > 0" "SELECT sift._test_maint_enqueue('ev_col', 3)" "$@" \
-		"SELECT sift._test_maint_workers_hold(0)" "ROLLBACK" 2>&1 | sed -n "2,$(($# + 2))p" | paste -sd'|' -
+	q rc "BEGIN" "CREATE EXTENSION pg_sift_test" "DO \$\$
+		DECLARE slots int := (SELECT workers_max FROM sift_internal.maint_pacer());
+		BEGIN
+			IF slots = 0 OR sift._test_maint_workers_hold(256) <> slots THEN
+				RAISE EXCEPTION 'could not hold every maintenance worker slot';
+			END IF;
+		END \$\$" "SELECT sift._test_maint_enqueue('ev_col', 3)" "$@" "SELECT sift._test_maint_workers_hold(0)" "ROLLBACK" |
+		sed -n "1,$(($# + 1))p" | paste -sd'|' -
 }
 
 q postgres "CREATE DATABASE rc" "CREATE DATABASE fresh" "CREATE DATABASE prior" >/dev/null || bail "databases failed"
@@ -175,8 +183,9 @@ check "rolling binary: the indexes answer over the 6.0rc SQL as the heap" test "
 out=$(sweep rc)
 check "rolling binary: every function of the 6.0rc SQL that takes no argument or a relation runs, none with an unexpected error ($out)" swept "$out"
 
+wait_for no_worker 30 || bail "a maintenance worker stayed running"
 out=$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued" \
-	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass")
+	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass") || bail "queued reads failed over 6.0rc"
 check "a queued job is read through the 11 columns of the candidate's maint_queue and its sift.activity" test "$out" == "queued|1|1"
 check "the one-argument index_size_breakdown of the candidate answers on this library" test "$(q rc "SELECT sum(bytes) = pg_relation_size('ev_col') FROM sift.index_size_breakdown('ev_col')")" == t
 
@@ -200,9 +209,10 @@ check "the overload signatures are exactly those of a fresh install" test "$(q r
 q fresh "$MEMBERS" >"$D/members.fresh" && q rc "$MEMBERS" >"$D/members.rc" || bail "the members failed"
 out=$(diff "$D/members.fresh" "$D/members.rc" | head -n 40)
 check "the members of the extension and their definitions are those of a fresh 6.0 install" test -s "$D/members.fresh" -a -z "$out"
+wait_for no_worker 30 || bail "a maintenance worker stayed running"
 out="$(q rc "$COLS")|$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued AND last_sqlstate IS NULL" \
 	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass" \
-	"SELECT count(*) FROM sift.activity(true) WHERE kind = 'queued' AND relation = 'ev_col'::regclass AND last_sqlstate IS NULL")"
+	"SELECT count(*) FROM sift.activity(true) WHERE kind = 'queued' AND relation = 'ev_col'::regclass AND last_sqlstate IS NULL")" || bail "queued reads failed over 6.0"
 check "maint_queue has its 13 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "13|coalesced|1|1|1"
 check "index_size_breakdown has its one overload, with exact" \
 	test "$(q rc "SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'")" == "sift.index_size_breakdown(regclass,boolean)"
