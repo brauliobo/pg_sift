@@ -497,7 +497,7 @@ published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEnt
 	MemoryContextSwitchTo(old);
 	hit = sift_cd_remap_by_new(map, tid);
 	result = hit == NULL ? (SiftCdRemap) {0} : *hit;
-	if (settled && MemoryContextMemAllocated(cx, true) <= budget)
+	if (settled)
 	{
 		if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
 		{

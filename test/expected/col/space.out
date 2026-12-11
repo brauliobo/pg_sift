@@ -144,7 +144,7 @@ SELECT count(*), sum(amount) FROM cs2 WHERE grp = 7;
 (1 row)
 
 SELECT sift.col_verify('cs2_col', true);
-NOTICE:  sift_col index "cs2_col": parts=2 granules=8 rows=50000 exact
+NOTICE:  sift_col index "cs2_col": parts=1 granules=7 rows=50000 exact
  col_verify 
 ------------
  
