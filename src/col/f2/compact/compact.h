@@ -191,6 +191,8 @@ typedef struct SiftCompactChain
 extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 extern bool sift_compact_dead_l0(const SiftPartDesc *part);
+/* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
+extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only);
 extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead);
 extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 

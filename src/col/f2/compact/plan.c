@@ -130,18 +130,23 @@ sift_compact_dead_l0(const SiftPartDesc *part)
 }
 
 bool
+sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only)
+{
+	if (group->join)
+		return false;
+	for (int i = 0; i < group->n; i++)
+		for (int j = 0; j < nparts; j++)
+			if (parts[j].part_gen == group->gens[i] && (parts[j].level != 0 || (dead_only && !sift_compact_dead_l0(&parts[j]))))
+				return false;
+	return true;
+}
+
+bool
 sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead)
 {
 	const bool	dead_only = l0_count < SIFT_COMPACT_L0_MAX;
 
-	if (group->join || (dead_only && (l0_count != 1 || keep_dead)))
-		return false;
-	for (int i = 0; i < group->n; i++)
-		for (int j = 0; j < nparts; j++)
-			if (parts[j].part_gen == group->gens[i] &&
-				(parts[j].level != 0 || (dead_only && !sift_compact_dead_l0(&parts[j]))))
-				return false;
-	return true;
+	return !(dead_only && (l0_count != 1 || keep_dead)) && sift_compact_group_l0(parts, nparts, group, dead_only);
 }
 
 /* The bytes of the parts above level 0 of a tier: what the parts of level 0 are small beside */

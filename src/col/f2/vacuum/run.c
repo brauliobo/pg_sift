@@ -499,10 +499,10 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 }
 
 /*
- * The groups of one partition, compacted in the order of the plan while the bytes written stay under budget (and, in a worker, while the pacer does not ask it to yield); the bytes written are
- * added to *written. A worker asks the pacer once its step has written: a higher tier that waits for a worker (of another database, say) would otherwise send every turn of this one back
- * with nothing done. MORE: groups remain after compaction made progress, or after the budget or pacer stopped a step that wrote outputs. DEFERRED: earlier work exhausted the budget
- * before compaction wrote, a group found an unsettled deletion, or the partition is under another compaction (BUSY, the shorter wait, when it holds SIFT_COMPACT_L0_FANOUT level-0 parts).
+ * The groups of one partition, compacted in plan order while the bytes written stay under budget and, in a worker, the pacer does not ask it to yield (once it wrote: a higher tier waiting
+ * for a worker would otherwise send every turn back with nothing done); a compact_l1 step leaves the groups above level 0 to compact_l2, so its turn goes to the level-0 parts clients
+ * add. MORE: groups remain after progress, or the budget or pacer stopped a step that wrote. DEFERRED: earlier work exhausted the budget before compaction wrote, a group found an
+ * unsettled deletion, or another compaction holds the partition (BUSY, the shorter wait, when it has SIFT_COMPACT_L0_FANOUT level-0 parts).
  */
 SiftMaintStep
 sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written,
@@ -532,9 +532,10 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	{
 		SiftCompactResult res = {0};
 		SiftCompactAction action = groups[k].join ? SIFT_COMPACT_JOIN_ONLY : rewrite;
-		if (l0_only && !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead))
+		if (l0_only ? !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead) :
+			mode == SIFT_COMPACT_LIGHT && !sift_compact_group_l0(parts, np, &groups[k], false))
 		{
-			if (paced != NULL && r == SIFT_MSTEP_DONE)
+			if (l0_only && paced != NULL && r == SIFT_MSTEP_DONE)
 			{
 				sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
 				r = SIFT_MSTEP_DEFERRED;
