@@ -22,6 +22,7 @@
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/gcache.h"
 
 /* A fixed address space that uses a resident prefix and one buffer for the rest, backed by a sparse temporary file. */
 typedef struct RemapPages
@@ -343,7 +344,7 @@ sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read(index, store, tid, sift_f2_gbuf_load, &loc))
+	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &loc))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
 		if (!sift_f2_locate_published_if(index, store, tid, false, NULL, locate_moved, c, &loc))
