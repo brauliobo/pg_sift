@@ -12,6 +12,7 @@
 
 #include "col/dictshm/dictshm.h"
 #include "core/ring.h"
+#include "core/shm/arena.h"
 
 #define DSHM_MIN_BUCKETS	128
 #define DSHM_MAX_BUCKETS	4096
@@ -23,7 +24,7 @@
 #define DSHM_MAGIC			0x44534834
 /* the names carry the layout: the control table (the directory) and the ring of records */
 #define DSHM_NAME			"sift_col_dict_5"
-#define DSHM_RING_NAME		"sift_col_dict_ring_5"
+#define DSHM_RING_NAME		"sift_col_dict_ring_6"
 /* All parsed dictionaries are eligible for sharing (no 128 KB floor) */
 #define DSHM_MIN_BYTES		0
 #define DSHM_ALIGN			64
@@ -93,13 +94,22 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) DshmRingShard
 {
 	LWLockPadded lock;
 	Size		base;			/* start offset inside ring[] */
-	Size		size;			/* capacity in bytes of this shard's ring slice */
+	Size		size;			/* capacity in bytes of this shard's ring slice: its pages are charged as the head reaches them (DshmRingHdr) */
 	Size		head;			/* next write offset within [base, base + size) */
 	uint64		wrap_gen;		/* incremented on wrap to base; orders the intrusive ring list */
 	int32		list_head;		/* oldest entry in shard ring (-1: empty) */
 	int32		list_tail;		/* newest entry in shard ring (-1: empty) */
 	DshmFlight	flight[DSHM_FLIGHT];
 } DshmRingShard;
+
+/* The first DSHM_RING_AT bytes of the ring segment; the records follow */
+typedef struct DshmRingHdr
+{
+	SiftShmArena arena;
+	Size		cap[DSHM_RING_SHARDS];	/* the bytes from the base of a shard that its pool holds: the records lie below base + cap (under the lock of the shard) */
+} DshmRingHdr;
+
+#define DSHM_RING_AT		SIFT_SHM_ARENA_STEP
 
 typedef struct DshmRingLink
 {
@@ -179,10 +189,24 @@ typedef struct Layout
 				total;
 }			Layout;
 
+static inline bool
+dshm_range_overlaps(Size a_off, Size a_len, Size b_off, Size b_len)
+{
+	return a_off < b_off + b_len && b_off < a_off + a_len;
+}
+
 extern Dshm *dshm_get(void);
 extern bool ring_get(Dshm *s);
 extern Layout layout(uint32 n, uint32 nbytes, uint32 flags, uint32 nslots);
 extern void ord_drop(Dshm *s, int slot);
+extern Size *ring_cap(int sh_idx);
+extern SiftShmArena *ring_arena(void);
+extern char *ring_at(Size off);
+extern LWLock *bucket_lock_of(Dshm *s, int slot);
+extern void ord_add(Dshm *s, DshmRingShard *sh, int slot, uint64 gen);
+extern void ring_grow(Dshm *s, int sh_idx, Size len);
+extern Size ring_cut(Dshm *s, int sh_idx, Size keep);
+extern void ring_fit(Dshm *s, int sh_idx);
 extern bool ring_take(Dshm *s, int sh_idx, Size len, Size *off, int *flight, int *evicted);
 extern DshmEnt *bucket(Dshm *s, const DictKey *k);
 extern void ent_set(DshmEnt *e, const DictKey *k, Size off, Size len, uint32 hdr_flags, uint32 asks, uint64 orows, uint64 tick);

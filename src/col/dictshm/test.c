@@ -120,6 +120,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 			   *got;
 	Size		len = layout(dc->n, dc->nbytes, dc->slots != NULL && ((Size) dc->n + 1) * 2 <= dc->nslots ? F_SLOTS : 0, dc->nslots).total,
 				saved_sh_size,
+				saved_cap,
 				off[3];
 	int			flight[3],
 				evicted = 0,
@@ -159,7 +160,9 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	SIFT_INVARIANT(wrote, "the record of a place past the small ring was not written");
 	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	saved_sh_size = sh->size;
+	saved_cap = *ring_cap(sh_idx);
 	sh->size = len * 5 / 2;
+	*ring_cap(sh_idx) = Min(saved_cap, sh->size);
 	sh->head = sh->base;
 	for (int i = 0; i < dshm_entries(s); i++)
 		if (dshm_shard_of_slot(s, i) == sh_idx)
@@ -202,6 +205,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 
 	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	sh->size = saved_sh_size;
+	*ring_cap(sh_idx) = saved_cap;
 	sh->head = sh->base;
 	for (int i = 0; i < dshm_entries(s); i++)
 		if (dshm_shard_of_slot(s, i) == sh_idx)

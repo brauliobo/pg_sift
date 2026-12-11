@@ -34,6 +34,7 @@ int			sift_test_col_dict_shared = 0;
 
 static Dshm *dshm;
 static Size pending_ring_bytes;
+static DshmRingHdr *ring_hdr;
 static char *ring;
 static bool dshm_failed,
 			ring_failed;
@@ -122,6 +123,10 @@ dshm_init(SIFT_DSM_INIT_ARGS)
 	Size		per_shard = (pending_ring_bytes / (Size) ns) & ~(Size) (DSHM_ALIGN - 1);
 	DshmRingLink *links;
 
+	/* a page of the ring that is given back holds the records of one shard */
+	if (ns > 1)
+		per_shard = TYPEALIGN_DOWN(SIFT_SHM_ARENA_STEP, per_shard);
+
 	memset(s, 0, dir_bytes(nb));
 	s->size = per_shard * (Size) ns;
 	s->nbuckets = nb;
@@ -164,6 +169,11 @@ dshm_init(SIFT_DSM_INIT_ARGS)
 static void
 ring_init(SIFT_DSM_INIT_ARGS)
 {
+	DshmRingHdr *h = ptr;
+
+	sift_shm_arena_init(&h->arena, ptr, DSHM_RING_AT, DSHM_RING_AT + dshm->size);
+	for (int i = 0; i < DSHM_RING_SHARDS; i++)
+		h->cap[i] = h->arena.paged ? 0 : dshm->shard[i].size;
 	pg_write_barrier();
 	dshm->ring_ready = true;
 }
@@ -196,9 +206,30 @@ ring_get(Dshm *s)
 		return true;
 	if (ring_failed || (IsInParallelMode() && !s->ring_ready))
 		return false;
-	ring = sift_dsm_attach(DSHM_RING_NAME, s->size, ring_init, &ring_failed,
-						   "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", false);
-	return ring != NULL;
+	ring_hdr = sift_dsm_attach_arena(DSHM_RING_NAME, DSHM_RING_AT + s->size, DSHM_RING_AT, ring_init, &ring_failed,
+									 "the parsed dictionaries of the column indexes", "sift.shared_cache_kb", false);
+	if (ring_hdr == NULL)
+		return false;
+	ring = (char *) ring_hdr + DSHM_RING_AT;
+	return true;
+}
+
+Size *
+ring_cap(int sh_idx)
+{
+	return &ring_hdr->cap[sh_idx];
+}
+
+SiftShmArena *
+ring_arena(void)
+{
+	return &ring_hdr->arena;
+}
+
+char *
+ring_at(Size off)
+{
+	return ring + off;
 }
 
 bool
@@ -244,7 +275,7 @@ bucket(Dshm *s, const DictKey *k)
 	return &s->dir[bucket_idx(s, k) * DSHM_WAYS];
 }
 
-static LWLock *
+LWLock *
 bucket_lock_of(Dshm *s, int slot)
 {
 	return &dshm_buckets(s)[slot / DSHM_WAYS].lock.lock;
@@ -497,168 +528,6 @@ sift_dictshm_read_cached(const DictKey *k, MemoryContext parent)
 	return read_dict(k, parent, true);
 }
 
-/* ---------- O(1) intrusive per-shard ring list (zero memmove) ---------- */
-
-void
-ord_drop(Dshm *s, int slot)
-{
-	DshmRingLink *links = dshm_links(s);
-	DshmRingLink *lk = &links[slot];
-	DshmRingShard *sh;
-
-	if (!lk->linked)
-		return;
-	sh = &s->shard[dshm_shard_of_slot(s, slot)];
-	if (lk->prev >= 0)
-		links[lk->prev].next = lk->next;
-	else
-		sh->list_head = lk->next;
-	if (lk->next >= 0)
-		links[lk->next].prev = lk->prev;
-	else
-		sh->list_tail = lk->prev;
-	lk->prev = lk->next = -1;
-	lk->linked = false;
-}
-
-static void
-ord_add(Dshm *s, DshmRingShard *sh, int slot, uint64 gen)
-{
-	DshmRingLink *links = dshm_links(s);
-	DshmRingLink *lk = &links[slot];
-
-	Assert(!lk->linked);
-	lk->gen = gen;
-	lk->prev = sh->list_tail;
-	lk->next = -1;
-	lk->linked = true;
-	if (sh->list_tail >= 0)
-		links[sh->list_tail].next = slot;
-	else
-		sh->list_head = slot;
-	sh->list_tail = slot;
-}
-
-static inline bool
-dshm_range_overlaps(Size a_off, Size a_len, Size b_off, Size b_len)
-{
-	return a_off < b_off + b_len && b_off < a_off + a_len;
-}
-
-/*
- * Check pinned records and active flights overlapping [at, at + len) inside shard `sh`.
- * Walks from sh->list_head and stops early once entries are past at + len in the current/previous wrap.
- */
-static Size
-ring_busy_until(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen)
-{
-	DshmRingLink *links = dshm_links(s);
-	Size		next = 0;
-
-	for (int cur = sh->list_head; cur >= 0; cur = links[cur].next)
-	{
-		DshmEnt    *e = &s->dir[cur];
-
-		if (links[cur].gen == alloc_gen)
-			break;
-		if (links[cur].gen + 1 == alloc_gen && e->off >= at + len)
-			break;
-		if (ent_state(e) != E_FREE && dshm_range_overlaps(e->off, e->len, at, len) &&
-			(ent_state(e) == E_INFLIGHT || pg_atomic_read_u32(&e->pins) > 0))
-			next = Max(next, e->off + e->len);
-	}
-	for (int i = 0; i < DSHM_FLIGHT; i++)
-		if (sh->flight[i].len > 0 && dshm_range_overlaps(sh->flight[i].off, sh->flight[i].len, at, len))
-			next = Max(next, sh->flight[i].off + sh->flight[i].len);
-	return next;
-}
-
-static Size
-ring_evict(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen, int *evicted)
-{
-	DshmRingLink *links = dshm_links(s);
-
-	for (int cur = sh->list_head; cur >= 0;)
-	{
-		int			nxt = links[cur].next;
-		DshmEnt    *e = &s->dir[cur];
-		LWLock	   *lock = bucket_lock_of(s, cur);
-		Size		pinned_until = 0;
-
-		if (links[cur].gen == alloc_gen)
-			break;
-		if (links[cur].gen + 1 == alloc_gen && e->off >= at + len)
-			break;
-		if (ent_state(e) == E_FREE)
-		{
-			ord_drop(s, cur);
-			cur = nxt;
-			continue;
-		}
-		if (!dshm_range_overlaps(e->off, e->len, at, len))
-		{
-			cur = nxt;
-			continue;
-		}
-		LWLockAcquire(lock, LW_EXCLUSIVE);
-		if (ent_state(e) == E_INFLIGHT || pg_atomic_read_u32(&e->pins) > 0)
-			pinned_until = e->off + e->len;
-		else
-		{
-			*evicted += ent_state(e) == E_LIVE;
-			ent_mark(e, E_FREE);
-		}
-		LWLockRelease(lock);
-		if (pinned_until > 0)
-			return pinned_until;
-		ord_drop(s, cur);
-		cur = nxt;
-	}
-	return 0;
-}
-
-bool
-ring_take(Dshm *s, int sh_idx, Size len, Size *off, int *flight, int *evicted)
-{
-	DshmRingShard *sh = &s->shard[sh_idx];
-	Size		end_lim = sh->base + sh->size;
-	bool		wrapped = sh->head + len > end_lim;
-	Size		at = wrapped ? sh->base : sh->head;
-	uint64		gen = sh->wrap_gen + (wrapped ? 1 : 0);
-	int			slot = -1;
-
-	if (len > sh->size)
-		return false;
-	for (int tries = 0; tries < DSHM_TRIES; tries++)
-	{
-		Size		next = ring_busy_until(s, sh, at, len, gen);
-
-		if (next == 0)
-			next = ring_evict(s, sh, at, len, gen, evicted);
-		if (next == 0)
-			break;
-		at = TYPEALIGN(DSHM_ALIGN, next);
-		if (at + len > end_lim)
-		{
-			at = sh->base;
-			gen++;
-		}
-		if (tries == DSHM_TRIES - 1)
-			return false;
-	}
-	for (int i = 0; i < DSHM_FLIGHT && slot < 0; i++)
-		if (sh->flight[i].len == 0)
-			slot = i;
-	if (slot < 0)
-		return false;
-	sh->flight[slot] = (DshmFlight) {.off = at,.len = len};
-	sh->head = at + len;
-	sh->wrap_gen = gen;
-	*off = at;
-	*flight = slot;
-	return true;
-}
-
 static DshmEnt *
 ent_with(Dshm *s, const DictKey *k, uint32 flags)
 {
@@ -694,7 +563,7 @@ admit(Dshm *s, DshmRingShard *sh, const DictKey *k, Size len)
 	uint32		hash = hash_bytes((const unsigned char *) k, sizeof(*k));
 	DshmBucket *policy = &dshm_buckets(s)[hash % (uint32) s->nbuckets];
 	DshmEnt    *b = bucket(s, k);
-	Size		end_lim = sh->base + sh->size;
+	Size		end_lim = sh->base + *ring_cap((int) (sh - s->shard));
 	bool		wrapped = sh->head + len > end_lim;
 	Size		at = wrapped ? sh->base : sh->head;
 	uint64		gen = sh->wrap_gen + (wrapped ? 1 : 0);
@@ -842,6 +711,8 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 		LWLockRelease(&sh->lock.lock);
 		return SIFT_DICTSHM_DEFERRED;
 	}
+	ring_fit(s, sh_idx);
+	ring_grow(s, sh_idx, l.total);
 	if (!admit(s, sh, k, l.total) || !ring_take(s, sh_idx, l.total, &off, &flight, &evicted))
 	{
 		LWLockRelease(&sh->lock.lock);
@@ -886,6 +757,44 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 	LWLockRelease(&sh->lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_DICT, evicted);
 	return SIFT_DICTSHM_KEPT;
+}
+
+/* The ring of the server, mapped where this backend has not used it yet: NULL where there is none */
+static Dshm *
+ring_find(void)
+{
+	if (dshm == NULL && !dshm_failed && (dshm = sift_dsm_find(DSHM_NAME, NULL)) != NULL)
+		sift_tranche_register(dshm->tranche, DSHM_TRANCHE);
+	if (dshm == NULL || !dshm->ring_ready)
+		return NULL;
+	if (ring == NULL && !ring_failed && (ring_hdr = sift_dsm_find(DSHM_RING_NAME, NULL)) != NULL)
+		ring = (char *) ring_hdr + DSHM_RING_AT;
+	return ring != NULL ? dshm : NULL;
+}
+
+/* The evictor of the ledger: the shards whose lock is free give back the tails of their rings, the oldest records first where the head is past them */
+static Size
+dictshm_evict(SiftShmPoolId pool, Size want)
+{
+	static int	next_shard;
+	Dshm	   *s;
+	Size		freed = 0;
+
+	if ((pool != SIFT_SHM_COL_DICT && pool != SIFT_SHM_NPOOL) || (s = ring_find()) == NULL || !ring_hdr->arena.paged)
+		return 0;
+	for (int i = 0; i < s->nshards && freed < want; i++)
+	{
+		int			sh_idx = next_shard++ & (s->nshards - 1);
+		LWLock	   *lock = &s->shard[sh_idx].lock.lock;
+		Size		cap;
+
+		if (!LWLockConditionalAcquire(lock, LW_EXCLUSIVE))
+			continue;
+		cap = *ring_cap(sh_idx);
+		freed += ring_cut(s, sh_idx, cap > want - freed ? TYPEALIGN_DOWN(SIFT_SHM_ARENA_STEP, cap - (want - freed)) : 0);
+		LWLockRelease(lock);
+	}
+	return freed;
 }
 
 bool
@@ -954,4 +863,5 @@ void
 sift_dictshm_init(void)
 {
 	sift_shm_manifest_register_invalidator(sift_dictshm_invalidate_rel, sift_dictshm_invalidate_db);
+	sift_shm_register_evictor(dictshm_evict);
 }

@@ -13,6 +13,7 @@
 #include "storage/lwlock.h"
 
 #include "core/cmp.h"
+#include "core/shm/arena.h"
 #include "core/shm/budget.h"
 #include "core/shm/manifest.h"
 #include "core/shm/dsmreg.h"
@@ -27,7 +28,7 @@
 #define LSHM_FLIGHTS		16
 #define LSHM_TICK_LAG		64
 #define LSHM_MAGIC			0x4C534832
-#define LSHM_NAME			"sift_col_leaf_stats_7"
+#define LSHM_NAME			"sift_col_leaf_stats_8"
 #define LSHM_TRANCHE		"SiftLeafShm"
 
 typedef struct LshmEnt
@@ -67,6 +68,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) LshmShard
 	LWLockPadded write_lock;
 	Size		base;
 	Size		size;
+	Size		cap;			/* the bytes from base its pool holds: the records lie below base + cap */
 	Size		head;
 	Size		used_bytes;
 	uint64		wrap_gen;
@@ -86,6 +88,7 @@ typedef struct LshmRingLink
 
 typedef struct Lshm
 {
+	SiftShmArena arena;
 	int			tranche;
 	int			nshards;		/* 1..LSHM_RING_SHARDS (power of two) */
 	Size		size;
@@ -95,8 +98,10 @@ typedef struct Lshm
 	LshmCount	count[LSHM_COUNTS];
 	LshmRingLink link[LSHM_DIR];
 	LshmEnt		dir[LSHM_DIR] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-	char		data[FLEXIBLE_ARRAY_MEMBER];
 }			Lshm;
+
+/* the records start on a page of their own: their pages are charged as the shards grow into them */
+#define LSHM_DATA_AT		TYPEALIGN(SIFT_SHM_ARENA_STEP, sizeof(Lshm))
 
 typedef struct LshmHdr
 {
@@ -112,6 +117,12 @@ typedef struct LshmHdr
 
 static Lshm *lshm;
 static bool lshm_failed;
+
+static char *
+lshm_data(Lshm *s)
+{
+	return (char *) s + LSHM_DATA_AT;
+}
 
 static int
 lshm_bucket_idx(RelFileNumber rel)
@@ -164,11 +175,12 @@ static void
 lshm_init(SIFT_DSM_INIT_ARGS)
 {
 	Lshm	   *s = ptr;
-	Size		total = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF) - offsetof(Lshm, data);
+	Size		total = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF) - LSHM_DATA_AT;
 	int			ns = lshm_shard_count(total);
-	Size		per_shard = total / (Size) ns;
+	Size		per_shard = ns > 1 ? TYPEALIGN_DOWN(SIFT_SHM_ARENA_STEP, total / (Size) ns) : total;
 
-	memset(s, 0, offsetof(Lshm, data));
+	memset(s, 0, sizeof(Lshm));
+	sift_shm_arena_init(&s->arena, ptr, LSHM_DATA_AT, LSHM_DATA_AT + total);
 	s->tranche = sift_tranche_new(LSHM_TRANCHE);
 	s->nshards = ns;
 	s->size = total;
@@ -180,6 +192,7 @@ lshm_init(SIFT_DSM_INIT_ARGS)
 		LWLockInitialize(&sh->write_lock.lock, s->tranche);
 		sh->base = i < ns ? (Size) i * per_shard : 0;
 		sh->size = i < ns ? per_shard : 0;
+		sh->cap = s->arena.paged ? 0 : sh->size;
 		sh->head = sh->base;
 		sh->wrap_gen = 1;
 		sh->list_head = -1;
@@ -207,12 +220,12 @@ lshm_get(void)
 {
 	Size		bytes = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);
 
-	if (bytes <= offsetof(Lshm, data) || lshm_failed)
+	if (bytes <= LSHM_DATA_AT || lshm_failed)
 		return NULL;
 	if (lshm == NULL)
 	{
-		lshm = sift_dsm_attach(LSHM_NAME, bytes, lshm_init, &lshm_failed,
-							   "the statistics of the column indexes", "sift.shared_cache_kb", false);
+		lshm = sift_dsm_attach_arena(LSHM_NAME, bytes, LSHM_DATA_AT, lshm_init, &lshm_failed,
+									 "the statistics of the column indexes", "sift.shared_cache_kb", false);
 		if (lshm != NULL)
 			sift_tranche_register(lshm->tranche, LSHM_TRANCHE);
 	}
@@ -329,7 +342,7 @@ lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, char *buf,
 	if (lshm_find(s, rel, scope, kind, &stamp, &hit) && lshm_hit_fits(s, &hit))
 	{
 		rec = hit.len <= cap ? buf : palloc(hit.len);
-		memcpy(rec, s->data + hit.off, hit.len);
+		memcpy(rec, lshm_data(s) + hit.off, hit.len);
 	}
 	LWLockRelease(&sh->write_lock.lock);
 	if (rec == NULL)
@@ -578,6 +591,95 @@ lshm_fly(LshmShard *sh, Size off, Size len)
 	return free_idx;
 }
 
+/* The charged room of the shard grows a step at a time to the end of a record of len after the head; the ring wraps where the pool has no more room. Under the write lock */
+static void
+lshm_grow(Lshm *s, LshmShard *sh, Size len)
+{
+	Size		want = Min(TYPEALIGN(SIFT_SHM_ARENA_STEP, sh->head + len - sh->base), sh->size);
+
+	if (sh->head + len <= sh->base + sh->size && sh->cap < want &&
+		sift_shm_arena_grow(&s->arena, SIFT_SHM_COL_LEAF, lshm_data(s) + sh->base + sh->cap, want - sh->cap))
+		sh->cap = want;
+}
+
+/*
+ * The records of the shard that end past base + keep go, but those being copied in, and the pages past the last record kept go back to the pool; the head wraps where it was
+ * past them. Under the write lock. The bytes given back
+ */
+static Size
+lshm_cut(Lshm *s, LshmShard *sh, Size keep)
+{
+	Size		end = sh->base + keep;
+	Size		new_cap,
+				old_cap = sh->cap;
+	int			evicted = 0;
+
+	for (int i = 0; i < LSHM_FLIGHTS; i++)
+		if (sh->flight[i].len > 0)
+			end = Max(end, sh->flight[i].off + sh->flight[i].len);
+	for (int cur = sh->list_head; cur >= 0;)
+	{
+		int			nxt = s->link[cur].next;
+		LshmEnt    *e = &s->dir[cur];
+
+		if (e->off + e->len > end)
+		{
+			if (s->link[cur].inflight)
+				end = e->off + e->len;
+			else
+			{
+				lshm_free(s, sh, cur);
+				evicted++;
+			}
+		}
+		cur = nxt;
+	}
+	new_cap = Min(TYPEALIGN(SIFT_SHM_ARENA_STEP, end - sh->base), old_cap);
+	if (sh->head > sh->base + new_cap)
+	{
+		sh->head = sh->base;
+		sh->wrap_gen++;
+	}
+	sift_shm_note_eviction(SIFT_SHM_COL_LEAF, evicted);
+	sh->cap = new_cap;
+	return sift_shm_arena_cut(&s->arena, SIFT_SHM_COL_LEAF, lshm_data(s) + sh->base + new_cap, old_cap - new_cap);
+}
+
+/* A pool over its share (the limit was lowered under it) is given back from the tail of the ring that writes. Under the write lock */
+static void
+lshm_fit(Lshm *s, LshmShard *sh)
+{
+	Size		over = s->arena.paged ? sift_shm_pool_over(SIFT_SHM_COL_LEAF) : 0;
+
+	if (over > 0)
+		lshm_cut(s, sh, sh->cap > over ? TYPEALIGN_DOWN(SIFT_SHM_ARENA_STEP, sh->cap - over) : 0);
+}
+
+/* The evictor of the ledger: the shards whose lock is free give back the tails of their rings */
+static Size
+lshm_evict(SiftShmPoolId pool, Size want)
+{
+	static int	next_shard;
+	Size		freed = 0;
+
+	if (pool != SIFT_SHM_COL_LEAF && pool != SIFT_SHM_NPOOL)
+		return 0;
+	if (lshm == NULL && !lshm_failed && (lshm = sift_dsm_find(LSHM_NAME, NULL)) != NULL)
+		sift_tranche_register(lshm->tranche, LSHM_TRANCHE);
+	if (lshm == NULL || !lshm->arena.paged)
+		return 0;
+	for (int i = 0; i < lshm->nshards && freed < want; i++)
+	{
+		LshmShard  *sh = &lshm->shard[next_shard++ & (lshm->nshards - 1)];
+
+		if (!LWLockConditionalAcquire(&sh->write_lock.lock, LW_EXCLUSIVE))
+			continue;
+		freed += lshm_cut(lshm, sh, sh->cap > want - freed ? TYPEALIGN_DOWN(SIFT_SHM_ARENA_STEP, sh->cap - (want - freed)) : 0);
+		LWLockRelease(&sh->write_lock.lock);
+	}
+	return freed;
+}
+
 static void
 lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmHdr h)
 {
@@ -601,10 +703,12 @@ lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmH
 	memcpy(rec, &h, sizeof(h));
 
 	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
-	end_lim = sh->base + sh->size;
+	lshm_fit(s, sh);
+	lshm_grow(s, sh, len);
+	end_lim = sh->base + sh->cap;
 	wrapped = sh->head + len > end_lim;
 	off = wrapped ? sh->base : sh->head;
-	if ((flight = lshm_fly(sh, off, len)) < 0)
+	if (len > sh->cap || (flight = lshm_fly(sh, off, len)) < 0)
 	{
 		LWLockRelease(&sh->write_lock.lock);
 		return;
@@ -635,7 +739,7 @@ lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmH
 	s->link[slot].inflight = true;
 	LWLockRelease(&sh->write_lock.lock);
 
-	memcpy(s->data + off, rec, len);
+	memcpy(lshm_data(s) + off, rec, len);
 
 	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
 	sh->flight[flight].len = 0;
@@ -759,4 +863,5 @@ void
 sift_col_leafshm_init(void)
 {
 	sift_shm_manifest_register_invalidator(sift_col_leafshm_invalidate_rel, sift_col_leafshm_invalidate_db);
+	sift_shm_register_evictor(lshm_evict);
 }

@@ -12,6 +12,7 @@
 #include "test/common/bench.h"
 
 #include "core/shm/dsmreg.c"
+#include "core/shm/arena.c"
 
 #include "test/common/check.h"
 

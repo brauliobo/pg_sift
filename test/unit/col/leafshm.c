@@ -17,10 +17,12 @@
 #include "test/common/bench.h"
 
 #include "col/leafshm.c"
+#include "core/shm/arena.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
 Oid			MyDatabaseId = 5;
+int			dynamic_shared_memory_type = DSM_IMPL_MMAP;
 sigjmp_buf *PG_exception_stack;
 
 /* What errfinish does in the server: the error goes to the innermost PG_TRY */
@@ -40,11 +42,11 @@ static void (*in_copy) (void);
 Size
 sift_shm_pool_bytes(SiftShmPoolId pool)
 {
-	return offsetof(Lshm, data) + pool_bytes;
+	return LSHM_DATA_AT + pool_bytes;
 }
 
 void *
-sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *setting, bool fail)
+sift_dsm_attach_arena(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *setting, bool fail)
 {
 	return stub_segment(size, init);
 }
@@ -143,7 +145,7 @@ entries_whole(void)
 	for (int i = 0; i < LSHM_DIR; i++)
 	{
 		const LshmEnt *e = &lshm->dir[i];
-		const char *rec = lshm->data + e->off;
+		const char *rec = lshm_data(lshm) + e->off;
 
 		if (!e->used)
 			continue;

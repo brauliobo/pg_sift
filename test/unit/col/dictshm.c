@@ -13,6 +13,8 @@
 #include "test/common/bench.h"
 
 #include "col/dictshm/dictshm.c"
+#include "col/dictshm/ring.c"
+#include "core/shm/arena.c"
 
 #include "test/unit/core/shm/stub_lwlock.h"
 
@@ -58,6 +60,12 @@ sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, con
 	if (ring_seg == NULL)
 		ring_seg = stub_segment(size, init);
 	return ring_seg;
+}
+
+void *
+sift_dsm_attach_arena(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *setting, bool fail)
+{
+	return sift_dsm_attach(name, size, init, failed, what, setting, fail);
 }
 
 void *

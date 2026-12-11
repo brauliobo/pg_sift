@@ -1,7 +1,7 @@
 /*
  * core/shm/budget.h - the one budget of the dynamic shared memory the extension keeps for all the backends of a server.
  *
- * sift.shared_cache_kb (server-wide, postgresql.conf) caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares.
+ * sift.shared_cache_kb (server-wide, postgresql.conf) caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares and charged for the pages they touch (core/shm/arena.h).
  * Reservations are charged to their pool's share and the common limit, including fixed DSM segments.
  * A backend takes small requests (under SIFT_SHM_BATCH_BYTES) from a credit it draws from the ledger a batch at a time: they touch no shared counter, and the credit goes back at the end of the transaction or backend exit.
  */
@@ -68,6 +68,8 @@ extern void sift_shm_release_shared(SiftShmPoolId pool, Size bytes);
 /* what the ledger holds: the bytes of a pool or of all of them, credits of the backends included */
 extern Size sift_shm_pool_used(SiftShmPoolId pool);
 extern Size sift_shm_total_bytes(void);
+/* what a pool holds past its share: the limit was lowered under it */
+extern Size sift_shm_pool_over(SiftShmPoolId pool);
 
 /* what a pool of the ledger reports (sift.shared_memory_pools): ledger is false when the ledger could not be had (the directory of the shared memory is full) and the counters are 0 */
 typedef struct SiftShmPoolStat
@@ -101,6 +103,15 @@ sift_shm_fixed_pool(const char *name)
 	if (strncmp(name, "sift_uniq_bloom", 15) == 0 && (name[15] == '\0' || name[15] == '_'))
 		return SIFT_SHM_MANIFEST;
 	return SIFT_SHM_NPOOL;
+}
+
+/* The fixed tables whose pages are charged as they are touched (core/shm/arena.h): the parsed dictionaries and the leaf statistics */
+static inline bool
+sift_shm_fixed_arena(const char *name)
+{
+	SiftShmPoolId pool = sift_shm_fixed_pool(name);
+
+	return pool == SIFT_SHM_COL_DICT || pool == SIFT_SHM_COL_LEAF;
 }
 
 typedef struct SiftShmPressure

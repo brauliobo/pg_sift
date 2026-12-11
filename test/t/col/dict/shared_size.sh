@@ -29,8 +29,8 @@ backend() {
 segments() { local f n; for f in /dev/shm/PostgreSQL.*; do n=$(wc -c <"$f" 2>/dev/null | tr -d " ") && [[ -n $n ]] && echo "$n $f"; done | sort; true; }
 sized() { segments | awk -v n="$1" '$1 == n' | wc -l; }
 restart() { node_stop primary; node_conf primary "sift.shared_cache_kb = $1"; node_start primary || bail "restart failed"; }
-# the bytes of the ring a backend with SETTING... makes: its share of sift.shared_cache_kb, a multiple of 64 (DSHM_ALIGN)
-ring() { local b; b=$(sql primary "$@" "SELECT configured_bytes FROM sift.shared_memory() WHERE name = 'col_dict'"); echo $(( (b + 63) / 64 * 64 )); }
+# the bytes of the ring a backend with SETTING... makes: its share of sift.shared_cache_kb, a multiple of 64 (DSHM_ALIGN), after the 64 kB of its header (DSHM_RING_AT)
+ring() { local b; b=$(sql primary "$@" "SELECT configured_bytes FROM sift.shared_memory() WHERE name = 'col_dict'"); echo $(( (b + 63) / 64 * 64 + 65536 )); }
 
 # off: the segments this backend maps (its own /proc/self/maps) are the same before and after it reads the dictionary, the caches of planning and the telemetry of the
 # maintenance pacer, which a statement of the aggregate feeds (core/maint/pacer.c), being attached first

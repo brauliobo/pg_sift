@@ -203,6 +203,33 @@ sift_shm_register_evictor(SiftShmEvictFn fn)
 		evictors[nevictors++] = fn;
 }
 
+static Size
+evict_pool(SiftShmPoolId pool, Size want)
+{
+	Size		freed = 0;
+
+	for (int i = 0; i < nevictors && freed < want; i++)
+		freed += evictors[i] (pool, want - freed);
+	return freed;
+}
+
+/* Pressure on the limit is first the pools' that hold more than their share (the limit was lowered) */
+static Size
+evict_over_share(Size want)
+{
+	Size		freed = 0;
+
+	for (int p = 0; p < SIFT_SHM_NPOOL && ledger != NULL && freed < want; p++)
+	{
+		Size		used = pg_atomic_read_u64(&ledger->pool[p].bytes_used);
+		Size		share = sift_shm_pool_bytes((SiftShmPoolId) p);
+
+		if (used > share)
+			freed += evict_pool((SiftShmPoolId) p, Min(used - share, want - freed));
+	}
+	return freed;
+}
+
 Size
 sift_shm_evict(SiftShmPoolId pool, Size want)
 {
@@ -213,8 +240,10 @@ sift_shm_evict(SiftShmPoolId pool, Size want)
 	in_evict_cb = true;
 	PG_TRY();
 	{
-		for (int i = 0; i < nevictors && freed < want; i++)
-			freed += evictors[i] (pool, want - freed);
+		if (pool == SIFT_SHM_NPOOL)
+			freed = evict_over_share(want);
+		if (freed < want)
+			freed += evict_pool(pool, want - freed);
 	}
 	PG_FINALLY();
 	{
@@ -669,6 +698,15 @@ sift_shm_pool_used(SiftShmPoolId pool)
 	if (l == NULL)
 		return 0;
 	return pg_atomic_read_u64(&l->pool[pool].bytes_used);
+}
+
+Size
+sift_shm_pool_over(SiftShmPoolId pool)
+{
+	Size		used = sift_shm_pool_used(pool);
+	Size		share = sift_shm_pool_bytes(pool);
+
+	return used > share ? used - share : 0;
 }
 
 Size

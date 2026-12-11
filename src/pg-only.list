@@ -309,6 +309,7 @@ col/dictcache.c
 col/dictshm/dictshm.c
 col/dictshm/dictshm.h
 col/dictshm/int.h
+col/dictshm/ring.c
 col/dictshm/test.c
 col/f1/acct.c
 col/f1/am.c
@@ -1412,6 +1413,8 @@ core/restrict_test.c
 core/retired.c
 core/ring_test.c
 core/scan_types.h
+core/shm/arena.c
+core/shm/arena.h
 core/shm/block_cache.c
 core/shm/block_cache.h
 core/shm/budget.c

@@ -59,6 +59,8 @@ extern bool sift_shm_first(const char *name, const char *reason);
 /* NULL (and *failed set, so that the backend does not try again) where the table could not be had; `what` names what is not shared, `guc` the setting that turns it off (NULL: none) */
 extern void *sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
 
+/* An arena (core/shm/arena.h): the pages from region on are charged as the table grows into them */
+extern void *sift_dsm_attach_arena(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
 /* The first backend to create the table chooses the size for this library. */
 extern void *sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
 
