@@ -141,7 +141,7 @@ SELECT :fused_parts >= 2 AS multi_part,
        :declined_cnt = 0 AS declined_zero,
        :reread_cnt = 0 AS reread_zero,
        (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_fused_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0 AS dual_excl_active,
-       :fused_temp_bytes <= :fused_parts_bytes * 3 AS temp_bounded_vs_parts;
+       :fused_temp_bytes <= :fused_parts_bytes * 3 + pg_temp.info('facts_fused_idx', 'bytes') * 2 AS temp_bounded_vs_parts;
 
 SELECT sift._test_f2_scope_digest('facts_fused_idx', 0) AS fused_digest,
        pg_temp.newest('facts_fused_idx') AS fused_newest,
@@ -222,7 +222,7 @@ SELECT pg_temp.info('facts_cic_idx', 'fused') = :fused_before_cic + 1 AS cic_fus
        pg_temp.newest('facts_cic_idx') = :'fused_newest' AS cic_rings_match,
        pg_temp.plan_uses_summary(:'q_rollup') AND pg_temp.same_rows(:'q_rollup') AS cic_rollup_ok,
        pg_temp.plan_uses_summary(:'q_bins') AND pg_temp.same_rows(:'q_bins') AS cic_bins_ok,
-       :cic_temp_bytes <= :cic_parts_bytes * 3 AS cic_temp_bounded,
+       :cic_temp_bytes <= :cic_parts_bytes * 3 + pg_temp.info('facts_cic_idx', 'bytes') * 2 AS cic_temp_bounded,
        (SELECT count(*) FROM sift.check('facts_cic_idx', heapallindexed => true)) AS cic_check_problems;
 
 SELECT pg_temp.info('facts_cic_idx', 'fused') AS fused_before_ovf,

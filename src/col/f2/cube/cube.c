@@ -146,9 +146,8 @@ dim_at(const SiftScopeCubeAcc *a, uint32 i)
 	return (SiftScopeDim *) (i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims]);
 }
 
-/* A cube read in key order has its tables ascending: building leaves one append-only and hashed, and reading puts it right (no change to what the cube holds) */
-static void
-sort_dims(const SiftScopeCubeAcc *a)
+void
+sift_scube_sort(const SiftScopeCubeAcc *a)
 {
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		sift_sdim_sort(&a->shape, dim_at(a, i));
@@ -259,7 +258,7 @@ dset_fold(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 d)
 void
 sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
-	sort_dims(src);
+	sift_scube_sort(src);
 	*dst = *src;
 	for (uint32 i = 0; i < ndim_all(src); i++)
 	{
@@ -739,8 +738,8 @@ sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ign
 
 	if (!sift_scope_shape_equal(&s, &b->shape) || a->row_count != b->row_count || (!(ignore & SIFT_SAME_TIME) && a->has_time != b->has_time))
 		return false;
-	sort_dims(a);
-	sort_dims(b);
+	sift_scube_sort(a);
+	sift_scube_sort(b);
 	if (!(ignore & SIFT_SAME_TIME) && a->has_time && (a->time_min != b->time_min || a->time_max != b->time_max))
 		return false;
 	for (uint32 m = 0; m < s.nmeas; m++)

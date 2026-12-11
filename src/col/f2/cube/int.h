@@ -209,6 +209,8 @@ typedef struct SiftTopKOrder
 
 /* Appends the part whose first granule is base (above those before it), allocating in cx */
 extern void sift_topk_order_add(SiftTopKOrder *o, MemoryContext cx, uint32 base, uint32 rank);
+/* sift_newest_cmp, with the ties of time across parts broken by their rank in order (NULL: by granule) */
+extern int	sift_topk_cmp(const SiftTopKOrder *order, const SiftScopeNewest *a, const SiftScopeNewest *b);
 
 /* the ring of a key under construction: a min-heap of the newest depth rows (0: SIFT_SCOPE_TOPK_CAP), its array grown 4, 16, depth as the key gets rows */
 typedef struct SiftTopKHeap
@@ -354,6 +356,8 @@ typedef struct SiftScopePool
 } SiftScopePool;
 
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
+/* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
+extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots);
 extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
 extern bool sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len);
@@ -361,6 +365,8 @@ extern bool sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint6
 extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 off, uint64 len);
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
 extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);
+/* A spilled pool that takes no more bytes writes its last block and keeps no write buffer: it is only read from now on */
+extern void sift_scpool_seal(SiftScopePool *p);
 extern void sift_scpool_close(SiftScopePool *p);
 /* sift_scpool_close in a PG_CATCH after sift_error_take (core/tempfile.h) */
 extern void sift_scpool_close_unwind(SiftScopePool *p);
@@ -602,13 +608,16 @@ extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSourc
 typedef struct SiftMaxHeap
 {
 	uint32		n;
+	uint32		cap;
 	uint32	   *ord;
 	uint32	   *pos;
 	const Size *size;
 	uint64		cmps;			/* comparisons so far: the cost of the moves, to show they are logarithmic */
 } SiftMaxHeap;
 
-extern void sift_mheap_init(SiftMaxHeap *h, uint32 nkeys, const Size *size);
+extern void sift_mheap_init(SiftMaxHeap *h, uint32 cap, const Size *size);
+/* Room for indexes below cap, ordered by size (which the owner moved when it grew it) */
+extern void sift_mheap_grow(SiftMaxHeap *h, uint32 cap, const Size *size);
 extern void sift_mheap_free(SiftMaxHeap *h);
 extern void sift_mheap_set(SiftMaxHeap *h, uint32 k);
 extern void sift_mheap_remove(SiftMaxHeap *h, uint32 k);

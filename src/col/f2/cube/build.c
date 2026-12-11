@@ -9,9 +9,10 @@
  * What a key accumulates is bounded: one open level-1 node (at most SIFT_SCOPE_L1_CAP granules), the running level-2 cube and a ring of
  * SIFT_SCOPE_TOPK_CAP rows. When the accumulators of all keys pass the memory budget the key with the largest open node is flushed (a heap
  * finds it without a scan); when the flushed nodes' month cubes of level 2 are what holds the memory, the least recently touched keys write
- * theirs to a temporary file and read them back when the object is laid out.
+ * theirs to a temporary file and read them back when the object is laid out. When the tree of the build still reaches its budget, between
+ * two granules or two keys of one, the keys go out as a run (build_int.h), so the build holds no more keys than its budget takes.
  */
-/* check-memory: allow-allocs the arrays follow the keys of the pair map, the level-1 nodes and the granules of one build, not the rows of a table */
+/* check-memory: allow-allocs the arrays follow the keys and the level-1 nodes of one run, which the budget bounds, and the parts of one build */
 #include "core/host.h"
 #include "storage/fd.h"
 #include "core/cmp.h"
@@ -73,6 +74,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	for (uint32 r = 1; r < Max(spec->ntopk_rings, 1); r++)
 		SIFT_INVARIANT(spec->extra_leaf[r - 1] >= 0, "scope build: ring %u has no order leaf", r);
 	b->mcxt = cx;
+	b->out_cx = MemoryContextGetParent(cx);
 	b->spec = *spec;
 	b->pm = pm;
 	b->nrings = Max(spec->ntopk_rings, 1);
@@ -82,35 +84,15 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	SIFT_INVARIANT(!(spec->flags & SIFT_SMETA_MULTISET) || !(spec->flags & SIFT_SMETA_CLUSTERED), "scope build: a multiset scope is not clustered");
 	SIFT_INVARIANT(!(spec->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) || spec->null_filter_leaf >= 0, "scope build: a null filter on leaf %d", spec->null_filter_leaf);
 	b->spec.flags = b->nrings > 1 ? b->spec.flags | SIFT_SMETA_MULTI_TOPK : b->spec.flags & ~SIFT_SMETA_MULTI_TOPK;
-	if (b->spec.flags & SIFT_SMETA_CLUSTERED)
-		sift_homes_init(&b->homes, cx);
 	b->budget = spec->mem_budget > 0 ? spec->mem_budget : SIFT_SCOPE_BUILD_MEM_DEF;
-	b->acc = MemoryContextAllocZero(cx, sizeof(KeyAcc *) * Max(pm->nkeys, 1));
-	b->slot_of_key = MemoryContextAlloc(cx, sizeof(uint32) * Max(pm->nkeys, 1));
-	memset(b->slot_of_key, 0xFF, sizeof(uint32) * Max(pm->nkeys, 1));
-	b->open_size = MemoryContextAllocZero(cx, sizeof(Size) * Max(pm->nkeys, 1));
-	b->l2m_size = MemoryContextAllocZero(cx, sizeof(Size) * Max(pm->nkeys, 1));
-	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
-		uint64		pool_limit = spec->pool_limit != 0 ? spec->pool_limit : sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
-
-		sift_scpool_init(&b->l0pool, cx, pool_limit);
-		sift_scpool_init(&b->l1pool, cx, pool_limit);
-		sift_mheap_init(&b->open, pm->nkeys, b->open_size);
-		sift_mheap_init(&b->open_small, pm->nkeys, b->open_size);
-		sift_mheap_init(&b->l2m_heap, pm->nkeys, b->l2m_size);
-		if (spec->flags & SIFT_SMETA_ENTITY_MONTH)
-		{
-			b->em = sift_em_begin(cx, spec->shape, spec->bin_cut, b->budget / 4, spec->nrows);
-			if (spec->em_dropped != NULL)
-				sift_em_set_abort(b->em, spec->em_dropped);
-		}
-		MemoryContextSwitchTo(old);
-	}
+	sift_mem_init_sub(&b->mem, "scope_build", cx, false, b->budget);
 	b->reset_cb.func = sift_scope_build_reset_cb;
 	b->reset_cb.arg = b;
 	MemoryContextRegisterResetCallback(cx, &b->reset_cb);
 	sift_sdict_init(&b->dict, cx);
+	b->gran_cx = sift_mem_allocset_create(cx, "scope summary build granule");
+	b->run_cx = sift_mem_allocset_create(cx, "scope summary build run");
+	sift_sbld_run_begin(b);
 	return b;
 }
 
@@ -123,7 +105,7 @@ sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules)
 	if (b->nparts == b->cap_parts)
 	{
 		b->cap_parts = b->cap_parts == 0 ? 16 : b->cap_parts * 2;
-		b->parts = b->parts == NULL ? palloc(sizeof(*b->parts) * b->cap_parts) : repalloc(b->parts, sizeof(*b->parts) * b->cap_parts);
+		b->parts = b->parts == NULL ? MemoryContextAlloc(b->mcxt, sizeof(*b->parts) * b->cap_parts) : repalloc(b->parts, sizeof(*b->parts) * b->cap_parts);
 	}
 	b->parts[b->nparts++] = (SiftScopePartMapEntry) {part_gen, base, ngranules};
 	b->total_granules += ngranules;
@@ -218,31 +200,48 @@ key_takes(const SiftScopeBuild *b, uint32 ord, uint32 gidx)
  * 1. Level-1 nodes
  * ------------------------------------------------------------------------- */
 
+/* Room for one more key in the arrays the run indexes by key */
+static void
+keys_grow(SiftScopeBuild *b)
+{
+	const uint32 cap = b->capkeys * 2;
+
+	b->keys = repalloc(b->keys, sizeof(KeyAcc *) * cap);
+	b->open_size = repalloc0(b->open_size, sizeof(Size) * b->capkeys, sizeof(Size) * cap);
+	b->l2m_size = repalloc0(b->l2m_size, sizeof(Size) * b->capkeys, sizeof(Size) * cap);
+	sift_mheap_grow(&b->open, cap, b->open_size);
+	sift_mheap_grow(&b->open_small, cap, b->open_size);
+	sift_mheap_grow(&b->l2m_heap, cap, b->l2m_size);
+	b->capkeys = cap;
+}
+
 static KeyAcc *
 key_acc(SiftScopeBuild *b, uint32 ord)
 {
-	KeyAcc	   *k = b->acc[ord];
+	bool		found;
+	KeyIndexEntry *e = key_index_insert(b->key_index, ord, &found);
+	KeyAcc	   *k;
 
-	if (k == NULL)
-	{
-		SiftScopeShape sh = b->spec.shape;
-
-		k = b->acc[ord] = palloc0(sizeof(*k));
-		/* MEM[MEM-SCOPE-09]: key ring heap headers only until a row arrives (nrings * 24 B; was 1,040 B) */
-		k->ring = palloc0(sizeof(SiftTopKHeap) * b->nrings);
-		for (uint32 q = 0; q < b->nrings; q++)
-			k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
-		k->ord = ord;
-		k->scope_key = b->pm->scope_keys[ord];
-		k->spill.file = -1;
-		sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
-		sift_scube_init(&k->l2_all, sh);
-		sift_smonth_init(&k->l1_months);
-		sift_smonth_init(&k->l2_months);
-		sift_sday_init(&k->l1_days);
-		sift_sday_init(&k->l2_days);
-		b->nactive++;
-	}
+	if (found)
+		return b->keys[e->idx];
+	if (b->nactive == b->capkeys)
+		keys_grow(b);
+	e->idx = b->nactive++;
+	k = b->keys[e->idx] = palloc0(sizeof(*k));
+	k->idx = e->idx;
+	/* MEM[MEM-SCOPE-09]: key ring heap headers only until a row arrives (nrings * 24 B; was 1,040 B) */
+	k->ring = palloc0(sizeof(SiftTopKHeap) * b->nrings);
+	for (uint32 q = 0; q < b->nrings; q++)
+		k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
+	k->ord = ord;
+	k->scope_key = b->pm->scope_keys[ord];
+	k->spill.file = -1;
+	sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
+	sift_scube_init(&k->l2_all, b->spec.shape);
+	sift_smonth_init(&k->l1_months);
+	sift_smonth_init(&k->l2_months);
+	sift_sday_init(&k->l1_days);
+	sift_sday_init(&k->l2_days);
 	return k;
 }
 static void
@@ -469,7 +468,7 @@ static void
 close_ref(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->nrefs == SIFT_SCOPE_L1_CAP)
-		sift_sbld_flush_l1(b, k, b->open_live > b->budget / 2);
+		sift_sbld_flush_l1(b, k, b->open_live > sift_sbld_acc_budget(b) / 2);
 	sift_sbld_account(b, k);
 }
 
@@ -586,14 +585,18 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 				stored = gc.all;
 				if (gc.map != NULL)
 				{
+					MemoryContext old = MemoryContextSwitchTo(b->gran_cx);
+
 					sift_scube_init(&remapped, gc.all->shape);
 					sift_scube_merge(&remapped, gc.all, gc.map);
 					stored = &remapped;
+					MemoryContextSwitchTo(old);
 				}
 			}
 			if (single && em_want(b, gidx))
 				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
+		sift_sbld_cut_if_full(b);
 		k = key_acc(b, owners[i]);
 		if (sift_sbld_l1_meas_only(b))
 		{
@@ -690,12 +693,12 @@ typedef struct Slot
 } Slot;
 
 static void
-slot_push(uint32 **arr, uint32 *n, uint32 *cap, uint32 r)
+slot_push(MemoryContext cx, uint32 **arr, uint32 *n, uint32 *cap, uint32 r)
 {
 	if (*n == *cap)
 	{
 		*cap = *cap == 0 ? 64 : *cap * 2;
-		*arr = *arr == NULL ? palloc(*cap * sizeof(uint32)) : repalloc(*arr, *cap * sizeof(uint32));
+		*arr = *arr == NULL ? MemoryContextAlloc(cx, *cap * sizeof(uint32)) : repalloc(*arr, *cap * sizeof(uint32));
 	}
 	(*arr)[(*n)++] = r;
 }
@@ -706,6 +709,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 {
 	SiftScopeRows rows;
 	const SiftScopeDictMap *map = NULL;
+	key_index_hash *slot_of = key_index_create(b->gran_cx, KEYS_INIT, NULL);
 	Slot	   *slots = NULL;
 	uint32		ns = 0,
 				capslots = 0;
@@ -745,40 +749,44 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		for (uint64 i = lo; i < hi; i++)
 		{
 			uint32		ord = b->pm->key_ordinals[i];
+			KeyIndexEntry *e;
+			bool		found;
 			Slot	   *s;
 
 			if (ord == skip_ord || !key_takes(b, ord, gidx))
 				continue;
-			if (b->slot_of_key[ord] == UINT32_MAX)
+			e = key_index_insert(slot_of, ord, &found);
+			if (!found)
 			{
 				if (ns == capslots)
 				{
 					capslots = capslots == 0 ? 8 : capslots * 2;
-					slots = slots == NULL ? palloc(capslots * sizeof(Slot)) : repalloc(slots, capslots * sizeof(Slot));
+					slots = slots == NULL ? MemoryContextAlloc(b->gran_cx, capslots * sizeof(Slot)) : repalloc(slots, capslots * sizeof(Slot));
 				}
-				b->slot_of_key[ord] = ns;
+				e->idx = ns;
 				slots[ns++] = (Slot) {ord, 0, 0, NULL, 0, 0, NULL};
 			}
-			s = &slots[b->slot_of_key[ord]];
+			s = &slots[e->idx];
 			if (excl)
-				slot_push(&s->excl_rows, &s->nexcl, &s->capexcl, r);
+				slot_push(b->gran_cx, &s->excl_rows, &s->nexcl, &s->capexcl, r);
 			else
-				slot_push(&s->rows, &s->n, &s->cap, r);
+				slot_push(b->gran_cx, &s->rows, &s->n, &s->cap, r);
 		}
 	}
 	for (uint32 si = 0; si < ns; si++)
 	{
 		Slot	   *s = &slots[si];
-		KeyAcc	   *k = key_acc(b, s->ord);
+		KeyAcc	   *k;
 		SiftScopeCubeAcc thin;
 		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
 		const bool stored = b->spec.store_l0 || (s->n != h->nrows && s->n >= sift_scope_min_slice_rows(h->nrows));
 		const bool independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
 
+		sift_sbld_cut_if_full(b);
+		k = key_acc(b, s->ord);
 		if (independent)
 			sift_sbld_flush_l1(b, k, false);
 
-		b->slot_of_key[s->ord] = UINT32_MAX;
 		sift_scube_init(&thin, b->spec.shape);
 		if (s->nexcl > 0)
 		{
@@ -911,6 +919,8 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 
 	CHECK_FOR_INTERRUPTS();
 	memset(&h, 0, sizeof(h));
+	MemoryContextReset(b->gran_cx);
+	b->in_granule = true;
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;
 	if (h.nrows > 0 && (b->spec.flags & SIFT_SMETA_CLUSTERED_PP))
@@ -986,5 +996,8 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		granule_cut(b, src, gidx, &h, UINT32_MAX);
 	}
 	sift_sbld_evict_if_over(b);
+	b->run_granules++;
+	b->in_granule = false;
+	sift_sbld_cut_if_full(b);
 	OUT_BUILD();
 }

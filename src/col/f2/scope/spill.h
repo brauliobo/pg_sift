@@ -4,13 +4,16 @@
 #include "core/host.h"
 
 #define SIFT_SCOPE_SPILL_BLK (64 * 1024)
-#define SIFT_SCOPE_SPILL_SLOTS 8
+#define SIFT_SCOPE_SPILL_SLOTS 32
+#define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 8
 
 typedef struct SiftScopeSpill
 {
 	BufFile    *file;
 	MemoryContext mcxt;
 	const char *name;
+	uint32		blk;			/* the raw bytes of a block */
+	uint32		nslots;			/* the blocks it keeps decompressed, at most SIFT_SCOPE_SPILL_SLOTS */
 	uint64		raw_len;
 	uint64		disk_len;
 	uint64	   *blk_off;

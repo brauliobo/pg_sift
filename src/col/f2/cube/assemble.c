@@ -112,7 +112,7 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 
 	for (uint32 r = 0; r < job->old->ntopk_rings; r++)
 		depth[r] = sift_scope_ring_depth(&job->spec, job->sub->nkeys, r);
-	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
+	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, NULL, wide, false, false, ref_fn, ref_arg);
 }
 
 /* ---------------------------------------------------------------------------
@@ -800,7 +800,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		em.route_max_gen = job->max_part_gen;
 	}
 
-	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline);
+	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline, CurrentMemoryContext);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
 	sift_scpool_close(&pool);
 	sift_scpool_close(&entries_pool);

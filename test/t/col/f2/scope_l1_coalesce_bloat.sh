@@ -19,7 +19,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 14
+plan 15
 node_init slb 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -330,5 +330,8 @@ sql slb "DROP TABLE facts, entity_groups, entities" >/dev/null || bail "cleanup 
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log slb) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
 check "total runtime under 45s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 45
+
+check "every scope summary builder (serial, leader, worker) held at most its budget plus SCOPE_BUILD_SLACK (MB peak/budget: $(mem_mb slb scope_build))" \
+	test -n "$(mem_marks slb scope_build)" -a "$(mem_over slb scope_build "$SCOPE_BUILD_SLACK")" -eq 0
 
 finish

@@ -242,7 +242,7 @@ sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 	else
 	{
 		SiftScopeSpill *spill = &p->spill;
-		char	   *raw = palloc(SIFT_SCOPE_SPILL_BLK);
+		char	   *raw = palloc(spill->blk);
 		char	   *compressed = NULL;
 		Size		capacity = 0;
 
@@ -250,9 +250,11 @@ sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 			sift_scope_spill_seek(spill, 0);
 		for (uint32 b = 0; b < spill->nblks; b++)
 		{
+			const uint32 len = (uint32) Min((uint64) spill->blk, spill->raw_len - (uint64) b * spill->blk);
+
 			CHECK_FOR_INTERRUPTS();
-			sift_scope_spill_read_block(spill, b, SIFT_SCOPE_SPILL_BLK, raw, &compressed, &capacity);
-			sift_scope_write(out, raw, SIFT_SCOPE_SPILL_BLK);
+			sift_scope_spill_read_block(spill, b, len, raw, &compressed, &capacity);
+			sift_scope_write(out, raw, len);
 		}
 		if (spill->wlen > 0)
 			sift_scope_write(out, spill->wbuf, spill->wlen);
@@ -273,10 +275,10 @@ stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
 }
 
 static SiftEmitStream *
-emit_stream_alloc_init(MemoryContext caller, bool wide, uint32 nrings,
+emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, uint32 nrings,
 					   bool has_time, bool has_excl, bool shard_mode, uint64 pool_limit)
 {
-	MemoryContext mcxt = sift_mem_allocset_create(caller, "scope emit stream");
+	MemoryContext mcxt = sift_mem_allocset_create(parent, "scope emit stream");
 	SiftEmitStream *st;
 	uint64		pay_limit;
 	uint64		desc_limit;
@@ -333,10 +335,10 @@ emit_stream_alloc_init(MemoryContext caller, bool wide, uint32 nrings,
 }
 
 SiftEmitStream *
-sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit)
+sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit, MemoryContext parent)
 {
 	MemoryContext caller = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS,
+	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS,
 												sift_hdr_rings(&em->hdr), em->hdr.time_leaf >= 0,
 												(em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
 
@@ -361,7 +363,7 @@ sift_emit_stream_shard_begin(SiftScopeWrite *l1_out, bool wide, uint32 nrings,
 							 bool has_time, bool has_excl, uint64 pool_limit)
 {
 	MemoryContext caller = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(caller, wide, nrings, has_time, has_excl, true, pool_limit);
+	SiftEmitStream *st = emit_stream_alloc_init(caller, caller, wide, nrings, has_time, has_excl, true, pool_limit);
 
 	st->out = l1_out;
 	st->l1_start = l1_out->len;

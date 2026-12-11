@@ -625,10 +625,11 @@ verify_float_spill_order(void)
 			sift_scope_build_on_granule(b, &src, g);
 			if (g + 2 == first_batch)
 			{
-				MemoryContext old = MemoryContextSwitchTo(b->mcxt);
+				MemoryContext old = MemoryContextSwitchTo(b->run_cx);
+				KeyAcc	   *k = b->keys[key_index_lookup(b->key_index, 0)->idx];
 
-				sift_sbld_flush_l1(b, b->acc[0], true);
-				sift_sbld_account(b, b->acc[0]);
+				sift_sbld_flush_l1(b, k, true);
+				sift_sbld_account(b, k);
 				MemoryContextSwitchTo(old);
 				b->budget = 1;
 			}
@@ -757,7 +758,7 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 		sift_emit_object(NULL, &wr_leg, &em_leg, recs_leg, n);
 
 		/* Force pool spills with tiny 16 KiB limit to cover BufFile paths */
-		st = sift_emit_stream_begin(NULL, &wr_str, &em_str, 16U * 1024U);
+		st = sift_emit_stream_begin(NULL, &wr_str, &em_str, 16U * 1024U, CurrentMemoryContext);
 		for (uint32 i = 0; i < n; i++)
 			sift_emit_stream_key(st, &recs_str[i]);
 		sift_emit_stream_finish(st, &em_str);
@@ -785,7 +786,7 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 		SiftEmitStream *st;
 
 		em_ab.hdr = src_meta.hdr;
-		st = sift_emit_stream_begin(NULL, &discard_wr, &em_ab, 4096U);
+		st = sift_emit_stream_begin(NULL, &discard_wr, &em_ab, 4096U, CurrentMemoryContext);
 		for (uint32 i = 0; i < 64; i++)
 		{
 			const uint32 src_ord = i % src_meta.hdr.nkeys;

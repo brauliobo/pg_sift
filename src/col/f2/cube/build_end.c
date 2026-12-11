@@ -1,8 +1,9 @@
 /*
  * col/f2/cube/build_end.c - finalizes L1 nodes, L2 cubes, yearly rollups and entity-month
- * summaries, then emits the scope object. Portable (core/host.h only).
+ * summaries, then emits the scope object; a build cut in runs writes each run as an object
+ * and merges them. Portable (core/host.h only).
  */
-/* check-memory: allow-allocs arrays follow keys and L1 nodes of one build */
+/* check-memory: allow-allocs arrays follow the keys and L1 nodes of one run, which the budget bounds */
 #include "core/host.h"
 #include "storage/fd.h"
 
@@ -12,6 +13,7 @@
 #include "col/f2/cube/build_int.h"
 #include "col/f2/cube/emit_stream.h"
 #include "core/tempfile.h"
+
 
 static int
 node_cmp(const void *a, const void *b)
@@ -24,6 +26,15 @@ node_cmp(const void *a, const void *b)
 	if (x->d.member_lo != y->d.member_lo)
 		return x->d.member_lo < y->d.member_lo ? -1 : 1;
 	return x->first_arrival < y->first_arrival ? -1 : x->first_arrival > y->first_arrival;
+}
+
+static int
+key_ord_cmp(const void *a, const void *b)
+{
+	const KeyAcc *x = *(KeyAcc *const *) a,
+			   *y = *(KeyAcc *const *) b;
+
+	return x->ord < y->ord ? -1 : x->ord > y->ord;
 }
 
 static int
@@ -481,86 +492,40 @@ emit_node_direct(SiftEmitStream *st, const SiftScopeSection *l1_sec,
 		remap[nd->first_arrival + q] = (*final)++;
 }
 
+/* A cube and its tables ready for the object, where they are: the tables in order, an empty cube clean (the run's context goes with the object) */
 static void
-rehome_cube(SiftScopeCubeAcc *c, SiftScopeShape sh)
+settle_tables(SiftScopeCubeAcc *c, SiftScopeMonthTable *m, SiftScopeDayTable *d, SiftScopeShape sh)
 {
-	SiftScopeCubeAcc tmp;
-
-	if (c->row_count == 0)
+	if (c->row_count > 0)
+		sift_scube_sort(c);
+	else
 	{
 		sift_scube_free(c);
 		sift_scube_init(c, sh);
-		return;
 	}
-	sift_scube_copy(&tmp, c);
-	sift_scube_free(c);
-	*c = tmp;
+	if (m->n > 0)
+		sift_smonth_sort(m);
+	else if (m->e != NULL || m->ht != NULL)
+		sift_smonth_free(m);
+	if (d->n > 0)
+		sift_sday_sort(d);
+	else if (d->e != NULL || d->meas != NULL || d->ht != NULL)
+		sift_sday_free(d);
 }
 
 static void
-rehome_months(SiftScopeMonthTable *m, SiftScopeShape sh)
+settle_key(const SiftScopeBuild *b, KeyAcc *k)
 {
-	SiftScopeMonthTable tmp;
-
-	if (m->n == 0)
-	{
-		if (m->e != NULL || m->ht != NULL)
-			sift_smonth_free(m);
-		return;
-	}
-	sift_smonth_sort(m);
-	sift_smonth_init(&tmp);
-	sift_smonth_merge(&tmp, sh, m, NULL);
-	sift_smonth_free(m);
-	*m = tmp;
-}
-
-static void
-rehome_days(SiftScopeDayTable *d, SiftScopeShape sh)
-{
-	SiftScopeDayTable tmp;
-
-	if (d->n == 0)
-	{
-		if (d->e != NULL || d->meas != NULL || d->ht != NULL)
-			sift_sday_free(d);
-		return;
-	}
-	sift_sday_sort(d);
-	sift_sday_init(&tmp);
-	sift_sday_merge(&tmp, sh, d, NULL);
-	sift_sday_free(d);
-	*d = tmp;
-}
-
-static void
-rehome_excl(KeyExclAcc *e, SiftScopeShape sh)
-{
-	if (e == NULL)
-		return;
-	rehome_cube(&e->all, sh);
-	rehome_months(&e->months, sh);
-	rehome_days(&e->days, sh);
-}
-
-/* Re-homes a key's accumulators into CurrentMemoryContext (key_cx) so build_end never grows b->mcxt via repalloc */
-static void
-rehome_key_to_cur_cx(const SiftScopeBuild *b, KeyAcc *k)
-{
-	const SiftScopeShape sh = b->spec.shape;
-	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
+	const SiftScopeShape sh = b->spec.shape,
+				l1_sh = sift_sbld_l1_shape(b);
 
 	if (k->nrefs > 0)
-	{
-		rehome_cube(&k->l1_all, l1_sh);
-		rehome_months(&k->l1_months, l1_sh);
-		rehome_days(&k->l1_days, l1_sh);
-		rehome_excl(k->l1_excl, l1_sh);
-	}
-	rehome_cube(&k->l2_all, sh);
-	rehome_months(&k->l2_months, sh);
-	rehome_days(&k->l2_days, sh);
-	rehome_excl(k->excl, sh);
+		settle_tables(&k->l1_all, &k->l1_months, &k->l1_days, l1_sh);
+	if (k->nrefs > 0 && k->l1_excl != NULL)
+		settle_tables(&k->l1_excl->all, &k->l1_excl->months, &k->l1_excl->days, l1_sh);
+	settle_tables(&k->l2_all, &k->l2_months, &k->l2_days, sh);
+	if (k->excl != NULL)
+		settle_tables(&k->excl->all, &k->excl->months, &k->excl->days, sh);
 }
 
 static void
@@ -611,9 +576,20 @@ release_key_acc(KeyAcc *k)
 	pfree(k);
 }
 
-/* The summary of b streamed into out: the open stream in *stp and the entity months in em_pool, for the caller to close them on an error */
+uint64
+sift_sbld_stream_room(SiftScopeBuild *b)
+{
+	const Size	used = sift_mem_used(&b->mem);
+
+	return Max((b->budget - Min(used, b->budget)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
+}
+
+/*
+ * The summary of the run in hand streamed into out, or output when it is not NULL: the open stream in *stp and the entity months in em_pool, for the caller to close
+ * them on an error. whole: the object is the whole build's, which names the pairs; a run's is merged into it
+ */
 static void
-build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp, SiftScopePool *em_pool)
+build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool whole, SiftEmitStream *volatile *stp, SiftScopePool *em_pool)
 {
 	uint32		n = 0;
 	SiftEmit	em;
@@ -622,10 +598,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	SiftScopeSection l1_sec;
 	bool		wide = b->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	bool		has_time = b->spec.time_leaf >= 0;
-	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
+	MemoryContext old = MemoryContextSwitchTo(b->run_cx);
 	MemoryContext key_cx;
-	uint64		pool_limit = b->spec.pool_limit != 0 ? b->spec.pool_limit :
-		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+	uint64		pool_limit;
 
 	sift_mheap_free(&b->open);
 	sift_mheap_free(&b->open_small);
@@ -640,13 +615,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		pfree(b->l2m_size);
 		b->l2m_size = NULL;
 	}
-	if (b->slot_of_key != NULL)
-	{
-		pfree(b->slot_of_key);
-		b->slot_of_key = NULL;
-	}
+	qsort(b->keys, b->nactive, sizeof(KeyAcc *), key_ord_cmp);
 	if (b->nnodes > 1)
-		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->stats.evictions > 0 ? node_arrival_cmp : node_cmp);
+		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->run_evictions > 0 ? node_arrival_cmp : node_cmp);
 	l1_sec = sift_scpool_section(&b->l1pool);
 
 	memset(&em, 0, sizeof(em));
@@ -691,11 +662,12 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	em.l0_entries = b->slices;
 	em.l0_nentries = b->nslices;
 
-	MemoryContextSwitchTo(old);
-	st = *stp = sift_emit_stream_begin(out, b->spec.output, &em, pool_limit);
+	pool_limit = sift_sbld_stream_room(b);
+	MemoryContextSwitchTo(b->out_cx);
+	st = *stp = sift_emit_stream_begin(out, output, &em, pool_limit, b->run_cx);
+	MemoryContextSwitchTo(b->run_cx);
 	if (b->spec.end_peak_bytes != NULL)
 		sift_emit_stream_set_peak(st, b->mcxt, b->spec.end_peak_bytes);
-	MemoryContextSwitchTo(b->mcxt);
 	/* SEC_SCOPE_L0_SLICE is already written; close l0pool & slices before per-key work */
 	sift_scpool_close(&b->l0pool);
 	if (b->slices != NULL)
@@ -705,12 +677,13 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	}
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
-	sift_emit_stream_raise_pools(st, (b->budget - Min(b->live, b->budget)) / SIFT_EMIT_STREAM_NPOOLS);
+	sift_emit_stream_raise_pools(st, sift_sbld_stream_room(b));
 
-	key_cx = sift_mem_allocset_create(b->mcxt, "scope build end key");
-	for (uint32 i = 0; i < b->pm->nkeys; i++)
+	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
+	for (uint32 ki = 0; ki < b->nactive; ki++)
 	{
-		KeyAcc	   *k = b->acc[i];
+		KeyAcc	   *k = b->keys[ki];
+		const uint32 i = k->ord;
 		SiftKeyRec	rec = {0};
 		SiftScopeYearTable l2_years = {0};
 		SiftKeyExcl excl_rec = {0};
@@ -729,10 +702,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		MemoryContext prev_cx;
 
 		CHECK_FOR_INTERRUPTS();
-		if (k == NULL)
-			continue;
 		prev_cx = MemoryContextSwitchTo(key_cx);
-		rehome_key_to_cur_cx(b, k);
+		settle_key(b, k);
 		while (n < b->nnodes && b->nodes[n].pm_ord == i)
 			n++;
 		ev_n = n - first;
@@ -755,7 +726,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		}
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);
-		if (b->stats.evictions > 0 && raw_n > 1)
+		if (b->run_evictions > 0 && raw_n > 1)
 		{
 			uint64		mtotal = 0;
 
@@ -844,7 +815,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 			rec.root.monthmap_len = mm.len;
 			rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
 		}
-		if (b->spec.end_peak_bytes != NULL && ((i & 15) == 0 || i + 1 == b->pm->nkeys))
+		if (b->spec.end_peak_bytes != NULL && ((ki & 15) == 0 || ki + 1 == b->nactive))
 		{
 			/* check-complexity: allow mem-alloc-hot: strided every 16 keys only when optional end_peak_bytes is set */
 			uint64		cur_bytes = (uint64) MemoryContextMemAllocated(b->mcxt, true);
@@ -853,6 +824,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 				*b->spec.end_peak_bytes = cur_bytes;
 		}
 		sift_emit_stream_key_finish(st, &rec);
+		if ((ki & 15) == 0)
+			(void) sift_mem_used(&b->mem);
 
 		pfree(remap);
 		pfree(l2.data);
@@ -865,7 +838,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		if (mm.data != NULL)
 			pfree(mm.data);
 		release_key_acc(k);
-		b->acc[i] = NULL;
+		b->keys[ki] = NULL;
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
 	}
@@ -876,11 +849,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 		pfree(b->nodes);
 		b->nodes = NULL;
 	}
-	if (b->acc != NULL)
-	{
-		pfree(b->acc);
-		b->acc = NULL;
-	}
+	pfree(b->keys);
+	b->keys = NULL;
 	if (b->homes.npart_recs > 0)
 	{
 		em.route_parts = b->homes.part_recs;
@@ -896,13 +866,13 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
 	em.parts = b->parts;
-	em.pairs = b->mask == NULL ? b->pm : NULL;
+	em.pairs = whole && b->mask == NULL ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	if (b->em != NULL)
 	{
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
-		sift_scpool_init(em_pool, b->mcxt, pool_limit);
+		sift_scpool_init(em_pool, b->run_cx, pool_limit);
 		if (sift_em_finish(b->em, &em_wr))
 			em.entity_month = sift_scpool_section(em_pool);
 		else
@@ -911,21 +881,22 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-	MemoryContextSwitchTo(old);
+	MemoryContextSwitchTo(b->out_cx);
 	sift_emit_stream_finish(st, &em);
 	*stp = NULL;
+	MemoryContextSwitchTo(old);
 }
 
 void
-sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats)
+sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool whole)
 {
 	MemoryContext cx = CurrentMemoryContext;
 	SiftEmitStream *volatile st = NULL;
-	SiftScopePool *em_pool = palloc0(sizeof(SiftScopePool));
+	SiftScopePool *em_pool = MemoryContextAllocZero(b->run_cx, sizeof(SiftScopePool));
 
 	PG_TRY();
 	{
-		build_end_emit(b, out, &st, em_pool);
+		build_end_emit(b, out, output, whole, &st, em_pool);
 		sift_scpool_close(em_pool);
 	}
 	PG_CATCH();
@@ -938,12 +909,31 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
-	pfree(em_pool);
 	sift_buffile_close(&b->spills);
+}
+
+void
+sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats)
+{
+	if (b->nruns == 0)
+		sift_sbld_emit(b, out, b->spec.output, true);
+	else
+		sift_sbld_runs_end(b, out);
+	sift_mem_end(&b->mem);
 	if (stats != NULL)
 		*stats = b->stats;
 	b->closed = true;
 	MemoryContextDelete(b->mcxt);
+}
+
+static void
+run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), void (*drop_em) (SiftEntityMonthAcc *))
+{
+	close_file(&b->spills);
+	close_file(&b->l0pool.spill.file);
+	close_file(&b->l1pool.spill.file);
+	drop_em(b->em);
+	b->em = NULL;
 }
 
 static void
@@ -952,11 +942,10 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 	if (b->closed)
 		return;
 	b->closed = true;
-	close_file(&b->spills);
-	close_file(&b->l0pool.spill.file);
-	close_file(&b->l1pool.spill.file);
-	drop_em(b->em);
-	b->em = NULL;
+	run_close_files(b, close_file, drop_em);
+	for (uint32 i = 0; i < b->nruns; i++)
+		close_file(&b->runs[i]->pool.spill.file);
+	sift_mem_end(&b->mem);
 }
 
 void
@@ -970,6 +959,16 @@ void
 sift_scope_build_reset_cb(void *arg)
 {
 	build_close_files(arg, sift_buffile_close, sift_em_drop);
+}
+
+/* run_cx goes: at a run cut its files are closed already, on an abort they close here, before the memory they live in goes */
+void
+sift_scope_build_run_reset_cb(void *arg)
+{
+	SiftScopeBuild *b = arg;
+
+	if (!b->closed)
+		run_close_files(b, sift_buffile_close, sift_em_drop);
 }
 
 void

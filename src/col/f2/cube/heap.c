@@ -1,9 +1,9 @@
 /*
- * col/f2/cube/heap.c - the heaps of a summary build. A binary max-heap over the ordinals of keys, ordered by a size the owner keeps in an array: the
+ * col/f2/cube/heap.c - the heaps of a summary build. A binary max-heap over the indexes of the keys of a run, ordered by a size the owner keeps in an array: the
  * key that holds the most open bytes is the top, found in O(1), and a key whose size changed moves in O(log n); it replaces a scan of every key at
  * each eviction. And the min-heap of the newest rows of one ring of a key (the ring: topk.c), whose array grows with the rows the key has.
  */
-/* check-memory: allow-allocs the arrays follow the keys of the pair map the build holds by design (8 bytes a key) */
+/* check-memory: allow-allocs the arrays follow the keys a run of the build holds (8 bytes a key), which its budget bounds */
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
@@ -11,14 +11,27 @@
 #define NOT_IN_HEAP UINT32_MAX
 
 void
-sift_mheap_init(SiftMaxHeap *h, uint32 nkeys, const Size *size)
+sift_mheap_init(SiftMaxHeap *h, uint32 cap, const Size *size)
 {
 	h->n = 0;
 	h->cmps = 0;
+	h->cap = Max(cap, 1);
 	h->size = size;
-	h->ord = palloc(sizeof(uint32) * Max(nkeys, 1));
-	h->pos = palloc(sizeof(uint32) * Max(nkeys, 1));
-	memset(h->pos, 0xFF, sizeof(uint32) * Max(nkeys, 1));
+	h->ord = palloc(sizeof(uint32) * h->cap);
+	h->pos = palloc(sizeof(uint32) * h->cap);
+	memset(h->pos, 0xFF, sizeof(uint32) * h->cap);
+}
+
+void
+sift_mheap_grow(SiftMaxHeap *h, uint32 cap, const Size *size)
+{
+	h->size = size;
+	if (cap <= h->cap)
+		return;
+	h->ord = repalloc(h->ord, sizeof(uint32) * cap);
+	h->pos = repalloc(h->pos, sizeof(uint32) * cap);
+	memset(h->pos + h->cap, 0xFF, sizeof(uint32) * (cap - h->cap));
+	h->cap = cap;
 }
 
 void
@@ -151,19 +164,24 @@ order_rank(const SiftTopKOrder *o, uint32 gidx)
 	return o->rank[lo];
 }
 
-/* sift_newest_cmp, with the ties of time across parts broken by their rank in the order of the heap */
-static int
-ring_cmp(const SiftTopKHeap *h, const SiftScopeNewest *a, const SiftScopeNewest *b)
+int
+sift_topk_cmp(const SiftTopKOrder *order, const SiftScopeNewest *a, const SiftScopeNewest *b)
 {
-	if (h->order != NULL && a->time == b->time && a->gidx != b->gidx)
+	if (order != NULL && a->time == b->time && a->gidx != b->gidx)
 	{
-		uint32		ra = order_rank(h->order, a->gidx),
-					rb = order_rank(h->order, b->gidx);
+		uint32		ra = order_rank(order, a->gidx),
+					rb = order_rank(order, b->gidx);
 
 		if (ra != rb)
 			return ra < rb ? -1 : 1;
 	}
 	return sift_newest_cmp(a, b);
+}
+
+static int
+ring_cmp(const SiftTopKHeap *h, const SiftScopeNewest *a, const SiftScopeNewest *b)
+{
+	return sift_topk_cmp(h->order, a, b);
 }
 
 static inline uint32

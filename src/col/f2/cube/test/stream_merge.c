@@ -228,7 +228,7 @@ build_synth_obj(SiftScopeShape sh, int64 key_id, const SynthNodeSpec *specs, uin
 		em.entity_month = sift_scpool_section(&em_pool);
 
 	initStringInfo(out);
-	st = sift_emit_stream_begin(out, NULL, &em, SIFT_EMIT_STREAM_POOL_CAP);
+	st = sift_emit_stream_begin(out, NULL, &em, SIFT_EMIT_STREAM_POOL_CAP, CurrentMemoryContext);
 	sift_emit_stream_key(st, &rec);
 	sift_emit_stream_finish(st, &em);
 

@@ -405,8 +405,10 @@ test_h2_lazy_excl_and_tfl0(void)
 	for (uint32 i = 0; i < 40; i++)
 	{
 		KeyAcc	   *k = MemoryContextAllocZero(b->mcxt, sizeof(*k));
+		bool		found;
 
 		k->ord = i;
+		k->idx = b->nactive;
 		k->scope_key = pm->scope_keys[i];
 		k->ring = MemoryContextAllocZero(b->mcxt, sizeof(SiftTopKHeap));
 		sift_scube_init(&k->l1_all, sh);
@@ -417,8 +419,8 @@ test_h2_lazy_excl_and_tfl0(void)
 		sift_sday_init(&k->l2_days);
 		for (int32 mo = 202501; mo <= 202504; mo++)
 			sift_smonth_merge_cube(&k->l2_months, sh, mo, &c, NULL);
-		b->acc[i] = k;
-		b->nactive++;
+		key_index_insert(b->key_index, i, &found)->idx = k->idx;
+		b->keys[b->nactive++] = k;
 		sift_sbld_account(b, k);
 	}
 	pgshim_buffile_reset_stats();

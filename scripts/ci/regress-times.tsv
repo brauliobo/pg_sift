@@ -1382,6 +1382,7 @@ col/scope/auto_rollup	3.31
 col/scope/build	4.50
 col/scope/build_admission_denied	0.70
 col/scope/build_budget	1.75
+col/scope/build_granule_spans	13.00
 col/scope/build_rule	5.80
 col/scope/build_temp	11.05
 col/scope/changed_pairs	5.90

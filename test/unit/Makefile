@@ -27,7 +27,7 @@ WRAPPED  = ${shell sed -n 's/^TRAPV\?([^,]*, *\([A-Za-z0-9_]*\),.*/\1/p' $(COMMO
 DEPFLAGS = -MMD -MP -MQ $@
 LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
-SHIM     = $(B)/pgshim.o $(B)/trapshim.o
+SHIM     = $(B)/pgshim.o $(B)/trapshim.o $(B)/memshim.o
 TIMEOUT  = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs     = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 
@@ -41,6 +41,7 @@ $(B)/lib/%.o: $(SRC)/%.c
 
 $(eval $(call common_obj,$(B),pgshim))
 $(eval $(call common_obj,$(B),trapshim))
+$(eval $(call common_obj,$(B),memshim))
 $(eval $(call common_obj,$(B),cpushim))
 
 $(B)/%.o: %.c

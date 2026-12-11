@@ -33,7 +33,7 @@ static void
 test_raise_is_capped(void)
 {
 	const uint64 cap = (uint64) (MaxAllocSize / 2) - 1;
-	SiftEmitStream *st = emit_stream_alloc_init(CurrentMemoryContext, false, 1, true, true, false, SIFT_EMIT_STREAM_POOL_CAP);
+	SiftEmitStream *st = emit_stream_alloc_init(CurrentMemoryContext, CurrentMemoryContext, false, 1, true, true, false, SIFT_EMIT_STREAM_POOL_CAP);
 
 	check_limits(st, SIFT_EMIT_STREAM_POOL_CAP, "begin");
 	sift_emit_stream_raise_pools(st, (UINT64CONST(64) << 30) / SIFT_EMIT_STREAM_NPOOLS);

@@ -368,8 +368,7 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
 		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
 	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
-	a->budget = Max((Size) sift_limit_or(scope_em_budget, Max(budget, (Size) (2 * 1024 * 1024))),
-					256 * sizeof(uint32) + em_slot_width(a));
+	a->budget = Max((Size) sift_limit_or(scope_em_budget, budget), 256 * sizeof(uint32) + em_slot_width(a));
 	return a;
 }
 

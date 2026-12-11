@@ -3,6 +3,7 @@
  * the participants of a parallel build, each over the parts it claimed and numbering granules as the whole build does, and the parts of an index build, each
  * summarized alone while it was written. The merged object answers as the brute force does and as the serial build does: the same keys, rows, months,
  * rings (entries and partial flags), granules of each month, day and year cubes, route and per-entity months; every level-0 slice is named by one node.
+ * Also the scenario spans: the runs a build writes past its budget (col/f2/cube/build_run.c), cut between two granules or two keys of one, merge to that object.
  */
 /* check-memory: allow-allocs the arrays follow the rows of a synthetic table of a few thousand rows that a test builds */
 #include "postgres.h"
@@ -14,6 +15,7 @@
 #include "col/f2/cube/test/world.h"
 
 extern void scope_scenario_merge(TCheck *t);
+extern void scope_scenario_spans(TCheck *t);
 
 typedef struct MergeCase
 {
@@ -431,6 +433,83 @@ scope_scenario_merge(TCheck *t)
 	reseed(t, base, 100);
 	check_max_part_gen(t);
 	OUTL(t, "merge rounds=%u participants_like_serial=1 parts_like_serial=1", rounds);
+}
+
+/* ---------------------------------------------------------------------------
+ * spans: a build whose budget holds a few keys writes runs, cut between two granules or between two keys of one granule, and merges them in levels; the
+ * object answers as the serial build of the default budget does
+ * ------------------------------------------------------------------------- */
+
+static const MergeCase span_cases[] = {
+	{"clustered", {.nmembers = 600, .maxrows = 50, .long_pct = 4, .granule_rows = 64, .nparts = 3, .months = 6, .nkeys = 300, .clustered = true}, SIFT_SMETA_CLUSTERED_11},
+	{"primary_keys", {.nmembers = 900, .maxrows = 40, .long_pct = 2, .granule_rows = 64, .nparts = 3, .months = 6, .nkeys = 300, .clustered_pp = true, .multi_pct = 40},
+	SIFT_SMETA_CLUSTERED_PP},
+	{"many_keys", {.nmembers = 900, .maxrows = 30, .long_pct = 2, .granule_rows = 64, .nparts = 4, .months = 5, .nkeys = 400, .keys_per_member = 3, .nrings = 1},
+	SIFT_SMETA_ENTITY_MONTH},
+};
+
+static void
+spans_case(TCheck *t, const MergeCase *c, uint64 *runs, uint64 *split)
+{
+	static const uint64 budgets[] = {256 * 1024, 64 * 1024};
+	TWorld		w;
+	SiftScopeBuildSpec spec;
+	SiftScopePairMap *pm;
+	SiftScopeBuildStats st;
+	StringInfoData ser;
+	SiftScopeMeta s;
+
+	tw_gen(&w, t, &c->world);
+	pm = tw_pm(&w);
+	tw_spec(&w, &spec, c->flags);
+	initStringInfo(&ser);
+	tw_build(&w, &spec, pm, false, &ser, &st);
+	TCHK(t, st.runs == 0, "%s: the default budget writes no run (%llu)", c->name, (unsigned long long) st.runs);
+	tw_open(t, &ser, &s);
+	for (uint32 i = 0; i < lengthof(budgets); i++)
+	{
+		const char *label = psprintf("%s/%llu kB", c->name, (unsigned long long) budgets[i] / 1024);
+		StringInfoData obj;
+		SiftScopeMeta m;
+
+		spec.mem_budget = budgets[i];
+		initStringInfo(&obj);
+		tw_build(&w, &spec, pm, false, &obj, &st);
+		*runs = Max(*runs, st.runs);
+		*split += st.split_granules;
+		tw_open(t, &obj, &m);
+		w.cur_pm = pm;
+		tw_check_meta(t, &w, &m, pm, label);
+		check_slices(t, &m, label);
+		check_like_serial(t, &w, &s, &m, pm, (uint32) st.runs + 1, label);
+		if (c->flags & SIFT_SMETA_CLUSTERED_PP)
+			tw_check_route(t, &w, &m, label);
+		sift_scope_meta_close(&m);
+	}
+	sift_scope_meta_close(&s);
+	tw_free(&w);
+}
+
+void
+scope_scenario_spans(TCheck *t)
+{
+	uint64		base = pg_prng_uint64(&t->rng),
+				runs = 0,
+				split = 0;
+
+	for (uint32 c = 0; c < lengthof(cases); c++)
+	{
+		reseed(t, base, c);
+		spans_case(t, &cases[c], &runs, &split);
+	}
+	for (uint32 c = 0; c < lengthof(span_cases); c++)
+	{
+		reseed(t, base, 16 + c);
+		spans_case(t, &span_cases[c], &runs, &split);
+	}
+	TCHK(t, runs > 2, "a build merges runs in levels: at most %llu runs", (unsigned long long) runs);
+	TCHK(t, split > 0, "a run is cut between two keys of one granule");
+	OUTL(t, "spans runs_in_levels=%d split_granules=%d like_serial=1", runs > 2, split > 0);
 }
 
 #endif							/* SIFT_TESTING */

@@ -33,7 +33,7 @@ else
 	BUDGET_SECS=${BUDGET_SECS:-60}
 fi
 
-plan 23
+plan 24
 node_init pms 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -566,5 +566,8 @@ traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log pms) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
 elapsed=$((SECONDS - t0))
 check "total runtime under ${BUDGET_SECS}s budget (elapsed=${elapsed}s)" test "$elapsed" -lt "$BUDGET_SECS"
+
+check "every scope summary builder (serial, leader, worker) held at most its budget plus SCOPE_BUILD_SLACK (MB peak/budget: $(mem_mb pms scope_build))" \
+	test -n "$(mem_marks pms scope_build)" -a "$(mem_over pms scope_build "$SCOPE_BUILD_SLACK")" -eq 0
 
 finish

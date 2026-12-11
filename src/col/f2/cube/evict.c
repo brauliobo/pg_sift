@@ -2,7 +2,7 @@
  * col/f2/cube/evict.c - keeps the accumulators of a summary build within its memory budget: flushes open level-1 nodes and evicts level-2
  * month/day accumulators with 3/4 hysteresis.
  */
-/* check-memory: allow-allocs the arrays follow the keys of the pair map and the month cubes of one build, which the budget bounds */
+/* check-memory: allow-allocs the month cubes of the keys of a run, which the budget bounds */
 #include "core/host.h"
 
 #include "col/compress.h"
@@ -59,28 +59,28 @@ sift_sbld_account(SiftScopeBuild *b, KeyAcc *k)
 	k->est_base = base;
 	k->est_open = open;
 	k->est_l2m = l2m;
-	b->open_size[k->ord] = open;
+	b->open_size[k->idx] = open;
 	if (k->nrefs >= SIFT_SCOPE_L1_MIN)
 	{
-		sift_mheap_remove(&b->open_small, k->ord);
-		sift_mheap_set(&b->open, k->ord);
+		sift_mheap_remove(&b->open_small, k->idx);
+		sift_mheap_set(&b->open, k->idx);
 	}
 	else if (k->nrefs > 0)
 	{
-		sift_mheap_remove(&b->open, k->ord);
-		sift_mheap_set(&b->open_small, k->ord);
+		sift_mheap_remove(&b->open, k->idx);
+		sift_mheap_set(&b->open_small, k->idx);
 	}
 	else
 	{
-		sift_mheap_remove(&b->open, k->ord);
-		sift_mheap_remove(&b->open_small, k->ord);
+		sift_mheap_remove(&b->open, k->idx);
+		sift_mheap_remove(&b->open_small, k->idx);
 	}
-	b->l2m_size[k->ord] = l2m;
+	b->l2m_size[k->idx] = l2m;
 	if (k->l2_months.n > 0 || k->l2_days.n > 0 ||
 		(k->excl != NULL && (k->excl->months.n > 0 || k->excl->days.n > 0)))
-		sift_mheap_set(&b->l2m_heap, k->ord);
+		sift_mheap_set(&b->l2m_heap, k->idx);
 	else
-		sift_mheap_remove(&b->l2m_heap, k->ord);
+		sift_mheap_remove(&b->l2m_heap, k->idx);
 }
 
 /* ---------------------------------------------------------------------------
@@ -307,22 +307,23 @@ drop_l2_down_to(SiftScopeBuild *b, Size target)
 {
 	while (b->l2m_live > target)
 	{
-		uint32		ord = sift_mheap_top(&b->l2m_heap);
+		uint32		idx = sift_mheap_top(&b->l2m_heap);
 
-		if (ord == UINT32_MAX)
+		if (idx == UINT32_MAX)
 			break;
 		CHECK_FOR_INTERRUPTS();
-		drop_l2(b, b->acc[ord]);
+		drop_l2(b, b->keys[idx]);
 	}
 }
 
-/* What open nodes may hold: the budget less the state of the keys that stays, at most 3/4 and at least 1/4 of it */
+/* What open nodes may hold: the share of the accumulators less the state of the keys that stays, at most 3/4 and at least 1/4 of it */
 static Size
 evict_room(const SiftScopeBuild *b)
 {
+	const Size	acc = sift_sbld_acc_budget(b);
 	const Size	base = b->live - b->open_live - b->l2m_live;
 
-	return Min((b->budget * 3) / 4, Max(b->budget > base ? b->budget - base : 0, b->budget / 4));
+	return Min((acc * 3) / 4, Max(acc > base ? acc - base : 0, acc / 4));
 }
 
 /* The level-2 month/day tables keep what the open nodes leave of the room, down to 3/4 of it when they outgrow it */
@@ -346,16 +347,17 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 
 	while (b->open_live > room)
 	{
-		uint32		ord = sift_mheap_top(&b->open);
+		uint32		idx = sift_mheap_top(&b->open);
 
 		CHECK_FOR_INTERRUPTS();
-		if (ord == UINT32_MAX)
-			ord = sift_mheap_top(&b->open_small);
-		if (ord == UINT32_MAX)
+		if (idx == UINT32_MAX)
+			idx = sift_mheap_top(&b->open_small);
+		if (idx == UINT32_MAX)
 			break;
-		sift_sbld_flush_l1(b, b->acc[ord], true);
-		sift_sbld_account(b, b->acc[ord]);
+		sift_sbld_flush_l1(b, b->keys[idx], true);
+		sift_sbld_account(b, b->keys[idx]);
 		b->stats.evictions++;
+		b->run_evictions++;
 		room = evict_room(b);
 	}
 	fit_l2(b, room);

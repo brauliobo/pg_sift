@@ -153,6 +153,18 @@ port() {
 node_db() { echo "${POOL_DB[$1]:-postgres}"; }
 node_sock() { if [[ -v POOL_DB[$1] ]]; then echo "$POOL_SOCK"; else echo "$(dir "$1")/sock"; fi; }
 
+# mem_marks NAME SCOPE: "peak budget" (bytes) of every backend of node NAME that ran the memory tracker SCOPE, from the SIFTMEM_SCOPE line it wrote at exit
+# (core/memtrack_test.c): the workers of a parallel build too
+mem_marks() { node_log "$1" | sed -n "s/.*SIFTMEM_SCOPE name=$2 peak=\([0-9]*\) budget=\([0-9]*\) .*/\1 \2/p"; }
+# mem_over NAME SCOPE SLACK: the backends of node NAME whose tracker SCOPE held more than its budget plus SLACK bytes
+mem_over() { mem_marks "$1" "$2" | awk -v s="$3" '$1 > $2 + s {n++} END {print n + 0}'; }
+# mem_mb NAME SCOPE: the "peak/budget" of each of them in MB
+mem_mb() { mem_marks "$1" "$2" | awk '{printf "%s%.2f/%.2f", sep, $1 / 1048576, $2 / 1048576; sep = " "}'; }
+# What a scope summary build (tracker scope_build) holds past its budget whatever its keys and rows: the blocks of the temporary pools it writes
+# and reads (the section pools of an emit stream, the runs a merge reads), and the level-2 month, day and year cubes of the one key it writes,
+# which follow the months and days that key spans (up to 3 MB measured)
+SCOPE_BUILD_SLACK=$((4 * 1024 * 1024))
+
 node_log() {
 	local log offset
 	if [[ -v POOL_DB[$1] ]]; then

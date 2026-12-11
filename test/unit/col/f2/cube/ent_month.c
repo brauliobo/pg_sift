@@ -24,7 +24,7 @@ spill_case(uint32 nspills)
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month spill test", ALLOCSET_DEFAULT_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftScopeShape shape = {.nmeas = 1};
-	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 0, 0);
+	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 2 * 1024 * 1024, 0);
 	SiftScopePool pool;
 	SiftScopeWrite out = {.append = sift_scpool_write_cb,.arg = &pool};
 	SiftScopeMeta m = {0};
@@ -69,7 +69,7 @@ static void
 check_slot_budget(void)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month budget test", ALLOCSET_DEFAULT_SIZES);
-	SiftEntityMonthAcc *a = sift_em_begin(cx, (SiftScopeShape) {.nmeas = 1}, NULL, 0, 0);
+	SiftEntityMonthAcc *a = sift_em_begin(cx, (SiftScopeShape) {.nmeas = 1}, NULL, 2 * 1024 * 1024, 0);
 	SiftScopeRows r = {0};
 	uint32		n = 0;
 
@@ -86,7 +86,7 @@ check_dim_budget(void)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month dimension test", ALLOCSET_DEFAULT_SIZES);
 	SiftScopeShape shape = {.nmeas = 1,.ndims = 1};
-	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 0, 0);
+	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 2 * 1024 * 1024, 0);
 	SiftScopeCubeAcc c;
 	int64		value = 10, key = 0;
 	SiftScopeRows r = {.meas = {&value},.dim = {&key}};

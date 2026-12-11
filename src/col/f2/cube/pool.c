@@ -10,11 +10,18 @@
 void
 sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 {
+	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
+}
+
+void
+sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots)
+{
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 
 	memset(p, 0, sizeof(*p));
 	p->mcxt = mcxt;
 	p->limit = limit;
+	sift_scope_spill_init_blk(&p->spill, NULL, mcxt, "scope pool", blk, nslots);
 	initStringInfo(&p->bytes);
 	MemoryContextSwitchTo(old);
 }
@@ -28,7 +35,7 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
 
-		sift_scope_spill_init(&p->spill, BufFileCreateTemp(false), p->mcxt, "scope pool");
+		p->spill.file = BufFileCreateTemp(false);
 		if (p->bytes.len > 0)
 			sift_scope_spill_append(&p->spill, p->bytes.data, (uint64) p->bytes.len);
 		pfree(p->bytes.data);
@@ -235,6 +242,13 @@ sift_scpool_section(const SiftScopePool *p)
 	if (p->spill.file != NULL || p->nrefs > 0)
 		return (SiftScopeSection) {.len = p->len, .read = sift_scpool_read, .arg = (void *) p};
 	return (SiftScopeSection) {.p = p->bytes.data, .len = p->len};
+}
+
+void
+sift_scpool_seal(SiftScopePool *p)
+{
+	if (p->spill.file != NULL)
+		sift_scope_spill_seal(&p->spill);
 }
 
 static void

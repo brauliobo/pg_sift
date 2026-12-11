@@ -391,6 +391,8 @@ extern void sift_scube_clear(SiftScopeCubeAcc *a);
 extern void sift_scube_free(SiftScopeCubeAcc *a);
 extern void sift_scube_flatten_leaves(SiftScopeCubeAcc *a);
 extern void sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
+/* A cube read in key order has its tables ascending: building leaves one append-only and hashed, and this puts it right (no change to what the cube holds) */
+extern void sift_scube_sort(const SiftScopeCubeAcc *a);
 extern Size sift_scube_bytes(const SiftScopeCubeAcc *a);
 extern void sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
@@ -582,6 +584,8 @@ typedef struct SiftScopeBuildStats
 	uint64		l2_spills;		/* evictions of a key's level-2 month/day cubes */
 	uint64		l2_spill_bytes;	/* evicted in-memory bytes with full L1 cubes, written spill bytes with measure-only L1 cubes */
 	uint64		peak_live;		/* the most bytes the accumulators held at the end of a granule, after eviction and spill */
+	uint64		runs;			/* the runs the build wrote to temporary files when its tree reached its budget */
+	uint64		split_granules;	/* of runs, those cut between two keys of one granule */
 } SiftScopeBuildStats;
 
 typedef struct SiftScopeBuildSpec
@@ -971,6 +975,12 @@ typedef struct SiftScopeMergeJob
 	const SiftScopeMergeSrc *src;	/* of disjoint granules */
 	uint32		nsrc;
 	uint64	   *peak_bytes;		/* optional: high-water mark of CurrentMemoryContext tree during merge */
+	const struct SiftScopeDict *dict;	/* optional: the dictionary of the object, which each source's begins (the runs of one build); NULL: theirs, all alike */
+	struct SiftMemTracker *mem;	/* optional: measured where the merge samples its peak */
+	MemoryContext out_cx;		/* optional: the context the object is written in (a writer may allocate there); NULL: the merge's own */
+	bool		runs;			/* the sources are the runs of one build, in the order of their granules: a key's nodes keep that order, so the pieces of one node coalesce */
+	bool		run;			/* the object is a run of a build that another merge reads: its level-1 nodes are copied for the last merge to coalesce, and it names no pairs */
+	const struct SiftTopKOrder *ring_order;	/* optional: how the rings break ties of time (the runs of a builder that has one); NULL: by granule */
 } SiftScopeMergeJob;
 
 /* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */

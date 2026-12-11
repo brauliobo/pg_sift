@@ -5,10 +5,17 @@
 #include "col/compress.h"
 #include "col/f2/scope/spill.h"
 
+/* A spill of blocks of blk bytes, nslots of them kept decompressed: a reader of many places at once (a merge of the runs of a build) wants more, smaller blocks */
+static inline void
+sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots)
+{
+	*s = (SiftScopeSpill) {.file = file, .mcxt = mcxt, .name = name, .blk = blk, .nslots = Min(nslots, SIFT_SCOPE_SPILL_SLOTS)};
+}
+
 static inline void
 sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name)
 {
-	*s = (SiftScopeSpill) {.file = file, .mcxt = mcxt, .name = name};
+	sift_scope_spill_init_blk(s, file, mcxt, name, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
 }
 
 static inline void
@@ -80,17 +87,17 @@ static inline void
 sift_scope_spill_append(SiftScopeSpill *s, const char *src, uint64 len)
 {
 	if (s->wbuf == NULL)
-		s->wbuf = MemoryContextAlloc(s->mcxt, SIFT_SCOPE_SPILL_BLK);
+		s->wbuf = MemoryContextAlloc(s->mcxt, s->blk);
 	s->raw_len += len;
 	while (len > 0)
 	{
-		uint32 take = (uint32) Min((uint64) (SIFT_SCOPE_SPILL_BLK - s->wlen), len);
+		uint32 take = (uint32) Min((uint64) (s->blk - s->wlen), len);
 
 		memcpy(s->wbuf + s->wlen, src, take);
 		s->wlen += take;
 		src += take;
 		len -= take;
-		if (s->wlen == SIFT_SCOPE_SPILL_BLK)
+		if (s->wlen == s->blk)
 		{
 			sift_scope_spill_flush(s);
 			CHECK_FOR_INTERRUPTS();
@@ -125,7 +132,7 @@ static inline const char *
 sift_scope_spill_fetch(SiftScopeSpill *s, uint32 blk, uint32 raw)
 {
 	uint32 victim = 0;
-	uint32 nslots = Min(s->nblks, (uint32) SIFT_SCOPE_SPILL_SLOTS);
+	uint32 nslots = Min(s->nblks, s->nslots);
 	char *compressed = NULL;
 	Size capacity = 0;
 
@@ -140,7 +147,7 @@ sift_scope_spill_fetch(SiftScopeSpill *s, uint32 blk, uint32 raw)
 			victim = i;
 	}
 	if (s->rbuf[victim] == NULL)
-		s->rbuf[victim] = MemoryContextAlloc(s->mcxt, SIFT_SCOPE_SPILL_BLK);
+		s->rbuf[victim] = MemoryContextAlloc(s->mcxt, s->blk);
 
 	sift_scope_spill_seek(s, s->blk_off[blk]);
 	s->need_seek = true;
@@ -159,9 +166,9 @@ sift_scope_spill_read(SiftScopeSpill *s, uint64 off, uint64 len, char *dst)
 {
 	while (len > 0)
 	{
-		uint32 blk = (uint32) (off / SIFT_SCOPE_SPILL_BLK);
-		uint32 boff = (uint32) (off % SIFT_SCOPE_SPILL_BLK);
-		uint32 raw = (uint32) Min((uint64) SIFT_SCOPE_SPILL_BLK, s->raw_len - (uint64) blk * SIFT_SCOPE_SPILL_BLK);
+		uint32 blk = (uint32) (off / s->blk);
+		uint32 boff = (uint32) (off % s->blk);
+		uint32 raw = (uint32) Min((uint64) s->blk, s->raw_len - (uint64) blk * s->blk);
 		uint32 take = (uint32) Min((uint64) (raw - boff), len);
 		const char *block = blk == s->nblks ? s->wbuf : sift_scope_spill_fetch(s, blk, raw);
 
@@ -170,6 +177,16 @@ sift_scope_spill_read(SiftScopeSpill *s, uint64 off, uint64 len, char *dst)
 		dst += take;
 		len -= take;
 	}
+}
+
+/* Writes the last block and keeps no write buffer: the spill takes no more bytes and is only read from now on */
+static inline void
+sift_scope_spill_seal(SiftScopeSpill *s)
+{
+	sift_scope_spill_flush(s);
+	if (s->wbuf != NULL)
+		pfree(s->wbuf);
+	s->wbuf = NULL;
 }
 
 static inline void

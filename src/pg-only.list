@@ -660,6 +660,7 @@ col/f2/cube/assemble.c
 col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
+col/f2/cube/build_run.c
 col/f2/cube/cube.c
 col/f2/cube/cubewire.c
 col/f2/cube/dayblock.c
