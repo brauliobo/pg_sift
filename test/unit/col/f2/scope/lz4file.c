@@ -44,7 +44,7 @@ read_with_span(BufFile *f, uint64 disk_len, uint64 span)
 		reader.blk_off[2] = reader.blk_off[1] + span;
 	ok = pgshim_try(read_all, NULL);
 	sift_lz4r_close(&reader);
-	return !ok && strstr(pgshim_errmsg, "lz4file: block 1 spans") != NULL;
+	return !ok && strstr(pgshim_errmsg, "scope summary: block 1 spans") != NULL;
 }
 
 static BufFile *open_file;

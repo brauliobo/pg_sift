@@ -19,7 +19,7 @@ typedef struct SiftLz4Footer
 void
 sift_lz4w_init(SiftLz4Writer *w, BufFile *f)
 {
-	sift_scope_spill_init(w, f, CurrentMemoryContext, "lz4file");
+	sift_scope_spill_init(w, f, CurrentMemoryContext, "scope summary");
 }
 
 void
@@ -69,7 +69,7 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 {
 	SiftLz4Footer ft;
 
-	sift_scope_spill_init(r, f, CurrentMemoryContext, "lz4file");
+	sift_scope_spill_init(r, f, CurrentMemoryContext, "scope summary");
 	SIFT_INVARIANT(disk_len >= sizeof(ft), "lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len);
 	sift_scope_spill_seek(r, disk_len - sizeof(ft));
 	BufFileReadExact(f, &ft, sizeof(ft));

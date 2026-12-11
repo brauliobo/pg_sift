@@ -581,35 +581,63 @@ dv_claim(const SiftDvDeltaKey *key, HotVis mv, SiftDvDeltaEntry *val, MemoryCont
 static void
 dv_share(const SiftDvDeltaKey *key, FullTransactionId settled_after, uint32 nselected)
 {
-	if (nselected > 0 && sift_cache_room(sizeof(DvSlot)))
+	if (nselected > 0)
 		dv_claim(key, (HotVis) {.settled = true,.settled_after = settled_after}, NULL, NULL);
 }
 #endif
 
-static const SiftDvDeltaEntry *
-dv_hit(DvSlot *e, FullTransactionId snap_xmin, SiftCachePin **pin)
+/* The slot with this key's deltas under the snapshot, else the settled prefix with the most pages: the next read decodes only the rest */
+static DvSlot *
+dv_pick(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin)
 {
+	DvSlot	   *prefix = NULL;
+
+	for (int i = 0; i < HOT_DV_SLOTS; i++)
+	{
+		DvSlot	   *e = &dv_slots[i];
+
+		if (!sift_cache_slot_live(&e->h.slot) || !dv_key_base_eq(&e->key, key) || !sift_scope_need_covers(e->key.need, key->need))
+			continue;
+		if (dv_stamp_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
+			return e;
+		if ((e->val == NULL || e->val->nselected > 0) && e->key.dv_pages < key->dv_pages &&
+			settled_visible(&e->mv, snap_xmin) && (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
+			prefix = e;
+	}
+	return prefix;
+}
+
+/* A slot whose shared entry was evicted is dropped, and the next best slot serves the read */
+static const SiftDvDeltaEntry *
+dv_hit(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, DvSlot **slot)
+{
+	DvSlot	   *e;
+
 #ifndef PGSHIM_H
-	if (e != NULL && e->val == NULL)
+	while ((e = dv_pick(key, snap, snap_xmin)) != NULL && e->val == NULL)
 	{
 		const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(&e->key, snap_xmin, pin, NULL);
 
-		if (shm == NULL)
-			sift_pin_cache_drop(&dv_cache, &e->h.slot);
-		else
+		if (shm != NULL)
+		{
 			e->h.slot.used = sift_cache_tick();
-		sift_cache_counted(&hot_counts, shm != NULL);
-		return shm;
+			sift_cache_counted(&hot_counts, true);
+			*slot = e;
+			return shm;
+		}
+		sift_pin_cache_drop(&dv_cache, &e->h.slot);
 	}
+#else
+	e = dv_pick(key, snap, snap_xmin);
 #endif
+	*slot = e;
 	return hot_hit(&dv_cache, e != NULL ? &e->h : NULL, pin) ? e->val : NULL;
 }
 
 const SiftDvDeltaEntry *
 sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, bool *exact)
 {
-	DvSlot	   *hit = NULL;
-	DvSlot	   *prefix = NULL;
+	DvSlot	   *e;
 	const SiftDvDeltaEntry *v;
 
 #ifndef PGSHIM_H
@@ -623,20 +651,8 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 		return v;
 	}
 #endif
-	for (int i = 0; hit == NULL && i < HOT_DV_SLOTS; i++)
-	{
-		DvSlot	   *e = &dv_slots[i];
-
-		if (!sift_cache_slot_live(&e->h.slot) || !dv_key_base_eq(&e->key, key) || !sift_scope_need_covers(e->key.need, key->need))
-			continue;
-		if (dv_stamp_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
-			hit = e;
-		else if ((e->val == NULL || e->val->nselected > 0) && e->key.dv_pages < key->dv_pages &&
-				 settled_visible(&e->mv, snap_xmin) && (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
-			prefix = e;
-	}
-	v = dv_hit(hit != NULL ? hit : prefix, snap_xmin, pin);
-	*exact = hit != NULL && v != NULL;
+	v = dv_hit(key, snap, snap_xmin, pin, &e);
+	*exact = v != NULL && dv_stamp_eq(&e->key, key);
 	SIFT_XS_CACHE(dv_delta, *exact);
 	return v;
 }
