@@ -15,6 +15,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/scope/route.h"
@@ -67,6 +68,21 @@ plan_span(PlanBuild *b, SiftParPartRef *ref, const SiftScopeRouter *router, uint
 	}
 }
 
+typedef struct SlabPlan
+{
+	PlanBuild  *build;
+	SiftParPartRef *ref;
+} SlabPlan;
+
+static void
+plan_slab(void *arg, BlockNumber head)
+{
+	SlabPlan   *s = arg;
+
+	s->ref->l0_head = head;
+	plan_add(s->build, s->ref);
+}
+
 static void
 plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 {
@@ -81,7 +97,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	{
 		ref.hdr.ngranules = 1;
 		ref.hdr.flags = SIFT_PAR_PART_L0_SLAB;
-		plan_add(b, &ref);
+		sift_l0_slab_units(rel, u->e->part_id, ref.l0_head, plan_slab, &(SlabPlan) {b, &ref});
 		return;
 	}
 	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);

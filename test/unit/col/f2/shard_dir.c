@@ -222,6 +222,31 @@ rows_of(BlockNumber anchor)
 	return rows;
 }
 
+typedef struct SlabScan
+{
+	uint32		units;
+	uint32		rows;
+} SlabScan;
+
+static void
+read_unit(void *ctx, BlockNumber head)
+{
+	SlabScan   *scan = ctx;
+
+	scan->units++;
+	scan->rows += rows_of(head);
+}
+
+static void
+check_slab_units(BlockNumber anchor, uint32 units, uint32 rows)
+{
+	SlabScan	scan = {0};
+	SiftL0ScanVisitor v = {.slab = read_unit,.ctx = &scan};
+
+	sift_l0_scan(&io, anchor, &v, true);
+	SIFT_CHECKF(scan.units == units && scan.rows == rows, "%u slab units hold %u rows", scan.units, scan.rows);
+}
+
 static BlockNumber
 fresh_dir(SiftL0ShardShm *shm)
 {
@@ -274,6 +299,7 @@ test_compact_records_scan(void)
 	}
 	sift_l0_shard_apply(&c, batch, NITEMS);
 	SIFT_CHECKF(rows_of(dir) == NITEMS, "the compact records of 80 bytes are read back (%u rows of %d)", rows_of(dir), NITEMS);
+	check_slab_units(dir, 1, NITEMS);
 }
 
 static void
@@ -383,6 +409,7 @@ test_flush_holds_no_stripe_across_io(void)
 	SIFT_CHECKF(anchor == f.active_dir && pg_atomic_read_u32(&shm.dir_blk) == f.active_dir, "the seal commits and installs the new directory");
 	make_items(f.active_dir);
 	sift_l0_shard_apply(&c, batch, NITEMS / 4);
+	check_slab_units(anchor, 2, 3 * NITEMS / 4);
 	io_under_stripes = 0;
 	sift_l0_flush_publish(&f, note_anchor, &anchor);
 	sift_l0_flush_retire(&f);

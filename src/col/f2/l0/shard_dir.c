@@ -776,6 +776,15 @@ scan_pd_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor 
 	}
 }
 
+static bool
+shard_has_rows(const SiftL0PageIO *io, BlockNumber head)
+{
+	bool		has_rows = SIFT_L0_SL(io->read_lock(io->ctx, head, SIFT_PT_L0_SLAB))->chain_rows != 0;
+
+	io->read_unlock(io->ctx, head);
+	return has_rows;
+}
+
 /* The directory at blk, its shards walked; the directory it drains, NO_BLOCK when none is to be followed */
 static BlockNumber
 scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bool follow_draining)
@@ -786,7 +795,10 @@ scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bo
 	if (!sift_l0_page_is_dir(pg))
 	{
 		io->read_unlock(io->ctx, blk);
-		(void) scan_slab_chain(io, blk, v);
+		if (v->slab != NULL)
+			v->slab(v->ctx, blk);
+		else
+			(void) scan_slab_chain(io, blk, v);
 		return NO_BLOCK;
 	}
 	d = *SIFT_L0_DIR(pg);
@@ -797,9 +809,17 @@ scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bo
 		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 directory at block %u names %u shards, past the %u a directory holds", blk, d.nshards, SIFT_L0_SHARD_ABS_MAX));
 	for (uint32 s = 0; s < d.nshards; s++)
 	{
-		if (!scan_slab_chain(io, d.slab_tail[s], v) || (v->stop && v->stop(v->ctx)))
-			return NO_BLOCK;
-		scan_pd_chain(io, d.pd_tail[s], v);
+		if (v->slab != NULL)
+		{
+			if (shard_has_rows(io, d.slab_tail[s]))
+				v->slab(v->ctx, d.slab_tail[s]);
+		}
+		else
+		{
+			if (!scan_slab_chain(io, d.slab_tail[s], v) || (v->stop && v->stop(v->ctx)))
+				return NO_BLOCK;
+			scan_pd_chain(io, d.pd_tail[s], v);
+		}
 	}
 	return follow_draining && !(v->stop && v->stop(v->ctx)) ? d.draining_slab_blk : NO_BLOCK;
 }

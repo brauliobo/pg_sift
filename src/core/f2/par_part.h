@@ -22,7 +22,7 @@ typedef struct SiftParPartRef
 	uint32		g_base;			/* the first granule of the unit, in its part */
 	uint32		entry_flags;	/* SIFT_PARTENTRY_* of its partition: a participant reads the column delta chain the partition has, as the serial scan does */
 	BlockNumber manifest_blk;
-	BlockNumber l0_head;		/* hydrated L0 slab head (legacy == l0_slab_blk; tail-backed == tv.l0_head) */
+	BlockNumber l0_head;		/* L0 unit anchor (a slab or one shard) */
 	BlockNumber pd_head;		/* hydrated pending-delete head (legacy == pend_del_blk; tail-backed == tv.pd_head) */
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	uint32		cd_view_off;	/* byte offset of the captured column delta directory in the table's parallel view, zero when absent */

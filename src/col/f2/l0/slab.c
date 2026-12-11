@@ -63,7 +63,7 @@ check_slab(Relation rel, Buffer buf, uint32 part_id)
 	Page		page = BufferGetPage(buf);
 	BlockNumber blk = BufferGetBlockNumber(buf);
 	sift_page_expect(rel, page, blk, SIFT_PT_L0_SLAB, 0, part_id);
-	if (SL(page)->magic != SIFT_L0_SLAB_MAGIC || !sift_page_sum_ok(page) || SiftPageGetUsed(page) < sizeof(SiftL0SlabPageData))
+	if (SL(page)->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(page, false) || SiftPageGetUsed(page) < sizeof(SiftL0SlabPageData))
 		SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged.", blk, part_id);
 }
 

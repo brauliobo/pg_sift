@@ -855,7 +855,7 @@ sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk)
 }
 
 static void
-scan_dir_pages(SiftHrefIo *h, BlockNumber anchor, const SiftL0ScanVisitor *v)
+scan_dir_read(SiftHrefIo *h, BlockNumber anchor, const SiftL0ScanVisitor *v)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 
@@ -878,7 +878,17 @@ sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit
 	SiftL0ScanVisitor v = {.page = visit,.ctx = ctx};
 
 	sift_href_io_init(&h, rel, (uint32) part_id);
-	scan_dir_pages(&h, anchor, &v);
+	scan_dir_read(&h, anchor, &v);
+}
+
+void
+sift_l0_slab_units(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber head), void *ctx)
+{
+	SiftHrefIo	h;
+	SiftL0ScanVisitor v = {.slab = visit,.ctx = ctx};
+
+	sift_href_io_init(&h, rel, (uint32) part_id);
+	scan_dir_read(&h, anchor, &v);
 }
 
 static void

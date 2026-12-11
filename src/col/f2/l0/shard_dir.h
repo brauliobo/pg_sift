@@ -136,6 +136,7 @@ typedef struct SiftL0ScanVisitor
 	void		(*refs) (void *ctx, const SiftL0HeapRef *refs, uint32 n);	/* the references of a SIFT_L0_SLAB_HEAPREF page, oldest page last */
 	void		(*page) (void *ctx, BlockNumber blk, const char *pg);
 	void		(*after_page) (void *ctx, BlockNumber blk);
+	void		(*slab) (void *ctx, BlockNumber head);	/* visit slab anchors without walking their data or delete chains */
 	bool		(*stop) (void *ctx);
 	void	   *ctx;
 } SiftL0ScanVisitor;
@@ -249,6 +250,7 @@ extern bool sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo,
 
 /* Whether the block is a directory */
 extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);
+extern void sift_l0_slab_units(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber head), void *ctx);
 
 /* What a directory and the one it drains hold: their rows, and the stamp of their pages */
 extern uint64 sift_l0_dir_rows(Relation rel, uint64 part_id, BlockNumber anchor);
