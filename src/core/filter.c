@@ -11,6 +11,21 @@
 
 #include "core/filter.h"
 
+#define FILTER_INIT_CAP 64
+
+/* Both arrays exist from the start, empty or not: a published filter copies them (bm25/parallel.c) */
+SiftFilter *
+sift_filter_create(MemoryContext mcxt)
+{
+	SiftFilter *f = MemoryContextAllocZero(mcxt, sizeof(SiftFilter));
+
+	f->mcxt = mcxt;
+	f->capsb = f->caprow = FILTER_INIT_CAP;
+	f->sb = MemoryContextAlloc(mcxt, FILTER_INIT_CAP * sizeof(SiftFilterSB));
+	f->row = MemoryContextAlloc(mcxt, FILTER_INIT_CAP * sizeof(uint64[SIFT_OFFMASK_WORDS]));
+	return f;
+}
+
 static SiftFilterSB *
 open_sb(SiftFilter *f, uint32 sb)
 {
@@ -20,8 +35,8 @@ open_sb(SiftFilter *f, uint32 sb)
 		return &f->sb[f->nsb - 1];
 	if (f->nsb == f->capsb)
 	{
-		f->capsb = Max(64, 2 * f->capsb);
-		SIFT_REGROW_HUGE_IN(f->mcxt, f->sb, f->capsb * sizeof(SiftFilterSB));
+		f->capsb *= 2;
+		f->sb = repalloc_huge(f->sb, f->capsb * sizeof(SiftFilterSB));
 	}
 	fs = &f->sb[f->nsb++];
 	memset(fs, 0, sizeof(SiftFilterSB));
@@ -35,8 +50,8 @@ new_row(SiftFilter *f)
 {
 	if (f->nrow == f->caprow)
 	{
-		f->caprow = Max(64, 2 * f->caprow);
-		SIFT_REGROW_HUGE_IN(f->mcxt, f->row, f->caprow * sizeof(f->row[0]));
+		f->caprow *= 2;
+		f->row = repalloc_huge(f->row, f->caprow * sizeof(f->row[0]));
 	}
 	memset(f->row[f->nrow], 0, sizeof(f->row[0]));
 	return f->row[f->nrow++];
@@ -45,7 +60,7 @@ new_row(SiftFilter *f)
 SiftFilter *
 sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
 {
-	SiftFilter *f = MemoryContextAllocZero(mcxt, sizeof(SiftFilter));
+	SiftFilter *f = sift_filter_create(mcxt);
 	SiftTbmIter *it = sift_tbm_begin(tbm);
 	BlockNumber blockno;
 	bool		lossy;
@@ -53,7 +68,6 @@ sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
 	OffsetNumber offs[MaxHeapTuplesPerPage];
 	int64		maxrows = Min(maxbytes / sizeof(f->row[0]), PG_UINT32_MAX);
 
-	f->mcxt = mcxt;
 	while (sift_tbm_next(it, &blockno, &lossy, offs, &n))
 	{
 		int			page = blockno & (SIFT_SB_PAGES - 1);
@@ -79,15 +93,6 @@ sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
 		f->tuples += n;
 	}
 	sift_tbm_end(it);
-	return f;
-}
-
-SiftFilter *
-sift_filter_create(MemoryContext mcxt)
-{
-	SiftFilter *f = MemoryContextAllocZero(mcxt, sizeof(SiftFilter));
-
-	f->mcxt = mcxt;
 	return f;
 }
 

@@ -1,5 +1,5 @@
 -- Parallel Sift BM25 Search with a pushed down filter, and over partitions: a ranked scan whose other quals are a bitmap of a btree runs in workers that each build the bitmap from the same snapshot,
--- and every shape returns what the serial plan returns (rows, scores, ties by id), under write buffers, dead rows, a lossy bitmap and a rescanned Gather. A partitioned table is scanned
+-- and every shape returns what the serial plan returns (rows, scores, ties by id), under write buffers, dead rows, a lossy bitmap, a filter that keeps no row and a rescanned Gather. A partitioned table is scanned
 -- by Parallel Append of its partitions' scans; a ranked scan over partitions is a Merge Append that keeps the order of the ties.
 SET client_min_messages = warning;
 
@@ -85,6 +85,13 @@ SELECT pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g = 3 ORDER BY si
 SELECT name, pfl_top(q, lo, hi, k, 'serial') IS NOT DISTINCT FROM pfl_top(q, lo, hi, k, 'push') AS push_equals_serial,
 	pfl_top(q, lo, hi, k, 'serial') IS NOT DISTINCT FROM pfl_top(q, lo, hi, k, 'par') AS par_equals_serial, pfl_top(q, lo, hi, k, 'par') IS NOT NULL AS has_rows
 FROM pfl_q ORDER BY name;
+
+\echo -- a filter that keeps no row: the participants share its empty bitmap and return nothing
+BEGIN;
+SELECT pfl_set('par');
+SELECT pfl_plan('SELECT id FROM pfl WHERE body @@> ''fox'' AND g > 50 ORDER BY sift.score(ctid) DESC LIMIT 10', 'par') ~ 'Parallel Custom Scan \(Sift BM25 Search\)' AS parallel_scan;
+SELECT count(*) AS no_rows FROM (SELECT id FROM pfl WHERE body @@> 'fox' AND g > 50 ORDER BY sift.score(ctid) DESC LIMIT 10) t;
+COMMIT;
 
 \echo -- the matches of the parallel scan are those of sequential evaluation
 SELECT name, pfl_ids(q, lo, hi, 'seq') = pfl_ids(q, lo, hi, 'par') AS par_equals_seq FROM pfl_q ORDER BY name;
