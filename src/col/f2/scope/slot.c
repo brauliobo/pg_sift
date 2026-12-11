@@ -588,7 +588,7 @@ sift_f2s_slot_dv(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 
 		for (uint32 i = 0; i < s->ng; i++)
 			rows[i] = dir[i].nrows;
-		s->dv = sift_dv_read(p->rel, &s->d, (uint32) s->part_id, rows);
+		s->dv = sift_dv_read_stream(p->rel, &s->d, (uint32) s->part_id, rows, &s->dv_stream_len);
 		s->dv_read = true;
 		MemoryContextSwitchTo(old);
 	}

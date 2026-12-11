@@ -969,6 +969,7 @@ col/f2/scope/over_cache.c
 col/f2/scope/over_days.c
 col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c
+col/f2/scope/over_dv_delta.c
 col/f2/scope/over_px.c
 col/f2/scope/pack.c
 col/f2/scope/pack_par.c

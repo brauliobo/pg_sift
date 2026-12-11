@@ -23,7 +23,7 @@ typedef struct SiftScopeExecStats
 	uint64		l1_mask_scans, l1_mask_granules;
 	uint64		pd_memo, pd_hash, pd_granule;	/* pending delete addresses placed in a granule: by the memo of the part, the address hash, the addresses of each granule a read visits */
 	uint64		added_rows, added_parts, added_slabs;
-	uint64		gone_rows, gone_grans;
+	uint64		gone_rows, gone_grans, dv_rows_decoded;
 	SiftXsCache dv_delta, slab, gone, hot_sub, live_cube;
 	const char *bypass;			/* the first reason a cache was not asked */
 } SiftScopeExecStats;

@@ -103,6 +103,7 @@ typedef struct SiftF2ScopeSlot
 	bool		excl_all_null;
 	bool		dirty;
 	SiftDv	   *dv;
+	uint32		dv_stream_len;
 	bool		dv_read;
 	bool		dv_stamp_read;
 	SiftChainStamp dv_stamp;
@@ -512,6 +513,10 @@ extern void sift_f2s_cache_added_part(const struct SiftF2ScopeRowSet *a, SiftF2S
 extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
+struct SiftDvDeltaEntry;
+extern SiftScopeRows sift_f2s_dv_entry_rows(const struct SiftDvDeltaEntry *e);
+extern void sift_f2s_decode_dv_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftDv *dv, SiftScopeNeedMask need,
+									   const struct SiftDvDeltaEntry *prefix, uint32 total, struct SiftDvDeltaEntry *out);
 extern bool sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, SiftScopeCubeAcc *out, bool *have);
 extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, const SiftScopeCubeAcc *cube);

@@ -36,6 +36,7 @@ xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x)
 	into->added_slabs += x->added_slabs;
 	into->gone_rows += x->gone_rows;
 	into->gone_grans += x->gone_grans;
+	into->dv_rows_decoded += x->dv_rows_decoded;
 	cache_add(&into->dv_delta, &x->dv_delta);
 	cache_add(&into->slab, &x->slab);
 	cache_add(&into->gone, &x->gone);
@@ -91,6 +92,7 @@ work_structured(const SiftScopeExecStats *x, ExplainState *es)
 	prop(es, "Overlay Added Slabs", x->added_slabs);
 	prop(es, "Overlay Gone Rows", x->gone_rows);
 	prop(es, "Overlay Gone Granules", x->gone_grans);
+	prop(es, "DV Rows Decoded", x->dv_rows_decoded);
 }
 
 static void

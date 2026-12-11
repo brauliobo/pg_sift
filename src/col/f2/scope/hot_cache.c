@@ -367,12 +367,16 @@ hot_hit(const SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
 }
 
 static bool
+settled_visible(const HotVis *mv, FullTransactionId snap_xmin)
+{
+	return mv->settled && FullTransactionIdIsValid(snap_xmin) &&
+		(!FullTransactionIdIsValid(mv->settled_after) || FullTransactionIdPrecedes(mv->settled_after, snap_xmin));
+}
+
+static bool
 mvcc_matches(const HotVis *mv, Snapshot snap, FullTransactionId snap_xmin)
 {
-	if (mv->settled && FullTransactionIdIsValid(snap_xmin) &&
-		(!FullTransactionIdIsValid(mv->settled_after) || FullTransactionIdPrecedes(mv->settled_after, snap_xmin)))
-		return true;
-	return sift_snap_vis_equal(&mv->vis, snap);
+	return settled_visible(mv, snap_xmin) || sift_snap_vis_equal(&mv->vis, snap);
 }
 
 static bool
@@ -562,15 +566,25 @@ dv_key_base_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
 {
 	return RelFileLocatorEquals(a->locator, b->locator) &&
 		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
-		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
 		RelFileLocatorEquals(a->summary, b->summary) &&
 		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_key == b->excl_key;
 }
 
 static bool
+dv_stamp_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
+{
+	return a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages;
+}
+
+static bool
 dv_same(const SiftCacheSlot *s, const void *key)
 {
-	return dv_key_base_eq(&((const DvSlot *) s)->key, key);
+	const DvSlot *e = (const DvSlot *) s;
+	const DvSlot *v = key;
+
+	return dv_key_base_eq(&e->key, &v->key) &&
+		((dv_stamp_eq(&e->key, &v->key) && (!e->mv.settled || v->mv.settled)) ||
+		 (e->mv.settled && v->mv.settled && e->key.dv_pages < v->key.dv_pages && need_covers(v->key.need, e->key.need)));
 }
 
 static inline void *
@@ -601,8 +615,12 @@ dv_data_bytes(const SiftDvDeltaEntry *v)
 }
 
 const SiftDvDeltaEntry *
-sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
+sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, bool *exact)
 {
+	DvSlot	   *hit = NULL;
+	DvSlot	   *prefix = NULL;
+
+	*exact = true;
 #ifndef PGSHIM_H
 	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin, pin);
 
@@ -612,16 +630,22 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 		return shm;
 	}
 #endif
-	DvSlot	   *hit = NULL;
-
 	for (int i = 0; hit == NULL && i < HOT_DV_SLOTS; i++)
 	{
 		DvSlot	   *e = &dv_slots[i];
 
-		if (sift_cache_slot_live(&e->h.slot) && dv_key_base_eq(&e->key, key) && need_covers(e->key.need, key->need) && mvcc_matches(&e->mv, snap, snap_xmin))
+		if (!sift_cache_slot_live(&e->h.slot) || !dv_key_base_eq(&e->key, key) || !need_covers(e->key.need, key->need))
+			continue;
+		if (dv_stamp_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
 			hit = e;
+		else if (e->val->nselected > 0 && e->key.dv_pages < key->dv_pages && settled_visible(&e->mv, snap_xmin) &&
+				 (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
+			prefix = e;
 	}
 	SIFT_XS_CACHE(dv_delta, hit != NULL);
+	*exact = hit != NULL;
+	if (hit == NULL)
+		hit = prefix;
 	return hot_hit(&dv_cache, hit != NULL ? &hit->h : NULL, pin) ? hit->val : NULL;
 }
 
@@ -629,7 +653,8 @@ void
 sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val)
 {
 	const Size	dbytes = dv_data_bytes(val);
-	const Size	sz = MAXALIGN(sizeof(*val)) + dbytes;
+	const Size	selected_bytes = (Size) val->nselected * sizeof(uint64);
+	const Size	sz = MAXALIGN(sizeof(*val)) + selected_bytes + dbytes;
 	const uint32 n = val->nrows;
 	MemoryContext cx,
 				old;
@@ -638,7 +663,7 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	DvSlot	   *e;
 
 #ifndef PGSHIM_H
-	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes))
+	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes) && selected_bytes == 0)
 		return;
 #endif
 	if (!sift_cache_room(sz))
@@ -652,6 +677,11 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 
 		v = (SiftDvDeltaEntry *) buf;
 		*v = (SiftDvDeltaEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.has_time = val->has_time};
+		if (selected_bytes > 0)
+		{
+			v->nselected = val->nselected;
+			v->selected = pack_copy(&p, val->selected, selected_bytes);
+		}
 		if (n > 0)
 		{
 			const Size	n8 = (Size) n * sizeof(int64);
@@ -673,7 +703,9 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 		}
 	}
 	MemoryContextSwitchTo(old);
-	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, key, cx)) == NULL)
+	const DvSlot claim = {.key = *key,.mv = mv};
+
+	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, &claim, cx)) == NULL)
 		return;
 	e->mv = mv;
 	e->key = *key;

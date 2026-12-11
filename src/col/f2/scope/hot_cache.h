@@ -42,6 +42,8 @@ typedef struct SiftDvDeltaKey
 typedef struct SiftDvDeltaEntry
 {
 	uint32		nrows;
+	uint32		nselected;
+	uint64	   *selected;
 	uint16		nmeas;
 	uint16		ndims;
 	bool		has_time;
@@ -54,7 +56,7 @@ typedef struct SiftDvDeltaEntry
 } SiftDvDeltaEntry;
 
 /* Every hit returns a pin released on context reset or by sift_pin_cache_unpin. */
-extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
+extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, bool *exact);
 extern void sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val);
 extern const SiftDvDeltaEntry *sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin, SiftCachePin **pin);
 extern bool sift_scope_dv_shm_put(const SiftDvDeltaKey *key, FullTransactionId settled_after, const SiftDvDeltaEntry *v, Size dbytes);

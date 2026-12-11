@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+((PG_MAJOR >= 18)) || { echo '1..0 # SKIP EXPLAIN (SIFT) needs PostgreSQL 18'; exit 0; }
+
+plan 5
+node_init dv 1 "autovacuum = off
+sift.async_maintenance = off
+sift.test_create_format1 = off
+sift.test_limits = 'f2_granule_rows=64'"
+node_start dv || bail "start failed"
+export PGHOST="$(node_sock dv)" PGPORT="$(port dv)" PGUSER=postgres PGDATABASE="$(node_db dv)"
+
+out=$(sql dv <<'SQL'
+CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_test;
+SET maintenance_work_mem = '2MB';
+SET sift.agg_force = on;
+SET max_parallel_workers_per_gather = 0;
+CREATE TABLE links (member_id int, group_id int, PRIMARY KEY (member_id, group_id));
+INSERT INTO links SELECT i, i % 2 FROM generate_series(0, 3) i;
+CREATE TABLE facts (id int PRIMARY KEY, member_id int, at date, v int);
+INSERT INTO facts SELECT i, (i / 16) % 4, date '2026-01-01' + i / 8, i % 81 FROM generate_series(0, 1023) i;
+VACUUM (FREEZE, ANALYZE) facts, links;
+CREATE INDEX facts_col ON facts USING sift_col (id, member_id, at, v)
+	WITH (scope = 'group_id: member_id -> links(member_id, group_id)', key_order = 'id');
+
+CREATE FUNCTION check_read(batch text) RETURNS text LANGUAGE plpgsql
+SET sift.enable_agg = on SET sift.enable_col_scan = on AS $$
+DECLARE
+	q constant text := 'SELECT count(*), sum(v) FROM facts f WHERE EXISTS (SELECT 1 FROM links l WHERE l.member_id = f.member_id AND l.group_id = 1)';
+	p jsonb;
+	scoped jsonb[];
+	plain jsonb[];
+	same boolean;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, SIFT, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO p;
+	EXECUTE 'SELECT ARRAY(SELECT to_jsonb(r) FROM (' || q || ') r)' INTO scoped;
+	SET LOCAL sift.enable_agg = off;
+	SET LOCAL sift.enable_col_scan = off;
+	EXECUTE 'SELECT ARRAY(SELECT to_jsonb(r) FROM (' || q || ') r)' INTO plain;
+	SELECT NOT EXISTS ((SELECT unnest(scoped) EXCEPT ALL SELECT unnest(plain))
+		UNION ALL (SELECT unnest(plain) EXCEPT ALL SELECT unnest(scoped))) INTO same;
+	RETURN concat_ws('|', batch, jsonb_path_query_first(p, '$.**."Scope Source"') #>> '{}',
+		jsonb_path_query_first(p, '$.**."DV Rows Decoded"'), same,
+		(SELECT first_block FROM sift.col_extents('facts_col') WHERE what = 'delvec' AND NOT pending),
+		(SELECT sum(k.ndead) FROM sift._test_f2_parts('facts_col', 1, NULL) d,
+			LATERAL sift._test_f2_dv('facts_col', 1, NULL, d.part_gen) k));
+END $$;
+
+DELETE FROM facts WHERE id % 16 = 0;
+SELECT check_read('0');
+SELECT format('DELETE FROM facts WHERE id %% 16 = %s;', i), format('SELECT check_read(%L);', i)
+FROM generate_series(1, 8) i \gexec
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT pg_current_snapshot() IS NOT NULL AS snapshot_taken \gset
+\! psql -Xq -v ON_ERROR_STOP=1 -c 'DELETE FROM facts WHERE id % 16 = 9'
+\if :SHELL_ERROR
+\quit 1
+\endif
+SELECT check_read('old');
+COMMIT;
+SELECT check_read('fresh');
+SQL
+) || bail "fixture failed"
+diag "$out"
+check "all reads use the stored summary and match the stock plan" test "$(awk -F'|' '$2 == "Stored summary" && $4 == "t" {n++} END {print n}' <<<"$out")" = 11
+check "the same DV extent accumulates exactly 64 marks per batch" awk -F'|' '
+	NR == 1 { block = $5 }
+	$5 != block || $6 != 64 * (NR < 10 ? NR : 10) {exit 1}
+	END {if (NR != 11) exit 1}' <<<"$out"
+for b in 4 8; do
+	decoded=$(awk -F'|' -v b="$b" '$1 ~ /^[1-8]$/ && $1 <= b {sum += $3} END {print sum}' <<<"$out")
+	diag "$b appends decoded $decoded rows"
+	check "$b appends decode exactly $((64 * b)) new rows" test "$decoded" = "$((64 * b))"
+done
+check "the old snapshot sees no new deletions and the fresh snapshot decodes only the new batch" \
+	test "$(awk -F'|' '$1 == "old" || $1 == "fresh" {print $1, $3}' <<<"$out")" = $'old 0\nfresh 64'
+finish

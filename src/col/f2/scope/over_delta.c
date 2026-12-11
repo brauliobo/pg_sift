@@ -643,23 +643,10 @@ sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, 
 static void
 fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
 {
-	SiftScopeRows rows = {0};
+	SiftScopeRows rows = sift_f2s_dv_entry_rows(e);
 
-	if (e->nrows == 0)
-		return;
-	rows.n = e->nrows;
 	rows.dset_filter_meas_p1 = p->sc->shape.ndsets >= 2 && p->sc->dset_filter_meas >= 0 &&
 		(((p->need.meas_mask | p->need.map_mask) >> p->sc->dset_filter_meas) & 1) ? (uint8) (p->sc->dset_filter_meas + 1) : 0;
-	rows.member = e->member;
-	rows.time = e->time;
-	rows.time_null = e->time_null;
-	for (uint16 d = 0; d < e->ndims; d++)
-		rows.dim[d] = e->dim[d];
-	for (uint16 m = 0; m < e->nmeas; m++)
-	{
-		rows.meas[m] = e->meas[m];
-		rows.meas_null[m] = e->meas_null[m];
-	}
 	for (uint32 i = 0; i < e->nrows; i++)
 	{
 		if (!sift_f2s_owns(p, e->member[i], scope_key))
@@ -671,124 +658,58 @@ fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, S
 }
 
 static bool
-build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask decode_need, SiftDvDeltaEntry *out)
+build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask need,
+					const SiftDvDeltaEntry *prefix, bool retain_selection, SiftDvDeltaEntry *out)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
 	const SiftDv *dv;
 	uint32		total = 0;
-	uint32		n = 0;
-	SiftPartReadPage *page;
 
+	*out = (SiftDvDeltaEntry) {.nmeas = sc->shape.nmeas,.ndims = sc->shape.ndims,.has_time = sc->time_leaf >= 0};
 	(void) sift_f2s_slot_dv(p, s, 0);
 	dv = s->dv;
-	*out = (SiftDvDeltaEntry) {
-		.nmeas = sc->shape.nmeas,
-		.ndims = sc->shape.ndims,
-		.has_time = sc->time_leaf >= 0
-	};
-	if (dv == NULL || dv->ndirty == 0)
-		return true;
 	for (int d = 0; d < dv->ndirty; d++)
 	{
 		const uint16 *rows;
-		const uint32 ng = sift_f2s_granule_gone(p, s, dv->gran[d].granule_id, &rows);
 
-		total += ng;
+		total += sift_f2s_granule_gone(p, s, dv->gran[d].granule_id, &rows);
 		if (total > SIFT_DV_PART_CACHE_MAX_ROWS)
 			return false;
 	}
 	if (total == 0)
 		return true;
-	out->member = palloc((Size) total * sizeof(int64));
+	if (retain_selection)
+		out->selected = palloc_array(uint64, total);
+	out->member = palloc_array(int64, total);
 	if (out->has_time)
 	{
-		out->time = palloc((Size) total * sizeof(int64));
+		out->time = palloc_array(int64, total);
 		out->time_null = palloc(total);
 	}
-	for (int d = 0; d < sc->shape.ndims; d++)
-		if ((decode_need.dim_mask >> d) & 1)
-			out->dim[d] = palloc((Size) total * sizeof(int64));
-	for (int m = 0; m < sc->shape.nmeas; m++)
-		if (((decode_need.meas_mask | decode_need.map_mask) >> m) & 1)
+	for (int d = 0; d < out->ndims; d++)
+		if ((need.dim_mask >> d) & 1)
+			out->dim[d] = palloc_array(int64, total);
+	for (int m = 0; m < out->nmeas; m++)
+		if (((need.meas_mask | need.map_mask) >> m) & 1)
 		{
-			out->meas[m] = palloc((Size) total * sizeof(int64));
+			out->meas[m] = palloc_array(int64, total);
 			out->meas_null[m] = palloc(total);
 		}
+
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	SiftPartReadPage *saved_page = part->read_page;
 
-	page = palloc0(sizeof(*page));
-	part->read_page = page;
+	part->read_page = palloc0(sizeof(*part->read_page));
 	PG_TRY();
 	{
-		for (int d = 0; d < dv->ndirty; d++)
-		{
-			const uint32 g = dv->gran[d].granule_id;
-			const uint16 *rows;
-			const uint32 ng = sift_f2s_granule_gone(p, s, g, &rows);
-			SiftScopeRows r = {0};
-			MemoryContext old;
-
-			if (ng == 0)
-				continue;
-			old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
-			r.want_filter = p->meta_excl_covered;
-			r.has_need = true;
-			r.need = decode_need;
-			sift_f2s_decode_rows(p, s, g, rows, ng, false, &r);
-			MemoryContextSwitchTo(old);
-			for (uint32 i = 0; i < ng; i++)
-			{
-				if ((r.excluded != NULL && r.excluded[i]) || r.member_null[i])
-					continue;
-				out->member[n] = r.member[i];
-				if (out->has_time)
-				{
-					out->time[n] = r.time[i];
-					out->time_null[n] = r.time_null[i];
-				}
-				for (int k = 0; k < sc->shape.ndims; k++)
-					if (out->dim[k] != NULL && r.dim[k] != NULL)
-						out->dim[k][n] = r.dim[k][i];
-				for (int m = 0; m < sc->shape.nmeas; m++)
-					if (out->meas[m] != NULL && r.meas[m] != NULL)
-					{
-						out->meas[m][n] = r.meas[m][i];
-						out->meas_null[m][n] = r.meas_null[m][i];
-					}
-				n++;
-			}
-		}
+		sift_f2s_decode_dv_granules(p, s, dv, need, prefix, total, out);
 	}
 	PG_FINALLY();
 	{
 		part->read_page = saved_page;
 	}
 	PG_END_TRY();
-	pfree(page);
-	out->nrows = n;
 	return true;
-}
-
-static void
-free_dv_entry(SiftDvDeltaEntry *e)
-{
-	if (e->member != NULL)
-		pfree(e->member);
-	if (e->time != NULL)
-	{
-		pfree(e->time);
-		pfree(e->time_null);
-	}
-	for (uint16 d = 0; d < e->ndims; d++)
-		if (e->dim[d] != NULL)
-			pfree(e->dim[d]);
-	for (uint16 m = 0; m < e->nmeas; m++)
-		if (e->meas[m] != NULL)
-		{
-			pfree(e->meas[m]);
-			pfree(e->meas_null[m]);
-		}
 }
 
 /* The rows of the dirty parts' delete deltas the key owns in span, into k; false when a part keeps none (the caller reads the gone rows instead) */
@@ -834,6 +755,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		SiftDvDeltaKey key;
 		const SiftDvDeltaEntry *cached;
 		SiftCachePin *pin;
+		bool		exact;
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
@@ -856,7 +778,8 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.excl_key = excl_key,
 			.need = decode_need
 		};
-		if ((cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin, &pin)) != NULL)
+		cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin, &pin, &exact);
+		if (cached != NULL && exact)
 		{
 			fold_dv_entry(p, cached, scope_key, span, k);
 			sift_pin_cache_unpin(pin);
@@ -869,18 +792,25 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 				(!FullTransactionIdIsValid(st.max_xid) || FullTransactionIdPrecedes(st.max_xid, snap_xmin));
 			const bool	settled = ins_ok && dv_ok;
 			const FullTransactionId settled_after = settled ? max_fxid(s->d.max_xid, st.max_xid) : InvalidFullTransactionId;
+			MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope DV rows");
+			MemoryContext old = MemoryContextSwitchTo(cx);
+			const bool built_ok = build_part_dv_entry(p, s, decode_need, cached, settled && st.pages != 0, &built);
 
-			if (!build_part_dv_entry(p, s, decode_need, &built))
+			MemoryContextSwitchTo(old);
+			if (cached != NULL)
+				sift_pin_cache_unpin(pin);
+			if (!built_ok)
 			{
-				free_dv_entry(&built);
+				MemoryContextDelete(cx);
 				if (mask.want != NULL)
 					pfree(mask.want);
 				return false;
 			}
-			key.need = decode_need;
-			sift_scope_dv_delta_put(&key, p->snap, settled, settled_after, &built);
+			/* An append can land between reading the stamp and taking the DV image. */
+			if (st.pages == 0 || st.pages == s->dv_stream_len)
+				sift_scope_dv_delta_put(&key, p->snap, settled, settled_after, &built);
 			fold_dv_entry(p, &built, scope_key, span, k);
-			free_dv_entry(&built);
+			MemoryContextDelete(cx);
 		}
 	}
 	if (mask.want != NULL)
