@@ -93,7 +93,8 @@ spill(SiftScopeSpool *s)
 	MemoryContextSwitchTo(old);
 	for (uint32 i = 0; i < s->n; i++)
 		sort_put(s, s->v[i].member, s->v[i].key);
-	pfree(s->v);
+	if (s->v != NULL)
+		pfree(s->v);
 	s->v = NULL;
 	s->n = s->cap = 0;
 }

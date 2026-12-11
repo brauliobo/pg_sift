@@ -1380,6 +1380,7 @@ col/scan/unit_order	0.27
 col/scope/alter	0.31
 col/scope/auto_rollup	3.31
 col/scope/build	4.50
+col/scope/build_admission_denied	0.70
 col/scope/build_budget	1.75
 col/scope/build_rule	5.80
 col/scope/build_temp	11.05
