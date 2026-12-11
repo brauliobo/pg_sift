@@ -6,7 +6,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 	exit 0
 fi
 
-plan 11
+plan 12
 node_init derived 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -131,6 +131,27 @@ FROM (VALUES ('SELECT vendor_id, count(*), sum(amount) FROM many_vendors GROUP B
 SQL
 ) || bail "build a granule preaggregate under a small budget"
 check "parallel batches cover the whole source part without temporary files" test "$out" = $'t\nt\nt\nt\nt|t'
+
+out=$(sql derived <<'SQL'
+CREATE TABLE wide_vendors (id int, vendor_id int, amount int) WITH (parallel_workers = 0);
+INSERT INTO wide_vendors SELECT i, i % 400, i % 97 FROM generate_series(1, 32768) i;
+VACUUM (FREEZE, ANALYZE) wide_vendors;
+SET sift.test_limits = 'f2_granule_rows=128';
+CREATE INDEX wide_vendors_col ON wide_vendors USING sift_col (id, vendor_id, amount)
+	WITH (key_order = 'id', preagg = 'off');
+ALTER TABLE wide_vendors SET (parallel_workers = 2);
+SET maintenance_work_mem = '1MB';
+SET temp_file_limit = 0;
+CREATE INDEX wide_vendors_pa ON wide_vendors USING sift_preagg (vendor_id) INCLUDE (amount)
+	WITH (granularity = 'part') WHERE amount >= 10;
+SELECT workers_launched = 2 AND parts_written = 1 AND ambuild_temp_bytes = 0 FROM sift._test_build_stats();
+\ir test/common/sql/col/f2/derived.sql
+SET sift.agg_force = on;
+SELECT pg_temp.derived_same(q), pg_temp.derived_uses(pg_temp.derived_plan(q), 'wide_vendors_pa')
+FROM (VALUES ('SELECT vendor_id, count(*), sum(amount) FROM wide_vendors WHERE amount >= 10 GROUP BY 1')) v(q);
+SQL
+) || bail "build a part preaggregate of many keys under a small budget"
+check "parallel ranges fold many keys into one part summary" test "$out" = $'t\nt|t'
 
 sql derived "ALTER ROLE postgres SET sift.async_maintenance = off" >/dev/null || bail "set role maintenance default"
 out=$(sql derived <<'SQL'

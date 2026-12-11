@@ -449,8 +449,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, end - start,
 			build->lookup_view, by_granule, budget.cap) : NULL;
-		stream = !by_granule && !has_lookup && end - first == part->hdr.ngranules ?
-			sift_preagg_stream_begin(&spec->plan, &budget) : NULL;
+		stream = !by_granule && !has_lookup ? sift_preagg_stream_begin(&spec->plan, &budget) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(end - start, 16) : end - start, &budget);
 		if (has_lookup && lookup == NULL)
 			g = end;
@@ -518,7 +517,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			batch_record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 		batch_record.granule = start;
 		if (sink == NULL || !sink->stage(sink->arg, sec.data, (SiftPreaggRange) {
-				.first = start,.ngranules = g - start,.granule_rows = part->hdr.granule_rows,
+				.first = start,.ngranules = by_granule ? g - start : 1,.granule_rows = part->hdr.granule_rows,
 				.flags = batch_record.link.flags,.rows = rows,.len = sec.len}))
 			write_cube(index, spec, &input, dicts, dir, sec, desc, batch_record, g - start, rows, build);
 		MemoryContextSwitchTo(outer);

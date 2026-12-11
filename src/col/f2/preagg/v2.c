@@ -741,7 +741,8 @@ sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 	}
 	s->cube.cols = cols;
 	s->cube.dicts = dicts;
-	ok = cube_fold(&s->cube, ncols, nrows, selected);
+	ok = cube_fold(&s->cube, ncols, nrows, selected) &&
+		(s->build->budget->cap == 0 || MemoryContextMemAllocated(s->build->gcx, false) <= s->build->budget->cap);
 	s->cube.cols = s->shape;
 	MemoryContextSwitchTo(old);
 	return ok;
