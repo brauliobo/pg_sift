@@ -7,7 +7,6 @@
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "pgstat.h"
-#include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
 #include "storage/shm_mq.h"
 #include "utils/guc.h"
@@ -18,7 +17,6 @@
 #include "col/api/validate.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/store/store.h"
-#include "col/f2/vacuum/vm_capture.h"
 #include "core/compat.h"
 #include "core/damage.h"
 #include "core/memtrack.h"
@@ -26,35 +24,12 @@
 #include "table/utility/validate.h"
 
 #define VALIDATE_QUEUE_BYTES (16 * 1024)
-#define VALIDATE_BLOCKS_PER_WORD 64
-
-/* PostgreSQL 19 can set all-visible during pruning on access, without freezing. */
-#if PG_VERSION_NUM >= 190000
-#define VALIDATION_VM_FLAG VISIBILITYMAP_ALL_FROZEN
-#else
-#define VALIDATION_VM_FLAG VISIBILITYMAP_ALL_VISIBLE
-#endif
-
-struct SiftF2BuildSnapshot
-{
-	SiftVmDirtySet dirty;
-	BlockNumber nblocks;
-	Size		bytes;
-	char		snapshot[FLEXIBLE_ARRAY_MEMBER];
-};
-
-typedef struct ValidationPlan
-{
-	BlockNumber nblocks;
-	BlockNumber selected;
-	uint64		words[FLEXIBLE_ARRAY_MEMBER];
-} ValidationPlan;
+#define VALIDATE_PROGRESS_BLOCKS 64
 
 typedef struct ValidationShared
 {
 	SiftParCommon common;
-	Size		plan_offset;
-	pg_atomic_uint64 next;
+	Size		scan_offset;
 	pg_atomic_uint64 scanned;
 #ifdef SIFT_TESTING
 	pg_atomic_uint64 blocks;
@@ -88,75 +63,8 @@ sift_f2_concurrent_build_scan(Relation heap, Relation index, TableScanDesc scan)
 		scan = sift_table_beginscan(heap, snapshot, 0, NULL);
 		scan->rs_flags |= SO_TEMP_SNAPSHOT;
 	}
-	sift_concurrent_validation_remember(heap, index, scan);
+	sift_concurrent_validation_remember(heap, index, scan->rs_snapshot);
 	return scan;
-}
-
-SiftF2BuildSnapshot *
-sift_f2_validation_capture(TableScanDesc scan, MemoryContext context)
-{
-	Snapshot	snapshot = scan->rs_snapshot;
-	Size		bytes = EstimateSnapshotSpace(snapshot);
-	MemoryContext old = MemoryContextSwitchTo(context);
-	SiftF2BuildSnapshot *build = palloc(offsetof(SiftF2BuildSnapshot, snapshot) + bytes);
-
-	build->bytes = bytes;
-	build->nblocks = ((HeapScanDesc) scan)->rs_nblocks;
-	SerializeSnapshot(snapshot, build->snapshot);
-	/*
-	 * Core holds a heap ShareUpdateExclusiveLock across both phases. VACUUM
-	 * cannot freeze or certify new tuples, and COPY FREEZE needs a newly
-	 * created or truncated table. The selected flag proves the live tuples
-	 * on a certified page were visible to the build snapshot.
-	 */
-	sift_vm_dirty_capture(&build->dirty, scan->rs_rd, VALIDATION_VM_FLAG);
-	MemoryContextSwitchTo(old);
-	return build;
-}
-
-static Size
-plan_size(BlockNumber nblocks)
-{
-	return offsetof(ValidationPlan, words) + ((uint64) nblocks + 63) / 64 * sizeof(uint64);
-}
-
-static uint64
-uncertified_word(const SiftVmDirtySet *dirty, BlockNumber extent, BlockNumber first)
-{
-	BlockNumber end = Min(extent, dirty->nheap_blocks);
-
-	if (dirty->all_dirty || first >= end)
-		return UINT64_MAX;
-	if (end - first < VALIDATE_BLOCKS_PER_WORD)
-		return dirty->blocks[first / 64] | (UINT64_MAX << (end - first));
-	return dirty->blocks[first / 64];
-}
-
-static ValidationPlan *
-plan_validation(Relation heap, const SiftF2BuildSnapshot *build)
-{
-	BlockNumber nblocks = RelationGetNumberOfBlocks(heap);
-	/* check-memory: allow one bit per heap block */
-	ValidationPlan *plan = palloc(plan_size(nblocks));
-	SiftVmDirtySet current;
-
-	sift_vm_dirty_capture(&current, heap, VALIDATION_VM_FLAG);
-	plan->nblocks = nblocks;
-	plan->selected = 0;
-	/* A page must be in the build scan's extent and all-visible in both phases. */
-	for (uint64 first = 0; first < nblocks; first += VALIDATE_BLOCKS_PER_WORD)
-	{
-		uint64		word = uncertified_word(&build->dirty, build->nblocks, first) |
-			uncertified_word(&current, nblocks, first);
-
-		CHECK_FOR_INTERRUPTS();
-		if (nblocks - first < VALIDATE_BLOCKS_PER_WORD)
-			word &= UINT64_MAX >> (VALIDATE_BLOCKS_PER_WORD - (nblocks - first));
-		plan->words[first / 64] = word;
-		plan->selected += pg_popcount64(word);
-	}
-	sift_vm_dirty_free(&current);
-	return plan;
 }
 
 /*
@@ -179,13 +87,17 @@ sift_f2_validation_heap_blocks(Relation heap)
 }
 #endif
 
-static bool
-scan_range(Relation index, TableScanDesc scan, TupleTableSlot *slot, Snapshot build, Candidate candidate, void *arg, uint64 *scanned)
+static void
+scan_candidates(Relation heap, Relation index, TableScanDesc scan, Snapshot build, Candidate candidate, void *arg, pg_atomic_uint64 *total)
 {
+	TupleTableSlot *slot = table_slot_create(heap, NULL);
+	BlockNumber block_seen = InvalidBlockNumber;
 	BlockNumber root_block = InvalidBlockNumber;
 	OffsetNumber roots[MaxHeapTuplesPerPage];
+	uint32		progress = 0;
+	uint64		scanned = 0;
 
-	while (table_scan_getnextslot_tidrange(scan, ForwardScanDirection, slot))
+	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	{
 		HeapTuple	tuple = ExecFetchSlotHeapTuple(slot, false, NULL);
 		ItemPointerData root = tuple->t_self;
@@ -193,7 +105,16 @@ scan_range(Relation index, TableScanDesc scan, TupleTableSlot *slot, Snapshot bu
 		SiftF2Loc	loc;
 
 		CHECK_FOR_INTERRUPTS();
-		(*scanned)++;
+		scanned++;
+		if (block != block_seen)
+		{
+			block_seen = block;
+			if (++progress == VALIDATE_PROGRESS_BLOCKS)
+			{
+				pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, progress);
+				progress = 0;
+			}
+		}
 		if (!possibly_missing(tuple->t_data, build))
 			continue;
 		if (HeapTupleIsHeapOnly(tuple))
@@ -210,7 +131,7 @@ scan_range(Relation index, TableScanDesc scan, TupleTableSlot *slot, Snapshot bu
 				root_block = block;
 			}
 			if (!OffsetNumberIsValid(roots[off - 1]))
-				SIFT_DAMAGE_OTHER_DATA(errmsg("heap-only tuple (%u,%u) has no root in table \"%s\"", block, off, RelationGetRelationName(scan->rs_rd)));
+				SIFT_DAMAGE_OTHER_DATA(errmsg("heap-only tuple (%u,%u) has no root in table \"%s\"", block, off, RelationGetRelationName(heap)));
 			ItemPointerSetOffsetNumber(&root, roots[off - 1]);
 		}
 		/* An entry ended after the reference snapshot still covers this root. */
@@ -220,52 +141,10 @@ scan_range(Relation index, TableScanDesc scan, TupleTableSlot *slot, Snapshot bu
 			continue;
 		}
 		if (!candidate(tuple, &root, arg))
-			return false;
+			break;
 	}
-	return true;
-}
-
-static void
-scan_candidates(Relation heap, Relation index, Snapshot snapshot, const ValidationPlan *plan, Snapshot build,
-				Candidate candidate, void *arg, pg_atomic_uint64 *next, pg_atomic_uint64 *total)
-{
-	TupleTableSlot *slot = table_slot_create(heap, NULL);
-	TableScanDesc scan = NULL;
-	uint64		scanned = 0;
-
-	for (uint64 base; (base = pg_atomic_fetch_add_u64(next, VALIDATE_BLOCKS_PER_WORD)) < plan->nblocks;)
-	{
-		uint64		bits = plan->words[base / 64];
-		unsigned	progress = pg_popcount64(bits);
-
-		CHECK_FOR_INTERRUPTS();
-		while (bits != 0)
-		{
-			unsigned	first = pg_rightmost_one_pos64(bits);
-			uint64		rest = ~(bits >> first);
-			unsigned	count = rest != 0 ? pg_rightmost_one_pos64(rest) : VALIDATE_BLOCKS_PER_WORD;
-			unsigned	end = first + count;
-			ItemPointerData lo,
-							hi;
-
-			ItemPointerSet(&lo, base + first, FirstOffsetNumber);
-			ItemPointerSet(&hi, base + end - 1, MaxOffsetNumber);
-			if (scan == NULL)
-				scan = sift_table_beginscan_tidrange(heap, snapshot, &lo, &hi);
-			else
-				table_rescan_tidrange(scan, &lo, &hi);
-			if (!scan_range(index, scan, slot, build, candidate, arg, &scanned))
-				goto done;
-			bits = end < VALIDATE_BLOCKS_PER_WORD ? bits & (UINT64_MAX << end) : 0;
-		}
-		if (progress != 0)
-			pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, progress);
-	}
-
-done:
 	ExecDropSingleTupleTableSlot(slot);
-	if (scan != NULL)
-		table_endscan(scan);
+	table_endscan(scan);
 	pg_atomic_fetch_add_u64(total, scanned);
 }
 
@@ -326,8 +205,8 @@ sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc)
 #ifdef SIFT_TESTING
 	blocks = sift_f2_validation_heap_blocks(w.heap);
 #endif
-	scan_candidates(w.heap, w.index, w.snapshot, (const ValidationPlan *) ((char *) shared + shared->plan_offset),
-					RestoreSnapshot(shared->build), send_candidate, handle, &shared->next, &shared->scanned);
+	scan_candidates(w.heap, w.index, sift_table_beginscan_parallel(w.heap, (ParallelTableScanDesc) ((char *) shared + shared->scan_offset)),
+					RestoreSnapshot(shared->build), send_candidate, handle, &shared->scanned);
 #ifdef SIFT_TESTING
 	pg_atomic_fetch_add_u64(&shared->blocks, sift_f2_validation_heap_blocks(w.heap) - blocks);
 #endif
@@ -389,28 +268,30 @@ insert_candidates(ValidationInsert *ins, Snapshot snapshot, Tuplestorestate *row
 }
 
 static int
-validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSnapshot *build, const ValidationPlan *plan, int workers, uint64 *worker_blocks)
+validate_parallel(ValidationInsert *ins, Snapshot snapshot, char *build, Size build_bytes, int workers, uint64 *worker_blocks)
 {
 	SiftParLeader *leader = sift_par_enter(false);
-	Size		offset = MAXALIGN(offsetof(ValidationShared, build) + build->bytes);
+	Size		offset = MAXALIGN(offsetof(ValidationShared, build) + build_bytes);
 	ValidationShared *shared;
+	ParallelBlockTableScanDesc scan;
 	TupleDesc	desc;
 	Tuplestorestate *rows;
 	int			launched;
 
-	if (!sift_par_setup(leader, "sift_f2_validate_worker", workers, offset + plan_size(plan->nblocks),
-						(Size) workers * VALIDATE_QUEUE_BYTES, snapshot))
+	if (!sift_par_setup(leader, "sift_f2_validate_worker", workers, offset + table_parallelscan_estimate(ins->heap, snapshot),
+						(Size) workers * VALIDATE_QUEUE_BYTES, NULL))
 		return 0;
 	shared = leader->shared;
 	shared->common = (SiftParCommon) {RelationGetRelid(ins->heap), RelationGetRelid(ins->index), true};
-	shared->plan_offset = offset;
-	pg_atomic_init_u64(&shared->next, 0);
+	shared->scan_offset = offset;
 	pg_atomic_init_u64(&shared->scanned, 0);
 #ifdef SIFT_TESTING
 	pg_atomic_init_u64(&shared->blocks, 0);
 #endif
-	memcpy(shared->build, build->snapshot, build->bytes);
-	memcpy((char *) shared + offset, plan, plan_size(plan->nblocks));
+	memcpy(shared->build, build, build_bytes);
+	scan = (ParallelBlockTableScanDesc) ((char *) shared + offset);
+	table_parallelscan_initialize(ins->heap, (ParallelTableScanDesc) scan, snapshot);
+	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, scan->phs_nblocks);
 	for (int w = 0; w < workers; w++)
 		shm_mq_set_receiver(shm_mq_create(queue_at(leader->parts, w), VALIDATE_QUEUE_BYTES), MyProc);
 	if (!sift_par_launch(leader, "sift_col validation", ins->index, workers, NULL))
@@ -426,6 +307,7 @@ validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSna
 		rows = tuplestore_begin_heap(false, false, sift_mem_maint_kb());
 		collect_candidates(leader, rows, desc);
 		sift_par_wait(leader);
+		pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_DONE, scan->phs_nblocks);
 		ins->state->htups = pg_atomic_read_u64(&shared->scanned);
 #ifdef SIFT_TESTING
 		*worker_blocks = pg_atomic_read_u64(&shared->blocks);
@@ -444,39 +326,30 @@ validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSna
 
 uint64
 sift_f2_validate_concurrent(Relation heap, Relation index, IndexInfo *info, Snapshot snapshot, ValidateIndexState *state,
-							SiftF2BuildSnapshot *build)
+							char *build, Size build_bytes)
 {
 	ValidationInsert ins = {.heap = heap,.index = index,.info = info,.state = state,.estate = CreateExecutorState()};
 	int			workers = 0;
 	uint64		worker_blocks = 0;
-	ValidationPlan *plan = plan_validation(heap, build);
-#ifdef SIFT_TESTING
-	uint64		blocks = sift_f2_validation_heap_blocks(heap);
-#endif
 
-	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, plan->selected);
 	ins.slot = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsHeapTuple);
 	ins.expr = GetPerTupleExprContext(ins.estate);
 	ins.expr->ecxt_scantuple = ins.slot;
 	ins.predicate = ExecPrepareQual(info->ii_Predicate, ins.estate);
-	if (plan->selected != 0 && max_parallel_maintenance_workers > 0)
-		workers = validate_parallel(&ins, snapshot, build, plan, max_parallel_maintenance_workers, &worker_blocks);
-	if (plan->selected != 0 && workers == 0)
+	if (max_parallel_maintenance_workers > 0)
+		workers = validate_parallel(&ins, snapshot, build, build_bytes, max_parallel_maintenance_workers, &worker_blocks);
+	if (workers == 0)
 	{
-		pg_atomic_uint64 next;
+		TableScanDesc scan = sift_table_beginscan(heap, snapshot, 0, NULL);
+		BlockNumber blocks = ((HeapScanDesc) scan)->rs_nblocks;
 		pg_atomic_uint64 scanned;
 
-		pg_atomic_init_u64(&next, 0);
 		pg_atomic_init_u64(&scanned, 0);
-		scan_candidates(heap, index, snapshot, plan, RestoreSnapshot(build->snapshot), insert_missing, &ins, &next, &scanned);
+		pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, blocks);
+		scan_candidates(heap, index, scan, RestoreSnapshot(build), insert_missing, &ins, &scanned);
+		pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_DONE, blocks);
 		state->htups = pg_atomic_read_u64(&scanned);
 	}
-	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_DONE, plan->selected);
-#ifdef SIFT_TESTING
-	elog(DEBUG1, "sift validation candidates: main_fork_blks=" UINT64_FORMAT " blocks_selected=%u",
-		 worker_blocks + sift_f2_validation_heap_blocks(heap) - blocks, plan->selected);
-#endif
-	pfree(plan);
 	elog(DEBUG1, "sift concurrent validation: %d parallel workers, %.0f heap tuples, %.0f missing inserted",
 		 workers, state->htups, state->tups_inserted);
 	ExecDropSingleTupleTableSlot(ins.slot);

@@ -3,7 +3,7 @@
 
 #include "access/tableam.h"
 
-extern void sift_concurrent_validation_remember(Relation heap, Relation index, TableScanDesc scan);
+extern void sift_concurrent_validation_remember(Relation heap, Relation index, Snapshot build);
 extern bool sift_concurrent_validation_start(Relation heap, Relation index);
 extern void sift_concurrent_validation_arm(Relation heap);
 

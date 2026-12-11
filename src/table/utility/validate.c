@@ -7,6 +7,7 @@
 #include "tcop/pquery.h"
 #include "utils/portal.h"
 #include "utils/resowner.h"
+#include "utils/snapmgr.h"
 
 #include "col/api/validate.h"
 #include "table/utility/validate.h"
@@ -24,7 +25,8 @@ typedef struct BuildSnapshot
 	uint64		blocks;
 	uint64		scans;
 #endif
-	SiftF2BuildSnapshot *snapshot;
+	Size		bytes;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
 } BuildSnapshot;
 
 static dlist_head builds = DLIST_STATIC_INIT(builds);
@@ -39,19 +41,23 @@ forget_build(void *arg)
 }
 
 void
-sift_concurrent_validation_remember(Relation heap, Relation index, TableScanDesc scan)
+sift_concurrent_validation_remember(Relation heap, Relation index, Snapshot snapshot)
 {
 	BuildSnapshot *build;
+	Size		bytes;
 
 	if (ActivePortal == NULL || heap->rd_tableam != GetHeapamTableAmRoutine())
 		return;
-	build = MemoryContextAlloc(ActivePortal->portalContext, sizeof(*build));
+	bytes = snapshot != NULL ? EstimateSnapshotSpace(snapshot) : 0;
+	build = MemoryContextAlloc(ActivePortal->portalContext, offsetof(BuildSnapshot, data) + bytes);
 	build->portal = ActivePortal;
 	build->heap = RelationGetRelid(heap);
 	build->index = RelationGetRelid(index);
 	build->heap_file = heap->rd_locator;
 	build->index_file = index->rd_locator;
-	build->snapshot = scan != NULL ? sift_f2_validation_capture(scan, ActivePortal->portalContext) : NULL;
+	build->bytes = bytes;
+	if (snapshot != NULL)
+		SerializeSnapshot(snapshot, build->data);
 	build->cleanup = (MemoryContextCallback) {.func = forget_build, .arg = build};
 	MemoryContextRegisterResetCallback(ActivePortal->portalContext, &build->cleanup);
 	dlist_push_head(&builds, &build->link);
@@ -79,7 +85,7 @@ sift_concurrent_validation_start(Relation heap, Relation index)
 {
 	BuildSnapshot *build = build_of(heap, index);
 
-	if (build == NULL || heap->rd_tableam != GetHeapamTableAmRoutine())
+	if (build == NULL)
 		return false;
 #ifdef SIFT_TESTING
 	build->blocks = sift_f2_validation_heap_blocks(heap);
@@ -113,8 +119,8 @@ validate_scan(Relation heap, Relation index, IndexInfo *info, Snapshot snapshot,
 	ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(heap), &validation_resource);
 	RelationDecrementReferenceCount(heap);
 	Assert(build != NULL);
-	if (build->snapshot != NULL)
-		worker_blocks = sift_f2_validate_concurrent(heap, index, info, snapshot, state, build->snapshot);
+	if (build->bytes != 0)
+		worker_blocks = sift_f2_validate_concurrent(heap, index, info, snapshot, state, build->data, build->bytes);
 #ifdef SIFT_TESTING
 	elog(DEBUG1, "sift validation counters: blocks=" UINT64_FORMAT " leader_scans=" UINT64_FORMAT,
 		 worker_blocks + sift_f2_validation_heap_blocks(heap) - build->blocks,

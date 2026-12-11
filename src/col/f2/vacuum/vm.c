@@ -136,14 +136,11 @@ sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumb
 }
 
 #ifndef SIFT_S49_STANDALONE
-#include "col/f2/vacuum/vm_capture.h"
-
 #include "access/heapam.h"
 #include "access/visibilitymap.h"
 #include "catalog/pg_am_d.h"
 #include "storage/bufmgr.h"
 #include "storage/smgr.h"
-#include "port/pg_bswap.h"
 
 static void
 give_up(SiftVmDirtySet *ds)
@@ -152,13 +149,13 @@ give_up(SiftVmDirtySet *ds)
 }
 
 void
-sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag)
+sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
 {
 	BlockNumber nblocks;
 	BlockNumber nvm;
 	uint64		words[BLCKSZ / sizeof(uint64)];
 
-	if (heap == NULL || heap->rd_rel->relam != HEAP_TABLE_AM_OID || vm_flag == 0)
+	if (heap == NULL || heap->rd_rel->relam != HEAP_TABLE_AM_OID || validating)
 	{
 		give_up(ds);
 		return;
@@ -190,20 +187,7 @@ sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag)
 			memcpy(words, PageGetContents(BufferGetPage(buf)), SIFT_VM_MAPSIZE);
 			UnlockReleaseBuffer(buf);
 		}
-#ifdef WORDS_BIGENDIAN
-		for (int w = 0; w < nwords; w++)
-			words[w] = pg_bswap64(words[w]);
-#endif
-		if (vm_flag == VISIBILITYMAP_ALL_FROZEN)
-			for (int w = 0; w < nwords; w++)
-				words[w] >>= 1;
 		sift_vm_dirty_scan_words(ds, base, words, nwords);
 	}
-}
-
-void
-sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
-{
-	sift_vm_dirty_capture(ds, heap, validating ? 0 : VISIBILITYMAP_ALL_VISIBLE);
 }
 #endif
