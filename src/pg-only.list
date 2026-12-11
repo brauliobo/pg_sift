@@ -1256,6 +1256,7 @@ core/f2/fsm/struct_xlog.c
 core/f2/fsm/struct_xlog.h
 core/f2/fsm/reclaim.c
 core/f2/fsm/rehome.c
+core/f2/fsm/shrink.c
 core/f2/fsm/release.c
 core/f2/fsm/release_guard.c
 core/f2/fsm/release_guard.h

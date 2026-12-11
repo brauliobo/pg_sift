@@ -1,4 +1,5 @@
 #include "core/f2/fsm/check.c"
+#include "core/f2/fsm/shrink.c"
 #include "core/f2/block_walk.c"
 void sweep_note_orphans(const RelFileLocator *loc);
 #define sift_fsm_note_orphans sweep_note_orphans

@@ -13,6 +13,7 @@
 #include "test/common/pgshim.h"
 
 #include "core/f2/fsm/fsm.c"
+#include "core/f2/fsm/shrink.c"
 
 static int	rel_calls;
 static Size rel_total;
