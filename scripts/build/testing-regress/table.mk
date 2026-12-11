@@ -72,6 +72,7 @@ TESTING_REGRESS += table/f2/vacuum_full_settled
 TESTING_REGRESS += table/f2/vacuum_settle_dv
 TESTING_REGRESS += table/f2/vblock_bounds
 TESTING_REGRESS += table/f2/vm_coldelta_gcache_scale
+TESTING_REGRESS += table/f2/vm_orphan_no_preload
 TESTING_REGRESS += table/f2/wide_blob_route_abort
 TESTING_REGRESS += table/fast_paths
 TESTING_REGRESS += table/fetch_dict

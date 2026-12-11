@@ -906,7 +906,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	if (!vm_plan_start(rel, &plan, &meta))
 	{
 		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
-			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+			sift_vm_mark_orphans(rel);
 		return true;
 	}
 	orphan_flag = now_orphans != 0 || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
@@ -924,7 +924,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 			ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
 							  errhint("Raise maintenance_work_mem.")));
 			if ((now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
-				sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+				sift_vm_mark_orphans(rel);
 		}
 	}
 	else

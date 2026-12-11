@@ -145,8 +145,14 @@ sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNu
 }
 
 void
+sift_vm_mark_orphans(Relation rel)
+{
+	vm_store(rel, false, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+}
+
+void
 sift_tbl_vm_note_orphans(Relation rel)
 {
 	sift_shm_tid_vm_orphan_note(&rel->rd_locator);
-	vm_store(rel, false, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+	sift_vm_mark_orphans(rel);
 }
