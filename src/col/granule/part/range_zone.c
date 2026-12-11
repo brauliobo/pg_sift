@@ -23,9 +23,12 @@ sift_range_zone_types(Relation rel, const SiftRows *rows)
 	for (int c = 0; c < ncols; c++)
 	{
 		const SiftPartColIdentity *id = &rows->col_ids[c];
-		const Oid	type = TupleDescAttr(desc, id->attnum - 1)->atttypid;
+		Oid			type;
 
-		if (id->path_hash16 != 0 || (type != DATERANGEOID && type != TSRANGEOID && type != TSTZRANGEOID))
+		if (id->attnum == 0 || id->path_hash16 != 0)
+			continue;
+		type = TupleDescAttr(desc, id->attnum - 1)->atttypid;
+		if (type != DATERANGEOID && type != TSRANGEOID && type != TSTZRANGEOID)
 			continue;
 		types[c] = type;
 		any = true;
