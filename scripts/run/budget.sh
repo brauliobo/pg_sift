@@ -34,36 +34,65 @@ shm_dir() { [[ -d /dev/shm && -w /dev/shm ]] && echo /dev/shm || echo "${TMPDIR:
 peak_mb() { du -sm "$1" 2>/dev/null | cut -f1; }
 
 keep_failure() { # SCRATCH NAME: logs and small repro files only
-	local dst=$BUDGET_KEEP/$2.$(date +%H%M%S) f
-	mkdir -p "$dst"
-	( cd "$1" && find . -type f \( -name '*.log' -o -name '*.diffs' -o -name 'FAIL-*' -o -name summary.txt -o -name '*.out' \) -size -2M ) | while read -r f; do
-		(( $(du -sk "$dst" | cut -f1) < 20480 )) && (cd "$1" && mkdir -p "$dst/${f%/*}" && cp "$f" "$dst/$f")
+	local dst=$BUDGET_KEEP/$2.$(date +%H%M%S) f LC_ALL=C
+	mkdir -p -- "$dst"
+	( cd -- "$1" && find . -type f -size -2M \
+		\( -name '*.log' -o -name '*.diffs' -o -name 'FAIL-*' -o -name summary.txt -o -name '*.out' \) -print0 ) |
+	while IFS= read -r -d '' f; do
+		if (( $("$HERE/../build/dir-kb.sh" "$dst") < 20480 )); then
+			mkdir -p -- "$dst/${f%/*}" && cp -- "$1/$f" "$dst/$f"
+		fi
 	done
 	echo "budget: failure files in $dst"
 	prune "$BUDGET_KEEP"
 }
 
-prune() { # DIR: the kept failures, newest first, are dropped past the count, the age or the size
-	local dir=$1 n=0 total=0 kb d
-	[[ -d $dir ]] || return 0
-	find "$dir" -mindepth 1 -maxdepth 1 -mmin +"${BUDGET_KEEP_TTL_MIN:-60}" -exec rm -rf {} +
-	while read -r d; do
-		kb=$(du -sk "$dir/$d" | cut -f1)
-		if (( ++n > ${BUDGET_KEEP_MAX:-25} || total + kb > ${BUDGET_KEEP_MB:-128} * 1024 )); then rm -rf "${dir:?}/$d"; else (( total += kb )); fi
-	done < <(ls -t "$dir")
-	return 0
-}
+prune() ( # DIR: the kept failures, newest first, are dropped past the count, the age or the size
+	local n=0 total=0 kb d LC_ALL=C
+	[[ -d $1 ]] || return 0
+	cd -- "$1" || return
+	find . -mindepth 1 -maxdepth 1 \( -mmin +"${BUDGET_KEEP_TTL_MIN:-60}" -exec rm -rf -- {} + -o -print0 \) |
+	python3 -I -c '
+import os, sys
+
+paths = []
+for path in sys.stdin.buffer.read().split(b"\0")[:-1]:
+    try:
+        paths.append((-os.lstat(path).st_mtime_ns, path))
+    except FileNotFoundError:
+        continue
+for _, path in sorted(paths):
+    sys.stdout.buffer.write(path + b"\0")
+' |
+	while IFS= read -r -d '' d; do
+		kb=$("$HERE/../build/dir-kb.sh" "$d")
+		if (( ++n > ${BUDGET_KEEP_MAX:-25} || total + kb > ${BUDGET_KEEP_MB:-128} * 1024 )); then
+			rm -rf -- "$d"
+		else
+			total=$((total + kb))
+		fi
+	done
+)
 
 selftest() {
-	local t; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
+	local t name=$'name\nwith-newline' kept BUDGET_KEEP
+	t=$(mktemp -d); trap "rm -rf '$t'" EXIT
 	mkdir -p "$t"/{old,a,b,c,big}
 	touch -d '-2 hours' "$t/old"; touch -d '-3 min' "$t/a"; touch -d '-2 min' "$t/b"; touch -d '-1 min' "$t/c"
 	BUDGET_KEEP_MAX=2 prune "$t"
 	[[ $(ls "$t" | sort | tr '\n' ' ') == 'big c ' ]] || { echo "budget selftest: count/age retention kept: $(ls "$t")"; return 1; }
-	head -c 3145728 /dev/urandom >"$t/big/f"; touch -d '-5 min' "$t/big"; mkdir "$t/d"; head -c 1048576 /dev/urandom >"$t/d/f"
+	dd if=/dev/null of="$t/big/f" bs=1024 seek=3072 2>/dev/null
+	mv "$t/big" "$t/$name"; touch -d '-5 min' "$t/$name"
+	mkdir "$t/d"; head -c 1048576 /dev/zero >"$t/d/f"
 	BUDGET_KEEP_MB=2 prune "$t"
 	[[ $(ls "$t" | sort | tr '\n' ' ') == 'c d ' ]] || { echo "budget selftest: the size cap kept: $(ls "$t")"; return 1; }
 	prune "$t/none" || { echo "budget selftest: a missing directory fails"; return 1; }
+	mkdir "$t/logs"
+	printf x >"$t/logs/$name.log"
+	BUDGET_KEEP=$t/fail
+	keep_failure "$t/logs" selftest >/dev/null || return
+	kept=("$t/fail/"*/)
+	cmp "$t/logs/$name.log" "${kept[0]}$name.log" || { echo "budget selftest: a log with a newline in its name was lost"; return 1; }
 	echo "budget selftest: ok"
 }
 

@@ -36,19 +36,44 @@ out=$("$BASH" -c '
 	for _ in {1..50}; do kill -0 "$w" 2>/dev/null || { echo ended; break; }; sleep 0.2; done
 	kill "$w" 2>/dev/null; wait "$w" 2>/dev/null; rm -rf "$BASE"' _ "$REPO" 2>&1)
 [[ $out == ended ]] || fail "the watchdog of a dead run keeps running: $out"
-# the cap: the watchdog sees a scratch directory over MAX_MB and stops the run (logs/cap_exceeded), also while a running job has no directory of its own yet, and it records the peak of each job
+# A filesystem can update the reported block count while the test measures it.
+python3 -I - "$REPO" "$TMP" <<'PY' || exit
+from pathlib import Path
+import runpy
+import sys
+
+tree_bytes = runpy.run_path(str(Path(sys.argv[1]) / "scripts/ci/scratch-size.py"))["tree_bytes"]
+sparse = Path(sys.argv[2]) / "sparse"
+with sparse.open("wb") as f:
+    f.truncate(4 * 1024**2)
+if tree_bytes(sparse, set()) >= 1024**2:
+    sys.exit("sparse holes charged to the cap")
+
+for name, offset, data in (("sparse", 4 * 1024**2, b"x"), ("compressible", 0, b"x" * 1024**2)):
+    path = Path(sys.argv[2]) / name
+    with path.open("wb") as f:
+        f.seek(offset)
+        f.write(data)
+    before = path.stat().st_blocks * 512
+    charged = tree_bytes(path, set())
+    after = path.stat().st_blocks * 512
+    if charged not in (before, after):
+        sys.exit(f"{name}: charged {charged} bytes, allocation {before} to {after} bytes")
+PY
+
+# The watchdog stops an over-cap run even before a running job has a scratch directory.
 out=$("$BASH" -c '
 	set -uo pipefail
-	eval "$(sed -n "/^dir_mb() {/,/^}/p;/^job_peaks() {/,/^}/p;/^watchdog() {/,/^}/p" "$1/scripts/ci/scratch.sh")"
-	BASE=$(mktemp -d "$TMP/base.XXXXXX") MAX_MB=1; LOG=$BASE/logs
+	eval "$(sed -n "/^job_peaks() {/,/^}/p;/^watchdog() {/,/^}/p" "$1/scripts/ci/scratch.sh")"
+	BASE=$(mktemp -d "$TMP/base.XXXXXX") MAX_MB=2; LOG=$BASE/logs
 	mkdir -p "$LOG/peak" "$BASE/running" "$BASE/claims/x" "$BASE/lane1"
 	echo lane1 >"$BASE/claims/x/lane"; echo 70 >"$BASE/running/x"; declare -A J_CLUSTER=([x]=0)
-	head -c 3000000 /dev/zero >"$BASE/lane1/big"
+	dir_mb() { if [[ $1 == "$BASE" ]]; then echo 3; else echo 0; fi; }
 	sleep 20 & MAIN=$!
 	watchdog & w=$!
 	for _ in {1..50}; do [[ -e $LOG/cap_exceeded ]] && { echo "capped $(cat "$LOG/peak_mb")"; break; }; sleep 0.2; done
 	kill "$w" "$MAIN" 2>/dev/null; wait "$w" "$MAIN" 2>/dev/null; rm -rf "$BASE"' _ "$REPO" 2>&1)
-[[ $out == 'capped 2' ]] || fail "the watchdog does not stop a run over its cap while a job has no directory yet: $out"
+[[ $out == 'capped 3' ]] || fail "the watchdog does not stop a run over its cap while a job has no directory yet: $out"
 # a job that failed sheds its data and keeps its logs: a run of many failures would reach the cap, and the watchdog stops every server of the run at it
 out=$("$BASH" -c '
 	set -uo pipefail

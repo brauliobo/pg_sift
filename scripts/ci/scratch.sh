@@ -22,8 +22,7 @@ rm -rf "$BASE" && mkdir -p "$LOG" "$LOG/peak" "$BASE/claims" "$BASE/running" "$P
 proc_id "$MAIN" >"$BASE/run.pid"   # scripts/ci.sh stop DIR ends this run by this pid, never by a name
 t0=$SECONDS
 
-# dir_mb DIR: the megabytes DIR holds (0 when it is not there yet)
-dir_mb() { local kb; kb=$(du -sk "$1" 2>/dev/null | cut -f1); echo $(( ${kb:-0} / 1024 )); }
+dir_mb() { python3 -I "$S/ci/scratch-size.py" "$1"; }
 # job_peaks: the size of the scratch of each running job (its lane directory, with the lane's cluster, when it uses it; else its own directory) into logs/peak/ID: step() records it and
 # compares it with the estimate the scheduler trusts
 job_peaks() {
