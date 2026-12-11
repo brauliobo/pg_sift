@@ -38,14 +38,6 @@ sift_preagg_extreme_i64(const SiftPreaggMeasure *a, bool min)
 	return min ? a->u.i.min_i : a->u.i.max_i;
 }
 
-static inline double
-sift_preagg_extreme_f8(const SiftPreaggMeasure *a, bool min)
-{
-	if (min && (a->flags & SIFT_PM_HAS_NONNAN))
-		return a->u.f.min_f;
-	return a->flags & SIFT_PM_HAS_NAN ? NAN : a->u.f.max_f;
-}
-
 /* A zero count means unknown: cells built without SiftPreaggPlan.extrema_counts keep none. Saturation keeps a lower bound. */
 #define SIFT_PM_COUNT_SHIFT_MIN 8
 #define SIFT_PM_COUNT_SHIFT_MAX 20
@@ -91,13 +83,15 @@ sift_preagg_add_finite(SiftPreaggMeasure *a, double v)
 	const double prev = a->u.f.sum_hi;
 	const double sum = prev + v;
 
+	if (a->flags & SIFT_PM_HAS_NAN)
+		return;
 	a->u.f.sum_lo += fabs(prev) >= fabs(v) ? (prev - sum) + v : (v - sum) + prev;
 	a->u.f.sum_hi = sum;
 	if (!isfinite(sum) || !isfinite(a->u.f.sum_lo))
 		a->flags |= SIFT_PM_SUM_OVERFLOW;
 }
 
-/* -0.0 and +0.0 compare equal but are different results: an extreme counts only the rows with its bits */
+/* -0.0 and +0.0 compare equal but are different results: the later rows' one is the extreme (sift_f8_takes), which counts only the rows with its bits */
 static inline bool
 sift_preagg_f8_same(double a, double b)
 {
@@ -107,13 +101,17 @@ sift_preagg_f8_same(double a, double b)
 static inline void
 sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin, uint32 nmax)
 {
-	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN);
+	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN),
+				same_min = sift_preagg_f8_same(min, a->u.f.min_f),
+				same_max = sift_preagg_f8_same(max, a->u.f.max_f),
+				new_min = first || (!same_min && sift_f8_takes(min, a->u.f.min_f, true)),
+				new_max = first || (!same_max && sift_f8_takes(max, a->u.f.max_f, false));
 
-	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, first || min < a->u.f.min_f, sift_preagg_f8_same(min, a->u.f.min_f));
-	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, first || max > a->u.f.max_f, sift_preagg_f8_same(max, a->u.f.max_f));
-	if (first || min < a->u.f.min_f)
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, new_min, same_min);
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, new_max, same_max);
+	if (new_min)
 		a->u.f.min_f = min;
-	if (first || max > a->u.f.max_f)
+	if (new_max)
 		a->u.f.max_f = max;
 	a->flags |= SIFT_PM_HAS_NONNAN;
 }
@@ -121,10 +119,15 @@ sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin,
 static inline void
 sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 {
+	const bool	neg_zero = v == 0 && signbit(v) && (a->count_nonnull == 0 || (a->flags & SIFT_PM_SUM_NEG_ZERO));
+
+	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
 	a->count_nonnull++;
 	a->flags |= SIFT_PM_IS_FLOAT;
 	if (isnan(v))
 	{
+		a->u.f.sum_hi = v;
+		a->u.f.sum_lo = 0;
 		a->flags |= SIFT_PM_HAS_NAN;
 		a->non_finite++;
 		return;
@@ -137,6 +140,41 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	else if (sum)
 		sift_preagg_add_finite(a, v);
 	sift_preagg_extend_f8(a, v, v, 1, 1);
+}
+
+/* Whether the sum t + lo of the rows left is a zero whose sign the cell no longer knows: -0.0 when they are all -0.0, +0.0 when they are not */
+static inline bool
+sift_preagg_sum_sign_lost(const SiftPreaggMeasure *pm, double t, double lo)
+{
+	return t == 0 && lo == 0 && pm->count_nonnull > 1 && !(pm->flags & SIFT_PM_SUM_NEG_ZERO);
+}
+
+/* The sum of the later rows src folded into dst: the last NaN is the sum, a sum past the range of a double its running mean */
+static inline void
+sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
+{
+	if (src->flags & SIFT_PM_HAS_NAN)
+	{
+		dst->u.f.sum_hi = src->u.f.sum_hi;
+		dst->u.f.sum_lo = 0;
+	}
+	else if (dst->flags & SIFT_PM_HAS_NAN)
+		return;
+	else if (src->flags & SIFT_PM_SUM_OVERFLOW)
+	{
+		if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+		{
+			dst->u.f.sum_hi = src->u.f.sum_hi;
+			dst->u.f.sum_lo = src->u.f.sum_lo;
+		}
+		else if (signbit(dst->u.f.sum_hi) != signbit(src->u.f.sum_hi))
+			dst->u.f.sum_lo = NAN;
+	}
+	else if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+	{
+		sift_preagg_add_finite(dst, src->u.f.sum_hi);
+		sift_preagg_add_finite(dst, src->u.f.sum_lo);
+	}
 }
 
 static inline bool
@@ -158,21 +196,7 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 		if (PG_UINT32_MAX - dst->non_finite < src->non_finite)
 			return false;
 		dst->non_finite += src->non_finite;
-		if (src->flags & SIFT_PM_SUM_OVERFLOW)
-		{
-			if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
-			{
-				dst->u.f.sum_hi = src->u.f.sum_hi;
-				dst->u.f.sum_lo = src->u.f.sum_lo;
-			}
-			else if (signbit(dst->u.f.sum_hi) != signbit(src->u.f.sum_hi))
-				dst->u.f.sum_lo = NAN;
-		}
-		else if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
-		{
-			sift_preagg_add_finite(dst, src->u.f.sum_hi);
-			sift_preagg_add_finite(dst, src->u.f.sum_lo);
-		}
+		sift_preagg_merge_sum_f8(dst, src);
 		if (src->flags & SIFT_PM_HAS_NONNAN)
 			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,
 								 sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN), sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX));
@@ -194,7 +218,7 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 		dst->u.i.max_i = Max(dst->u.i.max_i, src->u.i.max_i);
 	}
 	dst->count_nonnull += src->count_nonnull;
-	dst->flags |= src->flags & ~SIFT_PM_EXTREMA_MASK;
+	dst->flags = ((dst->flags | (src->flags & ~SIFT_PM_EXTREMA_MASK)) & ~SIFT_PM_SUM_NEG_ZERO) | (dst->flags & src->flags & SIFT_PM_SUM_NEG_ZERO);
 	return true;
 }
 

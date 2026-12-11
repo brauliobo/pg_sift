@@ -19,7 +19,7 @@ enum
 	S_URL, S_TITLE, S_REF, S_PHRASE, S_CAT30, S_CAT40, S_TEXT, S_TEXT_NULL, S_STR_SPARSE_NN, S_STR_SPARSE_NULL, S_VIEW, S_UUID, S_NUM128, S_STR_TAGS, S_STR_ALLNULL,
 	S_I_SMALL, S_I_TIME, S_I_RUNS, S_I_CONST, S_I_USER, S_I_WIDE, S_I_BOOL, S_I_RES, S_I_NULL, S_I_SPARSE_NN, S_I_SPARSE_NULL, S_I_NUM64, S_I_JNULL, S_I_OVF, S_I_OVF_MANY,
 	S_I_ALLNULL, S_I_KEYP, S_I_KEYLEAF, S_I_LIST, S_I_ELEM,
-	S_F_PRICE, S_F_RAND, S_F_NULL, S_F_GEO, S_F_NOISE, S_F_SINE, S_INTERVAL
+	S_F_PRICE, S_F_RAND, S_F_NULL, S_F_GEO, S_F_NOISE, S_F_SINE, S_F_NAN, S_INTERVAL
 };
 
 #define STR(n, sh, ...)		{n, SIFT_CELL_STR, sh, __VA_ARGS__}
@@ -68,6 +68,7 @@ static const FxColSpec specs[] = {
 	F8("geo", S_F_GEO),
 	F8("noise", S_F_NOISE),
 	F8("sine", S_F_SINE),
+	F8("f_nan", S_F_NAN),
 	STR("interval", S_INTERVAL, .hint = SIFT_CHINT_INTERVAL),
 };
 
@@ -470,6 +471,17 @@ gen_f8(Fx *x, int shape, FxData *d, int r)
 			break;
 		case S_F_SINE:
 			v = sin((double) r * 0.001) * 1000.0 * (1.0 + (double) rn(x, 1000) * 1e-9);
+			break;
+		case S_F_NAN:
+			v = (double) rn(x, 200000) / 100.0;
+			if (rn(x, 40) == 0)
+			{
+				static const uint64 nans[] = {UINT64CONST(0xFFF8000000000000), UINT64CONST(0x7FF8000000000000), UINT64CONST(0xFFF8000000000000),
+				UINT64CONST(0x7FF0000000000000)};
+				uint64		u = nans[rn(x, 4)] | (uint64) rn(x, 3);
+
+				memcpy(&v, &u, 8);
+			}
 			break;
 		default:
 			v = 55.0 + (double) rn(x, 1000000) / 1e6;

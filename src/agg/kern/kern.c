@@ -265,11 +265,7 @@ ak_minmax_f64_scalar(double *mn, double *mx, const double *v, const uint64 *mask
 					any = true;
 				});
 	if (any)
-	{
-		*mn = ak_f8_of_key(lo);
-		*mx = ak_f8_of_key(hi);
-		ak_f8_zero_sign(mn, mx, v, mask, n);
-	}
+		ak_f8_extrema(mn, mx, lo, hi, v, mask, n);
 	return any;
 }
 

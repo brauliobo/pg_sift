@@ -1,8 +1,8 @@
 # The tests that decode real granules: the granule writer (col/granule/fixture.c) and the decoders on the column codec, linked on the cpu stand-in of test/common.
 # A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). col/granule/stubs.c holds the
 # storage-layer symbols the writer and the reader reach and a test does not.
-GRANULE_WRITE = col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
-GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
+GRANULE_WRITE = col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
+GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
                 col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
 GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ) \
                 col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \

@@ -42,9 +42,9 @@ typedef struct OMeas
 				mx;
 	double		fsum;
 	double		fmin,
-				fmax;
-	bool		nan,
-				pinf,
+				fmax,
+				nanv;			/* the last NaN: the sum of a cell that holds one; 0 without */
+	bool		pinf,
 				ninf,
 				nonnan;
 } OMeas;
@@ -163,7 +163,7 @@ omeas_add(OMeas *a, const SiftPreaggCubeDesc *cd, int m, const OracleCols *oc, i
 
 		if (isnan(x))
 		{
-			a->nan = true;
+			a->nanv = x;
 			return;
 		}
 		a->pinf |= isinf(x) && x > 0;
@@ -247,8 +247,8 @@ meas_matches(const SiftPreaggMeasure *pm, const OMeas *o, bool is_float)
 		const double sum = pm->u.f.sum_hi + pm->u.f.sum_lo;
 		const bool	nonnan = (pm->flags & SIFT_PM_HAS_NONNAN) != 0;
 
-		return !!(pm->flags & SIFT_PM_HAS_NAN) == o->nan && !!(pm->flags & SIFT_PM_HAS_PINF) == o->pinf && !!(pm->flags & SIFT_PM_HAS_NINF) == o->ninf && nonnan == o->nonnan &&
-			fabs(sum - o->fsum) <= 1e-12 * (fabs(o->fsum) + 1) && (!nonnan || (pm->u.f.min_f == o->fmin && pm->u.f.max_f == o->fmax));
+		return !!(pm->flags & SIFT_PM_HAS_NAN) == isnan(o->nanv) && !!(pm->flags & SIFT_PM_HAS_PINF) == o->pinf && !!(pm->flags & SIFT_PM_HAS_NINF) == o->ninf && nonnan == o->nonnan &&
+			(isnan(o->nanv) ? memcmp(&pm->u.f.sum_hi, &o->nanv, sizeof(double)) == 0 : fabs(sum - o->fsum) <= 1e-12 * (fabs(o->fsum) + 1)) && (!nonnan || (pm->u.f.min_f == o->fmin && pm->u.f.max_f == o->fmax));
 	}
 }
 

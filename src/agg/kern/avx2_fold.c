@@ -109,9 +109,7 @@ ak_minmax_f64_avx2(double *mn, double *mx, const double *v, const uint64 *mask, 
 
 	if (!minmax64(&a, &b, v, mask, n, true))
 		return false;
-	*mn = ak_f8_of_key(a);
-	*mx = ak_f8_of_key(b);
-	ak_f8_zero_sign(mn, mx, v, mask, n);
+	ak_f8_extrema(mn, mx, a, b, v, mask, n);
 	return true;
 }
 

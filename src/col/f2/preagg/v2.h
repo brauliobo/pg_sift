@@ -17,6 +17,7 @@
 #include <math.h>
 
 #include "core/calendar.h"
+#include "core/cmp.h"
 #include "core/hash.h"
 #include "core/host.h"
 
@@ -212,6 +213,7 @@ typedef struct SiftPreaggSketchRef
 #define SIFT_PM_IS_FLOAT		(UINT32_C(1) << 4)
 #define SIFT_PM_IS_NUM64		(UINT32_C(1) << 5)
 #define SIFT_PM_HAS_NONNAN		(UINT32_C(1) << 6)	/* a float: min_f and max_f are those of the values that are not NaN, and there is one */
+#define SIFT_PM_SUM_NEG_ZERO	(UINT32_C(1) << 7)	/* a float: every value is -0.0, and so is the sum, as float8pl from the first row gives */
 
 typedef struct SiftPreaggMeasure
 {
@@ -276,8 +278,15 @@ sift_pag_sum_add(uint64 *lo, int64 *hi, int64 v)
 	*lo += (uint64) v;
 }
 
+/* The NaN of a float measure with SIFT_PM_HAS_NAN: its sum holds the last NaN met as it is, which min and max give (cells written before it held the sum of the other values: the quiet NaN) */
+static inline double
+sift_pm_nan(const SiftPreaggMeasure *pm)
+{
+	return isnan(pm->u.f.sum_hi) ? pm->u.f.sum_hi : NAN;
+}
+
 /*
- * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, a NaN or an infinity in the flags apart. Finite values whose
+ * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, an infinity in the flags apart; a NaN is the sum from there on, the last one met. Finite values whose
  * sum leaves the range of a double are kept as their running mean from there on (SIFT_PM_SUM_OVERFLOW), which stays finite.
  */
 static inline void
@@ -286,7 +295,12 @@ sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double 
 	double		t;
 
 	if (isnan(v))
+	{
+		*sum = v;
 		*flags |= SIFT_PM_HAS_NAN;
+	}
+	else if (*flags & SIFT_PM_HAS_NAN)
+		return;
 	else if (isinf(v))
 		*flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
 	else if (*flags & SIFT_PM_SUM_OVERFLOW)
@@ -310,8 +324,10 @@ sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double 
 static inline double
 sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
 {
-	if ((flags & SIFT_PM_HAS_NAN) || ((flags & SIFT_PM_HAS_PINF) && (flags & SIFT_PM_HAS_NINF)))
-		return NAN;
+	if (flags & SIFT_PM_HAS_NAN)
+		return sift_f8_quiet(sum);
+	if ((flags & SIFT_PM_HAS_PINF) && (flags & SIFT_PM_HAS_NINF))
+		return sift_f8_inf_nan();
 	if (flags & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF))
 		return flags & SIFT_PM_HAS_PINF ? INFINITY : -INFINITY;
 	return flags & SIFT_PM_SUM_OVERFLOW ? sum : sum / n + comp / n;

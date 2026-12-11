@@ -170,6 +170,8 @@ sift_gpu_chunk_fill(const SiftGranuleView *v, int phys, SiftCellKind kind, const
 		return refuse(why, "a string chunk is not coded by the dictionary of its part");
 	if (!enc_ok(enc))
 		return refuse(why, "a chunk has an encoding the device does not decode");
+	if (enc == SIFT_VK_ENC_ALP && (z->flags & SIFT_ZONE_HAS_NAN))
+		return refuse(why, "a float chunk may hold NaNs apart from its keys, which the device does not patch in");
 	flags = null_flags(ref);
 	out->bytes = (const uint8 *) sift_granule_chunk_ptr(v, phys + 1);
 	out->len = ref->len;

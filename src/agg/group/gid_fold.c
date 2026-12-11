@@ -135,7 +135,7 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 
 			for (uint32 bg = 0; bg < ng; bg++)
 			{
-				fmn[bg] = __builtin_nan("");
+				fmn[bg] = INFINITY;
 				fmx[bg] = -INFINITY;
 			}
 			sift_aggk->minmax_gid_f64(fmn, fmx, gid_by_row, v->data, sel_v, nv);
@@ -147,7 +147,7 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 					double		cur;
 
 					memcpy(&cur, &st[1], sizeof(cur));
-					if (st[0] == 0 || (is_min ? sift_f8_cmp(cand, cur) < 0 : sift_f8_cmp(cand, cur) > 0))
+					if (st[0] == 0 || sift_f8_takes(cand, cur, is_min))
 						memcpy(&st[1], &cand, sizeof(cand));
 					st[0] += (uint64) cnt[bg];
 				}
@@ -305,7 +305,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 
 				for (uint32 bg = 0; bg < ng; bg++)
 				{
-					fmn[bg] = __builtin_nan("");
+					fmn[bg] = INFINITY;
 					fmx[bg] = -INFINITY;
 				}
 				sift_aggk->minmax_gid_f64(fmn, fmx, gid_by_row, v->data, sel_v, nv);
@@ -315,7 +315,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						const double cand = is_min ? fmn[bg] : fmx[bg];
 
-						if (acc->n == 0 || (is_min ? sift_f8_cmp(cand, acc_f64(acc)) < 0 : sift_f8_cmp(cand, acc_f64(acc)) > 0))
+						if (acc->n == 0 || sift_f8_takes(cand, acc_f64(acc), is_min))
 							acc_set_f64(acc, cand);
 						acc->n += cnt[bg];
 					}

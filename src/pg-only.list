@@ -1104,9 +1104,11 @@ col/granule/cfilt/str_simd.h
 col/granule/codes.c
 col/granule/dec.c
 col/granule/dec_a.c
+col/granule/dec_alp.c
 col/granule/dec_alprd.c
 col/granule/dec_fsst.c
 col/granule/enc.c
+col/granule/enc_alp.c
 col/granule/enc_frame.c
 col/granule/enc_str.c
 col/granule/filter.c

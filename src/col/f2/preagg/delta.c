@@ -542,7 +542,7 @@ take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 		const double lo = pm->u.f.sum_lo + (fabs(pm->u.f.sum_hi) >= fabs(v) ? (pm->u.f.sum_hi - t) + v : (v - t) + pm->u.f.sum_hi);
 
 		if (pm->non_finite != 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW)) != 0 ||
-			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo))
+			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo) || sift_preagg_sum_sign_lost(pm, t, lo))
 			return false;
 		pm->u.f.sum_hi = t;
 		pm->u.f.sum_lo = lo;

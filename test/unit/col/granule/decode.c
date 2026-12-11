@@ -53,6 +53,7 @@ test_fixture_coverage(const GranuleFixture *fx)
 			fprintf(stderr, "fixture: no chunk of encoding %d\n", required_encs[i]), abort();
 	SIFT_CHECK((fx->flags_seen & flags) == flags);
 	SIFT_CHECK(fx->wrapped_seen & (UINT64CONST(1) << SIFT_CENC_STR_INLINE));
+	SIFT_CHECK((fx->g[0].view.hdr->chunks[granule_fixture_col(fx, "f_nan") + 1].enc & SIFT_ENC_MASK) == SIFT_CENC_ALP);
 	sift_chunk_open(&fx->g[0].view, granule_fixture_col(fx, "int_jnull") + 1, &c);
 	SIFT_CHECK(c.owned & SIFT_CHUNK_OWN_EXC && c.exc->n_entries > SIFT_EXC_SPARSE_MAX);
 	sift_chunk_close(&c);

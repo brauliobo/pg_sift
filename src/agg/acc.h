@@ -123,7 +123,7 @@ sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			d->aux += s->aux;
 			if (s->n == 0)
 				break;
-			if (d->n == 0 || (op == AGGA_MIN_F64 ? sift_f8_cmp(acc_f64(s), acc_f64(d)) < 0 : sift_f8_cmp(acc_f64(s), acc_f64(d)) > 0))
+			if (d->n == 0 || sift_f8_takes(acc_f64(s), acc_f64(d), op == AGGA_MIN_F64))
 				d->v0 = s->v0;
 			d->n += s->n;
 			break;

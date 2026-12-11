@@ -130,7 +130,7 @@ SELECT i, i % 7,
 		 WHEN i % 7 = 6 AND i % 2000 IN (13, 1013) THEN 'NaN' WHEN i % 7 = 6 AND i % 2000 = 1013 THEN 'Infinity' ELSE (i % 800) * 0.5 END::float8,
 	encode(sha256((i::text || 'a')::bytea), 'base64') || encode(sha256((i::text || 'b')::bytea), 'base64') || encode(sha256((i::text || 'c')::bytea), 'base64')
 FROM generate_series(1, 40000) i;
-UPDATE readings SET f8 = '-0' WHERE kind = 0 AND id <= 14;
+UPDATE readings SET f8 = '-0' WHERE kind = 0 AND id > 39990;
 CREATE INDEX readings_col ON readings USING sift_col (id, kind, f4, f8, pad) WITH (key_order = 'id', preagg = 'cube(kind)');
 VACUUM readings;
 SELECT kind, sum(f8)::text AS sum_f8, min(f8)::text AS min_f8, max(f8)::text AS max_f8, count(f8) FROM readings WHERE kind <= 6 GROUP BY kind ORDER BY kind;

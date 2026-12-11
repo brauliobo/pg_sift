@@ -101,7 +101,7 @@ typedef struct SiftAggKernels
 	 * init + (((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7))). A NaN result is the canonical quiet NaN.
 	 */
 	double		(*sum_f64_fast) (const double *v, const uint64 *mask, uint16 n, double init);
-	/* false (outputs untouched) when no row is selected; the doubles in the float8 order, -0.0 given as +0.0 and a NaN as the canonical quiet NaN */
+	/* false (outputs untouched) when no row is selected; float8 extrema keep the last of equal values (sift_f8_takes) */
 	bool		(*minmax_i32) (int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n);
 	bool		(*minmax_i64) (int64 *mn, int64 *mx, const int64 *v, const uint64 *mask, uint16 n);
 	bool		(*minmax_i128) (SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 *mask, uint16 n);
@@ -115,7 +115,7 @@ typedef struct SiftAggKernels
 	void		(*sum_gid_i128) (SiftI128 *acc, const uint32 *gid, const SiftI128 *v, const uint16 *sel, uint16 n);
 	void		(*sum_gid_f64_fast) (double *acc, const uint32 *gid, const double *v, const uint16 *sel, uint16 n);
 	void		(*minmax_gid_i64) (int64 *mn, int64 *mx, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n);
-	/* mn[g] and mx[g] become the float8 minimum and maximum of themselves and the values, -0.0 as +0.0 and a NaN as the canonical quiet NaN */
+	/* Start a group at (+Infinity, -Infinity). A reversed interval is empty; float8 extrema keep the last of equal values (sift_f8_takes). */
 	void		(*minmax_gid_f64) (double *mn, double *mx, const uint32 *gid, const double *v, const uint16 *sel, uint16 n);
 
 	/* ---- numeric programs, modulo 2^64: dst[i] = a[i] * ka + b[i] * kb, dst[i] = a[i] * b[i]; dst may be an input ---- */

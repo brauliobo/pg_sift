@@ -150,7 +150,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 				{
 					double		x = ((const double *) v->data)[r];
 
-					if (acc->n == 0 || (mn ? sift_f8_cmp(x, acc_f64(acc)) < 0 : sift_f8_cmp(x, acc_f64(acc)) > 0))
+					if (acc->n == 0 || sift_f8_takes(x, acc_f64(acc), mn))
 						acc_set_f64(acc, x);
 				}
 				else
@@ -283,7 +283,7 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 					if (v->type == SVEC_F64)
 					{
 						got = sift_aggk->minmax_f64(&flo, &fhi, v->data, mk, bs->n_raw);
-						if (got && (acc->n == 0 || (mn ? sift_f8_cmp(flo, acc_f64(acc)) < 0 : sift_f8_cmp(fhi, acc_f64(acc)) > 0)))
+						if (got && (acc->n == 0 || sift_f8_takes(mn ? flo : fhi, acc_f64(acc), mn)))
 							acc_set_f64(acc, mn ? flo : fhi);
 					}
 					else

@@ -5,6 +5,7 @@
 #ifndef SIFT_CMP_H
 #define SIFT_CMP_H
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -51,6 +52,36 @@ sift_f8_cmp(double a, double b)
 				bn = b != b;
 
 	return an || bn ? an - bn : (a > b) - (a < b);
+}
+
+/* Whether x takes the place of the minimum (or the maximum) cur, as float8smaller (float8larger) gives: the later of two equal values, -0.0 and 0.0 or two NaNs */
+static inline bool
+sift_f8_takes(double x, double cur, bool min)
+{
+	const int	c = sift_f8_cmp(x, cur);
+
+	return min ? c <= 0 : c >= 0;
+}
+
+/* A NaN as float8 arithmetic leaves it: quiet, its sign and payload kept */
+static inline double
+sift_f8_quiet(double nan)
+{
+	uint64_t	bits;
+
+	memcpy(&bits, &nan, sizeof(bits));
+	bits |= UINT64_C(0x0008000000000000);
+	memcpy(&nan, &bits, sizeof(nan));
+	return nan;
+}
+
+/* The NaN the CPU makes of +Infinity + -Infinity, as float8pl gives for a sum of both */
+static inline double
+sift_f8_inf_nan(void)
+{
+	const double inf = INFINITY;
+
+	return inf - inf;
 }
 
 static inline int

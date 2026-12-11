@@ -96,9 +96,7 @@ ak_minmax_f64_avx512(double *mn, double *mx, const double *v, const uint64 *mask
 
 	if (!minmax64(&a, &b, v, mask, n, true))
 		return false;
-	*mn = ak_f8_of_key(a);
-	*mx = ak_f8_of_key(b);
-	ak_f8_zero_sign(mn, mx, v, mask, n);
+	ak_f8_extrema(mn, mx, a, b, v, mask, n);
 	return true;
 }
 
@@ -310,21 +308,22 @@ ak_minmax_gid_i64_avx512(int64 *mn, int64 *mx, const uint32 *gid, const int64 *v
 			 ak_upd_minmax_i64(mn, mx, gid[r], v[r]));
 }
 
-/* ak_upd_minmax_f64 on eight rows of distinct groups: by compares, so that a zero extreme keeps the sign of the first zero of its group */
+/* ak_upd_minmax_f64 on eight rows of distinct groups */
 X5 void
 ak_minmax_gid_f64_avx512(double *mn, double *mx, const uint32 *gid, const double *v, const uint16 *sel, uint16 n)
 {
 	GID_ROWS(gid, sel, n,
 			 ({
-				 const __m512d x = f8norm8(_mm512_castsi512_pd(ld64x8((const int64 *) v, sel, i))),
+				 const __m512d x = _mm512_castsi512_pd(ld64x8((const int64 *) v, sel, i)),
 							 a = _mm512_i32gather_pd(g, mn, 8),
 							 b = _mm512_i32gather_pd(g, mx, 8);
 				 const __mmask8 xnan = _mm512_cmp_pd_mask(x, x, _CMP_UNORD_Q),
-							 lt = _mm512_cmp_pd_mask(x, a, _CMP_LT_OQ) | (_mm512_cmp_pd_mask(a, a, _CMP_UNORD_Q) & (__mmask8) ~xnan),
-							 gt = _mm512_cmp_pd_mask(x, b, _CMP_GT_OQ) | (xnan & _mm512_cmp_pd_mask(b, b, _CMP_ORD_Q));
+							 lt = (__mmask8) ~(_mm512_cmp_pd_mask(a, x, _CMP_LT_OQ) | (xnan & _mm512_cmp_pd_mask(a, a, _CMP_ORD_Q))) |
+							 (xnan & _mm512_cmp_pd_mask(a, b, _CMP_GT_OQ)),
+							 gt = (__mmask8) ~(_mm512_cmp_pd_mask(x, b, _CMP_LT_OQ) | (_mm512_cmp_pd_mask(b, b, _CMP_UNORD_Q) & (__mmask8) ~xnan));
 
-				 _mm512_i32scatter_pd(mn, g, f8norm8(_mm512_mask_mov_pd(a, lt, x)), 8);
-				 _mm512_i32scatter_pd(mx, g, f8norm8(_mm512_mask_mov_pd(b, gt, x)), 8);
+				 _mm512_i32scatter_pd(mn, g, _mm512_mask_mov_pd(a, lt, x), 8);
+				 _mm512_i32scatter_pd(mx, g, _mm512_mask_mov_pd(b, gt, x), 8);
 			 }),
 			 ak_upd_minmax_f64(mn, mx, gid[r], v[r]));
 }

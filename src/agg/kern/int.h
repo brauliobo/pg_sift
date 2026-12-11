@@ -362,40 +362,45 @@ ak_add_f64(double a, double b)
 	return __builtin_expect(s != s, 0) ? __builtin_nan("") : s;
 }
 
-/* The keys of a batch put -0.0 and +0.0 at one place: a zero extreme is the first zero of the batch, as the compares keep it */
+/* The keys collapse zeros and NaNs: an extreme key of several values is the last selected one, as float8smaller and float8larger keep (sift_f8_takes) */
 static inline void
-ak_f8_zero_sign(double *mn, double *mx, const double *v, const uint64 *mask, uint16 n)
+ak_f8_extrema(double *mn, double *mx, int64 lo, int64 hi, const double *v, const uint64 *mask, uint16 n)
 {
-	if (*mn != 0 && *mx != 0)
-		return;
-	for (uint16 i = 0; i < n; i++)
-		if (v[i] == 0 && (mask == NULL || ((mask[i >> 6] >> (i & 63)) & 1)))
+	bool		find_lo = lo == 0 || lo == (int64) AK_F8_NAN_BITS,
+				find_hi = hi == 0 || hi == (int64) AK_F8_NAN_BITS;
+
+	*mn = ak_f8_of_key(lo);
+	*mx = ak_f8_of_key(hi);
+	for (int i = n - 1; i >= 0 && (find_lo || find_hi); i--)
+		if (ak_valid_at(mask, (uint16) i))
 		{
-			*mn = *mn == 0 ? v[i] : *mn;
-			*mx = *mx == 0 ? v[i] : *mx;
-			return;
+			const int64 key = ak_f8_key(v[i]);
+
+			if (find_lo && key == lo)
+			{
+				*mn = v[i];
+				find_lo = false;
+			}
+			if (find_hi && key == hi)
+			{
+				*mx = v[i];
+				find_hi = false;
+			}
 		}
 }
 
-/* A double as the minimum or maximum has it: every NaN the canonical quiet NaN, a zero with its sign (what float8smaller and float8larger keep) */
-static inline double
-ak_f8_norm(double x)
-{
-	return x != x ? __builtin_nan("") : x;
-}
-
-/* mn[g] and mx[g] with v in the float8 order (NaN above everything, -0.0 = +0.0, the first of two equal values kept), by compares, not by keys */
+/* mn[g] and mx[g] with v in the float8 order, the later of equal values kept (sift_f8_takes); a group starts empty at (+Infinity, -Infinity) */
 static inline void
 ak_upd_minmax_f64(double *mn, double *mx, uint32 g, double v)
 {
-	const double nv = ak_f8_norm(v),
-				a = mn[g],
+	const double a = mn[g],
 				b = mx[g];
-	const bool	lt = nv < a || (a != a && nv == nv),
-				gt = nv > b || (nv != nv && b == b);
+	const bool	nan = isnan(v),
+				lt = !(a < v || (nan && !isnan(a))) || (nan && a > b),
+				gt = !(v < b || (isnan(b) && !nan));
 
-	mn[g] = ak_f8_norm(lt ? nv : a);
-	mx[g] = ak_f8_norm(gt ? nv : b);
+	mn[g] = lt ? v : a;
+	mx[g] = gt ? v : b;
 }
 
 #endif							/* SIFT_AGGKERN_INT_H */

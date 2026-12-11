@@ -107,6 +107,8 @@ group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n)
 	int			bin = -1;
 	uint32		r;
 
+	if (fsum_has_nan(acc))
+		return false;
 	AGG_FOR_EACH_ROW(mask, n, r)
 	{
 		uint64		bits;

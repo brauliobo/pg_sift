@@ -124,6 +124,16 @@ extern void sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out);
 /* The values at the nonnull indexes idx[0..m) (ascending), decoded together */
 extern void sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
+/* The bytes of the patches an ALP chunk of n patched values holds after its blob (the positions padded to 8, then the bits) */
+static inline uint64
+sift_alp_patch_len(uint32 n)
+{
+	return n == 0 ? 0 : MAXALIGN((uint64) n * 4) + (uint64) n * 8;
+}
+
+/* The doubles [k0, k0 + n) and the rows idx[0..m) (ascending) of an ALP chunk (col/granule/dec_alp.c) */
+extern void sift_alp_f8(const SiftChunk *c, int k0, int n, double *out);
+extern void sift_alp_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
 extern void sift_alp_rd_open(const SiftChunk *c, SiftAlpRd *rd);
 extern void sift_alp_rd_f8(const SiftAlpRd *rd, int k0, int k1, double *out);
 /* The rows idx[0..m): an ascending selection walks the exceptions once */
@@ -222,6 +232,9 @@ extern void sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **byt
 extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
+/* The NaNs of vals whose bits their keys do not give back, and the blob of the keys of an ALP chunk followed by them (col/granule/enc_alp.c) */
+extern uint32 sift_alp_npatch(const double *vals, const int64 *keys, int nn);
+extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
 extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);

@@ -109,7 +109,7 @@ f8key8(__m512d x)
 	return _mm512_xor_si512(b, _mm512_and_si512(_mm512_srai_epi64(b, 63), SET64(AK_F8_FLIP)));
 }
 
-/* Eight doubles with every NaN the quiet NaN (ak_f8_norm) */
+/* Eight doubles with every NaN the quiet NaN (ak_canon_nan) */
 K5 __m512d
 f8norm8(__m512d x)
 {

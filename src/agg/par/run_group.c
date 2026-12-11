@@ -12,7 +12,6 @@
 #include "agg/expr/str.h"
 #include "agg/fsum.h"
 #include "agg/par/group_key.h"
-#include "agg/kern/int.h"
 #include "core/granule_rows.h"
 #include "core/compat.h"
 #include "core/limits.h"
@@ -398,12 +397,8 @@ fill_agg_args(const SiftAggSpec *sp, const ParShape *sh, const ParLoad *ld, Sift
 				}
 				else if (is_f8)
 				{
-					const double d = ak_f8_norm(cv->f[r]);
-					uint64		bits;
-
-					memcpy(&bits, &d, sizeof(bits));
 					has[i] = 1;
-					val[i] = bits;
+					memcpy(&val[i], &cv->f[r], sizeof(val[i]));
 				}
 				else
 				{

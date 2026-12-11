@@ -5,6 +5,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "test/common/check.h"
 #include "agg/kern/avx512.h"
 #include "agg/vexpr/str.h"
@@ -80,19 +82,89 @@ check_hash_empty(void)
 	}
 }
 
+static void
+check_nan_extrema(const SiftAggKernels *k)
+{
+	static const double nans[] = {NAN, -NAN};
+	static const uint32 gid[] = {0, 0, 1, 2, 3, 4, 5, 6, 7};
+	static const uint16 sel[] = {1, 2, 3, 4, 5, 6, 7, 8};
+	const uint64 mask = 0x1FE;
+
+	for (int sign = 0; sign < lengthof(nans); sign++)
+	{
+		double		v[lengthof(gid)] = {nans[1 - sign]},
+					mn = 0,
+					mx = 0,
+					gmn[lengthof(sel)],
+					gmx[lengthof(sel)];
+
+		for (int i = 0; i < lengthof(sel); i++)
+		{
+			v[sel[i]] = nans[sign];
+			gmn[i] = INFINITY;
+			gmx[i] = -INFINITY;
+		}
+		SIFT_CHECK(k->minmax_f64(&mn, &mx, v, &mask, lengthof(v)));
+		SIFT_CHECK(memcmp(&mn, &nans[sign], sizeof(mn)) == 0);
+		SIFT_CHECK(memcmp(&mx, &nans[sign], sizeof(mx)) == 0);
+		k->minmax_gid_f64(gmn, gmx, gid, v, sel, lengthof(sel));
+		SIFT_CHECK(memcmp(gmn, v + 1, sizeof(gmn)) == 0);
+		SIFT_CHECK(memcmp(gmx, v + 1, sizeof(gmx)) == 0);
+	}
+}
+
+/* Of two equal extremes (-0.0 and 0.0, two NaNs) a batch and a group keep the later one, as float8smaller and float8larger do */
+static void
+check_last_of_equal(const SiftAggKernels *k, const char *level)
+{
+	static const double pairs[][2] = {{-0.0, 0.0}, {0.0, -0.0}, {NAN, -NAN}, {-NAN, NAN}};
+	const uint64 mask = 0xFFFF;
+	uint32		gid[16] = {0};
+	uint16		sel[16];
+
+	for (int i = 0; i < lengthof(sel); i++)
+		sel[i] = (uint16) i;
+	for (int p = 0; p < lengthof(pairs); p++)
+	{
+		const bool	zero = pairs[p][1] == 0;
+		double		v[16],
+					mn = 0,
+					mx = 0,
+					gmn = INFINITY,
+					gmx = -INFINITY;
+
+		for (int i = 0; i < lengthof(v); i++)
+			v[i] = 5.0;
+		v[3] = pairs[p][0];
+		v[11] = pairs[p][1];
+		SIFT_CHECK(k->minmax_f64(&mn, &mx, v, &mask, lengthof(v)));
+		k->minmax_gid_f64(&gmn, &gmx, gid, v, sel, lengthof(sel));
+		SIFT_CHECKF(memcmp(zero ? &mn : &mx, &v[11], sizeof(double)) == 0, "%s: batch pair %d", level, p);
+		SIFT_CHECKF(memcmp(zero ? &gmn : &gmx, &v[11], sizeof(double)) == 0, "%s: group pair %d", level, p);
+	}
+}
+
+static void
+check_kernel_edges(const SiftAggKernels *k, const char *level)
+{
+	check_strview_eq(k, level);
+	check_nan_extrema(k);
+	check_last_of_equal(k, level);
+}
+
 int
 main(void)
 {
 	sift_cpu_init();
-	check_strview_eq(&sift_aggkern_scalar, "scalar");
+	check_kernel_edges(&sift_aggkern_scalar, "scalar");
 	for (SiftSimdLevel level = SIFT_SIMD_AVX2; level <= SIFT_SIMD_TOP; level++)
 		if (sift_aggkern_for(level) != sift_aggkern_for(level - 1))
-			check_strview_eq(sift_aggkern_for(level), "simd");
+			check_kernel_edges(sift_aggkern_for(level), "simd");
 #if defined(__x86_64__)
 	if (sift_aggkern_for(SIFT_SIMD_AVX512) == &sift_aggkern_avx512)
-		check_strview_eq(&sift_aggkern_avx512_conflict, "avx512_conflict");
+		check_kernel_edges(&sift_aggkern_avx512_conflict, "avx512_conflict");
 #elif defined(SIFT_HAVE_NEON)
-	check_strview_eq(&sift_aggkern_neon_vector, "neon_vector");
+	check_kernel_edges(&sift_aggkern_neon_vector, "neon_vector");
 #endif
 	check_hash_empty();
 	return sift_check_summary();

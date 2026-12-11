@@ -568,7 +568,7 @@ winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, u
 				if (!sift_win_f8_add(&s->f, x))
 					ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
 			}
-			else if (s->n == 0 || (min ? sift_f8_cmp(x, s->f) < 0 : sift_f8_cmp(x, s->f) > 0))
+			else if (s->n == 0 || sift_f8_takes(x, s->f, min))
 				s->f = x;
 			break;
 		}

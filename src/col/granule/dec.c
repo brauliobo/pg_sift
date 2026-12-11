@@ -661,28 +661,7 @@ sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 			memcpy(out, body + (uint64) k0 * 8, (uint64) n * 8);
 			break;
 		case SIFT_CENC_ALP:
-			{
-				SiftCc	   *cc = sift_cc_blob_open(body, c->body_len, c->nnonnull, NULL);
-
-				if (n == c->nnonnull)
-				{
-					double	   *all = sift_alloc((n + SIFT_COL_PAD / 8) * sizeof(double));
-
-					sift_cc_decode_f8(cc, all);
-					memcpy(out, all, (Size) n * sizeof(double));
-					sift_free(all);
-				}
-				else
-				{
-					int64	   *keys = sift_alloc(Max(n, 1) * sizeof(int64));
-
-					sift_cc_decode_range(cc, k0, n, keys);
-					for (int i = 0; i < n; i++)
-						out[i] = sift_col_f8_from_key(keys[i]);
-					sift_free(keys);
-				}
-				sift_cc_close(cc);
-			}
+			sift_alp_f8(c, k0, n, out);
 			break;
 		case SIFT_CENC_ALP_RD:
 			{
@@ -715,14 +694,7 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 
 	if (c->enc == SIFT_CENC_ALP)
 	{
-		SiftCc	   *cc = sift_cc_blob_open(c->body, c->body_len, c->nnonnull, NULL);
-		int64	   *keys = sift_alloc(Max(m, 1) * sizeof(int64));
-
-		sift_cc_decode_sel(cc, idx, m, keys);
-		for (int i = 0; i < m; i++)
-			out[i] = sift_col_f8_from_key(keys[i]);
-		sift_free(keys);
-		sift_cc_close(cc);
+		sift_alp_f8_sel(c, idx, m, out);
 		return;
 	}
 	if (c->enc == SIFT_CENC_ALP_RD)

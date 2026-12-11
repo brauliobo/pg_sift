@@ -727,16 +727,18 @@ put_alp(StringInfo s, const double *vals, int nn, const SiftChunkOpts *opt, uint
 	int64	   *keys = sift_alloc(nn * sizeof(int64));
 	SiftCcPolicy pol;
 	StringInfoData blob;
+	uint32		npatch;
 	bool		ok;
 
 	for (int i = 0; i < nn; i++)
 		keys[i] = sift_col_f8_key(vals[i]);
+	npatch = sift_alp_npatch(vals, keys, nn);
 	sift_cc_policy_tier(&pol, opt->tier, opt->alg);
 	sift_sb_init(&blob);
 	sift_cc_encode(&blob, SIFT_CC_F8, keys, nn, NULL, &pol, NULL);
-	ok = 8 + (uint64) blob.len < raw_cap;
+	ok = 8 + (uint64) blob.len + sift_alp_patch_len(npatch) < raw_cap;
 	if (ok)
-		sift_cc_blob_put(s, &blob);
+		sift_alp_put(s, &blob, vals, keys, nn, npatch);
 	sift_free(keys);
 	sift_free(blob.data);
 	return ok;

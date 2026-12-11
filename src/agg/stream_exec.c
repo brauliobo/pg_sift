@@ -167,9 +167,9 @@ fold_f64(SiftStreamVal *v, double x)
 
 		v->fsum_overflow |= isinf(sum) && !isinf(v->fsum) && !isinf(x);
 		v->fsum = sum;
-		if (sift_f8_cmp(x, v->fmin) < 0)
+		if (sift_f8_takes(x, v->fmin, true))
 			v->fmin = x;
-		if (sift_f8_cmp(x, v->fmax) > 0)
+		if (sift_f8_takes(x, v->fmax, false))
 			v->fmax = x;
 	}
 	v->n++;

@@ -79,7 +79,11 @@ typedef enum SiftChunkEnc
 	SIFT_CENC_UUID16 = 13,		/* the 16 bytes of a uuid */
 	SIFT_CENC_INTERVAL16 = 14,	/* SiftInterval16 as it is, or in halves */
 	SIFT_CENC_RLE = 15,			/* runs */
-	SIFT_CENC_ALP = 16,			/* doubles as a cascade of the codec: decimals as scaled integers with the others patched in */
+	/*
+	 * doubles as a cascade of the codec over their sift_col_f8_key (decimals as scaled integers with the others patched in); a NaN of another sign or payload than the key's is held apart: the
+	 * second word of the blob's header counts them, their positions (ascending, padded to 8) and bits follow the blob. Chunks written before have 0 there and read every NaN as the key's
+	 */
+	SIFT_CENC_ALP = 16,
 	SIFT_CENC_SCALE = 17,		/* retired */
 	SIFT_CENC_STR_VIEW = 18,	/* SiftStrView of every value, the long ones in a heap behind them */
 	SIFT_CENC_TID_BLOCK = 19,	/* _tid: a header (SiftTidBlockHeader) that names how the heap blocks are held (steps, a dictionary, frames of 128 rows), the blocks, the offsets of the rows as a cascade */
