@@ -110,6 +110,7 @@ CHECKS+=(
 	'ci-stop	scripts/test/ci-stop.sh'
 	'build-id	scripts/test/build-id.sh'
 	'ci-build-fail	scripts/test/ci-build-fail.sh'
+	'ci-summary	scripts/test/ci-summary.sh'
 	'ci-ready	scripts/test/ci-ready.sh'
 	'scaling-lock	scripts/test/scaling-gate.sh'
 	'relcache-slots	scripts/check/relcache-slots.sh --selftest && scripts/check/relcache-slots.sh'
@@ -185,7 +186,7 @@ FIRST='pg-includes portable plan-tooling plan-formats plan-shards-quick gen-docs
 
 # the checks the macOS job runs: the shell syntax and the portability of the scripts (the BSD paste, stat, seq, wc and sed; bash 4), the portable core and the stubs of the SQLite and MariaDB hosts
 # (the clang of macOS), the runner and the helpers of the harness that call those tools. The 100 others (python, documents, policy of the sources) give the same answer on every system
-MACOS_CHECKS='syntax runner plan-portability portable host-stubs pgtest-auto-conf port-isa-check isa-scan no-ifunc ci-claim ci-stop ci-ready ci-build-fail build-id leakcheck formula-sha'
+MACOS_CHECKS='syntax runner plan-portability portable host-stubs pgtest-auto-conf port-isa-check isa-scan no-ifunc ci-claim ci-stop ci-ready ci-build-fail ci-summary build-id leakcheck formula-sha'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

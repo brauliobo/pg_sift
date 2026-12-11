@@ -6,7 +6,7 @@
 TMPBASE=${TMPDIR:-/tmp}; [[ $(uname -s) != Darwin ]] || TMPBASE=/tmp
 # macOS: initdb rejects LC_MESSAGES=C (below) next to an unset LANG, which a shell without a terminal (ssh, cron) has
 [[ $(uname -s) != Darwin ]] || export LANG=${LANG:-en_US.UTF-8}
-BASE=${SIFT_CI_TMP:-$TMPBASE/sift-ci-$$}
+BASE=${SIFT_CI_TMP:-$TMPBASE/sift-ci-$$}; BASE=${BASE%/}
 LOG=$BASE/logs
 SUMMARY_DIR=$TMPBASE/sift-ci-summary   # one line per job of the last run of each tier and shard: what passed, failed or skipped, and why, once the logs of the passing jobs are gone
 BASE_PORT=${SIFT_PORT:-56130}
@@ -76,11 +76,12 @@ HEARTBEAT=$!
 cleanup() {
 	trap '' INT TERM
 	kill "$WATCHDOG" "$HEARTBEAT" ${STATS:-} 2>/dev/null
-	local pids; pids=$(descendants $$)
+	local pids scratch=$BASE; pids=$(descendants $$)
+	[[ -z ${CI:-} ]] || scratch=${BASE##*/}
 	[[ -z $pids ]] || kill $pids 2>/dev/null
-	stop_postmasters "$BASE" || { echo "ci: shutdown failed, scratch kept: $BASE" >&2; return 1; }
+	stop_postmasters "$BASE" || { echo "ci: shutdown failed, scratch kept: $scratch" >&2; return 1; }
 	[[ ! -s $LOG/jobs.tsv ]] || { mkdir -p "$SUMMARY_DIR" && cp "$LOG/jobs.tsv" "$SUMMARY_DIR/$MODE-${SHARD}of${NSHARDS:-1}.tsv"; }
-	if [[ -z ${KEEP:-} ]] && { [[ ${failed:-1} == 0 ]] || [[ -n ${interrupted:-} && -z ${SIFT_CI_TMP:-} ]]; }; then rm -rf "$BASE"; else touch "$BASE/kept" 2>/dev/null; echo "scratch kept: $BASE"; fi
+	if [[ -z ${KEEP:-} ]] && { [[ ${failed:-1} == 0 ]] || [[ -n ${interrupted:-} && -z ${SIFT_CI_TMP:-} ]]; }; then rm -rf "$BASE"; else touch "$BASE/kept" 2>/dev/null; echo "scratch kept: $scratch"; fi
 }
 trap cleanup EXIT
 trap 'interrupted=1; exit 130' INT
