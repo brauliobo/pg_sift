@@ -248,10 +248,8 @@ test_card_no_leaks(void)
 	size_t		before;
 	List	   *rest = NIL;
 	double	   *keep;
-	varattrib_4b size;
 
-	SET_VARSIZE(&size, sizeof(arr));
-	memcpy(&arr.hdr.vl_len_, &size.va_4byte.va_header, sizeof(arr.hdr.vl_len_));
+	SET_VARSIZE(&arr, sizeof(arr));
 	pgshim_keep();
 	before = pgshim_live_bytes();
 

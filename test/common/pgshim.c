@@ -704,7 +704,8 @@ pg_log_generic(enum pg_log_level level, enum pg_log_part part, const char *pg_re
 	vfprintf(stderr, fmt, ap);
 	va_end(ap);
 	fputc('\n', stderr);
-	abort();
+	if (level >= PG_LOG_ERROR)
+		abort();
 }
 
 #if PG_VERSION_NUM < 190000

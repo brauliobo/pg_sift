@@ -207,6 +207,13 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on tooling; then
+		# the harness checks of shard 1 (harness_checks of scripts/ci/jobs.sh): SIFT_CI_SKIP drops each one it names, SIFT_CI_NO_HARNESS and a later shard drop both
+		got=$(bash -c 'eval "$(sed -n "/^skipped() /p; /^harness_checks() /p" "$1/scripts/ci/jobs.sh")"; FORMAT=2
+			for c in "1||" "1|^lint$|" "1|^span-test$|" "2||" "1||1"; do IFS="|" read -r SHARD SIFT_CI_SKIP SIFT_CI_NO_HARNESS <<<"$c"; printf "[%s]" "$(harness_checks | tr "\n" " ")"; done' _ "$REPO")
+		[[ $got == '[lint span-test ][span-test ][lint ][][]' ]] || { echo "FAIL: harness_checks gives '$got' for shard, SIFT_CI_SKIP and SIFT_CI_NO_HARNESS, want '[lint span-test ][span-test ][lint ][][]'"; bad=1; }
+		# the scratch directory (scratch_dir of scripts/ci/scratch.sh) loses every trailing slash, and a root or empty one is refused: the run removes it first
+		got=$(bash -c 'eval "$(sed -n "/^scratch_dir() /p" "$1/scripts/ci/scratch.sh")"; for d in /x/y/ /x/y// /x / // ""; do printf "[%s]" "$(scratch_dir "$d" 2>/dev/null || echo $?)"; done' _ "$REPO")
+		[[ $got == '[/x/y][/x/y][/x][2][2][2]' ]] || { echo "FAIL: scratch_dir gives '$got' for /x/y/, /x/y//, /x, /, // and an empty name, want '[/x/y][/x/y][/x][2][2][2]'"; bad=1; }
 		# the footprint sampler ends on the stop file and on TERM, prints its report and nothing on stderr (a hosted run printed "trap: line 2: unexpected EOF" and the sampler outlived the run)
 		pids=()
 		for how in file term; do

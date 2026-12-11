@@ -18,13 +18,13 @@ shard_loads() {
 	local pool=$1 line id k i placement
 	SHARD_OF=() LOAD=()
 	for (( k = 0; k < pool; k++ )); do LOAD[k]=0; done
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		[[ -v J_AFTER[$id] ]] || continue
 		placement=${J_AFTER[$id]} k=$(( pool - 1 ))
 		for p in $placement; do [[ $p != */"$pool" ]] || { k=$(( ${p%/*} - 1 )); break; }; done
 		weight_of "$id"; SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + WEIGHT * AFTER_LANES ))
 	done
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		[[ ! -v SHARD_OF[$id] ]] && shares_upgrade_build "$id" || continue
 		weight_of "$id"; SHARD_OF[$id]=0 LOAD[0]=$(( LOAD[0] + WEIGHT ))
 	done
@@ -33,7 +33,7 @@ shard_loads() {
 			id=${line#* }; k=0
 			(( LOAD[1] < LOAD[0] )) && k=1
 			SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
-		done < <(for id in "${J_ID[@]}"; do
+		done < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do
 			[[ -v SHARD_OF[$id] ]] && continue
 			needs_git_history "$id" || needs_toolchain "$id" || continue
 			weight_of "$id"; echo "$WEIGHT $id"
@@ -46,7 +46,7 @@ shard_loads() {
 		id=${line#* }; k=0
 		for (( i = 1; i < pool; i++ )); do (( LOAD[i] < LOAD[k] )) && k=$i; done
 		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
-	done < <(for id in "${J_ID[@]}"; do [[ -v SHARD_OF[$id] ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
+	done < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v SHARD_OF[$id] ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
 }
 spread_jobs() {
 	local re=$1 line id k i
@@ -62,19 +62,19 @@ spread_jobs() {
 		id=${line#* }; k=0
 		for (( i = 1; i < pool; i++ )); do (( NHEAVY[i] < NHEAVY[k] || (NHEAVY[i] == NHEAVY[k] && LOAD[i] < LOAD[k]) )) && k=$i; done
 		SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} )) NHEAVY[k]=$(( NHEAVY[k] + 1 ))
-	done < <(for id in "${J_ID[@]}"; do [[ -v SHARD_OF[$id] || ! $id =~ $re ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
+	done < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v SHARD_OF[$id] || ! $id =~ $re ]] || { weight_of "$id"; echo "$WEIGHT $id"; }; done | sort -s -k1,1nr)
 }
 # heaviest_first: J_ID by weight, ties in queue order
 heaviest_first() {
 	local id
-	mapfile -t J_ID < <(for id in "${J_ID[@]}"; do weight_of "$id"; echo "$WEIGHT $id"; done | sort -s -k1,1nr | cut -d' ' -f2)
+	mapfile -t J_ID < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do weight_of "$id"; echo "$WEIGHT $id"; done | sort -s -k1,1nr | cut -d' ' -f2)
 }
 heaviest_first
 # --plan with SIFT_CI_SHARD=all/N: the plans of the N shards in one run, each line prefixed with the number of its shard (--selftest asks for them all)
 if [[ -n $PLAN && ${SIFT_CI_SHARD:-} =~ ^all/([0-9]+)$ ]]; then
 	NSHARDS=${BASH_REMATCH[1]}
 	shard_loads "$NSHARDS"
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		where=pool; [[ -v J_AFTER[$id] ]] && where=after
 		k=$(( SHARD_OF[$id] + 1 ))
 		echo "$k $id ${J_SUITE[$id]} $where ${J_CMD[$id]}"
@@ -85,22 +85,22 @@ SHARD=1
 if [[ ${SIFT_CI_SHARD:-} =~ ^([0-9]+)/([0-9]+)$ ]]; then
 	SHARD=${BASH_REMATCH[1]} NSHARDS=${BASH_REMATCH[2]} KEEP_IDS=() SUITES=()
 	(( NSHARDS > 1 )) && shard_loads "$NSHARDS"
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		(( NSHARDS == 1 || SHARD_OF[$id] == SHARD - 1 )) || continue
 		KEEP_IDS+=("$id")
 		[[ " ${SUITES[*]-} " == *" ${J_SUITE[$id]} "* ]] || SUITES+=("${J_SUITE[$id]}")
 	done
-	J_ID=("${KEEP_IDS[@]}")
+	J_ID=(${KEEP_IDS[@]+"${KEEP_IDS[@]}"})
 fi
 # --toolchain: yes when a job of this shard compiles (the workflow installs the compiler and the headers only then), else no; --history: yes when a job of this shard reads a release tag
 # (the workflow fetches the history of the tags only then), else no
 if [[ $PLAN == toolchain || $PLAN == history ]]; then
-	for id in "${J_ID[@]}"; do needs_${PLAN/history/git_history} "$id" && { echo yes; exit 0; }; done
+	for id in ${J_ID[@]+${J_ID[@]+"${J_ID[@]}"}}; do needs_${PLAN/history/git_history} "$id" && { echo yes; exit 0; }; done
 	echo no
 	exit 0
 fi
 if [[ -n $PLAN ]]; then
-	for id in "${J_ID[@]}"; do where=pool; [[ -v J_AFTER[$id] ]] && where=after; echo "$id ${J_SUITE[$id]} $where ${J_CMD[$id]}"; done   # no $(...) here: a fork for each of 400 jobs
+	for id in ${J_ID[@]+${J_ID[@]+"${J_ID[@]}"}}; do where=pool; [[ -v J_AFTER[$id] ]] && where=after; echo "$id ${J_SUITE[$id]} $where ${J_CMD[$id]}"; done   # no $(...) here: a fork for each of 400 jobs
 	exit 0
 fi
 # a run that selects no job would build, run the harness and exit 0 with no test run (a shard may be empty and still builds)

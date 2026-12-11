@@ -7,13 +7,10 @@
 LANE=main
 export SIFT_TMP=$BASE/main SIFT_PORT=$BASE_PORT
 mkdir -p "$SIFT_TMP"
-HARNESS=(lint span-test)
-if (( SHARD == 1 )) && [[ -z ${SIFT_CI_NO_HARNESS:-} ]]; then
-	step lint lint "$S/lint.sh" &
-	lint=$!
-	step span-test span-test bash -c 'make -s -C "$0/sqlite" B="$SIFT_TMP/span" span-test span-test-asan' "$REPO" &
-	spantest=$!
-else HARNESS=(); fi
+mapfile -t HARNESS < <(harness_checks)
+[[ " ${HARNESS[*]-} " != *" lint "* ]] || { step lint lint "$S/lint.sh" & lint=$!; }
+[[ " ${HARNESS[*]-} " != *" span-test "* ]] ||
+	{ step span-test span-test bash -c 'make -s -C "$0/sqlite" B="$SIFT_TMP/span" span-test span-test-asan' "$REPO" & spantest=$!; }
 # the second is the node PostgreSQL::Test::Cluster makes, with the environment its test utilities set (untranslated messages)
 "$S/pgtest.sh" initdb-template "$SIFT_INITDB_TEMPLATE" || { failed=1; exit 1; }
 env -u LANGUAGE -u LC_ALL LC_MESSAGES=C initdb --no-sync -D "$INITDB_TEMPLATE" -A trust >/dev/null || { failed=1; exit 1; }
@@ -40,7 +37,7 @@ done
 wait "${pids[@]}" ${lint:-} ${spantest:-}
 [[ -z ${sbflavour:-} ]] || wait "$sbflavour" || { cat "$LOG/sb-flavour.log"; failed=1; }
 # exclusive jobs run after the lane clusters have stopped
-for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
+for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
 step leakcheck leakcheck "$S/mem/leakcheck.sh" scan "$BASE"
 # reports and uploads, never fails the run: the memory slope tests are the gates
 [[ -z ${SIFT_MEMCENSUS:-} ]] || step mem-report mem-report bash -c 'python3 -I "$0/mem/report.py" report "$1" ${SIFT_MEMREPORT_BASELINE:+--baseline "$SIFT_MEMREPORT_BASELINE"} --out "$1/report.md" --json "$1/report.json" || true' "$S" "$SIFT_MEMCENSUS_DIR"

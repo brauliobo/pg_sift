@@ -6,7 +6,9 @@
 TMPBASE=${TMPDIR:-/tmp}; [[ $(uname -s) != Darwin ]] || TMPBASE=/tmp
 # macOS: initdb rejects LC_MESSAGES=C (below) next to an unset LANG, which a shell without a terminal (ssh, cron) has
 [[ $(uname -s) != Darwin ]] || export LANG=${LANG:-en_US.UTF-8}
-BASE=${SIFT_CI_TMP:-$TMPBASE/sift-ci-$$}; BASE=${BASE%/}
+# scratch_dir DIR: DIR without its trailing slashes; the run removes it first, so a root or empty one is refused
+scratch_dir() { [[ $1 =~ ^(.*[^/])/*$ ]] || { echo "ci: SIFT_CI_TMP='$1' is not a directory below the root" >&2; return 2; }; echo "${BASH_REMATCH[1]}"; }
+BASE=$(scratch_dir "${SIFT_CI_TMP:-$TMPBASE/sift-ci-$$}") || exit 2
 LOG=$BASE/logs
 SUMMARY_DIR=$TMPBASE/sift-ci-summary   # one line per job of the last run of each tier and shard: what passed, failed or skipped, and why, once the logs of the passing jobs are gone
 BASE_PORT=${SIFT_PORT:-56130}

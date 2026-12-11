@@ -55,7 +55,7 @@ claim_locked() {
 		v=0; { read -r v; } 2>/dev/null <"$f" || v=0
 		used=$((used + ${v:-0}))
 	done
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		key=${id//\//__}
 		[[ ! -d $BASE/claims/$key && ! -v J_AFTER[$id] ]] || continue
 		left=1

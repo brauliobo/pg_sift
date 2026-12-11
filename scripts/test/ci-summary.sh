@@ -58,3 +58,16 @@ if CI= run_summary >"$t/out"; then
 	exit 1
 fi
 grep -Fq " logs $t/logs" "$t/out"
+# a shard with no job (scripts/ci/shards.sh keeps one): every array of the run is empty, which bash before 4.4 reads as unset under set -u
+mkdir -p "$t/empty/logs"
+printf '%s\n' 'build build PASS 0 0 main 0 0' 'simd-level simd-level PASS 0 0 main 0 0' 'leakcheck leakcheck PASS 0 0 main 1 1' >"$t/empty/logs/results"
+empty_shard() (
+	set +e
+	unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+	BASE=$t/empty LOG=$t/empty/logs REPO=$workspace LANES=1 t0=$SECONDS
+	SUITES=() HARNESS=() J_ID=()
+	declare -A J_SUITE=()
+	summary_report() { :; }
+	source "$summary"
+)
+empty_shard >"$t/out" 2>&1 || { echo 'FAIL: the summary of a shard with no job fails'; cat "$t/out"; exit 1; }

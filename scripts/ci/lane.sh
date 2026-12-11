@@ -14,7 +14,7 @@ par_share() {
 # pool_lanes: LANES, at most one for each job of the pool (the jobs after it run alone, on no lane); a shard with no job still has one
 pool_lanes() {
 	local id n=0
-	for id in "${J_ID[@]}"; do [[ -v J_AFTER[$id] ]] || n=$(( n + 1 )); done
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || n=$(( n + 1 )); done
 	(( LANES <= n )) || LANES=$(( n > 0 ? n : 1 ))
 }
 

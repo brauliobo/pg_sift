@@ -6,7 +6,7 @@
 # to the last end, the skip lines summed, the lane (or the number of lanes); then the failed jobs
 summarize() {
 	local expect=0 id
-	for id in "${J_ID[@]}"; do [[ ${J_SUITE[$id]} == "$1" ]] && expect=$((expect + 1)); done
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ ${J_SUITE[$id]} == "$1" ]] && expect=$((expect + 1)); done
 	awk -v s="$1" -v expect="$expect" '$2 == s { n++; sk += $5; if ($3 != "PASS") bad = bad " " $1
 			if (!($6 in seen)) { seen[$6] = 1; nl++; lane = $6 }
 			if (lo == "" || $7 < lo) lo = $7; if ($8 > hi) hi = $8 }
@@ -37,7 +37,7 @@ named_diffs() {
 		head -n "$limit" | sed 's/^/    /' | limit_line_bytes 400
 }
 # not_run SUITE: the jobs of the suite that never started (a run over its cap starts no more), which is why a suite can be red with no failed job
-not_run() { local id; for id in "${J_ID[@]}"; do [[ ${J_SUITE[$id]} == "$1" ]] && ! grep -q "^$id " "$LOG/results" && printf ' %s' "$id"; done; return 0; }
+not_run() { local id; for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ ${J_SUITE[$id]} == "$1" ]] && ! grep -q "^$id " "$LOG/results" && printf ' %s' "$id"; done; return 0; }
 echo
 green=$'\e[32m' red=$'\e[31m' off=$'\e[0m'
 [[ -t 1 ]] || green= red= off=
@@ -47,15 +47,15 @@ failed_logs=()
 # the suites in the order of the report (a suite not listed follows the others)
 ORDER=(build simd-level)
 (( ${#HARNESS[@]} == 0 )) || ORDER+=("${HARNESS[@]}")
-for s in isa-baseline installcheck isolation-emulated isolation fuzz hardened static difftest-mutants soak soak-gin soak-col difftest difftest-nopos tap-shell tap "${SUITES[@]}"; do
-	[[ " ${SUITES[*]} " != *" $s "* || " ${ORDER[*]} " == *" $s "* ]] || ORDER+=("$s")
+for s in isa-baseline installcheck isolation-emulated isolation fuzz hardened static difftest-mutants soak soak-gin soak-col difftest difftest-nopos tap-shell tap ${SUITES[@]+"${SUITES[@]}"}; do
+	[[ " ${SUITES[*]-} " != *" $s "* || " ${ORDER[*]} " == *" $s "* ]] || ORDER+=("$s")
 done
 for s in "${ORDER[@]}" leakcheck; do
 	read -r status secs skips where bad <<<"$(summarize "$s")"
 	line=$(printf '%s %-20s %5ss  %s skip lines  (%s)' "$status" "$s" "$secs" "$skips" "${where/_/ }")
 	if [[ $status == PASS ]]; then echo "$green$line$off"; else failed=1; echo "$red$line$off"; fi
 	# the log of a split suite: the logs of its jobs, in order
-	[[ -f $LOG/$s.log ]] || for id in "${J_ID[@]}"; do key=${id//\//__}; [[ ${J_SUITE[$id]} == "$s" && $id != "$s" && -f $LOG/$key.log ]] && { echo "== $id"; cat "$LOG/$key.log"; }; done >"$LOG/$s.log"
+	[[ -f $LOG/$s.log ]] || for id in ${J_ID[@]+"${J_ID[@]}"}; do key=${id//\//__}; [[ ${J_SUITE[$id]} == "$s" && $id != "$s" && -f $LOG/$key.log ]] && { echo "== $id"; cat "$LOG/$key.log"; }; done >"$LOG/$s.log"
 	[[ -z ${bad:-} ]] || echo "$red  failed:$bad$off"
 	[[ $status == PASS ]] || { skipped=$(not_run "$s"); [[ -z $skipped ]] || echo "$red  not run:$skipped$off"; }
 	# on a hosted runner the failed ids are an annotation of the job (readable through the API while the run goes) and a line of the step summary
@@ -92,13 +92,13 @@ if [[ -n ${STATS:-} ]]; then
 	cat "$LOG/stats.txt"
 fi
 # the slope of every case of the memory gates, passed or not: the hosted logs of each major and architecture are where their spread is read (a case at its ceiling is a flake in waiting)
-slopes=$(for id in "${J_ID[@]}"; do [[ $id == tap-shell-mem/slope* ]] && slope_lines "$id" "$LOG/${id//\//__}.log"; done)
+slopes=$(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ $id == tap-shell-mem/slope* ]] && slope_lines "$id" "$LOG/${id//\//__}.log"; done)
 [[ -z $slopes ]] || { echo "memory slopes by case (job, B/row, peaks, ceiling):"; echo "$slopes"; }
 # the disk and WAL bytes of every row of the storage gate, passed or open: the hosted logs of each major and architecture are where a case drifts toward its ceiling
-bprs=$(for id in "${J_ID[@]}"; do [[ $id == tap-shell-core/storage_bpr* ]] && bpr_lines "$id" "$LOG/${id//\//__}.log"; done)
+bprs=$(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ $id == tap-shell-core/storage_bpr* ]] && bpr_lines "$id" "$LOG/${id//\//__}.log"; done)
 [[ -z $bprs ]] || { echo "storage disk and WAL bytes per row by case (job, disk, wal, ratios, open debt):"; echo "$bprs"; }
 # the counts of every case of the load gate, passed or open: the hosted logs of each major and architecture are where a share of waits or a p99 ratio drifts toward its ceiling
-loads=$(for id in "${J_ID[@]}"; do [[ $id == tap-shell-core/load_* ]] && load_lines "$id" "$LOG/${id//\//__}.log"; done)
+loads=$(for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ $id == tap-shell-core/load_* ]] && load_lines "$id" "$LOG/${id//\//__}.log"; done)
 [[ -z $loads ]] || { echo "load and contention counts by case (job, ledger, oracle, waits, ratios, open debt):"; echo "$loads"; }
 # the skips, with their reasons (the logs of the jobs that passed are gone with the scratch directory; the retained summary has them), and the jobs that outgrew their estimate
 echo "jobs by state, and the skips with their reasons:"

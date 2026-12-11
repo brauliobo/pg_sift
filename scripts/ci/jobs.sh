@@ -9,6 +9,8 @@
 declare -A J_SUITE J_CLUSTER J_CMD J_AFTER
 J_ID=() SUITES=()
 skipped() { [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
+# harness_checks: the checks shard 1 runs beside the lanes, less those SIFT_CI_SKIP names (SIFT_CI_NO_HARNESS: the workflow's `lint` job runs them)
+harness_checks() { (( SHARD > 1 )) || [[ -n ${SIFT_CI_NO_HARNESS:-} ]] || for h in lint span-test; do skipped "$h" || echo "$h"; done; }
 # kept ID: whether the filters of the run keep the job (SIFT_CI_JOBS, SIFT_CI_AFFECTED, skipped); a family of batches asks it for the name of the family
 kept() {
 	[[ -z ${SIFT_CI_JOBS:-} || $1 =~ $SIFT_CI_JOBS ]] || return 1
