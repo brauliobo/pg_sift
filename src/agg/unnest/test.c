@@ -22,6 +22,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 #include "col/am/preds.h"
+#include "core/errctx.h"
 
 /* a qual of the element: a clause the scan decides on the vectors (pg NULL), or one PostgreSQL's evaluator decides on the elements still kept */
 typedef struct ElemStep
@@ -850,7 +851,7 @@ sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, 
 			{
 				if (err != NULL)
 					return (*err = late[e]), false;
-				ThrowErrorData(late[e]);
+				sift_error_throw(late[e]);
 			}
 		}
 		if (!found)

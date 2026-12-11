@@ -16,6 +16,7 @@
 #include "agg/plan/qual.h"
 #include "agg/unnest/late.h"
 #include "agg/unnest/jsonb.h"
+#include "core/errctx.h"
 
 typedef struct ToExec
 {
@@ -409,7 +410,7 @@ sift_agg_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k,
 		if (!ExecQual(li->filter, econtext))
 			continue;
 		if (li->raises)
-			ThrowErrorData(err);
+			sift_error_throw(err);
 		for (int a = 0; a < li->nargs; a++)
 			(void) ExecEvalExprSwitchContext(li->args[a], econtext, &isnull);
 	}

@@ -19,6 +19,7 @@
 #include "agg/unnest/pairs.h"
 #include "agg/vexpr/str.h"
 #include "agg/vexpr/vexpr.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
 
@@ -163,7 +164,7 @@ slot_holds(const SiftAggXElem *e, const SiftUnDeriveIns *di, const bool *on, int
 static void
 raise_read(const void *arg, int col)
 {
-	ThrowErrorData(((ErrorData *const *) arg)[col]);
+	sift_error_throw(((ErrorData *const *) arg)[col]);
 }
 
 /* the Vars of e, over the columns of the pairs (SiftAggExt.rcol) */
@@ -271,7 +272,7 @@ join_reads(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const 
 	int			col;
 
 	if (x->series.lo > 0 && (col = vars_raising(pipe, di, list_make2(list_nth(x->kexpr, x->series.lo - 1), list_nth(x->kexpr, x->series.hi - 1)), read)) >= 0)
-		ThrowErrorData(read[col]);
+		sift_error_throw(read[col]);
 	for (int d = 0; d < x->ndims; d++)
 		g->key_col[d] = key_raising(pipe, di, d, read) + 1;
 	for (int d = -1; d < x->ndims; d++)

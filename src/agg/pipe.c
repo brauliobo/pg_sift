@@ -21,6 +21,7 @@
 #include "agg/pg_exec.h"
 #include "agg/pipe.h"
 #include "agg/topn/rows.h"
+#include "core/errctx.h"
 #include "core/popcount.h"
 
 /* A key the probing side computes: the expression over the columns rcol[col[0 ..]], whose vector comes out of PostgreSQL's evaluator before the dimension is probed */
@@ -613,7 +614,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 		count_active(bs);
 	}
 	if (p->gate->late_row != NULL && bs->n_active > 0)
-		ThrowErrorData(p->gate->late_row);
+		sift_error_throw(p->gate->late_row);
 	if (p->semi_seen != NULL && bs->n_active > 0 && (p->gate->raise == NULL || p->gate->reach != NULL))
 		semi_once(p, b);
 	return bs->n_active > 0;
@@ -787,7 +788,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	if ((p->gate->raise != NULL || keys_computed(p, d)) && !pairs_reach(p, d, b))
 		return;
 	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->spec->ext->td_after))
-		ThrowErrorData(p->gate->exists_err);
+		sift_error_throw(p->gate->exists_err);
 	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->nparts[d] == 1 &&
 		!sift_agg_probe_reads_empty(p->spec->ext->probe_empty, p->dim[d]->nnull))
 	{

@@ -69,11 +69,11 @@ sift_error_keep(const char *s)
 }
 
 /*
- * ReThrowError of a CopyErrorData copy: ReThrowError moves its message into ErrorContext but leaves its file, function, domains and message id in the context of the copy, which a
- * frame the error unwinds can delete (its PG_FINALLY) before the report copies them. All of them live in ErrorContext then, until the error is flushed
+ * e with its file, function, domains and message id in ErrorContext: ReThrowError and ThrowErrorData copy its message there but keep those, and a frame the error unwinds can delete the
+ * context of a CopyErrorData copy (its PG_FINALLY) before the report reads them. They live until the error is flushed
  */
-static inline void __attribute__((noreturn))
-sift_error_rethrow(const ErrorData *e)
+static inline ErrorData
+sift_error_kept(const ErrorData *e)
 {
 	ErrorData	r = *e;
 
@@ -82,7 +82,27 @@ sift_error_rethrow(const ErrorData *e)
 	r.domain = sift_error_keep(e->domain);
 	r.context_domain = sift_error_keep(e->context_domain);
 	r.message_id = sift_error_keep(e->message_id);
+	return r;
+}
+
+/* ReThrowError of a CopyErrorData copy */
+static inline void __attribute__((noreturn))
+sift_error_rethrow(const ErrorData *e)
+{
+	ErrorData	r = sift_error_kept(e);
+
 	ReThrowError(&r);
+}
+
+/* ThrowErrorData of an ERROR, a CopyErrorData copy or the error of an ErrorSaveContext: raised as a new error, with the error context of the frame that throws it */
+static inline void __attribute__((noreturn))
+sift_error_throw(const ErrorData *e)
+{
+	ErrorData	r = sift_error_kept(e);
+
+	Assert(e->elevel == ERROR);
+	ThrowErrorData(&r);
+	pg_unreachable();
 }
 
 #endif							/* SIFT_ERRCTX_H */
