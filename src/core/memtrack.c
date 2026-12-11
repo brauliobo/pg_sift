@@ -183,14 +183,22 @@ sift_mem_pressure(SiftMemTracker *t, bool exact)
 	return p;
 }
 
+static bool
+server_denies(Size extra)
+{
+	return sift_max_server_memory_usage > 0 && sift_shm_mem_pressure(extra) == SIFT_ADMIT_DENY;
+}
+
 bool
 sift_mem_would_exceed(SiftMemTracker *t, Size extra)
 {
-	if (sift_mem_used(t) + extra > t->hard_limit)
-		return true;
-	if (sift_max_server_memory_usage > 0 && sift_shm_mem_pressure(extra) == SIFT_ADMIT_DENY)
-		return true;
-	return false;
+	return sift_mem_used(t) + extra > t->hard_limit || server_denies(extra);
+}
+
+int
+sift_mem_sort_kb(int want_kb)
+{
+	return server_denies((Size) want_kb * 1024) ? SIFT_MEM_MIN_SORT_KB : Max(want_kb, SIFT_MEM_MIN_SORT_KB);
 }
 
 void *

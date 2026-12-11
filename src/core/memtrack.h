@@ -30,6 +30,7 @@ typedef enum SiftBudgetClass
 /* the least a slice is when a budget is divided among many: one block of I/O; a setting under it is the slice */
 #define SIFT_MEM_MIN_QUERY_BYTES	((Size) 256 * 1024)
 #define SIFT_MEM_MIN_MAINT_BYTES	((Size) 1024 * 1024)
+#define SIFT_MEM_MIN_SORT_KB		64
 
 #define SIFT_MEM_INIT_BLOCK			(8 * 1024)
 #define SIFT_MEM_GEN_BLOCK			(64 * 1024)
@@ -75,6 +76,8 @@ extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
+/* the kB of a tuplesort that wants want_kb: all of it while sift.max_server_memory_usage has room, else the least a tuplesort takes, spilling to disk */
+extern int	sift_mem_sort_kb(int want_kb);
 extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 
 static inline Size

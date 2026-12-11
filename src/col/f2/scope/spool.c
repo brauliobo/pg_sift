@@ -73,7 +73,10 @@ sort_put(SiftScopeSpool *s, int64 a, int64 b)
 	tuplesort_puttupleslot(s->sort, s->put);
 }
 
-/* The rows of the array go to a sort in a quarter of maintenance_work_mem (the pairs, the keys and the two hops of a scope of two paths may each have one) */
+/*
+ * The rows of the array go to a sort in a quarter of maintenance_work_mem (the pairs, the keys and the two hops of a scope of two paths may each have one), or in the
+ * least a sort takes when sift.max_server_memory_usage is full; the sort is in the tree of the tracker, which measures it and has the server admit it
+ */
 static void
 spill(SiftScopeSpool *s)
 {
@@ -81,13 +84,13 @@ spill(SiftScopeSpool *s)
 	Oid			ops[2] = {Int8LessOperator, Int8LessOperator},
 				colls[2] = {InvalidOid, InvalidOid};
 	bool		nulls_first[2] = {false, false};
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(s));
+	MemoryContext old = MemoryContextSwitchTo(s->mem->root_cx);
 
 	s->desc = CreateTemplateTupleDesc(2);
 	TupleDescInitEntry(s->desc, 1, "a", INT8OID, -1, 0);
 	TupleDescInitEntry(s->desc, 2, "b", INT8OID, -1, 0);
 	sift_tupdesc_finalize(s->desc);
-	s->sort = tuplesort_begin_heap(s->desc, 2, cols, ops, colls, nulls_first, Max(sift_mem_maint_kb() / 4, 64), NULL, TUPLESORT_RANDOMACCESS);
+	s->sort = tuplesort_begin_heap(s->desc, 2, cols, ops, colls, nulls_first, sift_mem_sort_kb(sift_mem_maint_kb() / 4), NULL, TUPLESORT_RANDOMACCESS);
 	s->put = MakeSingleTupleTableSlot(s->desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(s->desc, &TTSOpsMinimalTuple);
 	MemoryContextSwitchTo(old);
@@ -124,7 +127,10 @@ void
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
 	if (s->sort != NULL)
+	{
 		tuplesort_performsort(s->sort);
+		(void) sift_mem_used(s->mem);
+	}
 	else
 		qsort(s->v, s->n, sizeof(*s->v), row_order);
 	s->sorted = true;
