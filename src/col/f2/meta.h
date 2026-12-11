@@ -132,6 +132,9 @@ extern uint64 sift_col_meta_recheck_version(Relation rel);
 extern SiftColMetaPageData sift_col_meta_read(Relation rel);
 extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 
+/* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
+extern bool sift_col_meta_preagg_extrema(Relation rel);
+
 /* Records (heard) or ends (!heard) the word of the build that every delete is told to the index: the identity of its trigger and its transaction; one generic WAL record */
 extern void sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid);
 extern bool sift_col_meta_copies_trigger(Relation rel, Oid trigger);

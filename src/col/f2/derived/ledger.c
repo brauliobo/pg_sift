@@ -384,6 +384,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES;
 		if (ledger_has_lookup_refs(ledger))
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
+		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
 		meta->derived_link_gen = w.gen;

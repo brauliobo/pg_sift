@@ -630,7 +630,10 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (summarize && memory == NULL)
 		dl = sift_derived_list_begin(rel, nc, rows->preagg_decl, rows->derived, NULL, rows);
 	if (summarize && rows->preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
+	{
+		pa_plan.extrema_counts = sift_col_meta_preagg_extrema(rel);
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
+	}
 	sum.col_stats = sift_col_stats_begin((uint16) nc);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");
 	for (int g = 0; g < ng; g++)

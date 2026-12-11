@@ -97,6 +97,15 @@ buf_recycle(SiftPartBuf *b)
 	sift_part_buf_reserve(b, 1);
 }
 
+static SiftPreaggBuild *
+preagg_begin(const SiftPartStreamWriter *w, const SiftPreaggPlan *plan)
+{
+	SiftPreaggPlan p = *plan;
+
+	p.extrema_counts = sift_col_meta_preagg_extrema(w->rel);
+	return sift_preagg_v2_begin(&p, w->pa_cap, NULL);
+}
+
 static const SiftDictEnc *
 shared_dict_col(const SiftPartStreamWriter *w, int c)
 {
@@ -171,7 +180,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		int			gs0[2] = {0, cnt};
 
 		if (sift_preagg_v2_plan(&rows0, w->shared != NULL ? (const SiftDictEnc *const *) w->shared->dicts : NULL, gs0, 1, &pa_plan))
-			w->pa = sift_preagg_v2_begin(&pa_plan, w->pa_cap, NULL);
+			w->pa = preagg_begin(w, &pa_plan);
 	}
 	gi = (SiftGranuleIn) {
 		.nrows = cnt,.ncols = nc,.tid = rb->tid,.cols = w->gcols,
@@ -504,10 +513,10 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 			SiftPreaggPlan plan;
 
 			sift_preagg_basic_plan(nc, &plan);
-			w->pa = sift_preagg_v2_begin(&plan, w->pa_cap, NULL);
+			w->pa = preagg_begin(w, &plan);
 		}
 		else if (shared != NULL && shared->has_preagg_plan)
-			w->pa = sift_preagg_v2_begin(&shared->preagg_plan, w->pa_cap, NULL);
+			w->pa = preagg_begin(w, &shared->preagg_plan);
 	}
 	{
 		bool		exp_trigram = false;

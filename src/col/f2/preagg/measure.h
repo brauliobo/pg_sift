@@ -46,7 +46,7 @@ sift_preagg_extreme_f8(const SiftPreaggMeasure *a, bool min)
 	return a->flags & SIFT_PM_HAS_NAN ? NAN : a->u.f.max_f;
 }
 
-/* A zero count in an older measure means unknown. Saturation keeps a lower bound. */
+/* A zero count means unknown: cells built without SiftPreaggPlan.extrema_counts keep none. Saturation keeps a lower bound. */
 #define SIFT_PM_COUNT_SHIFT_MIN 8
 #define SIFT_PM_COUNT_SHIFT_MAX 20
 #define SIFT_PM_COUNT_MASK UINT32_C(0xfff)

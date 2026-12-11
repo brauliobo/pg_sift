@@ -154,6 +154,12 @@ FROM pg_class c, LATERAL sift._test_f2_meta_caps(c.oid) m WHERE c.relname IN ('l
 SELECT pg_temp.require_compat('lr_facts_items', compat_flags & ~(1::bigint << 22)) FROM sift._test_f2_meta_caps('lr_facts_items');
 DROP TABLE lr_facts, lr_categories, lr_tenants;
 
+-- 6. A relation created at 2.1 counts the rows at the extremes of its cube measures and sets SIFT_ROCOMPAT_PREAGG_EXTREMA (bit 9), which a library that would not
+-- keep the counts cannot write; a relation created at 2.0 writes the cubes of Format 2.0 and never sets it, even upgraded in place
+SELECT r::text, f.major || '.' || f.minor AS fmt, (m.ro_compat_flags & (1::bigint << 9)) <> 0 AS preagg_extrema
+FROM unnest(ARRAY['f20_facts_col', 'f20_tbl', 'f21_tbl']::regclass[]) r, LATERAL sift.index_format(r) f, LATERAL sift._test_f2_meta_caps(r) m
+ORDER BY 1;
+
 DROP TABLE f21_tbl, f20_docs, f20_tbl, f20_facts, f20_groups CASCADE;
 DROP FUNCTION f21_same(text);
 DROP EXTENSION pg_sift_test;

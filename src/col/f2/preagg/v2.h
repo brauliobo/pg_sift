@@ -548,6 +548,7 @@ extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const ch
 typedef struct SiftPreaggPlan
 {
 	bool		packed_distinct;
+	bool		extrema_counts;	/* the measures count the rows at their extremes; the cells of Format 2.0 keep 0 (unknown) */
 	int			ncubes;
 	int			ncols;			/* of the rows */
 	uint64		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */

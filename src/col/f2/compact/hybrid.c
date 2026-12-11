@@ -245,6 +245,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		hx->has_preagg = true;
 		hx->pa_plan.ncubes = pp0->hdr.ncubes;
 		hx->pa_plan.ncols = nc;
+		hx->pa_plan.extrema_counts = sift_col_meta_preagg_extrema(rel);
 		for (int k = 0; k < pp0->hdr.ncubes; k++)
 		{
 			hx->pa_plan.cube[k] = pp0->cube[k];

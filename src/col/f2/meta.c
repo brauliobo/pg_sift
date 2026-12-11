@@ -136,6 +136,12 @@ sift_col_meta_read(Relation rel)
 }
 
 bool
+sift_col_meta_preagg_extrema(Relation rel)
+{
+	return (sift_col_meta_read(rel).common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
+}
+
+bool
 sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 {
 	Buffer		buf;
@@ -472,6 +478,7 @@ static void
 build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
 {
 	SiftColMetaPageData *m;
+	const uint16 minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor();
 	bool		tail_backed = true;
 	BlockNumber high_water = (BlockNumber) ((uint64) SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS);
 
@@ -480,8 +487,9 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 #endif
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
-	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor(),.am_kind = am,
-	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_L1_COUNT | (tail_backed ? SIFT_COMPAT_PART_TAIL : 0),.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2};
+	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = minor,.am_kind = am,
+	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_L1_COUNT | (tail_backed ? SIFT_COMPAT_PART_TAIL : 0),
+	.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2 | (minor >= SIFT_F2_FMT_2_1 ? SIFT_ROCOMPAT_PREAGG_EXTREMA : 0)};
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;
 	m->next_gen = 1;
