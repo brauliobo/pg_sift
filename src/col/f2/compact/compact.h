@@ -272,7 +272,8 @@ extern bool sift_compact_neighbours_due(const SiftManifestRead *mr);
 
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);
-extern void sift_compact_rehome_packed(Relation rel, BlockNumber from);
+struct Tail;
+extern void sift_compact_rehome_packed(Relation rel, BlockNumber from, const struct Tail *t);
 
 /* Test-only totals of the compactions and packs this backend made (compact/stats_test.c); nothing in a release build */
 #ifdef SIFT_TESTING

@@ -13,6 +13,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
+#include "col/f2/tail_int.h"
 #include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
@@ -209,7 +210,7 @@ swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const Sif
 		nupd++;
 		if (cand->from == InvalidBlockNumber)
 			rel_ext[(*nrel)++] = (SiftExtent) {cand->d.header_blk, 1};
-		else
+		else if (live != NULL)
 		{
 			sift_live_packed_set_remove(live, cand->from, cand->d.part_gen);
 			if (sift_packed_unreferenced_in(rel, cand->from, NULL, 0, live))
@@ -306,13 +307,22 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 		}
 		if (nedits > 0)
 		{
-			uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
+			uint64		committed_ver = 0;
 
+			if (live != NULL)
+				committed_ver = sift_manifest_commit_many(rel, edits, nedits);
+			else
+			{
+				/* Slots outside the current window can still name the source page. */
+				sift_fsm_note_orphans(&rel->rd_locator);
+				for (int i = 0; i < nedits; i++)
+					sift_manifest_commit(rel, &edits[i]);
+			}
 			*committed = true;
 			sift_uncommitted_guard_disarm(guard);
 			SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
 
-			if (live->slots != NULL)
+			if (live != NULL && live->slots != NULL)
 			{
 				if (committed_ver == live->version + 1)
 				{
@@ -367,7 +377,7 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, Memory
 	sift_uncommitted_guard_track_blocks(&guard, &blk, 1);
 	PG_TRY();
 	{
-		if (from_packed)
+		if (from_packed && live != NULL)
 		{
 			if (ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
 			{
@@ -386,7 +396,7 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, Memory
 				}
 			}
 		}
-		if (!from_packed || split_locked)
+		if (!from_packed || live == NULL || split_locked)
 			swapped = swap_to_slots(rel, c, n, blk, live, live_cx, &guard, &committed);
 	}
 	PG_CATCH();
@@ -477,7 +487,7 @@ sift_compact_pack_tails(Relation rel)
 }
 
 void
-sift_compact_rehome_packed(Relation rel, BlockNumber from)
+sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 {
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext live_cx = sift_mem_allocset_create(caller, "sift packed rehome");
@@ -486,20 +496,31 @@ sift_compact_rehome_packed(Relation rel, BlockNumber from)
 	{
 		SiftLivePackedSet live = {0};
 		MemoryContext scratch = sift_mem_allocset_create(live_cx, "sift packed rehome bin");
-		PackCand   *cands;
-		int			n;
+		int			cap = 64,
+					n = 0;
+		PackCand   *cands = MemoryContextAlloc(live_cx, cap * sizeof(PackCand));
 
-		MemoryContextSwitchTo(live_cx);
-		cands = survey(rel, from, &n);
+		for (int i = 0; i < t->nlists; i++)
+			for (int p = 0; p < t->lists[i].nparts; p++)
+			{
+				const SiftPartDesc *d = &t->lists[i].parts[p];
 
+				if ((d->flags & SIFT_PART_FLAG_PACKED_SLOT) == 0 || d->header_blk < from)
+					continue;
+				MemoryContextSwitchTo(scratch);
+				survey_part(rel, &t->lists[i].entry, d, &cands, &n, &cap);
+				MemoryContextSwitchTo(caller);
+				MemoryContextReset(scratch);
+			}
+		qsort(cands, n, sizeof(PackCand), cand_from_cmp);
 		for (int i = 0, j; i < n; i = j)
 		{
 			for (j = i + 1; j < n && cands[j].from == cands[i].from; j++)
 				;
 			MemoryContextSwitchTo(scratch);
-			if (pack_bin(rel, cands + i, j - i, &live, live_cx) > 0)
+			if (pack_bin(rel, cands + i, j - i, t->complete ? &live : NULL, live_cx) > 0)
 				(void) sift_fsm_reclaim_exclusive(rel, true);
-			MemoryContextSwitchTo(live_cx);
+			MemoryContextSwitchTo(caller);
 			MemoryContextReset(scratch);
 		}
 	}

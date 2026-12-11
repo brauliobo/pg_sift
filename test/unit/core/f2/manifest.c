@@ -569,15 +569,23 @@ run_partdir_4level(void *arg)
 	sift_mf_collect_range(NULL, meta.partdir_root_blk, meta.partdir_level, lo, hi, &mr, cap, false);
 	SIFT_CHECKF(mr.n == NLEAVES, "collect_range returned %d entries, expected %d", mr.n, NLEAVES);
 
-	/* Rehome pages_from picks up a high level-2 interior page on a 4-level tree */
+	/* A walk of the leaves from the first key reports a high level-2 interior page on a 4-level tree in the path of a leaf */
 	{
 		Tree	   *rt = sift_mf_read_tree(NULL, &meta);
 		BlockNumber hi_l2 = rt->lvl[2][rt->nlvl[2] - 1].blk;
-		SiftManifestRead high;
+		BlockNumber path_hi = 0;
+		uint8		key[SIFT_BOUND_BYTES] = {0};
 
 		mock_meta = meta;
-		high = sift_manifest_pages_from(NULL, hi_l2);
-		SIFT_CHECKF(high.n >= 1, "pages_from must find partition under high level-2 page %u", hi_l2);
+		do
+		{
+			SiftManifestRead leaf = sift_manifest_read_leaf_from(NULL, key);
+
+			path_hi = Max(path_hi, leaf.path_hi);
+			memcpy(key, leaf.entries[leaf.n - 1].key_hi, SIFT_BOUND_BYTES);
+			pfree(leaf.entries);
+		} while (key[0] != 0);
+		SIFT_CHECKF(path_hi >= hi_l2, "the leaf walk must pass the high level-2 page %u, its highest path page is %u", hi_l2, path_hi);
 	}
 }
 

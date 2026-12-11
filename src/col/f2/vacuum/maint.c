@@ -786,11 +786,13 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
-				if (!sift_fsm_quarantine_backpressure(rel))
+				if (!claim->cursor.active && !sift_fsm_quarantine_backpressure(rel))
 					(void) sift_compact_pack_tails(rel);
-				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
+				if (index || store->opts.vacuum_truncate)
 				{
-					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut);
+					SiftMaintCursor cursor = claim->cursor;
+
+					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &cursor);
 					if (shrink.standby_skipped)
 						break;
 					if (shrink.lock_skipped)
@@ -799,8 +801,10 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 							sift_pacer_note_lock_yield(RelationGetRelid(rel));
 						r = SIFT_MSTEP_BUSY;
 					}
-					else if (sift_maint_step_spent(budget))
+					else if (cursor.active || sift_maint_step_spent(budget))
 						r = SIFT_MSTEP_MORE;
+					if (cursor.active || claim->cursor.active)
+						sift_maint_set_cursor(claim, &cursor);
 				}
 				break;
 			case SIFT_MK_TRACK_SEAL:

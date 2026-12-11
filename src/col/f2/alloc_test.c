@@ -399,11 +399,12 @@ sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 	Relation	rel = f2t_open_col_index(fcinfo, RowExclusiveLock);
 
 	int64		nblocks;
+	SiftF2Store *store = sift_f2_store_open(rel);
 
 	if (PG_NARGS() == 2 && PG_GETARG_BOOL(1))
-		sift_f2_tail_relocate_step(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+		(void) sift_f2_tail_relocate_step(rel, store, sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)), false, false, store->tail_key);
 	else
-		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+		sift_f2_tail_relocate(rel, store, sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
 	nblocks = RelationGetNumberOfBlocks(rel);
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(nblocks);

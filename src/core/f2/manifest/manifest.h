@@ -427,6 +427,7 @@ typedef struct SiftManifestRead
 	int			n;
 	int			pages;
 	uint64		version;
+	BlockNumber path_hi;
 } SiftManifestRead;
 
 /* Whether the key range [lo, hi) meets [qlo, qhi); NULL bounds are unbounded */
@@ -482,6 +483,8 @@ extern bool sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uin
 
 /* The parts of a partition, in the order of their list */
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
+/* Returns NULL if the complete list does not fit in the remaining page budget. */
+extern SiftPartDesc *sift_manifest_read_parts_bounded(Relation rel, const SiftPartitionEntry *entry, int *nparts, int *left, BlockNumber *highest);
 
 /* The anchor of the column delta chain of the partition, read from the first page of its part list; no chain when the entry does not say it has one (no page is read) */
 extern SiftColDeltaAnchor sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry);
@@ -513,7 +516,6 @@ extern uint64 sift_manifest_commit_many(Relation rel, const SiftManifestEdit *ed
  * The partitions whose pages lie at or above block lo, so that an edit that changes nothing (a commit writes the pages of the part list of its partition and of the path from its leaf to the root
  * anew, in the lowest free pages of the slabs) brings them below it: the partitions whose part list is there, and for each page of the directory there the first partition under it
  */
-extern SiftManifestRead sift_manifest_pages_from(Relation rel, BlockNumber lo);
 extern bool sift_manifest_scopedir_from(Relation rel, BlockNumber lo);
 
 /* Cuts the new partition [split_key, key_hi) off the end of a partition none of whose parts reaches split_key; returns its id */

@@ -289,6 +289,7 @@ extern uint64 sift_mf_recheck_version(const SiftStructRead *read);
 extern SiftColMetaPageData sift_mf_read_meta(const SiftStructRead *read, SiftPartitionEntry **inl, int *ninl);
 extern void sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, const uint8 *key, SiftPartitionEntry *out);
 /* The change of a commit: its leaves read into ch, the entry of a partition in it, its effect on the totals, the record that makes it the manifest (false: another commit moved the version, read again) and the pages of a record that was not made */
+extern SiftPartDesc *sift_mf_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor, int *left);
 extern SiftPartDesc *sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *e, int *n, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor);
 extern BlockNumber sift_mf_write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartDesc *parts, int n, BlkVec *created, const SiftColDeltaAnchor *anchor);
 
@@ -296,7 +297,7 @@ extern BlockNumber sift_mf_write_partlist(Relation rel, uint64 part_id, uint64 g
 extern bool sift_mf_delta_fits(int ndrop, int nadd, int nupdate, bool has_anchor);
 extern SiftColDeltaAnchor sift_mf_partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page);
 extern uint16 sift_mf_peek_head(Relation rel, const SiftPartitionEntry *entry, SiftColDeltaAnchor *anchor, int *pages);
-extern SiftPartDesc *sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page first_page, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor);
+extern SiftPartDesc *sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page first_page, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor, int *left);
 extern BlockNumber sift_mf_write_delta(Relation rel, uint64 part_id, uint64 gen, BlockNumber prev_blk, uint64 prev_gen, uint16 depth,
 									   const uint64 *drop_gens, int ndrop, const SiftPartDesc *add_parts, int nadd,
 									   const SiftPartDesc *upd_parts, int nupdate, BlkVec *created, const SiftColDeltaAnchor *anchor);

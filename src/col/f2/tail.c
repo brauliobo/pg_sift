@@ -3,9 +3,8 @@
  * pins the mark above the space the ones below it left: a base part, a scope's summary, a projection part, or the pages of a projection directory. When that space is at least
  * SIFT_TAIL_RELOCATE_PCT of the file and the free extents hold the holder (f2_tail_plan.h), it is moved into free extents below it that sift_fsm_alloc_below reserves (a clean base part
  * by copying its stream, a projection part by copying its granules, a directory by rewriting its pages). The old blocks are released, and the free run that is left
- * at the end goes with the next cut. A pass starts with a cut, which matures what a compaction just freed (under the lock of the cut no reader of an older manifest can be there), then
- * moves the holders of a plan one after the other, and plans again for as long as the file ends shorter. The metadata slab that ends the file is a holder too: its pages in use (part headers, the
- * manifest, the lists of the allocator) are taken down into the slabs below (rehome_run) before each plan, so that the slab goes with the next cut.
+ * at the end goes with the next cut. A pass starts with a cut, then surveys a bounded window of the partition directory. The next pass resumes at the key after that window.
+ * The metadata slab that ends the file is a holder too: its pages in use are taken down into the slabs below before the next cut.
  */
 #include "core/host.h"
 
@@ -121,15 +120,17 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 
 /* The part as the manifest holds it now (NULL when it is gone), with the entry it is in */
 static SiftPartDesc *
-find_part(Relation rel, const TailItem *it, SiftManifestRead *mr, int *at)
+find_part(Relation rel, const TailItem *it, SiftPartitionEntry *entry, int *at)
 {
 	int			np;
+	int			left = SIFT_TAIL_LIST_PAGES;
 	SiftPartDesc *parts;
 
-	*mr = sift_manifest_read_range(rel, it->entry->key_lo, it->entry->key_hi);
-	if (mr->n == 0 || mr->entries[0].part_id != it->entry->part_id)
+	if (!sift_manifest_find_entry(rel, it->entry->part_id, it->entry->key_lo, entry))
 		return NULL;
-	parts = sift_manifest_read_parts(rel, &mr->entries[0], &np);
+	parts = sift_manifest_read_parts_bounded(rel, entry, &np, &left, NULL);
+	if (parts == NULL)
+		return NULL;
 	for (*at = 0; *at < np; (*at)++)
 		if (parts[*at].part_gen == it->gen)
 			return parts;
@@ -206,7 +207,7 @@ static bool
 publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, const SiftPartMove *mv, const TailDvMove *dv)
 {
 	uint64		part_id = it->entry->part_id;
-	SiftManifestRead mr;
+	SiftPartitionEntry entry;
 	SiftPartDesc *parts,
 				upd;
 	SiftManifestEdit e;
@@ -220,7 +221,7 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	PG_TRY();
 	{
-		parts = find_part(rel, it, &mr, &at);
+		parts = find_part(rel, it, &entry, &at);
 		matches = parts != NULL && parts[at].header_blk == planned->header_blk && parts[at].dv_blk == planned->dv_blk &&
 			parts[at].dv_gen == planned->dv_gen && (dv->n == 0 || same_dv_stamp(rel, planned->dv_blk, dv));
 		if (matches)
@@ -229,7 +230,7 @@ publish_move(Relation rel, const TailItem *it, const SiftPartDesc *planned, cons
 			upd.header_blk = mv->header_blk;
 			if (dv->n > 0)
 				upd.dv_blk = dv->to[0].start;
-			e = (SiftManifestEdit) {.part_id = part_id,.key_lo = mr.entries[0].key_lo,.update_parts = &upd,.expect_parts = &parts[at],.nupdate = 1,.release = freed,.nrelease = mv->nfreed + dv->n};
+			e = (SiftManifestEdit) {.part_id = part_id,.key_lo = entry.key_lo,.update_parts = &upd,.expect_parts = &parts[at],.nupdate = 1,.release = freed,.nrelease = mv->nfreed + dv->n};
 			sift_manifest_commit(rel, &e);
 		}
 	}
@@ -271,10 +272,10 @@ alloc_pieces(Relation rel, uint64 want, BlockNumber cut, const SiftTailPick *who
 static PiecesMove
 move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const SiftTailPick *whole)
 {
-	SiftManifestRead mr;
+	SiftPartitionEntry entry;
 	int			at,
 				nto = 0;
-	SiftPartDesc *parts = find_part(rel, it, &mr, &at),
+	SiftPartDesc *parts = find_part(rel, it, &entry, &at),
 				planned;
 	SiftPart   *part;
 	SiftExtent *to = NULL;
@@ -305,7 +306,7 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 		const uint32 inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent);
 		const uint32 extra = extents > inline_extents ? extents - inline_extents : 0;
 		const uint32 pages = 3 + sift_col_meta_read(rel).partdir_level +
-			(mr.entries[0].nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
+			(entry.nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
 
 		if (!sift_fsm_move_meta_below(rel, below, pages) &&
 			(sift_fsm_meta_used_from(rel, below) > 0 || sift_fsm_stats_fast(rel).meta_free < pages))
@@ -436,9 +437,6 @@ move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailP
 	return moved;
 }
 
-#define SIFT_TAIL_MOVE_HOLDERS	32
-#define SIFT_TAIL_MOVE_BLOCKS	((UINT64_C(64) << 20) / BLCKSZ)
-
 static int
 top_above(const Tail *t, BlockNumber cut)
 {
@@ -493,7 +491,7 @@ relocate_pieces(Relation rel, Tail *t, BlockNumber hw, uint64 free_blocks, bool 
 }
 
 static bool
-relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead)
+relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead, uint8 *key)
 {
 	SiftColMetaPageData meta;
 	Tail		t;
@@ -504,9 +502,6 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	volatile bool changed = false;
 	volatile bool any_rewritten = false;
 
-	(void) sift_fsm_reclaim(rel);
-	if (sift_fsm_reusable_blocks(rel) == 0)
-		return false;
 	move = sift_mem_allocset_create(pass, "sift tail move");
 	old = MemoryContextSwitchTo(move);
 	sift_horizon_vacuum_read_begin(rel);
@@ -514,7 +509,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	{
 		meta = sift_col_meta_read(rel);
 		MemoryContextSwitchTo(pass);
-		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water));
+		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water), key);
 		MemoryContextSwitchTo(move);
 		while (!sift_maint_standby_blocks_tail() && !sift_maint_step_spent(sift_f2_step_budget()))
 		{
@@ -537,7 +532,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			const SiftTailPart *part = &t.part[pick.top];
 			const TailItem *it = &t.item[pick.top];
 
-			if (t.span[pick.top].blocks > budget)
+			if (t.span[pick.top].blocks > budget || (it->packed && !t.complete))
 				break;
 			if (part->nstream > 0 || part->dv_blocks > 0 || t.span[pick.top].kind == TAIL_SCOPE_CHUNK)
 				moved = move_pieces(rel, t.span[pick.top].kind, it, part, part->nstream > 0 || part->dv_blocks > 0 ? 0 : HEADER_ONLY, &pick) == PIECES_MOVED;
@@ -596,22 +591,26 @@ rehome_headers(Relation rel, const Tail *t)
 }
 
 static void
-rehome_manifest(Relation rel, BlockNumber lo)
+rehome_manifest(Relation rel, BlockNumber lo, const Tail *t, bool scopes)
 {
-	SiftManifestRead mr = sift_manifest_pages_from(rel, lo);
-
-	for (int i = 0; i < mr.n; i++)
+	for (int i = 0; i < t->nlists; i++)
 	{
-		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr.entries[i].part_id,.key_lo = mr.entries[i].key_lo,.relist = true});
-		(void) sift_fsm_reclaim_exclusive(rel, true);
+		const TailList *list = &t->lists[i];
+		const SiftPartitionEntry *e = &list->entry;
+		BlockNumber tail = sift_partentry_disk_tail_blk(e);
+		bool		relist = list->parts != NULL && (list->highest >= lo || (BlockNumberIsValid(tail) && tail >= lo));
+
+		if (relist || list->path_hi >= lo)
+		{
+			(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist = relist});
+			(void) sift_fsm_reclaim_exclusive(rel, true);
+		}
 	}
-	if (sift_manifest_scopedir_from(rel, lo))
+	if (scopes && sift_manifest_scopedir_from(rel, lo))
 	{
-		uint8		first_key[SIFT_BOUND_BYTES] = {0};
-		SiftPartitionEntry ent;
+		const SiftPartitionEntry *e = &t->lists[0].entry;
 
-		sift_manifest_find_key(rel, first_key, &ent);
-		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = ent.part_id,.key_lo = ent.key_lo,.relist_scopes = true});
+		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist_scopes = true});
 		(void) sift_fsm_reclaim_exclusive(rel, true);
 	}
 }
@@ -637,7 +636,7 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
  * allocator lists down. When the slab ends the file, free extents below it can also supply room for metadata and the reserve. The relation is held, so that no reader keeps the pages replaced.
  */
 static void
-rehome_run(Relation rel)
+rehome_run(Relation rel, uint8 *key)
 {
 	SiftColMetaPageData meta;
 	BlockNumber	top;
@@ -669,11 +668,13 @@ rehome_run(Relation rel)
 		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
 			sift_fsm_slab_room_below(rel, top))
 		{
-			t = sift_tail_collect(rel, &meta, top);
+			bool		scopes = key[0] == 0 && meta.nscopes > 0;
+
+			t = sift_tail_collect(rel, &meta, top, key);
 			sift_fsm_meta_move_set(rel);
 			rehome_headers(rel, &t);
-			sift_compact_rehome_packed(rel, top);
-			rehome_manifest(rel, top);
+			sift_compact_rehome_packed(rel, top, &t);
+			rehome_manifest(rel, top, &t, scopes);
 			(void) sift_fsm_rehome_lists(rel, top);
 			sift_fsm_meta_move_set(NULL);
 			(void) sift_fsm_tail_shrink(rel, false);
@@ -688,84 +689,59 @@ rehome_run(Relation rel)
 	PG_END_TRY();
 }
 
-#define SIFT_TAIL_MAX_STALL_PASSES 128
-
-/* Reclamation can make another move possible even when the high-water mark stays put. */
-static bool
-tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, uint32 *stall, bool skip_scope, bool keep_dead)
-{
-	BlockNumber high_water = sift_col_meta_read(rel).high_water;
-	uint64		reusable = sift_fsm_reusable_blocks(rel);
-	BlockNumber top = sift_fsm_slab_rehome_start(rel, high_water);
-	uint32		pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
-	BlockNumber after;
-
-	CHECK_FOR_INTERRUPTS();
-	rehome_run(rel);
-	MemoryContextReset(pass);
-	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead);
-	after = sift_col_meta_read(rel).high_water;
-	if (after < high_water)
-	{
-		*stall = 0;
-		return true;
-	}
-	if (++(*stall) >= SIFT_TAIL_MAX_STALL_PASSES)
-		return false;
-	return pieces || sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
-}
-
-static void
-tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, bool repeat)
+bool
+sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
 	MemoryContext old;
-	uint32		stall = 0;
+	uint8		rehome_key[SIFT_BOUND_BYTES];
+	uint64		reusable;
+	BlockNumber	top;
+	uint32		pinned;
+	Size		freed;
 
 	keep_dead |= sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
-	/* The locks of the pass are WAL-logged for a standby, which takes a transaction id */
 	if (sift_xid_unassignable() || sift_maint_standby_blocks_tail())
-		return;
+		return false;
 	(void) sift_fsm_tail_shrink(rel, false);
 	meta = sift_col_meta_read(rel);
-	if (sift_fsm_reusable_blocks(rel) == 0 && RelationGetNumberOfBlocks(rel) <= meta.high_water &&
-		sift_fsm_slab_rehome_start(rel, meta.high_water) == InvalidBlockNumber)
-		return;
+	reusable = sift_fsm_reusable_blocks(rel);
+	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
+	if (reusable == 0 && RelationGetNumberOfBlocks(rel) <= meta.high_water && top == InvalidBlockNumber)
+	{
+		memset(key, 0, SIFT_BOUND_BYTES);
+		return false;
+	}
+	pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	uint64 budget = sift_f2_step_budget();
-	uint64 done = 0;
-
-	while (!sift_maint_step_spent(budget) && !sift_maint_standby_blocks_tail())
-	{
-		sift_maint_stage(SIFT_PHASE_RELOCATE, done++, 0);
-		if (!tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope, keep_dead) || !repeat)
-			break;
-	}
-	Size freed = MemoryContextMemAllocated(pass, true);
-
+	memcpy(rehome_key, key, sizeof(rehome_key));
+	rehome_run(rel, rehome_key);
+	MemoryContextReset(pass);
+	(void) sift_fsm_reclaim(rel);
+	if (sift_fsm_reusable_blocks(rel) != 0)
+		(void) relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead, key);
+	else
+		memcpy(key, rehome_key, sizeof(rehome_key));
+	freed = MemoryContextMemAllocated(pass, true);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass);
 	sift_mem_release_os(freed);
+	return key[0] != 0 || sift_col_meta_read(rel).high_water < meta.high_water ||
+		sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
 }
 
 void
-sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
+sift_f2_tail_relocate_ex(Relation rel, SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
 {
-	tail_relocate(rel, store, horizon, hot_cut, skip_scope, keep_dead, true);
+	for (int i = 0; i < 4 && !sift_maint_step_spent(sift_f2_step_budget()); i++)
+		if (!sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, store->tail_key))
+			break;
 }
 
-#ifdef SIFT_TESTING
 void
-sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
-{
-	tail_relocate(rel, store, horizon, hot_cut, false, false, false);
-}
-#endif
-
-void
-sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
+sift_f2_tail_relocate(Relation rel, SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
 {
 	sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false);
 }

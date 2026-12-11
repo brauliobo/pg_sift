@@ -82,7 +82,7 @@ add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc 
 			m.dv_blocks = d->dv_nblocks;
 	}
 	MemoryContextSwitchTo(old);
-	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.gen = d->part_gen}, ext, n, m);
+	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.packed = (d->flags & SIFT_PART_FLAG_PACKED_SLOT) != 0,.gen = d->part_gen}, ext, n, m);
 	MemoryContextReset(t->scan);
 }
 
@@ -146,24 +146,56 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 }
 
 Tail
-sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
+sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
 		.high_water = meta->high_water,.slab_lo = slab_lo};
+	int			left = SIFT_TAIL_LIST_PAGES;
+	int			holders = SIFT_TAIL_MOVE_HOLDERS;
+	bool		first = key[0] == 0;
+	bool		all_lists = true;
 
+	t.lists = palloc0_array(TailList, SIFT_TAIL_MOVE_HOLDERS);
 	t.slab_pins = t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
-
-	for (int i = 0; i < mr.n; i++)
+	do
 	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+		SiftManifestRead leaf = sift_manifest_read_leaf_from(rel, key);
+		bool		full = false;
 
-		for (int p = 0; p < np; p++)
-			add_part(rel, &t, &mr.entries[i], &parts[p]);
-		pfree(parts);
-	}
-	if (meta->nscopes > 0)
+		for (int i = 0; i < leaf.n && t.nlists < SIFT_TAIL_MOVE_HOLDERS && left > 0; i++)
+		{
+			const SiftPartitionEntry *e = &leaf.entries[i];
+			TailList   *list = &t.lists[t.nlists];
+
+			if (t.nlists > 0 && e->nparts > holders)
+			{
+				full = true;
+				break;
+			}
+			list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &left, &list->highest);
+			if (list->parts == NULL)
+			{
+				all_lists = false;
+				if (t.nlists > 0)
+				{
+					full = true;
+					break;
+				}
+			}
+			list->entry = *e;
+			list->path_hi = i == 0 ? leaf.path_hi : 0;
+			t.nlists++;
+			holders -= Min(holders, list->nparts);
+			memcpy(key, e->key_hi, SIFT_BOUND_BYTES);
+			for (int p = 0; p < list->nparts; p++)
+				add_part(rel, &t, &list->entry, &list->parts[p]);
+		}
+		pfree(leaf.entries);
+		if (full)
+			break;
+	} while (key[0] != 0 && t.nlists < SIFT_TAIL_MOVE_HOLDERS && left > 0);
+	t.complete = first && key[0] == 0 && all_lists;
+	if (first && meta->nscopes > 0)
 		add_scopes(rel, &t, meta);
 	MemoryContextDelete(t.scan);
 	return t;

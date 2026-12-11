@@ -4,9 +4,14 @@
 #include "col/f2/tail_plan.h"
 #include "core/f2/manifest/manifest.h"
 
+#define SIFT_TAIL_MOVE_HOLDERS	32
+#define SIFT_TAIL_MOVE_BLOCKS	((UINT64_C(64) << 20) / BLCKSZ)
+#define SIFT_TAIL_LIST_PAGES	(SIFT_TAIL_MOVE_BLOCKS / 64)
+
 typedef struct TailItem
 {
 	const SiftPartitionEntry *entry;	/* TAIL_PART */
+	bool		packed;
 	uint64		gen;			/* TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK */
 	int			scope_ord;		/* TAIL_SCOPE */
 	BlockNumber scope_header;	/* TAIL_SCOPE, TAIL_SCOPE_CHUNK */
@@ -15,9 +20,21 @@ typedef struct TailItem
 	uint64		scope_root_blocks;
 } TailItem;
 
+typedef struct TailList
+{
+	SiftPartitionEntry entry;
+	BlockNumber	path_hi;
+	BlockNumber	highest;
+	SiftPartDesc *parts;
+	int			nparts;
+} TailList;
+
 /* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
 typedef struct Tail
 {
+	TailList   *lists;
+	int			nlists;
+	bool		complete;
 	MemoryContext cx;
 	MemoryContext scan;
 	BlockNumber high_water;
@@ -30,6 +47,6 @@ typedef struct Tail
 	int			cap;
 } Tail;
 
-extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo);
+extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key);
 
 #endif

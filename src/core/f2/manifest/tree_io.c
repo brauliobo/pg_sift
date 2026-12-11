@@ -82,6 +82,7 @@ read_leaf_from(const SiftStructRead *read, const uint8 *lo)
 
 	out.version = meta.manifest_version;
 	out.pages = 0;
+	out.path_hi = 0;
 	if (out.entries == NULL)
 	{
 		BlockNumber blk = meta.partdir_root_blk;
@@ -89,10 +90,12 @@ read_leaf_from(const SiftStructRead *read, const uint8 *lo)
 
 		for (int level = meta.partdir_level; level > 0; level--)
 		{
+			out.path_hi = Max(out.path_hi, blk);
 			page = sift_mf_read_dir(rel, blk, level, &out.pages);
 			blk = INTK(page)[sift_mf_int_search(INTK(page), PDIR(page)->nentries, lo)].child_blk;
 			pfree(page);
 		}
+		out.path_hi = Max(out.path_hi, blk);
 		page = sift_mf_read_dir(rel, blk, 0, &out.pages);
 		out.n = PDIR(page)->nentries;
 		out.entries = memcpy(palloc(out.n * sizeof(*out.entries)), LEAF(page), out.n * sizeof(*out.entries));

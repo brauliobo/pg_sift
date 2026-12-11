@@ -177,7 +177,7 @@ sift_mf_peek_head(Relation rel, const SiftPartitionEntry *entry, SiftColDeltaAnc
 }
 
 SiftPartDesc *
-sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page first_page, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor)
+sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page first_page, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor, int *left)
 {
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(caller, "sift mf delta");
@@ -198,9 +198,13 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 		*anchor = sift_col_delta_anchor_none();
 	while (blk != InvalidBlockNumber)
 	{
-		Page		p = (ndp == 0 && first_page != NULL) ? first_page :
-			sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, expect_gen, (uint32) entry->part_id, pages);
-		SiftPartListPageData *l = PLIST(p);
+		Page		p;
+		SiftPartListPageData *l;
+
+		if (first_page == NULL && left != NULL && (*left)-- == 0)
+			goto exhausted;
+		p = first_page != NULL ? first_page : sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, expect_gen, (uint32) entry->part_id, pages);
+		l = PLIST(p);
 
 		if (l->part_id != entry->part_id || l->manifest_gen != expect_gen)
 			SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu has mismatched header.", blk, (unsigned long long) entry->part_id);
@@ -240,9 +244,16 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 	out = MemoryContextAllocExtended(caller, cap * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	while (blk != InvalidBlockNumber)
 	{
-		Page		p = first_page != NULL ? first_page :
-			sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, expect_gen, (uint32) entry->part_id, pages);
-		SiftPartListPageData *l = PLIST(p);
+		Page		p;
+		SiftPartListPageData *l;
+
+		if (first_page == NULL && left != NULL && (*left)-- == 0)
+		{
+			pfree(out);
+			goto exhausted;
+		}
+		p = first_page != NULL ? first_page : sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, expect_gen, (uint32) entry->part_id, pages);
+		l = PLIST(p);
 
 		first_page = NULL;
 		if (l->part_id != entry->part_id || l->manifest_gen != expect_gen || l->nparts == 0 || (l->flags & SIFT_PARTLIST_FLAG_DELTA) != 0)
@@ -314,6 +325,12 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 		SIFT_CORRUPT(rel, "The delta part list of partition %llu holds %d parts, the directory says %u.", (unsigned long long) entry->part_id, kept, entry->nparts);
 	*nparts = kept;
 	return out;
+
+exhausted:
+	*left = 0;
+	MemoryContextSwitchTo(caller);
+	MemoryContextDelete(scratch);
+	return NULL;
 }
 
 BlockNumber

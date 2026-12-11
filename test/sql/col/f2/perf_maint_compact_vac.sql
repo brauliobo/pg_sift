@@ -226,7 +226,7 @@ DROP TABLE events_oltp;
 
 RESET sift.test_limits;
 
--- 4f. Cold partitions add no relocation or packing work after compacting one partition.
+-- 4f. A relocation step scans a bounded window even when reusable space lets it move data.
 SET maintenance_work_mem = '64MB';
 
 CREATE FUNCTION pg_temp.shared_buffers(q text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -238,10 +238,16 @@ BEGIN
 END
 $$;
 
-CREATE TEMP TABLE tail_io (partitions int, relocate_buffers bigint, pack_buffers bigint, no_moves boolean, clean boolean);
+CREATE TEMP TABLE tail_io (
+	partitions int, scan_buffers bigint, scan_lists bigint, relocate_buffers bigint, pack_buffers bigint, clean boolean
+);
 CREATE PROCEDURE pg_temp.measure_tail_io(partitions int) LANGUAGE plpgsql AS $$
 DECLARE part record;
-        bytes_before bigint;
+        hole record;
+        pin record;
+        reader refcursor;
+        scan_buffers bigint;
+        scan_lists bigint;
         relocate_buffers bigint;
         pack_buffers bigint;
 BEGIN
@@ -249,6 +255,7 @@ BEGIN
 		WITH (autovacuum_enabled = false);
 	CREATE INDEX items_idx ON items USING sift_col (id, k, value, label)
 		WITH (key_order = 'k, id', track_changes = 'id');
+	SELECT * INTO hole FROM sift._test_f2_alloc('items_idx', 8);
 	PERFORM sift._test_f2_split_many('items_idx', 1, NULL, partitions - 1, 1000);
 	COMMIT;
 
@@ -267,26 +274,43 @@ BEGIN
 		(SELECT array_agg(part_gen) FROM sift._test_f2_parts('items_idx', part.part_id, part.key_lo)));
 	COMMIT;
 
-	bytes_before := pg_relation_size('items_idx');
-	PERFORM sift._test_f2_compact_stats(true);
-	relocate_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx')$q$);
+	PERFORM sift._test_f2_release('items_idx', hole.start, hole.nblocks_out, 'old');
+	PERFORM sift._test_f2_reclaim('items_idx');
+	COMMIT;
+
+	-- Pin the tail and hold an index scan open so the survey excludes movement and slab rehoming.
+	SELECT * INTO pin FROM sift._test_f2_alloc('items_idx', 512);
+	COMMIT;
+	SET LOCAL enable_seqscan = off;
+	SET LOCAL enable_indexscan = off;
+	SET LOCAL enable_indexonlyscan = off;
+	SET LOCAL sift.enable_agg = off;
+	OPEN reader FOR SELECT id FROM items WHERE k >= 0;
+	scan_lists := sift._test_f2_partlist_reads();
+	scan_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx', true)$q$);
+	scan_lists := sift._test_f2_partlist_reads() - scan_lists;
+	CLOSE reader;
+	PERFORM sift._test_f2_release('items_idx', pin.start, pin.nblocks_out, 'old');
+	COMMIT;
+
+	relocate_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx', true)$q$);
 	pack_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_pack_tails('items_idx')$q$);
 	INSERT INTO tail_io
-	SELECT partitions, relocate_buffers, pack_buffers,
-	       pg_relation_size('items_idx') = bytes_before AND rewrite_calls = 0 AND pack_parts_packed = 0,
-	       NOT EXISTS (SELECT FROM sift.check('items_idx', true))
-	FROM sift._test_f2_compact_stats();
+	SELECT partitions, scan_buffers, scan_lists, relocate_buffers, pack_buffers,
+	       NOT EXISTS (SELECT FROM sift.check('items_idx', true));
 	DROP TABLE items;
 END
 $$;
 
 CALL pg_temp.measure_tail_io(4);
+CALL pg_temp.measure_tail_io(16);
 CALL pg_temp.measure_tail_io(64);
-SELECT small.relocate_buffers > 0 AND large.relocate_buffers * 2 <= small.relocate_buffers * 3 AS relocate_bounded,
-       small.pack_buffers > 0 AND large.pack_buffers * 2 <= small.pack_buffers * 3 AS pack_bounded,
-       small.no_moves AND large.no_moves AS no_moves,
-       small.clean AND large.clean AS check_clean
-FROM tail_io small, tail_io large WHERE small.partitions = 4 AND large.partitions = 64;
+SELECT bool_and(relocate_buffers BETWEEN 1 AND (64 * 1024 * 1024 / current_setting('block_size')::int)) AS relocate_bounded,
+       min(scan_lists) >= 4 AND max(scan_lists) <= 8 AS partlists_bounded,
+       max(scan_buffers) <= 2 * min(scan_buffers) AS scan_flat,
+       bool_and(pack_buffers BETWEEN 1 AND 8) AS pack_bounded,
+       bool_and(clean) AS check_clean
+FROM tail_io;
 
 RESET maintenance_work_mem;
 RESET max_parallel_maintenance_workers;
