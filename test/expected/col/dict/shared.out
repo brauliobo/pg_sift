@@ -1,5 +1,5 @@
 -- The parsed dictionaries of segments are shared between backends (col/dictshm/dictshm.c): the first backend that parses a dictionary keeps it in shared memory, the
--- next copies it. sift.test_col_dict_shared = 1 shares every dictionary, sift.shared_cache_kb = 0 none. Every shape must return the rows of the dictionaries parsed from the
+-- next copies it. sift.test_col_dict_shared = 1 shares every dictionary, sift.enable_shared_cache = off none. Every shape must return the rows of the dictionaries parsed from the
 -- segment and of the stock plan, whichever backend parsed them, and a segment a merge or VACUUM rewrote (a new generation) must never be read from the bytes
 -- of the old one. \c is a new backend.
 CREATE EXTENSION pg_sift_test;
@@ -60,7 +60,7 @@ SELECT sift._test_col_dict_shared_open() AS ring_open;
 (1 row)
 
 -- not shared: nothing is kept or found
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT snap('off');
  snap 
 ------
@@ -221,7 +221,7 @@ SELECT hits_found AS parallel_copies FROM shared();
 (1 row)
 
 \c
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0; SET parallel_tuple_cost = 0; SET min_parallel_table_scan_size = 0;
 SET work_mem = '256MB';

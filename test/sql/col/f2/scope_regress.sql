@@ -9,7 +9,7 @@ SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET sift.test_limits = 'f2_granule_rows=64';
 SET TimeZone = 'UTC';
 

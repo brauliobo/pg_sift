@@ -1,7 +1,7 @@
 /*
  * core/shm/budget.h - the one budget of the dynamic shared memory the extension keeps for all the backends of a server.
  *
- * sift.shared_cache_kb caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares at creation.
+ * sift.shared_cache_kb (server-wide, postgresql.conf) caps the bytes shared by the manifest, parsed dictionary and leaf statistics pools. The fixed arenas are sized from their shares.
  * Reservations are charged to their pool's share and the common limit, including fixed DSM segments.
  * A backend takes small requests (under SIFT_SHM_BATCH_BYTES) from a credit it draws from the ledger a batch at a time: they touch no shared counter, and the credit goes back at the end of the transaction or backend exit.
  */
@@ -25,6 +25,7 @@ extern PGDLLIMPORT int sift_shared_cache_kb;
 extern PGDLLIMPORT int sift_max_server_memory_usage;
 
 extern void sift_shm_budget_define_gucs(void);
+/* the server-wide limit, 0 when this session shares nothing */
 extern Size sift_shm_limit_bytes(void);
 
 /* Cluster-wide server memory admission tracker (sift.max_server_memory_usage, 0 = off). */

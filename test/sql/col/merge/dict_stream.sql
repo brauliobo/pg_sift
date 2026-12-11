@@ -27,7 +27,7 @@ SELECT md5(string_agg(id || txt, ',' ORDER BY id)) AS before_merge FROM ds WHERE
 \c
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET max_parallel_maintenance_workers = 0;
 SELECT parsed = 0 AS reset FROM sift._test_col_stream_dicts(true);
 SELECT sift.col_merge('ds_ix', true) >= 0 AS merged;
@@ -55,7 +55,7 @@ SELECT md5(string_agg(id || txt, ',' ORDER BY id)) AS before_merge FROM dk WHERE
 \c
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET max_parallel_maintenance_workers = 0;
 SELECT sift.col_merge('dk_ix', true) >= 0 AS merged;
 SELECT parsed = 6 AS one_for_each_input, live = 0 AS none_left, peak = 1 AS one_at_a_time FROM sift._test_col_stream_dicts(true);
@@ -74,7 +74,7 @@ END $$;
 \c
 SET client_min_messages = warning;
 SET sift.test_create_format1 = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_col_merge_eager = on;
 SELECT sift.col_merge('dk2_ix', true) >= 0 AS merged_eager;

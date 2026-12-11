@@ -11,6 +11,7 @@ node_init sm 1 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = on
 sift.maintenance_naptime = 100
+sift.shared_cache_kb = 102400
 max_parallel_workers = 2
 log_min_messages = debug1"
 node_start sm || bail "start failed"
@@ -42,8 +43,7 @@ read -r held left <<<"$out"
 check "the hashes of a small slab take little and DISCARD ALL gives them back" test "$((held > 0 && held < 65536))|$left" == "1|0"
 
 # the shared pools hold all of the setting
-out=$(sql sm "SET sift.shared_cache_kb = 102400" \
-	"SELECT count(*) FILTER (WHERE pool LIKE 'agg%') || '|' || count(*) || '|' || (sum(limit_bytes) = 102400::int8 * 1024)::int FROM sift.shared_memory_pools()")
+out=$(sql sm "SELECT count(*) FILTER (WHERE pool LIKE 'agg%') || '|' || count(*) || '|' || (sum(limit_bytes) = 102400::int8 * 1024)::int FROM sift.shared_memory_pools()")
 check "three pools, none dead, that add up to sift.shared_cache_kb" test "$out" == "0|3|1"
 
 # a server without a launcher: the slots of two workers that are gone do not keep the next request from a worker

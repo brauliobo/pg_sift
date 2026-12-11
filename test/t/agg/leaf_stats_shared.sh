@@ -42,7 +42,7 @@ check "the first backend folds the statistics" test "$(stat "$A")" == "$BUILT"
 B=$(backend primary)
 check "a backend that connects later takes them" test "$(stat "$B")" == "$SHARED"
 check "and plans to the plan of the first" test "$(plan_of "$B")" == "$(plan_of "$A")"
-C=$(backend primary "SET sift.shared_cache_kb = 0")
+C=$(backend primary "SET sift.enable_shared_cache = off")
 check "the setting at 0 folds them, to the same plan" test "$(stat "$C")|$(plan_of "$C")" == "$BUILT|$(plan_of "$A")"
 
 # a rewrite of the index moves the stamp of its segments: the statistics of the old ones are not read

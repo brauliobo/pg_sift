@@ -165,12 +165,12 @@ DECLARE l text;
 BEGIN
 	SET LOCAL sift.agg_force = on;
 	SET LOCAL sift.backend_cache_kb = 0;
-	SET LOCAL sift.shared_cache_kb = 0;
+	SET LOCAL sift.enable_shared_cache = off;
 	pushed := false;
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)'; END LOOP;
 	EXECUTE format('CREATE TEMP TABLE r_scan ON COMMIT DROP AS %s', q);
 	RESET sift.backend_cache_kb;
-	RESET sift.shared_cache_kb;
+	RESET sift.enable_shared_cache;
 	EXECUTE format('CREATE TEMP TABLE r_kept ON COMMIT DROP AS %s', q);
 	EXECUTE format('CREATE TEMP TABLE r_kept2 ON COMMIT DROP AS %s', q);
 	SET LOCAL parallel_setup_cost = 0;
@@ -337,11 +337,11 @@ SELECT * FROM same(:'tier_label_lt10');
 
 -- the cache off
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT cached(:'tier_label_lt10');
 SELECT cached(:'tier_label_lt10');
 RESET sift.backend_cache_kb;
-RESET sift.shared_cache_kb;
+RESET sift.enable_shared_cache;
 
 -- a preserved side is written to by the scan (the rows no tuple matched): it is never kept, and every run sees its own
 \set full_join_label 'SELECT coalesce(e.label, ''none'') AS nm, count(*) AS n, sum(ev.amount) AS total FROM ev FULL JOIN ents e ON e.id = ev.dim_a_id GROUP BY 1'
@@ -352,13 +352,13 @@ SELECT * FROM same(:'full_join_label');
 RESET enable_seqscan; RESET enable_indexscan; RESET enable_bitmapscan; RESET enable_indexonlyscan; RESET enable_hashjoin; RESET enable_mergejoin;
 -- a table that does not fit the budget is loaded for its query alone
 SET sift.backend_cache_kb = 8;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 \set tier_label_lt11 'SELECT e.tier, e.label, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.country < 11 GROUP BY 1, 2'
 SELECT cached(:'tier_label_lt11');
 SELECT cached(:'tier_label_lt11');
 SELECT * FROM same(:'tier_label_lt11');
 RESET sift.backend_cache_kb;
-RESET sift.shared_cache_kb;
+RESET sift.enable_shared_cache;
 -- ... and is kept once the budget is larger (the refusal is of that budget): the memory of the rows decides, not the pages of the table
 SELECT cached(:'tier_label_lt11');
 SELECT cached(:'tier_label_lt11');

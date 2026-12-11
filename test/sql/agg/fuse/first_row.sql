@@ -50,7 +50,7 @@ INSERT INTO ff_cases VALUES
 SELECT name, (ff_check(q)).* FROM ff_cases ORDER BY name;
 SELECT name, (ff_check(q)).* FROM ff_cases ORDER BY name;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT name, (ff_check(q)).* FROM ff_cases ORDER BY name;
 DROP FUNCTION ff_check(text);
 DROP TABLE ff_cases, ff_facts, ff_map;

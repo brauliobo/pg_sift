@@ -6,7 +6,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET work_mem = '256kB';
 
 CREATE TABLE fx (id int8, k int8, amount numeric(10,2)) WITH (autovacuum_enabled = false);

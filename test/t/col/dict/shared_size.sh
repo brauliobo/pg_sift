@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # The size of the ring of shared dictionaries (the col_dict share of sift.shared_cache_kb, core/shm/budget.c): 0 makes no segment and shares nothing, a size makes a ring of that share
-# (one segment of that many bytes, made by the first backend that keeps a dictionary), a ring too small for the dictionary is never made, and a backend that sets another
-# size after the ring is made uses the ring as it is. The rows are those of the stock plan in every case. Observed through the segments of /dev/shm (dynamic_shared_memory_type = posix).
+# (one segment of that many bytes, made by the first backend that keeps a dictionary), a ring too small for the dictionary is never made, and the size is the server's: a
+# backend cannot set another one. The rows are those of the stock plan in every case. Observed through the segments of /dev/shm (dynamic_shared_memory_type = posix).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 [[ -d /dev/shm && -r /proc/self/maps ]] || { echo "1..0 # SKIP needs /dev/shm and /proc (Linux)"; exit 0; }
-plan 10
+plan 9
 # Format 1: the ring of shared dictionaries that the readers of Format 1 segments fill (col/dictshm); Format 2 keeps its dictionaries in its parts
 node_init primary 3 "sift.test_create_format1 = on
 sift.shared_cache_kb = 0"
@@ -51,10 +51,8 @@ check "8000: the first backend keeps the dictionary, the second finds it, to the
 check "8000: the ring is one more segment, of its share" test "$(( $(sized "$RING") - SEG ))" == 1
 OUT=$(sql primary "LOAD 'pg_sift'" "SET max_parallel_workers_per_gather = 0" "SET sift.enable_agg = on" "EXPLAIN (COSTS OFF) $SHAPE" "SELECT FROM sift_internal.maint_pacer()" "$(maps)" "$SHAPE" "$(maps)" | grep -E '^M:' | tr -d 'M:' | tr '\n' ' ')
 check "8000: a backend maps the directory and the ring when it reads the dictionary" test "$(( ${OUT#* } - ${OUT%% *} ))" == 2
-C=$(backend "SET sift.shared_cache_kb = 32004")
-check "8000: a backend that asks for 32004 kB reads the ring as it is" test "${C% *}|$(( $(cut -d, -f2 <<<"${C##* }") > 0 ))" == "$WANT|1"
-check "8000: and no ring of the share of 32004 kB is made" test "$(sized "$(ring "SET sift.shared_cache_kb = 32004")")" == 0
-D=$(backend "SET sift.shared_cache_kb = 0")
+check "8000: a backend cannot ask for 32004 kB" grep -q 'cannot be changed now' <<<"$(sql primary "LOAD 'pg_sift'" "SET sift.shared_cache_kb = 32004" 2>&1)"
+D=$(backend "SET sift.enable_shared_cache = off")
 check "8000: a backend that sets 0 shares nothing, to the same rows" test "$D" == "$WANT 0,0,0"
 
 # 1000 kB: a record of half of the ring at most, the dictionary is more, so there is no ring

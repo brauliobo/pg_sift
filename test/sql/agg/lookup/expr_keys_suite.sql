@@ -126,7 +126,7 @@ SET search_path = s3, public;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET client_min_messages = warning;
 
 CREATE TABLE cv_dim (id int PRIMARY KEY, name text, n int) WITH (autovacuum_enabled = false);

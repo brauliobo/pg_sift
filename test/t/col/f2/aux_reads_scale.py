@@ -27,7 +27,7 @@ ALPHA_MEM, BETA_EXACT, BETA_RSS, ALPHA_TIME, ALPHA_TMP, ALPHA_DISK = 1.15, 2.0, 
 PEAK_STOP = "select 'PEAK', sift._test_rss_peak_stop();"
 CPU = "select 'CPU', split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
 SETTINGS = f"""set sift.async_maintenance='off'; set work_mem='{WM // 1024}kB'; set maintenance_work_mem='{MWM // 1024}kB'; set max_parallel_workers_per_gather=0;
-set max_parallel_maintenance_workers=0; set jit=off; set sift.shared_cache_kb=0; set sift.backend_cache_kb='1MB'; set sift.test_create_format1=off;"""
+set max_parallel_maintenance_workers=0; set jit=off; set sift.enable_shared_cache=off; set sift.backend_cache_kb='1MB'; set sift.test_create_format1=off;"""
 BUILD = "set sift.async_maintenance='off'; set maintenance_work_mem='64MB'; set max_parallel_maintenance_workers=0; set sift.test_create_format1=off;\n"
 os.environ["LC_ALL"] = "C"
 

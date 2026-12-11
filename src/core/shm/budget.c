@@ -25,6 +25,11 @@
 
 int			sift_shared_cache_kb = 128 * 1024;
 int			sift_max_server_memory_usage = 0;
+#ifdef SIFT_TESTING
+static bool sift_enable_shared_cache = true;
+#else
+#define sift_enable_shared_cache true
+#endif
 
 static const int pool_pct[SIFT_SHM_NPOOL] = {
 	[SIFT_SHM_MANIFEST] = 42,
@@ -173,12 +178,18 @@ sift_shm_budget_define_gucs(void)
 							"Unified dynamic shared memory cap across manifests, columnar blocks, marks, zone maps, and dictionaries (0: none is shared).",
 							"Each pool evicts its cold unpinned entries when it fills its share of this budget.",
 							&sift_shared_cache_kb, 128 * 1024, 0, MAX_KILOBYTES,
-							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+							PGC_SIGHUP, GUC_UNIT_KB, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.max_server_memory_usage",
 							"Cluster-wide memory admission cap across shared caches and per-backend caches/operators (0: unbounded).",
 							"Triggers cross-pool eviction and spill/backpressure above 80% and refuses new cache growth at 100% before OOM.",
 							&sift_max_server_memory_usage, 0, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, NULL, NULL, NULL);
+#ifdef SIFT_TESTING
+	DefineCustomBoolVariable("sift.enable_shared_cache",
+							 "A diagnostic: off keeps this session out of the shared caches (its limit is 0); the server-wide limit is sift.shared_cache_kb.",
+							 NULL, &sift_enable_shared_cache, true,
+							 PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+#endif
 	sift_shm_register_evictor(sift_shm_manifest_evict_bytes);
 }
 
@@ -216,7 +227,7 @@ sift_shm_evict(SiftShmPoolId pool, Size want)
 Size
 sift_shm_limit_bytes(void)
 {
-	return (Size) sift_shared_cache_kb * 1024;
+	return sift_enable_shared_cache ? (Size) sift_shared_cache_kb * 1024 : 0;
 }
 
 Size

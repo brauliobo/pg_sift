@@ -168,7 +168,7 @@ select a.dim_a_id, count(*) from spans a join spans b on b.dim_a_id = a.dim_a_id
 -- @case c3_range_agg_tenant | range | the union of the spans of a tenant as a multirange
 select tenant_id, range_agg(during) from spans where dim_a_id <= 200 group by 1;
 -- @case c3_range_lower_month | range | spans by month of their start through lower()
--- @pre set sift.shared_cache_kb = 0;
+-- @pre set sift.enable_shared_cache = off;
 select date_trunc('month', lower(during)) m, count(*), sum(amount) from spans group by 1;
 -- @case c3_range_not_empty | range | non-empty spans
 select tenant_id, count(*), sum(qty) from spans where not isempty(during) group by 1;

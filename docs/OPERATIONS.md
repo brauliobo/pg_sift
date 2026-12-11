@@ -13,7 +13,7 @@ Every allocation in `pg_sift` 6.0 belongs to one of three strictly enforced budg
 | Query execution | `work_mem`, `hash_mem_multiplier` | PG defaults | `SiftAgg` hash tables, radix spills, lookup joins, Top-N heaps, set filters |
 | Maintenance & builds | `maintenance_work_mem` | PG default | `CREATE INDEX`, `REINDEX`, `VACUUM`, compaction, `sift.check(..., true)` |
 | Backend cache | `sift.backend_cache_kb` | `4096` (4 MB) | Per-backend LRU across BM25 prefixes, manifests, decoded granules, dicts; the rows a transaction locks one by one count in it |
-| Shared cache | `sift.shared_cache_kb` | `131072` (128 MB) | Server-wide DSM cap across manifests, parsed dictionaries, leaf stats |
+| Shared cache | `sift.shared_cache_kb` | `131072` (128 MB) | Server-wide DSM cap across manifests, parsed dictionaries, leaf stats (`postgresql.conf` and a reload; no role, database or session sets it) |
 
 ### Connection Pooling Math
 
@@ -110,7 +110,7 @@ It returns **zero rows when everything is healthy**, and every row carries a cop
 | `stale_scope` | warn | A scope summary waits for a refresh (`sift.status().stale_scopes > 0`) | `SELECT * FROM sift.maintain('<rel>');` |
 | `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format Major 2 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
 | `heap_visibility_low` | info | Under 50% of heap pages are all-visible, so scans vet extra heap pages | `VACUUM <table>;` |
-| `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
+| `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>'; SELECT pg_reload_conf();` |
 | `maint_workers_starved` | warn | `sift.async_maintenance` is on but no maintenance worker can start | `ALTER SYSTEM SET sift.max_maint_workers = 2;` |
 | `shared_preload_missing` | warn | `pg_sift` is not in `shared_preload_libraries`: the boot-time maintenance launcher and the standby horizon heartbeat are off | `ALTER SYSTEM SET shared_preload_libraries = '..., pg_sift';` and a restart |
 | `parallel_gather_disabled` | info | `max_parallel_workers_per_gather = 0` and a Format Major 2 relation is over 100 MB | `ALTER SYSTEM SET max_parallel_workers_per_gather = 2;` |

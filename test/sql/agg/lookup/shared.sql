@@ -7,7 +7,6 @@ SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000; SET random_page_cost = 10000;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 4096;
 
 CREATE TABLE ev (id int PRIMARY KEY, dim_a_id int, foreign_id int, day date, kind text, amount numeric(10, 2)) WITH (autovacuum_enabled = false);
 INSERT INTO ev
@@ -22,12 +21,11 @@ VACUUM (FREEZE, ANALYZE) ents;
 CREATE FUNCTION cached(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_siftagg_nodes_cached_tables(q) $$;
 
 CREATE FUNCTION same(q text) RETURNS TABLE (result_rows bigint, vs_unshared bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
-DECLARE budget text := current_setting('sift.shared_cache_kb');
 BEGIN
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', q);
-	SET LOCAL sift.shared_cache_kb = 0;
+	SET LOCAL sift.enable_shared_cache = off;
 	EXECUTE format('CREATE TEMP TABLE r_gen ON COMMIT DROP AS %s', q);
-	PERFORM set_config('sift.shared_cache_kb', budget, true);
+	SET LOCAL sift.enable_shared_cache = on;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE format('CREATE TEMP TABLE r_off ON COMMIT DROP AS %s', q);
 	RESET sift.enable_agg;
@@ -110,33 +108,26 @@ SELECT cached(:'tier_label_lt10');
 DROP OWNED BY lookshm_other;
 DROP ROLE lookshm_other;
 
--- the budget is shared memory of all backends: only a superuser changes it
-CREATE ROLE lookshm_plain;
-SET ROLE lookshm_plain;
+-- the budget is shared memory of all backends: it is the server's, no session changes it
 SET sift.shared_cache_kb = 0;
-RESET ROLE;
-DROP ROLE lookshm_plain;
 
 -- the shared cache off
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT cached(:'tier_label_lt10');
 SELECT cached(:'tier_label_lt10');
-SET sift.shared_cache_kb = 4096;
--- budgets smaller than the table, then two of three tables of the same size
+SET sift.enable_shared_cache = on;
+-- two of three tables of the same size
 \set qa 'SELECT e.tier, e.label, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.tier = 0 GROUP BY 1, 2'
 \set qb 'SELECT e.tier, e.label, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.tier = 1 GROUP BY 1, 2'
 \set qc 'SELECT e.tier, e.label, count(*) AS n FROM ev JOIN ents e ON e.id = ev.dim_a_id WHERE e.tier = 2 GROUP BY 1, 2'
-SET sift.shared_cache_kb = 200;
 SELECT cached(:'qa');
 SELECT * FROM same(:'qa');
-SET sift.shared_cache_kb = 600;
 SELECT cached(:'qb');
 SELECT cached(:'qc');
 SELECT * FROM same(:'qa');
 SELECT * FROM same(:'qb');
 SELECT * FROM same(:'qc');
 -- the cache of the backend on
-SET sift.shared_cache_kb = 4096;
 RESET sift.backend_cache_kb;
 SELECT cached(:'text_key_join');
 SELECT cached(:'text_key_join');

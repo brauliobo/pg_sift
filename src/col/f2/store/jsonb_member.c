@@ -83,7 +83,7 @@ jpath_shm_init(SIFT_DSM_INIT_ARGS)
 static JpathShm *
 jpath_shm_get(Relation rel)
 {
-	if (sift_shared_cache_kb <= 0 || RecoveryInProgress() || RelationUsesLocalBuffers(rel) ||
+	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel) ||
 		sift_shm_limit_bytes() < sizeof(JpathShm))
 		return NULL;
 	if (jpath_shm != NULL)

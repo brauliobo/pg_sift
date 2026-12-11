@@ -133,6 +133,12 @@ sift_shm_pool_used(SiftShmPoolId pool)
 	return reserved;
 }
 
+Size
+sift_shm_limit_bytes(void)
+{
+	return (Size) sift_shared_cache_kb * 1024;
+}
+
 static uint64 evictions;
 
 void

@@ -277,7 +277,7 @@ def settings_of(c):
     wm = 1 if c.cls in "DE" else c.budget_mb
     mwm = c.budget_mb
     return (f"set sift.async_maintenance='off'; set sift.test_mem_check=off; set sift.test_create_format1=off; set jit=off; set max_parallel_workers_per_gather=0; "
-            f"set max_parallel_maintenance_workers=0; set work_mem='{wm}MB'; set maintenance_work_mem='{mwm}MB'; set sift.backend_cache_kb='{CACHE}'; set sift.shared_cache_kb=0; {c.settings}\n")
+            f"set max_parallel_maintenance_workers=0; set work_mem='{wm}MB'; set maintenance_work_mem='{mwm}MB'; set sift.backend_cache_kb='{CACHE}'; set sift.enable_shared_cache=off; {c.settings}\n")
 
 
 def rss_children(pm, needle):

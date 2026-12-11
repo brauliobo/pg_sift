@@ -1,5 +1,5 @@
 # sift.activity in a transaction that began before the job it lists: the elapsed time is read from the clock, never below 0 (now() is the start of the transaction, before the
-# worker claimed the job), and the rates and shares are not cut to a fixed precision (a tiny elapsed time overflowed numeric(8,2), a small sift.shared_cache_kb numeric(5,2)).
+# worker claimed the job), and the rates and shares are not cut to a fixed precision (a tiny elapsed time overflowed numeric(8,2)).
 # The wait commits between its looks: one snapshot held over the whole wait (a DO block) keeps the horizon before the DELETE whenever a transaction of the cluster that began before
 # the DELETE still runs as the wait starts, and the compaction waits for that horizon, so it would never be claimed.
 # Format 2 only: the job the worker holds is the compaction that waits at sift.test_release_gate.
@@ -43,7 +43,7 @@ session reader
 setup			{ SET sift.test_release_gate = off; }
 step rbegin		{ BEGIN; SELECT 1 AS began; }
 step ractivity	{ SELECT count(*) AS workers, bool_and(elapsed_ms >= 0) AS elapsed_ok, bool_and(coalesce(throughput_mb_s, 0) >= 0) AS rate_ok FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass; }
-step rsummary	{ SET LOCAL sift.shared_cache_kb = 1; SELECT count(*) AS summaries, bool_and(shm_limit_bytes = 1024) AS small_limit FROM sift.activity() WHERE kind = 'summary'; }
+step rsummary	{ SELECT count(*) AS summaries, bool_and(shm_limit_bytes = pg_size_bytes(current_setting('sift.shared_cache_kb'))) AS server_limit FROM sift.activity() WHERE kind = 'summary'; }
 step rcommit	{ COMMIT; }
 
 permutation glock rbegin wdelete gwait ractivity rsummary gunlock rcommit

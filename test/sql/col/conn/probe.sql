@@ -8,7 +8,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET maintenance_work_mem = '1MB';
 SET client_min_messages = warning;
 

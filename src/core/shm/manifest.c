@@ -170,7 +170,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 bool
 sift_shm_manifest_enabled(void)
 {
-	return sift_shared_cache_kb > 0;
+	return sift_shm_limit_bytes() > 0;
 }
 
 Table *

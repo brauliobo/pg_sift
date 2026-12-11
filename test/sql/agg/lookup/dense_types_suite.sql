@@ -64,7 +64,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 CREATE TABLE ev (id int, k int, amount int) WITH (autovacuum_enabled = false);
 INSERT INTO ev SELECT i, i % 40000, i % 13 FROM generate_series(1, 80000) i;
@@ -110,7 +110,7 @@ SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SET sift.backend_cache_kb = 32768;
 
 CREATE TABLE nk_fact (id int, k int, v int) WITH (autovacuum_enabled = false);

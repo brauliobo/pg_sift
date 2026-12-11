@@ -36,13 +36,13 @@ VACUUM (FREEZE, ANALYZE) pair, pair2, pair3, pair_part, pair_inc, pair_kg, pair_
 
 -- the settings of one statement end with it (the SET clauses of the function): a statement is planned as alone
 CREATE FUNCTION same(setup text, q text) RETURNS TABLE (pushed bool, lookup text, differing bigint, workers bigint) LANGUAGE plpgsql
-SET sift.agg_force FROM CURRENT SET sift.backend_cache_kb FROM CURRENT SET sift.shared_cache_kb FROM CURRENT SET sift.enable_agg FROM CURRENT
+SET sift.agg_force FROM CURRENT SET sift.backend_cache_kb FROM CURRENT SET sift.enable_shared_cache FROM CURRENT SET sift.enable_agg FROM CURRENT
 SET parallel_setup_cost FROM CURRENT SET parallel_tuple_cost FROM CURRENT SET min_parallel_table_scan_size FROM CURRENT SET max_parallel_workers_per_gather FROM CURRENT AS $$
 DECLARE l text;
 BEGIN
 	EXECUTE 'SET LOCAL sift.agg_force = on';
 	EXECUTE 'SET LOCAL sift.backend_cache_kb = 0';
-	EXECUTE 'SET LOCAL sift.shared_cache_kb = 0';
+	EXECUTE 'SET LOCAL sift.enable_shared_cache = off';
 	EXECUTE setup;
 	pushed := false;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
@@ -55,7 +55,7 @@ BEGIN
 	SET LOCAL min_parallel_table_scan_size = 0;
 	SET LOCAL max_parallel_workers_per_gather = 2;
 	EXECUTE format('CREATE TEMP TABLE r_par ON COMMIT DROP AS %s', q);
-	SET LOCAL sift.shared_cache_kb = 65536;
+	SET LOCAL sift.enable_shared_cache = on;
 	EXECUTE format('CREATE TEMP TABLE r_shared ON COMMIT DROP AS %s', q);
 	RESET max_parallel_workers_per_gather;
 	SET LOCAL sift.enable_agg = off;

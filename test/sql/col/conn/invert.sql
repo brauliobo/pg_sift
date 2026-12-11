@@ -7,7 +7,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 -- the answer under the agg scan and under the normal plan, and whether the child was read first (the distinct keys of the children, or the scan of the children with the parent a preserved lookup)
 CREATE FUNCTION invert_run(q text, OUT same boolean, OUT inverted boolean)

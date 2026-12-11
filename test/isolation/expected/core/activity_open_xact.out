@@ -21,10 +21,10 @@ workers|elapsed_ok|rate_ok
       1|t         |t      
 (1 row)
 
-step rsummary: SET LOCAL sift.shared_cache_kb = 1; SELECT count(*) AS summaries, bool_and(shm_limit_bytes = 1024) AS small_limit FROM sift.activity() WHERE kind = 'summary';
-summaries|small_limit
----------+-----------
-        1|t          
+step rsummary: SELECT count(*) AS summaries, bool_and(shm_limit_bytes = pg_size_bytes(current_setting('sift.shared_cache_kb'))) AS server_limit FROM sift.activity() WHERE kind = 'summary';
+summaries|server_limit
+---------+------------
+        1|t           
 (1 row)
 
 step gunlock: SELECT pg_advisory_unlock(20983, 6);

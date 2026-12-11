@@ -6,7 +6,7 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 CREATE TABLE wd (id int PRIMARY KEY, u uuid, iv interval, big numeric(30, 4), nn numeric, b bytea, ip inet, many uuid) WITH (autovacuum_enabled = false);
 INSERT INTO wd SELECT g, CASE WHEN g % 11 = 0 THEN NULL ELSE md5((g % 7)::text)::uuid END, CASE WHEN g % 13 = 0 THEN NULL ELSE (g % 5 || ' hours')::interval END,

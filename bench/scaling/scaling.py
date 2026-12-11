@@ -4,7 +4,7 @@
   bench/scaling/scaling.py list
   bench/scaling/scaling.py run [--only units,groups,...] [--quick] [--gate] [--sizes units=64,128,256] [--reps 5] [--out FILE] [--keep]
 
-Uses the cluster of PGHOST/PGPORT/PGDATABASE (any with pg_sift installed); every case lives in the schema scal_<case>, dropped at the end.
+Uses the cluster of PGHOST/PGPORT/PGDATABASE (any with pg_sift installed; the first-plan rows of a case need a testing build, which can keep one session out of the shared tables); every case lives in the schema scal_<case>, dropped at the end.
 Per size and engine: one warm-up and --reps runs of EXPLAIN (ANALYZE, TIMING OFF), median Planning + Execution Time.
 Engines: sift (btrees absent; sequential scans off so that the sift plan is the one measured) and native (sift GUCs off; only for cases with native=True).
 One CSV line per point, then one SLOPE line per (case, query, engine); exit status 1 if a sift line is FAIL."""
@@ -156,7 +156,7 @@ def run_case(name, c, args, rows, sizes_override):
                     # the first plan of a fresh backend: folded from the segment's leaf statistics block (the shared table of the server is off for the session), and
                     # taken from that shared table, which the statement above has filled (the default of a server)
                     sets = [f'search_path = scal_{name}, public'] + ENGINES[eng]
-                    for label, extra in (('first-plan buffers', ['sift.shared_cache_kb = 0']), ('first-plan buffers, shared', [])):
+                    for label, extra in (('first-plan buffers', ['sift.enable_shared_cache = off']), ('first-plan buffers, shared', [])):
                         r1, _ = explain(q.sql(size), sets + extra, 0)
                         if r1 is not None and r1[3] is not None:
                             rows.setdefault((name, f'{q.name}[{label}]', eng, None if q.first_plan == 'info' else q.first_plan), []).append((size, r1[3]))

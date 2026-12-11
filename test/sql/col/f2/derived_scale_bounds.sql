@@ -16,10 +16,8 @@ $$;
 
 SET sift.test_limits = 'f2_granule_rows=256,l0_slab_flush_rows=1024';
 SET sift.agg_force = on;
-SELECT 16384 + ceil(sum(used_bytes) / 1024) AS shared_cache_kb,
-	max(refusals) FILTER (WHERE pool = 'manifest') AS manifest_refusals_before
+SELECT max(refusals) FILTER (WHERE pool = 'manifest') AS manifest_refusals_before
 FROM sift.shared_memory_pools() \gset
-SET sift.shared_cache_kb = :shared_cache_kb;
 CREATE TABLE facts (id int PRIMARY KEY, entity_id int, event_date date, deleted_at date, items jsonb, metrics jsonb)
 WITH (autovacuum_enabled = off);
 ALTER TABLE facts ALTER COLUMN items SET STORAGE EXTERNAL, ALTER COLUMN metrics SET STORAGE EXTERNAL;
@@ -68,7 +66,6 @@ SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'facts refreshed', pg_temp.derived_same(:'facts_q'),
 	pg_temp.packed_granules(:'facts_q') > 0, pg_temp.derived_clean('facts_col', 'facts_pa');
 DROP TABLE facts;
-RESET sift.shared_cache_kb;
 RESET sift.test_limits;
 RESET sift.agg_force;
 

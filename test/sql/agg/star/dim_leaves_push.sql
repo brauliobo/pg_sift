@@ -6,7 +6,7 @@ SET jit = off;
 SET sift.agg_force = on;
 SET sift.async_maintenance = off;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 CREATE FUNCTION dlp_check(q text, dim_rel text,
 	OUT same bool, OUT star bool, OUT leaf_reads int, OUT child_loops int, OUT node_kind text)

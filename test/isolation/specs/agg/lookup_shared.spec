@@ -47,12 +47,12 @@ teardown
 }
 
 session s1
-setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; SET sift.backend_cache_kb = 0; SET sift.shared_cache_kb = 8192; }
+setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; SET sift.backend_cache_kb = 0;  }
 step s1run	{ SELECT iso_ls_run(); }
 step s1runt	{ SELECT iso_ls_runt(); }
 
 session s2
-setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; SET sift.backend_cache_kb = 0; SET sift.shared_cache_kb = 8192; }
+setup		{ SET max_parallel_workers_per_gather = 0; SET seq_page_cost = 1000; SET random_page_cost = 1000; SET sift.backend_cache_kb = 0;  }
 step s2run	{ SELECT iso_ls_run(); }
 step s2runt	{ SELECT iso_ls_runt(); }
 step s2rr	{ BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ls_dim; }

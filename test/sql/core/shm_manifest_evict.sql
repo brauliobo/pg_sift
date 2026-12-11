@@ -1,6 +1,11 @@
--- T3-1: SHM manifest clock/LRU snapshot eviction under tight shared_cache_kb and fixed dictshm/leafshm ring budget accounting.
+-- T3-1: SHM manifest clock/LRU snapshot eviction under a tight manifest pool and fixed dictshm/leafshm ring budget accounting.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
+-- holds all of the manifest pool but ROOM bytes, for every session (the limit is the server's): returns the bytes it holds
+CREATE FUNCTION pg_temp.squeeze(room bigint) RETURNS bigint LANGUAGE sql AS $$
+	SELECT CASE WHEN sift._test_shm_reserve(0, held) THEN held END
+	FROM (SELECT limit_bytes - used_bytes - room AS held FROM sift.shared_memory_pools() WHERE pool = 'manifest') p
+$$;
 
 -- Populate dictshm and leafshm fixed rings via a sift_col index query.
 SET sift.test_create_format1 = on;
@@ -23,14 +28,14 @@ RESET enable_seqscan;
 RESET sift.test_col_dict_shared;
 RESET sift.test_create_format1;
 
--- Tighten sift.shared_cache_kb to ~256 KiB above current total usage so manifest snapshots must evict via clock/LRU.
+-- Leave ~256 KiB of the manifest pool so manifest snapshots must evict via clock/LRU.
 CREATE TEMP TABLE ev_base AS
 SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps,
        sift._test_shm_manifest_stat('snap_bytes') AS bytes,
        sift._test_shm_manifest_stat('evictions') AS evictions,
        sift._test_shm_pool_used(0) AS pool;
 
-SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 256)::text, false) IS NOT NULL AS budget_tightened;
+SELECT pg_temp.squeeze(256 * 1024) AS squeezed \gset
 
 -- Publish 24 snapshots of 800 partitions (~32 KiB each = ~768 KiB > 256 KiB headroom).
 SELECT count(*) FILTER (WHERE sift._test_shm_manifest_publish(rel::oid, 1, 800, true)) AS published
@@ -42,6 +47,7 @@ SELECT sift._test_shm_manifest_stat('evictions') - evictions > 0 AS evicted,
        sift._test_shm_manifest_stat('snaps_live') - snaps < 24 AS evicted_cold_snaps
 FROM ev_base;
 
+SELECT sift._test_shm_release(0, :squeezed);
 -- Invalidate all 24 slots and confirm zero leaked snapshot bytes.
 SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
 FROM generate_series(960000, 960023) AS rel;
@@ -51,7 +57,6 @@ SELECT sift._test_shm_manifest_stat('snaps_live') - snaps AS snaps_left,
        sift._test_shm_pool_used(0) - pool AS pool_left
 FROM ev_base;
 
-RESET sift.shared_cache_kb;
 DROP TABLE ev_base;
 \pset format unaligned
 CREATE EXTENSION dblink;
@@ -68,21 +73,23 @@ SELECT :cache_bytes > 0 AS blocks_cached;
 
 -- A fresh backend building a snapshot can evict blocks cached by this session.
 SELECT dblink_connect('manifest', format('dbname=%s user=%s', current_database(), current_user));
-SELECT dblink_exec('manifest', format('SET sift.shared_cache_kb = %s', sift._test_shm_total() / 1024 + 1));
+SELECT pg_temp.squeeze(1024) AS squeezed \gset
 SELECT published FROM dblink('manifest', 'SELECT sift._test_shm_manifest_publish(960024, 1, 128, true)') AS t(published bool);
 SELECT used_bytes < :cache_bytes AS blocks_evicted FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache';
 SELECT dblink_disconnect('manifest');
+SELECT sift._test_shm_release(0, :squeezed);
 SELECT sift._test_shm_manifest_invalidate(960024, false);
 
 -- Refilling the block cache can evict a cold snapshot from another session.
 SELECT sift._test_shm_manifest_publish(960025, 1, 800, true) AS cold_published;
 SELECT dblink_connect('blocks', format('dbname=%s user=%s', current_database(), current_user));
-SELECT dblink_exec('blocks', format('SET sift.shared_cache_kb = %s', sift._test_shm_total() / 1024 + 1));
+SELECT pg_temp.squeeze(1024) AS squeezed \gset
 SELECT dblink_exec('blocks', 'SET max_parallel_workers_per_gather = 0; SET enable_seqscan = off');
 SELECT counted FROM dblink('blocks', 'SELECT count(*) FROM ev_cross WHERE label = ''item-'' || md5(''42'')') AS t(counted bigint);
 SELECT used_bytes >= :cache_bytes AS blocks_refilled FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache';
 SELECT sift._test_shm_manifest_read(960025, -1, 0) IS NULL AS cold_evicted;
 SELECT dblink_disconnect('blocks');
+SELECT sift._test_shm_release(0, :squeezed);
 SELECT sift._test_shm_manifest_invalidate(960025, false);
 
 DROP TABLE ev_cross;
@@ -93,12 +100,12 @@ SELECT count(*) FILTER (WHERE sift._test_shm_manifest_publish(rel::oid, 1, 128, 
 FROM generate_series(960100, 960171) AS rel;
 SELECT sift._test_shm_manifest_stat('snap_bytes') AS retry_bytes,
        sift._test_shm_manifest_stat('evictions') AS retry_evictions \gset
-SELECT set_config('sift.shared_cache_kb', (sift._test_shm_total() / 1024 + 1)::text, false) IS NOT NULL AS budget_tightened;
+SELECT pg_temp.squeeze(1024) AS squeezed \gset
 SELECT sift._test_shm_reserve(0, :retry_bytes) AS retried;
 SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS counted_each_snapshot;
 SELECT sift._test_shm_release(0, :retry_bytes);
 SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
 FROM generate_series(960100, 960171) AS rel;
-RESET sift.shared_cache_kb;
+SELECT sift._test_shm_release(0, :squeezed);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

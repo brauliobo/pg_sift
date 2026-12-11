@@ -1,13 +1,13 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 CREATE EXTENSION IF NOT EXISTS dblink;
-SELECT sift._test_shm_reserve(2, 1000) AS reserved;
+SELECT sift._test_shm_reserve(0, 1000) AS reserved;
  reserved 
 ----------
  t
 (1 row)
 
-CREATE TEMP TABLE base AS SELECT sift._test_shm_pool_used(2) AS used;
+CREATE TEMP TABLE base AS SELECT sift._test_shm_pool_used(0) AS used;
 SELECT dblink_connect('b', format('dbname=%s user=%s', current_database(), current_user));
  dblink_connect 
 ----------------
@@ -21,13 +21,13 @@ SELECT dblink_exec('b', 'BEGIN');
  BEGIN
 (1 row)
 
-SELECT released FROM dblink('b', 'SELECT sift._test_shm_release(2, 1000)::text') AS t(released text);
+SELECT released FROM dblink('b', 'SELECT sift._test_shm_release(0, 1000)::text') AS t(released text);
  released 
 ----------
  
 (1 row)
 
-SELECT sift._test_shm_pool_used(2) = (SELECT used FROM base) AS held_in_xact;
+SELECT sift._test_shm_pool_used(0) = (SELECT used FROM base) AS held_in_xact;
  held_in_xact 
 --------------
  t
@@ -39,7 +39,7 @@ SELECT dblink_exec('b', 'COMMIT');
  COMMIT
 (1 row)
 
-SELECT (SELECT used FROM base) - sift._test_shm_pool_used(2) AS returned_while_connected;
+SELECT (SELECT used FROM base) - sift._test_shm_pool_used(0) AS returned_while_connected;
  returned_while_connected 
 --------------------------
                      1000

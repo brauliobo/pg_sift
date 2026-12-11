@@ -81,7 +81,7 @@ SELECT name, (fd_check(q)).differences FROM fd_cases ORDER BY name;
 -- without the caches of the backend and of the server
 SET max_parallel_workers_per_gather = 0;
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT name, (fd_check(q)).* FROM fd_cases ORDER BY name;
                             name                             | pushed | differences | first_rows 
 -------------------------------------------------------------+--------+-------------+------------
@@ -95,7 +95,7 @@ SELECT name, (fd_check(q)).* FROM fd_cases ORDER BY name;
 
 -- a bitmap heap scan of the index on the key meets the versions of a key in the order of its entries: a HOT update leaves the new version of its first row after the second in the heap
 RESET sift.backend_cache_kb;
-RESET sift.shared_cache_kb;
+RESET sift.enable_shared_cache;
 CREATE TABLE fd_hot (k int, v int) WITH (fillfactor = 50);
 INSERT INTO fd_hot SELECT k, k * 10 + r FROM generate_series(1, 2400) k, generate_series(1, 2) r ORDER BY k, r;
 CREATE INDEX fd_hot_k ON fd_hot (k);

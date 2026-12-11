@@ -7,7 +7,7 @@ SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET sift.agg_force = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 CREATE TABLE ev (id int, k int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO ev SELECT i, i % 10500, i % 11 FROM generate_series(1, 120000) i;
@@ -90,7 +90,7 @@ SELECT * FROM report('workers');
 
 -- the caches off
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT * FROM report('caches off');
 
 DROP FUNCTION report(text), got(text), answer(text, bool);

@@ -40,7 +40,7 @@ SELECT name, plan_of(q) AS plan, differences(q) AS differences FROM queries ORDE
 
 -- the first statement of a backend: the lookup cache and the shared lookup tables off
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT name, plan_of(q) AS plan, differences(q) AS differences FROM queries ORDER BY name;
 
 DROP TABLE queries, dim_b, keyset, ev, items;

@@ -6,7 +6,7 @@ SET work_mem = '256MB';
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.agg_force = on;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 
 CREATE TABLE pf (id int PRIMARY KEY, f4 real, f8 float8, t time, u uuid) WITH (autovacuum_enabled = false);
 INSERT INTO pf SELECT i,
@@ -51,7 +51,7 @@ DECLARE s record; BEGIN
 END $$;
 
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT * FROM report('serial');
 
 -- workers

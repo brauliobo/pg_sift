@@ -183,7 +183,7 @@ sift_shm_block_cache_init(void)
 }
 
 static inline BcCtrl *ctrl_base(void *raw) { return (BcCtrl *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw); }
-bool sift_shm_block_cache_enabled(void) { return sift_shared_cache_kb > 0; }
+bool sift_shm_block_cache_enabled(void) { return sift_shm_limit_bytes() > 0; }
 
 static void
 ctrl_init(SIFT_DSM_INIT_ARGS)

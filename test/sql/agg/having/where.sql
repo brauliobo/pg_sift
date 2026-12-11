@@ -117,11 +117,11 @@ CREATE INDEX hv_big_col ON hv_big USING sift_col (id, g100, g1k, g10k, g50k, k, 
 VACUUM (FREEZE, ANALYZE) hv_big, hv_ids;
 SET work_mem = '256MB';
 SET sift.backend_cache_kb = 0;
-SET sift.shared_cache_kb = 0;
+SET sift.enable_shared_cache = off;
 SELECT sift_helpers.agg_check_outcome(q) AS outcome, sift_helpers.plan_text(q) LIKE '%SubPlan%' AS subplan FROM (SELECT 'SELECT k, count(*), round(sum(amount)::numeric, 4) FROM hv_big GROUP BY 1 HAVING k IN (SELECT id FROM hv_ids WHERE id <= 2000)'::text AS q) b;
 RESET work_mem;
 RESET sift.backend_cache_kb;
-RESET sift.shared_cache_kb;
+RESET sift.enable_shared_cache;
 DROP TABLE hv_big, hv_ids;
 DROP TABLE hv_q, hv_kinds, hv_events, hv_empty, hv_part;
 DROP EXTENSION pg_sift_helpers;
