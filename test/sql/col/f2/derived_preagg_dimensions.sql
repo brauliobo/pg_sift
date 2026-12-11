@@ -149,4 +149,93 @@ SELECT grain, pg_temp.check_group_merge('number_samples', 'n', :'nan_q', grain, 
 	pg_temp.check_group_merge('native_samples', 'b', :'wide_bytes_q', grain, true) AS wide_bytes
 FROM (VALUES ('part'), ('global')) AS grains(grain);
 DROP TABLE observations, native_samples, number_samples;
+
+SET sift.test_limits = 'f2_granule_rows=64';
+SET maintenance_work_mem = '1MB';
+SET temp_file_limit = 0;
+
+SELECT format('CREATE TABLE image_%s (id int, u uuid, b bytea, keep bool) WITH (autovacuum_enabled = off)', n)
+FROM (VALUES (4096), (8192)) AS sizes(n) \gexec
+SELECT format($load$
+	INSERT INTO image_%s
+	SELECT i, CASE WHEN i %% 23 <> 0 THEN md5((i %% 9 + 8 * (i > %s / 2)::int)::text)::uuid END,
+		CASE WHEN i %% 29 <> 0 THEN (ARRAY['\xff', '\x', '\x00ff', '\x00']::bytea[])[1 + i %% 4] END,
+		i %% 5 <> 0
+	FROM generate_series(1, %s) AS i
+$load$, n, n, n)
+FROM (VALUES (4096), (8192)) AS sizes(n) \gexec
+VACUUM (FREEZE, ANALYZE) image_4096, image_8192;
+
+CREATE INDEX base_4096 ON image_4096 USING sift_col (id, u, b, keep)
+	WITH (key_order = 'id', track_changes = 'ctid', preagg = 'off');
+CREATE INDEX base_8192 ON image_8192 USING sift_col (id, u, b, keep)
+	WITH (key_order = 'id', track_changes = 'ctid', preagg = 'off');
+DELETE FROM image_4096 WHERE id IN (2, 65);
+DELETE FROM image_8192 WHERE id IN (2, 65);
+ALTER INDEX base_4096 SET (track_changes = 'off');
+ALTER INDEX base_8192 SET (track_changes = 'off');
+VACUUM image_4096, image_8192;
+
+CREATE FUNCTION pg_temp.build_images(n int, grain text)
+RETURNS TABLE (scanned bigint, temp_bytes bigint, grouped bool, distinct_counts bool) LANGUAGE plpgsql AS $$
+DECLARE
+	src text := 'image_' || n;
+	base text := 'base_' || n;
+	idx text := 'pa_' || n;
+	q text;
+	plan jsonb;
+BEGIN
+	IF NOT (SELECT sum(rows) = n AND sum(dead_rows) = 2 AND bool_and(has_dv)
+		FROM sift.parts(base::regclass)) THEN
+		RAISE EXCEPTION 'expected settled deletes in the immutable rows';
+	END IF;
+	PERFORM sift.stats_reset();
+	EXECUTE format('CREATE INDEX %I ON %I USING sift_preagg (u, b)
+		WITH (granularity = %L, measures = %L) WHERE keep', idx, src, grain,
+		'count(*), count(DISTINCT u), count(DISTINCT b)');
+	SELECT value INTO scanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+	SELECT ambuild_temp_bytes INTO temp_bytes FROM sift._test_build_stats();
+	FOR q IN VALUES (format('SELECT u, b, count(*) FROM %I WHERE keep GROUP BY u, b', src)),
+		(format('SELECT u, count(DISTINCT b) AS nb, count(DISTINCT u) AS nu FROM %I WHERE keep GROUP BY u', src))
+	LOOP
+		plan := pg_temp.derived_plan(q);
+		IF NOT (pg_temp.derived_uses(plan, idx) AND coalesce(
+			(jsonb_path_query_first(plan, '$.**."Answered From Stored Aggregates"') #>> '{}')::int > 0, false)) THEN
+			RAISE EXCEPTION 'expected a stored aggregate via % for %: %', idx, q, plan;
+		END IF;
+		EXECUTE 'CREATE TEMP TABLE image_actual ON COMMIT DROP AS ' || q;
+		PERFORM set_config('sift.enable_agg', 'off', true), set_config('sift.enable_scan', 'off', true);
+		EXECUTE format('SELECT NOT EXISTS ((%s EXCEPT ALL SELECT * FROM image_actual)
+			UNION ALL (SELECT * FROM image_actual EXCEPT ALL %s))', q, q) INTO distinct_counts;
+		PERFORM set_config('sift.enable_agg', 'on', true), set_config('sift.enable_scan', 'on', true);
+		DROP TABLE image_actual;
+		grouped := coalesce(grouped, distinct_counts);
+	END LOOP;
+	IF NOT pg_temp.derived_clean(idx::regclass) THEN
+		RAISE EXCEPTION 'invalid preaggregate %', idx;
+	END IF;
+	EXECUTE format('DROP INDEX %I', idx);
+	RETURN NEXT;
+END $$;
+
+SELECT n, grain, result.*
+FROM (VALUES (4096), (8192)) AS sizes(n)
+CROSS JOIN (VALUES ('global'), ('granule')) AS modes(grain)
+CROSS JOIN LATERAL pg_temp.build_images(n, grain) AS result
+ORDER BY n, grain;
+CREATE INDEX image_refresh ON image_8192 USING sift_preagg (u, b)
+	WITH (granularity = 'granule', refresh = 'manual', measures = 'count(*), sum(id), count(DISTINCT b)') WHERE keep;
+SELECT 'batches', count(*) > 1 FROM sift.parts('image_refresh');
+ALTER INDEX base_8192 SET (track_changes = 'ctid');
+DELETE FROM image_8192 WHERE id IN (129, 7001);
+ALTER INDEX base_8192 SET (track_changes = 'off');
+VACUUM image_8192;
+SELECT sift.stats_reset() \g /dev/null
+SELECT sift.maintain('image_refresh') \g /dev/null
+SELECT $$SELECT u, count(DISTINCT b) FROM image_8192 WHERE keep GROUP BY u$$ AS image_q \gset
+SELECT 'refresh', value BETWEEN 1 AND 128, pg_temp.derived_clean('image_refresh'),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'image_q'), 'image_refresh'), pg_temp.derived_same(:'image_q')
+FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+
+DROP TABLE image_4096, image_8192;
 DROP EXTENSION pg_sift_test, pg_sift;

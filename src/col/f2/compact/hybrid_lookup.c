@@ -48,7 +48,7 @@ sift_hybrid_lookup_encode(const SiftHybridCtx *hx, const SiftColIn *cols, SiftHy
 
 	sift_derived_list_use_cubes(build, hx->derived_cubes);
 	sift_derived_list_add(build, 0, cols, rows.nrows, (const SiftDictEnc *const *) hx->dp.dicts, og->gd.data_len, NULL);
-	og->derived_sec = sift_derived_list_finish(build, 1, &og->derived_len);
+	og->derived_sec = sift_derived_list_finish(build, 1, NULL, &og->derived_len);
 }
 
 static int

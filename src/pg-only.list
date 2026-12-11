@@ -856,6 +856,8 @@ col/f2/preagg/elem.c
 col/f2/preagg/elem.h
 col/f2/preagg/engine.c
 col/f2/preagg/engine.h
+col/f2/preagg/image.c
+col/f2/preagg/image.h
 col/f2/preagg/index_range.c
 col/f2/preagg/index_range.h
 col/f2/preagg/measure.h

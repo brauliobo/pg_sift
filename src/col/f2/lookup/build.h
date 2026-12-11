@@ -44,7 +44,7 @@ extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreag
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);
 extern bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected);
-extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len);
+extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 
 extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLookupSource *source);

@@ -68,8 +68,13 @@ sift_preagg_distinct_add(SiftPreaggDistinct *a, int64 v, const SiftDictEnc *dict
 			a->over = true;
 			return;
 		}
-		if (a->bm == NULL)
-			a->bm = palloc0((dict->n + 7) / 8);
+		if ((v >> 3) >= a->bm_bytes)
+		{
+			const uint16 bytes = (dict->n + 7) / 8;
+
+			a->bm = a->bm != NULL ? repalloc0(a->bm, a->bm_bytes, bytes) : palloc0(bytes);
+			a->bm_bytes = bytes;
+		}
 		a->bm[v >> 3] |= (uint8) (1 << (v & 7));
 		return;
 	}
@@ -203,7 +208,7 @@ sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *a, const SiftD
 			ref.mode = SIFT_PDIST_OVERFLOW;
 			return ref;
 		}
-		for (uint32 i = 0; a->bm != NULL && i < bytes; i++)
+		for (uint32 i = 0; i < a->bm_bytes; i++)
 			cnt += pg_popcount32(a->bm[i]);
 		if (cnt == 0)
 			ref.mode = SIFT_PDIST_EMPTY;
@@ -211,7 +216,7 @@ sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *a, const SiftD
 		{
 			uint32		k = 0;
 
-			for (uint32 v = 0; v < dict->n && k < lengthof(codes); v++)
+			for (uint32 v = 0; v < (uint32) a->bm_bytes * 8 && k < cnt; v++)
 				if (a->bm[v >> 3] & (1 << (v & 7)))
 					codes[k++] = v;
 			sift_part_buf_append(dist, codes, (uint64) cnt * sizeof(uint32));
@@ -219,7 +224,8 @@ sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *a, const SiftD
 		}
 		else if (bytes <= UINT16_MAX)
 		{
-			sift_part_buf_append(dist, a->bm, bytes);
+			sift_part_buf_append(dist, a->bm, a->bm_bytes);
+			sift_part_buf_zero(dist, bytes - a->bm_bytes);
 			ref.mode = SIFT_PDIST_DICT_BM;
 		}
 		else
@@ -244,4 +250,33 @@ sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *a, const SiftD
 	SIFT_INVARIANT(dist->len - ref.off <= UINT16_MAX, "preagg distinct set length fits uint16");
 	ref.len = (uint16) (dist->len - ref.off);
 	return ref;
+}
+
+SiftPreaggDistRef
+sift_preagg_distinct_remap(SiftPartBuf *dist, const SiftPreaggDistRef *ref, const uint8 *bytes, const SiftDictEnc *dict)
+{
+	SiftPreaggDistinct remapped = {0};
+	SiftPreaggDistRef result;
+
+	if (ref->mode == SIFT_PDIST_DICT_BM)
+	{
+		for (uint32 i = 0; i < ref->len; i++)
+			for (uint32 bits = bytes[i]; bits != 0; bits &= bits - 1)
+				sift_preagg_distinct_add(&remapped, dict->row_codes[8 * i + __builtin_ctz(bits)], dict, 1);
+	}
+	else
+	{
+		Assert(ref->mode == SIFT_PDIST_U32_LIST);
+		for (uint32 i = 0; i < ref->len; i += sizeof(uint32))
+		{
+			uint32 code;
+
+			memcpy(&code, bytes + i, sizeof(code));
+			sift_preagg_distinct_add(&remapped, dict->row_codes[code], dict, 1);
+		}
+	}
+	result = sift_preagg_distinct_write(dist, &remapped, dict);
+	if (remapped.bm != NULL)
+		pfree(remapped.bm);
+	return result;
 }

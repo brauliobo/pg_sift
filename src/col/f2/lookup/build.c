@@ -8,6 +8,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/preagg/elem.h"
+#include "col/f2/preagg/image.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -822,13 +823,13 @@ sift_derived_list_abort(SiftDerivedListBuild *b)
 }
 
 void *
-sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len)
+sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len)
 {
 	SiftPartBuf out = {0};
 
 	if (!b)
 		return NULL;
-	if (!b->skip && b->pa && ng > 0)
+	if (!b->skip && b->pa && ng > 0 && (images == NULL || sift_preagg_v2_remap_images(b->pa, ng, images)))
 	{
 		SiftDerivedListHdr *h = &b->h;
 		uint32	   *rank[2];

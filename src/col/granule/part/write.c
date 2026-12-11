@@ -730,7 +730,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (dl)
 	{
 		uint64		len;
-		void	   *sec = sift_derived_list_finish(dl, ng, &len);
+		void	   *sec = sift_derived_list_finish(dl, ng, NULL, &len);
 
 		if (sec)
 			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);

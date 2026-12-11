@@ -1,0 +1,14 @@
+#ifndef SIFT_PREAGG_IMAGE_H
+#define SIFT_PREAGG_IMAGE_H
+
+#include "col/f2/preagg/v2.h"
+
+typedef struct SiftPreaggImage SiftPreaggImage;
+
+extern SiftPreaggImage *sift_preagg_images_begin(const Bitmapset *leaves, int ncols, const SiftDictEnc **dicts);
+extern bool sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int nrows,
+								   const bool *selected, bool strip_header, const SiftDictEnc *dict);
+extern bool sift_preagg_images_finish(SiftPreaggImage *images, const Bitmapset *leaves, const SiftDictEnc **dicts);
+extern bool sift_preagg_v2_remap_images(SiftPreaggBuild *b, uint32 ng, const SiftDictEnc *const *dicts);
+
+#endif

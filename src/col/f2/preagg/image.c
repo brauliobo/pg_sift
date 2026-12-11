@@ -1,0 +1,124 @@
+/* check-memory: allow-allocs image dictionaries are bounded by the aggregate byte cap */
+#include "postgres.h"
+
+#include "col/f2/compact/hybrid.h"
+#include "col/f2/part/format.h"
+#include "col/f2/preagg/engine.h"
+#include "col/f2/preagg/image.h"
+#include "col/f2/preagg/merge.h"
+#include "col/granule/int.h"
+#include "core/memtrack.h"
+
+struct SiftPreaggImage
+{
+	SiftPreaggEngine engine;
+	SiftPartBuf bytes;
+	SiftPartBuf offsets;
+	SiftDictEnc provisional;
+};
+
+typedef struct ImageEntry
+{
+	SiftPreaggImage *image;
+	const char *bytes;
+	uint32 len;
+} ImageEntry;
+
+static bool
+image_equal(const void *arg, uint64 code)
+{
+	const ImageEntry *e = arg;
+	const uint32 *off = (const uint32 *) e->image->offsets.data;
+
+	return off[code + 1] - off[code] == e->len && memcmp(e->image->bytes.data + off[code], e->bytes, e->len) == 0;
+}
+
+static void
+image_insert(const void *arg, uint64 code)
+{
+	const ImageEntry *e = arg;
+	SiftPreaggImage *image = e->image;
+	const uint32 end = image->bytes.len + e->len;
+	MemoryContext old = MemoryContextSwitchTo(image->engine.cx);
+
+	sift_part_buf_append(&image->bytes, e->bytes, e->len);
+	sift_part_buf_append(&image->offsets, &end, sizeof(end));
+	image->provisional.n = code + 1;
+	MemoryContextSwitchTo(old);
+}
+
+SiftPreaggImage *
+sift_preagg_images_begin(const Bitmapset *leaves, int ncols, const SiftDictEnc **dicts)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg image dictionaries");
+	SiftPreaggImage *images = palloc0_array(SiftPreaggImage, ncols);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+
+	for (int c = -1; (c = bms_next_member(leaves, c)) >= 0;)
+	{
+		images[c].engine.cx = cx;
+		sift_part_buf_reserve(&images[c].bytes, 1);
+		sift_part_buf_zero(&images[c].offsets, sizeof(uint32));
+		dicts[c] = &images[c].provisional;
+	}
+	MemoryContextSwitchTo(old);
+	return images;
+}
+
+bool
+sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int nrows,
+						const bool *selected, bool strip_header, const SiftDictEnc *dict)
+{
+	SiftPreaggImage *image = images != NULL ? &images[leaf] : NULL;
+	uint32 *codes = palloc0_array(uint32, nrows);
+
+	for (int r = 0; r < nrows; r++)
+	{
+		const char *bytes;
+		uint32 header;
+
+		if ((selected != NULL && !selected[r]) || (col->tag != NULL && col->tag[r] != 0) ||
+			(col->isnull != NULL && col->isnull[r]))
+			continue;
+		bytes = col->s[r];
+		header = !strip_header ? 0 : VARATT_IS_SHORT(bytes) ? VARHDRSZ_SHORT : VARHDRSZ;
+		if (image != NULL)
+		{
+			const ImageEntry e = {image, bytes + header, col->slen[r] - header};
+			uint64 code;
+
+			if (image->bytes.len + e.len > SIFT_PAG_AGG_CAP)
+				return false;
+			code = sift_preagg_engine_group(&image->engine, hash_bytes_extended((const uint8 *) e.bytes, e.len, 0),
+											&e, image_equal, image_insert, SIFT_DICT_PART_MAX);
+			if (code == PG_UINT64_MAX || MemoryContextMemAllocated(image->engine.cx, false) > SIFT_PAG_AGG_CAP)
+				return false;
+			codes[r] = code;
+		}
+		else
+		{
+			Assert(dict != NULL);
+			codes[r] = sift_hybrid_dict_find(dict, bytes + header, col->slen[r] - header);
+			if (codes[r] == PG_UINT32_MAX)
+				return false;
+		}
+	}
+	col->dcode = codes;
+	return true;
+}
+
+bool
+sift_preagg_images_finish(SiftPreaggImage *images, const Bitmapset *leaves, const SiftDictEnc **dicts)
+{
+	for (int c = -1; (c = bms_next_member(leaves, c)) >= 0;)
+	{
+		const SiftPreaggImage *d = &images[c];
+		const SiftPartDict image = {.n = d->provisional.n,.off = (uint32 *) d->offsets.data,.bytes = d->bytes.data};
+		SiftDictEnc *sorted;
+
+		if (!sift_preagg_sort_dictionary(&image, &sorted))
+			return false;
+		dicts[c] = sorted;
+	}
+	return true;
+}

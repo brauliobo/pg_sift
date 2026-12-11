@@ -208,7 +208,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (w->derived)
 	{
 		uint64		len;
-		void	   *sec = sift_derived_list_finish(w->derived, w->ngranules, &len);
+		void	   *sec = sift_derived_list_finish(w->derived, w->ngranules, NULL, &len);
 
 		w->derived = NULL;
 		if (sec)

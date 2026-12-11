@@ -21,3 +21,9 @@ partial index integrity|t
 native wide bytea fallback|t|t|t
 part|t|t|t
 global|t|t|t
+4096|global|4096|0|t|t
+4096|granule|4096|0|t|t
+8192|global|8192|0|t|t
+8192|granule|8192|0|t|t
+batches|t
+refresh|t|t|t|t
