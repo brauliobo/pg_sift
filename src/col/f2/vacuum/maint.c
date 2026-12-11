@@ -185,6 +185,13 @@ sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
 	return maint_request_opts(rel, kind, SIFT_MAINT_TIER_DEFAULT, 1000, part_id, true);
 }
 
+/* A sift_table with indexes keeps its dead rows for their VACUUM: only an index drops them when it compacts */
+static bool
+keeps_dead(Relation rel)
+{
+	return sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+}
+
 static bool
 single_dead_l0(Relation rel, const SiftPartitionEntry *e)
 {
@@ -231,7 +238,7 @@ partition_dead_due(const SiftPartitionEntry *e)
 bool
 sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool planned)
 {
-	const bool	keep_dead = sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+	const bool	keep_dead = keeps_dead(rel);
 	uint16		cdpages = 0;
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
@@ -247,31 +254,19 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	return true;
 }
 
-/* The summary of the entry bounds the counts of every bucket of its L1 parts: it answers alone when the cut makes one bucket of them */
+/* The plan of a compact_l1 job (SIFT_COMPACT_LIGHT) of the partition has groups: the flush queues the job on the plan it runs, never an empty one and never short of one */
 static bool
-partition_l1_due(Relation rel, const SiftPartitionEntry *e, const SiftCompactCut *cut)
+partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut)
 {
-	bool		summary = sift_partentry_has_l1_count(e);
-	uint32		l1 = summary ? sift_partentry_l1_count(e) : e->nparts - e->l0_count;
 	bool		due = false;
 
-	if (!sift_compact_l1_due(l1, summary ? sift_partentry_small_l1_count(e) : l1))
-		return false;
-	if (summary && !sift_compact_cut_buckets(cut))
-		return true;
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
 		SiftPartitionEntry fresh;
 
-		if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
-		{
-			int			nparts;
-			SiftPartDesc *parts = sift_manifest_read_parts(rel, &fresh, &nparts);
-
-			due = sift_compact_l1_due_parts(parts, nparts, cut);
-			pfree(parts);
-		}
+		due = sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) &&
+			sift_f2_vac_planned_groups(rel, &store->spec, &fresh, horizon, cut, keeps_dead(rel), SIFT_COMPACT_LIGHT, 0, NULL) > 0;
 	}
 	PG_FINALLY();
 	{
@@ -285,21 +280,26 @@ void
 sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int n)
 {
 	bool		waits = false;
-	SiftCompactCut cut;
+	const SiftF2Store *store;
+	FullTransactionId horizon;
 
 	if (!sift_maint_here_available())
 		return;
-	cut = sift_f2_store_cut(sift_f2_store_open(rel));
+	store = sift_f2_store_open(rel);
+	horizon = sift_standby_safe_horizon(rel, false);
 	sift_f2_maint_note_parts(rel, entries, n, NULL, NULL);
 	for (int i = 0; i < n; i++)
-		if (entries[i].l0_count > SIFT_COMPACT_L0_FANOUT)
+	{
+		bool		urgent = entries[i].l0_count > SIFT_COMPACT_L0_FANOUT;
+
+		waits |= !urgent && entries[i].l0_count > 0;
+		if (!partition_compact_due(rel, store, &entries[i], horizon, sift_f2_store_cut(store)))
+			continue;
+		if (urgent)
 			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
 		else
-		{
-			waits |= entries[i].l0_count > 0;
-			if (partition_l1_due(rel, &entries[i], &cut))
-				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
-		}
+			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+	}
 	if (waits && sift_f2_l0_crowded(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0);
 }
@@ -641,7 +641,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 {
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	bool		index = store->host->host_kind == SIFT_F2_HOST_INDEX;
-	bool		keep_dead = !index && rel->rd_rel->relhasindex;
+	bool		keep_dead = keeps_dead(rel);
 	const SiftPartSpec *spec = &store->spec;
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
 	SiftCompactCut cut = sift_f2_store_cut(store);

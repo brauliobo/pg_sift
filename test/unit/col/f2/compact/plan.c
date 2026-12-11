@@ -561,30 +561,35 @@ test_small_rewrite_output_budget(void)
 	}
 }
 
-/* The due check of the scheduler (sift_compact_l1_due_parts) and the plan agree on the L1 parts of every bucket: a tier, and an epoch or the parts across epochs */
+/* A flush queues a compact_l1 job when the plan of that job (SIFT_COMPACT_LIGHT) has groups: what each trigger of the plan makes of the parts beside an L2 */
 static void
-test_l1_due_matches_plan(void)
+test_light_plan_triggers(void)
 {
 	const SiftCompactCut day = {.at = PG_INT64_MIN,.epoch_kind = SIFT_EPOCH_DAY,.epoch_mult = 1,.time_unit = SIFT_EPOCH_USECS_PER_DAY};
 	const SiftCompactCut none = SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
-	const struct { const SiftCompactCut *cut; int n; int days[3]; uint64 bytes; bool cold_last; bool due; } cases[] = {
-		{&day, 2, {1, 2}, 4096, false, false},
-		{&day, 2, {2, 2}, 4096, false, true},
-		{&day, 2, {-1, -1}, 4096, false, true},
-		{&day, 3, {1, 2, 3}, 64 * MB, false, false},
-		{&day, 3, {1, 1, 1}, 64 * MB, false, true},
-		{&none, 2, {1, 2}, 4096, false, true},
-		{&none, 2, {1, 1}, 4096, true, false},
+	const struct { const char *name; const SiftCompactCut *cut; int l0; int l0_max; int n; int days[3]; uint64 bytes; bool cold_last; bool due; } cases[] = {
+		{"one L0 beside settled parts", &none, 1, SIFT_COMPACT_L0_MAX, 0, {0}, 0, false, false},
+		{"one L0 at the compact_l0_max limit", &none, 1, 1, 0, {0}, 0, false, true},
+		{"one L1 part across two days", &day, 0, SIFT_COMPACT_L0_MAX, 1, {-1}, 4096, false, true},
+		{"one L1 part of one day", &day, 0, SIFT_COMPACT_L0_MAX, 1, {1}, 4096, false, false},
+		{"small L1 parts of two days", &day, 0, SIFT_COMPACT_L0_MAX, 2, {1, 2}, 4096, false, false},
+		{"small L1 parts of one day", &day, 0, SIFT_COMPACT_L0_MAX, 2, {2, 2}, 4096, false, true},
+		{"large L1 parts of three days", &day, 0, SIFT_COMPACT_L0_MAX, 3, {1, 2, 3}, 64 * MB, false, false},
+		{"large L1 parts of one day", &day, 0, SIFT_COMPACT_L0_MAX, 3, {1, 1, 1}, 64 * MB, false, true},
+		{"small L1 parts without a cut", &none, 0, SIFT_COMPACT_L0_MAX, 2, {1, 2}, 4096, false, true},
+		{"small L1 parts of two tiers", &none, 0, SIFT_COMPACT_L0_MAX, 2, {1, 1}, 4096, true, false},
 	};
 
 	for (int i = 0; i < lengthof(cases); i++)
 	{
 		Parts ps = {0};
+		SiftCompactChain chain = {.mode = SIFT_COMPACT_LIGHT};
 		int			ng;
-		bool		planned_l1 = false;
-		const SiftCompactGroup *g;
 
+		sift_limit_eff[SIFT_LIM_compact_l0_max] = cases[i].l0_max;
 		add_part(&ps, 2, 64 * MB, 0, 999);
+		for (int j = 0; j < cases[i].l0; j++)
+			add_part(&ps, 0, 4096, 10 + j, 900 - j);
 		for (int j = 0; j < cases[i].n; j++)
 		{
 			SiftPartDesc *d = add_part(&ps, 1, cases[i].bytes, 10 + j, 900 - j);
@@ -593,11 +598,10 @@ test_l1_due_matches_plan(void)
 			d->time_min[0] = cases[i].days[j] < 0 ? 1 : cases[i].days[j];
 			d->time_max[0] = cases[i].days[j] < 0 ? 2 : cases[i].days[j];
 		}
-		g = sift_compact_plan_cut(ps.d, ps.n, BUDGET, cases[i].cut, &ng);
-		for (int k = 0; k < ng; k++)
-			planned_l1 |= levels_in(&ps, &g[k], 1) > 0;
-		SIFT_CHECKF(sift_compact_l1_due_parts(ps.d, ps.n, cases[i].cut) == cases[i].due && planned_l1 == cases[i].due, "L1 due case %d", i);
+		(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, cases[i].cut, &chain, &ng);
+		SIFT_CHECKF((ng > 0) == cases[i].due, "%s: %d groups", cases[i].name, ng);
 	}
+	sift_limit_eff[SIFT_LIM_compact_l0_max] = SIFT_COMPACT_L0_MAX;
 }
 
 int
@@ -624,6 +628,6 @@ main(void)
 	test_l2_overlap_components();
 	test_strays_fit_budget();
 	test_stream_write_amp();
-	test_l1_due_matches_plan();
+	test_light_plan_triggers();
 	return sift_check_summary();
 }

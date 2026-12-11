@@ -25,6 +25,9 @@ extern SiftMaintStep sift_f2_vac_compact_partition(Relation rel, const SiftPartS
 												  bool all, bool l0_only, bool keep_dead, uint8 compact, bool *progress);
 extern SiftMaintStep sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon,
 											SiftCompactCut cut, MemoryContext cx, uint64 *written, bool keep_dead, bool *progress);
+/* The groups the plan of the partition has now, in the mode of the compaction that runs it */
+extern int	sift_f2_vac_planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon,
+									   SiftCompactCut cut, bool keep_dead, SiftCompactMode mode, uint8 compact, bool *settle);
 extern SiftTailShrinkResult sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut);
 
 /* maint.c: transaction-end request coalescing and compaction tiering */

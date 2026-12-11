@@ -143,13 +143,6 @@ extern void sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc
 									   FullTransactionId horizon, SiftCompactResult *res);
 extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int from, SiftEpochSink *es);
 
-/* A partition with this many L1 parts, small ones among them, has an L1 merge for the compaction to plan */
-extern bool sift_compact_l1_due(uint32 l1, uint32 small_l1);
-/* The cut splits the parts of a level into buckets (tiers, epochs) the compaction merges apart: a count of the whole partition only bounds the counts of its buckets */
-extern bool sift_compact_cut_buckets(const SiftCompactCut *cut);
-/* Some bucket of the L1 parts has a merge for the compaction to plan (sift_compact_l1_due on the parts of each bucket) */
-extern bool sift_compact_l1_due_parts(const SiftPartDesc *parts, int nparts, const SiftCompactCut *cut);
-
 /* The parts of a partition whose dead rows are at least sift.dead_rewrite_pct of their rows: their generations, in the order of the list */
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
 
