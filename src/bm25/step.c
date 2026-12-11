@@ -656,13 +656,28 @@ merge_soft_cap(SiftMergeGoal goal)
 	return goal == SIFT_GOAL_VACUUM ? sift_vacuum_rewrite_budget(false) : PG_UINT64_MAX;
 }
 
-/* Keep pairwise merges possible even when the budget cannot cover two cursor caches. */
-static int
-merge_fanin_cap(void)
+/* The maintenance memory of one process of a merge */
+static Size
+merge_budget(void)
 {
-	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
+	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
+}
 
-	return Max(2, sift_seg_merge_fanin(budget));
+/* What the readers hold for an input (sift_seg_input_bytes) */
+static Size
+input_bytes(const SiftSegEntry *e)
+{
+	return sift_seg_input_bytes(e->sb_hi - e->sb_lo + 1);
+}
+
+/*
+ * The segments a merge of VACUUM takes, the smallest, to bring excess segments down to the target: all of them at once when one merge
+ * reads that many (each doc rewritten once), else as many as leave every later merge full (a k-way merge tree with the fewest rewrites)
+ */
+static int
+vacuum_round(int excess, int fanin)
+{
+	return excess + 1 <= fanin ? excess + 1 : (excess - 1) % (fanin - 1) + 2;
 }
 
 /* The policy's choice (smallest first) cut to the smallest segments whose bytes fit one merge; a merge of fewer than two is none */
@@ -671,28 +686,32 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 {
 	int			excess = snap->nsegs - sift_index_options(index)->vacuum_segments;
 	bool		counted = goal != SIFT_GOAL_ANY && !force;
-	int			n;
+	int			n = 0;
 	uint64		total = 0,
 				hard = merge_hard_cap(index),
 				soft = merge_soft_cap(goal);
+	Size		room = sift_seg_inputs_room(merge_budget()),
+				held = 0;
 	int			k = 0,
-				fanin = merge_fanin_cap();
+				fanin = Max(2, sift_seg_merge_fanin(merge_budget()));
 
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes > hard / 2)
 			excess--;
-	n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
-	if (counted)
-	{
-		/* VACUUM merges down to the target and no further, and takes the smallest segments the policy left over */
-		if (goal == SIFT_GOAL_VACUUM && n > 1)
-			n = Min(n, excess + 1);
-		if (goal == SIFT_GOAL_VACUUM && n == 0 && excess > 0)
-			n = pick_smallest(snap, excess + 1, sift_index_options(index)->merge_fanin, hard, sel);
-	}
+	if (counted && goal == SIFT_GOAL_VACUUM && excess > 0)
+		n = pick_smallest(snap, vacuum_round(excess, fanin), sift_index_options(index)->merge_fanin, hard, sel);
+	if (n == 0)
+		n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
+	/* VACUUM merges down to the target and no further */
+	if (counted && goal == SIFT_GOAL_VACUUM && n > 1)
+		n = Min(n, excess + 1);
 
-	while (k < n && k < fanin && sel->seg[k].bytes <= hard - total && (k < 2 || total + sel->seg[k].bytes <= soft))
+	/* pairwise merges stay possible whatever the budget */
+	while (k < n && k < fanin && sel->seg[k].bytes <= hard - total && (k < 2 || (total + sel->seg[k].bytes <= soft && held + input_bytes(&sel->seg[k]) <= room)))
+	{
+		held += input_bytes(&sel->seg[k]);
 		total += sel->seg[k++].bytes;
+	}
 	sel->cut = k < n;
 	return k < Min(n, 2) ? 0 : k;
 }
