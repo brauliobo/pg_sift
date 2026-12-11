@@ -118,7 +118,7 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	staged = sift_stage_dead(rel, snap, &nstaged);
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(rel)->schema);
-	plan = sift_plan_hydrated_get(rel, s->cx);
+	plan = sift_f2_scan_plan_get(rel, s);
 	b.manifest_ver = plan->manifest_version;
 	walk_units(rel, s, plan, snap, staged, nstaged, false, plan_unit, &b);
 	out->staged_dead = staged;

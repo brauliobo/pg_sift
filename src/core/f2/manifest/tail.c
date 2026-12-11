@@ -365,6 +365,18 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 	v->ncd_entries = v->col_delta.npages;
 }
 
+#ifdef SIFT_TESTING
+static uint64 plan_tail_hydrations;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_plan_tail_hydrations);
+
+Datum
+sift_test_f2_plan_tail_hydrations(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT64(plan_tail_hydrations);
+}
+#endif
+
 static void
 read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, bool load_cddir,
 				SiftPlanPartMatch match, void *arg, SiftPartTailView *tails)
@@ -375,11 +387,18 @@ read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, 
 		SiftPartTailView *tv = &tails[i];
 
 		if (match != NULL && !match(e, arg))
+		{
 			*tv = tail_view_none(sift_partentry_is_tail_backed(e));
-		else
-			sift_part_tail_read_captured(rel, e, plan->manifest_version, tv);
+			continue;
+		}
+		sift_part_tail_read_captured(rel, e, plan->manifest_version, tv);
 		if (load_cddir)
+		{
+#ifdef SIFT_TESTING
+			plan_tail_hydrations += tv->tail_backed || tv->has_col_delta;
+#endif
 			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
+		}
 	}
 }
 
