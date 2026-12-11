@@ -279,7 +279,7 @@ jobs:
             "pg_arm_tests=" + ($parm.tests | tojson)
           ' <<<"$pg_entries" | tee -a "$GITHUB_OUTPUT"
 
-  # the syntax of every script, the portable core, the unit test builds, the map of areas against the tests, the workflows
+  # the syntax of every script, the portable core, the unit test builds, the bench self-tests (initdb), the map of areas against the tests, the workflows
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
     runs-on: ubuntu-24.04
@@ -299,7 +299,7 @@ jobs:
       - name: Install lint build dependencies
         run: |
           scripts/build/pgdg-repo.sh
-          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev ccache
 
       - name: Cache the lint compiler
         uses: actions/cache@v5
