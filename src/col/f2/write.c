@@ -986,7 +986,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);
 	if (custom)
-		sift_concurrent_validation_arm(info->heaprel);
+		sift_concurrent_validation_arm(info->heaprel, rel);
 	if (!info->report_progress)
 		SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_BULK_SETTLED);
 	return stats;

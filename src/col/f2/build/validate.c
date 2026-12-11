@@ -63,7 +63,7 @@ sift_f2_concurrent_build_scan(Relation heap, Relation index, TableScanDesc scan)
 		scan = sift_table_beginscan(heap, snapshot, 0, NULL);
 		scan->rs_flags |= SO_TEMP_SNAPSHOT;
 	}
-	sift_concurrent_validation_remember(heap, index, scan->rs_snapshot);
+	sift_concurrent_validation_remember(index, scan->rs_snapshot);
 	return scan;
 }
 
