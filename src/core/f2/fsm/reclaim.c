@@ -249,11 +249,20 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 		PG_TRY();
 		{
 			Page		root = BufferGetPage(rootbuf);
-			SiftFsmSlabDir dir = sift_fsm_dir_read(rel, root, NULL);
+			SiftFsmSlabDir dir;
 			SiftFsmMetaPageData *m = FSMM(root);
 			bool		lists_changed = false;
 			uint32		meta_free = m->meta_free_count;
 			FullTransactionId lag = quarantine_lag(c, m->quarantine_blocks);
+
+			if (new_hw == NULL && !relist &&
+				(m->quarantine_head == InvalidBlockNumber ||
+				 (sift_fsm_root_v2(root) && !xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))))
+			{
+				action = 1;
+				goto unlock_root;
+			}
+			dir = sift_fsm_dir_read(rel, root, NULL);
 			sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
 			for (Size i = 0; i < queue.n; i++)
 			{
@@ -362,6 +371,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				}
 			}
 			sift_fsm_dir_free(&dir);
+		unlock_root:
 			UnlockReleaseBuffer(rootbuf);
 		}
 		PG_CATCH();

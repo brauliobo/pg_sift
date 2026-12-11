@@ -27,6 +27,7 @@ static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
 static int mock_lock_count = 0;
 static int mock_xlog_finishes = 0;
+static int mock_queue_pages, mock_queue_reads;
 static XLogRecPtr mock_write_lsn;
 static uint64 mock_struct_floor;
 static int mock_buf0_releases = 0;
@@ -243,6 +244,8 @@ ReadBufferExtended(Relation reln pg_attribute_unused(), ForkNumber forkNum pg_at
 	if (blockNum == P_NEW)
 		return 1;
 	SIFT_CHECK(blockNum < MOCK_NBLOCKS);
+	if (blockNum >= 3 && blockNum < 3 + (BlockNumber) mock_queue_pages)
+		mock_queue_reads++;
 	return (Buffer) (blockNum + 1);
 }
 
@@ -980,6 +983,7 @@ main(void)
 	test_bridge_fence();
 	test_vacuum_read_subxact_and_aborts();
 	test_quarantine_backpressure();
+	test_pinned_quarantine_reads();
 	test_rotate_past_unmatured_head();
 	test_two_page_pinned_rotation_stops_on_wraparound();
 	test_sift_fsm_release_error_unwinds_block0();

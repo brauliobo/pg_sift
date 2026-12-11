@@ -215,3 +215,51 @@ test_struct_replay_batches(void)
 	mock_idx_rel.relpersistence = 0;
 	WalSndCtl->walsnds[0].pid = 0;
 }
+
+static void
+test_pinned_quarantine_reads(void)
+{
+	const int sizes[] = {1, 4};
+	const FullTransactionId pinned = FullTransactionIdFromEpochAndXid(0, 150);
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+
+	for (int i = 0; i < lengthof(sizes); i++)
+	{
+		const int pages = sizes[i];
+
+		setup_mock_fsm(200, 0, InvalidFullTransactionId);
+		sift_fsm_slab_add(root, 10, 16);
+		for (int k = 0; k < pages; k++)
+		{
+			Page q = mock_pages[3 + k].data;
+
+			sift_fsm_init_list_page(q, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED,
+									k + 1 < pages ? 4 + k : InvalidBlockNumber);
+			FSMP(q)->ext[0] = (SiftFsmExtent) {.start = 50 + 2 * k,.nblocks = 1,.safexid = pinned};
+			FSMP(q)->nentries = 1;
+			sift_fsm_list_seal(q);
+			SLABS(root)->slab[0].free[0] &= ~(UINT64CONST(1) << (k + 1));
+		}
+		FSMM(root)->quarantine_head = 3;
+		FSMM(root)->quarantine_tail = 2 + pages;
+		FSMM(root)->quarantine_extents = FSMM(root)->quarantine_blocks = pages;
+		FSMM(root)->meta_free_count -= pages;
+		FSMV2(root)->quarantine_min_safexid = pinned;
+		FSMV2(root)->quarantine_min_count = pages;
+		sift_fsm_root_seal(root);
+
+		mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+		mock_oldest_xid = pinned;
+		mock_queue_pages = pages;
+		mock_queue_reads = 0;
+		SIFT_CHECK(sift_fsm_reclaim(&mock_rel) == 0);
+		SIFT_CHECK(FSMM(root)->quarantine_blocks == pages && sift_fsm_root_reusable(FSMM(root)) == 0);
+		printf("pinned MVCC queue with %d page(s): %d page visits\n", pages, mock_queue_reads);
+		SIFT_CHECKF(mock_queue_reads == 0, "pinned MVCC queue must not be walked");
+
+		mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 151);
+		SIFT_CHECK(sift_fsm_reclaim(&mock_rel) == pages);
+		SIFT_CHECK(FSMM(root)->quarantine_blocks == 0 && sift_fsm_root_reusable(FSMM(root)) == pages);
+		mock_queue_pages = 0;
+	}
+}
