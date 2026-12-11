@@ -104,6 +104,7 @@ SQL
 	G=$((7100 + offset * 100))
 	H=$((7150 + offset * 100))
 	waiting() { sql "$mode" "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '$1%' AND wait_event_type = 'Lock' AND wait_event = '$2'"; }
+	flush_waiting() { sql "$mode" "SELECT count(*) FROM sift.locks l JOIN pg_stat_activity a USING (pid) WHERE a.query LIKE '$1%' AND l.kind = 'slab flush' AND NOT l.granted"; }
 	rm -f "$D/del.rc" "$D/flush.rc" "$D/del.out" "$D/flush.out" "$D/gate.out"
 	sess_open "$mode" gate
 	sess_say gate "SELECT pg_advisory_lock($((G + 15))), pg_advisory_lock($((H + 25))); \\echo held"
@@ -118,7 +119,7 @@ SQL
 	wait_for "[[ \$(waiting 'SELECT sift._test_f2_slab_flush' advisory) == 1 ]]" 30 || bail "$mode concurrent hot flush did not reach SIFT_F2_GATE_HOT_FLUSH"
 	sess_say gate "SELECT pg_advisory_unlock($((G + 15)));"
 	check "$mode: forced delete waits on flush lock when concurrent hot flush moved the directory" \
-		wait_for "[[ \$(waiting 'DELETE FROM hot_flush_race' page) == 1 ]]" 30
+		wait_for "[[ \$(flush_waiting 'DELETE FROM hot_flush_race') == 1 ]]" 30
 	sess_say gate "SELECT pg_advisory_unlock($((H + 25)));"
 	wait_for "[[ -f '$D/del.rc' && -f '$D/flush.rc' ]]" 60 || bail "$mode forced delete or hot flush did not finish"
 	sess_close gate
