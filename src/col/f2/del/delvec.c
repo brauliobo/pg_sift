@@ -7,6 +7,9 @@
 #include "access/xact.h"
 #include "storage/predicate.h"
 #include "storage/procarray.h"
+#ifdef SIFT_TESTING
+#include "utils/array.h"
+#endif
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -20,6 +23,21 @@
 #include "core/page_io.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
+
+#ifdef SIFT_TESTING
+static uint64 dv_image_walks;
+uint64 sift_test_dv_appended;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_dv_counters);
+Datum
+sift_test_f2_dv_counters(PG_FUNCTION_ARGS)
+{
+	Datum counters[] = {Int64GetDatum(dv_image_walks), Int64GetDatum(sift_test_dv_appended)};
+
+	dv_image_walks = sift_test_dv_appended = 0;
+	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(counters, lengthof(counters), INT8OID));
+}
+#endif
 
 typedef struct Tup
 {
@@ -714,6 +732,9 @@ sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule
 	SiftDvWalk	w;
 	SiftDvGran	g;
 
+#ifdef SIFT_TESTING
+	dv_image_walks++;
+#endif
 	sift_dv_walk_begin(&w, rel, desc, granule_rows);
 	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
 	img->bytes = w.bytes;

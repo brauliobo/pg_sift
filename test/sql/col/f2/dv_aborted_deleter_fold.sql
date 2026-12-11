@@ -40,3 +40,68 @@ DROP TABLE t;
 DROP FUNCTION del_next(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
+
+CREATE EXTENSION pg_sift_test CASCADE;
+SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=64';
+SET maintenance_work_mem = '2MB';
+SET max_parallel_maintenance_workers = 0;
+\pset format unaligned
+
+CREATE FUNCTION pg_temp.dv_counters() RETURNS bigint[] LANGUAGE C AS 'pg_sift', 'sift_test_f2_dv_counters';
+CREATE FUNCTION pg_temp.parity(t regclass, OUT index_rows bigint, OUT heap_rows int, OUT same bool)
+LANGUAGE plpgsql SET enable_indexscan = off SET enable_indexonlyscan = off AS $$
+DECLARE
+	q text := format('SELECT ARRAY(SELECT id FROM %s WHERE id > 0)', t);
+	j jsonb;
+	i int[];
+	h int[];
+BEGIN
+	SET LOCAL enable_seqscan = off;
+	SET LOCAL enable_bitmapscan = on;
+	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON) ' || q INTO j;
+	SELECT (n->>'Actual Rows')::numeric INTO STRICT index_rows
+	FROM jsonb_path_query(j, 'strict $.** ? (@."Node Type" == "Bitmap Index Scan")') n;
+	EXECUTE q INTO i;
+	SET LOCAL enable_seqscan = on;
+	SET LOCAL enable_bitmapscan = off;
+	EXECUTE q INTO h;
+	heap_rows := cardinality(h);
+	same := NOT EXISTS (SELECT unnest(i) EXCEPT ALL SELECT unnest(h))
+	    AND NOT EXISTS (SELECT unnest(h) EXCEPT ALL SELECT unnest(i));
+END $$;
+
+CREATE TABLE tail_small (id int);
+CREATE TABLE tail_large (id int);
+INSERT INTO tail_small SELECT generate_series(1, 4096);
+INSERT INTO tail_large SELECT generate_series(1, 8192);
+CREATE INDEX tail_small_idx ON tail_small USING sift_col (id) WITH (key_order = 'id', track_changes = 'ctid');
+CREATE INDEX tail_large_idx ON tail_large USING sift_col (id) WITH (key_order = 'id', track_changes = 'ctid');
+
+-- Seed one unsettled vector per part. VACUUM sends the untracked deletes to the unlocked bulk prepare.
+DELETE FROM tail_small WHERE id <= 64;
+DELETE FROM tail_large WHERE id <= 64;
+SELECT * FROM pg_temp.parity('tail_small');
+SELECT * FROM pg_temp.parity('tail_large');
+ALTER INDEX tail_small_idx SET (track_changes = 'off');
+ALTER INDEX tail_large_idx SET (track_changes = 'off');
+SELECT pg_temp.dv_counters() AS seed \gset
+DELETE FROM tail_small WHERE id BETWEEN 65 AND 1600;
+VACUUM (INDEX_CLEANUP ON) tail_small;
+SELECT c[1] AS walks, c[2] AS appended FROM pg_temp.dv_counters() c;
+DELETE FROM tail_large WHERE id BETWEEN 65 AND 3136;
+VACUUM (INDEX_CLEANUP ON) tail_large;
+SELECT c[1] AS walks, c[2] AS appended FROM pg_temp.dv_counters() c;
+SELECT * FROM pg_temp.parity('tail_small');
+SELECT * FROM pg_temp.parity('tail_large');
+
+SELECT i, c.done
+FROM (VALUES ('tail_small_idx'::regclass), ('tail_large_idx'::regclass)) v(i), LATERAL sift._test_f2_compact(i, 1, NULL,
+	(SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts(i, 1, NULL))) c;
+SELECT * FROM pg_temp.parity('tail_small');
+SELECT * FROM pg_temp.parity('tail_large');
+
+DROP TABLE tail_small, tail_large;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

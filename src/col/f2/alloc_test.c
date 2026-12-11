@@ -761,15 +761,18 @@ sift_test_f2_dv_append(PG_FUNCTION_ARGS)
 	const SiftPart *part = sift_part_open_desc(rel, d, entry.part_id);
 	const uint16 *rows = f2t_dir_rows(rel, part);
 	const SiftDvMark mark = {.granule = granule,.row = row};
-	bool unaborted, appended;
+	bool unaborted;
 
 	if (d->dv_blk == InvalidBlockNumber || granule >= part->hdr.ngranules || row >= rows[granule])
 		elog(ERROR, "a deletion vector and valid row ordinal are required");
 	const SiftDvImage *image = sift_dv_image_read(rel, d, rows, &unaborted);
 
-	appended = !unaborted && sift_dv_append_delta(rel, d, image, &mark, 1);
+	SiftDvAppend *append = unaborted ? NULL : sift_dv_prepare_delta(rel, d, image, &mark, 1, CurrentMemoryContext);
+
+	if (append != NULL)
+		sift_dv_write_delta(rel, d, append);
 	index_close(rel, NoLock);
-	PG_RETURN_BOOL(appended);
+	PG_RETURN_BOOL(append != NULL);
 }
 
 Datum

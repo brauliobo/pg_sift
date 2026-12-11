@@ -748,7 +748,7 @@ run_c13_multi_extent(void *arg)
 		SiftDvImage *img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
 		SiftDvMark	mk = {.granule = 0, .row = SIFT_GRANULE_ROWS - 1, .xmax = 999, .cmax = 0};
 
-		SIFT_CHECK(!sift_dv_append_delta(&fake_rel, &desc, img, &mk, 1));
+		SIFT_CHECK(sift_dv_prepare_delta(&fake_rel, &desc, img, &mk, 1, CurrentMemoryContext) == NULL);
 	}
 	pfree(bytes);
 }

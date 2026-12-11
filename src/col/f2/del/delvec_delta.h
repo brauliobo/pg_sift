@@ -249,7 +249,13 @@ sift_dvd_part_takes(const SiftPartDesc *d)
 	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && d->ndead > 0;
 }
 
-extern bool sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img, const SiftDvMark *marks, int n);
+typedef struct SiftDvAppend SiftDvAppend;
+extern SiftDvAppend *sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img,
+									  const SiftDvMark *marks, int n, MemoryContext cx);
+extern void sift_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *append);
+#ifdef SIFT_TESTING
+extern uint64 sift_test_dv_appended;
+#endif
 
 /* A vector as its stream (sift_dvd_serialize, sift_dvb_finish) and the generation its pages carry */
 typedef struct SiftDvStream

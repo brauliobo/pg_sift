@@ -386,8 +386,10 @@ run_delta_gran65536(void *arg)
 
 	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
 	nregistered = 0;
-	SIFT_CHECKF(sift_dv_append_delta(&fake_rel, &desc, img, marks, lengthof(marks)),
-				"sift_dv_append_delta failed for granule 65536");
+	SiftDvAppend *append = sift_dv_prepare_delta(&fake_rel, &desc, img, marks, lengthof(marks), CurrentMemoryContext);
+	SIFT_CHECK(append != NULL);
+	sift_dv_write_delta(&fake_rel, &desc, append);
+	pfree(append);
 	SIFT_CHECKF(registered[nregistered - 1] == (Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1),
 				"the header page must be the last page of the append record so replay never shows it before its tail");
 
@@ -457,7 +459,10 @@ run_delta_spans_pages(void *arg)
 		sift_page_init_part(BufferGetPage((Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1 + p)), SIFT_PT_DELVEC, desc.dv_gen, 1);
 	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
 	nregistered = 0;
-	SIFT_CHECKF(sift_dv_append_delta(&fake_rel, &desc, img, marks, n), "the append of %d marks did not fit 4 pages", n);
+	SiftDvAppend *append = sift_dv_prepare_delta(&fake_rel, &desc, img, marks, n, CurrentMemoryContext);
+	SIFT_CHECK(append != NULL);
+	sift_dv_write_delta(&fake_rel, &desc, append);
+	pfree(append);
 	SIFT_CHECKF(nregistered == 3, "%d pages in the append record, want 3", nregistered);
 	SIFT_CHECKF(registered[nregistered - 1] == (Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1), "the header page is not last in the record");
 	got = sift_dv_read(&fake_rel, &desc, 1, grows);

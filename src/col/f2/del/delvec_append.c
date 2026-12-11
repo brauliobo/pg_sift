@@ -7,6 +7,13 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 
+struct SiftDvAppend
+{
+	SiftDvHeaderData header;
+	uint32		oldlen;
+	char		tail[FLEXIBLE_ARRAY_MEMBER];
+};
+
 static int
 mark_cmp(const void *a, const void *b)
 {
@@ -45,8 +52,6 @@ encode_chunks(StringInfo out, SiftDvHeaderData *h, SiftDvMark *marks, int n, uin
 	uint8 seen[SIFT_DV_BITMAP_BYTES];
 	uint32 granule = UINT32_MAX;
 
-	if ((uint64) n * sizeof(uint16) > room)
-		return false;
 	qsort(marks, n, sizeof(*marks), mark_cmp);
 	for (int from = 0; from < n;)
 	{
@@ -108,9 +113,11 @@ tail_page(Relation rel, SiftXlog *x, const SiftPartDesc *d, uint32 p)
 	return sift_xlog_register(x, buf, 0);
 }
 
-static void
-append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uint32 oldlen, const StringInfoData *tail)
+void
+sift_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *append)
 {
+	const SiftDvHeaderData *h = &append->header;
+	const uint32 oldlen = append->oldlen;
 	SiftXlog	x = sift_xlog_start(rel);
 	const uint32 first = SIFT_PAYLOAD_PAGE(oldlen);
 	const uint32 last = SIFT_PAYLOAD_PAGE(h->stream_len - 1);
@@ -124,6 +131,9 @@ append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uin
 	root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
 	sift_page_expect(rel, BufferGetPage(root), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 	Assert(((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(root)))->stream_len == oldlen);
+#ifdef SIFT_TESTING
+	const uint64 added = h->ndead_total - ((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(root)))->ndead_total;
+#endif
 	head = sift_xlog_register(&x, root, 0);
 	memcpy(SiftPageGetData(head), h, sizeof(*h));
 	if (first == 0)
@@ -134,15 +144,19 @@ append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uin
 		uint32		n = Min(h->stream_len - pos, SIFT_PAGE_PAYLOAD - off);
 		Page		at = pages[SIFT_PAYLOAD_PAGE(pos) - first];
 
-		memcpy(SiftPageGetData(at) + off, tail->data + pos - oldlen, n);
+		memcpy(SiftPageGetData(at) + off, append->tail + pos - oldlen, n);
 		SiftPageSetUsed(at, off + n);
 		pos += n;
 	}
 	sift_xlog_done(&x);
+#ifdef SIFT_TESTING
+	sift_test_dv_appended += added;
+#endif
 }
 
-bool
-sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img, const SiftDvMark *marks, int n)
+SiftDvAppend *
+sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img,
+					  const SiftDvMark *marks, int n, MemoryContext cx)
 {
 	const SiftDvHeaderData *base = sift_dv_image_header(img);
 	SiftDvHeaderData h = *base;
@@ -152,14 +166,15 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	const uint32 pad = (uint32) (INTALIGN((uint64) oldlen) - oldlen);
 	StringInfoData tail;
 	SiftDvMark *sorted;
+	SiftDvAppend *append;
 	bool fits;
 
 	if (d->dv_nblocks > SIFT_FSM_MAX_EXTENT)
-		return false;
+		return NULL;
 	if ((uint64) d->dv_blk + d->dv_nblocks > InvalidBlockNumber)
 		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector extent at block %u is outside the relation.", d->dv_blk);
 	if ((uint64) oldlen + pad + (uint64) n * sizeof(uint16) > limit)
-		return false;
+		return NULL;
 	initStringInfo(&tail);
 	appendBinaryStringInfo(&tail, "\0\0\0", pad);
 	sorted = memcpy(palloc(n * sizeof(*sorted)), marks, n * sizeof(*sorted));
@@ -168,7 +183,7 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	if (!fits)
 	{
 		pfree(tail.data);
-		return false;
+		return NULL;
 	}
 	h.ndead_total += n;
 	h.stream_len += tail.len;
@@ -184,9 +199,12 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 		h.crc32c = sift_dvd_base_crc(bytes, h.pad);
 		pfree(bytes);
 	}
-	append_pages(rel, d, &h, oldlen, &tail);
+	append = MemoryContextAlloc(cx, offsetof(SiftDvAppend, tail) + tail.len);
+	append->header = h;
+	append->oldlen = oldlen;
+	memcpy(append->tail, tail.data, tail.len);
 	pfree(tail.data);
-	return true;
+	return append;
 }
 
 bool

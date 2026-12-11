@@ -477,15 +477,10 @@ unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, const bo
 
 typedef struct LockfreePartWork
 {
-	SiftPartDesc orig;
 	SiftPartDesc out;
-	Marks		mk;
-	uint16	   *grows;
-	uint32		ngranules;
+	SiftDvAppend *append;
 	uint32		orig_stream_len;
 	bool		has_marks;
-	bool		can_append;
-	bool		stream_written;
 } LockfreePartWork;
 
 static void
@@ -589,7 +584,9 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		SiftPartDesc *d = &parts[p];
 		SiftPart   *part;
 		SiftGranuleDesc *dir;
+		Marks		mk = {.cx = part_cx};
 		const SiftDvImage *dead_rows = NULL;
+		uint16	   *grows;
 		bool		unaborted = false;
 
 		CHECK_FOR_INTERRUPTS();
@@ -598,30 +595,24 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		outer = MemoryContextSwitchTo(part_cx);
 		part = sift_part_open_desc(rel, d, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
-		work[p].orig = *d;
-		work[p].ngranules = part->hdr.ngranules;
-		work[p].grows = memcpy(MemoryContextAlloc(GetMemoryChunkContext(work), Max(part->hdr.ngranules, 1) * sizeof(uint16)),
-							   granule_rows(dir, part->hdr.ngranules), Max(part->hdr.ngranules, 1) * sizeof(uint16));
-		work[p].mk.cx = GetMemoryChunkContext(work);
+		grows = granule_rows(dir, part->hdr.ngranules);
 		if (d->dv_blk != InvalidBlockNumber)
+			dead_rows = sift_dv_image_read(rel, d, grows, &unaborted);
+		locate_ordered(rel, part, dir, &cs, done, remaining, &mk, dead_rows, rm);
+		if (mk.n > 0)
 		{
-			work[p].orig_stream_len = sift_dv_stream_len(rel, d->dv_blk);
-			dead_rows = sift_dv_image_read(rel, d, work[p].grows, &unaborted);
-		}
-		locate_ordered(rel, part, dir, &cs, done, remaining, &work[p].mk, dead_rows, rm);
-		if (work[p].mk.n > 0)
-		{
-			work[p].has_marks = true;
-			if (!unaborted && sift_dvd_part_takes(d) && dead_rows != NULL && work[p].mk.n <= SIFT_DV_DELTA_MAX_MARKS)
-				work[p].can_append = true;
-			else
-			{
-				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &work[p].mk, part->hdr.ngranules, work[p].grows,
-								&gen, &gen_end, (uint64) (nparts - p), guard, &work[p].out);
-				work[p].stream_written = true;
-			}
-			resolved += work[p].mk.n;
-			remaining -= work[p].mk.n;
+			LockfreePartWork *w = &work[p];
+
+			w->has_marks = true;
+			if (dead_rows != NULL)
+				w->orig_stream_len = sift_dv_image_header(dead_rows)->stream_len;
+			if (!unaborted && sift_dvd_part_takes(d))
+				w->append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, outer);
+			if (w->append == NULL)
+				write_merged_dv(rel, (uint32) part_id, d, dead_rows, &mk, part->hdr.ngranules, grows,
+								&gen, &gen_end, (uint64) (nparts - p), guard, &w->out);
+			resolved += mk.n;
+			remaining -= mk.n;
 		}
 		MemoryContextSwitchTo(outer);
 		(void) sift_mem_used(mem);
@@ -646,8 +637,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		now_entry.flags != entry.flags || sift_part_appends(&rel->rd_locator, (uint32) part_id) != cd_appends)
 		raced = true;
 	for (int p = 0; !raced && p < nparts; p++)
-		if (work[p].has_marks && work[p].orig.dv_blk != InvalidBlockNumber &&
-			sift_dv_stream_len(rel, work[p].orig.dv_blk) != work[p].orig_stream_len)
+		if (work[p].orig_stream_len != 0 && sift_dv_stream_len(rel, parts[p].dv_blk) != work[p].orig_stream_len)
 			raced = true;
 	if (raced)
 	{
@@ -666,28 +656,18 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		if (!w->has_marks)
 			continue;
 		sift_derived_request_for_base_part(rel, part_id, d->level > 0);
-		if (w->can_append)
+		if (w->append != NULL)
 		{
-			bool		unaborted = false;
-			const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
+			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
 
-			if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
+			sift_dv_write_delta(rel, d, w->append);
+			if ((d->flags & flags) != flags)
 			{
-				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
-
-				if ((d->flags & flags) != flags)
-				{
-					updated[nupdated] = *d;
-					updated[nupdated++].flags |= flags;
-				}
-				continue;
+				updated[nupdated] = *d;
+				updated[nupdated++].flags |= flags;
 			}
-			write_merged_dv(rel, (uint32) part_id, d, img, &w->mk, w->ngranules, w->grows, &gen, &gen_end,
-							(uint64) (nparts - p), guard, &updated[nupdated++]);
-			w->stream_written = true;
-			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 		}
-		else if (w->stream_written)
+		else
 		{
 			updated[nupdated++] = w->out;
 			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
@@ -799,6 +779,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			SiftGranuleDesc *dir;
 			Marks		mk = {.cx = part_cx};
 			const SiftDvImage *dead_rows = NULL;
+			SiftDvAppend *append = NULL;
 			uint16	   *grows;
 			bool		unaborted = false;
 
@@ -812,10 +793,13 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			if (d->dv_blk != InvalidBlockNumber)
 				dead_rows = sift_dv_image_read(rel, d, grows, &unaborted);
 			locate_ordered(rel, part, dir, &cs, done, remaining, &mk, dead_rows, rm);
-			if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d) && dead_rows != NULL && sift_dv_append_delta(rel, d, dead_rows, mk.v, mk.n))
+			if (mk.n > 0 && !unaborted && sift_dvd_part_takes(d))
+				append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, part_cx);
+			if (append != NULL)
 			{
 				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
 
+				sift_dv_write_delta(rel, d, append);
 				if ((d->flags & flags) != flags) { updated[nupdated] = *d; updated[nupdated++].flags |= flags; }
 			}
 			else if (mk.n > 0)
