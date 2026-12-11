@@ -23,6 +23,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
+#include "core/visibility/visibility.h"
 #include "core/xid_cache.h"
 
 /* An array of n of width bytes, as many as the deletes of a bulk delete or of the adoption of a compaction, which are more than one allocation holds */
@@ -439,28 +440,32 @@ granule_rows(const SiftGranuleDesc *dir, uint32 ng)
 }
 
 /* An index that CREATE INDEX CONCURRENTLY has not made valid yet is still given the rows the heap showed its validation: a delete that names a row it has not inserted is kept for it, not dropped as the delete of a row compacted away */
-/* A record whose deleter aborted deletes nothing: it goes, so that a later delete of the same row is the one that marks it */
+/* The records whose deleter aborted go: they delete nothing, and a later delete of the same row is the one that marks it. Which deleters of the others run is noted in running before the index is read: the read does not see where a running deleter's own update moved its row (a column delta remap), and a deleter that commits during the read still waits for the next fold */
 static int
-drop_aborted(SiftPendDelRec *recs, int n)
+drop_aborted(SiftPendDelRec *recs, int n, bool **running)
 {
 	SiftXidHorizonCache hc;
 	int			out = 0;
+
+	*running = del_array(n, sizeof(bool), 0);
 	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
 	for (int i = 0; i < n; i++)
-		if (!TransactionIdIsNormal(recs[i].xmax) || sift_xid_horizon_status(&hc, recs[i].xmax) != SIFT_H_ABORTED)
-			recs[out++] = recs[i];
+	{
+		SiftHorizonStatus st = TransactionIdIsNormal(recs[i].xmax) ? sift_xid_horizon_status(&hc, recs[i].xmax) : SIFT_H_COMMITTED_OLD;
+
+		if (st != SIFT_H_ABORTED) { (*running)[out] = st == SIFT_H_RUNNING; recs[out++] = recs[i]; }
+	}
 	return out;
 }
 
 /*
  * The deletes whose row no part holds that wait in the pending buffer, in *out: those of an index CREATE INDEX CONCURRENTLY has not made valid yet, which is still given rows, and those whose
- * deleter is running, whose row is in a part its writer has not published yet. The others have nothing left to do: their row was compacted away with its part, or its inserter aborted
+ * deleter ran when the index was read, whose row is in a part its writer has not published yet. The others have nothing left to do: their row was compacted away with its part, or its inserter aborted
  */
 static int
-unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, uint16 wait, bool budget_spent, SiftPendDelRec **out)
+unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, const bool *running, uint16 wait, bool budget_spent, SiftPendDelRec **out)
 {
 	bool		keep_all = budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
-	SiftXidHorizonCache hc;
 	int			nun = 0,
 				k = 0;
 
@@ -468,10 +473,9 @@ unresolved_waiting(const SiftPendDelRec *recs, int n, const bool *done, uint16 w
 		nun += !done[i];
 	if (nun == 0)
 		return 0;
-	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
 	*out = del_array(nun, sizeof(SiftPendDelRec), 0);
 	for (int i = 0; i < n; i++)
-		if (!done[i] && (keep_all || (TransactionIdIsNormal(recs[i].xmax) && sift_xid_horizon_status(&hc, recs[i].xmax) == SIFT_H_RUNNING)))
+		if (!done[i] && (keep_all || running[i]))
 			(*out)[k++] = recs[i];
 	return k;
 }
@@ -561,7 +565,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	SiftPartDesc *parts, *updated;
 	int			nparts, n, nkeep, nwaiting, nupdated = 0, nrel = 0, resolved = 0, remaining = 0;
 	SiftPendDelRec *recs, *keep, *waiting = NULL;
-	bool	   *done, raced = false;
+	bool	   *done, *running, raced = false;
 	CandSet		cs;
 	SiftU64Set	remapped;
 	SiftCdRemapMap *rm;
@@ -571,12 +575,12 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
 	MemoryContext part_cx;
 
-	if (!lockfree_view(rel, part_id, key_lo, fold, &entry, &tv, &parts, &nparts, &rm, &cd_appends))
-		return false;
 	(void) spec;
 	recs = del_array(Max(n_in, 1), sizeof(SiftPendDelRec), 0);
 	if (n_in > 0) memcpy(recs, recs_in, n_in * sizeof(SiftPendDelRec));
-	n = drop_aborted(recs, sift_pend_del_unpair(recs, n_in, 0, &keep, &nkeep));
+	n = drop_aborted(recs, sift_pend_del_unpair(recs, n_in, 0, &keep, &nkeep), &running);
+	if (!lockfree_view(rel, part_id, key_lo, fold, &entry, &tv, &parts, &nparts, &rm, &cd_appends))
+		return false;
 	done = del_array(Max(n, 1), sizeof(bool), MCXT_ALLOC_ZERO);
 	cs = cand_set(recs, n);
 	work = palloc0(Max(nparts, 1) * sizeof(LockfreePartWork));
@@ -633,7 +637,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	sift_cd_remap_free(rm);
 	uint16 wait = sift_pend_del_wait_reason(rel, false);
 
-	nwaiting = unresolved_waiting(recs, n, done, wait, false, &waiting);
+	nwaiting = unresolved_waiting(recs, n, done, running, wait, false, &waiting);
 
 	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO: what was read without it is validated under it, so the reclaim is let back in first */
 	sift_horizon_vacuum_read_end(rel);
@@ -726,7 +730,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	const uint64 budget = budgeted ? sift_f2_step_budget() : 0;
 	BlockNumber settled = InvalidBlockNumber, *pend_pages = NULL, *settled_pages = NULL;
 	SiftPendDelRec *recs, *keep, *waiting = NULL, *pend = NULL;
-	bool	   *done, slab_busy = false;
+	bool	   *done, *running, slab_busy = false;
 	CandSet		cs;
 	SiftU64Set	remapped;
 	uint64		gen = 0,
@@ -763,7 +767,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 		recs = del_array((Size) n_in + npend, sizeof(SiftPendDelRec), 0);
 		if (npend > 0) memcpy(recs, pend, npend * sizeof(SiftPendDelRec));
 		if (n_in > 0) memcpy(recs + npend, recs_in, n_in * sizeof(SiftPendDelRec));
-		n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep));
+		n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep), &running);
 		nsettle = fold ? nkeep : 0;
 		npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold && nsettled_pages == 0 ? npend_pages : 0, nsettle, &nin_recs);
 		v_pend_base = npin > 0 ? pend_pages[npin - 1] : settled;
@@ -830,7 +834,8 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 		sift_u64_set_free(&remapped); sift_cd_remap_free(rm);
 		uint16 wait = sift_pend_del_wait_reason(rel, slab_busy);
 
-		nwaiting = unresolved_waiting(recs, n, done, wait, budgeted && sift_maint_step_spent(budget), &waiting);
+		SIFT_DEL_FOLD_GATE();
+		nwaiting = unresolved_waiting(recs, n, done, running, wait, budgeted && sift_maint_step_spent(budget), &waiting);
 		e.update_parts = updated; e.nupdate = nupdated;
 		if (fold)
 		{

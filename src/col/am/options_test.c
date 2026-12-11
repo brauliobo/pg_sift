@@ -15,6 +15,7 @@
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/point.h"
 #include "col/f1/seg/seg.h"
+#include "col/f2/del/delete.h"
 #include "col/leafshm.h"
 #include "col/scope/scope.h"
 #include "core/f1/lane.h"
@@ -65,6 +66,8 @@ static const SiftTestBoolGuc col_bool_gucs[] = {
 	{"sift.test_col_auto_connect", "Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &sift_col_auto_connect, true},
 };
 
+int			sift_test_col_del_fold_gate = 0;
+
 static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_col_rollup_panic", "Testing: the rollup refresh worker PANICs after it wrote the new segment, before it replaces the old one (1 = yes). Set it in postgresql.conf: the worker reads no session setting.", &sift_test_col_rollup_panic, 0, 0, 1, 0, NULL, true},
 	{"sift.test_col_merge_error", "Testing: a column merge (promotion excepted) fails after it wrote the new segment, before it replaces the old ones: 1 = with an error, 2 = as a worker that the operator shut down.", &sift_test_col_merge_error, 0, 0, 2},
@@ -78,6 +81,7 @@ static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_col_open_gate", "Testing: a column scan waits, right after it read the directory, for the advisory lock of this number (0 = no gate).", &sift_test_col_open_gate},
 	{"sift.test_col_track_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number before it asks for anything of the table (0 = no gate).", &sift_test_col_track_gate},
 	{"sift.test_col_track_decided_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number after it decided whether the table may be asked for the stronger lock, and before it acts on that (0 = no gate).", &sift_test_col_track_decided_gate},
+	{"sift.test_col_del_fold_gate", "Testing: a locked fold of the pending deletes of a sift_col index waits for the advisory lock of this number after it located their rows, before it decides which deletes found none wait (0 = no gate).", &sift_test_col_del_fold_gate},
 	{"sift.test_col_dict_shared", "Testing: the dictionaries shared between backends (col/dictshm.c): 0 = as built, 1 = every dictionary shared, 2 = the table cannot be had.", &sift_test_col_dict_shared, 0, 0, 2},
 	{"sift.test_col_cut_record", "Testing: a segment cut by a key is written without the record of its cut (1: with the flag of the cut, as before SIFT_SEG_CUTREC; 2: without it, as 4.3 and older).", &sift_test_col_cut_record, 0, 0, 2},
 	{"sift.test_col_gorder_ends", "Testing: the entries a block of the ends only keeps at each end (0: 4096).", &sift_test_col_gorder_ends, 0, 0, SIFT_CGORD_ENDS},
