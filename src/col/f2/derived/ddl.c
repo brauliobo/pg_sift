@@ -193,7 +193,7 @@ sync_table_partition(RangeVar *name, bool attaching)
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 		if (sift_am_oid_is_derived(sift_relid_relam(indexoid)))
 		{
-			Relation    index = index_open(indexoid, NoLock);
+			Relation    index = index_open(indexoid, AccessShareLock);
 
 			if (attaching && index->rd_rel->relispartition)
 			{
