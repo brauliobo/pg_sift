@@ -1090,6 +1090,7 @@ col/f2/vacuum/int.h
 col/f2/vacuum/maint.c
 col/f2/vacuum/run.c
 col/f2/vacuum/run.h
+col/f2/vacuum/seal.c
 col/f2/vacuum/vm.c
 col/f2/vacuum/vm.h
 col/f2/view.c

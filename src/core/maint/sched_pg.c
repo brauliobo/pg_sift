@@ -657,6 +657,46 @@ sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor
 	sift_maint_end(table);
 }
 
+static SiftMaintTailSlot *
+tail_slot(Oid db, Oid rel)
+{
+	for (int i = 0; i < SIFT_MAINT_TAIL_CURSORS; i++)
+		if (table->tail[i].rel == rel && table->tail[i].db == db)
+			return &table->tail[i];
+	return NULL;
+}
+
+SiftTailCursor
+sift_maint_tail_cursor(Oid rel)
+{
+	SiftTailCursor cursor = {0};
+	SiftMaintTailSlot *slot;
+
+	if (sift_maint_table() == NULL)
+		return cursor;
+	sift_maint_begin(table);
+	if ((slot = tail_slot(MyDatabaseId, rel)) != NULL)
+		cursor = slot->cursor;
+	sift_maint_end(table);
+	return cursor;
+}
+
+void
+sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor)
+{
+	const bool	running = cursor->key[0] != 0 || cursor->progress || cursor->stalls > 0;
+	SiftMaintTailSlot *slot;
+
+	if (sift_maint_table() == NULL)
+		return;
+	sift_maint_begin(table);
+	if ((slot = tail_slot(MyDatabaseId, rel)) == NULL && running && (slot = tail_slot(InvalidOid, InvalidOid)) == NULL)
+		slot = &table->tail[SIFT_RING_SLOT(table->tail_next, SIFT_MAINT_TAIL_CURSORS)];
+	if (slot != NULL)
+		*slot = running ? (SiftMaintTailSlot) {.db = MyDatabaseId,.rel = rel,.cursor = *cursor} : (SiftMaintTailSlot) {0};
+	sift_maint_end(table);
+}
+
 void
 sift_maint_skip(SiftMaintSkip why)
 {

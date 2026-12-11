@@ -27,7 +27,8 @@ manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts 
 manifest-unbounded	src/col/f2/tier/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/maint.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/vacuum/run.c	3	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/vacuum/run.c	2	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/vacuum/seal.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation

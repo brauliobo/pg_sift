@@ -311,7 +311,8 @@ same
 (1 row)
 DROP TABLE events_oltp;
 RESET sift.test_limits;
--- 4f. A relocation step scans a bounded window even when reusable space lets it move data.
+-- 4f. Cold partitions add no relocation or packing work after compacting one partition, and a relocation step scans a
+-- bounded window even when reusable space lets it move data.
 SET maintenance_work_mem = '64MB';
 CREATE FUNCTION pg_temp.shared_buffers(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE plan json;
@@ -321,18 +322,19 @@ BEGIN
 	       (plan->0->'Plan'->>'Shared Read Blocks')::bigint;
 END
 $$;
-CREATE TEMP TABLE tail_io (
-	partitions int, scan_buffers bigint, scan_lists bigint, relocate_buffers bigint, pack_buffers bigint, clean boolean
-);
+CREATE TEMP TABLE tail_io (partitions int, relocate_buffers bigint, pack_buffers bigint, no_moves boolean, scan_buffers bigint,
+	scan_lists bigint, clean boolean);
 CREATE PROCEDURE pg_temp.measure_tail_io(partitions int) LANGUAGE plpgsql AS $$
 DECLARE part record;
         hole record;
         pin record;
         reader refcursor;
-        scan_buffers bigint;
-        scan_lists bigint;
+        bytes_before bigint;
         relocate_buffers bigint;
         pack_buffers bigint;
+        no_moves boolean;
+        scan_buffers bigint;
+        scan_lists bigint;
 BEGIN
 	CREATE TABLE items (id int PRIMARY KEY, k int NOT NULL, value int NOT NULL, label text NOT NULL)
 		WITH (autovacuum_enabled = false);
@@ -357,6 +359,14 @@ BEGIN
 		(SELECT array_agg(part_gen) FROM sift._test_f2_parts('items_idx', part.part_id, part.key_lo)));
 	COMMIT;
 
+	bytes_before := pg_relation_size('items_idx');
+	PERFORM sift._test_f2_compact_stats(true);
+	relocate_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx')$q$);
+	pack_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_pack_tails('items_idx')$q$);
+	SELECT pg_relation_size('items_idx') = bytes_before AND rewrite_calls = 0 AND pack_parts_packed = 0 INTO no_moves
+	FROM sift._test_f2_compact_stats();
+	COMMIT;
+
 	PERFORM sift._test_f2_release('items_idx', hole.start, hole.nblocks_out, 'old');
 	PERFORM sift._test_f2_reclaim('items_idx');
 	COMMIT;
@@ -376,10 +386,8 @@ BEGIN
 	PERFORM sift._test_f2_release('items_idx', pin.start, pin.nblocks_out, 'old');
 	COMMIT;
 
-	relocate_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_tail_relocate('items_idx', true)$q$);
-	pack_buffers := pg_temp.shared_buffers($q$SELECT sift._test_f2_pack_tails('items_idx')$q$);
 	INSERT INTO tail_io
-	SELECT partitions, scan_buffers, scan_lists, relocate_buffers, pack_buffers,
+	SELECT partitions, relocate_buffers, pack_buffers, no_moves, scan_buffers, scan_lists,
 	       NOT EXISTS (SELECT FROM sift.check('items_idx', true));
 	DROP TABLE items;
 END
@@ -387,19 +395,20 @@ $$;
 CALL pg_temp.measure_tail_io(4);
 CALL pg_temp.measure_tail_io(16);
 CALL pg_temp.measure_tail_io(64);
-SELECT bool_and(relocate_buffers BETWEEN 1 AND (64 * 1024 * 1024 / current_setting('block_size')::int)) AS relocate_bounded,
-       min(scan_lists) >= 4 AND max(scan_lists) <= 8 AS partlists_bounded,
-       max(scan_buffers) <= 2 * min(scan_buffers) AS scan_flat,
-       bool_and(pack_buffers BETWEEN 1 AND 8) AS pack_bounded,
-       bool_and(clean) AS check_clean
-FROM tail_io;
-relocate_bounded|partlists_bounded|scan_flat|pack_bounded|check_clean
-t|t|t|t|t
+SELECT small.relocate_buffers > 0 AND large.relocate_buffers * 2 <= small.relocate_buffers * 3 AS relocate_bounded,
+       small.pack_buffers > 0 AND large.pack_buffers * 2 <= small.pack_buffers * 3 AS pack_bounded,
+       small.no_moves AND mid.no_moves AND large.no_moves AS no_moves,
+       small.scan_lists >= 4 AND large.scan_lists <= 16 AS partlists_bounded,
+       large.scan_buffers * 2 <= mid.scan_buffers * 3 AS scan_flat,
+       small.clean AND mid.clean AND large.clean AS check_clean
+FROM tail_io small, tail_io mid, tail_io large WHERE small.partitions = 4 AND mid.partitions = 16 AND large.partitions = 64;
+relocate_bounded|pack_bounded|no_moves|partlists_bounded|scan_flat|check_clean
+t|t|t|t|t|t
 (1 row)
--- 4g. The packed headers leave the top metadata slab when the directory spans several relocation windows: window by window
--- from the store's cursor (across a merge and a split in the middle of a cycle), and in one foreground sweep past four windows.
-CREATE TEMP TABLE packed_tail (partitions int, mode text, blocks_before bigint, packed_after_steps bigint, blocks bigint, packed_above bigint,
-	clean boolean);
+-- 4g. The packed headers leave the top metadata slab when the directory spans several relocation windows, and the index
+-- shrinks as far as a pass over the whole directory takes it: in one foreground pass, and window by window in steps (across
+-- a merge and a split in the middle of a cycle).
+CREATE TEMP TABLE packed_tail (partitions int, mode text, blocks_before bigint, blocks bigint, packed_above bigint, clean boolean);
 CREATE FUNCTION pg_temp.packed_above(top bigint) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN
 	RETURN (SELECT count(*) FROM sift._test_f2_partitions('packed_items_idx') p,
@@ -412,7 +421,6 @@ DECLARE hole record;
         fillers bigint[] := '{}';
         top bigint;
         blocks_before bigint;
-        packed_after_steps bigint;
         last record;
 BEGIN
 	CREATE TABLE packed_items (id bigint, label text, value_num bigint) WITH (autovacuum_enabled = false);
@@ -435,7 +443,10 @@ BEGIN
 	COMMIT;
 
 	SELECT relation_blocks INTO blocks_before FROM sift.space('packed_items_idx');
-	IF mode <> 'sweep' THEN
+	IF mode = 'fg' THEN
+		PERFORM sift._test_f2_tail_relocate('packed_items_idx');
+		COMMIT;
+	ELSE
 		FOR step IN 1 .. partitions / 32 + 2 LOOP
 			PERFORM sift._test_f2_tail_relocate('packed_items_idx', true);
 			COMMIT;
@@ -448,35 +459,90 @@ BEGIN
 				COMMIT;
 			END IF;
 		END LOOP;
-		packed_after_steps := pg_temp.packed_above(top);
 	END IF;
-	PERFORM sift._test_f2_tail_relocate('packed_items_idx');
-	COMMIT;
 	PERFORM sift._test_f2_tail_shrink('packed_items_idx');
 	COMMIT;
 	INSERT INTO packed_tail
-	SELECT partitions, mode, blocks_before, packed_after_steps, relation_blocks, pg_temp.packed_above(top),
+	SELECT partitions, mode, blocks_before, relation_blocks, pg_temp.packed_above(top),
 	       sift._test_f2_check('packed_items_idx') LIKE 'parts=' || partitions || ' %' AND sift._test_f2_sweep('packed_items_idx') = 0
 	FROM sift.space('packed_items_idx');
 	DROP TABLE packed_items;
 	COMMIT;
 END
 $$;
+CALL pg_temp.packed_tail(8, 'fg');
 CALL pg_temp.packed_tail(8, 'step');
-CALL pg_temp.packed_tail(40, 'step');
+CALL pg_temp.packed_tail(80, 'fg');
 CALL pg_temp.packed_tail(80, 'step');
 CALL pg_temp.packed_tail(80, 'reshape');
-CALL pg_temp.packed_tail(160, 'sweep');
-SELECT partitions, mode, blocks_before > 1000 AS tail_pinned, packed_after_steps = 0 AS steps_moved_packed,
-       blocks <= 2 * partitions + 16 AS tail_shrunk, packed_above = 0 AS packed_moved, clean
-FROM packed_tail ORDER BY partitions, mode;
-partitions|mode|tail_pinned|steps_moved_packed|tail_shrunk|packed_moved|clean
-8|step|t|t|t|t|t
-40|step|t|t|t|t|t
-80|reshape|t|t|t|t|t
-80|step|t|t|t|t|t
-160|sweep|t||t|t|t
-(5 rows)
+CALL pg_temp.packed_tail(160, 'fg');
+CALL pg_temp.packed_tail(160, 'step');
+CALL pg_temp.packed_tail(320, 'fg');
+CALL pg_temp.packed_tail(320, 'step');
+SELECT partitions, mode, blocks_before > 1000 AS tail_pinned, packed_tail.blocks <= whole.blocks AS tail_shrunk, packed_above = 0 AS packed_moved, clean
+FROM packed_tail JOIN (VALUES (8, 26), (80, 138), (160, 202), (320, 394)) whole(partitions, blocks) USING (partitions)
+ORDER BY partitions, mode;
+partitions|mode|tail_pinned|tail_shrunk|packed_moved|clean
+8|fg|t|t|t|t
+8|step|t|t|t|t
+80|fg|t|t|t|t
+80|reshape|t|t|t|t
+80|step|t|t|t|t
+160|fg|t|t|t|t
+160|step|t|t|t|t
+320|fg|t|t|t|t
+320|step|t|t|t|t
+(9 rows)
+-- 4h. Relocation steps in fresh backends resume the cursor of the relation: only the last of ten windows holds movable
+-- data, and each step stops after two windows that move nothing.
+CREATE TABLE window_items (id bigint, label text, value_num bigint) WITH (autovacuum_enabled = false);
+CREATE INDEX window_items_idx ON window_items USING sift_col (id, label, value_num) WITH (key_order = 'id');
+SELECT count(*) > 0 AS split FROM sift._test_f2_split_many('window_items_idx', 1, NULL, 319, 1000);
+split
+t
+(1 row)
+CREATE TABLE window_hole AS SELECT * FROM sift._test_f2_alloc('window_items_idx', 1024);
+INSERT INTO window_items SELECT g, md5(g::text), g FROM generate_series(288001, 320000, 4) g;
+SELECT count(sift._test_f2_slab_flush('window_items_idx', part_id, key_lo)) FROM sift._test_f2_partitions('window_items_idx');
+count
+320
+(1 row)
+SELECT sift._test_f2_release('window_items_idx', start, nblocks_out, 'old') IS NOT NULL AS released FROM window_hole;
+released
+t
+(1 row)
+CREATE TABLE window_before AS SELECT high_water FROM sift.space('window_items_idx');
+\c
+SELECT sift._test_f2_tail_relocate('window_items_idx', true) IS NOT NULL AS step;
+step
+t
+(1 row)
+\c
+SELECT sift._test_f2_tail_relocate('window_items_idx', true) IS NOT NULL AS step;
+step
+t
+(1 row)
+\c
+SELECT sift._test_f2_tail_relocate('window_items_idx', true) IS NOT NULL AS step;
+step
+t
+(1 row)
+\c
+SELECT sift._test_f2_tail_relocate('window_items_idx', true) IS NOT NULL AS step;
+step
+t
+(1 row)
+\c
+SELECT sift._test_f2_tail_relocate('window_items_idx', true) IS NOT NULL AS step;
+step
+t
+(1 row)
+SELECT s.high_water < b.high_water AS last_window_moved, sift._test_f2_check('window_items_idx') LIKE 'parts=32 %' AS clean
+FROM sift.space('window_items_idx') s, window_before b;
+last_window_moved|clean
+t|t
+(1 row)
+DROP TABLE window_items, window_hole, window_before;
 RESET maintenance_work_mem;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;

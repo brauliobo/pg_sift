@@ -162,7 +162,6 @@ typedef struct SiftF2Store
 	Oid		   *eq_opno;
 
 	SiftPartSpec spec;
-	uint8		tail_key[SIFT_BOUND_BYTES];
 	void	   *host_data;		/* sift_col: SiftColRel; sift_table: SiftTblF2Extra */
 } SiftF2Store;
 

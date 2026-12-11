@@ -1276,3 +1276,4 @@ src/col/f2/store/scan_filter.c	src/col/f2/store/scan.c	sift_store_
 src/col/f2/scope/slot.c	src/col/f2/scope/over.c	sift_f2s_
 src/col/f2/tid/interval.h	src/col/f2/locate.c	tree_
 src/col/dictshm/ring.c	src/col/dictshm/dictshm.c	
+src/col/f2/vacuum/seal.c	src/col/f2/vacuum/run.c	

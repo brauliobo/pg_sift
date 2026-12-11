@@ -610,7 +610,7 @@ rehome_headers(Relation rel, const Tail *t)
 }
 
 static void
-rehome_manifest(Relation rel, BlockNumber lo, const Tail *t, bool scopes)
+rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
 {
 	for (int i = 0; i < t->nlists; i++)
 	{
@@ -625,7 +625,7 @@ rehome_manifest(Relation rel, BlockNumber lo, const Tail *t, bool scopes)
 			(void) sift_fsm_reclaim_exclusive(rel, true);
 		}
 	}
-	if (scopes && sift_manifest_scopedir_from(rel, lo))
+	if (sift_manifest_scopedir_from(rel, lo))
 	{
 		const SiftPartitionEntry *e = &t->lists[0].entry;
 
@@ -655,7 +655,7 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
  * allocator lists down. When the slab ends the file, free extents below it can also supply room for metadata and the reserve. The relation is held, so that no reader keeps the pages replaced.
  */
 static void
-rehome_run(Relation rel, uint8 *key)
+rehome_run(Relation rel)
 {
 	SiftColMetaPageData meta;
 	BlockNumber	top;
@@ -687,13 +687,11 @@ rehome_run(Relation rel, uint8 *key)
 		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
 			sift_fsm_slab_room_below(rel, top))
 		{
-			bool		scopes = key[0] == 0 && meta.nscopes > 0;
-
-			t = sift_tail_collect(rel, &meta, top, key);
+			t = sift_tail_collect(rel, &meta, top, NULL);
 			sift_fsm_meta_move_set(rel);
 			rehome_headers(rel, &t);
 			sift_compact_rehome_packed(rel, top, &t);
-			rehome_manifest(rel, top, &t, scopes);
+			rehome_manifest(rel, top, &t);
 			(void) sift_fsm_rehome_lists(rel, top);
 			sift_fsm_meta_move_set(NULL);
 			(void) sift_fsm_tail_shrink(rel, false);
@@ -708,13 +706,13 @@ rehome_run(Relation rel, uint8 *key)
 	PG_END_TRY();
 }
 
-bool
-sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key)
+/* One window of the directory from key, which it advances; whether it moved something */
+static bool
+relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
 	MemoryContext old;
-	uint8		rehome_key[SIFT_BOUND_BYTES];
 	uint64		reusable;
 	BlockNumber	top;
 	uint32		pinned;
@@ -738,14 +736,11 @@ sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransacti
 	pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	memcpy(rehome_key, key, sizeof(rehome_key));
-	rehome_run(rel, rehome_key);
+	rehome_run(rel);
 	MemoryContextReset(pass);
 	(void) sift_fsm_reclaim(rel);
 	if (sift_fsm_reusable_blocks(rel) != 0)
 		(void) relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead, key);
-	else if (memcmp(rehome_key, key, sizeof(rehome_key)) != 0)
-		memcpy(key, rehome_key, sizeof(rehome_key));
 	else
 		memset(key, 0, SIFT_BOUND_BYTES);
 	freed = MemoryContextMemAllocated(pass, true);
@@ -757,37 +752,54 @@ sift_f2_tail_relocate_step(Relation rel, const SiftF2Store *store, FullTransacti
 }
 
 /*
- * A maintenance step resumes the store's cursor for a few windows. A foreground pass sweeps every window, and sweeps again while a sweep moves something,
- * at most SIFT_TAIL_MAX_STALL_SWEEPS times in a row without lowering the high-water mark.
+ * Windows from the cursor. A cycle walks every window once; another follows while a cycle moves something, until SIFT_TAIL_MAX_STALL_SWEEPS cycles in a row leave the high-water mark.
+ * A maintenance step goes on while its budget lasts and stops after SIFT_TAIL_STEP_IDLE_WINDOWS windows in a row that moved nothing, the cursor where the next step resumes.
  */
-void
-sift_f2_tail_relocate_ex(Relation rel, SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
+static bool
+relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, SiftTailCursor *c)
 {
-	uint8		key[SIFT_BOUND_BYTES] = {0};
-	bool		progress = true;
+	const bool	step = sift_maint_step_active();
 
-	if (sift_maint_step_active())
+	for (int idle = 0; !sift_maint_step_spent(sift_f2_step_budget()) && (!step || idle < SIFT_TAIL_STEP_IDLE_WINDOWS);)
 	{
-		for (int i = 0; i < SIFT_TAIL_STEP_WINDOWS && !sift_maint_step_spent(sift_f2_step_budget()); i++)
-			if (!sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, store->tail_key) && store->tail_key[0] == 0)
-				break;
-		return;
-	}
-	for (uint32 stall = 0; progress && stall < SIFT_TAIL_MAX_STALL_SWEEPS;)
-	{
-		BlockNumber hw = sift_col_meta_read(rel).high_water;
+		bool		moved;
 
 		CHECK_FOR_INTERRUPTS();
-		progress = false;
-		do
-			progress |= sift_f2_tail_relocate_step(rel, store, horizon, hot_cut, skip_scope, keep_dead, key);
-		while (key[0] != 0);
-		stall = sift_col_meta_read(rel).high_water < hw ? 0 : stall + 1;
+		if (c->key[0] == 0)
+			c->cycle_hw = sift_col_meta_read(rel).high_water;
+		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, c->key);
+		c->progress |= moved;
+		idle = moved ? 0 : idle + 1;
+		if (c->key[0] != 0)
+			continue;
+		c->stalls = sift_col_meta_read(rel).high_water < c->cycle_hw ? 0 : c->stalls + 1;
+		if (!c->progress || c->stalls >= SIFT_TAIL_MAX_STALL_SWEEPS)
+		{
+			*c = (SiftTailCursor) {0};
+			return false;
+		}
+		c->progress = false;
 	}
+	return true;
+}
+
+/* A maintenance step resumes the cursor of the relation that the steps of every backend share, a foreground pass runs its cycles to the end; whether cycles are left */
+bool
+sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
+{
+	SiftTailCursor c = {0};
+	bool		more;
+
+	if (!sift_maint_step_active())
+		return relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, &c);
+	c = sift_maint_tail_cursor(RelationGetRelid(rel));
+	more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, &c);
+	sift_maint_tail_cursor_set(RelationGetRelid(rel), &c);
+	return more;
 }
 
 void
-sift_f2_tail_relocate(Relation rel, SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
+sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
 {
-	sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false);
+	(void) sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false);
 }

@@ -26,6 +26,7 @@
 
 #include "datatype/timestamp.h"
 #include "core/range.h"
+#include "core/ring.h"
 #include "port/atomics.h"
 
 #include "core/limits.h"
@@ -77,6 +78,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DB_DIR_WORDS		(SIFT_MAINT_DB_DIR_CAP / 64)
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
 #define SIFT_MAINT_REL_HOLDS		64
+#define SIFT_MAINT_TAIL_CURSORS		64
 #define SIFT_MAINT_NO_POS			UINT16_MAX
 #define SIFT_HEAP_IN_DELAY			0x02
 #define SIFT_HEAP_COLD				0x04
@@ -214,6 +216,22 @@ typedef struct SiftMaintCursor
 	uint64		compact_part;
 } SiftMaintCursor;
 
+/* Where the relocation of the tail of a relation resumes (col/f2/tail.c): the key of its next window, and the cycle of windows it is in */
+typedef struct SiftTailCursor
+{
+	uint8		key[SIFT_BOUND_BYTES];
+	BlockNumber cycle_hw;		/* the high-water mark when the cycle began */
+	uint16		stalls;			/* the cycles in a row that left the high-water mark where it was */
+	bool		progress;		/* a window of the cycle moved something */
+} SiftTailCursor;
+
+typedef struct SiftMaintTailSlot
+{
+	Oid			db;
+	Oid			rel;
+	SiftTailCursor cursor;
+} SiftMaintTailSlot;
+
 typedef struct SiftMaintClaim
 {
 	int			slot;
@@ -269,12 +287,13 @@ typedef struct SiftMaintSlot
 	uint8		pad1;
 } SiftMaintSlot;
 
+/* A request coalesced into a running cycle asks for one more cycle once that one ends */
 static inline bool
 sift_maint_tail_cycle_more(SiftMaintCursor *cursor)
 {
 	bool		more = cursor->active || cursor->rewind;
 
-	if (cursor->key_lo[0] == 0)
+	if (!cursor->active)
 		cursor->rewind = false;
 	return more;
 }
@@ -497,6 +516,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	int16		db_dir_hash[SIFT_MAINT_DB_DIR_HASH];
 	uint64		db_dir_free[SIFT_MAINT_DB_DIR_WORDS];
 	int16		dbstate_hash[SIFT_MAINT_DBSTATE_HASH];
+	SiftMaintTailSlot tail[SIFT_MAINT_TAIL_CURSORS];
+	SiftRing	tail_next;		/* the slot of tail[] a relation that finds none full takes */
 	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
 	uint32		rel_holds_active;
 	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
@@ -787,6 +808,9 @@ extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData 
 /* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
 extern void sift_maint_skip(SiftMaintSkip why);
 extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCursor *cursor);
+/* The tail cursor of a relation of this database, shared by the backends that step its maintenance; a cursor with no key and no cycle frees the slot */
+extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
+extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
 extern void sift_maint_rescan_db(void);
 extern int	sift_pacer_wal_rate_kbps(void);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);

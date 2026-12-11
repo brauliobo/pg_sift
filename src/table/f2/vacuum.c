@@ -965,7 +965,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		{
 			sift_colz_thread_fini();
 			sift_mem_trim_os();
-			sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead);
+			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead);
 			(void) sift_fsm_tail_shrink(rel, false);
 		}
 		vac_succeeded = !skip_indexes && !rewrite_deferred && !sift_maint_step_spent(sift_f2_step_budget());

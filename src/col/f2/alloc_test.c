@@ -19,6 +19,7 @@
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
 #include "core/horizon.h"
+#include "core/maint/sched.h"
 #include "core/shm/struct_epoch.h"
 #include "core/visibility/visibility.h"
 
@@ -399,12 +400,20 @@ sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 	Relation	rel = f2t_open_col_index(fcinfo, RowExclusiveLock);
 
 	int64		nblocks;
-	SiftF2Store *store = sift_f2_store_open(rel);
+	const bool	step = PG_NARGS() == 2 && PG_GETARG_BOOL(1);
 
-	if (PG_NARGS() == 2 && PG_GETARG_BOOL(1))
-		(void) sift_f2_tail_relocate_step(rel, store, sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)), false, false, store->tail_key);
-	else
-		sift_f2_tail_relocate(rel, store, sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+	if (step)
+		(void) sift_maint_step_begin();
+	PG_TRY();
+	{
+		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_horizon(rel), sift_f2_hot_cut(sift_f2_rel(rel)));
+	}
+	PG_FINALLY();
+	{
+		if (step)
+			sift_maint_step_end();
+	}
+	PG_END_TRY();
 	nblocks = RelationGetNumberOfBlocks(rel);
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(nblocks);

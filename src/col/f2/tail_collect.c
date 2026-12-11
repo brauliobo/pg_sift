@@ -146,33 +146,46 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 		pfree(refs);
 }
 
+/* The holders of one window of the directory from key, which is left at the key after it (0 past the last partition), or of the whole directory when key is NULL */
 Tail
 sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key)
 {
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
 		.high_water = meta->high_water,.slab_lo = slab_lo};
-	int			left = SIFT_TAIL_LIST_PAGES;
-	int			holders = SIFT_TAIL_MOVE_HOLDERS;
-	bool		first = key[0] == 0;
+	uint8		from[SIFT_BOUND_BYTES] = {0};
+	const bool	window = key != NULL;
+	const int	max_lists = window ? SIFT_TAIL_MOVE_HOLDERS : INT_MAX;
+	int			left = window ? SIFT_TAIL_LIST_PAGES : INT_MAX;
+	int			holders = window ? SIFT_TAIL_MOVE_HOLDERS : INT_MAX;
+	int			cap = SIFT_TAIL_MOVE_HOLDERS;
 	bool		all_lists = true;
 
-	t.lists = palloc0_array(TailList, SIFT_TAIL_MOVE_HOLDERS);
+	key = window ? key : from;
+	const bool	first = key[0] == 0;
+
+	t.lists = palloc0_array(TailList, cap);
 	t.slab_pins = t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
 	do
 	{
 		SiftManifestRead leaf = sift_manifest_read_leaf_from(rel, key);
 		bool		full = false;
 
-		for (int i = 0; i < leaf.n && t.nlists < SIFT_TAIL_MOVE_HOLDERS && left > 0; i++)
+		for (int i = 0; i < leaf.n && t.nlists < max_lists && left > 0; i++)
 		{
 			const SiftPartitionEntry *e = &leaf.entries[i];
-			TailList   *list = &t.lists[t.nlists];
+			TailList   *list;
 
 			if (t.nlists > 0 && e->nparts > holders)
 			{
 				full = true;
 				break;
 			}
+			if (t.nlists == cap)
+			{
+				t.lists = repalloc0_array(t.lists, TailList, cap, cap * 2);
+				cap *= 2;
+			}
+			list = &t.lists[t.nlists];
 			list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &left, &list->highest);
 			if (list->parts == NULL)
 			{
@@ -195,7 +208,7 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 		pfree(leaf.entries);
 		if (full)
 			break;
-	} while (key[0] != 0 && t.nlists < SIFT_TAIL_MOVE_HOLDERS && left > 0);
+	} while (key[0] != 0 && t.nlists < max_lists && left > 0);
 	t.complete = first && key[0] == 0 && all_lists;
 	if (first && meta->nscopes > 0)
 		add_scopes(rel, &t, meta);
