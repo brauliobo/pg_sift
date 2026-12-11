@@ -17,6 +17,7 @@
 #include "core/shm/manifest.c"
 #include "core/shm/manifest_stats.c"
 #include "core/shm/manifest_pub.c"
+#include "core/shm/manifest_retire.c"
 #include "core/shm/manifest_snap.c"
 #include "core/shm/block_cache.c"
 
@@ -418,6 +419,67 @@ test_block_eviction_pool_counters(void)
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 }
 
+static void
+test_manifest_victim_probes(int occupancy)
+{
+	RelFileLocator loc = {.spcOid = 1663, .dbOid = 10, .relNumber = 62000 + occupancy * 64};
+	SiftShmSnapSpec spec = {.manifest_version = 1};
+
+	for (int i = 0; i < occupancy; i++)
+	{
+		SiftShmIndexMeta meta = {.locator = loc, .state_flags = SIFT_SHM_SLOT_VALID, .manifest_version = 1};
+
+		meta.locator.relNumber += i;
+		SIFT_CHECK(sift_shm_manifest_publish(&meta, &spec));
+	}
+	pg_atomic_write_u32(&table->evict_hand, 8171);
+	manifest_evict_probes = 0;
+	SIFT_CHECK(sift_shm_manifest_evict_bytes(1) > 0);
+	fprintf(stderr, "manifest occupancy=%d probes=%u\n", occupancy, manifest_evict_probes);
+	SIFT_CHECKF(manifest_evict_probes == occupancy, "one probe per occupied slot");
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == occupancy - 1);
+	for (int i = 0; i < occupancy; i++, loc.relNumber++)
+		sift_shm_manifest_invalidate(&loc, false);
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == 0);
+}
+
+static void
+test_block_victim_probes(int occupancy, int expected)
+{
+	RelFileLocator loc = {.spcOid = 1663, .dbOid = 10, .relNumber = 63000};
+	SiftShmBlockPin pins[80];
+	const uint8 data[64] = {0};
+	uint32		blk = 0;
+	int			resume = occupancy == 8 ? 0 : expected;
+	int			n = 0;
+
+	while (n < occupancy)
+	{
+		SiftShmBlockKey key;
+
+		sift_shm_block_key_init(&key, &loc, 1, blk++, 0, SIFT_SHM_BLK_CHUNK, 0);
+		if (key_shard(key_hash64(&key)) == 0)
+		{
+			SIFT_CHECK(sift_shm_block_cache_put(&key, data, sizeof(data), 0, 0, &pins[n]));
+			n++;
+		}
+	}
+	bc_evict_probes = 0;
+	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, 1) == 0);
+	fprintf(stderr, "block occupancy=%d probes=%u\n", occupancy, bc_evict_probes);
+	SIFT_CHECKF(bc_evict_probes == expected, "bounded probes per shard lock");
+	pg_atomic_write_u64(&((BcEntry *) dsa_get_address(bc_area, pins[resume].entry_dp))->last_tick, 0);
+	sift_shm_block_cache_unpin(&pins[resume]);
+	bc_evict_probes = 0;
+	SIFT_CHECK(evict_from_shard(bc_ctrl, bc_area, 0, 1) > 0);
+	fprintf(stderr, "block occupancy=%d resumed probes=%u\n", occupancy, bc_evict_probes);
+	SIFT_CHECKF(bc_evict_probes == 1, "the next pass resumes at the clock cursor");
+	for (int i = 0; i < occupancy; i++)
+		sift_shm_block_cache_unpin(&pins[i]);
+	sift_shm_block_cache_invalidate_rel(&loc);
+	SIFT_CHECK(sift_shm_total_bytes() == 0);
+}
+
 int
 main(void)
 {
@@ -428,5 +490,9 @@ main(void)
 	test_retry_partial_evictions();
 	sift_shm_block_cache_init();
 	test_block_eviction_pool_counters();
+	test_manifest_victim_probes(8);
+	test_manifest_victim_probes(48);
+	test_block_victim_probes(8, 16);
+	test_block_victim_probes(80, 64);
 	return sift_check_summary();
 }

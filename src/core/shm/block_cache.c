@@ -31,6 +31,7 @@
 #define BC_INIT_BUCKETS		64U
 #define BC_MAX_BUCKETS		65536U
 #define BC_EVICT_BATCH		16
+#define BC_EVICT_PROBES		64U
 #define BC_PAYLOAD_ALIGN	64U
 
 #define BC_LINE				pg_attribute_aligned(PG_CACHE_LINE_SIZE)
@@ -50,6 +51,9 @@ typedef struct BcEntry
 	uint32		aux_meta;
 	dsa_pointer self_dp;
 	dsa_pointer next_dp;		/* bucket chain in DSA */
+	dsa_pointer prev_dp;
+	dsa_pointer clock_next;
+	dsa_pointer clock_prev;
 	uint32		shard;
 	uint32		pad;
 } BcEntry;
@@ -60,8 +64,7 @@ typedef struct BC_LINE BcShard
 	dsa_pointer buckets_dp;		/* dsa_pointer[nbuckets] in DSA */
 	uint32		nbuckets;
 	uint32		entries;
-	uint32		evict_bucket;
-	uint32		pad0;
+	dsa_pointer evict_next;
 	pg_atomic_uint64 live_bytes;
 	pg_atomic_uint64 hits;
 	pg_atomic_uint64 misses;
@@ -363,6 +366,63 @@ bc_area_leave(int code, Datum arg)
 	sift_shm_drop_context(&bc_area_cx);
 }
 
+static inline BcEntry *
+shard_entry(dsa_area *a, dsa_pointer dp)
+{
+	return dp == InvalidDsaPointer ? NULL : dsa_get_address(a, dp);
+}
+
+static void
+bucket_prepend(dsa_pointer *head, BcEntry *first, BcEntry *e)
+{
+	e->prev_dp = InvalidDsaPointer;
+	e->next_dp = *head;
+	if (first != NULL)
+		first->prev_dp = e->self_dp;
+	*head = e->self_dp;
+}
+
+static void
+shard_insert(dsa_area *a, BcShard *sh, dsa_pointer *bucket, BcEntry *e)
+{
+	BcEntry    *first = shard_entry(a, *bucket);
+	BcEntry    *head = shard_entry(a, sh->evict_next);
+	BcEntry    *tail = head == NULL ? e : dsa_get_address(a, head->clock_prev);
+
+	if (head == NULL)
+	{
+		head = e;
+		sh->evict_next = e->self_dp;
+	}
+	e->clock_next = head->self_dp;
+	e->clock_prev = tail->self_dp;
+	head->clock_prev = e->self_dp;
+	tail->clock_next = e->self_dp;
+	bucket_prepend(bucket, first, e);
+	sh->entries++;
+}
+
+static void
+shard_remove(BcCtrl *c, dsa_area *a, BcShard *sh, dsa_pointer *buckets, BcEntry *e)
+{
+	BcEntry    *prev = shard_entry(a, e->prev_dp);
+	BcEntry    *next = shard_entry(a, e->next_dp);
+	BcEntry    *clock_prev = dsa_get_address(a, e->clock_prev);
+	BcEntry    *clock_next = dsa_get_address(a, e->clock_next);
+	dsa_pointer *link = prev != NULL ? &prev->next_dp : &buckets[(key_hash64(&e->key) >> 6) & (sh->nbuckets - 1)];
+
+	*link = e->next_dp;
+	if (next != NULL)
+		next->prev_dp = e->prev_dp;
+	if (sh->evict_next == e->self_dp)
+		sh->evict_next = clock_next == e ? InvalidDsaPointer : e->clock_next;
+	clock_prev->clock_next = e->clock_next;
+	clock_next->clock_prev = e->clock_prev;
+	pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
+	sh->entries--;
+	bc_account_unlink(c, sh, e);
+}
+
 /* Ensure shard bucket table exists and grows dynamically when load factor > 2 (shard lock held exclusive). */
 static bool
 shard_ensure_buckets(dsa_area *a, BcShard *sh)
@@ -396,8 +456,7 @@ shard_ensure_buckets(dsa_area *a, BcShard *sh)
 				dsa_pointer next = e->next_dp;
 				uint32		idx = (uint32) ((key_hash64(&e->key) >> 6) & mask);
 
-				e->next_dp = new_b[idx];
-				new_b[idx] = cur;
+				bucket_prepend(&new_b[idx], shard_entry(a, new_b[idx]), e);
 				cur = next;
 			}
 		}
@@ -551,6 +610,25 @@ sift_shm_block_cache_unpin(SiftShmBlockPin *pin)
 		bc_decref_safe(bc_area, dp);
 }
 
+#ifdef SIFT_TESTING
+BC_LOCAL uint32 bc_evict_probes;
+#endif
+
+/* The clock hand passes over a pinned entry and gives one used since the cutoff a second chance. */
+static bool
+clock_spares(BcEntry *e, uint64 cutoff)
+{
+#ifdef SIFT_TESTING
+	bc_evict_probes++;
+#endif
+	if (pg_atomic_read_u32(&e->refcount) != 1)
+		return true;
+	if (pg_atomic_read_u64(&e->last_tick) <= cutoff)
+		return false;
+	pg_atomic_write_u64(&e->last_tick, cutoff);
+	return true;
+}
+
 /* Evict cold unpinned entries from one shard using clock-LRU on last_tick (caller holds no shard lock). */
 static Size
 evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
@@ -569,51 +647,25 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 		return 0;
 	now = pg_atomic_add_fetch_u64(&c->clock, 1);
 	cutoff = now > 4 ? now - 4 : 0;
-	if (sh->buckets_dp != InvalidDsaPointer && sh->entries > 0)
+	if (sh->evict_next != InvalidDsaPointer)
 	{
 		dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
-		uint32		nb = sh->nbuckets;
-		uint32		start = sh->evict_bucket & (nb - 1);
+		uint32		probes = 2 * Min(sh->entries, BC_EVICT_PROBES / 2);
 
-		for (int pass = 0; pass < 2 && freed < want_bytes && ndrop < BC_EVICT_BATCH; pass++)
+		while (probes-- > 0 && sh->evict_next != InvalidDsaPointer && freed < want_bytes && ndrop < BC_EVICT_BATCH)
 		{
-			for (uint32 k = 0; k < nb && freed < want_bytes && ndrop < BC_EVICT_BATCH; k++)
+			BcEntry    *e = dsa_get_address(a, sh->evict_next);
+
+			if (clock_spares(e, cutoff))
 			{
-				uint32		bidx = (start + k) & (nb - 1);
-				dsa_pointer *link = &buckets[bidx];
-
-				while (*link != InvalidDsaPointer && freed < want_bytes && ndrop < BC_EVICT_BATCH)
-				{
-					BcEntry    *e = dsa_get_address(a, *link);
-
-					if (pg_atomic_read_u32(&e->refcount) == 1)
-					{
-						uint64		lt = pg_atomic_read_u64(&e->last_tick);
-						dsa_pointer victim;
-
-						if (pass == 0 && lt > cutoff)
-						{
-							pg_atomic_write_u64(&e->last_tick, cutoff);
-							link = &e->next_dp;
-							continue;
-						}
-						victim = *link;
-						*link = e->next_dp;
-						e->next_dp = InvalidDsaPointer;
-						pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
-						sh->entries--;
-						bc_account_unlink(c, sh, e);
-						freed += e->total_bytes;
-						Assert(ndrop < BC_EVICT_BATCH);
-						drop[ndrop++] = victim;
-						evictions[kind_to_pool(e->key.kind)]++;
-						continue;
-					}
-					link = &e->next_dp;
-				}
+				sh->evict_next = e->clock_next;
+				continue;
 			}
+			shard_remove(c, a, sh, buckets, e);
+			freed += e->total_bytes;
+			drop[ndrop++] = e->self_dp;
+			evictions[kind_to_pool(e->key.kind)]++;
 		}
-		sh->evict_bucket = (start + 1) & (nb - 1);
 	}
 	LWLockRelease(&sh->lock);
 	for (int i = 0; i < ndrop; i++)
@@ -707,7 +759,6 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 	e->codec_tag = codec_tag;
 	e->aux_meta = aux_meta;
 	e->self_dp = dp;
-	e->next_dp = InvalidDsaPointer;
 	e->shard = sid;
 	e->pad = 0;
 	if (bytes > 0 && data != NULL)
@@ -738,9 +789,7 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 		dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
 		uint32		bidx = (uint32) ((h >> 6) & (sh->nbuckets - 1));
 
-		e->next_dp = buckets[bidx];
-		buckets[bidx] = dp;
-		sh->entries++;
+		shard_insert(a, sh, &buckets[bidx], e);
 		pg_atomic_fetch_add_u64(&sh->live_bytes, total);
 		pg_atomic_fetch_add_u64(&c->kind_entries[key->kind], 1);
 		pg_atomic_fetch_add_u64(&c->kind_bytes[key->kind], total);
@@ -793,29 +842,21 @@ invalidate_matching(const RelFileLocator *loc, Oid db)
 
 				for (uint32 i = 0; i < sh->nbuckets && ndrop < BC_EVICT_BATCH; i++)
 				{
-					dsa_pointer *link = &buckets[i];
+					dsa_pointer dp = buckets[i];
 
-					while (*link != InvalidDsaPointer && ndrop < BC_EVICT_BATCH)
+					while (dp != InvalidDsaPointer && ndrop < BC_EVICT_BATCH)
 					{
-						BcEntry    *e = dsa_get_address(a, *link);
+						BcEntry    *e = dsa_get_address(a, dp);
 						bool		match = loc != NULL
 							? RelFileLocatorEquals(e->key.locator, *loc)
 							: e->key.locator.dbOid == db;
 
+						dp = e->next_dp;
 						if (match)
 						{
-							dsa_pointer victim = *link;
-
-							*link = e->next_dp;
-							e->next_dp = InvalidDsaPointer;
-							pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
-							sh->entries--;
-							bc_account_unlink(c, sh, e);
-							if (ndrop < BC_EVICT_BATCH)
-								drop[ndrop++] = victim;
-							continue;
+							shard_remove(c, a, sh, buckets, e);
+							drop[ndrop++] = e->self_dp;
 						}
-						link = &e->next_dp;
 					}
 				}
 			}

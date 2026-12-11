@@ -1435,6 +1435,7 @@ core/shm/manifest.h
 core/shm/manifest_int.h
 core/shm/manifest_pins.c
 core/shm/manifest_pub.c
+core/shm/manifest_retire.c
 core/shm/manifest_snap.c
 core/shm/manifest_stats.c
 core/shm/manifest_test.c

@@ -135,6 +135,8 @@ table_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&epoch_mask(t)[i], 0);
 	pg_atomic_init_u64(&t->clock, 1);
 	pg_atomic_init_u32(&t->evict_hand, 0);
+	for (int i = 0; i < SIFT_SHM_OCCUPIED_WORDS; i++)
+		pg_atomic_init_u64(&t->occupied[i], 0);
 	pg_atomic_init_u64(&t->next_snap_uid, 1);
 	pg_atomic_init_u32(&t->snaps_live, 0);
 	pg_atomic_init_u64(&t->snap_bytes, 0);
@@ -262,11 +264,20 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 }
 
 dsa_pointer
-sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp)
+sift_shm_slot_set_snap(Table *t, SiftShmIndexSlot *s, dsa_pointer dp)
 {
+	uint32		slot = s - t->slot;
+	uint64		bit = UINT64_C(1) << (slot % 64);
+	dsa_pointer old;
+
 	if (dp == InvalidDsaPointer)
 		pg_atomic_write_u64(&s->building, 0);
-	return pg_atomic_exchange_u64(&s->current_snap_dp, dp);
+	old = pg_atomic_exchange_u64(&s->current_snap_dp, dp);
+	if (old == InvalidDsaPointer && dp != InvalidDsaPointer)
+		pg_atomic_fetch_or_u64(&t->occupied[slot / 64], bit);
+	else if (old != InvalidDsaPointer && dp == InvalidDsaPointer)
+		pg_atomic_fetch_and_u64(&t->occupied[slot / 64], ~bit);
+	return old;
 }
 
 /* The oldest epoch a reader is in (UINT64_MAX: none is) */
