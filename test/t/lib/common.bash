@@ -61,8 +61,7 @@ trap cleanup EXIT
 
 cleanup() {
 	local name
-	(( BAILED )) || plan_audit
-	plan_close
+	(( BAILED )) || { plan_audit; plan_close; }
 	tap_tx_release_all
 	pool_drop_all
 	for name in "${NODES[@]}"; do

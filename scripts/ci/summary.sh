@@ -34,10 +34,10 @@ for s in "${ORDER[@]}" leakcheck; do
 	[[ $status == PASS ]] || { skipped=$(not_run "$s"); [[ -z $skipped ]] || echo "$red  not run:$skipped$off"; }
 	# on a hosted runner the failed ids are an annotation of the job (readable through the API while the run goes) and a line of the step summary
 	[[ -z ${bad:-} || -z ${GITHUB_ACTIONS:-} ]] || { echo "::error title=FAILED JOB::$s:$bad"; echo "- **$s** failed:$bad" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"; }
-	# a regression test and a TAP test name what failed, with the lines of the diff of a regression test (a runner that keeps no files, macOS, has this log only; the files are artifacts)
+	# a regression test and a TAP test name what failed (a TAP test that bailed out: its reason), with the lines of the diff of a regression test (a runner that keeps no files, macOS, has this log only; the files are artifacts)
 	for id in ${bad:-}; do
 		key=${id//\//__}
-		pat='^not ok'; [[ $id != installcheck-* ]] || pat='^(not ok|@@|[-+][^-+])'
+		pat='^(not ok|FAILED--Further testing stopped)'; [[ $id != installcheck-* ]] || pat='^(not ok|@@|[-+][^-+])'
 		if [[ $id == installcheck-* || $id == tap-* ]]; then grep -hE "$pat" "$LOG/$key.log" | head -30 | cut -c1-400
 		else tail -n 15 "$LOG/$key.log" 2>/dev/null | cut -c1-400; fi | sed "s/^/$red    /; s/\$/$off/"   # any other job (isolation, a differential test): the end of its log, the hosted log is all there is of it
 	done
