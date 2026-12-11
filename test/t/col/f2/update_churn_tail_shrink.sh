@@ -3,7 +3,7 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 13
+plan 14
 node_init churn 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 wal_level = replica
@@ -77,6 +77,22 @@ streaming() {
 }
 wait_for streaming 20 || bail "WAL receiver did not start: $(tail -n 15 "$D/receiver.log")"
 
+# A directory of 160 partitions, one part list each, five relocation windows: reusable room below an extent that ends the file.
+wide=$(sql churn <<'SQL'
+CREATE TABLE wide (id bigint, label text, a bigint, b bigint) WITH (autovacuum_enabled = false);
+CREATE INDEX wide_col ON wide USING sift_col (id, label, a, b) WITH (key_order = 'id');
+SELECT * FROM sift._test_f2_alloc('wide_col', 64) \gset hole_
+SELECT count(*) FROM sift._test_f2_split_many('wide_col', 1, NULL, 159, 1000) \gset
+SELECT count(*) FROM sift._test_f2_partitions('wide_col'),
+	LATERAL sift._test_f2_add_part('wide_col', part_id, key_lo, 40, coalesce(key_lo, 0) + 10, part_id * 1000, 0, 1) \gset
+SELECT * FROM sift._test_f2_alloc('wide_col', 64) \gset pin_
+SELECT sift._test_f2_release('wide_col', :hole_start, :hole_nblocks_out, 'old') AS released \gset
+SELECT sift._test_f2_reclaim('wide_col') AS reclaimed \gset
+SELECT :pin_start, :pin_nblocks_out;
+SQL
+) || bail "build the wide directory"
+IFS='|' read -r wide_pin wide_pin_blocks <<<"$wide"
+
 # Opened before the tail is released. A snapshot only: an xmin, no xid, and no lock on the heap or the index.
 sess_open churn snapshot
 sess_say snapshot "\\set ON_ERROR_STOP on
@@ -131,6 +147,19 @@ snapshot_blocks_cut() {
 	[[ $pinned == 't|0' ]] && ((blocks >= tail_end && truncated > 0))
 }
 check "the repeatable-read snapshot holds the quarantined tail through an unlocked cut" snapshot_blocks_cut
+
+# The snapshot also holds a tail the wide directory releases: one relocation step reads at most two windows of part lists.
+out=$(sql churn <<SQL
+SELECT sift._test_f2_release('wide_col', $wide_pin, $wide_pin_blocks, 'now') AS released \\gset
+SELECT sift._test_f2_partlist_reads() AS reads \\gset
+SELECT sift._test_f2_tail_relocate('wide_col', true) AS blocks \\gset
+SELECT sift._test_f2_partlist_reads() - :reads, quarantine_blocks >= $wide_pin_blocks FROM sift_internal.shrink_detail('wide_col');
+SQL
+) || bail "relocation step on the wide directory failed"
+IFS='|' read -r wide_reads wide_pinned <<<"$out"
+diag "wide directory: part lists read by one relocation step=$wide_reads"
+check "a relocation step under the held snapshot reads a bounded window of the directory" \
+	test "$wide_pinned" = t -a "$wide_reads" -ge 1 -a "$wide_reads" -le 64
 
 out=$(sql churn "UPDATE events SET value = 2 WHERE id = 12288 RETURNING value") || bail "update the last key"
 [[ $out == 2 ]] || bail "the last key did not change: $out"
