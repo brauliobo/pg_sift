@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/compact/adopt.c - the deletes a compaction adopts under the locks of its commit (col/f2/compact/compact.c dv_delta, col/f2/compact/adopt.c): 32 Mi of them, asked for twice to tell an ambiguous address,
+ * test/unit/col/f2/compact/adopt.c - the deletes a compaction adopts under the locks of its commit (sift_compact_collect_meanwhile of col/f2/compact/adopt.c): 32 Mi of them, asked for twice to tell an ambiguous address,
  * are one array past one palloc (1 GB) that a huge allocation holds, where a plain one failed the compaction with "invalid memory alloc request size"; the reads of the deletes of the
  * inputs and the search of each output answer a cancel, which the partition lock held them past (S120-22). The part, its vector and the search of its rows are stand-ins.
  */
@@ -125,8 +125,8 @@ delta_of_inputs(void)
 	in.dead.settled = in.dead.committed = in.dead.all;
 
 	interrupts = 0;
-	dv_delta(NULL, 1, &in, now, NULL, &del);
-	dv_delta(NULL, 1, &in, now, NULL, &del);
+	sift_compact_collect_meanwhile(NULL, 1, &in.d, in.dead.committed, now, NULL, &del);
+	sift_compact_collect_meanwhile(NULL, 1, &in.d, in.dead.committed, now, NULL, &del);
 	SIFT_CHECKF(del.n == GRANULES * GRAN_ROWS, "two reads of %d new deletes adopt %d", GRANULES * GRAN_ROWS / 2, del.n);
 	for (int i = 0; i < del.n; i++)
 		SIFT_CHECKF(del.recs[i].tid % 2 == 1, "delete %d names row %llu, which was dead at the read", i, (unsigned long long) del.recs[i].tid);
