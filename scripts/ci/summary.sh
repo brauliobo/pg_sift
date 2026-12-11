@@ -46,11 +46,11 @@ failed_logs=()
 [[ ! -e $LOG/cap_exceeded ]] || { failed=1; echo "$red$(cat "$LOG/cap_exceeded"): every server of the run was stopped, the jobs that were running failed on that and the others did not start$off"; }
 # the suites in the order of the report (a suite not listed follows the others)
 ORDER=(build simd-level)
-(( ${#HARNESS[@]} == 0 )) || ORDER+=("${HARNESS[@]}")
+(( ${#HARNESS[@]} == 0 )) || ORDER+=(${HARNESS[@]+"${HARNESS[@]}"})
 for s in isa-baseline installcheck isolation-emulated isolation fuzz hardened static difftest-mutants soak soak-gin soak-col difftest difftest-nopos tap-shell tap ${SUITES[@]+"${SUITES[@]}"}; do
-	[[ " ${SUITES[*]-} " != *" $s "* || " ${ORDER[*]} " == *" $s "* ]] || ORDER+=("$s")
+	[[ " ${SUITES[*]-} " != *" $s "* || " ${ORDER[*]-} " == *" $s "* ]] || ORDER+=("$s")
 done
-for s in "${ORDER[@]}" leakcheck; do
+for s in ${ORDER[@]+"${ORDER[@]}"} leakcheck; do
 	read -r status secs skips where bad <<<"$(summarize "$s")"
 	line=$(printf '%s %-20s %5ss  %s skip lines  (%s)' "$status" "$s" "$secs" "$skips" "${where/_/ }")
 	if [[ $status == PASS ]]; then echo "$green$line$off"; else failed=1; echo "$red$line$off"; fi
@@ -69,7 +69,7 @@ for s in "${ORDER[@]}" leakcheck; do
 		failed_logs+=("$LOG/$key.log")
 	done
 done
-(( ${#failed_logs[@]} == 0 )) || named_diffs "${failed_logs[@]}"
+(( ${#failed_logs[@]} == 0 )) || named_diffs ${failed_logs[@]+"${failed_logs[@]}"}
 # a server that crashed: the log of its job says only that psql lost the connection; the signal and the statement the backend ran are in the server log
 if (( failed )); then
 	find "$BASE" -path "$LOG" -prune -o -name '*.log' -print 2>/dev/null | xargs -r grep -hE -A1 'was terminated by signal|^TRAP:|PANIC:' 2>/dev/null | head -n 30 | relative_paths | limit_line_bytes 300 |

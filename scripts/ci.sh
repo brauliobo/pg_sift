@@ -90,7 +90,7 @@ if [[ $MODE == summary || $MODE == --scratch ]]; then
 	files=("$@")
 	(( ${#files[@]} )) || files=("${TMPDIR:-/tmp}"/sift-ci-summary/*.tsv)
 	[[ -f ${files[0]} ]] || { echo "ci: no retained summary (a run writes one to ${TMPDIR:-/tmp}/sift-ci-summary)" >&2; exit 2; }
-	if [[ $MODE == summary ]]; then summary_report "${files[@]}"; else scratch_table "$REPO/scripts/ci/scratch.tsv" "${files[@]}"; fi
+	if [[ $MODE == summary ]]; then summary_report ${files[@]+"${files[@]}"}; else scratch_table "$REPO/scripts/ci/scratch.tsv" ${files[@]+"${files[@]}"}; fi
 	exit
 fi
 # the rest of the run, in the order it needs: each part is a piece of this script, sourced into this shell (scripts/ci/NAME.sh)

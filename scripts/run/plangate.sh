@@ -90,7 +90,7 @@ slice_areas() {
 		out+=("$a")
 	done
 	(( ${#out[@]} )) || { echo "plangate: --slice names no area" >&2; return 1; }
-	(IFS=,; echo "${out[*]}")
+	(IFS=,; echo "${out[*]-}")
 }
 
 # the GPU: line of EXPLAIN ANALYZE (stdin) that names a hardware device: empty when the scan stayed on the CPU (no line, or `GPU: not used`) or ran on a software renderer
@@ -311,9 +311,9 @@ lane_settings() {
 }
 lane_apply() {
 	lane_settings "$1" || return 1
-	{ echo "ALTER DATABASE $DB RESET ALL;"; for s in "${settings[@]}"; do printf "ALTER DATABASE %s SET %s TO '%s';\n" "$DB" "${s%%=*}" "${s#*=}"; done; } | sql -q >/dev/null
+	{ echo "ALTER DATABASE $DB RESET ALL;"; for s in ${settings[@]+"${settings[@]}"}; do printf "ALTER DATABASE %s SET %s TO '%s';\n" "$DB" "${s%%=*}" "${s#*=}"; done; } | sql -q >/dev/null
 }
-for l in "${LANES[@]}"; do lane_settings "$l" || exit 1; done
+for l in ${LANES[@]+"${LANES[@]}"}; do lane_settings "$l" || exit 1; done
 # the sessions that run the shapes (--jobs; default: up to 4 without timings, else 1: a time is measured alone)
 if [[ -z $JOBS ]]; then
 	JOBS=1
@@ -354,7 +354,7 @@ run_shapes() {
 		SQL
 		pids+=($!)
 	done
-	for j in "${pids[@]}"; do wait "$j" || rc=1; done
+	for j in ${pids[@]+"${pids[@]}"}; do wait "$j" || rc=1; done
 	return $rc
 }
 
@@ -406,6 +406,6 @@ run_lane() {
 }
 
 BAD=0
-for l in "${LANES[@]}"; do run_lane "$l"; done
+for l in ${LANES[@]+"${LANES[@]}"}; do run_lane "$l"; done
 [[ -z ${device:-} ]] || gpu_arbitration || BAD=1
 (( BAD == 0 )) || exit 1

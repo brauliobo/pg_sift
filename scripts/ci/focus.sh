@@ -19,7 +19,7 @@ focus_file_tests() {
 	{ awk -F'\t' -v files="$*" 'BEGIN { n = split(files, a, " "); for (i = 1; i <= n; i++) want[a[i]] = 1 }
 		/^#/ { next }
 		$1 in want { n = split($2, t, " "); for (i = 1; i <= n; i++) print "0 " t[i] }' "$REPO/scripts/ci/focus-pins.tsv"
-	  focus_tables | xargs -0 grep -hF "${pat[@]}" | awk -F'\t' '$1 != "=hot" { print "1 " $1 }'; } | sort -k1,1n -k2,2 | cut -d' ' -f2 | awk '!seen[$0]++'
+	  focus_tables | xargs -0 grep -hF ${pat[@]+"${pat[@]}"} | awk -F'\t' '$1 != "=hot" { print "1 " $1 }'; } | sort -k1,1n -k2,2 | cut -d' ' -f2 | awk '!seen[$0]++'
 }
 # focus_tokens BASE: FILE:FUNCTION of every hunk of the diff against BASE in src/; the function is the last line at column 0 that starts like a definition before the hunk
 focus_tokens() {

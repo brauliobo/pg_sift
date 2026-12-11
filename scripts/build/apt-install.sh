@@ -74,7 +74,7 @@ apt_get() {
 	local tries=$1 secs=$2 n
 	shift 2
 	for ((n = 1; n <= tries; n++)); do
-		apt_bounded "$secs" apt-get "${APT_OPTS[@]}" "$@" && return 0
+		apt_bounded "$secs" apt-get ${APT_OPTS[@]+"${APT_OPTS[@]}"} "$@" && return 0
 		(( n == tries )) || { apt_mirror_fallback; apt_bounded $((APT_UNIT * 2)) dpkg --configure -a || true; }
 	done
 	echo "apt-install: apt-get $* failed after $tries tries"

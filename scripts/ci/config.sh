@@ -14,7 +14,7 @@ FORMAT1_SKIP_PREFIXES=()
 if [[ $FORMAT == 1 ]]; then
 	while read -ra names; do
 		[[ ${names[0]:-#} != '#'* ]] || continue
-		for name in "${names[@]}"; do
+		for name in ${names[@]+"${names[@]}"}; do
 			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
 			else FORMAT1_SKIP[$name]=1; fi
 		done
@@ -23,7 +23,7 @@ fi
 format1_skips() {
 	local prefix
 	[[ -v FORMAT1_SKIP[$1] ]] && return 0
-	for prefix in "${FORMAT1_SKIP_PREFIXES[@]}"; do [[ $1 == "$prefix"* ]] && return 0; done
+	for prefix in ${FORMAT1_SKIP_PREFIXES[@]+"${FORMAT1_SKIP_PREFIXES[@]}"}; do [[ $1 == "$prefix"* ]] && return 0; done
 	needs_git_history "$1"
 }
 [[ -n $PLAN ]] || renice -n 19 $$ >/dev/null

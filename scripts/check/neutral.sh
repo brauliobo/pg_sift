@@ -166,7 +166,7 @@ check_repo() {
 		for f in ${CHANGED[@]+"${CHANGED[@]}"}; do
 			[[ $f == scripts/check/neutral.allow ]] || todo+=("$f")
 		done
-		(( ${#todo[@]} == 0 )) || no_match_ok git --literal-pathspecs grep -I -l -z -e '' -- "${todo[@]}" | scan files || bad=1
+		(( ${#todo[@]} == 0 )) || no_match_ok git --literal-pathspecs grep -I -l -z -e '' -- ${todo[@]+"${todo[@]}"} | scan files || bad=1
 	fi
 	# the naming vocabulary: no file holds a name it replaced (it needs the rows of the [rename] section)
 	if [[ $(wc -l <"$REN") -gt 1 ]]; then "$REPO/scripts/check/apply-rename.py" --map "$REN" --check . || bad=1; fi

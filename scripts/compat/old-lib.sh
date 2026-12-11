@@ -112,7 +112,7 @@ OLD_PSQL=()
 query() {
 	local errfile
 	errfile=$(mktemp)
-	OUT=$("${OLD_PSQL[@]}" -c "$1" 2>"$errfile")
+	OUT=$(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$1" 2>"$errfile")
 	RC=$?
 	ERR=$(<"$errfile")
 	rm -f "$errfile"
@@ -229,7 +229,7 @@ upgrade() {
 	"$PG" start >/dev/null && "$PG" stop >/dev/null || { echo "FAIL starting the cluster" >&2; exit 1; }
 	log=$SIFT_TMP/old-lib-upgrade.log
 	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts"; return; }
-	"${OLD_PSQL[@]}" -c "CREATE EXTENSION pg_sift" -c "SET sift.table_write_buffer_limit = 2048" -c "CREATE TABLE up_c (id int, v text) USING sift_table WITH (autovacuum_enabled = false)" \
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "CREATE EXTENSION pg_sift" -c "SET sift.table_write_buffer_limit = 2048" -c "CREATE TABLE up_c (id int, v text) USING sift_table WITH (autovacuum_enabled = false)" \
 		-c "CREATE TABLE up_a (id int, v text) USING sift_table WITH (autovacuum_enabled = false)" -c "BEGIN" \
 		-c "INSERT INTO up_c SELECT g, repeat('x', 1000) || g FROM generate_series(1, $rows) g" -c "COMMIT" -c "BEGIN" \
 		-c "INSERT INTO up_a SELECT g, repeat('x', 1000) || g FROM generate_series(1, $rows) g" -c "ROLLBACK" >/dev/null ||
@@ -286,33 +286,33 @@ cycle_suite() {
 }
 
 cycle() {
-	local -a OLD_PSQL=("${OLD_PSQL[@]}" -d "$CY_NAME")
+	local -a OLD_PSQL=(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -d "$CY_NAME")
 	local old_md5=${CYCLE_ANSWER[$CY_NAME]:-} file=${CYCLE_FILE[$CY_NAME]:-} before=${CYCLE_HASH[$CY_NAME]:-} new_md5 s
 	psql_new() { "$PG" psql -X -qAt -d "$CY_NAME" "$@" 2>&1; }
 	case $1 in
 		write)
-			for s in "CREATE EXTENSION pg_sift" "${CY_SETUP[@]}"; do
-				"${OLD_PSQL[@]}" -c "$s" >/dev/null || { fail "the older library writes the index"; return 1; }
+			for s in "CREATE EXTENSION pg_sift" ${CY_SETUP[@]+"${CY_SETUP[@]}"}; do
+				${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$s" >/dev/null || { fail "the older library writes the index"; return 1; }
 			done
-			old_md5=$("${OLD_PSQL[@]}" "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-			[[ $("${OLD_PSQL[@]}" -c "SELECT min(format) >= $CY_OLDMIN AND max(format) < $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
+			old_md5=$(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} ${CY_FAST[@]+"${CY_FAST[@]/#/-c}"} -c "$CY_SQL" | tail -1)
+			[[ $(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "SELECT min(format) >= $CY_OLDMIN AND max(format) < $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
 				pass "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW" || fail "the older library wrote column format $CY_OLDMIN or more, below $CY_NEW"
 			CYCLE_ANSWER[$CY_NAME]=$old_md5 ;;
 		merge)
-			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			new_md5=$(psql_new ${CY_FAST[@]+"${CY_FAST[@]/#/-c}"} -c "$CY_SQL" | tail -1)
 			[[ $new_md5 == "$old_md5" ]] && pass "this tree reads the $CY_WHAT of the older library with its answers" || fail "this tree reads the $CY_WHAT of the older library (got [$new_md5], want [$old_md5])"
-			[[ $(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1) == "$old_md5" ]] && pass "... and with the heap's" || fail "... and with the heap's"
+			[[ $(psql_new ${CY_HEAP[@]+"${CY_HEAP[@]/#/-c}"} -c "$CY_SQL" | tail -1) == "$old_md5" ]] && pass "... and with the heap's" || fail "... and with the heap's"
 			[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the tables sound" || fail "sift.col_verify finds the tables sound"
 			psql_new -c "$CY_INSERT" -c "SELECT sift.col_promote('$CY_IDX'::regclass)" >/dev/null
 			[[ $(psql_new -c "SELECT min(format) < $CY_NEW AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] &&
 				pass "a new segment is column format $CY_NEW or more beside the older one" || fail "a new segment is column format $CY_NEW or more beside the older one"
-			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
-			old_md5=$(psql_new "${CY_HEAP[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			new_md5=$(psql_new ${CY_FAST[@]+"${CY_FAST[@]/#/-c}"} -c "$CY_SQL" | tail -1)
+			old_md5=$(psql_new ${CY_HEAP[@]+"${CY_HEAP[@]/#/-c}"} -c "$CY_SQL" | tail -1)
 			[[ $new_md5 == "$old_md5" ]] && pass "both layouts answer as the heap" || fail "both layouts answer as the heap (got [$new_md5], want [$old_md5])"
 			psql_new -c "SELECT sift.col_merge('$CY_IDX'::regclass, true)" >/dev/null
 			[[ $(psql_new -c "SELECT min(format) = max(format) AND max(format) >= $CY_NEW FROM sift.col_segments('$CY_IDX') WHERE kind = 'immutable'") == t ]] && pass "a merge writes column format $CY_NEW or more, one for all its segments" || fail "a merge writes column format $CY_NEW or more, one for all its segments"
 			[[ $(psql_new -c "SELECT count(*) FROM (SELECT sift.col_verify('$CY_IDX', true)) z") == 1 ]] && pass "sift.col_verify finds the merged tables sound" || fail "sift.col_verify finds the merged tables sound"
-			new_md5=$(psql_new "${CY_FAST[@]/#/-c}" -c "$CY_SQL" | tail -1)
+			new_md5=$(psql_new ${CY_FAST[@]+"${CY_FAST[@]/#/-c}"} -c "$CY_SQL" | tail -1)
 			[[ $new_md5 == "$old_md5" ]] && pass "the merged index answers as the heap" || fail "the merged index answers as the heap"
 			file=$SIFT_TMP/data/$(psql_new -c "SELECT pg_relation_filepath('$CY_IDX')")
 			CYCLE_ANSWER[$CY_NAME]=$old_md5 CYCLE_FILE[$CY_NAME]=$file ;;
@@ -324,7 +324,7 @@ cycle() {
 		reindex)
 			psql_new -c "SET sift.test_col_format_minor = 14" -c "REINDEX INDEX $CY_IDX" >/dev/null ;;
 		read)
-			expect_rows "the older library reads the index again after REINDEX at the setting 14, with the answers of the heap" "$(printf '%s; ' "${CY_FAST[@]}")$CY_SQL" "$old_md5" ;;
+			expect_rows "the older library reads the index again after REINDEX at the setting 14, with the answers of the heap" "$(printf '%s; ' ${CY_FAST[@]+"${CY_FAST[@]}"})$CY_SQL" "$old_md5" ;;
 	esac
 	return 0
 }
@@ -384,10 +384,10 @@ include() {
 	ids="SELECT md5(string_agg(id::text, ',' ORDER BY id)) || ':' || count(*) FROM"
 	want="SELECT id FROM %s WHERE body @@> 'dim_a3 AND w7' AND category_id < 60 ORDER BY sift.score(ctid) DESC LIMIT 100000"
 	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts"; return; }
-	"${OLD_PSQL[@]}" -c "CREATE EXTENSION pg_sift" \
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "CREATE EXTENSION pg_sift" \
 		-c "CREATE TABLE inc AS SELECT g AS id, 'common dim_a' || g % 7 || ' w' || g % 30 AS body, g % 97 AS category_id, DATE '2026-01-01' + g % 300 AS created_at FROM generate_series(1, 30000) g" \
 		-c "CREATE TABLE inc2 AS SELECT * FROM inc" -c "CREATE INDEX inc_i ON inc USING sift (body)" >/dev/null || { fail "the older library writes the index"; pg_ctl -D "$SIFT_TMP/data" -m immediate stop >/dev/null 2>&1; return; }
-	OLD_MD5=$("${OLD_PSQL[@]}" -c "$ids ($(printf "$want" inc)) x")
+	OLD_MD5=$(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$ids ($(printf "$want" inc)) x")
 	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1 || { fail "the older server stops cleanly"; return; }
 	"$PG" start >/dev/null || { fail "the cluster of this tree starts on the files of the older library"; return; }
 	psql_new() { "$PG" psql -X -qAt -d postgres "$@" 2>&1; }
@@ -438,7 +438,7 @@ scope_suite() {
 
 scope() {
 	local want mode=$1 fmt decl setup
-	local -a OLD_PSQL=("${OLD_PSQL[@]}" -d "$mode")
+	local -a OLD_PSQL=(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -d "$mode")
 	if [[ $mode == twohop ]]; then
 		fmt=$(colfmt TWOHOP)
 		decl='tenant_id: dim_a_id -> grants(dim_a_id, tenant_id) | grants(group_id, tenant_id) via memberships(group_id, dim_a_id)'
@@ -459,7 +459,7 @@ scope() {
 	psql_new() { "$PG" psql -X -qAt -d "$mode" "$@" 2>&1; }
 	local q="SELECT count(*) || ':' || sum(v) FROM events" qp="SELECT count(*) || ':' || sum(v) FROM events_plain"
 	if [[ $2 == write ]]; then
-		psql_new -c "CREATE EXTENSION pg_sift" "${setup[@]}" \
+		psql_new -c "CREATE EXTENSION pg_sift" ${setup[@]+"${setup[@]}"} \
 			-c "CREATE TABLE events (id int PRIMARY KEY, dim_a_id int, created_at timestamptz, v int)" \
 			-c "INSERT INTO events SELECT i, 1 + i % 210, timestamptz '2026-01-01' + i * interval '1 minute', i % 10 FROM generate_series(1, 20000) i" \
 			-c "CREATE TABLE events_plain AS SELECT * FROM events" \
@@ -485,7 +485,7 @@ scope() {
 	query "DROP INDEX scope_ix"
 	((RC == 0)) && pass "the older library drops the index with a scope" || fail "the older library drops the index with a scope ($ERR)"
 	expect_rows "... and reads the table as this tree does" "SET sift.enable_agg = off; $q" "$want"
-	"${OLD_PSQL[@]}" -c "CREATE INDEX scope_ix ON events USING sift_col (id, dim_a_id, created_at, v)" >/dev/null && pass "... and makes an index without a scope in its place" || fail "... and makes an index without a scope in its place"
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "CREATE INDEX scope_ix ON events USING sift_col (id, dim_a_id, created_at, v)" >/dev/null && pass "... and makes an index without a scope in its place" || fail "... and makes an index without a scope in its place"
 	expect_rows "that index answers as the heap" "SET sift.agg_force = on; $q" "$want"
 }
 
@@ -582,7 +582,7 @@ meta() {
 	psql_new -c "SELECT sift.col_maintain('plain_ix')" >/dev/null
 	files=("$data/$(psql_new -c "SELECT pg_relation_filepath('plain_ix')")" "$data/$(psql_new -c "SELECT pg_relation_filepath('scope_ix')")")
 	"$PG" stop >/dev/null || { fail "the cluster of this tree stops cleanly"; return; }
-	for file in "${files[@]}"; do
+	for file in ${files[@]+"${files[@]}"}; do
 		used=$(($(od -An -tu2 -j12 -N2 "$file" | tr -d ' ') - 24))	# pd_lower less the page header
 		((used > 400)) && pass "the metapage of $(basename "$file") holds $used bytes, past the 400 that every 4.x release accepts" || fail "the metapage of $(basename "$file") holds $used bytes, past the 400 that every 4.x release accepts"
 	done
@@ -593,7 +593,7 @@ meta() {
 		root=$(SIFT_OLD_DIR= SIFT_OLD_PATCH= build) || { echo "SKIP $item: not built" >&2; continue; }
 		dcopy=$SIFT_TMP/data-$item
 		rm -rf "$dcopy" && cp -a "$data" "$dcopy"
-		before=$("$REPO/scripts/build/sha256.sh" "${files[@]/#$data/$dcopy}")
+		before=$("$REPO/scripts/build/sha256.sh" ${files[@]+"${files[@]/#$data/$dcopy}"})
 		old_start "$root" "$dcopy" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "$item: the server with the older library starts"; continue; }
 		query "SET sift.agg_force = on; $qp"
 		plain=$(meta_class "$RC" "$OUT" "$ERR" "$wantp")
@@ -605,7 +605,7 @@ meta() {
 		[[ $scope == "$want_scope" ]] && pass "$item says '$want_scope' of the index with a scope" || fail "$item says '$want_scope' of the index with a scope ($scope)"
 		pg_ctl -D "$dcopy" -m fast -w stop >/dev/null 2>&1
 		if [[ $want_plain != read ]]; then
-			[[ $("$REPO/scripts/build/sha256.sh" "${files[@]/#$data/$dcopy}") == "$before" ]] && pass "$item leaves the index files as they were" || fail "$item leaves the index files as they were"
+			[[ $("$REPO/scripts/build/sha256.sh" ${files[@]+"${files[@]/#$data/$dcopy}"}) == "$before" ]] && pass "$item leaves the index files as they were" || fail "$item leaves the index files as they were"
 			old_start "$root" "$dcopy" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "$item: the server with the older library starts again"; continue; }
 			query "${TRIGGERS_OFF}${prep}REINDEX INDEX plain_ix"
 			((RC == 0)) && pass "$item rebuilds the plain index with REINDEX" || fail "$item rebuilds the plain index with REINDEX ($ERR)"
@@ -652,20 +652,20 @@ track() {
 	q() { echo "SET sift.enable_agg = $2; SELECT string_agg(tenant || ':' || n || ':' || s, ' ' ORDER BY tenant) FROM (SELECT tenant, count(*) n, sum(amount) s FROM $1 GROUP BY tenant) q"; }
 	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts"; return; }
 	for t in ta tb tc; do
-		"${OLD_PSQL[@]}" -c "CREATE EXTENSION IF NOT EXISTS pg_sift" -c "CREATE TABLE $t (code text PRIMARY KEY, tenant int NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false, fillfactor = 100)" \
+		${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "CREATE EXTENSION IF NOT EXISTS pg_sift" -c "CREATE TABLE $t (code text PRIMARY KEY, tenant int NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false, fillfactor = 100)" \
 			-c "INSERT INTO $t SELECT 'c' || i, i % 10, i FROM generate_series(1, 20000) i" -c "CREATE INDEX ${t}_c ON $t USING sift_col (code, tenant, amount)$([[ $t == tc ]] && echo ' WITH (write_buffer_limit = 64)')" \
 			-c "VACUUM (FREEZE, ANALYZE) $t" >/dev/null || { fail "the older library writes the index of $t"; pg_ctl -D "$SIFT_TMP/data" -m immediate stop >/dev/null 2>&1; return; }
 	done
-	"${OLD_PSQL[@]}" -c "CREATE FUNCTION one() RETURNS int LANGUAGE plpgsql AS \$\$ BEGIN PERFORM 1; RETURN 0; END \$\$" >/dev/null
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "CREATE FUNCTION one() RETURNS int LANGUAGE plpgsql AS \$\$ BEGIN PERFORM 1; RETURN 0; END \$\$" >/dev/null
 	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1 && old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the older server restarts"; return; }
 	# a new server: the first statement of the session is the UPDATE (the attach of the shared tables inside it), then a function that runs SQL, and a table that is written many times
-	"${OLD_PSQL[@]}" -c "BEGIN" -c "UPDATE ta SET amount = amount + 1 WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" \
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "BEGIN" -c "UPDATE ta SET amount = amount + 1 WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" \
 		-c "UPDATE ta SET amount = amount + 5 WHERE code IN (SELECT 'c' || i FROM generate_series(5, 20000, 5) i)" -c "COMMIT" >/dev/null
-	"${OLD_PSQL[@]}" -c "BEGIN" -c "UPDATE tb SET amount = amount + 1 + one() WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" \
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "BEGIN" -c "UPDATE tb SET amount = amount + 1 + one() WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" \
 		-c "UPDATE tb SET amount = amount + 5 + one() WHERE code IN (SELECT 'c' || i FROM generate_series(5, 20000, 5) i)" -c "COMMIT" >/dev/null
-	"${OLD_PSQL[@]}" -c "BEGIN" -c "UPDATE tc SET amount = amount + 1 + one() WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" -c "COMMIT" >/dev/null
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "BEGIN" -c "UPDATE tc SET amount = amount + 1 + one() WHERE code IN (SELECT 'c' || i FROM generate_series(7, 20000, 7) i)" -c "COMMIT" >/dev/null
 	for t in ta tb tc; do
-		if [[ $("${OLD_PSQL[@]}" -c "$(q $t on)" | tail -1) != $("${OLD_PSQL[@]}" -c "$(q $t off)" | tail -1) ]]; then pass "the older library counts row versions of $t that were updated (the repro)"
+		if [[ $(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$(q $t on)" | tail -1) != $(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$(q $t off)" | tail -1) ]]; then pass "the older library counts row versions of $t that were updated (the repro)"
 		else fail "the older library counts row versions of $t that were updated (the repro)"; fi
 	done
 	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1 || { fail "the older server stops cleanly"; return; }
@@ -699,7 +699,7 @@ track() {
 	# and back: a log with the flags 3 is incomplete to the older library, which checks the heap
 	old_start "$root" "$SIFT_TMP/data" "$SIFT_PORT" "$SIFT_TMP/sock" "$log" || { fail "the server with the older library starts again"; return; }
 	for t in ta tb; do
-		[[ $("${OLD_PSQL[@]}" -c "$(q $t on)" | tail -1) == $("${OLD_PSQL[@]}" -c "$(q $t off)" | tail -1) ]] && pass "the older library reads the repaired $t as the heap (the flags 3 are an incomplete log to it)" ||
+		[[ $(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$(q $t on)" | tail -1) == $(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "$(q $t off)" | tail -1) ]] && pass "the older library reads the repaired $t as the heap (the flags 3 are an incomplete log to it)" ||
 			fail "the older library reads the repaired $t as the heap (the flags 3 are an incomplete log to it)"
 	done
 	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1
@@ -735,13 +735,13 @@ present() {
 	expect_refused "the older library refuses the index with the presence leaf with the layout error" "SELECT sift.col_verify('pn_c', true)"
 	query "SELECT sift.col_verify('pk_c', true)"
 	((RC == 0)) && pass "the older library reads the index of the NOT NULL column" || fail "the older library reads the index of the NOT NULL column ($ERR)"
-	"${OLD_PSQL[@]}" -c "REINDEX INDEX pn_c" >/dev/null && pass "REINDEX under the older library writes the layout it reads" || fail "REINDEX under the older library writes the layout it reads"
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "REINDEX INDEX pn_c" >/dev/null && pass "REINDEX under the older library writes the layout it reads" || fail "REINDEX under the older library writes the layout it reads"
 	query "SELECT sift.col_verify('pn_c', true)"
 	((RC == 0)) && pass "the older library verifies the rewritten index" || fail "the older library verifies the rewritten index ($ERR)"
 	expect_rows "... and the index answers as the heap" "SET sift.enable_agg = on; $heap" "$want"
-	"${OLD_PSQL[@]}" -c "INSERT INTO pn SELECT 8000 + i, i % 5, '{\"b\": \"x\"}' FROM generate_series(1, 500) i" -c "SELECT compat_old.col_promote('pn_c')" >/dev/null &&
+	${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "INSERT INTO pn SELECT 8000 + i, i % 5, '{\"b\": \"x\"}' FROM generate_series(1, 500) i" -c "SELECT compat_old.col_promote('pn_c')" >/dev/null &&
 		pass "the older library writes and promotes beside it" || fail "the older library writes and promotes beside it"
-	want=$("${OLD_PSQL[@]}" -c "SET sift.enable_agg = off" -c "$heap" | tail -1)
+	want=$(${OLD_PSQL[@]+"${OLD_PSQL[@]}"} -c "SET sift.enable_agg = off" -c "$heap" | tail -1)
 	pg_ctl -D "$SIFT_TMP/data" -m fast -w stop >/dev/null 2>&1 || { fail "the older server stops cleanly"; return; }
 	"$PG" start >/dev/null || { fail "the cluster of this tree starts on the files of the older library"; return; }
 	verified() { [[ $(psql_new -c "SELECT sift.col_verify('pn_c', true)::text = ''") == t ]]; }
@@ -761,9 +761,9 @@ RELEASES=(v3.0.1 v3.2.3 v3.6.0 v3.7.0 v4.0.4 v4.1.0 v4.1.4 v4.3.0 v4.3.0+patch v
 
 # slice K/N: the releases of the Kth of N runs of RELEASES, one a line
 slice() {
-	local k n
+	local k n len=${#RELEASES[@]}
 	IFS=/ read -r k n <<<"$1"
-	printf '%s\n' "${RELEASES[@]:(k - 1) * ${#RELEASES[@]} / n:k * ${#RELEASES[@]} / n - (k - 1) * ${#RELEASES[@]} / n}"
+	printf '%s\n' ${RELEASES[@]+"${RELEASES[@]:(k - 1) * len / n:k * len / n - (k - 1) * len / n}"}
 }
 
 cases() {

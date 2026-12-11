@@ -73,7 +73,7 @@ check() { # ROOT: prints every mismatch; exits 1 if there is one
 	[[ -z $got ]] || bad+=("a recipe switches Vulkan off or on: it is opt-in (VULKAN=1) and in no recipe")
 	got=$(cd "$r" && grep -rEln --exclude-dir=releases '19rc1|19~rc1|19-rc1|19beta' packaging .github Formula docs scripts/package/run.sh 2>/dev/null || true)
 	[[ -z $got ]] || bad+=("a PostgreSQL 19 release candidate is named in: $(echo "$got" | tr '\n' ' ')")
-	((${#bad[@]} == 0)) || { printf 'check-release-sync: %s\n' "${bad[@]}" >&2; return 1; }
+	((${#bad[@]} == 0)) || { printf 'check-release-sync: %s\n' ${bad[@]+"${bad[@]}"} >&2; return 1; }
 	echo "check-release-sync: ok, PostgreSQL $pgs in packages, images, repositories, pgxman and the formula; one tarball set for every architecture"
 }
 

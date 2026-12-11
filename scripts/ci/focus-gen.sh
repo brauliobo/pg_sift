@@ -27,7 +27,7 @@ DLSUFFIX=.so
 sql_targets=$(cd "$REPO" && scripts/build/sql-parts.sh targets)
 excludes=(--exclude=/.build-dir --exclude=/.sql-parts.stamp --exclude="/pg_sift$DLSUFFIX")
 for t in $sql_targets; do excludes+=(--exclude="/$t"); done
-rsync -rlp --checksum --delete "${excludes[@]}" "$WORK/stage/" "$CACHE/tree/"
+rsync -rlp --checksum --delete ${excludes[@]+"${excludes[@]}"} "$WORK/stage/" "$CACHE/tree/"
 rm -rf "$WORK/stage"
 cd "$CACHE/tree"
 stamp=$(pg_config --version --configure --cppflags 2>/dev/null | scripts/build/sha256.sh | cut -c1-16)
@@ -77,8 +77,8 @@ measure() {
 }
 
 measure "$WORK/load.json" scripts/pgtest.sh psql -c 'CREATE EXTENSION pg_sift' -c 'DROP EXTENSION pg_sift'
-for t in "${TESTS[@]}"; do mkdir -p "$WORK/cov/$(dirname "$t")"; measure "$WORK/cov/$t.json" nice scripts/pgtest.sh regress "$t"; done
+for t in ${TESTS[@]+"${TESTS[@]}"}; do mkdir -p "$WORK/cov/$(dirname "$t")"; measure "$WORK/cov/$t.json" nice scripts/pgtest.sh regress "$t"; done
 
 OLD=$REPO/scripts/focus ALL=$(( ${#TESTS[@]} == $(find "$REPO/test/sql" -name '*.sql' | wc -l) )) HOT_PCT=${HOT_PCT:-10} \
-	python3 -I "$REPO/scripts/ci/focus-merge.py" "$WORK" "${TESTS[@]}"
+	python3 -I "$REPO/scripts/ci/focus-merge.py" "$WORK" ${TESTS[@]+"${TESTS[@]}"}
 echo "focus-gen: ${#TESTS[@]} tests measured"

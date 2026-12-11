@@ -92,7 +92,7 @@ verify() {
 	for arch in $ARCHES; do while read -r fam pg; do
 		compgen -G "$dir/$(pkg_glob "$fam" "$pg" "$arch")" >/dev/null || missing+=("$(pkg_glob "$fam" "$pg" "$arch")")
 	done < <(combos); done
-	(( ${#missing[@]} == 0 )) || { echo "package.sh: missing in $dir: ${missing[*]}" >&2; return 1; }
+	(( ${#missing[@]} == 0 )) || { echo "package.sh: missing in $dir: ${missing[*]-}" >&2; return 1; }
 }
 
 all() {

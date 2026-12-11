@@ -118,6 +118,7 @@ CHECKS+=(
 	'rescan		scripts/check/rescan.sh --selftest && scripts/check/rescan.sh'
 	'polling	scripts/check/polling.sh --selftest && scripts/check/polling.sh'
 	'threads	scripts/check/threads.sh --selftest && scripts/check/threads.sh'
+	'empty-arrays	scripts/check/empty-arrays.sh --selftest && scripts/check/empty-arrays.sh'
 	'pipefail-grep	scripts/check/pipefail-grep.sh --selftest && scripts/check/pipefail-grep.sh'
 	'corrupt-gen	scripts/check/corrupt-gen.sh --selftest && scripts/check/corrupt-gen.sh'
 	'pg-bare	scripts/check/pg-bare.sh --selftest && scripts/check/pg-bare.sh'

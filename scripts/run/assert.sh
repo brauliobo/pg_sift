@@ -31,7 +31,7 @@ SHTAPS=(${SIFT_ASSERT_SHTAP-maint/lock_order maint/maintain_lock_order col/lock_
 # the logs of the servers (TAP nodes included) must be clean of what the tests do not check
 BAD='TRAP: |detected write past chunk end|problem in alloc set|could not find block containing chunk|pfree called with invalid pointer|invalid memory alloc request|missing lock for relation'
 
-PREFIX=$("$REPO/scripts/build/pg-assert.sh" "${PGA[@]}")
+PREFIX=$("$REPO/scripts/build/pg-assert.sh" ${PGA[@]+"${PGA[@]}"})
 export PATH=$PREFIX/bin:$PATH
 pg_config --configure | grep -- --enable-cassert >/dev/null || { echo "assert: $PREFIX has no assertions" >&2; exit 1; }
 TMP=${SIFT_TMP:-/tmp/sift-assert-$$}
@@ -53,10 +53,10 @@ cleanup() {
 }
 trap cleanup EXIT
 scripts/pgtest.sh start
-scripts/pgtest.sh regress "${TESTS[@]}" || rc=1
+scripts/pgtest.sh regress ${TESTS[@]+"${TESTS[@]}"} || rc=1
 # the quick tier of the TAP tests: sift only (the GIN control needs the gin_index_check of amcheck on PostgreSQL 18) and fewer crash iterations
-if (( ! rc && ${#TAPS[@]} )); then SIFT_QUICK=1 scripts/run/tap.sh "${TAPS[@]}" || rc=1; fi
-(( rc || ! ${#SHTAPS[@]} )) || SIFT_QUICK=1 scripts/pgtest.sh tap "${SHTAPS[@]}" || rc=1
+if (( ! rc && ${#TAPS[@]} )); then SIFT_QUICK=1 scripts/run/tap.sh ${TAPS[@]+"${TAPS[@]}"} || rc=1; fi
+(( rc || ! ${#SHTAPS[@]} )) || SIFT_QUICK=1 scripts/pgtest.sh tap ${SHTAPS[@]+"${SHTAPS[@]}"} || rc=1
 # a maintenance worker that opens the index of the setup transaction as it commits (the lock order of sift_try_open_index)
 (( rc )) || scripts/run/isolation.sh bm25/merge_ranked || rc=1
 if grep -rEl "$BAD" "$SIFT_TMP" --include='*.log' 2>/dev/null | head -n 5 | grep .; then

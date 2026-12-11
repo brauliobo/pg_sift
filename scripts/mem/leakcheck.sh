@@ -62,7 +62,7 @@ LEAK_RULES=(
 	$'sift leak: memory context\tLOG:  sift leak: memory context "sift scan" (8192 bytes) still allocated in "TopMemoryContext" at backend exit'
 )
 
-leak_regex() { printf '%s\n' "${LEAK_RULES[@]}" | cut -f1 | paste -sd'|' -; }
+leak_regex() { printf '%s\n' ${LEAK_RULES[@]+"${LEAK_RULES[@]}"} | cut -f1 | paste -sd'|' -; }
 
 # postgresql.conf lines every test server gets (through pgtest.sh conf): the leak warnings are WARNING level and carry the pid
 leak_conf() {
@@ -115,8 +115,8 @@ leak_scan() {
 	local files found
 	mapfile -t files < <(leak_logs "$@")
 	(( ${#files[@]} )) || return 0
-	leak_harvest "${files[@]}"
-	found=$({ grep -aHnE -e "$(leak_regex)" "${files[@]}" 2>/dev/null || [[ $? -eq 1 ]]; } | leak_unexpected "$@")
+	leak_harvest ${files[@]+"${files[@]}"}
+	found=$({ grep -aHnE -e "$(leak_regex)" ${files[@]+"${files[@]}"} 2>/dev/null || [[ $? -eq 1 ]]; } | leak_unexpected "$@")
 	[[ -z $found ]] && return 0
 	echo "leakcheck: $(wc -l <<<"$found") finding(s):" >&2
 	head -30 <<<"$found" | cut -c1-300 >&2
@@ -179,7 +179,7 @@ leak_children() {
 	read -r pm <"$1/postmaster.pid"
 	[[ -r /proc/$pm/task/$pm/children ]] || { ps -o args= -p "$(pgrep -P "$pm" | paste -sd, -)" 2>/dev/null; return 0; }
 	{ read -r -a kids; } 2>/dev/null <"/proc/$pm/task/$pm/children" || [[ ${#kids[@]} -gt 0 ]] || return 0
-	for c in "${kids[@]}"; do
+	for c in ${kids[@]+"${kids[@]}"}; do
 		{ IFS= read -r -d '' t; } 2>/dev/null <"/proc/$c/cmdline" || continue
 		echo "$t"
 	done
@@ -199,7 +199,7 @@ leak_shared_tables() {
 	[[ $mode != primary ]] || make=(-c "$LEAK_DSM_FN") fn=pg_temp.leak_dsm_entries
 	leak_psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'sift maintenance'" >/dev/null
 	for _ in $(seq 100); do
-		out=$(leak_psql "${make[@]}" -c "SELECT format('shared table %s is mapped by %s backend(s) with no session left', name, users)
+		out=$(leak_psql ${make[@]+"${make[@]}"} -c "SELECT format('shared table %s is mapped by %s backend(s) with no session left', name, users)
 			FROM $fn(true) WHERE users > CASE WHEN name = ANY ('$LEAK_LAUNCHER_TABLES') THEN $(leak_launchers "$1") ELSE 0 END")
 		[[ -n $out ]] || break
 		sleep 0.05
@@ -356,7 +356,7 @@ leak_selftest() {
 	dirty=$(mktemp -d) && printf '%s\n' 'LOG:  server process (PID 42) was terminated by signal 6: Aborted' >"$dirty/postgres.log"
 	leak_scan_strict "$dirty" && { echo "not ok: dirty log accepted under set -e"; rc=1; }
 	rm -rf "$dirty"
-	for rule in "${LEAK_RULES[@]}"; do
+	for rule in ${LEAK_RULES[@]+"${LEAK_RULES[@]}"}; do
 		re=${rule%%$'\t'*} sample=${rule#*$'\t'}
 		printf '%s\n' "$sample" >"$d/postgres.log"
 		if leak_scan "$d" 2>/dev/null; then echo "not ok: missed '$re': $sample"; rc=1; fi

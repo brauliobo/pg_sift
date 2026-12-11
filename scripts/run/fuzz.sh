@@ -68,23 +68,23 @@ canary() {
 
 prep() {
 	local targets=() guided=() t
-	for t in "${TARGETS[@]}"; do
+	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		case $t in
-			codec|blob) [[ " ${targets[*]} " == *' codec '* ]] || targets+=(codec) ;;
+			codec|blob) [[ " ${targets[*]-} " == *' codec '* ]] || targets+=(codec) ;;
 			colchunk|bm25|shred|f2granule|bm25-raw)
 				[[ ${#guided[@]} != 0 ]] || targets+=(guided)
 				t="$BIN/lf/${t%-raw}"
-				[[ " ${guided[*]} " == *" $t "* ]] || guided+=("$t")
+				[[ " ${guided[*]-} " == *" $t "* ]] || guided+=("$t")
 				;;
 			*) targets+=("$t") ;;
 		esac
 	done
-	for t in "${targets[@]}"; do
+	for t in ${targets[@]+"${targets[@]}"}; do
 		case $t in
 			codec) CFLAGS="$SAN" build -C "$REPO/tools/codec" OUT="$BIN/codec" "$BIN/codec/test" "$BIN/codec/fuzz" ;;
 			kernels|colwide|gquant) build -C "$REPO/tools/$t" SANITIZE=1 OUT="$BIN/$t" "$BIN/$t/test" ;;
 			analyze|query) build -C "$REPO/tools/$t" SANITIZE=1 HARNESS="$BIN/$t-$HARNESS_KEY" ;;
-			guided) build -C "$REPO/test/fuzz" OUT="$BIN/lf" "${guided[@]}" ;;
+			guided) build -C "$REPO/test/fuzz" OUT="$BIN/lf" ${guided[@]+"${guided[@]}"} ;;
 			bench_on) [[ -z $BUILD_ONLY ]] || nice "$REPO/test/bench_on/run.sh" --build "$BIN/bench_on" ;;
 			canary|sql) ;;
 			*) echo "unknown fuzz target: $t" >&2; return 2 ;;
@@ -108,7 +108,7 @@ gquant() { "$BIN/gquant/test" "${FZ_GQUANT_N:-$SCALE}"; }
 bench_on() {
 	local args=()
 	[[ -z ${FZ_PREBUILT:-} ]] || args=(--run "$BIN/bench_on")
-	"$REPO/test/bench_on/run.sh" "${args[@]}"
+	"$REPO/test/bench_on/run.sh" ${args[@]+"${args[@]}"}
 }
 
 analyze() { "$BIN/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
@@ -233,10 +233,10 @@ run() {
 		one "$t" &
 		pids[slot]=$!
 	done
-	for pid in "${pids[@]}"; do wait "$pid"; done
+	for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid"; done
 	report "$@"
 }
-for t in "${TARGETS[@]}"; do
+for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	case $t in
 		canary|query|sql)
 			db=sift_fuzz_$t
@@ -246,14 +246,14 @@ for t in "${TARGETS[@]}"; do
 	esac
 done
 deadline=$((SECONDS + BUDGET))
-run "${TARGETS[@]}"
+run ${TARGETS[@]+"${TARGETS[@]}"}
 seeded=()
-for t in "${TARGETS[@]}"; do
+for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	case $t in blob|analyze|query|sql|colchunk|bm25|bm25-raw|shred|f2granule) seeded+=("$t") ;; esac
 done
 while (( ${#seeded[@]} && SECONDS < deadline && status == 0 )); do
 	SEED=$((SEED + 1))
-	run "${seeded[@]}"
+	run ${seeded[@]+"${seeded[@]}"}
 done
 if asan_server; then
 	"$REPO/scripts/pgtest.sh" sanitizer-report || { echo "FAIL server sanitizer reports"; status=1; }

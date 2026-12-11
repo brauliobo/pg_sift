@@ -107,8 +107,8 @@ installcheck_batches() {
 	fi
 	while read -r load names; do
 		read -ra b <<<"$names"
-		job "installcheck-batch$((++i))" installcheck 1 "$S/pgtest.sh" regress "${b[@]}"
+		job "installcheck-batch$((++i))" installcheck 1 "$S/pgtest.sh" regress ${b[@]+"${b[@]}"}
 		batch_weight "$load"; W_PLAN[installcheck-batch$i]=$BATCH_W
 		EST_MB[installcheck-batch$i]=${EST_MB[installcheck-batch$i]:-$BATCH_MB}
-	done < <(REGRESS_BATCH_MULTIPLE=$batch_multiple regress_pack "${sel[@]}")
+	done < <(REGRESS_BATCH_MULTIPLE=$batch_multiple regress_pack ${sel[@]+"${sel[@]}"})
 }

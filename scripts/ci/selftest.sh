@@ -8,8 +8,8 @@ if [[ $MODE == --selftest ]]; then
 	bad=0
 	ST_PARTS=(flavors areas-files areas-select budgets shards-quick spread portability tooling formats)
 	ST_ONLY=("${@:2}")
-	st_on() { (( ! ${#ST_ONLY[@]} )) || [[ " ${ST_ONLY[*]} " == *" $1 "* ]]; }
-	for p in "${ST_ONLY[@]}"; do [[ " ${ST_PARTS[*]} " == *" $p "* ]] || { echo "ci.sh --selftest: no part $p (${ST_PARTS[*]})"; exit 2; }; done
+	st_on() { (( ! ${#ST_ONLY[@]} )) || [[ " ${ST_ONLY[*]-} " == *" $1 "* ]]; }
+	for p in ${ST_ONLY[@]+"${ST_ONLY[@]}"}; do [[ " ${ST_PARTS[*]-} " == *" $p "* ]] || { echo "ci.sh --selftest: no part $p (${ST_PARTS[*]-})"; exit 2; }; done
 	unset SIFT_CI_JOBS SIFT_CI_AFFECTED SIFT_CI_SHARD   # a run of ci.sh that selected jobs starts this check (lint) with them set: the plans below are the whole plans
 	# plan_of MODE PG|arm [SHARD]: sets PLAN_OUT to that plan; each distinct plan is made once (a run of --plan costs a second of CPU and the checks below ask for the same ones many times)
 	ST=$(mktemp -d); trap 'rm -rf "$ST"' EXIT   # everything the selftest makes is under it
@@ -67,8 +67,8 @@ if [[ $MODE == --selftest ]]; then
 		# scripts/ci/areas.tsv: every tracked file is in a row, and every job of the plans (batches of short tests are cut from the tests of the areas) is in a group, so that
 		# neither a file nor a test is left out of the selection; a core file selects everything
 		mapfile -t tracked < <(git -C "$REPO" ls-files)
-		mapfile -t unmatched < <(areas_unmatched "${tracked[@]}")
-		miss=$(areas_invalid; (( ! ${#unmatched[@]} )) || areas_regex "${unmatched[@]}" 2>&1 >/dev/null)   # a file in no row is named by areas_regex
+		mapfile -t unmatched < <(areas_unmatched ${tracked[@]+"${tracked[@]}"})
+		miss=$(areas_invalid; (( ! ${#unmatched[@]} )) || areas_regex ${unmatched[@]+"${unmatched[@]}"} 2>&1 >/dev/null)   # a file in no row is named by areas_regex
 		[[ -z $miss ]] || { echo "FAIL: $miss"; bad=1; }
 		# the table of rows that areas_invalid must flag (a path, a jobs expression) and the ones it must not (a group, a capture)
 		t=$ST/areas.tsv
@@ -79,7 +79,7 @@ if [[ $MODE == --selftest ]]; then
 		areas_load "$t"
 		[[ $(areas_unmatched src/x/a src/y other) == other ]] || { echo "FAIL: areas_unmatched does not name the one file no row matches"; bad=1; }
 		areas_load "$REPO/scripts/ci/areas.tsv"
-		grouped=$(printf '(%s)|' "${GROUP[@]}")
+		grouped=$(printf '(%s)|' ${GROUP[@]+"${GROUP[@]}"})
 		for m in quick; do
 			plan_of $m 18
 			while read -r id _; do
@@ -96,7 +96,7 @@ if [[ $MODE == --selftest ]]; then
 			plan_of $m 18
 			while read -r id _ _ cmd; do
 				eval "args=($cmd)"
-				for a in "${args[@]}"; do
+				for a in ${args[@]+"${args[@]}"}; do
 					[[ $a == "$REPO"/scripts/* ]] || continue
 					rx=$(areas_regex "${a#"$REPO"/}")
 					[[ -n $rx && $id =~ $rx ]] || { echo "FAIL: areas: ${a#"$REPO"/} runs the $m job $id and a change of it does not select the job"; bad=1; }
@@ -230,7 +230,7 @@ if [[ $MODE == --selftest ]]; then
 			) >"$ST/stats-$how.res" &
 			pids+=($!)
 		done
-		for p in "${pids[@]}"; do wait "$p" || bad=1; done
+		for p in ${pids[@]+"${pids[@]}"}; do wait "$p" || bad=1; done
 		for how in file term; do [[ ! -s $ST/stats-$how.res ]] || cat "$ST/stats-$how.res"; done
 	fi
 	if st_on spread; then
@@ -355,7 +355,7 @@ if [[ $MODE == --selftest ]]; then
 		mapfile -t sh < <(git -C "$REPO" ls-files 'scripts/*.sh' 'test/t/*.sh' 'test/t/*.bash')
 		# bash 3.2 (stock macOS) exits 0 on the syntax of bash 4: a script that uses it starts with the check that stops it with a message (scripts/ci/: the parts scripts/ci.sh sources, its first command is the check)
 		b4='declare -A|local -A|local -n|declare -n|mapfile|readarray|\[\[ -v |\$\{[A-Za-z_]+(,,|\^\^)\}|wait -n|EPOCHSECONDS|EPOCHREALTIME|printf .%\(|&>>|\|&|coproc|;;&|read -[a-zA-Z]*N'
-		for f in $(in_files -L 'needs bash 4+' $(in_files -lE "$b4" "${sh[@]}" | grep -v '^scripts/ci/')); do
+		for f in $(in_files -L 'needs bash 4+' $(in_files -lE "$b4" ${sh[@]+"${sh[@]}"} | grep -v '^scripts/ci/')); do
 			echo "FAIL: $f uses bash 4 and lacks the first-line check of scripts/ci.sh"; bad=1
 		done
 		# a script that makes a temporary file or directory removes it on the way out, also when it is stopped (8,552 entries of /tmp/tmp.* were left by lint and ci helpers)
@@ -364,7 +364,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 		# the checksum tool of macOS is BSD's (`-c --quiet` needs a file operand) and older releases have none: scripts/build/sha256.sh is the one caller (the pattern is split so that this line is not a match)
 		h='sha256''sum|md5''sum'
-		for f in $(in_files -lE "\\b($h)\\b" "${sh[@]}" | grep -vx scripts/build/sha256.sh); do echo "FAIL: $f calls the system checksum tool; use scripts/build/sha256.sh"; bad=1; done
+		for f in $(in_files -lE "\\b($h)\\b" ${sh[@]+"${sh[@]}"} | grep -vx scripts/build/sha256.sh); do echo "FAIL: $f calls the system checksum tool; use scripts/build/sha256.sh"; bad=1; done
 		# the other tools of macOS are BSD's too: constructs GNU accepts that they reject or print differently, one row per pattern and the portable spelling. The Linux-only scripts and this file (it holds the patterns) are exempt
 		bsd=(
 			'stat (-c|--format)	a size: wc -c <FILE | tr -d " "'
@@ -372,10 +372,10 @@ if [[ $MODE == --selftest ]]; then
 			'seq -s	BSD seq ends the list with the separator: seq 1 N | tr "\n" " "'
 			'pg_sift\.so	the module of macOS is pg_sift.dylib: pg_sift$DLSUFFIX (test/t/lib/common.bash)'
 		)
-		mapfile -t bsd_sh < <(printf '%s\n' "${sh[@]}" | grep -vxE 'scripts/(ci[.]sh|ci/selftest[.]sh|build/apt-install[.]sh|build/isa[.]sh|release[.]sh)')
-		for row in "${bsd[@]}"; do
+		mapfile -t bsd_sh < <(printf '%s\n' ${sh[@]+"${sh[@]}"} | grep -vxE 'scripts/(ci[.]sh|ci/selftest[.]sh|build/apt-install[.]sh|build/isa[.]sh|release[.]sh)')
+		for row in ${bsd[@]+"${bsd[@]}"}; do
 			IFS=$'\t' read -r re why <<<"$row"
-			for f in $(in_files -lE "$re" "${bsd_sh[@]}"); do echo "FAIL: $f: /$re/ is not portable to macOS; $why"; bad=1; done
+			for f in $(in_files -lE "$re" ${bsd_sh[@]+"${bsd_sh[@]}"}); do echo "FAIL: $f: /$re/ is not portable to macOS; $why"; bad=1; done
 		done
 		# the python3 of macOS is 3.9: `X | None` in an annotation fails at import there unless the annotations are not evaluated
 		for f in $(in_files -L '^from __future__ import annotations' $(in_files -lE '(:|->) *[A-Za-z_.]+(\[[^]]*\])? *\| *None' $(git -C "$REPO" ls-files '*.py'))); do
@@ -405,7 +405,7 @@ if [[ $MODE == --selftest ]]; then
 		for i in "${!aff_ls[@]}"; do "$0" affected --list --files ${aff_ls[i]% *} >"$ST/aff.ls.$i" & pids+=($!); done
 		for pg in 17 19 arm; do env SIFT_CI_PG_MAJOR="${pg/arm/18}" FLAVOUR="$pg" "$0" --plan quick >"$ST/t.plan$pg" & pids+=($!); done
 		env SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' SIFT_CI_PG_MAJOR=18 "$0" --plan quick >"$ST/t.planextra" & pids+=($!)
-		wait "${pids[@]}"
+		wait ${pids[@]+"${pids[@]}"}
 		for i in "${!aff_gh[@]}"; do   # a job the fast tier cannot run does not build it
 			f=${aff_gh[i]}
 			fp=$(grep '^fastpg=' "$ST/aff.gh.$i")
@@ -484,7 +484,7 @@ if [[ $MODE == --selftest ]]; then
 		# -h and --help of every subcommand print the header and exit 0 before anything starts (the timeout is for a run that would start)
 		TM=(); for tm in timeout gtimeout; do command -v $tm >/dev/null && { TM=($tm 10); break; }; done   # macOS has neither without coreutils
 		for m in quick affected stop summary --times --plan --areas-regex; do for h in -h --help; do
-			out=$(SIFT_CI_TMP=$ST/help "${TM[@]}" "$0" $m $h 2>&1)
+			out=$(SIFT_CI_TMP=$ST/help ${TM[@]+"${TM[@]}"} "$0" $m $h 2>&1)
 			[[ $? == 0 && $out == '# Single entry point'* ]] || { echo "FAIL: ci.sh $m $h does not print the usage and exit 0"; bad=1; }
 		done; done
 		[[ ! -e $ST/help ]] || { echo "FAIL: ci.sh --help made a scratch directory"; bad=1; }
@@ -501,7 +501,7 @@ if [[ $MODE == --selftest ]]; then
 				tap-compat/v51_full tap-shell-compat/upgrade/basic compat-f1-fast-gate
 				difftest difftest-bm25 difftest-col difftest-col-tbl difftest-mutants difftest-nopos
 				tap-bm25/crash tap-bm25/standby tap-shell-bm25/store/crash tap-shell-col/f2/fsm_slab_chain)
-			for j in "${want[@]}"; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
+			for j in ${want[@]+"${want[@]}"}; do has_job "$j" "$f2" || { echo "FAIL: formats: the Format 2.0 $m plan lacks $j"; bad=1; }; done
 			for t in col/f2/am table/f2/parity; do grep -qE " $t( |\$)" <<<"$f2" || { echo "FAIL: formats: the Format 2.0 $m plan runs no regression test $t"; bad=1; }; done
 			for j in coverage plan-gate plan-gate-table difftest-fuzz difftest-fuzz-tbl difftest-txn shapes-matrix shapes-surface \
 				soak-col isolation tap-table/basic tap-shell-col/index_crash tap-shell-fault/matrix-smoke-1 tap-shell-fault/matrix-smoke-2; do
@@ -549,7 +549,7 @@ if [[ $MODE == --selftest ]]; then
 			IFS=: read -r fmt fl n aff re <<<"${spreads[i]}"
 			shard_spread "$fmt" "$fl" "$n" "$aff" "$re" >"$ST/spread.$i" & pids+=($!)
 		done
-		wait "${pids[@]}"
+		wait ${pids[@]+"${pids[@]}"}
 		for i in "${!spreads[@]}"; do
 			IFS=: read -r fmt fl n aff re <<<"${spreads[i]}"
 			read -r lo hi empty <"$ST/spread.$i" || { echo "FAIL: formats: --plan of Format $fmt on $fl in $n shards"; bad=1; continue; }
@@ -616,7 +616,7 @@ if [[ $MODE == --selftest ]]; then
 				fi
 			done
 		done
-		wait "${pids[@]}"
+		wait ${pids[@]+"${pids[@]}"}
 		for i in "${!hists[@]}"; do
 			[[ $(<"$ST/hist.$i") == "${hists[i]%%	*}" ]] || { echo "FAIL: formats: ${hists[i]#*	}"; bad=1; }
 		done

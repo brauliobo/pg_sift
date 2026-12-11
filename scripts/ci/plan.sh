@@ -76,14 +76,14 @@ release_library_tests() {
 	local t p f pats globs=()
 	local -A guarded=() named=()   # guarded: the tests that name a test-only object or force a parallel build, found in one grep; named: the names of the Makefile that are no pattern
 	read -ra pats < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO"/scripts/build/testing-regress{.mk,/*.mk} | paste -sd' ' -)
-	for p in "${pats[@]}"; do if [[ $p == *%* ]]; then globs+=("${p//%/*}"); else named[$p]=1; fi; done   # one regular expression for all of them is slower to match (4 s of CPU for the plan instead of 0.7)
+	for p in ${pats[@]+"${pats[@]}"}; do if [[ $p == *%* ]]; then globs+=("${p//%/*}"); else named[$p]=1; fi; done   # one regular expression for all of them is slower to match (4 s of CPU for the plan instead of 0.7)
 	while IFS= read -r f; do f=${f#"$REPO/test/sql/"}; guarded[${f%.sql}]=1; done < <(
 		grep -rHE --include='*.sql' 'sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]' "$REPO/test/sql" |
 			awk -F: '{ f = $1; $1 = ""; gsub(/sift\.test_create_format1([^a-z0-9_]|$)/, ""); if ($0 ~ /sift\.test_|sift\._test_|pg_sift_test|max_parallel_maintenance_workers (=|TO) [1-9]/) seen[f] = 1 } END { for (f in seen) print f }'
 	)
 	for t in $(rest sql .sql $SLOW_REGRESS); do
 		[[ ! -v named[$t] ]] || continue
-		for p in "${globs[@]}"; do [[ $t == $p ]] && continue 2; done
+		for p in ${globs[@]+"${globs[@]}"}; do [[ $t == $p ]] && continue 2; done
 		[[ " $STOCK_SMOKE " == *" $t "* || -v guarded[$t] ]] || continue
 		echo "$t"
 	done

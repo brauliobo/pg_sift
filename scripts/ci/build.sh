@@ -158,5 +158,5 @@ if [[ -n ${SIFT_BUNDLE_PGTOOLS:-} ]]; then
 	bundle_pgtools "$out"
 	roots+=(pgtools)
 fi
-tar -C "$out" -cf - "${roots[@]}" | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
+tar -C "$out" -cf - ${roots[@]+"${roots[@]}"} | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst" -f
 echo "ci-build: $out/sift-bin.tar.zst ($(du -k "$out/sift-bin.tar.zst" | cut -f1) kB): $*"

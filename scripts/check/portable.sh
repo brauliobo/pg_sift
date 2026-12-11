@@ -14,9 +14,9 @@ std='assert|ctype|errno|float|inttypes|limits|locale|math|setjmp|stdarg|stdatomi
 intrinsics='immintrin|emmintrin|x86intrin|cpuid|arm_acle|arm_neon|sys/auxv'
 compress='lz4|lz4hc|zstd|zdict'	# the optional libraries of src/col/compress.c, behind SIFT_HAVE_LZ4 / SIFT_HAVE_ZSTD
 mapfile -t files < <(cat "$SRC/portable.list" "$SRC/portable-col.list" | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$')
-names=("${files[@]}" "${files[@]##*/}")	# a file is included by its path from src/
+names=(${files[@]+"${files[@]}"} ${files[@]+"${files[@]##*/}"})	# a file is included by its path from src/
 bad=0
-printf '%s\n' "${files[@]}" | awk -v src="$SRC" -v ok_angle="^($std|$intrinsics|$compress)[.]h\$" -v names=" ${names[*]} " '
+printf '%s\n' ${files[@]+"${files[@]}"} | awk -v src="$SRC" -v ok_angle="^($std|$intrinsics|$compress)[.]h\$" -v names=" ${names[*]-} " '
 	{
 		f = $0; path = src "/" f
 		r = (getline line < path)
@@ -60,7 +60,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 		built_by_make=1
 	fi
 	slots=${PORTABLE_JOBS:-4}; running=0
-	for f in "${files[@]}"; do
+	for f in ${files[@]+"${files[@]}"}; do
 		[[ $f == *.c ]] || continue
 		# skip files already compiled by sqlite/Makefile above (on non-x86_64, x86 SIMD files are excluded by sqlite/Makefile and still get syntax-checked here)
 		[[ $built_by_make == 0 || ! -f $b/${f%.c}.o ]] || continue
@@ -70,7 +70,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 		running=$((running + 1))
 	done
 	wait
-	for f in "${files[@]}"; do [[ ! -e $cc_dir/${f//\//_}.bad ]] || { cat "$cc_dir/${f//\//_}.bad"; bad=1; }; done
+	for f in ${files[@]+"${files[@]}"}; do [[ ! -e $cc_dir/${f//\//_}.bad ]] || { cat "$cc_dir/${f//\//_}.bad"; bad=1; }; done
 	if ((bad)); then exit 1; fi
 fi
 echo "check-portable: ok, ${#files[@]} files include only core/host.h, the C library and each other, and the SQLite build links without undefined symbols"

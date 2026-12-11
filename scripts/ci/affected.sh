@@ -36,8 +36,8 @@ focus_regex() {
 	star+=($(sed -n 's/^H //p' <<<"$sel" | sort -u))
 	{ echo '^(coverage|isolation-emulated)$'
 	  [[ -z $names ]] || echo "^installcheck-($names)\$"
-	  (( ! ${#star[@]} )) || areas_fast_regex "${star[@]}"
-	  (( ! ${#rest[@]} )) || areas_regex "${rest[@]}"
+	  (( ! ${#star[@]} )) || areas_fast_regex ${star[@]+"${star[@]}"}
+	  (( ! ${#rest[@]} )) || areas_regex ${rest[@]+"${rest[@]}"}
 	} | paste -sd'|' -
 }
 # The assertions family of a pull request (the `cassert` output of `affected --github`, run on the PostgreSQL 18 built with --enable-cassert): a change of a source that starts
@@ -85,7 +85,7 @@ compat_push_affected() {
 	mapfile -t all_sql < <(tests sql .sql)
 	for p in core bm25 table/f2 col/f2 agg/plan agg/par col/codec; do
 		match=0 all_ok=1
-		for f in "${all_sql[@]}"; do
+		for f in ${all_sql[@]+"${all_sql[@]}"}; do
 			[[ $f == "$p/"* ]] || continue
 			if [[ installcheck-$f =~ $re ]]; then match=1; else all_ok=0; break; fi
 		done
@@ -94,17 +94,17 @@ compat_push_affected() {
 			covered+="${covered:+|}$p/.*"
 		fi
 	done
-	for f in "${all_sql[@]}"; do
+	for f in ${all_sql[@]+"${all_sql[@]}"}; do
 		[[ -z $covered || ! $f =~ ^($covered)$ ]] || continue
 		[[ installcheck-$f =~ ^installcheck-$push_sql$ && installcheck-$f =~ $re ]] && sql_parts+=("$f")
 	done
 	for f in ${PICK[@]+"${PICK[@]}"}; do
 		[[ $f =~ ^($COMPAT_NON_SQL)$ ]] && other_parts+=("$f")
 	done
-	(( ! ${#sql_parts[@]} )) || parts+=("installcheck-($(printf '%s\n' "${sql_parts[@]}" | paste -sd'|' -))")
-	(( ! ${#other_parts[@]} )) || parts+=("$(printf '%s\n' "${other_parts[@]}" | paste -sd'|' -)")
+	(( ! ${#sql_parts[@]} )) || parts+=("installcheck-($(printf '%s\n' ${sql_parts[@]+"${sql_parts[@]}"} | paste -sd'|' -))")
+	(( ! ${#other_parts[@]} )) || parts+=("$(printf '%s\n' ${other_parts[@]+"${other_parts[@]}"} | paste -sd'|' -)")
 	if (( ${#parts[@]} )); then
-		printf '^(%s)$\n' "$(printf '%s\n' "${parts[@]}" | paste -sd'|' -)"
+		printf '^(%s)$\n' "$(printf '%s\n' ${parts[@]+"${parts[@]}"} | paste -sd'|' -)"
 	else
 		echo '^$'
 	fi
@@ -132,12 +132,12 @@ if [[ $MODE == affected ]]; then
 		# names of the jobs, the tests and the fast tier took 146 s on a quiet machine, over the 5 minutes of the `changes` job on a runner
 		if (( ${#FILES[@]} > ${SIFT_CI_WIDE_DIFF:-300} )); then RE=. FASTRE=.
 		else
-			RE=$(areas_regex "${FILES[@]}") || exit $?
-			FASTRE=$(areas_fast_regex "${FILES[@]}") || exit $?
+			RE=$(areas_regex ${FILES[@]+"${FILES[@]}"}) || exit $?
+			FASTRE=$(areas_fast_regex ${FILES[@]+"${FILES[@]}"}) || exit $?
 		fi
 		if [[ -n $FOCUS && $RE != . ]]; then
 			# the functions of the changed files of src/ from the diff (a file with no tokens is new: its callers are the other tokens), the other files as themselves
-			mapfile -t TOK < <({ printf '%s\n' "${FILES[@]}" | grep -v '^src/'; focus_tokens "$MB"; } | sort -u)
+			mapfile -t TOK < <({ printf '%s\n' ${FILES[@]+"${FILES[@]}"} | grep -v '^src/'; focus_tokens "$MB"; } | sort -u)
 			RE=$(focus_regex ${TOK[@]+"${TOK[@]}"}) || exit $?
 			FASTRE=$RE
 		fi
@@ -147,7 +147,7 @@ if [[ $MODE == affected ]]; then
 	mapfile -t JOBS_ALL < <(env -u SIFT_CI_JOBS -u SIFT_CI_AFFECTED -u SIFT_CI_SHARD SIFT_CI_AFFECTED="$RE" SIFT_CI_PG_MAJOR=18 "$0" --plan quick | cut -d' ' -f1)
 	PICK=()
 	for f in $(tests sql .sql); do [[ installcheck-$f =~ $RE ]] && BATCHES=1; done
-	for id in "${JOBS_ALL[@]}"; do [[ $id == installcheck-batch* && -n ${BATCHES:-} || $id =~ $RE ]] && PICK+=("$id"); done
+	for id in ${JOBS_ALL[@]+"${JOBS_ALL[@]}"}; do [[ $id == installcheck-batch* && -n ${BATCHES:-} || $id =~ $RE ]] && PICK+=("$id"); done
 	flag() { [[ gh:$1 =~ $RE ]] && echo true || echo false; }
 	cassert=false
 	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f == src/*.c && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
@@ -171,9 +171,9 @@ if [[ $MODE == affected ]]; then
 	done
 	# a pull request builds its fast tier only when a job it can run is picked: scripts/ci/areas.tsv may pick one of the rest, and no job selected is an error of the run
 	fastpg=false
-	for id in "${PICK[@]}"; do [[ $id =~ $FAST && ( $id == installcheck-batch* || $id =~ $FASTRE ) ]] && fastpg=true; done
+	for id in ${PICK[@]+"${PICK[@]}"}; do [[ $id =~ $FAST && ( $id == installcheck-batch* || $id =~ $FASTRE ) ]] && fastpg=true; done
 	case $OUT in
-		list) echo "${#PICK[@]} of ${#JOBS_ALL[@]} jobs: ${PICK[*]}"; for f in sqlite mariadb replication macos musl f1; do echo "gh:$f $(flag $f)"; done ;;
+		list) echo "${#PICK[@]} of ${#JOBS_ALL[@]} jobs: ${PICK[*]-}"; for f in sqlite mariadb replication macos musl f1; do echo "gh:$f $(flag $f)"; done ;;
 		github)
 			echo "jobs=$RE"
 			echo "fast=$FAST"
@@ -188,7 +188,7 @@ if [[ $MODE == affected ]]; then
 			echo "compatpush=$(compat_push_affected "$RE")"
 			echo "pg=$( (( ${#PICK[@]} )) && echo true || echo false)"
 			for f in sqlite mariadb replication macos musl f1; do echo "$f=$(flag $f)"; done
-			echo "hardened=$([[ " ${PICK[*]} " == *' hardened '* ]] && echo true || echo false)"
+			echo "hardened=$([[ " ${PICK[*]-} " == *' hardened '* ]] && echo true || echo false)"
 			echo "formula=$([[ $BASE == all || " ${FILES[*]-} " == *' Formula/pg_sift.rb '* ]] && echo true || echo false)"
 			echo "nshards=$( (( ${#PICK[@]} >= ${SIFT_CI_SHARD_MIN:-40} )) && echo 3 || echo 1)"
 			echo "full=$( (( ${#PICK[@]} == ${#JOBS_ALL[@]} )) && [[ $(flag sqlite)$(flag mariadb)$(flag replication) == truetruetrue ]] && echo true || echo false)" ;;

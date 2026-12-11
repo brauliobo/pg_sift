@@ -49,8 +49,8 @@ batch_weight() { BATCH_W=$(( ${1%.*} + REGRESS_BATCH_OVERHEAD + (${1#*.} >= 5) )
 batch_weights() {
 	local i=0 t load slow sel=()
 	slow=($SLOW_REGRESS)
-	for t in $(tests sql .sql); do [[ " ${slow[*]} " == *" $t "* ]] || regress_solo "$t" || sel+=("$t"); done
-	while read -r load _; do batch_weight "$load"; W_PLAN[installcheck-batch$((++i))]=$BATCH_W; done < <(regress_pack "${sel[@]}")
+	for t in $(tests sql .sql); do [[ " ${slow[*]-} " == *" $t "* ]] || regress_solo "$t" || sel+=("$t"); done
+	while read -r load _; do batch_weight "$load"; W_PLAN[installcheck-batch$((++i))]=$BATCH_W; done < <(regress_pack ${sel[@]+"${sel[@]}"})
 }
 AFTER_LANES=4   # the lanes of a hosted runner: a job that runs after the pool runs alone, so each second of it costs this many lane seconds of the shard
 # the shards are cut by the lane seconds each job took on its PostgreSQL major in a hosted run (scripts/ci/times.py --weights, the run is named in the header of the file; the other jobs

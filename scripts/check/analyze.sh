@@ -47,7 +47,7 @@ args=()
 for arg; do
 	if [[ $arg == --tidy ]]; then tidy=1; else args+=("$arg"); fi
 done
-set -- "${args[@]}"
+set -- ${args[@]+"${args[@]}"}
 if [[ -n ${CI:-} || $tidy == 1 ]]; then tools+=(clang-tidy); fi
 diff_mode=0
 case ${1:---diff} in
@@ -88,7 +88,7 @@ export -f clang_file gcc_file clang_tidy_file one
 pass() {
 	local name=$1 start=$SECONDS errors
 	mkdir "$tmp/$name.d"
-	printf '%s\n' "${files[@]}" | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c 'one "$@"' _ "$2" {} "$tmp/$name.d" ||
+	printf '%s\n' ${files[@]+"${files[@]}"} | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c 'one "$@"' _ "$2" {} "$tmp/$name.d" ||
 		echo "$name: error: xargs exited with status $?" >"$tmp/$name.d/xargs"
 	cat "$tmp/$name.d"/* >"$tmp/$name.out"
 	sed "s#^$PWD/##" "$tmp/$name.out" | grep -E ': (fatal error|internal compiler error|error|warning): ' | sort -u >"$tmp/$name" || true
@@ -101,7 +101,7 @@ pass() {
 }
 
 bad=0
-for tool in "${tools[@]}"; do
+for tool in ${tools[@]+"${tools[@]}"}; do
 	if ! command -v "$tool" >/dev/null; then
 		[[ $tool == gcc || ${CI:-} ]] && { echo "analyze: $tool: not installed"; exit 1; }
 		echo "analyze: $tool: not installed, skipped"

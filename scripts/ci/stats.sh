@@ -47,7 +47,7 @@ pss_mb() { # postgres processes of this scratch directory
 		[[ /proc/$pid/cwd -ef ${pidfile%/*} ]] || continue
 		children=()
 		{ read -ra children <"/proc/$pid/task/$pid/children"; } 2>/dev/null
-		printf '/proc/%s/smaps_rollup\n' "$pid" "${children[@]}"
+		printf '/proc/%s/smaps_rollup\n' "$pid" ${children[@]+"${children[@]}"}
 	done < <(find "$BASE" -type f -name postmaster.pid -print0 2>/dev/null) | awk '
 		{ while ((getline line < $0) > 0) if (line ~ /^Pss:/) { split(line, f); kb += f[2]; break }
 		  close($0) }

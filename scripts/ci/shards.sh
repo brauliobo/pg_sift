@@ -95,12 +95,12 @@ fi
 # --toolchain: yes when a job of this shard compiles (the workflow installs the compiler and the headers only then), else no; --history: yes when a job of this shard reads a release tag
 # (the workflow fetches the history of the tags only then), else no
 if [[ $PLAN == toolchain || $PLAN == history ]]; then
-	for id in ${J_ID[@]+${J_ID[@]+"${J_ID[@]}"}}; do needs_${PLAN/history/git_history} "$id" && { echo yes; exit 0; }; done
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do needs_${PLAN/history/git_history} "$id" && { echo yes; exit 0; }; done
 	echo no
 	exit 0
 fi
 if [[ -n $PLAN ]]; then
-	for id in ${J_ID[@]+${J_ID[@]+"${J_ID[@]}"}}; do where=pool; [[ -v J_AFTER[$id] ]] && where=after; echo "$id ${J_SUITE[$id]} $where ${J_CMD[$id]}"; done   # no $(...) here: a fork for each of 400 jobs
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do where=pool; [[ -v J_AFTER[$id] ]] && where=after; echo "$id ${J_SUITE[$id]} $where ${J_CMD[$id]}"; done   # no $(...) here: a fork for each of 400 jobs
 	exit 0
 fi
 # a run that selects no job would build, run the harness and exit 0 with no test run (a shard may be empty and still builds)

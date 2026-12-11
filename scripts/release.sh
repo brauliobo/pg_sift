@@ -98,7 +98,7 @@ PAGES_FILES=(index.html pg_sift.asc apt/pg_sift.gpg apt/dists/stable/InRelease r
 pages_check() { # BASE VERSION DIR: BASE serves the repositories of VERSION (downloaded into DIR)
 	local base=$1 ver=$2 d=$3 f fpr
 	mkdir -p "$d/apt/dists/stable" "$d/rpm" && mkdir -m 700 "$d/gnupg"
-	for f in "${PAGES_FILES[@]}"; do curl -fsS -o "$d/$f" "$base/$f?release=v$ver" || { echo "$base/$f is not served"; return 1; }; done
+	for f in ${PAGES_FILES[@]+"${PAGES_FILES[@]}"}; do curl -fsS -o "$d/$f" "$base/$f?release=v$ver" || { echo "$base/$f is not served"; return 1; }; done
 	gpgv --keyring "$d/apt/pg_sift.gpg" "$d/apt/dists/stable/InRelease" >/dev/null 2>&1 || { echo "$base/apt/dists/stable/InRelease is not signed by apt/pg_sift.gpg"; return 1; }
 	for f in rpm/pg_sift-el.repo rpm/pg_sift-amzn2023.repo; do [[ $(grep -cx 'gpgcheck=1\|repo_gpgcheck=1' "$d/$f") == 2 ]] || { echo "$base/$f does not check signatures"; return 1; }; done
 	grep -q "pg-sift_$ver-" "$d/index.html" || { echo "$base/index.html has no package of $ver"; return 1; }
@@ -149,8 +149,8 @@ selftest() {
 	local g=$t/ext gid=(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t)
 	mkdir -p "$g/scripts" "$g/src/core" "$g/sql" && cp "$0" "$g/scripts/release.sh"
 	printf "default_version = '4.2'\n" >"$g/pg_sift.control"; printf '#define SIFT_MODULE_VERSION\t\t"4.2"\n' >"$g/src/core/ops.h"; touch "$g/sql/pg_sift--4.1--4.2.sql"
-	( cd "$g" && git init -q && git add -A && env "${gid[@]}" git commit -q -m base )
-	ext() { ( cd "$g" && env "${gid[@]}" scripts/release.sh "$@" ) >"$t/ext.out" 2>&1; }
+	( cd "$g" && git init -q && git add -A && env ${gid[@]+"${gid[@]}"} git commit -q -m base )
+	ext() { ( cd "$g" && env ${gid[@]+"${gid[@]}"} scripts/release.sh "$@" ) >"$t/ext.out" 2>&1; }
 	ext 4.2.1 --ext-version
 	chk pass "--ext-version 4.2.1 commits the scripts, the control and the library's version" bash -c 'cd "$1" && grep -qx "default_version = .4.2.1." pg_sift.control && grep -q "SIFT_MODULE_VERSION.*\"4.2.1\"" src/core/ops.h &&
 		[[ $(head -n 1 sql/pg_sift--4.2--4.2.1.sql) == *"UPDATE TO '"'4.2.1'"'\" to load this file."* && $(head -n 1 sql/pg_sift--4.2.1--4.2.sql) == *"UPDATE TO '"'4.2'"'\" to load"* ]] &&
@@ -174,10 +174,10 @@ selftest() {
 	chk pass "the lint of the release commit requires the vocabulary and checks the public tree" env NEUTRAL_VOCAB_FILE="$t/voc" bash -c "$(declare -f lint_tree); lint_tree '$t/tree'"
 	# the bump edits the figure waivers: a run of the tree before it is still evidence for the tree after it, and a change of a build input is not
 	local r=$t/guarded
-	mkdir -p "$r/src" "$r/scripts/bench" "$r/sql/5.1" && ( cd "$r" && git init -q && echo a >src/a.c && echo a >sql/5.1/00-header.sql && echo a >scripts/bench/cases.allow && git add -A && env "${gid[@]}" git commit -q -m base )
-	chk pass "a change of the figure waivers leaves the build inputs as they were" bash -c 'cd "$1" && echo b >scripts/bench/cases.allow && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
-	chk fail "a change of a source file does not" bash -c 'cd "$1" && echo b >src/a.c && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
-	chk fail "a change of a part of the update script does not" bash -c 'cd "$1" && echo b >sql/5.1/00-header.sql && git diff --quiet HEAD -- "${@:2}"' _ "$r" "${GUARDED[@]}"
+	mkdir -p "$r/src" "$r/scripts/bench" "$r/sql/5.1" && ( cd "$r" && git init -q && echo a >src/a.c && echo a >sql/5.1/00-header.sql && echo a >scripts/bench/cases.allow && git add -A && env ${gid[@]+"${gid[@]}"} git commit -q -m base )
+	chk pass "a change of the figure waivers leaves the build inputs as they were" bash -c 'cd "$1" && echo b >scripts/bench/cases.allow && git diff --quiet HEAD -- "${@:2}"' _ "$r" ${GUARDED[@]+"${GUARDED[@]}"}
+	chk fail "a change of a source file does not" bash -c 'cd "$1" && echo b >src/a.c && git diff --quiet HEAD -- "${@:2}"' _ "$r" ${GUARDED[@]+"${GUARDED[@]}"}
+	chk fail "a change of a part of the update script does not" bash -c 'cd "$1" && echo b >sql/5.1/00-header.sql && git diff --quiet HEAD -- "${@:2}"' _ "$r" ${GUARDED[@]+"${GUARDED[@]}"}
 	printf '# reasons\nfigure A line\twhy\nORDER BY offset\tcase x\nfigure B line\twhy\ncommit abc\tgate\n' >"$t/allow"
 	drop_figure_waivers "$t/allow"
 	chk pass "the bump drops the figure waivers and keeps the other lines of the allow list" bash -c '[[ $(cat "$1") == $(printf "# reasons\nORDER BY offset\tcase x\ncommit abc\tgate") ]]' _ "$t/allow"
@@ -285,7 +285,7 @@ check_ci() {
 		wait=
 		while IFS=$'\t' read -r id sha st; do
 			g cat-file -e "$sha^{commit}" 2>/dev/null || g fetch -q origin "$sha" 2>/dev/null || continue
-			g diff --quiet "$sha" HEAD -- "${GUARDED[@]}" || continue
+			g diff --quiet "$sha" HEAD -- ${GUARDED[@]+"${GUARDED[@]}"} || continue
 			if [[ $st != completed ]]; then wait=$id; continue; fi
 			gh run view "$id" --json jobs --jq '[.jobs[] | select(.name == "changes") | .steps[] | select(.name == "Full scope" and .conclusion == "success")] | length' | grep -x 1 >/dev/null || continue
 			echo "ci: run $id (${sha:0:7}) is green with full scope on the build inputs of HEAD"; return 0
@@ -379,7 +379,7 @@ check_versions() {
 	grep -q "^version: \"$VERSION\"" "$R/packaging/pgxman.yaml" || bad+=("packaging/pgxman.yaml")
 	[[ $(grep -c "\"version\": \"$VERSION\"" "$R/META.json") == 2 ]] || bad+=("META.json")
 	grep -q "^## $VERSION - " "$R/CHANGELOG.md" || bad+=("CHANGELOG.md heading")
-	(( ${#bad[@]} == 0 )) || { echo "not at $VERSION: ${bad[*]}"; return 1; }
+	(( ${#bad[@]} == 0 )) || { echo "not at $VERSION: ${bad[*]-}"; return 1; }
 }
 checks() {
 	local n names=(ci upgrade package) rc=0
@@ -390,7 +390,7 @@ checks() {
 	local local_pid=$!
 	check_ci >"$W/ci.log" 2>&1 || rc=1
 	wait "$local_pid" || rc=1
-	for n in "${names[@]}"; do echo "== $n"; tail -5 "$W/$n.log"; done
+	for n in ${names[@]+"${names[@]}"}; do echo "== $n"; tail -5 "$W/$n.log"; done
 	return $rc
 }
 
@@ -461,7 +461,7 @@ assets() { # the downloads are the files the workflow built: names with the vers
 }
 repos() { # the run of publish-repos.yml that follows the release workflow (or a dispatch of it for the tag), then the deployed site
 	local id n base
-	[[ -z $DRY ]] || { echo "dry run: publish-repos.yml would publish $TAG to GitHub Pages, and ${PAGES_FILES[*]} would be checked there"; return 0; }
+	[[ -z $DRY ]] || { echo "dry run: publish-repos.yml would publish $TAG to GitHub Pages, and ${PAGES_FILES[*]-} would be checked there"; return 0; }
 	for n in $(seq 60); do
 		id=$(gh run list --workflow publish-repos.yml --limit 20 --json databaseId,displayTitle --jq "[.[] | select(.displayTitle | endswith(\" $TAG\"))][0].databaseId // empty")
 		[[ -z $id ]] || break
@@ -489,7 +489,7 @@ preflight
 T0=$SECONDS
 ci_skipped() { cut -f1-2 "$MAN" 2>/dev/null | grep -x $'ci\tskipped' >/dev/null; }
 [[ -z $RESUME ]] || ! ci_skipped || log "$CI_SKIPPED (recorded in the manifest)"
-step checks "$(g log -1 --format=%H -- "${GUARDED[@]}")" checks || exit 1
+step checks "$(g log -1 --format=%H -- ${GUARDED[@]+"${GUARDED[@]}"})" checks || exit 1
 step bump "$VERSION" bump || exit 1
 step lint "$VERSION" lint_release || exit 1
 step publish "$VERSION" publish || exit 1

@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../.."
 RECIPE=(scripts/ci/Dockerfile scripts/build/pgdg-repo.sh scripts/build/apt-install.sh)
 OPTIONS=(--user 1001:1001 --tmpfs '/dev/shm:rw,nosuid,nodev,exec,size=7g')
 
-ref() { echo "ghcr.io/${GITHUB_REPOSITORY,,}-ci:pg$1-$(cat "${RECIPE[@]}" | scripts/build/sha256.sh | cut -c1-12)"; }
+ref() { echo "ghcr.io/${GITHUB_REPOSITORY,,}-ci:pg$1-$(cat ${RECIPE[@]+"${RECIPE[@]}"} | scripts/build/sha256.sh | cut -c1-12)"; }
 
 probe() {
 	local pg r
@@ -23,7 +23,7 @@ probe() {
 }
 
 smoke() {
-	docker run --rm "${OPTIONS[@]}" -w /tmp "$1" bash -euo pipefail -c '
+	docker run --rm ${OPTIONS[@]+"${OPTIONS[@]}"} -w /tmp "$1" bash -euo pipefail -c '
 		pgxs=$(dirname "$(dirname "$(pg_config --pgxs)")")
 		for t in pg_config postgres initdb pg_ctl psql pgbench ccache ld.lld zstd lz4 gcc make git python3 jq bc gdb sudo column clang; do command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }; done
 		for t in test/regress/pg_regress test/isolation/pg_isolation_regress test/isolation/isolationtester; do [[ -x $pgxs/$t ]] || { echo "missing $pgxs/$t"; exit 1; }; done

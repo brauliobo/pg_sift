@@ -21,7 +21,7 @@ step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"
 if (( PG_MAJOR >= 18 )); then
 	for f in $(grep -rl --include='*.sh' 'scaling-gate\.sh' "$REPO/test/t"); do
 		f=${f#"$REPO/test/t/"}
-		[[ " ${J_ID[*]} " == *" tap-shell-${f%.sh} "* ]] || continue
+		[[ " ${J_ID[*]-} " == *" tap-shell-${f%.sh} "* ]] || continue
 		step sb-flavour sb-flavour "$S/run/scaling-gate.sh" build &
 		sbflavour=$!
 		break
@@ -34,7 +34,7 @@ for (( n = 1; n <= LANES; n++ )); do
 	( lane "$n" ) &
 	pids+=($!)
 done
-wait "${pids[@]}" ${lint:-} ${spantest:-}
+wait ${pids[@]+"${pids[@]}"} ${lint:-} ${spantest:-}
 [[ -z ${sbflavour:-} ]] || wait "$sbflavour" || { cat "$LOG/sb-flavour.log"; failed=1; }
 # exclusive jobs run after the lane clusters have stopped
 for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done

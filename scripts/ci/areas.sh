@@ -26,7 +26,7 @@ areas_expand() {
 	AREA_JOBS=$1
 	for g in "${!GROUP[@]}"; do
 		replacement="(${GROUP[$g]})"
-		if [[ ${AREA_OWNER_MODE:-} == 1 && " ${AREA_OWNERS[*]} " == *" $g "* ]]; then replacement='(^$)'; fi
+		if [[ ${AREA_OWNER_MODE:-} == 1 && " ${AREA_OWNERS[*]-} " == *" $g "* ]]; then replacement='(^$)'; fi
 		AREA_JOBS=${AREA_JOBS//\{$g\}/$replacement}
 	done
 	for n in 1 2 3; do AREA_JOBS=${AREA_JOBS//\\$n/${AREA_CAPTURES[$n]-}}; done
@@ -39,9 +39,9 @@ areas_regex() {
 	local -a AREA_CAPTURES
 	for f in "$@"; do
 		hit=
-		for row in "${ROWS[@]}"; do
+		for row in ${ROWS[@]+"${ROWS[@]}"}; do
 			areas_match "$f" "${row%%$'\t'*}" || continue
-			AREA_CAPTURES=("${BASH_REMATCH[@]}")
+			AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
 			hit=1
 			areas_expand "${row#*$'\t'}"
 			[[ $AREA_JOBS == - || -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
@@ -49,21 +49,21 @@ areas_regex() {
 		[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; out+=(.); }
 	done
 	local IFS='|'
-	echo "^\$${out[*]:+|${out[*]}}"
+	echo "^\$${out[*]:+|${out[*]-}}"
 }
 # areas_unmatched FILE...: the files that no row matches, found with the paths of all rows as one ERE in one grep (areas_regex runs every row on every file, which a map of
 # every tracked file makes 400,000 matches; a bash =~ per file took 19 s on the tree)
 areas_unmatched() {
 	local rx
 	(( $# )) || return 0
-	rx=$(printf '(%s)|' "${ROWS[@]%%$'\t'*}"); rx=${rx%|}
+	rx=$(printf '(%s)|' ${ROWS[@]+"${ROWS[@]%%$'\t'*}"}); rx=${rx%|}
 	printf '%s\n' "$@" | LC_ALL=C grep -Ev -- "$rx" || :
 }
 # areas_invalid: a line for each row whose path or jobs (with the groups filled in and no captures) is not a valid ERE
 areas_invalid() {
 	local row AREA_JOBS out
 	local -a AREA_CAPTURES=("" "" "" "")
-	for row in "${ROWS[@]}" "${FAST_ROWS[@]}"; do
+	for row in ${ROWS[@]+"${ROWS[@]}"} ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
 		out=$( ( areas_match '' "${row%%$'\t'*}" || :; areas_expand "${row#*$'\t'}" ) 2>&1 ) || echo "$out"
 	done
 }
@@ -75,9 +75,9 @@ areas_fast_regex() {
 	local -a AREA_CAPTURES
 	for f in "$@"; do
 		hit=
-		for row in "${FAST_ROWS[@]}"; do
+		for row in ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
 			areas_match "$f" "${row%%$'\t'*}" || continue
-			AREA_CAPTURES=("${BASH_REMATCH[@]}")
+			AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
 			hit=1
 			areas_expand "${row#*$'\t'}"
 			[[ -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
@@ -88,7 +88,7 @@ areas_fast_regex() {
 		[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 	done
 	local IFS='|'
-	echo "^\$${out[*]:+|${out[*]}}"
+	echo "^\$${out[*]:+|${out[*]-}}"
 }
 # One batch: jobs on NUL-delimited stdin, paths in argv, owner keys before --. The owners of each path are printed one a line, then a line `--`.
 areas_owners() {
@@ -99,19 +99,19 @@ areas_owners() {
 	mapfile -d '' -t JOBS
 	for f in "$@"; do
 		hit='' live=''
-		for row in "${ROWS[@]}"; do
+		for row in ${ROWS[@]+"${ROWS[@]}"}; do
 			areas_match "$f" "${row%%$'\t'*}" || continue
-			AREA_CAPTURES=("${BASH_REMATCH[@]}")
+			AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
 			hit=1 value=${row#*$'\t'}
 			# `-`, {perf} (the perf harness and CI machinery) and {ci} (what only CI jobs can break) never change what a paired run times.
 			[[ $value == - || $value == *'{perf}'* || $value == *'{ci}'* ]] && continue
 			live=1
 			if [[ $value == . ]]; then echo '*'; continue; fi
-			for g in "${AREA_OWNERS[@]}"; do [[ $value == *"{$g}"* ]] && echo "$g"; done
+			for g in ${AREA_OWNERS[@]+"${AREA_OWNERS[@]}"}; do [[ $value == *"{$g}"* ]] && echo "$g"; done
 			areas_expand "$value"
 			for job in ${JOBS[@]+"${JOBS[@]}"}; do
 				areas_match "$job" "$AREA_JOBS" || continue
-				for g in "${AREA_OWNERS[@]}"; do areas_match "$job" "${GROUP[$g]}" && echo "$g"; done
+				for g in ${AREA_OWNERS[@]+"${AREA_OWNERS[@]}"}; do areas_match "$job" "${GROUP[$g]}" && echo "$g"; done
 			done
 		done
 		[[ -z $hit ]] && echo '*'

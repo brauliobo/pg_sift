@@ -93,19 +93,19 @@ container() {
 	local run=(docker run --rm --init --name "$name" --user "$uid" --cpus "${SIFT_VALGRIND_CPUS:-$("$REPO/scripts/build/docker-cpus.sh")}" --memory "${SIFT_VALGRIND_MEMORY:-16g}" -e HOME=/tmp -e SIFT_PG_CACHE=/cache
 		-v "$tmp/export:/src:ro" -v "$cache:/cache")
 	# the server build needs the network the first time (the tarball), the tests do not
-	"${run[@]}" "$image" /src/scripts/build/pg-assert.sh --valgrind "${PGA[@]}" >/dev/null || { rc=1; echo "valgrind: the PostgreSQL build in the container failed"; return 1; }
+	${run[@]+"${run[@]}"} "$image" /src/scripts/build/pg-assert.sh --valgrind ${PGA[@]+"${PGA[@]}"} >/dev/null || { rc=1; echo "valgrind: the PostgreSQL build in the container failed"; return 1; }
 	[[ -z ${SIFT_VALGRIND_ARTIFACTS:-} ]] || mkdir -p "$SIFT_VALGRIND_ARTIFACTS"
-	"${run[@]}" --network none -v "$tmp/scratch:/scratch" -e SIFT_TMP=/scratch -e SIFT_VALGRIND_INSIDE=1 -e KEEP="${KEEP:-}" ${PGOPTIONS:+-e PGOPTIONS="$PGOPTIONS"} \
+	${run[@]+"${run[@]}"} --network none -v "$tmp/scratch:/scratch" -e SIFT_TMP=/scratch -e SIFT_VALGRIND_INSIDE=1 -e KEEP="${KEEP:-}" ${PGOPTIONS:+-e PGOPTIONS="$PGOPTIONS"} \
 		${SIFT_VALGRIND_ARTIFACTS:+-v "$SIFT_VALGRIND_ARTIFACTS:/artifacts" -e SIFT_VALGRIND_ARTIFACTS=/artifacts} ${SIFT_VALGRIND_LEAKS:+-e SIFT_VALGRIND_LEAKS=1} \
 		${SIFT_MASSIF_ROWS:+-e SIFT_MASSIF_ROWS="$SIFT_MASSIF_ROWS"} ${SIFT_VALGRIND_ACCUM:+-e SIFT_VALGRIND_ACCUM=1} ${SIFT_VALGRIND_ORIGINS:+-e SIFT_VALGRIND_ORIGINS=1} ${SIFT_VALGRIND_SIMD:+-e SIFT_VALGRIND_SIMD="$SIFT_VALGRIND_SIMD"} \
-		${SIFT_VALGRIND_TIMEOUT:+-e SIFT_VALGRIND_TIMEOUT="$SIFT_VALGRIND_TIMEOUT"} "$image" /src/scripts/mem/valgrind/run.sh ${MASSIF:+--massif} "${PGA[@]}" "${TESTS[@]}" || rc=$?
+		${SIFT_VALGRIND_TIMEOUT:+-e SIFT_VALGRIND_TIMEOUT="$SIFT_VALGRIND_TIMEOUT"} "$image" /src/scripts/mem/valgrind/run.sh ${MASSIF:+--massif} ${PGA[@]+"${PGA[@]}"} ${TESTS[@]+"${TESTS[@]}"} || rc=$?
 	(( rc == 0 )) || echo "valgrind: FAILED in the container (scratch directory kept: $tmp/scratch)"
 	return $rc
 }
 
 DBG=(${SIFT_VALGRIND_DEBUGPATH:+--extra-debuginfo-path="$SIFT_VALGRIND_DEBUGPATH"})
 # an installed valgrind that cannot start any program is not usable on this host
-host_valgrind() { command -v valgrind >/dev/null && valgrind --quiet "${DBG[@]}" /bin/true >/dev/null 2>&1; }
+host_valgrind() { command -v valgrind >/dev/null && valgrind --quiet ${DBG[@]+"${DBG[@]}"} /bin/true >/dev/null 2>&1; }
 
 if [[ -z ${SIFT_VALGRIND_INSIDE:-} && ${SIFT_VALGRIND_CONTAINER:-auto} != 0 ]]; then
 	if [[ ${SIFT_VALGRIND_CONTAINER:-auto} == 1 ]] || ! host_valgrind; then
@@ -115,7 +115,7 @@ if [[ -z ${SIFT_VALGRIND_INSIDE:-} && ${SIFT_VALGRIND_CONTAINER:-auto} != 0 ]]; 
 fi
 host_valgrind || { echo "valgrind: skipped, valgrind is missing or cannot run here (glibc debug symbols: libc6-dbg, glibc-debuginfo, SIFT_VALGRIND_DEBUGPATH; or docker for the container)"; exit 0; }
 
-PREFIX=$("$REPO/scripts/build/pg-assert.sh" --valgrind "${PGA[@]}")
+PREFIX=$("$REPO/scripts/build/pg-assert.sh" --valgrind ${PGA[@]+"${PGA[@]}"})
 export PATH=$PREFIX/bin:$PATH
 TMP=${SIFT_TMP:-/tmp/sift-valgrind-$$}
 WORK=$TMP/valgrind
@@ -156,23 +156,23 @@ trap cleanup EXIT
 if [[ -n $MASSIF ]]; then
 	mkdir -p "${ART:=$WORK/massif}"
 	python3 -I scripts/mem/massif-slope.py run --data "$DATA" --sock "$SOCK" --port "$PORT" --out "$ART" --rows "${SIFT_MASSIF_ROWS:-50000}" \
-		${TESTS[@]+--only "^($(IFS='|'; echo "${TESTS[*]}"))$"} || rc=1
+		${TESTS[@]+--only "^($(IFS='|'; echo "${TESTS[*]-}"))$"} || rc=1
 	(( rc == 0 )) || { echo "massif: FAILED (scratch directory kept: $WORK)"; exit 1; }
 	echo "massif: the profiles and growth_*.csv are in $ART"
 	exit 0
 fi
 LEAKS=(--leak-check=no)
 [[ -z ${SIFT_VALGRIND_LEAKS:-} ]] || LEAKS=(--leak-check=full --show-leak-kinds=definite,possible --errors-for-leak-kinds=none)
-VG=(valgrind --quiet "${DBG[@]}" --trace-children=yes "${LEAKS[@]}" --error-exitcode=99 --fullpath-after= --suppressions="$PREFIX/share/valgrind.supp"
+VG=(valgrind --quiet ${DBG[@]+"${DBG[@]}"} --trace-children=yes ${LEAKS[@]+"${LEAKS[@]}"} --error-exitcode=99 --fullpath-after= --suppressions="$PREFIX/share/valgrind.supp"
 	--suppressions="$REPO/scripts/mem/valgrind/sift.supp" --error-markers=VALGRINDERROR-BEGIN,VALGRINDERROR-END --log-file="$WORK/vg/%p.log" ${SIFT_VALGRIND_ORIGINS:+--track-origins=yes})
-nice "${VG[@]}" postgres -D "$DATA" >"$SIFT_TMP/postgres.log" 2>&1 &
+nice ${VG[@]+"${VG[@]}"} postgres -D "$DATA" >"$SIFT_TMP/postgres.log" 2>&1 &
 for _ in $(seq 600); do pg_isready -q -h "$SOCK" -p "$PORT" && break; sleep 1; done
 pg_isready -q -h "$SOCK" -p "$PORT" || { echo "valgrind: the server did not start in 600 s"; tail -n 20 "$SIFT_TMP/postgres.log"; rc=1; exit 1; }
 createdb -U postgres "${SIFT_DB:-sift}" 2>/dev/null || true
 
 # one pg_regress per test: the seconds of each are printed (they size the default list), and the bound covers the whole loop
 t0=$SECONDS
-for t in "${TESTS[@]}"; do
+for t in ${TESTS[@]+"${TESTS[@]}"}; do
 	left=$(( ${SIFT_VALGRIND_TIMEOUT:-3000} - (SECONDS - t0) ))
 	t1=$SECONDS
 	if (( left > 0 )) && timeout -k 60 "$left" scripts/pgtest.sh regress "$t"; then

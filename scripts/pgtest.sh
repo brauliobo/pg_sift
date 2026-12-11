@@ -127,13 +127,13 @@ install() {
 	ccache_ram_env "$REPO"
 	# on the make command line: sudo resets the environment, which would install another flavor
 	local flavor=(USE_PGXS=1 SIFT_BUILD_DIR="$out" SIFT_TESTING="$SIFT_TESTING" SANITIZE="${SANITIZE:-}" SIFT_LTO="${SIFT_LTO:-}" SIFT_HARDEN="${SIFT_HARDEN:-}" ${SIFT_UBSAN_SET:+"SIFT_UBSAN_SET=$SIFT_UBSAN_SET"} ${SIFT_POINTER_OVERFLOW:+SIFT_POINTER_OVERFLOW=1} ${VULKAN:+VULKAN=1})
-	sift_make "" "$REPO" -C "$REPO" "${flavor[@]}"
+	sift_make "" "$REPO" -C "$REPO" ${flavor[@]+"${flavor[@]}"}
 	"$REPO/scripts/check/undefined.sh" "$REPO/pg_sift$DLSUFFIX"
 	[[ -n $out ]] || echo "$FLAVOR" >"$REPO/.build-flavor"
 	if (( PG_MAJOR >= 18 )) || [[ -n ${SIFT_STAGE:-} ]]; then
-		make -C "$REPO" "${flavor[@]}" DESTDIR="$ROOT" install >/dev/null
+		make -C "$REPO" ${flavor[@]+"${flavor[@]}"} DESTDIR="$ROOT" install >/dev/null
 	else
-		${SIFT_SUDO:-} make -C "$REPO" "${flavor[@]}" install >/dev/null
+		${SIFT_SUDO:-} make -C "$REPO" ${flavor[@]+"${flavor[@]}"} install >/dev/null
 		mkdir -p "$ROOT"
 	fi
 	echo "$FLAVOR" >"$ROOT/.flavor"
@@ -183,7 +183,7 @@ sanitizer_env() { [[ $(cat "$ROOT/.flavor" 2>/dev/null) != asan* ]] || leak_sani
 initdb_template() {
 	local seg=(--wal-segsize=1)
 	[[ ${2:-} != wal ]] || seg=()
-	initdb --no-sync -D "$1" -A trust -U postgres -E UTF8 --no-locale --no-instructions "${seg[@]}" >/dev/null
+	initdb --no-sync -D "$1" -A trust -U postgres -E UTF8 --no-locale --no-instructions ${seg[@]+"${seg[@]}"} >/dev/null
 }
 
 # new_data DIR [wal]: a fresh data directory, copied from SIFT_INITDB_TEMPLATE when there is one
@@ -330,7 +330,7 @@ all_regress_tests() {
 	fi
 	for t in $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort); do
 		if (( ${#pats[@]} )); then
-			for p in "${pats[@]}"; do [[ $t == ${p//%/*} ]] && continue 2; done
+			for p in ${pats[@]+"${pats[@]}"}; do [[ $t == ${p//%/*} ]] && continue 2; done
 		fi
 		printf '%s\n' "$t"
 	done
@@ -351,8 +351,8 @@ regress() {
 	for t in "$@"; do
 		if test_needs_preinstall "$t"; then pre+=("$t"); else clean+=("$t"); fi
 	done
-	if (( ${#pre[@]} )); then REGRESS_PREINSTALL=1 regress_mode "${pre[@]}" || rc=1; fi
-	if (( ${#clean[@]} )); then REGRESS_PREINSTALL= regress_mode "${clean[@]}" || rc=1; fi
+	if (( ${#pre[@]} )); then REGRESS_PREINSTALL=1 regress_mode ${pre[@]+"${pre[@]}"} || rc=1; fi
+	if (( ${#clean[@]} )); then REGRESS_PREINSTALL= regress_mode ${clean[@]+"${clean[@]}"} || rc=1; fi
 	return $rc
 }
 
@@ -513,7 +513,7 @@ pg_regress() {
 			FRESH_PSQL=$(command -v psql)
 			export FRESH_PSQL FRESH_STATS=$out/fresh-stats PATH=$TMP/fresh-bin:$PATH
 		fi
-		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" "${extra[@]}" "$@"
+		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" ${extra[@]+"${extra[@]}"} "$@"
 	)
 }
 
@@ -570,7 +570,7 @@ regress_par() {
 	(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )) || { echo "pgtest: regress: SIFT_REGRESS_JOBS > 1 needs bash 5.1 (wait -p)" >&2; return 1; }
 	tests=$#
 	for t; do if regress_solo "$t"; then solo+=("0 $t"); else sel+=("$t"); fi; done
-	mapfile -t batches < <(REGRESS_BATCH_SECS=$(regress_part_secs $(( 2 * jobs )) "${sel[@]}") regress_pack "${sel[@]}"; (( ! ${#solo[@]} )) || printf '%s\n' "${solo[@]}")
+	mapfile -t batches < <(REGRESS_BATCH_SECS=$(regress_part_secs $(( 2 * jobs )) ${sel[@]+"${sel[@]}"}) regress_pack ${sel[@]+"${sel[@]}"}; (( ! ${#solo[@]} )) || printf '%s\n' ${solo[@]+"${solo[@]}"})
 	(( jobs <= ${#batches[@]} )) || jobs=${#batches[@]}
 	rm -rf "$dir" && mkdir -p "$dir"
 	. "$REPO/scripts/ci/procs.sh"
@@ -579,7 +579,7 @@ regress_par() {
 	[[ -n ${SIFT_INITDB_TEMPLATE:-} ]] || { initdb_template "$dir/template"; export SIFT_INITDB_TEMPLATE=$dir/template; }
 	echo "pgtest: regress: $tests tests in ${#batches[@]} batches, $jobs at a time, each on a cluster of its own in $dir (SIFT_REGRESS_JOBS)" >&2
 	for ((slot = jobs; slot >= 1; slot--)); do free+=("$slot"); done
-	for line in "${batches[@]}"; do
+	for line in ${batches[@]+"${batches[@]}"}; do
 		(( ${#free[@]} )) || par_reap
 		slot=${free[-1]}
 		unset 'free[-1]'
@@ -590,7 +590,7 @@ regress_par() {
 	while (( ${#slot_of[@]} )); do par_reap; done
 	trap - EXIT INT TERM
 	[[ -n ${SIFT_KEEP_DB:-} ]] || rm -rf "$dir/template"
-	(( ! ${#failed[@]} )) || { echo "pgtest: regress: ${#failed[@]} of ${#batches[@]} batches failed (their clusters and output: ${failed[*]})" >&2; return 1; }
+	(( ! ${#failed[@]} )) || { echo "pgtest: regress: ${#failed[@]} of ${#batches[@]} batches failed (their clusters and output: ${failed[*]-})" >&2; return 1; }
 	echo "pgtest: regress: all $tests tests passed in ${#batches[@]} batches" >&2
 }
 
@@ -644,7 +644,7 @@ tap() (
 	fi
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
 	sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
-	SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]}" "${tests[@]}"
+	SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]-}" ${tests[@]+"${tests[@]}"}
 )
 
 # tap_slot JOBS FILE: FILE (prove --exec of tap) in the first free of JOBS slots: SIFT_TMP $TMP/tap-slot/K, ports SIFT_PORT + 10 K and up. prove runs at most JOBS at once, so one is free
