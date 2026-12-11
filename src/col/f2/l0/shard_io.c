@@ -394,15 +394,13 @@ xid_floor(void)
 }
 
 static void
-commit_anchor(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const uint8 *key_lo, BlockNumber anchor, volatile bool *committed)
+commit_anchor(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const uint8 *key_lo, BlockNumber anchor, SiftL0Totals totals, volatile bool *committed)
 {
-	SiftChainStamp st = anchor != NO_BLOCK ? sift_l0_slab_stamp(rel, entry->part_id, anchor) : (SiftChainStamp) {0};
-
 	if (committed != NULL)
 		*committed = false;
 	sift_part_tail_commit_heads(rel, entry, tv, &(SiftManifestEdit) {
 		.part_id = entry->part_id,.key_lo = key_lo,.set_l0_slab = true,
-		.new_l0_slab_blk = anchor,.new_l0_pages = st.pages,.new_l0_rows = st.count,.committed = committed
+		.new_l0_slab_blk = anchor,.new_l0_pages = totals.pages,.new_l0_rows = totals.rows,.committed = committed
 	});
 }
 
@@ -468,6 +466,7 @@ promote(Relation rel, SiftL0ShardShm *shm, const SiftPartitionEntry *entry, cons
 {
 	SiftHrefIo	h;
 	BlockNumber dir;
+	SiftL0ShardDirData d;
 	uint16		flags = href ? SIFT_L0_DIR_HEAPREF : 0;
 	FullTransactionId floor;
 	SiftPartitionEntry cur = *entry;
@@ -484,7 +483,8 @@ promote(Relation rel, SiftL0ShardShm *shm, const SiftPartitionEntry *entry, cons
 	floor = xid_floor();
 	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, floor) :
 		sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, floor);
-	commit_anchor(rel, &cur, &cur_tv, key_lo, dir, NULL);
+	d = sift_l0_dir_read(&h.io, dir);
+	commit_anchor(rel, &cur, &cur_tv, key_lo, dir, sift_l0_dir_totals(&h.io, dir, d, false), NULL);
 	pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_shm_load(&h.io, shm, dir);
 }
@@ -590,35 +590,31 @@ dir_flush_stamp(Relation rel, uint64 part_id, BlockNumber anchor)
 }
 
 static void
-flush_anchor(void *ctx, BlockNumber anchor)
+flush_anchor(void *ctx, BlockNumber anchor, SiftL0Totals totals)
 {
 	HotFlush   *hf = ctx;
 	SiftPartitionEntry cur;
 	SiftPartTailView tv;
 
+	SIFT_F2_GATE(SIFT_F2_GATE_HOT_SEAL);
 	hf->seal_dir = anchor;
 	if (sift_manifest_find_entry(hf->rel, hf->part_id, hf->key_lo, &cur))
 	{
 		sift_part_tail_read(hf->rel, &cur, &tv);
-		commit_anchor(hf->rel, &cur, &tv, hf->key_lo, anchor, &hf->seal_committed);
+		commit_anchor(hf->rel, &cur, &tv, hf->key_lo, anchor, totals, &hf->seal_committed);
 	}
 	else
-	{
-		SiftChainStamp st = anchor != NO_BLOCK ? sift_l0_slab_stamp(hf->rel, hf->part_id, anchor) : (SiftChainStamp) {0};
-
 		sift_manifest_commit(hf->rel, &(SiftManifestEdit) {.part_id = hf->part_id,.key_lo = hf->key_lo,.set_l0_slab = true,.new_l0_slab_blk = anchor,
-			.new_l0_pages = st.pages,.new_l0_rows = st.count,.committed = &hf->seal_committed});
-	}
+			.new_l0_pages = totals.pages,.new_l0_rows = totals.rows,.committed = &hf->seal_committed});
 }
 
 static void
-flush_publish(void *ctx, BlockNumber anchor)
+flush_publish(void *ctx, BlockNumber anchor, SiftL0Totals totals)
 {
 	HotFlush   *hf = ctx;
-	SiftChainStamp st = anchor != NO_BLOCK ? sift_l0_slab_stamp(hf->rel, hf->part_id, anchor) : (SiftChainStamp) {0};
 
 	sift_manifest_commit(hf->rel, &(SiftManifestEdit) {.part_id = hf->part_id,.key_lo = hf->key_lo,.set_l0_slab = true,
-		.new_l0_slab_blk = anchor,.new_l0_pages = st.pages,.new_l0_rows = st.count,.add_parts = &hf->part,.nadd = hf->has_part,.key_sig = hf->key_sig,.committed = &hf->committed});
+		.new_l0_slab_blk = anchor,.new_l0_pages = totals.pages,.new_l0_rows = totals.rows,.add_parts = &hf->part,.nadd = hf->has_part,.key_sig = hf->key_sig,.committed = &hf->committed});
 }
 
 static void
@@ -660,7 +656,7 @@ flush_whole(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 		if (admitted)
 		{
 			hf->has_part = BlockNumberIsValid(hf->part.header_blk);
-			flush_publish(hf, NO_BLOCK);
+			flush_publish(hf, NO_BLOCK, (SiftL0Totals) {0});
 			sift_l0_dir_release(&h.io, anchor, true);
 		}
 	}
@@ -783,7 +779,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 			}
 			else
 			{
-				flush_publish(hf, NO_BLOCK);
+				flush_publish(hf, NO_BLOCK, (SiftL0Totals) {0});
 				sift_part_lock_release(hf->rel, hf->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				sift_l0_dir_release(&h.io, anchor, true);
 			}
@@ -936,6 +932,16 @@ sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift: no entry of the hot partitions for partition %llu", (unsigned long long) part_id),
 						errhint("Load pg_sift in shared_preload_libraries and call it while the table of hot partitions has a free entry.")));
 	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
+}
+
+/* The directory that the one at anchor drains; NO_BLOCK when it drains none */
+BlockNumber
+sift_l0_hot_test_draining(Relation rel, uint64 part_id, BlockNumber anchor)
+{
+	SiftHrefIo	h;
+
+	sift_href_io_init(&h, rel, (uint32) part_id);
+	return sift_l0_dir_read(&h.io, anchor).draining_slab_blk;
 }
 
 /* The partition is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */

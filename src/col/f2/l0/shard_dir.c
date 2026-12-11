@@ -177,7 +177,7 @@ dir_fresh(uint32 nshards, uint64 gen, BlockNumber draining, uint16 dir_flags)
 	memset(&d, 0, sizeof(d));
 	d.dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
 	d.nshards = nshards;
-	d.dir_flags = dir_flags;
+	d.dir_flags = dir_flags | SIFT_L0_DIR_PD_PAGES;
 	d.dir_gen = gen;
 	d.draining_slab_blk = draining;
 	for (uint32 s = 0; s < SIFT_L0_SHARD_ABS_MAX; s++)
@@ -253,6 +253,8 @@ sift_l0_dir_read(const SiftL0PageIO *io, BlockNumber blk)
 
 	io->read_unlock(io->ctx, blk);
 	Assert(d.dir_magic == SIFT_L0_SHARD_DIR_MAGIC);
+	if (d.nshards > SIFT_L0_SHARD_ABS_MAX)
+		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 directory at block %u names %u shards, past the %u a directory holds", blk, d.nshards, SIFT_L0_SHARD_ABS_MAX));
 	return d;
 }
 
@@ -607,7 +609,7 @@ rotate_pd(const SiftL0ShardCtx *c, uint32 s, BlockNumber nb)
 {
 	const SiftL0PageIO *io = c->io;
 	BlockNumber old = pg_atomic_read_u32(&c->shm->pd_tail[s]);
-	uint16		pages = 1;
+	uint16		pages;
 	char	   *np, *op, *dp;
 	SiftL0ShardDirData *dir;
 
@@ -616,14 +618,13 @@ rotate_pd(const SiftL0ShardCtx *c, uint32 s, BlockNumber nb)
 	if (old != NO_BLOCK)
 	{
 		op = io->record_page(io->ctx, old, SIFT_PT_PEND_DEL, false);
-		pages = sift_pd_chain_pages(SIFT_L0_PD(op)->flags) + 1;
 		SIFT_L0_PD(op)->flags |= SIFT_PEND_DEL_SEALED;
 	}
 	dp = io->record_page(io->ctx, pg_atomic_read_u32(&c->shm->dir_blk), SIFT_PT_L0_SLAB, false);
-	sift_l0_pd_format(np, old, pages);
 	dir = SIFT_L0_DIR(dp);
+	pages = ++dir->pd_pages[s];
+	sift_l0_pd_format(np, old, pages);
 	dir->pd_tail[s] = nb;
-	dir->pd_pages[s] = pages;
 	io->record_done(io->ctx);
 	pg_atomic_write_u32(&c->shm->pd_tail[s], nb);
 }
@@ -871,7 +872,9 @@ sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 	old = sift_l0_dir_read(f->io, f->old_dir);
 	active = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
 	v1 = sift_l0_dir_read(f->io, active);
-	commit_anchor(cctx, active);
+	if (f->shm != NULL && pg_atomic_read_u32(&f->shm->dir_blk) != NO_BLOCK)
+		(void) sift_l0_flush_pause(f, f->old_dir, NULL);
+	commit_anchor(cctx, active, sift_l0_dir_totals(f->io, active, v1, true));
 	f->active_dir = active;
 	if (f->shm != NULL)
 	{
@@ -883,23 +886,6 @@ sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 	n = seal_targets(&old, targets);
 	targets[n++] = (SealTarget) {f->old_dir, false};
 	seal_all(f->io, targets, n);
-}
-
-static bool
-dir_empty(const SiftL0PageIO *io, const SiftL0ShardDirData *d)
-{
-	for (uint32 s = 0; s < d->nshards; s++)
-	{
-		bool		empty;
-
-		if (d->pd_tail[s] != NO_BLOCK)
-			return false;
-		empty = SIFT_L0_SL(io->read_lock(io->ctx, d->slab_tail[s], SIFT_PT_L0_SLAB))->chain_rows == 0;
-		io->read_unlock(io->ctx, d->slab_tail[s]);
-		if (!empty)
-			return false;
-	}
-	return true;
 }
 
 uint64
@@ -936,6 +922,7 @@ void
 sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 {
 	SiftL0ShardDirData live;
+	SiftL0Totals totals;
 	bool		cold;
 	BlockNumber v2 = NO_BLOCK;
 
@@ -943,7 +930,8 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	if (f->shm != NULL)
 		(void) sift_l0_flush_pause(f, f->active_dir, NULL);
 	live = sift_l0_dir_read(f->io, f->active_dir);
-	cold = dir_empty(f->io, &live);
+	totals = sift_l0_dir_totals(f->io, f->active_dir, live, false);
+	cold = totals.rows == 0 && totals.pd_pages == 0;
 	if (!cold)
 	{
 		v2 = f->io->alloc(f->io->ctx);
@@ -952,7 +940,7 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 		live.dir_gen++;
 		write_dir(f->io, v2, &live, f->floor);
 	}
-	publish(pctx, v2);
+	publish(pctx, v2, cold ? (SiftL0Totals) {0} : totals);
 	if (f->shm != NULL)
 	{
 		pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);

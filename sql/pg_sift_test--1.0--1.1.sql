@@ -346,6 +346,9 @@ CREATE FUNCTION sift._test_f2_claim_route(index regclass, kind int4, part_id int
 CREATE FUNCTION sift._test_f2_maint_enqueue_part(index regclass, kind int4, part_id int8, plo int8, tier int4 DEFAULT -1) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_maint_enqueue_part' LANGUAGE C;
 -- a partition of a sift_col index or a sift_table made hot as its contending writers would (src/col/f2/l0/stage_test.c)
 CREATE FUNCTION sift._test_f2_l0_hot_promote(rel regclass, href bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_l0_hot_promote' LANGUAGE C STRICT;
+-- The slab of the first partition as its manifest publishes it and as walks of its anchor and of the directory that anchor drains count it (src/col/f2/l0/stage_test.c)
+CREATE FUNCTION sift._test_f2_l0_totals(rel regclass, OUT anchor int8, OUT published_pages int8, OUT published_rows int8, OUT walked_pages int8, OUT walked_rows int8,
+	OUT sealed_pages int8, OUT sealed_rows int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_l0_totals' LANGUAGE C STRICT;
 -- the entries of the registry of damaged indexes in force for this database, and whether its count of those in force is right (src/core/quarantine/sql.c)
 CREATE FUNCTION sift._test_quarantine_active(OUT in_force int4, OUT count_right bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_quarantine_active' LANGUAGE C STRICT;
 -- the last page of the pending deletes of a partition linked back to the first, its checksum made again: a chain that loops (src/col/f2/del/pend_test.c); the pages of the chain

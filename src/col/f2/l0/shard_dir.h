@@ -33,6 +33,7 @@
 
 /* The flags of SiftL0ShardDirData.dir_flags */
 #define SIFT_L0_DIR_HEAPREF			UINT16_C(1)		/* the shard slabs are SIFT_L0_SLAB_HEAPREF chains */
+#define SIFT_L0_DIR_PD_PAGES		UINT16_C(2)		/* pd_pages counts each pending-delete chain, uncapped */
 
 typedef struct SiftL0ShardDirData
 {
@@ -167,7 +168,17 @@ extern void sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL
 /* Releases every page the scan of the anchor reaches */
 extern void sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_draining);
 
-typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor);
+typedef struct SiftL0Totals
+{
+	uint64		rows;
+	uint32		pages;
+	uint32		pd_pages;
+} SiftL0Totals;
+
+/* The pages and rows under the directory, and under those it drains when follow_draining: it reads only the tail of each shard, whose writers must be paused */
+extern SiftL0Totals sift_l0_dir_totals(const SiftL0PageIO *io, BlockNumber anchor, SiftL0ShardDirData dir, bool follow_draining);
+
+typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
 
 typedef struct SiftL0Flush
 {
@@ -182,9 +193,8 @@ typedef struct SiftL0Flush
 } SiftL0Flush;
 
 /*
- * Phase 1: writes a fresh directory that drains the old one and commits it as the anchor (commit_anchor), then installs it for the writers and seals the slabs of the old one, that no
- * writer reaches any more. Writers that go on into the old directory before the install are read through the new one; an error of the commit leaves the anchor on a directory whose tails
- * still take appends. The shard stripes are held only for the install, after the directory has been allocated and written.
+ * Phase 1: writes a fresh directory, pauses the writers, commits the anchor and installs it for the writers. The old directory is then sealed. On error the caller reloads the
+ * committed directory, whose tails still take appends. The shard stripes are released during I/O.
  */
 extern void sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx);
 extern uint64 sift_l0_flush_epoch(SiftL0Flush *f);
@@ -252,6 +262,7 @@ extern void sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, 
 extern void sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_test_holders(Relation rel, uint64 part_id);
 extern bool sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href);
+extern BlockNumber sift_l0_hot_test_draining(Relation rel, uint64 part_id, BlockNumber anchor);
 #endif
 
 /* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */

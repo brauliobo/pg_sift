@@ -24,7 +24,7 @@
 #include "col/f2/l0/shard_dir.c"
 #include "col/f2/l0/shard_retire.c"
 
-enum { NPAGES = 256, NSHARDS = 2, NITEMS = 16, REC_BYTES = 3000 };
+enum { NPAGES = 280, NSHARDS = 2, NITEMS = 16, REC_BYTES = 3000 };
 
 typedef struct MemIo
 {
@@ -43,6 +43,7 @@ static MemIo mem;
 static sigjmp_buf fail_jmp;
 static bool stripes_held;
 static int	io_under_stripes;
+static uint32 chain_reads;
 static SiftL0GcSlot items[NITEMS];
 
 void
@@ -169,6 +170,7 @@ m_page(void *ctx, BlockNumber blk, SiftPageType type, bool full)
 		host_init(mem.work[mem.nwork].data);
 	else
 		memcpy(mem.work[mem.nwork].data, mem.page[blk].data, BLCKSZ);
+	SiftPageGetOpaque(mem.work[mem.nwork].data)->type = type;
 	return mem.work[mem.nwork++].data;
 }
 
@@ -190,7 +192,10 @@ m_abort(void *ctx)
 static const char *
 m_read(void *ctx, BlockNumber blk, SiftPageType type)
 {
-	return mem.page[blk].data;
+	const char *pg = mem.page[blk].data;
+
+	chain_reads += type == SIFT_PT_PEND_DEL || !sift_l0_page_is_dir(pg);
+	return pg;
 }
 
 static void
@@ -329,7 +334,7 @@ test_dry_pool_places_nothing(void)
 }
 
 static void
-fail_anchor(void *ctx, BlockNumber anchor)
+fail_anchor(void *ctx, BlockNumber anchor, SiftL0Totals totals)
 {
 	siglongjmp(fail_jmp, 1);
 }
@@ -348,13 +353,15 @@ test_failed_anchor_leaves_tails_open(void)
 	else
 		failed = true;
 	SIFT_CHECKF(failed, "the commit of the new anchor fails");
-	SIFT_CHECKF(pg_atomic_read_u32(&shm.dir_blk) == dir, "the writers still go to the directory");
+	SIFT_CHECK(pg_atomic_read_u32(&shm.dir_blk) == NO_BLOCK);
+	sift_l0_flush_resume(&f, dir);
+	SIFT_CHECKF(pg_atomic_read_u32(&shm.dir_blk) == dir, "the writers resume on the old directory");
 	for (uint32 s = 0; s < NSHARDS; s++)
 		SIFT_CHECKF((SIFT_L0_SL(mem.page[d.slab_tail[s]].data)->flags & SIFT_L0_SLAB_NOCRC_OPEN) != 0, "the tail of shard %u takes appends", s);
 }
 
 static void
-note_anchor(void *ctx, BlockNumber anchor)
+note_anchor(void *ctx, BlockNumber anchor, SiftL0Totals totals)
 {
 	io_under_stripes += stripes_held;
 	*(BlockNumber *) ctx = anchor;
@@ -382,6 +389,86 @@ test_flush_holds_no_stripe_across_io(void)
 	SIFT_CHECKF(io_under_stripes == 0, "the flush takes, writes and commits no page under the stripes (%d did)", io_under_stripes);
 	SIFT_CHECKF(anchor != NO_BLOCK && pg_atomic_read_u32(&shm.dir_blk) == anchor, "the writers go to the published directory");
 	SIFT_CHECKF(rows_of(anchor) == NITEMS / 4, "the published directory holds the rows placed after the seal (%u)", rows_of(anchor));
+}
+
+typedef struct Published
+{
+	BlockNumber anchor;
+	SiftL0Totals totals;
+} Published;
+
+static void
+capture_totals(void *ctx, BlockNumber anchor, SiftL0Totals totals)
+{
+	*(Published *) ctx = (Published) {anchor, totals};
+}
+
+static void
+test_flush_totals(void)
+{
+	static const uint32 sizes[] = {4, 16};
+
+	for (int i = 0; i < lengthof(sizes); i++)
+	{
+		SiftL0ShardShm shm;
+		BlockNumber dir = fresh_dir(&shm);
+		SiftL0ShardCtx c = {.io = &io,.shm = &shm};
+		SiftL0Flush f = {.io = &io,.shm = &shm,.old_dir = dir,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
+		Published sealed, published;
+		uint32		n = sizes[i], rows = n * 128, pages = NSHARDS + (n - 1) / 2;
+		uint32		seal_reads, publish_reads;
+
+		make_items(dir);
+		for (uint32 j = 0; j < n; j++)
+			((SiftL0BatchHeader *) items[j].payload)->nrows = 128;
+		sift_l0_shard_apply(&c, batch, n);
+		chain_reads = 0;
+		sift_l0_flush_seal(&f, capture_totals, &sealed);
+		seal_reads = chain_reads;
+#ifndef USE_ASSERT_CHECKING
+		SIFT_CHECKF(seal_reads == 2 * NSHARDS, "seal read %u slab or pending-delete pages for %u rows, not the tails of both directories", seal_reads, rows);
+#endif
+		SIFT_CHECK(sealed.anchor == f.active_dir && sealed.totals.rows == rows && sealed.totals.pages == 2 + NSHARDS + pages);
+
+		for (uint32 j = 0; j < n; j++)
+			items[j].h.expect_slab_blk = f.active_dir;
+		sift_l0_shard_apply(&c, batch, n);
+		chain_reads = 0;
+		sift_l0_flush_publish(&f, capture_totals, &published);
+		publish_reads = chain_reads;
+#ifndef USE_ASSERT_CHECKING
+		SIFT_CHECKF(publish_reads == NSHARDS, "publish read %u slab or pending-delete pages for %u rows, not the shard tails", publish_reads, rows);
+#endif
+		SIFT_CHECK(published.anchor == f.replacement && published.totals.rows == rows && published.totals.pages == 1 + pages);
+		SIFT_CHECK(rows_of(published.anchor) == rows);
+		printf("flush totals for %u rows: seal read %u chain pages, publish read %u chain pages\n", rows, seal_reads, publish_reads);
+	}
+}
+
+static void
+test_flush_pending_pages(void)
+{
+	SiftL0ShardShm shm;
+	BlockNumber dir = fresh_dir(&shm);
+	SiftL0ShardCtx c = {.io = &io,.shm = &shm};
+	SiftL0Flush f = {.io = &io,.shm = &shm,.old_dir = dir,.floor = FullTransactionIdFromEpochAndXid(0, 3)};
+	Published published;
+	SiftL0ShardDirData legacy;
+	SiftL0Totals totals;
+	const uint32 pending = 257;
+
+	sift_l0_flush_seal(&f, capture_totals, &published);
+	for (uint32 i = 0; i < pending; i++)
+		rotate_pd(&c, 0, io.alloc(io.ctx));
+	sift_l0_flush_publish(&f, capture_totals, &published);
+	SIFT_CHECK(published.anchor != NO_BLOCK && published.totals.rows == 0);
+	SIFT_CHECK(published.totals.pd_pages == pending && published.totals.pages == 1 + NSHARDS + pending);
+
+	legacy = sift_l0_dir_read(&io, published.anchor);
+	legacy.dir_flags &= ~SIFT_L0_DIR_PD_PAGES;
+	legacy.pd_pages[0] = 256;
+	totals = sift_l0_dir_totals(&io, published.anchor, legacy, false);
+	SIFT_CHECK(totals.pd_pages == pending && totals.pages == published.totals.pages);
 }
 
 enum { NPARTS = 300 };
@@ -594,6 +681,8 @@ main(void)
 	test_record_length_is_damage();
 	test_failed_anchor_leaves_tails_open();
 	test_flush_holds_no_stripe_across_io();
+	test_flush_totals();
+	test_flush_pending_pages();
 	test_hot_entries_are_reclaimed(true);
 	test_hot_entries_are_reclaimed(false);
 	test_pinned_entry_stays();

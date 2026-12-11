@@ -1,12 +1,14 @@
 /*
  * col/f2/l0/stage_test.c - the test-only SQL functions of the stage: the deletes it holds (sift_test_f2_stage_spec_abort), the partitions its writers made hot (sift_test_f2_l0_hot_dirs) and
- * the entries of the hot partitions a backend that exits holds (sift_test_f2_l0_hot_hold_fatal, sift_test_f2_l0_hot_holders), a partition made hot (sift_test_f2_l0_hot_promote), the stages the end of a subtransaction read (sift_test_f2_stage_sub_scans)
+ * the entries of the hot partitions a backend that exits holds (sift_test_f2_l0_hot_hold_fatal, sift_test_f2_l0_hot_holders), a partition made hot (sift_test_f2_l0_hot_promote), the slab totals its manifest publishes against a walk (sift_test_f2_l0_totals), the stages the end of a subtransaction read (sift_test_f2_stage_sub_scans)
  */
 #include "postgres.h"
 
 #ifdef SIFT_TESTING
 
+#include "access/htup_details.h"
 #include "access/relation.h"
+#include "funcapi.h"
 
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/store/store.h"
@@ -18,6 +20,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_dirs);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_hold_fatal);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_holders);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_promote);
+PG_FUNCTION_INFO_V1(sift_test_f2_l0_totals);
 PG_FUNCTION_INFO_V1(sift_test_f2_stage_sub_scans);
 
 static bool
@@ -128,6 +131,45 @@ sift_test_f2_l0_hot_promote(PG_FUNCTION_ARGS)
 
 	relation_close(rel, RowExclusiveLock);
 	PG_RETURN_BOOL(hot);
+}
+
+/*
+ * (relation): the slab of its first partition, as the manifest publishes it (published_pages, published_rows) and as a walk of its anchor counts it (walked_*), and the walk of the directory
+ * that anchor drains (sealed_*: zero when it drains none). NULL when the partition has no published slab total (not tail-backed) or no slab.
+ */
+Datum
+sift_test_f2_l0_totals(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	SiftPartitionEntry e = sift_manifest_read_range(rel, NULL, NULL).entries[0];
+	SiftPartTailView tv;
+	SiftChainStamp walked, sealed = {0};
+	BlockNumber draining = InvalidBlockNumber;
+	TupleDesc	desc;
+	Datum		v[7];
+	bool		nulls[7] = {0};
+
+	if (!sift_partentry_is_tail_backed(&e) || (sift_part_tail_read(rel, &e, &tv), tv.l0_head == InvalidBlockNumber))
+	{
+		relation_close(rel, AccessShareLock);
+		PG_RETURN_NULL();
+	}
+	walked = sift_l0_slab_stamp(rel, e.part_id, tv.l0_head);
+	if (sift_l0_slab_is_dir(rel, e.part_id, tv.l0_head))
+		draining = sift_l0_hot_test_draining(rel, e.part_id, tv.l0_head);
+	if (draining != InvalidBlockNumber)
+		sealed = sift_l0_dir_stamp(rel, e.part_id, draining);
+	relation_close(rel, AccessShareLock);
+	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "sift: _test_f2_l0_totals must return a record");	/* check-errors: allow */
+	v[0] = Int64GetDatum(tv.l0_head);
+	v[1] = Int64GetDatum(tv.l0_pages);
+	v[2] = Int64GetDatum((int64) tv.l0_rows);
+	v[3] = Int64GetDatum(walked.pages);
+	v[4] = Int64GetDatum((int64) walked.count);
+	v[5] = Int64GetDatum(sealed.pages);
+	v[6] = Int64GetDatum((int64) sealed.count);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(desc), v, nulls)));
 }
 
 /* (): the stages whose rows and deletes the end of a subtransaction read, since the backend started */
