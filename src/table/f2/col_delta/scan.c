@@ -252,13 +252,14 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 	return true;
 }
 
+/* completions: whether transactions completing since may change the map; a settled map of the latest rows has no writer left whose end changes what it holds */
 static bool
-map_key_same(const MapKey *a, const MapKey *b)
+map_key_same(const MapKey *a, const MapKey *b, bool completions)
 {
 	return a->part_id == b->part_id && a->part_gen == b->part_gen && a->one_granule == b->one_granule && a->granule == b->granule &&
 		a->manifest_gen == b->manifest_gen && a->manifest_blk == b->manifest_blk && a->tail_blk == b->tail_blk &&
 		a->recovery == b->recovery && a->appends == b->appends && memcmp(&a->anchor, &b->anchor, sizeof(a->anchor)) == 0 &&
-		a->head_gen == b->head_gen && a->head_lsn == b->head_lsn && a->head_used == b->head_used && a->head_crc == b->head_crc && a->snap_xcc == b->snap_xcc && a->snap_xmin == b->snap_xmin && a->snap_xmax == b->snap_xmax &&
+		a->head_gen == b->head_gen && a->head_lsn == b->head_lsn && a->head_used == b->head_used && a->head_crc == b->head_crc && (!completions || a->snap_xcc == b->snap_xcc) && a->snap_xmin == b->snap_xmin && a->snap_xmax == b->snap_xmax &&
 		a->curcid == b->curcid && a->subxid == b->subxid;
 }
 
@@ -310,7 +311,7 @@ scan_load_map(SiftColDeltaScan *ds, ScanPart *sp, const SiftPartitionEntry *entr
 	sp->valid = true;
 	now.one_granule = !whole;
 	now.granule = whole ? 0 : granule_id;
-	if (held && keyed && map_key_same(&now, &sp->key))
+	if (held && keyed && map_key_same(&now, &sp->key, !(latest && sp->retained)))
 		return;
 	sift_col_delta_part_map_unref(sp->map);
 	sp->map = NULL;
