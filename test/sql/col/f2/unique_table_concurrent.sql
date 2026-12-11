@@ -1,5 +1,6 @@
 -- A concurrent unique index on a promoted format 2 sift_table, and a format 2 unique index on a format 1 sift_table.
--- Format 1 addresses are virtual blocks too. A build and a concurrent validation read row state, so a snapshot from before a delete sees the same rows on a sequential scan and a bitmap scan.
+-- Format 1 addresses are virtual blocks too. Indexed and sequential scans must agree with a snapshot from before a delete.
+-- A sift_table offers bitmap scans starting in PostgreSQL 18.
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION dblink;
 SET client_min_messages = warning;
@@ -27,20 +28,25 @@ BEGIN
 	END LOOP;
 END $$;
 
-CREATE FUNCTION scan_mode(conn text, seq boolean) RETURNS void LANGUAGE plpgsql AS $$
+CREATE PROCEDURE scan_mode(indexed boolean) LANGUAGE plpgsql AS $$
+DECLARE bitmap boolean := current_setting('server_version_num')::int >= 180000;
 BEGIN
-	PERFORM dblink_exec(conn, format('SET sift.enable_agg = off; SET enable_indexscan = off; SET enable_indexonlyscan = off; SET enable_seqscan = %s; SET enable_bitmapscan = %s',
-		CASE WHEN seq THEN 'on' ELSE 'off' END, CASE WHEN seq THEN 'off' ELSE 'on' END));
+	SET sift.enable_agg = off;
+	SET enable_indexonlyscan = off;
+	PERFORM set_config('enable_seqscan', (NOT indexed)::text, false);
+	PERFORM set_config('enable_indexscan', (indexed AND NOT bitmap)::text, false);
+	PERFORM set_config('enable_bitmapscan', (indexed AND bitmap)::text, false);
 END $$;
 
-CREATE FUNCTION assert_bitmap(sql text) RETURNS void LANGUAGE plpgsql AS $$
+CREATE PROCEDURE assert_index_scan(sql text) LANGUAGE plpgsql AS $$
 DECLARE plan text := ''; l text;
+	node text := CASE WHEN current_setting('enable_bitmapscan')::boolean THEN 'Bitmap Index Scan' ELSE 'Index Scan' END;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
 		plan := plan || l || E'\n';
 	END LOOP;
-	IF plan !~ 'Bitmap Index Scan' THEN
-		RAISE EXCEPTION 'expected a bitmap index scan, got:%', E'\n' || plan;
+	IF position('->  ' || node in plan) = 0 THEN
+		RAISE EXCEPTION 'expected %, got:%', node, E'\n' || plan;
 	END IF;
 END $$;
 
@@ -83,24 +89,10 @@ SELECT dblink_disconnect('held');
 SELECT dblink_disconnect('cic');
 
 SELECT indisvalid AND indisready AS concurrent_ready FROM pg_index WHERE indexrelid = 'facts_id'::regclass;
-SET sift.enable_agg = off;
-SET enable_seqscan = off;
-SET enable_indexscan = off;
-SET enable_indexonlyscan = off;
-SET enable_bitmapscan = on;
-DO $$
-DECLARE plan text := ''; l text;
-BEGIN
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0' LOOP
-		plan := plan || l || E'\n';
-	END LOOP;
-	IF plan !~ 'Bitmap Index Scan' THEN
-		RAISE EXCEPTION 'expected a bitmap index scan, got:%', E'\n' || plan;
-	END IF;
-END $$;
-SELECT count(*) = 1998 AND sum(value_num) = 2000998 AS bitmap_matches FROM facts WHERE id > 0;
-SET enable_seqscan = on;
-SET enable_bitmapscan = off;
+CALL scan_mode(true);
+CALL assert_index_scan('SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0');
+SELECT count(*) = 1998 AND sum(value_num) = 2000998 AS index_matches FROM facts WHERE id > 0;
+CALL scan_mode(false);
 SELECT count(*) = 1998 AND sum(value_num) = 2000998 AS seq_matches FROM facts;
 RESET sift.enable_agg;
 RESET enable_seqscan;
@@ -123,23 +115,18 @@ FROM dblink('held', 'SELECT count(*)::bigint, sum(value_num)::bigint FROM facts'
 DELETE FROM facts WHERE id <= 400;
 CREATE UNIQUE INDEX facts_id ON facts USING sift_col (id) WITH (track_changes = off);
 SELECT indisvalid AS format1_ready FROM pg_index WHERE indexrelid = 'facts_id'::regclass;
-DO $$ BEGIN PERFORM scan_mode('held', true); END $$;
+SELECT dblink_exec('held', 'CALL scan_mode(false)');
 SELECT n = 1500 AND s = 1125750 AS format1_held_seq
 FROM dblink('held', 'SELECT count(*)::bigint, sum(value_num)::bigint FROM facts') AS t(n bigint, s bigint);
-DO $$ BEGIN PERFORM scan_mode('held', false); END $$;
-SELECT dblink_exec('held', $q$DO $$ BEGIN PERFORM assert_bitmap('SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0'); END $$;$q$);
-SELECT n = 1500 AND s = 1125750 AS format1_held_bitmap
+SELECT dblink_exec('held', 'CALL scan_mode(true)');
+SELECT dblink_exec('held', $$CALL assert_index_scan('SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0')$$);
+SELECT n = 1500 AND s = 1125750 AS format1_held_index
 FROM dblink('held', 'SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0') AS t(n bigint, s bigint);
-SET sift.enable_agg = off;
-SET enable_seqscan = on;
-SET enable_bitmapscan = off;
-SET enable_indexscan = off;
-SET enable_indexonlyscan = off;
+CALL scan_mode(false);
 SELECT count(*) = 1100 AND sum(value_num) = 1045550 AS format1_live_seq FROM facts;
-SET enable_seqscan = off;
-SET enable_bitmapscan = on;
-DO $$ BEGIN PERFORM assert_bitmap('SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0'); END $$;
-SELECT count(*) = 1100 AND sum(value_num) = 1045550 AS format1_live_bitmap FROM facts WHERE id > 0;
+CALL scan_mode(true);
+CALL assert_index_scan('SELECT count(*)::bigint, sum(value_num)::bigint FROM facts WHERE id > 0');
+SELECT count(*) = 1100 AND sum(value_num) = 1045550 AS format1_live_index FROM facts WHERE id > 0;
 SELECT dblink_exec('held', 'COMMIT');
 SELECT dblink_disconnect('held');
 SELECT count(*) = 1100 AND sum(value_num) = 1045550 AS format1_after_delete FROM facts WHERE id > 0;
@@ -188,16 +175,11 @@ SELECT dblink_disconnect('open');
 SELECT dblink_disconnect('held');
 SELECT indisvalid AS format1_cic_valid FROM pg_index WHERE indexrelid = 'facts_entity'::regclass;
 
-SET sift.enable_agg = off;
-SET enable_indexscan = off;
-SET enable_indexonlyscan = off;
-SET enable_seqscan = on;
-SET enable_bitmapscan = off;
+CALL scan_mode(false);
 SELECT count(*) = 400 AND sum(value_num) = 120200 AND count(*) FILTER (WHERE entity_id = 200) = 0 AND count(*) FILTER (WHERE entity_id = 9000) = 1 AS format1_cic_seq FROM facts;
-SET enable_seqscan = off;
-SET enable_bitmapscan = on;
-DO $$ BEGIN PERFORM assert_bitmap('SELECT count(*)::bigint FROM facts WHERE entity_id > 0'); END $$;
-SELECT count(*) = 400 AND sum(value_num) = 120200 AND count(*) FILTER (WHERE entity_id = 200) = 0 AND count(*) FILTER (WHERE entity_id = 9000) = 1 AS format1_cic_bitmap FROM facts WHERE entity_id > 0;
+CALL scan_mode(true);
+CALL assert_index_scan('SELECT count(*)::bigint FROM facts WHERE entity_id > 0');
+SELECT count(*) = 400 AND sum(value_num) = 120200 AND count(*) FILTER (WHERE entity_id = 200) = 0 AND count(*) FILTER (WHERE entity_id = 9000) = 1 AS format1_cic_index FROM facts WHERE entity_id > 0;
 
 VACUUM facts;
 SELECT count(*) = 400 AND sum(value_num) = 120200 AS format1_after_vacuum FROM facts WHERE entity_id > 0;
@@ -216,10 +198,8 @@ RESET enable_bitmapscan;
 DROP TABLE facts;
 
 -- A Format 1 update chain is virtual and may be longer than a heap page holds: a concurrent rebuild keeps its live end.
-SET sift.enable_agg = off;
-SET enable_indexscan = off;
-SET enable_indexonlyscan = off;
 SELECT
+	'CALL scan_mode(false)',
 	'SET sift.test_create_format1 = on',
 	'CREATE TABLE facts (id int, value_num int) USING sift_table WITH (autovacuum_enabled = false)',
 	'INSERT INTO facts SELECT i, i FROM generate_series(1, 128) i',
@@ -227,11 +207,10 @@ SELECT
 	'CREATE UNIQUE INDEX facts_id ON facts USING sift_col (id) WITH (track_changes = off)',
 	format('DO $body$ BEGIN FOR i IN 1..%s LOOP UPDATE facts SET value_num = value_num + 1 WHERE id = 64; COMMIT; END LOOP; END $body$', n),
 	'REINDEX INDEX CONCURRENTLY facts_id',
-	'SET enable_seqscan = on; SET enable_bitmapscan = off',
 	'CREATE TEMP TABLE seq AS SELECT count(*) AS rows, count(*) FILTER (WHERE id = 64) AS id64 FROM facts WHERE id > 0',
-	'SET enable_seqscan = off; SET enable_bitmapscan = on',
-	'DO $body$ BEGIN PERFORM assert_bitmap(''SELECT count(*) FROM facts WHERE id > 0''); END $body$',
-	format('SELECT %s AS updates, indisvalid, seq.rows = 128 AND seq.id64 = 1 AS seq_ok, b.rows = 128 AND b.id64 = 1 AS bitmap_ok FROM pg_index, seq, '
+	'CALL scan_mode(true)',
+	'CALL assert_index_scan(''SELECT count(*) FROM facts WHERE id > 0'')',
+	format('SELECT %s AS updates, indisvalid, seq.rows = 128 AND seq.id64 = 1 AS seq_ok, b.rows = 128 AND b.id64 = 1 AS index_ok FROM pg_index, seq, '
 		'(SELECT count(*) AS rows, count(*) FILTER (WHERE id = 64 AND value_num = 64 + %s) AS id64 FROM facts WHERE id > 0) b WHERE indexrelid = ''facts_id''::regclass', n, n),
 	'DROP TABLE seq, facts'
 FROM (VALUES (200), (291), (320), (640)) AS cases(n) ORDER BY n \gexec
@@ -243,7 +222,6 @@ RESET enable_bitmapscan;
 
 DROP FUNCTION wait_gate(int);
 DROP FUNCTION finish_dblink(text);
-DROP FUNCTION scan_mode(text, boolean);
-DROP FUNCTION assert_bitmap(text);
+DROP PROCEDURE scan_mode(boolean), assert_index_scan(text);
 DROP EXTENSION dblink;
 DROP EXTENSION pg_sift;
