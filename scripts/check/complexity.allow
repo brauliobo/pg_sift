@@ -4,7 +4,7 @@
 #   - A new site, or a COUNT above the row, fails. A fixed site lowers the actual count under the row and fails too until the row is lowered or deleted,
 #     so the list shrinks to zero. A new row is not the fix: the site gets the geometric growth, the cursor or the single sort.
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
-bsearch-in-seq-loop	src/col/f2/l0/stage_flush.c	2	an unsorted or random-order probe list
+bsearch-in-seq-loop	src/col/f2/l0/stage_part.c	2	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/col/granule/filter.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/col/f1/preagg/dsets.c	1	an unsorted or random-order probe list
 bsearch-in-seq-loop	src/table/f1/vers.c	1	an unsorted or random-order probe list

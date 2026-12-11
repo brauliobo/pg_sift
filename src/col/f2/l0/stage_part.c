@@ -3,10 +3,30 @@
  */
 #include "core/host.h"
 
+#include "catalog/pg_am_d.h"
 #include "port/pg_bitutils.h"
+#include "utils/lsyscache.h"
 
 #include "col/f2/l0/stage_int.h"
 #include "core/hash.h"
+#include "core/memtrack.h"
+
+SiftStageRowSource
+sift_stage_row_source(Relation rel)
+{
+	if (rel->rd_rel->relkind != RELKIND_INDEX || get_rel_relam(rel->rd_index->indrelid) != HEAP_TABLE_AM_OID)
+		return SIFT_STAGE_VALUES;
+	/* Concurrent index validation can offer an existing heap tuple. */
+	if (!rel->rd_index->indisvalid)
+		return SIFT_STAGE_HEAP_VALUES;
+	return SIFT_STAGE_HEAP_REFS;
+}
+
+static SiftRowBuf *
+new_rowbuf(const SiftTxnStage *st)
+{
+	return sift_rowbuf_new(st->row_source == SIFT_STAGE_HEAP_REFS ? &(SiftPartSpec) {0} : &st->spec);
+}
 
 static uint32
 part_home(const SiftTxnStage *st, uint64 part_id)
@@ -59,7 +79,7 @@ sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
 		st->parts = st->parts ? repalloc(st->parts, st->cap_parts * sizeof(SiftStagePart)) : palloc(st->cap_parts * sizeof(SiftStagePart));
 	}
 	p = &st->parts[st->nparts];
-	*p = (SiftStagePart) {.part_id = e->part_id,.rb = sift_rowbuf_new(&st->spec),.tid_min = UINT64_MAX};
+	*p = (SiftStagePart) {.part_id = e->part_id,.rb = new_rowbuf(st),.tid_min = UINT64_MAX};
 	memcpy(p->key_lo, e->key_lo, SIFT_BOUND_BYTES);
 	MemoryContextSwitchTo(old);
 	st->nparts++;
@@ -98,4 +118,106 @@ sift_stage_part_mark_dropped(SiftTxnStage *st, SiftStagePart *p, uint32 row_idx)
 	MemoryContextSwitchTo(old);
 	p->ndropped++;
 	st->ndropped++;
+}
+
+void
+sift_stage_renew_part(SiftTxnStage *st, SiftStagePart *p)
+{
+	MemoryContext old;
+	Size		freed = p->rb->mem_bytes;
+
+	sift_rowbuf_free(p->rb);
+	sift_mem_release_os(freed);
+	old = MemoryContextSwitchTo(st->cx);
+	p->rb = new_rowbuf(st);
+	MemoryContextSwitchTo(old);
+	p->tid_min = UINT64_MAX;
+	p->tid_max = 0;
+	st->ndropped -= p->ndropped;
+	bms_free(p->dropped);
+	p->dropped = NULL;
+	p->ndropped = 0;
+	p->sub_disordered = false;
+	sift_stage_part_changed(st, p);
+	sift_stage_tid_invalidate(st);
+}
+
+static bool
+prefix_row(SiftRowBuf *rb, int r, void *arg)
+{
+	return r < *(const int *) arg;
+}
+
+void
+sift_stage_forget_prefix(SiftTxnStage *st, SiftStagePart *p, int n)
+{
+	if (n == 0)
+		return;
+	(void) sift_rowbuf_drop_if(p->rb, prefix_row, &n);
+	sift_stage_part_changed(st, p);
+	sift_stage_tid_invalidate(st);
+}
+
+/*
+ * A row the transaction staged and deleted again (an INSERT its own DELETE or UPDATE ended) is in no snapshot a later statement can have: at the commit, when no subtransaction can roll back
+ * either of the two, both are dropped, and nothing of the row is ever written. The rows and the deletes are matched by the address of the version.
+ */
+typedef struct Cancel
+{
+	uint64	   *dead;			/* the addresses of the staged deletes, ascending */
+	int			ndead;
+	bool	   *hit;
+} Cancel;
+
+static bool
+cancels(SiftRowBuf *rb, int r, void *arg)
+{
+	Cancel	   *c = arg;
+	const uint64 *at = bsearch(&rb->tid[r], c->dead, c->ndead, sizeof(uint64), sift_stage_addr_cmp);
+
+	if (at == NULL)
+		return false;
+	c->hit[at - c->dead] = true;
+	return true;
+}
+
+void
+sift_stage_cancel_staged(SiftTxnStage *st)
+{
+	Cancel		c = {.ndead = st->ndels};
+	int			kept = 0;
+	int			cancelled = 0;
+
+	if (st->ndels == 0)
+		return;
+	c.dead = palloc(st->ndels * sizeof(uint64));
+	for (int i = 0; i < st->ndels; i++)
+		c.dead[i] = st->dels[i].tid;
+	qsort(c.dead, st->ndels, sizeof(uint64), sift_stage_addr_cmp);
+	c.hit = palloc0(st->ndels * sizeof(bool));
+	for (int i = 0; i < st->nparts; i++)
+	{
+		cancelled += sift_rowbuf_drop_if(st->parts[i].rb, cancels, &c);
+		sift_stage_part_changed(st, &st->parts[i]);
+	}
+	if (cancelled == 0)
+	{
+		pfree(c.dead);
+		pfree(c.hit);
+		return;
+	}
+	sift_stage_tid_invalidate(st);
+	for (int i = 0; i < st->ndels; i++)
+	{
+		const uint64 *at = bsearch(&st->dels[i].tid, c.dead, c.ndead, sizeof(uint64), sift_stage_addr_cmp);
+		const uint64 *succ = st->dels[i].is_update ? bsearch(&st->dels[i].succ_tid, c.dead, c.ndead, sizeof(uint64), sift_stage_addr_cmp) : NULL;
+
+		if (c.hit[at - c.dead])
+			continue;
+		st->dels[i].is_update = st->dels[i].is_update && (succ == NULL || !c.hit[succ - c.dead]);
+		st->dels[kept++] = st->dels[i];
+	}
+	st->ndels = kept;
+	pfree(c.dead);
+	pfree(c.hit);
 }

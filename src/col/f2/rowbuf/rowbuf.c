@@ -62,10 +62,12 @@ sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name)
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, name);
 	SiftRowBuf *rb = MemoryContextAllocZero(cx, sizeof(SiftRowBuf));
 	int			ncols = spec->ncols;
-
 	rb->cx = cx;
 	sift_str_arena_init(&rb->strs, cx);
 	rb->ncols = ncols;
+	rb->row_slot_bytes = sizeof(uint64) + 3 * sizeof(uint32) + SIFT_BOUND_BYTES;
+	if (ncols == 0)
+		return rb;
 	rb->kinds = MemoryContextAlloc(cx, ncols * sizeof(SiftCellKind));
 	memcpy(rb->kinds, spec->kinds, ncols * sizeof(SiftCellKind));
 	rb->i = MemoryContextAllocZero(cx, ncols * sizeof(int64 *));
@@ -88,7 +90,6 @@ sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name)
 				rb->estart[rb->parent[c]] = MemoryContextAllocZero(cx, 2 * sizeof(uint32));
 		build_groups(rb);
 	}
-	rb->row_slot_bytes = sizeof(uint64) + 3 * sizeof(uint32) + SIFT_BOUND_BYTES;
 	for (int c = 0; c < ncols; c++)
 		if (!sift_rowbuf_is_child(rb, c))
 			rb->row_slot_bytes += value_slot_bytes(rb->kinds[c]) + (sift_rowbuf_is_group(rb, c) ? sizeof(uint32) : 0);

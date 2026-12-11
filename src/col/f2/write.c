@@ -106,56 +106,6 @@ sift_test_f2_vac_stats(PG_FUNCTION_ARGS)
 }
 #endif
 
-static SiftCell *stage_cells = NULL;
-static SiftCell **stage_elem = NULL;
-static int	stage_scratch_cap = 0;
-static bool stage_scratch_hooked = false;
-
-static void
-stage_scratch_xact(XactEvent event, void *arg pg_attribute_unused())
-{
-	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT ||
-		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT)
-	{
-		stage_cells = NULL;
-		stage_elem = NULL;
-		stage_scratch_cap = 0;
-	}
-}
-
-void
-sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by)
-{
-	SiftF2Rel  *f = sift_f2_rel(index);
-	MemoryContext rowcxt = sift_col_rel_rowcxt(sift_col_rel(index));
-	uint8		key[SIFT_BOUND_BYTES];
-	SiftTxnStage *st = sift_stage_get(index, &f->spec);
-
-	if (!stage_scratch_hooked)
-	{
-		sift_xact_callback(stage_scratch_xact, NULL);
-		stage_scratch_hooked = true;
-	}
-	if (f->ncols > stage_scratch_cap)
-	{
-		int			cap = Max(f->ncols, 16);
-
-		/* check-memory: allow bounded to SIFT_F2_MAX_COLS leaves */
-		stage_cells = stage_cells != NULL ? repalloc(stage_cells, (Size) cap * sizeof(SiftCell))
-			: MemoryContextAlloc(TopTransactionContext, (Size) cap * sizeof(SiftCell));
-		/* check-memory: allow bounded to SIFT_F2_MAX_COLS leaves */
-		stage_elem = stage_elem != NULL ? repalloc(stage_elem, (Size) cap * sizeof(SiftCell *))
-			: MemoryContextAlloc(TopTransactionContext, (Size) cap * sizeof(SiftCell *));
-		stage_scratch_cap = cap;
-	}
-	memset(stage_cells, 0, (Size) f->ncols * sizeof(SiftCell));
-	memset(stage_elem, 0, (Size) f->ncols * sizeof(SiftCell *));
-	sift_f2_row(index, f, rowcxt, heap_tid, values, isnull, stage_cells, stage_elem, key);
-	sift_stage_add(index, st, key, sift_f2_tid(heap_tid), by,
-				   stage_cells, (const SiftCell *const *) stage_elem);
-	MemoryContextReset(rowcxt);
-}
-
 /* indexUnchanged is derived from the SET list: a BEFORE UPDATE row trigger may change an indexed column the list does not name */
 static bool
 index_columns_kept(Relation heap, bool indexUnchanged)

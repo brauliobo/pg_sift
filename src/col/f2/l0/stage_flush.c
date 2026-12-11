@@ -8,7 +8,6 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
-#include "catalog/pg_am_d.h"
 #include "miscadmin.h"
 #include "storage/predicate.h"
 
@@ -20,6 +19,7 @@
 #include "col/f2/batch.h"
 #include "col/f2/store/store.h"
 #include "col/f2/vacuum/run.h"
+#include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/uniq/shm.h"
@@ -421,21 +421,6 @@ fused_run(Relation rel, const SiftStagePart *p, const DelRun *run)
 		!sift_l0_hot_active(rel, p->part_id);
 }
 
-/* References name tuples of a heap. A sift_table stores virtual addresses, so an index on it keeps the rows. */
-static bool
-index_over_heap(Relation rel)
-{
-	Relation	heap;
-	bool		heapam;
-
-	if (rel->rd_rel->relkind != RELKIND_INDEX)
-		return false;
-	heap = relation_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
-	heapam = heap->rd_rel->relam == HEAP_TABLE_AM_OID;
-	relation_close(heap, AccessShareLock);
-	return heapam;
-}
-
 /* The rows of a partition of an index over a heap as references to the tuples the heap holds: the rows are not written */
 static SiftL0Append
 append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
@@ -550,65 +535,47 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	return applied ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 
-/*
- * Writes the rows of one partition as references or a slab batch when they are few, else as a part; SIFT_L0_MOVED, with none of them written, when a split or a merge changed the partition.
- * The extents the wide values spill to and those of the part are named by nothing until the commit: an error before it gives back the wide values and leaves the part to the orphan sweep
- */
 static SiftL0Append
-flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
+flush_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, bool *wrote_compressed)
 {
-	const SiftF2Store *store = sift_f2_store_open(rel);
+	MemoryContext old_cx = CurrentMemoryContext;
+	volatile bool committed = false;
 	SiftL0Append volatile done = SIFT_L0_NO_ROOM;
 	volatile bool compressed = false;
 
-	if (p->rb->n == 0)
-		return SIFT_L0_APPENDED;
-	if (!st->by_value && store->host->host_kind == SIFT_F2_HOST_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX && index_over_heap(rel))
-		done = append_refs(rel, st, p, run, key_hi);
-	if (done == SIFT_L0_NO_ROOM)
+	PG_TRY();
 	{
-		MemoryContext old_cx = CurrentMemoryContext;
-		volatile bool committed = false;
-
-		PG_TRY();
-		{
-			spill_wide_blobs(rel, p->rb);
+		spill_wide_blobs(rel, p->rb);
 #ifdef SIFT_TESTING
-			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "stage_route_moved") != NULL)
-				done = SIFT_L0_MOVED;
-			else
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "stage_route_moved") != NULL)
+			done = SIFT_L0_MOVED;
+		else
 #endif
-			{
-				if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
-					done = append_slab(rel, st, p, run, key_hi, &committed);
-				if (done == SIFT_L0_NO_ROOM)
-					done = write_part(rel, st, p, key_hi, &compressed);
-			}
-			/* Disarm wide-blob ownership immediately on commit so a post-commit error cannot free live extents. */
-			if (done == SIFT_L0_APPENDED)
-				disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
-		}
-		PG_CATCH();
 		{
-			ErrorData *err;
-
-			MemoryContextSwitchTo(old_cx);
-			if (committed)
-				disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
-			err = CopyErrorData();
-			FlushErrorState();
-			release_rb_wide_blobs(rel, p->rb);
-			sift_fsm_note_orphans(&rel->rd_locator);
-			sift_error_rethrow(err);
+			if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
+				done = append_slab(rel, st, p, run, key_hi, &committed);
+			if (done == SIFT_L0_NO_ROOM)
+				done = write_part(rel, st, p, key_hi, &compressed);
 		}
-		PG_END_TRY();
+		/* Disarm wide-blob ownership immediately on commit so a post-commit error cannot free live extents. */
+		if (done == SIFT_L0_APPENDED)
+			disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
 	}
-	if (done == SIFT_L0_APPENDED)
+	PG_CATCH();
 	{
-		if (store->host->reset_shred_keys != NULL)
-			store->host->reset_shred_keys(rel, store);
-		sift_derived_request_for_base_part(rel, p->part_id, compressed);
+		ErrorData *err;
+
+		MemoryContextSwitchTo(old_cx);
+		if (committed)
+			disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
+		err = CopyErrorData();
+		FlushErrorState();
+		release_rb_wide_blobs(rel, p->rb);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		sift_error_rethrow(err);
 	}
+	PG_END_TRY();
+	*wrote_compressed |= compressed;
 	return done;
 }
 
@@ -618,6 +585,58 @@ end_scratch(MemoryContext scratch)
 {
 	sift_mem_release_os(MemoryContextMemAllocated(scratch, true));
 	MemoryContextDelete(scratch);
+}
+
+static SiftL0Append
+flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, bool *wrote_compressed)
+{
+	uint64 budget = sift_stage_bulk_budget();
+
+	for (int first = 0, next = 0; first < p->rb->n; first = next)
+	{
+		MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift stage heap values");
+		MemoryContext old = MemoryContextSwitchTo(scratch);
+		SiftStagePart chunk = *p;
+		SiftL0Append done = SIFT_L0_APPENDED;
+
+		chunk.rb = sift_rowbuf_new(&st->spec);
+		sift_href_stage_values(rel, chunk.rb, p->rb, &next, budget);
+		if (chunk.rb->n > 0)
+			done = flush_values(rel, st, &chunk, first == 0 && next == p->rb->n ? run : NULL, key_hi, wrote_compressed);
+		if (done == SIFT_L0_MOVED)
+			release_rb_wide_blobs(rel, chunk.rb);
+		MemoryContextSwitchTo(old);
+		end_scratch(scratch);
+		if (done == SIFT_L0_MOVED)
+		{
+			sift_stage_forget_prefix(st, p, first);
+			return done;
+		}
+	}
+	return SIFT_L0_APPENDED;
+}
+
+static SiftL0Append
+flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
+{
+	const SiftF2Store *store = sift_f2_store_open(rel);
+	SiftL0Append done = SIFT_L0_NO_ROOM;
+	bool		compressed = false;
+
+	if (p->rb->n == 0)
+		return SIFT_L0_APPENDED;
+	if (st->row_source != SIFT_STAGE_VALUES && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
+		done = append_refs(rel, st, p, run, key_hi);
+	if (done == SIFT_L0_NO_ROOM)
+		done = st->row_source == SIFT_STAGE_HEAP_REFS ? flush_ref_values(rel, st, p, run, key_hi, &compressed)
+														: flush_values(rel, st, p, run, key_hi, &compressed);
+	if (done == SIFT_L0_APPENDED)
+	{
+		if (store->host->reset_shred_keys != NULL)
+			store->host->reset_shred_keys(rel, store);
+		sift_derived_request_for_base_part(rel, p->part_id, compressed);
+	}
+	return done;
 }
 
 /* The partition whose buffer holds the most memory: the one a flush frees the most with */
@@ -718,70 +737,6 @@ top_xid_rows(SiftRowBuf *rb)
 	for (int r = 0; r < rb->n; r++)
 		if (TransactionIdIsNormal(rb->xmin[r]))
 			rb->xmin[r] = top;
-}
-
-/*
- * A row the transaction staged and deleted again (an INSERT its own DELETE or UPDATE ended) is in no snapshot a later statement can have: at the commit, when no subtransaction can roll back
- * either of the two, both are dropped, and nothing of the row is ever written. The rows and the deletes are matched by the address of the version.
- */
-typedef struct Cancel
-{
-	uint64	   *dead;			/* the addresses of the staged deletes, ascending */
-	int			ndead;
-	bool	   *hit;
-} Cancel;
-
-static bool
-cancels(SiftRowBuf *rb, int r, void *arg)
-{
-	Cancel	   *c = arg;
-	const uint64 *at = bsearch(&rb->tid[r], c->dead, c->ndead, sizeof(uint64), sift_stage_addr_cmp);
-
-	if (at == NULL)
-		return false;
-	c->hit[at - c->dead] = true;
-	return true;
-}
-
-static void
-cancel_staged(SiftTxnStage *st)
-{
-	Cancel		c = {.ndead = st->ndels};
-	int			kept = 0;
-	int			cancelled = 0;
-
-	if (st->ndels == 0)
-		return;
-	c.dead = palloc(st->ndels * sizeof(uint64));
-	for (int i = 0; i < st->ndels; i++)
-		c.dead[i] = st->dels[i].tid;
-	qsort(c.dead, st->ndels, sizeof(uint64), sift_stage_addr_cmp);
-	c.hit = palloc0(st->ndels * sizeof(bool));
-	for (int i = 0; i < st->nparts; i++)
-	{
-		cancelled += sift_rowbuf_drop_if(st->parts[i].rb, cancels, &c);
-		sift_stage_part_changed(st, &st->parts[i]);
-	}
-	if (cancelled == 0)
-	{
-		pfree(c.dead);
-		pfree(c.hit);
-		return;
-	}
-	sift_stage_tid_invalidate(st);
-	for (int i = 0; i < st->ndels; i++)
-	{
-		const uint64 *at = bsearch(&st->dels[i].tid, c.dead, c.ndead, sizeof(uint64), sift_stage_addr_cmp);
-		const uint64 *succ = st->dels[i].is_update ? bsearch(&st->dels[i].succ_tid, c.dead, c.ndead, sizeof(uint64), sift_stage_addr_cmp) : NULL;
-
-		if (c.hit[at - c.dead])
-			continue;
-		st->dels[i].is_update = st->dels[i].is_update && (succ == NULL || !c.hit[succ - c.dead]);
-		st->dels[kept++] = st->dels[i];
-	}
-	st->ndels = kept;
-	pfree(c.dead);
-	pfree(c.hit);
 }
 
 /* The rows of the buffers again by the partitions of the manifest as it is now (a split or a merge changed it since they were routed), one old buffer at a time: it is freed once its rows are in the new ones, so the rows are never held three times */
@@ -902,7 +857,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		return;
 	if (at_end)
 	{
-		cancel_staged(st);
+		sift_stage_cancel_staged(st);
 		for (int i = 0; i < st->nparts; i++)
 			top_xid_rows(st->parts[i].rb);
 		sort_deletes((DelSet) {.v = st->dels,.n = st->ndels});

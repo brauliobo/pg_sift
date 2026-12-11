@@ -621,7 +621,7 @@ sift_test_f2_stage(PG_FUNCTION_ARGS)
 				step = PG_GETARG_INT64(5);
 	uint32		xmin = f2t_xmin_of(PG_GETARG_INT64(4));
 
-	st->by_value = true;
+	st->row_source = SIFT_STAGE_VALUES;
 	for (int i = n - 1; i >= 0; i--)
 	{
 		int64		k = base + i * step;

@@ -136,8 +136,6 @@ typedef struct HrefCursor
 	EState	   *estate;
 	Datum	   *values;
 	bool	   *isnull;
-	const SiftL0HeapRef *refs;
-	uint32		n;
 	BlockNumber *blks;
 	uint32		nblks;
 	uint32		bpos;
@@ -204,23 +202,30 @@ cursor_is_current(void *ctx, TransactionId xid)
 }
 
 static void
-cursor_hit(void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin)
+cursor_project(HrefCursor *c, const ItemPointerData *tid, TransactionId xmin, uint32 cmin, SubTransactionId sub, const uint8 *staged_key)
 {
-	HrefCursor *c = ctx;
 	uint8		key[SIFT_BOUND_BYTES];
 	MemoryContext old;
 
-	slot_getallattrs(c->slot);
 	GetPerTupleExprContext(c->estate)->ecxt_scantuple = c->slot;
 	FormIndexDatum(c->iinfo, c->slot, c->estate, c->values, c->isnull);
 	memset(c->cells, 0, c->f->ncols * sizeof(SiftCell));
 	memset(c->elem, 0, c->f->ncols * sizeof(SiftCell *));
-	sift_f2_row(c->index, c->f, c->rowcxt, &ref->ctid, c->values, c->isnull, c->cells, c->elem, key);
+	if (staged_key != NULL)
+		sift_f2_write_row(c->index, c->f, c->rowcxt, tid, c->values, c->isnull, c->cells, c->elem, NULL);
+	else
+		sift_f2_row(c->index, c->f, c->rowcxt, tid, c->values, c->isnull, c->cells, c->elem, key);
 	old = MemoryContextSwitchTo(c->rb->cx);
-	sift_rowbuf_add(c->rb, sift_f2_tid(&ref->ctid), xmin, cmin, 0, key, c->cells, (const SiftCell *const *) c->elem);
+	sift_rowbuf_add(c->rb, sift_f2_tid(tid), xmin, cmin, sub, staged_key != NULL ? staged_key : key, c->cells, (const SiftCell *const *) c->elem);
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(c->rowcxt);
 	ResetExprContext(GetPerTupleExprContext(c->estate));
+}
+
+static void
+cursor_hit(void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin)
+{
+	cursor_project(ctx, &ref->ctid, xmin, cmin, InvalidSubTransactionId, NULL);
 }
 
 static HrefCursor *
@@ -237,7 +242,6 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 		InitNonVacuumableSnapshot(c->nonvac, GlobalVisTestFor(c->heap));
 		c->snap = &c->nonvac;
 	}
-	c->fetch = sift_table_index_fetch_begin(c->heap);
 	c->slot = table_slot_create(c->heap, NULL);
 	c->iinfo = BuildIndexInfo(index);
 	c->estate = CreateExecutorState();
@@ -247,15 +251,17 @@ cursor_open(Relation index, Snapshot snap, const SiftL0HeapRef *refs, uint32 n, 
 	c->rowcxt = sift_col_rel_rowcxt(sift_col_rel(index));
 	c->cells = palloc0(c->f->ncols * sizeof(SiftCell));
 	c->elem = palloc0(c->f->ncols * sizeof(SiftCell *));
-	c->refs = refs;
-	c->n = n;
 	c->rb = rb;
-	c->blks = palloc(Max(n, 1) * sizeof(BlockNumber));
-	c->nblks = sift_href_unique_blocks(refs, n, c->blks);
-	/* A sift_table address is a virtual block: the heap stream would read it as a page of MAIN. */
-	if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS && c->heap->rd_rel->relam == HEAP_TABLE_AM_OID)
-		c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, next_block, c, 0);
 	c->held = InvalidBuffer;
+	if (refs != NULL)
+	{
+		c->fetch = sift_table_index_fetch_begin(c->heap);
+		c->blks = palloc(n * sizeof(BlockNumber));
+		c->nblks = sift_href_unique_blocks(refs, n, c->blks);
+		/* A sift_table address is a virtual block: the heap stream would read it as a page of MAIN. */
+		if (c->nblks >= SIFT_HREF_STREAM_MIN_BLOCKS && c->heap->rd_rel->relam == HEAP_TABLE_AM_OID)
+			c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, next_block, c, 0);
+	}
 	return c;
 }
 
@@ -266,12 +272,55 @@ cursor_close(HrefCursor *c)
 		ReleaseBuffer(c->held);
 	if (c->stream != NULL)
 		read_stream_end(c->stream);
-	table_index_fetch_end(c->fetch);
+	if (c->fetch != NULL)
+	{
+		table_index_fetch_end(c->fetch);
+		pfree(c->blks);
+	}
 	ExecDropSingleTupleTableSlot(c->slot);
 	FreeExecutorState(c->estate);
 	table_close(c->heap, AccessShareLock);
-	pfree(c->blks);
 	pfree(c);
+}
+
+/* An in-flight insert protects its heap version and TOAST. Read the exact version even after an UPDATE, and skip heap-aborted speculative inserts. */
+static bool
+cursor_stage_tuple(HrefCursor *c, ItemPointer tid)
+{
+	bool		should_free;
+	HeapTuple	tuple;
+	bool		ours;
+
+	if (!table_tuple_fetch_row_version(c->heap, tid, SnapshotAny, c->slot))
+		return false;
+	tuple = ExecFetchSlotHeapTuple(c->slot, false, &should_free);
+	ours = !HeapTupleHeaderXminInvalid(tuple->t_data) && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(tuple->t_data));
+	if (should_free)
+		heap_freetuple(tuple);
+	return ours;
+}
+
+void
+sift_href_stage_values(Relation index, SiftRowBuf *rb, const SiftRowBuf *staged, int *next, uint64 budget)
+{
+	HrefCursor *c = cursor_open(index, SnapshotAny, NULL, 0, rb);
+	bool		pushed = !ActiveSnapshotSet();
+
+	if (pushed)
+		PushActiveSnapshot(GetTransactionSnapshot());
+	for (; *next < staged->n && rb->mem_bytes < budget; (*next)++)
+	{
+		int			r = *next;
+		ItemPointerData tid;
+
+		CHECK_FOR_INTERRUPTS();
+		sift_f2_tid_set(&tid, staged->tid[r]);
+		if (cursor_stage_tuple(c, &tid))
+			cursor_project(c, &tid, staged->xmin[r], staged->cmin[r], staged->subxid[r], staged->keys[r]);
+	}
+	cursor_close(c);
+	if (pushed)
+		PopActiveSnapshot();
 }
 
 /* ---- the fate of an inserter and the pending deletes a reader sees ---- */

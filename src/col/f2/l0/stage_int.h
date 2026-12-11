@@ -9,6 +9,10 @@
 /* The entry of the manifest read whose range holds the key: the last whose lower bound is not above it (the entries ascend) */
 extern int	sift_stage_route(const SiftManifestRead *m, const uint8 *key);
 
+extern SiftStageRowSource sift_stage_row_source(Relation rel);
+extern void sift_stage_cancel_staged(SiftTxnStage *st);
+extern void sift_stage_forget_prefix(SiftTxnStage *st, SiftStagePart *p, int n);
+
 /* The buffer of the partition (made when there is none) */
 extern SiftStagePart *sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e);
 

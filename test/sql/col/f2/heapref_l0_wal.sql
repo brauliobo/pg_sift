@@ -95,5 +95,115 @@ DROP TABLE h;
 DROP FUNCTION index_bytes(pg_lsn);
 DROP EXTENSION pg_walinspect;
 DROP EXTENSION pg_sift_helpers;
+
+-- TOASTed non-key leaves are deferred until the write needs their values.
+SET client_min_messages = notice;
+SET sift.test_limits = 'f2_granule_rows=64,l0_slab_flush_rows=256';
+SET work_mem = '4MB';
+SET maintenance_work_mem = '4MB';
+
+CREATE TABLE lazy_dml (id int, bump int, body text) WITH (fillfactor = 50);
+ALTER TABLE lazy_dml ALTER COLUMN body SET STORAGE EXTERNAL;
+CREATE INDEX lazy_dml_bump ON lazy_dml (bump);
+CREATE TABLE lazy_dml_heap (LIKE lazy_dml INCLUDING STORAGE);
+
+CREATE FUNCTION lazy_dml_parity() RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+	plan json;
+	query text := 'SELECT id, body FROM lazy_dml WHERE id >= 1';
+BEGIN
+	PERFORM set_config('enable_seqscan', 'off', true);
+	PERFORM set_config('enable_indexscan', 'off', true);
+	PERFORM set_config('enable_indexonlyscan', 'off', true);
+	EXECUTE 'EXPLAIN (FORMAT JSON) ' || query INTO plan;
+	IF plan::text NOT LIKE '%"Index Name": "lazy_dml_idx"%' THEN
+		RAISE EXCEPTION 'expected sift bitmap index scan: %', plan;
+	END IF;
+	RETURN NOT EXISTS (
+		WITH actual AS MATERIALIZED (SELECT id, body FROM lazy_dml WHERE id >= 1),
+			 expected AS MATERIALIZED (SELECT id, body FROM lazy_dml_heap WHERE id >= 1)
+		(SELECT * FROM actual EXCEPT ALL SELECT * FROM expected)
+		UNION ALL
+		(SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
+	);
+END $$;
+
+CREATE PROCEDURE lazy_dml_gate(n int) LANGUAGE plpgsql AS $$
+DECLARE
+	detoasts bigint;
+	leaves bigint;
+BEGIN
+	INSERT INTO lazy_dml SELECT i, 0, repeat(md5(i::text), 100) FROM generate_series(1, n) i;
+	INSERT INTO lazy_dml_heap SELECT * FROM lazy_dml;
+	COMMIT;
+	CREATE INDEX lazy_dml_idx ON lazy_dml USING sift_col (id, body) WITH (key_order = 'id', track_changes = 'ctid');
+	COMMIT;
+
+	PERFORM sift._test_f2_write_cells(true);
+	UPDATE lazy_dml SET bump = 1;
+	COMMIT;
+	SELECT c.detoasts, c.leaves INTO detoasts, leaves FROM sift._test_f2_write_cells(true) c;
+	RAISE NOTICE 'remap % rows: % detoasts, % leaves', n, detoasts, leaves;
+	IF detoasts <> 0 OR leaves <> 0 THEN
+		RAISE EXCEPTION 'a remapped successor was materialized';
+	END IF;
+	IF NOT EXISTS (SELECT FROM sift.index_size_breakdown('lazy_dml_idx') WHERE category = 'col_delta' AND bytes > 0)
+		OR EXISTS (SELECT FROM sift._test_f2_partitions('lazy_dml_idx') WHERE has_slab) THEN
+		RAISE EXCEPTION 'the update did not use remaps';
+	END IF;
+	IF NOT lazy_dml_parity() THEN
+		RAISE EXCEPTION 'remap results differ';
+	END IF;
+	COMMIT;
+
+	PERFORM sift._test_f2_write_cells(true);
+	INSERT INTO lazy_dml SELECT id + n, bump, body FROM lazy_dml_heap;
+	COMMIT;
+	SELECT c.detoasts, c.leaves INTO detoasts, leaves FROM sift._test_f2_write_cells(true) c;
+	RAISE NOTICE 'href % rows: % detoasts, % leaves', n, detoasts, leaves;
+	IF detoasts <> 0 OR leaves <> 0 THEN
+		RAISE EXCEPTION 'an href successor was materialized';
+	END IF;
+	IF NOT EXISTS (SELECT FROM sift._test_f2_partitions('lazy_dml_idx') WHERE has_slab) THEN
+		RAISE EXCEPTION 'the insert did not use a slab';
+	END IF;
+	INSERT INTO lazy_dml_heap SELECT i + n, 0, repeat(md5(i::text), 100) FROM generate_series(1, n) i;
+	IF NOT lazy_dml_parity() THEN
+		RAISE EXCEPTION 'insert results differ';
+	END IF;
+	COMMIT;
+
+	-- The sealed href slab cannot accept another batch of this size.
+	PERFORM set_config('work_mem', '1MB', true);
+	PERFORM sift._test_f2_write_cells(true);
+	INSERT INTO lazy_dml SELECT id + n * 2, bump, body FROM lazy_dml_heap WHERE id <= n;
+	COMMIT;
+	SELECT c.detoasts, c.leaves INTO detoasts, leaves FROM sift._test_f2_write_cells(true) c;
+	RAISE NOTICE 'part % rows: % detoasts, % leaves', n, detoasts, leaves;
+	IF detoasts <> n OR leaves <> n THEN
+		RAISE EXCEPTION 'the by-value write did not materialize exactly one leaf per row';
+	END IF;
+	INSERT INTO lazy_dml_heap SELECT id + n * 2, bump, body FROM lazy_dml_heap WHERE id <= n;
+	IF NOT lazy_dml_parity() THEN
+		RAISE EXCEPTION 'part results differ';
+	END IF;
+	COMMIT;
+
+	DELETE FROM lazy_dml WHERE id % 5 = 0;
+	DELETE FROM lazy_dml_heap WHERE id % 5 = 0;
+	IF NOT lazy_dml_parity() THEN
+		RAISE EXCEPTION 'delete results differ';
+	END IF;
+	DROP INDEX lazy_dml_idx;
+	TRUNCATE lazy_dml, lazy_dml_heap;
+	COMMIT;
+END $$;
+
+CALL lazy_dml_gate(256);
+CALL lazy_dml_gate(512);
+
+DROP PROCEDURE lazy_dml_gate(int);
+DROP FUNCTION lazy_dml_parity();
+DROP TABLE lazy_dml, lazy_dml_heap;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

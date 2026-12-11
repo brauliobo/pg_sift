@@ -1159,6 +1159,9 @@ src/col/f2/preagg/plan.c	src/col/f2/preagg/v2.c	sift_pag_
 src/col/f2/compact/dead.c	src/col/f2/compact/compact.c	sift_compact_
 src/col/f2/compact/dead.h	src/col/f2/compact/compact.c	sift_compact_
 src/col/f2/l0/stage_del.c	src/col/f2/l0/stage.c	sift_stage_
+src/col/f2/l0/stage_part.c	src/col/f2/l0/stage.c	sift_stage_
+src/col/f2/l0/stage_part.c	src/col/f2/l0/stage_flush.c	sift_stage_
+src/col/f2/rel.c	src/col/f2/write.c	sift_f2_
 src/table/f2/lock/staged.c	src/table/f2/lock/lock.c	sift_tbl_rowlock_
 src/core/f2/manifest/partlist.c	src/core/f2/manifest/manifest.c	sift_mf_
 src/core/f2/manifest/part_edit.c	src/core/f2/manifest/manifest.c	sift_manifest_

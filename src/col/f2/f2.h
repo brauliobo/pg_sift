@@ -78,6 +78,8 @@ extern void sift_f2_overflow_large_groups(const SiftColSchema *schema, int ncols
 
 /* The cells of a row, the cells of the elements of its arrays (elem[c] for a leaf of elements, made in rowcxt) and its key (the 40 bytes of core/range.h that route it to its partition and order it) */
 extern void sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key);
+extern void sift_f2_write_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull,
+							  SiftCell *cells, SiftCell **elem, uint8 *key);
 
 /* The key of the row an index entry was made for, from the values of the index columns of its tuple (the key columns only: the row is not shredded); cells: f->ncols zeroed cells the keys' leaves are written to */
 extern void sift_f2_key_of(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *tid, const Datum *values, const bool *isnull, uint8 *key);

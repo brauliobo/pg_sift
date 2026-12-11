@@ -1,0 +1,33 @@
+Parsed test spec with 2 sessions
+
+starting permutation: begin_read before_write begin_write write commit_write after_write end_read begin_read after_snapshot end_read
+step begin_read: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step before_write: SELECT concat_ws(':', rows, lpad(bumps::text, 3, '0'), same::int) AS snap_rows FROM iso_lazy_parity();
+snap_rows
+---------
+256:000:1
+(1 row)
+
+step begin_write: BEGIN;
+step write: UPDATE iso_lazy_leaf SET bump = 1 WHERE id <= 64;
+	UPDATE iso_lazy_stock SET bump = 1 WHERE id <= 64;
+	INSERT INTO iso_lazy_leaf SELECT id + 256, bump, body FROM iso_lazy_stock WHERE id <= 64;
+	INSERT INTO iso_lazy_stock SELECT id + 256, bump, body FROM iso_lazy_stock WHERE id <= 64;
+	DELETE FROM iso_lazy_leaf WHERE id >= 241 AND id <= 256;
+	DELETE FROM iso_lazy_stock WHERE id >= 241 AND id <= 256;
+step commit_write: COMMIT;
+step after_write: SELECT concat_ws(':', rows, lpad(bumps::text, 3, '0'), same::int) AS snap_rows FROM iso_lazy_parity();
+snap_rows
+---------
+256:000:1
+(1 row)
+
+step end_read: COMMIT;
+step begin_read: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step after_snapshot: SELECT concat_ws(':', rows, lpad(bumps::text, 3, '0'), same::int) AS snap_rows FROM iso_lazy_parity();
+snap_rows
+---------
+304:128:1
+(1 row)
+
+step end_read: COMMIT;

@@ -430,6 +430,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->cx = cx;
 	st->relid = RelationGetRelid(rel);
 	st->locator = rel->rd_locator;
+	st->row_source = sift_stage_row_source(rel);
 	st->spec = sift_part_spec_clone_options(spec, cx);
 	st->spec.kinds = spec->ncols > 0 ? memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind)) : NULL;
 	st->spec.sort_cols = spec->nsort > 0 ? memcpy(palloc(spec->nsort * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16)) : palloc0(sizeof(uint16));
@@ -477,28 +478,6 @@ sift_stage_reset_parts(SiftTxnStage *st)
 	st->tid_max = 0;
 	if (st->part_htab != NULL)
 		memset(st->part_htab, 0, (st->part_htab_mask + 1) * sizeof(uint32));
-	sift_stage_tid_invalidate(st);
-}
-
-void
-sift_stage_renew_part(SiftTxnStage *st, SiftStagePart *p)
-{
-	MemoryContext old;
-	Size		freed = p->rb->mem_bytes;
-
-	sift_rowbuf_free(p->rb);
-	sift_mem_release_os(freed);
-	old = MemoryContextSwitchTo(st->cx);
-	p->rb = sift_rowbuf_new(&st->spec);
-	MemoryContextSwitchTo(old);
-	p->tid_min = UINT64_MAX;
-	p->tid_max = 0;
-	st->ndropped -= p->ndropped;
-	bms_free(p->dropped);
-	p->dropped = NULL;
-	p->ndropped = 0;
-	p->sub_disordered = false;
-	sift_stage_part_changed(st, p);
 	sift_stage_tid_invalidate(st);
 }
 

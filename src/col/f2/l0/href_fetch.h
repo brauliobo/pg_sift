@@ -91,6 +91,8 @@ extern void sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff);
  */
 extern void sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb);
 
+extern void sift_href_stage_values(Relation index, SiftRowBuf *rb, const SiftRowBuf *staged, int *next, uint64 budget);
+
 /* The rows of the chain at tail into rb, as sift_l0_slab_read does for a chain of batches; the pages of the chain are returned when asked */
 extern void sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const SiftPendDelIndex *px,
 							  BlockNumber **pages, int *npages);

@@ -83,6 +83,13 @@ struct SiftCdRemapCache;
 typedef void (*SiftStageHostEvent) (Relation rel, struct SiftTxnStage *st, SiftStageEvent ev, SubTransactionId sub, SubTransactionId parent);
 typedef bool (*SiftStageHostHolds) (const void *host_stage, uint64 lo, uint64 hi);
 
+typedef enum SiftStageRowSource
+{
+	SIFT_STAGE_VALUES,
+	SIFT_STAGE_HEAP_VALUES,
+	SIFT_STAGE_HEAP_REFS
+} SiftStageRowSource;
+
 typedef struct SiftTxnStage
 {
 	MemoryContext cx;			/* what the stage holds, a child of the transaction's context that goes with the stage */
@@ -119,7 +126,7 @@ typedef struct SiftTxnStage
 	uint64		bulk_budget;	/* the bytes the buffers of all partitions may hold */
 	uint32		host_pending;	/* the records the host staged that the next read of the relation must see written */
 	uint64		host_mem;		/* the bytes the host staged, as it last told them (sift_stage_host_staged) */
-	bool		by_value;		/* the rows are not tuples of the heap (a test stages them), so no flush may hold them as references */
+	SiftStageRowSource row_source;
 	SubTransactionId sub_max;	/* no row or delete of the stage is of a later subtransaction: one that ends after it started changes none of them */
 } SiftTxnStage;
 

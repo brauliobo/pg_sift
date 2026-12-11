@@ -4,9 +4,14 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
+#ifdef SIFT_TESTING
+#include "funcapi.h"
+#include "core/sql/sql.h"
+#endif
 
 #include "col/api/ident.h"
 #include "col/f2/f2.h"
@@ -17,6 +22,7 @@
 #include "col/scope/scope.h"
 #include "col/shred/shred.h"
 #include "col/skip/skip.h"
+#include "core/dispatch.h"
 
 SiftCellKind
 sift_f2_def_kind(const SiftColDef *d)
@@ -476,32 +482,66 @@ sift_f2_overflow_large_groups(const SiftColSchema *schema, int ncols, SiftCell *
 	}
 }
 
-void
-sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key)
+#ifdef SIFT_TESTING
+static uint64 write_detoasts;
+static uint64 write_leaves;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_write_cells);
+
+Datum
+sift_test_f2_write_cells(PG_FUNCTION_ARGS)
+{
+	Datum values[] = {Int64GetDatum(write_detoasts), Int64GetDatum(write_leaves)};
+	bool nulls[] = {false, false};
+
+	if (PG_GETARG_BOOL(0))
+		write_detoasts = write_leaves = 0;
+	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
+}
+#endif
+
+static void
+make_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem, uint8 *key, bool writing)
 {
 	/* check-memory: allow the row is made from the entry before anything is read */
 	SiftColRel *r = sift_col_rel(index);
+	const SiftColSchema *schema = r->schema;
+	const int16 *attlen = r->attlen;
+	int			natts = r->natts;
 	SiftColRow	row;
 	Datum		detoasted[INDEX_MAX_KEYS];
 	MemoryContext old = MemoryContextSwitchTo(rowcxt);
+#ifdef SIFT_TESTING
+	bool key_att[INDEX_MAX_KEYS] = {false};
 
-	for (int a = 0; a < r->natts; a++)
+	if (writing)
+		for (int k = 0; k < f->nkey; k++)
+			key_att[schema->cols[f->key_cols[k]].attno - 1] = true;
+#endif
+
+	for (int a = 0; a < natts; a++)
 	{
 		detoasted[a] = values[a];
-		if (!isnull[a] && r->attlen[a + 1] == -1 &&
+		if (!isnull[a] && attlen[a + 1] == -1 &&
 			(VARATT_IS_EXTERNAL(DatumGetPointer(values[a])) || VARATT_IS_COMPRESSED(DatumGetPointer(values[a]))))
+		{
+#ifdef SIFT_TESTING
+			write_detoasts += writing && !key_att[a];
+#endif
 			detoasted[a] = PointerGetDatum(PG_DETOAST_DATUM(values[a]));
+		}
 	}
 	MemoryContextSwitchTo(old);
+	r = sift_col_rel(index);
 	sift_col_make_row(r, (ItemPointer) tid, detoasted, isnull, &row, rowcxt);
 	keep_datums(r, detoasted, isnull, &row);
 	for (int c = 0; c < f->ncols; c++)
 		if (f->parent[c] < 0)
 			cells[c] = sift_f2_value_cell(f->kinds[c], &row.val[c]);
 	if (f->has_keys)
-		tag_root_keys(f, r->natts, rowcxt, detoasted, isnull, cells);
+		tag_root_keys(f, natts, rowcxt, detoasted, isnull, cells);
 	if (f->has_groups)
-		sift_f2_overflow_large_groups(r->schema, f->ncols, cells);
+		sift_f2_overflow_large_groups(schema, f->ncols, cells);
 	for (int c = 0; c < f->ncols; c++)
 	{
 		int			g = f->parent[c];
@@ -514,7 +554,93 @@ sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointe
 		for (int64 j = 0; j < n; j++)
 			elem[c][j] = sift_f2_value_cell(f->kinds[c], &row.elem[c][j]);
 	}
-	sift_row_key(&f->spec, cells, sift_f2_tid(tid), key);
+#ifdef SIFT_TESTING
+	if (writing)
+		for (int c = 0; c < f->ncols; c++)
+		{
+			int g = f->parent[c];
+
+			if (!key_att[schema->cols[c].attno - 1])
+				write_leaves += g < 0 ? 1 : cells[g].isnull ? 0 : cells[g].i;
+		}
+#endif
+	if (key != NULL)
+		sift_row_key(&f->spec, cells, sift_f2_tid(tid), key);
+}
+
+void
+sift_f2_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull,
+			SiftCell *cells, SiftCell **elem, uint8 *key)
+{
+	make_row(index, f, rowcxt, tid, values, isnull, cells, elem, key, false);
+}
+
+void
+sift_f2_write_row(Relation index, SiftF2Rel *f, MemoryContext rowcxt, const ItemPointerData *tid, const Datum *values, const bool *isnull,
+				 SiftCell *cells, SiftCell **elem, uint8 *key)
+{
+	make_row(index, f, rowcxt, tid, values, isnull, cells, elem, key, true);
+}
+
+static SiftCell *stage_cells = NULL;
+static SiftCell **stage_elem = NULL;
+static int	stage_scratch_cap = 0;
+static bool stage_scratch_hooked = false;
+
+static void
+stage_scratch_xact(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT ||
+		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT)
+	{
+		stage_cells = NULL;
+		stage_elem = NULL;
+		stage_scratch_cap = 0;
+	}
+}
+
+void
+sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by)
+{
+	SiftF2Rel  *f = sift_f2_rel(index);
+	MemoryContext rowcxt = sift_col_rel_rowcxt(sift_col_rel(index));
+	uint8		key[SIFT_BOUND_BYTES];
+	SiftTxnStage *st = sift_stage_get(index, &f->spec);
+
+	if (!stage_scratch_hooked)
+	{
+		sift_xact_callback(stage_scratch_xact, NULL);
+		stage_scratch_hooked = true;
+	}
+	if (f->ncols > stage_scratch_cap)
+	{
+		int			cap = Max(f->ncols, 16);
+
+		/* check-memory: allow bounded to SIFT_F2_MAX_COLS leaves */
+		stage_cells = stage_cells != NULL ? repalloc(stage_cells, (Size) cap * sizeof(SiftCell))
+			: MemoryContextAlloc(TopTransactionContext, (Size) cap * sizeof(SiftCell));
+		if (stage_elem != NULL)
+			stage_elem = repalloc(stage_elem, (Size) cap * sizeof(SiftCell *));
+		stage_scratch_cap = cap;
+	}
+	if (st->row_source == SIFT_STAGE_HEAP_REFS)
+	{
+		MemoryContext old = MemoryContextSwitchTo(rowcxt);
+
+		sift_f2_key_of(sift_col_rel(index), f, stage_cells, heap_tid, values, isnull, key);
+		MemoryContextSwitchTo(old);
+		sift_stage_add(index, st, key, sift_f2_tid(heap_tid), by, NULL, NULL);
+		MemoryContextReset(rowcxt);
+		return;
+	}
+	if (stage_elem == NULL)
+		stage_elem = MemoryContextAlloc(TopTransactionContext, (Size) stage_scratch_cap * sizeof(SiftCell *));
+	memset(stage_cells, 0, (Size) f->ncols * sizeof(SiftCell));
+	memset(stage_elem, 0, (Size) f->ncols * sizeof(SiftCell *));
+	sift_f2_write_row(index, f, rowcxt, heap_tid, values, isnull, stage_cells, stage_elem, key);
+	sift_stage_add(index, st, key, sift_f2_tid(heap_tid), by,
+				   stage_cells, (const SiftCell *const *) stage_elem);
+	MemoryContextReset(rowcxt);
 }
 
 bool
