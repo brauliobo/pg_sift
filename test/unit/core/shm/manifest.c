@@ -404,7 +404,7 @@ test_list_install_exit(void)
 	int64		before = reserved;
 	uint8		list[64] = {0};
 
-	table->area_users++;
+	table->dsa.users++;
 	exit_in_alloc = true;
 	if (sigsetjmp(exit_jmp, 0) == 0)
 		(void) sift_shm_snap_part_list_install(snap, 1, list, sizeof(list));
@@ -437,7 +437,7 @@ test_build_exit_released(void)
 	spec = spec_of(6);
 	claim.exit_set = false;		/* the exit of test_list_install_exit ran the callback of this process */
 	SIFT_CHECK(sift_shm_manifest_publish(&build_meta, NULL));
-	table->area_users++;
+	table->dsa.users++;
 	exit_in_alloc = true;
 	if (sigsetjmp(exit_jmp, 0) == 0)
 		publish_build(NULL);
@@ -467,12 +467,12 @@ other_leaves(void)
 {
 	if (claim_held())
 	{
-		stub_hook_lock = &table->area_lock;
+		stub_hook_lock = &table->dsa.lock;
 		stub_hook = other_leaves;
 		return;
 	}
-	if (--table->area_users == 0)
-		table->area_handle = DSA_HANDLE_INVALID;
+	if (--table->dsa.users == 0)
+		table->dsa.handle = DSA_HANDLE_INVALID;
 }
 
 static void
@@ -481,15 +481,15 @@ other_publishes(void)
 	char	   *fail = sift_test_dsm_fail;
 	SiftShmSnapSpec spec = spec_of(2);
 
-	table->area_handle = dsa_get_handle(other_area);
-	table->area_users++;
+	table->dsa.handle = dsa_get_handle(other_area);
+	table->dsa.users++;
 	other_meta = meta_of(21, 20800, 2);
 	other_meta.state_flags |= SIFT_SHM_SLOT_HAS_SNAP;
 	other_dp = sift_shm_snap_build(table, other_area, &other_meta.locator, &spec);
 	sift_test_dsm_fail = NULL;
 	SIFT_CHECK(write_steady(table, other_area, &other_meta, true, other_dp) == STEADY_WRITTEN);
 	sift_test_dsm_fail = fail;
-	stub_hook_lock = &table->area_lock;
+	stub_hook_lock = &table->dsa.lock;
 	stub_hook = other_leaves;
 }
 
@@ -500,19 +500,19 @@ test_unattached_writer_retires_in_area(void)
 	SiftShmIndexMeta m = meta_of(21, 20800, 1);
 	SiftShmIndexMeta out;
 
-	SIFT_CHECK(area == NULL && table->area_handle == DSA_HANDLE_INVALID && sift_shm_manifest_publish(&m, NULL));
+	SIFT_CHECK(area == NULL && table->dsa.handle == DSA_HANDLE_INVALID && sift_shm_manifest_publish(&m, NULL));
 	stub_hook_lock = &slot_probe(table, &m.locator)->build_lock;
 	stub_hook = other_publishes;
 	sift_test_dsm_fail = "none";
 	m.manifest_version = 3;
 	(void) sift_shm_manifest_publish(&m, NULL);
 	sift_test_dsm_fail = NULL;
-	SIFT_CHECKF(stub_hook_lock == &table->area_lock, "B published between the claim and the write");
+	SIFT_CHECKF(stub_hook_lock == &table->dsa.lock, "B published between the claim and the write");
 	stub_hook = NULL;
 	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 3 && snap_of(&m.locator) == InvalidDsaPointer, "the meta of version 3 replaced B's snapshot");
 	SIFT_CHECKF(area != NULL, "the writer took a snapshot out of the slot without the area attached");
-	if (table->area_handle != DSA_HANDLE_INVALID)
-		table->area_users--;
+	if (table->dsa.handle != DSA_HANDLE_INVALID)
+		table->dsa.users--;
 }
 
 static void

@@ -17,6 +17,7 @@
 #include "port/atomics.h"
 #include "storage/lwlock.h"
 #include "utils/dsa.h"
+#include "core/shm/dsa_attach.h"
 
 #define SIFT_DHASH_SHARDS			64U
 #define SIFT_DHASH_INIT_BUCKETS		64U
@@ -35,10 +36,7 @@ typedef struct SiftShmDHashCtrl
 	int			tranche;
 	uint32		key_size;
 	uint32		val_size;
-	LWLock		area_lock pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-	dsa_handle	area_handle;
-	bool		area_pinned;
-	uint32		area_users;
+	SiftShmDsa	dsa pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SiftShmDHashShard shard[SIFT_DHASH_SHARDS];
 } SiftShmDHashCtrl;
 

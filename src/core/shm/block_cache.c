@@ -20,6 +20,7 @@
 #include "core/hash.h"
 #include "core/shm/block_cache.h"
 #include "core/shm/budget.h"
+#include "core/shm/dsa_attach.h"
 #ifndef SIFT_BC_STANDALONE
 #include "core/shm/manifest.h"
 #endif
@@ -70,10 +71,7 @@ typedef struct BC_LINE BcShard
 typedef struct BcCtrl
 {
 	int			tranche;
-	LWLock		area_lock BC_LINE;
-	dsa_handle	area_handle;
-	bool		area_pinned;
-	uint32		area_users;
+	SiftShmDsa	dsa BC_LINE;
 	pg_atomic_uint64 clock BC_LINE;
 	pg_atomic_uint32 evict_shard;
 	pg_atomic_uint64 kind_entries[SIFT_SHM_BLK_NKINDS];
@@ -183,8 +181,7 @@ ctrl_init(SIFT_DSM_INIT_ARGS)
 
 	memset(c, 0, sizeof(BcCtrl));
 	c->tranche = sift_tranche_new(BC_TRANCHE_NAME);
-	LWLockInitialize(&c->area_lock, c->tranche);
-	c->area_handle = DSA_HANDLE_INVALID;
+	sift_shm_dsa_init(&c->dsa, c->tranche);
 	pg_atomic_init_u64(&c->clock, 1);
 	pg_atomic_init_u32(&c->evict_shard, 0);
 	for (int k = 0; k < SIFT_SHM_BLK_NKINDS; k++)
@@ -227,76 +224,8 @@ bc_ctrl_get(bool create)
 static dsa_area *
 bc_area_attach(BcCtrl *c, bool create)
 {
-	MemoryContext old;
-	dsa_area   *a = NULL;
-	uint32		holdoff;
-
-	if (bc_area != NULL)
-		return bc_area;
-	if (sift_shm_is_exiting())
-		return NULL;
-	if (!create && c->area_handle == DSA_HANDLE_INVALID)
-		return NULL;
-	if (IsInParallelMode() && c->area_handle == DSA_HANDLE_INVALID)
-		return NULL;
-	if (bc_area_cx == NULL)
-		bc_area_cx = sift_shm_create_context("sift shm block area");
-	old = MemoryContextSwitchTo(bc_area_cx);
-	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
-	holdoff = InterruptHoldoffCount;
-	PG_TRY();
-	{
-		if (c->area_handle != DSA_HANDLE_INVALID)
-			a = dsa_attach(c->area_handle);
-		else if (create && !IsInParallelMode())
-		{
-			/* MEM[MEM-SHM-24]: DSA area for unified shared columnar block/mark/dict cache */
-			a = dsa_create(c->tranche);
-			c->area_handle = dsa_get_handle(a);
-			if (RecoveryInProgress())
-			{
-				dsa_pin(a);
-				c->area_pinned = true;
-			}
-		}
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e;
-		bool		shortage;
-
-		InterruptHoldoffCount = holdoff;
-		LWLockRelease(&c->area_lock);
-		MemoryContextSwitchTo(old);
-		sift_shm_drop_context(&bc_area_cx);
-		e = CopyErrorData();
-		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
-		FreeErrorData(e);
-		if (!shortage)
-			PG_RE_THROW();
-		FlushErrorState();
-		return NULL;
-	}
-	PG_END_TRY();
-	if (a != NULL)
-	{
-		dsa_pin_mapping(a);
-		c->area_users++;
-	}
-	LWLockRelease(&c->area_lock);
-	MemoryContextSwitchTo(old);
-	if (a == NULL)
-		sift_shm_drop_context(&bc_area_cx);
-	if (a != NULL)
-	{
-		bc_area = a;
-		if (!bc_exit_registered)
-		{
-			sift_shm_register_dsa_exit(bc_area_leave, 0);
-			bc_exit_registered = true;
-		}
-	}
-	return a;
+	return sift_shm_dsa_attach(&c->dsa, c->tranche, &bc_area, &bc_area_cx, &bc_exit_registered,
+							   create && !IsInParallelMode(), false, "sift shm block area", NULL, bc_area_leave, 0);
 }
 
 static void
@@ -426,8 +355,8 @@ bc_area_leave(int code, Datum arg)
 	}
 	if (bc_area == NULL || c == NULL)
 		return;
-	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
-	if (--c->area_users == 0 && !c->area_pinned)
+	LWLockAcquire(&c->dsa.lock, LW_EXCLUSIVE);
+	if (--c->dsa.users == 0 && !c->dsa.pinned)
 	{
 		for (uint32 s = 0; s < BC_SHARDS; s++)
 		{
@@ -460,7 +389,7 @@ bc_area_leave(int code, Datum arg)
 			}
 			LWLockRelease(&sh->lock);
 		}
-		c->area_handle = DSA_HANDLE_INVALID;
+		c->dsa.handle = DSA_HANDLE_INVALID;
 	}
 	dsa_detach(bc_area);
 	bc_area = NULL;
@@ -469,7 +398,7 @@ bc_area_leave(int code, Datum arg)
 		MemoryContextDelete(bc_area_cx);
 		bc_area_cx = NULL;
 	}
-	LWLockRelease(&c->area_lock);
+	LWLockRelease(&c->dsa.lock);
 }
 
 /* Ensure shard bucket table exists and grows dynamically when load factor > 2 (shard lock held exclusive). */
@@ -979,6 +908,6 @@ sift_shm_block_cache_stats(SiftShmBlockCacheStats *stats)
 		}
 		LWLockRelease(&sh->lock);
 	}
-	LWLockAcquire(&c->area_lock, LW_SHARED); stats->area_users = c->area_users; LWLockRelease(&c->area_lock);
+	LWLockAcquire(&c->dsa.lock, LW_SHARED); stats->area_users = c->dsa.users; LWLockRelease(&c->dsa.lock);
 	stats->area_bytes = a != NULL ? dsa_get_total_size(a) : 0;
 }

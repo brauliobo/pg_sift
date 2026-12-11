@@ -10,6 +10,7 @@
 
 #include "core/cachebudget.h"
 #include "core/shm/budget.h"
+#include "core/shm/dsa_attach.h"
 #include "core/shm/dhash.h"
 
 typedef struct DHashNode
@@ -78,8 +79,7 @@ sift_shm_dhash_ctrl_init(SiftShmDHashCtrl *ctrl, int tranche, uint32 key_size, u
 	ctrl->tranche = tranche;
 	ctrl->key_size = key_size;
 	ctrl->val_size = val_size;
-	LWLockInitialize(&ctrl->area_lock, tranche);
-	ctrl->area_handle = DSA_HANDLE_INVALID;
+	sift_shm_dsa_init(&ctrl->dsa, tranche);
 	for (uint32 i = 0; i < SIFT_DHASH_SHARDS; i++)
 	{
 		LWLockInitialize(&ctrl->shard[i].lock, tranche);
@@ -96,75 +96,13 @@ dhash_exit_cb(int code, Datum arg)
 bool
 sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool create, const char *ctx_name)
 {
-	MemoryContext old;
-	dsa_area   *a = NULL;
-	uint32		holdoff;
-
 	if (loc->area != NULL)
 		return true;
-	if (ctrl == NULL || sift_shm_is_exiting())
+	if (ctrl == NULL || sift_shm_dsa_attach(&ctrl->dsa, ctrl->tranche, &loc->area, &loc->area_cx, &loc->exit_registered,
+							   create && !IsInParallelMode(), true, ctx_name, NULL, dhash_exit_cb, PointerGetDatum(loc)) == NULL)
 		return false;
-	if (!create && ctrl->area_handle == DSA_HANDLE_INVALID)
-		return false;
-	if (IsInParallelMode() && ctrl->area_handle == DSA_HANDLE_INVALID)
-		return false;
-	if (loc->area_cx == NULL)
-		loc->area_cx = sift_shm_create_context(ctx_name);
-	old = MemoryContextSwitchTo(loc->area_cx);
-	LWLockAcquire(&ctrl->area_lock, LW_EXCLUSIVE);
-	holdoff = InterruptHoldoffCount;
-	PG_TRY();
-	{
-		if (ctrl->area_handle != DSA_HANDLE_INVALID)
-			a = dsa_attach(ctrl->area_handle);
-		else if (create && !IsInParallelMode())
-		{
-			/* MEM[MEM-SHM-25]: DSA area for dynamic sharded SHM hash table */
-			a = dsa_create(ctrl->tranche);
-			ctrl->area_handle = dsa_get_handle(a);
-			/* Keep cluster-wide state (e.g. vblock recycle pool, retired leases) alive across idle backend exits */
-			dsa_pin(a);
-			ctrl->area_pinned = true;
-		}
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e;
-		bool		shortage;
-
-		InterruptHoldoffCount = holdoff;
-		LWLockRelease(&ctrl->area_lock);
-		MemoryContextSwitchTo(old);
-		sift_shm_drop_context(&loc->area_cx);
-		e = CopyErrorData();
-		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
-		FreeErrorData(e);
-		if (!shortage)
-			PG_RE_THROW();
-		FlushErrorState();
-		return false;
-	}
-	PG_END_TRY();
-	if (a != NULL)
-	{
-		dsa_pin_mapping(a);
-		ctrl->area_users++;
-	}
-	LWLockRelease(&ctrl->area_lock);
-	MemoryContextSwitchTo(old);
-	if (a == NULL)
-		sift_shm_drop_context(&loc->area_cx);
-	if (a != NULL)
-	{
-		loc->ctrl = ctrl;
-		loc->area = a;
-		if (!loc->exit_registered)
-		{
-			sift_shm_register_dsa_exit(dhash_exit_cb, PointerGetDatum(loc));
-			loc->exit_registered = true;
-		}
-	}
-	return a != NULL;
+	loc->ctrl = ctrl;
+	return true;
 }
 
 static bool
@@ -496,10 +434,10 @@ sift_shm_dhash_detach(SiftShmDHashLocal *loc)
 
 	if (loc->area == NULL || ctrl == NULL)
 		return;
-	LWLockAcquire(&ctrl->area_lock, LW_EXCLUSIVE);
-	if (ctrl->area_users > 1 || ctrl->area_pinned)
+	LWLockAcquire(&ctrl->dsa.lock, LW_EXCLUSIVE);
+	if (ctrl->dsa.users > 1 || ctrl->dsa.pinned)
 	{
-		ctrl->area_users--;
+		ctrl->dsa.users--;
 		dsa_detach(loc->area);
 		loc->area = NULL;
 		if (loc->area_cx != NULL)
@@ -507,15 +445,15 @@ sift_shm_dhash_detach(SiftShmDHashLocal *loc)
 			MemoryContextDelete(loc->area_cx);
 			loc->area_cx = NULL;
 		}
-		LWLockRelease(&ctrl->area_lock);
+		LWLockRelease(&ctrl->dsa.lock);
 		return;
 	}
-	LWLockRelease(&ctrl->area_lock);
+	LWLockRelease(&ctrl->dsa.lock);
 
 	for (uint32 s = 0; s < SIFT_DHASH_SHARDS; s++)
 		LWLockAcquire(&ctrl->shard[s].lock, LW_EXCLUSIVE);
-	LWLockAcquire(&ctrl->area_lock, LW_EXCLUSIVE);
-	if (--ctrl->area_users == 0 && !ctrl->area_pinned)
+	LWLockAcquire(&ctrl->dsa.lock, LW_EXCLUSIVE);
+	if (--ctrl->dsa.users == 0 && !ctrl->dsa.pinned)
 	{
 		for (uint32 s = 0; s < SIFT_DHASH_SHARDS; s++)
 		{
@@ -544,7 +482,7 @@ sift_shm_dhash_detach(SiftShmDHashLocal *loc)
 				sh->entries = 0;
 			}
 		}
-		ctrl->area_handle = DSA_HANDLE_INVALID;
+		ctrl->dsa.handle = DSA_HANDLE_INVALID;
 	}
 	dsa_detach(loc->area);
 	loc->area = NULL;
@@ -553,7 +491,7 @@ sift_shm_dhash_detach(SiftShmDHashLocal *loc)
 		MemoryContextDelete(loc->area_cx);
 		loc->area_cx = NULL;
 	}
-	LWLockRelease(&ctrl->area_lock);
+	LWLockRelease(&ctrl->dsa.lock);
 	for (int s = (int) SIFT_DHASH_SHARDS - 1; s >= 0; s--)
 		LWLockRelease(&ctrl->shard[s].lock);
 }

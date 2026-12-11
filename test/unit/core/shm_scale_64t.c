@@ -785,7 +785,7 @@ test_tid_dyn_64t(void)
 	{
 		TidDynCtrl *saved_ctrl = dyn_ctrl;
 		dsa_area   *saved_area = dyn_area;
-		dsa_handle	saved_handle = saved_ctrl->area_handle;
+		dsa_handle	saved_handle = saved_ctrl->dsa.handle;
 		dsa_pointer saved_dp = pg_atomic_read_u64(&saved_ctrl->shard[sample_sh].chunk_dp[0]);
 
 		/* 1. DSM control attach failure (c == NULL) -> fail-closed */
@@ -799,11 +799,11 @@ test_tid_dyn_64t(void)
 		/* 2. nc > 0 && dyn_area_attach(c, false) == NULL -> fail-closed */
 		SIFT_CHECK(pg_atomic_read_u32(&saved_ctrl->shard[sample_sh].nchunks) > 0);
 		dyn_area = NULL;
-		saved_ctrl->area_handle = DSA_HANDLE_INVALID;
+		saved_ctrl->dsa.handle = DSA_HANDLE_INVALID;
 		floor = 999999;
 		sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
 		SIFT_CHECKF(floor == 0, "nc > 0 with NULL DSA area must fail closed to floor=0 (got %llu)", (unsigned long long) floor);
-		saved_ctrl->area_handle = saved_handle;
+		saved_ctrl->dsa.handle = saved_handle;
 		dyn_area = saved_area;
 
 		/* 3. k < nc && dp == InvalidDsaPointer -> fail-closed */

@@ -1421,6 +1421,7 @@ core/shm/combiner.c
 core/shm/combiner.h
 core/shm/dhash.c
 core/shm/dhash.h
+core/shm/dsa_attach.h
 core/shm/dsmreg.c
 core/shm/dsmreg.h
 core/shm/lease.c

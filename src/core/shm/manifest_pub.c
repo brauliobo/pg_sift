@@ -753,9 +753,9 @@ sift_shm_manifest_stats(SiftShmManifestStats *stats)
 	stats->list_copies = pg_atomic_read_u64(&t->list_copies);
 	for (int i = 0; i < MaxBackends; i++)
 		stats->epochs_active += pg_atomic_read_u64(&t->epoch[i].epoch) != 0;
-	LWLockAcquire(&t->area_lock, LW_SHARED);
-	stats->area_users = t->area_users;
-	LWLockRelease(&t->area_lock);
+	LWLockAcquire(&t->dsa.lock, LW_SHARED);
+	stats->area_users = t->dsa.users;
+	LWLockRelease(&t->dsa.lock);
 	stats->area_bytes = sift_shm_manifest_area_bytes();
 }
 

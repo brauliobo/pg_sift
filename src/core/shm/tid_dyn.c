@@ -16,6 +16,7 @@
 #include "common/hashfn.h"
 #include "core/cachebudget.h"
 #include "core/shm/budget.h"
+#include "core/shm/dsa_attach.h"
 #include "core/shm/manifest_int.h"
 #include "core/shm/tid_dyn.h"
 
@@ -32,10 +33,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) TidDynShard
 typedef struct TidDynCtrl
 {
 	int			tranche;
-	LWLock		area_lock pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-	dsa_handle	area_handle;
-	bool		area_pinned;
-	uint32		area_users;
+	SiftShmDsa	dsa pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	TidDynShard shard[SIFT_TID_DYN_SHARDS];
 } TidDynCtrl;
 
@@ -73,8 +71,7 @@ dyn_init(SIFT_DSM_INIT_ARGS)
 
 	memset(c, 0, sizeof(*c));
 	c->tranche = sift_tranche_new(TID_DYN_TRANCHE);
-	LWLockInitialize(&c->area_lock, c->tranche);
-	c->area_handle = DSA_HANDLE_INVALID;
+	sift_shm_dsa_init(&c->dsa, c->tranche);
 	for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
 	{
 		LWLockInitialize(&c->shard[s].grow_lock, c->tranche);
@@ -109,10 +106,10 @@ dyn_leave(int code, Datum arg)
 
 	if (dyn_area == NULL || c == NULL)
 		return;
-	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
-	if (c->area_users > 1 || c->area_pinned)
+	LWLockAcquire(&c->dsa.lock, LW_EXCLUSIVE);
+	if (c->dsa.users > 1 || c->dsa.pinned)
 	{
-		c->area_users--;
+		c->dsa.users--;
 		dsa_detach(dyn_area);
 		dyn_area = NULL;
 		if (dyn_cx != NULL)
@@ -120,18 +117,18 @@ dyn_leave(int code, Datum arg)
 			MemoryContextDelete(dyn_cx);
 			dyn_cx = NULL;
 		}
-		LWLockRelease(&c->area_lock);
+		LWLockRelease(&c->dsa.lock);
 		return;
 	}
-	LWLockRelease(&c->area_lock);
+	LWLockRelease(&c->dsa.lock);
 
 	for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
 		LWLockAcquire(&c->shard[s].grow_lock, LW_EXCLUSIVE);
-	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
+	LWLockAcquire(&c->dsa.lock, LW_EXCLUSIVE);
 	{
 		bool		cleared = false;
 
-		if (--c->area_users == 0 && !c->area_pinned)
+		if (--c->dsa.users == 0 && !c->dsa.pinned)
 		{
 			for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
 			{
@@ -146,7 +143,7 @@ dyn_leave(int code, Datum arg)
 				}
 				pg_atomic_write_u32(&c->shard[s].nchunks, 0);
 			}
-			c->area_handle = DSA_HANDLE_INVALID;
+			c->dsa.handle = DSA_HANDLE_INVALID;
 			cleared = true;
 		}
 		dsa_detach(dyn_area);
@@ -156,7 +153,7 @@ dyn_leave(int code, Datum arg)
 			MemoryContextDelete(dyn_cx);
 			dyn_cx = NULL;
 		}
-		LWLockRelease(&c->area_lock);
+		LWLockRelease(&c->dsa.lock);
 		for (int s = (int) SIFT_TID_DYN_SHARDS - 1; s >= 0; s--)
 			LWLockRelease(&c->shard[s].grow_lock);
 		if (cleared)
@@ -167,79 +164,8 @@ dyn_leave(int code, Datum arg)
 static dsa_area *
 dyn_area_attach(TidDynCtrl *c, bool create)
 {
-	MemoryContext old;
-	dsa_area   *a = NULL;
-	uint32		holdoff;
-
-	if (dyn_area != NULL)
-		return dyn_area;
-	if (sift_shm_is_exiting())
-		return NULL;
-	if (!create && c->area_handle == DSA_HANDLE_INVALID)
-		return NULL;
-	if (IsInParallelMode() && c->area_handle == DSA_HANDLE_INVALID)
-		return NULL;
-	if (dyn_cx == NULL)
-		dyn_cx = sift_shm_create_context("sift shm tid dyn area");
-	old = MemoryContextSwitchTo(dyn_cx);
-	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
-	holdoff = InterruptHoldoffCount;
-	PG_TRY();
-	{
-#if defined(SIFT_TESTING) && !defined(SIFT_BC_STANDALONE)
-		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "tid_dyn_area") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: dynamic TID lease area attach failed (tid_dyn_area)")));	/* check-errors: allow */
-#endif
-		if (c->area_handle != DSA_HANDLE_INVALID)
-			a = dsa_attach(c->area_handle);
-		else if (create && !IsInParallelMode())
-		{
-			a = dsa_create(c->tranche);
-			c->area_handle = dsa_get_handle(a);
-			if (RecoveryInProgress())
-			{
-				dsa_pin(a);
-				c->area_pinned = true;
-			}
-		}
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e;
-		bool		shortage;
-
-		InterruptHoldoffCount = holdoff;
-		LWLockRelease(&c->area_lock);
-		MemoryContextSwitchTo(old);
-		sift_shm_drop_context(&dyn_cx);
-		e = CopyErrorData();
-		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
-		FreeErrorData(e);
-		if (!shortage)
-			PG_RE_THROW();
-		FlushErrorState();
-		return NULL;
-	}
-	PG_END_TRY();
-	if (a != NULL)
-	{
-		dsa_pin_mapping(a);
-		c->area_users++;
-	}
-	LWLockRelease(&c->area_lock);
-	MemoryContextSwitchTo(old);
-	if (a == NULL)
-		sift_shm_drop_context(&dyn_cx);
-	if (a != NULL)
-	{
-		dyn_area = a;
-		if (!dyn_exit_registered)
-		{
-			sift_shm_register_dsa_exit(dyn_leave, 0);
-			dyn_exit_registered = true;
-		}
-	}
-	return a;
+	return sift_shm_dsa_attach(&c->dsa, c->tranche, &dyn_area, &dyn_cx, &dyn_exit_registered,
+							   create && !IsInParallelMode(), false, "sift shm tid dyn area", "tid_dyn_area", dyn_leave, 0);
 }
 
 static inline bool

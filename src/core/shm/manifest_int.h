@@ -4,6 +4,7 @@
 #ifndef SIFT_SHM_MANIFEST_INT_H
 #define SIFT_SHM_MANIFEST_INT_H
 
+#include "core/shm/dsa_attach.h"
 #include "core/shm/manifest.h"
 
 /* a slot that was used and holds nothing now: the probe of a lookup goes past it (an empty slot ends it) */
@@ -49,10 +50,7 @@ typedef struct Table
 {
 	int			tranche;
 	SiftClaimShard claim[SIFT_SHM_CLAIM_SHARDS];
-	LWLock		area_lock TABLE_LINE;
-	dsa_handle	area_handle;	/* area_lock */
-	bool		area_pinned;
-	uint32		area_users;		/* area_lock */
+	SiftShmDsa	dsa TABLE_LINE;
 	pg_atomic_uint64 clock TABLE_LINE;
 	pg_atomic_uint32 evict_hand;
 	pg_atomic_uint64 next_snap_uid;

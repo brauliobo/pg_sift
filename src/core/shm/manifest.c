@@ -25,6 +25,7 @@
 #include "core/cachebudget.h"
 #include "core/shm/manifest_int.h"
 #include "core/shm/budget.h"
+#include "core/shm/dsa_attach.h"
 #include "core/shm/port.h"
 
 #define REGISTRY_NAME	"sift_shm_manifest"
@@ -121,7 +122,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	t->tranche = sift_tranche_new(TRANCHE_NAME);
 	for (int i = 0; i < SIFT_SHM_CLAIM_SHARDS; i++)
 		LWLockInitialize(&t->claim[i].lock, t->tranche);
-	LWLockInitialize(&t->area_lock, t->tranche);
+	sift_shm_dsa_init(&t->dsa, t->tranche);
 	for (int i = 0; i < SIFT_SHM_RETIRE_SHARDS; i++)
 	{
 		LWLockInitialize(&t->retire[i].lock, t->tranche);
@@ -133,7 +134,6 @@ table_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&t->epoch[i].epoch, 0);
 	for (int i = 0; i < epoch_words(); i++)
 		pg_atomic_init_u64(&epoch_mask(t)[i], 0);
-	t->area_handle = DSA_HANDLE_INVALID;
 	pg_atomic_init_u64(&t->clock, 1);
 	pg_atomic_init_u32(&t->evict_hand, 0);
 	pg_atomic_init_u64(&t->next_snap_uid, 1);
@@ -256,80 +256,10 @@ static Size list_room_wanted;
 dsa_area *
 sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 {
-	MemoryContext old;
-	dsa_area   *a;
-	uint32		holdoff;
-
-	if (area != NULL || mode == SIFT_SHM_AREA_HELD)
+	if (mode == SIFT_SHM_AREA_HELD)
 		return area;
-	if (sift_shm_is_exiting())
-		return NULL;
-	if (mode != SIFT_SHM_AREA_CREATE && t->area_handle == DSA_HANDLE_INVALID)
-		return NULL;
-	if (area_cx == NULL)
-		/* MEM[MEM-IDLE-13]: fixed SHM manifest dsa_area handle ctx (~42 KB per attached backend) */
-		area_cx = sift_shm_create_context("sift shm manifest area");
-	old = MemoryContextSwitchTo(area_cx);
-	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	holdoff = InterruptHoldoffCount;
-	PG_TRY();
-	{
-#ifdef SIFT_TESTING
-		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_area") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the area of the manifests cannot be attached (manifest_area)")));	/* check-errors: allow */
-#endif
-		if (t->area_handle != DSA_HANDLE_INVALID)
-		{
-			a = dsa_attach(t->area_handle);
-			dsa_pin_mapping(a);
-		}
-		else if (mode == SIFT_SHM_AREA_CREATE)
-		{
-			/* MEM[MEM-CORE-10]: DSM-backed dsa_create/dsa_attach for shared manifest snapshots */
-			a = dsa_create(t->tranche);
-			if (RecoveryInProgress())
-			{
-				dsa_pin(a);
-				t->area_pinned = true;
-			}
-			dsa_pin_mapping(a);
-			pg_write_barrier();
-			t->area_handle = dsa_get_handle(a);
-		}
-		else
-			a = NULL;
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e;
-		bool		shortage;
-
-		InterruptHoldoffCount = holdoff;
-		LWLockRelease(&t->area_lock);
-		MemoryContextSwitchTo(old);
-		sift_shm_drop_context(&area_cx);
-		e = CopyErrorData();
-		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
-		FreeErrorData(e);
-		if (!shortage)
-			PG_RE_THROW();
-		FlushErrorState();
-		return NULL;
-	}
-	PG_END_TRY();
-	if (a != NULL)
-		t->area_users++;
-	LWLockRelease(&t->area_lock);
-	MemoryContextSwitchTo(old);
-	if (a == NULL)
-		sift_shm_drop_context(&area_cx);
-	if (a != NULL && !exit_registered)
-	{
-		sift_shm_register_dsa_exit(area_leave, 0);
-		exit_registered = true;
-	}
-	area = a;
-	return a;
+	return sift_shm_dsa_attach(&t->dsa, t->tranche, &area, &area_cx, &exit_registered,
+							   mode == SIFT_SHM_AREA_CREATE, false, "sift shm manifest area", "manifest_area", area_leave, 0);
 }
 
 dsa_pointer
@@ -441,28 +371,28 @@ area_leave(int code, Datum arg)
 	}
 	if (area == NULL)
 		return;
-	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	last = t->area_users == 1 && !t->area_pinned;
+	LWLockAcquire(&t->dsa.lock, LW_EXCLUSIVE);
+	last = t->dsa.users == 1 && !t->dsa.pinned;
 	if (!last)
-		t->area_users--;
-	LWLockRelease(&t->area_lock);
+		t->dsa.users--;
+	LWLockRelease(&t->dsa.lock);
 	if (last)
 	{
 		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
 			LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
-		LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-		if (--t->area_users == 0 && !t->area_pinned)
+		LWLockAcquire(&t->dsa.lock, LW_EXCLUSIVE);
+		if (--t->dsa.users == 0 && !t->dsa.pinned)
 		{
 			for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
 				drop_snapshot(t, &t->slot[i]);
 			sift_shm_reclaim_now(t, area, true);
-			t->area_handle = DSA_HANDLE_INVALID;
+			t->dsa.handle = DSA_HANDLE_INVALID;
 		}
 	}
 	dsa_detach(area);
 	if (last)
 	{
-		LWLockRelease(&t->area_lock);
+		LWLockRelease(&t->dsa.lock);
 		for (int sh = SIFT_SHM_CLAIM_SHARDS - 1; sh >= 0; sh--)
 			LWLockRelease(&t->claim[sh].lock);
 	}
