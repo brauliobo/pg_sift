@@ -4,7 +4,7 @@
 #include "core/shm/combiner.h"
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
 #include "core/shm/dsmreg.h"
-extern void sift_test_phase_wait(int phase);
+#include "core/f2/gate.h"
 #endif
 
 /* What a leader detached and owes a state, from the first detach to its resolve (n is 0 outside of it), and the pool slot of a parked leader (own): a backend that exits in between resolves them on its way out */
@@ -144,7 +144,7 @@ static void
 gather(const SiftCombArena *a pg_attribute_unused(), SiftCombQueue *q)
 {
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
-	sift_test_phase_wait(40);	/* phase 40: the queue lock is held, before the batch detaches */
+	sift_test_phase_wait(SIFT_F2_GATE_COMBINE);
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_gather") != NULL)
 	{
 		uint32		want = strstr(sift_test_dsm_fail, "l0_shard_gather_2") != NULL ? 2 : 1;

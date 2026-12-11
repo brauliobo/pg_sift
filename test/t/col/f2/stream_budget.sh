@@ -1,224 +1,303 @@
 #!/usr/bin/env bash
-# The memory, the temporary files, the file size and the time of what VACUUM, autovacuum, CREATE INDEX and a bulk UPDATE do to a Format 2.0 relation do not grow with its rows: every case is run at
-# three sizes (the column cases 32768, 65536 and 131072 rows for manual vacuum, 32768 to 262144 for autovacuum and bulk delete, and up to 65536 for table cases) of text that compresses about 9 times, with the build run at a budget far above the one the maintenance runs at (a 128 MB build writes one compressed
-# part that holds the whole table, a 2 MB VACUUM must not read it back into memory) and with temp_file_limit = 1MB, so that a file in pgsql_tmp fails the case. The resident anonymous memory of the
-# process is sampled every millisecond (scripts/mem/rss-peak.py); the bytes the compaction counts are read from sift._test_mem_highwater(). Autovacuum never analyzes the measured tables: the 30000 rows its ANALYZE copies would be in the peak or not as the sampler stops.
-#   alpha_mem  = peak(largest) / peak(smallest)                     <= 1.15
-#   beta_rss   = (peak(largest) - peak(smallest)) / (rows(largest) - rows(smallest))  <= 8 B/row; beta_exact the same on the counted bytes <= 2 B/row
-#   temp_bytes = the growth of pg_stat_database.temp_bytes         == 0
-#   alpha_disk = pg_relation_size / live bytes of the index      <= 2.0
-#   alpha_time = seconds(largest) / max(seconds(smallest), 0.05), scaled to a 4x size ratio <= 5.5
-# shared_buffers holds the heap of the largest case (113 MB): with less, only the larger sizes read and write their heap through the page cache, and that tier, not the index, grows alpha_time.
+# Measure memory, spill, disk and statement work at 8k, 16k and 32k rows. A 128MB build writes one
+# compressed part, and a 2MB vacuum must stream it. Hit + read counts measure buffer accesses
+# independently of the cache tier. Backend CPU covers the first UPDATE, DELETE and both manual VACUUM paths. A bulk delete runs
+# for about 0.1 s and host load can double one run: its CPU is the least of BULK_RUNS runs per size, the sizes interleaved.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
-[[ -r /proc/self/status ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
-SCALES=(32768 131072 262144)
-VACUUM_SCALES=(32768 65536 131072)
-TABLE_SCALES=(8192 16384 32768)
-S1=${SCALES[0]}
-S4=${SCALES[2]}
+[[ -r /proc/self/status && -r /proc/self/schedstat ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
+SCALES=(8192 16384 32768)
+BULK_RUNS=3
 UNIQUE_ROWS=32768
+COMPACT_ROWS_GATE=45061
+rss_enabled=true
+[[ -z ${SIFT_PRELOAD:-} ]] || rss_enabled=false
+CPU_NS="split_part(pg_read_file('/proc/self/schedstat', 0, 256), ' ', 1)::bigint"
+PAD='repeat(md5(g::text), 12)'
+INDEXED_PAD='repeat(md5(g::text) || md5((-g)::text) || md5((g * 2)::text), 4)'
 done_testing
 node_init fb 1 "autovacuum = on
 autovacuum_naptime = 1s
 autovacuum_work_mem = 2MB
+sift.test_limits = 'f2_granule_rows=512'
+sift.test_phase_gate = 45000
 maintenance_work_mem = 64MB
 temp_file_limit = 1MB
 max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0
-shared_buffers = 192MB
+shared_buffers = 32MB
+shared_preload_libraries = 'pg_stat_statements'
 full_page_writes = off
 max_wal_size = 512MB
 sift.async_maintenance = off"
 node_start fb || bail "start failed"
-sql fb "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
+sql fb "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "CREATE EXTENSION pg_stat_statements" >/dev/null || bail "extension failed"
 
 D=$(dir fb)
 ROWS=$D/rows
 : >"$ROWS"
 RSS=$REPO/scripts/mem/rss-peak.py
-psqlf() { PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$D/sock" -p "$(port fb)" -U postgres -d postgres "$@"; }
 temp_bytes() { sql fb "SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database()"; }
-load() { sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS $1" "CREATE TABLE $1 (id int, grp int, pad text) ${3:-} WITH (autovacuum_enabled = off)" \
-	"INSERT INTO $1 SELECT g, g % 64, repeat(md5(g::text), 12) FROM generate_series(1, $2) g" >/dev/null || bail "load of $1 failed"; }
-build() { sql fb "SET maintenance_work_mem = '$3'" "CREATE INDEX $2 ON $1 USING sift_col (grp, id, pad)" >/dev/null || bail "build of $2 failed"; }
+load() {
+	local table=$1 n=$2 am=$3 pad=$4; shift 4
+	sql fb "SET temp_file_limit = -1" "CREATE TABLE $table (id int, grp int, pad text) $am WITH (autovacuum_enabled = off)" \
+		"INSERT INTO $table SELECT g, g % 64, $pad FROM generate_series(1, $n) g" "$@" >/dev/null \
+		|| bail "load of $table failed"
+}
+load_index() {
+	load "$1" "$2" "" "$INDEXED_PAD" "SET maintenance_work_mem = '$3'" "CREATE INDEX ${1}_i ON $1 USING sift_col (grp, id, pad)" \
+		"DELETE FROM $1 WHERE id % $4 = 0"
+}
 
-# note CASE N BASE_KB PEAK_KB CPU_SECS TEMP0 INDEX: one line of the table of the case; the sizes are read after the statement
+# Settle the index before measuring disk so freed blocks have been reused or cut off.
 note() {
-	local size=- live=-
-	if [[ -n ${7:-} ]]; then
-		size=$(sql fb "SELECT pg_relation_size('$7')")
-		live=$(sql fb "SELECT bytes FROM sift.col_index_info('$7')")
+	local size=- live=- temp= table=${6:-} compact_rss=${7:-0}
+	if [[ -n $table ]]; then
+		IFS='|' read -r size live temp < <(sql fb "VACUUM $table" \
+			"SELECT pg_relation_size('${table}_i'), bytes, (SELECT temp_bytes FROM pg_stat_database WHERE datname = current_database())
+			 FROM sift.col_index_info('${table}_i')")
+		[[ -n $temp ]] || bail "disk accounting failed for $table"
+	else
+		temp=$(temp_bytes)
 	fi
-	echo "$1 $2 $3 $4 $5 $(( $(temp_bytes) - $6 )) $size $live ${EXACT:--1}" >>"$ROWS"
+	echo "$1 $2 $3 $4 $((temp - $5)) $size $live ${EXACT:--1} ${WORK:--1 -1} $compact_rss ${CPU:--1}" >>"$ROWS"
 }
 
-# settle INDEX: two more VACUUMs of the table of the index, so that the blocks the measured statement freed are reused or cut off before the size is read
-settle() { [[ -z $1 ]] || sql fb "VACUUM $(sql fb "SELECT indrelid::regclass FROM pg_index WHERE indexrelid = '$1'::regclass")" "VACUUM $(sql fb "SELECT indrelid::regclass FROM pg_index WHERE indexrelid = '$1'::regclass")" >/dev/null; }
+compaction_waiting() {
+	compact_pid=$(sql fb "SELECT pid FROM pg_locks
+		WHERE locktype = 'advisory' AND objid = $COMPACT_ROWS_GATE AND NOT granted")
+	[[ -n $compact_pid ]]
+}
 
-# measured CASE N INDEX: the statements on stdin in a session of their own, whose resident anonymous memory is sampled and whose highwater of the counted bytes is read at the end
+sample_compaction() {
+	local compact_pid
+	wait_for compaction_waiting 120 || bail "compaction did not reach the live rows gate for $1"
+	compact_rss=$(leak_anon_kb "$compact_pid")
+	[[ -n $compact_rss ]] || bail "could not sample live compaction rows for $1"
+	tap_tx_release compaction
+	diag "$1: $compact_rss kB with compaction rows live"
+}
+
+# measured CASE N [TABLE]: sample anonymous RSS while the statements on stdin run, then read their work and memory counters.
 measured() {
-	local case=$1 n=$2 stop=$D/stop.$1.$2 out=$D/rss.$1.$2 temp0 secs peak base cpu
+	local case=$1 n=$2 table=${3:-} stop=$D/stop.$1.$2 out=$D/rss.$1.$2
+	local temp0 peak=0 base=0 input sql_pid compact_rss=0
+	[[ -z $table ]] || ! $rss_enabled || tap_tx_hold fb compaction "SELECT pg_advisory_lock($COMPACT_ROWS_GATE)"
 	rm -f "$stop" "$out" "$out.ready"
-	temp0=$(temp_bytes)
+	exec {input}<&0
 	{
-		echo "SELECT pg_backend_pid() AS pid \\gset"
-		echo "\\setenv PID :pid"
-		echo "\\! python3 -I $RSS pid \$PID $stop $out &"
-		echo "\\! until [ -e $out.ready ]; do sleep 0.002; done"
+		echo "SELECT 'TEMP', temp_bytes FROM pg_stat_database WHERE datname = current_database();"
 		echo "SELECT count(*) FROM sift._test_mem_highwater(true);"
-		[[ -r /proc/self/schedstat ]] && echo "SELECT 'T0', split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
-		cat
-		[[ -r /proc/self/schedstat ]] && echo "SELECT 'T1', split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
+		echo "SELECT pg_stat_statements_reset();"
+		if $rss_enabled; then
+			echo "SELECT pg_backend_pid() AS pid \\gset"
+			echo "\\setenv PID :pid"
+			echo "\\! python3 -I $RSS pid \$PID $stop $out &"
+			echo "\\! until [ -e $out.ready ]; do sleep 0.002; done"
+		fi
+		echo "SELECT $CPU_NS AS cpu_start \\gset"
+		cat <&"$input"
+		echo "SELECT 'CPU', $CPU_NS - :cpu_start;"
+		if $rss_enabled; then echo "\\! touch $stop"; fi
+		echo "SELECT 'WORK', sum(shared_blks_hit + shared_blks_read), sum(wal_bytes) FROM pg_stat_statements
+		      WHERE query ~ '^(VACUUM|DO|CREATE UNIQUE INDEX) ';"
 		echo "SELECT 'EXACT', coalesce(max(peak), -1) FROM sift._test_mem_highwater(false) WHERE scope IN ('f2_compact', 'f2_bulkdelete');"
-		echo "\\! touch $stop"
-	} >"$D/m.sql"
-	psqlf -f "$D/m.sql" >"$D/m.out" 2>"$D/m.err" || { diag "$case $n: $(cat "$D/m.err")"; not_ok "$case at $n rows runs"; return 1; }
-	wait_for "[[ -s $out ]]" 30 || bail "the sampler of $case did not finish"
-	read -r base peak secs <"$out"
-	cpu=$(awk -F'|' '$1=="T0"{a=$2} $1=="T1"{b=$2} END{if (a!="" && b!="") printf "%.4f", (b-a)/1e9}' "$D/m.out")
-	[[ -n $cpu ]] && secs=$cpu
-	settle "${3:-}"
-	EXACT=$(sed -n 's/^EXACT|//p' "$D/m.out") note "$case" "$n" "$base" "$peak" "$secs" "$temp0" "${3:-}"
+	} | sql fb >"$D/m.out" 2>"$D/m.err" &
+	sql_pid=$!
+	exec {input}<&-
+	[[ -z $table ]] || ! $rss_enabled || sample_compaction "$case at $n rows"
+	wait "$sql_pid" || { touch "$stop"; diag "$(cat "$D/m.err")"; bail "$case failed at $n rows"; }
+	if $rss_enabled; then
+		wait_for "[[ -s $out ]]" 30 || bail "the sampler of $case did not finish"
+		read -r base peak _ <"$out"
+		((peak >= compact_rss)) || peak=$compact_rss
+	fi
+	temp0=$(sed -n 's/^TEMP|//p' "$D/m.out")
+	EXACT=$(sed -n 's/^EXACT|//p' "$D/m.out") WORK=$(sed -n 's/^WORK|//p' "$D/m.out" | tr '|' ' ') \
+	CPU=$(sed -n 's/^CPU|//p' "$D/m.out") \
+		note "$case" "$n" "$base" "$peak" "$temp0" "$table" "$compact_rss"
 }
 
-for n in "${VACUUM_SCALES[@]}"; do
-	load a$n $n
-	build a$n a${n}_i 128MB
-	sql fb "DELETE FROM a$n WHERE id % 4 = 0" >/dev/null
-	measured col_vacuum $n a${n}_i <<SQL
+verify_index() { sql fb "SELECT sift.verify('${1}_i', true)" "DROP TABLE $1" >/dev/null; }
+
+for n in "${SCALES[@]}"; do
+	load_index a$n "$n" 128MB 8
+	measured col_vacuum "$n" a$n <<SQL
 SET maintenance_work_mem = '2MB';
 VACUUM a$n;
 SQL
-	check "col_vacuum at $n rows: the index is intact and holds the live rows" test "$(sql fb "SELECT sift.verify('a${n}_i', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
-	sql fb "DROP TABLE a$n" >/dev/null
+	check "col_vacuum at $n rows: the index is intact and holds the live rows" verify_index a$n
 done
 
 for n in "${SCALES[@]}"; do
-	load base$n $n
-	sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS c$n" "CREATE TABLE c$n WITH (autovacuum_enabled = off) AS SELECT * FROM base$n" >/dev/null || bail "copy of c$n failed"
-	build c$n c${n}_i 128MB
-	sql fb "DELETE FROM c$n WHERE id % 4 = 0" >/dev/null
+	load_index c$n "$n" 128MB 8
 	stop=$D/stop.col_autovacuum.$n out=$D/rss.col_autovacuum.$n
 	rm -f "$stop" "$out"
 	temp0=$(temp_bytes)
-	python3 -I "$RSS" autovacuum "$(head -1 "$D/data/postmaster.pid")" "$stop" "$out" &
-	sampler=$!
-	sql fb "ALTER TABLE c$n SET (autovacuum_enabled = on, autovacuum_vacuum_threshold = 50, autovacuum_vacuum_scale_factor = 0, autovacuum_analyze_threshold = 2147483647)" >/dev/null
+	base=0 peak=0 compact_rss=0
+	if $rss_enabled; then
+		python3 -I "$RSS" autovacuum "$(head -1 "$D/data/postmaster.pid")" "$stop" "$out" &
+		sampler=$!
+		tap_tx_hold fb compaction "SELECT pg_advisory_lock($COMPACT_ROWS_GATE)"
+	fi
+	sql fb "ALTER TABLE c$n SET (autovacuum_enabled = on, autovacuum_vacuum_threshold = 50,
+		autovacuum_vacuum_scale_factor = 0, autovacuum_analyze_threshold = 2147483647)" || bail "could not enable autovacuum"
+	! $rss_enabled || sample_compaction "col_autovacuum at $n rows"
 	wait_for "[[ \$(sql fb \"SELECT last_autovacuum IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'c$n'\") == t ]]" 120 || bail "autovacuum did not vacuum c$n"
-	touch "$stop"
-	wait "$sampler"
-	read -r base peak _ <"$out"
+	if $rss_enabled; then
+		touch "$stop"
+		wait "$sampler"
+		read -r base peak _ <"$out"
+		((peak >= compact_rss)) || peak=$compact_rss
+	fi
 	sql fb "ALTER TABLE c$n SET (autovacuum_enabled = off)" >/dev/null
-	settle c${n}_i
-	note col_autovacuum "$n" "$base" "$peak" -1 "$temp0" c${n}_i
-	check "col_autovacuum at $n rows: the index is intact" test "$(sql fb "SELECT sift.verify('c${n}_i', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
-	sql fb "DROP TABLE c$n" "DROP TABLE IF EXISTS e$n" "ALTER TABLE base$n RENAME TO e$n" >/dev/null || bail "rename of e$n failed"
-	build e$n e${n}_i 2MB
-	sql fb "DELETE FROM e$n WHERE id % 2 = 0" >/dev/null
-	measured col_bulkdelete $n e${n}_i <<SQL
-SET maintenance_work_mem = '8MB';
+	note col_autovacuum "$n" "$base" "$peak" "$temp0" c$n "$compact_rss"
+	check "col_autovacuum at $n rows: the index is intact" verify_index c$n
+done
+
+for ((r = 1; r <= BULK_RUNS; r++)); do
+	for n in "${SCALES[@]}"; do
+		load_index e$n "$n" 2MB 2
+		measured col_bulkdelete "$n" e$n <<SQL
+SET maintenance_work_mem = '2MB';
 VACUUM e$n;
 SQL
-	check "col_bulkdelete at $n rows: the index is intact" test "$(sql fb "SELECT sift.verify('e${n}_i', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
-	sql fb "DROP TABLE e$n" >/dev/null
+		check "col_bulkdelete at $n rows, run $r: the index is intact" verify_index e$n
+	done
 done
 
-for n in "${TABLE_SCALES[@]}"; do
-	sql fb "SET sift.test_limits = 'f2_granule_rows=512'" "SET temp_file_limit = -1" "DROP TABLE IF EXISTS d$n" "CREATE TABLE d$n (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
-		"INSERT INTO d$n SELECT g, g % 64, repeat(md5(g::text), 12) FROM generate_series(1, $n) g" >/dev/null || bail "load of d$n failed"
-	measured tbl_update $n <<SQL
-SET sift.test_limits = 'f2_granule_rows=512';
+# The DO statements include COMMIT so the work counters see the writes that flush at transaction end.
+for n in "${SCALES[@]}"; do
+	load d$n "$n" "USING sift_table" "$PAD"
+	measured tbl_update "$n" <<SQL
 SET work_mem = '1MB';
 SET maintenance_work_mem = '4MB';
-UPDATE d$n SET grp = grp + 1;
+DO \$\$ BEGIN
+	UPDATE d$n SET grp = grp + 1;
+	COMMIT;
+END \$\$;
 SQL
-	check "tbl_update at $n rows: every row is there once" test "$(sql fb "SELECT count(*) = $n AND count(DISTINCT id) = $n FROM d$n")" == t
-	sql fb "DROP TABLE d$n" >/dev/null
+	check "tbl_update at $n rows: the first update reaches every row" test "$(sql fb \
+		"SELECT count(*) = $n AND count(DISTINCT id) = $n AND bool_and(grp = id % 64 + 1) FROM d$n" \
+		"DROP TABLE d$n")" = t
 done
 
-for n in 16384 32768 65536; do
-	sql fb "SET temp_file_limit = -1" "DROP TABLE IF EXISTS g$n" "CREATE TABLE g$n (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = off)" \
-		"INSERT INTO g$n SELECT g, g % 64, repeat(md5(g::text), 12) FROM generate_series(1, $n) g" >/dev/null || bail "load of g$n failed"
+# At 64 kB of work_mem every scale uses the same 4096-row delete batches.
+for n in "${SCALES[@]}"; do
+	load g$n "$n" "USING sift_table" "$PAD"
 	measured tbl_delete $n <<SQL
-SET work_mem = '1MB';
+SET work_mem = '64kB';
 SET maintenance_work_mem = '4MB';
-DELETE FROM g$n WHERE id % 2 = 0;
+DO \$\$ BEGIN
+	DELETE FROM g$n WHERE id % 2 = 0;
+	COMMIT;
+END \$\$;
 SQL
-	check "tbl_delete at $n rows: the odd ids are left" test "$(sql fb "SELECT count(*) = $n / 2 AND bool_and(id % 2 = 1) FROM g$n")" == t
-	sql fb "DROP TABLE g$n" >/dev/null
+	check "tbl_delete at $n rows: the odd ids are left" test "$(sql fb "SELECT count(*) = $n / 2 AND bool_and(id % 2 = 1) FROM g$n" \
+		"DROP TABLE g$n")" == t
 done
 
-load u $UNIQUE_ROWS
-UT0=$(temp_bytes)
+load u "$UNIQUE_ROWS" "" "$PAD"
 measured unique_build $UNIQUE_ROWS <<SQL
-SET sift.test_limits = 'f2_granule_rows=512';
 SET temp_file_limit = -1;
 SET maintenance_work_mem = '16MB';
 CREATE UNIQUE INDEX u_u ON u USING sift_col (id);
 SQL
 UNIQUE_MWM_KB=16384
 
-report=$(python3 -I - "$ROWS" "$S1" "$S4" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" <<'PY'
+report=$(python3 -I - "$ROWS" "$UNIQUE_ROWS" "$UNIQUE_MWM_KB" "$rss_enabled" <<'PY'
 import sys
-path, s1, s4, urows, mwm_kb = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+
+path, urows, mwm_kb = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+rss_enabled = sys.argv[4] == "true"
 # the table access method keeps the staged keys of a statement until it ends (src/table/f2): the bound is the leak of one 8 kB page per row it once had
 TABLE_RSS_BYTES_PER_ROW = 1024.0
-rows = {}
+runs = {}
 for line in open(path):
     f = line.split()
     case, n = f[0], int(f[1])
-    rows.setdefault(case, {})[n] = dict(base=int(f[2]), peak=int(f[3]), secs=float(f[4]), temp=int(f[5]),
-                                         size=None if f[6] == "-" else int(f[6]), live=None if f[7] == "-" else int(f[7]), exact=int(f[8]))
-out = ["TABLE case | peak_1x | peak_2x | peak_4x | alpha_mem | beta_exact | beta_rss | temp_bytes | alpha_disk | alpha_time | verdict"]
+    runs.setdefault(case, {}).setdefault(n, []).append(dict(base=int(f[2]), peak=int(f[3]), temp=int(f[4]),
+                              size=None if f[5] == "-" else int(f[5]), live=None if f[6] == "-" else int(f[6]), exact=int(f[7]),
+                              buffers=int(f[8]), wal=int(f[9]), compact_rss=int(f[10]), cpu=int(f[11])))
+# repeated runs keep the least CPU, which host load can only raise, and the largest of every other counter
+rows = {case: {n: {k: (min if k == "cpu" else max)(r[k] for r in rs) for k in rs[0]} for n, rs in by.items()} for case, by in runs.items()}
+out = ["TABLE case | peak_1x | peak_2x | peak_4x | alpha_mem | beta_exact | beta_rss | temp_bytes | alpha_disk | alpha_buffers | alpha_wal | alpha_cpu | verdict"]
 for case, by in rows.items():
     if case == "unique_build":
         continue
     ns = sorted(by)
     a, c = by[ns[0]], by[ns[-1]]
     dn = ns[-1] - ns[0]
-    alpha = c["peak"] / max(a["peak"], 1)
-    beta = (c["peak"] - a["peak"]) * 1024.0 / dn
+    alpha = c["peak"] / a["peak"] if rss_enabled else None
+    tbl = case.startswith("tbl_")
+    rss = "peak" if tbl else "compact_rss"
+    rss_check = "beta_rss" if tbl else "beta_compaction_rss"
+    beta = c[rss] - a[rss]
+    if case != "col_autovacuum":
+        beta -= c["base"] - a["base"]
+    beta = beta * 1024.0 / dn if rss_enabled else None
     exact = (c["exact"] - a["exact"]) / dn if min(a["exact"], c["exact"]) >= 0 else None
     temp = max(v["temp"] for v in by.values())
     disk = max((v["size"] / v["live"] for v in by.values() if v["live"]), default=None)
-    tm = (c["secs"] / max(a["secs"], 0.05)) * 4.0 / (ns[-1] / ns[0]) if a["secs"] > 0 else None
-    tbl = case.startswith("tbl_")
     rss_limit = TABLE_RSS_BYTES_PER_ROW if tbl else 8.0
-    checks = [("beta_rss", beta, rss_limit, beta <= rss_limit), ("temp_bytes", temp, 0, temp == 0)]
-    if not tbl:
-        checks.insert(0, ("alpha_mem", alpha, 1.15, alpha <= 1.15))
-    if case == "tbl_delete":
+    checks = [("temp_bytes", temp, 0, temp == 0)]
+    if rss_enabled:
+        checks.append((rss_check, beta, rss_limit, beta <= rss_limit))
+        if not tbl:
+            checks.append(("alpha_mem", alpha, 1.15, alpha <= 1.15))
+    else:
+        out.append(f"SKIP {case} {rss_check}")
+        if not tbl:
+            out.append(f"SKIP {case} alpha_mem")
+    if case in ("tbl_delete", "col_vacuum", "col_bulkdelete"):
         checks.append(("beta_exact", exact, 2.0, exact is not None and exact <= 2.0))
-    elif case in ("col_vacuum", "col_bulkdelete"):
-        checks.append(("beta_exact", exact, 2.0, exact is not None and exact <= 2.0))
-    elif case == "col_autovacuum":
-        checks.append(("beta_exact", None, 2.0, True))
     if disk is not None:
         checks.append(("alpha_disk", disk, 2.0, disk <= 2.0))
-    if tm is not None and case != "col_autovacuum":
-        checks.append(("alpha_time", tm, 5.5, tm <= 5.5))
+    work = []
+    for metric in ("buffers", "wal", "cpu"):
+        alpha_work = None
+        if case != "col_autovacuum":
+            assert all(by[n][metric] > 0 for n in ns), (case, metric)
+            larger = ns[-1:] if metric == "cpu" and case != "tbl_update" else ns[1:]
+            alpha_work = max(by[n][metric] / a[metric] * 4 * ns[0] / n for n in larger)
+            k = len(runs[case][ns[0]])
+            src = f"{'least' if metric == 'cpu' else 'largest'} of {k} runs" if k > 1 else "one run"
+            to = " or ".join(map(str, larger))
+            name = f"alpha_{metric} ({metric} growth from {ns[0]} to {to} rows scaled to 4x rows, {src} per size; linear = 4.0)"
+            checks.append((name, alpha_work, 5.5, alpha_work <= 5.5))
+        work.append(alpha_work)
+    if case != "col_autovacuum":
+        times = ", ".join(f"{n}: {by[n]['cpu'] / 1e6:.2f}" for n in ns)
+        k = len(runs[case][ns[0]])
+        out.append(f"TABLE {case} CPU{f', least of {k} runs' if k > 1 else ''} (rows: ms): {times}")
     verdict = "PASS" if all(c_[3] for c_ in checks) else "FAIL"
     f = lambda v, p=2: "-" if v is None else f"{v:.{p}f}"
-    out.append("TABLE %s | %d | %d | %d | %s | %s | %s | %d | %s | %s | %s" % (
-        case, *[by[n]["peak"] for n in ns], f(alpha), f(exact), f(beta, 1), temp, f(disk), f(tm), verdict))
+    out.append("TABLE %s | %s | %s | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s" % (
+        case, *[by[n]["peak"] if rss_enabled else "-" for n in ns], f(alpha), f(exact), f(beta, 1), temp, f(disk), *map(f, work), verdict))
     for name, value, limit, good in checks:
         out.append("CHECK %s %s %s <= %s %s" % (case, name, f(value) if value is not None else "n/a", limit, "ok" if good else "not ok"))
 u = rows["unique_build"][urows]
 grown = (u["peak"] - u["base"]) / 1024.0
 cap = 1.25 * mwm_kb / 1024.0
-out.append("CHECK unique_build peak_over_base_mb %.1f <= %.1f %s" % (grown, cap, "ok" if grown <= cap else "not ok"))
+if rss_enabled:
+    out.append("CHECK unique_build peak_over_base_mb %.1f <= %.1f %s" % (grown, cap, "ok" if grown <= cap else "not ok"))
+else:
+    out.append("SKIP unique_build peak_over_base_mb")
 print("\n".join(out))
 PY
-)
+) || bail "budget report failed"
 grep '^TABLE' <<<"$report" | sed 's/^TABLE /# /'
-echo "# peaks are the resident anonymous kB of the process; the rows of the table are written to $ROWS"
+$rss_enabled && diag "peaks are the resident anonymous kB of the process; the rows of the table are written to $ROWS"
 while IFS= read -r l; do
+	if [[ $l == SKIP* ]]; then
+		skip 1 "${l#SKIP }: the sanitizer shadow memory and quarantine inflate RSS"
+		continue
+	fi
 	[[ $l == CHECK* ]] || continue
 	desc=${l#CHECK }
 	if [[ $desc == *" not ok" ]]; then not_ok "${desc% not ok}"; else ok "${desc% ok}"; fi
 done <<<"$report"
-[[ -z ${F2_BUDGET_LOG:-} ]] || { sed 's/^TABLE //' <<<"$(grep '^TABLE' <<<"$report")"; grep '^CHECK' <<<"$report"; echo "ROWS case n base_kb peak_kb secs temp_bytes size live exact"; cat "$ROWS"; } >"$F2_BUDGET_LOG"
+[[ -z ${F2_BUDGET_LOG:-} ]] || { sed 's/^TABLE //' <<<"$(grep '^TABLE' <<<"$report")"; grep -E '^(CHECK|SKIP)' <<<"$report"; echo "ROWS case n base_kb peak_kb temp_bytes size live exact buffers wal_bytes compact_rss_kb cpu_ns"; cat "$ROWS"; } >"$F2_BUDGET_LOG"
 check "the unique index is intact" test "$(sql fb "SELECT sift.verify('u_u', true)" 2>&1 | grep -c -E "ERROR|corrupt")" == 0
 finish

@@ -442,6 +442,8 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		MemoryContextSwitchTo(old);
 		Size freed = granule_cx->mem_allocated - SIFT_MEM_INIT_BLOCK;
 
+		if (g + 1 == in->g_hi)
+			SIFT_F2_GATE(SIFT_F2_GATE_COMPACT_ROWS);
 		MemoryContextReset(granule_cx);
 		sift_mem_release_os(freed);
 		merge->done[input] = g + 1 == in->g_hi;

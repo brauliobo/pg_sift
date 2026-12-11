@@ -20,8 +20,8 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_POINT_DELETE	37
 #define SIFT_F2_GATE_CD_LOG		38
 #define SIFT_F2_GATE_LOCATE_META	39
-#define SIFT_F2_GATE_COMBINE	40	/* a combiner leader took its queue lock, before it detaches the batch */
-#define SIFT_F2_GATE_SCOPE_LOOKUP	41
+#define SIFT_F2_GATE_COMBINE	65	/* a combiner leader took its queue lock, before it detaches the batch */
+#define SIFT_F2_GATE_SCOPE_LOOKUP	66
 #define SIFT_F2_GATE_KLL_VIEW	42	/* a quantile reader took its view of the manifest and has not read the parts */
 #define SIFT_F2_GATE_SCOPE_DELTAS	43	/* routing has a manifest version and is about to check the deltas */
 #define SIFT_F2_GATE_VALIDATE_MOVED	44	/* a concurrent validation found no row written at a candidate's address, before it looks for one moved there */
@@ -43,12 +43,13 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_TAIL_SHRINK	25	/* a tail pass has yet to touch the allocator or take its cut lock */
 #define SIFT_F2_GATE_HOT_FLUSH_PREPARE 27	/* a budgeted hot slab flush reads and encodes its candidate with writers unpaused */
 #define SIFT_F2_GATE_SCOPE_EM	24	/* a scope build opened the output file for entity-month spill compaction */
-#define SIFT_F2_GATE_HOT_FLUSH	25	/* a hot-dir flush sealed the new directory and released the partition lock while holding the slab-flush lock */
-#define SIFT_F2_GATE_HOT_SEAL	43	/* a hot-dir flush counted the slab it seals and has not committed the anchor that drains it */
-#define SIFT_F2_GATE_DEL_FINISH	26	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */
+#define SIFT_F2_GATE_HOT_FLUSH	62	/* a hot-dir flush sealed the new directory and released the partition lock while holding the slab-flush lock */
+#define SIFT_F2_GATE_HOT_SEAL	67	/* a hot-dir flush counted the slab it seals and has not committed the anchor that drains it */
+#define SIFT_F2_GATE_DEL_FINISH	63	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */
 #define SIFT_F2_GATE_PROJ_SCAN_REST	29	/* a projection sort scan opened its projection streams and has not started its remainder scan */
 
-#define SIFT_F2_GATE_VACUUM_COMPACTED	27
+#define SIFT_F2_GATE_COMPACT_ROWS	61
+#define SIFT_F2_GATE_VACUUM_COMPACTED	64
 #define SIFT_F2_GATE_VACUUM_BULK_SETTLED	28
 
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)

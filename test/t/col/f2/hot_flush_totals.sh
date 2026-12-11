@@ -51,17 +51,17 @@ SQL
 	) || bail "fixture failed"
 	check "$n: the index has a hot directory" test "$out" = t
 	append_rows 1 "$n" || bail "initial append failed"
-	tap_tx_hold main seal_gate 'SELECT pg_advisory_lock(8543)'
-	tap_tx_hold main flush_gate 'SELECT pg_advisory_lock(8525)'
+	tap_tx_hold main seal_gate 'SELECT pg_advisory_lock(8567)'
+	tap_tx_hold main flush_gate 'SELECT pg_advisory_lock(8562)'
 	sql main "SET sift.test_phase_gate = 8500" "SELECT sift._test_f2_slab_flush('events_idx', 1, NULL)" >"$D/flush.out" &
 	flush=$!
-	wait_for "gate_waits 8543" 60 || bail "flush did not reach its seal commit"
+	wait_for "gate_waits 8567" 60 || bail "flush did not reach its seal commit"
 	append_rows "$((n + 1))" "$((n + 64))" >/dev/null &
 	racer=$!
 	wait_for "appender_settled $racer" 10
 	tap_tx_release seal_gate
 	wait "$racer" || bail "append racing the seal failed"
-	wait_for "gate_waits 8525" 60 || bail "flush did not reach its flush gate"
+	wait_for "gate_waits 8562" 60 || bail "flush did not reach its flush gate"
 	read -r pp pr wp wr sp sr <<<"$(totals)"
 	check "$n: the seal publishes the rows of the slab it seals, not those appended as it commits ($pr published, $sr sealed, $wr walked)" \
 		test "$pr" = "$sr" -a "$sr" = "$n" -a "$wr" = "$((n + 64))"

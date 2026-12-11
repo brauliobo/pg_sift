@@ -140,7 +140,7 @@ sess_close bulk_vacuum
 check "cleanup settles the concurrent delete after the bulk pass" test "$(pending)" = 'recs=0 pages=0'
 
 sql fold "SET sift.async_maintenance = on" "SELECT sift._test_maint_enqueue('budget_idx', 2)" >/dev/null || bail "queue a fold before vacuum"
-tap_tx_hold fold vacuum_checked 'SELECT pg_advisory_lock(8227)'
+tap_tx_hold fold vacuum_checked 'SELECT pg_advisory_lock(8264)'
 sess_open fold vacuum
 sess_say vacuum 'SET sift.test_phase_gate = 8200; VACUUM (TRUNCATE FALSE) budget_rows; \echo vacuum-finished'
 tap_tx_wait_blocked fold || bail "vacuum did not finish checking the partitions"
