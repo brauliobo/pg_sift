@@ -42,11 +42,13 @@ static void
 bulkdelete_immutable(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats)
 {
 	MemoryContext segcx = sift_mem_allocset_create(CurrentMemoryContext, "sift bulkdelete segment");
+	MemoryContext old = MemoryContextSwitchTo(segcx);
 	SiftSegment *seg = sift_seg_open_once(index, e, segcx);
 
 	sift_vacuum_delay_point();
 	sift_seg_bulkdelete(seg, cb, cb_state, stats);
 	sift_seg_close(seg);
+	MemoryContextSwitchTo(old);
 	MemoryContextDelete(segcx);
 }
 
