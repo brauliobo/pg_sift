@@ -3,6 +3,7 @@
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET sift.test_create_format1 = off;
+SET sift.on_corruption = error;
 CREATE FUNCTION dec_row_pack(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_row_pack' LANGUAGE C STRICT;
 CREATE FUNCTION dec_row_pack_check(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_row_pack_check' LANGUAGE C STRICT;
 CREATE FUNCTION dec_blob(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_blob' LANGUAGE C STRICT;

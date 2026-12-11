@@ -3,6 +3,7 @@
 SET client_min_messages = warning;
 \set VERBOSITY terse
 SET sift.test_create_format1 = off;
+SET sift.on_corruption = error;
 CREATE FUNCTION dec_row_pack(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_row_pack' LANGUAGE C STRICT;
 CREATE FUNCTION dec_row_pack_check(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_row_pack_check' LANGUAGE C STRICT;
 CREATE FUNCTION dec_blob(regclass, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_dec_blob' LANGUAGE C STRICT;
@@ -55,10 +56,10 @@ SELECT m, dec_tid_hash('dec_idx', m) FROM generate_series(0, 2) m ORDER BY m;
 
 -- the pre-aggregates: a part of 2^32 - 1 granules has no table of them that fits a 32-bit count
 SELECT m, dec_preagg('dec_idx', m) FROM generate_series(0, 1) m ORDER BY m;
- m |                      dec_preagg                      
----+------------------------------------------------------
+ m |                     dec_preagg                     
+---+----------------------------------------------------
  0 | ok
- 1 | XX002 sift index "dec_idx" segment 1029 is corrupted
+ 1 | XX002 sift index "dec_idx" segment 12 is corrupted
 (2 rows)
 
 -- the sort columns that the schema of a part records fit the spec of the index

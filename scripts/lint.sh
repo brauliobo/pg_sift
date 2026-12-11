@@ -119,6 +119,7 @@ CHECKS+=(
 	'polling	scripts/check/polling.sh --selftest && scripts/check/polling.sh'
 	'threads	scripts/check/threads.sh --selftest && scripts/check/threads.sh'
 	'pipefail-grep	scripts/check/pipefail-grep.sh --selftest && scripts/check/pipefail-grep.sh'
+	'corrupt-gen	scripts/check/corrupt-gen.sh --selftest && scripts/check/corrupt-gen.sh'
 	'pg-bare	scripts/check/pg-bare.sh --selftest && scripts/check/pg-bare.sh'
 	'scaling-triggers	scripts/check/scaling-triggers.sh'
 	'perf-select	python3 -I scripts/test/perf-select.py'

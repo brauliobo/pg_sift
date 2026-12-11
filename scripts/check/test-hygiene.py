@@ -9,6 +9,7 @@ Manifests (no PostgreSQL, no build):
   - every TESTING_REGRESS line of scripts/build/testing-regress{.mk,/*.mk} names a test (or a pattern with %) that test/sql has;
   - scripts/weights-*.tsv, scratch.tsv name no job twice (the loader keeps the last row, so the first one lied);
   - a regression test never sorts by a constant (`ORDER BY 1::text` casts the number 1, it names no column): its rows come out in scan order;
+  - a psql table header in test/expected is as wide as the dashes under it: psql pads a centered header with trailing spaces, and the test diffs byte for byte;
   - the output of a plain EXPLAIN in an expected file shows no SubPlan N or InitPlan N: PostgreSQL 19 names and numbers them per kind (SubPlan any_1, InitPlan expr_1),
     so the test reads the plan through regexp_replace(..., 'SubPlan ([a-z]+_)?\\d+', 'SubPlan', 'g') (InitPlan alike), or an alternate NAME_N.out holds the other spelling;
   - a `# tap: pooled` shell test (test/t) that runs CREATE DATABASE pins no sift. setting in node_init: the pool sets it on the database of the node alone, never on the ones the test creates.
@@ -30,6 +31,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARNESS_DIRS = ['test/corpus', 'test/col', 'test/plan', 'test/fuzz', 'test/matrix', 'scripts/load']
@@ -188,6 +190,26 @@ def check_plan_labels(root):
     return errs
 
 
+TABLE_RULE = re.compile(r'^-+(\+-+)*$')
+
+
+def display_width(text):
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in text)
+
+
+def check_table_headers(root):
+    errs = []
+    for r, _, files in os.walk(os.path.join(root, 'test/expected')):
+        for f in sorted(x for x in files if x.endswith('.out')):
+            path = os.path.join(r, f)
+            with open(path, encoding='utf-8', errors='replace') as fh:
+                lines = fh.read().split('\n')
+            errs += [f"{os.path.relpath(path, root)}:{n}: the header is {display_width(head)} columns wide and the rule under it {len(rule)}: psql pads "
+                     "the header with trailing spaces, keep the bytes the test prints" for n, (head, rule) in enumerate(zip(lines, lines[1:]), 1)
+                     if rule != '--' and TABLE_RULE.match(rule) and head and not TABLE_RULE.match(head) and display_width(head) != len(rule)]
+    return errs
+
+
 def harness_files(root):
     out = [f for f in HARNESS_FILES if os.path.isfile(os.path.join(root, f))]
     for d in HARNESS_DIRS:
@@ -228,7 +250,7 @@ def check_harnesses(root, strict):
 
 def run(root, strict):
     tests = sql_tests(root)
-    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_plan_labels(root)
+    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_plan_labels(root) + check_table_headers(root)
     h_errs, notes = check_harnesses(root, strict)
     return errs + h_errs, notes
 
@@ -313,6 +335,10 @@ def selftest():
         ('an EXPLAIN that fails ends the plan', {'test/expected/a.out': 'EXPLAIN SELECT x;\nERROR:  column "x" does not exist\nSELECT 1;\n SubPlan 1\n'}, False, {}, []),
         ('a normalized plan is fine', {'test/expected/a.out': "SELECT regexp_replace(l, 'SubPlan ([a-z]+_)?\\d+', 'SubPlan', 'g') FROM p();\n SubPlan\n(1 row)\n"}, False, {}, []),
         ('a plan with an alternate is fine', {'test/expected/a.out': 'EXPLAIN SELECT 1;\n   SubPlan 1\n(1 row)\n', 'test/expected/a_1.out': 'EXPLAIN SELECT 1;\n   SubPlan any_1\n(1 row)\n'}, False, {}, []),
+        ('a header that lost its trailing spaces', {'test/expected/a.out': 'SELECT 1 AS m, 2 AS long_name;\n m | long_name\n---+-----------\n 1 |         2\n'}, False, {},
+         ['test/expected/a.out:2: the header is 14 columns wide and the rule under it 15']),
+        ('a wide or combining header is measured in columns', {'test/expected/a.out': ' \u540d\u524d \n------\n x\n e\u0301 \n---\n'}, False, {}, []),
+        ('a padded header is fine', {'test/expected/a.out': ' m |   x   \n---+-------\n 1 | value\n-- a comment\n--\n'}, False, {}, []),
         ('a test named NAME_N is no alternate', {'test/sql/a_2.sql': '', 'test/expected/a.out': '', 'test/expected/a_2.out': 'EXPLAIN SELECT 1;\n   SubPlan 1\n(1 row)\n'}, False, {},
          ['test/expected/a_2.out:2: a plain EXPLAIN shows SubPlan 1']),
         ('an exact spaced aggregate in a text plan', {'test/plan/run.sql': "p LIKE '%Custom Scan (Sift Aggregate)%'\n"}, False, {},

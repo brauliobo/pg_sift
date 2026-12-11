@@ -46,7 +46,9 @@ old_verify_fns() {
 			EXCEPTION WHEN OTHERS THEN RETURN NEXT r::text || ' ' || SQLERRM; END; END LOOP; END \$f\$" >/dev/null
 }
 # on_older_library NODE: the node runs a library older than this tree's over a catalog that has compat_old
-on_older_library() { [[ ${NODE_ROOT[$1]:-$newroot} != "$newroot" && $(sql "$1" "SELECT to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL") == t ]]; }
+on_older_library() {
+	[[ ${NODE_ROOT[$1]:-$newroot} != "$newroot" && $("${2:-sql}" "$1" "SELECT to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL") == t ]]
+}
 old_problem_sql() { echo "SELECT p FROM compat_old.check_rows($1) p"; }
 problem_sql() { echo "SELECT c.index::text || ' ' || c.problem || ' ' || coalesce(c.detail, '') FROM unnest($1) u, LATERAL sift.check(u) c"; }
 relations() { printf -v "$1" 'coalesce((SELECT array_agg(inhrelid::regclass) FROM pg_inherits WHERE inhparent = %s::regclass), ARRAY[%s::regclass])' "$2" "$2"; }
@@ -61,19 +63,14 @@ sound_all() {
 	[[ -z $out ]]
 }
 compat_statements() {
-	local mode=$1 older=$2 o kind ix q p rels
+	local mode=$1 verify=$2 o kind ix q p rels
 	printf '%s\n' '\set ON_ERROR_STOP off'
 	if [[ $mode == check || $mode == restore ]]; then
-		printf 'SELECT %s AS compat_old \\gset\n' "$older"
 		for o in "${OBJECTS[@]}"; do
 			IFS='|' read -r kind ix q p <<<"$o"
 			[[ " ${REFUSED_KINDS:-} " != *" $kind "* ]] || continue
 			relations rels "'$ix'"
-			printf '\\echo compat_verify_%s\n\\if :compat_old\n' "$kind"
-			old_problem_sql "$rels"
-			printf ';\n\\else\n'
-			problem_sql "$rels"
-			printf ';\n\\endif\n'
+			printf '\\echo compat_verify_%s\n%s;\n' "$kind" "$("$verify" "$rels")"
 		done
 	fi
 	printf '%s\n' '\echo compat_setup'
@@ -87,8 +84,8 @@ compat_statements() {
 }
 compat_collect() {
 	local -n result=$1
-	local mode=$2 node=$3 runner=${4:-sql} older=false line key=setup
-	if [[ ${NODE_ROOT[$node]:-$newroot} != "$newroot" ]]; then older="to_regprocedure('compat_old.check_rows(regclass[])') IS NOT NULL"; fi
+	local mode=$2 node=$3 runner=${4:-sql} verify=problem_sql line key=setup
+	if [[ $mode == check || $mode == restore ]] && on_older_library "$node" "$runner"; then verify=old_problem_sql; fi
 	while IFS= read -r line; do
 		if [[ $line == compat_setup ]]; then
 			key=setup
@@ -97,7 +94,7 @@ compat_collect() {
 		else
 			result[$key]+="$line "
 		fi
-	done < <(compat_statements "$mode" "$older" | "$runner" "$node" 2>&1)
+	done < <(compat_statements "$mode" "$verify" | "$runner" "$node" 2>&1)
 }
 compat() { # DIRECTION VARIANT NODE [report] [ANSWERS]: one COMPAT line per kind, with optional captured answers
 	local dir=$1 var=$2 n=$3 o kind ix q p ok got want
