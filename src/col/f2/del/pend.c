@@ -9,6 +9,7 @@
 
 #include "col/granule/granule.h"
 #include "col/f2/del/pend.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/vm_xlog.h"
 #include "core/f2/walk.h"
@@ -553,7 +554,7 @@ write_chain_pages(Relation rel, uint64 part_id, const SiftPartitionEntry *entry,
 		else
 			sift_uncommitted_guard_abort_quiet(guard);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	pfree(guard);
@@ -621,7 +622,7 @@ extend_chain(Relation rel, uint64 part_id, const SiftPartitionEntry *entry, cons
 		}
 		sift_fsm_note_orphans(&rel->rd_locator);
 		pfree(x);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	pfree(x);

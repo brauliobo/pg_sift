@@ -15,6 +15,7 @@
 #include "col/f2/tid/hash.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/hash.h"
 #include "core/horizon.h"
@@ -876,7 +877,7 @@ done:
 		}
 		sift_uncommitted_guard_finish(&guard, v_committed);
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	sift_uncommitted_guard_disarm(&guard);
@@ -916,7 +917,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 		if (hold.part_locked)
 			sift_manifest_lock_pair(rel, part_id, part_id, false);
 		sift_uncommitted_guard_finish(&guard, committed);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (hold.reading)

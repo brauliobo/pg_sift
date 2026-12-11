@@ -12,6 +12,7 @@
 
 #include "col/f2/tier/curlabi.h"
 #include "col/f2/tier/int.h"
+#include "core/errctx.h"
 #include "core/waits.h"
 
 struct SiftCurl
@@ -461,7 +462,7 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 	held = batch_held(items, n);
 	pfree(items);
 	if (held != NULL)
-		ReThrowError(held);
+		sift_error_rethrow(held);
 	CHECK_FOR_INTERRUPTS();
 	if (rc != 0)
 		return sift_tier_fail(err, SIFT_TIER_E_IO, "a batched range transfer failed");
@@ -502,7 +503,7 @@ perform_once(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err, bool *again, long *r
 	*retry_after_s = x.retry_after_s;
 	*again = (rc == SC_OK && transient_status(status)) || transient_error(rc);
 	if (x.held != NULL)
-		ReThrowError(x.held);
+		sift_error_rethrow(x.held);
 	if (rc == SC_ABORTED_BY_CALLBACK)
 	{
 		CHECK_FOR_INTERRUPTS();

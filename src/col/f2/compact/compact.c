@@ -938,7 +938,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 			sift_fsm_note_orphans(&rel->rd_locator);
 		}
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	SIFT_COMPACT_NOTE(res, action == SIFT_COMPACT_JOIN_ONLY, done);

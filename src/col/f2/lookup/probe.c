@@ -23,6 +23,7 @@
 #include "col/f2/lookup/cache.h"
 #include "core/catname.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/subxact.h"
 
 #define LOOKUP_CACHE_MAX_ENTRIES 262144
@@ -694,7 +695,7 @@ lookup_btree_candidate(const SiftListLookupResolved *r, Snapshot snap, Relation 
 	if (e == NULL)
 		return eval.matched;
 	if (!sift_list_lookup_prepare_error(e->sqlerrcode))
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	FreeErrorData(e);
 	return false;
 }

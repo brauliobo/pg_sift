@@ -7,6 +7,7 @@
 #include "storage/fd.h"
 
 #include "core/cmp.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 #include "col/f2/cube/emit_stream.h"
@@ -453,7 +454,7 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 		ErrorData  *e = sift_error_take(cx);
 
 		sift_scpool_close_unwind(coal_pool);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	pfree(coal_pool);
@@ -934,7 +935,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		sift_emit_stream_abort(st);
 		sift_scpool_close_unwind(em_pool);
 		sift_scope_build_abort(b);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	pfree(em_pool);

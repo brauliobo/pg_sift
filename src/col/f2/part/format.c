@@ -10,6 +10,7 @@
 #include "col/f2/part/wide.h"
 #include "col/granule/granule.h"
 #include "core/dispatch.h"
+#include "core/errctx.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/extent.h"
@@ -108,7 +109,7 @@ write_stream(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, SiftS
 			ErrorData  *err = sift_error_take(cx);
 
 			sift_bulk_run_abort(run);
-			ReThrowError(err);
+			sift_error_rethrow(err);
 		}
 		PG_RE_THROW();
 	}
@@ -533,7 +534,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		if (taken > 0)
 			sift_fsm_note_orphans(&rel->rd_locator);
 		RESUME_INTERRUPTS();
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	PG_TRY();
@@ -568,7 +569,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		if (taken > 0)
 			sift_fsm_note_orphans(&rel->rd_locator);
 		RESUME_INTERRUPTS();
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 

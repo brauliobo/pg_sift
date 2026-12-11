@@ -7,6 +7,7 @@
 #include "col/compress.h"
 #include "core/compat.h"
 #include "core/damage.h"
+#include "core/errctx.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/fsm/fsm.h"
@@ -183,7 +184,7 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 		HOLD_INTERRUPTS();
 		sift_fsm_release_quiet(rel, ext, next, InvalidFullTransactionId);
 		RESUME_INTERRUPTS();
-		ReThrowError(err);
+		sift_error_rethrow(err);
 	}
 	PG_END_TRY();
 	pfree(w);

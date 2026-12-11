@@ -10,6 +10,7 @@
 #include "agg/vexpr/cal.h"
 #include "agg/vexpr/ext.h"
 #include "agg/vexpr/kern.h"
+#include "core/errctx.h"
 #include "core/fmv.h"
 
 typedef struct VMask
@@ -98,7 +99,7 @@ raise_fail(const Fail *f)
 		case E_TSRANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range"))); break;
 		case E_DATERANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp"))); break;
 		case E_SUBSTR: ereport(ERROR, (errcode(ERRCODE_SUBSTRING_ERROR), errmsg("negative substring length not allowed"))); break;
-		case E_HOST: ReThrowError(f->host); break;
+		case E_HOST: sift_error_rethrow(f->host); break;
 	}
 }
 

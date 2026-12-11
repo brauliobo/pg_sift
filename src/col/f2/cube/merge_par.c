@@ -22,6 +22,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/scope/lz4file.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/tempfile.h"
 
@@ -281,7 +282,7 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 
 			sift_emit_stream_abort(st);
 			sift_buffile_close_unwind(&f);
-			ReThrowError(e);
+			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);

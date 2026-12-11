@@ -20,6 +20,7 @@
 #include "col/f2/compact/compact.h"
 #include "core/compat.h"
 #include "core/crash_point.h"
+#include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
@@ -849,7 +850,7 @@ replace_chain(Relation rel, const SiftPartitionEntry *e, const Trail *t, const S
 
 		MemoryContextSwitchTo(old_cx); edata = CopyErrorData(); FlushErrorState();
 		sift_uncommitted_guard_finish(&guard, committed);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 }

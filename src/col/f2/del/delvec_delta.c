@@ -23,6 +23,7 @@
 #include "core/page_io.h"
 #include "core/popcount.h"
 #include "core/horizon.h"
+#include "core/tempfile.h"
 #include "core/xid_cache.h"
 #endif
 
@@ -819,13 +820,10 @@ folds_flush_try(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftP
 	}
 	PG_CATCH();
 	{
-		ErrorData  *edata;
+		ErrorData  *edata = sift_error_take(old_cx);
 
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
 		sift_uncommitted_guard_finish(guard, *committed);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 }

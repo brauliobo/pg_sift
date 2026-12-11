@@ -19,6 +19,7 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/meta.h"
 #include "core/crash_point.h"
+#include "core/errctx.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "core/limits.h"
@@ -142,7 +143,7 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		pfree(d);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	pfree(d);
@@ -647,7 +648,7 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 		edata = CopyErrorData();
 		FlushErrorState();
 		sift_mem_delete_release(scratch);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	cd->flushing = false;

@@ -6,6 +6,7 @@
 #include "core/host.h"
 
 #include "col/f2/part/format.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
 #include "core/f2/fsm/release_guard.h"
@@ -281,5 +282,5 @@ sift_uncommitted_guard_rethrow(SiftUncommittedGuard *g, bool committed)
 	edata = CopyErrorData();
 	FlushErrorState();
 	sift_uncommitted_guard_finish(g, committed);
-	ReThrowError(edata);
+	sift_error_rethrow(edata);
 }

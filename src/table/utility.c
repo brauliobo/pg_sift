@@ -40,6 +40,7 @@
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/derived.h"
+#include "core/errctx.h"
 #include "core/ops.h"
 #include "core/owner_sql.h"
 #include "table/dispatch.h"
@@ -939,7 +940,7 @@ tbl_utility_ddl(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 				session_locked = false;
 				undo_drop_rebind(&session);
 				RESUME_INTERRUPTS();
-				ReThrowError(error);
+				sift_error_rethrow(error);
 			}
 			PG_RE_THROW();
 		}

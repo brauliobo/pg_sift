@@ -11,6 +11,7 @@
 #include "col/compress.h"
 #include "col/f2/cube/ent_month_int.h"
 #include "core/cmp.h"
+#include "core/errctx.h"
 #include "core/hash.h"
 #include "core/f2/gate.h"
 #include "core/limits.h"
@@ -547,7 +548,7 @@ em_write_run(SiftEntityMonthAcc *a, uint32 first, MemoryContext cx)
 		ErrorData  *e = sift_error_take(cx);
 
 		sift_buffile_close_unwind(&w->run.f);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	pfree(w);

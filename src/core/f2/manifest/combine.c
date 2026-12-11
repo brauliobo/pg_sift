@@ -17,6 +17,7 @@
 
 #include "core/shm/dsmreg.h"
 #include "core/catname.h"
+#include "core/errctx.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
@@ -384,7 +385,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 			sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
 		pfree(created);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (c->committed != NULL)
@@ -474,7 +475,7 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 		HOLD_INTERRUPTS();
 		sift_uncommitted_guard_abort_quiet(guard);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	pfree(guard);

@@ -8,6 +8,7 @@
  */
 #include "postgres.h"
 
+#include "core/errctx.h"
 #include "core/worker.h"
 
 #include "postmaster/autovacuum.h"
@@ -333,7 +334,7 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	sift_fsm_note_orphans(&rel->rd_locator);
 	if (!space)
 		sift_compact_release_outputs(rel, part_id, out, nout);
-	ReThrowError(e);
+	sift_error_rethrow(e);
 }
 
 /* Reserve for one flush per granule and side/epoch, plus the final flush. Sliced granules can write more. */

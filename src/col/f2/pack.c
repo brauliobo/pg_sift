@@ -14,6 +14,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "core/cmp.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/horizon.h"
@@ -398,7 +399,7 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, Memory
 		if (split_locked)
 			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 		sift_uncommitted_guard_finish(&guard, committed);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (split_locked)

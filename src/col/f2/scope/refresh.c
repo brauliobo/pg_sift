@@ -668,7 +668,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 			refresh_read_end(rel, snap);
 			sift_f2s_release_made_quiet(rel, news, nbuilt);
 			RESUME_INTERRUPTS();
-			ReThrowError(edata);
+			sift_error_rethrow(edata);
 		}
 		PG_END_TRY();
 		refresh_read_end(rel, snap);

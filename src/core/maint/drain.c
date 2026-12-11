@@ -7,6 +7,7 @@
  * and the lease table (core/shm/manifest.h, core/shm/lease.h): a dropped database runs no hook for each of its relations. They are forgotten while the database is still held, so that the
  * launcher starts no worker for them in between. A statement that runs inside another (an event trigger, a DO block) takes and lets go a hold of its own.
  */
+#include "core/errctx.h"
 #include "core/shm/budget.h"
 #include "core/maint/sched.h"
 #include "core/maint/drain.h"
@@ -237,7 +238,7 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 		err = CopyErrorData();
 		FlushErrorState();
 		sift_maint_wake_quiet();
-		ReThrowError(err);
+		sift_error_rethrow(err);
 	}
 	PG_END_TRY();
 	if (release_hold())

@@ -14,6 +14,7 @@
 #include "executor/executor.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "core/errctx.h"
 #include "core/sift.h"
 #include "port/pg_bswap.h"
 #include "storage/fd.h"
@@ -167,7 +168,7 @@ sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, Memor
 	FlushErrorState();
 	AbortCurrentTransaction();
 	if (ERRCODE_TO_CATEGORY(err->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION)
-		ReThrowError(err);
+		sift_error_rethrow(err);
 	warn_worker_failure(kind, indexoid, name, err);
 	if (!sift_damage_caught(err))
 		sift_maint_record_failure(indexoid, err);

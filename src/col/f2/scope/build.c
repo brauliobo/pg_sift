@@ -12,6 +12,7 @@
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
 #include "core/cmp.h"
@@ -483,7 +484,7 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 				sift_fsm_note_orphans(&rel->rd_locator);
 		}
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	UnregisterSnapshot(snap);

@@ -2,6 +2,7 @@
  * col/f2/l0/shard_io.c - the hot partitions of the micro-slab (col/f2/l0/shard_dir.h): the shared table of the directories that writers go to without a lock of the partition, the
  * group commit of their appends, the promotion of a partition whose lock the writers contend for, and the flush of a directory.
  */
+#include "core/errctx.h"
 #include "core/shm/budget.h"
 #include "core/host.h"
 
@@ -242,7 +243,7 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 	}
 	PG_CATCH();
 	{
-		ReThrowError(hot_abort(h, shm, cx, holdoff));
+		sift_error_rethrow(hot_abort(h, shm, cx, holdoff));
 	}
 	PG_END_TRY();
 	unhold(shm);
@@ -316,7 +317,7 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 	}
 	PG_CATCH();
 	{
-		ReThrowError(hot_abort(h, shm, cx, holdoff));
+		sift_error_rethrow(hot_abort(h, shm, cx, holdoff));
 	}
 	PG_END_TRY();
 	unhold(shm);
@@ -679,7 +680,7 @@ flush_whole(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 			sift_rowbuf_free(rb);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&hf->rel->rd_locator);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	sift_rowbuf_free(rb);
@@ -814,7 +815,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 			unhold(shm);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&hf->rel->rd_locator);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (shm != NULL)

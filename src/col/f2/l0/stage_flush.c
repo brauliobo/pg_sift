@@ -24,6 +24,7 @@
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/uniq/shm.h"
 #include "col/pg.h"
+#include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
@@ -542,7 +543,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 		else if (committed)
 			disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	*compressed = level > 0;
@@ -598,7 +599,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 			FlushErrorState();
 			release_rb_wide_blobs(rel, p->rb);
 			sift_fsm_note_orphans(&rel->rd_locator);
-			ReThrowError(err);
+			sift_error_rethrow(err);
 		}
 		PG_END_TRY();
 	}
@@ -671,7 +672,7 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		end_scratch(scratch);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(caller);
@@ -833,7 +834,7 @@ reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
 		sift_fsm_note_orphans(&rel->rd_locator);
 		if (old != NULL)
 			pfree(old);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (old != NULL)
@@ -935,7 +936,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		release_stage_wide_blobs(rel, st);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	sift_stage_reset_parts(st);

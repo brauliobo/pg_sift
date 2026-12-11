@@ -10,6 +10,7 @@
 #include "utils/rel.h"
 
 #include "col/am.h"
+#include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/p1_summary.h"
@@ -492,7 +493,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 		ErrorData  *e = sift_error_take(cx);
 
 		leader_end(ldr, &phase, leader, live, entered, lay.staged, dsa, true);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	leader_end(ldr, &phase, leader, live, entered, lay.staged, dsa, false);
@@ -607,7 +608,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		ErrorData  *e = sift_error_take(cx);
 
 		worker_end(&w, &phase, bs, dsa, outer_building, outer_bulk, true);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	worker_end(&w, &phase, bs, dsa, outer_building, outer_bulk, false);

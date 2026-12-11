@@ -28,6 +28,7 @@
 #include "core/cachebudget.h"
 #include "col/f2/cache.h"
 #include "core/catalog.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
@@ -670,7 +671,7 @@ sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const 
 		sift_col_delta_disk_abort(&o->d);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 }

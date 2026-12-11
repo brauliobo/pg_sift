@@ -15,6 +15,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/wire.h"
+#include "core/errctx.h"
 #include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
@@ -349,7 +350,7 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMer
 		sift_scpool_close_unwind(&l0->pool);
 		sift_scpool_close_unwind(&l0->entries_pool);
 		sift_scpool_close_unwind(em_pool);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	pfree(l0);

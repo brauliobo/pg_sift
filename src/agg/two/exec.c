@@ -23,6 +23,7 @@
 #include "agg/two/exec_int.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_two.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "agg/two/two.h"
 #include "core/compat.h"
@@ -319,7 +320,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 		sift_agg_group_free(igroup);
 		MemoryContextDelete(icx);
 		if (raised != NULL)
-			ReThrowError(raised);
+			sift_error_rethrow(raised);
 		if (bailed_inner)
 			return false;
 	}

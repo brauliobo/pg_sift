@@ -15,6 +15,7 @@
 #include "storage/lmgr.h"
 #include "utils/acl.h"
 #include "utils/fmgroids.h"
+#include "core/errctx.h"
 #include "core/restrict.h"
 #include "catalog/dependency.h"
 #include "catalog/pg_am_d.h"
@@ -448,7 +449,7 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, Li
 		return true;
 	}
 	if (!sift_list_lookup_prepare_error(e->sqlerrcode))
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	FreeErrorData(e);
 	return false;
 }

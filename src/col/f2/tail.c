@@ -22,6 +22,7 @@
 #include "col/f2/tail_int.h"
 #include "col/f2/part/format.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
@@ -109,7 +110,7 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 		HOLD_INTERRUPTS();
 		preferred_failed(rel);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	sift_part_release_preferred(rel);

@@ -592,7 +592,7 @@ sift_quarantine_main(Datum main_arg)
 				MemoryContextSwitchTo(cx);
 				e = CopyErrorData();
 				if (!sift_damage_caught(e))
-					ReThrowError(e);
+					sift_error_rethrow(e);
 				FlushErrorState();
 				AbortCurrentTransaction();
 				mark_unflaggable(&file);

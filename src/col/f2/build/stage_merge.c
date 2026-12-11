@@ -803,7 +803,7 @@ merge_epochs(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 
 		if (!recorded)
 			epoch_sink_abort(es);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 }
@@ -845,7 +845,7 @@ merge_one(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, 
 			sift_part_stream_free(sw);
 			sw = NULL;
 		}
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 }
@@ -945,7 +945,7 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, bool validate)
 
 		close_reduce(rd, sift_buffile_close_unwind, 0);
 		sift_mem_delete_release(merge_cx);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(caller);

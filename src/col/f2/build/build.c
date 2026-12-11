@@ -17,6 +17,7 @@
 #include "utils/pg_lsn.h"
 
 #include "col/f2/f2.h"
+#include "core/errctx.h"
 #include "table/dispatch.h"
 #include "col/f2/heap_probe.h"
 #include "col/f2/lookup/decl.h"
@@ -925,7 +926,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		ErrorData  *e = sift_error_take(cx);
 
 		serial_end(bs, outer, true);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	serial_end(bs, outer, false);

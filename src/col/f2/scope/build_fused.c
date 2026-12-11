@@ -19,6 +19,7 @@
 
 #include "col/f2/build/p1_summary.h"
 #include "col/f2/scope/scope.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/limits.h"
@@ -603,7 +604,7 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 			obj_close(fz, &f, sift_buffile_close_unwind);
 			builders_close(fz, true);
 			MemoryContextDelete(fcx);
-			ReThrowError(e);
+			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
 		MemoryContextDelete(fcx);
@@ -685,7 +686,7 @@ parts_covered(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p)
 			ErrorData  *e = sift_error_take(cx);
 
 			covered_close(fz, &m, meta_open, &reader, reader_open, &f, sift_buffile_close_unwind);
-			ReThrowError(e);
+			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
 		covered_close(fz, &m, meta_open, &reader, reader_open, &f, sift_buffile_close);
@@ -845,7 +846,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close_unwind);
 		sift_scpool_close_unwind(&out.pool);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	return ref;

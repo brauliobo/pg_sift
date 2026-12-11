@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 #include "utils/resowner.h"
 
+#include "core/errctx.h"
 #include "core/sift.h"
 #include "core/subxact.h"
 
@@ -24,7 +25,7 @@ sift_subxact_rethrow(ErrorData *e)
 {
 	if (InterruptHoldoffCount == 0 && (QueryCancelPending || ProcDiePending))
 		CHECK_FOR_INTERRUPTS();
-	ReThrowError(e);
+	sift_error_rethrow(e);
 }
 
 ErrorData *

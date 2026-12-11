@@ -3,11 +3,12 @@
  * temp_file_limit): the pointer is cleared before the close so a cleanup that follows never closes it again, and an error unwind takes the raised
  * error first so a close that raises again neither replaces it nor skips the rest of the cleanup. Once the transaction aborts, its resource owner
  * closes the files: a memory context callback of the abort runs before it (the portals) or after it (a subtransaction) and leaves them to it.
- *   PG_TRY(); { ...; sift_buffile_close(&f); } PG_CATCH(); { ErrorData *e = sift_error_take(cx); sift_buffile_close_unwind(&f); ...; ReThrowError(e); } PG_END_TRY();
+ *   PG_TRY(); { ...; sift_buffile_close(&f); } PG_CATCH(); { ErrorData *e = sift_error_take(cx); sift_buffile_close_unwind(&f); ...; sift_error_rethrow(e); } PG_END_TRY();
  */
 #ifndef SIFT_CORE_TEMPFILE_H
 #define SIFT_CORE_TEMPFILE_H
 
+#include "core/errctx.h"
 #include "core/sift.h"
 #include "access/xact.h"
 

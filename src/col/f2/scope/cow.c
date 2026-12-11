@@ -4,6 +4,7 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
+#include "core/errctx.h"
 #include "core/sift.h"
 #include "core/tempfile.h"
 #include "core/f2/meta.h"
@@ -264,7 +265,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 		if (local != NULL)
 			packed_close(local, sift_buffile_close_unwind);
 		packed_close(packed, sift_buffile_close_unwind);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	if (local != NULL)

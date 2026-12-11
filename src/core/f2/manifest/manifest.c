@@ -15,6 +15,7 @@
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
+#include "core/errctx.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
@@ -739,7 +740,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		pfree(created);
 		for (int i = locked - 1; i >= 0; i--)
 			UnlockPage(rel, blks[i], ExclusiveLock);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);

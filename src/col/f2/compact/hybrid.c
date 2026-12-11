@@ -23,6 +23,7 @@
 #include "col/skip/skip.h"
 #include "core/cmp.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/maint/pace.h"
 #include "core/page_io.h"
 
@@ -670,7 +671,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		HOLD_INTERRUPTS();
 		sift_compact_release_outputs_quiet(rel, part_id, made->parts, made->n);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	for (int i = 0; i < ngens; i++)

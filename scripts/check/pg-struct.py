@@ -29,7 +29,7 @@ TRY = re.compile(r'\b(PG_TRY|SIFT_PG_TRY_QUIET)\s*\(')
 CATCH = re.compile(r'\b(PG_CATCH|PG_FINALLY|SIFT_PG_CATCH_QUIET)\s*\(')
 END = re.compile(r'\b(PG_END_TRY|SIFT_PG_END_TRY_QUIET|PG_END_TRY_QUIET)\s*\(')
 SET = re.compile(r'(?:^|[;{}]|\belse\b|\)\s)\s*([A-Za-z_]\w*)\s*(?:[-+*/|&^]|<<|>>)?=(?!=)|\b([A-Za-z_]\w*)\s*(?:\+\+|--)|(?:\+\+|--)\s*([A-Za-z_]\w*)\b')
-RAISE = re.compile(r'\b(PG_RE_THROW|ReThrowError|pg_re_throw|AbortCurrentTransaction)\s*\(|\b(ereport|elog)\s*\(\s*(ERROR|FATAL|PANIC)')
+RAISE = re.compile(r'\b(PG_RE_THROW|sift_error_rethrow|pg_re_throw|AbortCurrentTransaction)\s*\(|\b(ereport|elog)\s*\(\s*(ERROR|FATAL|PANIC)')
 KEYWORDS = {'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'return', 'sizeof', 'goto'}
 
 

@@ -11,6 +11,7 @@
 #include "core/sift.h"
 
 #include "col/f2/tier/int.h"
+#include "core/errctx.h"
 #include "core/limits.h"
 
 typedef struct S3Be
@@ -575,7 +576,7 @@ s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint3
 		raised = CopyErrorData();
 		FlushErrorState();
 		multipart_abort_unwinding(b, key, query);
-		ReThrowError(raised);
+		sift_error_rethrow(raised);
 	}
 	PG_END_TRY();
 	if (st == SIFT_TIER_OK)

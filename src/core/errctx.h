@@ -8,6 +8,7 @@
 #define SIFT_ERRCTX_H
 
 #include "postgres.h"
+#include "utils/memutils.h"
 #include "utils/relcache.h"
 
 typedef struct SiftErrCtx
@@ -60,5 +61,28 @@ extern char *sift_errctx_name(Oid relid);
 
 /* The one refusal of an ALTER INDEX that would leave the segments of an index that holds some under other options (0A000): the replacement is built beside it */
 extern void sift_lane_alter_refuse(Relation index, const char *what);
+
+static inline const char *
+sift_error_keep(const char *s)
+{
+	return s == NULL ? NULL : MemoryContextStrdup(ErrorContext, s);
+}
+
+/*
+ * ReThrowError of a CopyErrorData copy: ReThrowError moves its message into ErrorContext but leaves its file, function, domains and message id in the context of the copy, which a
+ * frame the error unwinds can delete (its PG_FINALLY) before the report copies them. All of them live in ErrorContext then, until the error is flushed
+ */
+static inline void __attribute__((noreturn))
+sift_error_rethrow(const ErrorData *e)
+{
+	ErrorData	r = *e;
+
+	r.filename = sift_error_keep(e->filename);
+	r.funcname = sift_error_keep(e->funcname);
+	r.domain = sift_error_keep(e->domain);
+	r.context_domain = sift_error_keep(e->context_domain);
+	r.message_id = sift_error_keep(e->message_id);
+	ReThrowError(&r);
+}
 
 #endif							/* SIFT_ERRCTX_H */

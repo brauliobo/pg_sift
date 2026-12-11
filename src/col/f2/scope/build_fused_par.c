@@ -16,6 +16,7 @@
 
 #include "col/f2/build/par.h"
 #include "col/f2/scope/build_fused_int.h"
+#include "core/errctx.h"
 #include "core/f2/gate.h"
 #include "core/memtrack.h"
 #include "core/tempfile.h"
@@ -304,7 +305,7 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 				ErrorData  *e = sift_error_take(prev);
 
 				sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close_unwind);
-				ReThrowError(e);
+				sift_error_rethrow(e);
 			}
 			PG_END_TRY();
 			sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
@@ -378,7 +379,7 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 			ErrorData  *e = sift_error_take(prev);
 
 			sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close_unwind);
-			ReThrowError(e);
+			sift_error_rethrow(e);
 		}
 		PG_END_TRY();
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);

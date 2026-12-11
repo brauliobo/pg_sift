@@ -14,6 +14,7 @@
 #include "core/derived.h"
 #include "core/catalog.h"
 #include "core/check.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/subxact.h"
 
@@ -52,7 +53,7 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 	if (e == NULL)
 		return true;
 	if (!is_problem(e->sqlerrcode))
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	put_problem(ck, segment, e);
 	FreeErrorData(e);
 	return false;

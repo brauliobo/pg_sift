@@ -10,6 +10,7 @@
 #     core/sift.h, which gives back the holdoff and context of the try;
 #   - the PG_CATCH of a *_quiet function gives back the InterruptHoldoffCount it was called with (`InterruptHoldoffCount = <saved>`): it returns normally, and its caller's
 #     RESUME_INTERRUPTS() would find the count errfinish() zeroed.
+# Anywhere: a copied error is thrown again with sift_error_rethrow (core/errctx.h), never ReThrowError, which leaves its file, function and message id in the context of the copy.
 #
 #   scripts/check/pg-catch.sh            the tracked sources of src/
 #   scripts/check/pg-catch.sh --selftest
@@ -23,6 +24,8 @@ check() {
 		FNR == 1 { inb = 0; incatch = 0; fn = "" }
 		/^[ \t]*(\/?\*|\/\/)/ { next }
 		/^[A-Za-z_][A-Za-z0-9_]*\(/ { fn = $0 }
+		/ReThrowError\(/ && FILENAME !~ /(^|\/)core\/errctx\.h$/ {
+			print FILENAME ":" FNR ": ReThrowError leaves the file, function and message id of the error in the context of its copy, which a frame the error unwinds can delete before the report reads them: throw the copy again with sift_error_rethrow (core/errctx.h)" }
 		/SIFT_PG_CATCH_QUIET\(\)/ { inb = 1; incatch = 1; depth = 0; ctl = 0; restored = 1; switched = 1; held = 0; flushed = 0; thrown = 0; next }
 		/PG_CATCH\([^)]*\)/ { incatch = 1 }
 		/PG_CATCH\([^)]*\)|PG_FINALLY\([^)]*\)/ { inb = 1; depth = 0; ctl = 0; restored = 0; switched = 0; held = 0; flushed = 0; thrown = 0; next }
@@ -34,7 +37,7 @@ check() {
 			inb = 0; incatch = 0; next }
 		/FlushErrorState\(\)/ { flushed = 1 }
 		!inb { next }
-		depth == 1 && !ctl && !/^[ \t]*(if|else|for|while|do|case|default)([^A-Za-z0-9_]|$)/ && /PG_RE_THROW\(\)|ReThrowError\(|ereport\(ERROR|elog\(ERROR|pg_re_throw\(|AbortCurrentTransaction\(\)/ { thrown = 1 }
+		depth == 1 && !ctl && !/^[ \t]*(if|else|for|while|do|case|default)([^A-Za-z0-9_]|$)/ && /PG_RE_THROW\(\)|sift_error_rethrow\(|ereport\(ERROR|elog\(ERROR|pg_re_throw\(|AbortCurrentTransaction\(\)/ { thrown = 1 }
 		/InterruptHoldoffCount *=|sift_xlog_catch_release\(/ { restored = 1 }
 		/MemoryContextSwitchTo\(/ { switched = 1 }
 		/HOLD_INTERRUPTS\(\)/ { held = 1 }
@@ -57,7 +60,8 @@ if [[ ${1:-} == --selftest ]]; then
 	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tsift_mf_free_created_quiet(rel, \&created);\n\tPG_RE_THROW();\n}\nPG_END_TRY();\n' >"$d/e.c"
 	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tMemoryContextSwitchTo(cx);\n\tFlushErrorState();\n}\nPG_END_TRY();\n' >"$d/g.c"
 	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tif (keep(geterrcode()))\n\t\tPG_RE_THROW();\n\tMemoryContextSwitchTo(cx);\n\tFlushErrorState();\n}\nPG_END_TRY();\n' >"$d/h.c"
-	printf 'PG_TRY(2);\n{\n}\nPG_CATCH(2);\n{\n\tMemoryContextSwitchTo(cx);\n\tFlushErrorState();\n\tif (bad)\n\t{\n\t\tReThrowError(e);\n\t}\n}\nPG_END_TRY(2);\n' >"$d/i.c"
+	printf 'PG_TRY(2);\n{\n}\nPG_CATCH(2);\n{\n\tMemoryContextSwitchTo(cx);\n\tFlushErrorState();\n\tif (bad)\n\t{\n\t\tsift_error_rethrow(e);\n\t}\n}\nPG_END_TRY(2);\n' >"$d/i.c"
+	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tMemoryContextSwitchTo(cx);\n\te = CopyErrorData();\n\tFlushErrorState();\n\tReThrowError(e);\n}\nPG_END_TRY();\n' >"$d/j.c"
 	printf 'void\nfree_quiet(Relation rel)\n{\n\tPG_TRY();\n\t{\n\t}\n\tPG_CATCH();\n\t{\n\t\tMemoryContextSwitchTo(cx);\n\t\tFlushErrorState();\n\t}\n\tPG_END_TRY();\n}\n' >"$d/f.c"
 	printf '%s\n' 'PG_TRY();' '{' '	UnlockReleaseBuffer(buf);' '}' 'PG_CATCH();' '{' '	/* UnlockReleaseBuffer(buf) */' '	sift_xlog_catch_release(x, holdoff, buf0);' \
 		'	PG_RE_THROW();' '}' 'PG_END_TRY();' 'LWLockRelease(&t->lock);' 'PG_TRY();' '{' '}' 'PG_CATCH();' '{' '	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);' \
@@ -66,9 +70,9 @@ if [[ ${1:-} == --selftest ]]; then
 		'void' 'free_quiet(Relation rel)' '{' '	PG_TRY();' '	{' '	}' '	PG_CATCH();' '	{' '		InterruptHoldoffCount = holdoff;' '		MemoryContextSwitchTo(cx);' '		FlushErrorState();' '	}' '	PG_END_TRY();' '}' \
 		'SIFT_PG_TRY_QUIET();' '{' '}' 'SIFT_PG_CATCH_QUIET();' '{' '	FlushErrorState();' '}' 'SIFT_PG_END_TRY_QUIET();' \
 		'PG_TRY();' '{' '}' 'PG_CATCH();' '{' '	MemoryContextSwitchTo(cx);' '	FlushErrorState();' '	PG_RE_THROW();' '}' 'PG_END_TRY();' \
-		'PG_TRY(2);' '{' '}' 'PG_CATCH(2);' '{' '	MemoryContextSwitchTo(cx);' '	e = CopyErrorData();' '	FlushErrorState();' '	if (e->code)' '	{' '		log(e);' '	}' '	ReThrowError(e);' '}' 'PG_END_TRY(2);' \
+		'PG_TRY(2);' '{' '}' 'PG_CATCH(2);' '{' '	MemoryContextSwitchTo(cx);' '	e = CopyErrorData();' '	FlushErrorState();' '	if (e->code)' '	{' '		log(e);' '	}' '	sift_error_rethrow(e);' '}' 'PG_END_TRY(2);' \
 		'SIFT_PG_TRY_QUIET();' '{' '}' 'SIFT_PG_CATCH_QUIET();' '{' '	if (keep(geterrcode()))' '		PG_RE_THROW();' '	FlushErrorState();' '}' 'SIFT_PG_END_TRY_QUIET();' >"$d/ok.c"
-	for f in a b c d e f g h i; do
+	for f in a b c d e f g h i j; do
 		[[ -n $(check "$d/$f.c") ]] || { echo "check-pg-catch: selftest: $f.c passed"; exit 1; }
 	done
 	[[ -z $(check "$d/ok.c") ]] || { echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c"; exit 1; }

@@ -28,6 +28,7 @@
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/scope.h"
+#include "core/errctx.h"
 #include "core/f2/gate.h"
 #include "core/shm/budget.h"
 #include "core/memtrack.h"
@@ -261,7 +262,7 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 		ErrorData  *e = sift_error_take(cx);
 
 		sift_scope_build_abort(b);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	return sift_lz4w_finish(&lz4w);
@@ -421,7 +422,7 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 
 		participant_end(wc, &f, sift_buffile_close_unwind);
 		MemoryContextDelete(cx);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	if (pm.probe != NULL)
@@ -853,7 +854,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 
 		close_merge_readers(&mr);
 		MemoryContextDelete(mcx);
-		ReThrowError(e);
+		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	close_merge_readers(&mr);

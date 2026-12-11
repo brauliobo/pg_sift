@@ -16,6 +16,7 @@
 #include "col/f2/part/wide_int.h"
 #include "col/granule/granule.h"
 #include "core/alloc_simd.h"
+#include "core/errctx.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/extent.h"
@@ -697,7 +698,7 @@ close_spool:
 			sift_bulk_run_abort(wpe->run);
 		sift_buffile_close_unwind(&spool->file);
 		MemoryContextDelete(scratch);
-		ReThrowError(err);
+		sift_error_rethrow(err);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);

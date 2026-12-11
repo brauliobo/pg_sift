@@ -9,6 +9,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/cache.h"
+#include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/compact/compact.h"
@@ -980,7 +981,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 		else if (written == 0)
 			sift_fsm_note_orphans(&rel->rd_locator);
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	pfree(rel_ext);

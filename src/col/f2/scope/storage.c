@@ -8,6 +8,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
@@ -309,7 +310,7 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 			sift_fsm_note_orphans(&rel->rd_locator);
 		}
 		RESUME_INTERRUPTS();
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (release != NULL)

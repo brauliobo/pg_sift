@@ -6,6 +6,7 @@
 #include "storage/bufmgr.h"
 
 #include "col/f2/meta.h"
+#include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -958,7 +959,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		if (cow_ents != NULL)
 			pfree(cow_ents);
 		pfree(ents);
-		ReThrowError(edata);
+		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
 	if (cow_ents != NULL)
