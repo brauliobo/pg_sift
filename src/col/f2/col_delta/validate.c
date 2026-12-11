@@ -45,6 +45,8 @@ typedef struct MoveSlot
 StaticAssertDecl(BLCKSZ % sizeof(MoveSlot) == 0, "move slots must fit within pages");
 
 #define LIVE_GENERATION UINT64_MAX
+#define REMAP_WALK_BYTES (2 * BLCKSZ + sizeof(SiftColDeltaRecs))	/* the pages a chain walk reads into, on the stack */
+#define REMAP_ALLOC_SLACK 64	/* the header of the AllocSet block and chunk of one allocation larger than a chunk */
 
 typedef struct PartMoves
 {
@@ -52,7 +54,7 @@ typedef struct PartMoves
 	uint64		capacity;
 	SiftXidCache *xc;
 	const SiftPlanPartList *parts;
-	Size		budget;
+	Size		resident;
 	uint64		records;
 } PartMoves;
 
@@ -62,7 +64,6 @@ struct SiftCdiValidation
 	SiftXidCache xc;
 	RemapPages	tids;
 	uint64		version;
-	Size		budget;
 	bool		built;
 };
 
@@ -220,7 +221,7 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 		SIFT_CORRUPT(index, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	moves->capacity = pg_nextpower2_64(2 * bound);
 	bytes = moves->capacity * sizeof(MoveSlot);
-	remap_pages_init(&moves->pages, Min(bytes, moves->budget));
+	remap_pages_init(&moves->pages, Min(bytes, moves->resident));
 	why = sift_col_delta_walk_reverse(anchor, &reader, part_moves_page, moves);
 	if (why != NULL)
 		SIFT_CORRUPT(index, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
@@ -240,6 +241,17 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 	}
 }
 
+/* work_mem holds all of the remap: what its context has, the bitmap's page, the slots' resident prefix and spill page, and the walk's pages. */
+static Size
+slots_resident(SiftCdiValidation *c)
+{
+	Size		limit = (Size) work_mem * 1024;
+	Size		used = MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES + (c->tids.page == NULL ? BLCKSZ + REMAP_ALLOC_SLACK : 0) +
+		BLCKSZ + 2 * REMAP_ALLOC_SLACK;
+
+	return limit > used ? (limit - used) / BLCKSZ * BLCKSZ : 0;
+}
+
 static void
 build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, const SiftStructRead *read)
 {
@@ -252,13 +264,13 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 #endif
 
 	remap_pages_close(&c->tids);
-	remap_pages_init(&c->tids, BLCKSZ);
+	remap_pages_init(&c->tids, 0);
 	for (int i = 0; i < view->npartitions; i++)
 	{
 		SiftPartitionEntry entry = view->partitions[i];
 		const SiftPlanPartList *parts = &view->partlists[i];
 		SiftPartTailView tv;
-		PartMoves	moves = {.xc = &c->xc,.parts = parts,.budget = c->budget};
+		PartMoves	moves = {.xc = &c->xc,.parts = parts};
 
 		CHECK_FOR_INTERRUPTS();
 		if (parts->nparts == 0 || ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
@@ -266,12 +278,13 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 			continue;
 		if (!sift_part_tail_read_chain_at(read, &entry, view->manifest_version, UINT64_MAX, &tv) || !tv.has_col_delta)
 			continue;
+		moves.resident = slots_resident(c);
 		collect_part(index, &entry, &tv.col_delta, &moves, &c->tids, view->manifest_version);
 #ifdef SIFT_TESTING
 		chains++;
 		spilled += moves.pages.file >= 0;
 		records += moves.records;
-		peak = Max(peak, MemoryContextMemAllocated(c->cx, false) + 2 * BLCKSZ + sizeof(SiftColDeltaRecs));
+		peak = Max(peak, MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES);
 #endif
 		remap_pages_close(&moves.pages);
 	}
@@ -294,7 +307,7 @@ locate_moved(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 ti
 
 	if (!c->built || c->version != view->manifest_version)
 		build_moves(c, read->rel, view, read);
-	if (c->tids.resident == NULL && c->tids.page == NULL)
+	if (c->tids.page == NULL)
 		return false;
 
 	old = MemoryContextSwitchTo(c->cx);
@@ -309,11 +322,9 @@ sift_cdi_validation_begin(Snapshot snapshot)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift validation remaps", ALLOCSET_SMALL_SIZES);
 	SiftCdiValidation *c = MemoryContextAllocZero(cx, sizeof(*c));
-	Size		budget = (Size) work_mem * 1024;
 
 	c->cx = cx;
-	c->budget = (budget - Min(budget, 5 * BLCKSZ)) / BLCKSZ * BLCKSZ;
-	remap_pages_init(&c->tids, BLCKSZ);
+	remap_pages_init(&c->tids, 0);
 	sift_xid_cache_init(&c->xc, snapshot);
 	return c;
 }
