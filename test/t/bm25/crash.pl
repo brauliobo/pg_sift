@@ -54,10 +54,10 @@ for my $am (ams())
 		load_corpus($node, $t, $rows);
 
 		my $build = $am->{index}->($t, $idx);
-		for my $phase (2, 5)
+		for my $phase (50, 53)
 		{
 			$hits += $n eq 'sift' && $build_gate ? crash_build($build, $phase)
-				: crash_during($node, $build, $phase == 2 ? 0 : 100);
+				: crash_during($node, $build, $phase == 50 ? 0 : 100);
 			$node->safe_psql('postgres', "DROP INDEX IF EXISTS $idx");
 		}
 		$node->safe_psql('postgres', $am->{index}->($t, $idx));

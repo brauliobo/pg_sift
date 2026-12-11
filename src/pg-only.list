@@ -1461,7 +1461,6 @@ core/subxact.c
 core/subxact.h
 core/tempfile.h
 core/test_guc.h
-core/test_phase.h
 core/u64set.h
 core/verify.c
 core/visibility/popcnt.c

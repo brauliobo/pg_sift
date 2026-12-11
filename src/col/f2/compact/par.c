@@ -31,9 +31,6 @@
 #include "core/f2/gate.h"
 #include "core/xid_cache.h"
 
-/* testing: a participant has written a share and takes the next (the gates of core/f2/gate.h are 10 to 15) */
-#define COMPACT_PAR_GATE_SHARE	16
-
 #ifdef SIFT_TESTING
 int			sift_test_compact_parallel_workers;
 #endif
@@ -211,7 +208,7 @@ run_shares(Relation rel, CompactParShared *sh, void *slots)
 	while (pg_atomic_read_u32(&sh->stopped) == 0 && pg_atomic_read_u32(&sh->abort) == 0 && (s = pg_atomic_fetch_add_u32(&sh->next, 1)) < sh->nshares)
 	{
 		run_share(rel, sh, slots, s);
-		SIFT_F2_GATE(COMPACT_PAR_GATE_SHARE);
+		SIFT_F2_GATE(SIFT_F2_GATE_COMPACT_PAR_SHARE);
 	}
 }
 

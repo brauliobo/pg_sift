@@ -11,9 +11,6 @@
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 #include "utils/varlena.h"
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "col/f1/build/int.h"
@@ -21,6 +18,7 @@
 #include "col/scope/scope.h"
 #include "col/f1/colspool.h"
 #include "core/memtrack.h"
+#include "core/test_phase.h"
 
 #ifdef SIFT_TESTING
 
@@ -156,12 +154,12 @@ serial_build(Relation heap, Relation index, IndexInfo *info, const BtPlan *plan)
 			pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);
 #ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_COL_PHASE_SCAN);
+		sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN);
 #endif
 		res->heap_tuples = sift_col_journal_empty ? 0 : sift_colb_scan(b, heap, info);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_WRITE);
 #ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_COL_PHASE_WRITE);
+		sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE);
 #endif
 		nsegs = sift_colb_end(b);
 		sift_mem_assert_within(&mt_col_build);
@@ -239,7 +237,7 @@ build_index(Relation heap, Relation index, IndexInfo *info)
 	if (scoped)
 		PopActiveSnapshot();
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_GATE_TAIL);
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_TAIL);
 #endif
 	/* the journal of a relation of pairs that has none is made here, empty: it holds the writers of that relation out until this transaction ends, and the validation pass fills it */
 	if (info->ii_Concurrent && sift_scope_specs(index) != NULL)

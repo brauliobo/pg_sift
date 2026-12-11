@@ -958,7 +958,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 #endif
 	sift_f2_say_build(heap, index, start, res->index_tuples, choices);
 	SIFT_TEST_GATE(sift_test_build_gate, 8);
-	SIFT_F2_GATE(SIFT_COL_GATE_TAIL);
+	SIFT_F2_GATE(SIFT_TEST_PHASE_COL_TAIL);
 	if (info->ii_Concurrent && sift_f2_scoped(index))
 		sift_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY);
 	sift_scope_start(heap, index, info->ii_Concurrent);

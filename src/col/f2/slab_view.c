@@ -19,7 +19,6 @@
 #include "core/memtrack.h"
 #include "core/xid_cache.h"
 
-#define SLAB_REREAD_GATE	21	/* testing: a process reads again a slab of a view that it did not keep the rows of (the gates of core/f2/gate.h are 2 to 17, col/f2/uniq/shm.c has 20) */
 
 /*
  * The rows a view read of each slab, kept while the view is: a part this backend makes again from the descriptor is made from them. A process that did not list the view reads the slab
@@ -155,7 +154,7 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 	SiftPart   *part;
 
 	if (kept == NULL)
-		SIFT_F2_GATE(SLAB_REREAD_GATE);
+		SIFT_F2_GATE(SIFT_F2_GATE_SLAB_REREAD);
 	rb = kept != NULL ? copy_rows(kept, &store->spec, NULL, NULL) : slab_rows(rel, &store->spec, part_id, d->header_blk, (int) d->nrows, 0);
 	part = rows_part(rel, &store->spec, part_id, rb, &made);
 

@@ -109,7 +109,7 @@ gate_spec() { # GATE: the gate of the phase "gate:GATE"
 		tail) adv1 7004; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
 		fill) adv1 7005; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
 		journal) adv1 7006; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		load) adv1 7004; GATE_SET=("SET sift.test_phase_gate = 7000" "SET max_parallel_maintenance_workers = 2" "SET maintenance_work_mem = '256MB'" "SET sift.test_load_unit_bytes = 128") ;;
+		load) adv1 7068; GATE_SET=("SET sift.test_phase_gate = 7000" "SET max_parallel_maintenance_workers = 2" "SET maintenance_work_mem = '256MB'" "SET sift.test_load_unit_bytes = 128") ;;
 		tombrewrite) adv1 7007; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
 		tombwrite) adv1 7008; GATE_SET=("SET sift.test_phase_gate = 7000" "SET sift.backend_cache_kb = 16") ;;
 		tombmerge) adv1 7009; GATE_SET=("SET sift.test_phase_gate = 7000" "SET sift.backend_cache_kb = 16") ;;

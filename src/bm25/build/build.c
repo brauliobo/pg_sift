@@ -112,7 +112,29 @@ sift_test_phase_wait(int phase)
 	if (sift_test_phase_gate > 0)
 		sift_test_hold(sift_test_phase_gate + phase);
 }
+
+/* The gate of a progress phase: the progress values are what pg_stat_progress_create_index shows, the gates are IDs of the registry */
+static void
+progress_gate(int phase)
+{
+	switch (phase)
+	{
+		case PHASE_SCAN:
+			TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_SCAN);
+			break;
+		case PHASE_SPILL:
+			TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_SPILL);
+			break;
+		case PHASE_MERGE:
+			TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_MERGE);
+			break;
+		case PHASE_WRITE:
+			TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_WRITE);
+			break;
+	}
+}
 #endif
+
 char *
 sift_ambuildphasename(int64 phase)
 {
@@ -143,7 +165,9 @@ progress_phase(BuildState *bs, int phase)
 	if (IsParallelWorker())
 		return;
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, phase);
-	TEST_PHASE_GATE(phase);
+#ifdef SIFT_TESTING
+	progress_gate(phase);
+#endif
 }
 
 /*
@@ -509,7 +533,7 @@ wait_for_scans(SiftBuildShared *shared, int nworkers)
 	}
 	ConditionVariableCancelSleep();
 	sift_read_parallel_messages();
-	TEST_PHASE_GATE(PHASE_SCAN_DONE);
+	TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_SCAN_DONE);
 }
 
 /* Waits for the workers to hand their runs over and adds them to the leader's; returns the tuple counts through res */

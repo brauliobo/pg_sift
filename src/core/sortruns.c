@@ -4,9 +4,7 @@
 #include "postgres.h"
 
 #include "core/sortruns.h"
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
+#include "core/test_phase.h"
 
 typedef struct RunWriter
 {
@@ -151,7 +149,7 @@ merge_last(SiftSortRunSet *s)
 	PG_TRY();
 	{
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_SRUN_PHASE_MERGE);
+	sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_MERGE);
 #endif
 	for (ra = sift_srun_cur_peek(&ca), rb = sift_srun_cur_peek(&cb); ra != NULL || rb != NULL;)
 	{
@@ -195,7 +193,7 @@ sift_srun_add(SiftSortRunSet *s, const void *recs, uint64 n)
 	PG_TRY();
 	{
 #ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_SRUN_PHASE_WRITE);
+		sift_test_phase_wait(SIFT_TEST_PHASE_SRUN_WRITE);
 #endif
 		for (uint64 i = 0; i < n; i++)
 			writer_put(&w, (const char *) recs + i * s->recsz);

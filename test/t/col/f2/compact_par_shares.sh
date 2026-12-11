@@ -48,7 +48,7 @@ cancelled() {
 	sql cs "SET sift.test_create_format1 = off" "CREATE TABLE $tbl (id int8, a int8, pad text)" "INSERT INTO $tbl SELECT g, g, repeat('z', 40) FROM generate_series(1, 100000) g" \
 		"CREATE INDEX ${tbl}_col ON $tbl USING sift_col (id, a, pad)" "DELETE FROM $tbl WHERE id % 5 <> 0" >/dev/null || bail "the load of $tbl failed"
 	sess_open cs gate
-	sess_say gate "SELECT pg_advisory_lock($((G + 16))); \\echo @@held"
+	sess_say gate "SELECT pg_advisory_lock($((G + 46))); \\echo @@held"
 	wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "the gate was not taken"
 	(sql cs "LOAD 'pg_sift'" "SET sift.test_phase_gate = $G" "VACUUM (PARALLEL 2) $tbl" >"$D/$tbl.vac.out" 2>&1) &
 	local vac=$!
@@ -60,7 +60,7 @@ cancelled() {
 	wait_for '[[ $(waiting "$tbl" "$targets") == 0 ]]' 60 || bail "the cancelled participants of $tbl did not leave the gate"
 	wait_for "! kill -0 $vac 2>/dev/null" 30
 	check "$tbl: the cancelled leader stops its workers and returns while the gate is still held" test "$(kill -0 "$vac" 2>/dev/null || echo ended)" = ended
-	sess_say gate "SELECT pg_advisory_unlock($((G + 16)));"
+	sess_say gate "SELECT pg_advisory_unlock($((G + 46)));"
 	sess_close gate
 	if wait "$vac"; then bail "the VACUUM of $tbl succeeded after cancellation"; fi
 	grep -q 'canceling statement due to user request' "$D/$tbl.vac.out" || bail "the VACUUM of $tbl was not cancelled: $(cat "$D/$tbl.vac.out")"

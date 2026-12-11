@@ -9,7 +9,7 @@
 
 ROWS=$(knob SIFT_LM_ROWS 20000 4000)
 GATE=7000
-PH_LOAD="4 17"
+PH_LOAD="68 17"
 PH_TOMB="7 11"
 node_init primary 2 "autovacuum = off
 max_worker_processes = 16

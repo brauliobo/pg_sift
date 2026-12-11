@@ -4,7 +4,7 @@
 #include "core/shm/combiner.h"
 #if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
 #include "core/shm/dsmreg.h"
-#include "core/f2/gate.h"
+#include "core/test_phase.h"
 #endif
 
 /* What a leader detached and owes a state, from the first detach to its resolve (n is 0 outside of it), and the pool slot of a parked leader (own): a backend that exits in between resolves them on its way out */

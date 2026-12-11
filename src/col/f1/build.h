@@ -19,10 +19,6 @@
 
 #define SIFT_COL_PHASE_SCAN		2
 #define SIFT_COL_PHASE_WRITE	3
-#ifdef SIFT_TESTING
-/* a delete that found the units of its rows, before it appends their deletion records (col/f1/track/dv.c) */
-#define SIFT_COL_GATE_DELETE	8
-#endif
 
 /* The runs a key_cut build keeps before it merges some: they overlap in the key and the merge that ends the build opens them all, so this bounds its memory, not the directory */
 #define SIFT_COL_BUILD_RUNS		121

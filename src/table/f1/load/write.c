@@ -5,9 +5,6 @@
 
 #include "access/htup_details.h"
 #include "access/xact.h"
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
 #include "col/f1/seg/seg.h"
 #include "miscadmin.h"
 #include "port/atomics.h"
@@ -17,6 +14,7 @@
 #include "utils/rel.h"
 
 #include "table/f1/load/int.h"
+#include "core/test_phase.h"
 
 void
 load_publish_groups(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
@@ -91,11 +89,6 @@ load_publish_all(Relation rel, SiftTblRel *st, Published *pub)
 	}
 }
 
-#ifdef SIFT_TESTING
-/* the phase a participant waits in for the advisory lock of sift.test_phase_gate + this, so that a test finds a worker that is writing a group */
-#define SIFT_TBL_PHASE_LOAD	4
-#endif
-
 /* The units of group g of the run as one segment: the rows of a unit are one batch, written as the unit of its superblock */
 void
 load_write_group(const LoadRun *r, const char *rows, Relation rel, int g, SiftSegEntry *seg)
@@ -111,7 +104,7 @@ load_write_group(const LoadRun *r, const char *rows, Relation rel, int g, SiftSe
 	bool	   *isnull = palloc(desc->natts * sizeof(bool));
 
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_TBL_PHASE_LOAD);
+	sift_test_phase_wait(SIFT_TEST_PHASE_TBL_LOAD);
 #endif
 	for (int u = g * r->per; u < Min(r->units, (g + 1) * r->per); u++)
 	{

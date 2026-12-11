@@ -206,7 +206,7 @@ write_fst(SiftBuildShared *shared, int gen)
 			sift_fst_builder_add(fst, term, len, ordinal++ / SIFT_DICT_BLOCK);
 #ifdef SIFT_TESTING
 			if (ordinal == 1)
-				TEST_PHASE_GATE(PHASE_FST_PROGRESS);
+				TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_FST_PROGRESS);
 #endif
 			if ((info.flags & (SIFT_TERM_INLINE | SIFT_TERM_POS)) == (SIFT_TERM_INLINE | SIFT_TERM_POS))
 				sift_spool_skip(ent, info.pos_len);
@@ -628,7 +628,7 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 		{
 #ifdef SIFT_TESTING
 			if (rg->nsegs > 0 && next == 0)
-				SIFT_SPILL_GATE(SIFT_GATE_BM25_MERGE_SPILL);
+				SIFT_SPILL_GATE(SIFT_TEST_PHASE_BM25_MERGE_SPILL);
 #endif
 			stitch(shared, sw, g, next++);
 		}

@@ -1,7 +1,7 @@
 Parsed test spec with 2 sessions
 
 starting permutation: s2h s1b s2p s2r2 s2p s2r3 s2p s2r4 s2p s2r5
-step s2h: SELECT pg_advisory_lock(1002), pg_advisory_lock(1003), pg_advisory_lock(1004), pg_advisory_lock(1005);
+step s2h: SELECT pg_advisory_lock(1050), pg_advisory_lock(1051), pg_advisory_lock(1052), pg_advisory_lock(1053);
 pg_advisory_lock|pg_advisory_lock|pg_advisory_lock|pg_advisory_lock
 ----------------+----------------+----------------+----------------
                 |                |                |                
@@ -16,7 +16,7 @@ phase                         |some_done|within_total|tuples_total
 building index: scanning table|f        |t           |       20000
 (1 row)
 
-step s2r2: SELECT pg_advisory_unlock(1002);
+step s2r2: SELECT pg_advisory_unlock(1050);
 pg_advisory_unlock
 ------------------
 t                 
@@ -29,7 +29,7 @@ phase                        |some_done|within_total|tuples_total
 building index: spilling runs|t        |t           |       20000
 (1 row)
 
-step s2r3: SELECT pg_advisory_unlock(1003);
+step s2r3: SELECT pg_advisory_unlock(1051);
 pg_advisory_unlock
 ------------------
 t                 
@@ -42,7 +42,7 @@ phase                       |some_done|within_total|tuples_total
 building index: merging runs|f        |t           |       20000
 (1 row)
 
-step s2r4: SELECT pg_advisory_unlock(1004);
+step s2r4: SELECT pg_advisory_unlock(1052);
 pg_advisory_unlock
 ------------------
 t                 
@@ -55,7 +55,7 @@ phase                           |some_done|within_total|tuples_total
 building index: writing segments|f        |t           |       20000
 (1 row)
 
-step s2r5: SELECT pg_advisory_unlock(1005);
+step s2r5: SELECT pg_advisory_unlock(1053);
 pg_advisory_unlock
 ------------------
 t                 

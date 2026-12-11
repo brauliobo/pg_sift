@@ -13,9 +13,6 @@
 #include "core/maint/dir_maint.h"
 #include "core/ops.h"
 #include "bm25/merge/merge.h"
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
 #include "col/f1/build.h"
 #include "col/f1/maint/int.h"
 #include "col/f1/order/sort.h"
@@ -23,6 +20,7 @@
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
+#include "core/test_phase.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_col_scope_merges = 0;
@@ -562,7 +560,7 @@ void
 sift_scope_stamp_concurrent(Relation index)
 {
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_GATE_FILL);
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_FILL);
 #endif
 	if (maint_scope_refill(index, true))
 		while (maint_scope_merge_step(index, true))

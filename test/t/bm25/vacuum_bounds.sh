@@ -136,7 +136,7 @@ check "a merge with positions of a term of every document verifies and answers a
 # Interrupt the serial posting spool and the parallel range merge while each holds temporary files.
 tmpfiles() { sql bb "SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false)" | tail -n 1; }
 rebuild() { index_of tl 16; }
-GATE=45118
+GATE=45048
 backend() { sql bb "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = $GATE AND objsubid = 1 AND NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE leader_pid IS NULL)"; }
 interrupt_merge() {
 	local signal=$1 workers=$2 pid
@@ -144,7 +144,7 @@ interrupt_merge() {
 	sess_open bb gate
 	sess_say gate "SELECT pg_advisory_lock($GATE); \echo held"
 	wait_for "grep -q '^held$' $(dir bb)/gate.out" 60 || bail "the controller did not hold the gate"
-	PGOPTIONS="-c maintenance_work_mem=1MB -c sift.async_maintenance=off -c sift.test_phase_gate=$((GATE - 18)) -c max_parallel_maintenance_workers=$workers -c sift.test_range_bytes=2000 -c sift.test_segment_postings=256 -c sift.grouped_min_df=16" \
+	PGOPTIONS="-c maintenance_work_mem=1MB -c sift.async_maintenance=off -c sift.test_phase_gate=$((GATE - 48)) -c max_parallel_maintenance_workers=$workers -c sift.test_range_bytes=2000 -c sift.test_segment_postings=256 -c sift.grouped_min_df=16" \
 		psql -X -q -h "$(node_sock bb)" -p "$(port bb)" -U postgres -d "$(node_db bb)" \
 		-c "SELECT sift.merge('tl_i', true)" >"$(dir bb)/merge.out" 2>&1 &
 	pid=$!

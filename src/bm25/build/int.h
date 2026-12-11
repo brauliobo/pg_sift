@@ -207,17 +207,10 @@ typedef struct SiftBuildPart
 #define PHASE_SPILL		3
 #define PHASE_MERGE		4
 #define PHASE_WRITE		5
-#define PHASE_WRITE_PROGRESS	6
-#define PHASE_ATTR_SOURCE	7
-#define PHASE_FST_PROGRESS	8
-#define PHASE_MERGE_PROGRESS	9
-#define PHASE_MERGE_DONE	10
-#define PHASE_SCAN_DONE	11
 #define PROGRESS_DOCS	1024		/* docs analyzed between two reports of the scan */
 
 #ifdef SIFT_TESTING
 extern void mem_watch(MemoryContext cxt);
-extern void sift_test_phase_wait(int phase);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 
 static inline bool

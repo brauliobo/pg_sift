@@ -407,7 +407,7 @@ sift_colsort_done(SiftColSorter *s)
 			sift_test_col_spill_rows += (int) s->ranges->rows[i];
 #endif
 		}
-		SIFT_SPILL_GATE(SIFT_GATE_COL_SORT_SPILL);
+		SIFT_SPILL_GATE(SIFT_TEST_PHASE_COL_SORT_SPILL);
 		elog(DEBUG1, "sift_col merge: %llu rows in %d key ranges", (unsigned long long) s->rows, s->ranges->n);
 		return;
 	}
@@ -418,7 +418,7 @@ sift_colsort_done(SiftColSorter *s)
 	if (stats.spaceType == SORT_SPACE_TYPE_DISK)
 	{
 		sift_test_cut_sort_disk_kb += stats.spaceUsed;
-		SIFT_SPILL_GATE(SIFT_GATE_COL_SORT_SPILL);
+		SIFT_SPILL_GATE(SIFT_TEST_PHASE_COL_SORT_SPILL);
 	}
 #endif
 	elog(DEBUG1, "sift_col merge: %llu rows sorted", (unsigned long long) s->rows);

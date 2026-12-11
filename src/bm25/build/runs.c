@@ -196,9 +196,9 @@ progress_merge(uint64 done, uint64 total)
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (done == PROGRESS_DOCS && done < total)
-		TEST_PHASE_GATE(PHASE_MERGE_PROGRESS);
+		TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_MERGE_PROGRESS);
 	if (done == total)
-		TEST_PHASE_GATE(PHASE_MERGE_DONE);
+		TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_MERGE_DONE);
 #endif
 }
 
@@ -244,7 +244,7 @@ progress_segment(void *arg, uint64 docs)
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (docs == PROGRESS_DOCS)
-		TEST_PHASE_GATE(PHASE_WRITE_PROGRESS);
+		TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_WRITE_PROGRESS);
 #endif
 }
 

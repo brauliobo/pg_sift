@@ -70,7 +70,6 @@ common->dir_substrate	src/core/ops.c	src/core/ops.c -> src/core/f1/store/store.h
 common->dir_substrate	src/core/reader.c	src/core/reader.c -> src/core/f1/store/int.h	W3
 common->dir_substrate	src/core/reader.c	src/core/reader.c -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/reads.c	src/core/reads.c -> src/core/f1/store/store.h	W3
-common->dir_substrate	src/core/sortruns.c	src/core/sortruns.c -> src/bm25/build/build.h -> src/bm25/runs.h -> src/bm25/segment/segment.h -> src/bm25/dict/dict.h -> src/core/f1/store/store.h	W3
 common->dir_substrate	src/core/store/ops_test.c	src/core/store/ops_test.c -> src/core/f1/lane.h	W3
 common->dir_substrate	src/core/store/ops_test.c	src/core/store/ops_test.c -> src/core/f1/live/live.h	W3
 common->dir_substrate	src/core/store/ops_test.c	src/core/store/ops_test.c -> src/core/f1/store/test_int.h	W3

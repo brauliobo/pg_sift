@@ -100,16 +100,16 @@ check "... the rows" test "$(sql primary "SELECT count(*) || ':' || sum(amount) 
 check "... the sift index verifies" test -z "$(sql primary "SELECT sift.verify('lb_bm', true)" 2>&1)"
 sql primary "DROP TABLE lb, lk" >/dev/null
 
-# the stages: the load waits for the advisory lock of sift.test_phase_gate + the phase (4: a participant writing a group, 5: the backend about to publish the segments taken, 6: the backend about to publish the last)
+# the stages: the load waits for the advisory lock of sift.test_phase_gate + the phase (68: a participant writing a group, 69: the backend about to publish the segments taken, 70: the backend about to publish the last)
 hold() { # PHASE
 	tap_tx_hold primary load_gate "SELECT pg_advisory_lock($((GATE + $1)))"
 }
 release() {
 	tap_tx_release load_gate
 }
-waits() { # PHASE: the pid of the backend (leader, phase 5 and 6) or of a process that writes a group (4: a worker, or the backend while the workers attach) waiting for the lock
+waits() { # PHASE: the pid of the backend (leader, phase 69 and 70) or of a process that writes a group (68: a worker, or the backend while the workers attach) waiting for the lock
 	local v kind="backend_type = 'client backend' AND query LIKE 'COPY lt FROM%'"
-	[[ $1 == 4 ]] && kind="(backend_type = 'parallel worker' OR (backend_type = 'client backend' AND query LIKE 'COPY lt FROM%'))"
+	[[ $1 == 68 ]] && kind="(backend_type = 'parallel worker' OR (backend_type = 'client backend' AND query LIKE 'COPY lt FROM%'))"
 	for _ in $(seq 600); do
 		v=$(sql primary "SELECT pid FROM pg_stat_activity WHERE $kind AND wait_event_type = 'Lock' AND pid <> pg_backend_pid() LIMIT 1" 2>/dev/null)
 		[[ -z $v ]] || { echo "$v"; return 0; }
@@ -144,12 +144,12 @@ power_loss() { # LABEL PHASE: the power goes while the load waits at the phase
 	release
 	if node_start primary && catchup primary standby; then ok "$1: the primary recovers and the standby streams again"; recovered "$1"; else not_ok "$1: the primary recovers"; fi
 }
-power_loss "power loss while a worker writes the first group" 4
-power_loss "power loss with groups written and none published" 5
-power_loss "power loss with some groups published and the last not" 6
+power_loss "power loss while a worker writes the first group" 68
+power_loss "power loss with groups written and none published" 69
+power_loss "power loss with some groups published and the last not" 70
 
 # a VACUUM, a second COPY and an INSERT while groups are written and not published: the sweep leaves the blocks, the others go on
-start_load 5
+start_load 69
 check "vacuum: the backend is about to publish" test -n "$victim"
 check "vacuum: a VACUUM during the load returns" test "$(timeout 120 bash -c ". '${SIFT_REPO:?}/test/t/lib/common.bash'; sql primary 'VACUUM lt' && echo done" 2>&1 | tail -1)" == done
 check "an INSERT during the load" test "$(sql primary "INSERT INTO lt VALUES (-1, 0, 0, 'oltp')" "SELECT count(*) FROM lt WHERE id = -1" | tail -1)" == 1

@@ -2,7 +2,7 @@
 # tap: pooled
 # A delete that writes deletion records (core/f1/tomb/dv.h) holds the tombstone lock shared from before it finds the units of its rows until its records are appended; the merge that replaces
 # the segments takes the lock exclusive from the carry of the records to the switch of the directory. Held only around the append, the lock would let a delete find a segment, lose to a whole
-# merge, and then append a record for a segment that is gone: its rows would come back. The delete is held after its lookup (sift.test_phase_gate, gate SIFT_COL_GATE_DELETE = 8) with a merge started
+# merge, and then append a record for a segment that is gone: its rows would come back. The delete is held after its lookup (sift.test_phase_gate, gate SIFT_TEST_PHASE_COL_DELETE = 45) with a merge started
 # behind it: the merge must wait for the delete, then carry its records, and every answer is the heap's.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -35,7 +35,7 @@ check "the index has two immutable segments" test "$(tr -cd , <<<"$before" | wc 
 rm -f "$D/H.in"; mkfifo "$D/H.in"
 psql -X -At -q -h "$(node_sock dl)" -p "$(port dl)" -U postgres -d "$(node_db dl)" <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {FD}>"$D/H.in"
-echo "SELECT pg_advisory_lock($((G + 8)));" >&"$FD"
+echo "SELECT pg_advisory_lock($((G + 45)));" >&"$FD"
 echo '\echo gate_taken' >&"$FD"
 wait_for "grep -q gate_taken '$D/H.out'" 30 || bail "the gate was not taken"
 
@@ -46,7 +46,7 @@ check "the delete waits at its gate with the units of its rows found" wait_for "
 check "the merge waits for the tombstone lock the delete holds" wait_for "[[ \$(waiting 'SELECT sift.col_merge' page) == 1 ]]" 60
 check "the merge has replaced nothing while the delete is held" test "$(gens)" == "$before"
 
-echo "SELECT pg_advisory_unlock($((G + 8)));" >&"$FD"
+echo "SELECT pg_advisory_unlock($((G + 45)));" >&"$FD"
 wait_for "[[ -f '$D/delete.rc' && -f '$D/merge.rc' ]]" 120 || bail "the delete and the merge did not finish"
 check "the delete wrote its records and the merge carried them to marks: both succeeded" test "$(cat "$D/delete.rc")|$(cat "$D/merge.rc")" == "0|0"
 check "the merge replaced the segments after the delete" test "$(gens)" != "$before"

@@ -19,7 +19,7 @@ void
 sift_test_bm25_spool_wait(void)
 {
 	if (!IsInParallelMode() && !IsParallelWorker())
-		SIFT_SPILL_GATE(SIFT_GATE_BM25_MERGE_SPILL);
+		SIFT_SPILL_GATE(SIFT_TEST_PHASE_BM25_MERGE_SPILL);
 }
 #endif
 

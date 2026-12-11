@@ -5,9 +5,6 @@
 
 #include "access/parallel.h"
 #include "access/xact.h"
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
 #include "miscadmin.h"
 #include "port/atomics.h"
 #include "storage/condition_variable.h"
@@ -17,6 +14,7 @@
 
 #include "table/f1/load/int.h"
 #include "core/memtrack.h"
+#include "core/test_phase.h"
 #include "core/waits.h"
 
 /*
@@ -32,9 +30,6 @@
  */
 #define RING_SLOTS_MAX	8
 #ifdef SIFT_TESTING
-/* the phases the leader of the ring waits in for the advisory lock of sift.test_phase_gate + this: before it publishes segments, and before it publishes the last ones */
-#define SIFT_TBL_PHASE_PUBLISH	5
-#define SIFT_TBL_PHASE_STOP		6
 #define load_publish()			(sift_test_load_publish > 0 ? sift_test_load_publish : LOAD_PUBLISH)
 #else
 #define load_publish()			LOAD_PUBLISH
@@ -209,7 +204,7 @@ ring_publish(Load *ld, Relation rel, SiftTblRel *st)
 	if (rl->nsegs == 0)
 		return true;
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_TBL_PHASE_PUBLISH);
+	sift_test_phase_wait(SIFT_TEST_PHASE_TBL_PUBLISH);
 #endif
 	LockPage(rel, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
 	sift_dir_reload(rel, &st->dir, st->cxt);
@@ -371,7 +366,7 @@ load_ring_stop(Load *ld, Relation rel, SiftTblRel *st)
 	}
 	pub = (Published) {rl->segs, rl->nsegs};
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_TBL_PHASE_STOP);
+	sift_test_phase_wait(SIFT_TEST_PHASE_TBL_STOP);
 #endif
 	if (pub.n > 0)
 		load_publish_all(rel, st, &pub);

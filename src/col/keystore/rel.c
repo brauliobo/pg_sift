@@ -56,6 +56,7 @@
 #include "core/restrict.h"
 #include "core/f1/store/store.h"
 #include "core/catname.h"
+#include "core/test_phase.h"
 
 #define KEYSTORE_LOCK_CLASS	0x5D1C
 
@@ -377,7 +378,7 @@ sift_keystore_ensure_all(List *needs, Relation index)
 			continue;
 		(void) sift_keystore_ensure(n->heap, index, n->attno);
 #ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_COL_GATE_KEYSTORE_LOCK);
+		sift_test_phase_wait(SIFT_TEST_PHASE_COL_KEYSTORE_LOCK);
 #endif
 		prev = n;
 	}

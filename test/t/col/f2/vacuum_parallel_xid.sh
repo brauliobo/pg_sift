@@ -38,12 +38,12 @@ cancel_mid_shares() {
 	sql pv "SET sift.test_create_format1 = off" "SET maintenance_work_mem = '${MEM_MB}MB'" "CREATE TABLE tp (id int, a bigint, pad text) USING sift_table" "INSERT INTO tp SELECT g, g, repeat('z', 40) FROM generate_series(1, $ROWS) g" \
 		"VACUUM tp" "DELETE FROM tp WHERE id % 5 <> 0" >/dev/null || bail "the sift_table load failed"
 	sess_open pv gate
-	sess_say gate "SELECT pg_advisory_lock($((G + 16))); \\echo @@held"
+	sess_say gate "SELECT pg_advisory_lock($((G + 46))); \\echo @@held"
 	wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "the gate was not taken"
 	(sql pv "LOAD 'pg_sift'" "SET sift.test_phase_gate = $G" "SET maintenance_work_mem = '${MEM_MB}MB'" "VACUUM (PARALLEL 2) tp" >"$D/vac.out" 2>&1; echo $? >"$D/vac.rc") &
 	check "the leader and a worker wait at the gate after their shares" wait_for "[[ \$(waiting 'VACUUM (PARALLEL 2)') == 2 ]]" 60
 	sql pv "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE 'VACUUM (PARALLEL 2)%' AND backend_type = 'client backend'" >/dev/null
-	sess_say gate "SELECT pg_advisory_unlock($((G + 16)));"
+	sess_say gate "SELECT pg_advisory_unlock($((G + 46)));"
 	sess_close gate
 	wait_for "[[ -f '$D/vac.rc' ]]" 120 || bail "the cancelled VACUUM did not end"
 	out=$(cat "$D/vac.out")

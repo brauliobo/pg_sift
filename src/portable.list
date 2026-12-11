@@ -146,6 +146,7 @@ core/span.h
 core/alloc_simd.h
 core/slice.h
 core/spill_gate.h
+core/test_phase.h
 core/spool.h
 core/f1/store/store.h
 core/store/relocate.h

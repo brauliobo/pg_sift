@@ -18,13 +18,11 @@
 #include "utils/rel.h"
 #include "utils/wait_event.h"
 
-#ifdef SIFT_TESTING
-#include "bm25/build/build.h"
-#endif
 #include "col/f1/build.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
+#include "core/test_phase.h"
 #include "core/waits.h"
 
 /* The directory is shared by the participants: 16 of them leave 7 segments each */
@@ -393,7 +391,7 @@ sift_colp_build(Relation heap, Relation index, IndexInfo *info)
 	sift_colb_scan_report(index, &sh->scan);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_WRITE);
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_PHASE_WRITE);
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE);
 #endif
 	res->heap_tuples = sh->reltuples;
 	res->index_tuples = sh->indexed;
@@ -420,7 +418,7 @@ sift_col_build_worker(dsm_segment *seg, shm_toc *toc)
 	sift_par_worker_begin(&w, toc);
 	await_gate(w.shared);
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_PHASE_SCAN);	/* a test holds the advisory lock to find a worker that is still scanning */
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN);	/* a test holds the advisory lock to find a worker that is still scanning */
 #endif
 	participate(w.shared, w.parts, ParallelWorkerNumber, w.heap, w.index, w.info, w.snapshot);
 	sift_par_worker_end(&w);

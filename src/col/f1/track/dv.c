@@ -26,6 +26,7 @@
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
+#include "core/test_phase.h"
 #include "core/f1/tomb/dv.h"
 
 /*
@@ -267,7 +268,7 @@ write_records(SiftColDead *d, uint32 *nrest)
 	if (!has_scope(snap))
 		find_units(d, snap, &f);
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_GATE_DELETE);
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_DELETE);
 #endif
 	if (f.nslots > 0)
 	{

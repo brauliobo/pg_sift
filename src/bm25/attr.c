@@ -189,7 +189,7 @@ sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt)
 
 	if (IndexRelationGetNumberOfAttributes(index) <= nkey)
 		return NULL;
-	TEST_PHASE_GATE(PHASE_ATTR_SOURCE);
+	TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_ATTR_SOURCE);
 	h = MemoryContextAllocZero(mcxt, sizeof(HeapAttrs));
 	h->heap = table_open(ix->indrelid, AccessShareLock);
 	h->desc = RelationGetDescr(h->heap);

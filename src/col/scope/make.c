@@ -45,6 +45,7 @@
 #include "col/scope/journal_fill.h"
 #include "col/scope/scope.h"
 #include "core/restrict.h"
+#include "core/test_phase.h"
 
 #define JOURNAL_LABEL	"sift_journal"
 #define JOURNAL_COMMENT	"Journal of the pairs of \"%s\" (%s, %s), made by CREATE INDEX of a scope index and managed by sift: it records the pairs that change, and goes with the last scope index that uses it."
@@ -239,7 +240,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 	sift_col_drain_writers(relid, ShareRowExclusiveLock);
 	LockRelationOid(relid, ShareRowExclusiveLock);
 #ifdef SIFT_TESTING
-	sift_test_phase_wait(SIFT_COL_GATE_JOURNAL_LOCK);
+	sift_test_phase_wait(SIFT_TEST_PHASE_COL_JOURNAL_LOCK);
 #endif
 	journal = sift_scope_hop_journal(rel, hop, hop == 2 ? key : member, hop == 2 ? member : key, btree);
 	if (OidIsValid(journal))
@@ -412,7 +413,7 @@ sift_scope_journals_validate(void)
 		LockRelationOid(heap, ShareUpdateExclusiveLock);
 		sift_col_drain_writers(heap, ShareLock);
 #ifdef SIFT_TESTING
-		sift_test_phase_wait(SIFT_COL_GATE_JOURNAL);
+		sift_test_phase_wait(SIFT_TEST_PHASE_COL_JOURNAL);
 #endif
 		phase.what = "filling";
 		snap = RegisterSnapshot(GetLatestSnapshot());

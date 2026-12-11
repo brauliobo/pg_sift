@@ -22,8 +22,8 @@ teardown
 }
 
 session s0
-step s0lock		{ SELECT pg_advisory_lock(777020); }
-step s0unlock	{ SELECT pg_advisory_unlock(777020); }
+step s0lock		{ SELECT pg_advisory_lock(777049); }
+step s0unlock	{ SELECT pg_advisory_unlock(777049); }
 
 session s1
 step s1gate		{ SET sift.test_phase_gate = 777000; }
