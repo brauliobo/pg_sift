@@ -155,15 +155,9 @@ prelock_parent(const ParentKey *key, const SiftColFormatOps *ops)
 
 	if (CheckRelationOidLockedByMe(key->table, ShareLock, true) || parent_held_strong(key->table))
 		return;
-	/* GetLockConflicts sees granted locks only, so an ungranted AccessExclusive request still blocks AccessShare. */
-	if (!ConditionalLockRelationOid(key->table, AccessShareLock))
-		lock_unavailable(key->table);
-	parent = try_relation_open(key->table, NoLock);
+	parent = try_relation_open(key->table, AccessShareLock);
 	if (parent == NULL)
-	{
-		UnlockRelationOid(key->table, AccessShareLock);
 		return;
-	}
 	if (parent->rd_rel->relkind == RELKIND_RELATION && parent->rd_rel->relam == HEAP_TABLE_AM_OID &&
 		OidIsValid(pidx = sift_conn_serving_index(parent, key->att, ops->major)))
 	{
