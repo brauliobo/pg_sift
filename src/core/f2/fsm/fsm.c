@@ -232,7 +232,7 @@ sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 	uint32		nown = 0;
 
 	for (int i = 0; i < x->n; i++)
-		nown += x->buf[i] != c->buf0;
+		nown += x->buf[i] != c->buf0 ? sift_blk_holdoff(x->buf[i]) : 0;
 	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
 	sift_xlog_abort(x);
 	xlog_release_own(c, x);

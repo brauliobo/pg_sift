@@ -104,6 +104,7 @@ lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 	if (recheck)
 		SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_META);
 #endif
+	Assert(!sift_blk_locked_by_me(buf));
 	LockBuffer(buf, lockmode);
 	sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
 	return buf;
@@ -128,10 +129,12 @@ sift_col_meta_recheck_version(Relation rel)
 SiftColMetaPageData
 sift_col_meta_read(Relation rel)
 {
-	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	SiftColMetaPageData copy = *SIFT_COL_META(BufferGetPage(buf));
+	SiftStructRead read;
+	SiftColMetaPageData copy;
 
-	UnlockReleaseBuffer(buf);
+	sift_struct_read_lock(rel, &read);
+	copy = *SIFT_COL_META(BufferGetPage(read.meta));
+	sift_struct_read_end(&read);
 	return copy;
 }
 
@@ -441,12 +444,20 @@ sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n
 SiftColMetaPageData
 sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n)
 {
-	Buffer buf = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	Page page = BufferGetPage(buf);
-	SiftColMetaPageData copy = *SIFT_COL_META(page);
+	SiftStructRead read;
+	SiftColMetaPageData copy;
 
-	sift_col_meta_copy_inline(page, inline_entries, n);
-	UnlockReleaseBuffer(buf);
+	sift_struct_read_lock(rel, &read);
+	PG_TRY();
+	{
+		copy = *SIFT_COL_META(BufferGetPage(read.meta));
+		sift_col_meta_copy_inline(BufferGetPage(read.meta), inline_entries, n);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
 	return copy;
 }
 

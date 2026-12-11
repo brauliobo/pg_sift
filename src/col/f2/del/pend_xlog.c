@@ -203,9 +203,8 @@ write_pd_batch(Relation rel, PdWrite *volatile w, const SiftMetaNew *meta, SiftX
 	}
 	PG_CATCH();
 	{
-		InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + (uint32) w->nlocked);
 		while (w->nlocked > 0)
-			UnlockReleaseBuffer(w->buf[--w->nlocked]);
+			sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, w->buf[--w->nlocked]);
 		sift_xlog_catch_release(&w->x, holdoff, InvalidBuffer);
 		PG_RE_THROW();
 	}

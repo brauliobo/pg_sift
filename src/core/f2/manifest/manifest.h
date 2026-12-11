@@ -448,7 +448,11 @@ typedef struct SiftStructRead
 } SiftStructRead;
 
 extern void sift_struct_read_begin(Relation rel, SiftStructRead *read);
+/* A struct read that holds Block 0 share-locked to its end; the struct reads nested in it reuse that lock */
+extern void sift_struct_read_lock(Relation rel, SiftStructRead *read);
 extern void sift_struct_read_end(SiftStructRead *read);
+/* Block 0 of rel when a struct read of this backend holds it share-locked, else InvalidBuffer: a reader nested in that read reads the held page */
+extern Buffer sift_struct_read_meta(Relation rel);
 
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 extern SiftManifestRead sift_manifest_read_packable(Relation rel);

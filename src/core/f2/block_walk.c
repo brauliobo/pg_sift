@@ -746,14 +746,14 @@ emit_lost_pool(SiftF2BlockWalk *w)
 static bool
 walk_owners(SiftF2BlockWalk *w)
 {
-	uint32 holdoff = InterruptHoldoffCount;
-	Buffer meta = sift_col_meta_lock(w->rel, BUFFER_LOCK_SHARE);
+	SiftStructRead read;
 	SiftManifestRead mr = {0};
-	bool ok;
+	bool volatile ok;
 
+	sift_struct_read_lock(w->rel, &read);
 	PG_TRY();
 	{
-		w->meta = *SIFT_COL_META(BufferGetPage(meta));
+		w->meta = *SIFT_COL_META(BufferGetPage(read.meta));
 		walk_allocator(w);
 		ok = walk_partition_metadata(w, &mr);
 		for (int i = 0; i < mr.n && ok; i++)
@@ -761,13 +761,11 @@ walk_owners(SiftF2BlockWalk *w)
 		if (ok)
 			ok = sift_am_is_derived(w->meta.common.am_kind) ? walk_derived(w) : walk_scopes(w) && walk_journal(w);
 	}
-	PG_CATCH();
+	PG_FINALLY();
 	{
-		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, meta);
-		PG_RE_THROW();
+		sift_struct_read_end(&read);
 	}
 	PG_END_TRY();
-	UnlockReleaseBuffer(meta);
 	if (mr.entries != NULL)
 		pfree(mr.entries);
 	return ok;

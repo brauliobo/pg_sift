@@ -13,6 +13,7 @@
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "core/extlock.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/f2/meta.h"
@@ -127,6 +128,7 @@ sift_blk_share_now(Buffer buf)
 {
 	if (BufferIsLocal(buf))
 		return true;
+	Assert(!sift_blk_locked_by_me(buf));
 #if PG_VERSION_NUM >= 190000
 	return ConditionalLockBuffer(buf);
 #else
@@ -134,12 +136,52 @@ sift_blk_share_now(Buffer buf)
 #endif
 }
 
-/* The manifest version on Block 0 when its content lock is free now (false: replay or a writer holds it). Never waited for: the caller may hold the lock of another page, and replay locks Block 0 first */
+/* Whether this backend holds the content lock of buf: PostgreSQL 19 traps a second lock of it, earlier majors let a nested share lock pass, so the assertions ask on every major */
+bool
+sift_blk_locked_by_me(Buffer buf)
+{
+	if (BufferIsLocal(buf))
+		return false;
+#if PG_VERSION_NUM >= 190000
+	return BufferIsLockedByMe(buf);
+#else
+	return LWLockHeldByMe(BufferDescriptorGetContentLock(GetBufferDescriptor(buf - 1)));
+#endif
+}
+
+/* What the content lock of buf adds to InterruptHoldoffCount: a shared buffer's holds interrupts off, a local buffer takes no lock */
+uint32
+sift_blk_holdoff(Buffer buf)
+{
+	return buf != InvalidBuffer && !BufferIsLocal(buf);
+}
+
+/* What the content locks of the buffers of x add to InterruptHoldoffCount */
+static uint32
+xlog_holdoff(const SiftXlog *x)
+{
+	uint32		held = 0;
+
+	for (int i = 0; i < x->n; i++)
+		held += sift_blk_holdoff(x->buf[i]);
+	return held;
+}
+
+/* The manifest version on Block 0 when a struct read of this backend holds it or its content lock is free now (false: replay or a writer holds it). Never waited for: the caller may hold the lock of another page, and replay locks Block 0 first */
 static bool
 meta_version_now(Relation rel, uint64 *version)
 {
-	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
-	bool		got = sift_blk_share_now(buf);
+	Buffer		held = sift_struct_read_meta(rel);
+	Buffer		buf;
+	bool		got;
+
+	if (held != InvalidBuffer)
+	{
+		*version = SIFT_COL_META(BufferGetPage(held))->manifest_version;
+		return true;
+	}
+	buf = ReadBufferExtended(rel, MAIN_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
+	got = sift_blk_share_now(buf);
 
 	if (got)
 	{
@@ -406,7 +448,7 @@ sift_xlog_done(SiftXlog *x)
 void
 sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
 {
-	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + (uint32) x->n + (extra != InvalidBuffer));
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + xlog_holdoff(x) + sift_blk_holdoff(extra));
 	sift_xlog_abort_release(x);
 	if (extra != InvalidBuffer)
 		UnlockReleaseBuffer(extra);

@@ -168,8 +168,8 @@ TESTS += col/f2/cube/sdict_grow
 AUTOSTUB += col/f2/cube/sdict_grow
 
 LIB_core/f2/extlist_many_edge = core/f2/fsm/release_guard.c
-LIB_core/f2/fsm_corrupt_pages = core/f2/meta.c core/page_io.c
-LIB_core/f2/fsm_reclaim_horizon = core/f2/fsm/lists.c core/f2/fsm/struct_queue.c core/f2/meta.c core/page_io.c
+LIB_core/f2/fsm_corrupt_pages = core/f2/manifest/tree_io.c core/f2/meta.c core/page_io.c
+LIB_core/f2/fsm_reclaim_horizon = core/f2/fsm/lists.c core/f2/fsm/struct_queue.c $(LIB_core/f2/fsm_corrupt_pages)
 LIB_core/f2/manifest = core/f2/chain_io.c
 LIB_core/tierdir_fsm = core/f2/chain_io.c
 LIB_core/f2/fsm = core/f2/fsm/lists.c

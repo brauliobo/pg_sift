@@ -198,6 +198,8 @@ extern bool sift_page_sum_ok(const Page page);
 
 /* The block of a relation read or overwritten for a record of generic WAL: an exclusively locked buffer; sift_blk_new extends the relation to the block when it is past its end and zeroes it */
 extern bool sift_blk_share_now(Buffer buf);
+extern bool sift_blk_locked_by_me(Buffer buf);
+extern uint32 sift_blk_holdoff(Buffer buf);
 extern Buffer sift_blk_pin(Relation rel, BlockNumber blk);
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
@@ -218,7 +220,7 @@ extern Relation sift_f2_track_metadata(Relation rel);
 extern void sift_xlog_done(SiftXlog *x);
 
 /*
- * The PG_CATCH of a record: errfinish() zeroed InterruptHoldoffCount, and the content lock of each buffer of x and of extra (InvalidBuffer: none) gives back one when it is released;
+ * The PG_CATCH of a record: errfinish() zeroed InterruptHoldoffCount, and the content lock of each shared buffer of x and of extra (InvalidBuffer: none) gives back one when it is released;
  * holdoff is the count before the first of them was taken. x lives where a longjmp keeps it (not a local of the function of the PG_TRY that changes it after the setjmp).
  */
 extern void sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra);

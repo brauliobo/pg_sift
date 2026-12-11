@@ -255,20 +255,35 @@ read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys
 
 static SiftStructRead *current_read;
 
+Buffer
+sift_struct_read_meta(Relation rel)
+{
+	for (SiftStructRead *outer = current_read; outer != NULL; outer = outer->outer)
+		if (outer->rel == rel && outer->meta != InvalidBuffer)
+			return outer->meta;
+	return InvalidBuffer;
+}
+
+static void
+read_push(Relation rel, SiftStructRead *read, bool hold_meta)
+{
+	*read = (SiftStructRead) {.rel = rel,.meta = sift_struct_read_meta(rel),.holdoff = InterruptHoldoffCount,.outer = current_read};
+	/* Replay takes the metapage before it can unlink any page this reader may follow. */
+	if (read->meta == InvalidBuffer && (hold_meta || !sift_struct_epoch_enter()))
+		read->meta = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	current_read = read;
+}
+
 void
 sift_struct_read_begin(Relation rel, SiftStructRead *read)
 {
-	*read = (SiftStructRead) {.rel = rel,.meta = InvalidBuffer,.holdoff = InterruptHoldoffCount,.outer = current_read};
-	for (SiftStructRead *outer = current_read; outer != NULL; outer = outer->outer)
-		if (outer->rel == rel && outer->meta != InvalidBuffer)
-		{
-			read->meta = outer->meta;
-			break;
-		}
-	/* Replay takes the metapage before it can unlink any page this reader may follow. */
-	if (read->meta == InvalidBuffer && !sift_struct_epoch_enter())
-		read->meta = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	current_read = read;
+	read_push(rel, read, false);
+}
+
+void
+sift_struct_read_lock(Relation rel, SiftStructRead *read)
+{
+	read_push(rel, read, true);
 }
 
 void

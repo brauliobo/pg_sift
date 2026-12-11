@@ -20,6 +20,8 @@
 #include "col/f2/meta.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
+#include "core/f2/manifest/manifest.h"
+#include "core/f2/meta.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
 #include "core/maint/maint.h"
@@ -78,7 +80,11 @@ sift_meta_peek_format(Relation rel)
 
 	if (!RELKIND_HAS_STORAGE(rel->rd_rel->relkind) || RelationGetNumberOfBlocks(rel) == 0)
 		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
+	buf = sift_struct_read_meta(rel);
+	if (buf != InvalidBuffer)
+		return peek_page(BufferGetPage(buf));
 	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
+	Assert(!sift_blk_locked_by_me(buf));
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	peek = peek_page(BufferGetPage(buf));
 	UnlockReleaseBuffer(buf);

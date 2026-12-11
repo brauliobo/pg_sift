@@ -170,13 +170,8 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 	}
 	PG_CATCH();
 	{
-		uint32		nown = old != InvalidBuffer;
-
-		for (int i = 0; i < x->n; i++)
-			nown += x->buf[i] != c->buf0;
-		InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
 		if (old != InvalidBuffer)
-			UnlockReleaseBuffer(old);
+			sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, old);
 		sift_fsm_xlog_catch(c, x, holdoff);
 		PG_RE_THROW();
 	}
