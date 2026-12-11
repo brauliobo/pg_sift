@@ -171,7 +171,7 @@ extern void sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists
 											 uint32 holdoff);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 extern void sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
-extern void sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint32 holdoff);
+extern void sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool blocked, bool cut, uint32 holdoff);
 
 static inline int
 sift_fsm_pages_for(Size n)

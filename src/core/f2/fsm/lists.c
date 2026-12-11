@@ -335,7 +335,7 @@ sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32
 }
 
 pg_noinline void
-sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint32 holdoff)
+sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool blocked, bool cut, uint32 holdoff)
 {
 	PG_TRY();
 	{
@@ -345,8 +345,8 @@ sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint3
 		*x = sift_xlog_start(rel);
 		p0 = sift_xlog_register(x, buf, 0);
 		m = SIFT_COL_META(p0);
-		m->shrink_blocked = !done;
-		if (done)
+		m->shrink_blocked = blocked;
+		if (cut)
 			m->last_shrink_at = GetCurrentTimestamp();
 		sift_meta_seal(p0, m->common.struct_size);
 		sift_xlog_done(x);

@@ -296,3 +296,52 @@ test_alloc_shrink_blocked(void)
 		SIFT_CHECKF(small.start == 160 && large.start == 70, "smallest fitting class, then lowest address");
 	}
 }
+
+void sift_test_phase_wait(int phase pg_attribute_unused()) {}
+bool sift_maint_standby_blocks_tail(void) { return false; }
+
+static BlockNumber
+lowest_free_start(void)
+{
+	FsmCtx		c = sift_fsm_ctx_open(&mock_rel);
+	BlockNumber lowest = InvalidBlockNumber, start;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		if (peek_lowest(&c, FSMM(mock_pages[SIFT_FSM_BLKNO].data), k, &start) && (lowest == InvalidBlockNumber || start < lowest))
+			lowest = start;
+	sift_fsm_ctx_close(&c);
+	return lowest;
+}
+
+static void
+test_shrink_flag_clears_after_idle_pass(void)
+{
+	Page root = mock_pages[SIFT_FSM_BLKNO].data;
+	Page meta = mock_pages[0].data;
+	SiftTailShrinkResult res;
+
+	setup_mock_fsm(220, 0, InvalidFullTransactionId);
+	sift_fsm_slab_add(root, 10, 16);
+	sift_fsm_root_seal(root);
+
+	FsmCtx c = sift_fsm_ctx_open(&mock_rel);
+
+	sift_fsm_push_free_run(&c, 70, 32);
+	sift_fsm_push_free_run(&c, 160, 1);
+	sift_fsm_ctx_close(&c);
+
+	mock_rel.rd_refcnt = 2;
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	mock_rel.rd_refcnt = 0;
+	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == 1, "a scanned relation blocks the shrink");
+
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	printf("locked pass with nothing to cut: %lu blocks cut, shrink_blocked %u\n",
+		   (unsigned long) res.blocks_truncated, SIFT_COL_META(meta)->shrink_blocked);
+	SIFT_CHECKF(!res.lock_skipped && res.blocks_truncated == 0, "the lock is taken and nothing is cut");
+	SIFT_CHECKF(SIFT_COL_META(meta)->shrink_blocked == 0, "a finished shrink pass clears the blocked mark");
+
+	const BlockNumber lowest = lowest_free_start();
+
+	SIFT_CHECKF(sift_fsm_alloc(&mock_rel, 1).start == lowest, "allocation packs at the lowest free address again");
+}

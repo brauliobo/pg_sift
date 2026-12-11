@@ -829,20 +829,20 @@ reclaim_rel(Relation rel, bool exclusive, bool keep_empty)
 uint64 sift_fsm_reclaim(Relation rel) { return reclaim_rel(rel, false, false); }
 uint64 sift_fsm_reclaim_exclusive(Relation rel, bool keep_empty) { return reclaim_rel(rel, true, keep_empty); }
 
-/* Marks the file blocked when a shrink could not cut it, once (a cut a streaming standby keeps blocked logs nothing on each idle VACUUM), or clears the mark when the file was cut */
+/* Records whether the last shrink pass was blocked by readers, logging only a change or a cut (a blocked or idle VACUUM logs nothing each time) */
 static void
-note_shrink(Relation rel, bool done)
+note_shrink(Relation rel, bool blocked, bool cut)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SiftXlog	x = {0};
 
-	if (!done && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked != 0)
+	if (!cut && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked == blocked)
 	{
 		UnlockReleaseBuffer(buf);
 		return;
 	}
-	sift_fsm_note_shrink_try(rel, buf, &x, done, holdoff);
+	sift_fsm_note_shrink_try(rel, buf, &x, blocked, cut, holdoff);
 }
 
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
@@ -945,17 +945,13 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionI
 		RelationGetNumberOfBlocks(rel) > hw;
 }
 
-SiftTailShrinkResult
-sift_fsm_tail_shrink(Relation rel, bool relocated)
+static SiftTailShrinkResult
+tail_shrink_pass(Relation rel, bool relocated)
 {
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw, nblocks;
 	FullTransactionId standby;
-	SIFT_F2_GATE(SIFT_F2_GATE_TAIL_SHRINK);
-	if (sift_maint_standby_blocks_tail())
-		return (SiftTailShrinkResult) {.standby_skipped = true};
-	if (sift_xid_unassignable())
-		return res;
+
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
 	if (!has_shrink_work(rel, true, relocated, InvalidFullTransactionId))
@@ -966,13 +962,8 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	if (!has_shrink_work(rel, false, relocated, standby))
 		return res;
 	res = try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL);
-	if (res.standby_skipped)
+	if (res.standby_skipped || res.lock_skipped)
 		return res;
-	if (res.lock_skipped)
-	{
-		note_shrink(rel, false);
-		return res;
-	}
 	sift_fsm_meta_pool_drain(rel);
 	{
 		uint32		holdoff = InterruptHoldoffCount;
@@ -987,10 +978,22 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	nblocks = RelationGetNumberOfBlocks(rel);
 	res.standby_skipped = nblocks > new_hw && !truncate_main(rel, new_hw);
 	if (nblocks > new_hw && !res.standby_skipped)
-	{
 		res.blocks_truncated = nblocks - new_hw;
-		note_shrink(rel, true);
-	}
 	UnlockRelation(rel, AccessExclusiveLock);
+	return res;
+}
+
+SiftTailShrinkResult
+sift_fsm_tail_shrink(Relation rel, bool relocated)
+{
+	SiftTailShrinkResult res;
+	SIFT_F2_GATE(SIFT_F2_GATE_TAIL_SHRINK);
+	if (sift_maint_standby_blocks_tail())
+		return (SiftTailShrinkResult) {.standby_skipped = true};
+	if (sift_xid_unassignable())
+		return (SiftTailShrinkResult) {0};
+	res = tail_shrink_pass(rel, relocated);
+	if (!res.standby_skipped)
+		note_shrink(rel, res.lock_skipped, res.blocks_truncated > 0);
 	return res;
 }
