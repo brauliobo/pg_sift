@@ -153,6 +153,6 @@ sift_vm_mark_orphans(Relation rel)
 void
 sift_tbl_vm_note_orphans(Relation rel)
 {
-	sift_shm_tid_vm_orphan_note(&rel->rd_locator);
+	sift_tbl_vm_orphan_note(RelationGetRelid(rel));
 	sift_vm_mark_orphans(rel);
 }

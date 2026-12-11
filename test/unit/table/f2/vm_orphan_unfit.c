@@ -54,10 +54,10 @@ sift_shm_tid_lease_floor(const RelFileLocator *loc, uint64 limit, uint64 *floor)
 	return true;
 }
 
-uint32
-sift_shm_tid_vm_orphan_read(const RelFileLocator *loc)
+SiftVmOrphanSeen
+sift_tbl_vm_orphan_read(Relation rel)
 {
-	return 1;
+	return (SiftVmOrphanSeen) {.orphans = 1,.swept = true,.made = 1};
 }
 
 SiftF2Store *
@@ -151,7 +151,7 @@ check_leased_past_limit(Relation rel)
 	static const LeaseCase cases[] = {
 		{100, 100, true}, {101, 101, false}, {UINT64_MAX, 100, true}, {UINT64_MAX, 101, false},
 	};
-	uint32		orphans;
+	SiftVmOrphanSeen orphans;
 
 	no_parts = true;
 	for (size_t i = 0; i < lengthof(cases); i++)
@@ -173,7 +173,7 @@ int
 main(void)
 {
 	RelationData rel = {.rd_id = 12345};
-	uint32		orphans = 0;
+	SiftVmOrphanSeen orphans = {0};
 	SiftVmOrphanPrep *prep;
 
 	for (int empty = 0; empty < 2; empty++)

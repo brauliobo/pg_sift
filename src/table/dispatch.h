@@ -42,6 +42,8 @@ typedef struct SiftTableFormatOps
 	bool		(*row_ends) (Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
 	/* the sift_table side of sift.check(): the problems of an open table, a row each */
 	void		(*check) (struct SiftCheck *ck, Relation rel);
+	/* a table is dropped in this transaction (any format's: the callback finds nothing of a table of another format); NULL for a format with nothing to note */
+	void		(*dropping) (Oid relid);
 } SiftTableFormatOps;
 
 /* The first field of the relcache state (the amcache of the entry) of every sift_table */
@@ -86,6 +88,8 @@ extern bool sift_tbl_vacuum_full(void);
 /* The table of the relation, and of a format major */
 extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);
 extern const SiftTableFormatOps *sift_tbl_ops_of_major(uint16 major);
+/* A sift_table is dropped in this transaction: tells every format that has a dropping callback */
+extern void sift_tbl_dropping(Oid relid);
 
 /* The table of the relations a CREATE TABLE or TRUNCATE makes (core/meta_peek.h: sift_new_relation_format_major) */
 extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);

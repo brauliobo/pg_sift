@@ -55,20 +55,48 @@ extern void sift_tbl_vm_note_orphans(Relation rel);
 
 typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
 
+/* What VACUUM read of the orphan count of a relation (table/f2/vm/orphan_count.c) */
+typedef struct SiftVmOrphanSeen
+{
+	uint32		orphans;
+	bool		swept;			/* swept since the server started: orphans counts every one */
+	uint64		made;			/* the entry read, 0: none (nothing was counted) */
+} SiftVmOrphanSeen;
+
+/* The relation may hold orphans that no sweep since met */
+static inline bool
+sift_vm_orphans_pending(SiftVmOrphanSeen seen)
+{
+	return seen.orphans != 0 || !seen.swept;
+}
+
 /*
  * Prepares live-row bitmaps of clean partial vblocks before VACUUM's final dead-TID index_bulk_delete pass when an orphan/abort may exist, so dead TIDs and orphan index entries
  * are deleted in one index pass. Returns NULL when no orphan sweep is needed or possible.
  */
-extern SiftVmOrphanPrep *sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orphans);
+extern SiftVmOrphanPrep *sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, SiftVmOrphanSeen *seen);
 extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep);
 extern bool sift_tbl_vm_orphan_prep_complete(const SiftVmOrphanPrep *prep);
 extern void sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep);
 
 /* Sweeps orphans before marking clean, closed vblocks visible and frozen. False leaves budgeted work for another pass. */
-extern bool sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes);
+extern bool sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, SiftVmOrphanSeen seen, bool skip_indexes);
 
 /* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
 extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);
+
+/* Per-relation orphan counts (table/f2/vm/orphan_count.c): a writer makes the entry of its table before it hands out a TID, and an abort or a lost speculative
+ * insertion notes an orphan. None of them fails: a table with no entry is swept by its next VACUUM */
+extern void sift_tbl_vm_orphan_ensure(Oid relid);
+extern void sift_tbl_vm_orphan_note(Oid relid);
+/* For an abort or an exit: nothing is allocated, an entry that is gone needs no note */
+extern void sift_tbl_vm_orphan_note_ensured(Oid relid);
+/* The table is dropped: one this transaction wrote takes an orphan, for a rollback of a prepared drop keeps it without the rows it staged */
+extern void sift_tbl_vm_orphan_dropping(Oid relid);
+/* For VACUUM: the count, made when missing */
+extern SiftVmOrphanSeen sift_tbl_vm_orphan_read(Relation rel);
+/* VACUUM swept every vblock after it read seen: records the sweep, and clears the count unless an orphan was noted since (false: the meta keeps its mark) */
+extern bool sift_tbl_vm_orphan_clear(Relation rel, SiftVmOrphanSeen seen);
 
 /* Vblock recycling (table/f2/vm/recycle.c): reuses completely empty closed vblocks before bumping Block-0 next_vblock */
 extern void sift_tbl_vm_recycle_init(void);

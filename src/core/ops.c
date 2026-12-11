@@ -48,6 +48,7 @@
 #include "core/ops.h"
 #include "core/shm/manifest.h"
 #include "core/f1/store/store.h"
+#include "table/dispatch.h"
 
 int			sift_log_min_duration = 1000;
 int			sift_vacuum_parallel_workers = 0;
@@ -496,6 +497,8 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 				sift_xact_touch();
 				forget_queued_maintenance(objectId);
 			}
+		if (table && stored)
+			sift_tbl_dropping(objectId);
 		return;
 	}
 	if (table && has_index_am(objectId, cat->col_am))

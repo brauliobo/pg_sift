@@ -804,11 +804,11 @@ struct SiftVmOrphanPrep
 };
 
 SiftVmOrphanPrep *
-sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orphans)
+sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, SiftVmOrphanSeen *seen)
 {
 	SiftColMetaPageData meta;
 	VmPlan		plan = {0};
-	uint32		now_orphans;
+	SiftVmOrphanSeen now;
 	SiftF2Store *store;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
@@ -818,13 +818,13 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orp
 	bool		overflow = false;
 	SiftVmOrphanPrep *prep;
 
-	*seen_orphans = 0;
+	*seen = (SiftVmOrphanSeen) {0};
 	if (!sift_tbl_vm_active(rel) || !vm_plan_start(rel, &plan, &meta))
 		return NULL;
-	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
-	if (now_orphans == 0 && (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0)
+	now = sift_tbl_vm_orphan_read(rel);
+	if (!sift_vm_orphans_pending(now) && (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0)
 		return NULL;
-	*seen_orphans = now_orphans;
+	*seen = now;
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm orphan prep");
 	plan_cx = sift_mem_allocset_create(cx, "sift vm orphan plan");
@@ -880,7 +880,7 @@ sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep)
 }
 
 bool
-sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes)
+sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, SiftVmOrphanSeen seen, bool skip_indexes)
 {
 	SiftColMetaPageData meta;
 	SiftF2Store *store;
@@ -890,7 +890,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	BlockNumber all_visible, all_frozen;
 	uint64		total = 0;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
-	uint32		now_orphans;
+	SiftVmOrphanSeen now;
 	uint64		recycle_gen_start;
 	bool		orphan_flag;
 	const bool	vm_on = sift_tbl_vm_active(rel);
@@ -902,14 +902,14 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	if (vm_on)
 		(void) sift_ttl_rearm_rocompat(rel);
 	recycle_gen_start = sift_tbl_vm_recycle_gen(rel);
-	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
+	now = sift_tbl_vm_orphan_read(rel);
 	if (!vm_plan_start(rel, &plan, &meta))
 	{
-		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+		if (now.orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
 			sift_vm_mark_orphans(rel);
 		return true;
 	}
-	orphan_flag = now_orphans != 0 || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
+	orphan_flag = sift_vm_orphans_pending(now) || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
 	old = MemoryContextSwitchTo(cx);
@@ -923,7 +923,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 		{
 			ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
 							  errhint("Raise maintenance_work_mem.")));
-			if ((now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+			if ((now.orphans != 0 || sift_tbl_vm_orphan_read(rel).orphans != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
 				sift_vm_mark_orphans(rel);
 		}
 	}
@@ -933,7 +933,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 		{
 			const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
 			VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
-			bool		need_sweep = !skip_indexes && orphan_flag && !(already_swept && now_orphans == seen_orphans);
+			bool		need_sweep = !skip_indexes && orphan_flag && !(already_swept && now.made == seen.made && now.orphans == seen.orphans);
 			VmOrphanSweep orphans = {0};
 			VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.orphans = need_sweep ? &orphans : NULL,.skip_partial = skip_indexes && rel->rd_rel->relhasindex};
 			uint32		set_flags = 0, clear_flags = 0;
@@ -960,9 +960,9 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 				return false;
 			}
 			visibilitymap_count(rel, &all_visible, &all_frozen);
-			if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
+			if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_tbl_vm_orphan_clear(rel, now))
 				clear_flags = SIFT_META_FLAG_VM_ORPHANS;
-			else if (now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0)
+			else if (now.orphans != 0 || sift_tbl_vm_orphan_read(rel).orphans != 0)
 				set_flags = SIFT_META_FLAG_VM_ORPHANS;
 			sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 		}

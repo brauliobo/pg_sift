@@ -262,10 +262,6 @@ extern bool sift_shm_tid_unleased(const RelFileLocator *locator, int delta);
 /* The vblock below which no backend may still put a row (the least lo of the leases of the table, at most next_vblock; the idle leases of the table are taken away); false where the registry cannot be had */
 extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record);
 extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
-extern void sift_shm_tid_vm_orphan_note(const RelFileLocator *locator);
-extern uint32 sift_shm_tid_vm_orphan_read(const RelFileLocator *locator);
-/* Drops the orphan count VACUUM read (seen) once it swept every vblock: false when an orphan was noted since, whose mark the meta then keeps */
-extern bool sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen);
 
 #ifdef SIFT_TESTING
 /* A reader that found the slot of `looked_up` and pins it for `expected`: the slot went to another index between the two */

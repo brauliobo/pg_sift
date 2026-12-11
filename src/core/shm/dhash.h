@@ -56,6 +56,7 @@ typedef struct SiftShmDHashPin
 
 typedef void (*SiftShmDHashInitValFn) (void *val, void *arg);
 typedef void (*SiftShmDHashMutateFn) (void *val, bool created, void *arg);
+typedef void (*SiftShmDHashVisitFn) (void *val, void *arg);
 typedef bool (*SiftShmDHashMatchFn) (const void *key, const void *val, void *arg);
 
 /* Initialize embedded control table inside a DSM init callback */
@@ -67,9 +68,15 @@ extern bool sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl
 /* Copy entry value into out_val under shared shard lock; returns true if found */
 extern bool sift_shm_dhash_lookup_copy(SiftShmDHashLocal *loc, const void *key, uint64 hash, void *out_val);
 
+/* Run visit_fn(val, arg) under the shared shard lock, which keeps the entry: it changes the value only through atomics; returns true if found */
+extern bool sift_shm_dhash_visit(SiftShmDHashLocal *loc, const void *key, uint64 hash, SiftShmDHashVisitFn visit_fn, void *arg);
+
 /* Execute mutate_fn(val, created, arg) strictly under exclusive shard lock; inserts if missing when insert_if_missing is true */
 extern bool sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool insert_if_missing,
 								  SiftShmDHashMutateFn mutate_fn, void *arg, bool *created);
+
+/* As mutate with an insert, for a cache whose dropped entry only costs work: a shard that holds shard_cap entries drops one of them to take the key */
+extern bool sift_shm_dhash_insert_capped(SiftShmDHashLocal *loc, const void *key, uint64 hash, uint32 shard_cap, SiftShmDHashMutateFn mutate_fn, void *arg);
 
 /* Atomically copy value into out_val (if non-NULL) and remove entry under exclusive shard lock; returns true if removed */
 extern bool sift_shm_dhash_take(SiftShmDHashLocal *loc, const void *key, uint64 hash, void *out_val);

@@ -201,6 +201,9 @@ extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
 /* EXT-04: ERROR 0A000 when the table is in a logical publication and pg_sift is not preloaded */
 extern void sift_tbl_f2_guard_publication(Relation rel);
 
+/* This backend wrote rows of the table in the transaction (table/f2/dml.c) */
+extern bool sift_tbl_tid_written(Oid relid);
+
 /* ---- options (f2_options.c) ---- */
 
 #define SIFT_TBL_F2_OPTIONS			11	/* documented: the five of the storage and the six of the analytics that sift_col has under the same names */

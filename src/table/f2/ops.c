@@ -21,6 +21,7 @@
 #include "table/f2/lock/rowlock.h"
 #include "table/f2/row/state.h"
 #include "table/f2/tbl.h"
+#include "table/f2/vm/vm.h"
 
 static bool
 keyed_partition(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), const SiftPartDesc *parts, int n, void *arg)
@@ -189,6 +190,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.nvblocks = sift_tbl_f2_nvblocks,
 	.row_ends = row_ends,
 	.check = check_diagnostic,
+	.dropping = sift_tbl_vm_orphan_dropping,
 };
 
 static void

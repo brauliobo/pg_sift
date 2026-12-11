@@ -24,6 +24,7 @@
 #include "core/dispatch.h"
 #include "core/f2/gate.h"
 #include "core/f2/vm_xlog.h"
+#include "core/shm/budget.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
@@ -39,7 +40,7 @@ StaticAssertDecl(SIFT_BATCH_VBLOCK_ROWS == SIFT_TBL_ROWS_PER_VBLOCK, "the batch 
 
 typedef struct TidTouched
 {
-	RelFileLocator loc;
+	Oid			relid;
 	SubTransactionId subid;
 } TidTouched;
 
@@ -48,25 +49,37 @@ static int tid_ntouched;
 static int tid_captouched;
 static uint64 tid_xact_epoch = 1;
 static uint64 tid_last_epoch;
-static RelFileLocator tid_last_loc;
+static Oid tid_last_rel;
 static SubTransactionId tid_last_sub = InvalidSubTransactionId;
 static bool tid_cb_registered;
 
 static void
-tid_xact_end(XactEvent event, void *arg pg_attribute_unused())
+tid_reset(void)
 {
-	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
-	{
-		for (int i = 0; i < tid_ntouched; i++)
-			sift_shm_tid_vm_orphan_note(&tid_touched[i].loc);
-	}
-	else if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_PREPARE && event != XACT_EVENT_PARALLEL_COMMIT)
-		return;
 	tid_touched = NULL;
 	tid_ntouched = 0;
 	tid_captouched = 0;
 	tid_xact_epoch++;
 	tid_last_sub = InvalidSubTransactionId;
+}
+
+static void
+tid_xact_end(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
+		for (int i = 0; i < tid_ntouched; i++)
+			sift_tbl_vm_orphan_note_ensured(tid_touched[i].relid);
+	if (event != XACT_EVENT_PRE_COMMIT && event != XACT_EVENT_PARALLEL_PRE_COMMIT)
+		tid_reset();
+}
+
+/* The shared counts are detached before an exiting backend aborts its transaction */
+static void
+tid_exit(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
+{
+	for (int i = 0; i < tid_ntouched; i++)
+		sift_tbl_vm_orphan_note_ensured(tid_touched[i].relid);
+	tid_reset();
 }
 
 static void
@@ -78,32 +91,43 @@ tid_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId p
 		if (tid_touched[i].subid >= mySubid)
 		{
 			if (event == SUBXACT_EVENT_ABORT_SUB)
-				sift_shm_tid_vm_orphan_note(&tid_touched[i].loc);
+				sift_tbl_vm_orphan_note_ensured(tid_touched[i].relid);
 			tid_touched[i].subid = parentSubid;
 		}
 	tid_last_sub = InvalidSubTransactionId;
+}
+
+bool
+sift_tbl_tid_written(Oid relid)
+{
+	for (int i = 0; i < tid_ntouched; i++)
+		if (tid_touched[i].relid == relid)
+			return true;
+	return false;
 }
 
 static void
 tid_touch(Relation rel)
 {
 	SubTransactionId sub = GetCurrentSubTransactionId();
+	Oid			relid = RelationGetRelid(rel);
 
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !sift_vm_rmgr_active())
 		return;
-	if (tid_last_epoch == tid_xact_epoch && tid_last_sub == sub && RelFileLocatorEquals(tid_last_loc, rel->rd_locator))
+	if (tid_last_epoch == tid_xact_epoch && tid_last_sub == sub && tid_last_rel == relid)
 		return;
 	if (!tid_cb_registered)
 	{
 		sift_xact_callback(tid_xact_end, NULL);
 		sift_subxact_callback(tid_subxact_end, NULL);
+		sift_shm_register_before_exit(tid_exit, (Datum) 0);
 		tid_cb_registered = true;
 	}
 	tid_last_epoch = tid_xact_epoch;
-	tid_last_loc = rel->rd_locator;
+	tid_last_rel = relid;
 	tid_last_sub = sub;
 	for (int i = 0; i < tid_ntouched; i++)
-		if (RelFileLocatorEquals(tid_touched[i].loc, rel->rd_locator))
+		if (tid_touched[i].relid == relid)
 		{
 			if (sub > tid_touched[i].subid)
 				tid_touched[i].subid = sub;
@@ -115,7 +139,8 @@ tid_touch(Relation rel)
 		tid_touched = tid_touched != NULL ? repalloc(tid_touched, sizeof(TidTouched) * tid_captouched) :
 			MemoryContextAlloc(TopTransactionContext, sizeof(TidTouched) * tid_captouched);
 	}
-	tid_touched[tid_ntouched++] = (TidTouched) {.loc = rel->rd_locator,.subid = sub};
+	sift_tbl_vm_orphan_ensure(relid);
+	tid_touched[tid_ntouched++] = (TidTouched) {.relid = relid,.subid = sub};
 }
 
 static uint64
@@ -475,7 +500,7 @@ sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint3
 		SiftTxnStage *st = sift_stage_get(rel, &store->spec);
 
 		if (rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && sift_vm_rmgr_active())
-			sift_shm_tid_vm_orphan_note(&rel->rd_locator);
+			sift_tbl_vm_orphan_note(RelationGetRelid(rel));
 		if (!sift_stage_cancel_insert(st, tid))
 		{
 			key_of_slot(store, slot, tid, key);

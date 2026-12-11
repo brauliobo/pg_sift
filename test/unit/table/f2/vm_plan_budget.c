@@ -48,10 +48,10 @@ sift_shm_tid_lease_floor(const RelFileLocator *loc, uint64 limit, uint64 *floor)
 	return true;
 }
 
-uint32
-sift_shm_tid_vm_orphan_read(const RelFileLocator *loc)
+SiftVmOrphanSeen
+sift_tbl_vm_orphan_read(Relation rel)
 {
-	return 1;
+	return (SiftVmOrphanSeen) {.orphans = 1,.swept = true,.made = 1};
 }
 
 SiftF2Store *
@@ -93,7 +93,7 @@ int
 main(void)
 {
 	RelationData rel = {.rd_id = 12345};
-	uint32		orphans = 0;
+	SiftVmOrphanSeen orphans = {0};
 	SiftVmOrphanPrep *prep;
 	VmPlan		plan = {0};
 	Spans		s = {0};

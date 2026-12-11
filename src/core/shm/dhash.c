@@ -195,8 +195,49 @@ sift_shm_dhash_lookup_copy(SiftShmDHashLocal *loc, const void *key, uint64 hash,
 }
 
 bool
-sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool insert_if_missing,
-					  SiftShmDHashMutateFn mutate_fn, void *arg, bool *created)
+sift_shm_dhash_visit(SiftShmDHashLocal *loc, const void *key, uint64 hash, SiftShmDHashVisitFn visit_fn, void *arg)
+{
+	SiftShmDHashShard *sh;
+	DHashNode  *n;
+
+	if (loc->area == NULL || loc->ctrl == NULL)
+		return false;
+	sh = &loc->ctrl->shard[dhash_shard_idx(hash)];
+	LWLockAcquire(&sh->lock, LW_SHARED);
+	n = dhash_find_locked(loc->area, loc->ctrl, sh, key, hash);
+	if (n != NULL)
+		visit_fn(dhash_node_val(loc->ctrl, n), arg);
+	LWLockRelease(&sh->lock);
+	return n != NULL;
+}
+
+/* Unlinks the first entry of the shard from bucket b on, to make room for one more */
+static void
+dhash_evict_one(dsa_area *a, SiftShmDHashShard *sh, uint32 b)
+{
+	dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
+
+	for (uint32 i = 0; i < sh->nbuckets; i++)
+	{
+		dsa_pointer *link = &buckets[(b + i) % sh->nbuckets];
+
+		if (*link != InvalidDsaPointer)
+		{
+			dsa_pointer victim = *link;
+			DHashNode  *n = dsa_get_address(a, victim);
+
+			*link = n->next_dp;
+			n->next_dp = InvalidDsaPointer;
+			sh->entries--;
+			dhash_node_decref(a, victim, n);
+			return;
+		}
+	}
+}
+
+static bool
+dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool insert_if_missing, uint32 shard_cap,
+			 SiftShmDHashMutateFn mutate_fn, void *arg, bool *created)
 {
 	SiftShmDHashCtrl *ctrl = loc->ctrl;
 	SiftShmDHashShard *sh;
@@ -221,6 +262,8 @@ sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool
 			LWLockRelease(&sh->lock);
 			return false;
 		}
+		if (shard_cap > 0 && sh->entries >= shard_cap)
+			dhash_evict_one(loc->area, sh, dhash_bucket_idx(hash, sh->nbuckets));
 		dp = dsa_allocate_extended(loc->area, dhash_node_bytes(ctrl), DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
 		if (dp == InvalidDsaPointer)
 		{
@@ -245,6 +288,19 @@ sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool
 	if (created != NULL)
 		*created = is_new;
 	return true;
+}
+
+bool
+sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool insert_if_missing,
+					  SiftShmDHashMutateFn mutate_fn, void *arg, bool *created)
+{
+	return dhash_mutate(loc, key, hash, insert_if_missing, 0, mutate_fn, arg, created);
+}
+
+bool
+sift_shm_dhash_insert_capped(SiftShmDHashLocal *loc, const void *key, uint64 hash, uint32 shard_cap, SiftShmDHashMutateFn mutate_fn, void *arg)
+{
+	return dhash_mutate(loc, key, hash, true, shard_cap, mutate_fn, arg, NULL);
 }
 
 bool

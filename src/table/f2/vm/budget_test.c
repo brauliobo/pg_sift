@@ -38,7 +38,7 @@ sift_test_maint_budgeted_vm(PG_FUNCTION_ARGS)
 	pgWalUsage.wal_bytes += seed;
 	PG_TRY();
 	{
-		result[0] = BoolGetDatum(!sift_tbl_vm_vacuum_opts(rel, oldest, oldest, indexes, nindexes, stats, NULL, false, 0, false));
+		result[0] = BoolGetDatum(!sift_tbl_vm_vacuum_opts(rel, oldest, oldest, indexes, nindexes, stats, NULL, false, (SiftVmOrphanSeen) {0}, false));
 		for (int i = 0; i < nindexes; i++)
 			if (stats[i] != NULL)
 				removed += stats[i]->tuples_removed;

@@ -42,6 +42,14 @@ sift_tbl_ops_of_major(uint16 major)
 	return format_ops[major];
 }
 
+void
+sift_tbl_dropping(Oid relid)
+{
+	for (int i = 0; i < lengthof(format_ops); i++)
+		if (format_ops[i] != NULL && format_ops[i]->dropping != NULL)
+			format_ops[i]->dropping(relid);
+}
+
 const SiftTableFormatOps *
 sift_tbl_ops_for_new(void)
 {

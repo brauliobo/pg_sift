@@ -903,7 +903,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		sift_horizon_vacuum_read_begin(rel);
 		PG_TRY(2);
 		{
-			uint32		seen_orphans = 0;
+			SiftVmOrphanSeen seen = {0};
 			bool		already_swept = false, index_deferred = false;
 
 			sift_stage_flush(rel);
@@ -916,7 +916,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			sift_f2_vacuum_progress_scanned(1, 1);
 			if (vc.ntids > 0 && !sift_maint_step_spent(sift_f2_step_budget()))
 			{
-				SiftVmOrphanPrep *prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
+				SiftVmOrphanPrep *prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen);
 
 				index_deferred = !flush_batch(&vc, prep);
 				already_swept = !index_deferred && sift_tbl_vm_orphan_prep_complete(prep);
@@ -932,7 +932,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				(void) vacuum_reclaim_exclusive(rel, true);
 			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel);
 			sift_f2_tier_maintain(rel, store, oldest_fx, keep_dead);
-			rewrite_deferred |= index_deferred || !sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
+			rewrite_deferred |= index_deferred || !sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen, skip_indexes);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 			for (int i = 0; i < vc.nindexes; i++)
