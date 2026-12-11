@@ -11,6 +11,7 @@
 #include "col/f2/cache.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/tail.h"
+#include "core/f2/manifest/walk.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "core/shm/dsmreg.h"
@@ -108,8 +109,8 @@ read_legacy_tail(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView
 		out->col_delta = sift_manifest_read_col_delta(rel, entry);
 }
 
-static void
-read_entry_tail(Relation rel, const SiftPartitionEntry *entry, uint64 ver, SiftPartTailView *out)
+void
+sift_part_tail_read_captured(Relation rel, const SiftPartitionEntry *entry, uint64 ver, SiftPartTailView *out)
 {
 	BlockNumber blk = sift_partentry_disk_tail_blk(entry);
 
@@ -182,7 +183,7 @@ sift_part_tail_read_chain_at(const SiftStructRead *read, SiftPartitionEntry *ent
 	/* Replay may publish a newer manifest. This snapshot keeps the tail it named; a recycled page fails the page check. */
 	if (RecoveryInProgress() && snap_manifest_ver != 0)
 	{
-		read_entry_tail(read->rel, entry, snap_manifest_ver, out);
+		sift_part_tail_read_captured(read->rel, entry, snap_manifest_ver, out);
 		return true;
 	}
 	if (snap_manifest_ver == 0 || current_manifest_ver(read) != snap_manifest_ver)
@@ -199,7 +200,7 @@ sift_part_tail_read_chain_at(const SiftStructRead *read, SiftPartitionEntry *ent
 			return false;
 		*entry = now;
 	}
-	read_entry_tail(read->rel, entry, snap_manifest_ver, out);
+	sift_part_tail_read_captured(read->rel, entry, snap_manifest_ver, out);
 	return true;
 }
 
@@ -232,7 +233,7 @@ sift_part_tail_read_current(const SiftStructRead *read, const SiftPartitionEntry
 	lookup_current_entry(read, entry->key_lo, &ver, &now);
 	if (now.part_id != entry->part_id)
 		return false;
-	read_entry_tail(read->rel, &now, ver, out);
+	sift_part_tail_read_captured(read->rel, &now, ver, out);
 	return true;
 }
 
@@ -373,13 +374,10 @@ read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, 
 		const SiftPartitionEntry *e = &plan->partitions[i];
 		SiftPartTailView *tv = &tails[i];
 
-		if ((match != NULL && !match(e, arg)) ||
-			(sift_partentry_is_tail_backed(e) && sift_partentry_disk_tail_blk(e) == InvalidBlockNumber))
+		if (match != NULL && !match(e, arg))
 			*tv = tail_view_none(sift_partentry_is_tail_backed(e));
-		else if (!sift_partentry_is_tail_backed(e))
-			read_legacy_tail(rel, e, tv);
 		else
-			read_tail_page(rel, sift_partentry_disk_tail_blk(e), (uint32) e->part_id, plan->manifest_version, tv);
+			sift_part_tail_read_captured(rel, e, plan->manifest_version, tv);
 		if (load_cddir)
 			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
 	}

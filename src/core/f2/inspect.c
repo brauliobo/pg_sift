@@ -17,6 +17,7 @@
 #include "core/derived.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
+#include "core/f2/manifest/walk.h"
 #include "core/granule_rows.h"
 #include "core/horizon.h"
 #include "core/maint/sched.h"
@@ -44,42 +45,63 @@ sift_f2_inspect_free(Relation rel)
 	return free;
 }
 
+typedef struct InspectPartitions
+{
+	SiftF2Counts count;
+	bool read_lists;
+	SiftF2PartitionFn visit;
+	void *arg;
+	MemoryContext scratch;
+} InspectPartitions;
+
+static bool
+inspect_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tail, uint64 version pg_attribute_unused(), void *arg)
+{
+	InspectPartitions *p = arg;
+	MemoryContext old;
+	int			n;
+	SiftPartDesc *parts;
+	bool		more;
+
+	p->count.parts += e->nparts;
+	p->count.slabs += BlockNumberIsValid(tail->l0_head);
+	if (!p->read_lists)
+		return false;
+	old = MemoryContextSwitchTo(p->scratch);
+	parts = sift_manifest_read_parts(rel, e, &n);
+	more = p->visit == NULL || p->visit(rel, e, tail, parts, n, p->arg);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(p->scratch);
+	return !more;
+}
+
 SiftF2Counts
 sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visit, void *arg)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	SiftF2Counts count = {.partitions = mr.n};
-	MemoryContext scratch = visit != NULL ? sift_mem_allocset_create(CurrentMemoryContext, "sift inspect partition") : NULL;
+	InspectPartitions p = {.read_lists = read_lists, .visit = visit, .arg = arg};
+	SiftStructRead read;
+	bool guarded = sift_horizon_read_guard(rel);
 
-	for (int i = 0; i < mr.n; i++)
+	if (read_lists)
+		p.scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift inspect partition");
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
 	{
-		const SiftPartitionEntry *e = &mr.entries[i];
-		SiftPartTailView tv;
+		SiftManifestWalk walk = sift_manifest_walk_open(&read);
 
-		sift_part_tail_read(rel, e, &tv);
-		count.parts += e->nparts;
-		count.slabs += tv.l0_head != InvalidBlockNumber;
-		if (read_lists)
-		{
-			MemoryContext old = scratch != NULL ? MemoryContextSwitchTo(scratch) : CurrentMemoryContext;
-			int			n;
-			SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &n);
-			bool		more = visit == NULL || visit(rel, e, parts, n, arg);
-
-			pfree(parts);
-			if (scratch != NULL)
-			{
-				MemoryContextSwitchTo(old);
-				MemoryContextReset(scratch);
-			}
-			if (!more)
-				break;
-		}
+		p.count.partitions = walk.npartitions;
+		(void) sift_manifest_walk_partitions(&walk, inspect_partition, &p);
+		sift_manifest_walk_close(&walk);
 	}
-	if (scratch != NULL)
-		MemoryContextDelete(scratch);
-	pfree(mr.entries);
-	return count;
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+		sift_horizon_read_unguard(rel, guarded);
+	}
+	PG_END_TRY();
+	if (p.scratch != NULL)
+		MemoryContextDelete(p.scratch);
+	return p.count;
 }
 
 static bool
@@ -190,24 +212,19 @@ emit_part(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
 }
 
 static bool
-emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+emit_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tail, const SiftPartDesc *pd, int np, void *arg)
 {
 	PartRow	   *row = arg;
 
 	for (int p = 0; p < np; p++)
 		emit_part(rel, e->part_id, &pd[p], row);
+	if (BlockNumberIsValid(tail->l0_head))
 	{
-		SiftPartTailView tv;
-
-		sift_part_tail_read(rel, e, &tv);
-		if (tv.l0_head != InvalidBlockNumber)
-		{
-			part_row_begin(row, "buffer");
-			part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
-			part_row_set(row, PC_PART_GEN, Int64GetDatum(0));
-			part_row_set(row, PC_LEVEL, Int16GetDatum(0));
-			part_row_emit(row);
-		}
+		part_row_begin(row, "buffer");
+		part_row_set(row, PC_PART_ID, Int64GetDatum((int64) e->part_id));
+		part_row_set(row, PC_PART_GEN, Int64GetDatum(0));
+		part_row_set(row, PC_LEVEL, Int16GetDatum(0));
+		part_row_emit(row);
 	}
 	return true;
 }
@@ -461,16 +478,14 @@ part_dirty_granules(Relation rel, const SiftPartDesc *d, const SiftPart *part, c
 }
 
 static bool
-tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tail, const SiftPartDesc *pd, int np, void *arg)
 {
 	F2Tally	   *t = arg;
-	SiftPartTailView tv;
 	SiftPendDelIndex *pend_px;
 	uint32		slab_rows = 0, hot_parts = 0;
 
-	sift_part_tail_read(rel, e, &tv);
-	pend_px = partition_pend_index(rel, e, &tv);
-	t->dirty_rows += partition_dirty_rows(rel, e, &tv, &slab_rows);
+	pend_px = partition_pend_index(rel, e, tail);
+	t->dirty_rows += partition_dirty_rows(rel, e, tail, &slab_rows);
 	if (slab_rows > 0)
 		t->dirty_granules += (int64) ((slab_rows + SIFT_GRANULE_ROWS - 1) / SIFT_GRANULE_ROWS);
 	for (int p = 0; p < np; p++)
@@ -491,7 +506,7 @@ tally_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p
 	}
 	t->hot_parts += Min(hot_parts, (uint32) PG_UINT16_MAX);
 	sift_pdel_idx_free(pend_px);
-	partition_due(t, rel, e, &tv, pd, np);
+	partition_due(t, rel, e, tail, pd, np);
 	return true;
 }
 

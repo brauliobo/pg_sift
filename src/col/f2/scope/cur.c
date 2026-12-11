@@ -18,13 +18,15 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/vacuum/run.h"
 #include "core/horizon.h"
+#include "core/f2/gate.h"
+#include "core/f2/manifest/walk.h"
 #include "core/maint/vacuum.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/derived.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "table/f2/col_delta/io.h"
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -140,37 +142,52 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2Scope
 	return bloom;
 }
 
-typedef struct ScopeDeltaMatch
-{
-	uint64 bloom;
-	uint64 version;
-} ScopeDeltaMatch;
-
 static bool
-delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, void *arg)
+delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)
 {
-	const ScopeDeltaMatch *match = arg;
+	const uint64 bloom = *(const uint64 *) arg;
 	SiftColDeltaChain chain;
 	bool		overlaps = false;
 
-	if (!sift_col_delta_load_chain(rel, entry, match->version, &chain))
+	if (!sift_col_delta_read_captured_chain(rel, entry, tail, version, NULL, &chain))
 		return false;
 	for (int i = 0; i < chain.npages && !overlaps; i++)
-		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & match->bloom) != 0;
+		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & bloom) != 0;
 	sift_col_delta_chain_free(&chain);
 	return overlaps;
+}
+
+static bool
+deltas_clear(Relation rel, uint64 version, uint64 bloom)
+{
+	SiftStructRead read;
+	bool volatile clear;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftManifestWalk walk = sift_manifest_walk_open(&read);
+
+		clear = (version == 0 || version == walk.version) &&
+			!sift_manifest_walk_partitions(&walk, delta_chain_overlaps, &bloom);
+		sift_manifest_walk_close(&walk);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return clear;
 }
 
 bool
 sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
-	ScopeDeltaMatch match = {.bloom = read_bloom(store, cfg, NULL)};
-
-	return !sift_manifest_any_partition(rel, delta_chain_overlaps, &match);
+	return deltas_clear(rel, 0, read_bloom(store, cfg, NULL));
 }
 
 bool
-sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const SiftManifestRead *mr)
+sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, uint64 version)
 {
 	SiftF2ScopeCfg sc;
 	SiftF2ScopeLayout l;
@@ -178,18 +195,14 @@ sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const Sif
 	const SiftF2ScopeLayout *layout = (sift_f2_scope_ref(plan, ord) != NULL && sift_f2_scope_layout(rel, ord, &l)) ? &l : NULL;
 
 	sift_f2s_cfg(rel, store, ord, &sc);
-	return sift_f2s_cfg_deltas_clear(rel, store, &sc, layout, mr);
+	return sift_f2s_cfg_deltas_clear(rel, store, &sc, layout, version);
 }
 
 bool
-sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, const SiftManifestRead *mr)
+sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, uint64 version)
 {
-	ScopeDeltaMatch match = {.bloom = read_bloom(store, cfg, layout),.version = mr->version};
-
-	for (int k = 0; k < mr->n; k++)
-		if (delta_chain_overlaps(rel, &mr->entries[k], &match))
-			return false;
-	return true;
+	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);
+	return deltas_clear(rel, version, read_bloom(store, cfg, layout));
 }
 
 /* The records of the journals of the pairs of scope ord are tagged by integer and string keys: for the keys of a date or a timestamp a read takes every change, and cuts them to its keys itself */
@@ -296,7 +309,6 @@ static bool
 scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bool settled)
 {
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftManifestScopeRef *ref = sift_f2_scope_ref(plan, ord);
 	SiftF2ScopeCfg cfg;
 	SiftScopeMeta m;
@@ -308,7 +320,7 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
 	ok = sift_f2s_schema_matches(store, &m) && sift_f2s_base_bins_match(&cfg, &m) && sift_f2s_lists_buckets_match(store, &cfg, &m) &&
 		sift_f2s_map_cuts_match(&cfg, &m.map_meas) && parts_match(plan, &m, snap, settled) &&
-		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
+		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version));
 	sift_scope_meta_close(&m);
 	return ok;
 }

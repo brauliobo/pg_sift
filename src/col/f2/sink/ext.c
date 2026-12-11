@@ -191,7 +191,7 @@ begin_part(SiftF2Pull *p)
 	p->dir = sift_part_granule_dir(p->index, p->part);
 	p->dv = NULL;
 	p->tix = NULL;
-	p->cd = sift_cdi_part_map(p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc);
+	p->cd = sift_cdi_part_map(p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc, NULL);
 	if (p->pd->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->part->hdr.ngranules, 1) * sizeof(uint16));

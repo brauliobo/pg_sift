@@ -60,7 +60,7 @@ patch_zones(Relation index, const SiftParPartRef *ref, const SiftF2PartPin *pin,
 	SiftColDeltaPartMap *map;
 
 	sift_xid_cache_init(&xc, snap);
-	if ((map = sift_cdi_part_map(index, &e, &tv, ref->manifest_ver, pin->part, &xc)) == NULL)
+	if ((map = sift_cdi_part_map(index, &e, &tv, ref->manifest_ver, pin->part, &xc, NULL)) == NULL)
 		return;
 	for (uint32 i = 0; i < map->ndirty_granules; i++)
 	{

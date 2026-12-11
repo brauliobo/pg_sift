@@ -19,6 +19,8 @@
 #include "col/f2/agg/colstat.h"
 #include "col/f2/f2.h"
 #include "col/f2/col_delta/idx.h"
+#include "core/f2/gate.h"
+#include "core/f2/manifest/walk.h"
 #include "core/xid_cache.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/preagg/am.h"
@@ -185,47 +187,30 @@ exact_answer(const KllTarget *t, const char *where, bool scalar, Datum ps, Datum
 /* ---------- the sketch answer ---------- */
 
 static uint64
-chain_rows(Relation idx, const SiftF2Rel *f, const SiftPartitionEntry *e)
+chain_rows(Relation idx, const SiftPartitionEntry *e, const SiftPartTailView *tv)
 {
 	uint64		n = 0;
-	SiftPartTailView tv;
 
-	sift_part_tail_read(idx, e, &tv);
-	if (tv.l0_head != InvalidBlockNumber)
+	if (tv->l0_head != InvalidBlockNumber)
 	{
+		const SiftF2Rel *f = sift_f2_rel(idx);
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 		SiftRowBuf *rb = sift_rowbuf_new(&f->spec);
 
-		sift_l0_slab_read(idx, e->part_id, tv.l0_head, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
+		sift_l0_slab_read(idx, e->part_id, tv->l0_head, rb, &f->spec, GetActiveSnapshot(), NULL, NULL);
 		n += rb->n;
 		sift_rowbuf_free(rb);
 	}
-	if (tv.pd_head != InvalidBlockNumber)
+	if (tv->pd_head != InvalidBlockNumber)
 	{
 		int			ndel;
 
-		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, tv.pd_head, &ndel, NULL, NULL);
+		SiftPendDelRec *dead = sift_pend_del_read(idx, e->part_id, tv->pd_head, &ndel, NULL, NULL);
 
 		pfree(dead);
 		n += ndel;
 	}
 	return n;
-}
-
-/* The rows of the index and how many of them a sketch cannot answer for: dead, pending, in a slab */
-static void
-index_rows(Relation idx, const SiftManifestRead *all, uint64 *rows, uint64 *dirty)
-{
-	SiftF2Rel  *f = sift_f2_rel(idx);
-
-	for (int i = 0; i < all->n; i++)
-	{
-		const SiftPartitionEntry *e = &all->entries[i];
-		uint64		chain = chain_rows(idx, f, e);
-
-		*rows += e->total_rows + chain;
-		*dirty += e->total_dead + chain;
-	}
 }
 
 /* What the heap says of the parts for the snapshot: its xmin when the index was told of every delete the snapshot sees, and the all-visible blocks of the table */
@@ -246,7 +231,7 @@ part_sketch_seen(KllSeen *s, const SiftPartDesc *d)
 {
 	TransactionId xid = XidFromFullTransactionId(d->max_xid);
 
-	if (sift_agg_vis_part_all_visible(&s->vis, s->heap, d))
+	if (!s->vis.guard.remapped && sift_agg_vis_range_all_visible(&s->vis, s->heap, d, d->tid_min, d->tid_max, MaxBlockNumber))
 		return true;
 	if (!FullTransactionIdIsValid(s->heard_xmin))
 		return false;
@@ -255,68 +240,144 @@ part_sketch_seen(KllSeen *s, const SiftPartDesc *d)
 	return FullTransactionIdEquals(d->min_xid, d->max_xid) && !TransactionIdIsCurrentTransactionId(xid) && sift_vis_inserted(xid, FirstCommandId, s->snap);
 }
 
-static bool
-column_patched(Relation idx, const SiftPartitionEntry *entry, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc, int leaf)
+typedef struct KllRead
 {
-	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, NULL, snap_manifest_ver, part, xc);
+	KllSeen seen;
+	SiftXidCache xc;
+	SiftKll *out;
+	int leaf;
+	uint64 rows;
+	uint64 dirty;
+	SiftMemTracker mem;
+	MemoryContext read_cx;
+	MemoryContext partition_cx;
+	MemoryContext part_cx;
+} KllRead;
+
+static void
+note_memory(void *arg)
+{
+	KllRead *k pg_attribute_unused() = arg;
+
+	sift_memtrack_note(&k->mem, MemoryContextMemAllocated(k->mem.root_cx, false) +
+					   MemoryContextMemAllocated(k->read_cx, false) +
+					   MemoryContextMemAllocated(k->partition_cx, false) +
+					   MemoryContextMemAllocated(k->part_cx, false));
+}
+
+static bool
+column_patched(Relation idx, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, const SiftPart *part, KllRead *k)
+{
+#ifdef SIFT_TESTING
+	const SiftColDeltaMapObserver memory = {.before_release = note_memory, .arg = k};
+	const SiftColDeltaMapObserver *observer = &memory;
+#else
+	const SiftColDeltaMapObserver *observer = NULL;
+#endif
+	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, tail, version, part, &k->xc, observer);
 
 	if (map == NULL)
 		return false;
 	for (uint32 p = 0; p < map->npatches; p++)
-		if (map->patch_pool[p].attnum == leaf + 1)
+		if (map->patch_pool[p].attnum == k->leaf + 1)
 			return true;
 	return false;
 }
 
+static bool
+count_partition_rows(Relation idx, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version pg_attribute_unused(), void *arg)
+{
+	KllRead *k = arg;
+	MemoryContext old = MemoryContextSwitchTo(k->partition_cx);
+	uint64 chain = chain_rows(idx, entry, tail);
+
+	k->rows += entry->total_rows + chain;
+	k->dirty += entry->total_dead + chain;
+	note_memory(k);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(k->partition_cx);
+	return false;
+}
+
+static bool
+merge_part(Relation idx, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, const SiftPartDesc *d, KllRead *k)
+{
+	SiftF2KllSec sec;
+	SiftPart *part;
+
+	sift_vis_f2_part(&k->seen.vis.guard, entry, d);
+	k->seen.vis.guard.remapped = tail->has_col_delta;
+	return !BlockNumberIsValid(d->col_delta_blk) && part_sketch_seen(&k->seen, d) &&
+		!column_patched(idx, entry, tail, version, (part = sift_part_open_desc(idx, d, (uint32) entry->part_id)), k) &&
+		sift_f2_kll_load(idx, part, &sec) && sift_f2_kll_merge_col(&sec, (uint16) k->leaf, k->out);
+}
+
+static bool
+merge_partition(Relation idx, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)
+{
+	KllRead *k = arg;
+	MemoryContext old = MemoryContextSwitchTo(k->partition_cx);
+	int np;
+	const SiftPartDesc *parts = sift_manifest_read_parts(idx, entry, &np);
+	bool too_dirty = false;
+
+	MemoryContextSwitchTo(k->part_cx);
+	for (int i = 0; i < np && !too_dirty; i++)
+	{
+		if (!merge_part(idx, entry, tail, version, &parts[i], k))
+			k->dirty += parts[i].nrows;
+		too_dirty = !sift_kll_dirty_ok(k->rows, k->dirty, SIFT_F2_KLL_DIRTY_PPM);
+		note_memory(k);
+		MemoryContextReset(k->part_cx);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(k->partition_cx);
+	return too_dirty;
+}
+
 /*
- * The sketch of the column over the parts of the index into out; false when more than 1% of the rows are dirty: dead, pending, in a slab, in a part the snapshot does not see whole or
- * whose values a column delta changed, or in a part with no sketch of the column (all its rows), and when this transaction staged rows the parts do not hold yet. Parts are read only
- * when the manifest says the rows may be clean enough.
+ * Count dirty rows before opening sketches. Both passes use one directory root so a flush or compaction cannot separate a part list from the tail that goes with it.
  */
 static bool
 parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 {
-	KllSeen		seen = {.heap = heap,.snap = GetActiveSnapshot()};
-	SiftXidCache xc;
-	SiftManifestRead all = sift_manifest_read_range(idx, NULL, NULL);
-	uint64		rows = 0,
-				dirty = 0;
-	bool		ok;
-	MemoryContext pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift kll part"),
-				old = CurrentMemoryContext;
+	KllRead k = {.seen = {.heap = heap, .snap = GetActiveSnapshot()}, .leaf = leaf, .out = out};
+	SiftStructRead read;
+	MemoryContext old = CurrentMemoryContext;
+	bool volatile ok;
 
-	seen.heard_xmin = sift_f2_deletes_heard(idx, seen.heap, seen.snap) ? sift_vis_snap_xmin(seen.snap) : InvalidFullTransactionId;
-	sift_agg_vis_init(&seen.vis, CurrentMemoryContext);
-	sift_agg_vis_fence(&seen.vis, idx, seen.snap, all.version);
-	sift_xid_cache_init(&xc, seen.snap);
-	index_rows(idx, &all, &rows, &dirty);
-	ok = !sift_stage_has_pending(idx) && sift_kll_dirty_ok(rows, dirty, SIFT_F2_KLL_DIRTY_PPM);
-	for (int i = 0; ok && i < all.n; i++)
+	if (sift_stage_has_pending(idx))
+		return false;
+	k.seen.heard_xmin = sift_f2_deletes_heard(idx, heap, k.seen.snap) ? sift_vis_snap_xmin(k.seen.snap) : InvalidFullTransactionId;
+	sift_mem_init(&k.mem, "kll sketch", old, false, SIFT_BUDGET_WORK_MEM, 1, 1);
+	k.read_cx = sift_mem_allocset_create(old, "sift kll read");
+	MemoryContextSwitchTo(k.read_cx);
+	k.partition_cx = sift_mem_allocset_create(k.read_cx, "sift kll partition");
+	k.part_cx = sift_mem_allocset_create(k.read_cx, "sift kll part");
+	sift_agg_vis_init(&k.seen.vis, k.read_cx);
+	sift_agg_vis_set_sparse(&k.seen.vis, true);
+	sift_xid_cache_init(&k.xc, k.seen.snap);
+	sift_struct_read_begin(idx, &read);
+	PG_TRY();
 	{
-		int			np;
-		SiftPartDesc *pd = sift_manifest_read_parts(idx, &all.entries[i], &np);
-		const SiftPartitionEntry *entry = &all.entries[i];
+		SiftManifestWalk walk = sift_manifest_walk_open(&read);
 
-		for (int p = 0; ok && p < np; p++)
-		{
-			SiftF2KllSec sec;
-			SiftPart *part;
-
-			MemoryContextSwitchTo(pcx);
-			if (BlockNumberIsValid(pd[p].col_delta_blk) || !part_sketch_seen(&seen, &pd[p]) ||
-				column_patched(idx, entry, all.version, (part = sift_part_open_desc(idx, &pd[p], (uint32) entry->part_id)), &xc, leaf) ||
-				!sift_f2_kll_load(idx, part, &sec) ||
-				!sift_f2_kll_merge_col(&sec, (uint16) leaf, out))
-			{
-				dirty += pd[p].nrows;
-				ok = sift_kll_dirty_ok(rows, dirty, SIFT_F2_KLL_DIRTY_PPM);
-			}
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(pcx);
-		}
+		SIFT_F2_GATE(SIFT_F2_GATE_KLL_VIEW);
+		sift_agg_vis_fence(&k.seen.vis, idx, k.seen.snap, walk.version);
+		(void) sift_manifest_walk_partitions(&walk, count_partition_rows, &k);
+		ok = sift_kll_dirty_ok(k.rows, k.dirty, SIFT_F2_KLL_DIRTY_PPM) &&
+			!sift_manifest_walk_partitions(&walk, merge_partition, &k);
+		sift_manifest_walk_close(&walk);
 	}
-	MemoryContextDelete(pcx);
-	sift_agg_vis_free(&seen.vis);
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	sift_agg_vis_free(&k.seen.vis);
+	MemoryContextSwitchTo(old);
+	sift_mem_end(&k.mem);
+	MemoryContextDelete(k.read_cx);
 	return ok;
 }
 

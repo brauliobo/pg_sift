@@ -236,7 +236,8 @@ part_chain_of(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView 
 }
 
 SiftColDeltaPartMap *
-sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, SiftXidCache *xc)
+sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part,
+				  SiftXidCache *xc, const SiftColDeltaMapObserver *observer)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
@@ -246,7 +247,7 @@ sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailV
 	if (part_chain_of(rel, e, tv, snap_manifest_ver, part->hdr.part_gen, &chain))
 	{
 		sift_col_delta_ops_make(&ops, xc, snapshot_sees);
-		map = sift_col_delta_build_part_map(&chain, part->hdr.part_gen, part->hdr.ngranules, &ops, &why);
+		map = sift_col_delta_build_part_map(&chain, part->hdr.part_gen, part->hdr.ngranules, &ops, &why, observer);
 		if (why != NULL)
 			SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) e->part_id);
 	}
@@ -273,7 +274,7 @@ part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitio
 	slot->part_id = e->part_id;
 	slot->part_gen = part->hdr.part_gen;
 	old = MemoryContextSwitchTo(slot->cx);
-	slot->map = sift_cdi_part_map(rel, e, tv, snap_manifest_ver, part, &cd->xc);
+	slot->map = sift_cdi_part_map(rel, e, tv, snap_manifest_ver, part, &cd->xc, NULL);
 	slot->built = true;
 	MemoryContextSwitchTo(old);
 	return slot->map;

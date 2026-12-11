@@ -21,7 +21,7 @@ typedef struct SiftF2Free
 	uint64		largest_extent;
 } SiftF2Free;
 
-typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, void *arg);
+typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *parts, int nparts, void *arg);
 
 extern SiftF2Counts sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visit, void *arg);
 extern SiftF2Free sift_f2_inspect_free(Relation rel);

@@ -20,7 +20,6 @@ manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection o
 manifest-unbounded	src/col/f2/drop/parts.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/granules.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/inspect.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/kll/sql.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/maint.c	4	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/packed.c	1	live packed-slot ownership must include every partition that can reference the same block
 manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
@@ -31,7 +30,6 @@ manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whol
 manifest-unbounded	src/col/f2/vacuum/maint.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/run.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/f2/inspect.c	1	whole-relation inspection counts and visits every partition once
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vacuum.c	3	maintenance or inspection of a whole relation

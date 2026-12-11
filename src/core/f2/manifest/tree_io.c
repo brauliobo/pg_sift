@@ -4,10 +4,13 @@
  */
 #include "core/host.h"
 
+#include "miscadmin.h"
+
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/test.h"
+#include "core/f2/manifest/walk.h"
 #include "core/page_io.h"
 
 uint32
@@ -480,27 +483,74 @@ sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo,
 	(void) match_range(rel, blk, level, lo, hi, collect_entry, &collect, &out->pages, pack);
 }
 
+SiftManifestWalk
+sift_manifest_walk_open(const SiftStructRead *read)
+{
+	SiftPartitionEntry *inl;
+	int			ninl;
+	SiftColMetaPageData meta = sift_mf_read_meta(read, &inl, &ninl);
+
+	return (SiftManifestWalk) {.rel = read->rel, .inl = inl, .ninl = ninl, .root = meta.partdir_root_blk,
+		.level = meta.partdir_level, .version = meta.manifest_version, .npartitions = meta.npartitions};
+}
+
+static bool
+walk_entries(const SiftManifestWalk *walk, SiftManifestMatch match, void *arg)
+{
+	if (walk->inl == NULL)
+		return match_range(walk->rel, walk->root, walk->level, NULL, NULL, match, arg, NULL, false).found;
+	for (int i = 0; i < walk->ninl; i++)
+		if (match(walk->rel, &walk->inl[i], arg))
+			return true;
+	return false;
+}
+
+typedef struct PartitionVisit
+{
+	SiftManifestPartVisit visit;
+	void	   *arg;
+	uint64		version;
+} PartitionVisit;
+
+static bool
+visit_partition(Relation rel, const SiftPartitionEntry *entry, void *arg)
+{
+	const PartitionVisit *p = arg;
+	SiftPartTailView tail;
+
+	CHECK_FOR_INTERRUPTS();
+	sift_part_tail_read_captured(rel, entry, p->version, &tail);
+	return p->visit(rel, entry, &tail, p->version, p->arg);
+}
+
+bool
+sift_manifest_walk_partitions(const SiftManifestWalk *walk, SiftManifestPartVisit visit, void *arg)
+{
+	PartitionVisit p = {.visit = visit, .arg = arg, .version = walk->version};
+
+	return walk_entries(walk, visit_partition, &p);
+}
+
+void
+sift_manifest_walk_close(SiftManifestWalk *walk)
+{
+	if (walk->inl != NULL)
+		pfree(walk->inl);
+}
+
 bool
 sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg)
 {
 	SiftStructRead read;
-	bool			found = false;
+	bool volatile found;
 
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		SiftPartitionEntry *inl;
-		int			ninl;
-		SiftColMetaPageData meta = sift_mf_read_meta(&read, &inl, &ninl);
+		SiftManifestWalk walk = sift_manifest_walk_open(&read);
 
-		if (inl == NULL)
-			found = match_range(rel, meta.partdir_root_blk, meta.partdir_level, NULL, NULL, match, arg, NULL, false).found;
-		else
-		{
-			for (int i = 0; i < ninl && !found; i++)
-				found = match(rel, &inl[i], arg);
-			pfree(inl);
-		}
+		found = walk_entries(&walk, match, arg);
+		sift_manifest_walk_close(&walk);
 	}
 	PG_FINALLY();
 	{

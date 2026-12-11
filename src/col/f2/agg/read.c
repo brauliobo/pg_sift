@@ -124,7 +124,7 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	p->part = sift_part_open_desc(c->index, d, (uint32) e->part_id);
 	p->ngranules = p->part->hdr.ngranules;
 	p->dir = sift_part_granule_dir(c->index, p->part);
-	p->cd = sift_cdi_part_map(c->index, e, sift_col_delta_view_tail(c->plan, e), c->plan->manifest_version, p->part, &c->xc);
+	p->cd = sift_cdi_part_map(c->index, e, sift_col_delta_view_tail(c->plan, e), c->plan->manifest_version, p->part, &c->xc, NULL);
 	c->vm_untrusted |= sift_dvd_part_takes(d);
 	if (d->dv_blk != InvalidBlockNumber)
 	{

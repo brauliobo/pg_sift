@@ -252,8 +252,8 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr, 0);
 	ok = sift_f2s_parts_exact(p) && (cfg->owner != NULL
-		? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr)
-		: sift_f2s_deltas_clear(rel, store, cfg->ord, mr));
+		? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr->version)
+		: sift_f2s_deltas_clear(rel, store, cfg->ord, mr->version));
 	if (p->gcx != NULL)
 		MemoryContextDelete(p->gcx);
 	return ok;

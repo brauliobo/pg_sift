@@ -35,7 +35,7 @@ typedef struct ClustParts
 } ClustParts;
 
 static bool
-collect_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+collect_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tail pg_attribute_unused(), const SiftPartDesc *pd, int np, void *arg)
 {
 	ClustParts *cp = arg;
 	MemoryContext old = MemoryContextSwitchTo(cp->cx);

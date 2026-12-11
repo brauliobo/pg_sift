@@ -387,7 +387,6 @@ scope_open(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col
 retry_manifest:;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope reader");
 	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(rel, cx);
-	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2Scope *sc = palloc0(sizeof(SiftF2Scope));
 	SiftF2ScopeCfg *cfg = palloc(sizeof(SiftF2ScopeCfg));
@@ -527,7 +526,7 @@ retry_manifest:;
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	if (live && !(owner == rel ? sift_f2s_deltas_clear(rel, store, ord, &mr) : sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, &mr)))
+	if (live && !(owner == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, plan->manifest_version)))
 		return scope_abandon(sc, cx, old, rel, heap);
 	if (!sift_scope_serves_null_filter(&sc->meta, p->excl_leaf))
 	{

@@ -23,7 +23,7 @@
 #include "table/f2/tbl.h"
 
 static bool
-keyed_partition(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int n, void *arg)
+keyed_partition(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail pg_attribute_unused(), const SiftPartDesc *parts, int n, void *arg)
 {
 	bool	   *unkeyed = arg;
 

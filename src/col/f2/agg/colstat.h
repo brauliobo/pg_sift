@@ -48,7 +48,7 @@ extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
 extern bool sift_agg_vis_trusted(void *m);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
 /* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */
-extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max);
+extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max);
 /* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);
 extern void sift_agg_vis_free(AggVisMap *m);

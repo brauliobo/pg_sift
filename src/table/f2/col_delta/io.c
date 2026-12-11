@@ -236,7 +236,7 @@ sift_col_delta_load_map_pruned(Relation rel, const SiftPartitionEntry *entry, co
 		  load_chain_pruned(rel, entry, snap_manifest_ver, prune, &chain)))
 		return NULL;
 	sift_col_delta_ops_make(&ops, &so, settled_visible);
-	map = sift_col_delta_build_part_map(&chain, prune->part_gen, ngranules, &ops, &why);
+	map = sift_col_delta_build_part_map(&chain, prune->part_gen, ngranules, &ops, &why, NULL);
 	if (why != NULL)
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	if (settled != NULL)

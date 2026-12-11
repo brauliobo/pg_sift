@@ -8,6 +8,7 @@
 #include "catalog/pg_type_d.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
+#include "miscadmin.h"
 #include "utils/snapmgr.h"
 
 #include "agg/group/int.h"
@@ -87,6 +88,8 @@ vis_range_lazy(AggVisMap *m, Relation heap, BlockNumber lo, BlockNumber hi, Bloc
 			return false;
 		if (b == hi)
 			break;
+		if ((b & 0xFFFF) == 0)
+			CHECK_FOR_INTERRUPTS();
 	}
 	return true;
 }
@@ -131,17 +134,16 @@ range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max, B
 }
 
 bool
-sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max)
+sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max)
 {
 	sift_agg_vis_part(m, d);
-	return range_all_visible(m, heap, tid_min, tid_max, 4096) && !m->guard.remapped && sift_agg_vis_trusted(m);
+	return range_all_visible(m, heap, tid_min, tid_max, sparse_max) && !m->guard.remapped && sift_agg_vis_trusted(m);
 }
 
 bool
 sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
 {
-	sift_agg_vis_part(m, d);
-	return range_all_visible(m, heap, d->tid_min, d->tid_max, 256) && !m->guard.remapped && sift_agg_vis_trusted(m);
+	return sift_agg_vis_range_all_visible(m, heap, d, d->tid_min, d->tid_max, 256);
 }
 
 void

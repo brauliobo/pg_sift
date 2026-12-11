@@ -493,7 +493,6 @@ route_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSn
 {
 	Relation	rel = storage->base;
 	const KeyAsk *a = arg;
-	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftScopeSpan all = SIFT_SPAN_ALL;
 	const SiftScopeSpan *span = a->span;
 	SiftF2ScopeCfg cfg;
@@ -501,7 +500,7 @@ route_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSn
 	uint32		nchanged;
 
 	sift_f2s_storage_cfg(storage, store, ord, &cfg);
-	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, &mr) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, &mr)) ||
+	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)) ||
 		!sift_f2s_pair_edits(storage->summaries, ord, m, snap, a->keys, a->nkeys, a->km, &changed, &nchanged))
 		return false;
 	if (!span->all && !route_time_safe(rel, plan))
@@ -736,14 +735,13 @@ static bool
 member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSnapshot *plan, const SiftScopeMeta *m, int ord, Snapshot snap, const void *arg, SiftScopeReadMask *mask)
 {
 	Relation	rel = storage->base;
-	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	SiftF2ScopeCfg cfg;
 	int64	   *keys, *keyless;
 	uint32		nkeys, nkeyless;
 
 	sift_f2s_cfg(rel, store, ord, &cfg);
 	if (m->member_keys.len == 0 || (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) || store->schema->cols[cfg.member_leaf].store != SIFT_COLS_INT ||
-		!sift_f2s_deltas_clear(rel, store, ord, &mr))
+		!sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version))
 		return false;
 	members_keys(m, arg, &keys, &nkeys, &keyless, &nkeyless);
 	if (nkeyless == 0)

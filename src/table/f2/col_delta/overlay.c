@@ -555,7 +555,8 @@ sift_col_delta_part_map_take(SiftColDeltaCollector *c, uint64 part_gen, uint32 n
 }
 
 SiftColDeltaPartMap *
-sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, const SiftColDeltaOps *ops, const char **why)
+sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, const SiftColDeltaOps *ops,
+							  const char **why, const SiftColDeltaMapObserver *observer)
 {
 	SiftColDeltaCollector *c = sift_col_delta_collector_new();
 	SiftColDeltaPartMap *m = NULL;
@@ -569,6 +570,8 @@ sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 
 	}
 	if (ok && c->n > 0)
 		m = sift_col_delta_part_map_take(c, part_gen, ngranules);
+	if (observer != NULL)
+		observer->before_release(observer->arg);
 	sift_col_delta_chain_free(chain);
 	sift_col_delta_collector_free(c);
 	return m;

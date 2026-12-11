@@ -198,7 +198,7 @@ typedef struct F2IndexTally
 } F2IndexTally;
 
 static bool
-index_info_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np, void *arg)
+index_info_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tail pg_attribute_unused(), const SiftPartDesc *pd, int np, void *arg)
 {
 	F2IndexTally *info = arg;
 

@@ -1293,6 +1293,7 @@ core/f2/manifest/test.h
 core/f2/manifest/tierdir.c
 core/f2/manifest/tierdir.h
 core/f2/manifest/tree_io.c
+core/f2/manifest/walk.h
 core/f2/meta.c
 core/f2/meta.h
 core/f2/meta_prefix.h

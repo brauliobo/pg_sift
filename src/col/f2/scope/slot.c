@@ -568,7 +568,7 @@ sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 
 		for (int k = 0; k < p->mr.n; k++)
 			if (p->mr.entries[k].part_id == s->part_id)
-				s->cd = sift_cdi_part_map(p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc);
+				s->cd = sift_cdi_part_map(p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL);
 		s->cd_read = true;
 		MemoryContextSwitchTo(old);
 	}
