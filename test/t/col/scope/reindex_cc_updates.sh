@@ -23,7 +23,7 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE TABLE pairs (m int, t int, PRIMARY KEY (m, t));
 INSERT INTO pairs VALUES (1, 1);
 CREATE INDEX pair_log ON pairs USING sift_col (m, t) WITH (track_changes = 'ctid');
-CREATE TABLE facts (id int PRIMARY KEY, m int, ts timestamp NOT NULL, pad text);
+CREATE TABLE facts (id int PRIMARY KEY, m int, ts timestamp NOT NULL, pad text) WITH (parallel_workers = 2);
 CREATE INDEX facts_pad ON facts (pad);
 INSERT INTO facts SELECT i, 1, timestamp '2026-01-01' + i * interval '1 day', 'old' FROM generate_series(1, 12) i;
 VACUUM (FREEZE, ANALYZE) facts, pairs;

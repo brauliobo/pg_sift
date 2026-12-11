@@ -6,12 +6,14 @@
 #include "commands/progress.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
+#include "optimizer/paths.h"
 #include "pgstat.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
 #include "storage/proc.h"
 #include "storage/shm_mq.h"
 #include "utils/guc.h"
+#include "utils/rel.h"
 #include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
 
@@ -80,6 +82,12 @@ typedef struct ValidationInsert
 	ExprState  *predicate;
 	TupleTableSlot *slot;
 } ValidationInsert;
+
+typedef struct CandidateRows
+{
+	Tuplestorestate *rows;
+	TupleDesc	desc;
+} CandidateRows;
 
 typedef bool (*Candidate)(HeapTuple tuple, ItemPointer root, void *arg);
 
@@ -295,6 +303,17 @@ send_candidate(HeapTuple tuple pg_attribute_unused(), ItemPointer root, void *ar
 	return shm_mq_send(arg, sizeof(tid), &tid, false, false) == SHM_MQ_SUCCESS;
 }
 
+static bool
+keep_candidate(HeapTuple tuple pg_attribute_unused(), ItemPointer root, void *arg)
+{
+	CandidateRows *c = arg;
+	Datum		value = Int64GetDatum((int64) sift_f2_tid(root));
+	bool		isnull = false;
+
+	tuplestore_putvalues(c->rows, c->desc, &value, &isnull);
+	return true;
+}
+
 static void *
 queue_at(void *queues, int worker)
 {
@@ -330,10 +349,8 @@ sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc)
 }
 
 static void
-collect_candidates(SiftParLeader *leader, Tuplestorestate *rows, TupleDesc desc)
+collect_candidates(SiftParLeader *leader, CandidateRows *c)
 {
-	bool		isnull = false;
-
 	for (int w = 0; w < leader->pcxt->nworkers_launched; w++)
 	{
 		shm_mq_handle *handle = shm_mq_attach(queue_at(leader->parts, w), leader->pcxt->seg, leader->pcxt->worker[w].bgwhandle);
@@ -343,12 +360,12 @@ collect_candidates(SiftParLeader *leader, Tuplestorestate *rows, TupleDesc desc)
 		while (shm_mq_receive(handle, &bytes, &data, false) == SHM_MQ_SUCCESS)
 		{
 			int64		tid;
-			Datum		value;
+			ItemPointerData root;
 
 			Assert(bytes == sizeof(tid));
 			memcpy(&tid, data, sizeof(tid));
-			value = Int64GetDatum(tid);
-			tuplestore_putvalues(rows, desc, &value, &isnull);
+			sift_f2_tid_set(&root, tid);
+			(void) keep_candidate(NULL, &root, c);
 		}
 		shm_mq_detach(handle);
 	}
@@ -382,14 +399,27 @@ insert_candidates(ValidationInsert *ins, Snapshot snapshot, Tuplestorestate *row
 	ExecDropSingleTupleTableSlot(slot);
 }
 
+/* Sized like a parallel CREATE INDEX (plan_create_index_workers), by the heap blocks the plan selected: none below min_parallel_table_scan_size. */
 static int
-validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSnapshot *build, const ValidationPlan *plan, int workers, uint64 *worker_blocks)
+validation_workers(Relation heap, BlockNumber selected)
+{
+	RelOptInfo *rel = makeNode(RelOptInfo);
+	int			workers;
+
+	rel->reloptkind = RELOPT_BASEREL;
+	rel->rel_parallel_workers = RelationGetParallelWorkers(heap, -1);
+	workers = compute_parallel_worker(rel, selected, -1, max_parallel_maintenance_workers);
+	pfree(rel);
+	return workers;
+}
+
+static int
+validate_parallel(ValidationInsert *ins, Snapshot snapshot, SiftF2BuildSnapshot *build, const ValidationPlan *plan, int workers, uint64 *worker_blocks)
 {
 	SiftParLeader *leader = sift_par_enter(false);
 	Size		offset = MAXALIGN(offsetof(ValidationShared, build) + build->bytes);
 	ValidationShared *shared;
-	TupleDesc	desc;
-	Tuplestorestate *rows;
+	CandidateRows c;
 	int			launched;
 
 	if (!sift_par_setup(leader, "sift_f2_validate_worker", workers, offset + plan_size(plan->nblocks),
@@ -411,14 +441,15 @@ validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSna
 		return 0;
 	launched = leader->pcxt->nworkers_launched;
 
-	/* Workers read both relations. Only the leader inserts, after leaving parallel mode. */
+	/* The leader scans with its workers, as in a parallel index build. Only the leader inserts, after leaving parallel mode. */
 	PG_TRY();
 	{
-		desc = CreateTemplateTupleDesc(1);
-		TupleDescInitEntry(desc, 1, NULL, INT8OID, -1, 0);
-		sift_tupdesc_finalize(desc);
-		rows = tuplestore_begin_heap(false, false, sift_mem_maint_kb());
-		collect_candidates(leader, rows, desc);
+		c.desc = CreateTemplateTupleDesc(1);
+		TupleDescInitEntry(c.desc, 1, NULL, INT8OID, -1, 0);
+		sift_tupdesc_finalize(c.desc);
+		c.rows = tuplestore_begin_heap(false, false, sift_mem_maint_kb());
+		scan_candidates(ins->heap, ins->index, snapshot, plan, RestoreSnapshot(build->snapshot), keep_candidate, &c, &shared->next, &shared->scanned);
+		collect_candidates(leader, &c);
 		sift_par_wait(leader);
 		ins->state->htups = pg_atomic_read_u64(&shared->scanned);
 #ifdef SIFT_TESTING
@@ -430,9 +461,9 @@ validate_parallel(ValidationInsert *ins, Snapshot snapshot, const SiftF2BuildSna
 		sift_par_end(leader);
 	}
 	PG_END_TRY();
-	insert_candidates(ins, snapshot, rows, desc);
-	tuplestore_end(rows);
-	FreeTupleDesc(desc);
+	insert_candidates(ins, snapshot, c.rows, c.desc);
+	tuplestore_end(c.rows);
+	FreeTupleDesc(c.desc);
 	return launched;
 }
 
@@ -453,8 +484,9 @@ sift_f2_validate_concurrent(Relation heap, Relation index, IndexInfo *info, Snap
 	ins.expr = GetPerTupleExprContext(ins.estate);
 	ins.expr->ecxt_scantuple = ins.slot;
 	ins.predicate = ExecPrepareQual(info->ii_Predicate, ins.estate);
-	if (plan->selected != 0 && max_parallel_maintenance_workers > 0)
-		workers = validate_parallel(&ins, snapshot, build, plan, max_parallel_maintenance_workers, &worker_blocks);
+	workers = plan->selected == 0 ? 0 : validation_workers(heap, plan->selected);
+	if (workers > 0)
+		workers = validate_parallel(&ins, snapshot, build, plan, workers, &worker_blocks);
 	if (plan->selected != 0 && workers == 0)
 	{
 		pg_atomic_uint64 next;
