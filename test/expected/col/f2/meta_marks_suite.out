@@ -423,7 +423,7 @@ RESET client_min_messages;
 CREATE SCHEMA s4;
 GRANT USAGE ON SCHEMA s4 TO PUBLIC;
 SET search_path = s4, public;
--- A pre-aggregate of a granule less its dead rows (the delta subtraction) stays exact up to 5% dead rows; past that, or when a dead row is the least or greatest of its group,
+-- A pre-aggregate of a granule less its dead rows (the delta subtraction) stays exact up to 15% dead rows; past that, or when a dead row is the last least or greatest of its group,
 -- the granule is read instead. Compacting rewrites the part with its pre-aggregate.
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -462,7 +462,7 @@ SELECT sift._test_f2_preagg('t_idx', 1, NULL, :g, 0);
  delta ok=true cells=5 live=8128
 (1 row)
 
--- 364 dead rows in the same granule are past the limit of 5% of its rows (and of 64 rows)
+-- 364 dead rows in the same granule: the extremes they hold are still held by live rows of their groups, so they are subtracted too
 SELECT sift._test_f2_delete('t_idx', 1, NULL, 1, 1000, 300, 2);
  _test_f2_delete 
 -----------------
@@ -476,9 +476,9 @@ SELECT granule, kind, ndead FROM sift._test_f2_dv('t_idx', 1, NULL, :g);
 (1 row)
 
 SELECT sift._test_f2_preagg('t_idx', 1, NULL, :g, 0);
-             _test_f2_preagg             
------------------------------------------
- fallback ndead=364 rows=8192 delta_ok=1
+         _test_f2_preagg         
+---------------------------------
+ delta ok=true cells=5 live=7828
 (1 row)
 
 SELECT visible FROM sift._test_f2_visible('t_idx', 1, NULL, :g) \g (format=unaligned)
