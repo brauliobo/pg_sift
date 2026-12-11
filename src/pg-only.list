@@ -1082,6 +1082,7 @@ col/f2/vacuum/run.c
 col/f2/vacuum/run.h
 col/f2/vacuum/vm.c
 col/f2/vacuum/vm.h
+col/f2/vacuum/vm_capture.h
 col/f2/view.c
 col/f2/view.h
 col/f2/vis_test.c
