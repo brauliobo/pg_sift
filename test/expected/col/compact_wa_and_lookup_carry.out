@@ -87,7 +87,8 @@ CREATE INDEX facts_i ON facts USING sift_col (id, entity_id, doc) WITH
   (key_order = 'id', paths = 'doc.items[]{raw astext, amount float8}',
    list_lookup = 'doc.items: entity_id -> entities(id, kind) | rules(kind, raw=raw) -> (mapped)');
 INSERT INTO facts SELECT g, 1, '{"items":[{"raw":"b","amount":5}]}' FROM generate_series(50001, 100000) g;
-SELECT sift._test_f2_slab_flush('facts_i', 1, NULL) AS flushed;
+SELECT sift._test_f2_slab_flush('facts_i', 1, NULL) AS slab_flushed \gset
+SELECT sum(nrows) = 50000 AS flushed FROM sift._test_f2_parts('facts_i', 1, NULL) WHERE level < 2;
 flushed
 t
 (1 row)
