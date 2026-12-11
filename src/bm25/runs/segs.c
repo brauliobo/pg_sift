@@ -150,7 +150,8 @@ void
 sift_segs_write(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
 {
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
-	SiftSegmentWriter *sw = sift_segs_write_docs(segs, nsegs, budget, wt, gen, ref, cxt);
+	/* The writer's quarter also holds the superblock and dictionary scratch. Give half of it to the output spools. */
+	SiftSegmentWriter *sw = sift_segs_write_docs(segs, nsegs, budget / 8, wt, gen, ref, cxt);
 
 	sift_segw_spool(sw, sift_merge_term_postings(budget));
 	sift_segs_write_range(segs, nsegs, budget, NULL, NULL, sw);
