@@ -13,7 +13,7 @@ setup
 	INSERT INTO iso_ch_p SELECT m, 1 + m % 4 FROM generate_series(1, 200) m;
 	CREATE INDEX iso_ch_p_j ON iso_ch_p USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid');
 	CREATE TABLE iso_ch_f (id int PRIMARY KEY, dim_a_id int, v int, pad text) WITH (autovacuum_enabled = off);
-	INSERT INTO iso_ch_f SELECT g, 1 + g % 200, g % 10, md5(g::text) FROM generate_series(1, 20000) g;
+	COPY iso_ch_f FROM PROGRAM 'seq 1 20000 | while read -r g; do printf "%s\t%s\t%s\t%032d\n" "$g" "$((1 + g % 200))" "$((g % 10))" "$g"; done' WITH (FREEZE);
 	CREATE INDEX iso_ch_f_c ON iso_ch_f USING sift_col (id, dim_a_id, v) WITH (scope = 'group_id: dim_a_id -> iso_ch_p(dim_a_id, group_id)', key_order = 'id');
 	-- the answer of one plan: heap (no index), agg (the scope aggregate forced), ios (the index only scan)
 	CREATE FUNCTION iso_ch_q(mode text) RETURNS text LANGUAGE plpgsql AS $$

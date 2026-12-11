@@ -89,8 +89,10 @@ id
  3
 (1 row)
 
-step rfrozen: SELECT h.id, h.xmax = s.xmax AS same_xmax, s.xmin::text = '2' AS sift_frozen FROM sa_h h JOIN sa_s s USING (id) ORDER BY id;
-id|same_xmax|sift_frozen
+step rfrozen: SELECT h.id, h.xmax = s.xmax AS same_xmax,
+		s.xmin = CASE WHEN age(h.xmin) > age(c.relfrozenxid) THEN '2'::xid ELSE h.xmin END AS same_freeze
+		FROM sa_h h JOIN sa_s s USING (id) JOIN pg_class c ON c.oid = 'sa_h'::regclass ORDER BY id;
+id|same_xmax|same_freeze
 --+---------+-----------
  1|t        |t          
  2|t        |t          
@@ -99,8 +101,10 @@ id|same_xmax|sift_frozen
 (4 rows)
 
 step wabort: ROLLBACK;
-step rfrozen: SELECT h.id, h.xmax = s.xmax AS same_xmax, s.xmin::text = '2' AS sift_frozen FROM sa_h h JOIN sa_s s USING (id) ORDER BY id;
-id|same_xmax|sift_frozen
+step rfrozen: SELECT h.id, h.xmax = s.xmax AS same_xmax,
+		s.xmin = CASE WHEN age(h.xmin) > age(c.relfrozenxid) THEN '2'::xid ELSE h.xmin END AS same_freeze
+		FROM sa_h h JOIN sa_s s USING (id) JOIN pg_class c ON c.oid = 'sa_h'::regclass ORDER BY id;
+id|same_xmax|same_freeze
 --+---------+-----------
  1|t        |t          
  2|t        |t          

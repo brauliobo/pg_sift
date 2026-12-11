@@ -12,7 +12,7 @@ setup
 	CREATE INDEX iso_sh2_idx ON iso_sh2 USING sift_col (k, id);
 	SET sift.test_create_format1 = on;
 	CREATE TABLE iso_sh1 (id int, k int) WITH (autovacuum_enabled = false);
-	INSERT INTO iso_sh1 SELECT g, g FROM generate_series(1, 2000) g;
+	COPY iso_sh1 FROM PROGRAM 'seq 1 2000 | while read -r g; do printf "%s\t%s\n" "$g" "$g"; done' WITH (FREEZE);
 	CREATE INDEX iso_sh1_idx ON iso_sh1 USING sift_col (k, id);
 	CREATE TABLE iso_shm (n int);
 	INSERT INTO iso_shm VALUES (0);
@@ -21,6 +21,15 @@ setup
 setup
 {
 	VACUUM (FREEZE, ANALYZE) iso_sh2, iso_sh1;
+}
+
+setup
+{
+	DO $$ BEGIN
+		IF EXISTS (SELECT FROM pg_class WHERE oid = 'iso_sh1'::regclass AND relallvisible <> relpages) THEN
+			RAISE EXCEPTION 'Format 1 index-only scan needs all-visible heap pages';
+		END IF;
+	END $$;
 }
 
 teardown

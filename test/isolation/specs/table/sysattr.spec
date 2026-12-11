@@ -1,6 +1,6 @@
 # The xmax of a row of a sift_table that another transaction deletes, updates or locks and has not ended is that transaction's, as in a heap
 # twin written by the same statements: a reader that joins the two tables sees the same xmax and xmin for the same row, in the write buffer and
-# in a column group (VACUUM FREEZE moved the rows there, where the sift_table reads FrozenTransactionId and a heap its raw xid), and again after
+# after VACUUM FREEZE (the sift_table reads FrozenTransactionId when the heap's freeze horizon passes the raw xid), and again after
 # the transaction aborted or committed.
 # requires: tam
 
@@ -34,7 +34,9 @@ step vfreeze_s	{ VACUUM FREEZE sa_s; }
 session reader
 step rxmax	{ SELECT h.id, h.xmax::text <> '0' AS heap_has_xmax, h.xmax = s.xmax AS same_xmax, h.xmin = s.xmin AS same_xmin
 		FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
-step rfrozen	{ SELECT h.id, h.xmax = s.xmax AS same_xmax, s.xmin::text = '2' AS sift_frozen FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
+step rfrozen	{ SELECT h.id, h.xmax = s.xmax AS same_xmax,
+		s.xmin = CASE WHEN age(h.xmin) > age(c.relfrozenxid) THEN '2'::xid ELSE h.xmin END AS same_freeze
+		FROM sa_h h JOIN sa_s s USING (id) JOIN pg_class c ON c.oid = 'sa_h'::regclass ORDER BY id; }
 step rcur_open	{ BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax::text <> '0' AS has_xmax FROM sa_s ORDER BY id; FETCH 1 FROM c; }
 step rcur_rest	{ FETCH ALL FROM c; COMMIT; }
 

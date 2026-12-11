@@ -17,7 +17,7 @@ setup
 	CREATE TABLE pr_tbl (id int, v int) USING sift_table WITH (autovacuum_enabled = off);
 	SELECT sift.table_set_option('pr_tbl', 'key_order', 'id');
 	SELECT sift.table_set_option('pr_tbl', 'preagg', 'off');
-	INSERT INTO pr_tbl SELECT g, g FROM generate_series(1, 5000) g;
+	COPY pr_tbl FROM PROGRAM 'seq 1 5000 | while read -r g; do printf "%s\t%s\n" "$g" "$g"; done' WITH (FREEZE);
 }
 setup { VACUUM (FREEZE) pr_col; }
 setup { VACUUM (FREEZE) pr_tbl; }

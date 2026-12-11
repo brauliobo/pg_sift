@@ -29,7 +29,7 @@ setup
 	CREATE TRIGGER iso_epq_bd BEFORE DELETE ON iso_epq_trig_sift FOR EACH ROW EXECUTE FUNCTION iso_epq_bd_fn();
 
 	CREATE TABLE iso_epq_src (id int, tag int) WITH (autovacuum_enabled = false);
-	INSERT INTO iso_epq_src VALUES (1, 1), (1, 2);
+	COPY iso_epq_src FROM PROGRAM 'printf "1\t1\n1\t2\n"' WITH (FREEZE);
 	CREATE INDEX iso_epq_src_col ON iso_epq_src USING sift_col (id, tag);
 	CREATE FUNCTION iso_epq_ioss_oc(tbl text) RETURNS TABLE(id int, v int) LANGUAGE plpgsql AS $$
 	DECLARE
