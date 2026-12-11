@@ -767,16 +767,16 @@ sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid)
 }
 
 void
-sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated)
+sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, SiftMaintUnconnected why)
 {
-	TimestampTz now = host->now();
-
+	if (why == SIFT_UNCONNECTED_DB_GONE)
+		sift_maint_db_purge(m, db);
+	else if (why == SIFT_UNCONNECTED_FAILED)
+		sift_maint_db_connect_failed(m, host->now(), db);
 	sift_maint_begin(m);
 	ticket_free_locked(m, t);
 	sift_maint_end(m);
-	if (!terminated && sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
-		sift_maint_db_purge(m, db);
-	sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, terminated ? db : InvalidOid);
+	sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, why == SIFT_UNCONNECTED_TERMINATED ? db : InvalidOid);
 }
 
 static void

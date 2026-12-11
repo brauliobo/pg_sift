@@ -68,7 +68,6 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DBSTATE			1024
 #define SIFT_MAINT_CONNECT_BACKOFF_US	(2 * USECS_PER_SEC)
 #define SIFT_MAINT_CONNECT_BACKOFF_MAX_US	(60 * USECS_PER_SEC)
-#define SIFT_MAINT_CONNECT_GIVE_UP	3
 #define SIFT_MAINT_YIELD_CHECK_US	(100 * 1000)
 #define SIFT_MAINT_STARVED_NAPS		2
 #define SIFT_MAINT_REFUSED			64
@@ -169,6 +168,14 @@ typedef enum SiftMaintMode
 	SIFT_MAINT_MODE_DYNAMIC,
 	SIFT_MAINT_MODE_LAUNCHER
 } SiftMaintMode;
+
+/* Why a worker left before it connected to its database */
+typedef enum SiftMaintUnconnected
+{
+	SIFT_UNCONNECTED_TERMINATED,	/* SIGTERM: says nothing of the database */
+	SIFT_UNCONNECTED_FAILED,
+	SIFT_UNCONNECTED_DB_GONE		/* the database is gone: dropped, or left invalid by a drop that failed */
+} SiftMaintUnconnected;
 
 typedef enum SiftMaintKick
 {
@@ -306,7 +313,7 @@ typedef struct SiftMaintTicket
 typedef struct SiftMaintDbState
 {
 	Oid			db;
-	uint32		failures;
+	uint32		backoff_us;
 	TimestampTz until;
 	uint32		holds;
 	bool		rescan_needed;
@@ -583,12 +590,14 @@ extern bool sift_maint_worker_starts_blocked(SiftMaintShmem *m);
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
 extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded);
-/* A worker that left before it connected to db: its slot goes back at once to the queue (a kick: a request another kick found no slot for would wait for no one). One that could not connect (db dropped, closed to connections) and was not terminated also keeps db from being tried again for a while, and its queued requests go after SIFT_MAINT_CONNECT_GIVE_UP failures in a row */
-extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated);
+/*
+ * A worker that left before connecting returns its slot and kicks the queue. A gone database loses its requests. Other connection failures delay retries for the database.
+ */
+extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, SiftMaintUnconnected why);
 /* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller, except for sift_maint_db_held and sift_maint_db_state_blocks */
 extern bool sift_maint_db_state_blocks(const SiftMaintDbState *e, TimestampTz now);
 extern bool sift_maint_db_held(const SiftMaintShmem *m, Oid db, TimestampTz now);
-extern uint32 sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db);
+extern void sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db);
 extern void sift_maint_db_connected(SiftMaintShmem *m, Oid db);
 /* Keeps new workers from db until each hold is let go (false: every entry of the table is held, the hold is not taken); a statement that drops or copies the database holds it while its workers leave */
 extern bool sift_maint_db_hold(SiftMaintShmem *m, Oid db);

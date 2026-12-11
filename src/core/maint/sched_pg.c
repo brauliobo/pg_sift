@@ -29,6 +29,7 @@
 #include "core/quarantine/quarantine.h"
 #include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
+#include "core/shm/manifest.h"
 #include "core/sift.h"
 #include "core/waits.h"
 #include "core/worker.h"
@@ -378,6 +379,7 @@ sift_maint_wake_here(void)
 }
 
 static bool worker_connected;
+static int worker_connect_sqlstate;
 static volatile sig_atomic_t worker_terminated;
 
 /* SIGTERM of the administrator or of a statement that drops or copies the database: the worker ends and its claim goes back to the queue as one that never ran */
@@ -392,6 +394,25 @@ worker_term(SIGNAL_ARGS)
 #endif
 }
 
+/* Capture the startup error even when it is suppressed by the server's log settings. */
+static void
+worker_connect_error(void *arg pg_attribute_unused())
+{
+	worker_connect_sqlstate = geterrcode();
+}
+
+static SiftMaintUnconnected
+unconnected_why(void)
+{
+	if (worker_terminated)
+		return SIFT_UNCONNECTED_TERMINATED;
+	/* InitPostgres reports a missing or invalid pg_database row before assigning MyDatabaseId, and checks datallowconn (also 55000) afterwards. */
+	if (!OidIsValid(MyDatabaseId) &&
+		(worker_connect_sqlstate == ERRCODE_UNDEFINED_DATABASE || worker_connect_sqlstate == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE))
+		return SIFT_UNCONNECTED_DB_GONE;
+	return SIFT_UNCONNECTED_FAILED;
+}
+
 /* Runs at exit, where an error would skip the exit callbacks after it: an error of the kick (out of memory) is dropped, and the launcher starts the waiting workers at its next nap */
 static void
 worker_exit_cb(int code, Datum arg pg_attribute_unused())
@@ -400,7 +421,13 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 	SIFT_PG_TRY_QUIET();
 	{
 		if (!worker_connected)
-			sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db, worker_terminated);
+		{
+			SiftMaintUnconnected why = unconnected_why();
+
+			sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db, why);
+			if (why == SIFT_UNCONNECTED_DB_GONE)
+				sift_shm_manifest_invalidate_db(worker_db);
+		}
 		else
 		{
 			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
@@ -775,6 +802,7 @@ void
 sift_maint_sched_worker_main(Datum main_arg)
 {
 	Oid			db = DatumGetObjectId(main_arg);
+	ErrorContextCallback connect_error = {.previous = error_context_stack, .callback = worker_connect_error};
 	SiftMaintShmem *m;
 	bool		yielded = false;
 
@@ -787,7 +815,9 @@ sift_maint_sched_worker_main(Datum main_arg)
 	if ((m = sift_maint_table()) == NULL)
 		proc_exit(0);
 	sift_shm_register_before_exit(worker_exit_cb, (Datum) 0);
+	error_context_stack = &connect_error;
 	BackgroundWorkerInitializeConnectionByOid(db, InvalidOid, 0);
+	error_context_stack = connect_error.previous;
 	sift_shm_exit_after_connect();
 	worker_connected = true;
 	sift_worker_queue_enter();

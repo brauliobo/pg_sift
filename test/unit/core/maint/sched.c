@@ -135,11 +135,11 @@ test_hold_count(void)
 	SIFT_CHECKF(sift_maint_db_held(m, 6, clock_now), "the second hold stands when the first ends");
 	sift_maint_db_connected(m, 6);
 	SIFT_CHECKF(sift_maint_db_held(m, 6, clock_now), "a connection of the database keeps the hold");
-	(void) sift_maint_db_connect_failed(m, clock_now, 6);
+	sift_maint_db_connect_failed(m, clock_now, 6);
 	clock_now += SIFT_MAINT_CONNECT_BACKOFF_MAX_US + 1;
 	SIFT_CHECKF(sift_maint_db_held(m, 6, clock_now), "a refused connection keeps the hold past its backoff");
 	for (Oid db = 100; db < 100 + SIFT_MAINT_DBSTATE; db++)
-		(void) sift_maint_db_connect_failed(m, clock_now, db);
+		sift_maint_db_connect_failed(m, clock_now, db);
 	SIFT_CHECKF(sift_maint_db_held(m, 6, clock_now), "the backoffs of other databases never take the entry of a hold");
 	sift_maint_db_release(m, 6);
 	SIFT_CHECKF(!sift_maint_db_held(m, 6, clock_now), "the last hold that ends lets the database go");
@@ -308,36 +308,39 @@ test_late_worker_no_hijack(void)
 	t = lapsed(5);
 	t2 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t2.worker == t.worker);
-	sift_maint_worker_unconnected(m, &host, t, 5, false);
+	sift_maint_worker_unconnected(m, &host, t, 5, SIFT_UNCONNECTED_FAILED);
 	SIFT_CHECKF(m->worker[t2.worker].state == 1, "a late worker that cannot connect frees no reservation of another");
 }
 
-/* A worker of a dropped database gives its slot to the request of another that a kick found no slot for: without a launcher no one else starts its worker */
 static void
 test_unconnected_kicks(void)
 {
-	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH),
-				r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
-	SiftMaintTicket t;
+	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH), r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
+	const int backoffs[] = {2, 4, 8, 16, 32, 60, 60};
 
 	fresh(1);
 	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
-	t = spawned;
 	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
-	SIFT_CHECKF(spawns == 1 && m->worker[t.worker].db == 5, "the only slot is reserved for db 5: %d spawns", spawns);
-	sift_maint_worker_unconnected(m, &host, t, 5, false);
-	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].state == 1 && m->worker[spawned.worker].db == 6,
-				"the slot of the worker that could not connect goes to db 6: %d spawns, db %u", spawns, m->worker[spawned.worker].db);
+	SIFT_CHECKF(spawns == 1 && m->worker[spawned.worker].db == 5, "the only slot is reserved for db 5: %d spawns", spawns);
+	sift_maint_worker_unconnected(m, &host, spawned, 5, SIFT_UNCONNECTED_FAILED);
+	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].state == 1 && m->worker[spawned.worker].db == 6, "the slot of the worker that could not connect goes to db 6: %d spawns", spawns);
+
 	fresh(1);
 	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
-	sift_maint_worker_unconnected(m, &host, spawned, 5, false);
-	SIFT_CHECKF(spawns == 1 && sift_maint_workers_taken(m) == 0, "db 5 that cannot connect backs off instead of a loop of workers: %d spawns", spawns);
+	for (int i = 0; i < lengthof(backoffs); i++)
+	{
+		sift_maint_worker_unconnected(m, &host, spawned, 5, SIFT_UNCONNECTED_FAILED);
+		SIFT_CHECK(sift_maint_workers_taken(m) == 0 && m->nqueued == 1);
+		clock_now += backoffs[i] * USECS_PER_SEC - 1;
+		(void) sift_maint_kick(m, &host);
+		SIFT_CHECK(spawns == i + 1);
+		clock_now++;
+		SIFT_CHECK(sift_maint_kick(m, &host) == SIFT_KICK_SPAWNED);
+	}
+	sift_maint_worker_unconnected(m, &host, spawned, 5, SIFT_UNCONNECTED_DB_GONE);
+	SIFT_CHECK(sift_maint_workers_taken(m) == 0 && m->nqueued == 0);
 }
 
-/*
- * A worker terminated before it connected (pg_terminate_backend, or the drain of DROP DATABASE, held or not) says nothing of its database: db 5 keeps its requests and no backoff, gets no
- * new worker from that exit, and its slot goes to db 6 when db 6 waits; the next kick starts db 5 again
- */
 static void
 test_unconnected_terminated(void)
 {
@@ -353,10 +356,10 @@ test_unconnected_terminated(void)
 		t = spawned;
 		if (both)
 			(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
-		sift_maint_worker_unconnected(m, &host, t, 5, true);
+		sift_maint_worker_unconnected(m, &host, t, 5, SIFT_UNCONNECTED_TERMINATED);
 		SIFT_CHECKF(spawns == 1 + both && (!both || m->worker[spawned.worker].db == 6), "a terminated worker of db 5 starts db 6 (%d) and no worker of its own: %d spawns", both, spawns);
 		d = dbs_hash_find(m, 5);
-		SIFT_CHECKF(d < 0 || (m->dbstate[d].failures == 0 && m->dbstate[d].until == 0 && m->dbstate[d].holds == 0), "a terminated worker backs db 5 off or holds it (%d)", both);
+		SIFT_CHECKF(d < 0 || (m->dbstate[d].backoff_us == 0 && m->dbstate[d].until == 0 && m->dbstate[d].holds == 0), "a terminated worker backs db 5 off or holds it (%d)", both);
 		SIFT_CHECKF(m->nqueued == 1u + both, "db 5 keeps its request (%d): %u queued", both, m->nqueued);
 		if (both)
 			continue;
@@ -365,10 +368,6 @@ test_unconnected_terminated(void)
 	}
 }
 
-/*
- * A connected worker that fails (FATAL) puts its claim back with a backoff, one that is terminated (pg_terminate_backend) puts it back as one that never ran: either way its slot goes
- * to db 6 at once and db 5 gets no worker of its own, until the backoff ends or the next kick
- */
 static void
 test_connected_exit_kicks(void)
 {

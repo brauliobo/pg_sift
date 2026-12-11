@@ -1,5 +1,5 @@
 /*
- * core/maint/db.c - what the queue of maint_sched.h knows of each database: the backoff after a refused connection and the hold while a statement waits for the workers of the database to leave.
+ * core/maint/db.c - what the queue of sched.h knows of each database: the backoff after a failed connection and the hold while a statement waits for the workers of the database to leave.
  */
 #include "core/maint/sched_pick.h"
 
@@ -124,21 +124,19 @@ note_backoff(SiftMaintShmem *m, Oid db)
 				m->slot[m->queued[at]].last_skip = SIFT_SKIP_DB_CONNECT_BACKOFF;
 }
 
-uint32
+void
 sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db)
 {
 	SiftMaintDbState *e;
-	uint32		failures = 0;
 
 	sift_maint_begin(m);
 	if ((e = entry_of(m, db)) != NULL)
 	{
-		failures = ++e->failures;
-		e->until = now + Min((TimestampTz) SIFT_MAINT_CONNECT_BACKOFF_US << Min(failures - 1, 5), SIFT_MAINT_CONNECT_BACKOFF_MAX_US);
+		e->backoff_us = e->backoff_us == 0 ? SIFT_MAINT_CONNECT_BACKOFF_US : Min(2 * e->backoff_us, SIFT_MAINT_CONNECT_BACKOFF_MAX_US);
+		e->until = now + e->backoff_us;
 		note_backoff(m, db);
 	}
 	sift_maint_end(m);
-	return failures;
 }
 
 static SiftMaintDbState *
@@ -153,7 +151,7 @@ existing(SiftMaintShmem *m, Oid db)
 static void
 forget_backoff(SiftMaintShmem *m, SiftMaintDbState *e)
 {
-	e->failures = 0;
+	e->backoff_us = 0;
 	e->until = 0;
 	if (e->holds == 0 && !e->rescan_needed && e->db != InvalidOid)
 	{
@@ -354,7 +352,7 @@ clear_db_rescan(SiftMaintShmem *m, Oid db, bool *found)
 		SiftMaintDbState *e = &m->dbstate[idx];
 
 		e->rescan_needed = false;
-		if (e->holds == 0 && e->failures == 0)
+		if (e->holds == 0 && e->backoff_us == 0)
 		{
 			dbs_hash_remove(m, idx, e->db);
 			e->db = InvalidOid;
