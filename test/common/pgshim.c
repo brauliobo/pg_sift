@@ -15,6 +15,7 @@
 #include "access/xact.h"
 #include "commands/vacuum.h"
 #include "common/int.h"
+#include "common/logging.h"
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
@@ -689,6 +690,20 @@ void
 pgshim_unreached(const char *what)
 {
 	fprintf(stderr, "%s reached: the harness links no storage layer\n", what);
+	abort();
+}
+
+/* the frontend libpgcommon objects a test links (binaryheap.o) report here, not through its logging.o and the pg_malloc of fe_memutils.o that would
+ * redefine the palloc family above */
+void
+pg_log_generic(enum pg_log_level level, enum pg_log_part part, const char *pg_restrict fmt, ...)
+{
+	va_list		ap;
+
+	va_start(ap, fmt);
+	vfprintf(stderr, fmt, ap);
+	va_end(ap);
+	fputc('\n', stderr);
 	abort();
 }
 
