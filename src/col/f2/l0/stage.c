@@ -356,6 +356,8 @@ stage_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId par
 		if (st->sub_max >= mySubid)
 			end_sub(st, event == SUBXACT_EVENT_COMMIT_SUB, mySubid, parentSubid);
 		sift_cdi_cache_staged_changed(st);
+		if (event == SUBXACT_EVENT_ABORT_SUB)
+			sift_cdi_cache_sub_aborted(st);
 		if (st->host_stage != NULL)
 			st->host_event(NULL, st, event == SUBXACT_EVENT_COMMIT_SUB ? SIFT_STAGE_SUB_COMMIT : SIFT_STAGE_SUB_ABORT, mySubid, parentSubid);
 	}

@@ -40,6 +40,8 @@ extern int	sift_stage_addr_cmp(const void *a, const void *b);
 
 /* f2_col_delta_srv.c: the column delta records the stage holds are not the ones its cache counted (a subtransaction ended, the rows were written); the cache goes with the stage */
 extern void sift_cdi_cache_staged_changed(SiftTxnStage *st);
+/* a subtransaction rolled back: the remaps of the published rows that counted its column deltas visible are dropped */
+extern void sift_cdi_cache_sub_aborted(SiftTxnStage *st);
 extern void sift_cdi_cache_free(SiftTxnStage *st);
 
 /* l0_stage_flush.c: writes the rows (at_end: the transaction is about to commit) and the deletes the stage holds */

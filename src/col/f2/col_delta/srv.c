@@ -9,9 +9,13 @@
 #include "access/htup_details.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "access/subtrans.h"
+#include "access/twophase.h"
 #include "access/xlog.h"
+#include "catalog/pg_type.h"
 #include "miscadmin.h"
 #include "storage/procarray.h"
+#include "utils/array.h"
 #include "utils/hsearch.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -47,20 +51,82 @@ snapshot_sees(void *ctx, TransactionId xmin, CommandId cid)
 static bool
 committed_or_current(void *ctx, TransactionId xmin, CommandId cid)
 {
-	bool	   *settled = ctx;
+	return TransactionIdIsCurrentTransactionId(xmin) || TransactionIdDidCommit(xmin);
+}
 
-	if (TransactionIdIsCurrentTransactionId(xmin))
+/*
+ * The other open transactions that wrote records of a chain, each with the verdict the remaps were built on: the remaps hold while every verdict does. A subtransaction of another
+ * transaction is noted as its top transaction, whose commit is the only change its verdict can see; this transaction's own subtransactions are dropped with the remaps when one
+ * aborts (sift_cdi_cache_sub_aborted).
+ */
+typedef struct RemapWriters
+{
+	int			n;
+	int			cap;
+	TransactionId *xid;
+	bool	   *visible;
+	bool		untracked;		/* more writers came and went during the build than transactions can be open at once: the remaps are not kept */
+	TransactionId last;
+	bool		last_visible;
+} RemapWriters;
+
+static void
+writer_note(RemapWriters *w, TransactionId top, bool visible)
+{
+	const int	open_max = MaxBackends + max_prepared_xacts;
+
+	for (int i = 0; i < w->n; i++)
+		if (w->xid[i] == top)
+			return;
+	if (w->n == open_max)
 	{
-		if (settled != NULL && xmin != GetTopTransactionIdIfAny())
-			*settled = false;
-		return true;
+		w->untracked = true;
+		return;
 	}
-	if (settled != NULL && TransactionIdIsInProgress(xmin))
+	if (w->n == w->cap)
 	{
-		*settled = false;
+		int			cap = Min(Max(4, w->cap * 2), open_max);
+
+		w->xid = w->xid != NULL ? repalloc(w->xid, cap * sizeof(TransactionId)) : palloc(cap * sizeof(TransactionId));
+		w->visible = w->visible != NULL ? repalloc(w->visible, cap * sizeof(bool)) : palloc(cap * sizeof(bool));
+		w->cap = cap;
+	}
+	w->xid[w->n] = top;
+	w->visible[w->n++] = visible;
+}
+
+/* The verdict of committed_or_current, noting an open writer: the verdict of its top transaction is read before the record's, so a commit in between makes the remaps stale */
+static bool
+committed_or_current_noted(void *ctx, TransactionId xmin, CommandId cid)
+{
+	RemapWriters *w = ctx;
+	TransactionId top;
+	bool		top_visible;
+
+	if (TransactionIdIsValid(w->last) && w->last == xmin)
+		return w->last_visible;
+	w->last = xmin;
+	if (TransactionIdIsCurrentTransactionId(xmin) || !TransactionIdIsInProgress(xmin))
+	{
+		w->last_visible = committed_or_current(NULL, xmin, cid);
+		return w->last_visible;
+	}
+	top = SubTransGetTopmostTransaction(xmin);
+	top_visible = committed_or_current(NULL, top, cid);
+	w->last_visible = committed_or_current(NULL, xmin, cid);
+	writer_note(w, top, top_visible);
+	return w->last_visible;
+}
+
+static bool
+writers_hold(const RemapWriters *w)
+{
+	if (w->untracked)
 		return false;
-	}
-	return TransactionIdDidCommit(xmin);
+	for (int i = 0; i < w->n; i++)
+		if (committed_or_current(NULL, w->xid[i], InvalidCommandId) != w->visible[i])
+			return false;
+	return true;
 }
 
 static bool
@@ -88,7 +154,7 @@ chain_of(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, 
 }
 
 static SiftCdRemapMap *
-remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, bool *settled)
+remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, RemapWriters *writers)
 {
 	SiftColDeltaChain chain;
 	SiftColDeltaOps ops;
@@ -96,7 +162,7 @@ remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView
 
 	if (!chain_of(rel, entry, tv, NULL, snap_manifest_ver, &chain))
 		return NULL;
-	sift_col_delta_ops_make(&ops, settled, committed_or_current);
+	sift_col_delta_ops_make(&ops, writers, writers != NULL ? committed_or_current_noted : committed_or_current);
 	rm = sift_cd_remap_build(&chain, &ops);
 	sift_col_delta_chain_free(&chain);
 	return rm;
@@ -321,6 +387,11 @@ sift_cdi_scan_swap_map(F2Scan *s, const SiftColDeltaPartMap *map)
 
 /* ---- the UPDATE ---- */
 
+#ifdef SIFT_TESTING
+static int64 remap_misses = 0;
+static int64 remap_builds = 0;
+#endif
+
 typedef struct CdCacheEntry
 {
 	uint64		part_id;
@@ -331,6 +402,7 @@ typedef struct CdCacheEntry
 	SiftColDeltaAnchor anchor;
 	MemoryContext remap_cx;
 	SiftCdRemapMap *remap;
+	RemapWriters writers;
 } CdCacheEntry;
 
 typedef struct StagedMove
@@ -405,6 +477,23 @@ cache_entry(struct SiftCdRemapCache *c, uint64 part_id)
 	return &c->entries[c->n - 1];
 }
 
+static void
+remap_drop(CdCacheEntry *ent)
+{
+	if (ent->remap_cx != NULL)
+		MemoryContextDelete(ent->remap_cx);
+	ent->remap_cx = NULL;
+	ent->remap = NULL;
+	ent->writers = (RemapWriters) {0};
+}
+
+static void
+remaps_drop(struct SiftCdRemapCache *c)
+{
+	for (int i = 0; i < c->n; i++)
+		remap_drop(&c->entries[i]);
+}
+
 void
 sift_cdi_cache_staged_changed(SiftTxnStage *st)
 {
@@ -417,6 +506,13 @@ sift_cdi_cache_staged_changed(SiftTxnStage *st)
 	if (c->staged != NULL)
 		hash_destroy(c->staged);
 	c->staged = NULL;
+}
+
+void
+sift_cdi_cache_sub_aborted(SiftTxnStage *st)
+{
+	if (st->cd_cache != NULL)
+		remaps_drop(st->cd_cache);
 }
 
 void
@@ -469,6 +565,13 @@ staged_move_of(SiftTxnStage *st, uint64 tid)
 	return hash_search(c->staged, &tid, HASH_FIND, NULL);
 }
 
+static bool
+remap_current(const CdCacheEntry *ent, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 appends)
+{
+	return ent->remap_cx != NULL && ent->manifest_gen == entry->manifest_gen && ent->appends == appends &&
+		memcmp(&ent->anchor, &tv->col_delta, sizeof(ent->anchor)) == 0 && writers_hold(&ent->writers);
+}
+
 static SiftCdRemap
 published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
 				uint64 ver, uint64 appends, uint64 tid)
@@ -476,44 +579,35 @@ published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEnt
 	CdCacheEntry *ent = cache_entry(c, entry->part_id);
 	MemoryContext cx, old;
 	SiftCdRemapMap *map;
+	RemapWriters writers = {0};
 	const SiftCdRemap *hit;
 	SiftCdRemap result;
-	bool		settled = true;
 	Size		budget = (Size) work_mem * 1024;
 
-	if (ent->remap_cx != NULL && ent->manifest_gen == entry->manifest_gen && ent->appends == appends &&
-		memcmp(&ent->anchor, &tv->col_delta, sizeof(ent->anchor)) == 0)
+	if (remap_current(ent, entry, tv, appends))
 	{
 		hit = sift_cd_remap_by_new(ent->remap, tid);
 		return hit == NULL ? (SiftCdRemap) {0} : *hit;
 	}
-	if (ent->remap_cx != NULL)
-		MemoryContextDelete(ent->remap_cx);
-	ent->remap_cx = NULL;
-
+	remap_drop(ent);
+#ifdef SIFT_TESTING
+	remap_builds++;
+#endif
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift partition TID remaps", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(cx);
-	map = remap_load(rel, entry, tv, ver, &settled);
+	map = remap_load(rel, entry, tv, ver, &writers);
 	MemoryContextSwitchTo(old);
 	hit = sift_cd_remap_by_new(map, tid);
 	result = hit == NULL ? (SiftCdRemap) {0} : *hit;
-	if (settled)
-	{
-		if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
-		{
-			MemoryContextReset(c->remaps);
-			for (int i = 0; i < c->n; i++)
-				c->entries[i].remap_cx = NULL;
-		}
-		MemoryContextSetParent(cx, c->remaps);
-		ent->remap_cx = cx;
-		ent->manifest_gen = entry->manifest_gen;
-		ent->appends = appends;
-		ent->anchor = tv->col_delta;
-		ent->remap = map;
-	}
-	else
-		MemoryContextDelete(cx);
+	if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
+		remaps_drop(c);
+	MemoryContextSetParent(cx, c->remaps);
+	ent->remap_cx = cx;
+	ent->remap = map;
+	ent->writers = writers;
+	ent->manifest_gen = entry->manifest_gen;
+	ent->appends = appends;
+	ent->anchor = tv->col_delta;
 	return result;
 }
 
@@ -571,6 +665,9 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 {
 	LocateCurrent *current = arg;
 
+#ifdef SIFT_TESTING
+	remap_misses++;
+#endif
 	for (int i = 0; i < view->npartitions; i++)
 	{
 		SiftPartitionEntry entry = view->partitions[i];
@@ -606,6 +703,8 @@ bool
 sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, SiftPartTailView *tail)
 {
 	LocateCurrent current = {index, store, cache_of(st), tail};
+
+	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
 	return sift_f2_locate_published_if(index, store, tid, not_moved_on, locate_remapped, &current, loc);
 }
@@ -747,3 +846,17 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 	flush_stage_if_full(env->index, st);
 	return true;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_col_delta_remap_builds);
+
+/* {the TID index misses an UPDATE resolved through the remaps of the column delta chains, the remaps it built for them} since the last call */
+Datum
+sift_test_col_delta_remap_builds(PG_FUNCTION_ARGS)
+{
+	Datum		d[2] = {Int64GetDatum(remap_misses), Int64GetDatum(remap_builds)};
+
+	remap_misses = remap_builds = 0;
+	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(d, 2, INT8OID));
+}
+#endif
