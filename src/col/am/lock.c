@@ -1,9 +1,8 @@
 /*
  * col/am/lock.c - the lock a CREATE INDEX of a sift_col index takes first
  *
- * The build installs the triggers of the change log of its index when it has read the table (col/f1/track/track.c), which takes ShareRowExclusiveLock on the table, and CREATE INDEX holds ShareLock
- * on it all the while: two builds of indexes of one table that run at the same time (a parallel restore) each wait for the other's ShareLock. The event trigger before the statement takes the
- * stronger lock, that conflicts with itself, before the statement takes its own, so the second build waits for the first at the start and holds nothing.
+ * The event trigger reserves ShareRowExclusiveLock before PostgreSQL takes ShareLock for a build that may install triggers or journals.
+ * Reserving the stronger lock first avoids upgrade deadlocks between builders. Plain Format 2 builds can share the heap lock.
  */
 #include "postgres.h"
 
@@ -26,6 +25,7 @@
 #include "storage/procarray.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 
 #include "col/am.h"
 #include "col/am/conn_route.h"
@@ -189,20 +189,29 @@ ordinary_col_index(Node *parse)
 	return !stmt->concurrent && stmt->accessMethod != NULL && strcmp(stmt->accessMethod, "sift_col") == 0 ? stmt : NULL;
 }
 
+static const char *
+build_option(const IndexStmt *stmt, const char *name)
+{
+	const char *value = "";
+
+	foreach_node(DefElem, opt, stmt->options)
+		if (opt->defnamespace == NULL && strcmp(opt->defname, name) == 0 && opt->arg != NULL)
+			value = defGetString(opt);
+	return value;
+}
+
 static void
 prepare_connect(IndexStmt *stmt)
 {
 	const SiftColFormatOps *ops;
 	Oid			child;
 	List	   *keys;
-	const char *text = NULL;
+	const char *text;
 
 	if (!sift_db_has_extension())
 		return;
-	foreach_node(DefElem, opt, stmt->options)
-		if (opt->defnamespace == NULL && strcmp(opt->defname, "connect") == 0 && opt->arg != NULL)
-			text = defGetString(opt);
-	if (text == NULL || text[0] == '\0' || strcmp(text, "off") == 0 || strcmp(text, "auto:") == 0)
+	text = build_option(stmt, "connect");
+	if (text[0] == '\0' || strcmp(text, "off") == 0 || strcmp(text, "auto:") == 0)
 		return;
 	ops = sift_col_ops_for_build();
 	if (ops->journal->ready == NULL)
@@ -220,20 +229,61 @@ prepare_connect(IndexStmt *stmt)
 	list_free_deep(keys);
 }
 
+static bool
+plain_build(const IndexStmt *stmt)
+{
+	const char *connect = build_option(stmt, "connect");
+	const char *scope = build_option(stmt, "scope");
+
+	/* A replacement can inherit the origin's Format 1 connection routing. */
+	return !OidIsValid(sift_col_repack_index_oid(stmt->idxname)) && sift_col_ops_for_build()->tracks_addresses &&
+		strcmp(build_option(stmt, "track_changes"), "off") == 0 &&
+		(connect[0] == '\0' || strcmp(connect, "off") == 0 || strcmp(connect, "auto:") == 0) &&
+		(scope[0] == '\0' || strcmp(scope, "off") == 0) && build_option(stmt, "list_lookup")[0] == '\0';
+}
+
+static bool
+plain_heap(Oid oid)
+{
+	HeapTuple	tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(oid));
+	Form_pg_class rel;
+	bool		plain;
+
+	if (!HeapTupleIsValid(tuple))
+		return false;
+	rel = (Form_pg_class) GETSTRUCT(tuple);
+	plain = rel->relkind == RELKIND_RELATION && rel->relam == HEAP_TABLE_AM_OID && !rel->relispartition;
+	ReleaseSysCache(tuple);
+	return plain;
+}
+
 /* A blocking upgrade queues behind a waiter of the RowExclusive or stronger lock already held. */
+static Oid
+lock_child(IndexStmt *stmt, Oid child, LOCKMODE mode)
+{
+	if (!OidIsValid(child) || !CheckRelationOidLockedByMe(child, RowExclusiveLock, true))
+		return RangeVarGetRelidExtended(stmt->relation, mode, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
+	if (!CheckRelationOidLockedByMe(child, mode, true) && !ConditionalLockRelationOid(child, mode))
+		lock_unavailable(child);
+	return child;
+}
+
 static void
-lock_child(IndexStmt *stmt)
+lock_build_heap(IndexStmt *stmt)
 {
 	Oid			child = RangeVarGetRelidExtended(stmt->relation, NoLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
 
-	if (!OidIsValid(child) || !CheckRelationOidLockedByMe(child, RowExclusiveLock, true))
+	if (plain_build(stmt) && plain_heap(child))
 	{
-		(void) RangeVarGetRelidExtended(stmt->relation, ShareRowExclusiveLock, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
-		return;
+		if (CheckRelationOidLockedByMe(child, ShareLock, true))
+			return;
+		child = lock_child(stmt, child, ShareLock);
+		/* A concurrent ATTACH or name change can change the target while we wait for ShareLock. */
+		if (!OidIsValid(child) || plain_heap(child))
+			return;
+		UnlockRelationOid(child, ShareLock);
 	}
-	if (CheckRelationOidLockedByMe(child, ShareRowExclusiveLock, true) || ConditionalLockRelationOid(child, ShareRowExclusiveLock))
-		return;
-	lock_unavailable(child);
+	(void) lock_child(stmt, child, ShareRowExclusiveLock);
 }
 
 void
@@ -296,7 +346,7 @@ sift_col_build_lock(PG_FUNCTION_ARGS)
 	{
 		/* A backend can load pg_sift for the first time through this trigger, after ProcessUtility entered. */
 		prepare_connect(stmt);
-		lock_child(stmt);
+		lock_build_heap(stmt);
 	}
 	PG_RETURN_NULL();
 }

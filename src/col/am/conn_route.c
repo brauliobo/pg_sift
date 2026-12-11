@@ -291,6 +291,21 @@ is_format1(Oid pidx)
 	return major_of(pidx) == SIFT_FORMAT_MAJOR;
 }
 
+/* pg_repack --only-indexes names the replacement index_<oid>. */
+Oid
+sift_col_repack_index_oid(const char *name)
+{
+	if (name != NULL && strncmp(name, "index_", 6) == 0)
+	{
+		char	   *end;
+		unsigned long oid = strtoul(name + 6, &end, 10);
+
+		if (*end == '\0' && oid != 0)
+			return (Oid) oid;
+	}
+	return InvalidOid;
+}
+
 bool
 sift_conn_route_format1(Relation heap, Relation index)
 {

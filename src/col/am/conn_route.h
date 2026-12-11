@@ -45,6 +45,7 @@ extern Oid	sift_conn_route_parent(Relation heap, Relation index, const SiftConnS
 /* The same, InvalidOid when no index of the parent serves it in that format now (another format's, or none): what a report of the index tells without stopping at it */
 extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 
+extern Oid sift_col_repack_index_oid(const char *name);
 /* Does a connection keep the index in format major 1: a child index connected to it is of format major 1 (it reads the journal of its parent in format major 1), or a parent it names is */
 extern bool sift_conn_route_format1(Relation heap, Relation index);
 /* ERROR unless every parent index the connections of the index name is of the format major of the index */

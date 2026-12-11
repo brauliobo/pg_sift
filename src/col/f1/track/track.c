@@ -59,6 +59,7 @@
 #include "core/maint/maint.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
+#include "col/am/conn_route.h"
 #include "col/f1/am.h"
 #include "col/track_hear.h"
 #include "core/catmemo.h"
@@ -412,21 +413,14 @@ copied_from(Relation heap, Relation index, Oid origin, bool triggered)
 	return ok;
 }
 
-/* A concurrent reindex records the source when PostgreSQL creates the copy.
- * pg_repack --only-indexes builds index_<oid> and swaps the files itself. */
+/* A concurrent reindex records the source when PostgreSQL creates the copy. */
 Oid
 sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 {
-	const char *name = RelationGetRelationName(index);
 	Oid			origin = sift_col_ric_origin(index);
 
-	if (!OidIsValid(origin) && strncmp(name, "index_", 6) == 0)
-	{
-		char	   *end;
-		unsigned long oid = strtoul(name + 6, &end, 10);
-
-		origin = *end == '\0' && oid != 0 ? (Oid) oid : InvalidOid;
-	}
+	if (!OidIsValid(origin))
+		origin = sift_col_repack_index_oid(RelationGetRelationName(index));
 	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
 
