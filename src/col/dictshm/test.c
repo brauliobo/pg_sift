@@ -291,6 +291,11 @@ hammer_op(const char *kind, uint64 i, int nkeys, SiftCDict *d, MemoryContext cx)
 		hammer_key(&k, key, 1 + (i / nkeys) % 4);
 		return sift_dictshm_write(&k, d) == SIFT_DICTSHM_KEPT;
 	}
+	if (strcmp(kind, "dict_churn") == 0)
+	{
+		hammer_key(&k, (uint32) (i % nkeys), 1 + i / nkeys);
+		return sift_dictshm_write(&k, d) == SIFT_DICTSHM_KEPT || sift_dictshm_write(&k, d) == SIFT_DICTSHM_KEPT;
+	}
 	if (strcmp(kind, "stats") == 0)
 	{
 		sift_stats_share(SIFT_STAT_SCANS, 1);
@@ -301,7 +306,8 @@ hammer_op(const char *kind, uint64 i, int nkeys, SiftCDict *d, MemoryContext cx)
 
 /*
  * sift._test_shm_caches_hammer(kind, n, nkeys, max_ms): n operations (or until max_ms passed, 0: no limit) of one kind on the shared caches, over nkeys entries:
- * leaf_read (peek and read of a record), leaf_write, dict_read (read in place and unpin), dict_write (a record of a key that churns the directory), stats (a count of
+ * leaf_read (peek and read of a record), leaf_write, dict_read (read in place and unpin), dict_write (a record of a key that churns the directory), dict_churn (a record
+ * of a new key each time, asked again when the ring holds the first ask back, as a dictionary read twice is: every operation writes one), stats (a count of
  * sift.stats()). prepare fills the entries the readers ask for. Returns the operations done, those that found their entry, the microseconds, and the longest batch of
  * HAMMER_BATCH operations in microseconds.
  */

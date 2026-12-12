@@ -36,17 +36,19 @@ diag "filled: the ring holds $r, the leaf arena $s: $(state)"
 check "the dictionary ring is charged for the pages it touched, not its share" test "$r" -gt 0 -a "$d" -le $((r + 2 * 65536)) -a "$d" -lt $((DICT_SHARE / 2))
 check "the leaf arena too (its directory takes 5 steps)" test "$s" -gt 0 -a "$l" -le $((s + 6 * 65536)) -a "$l" -lt "$LEAF_SHARE"
 
-# writes of the statistics and dictionaries of many more relations than the rings hold: each ring evicts and wraps, its peak within its share
+# writes of the statistics and dictionaries of many more relations than the rings hold: each ring evicts and wraps, past half its share and within it
 evictions() { sql p "SELECT evictions FROM sift.shared_memory_pools() WHERE pool = '$1'"; }
 churn() {
 	local before
 	before=$(evictions "$2")
 	sql p "SELECT ops FROM hammer('$1', $3, $4, 0)" >/dev/null
 	diag "$2 after $1: $(sql p "SELECT 'peak ' || peak_bytes || '/' || limit_bytes || ', evictions ' || evictions - $before FROM sift.shared_memory_pools() WHERE pool = '$2'")"
-	[[ $(sql p "SELECT evictions > $before AND peak_bytes <= limit_bytes FROM sift.shared_memory_pools() WHERE pool = '$2'") == t ]]
+	[[ $(sql p "SELECT evictions > $before AND peak_bytes * 2 > limit_bytes AND peak_bytes <= limit_bytes FROM sift.shared_memory_pools() WHERE pool = '$2'") == t ]]
 }
 check "leaf statistics of 200000 relations wrap the leaf ring within its share" churn leaf_write col_leaf 400000 200000
-check "dictionaries of 20000 relations wrap the dictionary ring within its share" churn dict_write col_dict 40000 20000
+# each record holds the 2048 bytes of the strings of the hammer dictionary: the writes are four times the share
+DICT_LIMIT=$(sql p "SELECT limit_bytes FROM sift.shared_memory_pools() WHERE pool = 'col_dict'")
+check "dictionaries of four times its share wrap the dictionary ring within it" churn dict_churn col_dict $((4 * DICT_LIMIT / 2048)) $NKEYS
 
 for _ in 1 2 3 4; do reserve 0 $CHUNK || bail "the manifest pool refused a chunk at 16 MB"; done
 limit 4096
