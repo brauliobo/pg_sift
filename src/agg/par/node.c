@@ -6,6 +6,7 @@
  * that finds no shared block (a Gather with no workers does not make one) runs the serial path of exec.c.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "core/test_phase.h"
@@ -52,6 +53,7 @@ sift_agg_par_strategy_name(int strategy)
 SiftAggParNode *
 sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, SiftAggStarRun *star, Snapshot snap, MemoryContext mcx, MemoryContext tuple_cx)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, node_begin_visits, count));
 	SiftAggParNode *pn = MemoryContextAllocZero(mcx, sizeof(SiftAggParNode));
 
 	*pn = (SiftAggParNode) {.spec = spec,.desc = desc,.base = sources,.nsources = nsources,.star = star,.snap = snap,.mcx = mcx,.tuple_cx = tuple_cx};
@@ -539,6 +541,7 @@ sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 static void
 scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stats)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_rows, scan_reserved_rows_visits, count));
 	SiftAggParDsmHdr *h = pn->hdr;
 	uint32		pid;
 	SiftAggScan **scan;

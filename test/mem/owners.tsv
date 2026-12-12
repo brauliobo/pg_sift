@@ -82,7 +82,7 @@ agg/distinct/distinct.c	allocate loop*2	dist_sorted_partition
 agg/distinct/distinct.c	allocate*2 loop	dist_sort_group
 agg/distinct/distinct.c	allocate*2 loop*2	dist_group_emit
 agg/distinct/distinct.c	allocate*2 loop*7	dist_evict
-agg/distinct/distinct.c	loop	dist_add_with dist_emit_sorted dist_free_arena dist_group_flush dist_group_slot dist_groups_spread dist_merge_child dist_nparts dist_pack dist_reserve dist_tab_insert_raw dist_unpack dist_visit_values sift_distinct_foreach_hashed
+agg/distinct/distinct.c	loop	dist_add_with dist_emit_sorted dist_free_arena dist_group_flush dist_group_slot dist_groups_spread dist_merge_child dist_nparts dist_pack dist_reserve dist_tab_insert_raw dist_unpack dist_visit_values
 agg/distinct/distinct.c	loop*2	sift_distinct_finish
 agg/distinct/fused.c	allocate	table_grow
 agg/distinct/fused.c	allocate*2	sift_fused_create_ex
@@ -293,7 +293,7 @@ agg/group/group.c	allocate loop	set_init
 agg/group/group.c	allocate*3 loop*3	sift_agg_group_new_within
 agg/group/group.c	allocate*4	code_epoch_next
 agg/group/group.c	callback	shape_init
-agg/group/group.c	loop	code_slots finish_in_cx group_update_set held_any next_group pack_plan plain_batch presize shape_merge sift_agg_group_add_rows sift_agg_spec_count_only update_slice
+agg/group/group.c	loop	code_slots finish_in_cx group_update_set held_any next_group pack_plan plain_batch presize shape_merge sift_agg_group_add_rows sift_agg_group_scan_sink sift_agg_spec_count_only update_slice
 agg/group/group.c	loop*2	group_grouped_slots grouped_slice raise_overflow sift_agg_group_free
 agg/group/group.c	loop*3	group_tables_next grouped_batch
 agg/group/lock.c	loop	sift_lock_compact sift_lock_set_build
@@ -613,11 +613,11 @@ agg/osa/tdigest.c	loop	ensure_buf ensure_cents finite_quantile sift_tdigest_disc
 agg/osa/tdigest.c	loop*2	compress_centroids
 agg/osa/tdigest.c	loop*3	sift_tdigest_add_batch_f64
 agg/par/derive.c	loop	case_holds par_case_cond_holds
-agg/par/dist.c	allocate*2	sift_agg_par_dist_out_new
 agg/par/dist.c	allocate*2 loop	sift_agg_par_dist_new
+agg/par/dist.c	allocate*3	sift_agg_par_dist_out_new
 agg/par/dist.c	allocate*4	open_flat
-agg/par/dist.c	loop	add_flat_pairs flush_slot sift_agg_par_dist_flush sift_agg_par_dist_load sift_agg_par_dist_reset
-agg/par/dist.c	loop*2	sift_agg_par_dist_export sift_agg_par_dist_lean
+agg/par/dist.c	loop	add_flat_pairs flush_slot sift_agg_par_dist_export sift_agg_par_dist_flush sift_agg_par_dist_load sift_agg_par_dist_reset
+agg/par/dist.c	loop*2	sift_agg_par_dist_lean
 agg/par/distinct.c	callback	distinct_phase1 distinct_phase2 distinct_prepare distinct_seal
 agg/par/distinct.c	loop	add_mm each_set hash_keys input_values key_ids_direct key_ids_hashed put_pairs_direct put_pairs_hashed put_set_words put_texts row_emit row_key sift_par_distinct_create spill_keys
 agg/par/distinct.c	loop*2	add_aggs add_sum each_direct row_add sift_par_distinct_bits_or
@@ -634,22 +634,24 @@ agg/par/group.c	loop*3	find_words group_overflow
 agg/par/group.c	loop*5	fold_words_n
 agg/par/group.c	loop*7	scatter_n
 agg/par/group_fold.c	agg.group.hash.admit.grant.bytes allocate loop	local_make
+agg/par/group_fold.c	allocate	scan_into
 agg/par/group_fold.c	allocate loop	export_groups export_plain
 agg/par/group_fold.c	allocate*2	record_room
 agg/par/group_fold.c	allocate*3 loop*2	sift_agg_par_engine_make
 agg/par/group_fold.c	callback	par_local_bound par_local_dist_count par_local_finish par_local_free par_local_new par_local_next par_local_offer par_local_set_dist par_scan_hook par_scan_new par_scan_unmatched
-agg/par/group_fold.c	callback loop	par_local_export par_local_groups par_local_load par_local_merge par_local_presize par_local_take_sums par_scan_morsel
-agg/par/group_fold.c	callback loop*2	par_local_merge_block
-agg/par/group_fold.c	loop	batch_flush combine_accs sift_agg_par_engine_end
+agg/par/group_fold.c	callback loop	par_local_export par_local_groups par_local_load par_local_merge par_local_presize par_local_take_sums
+agg/par/group_fold.c	callback loop*2	par_local_merge_block par_scan_morsel
+agg/par/group_fold.c	loop	batch_flush batch_to_local combine_accs sift_agg_par_engine_end
 agg/par/group_fold.c	loop*2	sift_agg_par_merge_group tail_build
+agg/par/group_fold.c	loop*3	batch_growth
 agg/par/group_key.c	loop	key_words mixed_rec_size pgk_add pgk_cmp pgk_parse put_mixed row_hash
 agg/par/group_key.c	loop*2	pgk_batch_bytes pgk_slot_row put_words
 agg/par/gsink.c	allocate*2 loop	sift_agg_gsink_new
 agg/par/gsink.c	loop	drain_chunk sift_agg_gsink_drain sift_agg_gsink_records
 agg/par/keytab.c	loop	key_equal sift_key_hash sift_keytab_intern_hashed slots_alloc slots_empty
 agg/par/node.c	allocate loop	granules_of
-agg/par/node.c	allocate loop*2	sift_agg_par_node_rows
-agg/par/node.c	allocate*2	sift_agg_par_node_begin
+agg/par/node.c	allocate loop*3	scan_reserved_rows
+agg/par/node.c	allocate*2 loop	sift_agg_par_node_begin
 agg/par/node.c	allocate*5 loop*3	list_units
 agg/par/node.c	loop	add_stats chunk_budget lookup_keys lookup_read sift_agg_par_count_distinct sift_agg_par_node_explain sift_agg_par_node_shutdown units_share
 agg/par/path.c	callback	pick_workers
@@ -720,6 +722,11 @@ agg/par/tseries_run.c	callback loop	ts_fold
 agg/par/tseries_run.c	loop	add_leaf aggs_of
 agg/par/tseries_run.c	loop*2	keys_of
 agg/par/twostage.c	loop	merge_all_parts
+agg/par/units.c	allocate	sift_agg_par_begin_unit
+agg/par/units.c	allocate*2	sift_agg_par_reader
+agg/par/units.c	allocate*2 loop	sift_agg_par_stream_units
+agg/par/units.c	callback	delete_units
+agg/par/units.c	loop	contains_dead locate write_page
 agg/par/unnest.c	allocate loop	sift_par_unnest_new
 agg/par/unnest.c	loop	sift_un_slot_pairs
 agg/par/winpart.c	loop	ranks row_cmp run_funcs shifted sift_par_win_run
@@ -4304,7 +4311,7 @@ col/f2/pack.c	loop	pack_batch pack_bin
 col/f2/pack.c	loop*2	group_slots source_pages swap_prepare
 col/f2/pack.c	loop*5	swap_to_slots
 col/f2/par.c	allocate	plan_add sift_f2_par_plan_build sift_f2_scan_morsel_begin
-col/f2/par.c	callback	release_at_reset
+col/f2/par.c	callback	release_at_reset sift_f2_plan_window
 col/f2/par.c	loop	plan_unit
 col/f2/par.c	loop*2	plan_span stream_partition
 col/f2/part/dyn_part.c	allocate*7 loop*4	sift_dyn_part_build_sec
@@ -5914,6 +5921,7 @@ core/memcensus.c	loop	add_ctx portals_allocated sift_contexts
 core/memcensus.c	loop*2	append_ctx
 core/memcensus.c	loop*4	append_query
 core/memtrack.c	allocate	sift_mem_alloc
+core/memtrack.c	callback	release_grant
 core/meta_peek.c	allocate*2 loop*2	sift_maint_rescan_db
 core/meta_peek.c	loop	resolve_meta_version sift_meta_memo_inval
 core/meta_peek.c	read	sift_meta_peek_format
@@ -5927,7 +5935,6 @@ core/ops.c	loop*2	forget_subxact_files
 core/ops.c	loop*3	forget_deleted_files
 core/par/arena.c	allocate	sift_alloc sift_alloc0 sift_alloc_aligned sift_alloc_huge sift_arena_create
 core/par/arena.c	loop	sift_free
-core/par/budget.h	loop	sift_par_budget_leave
 core/par/morsel.c	allocate loop	sift_par_run
 core/par/morsel.c	allocate*2 loop	sift_par_arenas_create
 core/par/morsel.c	loop	fullest_lane job_prepare lane_claim part_of phase1_loop phase2_loop ring_close ring_inline ring_leader ring_reclaim ring_try_claim sift_morsel_claim
@@ -5980,7 +5987,7 @@ core/shm/block_cache.c	loop*2	ctrl_init
 core/shm/block_cache.c	loop*3	bc_account_unlink shard_ensure_buckets
 core/shm/block_cache.c	loop*4	evict_from_shard sift_shm_block_cache_stats
 core/shm/block_cache.c	loop*5	invalidate_matching
-core/shm/budget.c	loop	atomic_sub_sat evict_over_share evict_pool ledger_init ledger_take ledger_take_total ledger_try_take note_peak return_credits sift_shm_mem_admit sift_shm_register_before_exit sift_shm_register_dsa_exit sift_shm_register_evictor
+core/shm/budget.c	loop	atomic_sub_sat evict_over_share evict_pool ledger_init ledger_take ledger_try_take note_peak return_credits sift_shm_mem_admit sift_shm_register_before_exit sift_shm_register_dsa_exit sift_shm_register_evictor take_bytes
 core/shm/budget.c	loop*2	shm_before_exit_dispatch
 core/shm/combiner.c	loop	cancel_lead holds leader_parked lock_for_lead park push requeue resolve select_group sift_comb_pool_init sift_comb_submit wait_slot
 core/shm/combiner.c	loop*2	detach gather pool_claim

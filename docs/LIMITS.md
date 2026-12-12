@@ -219,7 +219,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `a4f7fbcc824923e3a332bababb01569b46ddf9182f6c252497ff3e4017ce9126`.
+Schema 1, `19a87527435e026b6bce2843c0151ddf9fa1f786cfcc110df8fe7741f76fa1ac`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -252,6 +252,23 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.group.hash.admit` | `grant.bytes` | `bytes` | `hard` | `floor_div(sub(sub(sub(budget, shared), leader), active), consumers)` | `reduce concurrency or decline` | `agg/par/group_fold.c@local_make` | `read_agg_group_unique_int/grouped` |
 | `agg.group.hash.admit` | `participants.admitted` | `count` | `model` | `participants` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
 | `agg.group.hash.admit` | `temp.bytes` | `bytes` | `model` | `zero(bytes)` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
+| `agg.parallel.distinct` | `agg_group_scan_sink.visits` | `count` | `observed` | `—` | `report` | `agg/group/group.c@sift_agg_group_scan_sink` | `agg_parallel/distinct` |
+| `agg.parallel.distinct` | `dist_export.visits` | `count` | `observed` | `—` | `report` | `agg/par/dist.c@sift_agg_par_dist_export` | `agg_parallel/distinct` |
+| `agg.parallel.distinct` | `dist_out_new.visits` | `count` | `observed` | `—` | `report` | `agg/par/dist.c@sift_agg_par_dist_out_new` | `agg_parallel/distinct` |
+| `agg.parallel.fold` | `batch_growth.visits` | `count` | `observed` | `—` | `report` | `agg/par/group_fold.c@batch_growth` | `agg_parallel/fold` |
+| `agg.parallel.fold` | `batch_to_local.visits` | `count` | `observed` | `—` | `report` | `agg/par/group_fold.c@batch_to_local` | `agg_parallel/fold` |
+| `agg.parallel.fold` | `par_scan_morsel.visits` | `count` | `observed` | `—` | `report` | `agg/par/group_fold.c@par_scan_morsel` | `agg_parallel/fold` |
+| `agg.parallel.fold` | `scan_into.visits` | `count` | `observed` | `—` | `report` | `agg/par/group_fold.c@scan_into` | `agg_parallel/fold` |
+| `agg.parallel.rows` | `scan_reserved_rows.visits` | `count` | `observed` | `—` | `report` | `agg/par/node.c@scan_reserved_rows` | `agg_parallel/rows` |
+| `agg.parallel.stream` | `begin_unit.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@sift_agg_par_begin_unit` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `contains_dead.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@contains_dead` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `delete_units.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@delete_units` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `f2_plan_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/par.c@sift_f2_plan_window` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `locate.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@locate` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `node_begin.visits` | `count` | `observed` | `—` | `report` | `agg/par/node.c@sift_agg_par_node_begin` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `reader.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@sift_agg_par_reader` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `stream_units.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@sift_agg_par_stream_units` | `agg_parallel/stream` |
+| `agg.parallel.stream` | `write_page.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@write_page` | `agg_parallel/stream` |
 | `agg.topn.f2.expand` | `frontier.tokens` | `tokens` | `hard` | `L(topn_frontier)` | `page siblings` | `agg/topn/tourn.c@sched_add` | `read_agg_order_limit_and_full/topn` |
 | `agg.topn.f2.expand` | `winners.rows` | `rows` | `hard` | `min(L(tourn_k), if_positive(limit_rows, add(limit_rows, offset_rows)))` | `decline larger K` | `agg/topn/tourn.c@sift_tourn_create` | `read_agg_order_limit_and_full/topn` |
 | `agg.topn.f2.expand` | `classified.granules` | `granules` | `model` | `granules` | `report` | `col/f2/agg/topn.c@top_expand` | `read_agg_order_limit_and_full/topn` |
@@ -460,6 +477,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.manifest.stream` | `source_edit.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_edit` | `core_manifest/stream` |
 | `core.epoch.hold` | `reader_index.visits` | `count` | `observed` | `—` | `report` | `core/shm/struct_epoch.c@reader_index` | `core_epoch/hold` |
 | `core.epoch.hold` | `struct_epoch_hold.visits` | `count` | `observed` | `—` | `report` | `core/shm/struct_epoch.c@sift_struct_epoch_hold` | `core_epoch/hold` |
+| `core.memory.grant` | `release_grant.visits` | `count` | `observed` | `—` | `report` | `core/memtrack.c@release_grant` | `core_memory/grant` |
+| `core.memory.grant` | `take_bytes.visits` | `count` | `observed` | `—` | `report` | `core/shm/budget.c@take_bytes` | `core_memory/grant` |
 | `table.sample.analyze` | `analyze_start.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@analyze_start` | `table_sample/analyze` |
 | `table.sample.analyze` | `tbl_scan_analyze_next_block.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@sift_tbl_scan_analyze_next_block` | `table_sample/analyze` |
 | `table.segment.scan` | `par_image_build.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@par_image_build` | `table_segment/scan` |

@@ -4,6 +4,7 @@
  * The test telemetry of the trackers (high-water marks, census of the contexts) is core/memtrack_test.c.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "executor/nodeHash.h"
 #include "miscadmin.h"
@@ -141,6 +142,7 @@ sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool ow
 static void
 release_grant(void *arg)
 {
+	sift_phase_visit(sift_resource_id(core_memory_grant, release_grant_visits, count));
 	SiftMemGrant *grant = arg;
 
 	sift_shm_mem_release(grant->held);

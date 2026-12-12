@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "agg/par/pg.h"
 #include "core/spool.h"
@@ -42,6 +43,7 @@ struct SiftAggParReader
 static void
 write_page(void *arg, const SiftParPlan *page)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, write_page_visits, count));
 	Writer	   *w = arg;
 	Units	   *u = w->units;
 
@@ -72,6 +74,7 @@ write_page(void *arg, const SiftParPlan *page)
 static void
 delete_units(void *arg)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, delete_units_visits, count));
 	SiftAggParNode *pn = arg;
 	Units	   *u = pn->plan.refs;
 
@@ -89,6 +92,7 @@ sift_agg_par_stream_size(void)
 uint64
 sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, stream_units_visits, count));
 	const Size	bytes = sift_agg_par_stream_size();
 	Units	   *u = palloc0(bytes);
 	SiftSpoolArena *arena = (SiftSpoolArena *) u->arena;
@@ -131,6 +135,7 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 SiftAggParReader *
 sift_agg_par_reader(SiftAggParDsmHdr *h)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, reader_visits, count));
 	Units	   *u = (Units *) ((char *) h + h->parts_off);
 	SiftSpoolArena *arena = (SiftSpoolArena *) u->arena;
 	SiftAggParReader *r;
@@ -158,6 +163,7 @@ sift_agg_par_reader_close(SiftAggParReader *r)
 static bool
 contains_dead(void *arg, uint64 id)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, contains_dead_visits, count));
 	Membership *m = arg;
 	uint64		lo = m->start, hi = m->end;
 
@@ -180,6 +186,7 @@ contains_dead(void *arg, uint64 id)
 void
 sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStoreParOps *ops, SiftAggScan *scan, uint32 child)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, begin_unit_visits, count));
 	if (r == NULL)
 	{
 		uint32		n;
@@ -198,6 +205,7 @@ sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStor
 static void
 locate(SiftAggParReader *r, const Units *u, uint32 first)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, locate_visits, count));
 	const uint64 stride = sizeof(uint64) + u->width;
 	uint64		lo = 0, hi = u->nrefs;
 

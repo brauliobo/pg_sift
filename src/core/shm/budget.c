@@ -2,6 +2,7 @@
  * core/shm/budget.c - the ledger of the shared memory pools (core/shm/budget.h): a table of the dynamic shared memory registry that adds up what each pool holds, with atomic counters and no lock.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <limits.h>
 
@@ -326,6 +327,7 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 static bool
 take_bytes(pg_atomic_uint64 *counter, Size bytes, uint64 limit, uint64 *after)
 {
+	sift_phase_visit(sift_resource_id(core_memory_grant, take_bytes_visits, count));
 	uint64		used = pg_atomic_read_u64(counter);
 
 	for (uint32 spins = 0;;)

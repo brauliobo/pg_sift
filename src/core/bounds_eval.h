@@ -64,6 +64,40 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return in->participants;
 		case SIFT_RESOURCE_agg_group_hash_admit_temp_bytes:
 			return sift_bound_value(0);
+		case SIFT_RESOURCE_agg_parallel_distinct_agg_group_scan_sink_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_distinct_dist_export_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_distinct_dist_out_new_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_fold_batch_growth_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_fold_batch_to_local_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_fold_par_scan_morsel_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_fold_scan_into_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_rows_scan_reserved_rows_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_begin_unit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_contains_dead_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_delete_units_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_f2_plan_window_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_locate_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_node_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_reader_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_stream_units_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_parallel_stream_write_page_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens:
 			return in->lim_topn_frontier;
 		case SIFT_RESOURCE_agg_topn_f2_expand_winners_rows:
@@ -479,6 +513,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_epoch_hold_reader_index_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_epoch_hold_struct_epoch_hold_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_memory_grant_release_grant_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_memory_grant_take_bytes_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_sample_analyze_analyze_start_visits:
 			return sift_bound_unknown();

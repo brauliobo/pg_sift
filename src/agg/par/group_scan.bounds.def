@@ -1,0 +1,39 @@
+{
+  "operation": "agg.parallel",
+  "feature": "parallel grouped aggregation",
+  "variant": "fold",
+  "entry": "agg/par/group_fold.c@par_scan_morsel",
+  "budget": "HASH",
+  "source": "get_hash_memory_limit",
+  "lifecycle": "fold",
+  "phase": "fold",
+  "participants": "per backend",
+  "owners": [
+    "agg/par/group_fold.c@batch_growth",
+    "agg/par/group_fold.c@batch_to_local",
+    "agg/par/group_fold.c@scan_into"
+  ],
+  "windows": 1,
+  "inputs": {
+    "consumers": "count"
+  },
+  "measured": {},
+  "site": "agg/par/group_fold.c@par_scan_morsel",
+  "sites": {
+    "batch_growth.visits": "agg/par/group_fold.c@batch_growth",
+    "batch_to_local.visits": "agg/par/group_fold.c@batch_to_local",
+    "scan_into.visits": "agg/par/group_fold.c@scan_into"
+  },
+  "resources": [
+    ["batch_growth.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["batch_to_local.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["par_scan_morsel.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_into.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_parallel/fold",
+  "fixture": "test/sql/agg/par/mem_admission.sql",
+  "path": "Sift Aggregate",
+  "oracle": "native groups",
+  "axis": "consumers",
+  "pass": "one visit per owner invocation"
+}

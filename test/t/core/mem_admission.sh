@@ -327,7 +327,11 @@ cancel_and_rescan() {
 		CREATE TEMP TABLE expected AS SELECT t.i, s.* FROM (VALUES (1),(2),(3)) t(i) CROSS JOIN ($q) s;
 		SELECT 'parity', (SELECT count(*) FROM got), count(*) FROM ((TABLE got EXCEPT ALL TABLE expected)
 			UNION ALL (TABLE expected EXCEPT ALL TABLE got)) d;
-		COMMIT;"
+		COMMIT;
+		SELECT 'visited', count(*) FROM sift._test_phases()
+		WHERE backend_visits > 0 AND (phase_id = 'core.memory.grant'
+			OR (phase_id = 'agg.parallel.stream' AND resource_id IN
+				('node_begin.visits','stream_units.visits','write_page.visits','delete_units.visits','f2_plan_window.visits')));"
 	sess_close reuse
 	out=$(<"$D/reuse.out")
 	diag "$out"
@@ -336,6 +340,7 @@ cancel_and_rescan() {
 	check "same backend runs three parallel executions" grep -Eq 'Gather .*loops=3' <<<"$out"
 	check "all groups match after rescan" grep -qx 'parity|771|0' <<<"$out"
 	check "rescan releases the reservation" grep -qx 'released|0' <<<"$out"
+	check "leader visits both grant owners and all five descriptor planning owners" grep -qx 'visited|7' <<<"$out"
 	check "rescan claims each granule once per execution" awk -v key="$gate" '
 		$0 ~ "ADMIT "key" .* claim " {
 			split($(NF-1),a,"="); split($NF,b,"=")

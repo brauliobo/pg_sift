@@ -1,0 +1,54 @@
+{
+  "operation": "agg.parallel",
+  "feature": "parallel scan descriptors",
+  "variant": "stream",
+  "entry": "agg/par/node.c@sift_agg_par_node_begin",
+  "budget": "HASH",
+  "source": "get_hash_memory_limit",
+  "lifecycle": "stream",
+  "phase": "stream",
+  "participants": "per backend",
+  "owners": [
+    "agg/par/units.c@contains_dead",
+    "agg/par/units.c@delete_units",
+    "agg/par/units.c@locate",
+    "agg/par/units.c@sift_agg_par_begin_unit",
+    "agg/par/units.c@sift_agg_par_reader",
+    "agg/par/units.c@sift_agg_par_stream_units",
+    "agg/par/units.c@write_page",
+    "col/f2/par.c@sift_f2_plan_window"
+  ],
+  "windows": 1,
+  "inputs": {
+    "consumers": "count"
+  },
+  "measured": {},
+  "site": "agg/par/node.c@sift_agg_par_node_begin",
+  "sites": {
+    "contains_dead.visits": "agg/par/units.c@contains_dead",
+    "delete_units.visits": "agg/par/units.c@delete_units",
+    "locate.visits": "agg/par/units.c@locate",
+    "begin_unit.visits": "agg/par/units.c@sift_agg_par_begin_unit",
+    "reader.visits": "agg/par/units.c@sift_agg_par_reader",
+    "stream_units.visits": "agg/par/units.c@sift_agg_par_stream_units",
+    "write_page.visits": "agg/par/units.c@write_page",
+    "f2_plan_window.visits": "col/f2/par.c@sift_f2_plan_window"
+  },
+  "resources": [
+    ["begin_unit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["contains_dead.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["delete_units.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_plan_window.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["locate.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["node_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reader.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stream_units.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_page.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_parallel/stream",
+  "fixture": "test/sql/agg/par/mem_admission.sql",
+  "path": "Sift Aggregate",
+  "oracle": "native groups",
+  "axis": "consumers",
+  "pass": "one visit per owner invocation"
+}

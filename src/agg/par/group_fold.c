@@ -8,6 +8,7 @@
  * counts of the group are final there. A participant can suppress repeated keys in a small cache before forwarding them to the partition owner.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -200,6 +201,7 @@ park_dist(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 static uint64
 batch_growth(const SiftAggGroup *g, uint32 rows)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_fold, batch_growth_visits, count));
 	uint64		growth = 0;
 
 	for (int i = 0; i < g->nsets; i++)
@@ -232,6 +234,7 @@ batch_growth(const SiftAggGroup *g, uint32 rows)
 static void
 batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_fold, batch_to_local_visits, count));
 	ParEnv	   *e = arg;
 	ParLocal   *l = e->cur;
 	SiftAggGroup *g = l->g;
@@ -373,6 +376,7 @@ dist_flush_put(void *arg, const uint8 *rec, uint32 len)
 static void
 scan_into(ParLocal *l)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_fold, scan_into_visits, count));
 	ParEnv     *e = l->env;
 
 	if (!l->scanning)
@@ -407,6 +411,7 @@ par_scan_unmatched(void *local)
 static void
 par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_fold, par_scan_morsel_visits, count));
 	ParLocal   *l = local;
 	ParEnv	   *e = l->env;
 	SiftMorsel	range = *m;

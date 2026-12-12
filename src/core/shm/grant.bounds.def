@@ -1,0 +1,33 @@
+{
+  "operation": "core.memory",
+  "feature": "parallel aggregate memory grants",
+  "variant": "grant",
+  "entry": "core/shm/budget.c@take_bytes",
+  "budget": "HASH",
+  "source": "sift.max_server_memory_usage",
+  "lifecycle": "grant",
+  "phase": "grant",
+  "participants": "per backend",
+  "owners": [
+    "core/memtrack.c@release_grant"
+  ],
+  "windows": 1,
+  "inputs": {
+    "consumers": "count"
+  },
+  "measured": {},
+  "site": "core/shm/budget.c@take_bytes",
+  "sites": {
+    "release_grant.visits": "core/memtrack.c@release_grant"
+  },
+  "resources": [
+    ["release_grant.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["take_bytes.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_memory/grant",
+  "fixture": "test/t/core/mem_admission.sh",
+  "path": "Sift Aggregate",
+  "oracle": "conserved reservations and native groups",
+  "axis": "consumers",
+  "pass": "one visit per owner invocation"
+}

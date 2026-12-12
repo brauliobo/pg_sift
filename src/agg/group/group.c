@@ -7,6 +7,7 @@
  * summed from the one the others lie inside (agg/group/sets.c).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <math.h>
 
@@ -727,6 +728,7 @@ group_presize_set(SiftAggGroup *g, AggSet *set)
 void
 sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_distinct, agg_group_scan_sink_visits, count));
 	g->dist_put = put;
 	g->dist_arg = arg;
 	/* Only the export table reaches the parallel merge. Compact growth can spill to a private file. */

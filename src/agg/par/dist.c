@@ -7,6 +7,7 @@
  * generic set, which spills, so that a partition larger than its memory is still counted.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "agg/par/dist.h"
 #include "agg/distinct/cache.h"
@@ -176,6 +177,7 @@ plain_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len
 SiftAggParDistOut *
 sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void *put_arg)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_distinct, dist_out_new_visits, count));
 	SiftAggParDistOut *o = MemoryContextAllocZero(g->cx, sizeof(SiftAggParDistOut));
 
 	o->g = g;
@@ -211,6 +213,7 @@ sift_agg_par_dist_load(const SiftAggParDistOut *o)
 void
 sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_distinct, dist_export_visits, count));
 	for (int k = 0; o->flat && k < o->g->ndist; k++)
 		if (o->flat[k])
 			flush_plain(o, &(PlainSink) {put, arg, k});

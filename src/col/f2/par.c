@@ -40,6 +40,7 @@ typedef struct PartStream
 Size
 sift_f2_plan_window(void)
 {
+	sift_phase_visit(sift_resource_id(agg_parallel_stream, f2_plan_window_visits, count));
 	return (SIFT_PARTDIR_MAX_LEVEL + 4) * BLCKSZ + STREAM_FIXED;
 }
 

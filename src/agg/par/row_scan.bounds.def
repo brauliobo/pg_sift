@@ -1,0 +1,30 @@
+{
+  "operation": "agg.parallel",
+  "feature": "parallel ordered rows",
+  "variant": "rows",
+  "entry": "agg/par/node.c@sift_agg_par_node_rows",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "rows",
+  "phase": "rows",
+  "participants": "per backend",
+  "owners": [
+    "agg/par/node.c@scan_reserved_rows"
+  ],
+  "windows": 1,
+  "inputs": {
+    "consumers": "count"
+  },
+  "measured": {},
+  "site": "agg/par/node.c@scan_reserved_rows",
+  "sites": {},
+  "resources": [
+    ["scan_reserved_rows.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_parallel/rows",
+  "fixture": "test/sql/agg/par/rows_dsm_radix_regress.sql",
+  "path": "Sift Aggregate",
+  "oracle": "native ordered rows",
+  "axis": "consumers",
+  "pass": "one visit per owner invocation"
+}

@@ -380,6 +380,23 @@ agg.order.merge|read_random_row.visits|count|observed|agg_order/merge
 agg.order.merge|row_buffer.visits|count|observed|agg_order/merge
 agg.order.merge|run_room.visits|count|observed|agg_order/merge
 agg.order.merge|write_run_record.visits|count|observed|agg_order/merge
+agg.parallel.distinct|agg_group_scan_sink.visits|count|observed|agg_parallel/distinct
+agg.parallel.distinct|dist_export.visits|count|observed|agg_parallel/distinct
+agg.parallel.distinct|dist_out_new.visits|count|observed|agg_parallel/distinct
+agg.parallel.fold|batch_growth.visits|count|observed|agg_parallel/fold
+agg.parallel.fold|batch_to_local.visits|count|observed|agg_parallel/fold
+agg.parallel.fold|par_scan_morsel.visits|count|observed|agg_parallel/fold
+agg.parallel.fold|scan_into.visits|count|observed|agg_parallel/fold
+agg.parallel.rows|scan_reserved_rows.visits|count|observed|agg_parallel/rows
+agg.parallel.stream|begin_unit.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|contains_dead.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|delete_units.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|f2_plan_window.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|locate.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|node_begin.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|reader.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|stream_units.visits|count|observed|agg_parallel/stream
+agg.parallel.stream|write_page.visits|count|observed|agg_parallel/stream
 agg.topn.f2.expand|classified.granules|granules|model|read_agg_order_limit_and_full/topn
 agg.topn.f2.expand|frontier.tokens|tokens|hard|read_agg_order_limit_and_full/topn
 agg.topn.f2.expand|payload.loads|granules|model|read_agg_order_limit_and_full/topn
@@ -521,6 +538,8 @@ core.manifest.publish|retire_list.visits|count|observed|core_manifest/publish
 core.manifest.stream|source_delta.visits|count|observed|core_manifest/stream
 core.manifest.stream|source_edit.visits|count|observed|core_manifest/stream
 core.manifest.stream|source_next.visits|count|observed|core_manifest/stream
+core.memory.grant|release_grant.visits|count|observed|core_memory/grant
+core.memory.grant|take_bytes.visits|count|observed|core_memory/grant
 scope.build.project|batch_alloc.visits|count|observed|scope_build/project
 scope.build.project|decode_sel.visits|count|observed|scope_build/project
 scope.build.project|f2s_build_view.visits|count|observed|scope_build/project
@@ -620,7 +639,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(263 rows)
+(282 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -660,6 +679,23 @@ agg.order.merge|read_random_row.visits|count|
 agg.order.merge|row_buffer.visits|count|
 agg.order.merge|run_room.visits|count|
 agg.order.merge|write_run_record.visits|count|
+agg.parallel.distinct|agg_group_scan_sink.visits|count|
+agg.parallel.distinct|dist_export.visits|count|
+agg.parallel.distinct|dist_out_new.visits|count|
+agg.parallel.fold|batch_growth.visits|count|
+agg.parallel.fold|batch_to_local.visits|count|
+agg.parallel.fold|par_scan_morsel.visits|count|
+agg.parallel.fold|scan_into.visits|count|
+agg.parallel.rows|scan_reserved_rows.visits|count|
+agg.parallel.stream|begin_unit.visits|count|
+agg.parallel.stream|contains_dead.visits|count|
+agg.parallel.stream|delete_units.visits|count|
+agg.parallel.stream|f2_plan_window.visits|count|
+agg.parallel.stream|locate.visits|count|
+agg.parallel.stream|node_begin.visits|count|
+agg.parallel.stream|reader.visits|count|
+agg.parallel.stream|stream_units.visits|count|
+agg.parallel.stream|write_page.visits|count|
 agg.topn.f2.expand|classified.granules|granules|32
 agg.topn.f2.expand|frontier.tokens|tokens|64
 agg.topn.f2.expand|payload.loads|granules|31
@@ -801,6 +837,8 @@ core.manifest.publish|retire_list.visits|count|
 core.manifest.stream|source_delta.visits|count|
 core.manifest.stream|source_edit.visits|count|
 core.manifest.stream|source_next.visits|count|
+core.memory.grant|release_grant.visits|count|
+core.memory.grant|take_bytes.visits|count|
 scope.build.project|batch_alloc.visits|count|
 scope.build.project|decode_sel.visits|count|
 scope.build.project|f2s_build_view.visits|count|
@@ -900,7 +938,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(263 rows)
+(282 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

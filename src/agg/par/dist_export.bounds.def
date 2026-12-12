@@ -1,0 +1,36 @@
+{
+  "operation": "agg.parallel",
+  "feature": "parallel distinct aggregates",
+  "variant": "distinct",
+  "entry": "agg/par/dist.c@sift_agg_par_dist_out_new",
+  "budget": "HASH",
+  "source": "get_hash_memory_limit",
+  "lifecycle": "distinct",
+  "phase": "distinct",
+  "participants": "per backend",
+  "owners": [
+    "agg/group/group.c@sift_agg_group_scan_sink",
+    "agg/par/dist.c@sift_agg_par_dist_export"
+  ],
+  "windows": 1,
+  "inputs": {
+    "consumers": "count"
+  },
+  "measured": {},
+  "site": "agg/par/dist.c@sift_agg_par_dist_out_new",
+  "sites": {
+    "agg_group_scan_sink.visits": "agg/group/group.c@sift_agg_group_scan_sink",
+    "dist_export.visits": "agg/par/dist.c@sift_agg_par_dist_export"
+  },
+  "resources": [
+    ["agg_group_scan_sink.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["dist_export.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["dist_out_new.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_parallel/distinct",
+  "fixture": "test/sql/agg/par/distinct_exact.sql",
+  "path": "Sift Aggregate",
+  "oracle": "native distinct totals",
+  "axis": "consumers",
+  "pass": "one visit per owner invocation"
+}
