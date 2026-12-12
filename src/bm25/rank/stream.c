@@ -2,7 +2,7 @@
  * bm25/rank/stream.c - the units of a MaxScore or conjunctive search, made one at a time in ascending (segment, gid) order.
  *
  * No list of units is kept and no list of a leaf's superblocks is merged: a cursor per scoring leaf walks the bounds its terms already have
- * (RkTerm.gb), and a unit is made from the cursors that stand on its superblock. The leaves with the smallest bounds are the non-essential
+ * in memory or in a posting window, and a unit is made from the cursors that stand on its superblock. The leaves with the smallest bounds are the non-essential
  * ones while their sum cannot reach theta: no superblock is a unit for them alone, and they are only looked at in a superblock an essential
  * leaf has, after the essential bounds alone left it worth a look.
  */
@@ -42,6 +42,7 @@ struct UnitStream
 	int		   *hit;			/* [ncur] the essential cursors on the superblock being made */
 	int			nreq;			/* a conjunctive search is driven by the leaves its root AND requires: their cursors */
 	SiftLeafBoundCur **req;
+	bool		exhausted;
 	bool		dead;			/* a required leaf has no term in the segment: no unit */
 	float4		seg_ub;			/* the sum of the leaves' lmax */
 	uint32		sb_lo;			/* inclusive superblock lower bound (0 = start) */
@@ -53,12 +54,16 @@ struct UnitStream
 
 /* The first entry at or after pos whose gid is not below target: a gallop, then a bisection of the last step */
 static int
-gb_lower(const SiftGroupBounds *gb, int n, int pos, uint32 target)
+gb_lower(const RkTerm *t, int pos, uint32 target)
 {
+	const SiftGroupBounds *gb = t->gb;
+	int			n = t->ngb;
 	int			lo = pos,
 				hi,
 				step = 1;
 
+	if (!gb)
+		return sift_post_window_seek(t->pc, pos, target);
 	if (pos >= n || gb[pos].gid >= target)
 		return pos;
 	while (lo + step < n && gb[lo + step].gid < target)
@@ -81,12 +86,17 @@ gb_lower(const SiftGroupBounds *gb, int n, int pos, uint32 target)
 
 /* The terms are walked through a heap: a leaf of thousands of terms (a pattern) costs the terms that move, not all of them, in a superblock */
 static void
-lbcur_settle(SiftLeafBoundCur *c)
+lbcur_settle(SiftLeafBoundCur *c, uint32 start)
 {
 	c->nth = 0;
 	for (int i = 0; i < c->nterms; i++)
-		if (c->tpos[i] < c->terms[i].ngb)
-			c->theap[c->nth++] = (GidEnt) {c->terms[i].gb[c->tpos[i]].gid, i};
+	{
+		const RkTerm *t = &c->terms[i];
+		int			pos = c->tpos[i] = start ? gb_lower(t, 0, start) : 0;
+
+		if (pos < t->ngb)
+			c->theap[c->nth++] = (GidEnt) {rank_group_bound(t, pos)->gid, i};
+	}
 	gidheap_build(c->theap, c->nth);
 	c->cur_gid = c->nth > 0 ? c->theap[0].gid : UINT32_MAX;
 }
@@ -98,8 +108,9 @@ lbcur_advance_to(SiftLeafBoundCur *c, uint32 target)
 	{
 		int			i = c->theap[0].idx;
 
-		c->tpos[i] = gb_lower(c->terms[i].gb, c->terms[i].ngb, c->tpos[i], target);
-		gidheap_top_to(c->theap, &c->nth, c->tpos[i] < c->terms[i].ngb ? c->terms[i].gb[c->tpos[i]].gid : UINT32_MAX);
+		c->tpos[i] = gb_lower(&c->terms[i], c->tpos[i], target);
+		gidheap_top_to(c->theap, &c->nth, c->tpos[i] < c->terms[i].ngb ?
+					   rank_group_bound(&c->terms[i], c->tpos[i])->gid : UINT32_MAX);
 	}
 	c->cur_gid = c->nth > 0 ? c->theap[0].gid : UINT32_MAX;
 }
@@ -114,9 +125,9 @@ lbcur_ub(SiftLeafBoundCur *c, uint32 gid, float4 *ub)
 	if (c->nterms == 1)
 	{
 		const RkTerm *t = &c->terms[0];
+		const SiftGroupBounds *b = rank_group_bound(t, c->tpos[0]);
 
-		if (c->tpos[0] < t->ngb && t->gb[c->tpos[0]].gid == gid)
-			sift_kern->ub_accum(ub, t->gb[c->tpos[0]].blk_bound, t->ubw, SIFT_BLKS_PER_SB);
+		sift_kern->ub_accum(ub, b->blk_bound, t->ubw, SIFT_BLKS_PER_SB);
 		return;
 	}
 	nhit = gidheap_at(c->theap, c->nth, gid, c->stk, c->hit);
@@ -125,7 +136,7 @@ lbcur_ub(SiftLeafBoundCur *c, uint32 gid, float4 *ub)
 		const RkTerm *t = &c->terms[c->hit[h]];
 		float4		v[SIFT_BLKS_PER_SB] = {0};
 
-		sift_kern->ub_accum(v, t->gb[c->tpos[c->hit[h]]].blk_bound, t->ubw, SIFT_BLKS_PER_SB);
+		sift_kern->ub_accum(v, rank_group_bound(t, c->tpos[c->hit[h]])->blk_bound, t->ubw, SIFT_BLKS_PER_SB);
 		for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 			ub[k] = Max(ub[k], v[k]);
 	}
@@ -314,10 +325,7 @@ seed_conjunctive_seg(UnitStream *st, SeedEnt *ent, int *n, int *worst)
 	if (st->dead)
 		return;
 	for (int k = 0; k < st->ncur; k++)
-	{
-		memset(st->cur[k].tpos, 0, st->cur[k].nterms * sizeof(int));
-		lbcur_settle(&st->cur[k]);
-	}
+		lbcur_settle(&st->cur[k], 0);
 	for (int k = 0; k < st->nreq; k++)
 	{
 		SiftLeafBoundCur *c = st->req[k];
@@ -482,15 +490,11 @@ unit_stream_open_range(SiftRanker *r, int s, uint32 sb_lo, uint32 sb_hi, const U
 	st->seed_i = 0;
 	st->sb_lo = sb_lo;
 	st->sb_hi = sb_hi;
+	st->exhausted = false;
 	eff_lo = Max(sb_lo, r->plan->seg[s]->hdr->sb_lo);
 	st->bridge_i = r->seg[s].inverted ? bridge_first_sb(r->plan->bridge, eff_lo) : 0;
 	for (int k = 0; k < st->ncur; k++)
-	{
-		memset(st->cur[k].tpos, 0, st->cur[k].nterms * sizeof(int));
-		lbcur_settle(&st->cur[k]);
-		if (sb_lo > 0)
-			lbcur_advance_to(&st->cur[k], sb_lo);
-	}
+		lbcur_settle(&st->cur[k], sb_lo);
 	st->pivot = 0;
 	st->below = 0;
 	ecur_build(st);
@@ -633,7 +637,7 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 		bool		made = false;
 
 		CHECK_FOR_INTERRUPTS();
-		if (!(st->seg_ub > theta))
+		if (st->exhausted || !(st->seg_ub > theta))
 			return false;
 		if (rs->inverted)
 			gid = stream_bridge_gid(st);
@@ -645,7 +649,9 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 			return false;
 		if (!stream_seeded(st, gid))
 			made = rs->inverted ? unit_at(st, gid, u) : stream_unit(st, gid, theta, u);
-		if (rs->inverted)
+		if (gid == st->sb_hi)
+			st->exhausted = true;
+		else if (rs->inverted)
 			st->bridge_i++;
 		else
 			ecur_past(st, gid);
@@ -659,14 +665,26 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 	}
 }
 
-bool
-unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u)
+int
+unit_stream_batch(UnitStream *st, const SiftTopK *tk, Unit *batch, int size)
 {
-	return unit_stream_next_theta(st, sift_kern_topk_theta(tk), u);
+	int			n = 0;
+	Unit		u;
+	float4		theta = sift_kern_topk_theta(tk);
+
+	while (n < size && unit_stream_next_theta(st, theta, &u))
+	{
+		int			j = n++;
+
+		for (; j > 0 && unit_cmp(&u, &batch[j - 1]) < 0; j--)
+			batch[j] = batch[j - 1];
+		batch[j] = u;
+	}
+	return n;
 }
 
 /*
- * Format 2.1 parallel ranked task decomposition: assigns 1 task per segment when there are
+ * Parallel ranked task decomposition: assigns 1 task per segment when there are
  * enough segments to keep every worker busy, else splits each segment's superblock span into
  * uniform chunks so large single-segment indexes also parallelize without serial Unit[] materialization.
  */
@@ -695,8 +713,10 @@ rank_par_seg_bounds(const SiftRanker *r, int nchunks, int64 task, int *seg, uint
 				c = (int) (task % nchunks);
 	const SiftSegHeaderData *h = r->plan->seg[s]->hdr;
 	uint64		span = (uint64) h->sb_hi - (uint64) h->sb_lo + 1,
-				lo = (uint64) h->sb_lo + (span * (uint64) c) / (uint64) nchunks,
-				hi = (uint64) h->sb_lo + (span * (uint64) (c + 1)) / (uint64) nchunks;
+				width = r->windowed ? SIFT_POST_WINDOW : 1,
+				windows = (span + width - 1) / width,
+				lo = h->sb_lo + windows * c / nchunks * width,
+				hi = h->sb_lo + Min(span, windows * (c + 1) / nchunks * width);
 
 	*seg = s;
 	if (lo >= hi)

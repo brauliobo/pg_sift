@@ -133,10 +133,7 @@ static uint32_t gallop32(const uint32_t *key, uint32_t n, uint32_t i, uint64_t v
 		if (key[mid] < t) lo = mid + 1; else hi = mid;
 	}
 	if (hi - lo > GALLOP_SCAN_MIN) return lo + keys_below(key + lo, hi - lo, t);
-	while (lo < hi) {
-		uint32_t mid = lo + (hi - lo) / 2;
-		if (key[mid] < t) lo = mid + 1; else hi = mid;
-	}
+	SIFT_BISECT(uint32_t, mid, lo, hi, key[mid] < t);
 	return lo;
 }
 
@@ -145,10 +142,7 @@ static uint32_t gallop_tid(const sift_tid *t, uint32_t n, uint32_t i, uint32_t g
 	uint32_t step = 1, lo = i, hi = i;
 	while (hi < n && SIFT_GID(t[hi]) < gid) lo = hi + 1, hi += step, step <<= 1;
 	if (hi > n) hi = n;
-	while (lo < hi) {
-		uint32_t mid = lo + (hi - lo) / 2;
-		if (SIFT_GID(t[mid]) < gid) lo = mid + 1; else hi = mid;
-	}
+	SIFT_BISECT(uint32_t, mid, lo, hi, SIFT_GID(t[mid]) < gid);
 	return lo;
 }
 
@@ -244,20 +238,26 @@ static inline uint64_t gr_poff(const sift_cur *c, uint32_t i)
 	return c->gr.poff_is_64 ? ld64u(c->gr.poff64 + (uint64_t) i * 8) : (uint64_t) c->gr.poff[i];
 }
 
+static inline uint32_t gr_locate(sift_cur *c, uint32_t target)
+{
+	uint32_t start = c->state ? c->gr.i + 1 : 0;
+	return c->gr.locate ? c->gr.locate(c, start, target) : gallop32(c->gr.key, c->gr.ng, start, (uint64_t)target << 8);
+}
+
 static const sift_grp *gr_seek(sift_cur *c, uint32_t target)
 {
 	if (c->state == 2) return NULL;
 	if (c->state == 1 && c->g.gid >= target) return &c->g;
-	uint32_t i = gallop32(c->gr.key, c->gr.ng, c->state ? c->gr.i + 1 : 0, (uint64_t)target << 8);
-	if (i == c->gr.ng) return ended(c);
-	c->gr.i = i;
+	c->gr.i = gr_locate(c, target);
+	if (c->gr.i == c->gr.ng) return ended(c);
+	uint32_t i = c->gr.i - c->gr.first;
 	uint32_t key = c->gr.key[i], packed = (key & 0xff) >= PACKED_TYPE, w = packed ? packed_w_of(key) : key & 0x7f;
 	uint32_t base = c->gr.base[i], n = c->gr.base[i + 1] - base;
 	uint64_t lo = gr_poff(c, i), hi = gr_poff(c, i + 1), plen = c->gr.plen;
 	const uint8_t *p;
 	/* the group lies inside the payload and its width and posting count are possible: what follows reads only [p, p + hi - lo) */
 	if (!group_width_ok(w) || lo >= hi || hi > plen || hi - lo > UINT32_MAX || c->gr.base[i + 1] <= base ||
-	    c->gr.base[i + 1] > c->gr.base[c->gr.ng])
+	    c->gr.base[i + 1] > c->gr.total)
 		sift_codec_corrupt("GROUPED group extents are out of order");
 	p = c->group_read ? c->group_read(c, lo, (uint32_t)(hi - lo)) : c->gr.payload + lo;
 	/* software prefetch 4 groups ahead: groups are small and visited in order */
@@ -470,6 +470,16 @@ void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf)
 	c->ls.t = t, c->ls.n = n, c->ls.i = c->ls.bi = c->ls.bn = c->ls.ck = c->ls.cb.cnt = 0, c->ls.w = sift_w_for(maxoff);
 }
 
+void sift_cur_window(sift_cur *c, uint32_t ng, uint32_t total, uint64_t plen, uint8_t *buf,
+					 uint32_t (*locate)(sift_cur *, uint32_t, uint32_t),
+					 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t))
+{
+	cur_init(c, gr_seek, buf);
+	c->group_read = read;
+	c->gr.ng = ng, c->gr.total = total, c->gr.plen = plen, c->gr.locate = locate;
+	c->gr.i = c->gr.first = 0;
+}
+
 void sift_cur_grouped(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf,
 					  const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t))
 {
@@ -477,18 +487,15 @@ void sift_cur_grouped(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf
 	uint64_t n = ld32(blob + 4), ng = ld32(blob + 8), tables = p64 ? SIFT_GROUPED64_TABLE_BYTES(ng) : SIFT_GROUPED_TABLE_BYTES(ng), plen;
 	if (ng > n) sift_codec_corrupt("GROUPED group count is out of range");
 	if (tables > len) sift_codec_corrupt("GROUPED tables overrun the blob");
-	cur_init(c, gr_seek, buf);
-	c->group_read = read;
-	c->gr.ng = (uint32_t)ng, c->gr.i = 0, c->gr.poff_is_64 = (uint8_t)p64;
+	sift_cur_window(c, ng, n, 0, buf, NULL, read);
+	c->gr.poff_is_64 = (uint8_t)p64;
 	c->gr.key = (const uint32_t *)(blob + 12);
 	if (p64) {
 		c->gr.base = c->gr.key + ng;
 		c->gr.poff64 = (const uint8_t *)(c->gr.base + ng + 1);
-		c->gr.poff = NULL;
 	} else {
 		c->gr.poff = c->gr.key + ng;
 		c->gr.base = c->gr.poff + ng + 1;
-		c->gr.poff64 = NULL;
 	}
 	c->gr.payload = read ? NULL : blob + tables;
 	plen = gr_poff(c, (uint32_t)ng);
@@ -561,10 +568,10 @@ static uint32_t peek_gid_lim(sift_cur *c, uint32_t target, uint32_t limit)
 	}
 	if (c->state == 2) return UINT32_MAX;
 	if (c->state == 1 && c->g.gid >= target) return c->g.gid;
-	uint32_t i = gallop32(c->gr.key, c->gr.ng, c->state ? c->gr.i + 1 : 0, (uint64_t)target << 8);
+	uint32_t i = gr_locate(c, target);
 	if (i == c->gr.ng) return ended(c), UINT32_MAX;
 	c->gr.pi = i;
-	return c->gr.key[i] >> 8;
+	return c->gr.key[i - c->gr.first] >> 8;
 }
 
 uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target) { return peek_gid_lim(c, target, UINT32_MAX); }
@@ -763,7 +770,7 @@ static void op_init(sift_cur *c, const sift_grp *(*seek)(sift_cur *, uint32_t), 
 /* postings an unpositioned cursor can yield at most, to put the rarest kid of an AND first: the operators know it when they are made */
 static uint64_t cur_est(const sift_cur *c)
 {
-	if (c->seek == gr_seek) return c->gr.base[c->gr.ng];
+	if (c->seek == gr_seek) return c->gr.total;
 	if (c->seek == ls_seek) return c->ls.n;
 	return c->op.est || c->op.k != 1 ? c->op.est : cur_est(c->op.kid[0]);
 }
@@ -811,7 +818,7 @@ static uint64_t and_count2(sift_cur **kid)
 /* exact posting count of an unpositioned cursor: O(1) for sources */
 static uint64_t cur_total(sift_cur *c)
 {
-	if (c->state == 0 && c->seek == gr_seek) return c->gr.base[c->gr.ng];
+	if (c->state == 0 && c->seek == gr_seek) return c->gr.total;
 	if (c->state == 0 && c->seek == ls_seek) return c->ls.n;
 	return UINT64_MAX;
 }

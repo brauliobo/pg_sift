@@ -633,11 +633,82 @@ test_tidbridge_compact_pages(void)
 	SIFT_CHECK(kept == 32 && live_out[0] == UINT64CONST(0xAAAAAAAAAAAAAAAA));
 }
 
+static void
+test_group_windows(bool wide)
+{
+	enum { ng = 65 };
+	sift_enc_opts opt = {.kind = SIFT_GROUPED, .ctype = SIFT_CT_BITMAP, .poff64 = wide};
+	sift_tid   *tids = palloc(ng * SIFT_GROUP_PAGES * sizeof(sift_tid));
+	SiftGroupScore scores[ng] = {0};
+	uint32		base[ng + 1] = {0};
+	SiftTermInfo info = {.flags = SIFT_TERM_ALL_TF1};
+	SiftStreamReader sr = {0};
+	SiftPostingCursor *c;
+	uint32		groups, rows;
+
+	for (uint32 i = 0; i < ng; i++)
+	{
+		uint32		pages = i % 2 ? 32 : SIFT_GROUP_PAGES;
+
+		scores[i].flags = SIFT_GS_ALL_TF1 | (pages >= SIFT_BLKBOUND_MIN ? SIFT_GS_BLKBOUND : 0);
+		scores[i].bound = i + 1;
+		for (uint32 j = 0; j < pages; j++)
+			tids[info.df++] = SIFT_TID(2 * i * SIFT_GROUP_PAGES + j, 1);
+		base[i + 1] = info.df;
+	}
+	info.codec_len = sift_encode(tids, NULL, NULL, info.df, &opt, NULL);
+	uint8	   *blob = palloc0(MAXALIGN(info.codec_len));
+	Size		len = sift_encode(tids, NULL, NULL, info.df, &opt, blob);
+
+	SIFT_CHECK(len == info.codec_len);
+	sift_sw_write(NULL, blob, len);
+	sift_sw_write(NULL, scores, sizeof(scores));
+	for (uint32 i = 0; i < ng; i += 2)
+	{
+		uint8		row[SIFT_BLKS_PER_SB];
+
+		memset(row, i, sizeof(row));
+		sift_sw_write(NULL, row, sizeof(row));
+	}
+	info.post_len = g_buf.len;
+	c = sift_post_open_stream(&sr, &info, CurrentMemoryContext);
+	SIFT_CHECK(c->stream != NULL);
+	sift_post_group_stats(c, &groups, &rows);
+	SIFT_CHECK(groups == ng && rows == (ng + 1) / 2);
+	for (uint32 k = 0; k < ng; k++)
+	{
+		uint32		i = (k * 23) % ng;
+		uint32		target = 2 * i - (i != 0);
+		const SiftGroupBounds *b;
+		const sift_grp *g;
+
+		sift_post_rewind(c);
+		SIFT_CHECK(sift_post_window_seek(c, 0, target) == i);
+		b = sift_post_window_bound(c, i);
+		SIFT_CHECK(b->gid == 2 * i && b->bound == i + 1);
+		SIFT_CHECK(b->blk_bound[SIFT_BLKS_PER_SB - 1] == i + (i % 2));
+		SIFT_CHECK(sift_cur_peek_gid(sift_post_cursor(c), target) == 2 * i);
+		g = sift_seek(sift_post_cursor(c), target);
+		SIFT_CHECK(g && g->gid == 2 * i && g->base == base[i] && g->n == base[i + 1] - base[i]);
+	}
+	sift_post_rewind(c);
+	for (uint32 i = 0; i < ng; i++)
+	{
+		const sift_grp *g = sift_next(sift_post_cursor(c));
+
+		SIFT_CHECK(g && g->gid == 2 * i);
+	}
+	SIFT_CHECK(!sift_next(sift_post_cursor(c)));
+	membuf_reset();
+}
+
 int
 main(void)
 {
 	test_dict_64bit_offsets();
 	test_bmw128_bounds();
+	test_group_windows(false);
+	test_group_windows(true);
 	test_fst_automata();
 	test_fst_hash_collision_dedup();
 	test_fst_nfa_utf8_and_escapes();

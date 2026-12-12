@@ -37,6 +37,13 @@ SELECT found() AS found_nothing;
              0
 (1 row)
 
+SELECT max(value) FILTER (WHERE key = 'rank_streams') > 0 AND
+       max(value) FILTER (WHERE key = 'stream_groups') > 0 AND
+       max(value) FILTER (WHERE key = 'resident_groups') BETWEEN 1 AND 16 AS streamed
+FROM sift._test_read_stats() \g (format=unaligned)
+streamed
+t
+(1 row)
 RESET sift.backend_cache_kb;
 -- the first pass finds what its own queries repeat, the second one copies only the blobs under 8 kB, which are not kept
 SELECT count(*) > 0 AS reset FROM sift._test_read_stats(true);

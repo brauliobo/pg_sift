@@ -359,9 +359,15 @@ walk_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 		if (k == 0 || n + k > info->df || (g->n && g->n != k) || g->base != n)
 			corrupt(seg, "Term \"%.*s\" decodes past its df %u.", len, term, info->df);
 		sift_post_group_tf(c, w->gtf);
-		while (bi < nb && b[bi].gid < g->gid)
-			bi++;
-		if (bi == nb || b[bi].gid != g->gid)
+		const SiftGroupBounds *bound;
+
+		if (b)
+			while (bi < nb && b[bi].gid < g->gid)
+				bi++;
+		else
+			bi = sift_post_window_seek(c, bi, g->gid);
+		bound = bi == nb ? NULL : b ? &b[bi] : sift_post_window_bound(c, bi);
+		if (!bound || bound->gid != g->gid)
 			corrupt(seg, "Term \"%.*s\" has no bound for SB %u.", len, term, g->gid);
 		docs = sbdocs_get(&w->dc, g->gid);
 		for (uint32 j = 0; j < k; j++)
@@ -388,12 +394,12 @@ walk_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 				ref.avgdl = sift_seg_field_avgdl_ref(seg, f);
 				ub = sift_bound_u8(&ref, w->gtf[j], sift_seg_doc_field_dl(seg, &dc, page, (w->tids[j] & 0xFFFF) - 1, NULL, 0, f));
 			}
-			if (w->verify && (w->gtf[j] == 0 || ub > info->max_bound || ub > b[bi].bound ||
-				ub > b[bi].blk_bound[(SIFT_BLK(w->tids[j]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT]))
+			if (w->verify && (w->gtf[j] == 0 || ub > info->max_bound || ub > bound->bound ||
+				ub > bound->blk_bound[(SIFT_BLK(w->tids[j]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT]))
 				corrupt(seg, "Posting (%u,%u) of \"%.*s\" (tf %u, dl %u, bound %u) exceeds its bounds %u/%u/%u.",
 						SIFT_BLK(w->tids[j]), SIFT_OFF(w->tids[j]), len, term, w->gtf[j], dl, ub,
-						info->max_bound, b[bi].bound,
-						b[bi].blk_bound[(SIFT_BLK(w->tids[j]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT]);
+						info->max_bound, bound->bound,
+						bound->blk_bound[(SIFT_BLK(w->tids[j]) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT]);
 			if (pr)
 				check_record(w, pr, term, len, n + j, w->tids[j], w->gtf[j], dl);
 		}

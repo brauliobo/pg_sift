@@ -208,6 +208,12 @@ typedef struct SiftPostStats
 	uint64		pos_ckpt_bytes;
 	uint64		stream_groups;
 	uint64		block_tf;		/* blocks whose tf stream was decoded on their own */
+	uint64		rank_streams;
+	uint64		metadata_groups;
+	uint64		metadata_windows;
+	uint64		metadata_bytes;
+	uint64		resident_groups;
+	uint64		stream_cursor_bytes;
 } SiftPostStats;
 extern SiftPostStats sift_post_stats;
 #endif
@@ -228,6 +234,8 @@ extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
 extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
 
+#define SIFT_POST_WINDOW 8
+
 /* Scoring view of a group (bound, blk bounds) */
 typedef struct SiftGroupBounds
 {
@@ -237,13 +245,16 @@ typedef struct SiftGroupBounds
 } SiftGroupBounds;
 
 /*
- * All group bounds of the term without decoding offsets (UB pass); array
- * valid for the cursor's lifetime. LIST and inline terms return one entry
+ * Resident bounds are valid for the cursor's lifetime. A streamed term returns
+ * NULL and the count. Its window holds a bound until the next seek.
+ * LIST and inline terms return one entry
  * per group touched, all at max_bound; a LIST term with more than
  * SIFT_SPAN_MIN_DF postings and a posting per group on average returns
  * every group from its first to its last without reading the postings.
  */
 extern const SiftGroupBounds *sift_post_bounds(SiftPostingCursor *c, int *n);
+extern const SiftGroupBounds *sift_post_window_bound(SiftPostingCursor *c, uint32 i);
+extern uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid);
 /* The largest bound of any posting of the term: that of its groups, which sift_post_bounds lists */
 extern uint8 sift_post_max_bound(const SiftPostingCursor *c);
 
@@ -264,7 +275,7 @@ extern bool sift_post_blob_range(const SiftTermInfo *info, uint64 *off, uint64 *
 extern bool sift_post_blob_cached(const SiftStreamReader *sr, const SiftTermInfo *info);
 
 /* Is tf 1 for every posting of the cursor's current group (the scorers then take no tf stream at all) */
-extern bool sift_post_group_all_tf1(const SiftPostingCursor *c);
+extern bool sift_post_group_all_tf1(SiftPostingCursor *c);
 
 /* Does the term carry positions */
 extern bool sift_post_has_positions(const SiftPostingCursor *c);

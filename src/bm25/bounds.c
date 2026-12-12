@@ -226,11 +226,16 @@ unit_add(SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit **unit
 const SiftGroupBounds *
 term_bound_find(const RkTerm *t, uint32 gid)
 {
+	const SiftGroupBounds *b;
 	int			lo = 0,
 				hi = t->ngb;
 
-	SIFT_BISECT(int, mid, lo, hi, t->gb[mid].gid < gid);
-	return lo < t->ngb && t->gb[lo].gid == gid ? &t->gb[lo] : NULL;
+	if (t->gb)
+		SIFT_BISECT(int, mid, lo, hi, t->gb[mid].gid < gid);
+	else
+		lo = sift_post_window_seek(t->pc, 0, gid);
+	b = lo < t->ngb ? rank_group_bound(t, lo) : NULL;
+	return b && b->gid == gid ? b : NULL;
 }
 
 /* The bound of a leaf in superblock gid from its terms' own lists (the max over its terms, as leaf_bounds merges them); false when no term has postings there */
@@ -341,7 +346,7 @@ seg_units(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 	pfree(hit);
 }
 
-static int
+int
 unit_cmp(const void *a, const void *b)
 {
 	const Unit *x = a,
@@ -451,13 +456,21 @@ rank_choose_mode_fast(const SiftRanker *r)
 
 /* Per-term bound weights of a scoring leaf, and the largest ub of the leaf */
 static void
-term_bounds(SiftPlan *p, RankSeg *rs, int leaf)
+term_bounds(SiftRanker *r, RankSeg *rs, int leaf)
 {
+	SiftPlan   *p = r->plan;
 
 	for (int j = 0; j < p->leaves[leaf].nterms[rs->s]; j++)
 	{
 		RkTerm	   *t = &rs->term[rs->first[leaf] + j];
 		t->gb = sift_post_bounds(t->pc, &t->ngb);
+		if (!t->gb)
+		{
+			r->windowed = true;
+#ifdef SIFT_TESTING
+			sift_post_stats.rank_streams++;
+#endif
+		}
 		uint8		top = t->ngb > 0 ? sift_post_max_bound(t->pc) : 0;
 
 		t->ubw = sift_leaf_ub_weight(p, &p->leaves[leaf], rs->s, t->w);
@@ -542,7 +555,7 @@ rank_open_seg(SiftRanker *r, int s)
 				rs->term[rs->first[i] + j].pc = rs->cs.leafpc[i][j];
 				rs->term[rs->first[i] + j].w = p->leaves[i].terms[s][j].w;
 			}
-			term_bounds(p, rs, i);
+			term_bounds(r, rs, i);
 		}
 	rs->inverted = bridge_drives(p, rs);
 #ifdef SIFT_TESTING
@@ -635,6 +648,8 @@ rank_open(SiftRanker *r)
 	r->unit = NULL;
 	r->nunit = 0;
 	r->units_built = false;
+	r->by_maxub = false;
+	r->windowed = false;
 	sift_plan_prefetch_blobs(plan);
 	for (int s = 0; s < plan->nsegs; s++)
 	{
@@ -707,9 +722,9 @@ sift_rank_parallel(SiftRanker *r, SiftPar *par)
 		rank_widen(r, -INFINITY);
 	r->par = par;
 	sift_par_attach(par);
-	if (r->plan->nsegs > 0 && r->plan->seg[0]->hdr != NULL && r->plan->seg[0]->entry.format >= SIFT_SEGFMT_F21)
+	if (r->windowed || (r->plan->nsegs > 0 && r->plan->seg[0]->hdr != NULL &&
+						r->plan->seg[0]->entry.format >= SIFT_SEGFMT_F21))
 	{
-		/* Format 2.1: parallel per-segment/superblock-range dispatch with shared atomic theta (no serial Unit[] sort) */
 		r->par_seg = true;
 		return;
 	}

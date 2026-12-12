@@ -599,6 +599,16 @@ static inline bool unit_before(const Unit *a, const Unit *b) { return a->seg != 
 #define RANK_FIRST_BATCH	4
 #define RANK_BATCH			16
 
+static void
+rank_ready_unit(SiftRanker *r, SiftTopK *tk, const Unit *u)
+{
+	CHECK_FOR_INTERRUPTS();
+	if (u->maxub > sift_kern_topk_theta(tk))
+		rank_unit(r, u, tk);
+	else
+		r->plan->stats.blocks_skipped += u->nblk;
+}
+
 /*
  * BATCH_BMW: the units by descending bound, a batch at a time (the first one small, so the threshold rises at once); a batch runs in
  * ascending (segment, gid) order, which the cursors follow forward where the order of the bounds sends them back and forth.
@@ -626,44 +636,31 @@ rank_units_batched(SiftRanker *r, SiftTopK *tk)
 			else
 				r->plan->stats.blocks_skipped += r->unit[u].nblk;
 		for (int i = 0; i < n; i++)
-		{
-			CHECK_FOR_INTERRUPTS();
-			if (batch[i]->maxub > sift_kern_topk_theta(tk))
-				rank_unit(r, batch[i], tk);
-			else
-				r->plan->stats.blocks_skipped += batch[i]->nblk;
-		}
+			rank_ready_unit(r, tk, batch[i]);
 		size = RANK_BATCH;
 	}
 	rank_skip_units(r, u, r->nunit);
 }
 
-/*
- * MAXSCORE_SB and CONJUNCTIVE: the units are made as they are walked, in ascending (segment, gid) order (rank_stream.c), none is kept. The best
- * few go first, so that the threshold is near its final value before the sweep; the sweep then takes every other unit in order, and a unit
- * whose bound is out of reach costs nothing. No unit is ordered by bound and the cursors never go back, except once at the start of the sweep.
- */
+/* With windowed postings a global seed or sort would visit the metadata twice. Order only the current batch. */
 static void
 rank_units_streamed(SiftRanker *r, SiftTopK *tk)
 {
-	Unit		seed[RANK_SEED], u;
-	int			nseed = r->k > 0 ? rank_seed_units(r, seed) : 0;
+	Unit		seed[RANK_SEED], batch[RANK_FIRST_BATCH];
+	int			nseed = r->k > 0 && !r->windowed ? rank_seed_units(r, seed) : 0;
+	int			size = r->mode == SIFT_RM_BATCH_BMW ? RANK_FIRST_BATCH : 1;
 
 	Assert(!r->by_maxub);
 	for (int i = 0; i < nseed; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (seed[i].maxub > sift_kern_topk_theta(tk))
-			rank_unit(r, &seed[i], tk);
-		else
-			r->plan->stats.blocks_skipped += seed[i].nblk;
-	}
+		rank_ready_unit(r, tk, &seed[i]);
 	for (int s = 0; s < r->plan->nsegs; s++)
 	{
 		UnitStream *st = unit_stream_open(r, s, seed, nseed);
+		int			n;
 
-		while (st && unit_stream_next(st, tk, &u))
-			rank_unit(r, &u, tk);
+		while (st && (n = unit_stream_batch(st, tk, batch, size)) > 0)
+			for (int i = 0; i < n; i++)
+				rank_ready_unit(r, tk, &batch[i]);
 	}
 }
 
@@ -676,7 +673,7 @@ rank_units(SiftRanker *r, SiftTopK *tk)
 		return;
 	}
 	rank_wbuf(r, tk);
-	if (r->mode == SIFT_RM_BATCH_BMW || r->by_maxub)
+	if (!r->windowed && (r->mode == SIFT_RM_BATCH_BMW || r->by_maxub))
 		rank_units_batched(r, tk);
 	else
 		rank_units_streamed(r, tk);

@@ -70,8 +70,35 @@ typedef struct SiftPosBytes
 	MemoryContext mcxt;
 } SiftPosBytes;
 
+typedef struct SiftPostWindow
+{
+	uint32		first;
+	uint32		n;
+	uint32		row;
+	uint32		rows;
+	bool		loaded;
+	uint32		key[SIFT_POST_WINDOW];
+	uint32		base[SIFT_POST_WINDOW + 1];
+	union
+	{
+		uint32		short_off[SIFT_POST_WINDOW + 1];
+		uint64		long_off[SIFT_POST_WINDOW + 1];
+	}			poff;
+	SiftGroupScore score[SIFT_POST_WINDOW];
+	uint32		next_nib;
+	uint32		next_esc;
+	SiftGroupBounds bounds[SIFT_POST_WINDOW];
+} SiftPostWindow;
+
 typedef struct SiftPostStream
 {
+	SiftPostWindow win[2];
+	uint64		offsets;
+	uint64		bases;
+	uint64		scores;
+	uint64		plen;
+	uint32		nrows;
+	bool		wide;
 	uint64		groups;
 	uint64		blkrows;
 	uint64		bmw;			/* Format 2.1: stream offset of SiftBmw128[nbmw] */

@@ -91,7 +91,14 @@ struct sift_cur {
 	const uint8_t *(*group_read)(sift_cur *c, uint64_t off, uint32_t len);
 	uint32_t ub1;               /* term bound (LIST), 255 if unknown */
 	union {
-		struct { const uint8_t *payload, *poff64; const uint32_t *key, *poff, *base; uint64_t plen; uint32_t ng, i, pi; uint8_t poff_is_64; } gr;	/* pi: the group sift_cur_peek_gid found */
+		struct {
+			const uint8_t *payload, *poff64;
+			const uint32_t *key, *poff, *base;
+			uint64_t plen;
+			uint32_t ng, i, pi, first, total; /* i and pi are absolute, first is the index of key[0] */
+			uint8_t poff_is_64;
+			uint32_t (*locate)(sift_cur *, uint32_t, uint32_t);
+		} gr;
 		struct {
 			const sift_tid *t;          /* raw tids, or NULL for a LIST blob */
 			const uint8_t *p;           /* next LIST block */
@@ -157,6 +164,9 @@ extern void sift_codec_corrupt(const char *what) __attribute__((noreturn));
 #define SIFT_GROUPED_BLOB_TABLE_BYTES(blob, groups) ((((const uint8_t *)(blob))[0] >> 4 & SIFT_F_POFF64) ? SIFT_GROUPED64_TABLE_BYTES(groups) : SIFT_GROUPED_TABLE_BYTES(groups))
 void sift_cur_grouped(sift_cur *c, const uint8_t *tables, size_t len, uint8_t *buf,
 							 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
+void sift_cur_window(sift_cur *c, uint32_t ng, uint32_t total, uint64_t plen, uint8_t *buf,
+					 uint32_t (*locate)(sift_cur *, uint32_t, uint32_t),
+					 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
 void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf);
 void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf);
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);

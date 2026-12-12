@@ -35,6 +35,10 @@ INSERT INTO qs VALUES ('dim_a0'), ('dim_a1 OR dim_a2'), ('dim_a3 dim_a4'), ('dim
 SET sift.backend_cache_kb = 0;
 CREATE TABLE blob_cache_ref AS SELECT t, q, up, top(t, q, up) AS a FROM qs, unnest(ARRAY['docs_a', 'docs_b']::regclass[]) t, (VALUES (true), (false)) u (up);
 SELECT found() AS found_nothing;
+SELECT max(value) FILTER (WHERE key = 'rank_streams') > 0 AND
+       max(value) FILTER (WHERE key = 'stream_groups') > 0 AND
+       max(value) FILTER (WHERE key = 'resident_groups') BETWEEN 1 AND 16 AS streamed
+FROM sift._test_read_stats() \g (format=unaligned)
 RESET sift.backend_cache_kb;
 
 -- the first pass finds what its own queries repeat, the second one copies only the blobs under 8 kB, which are not kept

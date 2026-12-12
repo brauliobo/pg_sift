@@ -389,6 +389,7 @@ struct SiftRanker
 	Unit	   *unit;				/* the units, when a search that orders or shares them has asked for them */
 	int64		nunit;
 	bool		units_built;
+	bool		windowed;			/* at least one scoring term reads its bounds in windows */
 	float4		floor;				/* the K-th score of the search a widened one repeats: the repeat finds hits above it only (-infinity: none) */
 	bool		deferred;			/* the plan's wide leaves read their top terms only: a search whose K-th score does not settle them widens the plan and goes again */
 	int			mode;				/* SiftRankMode */
