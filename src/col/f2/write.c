@@ -254,7 +254,6 @@ typedef struct DeadList
 	const SiftVmDirtySet *vm;	/* the heap blocks that are not all-visible: the rows in the others have no dead tuple to offer */
 	const SiftCdRemapMap *rm;	/* the rows that moved to another address in the column delta chain: the address offered is the one they have now */
 	SiftHeapProbe *probe;		/* the validation of a concurrent build or online track_seal: rows without a live heap version are dead */
-	ProbeApplyCtx *probe_ctx;
 	uint16		part_slot;
 	uint64	   *scanned;
 	const uint64 *sparse_tids;
@@ -322,7 +321,6 @@ typedef struct PartOffer
 	const SiftDvMask *masks;
 	uint64		gen;
 	uint64		live;
-	uint16		part_slot;
 	bool		probe_part;
 } PartOffer;
 
@@ -358,7 +356,7 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 			if (offer->callback != NULL && offer->callback(&ip, offer->state))
 				record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
 			else if (offer->probe_part)
-				sift_heap_probe_add(dead->probe, tid, offer->part_slot, apply_probe_dead, dead->probe_ctx);
+				sift_heap_probe_add(dead->probe, tid, dead->part_slot);
 		}
 	}
 	else
@@ -378,7 +376,7 @@ offer_granule(void *arg, uint32 g, const uint64 *tids, uint16 nrows)
 			if (offer->callback != NULL && offer->callback(&ip, offer->state))
 				record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
 			else if (offer->probe_part)
-				sift_heap_probe_add(dead->probe, tid, offer->part_slot, apply_probe_dead, dead->probe_ctx);
+				sift_heap_probe_add(dead->probe, tid, dead->part_slot);
 		}
 	}
 	offer->live += live;
@@ -406,7 +404,6 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 		.state = state,
 		.dead = dead,
 		.gen = d->part_gen,
-		.part_slot = dead->part_slot,
 		.probe_part = probe_part,
 	};
 
@@ -494,7 +491,7 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 /*
  * The rows of the slab of a partition, offered as they are: the slab is read under share locks and nothing is written, so that a CREATE INDEX CONCURRENTLY that finds nothing dead
  * stops no writer. The rows the callback names are deleted by sift_del_bulk, which settles the slab first.
- * Slab rows were inserted after Phase 1 committed track_changes, so CIC never needs sift_heap_probe for them.
+ * Slab rows were inserted after Phase 1 committed track_changes, so custom CIC validation only counts them.
  */
 static uint64
 offer_slab(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPartSpec *spec, IndexBulkDeleteCallback cb, void *state, DeadList *dead)
@@ -502,6 +499,8 @@ offer_slab(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const
 	SiftRowBuf *rb;
 	uint64		live;
 
+	if (cb == NULL && !dead->probe_all)
+		return sift_l0_slab_rows(rel, e->part_id, l0_head);
 	if (sift_l0_slab_is_href(rel, e->part_id, l0_head))
 	{
 		uint32		n;
@@ -515,7 +514,7 @@ offer_slab(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const
 			if (cb != NULL && cb(&ip, state))
 				record_dead(dead, (SiftPendDelRec) {.tid = tid,.xmax = InvalidTransactionId});
 			else if (dead->probe != NULL && dead->probe_all)
-				sift_heap_probe_add(dead->probe, tid, dead->part_slot, apply_probe_dead, dead->probe_ctx);
+				sift_heap_probe_add(dead->probe, tid, dead->part_slot);
 		}
 		pfree(refs);
 #ifdef SIFT_TESTING
@@ -533,7 +532,7 @@ offer_slab(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const
 		if (cb != NULL && cb(&ip, state))
 			record_dead(dead, (SiftPendDelRec) {.tid = rb->tid[r],.xmax = InvalidTransactionId});
 		else if (dead->probe != NULL && dead->probe_all)
-			sift_heap_probe_add(dead->probe, rb->tid[r], dead->part_slot, apply_probe_dead, dead->probe_ctx);
+			sift_heap_probe_add(dead->probe, rb->tid[r], dead->part_slot);
 	}
 	live = rb->n;
 #ifdef SIFT_TESTING
@@ -615,11 +614,11 @@ scope_validated(Relation rel)
  */
 static void
 probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state,
-				  bool all_dirty, bool validate, bool probe_all)
+				  bool validate, bool probe_all)
 {
 	SiftF2Rel  *f = sift_f2_rel(rel);
 	SiftManifestRead mr;
-	SiftVmDirtySet vm;
+	SiftVmDirtySet vm = {.all_dirty = true};
 	SiftHeapProbe probe;
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete part"),
 				partition_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete partition"),
@@ -633,27 +632,30 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 	bool		use_sparse = false;
 	ProbeApplyCtx probe_ctx = {.rel = rel,.spec = &f->spec,.stats = stats};
 	const bool	use_probe = validate || callback == NULL;
+	const SiftVmDirtySet *dirty = callback != NULL ? &vm : &probe.vm;
 
 	if (validate)
+	{
+		SIFT_F2_GATE(SIFT_F2_GATE_CIC_PROBE);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, 0);
+	}
 	if (use_probe)
 	{
-		sift_heap_probe_begin(&probe, heap, !probe_all);
+		sift_heap_probe_begin(&probe, heap, !probe_all, apply_probe_dead, &probe_ctx);
 		probe_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 bulkdelete probe");
 	}
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	if (use_probe && mr.n > 0)
 	{
-		MemoryContext p_old = MemoryContextSwitchTo(probe_cx);
-
 		probe_ctx.cap = Min(mr.n, (int) PG_UINT16_MAX);
 		/* check-memory: allow bounded by Min(mr.n, PG_UINT16_MAX) partitions per batch */
-		probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
-		MemoryContextSwitchTo(p_old);
+		probe_ctx.slots = MemoryContextAlloc(probe_cx, (Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
 	}
-	sift_vm_dirty_build(&vm, heap, all_dirty);
 	if (!use_probe)
+	{
+		sift_vm_dirty_build(&vm, heap);
 		use_sparse = sift_vac_sparse_collect(&vm, callback, callback_state, &sparse_tids, &sparse_ntids);
+	}
 	for (int i = 0; i < mr.n; i++)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
@@ -661,7 +663,6 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 		SiftPartDesc *parts;
 		SiftCdRemapMap *rm = sift_cdi_remap_load(rel, e, NULL, mr.version);
 		int			np;
-		uint16		part_slot = 0;
 		DeadList	dead = {
 			.max = dead_max,
 			.cx = partition_cx,
@@ -669,10 +670,9 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 			.entry = e,
 			.spec = &f->spec,
 			.stats = stats,
-			.vm = &vm,
+			.vm = dirty,
 			.rm = rm,
 			.probe = use_probe ? &probe : NULL,
-			.probe_ctx = use_probe ? &probe_ctx : NULL,
 			.scanned = validate ? &scanned : NULL,
 			.sparse_tids = sparse_tids,
 			.sparse_ntids = sparse_ntids,
@@ -683,25 +683,19 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 		sift_vacuum_delay_point();
 		if (use_probe)
 		{
-			MemoryContext p_old;
-
 			if (probe_ctx.nslots >= probe_ctx.cap)
 			{
 				MemoryContextSwitchTo(old);
-				sift_heap_probe_flush(&probe, apply_probe_dead, &probe_ctx);
+				sift_heap_probe_flush(&probe);
 				MemoryContextReset(probe_cx);
-				p_old = MemoryContextSwitchTo(probe_cx);
 				probe_ctx.cap = Min(mr.n - i, (int) PG_UINT16_MAX);
 				/* check-memory: allow bounded by Min(mr.n, PG_UINT16_MAX) partitions per batch */
-				probe_ctx.slots = palloc((Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
+				probe_ctx.slots = MemoryContextAlloc(probe_cx, (Size) probe_ctx.cap * sizeof(SiftPartitionEntry));
 				probe_ctx.nslots = 0;
 				MemoryContextSwitchTo(partition_cx);
 			}
-			p_old = MemoryContextSwitchTo(probe_cx);
-			part_slot = (uint16) probe_ctx.nslots++;
-			probe_ctx.slots[part_slot] = *e;
-			MemoryContextSwitchTo(p_old);
-			dead.part_slot = part_slot;
+			dead.part_slot = (uint16) probe_ctx.nslots++;
+			probe_ctx.slots[dead.part_slot] = *e;
 		}
 		{
 			SiftPartTailView tv;
@@ -727,7 +721,7 @@ probe_index_parts(Relation rel, Relation heap, IndexBulkDeleteResult *stats, Ind
 	}
 	if (use_probe)
 	{
-		sift_heap_probe_flush(&probe, apply_probe_dead, &probe_ctx);
+		sift_heap_probe_flush(&probe);
 		sift_heap_probe_end(&probe);
 		MemoryContextDelete(probe_cx);
 	}
@@ -747,7 +741,7 @@ sift_f2_track_probe_heap(Relation rel, Relation heap)
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		probe_index_parts(rel, heap, &stats, NULL, NULL, true, false, true);
+		probe_index_parts(rel, heap, &stats, NULL, NULL, false, true);
 	}
 	PG_FINALLY();
 	{
@@ -886,7 +880,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		/* CIC and RIC hold ShareUpdateExclusiveLock, so VACUUM cannot mark pages
 		 * with untracked deletes all-visible during the build. */
 		probe_index_parts(rel, info->heaprel, stats, custom ? NULL : callback, callback_state,
-						  info->report_progress && !custom, info->report_progress, false);
+						  info->report_progress, false);
 		sift_f2_trace_step(1, 0);
 		if (info->report_progress)
 		{

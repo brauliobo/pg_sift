@@ -124,7 +124,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
 | granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2 | `4,294,967,295 (~4 GiB) bytes` | granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned | — | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_OFF` |
 | offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
-| validation TID batch and sort workspace before flushing in heap block order | `1,073,741,823 (~1024 MiB) bytes` | a full batch flushes in heap block order and continues | `maintenance_work_mem` | `col/f2/heap_probe.c` |
+| validation TID batch read from the heap-ordered sort | `1,073,741,823 (~1024 MiB) bytes` | a heap page shared by consecutive batches is read once | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 | validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 | scopes declared on one sift_col index | `4 scopes` | CREATE INDEX or ALTER INDEX rejected | `scope option` | `col/api/meta.h` `SIFT_SCOPE_MAX` |
 | largest k parameter of a KLL quantile sketch in sketches option | `1,024 parameter k` | CREATE INDEX or ALTER INDEX rejected | `sketches option` | `col/kll.h` `SIFT_KLL_K_MAX` |

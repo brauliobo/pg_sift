@@ -72,7 +72,7 @@ vis_build(AggVisMap *m, Relation heap)
 	if (m->built)
 		return;
 	old = MemoryContextSwitchTo(m->cx);
-	sift_vm_dirty_build(&m->dirty, heap, false);
+	sift_vm_dirty_build(&m->dirty, heap);
 	MemoryContextSwitchTo(old);
 	m->built = true;
 }

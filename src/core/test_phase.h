@@ -71,6 +71,7 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_BM25_MERGE_PROGRESS, 57)	/* a bm25 build reported the progress of a merge of runs */ \
 	X(SIFT_TEST_PHASE_BM25_MERGE_DONE, 58)	/* a bm25 build finished a merge of runs */ \
 	X(SIFT_TEST_PHASE_BM25_SCAN_DONE, 59)	/* a bm25 build finished its scan */ \
+	X(SIFT_F2_GATE_CIC_PROBE, 60)	/* a concurrent validation has its candidates and has not probed the heap for them */ \
 	X(SIFT_F2_GATE_COMPACT_ROWS, 61) \
 	X(SIFT_F2_GATE_HOT_FLUSH, 62)	/* a hot-dir flush sealed the new directory and released the partition lock while holding the slab-flush lock */ \
 	X(SIFT_F2_GATE_DEL_FINISH, 63)	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */ \

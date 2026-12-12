@@ -20,6 +20,12 @@ typedef struct SiftVmDirtySet
 	bool		all_dirty;
 } SiftVmDirtySet;
 
+static inline bool
+sift_vm_dirty_contains(const SiftVmDirtySet *ds, BlockNumber blk)
+{
+	return ds->all_dirty || blk >= ds->nheap_blocks || (ds->blocks[blk / 64] & (UINT64CONST(1) << (blk % 64))) != 0;
+}
+
 /* 2 bits for each heap block in the map: bit 0 all-visible, bit 1 all-frozen; one 64-bit word is 32 blocks */
 #define SIFT_VM_BLOCKS_PER_WORD		32
 #define SIFT_VM_ALL_VISIBLE_BITS	UINT64CONST(0x5555555555555555)
@@ -54,8 +60,11 @@ extern bool sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber l
 #define SIFT_VM_MAPSIZE (BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
 #define SIFT_VM_BLOCKS_PER_PAGE ((BlockNumber) (SIFT_VM_MAPSIZE * 8 / BITS_PER_HEAPBLOCK))
 
-/* The set of the heap the vacuum is of; the set that skips nothing for a relation of another access method or a concurrent build's validation (report_progress) */
-extern void sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating);
+/* The set of the heap the vacuum is of; the set that skips nothing for a relation of another access method */
+extern void sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap);
+#ifdef SIFT_TESTING
+extern uint64 sift_vm_page_reads;
+#endif
 #endif
 
 #endif							/* SIFT_COL_F2_VAC_VM_H */

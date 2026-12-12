@@ -11,12 +11,13 @@
 #include "utils/rel.h"
 
 #include "col/f2/del/pend.h"
+#include "col/f2/vacuum/vm.h"
 #include "core/granule_rows.h"
 
 /* A validation probe candidate: the address of an index entry and the partition of the batch that holds it, whose delete resolves the address against the partition's current parts */
 typedef struct SiftProbeEntry
 {
-	uint64		tid;			/* (blk << 16) | offnum — radix sort key */
+	uint64		tid;			/* (blk << 16) | offnum */
 	uint16		part_slot;		/* partition slot in current batch */
 } SiftProbeEntry;
 
@@ -35,15 +36,18 @@ typedef struct SiftHeapProbe
 	TransactionId oldest;
 	MemoryContext cx;
 	BlockNumber vm_heap_blocks;
-	BlockNumber cached_blocks;
-	uint8	   *visible;
+	SiftVmDirtySet vm;
 	SiftProbeEntry *entries;
 	struct Tuplesortstate *ordered;
+	uint64	   *packed;
+	int			npacked;
+	int			max_packed;
+	SiftHeapProbeDeadBatch apply;
+	void	   *apply_arg;
 	bool		ordered_pending;
-	int			nentries;
 	int			max_entries;
 #ifdef SIFT_TESTING
-	uint64		vm_pages;
+	uint64		vm_pages_start;
 	uint64		heap_pages;
 	uint64		batches;
 	uint64		tids_offered;
@@ -71,9 +75,9 @@ extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 
 extern bool sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del);
-extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible);
+extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible, SiftHeapProbeDeadBatch apply, void *arg);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);
-extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg);
-extern void sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg);
+extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot);
+extern void sift_heap_probe_flush(SiftHeapProbe *pr);
 
 #endif							/* SIFT_COL_F2_HEAP_PROBE_H */

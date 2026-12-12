@@ -53,7 +53,7 @@ VACUUM (FREEZE) facts;
 DELETE FROM facts WHERE id BETWEEN 1 AND 80;
 UPDATE facts SET payload = 'hot-' || id WHERE id BETWEEN 81 AND 160;
 UPDATE facts SET entity_id = entity_id + 1000 WHERE id BETWEEN 161 AND 240;
--- 1a. Single-batch global ReadStream probe with VM cache overflow (each dirty heap block read at most once across all parts).
+-- 1a. Global ReadStream probe with VM cache overflow (each dirty heap block read at most once across all parts).
 SET maintenance_work_mem = '4MB';
 SET sift.test_limits = 'f2_granule_rows=512,probe_vm_bytes=8';
 SELECT (probe_stats(true)).batches >= 0 AS stats_reset;
@@ -87,17 +87,17 @@ SELECT (probe_stats(true)).batches >= 0 AS stats_reset;
 
 CREATE INDEX CONCURRENTLY facts_cic_idx ON facts USING sift_col (id, entity_id, event_date, payload)
 	WITH (key_order = 'entity_id, id', track_changes = 'off');
-SELECT batches >= 3 AS multi_batch,
+\pset format unaligned
+SELECT batches = 1 AS one_ordered_pass,
 	   vm_overflow_skips > 0 AS vm_overflow,
 	   tids_vm_skipped >= (tids_offered * 85) / 100 AS vm_mostly_skipped,
 	   heap_pages_read > 0 AND heap_pages_read < tids_probed AS heap_pages_deduped,
 	   tids_vm_skipped + tids_probed = tids_offered AS accounting_exact
 FROM probe_stats(true);
- multi_batch | vm_overflow | vm_mostly_skipped | heap_pages_deduped | accounting_exact 
--------------+-------------+-------------------+--------------------+------------------
- t           | t           | t                 | t                  | t
+one_ordered_pass|vm_overflow|vm_mostly_skipped|heap_pages_deduped|accounting_exact
+t|t|t|t|t
 (1 row)
-
+\pset format aligned
 SELECT indisvalid FROM pg_index WHERE indexrelid = 'facts_cic_idx'::regclass;
  indisvalid 
 ------------

@@ -15,7 +15,6 @@
 #include "storage/bufmgr.h"
 #include "storage/procarray.h"
 #include "storage/read_stream.h"
-#include "storage/smgr.h"
 #include "utils/tuplesort.h"
 #ifdef SIFT_TESTING
 #include "funcapi.h"
@@ -27,7 +26,7 @@
 #endif
 
 #include "col/f2/heap_probe.h"
-#include "col/f2/vacuum/vm.h"
+#include "col/f2/vacuum/vm_capture.h"
 #include "core/cmp.h"
 #include "core/compat.h"
 #include "core/limits.h"
@@ -74,95 +73,42 @@ sift_test_f2_probe_stats(PG_FUNCTION_ARGS)
 }
 #endif
 
-#define probe_sort_key(e)	((int64) (e)->tid)
-#define probe_sort_zero(e)	0
-
-static inline bool
-probe_entry_less(const SiftProbeEntry *a, const SiftProbeEntry *b)
-{
-	return a->tid < b->tid;
-}
-
-SIFT_DEFINE_SORT(probe_fallback_sort, SiftProbeEntry, probe_entry_less)
-SIFT_DEFINE_RADIX_SORT(probe_sort_entries, SiftProbeEntry, probe_sort_key, probe_sort_zero, probe_sort_zero, palloc, pfree, probe_fallback_sort)
-
-static uint8
-pack_visible(const uint8 *map)
-{
-	uint16		bits = (map[0] | ((uint16) map[1] << 8)) & 0x5555;
-
-	bits = (bits | (bits >> 1)) & 0x3333;
-	bits = (bits | (bits >> 2)) & 0x0f0f;
-	return (uint8) (bits | (bits >> 4));
-}
-
 /*
- * CIC and RIC hold ShareUpdateExclusiveLock on the heap throughout, so VACUUM cannot remove a pre-trigger dead row and
- * then mark its page all-visible. Writers that can clear a sampled bit already have track_changes.
+ * CIC and RIC hold ShareUpdateExclusiveLock throughout. VACUUM cannot
+ * remove a pre-trigger dead row and then mark its page all-visible.
  */
 static void
 load_visible(SiftHeapProbe *pr)
 {
-	Relation	heap = pr->heap;
-	SMgrRelation smgr = RelationGetSmgr(heap);
 	Size		budget = (Size) sift_limit_or(probe_vm_bytes, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1), MaxAllocSize));
-	BlockNumber nvm;
-	Size		bytes;
-	BufferAccessStrategy bas;
+	BlockNumber limit = (BlockNumber) Min((uint64) budget * 8, MaxBlockNumber);
 
-	if (!smgrexists(smgr, VISIBILITYMAP_FORKNUM))
-		return;
-	nvm = smgrnblocks(smgr, VISIBILITYMAP_FORKNUM);
-	pr->vm_heap_blocks = Min(RelationGetNumberOfBlocks(heap), (uint64) nvm * SIFT_VM_BLOCKS_PER_PAGE);
-	pr->cached_blocks = (BlockNumber) Min((uint64) pr->vm_heap_blocks, (uint64) budget * 8);
-	bytes = ((Size) pr->cached_blocks + 7) / 8;
-	if (bytes == 0)
-		return;
-	/* check-memory: allow bounded by probe_vm_bytes (at most maint_mem / 8) */
-	pr->visible = palloc(bytes);
-	bas = GetAccessStrategy(BAS_BULKREAD);
-	for (Size pos = 0; pos < bytes;)
-	{
-		Buffer		buf = ReadBufferExtended(heap, VISIBILITYMAP_FORKNUM, (BlockNumber) (pos / (SIFT_VM_MAPSIZE / 2)), RBM_ZERO_ON_ERROR, bas);
-		Size		n = Min(bytes - pos, SIFT_VM_MAPSIZE / 2);
-		const uint8 *map = (const uint8 *) PageGetContents(BufferGetPage(buf));
-
-		CHECK_FOR_INTERRUPTS();
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		for (Size i = 0; i < n; i++)
-			pr->visible[pos + i] = pack_visible(&map[2 * i]);
-		UnlockReleaseBuffer(buf);
-		pos += n;
-#ifdef SIFT_TESTING
-		pr->vm_pages++;
-#endif
-	}
-	if (bas != NULL)
-		FreeAccessStrategy(bas);
+	pr->vm_heap_blocks = sift_vm_dirty_capture(&pr->vm, pr->heap, SIFT_VALIDATION_VM_FLAG, limit);
 }
 
 void
-sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible)
+sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible, SiftHeapProbeDeadBatch apply, void *arg)
 {
-	Size		counters = ((Size) 1 << SIFT_RADIX_MAX_DIGIT) * sizeof(uint32);
-	Size		derived = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), (Size) MaxAllocSize - counters);
+	Size		derived = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), (Size) MaxAllocSize);
 	Size		budget = (Size) sift_limit_or(probe_batch_bytes, derived);
-	int			max_entries;
-
-	if (budget > counters + 2 * sizeof(SiftProbeEntry))
-		max_entries = (int) Min((budget - counters) / (2 * sizeof(SiftProbeEntry)), (Size) MaxAllocSize / sizeof(SiftProbeEntry));
-	else
-		max_entries = (int) Max(1, budget / (2 * sizeof(SiftProbeEntry)));
 
 	*pr = (SiftHeapProbe) {
 		.heap = heap,
 		.sift_table = sift_tbl_is_table(heap),
 		.oldest = GetOldestNonRemovableTransactionId(heap),
 		.cx = CurrentMemoryContext,
-		.max_entries = max_entries,
+		.vm = {.all_dirty = true},
+		.max_entries = (int) Max(1, budget / sizeof(SiftProbeEntry)),
+		.apply = apply,
+		.apply_arg = arg,
 	};
+#ifdef SIFT_TESTING
+	pr->vm_pages_start = sift_vm_page_reads;
+#endif
 	if (skip_visible && !pr->sift_table)
 		load_visible(pr);
+	if (skip_visible)
+		pr->max_packed = (int) (Max(derived / 4, Min(derived, (Size) 256 * 1024)) / sizeof(uint64));
 	else
 		pr->ordered = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false,
 											Max(64, (int) (derived / 1024)), NULL, TUPLESORT_NONE);
@@ -171,13 +117,15 @@ sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible)
 void
 sift_heap_probe_end(SiftHeapProbe *pr)
 {
-	Size		freed = 0;
+	Size		freed = ((Size) pr->vm.nheap_blocks + 7) / 8;
 
 #ifdef SIFT_TESTING
+	uint64		vm_pages = sift_vm_page_reads - pr->vm_pages_start;
+
 	if (sift_test_build_gate)
 		elog(DEBUG1, "sift validation probe: " UINT64_FORMAT " VM pages, " UINT64_FORMAT " heap pages, " UINT64_FORMAT " batches",
-			 pr->vm_pages, pr->heap_pages, pr->batches);
-	last_probe_stats.vm_pages_read += pr->vm_pages;
+			 vm_pages, pr->heap_pages, pr->batches);
+	last_probe_stats.vm_pages_read += vm_pages;
 	last_probe_stats.heap_pages_read += pr->heap_pages;
 	last_probe_stats.batches += pr->batches;
 	last_probe_stats.tids_offered += pr->tids_offered;
@@ -186,13 +134,14 @@ sift_heap_probe_end(SiftHeapProbe *pr)
 	last_probe_stats.dead_found += pr->dead_found;
 	last_probe_stats.vm_cache_overflow_skips += pr->vm_overflow_skips;
 #endif
-	if (pr->visible != NULL)
-	{
-		pfree(pr->visible);
-		freed += ((Size) pr->cached_blocks + 7) / 8;
-	}
+	sift_vm_dirty_free(&pr->vm);
 	if (pr->ordered != NULL)
 		tuplesort_end(pr->ordered);
+	if (pr->packed != NULL)
+	{
+		pfree(pr->packed);
+		freed += (Size) pr->max_packed * sizeof(*pr->packed);
+	}
 	if (pr->entries != NULL)
 	{
 		pfree(pr->entries);
@@ -307,44 +256,6 @@ probe_stream_next(ReadStream *stream, void *cb_data, void *per_buf_data)
 	}
 }
 
-/* Filter out blocks beyond the VM cache that the heap visibility map reports all-visible before starting batched AIO. */
-static int
-filter_vm_overflow(SiftHeapProbe *pr, int n)
-{
-	Buffer		vm = InvalidBuffer;
-	int			out = 0;
-
-	if (pr->sift_table || pr->cached_blocks >= pr->vm_heap_blocks)
-		return n;
-	for (int i = 0, end; i < n; i = end)
-	{
-		BlockNumber blk = (BlockNumber) (pr->entries[i].tid >> 16);
-
-		CHECK_FOR_INTERRUPTS();
-		for (end = i + 1; end < n && (BlockNumber) (pr->entries[end].tid >> 16) == blk; end++)
-			;
-		if (blk >= pr->cached_blocks && blk < pr->vm_heap_blocks &&
-			(visibilitymap_get_status(pr->heap, blk, &vm) & VISIBILITYMAP_ALL_VISIBLE) != 0)
-		{
-#ifdef SIFT_TESTING
-			pr->vm_overflow_skips += (uint64) (end - i);
-			pr->tids_vm_skipped += (uint64) (end - i);
-#endif
-			continue;
-		}
-		if (out != i)
-		{
-			for (int k = i; k < end; k++)
-				pr->entries[out++] = pr->entries[k];
-		}
-		else
-			out += end - i;
-	}
-	if (BufferIsValid(vm))
-		ReleaseBuffer(vm);
-	return out;
-}
-
 typedef struct ProbeXid
 {
 	bool		found;
@@ -430,13 +341,13 @@ probe_read_rows(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void 
 #ifdef SIFT_TESTING
 				pr->dead_found++;
 #endif
+				if (nhits == hit_max)
+				{
+					apply(arg, hits, nhits);
+					nhits = 0;
+				}
 			}
 		i = next;
-		if (nhits >= hit_max)
-		{
-			apply(arg, hits, nhits);
-			nhits = 0;
-		}
 	}
 	if (nhits > 0)
 		apply(arg, hits, nhits);
@@ -444,41 +355,56 @@ probe_read_rows(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void 
 		pfree(hits);
 }
 
-static void
-probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, void *arg)
+/* A block may straddle multiple input batches. Keep its pin until its last candidate. */
+static Buffer
+probe_read_sorted(SiftHeapProbe *pr, int keep, Buffer boundary, BlockNumber next_block, SiftHeapProbeDeadBatch apply, void *arg)
 {
 	ProbeStreamState st;
-	BufferAccessStrategy bas;
-	ReadStream *rs;
-	int			hit_max;
+	BufferAccessStrategy bas = NULL;
+	ReadStream *rs = NULL;
+	int			hit_max,
+				carried = 0;
 	SiftProbeDeadHit *hits = NULL;
 	int			nhits = 0,
 				cap = 0;
 
-	if (keep == 0)
-		return;
 	if (pr->sift_table)
 	{
 		SIFT_TEST_GATE(sift_test_build_gate, 21);
 		probe_read_rows(pr, keep, apply, arg);
-		return;
+		return InvalidBuffer;
 	}
 	st = (ProbeStreamState) {.entries = pr->entries,.n = keep,.pos = 0};
-	bas = GetAccessStrategy(BAS_BULKREAD);
-	rs = PROBE_IO_STREAM_ON
-		? read_stream_begin_relation(READ_STREAM_MAINTENANCE | SIFT_READ_STREAM_BATCHING,
-									 bas, pr->heap, MAIN_FORKNUM,
-									 probe_stream_next, &st, sizeof(ProbeSpan))
-		: NULL;
+	/* The stream starts after the carried page. */
+	if (BufferIsValid(boundary))
+	{
+		(void) probe_stream_next(NULL, &st, NULL);
+		carried = st.pos;
+	}
+	if (st.pos < st.n)
+	{
+		bas = GetAccessStrategy(BAS_BULKREAD);
+		if (PROBE_IO_STREAM_ON)
+			rs = read_stream_begin_relation(READ_STREAM_MAINTENANCE | SIFT_READ_STREAM_BATCHING,
+											bas, pr->heap, MAIN_FORKNUM, probe_stream_next, &st, sizeof(ProbeSpan));
+	}
 	hit_max = (int) Max(64, Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1) / sizeof(SiftProbeDeadHit),
 								MaxAllocSize / sizeof(SiftProbeDeadHit)));
 	for (;;)
 	{
 		Buffer		buf;
 		ProbeSpan	span = {0};
+		bool		carried_page = carried != 0;
 
 		CHECK_FOR_INTERRUPTS();
-		if (rs != NULL)
+		if (carried_page)
+		{
+			buf = boundary;
+			boundary = InvalidBuffer;
+			span.count = carried;
+			carried = 0;
+		}
+		else if (rs != NULL)
 		{
 			void	   *per_buf = NULL;
 
@@ -496,7 +422,8 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 			buf = ReadBufferExtended(pr->heap, MAIN_FORKNUM, blk, RBM_NORMAL, bas);
 		}
 #ifdef SIFT_TESTING
-		pr->heap_pages++;
+		if (!carried_page)
+			pr->heap_pages++;
 #endif
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
 		for (int i = span.start; i < span.start + span.count;)
@@ -525,6 +452,13 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 						.part_slot = pr->entries[j].part_slot,
 						.rec = rec,
 					};
+					if (nhits == hit_max)
+					{
+						LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+						apply(arg, hits, nhits);
+						LockBuffer(buf, BUFFER_LOCK_SHARE);
+						nhits = 0;
+					}
 #ifdef SIFT_TESTING
 					pr->dead_found++;
 #endif
@@ -532,12 +466,11 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 			}
 			i = next;
 		}
-		UnlockReleaseBuffer(buf);
-		if (nhits >= hit_max)
-		{
-			apply(arg, hits, nhits);
-			nhits = 0;
-		}
+		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+		if (BufferGetBlockNumber(buf) == next_block)
+			boundary = buf;
+		else
+			ReleaseBuffer(buf);
 	}
 	if (rs != NULL)
 		read_stream_end(rs);
@@ -547,6 +480,7 @@ probe_read_sorted(SiftHeapProbe *pr, int keep, SiftHeapProbeDeadBatch apply, voi
 		apply(arg, hits, nhits);
 	if (hits != NULL)
 		pfree(hits);
+	return boundary;
 }
 
 static void
@@ -559,78 +493,110 @@ reserve_probe_entries(SiftHeapProbe *pr)
 	}
 }
 
-/* A full seal reads the index's whole TID stream in heap-page order, including when the sort spills. */
-static void
-probe_ordered(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg)
+static bool
+next_packed(SiftHeapProbe *pr, int *pos, uint64 *packed)
 {
 	Datum		d;
 	bool		isnull;
-	int			n = 0;
 
-	reserve_probe_entries(pr);
-	tuplesort_performsort(pr->ordered);
-	while (tuplesort_getdatum(pr->ordered, true, false, &d, &isnull, NULL))
+	if (pr->ordered != NULL)
 	{
-		const uint64 packed = (uint64) DatumGetInt64(d) ^ (UINT64CONST(1) << 63);
-
-		pr->entries[n++] = (SiftProbeEntry) {.tid = packed >> 16,.part_slot = (uint16) packed};
-		if (n == pr->max_entries)
-		{
-			probe_read_sorted(pr, n, apply, arg);
-			n = 0;
-		}
+		if (!tuplesort_getdatum(pr->ordered, true, false, &d, &isnull, NULL))
+			return false;
+		*packed = (uint64) DatumGetInt64(d) ^ (UINT64CONST(1) << 63);
+		return true;
 	}
-	probe_read_sorted(pr, n, apply, arg);
-	tuplesort_reset(pr->ordered);
-	pr->ordered_pending = false;
+	if (*pos == pr->npacked)
+		return false;
+	*packed = pr->packed[(*pos)++];
+	return true;
 }
 
 void
-sift_heap_probe_flush(SiftHeapProbe *pr, SiftHeapProbeDeadBatch apply, void *arg)
+sift_heap_probe_flush(SiftHeapProbe *pr)
 {
-	if (pr->nentries == 0 && !pr->ordered_pending)
+	int			pos = 0,
+				n = 0;
+	uint64		packed;
+	Buffer		boundary = InvalidBuffer;
+	Buffer		vm = InvalidBuffer;
+	BlockNumber last_block = InvalidBlockNumber;
+	bool		visible = false;
+
+	if (!pr->ordered_pending)
 		return;
 #ifdef SIFT_TESTING
 	pr->batches++;
 #endif
-	if (pr->ordered_pending)
-		probe_ordered(pr, apply, arg);
+	reserve_probe_entries(pr);
+	if (pr->ordered != NULL)
+		tuplesort_performsort(pr->ordered);
 	else
+		sift_sort_u64(pr->packed, pr->npacked);
+	while (next_packed(pr, &pos, &packed))
 	{
-		probe_sort_entries(pr->entries, pr->nentries);
-		probe_read_sorted(pr, filter_vm_overflow(pr, pr->nentries), apply, arg);
-		pr->nentries = 0;
+		const uint64 tid = packed >> 16;
+		BlockNumber blk = (BlockNumber) (tid >> 16);
+
+		CHECK_FOR_INTERRUPTS();
+		if (blk != last_block)
+		{
+			visible = blk >= pr->vm.nheap_blocks && blk < pr->vm_heap_blocks &&
+				(visibilitymap_get_status(pr->heap, blk, &vm) & SIFT_VALIDATION_VM_FLAG) != 0;
+			last_block = blk;
+		}
+		if (visible)
+		{
+#ifdef SIFT_TESTING
+			pr->vm_overflow_skips++;
+			pr->tids_vm_skipped++;
+#endif
+			continue;
+		}
+		if (n == pr->max_entries)
+		{
+			boundary = probe_read_sorted(pr, n, boundary, blk, pr->apply, pr->apply_arg);
+			n = 0;
+		}
+		pr->entries[n++] = (SiftProbeEntry) {.tid = tid,.part_slot = (uint16) packed};
 	}
+	if (n > 0)
+		(void) probe_read_sorted(pr, n, boundary, InvalidBlockNumber, pr->apply, pr->apply_arg);
+	if (BufferIsValid(vm))
+		ReleaseBuffer(vm);
+	if (pr->ordered != NULL)
+		tuplesort_reset(pr->ordered);
+	pr->npacked = 0;
+	pr->ordered_pending = false;
 }
 
 void
-sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot, SiftHeapProbeDeadBatch apply, void *arg)
+sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot)
 {
-	BlockNumber blk = (BlockNumber) (tid >> 16);
+	const uint64 packed = (tid << 16) | part_slot;
 
 #ifdef SIFT_TESTING
 	pr->tids_offered++;
 #endif
-	if (!pr->sift_table && blk < pr->cached_blocks && (pr->visible[blk / 8] & (1U << (blk % 8))) != 0)
+	if (!sift_vm_dirty_contains(&pr->vm, (BlockNumber) (tid >> 16)))
 	{
 #ifdef SIFT_TESTING
 		pr->tids_vm_skipped++;
 #endif
 		return;
 	}
+	pr->ordered_pending = true;
 	if (pr->ordered != NULL)
-	{
-		const uint64 packed = (tid << 16) | part_slot;
-
 		tuplesort_putdatum(pr->ordered, Int64GetDatum((int64) (packed ^ (UINT64CONST(1) << 63))), false);
-		pr->ordered_pending = true;
-		return;
+	else
+	{
+		if (pr->packed == NULL)
+		{
+			/* check-memory: allow the bounded in-memory validation sort */
+			pr->packed = MemoryContextAlloc(pr->cx, (Size) pr->max_packed * sizeof(*pr->packed));
+		}
+		pr->packed[pr->npacked++] = packed;
+		if (pr->npacked == pr->max_packed)
+			sift_heap_probe_flush(pr);
 	}
-	reserve_probe_entries(pr);
-	pr->entries[pr->nentries++] = (SiftProbeEntry) {
-		.tid = tid,
-		.part_slot = part_slot,
-	};
-	if (pr->nentries == pr->max_entries)
-		sift_heap_probe_flush(pr, apply, arg);
 }

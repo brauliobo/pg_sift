@@ -145,40 +145,45 @@ sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumb
 #include "storage/smgr.h"
 #include "port/pg_bswap.h"
 
+#ifdef SIFT_TESTING
+uint64 sift_vm_page_reads;
+#endif
+
 static void
 give_up(SiftVmDirtySet *ds)
 {
 	*ds = (SiftVmDirtySet) {.all_dirty = true};
 }
 
-void
-sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag)
+BlockNumber
+sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag, BlockNumber limit)
 {
 	BlockNumber nblocks;
 	BlockNumber nvm;
 	uint64		words[BLCKSZ / sizeof(uint64)];
 
-	if (heap == NULL || heap->rd_rel->relam != HEAP_TABLE_AM_OID || vm_flag == 0)
+	if (heap == NULL || heap->rd_rel->relam != HEAP_TABLE_AM_OID)
 	{
 		give_up(ds);
-		return;
+		return 0;
 	}
 	nblocks = RelationGetNumberOfBlocks(heap);
 	nvm = smgrexists(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) : 0;
 	if (nvm == 0)
 	{
 		give_up(ds);
-		return;
+		return 0;
 	}
-	sift_vm_dirty_init(ds, nblocks);
-	for (BlockNumber m = 0; (uint64) m * SIFT_VM_BLOCKS_PER_PAGE < nblocks; m++)
+	limit = Min(limit, nblocks);
+	sift_vm_dirty_init(ds, limit);
+	for (BlockNumber m = 0; (uint64) m * SIFT_VM_BLOCKS_PER_PAGE < limit; m++)
 	{
 		BlockNumber base = m * SIFT_VM_BLOCKS_PER_PAGE;
 		int			nwords = SIFT_VM_MAPSIZE / sizeof(uint64);
 
 		if (m >= nvm)
 		{
-			for (uint32 w = base / 64; w < VM_WORDS(nblocks); w++)
+			for (uint32 w = base / 64; w < VM_WORDS(limit); w++)
 				add_bits(ds, w, UINT64_MAX << (w == base / 64 ? base % 64 : 0));
 			break;
 		}
@@ -189,6 +194,9 @@ sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag)
 			memset(words, 0, sizeof(words));
 			memcpy(words, PageGetContents(BufferGetPage(buf)), SIFT_VM_MAPSIZE);
 			UnlockReleaseBuffer(buf);
+#ifdef SIFT_TESTING
+			sift_vm_page_reads++;
+#endif
 		}
 #ifdef WORDS_BIGENDIAN
 		for (int w = 0; w < nwords; w++)
@@ -199,11 +207,12 @@ sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag)
 				words[w] >>= 1;
 		sift_vm_dirty_scan_words(ds, base, words, nwords);
 	}
+	return (BlockNumber) Min(nblocks, (uint64) nvm * SIFT_VM_BLOCKS_PER_PAGE);
 }
 
 void
-sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap, bool validating)
+sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap)
 {
-	sift_vm_dirty_capture(ds, heap, validating ? 0 : VISIBILITYMAP_ALL_VISIBLE);
+	(void) sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, MaxBlockNumber);
 }
 #endif
