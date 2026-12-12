@@ -98,8 +98,6 @@ ak_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint6
 				lmx = _mm512_setzero_si512();
 	int64		hlo = INT64_MAX,
 				hhi = INT64_MIN;
-	uint64		llo = UINT64_MAX,
-				lhi = 0;
 	int			i = 0;
 
 	if (!ak_any_row(mask, n))
@@ -116,12 +114,7 @@ ak_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint6
 	}
 	hlo = Min(hlo, _mm512_reduce_min_epi64(hmn));
 	hhi = Max(hhi, _mm512_reduce_max_epi64(hmx));
-	for (int r = i; r < n; r++)
-		if (!mask || ROWBIT(mask, r))
-		{
-			hlo = Min(hlo, v[r].hi);
-			hhi = Max(hhi, v[r].hi);
-		}
+	ak_minmax_rest_i128_hi(&hlo, &hhi, v, mask, i, n);
 	{
 		const __m512i vlo = SET64(hlo),
 					vhi = SET64(hhi);
@@ -138,21 +131,7 @@ ak_minmax_i128_avx512(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint6
 			lmx = _mm512_mask_max_epu64(lmx, k & _mm512_cmpeq_epi64_mask(hi, vhi), lmx, lo);
 		}
 	}
-	llo = Min(llo, (uint64) _mm512_reduce_min_epu64(lmn));
-	lhi = Max(lhi, (uint64) _mm512_reduce_max_epu64(lmx));
-	for (int r = i; r < n; r++)
-		if (!mask || ROWBIT(mask, r))
-		{
-			if (v[r].hi == hlo)
-				llo = Min(llo, v[r].lo);
-			if (v[r].hi == hhi)
-				lhi = Max(lhi, v[r].lo);
-		}
-	mn->lo = llo;
-	mn->hi = hlo;
-	mx->lo = lhi;
-	mx->hi = hhi;
-	return true;
+	return ak_minmax_rest_i128_lo(mn, mx, _mm512_reduce_min_epu64(lmn), _mm512_reduce_max_epu64(lmx), hlo, hhi, v, mask, i, n);
 }
 
 /* ---- per group accumulation ---- */

@@ -371,6 +371,38 @@ ak_minmax_rest_64(int64 *mn, int64 *mx, int64 a, int64 b, const void *v, const u
 	return true;
 }
 
+/* The high halves of the rows [i, n) of v (after the vector lanes, which found *mn and *mx) folded into the minimum *mn and the maximum *mx */
+static inline void
+ak_minmax_rest_i128_hi(int64 *mn, int64 *mx, const SiftI128 *v, const uint64 *mask, int i, uint16 n)
+{
+	for (; i < n; i++)
+		if (!mask || AK_ROWBIT(mask, i))
+		{
+			*mn = Min(*mn, v[i].hi);
+			*mx = Max(*mx, v[i].hi);
+		}
+}
+
+/* As ak_minmax_rest_i32 for the low halves of the rows [i, n) of v whose high half is the minimum hlo or the maximum hhi */
+static inline bool
+ak_minmax_rest_i128_lo(SiftI128 *mn, SiftI128 *mx, uint64 a, uint64 b, int64 hlo, int64 hhi, const SiftI128 *v, const uint64 *mask, int i,
+					   uint16 n)
+{
+	for (; i < n; i++)
+		if (!mask || AK_ROWBIT(mask, i))
+		{
+			if (v[i].hi == hlo)
+				a = Min(a, v[i].lo);
+			if (v[i].hi == hhi)
+				b = Max(b, v[i].lo);
+		}
+	mn->lo = a;
+	mn->hi = hlo;
+	mx->lo = b;
+	mx->hi = hhi;
+	return true;
+}
+
 /* ---- the update of one group by one row, the specification of the grouped slots (the vector levels use it for the rows they do not vectorize) ---- */
 
 static inline void

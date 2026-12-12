@@ -158,12 +158,7 @@ ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 
 		hmx = MAX64(hmx, _mm256_blendv_epi8(SET64(INT64_MIN), hi, m));
 	}
 	lanes_minmax64(&hlo, &hhi, hmn, hmx);
-	for (int r = i; r < n; r++)
-		if (!mask || AK_ROWBIT(mask, r))
-		{
-			hlo = Min(hlo, v[r].hi);
-			hhi = Max(hhi, v[r].hi);
-		}
+	ak_minmax_rest_i128_hi(&hlo, &hhi, v, mask, i, n);
 	{
 		const __m256i vlo = SET64(hlo),
 					vhi = SET64(hhi);
@@ -181,24 +176,7 @@ ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 
 		}
 	}
 	lanes_minmax64(&llo, &lhi, lmn, lmx);
-	{
-		uint64		ulo = (uint64) llo ^ (uint64) SIGN64,
-					uhi = (uint64) lhi ^ (uint64) SIGN64;
-
-		for (int r = i; r < n; r++)
-			if (!mask || AK_ROWBIT(mask, r))
-			{
-				if (v[r].hi == hlo)
-					ulo = Min(ulo, v[r].lo);
-				if (v[r].hi == hhi)
-					uhi = Max(uhi, v[r].lo);
-			}
-		mn->lo = ulo;
-		mn->hi = hlo;
-		mx->lo = uhi;
-		mx->hi = hhi;
-	}
-	return true;
+	return ak_minmax_rest_i128_lo(mn, mx, (uint64) llo ^ (uint64) SIGN64, (uint64) lhi ^ (uint64) SIGN64, hlo, hhi, v, mask, i, n);
 }
 
 #endif							/* __x86_64__ */
