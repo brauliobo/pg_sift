@@ -24,6 +24,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "table/f2/col_delta/dir.h"
+#include "core/cmp.h"
 
 static const char *const BLOCK_LABELS[SIFT_NBLK_KINDS] = {
 	[SIFT_BLK_META] = "metapage",
@@ -161,15 +162,6 @@ record_packed(SiftF2BlockWalk *w, BlockNumber blk)
 	w->packed[w->npacked++] = blk;
 }
 
-static int
-blk_cmp(const void *a, const void *b)
-{
-	BlockNumber x = *(const BlockNumber *) a,
-				y = *(const BlockNumber *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 static void
 flush_packed(SiftF2BlockWalk *w)
 {
@@ -178,7 +170,7 @@ flush_packed(SiftF2BlockWalk *w)
 	if (w->npacked == 0)
 		return;
 	if (w->npacked > 1)
-		qsort(w->packed, w->npacked, sizeof(BlockNumber), blk_cmp);
+		qsort(w->packed, w->npacked, sizeof(BlockNumber), sift_cmp_u32);
 	for (Size i = 0; i < w->npacked; i++)
 		if (n == 0 || w->packed[n - 1] != w->packed[i])
 			w->packed[n++] = w->packed[i];

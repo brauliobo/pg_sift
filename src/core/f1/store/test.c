@@ -28,6 +28,7 @@
 #include "core/maint/maint.h"
 #include "core/f1/dirchain/dirchain.h"
 #include "core/test_guc.h"
+#include "core/cmp.h"
 
 #ifdef SIFT_TESTING
 
@@ -340,15 +341,6 @@ ahead_next(void *arg, uint64 *off, uint64 *len)
 	return true;
 }
 
-static int
-ahead_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 /* Pieces here and there, read in the order they are read ahead from: the stream starts with the first (a reader that has not missed yet starts none) and every byte read matches */
 static uint64
 read_ahead(SiftStreamReader *sr, const TestSeg *seg)
@@ -365,7 +357,7 @@ read_ahead(SiftStreamReader *sr, const TestSeg *seg)
 		return 0;
 	for (int i = 0; i < AHEAD_PIECES; i++)
 		p->off[i] = sift_mix64(rng++) % seg->size;
-	qsort(p->off, AHEAD_PIECES, sizeof(uint64), ahead_cmp);
+	qsort(p->off, AHEAD_PIECES, sizeof(uint64), sift_cmp_u64);
 	for (int i = 0; i < AHEAD_PIECES; i++)
 		p->len[i] = next_piece(&rng, 0, seg->size - p->off[i]);
 	sift_sr_ahead(sr, ahead_next, p, seg->size);

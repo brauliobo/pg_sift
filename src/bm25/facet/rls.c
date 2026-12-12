@@ -23,6 +23,7 @@
 #include "bm25/facet/rls.h"
 #include "core/memtrack.h"
 #include "core/sql/sql.h"
+#include "core/cmp.h"
 
 #define SIFT_FACET_RLS_BATCH	4096	/* matches decided by one statement */
 
@@ -53,15 +54,6 @@ static inline uint64
 pack_tid(const ItemPointerData *tid)
 {
 	return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid);
-}
-
-static int
-cmp_u64(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
 }
 
 SiftFacetRls *
@@ -134,7 +126,7 @@ readable_versions(SiftFacetRls *r, const uint64 *seen, int nfound, int *nreadabl
 		readable[i] = pack_tid(DatumGetItemPointer(d));
 	}
 	SPI_finish();
-	qsort(readable, *nreadable, sizeof(uint64), cmp_u64);
+	qsort(readable, *nreadable, sizeof(uint64), sift_cmp_u64);
 	pfree(elems);
 	pfree(tids);
 	return readable;
@@ -160,7 +152,7 @@ decide_batch(SiftFacetRls *r)
 
 		for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
 			for (uint64 m = r->pages[i].mask[w]; m; m &= m - 1, n++)
-				if (seen[n] != 0 && bsearch(&seen[n], readable, nreadable, sizeof(uint64), cmp_u64) != NULL)
+				if (seen[n] != 0 && bsearch(&seen[n], readable, nreadable, sizeof(uint64), sift_cmp_u64) != NULL)
 				{
 					kept[w] |= UINT64CONST(1) << pg_rightmost_one_pos64(m);
 					any++;

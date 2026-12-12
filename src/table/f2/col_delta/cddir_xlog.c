@@ -20,6 +20,7 @@
 #include "core/xlog.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
+#include "core/cmp.h"
 
 static FullTransactionId
 fxid_min(FullTransactionId a, FullTransactionId b)
@@ -350,15 +351,6 @@ sift_col_delta_load_chain_view(Relation rel, const SiftPartitionEntry *entry, co
 	return true;
 }
 
-static int
-gen_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 uint64 *
 sift_col_delta_sorted_gens(const SiftPartDesc *parts, int nparts)
 {
@@ -366,7 +358,7 @@ sift_col_delta_sorted_gens(const SiftPartDesc *parts, int nparts)
 
 	for (int i = 0; i < nparts; i++)
 		gens[i] = parts[i].part_gen;
-	qsort(gens, nparts, sizeof(uint64), gen_cmp);
+	qsort(gens, nparts, sizeof(uint64), sift_cmp_u64);
 	return gens;
 }
 

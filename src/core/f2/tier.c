@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "core/f2/tier.h"
+#include "core/cmp.h"
 
 #define TDIR(p)		((SiftTierDirPageData *) SiftPageGetData(p))
 

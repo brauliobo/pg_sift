@@ -19,6 +19,7 @@
 #include "core/damage.h"
 #include "core/fmv.h"
 #include "core/memtrack.h"
+#include "core/cmp.h"
 
 /* A posting's slot in its superblock: page * 512 + offset - 1 */
 #define SLOT_BITS		17
@@ -462,19 +463,13 @@ drain_acc(Union *u, SiftKey *keys, uint8 *tf, SiftKey base)
 	return n;
 }
 
-static int
-slot_cmp(const void *a, const void *b)
-{
-	return pg_cmp_u32(*(const uint32 *) a, *(const uint32 *) b);
-}
-
 /* The postings of a sparse superblock sorted by slot and tf, the best tf of a slot last: one pass keeps it */
 static uint32
 sparse_merge(Union *u, SbPostings *b, SiftKey *keys, uint8 *tf, SiftKey base)
 {
 	uint32		n = 0;
 
-	qsort(b->e, b->n, sizeof(uint32), slot_cmp);
+	qsort(b->e, b->n, sizeof(uint32), sift_cmp_u32);
 	for (uint32 j = 0; j < b->n;)
 	{
 		uint32		slot = b->e[j] >> 8;

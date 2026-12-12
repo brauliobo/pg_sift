@@ -18,6 +18,7 @@
 #include "core/page_io.h"
 #include "storage/standby.h"
 #include "utils/timestamp.h"
+#include "core/cmp.h"
 
 #define TDIR(p)		((SiftTierDirPageData *) SiftPageGetData(p))
 #define TINT(p)		((SiftTierDirIntPageData *) SiftPageGetData(p))
@@ -47,15 +48,6 @@ typedef struct TierEditCtx
 	int			created_start;
 	bool		root_shrank;
 } TierEditCtx;
-
-static int
-tier_gen_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
 
 static int
 tier_ref_cmp(const void *a, const void *b)
@@ -671,7 +663,7 @@ prepare_tier_ops(Relation rel, Tree *t, const SiftManifestEdit *e,
 	if (ndrop > 0)
 	{
 		memcpy(drops, e->drop_tier_gens, (Size) ndrop * sizeof(uint64));
-		qsort(drops, (Size) ndrop, sizeof(uint64), tier_gen_cmp);
+		qsort(drops, (Size) ndrop, sizeof(uint64), sift_cmp_u64);
 		for (int i = 1; i < ndrop && why == NULL; i++)
 			if (drops[i - 1] == drops[i])
 				why = "a ref is added twice or a ref that is dropped is not there";

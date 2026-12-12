@@ -26,6 +26,7 @@
 #include "core/limits.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
+#include "core/cmp.h"
 
 typedef struct PathsOptionVal
 {
@@ -149,15 +150,6 @@ path_hash(const SiftColDef *d)
 }
 
 /* ERROR when two of the k leaves of column `name` hash alike, or one hashes as the column itself (0): a part could not tell them apart */
-static int
-cmp_path_hash_entry(const void *a, const void *b)
-{
-	const uint64 x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 static void
 paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
 {
@@ -177,7 +169,7 @@ paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
 	}
 	if (k > 1)
 	{
-		qsort(entries, k, sizeof(uint64), cmp_path_hash_entry);
+		qsort(entries, k, sizeof(uint64), sift_cmp_u64);
 		for (int i = 1; i < k; i++)
 			if ((entries[i - 1] >> 32) == (entries[i] >> 32))
 			{

@@ -44,6 +44,7 @@
 #include "table/f2/tbl.h"
 #include "table/f2/vacuum_index.h"
 #include "table/f2/vm/int.h"
+#include "core/cmp.h"
 
 /* ---- the spans ---- */
 
@@ -124,15 +125,6 @@ sift_vm_horizon_xid(FullTransactionId fx, FullTransactionId next)
 	return FullTransactionIdIsValid(fx) && age < XID_SPAN ? XidFromFullTransactionId(fx) : InvalidTransactionId;
 }
 
-static int
-u64_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 static void
 span_of_tids(VmPlan *plan, const uint64 *tids, int n, size_t stride)
 {
@@ -152,7 +144,7 @@ span_of_tids(VmPlan *plan, const uint64 *tids, int n, size_t stride)
 		vb[i] = (t & SIFT_PD_TID_MASK) >> 16;
 	}
 	if (n > 1)
-		qsort(vb, n, sizeof(uint64), u64_cmp);
+		qsort(vb, n, sizeof(uint64), sift_cmp_u64);
 	lo = hi = vb[0];
 	for (int i = 1; i < n && !plan->incomplete; i++)
 	{

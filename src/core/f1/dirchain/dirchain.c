@@ -18,6 +18,7 @@
 #include "core/f1/dirchain/int.h"
 #include "core/range.h"
 #include "core/restrict.h"
+#include "core/cmp.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_dir_flat_max = 0;
@@ -112,12 +113,6 @@ bound_is_zero(const uint8 *lo)
 	return true;
 }
 
-static int
-cmp_u64(const void *a, const void *b)
-{
-	return pg_cmp_u64(*(const uint64 *) a, *(const uint64 *) b);
-}
-
 /* A lineage names one partition: no two leaves of a chain carry the same */
 static void
 check_lineages(Relation index, const SiftDirChain *chain, BlockNumber root)
@@ -128,7 +123,7 @@ check_lineages(Relation index, const SiftDirChain *chain, BlockNumber root)
 	for (uint32 i = 0; i < chain->nleaves; i++)
 		if (chain->leaf[i].lineage != 0)
 			ids[k++] = chain->leaf[i].lineage;
-	qsort(ids, k, sizeof(uint64), cmp_u64);
+	qsort(ids, k, sizeof(uint64), sift_cmp_u64);
 	for (int i = 1; i < k; i++)
 		if (ids[i] == ids[i - 1])
 			corrupt(index, "Directory root %u lists the partition " UINT64_FORMAT " twice.", root, ids[i]);

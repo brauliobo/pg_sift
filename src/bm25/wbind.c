@@ -12,6 +12,7 @@
 #include "bm25/wbuf.h"
 #include "core/f1/store/store.h"
 #include "core/varint.h"
+#include "core/cmp.h"
 
 /*
  * Write buffers are not indexed by term: their docs are matched one by
@@ -428,15 +429,6 @@ doc_hits(SiftPlan *p, const WbufTab *tab, const SiftWbufDoc *d, DocHits *h)
 	}
 }
 
-static int
-int32_cmp(const void *a, const void *b)
-{
-	const int32 x = *(const int32 *) a,
-				y = *(const int32 *) b;
-
-	return (x > y) - (x < y);
-}
-
 /* The lengths of the doc and the best tfs of its scoring leaves, the leaves ascending */
 static WbufTfs *
 wbuf_tfs(MemoryContext cx, const SiftWbufDoc *d, DocHits *h)
@@ -447,7 +439,7 @@ wbuf_tfs(MemoryContext cx, const SiftWbufDoc *d, DocHits *h)
 	uint16	   *fdl = (uint16 *) (leaf + h->ntouched);
 	uint8	   *tf = (uint8 *) (fdl + nf);
 
-	qsort(h->touched, h->ntouched, sizeof(int32), int32_cmp);
+	qsort(h->touched, h->ntouched, sizeof(int32), sift_cmp_i32);
 	for (int i = 0; i < h->ntouched; i++)
 		tf[i] = h->best[h->touched[i]];
 	*r = (WbufTfs) {.dl = d->dl,.nfields = nf,.n = h->ntouched,.field_dl = d->field_dl ? memcpy(fdl, d->field_dl, nf * sizeof(uint16)) : NULL,

@@ -295,15 +295,6 @@ want_add(SiftColDeltaCompactPlan *plan, Size *cap, uint64 tid)
 	plan->want[plan->nwant++] = tid;
 }
 
-static int
-tid_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 /* v ascending without duplicates; the count of what is left */
 static int
 sort_unique(uint64 *v, int n)
@@ -312,7 +303,7 @@ sort_unique(uint64 *v, int n)
 
 	if (n < 2)
 		return n;
-	qsort(v, n, sizeof(uint64), tid_cmp);
+	qsort(v, n, sizeof(uint64), sift_cmp_u64);
 	for (int i = 0; i < n; i++)
 		if (k == 0 || v[k - 1] != v[i])
 			v[k++] = v[i];
@@ -347,6 +338,7 @@ typedef struct SeenEntry
 #define SH_DECLARE
 #define SH_DEFINE
 #include "lib/simplehash.h"
+#include "core/cmp.h"
 
 typedef struct SeenPatches
 {

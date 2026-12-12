@@ -35,6 +35,7 @@
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
+#include "core/cmp.h"
 
 /* What is known of a page without reading it again: where its records start in the chain and how many there are */
 typedef struct TrailPage
@@ -302,13 +303,6 @@ in_sorted(const uint64 *v, int n, uint64 x)
 	return at < n && v[at] == x;
 }
 
-static int
-gen_cmp(const void *a, const void *b)
-{
-	uint64		x = *(const uint64 *) a, y = *(const uint64 *) b;
-	return x < y ? -1 : x > y;
-}
-
 static void
 note_rec_leaves(Fold *f, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 {
@@ -360,7 +354,7 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 		.ngens = ngens,.cx = CurrentMemoryContext};
 	sift_xid_horizon_init(&f->hc, horizon);
 	f->hz = (SiftColDeltaHorizon) {.ctx = &f->hc,.status = sift_col_delta_horizon_status};
-	qsort(f->gens, ngens, sizeof(uint64), gen_cmp);
+	qsort(f->gens, ngens, sizeof(uint64), sift_cmp_u64);
 	if (trail_open(&f->trail, rel, entry, NULL))
 	{
 		f->nparts = nparts;
