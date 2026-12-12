@@ -273,7 +273,7 @@ src/col/f2/cube/build_end.c	86
 src/col/f2/cube/cube.c	94
 src/col/f2/cube/cubewire.c	19
 src/col/f2/cube/dayblock.c	111
-src/col/f2/cube/dayblock_emit.c	169
+src/col/f2/cube/dayblock_emit.c	82
 src/col/f2/cube/dim.c	16
 src/col/f2/cube/dirty.c	10
 src/col/f2/cube/dirty_sub.c	19
@@ -284,7 +284,7 @@ src/col/f2/cube/ent_month_read.c	18
 src/col/f2/cube/evict.c	25
 src/col/f2/cube/int.h	8
 src/col/f2/cube/join.c	53
-src/col/f2/cube/join_coal.c	28
+src/col/f2/cube/join_coal.c	16
 src/col/f2/cube/list_meas.c	8
 src/col/f2/cube/map_meas.c	8
 src/col/f2/cube/merge_par.c	66

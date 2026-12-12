@@ -50,31 +50,63 @@ read_sec_footer(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 r
 	return *recs_off >= *pool;
 }
 
+StaticAssertDecl(offsetof(SiftScopeYearCell, key_ord) == 0 && offsetof(SiftScopeDayBlockEntry, key_ord) == 0 && offsetof(SiftScopeExclKey, key_ord) == 0,
+				 "the year cells, the day blocks and the excluded keys start with their key_ord");
+
+static uint32
+record_key_ord(const SiftScopeSection *s, uint64 at)
+{
+	uint32		key_ord;
+
+	sift_scope_bytes_read(s, at, sizeof(key_ord), &key_ord);
+	return key_ord;
+}
+
+/* The first of the cnt records of size bytes at off in s, ascending by the key_ord they start with, whose key_ord is not below key_ord */
+static uint32
+first_of_key(const SiftScopeSection *s, uint64 off, uint32 cnt, Size size, uint32 key_ord)
+{
+	uint32		lo = 0,
+				hi = cnt;
+
+	SIFT_BISECT(uint32, m, lo, hi, record_key_ord(s, off + (uint64) m * size) < key_ord);
+	return lo;
+}
+
+/* The day blocks of old_ord among the cnt at off in s, streamed to out and appended to the directory as new_ord's */
+static void
+copy_dayblock_run(const SiftScopeSection *s, uint64 off, uint32 cnt, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
+				  SiftScopeDayBlockEntry **entries, uint32 *ne, uint32 *cap, MemoryContext dir_mcxt)
+{
+	for (uint32 i = first_of_key(s, off, cnt, sizeof(SiftScopeDayBlockEntry), old_ord); i < cnt; i++)
+	{
+		SiftScopeDayBlockEntry e;
+		uint64		at;
+
+		sift_scope_bytes_read(s, off + (uint64) i * sizeof(e), sizeof(e), &e);
+		if (e.key_ord != old_ord)
+			break;
+		at = out->len - base;
+		sift_scope_stream_range(out, s, e.off, e.len);
+		e.key_ord = new_ord;
+		e.off = at;
+		if (*ne == *cap)
+			*entries = dir_grow_huge(dir_mcxt, *entries, cap, sizeof(**entries), 64);
+		(*entries)[(*ne)++] = e;
+	}
+}
+
 static void
 copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
 					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt)
 {
-	uint32		cnt,
-				lo = 0,
-				hi;
+	uint32		cnt;
 	uint64		pool,
 				off;
 
 	if (m->l2_year.len == 0 || !read_sec_footer(&m->l2_year, &cnt, &pool, sizeof(SiftScopeYearCell), &off) || cnt == 0)
 		return;
-	hi = cnt;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeYearCell cell;
-
-		sift_scope_bytes_read(&m->l2_year, off + (uint64) mid * sizeof(cell), sizeof(cell), &cell);
-		if (cell.key_ord < old_ord)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	for (uint32 i = lo; i < cnt; i++)
+	for (uint32 i = first_of_key(&m->l2_year, off, cnt, sizeof(SiftScopeYearCell), old_ord); i < cnt; i++)
 	{
 		SiftScopeYearCell cell;
 		uint64		at;
@@ -172,42 +204,13 @@ static void
 copy_dayblocks_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
 						 SiftScopeDayBlockEntry **entries, uint32 *ne, uint32 *cap, MemoryContext dir_mcxt)
 {
-	uint32		cnt,
-				lo = 0,
-				hi;
+	uint32		cnt;
 	uint64		pool,
 				off;
 
 	if (m->dayblocks.len == 0 || !read_sec_footer(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off) || cnt == 0)
 		return;
-	hi = cnt;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeDayBlockEntry e;
-
-		sift_scope_bytes_read(&m->dayblocks, off + (uint64) mid * sizeof(e), sizeof(e), &e);
-		if (e.key_ord < old_ord)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	for (uint32 i = lo; i < cnt; i++)
-	{
-		SiftScopeDayBlockEntry e;
-		uint64		at;
-
-		sift_scope_bytes_read(&m->dayblocks, off + (uint64) i * sizeof(e), sizeof(e), &e);
-		if (e.key_ord != old_ord)
-			break;
-		at = out->len - base;
-		sift_scope_stream_range(out, &m->dayblocks, e.off, e.len);
-		e.key_ord = new_ord;
-		e.off = at;
-		if (*ne == *cap)
-			*entries = dir_grow_huge(dir_mcxt, *entries, cap, sizeof(**entries), 64);
-		(*entries)[(*ne)++] = e;
-	}
+	copy_dayblock_run(&m->dayblocks, off, cnt, old_ord, new_ord, out, base, entries, ne, cap, dir_mcxt);
 }
 
 void
@@ -251,29 +254,15 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
-	uint32		lo = 0,
-				hi;
-	bool		found = false;
+	uint32		at_key;
 
 	if (m->excl.len == 0 || !excl_footer_read(&m->excl, &ft) || ft.nkeys == 0)
 		return;
-	hi = ft.nkeys;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		sift_scope_bytes_read(&m->excl, ft.keys_off + (uint64) mid * sizeof(ek), sizeof(ek), &ek);
-		if (ek.key_ord == old_ord)
-		{
-			found = true;
-			break;
-		}
-		if (ek.key_ord < old_ord)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	if (!found)
+	at_key = first_of_key(&m->excl, ft.keys_off, ft.nkeys, sizeof(ek), old_ord);
+	if (at_key == ft.nkeys)
+		return;
+	sift_scope_bytes_read(&m->excl, ft.keys_off + (uint64) at_key * sizeof(ek), sizeof(ek), &ek);
+	if (ek.key_ord != old_ord)
 		return;
 	{
 		uint64		at = out->len - base;
@@ -313,35 +302,7 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 		ek.month_dir_off = m_base;
 		ek.key_ord = new_ord;
 
-		/* Copy dayblocks for old_ord */
-		lo = 0;
-		hi = ft.ndayblocks;
-		while (lo < hi)
-		{
-			uint32		mid = lo + (hi - lo) / 2;
-			SiftScopeDayBlockEntry db;
-
-			sift_scope_bytes_read(&m->excl, ft.dayblocks_off + (uint64) mid * sizeof(db), sizeof(db), &db);
-			if (db.key_ord < old_ord)
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
-		for (uint32 j = lo; j < ft.ndayblocks; j++)
-		{
-			SiftScopeDayBlockEntry db;
-
-			sift_scope_bytes_read(&m->excl, ft.dayblocks_off + (uint64) j * sizeof(db), sizeof(db), &db);
-			if (db.key_ord != old_ord)
-				break;
-			at = out->len - base;
-			sift_scope_stream_range(out, &m->excl, db.off, db.len);
-			db.key_ord = new_ord;
-			db.off = at;
-			if (*ndb == *cdb)
-				*dbs = dir_grow_huge(dir_mcxt, *dbs, cdb, sizeof(**dbs), 64);
-			(*dbs)[(*ndb)++] = db;
-		}
+		copy_dayblock_run(&m->excl, ft.dayblocks_off, ft.ndayblocks, old_ord, new_ord, out, base, dbs, ndb, cdb, dir_mcxt);
 		if (*nk == *ck)
 			*keys = dir_grow_huge(dir_mcxt, *keys, ck, sizeof(**keys), 32);
 		(*keys)[(*nk)++] = ek;
