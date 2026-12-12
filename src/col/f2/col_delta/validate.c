@@ -13,10 +13,14 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/f2.h"
 #include "col/f2/gbuf/gbuf.h"
+#include "col/f2/l0/slab.h"
 #include "col/f2/part/vis.h"
+#include "col/f2/rowbuf/rowbuf.h"
+#include "col/f2/slab_view.h"
 #include "col/f2/store/store.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
+#include "core/cmp.h"
 #include "core/hash.h"
 #include "core/page_io.h"
 #include "core/xid_cache.h"
@@ -59,13 +63,31 @@ typedef struct PartMoves
 	uint64		records;
 } PartMoves;
 
+/*
+ * The addresses a micro-slab holds as the snapshot of the validation sees them, read once for each head the slab has. The transactions that wrote the candidates' entries committed
+ * before that snapshot, so a read during the validation has them all: an address it lacks is in no later read of that head either.
+ */
+typedef struct SlabTids
+{
+	uint64		part_id;
+	BlockNumber head;
+	int			n;
+	uint64	   *tids;			/* ascending; NULL when work_mem has no room for them */
+} SlabTids;
+
 struct SiftCdiValidation
 {
 	MemoryContext cx;
+	Snapshot	snapshot;
 	SiftXidCache xc;
 	RemapPages	tids;
 	uint64		version;
 	bool		built;
+	List	   *slabs;			/* of SlabTids */
+#ifdef SIFT_TESTING
+	Size		peak;
+	uint64		slab_reads;
+#endif
 };
 
 static void
@@ -262,15 +284,23 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 	}
 }
 
-/* work_mem holds all of the remap: what its context has, the bitmap's page, the slots' resident prefix and spill page, and the walk's pages. */
+/* What work_mem leaves to the slots' resident prefix and the slab addresses, beyond what the context has, the bitmap's page, the slots' spill page and the walk's pages. */
 static Size
-slots_resident(SiftCdiValidation *c)
+validation_room(SiftCdiValidation *c)
 {
 	Size		limit = (Size) work_mem * 1024;
 	Size		used = MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES + (c->tids.page == NULL ? BLCKSZ + REMAP_ALLOC_SLACK : 0) +
 		BLCKSZ + 2 * REMAP_ALLOC_SLACK;
 
-	return limit > used ? (limit - used) / BLCKSZ * BLCKSZ : 0;
+	return limit > used ? limit - used : 0;
+}
+
+static void
+note_peak(SiftCdiValidation *c pg_attribute_unused())
+{
+#ifdef SIFT_TESTING
+	c->peak = Max(c->peak, MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES);
+#endif
 }
 
 static void
@@ -281,7 +311,6 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 	int			chains = 0;
 	int			spilled = 0;
 	uint64		records = 0;
-	Size		peak = 0;
 #endif
 
 	remap_pages_close(&c->tids);
@@ -299,14 +328,14 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 			continue;
 		if (!sift_part_tail_read_chain_at(read, &entry, view->manifest_version, UINT64_MAX, &tv) || !tv.has_col_delta)
 			continue;
-		moves.resident = slots_resident(c);
+		moves.resident = validation_room(c) / BLCKSZ * BLCKSZ;
 		collect_part(index, &entry, &tv.col_delta, &moves, &c->tids, view->manifest_version);
 #ifdef SIFT_TESTING
 		chains++;
 		spilled += moves.pages.file >= 0;
 		records += moves.records;
-		peak = Max(peak, MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES);
 #endif
+		note_peak(c);
 		remap_pages_close(&moves.pages);
 	}
 	c->version = view->manifest_version;
@@ -314,7 +343,7 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 #ifdef SIFT_TESTING
 	if (chains > 0)
 		elog(DEBUG1, "sift validation remaps: chains=%d scans=%d records=" UINT64_FORMAT " peak_bytes=%zu spilled_chains=%d",
-			 chains, 2 * chains, records, peak, spilled);
+			 chains, 2 * chains, records, c->peak, spilled);
 #endif
 	MemoryContextSwitchTo(old);
 }
@@ -345,6 +374,7 @@ sift_cdi_validation_begin(Snapshot snapshot)
 	SiftCdiValidation *c = MemoryContextAllocZero(cx, sizeof(*c));
 
 	c->cx = cx;
+	c->snapshot = snapshot;
 	remap_pages_init(&c->tids, 0);
 	sift_xid_cache_init(&c->xc, snapshot);
 	return c;
@@ -353,8 +383,81 @@ sift_cdi_validation_begin(Snapshot snapshot)
 void
 sift_cdi_validation_end(SiftCdiValidation *c)
 {
+#ifdef SIFT_TESTING
+	if (c->slab_reads > 0)
+		elog(DEBUG1, "sift validation slabs: slabs=%d reads=" UINT64_FORMAT " peak_bytes=%zu", list_length(c->slabs), c->slab_reads, c->peak);
+#endif
 	remap_pages_close(&c->tids);
 	MemoryContextDelete(c->cx);
+}
+
+static void
+read_slab_tids(SiftCdiValidation *c, Relation index, const SiftF2Store *store, SlabTids *s, BlockNumber head)
+{
+	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
+	SiftRowBuf *rb = sift_rowbuf_new(&store->spec);
+	Size		bytes;
+
+	s->head = head;
+	sift_l0_slab_read(index, s->part_id, head, rb, &store->spec, c->snapshot, NULL, NULL);
+	if (s->tids != NULL)
+		pfree(s->tids);
+	s->tids = NULL;
+	s->n = rb->n;
+	bytes = Max(rb->n, 1) * sizeof(uint64);
+	if (bytes + REMAP_ALLOC_SLACK <= validation_room(c))
+	{
+		s->tids = MemoryContextAlloc(c->cx, bytes);
+		if (rb->n > 0)
+			memcpy(s->tids, rb->tid, rb->n * sizeof(uint64));
+		qsort(s->tids, rb->n, sizeof(uint64), sift_cmp_u64);
+		note_peak(c);
+	}
+	sift_rowbuf_free(rb);
+#ifdef SIFT_TESTING
+	c->slab_reads++;
+#endif
+}
+
+static SlabTids *
+slab_tids_of(SiftCdiValidation *c, uint64 part_id)
+{
+	SlabTids   *s;
+
+	foreach_ptr(SlabTids, t, c->slabs)
+	{
+		if (t->part_id == part_id)
+			return t;
+	}
+	s = MemoryContextAllocZero(c->cx, sizeof(SlabTids));
+	s->part_id = part_id;
+	s->head = InvalidBlockNumber;
+	c->slabs = lappend(c->slabs, s);
+	return s;
+}
+
+static bool
+slab_tids_hold(const SlabTids *s, uint64 tid)
+{
+	return bsearch(&tid, s->tids, s->n, sizeof(uint64), sift_cmp_u64) != NULL;
+}
+
+static bool
+find_in_slab(Relation index, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber head, uint64 tid, SiftF2Loc *loc, void *arg)
+{
+	SiftCdiValidation *c = arg;
+	MemoryContext old = MemoryContextSwitchTo(c->cx);
+	SlabTids   *s = slab_tids_of(c, e->part_id);
+
+	MemoryContextSwitchTo(old);
+	if (s->head != head)
+		read_slab_tids(c, index, store, s, head);
+	if (s->tids == NULL)
+		return sift_f2_slab_locate_tid(index, store, e, head, tid, loc);
+	if (!slab_tids_hold(s, tid))
+		return false;
+	*loc = (SiftF2Loc) {.entry = *e};
+	return true;
 }
 
 /*
@@ -367,7 +470,7 @@ sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &c->xc, &loc))
+	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &c->xc, find_in_slab, c, &loc))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
 		if (!sift_f2_locate_published_if(index, store, tid, true, &c->xc, NULL, locate_moved, c, &loc))

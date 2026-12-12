@@ -280,8 +280,13 @@ extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, Me
 extern const struct SiftPlanSnapshot *sift_f2_tid_scan_view(const SiftF2TidScan *scan);
 extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
-/* The row of a TID, with a reference in loc->gb, whether published or still in a micro-slab; with live, a published row whose deletion that snapshot sees is not found */
-extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2Loc *loc);
+/* Finds tid in the micro-slab at l0_head of partition e from addresses the caller keeps of it */
+typedef bool (*SiftF2SlabFinder) (Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, uint64 tid, SiftF2Loc *loc, void *arg);
+
+/* The row of a TID, whether published or still in a micro-slab (read again unless find is given), with a reference in loc->gb when load or find gives one; with live, a published row
+ * whose deletion that snapshot sees is not found */
+extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2SlabFinder find, void *find_arg,
+								SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */
 extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid);

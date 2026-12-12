@@ -841,7 +841,7 @@ sift_f2_locate_cached_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2L
 {
 	if (sift_stage_holds_in(rel, tid, tid))
 		sift_stage_flush(rel);
-	return sift_f2_locate_read(rel, store, tid, sift_f2_gcache_get, NULL, loc);
+	return sift_f2_locate_read(rel, store, tid, sift_f2_gcache_get, NULL, NULL, NULL, loc);
 }
 
 #ifdef SIFT_TESTING

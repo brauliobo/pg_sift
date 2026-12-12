@@ -888,10 +888,12 @@ slab_l0_head(Relation rel, uint64 snap_ver, const SiftPartitionEntry *entry, Sla
 	return env->l0_head;
 }
 static bool
-locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *v, TidIndex *ix, uint64 tid, SiftF2Loc *loc)
+locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *v, TidIndex *ix, uint64 tid, SiftF2SlabFinder find, void *find_arg, SiftF2Loc *loc)
 {
 	bool		any = false;
-	for (int pass = 0; pass < 2 && (pass == 0 || any); pass++)
+
+	/* A finder keeps the addresses of each slab: the envelopes, and the second pass over slabs grown since their envelopes were taken, serve reads of the slabs alone. */
+	for (int pass = 0; pass < 2 && (pass == 0 || (any && find == NULL)); pass++)
 		for (int i = 0; i < v->npartitions; i++)
 		{
 			const SiftPartitionEntry *entry = &v->partitions[i];
@@ -908,7 +910,8 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 			if ((l0_head = slab_l0_head(rel, v->manifest_version, entry, &ix->slabs[i])) == InvalidBlockNumber)
 				continue;
 			any = true;
-			if (slab_env_check(rel, store, entry->part_id, l0_head, &ix->slabs[i], tid, pass == 1) &&
+			if (find != NULL ? find(rel, store, entry, l0_head, tid, loc, find_arg) :
+				slab_env_check(rel, store, entry->part_id, l0_head, &ix->slabs[i], tid, pass == 1) &&
 				sift_f2_slab_locate_tid(rel, store, entry, l0_head, tid, loc))
 				return true;
 		}
@@ -916,7 +919,8 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 }
 
 bool
-sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2Loc *loc)
+sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2SlabFinder find, void *find_arg,
+					SiftF2Loc *loc)
 {
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live != NULL,.xc = live};
 	MemoryContext pins;
@@ -935,7 +939,7 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 		ver = v->manifest_version;
 		ix = tid_index_of(rel, v, pins);
 		vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
-		found = tid_index_visit(ix, tid, tid, visit_part, &vp) || locate_in_slabs(rel, store, v, ix, tid, loc);
+		found = tid_index_visit(ix, tid, tid, visit_part, &vp) || locate_in_slabs(rel, store, v, ix, tid, find, find_arg, loc);
 		if (found || sift_f2_manifest_meta(rel).manifest_version == ver)
 			break;
 		MemoryContextReset(pins);
