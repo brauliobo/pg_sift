@@ -180,6 +180,8 @@ extern bool sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMe
  * One reader makes the snapshot of a version: the others that come while it does, or after, make none and are told false, and the slot never takes a second snapshot of the version it holds one of.
  */
 extern bool sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *snap);
+/* Optional cache-warming publish for readers: returns false without error if an existing slot snapshot cannot be dropped. */
+extern bool sift_shm_manifest_try_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *snap);
 
 /* The area of the snapshots attached by a commit before it locks Block 0, so that its hold never maps a segment with the buffer locked (nothing where the registry is off) */
 extern void sift_shm_manifest_attach(void);

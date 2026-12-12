@@ -306,7 +306,7 @@ write_steady(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa_po
 
 /* The slot of the index is chosen under its shard claim lock; the snapshot it had is retired after the lock is let go */
 static Steady
-publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp)
+publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa_pointer dp, bool required)
 {
 	LWLock	   *claim_lock = &t->claim[sift_shm_claim_shard(&m->locator)].lock;
 	SiftShmIndexSlot *s;
@@ -314,6 +314,7 @@ publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa
 	dsa_area   *drop_area;
 	Steady		steady;
 	bool		may_drop;
+	bool		refused = false;
 	uint32		holdoff;
 
 	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
@@ -329,13 +330,24 @@ publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa
 	/* the build_lock is taken with the area attached wherever the slot has a snapshot to drop: a writer that holds only a build_lock may publish one after area_for_drop looked */
 	PG_TRY();
 	{
-		drop_area = may_drop ? area_to_replace(t, s) : NULL;
+		drop_area = may_drop ? (required ? area_to_replace(t, s) : area_for_drop(t, s, SIFT_SHM_AREA_ATTACH)) : NULL;
 		for (;;)
 		{
 			LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-			if (!may_drop || drop_area != NULL || a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+			if (!may_drop || drop_area != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+				break;
+			if (a != NULL
+#ifdef SIFT_TESTING
+				&& (sift_test_dsm_fail == NULL || strstr(sift_test_dsm_fail, "manifest_drop_snap") == NULL)
+#endif
+				)
 				break;
 			LWLockRelease(&s->build_lock);
+			if (!required)
+			{
+				refused = true;
+				break;
+			}
 			drop_area = area_to_replace(t, s);
 		}
 	}
@@ -348,6 +360,11 @@ publish_claimed(Table *t, dsa_area *a, SiftShmIndexMeta *m, SnapWrite write, dsa
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	if (refused)
+	{
+		LWLockRelease(claim_lock);
+		return STEADY_REFUSED;
+	}
 	steady = slot_put(t, s, m, write, dp, &old);
 	LWLockRelease(&s->build_lock);
 	LWLockRelease(claim_lock);
@@ -375,7 +392,7 @@ sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version, uint64 *pr
 		return false;
 	sift_xact_track_file(locator);
 	if ((steady = write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer)) == STEADY_NO)
-		steady = publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+		steady = publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer, true);
 	if (steady == STEADY_WRITTEN && previous_l0 != NULL)
 		*previous_l0 = m.l0_count_plus_one;
 	return steady == STEADY_WRITTEN;
@@ -477,7 +494,7 @@ inherit_part_lists(Table *t, dsa_area *a, const SiftShmIndexMeta *meta, const Si
 }
 
 static Steady
-publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, dsa_pointer *dp)
+publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, dsa_pointer *dp, bool required)
 {
 	dsa_area   *a = sift_shm_area_attach(t, spec != NULL ? SIFT_SHM_AREA_CREATE : SIFT_SHM_AREA_ATTACH);
 	SnapWrite	write = spec == NULL ? SNAP_META : SNAP_BUILD;
@@ -506,14 +523,14 @@ publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spe
 		m.state_flags |= SIFT_SHM_SLOT_HAS_SNAP | (spec->part_order != NULL ? SIFT_SHM_SLOT_REUSABLE : 0);
 	steady = write_steady(t, a, &m, write, *dp);
 	if (steady == STEADY_NO)
-		steady = publish_claimed(t, a, &m, write, *dp);
+		steady = publish_claimed(t, a, &m, write, *dp, required);
 	if (steady == STEADY_REFUSED && *dp != InvalidDsaPointer)
 		sift_shm_snap_free(a, dsa_get_address(a, *dp));
 	return steady;
 }
 
-bool
-sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec)
+static bool
+publish_impl(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, bool required)
 {
 	Table	   *t;
 	dsa_pointer dp = InvalidDsaPointer;
@@ -528,7 +545,7 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 		claim_note(t, meta);
 	PG_TRY();
 	{
-		installed = publish_built(t, meta, spec, &dp) == STEADY_WRITTEN && (spec == NULL || dp != InvalidDsaPointer);
+		installed = publish_built(t, meta, spec, &dp, required) == STEADY_WRITTEN && (spec == NULL || dp != InvalidDsaPointer);
 	}
 	PG_FINALLY();
 	{
@@ -538,6 +555,18 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 	}
 	PG_END_TRY();
 	return installed;
+}
+
+bool
+sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec)
+{
+	return publish_impl(meta, spec, true);
+}
+
+bool
+sift_shm_manifest_try_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec)
+{
+	return publish_impl(meta, spec, false);
 }
 
 #define MAX_INVALIDATORS 8

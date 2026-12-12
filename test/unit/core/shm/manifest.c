@@ -669,6 +669,48 @@ test_failed_inherit_frees_snapshot(void)
 }
 
 static void
+try_publish_spec(void *arg)
+{
+	SiftShmSnapSpec spec = spec_of(build_meta.manifest_version);
+
+	SIFT_CHECK(!sift_shm_manifest_try_publish(&build_meta, &spec));
+}
+
+/* Reader cache-warming publish raises nothing and keeps the old snapshot when the slot cannot drop it */
+static void
+test_try_publish_skips_when_drop_fails(void)
+{
+	SiftShmIndexMeta m = meta_of(22, 20904, 3);
+	SiftShmSnapSpec spec = spec_of(3);
+	dsa_pointer prev;
+	uint32		before_snaps;
+	int64		before_reserved;
+	bool		raised;
+
+	spec.part_order = part_order_any;
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL) && sift_shm_manifest_publish(&m, &spec));
+	prev = snap_of(&m.locator);
+	m.manifest_version = 4;
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	before_snaps = pg_atomic_read_u32(&table->snaps_live);
+	before_reserved = reserved;
+	build_meta = m;
+	sift_test_dsm_fail = "manifest_drop_snap";
+	pgshim_error_hook = throw_error;
+	raised = raises(try_publish_spec, NULL);
+	pgshim_error_hook = NULL;
+	sift_test_dsm_fail = NULL;
+	SIFT_CHECKF(!raised, "reader cache publish raised when dropping old snapshot failed");
+	SIFT_CHECKF(!claim_held(), "reader cache publish held claim_lock after refusal");
+	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == before_snaps && reserved == before_reserved,
+				"refused reader cache publish leaked snapshot");
+	SIFT_CHECK(snap_of(&m.locator) == prev);
+	spec = spec_of(4);
+	SIFT_CHECK(sift_shm_manifest_try_publish(&m, &spec));
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
+
+static void
 install_list(const SiftShmManifestSnap *snap, void *arg)
 {
 	static const uint8 list[256];
@@ -809,6 +851,7 @@ main(void)
 	test_list_install_exit();
 	test_build_exit_released();
 	test_failed_drop_releases_claim();
+	test_try_publish_skips_when_drop_fails();
 	test_hold_same_slot_ignores_drop_fail();
 	test_invalidate_unattached_raises_nothing();
 	test_forget_attaches_nothing();

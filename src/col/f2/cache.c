@@ -370,7 +370,7 @@ read_disk_directory(Relation rel, SiftShmIndexMeta *meta, SiftManifestScopeRef *
 			.same_part_list = same_part_list
 		};
 
-		if (sift_shm_manifest_publish(meta, &spec))
+		if (sift_shm_manifest_try_publish(meta, &spec))
 			PLAN_STAT(shm_publishes, 1);
 	}
 	return mr;
@@ -744,7 +744,7 @@ sift_f2_manifest_meta(Relation rel)
 
 		meta = sift_col_meta_shm(rel, &m);
 	}
-	if (!RecoveryInProgress() && sift_shm_manifest_publish(&meta, NULL))
+	if (!RecoveryInProgress() && sift_shm_manifest_try_publish(&meta, NULL))
 	{
 		SiftShmIndexMeta peeked;
 
@@ -798,7 +798,7 @@ sift_plan_cache_l0_count(Relation rel, uint32 *npartitions)
 			meta.l0_count_plus_one += mr.entries[i].l0_count;
 		pfree(mr.entries);
 		if (mr.version == meta.manifest_version)
-			(void) sift_shm_manifest_publish(&meta, NULL);
+			(void) sift_shm_manifest_try_publish(&meta, NULL);
 		meta.npartitions = mr.n;
 	}
 	*npartitions = meta.npartitions;
