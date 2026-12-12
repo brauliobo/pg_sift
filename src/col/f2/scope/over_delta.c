@@ -866,15 +866,10 @@ ensure_live_sig(SiftF2ScopeParts *p)
 	return true;
 }
 
-bool
-sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, SiftScopeCubeAcc *out, bool *have)
+static SiftLiveCubeKey
+live_key(const SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct)
 {
-	SiftLiveCubeKey key;
-	bool		is_empty = false;
-
-	if (!ensure_live_sig(p))
-		return false;
-	key = (SiftLiveCubeKey) {
+	return (SiftLiveCubeKey) {
 		.locator = p->rel->rd_locator,
 		.relhash = sift_f2_rel_hash(p->rel),
 		.has_relhash = true,
@@ -889,6 +884,17 @@ sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, boo
 		.month_id = month,
 		.need = p->need
 	};
+}
+
+bool
+sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, SiftScopeCubeAcc *out, bool *have)
+{
+	SiftLiveCubeKey key;
+	bool		is_empty = false;
+
+	if (!ensure_live_sig(p))
+		return false;
+	key = live_key(p, scope_key, month, unfiltered_excl, distinct);
 	if (!sift_scope_live_cube_get(&key, p->snap, sift_vis_snap_xmin(p->snap), out, &is_empty))
 		return false;
 	*have = !is_empty;
@@ -902,20 +908,6 @@ sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool
 
 	if (!ensure_live_sig(p))
 		return;
-	key = (SiftLiveCubeKey) {
-		.locator = p->rel->rd_locator,
-		.relhash = sift_f2_rel_hash(p->rel),
-		.has_relhash = true,
-		.meta_gen = p->pair_gen,
-		.dv_sig = p->live_dv_sig,
-		.summary = p->sc->summary,
-		.ord = p->sc->ord,
-		.excl_leaf = p->excl_leaf,
-		.unfiltered_excl = unfiltered_excl,
-		.distinct = distinct,
-		.scope_key = scope_key,
-		.month_id = month,
-		.need = p->need
-	};
+	key = live_key(p, scope_key, month, unfiltered_excl, distinct);
 	sift_scope_live_cube_put(&key, p->snap, p->live_all_settled, p->live_settled_after, cube);
 }
