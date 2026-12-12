@@ -36,15 +36,7 @@ ak_minmax_i32_avx512(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, u
 	}
 	a = Min(a, _mm512_reduce_min_epi32(lo));
 	b = Max(b, _mm512_reduce_max_epi32(hi));
-	for (; i < n; i++)
-		if (!mask || ROWBIT(mask, i))
-		{
-			a = Min(a, v[i]);
-			b = Max(b, v[i]);
-		}
-	*mn = a;
-	*mx = b;
-	return true;
+	return ak_minmax_rest_i32(mn, mx, a, b, v, mask, i, n);
 }
 
 /* The minimum and maximum of the int64 values, or of the float8 keys of the doubles (f8) */
@@ -69,17 +61,7 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 	}
 	a = Min(a, _mm512_reduce_min_epi64(lo));
 	b = Max(b, _mm512_reduce_max_epi64(hi));
-	for (; i < n; i++)
-		if (!mask || ROWBIT(mask, i))
-		{
-			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
-
-			a = Min(a, x);
-			b = Max(b, x);
-		}
-	*mn = a;
-	*mx = b;
-	return true;
+	return ak_minmax_rest_64(mn, mx, a, b, v, mask, i, n, f8);
 }
 
 X5 bool

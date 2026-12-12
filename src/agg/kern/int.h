@@ -313,6 +313,38 @@ ak_any_row(const uint64 *mask, uint16 n)
 	return false;
 }
 
+/* The rows [i, n) of v (after the vector lanes, which found a and b) folded into the minimum *mn and the maximum *mx */
+static inline bool
+ak_minmax_rest_i32(int32 *mn, int32 *mx, int32 a, int32 b, const int32 *v, const uint64 *mask, int i, uint16 n)
+{
+	for (; i < n; i++)
+		if (!mask || AK_ROWBIT(mask, i))
+		{
+			a = Min(a, v[i]);
+			b = Max(b, v[i]);
+		}
+	*mn = a;
+	*mx = b;
+	return true;
+}
+
+/* As ak_minmax_rest_i32 for the int64 values, or the float8 keys of the doubles (f8) */
+static inline bool
+ak_minmax_rest_64(int64 *mn, int64 *mx, int64 a, int64 b, const void *v, const uint64 *mask, int i, uint16 n, bool f8)
+{
+	for (; i < n; i++)
+		if (!mask || AK_ROWBIT(mask, i))
+		{
+			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
+
+			a = Min(a, x);
+			b = Max(b, x);
+		}
+	*mn = a;
+	*mx = b;
+	return true;
+}
+
 /* ---- the update of one group by one row, the specification of the grouped slots (the vector levels use it for the rows they do not vectorize) ---- */
 
 static inline void

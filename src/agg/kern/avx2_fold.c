@@ -14,15 +14,48 @@
 #define MIN64(a, b)		_mm256_blendv_epi8(b, a, _mm256_cmpgt_epi64(b, a))
 #define MAX64(a, b)		_mm256_blendv_epi8(b, a, _mm256_cmpgt_epi64(a, b))
 
+/* The least lane of lo and the greatest of hi, as 32-bit and as 64-bit lanes */
+K2 void
+lanes_minmax32(int32 *a, int32 *b, __m256i lo, __m256i hi)
+{
+	int32		l[8],
+				h[8];
+
+	ST(l, lo);
+	ST(h, hi);
+	*a = INT32_MAX;
+	*b = INT32_MIN;
+	for (int k = 0; k < 8; k++)
+	{
+		*a = Min(*a, l[k]);
+		*b = Max(*b, h[k]);
+	}
+}
+
+K2 void
+lanes_minmax64(int64 *a, int64 *b, __m256i lo, __m256i hi)
+{
+	int64		l[4],
+				h[4];
+
+	ST(l, lo);
+	ST(h, hi);
+	*a = INT64_MAX;
+	*b = INT64_MIN;
+	for (int k = 0; k < 4; k++)
+	{
+		*a = Min(*a, l[k]);
+		*b = Max(*b, h[k]);
+	}
+}
+
 X2 bool
 ak_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uint16 n)
 {
 	__m256i		lo = SET32(INT32_MAX),
 				hi = SET32(INT32_MIN);
-	int32		l[8],
-				h[8],
-				a = INT32_MAX,
-				b = INT32_MIN;
+	int32		a,
+				b;
 	int			i = 0;
 
 	if (!ak_any_row(mask, n))
@@ -35,22 +68,8 @@ ak_minmax_i32_avx2(int32 *mn, int32 *mx, const int32 *v, const uint64 *mask, uin
 		lo = _mm256_min_epi32(lo, _mm256_blendv_epi8(SET32(INT32_MAX), x, m));
 		hi = _mm256_max_epi32(hi, _mm256_blendv_epi8(SET32(INT32_MIN), x, m));
 	}
-	ST(l, lo);
-	ST(h, hi);
-	for (int k = 0; k < 8; k++)
-	{
-		a = Min(a, l[k]);
-		b = Max(b, h[k]);
-	}
-	for (; i < n; i++)
-		if (!mask || AK_ROWBIT(mask, i))
-		{
-			a = Min(a, v[i]);
-			b = Max(b, v[i]);
-		}
-	*mn = a;
-	*mx = b;
-	return true;
+	lanes_minmax32(&a, &b, lo, hi);
+	return ak_minmax_rest_i32(mn, mx, a, b, v, mask, i, n);
 }
 
 /* The minimum and maximum of the int64 values, or of the float8 keys of the doubles (f8) */
@@ -59,10 +78,8 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 {
 	__m256i		lo = SET64(INT64_MAX),
 				hi = SET64(INT64_MIN);
-	int64		l[4],
-				h[4],
-				a = INT64_MAX,
-				b = INT64_MIN;
+	int64		a,
+				b;
 	int			i = 0;
 
 	if (!ak_any_row(mask, n))
@@ -75,24 +92,8 @@ minmax64(int64 *mn, int64 *mx, const void *v, const uint64 *mask, uint16 n, bool
 		lo = MIN64(lo, _mm256_blendv_epi8(SET64(INT64_MAX), x, m));
 		hi = MAX64(hi, _mm256_blendv_epi8(SET64(INT64_MIN), x, m));
 	}
-	ST(l, lo);
-	ST(h, hi);
-	for (int k = 0; k < 4; k++)
-	{
-		a = Min(a, l[k]);
-		b = Max(b, h[k]);
-	}
-	for (; i < n; i++)
-		if (!mask || AK_ROWBIT(mask, i))
-		{
-			const int64 x = f8 ? ak_f8_key(((const double *) v)[i]) : ((const int64 *) v)[i];
-
-			a = Min(a, x);
-			b = Max(b, x);
-		}
-	*mn = a;
-	*mx = b;
-	return true;
+	lanes_minmax64(&a, &b, lo, hi);
+	return ak_minmax_rest_64(mn, mx, a, b, v, mask, i, n, f8);
 }
 
 X2 bool
@@ -138,14 +139,10 @@ ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 
 				hmx = SET64(INT64_MIN),
 				lmn = SET64(INT64_MAX),
 				lmx = SET64(INT64_MIN);
-	int64		hl[4],
-				hh[4],
-				ll[4],
-				lh[4],
-				hlo = INT64_MAX,
-				hhi = INT64_MIN,
-				llo = INT64_MAX,
-				lhi = INT64_MIN;
+	int64		hlo,
+				hhi,
+				llo,
+				lhi;
 	int			i = 0;
 
 	if (!ak_any_row(mask, n))
@@ -160,13 +157,7 @@ ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 
 		hmn = MIN64(hmn, _mm256_blendv_epi8(SET64(INT64_MAX), hi, m));
 		hmx = MAX64(hmx, _mm256_blendv_epi8(SET64(INT64_MIN), hi, m));
 	}
-	ST(hl, hmn);
-	ST(hh, hmx);
-	for (int k = 0; k < 4; k++)
-	{
-		hlo = Min(hlo, hl[k]);
-		hhi = Max(hhi, hh[k]);
-	}
+	lanes_minmax64(&hlo, &hhi, hmn, hmx);
 	for (int r = i; r < n; r++)
 		if (!mask || AK_ROWBIT(mask, r))
 		{
@@ -189,13 +180,7 @@ ak_minmax_i128_avx2(SiftI128 *mn, SiftI128 *mx, const SiftI128 *v, const uint64 
 			lmx = MAX64(lmx, _mm256_blendv_epi8(SET64(INT64_MIN), lo, _mm256_and_si256(m, _mm256_cmpeq_epi64(hi, vhi))));
 		}
 	}
-	ST(ll, lmn);
-	ST(lh, lmx);
-	for (int k = 0; k < 4; k++)
-	{
-		llo = Min(llo, ll[k]);
-		lhi = Max(lhi, lh[k]);
-	}
+	lanes_minmax64(&llo, &lhi, lmn, lmx);
 	{
 		uint64		ulo = (uint64) llo ^ (uint64) SIGN64,
 					uhi = (uint64) lhi ^ (uint64) SIGN64;

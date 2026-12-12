@@ -46,15 +46,15 @@ src/agg/jsonb_check.c	36
 src/agg/jsonb_exact.c	65
 src/agg/jsonb_exact_safe.c	146
 src/agg/kern/avx2.c	71
-src/agg/kern/avx2_fold.c	92
+src/agg/kern/avx2_fold.c	66
 src/agg/kern/avx512.c	73
-src/agg/kern/avx512_fold.c	69
+src/agg/kern/avx512_fold.c	49
 src/agg/kern/cases.h	9
 src/agg/kern/int.h	16
 src/agg/kern/kern.c	22
 src/agg/kern/neon.c	69
 src/agg/kern/neon_cmp.c	44
-src/agg/kern/neon_fold.c	28
+src/agg/kern/neon_fold.c	21
 src/agg/nth.h	20
 src/agg/order/bsort.c	56
 src/agg/order/rank.c	24
@@ -175,7 +175,7 @@ src/col/f1/dict/order.c	8
 src/col/f1/dict/parse.c	16
 src/col/f1/gquant.c	20
 src/col/f1/kern/anc.h	18
-src/col/f1/kern/avx2.c	65
+src/col/f1/kern/avx2.c	56
 src/col/f1/kern/avx512.c	16
 src/col/f1/kern/kern.c	23
 src/col/f1/kern/neon.c	17
