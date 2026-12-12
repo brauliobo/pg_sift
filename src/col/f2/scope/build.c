@@ -5,7 +5,9 @@
 #include "postgres.h"
 
 #include "access/relation.h"
+#include "commands/progress.h"
 #include "miscadmin.h"
+#include "pgstat.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/scope/scope.h"
@@ -269,6 +271,35 @@ sift_f2s_parts_rows(const SiftF2ScopeParts *p)
 	return n;
 }
 
+static void
+scan_progress(const SiftF2ScopeParts *p, uint64 rows)
+{
+	uint64 blocks = 0;
+
+	for (int i = 0; i < p->n; i++)
+		blocks += SIFT_PAYLOAD_PAGES(p->s[i].d.nbytes);
+	pgstat_progress_update_multi_param(5, (const int[]) {
+		PROGRESS_CREATEIDX_PHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
+		PROGRESS_SCAN_BLOCKS_TOTAL, PROGRESS_SCAN_BLOCKS_DONE
+	}, (const int64[]) {PROGRESS_CREATEIDX_PHASE_BUILD, (int64) rows, 0, (int64) blocks, 0});
+}
+
+/* Granules share compressed pages. Apportion each part's pages once, independent of worker order. */
+void
+sift_f2s_granule_done(SiftF2ScopeParts *p, SiftF2ScopeSlot *slot, uint32 g)
+{
+	if (p->sc->report_progress)
+	{
+		const uint64 pages = SIFT_PAYLOAD_PAGES(slot->d.nbytes);
+		const uint64 first = (pages * g + slot->ng - 1) / slot->ng;
+		const uint64 blocks = (pages * (g + 1) + slot->ng - 1) / slot->ng - first;
+
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, sift_f2s_slot_gdir(p, slot)[g].nrows);
+		if (blocks > 0)
+			pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, blocks);
+	}
+}
+
 /* The granules of every part summarized by one builder */
 static void
 build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan, StringInfo out)
@@ -280,7 +311,12 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 	sift_f2s_dims_seed(b, dim_plan);
 	for (int i = 0; i < p->n; i++)
 		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
-	sift_scope_build_pass2(b, &src);
+	for (int i = 0; i < p->n; i++)
+		for (uint32 g = 0; g < p->s[i].ng; g++)
+		{
+			sift_scope_build_on_granule(b, &src, p->s[i].base + g);
+			sift_f2s_granule_done(p, &p->s[i], g);
+		}
 	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
 }
 
@@ -312,6 +348,8 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
 		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	spec.nrows = sift_f2s_parts_rows(p);
+	if (cfg->report_progress)
+		scan_progress(p, spec.nrows);
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
 	spec.output = &output;
 	if (par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL))

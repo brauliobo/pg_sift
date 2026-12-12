@@ -2,8 +2,10 @@
 
 #include "access/genam.h"
 #include "access/reloptions.h"
+#include "catalog/index.h"
 #include "commands/vacuum.h"
 #include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
 
@@ -224,6 +226,32 @@ aminsert(Relation index, Datum *values, bool *isnull, ItemPointer tid,
 	return false;
 }
 
+static void
+populate_index(Relation heap, Relation index, const SiftDerivedBase *base, bool sync, const IndexInfo *info)
+{
+	(void) sift_derived_refresh(heap, index, base, sync, info, NULL);
+	sift_fsm_meta_pool_drain(index);
+	sift_fsm_mark_clean_init(index);
+	(void) sift_fsm_tail_shrink(index, false);
+}
+
+/* Journal setup must commit before the scan: writers learn about new journals at relcache invalidation. */
+static void
+concurrent_scan(Relation heap, Relation index, const SiftDerivedOps *ops)
+{
+	ops->prepare_concurrent_scan(heap, index);
+	if (!sift_derived_async_build(index))
+	{
+		SiftDerivedBase base = sift_derived_bind(heap, index);
+		IndexInfo  *info = BuildIndexInfo(index);
+
+		info->ii_Concurrent = true;
+		info->ii_ParallelWorkers = plan_create_index_workers(RelationGetRelid(heap), RelationGetRelid(index));
+		populate_index(heap, index, &base, true, info);
+		sift_derived_base_close(&base, heap);
+	}
+}
+
 static IndexBulkDeleteResult *
 ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *state)
 {
@@ -232,8 +260,8 @@ ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDelet
 		const SiftDerivedOps *ops = sift_derived_ops(info->index);
 		bool		custom = sift_concurrent_validation_start(info->heaprel, info->index);
 
-		if (ops->validate_concurrent != NULL)
-			ops->validate_concurrent(info->index);
+		if (ops->prepare_concurrent_scan != NULL)
+			concurrent_scan(info->heaprel, info->index, ops);
 		if (custom)
 			sift_concurrent_validation_arm(info->heaprel);
 	}
@@ -300,10 +328,8 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 		ops->prepare_build(heap, index, info);
 	sift_derived_depend(index, old, base.rel);
 	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
-	(void) sift_derived_refresh(heap, index, &base, sync, info, NULL);
-	sift_fsm_meta_pool_drain(index);
-	sift_fsm_mark_clean_init(index);
-	(void) sift_fsm_tail_shrink(index, false);
+	if (!sync || !info->ii_Concurrent || ops->prepare_concurrent_scan == NULL)
+		populate_index(heap, index, &base, sync, info);
 	result->heap_tuples = -1;
 	if (!sync && sift_async_maintenance && sift_maint_workers_disabled())
 		ereport(WARNING,

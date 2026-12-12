@@ -163,14 +163,16 @@ scope_prepare(Relation heap, Relation index, const IndexInfo *info)
 {
 	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_EMPTY : SIFT_JOURNAL_PLAIN);
 	sift_scope_start(heap, index, true);
-	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
+	if (!info->ii_Concurrent && heap->rd_rel->relam == sift_catalog()->tbl_am)
 		sift_f2s_prepare_table_build(heap, index);
 }
 
 static void
-scope_validate_concurrent(Relation index pg_attribute_unused())
+scope_prepare_concurrent_scan(Relation heap, Relation index)
 {
 	sift_scope_journals_validate();
+	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
+		sift_f2s_prepare_table_build(heap, index);
 }
 
 static SiftManifestScopeRef
@@ -289,6 +291,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		SiftManifestScopeRef ref;
 
 		cfg.run = run.workers > 0 ? &run : NULL;
+		cfg.report_progress = info != NULL;
 		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
 		result = ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
 		if (old != NULL && result == SIFT_SCOPE_REFRESH_READY)
@@ -315,7 +318,7 @@ const SiftDerivedOps sift_scope_derived_ops = {
 	.options = scope_options,
 	.parallel = true,
 	.prepare_build = scope_prepare,
-	.validate_concurrent = scope_validate_concurrent,
+	.prepare_concurrent_scan = scope_prepare_concurrent_scan,
 	.covers = scope_covers,
 	.validate = scope_validate,
 	.hash_options = hash_options,

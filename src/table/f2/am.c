@@ -620,13 +620,7 @@ void
 sift_tbl_f2_index_validate_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, Snapshot snapshot, struct ValidateIndexState *state)
 {
 	if (sift_am_is_derived(sift_derived_kind(index_rel->rd_rel->relam)))
-	{
-		const SiftDerivedOps *ops = sift_derived_ops(index_rel);
-
-		if (ops->validate_concurrent != NULL)
-			ops->validate_concurrent(index_rel);
 		return;
-	}
 	TableScanDesc scan = sift_table_beginscan(table_rel, snapshot, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(table_rel, NULL);
 	EState	   *estate = CreateExecutorState();

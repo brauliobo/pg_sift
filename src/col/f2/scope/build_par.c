@@ -89,6 +89,7 @@ typedef struct ParShared
 	pg_atomic_uint64 next;
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	int			nparticipants;
+	bool		report_progress;
 	bool		merge_active;
 	SiftParBarrier phase;
 	SiftScopeParMergePlan merge_plan;
@@ -278,6 +279,7 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 			for (uint64 g = span.first; g < span.end; g++)
 			{
 				sift_scope_build_on_granule(b, &src, (uint32) g);
+				sift_f2s_granule_done(scan->p, scan->p->s, (uint32) g - scan->part->base);
 				(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 				if (done == 0 && g == span.first)
@@ -422,6 +424,7 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 			pm.probe->first_multi = sh->pm_first_multi;
 		}
 		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
+		cfg.report_progress = sh->report_progress;
 		cfg.nrings = sh->nrings;
 		memcpy(cfg.ring_leaf, sh->ring_leaf, sizeof(cfg.ring_leaf));
 		memcpy(cfg.ring_unit, sh->ring_unit, sizeof(cfg.ring_unit));
@@ -770,7 +773,7 @@ header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 {
 	return (ParShared) {
 		.common = {RelationGetRelid(par->heap), RelationGetRelid(par->storage.summaries), cfg->run->concurrent},
-		.base_oid = RelationGetRelid(par->storage.base),.mode = mode,.ord = cfg->ord,.excl_leaf = -1
+		.base_oid = RelationGetRelid(par->storage.base),.mode = mode,.ord = cfg->ord,.excl_leaf = -1,.report_progress = cfg->report_progress
 	};
 }
 

@@ -58,6 +58,7 @@ typedef struct SiftF2ScopeCfg
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
+	bool		report_progress;
 	const struct SiftF2ScopeRun *run;	/* how an index build runs the build of the summary (NULL: alone, as a refresh does) */
 } SiftF2ScopeCfg;
 

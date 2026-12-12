@@ -98,7 +98,7 @@ typedef struct SiftDerivedOps
 	bool        (*covers)(Relation index, const SiftDerivedBase *base);
 	bool        (*validate)(Relation index, const SiftDerivedBase *base, bool creating);
 	void        (*prepare_build)(Relation heap, Relation index, const IndexInfo *info);
-	void        (*validate_concurrent)(Relation index);
+	void        (*prepare_concurrent_scan)(Relation heap, Relation index);
 	void	   *(*prepare)(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
