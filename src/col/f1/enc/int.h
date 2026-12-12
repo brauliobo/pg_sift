@@ -24,6 +24,7 @@ extern void vals_put_var(MemoryContext mcxt, SiftCVals *v, const SiftColDef *lea
 extern bool leaf_fits(SiftColBatch *b, int id, const char *s, uint32 len);
 extern void batch_check_keys(const SiftColBatch *b, uint32 n, bool checked);
 extern void batch_reserve_rows(SiftColBatch *b, uint32 extra);
+extern void batch_resize_rows(SiftColBatch *b, uint32 rowcap);
 extern void batch_group_end(SiftColBatch *b, int group, uint32 count);
 extern void batch_row_begin(SiftColBatch *b, SiftKey key);
 

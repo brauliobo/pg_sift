@@ -83,18 +83,7 @@ sift_cbatch_reserve(SiftColBatch *b, uint32 rows)
 	uint32		want = b->nrows + rows;
 
 	if (want > b->rowcap)
-	{
-		b->rowcap = want;
-		b->keys = repalloc_huge(b->keys, b->rowcap * sizeof(SiftKey));
-		if (b->xmin)
-		{
-			b->xmin = repalloc_huge(b->xmin, b->rowcap * sizeof(uint32));
-			b->cmin = repalloc_huge(b->cmin, b->rowcap * sizeof(uint32));
-		}
-		for (int i = 0; i < b->schema->ncols; i++)
-			if (b->col[i].eoff)
-				b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->rowcap + 1) * sizeof(uint32));
-	}
+		batch_resize_rows(b, want);
 	for (int i = 0; i < b->schema->ncols; i++)
 	{
 		SiftCVals  *v = &b->col[i];

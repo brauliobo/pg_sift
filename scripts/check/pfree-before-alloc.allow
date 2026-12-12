@@ -52,7 +52,6 @@ src/bm25/step.c	merge_sel_room	sel->cap
 src/bm25/step.c	pack_doc	pk->cap
 src/bm25/writer.c	flush_sb	w->maxsb
 src/col/f1/amscan/amscan.c	col_getbitmap	so->cap
-src/col/f1/batch/batch.c	batch_reserve_rows	b->rowcap
 src/col/f1/batch/int.h	code_map	t->cap
 src/col/f1/build/run.c	build_cb	b->maxrows
 src/col/f1/build/run.c	colb_segs_room	b->segcap

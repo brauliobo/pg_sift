@@ -159,24 +159,29 @@ sift_cfound_done(SiftColFoundView *c)
 		c->own->col[i] = c->vcol[i];
 }
 
+/* Sizes the arrays of one slot a row (keys, versions and the element offsets of lists) to rowcap rows */
+void
+batch_resize_rows(SiftColBatch *b, uint32 rowcap)
+{
+	b->rowcap = rowcap;
+	b->keys = repalloc_huge(b->keys, b->rowcap * sizeof(SiftKey));
+	if (b->xmin)
+	{
+		b->xmin = repalloc_huge(b->xmin, b->rowcap * sizeof(uint32));
+		b->cmin = repalloc_huge(b->cmin, b->rowcap * sizeof(uint32));
+	}
+	for (int i = 0; i < b->schema->ncols; i++)
+		if (b->col[i].eoff)
+			b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->rowcap + 1) * sizeof(uint32));
+}
+
 /* Empties the batch and gives back the arrays that grew past the first slots of a unit: one that is not used for a while holds the memory of its largest unit */
 void
 sift_cbatch_release(SiftColBatch *b)
 {
 	sift_cbatch_reset(b, b->sb);
 	if (b->rowcap > 256)
-	{
-		b->rowcap = 256;
-		b->keys = repalloc_huge(b->keys, b->rowcap * sizeof(SiftKey));
-		if (b->xmin)
-		{
-			b->xmin = repalloc_huge(b->xmin, b->rowcap * sizeof(uint32));
-			b->cmin = repalloc_huge(b->cmin, b->rowcap * sizeof(uint32));
-		}
-		for (int i = 0; i < b->schema->ncols; i++)
-			if (b->col[i].eoff)
-				b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->rowcap + 1) * sizeof(uint32));
-	}
+		batch_resize_rows(b, 256);
 	for (int i = 0; i < b->schema->ncols; i++)
 	{
 		SiftCVals  *v = &b->col[i];
@@ -225,18 +230,7 @@ sift_cbatch_trim(SiftColBatch *b)
 	if (b->nrows == 0)
 		return;
 	if (b->rowcap > b->nrows)
-	{
-		b->keys = repalloc_huge(b->keys, b->nrows * sizeof(SiftKey));
-		if (b->xmin)
-		{
-			b->xmin = repalloc_huge(b->xmin, b->nrows * sizeof(uint32));
-			b->cmin = repalloc_huge(b->cmin, b->nrows * sizeof(uint32));
-		}
-		for (int i = 0; i < b->schema->ncols; i++)
-			if (b->col[i].eoff)
-				b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->nrows + 1) * sizeof(uint32));
-		b->rowcap = b->nrows;
-	}
+		batch_resize_rows(b, b->nrows);
 	for (int i = 0; i < b->schema->ncols; i++)
 	{
 		SiftCVals  *v = &b->col[i];
@@ -417,19 +411,13 @@ batch_check_keys(const SiftColBatch *b, uint32 n, bool checked)
 void
 batch_reserve_rows(SiftColBatch *b, uint32 extra)
 {
-	if (b->nrows + extra <= b->rowcap)
+	uint32		cap = b->rowcap;
+
+	if (b->nrows + extra <= cap)
 		return;
-	while (b->nrows + extra > b->rowcap)
-		b->rowcap *= 2;
-	b->keys = repalloc_huge(b->keys, b->rowcap * sizeof(SiftKey));
-	if (b->xmin)
-	{
-		b->xmin = repalloc_huge(b->xmin, b->rowcap * sizeof(uint32));
-		b->cmin = repalloc_huge(b->cmin, b->rowcap * sizeof(uint32));
-	}
-	for (int i = 0; i < b->schema->ncols; i++)
-		if (b->col[i].eoff)
-			b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->rowcap + 1) * sizeof(uint32));
+	while (b->nrows + extra > cap)
+		cap *= 2;
+	batch_resize_rows(b, cap);
 }
 
 /* Validates the key against the batch and makes room for the row; the row is counted by batch_row_end */

@@ -63,8 +63,7 @@ huge	bm25/wbind.c	2
 huge	bm25/wread.c	4
 huge	col/keystore/run.c	1
 huge	col/f1/amscan/ordered.c	1
-huge	col/f1/batch/batch.c	31
-huge	col/f1/batch/unit.c	4
+huge	col/f1/batch/batch.c	23
 huge	col/f1/maint/fold.c	2
 huge	col/f1/order/order.c	1
 huge	col/f1/scan/ggroups.c	1
