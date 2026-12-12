@@ -31,7 +31,7 @@ src/agg/join/pairs.c	20
 src/agg/join/push.c	10
 src/agg/join/shared_dim.c	16
 src/agg/jsonb_check.c	28
-src/agg/jsonb_exact.c	57
+src/agg/jsonb_exact.c	11
 src/agg/jsonb_exact_safe.c	77
 src/agg/kern/avx2.c	21
 src/agg/kern/avx2_fold.c	66

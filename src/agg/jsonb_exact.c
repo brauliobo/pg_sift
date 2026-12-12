@@ -410,6 +410,39 @@ sift_agg_cte_body_exact_bounded(const Query *top, const List *parents_top_first,
 	return w.ok && w.saw_raising;
 }
 
+/* The relation of p, open, when its index has no predicate or one checked before the scan; NULL otherwise */
+static Relation
+open_exact_host(const AggPlan *p)
+{
+	Relation	host = relation_open(p->relid, AccessShareLock);
+
+	if (!p->is_table && p->index != NULL && p->index->indpred != NIL &&
+		!indpred_checked_before(host, p->rel->relid, p->root->parse,
+								(const Node *) make_ands_explicit(extract_actual_clauses(p->rel->baserestrictinfo, false))))
+	{
+		relation_close(host, NoLock);
+		return NULL;
+	}
+	return host;
+}
+
+/* The stream el is a jsonb_to_recordset whose columns other than text and jsonb the store of host reads exactly */
+static bool
+stream_recordset_exact(const AggPlan *p, Relation host, const SiftAggXElem *el)
+{
+	Bitmapset  *ch = NULL;
+	bool		ok;
+
+	if (el->fn != SAGG_E_RECORDSET || el->group_leaf < 0)
+		return false;
+	for (int c = 0; c < el->ncols; c++)
+		if (!el->col_kind[c] && el->col_leaf[c] >= 0 && el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
+			ch = bms_add_member(ch, el->col_leaf[c]);
+	ok = p->ops->jsonb->recordset_exact(host, p->is_table, el->group_leaf, ch);
+	bms_free(ch);
+	return ok;
+}
+
 bool
 sift_agg_unnest_tests_exact_safe(const AggPlan *p)
 {
@@ -426,38 +459,16 @@ sift_agg_unnest_tests_exact_safe(const AggPlan *p)
 			agg_planned_expr_may_raise(p->root, lsecond(tq)) ||
 			agg_planned_expr_may_raise(p->root, lthird(tq)))
 			return false;
-	host = relation_open(p->relid, AccessShareLock);
-	if (!p->is_table && p->index != NULL && p->index->indpred != NIL &&
-		!indpred_checked_before(host, p->rel->relid, p->root->parse,
-								(const Node *) make_ands_explicit(extract_actual_clauses(p->rel->baserestrictinfo, false))))
-	{
-		relation_close(host, NoLock);
+	host = open_exact_host(p);
+	if (host == NULL)
 		return false;
-	}
 	for (int t = 0; ok && t < x->ntests; t++)
 	{
 		const SiftAggXTest *xt = &x->test[t];
 		const int	s = xt->stream;
-		const SiftAggXElem *el;
-		Bitmapset  *ch = NULL;
 
-		if (xt->joined || xt->doc_leaf >= 0 || s <= 0 || s > x->nstreams)
-		{
-			ok = false;
-			break;
-		}
-		el = &x->streams[s - 1];
-		if (el->fn != SAGG_E_RECORDSET || el->group_leaf < 0)
-		{
-			ok = false;
-			break;
-		}
-		for (int c = 0; c < el->ncols; c++)
-			if (!el->col_kind[c] && el->col_leaf[c] >= 0 &&
-				el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
-				ch = bms_add_member(ch, el->col_leaf[c]);
-		ok = p->ops->jsonb->recordset_exact(host, p->is_table, el->group_leaf, ch);
-		bms_free(ch);
+		ok = !xt->joined && xt->doc_leaf < 0 && s > 0 && s <= x->nstreams &&
+			stream_recordset_exact(p, host, &x->streams[s - 1]);
 	}
 	relation_close(host, NoLock);
 	return ok;
@@ -475,34 +486,15 @@ sift_agg_test_dim_keys_exact_safe(const AggPlan *p)
 		p->test_dims == NIL || cs == NULL || p->ops == NULL || p->ops->jsonb == NULL ||
 		p->ops->jsonb->recordset_exact == NULL)
 		return false;
-	host = relation_open(p->relid, AccessShareLock);
-	if (!p->is_table && p->index != NULL && p->index->indpred != NIL &&
-		!indpred_checked_before(host, p->rel->relid, p->root->parse,
-								(const Node *) make_ands_explicit(extract_actual_clauses(p->rel->baserestrictinfo, false))))
-	{
-		relation_close(host, NoLock);
+	host = open_exact_host(p);
+	if (host == NULL)
 		return false;
-	}
 	for (int t = 0; ok && t < x->ntests; t++)
 	{
 		const SiftAggXTest *xt = &x->test[t];
-		const SiftAggXElem *el;
-		Bitmapset  *ch = NULL;
 
-		if (xt->dim < x->nmain || xt->doc_leaf >= 0 || xt->stream <= 0 || xt->stream > x->nstreams)
-			continue;
-		el = &x->streams[xt->stream - 1];
-		if (el->fn != SAGG_E_RECORDSET || el->group_leaf < 0)
-		{
-			ok = false;
-			break;
-		}
-		for (int c = 0; c < el->ncols; c++)
-			if (!el->col_kind[c] && el->col_leaf[c] >= 0 &&
-				el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
-				ch = bms_add_member(ch, el->col_leaf[c]);
-		ok = p->ops->jsonb->recordset_exact(host, p->is_table, el->group_leaf, ch);
-		bms_free(ch);
+		if (xt->dim >= x->nmain && xt->doc_leaf < 0 && xt->stream > 0 && xt->stream <= x->nstreams)
+			ok = stream_recordset_exact(p, host, &x->streams[xt->stream - 1]);
 	}
 	relation_close(host, NoLock);
 	return ok;
