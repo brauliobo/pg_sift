@@ -20,7 +20,6 @@ src/agg/gpu/slot.c	13
 src/agg/group/cells.c	52
 src/agg/group/dist_tiered.c	62
 src/agg/group/gid_fold.c	56
-src/agg/group/out.c	10
 src/agg/group/rec.c	11
 src/agg/group/spill.c	11
 src/agg/ht/generic.c	8
@@ -116,7 +115,6 @@ src/agg/unnest/jsonb.c	10
 src/agg/unnest/month_shift.c	98
 src/agg/unnest/test_dim.c	11
 src/agg/vexpr.c	29
-src/agg/vexpr/ext_exec.c	10
 src/agg/vexpr/kern.c	22
 src/agg/vexpr/test_parse.h	17
 src/agg/vexpr/vexpr.c	15
@@ -202,7 +200,6 @@ src/col/f1/track/drop.c	34
 src/col/f1/track/track.c	17
 src/col/f1/wbuf/read.c	18
 src/col/f1/wbuf_test.c	9
-src/col/f1/wide.c	8
 src/col/f1_engine/store_ops_heap.c	8
 src/col/f1_engine/store_ops_jsonb.c	8
 src/col/f1_engine/store_ops_unnest.c	64

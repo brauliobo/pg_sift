@@ -23,6 +23,8 @@
 #include "col/api/rel.h"
 #include "core/collation.h"
 #include "core/compat.h"
+#include "core/int128.h"
+#include "core/wide_datum.h"
 
 static inline uint64
 ext_ones(int w, int nw, uint64 tail)
@@ -401,41 +403,9 @@ vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_
 Datum
 vx_ext_numeric_from_i128(SiftI128 v, int scale)
 {
-	char		digits[48];
-	char		text[64];
-	bool		neg = v.hi < 0;
-	uint64		hi = (uint64) v.hi,
-				lo = v.lo;
-	int			n = 0;
+	char		text[SIFT_COL_W128_TEXT];
 
-	if (neg)
-	{
-		lo = ~lo + 1;
-		hi = ~hi + (lo == 0);
-	}
-	while (hi != 0 || lo != 0)
-	{
-		const unsigned __int128 cur = ((unsigned __int128) hi << 64) | lo;
-
-		digits[n++] = (char) ('0' + (int) (cur % 10));
-		hi = (uint64) ((cur / 10) >> 64);
-		lo = (uint64) (cur / 10);
-	}
-	while (n <= scale)
-		digits[n++] = '0';
-	{
-		int			o = 0;
-
-		if (neg)
-			text[o++] = '-';
-		for (int i = n - 1; i >= 0; i--)
-		{
-			text[o++] = digits[i];
-			if (i == scale && scale > 0)
-				text[o++] = '.';
-		}
-		text[o] = '\0';
-	}
+	sift_col_w128_to_decimal(sift_i128_from_parts(v.hi, v.lo), scale, text);
 	return DirectFunctionCall3(numeric_in, CStringGetDatum(text), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 }
 

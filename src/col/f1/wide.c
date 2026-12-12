@@ -76,8 +76,7 @@ sift_col_w128_to_decimal(sift_w128 v, int scale, char *buf)
 {
 	sift_wu128	u = v < 0 ? 0 - (sift_wu128) v : (sift_wu128) v;
 	char		digits[SIFT_COL_W128_TEXT];
-	int			nd = 0,
-				len = 0;
+	int			nd = 0;
 
 	do
 	{
@@ -86,16 +85,7 @@ sift_col_w128_to_decimal(sift_w128 v, int scale, char *buf)
 	} while (u != 0);
 	while (nd <= scale)
 		digits[nd++] = '0';
-	if (v < 0)
-		buf[len++] = '-';
-	for (int i = nd - 1; i >= 0; i--)
-	{
-		buf[len++] = digits[i];
-		if (i == scale && scale > 0)
-			buf[len++] = '.';
-	}
-	buf[len] = '\0';
-	return len;
+	return sift_col_digits_to_decimal(digits, nd, v < 0, scale, buf);
 }
 
 /* ---------------------------------------------------------------------------

@@ -19,6 +19,7 @@
 #include "agg/argext/argext.h"
 #include "agg/datum.h"
 #include "core/limits.h"
+#include "core/wide_datum.h"
 
 
 /* sum and avg of a float: PostgreSQL's float8 sum raises the overflow of finite numbers, and the bins of a group hold at most SIFT_AGG_FSUM_MAX_ROWS; the sum of avg starts from +0.0 (float8_accum) */
@@ -45,17 +46,8 @@ static Datum
 numeric_of_digits(const char *rev, int n, bool neg, int scale)
 {
 	char		out[96];
-	int			o = 0;
 
-	if (neg)
-		out[o++] = '-';
-	for (int i = n - 1; i >= 0; i--)
-	{
-		out[o++] = rev[i];
-		if (i == scale && scale > 0)
-			out[o++] = '.';
-	}
-	out[o] = '\0';
+	sift_col_digits_to_decimal(rev, n, neg, scale, out);
 	return DirectFunctionCall3(numeric_in, CStringGetDatum(out), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 }
 

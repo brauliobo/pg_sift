@@ -68,6 +68,24 @@ extern SiftW128Status sift_col_decimal_to_w128(const char *txt, int scale, sift_
 #define SIFT_COL_W128_TEXT		48
 extern int	sift_col_w128_to_decimal(sift_w128 v, int scale, char *buf);
 
+/* The decimal text of the n digits rev (least significant first, at least scale + 1 of them), scale of them after the point, NUL terminated; its length */
+static inline int
+sift_col_digits_to_decimal(const char *rev, int n, bool neg, int scale, char *buf)
+{
+	int			len = 0;
+
+	if (neg)
+		buf[len++] = '-';
+	for (int i = n - 1; i >= 0; i--)
+	{
+		buf[len++] = rev[i];
+		if (i == scale && scale > 0)
+			buf[len++] = '.';
+	}
+	buf[len] = '\0';
+	return len;
+}
+
 /* ---------------------------------------------------------------------------
  * 2. interval: PostgreSQL compares, hashes and groups on one number (a month is 30 days, a day is 24 hours)
  * ------------------------------------------------------------------------- */
