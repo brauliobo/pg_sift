@@ -98,8 +98,8 @@ src/agg/refuse.c	10
 src/agg/safety.c	19
 src/agg/scope/dim_compose.c	87
 src/agg/scope/dim_expr.c	21
-src/agg/scope/keys.c	37
-src/agg/scope/map_each.c	90
+src/agg/scope/keys.c	16
+src/agg/scope/map_each.c	51
 src/agg/scope/periods.c	22
 src/agg/scope/periods_case.c	49
 src/agg/scope/rewrite.c	8
@@ -233,7 +233,7 @@ src/col/f2/agg/scan.c	18
 src/col/f2/agg/scope/dim_ext.c	15
 src/col/f2/agg/scope/dim_set.c	8
 src/col/f2/agg/scope/run_ext.c	56
-src/col/f2/agg/scope/run_map_each.c	63
+src/col/f2/agg/scope/run_map_each.c	45
 src/col/f2/agg/scope/run_member.c	51
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/scope/window.c	12

@@ -641,8 +641,8 @@ match_map_val_extract(const ScopePlan *p, const Node *n, Oid *typid_out)
 	return false;
 }
 
-static bool
-const_double_val(const Const *c, double *out)
+bool
+sift_agg_scope_const_double(const Const *c, double *out)
 {
 	if (c->constisnull)
 		return false;
@@ -704,7 +704,7 @@ map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 
 			l = r, r = t, flip = 1;
 		}
-		if (!IsA(r, Const) || !const_double_val((const Const *) r, &v) ||
+		if (!IsA(r, Const) || !sift_agg_scope_const_double((const Const *) r, &v) ||
 			!match_map_val_extract(p, l, &typid))
 			return false;
 		ci = v == p->map_cuts[0] ? 0 : v == p->map_cuts[1] ? 1 : -1;
@@ -840,8 +840,8 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 	return true;
 }
 
-static bool
-slot_vals_equal(const List *a, const List *b)
+bool
+sift_agg_scope_const_lists_equal(const List *a, const List *b)
 {
 	ListCell   *x;
 	ListCell   *y;
@@ -908,7 +908,7 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 			return false;
 		for (int i = 0; i < p->spec.nmap_active; i++)
 			for (int j = 0; j < i; j++)
-				if (slot_vals_equal(list_nth(p->spec.map_slot_vals, i), list_nth(p->spec.map_slot_vals, j)))
+				if (sift_agg_scope_const_lists_equal(list_nth(p->spec.map_slot_vals, i), list_nth(p->spec.map_slot_vals, j)))
 					return false;
 	}
 	return true;

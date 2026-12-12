@@ -100,4 +100,9 @@ extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
 extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
 
+/* The value of a constant of float4, float8, int2, int4 or int8 as a double: false for a NULL, another type, or an int8 out of the exact range of a double */
+extern bool sift_agg_scope_const_double(const Const *c, double *out);
+/* Whether two lists of constants, of the same types pairwise, are equal by the = of each type (by their bytes for a type with none) */
+extern bool sift_agg_scope_const_lists_equal(const List *a, const List *b);
+
 #endif							/* SIFT_AGG_SCOPE_EXT_H */

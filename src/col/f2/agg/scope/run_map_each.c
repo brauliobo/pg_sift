@@ -63,36 +63,6 @@ whole_month_win(const SiftScopeMonthWindow *w)
 	return true;
 }
 
-static bool
-const_lists_equal(const List *a, const List *b)
-{
-	ListCell   *x;
-	ListCell   *y;
-
-	forboth(x, a, y, b)
-	{
-		const Const *ca = lfirst_node(Const, x);
-		const Const *cb = lfirst_node(Const, y);
-
-		if (ca->constisnull != cb->constisnull)
-			return false;
-		if (!ca->constisnull)
-		{
-			TypeCacheEntry *tc = lookup_type_cache(ca->consttype, TYPECACHE_EQ_OPR_FINFO);
-			Oid			coll = OidIsValid(ca->constcollid) ? ca->constcollid : DEFAULT_COLLATION_OID;
-
-			if (OidIsValid(tc->eq_opr_finfo.fn_oid))
-			{
-				if (!DatumGetBool(FunctionCall2Coll(&tc->eq_opr_finfo, coll, ca->constvalue, cb->constvalue)))
-					return false;
-			}
-			else if (!datum_image_eq(ca->constvalue, cb->constvalue, ca->constbyval, ca->constlen))
-				return false;
-		}
-	}
-	return true;
-}
-
 static int
 build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep)
 {
@@ -104,7 +74,7 @@ build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep)
 		int			found = -1;
 
 		for (int g = 0; g < ng && found < 0; g++)
-			if (sp->nmap_groups == 0 || const_lists_equal(vi, list_nth(sp->map_slot_vals, grp_rep[g])))
+			if (sp->nmap_groups == 0 || sift_agg_scope_const_lists_equal(vi, list_nth(sp->map_slot_vals, grp_rep[g])))
 				found = g;
 		if (found < 0)
 		{

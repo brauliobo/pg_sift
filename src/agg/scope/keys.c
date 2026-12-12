@@ -306,33 +306,6 @@ sift_agg_scope_key_filter(ScopePlan *p)
 	return true;
 }
 
-static bool
-const_double(const Const *c, double *out)
-{
-	if (c->constisnull)
-		return false;
-	switch (c->consttype)
-	{
-		case FLOAT8OID:
-			*out = DatumGetFloat8(c->constvalue);
-			return true;
-		case FLOAT4OID:
-			*out = (double) DatumGetFloat4(c->constvalue);
-			return true;
-		case INT2OID:
-			*out = (double) DatumGetInt16(c->constvalue);
-			return true;
-		case INT4OID:
-			*out = (double) DatumGetInt32(c->constvalue);
-			return true;
-		case INT8OID:
-			*out = (double) DatumGetInt64(c->constvalue);
-			return DatumGetInt64(c->constvalue) >= -(INT64CONST(1) << 53) && DatumGetInt64(c->constvalue) <= (INT64CONST(1) << 53);
-		default:
-			return false;
-	}
-}
-
 const Node *
 sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind)
 {
@@ -376,7 +349,7 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 			r = t;
 			flip = 1;
 		}
-		if (!IsA(r, Const) || !const_double((const Const *) r, &v))
+		if (!IsA(r, Const) || !sift_agg_scope_const_double((const Const *) r, &v))
 			return false;
 		m = sift_agg_scope_measure_of(p, (const Expr *) l);
 		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
