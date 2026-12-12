@@ -139,6 +139,41 @@ split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_ou
 	return false;
 }
 
+/*
+ * expr as a month truncation of a date column of cols, maybe shifted by an interval: a constant one (*const_iv, its month bound checked when
+ * check_iv_bound, else only months) or a Var (*iv_var); a zero *const_iv and no *iv_var when not shifted
+ */
+static bool
+match_month_expr(const Node *expr, const SiftAggCol *cols, int ncols, bool check_iv_bound, SiftMonthUnit *munit, SiftAggCol *date_col,
+				 int *date_idx, const Var **iv_var, Interval *const_iv)
+{
+	const Node *dt_node,
+			   *iv_node;
+
+	*iv_var = NULL;
+	memset(const_iv, 0, sizeof(*const_iv));
+	if (!split_shifted_month_op(expr, &dt_node, &iv_node))
+		return match_month_trunc(expr, cols, ncols, munit, date_col, date_idx);
+	if (!match_month_trunc(dt_node, cols, ncols, munit, date_col, date_idx))
+		return false;
+	iv_node = sift_agg_cells_strip_relabel(iv_node);
+	if (iv_node != NULL && IsA(iv_node, Const))
+	{
+		const Const *c = (const Const *) iv_node;
+		const Interval *iv;
+
+		if (c->constisnull || c->consttype != INTERVALOID)
+			return false;
+		iv = DatumGetIntervalP(c->constvalue);
+		if (check_iv_bound ? !shifted_month_interval_ok(iv) : (INTERVAL_NOT_FINITE(iv) || iv->time != 0 || iv->day != 0))
+			return false;
+		*const_iv = *iv;
+		return true;
+	}
+	*iv_var = iv_node != NULL && IsA(iv_node, Var) ? (const Var *) iv_node : NULL;
+	return *iv_var != NULL;
+}
+
 bool
 sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 						   SiftMonthUnit *unit_out, SiftAggCol *date_col_out,
@@ -146,10 +181,10 @@ sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 {
 	const SiftAggDerive *d;
 	SiftAggPgItem it;
-	const Node *dt_node,
-			   *iv_node;
+	const Var  *iv_var;
 	SiftAggCol	date_col;
 	SiftMonthUnit munit;
+	Interval	iv;
 
 	(void) rdim;
 	if (spec == NULL || derive_idx < 0 || derive_idx >= spec->nderive)
@@ -158,47 +193,18 @@ sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 	if (d->kind != SVD_PG_EXPR || d->aux < 0 || d->aux >= list_length(spec->pgexpr))
 		return false;
 	sift_agg_pgexpr_item(spec, d, &it);
-	if (it.restype != DATEOID || it.nin != 1)
+	if (it.restype != DATEOID || it.nin != 1 ||
+		!match_month_expr((const Node *) it.expr, it.col, it.nin, true, &munit, &date_col, NULL, &iv_var, &iv) || iv_var != NULL)
 		return false;
-	if (!split_shifted_month_op((const Node *) it.expr, &dt_node, &iv_node))
-	{
-		if (!match_month_trunc((const Node *) it.expr, it.col, it.nin, &munit, &date_col, NULL))
-			return false;
-		if (unit_out != NULL)
-			*unit_out = munit;
-		if (date_col_out != NULL)
-			*date_col_out = date_col;
-		if (iv_pay_out != NULL)
-			*iv_pay_out = -1;
-		if (const_iv_out != NULL)
-			memset(const_iv_out, 0, sizeof(*const_iv_out));
-		return true;
-	}
-	if (!match_month_trunc(dt_node, it.col, it.nin, &munit, &date_col, NULL))
-		return false;
-
-	iv_node = sift_agg_cells_strip_relabel(iv_node);
-	if (iv_node != NULL && IsA(iv_node, Const))
-	{
-		const Const *c = (const Const *) iv_node;
-		const Interval *iv;
-
-		if (c->constisnull || c->consttype != INTERVALOID)
-			return false;
-		iv = DatumGetIntervalP(c->constvalue);
-		if (!shifted_month_interval_ok(iv))
-			return false;
-		if (unit_out != NULL)
-			*unit_out = munit;
-		if (date_col_out != NULL)
-			*date_col_out = date_col;
-		if (iv_pay_out != NULL)
-			*iv_pay_out = -1;
-		if (const_iv_out != NULL)
-			*const_iv_out = *iv;
-		return true;
-	}
-	return false;
+	if (unit_out != NULL)
+		*unit_out = munit;
+	if (date_col_out != NULL)
+		*date_col_out = date_col;
+	if (iv_pay_out != NULL)
+		*iv_pay_out = -1;
+	if (const_iv_out != NULL)
+		*const_iv_out = iv;
+	return true;
 }
 
 bool
@@ -206,57 +212,17 @@ sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim, bool
 						  SiftMonthUnit *unit_out, int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out)
 {
 	const SiftAggExt *x = spec != NULL ? spec->ext : NULL;
-	const Node *expr,
-			   *dt_node,
-			   *iv_node;
-	int			date_rcol;
+	const Var  *v;
+	int			date_rcol,
+				iv_pay = -1;
 	SiftMonthUnit munit;
+	Interval	iv;
 
-	if (x == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr))
+	if (x == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr) ||
+		!match_month_expr((const Node *) list_nth(x->jexpr, jexpr_idx), x->rcol, x->nrcol, check_iv_bound, &munit, NULL, &date_rcol, &v, &iv))
 		return false;
-	expr = (const Node *) list_nth(x->jexpr, jexpr_idx);
-	if (!split_shifted_month_op(expr, &dt_node, &iv_node))
+	if (v != NULL)
 	{
-		if (!match_month_trunc(expr, x->rcol, x->nrcol, &munit, NULL, &date_rcol))
-			return false;
-		if (unit_out != NULL)
-			*unit_out = munit;
-		if (date_rcol_out != NULL)
-			*date_rcol_out = date_rcol;
-		if (iv_pay_out != NULL)
-			*iv_pay_out = -1;
-		if (const_iv_out != NULL)
-			memset(const_iv_out, 0, sizeof(*const_iv_out));
-		return true;
-	}
-	if (!match_month_trunc(dt_node, x->rcol, x->nrcol, &munit, NULL, &date_rcol))
-		return false;
-
-	iv_node = sift_agg_cells_strip_relabel(iv_node);
-	if (iv_node != NULL && IsA(iv_node, Const))
-	{
-		const Const *c = (const Const *) iv_node;
-		const Interval *iv;
-
-		if (c->constisnull || c->consttype != INTERVALOID)
-			return false;
-		iv = DatumGetIntervalP(c->constvalue);
-		if (check_iv_bound ? !shifted_month_interval_ok(iv) :
-			(INTERVAL_NOT_FINITE(iv) || iv->time != 0 || iv->day != 0))
-			return false;
-		if (unit_out != NULL)
-			*unit_out = munit;
-		if (date_rcol_out != NULL)
-			*date_rcol_out = date_rcol;
-		if (iv_pay_out != NULL)
-			*iv_pay_out = -1;
-		if (const_iv_out != NULL)
-			*const_iv_out = *iv;
-		return true;
-	}
-	if (iv_node != NULL && IsA(iv_node, Var))
-	{
-		const Var  *v = (const Var *) iv_node;
 		const SiftAggCol *ic;
 
 		if (rdim < 0 || rdim >= x->ndims || v->varno != SIFT_AGG_PGX_RELID || v->varlevelsup != 0 ||
@@ -268,17 +234,17 @@ sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim, bool
 			x->dim[rdim].mode != SAGG_J_RANGE_SMALL || ic->slot >= x->dim[rdim].npay ||
 			x->dim[rdim].ptype[ic->slot] != INTERVALOID)
 			return false;
-		if (unit_out != NULL)
-			*unit_out = munit;
-		if (date_rcol_out != NULL)
-			*date_rcol_out = date_rcol;
-		if (iv_pay_out != NULL)
-			*iv_pay_out = ic->slot;
-		if (const_iv_out != NULL)
-			memset(const_iv_out, 0, sizeof(*const_iv_out));
-		return true;
+		iv_pay = ic->slot;
 	}
-	return false;
+	if (unit_out != NULL)
+		*unit_out = munit;
+	if (date_rcol_out != NULL)
+		*date_rcol_out = date_rcol;
+	if (iv_pay_out != NULL)
+		*iv_pay_out = iv_pay;
+	if (const_iv_out != NULL)
+		*const_iv_out = iv;
+	return true;
 }
 
 bool
