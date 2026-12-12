@@ -511,7 +511,8 @@ retry_manifest:;
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
 	missing = sift_f2s_named_parts(p, plan, &sc->meta);
-	if (missing != 0 && live)
+	if (live && (missing != 0 || !(owner == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version)
+											   : sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, plan->manifest_version))))
 	{
 		if (!retried && sift_col_meta_read(rel).manifest_version != plan->manifest_version)
 		{
@@ -519,15 +520,14 @@ retry_manifest:;
 			(void) scope_abandon(sc, cx, old, rel, heap);
 			goto retry_manifest;
 		}
-		(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
+		if (missing != 0)
+			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 		return scope_abandon(sc, cx, old, rel, heap);
 	}
 	if (missing != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
-	if (live && !(owner == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) : sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, plan->manifest_version)))
-		return scope_abandon(sc, cx, old, rel, heap);
 	if (!sift_scope_serves_null_filter(&sc->meta, p->excl_leaf))
 	{
 		if (live)
