@@ -12,6 +12,7 @@
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/part/wide_int.h"
+#include "core/cmp.h"
 #include "core/page_io.h"
 
 typedef struct WideStreamDir
@@ -236,6 +237,16 @@ wide_block_loader(void *arg, char *out_buf, uint32 out_cap)
 	return bd->raw_len;
 }
 
+/* The first of n chunks in ascending order that ends after rel_lo */
+static uint32
+first_chunk(const SiftWideChunkLoc *cs, uint32 n, uint32 rel_lo)
+{
+	uint32		lo = 0;
+
+	SIFT_BISECT(uint32, m, lo, n, cs[m].virt_off + cs[m].len <= rel_lo);
+	return lo;
+}
+
 static void
 read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 raw_off, uint64 len, char *dst, bool cache_put)
 {
@@ -340,19 +351,8 @@ wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 			continue;
 		{
 			const SiftWideChunkLoc *cs = wp->chunks + gi->chunk_base;
-			uint32		cl = 0,
-						ch = gi->nchunks_stored;
 
-			while (cl < ch)
-			{
-				uint32		cm = cl + ((ch - cl) >> 1);
-
-				if (cs[cm].virt_off + cs[cm].len <= rel_lo)
-					cl = cm + 1;
-				else
-					ch = cm;
-			}
-			for (uint32 ci = cl; ci < gi->nchunks_stored && cs[ci].virt_off < rel_hi; ci++)
+			for (uint32 ci = first_chunk(cs, gi->nchunks_stored, rel_lo); ci < gi->nchunks_stored && cs[ci].virt_off < rel_hi; ci++)
 			{
 				uint32		c_lo = Max(rel_lo, cs[ci].virt_off);
 				uint32		c_hi = Min(rel_hi, cs[ci].virt_off + cs[ci].len);
@@ -461,19 +461,8 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 			if (rel_hi > gi->hdr_len && gi->nchunks_stored > 0)
 			{
 				const SiftWideChunkLoc *cs = wp->chunks + gi->chunk_base;
-				uint32		cl = 0,
-							ch = gi->nchunks_stored;
 
-				while (cl < ch)
-				{
-					uint32		cm = cl + ((ch - cl) >> 1);
-
-					if (cs[cm].virt_off + cs[cm].len <= rel_lo)
-						cl = cm + 1;
-					else
-						ch = cm;
-				}
-				for (uint32 ci = cl; ci < gi->nchunks_stored && cs[ci].virt_off < rel_hi; ci++)
+				for (uint32 ci = first_chunk(cs, gi->nchunks_stored, rel_lo); ci < gi->nchunks_stored && cs[ci].virt_off < rel_hi; ci++)
 				{
 					uint32		c_lo = Max(rel_lo, cs[ci].virt_off);
 					uint32		c_hi = Min(rel_hi, cs[ci].virt_off + cs[ci].len);

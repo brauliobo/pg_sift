@@ -322,7 +322,7 @@ src/col/f2/part/dyn_part.c	12
 src/col/f2/part/format.c	26
 src/col/f2/part/pin_scan.c	11
 src/col/f2/part/read.c	56
-src/col/f2/part/wide.c	48
+src/col/f2/part/wide.c	16
 src/col/f2/part/wide_test.c	8
 src/col/f2/part/wide_write.c	12
 src/col/f2/preagg/delta.c	76
