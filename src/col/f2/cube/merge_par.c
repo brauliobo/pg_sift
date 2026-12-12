@@ -454,60 +454,29 @@ stitch_roots_and_topk(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitS
 	SIFT_INVARIANT(topk_pos == ft->topk_len, "scope parallel merge: topk shard length mismatch");
 }
 
+/* The descriptors of a shard appended to dst_pool: each an elem-byte record that starts with a uint32 key ordinal and holds a uint64 byte offset at off_at */
 static void
-stitch_year_cells(SiftLz4Reader *lr, uint64 desc_off, uint32 ncells,
-				  SiftScopePool *dst_pool, uint32 *dst_count,
-				  uint32 key_ord_base, uint64 byte_base)
+stitch_descs(SiftLz4Reader *lr, uint64 desc_off, uint32 n, Size elem, Size off_at,
+			 SiftScopePool *dst_pool, uint32 *dst_count, uint32 key_ord_base, uint64 byte_base)
 {
-	uint32		done = 0;
+	uint64		buf[SHARD_DESC_BATCH * 4];
 
-	if (ncells == 0)
-		return;
-	while (done < ncells)
+	Assert(elem <= sizeof(buf) / SHARD_DESC_BATCH);
+	for (uint32 done = 0, take; done < n; done += take)
 	{
-		SiftScopeYearCell cells[SHARD_DESC_BATCH];
-		uint32		take = Min(ncells - done, (uint32) SHARD_DESC_BATCH);
-
+		take = Min(n - done, (uint32) SHARD_DESC_BATCH);
 		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, desc_off + (uint64) done * sizeof(SiftScopeYearCell),
-					   (uint64) take * sizeof(SiftScopeYearCell), cells);
+		sift_lz4r_read(lr, desc_off + (uint64) done * elem, (uint64) take * elem, buf);
 		for (uint32 i = 0; i < take; i++)
 		{
-			cells[i].key_ord += key_ord_base;
-			cells[i].cube_off += byte_base;
+			char	   *e = (char *) buf + i * elem;
+
+			*(uint32 *) e += key_ord_base;
+			*(uint64 *) (e + off_at) += byte_base;
 		}
-		sift_scpool_append(dst_pool, cells, (uint64) take * sizeof(SiftScopeYearCell));
-		done += take;
+		sift_scpool_append(dst_pool, buf, (uint64) take * elem);
 	}
-	*dst_count += ncells;
-}
-
-static void
-stitch_day_entries(SiftLz4Reader *lr, uint64 desc_off, uint32 nentries,
-				   SiftScopePool *dst_pool, uint32 *dst_count,
-				   uint32 key_ord_base, uint64 byte_base)
-{
-	uint32		done = 0;
-
-	if (nentries == 0)
-		return;
-	while (done < nentries)
-	{
-		SiftScopeDayBlockEntry ents[SHARD_DESC_BATCH];
-		uint32		take = Min(nentries - done, (uint32) SHARD_DESC_BATCH);
-
-		CHECK_FOR_INTERRUPTS();
-		sift_lz4r_read(lr, desc_off + (uint64) done * sizeof(SiftScopeDayBlockEntry),
-					   (uint64) take * sizeof(SiftScopeDayBlockEntry), ents);
-		for (uint32 i = 0; i < take; i++)
-		{
-			ents[i].key_ord += key_ord_base;
-			ents[i].off += byte_base;
-		}
-		sift_scpool_append(dst_pool, ents, (uint64) take * sizeof(SiftScopeDayBlockEntry));
-		done += take;
-	}
-	*dst_count += nentries;
+	*dst_count += n;
 }
 
 static void
@@ -542,8 +511,8 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 		}
 		*info->nexcl_keys += ft->nexcl_keys;
 	}
-	stitch_year_cells(lr, ft->excl_year_off, ft->nexcl_years,
-					  info->excl_year_pool, info->nexcl_years, key_ord_base, excl_base);
+	stitch_descs(lr, ft->excl_year_off, ft->nexcl_years, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
+				 info->excl_year_pool, info->nexcl_years, key_ord_base, excl_base);
 	if (ft->nexcl_months > 0)
 	{
 		done = 0;
@@ -562,8 +531,8 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 		}
 		*info->nexcl_months += ft->nexcl_months;
 	}
-	stitch_day_entries(lr, ft->excl_db_off, ft->nexcl_dbs,
-					   info->excl_db_pool, info->nexcl_dbs, key_ord_base, excl_base);
+	stitch_descs(lr, ft->excl_db_off, ft->nexcl_dbs, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+				 info->excl_db_pool, info->nexcl_dbs, key_ord_base, excl_base);
 }
 
 typedef struct ParStitchCtx
@@ -647,12 +616,12 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 					uint64		day_base = info.day_wr->len;
 
 					shard_copy_to_write(&lr, ft.year_off, ft.year_len, info.year_wr, io_buf, SHARD_IO_BUF);
-					stitch_year_cells(&lr, ft.year_desc_off, ft.nyears,
-									  info.year_desc_pool, info.nyears, key_ord_base, year_base);
+					stitch_descs(&lr, ft.year_desc_off, ft.nyears, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
+								 info.year_desc_pool, info.nyears, key_ord_base, year_base);
 
 					shard_copy_to_write(&lr, ft.day_off, ft.day_len, info.day_wr, io_buf, SHARD_IO_BUF);
-					stitch_day_entries(&lr, ft.day_desc_off, ft.ndays,
-									   info.day_desc_pool, info.ndays, key_ord_base, day_base);
+					stitch_descs(&lr, ft.day_desc_off, ft.ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+								 info.day_desc_pool, info.ndays, key_ord_base, day_base);
 				}
 				if (info.has_excl)
 					stitch_excl(&lr, &ft, &info, key_ord_base, io_buf);
