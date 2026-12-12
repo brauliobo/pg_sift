@@ -492,17 +492,17 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 	const bool	datum = s->in.col[i].type == SVEC_DATUM;
 	const bool	ovf = v->ovf != NULL && sift_src_bit(v->ovf, r);
 	const bool	keyed = ovf && s->jkind[i] != 0;
-	const bool	exc = keyed && s->jkind[i] == SIFT_F1_JSON_VALUE;
 	const bool	float_nan = ovf && s->in.is_table && (l->typid == FLOAT4OID || l->typid == FLOAT8OID);
+	const bool	unheld = (keyed && s->jkind[i] == SIFT_F1_JSON_VALUE) || float_nan;
 	const bool	nan = ovf && !keyed && !datum && !float_nan;
 	const bool	valid = (v->isnull == NULL || !v->isnull[r] || float_nan) && !keyed && !nan;
 
 	if (nan && !sift_src_nan_leaf(l))
 		unreadable(s, l);
-	if (exc)
+	if (unheld)
 	{
-		s->jexc[i][n >> 6] |= UINT64CONST(1) << (n & 63);
-		s->has_jexc[i] = true;
+		s->unheld[i][n >> 6] |= UINT64CONST(1) << (n & 63);
+		s->has_unheld[i] = true;
 	}
 	s->valid[i][n >> 6] |= (uint64) valid << (n & 63);
 	s->nan[i][n >> 6] |= (uint64) nan << (n & 63);
@@ -552,9 +552,9 @@ batch_start(SiftF1Src *s)
 		s->has_nan[i] = false;
 		if (s->col_mem[i] != NULL)
 			sift_f1_member_batch(s->col_mem[i]);
-		if (s->jexc[i] != NULL)
-			memset(s->jexc[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		s->has_jexc[i] = false;
+		if (s->unheld[i] != NULL)
+			memset(s->unheld[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		s->has_unheld[i] = false;
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
@@ -812,9 +812,11 @@ bind_column(SiftF1Src *s, int i)
 	else if (att >= SIFT_AGG_JLEAF_VATT)
 	{
 		s->jkind[i] = SIFT_F1_JSON_VALUE;
-		s->jexc[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+		s->unheld[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		s->raises[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 	}
+	else if (s->in.is_table && (l->typid == FLOAT4OID || l->typid == FLOAT8OID))
+		s->unheld[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 }
 
 static void

@@ -101,6 +101,7 @@ TESTING_REGRESS += agg/flat_rewrites_consolidated_2
 TESTING_REGRESS += agg/float/exact
 TESTING_REGRESS += agg/float/exact_parallel
 TESTING_REGRESS += agg/float/guard
+TESTING_REGRESS += agg/float/nan_f1
 TESTING_REGRESS += agg/force
 TESTING_REGRESS += agg/fuse/arms
 TESTING_REGRESS += agg/fuse/dependencies

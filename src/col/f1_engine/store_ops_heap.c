@@ -258,7 +258,23 @@ put_exception(SiftF1Src *s, int i, uint32 r, const Jsonb *m)
 	s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
-/* the rows the batch keeps whose leaf of a key could not hold its value, read from the heap row of each */
+/* the NaN of a float column of a sift_table as row r of the batch holds it: its leaf holds a NaN of one sign and payload */
+static void
+put_float(SiftF1Src *s, int i, uint32 r)
+{
+	Datum		d;
+	bool		isnull;
+	const AttrNumber att = s->col_leaf[i]->attno;
+	const bool	found = sift_f1_src_fetch(&s->base, s->tag[r], &att, 1, &d, &isnull);
+
+	SIFT_INVARIANT(found && !isnull, "row " UINT64_FORMAT " of relation %u has the NaN its leaf holds", s->tag[r], s->in.indexoid);
+	if (s->in.col[i].type == SVEC_F64)
+		((double *) s->data[i])[r] = s->col_leaf[i]->typid == FLOAT4OID ? DatumGetFloat4(d) : DatumGetFloat8(d);
+	else
+		((Datum *) s->data[i])[r] = d;
+}
+
+/* the rows the batch keeps whose leaf could not hold its value, read from the heap row of each */
 static void
 fill_exceptions(SiftF1Src *s, SiftAggBatch *b)
 {
@@ -269,14 +285,16 @@ fill_exceptions(SiftF1Src *s, SiftAggBatch *b)
 		if (s->raises[i] != NULL)
 			memset(s->raises[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (int i = 0; i < s->in.ncols; i++)
-		for (uint32 r = 0; s->has_jexc[i] && r < b->n; r++)
+		for (uint32 r = 0; s->has_unheld[i] && r < b->n; r++)
 		{
 			const Jsonb *m;
 
-			if (!sift_src_bit(s->jexc[i], r) || (b->mask != NULL && !sift_src_bit(b->mask, r)))
+			if (!sift_src_bit(s->unheld[i], r) || (b->mask != NULL && !sift_src_bit(b->mask, r)))
 				continue;
 			s->reread[r >> 6] |= UINT64CONST(1) << (r & 63);
-			if ((m = exception_member(s, i, s->tag[r])) != NULL)
+			if (s->jkind[i] != SIFT_F1_JSON_VALUE)
+				put_float(s, i, r);
+			else if ((m = exception_member(s, i, s->tag[r])) != NULL)
 				put_exception(s, i, r, m);
 		}
 	b->raises = s->has_raises ? (const uint64 *const *) s->raises : NULL;

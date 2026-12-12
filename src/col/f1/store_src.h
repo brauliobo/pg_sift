@@ -61,9 +61,9 @@ typedef struct SiftF1Src
 	AttrNumber	mem_att[SIFT_AGG_MAX_COLS];
 	uint8		jkind[SIFT_AGG_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_F1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_F1_JSON_TYPE, its JSON type, SIFT_F1_JSON_PRESENT, doc ? 'k', or SIFT_F1_JSON_HELD, the value the leaf holds (NULL where it could not) */
 	const SiftSrcLeaf *jleaf[SIFT_AGG_MAX_COLS];
-	uint64	   *jexc[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
-	bool		has_jexc[SIFT_AGG_MAX_COLS];
-	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftAggBatch.raises) */
+	uint64	   *unheld[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
+	bool		has_unheld[SIFT_AGG_MAX_COLS];
+	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a JSON value column, the rows of the batch whose value the cast raises for (SiftAggBatch.raises) */
 	bool		has_raises;
 	uint8	   *jtag[SIFT_AGG_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
 	bool		jrootless[SIFT_AGG_MAX_COLS];	/* SiftF1TypeTest.rootless of a presence column */
