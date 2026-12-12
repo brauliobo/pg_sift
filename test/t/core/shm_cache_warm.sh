@@ -4,7 +4,8 @@
 
 plan 8
 node_init warm 2 "autovacuum = off
-sift.async_maintenance = off"
+sift.async_maintenance = off
+sift.test_create_format1 = off"
 node_start warm || bail "start failed"
 sql warm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension setup failed"
 
@@ -26,14 +27,11 @@ ANALYZE warm_rows;
 EXPLAIN (COSTS OFF) $query;
 $query;
 SELECT sift._test_shm_manifest_publish(960090, 1, 64, true);
-SELECT pg_backend_pid(), sift._test_shm_pool_used(0), (SELECT used_bytes FROM ($block_stats) s);
+SELECT 'stats', pg_backend_pid(), sift._test_shm_pool_used(0), (SELECT used_bytes FROM ($block_stats) s);
 SQL
 plan_text=
-while IFS='|' read -r first manifest_bytes block_bytes <&"$output"; do
-	if [[ -n $block_bytes ]]; then
-		backend=$first
-		break
-	fi
+while IFS='|' read -r first backend manifest_bytes block_bytes <&"$output"; do
+	[[ $first != stats ]] || break
 	plan_text+="$first"$'\n'
 done
 [[ -n ${backend:-} ]] || bail "warm connection did not publish its cache stats"
