@@ -62,7 +62,7 @@ src/agg/par/tseries_run.c	12
 src/agg/par/winpart.c	18
 src/agg/plan/ast.c	14
 src/agg/plan/cte.c	38
-src/agg/plan/cte_hoist.c	36
+src/agg/plan/cte_hoist.c	10
 src/agg/plan/cte_read.c	18
 src/agg/plan/cte_read_body.c	10
 src/agg/plan/cte_read_eval.c	8

@@ -704,6 +704,19 @@ sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte)
 #define SIFT_DEFERRED_LOC_BASE	(-100000)
 
 static void
+collect_rte_jsonb_srf_exprs(RangeTblEntry *rte, SiftDeferredFence *df)
+{
+	foreach_node(RangeTblFunction, rtf, rte->functions)
+		if (IsA(rtf->funcexpr, FuncExpr) && sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
+		{
+			FuncExpr   *fe = (FuncExpr *) rtf->funcexpr;
+
+			df->func_exprs = lappend(df->func_exprs, fe);
+			df->orig_locs = lappend_int(df->orig_locs, fe->location);
+		}
+}
+
+static void
 collect_lat_sub_jsonb_srf_exprs(Query *sub, SiftDeferredFence *df, int depth)
 {
 	if (sub == NULL || depth > 4)
@@ -711,17 +724,7 @@ collect_lat_sub_jsonb_srf_exprs(Query *sub, SiftDeferredFence *df, int depth)
 	foreach_node(RangeTblEntry, rte, sub->rtable)
 	{
 		if (rte->rtekind == RTE_FUNCTION)
-		{
-			foreach_node(RangeTblFunction, rtf, rte->functions)
-				if (IsA(rtf->funcexpr, FuncExpr) &&
-					sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
-				{
-					FuncExpr   *fe = (FuncExpr *) rtf->funcexpr;
-
-					df->func_exprs = lappend(df->func_exprs, fe);
-					df->orig_locs = lappend_int(df->orig_locs, fe->location);
-				}
-		}
+			collect_rte_jsonb_srf_exprs(rte, df);
 		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
 			collect_lat_sub_jsonb_srf_exprs(rte->subquery, df, depth + 1);
 	}
@@ -735,17 +738,7 @@ collect_q_jsonb_srf_exprs(Query *q, SiftDeferredFence *df)
 		if (!rte->lateral)
 			continue;
 		if (rte->rtekind == RTE_FUNCTION)
-		{
-			foreach_node(RangeTblFunction, rtf, rte->functions)
-				if (IsA(rtf->funcexpr, FuncExpr) &&
-					sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
-				{
-					FuncExpr   *fe = (FuncExpr *) rtf->funcexpr;
-
-					df->func_exprs = lappend(df->func_exprs, fe);
-					df->orig_locs = lappend_int(df->orig_locs, fe->location);
-				}
-		}
+			collect_rte_jsonb_srf_exprs(rte, df);
 		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
 			collect_lat_sub_jsonb_srf_exprs(rte->subquery, df, 0);
 	}
