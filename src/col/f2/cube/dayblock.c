@@ -668,6 +668,33 @@ lz4_wrap_write(const StringInfoData *raw, StringInfo out)
 		pfree(packed);
 }
 
+/* The cube of day day at c (its length, then its bytes) merged into dst; c turns bad on damage */
+static void
+wire_day_merge(WireCur *c, SiftScopeDayTable *dst, int32 day)
+{
+	uint64		clen = wire_get_var(c);
+	SiftScopeCubeAcc cube;
+
+	if (c->bad || clen > (uint64) (c->end - c->p) || !sday_read_cube(dst, c->p, clen, &cube))
+	{
+		c->bad = true;
+		return;
+	}
+	sift_sday_merge_cube(dst, cube.shape, day, &cube, NULL);
+	sift_scube_free(&cube);
+	c->p += clen;
+}
+
+/* A count of days at c, each its zigzag day id and its cube, merged into dst */
+static void
+wire_days_merge(WireCur *c, SiftScopeDayTable *dst)
+{
+	uint64		n = wire_get_var(c);
+
+	for (uint64 i = 0; i < n && !c->bad; i++)
+		wire_day_merge(c, dst, (int32) wire_unzig(wire_get_var(c)));
+}
+
 static bool
 lz4_wrap_read(const char *bytes, uint32 len, char **raw_out, uint32 *raw_len, bool *owned)
 {
@@ -734,29 +761,13 @@ sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst)
 	uint32		rlen = 0;
 	bool		owned = false;
 	WireCur		c;
-	uint64		n;
 
 	if (len == 0)
 		return true;
 	if (!lz4_wrap_read(bytes, len, &raw, &rlen, &owned))
 		return false;
 	wire_cur(&c, raw, rlen);
-	n = wire_get_var(&c);
-	for (uint64 i = 0; i < n && !c.bad; i++)
-	{
-		int32		day_id = (int32) wire_unzig(wire_get_var(&c));
-		uint64		clen = wire_get_var(&c);
-		SiftScopeCubeAcc cube;
-
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(dst, c.p, clen, &cube))
-		{
-			c.bad = true;
-			break;
-		}
-		sift_sday_merge_cube(dst, cube.shape, day_id, &cube, NULL);
-		sift_scube_free(&cube);
-		c.p += clen;
-	}
+	wire_days_merge(&c, dst);
 	if (owned)
 		pfree(raw);
 	return !c.bad && c.p == c.end;
@@ -811,8 +822,7 @@ sift_l1_excl_fold(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 	bool		owned = false;
 	WireCur		c;
 	uint64		alen,
-				nm,
-				nd;
+				nm;
 	SiftScopeShape mshape = {0};
 
 	if (!lz4_wrap_read(bytes, len, &raw, &rlen, &owned))
@@ -855,22 +865,7 @@ sift_l1_excl_fold(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		}
 		c.p += clen;
 	}
-	nd = wire_get_var(&c);
-	for (uint64 i = 0; i < nd && !c.bad; i++)
-	{
-		int32		did = (int32) wire_unzig(wire_get_var(&c));
-		uint64		clen = wire_get_var(&c);
-		SiftScopeCubeAcc dc;
-
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(days, c.p, clen, &dc))
-		{
-			c.bad = true;
-			break;
-		}
-		sift_sday_merge_cube(days, dc.shape, did, &dc, NULL);
-		sift_scube_free(&dc);
-		c.p += clen;
-	}
+	wire_days_merge(&c, days);
 	if (owned)
 		pfree(raw);
 	if (c.bad || c.p != c.end)
@@ -905,23 +900,9 @@ sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *e
 	if (!day_raw(bytes, entry, &raw_buf))
 		return false;
 	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
-	for (uint32 d = 0; d < 31; d++)
-	{
-		uint64		clen;
-		SiftScopeCubeAcc day_cube;
-
-		if (!((entry->day_mask >> d) & 1))
-			continue;
-		clen = wire_get_var(&c);
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(dst, c.p, clen, &day_cube))
-		{
-			c.bad = true;
-			break;
-		}
-		sift_sday_merge_cube(dst, day_cube.shape, mstart_day + (int32) d, &day_cube, NULL);
-		sift_scube_free(&day_cube);
-		c.p += clen;
-	}
+	for (uint32 d = 0; d < 31 && !c.bad; d++)
+		if ((entry->day_mask >> d) & 1)
+			wire_day_merge(&c, dst, mstart_day + (int32) d);
 	if (raw_buf != NULL)
 		pfree(raw_buf);
 	return !c.bad && c.p == c.end;
