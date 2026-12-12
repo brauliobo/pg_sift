@@ -282,28 +282,7 @@ rank_sort(RankExec *ex)
 			}
 			pfree(rank);
 		}
-		if (k->slot)
-		{
-			pfree(k->slot);
-			k->slot = NULL;
-		}
-		if (k->val)
-		{
-			pfree(k->val);
-			k->val = NULL;
-		}
-		if (k->hash)
-		{
-			pfree(k->hash);
-			k->hash = NULL;
-		}
-		if (k->valcxt)
-		{
-			MemoryContextDelete(k->valcxt);
-			k->valcxt = NULL;
-		}
-		ex->key_bytes -= k->hash_bytes;
-		k->hash_bytes = 0;
+		rank_free_hash(ex, k);
 
 		if (i < p)
 		{
@@ -387,26 +366,10 @@ rank_sort(RankExec *ex)
 	{
 		RankKey    *k = &ex->key[i];
 
-		if (k->ids)
-		{
-			pfree(k->ids);
-			k->ids = NULL;
-		}
-		if (k->u32)
-		{
-			pfree(k->u32);
-			k->u32 = NULL;
-		}
-		if (k->u64)
-		{
-			pfree(k->u64);
-			k->u64 = NULL;
-		}
-		if (k->nullbits)
-		{
-			pfree(k->nullbits);
-			k->nullbits = NULL;
-		}
+		RANK_FREE(k->ids);
+		RANK_FREE(k->u32);
+		RANK_FREE(k->u64);
+		RANK_FREE(k->nullbits);
 		ex->bytes -= k->row_bytes;
 		k->row_bytes = 0;
 	}

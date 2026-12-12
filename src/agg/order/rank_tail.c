@@ -108,38 +108,29 @@ rank_direct_put(RankExec *ex, RankKey *k, uint64 row, Datum d, bool isnull)
 	}
 }
 
-static void
-rank_demote_key(RankExec *ex, RankKey *k)
+/* Frees the hash table of distinct values of the key */
+void
+rank_free_hash(RankExec *ex, RankKey *k)
 {
-	if (k->ids)
-	{
-		pfree(k->ids);
-		k->ids = NULL;
-	}
-	if (k->slot)
-	{
-		pfree(k->slot);
-		k->slot = NULL;
-	}
-	if (k->val)
-	{
-		pfree(k->val);
-		k->val = NULL;
-	}
-	if (k->hash)
-	{
-		pfree(k->hash);
-		k->hash = NULL;
-	}
+	RANK_FREE(k->slot);
+	RANK_FREE(k->val);
+	RANK_FREE(k->hash);
 	if (k->valcxt)
 	{
 		MemoryContextDelete(k->valcxt);
 		k->valcxt = NULL;
 	}
-	ex->bytes -= k->row_bytes;
 	ex->key_bytes -= k->hash_bytes;
-	k->row_bytes = 0;
 	k->hash_bytes = 0;
+}
+
+static void
+rank_demote_key(RankExec *ex, RankKey *k)
+{
+	RANK_FREE(k->ids);
+	rank_free_hash(ex, k);
+	ex->bytes -= k->row_bytes;
+	k->row_bytes = 0;
 	k->nd = 0;
 	k->cap = 0;
 	k->mask = 0;

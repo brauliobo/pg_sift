@@ -204,6 +204,9 @@ rank_meta_val(const KeyPackMeta *m, uint32 r, uint64 *null_bit)
 }
 
 extern void rank_direct_put(RankExec *ex, RankKey *k, uint64 row, Datum d, bool isnull);
+#define RANK_FREE(p) do { if ((p) != NULL) { pfree(p); (p) = NULL; } } while (0)
+
+extern void rank_free_hash(RankExec *ex, RankKey *k);
 extern void rank_demote_varied(RankExec *ex);
 extern PackedRow128 *rank_sort_pack128(RankExec *ex, int p, const KeyPackMeta *meta);
 extern void rank_prefix_sort(RankExec *ex, int p);
