@@ -56,3 +56,5 @@ col/f2/scope_merge_ranges
 col/f2/scope_assemble_stream
 core/limits_registry
 core/resource_usage
+col/f2/packed_release
+col/f2/tail_rehome
