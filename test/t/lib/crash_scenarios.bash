@@ -159,7 +159,7 @@ SCENARIOS+=(
 # Format 2, the other durable steps (gates of core/f2/gate.h): the compaction of a VACUUM, the move of an old part to the object store, the summaries of a scope (build, refill) and the column deltas of a
 # sift_table (a table of eight columns, of which an UPDATE changes one)
 F2TIER="$F2@@ALTER TABLE docs ADD COLUMN ts timestamp, ADD COLUMN pad text@@UPDATE docs SET ts = timestamp '2020-01-01' + id * interval '1 hour', pad = md5(id::text)"
-F2TIER+="@@COPY (SELECT 1) TO PROGRAM 'rm -rf $D/tier && mkdir -p $D/tier'@@CREATE INDEX docs_col ON docs USING sift_col (id, g, n, ts, pad)"
+F2TIER+="@@COPY (SELECT 1) TO PROGRAM 'cat >/dev/null && rm -rf $D/tier && mkdir -p $D/tier'@@CREATE INDEX docs_col ON docs USING sift_col (id, g, n, ts, pad)"
 F2TIER+="@@INSERT INTO docs SELECT i, i % 9, i % 100, 'alpha', localtimestamp - i * interval '1 minute', md5(i::text) FROM generate_series(6001, $((6000 + 2000 / scenario_scale))) i@@VACUUM docs"
 F2TIER+="@@SELECT sift.set_tier_policy('docs_col', 'file://$D/tier', '30 days')"
 TBL8="CREATE TABLE tbl (id int, g int, n int, a int, b int, c int, d int, e int) USING sift_table WITH (autovacuum_enabled = false); CREATE TABLE tbl_h (id int, g int, n int, a int, b int, c int, d int, e int)"

@@ -107,6 +107,7 @@ CHECKS+=(
 	'tap-timeouts	scripts/check/tap-timeouts.sh --selftest && scripts/check/tap-timeouts.sh'
 	'tap-sleeps	scripts/check/tap-sleeps.sh --selftest && scripts/check/tap-sleeps.sh'
 	'tap-coproc	scripts/check/tap-coproc.sh --selftest && scripts/check/tap-coproc.sh'
+	'copy-program	scripts/check/copy-program.sh --selftest && scripts/check/copy-program.sh'
 	'tap-part-locks	scripts/check/tap-part-locks.sh --selftest && scripts/check/tap-part-locks.sh'
 	'test-budget	scripts/check/test-budget.sh --selftest && scripts/check/test-budget.sh'
 	'port-isa-check	sh scripts/build/port-isa.sh --selftest'
