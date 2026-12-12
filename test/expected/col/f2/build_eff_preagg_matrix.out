@@ -34,5 +34,9 @@ DV refresh|t|t|t
 tail delta manifest unchanged|t
 tail delta refresh|t|t
 daily source|t
+daily build|0|0|1|0
+daily output|t|t|t|t
+single part memory|t
+daily source|t
 daily build|1|1|16|0
 daily output|t|t|t|t

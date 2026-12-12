@@ -245,6 +245,16 @@ SELECT 'tail delta refresh', NOT EXISTS (SELECT FROM sift.parts('patch_pa')),
 DROP TABLE patch_facts, dv_facts;
 RESET sift.test_limits;
 
+\set days 1
+\set planned 0
+\set available 0
+\ir test/common/sql/col/f2/derived_daily.sql
+SELECT count(*) AS reset FROM sift._test_mem_highwater(true) \gset
+\ir test/common/sql/col/f2/derived_daily_build.sql
+SELECT 'single part memory', count(*) = 1 FROM sift._test_mem_highwater()
+WHERE scope = 'preagg_par_build' AND begins = 1 AND peak BETWEEN 1 AND budget;
+DROP TABLE daily, native;
+
 \set days 16
 \set planned 2
 \set available 1

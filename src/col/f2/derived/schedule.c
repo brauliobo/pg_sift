@@ -485,7 +485,7 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 }
 
 static void
-run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info)
+run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, int planned)
 {
 	Participant *p = &s->leader;
 	const int useful = Max(s->nparts - 1, (int) Min(s->split, INT_MAX) - 1);
@@ -493,7 +493,6 @@ run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info)
 	const bool concurrent = info != NULL && info->ii_Concurrent;
 	const Oid heap = RelationGetRelid(p->heap);
 	const Oid index = RelationGetRelid(p->index);
-	const int planned = info != NULL ? info->ii_ParallelWorkers : plan_create_index_workers(heap, index);
 	const int workers = locked || IsInParallelMode() ? 0 : Min(planned, useful);
 	const Size bytes = offsetof(ClaimWindow, head) + (workers + 1) * sizeof(int);
 	const Size arena = sift_spool_arena_size(CLAIM_BYTES);
@@ -605,12 +604,16 @@ sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base
 		const bool more = sift_manifest_walk_partitions(&walk, visit_parts, s);
 
 		MemoryContextSwitchTo(old);
-		scheduled = s->nparts > 1 || more;
+		const int planned = info != NULL ? info->ii_ParallelWorkers :
+			plan_create_index_workers(RelationGetRelid(heap), RelationGetRelid(index));
+		const bool parallel_range = s->nparts == 1 && s->split > 1 && planned > 0;
+
+		scheduled = more || (s->nparts > 0 && !parallel_range);
 		if (scheduled)
 		{
 			build->ledger.header.derived_state = more ? SIFT_DERIVED_BUILDING : SIFT_DERIVED_READY;
 			build->ledger.header.synced_base_manifest_version = more ? 0 : walk.version;
-			run_schedule(s, &walk, info);
+			run_schedule(s, &walk, info, planned);
 		}
 		else if (s->whole != NULL)
 			sift_bsort_end(s->whole);
