@@ -309,6 +309,25 @@ page_add(SiftTidBridge *br, SiftTidBridgeSB *s, int page, uint32 rec, int off)
 	*w |= bit;
 }
 
+/* The superblock of the page of blk, opened if new; NULL when the page is lossy: already, or now because the bridge is over its budget and the page is new to it */
+static SiftTidBridgeSB *
+page_superblock(SiftTidBridge *br, BlockNumber blk, int page, uint64 bit)
+{
+	uint32		rec = open_sb(br, sift_block_sb(blk));
+	SiftTidBridgeSB *s = &br->sbs[rec];
+
+	if (s->lossy_mask[page / 64] & bit)
+		return NULL;
+	if (!(s->page_mask[page / 64] & bit) && over_budget(br))
+	{
+		s->page_mask[page / 64] |= bit;
+		s->lossy_mask[page / 64] |= bit;
+		br->flags |= SIFT_TBR_HAS_LOSSY;
+		return NULL;
+	}
+	return s;
+}
+
 static void
 add(SiftTidBridge *br, SiftKey key, uint32 has, float4 score, SiftTidRowLoc loc)
 {
@@ -322,19 +341,10 @@ add(SiftTidBridge *br, SiftKey key, uint32 has, float4 score, SiftTidRowLoc loc)
 	SIFT_INVARIANT(!br->finalized, "sift: a finalized TID bridge takes no TID");
 	SIFT_INVARIANT(off >= 1 && off <= SIFT_TIDB_MAX_OFFSET, "sift: TID offset %d is out of range", off);
 	SIFT_INVARIANT(!(has & ~br->flags), "sift: the TID bridge does not keep what was added to it");
-	rec = open_sb(br, sift_block_sb(blk));
-	s = &br->sbs[rec];
-	if (s->lossy_mask[page / 64] & bit)
+	if ((s = page_superblock(br, blk, page, bit)) == NULL)
 		return;
 	if (!(s->page_mask[page / 64] & bit))
 	{
-		if (over_budget(br))
-		{
-			s->page_mask[page / 64] |= bit;
-			s->lossy_mask[page / 64] |= bit;
-			br->flags |= SIFT_TBR_HAS_LOSSY;
-			return;
-		}
 		rec = new_page(br, blk);
 		s->page_mask[page / 64] |= bit;
 	}
@@ -389,19 +399,10 @@ sift_tidbridge_add_page_mask(SiftTidBridge *br, BlockNumber blk, const uint64 *o
 		return;
 	SIFT_INVARIANT(!br->finalized, "sift: a finalized TID bridge takes no page mask");
 	SIFT_INVARIANT(!(br->flags & SIDE_FLAGS), "sift: page mask add carries no side payload");
-	rec = open_sb(br, sift_block_sb(blk));
-	s = &br->sbs[rec];
-	if (s->lossy_mask[page / 64] & bit)
+	if ((s = page_superblock(br, blk, page, bit)) == NULL)
 		return;
 	if (!(s->page_mask[page / 64] & bit))
 	{
-		if (over_budget(br))
-		{
-			s->page_mask[page / 64] |= bit;
-			s->lossy_mask[page / 64] |= bit;
-			br->flags |= SIFT_TBR_HAS_LOSSY;
-			return;
-		}
 		rec = new_bitmap_page(br, blk);
 		memcpy(br->bm_pool[br->pages[rec].payload_off], offmask, sizeof(br->bm_pool[0]));
 		br->ntids += n;

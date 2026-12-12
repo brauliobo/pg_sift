@@ -443,7 +443,7 @@ src/core/shm/manifest_test.c	9
 src/core/shm/tid_dyn.c	28
 src/core/sortruns.c	11
 src/core/store/table_qual.c	9
-src/core/tidbridge.c	41
+src/core/tidbridge.c	11
 src/table/am.c	8
 src/table/f1/am.c	12
 src/table/f1/load/refusal.c	16
