@@ -632,12 +632,13 @@ alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind)
 }
 
 static void
-alter_derived(AlterTableStmt *stmt, bool before)
+alter_index_options(AlterTableStmt *stmt, bool before)
 {
 	List       *options = NIL;
 	List       *remaining = NIL;
 	bool        rebind = false;
 	bool        scope_definition = false;
+	IndexHeapLock tracking = {0};
 	Oid         oid;
 	Oid         heapoid;
 
@@ -649,6 +650,8 @@ alter_derived(AlterTableStmt *stmt, bool before)
 			{
 				bool        base = strcmp(opt->defname, "base") == 0;
 
+				if (strcmp(opt->defname, "track_changes") == 0)
+					tracking.lock = opt->arg && strcmp(defGetString(opt), "off") == 0 ? AccessExclusiveLock : ShareRowExclusiveLock;
 				rebind |= base;
 				scope_definition |= !base && strcmp(opt->defname, "refresh") != 0 && strcmp(opt->defname, "populate") != 0;
 			}
@@ -658,6 +661,13 @@ alter_derived(AlterTableStmt *stmt, bool before)
 	if (options == NIL)
 		return;
 	oid = RangeVarGetRelid(stmt->relation, NoLock, true);
+	if (before && tracking.lock && OidIsValid(oid) && sift_relid_relam(oid) == sift_catalog()->col_am &&
+		object_ownercheck(RelationRelationId, oid, GetUserId()))
+	{
+		(void) RangeVarGetRelidExtended(stmt->relation, AlterTableGetLockLevel(stmt->cmds), RVR_MISSING_OK,
+									   lock_index_heap, &tracking);
+		return;
+	}
 	if (!OidIsValid(oid) || !sift_am_oid_is_derived(sift_relid_relam(oid)))
 		return;
 	if (get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX)
@@ -690,8 +700,8 @@ alter_derived(AlterTableStmt *stmt, bool before)
 	}
 	else
 	{
-		Relation    heap = table_open(heapoid, NoLock);
-		Relation    index = index_open(oid, NoLock);
+		Relation    heap = table_open(sift_rel_must_exist(heapoid), NoLock);
+		Relation    index = index_open(sift_rel_must_exist(oid), NoLock);
 
 		sift_derived_alter(heap, index, rebind);
 		if (rebind)
@@ -791,7 +801,7 @@ sift_derived_ddl(PG_FUNCTION_ARGS)
 	if (IsA(stmt, DropStmt) && stmt != (const Node *) prepared_drop && !castNode(DropStmt, stmt)->concurrent)
 		prepare_drop_indexes(castNode(DropStmt, stmt), NULL);
 	else if (IsA(stmt, AlterTableStmt) && castNode(AlterTableStmt, stmt)->objtype == OBJECT_INDEX)
-		alter_derived(castNode(AlterTableStmt, stmt), before);
+		alter_index_options(castNode(AlterTableStmt, stmt), before);
 	else if (IsA(stmt, RenameStmt) && castNode(RenameStmt, stmt)->renameType == OBJECT_INDEX)
 		rename_derived_base(castNode(RenameStmt, stmt), before);
 	if (!before && IsA(stmt, IndexStmt))
