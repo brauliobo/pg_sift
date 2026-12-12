@@ -20,8 +20,8 @@ LIB = None   # the library of the cluster, probed by configure
 # the aggregate scans take workers on the small tables of the fuzz too
 BASE = 'seq_page_cost=1000;random_page_cost=1000;sift.test_agg_par_min_rows=0'
 REF = 'sift.enable_agg=off;max_parallel_workers_per_gather=0'
-# the settings of the test library that act on Format 1 only (the sorted runs, the unit floors, the scope patch): Format 2.0 and the release library do not run them
-F1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_scope_patch', 'test_col_floor_sbs', 'test_col_unit_floor', 'test_col_unit_rows', 'test_col_gorder_ends'))
+# the settings of the test library that act on Format 1 only (the sorted runs, the unit floors): Format 2.0 and the release library do not run them
+F1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_col_floor_sbs', 'test_col_unit_floor', 'test_col_unit_rows', 'test_col_gorder_ends'))
 
 
 def configure(name, offline=False):

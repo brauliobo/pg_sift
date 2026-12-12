@@ -12,7 +12,7 @@ BEGIN
 							 'sift.test_agg_par_min_rows', 'max_parallel_workers_per_gather', 'parallel_setup_cost', 'parallel_tuple_cost',
 							 'min_parallel_table_scan_size', 'min_parallel_index_scan_size', 'parallel_leader_participation', 'seq_page_cost',
 							 'random_page_cost', 'enable_nestloop', 'enable_hashjoin', 'enable_mergejoin', 'enable_seqscan', 'enable_sort', 'sift.enable_col_scan',
-							 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan', 'sift.agg_scope', 'sift.test_scope_patch', 'TimeZone']) u
+							 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan', 'sift.agg_scope', 'TimeZone']) u
 			 WHERE u !~ '^sift\.' OR u IN (SELECT name FROM pg_settings) LOOP
 		EXECUTE 'RESET ' || g;
 	END LOOP;

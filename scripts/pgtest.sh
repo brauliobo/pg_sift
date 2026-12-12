@@ -149,7 +149,7 @@ install() {
 SIFT_FORMAT=${SIFT_FORMAT:-2}
 [[ $SIFT_FORMAT == [12] ]] || { echo "pgtest: SIFT_FORMAT must be 2 (default) or 1, not '$SIFT_FORMAT'" >&2; exit 1; }
 [[ $SIFT_FORMAT == 2 || -n $SIFT_TESTING ]] || { echo "pgtest: SIFT_FORMAT=1 needs the testing library (SIFT_TESTING=1): the release library has no sift.test_create_format1" >&2; exit 1; }
-TREE_CONF="${SIFT_TESTING:+sift.col_build_source = heap$'\n'sift.test_scope_patch = on$'\n'sift.test_quiet_build_notice = on}"
+TREE_CONF="${SIFT_TESTING:+sift.col_build_source = heap$'\n'sift.test_quiet_build_notice = on}"
 [[ $SIFT_FORMAT == 2 ]] || TREE_CONF+=$'\n'"sift.test_create_format1 = on"
 # SIFT_MEMCENSUS=KB|on: every statement of every test that grows memory by KB (on: 1024) writes a SIFTMEM line to the server log
 [[ -z ${SIFT_TESTING:-} || -z ${SIFT_MEMCENSUS:-} ]] || TREE_CONF+=$'\n'"sift.test_memctx_census = $([[ $SIFT_MEMCENSUS == on ]] && echo 1024 || echo "$SIFT_MEMCENSUS")"
@@ -163,7 +163,6 @@ conf() {
 	# CREATE EXTENSION ends with a notice that the library is not preloaded (sql/5.0/24-install-notices.sql); no expected output carries it. Not a sift. setting: any release accepts it
 	echo "pg_sift.install_notice = off"
 	echo "sift.async_maintenance = off"
-	# the tests of the scope index patch the members that changed whatever the patch costs; the test of the price says SET sift.test_scope_patch = off
 	[[ ${1:-} == common || -z $TREE_CONF ]] || echo "$TREE_CONF"
 	# a server with LLVM compiles every plan above jit_above_cost, and the tests that force a plan with page costs of 10000 reach it: the normal plan of 1,200
 	# partitions took 5.6 s to compile and 11 ms to run (PostgreSQL 17 of the CI runners has the library in its package, 18 in another one)

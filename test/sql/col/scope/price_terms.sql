@@ -8,7 +8,6 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
 SET sift.agg_force = on;
-SET sift.test_scope_patch = off;
 
 -- each term alone, from the counts that are not named being 0 (pure: the same counts give the same price)
 CREATE FUNCTION price(nkeys int, once bool, units int8 DEFAULT 0, entries int8 DEFAULT 0, preagg float8 DEFAULT 0, drops int DEFAULT 0, key_pairs int8 DEFAULT 0, changed int8 DEFAULT 0,

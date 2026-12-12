@@ -41,7 +41,6 @@ setup
 		p text;
 	BEGIN
 		PERFORM set_config('sift.agg_force', 'on', true);
-		PERFORM set_config('sift.test_scope_patch', 'on', true);
 		PERFORM set_config('sift.test_col_open_gate', gate::text, true);
 		EXECUTE 'SELECT count(*) || '':'' || sum(v) FROM iso_sd s WHERE sift.in_scope(''iso_sd_idx''::regclass, ''group_id'', s.dim_a_id, 3)' INTO a;
 		PERFORM set_config('sift.test_col_open_gate', '0', true);

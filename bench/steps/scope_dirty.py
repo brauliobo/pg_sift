@@ -29,9 +29,9 @@ BAR_INSTR = 350000
 BAR_BLOCKS = 25
 # the journal records of a changed pair of other keys (two: the row ended and the row inserted) are read and sorted by the statement that reads the key: about 120 instructions each, 150 for a pair that was changed
 RECORD_INSTR = 150
-ARMS = (('join', 'SET sift.enable_agg = on; SET sift.agg_scope = off; SET sift.test_scope_patch = off'),
-        ('scope', 'SET sift.enable_agg = on; SET sift.agg_scope = on; SET sift.test_scope_patch = on'),
-        ('chosen', 'SET sift.enable_agg = on; SET sift.agg_scope = on; SET sift.test_scope_patch = off'))
+ARMS = (('join', 'SET sift.enable_agg = on; SET sift.agg_scope = off'),
+        ('scope', 'SET sift.enable_agg = on; SET sift.agg_scope = on'),
+        ('chosen', 'SET sift.enable_agg = on; SET sift.agg_scope = on'))
 PLAIN = 'SET sift.enable_agg = off'
 ENV = dict(os.environ, LC_ALL='C')
 

@@ -238,14 +238,6 @@ SELECT why, key FROM sift._test_scope_journal_changes('facts_col', 0, :l0, :'hor
  too many changed keys |    
 (1 row)
 
-SET sift.test_scope_patch = off;
-SELECT * FROM probe();
- same 
-------
- t
-(1 row)
-
-RESET sift.test_scope_patch;
 SELECT * FROM probe();
  same 
 ------

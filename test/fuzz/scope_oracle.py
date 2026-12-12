@@ -468,7 +468,6 @@ def run_seed(a, seed):
     opts = rng.choice(['', ", write_buffer_limit = 64", ", key_cut = 'dim_a_id'", ", write_buffer_limit = 1024"])
     if walk:
         opts = ", key_order = 'dim_a_id, created_at'"
-    patch = rng.choice(['on', 'off'])
     seg = rng.choice([0, 64, 256])
     urows = rng.choice([0, 150, 600])   # the rows a unit aims at (0: from the statistics of the table): a key of many units has superunits
     late = seed <= 12 and random.Random(seed * 31 + 7).random() < 0.34   # the seeds above 12 (the mutant's) run as before
@@ -479,10 +478,10 @@ def run_seed(a, seed):
     for n in (P, B, R):
         Pg('admin', n, 'postgres', log, sift=False).run(f"DROP DATABASE IF EXISTS {db} WITH (FORCE); CREATE DATABASE {db};")
     f1 = FMT.f1_hooks
-    setup = (FMT.set_sql([f'sift.test_scope_patch={patch}']) + (f" SET sift.test_col_segment_kb = {seg};" if seg and f1 else '') + (f" SET sift.test_col_unit_rows = {urows};" if urows and f1 else '')
+    setup = ((f" SET sift.test_col_segment_kb = {seg};" if seg and f1 else '') + (f" SET sift.test_col_unit_rows = {urows};" if urows and f1 else '')
              + os.environ.get('SIFT_ORACLE_SET', ''))
-    shell(f"echo 'seed {seed}: shape {shape.name} rows {rows} index options [{opts}] test_scope_patch {patch} segment_kb {seg} unit_rows {urows} late {late}' >> {out}/summary.txt")
-    print(f'seed {seed}: shape {shape.name}, {rows} rows, options [{opts}], patch {patch}, segment_kb {seg}, unit_rows {urows}, late {late}', flush=True)
+    shell(f"echo 'seed {seed}: shape {shape.name} rows {rows} index options [{opts}] segment_kb {seg} unit_rows {urows} late {late}' >> {out}/summary.txt")
+    print(f'seed {seed}: shape {shape.name}, {rows} rows, options [{opts}], segment_kb {seg}, unit_rows {urows}, late {late}', flush=True)
 
     # the base tables on the primary (with data) and on the stock node; the subscription copies the data
     A = Pg('primary', P, db, log, "CREATE EXTENSION IF NOT EXISTS pg_sift; " + setup)

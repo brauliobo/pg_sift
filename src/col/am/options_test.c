@@ -41,7 +41,6 @@ static const SiftTestBoolGuc col_bool_gucs[] = {
 	{"sift.test_col_record_partitions", "Testing: a merge of a key-cut index records no partitions in the directory (an index as 5.0 wrote it); sift_col_adopt_partitions records them.", &sift_test_col_record_partitions, true},
 	{"sift.test_col_gorder_seek", "Testing: every chunk of an order array is written seekable (a fence key every 32 entries), whatever its bytes.", &sift_test_col_gorder_seek},
 	{"sift.test_conn_no_horizon", "Testing: the fill of the found flags of a connected index writes stamps without the insert horizon of the parent, as the segments written before it have.", &sift_test_conn_no_horizon},
-	{"sift.test_scope_patch", "Testing: a read of a scope key patches the members that changed, however many and whatever it costs, where it reads the entity path when that costs less.", &sift_test_scope_patch},
 	{"sift.test_col_gkept_fail", "Testing: extending the kept order of the write buffer's rows fails after its new arrays are made and before the order takes them.", &sift_test_col_gkept_fail},
 	{"sift.test_col_verify_inval", "Testing: the heap check of sift.col_verify invalidates the index's relcache entry (what another session's VACUUM or ANALYZE does) at every tuple.", &sift_test_col_verify_inval},
 	{"sift.test_col_rel_inval", "Testing: a sift_col build and the recheck of the rows a leaf cannot store invalidate the index's relcache entry (what a lock taken while they run may do) at every tuple.", &sift_test_col_rel_inval},
