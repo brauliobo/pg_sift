@@ -7,7 +7,7 @@ locked
      7
 (1 row)
 
-step s2_compact: SELECT sift._test_f2_compact_step('f2_r8', 1, 1) AS step_result;
+step s2_compact: SELECT sift._test_f2_compact_step('f2_r8', 1, 2) AS step_result;
 step_result
 -----------
 deferred   
@@ -20,7 +20,7 @@ t
 (1 row)
 
 step s1_commit: COMMIT;
-step s2_compact: SELECT sift._test_f2_compact_step('f2_r8', 1, 1) AS step_result;
+step s2_compact: SELECT sift._test_f2_compact_step('f2_r8', 1, 2) AS step_result;
 step_result
 -----------
 done       

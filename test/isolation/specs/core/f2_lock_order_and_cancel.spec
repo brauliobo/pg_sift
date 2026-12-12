@@ -52,7 +52,7 @@ step s1_ping	{ SET sift.test_phase_gate = 0; SELECT 1 AS s1_alive; }
 
 session s2
 setup			{ SET sift.test_create_format1 = off; SET sift.async_maintenance = off; SET deadlock_timeout = '100ms'; SET sift.dead_rewrite_pct = 5; }
-step s2_compact	{ SELECT sift._test_f2_compact_step('f2_r8', 1, 1) AS step_result; }
+step s2_compact	{ SELECT sift._test_f2_compact_step('f2_r8', 1, 2) AS step_result; }
 step s2_check	{ SELECT sift._test_f2_check('f2_r8') ~ '^parts=' AS consistent; }
 step s2_lock	{ SELECT pg_advisory_lock(8811); }
 step s2_busy	{ SELECT (SELECT maintenance_busy FROM sift.space('f2_r8_v')) AS space_busy, (SELECT busy FROM sift.maintain('f2_r8_v')) AS maint_busy; }
