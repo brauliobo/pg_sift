@@ -51,5 +51,8 @@ col/f2/shrink_preflight
 col/conn/coexist
 col/scope/journal_edges
 table/f2/col_delta_dir_dropsnap
+col/f2/scope_build_windows
+col/f2/scope_merge_ranges
+col/f2/scope_assemble_stream
 core/limits_registry
 core/resource_usage
