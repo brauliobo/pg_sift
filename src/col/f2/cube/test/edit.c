@@ -89,14 +89,7 @@ scope_scenario_delete(TCheck *t)
 	int64		dead_light,
 				dead_heavy;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	w.cur_pm = tpm;
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	w.cur_pm = tpm;
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	e = tw_entity(&w);
 	tw_check_live(t, &w, &m, tpm, &e, "clean", &(DelStats) {0});
 
@@ -122,13 +115,7 @@ scope_scenario_delete(TCheck *t)
 		SiftScopePairMap *tf;
 		SiftScopeEntity ef;
 
-		tw_gen(&wf, t, &sf);
-		tf = tw_pm(&wf);
-		tw_spec(&wf, &spec, 0);
-		initStringInfo(&of);
-		tw_build(&wf, &spec, tw_pm(&wf), false, &of, NULL);
-		wf.cur_pm = tf;
-		tw_open(t, &of, &mf);
+		tf = tw_new_summary(&wf, t, &sf, 0, &spec, &of, &mf);
 		for (uint32 gi = 0; gi < wf.ngran; gi++)
 			for (uint32 i = 0; i < wf.g[gi].n; i++)
 			{
@@ -555,15 +542,8 @@ scope_scenario_edit(TCheck *t)
 	StringInfoData obj;
 	SiftScopeMeta m;
 	EditStats es = {0};
-	SiftScopePairMap *tpm;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	w.cur_pm = tpm;
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	for (uint64 epoch = 2; epoch < 5; epoch++)
 		tw_edit_round(t, &w, &obj, &m, epoch, 0, &es);
 	OUTL(t, "edit dirty_keys=%lld patched_queries=%lld rescans=%lld", (long long) es.dirty, (long long) es.patched, (long long) es.rescans);
@@ -582,20 +562,12 @@ scope_scenario_dedupe(TCheck *t)
 	SiftScopeBuildSpec spec;
 	StringInfoData obj;
 	SiftScopeMeta m;
-	SiftScopePairMap *tpm;
 	SiftScopeEntity e;
 	int64		overlaps = 0,
 				rescans = 0,
 				queries = 0;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	w.cur_pm = tpm;
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	w.cur_pm = tpm;
-	tw_open(t, &obj, &m);
+	tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	e = tw_entity(&w);
 	for (int round = 0; round < 12; round++)
 	{

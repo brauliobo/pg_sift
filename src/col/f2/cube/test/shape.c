@@ -132,12 +132,7 @@ scope_scenario_inline(TCheck *t)
 		StringInfoData obj;
 		SiftScopeMeta m2;
 
-		tw_gen(&w2, t, &sp2);
-		w2.cur_pm = tw_pm(&w2);
-		tw_spec(&w2, &spec, 0);
-		initStringInfo(&obj);
-		tw_build(&w2, &spec, tw_pm(&w2), false, &obj, NULL);
-		tw_open(t, &obj, &m2);
+		tw_new_summary(&w2, t, &sp2, 0, &spec, &obj, &m2);
 		for (uint64 epoch = 2; epoch < 4; epoch++)
 		{
 			RefStats after = {0};
@@ -270,12 +265,7 @@ scope_scenario_nullfilter(TCheck *t)
 		StringInfoData obj;
 		SiftScopeMeta m2;
 
-		tw_gen(&w2, t, &sp);
-		w2.cur_pm = tw_pm(&w2);
-		tw_spec(&w2, &spec, 0);
-		initStringInfo(&obj);
-		tw_build(&w2, &spec, tw_pm(&w2), false, &obj, NULL);
-		tw_open(t, &obj, &m2);
+		tw_new_summary(&w2, t, &sp, 0, &spec, &obj, &m2);
 		for (uint64 epoch = 2; epoch < 5; epoch++)
 			tw_edit_round(t, &w2, &obj, &m2, epoch, 0, &es);
 		TCHK(t, sift_scope_null_filter_leaf(&m2) == TW_NULL_FILTER_LEAF, "a refresh keeps the null filter leaf");
@@ -314,13 +304,8 @@ mapedit_world(TCheck *t, const TWorldSpec *sp, uint32 flags, const char *label)
 	SiftScopePairMap *tpm;
 	EditStats es = {0};
 
-	tw_gen(&w, t, sp);
-	tpm = tw_pm(&w);
+	tpm = tw_new_summary(&w, t, sp, flags, &spec, &obj, &m);
 	TCHK(t, sift_spm_cluster_flags(tpm) == flags, "%s: the world has the members the clustering is for", label);
-	tw_spec(&w, &spec, flags);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
 	tw_check_meta(t, &w, &m, tpm, label);
 	if (flags == SIFT_SMETA_CLUSTERED_PP)
 		tw_check_route(t, &w, &m, label);

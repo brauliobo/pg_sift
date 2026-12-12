@@ -365,13 +365,7 @@ scope_scenario_format(TCheck *t)
 				refreshed = 0,
 				converted = 0;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	w.cur_pm = tpm;
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	seen = section_tags(t, &obj);
 	TCHK(t, m.map_meas.n == 0 && !(m.hdr.flags & SIFT_SMETA_MAP_MEAS), "a summary without the section has zero map measures");
 	TCHK(t, (seen & 0xFF) == 0xFF, "the tags 0x0401..0x0408 are not each in the directory once: mask 0x%02x", seen);
@@ -596,13 +590,7 @@ scope_scenario_cubewire(TCheck *t)
 				refused_prefixes = 0,
 				refused_flips = 0;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	w.cur_pm = tpm;
-	tw_open(t, &obj, &mobj);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &mobj);
 	tw_check_meta(t, &w, &mobj, tpm, "rich object");
 	TCHK(t, tw_truth_cube(&w, tpm, NULL, SIFT_SCOPE_NO_MONTH, false, &all), "the table has rows");
 	check_rich(t, &w, &all, "built");

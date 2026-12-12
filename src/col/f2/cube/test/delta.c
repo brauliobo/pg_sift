@@ -354,12 +354,7 @@ scope_scenario_delta(TCheck *t)
 				asks_none,
 				asks_dirty_part_only;
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 
 	live_round(t, &w, &m, tpm, "clean", false, false, &clean);
 	TCHK(t, clean.clean == clean.calls && w.dead_calls == 0, "no part has dead rows: every key is read as it is and no granule is asked: %lld of %lld, %llu asks",

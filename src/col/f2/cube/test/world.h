@@ -131,6 +131,8 @@ extern SiftScopeGranSource tw_source(TWorld *w);
 extern SiftScopeEntity tw_entity(TWorld *w);
 extern void tw_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, bool plain, StringInfo out, SiftScopeBuildStats *st);
 extern void tw_spec(const TWorld *w, SiftScopeBuildSpec *spec, uint32 flags);
+/* Generates the world of sp, builds its summary into obj and opens it into m; returns the pairs, which cur_pm points to */
+extern SiftScopePairMap *tw_new_summary(TWorld *w, TCheck *t, const TWorldSpec *sp, uint32 flags, SiftScopeBuildSpec *spec, StringInfo obj, SiftScopeMeta *m);
 #define TW_NULL_FILTER_LEAF		7
 
 /* The rows the scope holds: every row, or with a null filter those that are not soft-deleted */

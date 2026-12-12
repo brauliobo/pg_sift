@@ -302,12 +302,7 @@ check_mixed_em(TCheck *t)
 	SiftScopeMeta s;
 	SiftScopePartMapEntry *parts;
 
-	tw_gen(&w, t, &ws);
-	pm = tw_pm(&w);
-	tw_spec(&w, &spec, SIFT_SMETA_ENTITY_MONTH);
-	initStringInfo(&ser);
-	tw_build(&w, &spec, pm, false, &ser, NULL);
-	tw_open(t, &ser, &s);
+	pm = tw_new_summary(&w, t, &ws, SIFT_SMETA_ENTITY_MONTH, &spec, &ser, &s);
 	parts = palloc(sizeof(*parts) * w.nparts);
 	for (uint32 p = 0; p < w.nparts; p++)
 		parts[p] = (SiftScopePartMapEntry) {w.part_gen[p], w.part_base[p], w.part_n[p]};

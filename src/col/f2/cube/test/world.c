@@ -941,4 +941,18 @@ tw_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, bool plain, 
 	sift_scope_build_end(b, out, st);
 }
 
+SiftScopePairMap *
+tw_new_summary(TWorld *w, TCheck *t, const TWorldSpec *sp, uint32 flags, SiftScopeBuildSpec *spec, StringInfo obj, SiftScopeMeta *m)
+{
+	SiftScopePairMap *pm;
+
+	tw_gen(w, t, sp);
+	pm = tw_pm(w);
+	tw_spec(w, spec, flags);
+	initStringInfo(obj);
+	tw_build(w, spec, pm, false, obj, NULL);
+	tw_open(t, obj, m);
+	return pm;
+}
+
 #endif							/* SIFT_TESTING */

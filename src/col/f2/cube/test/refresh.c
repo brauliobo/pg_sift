@@ -224,12 +224,7 @@ scope_scenario_refresh(TCheck *t)
 				before_nodes;
 	bool		renumber_expected;
 
-	tw_gen(&w, t, &sp);
-	pm0 = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m0);
+	pm0 = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m0);
 	pool_check(t, &m0, "built", &tombs);
 	for (uint32 k = 0; k < m0.hdr.nkeys; k++)
 		if (big == NULL || m0.roots[k].l1_count > big->l1_count)
@@ -472,12 +467,7 @@ scope_scenario_compact(TCheck *t)
 	uint32		kept = 0,
 				moved = 0;
 
-	tw_gen(&w, t, &sp);
-	pm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	pm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	compact_round(t, &w, pm, &obj, &m, 1, 300, 24, 2, &kept, &moved);
 	compact_round(t, &w, pm, &obj, &m, 0, 150, 40, 3, &kept, &moved);
 	TCHK(t, kept > 0 && moved > 0, "some nodes are copied and some moved: %u and %u", kept, moved);

@@ -375,11 +375,7 @@ rings_round(TCheck *t, RingAcc *a, int64 *stats, int64 *budget_equal, int64 *ref
 
 		inf.inf_pct = 60;
 		inf.granule_rows = 1024;
-		tw_gen(&w3, t, &inf);
-		tw_spec(&w3, &spec, 0);
-		initStringInfo(&o3);
-		tw_build(&w3, &spec, tw_pm(&w3), false, &o3, NULL);
-		tw_open(t, &o3, &m3);
+		tw_new_summary(&w3, t, &inf, 0, &spec, &o3, &m3);
 		rings_check(t, &w3, &m3, tw_pm(&w3), "rings-infinity", true, a);
 		tw_kill_rows(&w3, t, 400);
 		rings_check(t, &w3, &m3, tw_pm(&w3), "rings-infinity-40pct-dead", false, a);
@@ -558,14 +554,8 @@ rings_zipf(TCheck *t, int64 *saving, ZipfBytes *z)
 	uint32		with_ring = 0;
 	uint64		entries;
 
-	tw_gen(&w, t, &spec_zipf);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tpm, false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &spec_zipf, 0, &spec, &obj, &m);
 	tw_check_meta(t, &w, &m, tpm, "rings-zipf");
-	w.cur_pm = tpm;
 	for (uint32 k = 0; k < m.hdr.nkeys; k++)
 	{
 		const SiftScopeL2Root *r = &m.roots[k];
@@ -749,12 +739,7 @@ union_round(TCheck *t, int64 *double_counted, int64 *granules_union)
 	uint32		ndv[2048],
 				nsoft[2048];
 
-	tw_gen(&w, t, &sp);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	TCHK(t, w.ngran <= 2048, "the world has %u granules", w.ngran);
 	uni = palloc(sizeof(uint16) * 128);
 	for (uint32 gi = 0; gi < w.ngran; gi++)

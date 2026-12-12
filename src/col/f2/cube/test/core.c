@@ -586,17 +586,10 @@ scenario_lookup(TCheck *t)
 	SiftScopeBuildSpec spec;
 	StringInfoData obj;
 	SiftScopeMeta m;
-	SiftScopePairMap *pm,
-			   *tpm;
+	SiftScopePairMap *tpm;
 	uint32		with_rows;
 
-	tw_gen(&w, t, &sp);
-	pm = tw_pm(&w);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, 0);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, pm, false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &m);
 	with_rows = tw_check_meta(t, &w, &m, tpm, "lookup");
 	TCHK(t, m.keydir.len == (uint64) (m.hdr.nkeys + 255) / 256 * 8 && m.hdr.nkeys > 256, "the key directory has a fence for every 256 keys: %llu bytes", (unsigned long long) m.keydir.len);
 	TCHK(t, m.topk.p == NULL && m.topk.read != NULL, "rings are read by key block");
@@ -868,12 +861,7 @@ coded_world(TCheck *t, const TWorldSpec *sp, int64 *blooms, int64 *exacts, int64
 	SiftScopeMeta m;
 	SiftScopePairMap *tpm;
 
-	tw_gen(&w, t, sp);
-	tpm = tw_pm(&w);
-	tw_spec(&w, &spec, SIFT_SMETA_CODED_MEM);
-	initStringInfo(&obj);
-	tw_build(&w, &spec, tw_pm(&w), false, &obj, NULL);
-	tw_open(t, &obj, &m);
+	tpm = tw_new_summary(&w, t, sp, SIFT_SMETA_CODED_MEM, &spec, &obj, &m);
 	tw_check_meta(t, &w, &m, tpm, "coded");
 	for (uint32 n = 0; n < m.hdr.nl1_nodes; n++)
 	{
