@@ -247,47 +247,14 @@ bucket_start(ScopeTimeGrain grain, int32 bucket)
 static bool
 shift_ts_safe(const ScopeSpec *sp, int64 start)
 {
-	struct pg_tm tm;
-	fsec_t		fsec = 0;
-	int64		ts,
-				du;
+	const Interval iv = {.time = sp->shift_time,.day = sp->shift_days,.month = sp->shift_months};
+	int64		ts;
 
 	if (start == DT_NOBEGIN || start == DT_NOEND)
 		return true;
-	if (start < MIN_TIMESTAMP || start >= END_TIMESTAMP || timestamp2tm(start, NULL, &tm, &fsec, NULL, NULL) != 0)
+	if (!sift_agg_shift_ts_safe(start, iv, &ts))
 		return false;
-	if (sp->shift_months != 0)
-	{
-		static const int mdays[2][12] = {
-			{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
-			{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
-		};
-		const int64 total_mon = (int64) tm.tm_mon - 1 + sp->shift_months;
-		const int64 yr_delta = total_mon >= 0 ? total_mon / 12 : -((-total_mon + 11) / 12);
-
-		if (tm.tm_year + yr_delta < -4713 || tm.tm_year + yr_delta > 294277)
-			return false;
-		tm.tm_mon = (int) (total_mon - yr_delta * 12) + 1;
-		tm.tm_year += (int) yr_delta;
-		if (tm.tm_mday > 28)
-		{
-			const int	leap = (tm.tm_year % 4 == 0 && (tm.tm_year % 100 != 0 || tm.tm_year % 400 == 0));
-			const int	maxd = mdays[leap][tm.tm_mon - 1];
-
-			if (tm.tm_mday > maxd)
-				tm.tm_mday = maxd;
-		}
-	}
-	if (tm2timestamp(&tm, fsec, NULL, &ts) != 0)
-		return false;
-	if (pg_mul_s64_overflow(sp->shift_days, USECS_PER_DAY, &du) ||
-		pg_add_s64_overflow(ts, du, &ts) ||
-		pg_add_s64_overflow(ts, sp->shift_time, &ts) ||
-		ts < MIN_TIMESTAMP || ts >= END_TIMESTAMP)
-		return false;
-	if (sp->month_zoned && (ts < MIN_TIMESTAMP + 2 * USECS_PER_DAY || ts >= END_TIMESTAMP - 2 * USECS_PER_DAY))
-		return false;
-	return true;
+	return !sp->month_zoned || (ts >= MIN_TIMESTAMP + 2 * USECS_PER_DAY && ts < END_TIMESTAMP - 2 * USECS_PER_DAY);
 }
 
 bool
