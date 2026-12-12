@@ -80,7 +80,8 @@ SELECT 'scope deferred', more, step_bytes - wal_bytes = (64 << 20) - 32768
 FROM pg_temp.budgeted_step('scope_parallel', 10, (64 << 20) - 32768);
 SELECT 'scope unchanged', manifest_version = :before_scope FROM sift._test_f2_meta('scope_parallel');
 SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
-SELECT 'scope admitted', NOT more, step_bytes > wal_bytes FROM pg_temp.budgeted_step('scope_parallel', 10, 0);
+SELECT step_bytes > wal_bytes AS scope_written FROM pg_temp.budgeted_step('scope_parallel', 10, 0) \gset
+SELECT 'scope admitted', manifest_version > :before_scope, :'scope_written'::bool FROM sift._test_f2_meta('scope_parallel');
 SELECT 'pair edits', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
 	pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true),
 	pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel')
