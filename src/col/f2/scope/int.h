@@ -210,8 +210,9 @@ typedef struct SiftF2ScopeParts
 	int			batch_slot;
 	uint32		batch_g0;
 	uint32		batch_g1;
-	char	  **batch_rec;
-	uint32	   *batch_len;
+	char	   *batch_headers;
+	uint32		claim_end;
+	struct SiftMemTracker *batch_mem;
 	bool		meta_dual_excl;
 	bool		meta_excl_covered;
 	bool		need_summary_excl;
@@ -388,6 +389,8 @@ extern bool sift_f2s_gen_map_find(const SiftGenMap *gm, uint64 gen, uint32 *val)
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n);
 extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);
+extern SiftGranuleView sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleDesc *gd);
+extern void sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want);
 extern char *sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd);
 extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 /* What a decode of a granule reads: the leaves of the member, the time, the dimensions, the measures (the rings the row asks for in want_extra) */
