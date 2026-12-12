@@ -101,12 +101,6 @@ sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, Si
 	decode_unit(seg, u, dst, want, NULL, 0, NULL, NULL);
 }
 
-void
-sift_cseg_decode_unit_rows(SiftColSegment *seg, uint32 u, const bool *want, const uint32 *rows, uint32 m, SiftColBatch *dst)
-{
-	decode_unit(seg, u, dst, want, rows, m, NULL, NULL);
-}
-
 static bool
 vals_have_ovf(const SiftCVals *v)
 {

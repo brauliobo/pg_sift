@@ -2,7 +2,7 @@
  * col/f2/build/p1_summary.c - Phase 1 single-pass per-worker dictionary, HLL, and
  * sample accumulator for streaming F2 index builds.
  *
- * check-memory: allow-allocs bounded by SIFT_P1_DICT_CAP and fixed reservoir sample caps
+ * check-memory: allow-allocs bounded by SIFT_P1_GLOBAL_DICT_CAP and fixed reservoir sample caps
  */
 #include "postgres.h"
 

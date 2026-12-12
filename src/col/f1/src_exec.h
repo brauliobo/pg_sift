@@ -13,8 +13,6 @@
 
 /* ---- executor side ---- */
 
-typedef struct SiftSrcSource SiftSrcSource;
-
 #define SIFT_SRC_DICT_ENTRY		255	/* the longest entry of a dictionary of a source (SIFT_COL_DICT_MAX_ENTRY) */
 
 /* A dictionary of a text leaf: value c is bytes[off[c] .. off[c + 1]). id is the same pointer for every unit that shares it and is never reused for another dictionary while the source is open */
@@ -26,7 +24,7 @@ typedef struct SiftSrcDict
 	const char *bytes;
 	const uint32 *(*order) (const void *octx, uint64 rows);	/* the codes in byte order of their strings (SiftColDict.order), NULL: none */
 	const void *octx;
-	/* off NULL: the strings stay in the segment and get gives the string of a code (into buf of SIFT_SRC_DICT_ENTRY bytes, valid until the next call); sift_srcdict_whole loads the arrays */
+	/* off NULL: the strings stay in the segment and get gives the string of a code (into buf of SIFT_SRC_DICT_ENTRY bytes, valid until the next call); full loads the arrays */
 	const char *(*get) (const void *gctx, uint32 code, uint32 *len, char *buf);
 	void		(*full) (const void *gctx, struct SiftSrcDict *self);
 	const void *gctx;
@@ -44,15 +42,6 @@ sift_srcdict_str(const SiftSrcDict *d, uint32 c, uint32 *len, char *buf)
 		return d->bytes + d->off[c];
 	}
 	return d->get(d->gctx, c, len, buf);
-}
-
-/* The dictionary with its arrays: d itself, or d completed in place (the whole dictionary is loaded and kept for the backend), for the code that reads off, bytes or the order */
-static inline const SiftSrcDict *
-sift_srcdict_whole(const SiftSrcDict *d)
-{
-	if (unlikely(d->off == NULL))
-		d->full(d->gctx, (SiftSrcDict *) d);
-	return d;
 }
 
 /* One decoded leaf of a unit: n values (rows; elements for a child leaf), see the padding rules of agg/kern.h */
@@ -111,41 +100,15 @@ typedef struct SiftSrcPrune
 	bool		any;
 	int			nkids;
 	const struct SiftSrcPrune *kids;
-	int			nulltest;		/* SSN_ISNULL / SSN_NOTNULL: the entry tests the NULLs of the unit's zone (a unit with none, or with only NULLs, is skipped); lo and hi are unused */
+	int			nulltest;		/* SSN_ISNULL: the entry tests the NULLs of the unit's zone (a unit with none, or with only NULLs, is skipped); lo and hi are unused */
 	SiftColValue *strs;			/* the nvals strings of an IN of a text leaf (vals, lo and hi unused): the dictionaries and the point directory of a segment answer it */
 } SiftSrcPrune;
 #define SSN_ISNULL		1
-#define SSN_NOTNULL		2
-
-/*
- * A test on a text leaf (SCV_CODE, top level scalar) that a source may run on the encoded form of its units instead of the executor
- * evaluating the predicate over the leaf's dictionary and codes. Bytewise, so the planner
- * pushes EQ, NE, IN, NOT IN, PREFIX and CONTAINS for any deterministic collation (CONTAINS only where a byte match is a character match) and the range operators only for the C collation. vals are
- * not copied: they outlive the call (prune_str: the scan).
- */
-typedef struct SiftSrcStrTest
-{
-	int			leaf;
-	SiftColOp op;
-	Oid			collid;			/* the collation the test compares under (set by the planner's recognizer; the source ignores it) */
-	int			nvals;
-	const SiftColValue *vals;	/* v.s and len, or v.i for a test of an integer leaf (an element of a list of integers) */
-} SiftSrcStrTest;
 
 /*
  * A test of a conjunct on a wide leaf: the ops are the comparison operators of SiftCmpOp (0..5) and the other SIFT_COLW_* (col/col.h: IN, NOT IN, the NULL tests, the operators of a range or a network). vals are the operands in
  * the type of the leaf (a NULL operand is isnull[i]; an IN or NOT IN list has nvals of them, a comparison one, a NULL test none).
  */
-
-typedef struct SiftSrcWideTest
-{
-	int			leaf;
-	int			op;
-	int			nvals;
-	const Datum *vals;
-	const bool *isnull;
-	bool		rows;			/* a test whose rows the executor asks for (filter_wide on all the rows of a unit) and no conjunct: it prunes no unit */
-} SiftSrcWideTest;
 
 /* The zone of a scalar leaf in a unit: min and max of the integer-typed (SCV_I32/SCV_I64) values, dead rows included (docs/COL-SEARCH.md, top-N) */
 typedef struct SiftSrcZone
@@ -299,57 +262,13 @@ typedef struct SiftSrcPreagg
  * A conjunct the source may evaluate on its stored (encoded) values instead of the executor on decoded ones: `leaf op constant` on an
  * integer-valued scalar leaf of rows (int, date, timestamp, numeric as its scaled integer), with the SQL meaning (a NULL value never
  * passes). A source that accepts it (set_filters) applies it exactly: the executor does not test the rows again, and the source may use
- * it to skip units (docs/COL-PLAN.md, "Filters in the source"). The text tests are SiftSrcStrTest above.
+ * it to skip units (docs/COL-PLAN.md, "Filters in the source").
  */
 /* the op of a filter: a SiftColOp (IN and NOTIN carry set, the others val; NOTNULL: a value is present), or one of the unions of ranges */
 enum
 {
-	SSF_RANGES = SIFT_COLOP_SHAPE + 1,	/* set holds nset / 2 pairs (lo, hi), inclusive, ascending and apart, PG_INT64_MIN / PG_INT64_MAX where a side is open */
-	SSF_RANGES_HINT				/* the same, for rows the executor tests again: a unit that holds many of the ranges is left as it is */
+	SSF_RANGES = SIFT_COLOP_SHAPE + 1	/* set holds nset / 2 pairs (lo, hi), inclusive, ascending and apart, PG_INT64_MIN / PG_INT64_MAX where a side is open */
 };
-
-typedef struct SiftSrcFilter
-{
-	int			leaf;
-	int			op;
-	int64		val;			/* a comparison */
-	int			nset;			/* IN, NOTIN: the members; RANGES: twice the number of ranges */
-	const int64 *set;
-} SiftSrcFilter;
-
-/* Counters for EXPLAIN ANALYZE */
-typedef struct SiftSrcCounters
-{
-	int64		units;			/* units returned */
-	int64		units_pruned;	/* skipped before they were read: by their zones, a small-set summary or the search selection */
-	int64		units_set_pruned;	/* of those, the ones only a small-set summary skipped */
-	int64		units_search_pruned;	/* of those, the ones without a row of the search selection */
-	int64		rows;			/* rows of the units returned */
-	int64		bytes;			/* bytes decoded */
-	int64		rows_vetted;	/* rows checked for visibility against the heap or the tombstone log */
-	int64		rows_log;		/* ... of those, the rows the tombstone log decided */
-	int64		heap_pages;		/* heap pages read for them */
-	int64		rechecked;		/* rows of units read again from the heap (SiftSrcProvider.set_recheck) */
-	int64		recheck_units;	/* the units that had such rows */
-	int64		point_units;	/* units narrowed to the rows a point directory lists */
-	int64		point_rows;		/* and the rows they were narrowed to */
-	int64		run_windows;	/* units whose range on a leaf with a sorted run was answered by the run */
-	int64		dirty_rows;	/* rows of the units with a dead row that were read as units: what a rewrite would spare the scan */
-	int64		rows_wbuf;		/* rows of the write buffers it took the same way */
-} SiftSrcCounters;
-
-/*
- * A provider: the column source of one kind of index or table, registered at load time by the module that implements it.
- * `impl` is the provider's source object. The functions of the seam below dispatch to the provider that owns the relation's
- * access method.
- */
-#define SIFT_SRC_HEAD_MAX	32		/* the most entries of a run head at each end (col/f1/runs.h SIFT_CRUN_HEAD_MAX) */
-
-typedef struct SiftSrcHead
-{
-	int64		key;
-	uint64		addr;			/* block << 16 | offset */
-} SiftSrcHead;
 
 #define SIFT_SRC_PAD			64	/* the values after the last of a vector that a read leaves zero */
 

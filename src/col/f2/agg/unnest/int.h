@@ -223,9 +223,6 @@ extern List *sift_f2_unnest_path_bounds(const SiftAggExt *x);
 extern void sift_f2_unnest_path_recheck(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
 /* the granules the pull read since its counts were since, and those its zones ruled out unread; those the cubes answered are their reader's */
-/* the m cells of a cube of the elements as pairs of no row, the element columns of the dimensions in ev: those keep has go through the derivations, the FILTER clauses and the sets of keys, acc[c * naggs + j] the state of aggregate j of cell c */
-extern void sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
-extern void sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m);
 extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since);
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* cols.c: the columns of the table the statement reads, the scope weights and the outer columns of the tests (UnRun.cols); a numeric column of the table read as its scaled integer,

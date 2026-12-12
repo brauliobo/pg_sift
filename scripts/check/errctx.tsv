@@ -13,7 +13,6 @@ src/col/codec/int.h	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core
 src/col/f1/ctest.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/col/f1/order/order.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/col/f1/scan/gfree.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
-src/col/f1/scan/scope_segrows.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/col/f1/scan/int.h	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/col/types.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c
 src/col/f1/unit.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/maint/maint.c

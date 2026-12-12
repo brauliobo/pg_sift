@@ -41,10 +41,7 @@ typedef struct SiftConnGen
 	uint64		lineage;
 	uint64		records;		/* journal and tombstone records appended so far */
 	TransactionId trim;			/* first horizon the journal vouches for */
-	uint32		flags;			/* SIFT_CONN_GEN_COMPLETE: the tombstone log is complete (its flags and the witnesses of the triggers still have to match: sift_conn_changed checks) */
 } SiftConnGen;
-
-#define SIFT_CONN_GEN_COMPLETE	0x0001
 
 /*
  * The parent index gets its journal (a connection is being made to it): created under the lock that holds writers of the parent table out (the caller holds ShareLock

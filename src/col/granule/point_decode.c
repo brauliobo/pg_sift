@@ -1,7 +1,7 @@
 /*
  * col/granule/point_decode.c - one value of a column of a granule, decoded without the other rows of it (col/granule/granule.h): the point reads of a row fetched by address, where the
  * decode of the whole column (up to 65,535 values) would cost a thousand times the value. A scratch of the decode (a symbol table) is allocated in the current context. A column that is one
- * compressed block (sift_granule_str_is_block) has no such read: the block is inflated whole, and the caller keeps what it inflated for the next row. A framed chunk of a sift_table inflates
+ * compressed block has no such read: the block is inflated whole, and the caller keeps what it inflated for the next row. A framed chunk of a sift_table inflates
  * the frame of 256 values the row lies in.
  */
 #include "postgres.h"
@@ -113,13 +113,6 @@ sift_granule_point_str_codes(const SiftGranuleView *v, int col, const uint16 *ro
 	sift_free(vals);
 	sift_chunk_close(&c);
 	return true;
-}
-
-bool
-sift_granule_str_is_block(const SiftGranuleView *v, int col)
-{
-	sift_granule_check_col(v, col);
-	return (v->hdr->chunks[col + 1].enc & (SIFT_ENC_MASK | SIFT_ENC_FRAMED)) == SIFT_CENC_STR_BLOCK;
 }
 
 bool

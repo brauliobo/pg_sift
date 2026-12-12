@@ -33,7 +33,6 @@
 #define SIFT_BRIDGE_MAX_EXTENTS	1024
 #define SIFT_BRIDGE_STRIPES		8		/* the entries of a relation are in the stripe of its file, with a lock and a condition variable of their own */
 #define SIFT_BRIDGE_STRIPE_SLOTS	32
-#define SIFT_BRIDGE_SLOTS		(SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_SLOTS)
 #define SIFT_BRIDGE_WAIT_ITERS	50
 #define SIFT_BRIDGE_WAIT_MS		10
 

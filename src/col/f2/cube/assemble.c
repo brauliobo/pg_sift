@@ -90,12 +90,6 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 		qsort(p->drop, p->ndrop, sizeof(uint32), u32_cmp);
 }
 
-void
-sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
-{
-	sift_plan_drops_ex(old, NULL, NULL, NULL, NULL, NULL, 0, p, NULL);
-}
-
 /* ---------------------------------------------------------------------------
  * 1. A key joined: its nodes that stay and its nodes that were built again (join.c)
  * ------------------------------------------------------------------------- */

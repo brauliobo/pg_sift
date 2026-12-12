@@ -338,7 +338,7 @@ test_p1_summary_lowcard_and_late_rare_key(void)
 	rel.parent = parent;
 	rel.spec.ncols = NCOLS;
 
-	/* Large budget (256 MB) so old SIFT_P1_DICT_CAP=65536 would NOT overflow 10,000 keys,
+	/* Large budget (256 MB) so an uncapped dictionary would NOT overflow 10,000 keys,
 	 * while capping at SIFT_P1_GLOBAL_DICT_CAP (8192) overflows early */
 	sum = sift_p1_summary_begin(&rel, (Size) 256 * 1024 * 1024, 1);
 	rb = palloc0(sizeof(SiftRowBuf));

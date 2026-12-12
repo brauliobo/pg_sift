@@ -659,18 +659,6 @@ sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot sn
 	return scope_open(storage, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
 }
 
-SiftF2Scope *
-sift_f2_scope_open_keys_ex(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
-{
-	return sift_f2_scope_open_storage(&(SiftScopeStorage) {rel, rel}, ord, snap, excl_col, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
-}
-
-SiftF2Scope *
-sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct)
-{
-	return sift_f2_scope_open_keys_ex(rel, ord, snap, excl_col, keys, nkeys, km, measures, dim_mask, maps, span, distinct, false, false);
-}
-
 SiftScopeNeedMask
 sift_f2_scope_need(const SiftF2Scope *sc)
 {

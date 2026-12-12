@@ -820,7 +820,7 @@ sift_col_next(SiftColSource *src, SiftColUnit *unit)
 		src->ocur++;
 		src->cnt.wbuf_rows += cu->v.nrows;
 	}
-	else if (src->super && !src->back && !src->sx_on && best->prow == NULL && best->ptidv == NULL && col_super_take(src, best, cu))
+	else if (src->super && !src->back && best->prow == NULL && best->ptidv == NULL && col_super_take(src, best, cu))
 		src->cnt.units += cu->nsu - 1;
 	else
 	{

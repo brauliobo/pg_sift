@@ -31,27 +31,6 @@ extern SiftProjHostVis sift_proj_vis_class(const SiftProjVisIn *in);
 /* A pending delete of the partition may name a row of the part: its address range meets the part's (no page of either is read) */
 extern bool sift_proj_part_meets_pend(const SiftPartDesc *base, const SiftPendDelIndex *px);
 
-/* Whether a granule can hold a row that has died since the link: by the deletion vector, a pending delete, or a heap block that is not all-visible, each told in a comparison of memory */
-extern bool sift_proj_overlay_granule_hit(bool dv_has_granule, const SiftPendDelIndex *pend, const SiftVmDirtySet *dirty, const SiftTidIndexEntry *tix);
-
-typedef bool (*SiftProjHeapVisibleFn) (void *arg, uint64 tid);
-
-/* The rows of one granule that are dead for the snapshot and were not when the projection part was written */
-typedef struct SiftProjOverlayIn
-{
-	uint32		nrows;
-	const uint64 *tids;				/* one address for each row; NULL when neither pend nor dirty is set */
-	const uint64 *dv_dead;			/* the rows the deletion vector now has dead for the snapshot (bit r); NULL: none */
-	const uint64 *baseline_dead;	/* the rows the vector the part was written from had dead: already out of the cells; NULL: none */
-	const SiftPendDelIndex *pend;	/* the pending deletes and the deletes of this transaction the snapshot sees */
-	const SiftVmDirtySet *dirty;
-	SiftProjHeapVisibleFn visible;	/* the heap row at the address is visible to the snapshot (a HOT chain followed) */
-	void	   *arg;
-} SiftProjOverlayIn;
-
-/* mask: SIFT_DV_MASK_WORDS words, cleared and set here; returns the rows set. A row is in it at most once whatever sets of the three sources it is in. */
-extern int	sift_proj_overlay_mask(const SiftProjOverlayIn *in, uint64 *mask);
-
 /* The dead rows of a part are few enough for an overlay to meet */
 static inline bool
 sift_proj_sort_sparse(const SiftPartDesc *b)

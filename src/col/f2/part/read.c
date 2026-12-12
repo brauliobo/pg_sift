@@ -15,7 +15,6 @@
 #include "core/page_io.h"
 #include "core/shm/block_cache.h"
 
-#define PHDR(p)		((SiftPartHeaderData *) SiftPageGetData(p))
 #define BC_MAX_SECTION_BYTES	((uint64) 1024 * 1024)
 
 static inline void

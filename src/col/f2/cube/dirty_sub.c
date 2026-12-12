@@ -957,9 +957,3 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 		pfree(widened);
 	return exact;
 }
-
-bool
-sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *p)
-{
-	return sift_scope_subtract_key(old, NULL, NULL, NULL, NULL, NULL, 0, p, NULL);
-}

@@ -173,9 +173,7 @@ typedef struct SiftProjPartSpec
 
 extern void sift_proj_part_spec(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out);
 
-typedef void (*SiftProjRowFn) (void *arg, const SiftRowBuf *rows, int r);
 struct SiftPart;
-extern void sift_proj_scan_granule(Relation rel, const struct SiftPart *part, uint32 g, const SiftPartSpec *spec, const SiftColRemap *remap, const uint64 *mask, SiftProjRowFn fn, void *arg);
 
 typedef struct SiftProjCursor SiftProjCursor;
 typedef struct SiftProjRead SiftProjRead;

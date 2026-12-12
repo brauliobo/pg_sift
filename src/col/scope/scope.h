@@ -233,23 +233,6 @@ extern void sift_scope_floor_raise(struct SiftMetaPageData *meta, const struct S
 /* The end of a build: the oldest stamp of the segments it wrote (that of a fill now for none) */
 extern void sift_scope_floor_after_build(Relation index);
 
-/*
- * The reader (col/f1/scan/scope.c): what a scan that has a scope conjunct of nkeys keys of the scope key_name reads. A row of the scope units of the keys counts when its member
- * is not in except (the members whose pairs changed since the stamp): the source leaves their stored entries out (sift_col_scope_except). The rows no scope entry describes are the delta:
- * those of the write buffers and the live rows of the entity segments of the members of patch (those of except that have a pair with a key now, read by member key), each read once
- * for each of its member's pairs with a key under the statement's snapshot (sift_col_scope_delta). With once and several keys,
- * the row of a member that has a pair with several of the keys counts in the units of the least of them only: drop[i] lists, for the key drop[i].key, the members whose rows
- * of that key's units are not counted, and the delta copies a row for the least key only. why != NULL: the scan reads the entity rows of the members the scope relation lists for the keys
- * (sift_scope_members) instead; the word is what EXPLAIN prints after "Scope Fallback". keys NULL (with !once): every key, a row for each of its member's pairs, which a scan groups by the derived leaf
- * "<key_name>#scope" (every row the scan reads has its key then). A leaf the scan reads (leaves[0..nleaves)) that the scope segments keep no values of (cols(..) of the scope) is a fallback.
- */
-typedef struct SiftScopeDrop
-{
-	int64		key;
-	int64	   *members;
-	uint32		n;
-} SiftScopeDrop;
-
 /* A pair of the scope relation: the member key and the scope key */
 typedef struct SiftScopePair
 {
@@ -258,75 +241,6 @@ typedef struct SiftScopePair
 } SiftScopePair;
 /* Sorts the pairs by (member, key) and keeps each once: the one place that turns the rows of a scope relation, which may hold a pair in several rows, into pairs; returns how many there are */
 extern uint64 sift_scope_pairs_distinct(SiftScopePair *p, uint64 n);
-
-/* The write buffers of an index: the batches of the live rows of each, as the backend keeps them (a scan reads them the same way), and what the scan stamps their rows with (col/f1/scan/scope_delta.c) */
-struct SiftColBatch;
-typedef struct SiftScopeBuffer
-{
-	struct SiftColBatch **b;
-	int			n;
-	TransactionId stamp;
-	bool		roots;
-	bool		lane;			/* the rows are checked against the heap whatever the map says: a write buffer's, or rows decoded from a segment */
-	uint64	  **rows;			/* the rows of b[i] the buffer holds, as bits (NULL: all of them): the buffers made from the rows of a segment share their batches */
-	int64	  **ids;			/* a string member: the member of each row of b[i], its code in the map of the read, when the leaf of the batch holds no string (NULL: read it from the leaf) */
-} SiftScopeBuffer;
-
-struct SiftDirSnapshot;
-struct SiftScopeDelta;
-extern void *sift_col_scope_view(Relation heap, const struct SiftDirSnapshot *dir);
-extern SiftScopeBuffer *sift_scope_buffers(Relation index, const struct SiftDirSnapshot *dir, int *n);
-extern uint64 sift_scope_buffers_rows(const SiftScopeBuffer *bufs, int nbufs);
-/* The member keys of the rows of the buffers (not distinct, not sorted); *n of them: for a text, varchar or uuid member (mm, the map of the read) their journal words */
-extern int64 *sift_scope_buffers_members(Relation index, int scope, const SiftScopeBuffer *bufs, int nbufs, SiftKeyMap *mm, uint32 *n);
-/*
- * The live rows of the entity segments whose member key is one of the members (ascending), read by member key: first a plan, from the point directory of the member leaf of each segment (the rows it
- * lists) or, for a segment with none, from the zones of the leaf (the units it leaves open are read whole): *rows the rows the members are expected to have there, *scanned those read to find them (rows_per_member
- * is what the segments of the relation have of a member on average); then the rows themselves, decoded with the leaves[0..nleaves) the scan reads and added to bufs as buffers of their own, those on pages the
- * visibility map holds all-visible apart from those the heap must check: *rows of them, bufs grown and returned
- */
-struct SiftScopeSegPlan;
-typedef struct SiftScopeSegPlan SiftScopeSegPlan;
-extern SiftScopeSegPlan *sift_scope_segment_plan(Relation index, int scope, const struct SiftDirSnapshot *dir, const int64 *members, uint32 n, SiftKeyMap *mm, bool words, double rows_per_member, uint64 *rows,
-												  uint64 *scanned, uint64 *units);
-/* leaves and the leaf of the member column of the scope (the one of the index that holds the member key of the facts): a new array, nleaves one more */
-extern const int *sift_scope_leaves_with_member(Relation index, int scope, const int *leaves, int *nleaves);
-extern SiftScopeBuffer *sift_scope_segment_rows(SiftScopeSegPlan *plan, Relation heap, Relation index, Snapshot snap, int scope, const struct SiftDirSnapshot *dir, SiftScopeBuffer *bufs, int *nbufs,
-												 const int *leaves, int nleaves, uint64 *rows, uint64 *units);
-/* The sets of b after those of a */
-extern struct SiftScopeDelta *sift_scope_delta_merge(const struct SiftScopeDelta *a, const struct SiftScopeDelta *b);
-/* The rows of the buffers whose member has one of the pairs (ascending by member), a copy for each, with the values of the leaves[0..nleaves) the scan reads: *rows of them */
-extern struct SiftScopeDelta *sift_scope_delta_select(Relation index, int scope, SiftKeyMap *mm, const SiftScopeBuffer *bufs, int nbufs, const SiftScopePair *pairs, uint32 npairs, const int *leaves,
-													  int nleaves, uint64 *rows);
-
-typedef struct SiftScopeRead
-{
-	const char *why;
-	int			scope;			/* the ordinal of the scope */
-	int64	   *except;
-	uint32		nexcept;
-	int64	   *patch;			/* the members of except that have a pair with a key now: their rows are read by member key from the entity segments and are the delta of their pairs */
-	uint32		npatch;
-	uint64		patch_rows;		/* the rows of the entity segments read for them (before they are copied for each pair): expected until sift_scope_read_rows, then as read */
-	uint64		patch_scan;		/* the rows of the entity segments read to find them: no point directory of the member leaf tells where they are */
-	uint64		patch_units;	/* the units of the entity segments the rows are read from: each costs its chunks of the leaves the scan reads */
-	struct ScopeFill *fill;		/* what sift_scope_read_rows needs to read them */
-	uint32		nchanged;		/* the members whose pairs changed since the stamp, of except */
-	uint64		pairs;			/* the pairs of the keys the read listed (to dedupe a member in several keys, or to give the delta its pairs): 0 where it listed none */
-	SiftScopeDrop *drop;
-	int			ndrop;
-	uint64		buffer_rows;	/* the live rows of the write buffers */
-	struct SiftScopeDelta *delta;	/* the rows of the buffers and the segment rows of the patched members, copied for each of the pairs their member has with the keys: what the source reads of them */
-	uint64		delta_rows;		/* ... and how many copies they are */
-	void	   *view;			/* the directory the read took, as the view the source of the scope segments opens on (sift_col_scope_view): the delta and the units are of one directory */
-	int64	   *added;			/* the members of except whose journal records include an inserted pair: those the patch is expected to read (the pairs of the second half are the exact ones) */
-	uint32		nadded;
-	uint64		entity_rows;	/* the rows of the entity segments */
-	uint64		epoch;			/* what the reads that pay for the changed members are counted under (sift_scope_epoch): 0 where the read took no stamp */
-	struct ScopeStage *stage;	/* the second half of the read is still to be made (sift_scope_read_pairs); until then patch_*, delta_rows are the journal's expectation */
-	struct SiftScopeSegPlan *est_plan;	/* the plan made for the members expected */
-	SiftKeyMap *mm;				/* a text, varchar or uuid member: the map of the read, whose codes the pairs, the patch, the delta and the rows of the segments and buffers name a member by (NULL: an integer member); except holds the journal words then */
-} SiftScopeRead;
 
 /*
  * What a read of a scope key costs, in instructions of the backend (execution of a prepared statement, warm, median of 3, sum(amount) and count(*) by kind, the scope read forced; the fits are by relative least squares).
@@ -360,16 +274,6 @@ typedef struct SiftScopeRead
 #define SIFT_SCOPE_LIST_INSTR		39
 #define SIFT_SCOPE_KEY_PAIR_INSTR	286
 #define SIFT_SCOPE_EXCEPT_INSTR		20
-/*
- * What the entries of a read that ran cost (sift_scope_ran_price), measured, where the planner's price above is the expectation it chooses by (it is not the same number: the share of the units that keep their pre-aggregate and the
- * entry term compensate each other in the cells the choice was fitted on, and changing the one alone moved 6 of 216 choices to the dearer arm). A row of the units is routed to its group (SIFT_SCOPE_GROUP_INSTR for each group key) and
- * each aggregate costs what the operators of the join as written say beyond the join's own row, which the units' entries do not have (SIFT_SCOPE_JOIN_ROW_INSTR: its semi-join test and tuple, the operators of a bare count(*)).
- * Measured on 300,000 entries of a clean read row by row, 17 aggregates: a count or sum with no group 0 to 1, a count by 7, 100 and 365 values 18 to 21, a sum and a count 29, two keys 49 to 58. A member that changed adds the test of each
- * row against the changed members and the rows left out (SIFT_SCOPE_RAN_EXCEPT_INSTR): 32.5 an entry for each of the 17, from 26 to 33.
- */
-#define SIFT_SCOPE_GROUP_INSTR		18
-#define SIFT_SCOPE_JOIN_ROW_INSTR	28.8
-#define SIFT_SCOPE_RAN_EXCEPT_INSTR	32
 #define SIFT_SCOPE_PATCH_UNIT_INSTR	11000
 #define SIFT_SCOPE_SCAN_INSTR		23
 #define SIFT_SCOPE_ENTITY_INSTR		25
@@ -383,14 +287,8 @@ typedef struct SiftScopeRead
 #define SIFT_SCOPE_CHANGED_INSTR	150000
 /* a pair read from the leaves of the relation's journal index, which the read does instead of asking for each changed member once they cost more (116,000 pairs: 16 million) */
 #define SIFT_SCOPE_LEAF_PAIR_INSTR	138
-/* an entity row of an index read whole, against which the changed members one read lists are capped (the figures of a table of 1,000,000 rows and 20,000 members) */
-#define SIFT_SCOPE_CAP_ROW_INSTR	21
 /* a row of a write buffer, or of a changed member, whose member has a pair with the keys, copied for each pair, made a unit and read */
 #define SIFT_SCOPE_DELTA_INSTR		550
-/* pricing a read against the entity path (the members listed, the rows counted) costs about this: a patch and a delta that cost less are read without it */
-#define SIFT_SCOPE_PRICING_INSTR	1000000
-/* the changed members one read lists, at most (8 MB of keys) */
-#define SIFT_SCOPE_CHANGED_MAX		(1 << 20)
 /* a scope entry tested against the drop list of each key of a read of several keys counted once that has one (the members it leaves to a lesser key): the fit of 14.4 an entry for each key with a list (the rows of 10 to 50
  * keys, 1 to 5 lists; the 15 of 10 to 50 keys of an earlier table, 217 instructions an entry for 10 keys over the 67 of one, held) */
 #define SIFT_SCOPE_DEDUPE_INSTR		15
@@ -406,7 +304,7 @@ typedef struct SiftScopeCounts
 {
 	uint32		nkeys;
 	bool		once;			/* a row counts once though its member has pairs with several keys: with several keys the read lists the pairs of the keys and its units cannot be answered from their pre-aggregates */
-	uint32		drops;			/* with once: the keys that have a drop list (SiftScopeRead.ndrop), 0 where the read has not been made: the least the units cost */
+	uint32		drops;			/* with once: the keys that have a drop list, 0 where the read has not been made: the least the units cost */
 	uint64		units;			/* the scope units of the keys */
 	uint64		entries;		/* the rows of the scope units of the keys */
 	double		group_frac;		/* the share of the units that key groups with the rollup of the rows answer, each group in the place of group_units of them (0: none) */
@@ -416,9 +314,8 @@ typedef struct SiftScopeCounts
 	uint64		walk_units;		/* ... the units whose zone reaches the n-th best row of the keys (a bound: the walk reads these at most) */
 	double		skip;			/* the share of the entries read that the statement's conditions leave out: the source tests them and nothing aggregates them (0: none, the least the filters save); a read with changed members goes through every entry row by row, and its entries cost what the units of a read of the keys do */
 	double		entry_instr;	/* the instructions the aggregation of an entry costs on top of reading it (the operators of the model a row has, which the join pays too: SiftAggScope.entry_instr) */
-	uint32		group_keys;		/* the group keys of the statement: a row of the units is routed to its group (SIFT_SCOPE_GROUP_INSTR each) */
-	uint64		key_pairs;		/* with once and several keys: the pairs of the keys the read lists to dedupe them (SiftScopeRead.pairs) */
-	uint64		changed;		/* the members whose pairs changed since the stamp (SiftScopeRead.nchanged): their stored entries are left out of the units */
+	uint64		key_pairs;		/* with once and several keys: the pairs of the keys the read lists to dedupe them */
+	uint64		changed;		/* the members whose pairs changed since the stamp: their stored entries are left out of the units */
 	uint64		patch_units;	/* the units of the entity segments the rows of the changed members that have a pair now are read from */
 	uint64		patch_scan_rows;	/* the entity rows looked at to find them (no point directory of the member leaf tells where they are) */
 	uint64		delta_rows;		/* the copies of the rows of the buffers and of the members to patch the delta reads */
@@ -518,7 +415,7 @@ sift_scope_preagg_kept(uint64 changed, uint64 units)
 
 /*
  * What a read of scope units costs once the units, the entries and what they ask is known: the units read row by row and those their pre-aggregates answer (a rollup of a group read in the place of its units), the entries
- * read and what one costs, with the listing of the pairs, the changed members, the patch and the delta (pure). The planner has the counts as it expects them, the executor as it ran them (sift_scope_ran_price).
+ * read and what one costs, with the listing of the pairs, the changed members, the patch and the delta (pure). The planner has the counts as it expects them, the executor as it ran them.
  */
 static inline double
 sift_scope_units_cost(const SiftScopeCounts *c, double rowwise_units, double preagg_units, double entries, double entry)
@@ -547,26 +444,6 @@ sift_scope_rows_price(const SiftScopeCounts *c)
 	return sift_scope_units_cost(c, rows * (double) c->units, c->preagg * (double) c->units, rows * (double) c->entries, skip * SIFT_SCOPE_SKIP_INSTR + (1.0 - skip) * entry + except);
 }
 
-/* What the aggregation of an entry that ran cost: its group and its aggregates, the operators beyond the join's own row (pure) */
-static inline double
-sift_scope_exec_instr(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_GROUP_INSTR * (double) c->group_keys + Max(c->entry_instr - SIFT_SCOPE_JOIN_ROW_INSTR, 0.0);
-}
-
-/*
- * What a read of the counts c cost once it ran: the units it read, those its pre-aggregates answered and the entries it decoded are the executor's own (a read with changed members goes through every entry it decodes
- * row by row), the rest the counts of the read. This is what the rule of `stale scope` weighs against the refresh: the planner's share of the units that keep their pre-aggregate was 0.43 of the measured price for
- * the largest tenant, whose changed members' rows lie in every unit (agg/scope.c).
- */
-static inline double
-sift_scope_ran_price(const SiftScopeCounts *c, uint64 units, uint64 preagg_units, uint64 entries)
-{
-	double		entry = sift_scope_exec_instr(c) + (c->once ? SIFT_SCOPE_DEDUPE_INSTR * (double) c->drops : 0) + (c->changed > 0 ? SIFT_SCOPE_RAN_EXCEPT_INSTR : 0);
-
-	return sift_scope_units_cost(c, (double) (units - preagg_units), (double) preagg_units, (double) entries, entry);
-}
-
 /* What a top-N costs: its units are probed by their zones and the walk reads those that reach its n-th best row (a row costs an entry and its aggregation as everywhere: the heap) */
 static inline double
 sift_scope_topn_price(const SiftScopeCounts *c)
@@ -590,34 +467,14 @@ sift_scope_entity_price(const SiftScopeCounts *c)
 		SIFT_SCOPE_MATCH_INSTR * (double) c->entries;
 }
 
-/* Is the entity path the cheaper of the two (pure: the same counts give the same answer) */
-static inline bool
-sift_scope_entity_cheaper(const SiftScopeCounts *c)
-{
-	return sift_scope_units_price(c) > sift_scope_entity_price(c);
-}
-
-/* max_changed: the most changed members the caller will have read (its join costs less past them: the read then says "too many changed keys" without listing them); UINT32_MAX for as many as the cap allows */
-/* The rows of the patch (sift_scope_segment_rows): the delta takes them after the price of the read was taken (patch_rows and patch_scan are only expected until then); a read that is not to be made frees what the plan holds */
-extern void sift_scope_read_rows(SiftScopeRead *rd);
-/* lazy: the read stops after the journal (the changed members, the write buffers and what the patch is expected to cost): the caller decides whether the pairs are worth asking for, and asks (sift_scope_read_pairs) */
-extern SiftScopeRead *sift_scope_read(Relation heap, Relation index, Snapshot snap, const char *key_name, SiftKeyMap *km, const int64 *keys, int nkeys, bool once,
-									   const int *leaves, int nleaves, uint32 max_changed, bool lazy);
-/*
- * What the reads of the server paid, on top of the filled read, for the pairs changed since the floor of scope ord (col/f1/scope/paid.c), in the instructions of the prices of this file. The sum is in the metapage
- * of the index (SiftMetaPageData.scope_paid: logged, so a restart or a crash keeps it, and a standby replays it), zero again in the switch that moves the floor; the epoch is the floor a read
- * paid under (sift_scope_epoch), so that a read that ends after the refill raised the floor adds nothing to the new one. The look of the backend
- * writes the sum (sift_scope_paid_flush: at the end of the statement, up to half the price of the refresh, never in a standby, a parallel operation or a VACUUM); sift_scope_paid is what the metapage has plus what this backend has not written yet
- */
-extern uint64 sift_scope_epoch(const SiftConnStamp *floor, int ord);
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
 extern void sift_scope_paid_flush(Relation index);
 extern bool sift_scope_paid_pending(Oid index);
-/* The member keys that have a pair with one of the keys under the snapshot (keys NULL: with any), ascending, each once */
 /* The columns of the index the scope segments of key_name keep values of, of all its columns (EXPLAIN "Scope Columns") */
 extern void sift_scope_columns(Relation index, const char *key_name, int *kept, int *all);
 /* The groups (via values) the joined relation lists under snap for the keys (sorted, distinct), of a scope of two paths */
 extern int64 *sift_scope_groups(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n);
+/* The member keys that have a pair with one of the keys under the snapshot (keys NULL: with any), ascending, each once */
 extern int64 *sift_scope_members(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
 /* The pairs (member, key) with one of the keys under snap (keys NULL: with any), ascending by member then key, each once */
 extern SiftScopePair *sift_scope_key_pairs(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
@@ -638,9 +495,6 @@ extern struct SiftScopeFill *sift_scope_fill_begin_rel(MemoryContext mcxt, Relat
 extern PGDLLIMPORT bool sift_agg_scope;
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_scope_patch;	/* sift.test_scope_patch: a read patches the changed members whatever it costs */
-#define SIFT_TEST_SCOPE_PATCH sift_test_scope_patch
-#else
-#define SIFT_TEST_SCOPE_PATCH false
 #endif
 extern PGDLLIMPORT double sift_scope_max_multiplicity;
 extern PGDLLIMPORT int sift_col_scope_refresh_pct;

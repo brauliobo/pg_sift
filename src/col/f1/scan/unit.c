@@ -570,8 +570,6 @@ seg_exact(SiftColSource *src, SiftColSegment *seg)
 {
 	uint64		pm[SIFT_PAGEMASK_WORDS];
 
-	if (src->sx_on)
-		return false;
 	if (src->flags & COLO_TABLE)
 		return table_allvisible(src, seg) && !sift_cseg_dirty_any(seg, 0, seg->nsb);
 	for (uint32 u = 0; u < seg->nsb; u++)
@@ -702,7 +700,7 @@ sift_col_unit_seg_range(const SiftColUnit *unit, int col, const SiftColRange *r,
 	bool		ok;
 
 	*read = NULL;
-	if (seg == NULL || cu->src->sx_on || (cu->src->flags & COLO_TABLE) || !sift_cseg_gorder(seg, col, &entries, &values) || sift_cseg_gorder_group(seg, col) >= 0 ||
+	if (seg == NULL || (cu->src->flags & COLO_TABLE) || !sift_cseg_gorder(seg, col, &entries, &values) || sift_cseg_gorder_group(seg, col) >= 0 ||
 		(r->str && !sift_cseg_gorder_strkeys(seg, col, r->collid, r->slo, r->slolen, r->slo_excl, r->shi, r->shilen, r->shi_excl, &lo, &hi)))
 		return false;
 	exact = palloc(Max(seg->nsb, 1) * sizeof(bool));

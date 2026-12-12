@@ -6,9 +6,6 @@ double	col/f2/build/build.c	bs->ended = bs->ended != NULL ? repalloc(bs->ended, 
 double	col/skip/build.c	b->s = b->s ? repalloc(b->s, b->cap * sizeof(Stream *)) : palloc(b->cap * sizeof(Stream *));	bounded: one stream per column and kind of one part, at most two for each column of the schema
 double	col/f1/dict/dict.c	d->off = repalloc(d->off, (d->cap + 1) * sizeof(uint32));	open: the entries of a dictionary under construction: segment writer, owned by the lane build-memory
 double	col/f1/scan/scope.c	ps->p = ps->p ? repalloc(ps->p, ps->cap * sizeof(SiftScopePair)) : palloc(ps->cap * sizeof(SiftScopePair));	bounded: pairs of one scope read, under work_mem (sift_budget_check) in the caller
-double	col/f1/scan/scope_delta.c	o->row = repalloc(o->row, o->cap * sizeof(DeltaRow));	bounded: rows of the changed keys of one scope delta, under sift.col_scope_refresh_pct
-double	col/f1/scan/scope_segrows.c	bids = bids ? repalloc(bids, cap * sizeof(int64 *)) : palloc(cap * sizeof(int64 *));	bounded: batches of one scope segment read
-double	col/f1/scan/scope_segrows.c	bs = bs ? repalloc(bs, cap * sizeof(SiftColBatch *)) : palloc(cap * sizeof(SiftColBatch *));	bounded: batches of one scope segment read
 double	col/f1/seg_write/groups.c	g->gfirst = repalloc(g->gfirst, g->cap * sizeof(uint32));	open: the group arrays of the segment writer: the lane build-memory (src/col/build, seg_write) owns them
 double	col/f1/seg_write/groups.c	g->gn = repalloc(g->gn, g->cap * sizeof(uint32));	open: the group arrays of the segment writer: the lane build-memory (src/col/build, seg_write) owns them
 double	col/f1/seg_write/groups.c	g->xsplit = repalloc(g->xsplit, g->cap * sizeof(uint64));	open: the group arrays of the segment writer: the lane build-memory (src/col/build, seg_write) owns them

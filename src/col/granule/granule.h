@@ -357,8 +357,6 @@ extern void sift_granule_f8(const SiftGranuleView *v, int col, double *out, bool
 #define SIFT_POINT_ROWS_MAX		2048
 /* One row of a column, decoded without the others (point_decode.c): false for a NULL. The string points into the record or into a scratch of the current context */
 extern bool sift_granule_point_str(const SiftGranuleView *v, int col, uint16 row, const char **p, uint32 *len);
-/* The strings of the column are one compressed block: a point read inflates all of them */
-extern bool sift_granule_str_is_block(const SiftGranuleView *v, int col);
 
 /*
  * A column of a framed chunk (SIFT_ENC_FRAMED) is read a frame of SIFT_FRAME_ROWS values at a time: the frame a row lies in and its place in it (false: the row is null, or the column is not
@@ -695,8 +693,7 @@ extern const uint32 *sift_part_tid_ends(Relation rel, const SiftPart *part);
 /* The _tid column of granule g (dir[g].nrows values), read without the chunks of the other columns */
 extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);
 
-/* The same for granules [g0, g0 + n), n at most SIFT_TID_BATCH_GRANULES: the reads of all of them go together, so a stream of the blocks looks ahead over them instead of one read after another */
-#define SIFT_TID_BATCH_GRANULES 64
+/* The same for granules [g0, g0 + n), in windows of at most SIFT_TID_VISIT_BATCH_GRANULES: the reads of a window go together, so a stream of the blocks looks ahead over them instead of one read after another */
 typedef void (*SiftGranuleTidsVisit) (void *arg, uint32 granule, const uint64 *tids, uint16 nrows);
 extern void sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g0, uint32 n,
 								 SiftIoMode mode, SiftGranuleTidsVisit visit, void *arg);

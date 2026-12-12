@@ -23,7 +23,5 @@ extern SiftAggMapPreagg *sift_agg_map_preagg_begin(struct UnRun *u);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 extern bool sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
 extern void sift_agg_map_preagg_end(SiftAggMapPreagg *m);
-/* Every fact row a granule of rows_pass holds joins each dimension of u once: one row of unique keys, or a semi join, by an IN list of the pull */
-extern bool sift_agg_unnest_joins_once(const struct UnRun *u);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_H */

@@ -535,12 +535,10 @@ extern bool sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBui
 									const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 									const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 									SiftKeyPlan *plan, uint64 *sub_granules);
-extern bool sift_scope_subtract_slices(const SiftScopeMeta *old, SiftKeyPlan *plan);
 extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 							   const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 							   SiftKeyPlan *p, uint64 *sub_granules);
-extern void sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p);
 extern void sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
 /* A max-heap over key ordinals 0..nkeys by size[ordinal] (the owner updates size, then calls set); top is UINT32_MAX when it is empty */

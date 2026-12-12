@@ -51,9 +51,6 @@ typedef struct SiftAggBaseParts
 
 extern SiftAggBaseParts sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bool sort_kind);
 
-/* The rows of part i that the cells of its projection part still count and the snapshot does not see: the deletion vector's, the pending deletes', the heap's, each row once; fn takes a row of the relation */
-extern void sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg);
-
 /* The addresses the deletion vector of part i has dead for the snapshot; NULL when none (a SORT part is read with them left out) */
 extern SiftPendDelIndex *sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i);
 

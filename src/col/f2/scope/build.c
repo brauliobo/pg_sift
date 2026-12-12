@@ -509,30 +509,6 @@ sift_f2_scope_validate(Relation heap, Relation rel)
 	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.workers = max_parallel_maintenance_workers,.concurrent = true,.sort_resident = true}, 0);
 }
 
-bool
-sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n)
-{
-	volatile bool active = false;
-
-	sift_horizon_vacuum_read_begin(rel);
-	PG_TRY();
-	{
-		SiftManifestScopeRef ref = current_refs(rel, ord + 1)[ord];
-
-		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
-		{
-			*ext = sift_scope_part_blocks(rel, sift_part_open(rel, ref.header_blk, ref.meta_gen, 0), NULL, false, n);
-			active = true;
-		}
-	}
-	PG_FINALLY();
-	{
-		sift_horizon_vacuum_read_end(rel);
-	}
-	PG_END_TRY();
-	return active;
-}
-
 typedef struct ScopeCopy
 {
 	Relation	rel;

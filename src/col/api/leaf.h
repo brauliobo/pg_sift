@@ -52,9 +52,6 @@ typedef enum SiftColStore
 	SIFT_COLS_VAR
 } SiftColStore;
 
-/* The table AM keeps its next virtual block in the metapage field the BM25 side uses for the total document length (always 0 for col segments) */
-#define SIFT_COL_META_NEXT_VBLOCK(meta)		((meta)->sum_dl)
-
 #define SIFT_COL_MAX_SCALE		18	/* numeric precision (and so scale) the INT class holds exactly */
 #define SIFT_COL_MAX_LANES		3	/* SIFT_COL_MAX_WIDE_SCALE (core/wide_datum.h) is the same limit for a scaled 128-bit integer of two lanes */
 

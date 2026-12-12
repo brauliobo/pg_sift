@@ -10,9 +10,7 @@
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
 
-#define SIFT_P1_DICT_CAP		65536
 #define SIFT_P1_GLOBAL_DICT_CAP	8192
-#define SIFT_P1_DICT_BYTES_CAP	(4 * 1024 * 1024)
 #define SIFT_P1_GLOBAL_BYTES_CAP (256 * 1024)
 #define SIFT_P1_STR_SAMPLES		2048
 #define SIFT_P1_STR_SAMPLE_BYTES (32 * 1024)

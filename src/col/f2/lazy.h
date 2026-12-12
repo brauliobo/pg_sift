@@ -17,8 +17,6 @@
 #include "agg/filter_adapt.h"
 #include "col/f2/stats.h"
 
-#define SIFT_LF_ROWS_MAX		8192
-#define SIFT_LF_WORDS			(SIFT_LF_ROWS_MAX / 64)
 #define SIFT_LF_SPARSE_DIV		8		/* a granule with fewer rows left than a row in this many is decoded for those rows */
 
 typedef struct SiftLfOps

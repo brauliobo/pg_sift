@@ -18,7 +18,6 @@
 #include "core/f2/extent.h"
 
 #define STREAM_KEEP_BUF_BYTES	(UINT64CONST(8) << 20)
-#define STREAM_PHDR(p)			((SiftPartHeaderData *) SiftPageGetData(p))
 
 typedef struct SkipStreamCol
 {

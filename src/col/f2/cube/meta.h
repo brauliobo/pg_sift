@@ -30,7 +30,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U
 #define SIFT_SCOPE_META_VER			2
 
-#define SIFT_SMETA_CODED_KEY		(1U << 0)
+/* bit 0 is retired and never written */
 #define SIFT_SMETA_CODED_MEM		(1U << 1)
 #define SIFT_SMETA_TWO_HOP			(1U << 2)
 #define SIFT_SMETA_CLUSTERED_11		(1U << 3)	/* rows stored by key, every member has one key */
@@ -46,7 +46,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_DICT64		(1U << 13)	/* SEC_SCOPE_DICT uses uint64 offsets */
 #define SIFT_SMETA_DUAL_EXCL	(1U << 14)	/* primary holds Live (excl IS NULL), SEC_SCOPE_EXCL holds sparse Excluded (excl IS NOT NULL) */
 #define SIFT_SMETA_ENTITY_MONTH	(1U << 15)	/* SEC_SCOPE_ENTITY_MONTH shared per-entity monthly summary is present */
-#define SIFT_SMETA_CHUNKED		(1U << 16)	/* chunked Hot/Cold page-tree layout */
+/* bit 16 is retired and never written */
 #define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
 #define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
 #define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
@@ -78,7 +78,6 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_NO_MONTH			INT32_MIN
 
 #define SIFT_SCOPE_L1_MIN			16
-#define SIFT_SCOPE_L1_TARGET		32
 #define SIFT_SCOPE_L1_CAP			64
 #define SIFT_SCOPE_EXACT_MEMBERS	32
 #define SIFT_SCOPE_MEMBERS_BATCH	256
@@ -110,13 +109,13 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_L1_HAS_IMPURE			(1U << 1)
 #define SIFT_L1_ALL_PURE			(1U << 2)
 #define SIFT_L1_HAS_MONTHS			(1U << 3)
-#define SIFT_L1_DIRTY				(1U << 4)
+/* bit 4 is retired and never written */
 
 #define SIFT_L2_SINGLE_L1			(1U << 0)
 #define SIFT_L2_HAS_TOPK			(1U << 1)
 #define SIFT_L2_HAS_MONTHMAP		(1U << 2)
 #define SIFT_L2_HAS_MONTHS			(1U << 3)
-#define SIFT_L2_STALE				(1U << 4)
+/* bit 4 is retired and never written */
 #define SIFT_L2_NULL_TIME_KNOWN		(1U << 6)
 #define SIFT_L2_HAS_NULL_TIME		(1U << 7)
 #define SIFT_L2_TOPK_PARTIAL		(1U << 5)
@@ -138,9 +137,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_OVERLAY_PCT		10
 #define SIFT_SCOPE_OVERLAY_MIN_ROWS	16384
 #define SIFT_SCOPE_OVERLAY_MAX_ROWS	(4 << 20)
-#define SIFT_SCOPE_OVERLAY_PEND_MAX	4096
 #define SIFT_SCOPE_PATCH_MEMBERS	64
-#define SIFT_SCOPE_OVERLAP_CAP		256
 
 /* ---------------------------------------------------------------------------
  * 1. On-disk records
@@ -415,7 +412,6 @@ extern bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *
 extern bool sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ignore);
 extern void sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
-extern bool sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct);
 extern bool sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct, bool dim_bins);
 extern bool sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask, uint64 *row_count_out, uint64 *nnull_out, uint16 *zflags_out, uint16 *nmeas_out);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
@@ -724,7 +720,6 @@ extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint
 extern uint32 sift_scope_dict_count(const SiftScopeMeta *m);
 extern int64 sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len);
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
-extern bool sift_scope_key_cube_for(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
@@ -739,10 +734,8 @@ extern bool sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entit
 extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
-extern bool sift_scope_node_cube_for(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_node_cube_needs(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out);
-extern bool sift_scope_slice_cube_for(const SiftScopeMeta *m, uint32 slice_id, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube_needs(const SiftScopeMeta *m, uint32 slice_id, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 typedef struct SiftScopeNewest { int64 time; uint32 gidx; uint32 row_ord; } SiftScopeNewest;
 typedef enum SiftScopeGone { SIFT_GONE_NONE, SIFT_GONE_ROWS, SIFT_GONE_MANY, SIFT_GONE_ABORT } SiftScopeGone;

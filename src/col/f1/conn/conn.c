@@ -413,7 +413,7 @@ gen_of(Relation index, SiftConnGen *gen)
 	dir = sift_dir_read(index);
 	cover = sift_tomb_peek_keys(index, dir, &k, &n);
 	sift_dir_free(dir);
-	*gen = (SiftConnGen) {.lineage = k.lineage,.records = n,.trim = k.trim,.flags = 0};
+	*gen = (SiftConnGen) {.lineage = k.lineage,.records = n,.trim = k.trim};
 	return cover && k.lineage != 0;
 }
 

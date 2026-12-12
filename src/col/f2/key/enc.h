@@ -35,10 +35,6 @@ typedef enum SiftKeyKind
 	SIFT_KK_TEXT
 } SiftKeyKind;
 
-#define SIFT_KK_DATE			SIFT_KK_INT4
-#define SIFT_KK_TIMESTAMP		SIFT_KK_INT8
-#define SIFT_KK_TIMESTAMPTZ		SIFT_KK_INT8
-
 typedef struct SiftKeyCol
 {
 	uint8		kind;			/* SiftKeyKind */

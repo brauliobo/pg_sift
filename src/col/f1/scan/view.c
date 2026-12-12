@@ -44,23 +44,6 @@ scan_view_load(SiftColSource *src, Relation heap, const void *view, const SiftKe
 	return false;
 }
 
-/* The view of the source of the scope segments that reads the directory dir (read by sift_scope_read), and the end of the table now: the source then reads what the scope read took its rows from */
-void *
-sift_col_scope_view(Relation heap, const SiftDirSnapshot *dir)
-{
-	SiftDirSnapshot *own = sift_dir_copy(dir);
-	ColView    *v;
-	BlockNumber nblocks = RelationGetNumberOfBlocks(heap);
-
-	sift_col_dir_family(own, true);
-	v = palloc(offsetof(ColView, dir) + sift_dir_bytes(own));
-	v->heap_sbs = nblocks == 0 ? 0 : sift_block_sb(nblocks - 1) + 1;
-	v->ends = false;
-	memcpy(v->dir, own, sift_dir_bytes(own));
-	sift_dir_free(own);
-	return v;
-}
-
 Size
 sift_col_view_size(const SiftColSource *src)
 {

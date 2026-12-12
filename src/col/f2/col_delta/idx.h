@@ -217,14 +217,4 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
  */
 extern const SiftVariantExcSummary *sift_cdi_exceptions(const SiftColDeltaPartMap *map, const SiftVariantExcSummary *exc, int nexc, const bool *pruned_leaf, int ncols, int *nout);
 
-/* Whether the leaves of an update are any of the leaves (scope_leaf[leaf]) a scope summary of the index reads */
-static inline bool
-sift_cdi_scope_dirty(const int16 *leaf, int nleaf, const bool *scope_leaf)
-{
-	for (int i = 0; i < nleaf; i++)
-		if (scope_leaf[leaf[i]])
-			return true;
-	return false;
-}
-
 #endif							/* SIFT_COL_F2_COL_DELTA_IDX_H */

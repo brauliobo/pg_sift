@@ -64,7 +64,6 @@ repalloc-additive	src/col/f1/batch/int.h	1	a bounded array or a sentinel slot; S
 repalloc-additive	src/col/f1/build/from_index.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f1/maint/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f1/scan/point.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/f1/scan/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/core/f1/lane.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/core/verify.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/table/f2/col_delta/fold.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites

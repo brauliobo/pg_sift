@@ -138,12 +138,6 @@ sift_wide_open(Relation rel, const SiftPart *part)
 	return wp;
 }
 
-uint32
-sift_wide_adaptive_marks(const SiftWidePart *wp)
-{
-	return wp != NULL ? wp->n_marks : 0;
-}
-
 uint64
 sift_wide_disk_bytes(const SiftWidePart *wp)
 {

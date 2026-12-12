@@ -1,7 +1,7 @@
 /*
  * col/f2/agg/scope/run.c - the executor of the scope aggregate of Sift Aggregate over a summary of Format 2 (planned by agg/scope/plan.c): the cube of each key the statement reads, or of each
  * month of it, or the newest rows of its ring, as the tuples of the scan.
- * The summary, with the rows of the parts it does not count read as the snapshot sees them, answers only when the index has heard of every change the snapshot sees (sift_f2_scope_open_keys) and the cubes can say what the statement asks
+ * The summary, with the rows of the parts it does not count read as the snapshot sees them, answers only when the index has heard of every change the snapshot sees (sift_f2_scope_open) and the cubes can say what the statement asks
  * (months are those of UTC: a timestamptz is cut into them only where the session writes its times in UTC); when they cannot, the node runs the aggregate over the join as the planner priced it,
  * which the path holds as its child.
  */

@@ -31,37 +31,6 @@ note_miss(SiftAggMapPreagg *m, Relation rel, const char *slug, bool fixable)
 		m->misses[m->nmisses++] = (typeof(m->misses[0])) {slug, fixable, 1};
 }
 
-static bool
-dim_keys_pulled(const UnRun *u, int d)
-{
-	const SiftAggPipe *p = u->pipe;
-	const SiftStarDim *dim = p->dim[d];
-	const int	slot = p->fslot[d][0];
-
-	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
-		slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 || u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
-		return false;
-	if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
-		return true;
-	if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
-		return false;
-	for (int k = 0; k < u->ps.npred; k++)
-		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
-			return true;
-	return false;
-}
-
-bool
-sift_agg_unnest_joins_once(const UnRun *u)
-{
-	if (u->x->ndims > 0 && !u->where_preds)
-		return false;
-	for (int d = 0; d < u->x->ndims; d++)
-		if (!dim_keys_pulled(u, d))
-			return false;
-	return true;
-}
-
 SiftAggMapPreagg *
 sift_agg_map_preagg_begin(UnRun *u)
 {

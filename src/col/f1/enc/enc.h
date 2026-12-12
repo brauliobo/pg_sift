@@ -242,7 +242,7 @@ typedef struct SiftCZone
 #define SIFT_COLENC_CONST	0
 #define SIFT_COLENC_FOR		1
 #define SIFT_COLENC_PACK	2
-#define SIFT_COLENC_RLE		3		/* reserved */
+/* 3 is retired and never written */
 #define SIFT_COLENC_CC		4		/* the payload is one blob of the chunk codec: bits and base are 0 */
 #define SIFT_COLENC_STRS	5		/* VAR leaves: the payload is the codec's list of n strings (the NULL slots are empty strings); bits and base are 0 */
 #define SIFT_COLENC_ISTR	6		/* STR leaves, inline: the same payload as STRS, the unit has no dictionary codes for this leaf */

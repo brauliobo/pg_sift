@@ -63,16 +63,6 @@ sift_dyn_find_subcol(const SiftDynPart *p, const char *key, uint32 klen)
 	return -1;
 }
 
-const char *
-sift_dyn_subcol_name(const SiftDynPart *p, int subcol, uint32 *len_out)
-{
-	if (subcol < 0 || (uint32) subcol >= p->nsubcols)
-		return NULL;
-	if (len_out != NULL)
-		*len_out = p->subcols[subcol].name_len;
-	return p->key_names + p->subcols[subcol].name_off;
-}
-
 uint16
 sift_dyn_subcol_type_mask(const SiftDynPart *p, int subcol)
 {

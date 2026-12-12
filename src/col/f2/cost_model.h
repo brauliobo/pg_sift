@@ -109,25 +109,4 @@ sift_scan_cost(const SiftScanCostIn *in)
 	return out;
 }
 
-/*
- * The fanout of the joins of a star: 1 for a dimension whose keys are unique, the average rows a key has otherwise, the rows of a range join that a value falls in (periods * the share each covers of
- * the values of the fact), and the elements a row has of an array that is unnested.
- */
-static inline double
-sift_star_f_join(bool unique_keys, double dim_rows, double distinct_keys, bool range, double range_overlap)
-{
-	if (range)
-		return Max(1.0, dim_rows * sift_cost_clamp(range_overlap, 0.0, 1.0));
-	if (unique_keys || distinct_keys <= 0)
-		return 1.0;
-	return Max(1.0, dim_rows / distinct_keys);
-}
-
-/* the operators of the scan before its first row beyond its own open: the paths of the dimensions, and a build of each row of them */
-static inline double
-sift_star_fixed_cost(double dims_total_cost, double dim_rows, double cpu_tuple_cost, double cpu_operator_cost)
-{
-	return dims_total_cost + dim_rows * (cpu_tuple_cost + cpu_operator_cost);
-}
-
 #endif							/* SIFT_COL_F2_COST_MODEL_H */

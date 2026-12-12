@@ -442,13 +442,6 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 }
 
 bool
-sift_agg_preagg_preds_pass(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *preds, int npred,
-						   struct SiftPredSet *psets, SiftPreaggPredBind *pb)
-{
-	return sift_agg_preagg_preds_pass_dims(o, pcx, preds, npred, psets, NULL, NULL, pb);
-}
-
-bool
 sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
 								const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 								const SiftPreaggGroupHdr *grp, const int *pred_dim, SiftPredSet *psets)

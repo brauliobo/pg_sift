@@ -93,8 +93,6 @@ typedef struct SiftPreaggPredBind
 
 extern void sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
 												int nf_dim, SiftPreaggPredBind *pb, int *nf_covered);
-extern bool sift_agg_preagg_preds_pass(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *preds, int npred,
-									   struct SiftPredSet *psets, SiftPreaggPredBind *pb);
 extern SiftVecType sift_agg_preagg_star_vec_type(const struct SiftStarDim *dim, int pay);
 extern void sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys, SiftVec *rvec, uint64 **rvalid);
 extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev,

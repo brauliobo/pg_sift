@@ -32,12 +32,6 @@ sift_preagg_sum_i64(SiftPreaggMeasure *a, int64 v, int sign)
 	a->count_nonnull += sign;
 }
 
-static inline int64
-sift_preagg_extreme_i64(const SiftPreaggMeasure *a, bool min)
-{
-	return min ? a->u.i.min_i : a->u.i.max_i;
-}
-
 /* A zero count means unknown: cells built without SiftPreaggPlan.extrema_counts keep none. Saturation keeps a lower bound. */
 #define SIFT_PM_COUNT_SHIFT_MIN 8
 #define SIFT_PM_COUNT_SHIFT_MAX 20

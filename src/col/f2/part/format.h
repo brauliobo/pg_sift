@@ -19,7 +19,6 @@
 #define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
 #define SIFT_PARTHDR_VERSION_2_0 1
 #define SIFT_PARTHDR_VERSION_2_1 2
-#define SIFT_PARTHDR_VERSION	SIFT_PARTHDR_VERSION_2_0
 
 /* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
 #define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
@@ -47,7 +46,7 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 
 #define SIFT_PART_FLAG_UNFROZEN	(UINT32_C(1) << 0)	/* some inserter is not frozen: SEC_VERS holds the transactions of the granules that are not of one transaction and command */
 #define SIFT_PART_FLAG_SCOPE	(UINT32_C(1) << 1)
-#define SIFT_PART_FLAG_ROOTS	(UINT32_C(1) << 2)
+/* bit 2 is retired and never written */
 #define SIFT_PART_FLAG_UNKEYED	(UINT32_C(1) << 3)
 #define SIFT_PART_FLAG_L0_MICRO	(UINT32_C(1) << 4)	/* level 0 only */
 #define SIFT_PART_FLAG_BUILT	SIFT_PART_FLAG_L0_MICRO	/* level 1 and up: written whole by CREATE INDEX, a compaction does not merge it with its neighbours by count */
@@ -308,12 +307,6 @@ typedef struct SiftPartRef
 	uint64		part_gen;
 } SiftPartRef;
 
-/*
- * Whether no descriptor of the manifest names the packed page once the parts leaving it are gone (what releases it with the commit that drops its last part). A slot whose partition is no longer
- * in the manifest counts as named: the page is kept, never released under a part that may still use it.
- */
-extern bool sift_packed_unreferenced(Relation rel, BlockNumber blk, const SiftPartRef *leaving, int nleaving);
-
 /* The slots every part of the manifest holds, by (packed page, generation), read in one pass: with it a batch of pages is judged without a read of the manifest for each slot of each */
 typedef struct SiftLivePackedKey
 {
@@ -334,7 +327,7 @@ extern void sift_live_packed_set_add(SiftLivePackedSet *set, BlockNumber blk, ui
 extern void sift_live_packed_set_remove(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
 extern void sift_live_packed_set_free(SiftLivePackedSet *set);
 
-/* sift_packed_unreferenced judged by a set built when the manifest was last read (leaving ascending by part_gen): parts it names that have left since keep their page for the next judgement, none that came since is missed */
+/* Whether the parts leaving release the packed page blk, judged by a set built when the manifest was last read (leaving ascending by part_gen): parts it names that have left since keep their page for the next judgement, none that came since is missed */
 extern bool sift_packed_unreferenced_in(Relation rel, BlockNumber blk, const SiftPartRef *leaving, int nleaving, const SiftLivePackedSet *live);
 
 /* A batch of parts whose bytes are written as one packed page: the slot of item i is i */

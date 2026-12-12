@@ -62,9 +62,6 @@ extern bool sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumbe
 /* Whether every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
 extern bool sift_agg_spec_minmax_only(const SiftAggSpec *spec);
 
-/* Whether the parts of the relation answer the spec whole (their rows, zones or totals): an ungrouped COUNT, MIN or MAX, SUM, AVG of integer columns that no predicate narrows */
-extern bool sift_agg_spec_whole_parts(const SiftAggSpec *spec);
-
 typedef struct AggColStat AggColStat;
 
 /* The totals kept of the parts of the file go: a file truncated in place names its new parts by the generations and blocks of the old ones */

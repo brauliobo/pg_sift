@@ -19,7 +19,6 @@ FORMAT_TOKEN	src/col/scope/decl.c	SIFT_FORMAT2_MAJOR	W2-B
 FORMAT_TOKEN	src/col/scope/journal.c	SiftColSegment	W2-B
 FORMAT_TOKEN	src/col/scope/journal.c	SiftDirSnapshot	W2-B
 FORMAT_TOKEN	src/col/scope/scope.h	SiftColSegment	W2-B
-FORMAT_TOKEN	src/col/scope/scope.h	SiftDirSnapshot	W2-B
 FORMAT_TOKEN	src/core/explain.c	SIFT_FORMAT2_MAJOR	W1-A
 FORMAT_TOKEN	src/core/f1/dirchain/test.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/dirpart.c	SiftDirSnapshot	W3

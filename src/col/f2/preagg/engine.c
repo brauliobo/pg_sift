@@ -57,14 +57,6 @@ sift_preagg_engine_group(SiftPreaggEngine *e, uint64 hash, const void *key, Sift
 	return e->ngroups - 1;
 }
 
-void
-sift_preagg_engine_clear(SiftPreaggEngine *e)
-{
-	if (e->slots != NULL)
-		memset(e->slots, 0, (Size) e->capacity * sizeof(*e->slots));
-	e->ngroups = 0;
-}
-
 uint64
 sift_preagg_key_hash(uint8 nullmask, const int64 *key, int ndims)
 {

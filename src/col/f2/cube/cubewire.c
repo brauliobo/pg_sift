@@ -458,7 +458,6 @@ sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool disti
 	return ok;
 }
 
-bool sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct) { return sift_scube_read_needs(p, len, a, distinct, true); }
 bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a) { return sift_scube_read_needs(p, len, a, true, true); }
 
 static bool

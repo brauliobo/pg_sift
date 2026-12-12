@@ -74,7 +74,6 @@ src/col/f1/scan/prune_point.c	prune_point_tids	c->pc_keep
 src/col/f1/scan/prune_point.c	prune_point_tids	c->pc_keys
 src/col/f1/scan/prune_point.c	prune_point_tids	c->pc_tids
 src/col/f1/scan/scope.c	pairs_add	ps->cap
-src/col/f1/scan/scope_delta.c	delta_row	o->cap
 src/col/f1/scope/fill.c	collect_key	p->poolcap
 src/col/f1/seg/pagg.c	super_sets_part	pv->setsblob
 src/col/f1/seg_write/groups.c	kg_push	g->cap

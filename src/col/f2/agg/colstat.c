@@ -208,12 +208,6 @@ totals_spec(const SiftAggSpec *spec)
 	return ok;
 }
 
-bool
-sift_agg_spec_whole_parts(const SiftAggSpec *spec)
-{
-	return sift_agg_spec_count_only(spec) || sift_agg_spec_minmax_only(spec) || totals_spec(spec);
-}
-
 /* ---- the totals of a column of a part, kept by the backend ---- */
 
 typedef struct ColTotals

@@ -92,7 +92,6 @@ extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 
 
 /* The blocks of the summary of scope ord (the extents of its part), and the rows of its part header: false when the scope has none */
 extern SiftExtent *sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n);
-extern bool sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n);
 
 /* The packed summary and the reader of its stored part */
 extern void sift_f2_scope_pack(const StringInfoData *obj, StringInfo out);
@@ -130,8 +129,6 @@ struct SiftF2Scope
  * rows it leaves out (`WHERE deleted_at IS NULL`): the entity side counts them with the rows of the deletion vectors, so that the cubes read less them (sift_f2_scope_excl_ok).
  */
 extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col);
-/* Opened for the statement's snapshot with what the summary lacks (the parts it does not name, slabs) or counts too many (pending deletes, inserters not settled) read from the parts; NULL when the scope has no summary, the journals cannot name the pair edits, or those rows are more than a read is worth. A read of the scope keys keys[0..nkeys) (ascending, distinct): the pairs of those keys may have been edited since the summary (at most SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS members, named by the journal), which sift_f2_scope_key_cube overlays; nkeys 0: any key. km: the map of the codes of the scope key the keys are in (NULL: an integer key), the statement's own */
-extern SiftF2Scope *sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct);
 extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
 extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys,
 											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
@@ -139,7 +136,6 @@ extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint6
 extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys,
 											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
-extern SiftF2Scope *sift_f2_scope_open_keys_ex(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
 /* How the opened summary is served */
 extern bool sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span);

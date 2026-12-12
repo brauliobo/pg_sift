@@ -15,15 +15,6 @@ struct SiftCGOrdCuts;
 #define SIFT_COLSRC_MAX_LEAVES		128
 
 /* The element type of the vector a leaf is decoded to */
-/* how unit_dead reads a unit with dead rows */
-typedef enum SiftSrcDead
-{
-	SSD_OFF,
-	SSD_BOUNDS,
-	SSD_ON,
-	SSD_NET					/* asks, after SSD_ON, whether the unit is read from the pre-aggregates net of its dead rows: 1 or 0 */
-} SiftSrcDead;
-
 typedef enum SiftSrcVecType
 {
 	SCV_I32,					/* int32: int2, int4, date, bool (0/1) */
@@ -115,27 +106,5 @@ typedef struct SiftSrcStats
 	double		rootless[SIFT_COLSRC_MAX_LEAVES];	/* the share of the rows that lie where a document that is a string cannot be told from a missing key (doc ? 'k' reads them again from the heap) */
 	bool		nokinds[SIFT_COLSRC_MAX_LEAVES];	/* some segment may not tell a JSON null from a missing key in the leaf, or the type of an astext value: a test that needs it raises the REINDEX error */
 } SiftSrcStats;
-
-/*
- * The state of an index the facts of the planner (its layout, statistics and pre-aggregates) are read at: the same stamp, and no change of the
- * catalog entry of the index or of its table, means the same facts. A stamp is cheap to take (a few pages), the facts are not.
- */
-typedef struct SiftSrcStamp
-{
-	uint32		file;			/* the index's file: a REINDEX starts the directory's versions over */
-	uint32		options;		/* the options and format the units are counted against */
-	uint32		version;		/* the directory's: bumped by every change of the segments */
-	uint32		pages;			/* the pages of the table and those the visibility map says are all-visible */
-	uint32		visible;
-} SiftSrcStamp;
-
-/* What the zones of the stored units of an index source depend on (SiftSrcProvider.walk_stamp) */
-typedef struct SiftSrcWalkStamp
-{
-	Oid			index;
-	uint32		file;
-	uint32		version;
-	uint32		scope;
-} SiftSrcWalkStamp;
 
 #endif							/* SIFT_COL_F1_SRC_META_H */

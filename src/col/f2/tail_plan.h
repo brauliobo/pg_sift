@@ -105,41 +105,6 @@ sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
 	return blocks;
 }
 
-static inline int
-sift_tail_ext_desc(const void *a, const void *b)
-{
-	const SiftExtent *x = a,
-			   *y = b;
-
-	return (x->start < y->start) - (x->start > y->start);
-}
-
-/*
- * The lowest block, not below floor, at or above which at most want blocks of the extents lie: the parts keep what is under it and move the rest, so that the file can be cut there. A
- * part whose top extent is larger than the free space is not moved whole: the extent is cut at the block, the piece above it is copied below.
- */
-static inline BlockNumber
-sift_tail_cut_for(const SiftExtent *ext, int n, uint64 want, BlockNumber floor)
-{
-	SiftExtent *ord = memcpy(palloc(Max(n, 1) * sizeof(SiftExtent)), ext, n * sizeof(SiftExtent));
-	BlockNumber cut = 0;
-
-	if (n > 1)
-		qsort(ord, n, sizeof(SiftExtent), sift_tail_ext_desc);
-	for (int i = 0; i < n; i++)
-	{
-		cut = ord[i].start;
-		if (ord[i].nblocks > want)
-		{
-			cut = ord[i].start + ord[i].nblocks - (BlockNumber) want;
-			break;
-		}
-		want -= ord[i].nblocks;
-	}
-	pfree(ord);
-	return Max(cut, floor);
-}
-
 /* What a holder is for the pieces of its stream to be moved: the extents of the stream (none: the holder is not moved piece by piece), the end of its header and extent-list pages and of its deletion vector */
 typedef struct SiftTailPart
 {

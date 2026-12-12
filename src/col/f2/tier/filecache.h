@@ -11,7 +11,6 @@
 
 #include "core/host.h"
 
-#define SIFT_FILECACHE_FDS		64
 #define SIFT_FC_DIR_CAP			480
 
 typedef struct SiftFcEvicted
@@ -42,9 +41,6 @@ extern int	sift_fc_shm_insert(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx,
 
 /* Remove chunk from shared index (on corruption or forget); returns true if caller may unlink now */
 extern bool sift_fc_shm_remove(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx);
-
-/* Query global shared resident stats for a cache directory */
-extern void sift_fc_shm_stats(uint64 dir_hash, uint64 *resident_bytes, uint64 *resident_chunks);
 
 /* Sweep orphan .tmp.<pid> files from crashed backends in shard subdirectories */
 extern void sift_fc_sweep_dead_tmp_files(const char *dir);

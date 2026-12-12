@@ -259,17 +259,6 @@ extern void sift_f2_scan_sort_end(F2Scan *s);
 extern HeapTuple sift_f2_returned_tuple(IndexScanDesc scan, F2Scan *s);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, const FormData_pg_attribute *att);
 
-/* A row handed to a sink: decided yes, or undecided for a sink that takes those; any other sink counts only what the stored values decided, so it is an error for it */
-static inline void
-sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r)
-{
-	if (v == V_MAYBE && !s->sink_maybe)
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a qual of the aggregate cannot be decided on the stored values"),
-						errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
-	live[r >> 6] |= (uint64) (v == V_YES) << (r & 63);
-	maybe[r >> 6] |= (uint64) (v == V_MAYBE) << (r & 63);
-}
-
 /* No key, zone test, bridge, row mask, scope route, ctid range or row comparison leaves a row of a part out: what a part keeps of all its rows (its count, totals, zones, dictionaries) may answer it */
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
@@ -285,13 +274,6 @@ sift_f2_batch_rows(const SiftF2Batch *b)
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		n += sift_pc64(b->live[w] | b->maybe[w]);
 	return n;
-}
-
-static inline bool
-sift_f2_pred_exc_has(const PartPreds *pp, uint32 g, const SiftColPred *p)
-{
-	return p->op == SIFT_COLOP_KEY_EXISTS ? sift_f2_exc_has(pp->patch, pp->npatch, g, p->col)
-										  : sift_f2_exc_has(pp->exc, pp->nexc, g, p->col);
 }
 
 static inline void

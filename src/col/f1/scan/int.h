@@ -124,14 +124,6 @@ typedef struct ColSelCache
 	uint32	   *idx;			/* its row positions */
 } ColSelCache;
 
-/* the members whose rows the units of a scope key do not count (a member of several keys counts in the least of them) */
-typedef struct ColDrop
-{
-	int64		key;
-	uint32		n;
-	const int64 *members;		/* ascending */
-} ColDrop;
-
 /* An inline STR chunk of the unit as the codes of a dictionary of its own (the form every reader and test works on), built on first use */
 typedef struct ColInline
 {
@@ -147,7 +139,6 @@ typedef struct ColInline
  * 28 units of 7,400 rows: 9.5 M, 100 a row of the units read in their place).
  */
 #define COL_MARK_ROW_PRICE		320.0
-#define COL_MARK_PREAGG_PRICE	100.0
 
 /*
  * What the deletion records of a unit cost a scan that reads it over the fold that clears them: the record found and its rows taken away from the unit, and the dead rows of the unit listed again
@@ -182,7 +173,6 @@ typedef struct ColUnit
 	TransactionId xstamp;		/* ... and the xid before which every transaction that inserted a row of it committed, none when not known */
 	bool		roots;			/* a batch of memory: ColMem.roots (a stored unit says it with its segment, sift_col_unit_roots) */
 	bool		clean;			/* no dead row: valid once clean_ready (unit_clean) */
-	bool		excl;			/* a row of the unit is left out of the scan (ColSource.sx): not clean, and no net of dead rows */
 	bool		clean_ready;
 	struct ColDelta *delta;		/* a dirty unit net of its dead rows (col/f1/delta.c): NULL until asked; delta_on while a consumer reads the unit that way */
 	bool		delta_on;
@@ -251,19 +241,6 @@ struct SiftColSource
 	bool		super;			/* sift_col_super */
 	MemoryContext gxcx;		/* the exactness of the units (sift_col_gorder_exact: their dead rows and all-visible pages), which sift_col_rescan keeps; made on first use */
 	MemoryContext gcx;			/* what sift_col_gorder_open and the reads of the global order make (the lists of dead rows, the orders of the write buffers and their holds), reset by sift_col_rescan; made on first use */
-	int64	   *sx;				/* a scope source (sift_col_scope_delta): the members whose stored entries the scan leaves out, ascending, in mcxt; no unit may answer from its pre-aggregates then, nor a segment from its summaries */
-	uint32		nsx;
-	uint64	   *sxb;			/* ... as a bitmap over their range when it is not too wide (NULL: bisect sx), sx_span bits */
-	uint64		sx_span;
-	int			sx_leaf;		/* ... and the leaf of the scope segments that holds the member key */
-	bool		sx_str;			/* ... a string leaf: sx holds the journal words of the members (sift_member_hash), which the strings of the leaf are hashed to */
-	bool		sx_on;			/* the units are checked for rows to leave out: members to leave out (nsx), or members a key's units do not count (sd) */
-	const struct SiftCDict *sx_dict;	/* the dictionary of the segment sx_memo and sx_code are of ... */
-	uint8	   *sx_memo;		/* ... and, for each of its codes, 1 + whether its string is of a member the source leaves out (0: not asked) */
-	int64	   *sx_code;		/* ... and the code its string has in sd_map (PG_INT64_MAX: not asked, PG_INT64_MIN: none) */
-	struct ColDrop *sd;			/* a string member counted once in the least of several keys: for each key whose units do not count some members (ascending by key), the members, as codes of sd_map (ascending) */
-	int			nsd;
-	int			sd_leaf;		/* the leaf of the scope segments that holds the scope key */
 	struct SiftKeyMap *sd_map;
 	uint32	   *chunk_units;	/* [ncols] in how many stored units of this source the leaf's chunk was read (unit_chunk_raw); NULL: none yet */
 	uint32		units_loaded;	/* the stored units this source loaded (load_stored) */
@@ -389,9 +366,6 @@ unit_keys(ColUnit *cu)
 	return cu->keys;
 }
 
-/* col/f1/scan/unit.c: do the rows of the stored unit of a scope source include a member the source leaves out (cu->live then is the unit's selection without them) */
-extern bool unit_except(ColUnit *cu);
-
 /*
  * Whether the stored unit has no dead row, read from the liveness pages now and after the all-visible mask: a page turns all-visible only
  * after the VACUUM that made it so has removed the index entries of its dead tuples, so a mask that says "all-visible" is followed by liveness
@@ -406,8 +380,6 @@ unit_clean(ColUnit *cu)
 		unit_allvisible_vm(cu);
 		SIFT_COL_JITTER();
 		cu->clean = !sift_cseg_dirty(cu->seg, cu->u);
-		if (cu->src->sx_on)
-			cu->clean &= !unit_except(cu);
 		cu->clean_ready = true;
 	}
 	return cu->clean;

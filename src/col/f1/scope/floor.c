@@ -27,13 +27,6 @@ sift_scope_floor_get(const SiftMetaPageData *meta, int scope, SiftConnStamp *out
 	memcpy(out, &meta->scope_floor[scope * SIFT_SCOPE_JOURNALS], SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
 }
 
-/* What the reads that pay for the changed pairs are counted under (col/f1/scope/paid.c): the floor they read under. The high bit keeps it from 0, which is no stamp */
-uint64
-sift_scope_epoch(const SiftConnStamp *floor, int ord)
-{
-	return hash_bytes_extended((const unsigned char *) floor, SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp), ord) | (UINT64CONST(1) << 63);
-}
-
 /* What the reads paid for the pairs changed since a floor is not owed to another: the sum starts again in the switch that moves the floor */
 static void
 floor_put(SiftMetaPageData *meta, int scope, const SiftConnStamp *stamp)

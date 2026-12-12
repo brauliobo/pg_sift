@@ -9,18 +9,6 @@
 
 #include "col/f2/agg/unnest/int.h"
 
-void
-sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m)
-{
-	sift_un_emit_cells(&u->em, ev, keep, acc, m);
-}
-
-void
-sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m)
-{
-	sift_un_emit_dist_cells(&u->em, agg, ev, keep, dist_arg, m);
-}
-
 /* the pairs of (row, element) into the vectors of the pairs, and on to the groups: pidx[i] names the row of fact and eidx[i] the element of elems of pair i (SIFT_GATHER_NONE: a NULL one) */
 void
 sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)

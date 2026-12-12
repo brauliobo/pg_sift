@@ -129,22 +129,6 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 
 /* ---- what has died in a part since its projection part was written ---- */
 
-typedef struct HeapVisible
-{
-	const SiftAggProjHost *h;
-	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
-} HeapVisible;
-
-/* The heap row at the address is visible to the snapshot: the chain of a HOT update is followed from its root, as an index scan does */
-static bool
-heap_row_visible(void *arg, uint64 tid)
-{
-	HeapVisible *hv = arg;
-
-	return sift_agg_vet_fetch_tid(hv->fetch, hv->h->snap, hv->slot, tid);
-}
-
 /* The relation a SERIALIZABLE read of the host conflicts on, as its scan does (col/f2/agg/source_rel.c locks the same); NULL outside SERIALIZABLE */
 static Relation
 ssi_rel(const SiftAggProjHost *h)
@@ -152,78 +136,6 @@ ssi_rel(const SiftAggProjHost *h)
 	Relation	rel = h->heap != NULL ? h->heap : h->rel;
 
 	return IsolationIsSerializable() && CheckForSerializableConflictOutNeeded(rel, h->snap) ? rel : NULL;
-}
-
-void
-sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i, const SiftProjLink *link, SiftProjRowFn fn, void *arg)
-{
-	const SiftPartDesc *d = &b->part[i];
-	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
-	const SiftVmDirtySet *dirty = h->heap != NULL && sift_vm_dirty_overlaps(&b->dirty, (BlockNumber) (d->tid_min >> 16), (BlockNumber) (d->tid_max >> 16)) ? &b->dirty : NULL;
-	bool		unchanged = sift_proj_dv_unchanged(d, link),
-				pend = sift_proj_part_meets_pend(d, px);
-	HeapVisible hv = {.h = h};
-	Relation	ssi = ssi_rel(h);
-	SiftPart   *part;
-	SiftGranuleDesc *dir;
-	const SiftColRemap *remap;
-	SiftDv	   *dv = NULL;
-	const SiftTidIndexEntry *tix = NULL;
-	SiftTidIndexEntry none = {0};
-	uint64		len;
-
-	if (unchanged && !pend && dirty == NULL)
-		return;
-	part = sift_part_open_desc(h->rel, d, b->part_id[i]);
-	dir = sift_part_granule_dir(h->rel, part);
-	remap = h->store->host->build_col_remap != NULL ? h->store->host->build_col_remap(h->store, h->rel, part, CurrentMemoryContext) : NULL;
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		uint16	   *rows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
-
-		for (uint32 g = 0; g < part->hdr.ngranules; g++)
-			rows[g] = dir[g].nrows;
-		dv = sift_dv_read(h->rel, d, b->part_id[i], rows);
-	}
-	if (pend || dirty != NULL)
-	{
-		tix = sift_part_read_section(h->rel, part, SEC_TID_INDEX, &len);
-		SIFT_INVARIANT(tix != NULL && len == (uint64) part->hdr.ngranules * sizeof(*tix), "a projected part has its address index");
-	}
-	if (dirty != NULL)
-	{
-		hv.fetch = sift_table_index_fetch_begin(h->heap);
-		hv.slot = table_slot_create(h->heap, NULL);
-	}
-	for (uint32 g = 0; g < part->hdr.ngranules; g++)
-	{
-		const SiftDvGran *dg = dv != NULL ? sift_dv_granule(dv, g) : NULL;
-		uint64		dv_dead[SIFT_DV_MASK_WORDS],
-					baseline[SIFT_DV_MASK_WORDS],
-					mask[SIFT_DV_MASK_WORDS];
-		SiftProjOverlayIn in = {.nrows = dir[g].nrows,.pend = pend ? px : NULL,.dirty = dirty,.visible = heap_row_visible,.arg = &hv};
-
-		CHECK_FOR_INTERRUPTS();
-		if (dg != NULL && !unchanged && ssi != NULL)
-			sift_dv_conflict_out(dg, ssi, h->snap);
-		if (!sift_proj_overlay_granule_hit(dg != NULL && !unchanged, in.pend, dirty, tix != NULL ? &tix[g] : &none))
-			continue;
-		if (dg != NULL && !unchanged && sift_dv_mask64(dg, h->snap, dv_dead) > 0)
-			in.dv_dead = dv_dead;
-		if (dg != NULL && link->src_ndead > 0 && sift_dv_mask64(dg, NULL, baseline) > 0)
-			in.baseline_dead = baseline;
-		if (tix != NULL)
-			in.tids = sift_part_read_tids(h->rel, part, dir, g);
-		if (sift_proj_overlay_mask(&in, mask) > 0)
-			sift_proj_scan_granule(h->rel, part, g, &h->store->spec, remap, mask, fn, arg);
-		if (in.tids != NULL)
-			pfree((void *) in.tids);
-	}
-	if (hv.fetch != NULL)
-	{
-		ExecDropSingleTupleTableSlot(hv.slot);
-		table_index_fetch_end(hv.fetch);
-	}
 }
 
 SiftPendDelIndex *

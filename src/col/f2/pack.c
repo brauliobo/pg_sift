@@ -2,7 +2,7 @@
  * col/f2/pack.c - the maintenance step that packs tiny parts. A part whose every section is inline (SIFT_PART_FLAG_INLINE_STREAM) is a page of its own however few bytes it has; the
  * parts of level 1 and up that are at most SIFT_PACKED_SLOT_MAX_BYTES are written together as slots of sealed SIFT_PT_PACKED_PART pages, and the descriptor of each is swapped in the manifest to
  * name its slot, which releases the page the part had. A packed page with less than half of its bytes in use is packed again with the others. A page leaves with the commit that drops or swaps
- * its last part (sift_packed_unreferenced), so that no page is released while a descriptor names it.
+ * its last part (sift_packed_unreferenced_in), so that no page is released while a descriptor names it.
  */
 #include "core/host.h"
 

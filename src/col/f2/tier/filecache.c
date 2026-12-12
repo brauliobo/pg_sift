@@ -432,40 +432,6 @@ sift_fc_shm_remove(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx)
 	return unlink_now;
 }
 
-void
-sift_fc_shm_stats(uint64 dir_hash, uint64 *resident_bytes, uint64 *resident_chunks)
-{
-	SiftFcShm  *s = fc_shm_get();
-	uint64		bytes = 0,
-				chunks = 0;
-
-	if (s == NULL)
-	{
-		if (resident_bytes)
-			*resident_bytes = 0;
-		if (resident_chunks)
-			*resident_chunks = 0;
-		return;
-	}
-	for (int sh_i = 0; sh_i < FC_SHARDS; sh_i++)
-	{
-		FcShard    *sh = &s->shards[sh_i];
-
-		LWLockAcquire(&sh->lock, LW_SHARED);
-		for (int i = 0; i < FC_SLOTS_PER_SHARD; i++)
-			if (sh->slots[i].state == SIFT_FC_LIVE && sh->slots[i].dir_hash == dir_hash)
-			{
-				bytes += (uint64) sh->slots[i].bytes + SIFT_FC_TRAILER_LEN;
-				chunks++;
-			}
-		LWLockRelease(&sh->lock);
-	}
-	if (resident_bytes)
-		*resident_bytes = bytes;
-	if (resident_chunks)
-		*resident_chunks = chunks;
-}
-
 static bool
 fc_tmp_file_is_dead(const char *name)
 {

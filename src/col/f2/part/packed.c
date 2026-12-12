@@ -127,18 +127,6 @@ sift_packed_unreferenced_in(Relation rel, BlockNumber blk, const SiftPartRef *le
 	return true;
 }
 
-bool
-sift_packed_unreferenced(Relation rel, BlockNumber blk, const SiftPartRef *leaving, int nleaving)
-{
-	SiftLivePackedSet live;
-	bool		free;
-
-	sift_live_packed_set_build(rel, &live);
-	free = sift_packed_unreferenced_in(rel, blk, leaving, nleaving, &live);
-	sift_live_packed_set_free(&live);
-	return free;
-}
-
 pg_attribute_unused() static int
 sift_pack_fit(const SiftPackItem *items, int n)
 {

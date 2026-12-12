@@ -365,15 +365,6 @@ extern const uint8 *sift_cseg_super_rollup(SiftColSegment *seg, uint32 k, uint32
 #define SUPER_X_EXTRA(x)	((x) >> 32 & 0xFFFFFF)
 #define SUPER_X_SETS(x)	((x) >> 56 & 0x7F)
 #define SUPER_X_ROLLUP(x)	((x) >> 63)
-/* The sets blob: u32 nleaves, u32 0, then per leaf a record, its month cells (int64, ascending) and per cell nwords bitmap words from the key wbase * 64 */
-typedef struct SiftCSetsLeaf
-{
-	uint32		leaf;
-	uint32		nmonths;
-	int64		wbase;
-	uint32		nwords;
-	uint32		pad;
-} SiftCSetsLeaf;
 extern const uint8 *sift_cseg_super_days(SiftColSegment *seg, uint32 k, uint32 *len);
 extern bool sift_cseg_super_has_sets(SiftColSegment *seg, uint32 k);
 extern uint32 sift_cseg_super_dset_mask(SiftColSegment *seg, uint32 k);
@@ -561,8 +552,6 @@ typedef bool (*SiftColFreezeFn) (void *arg, uint32 xmin, uint32 cmin);
 extern void sift_cseg_decode_unit_freeze(SiftColSegment *seg, uint32 u, SiftColBatch *dst, SiftColFreezeFn freeze, void *arg);
 /* The live rows of unit u with only the scalar leaves want names (their keys, nulls and overflow flags, dictionaries of strings): the keys of the rows are complete, no version is read */
 extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
-/* ... and of those, only the m rows (ascending, live ones: the caller has read the liveness): the values of a plain leaf are decoded at their positions, not whole */
-extern void sift_cseg_decode_unit_rows(SiftColSegment *seg, uint32 u, const bool *want, const uint32 *rows, uint32 m, SiftColBatch *dst);
 
 /*
  * Does a unit flag the overflow of a leaf while no live row holds an overflow value in it (the rows that did are dead)? The flag stays with the

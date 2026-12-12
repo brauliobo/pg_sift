@@ -41,9 +41,7 @@ typedef enum SiftSectionTag
 	SEC_COMPACT_SOURCE_GENS = 0x0212,
 
 	SEC_LEAF_STATS = 0x0300,
-	SEC_INLINE_META = 0x0301,
-	SEC_CONN_META = 0x0303,
-	SEC_VSTORE_REFS = 0x0304,
+	/* 0x0301, 0x0303 and 0x0304 are retired and never written */
 	SEC_SCHEMA_DEFAULTS = 0x0305,	/* sift_table: the fast defaults and the dropped attributes the part was written under (col/f2/defaults.h); optional */
 
 	SEC_SCOPE_HDR = 0x0401,

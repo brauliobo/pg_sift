@@ -25,7 +25,6 @@
  * The prices of BM25 are made of PostgreSQL's own costs (pages, cpu_operator_cost): factor 1.
  */
 #define SIFT_COST_COL_US_PER_UNIT	1.75
-#define SIFT_COST_AGG_SHARE			0.93
 
 /*
  * Per leaf (ncols entries, memoized per backend, valid until the index changes or the memo of 8192 indexes is dropped): what the zones and dictionaries of the immutable segments say, no chunk read.

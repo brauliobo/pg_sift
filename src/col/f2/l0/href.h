@@ -6,7 +6,7 @@
  * A page of a chain is changed only past pd_lower: the references are appended, page_rows, chain_rows, max_xid and pd_lower move, the
  * checksum stays 0 until the page is sealed (SIFT_L0_SLAB_NOCRC_OPEN), so a record of generic WAL carries a few small fragments.
  * Pages are handled as BLCKSZ images through SiftL0PageIO (col/f2/l0/shard_dir.h): the same code runs on buffers and on the page store of
- * the standalone test. A sift_table has no heap and keeps SIFT_L0_MODE_INLINE.
+ * the standalone test.
  */
 #ifndef SIFT_L0_HREF_H
 #define SIFT_L0_HREF_H
@@ -18,12 +18,6 @@
 #include "utils/rel.h"
 
 #include "col/f2/l0/slab.h"
-
-typedef enum SiftL0Mode
-{
-	SIFT_L0_MODE_INLINE = 0,	/* sift_table: the shredded rows of the batches are the slab */
-	SIFT_L0_MODE_HEAPREF = 1	/* sift_col: 12-byte references to heap tuples */
-} SiftL0Mode;
 
 #define SIFT_L0_HREF_MIDTXN			(UINT16_C(1) << 0)	/* written before the pre-commit of the transaction (a read of the relation, work_mem) */
 #define SIFT_L0_HREF_UPDATE_NEW		(UINT16_C(1) << 1)	/* the new version of a row an UPDATE replaced */

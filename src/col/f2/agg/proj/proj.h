@@ -17,8 +17,7 @@ typedef enum SiftAggPredOp
 	SAGG_P_EQ = 0,
 	SAGG_P_RANGE,					/* <, <=, >, >=, BETWEEN */
 	SAGG_P_IN,
-	SAGG_P_NE,					/* <>: the cells are tested for it, but a sort order cannot prune by it */
-	SAGG_P_OTHER					/* anything the cells of a projection cannot be tested for */
+	SAGG_P_NE					/* <>: the cells are tested for it, but a sort order cannot prune by it */
 } SiftAggPredOp;
 
 typedef struct SiftAggProjPred
