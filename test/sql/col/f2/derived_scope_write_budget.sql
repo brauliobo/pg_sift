@@ -50,6 +50,8 @@ SELECT 'pinned reader', NOT :'busy'::bool, pg_temp.derived_same(:'q'), pending_b
 SELECT count(*) = :old_count AS old_result FROM facts WHERE member IN (SELECT member FROM members WHERE tenant = 1);
 COMMIT;
 SELECT dblink_disconnect('writer') AS disconnected \gset
+-- Derived ledger retirement and _test_f2_reclaim take no XID; advance past safexid before reclaiming.
+SELECT txid_current() > 0 AS xid_advanced \gset
 SELECT 'reclaimed', sift._test_f2_reclaim('facts_scope') > 0;
 SELECT 'pair edit', pg_temp.derived_same(:'q'), pg_temp.derived_clean('facts_scope'),
 	NOT EXISTS (SELECT part_gen FROM sift.parts('facts_scope') WHERE kind = 'scope_entity_month'
