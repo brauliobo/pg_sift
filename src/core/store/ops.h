@@ -371,6 +371,9 @@ typedef struct SiftStoreParOps
 	bool		(*zones) (struct SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out);
 	/* plan pointer-free parallel scan units for a SiftAggSource (NULL: serial only) */
 	void		(*source_plan) (EState *estate, const struct SiftAggInput *in, SiftParPlan *out);
+	void		(*plan_stream) (struct SiftAggScan *s, const struct SiftScopeRouter *router, Size window_bytes,
+								void (*emit) (void *arg, const SiftParPlan *page), void *arg);
+	void		(*morsel_begin_stream) (struct SiftAggScan *s, bool (*is_staged_dead) (void *arg, uint64 id), void *arg);
 } SiftStoreParOps;
 
 /* 10. Shredded JSONB: the leaves of the declared paths of a document (a top-level key's keeps whether it is present on a row), and the scan of the elements of an array column (UNNEST) */
