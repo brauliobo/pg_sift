@@ -18,6 +18,23 @@ nan_row(SiftAggGroup *g, AggSet *set, uint16 k, int j)
 	((AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]))->aux += 1;
 }
 
+/* Row k of the batch passes the filter of aggregate j and holds a value; a NaN (which reads as NULL) is counted on the way */
+static bool
+row_takes_value(SiftAggGroup *g, AggSet *set, const SiftAggCall *a, const SiftVec *v, uint16 k, int j)
+{
+	const uint16 r = g->sel[k];
+
+	if (!group_row_takes(g, a, r))
+		return false;
+	if (!is_valid(v, r))
+	{
+		if (v->nan != NULL && acc_nan_row(v, r))
+			nan_row(g, set, k, j);
+		return false;
+	}
+	return true;
+}
+
 void
 group_dist_fused_init(SiftAggGroup *g)
 {
@@ -223,14 +240,8 @@ fallback_rows_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 	{
 		const uint16 r = g->sel[k];
 
-		if (!group_row_takes(g, a, r))
+		if (!row_takes_value(g, set, a, v, k, j))
 			continue;
-		if (!is_valid(v, r))
-		{
-			if (v->nan != NULL && acc_nan_row(v, r))
-				nan_row(g, set, k, j);
-			continue;
-		}
 		group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
 	}
 }
@@ -522,14 +533,8 @@ group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *arg
 	{
 		const uint16 r = g->sel[k];
 
-		if (!group_row_takes(g, a, r))
+		if (!row_takes_value(g, set, a, v, k, j))
 			continue;
-		if (!is_valid(v, r))
-		{
-			if (v->nan != NULL && acc_nan_row(v, r))
-				nan_row(g, set, k, j);
-			continue;
-		}
 		if (fused_moved(set, f))
 		{
 			group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
