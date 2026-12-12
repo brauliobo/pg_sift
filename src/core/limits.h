@@ -412,6 +412,8 @@
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
 	X(bm25_facet_chunk_sbs, "-", "bm25/facet/facet.c", 4294967295, "superblocks", \
 	  "matching superblocks in one keyword facet pass", "continue in the next pass when the groups reach this limit or fill work_mem", "work_mem", 1) \
+	X(bm25_facet_sort_kb, "-", "bm25/facet/reduce.c", 1024, "kB", \
+	  "test ceiling for each facet count sort (normally a quarter of work_mem)", "larger sets spill to temporary files", "work_mem", 1) \
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \
 	  "ERROR 54000 before the bag overflows", "-", 1) \
