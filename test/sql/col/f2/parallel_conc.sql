@@ -56,7 +56,14 @@ SELECT sift_helpers.f2_same('SELECT id, amount FROM pc WHERE tenant = 7'), sift_
 DROP INDEX pc_w4;
 SET sift.test_par_workers = 0;
 CREATE INDEX CONCURRENTLY pc_cic ON pc USING sift_col (id, tenant, status, amount, score) WITH (key_order = 'tenant, id');
-SELECT current_setting('sift.test_par_workers')::int AS workers_started, indisvalid FROM pg_index WHERE indexrelid = 'pc_cic'::regclass;
+WITH requested AS (
+    SELECT least(option_value::int, current_setting('max_parallel_maintenance_workers')::int) AS workers
+    FROM pg_class, pg_options_to_table(reloptions)
+    WHERE oid = 'pc'::regclass AND option_name = 'parallel_workers'
+)
+SELECT current_setting('sift.test_col_workers')::int = workers AS build_workers_ok,
+       current_setting('sift.test_par_workers')::int = least(workers, 2) AS validation_workers_ok, indisvalid
+FROM pg_index, requested WHERE indexrelid = 'pc_cic'::regclass;
 SELECT sift._test_f2_check_keys('pc_cic') ~ ' exact$' AS keys_exact_cic;
 SELECT sift_helpers.f2_same('SELECT id, amount FROM pc WHERE tenant = 7'), sift_helpers.f2_same('SELECT id FROM pc WHERE id BETWEEN 70000 AND 70500'), sift_helpers.f2_same('SELECT status, count(*) FROM pc GROUP BY status');
 
