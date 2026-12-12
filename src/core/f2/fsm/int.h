@@ -211,7 +211,7 @@ extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 c
 extern bool sift_fsm_coalesce_lists(FsmCtx *c, int target);
 extern bool sift_fsm_coalesce_window(FsmCtx *c, int target);
 extern void sift_fsm_coalesce_classes(Relation rel, ExtVec *data, ExtVec *byclass);
-extern uint64 sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby);
+extern void sift_fsm_preview_cut(FsmCtx *c, void *arg);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
 /* fsm/slab.c: the slabs of the root and the claim of a slab */

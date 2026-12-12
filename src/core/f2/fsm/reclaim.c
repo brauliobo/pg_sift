@@ -21,8 +21,7 @@
 #include "core/wal_conflict.h"
 
 /* lag: the standby-safe horizon an extent's id must precede too; invalid while no physical standby streams, and when the quarantine holds over a tenth of the index, which is then released at the raw horizon */
-static FullTransactionId
-quarantine_lag(const FsmCtx *c, uint64 held)
+static FullTransactionId quarantine_lag(const FsmCtx *c, uint64 held)
 {
 	if (held > Max(RelationGetNumberOfBlocks(c->rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
 		return InvalidFullTransactionId;
@@ -53,8 +52,7 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 	c->standby_lag = queued && sift_maint_standby_streams() ? sift_standby_safe_horizon(c->rel, false) : InvalidFullTransactionId;
 }
 
-static bool
-xid_matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId lag)
+static bool xid_matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId lag)
 {
 	if (!FullTransactionIdIsValid(safexid))
 		return true;
@@ -65,8 +63,7 @@ xid_matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId lag)
 	return FullTransactionIdPrecedes(safexid, c->horizon);
 }
 
-static bool
-matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId lag)
+static bool matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId lag)
 {
 	return xid_matured(c, q->safexid, lag) && (!FullTransactionIdIsValid(q->safexid) ||
 											!sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, q->safexid));
@@ -143,6 +140,11 @@ tail_run(const ExtVec *data, BlockNumber hw)
 	return -1;
 }
 
+static uint32 blocks_below(const SiftFsmExtent *q, BlockNumber end)
+{
+	return q->start >= end ? 0 : Min(q->nblocks, end - q->start);
+}
+
 static uint32
 pages_within(const SiftFsmSlab *s, const ExtVec *pages)
 {
@@ -191,14 +193,12 @@ typedef struct SlabBlocks
 	int			nchain;
 } SlabBlocks;
 
-static SlabBlocks
-slab_blocks(int max)
+static SlabBlocks slab_blocks(int max)
 {
 	return (SlabBlocks) {.root = palloc(Max(max, 1) * sizeof(BlockNumber)),.chain = palloc(Max(max, 1) * sizeof(BlockNumber))};
 }
 
-static void
-slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
+static void slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
 {
 	int			k = sift_fsm_dir_find(d, blk);
 	if (k >= 0 && d->on[k] > 0)
@@ -207,6 +207,13 @@ slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
 		b->root[b->nroot++] = blk;
 }
 
+typedef enum RepackMode
+{
+	REPACK_RECLAIM,
+	REPACK_RELIST,
+	REPACK_PREVIEW
+} RepackMode;
+
 /*
  * Rebuilds the lists: the matured extents of the queue join the free ones, adjacent runs are coalesced and cut into classes again, the rest of the queue is kept. The new pages
  * come from blocks the bitmaps hold free now and are written before the one record that switches the lists over (the old pages go back to the bitmaps in it), so a crash at any
@@ -214,7 +221,7 @@ slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
  * gives the full pass that follows the room, and no slab is claimed for lists that the pages just given back would hold.
  */
 static uint64
-repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
+repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 {
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift fsm repack");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
@@ -224,6 +231,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
+	const BlockNumber file_end = mode == REPACK_PREVIEW ? RelationGetNumberOfBlocks(rel) : InvalidBlockNumber;
+
 	for (;;)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -255,7 +264,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			uint32		meta_free = m->meta_free_count;
 			FullTransactionId lag = quarantine_lag(c, m->quarantine_blocks);
 
-			if (new_hw == NULL && !relist &&
+			if (new_hw == NULL && mode != REPACK_RELIST &&
 				(m->quarantine_head == InvalidBlockNumber ||
 				 (sift_fsm_root_v2(root) && !xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))))
 			{
@@ -277,10 +286,10 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 						max_matured = q->safexid;
 					if (meta)
 						sift_fsm_extvec_add(&metafree, q->start, q->nblocks, InvalidFullTransactionId);
-					else { sift_fsm_extvec_add(&data, q->start, q->nblocks, InvalidFullTransactionId); freed += q->nblocks; }
+					else { sift_fsm_extvec_add(&data, q->start, q->nblocks, InvalidFullTransactionId); freed += blocks_below(q, file_end); }
 				}
 			}
-			if (new_hw == NULL && !relist && (meta_only ? metafree.n == 0 : queue.n == pending.n))
+			if (new_hw == NULL && mode != REPACK_RELIST && (meta_only ? metafree.n == 0 : queue.n == pending.n))
 				action = 1;
 			else
 			{
@@ -337,7 +346,19 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 							sift_fsm_extvec_add(&pages, listed_pages[k].v[i].start, 1, InvalidFullTransactionId);
 					}
 				}
-				if (!lists_changed && queue.n == pending.n && idle.n == 0 && home.nblocks == 0 && tail < 0)
+				if (mode == REPACK_PREVIEW)
+				{
+					*new_hw = tail >= 0 ? cut : hw;
+					if (vacated != NULL)
+					{
+						int64		below = tail_run(&data, vacated->start);
+
+						*new_hw = below >= 0 ? data.v[below].start : vacated->start;
+					}
+					freed_before = freed;
+					action = 1;
+				}
+				else if (!lists_changed && queue.n == pending.n && idle.n == 0 && home.nblocks == 0 && tail < 0)
 				{
 					if (new_hw != NULL)
 						*new_hw = hw;
@@ -450,8 +471,7 @@ list_extents(const SiftFsmMetaPageData *m)
 }
 
 /* Repacking coalesces both sides of a release when the complete lists fit in one bounded pass. */
-static bool
-fits_repack(Page root)
+static bool fits_repack(Page root)
 {
 	const SiftFsmMetaPageData *m = FSMM(root);
 
@@ -480,7 +500,7 @@ sift_fsm_coalesce_lists(FsmCtx *c, int target)
 	c->in_reclaim = true;
 	if (small)
 	{
-		(void) repack_lists(c, NULL, true);
+		(void) repack_lists(c, NULL, REPACK_RELIST);
 		changed = true;
 	}
 	else
@@ -490,27 +510,15 @@ sift_fsm_coalesce_lists(FsmCtx *c, int target)
 }
 
 /*
- * The blocks of the quarantine a cut under AccessExclusiveLock reclaims: those whose safexid precedes the standby horizon. All of them when it is invalid, or when it is the next xid and the
- * cut may run: nothing holds it back, and a safexid passes it only once an xid is taken, which on an idle primary only the WAL-logged lock of the cut does, so that the pass after it reclaims
- * them. With standby conflicts on, a streaming standby skips the cut, so no xid advances and an idle VACUUM must not count that work
+ * What a pass under the lock would do, planned by that pass and written nowhere, so that a shrink takes the lock only for work it does: new_hw, the block it would truncate the file to, and
+ * freed, the blocks of the file whose quarantine only the lock matures (they join the free lists, and the passes after it cut them once nothing in use stands above them)
  */
-uint64
-sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby)
+void
+sift_fsm_preview_cut(FsmCtx *c, void *arg)
 {
-	ExtVec		queue = {0},
-				pages = {0};
-	uint64		n = 0;
+	ReclaimArg *a = arg;
 
-	if (!FullTransactionIdIsValid(standby) || (!sift_standby_conflicts && FullTransactionIdEquals(standby, ReadNextFullTransactionId())) || m->quarantine_head == InvalidBlockNumber)
-		return m->quarantine_blocks;
-	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
-	for (Size i = 0; i < queue.n; i++)
-		if (!FullTransactionIdIsValid(queue.v[i].safexid) || FullTransactionIdPrecedes(queue.v[i].safexid, standby))
-			n += queue.v[i].nblocks;
-	if (queue.v != NULL)
-		pfree(queue.v);
-	pfree(pages.v);
-	return n;
+	a->freed = repack_lists(c, a->new_hw, REPACK_PREVIEW);
 }
 
 /* Rotate an unfinished page to the tail so an old snapshot cannot hide mature entries on later pages. */
@@ -540,8 +548,7 @@ advance_queue(FsmCtx *c, SiftXlog *x, Page root, Page page, BlockNumber head)
 	}
 }
 
-static int
-release_class(Relation rel, Page root, SiftXlog *x, const SiftFsmExtent *e)
+static int release_class(Relation rel, Page root, SiftXlog *x, const SiftFsmExtent *e)
 {
 	return sift_fsm_slab_contains_in(rel, root, x, e->start) ? SIFT_FSM_NCLASSES : sift_fsm_class_floor(e->nblocks);
 }
@@ -726,7 +733,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	if (fits_repack(root))
 	{
 		UnlockReleaseBuffer(rootbuf);
-		(void) repack_lists(c, NULL, false);
+		(void) repack_lists(c, NULL, REPACK_RECLAIM);
 		if (!c->keep_empty)
 			(void) sift_fsm_recycle_empty_slabs(c, RECLAIM_BATCH_EXTENTS);
 		c->in_reclaim = false;
@@ -792,7 +799,7 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 	freed = outer ? sift_fsm_reclaim_struct_batch(c, PG_UINT32_MAX) : 0;
 	if (new_hw != NULL)
 		sift_fsm_recycle_tail_slabs(c);
-	freed += repack_lists(c, new_hw, false);
+	freed += repack_lists(c, new_hw, REPACK_RECLAIM);
 	if (outer && new_hw == NULL && !c->keep_empty)
 		(void) sift_fsm_recycle_empty_slabs(c, PG_UINT32_MAX);
 	c->in_reclaim = !outer;
@@ -802,8 +809,7 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 /* ---- the queue of released extents ---- */
 
 /* Is there room for n entries in the tail of the queue; the tail page locked and checked when it is (or InvalidBuffer) */
-static Buffer
-queue_tail_with_room(Relation rel, Page root, int n)
+static Buffer queue_tail_with_room(Relation rel, Page root, int n)
 {
 	BlockNumber tail = FSMM(root)->quarantine_tail;
 	Buffer		buf;
@@ -854,8 +860,7 @@ queue_tail_record(FsmCtx *c, SiftXlog *x)
 	return true;
 }
 
-static pg_noinline bool
-queue_tail_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
+static pg_noinline bool queue_tail_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 {
 	bool		done = false;
 

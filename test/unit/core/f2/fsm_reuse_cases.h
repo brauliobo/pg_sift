@@ -327,7 +327,26 @@ test_shrink_flag_clears_after_idle_pass(void)
 	Page meta = mock_pages[0].data;
 	SiftTailShrinkResult res;
 
+	/* Interior holes below live blocks cannot be cut and must not take the exclusive lock even while scanned */
 	setup_mock_fsm(220, 0, InvalidFullTransactionId);
+	sift_fsm_slab_add(root, 10, 16);
+	sift_fsm_root_seal(root);
+	{
+		FsmCtx c0 = sift_fsm_ctx_open(&mock_rel);
+
+		sift_fsm_push_free_run(&c0, 70, 32);
+		sift_fsm_push_free_run(&c0, 160, 1);
+		sift_fsm_ctx_close(&c0);
+	}
+	mock_rel.rd_refcnt = 2;
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	mock_rel.rd_refcnt = 0;
+	SIFT_CHECKF(!res.lock_skipped && res.blocks_truncated == 0 && SIFT_COL_META(meta)->shrink_blocked == 0,
+				"interior holes alone skip the lock without blocking");
+
+	/* An idle primary: the quarantine was released at the next xid, which only the lock of a cut lets mature */
+	mock_next_xid = mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	setup_mock_fsm(220, 8, mock_next_xid);
 	sift_fsm_slab_add(root, 10, 16);
 	sift_fsm_root_seal(root);
 
@@ -351,4 +370,18 @@ test_shrink_flag_clears_after_idle_pass(void)
 	const BlockNumber lowest = lowest_free_start();
 
 	SIFT_CHECKF(sift_fsm_alloc(&mock_rel, 1).start == lowest, "allocation packs at the lowest free address again");
+
+	/* A vacuum read pin holds matured quarantine back until the exclusive pass, so preview still reports the scan block */
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 190);
+	setup_mock_fsm(220, 8, FullTransactionIdFromEpochAndXid(0, 150));
+	sift_fsm_slab_add(root, 10, 16);
+	sift_fsm_root_seal(root);
+	sift_horizon_vacuum_read_pin(&mock_rel);
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	sift_horizon_vacuum_read_end(&mock_rel);
+	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == 1, "a vacuum read pin blocks the shrink");
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	SIFT_CHECKF(!res.lock_skipped && res.blocks_truncated == 0 && SIFT_COL_META(meta)->shrink_blocked == 0,
+				"releasing the pin lets the shrink clear the blocked mark");
 }

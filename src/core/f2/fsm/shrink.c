@@ -3,6 +3,7 @@
  * only ever tried.
  */
 #include "core/host.h"
+#include "access/transam.h"
 #include "common/pg_prng.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
@@ -25,6 +26,7 @@
 #include "core/worker.h"
 #include "core/f2/gate.h"
 #include "core/visibility/visibility.h"
+#include "core/wal_conflict.h"
 
 /* Records whether the last shrink pass was blocked by readers, logging only a change or a cut (a blocked or idle VACUUM logs nothing each time) */
 static void
@@ -108,39 +110,77 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	return true;
 }
 
-/* standby: the horizon a cut under the lock reclaims the quarantine at (invalid: all of it); the upper bound counts all of it */
 static bool
-has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionId standby)
+enough_blocks(uint64 blocks, BlockNumber hw, bool relocated)
+{
+	return relocated ? blocks > 0 :
+		blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && blocks * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT;
+}
+
+static BlockNumber
+high_water(Relation rel)
 {
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	BlockNumber hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
-	Buffer		root;
-	PGAlignedBlock copy;
-	const SiftFsmMetaPageData *m;
-	uint64		free;
 
 	UnlockReleaseBuffer(buf0);
-	root = sift_fsm_share_root(rel);
-	memcpy(copy.data, BufferGetPage(root), BLCKSZ);
-	UnlockReleaseBuffer(root);
-	m = FSMM(copy.data);
-	free = sift_fsm_root_reusable(m);
-	if (upper_bound)
-		free += m->quarantine_blocks + sift_fsm_struct_pending(copy.data) + m->meta_free_count + pg_popcount32(m->pool_mask);
-	else
-	{
-		ExtVec		idle = {0};
+	return hw;
+}
 
-		free += sift_fsm_quarantine_cuttable(rel, m, standby);
-		sift_fsm_slabs_idle(rel, SLABS(copy.data), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
-		for (Size i = 0; i < idle.n; i++)
-			free += idle.v[i].nblocks;
-		if (idle.v != NULL)
-			pfree(idle.v);
-	}
-	return (relocated && free > 0) ||
-		(free >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) ||
-		RelationGetNumberOfBlocks(rel) > hw;
+static bool
+may_shrink(Relation rel, bool relocated)
+{
+	BlockNumber hw = high_water(rel);
+	Buffer		root = sift_fsm_share_root(rel);
+	Page		page = BufferGetPage(root);
+	const SiftFsmMetaPageData *m = FSMM(page);
+	uint64		free = sift_fsm_root_reusable(m) + m->quarantine_blocks + sift_fsm_struct_pending(page) +
+		m->meta_free_count + pg_popcount32(m->pool_mask);
+
+	UnlockReleaseBuffer(root);
+	return enough_blocks(free, hw, relocated) || RelationGetNumberOfBlocks(rel) > hw;
+}
+
+typedef struct TailPlan
+{
+	BlockNumber cut;			/* the block the file is truncated to */
+	uint64		matured;		/* the blocks of the file whose quarantine only the lock matures */
+} TailPlan;
+
+/* The pass is worth the lock: its cut releases blocks of the file (all of them when the file reaches past the high water), or it matures enough of the quarantine for the passes after it */
+static bool
+worth_lock(Relation rel, BlockNumber nblocks, TailPlan plan, bool relocated)
+{
+	return (plan.cut < nblocks && (nblocks > high_water(rel) || enough_blocks(nblocks - plan.cut, nblocks, relocated))) ||
+		enough_blocks(plan.matured, nblocks, relocated);
+}
+
+/*
+ * The horizon the preview judges the quarantine at. One at the next xid holds nothing back: on an idle primary a safexid passes it only once an xid is taken, which only the WAL-logged
+ * lock of the cut does, so the preview counts the quarantine and the pass after that lock reclaims it. A standby that pins the blocks holds the horizon below the next xid.
+ */
+static FullTransactionId
+preview_horizon(FullTransactionId standby)
+{
+	return !sift_standby_conflicts && FullTransactionIdEquals(standby, ReadNextFullTransactionId()) ? InvalidFullTransactionId : standby;
+}
+
+/* exclusive: under the AccessExclusiveLock of the cut, where the quarantine matures at the standby horizon alone */
+static TailPlan
+tail_cut(Relation rel, bool relocated, bool exclusive, FullTransactionId standby, void (*fn) (FsmCtx *, void *))
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	TailPlan	plan = {0};
+	ReclaimArg	a = {.new_hw = &plan.cut};
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+
+	c.exclusive = exclusive;
+	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
+	c.standby_horizon = standby;
+	sift_fsm_ctx_try(&c, fn, &a, holdoff);
+	sift_fsm_ctx_close(&c);
+	plan.matured = a.freed;
+	return plan;
 }
 
 static SiftTailShrinkResult
@@ -152,27 +192,20 @@ tail_shrink_pass(Relation rel, bool relocated)
 
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
-	if (!has_shrink_work(rel, true, relocated, InvalidFullTransactionId))
+	if (!may_shrink(rel, relocated))
 		return res;
 	sift_fsm_meta_pool_drain(rel);
 	(void) sift_fsm_reclaim(rel);
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
-	if (!has_shrink_work(rel, false, relocated, standby))
+	(void) tail_cut(rel, relocated, false, standby, sift_fsm_reclaim_cb);
+	nblocks = RelationGetNumberOfBlocks(rel);
+	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, preview_horizon(standby), sift_fsm_preview_cut), relocated))
 		return res;
 	res = try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL);
 	if (res.standby_skipped || res.lock_skipped)
 		return res;
 	sift_fsm_meta_pool_drain(rel);
-	{
-		uint32		holdoff = InterruptHoldoffCount;
-		ReclaimArg	a = {.new_hw = &new_hw};
-		FsmCtx		c = sift_fsm_ctx_open(rel);
-		c.exclusive = true;
-		c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
-		c.standby_horizon = standby;
-		sift_fsm_ctx_try(&c, sift_fsm_reclaim_cb, &a, holdoff);
-		sift_fsm_ctx_close(&c);
-	}
+	new_hw = tail_cut(rel, relocated, true, standby, sift_fsm_reclaim_cb).cut;
 	nblocks = RelationGetNumberOfBlocks(rel);
 	res.standby_skipped = nblocks > new_hw && !truncate_main(rel, new_hw);
 	if (nblocks > new_hw && !res.standby_skipped)

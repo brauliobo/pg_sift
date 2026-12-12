@@ -5711,7 +5711,7 @@ core/f2/fsm/quarantine.c	loop*2	queue_summary
 core/f2/fsm/quarantine.c	write*2	upgrade_root
 core/f2/fsm/reclaim.c	allocate loop*16	repack_lists
 core/f2/fsm/reclaim.c	allocate*2	slab_blocks
-core/f2/fsm/reclaim.c	loop	compact_queue cut_into_classes list_extents pages_within same_extents sift_fsm_coalesce_classes sift_fsm_quarantine_cuttable tail_run
+core/f2/fsm/reclaim.c	loop	compact_queue cut_into_classes list_extents pages_within same_extents sift_fsm_coalesce_classes tail_run
 core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
 core/f2/fsm/reclaim.c	loop*2	plan_slab_move
 core/f2/fsm/reclaim.c	loop*2 write	sift_fsm_release_mvcc_in
@@ -5728,7 +5728,7 @@ core/f2/fsm/release_guard.c	allocate loop*2	check_batch
 core/f2/fsm/release_guard.c	allocate*2	reserve_extents sift_uncommitted_guard_track_part
 core/f2/fsm/release_guard.c	loop	sift_uncommitted_guard_abort_quiet sift_uncommitted_guard_track_blocks
 core/f2/fsm/release_guard.c	loop*3	check_unheld
-core/f2/fsm/shrink.c	loop	has_shrink_work try_lock_truncate
+core/f2/fsm/shrink.c	loop	try_lock_truncate
 core/f2/fsm/shrink.c	loop write	truncate_main
 core/f2/fsm/slab.c	loop	sift_fsm_adopt_slabs sift_fsm_slab_ending_at sift_fsm_slab_init sift_fsm_slab_insert sift_fsm_slab_take_window sift_fsm_slab_used sift_fsm_slabs_ok used_prefix
 core/f2/fsm/slab.c	loop write	meta_batch_record
