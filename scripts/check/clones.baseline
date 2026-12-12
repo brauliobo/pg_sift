@@ -350,7 +350,6 @@ src/col/f2/store/jsonb_member.c	30
 src/col/f2/store/ops_ext.c	24
 src/col/f2/store/scan_filter.c	29
 src/col/f2/store/store.c	8
-src/col/f2/tail.c	15
 src/col/f2/tid/offsets_test.c	9
 src/col/f2/tier/cache_io.c	11
 src/col/f2/tier/obj.c	8
@@ -393,7 +392,7 @@ src/core/f1/dirchain/test.c	34
 src/core/f1/store/test.c	8
 src/core/f2/fsm/chain.c	9
 src/core/f2/fsm/sweep.c	21
-src/core/f2/manifest/combine.c	71
+src/core/f2/manifest/combine.c	56
 src/core/f2/manifest/int.h	22
 src/core/f2/manifest/log.c	15
 src/core/f2/manifest/manifest.c	18

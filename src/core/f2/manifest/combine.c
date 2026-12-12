@@ -18,6 +18,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/catname.h"
 #include "core/errctx.h"
+#include "core/tempfile.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
@@ -467,11 +468,8 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 	}
 	PG_CATCH();
 	{
-		ErrorData  *edata;
+		ErrorData  *edata = sift_error_take(old_cx);
 
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
 		HOLD_INTERRUPTS();
 		sift_uncommitted_guard_abort_quiet(guard);
 		RESUME_INTERRUPTS();

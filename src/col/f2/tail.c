@@ -22,6 +22,7 @@
 #include "col/f2/part/format.h"
 #include "core/compat.h"
 #include "core/errctx.h"
+#include "core/tempfile.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
@@ -101,11 +102,8 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	}
 	PG_CATCH();
 	{
-		ErrorData  *edata;
+		ErrorData  *edata = sift_error_take(old_cx);
 
-		MemoryContextSwitchTo(old_cx);
-		edata = CopyErrorData();
-		FlushErrorState();
 		HOLD_INTERRUPTS();
 		preferred_failed(rel);
 		RESUME_INTERRUPTS();
