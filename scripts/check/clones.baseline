@@ -1,7 +1,6 @@
 # clones baseline v1
 src/agg/bridge_test.c	9
 src/agg/call_raises.c	8
-src/agg/date_bounds.c	30
 src/agg/dictseen.c	9
 src/agg/distinct/distinct.c	8
 src/agg/distinct/fused.c	84

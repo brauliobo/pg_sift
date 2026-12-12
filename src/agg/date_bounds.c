@@ -538,26 +538,34 @@ agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals
 }
 
 static bool
+const_range_bounds(const Const *c, Oid elem_type, RangeBound *lo, RangeBound *hi, bool *empty)
+{
+	RangeType  *r;
+	TypeCacheEntry *tc;
+
+	if (c->constisnull)
+		return false;
+	r = DatumGetRangeTypeP(c->constvalue);
+	tc = lookup_type_cache(RangeTypeGetOid(r), TYPECACHE_RANGE_INFO);
+	if (tc == NULL || tc->rngelemtype == NULL || tc->rngelemtype->type_id != elem_type)
+		return false;
+	range_deserialize(tc, r, lo, hi, empty);
+	return true;
+}
+
+static bool
 range_date_bounds(const Node *e, int32 *lo_out, int32 *hi_out, bool *has_hi)
 {
 	if (e == NULL)
 		return false;
 	if (IsA(e, Const))
 	{
-		const Const *c = (const Const *) e;
-		RangeType  *r;
-		TypeCacheEntry *tc;
 		RangeBound	lo,
 					hi;
-		bool		empty = false;
+		bool		empty;
 
-		if (c->constisnull)
+		if (!const_range_bounds((const Const *) e, DATEOID, &lo, &hi, &empty))
 			return false;
-		r = DatumGetRangeTypeP(c->constvalue);
-		tc = lookup_type_cache(RangeTypeGetOid(r), TYPECACHE_RANGE_INFO);
-		if (tc == NULL || tc->rngelemtype == NULL || tc->rngelemtype->type_id != DATEOID)
-			return false;
-		range_deserialize(tc, r, &lo, &hi, &empty);
 		if (empty)
 			return (*lo_out = 1, *hi_out = 0, *has_hi = true, true);
 		if (lo.infinite || DATE_NOT_FINITE(DatumGetDateADT(lo.val)))
@@ -634,20 +642,12 @@ range_expr_lower_safe(const Node *e, Oid elem_type, bool check_hi)
 	}
 	if (IsA(e, Const))
 	{
-		const Const *c = (const Const *) e;
-		RangeType  *r;
-		TypeCacheEntry *tc;
 		RangeBound	lo,
 					hi;
-		bool		empty = false;
+		bool		empty;
 
-		if (c->constisnull)
+		if (!const_range_bounds((const Const *) e, elem_type, &lo, &hi, &empty))
 			return false;
-		r = DatumGetRangeTypeP(c->constvalue);
-		tc = lookup_type_cache(RangeTypeGetOid(r), TYPECACHE_RANGE_INFO);
-		if (tc == NULL || tc->rngelemtype == NULL || tc->rngelemtype->type_id != elem_type)
-			return false;
-		range_deserialize(tc, r, &lo, &hi, &empty);
 		return empty || (!lo.infinite && date_or_ts_safe(elem_type, lo.val, check_hi) &&
 						 (!check_hi || (!hi.infinite && date_or_ts_safe(elem_type, hi.val, true))));
 	}
