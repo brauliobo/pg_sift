@@ -4,6 +4,7 @@ sift_phase_inputs(void)
 {
 	return (SiftPhaseInputs) {
 		.lim_bm25_merge_inputs = sift_bound_value(sift_limit(bm25_merge_inputs, MAX_MERGE_FANIN)),
+		.lim_drop_events = sift_bound_value(sift_limit(drop_events, SIFT_DROP_PAGE_EVENTS)),
 		.lim_scope_batch_bytes = sift_bound_value(sift_limit(scope_batch_bytes, SLOT_BATCH_MAX_BYTES)),
 		.lim_scope_batch_granules = sift_bound_value(sift_limit(scope_batch_granules, SLOT_BATCH_MAX_GRANS)),
 		.lim_scope_pool_inline = sift_bound_value(sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE)),
@@ -47,6 +48,18 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_min(in->lim_scope_batch_bytes, in->batch_grant);
 		case SIFT_RESOURCE_scope_cic_fold_pool_bytes:
 			return sift_bound_min(in->lim_scope_pool_inline, in->pool_grant);
+		case SIFT_RESOURCE_col_index_drop_cleanup_page_events:
+			return in->lim_drop_events;
+		case SIFT_RESOURCE_col_index_drop_cleanup_owner_lookups:
+			return in->drop_count;
+		case SIFT_RESOURCE_col_index_drop_cleanup_deferred_indexes:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_index_drop_cleanup_heap_cleanups:
+			return in->surviving_heaps;
+		case SIFT_RESOURCE_col_index_drop_cleanup_temp_read:
+			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
+		case SIFT_RESOURCE_col_index_drop_cleanup_temp_written:
+			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
 		case SIFT_RESOURCE_COUNT:
 			break;
 	}

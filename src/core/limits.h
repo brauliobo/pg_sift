@@ -28,6 +28,7 @@
 #include <stdint.h>
 
 #define SIFT_SEC_DECOMP_MAX 135266304
+#define SIFT_DROP_PAGE_EVENTS 1024
 
 #define SIFT_LIMITS(X) \
 	X(scope_batch_granules, "SLOT_BATCH_MAX_GRANS", "col/f2/scope/int.h", SLOT_BATCH_MAX_GRANS, "granules", \
@@ -472,6 +473,8 @@
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \
 	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "col/f2/part/wide.h", 32, "columns", \
 	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1) \
+	X(drop_events, "SIFT_DROP_PAGE_EVENTS", "core/limits.h", SIFT_DROP_PAGE_EVENTS, "count", \
+	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
 	X(check_key_units, "SIFT_CHECK_KEY_MAX_UNITS", "col/f2/check.c", 32768, "units", \
 	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1)
 

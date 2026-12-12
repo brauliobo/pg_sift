@@ -275,6 +275,10 @@ CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAM
 CREATE FUNCTION sift._test_col_delta_remap_builds() RETURNS int8[] AS 'MODULE_PATHNAME', 'sift_test_col_delta_remap_builds' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_cd_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_cd_reads' LANGUAGE C STRICT;
 
+CREATE FUNCTION sift._test_col_drop_stats(reset bool DEFAULT false, OUT events int8, OUT owners int8, OUT deferred int8,
+	OUT unique_heaps int8, OUT cleanups int8, OUT runs int8, OUT temp_read int8, OUT temp_written int8, OUT outstanding int8, OUT peak_bytes int8)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_col_drop_stats' LANGUAGE C STRICT;
+
 -- src/col/f2/build/stats_test.c: telemetry from the most recent sift_f2_ambuild (serial or parallel): spill, staged chunks encoded and decoded, spill seeks,
 -- partitions evicted to spill, reduce passes of a merge wider than its fan-in, whether the sample found the rows already in key order, and the partition a parallel
 -- merge claimed first (the heaviest)

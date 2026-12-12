@@ -195,6 +195,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/eval/eval.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 | columns of the key_order option of a sift_col index or projection | `8 columns` | CREATE INDEX, ALTER INDEX or projection rejected | `key_order option` | `core/range.h` `SIFT_KEY_ORDER_MAX` |
 | LIMIT + OFFSET row hint accepted by BM25 custom scan plans | `1,048,576 rows` | clamped to the cap or planned without bounded hint | — | `bm25/cscan/int.h` `LIMIT_HINT_MAX` |
+| column index drops sorted together before cleaning up their tables | `1,024 count` | larger transactions merge sorted pages in temporary files | — | `core/limits.h` `SIFT_DROP_PAGE_EVENTS` |
 
 ## `sift_table` (`src/table`)
 
@@ -213,7 +214,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b8f864af9c90a3a08aa371904350d15635cb480f67dd9ed0663124414e6c6caa`.
+Schema 1, `e32002d3377b5992672c2454801955694cce8edc09c8a9f38626e7784c918694`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -238,3 +239,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.cic.fold` | `batch.granules` | `granules` | `hard` | `min(L(scope_batch_granules), sub(claim_end, cursor))` | `split` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `batch.bytes` | `bytes` | `hard` | `min(L(scope_batch_bytes), batch_grant)` | `stream` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `pool.bytes` | `bytes` | `hard` | `min(L(scope_pool_inline), pool_grant)` | `spill` | `col/f2/scope/build_par.c@build_claimed` | `create_f2_col_cic/scope` |
+| `col.index.drop.cleanup` | `page.events` | `count` | `hard` | `L(drop_events)` | `spill` | `col/keystore/rel.c@new_drops` | `drop_col_index/cleanup` |
+| `col.index.drop.cleanup` | `owner.lookups` | `count` | `model` | `drop_count` | `report` | `core/ops.c@sift_object_access` | `drop_col_index/cleanup` |
+| `col.index.drop.cleanup` | `deferred.indexes` | `count` | `observed` | `—` | `report` | `col/f1/track/drop.c@sift_col_track_dropping` | `drop_col_index/cleanup` |
+| `col.index.drop.cleanup` | `heap.cleanups` | `count` | `model` | `surviving_heaps` | `report` | `col/keystore/rel.c@clean_heaps` | `drop_col_index/cleanup` |
+| `col.index.drop.cleanup` | `temp.read` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@read_page` | `drop_col_index/cleanup` |
+| `col.index.drop.cleanup` | `temp.written` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@write_page` | `drop_col_index/cleanup` |

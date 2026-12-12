@@ -1,0 +1,27 @@
+{
+  "operation": "col.index.drop", "feature": "column index removal", "variant": "ordinary.concurrent",
+  "entry": "core/ops.c@sift_object_access", "budget": "MAINT", "source": "maintenance_work_mem",
+  "lifecycle": "classify defer? collect cleanup release", "phase": "cleanup", "participants": "leader",
+  "owners": ["col/f1/track/drop.c@gone_xact", "col/keystore/rel.c@sift_keystore_finish_drops"],
+  "pass": "one cleanup per surviving heap, binary merge of sorted event pages", "windows": 1,
+  "inputs": {"drop_count": "count"},
+  "measured": {"surviving_heaps": "count", "encoded_bytes": "bytes", "initial_runs": "count"},
+  "site": "col/keystore/rel.c@clean_heaps",
+  "sites": {
+    "page.events": "col/keystore/rel.c@new_drops",
+    "owner.lookups": "core/ops.c@sift_object_access",
+    "deferred.indexes": "col/f1/track/drop.c@sift_col_track_dropping",
+    "temp.read": "col/keystore/rel.c@read_page",
+    "temp.written": "col/keystore/rel.c@write_page"
+  },
+  "resources": [
+    ["page.events", "count", "hard", "gauge", "admission", "L(drop_events)", "spill"],
+    ["owner.lookups", "count", "model", "sum", "work", "drop_count", "report"],
+    ["deferred.indexes", "count", "observed", "sum", "work", null, "report"],
+    ["heap.cleanups", "count", "model", "sum", "work", "surviving_heaps", "report"],
+    ["temp.read", "bytes", "model", "sum", "io", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report"],
+    ["temp.written", "bytes", "model", "sum", "io", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report"]
+  ],
+  "case": "drop_col_index/cleanup", "fixture": "test/sql/col/keystore_prepared_drop.sql",
+  "path": "pre-commit or pre-prepare", "oracle": "restored indexes, heap locks, triggers, journals and key stores", "axis": "indexes and distinct heaps"
+}

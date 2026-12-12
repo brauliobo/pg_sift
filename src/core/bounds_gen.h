@@ -3,13 +3,14 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "b8f864af9c90a3a08aa371904350d15635cb480f67dd9ed0663124414e6c6caa"
+#define SIFT_BOUNDS_DIGEST "e32002d3377b5992672c2454801955694cce8edc09c8a9f38626e7784c918694"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_group_hash_admit, "agg.group.hash.admit", SIFT_BUDGET_HASH_MEM, 1, "agg.group.hash", "admit", "get_hash_memory_limit", "read_agg_group_unique_int/grouped", "test/sql/agg/par/twolevel_spill_budget.sql", "agg/par/node.c@sift_agg_par_node_estimate", "agg/par/scan.c@sift_agg_par_worker_budget", "budget,shared,leader,active,consumers,participants", "parallel.grouped", "leader+workers", "admit scan merge release", "once per concurrent grant", "agg/par/scan.c@sift_agg_par_share,agg/par/group_fold.c@local_make") \
 	X(agg_topn_f2_expand, "agg.topn.f2.expand", SIFT_BUDGET_WORK_MEM, 1, "agg.topn.f2", "expand", "work_mem", "read_agg_order_limit_and_full/topn", "test/sql/col/f2/agg_bridge_topn_mem.sql", "agg/topn/node.c@topn_tournament", "agg/topn/tourn.c@sched_add", "limit_rows,offset_rows,granules,scanned", "cpu.unsorted.local", "leader", "seed expand offer fetch", "one expansion per descriptor", "col/f2/agg/topn.c@top_expand") \
 	X(bm25_merge_step_select, "bm25.merge.step.select", SIFT_BUDGET_MAINT_MEM, 1, "bm25.merge.step", "select", "maintenance_work_mem", "maint_bm25_merge/policy", "test/sql/bm25/merge/fanin.sql", "bm25/step.c@merge_once", "bm25/merge/merge.c@immutables", "fanin,feasible_readers,generations", "nonforce.same_tier", "leader", "select claim merge publish recycle", "one directory load per stable generation", "bm25/merge/merge.c@sift_merge_pick") \
-	X(scope_cic_fold, "scope.cic.fold", SIFT_BUDGET_MAINT_MEM, 1, "scope.cic", "fold", "maintenance_work_mem", "create_f2_col_cic/scope", "test/t/col/f2/scope_cic_memory.sh", "col/f2/derived/am_base.c@concurrent_scan", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "claim_end,cursor,batch_grant,pool_grant,required_granules,projected_bytes", "sync.sift_scope", "leader+workers", "prepare discover? fold handoff publish validate", "once per required granule in pass two", "col/f2/scope/build_par.c@build_claimed,col/f2/scope/build.c@build_serial")
+	X(scope_cic_fold, "scope.cic.fold", SIFT_BUDGET_MAINT_MEM, 1, "scope.cic", "fold", "maintenance_work_mem", "create_f2_col_cic/scope", "test/t/col/f2/scope_cic_memory.sh", "col/f2/derived/am_base.c@concurrent_scan", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "claim_end,cursor,batch_grant,pool_grant,required_granules,projected_bytes", "sync.sift_scope", "leader+workers", "prepare discover? fold handoff publish validate", "once per required granule in pass two", "col/f2/scope/build_par.c@build_claimed,col/f2/scope/build.c@build_serial") \
+	X(col_index_drop_cleanup, "col.index.drop.cleanup", SIFT_BUDGET_MAINT_MEM, 1, "col.index.drop", "cleanup", "maintenance_work_mem", "drop_col_index/cleanup", "test/sql/col/keystore_prepared_drop.sql", "core/ops.c@sift_object_access", "col/keystore/rel.c@clean_heaps", "drop_count,surviving_heaps,encoded_bytes,initial_runs", "ordinary.concurrent", "leader", "classify defer? collect cleanup release", "one cleanup per surviving heap, binary merge of sorted event pages", "col/f1/track/drop.c@gone_xact,col/keystore/rel.c@sift_keystore_finish_drops")
 
 #define SIFT_RESOURCES(X) \
 	X(agg_group_hash_admit_grant_bytes, agg_group_hash_admit, bytes, hard, gauge, admission, "grant.bytes", "floor_div(sub(sub(sub(budget, shared), leader), active), consumers)", "reduce concurrency or decline", "agg/par/group_fold.c@local_make", "") \
@@ -26,7 +27,13 @@
 	X(scope_cic_fold_payload_bytes, scope_cic_fold, bytes, model, sum, io, "payload.bytes", "projected_bytes", "report", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "") \
 	X(scope_cic_fold_batch_granules, scope_cic_fold, granules, hard, gauge, admission, "batch.granules", "min(L(scope_batch_granules), sub(claim_end, cursor))", "split", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "scope_batch_granules") \
 	X(scope_cic_fold_batch_bytes, scope_cic_fold, bytes, hard, gauge, admission, "batch.bytes", "min(L(scope_batch_bytes), batch_grant)", "stream", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "scope_batch_bytes") \
-	X(scope_cic_fold_pool_bytes, scope_cic_fold, bytes, hard, gauge, admission, "pool.bytes", "min(L(scope_pool_inline), pool_grant)", "spill", "col/f2/scope/build_par.c@build_claimed", "scope_pool_inline")
+	X(scope_cic_fold_pool_bytes, scope_cic_fold, bytes, hard, gauge, admission, "pool.bytes", "min(L(scope_pool_inline), pool_grant)", "spill", "col/f2/scope/build_par.c@build_claimed", "scope_pool_inline") \
+	X(col_index_drop_cleanup_page_events, col_index_drop_cleanup, count, hard, gauge, admission, "page.events", "L(drop_events)", "spill", "col/keystore/rel.c@new_drops", "drop_events") \
+	X(col_index_drop_cleanup_owner_lookups, col_index_drop_cleanup, count, model, sum, work, "owner.lookups", "drop_count", "report", "core/ops.c@sift_object_access", "") \
+	X(col_index_drop_cleanup_deferred_indexes, col_index_drop_cleanup, count, observed, sum, work, "deferred.indexes", NULL, "report", "col/f1/track/drop.c@sift_col_track_dropping", "") \
+	X(col_index_drop_cleanup_heap_cleanups, col_index_drop_cleanup, count, model, sum, work, "heap.cleanups", "surviving_heaps", "report", "col/keystore/rel.c@clean_heaps", "") \
+	X(col_index_drop_cleanup_temp_read, col_index_drop_cleanup, bytes, model, sum, io, "temp.read", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report", "col/keystore/rel.c@read_page", "") \
+	X(col_index_drop_cleanup_temp_written, col_index_drop_cleanup, bytes, model, sum, io, "temp.written", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report", "col/keystore/rel.c@write_page", "")
 
 typedef enum SiftBoundUnit
 {
@@ -71,10 +78,13 @@ typedef enum SiftBoundRole
 	X(claim_end) \
 	X(consumers) \
 	X(cursor) \
+	X(drop_count) \
+	X(encoded_bytes) \
 	X(fanin) \
 	X(feasible_readers) \
 	X(generations) \
 	X(granules) \
+	X(initial_runs) \
 	X(leader) \
 	X(limit_rows) \
 	X(offset_rows) \
@@ -83,10 +93,12 @@ typedef enum SiftBoundRole
 	X(projected_bytes) \
 	X(required_granules) \
 	X(scanned) \
-	X(shared)
+	X(shared) \
+	X(surviving_heaps)
 
 #define SIFT_BOUND_LIMITS(X) \
 	X(bm25_merge_inputs) \
+	X(drop_events) \
 	X(scope_batch_bytes) \
 	X(scope_batch_granules) \
 	X(scope_pool_inline) \
