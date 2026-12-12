@@ -545,30 +545,9 @@ sift_agg_scope_is_dim_col(const ScopePlan *p, int col)
 static bool
 compile_key_exists_expr(ScopePlan *p, const Node *n, uint8 neg)
 {
-	const OpExpr *op;
-	const Node *doc;
-	const Node *key;
-	int			col, leaf, d;
-	char	   *kstr;
+	int			d;
 
-	if (!IsA(n, OpExpr))
-		return false;
-	op = (const OpExpr *) n;
-	if (get_opcode(op->opno) != F_JSONB_EXISTS || list_length(op->args) != 2 || p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->key_leaf == NULL)
-		return false;
-	doc = sift_agg_strip_relabel(linitial(op->args));
-	key = sift_agg_strip_relabel(lsecond(op->args));
-	if (!IsA(doc, Var) || !IsA(key, Const) || ((const Const *) key)->constisnull || ((const Const *) key)->consttype != TEXTOID)
-		return false;
-	col = sift_agg_scope_index_col(p, (const Var *) doc);
-	if (col < 1)
-		return false;
-	kstr = TextDatumGetCString(((const Const *) key)->constvalue);
-	leaf = p->ops->jsonb->key_leaf(p->spec.relid, p->spec.is_table, col, list_make1(makeString(kstr)));
-	if (leaf < 0)
-		return false;
-	d = find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS);
-	if (d < 0)
+	if (!match_key_exists_dim(p, n, &d))
 		return false;
 	return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_KEY_EXISTS,.neg = neg,.ival = 1});
 }

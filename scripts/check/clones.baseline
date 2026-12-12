@@ -91,7 +91,7 @@ src/agg/plan/union_collapse.c	9
 src/agg/qual/contains.c	10
 src/agg/refuse.c	10
 src/agg/safety.c	19
-src/agg/scope/dim_compose.c	87
+src/agg/scope/dim_compose.c	46
 src/agg/scope/dim_expr.c	21
 src/agg/scope/keys.c	16
 src/agg/scope/map_each.c	51
