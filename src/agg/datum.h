@@ -18,14 +18,6 @@
 #include "agg/engine.h"
 #include "agg/vec.h"
 
-/* The room of a SVEC_DATUM vector of a batch: its Datums and its validity */
-typedef struct SiftDatumOut
-{
-	SiftVec		vec;
-	Datum	   *vals;
-	uint64		valid[SIFT_VEC_WORDS];
-} SiftDatumOut;
-
 /* The type is one of the native vectors: its values are not Datums in a batch (the base type of a domain counts) */
 extern bool sift_agg_type_native(Oid typid);
 /* A key of this type is grouped by the interner of agg/ht/generic.h: every type but those of the integer, boolean and text classes the table groups by their bytes */

@@ -102,24 +102,6 @@ typedef struct SiftTwoCellsPlan
 	SiftTwoAggMap agg[SIFT_TWO_CELLS_MAX_AGGS];
 } SiftTwoCellsPlan;
 
-/*
- * True when an outer two-level aggregate over a single unnest arm can be answered granule-by-granule from per-fact element cubes (into outer's groups), falling back only for dirty/L0 granules.
- * id_attno: 1-based output column of the arm's subquery that is a single non-null unique row id (0: none).
- */
-extern bool sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-									const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out);
-extern bool sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-									   const List *sub_tlist, const List *inner_tlist, int id_attno,
-									   bool allow_vqual, bool allow_month, int *month_key_idx_out,
-									   SiftTwoCellsPlan *out);
-
-/*
- * True when derive_idx in spec->derive is an SVD_PG_EXPR representing a shifted month key:
- *   (date_trunc('month', date_col::timestamptz)::date + rdim.iv)::date    (*iv_pay_out >= 0), or
- *   (date_trunc('month', date_col::timestamptz)::date + CONST_INTERVAL)::date (*iv_pay_out = -1, *const_iv_out set).
- */
-extern bool sift_agg_shifted_month_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
-										  SiftAggCol *date_col_out, int *iv_pay_out, Interval *const_iv_out);
 extern bool sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 									   SiftMonthUnit *unit_out, SiftAggCol *date_col_out,
 									   int *iv_pay_out, Interval *const_iv_out);

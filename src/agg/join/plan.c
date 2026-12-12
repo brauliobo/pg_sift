@@ -129,12 +129,6 @@ sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var 
 	return true;
 }
 
-bool
-sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid)
-{
-	return sift_agg_join_add_key_expr_mode(d, probe, key, NULL, opno, inputcollid, false);
-}
-
 /* the dimension e is a key of, and the key: a column of it, or an expression of its columns that the plan of the dimension computes (key is then a Var of the type of the expression, and kexpr the expression) */
 static int
 dim_key_of(const SiftAggJoinShape *sh, Node *e, const Var **key, const Node **kexpr)

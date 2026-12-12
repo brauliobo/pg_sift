@@ -226,11 +226,6 @@ sift_gpu_result_chunk(const SiftVkJob *job, SiftGpuResPart part, const void *dat
 	}
 }
 
-/*
- * Runs the job: the status of sift_vk_run, SIFT_VK_LOST for a worker that is gone, SIFT_GPU_NEED_BYTES when a chunk the job left out (bytes NULL) is not on the device. The result is valid until
- * the next call.
- */
-extern SiftVkStatus sift_gpu_conn_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res);
 extern SiftVkStatus sift_gpu_conn_run_stream(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpuResSink sink, void *arg);
 extern const char *sift_gpu_conn_error(const SiftGpuConn *c);
 

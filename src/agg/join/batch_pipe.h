@@ -85,8 +85,6 @@ extern void sift_pipe_batch_free(SiftPipeBatch *b);
 extern void sift_pipe_batch_finalize(SiftPipeBatch *b);
 extern void sift_pipe_batch_append_slot(SiftPipeBatch *b, TupleTableSlot *slot);
 extern void sift_pipe_batch_slot_at(const SiftPipeBatch *b, uint16 row, TupleTableSlot *slot);
-extern void sift_pipe_batch_filter_qual(SiftPipeBatch *b, ExprState *qual, ExprContext *ecxt, TupleTableSlot *slot);
-extern void sift_pipe_batch_compact(SiftPipeBatch *b);
 
 /* Unified puller (direct SiftBatch, SiftUnion over Append, or SlotToBatch adapter) */
 extern void sift_batch_puller_init(SiftBatchPuller *p, EState *estate, PlanState *ps, MemoryContext cx);
@@ -94,10 +92,7 @@ extern bool sift_batch_pull(SiftBatchPuller *p, SiftPipeBatch *out);
 extern void sift_batch_puller_reset(SiftBatchPuller *p);
 extern void sift_batch_puller_free(SiftBatchPuller *p);
 
-/* BatchToSlot emitter for PG parents consuming a SiftBatch operator */
-extern void sift_batch_emitter_init(SiftBatchEmitter *e, MemoryContext cx, TupleDesc desc);
 extern void sift_batch_emitter_reset(SiftBatchEmitter *e);
 extern void sift_batch_emitter_free(SiftBatchEmitter *e);
-extern TupleTableSlot *sift_batch_emitter_next(SiftBatchEmitter *e, SiftBatchNextFn next_fn, void *ctx, TupleTableSlot *out_slot);
 
 #endif							/* SIFT_AGG_JOIN_BATCH_PIPE_H */

@@ -36,9 +36,8 @@ typedef struct SiftAggScopeRoute
 extern void sift_agg_scope_route_attach(struct AggPlan *p);
 extern void sift_agg_scope_route_price(struct AggPlan *p, double input_rows);
 extern double sift_agg_scope_route_share_summary(const struct SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const Expr *keys, int member_col, double join_share);
-extern double sift_agg_scope_route_share(const struct SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share);
 extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
-/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share priced keeps every granule (NULL: it cuts them) */
+/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share_summary priced keeps every granule (NULL: it cuts them) */
 extern const char *sift_agg_scope_route_why(void);
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);

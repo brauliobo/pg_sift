@@ -28,8 +28,6 @@ extern bool sift_agg_cells_pgexpr_ok(const Node *e);
 extern bool sift_agg_cells_attr_input_ok(const SiftAggCol *k);
 extern bool sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 lookup_dims, uint32 *key_lookup_dims);
 extern bool sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_dims, uint32 *key_lookup_dims);
-extern bool sift_agg_shifted_month_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim,
-										 int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out);
 extern bool sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim,
 									  bool check_iv_bound, SiftMonthUnit *unit_out,
 									  int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out);

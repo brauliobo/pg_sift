@@ -52,20 +52,10 @@ sift_tlht_ext(const SiftTwoLevelHT *tl, const SiftAggSlot64 *slot)
 	return sift_ht_ext(&tl->buckets[sift_tlht_bucket_of(slot->hash64)], slot);
 }
 
-static inline const uint8 *
-sift_tlht_wide_key(const SiftTwoLevelHT *tl, const SiftAggSlot64 *slot, uint32 *len)
-{
-	if (!tl->two_level)
-		return sift_ht_wide_key(&tl->single, slot, len);
-	return sift_ht_wide_key(&tl->buckets[sift_tlht_bucket_of(slot->hash64)], slot, len);
-}
-
 extern void sift_tlht_init(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots);
 extern void sift_tlht_init_from_ht(SiftTwoLevelHT *tl, const SiftRadixShape *shape, SiftSaltedHT *src);
 extern void sift_tlht_convert(SiftTwoLevelHT *tl);
 extern SiftAggSlot64 *sift_tlht_upsert(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found);
-extern SiftAggSlot64 *sift_tlht_upsert_wide(SiftTwoLevelHT *tl, uint64 hash, const void *key, uint32 len,
-											uint64 nulls, bool *found);
 extern void sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys,
 								   uint32 n, SiftAggSlot64 **slots);
 /* Evict coldest buckets into sp until resident bytes <= target_bytes; returns buckets evicted */

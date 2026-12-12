@@ -411,12 +411,6 @@ sift_agg_join_empty_reads_paths_dims(PlannerInfo *root, const List *paths, Path 
 	return empty_reads_of(root, paths, partial != NULL ? list_make1(partial) : NIL, fact, elem_rels, false, false, none_rels_out, NULL);
 }
 
-SiftAggEmptyReads
-sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels)
-{
-	return sift_agg_join_empty_reads_paths_dims(root, paths, partial, fact, elem_rels, NULL);
-}
-
 uint32
 sift_agg_join_dim_null_skip_mask(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh)
 {

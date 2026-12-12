@@ -3,7 +3,7 @@
  * count(DISTINCT) scale with the workers because the merge is as parallel as the scan.
  *
  * Phase 1 (scan): every participant (the leader is 0, worker w is w + 1) claims morsels of granules, aggregates into a small local
- * table of SIFT_PAR_LOCAL_CAP slots that stays in its cache, and when it is full scatters its groups, by the radix bits of the hash
+ * table (SiftParCoord.local_cap slots) that stays in its cache, and when it is full scatters its groups, by the radix bits of the hash
  * kept in each slot, into the SIFT_RADIX_PARTS partitions: a record per group (its state) and a record per distinct value of a
  * count(DISTINCT), the pair partitioned with its group, so that one partition holds everything of the groups it owns. A partition
  * is a list of 64 KB chunks of the shared segment; a participant stages 8 KB per partition (64 partitions of it are 512 KB) and appends a block to the chunk list,
@@ -51,8 +51,6 @@
 /* a participant takes this many chunks of the pool at a time when the pool is at least this many times its participants, and one otherwise */
 #define SIFT_RADIX_CHUNK_BATCH	4
 #define SIFT_RADIX_BATCH_POOL	32
-/* slots of the local table of a participant: 4096 * 64 bytes = 256 KB */
-#define SIFT_PAR_LOCAL_CAP		4096
 /* the local table is also emptied when its count(DISTINCT) sets hold this many values */
 #define SIFT_PAR_LOCAL_DIST_MAX	65536
 /* A partition head packs the current chunk index and its reserved bytes. Chunks link to older heads. */

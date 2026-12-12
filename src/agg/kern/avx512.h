@@ -116,18 +116,6 @@ f8norm8(__m512d x)
 	return _mm512_mask_mov_pd(x, _mm512_cmp_pd_mask(x, x, _CMP_UNORD_Q), _mm512_castsi512_pd(SET64(AK_F8_NAN_BITS)));
 }
 
-/* The pairs (low, high) of 128-bit values of a and b: the lanes of both halves of a pair where a < b (high signed, then low unsigned) */
-K5 __mmask8
-lt128_8(__m512i a, __m512i b)
-{
-	const __mmask8 mu = _mm512_cmplt_epu64_mask(a, b),
-				ms = _mm512_cmplt_epi64_mask(a, b),
-				me = _mm512_cmpeq_epi64_mask(a, b),
-				lt = ((ms >> 1) & 0x55) | (((me >> 1) & 0x55) & (mu & 0x55));
-
-	return (__mmask8) (lt | (lt << 1));
-}
-
 /* The slots of the level that its other files define (declared for them and for the table) */
 #define AK_OTHER_AVX512(X) \
 	X(cmp_i32) X(cmp_i64) X(cmp_f64) X(cmp_i128) X(cmp2_i32) X(cmp2_i64) X(cmp2_f64) X(lut_u32) X(in_set_i64) X(cmp_strview_eq) \

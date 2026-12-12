@@ -161,8 +161,6 @@ extern bool sift_cte_series_multi_ok(const Query *rq, const List *values_lists, 
 									 const FuncExpr *fn, const RangeTblFunction *rtf, const Bitmapset *tracked);
 extern bool sift_cte_series_nonempty(const Query *q, const List *outer_queries);
 extern bool sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked);
-extern bool sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNumber attno,
-									 const Query *owner, const Query *body, const char *name);
 extern bool sift_cte_func_series_nonempty(const RangeTblFunction *rtf);
 extern bool sift_cte_col_reaches_rel_ex(const Query *q, const List *stack, Index varno, AttrNumber attno,
 										const List *parents_top_first, const Query *owner,

@@ -36,11 +36,9 @@ typedef struct SiftTDigest
 } SiftTDigest;
 
 extern void sift_tdigest_init(SiftTDigest *td, MemoryContext cxt, double compression);
-extern void sift_tdigest_reset(SiftTDigest *td);
 extern void sift_tdigest_free(SiftTDigest *td);
 
 extern void sift_tdigest_add(SiftTDigest *td, double x);
-extern void sift_tdigest_add_weighted(SiftTDigest *td, double x, double w);
 extern void sift_tdigest_add_batch_f64(SiftTDigest *td, const double *vals, const uint64 *valid, uint16 n);
 
 extern void sift_tdigest_compress(SiftTDigest *td);

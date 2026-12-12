@@ -520,8 +520,6 @@ typedef int (*SiftAggMemberVatt) (void *arg, const Expr *e, Oid *typid);
  * read for its truth alone is the conjunction of the tests of its leaves (agg/qual/contains.h)
  */
 extern Expr *sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
-/* sift_agg_json_vars of what the scan of an unnest reads of a document (SiftJsonbOps.unnest_keys): the tests of the presence of keys (`doc ? 'k'`, jsonb_exists and their NOT) and the members of maps (member) */
-extern Expr *sift_agg_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
 extern bool sift_agg_json_group(const SiftAggRel *rel, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out);
 /* The statement reads the type and the value of one key apart from the scan keys: PostgreSQL's own plan decides which values it reads */

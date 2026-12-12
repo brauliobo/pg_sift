@@ -291,15 +291,6 @@ sift_gspill_put_bucket_ht(SiftGroupSpill *sp, uint32 bucket, const SiftSaltedHT 
 }
 
 void
-sift_gspill_put_rec(SiftGroupSpill *sp, uint64 hash, const uint8 *rec, uint32 len)
-{
-	MemoryContext old = MemoryContextSwitchTo(sp->cxt);
-
-	set_put(&sp->top, hash, rec, len, &sp->bytes);
-	MemoryContextSwitchTo(old);
-}
-
-void
 sift_gspill_flush(SiftGroupSpill *sp)
 {
 	MemoryContext old = MemoryContextSwitchTo(sp->cxt);
@@ -312,14 +303,6 @@ uint32
 sift_gspill_nparts(const SiftGroupSpill *sp)
 {
 	return sp->top.nparts;
-}
-
-bool
-sift_gspill_has_bucket(const SiftGroupSpill *sp, uint32 bucket)
-{
-	const uint32 p = bucket & (sp->top.nparts - 1);
-
-	return sp->top.per_part ? sp->top.files[p] != NULL : (sp->top.tail_fn[p] >= 0 || sp->top.used[p] > 0);
 }
 
 static void

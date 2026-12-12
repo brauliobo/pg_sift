@@ -26,15 +26,6 @@ acc_nan_rows(const SiftVec *v, const uint64 *take, uint16 n_raw)
 	return n;
 }
 
-static inline void
-acc_merge_nan(const SiftAggCall *a, AggAcc *d, const AggAcc *s)
-{
-	if (a->kind == SAGG_COUNT_DISTINCT)
-		d->aux |= s->aux;
-	else
-		d->aux += s->aux;
-}
-
 /* the count COUNT and COUNT DISTINCT leave: the rows with a value, or the distinct ones, and the NaN rows */
 static inline int64
 acc_count(const SiftAggCall *a, const AggAcc *acc)

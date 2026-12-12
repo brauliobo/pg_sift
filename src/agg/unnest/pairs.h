@@ -103,7 +103,6 @@ extern SiftUnDeriveIns sift_un_emit_derive_ins(const SiftUnEmit *em);
 extern void sift_un_emit_gather_fact(const SiftUnEmit *em, const SiftVec *fact, uint32 m);
 extern void sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *elems, uint32 m);
 extern void sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
-extern void sift_un_emit_dist_cells(const SiftUnEmit *em, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m);
 extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
 extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
 

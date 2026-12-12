@@ -23,8 +23,6 @@ extern SiftAggTopKRun *sift_agg_topk_run_new(MemoryContext cx, const SiftAggSpec
 extern void sift_agg_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
 /* The same without finishing the heap, so that the groups of one more state can be offered; sift_agg_topk_run_finish then orders it */
 extern void sift_agg_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
-/* The tuples next gives (values and nulls of the whole tuple) in the same way */
-extern void sift_agg_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
 /* A row of a stream the caller builds (agg/topn/rows.h): offered by its sort values, then copied in when wants says so */
 extern bool sift_agg_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx);
 extern bool sift_agg_topk_run_wants_compare(SiftAggTopKRun *r, SiftTopKCompare compare, void *ctx);

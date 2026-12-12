@@ -69,12 +69,6 @@ sift_gpu_conn_resident(SiftGpuConn *c, uint64 tables, const SiftVkKey *keys, uin
 }
 
 SiftVkStatus
-sift_gpu_conn_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
-{
-	return SIFT_VK_FAIL;
-}
-
-SiftVkStatus
 sift_gpu_conn_run_stream(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpuResSink sink, void *arg)
 {
 	return SIFT_VK_FAIL;
@@ -896,19 +890,6 @@ static SiftVkStatus
 remote_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
 {
 	return remote_run_impl(c, job, res, NULL, NULL);
-}
-
-SiftVkStatus
-sift_gpu_conn_run(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res)
-{
-	SiftVkStatus st;
-
-	if (c->shm != NULL)
-		return remote_run(c, job, res);
-	st = sift_vk_run(c->vk, job, query_cancelled, res);
-	if (st == SIFT_VK_CANCELLED)
-		CHECK_FOR_INTERRUPTS();
-	return st;
 }
 
 SiftVkStatus

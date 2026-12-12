@@ -47,7 +47,6 @@
 enum
 {
 	PRIV_INTS = 0,				/* the oid of the source, rti, mode, run condition function (-1: none), range frame, how the partitions are made (WIN_EXACT, WIN_PARTSORT, WIN_REGROUP), the source is a sift_table, frame bits, then per order key desc | nulls_first << 1 */
-	PRIV_TLIST = 1,				/* the scan tlist: sift_agg_plan_scan reads it from here */
 	PRIV_PART = 2,
 	PRIV_ORD = 3,
 	PRIV_FUNCS = 4,

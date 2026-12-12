@@ -22,7 +22,6 @@
 #define SIFT_VK_J_NAGGS			3u
 #define SIFT_VK_J_NKEYS			4u
 #define SIFT_VK_J_WHERE			5u
-#define SIFT_VK_J_GRAN0			6u
 #define SIFT_VK_J_FLAGS			7u
 #define SIFT_VK_J_GT			8u
 #define SIFT_VK_J_DT			9u
@@ -68,7 +67,6 @@
 
 /* a decode job: 16 words */
 #define SIFT_VK_DJ_WORDS		16u
-#define SIFT_VK_DEC_WG			64u
 #define SIFT_VK_DEC_SLOTS		10u
 #define SIFT_VK_DEC_WRAP_BYTES	262144u
 /* MEM[MEM-VK-04]: decode scratch of one workgroup (896KiB; DEC_WGS of them in a slot work buffer) */

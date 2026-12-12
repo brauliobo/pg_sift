@@ -977,20 +977,3 @@ sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, con
 	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno, unused_left_dim,
 						  allow_vqual, allow_month, true, spine_cell_keys, spine_join_keys, NULL, &out->base, out);
 }
-
-bool
-sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-						   const List *sub_tlist, const List *inner_tlist, int id_attno,
-						   bool allow_vqual, bool allow_month, int *month_key_idx_out, SiftTwoCellsPlan *out)
-{
-	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno, -1,
-						  allow_vqual, allow_month, false, NIL, NIL, month_key_idx_out, out, NULL);
-}
-
-bool
-sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-						const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out)
-{
-	return sift_agg_two_cells_plan_f2(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno,
-									  false, false, NULL, out);
-}

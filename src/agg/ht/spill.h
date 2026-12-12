@@ -19,7 +19,6 @@
 #define SIFT_SPILL_STAGE_BYTES	(8 * 1024)	/* max per-bucket staging buffer before chunk write */
 #define SIFT_SPILL_MAX_DEPTH	8
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
-#define SIFT_SPILL_SOFT_PERCENT	80		/* of its memory a table spills cold buckets */
 
 typedef struct SiftGroupSpill SiftGroupSpill;
 
@@ -30,13 +29,10 @@ extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffe
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
 /* Flush a single pre-partitioned bucket table (bucket 0..255) into sp */
 extern void sift_gspill_put_bucket_ht(SiftGroupSpill *sp, uint32 bucket, const SiftSaltedHT *ht);
-/* Put one pre-encoded record directly into sp (routed by hash) */
-extern void sift_gspill_put_rec(SiftGroupSpill *sp, uint64 hash, const uint8 *rec, uint32 len);
 extern void sift_gspill_flush(SiftGroupSpill *sp);
 
 /* Bucket inspection for two-level combining cache */
 extern uint32 sift_gspill_nparts(const SiftGroupSpill *sp);
-extern bool sift_gspill_has_bucket(const SiftGroupSpill *sp, uint32 bucket);
 
 /*
  * Pull iterator: merges each non-empty bucket into a table of its own, bounded by budget.

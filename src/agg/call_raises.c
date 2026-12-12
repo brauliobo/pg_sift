@@ -860,12 +860,6 @@ agg_builtin_call_raises_queries(const char *name, const char *src, List *args, O
 	return raises;
 }
 
-bool
-agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable)
-{
-	return agg_builtin_call_raises_queries(name, src, args, result, inputcollid, quals, rtable, NIL, false);
-}
-
 int
 agg_ext_call_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool fixed_args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {

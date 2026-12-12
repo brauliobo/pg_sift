@@ -202,17 +202,3 @@ sift_agg_elem_late(const SiftAggXElem *e, int slot)
 	return e->col_leaf[slot] != SIFT_AGG_ORD_LEAF &&
 		(e->fn >= SAGG_E_EACH ? slot == 1 && e->vread != SAGG_V_RAW : e->fn == SAGG_E_MEMBERS && e->col_type[slot] != TEXTOID);
 }
-
-Datum
-sift_agg_member_text(Datum elem, text *name, bool *isnull)
-{
-	LOCAL_FCINFO(fcinfo, 2);
-	Datum		d;
-
-	InitFunctionCallInfoData(*fcinfo, NULL, 2, InvalidOid, NULL, NULL);
-	fcinfo->args[0] = (NullableDatum) {elem, false};
-	fcinfo->args[1] = (NullableDatum) {PointerGetDatum(name), false};
-	d = jsonb_object_field_text(fcinfo);
-	*isnull = fcinfo->isnull;
-	return d;
-}

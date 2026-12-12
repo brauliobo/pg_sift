@@ -8,7 +8,7 @@
  *     spec            = the packed SiftAggSpec of the outer aggregate: its columns are the inputs (attno i + 1 is input i)
  *     inputs          = the expression of each input over the columns of the FROM item, evaluated for every cell (the Vars name the FROM item; the executor reads them off the cell),
  *                       and over the columns of the spine's tuple (OUTER_VAR)
- *     labels          = TWOL_N String nodes for EXPLAIN
+ *     labels          = a String node for each TWOL_* list, for EXPLAIN
  *     sort            = NIL, or the groups leave in the order of the GROUP BY: of each key its column of the group tuple, sort operator, collation and nulls_first
  *     dims            = NIL, or list_make2(dims_list, post_quals), where each item in dims_list is:
  *                       list_make4(makeInteger(kind), cell_keys, spine_keys, list_make4(ops, colls, null_safe, match_quals))
@@ -32,8 +32,7 @@ typedef enum TwoLabel
 {
 	TWOL_KEYS,					/* the outer keys, in the terms of the first arm */
 	TWOL_CELLS,					/* the group expressions of the arms that are neither the row id nor an outer key: the keys of the cells */
-	TWOL_AGGS,					/* the outer aggregates, by what they read of a cell */
-	TWOL_N
+	TWOL_AGGS					/* the outer aggregates, by what they read of a cell */
 } TwoLabel;
 
 #endif							/* SIFT_AGG_TWO_INT_H */

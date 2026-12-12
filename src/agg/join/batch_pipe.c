@@ -327,86 +327,6 @@ sift_pipe_batch_slot_at(const SiftPipeBatch *b, uint16 row, TupleTableSlot *slot
 	ExecStoreVirtualTuple(slot);
 }
 
-void
-sift_pipe_batch_filter_qual(SiftPipeBatch *b, ExprState *qual, ExprContext *ecxt, TupleTableSlot *slot)
-{
-	SiftBatchIter it;
-	uint32		row;
-	uint16		kept = 0;
-
-	if (qual == NULL || b->sel->n_active == 0)
-		return;
-	sift_batch_iter_init(&it, b->sel);
-	while (sift_batch_iter_next(&it, &row))
-	{
-		MemoryContext old;
-		bool		ok;
-
-		ResetExprContext(ecxt);
-		old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
-		sift_pipe_batch_slot_at(b, (uint16) row, slot);
-		ecxt->ecxt_scantuple = slot;
-		ok = ExecQual(qual, ecxt);
-		MemoryContextSwitchTo(old);
-		if (ok)
-			kept++;
-		else
-			b->sel->mask[row >> 6] &= ~(UINT64CONST(1) << (row & 63));
-	}
-	b->sel->n_active = kept;
-	b->sel->all_active = (kept == b->sel->n_raw);
-	b->sel->has_sel = false;
-}
-
-void
-sift_pipe_batch_compact(SiftPipeBatch *b)
-{
-	SiftBatchIter it;
-	uint32		row;
-	uint16		out = 0;
-
-	if (b->sel->all_active)
-		return;
-	sift_batch_iter_init(&it, b->sel);
-	while (sift_batch_iter_next(&it, &row))
-	{
-		if (out != row)
-		{
-			for (int c = 0; c < b->ncols; c++)
-			{
-				const bool	valid = sift_vec_valid_at(&b->col[c], row);
-				const size_t csz = sift_vec_cell_size(b->col[c].type);
-				uint64	   *vm = b->col[c].valid;
-
-				if (valid)
-				{
-					memcpy((char *) b->data[c] + (Size) out * csz, (const char *) b->data[c] + (Size) row * csz, csz);
-					vm[out >> 6] |= UINT64CONST(1) << (out & 63);
-				}
-				else
-					vm[out >> 6] &= ~(UINT64CONST(1) << (out & 63));
-			}
-		}
-		out++;
-	}
-	b->nrows = out;
-	memset(b->sel->mask, 0, sizeof(b->sel->mask));
-	for (uint16 i = 0; i < out; i++)
-		b->sel->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
-	/* clear stale validity bits >= out */
-	for (int c = 0; c < b->ncols; c++)
-	{
-		uint64	   *vm = b->col[c].valid;
-		const uint32 w0 = out >> 6;
-
-		if (out & 63)
-			vm[w0] &= (UINT64CONST(1) << (out & 63)) - 1;
-		for (uint32 w = w0 + ((out & 63) != 0); w < SIFT_VEC_WORDS; w++)
-			vm[w] = 0;
-	}
-	sift_pipe_batch_finalize(b);
-}
-
 /* ---- SiftBatchPuller (direct producer, SiftUnion Append streamer, or SlotToBatch) ---- */
 
 void
@@ -521,14 +441,6 @@ sift_batch_puller_free(SiftBatchPuller *p)
 /* ---- SiftBatchEmitter (BatchToSlot) ---- */
 
 void
-sift_batch_emitter_init(SiftBatchEmitter *e, MemoryContext cx, TupleDesc desc)
-{
-	memset(e, 0, sizeof(*e));
-	sift_pipe_batch_init(&e->batch, cx, desc);
-	e->initialized = true;
-}
-
-void
 sift_batch_emitter_reset(SiftBatchEmitter *e)
 {
 	e->pos = 0;
@@ -543,30 +455,4 @@ sift_batch_emitter_free(SiftBatchEmitter *e)
 	if (e->initialized)
 		sift_pipe_batch_free(&e->batch);
 	memset(e, 0, sizeof(*e));
-}
-
-TupleTableSlot *
-sift_batch_emitter_next(SiftBatchEmitter *e, SiftBatchNextFn next_fn, void *ctx, TupleTableSlot *out_slot)
-{
-	for (;;)
-	{
-		if (!e->have_batch)
-		{
-			if (!next_fn(ctx, &e->batch))
-				return NULL;
-			e->have_batch = true;
-			e->pos = 0;
-		}
-		while (e->pos < e->batch.nrows)
-		{
-			const uint16 r = e->pos++;
-
-			if (e->batch.sel->all_active || ((e->batch.sel->mask[r >> 6] >> (r & 63)) & 1))
-			{
-				sift_pipe_batch_slot_at(&e->batch, r, out_slot);
-				return out_slot;
-			}
-		}
-		e->have_batch = false;
-	}
 }

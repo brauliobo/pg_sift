@@ -328,7 +328,6 @@ extern const Node *sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind);
 /* window.c: time window predicates and date_trunc('month', ...) group expressions */
 extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);
 extern bool sift_agg_scope_month_group(ScopePlan *p, Node *g);
-extern const Node *sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
 extern bool sift_agg_plain_table(const RangeTblEntry *rte);

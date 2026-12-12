@@ -36,8 +36,6 @@ typedef enum SiftCmpOp
 	SCMP_GE = 5
 } SiftCmpOp;
 
-/* the most values of an in_set_i64 set that the kernels keep in registers; a longer set is still exact */
-#define SIFT_AK_SET_REGS	16
 /* the readable bytes after the last entry of a lut_u32 table */
 #define SIFT_AK_LUT_PAD	4
 
@@ -64,7 +62,7 @@ typedef struct SiftAggKernels
 	void		(*cmp2_f64) (uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op);
 	/* bit i = (uint32) (v[i] - base) < nlut && lut[v[i] - base] != 0; lut has SIFT_AK_LUT_PAD readable bytes after its last entry */
 	void		(*lut_u32) (uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut);
-	/* bit i = v[i] equals one of set[0..nset); the kernels keep up to SIFT_AK_SET_REGS values in registers */
+	/* bit i = v[i] equals one of set[0..nset); a short set is kept in registers, a longer one is still exact */
 	void		(*in_set_i64) (uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset);
 	/*
 	 * bit i = row i is valid (a bitmap, NULL = all valid) and the string v[i] equals target: the same length and bytes (views of more than 12 bytes hold a pointer,

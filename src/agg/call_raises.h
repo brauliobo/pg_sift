@@ -9,11 +9,6 @@
 #include "nodes/pathnodes.h"
 #include "nodes/primnodes.h"
 
-/*
- * The builtin function of pg_proc name and C symbol src raises for some values of args: a quals of the conditions of the rows (over the columns of rtable) bound an integer overflow;
- * a range or multirange of a user's type as an argument or the result raises through its subtype's comparison; a match of a constant pattern under inputcollid raises for none
- */
-extern bool agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable);
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 /* -1 if fid is not a handled extension function, 0 if safe, 1 if it may raise */
 extern int	agg_ext_call_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool fixed_args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);

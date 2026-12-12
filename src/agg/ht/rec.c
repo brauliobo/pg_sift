@@ -161,23 +161,6 @@ sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *sh, SiftRecBuf *
 		flush_slot(ht, sh, s, buf, put, arg, &recs);
 }
 
-void
-sift_rec_flush_ht_mask(const SiftSaltedHT *ht, const SiftRadixShape *sh, SiftRecBuf *buf,
-					   const uint64 bucket_mask[4], SiftRecPut put, void *arg)
-{
-	SiftAggSlot64 *s;
-	uint32		recs = 0;
-
-	Assert(sh->flush == NULL);
-	SIFT_HT_FOREACH(ht, s)
-	{
-		const uint32 b = SIFT_HASH_RADIX(s->hash64, 8);
-
-		if (((bucket_mask[b >> 6] >> (b & 63)) & 1) != 0)
-			flush_slot(ht, sh, s, buf, put, arg, &recs);
-	}
-}
-
 static SiftAggSlot64 *
 merge_group(SiftRecMerge *m, uint64 hash, const SiftInlineKey16 *key, const uint8 *kbytes, uint32 klen)
 {

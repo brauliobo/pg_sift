@@ -234,13 +234,6 @@ sift_cte_col_reaches_rel_ex(const Query *q, const List *stack, Index varno, Attr
 	return col_reaches_rel_walk(q, stack, varno, attno, &cx, hop);
 }
 
-bool
-sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNumber attno,
-						 const Query *owner, const Query *body, const char *name)
-{
-	return sift_cte_col_reaches_rel_ex(q, stack, varno, attno, NIL, owner, body, name, NIL, varno, NULL, 0, false, false, 0);
-}
-
 typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth; bool plain_cols; bool ok; } RemapReaderCx;
 
 static bool

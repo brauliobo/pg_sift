@@ -114,7 +114,6 @@ SIFT_META_INLINE_MAX_PARTS	the parts of a partition that its manifest entry keep
 SIFT_TRIGRAM_MAX_BLOCKS	the most blocks of the substring filter of one granule: a size bound of a summary, a granule that needs more keeps none and is read
 SIFT_ALP_RD_MAX_LEFT	the widest left part (bits) of a split of a double in the ALP RD coding of a granule: a property of the coding, the values read back are the same
 SIFT_MAX_PART_LEVEL	the levels of the parts of a partition above level 0 (col/f2/compact/compact.h): a compaction policy, no part is rewritten past it and the rows are the same
-SIFT_VSTR_MAX_STEPS	array size of the steps of one text program: held by an assertion where a step is added
 AK_GID_MAX_NOSEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 BIAS_LIMIT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 DIST_MAX_CHUNK	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows

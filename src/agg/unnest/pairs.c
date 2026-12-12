@@ -544,12 +544,6 @@ sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, 
 	emit_cells_common(em, ev, keep, acc, 0, NULL, m);
 }
 
-void
-sift_un_emit_dist_cells(const SiftUnEmit *em, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m)
-{
-	emit_cells_common(em, ev, keep, NULL, agg, dist_arg, m);
-}
-
 typedef struct GatedPair
 {
 	const SiftUnEmit *em;

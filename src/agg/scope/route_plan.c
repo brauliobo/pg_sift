@@ -33,7 +33,7 @@
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
 #define ROUTE_SHARE_MAX		0.60
 
-/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share priced keeps every granule (NULL: it cuts them) */
+/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share_summary priced keeps every granule (NULL: it cuts them) */
 static const char *route_why;
 
 /* dimension xd of the join keeps only the fact rows whose key k, a column of the index, has a row of it */
@@ -192,12 +192,6 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 		return share;
 	}
 	return join_share > 0.0 ? card_route_share(v, indexoid, member_col, join_share) : 1.0;
-}
-
-double
-sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const Expr *keys, int member_col, double join_share)
-{
-	return sift_agg_scope_route_share_summary(ops, indexoid, InvalidOid, ord, keys, member_col, join_share);
 }
 
 double

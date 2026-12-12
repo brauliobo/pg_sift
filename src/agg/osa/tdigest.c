@@ -90,19 +90,6 @@ sift_tdigest_init(SiftTDigest *td, MemoryContext cxt, double compression)
 }
 
 void
-sift_tdigest_reset(SiftTDigest *td)
-{
-	td->total_weight = 0.0;
-	td->min_val = INFINITY;
-	td->max_val = -INFINITY;
-	td->neg_inf_count = 0;
-	td->pos_inf_count = 0;
-	td->nan_count = 0;
-	td->ncents = 0;
-	td->nbuf = 0;
-}
-
-void
 sift_tdigest_free(SiftTDigest *td)
 {
 	if (td->cents != NULL)
@@ -226,29 +213,6 @@ sift_tdigest_add(SiftTDigest *td, double x)
 		td->min_val = x;
 	if (x > td->max_val)
 		td->max_val = x;
-}
-
-void
-sift_tdigest_add_weighted(SiftTDigest *td, double x, double w)
-{
-	if (w <= 0.0)
-		return;
-	if (add_special(td, x, (uint64) llround(w)))
-		return;
-	if (w == 1.0)
-	{
-		sift_tdigest_add(td, x);
-		return;
-	}
-	ensure_cents(td, td->ncents + 1);
-	td->cents[td->ncents++] = (SiftTDigestCentroid) {.mean = x,.weight = w};
-	td->total_weight += w;
-	if (x < td->min_val)
-		td->min_val = x;
-	if (x > td->max_val)
-		td->max_val = x;
-	if (td->ncents > (uint32) (td->compression * 3.0))
-		sift_tdigest_compress(td);
 }
 
 void

@@ -184,21 +184,6 @@ offer_whole(SiftAggTopKRun *r, Datum *values, bool *isnull, ExprState *qual, Exp
 		r->refused++;
 }
 
-void
-sift_agg_topk_run_stream(SiftAggTopKRun *r, bool (*next) (void *arg, Datum *values, bool *isnull), void *arg, ExprState *qual, ExprContext *ec, TupleTableSlot *slot)
-{
-	MemoryContext old = MemoryContextSwitchTo(r->tmp);
-
-	while (next(arg, r->values, r->isnull))
-	{
-		offer_whole(r, r->values, r->isnull, qual, ec, slot);
-		tmp_release(r);
-	}
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(r->tmp);
-	sift_gtopk_finish(r->heap);
-}
-
 /* The count a group must beat to enter a heap that is full and sorted by that count alone: a group that only ties it never enters */
 typedef struct CountBar
 {

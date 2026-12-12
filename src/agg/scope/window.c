@@ -168,12 +168,6 @@ sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_o
 	return NULL;
 }
 
-const Node *
-sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
-{
-	return sift_agg_strip_period_interval(e, NULL, iv_out, NULL, NULL, shifted);
-}
-
 ScopeTimeGrain
 sift_agg_scope_expr_grain(const Node *e)
 {

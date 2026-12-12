@@ -109,7 +109,6 @@ extern bool sift_agg_elem_null_cast_raises(const SiftAggXElem *e, int c);
 extern Oid	sift_agg_elem_read_type(const SiftAggXElem *e, int c);
 /* Element column c of n elements as the statement reads it (type): the values decoded, or, for a column read for its NULLs only, empty texts (in cx) with the validity of its leaf */
 extern SiftVec sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx);
-extern Datum sift_agg_member_text(Datum elem, text *name, bool *isnull);
 /* agg/unnest/table_elems.c: the elements of rte over a column of the sift_table of p that no declared leaves hold, which the scan takes apart from each row; elem_type: a column of them may have the type t */
 extern bool sift_agg_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names);
 extern bool sift_agg_table_elem_type(Oid t);

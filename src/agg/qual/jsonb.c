@@ -836,14 +836,6 @@ sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth
 	return (Expr *) vars_mutator((Node *) e, &ctx);
 }
 
-Expr *
-sift_agg_json_unnest_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg)
-{
-	VarsCtx		ctx = {rel, values, truth, member, arg, true};
-
-	return (Expr *) vars_mutator((Node *) e, &ctx);
-}
-
 bool
 sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out)
 {

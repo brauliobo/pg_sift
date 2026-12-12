@@ -17,8 +17,6 @@
 #define SIFT_VEC_PAD		64
 /* a selection vector is written in groups of 8 indexes: its buffer has this many entries past SIFT_VEC_LEN */
 #define SIFT_SEL_SLACK		8
-/* the batch is kept as a bitmap while at least n_raw / SIFT_SEL_DENSE_DIV rows are active, then as a selection vector */
-#define SIFT_SEL_DENSE_DIV	4
 
 /* The physical element type of a decoded chunk (the logical type of a leaf is col/api/leaf.h SiftColType) */
 typedef enum SiftVecType
@@ -109,14 +107,6 @@ _Static_assert(sizeof(SiftUuid16) == 16, "SiftUuid16 is 16 bytes");
 _Static_assert(sizeof(SiftInterval16) == 16, "SiftInterval16 is 16 bytes");
 _Static_assert(sizeof(SiftStrView) == 16, "SiftStrView is 16 bytes");
 
-/* The fixed scale and width of a NUMERIC column chunk; has_special: the chunk has rows in its exception stream (NaN, +-Infinity, more than 38 digits) */
-typedef struct SiftNumMeta
-{
-	int16		scale;
-	uint8		precision;
-	bool		has_special;
-} SiftNumMeta;
-
 /*
  * One column of up to SIFT_VEC_LEN rows. dense: the active rows are [0, len) and sel is NULL; else they are sel[0..len-1], strictly increasing uint16.
  * all_valid: valid is NULL and no active row is NULL; else valid is SIFT_VEC_WORDS words (bit set = not NULL, bits >= the row count zero).
@@ -160,8 +150,7 @@ typedef enum SiftVariantKind
 {
 	SVAR_JSONB_SCALAR,			/* a scalar of another type than the path's: a string in an int64 path */
 	SVAR_NUM_SPECIAL,			/* NaN, +-Infinity or a numeric of more than 38 digits */
-	SVAR_JSONB_DOC,				/* an object or array where a scalar was expected */
-	SVAR_CAST_ERROR				/* a value whose cast raises if the row survives the predicates */
+	SVAR_JSONB_DOC				/* an object or array where a scalar was expected */
 } SiftVariantKind;
 
 /* One exception of a granule, sorted by row_idx; the payload of entry i is payload_buf[entries[i].payload_off, entries[i + 1].payload_off) */

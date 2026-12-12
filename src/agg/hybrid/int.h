@@ -50,8 +50,7 @@ typedef enum SiftHybridPriv
 	SIFT_HYBP_TIES,				/* the consumer is an incremental sort under a LIMIT of K rows (set once the plan is finished, planner_ties.c): A hands out the group tied with the K-th */
 	SIFT_HYBP_COVERED,			/* the store holds every column the query reads */
 	SIFT_HYBP_RESIDUAL,			/* a qual the store does not decide: no LIMIT is pushed into the ranked search */
-	SIFT_HYBP_NQUERIES,			/* number of ANDed @@> query expressions at the head of custom_exprs (default 1) */
-	SIFT_NHYBP
+	SIFT_HYBP_NQUERIES			/* number of ANDed @@> query expressions at the head of custom_exprs (default 1) */
 } SiftHybridPriv;
 
 /* The matches of an unranked iteration of a text plan as keys, in heap order: a SiftHybridHitFn (hybrid.h) over a SiftMatchKeys that sift_iter_begin filled in */

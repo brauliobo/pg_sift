@@ -122,32 +122,6 @@ sift_tlht_upsert(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bo
 	}
 }
 
-SiftAggSlot64 *
-sift_tlht_upsert_wide(SiftTwoLevelHT *tl, uint64 hash, const void *key, uint32 len,
-					  uint64 nulls, bool *found)
-{
-	if (!tl->two_level && tl->single.count >= SIFT_TWOLEVEL_THRESHOLD)
-		sift_tlht_convert(tl);
-	if (!tl->two_level)
-	{
-		SiftAggSlot64 *s = sift_ht_upsert_wide(&tl->single, hash, key, len, nulls, found);
-
-		if (!*found)
-			tl->count++;
-		return s;
-	}
-	{
-		const uint32 b = sift_tlht_bucket_of(hash);
-		SiftSaltedHT *bht = ensure_bucket(tl, b, SIFT_HT_MIN_SLOTS);
-		SiftAggSlot64 *s = sift_ht_upsert_wide(bht, hash, key, len, nulls, found);
-
-		tl->bucket_epoch[b] = ++tl->epoch;
-		if (!*found)
-			tl->count++;
-		return s;
-	}
-}
-
 void
 sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys,
 					   uint32 n, SiftAggSlot64 **slots)

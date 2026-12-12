@@ -440,7 +440,7 @@ planned_constant(const RaiseCall *c, const RaiseWalk *w)
 }
 
 /*
- * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin of agg_builtin_call_raises; none
+ * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin of agg_builtin_call_raises_queries; none
  * of constants it computes when it plans the query
  */
 static bool

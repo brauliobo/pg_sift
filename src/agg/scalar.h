@@ -17,31 +17,13 @@ sift_f8_eq(double a, double b)
 }
 
 static inline int
-sift_cmp_f8(const void *a, const void *b)
-{
-	return sift_f8_cmp(*(const double *) a, *(const double *) b);
-}
-
-static inline int
 sift_i32_cmp(int32_t a, int32_t b)
 {
 	return SIFT_CMP3(a, b);
 }
 
 static inline int
-sift_u32_cmp(uint32_t a, uint32_t b)
-{
-	return SIFT_CMP3(a, b);
-}
-
-static inline int
 sift_i64_cmp(int64_t a, int64_t b)
-{
-	return SIFT_CMP3(a, b);
-}
-
-static inline int
-sift_u64_cmp(uint64_t a, uint64_t b)
 {
 	return SIFT_CMP3(a, b);
 }
