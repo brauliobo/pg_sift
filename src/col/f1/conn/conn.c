@@ -827,19 +827,7 @@ changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot
 bool
 sift_conn_has(const SiftConnKeys *k, int64 key)
 {
-	uint32		lo = 0,
-				hi = k->n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (k->keys[mid] < key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < k->n && k->keys[lo] == key;
+	return sift_set_meets_i64(k->keys, k->n, key, key);
 }
 
 void

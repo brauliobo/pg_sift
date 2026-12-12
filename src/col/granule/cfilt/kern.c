@@ -52,22 +52,7 @@ sift_cf_test_value(const SiftCfTest *t, int64 v)
 			in = t->lo <= t->hi && (uint64) v - (uint64) t->lo <= (uint64) t->hi - (uint64) t->lo;
 			return (t->kind == SIFT_CFT_RANGE) == in;
 		default:
-			{
-				uint32		lo = 0,
-							hi = t->nset;
-
-				while (lo < hi)
-				{
-					uint32		mid = lo + (hi - lo) / 2;
-
-					if (t->set[mid] < v)
-						lo = mid + 1;
-					else
-						hi = mid;
-				}
-				in = lo < t->nset && t->set[lo] == v;
-				return (t->kind == SIFT_CFT_SET) == in;
-			}
+			return (t->kind == SIFT_CFT_SET) == sift_set_meets_i64(t->set, t->nset, v, v);
 	}
 }
 

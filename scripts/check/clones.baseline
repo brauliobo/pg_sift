@@ -161,7 +161,7 @@ src/col/f1/amscan/ordpath.c	20
 src/col/f1/amscan/ranges.c	18
 src/col/f1/batch/batch.c	80
 src/col/f1/batch/unit.c	11
-src/col/f1/conn/conn.c	38
+src/col/f1/conn/conn.c	27
 src/col/f1/conn/decl.c	48
 src/col/f1/conn/keys.c	15
 src/col/f1/delta.c	48
@@ -379,7 +379,6 @@ src/col/f2/uniq/slab.c	65
 src/col/f2/view.c	12
 src/col/f2/write.c	24
 src/col/f2/zone_test.c	8
-src/col/granule/cfilt/kern.c	9
 src/col/granule/cfilt/simd_neon.c	78
 src/col/granule/cfilt/simd_x86.c	67
 src/col/granule/enc_str.c	14
@@ -435,7 +434,6 @@ src/core/shm/lease.c	9
 src/core/shm/manifest.c	10
 src/core/shm/manifest_test.c	9
 src/core/shm/tid_dyn.c	28
-src/core/sortruns.c	11
 src/core/store/table_qual.c	9
 src/core/tidbridge.c	41
 src/table/am.c	8

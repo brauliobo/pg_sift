@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "core/cmp.h"
 #include "core/sortruns.h"
 #include "core/test_phase.h"
 
@@ -229,15 +230,7 @@ run_start_block(const SiftSortRun *r, uint64 lo)
 	uint32		l = 0,
 				h = r->nblocks;
 
-	while (l < h)
-	{
-		uint32		mid = l + (h - l) / 2;
-
-		if (r->fence[mid] < lo)
-			l = mid + 1;
-		else
-			h = mid;
-	}
+	SIFT_BISECT(uint32, mid, l, h, r->fence[mid] < lo);
 	return l > 0 ? l - 1 : 0;
 }
 
