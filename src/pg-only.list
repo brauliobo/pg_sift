@@ -1456,6 +1456,8 @@ core/phase_test.c
 core/progress.c
 core/progress.h
 core/progress_internal.h
+core/progress_publish.bounds.def
+core/progress_read.bounds.def
 core/progress_sql.c
 core/quarantine/flags.c
 core/quarantine/flags.h

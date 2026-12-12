@@ -51,3 +51,5 @@ col/f2/shrink_preflight
 col/conn/coexist
 col/scope/journal_edges
 table/f2/col_delta_dir_dropsnap
+core/limits_registry
+core/resource_usage
