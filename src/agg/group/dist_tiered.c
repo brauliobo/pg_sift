@@ -8,6 +8,7 @@
 
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
+#include "core/limits.h"
 
 #define FUSED_TILE_LEN		256
 
@@ -120,8 +121,9 @@ avail_dist_budget(const SiftAggGroup *g, uint64 self_bytes)
 {
 	const uint64 live = group_dist_live_bytes(g);
 	const uint64 other = live > self_bytes ? live - self_bytes : 0;
+	const uint64 avail = g->dist_budget > other ? g->dist_budget - other : 0;
 
-	return g->dist_budget > other ? g->dist_budget - other : 0;
+	return Min(avail, (uint64) sift_limit_or(dist_bucket_bytes, avail));
 }
 
 /* the pairs of fused group f go to the exact set: it outgrew its budget, or the table of the set spilled */
@@ -215,6 +217,7 @@ tiered_flush_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 	{
 		FlushGflatCtx fctx = {g, set, slot, &k, group_dist_slots_by_gid(&set->ht)};
 
+		sift_du64g_set_budget(set->dstate.gflat[slot], sift_du64g_bytes(set->dstate.gflat[slot]));
 		sift_du64g_pairs(set->dstate.gflat[slot], flush_gflat_cb, &fctx);
 		pfree(fctx.by_gid);
 		group_dist_note_peak(g);
@@ -335,6 +338,7 @@ fused_flush_to_dist(SiftAggGroup *g, AggSet *set, int f)
 	sift_dkey_init(&k, g->cx);
 	if (set->nk > 0)
 		ctx.by_gid = group_dist_slots_by_gid(&set->ht);
+	sift_fused_set_budget(fd, sift_fused_bytes(fd));
 	sift_fused_each(fd, fused_flush_cb, &ctx);
 	if (ctx.by_gid != NULL)
 		pfree(ctx.by_gid);
@@ -611,6 +615,7 @@ group_dist_gflat_emit(SiftAggGroup *g, AggSet *set, int k, const SiftAggSlot64 *
 	if (set->ht.inline_ext && *by_gid == NULL)
 		*by_gid = group_dist_slots_by_gid(&set->ht);
 	ctx.by_gid = *by_gid;
+	sift_du64g_set_budget(set->dstate.gflat[k], avail_dist_budget(g, sift_du64g_bytes(set->dstate.gflat[k])));
 	sift_du64g_groups(set->dstate.gflat[k], tier3_emit_cb, &ctx);
 	group_dist_note_peak(g);
 	sift_du64g_free(set->dstate.gflat[k]);
@@ -661,6 +666,7 @@ group_dist_tiered_finish(SiftAggGroup *g, AggSet *set)
 		if (set->nk > 0 && set->ht.inline_ext && by_gid == NULL)
 			by_gid = group_dist_slots_by_gid(&set->ht);
 		ctx.by_gid = by_gid;
+		sift_fused_set_budget(set->dstate.fused[f], avail_dist_budget(g, sift_fused_bytes(set->dstate.fused[f])));
 		sift_fused_each(set->dstate.fused[f], fused_finish_cb, &ctx);
 		group_dist_note_peak(g);
 		sift_fused_free(set->dstate.fused[f]);

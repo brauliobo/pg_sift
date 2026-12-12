@@ -8,15 +8,12 @@
 #include "utils/memutils.h"
 
 #include "agg/distinct/fused.h"
+#include "core/limits.h"
 
 #define FUSED_FIRST_CAP		64
 #define FUSED_TILE			256
 #define FUSED_AHEAD			32
-#define FUSED_BUCKET_BITS	6
-#define FUSED_BUCKETS		(1 << FUSED_BUCKET_BITS)
 #define FUSED_RADIX_CAP		(UINT64CONST(1) << 16)
-#define FUSED_DEDUP_SHIFT	1
-#define FUSED_BUCKET_FIRST	256
 
 typedef struct SiftFusedEntry
 {
@@ -26,37 +23,15 @@ typedef struct SiftFusedEntry
 	uint32		h32;
 } SiftFusedEntry;
 
-typedef struct FusedBucket
-{
-	SiftFusedEntry *p;
-	uint32		n;
-	uint32		cap;
-} FusedBucket;
-
-struct SiftFusedDistinct
-{
-	MemoryContext cx;
-	uint64		budget;
-	SiftFusedEntry *tab;
-	uint64		cap;
-	uint64		count;
-	uint64		radix_cap;
-	FusedBucket *bk;
-	uint64		kept;
-	uint64		fresh;
-	uint64		bk_bytes;
-	SiftFusedEntry *scratch;
-	uint64		scratch_cap;
-};
+typedef SiftFusedEntry DuPair;
+#define DU_SET SiftFusedDistinct
+#define DU_MASKED
+#include "agg/distinct/buckets.h"
 
 uint64
 sift_fused_bytes(const SiftFusedDistinct *f)
 {
-	const uint64 scratch = f->scratch_cap * sizeof(SiftFusedEntry);
-
-	if (f->bk != NULL)
-		return scratch + f->bk_bytes;
-	return f->cap * sizeof(SiftFusedEntry);
+	return bucket_bytes(f);
 }
 
 SiftFusedDistinct *
@@ -75,7 +50,7 @@ sift_fused_create_ex(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap)
 SiftFusedDistinct *
 sift_fused_create(MemoryContext cx, uint64 budget_bytes)
 {
-	return sift_fused_create_ex(cx, budget_bytes, FUSED_RADIX_CAP);
+	return sift_fused_create_ex(cx, budget_bytes, sift_limit(dist_fused_radix, FUSED_RADIX_CAP));
 }
 
 void
@@ -119,141 +94,12 @@ table_grow(SiftFusedDistinct *f)
 	SiftFusedEntry *old = f->tab;
 	const uint64 ocap = f->cap;
 
-	if (sift_fused_bytes(f) + ocap * 2 * sizeof(SiftFusedEntry) > f->budget)
+	if (!bucket_admit(f, sift_fused_bytes(f) + ocap * 2 * sizeof(SiftFusedEntry)))
 		return false;
 	f->cap = ocap * 2;
 	f->tab = MemoryContextAllocExtended(f->cx, f->cap * sizeof(SiftFusedEntry), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	rehash(f->tab, f->cap, old, ocap);
 	pfree(old);
-	return true;
-}
-
-static inline FusedBucket *
-bucket_of(const SiftFusedDistinct *f, uint64 h)
-{
-	return &f->bk[h >> (64 - FUSED_BUCKET_BITS)];
-}
-
-static inline void
-bucket_push(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
-{
-	FusedBucket *b = bucket_of(f, h);
-
-	if (b->n == b->cap)
-	{
-		const uint32 cap = Max(FUSED_BUCKET_FIRST, b->cap * 2);
-
-		b->p = b->p == NULL ? MemoryContextAllocExtended(f->cx, (Size) cap * sizeof(SiftFusedEntry), MCXT_ALLOC_HUGE) :
-			repalloc_extended(b->p, (Size) cap * sizeof(SiftFusedEntry), MCXT_ALLOC_HUGE);
-		f->bk_bytes += (uint64) (cap - b->cap) * sizeof(SiftFusedEntry);
-		b->cap = cap;
-	}
-	b->p[b->n++] = (SiftFusedEntry) {.val = val, .mask = mask, .gid1 = gid + 1, .h32 = (uint32) h};
-}
-
-static uint32
-dedup_bucket_entries(SiftFusedEntry *tab, uint64 cap, SiftFusedEntry *p, uint32 n)
-{
-	const uint64 mask = cap - 1;
-	uint32		out = 0;
-
-	for (uint32 i = 0; i < n; i++)
-	{
-		const SiftFusedEntry e = p[i];
-
-		if (i + FUSED_AHEAD < n)
-			__builtin_prefetch(&tab[p[i + FUSED_AHEAD].h32 & mask], 1);
-		for (uint64 j = e.h32 & mask;; j = (j + 1) & mask)
-		{
-			if (tab[j].gid1 == 0)
-			{
-				tab[j] = e;
-				break;
-			}
-			if (tab[j].val == e.val && tab[j].gid1 == e.gid1)
-			{
-				tab[j].mask |= e.mask;
-				break;
-			}
-		}
-	}
-	for (uint64 j = 0; j < cap; j++)
-		if (tab[j].gid1 != 0)
-			p[out++] = tab[j];
-	return out;
-}
-
-static bool
-bucket_dedup(SiftFusedDistinct *f, FusedBucket *b)
-{
-	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
-	SiftFusedEntry *scratch;
-
-	if (b->n == 0)
-		return true;
-	scratch = sift_du_scratch(f->cx, f->scratch, &f->scratch_cap, cap, sizeof(SiftFusedEntry), sift_fused_bytes(f), f->budget);
-	if (scratch == NULL)
-		return false;
-	f->scratch = scratch;
-	b->n = dedup_bucket_entries(scratch, cap, b->p, b->n);
-	return true;
-}
-
-static bool
-buckets_dedup(SiftFusedDistinct *f)
-{
-	uint64		kept = 0;
-
-	for (int i = 0; i < FUSED_BUCKETS; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (!bucket_dedup(f, &f->bk[i]))
-			return false;
-		kept += f->bk[i].n;
-	}
-	f->kept = kept;
-	f->fresh = 0;
-	return true;
-}
-
-static bool
-bucket_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
-{
-	FusedBucket *b = bucket_of(f, h);
-	uint64		grow;
-
-	if (f->fresh >= Max(f->radix_cap << FUSED_DEDUP_SHIFT, f->kept) && !buckets_dedup(f))
-		return false;
-	grow = b->n == b->cap ? (uint64) (Max(FUSED_BUCKET_FIRST, b->cap * 2) - b->cap) * sizeof(SiftFusedEntry) : 0;
-	if (grow > 0 && sift_fused_bytes(f) + grow > f->budget)
-	{
-		if (!bucket_dedup(f, b))
-			return false;
-		if (b->n > b->cap - b->cap / 4)
-			return false;
-	}
-	bucket_push(f, gid, val, mask, h);
-	f->fresh++;
-	return true;
-}
-
-static bool
-to_buckets(SiftFusedDistinct *f)
-{
-	SiftFusedEntry *old = f->tab;
-	const uint64 first = Min(f->count, (uint64) FUSED_BUCKETS) * FUSED_BUCKET_FIRST;
-
-	if (sift_fused_bytes(f) + FUSED_BUCKETS * sizeof(FusedBucket) + (f->count * 2 + first) * sizeof(SiftFusedEntry) > f->budget)
-		return false;
-	f->bk = MemoryContextAllocZero(f->cx, FUSED_BUCKETS * sizeof(FusedBucket));
-	f->bk_bytes = FUSED_BUCKETS * sizeof(FusedBucket);
-	for (uint64 i = 0; i < f->cap; i++)
-		if (old[i].gid1 != 0)
-			bucket_push(f, old[i].gid1 - 1, old[i].val, old[i].mask, sift_du64_pair_hash(old[i].val, old[i].gid1 - 1));
-	f->kept = f->count;
-	pfree(old);
-	f->tab = NULL;
-	f->cap = 0;
 	return true;
 }
 
@@ -271,7 +117,7 @@ table_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 	if ((f->count + 1) * 10 > f->cap * 7)
 	{
 		if (f->cap >= f->radix_cap)
-			return to_buckets(f) && bucket_put(f, gid, val, mask, h);
+			return to_buckets(f) && bucket_put(f, (DuPair) {.val = val, .mask = mask, .gid1 = gid + 1}, h);
 		if (!table_grow(f))
 			return false;
 		i = empty_slot(f, h);
@@ -284,7 +130,10 @@ table_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 static inline bool
 put_one(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 {
-	return f->bk != NULL ? bucket_put(f, gid, val, mask, h) : table_put(f, gid, val, mask, h);
+	bool		accepted = f->bk != NULL ? bucket_put(f, (DuPair) {.val = val, .mask = mask, .gid1 = gid + 1}, h) : table_put(f, gid, val, mask, h);
+
+	DU_STAT(sift_du_stats.accepted += accepted);
+	return accepted;
 }
 
 bool
@@ -328,27 +177,12 @@ sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 				fn(arg, f->tab[i].gid1 - 1, f->tab[i].val, f->tab[i].mask);
 		return;
 	}
-	for (int i = 0; i < FUSED_BUCKETS; i++)
+	DU_STAT(sift_du_stats.fused++);
+	buckets_reduce(f, true);
+	for (int i = 0; i < DU64G_BUCKETS; i++)
 	{
-		FusedBucket *b = &f->bk[i];
+		DuBucket   *b = &f->bk[i];
 
-		CHECK_FOR_INTERRUPTS();
-		if (b->n == 0)
-			continue;
-		if (b->n > 1)
-		{
-			const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
-			SiftFusedEntry *tab;
-
-			if (cap <= f->scratch_cap)
-				tab = f->scratch;
-			else
-				tab = MemoryContextAllocExtended(f->cx, cap * sizeof(SiftFusedEntry), MCXT_ALLOC_HUGE);
-			memset(tab, 0, cap * sizeof(SiftFusedEntry));
-			b->n = dedup_bucket_entries(tab, cap, b->p, b->n);
-			if (tab != f->scratch)
-				pfree(tab);
-		}
 		for (uint32 k = 0; k < b->n; k++)
 			fn(arg, b->p[k].gid1 - 1, b->p[k].val, b->p[k].mask);
 	}
@@ -357,14 +191,6 @@ sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 void
 sift_fused_free(SiftFusedDistinct *f)
 {
-	for (int i = 0; f->bk != NULL && i < FUSED_BUCKETS; i++)
-		if (f->bk[i].p != NULL)
-			pfree(f->bk[i].p);
-	if (f->bk != NULL)
-		pfree(f->bk);
-	if (f->tab != NULL)
-		pfree(f->tab);
-	if (f->scratch != NULL)
-		pfree(f->scratch);
+	buckets_free(f);
 	pfree(f);
 }

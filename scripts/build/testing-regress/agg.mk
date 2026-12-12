@@ -79,6 +79,7 @@ TESTING_REGRESS += agg/dimmap/values
 TESTING_REGRESS += agg/distinct/hash_cap
 TESTING_REGRESS += agg/distinct/nan
 TESTING_REGRESS += agg/distinct/narrow
+TESTING_REGRESS += agg/distinct/radix
 TESTING_REGRESS += agg/distinct/spill
 TESTING_REGRESS += agg/distinct/tiered_and_fused
 TESTING_REGRESS += agg/distinct_sorted_groups

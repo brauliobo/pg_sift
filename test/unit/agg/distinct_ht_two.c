@@ -297,7 +297,9 @@ test_t3_7_fused_buckets_dedup_propagates_budget_failure(void)
 	SIFT_CHECKF(done < 64, "expected tight-budget buckets_dedup to propagate failure, got done=%u", done);
 	SIFT_CHECK(sift_fused_bytes(f) <= tight);
 
+	pgshim_reset_peak_bytes();
 	sift_fused_each(f, fused_count_cb, &visited);
+	SIFT_CHECK(pgshim_peak_bytes() == 0);
 	SIFT_CHECKF(visited == 45 + 127 + done, "expected %llu distinct entries, got %llu",
 				(unsigned long long) (45 + 127 + done), (unsigned long long) visited);
 	sift_fused_free(f);

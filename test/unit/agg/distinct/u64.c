@@ -62,7 +62,7 @@ bucket0_at_budget(int distinct, int dups, uint64 *first)
 	SIFT_CHECK(sift_du64g_add(d, 0, *first));
 	for (int i = 1; i < distinct; i++)
 		SIFT_CHECK(sift_du64g_add(d, 0, in_bucket0(&v)));
-	buckets_dedup(d);
+	SIFT_CHECK(buckets_reduce(d, false));
 	for (int i = 0; i < dups; i++)
 		SIFT_CHECK(sift_du64g_add(d, 0, *first));
 	SIFT_CHECK(d->bk != NULL && d->bk[0].n == DU64G_BUCKET_FIRST && d->bk[0].cap == DU64G_BUCKET_FIRST);
@@ -97,6 +97,29 @@ test_bucket_a_quarter_of_repeats_takes_more(void)
 	sift_du64g_free(d);
 }
 
+static void
+test_bucket_growth_overlap(void)
+{
+	uint64		first;
+	SiftDu64G  *d = bucket0_at_budget(DU64G_BUCKET_FIRST, 0, &first);
+	const uint64 next = 2 * DU64G_BUCKET_FIRST * sizeof(DuPair);
+
+	d->budget += next - 1;
+	pgshim_reset_peak_bytes();
+	SIFT_CHECK(!sift_du64g_add(d, 0, first));
+	SIFT_CHECK(pgshim_peak_bytes() == 0);
+	d->budget++;
+	SIFT_CHECK(sift_du64g_add(d, 0, first));
+	SIFT_CHECK(pgshim_peak_bytes() == next);
+
+	d->budget = sift_du64g_bytes(d) + 2 * d->scratch_cap * sizeof(uint32) - 1;
+	SIFT_CHECK(!buckets_reduce(d, false));
+	d->budget++;
+	SIFT_CHECK(buckets_reduce(d, false));
+	SIFT_CHECK(d->bk[0].n == DU64G_BUCKET_FIRST);
+	sift_du64g_free(d);
+}
+
 /* The move of a grouped set to buckets counts the array of the buckets and the first room of each it fills: a budget that holds the pairs twice over, and not those, keeps the table */
 static void
 test_buckets_count_their_first_room(void)
@@ -121,6 +144,7 @@ main(void)
 	test_grouped_growth_budget();
 	test_bucket_one_pair_short_of_full_is_full();
 	test_bucket_a_quarter_of_repeats_takes_more();
+	test_bucket_growth_overlap();
 	puts("test_du64: ok");
 	return 0;
 }

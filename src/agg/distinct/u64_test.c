@@ -7,11 +7,54 @@
 
 #ifdef SIFT_TESTING
 
+#include "access/htup_details.h"
+#include "funcapi.h"
 #include "fmgr.h"
 #include "utils/builtins.h"
 #include "utils/memutils.h"
 
 #include "agg/distinct/u64.h"
+
+SiftDuStats sift_du_stats;
+
+PG_FUNCTION_INFO_V1(sift_test_du_stats);
+PG_FUNCTION_INFO_V1(sift_test_du_bucket);
+
+Datum
+sift_test_du_bucket(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(sift_du64_pair_hash(PG_GETARG_INT64(0), PG_GETARG_INT32(1)) >> 58);
+}
+
+Datum
+sift_test_du_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	Datum		values[] = {
+		Int64GetDatum(sift_du_stats.fused),
+		Int64GetDatum(sift_du_stats.converted),
+		Int64GetDatum(sift_du_stats.finished),
+		Int64GetDatum(sift_du_stats.accepted),
+		Int64GetDatum(sift_du_stats.buckets),
+		Int64GetDatum(sift_du_stats.largest),
+		Int64GetDatum(sift_du_stats.retained),
+		Int64GetDatum(sift_du_stats.allocated),
+		Int64GetDatum(sift_du_stats.used),
+		Int64GetDatum(sift_du_stats.peak),
+		Int64GetDatum(sift_du_stats.visits),
+		Int64GetDatum(sift_du_stats.probes),
+		Int64GetDatum(sift_du_stats.comparisons),
+		Int64GetDatum(sift_du_stats.sort_bound),
+		Int64GetDatum(sift_du_stats.sorted),
+		Int64GetDatum(sift_du_stats.emitted)
+	};
+	bool		nulls[lengthof(values)] = {false};
+
+	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "expected a record");
+	memset(&sift_du_stats, 0, sizeof(sift_du_stats));
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+}
 
 PG_FUNCTION_INFO_V1(sift_test_sorts);
 
