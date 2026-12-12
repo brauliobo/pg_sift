@@ -503,6 +503,8 @@ typedef struct SiftScopePredicate
 	TupleTableSlot *slot;
 	List	   *atts;
 	int		   *leaves;
+	int			null_leaf;
+	bool		want_null;
 } SiftScopePredicate;
 
 static void
@@ -527,6 +529,26 @@ sift_f2s_predicate_col(Relation rel, const SiftF2Store *store, AttrNumber att)
 	return leaf;
 }
 
+static bool
+predicate_null_test(const SiftF2ScopeParts *p, SiftScopePredicate *pred)
+{
+	const List *quals = p->sc->predicate;
+	const NullTest *test;
+	int			leaf;
+
+	if (list_length(quals) != 1 || !IsA(linitial(quals), NullTest))
+		return false;
+	test = linitial_node(NullTest, quals);
+	if (test->argisrow || !IsA(test->arg, Var))
+		return false;
+	leaf = pred->leaves[((Var *) test->arg)->varattno];
+	if (!sift_f2s_plain_leaf(&p->store->schema->cols[leaf]))
+		return false;
+	pred->null_leaf = leaf;
+	pred->want_null = test->nulltesttype == IS_NULL;
+	return true;
+}
+
 SiftScopePredicate *
 sift_f2s_predicate_init(const SiftF2ScopeParts *p)
 {
@@ -547,6 +569,9 @@ sift_f2s_predicate_init(const SiftF2ScopeParts *p)
 			pred->atts = lappend_int(pred->atts, att);
 		pred->leaves[att] = leaf;
 	}
+	if (predicate_null_test(p, pred))
+		return pred;
+	pred->null_leaf = -1;
 	pred->estate = CreateExecutorState();
 	MemoryContextSetParent(pred->estate->es_query_cxt, NULL);
 	pred->cleanup = (MemoryContextCallback) {.func = predicate_free,.arg = pred};
@@ -646,24 +671,88 @@ predicate_matches(SiftF2ScopeParts *p, const ColView *views, SiftF2ScopeSlot *s,
 		slot->tts_isnull[att - 1] = !predicate_datum(p, d, a, cv, row, v, phys, &slot->tts_values[att - 1]);
 	}
 	ExecStoreVirtualTuple(slot);
+#ifdef SIFT_TESTING
+	sift_f2_scope_note_qual();
+#endif
 	matches = ExecQual(pred->qual, pred->ctx);
 	MemoryContextSwitchTo(old);
 	return matches;
 }
 
+/* A tagged numeric or wide datum has no inline value, but is not SQL NULL. */
+static bool
+null_matches(const SiftF2ScopeParts *p, bool isnull, uint8 tag)
+{
+	const SiftScopePredicate *pred = p->predicate;
+	const SiftColDef *d = &p->store->schema->cols[pred->null_leaf];
+
+	if (tag != 0 && d->type != SIFT_COLT_NUMERIC && !(tag == SIFT_COLTAG_WIDE_BLOB && sift_f2s_is_table(p->store)))
+		bad_option("WHERE value in column", d->name);
+	return (isnull && tag == 0) == pred->want_null;
+}
+
 bool
 sift_f2s_predicate_slab(SiftF2ScopeParts *p, const SiftRowBuf *rb, int row)
 {
-	return p->predicate == NULL || predicate_matches(p, NULL, NULL, NULL, rb, row);
+	if (p->predicate == NULL)
+		return true;
+	if (p->predicate->null_leaf >= 0)
+	{
+		const ColView cv = sift_f2_rowbuf_view(rb, p->predicate->null_leaf);
+
+		return null_matches(p, cv.isnull[row], cv.tag != NULL ? cv.tag[row] : 0);
+	}
+	return predicate_matches(p, NULL, NULL, NULL, rb, row);
 }
 
-void
+static bool
+filter_null(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r)
+{
+	const SiftScopePredicate *pred = p->predicate;
+	const int	phys = predicate_leaf(p, s, pred->null_leaf);
+	const uint16 flags = v->hdr->chunks[phys + 1].flags;
+	uint8	   *excluded;
+	uint8	   *tags = NULL;
+	SiftChunk	chunk;
+	bool		any = false;
+
+	if (!(flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) &&
+		(flags & (SIFT_CHUNK_ALL_NULL | SIFT_CHUNK_ALL_VALID)))
+		return ((flags & SIFT_CHUNK_ALL_NULL) != 0) == pred->want_null;
+	excluded = palloc(r->n);
+	sift_chunk_open_col(v, phys, &chunk);
+	if (chunk.exc != NULL)
+	{
+		const SiftVariantExcEntry *entries = sift_exc_entries(chunk.exc);
+
+		tags = palloc0(chunk.nrows);
+		for (int i = 0; i < chunk.exc->n_entries; i++)
+			tags[entries[i].row_idx] = entries[i].reserved;
+	}
+	for (uint32 i = 0; i < r->n; i++)
+	{
+		const uint32 row = at != NULL ? at[i] : i;
+
+		excluded[i] = (r->excluded != NULL && r->excluded[i]) ||
+			!null_matches(p, !sift_chunk_row_valid(&chunk, row), tags != NULL ? tags[row] : 0);
+		any |= !excluded[i];
+	}
+	sift_chunk_close(&chunk);
+	r->excluded = excluded;
+	return any;
+}
+
+bool
 sift_f2s_predicate_filter(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r)
 {
 	SiftScopePredicate *pred = p->predicate;
-	ColView    *views = palloc0(p->store->ncols * sizeof(*views));
-	uint8	   *excluded = palloc(Max(r->n, 1));
+	ColView    *views;
+	uint8	   *excluded;
 
+	if (pred->null_leaf >= 0)
+		return filter_null(p, s, v, at, r);
+	views = palloc0(p->store->ncols * sizeof(*views));
+	excluded = palloc(Max(r->n, 1));
 	foreach_int(att, pred->atts)
 	{
 		const int	leaf = pred->leaves[att];
@@ -679,4 +768,5 @@ sift_f2s_predicate_filter(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGra
 	for (uint32 i = 0; i < r->n; i++)
 		excluded[i] = (r->excluded != NULL && r->excluded[i]) || !predicate_matches(p, views, s, v, NULL, at != NULL ? at[i] : i);
 	r->excluded = excluded;
+	return true;
 }

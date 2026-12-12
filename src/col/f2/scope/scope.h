@@ -225,6 +225,7 @@ extern SiftF2ScopeRefreshes sift_f2_scope_refreshes;
  */
 #ifdef SIFT_TESTING
 extern SiftScopeBuildStats sift_f2_scope_last_build;
+extern void sift_f2_scope_note_qual(void);
 extern void sift_f2_scope_note(const char *mode, bool built);
 extern void sift_f2_scope_note_validated(void);
 #define SIFT_SCOPE_BUILD_STATS		(&sift_f2_scope_last_build)

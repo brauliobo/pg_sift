@@ -194,8 +194,15 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	else if (want_filter && !s->map->missing_null[p->excl_leaf])
 		r->excluded = memset(palloc(Max(sel.n, 1)), 1, Max(sel.n, 1));
-	if (p->predicate != NULL)
-		sift_f2s_predicate_filter(p, s, &v, at, r);
+	if (p->predicate != NULL && !sift_f2s_predicate_filter(p, s, &v, at, r))
+	{
+		if (batch)
+		{
+			r->n = 0;
+			return;
+		}
+		r->excluded = memset(palloc(sel.n), 1, sel.n);
+	}
 	if (need & SIFT_F2S_NEED_MEMBER)
 		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&v, sc->member_leaf, sel, &r->member_null);
 	if (sc->time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME))

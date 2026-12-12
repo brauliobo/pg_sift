@@ -18,6 +18,7 @@ typedef struct ScopeTestStats
 	SiftF2ScopeRefreshes base;	/* sift_f2_scope_refreshes at the last reset */
 	int64		overlay_skipped;
 	int64		validated_calls;
+	int64		qual_calls;
 	const char *last_mode;
 } ScopeTestStats;
 
@@ -61,6 +62,12 @@ sift_f2_scope_note_validated(void)
 	totals.validated_calls++;
 }
 
+void
+sift_f2_scope_note_qual(void)
+{
+	totals.qual_calls++;
+}
+
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_build_stats);
 
 /* (reset): the totals since the last reset, which a true reset starts again after reading */
@@ -70,8 +77,8 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	const SiftScopeBuildStats *b = &totals.build;
 	const SiftF2ScopeRefreshes *r = &sift_f2_scope_refreshes;
 	TupleDesc	desc;
-	Datum		v[23];
-	bool		nulls[23] = {false};
+	Datum		v[24];
+	bool		nulls[24] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -98,6 +105,7 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	v[20] = Int32GetDatum(r->fused_sources);
 	v[21] = Int64GetDatum(r->merge_peak_bytes);
 	v[22] = Int64GetDatum((int64) b->runs);
+	v[23] = Int64GetDatum(totals.qual_calls);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		totals = (ScopeTestStats) {.base = sift_f2_scope_refreshes,.last_mode = "none"};

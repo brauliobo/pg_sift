@@ -313,7 +313,7 @@ extern int sift_f2s_predicate_col(Relation rel, const SiftF2Store *store, AttrNu
 extern struct SiftScopePredicate *sift_f2s_predicate_init(const SiftF2ScopeParts *p);
 extern void sift_f2s_predicate_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, bool *want);
 extern bool sift_f2s_predicate_slab(SiftF2ScopeParts *p, const struct SiftRowBuf *rb, int row);
-extern void sift_f2s_predicate_filter(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r);
+extern bool sift_f2s_predicate_filter(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftScopeRows *r);
 
 extern bool sift_f2s_measure_leaf(const SiftColDef *d);
 extern bool sift_f2s_plain_leaf(const SiftColDef *d);

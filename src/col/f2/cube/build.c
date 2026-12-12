@@ -665,12 +665,12 @@ slot_push(MemoryContext cx, uint32 **arr, uint32 *n, uint32 *cap, uint32 r)
 }
 
 /* A granule of several members: the rows of each key become one thin cube */
-static void
+static bool
 granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, uint32 skip_ord)
 {
 	SiftScopeRows rows;
 	const SiftScopeDictMap *map = NULL;
-	key_index_hash *slot_of = key_index_create(b->gran_cx, KEYS_INIT, NULL);
+	key_index_hash *slot_of;
 	Slot	   *slots = NULL;
 	uint32		ns = 0,
 				capslots = 0;
@@ -687,6 +687,9 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (!(b->spec.flags & SIFT_SMETA_MULTISET) && h->extra_topk[r - 1].has_min_max)
 			rows.want_extra |= 1U << (r - 1);
 	SRC_CALL(b, src->rows(src->arg, gidx, &rows, &map));
+	if (rows.n == 0)
+		return false;
+	slot_of = key_index_create(b->gran_cx, KEYS_INIT, NULL);
 	b->stats.row_decodes++;
 	for (uint32 r = 0; r < rows.n; r++)
 	{
@@ -830,6 +833,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	}
 	if (slots != NULL)
 		pfree(slots);
+	return true;
 }
 
 /* The rows of a granule the scope holds: all of them, or with a null filter those whose filter leaf is NULL */
@@ -900,8 +904,10 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	}
 	else if (b->spec.row_filter || nlive < h.nrows)
 	{
-		b->stats.impure++;
-		granule_cut(b, src, gidx, &h, UINT32_MAX);
+		if (granule_cut(b, src, gidx, &h, UINT32_MAX))
+			b->stats.impure++;
+		else
+			b->stats.skipped++;
 	}
 	else if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
 	{
