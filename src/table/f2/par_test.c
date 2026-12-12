@@ -160,6 +160,8 @@ sift_test_tbl_par_scan(PG_FUNCTION_ARGS)
 		out = sift_last_scan_work.source_pages;
 	else if (strcmp(step, "peak") == 0)
 		out = sift_last_scan_work.peak;
+	else if (strcmp(step, "plan_window") == 0)
+		out = sift_f2_plan_window();
 	else if (strcmp(step, "plan_peak") == 0)
 		out = last_plan_peak;
 	else if (strcmp(step, "initialize") == 0)

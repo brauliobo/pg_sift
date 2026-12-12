@@ -371,6 +371,7 @@ typedef struct SiftStoreParOps
 	bool		(*zones) (struct SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out);
 	/* plan pointer-free parallel scan units for a SiftAggSource (NULL: serial only) */
 	void		(*source_plan) (EState *estate, const struct SiftAggInput *in, SiftParPlan *out);
+	Size		(*plan_window) (void);
 	void		(*plan_stream) (struct SiftAggScan *s, const struct SiftScopeRouter *router, Size window_bytes,
 								void (*emit) (void *arg, const SiftParPlan *page), void *arg);
 	void		(*morsel_begin_stream) (struct SiftAggScan *s, bool (*is_staged_dead) (void *arg, uint64 id), void *arg);

@@ -18,9 +18,9 @@ sql pages <<'SQL' || bail "setup failed"
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE FUNCTION measure(regclass, text) RETURNS bigint AS 'pg_sift', 'sift_test_tbl_par_scan' LANGUAGE C STRICT;
 CREATE FUNCTION pages(regclass, int DEFAULT 262144) RETURNS text AS 'pg_sift', 'sift_test_plan_pages' LANGUAGE C STRICT;
-CREATE FUNCTION too_small(rel regclass) RETURNS bool LANGUAGE plpgsql AS $$
+CREATE FUNCTION too_small(rel regclass, bytes int) RETURNS bool LANGUAGE plpgsql AS $$
 BEGIN
-	PERFORM pages(rel, 1024);
+	PERFORM pages(rel, bytes);
 	RETURN false;
 EXCEPTION WHEN program_limit_exceeded THEN
 	RETURN true;
@@ -51,11 +51,12 @@ SELECT pages('$rel');
 DELETE FROM facts WHERE id IN (411, 402, 391, 7);
 SAVEPOINT s;
 DELETE FROM facts WHERE id BETWEEN 50 AND 305;
-SELECT too_small('$rel');
+SELECT measure('facts', 'plan_window') AS bytes \gset
+SELECT too_small('$rel', :bytes - 1);
 SELECT pages('$rel');
 ROLLBACK TO s;
 SELECT pages('$rel');
-SELECT pages('$rel', 65536);
+SELECT pages('$rel', :bytes);
 SELECT measure('facts', 'plan_peak') BETWEEN 1 AND 65536;
 ROLLBACK;
 SELECT count(*) FROM sift.check('$rel');

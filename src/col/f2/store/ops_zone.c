@@ -9,6 +9,7 @@
 #include "col/f2/store/scan.h"
 #include "col/f2/agg/format.h"
 #include "col/f2/agg/scan.h"
+#include "col/f2/plan_stream.h"
 #include "col/f2/point_dir.h"
 
 static struct SiftStoreQuals *
@@ -51,6 +52,7 @@ const SiftZoneOps sift_f2_zone_ops = {
 
 const SiftStoreParOps sift_f2_par_ops = {
 	.begin = sift_agg_scan_begin,
+	.plan_window = sift_f2_plan_window,
 	.plan_stream = sift_agg_scan_plan_stream,
 	.morsel_begin_stream = sift_agg_scan_morsel_stream,
 	.plan = sift_agg_scan_plan,

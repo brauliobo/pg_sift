@@ -37,6 +37,12 @@ typedef struct PartStream
 
 #define STREAM_FIXED (sizeof(PartStream) + sizeof(SiftSourceCursor) + sizeof(SiftSourcePage) + sizeof(SiftParPartRef) + sizeof(SiftF2Spans) + sizeof(SiftPartDesc))
 
+Size
+sift_f2_plan_window(void)
+{
+	return (SIFT_PARTDIR_MAX_LEVEL + 4) * BLCKSZ + STREAM_FIXED;
+}
+
 static void
 stream_charge(SiftPlanStream *s, Size allocated)
 {
@@ -104,7 +110,7 @@ sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit,
 	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes},.visit = visit,.state = state};
 	SiftStructRead read;
 
-	if (bytes < (SIFT_PARTDIR_MAX_LEVEL + 4) * BLCKSZ + STREAM_FIXED)
+	if (bytes < sift_f2_plan_window())
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("parallel scan window cannot hold one manifest page and its cursor"),
 						errhint("Increase work_mem or disable parallel aggregation.")));
 	p.stream.cx = AllocSetContextCreate(CurrentMemoryContext, "sift plan stream", ALLOCSET_SMALL_SIZES);

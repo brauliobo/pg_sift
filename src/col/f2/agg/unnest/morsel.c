@@ -140,6 +140,7 @@ par_end(struct SiftAggScan *scan)
 
 const SiftStoreParOps sift_f2_unnest_par_ops = {
 	.begin = par_begin,
+	.plan_window = sift_f2_plan_window,
 	.plan_stream = par_plan_stream,
 	.morsel_begin_stream = par_morsel_stream,
 	.plan = par_plan,
