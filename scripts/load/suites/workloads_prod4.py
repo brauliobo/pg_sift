@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import dataclass
+from typing import NamedTuple
 
 sys.dont_write_bytecode = True
 
@@ -239,8 +240,18 @@ RESET = 'DISCARD ALL; SET search_path = load_case, public'
 SHM_RINGS = ('col_dict', 'col_leaf')
 
 
-def pools(db) -> dict:
-    return {p: (int(u), int(r), int(o)) for p, u, r, o in (row.split('|') for row in db.run(POOLS))}
+class Pool(NamedTuple):
+    used: int
+    refusals: int
+    over_share: int
+
+
+def pools(db) -> dict[str, Pool]:
+    return {p: Pool(*map(int, rest)) for p, *rest in (row.split('|') for row in db.run(POOLS))}
+
+
+def refused(db) -> int:
+    return sum(p.refusals for p in pools(db).values())
 
 
 def pool_conn_churn_shm_ledger(ctx):
@@ -281,12 +292,12 @@ def pool_conn_churn_shm_ledger(ctx):
     ctx.phase({'c': (ws[48:], churn)}, 1.0)
     p1 = pools(db)
     ctx.close_sessions()
-    grown = {p: p1[p][0] - p0[p][0] for p in p0}
+    grown = {p: p1[p].used - p0[p].used for p in p0}
     held = sum(g for p, g in grown.items() if p not in SHM_RINGS)
-    over = sum(max(0, p1[p][2]) for p in SHM_RINGS)
+    over = sum(max(0, p1[p].over_share) for p in SHM_RINGS)
     left = int(db.val("SELECT count(*) FROM pg_class WHERE relname LIKE 'cc\\_%' AND relnamespace = 'load_case'::regnamespace"))
     return base(ctx, busy, 'w', **add(multi_kept(db, 'e', ws[:24]), {'lost_rows': left}), oracle_mismatch=oracles(db), shm_used_after=max(0, held),
-                shm_refusals=sum(p1[p][1] - r0[p][1] for p in p0), shm_over_share=over, cycles=sum(w.ledger for w in ws[48:]),
+                shm_refusals=sum(p1[p].refusals - r0[p].refusals for p in p0), shm_over_share=over, cycles=sum(w.ledger for w in ws[48:]),
                 shm_grown=','.join(f'{p}:{g}' for p, g in grown.items()), **mem_delta(ctx, before, after))
 
 
@@ -339,7 +350,7 @@ def fault_2pc_crash_recovery(ctx):
     row kept"""
     db = ctx.db
     engines(db)
-    refused = sum(db.q(tpc_prepare(j))[1] is not None for j in range(TPC))
+    unprepared = sum(db.q(tpc_prepare(j))[1] is not None for j in range(TPC))
     held = {int(x) for x in db.run(TPC_HELD)}
     ws = ctx.sessions(6)
     for w in ws[:5]:
@@ -368,7 +379,7 @@ def fault_2pc_crash_recovery(ctx):
     db.run('; '.join(f"{('COMMIT', 'ROLLBACK')[j % 2]} PREPARED 'load_tpc_{j}'" for j in sorted(kept_held)))
     m = add(kept(db, 'e_col', have, 10 ** 6, TPC_ID), kept(db, 'e_bm', have, 10 ** 6, TPC_ID), {'lost_rows': len(acked - have)})
     return base(ctx, busy, 'w', **m, oracle_mismatch=tpc_parity(db, held) + oracles(db), prepared_lost=len(held - kept_held), lock_unenforced=unlocked + ws[4].ledger,
-                prepared_overlock=refused + overlocked + getattr(ws[4], 'over', 0), prepared_left=prepared_left(db), prepared=len(held), acked=len(acked))
+                prepared_overlock=unprepared + overlocked + getattr(ws[4], 'over', 0), prepared_left=prepared_left(db), prepared=len(held), acked=len(acked))
 
 
 R_IDS = 'CREATE INDEX e_col_id ON e_col (id); CREATE INDEX e_bm_id ON e_bm (id); CREATE TABLE e_side (id int8 PRIMARY KEY, v int8) USING sift_table; ' \

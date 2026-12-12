@@ -21,7 +21,7 @@ from suites.common import Limits, fd_delta, fds
 from suites.workloads_olap import cancels, tiered
 from suites.workloads_prod2 import snap_oracle
 from suites.workloads_prod3 import ROW_DIGEST, digest_differs, dups
-from suites.workloads_prod4 import own, paced, pools, snap_digest
+from suites.workloads_prod4 import own, paced, refused, snap_digest
 
 
 @dataclass(frozen=True)
@@ -244,7 +244,7 @@ def tenant_template_db_tier_iso(ctx):
         for d in T_SIBS:
             on(ctx, d, lambda s: s.run(t_setup('')))
         ws = [w for d in T_SIBS for w in ctx.sessions(2, 'SET sift.async_maintenance = on', d, 'public')]
-        r0, wrong = sum(r for _, r in pools(db).values()), []
+        r0, wrong = refused(db), []
 
         def churn(w, i):
             k = nxt(w)
@@ -264,12 +264,12 @@ def tenant_template_db_tier_iso(ctx):
 
         ctl = ctx.sessions(1)[0]
         busy = ctx.phase({'w': (ws, churn), 'c': ([ctl], clone)}, 3.0)
-        refused = sum(r for _, r in pools(db).values()) - r0
+        refusals = refused(db) - r0
         ctx.close_sessions()
         tpl = on(ctx, T_TPL, lambda s: clone_check(s, want))
         sib = [on(ctx, d, checks_public) for d in T_SIBS]
         return base(ctx, busy, 'c', **add(*(c for _, c in wrong), tpl[1], *sib), oracle_mismatch=sum(b for b, _ in wrong) + tpl[0], drop_in_use=ctl.ledger,
-                    shm_refusals=refused, clones=len(wrong), sib_ops=busy['w'].ops)
+                    shm_refusals=refusals, clones=len(wrong), sib_ops=busy['w'].ops)
     finally:
         ctx.close_sessions()
         for d in [r for r in db.run("SELECT datname FROM pg_database WHERE datname LIKE 'load\\_case\\_%'")]:

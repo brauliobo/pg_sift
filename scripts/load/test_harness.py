@@ -495,6 +495,12 @@ class Harness(unittest.TestCase):
         self.assertFalse(p.cascade)
         self.assertIn('db.run(RESTORED)', inspect.getsource(w5.ddl_am_type_tblspc_dump))
 
+    def test_the_pools_of_the_shared_memory_are_read_by_name(self):
+        from suites import workloads_prod4 as w4
+        db = types.SimpleNamespace(run=lambda sql: ['col_dict|4096|1|0', 'manifest|8192|2|64'])
+        self.assertEqual(w4.pools(db)['manifest'], w4.Pool(used=8192, refusals=2, over_share=64))
+        self.assertEqual(w4.refused(db), 3)
+
     def test_lwlock_sampler_excludes_walwrite_only(self):
         self.assertIn("wait_event_type = 'LWLock' AND wait_event IS DISTINCT FROM 'WALWrite'", collect.WAITS)
         self.assertEqual(collect.WAITS.count("wait_event IS DISTINCT FROM 'WALWrite'"), 2)

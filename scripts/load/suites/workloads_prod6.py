@@ -18,7 +18,7 @@ from suites.repl import CAP, conninfo
 from suites.workloads_olap import cancels
 from suites.workloads_prod2 import snap_oracle, snap_pair
 from suites.workloads_prod3 import dups, settled
-from suites.workloads_prod4 import paced, pools
+from suites.workloads_prod4 import paced, refused
 
 
 @dataclass(frozen=True)
@@ -286,7 +286,7 @@ def pool_64sess_prep_rls_discard(ctx):
     db = ctx.db
     db.run(p_setup())
     try:
-        r0 = sum(r for _, r in pools(db).values())
+        r0 = refused(db)
         ws = ctx.sessions(64, 'SET sift.backend_cache_kb = 512') + ctx.sessions(2, "SET lock_timeout = '2s'")
         kinds = tuple(P_READS)
 
@@ -311,7 +311,7 @@ def pool_64sess_prep_rls_discard(ctx):
         ctx.close_sessions()
         chk = ctx.sessions(1)[0]
         mismatch = sum(w.ledger for w in ws[:64]) + sum(halves_differ(chk.run(snap(*tenant_read(e, k)))) for e in kinds for k in range(P_TENANTS))
-        return base(ctx, busy, 'r', oracle_mismatch=mismatch, shm_refusals=sum(r for _, r in pools(db).values()) - r0, invalidations=busy['i'].ops,
+        return base(ctx, busy, 'r', oracle_mismatch=mismatch, shm_refusals=refused(db) - r0, invalidations=busy['i'].ops,
                     **mem_delta(ctx, before, after))
     finally:
         ctx.close_sessions()
