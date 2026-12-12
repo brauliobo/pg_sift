@@ -40,7 +40,7 @@ t
 
 
 starting permutation: s2_lock s1_gate s1_vac s2_busy s2_cancel s2_unlock s1_ping s2_after
-step s2_lock: SELECT pg_advisory_lock(8811);
+step s2_lock: SELECT pg_advisory_lock(8800 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
 pg_advisory_lock
 ----------------
                 
@@ -62,7 +62,7 @@ t
 
 step s1_vac: <... completed>
 ERROR:  canceling statement due to user request
-step s2_unlock: SELECT pg_advisory_unlock(8811);
+step s2_unlock: SELECT pg_advisory_unlock(8800 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
 pg_advisory_unlock
 ------------------
 t                 

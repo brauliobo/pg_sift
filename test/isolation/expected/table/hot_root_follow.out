@@ -11,7 +11,7 @@ id|v
 step wup: UPDATE iso_hf SET v = v + 1 WHERE id = 1;
 step wup: UPDATE iso_hf SET v = v + 1 WHERE id = 1;
 step wup: UPDATE iso_hf SET v = v + 1 WHERE id = 1;
-step glock: SELECT pg_advisory_lock(7000 + 47);
+step glock: SELECT pg_advisory_lock(7000 + sift._test_phase('SIFT_TEST_PHASE_TOMB_SWAPPED'));
 pg_advisory_lock
 ----------------
                 
@@ -24,7 +24,7 @@ id|v
  1|4
 (1 row)
 
-step gunlock: SELECT pg_advisory_unlock(7000 + 47);
+step gunlock: SELECT pg_advisory_unlock(7000 + sift._test_phase('SIFT_TEST_PHASE_TOMB_SWAPPED'));
 pg_advisory_unlock
 ------------------
 t                 

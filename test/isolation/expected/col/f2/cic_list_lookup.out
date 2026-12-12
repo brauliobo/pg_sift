@@ -5,7 +5,7 @@ step warm:
   UPDATE cll_entity SET class = class WHERE id = 1;
   UPDATE cll_lookup SET label = label WHERE id = 1;
 
-step hold: SELECT pg_advisory_lock(1282);
+step hold: SELECT pg_advisory_lock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_lock
 ----------------
                 
@@ -40,7 +40,7 @@ step change_lookup:
   INSERT INTO cll_lookup VALUES (2, 'b', 'x', 'inserted');
   DELETE FROM cll_lookup WHERE id = 3;
 
-step release: SELECT pg_advisory_unlock(1282);
+step release: SELECT pg_advisory_unlock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -85,7 +85,7 @@ step warm:
   UPDATE cll_entity SET class = class WHERE id = 1;
   UPDATE cll_lookup SET label = label WHERE id = 1;
 
-step hold: SELECT pg_advisory_lock(1282);
+step hold: SELECT pg_advisory_lock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_lock
 ----------------
                 
@@ -115,7 +115,7 @@ step change_entity:
   INSERT INTO cll_entity VALUES (2, 'a');
   DELETE FROM cll_entity WHERE id = 3;
 
-step release: SELECT pg_advisory_unlock(1282);
+step release: SELECT pg_advisory_unlock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -159,7 +159,7 @@ step warm:
   UPDATE cll_entity SET class = class WHERE id = 1;
   UPDATE cll_lookup SET label = label WHERE id = 1;
 
-step hold: SELECT pg_advisory_lock(1282);
+step hold: SELECT pg_advisory_lock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_lock
 ----------------
                 
@@ -189,7 +189,7 @@ step change_lookup:
   INSERT INTO cll_lookup VALUES (2, 'b', 'x', 'inserted');
   DELETE FROM cll_lookup WHERE id = 3;
 
-step release: SELECT pg_advisory_unlock(1282);
+step release: SELECT pg_advisory_unlock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -233,7 +233,7 @@ step warm:
   UPDATE cll_entity SET class = class WHERE id = 1;
   UPDATE cll_lookup SET label = label WHERE id = 1;
 
-step hold: SELECT pg_advisory_lock(1282);
+step hold: SELECT pg_advisory_lock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_lock
 ----------------
                 
@@ -258,7 +258,7 @@ scanning|no_share_lock
 t       |t            
 (1 row)
 
-step release: SELECT pg_advisory_unlock(1282);
+step release: SELECT pg_advisory_unlock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN'));
 pg_advisory_unlock
 ------------------
 t                 

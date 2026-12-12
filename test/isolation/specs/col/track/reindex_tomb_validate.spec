@@ -6,6 +6,7 @@
 
 setup
 {
+	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	SET sift.test_create_format1 = on;
 	CREATE TABLE iso_rtv (id int PRIMARY KEY, g int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = false);
@@ -24,8 +25,8 @@ teardown
 }
 
 session gate
-step glock	{ SELECT pg_advisory_lock(7904), pg_advisory_lock(7910); }
-step gunlock1	{ SELECT pg_advisory_unlock(7904); }
+step glock	{ SELECT pg_advisory_lock(7900 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL')), pg_advisory_lock(7910); }
+step gunlock1	{ SELECT pg_advisory_unlock(7900 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL')); }
 step gunlock2	{ SELECT pg_advisory_unlock(7910); }
 
 session reindex

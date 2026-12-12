@@ -1,7 +1,7 @@
 Parsed test spec with 4 sessions
 
 starting permutation: s0lock s1gate s1b s1sp s2i s0unlock s3i s2c s3q s1c
-step s0lock: SELECT pg_advisory_lock(777049);
+step s0lock: SELECT pg_advisory_lock(777000 + sift._test_phase('SIFT_F2_GATE_UNIQ_ABORT'));
 pg_advisory_lock
 ----------------
                 
@@ -11,7 +11,7 @@ step s1gate: SET sift.test_phase_gate = 777000;
 step s1b: BEGIN;
 step s1sp: SAVEPOINT a; INSERT INTO iso_r VALUES (77, 's1'); ROLLBACK TO a; <waiting ...>
 step s2i: BEGIN; INSERT INTO iso_r VALUES (77, 's2');
-step s0unlock: SELECT pg_advisory_unlock(777049);
+step s0unlock: SELECT pg_advisory_unlock(777000 + sift._test_phase('SIFT_F2_GATE_UNIQ_ABORT'));
 pg_advisory_unlock
 ------------------
 t                 

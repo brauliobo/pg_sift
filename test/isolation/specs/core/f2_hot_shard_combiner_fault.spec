@@ -52,8 +52,8 @@ teardown
 
 session s0
 setup	{ SET sift.test_create_format1 = off; }
-step s0lock		{ SELECT pg_advisory_lock(9118); }
-step s0unlock	{ SELECT pg_advisory_unlock(9118); }
+step s0lock		{ SELECT pg_advisory_lock(9100 + sift._test_phase('SIFT_F2_GATE_L0_SHARD')); }
+step s0unlock	{ SELECT pg_advisory_unlock(9100 + sift._test_phase('SIFT_F2_GATE_L0_SHARD')); }
 step s0verify	{
 	SELECT count(*) AS total_rows, count(DISTINCT id) AS distinct_ids,
 	       bool_and(pad = CASE WHEN id = 1 THEN 'seed'

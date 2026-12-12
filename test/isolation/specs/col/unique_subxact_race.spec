@@ -5,6 +5,7 @@
 
 setup
 {
+	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	DO $$ BEGIN
 		IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
@@ -22,8 +23,8 @@ teardown
 }
 
 session s0
-step s0lock		{ SELECT pg_advisory_lock(777049); }
-step s0unlock	{ SELECT pg_advisory_unlock(777049); }
+step s0lock		{ SELECT pg_advisory_lock(777000 + sift._test_phase('SIFT_F2_GATE_UNIQ_ABORT')); }
+step s0unlock	{ SELECT pg_advisory_unlock(777000 + sift._test_phase('SIFT_F2_GATE_UNIQ_ABORT')); }
 
 session s1
 step s1gate		{ SET sift.test_phase_gate = 777000; }

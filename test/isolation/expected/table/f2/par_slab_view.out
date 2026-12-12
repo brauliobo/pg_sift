@@ -7,7 +7,7 @@ count
 20050
 (1 row)
 
-step s2l: SELECT pg_advisory_lock(7121);
+step s2l: SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_lock
 ----------------
                 
@@ -21,7 +21,7 @@ t    |t
 
 step s3m: VACUUM (FREEZE) iso_psv;
 step s3i: INSERT INTO iso_psv SELECT g, 2000, 'new' FROM generate_series(30001, 30060) g;
-step s2u: SELECT pg_advisory_unlock(7121);
+step s2u: SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -36,7 +36,7 @@ count
 20050
 (1 row)
 
-step s2l: SELECT pg_advisory_lock(7121);
+step s2l: SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_lock
 ----------------
                 
@@ -49,7 +49,7 @@ t    |t
 (1 row)
 
 step s3i: INSERT INTO iso_psv SELECT g, 2000, 'new' FROM generate_series(30001, 30060) g;
-step s2u: SELECT pg_advisory_unlock(7121);
+step s2u: SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -59,7 +59,7 @@ step s1c: COMMIT;
 
 starting permutation: s3one s7l s4v s3two s6one s7u s1hot s5one s5two s6two s1b s2l s1q s3one s5two s6two s2u s1c
 step s3one: INSERT INTO iso_psv VALUES (40001, 3000, 'one');
-step s7l: SELECT pg_advisory_lock(7110);
+step s7l: SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_MANIFEST'));
 pg_advisory_lock
 ----------------
                 
@@ -68,7 +68,7 @@ pg_advisory_lock
 step s4v: VACUUM (FREEZE) iso_psv; <waiting ...>
 step s3two: INSERT INTO iso_psv VALUES (40002, 3000, 'one'); <waiting ...>
 step s6one: INSERT INTO iso_psv VALUES (60001, 5000, 'six'); <waiting ...>
-step s7u: SELECT pg_advisory_unlock(7110);
+step s7u: SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_MANIFEST'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -92,7 +92,7 @@ count
 20056
 (1 row)
 
-step s2l: SELECT pg_advisory_lock(7121);
+step s2l: SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_lock
 ----------------
                 
@@ -107,7 +107,7 @@ t    |t
 step s3one: INSERT INTO iso_psv VALUES (40001, 3000, 'one');
 step s5two: INSERT INTO iso_psv VALUES (50002, 4000, 'five');
 step s6two: INSERT INTO iso_psv VALUES (60002, 5000, 'six');
-step s2u: SELECT pg_advisory_unlock(7121);
+step s2u: SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD'));
 pg_advisory_unlock
 ------------------
 t                 

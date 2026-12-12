@@ -28,8 +28,8 @@ setup		{ SET sift.async_maintenance = off; }
 step wup	{ UPDATE iso_hf SET v = v + 1 WHERE id = 1; }
 
 session g
-step glock	{ SELECT pg_advisory_lock(7000 + 47); }
-step gunlock	{ SELECT pg_advisory_unlock(7000 + 47); }
+step glock	{ SELECT pg_advisory_lock(7000 + sift._test_phase('SIFT_TEST_PHASE_TOMB_SWAPPED')); }
+step gunlock	{ SELECT pg_advisory_unlock(7000 + sift._test_phase('SIFT_TEST_PHASE_TOMB_SWAPPED')); }
 
 session v
 setup		{ SET sift.async_maintenance = off; SET sift.test_phase_gate = 7000; }

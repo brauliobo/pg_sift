@@ -1,11 +1,12 @@
 # Two builds whose scopes of text keys name the same relations of pairs in other orders: each scope key store is ensured under a lock of its table held to the end of the build
 # (sift_keystore_ensure). The builds take them in the order of the OIDs of the tables, not of the declarations: the second waits for the first, and neither is left to a deadlock the server
-# breaks. The stores exist; each build waits after it locked a store (sift.test_phase_gate + 22) until the third session lets both go on. The stores of text members (iso_ko_m*) are
+# breaks. The stores exist; each build waits after it locked a store (sift.test_phase_gate + SIFT_TEST_PHASE_COL_KEYSTORE_LOCK) until the third session lets both go on. The stores of text members (iso_ko_m*) are
 # ensured in the same order, before the summaries of the scopes intern the members in them.
 # requires: col gates
 
 setup
 {
+	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	DO $$ BEGIN
 		IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
@@ -50,8 +51,8 @@ step s2qp	{ CREATE INDEX iso_ko_f2_col ON iso_ko_f2 USING sift_col (id, a, b) WI
 step s2mqp	{ CREATE INDEX iso_ko_m2_col ON iso_ko_m2 USING sift_col (id, a, b) WITH (scope = 'mb: b -> iso_ko_mq(b, g); ma: a -> iso_ko_mp(a, g)'); }
 
 session s3
-step s3hold	{ SELECT pg_advisory_lock(82022); }
-step s3go	{ SELECT pg_advisory_unlock(82022); }
+step s3hold	{ SELECT pg_advisory_lock(82000 + sift._test_phase('SIFT_TEST_PHASE_COL_KEYSTORE_LOCK')); }
+step s3go	{ SELECT pg_advisory_unlock(82000 + sift._test_phase('SIFT_TEST_PHASE_COL_KEYSTORE_LOCK')); }
 step s3n	{ SELECT count(*) AS scoped FROM pg_class WHERE relname IN ('iso_ko_f1_col', 'iso_ko_f2_col'); }
 step s3m	{ SELECT count(*) AS scoped FROM pg_class WHERE relname IN ('iso_ko_m1_col', 'iso_ko_m2_col'); }
 

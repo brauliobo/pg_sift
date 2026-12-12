@@ -28,6 +28,8 @@
 #include "table/f2/tbl.h"
 #include "table/f1/table.h"
 #include "core/test_guc.h"
+#include "core/test_phase.h"
+#include "utils/builtins.h"
 
 static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_bitmap_no_visible", "Testing: a bitmap heap scan of a sift_table returns the rows of its column groups without testing them against the snapshot (a mutant of the lazy bitmap rows).", &sift_test_bitmap_no_visible},
@@ -134,6 +136,27 @@ sift_test_index_format(PG_FUNCTION_ARGS)
 
 	index_close(index, AccessShareLock);
 	PG_RETURN_INT32(peek.status == SIFT_FMT_EMPTY ? 0 : peek.major);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_phase);
+
+/* The ID of the entry of the registry of phase gates (core/test_phase.h) this name names: a test holds the gate sift.test_phase_gate plus it */
+Datum
+sift_test_phase(PG_FUNCTION_ARGS)
+{
+#define SIFT_PHASE_ROW(name, id) {#name, name},
+	static const struct
+	{
+		const char *name;
+		int			id;
+	}			phases[] = {SIFT_PHASES(SIFT_PHASE_ROW) SIFT_PHASE_ALIASES(SIFT_PHASE_ROW)};
+#undef SIFT_PHASE_ROW
+	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+
+	for (int i = 0; i < lengthof(phases); i++)
+		if (strcmp(phases[i].name, name) == 0)
+			PG_RETURN_INT32(phases[i].id);
+	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("no phase gate \"%s\" in the registry core/test_phase.h", name)));
 }
 
 #endif							/* SIFT_TESTING */

@@ -113,6 +113,8 @@ CREATE FUNCTION sift._test_f2_key(nrows int4, nvalid int4, njnull int4 DEFAULT 0
 CREATE FUNCTION sift._test_f2_fsst(pattern text, nstrings int4, detail bool DEFAULT false) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_fsst' LANGUAGE C STRICT;
 -- The format major of an index of either format, from its block 0 (core/meta_peek.c): 1 or 2, 0 while it has no block
 CREATE FUNCTION sift._test_index_format(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_index_format' LANGUAGE C STRICT;
+-- the ID of a phase gate by the name of its entry in src/core/test_phase.h: a test holds the advisory lock sift.test_phase_gate plus it
+CREATE FUNCTION sift._test_phase(name text) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_phase' LANGUAGE C STRICT;
 -- The Top-N tournament (src/agg/topn/test.c): the rows it outputs over arrays cut into granules, parts and partitions, and the units it did not read.
 CREATE FUNCTION sift._test_topn(k0 int8[], k1 int8[], k2 int8[], keep bool[], descs bool[], nulls_firsts bool[], granule_rows int4, granules_per_part int4,
 								parts_per_partition int4, slab_rows int4, lim int8, off int8, with_ties bool DEFAULT false, workers int4 DEFAULT 1,

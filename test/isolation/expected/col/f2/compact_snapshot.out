@@ -1,7 +1,7 @@
 Parsed test spec with 3 sessions
 
 starting permutation: s2lock s3begin s1vacuum s2delete s3rows s2unlock s3rows s2rows s2check s2verify s3end s1rows s2vacuum s2rows s2check
-step s2lock: SELECT pg_advisory_lock(8111);
+step s2lock: SELECT pg_advisory_lock(8100 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
 pg_advisory_lock
 ----------------
                 
@@ -21,7 +21,7 @@ answer
 13334/39997
 (1 row)
 
-step s2unlock: SELECT pg_advisory_unlock(8111);
+step s2unlock: SELECT pg_advisory_unlock(8100 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
 pg_advisory_unlock
 ------------------
 t                 

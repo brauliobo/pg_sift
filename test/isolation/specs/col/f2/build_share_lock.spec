@@ -2,6 +2,7 @@
 
 setup
 {
+	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 	CREATE TABLE iso_bsl (a int, b int);
 	INSERT INTO iso_bsl SELECT i, i % 64 FROM generate_series(1, 4096) i;
 	CREATE TABLE iso_bsl_ref AS TABLE iso_bsl;
@@ -82,10 +83,10 @@ step replacement_connects	{ SELECT count(*) AS connections FROM sift.col_connect
 step replacement_end	{ ROLLBACK; }
 
 session observer
-step hold_a	{ DO $$ BEGIN PERFORM pg_advisory_lock(9102); END $$; }
-step hold_b	{ DO $$ BEGIN PERFORM pg_advisory_lock(9202); END $$; }
-step release_a	{ DO $$ BEGIN PERFORM pg_advisory_unlock(9102); END $$; }
-step release_b	{ DO $$ BEGIN PERFORM pg_advisory_unlock(9202); END $$; }
+step hold_a	{ DO $$ BEGIN PERFORM pg_advisory_lock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$; }
+step hold_b	{ DO $$ BEGIN PERFORM pg_advisory_lock(9200 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$; }
+step release_a	{ DO $$ BEGIN PERFORM pg_advisory_unlock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$; }
+step release_b	{ DO $$ BEGIN PERFORM pg_advisory_unlock(9200 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$; }
 step locks	{ SELECT count(*) FILTER (WHERE mode = 'ShareLock' AND granted) AS share,
 	       count(*) FILTER (WHERE mode = 'ShareRowExclusiveLock' AND granted) AS share_row_exclusive
 	FROM pg_locks WHERE locktype = 'relation' AND relation = 'iso_bsl'::regclass;

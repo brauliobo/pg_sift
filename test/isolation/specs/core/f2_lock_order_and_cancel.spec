@@ -54,10 +54,10 @@ session s2
 setup			{ SET sift.test_create_format1 = off; SET sift.async_maintenance = off; SET deadlock_timeout = '100ms'; SET sift.dead_rewrite_pct = 5; }
 step s2_compact	{ SELECT sift._test_f2_compact_step('f2_r8', 1, 2) AS step_result; }
 step s2_check	{ SELECT sift._test_f2_check('f2_r8') ~ '^parts=' AS consistent; }
-step s2_lock	{ SELECT pg_advisory_lock(8811); }
+step s2_lock	{ SELECT pg_advisory_lock(8800 + sift._test_phase('SIFT_F2_GATE_COMPACT')); }
 step s2_busy	{ SELECT (SELECT maintenance_busy FROM sift.space('f2_r8_v')) AS space_busy, (SELECT busy FROM sift.maintain('f2_r8_v')) AS maint_busy; }
 step s2_cancel	{ SELECT pg_cancel_backend(pid) IS NOT NULL AS cancelled FROM pg_stat_activity WHERE query = 'VACUUM f2_r8_v;' AND pid <> pg_backend_pid(); }
-step s2_unlock	{ SELECT pg_advisory_unlock(8811); }
+step s2_unlock	{ SELECT pg_advisory_unlock(8800 + sift._test_phase('SIFT_F2_GATE_COMPACT')); }
 step s2_after	{ SELECT (SELECT maintenance_busy FROM sift.space('f2_r8_v')) AS space_busy, (SELECT busy FROM sift.maintain('f2_r8_v')) AS maint_busy; }
 
 session s3

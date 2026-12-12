@@ -187,13 +187,13 @@ DELETE FROM event_log WHERE amount <= 3000;
 SELECT dblink_connect('compactor', format('host=%L port=%L dbname=%L user=%L',
 	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
 SELECT dblink_exec('compactor', 'SET sift.test_phase_gate = 7600') AS configured \gset
-SELECT pg_advisory_lock(7611) IS NULL AS locked \gset
+SELECT pg_advisory_lock(7600 + sift._test_phase('SIFT_F2_GATE_COMPACT')) IS NULL AS locked \gset
 SELECT dblink_send_query('compactor', 'VACUUM (FREEZE, ANALYZE, TRUNCATE false) event_log') AS sent \gset
 DO $$
 DECLARE deadline timestamptz := clock_timestamp() + interval '30 seconds';
 BEGIN
 	WHILE NOT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory'
-		AND classid = 0 AND objid = 7611 AND objsubid = 1 AND NOT granted) LOOP
+		AND classid = 0 AND objid = 7600 + sift._test_phase('SIFT_F2_GATE_COMPACT') AND objsubid = 1 AND NOT granted) LOOP
 		IF clock_timestamp() >= deadline THEN
 			RAISE EXCEPTION 'compaction did not reach its gate';
 		END IF;
@@ -201,7 +201,7 @@ BEGIN
 	END LOOP;
 END $$;
 DELETE FROM event_log WHERE amount BETWEEN 3001 AND 4500;
-SELECT pg_advisory_unlock(7611) AS unlocked \gset
+SELECT pg_advisory_unlock(7600 + sift._test_phase('SIFT_F2_GATE_COMPACT')) AS unlocked \gset
 SELECT outcome FROM dblink_get_result('compactor') AS r(outcome text) \gset
 SELECT dblink_disconnect('compactor') AS disconnected \gset
 SELECT 'concurrent delete source retired', NOT EXISTS (SELECT FROM sift.parts('event_log') WHERE part_gen = :event_log_gen);

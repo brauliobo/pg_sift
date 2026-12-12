@@ -1,7 +1,7 @@
 Parsed test spec with 3 sessions
 
 starting permutation: s3hold s1pq s2qp s3go s3n
-step s3hold: SELECT pg_advisory_lock(82020);
+step s3hold: SELECT pg_advisory_lock(82000 + sift._test_phase('SIFT_TEST_PHASE_COL_JOURNAL_LOCK'));
 pg_advisory_lock
 ----------------
                 
@@ -9,7 +9,7 @@ pg_advisory_lock
 
 step s1pq: CREATE INDEX iso_lo_f1_col ON iso_lo_f1 USING sift_col (id, a, b) WITH (scope = 'ga: a -> iso_lo_p(a, g); gb: b -> iso_lo_q(b, g)'); <waiting ...>
 step s2qp: CREATE INDEX iso_lo_f2_col ON iso_lo_f2 USING sift_col (id, a, b) WITH (scope = 'gb: b -> iso_lo_q(b, g); ga: a -> iso_lo_p(a, g)'); <waiting ...>
-step s3go: SELECT pg_advisory_unlock(82020);
+step s3go: SELECT pg_advisory_unlock(82000 + sift._test_phase('SIFT_TEST_PHASE_COL_JOURNAL_LOCK'));
 pg_advisory_unlock
 ------------------
 t                 

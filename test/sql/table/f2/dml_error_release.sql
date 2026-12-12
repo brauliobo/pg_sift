@@ -4,6 +4,7 @@
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 \set VERBOSITY terse
+CREATE EXTENSION pg_sift_test;
 CREATE TABLE der_src (id int, body text);
 ALTER TABLE der_src ALTER COLUMN body SET STORAGE EXTERNAL;
 INSERT INTO der_src SELECT 1, string_agg(md5(k::text), '') FROM generate_series(1, 64 * 1024) k;
@@ -15,7 +16,7 @@ $$;
 
 SET sift.test_phase_gate = 7000;
 BEGIN;
-SELECT pg_advisory_xact_lock(7000 + 10), pg_advisory_xact_lock(7000 + 17);
+SELECT pg_advisory_xact_lock(7000 + sift._test_phase('SIFT_F2_GATE_MANIFEST')), pg_advisory_xact_lock(7000 + sift._test_phase('SIFT_F2_GATE_BULK_INSERT'));
 PREPARE TRANSACTION 'der_gate';
 
 -- a row of 4 MB detoasted to be staged, whose flush waits for the manifest
@@ -42,3 +43,4 @@ SELECT der_kept('sift cache bulk insert batch') AS batch_released;
 
 DROP TABLE der, der_src;
 DROP FUNCTION der_kept(text);
+DROP EXTENSION pg_sift_test;

@@ -79,8 +79,8 @@ teardown
 }
 
 session gate
-step hold	{ SELECT pg_advisory_lock(8229); }
-step release	{ SELECT pg_advisory_unlock(8229); }
+step hold	{ SELECT pg_advisory_lock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST')); }
+step release	{ SELECT pg_advisory_unlock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST')); }
 
 session reader
 setup		{ SET sift.test_create_format1 = off; SET sift.test_phase_gate = 8200; }

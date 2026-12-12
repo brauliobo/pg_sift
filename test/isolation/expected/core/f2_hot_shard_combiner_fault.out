@@ -6,7 +6,7 @@ hot
 t  
 (1 row)
 
-step s0lock: SELECT pg_advisory_lock(9118);
+step s0lock: SELECT pg_advisory_lock(9100 + sift._test_phase('SIFT_F2_GATE_L0_SHARD'));
 pg_advisory_lock
 ----------------
                 
@@ -24,7 +24,7 @@ step s3follow2:
 	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower_2';
 	INSERT INTO r9_hot VALUES (103, r9_uncomp(103, 60));
  <waiting ...>
-step s0unlock: SELECT pg_advisory_unlock(9118);
+step s0unlock: SELECT pg_advisory_unlock(9100 + sift._test_phase('SIFT_F2_GATE_L0_SHARD'));
 pg_advisory_unlock
 ------------------
 t                 

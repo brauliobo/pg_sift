@@ -1,7 +1,7 @@
 Parsed test spec with 3 sessions
 
 starting permutation: hold r_col c_col release
-step hold: SELECT pg_advisory_lock(8229);
+step hold: SELECT pg_advisory_lock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST'));
 pg_advisory_lock
 ----------------
                 
@@ -14,7 +14,7 @@ done
 t   
 (1 row)
 
-step release: SELECT pg_advisory_unlock(8229);
+step release: SELECT pg_advisory_unlock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -28,7 +28,7 @@ Sift Projection Scan|20|       20|t
 
 
 starting permutation: hold r_tbl c_tbl release
-step hold: SELECT pg_advisory_lock(8229);
+step hold: SELECT pg_advisory_lock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST'));
 pg_advisory_lock
 ----------------
                 
@@ -41,7 +41,7 @@ compacted
 t        
 (1 row)
 
-step release: SELECT pg_advisory_unlock(8229);
+step release: SELECT pg_advisory_unlock(8200 + sift._test_phase('SIFT_F2_GATE_PROJ_SCAN_REST'));
 pg_advisory_unlock
 ------------------
 t                 

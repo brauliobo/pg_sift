@@ -1,8 +1,8 @@
 Parsed test spec with 5 sessions
 
 starting permutation: hold_a hold_b a_build b_build locks update_heap writer_waits release_a writer_waits release_b parity
-step hold_a: DO $$ BEGIN PERFORM pg_advisory_lock(9102); END $$;
-step hold_b: DO $$ BEGIN PERFORM pg_advisory_lock(9202); END $$;
+step hold_a: DO $$ BEGIN PERFORM pg_advisory_lock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
+step hold_b: DO $$ BEGIN PERFORM pg_advisory_lock(9200 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
 step a_build: CREATE INDEX iso_bsl_a ON iso_bsl USING sift_col (a) WITH (track_changes = 'off'); <waiting ...>
 step b_build: CREATE INDEX iso_bsl_b ON iso_bsl USING sift_col (b) WITH (track_changes = 'off', connect = 'off', scope = 'off'); <waiting ...>
 step locks: SELECT count(*) FILTER (WHERE mode = 'ShareLock' AND granted) AS share,
@@ -23,7 +23,7 @@ waiting|granted
       1|      0
 (1 row)
 
-step release_a: DO $$ BEGIN PERFORM pg_advisory_unlock(9102); END $$;
+step release_a: DO $$ BEGIN PERFORM pg_advisory_unlock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
 step a_build: <... completed>
 step writer_waits: SELECT count(*) FILTER (WHERE NOT granted) AS waiting, count(*) FILTER (WHERE granted) AS granted
 	FROM pg_locks WHERE locktype = 'relation' AND relation = 'iso_bsl'::regclass AND mode = 'RowExclusiveLock';
@@ -33,7 +33,7 @@ waiting|granted
       1|      0
 (1 row)
 
-step release_b: DO $$ BEGIN PERFORM pg_advisory_unlock(9202); END $$;
+step release_b: DO $$ BEGIN PERFORM pg_advisory_unlock(9200 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
 step b_build: <... completed>
 step update_heap: <... completed>
 step parity: SET enable_seqscan = off;
@@ -49,7 +49,7 @@ a_matches|b_matches
 
 
 starting permutation: hold_a a_track locks update_heap writer_waits release_a
-step hold_a: DO $$ BEGIN PERFORM pg_advisory_lock(9102); END $$;
+step hold_a: DO $$ BEGIN PERFORM pg_advisory_lock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
 step a_track: CREATE INDEX iso_bsl_a ON iso_bsl USING sift_col (a); <waiting ...>
 step locks: SELECT count(*) FILTER (WHERE mode = 'ShareLock' AND granted) AS share,
 	       count(*) FILTER (WHERE mode = 'ShareRowExclusiveLock' AND granted) AS share_row_exclusive
@@ -69,7 +69,7 @@ waiting|granted
       1|      0
 (1 row)
 
-step release_a: DO $$ BEGIN PERFORM pg_advisory_unlock(9102); END $$;
+step release_a: DO $$ BEGIN PERFORM pg_advisory_unlock(9100 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); END $$;
 step a_track: <... completed>
 step update_heap: <... completed>
 

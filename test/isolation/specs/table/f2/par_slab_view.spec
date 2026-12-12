@@ -1,6 +1,6 @@
 # The workers of a parallel scan of a sift_table read the rows of the micro-slabs that the leader listed: the leader lists the units, and writers append to the slab before any participant
-# opens its unit (they wait on the gate sift.test_phase_gate + 21 of a slab read again); the parallel answer agrees with the serial one. A VACUUM that flushes a cold slab waits at
-# sift.test_phase_gate + 10 before publishing the shared directory. Both writers blocked on the partition lock there append to the new shards once the lock is released.
+# opens its unit (they wait on the gate sift.test_phase_gate + SIFT_F2_GATE_SLAB_REREAD of a slab read again); the parallel answer agrees with the serial one. A VACUUM that flushes a cold slab waits at
+# sift.test_phase_gate + SIFT_F2_GATE_MANIFEST before publishing the shared directory. Both writers blocked on the partition lock there append to the new shards once the lock is released.
 # requires: tam gates
 
 setup
@@ -57,8 +57,8 @@ step s1c	{ COMMIT; }
 step s1hot	{ SELECT iso_psv_hot('iso_psv') AS hot; }
 
 session s2
-step s2l	{ SELECT pg_advisory_lock(7121); }
-step s2u	{ SELECT pg_advisory_unlock(7121); }
+step s2l	{ SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD')); }
+step s2u	{ SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_SLAB_REREAD')); }
 
 session s3
 setup		{ SET sift.test_create_format1 = off; }
@@ -72,8 +72,8 @@ setup		{ SET sift.test_create_format1 = off; SET sift.test_phase_gate = 7100; }
 step s4v	{ VACUUM (FREEZE) iso_psv; }
 
 session s7
-step s7l	{ SELECT pg_advisory_lock(7110); }
-step s7u	{ SELECT pg_advisory_unlock(7110); }
+step s7l	{ SELECT pg_advisory_lock(7100 + sift._test_phase('SIFT_F2_GATE_MANIFEST')); }
+step s7u	{ SELECT pg_advisory_unlock(7100 + sift._test_phase('SIFT_F2_GATE_MANIFEST')); }
 
 session s5
 setup		{ SET sift.test_create_format1 = off; }

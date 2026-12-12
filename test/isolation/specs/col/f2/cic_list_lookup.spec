@@ -2,6 +2,7 @@
 
 setup
 {
+  CREATE EXTENSION IF NOT EXISTS pg_sift_test;
   CREATE TABLE cll_entity (id int PRIMARY KEY, class text);
   CREATE TABLE cll_lookup (id int PRIMARY KEY, class text, cat text, label text);
   CREATE TABLE cll_fact (id int, entity_id int, doc jsonb);
@@ -47,7 +48,7 @@ step build
 }
 
 session gate
-step hold { SELECT pg_advisory_lock(1282); }
+step hold { SELECT pg_advisory_lock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); }
 step locks
 {
   SELECT p.phase = 'building index: scanning table' AS scanning,
@@ -57,7 +58,7 @@ step locks
   FROM pg_stat_progress_create_index p JOIN pg_stat_activity a USING (pid)
   WHERE a.application_name = 'cll_builder';
 }
-step release { SELECT pg_advisory_unlock(1282); }
+step release { SELECT pg_advisory_unlock(1280 + sift._test_phase('SIFT_F2_GATE_BUILD_SCAN')); }
 
 session writer
 step warm

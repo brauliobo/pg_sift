@@ -25,8 +25,8 @@ knob() { echo "${!1:-$([[ -n ${SIFT_QUICK:-} ]] && echo "$3" || echo "$2")}"; }
 # phase NAME: the ID of NAME in the registry of phase gates src/core/test_phase.h (with sift.test_phase_gate = G, that phase waits on the
 # advisory lock G + the ID): tests name the phase they hold, so a renumbered phase moves with them (scripts/check/gate-phases.sh)
 phase() {
-	awk -v n="$1" '$1 == "#define" { id[$2] = ($3 in id) ? id[$3] : $3 } END { if (!(n in id)) exit 1; print id[n] }' \
-		"$TAP_LIB/../../../src/core/test_phase.h" || bail "phase $1: no such phase in src/core/test_phase.h"
+	"$TAP_LIB/../../../scripts/test/phase-ids.sh" | awk -v n="$1" '$1 == n { print $3; f = 1 } END { exit !f }' ||
+		bail "phase $1: no such phase in src/core/test_phase.h"
 }
 # the cores of the share of the host: its cores over the lanes of scripts/ci.sh (SIFT_LANES), which run a test each on them; a speedup of N participants is
 # measured only with 2N of them (scales N DESC CMD...: check, or skip when the share has fewer)

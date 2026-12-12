@@ -4,6 +4,7 @@
 
 setup
 {
+	CREATE EXTENSION IF NOT EXISTS pg_sift_test;
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
 	CREATE TABLE iso_cl_fact (id int PRIMARY KEY, dim_id int NOT NULL, v int NOT NULL) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_cl_fact SELECT i, 1 + i % 500, i FROM generate_series(1, 2000) i;
@@ -25,8 +26,8 @@ step s1build2	{ CREATE INDEX iso_cl_fact_c2 ON iso_cl_fact USING sift_col (id, d
 step s1commit	{ COMMIT; }
 
 session s2
-step s2h	{ SELECT pg_advisory_lock(1003); }
-step s2r	{ SELECT pg_advisory_unlock(1003); }
+step s2h	{ SELECT pg_advisory_lock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_BUILD_WRITE')); }
+step s2r	{ SELECT pg_advisory_unlock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_BUILD_WRITE')); }
 
 session s3
 step s3upd	{ UPDATE iso_cl_dim SET category_id = category_id + 1 WHERE id = 7; }

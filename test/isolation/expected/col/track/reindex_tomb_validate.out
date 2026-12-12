@@ -1,7 +1,7 @@
 Parsed test spec with 4 sessions
 
 starting permutation: glock rconc wupd gunlock1 wrb gunlock2 cheap cfree cchecked cverify
-step glock: SELECT pg_advisory_lock(7904), pg_advisory_lock(7910);
+step glock: SELECT pg_advisory_lock(7900 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL')), pg_advisory_lock(7910);
 pg_advisory_lock|pg_advisory_lock
 ----------------+----------------
                 |                
@@ -9,7 +9,7 @@ pg_advisory_lock|pg_advisory_lock
 
 step rconc: REINDEX INDEX CONCURRENTLY iso_rtv_x; <waiting ...>
 step wupd: UPDATE iso_rtv SET v = 110 WHERE id = 1;
-step gunlock1: SELECT pg_advisory_unlock(7904);
+step gunlock1: SELECT pg_advisory_unlock(7900 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL'));
 pg_advisory_unlock
 ------------------
 t                 

@@ -1,7 +1,7 @@
 Parsed test spec with 2 sessions
 
 starting permutation: s2h s1serial s2p s2r s1drop s2h s1par s2p s2r s1w
-step s2h: SELECT pg_advisory_lock(1004);
+step s2h: SELECT pg_advisory_lock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL'));
 pg_advisory_lock
 ----------------
                 
@@ -16,7 +16,7 @@ writing|has_blocks|all_blocks|all_rows
 t      |t         |t         |t       
 (1 row)
 
-step s2r: SELECT pg_advisory_unlock(1004);
+step s2r: SELECT pg_advisory_unlock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL'));
 pg_advisory_unlock
 ------------------
 t                 
@@ -24,7 +24,7 @@ t
 
 step s1serial: <... completed>
 step s1drop: DROP INDEX iso_cbp_idx;
-step s2h: SELECT pg_advisory_lock(1004);
+step s2h: SELECT pg_advisory_lock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL'));
 pg_advisory_lock
 ----------------
                 
@@ -39,7 +39,7 @@ writing|has_blocks|all_blocks|all_rows
 t      |t         |t         |t       
 (1 row)
 
-step s2r: SELECT pg_advisory_unlock(1004);
+step s2r: SELECT pg_advisory_unlock(1000 + sift._test_phase('SIFT_TEST_PHASE_COL_TAIL'));
 pg_advisory_unlock
 ------------------
 t                 
