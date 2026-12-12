@@ -366,12 +366,6 @@ band_group(SiftAggSweep *w, uint32 b)
 	return w->band[b];
 }
 
-static int64
-vec_int(const SiftVec *v, uint32 r)
-{
-	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
-}
-
 /* The rows of a batch, each to the band of the place of its lead */
 static void
 route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
@@ -386,7 +380,7 @@ route(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const 
 	sift_batch_iter_init(&it, bs);
 	while (sift_batch_iter_next(&it, &r))
 	{
-		const uint32 b = band_of(w, sift_vec_valid_at(v, r) ? value_place(w, vec_int(v, r)) : null_place(w));
+		const uint32 b = band_of(w, sift_vec_valid_at(v, r) ? value_place(w, sift_vec_int(v, r)) : null_place(w));
 
 		if (w->band_head[b] < 0)
 			w->seen[n_seen++] = b;

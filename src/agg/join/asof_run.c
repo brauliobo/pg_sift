@@ -487,12 +487,6 @@ asof_begin(CustomScanState *node, EState *estate, int eflags)
 }
 
 
-static inline int64
-int_of(const SiftVec *v, uint32 r)
-{
-	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
-}
-
 /* the next batch of the source, which ends the rows of the one before, at the end too: their tags are of an older generation */
 static bool
 dim_batch(DimFeed *f)
@@ -518,8 +512,8 @@ dim_next(void *ctx, SiftAsofBatch *out)
 		{
 			if (f->b.mask != NULL && !((f->b.mask[r >> 6] >> (r & 63)) & 1))
 				continue;
-			f->key[n] = int_of(kv, r);
-			f->ts[n] = int_of(tv, r);
+			f->key[n] = sift_vec_int(kv, r);
+			f->ts[n] = sift_vec_int(tv, r);
 			f->tag[n] = (f->generation << 32) | r;
 			f->kvalid[n >> 6] |= (uint64) sift_vec_valid_at(kv, r) << (n & 63);
 			f->tvalid[n >> 6] |= (uint64) sift_vec_valid_at(tv, r) << (n & 63);
