@@ -423,11 +423,13 @@ validate_parallel(ValidationInsert *ins, Snapshot snapshot, SiftF2BuildSnapshot 
 	memcpy((char *) shared + offset, plan, plan_size(plan->nblocks));
 	for (int w = 0; w < workers; w++)
 		shm_mq_set_receiver(shm_mq_create(queue_at(leader->parts, w), VALIDATE_QUEUE_BYTES), MyProc);
-	if (!sift_par_launch(leader, "sift_col validation", ins->index, workers, NULL))
+	if ((launched = sift_par_launch_workers(leader)) == 0)
+	{
+		sift_par_end(leader);
 		return 0;
-	launched = leader->pcxt->nworkers_launched;
+	}
 
-	/* The leader scans with its workers, as in a parallel index build. Only the leader inserts, after leaving parallel mode. */
+	/* The leader scans at once, a worker from when it starts: the blocks go to whoever asks first. Only the leader inserts, after leaving parallel mode. */
 	PG_TRY();
 	{
 		c.desc = CreateTemplateTupleDesc(1);
