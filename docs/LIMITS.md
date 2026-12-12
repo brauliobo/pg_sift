@@ -119,6 +119,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | dimensions of the cube of a sift_col index of format major 2 | `4 dimensions` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_DIMS` |
 | measures of the cube of a sift_col index of format major 2 | `8 measures` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_MEAS` |
 | leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures | `16 leaves` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_RLEAVES` |
+| 64-block masks of concurrent validation in one window | `1,024 words` | the leader pages the remaining masks through a temporary file | — | `col/f2/build/validate.c` `VALIDATE_WORDS` |
+| resident prefix of the slab address map in concurrent validation | `32 kB` | more addresses use one page of a temporary file | — | `col/f2/col_delta/validate.c` `VALIDATE_TID_KB` |
 | rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/l0/slab.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
 | minimum of the host-dependent dictionary ring cap | `4,096 (4 MiB) kB` | the ring is limited to the calculated cap | — | `col/dictshm/dictshm.c` |
 | largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/tier.h` `SIFT_TIER_SINGLE_PUT_MAX` |

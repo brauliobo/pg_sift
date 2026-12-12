@@ -284,12 +284,9 @@ extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, Me
 extern const struct SiftPlanSnapshot *sift_f2_tid_scan_view(const SiftF2TidScan *scan);
 extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
-/* Finds tid in the micro-slab at l0_head of partition e from addresses the caller keeps of it */
-typedef bool (*SiftF2SlabFinder) (Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, uint64 tid, SiftF2Loc *loc, void *arg);
-
 /* Look up a live address in parts, slabs and remaps of one view. Reset visit after the lookup. */
 extern bool sift_f2_locate_read_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, struct SiftXidCache *live,
-								   SiftF2SlabFinder find, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
+								   SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */
 extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid);

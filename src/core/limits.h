@@ -357,6 +357,10 @@
 	  "slabs of each free-space map chain page", "a further slab needs a chain page", "-", 1) \
 	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/esc.h", 32768, "rows", \
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
+	X(validation_words, "VALIDATE_WORDS", "col/f2/build/validate.c", 1024, "words", \
+	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
+	X(validation_tid_kb, "VALIDATE_TID_KB", "col/f2/col_delta/validate.c", 32, "kB", \
+	  "resident prefix of the slab address map in concurrent validation", "more addresses use one page of a temporary file", "-", 1) \
 	X(f2_granule_rows, "SIFT_GRANULE_ROWS", "core/granule_rows.h", 8192, "rows", \
 	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
 	X(l0_slab_flush_rows, "SIFT_L0_SLAB_FLUSH_ROWS", "col/f2/l0/slab.h", 4096, "rows", \
