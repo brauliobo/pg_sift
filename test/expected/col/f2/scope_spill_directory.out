@@ -1,0 +1,3 @@
+\set ECHO none
+parallel scope|2|t
+stored summary|t|t|t

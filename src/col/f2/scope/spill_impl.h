@@ -1,6 +1,8 @@
 #ifndef SIFT_F2_SCOPE_SPILL_IMPL_H
 #define SIFT_F2_SCOPE_SPILL_IMPL_H
 
+#include "core/limits.h"
+#include "core/tempfile.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/scope/spill.h"
@@ -18,20 +20,93 @@ sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, 
 static inline void
 sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name)
 {
-	sift_scope_spill_init_blk(s, file, mcxt, name, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT, SIFT_SCOPE_SPILL_LZ4_LEVEL);
+	sift_scope_spill_init_blk(s, file, mcxt, name, sift_limit(scope_spill_blk, SIFT_SCOPE_SPILL_BLK),
+							  SIFT_SCOPE_SPILL_SLOTS_DEFAULT, 1);
+}
+
+static inline void
+sift_scope_spill_position(SiftScopeSpill *s, BufFile *file, uint64 off)
+{
+	int64		blk = (int64) (off / BLCKSZ);
+	off_t		rem = (off_t) (off % BLCKSZ);
+
+	if (BufFileSeekBlock(file, blk) != 0 || (rem != 0 && BufFileSeek(file, 0, rem, SEEK_CUR) != 0))
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in %s file: %m", s->name)));
 }
 
 static inline void
 sift_scope_spill_seek(SiftScopeSpill *s, uint64 off)
 {
-	int64		blk = (int64) (off / BLCKSZ);
-	off_t		rem = (off_t) (off % BLCKSZ);
-
-	if (BufFileSeekBlock(s->file, blk) != 0 || (rem != 0 && BufFileSeek(s->file, 0, rem, SEEK_CUR) != 0))
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in %s file: %m", s->name)));
+	sift_scope_spill_position(s, s->file, off);
 }
 
-/* check-memory: allow-allocs block offset directory grows by 9 bytes per 64 KiB block */
+/* The first page stays inline. Longer streams spool the two columns in footer order. */
+static inline void
+sift_scope_spill_index(SiftScopeSpill *s, uint32 bytes, uint8 lz4)
+{
+	const uint32 n = s->nblks;
+	const uint64 end = s->disk_len + bytes;
+
+	if (n == UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("%s has too many blocks", s->name),
+							errhint("Use fewer scope keys or partitions per summary build.")));
+	if (n < SIFT_SCOPE_SPILL_PAGE)
+	{
+		s->blk_off[n + 1] = end;
+		s->blk_lz4[n] = lz4;
+		s->count++;
+	}
+	else
+	{
+		if (n == SIFT_SCOPE_SPILL_PAGE)
+		{
+			s->offsets = BufFileCreateTemp(false);
+			s->flags = BufFileCreateTemp(false);
+			BufFileWrite(s->offsets, s->blk_off, sizeof(s->blk_off));
+			BufFileWrite(s->flags, s->blk_lz4, sizeof(s->blk_lz4));
+		}
+		if (s->dir_seek)
+		{
+			sift_scope_spill_position(s, s->offsets, sizeof(uint64) * ((uint64) n + 1));
+			sift_scope_spill_position(s, s->flags, n);
+			s->dir_seek = false;
+		}
+		BufFileWrite(s->offsets, &end, sizeof(end));
+		BufFileWrite(s->flags, &lz4, 1);
+	}
+	s->disk_len = end;
+	s->nblks++;
+}
+
+/* On a forward scan the last offset of a page is already the first of the next. */
+static inline uint32
+sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
+{
+	if (blk - s->first >= s->count)
+	{
+		const uint32 first = blk - blk % SIFT_SCOPE_SPILL_PAGE;
+		const uint32 count = Min(SIFT_SCOPE_SPILL_PAGE, s->nblks - first);
+		const uint32 keep = s->count && first == s->first + s->count;
+		const bool local = s->offsets != NULL;
+		const uint64 base = local ? 0 : s->disk_len;
+		const uint64 flags = local ? 0 : base + ((uint64) s->nblks + 1) * sizeof(uint64);
+		BufFile    *off_file = local ? s->offsets : s->file;
+		BufFile    *flag_file = local ? s->flags : s->file;
+
+		if (keep)
+			s->blk_off[0] = s->blk_off[s->count];
+		sift_scope_spill_position(s, off_file, base + (uint64) (first + keep) * sizeof(uint64));
+		BufFileReadExact(off_file, s->blk_off + keep, (count + 1 - keep) * sizeof(uint64));
+		sift_scope_spill_position(s, flag_file, flags + first);
+		BufFileReadExact(flag_file, s->blk_lz4, count);
+		s->dir_seek = local;
+		s->first = first;
+		s->count = count;
+		s->refills++;
+	}
+	return blk - s->first;
+}
+
 static inline void
 sift_scope_spill_flush(SiftScopeSpill *s)
 {
@@ -44,18 +119,6 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 	if (bytes == 0)
 		return;
 	old = MemoryContextSwitchTo(s->mcxt);
-	if (s->nblks + 1 >= s->cap_blks)
-	{
-		uint32 cap = Max(64U, s->cap_blks * 2);
-
-		if ((Size) cap > MaxAllocSize / sizeof(uint64))
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("%s block index exceeds memory limit", s->name),
-							errhint("Use fewer scope keys or partitions per summary build.")));
-		s->cap_blks = cap;
-		s->blk_off = s->blk_off == NULL ? palloc(sizeof(uint64) * (Size) cap) : repalloc(s->blk_off, sizeof(uint64) * (Size) cap);
-		s->blk_lz4 = s->blk_lz4 == NULL ? palloc(cap) : repalloc(s->blk_lz4, cap);
-	}
 	if (s->need_seek)
 	{
 		sift_scope_spill_seek(s, s->disk_len);
@@ -78,10 +141,7 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 	BufFileWrite(s->file, src, bytes);
 	if (packed != NULL)
 		pfree(packed);
-	s->blk_off[s->nblks] = s->disk_len;
-	s->blk_lz4[s->nblks++] = lz4;
-	s->disk_len += bytes;
-	s->blk_off[s->nblks] = s->disk_len;
+	sift_scope_spill_index(s, bytes, lz4);
 	s->wlen = 0;
 	MemoryContextSwitchTo(old);
 }
@@ -111,8 +171,9 @@ sift_scope_spill_append(SiftScopeSpill *s, const char *src, uint64 len)
 static inline void
 sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst, char **compressed, Size *capacity)
 {
-	const uint64 span = s->blk_off[blk + 1] - s->blk_off[blk];
-	const bool lz4 = s->blk_lz4[blk] != 0;
+	const uint32 i = sift_scope_spill_window(s, blk);
+	const uint64 span = s->blk_off[i + 1] - s->blk_off[i];
+	const bool lz4 = s->blk_lz4[i] != 0;
 
 	SIFT_INVARIANT(lz4 ? span > 0 && span < raw : span == raw,
 				   "%s: block %u spans %llu bytes for %u", s->name, blk, (unsigned long long) span, raw);
@@ -152,7 +213,9 @@ sift_scope_spill_fetch(SiftScopeSpill *s, uint32 blk, uint32 raw)
 	if (s->rbuf[victim] == NULL)
 		s->rbuf[victim] = MemoryContextAlloc(s->mcxt, s->blk);
 
-	sift_scope_spill_seek(s, s->blk_off[blk]);
+	const uint32 i = sift_scope_spill_window(s, blk);
+
+	sift_scope_spill_seek(s, s->blk_off[i]);
 	s->need_seek = true;
 	sift_scope_spill_read_block(s, blk, raw, s->rbuf[victim], &compressed, &capacity);
 	if (compressed != NULL)
@@ -197,10 +260,8 @@ sift_scope_spill_free(SiftScopeSpill *s)
 {
 	if (s->wbuf != NULL)
 		pfree(s->wbuf);
-	if (s->blk_off != NULL)
-		pfree(s->blk_off);
-	if (s->blk_lz4 != NULL)
-		pfree(s->blk_lz4);
+	sift_buffile_close(&s->offsets);
+	sift_buffile_close(&s->flags);
 	for (uint32 i = 0; i < SIFT_SCOPE_SPILL_SLOTS; i++)
 		if (s->rbuf[i] != NULL)
 			pfree(s->rbuf[i]);

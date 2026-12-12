@@ -33,10 +33,12 @@
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/merge_par.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 volatile sig_atomic_t InterruptPending = false;
 int			temp_file_limit = -1;
+int64_t sift_limit_eff[SIFT_LIM_COUNT] = {[SIFT_LIM_scope_spill_blk] = SIFT_SCOPE_SPILL_BLK};
 sigjmp_buf *PG_exception_stack = NULL;
 ErrorContextCallback *error_context_stack = NULL;
 

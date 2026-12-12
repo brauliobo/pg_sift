@@ -24,12 +24,13 @@ INSERT INTO solo SELECT i, i FROM generate_series(0, 63) i;
 ANALYZE members, solo;
 CREATE INDEX members_journal ON members USING sift_col (member, grp) WITH (track_changes = 'ctid');
 
-CREATE FUNCTION uses_index(query text, index_name text) RETURNS bool
+CREATE FUNCTION uses_index(query text, index_name text, stored bool DEFAULT false) RETURNS bool
 LANGUAGE plpgsql SET sift.enable_agg = on SET sift.enable_scan = on AS $$
 DECLARE plan jsonb;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || query INTO plan;
-	RETURN EXISTS (SELECT FROM jsonb_path_query(plan, '$.**') item
+	RETURN (NOT stored OR jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Stored summary")'))
+		AND EXISTS (SELECT FROM jsonb_path_query(plan, '$.**') item
 		WHERE item = to_jsonb(index_name) OR item = to_jsonb(index_name || ' (granule)'));
 END
 $$;
@@ -180,7 +181,7 @@ build() {
 	if ! out=$(
 		{
 			printf '\\set rows %s\n\\set kind %s\n\\set mwm %s\n\\set tfl %s\n\\set days %s\n\\set dv_day %s\n' "$rows" "$kind" "$mwm" "$tfl" "${DAYS:-2}" "${DV_DAY:-}"
-			printf "SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=786432%s';\n" "$limits"
+			printf "SET sift.test_limits = 'f2_granule_rows=${GRANULE:-64},scope_build_mem_min=786432%s';\n" "$limits"
 			cat <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -230,7 +231,6 @@ SQL
 				cat <<'SQL'
 SELECT pg_stat_force_next_flush();
 SELECT base_blocks() AS blks \gset
-SET sift.test_par_workers = 0;
 SELECT :'run' = 'parallel' AS par \gset
 \if :par
 	SET max_parallel_maintenance_workers = 2;
@@ -238,6 +238,7 @@ SELECT :'run' = 'parallel' AS par \gset
 	SET log_temp_files = 0;
 	SET temp_file_limit = :'tfl';
 \endif
+SET sift.test_par_workers = 0;
 \if :preagg
 	CREATE INDEX facts_derived ON facts USING sift_preagg (kind) INCLUDE (amount) WITH (base = 'facts_base', granularity = 'granule');
 \elif :maps
@@ -255,11 +256,11 @@ SELECT 'workers|' || :'run' || '|' || current_setting('sift.test_par_workers');
 SELECT pg_stat_force_next_flush();
 SELECT 'blks|' || :'run' || '|' || base_blocks() - :blks;
 \if :par
-	SELECT 'parity|' || uses_index(:'q', :'ix') || '|' ||
+	SELECT 'parity|' || uses_index(:'q', :'ix', :'kind' = 'scope') || '|' ||
 		CASE WHEN to_regclass('serial_answer') IS NULL THEN 'none' ELSE same_rows(:'q', 'serial_answer')::text END || '|' || same_rows(:'q', 'pg_answer');
 	SELECT 'clean|' || NOT EXISTS (SELECT FROM sift.check('facts_derived'));
 \else
-	SELECT 'serial|' || uses_index(:'q', :'ix');
+	SELECT 'serial|' || uses_index(:'q', :'ix', :'kind' = 'scope');
 	SET sift.enable_agg = on;
 	SET sift.enable_scan = on;
 	CREATE TEMP TABLE serial_answer AS :q;
@@ -336,6 +337,48 @@ done
 build scope 4096 4MB parallel '' 1kB
 check "scope 4096 builds in parallel under temp_file_limit = 1kB" test "$WORKERS" = 2 -a "$TEMP" = 0 -a "$PARITY" = 'true|none|true'
 
+spill_directory() {
+	local granule=$1 rows=$2 block=$3 limits=',scope_pool_inline=4096' what="scope $2 rows, $3-byte blocks"
+	local files reads consumed largest capacity total
+	if ((block != 65536)); then
+		limits+=",scope_spill_blk=$block"
+	fi
+	GRANULE=$granule build scope "$rows" 8MB 'serial parallel' "$limits"
+	distributed "$what" "$((rows / granule))" 2
+	check "$what checks clean and has the requested granules" test "$CLEAN" = true -a "$PARTS" = "$((rows / granule))"
+	local trace
+	trace=$(sed -n 's/^.*scope handoff //p' <<<"$out")
+	diag "$trace"
+	read -r files reads consumed largest capacity total < <(awk -v b="$block" '
+		$1 == "consumed" && $2 > 0 && $4 > 0 {used++}
+		$2 ~ /^scope\.[012]$/ && $4 == b && $6 > 0 {
+			if ($1 == "write") {w[$2] = $6; n += $6}
+			if ($1 == "read") {r[$2] = $6; opened++}
+			if ($6 > m) m = $6
+			if ($8 > c) c = $8
+		}
+		END {
+			for (f in w) if (w[f] == r[f]) matched++
+			print matched+0, opened+0, used+0, m+0, c+0, n+0
+		}' <<<"$trace")
+	check "$what writes, reopens and reads all three handoff files" test "$files" = 3 -a "$reads" = "$consumed"
+	if ((block == 1024 && previous > 0)); then
+		check "$what writes at most five times as many blocks for four times the rows" test "$total" -le "$((5 * previous))"
+	fi
+	previous=$total
+	if ((rows == 1024 * granule)); then
+		check "$what crosses a 64-block directory page" test "$largest" -gt 64
+	fi
+	check "$what holds at most 64 directory entries per stream" test "$capacity" = 64
+}
+
+previous=0
+granule=$(knob SIFT_SCOPE_SPILL_GRANULE 64 16)
+for n in 64 256 1024; do
+	spill_directory "$granule" "$((n * granule))" 1024
+done
+spill_directory "$granule" "$((256 * granule))" 65536
+
 build scope 4096 4MB parallel ',scope_pool_inline=4096'
 spill_small=$TEMP
 check "scope 4096 spills past a 4 kB handoff and still equals PostgreSQL" test "$WORKERS" = 2 -a "$TEMP" -gt 0 -a "$PARITY" = 'true|none|true'
@@ -384,32 +427,44 @@ done
 
 gate=6200
 sql spans <<'SQL' >/dev/null || bail "create the canceled scope fixture"
-SET sift.test_limits = 'f2_granule_rows=64';
+SET sift.test_limits = 'f2_granule_rows=16';
 SET max_parallel_maintenance_workers = 0;
 CREATE TABLE facts (id int, member int, day date, kind int, amount int) WITH (parallel_workers = 2);
-INSERT INTO facts SELECT i, i % 64, date '2025-01-01', i % 5, i % 97 FROM generate_series(1, 4096) i;
+INSERT INTO facts SELECT i, i % 64, date '2025-01-01', i % 5, i % 97 FROM generate_series(1, 16384) i;
 VACUUM (FREEZE, ANALYZE) facts;
 CREATE INDEX facts_base ON facts USING sift_col (day, id, member, kind, amount)
 WITH (key_order = 'day, id', time_slice = '1 day', preagg = 'off', track_changes = 'ctid');
 SQL
-tap_tx_hold spans lookup_gate "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_SCOPE_LOOKUP))))"
-sess_open spans admit
-sess_say admit "\\set ON_ERROR_STOP off"
-sess_say admit "SET application_name = 'admit_build'; SET maintenance_work_mem = '4MB'; SET max_parallel_maintenance_workers = 2;" \
-	"SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=786432'; SELECT sift._test_mem_highwater(true) \\g /dev/null"
-sess_say admit "BEGIN; SET LOCAL sift.test_phase_gate = $gate; SAVEPOINT build;" \
-	"CREATE INDEX facts_derived ON facts USING sift_scope (member, day) WITH (base = 'facts_base', pairs = 'members(member, grp)', dims = 'kind', measures = 'amount');"
-sess_say admit "\\echo state|:SQLSTATE"
-sess_say admit "ROLLBACK TO build; SELECT 'admitted|' || sift._test_mem_admitted() || '|' ||" \
-	"(SELECT max(peak) >= 65536 FROM sift._test_mem_highwater() WHERE scope = 'scope_par_build'); COMMIT; DROP TABLE facts;"
-leader="FROM pg_stat_activity JOIN pg_locks USING (pid) WHERE application_name = 'admit_build' AND backend_type = 'client backend'
- AND locktype = 'advisory' AND objid = $((gate + $(phase SIFT_F2_GATE_SCOPE_LOOKUP))) AND NOT granted"
-wait_for '[[ $(sql spans "SELECT count(*) $leader") == 1 ]]' 60 || bail "the scope build leader did not reach the lookup gate"
-sql spans "SELECT pg_cancel_backend(pid) $leader" >/dev/null
-sess_close admit
-tap_tx_release lookup_gate
-out=$(sed -n 's/^\(state\|admitted\)|//p' "$(dir spans)/admit.out")
-check "a scope build canceled under a savepoint returns its server memory admission" test "$out" = $'57014\n0|true'
+for phase_name in SIFT_F2_GATE_SCOPE_LOOKUP SIFT_F2_GATE_SCOPE_HANDOFF SIFT_F2_GATE_SCOPE_HANDOFF_END; do
+	lock=$((gate + $(phase "$phase_name")))
+	tap_tx_hold spans held "SELECT pg_advisory_lock($lock)"
+	sess_open spans admit
+	sess_say admit "SET application_name = 'admit_build'; SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = 2;" \
+		"SET sift.test_limits = 'f2_granule_rows=16,scope_build_mem_min=786432,scope_pool_inline=4096,scope_spill_blk=1024';" \
+		"SELECT sift._test_mem_highwater(true) \\g /dev/null"
+	sess_say admit "BEGIN; SET LOCAL sift.test_phase_gate = $gate; SAVEPOINT build; SET sift.test_par_workers = 0;" \
+		"CREATE INDEX facts_derived ON facts USING sift_scope (member, day) WITH (base = 'facts_base', pairs = 'members(member, grp)', dims = 'kind', measures = 'amount');"
+	sess_say admit "\\echo state|:SQLSTATE"
+	sess_say admit "ROLLBACK TO build; SELECT 'admitted|' || sift._test_mem_admitted() || '|' ||" \
+		"(SELECT max(peak) >= 65536 FROM sift._test_mem_highwater() WHERE scope = 'scope_par_build'); COMMIT;"
+	leader="FROM pg_stat_activity JOIN pg_locks USING (pid) WHERE application_name = 'admit_build' AND backend_type = 'client backend'
+	 AND locktype = 'advisory' AND objid = $lock AND NOT granted"
+	wait_for '[[ $(sql spans "SELECT count(*) $leader") == 1 ]] || grep -q "^state|" "$(dir spans)/admit.out"' 60 || bail "$phase_name not reached"
+	[[ $(sql spans "SELECT count(*) $leader") == 1 ]] || bail "$(tail -8 "$(dir spans)/admit.out")"
+	if [[ $phase_name != SIFT_F2_GATE_SCOPE_LOOKUP ]]; then
+		check "$phase_name has a live handoff file" test "$(sql spans "SELECT count(*)
+			FROM (SELECT d FROM pg_ls_dir('base/pgsql_tmp', true, false) d WHERE d LIKE '%.fileset' OFFSET 0) s,
+				LATERAL pg_ls_dir('base/pgsql_tmp/' || s.d, true, false) f WHERE f LIKE 'scope.%'")" -gt 0
+	fi
+	sql spans "SELECT pg_cancel_backend(pid) $leader" >/dev/null
+	sess_close admit
+	tap_tx_release held
+	out=$(sed -n 's/^\(state\|admitted\)|//p' "$(dir spans)/admit.out")
+	check "canceling at $phase_name returns the admission under a savepoint" test "$out" = $'57014\n0|true'
+	check "canceling at $phase_name removes the index and temporary files" \
+		test "$(sql spans "SELECT to_regclass('facts_derived') IS NULL AND NOT EXISTS (SELECT FROM pg_ls_dir('base/pgsql_tmp', true, false) f WHERE NOT starts_with(f, 'pgsql_tmp_sift_tier.'))")" = t
+done
+sql spans 'DROP TABLE facts' || bail "drop canceled scope fixture"
 
 out=$(sql spans <<'SQL' 2>&1
 SET sift.test_limits = 'f2_granule_rows=64';

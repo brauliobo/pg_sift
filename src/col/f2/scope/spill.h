@@ -5,7 +5,8 @@
 
 #define SIFT_SCOPE_SPILL_BLK (64 * 1024)
 #define SIFT_SCOPE_SPILL_SLOTS 32
-#define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 8
+#define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 2
+#define SIFT_SCOPE_SPILL_PAGE 64
 #define SIFT_SCOPE_SPILL_LZ4_LEVEL 3
 
 typedef struct SiftScopeSpill
@@ -18,10 +19,15 @@ typedef struct SiftScopeSpill
 	int			lz4_level;
 	uint64		raw_len;
 	uint64		disk_len;
-	uint64	   *blk_off;
-	uint8	   *blk_lz4;
 	uint32		nblks;
-	uint32		cap_blks;
+	uint32		first;
+	uint32		count;
+	uint64		blk_off[SIFT_SCOPE_SPILL_PAGE + 1];
+	uint8		blk_lz4[SIFT_SCOPE_SPILL_PAGE];
+	BufFile    *offsets;
+	BufFile    *flags;
+	bool		dir_seek;
+	uint64		refills;
 	char	   *wbuf;
 	uint32		wlen;
 	bool		need_seek;
