@@ -93,9 +93,9 @@ src/agg/safety.c	19
 src/agg/scope/dim_compose.c	46
 src/agg/scope/dim_expr.c	21
 src/agg/scope/keys.c	16
-src/agg/scope/map_each.c	51
+src/agg/scope/map_each.c	33
 src/agg/scope/periods.c	22
-src/agg/scope/periods_case.c	49
+src/agg/scope/periods_case.c	31
 src/agg/scope/rewrite.c	8
 src/agg/scope/unread.c	23
 src/agg/scope/window.c	72

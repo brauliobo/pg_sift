@@ -717,12 +717,12 @@ derived_subst_mutator(Node *n, DerivedSubstCtx *ctx)
 	return expression_tree_mutator(n, derived_subst_mutator, ctx);
 }
 
-static Const *
-eval_const_expr(Node *expr)
+Const *
+sift_agg_scope_eval_const(Node *expr, const Node *like)
 {
-	Oid			typid = exprType(expr);
-	int32		typmod = exprTypmod(expr);
-	Oid			collid = exprCollation(expr);
+	Oid			typid = exprType(like);
+	int32		typmod = exprTypmod(like);
+	Oid			collid = exprCollation(like);
 	int16		typlen;
 	bool		typbyval;
 	ExprState  *es;
@@ -793,7 +793,7 @@ refine_derived_label(const ScopePlan *p, const List *vrow, const Node *e, const 
 			if (!sctx.ok || subst == NULL || expr_may_raise(p, subst))
 				return 0;
 			folded = eval_const_expressions(NULL, subst);
-			lbl = IsA(folded, Const) ? (Const *) folded : eval_const_expr(folded);
+			lbl = IsA(folded, Const) ? (Const *) folded : sift_agg_scope_eval_const(folded, folded);
 			if (lbl == NULL || !IsA(lbl, Const) || exprType((Node *) lbl) != exprType(e))
 				return 0;
 			*next_spans_out = lappend(*next_spans_out, lfirst(ss));

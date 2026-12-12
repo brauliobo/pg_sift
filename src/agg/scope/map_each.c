@@ -401,26 +401,8 @@ static Const *
 eval_map_key_expr(Index map_relid, const char *key_str, Node *expr)
 {
 	MapKeySubCtx sub = {.map_relid = map_relid,.key_datum = CStringGetTextDatum(key_str)};
-	Node	   *node = map_key_subst_mutator(copyObject(expr), &sub);
-	Oid			typid = exprType(expr);
-	int32		typmod = exprTypmod(expr);
-	Oid			collid = exprCollation(expr);
-	int16		typlen;
-	bool		typbyval;
-	ExprState  *es;
-	ExprContext *ec;
-	Datum		res;
-	bool		isnull = false;
 
-	fix_opfuncids(node);
-	es = ExecInitExpr((Expr *) node, NULL);
-	ec = CreateStandaloneExprContext();
-	res = ExecEvalExpr(es, ec, &isnull);
-	get_typlenbyval(typid, &typlen, &typbyval);
-	if (!isnull && !typbyval)
-		res = datumCopy(res, false, typlen);
-	FreeExprContext(ec, true);
-	return makeConst(typid, typmod, collid, typlen, res, isnull, typbyval);
+	return sift_agg_scope_eval_const(map_key_subst_mutator(copyObject(expr), &sub), expr);
 }
 
 bool
