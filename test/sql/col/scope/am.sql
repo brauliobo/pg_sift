@@ -20,6 +20,10 @@ CREATE VIEW org_scope AS SELECT member, org FROM org_members
 CREATE INDEX events_base ON events USING sift_col (id, member, at, kind, score, archived_at)
 	WITH (track_changes = 'ctid', preagg = 'off');
 
+CREATE INDEX org_members_sift ON org_members USING sift (member, org);
+CREATE INDEX CONCURRENTLY invalid_scope ON events USING sift_scope (member, at)
+	WITH (pairs = 'org_members(member, org) using org_members_sift', measures = 'score');
+
 BEGIN;
 SELECT pg_stat_get_xact_blocks_fetched('events'::regclass) AS before \gset
 CREATE INDEX events_scope ON events USING sift_scope (member, at)
