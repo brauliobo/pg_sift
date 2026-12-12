@@ -57,6 +57,17 @@ sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggSc
 	*pn = (SiftAggParNode) {.spec = spec,.desc = desc,.base = sources,.nsources = nsources,.star = star,.snap = snap,.mcx = mcx,.tuple_cx = tuple_cx};
 	pn->sources = MemoryContextAlloc(mcx, nsources * sizeof(SiftAggScanSrc));
 	memcpy(pn->sources, sources, nsources * sizeof(SiftAggScanSrc));
+	for (int k = 0; k < nsources; k++)
+	{
+		const SiftStoreParOps *ops = sift_agg_src_par(&sources[k]);
+
+		if (ops->plan_stream)
+		{
+			const Size bytes = ops->plan_window();
+
+			pn->plan_window = Max(pn->plan_window, bytes);
+		}
+	}
 	return pn;
 }
 
@@ -268,11 +279,13 @@ list_units(SiftAggParNode *pn)
 	uint32		nrefs = 0,
 				nstaged = 0;
 
-	sift_mem_commit(&pn->owner.grant, pn->mcx, sift_mem_raw_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM));
+	const Size budget = sift_mem_raw_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM);
+
+	sift_mem_commit(&pn->owner.grant, pn->mcx, budget);
 	if (pn->staged_start != NULL)
 		plan_free(pn);
-	if (sift_agg_src_par(pn->sources)->plan_stream)
-		return sift_agg_par_stream_units(pn);
+	if (pn->plan_window)
+		return sift_agg_par_stream_units(pn, budget);
 	each = palloc(pn->nsources * sizeof(SiftParPlan));
 	scan = palloc(pn->nsources * sizeof(SiftAggScan *));
 	for (int k = 0; k < pn->nsources; k++)
@@ -323,12 +336,18 @@ sift_agg_par_node_list_units(SiftAggParNode *pn)
 	return granules;
 }
 
+Size
+sift_agg_par_leader_bytes(SiftAggParNode *pn)
+{
+	return GetMemoryChunkSpace(pn) + GetMemoryChunkSpace(pn->sources) + GetMemoryChunkSpace(pn->plan.refs) +
+		(pn->plan.staged_dead ? GetMemoryChunkSpace(pn->plan.staged_dead) : 0) + GetMemoryChunkSpace(pn->staged_start);
+}
+
 static Size
 estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 {
 	const SiftAggSpec *spec = pn->spec;
-	const Size	leader = GetMemoryChunkSpace(pn) + GetMemoryChunkSpace(pn->sources) + GetMemoryChunkSpace(pn->plan.refs) +
-		(pn->plan.staged_dead ? GetMemoryChunkSpace(pn->plan.staged_dead) : 0) + GetMemoryChunkSpace(pn->staged_start);
+	const Size	leader = sift_agg_par_leader_bytes(pn);
 
 	if (spec->rows)
 	{
@@ -336,7 +355,7 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes,
 			.mem_budget = sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM)};
 		pn->shape.leader_bytes = leader;
-		return sift_agg_par_admit(&pn->shape);
+		return sift_agg_par_admit(&pn->shape, pn->plan_window);
 	}
 	const SiftAggParStrategy strategy = (SiftAggParStrategy) spec->par_strategy;
 	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
@@ -345,7 +364,7 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 	sift_agg_par_shape_fill(&pn->shape, spec, strategy, pcxt->nworkers, pn->plan.nrefs, pn->plan.ref_bytes,
 							pn->nsources, pn->plan.nstaged, chunk_budget(pn, npart, radix_nparts), lookup_bytes);
 	pn->shape.leader_bytes = leader;
-	return sift_agg_par_admit(&pn->shape);
+	return sift_agg_par_admit(&pn->shape, pn->plan_window);
 }
 
 Size

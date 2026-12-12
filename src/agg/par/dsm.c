@@ -108,7 +108,7 @@ sift_agg_par_fit_workers(int workers, bool rows, bool distinct)
 }
 
 Size
-sift_agg_par_admit(SiftAggParShape *sh)
+sift_agg_par_admit(SiftAggParShape *sh, Size plan_window)
 {
 	const bool	rows = sh->strategy == SAGG_P_ROWS;
 	const Size	bytes = add_size(sh->prefix_bytes, sift_agg_par_dsm_size(sh));
@@ -120,6 +120,8 @@ sift_agg_par_admit(SiftAggParShape *sh)
 
 	sh->consumers = sh->nworkers + parallel_leader_participation;
 	private_bytes = mul_size(sh->consumers, window_bytes(rows, sh->n_dist != 0));
+	/* The leader streams descriptors before the participants claim their slots, including on rescan. */
+	private_bytes = Max(private_bytes, plan_window);
 	if (available < min_pool || available - min_pool < private_bytes)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("parallel aggregate cannot fit its shared state and %u participants in %zu bytes",
@@ -136,7 +138,7 @@ sift_agg_par_admit(SiftAggParShape *sh)
 		const Size output = mul_size(sh->consumers, SIFT_PAR_LOCAL_GROUPS * (stride + sizeof(SiftAggRecHdr)));
 
 		if (complete <= available && available - complete >= Max(min_pool, output))
-			private_bytes = complete;
+			private_bytes = Max(private_bytes, complete);
 	}
 	sh->max_chunks = Min(pool, available - private_bytes) / SIFT_RADIX_CHUNK_SIZE;
 	return bytes - pool + (Size) sh->max_chunks * SIFT_RADIX_CHUNK_SIZE;

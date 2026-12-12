@@ -275,7 +275,7 @@ sift_hybrid_agg_par_estimate(HybridAggPar *par, ParallelContext *pcxt)
 	par->shape.prefix_bytes = SIFT_PAR_SHM_ALIGN + TYPEALIGN(SIFT_PAR_SHM_ALIGN, sizeof(HybridParHdr));
 	par->shape.leader_bytes = GetMemoryChunkSpace(par) + (par->dir_buf ? GetMemoryChunkSpace(par->dir_buf) : 0);
 	par->shape.shared_bytes = MAXALIGN(par->dir_len);
-	return sift_agg_par_admit(&par->shape);
+	return sift_agg_par_admit(&par->shape, 0);
 }
 
 void

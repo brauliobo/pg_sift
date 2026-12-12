@@ -112,8 +112,7 @@ col_ns(const SiftAggSpec *spec, const SiftAggCol *c, double text_ns, double numb
 }
 
 /* The attribute of the table that attribute attno of the index is: 0 for an expression, a virtual attribute of the scan (a leaf of a document), or an index dropped concurrently */
-static AttrNumber
-index_heap_attno(Oid indexoid, int attno)
+static AttrNumber index_heap_attno(Oid indexoid, int attno)
 {
 	HeapTuple	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
 	Form_pg_index ix;
@@ -379,15 +378,13 @@ scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups,
 	return (tuples * (PAR_TUPLE_NS + text_qual_ns(spec, groups)) + pair_rows * ns) / 1e6 + ext_ms(spec, fact_rows, pair_rows, reread_scale);
 }
 
-static double
-gather_rows(const CostPick *c, int nworkers)
+static double gather_rows(const CostPick *c, int nworkers)
 {
 	return c->topk > 0 ? Min(c->groups, (double) c->topk * (nworkers + 1)) : c->groups;
 }
 
 /* the launch and the hand-over of the records follow parallel_setup_cost and parallel_tuple_cost, which are 1000 and 0.1 where the milliseconds above were measured */
-static double
-parallel_ms(const CostPick *c, int nworkers)
+static double parallel_ms(const CostPick *c, int nworkers)
 {
 	const double p = nworkers + 1;
 	const double groups = Max(c->groups, 1.0);
@@ -592,8 +589,7 @@ sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool join
 	return joins ? LOOKUP_LOADED : "a Top-N of rows reads its units in one process";
 }
 
-static bool
-quals_hold_subplans(const List *rinfos)
+static bool quals_hold_subplans(const List *rinfos)
 {
 	bool		holds = false;
 
@@ -667,8 +663,7 @@ probed_subpath_safe(const Path *p)
 	}
 }
 
-static bool
-leader_plan(const Path *p, bool probed)
+static bool leader_plan(const Path *p, bool probed)
 {
 	if (p->parallel_safe)
 		return true;
@@ -741,6 +736,34 @@ lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths,
 	return NULL;
 }
 
+/* every relation the scan reads (each partition its own format) runs in the participants of a parallel run */
+static bool
+sources_par(const SiftAggSpec *spec)
+{
+	const int	n = Max(spec->nparts, 1);
+	bool		streamed = false;
+	const Size	budget = sift_mem_raw_bytes(spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM);
+
+	for (int k = 0; k < n; k++)
+	{
+		const SiftStoreOps *ops = sift_store_ops_for_oid(sift_agg_spec_part_oid(spec, k), sift_agg_spec_part_is_table(spec, k));
+		const SiftStoreParOps *par = ops ? sift_agg_par_ops(spec, ops) : NULL;
+
+		if (!par || (k && streamed != (par->plan_stream != NULL)))
+			return false;
+		streamed = par->plan_stream != NULL;
+		if (streamed)
+		{
+			const Size leader = sizeof(SiftAggParNode) + n * sizeof(SiftAggScanSrc) +
+				(n + 1) * sizeof(uint64) + sift_agg_par_stream_size();
+
+			if (!sift_mem_fits(budget, leader, par->plan_window()))
+				return false;
+		}
+	}
+	return true;
+}
+
 const char *
 sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *serial, const CustomPath *path, List *scan_tlist, Cost scan, Cost once)
 {
@@ -782,6 +805,8 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 		if ((why = lookup_serial_why(root, &spec, children, passes)) != NULL)
 			return why;
 	}
+	if (!sources_par(&spec))
+		return "the parallel scan is unavailable within work_mem";
 	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, 0));
 	workers = sift_agg_par_fit_workers(workers, true, false);
 	if (workers < 1)
@@ -801,20 +826,6 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	sift_agg_force_price(&gather->path);
 	add_path(out, &gather->path);
 	return NULL;
-}
-
-/* every relation the scan reads (each partition its own format) runs in the participants of a parallel run */
-static bool
-sources_par(const SiftAggSpec *spec)
-{
-	for (int k = 0; k < Max(spec->nparts, 1); k++)
-	{
-		const SiftStoreOps *ops = sift_store_ops_for_oid(sift_agg_spec_part_oid(spec, k), sift_agg_spec_part_is_table(spec, k));
-
-		if (ops == NULL || sift_agg_par_ops(spec, ops) == NULL)
-			return false;
-	}
-	return true;
 }
 
 /* each lookup join of an unnest is an equality join of one row of a table (or first row of each key) to the row, inner or left, that every participant builds from its own plan of the table */
@@ -843,7 +854,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 	if (sift_agg_ext_piped(spec->ext) && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;
 	if (!sources_par(spec))
-		return "a format it reads has no parallel scan";
+		return "a format it reads has no parallel scan within the hash memory budget";
 	if (spec->lock_k > 0)
 		return "a LIMIT with no ORDER BY stops it at the first groups it holds";
 	if (!as_written)

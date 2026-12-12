@@ -18,7 +18,9 @@
 
 typedef struct SiftAggParReader SiftAggParReader;
 
-extern uint64 sift_agg_par_stream_units(SiftAggParNode *pn);
+extern Size sift_agg_par_leader_bytes(SiftAggParNode *pn);
+extern Size sift_agg_par_stream_size(void);
+extern uint64 sift_agg_par_stream_units(SiftAggParNode *pn, Size budget);
 extern SiftAggParReader *sift_agg_par_reader(SiftAggParDsmHdr *h);
 extern void sift_agg_par_reader_close(SiftAggParReader *r);
 extern void sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStoreParOps *ops, SiftAggScan *scan, uint32 child);
@@ -51,6 +53,7 @@ struct SiftAggParNode
 
 	SiftAggParDsmHdr *hdr;		/* NULL: the node runs in one process with no shared memory, as a serial node */
 	SiftAggParShape shape;
+	Size		plan_window;
 	SiftParPlan plan;			/* the units of every source, each tagged with its source (child_idx); staged_dead is the deletes of every source one after the other */
 	uint64	   *staged_start;	/* [nsources + 1]: where the deletes of each source start in staged_dead */
 	SiftAggParEngine eng;

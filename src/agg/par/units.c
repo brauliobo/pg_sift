@@ -80,10 +80,16 @@ delete_units(void *arg)
 	FileSetDeleteAll(&u->files);
 }
 
-uint64
-sift_agg_par_stream_units(SiftAggParNode *pn)
+Size
+sift_agg_par_stream_size(void)
 {
-	const Size	bytes = offsetof(Units, arena) + sift_spool_arena_size(BLCKSZ);
+	return offsetof(Units, arena) + sift_spool_arena_size(BLCKSZ);
+}
+
+uint64
+sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
+{
+	const Size	bytes = sift_agg_par_stream_size();
 	Units	   *u = palloc0(bytes);
 	SiftSpoolArena *arena = (SiftSpoolArena *) u->arena;
 	Writer		w = {.units = u};
@@ -91,6 +97,12 @@ sift_agg_par_stream_units(SiftAggParNode *pn)
 
 	pn->plan = (SiftParPlan) {.refs = u, .ref_bytes = bytes, .nrefs = 1};
 	pn->staged_start = palloc0((pn->nsources + 1) * sizeof(uint64));
+	const Size fixed = pn->hdr ? pg_atomic_read_u64(&pn->hdr->mem_budget.reserved_bytes) : sift_agg_par_leader_bytes(pn);
+
+	if (!sift_mem_fits(budget, fixed, pn->plan_window))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("parallel aggregate cannot reserve %zu bytes for scan planning", pn->plan_window),
+						errhint("Increase work_mem or disable parallel aggregation.")));
 	FileSetInit(&u->files);
 	if (!pn->cleanup.func)
 	{
@@ -107,7 +119,7 @@ sift_agg_par_stream_units(SiftAggParNode *pn)
 		SiftAggScan *scan = ops->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, &stats, pn->star, NULL, NULL, NULL);
 
 		w.child = k;
-		ops->plan_stream(scan, src->router, SIFT_PAR_MIN_SHARE_BYTES, write_page, &w);
+		ops->plan_stream(scan, src->router, budget - fixed, write_page, &w);
 		pn->staged_start[k + 1] = sift_spool_len(w.dead) / sizeof(uint64);
 		ops->end(scan);
 	}
