@@ -77,6 +77,8 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_F2_GATE_DEL_FINISH, 63)	/* a forced delete finish loop paused between sift_del_bulk() and next_forced_slab_blocker() */ \
 	X(SIFT_F2_GATE_VACUUM_COMPACTED, 64) \
 	X(SIFT_F2_GATE_COMBINE, 65)	/* a combiner leader took its queue lock, before it detaches the batch */ \
+	X(SIFT_F2_GATE_SCOPE_HANDOFF, 81) \
+	X(SIFT_F2_GATE_SCOPE_HANDOFF_END, 82) \
 	X(SIFT_F2_GATE_SCOPE_LOOKUP, 66) \
 	X(SIFT_F2_GATE_HOT_SEAL, 67)	/* a hot-dir flush counted the slab it seals and has not committed the anchor that drains it */ \
 	X(SIFT_TEST_PHASE_FACET_SPILL, 93) \

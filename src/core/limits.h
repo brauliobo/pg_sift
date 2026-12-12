@@ -388,6 +388,8 @@
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
 	X(scope_em_budget, "-", "col/f2/cube/ent_month.c", 2097152, "bytes", \
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
+	X(scope_spill_blk, "SIFT_SCOPE_SPILL_BLK", "col/f2/scope/spill.h", SIFT_SCOPE_SPILL_BLK, "bytes", \
+	  "raw block size of a scope summary file", "each block is compressed and read independently", "-", 1) \
 	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
 	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1) \
 	X(sec_decomp_max, "SIFT_SEC_DECOMP_MAX", "core/limits.h", SIFT_SEC_DECOMP_MAX, "bytes", \
