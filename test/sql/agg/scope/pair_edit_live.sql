@@ -11,6 +11,7 @@ SET TimeZone = 'UTC';
 CREATE TABLE entity_parents (entity_id int NOT NULL, parent_id int NOT NULL, PRIMARY KEY (entity_id, parent_id)) WITH (autovacuum_enabled = false);
 INSERT INTO entity_parents SELECT e, 1 + e % 9 FROM generate_series(1, 400) e;
 INSERT INTO entity_parents SELECT e, 1 + (e + 4) % 9 FROM generate_series(1, 400) e WHERE e % 7 = 0;
+INSERT INTO entity_parents SELECT e, 1 + e % 9 FROM generate_series(501, 1067) e;
 CREATE TABLE events (id int PRIMARY KEY, entity_id int, event_date date, amount numeric(12,2), score float8, status int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO events SELECT i, CASE WHEN i % 53 = 0 THEN NULL ELSE 1 + (i * 7919) % 400 END, DATE '2024-01-01' + i % 500, CASE WHEN i % 11 = 0 THEN NULL ELSE (i % 700) / 4.0 END,
 	CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 90) * 0.5 END, i % 5 FROM generate_series(1, 12000) i;
@@ -55,8 +56,10 @@ CREATE FUNCTION scope_queries() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unn
 
 -- members added to a key
 INSERT INTO entity_parents VALUES (1, 4), (2, 4), (4, 4), (500, 4);
+SET temp_file_limit = 0;
 :check;
 
+RESET temp_file_limit;
 -- members taken out of a key
 DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id IN (9, 10, 11, 12, 13);
 :check;

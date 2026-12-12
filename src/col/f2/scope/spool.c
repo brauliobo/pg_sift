@@ -32,7 +32,8 @@ struct SiftScopeSpool
 	uint64		writes;
 	uint32		passes;
 #endif
-	Row			rows[FLEXIBLE_ARRAY_MEMBER];
+	Size		run_limit;
+	Row		   *rows;
 };
 
 static int
@@ -49,28 +50,22 @@ row_order(const void *a, const void *b, void *arg)
 	return x->key < y->key ? -1 : x->key > y->key;
 }
 
-static SiftScopeSpool *
-new_spool(SiftMemTracker *mem, uint32 rows)
+SiftScopeSpool *
+sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
-	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, add_size(sizeof(*s), mul_size(rows, sizeof(Row))));
+	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
+	const uint32 rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS : SIFT_PAIR_RUN_ROWS / 2;
+	const Size bytes = mul_size(rows, sizeof(Row));
 
 	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
+	s->run_limit = kind == SIFT_RUN_READ ? Min(mem->budget / 4, MaxAllocSize) : bytes;
+	s->rows = sift_mem_alloc(mem, mem->root_cx, bytes);
+	if (kind == SIFT_RUN_INDEXED)
+	{
+		s->keys = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
+		*s->keys = (SiftScopeSpool) {.mem = mem};
+	}
 	(void) sift_mem_used(mem);
-	return s;
-}
-
-SiftScopeSpool *
-sift_scope_spool_new(SiftMemTracker *mem)
-{
-	return new_spool(mem, SIFT_PAIR_RUN_ROWS / 2);
-}
-
-SiftScopeSpool *
-sift_scope_spool_indexed(SiftMemTracker *mem)
-{
-	SiftScopeSpool *s = new_spool(mem, SIFT_PAIR_RUN_ROWS);
-
-	s->keys = new_spool(mem, 0);
 	return s;
 }
 
@@ -129,7 +124,18 @@ void
 sift_scope_spool_put(SiftScopeSpool *s, int64 a, int64 b)
 {
 	if (s->n == s->run_rows)
-		spill(s);
+	{
+		const Size bytes = mul_size(s->run_rows, 2 * sizeof(Row));
+
+		if (s->file == NULL && bytes <= s->run_limit && !sift_mem_would_exceed(s->mem, bytes))
+		{
+			s->rows = repalloc(s->rows, bytes);
+			s->run_rows *= 2;
+			(void) sift_mem_used(s->mem);
+		}
+		else
+			spill(s);
+	}
 	s->rows[s->n++] = (Row) {a, b};
 	s->total++;
 }
@@ -270,5 +276,7 @@ sift_scope_spool_free(SiftScopeSpool *s)
 		sift_scope_spool_free(s->keys);
 	if (s->file != NULL)
 		BufFileClose(s->file);
+	if (s->rows != NULL)
+		pfree(s->rows);
 	pfree(s);
 }

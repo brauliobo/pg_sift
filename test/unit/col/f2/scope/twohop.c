@@ -59,7 +59,7 @@ struct SiftScopeSpool
 };
 
 SiftScopeSpool *
-sift_scope_spool_new(SiftMemTracker *mem)
+sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
 	return calloc(1, sizeof(SiftScopeSpool));
 }
@@ -144,7 +144,7 @@ matches_array_build(int round)
 				members = 1 + rnd(n),
 				keys = 1 + rnd(64);
 	bool		multiset = round % 2;
-	SiftScopeSpool *s = sift_scope_spool_new(NULL);
+	SiftScopeSpool *s = sift_scope_spool_new(NULL, SIFT_RUN_READ);
 	SiftScopeMemberKey *rows = palloc(sizeof(SiftScopeMemberKey) * n);
 	SiftScopePairMap *sorted,
 			   *built;
@@ -173,7 +173,7 @@ matches_array_build(int round)
 static void
 empty_sort(void)
 {
-	SiftScopeSpool *s = sift_scope_spool_new(NULL);
+	SiftScopeSpool *s = sift_scope_spool_new(NULL, SIFT_RUN_READ);
 	SiftScopePairMap *pm = sorted_map(s, NULL, false);
 
 	SIFT_CHECK(pm->nkeys == 0 && pm->nmembers == 0 && pm->npairs == 0 && pm->offsets[0] == 0);

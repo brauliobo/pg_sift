@@ -8,8 +8,14 @@
 
 typedef struct SiftScopeSpool SiftScopeSpool;
 
-extern SiftScopeSpool *sift_scope_spool_new(SiftMemTracker *mem);
-extern SiftScopeSpool *sift_scope_spool_indexed(SiftMemTracker *mem);
+typedef enum SiftScopeRun
+{
+	SIFT_RUN_READ,
+	SIFT_RUN_BUILD,
+	SIFT_RUN_INDEXED
+} SiftScopeRun;
+
+extern SiftScopeSpool *sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind);
 extern void sift_scope_spool_put(SiftScopeSpool *s, int64 a, int64 b);
 /* Has the array left for the sort: its rows are read with sift_scope_spool_next only */
 extern bool sift_scope_spool_spilled(const SiftScopeSpool *s);
