@@ -241,7 +241,7 @@ typedef struct SiftScopeOps
 	bool		(*key_codes) (Oid key_type, Oid typid);
 	const struct CustomScanMethods *exec;
 	void		(*key_members) (Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx,
-								SiftScopeMembers *out, const struct SiftScopeRouter **router);
+								bool by_key, SiftScopeMembers *out, const struct SiftScopeRouter **router);
 	void		(*upper_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 	void		(*topk_paths) (PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 	bool		(*route_key) (PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
