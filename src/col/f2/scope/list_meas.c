@@ -354,25 +354,12 @@ collect_enum_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftPart *part, i
 	for (uint32 g = 0; g < s->ng && !ec->bad; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		SiftGranuleDesc gd;
-		char	   *rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);
-		SiftGranuleView v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
-		int64	   *len = palloc(Max(gd.nrows, 1) * sizeof(int64));
-		bool	   *ln = palloc(Max(gd.nrows, 1) * sizeof(bool));
-		uint32		n = 0;
+		uint32		n;
+		SiftStrCell *cells = sift_f2s_granule_elems(p->rel, part, g, want, pphys, ephys, &n);
 
-		sift_granule_ints(&v, pphys, len, ln);
-		for (uint32 r = 0; r < gd.nrows; r++)
-			n += ln[r] ? 0U : (uint32) len[r];
-		if (n > 0)
-		{
-			SiftStrCell *cells = palloc(n * sizeof(*cells));
-
-			sift_granule_strs(&v, ephys, cells);
-			for (uint32 e = 0; e < n && !ec->bad; e++)
-				if (!cells[e].isnull)
-					enum_cand_add(ec, cells[e].p, cells[e].len);
-		}
+		for (uint32 e = 0; e < n && !ec->bad; e++)
+			if (!cells[e].isnull)
+				enum_cand_add(ec, cells[e].p, cells[e].len);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 	}

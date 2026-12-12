@@ -563,6 +563,29 @@ maps_have_key(const SiftScopeMapMeasures *maps, uint16 val_leaf, const char *s, 
 	return false;
 }
 
+SiftStrCell *
+sift_f2s_granule_elems(Relation rel, SiftPart *part, uint32 g, const bool *want, int parent, int child, uint32 *n_out)
+{
+	SiftGranuleDesc gd;
+	char	   *rec = sift_part_read_granule_cols(rel, part, g, want, &gd);
+	SiftGranuleView v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
+	/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
+	int64	   *len = palloc(Max(gd.nrows, 1) * sizeof(int64));
+	/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
+	bool	   *ln = palloc(Max(gd.nrows, 1) * sizeof(bool));
+	uint32		n = 0;
+	SiftStrCell *cells;
+
+	sift_granule_ints(&v, parent, len, ln);
+	for (uint32 r = 0; r < gd.nrows; r++)
+		n += ln[r] ? 0U : (uint32) len[r];
+	cells = palloc(Max(n, 1) * sizeof(*cells));
+	if (n > 0)
+		sift_granule_strs(&v, child, cells);
+	*n_out = n;
+	return cells;
+}
+
 static bool
 map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps,
 					const SiftScopeMapMeasure *rep, int parent, int key)
@@ -576,26 +599,11 @@ map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapM
 	for (uint32 g = 0; g < s->ng && ok; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		SiftGranuleDesc gd;
-		char	   *rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);
-		SiftGranuleView v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
-		/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
-		int64	   *len = palloc(Max(gd.nrows, 1) * sizeof(int64));
-		/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
-		bool	   *ln = palloc(Max(gd.nrows, 1) * sizeof(bool));
-		uint32		n = 0;
+		uint32		n;
+		SiftStrCell *keys = sift_f2s_granule_elems(p->rel, part, g, want, parent, key, &n);
 
-		sift_granule_ints(&v, parent, len, ln);
-		for (uint32 r = 0; r < gd.nrows; r++)
-			n += ln[r] ? 0U : (uint32) len[r];
-		if (n > 0)
-		{
-			SiftStrCell *keys = palloc(n * sizeof(SiftStrCell));
-
-			sift_granule_strs(&v, key, keys);
-			for (uint32 e = 0; e < n && ok; e++)
-				ok = !keys[e].isnull && maps_have_key(maps, rep->val_leaf, keys[e].p, keys[e].len);
-		}
+		for (uint32 e = 0; e < n && ok; e++)
+			ok = !keys[e].isnull && maps_have_key(maps, rep->val_leaf, keys[e].p, keys[e].len);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 	}

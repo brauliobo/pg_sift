@@ -110,5 +110,8 @@ extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, ds
 extern void sift_f2_scope_fuse_par_cleanup(void *fuse_shm, dsa_area *dsa);
 /* the code of key among the n sorted strings of a dictionary (the bytes of code c at off[c] .. off[c + 1]), -1 when absent (map_meas.c) */
 extern int32 sift_scope_dict_code(uint32 n, const uint32 *off, const char *bytes, const char *key);
+/* The string elements under the list leaf parent of the rows of granule g (columns want read): *n_out cells of leaf child */
+extern SiftStrCell *sift_f2s_granule_elems(Relation rel, SiftPart *part, uint32 g, const bool *want, int parent, int child,
+										   uint32 *n_out);
 
 #endif							/* SIFT_F2_SCOPE_BUILD_INT_H */
