@@ -71,6 +71,43 @@ sift_col_pred_is_bound(const SiftColPred *p)
 	return p->op == SIFT_COLOP_LT || p->op == SIFT_COLOP_LE || p->op == SIFT_COLOP_GT || p->op == SIFT_COLOP_GE;
 }
 
+/* What a predicate is expected to pass of its rows and to cost for each, before the granules have shown it: unit is the cost of a test of one value, null_pass the share IS NULL passes */
+static inline void
+sift_colop_prior(SiftColOp op, double unit, double null_pass, double *pass, double *cost)
+{
+	*cost = unit;
+	switch (op)
+	{
+		case SIFT_COLOP_ISNULL:
+			*pass = null_pass;
+			*cost = 0.1;
+			break;
+		case SIFT_COLOP_NOTNULL:
+			*pass = 1.0 - null_pass;
+			*cost = 0.1;
+			break;
+		case SIFT_COLOP_EQ:
+			*pass = 0.1;
+			break;
+		case SIFT_COLOP_IN:
+		case SIFT_COLOP_PREFIX:
+			*pass = 0.2;
+			break;
+		case SIFT_COLOP_NE:
+		case SIFT_COLOP_NOTIN:
+			*pass = 0.9;
+			break;
+		case SIFT_COLOP_CONTAINS:
+		case SIFT_COLOP_SUFFIX:
+		case SIFT_COLOP_ICONTAINS:
+			*pass = 0.2;
+			*cost = 15.0;
+			break;
+		default:
+			*pass = 0.5;
+	}
+}
+
 /* Same-element predicates: a row is selected when some element of the group satisfies every predicate (preds are on children of group); negate: when none does */
 typedef struct SiftColGroupPred
 {

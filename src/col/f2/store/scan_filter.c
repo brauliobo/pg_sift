@@ -45,47 +45,6 @@ sift_store_partition_in_window(const SiftStoreScan *s, int i, const SiftPartitio
 	return sift_f2_entry_overlaps(e, &s->ks);
 }
 
-static void
-prior_of(const SiftColDef *d, const SiftColPred *p, double *pass, double *ns)
-{
-	double		unit = d->store == SIFT_COLS_INT ? 0.3 : 2.0;
-
-	switch (p->op)
-	{
-		case SIFT_COLOP_ISNULL:
-			*pass = 0.05;
-			*ns = 0.1;
-			break;
-		case SIFT_COLOP_NOTNULL:
-			*pass = 0.95;
-			*ns = 0.1;
-			break;
-		case SIFT_COLOP_EQ:
-			*pass = 0.1;
-			*ns = unit;
-			break;
-		case SIFT_COLOP_IN:
-		case SIFT_COLOP_PREFIX:
-			*pass = 0.2;
-			*ns = unit;
-			break;
-		case SIFT_COLOP_NE:
-		case SIFT_COLOP_NOTIN:
-			*pass = 0.9;
-			*ns = unit;
-			break;
-		case SIFT_COLOP_CONTAINS:
-		case SIFT_COLOP_SUFFIX:
-		case SIFT_COLOP_ICONTAINS:
-			*pass = 0.2;
-			*ns = 15.0;
-			break;
-		default:
-			*pass = 0.5;
-			*ns = unit;
-	}
-}
-
 static uint64
 store_gf_load_cols(void *ctx, uint32 g, const int *cols, int ncols)
 {
@@ -221,7 +180,7 @@ sift_store_filter_compile(SiftStoreScan *s)
 
 		s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &o->preds[k]);
 		init[k].col = o->preds[k].col;
-		prior_of(d, &o->preds[k], &init[k].pass_prior, &init[k].cpu_ns_row);
+		sift_colop_prior(o->preds[k].op, d->store == SIFT_COLS_INT ? 0.3 : 2.0, 0.05, &init[k].pass_prior, &init[k].cpu_ns_row);
 	}
 	sift_lf_init(&s->lf, &store_lf_ops, NULL, init, o->npreds, false);
 	pfree(init);

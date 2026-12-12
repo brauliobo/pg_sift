@@ -129,45 +129,6 @@ sift_f2_scan_sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *sch
 	return -1;
 }
 
-/* What a predicate is expected to pass of its rows and to cost for each, before the granules have shown it: the order of the first granules */
-static void
-prior_of(const SiftColDef *d, const SiftColPred *p, double *pass, double *cost)
-{
-	double		unit = d->store == SIFT_COLS_STR ? 1.5 : 0.8;
-
-	switch (p->op)
-	{
-		case SIFT_COLOP_ISNULL:
-		case SIFT_COLOP_NOTNULL:
-			*pass = 0.5;
-			*cost = 0.1;
-			break;
-		case SIFT_COLOP_EQ:
-			*pass = 0.1;
-			*cost = unit;
-			break;
-		case SIFT_COLOP_IN:
-		case SIFT_COLOP_PREFIX:
-			*pass = 0.2;
-			*cost = unit;
-			break;
-		case SIFT_COLOP_NE:
-		case SIFT_COLOP_NOTIN:
-			*pass = 0.9;
-			*cost = unit;
-			break;
-		case SIFT_COLOP_CONTAINS:
-		case SIFT_COLOP_SUFFIX:
-		case SIFT_COLOP_ICONTAINS:
-			*pass = 0.2;
-			*cost = 15.0;
-			break;
-		default:
-			*pass = 0.5;
-			*cost = unit;
-	}
-}
-
 void
 compile_preds(F2Scan *s, const SiftColSchema *schema)
 {
@@ -184,7 +145,7 @@ compile_preds(F2Scan *s, const SiftColSchema *schema)
 
 		s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &s->preds[k]);
 		init[k] = (SiftConjunctInit) {.col = s->preds[k].col};
-		prior_of(d, &s->preds[k], &init[k].pass_prior, &init[k].cpu_ns_row);
+		sift_colop_prior(s->preds[k].op, d->store == SIFT_COLS_STR ? 1.5 : 0.8, 0.5, &init[k].pass_prior, &init[k].cpu_ns_row);
 	}
 	sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, s->npreds, false);
 	pfree(init);
