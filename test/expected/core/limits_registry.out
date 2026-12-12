@@ -116,7 +116,15 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  presence_pct           | SIFT_CSET_PRES_PCT              |                   3 | t         | t
  probe_batch_bytes      | -                               |          1073741823 | t         | t
  probe_vm_bytes         | -                               |          1073741823 | t         | t
+ progress_attempts      | PROGRESS_ATTEMPTS               |                   3 | t         | f
+ progress_cells         | PROGRESS_CELLS                  |                   5 | t         | f
+ progress_depth         | PROGRESS_DEPTH                  |                   8 | t         | f
+ progress_history       | PROGRESS_HISTORY                |                  31 | t         | f
+ progress_pages         | PROGRESS_PAGES                  |                  64 | t         | f
+ progress_participants  | PROGRESS_PARTICIPANTS           |                   5 | t         | f
  progress_slots         | PROGRESS_SLOTS                  |                 256 | t         | t
+ progress_summary       | PROGRESS_SUMMARY                |               65536 | t         | f
+ progress_total         | PROGRESS_TOTAL                  |              528384 | t         | f
  proj_cols              | SIFT_PROJ_MAX_COLS              |                  32 | t         | t
  quarantine_entries     | QUAR_ENTRIES                    |                1024 | t         | t
  query_any_bytes        | SIFT_QUERY_ANY_MAX_BYTES        |             1048576 | t         | t
@@ -196,7 +204,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(193 rows)
+(201 rows)
 
 DO $$
 BEGIN

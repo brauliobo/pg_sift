@@ -383,3 +383,4 @@ CREATE FUNCTION sift._test_maint_step_spent(tier int4, written_kb int4, budget_b
 CREATE FUNCTION sift._test_phases(inputs jsonb DEFAULT '{}', OUT schema_version int4, OUT schema_digest text,
 	OUT phase_id text, OUT resource_id text, OUT unit text, OUT kind text, OUT test_id text, OUT bound numeric,
 	OUT explanation jsonb, OUT backend_visits bigint) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_phases' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_progress_frames(regclass, int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_progress_frames' LANGUAGE C STRICT;
