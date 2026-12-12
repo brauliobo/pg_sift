@@ -286,12 +286,10 @@ sift_test_col_part_bounds(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index = sift_test_open_col_f1(PG_GETARG_OID(0), AccessShareLock);
-	SiftDirSnapshot *snap = sift_dir_read(index);
 	SiftDirPart *part;
 	SiftSegEntry *segs;
-	int			np = sift_dir_parts_read(index, snap, &segs, &part);
+	int			np = sift_test_dir_parts_srf(fcinfo, index, &segs, &part);
 
-	InitMaterializedSRF(fcinfo, 0);
 	for (int k = 0; k < np; k++)
 	{
 		SiftBound	lo,

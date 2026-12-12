@@ -276,18 +276,26 @@ sift_test_dir_read_stale(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
+/* The partitions of the directory chain of index as it is now, its entries in segs, with the result of the set-returning function of fcinfo made ready for rows */
+int
+sift_test_dir_parts_srf(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts)
+{
+	int			np = sift_dir_parts_read(index, sift_dir_read(index), segs, parts);
+
+	InitMaterializedSRF(fcinfo, 0);
+	return np;
+}
+
 /* sift._test_dir_parts(index): the partitions the chain of any sift index lists, in directory order: the position of the first entry, the entries, the lineage and the generation of the first entry */
 Datum
 sift_test_dir_parts(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
-	SiftDirSnapshot *snap = sift_dir_read(index);
 	SiftDirPart *parts;
 	SiftSegEntry *segs;
-	int			np = sift_dir_parts_read(index, snap, &segs, &parts);
+	int			np = sift_test_dir_parts_srf(fcinfo, index, &segs, &parts);
 
-	InitMaterializedSRF(fcinfo, 0);
 	for (int i = 0; i < np; i++)
 	{
 		Datum		values[4] = {Int32GetDatum(parts[i].first), Int32GetDatum(parts[i].n), Int64GetDatum(parts[i].lineage), Int64GetDatum(segs[parts[i].first].gen)};
@@ -325,12 +333,10 @@ sift_test_dir_part_bounds(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
-	SiftDirSnapshot *snap = sift_dir_read(index);
 	SiftDirPart *parts;
 	SiftSegEntry *segs;
-	int			np = sift_dir_parts_read(index, snap, &segs, &parts);
+	int			np = sift_test_dir_parts_srf(fcinfo, index, &segs, &parts);
 
-	InitMaterializedSRF(fcinfo, 0);
 	for (int i = 0; i < np; i++)
 	{
 		BoundKey	want = part_key(segs[parts[i].first].gen),
@@ -382,12 +388,10 @@ sift_test_dir_nested(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index = sift_test_open_index(PG_GETARG_OID(0), AccessShareLock);
-	SiftDirSnapshot *snap = sift_dir_read(index);
 	SiftDirPart *parts;
 	SiftSegEntry *segs;
-	int			np = sift_dir_parts_read(index, snap, &segs, &parts);
+	int			np = sift_test_dir_parts_srf(fcinfo, index, &segs, &parts);
 
-	InitMaterializedSRF(fcinfo, 0);
 	for (int i = 0; i < np; i++)
 	{
 		SiftBound	b;

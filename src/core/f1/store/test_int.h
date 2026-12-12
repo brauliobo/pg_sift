@@ -19,6 +19,7 @@
 #include "utils/timestamp.h"
 
 #include "core/maint/maint.h"
+#include "core/f1/dirpart.h"
 #include "core/f1/store/store.h"
 #include "core/testrng.h"
 #include "core/sql/sql.h"
@@ -50,6 +51,7 @@ extern uint64 read_segment(Relation index, const TestSeg *seg, int mode);
 extern uint64 seg_write(Relation index, uint64 nbytes, uint64 seed, uint32 piece, uint32 align);
 extern int64 seg_drop(Relation index, uint64 gen);
 extern int64 sweep(Relation index);
+extern int	sift_test_dir_parts_srf(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts);
 extern BlockNumber alloc_many(Relation index, uint32 nblocks, int count, int release);
 
 #endif							/* SIFT_TESTING */

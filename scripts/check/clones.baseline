@@ -199,7 +199,7 @@ src/col/f1/seg_write/points.c	8
 src/col/f1/seg_write/seg_write.c	10
 src/col/f1/seg_write/summary.c	33
 src/col/f1/store_ops_zone.c	11
-src/col/f1/test/core.c	41
+src/col/f1/test/core.c	33
 src/col/f1/test/cube_damage.c	16
 src/col/f1/test/scope.c	37
 src/col/f1/test/set_damage.c	130
@@ -419,7 +419,7 @@ src/col/track_hear.c	20
 src/col/types.c	12
 src/core/calendar.h	9
 src/core/f1/dirchain/memo.c	8
-src/core/f1/dirchain/test.c	34
+src/core/f1/dirchain/test.c	16
 src/core/f1/store/test.c	8
 src/core/f2/fsm/chain.c	9
 src/core/f2/fsm/sweep.c	21
