@@ -24,3 +24,4 @@ agg/scope/member_scale_dedup
 agg/group/nospill_run
 agg/par/sketches_distinct_scale
 bm25/rank/cached_bounds
+col/f2/stage_multiflush_partitions

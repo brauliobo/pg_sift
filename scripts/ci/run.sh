@@ -15,6 +15,9 @@ mapfile -t HARNESS < <(harness_checks)
 "$S/pgtest.sh" initdb-template "$SIFT_INITDB_TEMPLATE" || { failed=1; exit 1; }
 env -u LANGUAGE -u LC_ALL LC_MESSAGES=C initdb --no-sync -D "$INITDB_TEMPLATE" -A trust >/dev/null || { failed=1; exit 1; }
 step build build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install || { cat "$LOG/build.log"; failed=1; exit 1; }
+if [[ " ${J_ID[*]-} " =~ " "(installcheck-|regress-batch|release-library-regress) ]]; then
+	step smoke smoke env SIFT_FORMAT=2 "$S/pgtest.sh" smoke || { cat "$LOG/smoke.log"; failed=1; exit 1; }
+fi
 step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"
 # the 8-page flavour (scripts/run/scaling-gate.sh) is a second full build of the library, 1.1 trillion instructions: built once here, beside the lanes (the build stage of the workflow stages it,
 # SIFT_SB_DIR), not inside the first test that asks for it; a test that starts before it is done waits for it on the lock of scaling-gate.sh
