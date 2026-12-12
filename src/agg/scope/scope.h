@@ -16,6 +16,7 @@
 
 #include "agg/engine.h"
 #include "col/scope/scope.h"
+#include "core/cmp.h"
 #include "core/store/ops.h"
 
 /* Nonnegative columns name aggregates. Negative columns select the other scan outputs. */
@@ -205,7 +206,20 @@ typedef struct SiftScopeWeights
 	uint32		mask;
 	int16		typlen;
 	bool		byval;
+	const int64 *sorted;
+	uint32		nsorted;
 } SiftScopeWeights;
+
+static inline bool
+sift_agg_sorted_member(const int64 *v, uint32 n, int64 key)
+{
+	uint32		i;
+
+	if ((uint64) v[n - 1] - (uint64) v[0] == n - 1)
+		return (uint64) key - (uint64) v[0] < n;
+	i = sift_i64_lower_bound(v, n, key);
+	return i < n && v[i] == key;
+}
 
 extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,
 							   SiftVec *const *keys, SiftVec *const *args);

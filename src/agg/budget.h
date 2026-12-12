@@ -23,18 +23,6 @@ sift_hash_budget(void)
 	return (uint64) get_hash_memory_limit();
 }
 
-static inline void
-sift_hash_budget_check(Size bytes, const char *what, const char *hint)
-{
-	const uint64 budget = sift_hash_budget();
-
-	if ((uint64) bytes > budget)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("%s needs %zu kB, more than hash memory (%zu kB)",
-							   what, (size_t) ((bytes + 1023) / 1024), (size_t) (budget / 1024)),
-						errhint("Raise work_mem or hash_mem_multiplier%s%s.", hint ? ", or " : "", hint ? hint : "")));
-}
-
 static inline uint64
 sift_u64set_cap_from_work_mem(int share, uint64 min_keys)
 {

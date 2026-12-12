@@ -354,14 +354,17 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 		return false;
 	}
 	budget = g->budget == UINT64_MAX ? UINT64_MAX : g->budget - g->dist_budget;
-	if (!cmp_reserve(c, n, budget) || (c->strk >= 0 && !compact_str_fits(c, g, keyvec[set->kidx[c->strk]], n, Min(budget, sift_spill_arena_limit()))))
+	const SiftVec *first = keyvec[set->kidx[0]];
+	const uint32 groups = c->strm && first->type == SVEC_DICT32 ? Min(n, ((const SiftGranuleDict *) first->dict)->n) : n;
+
+	if (!cmp_reserve(c, groups, budget) || (c->strk >= 0 && !compact_str_fits(c, g, keyvec[set->kidx[c->strk]], n, Min(budget, sift_spill_arena_limit()))))
 	{
 		compact_flush(g, set, true);
 		return false;
 	}
 	if (c->strm)
 	{
-		sstr_batch(c, g, keyvec[set->kidx[0]], n);
+		sstr_batch(c, g, first, n);
 		c->rows += n;
 		return true;
 	}

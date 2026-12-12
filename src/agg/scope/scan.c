@@ -382,6 +382,9 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 static uint32
 row_weight(const SiftScopeWeights *w, const SiftVec *member, uint16 row)
 {
+	if (w->sorted != NULL)
+		return sift_vec_valid_at(member, row) && sift_agg_sorted_member(w->sorted, w->nsorted, sift_vec_int(member, row));
+
 	bool		isnull;
 	const Datum value = sift_agg_vec_datum(member, row, w->col.typid, 0, &isnull);
 	uint32		count;
