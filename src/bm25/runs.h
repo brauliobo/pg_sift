@@ -184,15 +184,33 @@ typedef struct SiftTermCut
 /* Whether the runs hold the samples of their terms and are files of a fileset (the processes of a build open them by name) */
 extern bool sift_runs_splittable(SiftRun **runs, int nruns);
 
-/* The cuts (in term order) that split the terms of the runs into about target ranges of the same bytes of the runs, none under min_bytes; returns their number (target - 1 at most) */
-extern int	sift_runs_cuts(SiftRun **runs, int nruns, Size budget, uint64 min_bytes, int target, SiftTermCut *cuts);
+typedef struct SiftRunPlan
+{
+	SiftTermCut *cuts;
+	SiftSpoolRef starts;
+#ifdef SIFT_TESTING
+	uint64		samples;
+	uint64		decodes;
+	uint64		comparisons;
+	uint64		trailer;
+	uint64		reads;
+	uint64		copied;
+	Size		peak;
+	int			disk;
+	int			live;
+#endif
+} SiftRunPlan;
+
+/* Writes one row of physical run offsets per range, starting with the first terms. */
+extern int	sift_runs_cuts(SiftRun **runs, int nruns, uint64 min_bytes, int target, SiftRunPlan *plan, const char *name);
 
 /* Starts the segment of the runs with all their docs; the terms come from the ranges */
 extern SiftSegmentWriter *sift_runs_write_docs(SiftRun **runs, int nruns, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
 											   MemoryContext mcxt, SiftWriteProgress progress, void *arg);
 
 /* The terms from lo (NULL: the first) up to, not including, hi (NULL: the last) of the runs into the range writer */
-extern void sift_runs_write_range(SiftRun **runs, int nruns, Size budget, const SiftTermCut *lo, const SiftTermCut *hi, SiftSegmentWriter *rw);
+extern void sift_runs_write_range(SiftRun **runs, int nruns, Size budget, const uint64 *starts,
+								  const SiftTermCut *lo, const SiftTermCut *hi, SiftSegmentWriter *rw);
 
 /*
  * The same for a merge of segments that need no runs: the readers are cursors over their live docs and postings. The segments are the

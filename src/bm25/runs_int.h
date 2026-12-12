@@ -33,10 +33,9 @@ typedef struct RunIO
 	bool		lz4;			/* true when run uses LZ4 chunk framing */
 	uint64		off;			/* logical uncompressed bytes before buf (or raw file bytes when !lz4) */
 	uint64		phys_off;		/* physical BufFile byte offset of current chunk */
+	uint64		slice_end;		/* end of this cursor in a shared trailer spool */
 	/* the samples of the terms of the run being written (see run_sample) */
-	uint8	   *smp;
-	Size		smp_len;
-	Size		smp_cap;
+	SiftSpool  *samples;
 	uint32		nsmp;
 	uint64		smp_at;
 } RunIO;

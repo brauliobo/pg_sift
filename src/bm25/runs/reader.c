@@ -158,61 +158,72 @@ io_refill(RunIO *io)
 		return io->buf[0];
 	}
 #endif
-	io->len = io_read(io, io->buf, io->cap);
+	if (io->slice_end)
+	{
+		sift_spool_seek(io->spool, io->phys_off);
+		io->len = io_read(io, io->buf, Min((uint64) io->cap, io->slice_end - io->phys_off));
+	}
+	else
+		io->len = io_read(io, io->buf, io->cap);
 	io->pos = 0;
 	SIFT_INVARIANT(io->len != 0, "sift: unexpected end of a build run");
 	return io->buf[io->pos++];
 }
 
-/*
- * A run ends with a varint 0 (no more terms), then the samples of its terms: varint number of samples, varint offset of the 0, and
- * for each sample varint length, the term, varint offset of its record (plus logical offset when compressed). A sample is taken at the
- * first term and once SAMPLE_BYTES of the run passed since the last one.
- */
+/* Each sample starts a seekable frame. Only logical offsets measure how much work it represents. */
 #define SAMPLE_BYTES	TEST_KNOB(sift_test_range_bytes, 65536)
 
 void
 run_sample(RunIO *io, const char *term, int len)
 {
-	uint64		at = io_tell(io),
-				phys;
+	uint64		at = io_tell(io);
+	uint8		record[SIFT_MAX_TERM_BYTES + 30];
 	uint8	   *p;
 
 	if (io->nsmp > 0 && at - io->smp_at < SAMPLE_BYTES)
 		return;
 	if (io->lz4)
 		io_flush(io);
-	phys = io->lz4 ? io->phys_off : at;
-	if (io->smp_len + len + 3 * 10 > io->smp_cap)
-	{
-		io->smp_cap = Max(4096, io->smp_cap * 2);
-		SIFT_REGROW(io->smp, io->smp_cap);
-	}
-	p = sift_put_varint(io->smp + io->smp_len, len);
+	if (!io->samples)
+		io->samples = sift_spool_budget(io->cap);
+	p = sift_put_varint(record, len);
 	memcpy(p, term, len);
-	p = sift_put_varint(p + len, phys);
-	if (io->lz4)
-		p = sift_put_varint(p, at);
-	io->smp_len = p - io->smp;
+	p = sift_put_varint(p + len, io->lz4 ? io->phys_off : at);
+	p = sift_put_varint(p, at);
+	sift_spool_write(io->samples, record, p - record);
 	io->smp_at = at;
 	io->nsmp++;
 }
 
-/* Writes the end of the run: no more terms, the samples */
+/* The trailer is unframed so a merge cursor can read it in small windows independent of the posting frame size. */
 void
 run_finish(SiftRun *run, RunIO *io)
 {
 	uint64		end = io_tell(io);
 
 	io_varint(io, 0);
-	if (io->lz4)
-		io_flush(io);
-	run->trailer = io->lz4 ? io->phys_off : io_tell(io);
+	io_flush(io);
+	run->trailer = io->phys_off;
+	io->lz4 = false;
 	io_varint(io, io->nsmp);
 	io_varint(io, end);
-	if (io->smp_len > 0)
-		io_put(io, io->smp, io->smp_len);
 	io_flush(io);
+	if (io->samples)
+	{
+		uint64		left = sift_spool_len(io->samples);
+
+		sift_spool_rewind(io->samples);
+		while (left)
+		{
+			Size		n = Min(left, (uint64) io->cap);
+
+			sift_spool_read(io->samples, io->buf, n);
+			io_write(io, io->buf, n);
+			left -= n;
+			CHECK_FOR_INTERRUPTS();
+		}
+		sift_spool_close(io->samples);
+	}
 	if (run->fileset)
 	{
 		run->storage = sift_spool_export(run->spool);
@@ -220,10 +231,6 @@ run_finish(SiftRun *run, RunIO *io)
 	}
 	else
 		sift_spool_rewind(run->spool);
-	if (io->smp)
-		pfree(io->smp);
-	io->smp = NULL;
-	io->smp_len = io->smp_cap = 0;
 }
 
 void

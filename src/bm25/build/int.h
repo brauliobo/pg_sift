@@ -133,9 +133,9 @@ typedef struct SiftBuildRanges
 	{
 		int			worker;
 		int			id;
-		uint64		trailer;
 		SiftSpoolRef storage;
 	}			run[MAX_MERGE_FANIN];
+	SiftSpoolRef starts;
 	int			nsegs;				/* a merge of segments (merge_ranges.c) has these, and no runs */
 	SiftSegEntry seg[MAX_MERGE_FANIN];
 	SiftScoreRef ref;				/* with the average length of the group's docs */
@@ -160,6 +160,7 @@ typedef struct SiftBuildRanges
 		uint64		nterms;
 #ifdef SIFT_TESTING
 		uint64		worker_postings;
+		Size		start_bytes;
 #endif
 	}			range[MAX_RANGES];
 } SiftBuildRanges;

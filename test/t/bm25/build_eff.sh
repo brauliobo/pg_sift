@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 80
+plan 100
 peak_in_budget() { [[ $1 -gt 0 && $1 -le $2 ]]; }
 
 rows=16000
@@ -20,7 +20,67 @@ sql be "CREATE EXTENSION pg_sift" \
 	"CREATE TABLE items USING sift_table AS SELECT * FROM docs" \
 	"ALTER TABLE items SET (parallel_workers = 2)" >/dev/null || bail "setup failed"
 
-plain_io=$(sql be "SELECT pg_stat_reset()" "SET sift.test_par_workers = 0" "SET sift.test_run_docs = 4096" \
+sql be "CREATE EXTENSION pg_sift_test" \
+	"CREATE TABLE samples (id int, body text) WITH (parallel_workers = 2)" >/dev/null || bail "sample setup failed"
+reset_ranges="SET sift.test_par_workers = 0; SET sift.test_range_pieces = 0; SET sift.test_build_peak = 0"
+ranked="SELECT id, sift.score(ctid) AS score FROM samples WHERE body @@> 'common OR token00001' ORDER BY score DESC, id"
+file_ranges() {
+	(( workers == 2 && writers > 0 && writers <= workers && runs >= 2 && runs <= 256 &&
+		disk == runs && cuts > 0 && pieces == cuts + 1 && pieces <= 64 && count >= runs && trailer > 0 ))
+}
+sample_work() {
+	local depth=1
+	while (( 1 << depth < runs )); do ((depth++)); done
+	(( live > 0 && live <= 2 * runs && decodes >= count && decodes <= 2 * count + runs * pieces &&
+		comparisons > 0 && comparisons <= (2 * depth + 3) * count + runs * pieces &&
+		(previous == 0 || decodes <= 5 * previous) ))
+}
+sample_io() {
+	local cap=$((2 * trailer + 32 * runs * pieces))
+	(( reads >= trailer && reads <= cap && writes > 0 && writes <= cap ))
+}
+# A fan-in of seven leaves multiple runs even if one participant scans all 4, 16 or 64 runs.
+previous=0
+for n in 2048 8192 32768; do
+	sql be "TRUNCATE samples" "INSERT INTO samples SELECT i, 'common token' || lpad(i::text, 5, '0')
+		FROM generate_series(1, $n) i" "VACUUM (FREEZE, ANALYZE) samples" >/dev/null || bail "sample fixture failed"
+	out=$(sql be "$reset_ranges" "SET sift.test_limits = 'run_resident_bytes=0'" \
+		"SET sift.test_run_docs = 512" "SET sift.test_range_bytes = 256" "SET sift.test_merge_fanin = 7" \
+		"SET client_min_messages = debug1" \
+		"CREATE INDEX samples_idx ON samples USING sift (body)" \
+		"SELECT current_setting('sift.test_par_workers'), current_setting('sift.test_range_pieces'),
+			pg_size_bytes(current_setting('sift.test_build_peak'))" 2>&1) || bail "$out"
+	IFS='|' read -r workers pieces peak <<<"$(tail -1 <<<"$out")"
+	stats=$(sed -n 's/^.*sift run cuts: //p' <<<"$out")
+	diag "$n docs, $workers workers, $pieces ranges, $peak bytes. Run cuts (writers runs disk cuts samples live decodes comparisons trailer read written peak): $stats"
+	read -r writers runs disk cuts count live decodes comparisons trailer reads writes bytes <<<"$stats"
+	out=$stats
+	check "$n docs split file runs with nonempty disk trailers" file_ranges
+	check "$n docs bound live samples, decodes and comparisons" sample_work
+	previous=$decodes
+	check "$n docs bound trailer and predecessor I/O" sample_io
+	check "$n docs fit the cut budget" peak_in_budget "$bytes" 2097152
+	check "$n docs fit maintenance_work_mem" peak_in_budget "$peak" 33554432
+	check "$n docs include every posting exactly once" test "$(sql be "WITH want AS (
+			SELECT unnest(string_to_array(body, ' ')) AS term, ctid AS tid, 1 AS tf, 2 AS dl FROM samples
+		), got AS (SELECT term, tid, tf, dl FROM sift._test_postings('samples_idx'))
+		SELECT NOT EXISTS ((TABLE want EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE want))
+			AND NOT EXISTS (SELECT FROM sift.check('samples_idx', true))")" = t
+	if ((n == 8192)); then
+		out=$(sql be "SET enable_seqscan = off" "CREATE TEMP TABLE ranked AS $ranked" "DROP INDEX samples_idx" \
+			"$reset_ranges" "SET max_parallel_maintenance_workers = 0" "SET sift.test_run_docs = 4096" \
+			"CREATE INDEX samples_idx ON samples USING sift (body)" \
+			"SELECT current_setting('sift.test_par_workers')::int = 0 AND current_setting('sift.test_range_pieces')::int = 0
+				AND (SELECT count(score) = $n AND min(score) > 0 FROM ranked)
+				AND (SELECT array_agg((id,score) ORDER BY score DESC, id) FROM ranked) =
+					(SELECT array_agg((id,score) ORDER BY score DESC, id) FROM ($ranked) r)") || bail "serial control failed"
+		check "serial and ranged builds return identical ordered scores" test "$out" = t
+	fi
+	sql be "DROP INDEX samples_idx" >/dev/null || bail "drop sample index failed"
+done
+sql be "DROP TABLE samples" >/dev/null || bail "drop sample fixture failed"
+
+plain_io=$(sql be "SELECT pg_stat_reset()" "$reset_ranges" "SET sift.test_run_docs = 4096" \
 	"SET temp_file_limit = '0'" \
 	"CREATE INDEX docs_plain ON docs USING sift (body)" "SELECT pg_stat_force_next_flush()" \
 	"SELECT current_setting('sift.test_par_workers'), pg_stat_get_blocks_fetched('docs'::regclass),
@@ -343,9 +403,12 @@ sql be "DROP INDEX fitting_shrink" >/dev/null || bail "drop failed"
 sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_FST_PROGRESS)))); \echo fst_locked"
 wait_for "grep -q '^fst_locked$' $(dir be)/guards.out" 10 || bail "FST guard failed"
 sess_open be fst
-sess_say fst "SET application_name = 'build_fst_abort'; SET sift.test_phase_gate = $gate; SET sift.test_run_docs = 4096; SET sift.test_range_bytes = 4096; CREATE INDEX docs_fst_abort ON docs USING sift (body); \echo fst_state :SQLSTATE"
+sess_say fst "$reset_ranges; SET application_name = 'build_fst_abort'; SET sift.test_phase_gate = $gate;
+	SET sift.test_limits = 'run_resident_bytes=0'; SET sift.test_run_docs = 512; SET sift.test_range_bytes = 256;
+	CREATE INDEX docs_fst_abort ON docs USING sift (body); \echo fst_state :SQLSTATE"
 fst_wait="SELECT w.pid FROM pg_stat_activity w JOIN pg_stat_activity l ON l.pid = w.leader_pid WHERE l.application_name = 'build_fst_abort' AND w.wait_event = 'advisory'"
 wait_for '[[ -n $(sql be "$fst_wait") ]]' 10 || bail "FST worker did not reach the gate"
+check "range publication has open temporary files" test "$(sql be "SELECT EXISTS (SELECT FROM pg_ls_dir('base/pgsql_tmp', true, false))")" = t
 sql be "SELECT pg_cancel_backend(pid) FROM ($fst_wait) w" >/dev/null || bail "FST worker cancellation failed"
 wait_for "grep -q '^fst_state ' $(dir be)/fst.out" 10 || bail "FST cancellation did not finish"
 check "FST worker cancellation cleans up the aborted index and its temporary files" \

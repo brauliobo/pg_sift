@@ -56,7 +56,6 @@ plan_runs(SiftBuildShared *shared)
 		runs[i]->fileset = &shared->fileset.fs;
 		runs[i]->worker = rg->run[i].worker;
 		runs[i]->id = rg->run[i].id;
-		runs[i]->trailer = rg->run[i].trailer;
 		runs[i]->arena = sift_build_spool_arena(shared);
 		runs[i]->storage = rg->run[i].storage;
 	}
@@ -73,7 +72,18 @@ write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *r
 
 	if (rg->nsegs == 0)
 	{
-		sift_runs_write_range(plan_runs(shared), rg->nruns, budget, lo, hi, rw);
+		SiftSpool  *offsets = sift_spool_open(sift_build_spool_arena(shared), &shared->fileset.fs,
+											 range_file(rg->gen, 0, 's'), rg->starts);
+		Size		bytes = rg->nruns * sizeof(uint64);
+		uint64	   *starts = palloc(bytes);
+
+		sift_spool_seek(offsets, i * bytes);
+		sift_spool_read(offsets, starts, bytes);
+		sift_spool_close(offsets);
+#ifdef SIFT_TESTING
+		rg->range[i].start_bytes = bytes;
+#endif
+		sift_runs_write_range(plan_runs(shared), rg->nruns, budget, starts, lo, hi, rw);
 		return;
 	}
 	{
@@ -697,7 +707,7 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 {
 	SiftBuildShared *shared = bs->shared;
 	SiftBuildRanges *rg = &shared->ranges;
-	SiftTermCut *cuts = rg->cut;
+	SiftRunPlan plan = {.cuts = rg->cut};
 	SiftSegmentWriter *sw;
 	int			ncuts;
 	int			writers;
@@ -708,17 +718,18 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 	if ((writers = admit_writers(bs, runs, nruns)) == 0)
 		return false;
 	/* the plan is read by the workers once it has a gen: nothing of the last group is still in use */
-	ncuts = sift_runs_cuts(runs, nruns, shared->budget, TEST_KNOB(sift_test_range_bytes, RANGE_BYTES),
-						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (spool ? shared->nparticipants : writers)), cuts);
+	ncuts = sift_runs_cuts(runs, nruns, TEST_KNOB(sift_test_range_bytes, RANGE_BYTES),
+						   Min(MAX_RANGES, RANGES_PER_PARTICIPANT * (spool ? shared->nparticipants : writers)),
+						   &plan, range_file(rg->gen + 1, 0, 's'));
 	if (ncuts == 0)
 		return false;
 	for (int i = 0; i < nruns; i++)
 	{
 		rg->run[i].worker = runs[i]->worker;
 		rg->run[i].id = runs[i]->id;
-		rg->run[i].trailer = runs[i]->trailer;
 		rg->run[i].storage = runs[i]->storage;
 	}
+	rg->starts = plan.starts;
 	rg->nruns = nruns;
 	rg->nsegs = 0;
 	rg->ref = runs_score_ref(bs->ref, runs, nruns);
@@ -757,6 +768,15 @@ sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 
 		sift_ranges_stitch(shared, bs->index, sw, entry);
 		sift_runs_close(runs, nruns);
 	}
+#ifdef SIFT_TESTING
+	for (int i = 0; i < rg->nranges; i++)
+		plan.reads += rg->range[i].start_bytes;
+	ereport(DEBUG1, errmsg("sift run cuts: %d %d %d %d %llu %d %llu %llu %llu %llu %llu %zu",
+						  rg->writers, nruns, plan.disk, ncuts, ULL(plan.samples), plan.live, ULL(plan.decodes),
+						  ULL(plan.comparisons), ULL(plan.trailer), ULL(plan.reads + plan.copied),
+						  ULL(plan.copied + rg->starts.len), plan.peak + sizeof(rg->cut) + sizeof(rg->starts)));
+#endif
+	sift_spool_delete(sift_build_spool_arena(shared), &shared->fileset.fs, range_file(rg->gen, 0, 's'), rg->starts);
 	MemoryContextDelete(cxt);
 	return true;
 }
