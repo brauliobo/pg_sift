@@ -111,6 +111,55 @@ is_zero_const(const Node *n)
 	return false;
 }
 
+/* The range table entry the Var v reads, under the query stack; NULL when out of range */
+static const RangeTblEntry *
+var_rte(const Var *v, const List *stack)
+{
+	const Query *q;
+
+	if ((int) v->varlevelsup >= list_length(stack))
+		return NULL;
+	q = list_nth_node(Query, stack, v->varlevelsup);
+	if (v->varno < 1 || v->varno > list_length(q->rtable))
+		return NULL;
+	return rt_fetch(v->varno, q->rtable);
+}
+
+/*
+ * The column attno of the subquery or the non-recursive CTE that rte (read by the Var v under the query stack) names, with the stack of that query in
+ * *next_stack; NULL when rte names neither, a set operation, or no such column
+ */
+static const TargetEntry *
+rte_source_tle(const RangeTblEntry *rte, const Var *v, const List *stack, AttrNumber attno, List **next_stack)
+{
+	const Query *sub = NULL;
+	const TargetEntry *te;
+	int			pop = (int) v->varlevelsup;
+
+	if (rte->rtekind == RTE_SUBQUERY)
+		sub = rte->subquery;
+	else if (rte->rtekind == RTE_CTE && !rte->self_reference &&
+			 (int) (v->varlevelsup + rte->ctelevelsup) < list_length(stack))
+	{
+		const Query *owner = list_nth_node(Query, stack, v->varlevelsup + rte->ctelevelsup);
+
+		pop = (int) v->varlevelsup + (int) rte->ctelevelsup;
+		foreach_node(CommonTableExpr, cte, owner->cteList)
+			if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
+			{
+				sub = castNode(Query, cte->ctequery);
+				break;
+			}
+	}
+	if (sub == NULL || sub->setOperations != NULL)
+		return NULL;
+	te = get_tle_by_resno(sub->targetList, attno);
+	if (te == NULL || te->resjunk)
+		return NULL;
+	*next_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, pop));
+	return te;
+}
+
 static bool
 is_count_derived_expr(const Node *e, const List *stack, int depth)
 {
@@ -159,23 +208,14 @@ is_count_derived_expr(const Node *e, const List *stack, int depth)
 	if (IsA(e, Var))
 	{
 		const Var  *v = (const Var *) e;
-		const Query *q;
-		const RangeTblEntry *rte;
-		const Query *sub = NULL;
+		const RangeTblEntry *rte = v->varattno > 0 ? var_rte(v, stack) : NULL;
 		const TargetEntry *te;
 		List	   *next_stack;
 		bool		ok;
-		int			pop;
 
-		if ((int) v->varlevelsup >= list_length(stack) || v->varattno <= 0)
+		if (rte == NULL)
 			return false;
-		q = list_nth_node(Query, stack, v->varlevelsup);
-		if (v->varno < 1 || v->varno > list_length(q->rtable))
-			return false;
-		rte = rt_fetch(v->varno, q->rtable);
-		if (rte->rtekind == RTE_SUBQUERY)
-			sub = rte->subquery;
-		else if (rte->rtekind == RTE_JOIN && v->varattno <= list_length(rte->joinaliasvars))
+		if (rte->rtekind == RTE_JOIN && v->varattno <= list_length(rte->joinaliasvars))
 		{
 			List	   *join_stack = list_copy_tail(stack, v->varlevelsup);
 
@@ -183,25 +223,9 @@ is_count_derived_expr(const Node *e, const List *stack, int depth)
 			list_free(join_stack);
 			return ok;
 		}
-		else if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-				 (int) (v->varlevelsup + rte->ctelevelsup) < list_length(stack))
-		{
-			const Query *owner = list_nth_node(Query, stack, v->varlevelsup + rte->ctelevelsup);
-
-			foreach_node(CommonTableExpr, cte, owner->cteList)
-				if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
-				{
-					sub = castNode(Query, cte->ctequery);
-					break;
-				}
-		}
-		pop = (rte->rtekind == RTE_CTE ? (int) v->varlevelsup + (int) rte->ctelevelsup : (int) v->varlevelsup);
-		if (sub == NULL || sub->setOperations != NULL)
+		te = rte_source_tle(rte, v, stack, v->varattno, &next_stack);
+		if (te == NULL)
 			return false;
-		te = get_tle_by_resno(sub->targetList, v->varattno);
-		if (te == NULL || te->resjunk)
-			return false;
-		next_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, pop));
 		ok = is_count_derived_expr((const Node *) te->expr, next_stack, depth + 1);
 		list_free(next_stack);
 		return ok;
@@ -346,82 +370,30 @@ resolve_json_source_subquery(const Node *e, const List *stack, int depth, AttrNu
 	if (IsA(e, Var))
 	{
 		const Var  *v = (const Var *) e;
-		const Query *q;
-		const RangeTblEntry *rte;
-		const Query *sub = NULL;
+		const RangeTblEntry *rte = var_rte(v, stack);
+		const TargetEntry *te;
+		List	   *next_stack;
+		bool		found;
 
-		if ((int) v->varlevelsup >= list_length(stack))
+		if (rte == NULL)
 			return false;
-		q = list_nth_node(Query, stack, v->varlevelsup);
-		if (v->varno < 1 || v->varno > list_length(q->rtable))
-			return false;
-		rte = rt_fetch(v->varno, q->rtable);
 		if (v->varattno > 0)
 		{
-			const TargetEntry *te;
-			List	   *next_stack;
-			bool		found;
-			int			pop = (int) v->varlevelsup;
-
-			if (rte->rtekind == RTE_SUBQUERY)
-				sub = rte->subquery;
-			else if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-					 (int) (v->varlevelsup + rte->ctelevelsup) < list_length(stack))
-			{
-				const Query *owner = list_nth_node(Query, stack, v->varlevelsup + rte->ctelevelsup);
-
-				pop = (int) v->varlevelsup + (int) rte->ctelevelsup;
-				foreach_node(CommonTableExpr, cte, owner->cteList)
-					if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
-					{
-						sub = castNode(Query, cte->ctequery);
-						break;
-					}
-			}
-			if (sub == NULL || sub->setOperations != NULL)
+			te = rte_source_tle(rte, v, stack, v->varattno, &next_stack);
+			if (te == NULL)
 				return false;
-			te = get_tle_by_resno(sub->targetList, v->varattno);
-			if (te == NULL || te->resjunk)
-				return false;
-			next_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, pop));
 			found = resolve_json_source_subquery((const Node *) te->expr, next_stack, depth + 1, fieldnum, ok_out);
 			list_free(next_stack);
 			return found;
 		}
 		if (v->varattno != 0 || fieldnum <= 0)
 			return false;
-		{
-			int			pop = (int) v->varlevelsup;
-
-			if (rte->rtekind == RTE_SUBQUERY)
-				sub = rte->subquery;
-			else if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-					 (int) (v->varlevelsup + rte->ctelevelsup) < list_length(stack))
-			{
-				const Query *owner = list_nth_node(Query, stack, v->varlevelsup + rte->ctelevelsup);
-
-				pop = (int) v->varlevelsup + (int) rte->ctelevelsup;
-				foreach_node(CommonTableExpr, cte, owner->cteList)
-					if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
-					{
-						sub = castNode(Query, cte->ctequery);
-						break;
-					}
-			}
-			if (sub == NULL || sub->setOperations != NULL)
-				return false;
-			{
-				const TargetEntry *te = get_tle_by_resno(sub->targetList, fieldnum);
-				List	   *next_stack;
-
-				if (te == NULL || te->resjunk)
-					return false;
-				next_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, pop));
-				*ok_out = json_expr_safe_for_jsonb((const Node *) te->expr, next_stack, depth + 1);
-				list_free(next_stack);
-				return true;
-			}
-		}
+		te = rte_source_tle(rte, v, stack, fieldnum, &next_stack);
+		if (te == NULL)
+			return false;
+		*ok_out = json_expr_safe_for_jsonb((const Node *) te->expr, next_stack, depth + 1);
+		list_free(next_stack);
+		return true;
 	}
 	return false;
 }
@@ -452,42 +424,16 @@ json_expr_safe_for_jsonb(const Node *e, const List *stack, int depth)
 	if (IsA(e, Var))
 	{
 		const Var  *v = (const Var *) e;
-		const Query *q;
-		const RangeTblEntry *rte;
-		const Query *sub = NULL;
+		const RangeTblEntry *rte = v->varattno > 0 ? var_rte(v, stack) : NULL;
 		const TargetEntry *te;
-		List	   *next_stack = NIL;
+		List	   *next_stack;
 		bool		ok;
-		int			pop;
 
-		if ((int) v->varlevelsup >= list_length(stack) || v->varattno <= 0)
+		if (rte == NULL)
 			return false;
-		q = list_nth_node(Query, stack, v->varlevelsup);
-		if (v->varno < 1 || v->varno > list_length(q->rtable))
+		te = rte_source_tle(rte, v, stack, v->varattno, &next_stack);
+		if (te == NULL)
 			return false;
-		rte = rt_fetch(v->varno, q->rtable);
-		pop = (int) v->varlevelsup;
-		if (rte->rtekind == RTE_SUBQUERY)
-			sub = rte->subquery;
-		else if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-				 (int) (v->varlevelsup + rte->ctelevelsup) < list_length(stack))
-		{
-			const Query *owner = list_nth_node(Query, stack, v->varlevelsup + rte->ctelevelsup);
-
-			pop = (int) v->varlevelsup + (int) rte->ctelevelsup;
-			foreach_node(CommonTableExpr, cte, owner->cteList)
-				if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
-				{
-					sub = castNode(Query, cte->ctequery);
-					break;
-				}
-		}
-		if (sub == NULL || sub->setOperations != NULL)
-			return false;
-		te = get_tle_by_resno(sub->targetList, v->varattno);
-		if (te == NULL || te->resjunk)
-			return false;
-		next_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, pop));
 		ok = json_expr_safe_for_jsonb((const Node *) te->expr, next_stack, depth + 1);
 		list_free(next_stack);
 		return ok;
