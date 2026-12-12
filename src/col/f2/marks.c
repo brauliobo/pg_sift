@@ -127,24 +127,6 @@ has_unorderable(const SiftColIn *c, int nrows)
 	return false;
 }
 
-/* The order of two tuples of the key as the part sorts its rows: the column flags order the NULLs and reverse the values */
-static int
-tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b)
-{
-	for (int k = 0; k < spec->ncols; k++)
-	{
-		int			c;
-
-		if (a[k].isnull || b[k].isnull)
-			c = a[k].isnull == b[k].isnull ? 0 : (a[k].isnull ? 1 : -1) * ((spec->cols[k].flags & SIFT_KEYCOL_NULLS_FIRST) ? -1 : 1);
-		else
-			c = sift_key_val_cmp(&spec->cols[k], &a[k], &b[k]) * ((spec->cols[k].flags & SIFT_KEYCOL_DESC) ? -1 : 1);
-		if (c != 0)
-			return c;
-	}
-	return 0;
-}
-
 /* Whether the rows are sorted by the key: the marks hold the first and the last key of a granule, which are its least and greatest only then */
 static bool
 rows_sorted(const SiftRows *rows, const SiftKeySpec *spec)
@@ -179,7 +161,7 @@ rows_sorted(const SiftRows *rows, const SiftKeySpec *spec)
 
 		for (int k = 0; k < spec->ncols; k++)
 			cur[k] = cell_val(&rows->cols[rows->sort_cols[k]], r);
-		if (r > 0 && tuple_cmp(spec, buf[(r - 1) & 1], cur) > 0)
+		if (r > 0 && sift_key_tuple_cmp(spec, buf[(r - 1) & 1], cur) > 0)
 			return false;
 	}
 	return true;

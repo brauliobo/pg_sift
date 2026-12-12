@@ -305,3 +305,20 @@ sift_key_val_cmp(const SiftKeyCol *c, const SiftKeyVal *a, const SiftKeyVal *b)
 	pfree(y);
 	return r;
 }
+
+int
+sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b)
+{
+	for (int k = 0; k < spec->ncols; k++)
+	{
+		int			c;
+
+		if (a[k].isnull || b[k].isnull)
+			c = a[k].isnull == b[k].isnull ? 0 : (a[k].isnull ? 1 : -1) * ((spec->cols[k].flags & SIFT_KEYCOL_NULLS_FIRST) ? -1 : 1);
+		else
+			c = sift_key_val_cmp(&spec->cols[k], &a[k], &b[k]) * ((spec->cols[k].flags & SIFT_KEYCOL_DESC) ? -1 : 1);
+		if (c != 0)
+			return c;
+	}
+	return 0;
+}

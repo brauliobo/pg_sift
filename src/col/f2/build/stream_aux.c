@@ -46,23 +46,6 @@ km_cell_val(const SiftColIn *c, int row)
 	return v;
 }
 
-static int
-km_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b)
-{
-	for (int k = 0; k < spec->ncols; k++)
-	{
-		int			c;
-
-		if (a[k].isnull || b[k].isnull)
-			c = a[k].isnull == b[k].isnull ? 0 : (a[k].isnull ? 1 : -1) * ((spec->cols[k].flags & SIFT_KEYCOL_NULLS_FIRST) ? -1 : 1);
-		else
-			c = sift_key_val_cmp(&spec->cols[k], &a[k], &b[k]) * ((spec->cols[k].flags & SIFT_KEYCOL_DESC) ? -1 : 1);
-		if (c != 0)
-			return c;
-	}
-	return 0;
-}
-
 static void
 km_save_prev(SiftPartStreamWriter *w, const SiftKeyVal *last)
 {
@@ -126,8 +109,8 @@ sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt)
 		first[k] = km_cell_val(c, 0);
 		last[k] = km_cell_val(c, cnt - 1);
 	}
-	if (km_tuple_cmp(&w->km_spec, first, last) > 0 ||
-		(w->has_prev_km && km_tuple_cmp(&w->km_spec, w->prev_km, first) > 0))
+	if (sift_key_tuple_cmp(&w->km_spec, first, last) > 0 ||
+		(w->has_prev_km && sift_key_tuple_cmp(&w->km_spec, w->prev_km, first) > 0))
 	{
 		w->km_broken = true;
 		return;

@@ -75,6 +75,8 @@ extern uint32 sift_key_enc_tuple(const SiftKeySpec *s, const SiftKeyVal *vals, i
 
 /* The order of two values of a column as the values go (not as the flags of the column order them): below zero, zero, above zero */
 extern int	sift_key_val_cmp(const SiftKeyCol *c, const SiftKeyVal *a, const SiftKeyVal *b);
+/* The order of two tuples of the key columns of spec, each column ascending or descending, its NULLs first or last as the column says */
+extern int	sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b);
 
 /* The tag bytes: a NULL of the column and a value of it */
 #define SIFT_KEY_VALUE_TAG		0x01
