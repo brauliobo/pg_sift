@@ -8,6 +8,7 @@
 #include "bm25/posting/int.h"
 #include "bm25/segment/segment.h"
 #include "core/damage.h"
+#include "core/limits.h"
 
 /* the L1 bit and nibble bytes of a term, from counts the dictionary stores as uint32: the sums wrap in 32 bits when a count is near 2^32 */
 #define L1_BYTES(info)	(((uint64) (info)->df + 7) / 8)
@@ -53,7 +54,7 @@ blob_len(const SiftTermInfo *info)
 static bool
 post_stream_preferred(const SiftTermInfo *info, Size len)
 {
-	return !(info->flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE)) && len >= BLOB_KEEP_MIN &&
+	return !(info->flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE)) && len >= sift_limit(blob_keep_min, BLOB_KEEP_MIN) &&
 		!sift_segcache_can_keep(len + SIFT_KERN_PAD);
 }
 
@@ -73,7 +74,7 @@ sift_post_blob_cached(const SiftStreamReader *sr, const SiftTermInfo *info)
 	uint64		off,
 				len;
 
-	return sift_post_blob_range(info, &off, &len) && len >= BLOB_KEEP_MIN &&
+	return sift_post_blob_range(info, &off, &len) && len >= sift_limit(blob_keep_min, BLOB_KEEP_MIN) &&
 		sift_segcache_has(sr, SIFT_SEGCACHE_BLOB, off, len + SIFT_KERN_PAD);
 }
 
@@ -213,7 +214,7 @@ post_open(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt, Po
 		const void *src;
 
 		/* sift.verify reads the pages; a blob under a page costs less to copy than to look up; a segment read once is not kept */
-		if (mode != POST_CACHED || len < BLOB_KEEP_MIN)
+		if (mode != POST_CACHED || len < sift_limit(blob_keep_min, BLOB_KEEP_MIN))
 			blob = MemoryContextAllocAligned(mcxt, len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE);
 		else
 			kept = sift_segcache_get(sr, SIFT_SEGCACHE_BLOB, info->post_off, len + SIFT_KERN_PAD, mcxt, (void **) &blob, &handle);
@@ -298,7 +299,7 @@ sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryCont
 	if (info->flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE))
 		return sift_post_open_uncached(sr, info, mcxt);
 	len = blob_len(info);
-	if (len < BLOB_KEEP_MIN)
+	if (len < sift_limit(blob_keep_min, BLOB_KEEP_MIN))
 		return sift_post_open_uncached(sr, info, mcxt);
 	if (info->codec_len > len)
 		corrupt_blob(info);

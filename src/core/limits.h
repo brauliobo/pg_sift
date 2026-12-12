@@ -222,6 +222,8 @@
 	X(par_build_workers, "MAX_WORKERS", "col/f1/build_par.c", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
+	X(blob_keep_min, "BLOB_KEEP_MIN", "bm25/posting/posting.c", 8192, "bytes", \
+	  "minimum posting blob size for backend caching or streaming", "smaller blobs are copied into the query", "-", 1) \
 	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "bm25/bounds.c", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \

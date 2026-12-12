@@ -14,6 +14,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  arena_slots            | ARENA_SLOTS                     |                 256 | t         | t
  arith_stack            | SIFT_ARITH_MAX_STACK            |                   8 | t         | t
  arith_tokens           | SIFT_ARITH_MAX_TOKENS           |                  32 | t         | t
+ blob_keep_min          | BLOB_KEEP_MIN                   |                8192 | t         | t
  bm25_facet_chunk_sbs   | -                               |          4294967295 | t         | t
  bm25_facet_sort_kb     | -                               |                1024 | t         | t
  bm25_merge_inputs      | MAX_MERGE_FANIN                 |                 256 | t         | t
@@ -189,7 +190,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(186 rows)
+(187 rows)
 
 DO $$
 BEGIN
