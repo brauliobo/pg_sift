@@ -27,3 +27,5 @@ bm25/rank/cached_bounds
 col/f2/stage_multiflush_partitions
 col/f2/build_stage_epoch_deletes
 col/f2/perf_maint_compact_vac
+bm25/build/run_cuts
+col/f2/cic_validation

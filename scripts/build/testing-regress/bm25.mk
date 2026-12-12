@@ -5,6 +5,7 @@ TESTING_REGRESS += bm25/build/limits
 TESTING_REGRESS += bm25/build/page_text
 TESTING_REGRESS += bm25/build/pool
 TESTING_REGRESS += bm25/build/pool_single_doc
+TESTING_REGRESS += bm25/build/run_cuts
 TESTING_REGRESS += bm25/build/unique_budget
 TESTING_REGRESS += bm25/build/wide_dir
 TESTING_REGRESS += bm25/dead/all_dead_ldf
