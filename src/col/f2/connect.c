@@ -5,6 +5,9 @@
 
 #include "access/table.h"
 #include "access/xact.h"
+#include "catalog/index.h"
+#include "catalog/dependency.h"
+#include "catalog/pg_depend.h"
 #include "storage/lmgr.h"
 #include "utils/lsyscache.h"
 
@@ -14,7 +17,9 @@
 #include "col/f2/f2.h"
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
+#include "core/catalog.h"
 #include "core/cmp.h"
+#include "core/depend.h"
 #include "core/meta_peek.h"
 
 typedef struct ParentRef
@@ -115,16 +120,15 @@ each_parent(Relation heap, Relation index, const ParentPass *pass)
 }
 
 static bool
-key_missing(Relation parent, Relation pindex)
+tracking_off(Relation parent, Relation pindex)
 {
-	return !sift_col_row_key_on(pindex);
+	return !sift_col_track_on(pindex);
 }
 
-/* An index of the parent that has not chosen its key gets the one the child joins by: the key journal records the keys of that column */
 static void
 give_key(Relation parent, Relation pindex, const SiftConnSpec *s)
 {
-	if (sift_col_row_key_on(pindex))
+	if (sift_col_track_on(pindex))
 		return;
 	sift_col_set_option(pindex, "track_changes", get_attname(RelationGetRelid(parent), get_attnum(RelationGetRelid(parent), s->parent_key), false));
 }
@@ -154,7 +158,7 @@ enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 
 static const ParentPass reserve_journals = {journal_missing, reserve_for_journal, NULL};
 static const ParentPass require_journals = {require_journal, NULL, NULL};
-static const ParentPass give_keys = {key_missing, NULL, give_key};
+static const ParentPass give_keys = {tracking_off, NULL, give_key};
 static const ParentPass enable_journals = {journal_missing, lock_for_journal, enable_journal};
 
 /*
@@ -177,14 +181,34 @@ sift_f2_connect_resolve(Relation heap, Relation index)
 	sift_conn_resolve(heap, index);
 }
 
+static bool
+needs_journal(Oid index, Oid heap)
+{
+	SiftDependScan scan;
+	SiftDependEdge e;
+	bool		found = false;
+
+	sift_depend_scan_begin(&scan, RelationRelationId, index, true);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && !e.subid && !e.rel_subid &&
+			(sift_col_is_index_oid(e.rel) || sift_relid_relam(e.rel) == sift_catalog()->preagg_am) &&
+			IndexGetRelation(e.rel, true) != heap)
+		{
+			found = true;
+			break;
+		}
+	sift_depend_scan_end(&scan);
+	return found;
+}
+
 void
 sift_f2_connect_build(Relation heap, Relation index)
 {
 	Oid			origin = RelationGetRelid(index);
-	bool		wanted = sift_conn_children(origin) != NIL;
+	bool		wanted = needs_journal(origin, RelationGetRelid(heap));
 
 	if (!wanted && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
-		wanted = sift_conn_children(origin) != NIL;
+		wanted = needs_journal(origin, RelationGetRelid(heap));
 	if (wanted && sift_col_track_on(index))
 		(void) sift_f2_journal_make(heap, index, false);
 	if (OidIsValid(sift_col_ric_origin(index)))

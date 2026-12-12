@@ -84,7 +84,7 @@ extern bool sift_f2_journal_ready(Relation heap, Relation index);
 extern void sift_f2_journal_enable(Relation heap, Relation index);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
-extern AttrNumber sift_f2_journal_key(Relation index);
+extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
 extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old);
 extern void sift_f2_journal_added(Relation index);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */

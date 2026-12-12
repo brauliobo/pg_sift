@@ -847,6 +847,7 @@ col/f2/lookup/cache.c
 col/f2/lookup/cache.h
 col/f2/lookup/decl.c
 col/f2/lookup/decl.h
+col/f2/lookup/depend.c
 col/f2/lookup/probe.c
 col/f2/lookup/read.c
 col/f2/lookup/sec.h

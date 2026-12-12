@@ -27,7 +27,11 @@ CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (connect = 'k -> dim(k)
 CREATE UNIQUE INDEX ev_uniq ON ev USING sift_col (id, k) INCLUDE (v) WITH (connect = 'k -> dim(k)');
 SELECT relation::text, format_major FROM sift.status() WHERE relation::text IN ('dim_col', 'ev_col', 'ev_uniq') ORDER BY 1;
 SELECT child, ordinal, fk, parent, declaration, lineage IS NOT NULL AS journal, records, stamp, fill FROM sift.col_connections ORDER BY child::text;
-SELECT o AS option FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'dim_col' AND o LIKE 'track_changes=%';
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'dim_col' AND o LIKE 'track_changes=%') THEN
+    RAISE EXCEPTION 'connection changed the parent tracking option';
+  END IF;
+END $$;
 SELECT count(*) AS edges FROM pg_depend WHERE classid = 'pg_class'::regclass AND refobjid = 'dim_col'::regclass AND deptype = 'n';
 VACUUM (FREEZE, ANALYZE) ev, dim;
 

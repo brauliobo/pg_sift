@@ -39,6 +39,7 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/catmemo.h"
 #include "core/errctx.h"
 #include "core/dispatch.h"
@@ -128,7 +129,9 @@ ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 	t->stage = sift_stage_get(index, &f->spec);
 	t->cells = MemoryContextAllocZero(cx, f->ncols * sizeof(SiftCell));
 	t->direct = RelationGetIndexPredicate(index) == NIL;
-	t->journal_att = sift_f2_journal_on(index) ? sift_f2_journal_key(index) : InvalidAttrNumber;
+	t->journal_att = InvalidAttrNumber;
+	if (sift_f2_journal_on(index))
+		(void) sift_f2_journal_key(heap, index, &t->journal_att);
 	r = sift_col_rel(index);
 	for (int k = 0; k < f->nkey; k++)
 	{
@@ -530,7 +533,7 @@ sift_f2_track_install(Relation heap, Relation index, bool concurrent)
 
 		if (OidIsValid(origin))
 		{
-			Relation	old = index_open(origin, AccessShareLock);
+			Relation	old = index_open(sift_rel_must_exist(origin), AccessShareLock);
 			bool		reuse = sift_col_ops(old)->tracks_addresses;
 
 			if (reuse && OidIsValid(sift_col_ric_origin(index)))
@@ -921,7 +924,6 @@ sift_f2_track_reconcile(Relation index)
 #ifdef SIFT_TESTING
 #include "funcapi.h"
 #include "utils/builtins.h"
-#include "core/catname.h"
 
 static const char *
 track_seal_step_name(SiftMaintStep step)

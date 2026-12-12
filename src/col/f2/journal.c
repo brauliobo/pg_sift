@@ -158,7 +158,9 @@ static SiftCatMemo track_memo_ring;
 static bool
 trackable(Relation heap, Relation index)
 {
-	return sift_col_track_on(index) && sift_col_rel(index)->rowkey && OidIsValid(sift_col_row_key_unique(heap, sift_f2_journal_key(index))) && sift_col_track_deaf(heap) == NULL;
+	AttrNumber	key;
+
+	return OidIsValid(sift_f2_journal_key(heap, index, &key)) && sift_col_track_deaf(heap) == NULL;
 }
 
 /* The table can be tracked and the triggers are as the option made them: asked of the catalogs once for each invalidation message seen, and not at all in a transaction that has an id (its own DDL is not counted yet) */
@@ -502,10 +504,13 @@ sift_f2_journal_on(Relation index)
 	return sift_col_track_on(index) && lineage_of(index) != 0;
 }
 
-AttrNumber
-sift_f2_journal_key(Relation index)
+Oid
+sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key)
 {
-	return index->rd_index->indkey.values[sift_col_rel(index)->rowkey_attno - 1];
+	if (!sift_col_row_key_on(index))
+		return sift_col_primary_key(heap, key);
+	*key = index->rd_index->indkey.values[sift_col_rel(index)->rowkey_attno - 1];
+	return sift_col_row_key_unique(heap, *key);
 }
 
 void
@@ -532,12 +537,12 @@ sift_f2_journal_added(Relation index)
 static void
 check_key(Relation heap, Relation index)
 {
-	Oid			typid = sift_col_rel(index)->rowkey ? TupleDescAttr(RelationGetDescr(heap), sift_f2_journal_key(index) - 1)->atttypid : InvalidOid;
+	AttrNumber	key;
 
-	if (!sift_col_track_on(index) || !sift_col_rel(index)->rowkey)
+	if (!sift_col_track_on(index) || !OidIsValid(sift_f2_journal_key(heap, index, &key)))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("index \"%s\" cannot be connected: it does not track a key column", RelationGetRelationName(index)),
-						errhint("Connect to an index with track_changes naming the unique key of its table.")));
-	if (typid != INT2OID && typid != INT4OID && typid != INT8OID)
+						errhint("Use a table with a single integer primary key.")));
+	if (!sift_conn_integer_type(TupleDescAttr(RelationGetDescr(heap), key - 1)->atttypid))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("index \"%s\" cannot be connected: its key column is not an integer", RelationGetRelationName(index)),
 						errhint("The key of the parent index is an int2, int4 or int8 column.")));
 }

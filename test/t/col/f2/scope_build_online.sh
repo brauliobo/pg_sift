@@ -12,12 +12,15 @@ node_start online || bail "start failed"
 D=$(dir online)
 sql online <<'SQL' >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift_test CASCADE;
-CREATE TABLE members (member int NOT NULL, grp int NOT NULL, PRIMARY KEY (member, grp));
+CREATE TABLE people (id int PRIMARY KEY, value int);
+INSERT INTO people SELECT i, i FROM generate_series(1, 512) i;
+CREATE INDEX people_col ON people USING sift_col (id, value);
+CREATE TABLE members (member int NOT NULL REFERENCES people, grp int NOT NULL, PRIMARY KEY (member, grp));
 INSERT INTO members SELECT i, i % 4 FROM generate_series(1, 512) i;
 SET sift.test_create_format1 = on;
 CREATE INDEX members_journal ON members USING sift_col (member, grp) WITH (track_changes = 'ctid');
 RESET sift.test_create_format1;
-CREATE TABLE facts (id int, member int, day date, kind int, amount int, metrics jsonb, deleted_at date) WITH (parallel_workers = 2);
+CREATE TABLE facts (id int, member int REFERENCES people, day date, kind int, amount int, metrics jsonb, deleted_at date) WITH (parallel_workers = 2);
 INSERT INTO facts SELECT i, i % 512 + 1, date '2025-01-01' + i % 30, i % 5, i % 97,
 	jsonb_build_object('a', i % 10, 'b', i % 7), CASE WHEN i % 31 = 0 THEN current_date END
 FROM generate_series(1, 48000) i;
@@ -57,7 +60,8 @@ for journal in existing automatic; do
 		test "$rows" -gt 0 -a "$rows" -lt "$total" -a "$total" = 48000 -a "$blocks" -gt 0 -a "$blocks" -lt "$pages"
 	check "$journal journal: parent writes commit during the scan" sql online "
 		BEGIN;
-		LOCK TABLE members IN ROW EXCLUSIVE MODE NOWAIT;
+		LOCK TABLE members, people, facts IN ROW EXCLUSIVE MODE NOWAIT;
+		UPDATE people SET value = value + 1 WHERE id = 1;
 		INSERT INTO members VALUES (1, 3);
 		UPDATE members SET grp = 3 WHERE member = 2;
 		DELETE FROM members WHERE member = 3;

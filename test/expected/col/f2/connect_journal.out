@@ -47,12 +47,11 @@ SELECT child, ordinal, fk, parent, declaration, lineage IS NOT NULL AS journal, 
  ev_uniq |       1 | k  | dim_col | k -> dim(k) | t       |       0 | ok    | filled
 (2 rows)
 
-SELECT o AS option FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'dim_col' AND o LIKE 'track_changes=%';
-     option      
------------------
- track_changes=k
-(1 row)
-
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'dim_col' AND o LIKE 'track_changes=%') THEN
+    RAISE EXCEPTION 'connection changed the parent tracking option';
+  END IF;
+END $$;
 SELECT count(*) AS edges FROM pg_depend WHERE classid = 'pg_class'::regclass AND refobjid = 'dim_col'::regclass AND deptype = 'n';
  edges 
 -------

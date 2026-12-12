@@ -505,7 +505,8 @@ bool
 sift_scope_is_journal(Oid oid)
 {
 	Relation	idx = try_index_open(oid, AccessShareLock);
-	bool		ctid = idx != NULL && sift_col_is_index(idx) && strcmp(sift_col_options_row_key(idx), "ctid") == 0;
+	bool		ctid = idx != NULL && sift_col_is_index(idx) && strcmp(sift_col_options_row_key(idx), "ctid") == 0 &&
+		sift_meta_peek_format(idx).major == SIFT_FORMAT_MAJOR;
 
 	if (idx != NULL)
 		index_close(idx, AccessShareLock);

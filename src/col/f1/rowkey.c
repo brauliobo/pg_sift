@@ -91,14 +91,11 @@ sift_col_row_key_unique(Relation heap, AttrNumber att)
 	return unique_on(heap, att, false, NULL);
 }
 
-/* The primary key of the table when it is one column, else InvalidAttrNumber */
-static AttrNumber
-primary_key_att(Relation heap)
+Oid
+sift_col_primary_key(Relation heap, AttrNumber *pk)
 {
-	AttrNumber	pk = InvalidAttrNumber;
-
-	(void) unique_on(heap, InvalidAttrNumber, true, &pk);
-	return pk;
+	*pk = InvalidAttrNumber;
+	return unique_on(heap, InvalidAttrNumber, true, pk);
 }
 
 /*
@@ -198,7 +195,7 @@ sift_col_row_key_why(Relation heap, Relation index, AttrNumber *pk)
 	const char *why = NULL;
 	bool		held = false;
 
-	*pk = primary_key_att(heap);
+	(void) sift_col_primary_key(heap, pk);
 	if (*pk == InvalidAttrNumber)
 		return "the table has no one-column primary key";
 	for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(index); i++)

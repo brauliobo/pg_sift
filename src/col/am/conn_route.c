@@ -153,7 +153,7 @@ tracks_key(Relation idx, AttrNumber key)
 }
 
 /*
- * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and without a tracked key (track_changes auto or off)
+ * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and without a tracked key (track_changes auto, ctid or off)
  * with the key the primary key of the table. The catalog decides first and a peek of block 0 last, so that a damaged sibling is passed over, not read
  */
 static uint16
@@ -167,9 +167,19 @@ serving_major(Relation parent, Relation idx, AttrNumber key, bool *untracked)
 	if (!sift_col_is_index(idx) || !sift_index_ready(idx) || !idx->rd_index->indisvalid)
 		return 0;
 	rk = sift_col_options_row_key(idx);
-	automatic = strcmp(rk, "auto") == 0;
+	automatic = strcmp(rk, "auto") == 0 || strcmp(rk, "ctid") == 0;
 	*untracked = strcmp(rk, "off") == 0;
-	if (!(sift_col_row_key_on(idx) ? tracks_key(idx, key) : (automatic || *untracked) && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key))
+	if (automatic)
+	{
+		if (!OidIsValid(sift_col_primary_key(parent, &pk)) || pk != key || sift_col_track_deaf(parent) != NULL)
+			return 0;
+	}
+	else if (*untracked)
+	{
+		if (sift_col_row_key_why(parent, idx, &pk) != NULL || pk != key)
+			return 0;
+	}
+	else if (!tracks_key(idx, key))
 		return 0;
 	if ((major = in_service_major(idx)) == 0)
 		return 0;
