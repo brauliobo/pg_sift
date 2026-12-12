@@ -121,7 +121,7 @@ src/agg/unnest/jsonb.c	10
 src/agg/unnest/month_shift.c	98
 src/agg/unnest/test_dim.c	11
 src/agg/vexpr.c	29
-src/agg/vexpr/ext_exec.c	31
+src/agg/vexpr/ext_exec.c	10
 src/agg/vexpr/ext_node.c	41
 src/agg/vexpr/kern.c	22
 src/agg/vexpr/test_parse.h	17
@@ -342,7 +342,7 @@ src/col/f2/preagg/elem.c	43
 src/col/f2/preagg/quantile.c	16
 src/col/f2/preagg/spec.c	10
 src/col/f2/preagg/test.c	33
-src/col/f2/pred/pred.c	37
+src/col/f2/pred/pred.c	16
 src/col/f2/prune.c	8
 src/col/f2/pull_prune.c	11
 src/col/f2/rel.c	16

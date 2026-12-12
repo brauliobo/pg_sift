@@ -4,7 +4,6 @@
  */
 #include "postgres.h"
 
-#include "mb/pg_wchar.h"
 #include "utils/formatting.h"
 #include "utils/lsyscache.h"
 
@@ -240,35 +239,6 @@ pred_needle(SiftPredSet *ps, const SiftColPred *p, bool fold, SiftLikeNeedle *tm
 }
 
 bool
-sift_f2_collation_ascii_lower(Oid collid)
-{
-	static Oid	cached_collid = InvalidOid;
-	static bool cached_ok = false;
-
-	if (collid == InvalidOid)
-		return false;
-	if (sift_ctype_is_c(collid))
-		return true;
-	if (collid == cached_collid)
-		return cached_ok;
-	if (GetDatabaseEncoding() != PG_UTF8 || !sift_collation_deterministic(collid))
-	{
-		cached_collid = collid;
-		cached_ok = false;
-		return false;
-	}
-	{
-		char	   *low = str_tolower("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 26, collid);
-		bool		ok = strcmp(low, "abcdefghijklmnopqrstuvwxyz") == 0;
-
-		pfree(low);
-		cached_collid = collid;
-		cached_ok = ok;
-		return ok;
-	}
-}
-
-bool
 sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len)
 {
 	char	   *low;
@@ -418,7 +388,7 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 	if (p->op == SIFT_COLOP_IIN)
 	{
 		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 ||
-			(p->collid != InvalidOid && (!sift_collation_deterministic(p->collid) || !sift_f2_collation_ascii_lower(p->collid))))
+			(p->collid != InvalidOid && (!sift_collation_deterministic(p->collid) || !sift_collation_ascii_lower(p->collid))))
 			return false;
 		for (int j = 0; j < p->nvals; j++)
 			if (!p->vals[j].isnull && sift_like_has_high((const uint8 *) p->vals[j].v.s, p->vals[j].len))
@@ -426,7 +396,7 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 		return true;
 	}
 	return d->store == SIFT_COLS_STR && !sift_col_def_is_wide(d) && d->lane == 0 && p->collid != InvalidOid &&
-		sift_collation_deterministic(p->collid) && sift_f2_collation_ascii_lower(p->collid) &&
+		sift_collation_deterministic(p->collid) && sift_collation_ascii_lower(p->collid) &&
 		!sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
 }
 
@@ -437,7 +407,7 @@ icontains_undecided(const SiftColPred *p)
 		return true;
 	if (sift_ctype_is_c(p->collid))
 		return false;
-	return !sift_f2_collation_ascii_lower(p->collid) || sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
+	return !sift_collation_ascii_lower(p->collid) || sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
 }
 
 /* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case under a non-ASCII-lowering collation, a string the bytes of a collation do not order): the heap decides */

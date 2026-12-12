@@ -11,6 +11,7 @@
 
 #include "agg/vexpr/ext.h"
 #include "agg/vexpr/str.h"
+#include "core/collation.h"
 #include "core/compat.h"
 
 static SiftVexprNode *
@@ -114,7 +115,7 @@ make_pat(MemoryContext keep, const Const *k, bool is_regex, bool icase, Oid coll
 			bool		high = sift_like_has_high(lit, litlen);
 			bool		det = !OidIsValid(collid) || sift_collation_deterministic(collid);
 
-			pat->ascii_fast = det && (!icase || (!high && (pat->c_ctype || vx_ext_collation_ascii_lower(collid))));
+			pat->ascii_fast = det && (!icase || (!high && (pat->c_ctype || sift_collation_ascii_lower(collid))));
 			if (pat->ascii_fast)
 			{
 				if (icase)

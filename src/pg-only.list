@@ -1196,6 +1196,8 @@ core/calendar.h
 core/catname.h
 core/check.c
 core/check.h
+core/collation.c
+core/collation.h
 core/compat.h
 core/compat_plan.h
 core/crash_point.h

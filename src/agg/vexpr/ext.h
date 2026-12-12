@@ -69,9 +69,6 @@ extern void vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*
 extern bool vx_ext_unit_of(const char *s, int *unit);
 extern bool vx_ext_field_of(const char *s, int *field);
 
-/* Shared collation check for UTF-8 ASCII casefold */
-extern bool vx_ext_collation_ascii_lower(Oid collid);
-
 #pragma GCC visibility pop
 
 #endif							/* SIFT_AGG_VEXPR_EXT_H */

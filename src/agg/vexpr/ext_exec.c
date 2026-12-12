@@ -21,6 +21,7 @@
 #include "agg/vexpr/ext.h"
 #include "agg/vexpr/str.h"
 #include "col/api/rel.h"
+#include "core/collation.h"
 #include "core/compat.h"
 
 static inline uint64
@@ -33,35 +34,6 @@ static inline uint64
 ext_vword(const SiftVec *v, int w, int nw, uint64 tail)
 {
 	return v->all_valid ? ext_ones(w, nw, tail) : (v->valid[w] & ext_ones(w, nw, tail));
-}
-
-bool
-vx_ext_collation_ascii_lower(Oid collid)
-{
-	static Oid	cached_collid = InvalidOid;
-	static bool cached_ok = false;
-
-	if (collid == InvalidOid)
-		return false;
-	if (sift_ctype_is_c(collid))
-		return true;
-	if (collid == cached_collid)
-		return cached_ok;
-	if (GetDatabaseEncoding() != PG_UTF8 || !sift_collation_deterministic(collid))
-	{
-		cached_collid = collid;
-		cached_ok = false;
-		return false;
-	}
-	{
-		char	   *low = str_tolower("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 26, collid);
-		bool		ok = strcmp(low, "abcdefghijklmnopqrstuvwxyz") == 0;
-
-		pfree(low);
-		cached_collid = collid;
-		cached_ok = ok;
-		return ok;
-	}
 }
 
 void
@@ -521,7 +493,7 @@ vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oi
 	SiftStrView *out = d->data;
 	const int	nw = AK_NW(n);
 	const bool	c_ctype = collid == InvalidOid || sift_ctype_is_c(collid);
-	const bool	ascii_ok = c_ctype || vx_ext_collation_ascii_lower(collid);
+	const bool	ascii_ok = c_ctype || sift_collation_ascii_lower(collid);
 	MemoryContext old = MemoryContextSwitchTo(bcx);
 
 	for (int w = 0; w < nw; w++)

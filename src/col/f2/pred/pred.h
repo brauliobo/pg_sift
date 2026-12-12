@@ -7,6 +7,7 @@
 #include "col/am.h"
 #include "core/scan_types.h"
 #include "col/like/simd.h"
+#include "core/collation.h"
 
 typedef enum Verdict
 {
@@ -68,8 +69,6 @@ extern bool sift_f2_str_pred_in(SiftPredSet *ps, const SiftColPred *p, const cha
 
 /* Whether the collation of a string predicate keeps the bytes from deciding it (a nondeterministic collation; a range under a collation that does not order by bytes): the heap decides */
 extern bool sift_f2_collation_undecided(const SiftColPred *p);
-/* Whether lower() of collid maps ASCII 'A'..'Z' to 'a'..'z' (C, C.UTF-8, en_US.utf8, und-x-icu; false for tr_TR/az_AZ or nondeterministic) */
-extern bool sift_f2_collation_ascii_lower(Oid collid);
 /* Exact locale-aware case-insensitive substring test for a non-ASCII row under collid (nd->bytes is already lowercased ASCII) */
 extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len);
 

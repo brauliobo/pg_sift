@@ -370,7 +370,7 @@ clause_operands(const Node *clause, VarSide side, const Var **v, Oid *type, cons
 }
 
 /* lower(col) = 'constant' or IN a list: ASCII constants in lower case under a deterministic collation whose lower() folds ASCII capitals to ASCII lower case (C, and a UTF-8 one that is not
- * Turkic, sift_f2_collation_ascii_lower); a row of non-ASCII bytes is left to the batch qual (sift_f2_iin_test)
+ * Turkic, sift_collation_ascii_lower); a row of non-ASCII bytes is left to the batch qual (sift_f2_iin_test)
  */
 static bool
 extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, TupleDesc desc,
@@ -422,7 +422,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 	else
 		return false;
 
-	if (!OidIsValid(collid) || !sift_f2_collation_ascii_lower(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
+	if (!OidIsValid(collid) || !sift_collation_ascii_lower(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
 		return false;
 	if (!eval_const_or_runtime(spec, r, &d, &isnull))
 		return false;
