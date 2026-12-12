@@ -62,24 +62,17 @@ sift_test_phases(PG_FUNCTION_ARGS)
 	InitMaterializedSRF(fcinfo, 0);
 	for (int i = 0; i < SIFT_RESOURCE_COUNT; i++)
 	{
-		const SiftResource *r = &sift_resources[i];
-		const SiftPhase *p = &sift_phases[r->phase];
 		SiftBoundValue	bound = sift_resource_bound(i, &in);
 		Datum		values[10];
 		bool		nulls[10] = {false};
+		const SiftPhase *p = sift_resource_identity(i, values, &values[2]);
 
-		values[0] = Int32GetDatum(SIFT_BOUNDS_VERSION);
-		values[1] = CStringGetTextDatum(SIFT_BOUNDS_DIGEST);
-		values[2] = CStringGetTextDatum(p->id);
-		values[3] = CStringGetTextDatum(r->id);
-		values[4] = CStringGetTextDatum(r->unit_name);
-		values[5] = CStringGetTextDatum(r->kind_name);
 		values[6] = CStringGetTextDatum(p->test_id);
 		nulls[7] = !bound.known;
 		if (bound.known)
 			values[7] = DirectFunctionCall3(numeric_in, CStringGetDatum(psprintf(UINT64_FORMAT, bound.value)), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 		values[8] = explain_identity(i);
-		nulls[9] = r->role != SIFT_ROLE_visit;
+		nulls[9] = sift_resources[i].role != SIFT_ROLE_visit;
 		values[9] = Int64GetDatum(sift_backend_visits[i]);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
 	}

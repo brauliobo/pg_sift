@@ -44,6 +44,7 @@ typedef struct SiftResource
 
 extern const SiftPhase sift_phases[SIFT_PHASE_COUNT];
 extern const SiftResource sift_resources[SIFT_RESOURCE_COUNT];
+extern const SiftPhase *sift_resource_identity(SiftResourceId id, Datum *schema, Datum *identity);
 extern void sift_explain_resource(struct ExplainState *es, SiftResourceId id);
 
 #endif

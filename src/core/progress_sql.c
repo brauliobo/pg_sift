@@ -88,19 +88,13 @@ sift_resource_bounds(PG_FUNCTION_ARGS)
 	for (int i = 0; i < SIFT_RESOURCE_COUNT; i++)
 	{
 		const SiftResource *r = &sift_resources[i];
-		const SiftPhase *p = &sift_phases[r->phase];
 		SiftBoundValue b = sift_resource_bound(i, &inputs);
 		Datum		v[19];
 		bool		nulls[19] = {false};
+		const SiftPhase *p = sift_resource_identity(i, v, &v[4]);
 
-		v[0] = Int32GetDatum(SIFT_BOUNDS_VERSION);
-		v[1] = CStringGetTextDatum(SIFT_BOUNDS_DIGEST);
 		v[2] = CStringGetTextDatum(p->operation);
 		v[3] = CStringGetTextDatum(p->variant);
-		v[4] = CStringGetTextDatum(p->id);
-		v[5] = CStringGetTextDatum(r->id);
-		v[6] = CStringGetTextDatum(r->unit_name);
-		v[7] = CStringGetTextDatum(r->kind_name);
 		v[8] = CStringGetTextDatum(labels[i].reduction);
 		v[9] = CStringGetTextDatum(p->source);
 		nulls[10] = !r->expression;
