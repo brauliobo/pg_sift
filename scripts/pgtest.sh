@@ -49,7 +49,7 @@
 # SANITIZE=1 install builds with ASan+UBSan; SIFT_HARDEN=pkg|init|1 builds with the hardening flags of scripts/build/harden.mk
 # (docs/SAFETY.md; SIFT_POINTER_OVERFLOW=1 adds the pointer-wrap trap). install builds every flavor (SANITIZE, SIFT_TESTING, SIFT_HARDEN, the PostgreSQL it builds for...) in a directory of its own,
 # $SIFT_BUILD_ROOT/<checkout>/<flavor> (SIFT_BUILD_DIR: this one directory; SIFT_BUILD_ROOT default /tmp/sift-build): going back to a flavor compiles nothing. It is on when SIFT_BUILD_DIR, SIFT_BUILD_ROOT or
-# SIFT_TMP is set or /tmp is a tmpfs; otherwise the objects stay beside the sources and install runs make clean whenever the flavor changes. A compiler cache in RAM
+# SIFT_TMP is set or /tmp is a tmpfs; otherwise the objects stay beside the sources. In the sources or SIFT_BUILD_DIR, install runs make clean whenever the flavor changes. A compiler cache in RAM
 # (scripts/build/ccache-env.sh) is set up when CCACHE_DIR is not, and a full /tmp or /dev/shm is pruned in the background (scripts/build/wt-tmpfs.sh auto-prune). start then preloads the sanitizer runtimes
 # into the server, with LeakSanitizer (scripts/mem/lsan.supp); reports go to
 # $SIFT_TMP/sanitizer/ (sanitizer-report). SIFT_INITDB_TEMPLATE, a data directory made by `initdb-template`, is copied
@@ -118,9 +118,10 @@ install() {
 	[[ -z ${SIFT_PREBUILT_ROOT:-} ]] || { stage_prebuilt; return; }
 	echo "pgtest: install: $([[ -n $SIFT_TESTING ]] && echo 'test library' || echo 'release library') (flavor ${FLAVOR% })" >&2   # SIFT_TESTING set and empty is the release library: an inherited empty value builds it
 	local out; out=$(build_dir)
-	if [[ -z $out ]]; then
-		[[ $(cat "$REPO/.build-flavor" 2>/dev/null) == "$FLAVOR" ]] || make -C "$REPO" USE_PGXS=1 clean >/dev/null
-	elif [[ -z ${SIFT_BUILD_DIR:-} ]]; then
+	local mark=${out:-$REPO}/.build-flavor key; key=$(flavor_key)
+	if [[ -z $out || -n ${SIFT_BUILD_DIR:-} ]]; then
+		[[ $(cat "$mark" 2>/dev/null) == "$key" ]] || { make -C "$REPO" USE_PGXS=1 SIFT_BUILD_DIR="$out" clean >/dev/null && mkdir -p "${out:-$REPO}" && echo "$key" >"$mark"; }
+	else
 		mkdir -p "$(dirname "$out")" && printf %s "$REPO" >"$(dirname "$out")/.repo"
 	fi
 	"$REPO/scripts/build/wt-tmpfs.sh" auto-prune
@@ -129,7 +130,6 @@ install() {
 	local flavor=(USE_PGXS=1 SIFT_BUILD_DIR="$out" SIFT_TESTING="$SIFT_TESTING" SANITIZE="${SANITIZE:-}" SIFT_LTO="${SIFT_LTO:-}" SIFT_HARDEN="${SIFT_HARDEN:-}" ${SIFT_UBSAN_SET:+"SIFT_UBSAN_SET=$SIFT_UBSAN_SET"} ${SIFT_POINTER_OVERFLOW:+SIFT_POINTER_OVERFLOW=1} ${VULKAN:+VULKAN=1})
 	sift_make "" "$REPO" -C "$REPO" ${flavor[@]+"${flavor[@]}"}
 	"$REPO/scripts/check/undefined.sh" "$REPO/pg_sift$DLSUFFIX"
-	[[ -n $out ]] || echo "$FLAVOR" >"$REPO/.build-flavor"
 	if (( PG_MAJOR >= 18 )) || [[ -n ${SIFT_STAGE:-} ]]; then
 		make -C "$REPO" ${flavor[@]+"${flavor[@]}"} DESTDIR="$ROOT" install >/dev/null
 	else

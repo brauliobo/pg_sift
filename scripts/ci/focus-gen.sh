@@ -39,7 +39,7 @@ fi
 export COPT=--coverage SHLIB_LINK=--coverage SIFT_TMP=$WORK/cluster SIFT_ROOT=$CACHE/root SIFT_SUDO='' SIFT_BUILD_DIR=$CACHE/build SIFT_FAST_DEBUG=1
 export CCACHE_BASEDIR=$CACHE/tree
 [[ ${SIFT_FOCUS_NO_CACHE:-} != 1 ]] || export CCACHE_DISABLE=1
-unset SANITIZE SIFT_INITDB_TEMPLATE INITDB_TEMPLATE
+unset SANITIZE SIFT_TESTING SIFT_HARDEN SIFT_LTO SIFT_UBSAN_SET SIFT_POINTER_OVERFLOW VULKAN SIFT_INITDB_TEMPLATE INITDB_TEMPLATE
 trap 'scripts/pgtest.sh stop >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] || rm -rf "$WORK"' EXIT
 scripts/pgtest.sh install >"$WORK/build.log" 2>&1 || { tail -n 20 "$WORK/build.log" >&2; exit 1; }
 
