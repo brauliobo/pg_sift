@@ -17,7 +17,6 @@
 #include "agg/topn/topn.h"
 #include "agg/vexpr.h"
 #include "core/compat.h"
-#include "core/float4.h"
 
 typedef struct GpuQuery
 {
@@ -153,25 +152,7 @@ node_const(GpuQuery *g, Oid typid, SiftVecType type, Datum d)
 {
 	SiftVexprNode *n = node_new(g, SVX_CONST, type);
 
-	switch (typid)
-	{
-		case INT2OID:
-			n->i64 = DatumGetInt16(d);
-			break;
-		case INT4OID:
-		case DATEOID:
-			n->i64 = DatumGetInt32(d);
-			break;
-		case FLOAT4OID:
-			n->f64 = sift_f4_datum_wide(d);
-			break;
-		case FLOAT8OID:
-			n->f64 = DatumGetFloat8(d);
-			break;
-		default:
-			n->i64 = DatumGetInt64(d);
-			break;
-	}
+	sift_vexpr_const_set(n, typid, d);
 	return n;
 }
 

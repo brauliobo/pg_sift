@@ -342,6 +342,30 @@ numeric_const(Comp *c, Datum value, bool isnull, int32 typmod)
 	return bad ? numeric_datum(c, value, false) : n;
 }
 
+void
+sift_vexpr_const_set(SiftVexprNode *n, Oid typid, Datum d)
+{
+	switch (typid)
+	{
+		case INT2OID:
+			n->i64 = DatumGetInt16(d);
+			break;
+		case INT4OID:
+		case DATEOID:
+			n->i64 = DatumGetInt32(d);
+			break;
+		case FLOAT4OID:
+			n->f64 = sift_f4_datum_wide(d);
+			break;
+		case FLOAT8OID:
+			n->f64 = DatumGetFloat8(d);
+			break;
+		default:
+			n->i64 = DatumGetInt64(d);
+			break;
+	}
+}
+
 static SiftVexprNode *
 const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 {
@@ -370,24 +394,7 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 	if (isnull)
 		return node_new(c, SVX_NULL, t.type);
 	n = node_new(c, SVX_CONST, t.type);
-	switch (typid)
-	{
-		case INT2OID:
-			n->i64 = DatumGetInt16(value);
-			break;
-		case INT4OID:
-		case DATEOID:
-			n->i64 = DatumGetInt32(value);
-			break;
-		case FLOAT4OID:
-			n->f64 = sift_f4_datum_wide(value);
-			break;
-		case FLOAT8OID:
-			n->f64 = DatumGetFloat8(value);
-			break;
-		default:
-			n->i64 = DatumGetInt64(value);
-	}
+	sift_vexpr_const_set(n, typid, value);
 	return n;
 }
 
