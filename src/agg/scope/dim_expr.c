@@ -83,19 +83,7 @@ derived_dim_walk(Node *n, DerivedDimCtx *ctx)
 	CHECK_FOR_INTERRUPTS();
 	if (IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
 		return false;
-	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
-		return ctx->bad = true;
-	if (IsA(n, OpExpr) && !agg_coll_det(((const OpExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, FuncExpr) && !agg_coll_det(((const FuncExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, ScalarArrayOpExpr) && !agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, NullIfExpr) && !agg_coll_det(((const NullIfExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, DistinctExpr) && !agg_coll_det(((const DistinctExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, CaseExpr) && !agg_coll_det(((const CaseExpr *) n)->casecollid))
+	if (!agg_node_colls_det(n))
 		return ctx->bad = true;
 	if (match_dim_ref(ctx->p, n, &d, &typid, &typmod, &collid))
 	{

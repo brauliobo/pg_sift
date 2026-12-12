@@ -10,6 +10,7 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 #include "nodes/primnodes.h"
 #include "utils/lsyscache.h"
@@ -38,6 +39,29 @@ static inline bool
 agg_coll_det(Oid coll)
 {
 	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
+}
+
+/* Every collation node n compares or results in is deterministic: its own (lists, CASE arms and target entries have none) and that of its inputs */
+static inline bool
+agg_node_colls_det(const Node *n)
+{
+	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			return agg_coll_det(((const OpExpr *) n)->inputcollid);
+		case T_FuncExpr:
+			return agg_coll_det(((const FuncExpr *) n)->inputcollid);
+		case T_ScalarArrayOpExpr:
+			return agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid);
+		case T_CaseExpr:
+			return agg_coll_det(((const CaseExpr *) n)->casecollid);
+		default:
+			return true;
+	}
 }
 
 /* Values equal by the default equality of the type in the collation are alike in every function of them (BTEQUALIMAGE_PROC): an int, a text of a deterministic collation; not a

@@ -551,13 +551,7 @@ derived_label_walk(Node *n, DerivedLabelCtx *ctx)
 	CHECK_FOR_INTERRUPTS();
 	if (IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
 		return false;
-	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
-		return ctx->bad = true;
-	if (IsA(n, OpExpr) && !agg_coll_det(((const OpExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, FuncExpr) && !agg_coll_det(((const FuncExpr *) n)->inputcollid))
-		return ctx->bad = true;
-	if (IsA(n, CaseExpr) && !agg_coll_det(((const CaseExpr *) n)->casecollid))
+	if (!agg_node_colls_det(n))
 		return ctx->bad = true;
 	if (unwrap_case_expr(ctx->p, n, &spec, true) != 0)
 	{
