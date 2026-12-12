@@ -55,7 +55,6 @@ hoistable_cte_ref(const RangeTblEntry *rte, const HoistScope *scope)
 static bool
 outer_ref_walker(Node *n, HoistScope *scope)
 {
-	bool		r;
 	const int	depth = scope->depth;
 
 	if (n == NULL)
@@ -72,12 +71,7 @@ outer_ref_walker(Node *n, HoistScope *scope)
 		return true;
 	if (IsA(n, RangeTblEntry))
 		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && !hoistable_cte_ref((RangeTblEntry *) n, scope);
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, outer_ref_walker, scope);
-	scope->depth++;
-	r = query_tree_walker((Query *) n, outer_ref_walker, scope, QTW_EXAMINE_RTES_BEFORE);
-	scope->depth--;
-	return r;
+	return sift_walk_level(n, (tree_walker_callback) outer_ref_walker, scope, &scope->depth, QTW_EXAMINE_RTES_BEFORE);
 }
 
 static bool query_has_agg_or_window(const Query *q, int depth);

@@ -7,6 +7,7 @@
 
 #include "catalog/pg_type.h"
 #include "nodes/extensible.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 
 /*
@@ -27,6 +28,20 @@ sift_const_list(Node *n)
 
 #define SIFT_SKIP_CONST_LIST(n, ret) \
 	do { if (sift_const_list(n)) return ret; } while (0)
+
+/* The descent of a walker that counts the levels of sub-selects: into the children of n, with *depth one higher inside a sub-select */
+static inline bool
+sift_walk_level(Node *n, tree_walker_callback walker, void *cx, int *depth, int flags)
+{
+	bool		r;
+
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, walker, cx);
+	(*depth)++;
+	r = query_tree_walker((Query *) n, walker, cx, flags);
+	(*depth)--;
+	return r;
+}
 
 /* agg/hybrid/plan.c: registers the path hook of Sift Hybrid Scan, after sift_planner_init: the path competes with the best paths of a scored query */
 extern void sift_hybrid_init(void);

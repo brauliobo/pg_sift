@@ -366,8 +366,6 @@ typedef struct WholeRowWalk
 static bool
 whole_row_walker(Node *n, WholeRowWalk *w)
 {
-	bool		r;
-
 	if (n == NULL || w->found)
 		return false;
 	if (IsA(n, Var))
@@ -378,12 +376,7 @@ whole_row_walker(Node *n, WholeRowWalk *w)
 			(v->varno == w->rti || (w->jrti != 0 && v->varno == w->jrti)) && v->varattno <= 0;
 		return false;
 	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, whole_row_walker, w);
-	w->depth++;
-	r = query_tree_walker((Query *) n, whole_row_walker, w, 0);
-	w->depth--;
-	return r;
+	return sift_walk_level(n, (tree_walker_callback) whole_row_walker, w, &w->depth, 0);
 }
 
 /* the sub-select of a LATERAL item of the query that is aggregates of one table tied to it by equalities: its groups, or one row of aggregates (a copy, ungrouped) */

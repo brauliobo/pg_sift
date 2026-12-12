@@ -128,8 +128,6 @@ inline_mutator(Node *n, Inline *in)
 static bool
 cols_walker(Node *n, Inline *in)
 {
-	bool		r;
-
 	if (n == NULL)
 		return false;
 	CHECK_FOR_INTERRUPTS();
@@ -143,12 +141,7 @@ cols_walker(Node *n, Inline *in)
 			in->read = bms_add_member(in->read, ((Var *) n)->varattno);
 		return false;
 	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, cols_walker, in);
-	in->depth++;
-	r = query_tree_walker((Query *) n, cols_walker, in, 0);
-	in->depth--;
-	return r;
+	return sift_walk_level(n, (tree_walker_callback) cols_walker, in, &in->depth, 0);
 }
 
 /* the columns of the entry read where every input row evaluates them: down calls that evaluate each argument (no CASE, COALESCE, AND or OR, which may skip one) */
@@ -837,8 +830,6 @@ typedef struct Reads
 static bool
 reads_walker(Node *n, Reads *c)
 {
-	bool		r;
-
 	if (n == NULL || c->found)
 		return false;
 	CHECK_FOR_INTERRUPTS();
@@ -850,12 +841,7 @@ reads_walker(Node *n, Reads *c)
 		c->found = v->varlevelsup == c->level && (v->varno == c->rti || (c->jrti != 0 && v->varno == c->jrti) || bms_is_member(v->varno, c->around));
 		return false;
 	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, reads_walker, c);
-	c->level++;
-	r = query_tree_walker((Query *) n, reads_walker, c, QTW_IGNORE_JOINALIASES);
-	c->level--;
-	return r;
+	return sift_walk_level(n, (tree_walker_callback) reads_walker, c, &c->level, QTW_IGNORE_JOINALIASES);
 }
 
 static bool

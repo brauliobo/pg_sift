@@ -383,8 +383,6 @@ typedef struct KeyReads
 static bool
 reads_beyond_keys(Node *n, KeyReads *k)
 {
-	bool		r;
-
 	if (n == NULL)
 		return false;
 	CHECK_FOR_INTERRUPTS();
@@ -402,12 +400,7 @@ reads_beyond_keys(Node *n, KeyReads *k)
 		}
 		return false;
 	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, reads_beyond_keys, k);
-	k->depth++;
-	r = query_tree_walker((Query *) n, reads_beyond_keys, k, 0);
-	k->depth--;
-	return r;
+	return sift_walk_level(n, (tree_walker_callback) reads_beyond_keys, k, &k->depth, 0);
 }
 
 static bool
