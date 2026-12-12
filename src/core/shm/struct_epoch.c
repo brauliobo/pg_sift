@@ -27,8 +27,11 @@ typedef struct StructReader
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) BackendReaders
 {
 	slock_t lock;
-	/* Beyond the slots, each nested frame shares the outermost epoch for every file. */
 	pg_atomic_uint32 count;
+	uint32 used;
+	/* Readers without a slot share the epoch of the first one for every file until all of them end. */
+	uint32 wide;
+	uint64 wide_epoch;
 	StructReader slots[STRUCT_READERS];
 } BackendReaders;
 
@@ -72,6 +75,7 @@ clear_reader(void)
 	if (sift_struct_epoch_active() != 0)
 	{
 		SpinLockAcquire(&mine->lock);
+		mine->used = mine->wide = 0;
 		pg_atomic_write_u32(&mine->count, 0);
 		SpinLockRelease(&mine->lock);
 	}
@@ -123,32 +127,31 @@ reader_index(const BackendReaders *b, uint32 count, RelFileLocator locator)
 bool
 sift_struct_epoch_enter(Relation rel)
 {
-	uint32 n;
+	uint32 n, i;
 	uint64 epoch;
+	bool widened = false;
 
 	if (RecoveryInProgress() || !sift_struct_epoch_attach() || mine == NULL)
 		return false;
-	n = sift_struct_epoch_active();
-	if (n <= STRUCT_READERS)
+	i = reader_index(mine, mine->used, rel->rd_locator);
+	if (i < mine->used)
 	{
-		uint32 i = reader_index(mine, n, rel->rd_locator);
-
-		if (i < n)
-		{
-			mine->slots[i].depth++;
-			return true;
-		}
+		mine->slots[i].depth++;
+		return true;
 	}
+	n = sift_struct_epoch_active();
 	if (n == 0)
 		sift_xact_touch_callback(listener);
 	epoch = pg_atomic_read_u64(&epochs->clock);
 	SpinLockAcquire(&mine->lock);
-	if (n < STRUCT_READERS)
-		mine->slots[n] = (StructReader) {rel->rd_locator, 1, epoch};
+	if (mine->used < STRUCT_READERS)
+		mine->slots[mine->used++] = (StructReader) {rel->rd_locator, 1, epoch};
+	else if ((widened = mine->wide++ == 0))
+		mine->wide_epoch = epoch;
 	pg_atomic_write_u32(&mine->count, n + 1);
 	SpinLockRelease(&mine->lock);
 	pg_memory_barrier();
-	if (n == STRUCT_READERS)
+	if (widened)
 		sift_struct_epoch_stats.overflows++;
 	sift_struct_epoch_stats.registrations++;
 	return true;
@@ -157,20 +160,18 @@ sift_struct_epoch_enter(Relation rel)
 static void
 leave_file(RelFileLocator locator)
 {
-	uint32 n = sift_struct_epoch_active();
+	uint32 i = reader_index(mine, mine->used, locator);
 
-	if (n <= STRUCT_READERS)
-	{
-		uint32 i = reader_index(mine, n, locator);
-
-		SIFT_INVARIANT(i < n, "structural read ends on its registered file");
-		if (--mine->slots[i].depth != 0)
-			return;
-		SIFT_INVARIANT(i + 1 == n, "structural reads unwind in reverse order");
-	}
+	if (i < mine->used && --mine->slots[i].depth != 0)
+		return;
+	SIFT_INVARIANT(i < mine->used || mine->wide > 0, "structural read ends on a registered file");
 	pg_memory_barrier();
 	SpinLockAcquire(&mine->lock);
-	pg_atomic_write_u32(&mine->count, n - 1);
+	if (i < mine->used)
+		mine->slots[i] = mine->slots[--mine->used];
+	else
+		mine->wide--;
+	pg_atomic_write_u32(&mine->count, sift_struct_epoch_active() - 1);
 	SpinLockRelease(&mine->lock);
 }
 
@@ -234,20 +235,19 @@ sift_struct_epoch_floor(Relation rel)
 	for (int i = 0; i < MaxBackends; i++)
 	{
 		BackendReaders *b = &epochs->readers[i];
-		uint32 n, slot;
+		uint32 slot;
 
 		if (pg_atomic_read_u32(&b->count) == 0)
 			continue;
 		SpinLockAcquire(&b->lock);
-		n = pg_atomic_read_u32(&b->count);
-		slot = n > STRUCT_READERS ? 0 : reader_index(b, n, rel->rd_locator);
-		if (slot < n)
-		{
+		slot = reader_index(b, b->used, rel->rd_locator);
+		if (slot < b->used)
 			floor = Min(floor, b->slots[slot].epoch);
-			sift_struct_epoch_stats.conflicts++;
-		}
+		if (b->wide > 0)
+			floor = Min(floor, b->wide_epoch);
+		sift_struct_epoch_stats.conflicts += slot < b->used || b->wide > 0;
+		sift_struct_epoch_stats.checked += Min(slot + 1, b->used);
 		SpinLockRelease(&b->lock);
-		sift_struct_epoch_stats.checked += Min(slot + 1, n);
 	}
 	return floor;
 }
