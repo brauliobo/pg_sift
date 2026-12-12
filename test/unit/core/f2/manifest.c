@@ -137,14 +137,16 @@ sift_standby_recycled(Relation rel, BlockNumber blk, uint64 lsn, uint64 snap_ver
 	return false;
 }
 
+SiftStructEpochStats sift_struct_epoch_stats;
+
 bool
-sift_struct_epoch_enter(void)
+sift_struct_epoch_enter(Relation rel)
 {
 	return true;
 }
 
 void
-sift_struct_epoch_leave(void)
+sift_struct_epoch_leave(Relation rel)
 {
 }
 

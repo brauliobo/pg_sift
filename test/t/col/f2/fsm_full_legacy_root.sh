@@ -9,7 +9,7 @@ node_start legacy || bail "start failed"
 sql legacy <<'SQL' >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
-CREATE FUNCTION epoch_unwind(boolean) RETURNS boolean
+CREATE FUNCTION epoch_unwind(regclass, boolean) RETURNS boolean
 AS '$libdir/pg_sift', 'sift_test_f2_epoch_unwind' LANGUAGE C STRICT;
 CREATE FUNCTION full_legacy_root(regclass, boolean) RETURNS void
 AS '$libdir/pg_sift', 'sift_test_f2_legacy_root_full' LANGUAGE C STRICT;
@@ -74,7 +74,8 @@ FROM sift.space('events_wide') sp, sift.status('events_wide') st, last_write;
 SQL
 )
 check "DSM failure publishes the whole directory retirement in the manifest WAL record" test "$out" = t
+cycle=("SELECT epoch_unwind('events_idx', true)" "SELECT epoch_unwind('events_idx', false)")
 check "structural epoch unwind runs in successive transactions" \
-	test "$(sql legacy "SELECT epoch_unwind(true)" "SELECT epoch_unwind(false)" "SELECT epoch_unwind(true)" "SELECT epoch_unwind(false)")" = $'t\nt\nt\nt'
+	test "$(sql legacy "${cycle[@]}" "${cycle[@]}")" = $'t\nt\nt\nt'
 
 finish

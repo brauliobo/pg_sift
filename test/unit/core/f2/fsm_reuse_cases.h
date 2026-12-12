@@ -9,6 +9,7 @@ void sweep_note_orphans(const RelFileLocator *loc);
 #include "core/shm/lease_retired.c"
 #include "test/unit/core/shm/stub_lwlock.h"
 
+SiftStructEpochStats sift_struct_epoch_stats;
 static SiftRetiredPools retired_pools;
 static RetiredOverflowVal overflow_value;
 static RelFileLocator overflow_key;
@@ -174,7 +175,8 @@ test_struct_replay_batches(void)
 	WalSndCtl->walsnds[0].kind = REPLICATION_KIND_PHYSICAL;
 	WalSndCtl->walsnds[0].apply = 99;
 	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
-	mock_struct_floor = 3;
+	sift_struct_epoch_stats = (SiftStructEpochStats) {0};
+	mock_struct_floor = 1;
 	mock_write_lsn = 300;
 	*FSMSTRUCT(root) = (SiftFsmStructQueue) {.struct_epoch = 1,.head = head,.tail = tail,.extents = entries,.blocks = entries};
 	SLABS(root)->slab[1].free[0] = 0;
@@ -196,7 +198,11 @@ test_struct_replay_batches(void)
 	PageSetLSN(page, 90);
 	PageSetLSN(next, 91);
 
+	SIFT_CHECK(sift_fsm_reclaim_struct_batch(&c, PG_UINT32_MAX) == 0);
+	SIFT_CHECK(sift_struct_epoch_stats.reader_blocked == 1 && sift_struct_epoch_stats.replay_blocked == 0);
+	mock_struct_floor = 3;
 	SIFT_CHECKF(sift_fsm_reclaim_struct_batch(&c, PG_UINT32_MAX) == 0, "detached pages wait for the publication record");
+	SIFT_CHECK(sift_struct_epoch_stats.reader_blocked == 1 && sift_struct_epoch_stats.replay_blocked == 1);
 	FSMSTRUCT(root)->struct_epoch++;
 	FSMSTRUCT(root)->blocks++;
 	FSMSTRUCT(root)->extents++;

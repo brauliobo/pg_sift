@@ -307,9 +307,11 @@ sift_test_f2_wide_manifest(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_epoch_unwind(PG_FUNCTION_ARGS)
 {
-	if (PG_GETARG_BOOL(0))
-		PG_RETURN_BOOL(sift_struct_epoch_enter());
-	PG_RETURN_BOOL(sift_struct_epoch_floor() == PG_UINT64_MAX);
+	Relation rel = f2t_open_index(fcinfo, AccessShareLock);
+	bool ok = PG_GETARG_BOOL(1) ? sift_struct_epoch_enter(rel) : sift_struct_epoch_floor(rel) == PG_UINT64_MAX;
+
+	index_close(rel, NoLock);
+	PG_RETURN_BOOL(ok);
 }
 
 Datum

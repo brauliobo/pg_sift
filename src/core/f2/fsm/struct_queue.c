@@ -401,12 +401,16 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 	head = q->head;
 	page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_STRUCT_Q), 0);
 	p = FSMP(page);
-	if (replayed != PG_UINT64_MAX && p->nentries > 0 && p->ext[0].retire_epoch <= through)
+	if (p->nentries > 0 && p->ext[0].retire_epoch > through)
+		sift_struct_epoch_stats.reader_blocked++;
+	else if (replayed != PG_UINT64_MAX && p->nentries > 0)
 	{
 		const SiftFsmStructFence *fence = FSMFENCE(root);
 
 		fenced = record_replay_fence(root, p, *root_lsn, PageGetLSN(page), replayed);
 		through = fence->lsn <= replayed ? Min(through, fence->epoch) : 0;
+		if (through == 0)
+			sift_struct_epoch_stats.replay_blocked++;
 	}
 	n = reclaim_entries(c, x, root, p, limit, through);
 	unlink = n < limit && n == p->nentries && (drain || q->tail != head) && sift_fsm_slab_can_put(rel, root, x, head);
@@ -446,7 +450,7 @@ sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages)
 	SiftXlog *x;
 	uint32 holdoff;
 
-	floor = sift_struct_epoch_floor();
+	floor = sift_struct_epoch_floor(rel);
 	if (floor == 0)
 		return 0;
 	/* A file created here is invisible to a standby, so its retired pages need not wait for replay. */

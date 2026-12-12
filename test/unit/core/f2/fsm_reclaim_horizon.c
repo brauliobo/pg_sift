@@ -301,7 +301,7 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "test/common/pgtry.h"
 
 bool sift_struct_epoch_attach(void) { return true; }
-uint64 sift_struct_epoch_floor(void) { return mock_struct_floor; }
+uint64 sift_struct_epoch_floor(Relation rel) { return mock_struct_floor; }
 void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n) {}
 void sift_fsm_quarantine_note(SiftFsmRootV2 *v2 pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) {}
 void sift_fsm_quarantine_refresh(Relation rel pg_attribute_unused(), SiftFsmRootV2 *v2 pg_attribute_unused(),

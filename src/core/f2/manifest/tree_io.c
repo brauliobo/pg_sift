@@ -268,8 +268,11 @@ read_push(Relation rel, SiftStructRead *read, bool hold_meta)
 {
 	*read = (SiftStructRead) {.rel = rel,.meta = sift_struct_read_meta(rel),.holdoff = InterruptHoldoffCount,.outer = current_read};
 	/* Replay takes the metapage before it can unlink any page this reader may follow. */
-	if (read->meta == InvalidBuffer && (hold_meta || !sift_struct_epoch_enter()))
+	if (read->meta == InvalidBuffer && (hold_meta || !sift_struct_epoch_enter(rel)))
+	{
 		read->meta = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+		sift_struct_epoch_stats.meta_locks++;
+	}
 	current_read = read;
 }
 
@@ -293,7 +296,7 @@ sift_struct_read_end(SiftStructRead *read)
 	Assert(current_read == read);
 	current_read = outer;
 	if (read->meta == InvalidBuffer)
-		sift_struct_epoch_leave();
+		sift_struct_epoch_leave(read->rel);
 	else
 	{
 		for (; outer != NULL; outer = outer->outer)
