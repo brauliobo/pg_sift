@@ -141,25 +141,6 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
-static List *
-append_quals(List *q, Node *n)
-{
-	if (n == NULL)
-		return q;
-	if (IsA(n, List))
-	{
-		foreach_ptr(Node, c, (List *) n)
-			q = append_quals(q, c);
-		return q;
-	}
-	if (is_andclause(n))
-	{
-		foreach_ptr(Node, c, ((BoolExpr *) n)->args)
-			q = append_quals(q, c);
-		return q;
-	}
-	return lappend(q, n);
-}
 /* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant or bounded expression */
 static bool
 cal_unit_raises(const char *src, List *args, bool part, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
@@ -880,9 +861,9 @@ agg_inner_quals(Node *n)
 	{
 		const FromExpr *f = (const FromExpr *) n;
 
-		q = append_quals(q, f->quals);
+		q = agg_append_and_quals(q, f->quals);
 		foreach_ptr(Node, item, f->fromlist)
-			q = append_quals(q, agg_inner_quals(item));
+			q = agg_append_and_quals(q, agg_inner_quals(item));
 	}
 	else if (IsA(n, JoinExpr))
 	{
@@ -890,9 +871,9 @@ agg_inner_quals(Node *n)
 
 		if (j->jointype == JOIN_INNER)
 		{
-			q = append_quals(q, agg_inner_quals(j->larg));
-			q = append_quals(q, agg_inner_quals(j->rarg));
-			q = append_quals(q, j->quals);
+			q = agg_append_and_quals(q, agg_inner_quals(j->larg));
+			q = agg_append_and_quals(q, agg_inner_quals(j->rarg));
+			q = agg_append_and_quals(q, j->quals);
 		}
 	}
 	return q == NIL ? NULL : list_length(q) == 1 ? linitial(q) : (Node *) makeBoolExpr(AND_EXPR, q, -1);

@@ -23,21 +23,21 @@
 
 #include "agg/int_bounds.h"
 
-static List *
-append_bounds_quals(List *q, Node *n)
+List *
+agg_append_and_quals(List *q, Node *n)
 {
 	if (n == NULL)
 		return q;
 	if (IsA(n, List))
 	{
 		foreach_ptr(Node, c, (List *) n)
-			q = append_bounds_quals(q, c);
+			q = agg_append_and_quals(q, c);
 		return q;
 	}
 	if (is_andclause(n))
 	{
 		foreach_ptr(Node, c, ((BoolExpr *) n)->args)
-			q = append_bounds_quals(q, c);
+			q = agg_append_and_quals(q, c);
 		return q;
 	}
 	return lappend(q, n);
@@ -386,7 +386,7 @@ date_in_range_depth(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, Li
 	}
 	if (quals == NULL && !(no_lo_inf && no_hi_inf))
 		return false;
-	qlist = append_bounds_quals(NIL, quals);
+	qlist = agg_append_and_quals(NIL, quals);
 	foreach_ptr(Node, c, qlist)
 	{
 		int			strat;
@@ -502,7 +502,7 @@ agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals
 	}
 	if (!IsA(n, Var) || (t != TIMESTAMPOID && t != TIMESTAMPTZOID) || quals == NULL)
 		return false;
-	qlist = append_bounds_quals(NIL, quals);
+	qlist = agg_append_and_quals(NIL, quals);
 	foreach_ptr(Node, c, qlist)
 	{
 		int			strat;
@@ -742,7 +742,7 @@ date_arg_bounds(const Node *e, Node *quals, List *rtable, List *queries, int32 *
 	if (!IsA(e, Var) || exprType(e) != DATEOID || ((const Var *) e)->varlevelsup != 0 || quals == NULL)
 		return false;
 	v = (const Var *) e;
-	qlist = append_bounds_quals(NIL, quals);
+	qlist = agg_append_and_quals(NIL, quals);
 	foreach_ptr(Node, c, qlist)
 	{
 		if (IsA(c, OpExpr) && list_length(((const OpExpr *) c)->args) == 2 &&
@@ -831,7 +831,7 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 	v = (const Var *) ts_arg;
 	if (v->varlevelsup != 0)
 		return false;
-	qlist = append_bounds_quals(NIL, quals);
+	qlist = agg_append_and_quals(NIL, quals);
 	foreach_ptr(Node, c, qlist)
 	{
 		int			strat;
