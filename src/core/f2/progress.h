@@ -17,7 +17,7 @@
 
 #include "col/granule/granule.h"
 #include "core/f2/ux.h"
-#include "core/worker.h"
+#include "core/progress.h"
 
 /*
  * The subphases of a build (PROGRESS_CREATEIDX_SUBPHASE; 1 is the initializing that PostgreSQL itself reports). ambuildphasename gets the number and no relation, in the session that reads
@@ -65,7 +65,7 @@ extern void sift_f2_progress_rows_flush(SiftF2RowTicker *t);
 static inline void
 sift_f2_progress_row(SiftF2RowTicker *t)
 {
-	if (++t->pending >= sift_f2_granule_rows())
+	if (++t->pending >= Min(sift_f2_granule_rows(), SIFT_PROGRESS_UNITS))
 		sift_f2_progress_rows_flush(t);
 }
 

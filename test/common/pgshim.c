@@ -28,6 +28,7 @@
 #include "core/damage.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/progress.h"
 #include "core/sift.h"
 #include "core/xlog.h"
 #include "pgshim.h"
@@ -87,6 +88,16 @@ sift_cache_delete_context(MemoryContext cx)
 /* No backend exits under a test: what would run at the exit is not registered (a test of one defines it) */
 __attribute__((weak)) void
 sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+}
+
+__attribute__((weak)) void
+sift_progress_requests(uint64 count pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
+sift_progress_page(void)
 {
 }
 

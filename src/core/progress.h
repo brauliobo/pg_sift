@@ -1,30 +1,56 @@
-/*
- * core/progress.h - sift.progress: one slot of a table in shared memory for each maintenance job that runs (a rewrite, a merge, a promotion, the merges of a VACUUM), with the
- * phase it is in, the segments it has replaced of those it found and the bytes it wrote. Nothing on disk; a backend that cannot map the table (no room in /dev/shm) goes without it.
- */
 #ifndef SIFT_PROGRESS_H
 #define SIFT_PROGRESS_H
 
-#include "utils/rel.h"
-
+#include "datatype/timestamp.h"
+#include "core/bounds.h"
 #include "core/worker.h"
 
-/* The job of this backend starts: true when it took the slot (a job that runs inside another one reports through the outer one's slot, and its end is the outer one's) */
+#define SIFT_PROGRESS_UNITS 4096
+
+struct ExplainState;
+struct ProgressRow;
+
+typedef struct SiftProgressHandle
+{
+	uint64		generation;
+	TimestampTz epoch;
+	int			slot;
+} SiftProgressHandle;
+
 extern bool sift_progress_begin(Relation index, SiftJob job);
-
-/* The job enters a phase: the segments it will replace in it are those the index holds now, none done yet */
 extern void sift_progress_phase(Relation index, const char *phase);
-
-/* A step replaced done segments and wrote bytes */
 extern void sift_progress_step(int64 done, uint64 bytes);
-
-/* The job ends (began: what sift_progress_begin said); an error that aborts the transaction ends it as well */
 extern void sift_progress_end(bool began);
-/* The slot of a job whose error was caught and not raised on (core/quarantine/quarantine.h): given back like the abort of the transaction does */
-extern void sift_progress_abort(void);
+
+extern void sift_progress_build(Relation heap);
+extern void sift_progress_build_rows(uint32 rows);
+extern void sift_progress_build_publish(void);
+extern void sift_progress_build_end(void);
+extern SiftProgressHandle sift_progress_plan(int workers);
+extern void sift_progress_launched(int workers);
+extern void sift_progress_attach(SiftProgressHandle handle, int participant);
+extern void sift_progress_detach(void);
+extern void sift_progress_wait(uint32 event);
+extern void sift_progress_spill(bool spilling);
+extern void sift_progress_pause(void);
+extern void sift_progress_resume(void);
+
+extern void sift_progress_enter(Relation rel, SiftPhaseId phase, const SiftPhaseInputs *inputs);
+extern void sift_progress_value(SiftResourceId id, uint64 value);
+extern void sift_progress_reservation(SiftResourceId id, uint64 current, uint64 reserved);
+extern void sift_progress_checkpoint(void);
+extern void sift_progress_pass(SiftPhaseId phase);
+extern void sift_progress_inputs(SiftPhaseId phase, uint32 units);
+extern struct ProgressRow *sift_progress_finish(MemoryContext cx);
+extern void sift_progress_explain(struct ExplainState *es, SiftPhaseId phase, const struct ProgressRow *row);
+
+extern void sift_progress_page(void);
+extern void sift_progress_requests(uint64 count);
+extern void sift_progress_cache(uint32 blocks);
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_progress_gate;
+extern PGDLLIMPORT bool sift_test_progress_off;
 #endif
 
-#endif							/* SIFT_PROGRESS_H */
+#endif

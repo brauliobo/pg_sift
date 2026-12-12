@@ -12,6 +12,7 @@
 #include "storage/fd.h"
 
 #include "col/f2/build/stage_int.h"
+#include "core/progress.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -23,6 +24,15 @@
 static const SiftCellKind kinds[NCOLS] = {SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT};
 static const uint16 sort_cols[1] = {0};
 static const bool no_groups[NCOLS] = {0};
+static int	spill_events;
+
+void
+sift_progress_spill(bool spilling)
+{
+	SIFT_CHECK(spilling == (spill_events % 2 == 0));
+	spill_events++;
+}
+
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
@@ -360,6 +370,7 @@ main(void)
 	test_compressible_fanin_fits_budget();
 	test_reduce_shares_spill_handles();
 	test_reduce_narrowing_fanin_moves_carried_slices();
+	SIFT_CHECK(spill_events > 0 && spill_events % 2 == 0);
 	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds, decoded cursors in budget, shared handles\n");
 	return sift_check_summary();
 }

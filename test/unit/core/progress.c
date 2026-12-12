@@ -22,6 +22,7 @@ Oid			MyDatabaseId = 5;
 BackendType MyBackendType = B_BACKEND;
 
 static SubTransactionId current_subid = TopSubTransactionId;
+static pg_on_exit_callback exit_cb;
 static XactCallback xact_cb;
 static SubXactCallback subxact_cb;
 
@@ -34,6 +35,19 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 void
 before_shmem_exit(pg_on_exit_callback function, Datum arg)
 {
+	exit_cb = function;
+}
+
+Oid
+GetUserId(void)
+{
+	return 11;
+}
+
+Oid
+GetSessionUserId(void)
+{
+	return 11;
 }
 
 int
@@ -58,7 +72,8 @@ GetCurrentSubTransactionId(void)
 TimestampTz
 GetCurrentTimestamp(void)
 {
-	SIFT_CHECKF(mine == NULL, "the clock is read before claiming a slot");
+	if (active && active->slot)
+		SIFT_CHECKF(SpinLockFree(&active->slot->data.lock), "the clock is read outside the slot lock");
 	return 1;
 }
 
@@ -75,7 +90,7 @@ slots_held(void)
 	int			n = 0;
 
 	for (int i = 0; i < PROGRESS_SLOTS; i++)
-		n += (int) pg_atomic_read_u32(&shared->slot[i].pid) == MyProcPid;
+		n += shared->slots[i].data.row.handle.generation != 0;
 	return n;
 }
 
@@ -88,7 +103,7 @@ test_subxact_abort_frees_slot(void)
 	current_subid = 2;
 	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "the job takes a slot");
 	subxact(SUBXACT_EVENT_ABORT_SUB, 2, TopSubTransactionId);
-	SIFT_CHECKF(slots_held() == 0 && mine == NULL, "the job of a subtransaction that aborted holds its slot until the transaction ends (%d held)", slots_held());
+	SIFT_CHECKF(slots_held() == 0 && active == NULL, "the job of a subtransaction that aborted holds its slot until the transaction ends (%d held)", slots_held());
 	current_subid = TopSubTransactionId;
 	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "the next job of the transaction takes a slot");
 	sift_progress_end(true);
@@ -98,7 +113,6 @@ test_subxact_abort_frees_slot(void)
 static void
 test_subxact_keeps_slot(void)
 {
-	sift_progress_abort();
 	current_subid = 3;
 	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_VACUUM), "the job takes a slot");
 	subxact(SUBXACT_EVENT_ABORT_SUB, 4, 3);
@@ -107,7 +121,6 @@ test_subxact_keeps_slot(void)
 	SIFT_CHECKF(slots_held() == 1, "the subtransaction that began the job committed and the slot went");
 	subxact(SUBXACT_EVENT_ABORT_SUB, 2, TopSubTransactionId);
 	SIFT_CHECKF(slots_held() == 0, "the abort of the subtransaction the job went to keeps the slot");
-	sift_progress_abort();
 	current_subid = TopSubTransactionId;
 	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_VACUUM), "the job takes a slot");
 	xact_cb(XACT_EVENT_ABORT, NULL);
@@ -117,21 +130,32 @@ test_subxact_keeps_slot(void)
 static void
 test_progress_slots_boundary(void)
 {
-	sift_progress_abort();
 	current_subid = TopSubTransactionId;
 	sift_limit_eff[SIFT_LIM_progress_slots] = 2;
-	MyProcPid = 1001;
-	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 1 succeeds at_limit");
-	mine = NULL;
-	MyProcPid = 1002;
-	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 2 succeeds at_limit");
-	mine = NULL;
-	MyProcPid = 1003;
-	SIFT_CHECKF(!sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 3 degrades cleanly over_limit");
-	for (int i = 0; i < 2; i++)
-		pg_atomic_write_u32(&shared->slot[i].pid, 0);
-	MyProcPid = 4242;
+	sift_progress_begin(&index_rel, SIFT_JOB_MERGE);
+	uint64		parent = active->row.handle.generation;
+
+	sift_progress_begin(&index_rel, SIFT_JOB_MERGE);
+	SIFT_CHECKF(slots_held() == 2 && active->row.parent == parent, "two nested jobs admitted at_limit");
+	sift_progress_begin(&index_rel, SIFT_JOB_MERGE);
+	SIFT_CHECKF(active->slot == NULL && active->sample->loss == PROGRESS_SATURATED, "slot 3 stays local over_limit");
+	sift_progress_end(true);
+	sift_progress_end(true);
+	SIFT_CHECK(slots_held() == 1 && active->row.handle.generation == parent);
+	sift_progress_end(true);
+	SIFT_CHECK(slots_held() == 0 && last.count == 3);
 	sift_limit_eff[SIFT_LIM_progress_slots] = PROGRESS_SLOTS;
+}
+
+static void
+test_nesting_limit(void)
+{
+	for (int i = 0; i < PROGRESS_DEPTH + 2; i++)
+		sift_progress_begin(&index_rel, SIFT_JOB_REWRITE);
+	SIFT_CHECK(active == NULL && slots_held() == PROGRESS_DEPTH);
+	for (int i = 0; i < PROGRESS_DEPTH + 2; i++)
+		sift_progress_end(true);
+	SIFT_CHECK(depth == 0 && slots_held() == 0 && last.truncated);
 }
 
 int
@@ -141,5 +165,9 @@ main(void)
 	test_subxact_abort_frees_slot();
 	test_subxact_keeps_slot();
 	test_progress_slots_boundary();
+	test_nesting_limit();
+	sift_progress_begin(&index_rel, SIFT_JOB_VACUUM);
+	exit_cb(0, 0);
+	SIFT_CHECK(slots_held() == 0);
 	return sift_check_summary();
 }

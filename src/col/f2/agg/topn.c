@@ -17,6 +17,7 @@
 #include "col/am.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
+#include "core/progress.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/part/format.h"
@@ -424,7 +425,15 @@ drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2AggGran *g, uint64 *
 static void
 offer(TopSrc *s, SiftTournament *t, const F2AggGran *g, const uint64 *pass, uint32 slot, uint32 granule)
 {
+	int			rows = g->n;
+
 	for (int w = 0; w < (g->n + 63) / 64; w++)
+	{
+		if (w && w % (SIFT_PROGRESS_UNITS / 64) == 0)
+		{
+			sift_progress_inputs(SIFT_PHASE_agg_topn_f2_expand, SIFT_PROGRESS_UNITS);
+			rows -= SIFT_PROGRESS_UNITS;
+		}
 		for (uint64 bits = pass[w]; bits != 0; bits &= bits - 1)
 		{
 			const int	r = w * 64 + __builtin_ctzll(bits);
@@ -439,6 +448,8 @@ offer(TopSrc *s, SiftTournament *t, const F2AggGran *g, const uint64 *pass, uint
 			}
 			sift_tourn_offer(t, &row);
 		}
+	}
+	sift_progress_inputs(SIFT_PHASE_agg_topn_f2_expand, rows);
 }
 
 static uint32
@@ -465,7 +476,7 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	TopSrc	   *s = src;
 	MemoryContext old;
 	F2AggGran	g;
-	uint64	   *pass;
+	uint64	   *pass = NULL;
 
 	MemoryContextReset(s->gcx);
 	old = MemoryContextSwitchTo(s->gcx);
@@ -508,9 +519,13 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 	if (live_rows_collect(g.live, g.n, NULL) > 0)
 	{
 		pass = palloc((g.n + 63) / 64 * sizeof(uint64));
-		if (sift_f2_agg_eval_rows(s->ev, &g, g.live, pass) > 0)
-			offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
+		if (!sift_f2_agg_eval_rows(s->ev, &g, g.live, pass))
+			pass = NULL;
 	}
+	if (pass)
+		offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
+	else
+		sift_progress_inputs(SIFT_PHASE_agg_topn_f2_expand, g.n);
 	MemoryContextSwitchTo(old);
 }
 
@@ -596,6 +611,6 @@ sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAgg
 	s->lead_key = s->c->f->nkey > 0 && s->key_leaf[0] == s->c->f->key_cols[0] && rel->schema->cols[s->key_leaf[0]].store == SIFT_COLS_INT;
 	s->lead_flags = s->c->f->spec.sort_flags[0];
 	MemoryContextSwitchTo(old);
-	*dst = (SiftAggTopNSource) {.ops = top_ops,.src = s,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_agg_eval_skips(s->ev)};
+	*dst = (SiftAggTopNSource) {.ops = top_ops,.src = s,.unsorted_f2 = !s->lead_key,.device = top_device,.seed = top_seed,.fetch = top_fetch,.close = top_close,.skips = sift_f2_agg_eval_skips(s->ev)};
 	return true;
 }

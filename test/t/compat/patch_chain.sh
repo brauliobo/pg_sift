@@ -9,7 +9,7 @@ EXT=$(sed -n "s/^default_version *= *'\(.*\)'/\1/p" "$REPO/pg_sift.control")
 plan 12
 node_init ext 42 'autovacuum = off'
 node_start ext || bail "cannot start"
-MEMBERS="SELECT pg_describe_object(classid, objid, objsubid) || ' ' || coalesce(CASE classid WHEN 'pg_proc'::regclass THEN pg_get_functiondef(objid) END, '')
+MEMBERS="SELECT pg_describe_object(classid, objid, objsubid) || ' ' || coalesce(CASE WHEN classid = 'pg_proc'::regclass AND (SELECT prokind FROM pg_proc WHERE oid = objid) <> 'a' THEN pg_get_functiondef(objid) END, '')
 	FROM pg_depend WHERE refclassid = 'pg_extension'::regclass AND deptype = 'e' AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pg_sift') ORDER BY 1"
 FN="SELECT p.provolatile::text || l.lanname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.oid = to_regprocedure('sift.table_find_stale_versions(regclass,integer)')"
 VER="SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'"
@@ -17,7 +17,8 @@ db() { sql ext "DROP DATABASE IF EXISTS $1" "CREATE DATABASE $1" >/dev/null; }
 q() { local d=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock ext)" -p "$(port ext)" -U postgres -d "$d" "${@/#/--command=}"; }
 
 db fresh; q fresh "CREATE EXTENSION pg_sift" >/dev/null
-fresh=$(q fresh "$MEMBERS")
+fresh=$(q fresh "$MEMBERS") || bail "could not read fresh extension members"
+[[ -n $fresh ]] || bail "fresh extension has no members"
 check "a fresh install is at the default version $EXT" test "$(q fresh "$VER")" == "$EXT"
 check "... and has sift.table_find_stale_versions, STABLE, plpgsql" test "$(q fresh "$FN")" == splpgsql
 for from in 4.2 4.2.1 4.2.2; do

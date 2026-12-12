@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/progress.h"
 
 #include "common/int.h"
 #include "lib/stringinfo.h"
@@ -371,7 +372,9 @@ write_to_spill(SiftF2Stage *st, SiftF2StageSlice *s, const void *data, uint32 le
 
 	s->bucket_id = (uint16) b;
 	BufFileTell(f, &s->fileno, &s->offset);
+	sift_progress_spill(true);
 	BufFileWrite(f, data, len);
+	sift_progress_spill(false);
 	s->in_spill = true;
 	stats_add_spill(st, len, 0, 1);
 	SIFT_STAGE_ADD(validation_temp_bytes, s->key_comp_len);

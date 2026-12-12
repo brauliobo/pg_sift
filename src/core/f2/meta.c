@@ -2,6 +2,7 @@
  * core/meta.c - the checksum, the page layout of format 2 and the open of its metapage (core/meta.h).
  */
 #include "core/host.h"
+#include "core/progress.h"
 
 #include "port/pg_crc32c.h"
 
@@ -74,7 +75,11 @@ sift_blk_pin(Relation rel, BlockNumber blk)
 {
 	if (blk == InvalidBlockNumber)
 		SIFT_CORRUPT(rel, "A link names the invalid block number %u.", blk);
-	return ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring);
+	sift_progress_requests(1);
+	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring);
+
+	sift_progress_page();
+	return buf;
 }
 
 Buffer

@@ -90,6 +90,7 @@ void
 sift_f2_progress_rows_flush(SiftF2RowTicker *t)
 {
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, t->pending);
+	sift_progress_build_rows(t->pending);
 	t->pending = 0;
 }
 

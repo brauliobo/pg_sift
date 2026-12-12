@@ -1,5 +1,5 @@
 /*
- * test/unit/core/progress_scale.c - T4-18a: progress table supports >= 256 concurrent workers cleanly with lockless per-slot atomics.
+ * test/unit/core/progress_scale.c - claim, checkpoint and release all 256 operation slots.
  */
 #include "postgres.h"
 
@@ -24,89 +24,55 @@ sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 	return stub_segment(size, init);
 }
 
-void
-before_shmem_exit(pg_on_exit_callback function, Datum arg)
-{
-}
-
-int
-sift_xact_callback(XactCallback callback, void *arg)
-{
-	return 0;
-}
-
-void
-sift_subxact_callback(SubXactCallback callback, void *arg)
-{
-}
-
-SubTransactionId
-GetCurrentSubTransactionId(void)
-{
-	return TopSubTransactionId;
-}
-
 TimestampTz
 GetCurrentTimestamp(void)
 {
 	return 123456;
 }
 
-SiftMetaPeek
-sift_meta_peek_format(Relation rel)
-{
-	return (SiftMetaPeek) {0};
-}
-
-const SiftInspectOps *
-sift_meta_inspect_ops(SiftMetaPeek peek, bool table)
-{
-	return NULL;
-}
-
 static void
 test_256_workers_slots(void)
 {
-	ProgressSlot *claimed[256];
-	int			claimed_n = 0;
+	static Frame jobs[PROGRESS_SLOTS + 1];
+	ProgressRow row;
 
-	SIFT_CHECKF(PROGRESS_SLOTS >= 256,
-				"PROGRESS_SLOTS must be >= 256 (SIFT_MAINT_MAX_WORKERS), got %d", PROGRESS_SLOTS);
-
-	for (int w = 0; w < 256; w++)
+	SIFT_CHECK(PROGRESS_SLOTS == 256);
+	for (int i = 0; i <= PROGRESS_SLOTS; i++)
 	{
-		RelationData rel = {.rd_id = (Oid) (20000 + w)};
+		Frame	   *f = &jobs[i];
 
-		MyProcPid = 10000 + w;
-		mine = NULL;
-		if (sift_progress_begin(&rel, SIFT_JOB_MERGE))
-		{
-			sift_progress_phase(&rel, "scan");
-			sift_progress_step(10 + w, (uint64) (1024 * (w + 1)));
-			claimed[claimed_n++] = mine;
-		}
+		f->sample = &f->row.participants[0];
+		f->sample->pid = f->row.leader = MyProcPid;
+		f->row.rel = 20000 + i;
+		claim(f);
+		f->sample->done = 10 + i;
+		f->sample->bytes = 1024 * (i + 1);
+		publish(f, CHECKPOINT_ONLY);
 	}
-	SIFT_CHECKF(claimed_n == 256,
-				"all 256 workers must obtain progress slots cleanly (got %d)", claimed_n);
-
-	/* Verify every claimed slot is distinct and release all 256. */
-	for (int i = 0; i < claimed_n; i++)
+	SIFT_CHECK(jobs[PROGRESS_SLOTS].sample->loss == PROGRESS_SATURATED);
+	SIFT_CHECK(pg_atomic_read_u64(&shared->header.data.loss) == 1);
+	for (int i = 0; i < PROGRESS_SLOTS; i++)
 	{
-		for (int j = i + 1; j < claimed_n; j++)
-			SIFT_CHECK(claimed[i] != claimed[j]);
-		mine = claimed[i];
-		sift_progress_end(true);
-	}
+		Frame	   *f = &jobs[i];
 
-	/* Verify slots are free again and can be reclaimed cleanly. */
-	{
-		RelationData rel = {.rd_id = 30000};
-
-		MyProcPid = 20000;
-		mine = NULL;
-		SIFT_CHECK(sift_progress_begin(&rel, SIFT_JOB_VACUUM));
-		sift_progress_end(true);
+		SIFT_CHECK(f->slot && snapshot(shared, f->slot, &row));
+		SIFT_CHECK(row.rel == (Oid) (20000 + i) && row.participants[0].done == (uint64) (10 + i));
+		SIFT_CHECK(row.participants[0].bytes == (uint64) (1024 * (i + 1)));
+		write_begin(f->slot);
+		SIFT_CHECK(!snapshot(shared, f->slot, &row));
+		write_end(f->slot);
+		publish(f, RETIRE_OPERATION);
+		SIFT_CHECK(!snapshot(shared, f->slot, &row));
 	}
+	SIFT_CHECK(pg_atomic_read_u64(&shared->header.data.loss) == PROGRESS_SLOTS + 1);
+	Frame		reuse = {0};
+
+	reuse.sample = &reuse.row.participants[0];
+	claim(&reuse);
+	SIFT_CHECK(reuse.slot == jobs[0].slot);
+	publish(&jobs[0], RETIRE_OPERATION);
+	SIFT_CHECK(snapshot(shared, reuse.slot, &row) && same_operation(&row, reuse.row.handle));
+	publish(&reuse, RETIRE_OPERATION);
 }
 
 int

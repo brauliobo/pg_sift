@@ -9,7 +9,7 @@ q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At
 smoke() { psql -X -q -v ON_ERROR_STOP=1 -v from="$2" -v to=6.0 -h "$(node_sock pk)" -p "$(port pk)" -U postgres -d "$1" -f "$REPO/packaging/smoke.sql" 2>&1; }
 uc() { PGHOST=$(node_sock pk) PGPORT=$(port pk) PGUSER=postgres "$REPO/scripts/compat/upgrade.sh" "$@" 2>/dev/null; }
 
-plan 22
+plan 23
 
 # make -jN: the generated scripts have one recipe, not one for each of them
 out=$(make -C "$REPO" -n -B -j8 update-sql 2>&1)
@@ -54,6 +54,9 @@ stubs="SELECT count(*) FROM pg_proc WHERE pronamespace = 'sift'::regnamespace AN
 check "the update leaves no stub of the value store helpers" test "$(q old "$stubs")" == 0
 q fresh "CREATE EXTENSION pg_sift" >/dev/null
 check "a new 6.0 database has none either" test "$(q fresh "$stubs")" == 0
+resources="SELECT extversion, to_regprocedure('sift.resource_bounds()') IS NOT NULL, to_regprocedure('sift.resource_usage()') IS NOT NULL
+	FROM pg_extension WHERE extname = 'pg_sift'"
+check "fresh and upgraded 6.0 catalogs include both resource readers" test "$(q fresh "$resources")" = '6.0|t|t' -a "$(q old "$resources")" = '6.0|t|t'
 check "the trigger function of track_changes is still there" test "$(q old "SELECT count(*) FROM pg_proc WHERE pronamespace = 'sift'::regnamespace AND proname = 'col_track_old_rows'")" == 1
 
 # ddl_hooks_enable(true) removes the rows of the policy tables that name a relation that is gone, as it does those of the paths and the options

@@ -1,20 +1,11 @@
-/*
- * core/progress.c - see progress.h
- *
- * The slots are a table of the directory of the shared memory (col/dsmreg.c), made by the first job that reports, so a server that never runs a maintenance job has none.
- * A backend owns at most one slot, claimed locklessly via per-slot atomics and read via a per-slot seqlock; it clears the slot when its job ends, when the subtransaction
- * that began the job (or the one it went to on commit) aborts and when it exits; the layout is in the name of the table.
- */
 #include "postgres.h"
 
-#include "access/xact.h"
+#include "executor/instrument.h"
 #include "funcapi.h"
 #include "miscadmin.h"
-#include "port/atomics.h"
-#include "storage/ipc.h"
-#include "storage/s_lock.h"
+#include "storage/spin.h"
+#include "utils/builtins.h"
 #include "utils/timestamp.h"
-#include "utils/tuplestore.h"
 
 #include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
@@ -22,58 +13,76 @@
 #include "core/inspect.h"
 #include "core/limits.h"
 #include "core/meta_peek.h"
-#include "core/progress.h"
+#include "core/progress_internal.h"
 #include "core/sql/inspect_ops.h"
-#include "core/sql/sql.h"
 #include "core/visibility/visibility.h"
 
-PG_FUNCTION_INFO_V1(sift_progress_rows);
+#define PROGRESS_NAME "sift_progress_3"
+#define PROGRESS_SLOTS 256
+#define PROGRESS_DEPTH 8
+#define PROGRESS_ATTEMPTS 3
+#define PROGRESS_TOTAL 528384
+#define PROGRESS_SUMMARY 65536
+#define PROGRESS_PAGES 64
 
-#define PROGRESS_NAME	"sift_progress_2"
-#define PROGRESS_SLOTS	256
-#define PHASE_LEN		24
-
-typedef struct ProgressSlot
+typedef union ProgressSlot
 {
-	pg_atomic_uint32 seq;		/* even = stable, odd = writer updating */
-	pg_atomic_uint32 pid;		/* 0: free */
-	Oid			db;
-	Oid			index;
-	int			job;
-	char		phase[PHASE_LEN];
-	pg_atomic_uint64 done;
-	pg_atomic_uint64 total;
-	pg_atomic_uint64 bytes;
-	TimestampTz started;
+	struct
+	{
+		slock_t		lock;
+		pg_atomic_uint64 version;
+		ProgressRow row;
+	} data;
+	char		bytes[2048];
 } ProgressSlot;
 
-typedef struct ProgressRow
+typedef union ProgressHeader
 {
-	int			pid;
-	Oid			db;
-	Oid			index;
-	int			job;
-	char		phase[PHASE_LEN];
-	int64		done;
-	int64		total;
-	uint64		bytes;
-	TimestampTz started;
-} ProgressRow;
+	struct
+	{
+		TimestampTz epoch;
+		slock_t		lock;
+		uint64		generation;
+		pg_atomic_uint64 loss;
+	} data;
+	char		bytes[4096];
+} ProgressHeader;
 
 typedef struct Progress
 {
-	ProgressSlot slot[PROGRESS_SLOTS];
+	ProgressHeader header;
+	ProgressSlot slots[PROGRESS_SLOTS];
 } Progress;
 
+StaticAssertDecl(sizeof(ProgressSlot) == 2048, "progress slot exceeds 2 KiB");
+StaticAssertDecl(sizeof(Progress) == PROGRESS_TOTAL, "progress segment exceeds its reservation");
+StaticAssertDecl(sizeof(ProgressHistory) <= PROGRESS_SUMMARY, "last operation exceeds 64 KiB");
+
+typedef struct Frame
+{
+	SubTransactionId sub;
+	ProgressSlot *slot;
+	ProgressRow row;
+	ProgressSample *sample;
+	BufferUsage buffers;
+	WalUsage	wal;
+	uint32		pending;
+	uint32		units;
+	int			ordinal;
+	int			history_start;
+} Frame;
+
 static Progress *shared;
-static bool unavailable;
-static ProgressSlot *mine;
-static SubTransactionId mine_subid; /* the subtransaction the job of mine belongs to */
-static bool hooked;
+static Frame frames[PROGRESS_DEPTH];
+static Frame *active;
+static int	depth;
+static int	omitted;
+static SubTransactionId overflow_sub;
+static ProgressHistory last;
 
 #ifdef SIFT_TESTING
 int			sift_test_progress_gate = 0;
-static int	phases_entered;
+bool		sift_test_progress_off = false;
 #endif
 
 static void
@@ -82,107 +91,358 @@ progress_init(SIFT_DSM_INIT_ARGS)
 	Progress   *p = ptr;
 
 	memset(p, 0, sizeof(*p));
+	p->header.data.epoch = GetCurrentTimestamp();
+	SpinLockInit(&p->header.data.lock);
+	pg_atomic_init_u64(&p->header.data.loss, 0);
 	for (int i = 0; i < PROGRESS_SLOTS; i++)
 	{
-		pg_atomic_init_u32(&p->slot[i].seq, 0);
-		pg_atomic_init_u32(&p->slot[i].pid, 0);
-		pg_atomic_init_u64(&p->slot[i].done, 0);
-		pg_atomic_init_u64(&p->slot[i].total, 0);
-		pg_atomic_init_u64(&p->slot[i].bytes, 0);
+		SpinLockInit(&p->slots[i].data.lock);
+		pg_atomic_init_u64(&p->slots[i].data.version, 0);
 	}
 }
 
 static Progress *
 table(void)
 {
-	if (shared == NULL && !unavailable)
-		/* MEM[MEM-SHM-10]: DSM maintenance progress table (~20 kB fixed; 256 lockless per-slot atomic slots) */
-		unavailable = (shared = sift_dsm_try(PROGRESS_NAME, sizeof(Progress), progress_init)) == NULL;
+	if (!shared)
+		/* MEM[MEM-SHM-10]: fixed progress header and operation slots */
+		shared = sift_dsm_try(PROGRESS_NAME, sizeof(Progress), progress_init);
 	return shared;
 }
 
-static inline uint32
-slot_write_begin(ProgressSlot *s)
+static bool
+same_operation(const ProgressRow *r, SiftProgressHandle key)
 {
-	uint32		seq = pg_atomic_read_u32(&s->seq);
-
-	pg_atomic_write_u32(&s->seq, seq + 1);
-	pg_write_barrier();
-	return seq;
-}
-
-static inline void
-slot_write_end(ProgressSlot *s, uint32 seq)
-{
-	pg_write_barrier();
-	pg_atomic_write_u32(&s->seq, seq + 2);
+	return r->handle.generation == key.generation && r->handle.epoch == key.epoch;
 }
 
 static void
-release(void)
+write_begin(ProgressSlot *s)
 {
-	uint32		seq;
-
-	if (mine == NULL)
-		return;
-	SIFT_TEST_MUTANT(1, return);
-	seq = slot_write_begin(mine);
-	mine->db = InvalidOid;
-	mine->index = InvalidOid;
-	mine->job = 0;
-	mine->phase[0] = '\0';
-	pg_atomic_write_u64(&mine->done, 0);
-	pg_atomic_write_u64(&mine->total, 0);
-	pg_atomic_write_u64(&mine->bytes, 0);
-	mine->started = 0;
-	slot_write_end(mine, seq);
+	pg_atomic_fetch_add_u64(&s->data.version, 1);
 	pg_write_barrier();
-	pg_atomic_write_u32(&mine->pid, 0);
-	mine = NULL;
+}
+
+static void
+write_end(ProgressSlot *s)
+{
+	pg_write_barrier();
+	pg_atomic_fetch_add_u64(&s->data.version, 1);
+}
+
+static void
+claim(Frame *f)
+{
+	Progress   *p = table();
+	int			n = (int) sift_limit(progress_slots, PROGRESS_SLOTS);
+	ProgressRow *r = &f->row;
+
+	r->handle.slot = -1;
+	if (!p)
+	{
+		f->sample->loss = PROGRESS_UNAVAILABLE;
+		return;
+	}
+	r->handle.epoch = p->header.data.epoch;
+	SpinLockAcquire(&p->header.data.lock);
+	if (p->header.data.generation < PG_INT64_MAX)
+		r->handle.generation = ++p->header.data.generation;
+	SpinLockRelease(&p->header.data.lock);
+	if (!r->handle.generation)
+	{
+		f->sample->loss = PROGRESS_OVERFLOW;
+		return;
+	}
+	for (int k = 0; k < n; k++)
+	{
+		int			i = (MyProcPid + k) % n;
+		ProgressSlot *s = &p->slots[i];
+
+		SpinLockAcquire(&s->data.lock);
+		if (!s->data.row.handle.generation)
+		{
+			r->handle.slot = i;
+			f->slot = s;
+			write_begin(s);
+			s->data.row = *r;
+			write_end(s);
+		}
+		SpinLockRelease(&s->data.lock);
+		if (f->slot)
+			return;
+	}
+	pg_atomic_fetch_add_u64(&p->header.data.loss, 1);
+	f->sample->loss = PROGRESS_SATURATED;
+}
+
+static bool
+snapshot(Progress *p, ProgressSlot *s, ProgressRow *row)
+{
+	for (int attempt = 0; attempt < PROGRESS_ATTEMPTS; attempt++)
+	{
+		uint64		version = pg_atomic_read_u64(&s->data.version);
+
+		if (version & 1)
+			continue;
+		pg_read_barrier();
+		bool		occupied = s->data.row.handle.generation != 0;
+
+		if (occupied)
+			*row = s->data.row;
+		pg_read_barrier();
+		if (version == pg_atomic_read_u64(&s->data.version))
+			return occupied && row->handle.epoch == p->header.data.epoch;
+	}
+	pg_atomic_fetch_add_u64(&p->header.data.loss, 1);
+	return false;
+}
+
+void
+sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch)
+{
+	Size		size;
+	Progress   *p = epoch ? table() : sift_dsm_find(PROGRESS_NAME, &size);
+	ProgressRow row;
+
+	if (!p || (!epoch && size != sizeof(*p)))
+		return;
+	for (int i = 0; i < PROGRESS_SLOTS; i++)
+		if (snapshot(p, &p->slots[i], &row) && row.db == MyDatabaseId)
+			visit(&row, arg);
+	if (epoch)
+	{
+		*epoch = p->header.data.epoch;
+		*loss = pg_atomic_read_u64(&p->header.data.loss);
+	}
+}
+
+typedef enum ProgressPublication
+{
+	CHECKPOINT_ONLY,
+	FREEZE_PHASE,
+	RETIRE_OPERATION
+} ProgressPublication;
+
+static void
+publish(Frame *f, ProgressPublication mode)
+{
+	ProgressSlot *s = f->slot;
+	ProgressRow *r;
+
+	f->sample->updated = GetCurrentTimestamp();
+	f->sample->seq++;
+	f->pending = f->units = 0;
+	if (!s)
+	{
+		f->row.seq++;
+		return;
+	}
+	r = &s->data.row;
+	SpinLockAcquire(&s->data.lock);
+	if (same_operation(r, f->row.handle) && (!f->ordinal || r->phase_seq == f->row.phase_seq) &&
+		r->participants[f->ordinal].seq < f->sample->seq)
+	{
+		write_begin(s);
+		if (!f->ordinal)
+		{
+			f->row.seq = r->seq + 1;
+			if (r->phase_seq != f->row.phase_seq)
+				memset(r->participants, 0, sizeof(r->participants));
+			memcpy(r, &f->row, offsetof(ProgressRow, participants));
+		}
+		else
+			r->seq++;
+		r->participants[f->ordinal] = *f->sample;
+		if (mode != CHECKPOINT_ONLY)
+			f->row = *r;
+		if (mode == RETIRE_OPERATION)
+			r->handle.generation = 0;
+		write_end(s);
+	}
+	SpinLockRelease(&s->data.lock);
+}
+
+static void
+add_usage(uint64 *value, uint64 delta)
+{
+	if (delta > PG_UINT64_MAX - *value)
+		active->sample->loss = PROGRESS_OVERFLOW;
+	else
+		*value += delta;
+}
+
+void
+sift_progress_resume(void)
+{
+	if (active)
+	{
+		active->buffers = pgBufferUsage;
+		active->wal = pgWalUsage;
+	}
+}
+
+void
+sift_progress_pause(void)
+{
+	if (!active)
+		return;
+#define X(name) add_usage(&active->sample->io[IO_##name], (uint64) pgBufferUsage.name - active->buffers.name);
+	PROGRESS_BUFFERS(X)
+#undef X
+#define X(name) add_usage(&active->sample->io[IO_##name], (uint64) pgWalUsage.name - active->wal.name);
+	PROGRESS_WAL(X)
+#undef X
+}
+
+void
+sift_progress_checkpoint(void)
+{
+	if (!active)
+		return;
+	sift_progress_pause();
+	publish(active, CHECKPOINT_ONLY);
+	sift_progress_resume();
+}
+
+void
+sift_progress_inputs(SiftPhaseId phase, uint32 units)
+{
+	if (!active || active->row.phase != phase)
+		return;
+	active->units += units;
+	if (active->units >= SIFT_PROGRESS_UNITS)
+		sift_progress_checkpoint();
+}
+
+void
+sift_progress_pass(SiftPhaseId phase)
+{
+	if (active && active->row.phase == phase)
+	{
+		add_usage(&active->row.pass, 1);
+		if (active->row.pass % SIFT_PROGRESS_UNITS == 0)
+			sift_progress_checkpoint();
+	}
+}
+
+void
+sift_progress_page(void)
+{
+	if (!active)
+		return;
+	add_usage(&active->sample->io[IO_PAGES], 1);
+	if (++active->pending >= PROGRESS_PAGES)
+		sift_progress_checkpoint();
+}
+
+void
+sift_progress_requests(uint64 count)
+{
+	if (active)
+		add_usage(&active->sample->io[IO_REQUESTS], count);
+}
+
+void
+sift_progress_cache(uint32 blocks)
+{
+	if (active)
+	{
+		add_usage(&active->sample->io[IO_CACHE], 1);
+		active->buffers.shared_blks_hit += blocks;
+	}
+}
+
+static void
+remember(Frame *f)
+{
+	if (last.count < PROGRESS_HISTORY)
+		last.rows[last.count++] = f->row;
+	else
+	{
+		last.truncated = true;
+		if (depth == 1)
+			last.rows[PROGRESS_HISTORY - 1] = f->row;
+	}
+}
+
+static void
+pop(bool success)
+{
+	Frame	   *f = active;
+
+	if (omitted)
+	{
+		if (--omitted == 0)
+		{
+			active = &frames[depth - 1];
+			sift_progress_resume();
+		}
+		return;
+	}
+	if (!f)
+		return;
+	sift_progress_pause();
+	f->sample->state = success ? PROGRESS_COMPLETE : PROGRESS_FAILED;
+	publish(f, f->ordinal ? CHECKPOINT_ONLY : RETIRE_OPERATION);
+	if (!success)
+		last.count = f->history_start;
+	else if (!f->ordinal)
+		remember(f);
+	active = --depth ? &frames[depth - 1] : NULL;
+	sift_progress_resume();
 }
 
 static void
 progress_exit(int code, Datum arg)
 {
-	release();
+	while (depth)
+		pop(false);
 }
 
 static void
 progress_xact(XactEvent event, void *arg)
 {
-	if (event == XACT_EVENT_ABORT)
-		release();
+	if (!sift_xact_is_end(event))
+		return;
+	progress_exit(0, 0);
+	if (last.sub && event == XACT_EVENT_ABORT)
+		last.count = 0;
+	last.sub = InvalidSubTransactionId;
 }
 
 static void
 progress_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	if (mine == NULL || sub != mine_subid)
-		return;
 	if (event == SUBXACT_EVENT_ABORT_SUB)
-		release();
+	{
+		if (omitted && overflow_sub == sub)
+		{
+			omitted = 0;
+			active = &frames[depth - 1];
+			sift_progress_resume();
+		}
+		while (depth && frames[depth - 1].sub == sub)
+			pop(false);
+		if (last.sub == sub)
+			last.count = 0;
+	}
 	else if (event == SUBXACT_EVENT_COMMIT_SUB)
-		mine_subid = parent;
+	{
+		if (omitted && overflow_sub == sub)
+			overflow_sub = parent;
+		for (int i = depth - 1; i >= 0 && frames[i].sub == sub; i--)
+			frames[i].sub = parent;
+		if (last.sub == sub)
+			last.sub = parent;
+	}
 }
 
-static int64
-phase_total(Relation rel, const char *phase)
+static Frame *
+push(int ordinal)
 {
-	const SiftInspectOps *ops = sift_meta_inspect_ops(sift_meta_peek_format(rel), false);
+	static bool hooked;
+	Frame	   *f;
 
-	return ops != NULL ? ops->progress_total(rel, strcmp(phase, "promote") == 0) : 0;
-}
-
-bool
-sift_progress_begin(Relation index, SiftJob job)
-{
-	Progress   *p;
-	TimestampTz now;
-	uint32		start;
-	uint32		pid;
-
-	if (mine != NULL || (p = table()) == NULL)
-		return false;
 	if (!hooked)
 	{
 		sift_shm_register_before_exit(progress_exit, (Datum) 0);
@@ -191,159 +451,450 @@ sift_progress_begin(Relation index, SiftJob job)
 		hooked = true;
 	}
 	sift_xact_touch();
-	now = GetCurrentTimestamp();
-	pid = (uint32) MyProcPid;
-	if (pid == 0)
-		return false;
-	const int	max_slots = (int) sift_limit(progress_slots, PROGRESS_SLOTS);
-
-	if (max_slots <= 0)
-		return false;
-	start = pid % (uint32) max_slots;
-	for (int k = 0; k < max_slots; k++)
+	sift_progress_checkpoint();
+	if (depth == PROGRESS_DEPTH)
 	{
-		int			i = (int) ((start + (uint32) k) % (uint32) max_slots);
-		uint32		expected = 0;
-
-		if (pg_atomic_read_u32(&p->slot[i].pid) != 0)
-			continue;
-		if (pg_atomic_compare_exchange_u32(&p->slot[i].pid, &expected, pid))
-		{
-			ProgressSlot *s = &p->slot[i];
-			uint32		seq = slot_write_begin(s);
-
-			s->db = MyDatabaseId;
-			s->index = RelationGetRelid(index);
-			s->job = job;
-			s->phase[0] = '\0';
-			pg_atomic_write_u64(&s->done, 0);
-			pg_atomic_write_u64(&s->total, 0);
-			pg_atomic_write_u64(&s->bytes, 0);
-			s->started = now;
-			slot_write_end(s, seq);
-			mine = s;
-			break;
-		}
+		if (!omitted)
+			overflow_sub = GetCurrentSubTransactionId();
+		omitted++;
+		last.truncated = true;
+		active = NULL;
+		return NULL;
 	}
-	mine_subid = GetCurrentSubTransactionId();
-#ifdef SIFT_TESTING
-	phases_entered = 0;
-#endif
-	return mine != NULL;
+	f = &frames[depth++];
+	memset(f, 0, sizeof(*f));
+	f->sub = GetCurrentSubTransactionId();
+	if (!active)
+	{
+		last.count = 0;
+		last.truncated = false;
+		last.sub = f->sub;
+	}
+	else
+		f->row.parent = active->row.handle.generation;
+	f->history_start = last.count;
+	f->ordinal = ordinal;
+	active = f;
+	sift_progress_resume();
+	return f;
 }
+
+static Frame *
+start(Relation rel, SiftJob job, SiftPhaseId phase)
+{
+	Frame	   *f;
+	ProgressRow *r;
+
+#ifdef SIFT_TESTING
+	if (!depth && sift_test_progress_off)
+		return NULL;
+#endif
+	f = push(0);
+	if (!f)
+		return NULL;
+	r = &f->row;
+	r->db = MyDatabaseId;
+	r->role = GetUserId();
+	r->session = GetSessionUserId();
+	r->rel = RelationGetRelid(rel);
+	r->heap = rel->rd_index ? rel->rd_index->indrelid : r->rel;
+	r->file = rel->rd_locator.relNumber;
+	r->leader = MyProcPid;
+	r->proc = MyProcNumber;
+	r->leader_start = MyStartTimestamp;
+	r->started = GetCurrentTimestamp();
+	r->job = job;
+	r->phase = phase;
+	f->sample = &r->participants[0];
+	f->sample->pid = MyProcPid;
+	f->sample->updated = r->started;
+	claim(f);
+	sift_progress_resume();
+	return f;
+}
+
+const ProgressHistory *
+sift_progress_last(void)
+{
+	return depth == 0 ? &last : NULL;
+}
+
+bool
+sift_progress_begin(Relation index, SiftJob job)
+{
+	start(index, job, SIFT_PHASE_COUNT);
+	return true;
+}
+
+void
+sift_progress_wait(uint32 event)
+{
+	if (!active)
+		return;
+	active->sample->state = event ? PROGRESS_WAITING : PROGRESS_RUNNING;
+	active->sample->wait_event = event;
+	sift_progress_checkpoint();
+}
+
+void
+sift_progress_spill(bool spilling)
+{
+	if (!active)
+		return;
+	active->sample->state = spilling ? PROGRESS_SPILLING : PROGRESS_RUNNING;
+	sift_progress_checkpoint();
+}
+
+#ifdef SIFT_TESTING
+static void
+wait_at_gate(int key)
+{
+	active->sample->state = PROGRESS_WAITING;
+	sift_progress_checkpoint();
+	sift_test_wait(key);
+	active->sample->state = PROGRESS_RUNNING;
+	sift_progress_checkpoint();
+}
+#endif
 
 void
 sift_progress_phase(Relation index, const char *phase)
 {
-	int64		total;
-	uint32		seq;
+	ProgressRow *r;
+	const SiftInspectOps *ops;
 
-	if (mine == NULL)
+	if (!active || active->row.job == SIFT_JOB_NONE)
 		return;
-	total = phase_total(index, phase);
-	seq = slot_write_begin(mine);
-	strlcpy(mine->phase, phase, PHASE_LEN);
-	pg_atomic_write_u64(&mine->done, 0);
-	pg_atomic_write_u64(&mine->total, (uint64) total);
-	slot_write_end(mine, seq);
+	r = &active->row;
+	if (r->phase_seq)
+	{
+		sift_progress_checkpoint();
+		active->sample->state = PROGRESS_COMPLETE;
+		remember(active);
+		r->prior_bytes = active->sample->bytes;
+		memset(active->sample->io, 0, sizeof(active->sample->io));
+	}
+	ops = sift_meta_inspect_ops(sift_meta_peek_format(index), false);
+	r->goal = ops ? sift_bound_value(ops->progress_total(index, strcmp(phase, "promote") == 0)) : sift_bound_unknown();
+	strlcpy(r->label, phase, sizeof(r->label));
+	r->phase_seq++;
+	active->sample->done = 0;
+	active->sample->state = PROGRESS_RUNNING;
+	sift_progress_checkpoint();
 #ifdef SIFT_TESTING
-	if (sift_test_progress_gate > 0 && ++phases_entered == sift_test_progress_gate && MyBackendType == B_BG_WORKER)
-		sift_test_wait(12);
+	if (sift_test_progress_gate == r->phase_seq && MyBackendType == B_BG_WORKER)
+		wait_at_gate(12);
 #endif
 }
 
 void
 sift_progress_step(int64 done, uint64 bytes)
 {
-	if (mine == NULL)
+	if (!active || active->row.job == SIFT_JOB_NONE)
 		return;
-	pg_atomic_write_u64(&mine->done, (uint64) ((int64) pg_atomic_read_u64(&mine->done) + done));
-	pg_atomic_write_u64(&mine->bytes, pg_atomic_read_u64(&mine->bytes) + bytes);
-}
-
-void
-sift_progress_abort(void)
-{
-	release();
+	add_usage(&active->sample->done, done);
+	add_usage(&active->sample->bytes, bytes);
+	sift_progress_checkpoint();
 }
 
 void
 sift_progress_end(bool began)
 {
+	SIFT_TEST_MUTANT(1, return);
 	if (began)
-		release();
+		pop(true);
 }
 
-/* sift._progress(): the jobs of the database that run now (the view sift.progress shows the ones of indexes the caller may look at) */
+static bool
+building(void)
+{
+	return active && active->row.job == SIFT_JOB_NONE && active->row.phase == SIFT_PHASE_COUNT;
+}
+
+static void
+build_gate(int key)
+{
+#ifdef SIFT_TESTING
+	if (active && sift_test_progress_gate == 10)
+		wait_at_gate(key);
+#endif
+}
+
+void
+sift_progress_build(Relation heap)
+{
+	Frame	   *f = start(heap, SIFT_JOB_NONE, SIFT_PHASE_COUNT);
+
+	if (!f)
+		return;
+	f->row.phase_seq = 1;
+	strlcpy(f->row.label, "scan", sizeof(f->row.label));
+	f->sample->state = PROGRESS_RUNNING;
+	sift_progress_checkpoint();
+	build_gate(30);
+}
+
+void
+sift_progress_build_rows(uint32 rows)
+{
+	if (!building() || active->row.phase_seq != 1 || !rows)
+		return;
+	add_usage(&active->sample->done, rows);
+	sift_progress_checkpoint();
+	if (active->sample->done == rows)
+		build_gate(31);
+}
+
+void
+sift_progress_build_publish(void)
+{
+	Frame	   *f = active;
+	ProgressRow *r;
+
+	if (!building())
+		return;
+	build_gate(32);
+	sift_progress_pause();
+	publish(f, FREEZE_PHASE);
+	r = &f->row;
+	f->sample->state = PROGRESS_COMPLETE;
+	remember(f);
+	memset(&r->participants[1], 0, sizeof(r->participants) - sizeof(*f->sample));
+	memset(f->sample->io, 0, sizeof(f->sample->io));
+	f->sample->done = 0;
+	f->sample->state = PROGRESS_RUNNING;
+	r->planned = r->launched = 0;
+	r->phase_seq++;
+	strlcpy(r->label, "publish", sizeof(r->label));
+	publish(f, CHECKPOINT_ONLY);
+	sift_progress_resume();
+}
+
+void
+sift_progress_build_end(void)
+{
+	pop(true);
+}
+
+SiftProgressHandle
+sift_progress_plan(int workers)
+{
+	if (!building())
+		return (SiftProgressHandle) {.slot = -1};
+	active->row.planned = workers;
+	active->row.launched = -1;
+	sift_progress_checkpoint();
+	return active->row.handle;
+}
+
+void
+sift_progress_launched(int workers)
+{
+	if (!building())
+		return;
+	active->row.launched = workers;
+	if (workers >= PROGRESS_PARTICIPANTS)
+		active->sample->loss = PROGRESS_TRUNCATED;
+	sift_progress_checkpoint();
+}
+
+void
+sift_progress_attach(SiftProgressHandle handle, int participant)
+{
+	ProgressRow row;
+	ProgressSlot *slot;
+	Frame	   *f;
+
+	if (handle.slot < 0 || participant >= PROGRESS_PARTICIPANTS || !table())
+		return;
+	slot = &shared->slots[handle.slot];
+	if (!snapshot(shared, slot, &row) || !same_operation(&row, handle))
+		return;
+	f = push(participant);
+	if (!f)
+		return;
+	f->row = row;
+	f->slot = slot;
+	f->sample = &f->row.participants[participant];
+	f->sample->pid = MyProcPid;
+	f->sample->state = PROGRESS_RUNNING;
+	sift_progress_checkpoint();
+}
+
+void
+sift_progress_detach(void)
+{
+	if (active && active->ordinal)
+		pop(true);
+}
+
+void
+sift_progress_enter(Relation rel, SiftPhaseId phase, const SiftPhaseInputs *inputs)
+{
+	Frame	   *f = start(rel, SIFT_JOB_NONE, phase);
+	ProgressRow *r;
+
+	if (!f)
+		return;
+	r = &f->row;
+	r->phase_seq = 1;
+	for (int i = 0; i < SIFT_RESOURCE_COUNT; i++)
+	{
+		if (sift_resources[i].phase != phase)
+			continue;
+		if (r->ncells == PROGRESS_CELLS)
+		{
+			f->sample->loss = PROGRESS_TRUNCATED;
+			break;
+		}
+		r->ids[r->ncells] = i;
+		r->bounds[r->ncells++] = sift_resource_bound(i, inputs);
+	}
+	f->sample->state = PROGRESS_RUNNING;
+	sift_progress_checkpoint();
+}
+
+static void
+record_value(SiftResourceId id, uint64 value, SiftBoundValue reserved)
+{
+	ProgressSample *s;
+
+	if (!active || active->row.phase != sift_resources[id].phase)
+		return;
+	s = active->sample;
+	for (int i = 0; i < active->row.ncells; i++)
+	{
+		SiftBoundValue bound = active->row.bounds[i];
+
+		if (active->row.ids[i] != id)
+			continue;
+		s->measured |= 1 << i;
+		s->value[i] = value;
+		if (reserved.known)
+		{
+			s->grants |= 1 << i;
+			s->reserved[i] = reserved.value;
+		}
+		uint64		peak = Max(value, reserved.value);
+		bool		breach = bound.known && s->peak[i] <= bound.value && peak > bound.value;
+
+		s->peak[i] = Max(s->peak[i], peak);
+		if (breach || reserved.known)
+			sift_progress_checkpoint();
+		return;
+	}
+}
+
+void
+sift_progress_value(SiftResourceId id, uint64 value)
+{
+	record_value(id, value, sift_bound_unknown());
+}
+
+void
+sift_progress_reservation(SiftResourceId id, uint64 current, uint64 reserved)
+{
+	record_value(id, current, sift_bound_value(reserved));
+}
+
+ProgressRow *
+sift_progress_finish(MemoryContext cx)
+{
+	Frame	   *f = active;
+
+	pop(true);
+	if (f && cx)
+	{
+		ProgressRow *copy = MemoryContextAlloc(cx, sizeof(*copy));
+
+		*copy = f->row;
+		return copy;
+	}
+	return NULL;
+}
+
+static void
+legacy_row(const ProgressRow *r, void *arg)
+{
+	ReturnSetInfo *rsi = arg;
+	const ProgressSample *s = &r->participants[0];
+	Datum		v[8];
+	bool		nulls[8] = {false};
+
+	if (r->job == SIFT_JOB_NONE || !sift_may_inspect_rel(r->rel))
+		return;
+	v[0] = Int32GetDatum(r->leader);
+	v[1] = ObjectIdGetDatum(r->rel);
+	v[2] = CStringGetTextDatum(sift_job_name(r->job));
+	nulls[3] = !r->label[0];
+	v[3] = CStringGetTextDatum(r->label);
+	v[4] = Int64GetDatum(s->done);
+	v[5] = Int64GetDatum(r->goal.value);
+	v[6] = Int64GetDatum(s->bytes);
+	v[7] = TimestampTzGetDatum(r->started);
+	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+}
+
+PG_FUNCTION_INFO_V1(sift_progress_rows);
+
 Datum
 sift_progress_rows(PG_FUNCTION_ARGS)
 {
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	Progress   *p;
-	ProgressRow *copy;
-	int			n = 0;
-
 	InitMaterializedSRF(fcinfo, 0);
-	if ((p = sift_dsm_find(PROGRESS_NAME, NULL)) == NULL)
-		return (Datum) 0;
-	copy = (ProgressRow *) palloc(PROGRESS_SLOTS * sizeof(*copy));
-	for (int i = 0; i < PROGRESS_SLOTS; i++)
-	{
-		if (pg_atomic_read_u32(&p->slot[i].pid) == 0)
-			continue;
-		for (int tries = 0; tries < 64; tries++)
-		{
-			uint32		s1 = pg_atomic_read_u32(&p->slot[i].seq);
-			uint32		pid;
-			ProgressRow r;
-
-			if ((s1 & 1u) != 0)
-			{
-				pg_spin_delay();
-				continue;
-			}
-			pg_read_barrier();
-			pid = pg_atomic_read_u32(&p->slot[i].pid);
-			if (pid == 0)
-				break;
-			r.pid = (int) pid;
-			r.db = p->slot[i].db;
-			r.index = p->slot[i].index;
-			r.job = p->slot[i].job;
-			memcpy(r.phase, p->slot[i].phase, PHASE_LEN);
-			r.phase[PHASE_LEN - 1] = '\0';
-			r.done = (int64) pg_atomic_read_u64(&p->slot[i].done);
-			r.total = (int64) pg_atomic_read_u64(&p->slot[i].total);
-			r.bytes = pg_atomic_read_u64(&p->slot[i].bytes);
-			r.started = p->slot[i].started;
-			pg_read_barrier();
-			if (pg_atomic_read_u32(&p->slot[i].seq) == s1 &&
-				pg_atomic_read_u32(&p->slot[i].pid) == pid)
-			{
-				if (r.db == MyDatabaseId && n < PROGRESS_SLOTS)
-					copy[n++] = r;
-				break;
-			}
-		}
-	}
-	for (int i = 0; i < n; i++)
-	{
-		Datum		v[8];
-		bool		nulls[8] = {false};
-
-		if (!sift_may_inspect_rel(copy[i].index))
-			continue;
-		v[0] = Int32GetDatum(copy[i].pid);
-		v[1] = ObjectIdGetDatum(copy[i].index);
-		v[2] = CStringGetTextDatum(sift_job_name(copy[i].job));
-		nulls[3] = copy[i].phase[0] == '\0';
-		v[3] = CStringGetTextDatum(copy[i].phase);
-		v[4] = Int64GetDatum(copy[i].done);
-		v[5] = Int64GetDatum(copy[i].total);
-		v[6] = Int64GetDatum((int64) copy[i].bytes);
-		v[7] = TimestampTzGetDatum(copy[i].started);
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	}
-	pfree(copy);
-	return (Datum) 0;
+	sift_progress_visit(legacy_row, fcinfo->resultinfo, NULL, NULL);
+	PG_RETURN_NULL();
 }
+
+#ifdef SIFT_TESTING
+#include "access/relation.h"
+
+PG_FUNCTION_INFO_V1(sift_test_progress_frames);
+
+Datum
+sift_test_progress_frames(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+	SiftPhaseInputs in = sift_phase_inputs();
+	SiftResourceId id = sift_resource_id(agg_group_hash_admit, grant_bytes, bytes);
+	SiftProgressHandle stale;
+	bool		rejected;
+	int			count = PG_GETARG_INT32(1);
+
+	in.budget = sift_bound_value(8192);
+	in.shared = in.active = in.leader = sift_bound_value(0);
+	in.consumers = sift_bound_value(1);
+	if (count < 0 || count > PROGRESS_HISTORY + 1 || sift_test_progress_off || depth)
+		ereport(ERROR, (errmsg("invalid progress test setup")));
+	sift_progress_build(rel);
+	stale = active->row.handle;
+	sift_progress_build_end();
+	sift_progress_build(rel);
+	sift_progress_attach(stale, 1);
+	rejected = active->ordinal == 0 && active->row.handle.slot == stale.slot &&
+		active->row.handle.generation != stale.generation;
+	sift_progress_detach();
+	sift_progress_build_rows(7);
+	uint64		before = active->sample->seq;
+
+	for (int page = 0; page < 63; page++)
+		sift_progress_page();
+	rejected &= active->sample->seq == before;
+	sift_progress_page();
+	rejected &= active->sample->seq == before + 1;
+	sift_progress_inputs(SIFT_PHASE_COUNT, 4095);
+	rejected &= active->sample->seq == before + 1;
+	sift_progress_inputs(SIFT_PHASE_COUNT, 1);
+	rejected &= active->sample->seq == before + 2;
+	for (int i = 0; i < count; i++)
+	{
+		sift_progress_enter(rel, SIFT_PHASE_agg_group_hash_admit, &in);
+		sift_progress_reservation(id, 8000, i ? 8193 : 8192);
+		sift_progress_reservation(id, 0, 0);
+		sift_progress_end(true);
+	}
+	sift_progress_build_rows(9);
+	sift_progress_build_end();
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(rejected);
+}
+#endif

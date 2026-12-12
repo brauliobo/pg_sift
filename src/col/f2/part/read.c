@@ -13,6 +13,7 @@
 #include "core/f2/extent.h"
 #include "core/f2/io_stream.h"
 #include "core/page_io.h"
+#include "core/progress.h"
 #include "core/shm/block_cache.h"
 
 #define BC_MAX_SECTION_BYTES	((uint64) 1024 * 1024)
@@ -23,6 +24,7 @@ bc_count_data_hit(Relation rel)
 	pgstat_count_buffer_read(rel);
 	pgstat_count_buffer_hit(rel);
 	pgBufferUsage.shared_blks_hit++;
+	sift_progress_cache(1);
 }
 
 static inline bool

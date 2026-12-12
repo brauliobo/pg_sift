@@ -2,6 +2,7 @@
  * core/io_stream.c - the reads of format major 2 through a PostgreSQL ReadStream (core/io_stream.h).
  */
 #include "core/host.h"
+#include "core/progress.h"
 
 #include "access/parallel.h"
 #include "executor/instrument.h"
@@ -109,6 +110,7 @@ sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *
 		.nextents = nextents,.cur_lpage = first_lpage,.end_lpage = end_lpage};
 	while (ios->ext_cursor + 1 < nextents && pagestart[ios->ext_cursor + 1] <= first_lpage)
 		ios->ext_cursor++;
+	sift_progress_requests(1);
 	begin(ios, mode, end_lpage - first_lpage);
 }
 
@@ -116,6 +118,7 @@ void
 sift_ios_begin_reqs(SiftExtentReadStream *ios, Relation rel, const SiftBlockReq *reqs, uint32 nreqs, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)
 {
 	*ios = (SiftExtentReadStream) {.rel = rel,.expect_type = expect_type,.expect_gen = expect_gen,.expect_part_id = expect_part_id,.reqs = reqs,.nreqs = nreqs};
+	sift_progress_requests(nreqs);
 	begin(ios, mode, nreqs);
 }
 
@@ -142,6 +145,7 @@ sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta)
 			return InvalidBuffer;
 		buf = ReadBufferExtended(ios->rel, MAIN_FORKNUM, m.blkno, RBM_NORMAL, ios->bas);
 	}
+	sift_progress_page();
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	sift_page_expect(ios->rel, BufferGetPage(buf), m.blkno, ios->expect_type, ios->expect_gen, ios->expect_part_id);
 	if (meta != NULL)
@@ -289,6 +293,7 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 				memcpy(dst, (const char *) pin.data + slice_off, slice_len);
 				sift_shm_block_cache_unpin(&pin);
 				pgBufferUsage.shared_blks_hit += hit_blks;
+				sift_progress_cache(hit_blks);
 				return;
 			}
 			sift_shm_block_cache_unpin(&pin);

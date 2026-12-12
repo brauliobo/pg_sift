@@ -70,6 +70,7 @@ typedef struct SiftAggTopNSource
 	uint64		(*fetches) (void *src);
 	const SiftAggSkipStats *skips;
 	uint64		skipped;		/* the first rows of the order the source passed over unread, of SiftAggTopNSpec.skip: the tournament has rows - skipped */
+	bool		unsorted_f2;
 	bool		global_order;	/* the winners are read off an order of the key the store keeps (the order arrays of Format 1), not off its parts */
 } SiftAggTopNSource;
 

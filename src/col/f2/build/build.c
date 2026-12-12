@@ -1,4 +1,6 @@
 #include "postgres.h"
+
+#include "core/progress.h"
 #include <math.h>
 #include "col/granule/granule.h"
 #include "access/htup_details.h"
@@ -856,6 +858,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 #ifdef SIFT_TESTING
 		last_build_init_lsn = GetXLogInsertRecPtr();
 #endif
+		sift_progress_build(heap);
 		sift_f2_progress_heap(heap);
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 		if (!sift_f2_build_par(heap, index, info, bs, res))
@@ -892,6 +895,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_build_set_stats(&bs->stage_stats, bs->ranges, bs->parts_written, 0);
 #endif
 		}
+		sift_progress_build_publish();
 	}
 	PG_CATCH();
 	{
@@ -949,6 +953,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (!info->ii_Concurrent)
 		sift_derived_request_for_base(index);
 	sift_maint_record_build(RelationGetRelid(index));
+	sift_progress_build_end();
 	return res;
 }
 

@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "core/progress.h"
+
 #include "executor/instrument.h"
 #include "portability/instr_time.h"
 #include "miscadmin.h"
@@ -172,7 +174,10 @@ sr_read_range(const SiftStreamReader *sr, uint32 first, uint32 end)
 	Buffer		b;
 
 	while (BufferIsValid(b = read_stream_next_buffer(stream, NULL)))
+	{
+		sift_progress_page();
 		ReleaseBuffer(b);
+	}
 	read_stream_end(stream);
 }
 
@@ -193,6 +198,7 @@ sr_copy_stream(SiftStreamReader *sr, uint32 first, uint32 end, size_t in, char *
 		size_t		n = Min(len, SIFT_PAGE_PAYLOAD - in);
 		Page		page;
 
+		sift_progress_page();
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
 		sift_store_check_page(sr->index, buf, SIFT_PT_DATA, sr->gen);
 		page = BufferGetPage(buf);
@@ -268,7 +274,10 @@ sift_sr_read_ranges(const SiftStreamReader *sr, const SiftSrRange *r, int n)
 		return 0;
 	stream = read_stream_begin_relation(READ_STREAM_FULL | SIFT_READ_STREAM_BATCHING, sr->bas, sr->index, MAIN_FORKNUM, sr_plan_cb, &p, 0);
 	while (BufferIsValid(b = read_stream_next_buffer(stream, NULL)))
+	{
+		sift_progress_page();
 		ReleaseBuffer(b);
+	}
 	read_stream_end(stream);
 #ifdef SIFT_TESTING
 	sift_test_sr_ahead += pgBufferUsage.shared_blks_read - reads;
@@ -306,6 +315,7 @@ sr_fetch(SiftStreamReader *sr, uint32 lpage, BlockNumber blk)
 				sr_stream_end(sr);
 				break;
 			}
+			sift_progress_page();
 			sr->pf_buf_page = *(uint32 *) page;
 		}
 		if (sr->pf_buf_page > lpage)
@@ -329,6 +339,7 @@ sr_fetch(SiftStreamReader *sr, uint32 lpage, BlockNumber blk)
 	if (timed)
 		INSTR_TIME_SET_CURRENT(t0);
 	SR_COUNT(sift_test_sr_demand, buf = ReadBufferExtended(sr->index, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring));
+	sift_progress_page();
 	if (pgBufferUsage.shared_blks_read != reads)
 	{
 		sr->miss_page = seq ? end - 1 : lpage;
@@ -418,6 +429,7 @@ sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
 
 	if (len == 0)
 		return scratch;
+	sift_progress_requests(1);
 	if (off > size || len > size - off)
 		corrupt(sr->index, "Read of %zu bytes at offset %llu is past the end of segment %llu.",
 				len, ULL(off), ULL(sr->gen));
@@ -545,7 +557,10 @@ multi_wave(const SiftStreamReader *sr, BlockNumber *blks, int n)
 	stream = read_stream_begin_relation(READ_STREAM_FULL | SIFT_READ_STREAM_BATCHING, sr->bas, sr->index, MAIN_FORKNUM,
 										multi_wave_cb, &w, 0);
 	while (BufferIsValid(b = read_stream_next_buffer(stream, NULL)))
+	{
+		sift_progress_page();
 		ReleaseBuffer(b);
+	}
 	read_stream_end(stream);
 }
 

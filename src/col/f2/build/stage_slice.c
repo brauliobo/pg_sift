@@ -3,6 +3,7 @@
  * permutation/delete-hash helpers for Format 2 build staging.
  */
 #include "postgres.h"
+#include "core/progress.h"
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
@@ -687,6 +688,7 @@ sift_f2_stage_stream_begin(BufFile *out, int *fileno, int64 *offset)
 {
 	StageSliceHdr shdr = {.magic = STAGE_SLICE_MAGIC,.nchunks = 0};
 
+	sift_progress_spill(true);
 	BufFileTell(out, fileno, offset);
 	BufFileWrite(out, &shdr, sizeof(shdr));
 	return sizeof(shdr);
@@ -722,6 +724,7 @@ sift_f2_stage_stream_end(BufFile *out)
 	StageChunkHdr sentinel = {0};
 
 	BufFileWrite(out, &sentinel, sizeof(sentinel));
+	sift_progress_spill(false);
 	return sizeof(sentinel);
 }
 

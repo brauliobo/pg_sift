@@ -18,6 +18,7 @@
 #include "agg/topn/tourn.h"
 #include "core/compat.h"
 #include "core/host.h"
+#include "core/progress.h"
 
 typedef enum Verdict
 {
@@ -324,6 +325,7 @@ sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 
 		return false;
 	}
 	sched_add(t, &tok);
+	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
 	return true;
 }
 
@@ -589,6 +591,12 @@ sift_tourn_step(SiftTournament *t, const SiftTournOps *ops, void *src)
 void
 sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src)
 {
+	sift_progress_value(sift_resource_id(agg_topn_f2_expand, winners_rows, rows), t->win_len);
 	while (sift_tourn_step(t, ops, src))
-		;
+	{
+		sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
+		sift_progress_value(sift_resource_id(agg_topn_f2_expand, winners_rows, rows), t->win_len);
+		sift_progress_pass(SIFT_PHASE_agg_topn_f2_expand);
+	}
+	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
 }

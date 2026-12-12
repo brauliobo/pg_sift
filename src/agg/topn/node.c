@@ -28,6 +28,7 @@
 #include "agg/topn/topn.h"
 #include "core/errctx.h"
 #include "core/explain.h"
+#include "core/progress.h"
 #include "core/memtrack.h"
 #include "core/phase.h"
 
@@ -76,6 +77,7 @@ typedef struct TopNState
 	MemoryContext cx;
 	SiftAggTopNSource src;
 	SiftTournament *tourn;
+	struct ProgressRow *resources;
 	SiftAggSource *sort_src;
 	TupleTableSlot *sort_in;
 	AttrNumber *payload;
@@ -151,6 +153,7 @@ topn_release(TopNState *st)
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
 	st->tourn = NULL;
+	st->resources = NULL;
 	st->src = (SiftAggTopNSource) {0};
 	st->cx = NULL;
 	st->ran = false;
@@ -455,8 +458,20 @@ topn_run(TopNState *st, EState *estate)
 		return;
 	}
 	topn_device(st, estate, source, &in);
+	bool		report = st->src.unsorted_f2 && st->gpu.run == NULL;
+
+	if (report)
+	{
+		SiftPhaseInputs inputs = sift_phase_inputs();
+
+		inputs.limit_rows = sift_bound_value(st->spec->rows);
+		inputs.offset_rows = sift_bound_value(0);
+		sift_progress_enter(source, SIFT_PHASE_agg_topn_f2_expand, &inputs);
+	}
 	sift_agg_source_close(source, st->spec->is_table, NoLock);
 	st->tourn = topn_tournament(st->cx, st->spec, &st->src);
+	if (report)
+		st->resources = sift_progress_finish(estate->es_instrument ? st->cx : NULL);
 	st->skip -= (int64) st->src.skipped;
 	topn_rewind(st);
 }
@@ -539,6 +554,8 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (es->verbose && st->spec->serial_because != NULL)
 		ExplainPropertyText("Parallel Restriction", st->spec->serial_because, es);
 	sift_agg_gpu_explain(&st->gpu, es);
+	if (st->resources || (!es->analyze && !st->spec->is_table))
+		sift_progress_explain(es, SIFT_PHASE_agg_topn_f2_expand, st->resources);
 	if (st->tourn != NULL && st->src.global_order)
 		ExplainPropertyText("Read Order", "Global index order", es);
 	if (es->analyze && st->src.fetches != NULL)

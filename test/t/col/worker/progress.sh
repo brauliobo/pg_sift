@@ -4,7 +4,7 @@
 # index, job and phase and the segments it will replace; the merges of a VACUUM held at its cleanup gate are listed with the process of the session; both are gone when the job ends.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 8
 # Format 1: the promote phase of the worker and the segments it replaces in sift.progress; Format 2 has no write buffer to promote
 node_init wp 66 "sift.test_create_format1 = on
 autovacuum = off
@@ -30,6 +30,8 @@ waiting() { tap_tx_blocked wp; }
 check "the maintenance worker waits at its promote phase" wait_for waiting 60
 out=$(sql wp "SELECT p.job, p.phase, p.index = 'facts_idx'::regclass, p.segments_done, p.segments_total >= 1, p.started IS NOT NULL, a.backend_type FROM sift.progress p JOIN pg_stat_activity a ON a.pid = p.pid")
 check "sift.progress lists it: job, phase, index, no segment promoted yet" test "$out" == "promote|promote|t|0|t|t|sift promote"
+out=$(sql wp "SELECT count(*) FROM sift.resource_usage() u JOIN sift.progress p ON p.pid = u.leader_pid WHERE u.source = 'live' AND u.scope = 'aggregate' AND u.rel_oid = p.index AND u.phase_id = p.phase AND u.resource_id = 'segments.done' AND u.done = p.segments_done AND u.goal = p.segments_total AND u.status = 'waiting'")
+check "resource usage agrees with the gated promotion" test "$out" = 1
 let_go
 gone() { [[ $(rows) == 0 ]]; }
 check "the row is gone when the promotion ends" wait_for gone 60

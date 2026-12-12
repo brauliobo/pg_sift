@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "core/progress.h"
+
 #include "access/genam.h"
 #include "access/parallel.h"
 #include "access/relation.h"
@@ -16,6 +18,7 @@
 #include "storage/ipc.h"
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
+#include "utils/wait_event.h"
 
 #include "core/host.h"
 #include "core/shm/budget.h"
@@ -28,6 +31,7 @@
 #define KEY_WAL_USAGE	UINT64CONST(0x5100000000000003)
 #define KEY_BUFFER_USAGE UINT64CONST(0x5100000000000004)
 #define KEY_SNAPSHOT	UINT64CONST(0x5100000000000005)
+#define KEY_PROGRESS UINT64CONST(0x5100000000000007)
 #define KEY_QUERY_TEXT	UINT64CONST(0x5100000000000006)
 
 #ifdef SIFT_TESTING
@@ -49,8 +53,11 @@ sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared
 {
 	ParallelContext *pcxt = ldr->pcxt = CreateParallelContext("pg_sift", worker, nworkers);
 	Size		snaplen = snapshot ? EstimateSnapshotSpace(snapshot) : 0;
-	int			nkeys = 4 + (snaplen != 0) + (debug_query_string != NULL);
+	SiftProgressHandle progress = sift_progress_plan(nworkers);
+	int			nkeys = 4 + (progress.slot >= 0) + (snaplen != 0) + (debug_query_string != NULL);
 
+	if (progress.slot >= 0)
+		shm_toc_estimate_chunk(&pcxt->estimator, sizeof(progress));
 	shm_toc_estimate_chunk(&pcxt->estimator, shared_size);
 	shm_toc_estimate_chunk(&pcxt->estimator, parts_size);
 	shm_toc_estimate_chunk(&pcxt->estimator, mul_size(sizeof(WalUsage), nworkers));
@@ -63,8 +70,16 @@ sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared
 	InitializeParallelDSM(pcxt);
 	if (pcxt->seg == NULL)
 	{
+		sift_progress_launched(0);
 		sift_par_end(ldr);
 		return false;
+	}
+	if (progress.slot >= 0)
+	{
+		SiftProgressHandle *key = shm_toc_allocate(pcxt->toc, sizeof(progress));
+
+		*key = progress;
+		shm_toc_insert(pcxt->toc, KEY_PROGRESS, key);
 	}
 	ldr->shared = shm_toc_allocate(pcxt->toc, shared_size);
 	ldr->parts = shm_toc_allocate(pcxt->toc, parts_size);
@@ -105,6 +120,7 @@ int
 sift_par_launch_workers(SiftParLeader *ldr)
 {
 	LaunchParallelWorkers(ldr->pcxt);
+	sift_progress_launched(ldr->pcxt->nworkers_launched);
 #ifdef SIFT_TESTING
 	sift_test_par_workers = ldr->pcxt->nworkers_launched;
 	if (sift_test_par_workers > 0)
@@ -133,7 +149,9 @@ sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworke
 				InterruptPending = true;
 			}
 #endif
+			sift_progress_wait(WAIT_EVENT_BGWORKER_STARTUP);
 			WaitForParallelWorkersToAttach(pcxt);
+			sift_progress_wait(0);
 			ereport(DEBUG1, errmsg("building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index),
 								   pcxt->nworkers_launched));
 			if (pcxt->nworkers_launched < nworkers)
@@ -161,11 +179,15 @@ sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworke
 void
 sift_par_wait(SiftParLeader *ldr)
 {
+	sift_progress_wait(WAIT_EVENT_PARALLEL_FINISH);
 	WaitForParallelWorkersToFinish(ldr->pcxt);
+	sift_progress_wait(0);
 	sift_maint_aux_workers(-ldr->aux_workers);
 	ldr->aux_workers = 0;
+	sift_progress_pause();
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
 		InstrAccumParallelQuery(&ldr->bufferusage[w], &ldr->walusage[w]);
+	sift_progress_resume();
 }
 
 void
@@ -245,11 +267,16 @@ sift_par_worker_begin(SiftParWorker *w, shm_toc *toc)
 	w->restored = snap != NULL;
 	w->snapshot = snap ? RegisterSnapshot(RestoreSnapshot(snap)) : SnapshotAny;
 	InstrStartParallelQuery();
+	SiftProgressHandle *key = shm_toc_lookup(toc, KEY_PROGRESS, true);
+
+	if (key)
+		sift_progress_attach(*key, ParallelWorkerNumber + 1);
 }
 
 void
 sift_par_worker_end(SiftParWorker *w)
 {
+	sift_progress_detach();
 	InstrEndParallelQuery(&((BufferUsage *) shm_toc_lookup(w->toc, KEY_BUFFER_USAGE, false))[ParallelWorkerNumber],
 						  &((WalUsage *) shm_toc_lookup(w->toc, KEY_WAL_USAGE, false))[ParallelWorkerNumber]);
 	if (w->restored)
@@ -321,10 +348,12 @@ sift_par_barrier_await(SiftParMember *m, int nparticipants, uint32 wait_event)
 {
 	SiftParBarrier *b = m->b;
 
+	sift_progress_wait(wait_event);
 	ConditionVariablePrepareToSleep(&b->joined_cv);
 	while (pg_atomic_read_u32(&b->joined) < (uint32) nparticipants && !aborted(m))
 		ConditionVariableSleep(&b->joined_cv, wait_event);
 	ConditionVariableCancelSleep();
+	sift_progress_wait(0);
 	if (aborted(m))
 		raise_abort(m);
 }
@@ -333,7 +362,11 @@ bool
 sift_par_barrier_arrive(SiftParMember *m, uint32 wait_event)
 {
 	if (!aborted(m))
+	{
+		sift_progress_wait(wait_event);
 		(void) BarrierArriveAndWait(&m->b->barrier, wait_event);
+		sift_progress_wait(0);
+	}
 	return !aborted(m);
 }
 
