@@ -6,6 +6,7 @@
 #include "storage/lmgr.h"
 #include "storage/procarray.h"
 #include "col/f2/compact/adopt.h"
+#include "col/f2/compact/batch.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/merge.h"
@@ -493,23 +494,28 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 }
 
 static CompactIn *
-read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc)
+read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, SiftXidHorizonCache *hc, SiftSpool *source)
 {
 	CompactIn  *in;
 	const SiftF2Store *store = sift_f2_store_open(rel);
-	SiftPartGenIndex by_gen;
+	SiftPartGenIndex by_gen = {0};
 
 	if (ngens < 1)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a compaction of partition %llu needs at least one part generation", (unsigned long long) part_id)));
 	in = palloc0(ngens * sizeof(CompactIn));
-	sift_part_gen_idx_init(&by_gen, parts, nparts);
+	if (gens != NULL)
+		sift_part_gen_idx_init(&by_gen, parts, nparts);
 	for (int i = 0; i < ngens; i++)
 	{
-		const SiftPartDesc *found = sift_part_gen_idx_find(&by_gen, gens[i]);
+		const SiftPartDesc *found = &in[i].d;
 		MemoryContext icx;
 		SiftPart   *part;
 		SiftGranuleDesc *dir;
 
+		if (source)
+			sift_spool_read(source, &in[i].d, sizeof(in[i].d));
+		else
+			found = sift_part_gen_idx_find(&by_gen, gens[i]);
 		if (found == NULL)
 			ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu has no part of generation %llu", (unsigned long long) part_id, (unsigned long long) gens[i])));
 		part = sift_compact_open_input(rel, found, (uint32) part_id, &icx);
@@ -525,7 +531,8 @@ read_inputs(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts,
 		MemoryContextDelete(icx);
 		in[i].dead = sift_compact_bits_of(rel, found, in[i].ngranules, in[i].grows, hc);
 	}
-	sift_part_gen_idx_free(&by_gen);
+	if (gens != NULL)
+		sift_part_gen_idx_free(&by_gen);
 	return in;
 }
 
@@ -738,7 +745,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
 	rel_ext = palloc(sizeof(SiftExtent));
-	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc);
+	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc, NULL);
 	for (int i = 0; i < nin; i++)
 		ci[i] = (CompactIn) {.d = ci[i].d,.part = ci[i].part,.dir = ci[i].dir,.ngranules = ci[i].ngranules,.dead = ci[i].dead,.cx = ci[i].cx,.g_lo = lo[i],.g_hi = hi[i],.share = true};
 	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
@@ -780,6 +787,42 @@ typedef struct CompactRun
 	SiftDerivedListBuildView derived;
 } CompactRun;
 
+bool
+sift_compact_batch_write(SiftCompactBatch *b, SiftSpool *source, int n, SiftMemTracker *mem, SiftCompactChunk *run, SiftCompactResult *res)
+{
+	Relation	rel = b->rel;
+	uint64		id = b->entry->part_id;
+	SiftXidHorizonCache hc;
+	SiftExtent *ext = palloc(sizeof(SiftExtent));
+	int			next = 0;
+	uint64		rows = 0;
+	uint64		total = b->entry->total_rows - b->entry->total_dead;
+	bool		done;
+
+	sift_xid_horizon_init(&hc, b->horizon);
+	CompactIn  *in = read_inputs(rel, id, NULL, 0, NULL, n, &hc, source);
+	for (int i = 0; i < n; i++)
+		rows += in[i].d.nrows - Min(in[i].d.nrows, in[i].d.ndead);
+	uint64		slack = total ? SIFT_PAG_BUDGET_SLACK * rows / total : SIFT_PAG_BUDGET_SLACK;
+
+	run->derived = sift_derived_list_prepare(rel);
+	done = write_outputs(rel, id, in, n, b->spec, &b->cut, true, SIFT_COMPACT_TRY_JOIN, false, false, false, &hc,
+						 NULL, slack, &run->derived, res, &ext, &next, mem, &run->out, &run->nout, NULL);
+	for (int i = 0; i < n; i++)
+	{
+		if (!done)
+			sift_manifest_batch_put(b->list, &in[i].d);
+		else
+		{
+			sift_manifest_batch_expect(b->list, &in[i].d, in[i].dead.stream_len);
+			sift_dv_extents_push(rel, &in[i].d, &ext, &next);
+		}
+	}
+	if (done)
+		sift_manifest_batch_retire(b->list, ext, next);
+	return done;
+}
+
 static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
 			   SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
@@ -801,7 +844,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
 	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
-	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
+	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc, NULL);
 	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);

@@ -621,6 +621,8 @@ col/f2/col_delta/srv.c
 col/f2/col_delta/validate.c
 col/f2/compact/adopt.c
 col/f2/compact/adopt.h
+col/f2/compact/batch.c
+col/f2/compact/batch.h
 col/f2/compact/compact.c
 col/f2/compact/compact.h
 col/f2/compact/dead.c
@@ -1296,6 +1298,7 @@ core/f2/inspect.h
 core/f2/io_stream.c
 core/f2/io_stream.h
 core/f2/manifest/anchor.c
+core/f2/manifest/batch.h
 core/f2/manifest/check.c
 core/f2/manifest/combine.c
 core/f2/manifest/counters.c

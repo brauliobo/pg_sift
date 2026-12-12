@@ -31,6 +31,186 @@ sift.shared_cache_kb = 0"
 node_start vc || bail "start failed"
 sql vc "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "extension failed"
 
+D=$(dir vc)
+declare -A previous
+publication_work() {
+	local family=$1 expected=$2 parts=$3 report work reads replay written
+	report=$(awk -F'=' '
+		/sift vacuum classification:/ { n++; parts += $2; if ($3+0 > peak) peak = $3+0; pages += $4; replay += $5 }
+		/sift vacuum publication:/ { retired += $2; written += $3; vectors += $4; committed += $5 }
+		END { print n+0,parts+0,peak+0,pages+0,replay+0,retired+0,written+0,vectors+0,committed+0 }
+	' "$D/phase")
+	local n count window retired vectors committed
+	read -r n count window reads replay retired written vectors committed <<<"$report"
+	diag "$family $parts classification: $count descriptors, window $window, $reads pages, $replay replay, $retired retired, $written written, $vectors vectors"
+	check "$family $parts classifies once and retires each old page once" test "$n" -eq "$expected" -a "$count" -eq "$parts" -a "$window" -le 16 \
+		-a "$reads" -eq "$retired" -a "$committed" -eq "$expected"
+	if [[ $family == unpacked* ]]; then
+		check "$family $parts writes one list and revalidates each vector" test "$written" -eq "$reads" -a "$vectors" -eq "$parts" -a "$replay" -eq 0
+	fi
+	if [[ $family == tiny-2.1-one ]]; then
+		case $parts in
+			4|16) check "$parts parts fit the checkpoint" test "$reads/$replay" = 1/0 ;;
+			64) check "64 parts cross the delta threshold once" test "$reads/$replay" = 40/39; unset 'previous[$family]' ;;
+			256) check "256 parts retain the same delta suffix" test "$reads/$replay" = 48/39 ;;
+			1024) check "1024 parts retain the same delta suffix" test "$reads/$replay" = 79/39 ;;
+		esac
+	fi
+	work=$((reads + replay + retired + written))
+	if [[ -v previous[$family] ]]; then
+		check "$family $parts list work stays within five times the preceding scale" test "$work" -le "$((5 * previous[$family]))"
+	fi
+	previous[$family]=$work
+}
+
+for fmt in 2.0 2.1; do
+	for p in 8 32 128; do
+		report=$(sql vc 2>"$D/phase" <<SQL
+SET sift.format_version = '$fmt';
+SET maintenance_work_mem = '8MB';
+SET work_mem = '4MB';
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE batches (id bigint PRIMARY KEY, payload bytea) USING sift_table WITH (autovacuum_enabled = false);
+SELECT format('INSERT INTO batches SELECT g, (SELECT string_agg(sha256(int8send(64*g+j)), %L::bytea)
+	FROM generate_series(1,36) j) FROM generate_series(%s,%s) g', '', i*64+1, i*64+64) FROM generate_series(0,$p-1) i \gexec
+DELETE FROM batches WHERE id % 4 = 0;
+CREATE TEMP TABLE oracle USING heap AS TABLE batches;
+SELECT count(*) = $p AND count(DISTINCT part_id) = 1 AND count(DISTINCT min_xid::text) = $p
+	AND bool_and(rows = 64 AND dead_rows = 16 AND bytes > 65536) AS geometry, max(part_gen) AS gen FROM sift.parts('batches') \gset
+SELECT :'geometry'::bool;
+SELECT count(*) = $p AND bool_and(NOT packed) FROM sift._test_f2_pack_info('batches',1,NULL);
+SELECT manifest_version AS v FROM sift._test_f2_meta('batches') \gset
+SET maintenance_work_mem = '1MB';
+SELECT calls FROM sift._test_f2_compact_stats(true) \g /dev/null
+SET client_min_messages = debug1;
+VACUUM (TRUNCATE OFF) batches;
+SET client_min_messages = warning;
+SELECT rewrite_calls = $p AND join_calls = 0 AND deferred = 0 AND dead_dropped = 16*$p FROM sift._test_f2_compact_stats();
+SELECT count(*) = $p AND bool_and(rows = 48 AND dead_rows = 0 AND part_gen > :gen) FROM sift.parts('batches');
+SELECT NOT EXISTS ((TABLE oracle EXCEPT ALL TABLE batches) UNION ALL (TABLE batches EXCEPT ALL TABLE oracle));
+SELECT NOT EXISTS (SELECT FROM sift.check('batches'));
+SELECT manifest_version - :v FROM sift._test_f2_meta('batches');
+DROP TABLE batches;
+SQL
+		) || bail "VACUUM $fmt $p failed"
+		publication_work "unpacked-$fmt" 1 "$p"
+		check "VACUUM $fmt replaces $p unpacked inputs with one publication (${report//$'\n'/ })" test "$report" = $'t\nt\nt\nt\nt\nt\n1'
+	done
+done
+
+for fmt in 2.0 2.1; do
+	for layout in one many; do
+		scales=(16 64 256)
+		[[ $fmt == 2.1 && $layout == one ]] && scales=(4 16 64 256 1024)
+		for p in "${scales[@]}"; do
+			partitions=1
+			[[ $layout == many ]] && partitions=$p
+			report=$(sql vc 2>"$D/phase" <<SQL
+SET sift.format_version = '$fmt';
+SET maintenance_work_mem = '8MB';
+SET work_mem = '4MB';
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE tiny (id bigint PRIMARY KEY, payload bytea) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift._test_f2_split_many('tiny',1,NULL,$partitions-1,1000) WHERE $partitions > 1 \g /dev/null
+SELECT format('INSERT INTO tiny SELECT g, int8send(1) FROM generate_series(%s,%s) g', i*1000+1, i*1000+256)
+	FROM generate_series(0,$p-1) i \gexec
+SELECT count(*) = $p AND count(DISTINCT part_id) = $partitions AND count(DISTINCT min_xid::text) = $p
+	AND bool_and(rows = 256 AND bytes < 2000) FROM sift.parts('tiny');
+CREATE TEMP TABLE oracle USING heap AS TABLE tiny;
+SELECT manifest_version AS v FROM sift._test_f2_meta('tiny') \gset
+SELECT relfrozenxid::text::bigint AS x FROM pg_class WHERE oid = 'tiny'::regclass \gset
+SET maintenance_work_mem = '1MB';
+SET client_min_messages = debug1;
+VACUUM (FREEZE, TRUNCATE OFF) tiny;
+SET client_min_messages = warning;
+SELECT manifest_version - :v = $partitions FROM sift._test_f2_meta('tiny');
+SELECT bool_and(NOT unfrozen) FROM sift.parts('tiny');
+SELECT relfrozenxid::text::bigint > :x FROM pg_class WHERE oid = 'tiny'::regclass;
+SELECT NOT EXISTS ((TABLE oracle EXCEPT ALL TABLE tiny) UNION ALL (TABLE tiny EXCEPT ALL TABLE oracle));
+SELECT NOT EXISTS (SELECT FROM sift.check('tiny'));
+DROP TABLE tiny;
+SQL
+			) || bail "tiny $fmt $p/$partitions failed"
+			publication_work "tiny-$fmt-$layout" "$partitions" "$p"
+			check "FREEZE $fmt settles $p tiny parts in $partitions partitions" test "$report" = $'t\nt\nt\nt\nt\nt'
+		done
+	done
+done
+
+mixed=$(sql vc 2>"$D/phase" <<'SQL'
+SET maintenance_work_mem = '8MB';
+CREATE TABLE mixed (id bigint PRIMARY KEY, payload bytea) USING sift_table WITH (autovacuum_enabled = false);
+SELECT format('INSERT INTO mixed SELECT g*10000+%s, (SELECT string_agg(sha256(int8send(64*g+j)), %L::bytea)
+	FROM generate_series(1,36) j) FROM generate_series(1,64) g', i, '') FROM generate_series(1,2) i \gexec
+SELECT format('INSERT INTO mixed SELECT g*1000+%s, int8send(1) FROM generate_series(1,256) g', 70-i) FROM generate_series(3,66) i \gexec
+SELECT part_gen FROM sift.parts('mixed') WHERE bytes >= 16384 ORDER BY min_xid::text::bigint, part_gen LIMIT 1;
+SELECT count(*) = 66 AND count(*) FILTER (WHERE bytes >= 16384) = 2 FROM sift.parts('mixed');
+CREATE TEMP TABLE oracle USING heap AS TABLE mixed;
+SET maintenance_work_mem = '1MB';
+SELECT calls FROM sift._test_f2_compact_stats(true) \g /dev/null
+SET client_min_messages = debug1;
+VACUUM (FREEZE, TRUNCATE OFF) mixed;
+SELECT rewrite_calls = 2 AND deferred = 0 FROM sift._test_f2_compact_stats();
+SELECT NOT EXISTS ((TABLE oracle EXCEPT ALL TABLE mixed) UNION ALL (TABLE mixed EXCEPT ALL TABLE oracle));
+SELECT NOT EXISTS (SELECT FROM sift.check('mixed'));
+DROP TABLE mixed;
+SQL
+) || bail "mixed compaction failed"
+check "two overlapping hosts keep their attached groups intact" test "${mixed#*$'\n'}" = $'t\nt\nt\nt'
+check "the oldest host claims every overlapping stray" grep -q "sift vacuum host: generation=${mixed%%$'\n'*} attached=64" "$D/phase"
+check "reverse key order goes through the external merge" grep -Eq 'sift vacuum merge: passes=[1-9]' "$D/phase"
+check "all 64 strays were attached" grep -q 'sift vacuum attachments: strays=64 attached=64' "$D/phase"
+
+start_vacuum() {
+	local gate=$((5200 + $(phase SIFT_F2_GATE_COMPACT)))
+	sess_open vc barrier
+	sess_say barrier "SELECT pg_advisory_lock($gate); \\echo @@held"
+	wait_for "grep -q '@@held' '$D/barrier.out'" 30 || bail "gate not held"
+	(sess_unshare; sql vc "SET application_name = 'staged_vacuum'" "SET sift.test_phase_gate = 5200" "SET maintenance_work_mem = '1MB'" \
+		"VACUUM (FREEZE, TRUNCATE OFF) staged") >"$D/vacuum.out" 2>&1 &
+	vac=$!
+	wait_for '[[ $(sess_count vc staged_vacuum "wait_event = '\''advisory'\''") == 1 ]]' 60 || bail "no staged outputs"
+}
+
+if [[ $(sql vc "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_phase_gate'") == 1 ]]; then
+	sql vc <<'SQL' >/dev/null || bail "staged load failed"
+CREATE TABLE staged (id bigint PRIMARY KEY, payload bytea) USING sift_table WITH (autovacuum_enabled = false);
+SELECT format('INSERT INTO staged SELECT g, (SELECT string_agg(sha256(int8send(64*g+j)), %L::bytea)
+	FROM generate_series(1,36) j) FROM generate_series(%s,%s) g', '', i*64+1, i*64+64) FROM generate_series(0,31) i \gexec
+DELETE FROM staged WHERE id % 4 = 0;
+CREATE TABLE control USING heap AS TABLE staged;
+SQL
+	version=$(sql vc "SELECT manifest_version FROM sift._test_f2_meta('staged')")
+	start_vacuum
+	check "staged VACUUM waits without a partition lock" test "$(sql vc "SELECT count(*) FROM sift.locks l JOIN pg_stat_activity a USING (pid)
+		WHERE a.application_name = 'staged_vacuum' AND l.kind IN ('partition','compaction') AND l.granted")" = 0
+	sql vc "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'staged_vacuum'" >/dev/null
+	if wait "$vac"; then bail "staged vacuum survived cancellation"; fi
+	sess_close barrier
+	grep -q 'canceling statement due to user request' "$D/vacuum.out" || bail "unexpected vacuum error"
+	check "cancel leaves the original manifest" test "$(sql vc "SELECT manifest_version FROM sift._test_f2_meta('staged')")" = "$version"
+	check "cancel returns unpublished parts and list pages" test "$(sql vc "SELECT sift._test_f2_sweep('staged')")" = 0
+	fault=$(sql vc "SET sift.test_dsm_fail = 'manifest_held'" "SET maintenance_work_mem = '1MB'" "VACUUM (FREEZE, TRUNCATE OFF) staged" 2>&1 || true)
+	check "publication fault reached before the root switch" grep -q manifest_held <<<"$fault"
+	check "failed switch keeps the old root and leaves no orphan" test "$(sql vc "SELECT manifest_version FROM sift._test_f2_meta('staged')" "SELECT sift._test_f2_sweep('staged')")" = "$version"$'\n0'
+	sess_open vc reader
+	sess_say reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM staged; \\echo @@snapshot"
+	wait_for "grep -q '@@snapshot' '$D/reader.out'" 30 || bail "snapshot not held"
+	start_vacuum
+	appended=$(sql vc "CREATE FUNCTION pg_temp.dv_counts() RETURNS bigint[] LANGUAGE C AS 'pg_sift', 'sift_test_f2_dv_counters'" \
+		"DELETE FROM staged WHERE id % 32 = 1" "DELETE FROM control WHERE id % 32 = 1" "SELECT (pg_temp.dv_counts())[2]") || bail "concurrent delete failed"
+	check "concurrent writer appends to existing deletion vectors" test "$appended" -gt 0
+	sess_close barrier
+	wait "$vac" || bail "vacuum with concurrent delete failed"
+	sess_say reader "SELECT 'visible=' || count(*) FROM staged WHERE id % 32 = 1; COMMIT;"
+	sess_close reader
+	check "old snapshot keeps the deleted row" grep -q 'visible=64' "$D/reader.out"
+	check "publication preserves the intervening delete" test "$(sql vc "SELECT count(*) FROM staged WHERE id % 32 = 1")" = 0
+	sql vc "VACUUM (FREEZE, TRUNCATE OFF) staged" >/dev/null || bail "retry failed"
+	check "retry agrees with the heap" test "$(sql vc "SELECT count(*) FROM ((TABLE control EXCEPT ALL TABLE staged) UNION ALL (TABLE staged EXCEPT ALL TABLE control)) d")" = 0
+	check "retry leaves no broken references or freeze debt" test "$(sql vc "SELECT count(*) FROM sift.check('staged')" "SELECT count(*) FROM sift.parts('staged') WHERE unfrozen")" = $'0\n0'
+fi
+
 rows_of() { echo $((N1 * $1)); }
 load() { sql vc "SET maintenance_work_mem = '64MB'" "CREATE TABLE $1 (id bigint, k_lo int, payload text) USING sift_table" "INSERT INTO $1 SELECT g, g % 8, $PAYLOAD FROM generate_series(1, $2) g" >/dev/null; }
 stats_now() { sql vc "SELECT pg_stat_clear_snapshot()" "SELECT temp_bytes || ' ' || (blks_hit + blks_read) FROM pg_stat_database WHERE datname = 'postgres'" | tail -n 1; }

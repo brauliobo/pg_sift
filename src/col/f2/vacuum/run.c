@@ -26,6 +26,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/journal.h"
 #include "col/f2/compact/compact.h"
+#include "col/f2/compact/batch.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/del/pend.h"
@@ -253,6 +254,22 @@ group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *ge
 	return n;
 }
 
+static void
+release_chunk(void)
+{
+	sift_colz_cctx_release();
+	sift_mem_trim_os();
+}
+
+uint64
+sift_f2_vac_stage_chunk(SiftCompactBatch *batch, SiftSpool *source, int n)
+{
+	uint64 written = sift_compact_batch_stage(batch, source, n);
+
+	release_chunk();
+	return written;
+}
+
 bool
 sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
 						  const uint64 *gens, int ngens, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
@@ -284,8 +301,7 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 	if (tmp != NULL)
 	{
 		MemoryContextDelete(tmp);
-		sift_colz_cctx_release();
-		sift_mem_trim_os();
+		release_chunk();
 	}
 	return true;
 }

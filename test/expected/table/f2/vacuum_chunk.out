@@ -16,6 +16,32 @@ CREATE FUNCTION unfrozen(tbl regclass) RETURNS bigint LANGUAGE sql AS $$ SELECT 
 CREATE FUNCTION dead(tbl regclass) RETURNS bigint LANGUAGE sql AS $$ SELECT coalesce(sum(dead_rows), 0) FROM sift.parts(tbl) $$;
 CREATE FUNCTION problems(tbl regclass) RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM sift.check(tbl) $$;
 CREATE FUNCTION frozen_xid(tbl regclass) RETURNS bigint LANGUAGE sql AS $$ SELECT relfrozenxid::text::bigint FROM pg_class WHERE oid = tbl $$;
+\pset format unaligned
+CREATE TABLE tiny (id bigint PRIMARY KEY, payload bytea) USING sift_table WITH (autovacuum_enabled = false);
+CREATE PROCEDURE pg_temp.tiny_batches(n int) LANGUAGE plpgsql AS $$
+BEGIN
+	FOR i IN 0..n-1 LOOP
+		INSERT INTO tiny SELECT i*1000+g, int8send(1) FROM generate_series(1,256) g;
+		COMMIT;
+	END LOOP;
+END $$;
+CALL pg_temp.tiny_batches(64);
+SELECT count(*) = 64 AND count(DISTINCT min_xid::text) = 64 AND bool_and(rows = 256) AS independent FROM sift.parts('tiny');
+independent
+t
+(1 row)
+CREATE TEMP TABLE twin USING heap AS TABLE tiny;
+SET maintenance_work_mem = '1MB';
+SELECT frozen_xid('tiny') AS start_xid \gset
+VACUUM (FREEZE, TRUNCATE OFF) tiny;
+SELECT unfrozen('tiny') = 0 AND frozen_xid('tiny') > :start_xid AS frozen,
+	NOT EXISTS ((TABLE tiny EXCEPT ALL TABLE twin) UNION ALL (TABLE twin EXCEPT ALL TABLE tiny)) AS same_rows, problems('tiny') AS issues;
+frozen|same_rows|issues
+t|t|0
+(1 row)
+\pset format aligned
+DROP TABLE tiny, twin;
+DROP PROCEDURE pg_temp.tiny_batches(int);
 -- four loads of 20000 rows, a statement each, written as parts of the budget of the load (a quarter of 4 MB: about 700 rows each)
 CREATE TABLE chunked (id bigint, k_lo int, payload text) USING sift_table WITH (autovacuum_enabled = false);
 SET maintenance_work_mem = '4MB';

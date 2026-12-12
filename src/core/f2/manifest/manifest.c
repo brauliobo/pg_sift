@@ -574,7 +574,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		if (sift_manifest_batch_packed_rewind(ch->batch) && sift_manifest_batch_packed_next(ch->batch, &blk, &slot, &gen))
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 							errmsg("sift: retiring packed part %llu at block %u slot %u requires packed ownership tracking",
-								   (unsigned long long) gen, blk, slot)));
+								   (unsigned long long) gen, blk, slot),
+							errdetail("A shared block can be released only after its last live slot is removed.")));
 		sift_manifest_batch_rewind(ch->batch);
 
 		ch->nrelease = sift_manifest_batch_next(ch->batch, prefix, SIFT_FSM_PAGE_CAP);

@@ -347,7 +347,7 @@ sift_manifest_batch_next(SiftManifestBatch *b, SiftExtent *out, int capacity)
 	return n;
 }
 
-static void
+static uint64
 retire_list(SiftManifestBatch *b)
 {
 	SiftWalk w = SIFT_WALK_INIT(b->rel, "the replaced part list");
@@ -364,6 +364,7 @@ retire_list(SiftManifestBatch *b)
 		blk = l->next_blk;
 		pfree(p);
 	}
+	return w.steps;
 }
 
 static bool
@@ -418,9 +419,13 @@ sift_manifest_batch_publish(SiftManifestBatch *b, volatile bool *committed)
 	else if (b->before.flags & SIFT_PARTENTRY_HAS_COL_DELTA)
 		return false;
 	sift_mf_refresh_hot_active(&b->after);
-	retire_list(b);
+	uint64		retired = retire_list(b);
+
 	SIFT_F2_GATE(SIFT_F2_GATE_MANIFEST);
 	sift_mf_run_change(b->rel, &part_id, 1, build_batch, b, b->before.key_lo, false);
+	elog(DEBUG1, "sift vacuum publication: retired=%llu written=%llu vectors=%llu committed=%d",
+		 (unsigned long long) retired, (unsigned long long) (sift_spool_len(b->created) / sizeof(BlockNumber)),
+		 (unsigned long long) (sift_spool_len(b->vectors) / sizeof(BatchVector)), *committed);
 	return *committed;
 }
 
