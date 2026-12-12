@@ -13,6 +13,7 @@ TESTING_REGRESS += bm25/dead_windows
 TESTING_REGRESS += bm25/dict_block_limit
 TESTING_REGRESS += bm25/f21_64bit_compat
 TESTING_REGRESS += bm25/facet_chunked
+TESTING_REGRESS += bm25/facet_reduce
 TESTING_REGRESS += bm25/field_dl_bm25f
 TESTING_REGRESS += bm25/fuzzy_seek
 TESTING_REGRESS += bm25/include/filter

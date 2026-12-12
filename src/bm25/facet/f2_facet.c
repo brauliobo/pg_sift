@@ -12,14 +12,11 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/index.h"
-#include "catalog/pg_collation_d.h"
 #include "catalog/pg_index.h"
-#include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "funcapi.h"
 #include "miscadmin.h"
-#include "parser/parse_oper.h"
 #include "port/pg_bitutils.h"
 #include "storage/predicate.h"
 #include "utils/builtins.h"
@@ -27,7 +24,6 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
-#include "utils/tuplesort.h"
 
 #include "agg/hybrid/hybrid.h"
 #include "bm25/analyze/analyze.h"
@@ -36,9 +32,10 @@
 #include "bm25/facet/f2_facet.h"
 #include "bm25/facet/recheck.h"
 #include "bm25/facet/rls.h"
+#include "bm25/facet/reduce.h"
 #include "col/am.h"
-#include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/limits.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sift.h"
 #include "core/store/ops.h"
@@ -68,29 +65,22 @@ typedef struct F2FacetCtx
 {
 	MemoryContext mcxt;
 	MemoryContext chunkcx;
-	MemoryContext hashcx;
-	Relation	heap;
-	Relation	index;
-	Relation	findex;
-	Relation	col_index;
-	const SiftStoreOps *ops;
-	bool		is_table;
 	AttrNumber	attno;
 	int			leaf;
 	SiftAnalyzer *fan;
 	SiftTidBridge *br;
-	Size		budget;
+	Size		bridge_bytes;
 	uint32		last_sb;
 	uint32		cutoff_sb;
-	bool		has_sb;
+	uint32		chunk_sbs;
+	uint32		nsbs;
 	bool		chunk_cut;
 	int64		total;
 	int64		counted;
 	HTAB	   *htab;
-	long		htab_max;
-	Tuplesortstate *agg;
-	TupleDesc	desc;
-	TupleTableSlot *in_slot;
+	ReturnSetInfo *rsinfo;
+	int64		lim;
+	SiftFacetReduce *reduce;
 	SiftFacetRecheck rc;		/* visibility / phrase recheck / unsure-row fallback */
 	SiftFacetRls *rls;
 } F2FacetCtx;
@@ -169,27 +159,8 @@ find_f2_store(Relation heap, AttrNumber attno, const SiftStoreOps **ops_out,
 	return false;
 }
 
-static void
-put_tuple(Tuplesortstate *ts, TupleTableSlot *slot, const char *term, int len, int64 count)
-{
-	ExecClearTuple(slot);
-	if (term != NULL)
-	{
-		slot->tts_values[0] = PointerGetDatum(cstring_to_text_with_len(term, len));
-		slot->tts_isnull[0] = false;
-	}
-	else
-		slot->tts_isnull[0] = true;
-	slot->tts_values[1] = Int64GetDatum(count);
-	slot->tts_isnull[1] = false;
-	ExecStoreVirtualTuple(slot);
-	tuplesort_puttupleslot(ts, slot);
-	if (term != NULL)
-		pfree(DatumGetPointer(slot->tts_values[0]));
-}
-
 static HTAB *
-create_htab(MemoryContext cx, long nelem)
+create_htab(MemoryContext cx)
 {
 	HASHCTL		ctl;
 
@@ -197,29 +168,23 @@ create_htab(MemoryContext cx, long nelem)
 	ctl.keysize = sizeof(F2FacetKey);
 	ctl.entrysize = sizeof(F2FacetEntry);
 	ctl.hcxt = cx;
-	return hash_create("sift f2 facets", nelem, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	return hash_create("sift f2 facets", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 }
 
 static void
-flush_htab_to_agg(F2FacetCtx *c)
+flush_counts(F2FacetCtx *c, bool last)
 {
 	HASH_SEQ_STATUS seq;
 	F2FacetEntry *e;
 
-	if (c->agg == NULL)
-	{
-		AttrNumber	col = 1;
-		Oid			op = TextLessOperator,
-					coll = C_COLLATION_OID;
-		bool		nf = false;
-
-		c->agg = tuplesort_begin_heap(c->desc, 1, &col, &op, &coll, &nf, work_mem, NULL, TUPLESORT_NONE);
-	}
+	if (!c->reduce)
+		c->reduce = sift_facet_begin(c->mcxt, c->rsinfo, c->lim, !last, 0);
 	hash_seq_init(&seq, c->htab);
 	while ((e = hash_seq_search(&seq)) != NULL)
-		put_tuple(c->agg, c->in_slot, e->key.term, (int) e->key.len, e->count);
-	MemoryContextReset(c->hashcx);
-	c->htab = create_htab(c->hashcx, 1024);
+		sift_facet_put(c->reduce, e->key.term, e->key.len, e->count);
+	hash_destroy(c->htab);
+	if (!last)
+		c->htab = create_htab(c->mcxt);
 }
 
 static void
@@ -243,8 +208,8 @@ add_value(F2FacetCtx *c, const char *str, int len)
 		e->count = 0;
 	e->count++;
 	c->counted++;
-	if (!found && hash_get_num_entries(c->htab) >= c->htab_max)
-		flush_htab_to_agg(c);
+	if (!found && MemoryContextMemAllocated(GetMemoryChunkContext(c->htab), false) >= c->bridge_bytes / 2)
+		flush_counts(c, false);
 }
 
 static bool
@@ -253,15 +218,18 @@ f2_add_page(void *arg, BlockNumber blk, const uint64 *offmask)
 	F2FacetCtx *c = arg;
 	uint32		sb = sift_block_sb(blk);
 
-	if (c->has_sb && sb != c->last_sb && sift_tidbridge_bytes(c->br) >= c->budget)
+	if (c->nsbs == 0 || sb != c->last_sb)
 	{
-		c->cutoff_sb = sb;
-		c->chunk_cut = true;
-		return false;
+		if (c->nsbs && (c->nsbs == c->chunk_sbs || sift_tidbridge_bytes(c->br) >= c->bridge_bytes))
+		{
+			c->cutoff_sb = sb;
+			c->chunk_cut = true;
+			return false;
+		}
+		c->last_sb = sb;
+		c->nsbs++;
 	}
 	sift_tidbridge_add_page_mask(c->br, blk, offmask);
-	c->last_sb = sb;
-	c->has_sb = true;
 	return true;
 }
 
@@ -341,80 +309,6 @@ f2_facet_sink(void *arg, const SiftHybridBatch *b)
 		pfree(probed);
 }
 
-static void
-finish_sort(F2FacetCtx *c, ReturnSetInfo *rsinfo, int64 lim, bool nulls)
-{
-	AttrNumber	cols[] = {2, 1};
-	Oid			ops[] = {InvalidOid, TextLessOperator},
-				colls[] = {InvalidOid, C_COLLATION_OID};
-	bool		nf[] = {false, false};
-	Tuplesortstate *sort;
-	TupleTableSlot *out = MakeSingleTupleTableSlot(c->desc, &TTSOpsMinimalTuple);
-
-	get_sort_group_operators(INT8OID, false, false, true, NULL, NULL, &ops[0], NULL);
-	sort = tuplesort_begin_heap(c->desc, 2, cols, ops, colls, nf, work_mem, NULL,
-								lim > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (lim > 0)
-		tuplesort_set_bound(sort, lim);
-	if (c->agg != NULL)
-	{
-		TupleTableSlot *aslot = MakeSingleTupleTableSlot(c->desc, &TTSOpsMinimalTuple);
-		char		cur_term[SIFT_MAX_TERM_BYTES];
-		int			cur_len = 0;
-		int64		cur_sum = 0;
-		bool		has_cur = false;
-
-		flush_htab_to_agg(c);
-		tuplesort_performsort(c->agg);
-		while (tuplesort_gettupleslot(c->agg, true, false, aslot, NULL))
-		{
-			bool		isnull;
-			Datum		d0 = slot_getattr(aslot, 1, &isnull);
-			text	   *t = DatumGetTextPP(d0);
-			int			len = VARSIZE_ANY_EXHDR(t);
-			int64		cnt = DatumGetInt64(slot_getattr(aslot, 2, &isnull));
-
-			CHECK_FOR_INTERRUPTS();
-			if (has_cur && sift_term_cmp(cur_term, cur_len, VARDATA_ANY(t), len) == 0)
-				cur_sum += cnt;
-			else
-			{
-				if (has_cur)
-					put_tuple(sort, c->in_slot, cur_term, cur_len, cur_sum);
-				memcpy(cur_term, VARDATA_ANY(t), len);
-				cur_len = len;
-				cur_sum = cnt;
-				has_cur = true;
-			}
-			if ((Pointer) t != DatumGetPointer(d0))
-				pfree(t);
-		}
-		if (has_cur)
-			put_tuple(sort, c->in_slot, cur_term, cur_len, cur_sum);
-		ExecDropSingleTupleTableSlot(aslot);
-		tuplesort_end(c->agg);
-	}
-	else
-	{
-		HASH_SEQ_STATUS seq;
-		F2FacetEntry *e;
-
-		hash_seq_init(&seq, c->htab);
-		while ((e = hash_seq_search(&seq)) != NULL)
-			put_tuple(sort, c->in_slot, e->key.term, (int) e->key.len, e->count);
-	}
-	if (nulls && c->total > c->counted)
-		put_tuple(sort, c->in_slot, NULL, 0, c->total - c->counted);
-	tuplesort_performsort(sort);
-	for (int64 i = 0; (lim < 0 || i < lim) && tuplesort_gettupleslot(sort, true, false, out, NULL); i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		tuplestore_puttupleslot(rsinfo->setResult, out);
-	}
-	ExecDropSingleTupleTableSlot(out);
-	tuplesort_end(sort);
-}
-
 #ifdef SIFT_TESTING
 uint64		sift_facet_f2_hits;
 uint64		sift_facet_f2_fallbacks;
@@ -456,22 +350,15 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 	if (!find_f2_store(heap, attno, &ops, &col_idx, &leaf, &is_table))
 		return facet_f2_miss();
 
+	c.chunk_sbs = sift_limit(bm25_facet_chunk_sbs, UINT32_MAX);
 	c.mcxt = mcxt;
 	c.chunkcx = sift_mem_allocset_create(mcxt, "sift f2 facet chunk");
-	c.hashcx = sift_mem_allocset_create(mcxt, "sift f2 facet hash");
-	c.heap = heap;
-	c.index = index;
-	c.findex = findex;
-	c.col_index = col_idx;
-	c.ops = ops;
-	c.is_table = is_table;
 	c.attno = attno;
 	c.leaf = leaf;
-	c.desc = rsinfo->setDesc;
-	c.in_slot = MakeSingleTupleTableSlot(c.desc, &TTSOpsVirtual);
-	c.budget = Max((Size) work_mem * 1024 / 2, (Size) 64 * 1024);
-	c.htab_max = Max((long) ((Size) work_mem * 1024 / 2 / sizeof(F2FacetEntry)), 256L);
-	c.htab = create_htab(c.hashcx, 1024);
+	c.rsinfo = rsinfo;
+	c.lim = lim;
+	c.bridge_bytes = (Size) work_mem * 1024 / 4;
+	c.htab = create_htab(mcxt);
 	sift_analyzer_config_from_options(sift_index_options(findex), &fcfg);
 	c.fan = sift_analyzer_create(&fcfg, mcxt);
 	if (is_table)
@@ -488,7 +375,7 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 		SiftHybridScan scan;
 
 		c.br = sift_tidbridge_create(c.chunkcx, SIZE_MAX, SIFT_TBR_COMPACT);
-		c.has_sb = false;
+		c.nsbs = 0;
 		c.chunk_cut = false;
 		sift_facet_recheck_begin(&c.rc, heap, index, snapshot, sift_plan_dir_version(plan));
 		c.rls = sift_facet_rls_begin(heap, snapshot, c.chunkcx, f2_add_page, &c);
@@ -500,6 +387,8 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 		c.total += (int64) c.br->ntids;
 		if (c.br->ntids > 0)
 		{
+			SIFT_FACET_ADD(f2_chunks, 1);
+			SIFT_FACET_ADD(f2_sbs, c.nsbs);
 			scan = (SiftHybridScan) {
 				.heap = heap,
 				.index = col_idx,
@@ -521,8 +410,8 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 		lo_sb = c.cutoff_sb;
 	}
 
-	finish_sort(&c, rsinfo, lim, nulls);
-	ExecDropSingleTupleTableSlot(c.in_slot);
+	flush_counts(&c, true);
+	sift_facet_finish(c.reduce, nulls ? c.total - c.counted : 0);
 	if (col_idx != NULL)
 		index_close(col_idx, AccessShareLock);
 #ifdef SIFT_TESTING

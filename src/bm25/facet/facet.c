@@ -14,9 +14,6 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/index.h"
-#include "catalog/pg_collation_d.h"
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
 #include "catalog/objectaddress.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
@@ -32,13 +29,12 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
-#include "utils/tuplesort.h"
-#include "parser/parse_oper.h"
 
 #include "bm25/eval/eval.h"
 #include "bm25/doc.h"
 #include "bm25/facet/f2_facet.h"
 #include "bm25/facet/recheck.h"
+#include "bm25/facet/reduce.h"
 #include "bm25/facet/rls.h"
 #include "bm25/facet/buffer.h"
 #include "bm25/segment/segment.h"
@@ -48,7 +44,6 @@
 #include "core/sql/sql.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
-#include "core/spool.h"
 #include "core/limits.h"
 #include "core/catname.h"
 
@@ -81,14 +76,6 @@ typedef struct FacetSeg
 	bool	   *viewed;
 } FacetSeg;
 
-typedef struct FacetOutput
-{
-	Tuplesortstate *sort;
-	SiftSpool  *pending;
-	TupleTableSlot *slot;
-	int64		counted;
-} FacetOutput;
-
 typedef struct Facets
 {
 	MemoryContext mcxt;
@@ -111,7 +98,8 @@ typedef struct Facets
 	int64		lim;
 	int			sort_kb;
 	SiftFacetBuffer buffer;
-	FacetOutput *output;
+	SiftFacetReduce *reduce;
+	int64		counted;
 	uint32		chunk_sbs;
 	uint32		cutoff_sb;		/* first SB left for the next chunk */
 	bool		chunk_cut;
@@ -541,56 +529,10 @@ count_postings(Facets *f, FacetSeg *fs, const SiftTermInfo *info)
 }
 
 static void
-put_result(FacetOutput *out, const char *term, int len, int64 count)
+count_term(Facets *f, const char *term, int len, int64 count)
 {
-	TupleTableSlot *slot = out->slot;
-	text	   *value;
-
-	if (out->pending)
-	{
-		sift_spool_write(out->pending, &count, sizeof(count));
-		sift_spool_write(out->pending, &len, sizeof(len));
-		sift_spool_write(out->pending, term, len);
-		return;
-	}
-	out->counted += count;
-	value = term ? cstring_to_text_with_len(term, len) : NULL;
-	slot->tts_values[0] = PointerGetDatum(value);
-	slot->tts_values[1] = Int64GetDatum(count);
-	slot->tts_isnull[0] = term == NULL;
-	slot->tts_isnull[1] = false;
-	ExecStoreVirtualTuple(slot);
-	tuplesort_puttupleslot(out->sort, slot);
-	ExecClearTuple(slot);
-	if (value)
-		pfree(value);
-}
-
-/* When two minimum tuplesorts cannot coexist, finish the producer before starting the consumer. */
-static void
-start_sort(FacetOutput *out, Tuplesortstate *sort)
-{
-	SiftSpool  *sp = out->pending;
-
-	out->sort = sort;
-	if (!sp)
-		return;
-	out->pending = NULL;
-	sift_spool_rewind(sp);
-	for (uint64 left = sift_spool_len(sp); left > 0;)
-	{
-		int64		count;
-		int			len;
-		char		term[SIFT_MAX_TERM_BYTES];
-
-		CHECK_FOR_INTERRUPTS();
-		sift_spool_read(sp, &count, sizeof(count));
-		sift_spool_read(sp, &len, sizeof(len));
-		sift_spool_read(sp, term, len);
-		put_result(out, term, len, count);
-		left -= sizeof(count) + sizeof(len) + len;
-	}
-	sift_spool_close(sp);
+	f->counted += count;
+	sift_facet_put(f->reduce, term, len, count);
 }
 
 static void
@@ -601,7 +543,7 @@ count_key(void *arg, SiftKey key, const char *term, int len)
 	int64		i = q_lower(f, 0, sb);
 
 	if (i < f->nqsb && f->qsb[i].sb == sb && grp_has(&f->grp[i], key))
-		put_result(f->output, term, len, 1);
+		count_term(f, term, len, 1);
 }
 
 /* Total dictionary terms across immutable segments, stopping once it exceeds cap. */
@@ -671,7 +613,7 @@ count_forward(Facets *f, SiftIndexState *st)
 							if (nterms > 0)
 							{
 								Assert(nterms == 1);
-								put_result(f->output, terms[0].term, terms[0].len, 1);
+								count_term(f, terms[0].term, terms[0].len, 1);
 							}
 						}
 						MemoryContextSwitchTo(old);
@@ -729,7 +671,7 @@ count_dict(Facets *f, SiftIndexState *st)
 			fs = binaryheap_empty(heap) ? NULL : (FacetSeg *) DatumGetPointer(binaryheap_first(heap));
 		} while (fs && sift_term_cmp(term, len, fs->term, fs->len) == 0);
 		if (n > 0)
-			put_result(f->output, term, len, n);
+			count_term(f, term, len, n);
 	}
 	binaryheap_free(heap);
 }
@@ -765,42 +707,6 @@ check_indexes(Facets *f)
 		aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(f->heap->rd_rel->relkind), RelationGetRelationName(f->heap));
 }
 
-static void
-finish_agg_sort(Tuplesortstate *agg, FacetOutput *out, TupleDesc desc)
-{
-	TupleTableSlot *aslot = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	char		cur_term[SIFT_MAX_TERM_BYTES];
-	int			cur_len = 0;
-	int64		cur_sum = 0;
-
-	tuplesort_performsort(agg);
-	while (tuplesort_gettupleslot(agg, true, false, aslot, NULL))
-	{
-		bool		isnull;
-		Datum		d0 = slot_getattr(aslot, 1, &isnull);
-		text	   *t = DatumGetTextPP(d0);
-		int			len = VARSIZE_ANY_EXHDR(t);
-		int64		c = DatumGetInt64(slot_getattr(aslot, 2, &isnull));
-
-		CHECK_FOR_INTERRUPTS();
-		if (!cur_sum || sift_term_cmp(cur_term, cur_len, VARDATA_ANY(t), len))
-		{
-			if (cur_sum)
-				put_result(out, cur_term, cur_len, cur_sum);
-			Assert(len <= SIFT_MAX_TERM_BYTES);
-			memcpy(cur_term, VARDATA_ANY(t), len);
-			cur_len = len;
-			cur_sum = 0;
-		}
-		cur_sum += c;
-		if ((Pointer) t != DatumGetPointer(d0))
-			pfree(t);
-	}
-	if (cur_sum)
-		put_result(out, cur_term, cur_len, cur_sum);
-	ExecDropSingleTupleTableSlot(aslot);
-}
-
 /* Forward heap fetch is linear in matches and beats O(chunks * |dict|) when dictionary work exceeds heap fetch cost. */
 static bool
 want_forward(const Facets *f, const SiftIndexState *fst, uint32 lo_sb)
@@ -815,35 +721,6 @@ want_forward(const Facets *f, const SiftIndexState *fst, uint32 lo_sb)
 }
 
 static void
-start_result_sort(Facets *f, FacetOutput *out)
-{
-	AttrNumber	cols[] = {2, 1};
-	Oid			ops[] = {InvalidOid, TextLessOperator},
-				colls[] = {InvalidOid, C_COLLATION_OID};
-	bool		nulls_first[] = {false, false};
-	Tuplesortstate *sort;
-
-	get_sort_group_operators(INT8OID, false, false, true, NULL, NULL, &ops[0], NULL);
-	sort = tuplesort_begin_heap(out->slot->tts_tupleDescriptor, 2, cols, ops, colls, nulls_first,
-								f->sort_kb, NULL, f->lim > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (f->lim > 0)
-		tuplesort_set_bound(sort, f->lim);
-	start_sort(out, sort);
-}
-
-static void
-start_agg_sort(Facets *f, FacetOutput *out)
-{
-	AttrNumber	col = 1;
-	Oid			op = TextLessOperator,
-				coll = C_COLLATION_OID;
-	bool		nulls_first = false;
-
-	start_sort(out, tuplesort_begin_heap(out->slot->tts_tupleDescriptor, 1, &col, &op, &coll, &nulls_first,
-										 f->sort_kb, NULL, TUPLESORT_NONE));
-}
-
-static void
 facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool nulls)
 {
 	MemoryContext old = MemoryContextSwitchTo(f->mcxt);
@@ -852,16 +729,12 @@ facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool
 	SiftPlan   *plan = sift_plan_bind(st, &q, 1, 0);
 	Snapshot	snapshot = GetActiveSnapshot();
 	SiftIndexState *fst = NULL;
-	TupleTableSlot *in = MakeSingleTupleTableSlot(rsinfo->setDesc, &TTSOpsVirtual);
-	TupleTableSlot *out = MakeSingleTupleTableSlot(rsinfo->setDesc, &TTSOpsMinimalTuple);
-	FacetOutput agg = {.slot = in},
-				result = {.slot = in};
 	int64		grand_total = 0;
 	uint32		lo_sb = 0;
 
 	SIFT_FACET_ADD(binds, 1);
 	PredicateLockRelation(f->heap, snapshot);
-	f->sort_kb = sift_mem_sort_kb(work_mem / 4);
+	f->sort_kb = sift_mem_sort_kb(Min(256, work_mem / 4));
 	for (;;)
 	{
 		bool		use_forward;
@@ -878,15 +751,13 @@ facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool
 			if (f->chunk_cut && f->nqsb > 0)
 				use_forward = want_forward(f, fst, lo_sb);
 		}
-		if (lo_sb == 0)
+		if (!f->reduce)
 		{
-			if (!use_forward && !f->chunk_cut && f->nseg == fst->dir->nsegs)
-				start_result_sort(f, &result);
-			else if (f->chunk_cut && work_mem < 2 * f->sort_kb)
-				agg.pending = sift_spool_budget(0);
-			else
-				start_agg_sort(f, &agg);
-			f->output = result.sort ? &result : &agg;
+			bool		buffered = f->nseg < fst->dir->nsegs;
+			bool		partial = use_forward || f->chunk_cut || buffered;
+			int			source_kb = f->chunk_cut && buffered ? f->sort_kb : 0;
+
+			f->reduce = sift_facet_begin(f->mcxt, rsinfo, f->lim, partial, source_kb);
 		}
 		SIFT_FACET_ADD(chunks, 1);
 		SIFT_FACET_ADD(superblocks, f->nqsb);
@@ -923,31 +794,8 @@ facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool
 		sift_state_close(fst);
 	sift_state_close(st);
 	MemoryContextReset(f->chunkcx);
-	if (agg.pending)
-		start_agg_sort(f, &agg);
-	if (agg.sort)
-	{
-		if (work_mem < 2 * f->sort_kb)
-			result.pending = sift_spool_budget(0);
-		else
-			start_result_sort(f, &result);
-		finish_agg_sort(agg.sort, &result, rsinfo->setDesc);
-		tuplesort_end(agg.sort);
-	}
-	if (!result.sort)
-		start_result_sort(f, &result);
-	if (nulls && grand_total > result.counted)
-		put_result(&result, NULL, 0, grand_total - result.counted);
-	tuplesort_performsort(result.sort);
-	facet_sample(f);
-	for (int64 i = 0; (f->lim < 0 || i < f->lim) && tuplesort_gettupleslot(result.sort, true, false, out, NULL); i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		tuplestore_puttupleslot(rsinfo->setResult, out);
-	}
-	ExecDropSingleTupleTableSlot(in);
-	ExecDropSingleTupleTableSlot(out);
-	tuplesort_end(result.sort);
+	if (f->reduce)
+		sift_facet_finish(f->reduce, nulls ? grand_total - f->counted : 0);
 	MemoryContextSwitchTo(old);
 }
 

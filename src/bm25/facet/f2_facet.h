@@ -20,7 +20,9 @@ extern bool sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation in
 #ifdef SIFT_TESTING
 #define SIFT_FACET_STATS(X) \
 	X(binds) X(chunks) X(dict_chunks) X(superblocks) X(opens) X(docs) X(terms) \
-	X(ordered) X(consumed) X(order_mem_kb) X(order_disk_kb) X(peak_bytes)
+	X(ordered) X(consumed) X(order_mem_kb) X(order_disk_kb) X(peak_bytes) \
+	X(f2_chunks) X(f2_sbs) X(partials) X(visits) X(comparisons) X(emitted) X(nulls) \
+	X(sort_kb) X(handoff_bytes) X(partial_disk_kb) X(final_disk_kb)
 
 typedef struct SiftFacetStats
 {
