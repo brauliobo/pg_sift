@@ -49,7 +49,7 @@ src/agg/kern/neon.c	24
 src/agg/kern/neon_cmp.c	44
 src/agg/kern/neon_fold.c	21
 src/agg/nth.h	20
-src/agg/order/bsort.c	56
+src/agg/order/bsort.c	10
 src/agg/order/rank_tail.c	51
 src/agg/osa/tdigest.c	44
 src/agg/par/dist.c	8

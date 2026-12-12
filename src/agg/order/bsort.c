@@ -83,15 +83,40 @@ raw_entry_cmp(const uint8 *arena, SiftBsRawCmp cmp, void *arg, const BsEntry *a,
 	return a->off < b->off ? -1 : (a->off > b->off ? 1 : 0);
 }
 
+/* How the introsort orders the entries: by s (tuple mode, which may call SortSupport comparators and checks for interrupts), or by cmp over arena
+ * (pure C, safe on core/par/pool compute threads, giving up when *stop is set) */
+typedef struct BsOrder
+{
+	SiftBlockSort *s;
+	const uint8 *arena;
+	SiftBsRawCmp cmp;
+	void	   *arg;
+	pg_atomic_uint32 *stop;
+} BsOrder;
+
+static inline int
+order_cmp(const BsOrder *o, const BsEntry *a, const BsEntry *b)
+{
+	return o->s != NULL ? compare_entries(o->s, a, b) : raw_entry_cmp(o->arena, o->cmp, o->arg, a, b);
+}
+
+static inline bool
+order_stopped(const BsOrder *o)
+{
+	if (o->s != NULL)
+		CHECK_FOR_INTERRUPTS();
+	return o->stop != NULL && pg_atomic_read_u32(o->stop) != 0;
+}
+
 static void
-insertion_sort_raw(BsEntry *arr, uint64 lo, uint64 hi, const uint8 *arena, SiftBsRawCmp cmp, void *arg)
+bs_insertion_sort(BsEntry *arr, uint64 lo, uint64 hi, const BsOrder *o)
 {
 	for (uint64 i = lo + 1; i < hi; i++)
 	{
 		BsEntry		key = arr[i];
 		uint64		j = i;
 
-		while (j > lo && raw_entry_cmp(arena, cmp, arg, &key, &arr[j - 1]) < 0)
+		while (j > lo && order_cmp(o, &key, &arr[j - 1]) < 0)
 		{
 			arr[j] = arr[j - 1];
 			j--;
@@ -101,7 +126,7 @@ insertion_sort_raw(BsEntry *arr, uint64 lo, uint64 hi, const uint8 *arena, SiftB
 }
 
 static void
-sift_down_raw(BsEntry *arr, uint64 lo, uint64 n, uint64 i, const uint8 *arena, SiftBsRawCmp cmp, void *arg)
+bs_sift_down(BsEntry *arr, uint64 lo, uint64 n, uint64 i, const BsOrder *o)
 {
 	for (;;)
 	{
@@ -109,9 +134,9 @@ sift_down_raw(BsEntry *arr, uint64 lo, uint64 n, uint64 i, const uint8 *arena, S
 		uint64		l = 2 * i + 1;
 		uint64		r = l + 1;
 
-		if (l < n && raw_entry_cmp(arena, cmp, arg, &arr[lo + l], &arr[lo + largest]) > 0)
+		if (l < n && order_cmp(o, &arr[lo + l], &arr[lo + largest]) > 0)
 			largest = l;
-		if (r < n && raw_entry_cmp(arena, cmp, arg, &arr[lo + r], &arr[lo + largest]) > 0)
+		if (r < n && order_cmp(o, &arr[lo + r], &arr[lo + largest]) > 0)
 			largest = r;
 		if (largest == i)
 			break;
@@ -126,35 +151,34 @@ sift_down_raw(BsEntry *arr, uint64 lo, uint64 n, uint64 i, const uint8 *arena, S
 }
 
 static void
-heapsort_raw(BsEntry *arr, uint64 lo, uint64 hi, const uint8 *arena, SiftBsRawCmp cmp, void *arg)
+bs_heapsort(BsEntry *arr, uint64 lo, uint64 hi, const BsOrder *o)
 {
 	uint64		n = hi - lo;
 
 	if (n <= 1)
 		return;
 	for (uint64 i = n / 2; i > 0; i--)
-		sift_down_raw(arr, lo, n, i - 1, arena, cmp, arg);
+		bs_sift_down(arr, lo, n, i - 1, o);
 	for (uint64 i = n - 1; i > 0; i--)
 	{
 		BsEntry		tmp = arr[lo];
 
 		arr[lo] = arr[lo + i];
 		arr[lo + i] = tmp;
-		sift_down_raw(arr, lo, i, 0, arena, cmp, arg);
+		bs_sift_down(arr, lo, i, 0, o);
 	}
 }
 
 static void
-introsort_raw(BsEntry *arr, uint64 lo, uint64 hi, int depth, const uint8 *arena,
-			  SiftBsRawCmp cmp, void *arg, pg_atomic_uint32 *stop)
+bs_introsort(BsEntry *arr, uint64 lo, uint64 hi, int depth, const BsOrder *o)
 {
 	while (hi - lo > 24)
 	{
-		if (stop != NULL && pg_atomic_read_u32(stop) != 0)
+		if (order_stopped(o))
 			return;
 		if (depth <= 0)
 		{
-			heapsort_raw(arr, lo, hi, arena, cmp, arg);
+			bs_heapsort(arr, lo, hi, o);
 			return;
 		}
 		depth--;
@@ -166,20 +190,20 @@ introsort_raw(BsEntry *arr, uint64 lo, uint64 hi, int depth, const uint8 *arena,
 			uint64		j = last;
 
 			/* Median-of-three pivot */
-			if (raw_entry_cmp(arena, cmp, arg, &arr[mid], &arr[lo]) < 0)
+			if (order_cmp(o, &arr[mid], &arr[lo]) < 0)
 			{
 				BsEntry		t = arr[lo];
 
 				arr[lo] = arr[mid];
 				arr[mid] = t;
 			}
-			if (raw_entry_cmp(arena, cmp, arg, &arr[last], &arr[mid]) < 0)
+			if (order_cmp(o, &arr[last], &arr[mid]) < 0)
 			{
 				BsEntry		t = arr[mid];
 
 				arr[mid] = arr[last];
 				arr[last] = t;
-				if (raw_entry_cmp(arena, cmp, arg, &arr[mid], &arr[lo]) < 0)
+				if (order_cmp(o, &arr[mid], &arr[lo]) < 0)
 				{
 					t = arr[lo];
 					arr[lo] = arr[mid];
@@ -189,9 +213,9 @@ introsort_raw(BsEntry *arr, uint64 lo, uint64 hi, int depth, const uint8 *arena,
 			pivot = arr[mid];
 			for (;;)
 			{
-				while (raw_entry_cmp(arena, cmp, arg, &arr[i], &pivot) < 0)
+				while (order_cmp(o, &arr[i], &pivot) < 0)
 					i++;
-				while (raw_entry_cmp(arena, cmp, arg, &pivot, &arr[j]) < 0)
+				while (order_cmp(o, &pivot, &arr[j]) < 0)
 					j--;
 				if (i >= j)
 					break;
@@ -206,160 +230,18 @@ introsort_raw(BsEntry *arr, uint64 lo, uint64 hi, int depth, const uint8 *arena,
 			}
 			if (j + 1 - lo < hi - (j + 1))
 			{
-				introsort_raw(arr, lo, j + 1, depth, arena, cmp, arg, stop);
+				bs_introsort(arr, lo, j + 1, depth, o);
 				lo = j + 1;
 			}
 			else
 			{
-				introsort_raw(arr, j + 1, hi, depth, arena, cmp, arg, stop);
+				bs_introsort(arr, j + 1, hi, depth, o);
 				hi = j + 1;
 			}
 		}
 	}
 	if (hi > lo)
-		insertion_sort_raw(arr, lo, hi, arena, cmp, arg);
-}
-
-/* Single-threaded introsort for tuple mode (may invoke PG SortSupport comparators) */
-static void
-insertion_sort_gen(SiftBlockSort *s, uint64 lo, uint64 hi)
-{
-	BsEntry    *arr = s->entries;
-
-	for (uint64 i = lo + 1; i < hi; i++)
-	{
-		BsEntry		key = arr[i];
-		uint64		j = i;
-
-		while (j > lo && compare_entries(s, &key, &arr[j - 1]) < 0)
-		{
-			arr[j] = arr[j - 1];
-			j--;
-		}
-		arr[j] = key;
-	}
-}
-
-static void
-sift_down_gen(SiftBlockSort *s, uint64 lo, uint64 n, uint64 i)
-{
-	BsEntry    *arr = s->entries;
-
-	for (;;)
-	{
-		uint64		largest = i;
-		uint64		l = 2 * i + 1;
-		uint64		r = l + 1;
-
-		if (l < n && compare_entries(s, &arr[lo + l], &arr[lo + largest]) > 0)
-			largest = l;
-		if (r < n && compare_entries(s, &arr[lo + r], &arr[lo + largest]) > 0)
-			largest = r;
-		if (largest == i)
-			break;
-		{
-			BsEntry		tmp = arr[lo + i];
-
-			arr[lo + i] = arr[lo + largest];
-			arr[lo + largest] = tmp;
-		}
-		i = largest;
-	}
-}
-
-static void
-heapsort_gen(SiftBlockSort *s, uint64 lo, uint64 hi)
-{
-	BsEntry    *arr = s->entries;
-	uint64		n = hi - lo;
-
-	if (n <= 1)
-		return;
-	for (uint64 i = n / 2; i > 0; i--)
-		sift_down_gen(s, lo, n, i - 1);
-	for (uint64 i = n - 1; i > 0; i--)
-	{
-		BsEntry		tmp = arr[lo];
-
-		arr[lo] = arr[lo + i];
-		arr[lo + i] = tmp;
-		sift_down_gen(s, lo, i, 0);
-	}
-}
-
-static void
-introsort_gen(SiftBlockSort *s, uint64 lo, uint64 hi, int depth)
-{
-	BsEntry    *arr = s->entries;
-
-	while (hi - lo > 24)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (depth <= 0)
-		{
-			heapsort_gen(s, lo, hi);
-			return;
-		}
-		depth--;
-		{
-			uint64		mid = lo + (hi - lo) / 2;
-			uint64		last = hi - 1;
-			BsEntry		pivot;
-			uint64		i = lo;
-			uint64		j = last;
-
-			if (compare_entries(s, &arr[mid], &arr[lo]) < 0)
-			{
-				BsEntry		t = arr[lo];
-
-				arr[lo] = arr[mid];
-				arr[mid] = t;
-			}
-			if (compare_entries(s, &arr[last], &arr[mid]) < 0)
-			{
-				BsEntry		t = arr[mid];
-
-				arr[mid] = arr[last];
-				arr[last] = t;
-				if (compare_entries(s, &arr[mid], &arr[lo]) < 0)
-				{
-					t = arr[lo];
-					arr[lo] = arr[mid];
-					arr[mid] = t;
-				}
-			}
-			pivot = arr[mid];
-			for (;;)
-			{
-				while (compare_entries(s, &arr[i], &pivot) < 0)
-					i++;
-				while (compare_entries(s, &pivot, &arr[j]) < 0)
-					j--;
-				if (i >= j)
-					break;
-				{
-					BsEntry		t = arr[i];
-
-					arr[i] = arr[j];
-					arr[j] = t;
-				}
-				i++;
-				j--;
-			}
-			if (j + 1 - lo < hi - (j + 1))
-			{
-				introsort_gen(s, lo, j + 1, depth);
-				lo = j + 1;
-			}
-			else
-			{
-				introsort_gen(s, j + 1, hi, depth);
-				hi = j + 1;
-			}
-		}
-	}
-	if (hi > lo)
-		insertion_sort_gen(s, lo, hi);
+		bs_insertion_sort(arr, lo, hi, o);
 }
 
 typedef struct BsParSortJob
@@ -379,6 +261,7 @@ static void
 bsort_par_worker(int worker, void *ctx)
 {
 	BsParSortJob *j = ctx;
+	const BsOrder o = {.arena = j->arena,.cmp = j->cmp,.arg = j->arg,.stop = &j->stop};
 
 	(void) worker;
 	for (;;)
@@ -395,7 +278,7 @@ bsort_par_worker(int worker, void *ctx)
 		lo = (j->nrows * (uint64) s) / (uint64) j->nslices;
 		hi = (j->nrows * (uint64) (s + 1)) / (uint64) j->nslices;
 		if (hi > lo)
-			introsort_raw(j->entries, lo, hi, j->depth, j->arena, j->cmp, j->arg, &j->stop);
+			bs_introsort(j->entries, lo, hi, j->depth, &o);
 	}
 }
 
@@ -444,6 +327,7 @@ log2_depth(uint64 n)
 void
 bsort_sort_in_memory(SiftBlockSort *s)
 {
+	const BsOrder o = {.s = s->is_tuple ? s : NULL,.arena = s->arena,.cmp = s->raw_cmp,.arg = s->raw_arg};
 	int			depth;
 
 	if (s->nrows <= 1)
@@ -533,10 +417,7 @@ bsort_sort_in_memory(SiftBlockSort *s)
 			return;
 		}
 	}
-	if (!s->is_tuple)
-		introsort_raw(s->entries, 0, s->nrows, depth, s->arena, s->raw_cmp, s->raw_arg, NULL);
-	else
-		introsort_gen(s, 0, s->nrows, depth);
+	bs_introsort(s->entries, 0, s->nrows, depth, &o);
 }
 
 /* ---- Construction & Input ---- */
