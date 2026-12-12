@@ -439,6 +439,12 @@ now_ms(void)
 }
 
 static void
+read_section(void *arg, uint64 off, uint64 len, void *dst)
+{
+	memcpy(dst, (const char *) arg + off, len);
+}
+
+static void
 pack_with_old(const StringInfoData *raw, ScopeChunkReader *old_ctree, const bool *chunk_dirty, StringInfo out)
 {
 	SiftScopeSection sraw = {.p = raw->data, .len = (uint64) raw->len};
@@ -625,6 +631,17 @@ check_par_small_chunks_byte_parity(void)
 				(unsigned long long) atomic_load(&g_par_pool_dispatches));
 	SIFT_CHECKF(p_ser.len == p_tight.len && memcmp(p_ser.data, p_tight.data, (size_t) p_ser.len) == 0,
 				"small-chunk tight-window parallel pack mismatch: ser=%d tight=%d", p_ser.len, p_tight.len);
+
+	{
+		SiftScopeSection source = {.read = read_section, .arg = raw.data, .len = (uint64) raw.len};
+		SiftScopeWrite wr = {.append = flat_append, .arg = &p_tight, .write_at = flat_write_at};
+
+		resetStringInfo(&p_tight);
+		atomic_store(&g_par_pool_dispatches, 0);
+		sift_scope_ctree_pack(&source, &wr, NULL, NULL);
+		SIFT_CHECK(atomic_load(&g_par_pool_dispatches) >= 4);
+		SIFT_CHECK(p_ser.len == p_tight.len && memcmp(p_ser.data, p_tight.data, (size_t) p_ser.len) == 0);
+	}
 
 	/* 4. Open parallel-packed tree and verify decoded parity */
 	mock_sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) p_par4.len};

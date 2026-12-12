@@ -141,11 +141,17 @@ pack_threads(uint32 nsub)
 	return Max(1, Min(Min(max_parallel_maintenance_workers + 1, SIFT_PAR_MAX_THREADS), (int) nsub));
 }
 
-static uint32
-pack_slots(uint32 count, Size raw, Size cap, Size metadata, bool planes)
+static Size
+pack_budget(void)
 {
-	const Size	budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8, SIFT_SCOPE_PACK_WINDOW_MAX);
-	const Size	slot = raw + cap + metadata + (planes ? SIFT_SCOPE_CHUNK_BYTES : 0);
+	return Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8, SIFT_SCOPE_PACK_WINDOW_MAX);
+}
+
+static uint32
+pack_slots(uint32 count, Size cap, bool planes)
+{
+	const Size	budget = pack_budget();
+	const Size	slot = cap + sizeof(PackedSub) + SIFT_SCOPE_CHUNK_BYTES * (planes ? 2 : 1);
 
 	return Min(count, Max((Size) 1, budget / slot));
 }
@@ -196,7 +202,7 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 						errmsg("scope summary packed section exceeds sub-chunk limit"),
 						errhint("Use fewer keys per member or cluster the scope.")));
 	nsub = (uint32) nsub64;
-	wsubs = pack_slots(Max(nsub, 1), SIFT_SCOPE_CHUNK_BYTES, cap, sizeof(PackedSub), nspans > 0);
+	wsubs = pack_slots(Max(nsub, 1), cap, nspans > 0);
 	nthreads = pack_threads(wsubs);
 	index = palloc0((Size) Max(nsub, 1) * sizeof(ScopeSubChunk));
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
@@ -373,39 +379,36 @@ typedef struct SmallPackJob
 {
 	uint64		start;
 	uint32		rlen;
-	uint32		raw_off;
+	const char *raw;
+	char	   *slot;
+	char	   *scratch;
 	char	   *l1_buf;
 	uint32		crc;
 	uint32		clen;
 	bool		have_crc;
-	bool		l1_delta;
 	bool		planes;
 } SmallPackJob;
 
 typedef struct SmallPackWindow
 {
-	const char *raw;
 	SmallPackJob *jobs;
 	uint32		njobs;
+	Size		cap;
 	const ScopePlaneSpan *spans;
 	uint32		nspans;
-	char	   *slots;
-	Size		cap;
-	char	   *planes;
 	int			level;
 	atomic_uint next;
 	atomic_bool stop;
 } SmallPackWindow;
 
 static void
-small_pack_one(SmallPackWindow *w, int thread, uint32 i)
+small_pack_one(SmallPackWindow *w, uint32 i)
 {
 	SmallPackJob *jb = &w->jobs[i];
-	const char *raw = w->raw + jb->raw_off;
+	const char *raw = jb->raw;
 	const char *zsrc = jb->l1_buf != NULL ? jb->l1_buf : raw;
-	char	   *planes = w->planes != NULL ? w->planes + (Size) thread * SIFT_SCOPE_CHUNK_BYTES : NULL;
-	const bool	transposed = w->nspans > 0 && sift_scope_chunk_planes(planes, zsrc, jb->start, jb->rlen, w->spans, w->nspans, true);
-	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, w->level, transposed ? planes : zsrc, jb->rlen, w->slots + (Size) i * w->cap, w->cap);
+	const bool	transposed = w->nspans > 0 && sift_scope_chunk_planes(jb->scratch, zsrc, jb->start, jb->rlen, w->spans, w->nspans, true);
+	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, w->level, transposed ? jb->scratch : zsrc, jb->rlen, jb->slot, w->cap);
 
 	if (!jb->have_crc)
 		jb->crc = sift_crc32c(raw, jb->rlen);
@@ -426,7 +429,7 @@ small_pack_loop(int thread, void *arg)
 	uint32		i;
 
 	while (queue_next(&w->next, &w->stop, w->njobs, thread, &i))
-		small_pack_one(w, thread, i);
+		small_pack_one(w, i);
 }
 
 static const ScopePlaneSpan *
@@ -439,50 +442,11 @@ find_l1_span(const ScopePlaneSpan *spans, uint32 nspans, uint64 cold_end)
 }
 
 static void
-pack_small_batch(const char *raw_buf, SmallPackJob *jobs, uint32 njobs,
-				 uint64 cold_end, const ScopePlaneSpan *spans, uint32 nspans,
-				 int level, char *slots, Size slot_cap)
+pack_small_batch(SmallPackJob *jobs, uint32 njobs, Size cap, const ScopePlaneSpan *spans, uint32 nspans, int level)
 {
 	const int	nthreads = pack_threads(njobs);
-	const uint32 eff_nspans = spans != NULL ? nspans : 0;
-	const ScopePlaneSpan *l1_span = eff_nspans > 0 ? find_l1_span(spans, eff_nspans, cold_end) : NULL;
-	char	   *planes = NULL;
-	SmallPackWindow w = {
-		.raw = raw_buf, .jobs = jobs, .njobs = njobs,
-		.spans = spans, .nspans = eff_nspans, .slots = slots,
-		.cap = slot_cap, .level = level
-	};
+	SmallPackWindow w = {.jobs = jobs, .njobs = njobs, .cap = cap, .spans = spans, .nspans = nspans, .level = level};
 
-	if (njobs == 0)
-		return;
-	/* Pre-compute L1 exact-member delta on the backend thread (at most one cold chunk holds all of SEC_SCOPE_L1) */
-	if (l1_span != NULL)
-	{
-		const uint64 l1_end = (uint64) l1_span->off + (uint64) l1_span->nrec * sizeof(SiftScopeL1Node) + 16;
-
-		for (uint32 i = 0; i < njobs; i++)
-		{
-			if (jobs[i].start <= (uint64) l1_span->off && l1_end <= jobs[i].start + jobs[i].rlen)
-			{
-				char	   *work = palloc(jobs[i].rlen);
-
-				if (sift_scope_l1_exact_delta(work, raw_buf + jobs[i].raw_off, jobs[i].start, jobs[i].rlen,
-											  cold_end, spans, eff_nspans, true))
-				{
-					jobs[i].l1_buf = work;
-					jobs[i].l1_delta = true;
-				}
-				else
-					pfree(work);
-			}
-		}
-	}
-	if (eff_nspans > 0)
-	{
-		/* check-memory: allow a sub-chunk of scratch for each thread */
-		planes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
-		w.planes = planes;
-	}
 	atomic_init(&w.next, 0);
 	atomic_init(&w.stop, false);
 	if (nthreads == 1)
@@ -501,15 +465,14 @@ pack_small_batch(const char *raw_buf, SmallPackJob *jobs, uint32 njobs,
 		}
 		PG_END_TRY();
 	}
-	if (planes != NULL)
-		pfree(planes);
-	for (uint32 i = 0; i < njobs; i++)
-		if (jobs[i].l1_buf != NULL)
-		{
-			pfree(jobs[i].l1_buf);
-			jobs[i].l1_buf = NULL;
-		}
 	CHECK_FOR_INTERRUPTS();
+}
+
+static bool
+small_has_l1(const ScopeStreamChunkPlan *p, const ScopePlaneSpan *l1)
+{
+	return l1 != NULL && p->off <= l1->off &&
+		(uint64) l1->off + (uint64) l1->nrec * sizeof(SiftScopeL1Node) + 16 <= p->off + p->rlen;
 }
 
 void
@@ -518,62 +481,46 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 						  const ScopePlaneSpan *spans, uint32 nspans, int level,
 						  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks)
 {
-	uint32		nsmall = 0,
-				max_small = 0,
-				win_cap;
-	Size		sum_small = 0,
-				slot_cap,
-				raw_cap;
-	char	   *raw_buf,
-			   *slots;
+	const Size	budget = MAXALIGN_DOWN(pack_budget());
+	const bool	staged = raw_obj->p == NULL;
+	const int	copies = staged + (nspans > 0);
+	const ScopePlaneSpan *l1 = find_l1_span(spans, nspans, cold_end);
+	uint32		max_raw = 0,
+				nsmall = 0;
+	Size		cap;
+	Size		window = 0;
+	Size		largest = 0;
 	SmallPackJob *jobs;
 	uint16		c0 = 0;
 
 	for (uint16 c = 0; c < nplan; c++)
-		if (plan[c].rlen > 0)
+		if (plan[c].rlen > 0 && !plan[c].borrowed)
 		{
-			nsmall++;
-			sum_small += (Size) plan[c].rlen;
-			if (plan[c].rlen > max_small)
-				max_small = plan[c].rlen;
-		}
-	if (nsmall == 0)
-	{
-		for (uint16 c = 0; c < nplan; c++)
-		{
-			if (is_hot)
-			{
-				chunks[c].hot_off = out->len;
-				chunks[c].hot_len = 0;
-				chunks[c].hot_crc = 0;
-			}
-			else
-			{
-				chunks[c].cold_off = out->len;
-				chunks[c].cold_len = 0;
-				chunks[c].cold_crc = 0;
-			}
-		}
-		return;
-	}
-	slot_cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, max_small), (Size) max_small);
-	win_cap = pack_slots(nsmall, max_small, slot_cap, sizeof(SmallPackJob), nspans > 0);
-	raw_cap = Max((Size) max_small, Min(sum_small, (Size) win_cap * (Size) max_small));
-	/* check-memory: allow bounded small-chunk pack window <= Min(maint_eighth, 64 MiB) */
-	raw_buf = MemoryContextAllocHuge(CurrentMemoryContext, raw_cap);
-	/* check-memory: allow bounded small-chunk pack window <= Min(maint_eighth, 64 MiB) */
-	slots = MemoryContextAllocHuge(CurrentMemoryContext, (Size) win_cap * slot_cap);
-	jobs = palloc((Size) win_cap * sizeof(SmallPackJob));
+			const Size	scratch = MAXALIGN(plan[c].rlen) * (copies + small_has_l1(&plan[c], l1));
 
+			nsmall++;
+			max_raw = Max(max_raw, plan[c].rlen);
+			largest = Max(largest, scratch);
+			window = Min(budget, window + scratch + sizeof(*jobs));
+		}
+	cap = MAXALIGN(Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, max_raw), (Size) max_raw));
+	window = Max(sizeof(*jobs) + cap + largest, Min(budget, window + cap * nsmall));
+	/* Jobs grow from the front, their variable-length buffers from the end. */
+	jobs = palloc(window);
 	while (c0 < nplan)
 	{
 		uint16		c1 = c0;
-		uint32		njobs = 0,
-					raw_used = 0;
+		uint32		njobs = 0;
+		Size		remaining = window;
 
 		while (c1 < nplan)
 		{
 			const uint32 rlen = plan[c1].rlen;
+			const Size	stride = MAXALIGN(rlen);
+			const bool	delta = small_has_l1(&plan[c1], l1);
+			SmallPackJob job = {.start = plan[c1].off, .rlen = rlen};
+			Size		bytes;
+			char	   *buf;
 
 			if (rlen == 0)
 			{
@@ -588,36 +535,47 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				c1++;
 				continue;
 			}
-			if (njobs >= win_cap || (Size) raw_used + rlen > raw_cap)
+			bytes = cap + stride * (copies + delta);
+			if ((njobs + 1) * sizeof(job) + bytes > remaining)
 				break;
 			CHECK_FOR_INTERRUPTS();
-			par_raw_read(raw_obj, plan[c1].off, rlen, raw_buf + raw_used);
+			job.slot = (char *) jobs + (remaining - bytes);
+			buf = job.slot + cap;
+			if (staged)
+			{
+				par_raw_read(raw_obj, job.start, rlen, buf);
+				job.raw = buf;
+				buf += stride;
+			}
+			else
+				job.raw = raw_obj->p + job.start;
 			if (plan[c1].can_reuse && old_ctree != NULL && plan[c1].old_len > 0)
 			{
-				const uint32 crc = sift_crc32c(raw_buf + raw_used, rlen);
-
-				if (crc == plan[c1].old_crc)
+				job.crc = sift_crc32c(job.raw, rlen);
+				if (job.crc == plan[c1].old_crc)
 				{
 					plan[c1].action = 1;
-					plan[c1].crc = crc;
+					plan[c1].crc = job.crc;
 					c1++;
 					continue;
 				}
-				jobs[njobs] = (SmallPackJob) {
-					.start = plan[c1].off, .rlen = rlen, .raw_off = raw_used,
-					.crc = crc, .have_crc = true
-				};
+				job.have_crc = true;
 			}
-			else
-				jobs[njobs] = (SmallPackJob) {.start = plan[c1].off, .rlen = rlen, .raw_off = raw_used};
+			if (nspans > 0)
+			{
+				job.scratch = buf;
+				buf += stride;
+			}
+			if (delta && sift_scope_l1_exact_delta(buf, job.raw, job.start, rlen, cold_end, spans, nspans, true))
+				job.l1_buf = buf;
 			plan[c1].action = 2;
 			plan[c1].job_idx = njobs;
-			raw_used += rlen;
-			njobs++;
+			jobs[njobs++] = job;
+			remaining -= bytes;
 			c1++;
 		}
 		if (njobs > 0)
-			pack_small_batch(raw_buf, jobs, njobs, cold_end, spans, nspans, level, slots, slot_cap);
+			pack_small_batch(jobs, njobs, cap, spans, nspans, level);
 		for (uint16 c = c0; c < c1; c++)
 		{
 			uint64		chunk_off = out->len;
@@ -643,7 +601,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				const ScopeSubChunk sub = {
 					.off = sizeof(nsub) + sizeof(sub),
 					.len = take | (compressed && jb->planes ? SIFT_SCOPE_SUB_PLANES : 0) |
-						(compressed && jb->l1_delta ? SIFT_SCOPE_SUB_L1_DELTA : 0),
+						(compressed && jb->l1_buf != NULL ? SIFT_SCOPE_SUB_L1_DELTA : 0),
 					.crc = jb->crc
 				};
 				const uint32 blen = (uint32) sizeof(nsub) + (uint32) sizeof(sub) + take;
@@ -656,7 +614,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				chunk_off = out->len;
 				sift_scope_write(out, &nsub, sizeof(nsub));
 				sift_scope_write(out, &sub, sizeof(sub));
-				sift_scope_write(out, compressed ? slots + (Size) plan[c].job_idx * slot_cap : raw_buf + jb->raw_off, take);
+				sift_scope_write(out, compressed ? jb->slot : jb->raw, take);
 				chunk_len = blen;
 				chunk_crc = jb->crc;
 			}
@@ -676,8 +634,6 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		c0 = c1;
 	}
 	pfree(jobs);
-	pfree(slots);
-	pfree(raw_buf);
 }
 
 /* Packs an independent sub-chunked section (dict / entity_month / route), reusing unchanged 64 KiB sub-chunks verbatim from old_ctree */
@@ -751,7 +707,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	}
 	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
 	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
-	wsubs = pack_slots(nsub, SIFT_SCOPE_CHUNK_BYTES, cap, sizeof(PackedSub), false);
+	wsubs = pack_slots(nsub, cap, false);
 	nthreads = pack_threads(wsubs);
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
 	raw = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * SIFT_SCOPE_CHUNK_BYTES);
