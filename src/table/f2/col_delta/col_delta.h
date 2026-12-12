@@ -448,6 +448,7 @@ extern SiftColDeltaPartMap *sift_col_delta_part_map_merge(SiftColDeltaPartMap *o
 extern SiftColDeltaPartMap *sift_col_delta_part_map_take(SiftColDeltaCollector *c, uint64 part_gen, uint32 ngranules);
 
 /* One record (a row of a batch as a record of its own) collected, whatever its writer: the reader decided it counts */
+extern void sift_col_delta_collector_page(SiftColDeltaCollector *c, uint16 depth);
 extern void sift_col_delta_collect_record(SiftColDeltaCollector *c, const uint8 *rec, const SiftColDeltaEntryHdr *h);
 
 /* A shared map is immutable and lives in a context of its own: whoever holds a granule's patches (a scan, a slot, a page, a granule buffer) holds a reference, and the last one to give it back frees all of it at once */

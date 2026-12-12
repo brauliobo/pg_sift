@@ -571,6 +571,8 @@ disk_dir_add(void *ctx, BlockNumber dir_head, const BlockNumber *blks, const Sif
 	BlockNumber new_head;
 
 	sift_newlog_end(&d->new_pages);
+	if (d->rel->rd_rel->relkind == RELKIND_INDEX)
+		sift_col_delta_index_pages(d->rel, (uint32) d->entry->part_id, blks[n - 1], n);
 	new_head = sift_cddir_io_add(d->rel, (uint32) d->entry->part_id, dir_head, blks, parts, n, cow,
 								 inplace_tail ? d->tail_blk : InvalidBlockNumber, &created, &ncreated, &superseded, &d->tail_committed);
 	for (int i = 0; i < ncreated; i++)

@@ -126,7 +126,7 @@ part_cursors(SiftOrdStream *os, int idx)
 		c->ngran = 0;
 		c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
 		c->cached = c->nspans > 0 && os->rc != NULL && sift_rescan_part_ok(os->rel, e, tv, os->plan->manifest_version, c->pin);
-		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, tv, os->plan->manifest_version, c->pin, os->snap, &c->pcx)))
+		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, tv, os->plan->manifest_version, c->pin, os->snap, PG_UINT32_MAX, &c->pcx)))
 		{
 			c->cands = s->cands;
 			s->cands = NULL;

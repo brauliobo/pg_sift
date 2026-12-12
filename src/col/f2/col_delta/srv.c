@@ -263,6 +263,91 @@ slot_drop(SiftCdiMapSlot *slot)
 	slot->built = false;
 }
 
+/* Ordered key changes leave the delta path. A unique match in the only
+ * surviving granule therefore identifies the same ordinal at every snapshot. */
+static int
+point_row(Relation rel, const SiftF2PartPin *pin, uint32 g, int leaf, int64 value)
+{
+	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift delta key");
+	MemoryContext old = MemoryContextSwitchTo(tmp);
+	SiftLazyGranule lg;
+	SiftGranuleView v;
+	int			chunk = leaf + 1;
+	int			n = pin->gdir[g].nrows;
+	int64	   *values = palloc(n * sizeof(int64));
+	bool	   *nulls = palloc(n * sizeof(bool));
+	int			row = -1;
+
+	sift_lazy_granule_open_desc(rel, pin->part, g, &pin->gdir[g], &lg);
+	sift_lazy_granule_load(rel, &lg, &chunk, 1);
+	v = sift_granule_open_part(rel, pin->part, lg.rec, lg.gd.data_len, &lg.gd);
+	sift_granule_ints(&v, leaf, values, nulls);
+	for (int i = 0; i < n; i++)
+		if (!nulls[i] && values[i] == value)
+		{
+			if (row >= 0)
+			{
+				row = -1;
+				break;
+			}
+			row = i;
+		}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(tmp);
+	return row;
+}
+
+const SiftColPred *
+sift_cdi_point_pred(Relation rel, const F2Scan *s)
+{
+	const SiftF2Rel *f = sift_f2_rel(rel);
+	int			leaf = f->nkey ? f->key_cols[0] : -1;
+	const SiftColSchema *schema = sift_col_rel(rel)->schema;
+
+	if (leaf < 0 || s->union_keys || !sift_f2_integer_leaf(&schema->cols[leaf]))
+		return NULL;
+	for (int i = 0; i < s->npreds; i++)
+	{
+		const SiftColPred *p = &s->preds[i];
+
+		if (p->col == leaf && p->op == SIFT_COLOP_EQ && p->nvals == 1 && !p->vals[0].isnull &&
+			!p->vals[0].overflow && !sift_f2_undecided(&schema->cols[leaf], p))
+			return p;
+	}
+	return NULL;
+}
+
+static bool
+point_map(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+		  const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 g)
+{
+	const SiftColPred *p = sift_cdi_point_pred(rel, s);
+	SiftColDeltaTarget target = {.part_gen = pin->part_gen,.granule_id = g};
+	SiftColDeltaCollector *collector;
+	SiftColDeltaOps ops;
+	SiftCdiScan *cd;
+	MemoryContext old;
+	int			row;
+
+	if (!p)
+		return false;
+	row = point_row(rel, pin, g, p->col, p->vals[0].v.i);
+	if (row < 0)
+		return false;
+	target.row_ordinal = row;
+	cd = scan_state(s, schema, snap);
+	slot_drop(&cd->own);
+	old = MemoryContextSwitchTo(cd->own.cx);
+	collector = sift_col_delta_collector_new();
+	sift_col_delta_ops_make(&ops, &cd->xc, snapshot_sees);
+	sift_col_delta_point(rel, e->part_id, tv, ver, &target, &ops, collector);
+	cd->own.map = sift_col_delta_part_map_take(collector, pin->part_gen, pin->part->hdr.ngranules);
+	sift_col_delta_collector_free(collector);
+	cd->map = cd->own.map;
+	MemoryContextSwitchTo(old);
+	return true;
+}
+
 /* The overlay of the part for the snapshot, kept in the slot for the granules of the part the scan reads next; NULL when the snapshot sees no patch of it */
 static const SiftColDeltaPartMap *
 part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part)
@@ -279,14 +364,6 @@ part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitio
 	slot->built = true;
 	MemoryContextSwitchTo(old);
 	return slot->map;
-}
-
-const SiftVariantExcSummary *
-sift_cdi_scan_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
-						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
-						 const SiftVariantExcSummary *exc, int *nexc)
-{
-	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap, exc, nexc);
 }
 
 const SiftColDeltaPartMap *
@@ -308,12 +385,10 @@ sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 	return cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, tv, snap_manifest_ver, part);
 }
 
-const SiftVariantExcSummary *
-sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
-						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
-						 const SiftVariantExcSummary *exc, int *nexc)
+static const SiftVariantExcSummary *
+map_exceptions(F2Scan *s, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int *nexc)
 {
-	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
+	const SiftColDeltaPartMap *map = s->cd ? s->cd->map : NULL;
 	const SiftVariantExcSummary *out;
 	MemoryContext old;
 
@@ -323,6 +398,26 @@ sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 	out = sift_cdi_exceptions(map, exc, *nexc, s->cd->pruned_leaf, schema->ncols, nexc);
 	MemoryContextSwitchTo(old);
 	return out;
+}
+
+const SiftVariantExcSummary *
+sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
+						 const SiftVariantExcSummary *exc, int *nexc)
+{
+	sift_cdi_scan_begin_part(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap);
+	return map_exceptions(s, schema, exc, nexc);
+}
+
+const SiftVariantExcSummary *
+sift_cdi_pin_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e,
+						const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc)
+{
+	const SiftVariantExcSummary *exc = sift_f2_pin_exc(rel, pin, nexc);
+
+	if (tv && tv->has_col_delta && only_g != PG_UINT32_MAX && *nexc == 0 && point_map(s, rel, schema, e, tv, ver, pin, snap, only_g))
+		return map_exceptions(s, schema, exc, nexc);
+	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, ver, pin->part, snap, exc, nexc);
 }
 
 const SiftVariantExcSummary *
@@ -586,6 +681,21 @@ published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEnt
 	SiftCdRemap result;
 	Size		budget = (Size) work_mem * 1024;
 
+	if (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR)
+	{
+		SiftColDeltaTarget target = {.tid = tid};
+		SiftColDeltaOps ops;
+
+		sift_col_delta_ops_make(&ops, NULL, committed_or_current);
+		sift_col_delta_point(rel, entry->part_id, tv, ver, &target, &ops, NULL);
+		if (!target.part_gen)
+			return (SiftCdRemap) {0};
+		target.tid = 0;
+		sift_col_delta_point(rel, entry->part_id, tv, ver, &target, &ops, NULL);
+		if (target.tid != tid)
+			return (SiftCdRemap) {0};
+		return (SiftCdRemap) {target.part_gen, target.granule_id, target.row_ordinal, tid, 0};
+	}
 	if (remap_current(ent, entry, tv, appends))
 	{
 		hit = sift_cd_remap_by_new(ent->remap, tid);
@@ -616,27 +726,14 @@ published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEnt
 static bool
 address_is_current(Relation index, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftF2GranuleBuf *gb, uint16 row)
 {
-	const SiftF2PartPin *pin = gb->pin;
-	SiftTblVis	vis = {.rel = index,.snap = SnapshotAny};
-	SiftColDeltaPartMap *map;
-	const SiftColDeltaPatch *patch;
-	bool		settled;
-	bool		shared;
-	uint64		tid;
-	uint64		bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
+	SiftColDeltaTarget target = {gb->pin->part_gen, gb->granule_id, row, 0};
+	SiftColDeltaOps ops;
 
 	if (!tv->has_col_delta)
 		return true;
-	shared = sift_col_delta_mapcache_get(index, entry, tv, 0, pin->part_gen, pin->part->hdr.ngranules, gb->granule_id, gb->granule_id, &vis, bloom, &map, &settled);
-	if (!shared)
-		map = sift_col_delta_load_part_map_view(index, entry, tv, pin->part_gen, pin->part->hdr.ngranules, &vis, 0);
-	patch = sift_col_delta_find_row(sift_col_delta_gran_map(map, gb->granule_id), SIFT_CD_ATT_TID_REMAP, row);
-	tid = patch != NULL ? (uint64) patch->val.i : 0;
-	if (shared)
-		sift_col_delta_part_map_unref(map);
-	else
-		sift_col_delta_part_map_free(map);
-	return tid == 0 || tid == gb->tids[row];
+	sift_col_delta_ops_make(&ops, NULL, committed_or_current);
+	sift_col_delta_point(index, entry->part_id, tv, 0, &target, &ops, NULL);
+	return target.tid == 0 || target.tid == gb->tids[row];
 }
 
 typedef struct LocateCurrent

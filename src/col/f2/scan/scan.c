@@ -499,12 +499,12 @@ price_filter(Relation rel, const F2Scan *s, SiftF2PartPin *pin, const PartPreds 
 }
 
 bool
-part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, PartCx *cx)
+part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx)
 {
 	const bool	patched = tv != NULL ? tv->has_col_delta : false;
 
 	cx->pin = pin;
-	cx->pp.exc = sift_cdi_scan_exceptions(s, rel, schema, e, tv, snap_manifest_ver, pin->part, snap, sift_f2_pin_exc(rel, pin, &cx->pp.nexc), &cx->pp.nexc);
+	cx->pp.exc = sift_cdi_pin_exceptions(s, rel, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx->pp.nexc);
 	cx->pp.patch = sift_cdi_scan_patches(s, schema, &cx->pp.npatch);
 	if (!sift_f2_scan_part_preds(rel, s, schema, pin->part, cx->pp.exc, cx->pp.nexc, &cx->pp))
 	{
@@ -527,6 +527,7 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 {
 	SiftF2Spans spans;
 	int			nspans;
+	uint32		only_g = PG_UINT32_MAX;
 	PartCx		cx;
 	const bool	has_cd = tv != NULL && tv->has_col_delta;
 
@@ -536,7 +537,9 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 	if (s->router != NULL)
 		nspans = sift_scope_router_filter_spans(s->router, pin->desc.part_gen, spans.items, nspans);
 	F2_STAT(parts_read);
-	if (nspans > 0 && part_open(rel, s, schema, e, tv, snap_manifest_ver, pin, snap, &cx))
+	if (has_cd && nspans == 1 && spans.items[0][1] == spans.items[0][0] + 1)
+		only_g = spans.items[0][0];
+	if (nspans > 0 && part_open(rel, s, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx))
 	{
 		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
 			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
@@ -803,7 +806,7 @@ f2_scan_part_match(const SiftPartitionEntry *e, void *arg)
 const SiftPlanSnapshot *
 sift_f2_scan_plan_get(Relation rel, const F2Scan *s)
 {
-	return sift_plan_hydrated_get_matching(rel, s->cx, f2_scan_part_match, (void *) s);
+	return sift_plan_hydrated_get_matching(rel, s->cx, f2_scan_part_match, (void *) s, sift_cdi_point_pred(rel, s) != NULL);
 }
 
 void

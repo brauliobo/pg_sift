@@ -250,7 +250,7 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 	s->cands = NULL;
 	F2_STAT(parts_read);
 	MemoryContextSwitchTo(m->part_cx);
-	m->open = part_open(rel, s, schema, e, &tv, ref->manifest_ver, m->pin, snap, &m->cx);
+	m->open = part_open(rel, s, schema, e, &tv, ref->manifest_ver, m->pin, snap, PG_UINT32_MAX, &m->cx);
 }
 
 void

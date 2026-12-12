@@ -126,9 +126,9 @@ typedef struct SiftCdiScan SiftCdiScan;
  * The exceptions of the part (exc, *nexc of them) as the scan of the snapshot must read them: with an exception for every granule whose leaf a predicate reads and a patch of the chain changes.
  * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
  */
-extern const SiftVariantExcSummary *sift_cdi_scan_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap,
-															 const SiftVariantExcSummary *exc, int *nexc);
+extern const SiftColPred *sift_cdi_point_pred(Relation rel, const struct F2Scan *s);
+extern const SiftVariantExcSummary *sift_cdi_pin_exceptions(struct F2Scan *s, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
+															const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc);
 extern const SiftVariantExcSummary *sift_cdi_scan_patches(const struct F2Scan *s, const struct SiftColSchema *schema, int *npatch);
 
 /* The overlay of one part a reader keeps, built in cx: a scan keeps one, and each cursor of an ordered scan one of its own, so that a merge of parts builds the overlay of each part once */

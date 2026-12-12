@@ -264,7 +264,7 @@ sift_f2_view_matching(Relation rel, SiftF2Store *store, SiftPlanPartMatch match,
 	if (sift_stage_has_pending(rel))
 		sift_stage_flush(rel);
 	caller = MemoryContextSwitchTo(mcxt);
-	snap = sift_f2_slab_view(rel, store, sift_plan_hydrated_get_matching(rel, mcxt, match, arg), mcxt);
+	snap = sift_f2_slab_view(rel, store, sift_plan_hydrated_get_matching(rel, mcxt, match, arg, false), mcxt);
 	MemoryContextSwitchTo(caller);
 	return snap;
 }

@@ -313,7 +313,7 @@ ensure_exc(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftParti
 		return;
 	*exc = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &len);
 	*nexc = *exc != NULL ? (int) (len / sizeof(SiftVariantExcSummary)) : 0;
-	*exc = sift_cdi_scan_exceptions(s, rel, schema, e, tv, snap_manifest_ver, part, snap, *exc, nexc);
+	*exc = sift_cdi_slot_exceptions(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap, *exc, nexc);
 	*exc_loaded = true;
 }
 

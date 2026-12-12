@@ -376,8 +376,15 @@ sift_test_f2_plan_tail_hydrations(PG_FUNCTION_ARGS)
 }
 #endif
 
+typedef enum TailLoad
+{
+	TAIL_STATS,
+	TAIL_DIRECTORY,
+	TAIL_DATA_HEAD
+} TailLoad;
+
 static void
-read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, bool load_cddir,
+read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, TailLoad mode,
 				SiftPlanPartMatch match, void *arg, SiftPartTailView *tails)
 {
 	for (int i = 0; i < plan->npartitions; i++)
@@ -391,18 +398,27 @@ read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, 
 			continue;
 		}
 		sift_part_tail_read_captured(rel, e, plan->manifest_version, tv);
-		if (load_cddir)
+		if (mode != TAIL_STATS)
 		{
 #ifdef SIFT_TESTING
 			plan_tail_hydrations += tv->tail_backed || tv->has_col_delta;
 #endif
-			load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
+			if (mode == TAIL_DATA_HEAD && (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR))
+			{
+				SiftColDeltaDiskReader d = {.rel = rel,.part_id = e->part_id,.snap_manifest_ver = plan->manifest_version};
+
+				/* The captured data chain also serves a scan that finds duplicate keys. */
+				tv->col_delta.delta_head_blkno = sift_col_delta_data_head(&d, tv);
+				tv->col_delta.flags &= ~SIFT_CDLA_INDEXED_DIR;
+			}
+			else
+				load_cddir_for_view(rel, (uint32) e->part_id, plan->manifest_version, tv, mcxt);
 		}
 	}
 }
 
 static SiftPartTailView *
-plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir,
+plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, TailLoad mode,
 		   SiftPlanPartMatch match, void *arg)
 {
 	const SiftPlanSnapshot *plan = *plan_p;
@@ -410,17 +426,17 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 	SiftStructRead read;
 	volatile SiftManifestPublish publish = {0};
 
-	if (load_cddir && !plan_needs_hydration(plan, match, arg))
+	if (mode != TAIL_STATS && !plan_needs_hydration(plan, match, arg))
 	{
 		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
-		read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+		read_plan_tails(rel, plan, mcxt, mode, match, arg, tails);
 		return tails;
 	}
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
 		if (current_manifest_ver(&read) != plan->manifest_version &&
-			(!load_cddir || !snapshot_entries_match(&read, plan)))
+			(mode == TAIL_STATS || !snapshot_entries_match(&read, plan)))
 		{
 			/* A standby or a nested locked read already holds Block 0 across the refresh. */
 			if (read.meta == InvalidBuffer)
@@ -428,7 +444,7 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 			*plan_p = plan = sift_plan_cache_get(rel, mcxt);
 		}
 		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
-		read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+		read_plan_tails(rel, plan, mcxt, mode, match, arg, tails);
 	}
 	PG_FINALLY();
 	{
@@ -442,7 +458,7 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 SiftPartTailView *
 sift_plan_hydrate_tails_matching(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, SiftPlanPartMatch match, void *arg)
 {
-	return plan_tails(rel, plan_p, mcxt, true, match, arg);
+	return plan_tails(rel, plan_p, mcxt, TAIL_DIRECTORY, match, arg);
 }
 
 SiftPartTailView *
@@ -490,7 +506,7 @@ sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContex
 	if (cacheable && cached->tail_stats_cached && cached->tail_appends == appends && plan_manifest_matches_shm(rel, cached))
 		return cached->tail_stats;
 	if (tails == NULL)
-		tails = owned = plan_tails(rel, plan_p, mcxt, false, NULL, NULL);
+		tails = owned = plan_tails(rel, plan_p, mcxt, TAIL_STATS, NULL, NULL);
 	for (int i = 0; i < (*plan_p)->npartitions; i++)
 	{
 		const uint64 part_rows = (*plan_p)->partitions[i].total_rows;
@@ -519,10 +535,10 @@ sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mc
 }
 
 const SiftPlanSnapshot *
-sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg)
+sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg, bool point)
 {
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, mcxt);
-	SiftPartTailView *tails = sift_plan_hydrate_tails_matching(rel, &plan, mcxt, match, arg);
+	SiftPartTailView *tails = plan_tails(rel, &plan, mcxt, point ? TAIL_DATA_HEAD : TAIL_DIRECTORY, match, arg);
 	SiftPlanSnapshot *copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 
 	*copy = *plan;
@@ -533,7 +549,7 @@ sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMa
 const SiftPlanSnapshot *
 sift_plan_hydrated_get(Relation rel, MemoryContext mcxt)
 {
-	return sift_plan_hydrated_get_matching(rel, mcxt, NULL, NULL);
+	return sift_plan_hydrated_get_matching(rel, mcxt, NULL, NULL, false);
 }
 
 void

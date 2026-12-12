@@ -169,6 +169,14 @@ collect_done(SiftColDeltaCollector *c, const SiftColDeltaEntryHdr *h)
 	c->tid_bloom |= sift_cd_tid_bit(sift_col_delta_hdr_tid(h));
 }
 
+/* Reverse page walks retain the on-disk order of visible versions. Both the
+ * page depth and the number of rows on a page fit in sixteen bits. */
+void
+sift_col_delta_collector_page(SiftColDeltaCollector *c, uint16 depth)
+{
+	c->seq = (uint32) depth << 16;
+}
+
 void
 sift_col_delta_collect_record(SiftColDeltaCollector *c, const uint8 *rec, const SiftColDeltaEntryHdr *h)
 {
