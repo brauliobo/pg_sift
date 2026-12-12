@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
@@ -67,6 +68,7 @@ sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nke
 {
 	SiftScopePairMap *sub = palloc0(sizeof(*sub));
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, spm_probed_subset_visits, count));
 	sub->probe = pm->probe;
 	sub->from_btree = true;
 	sub->nmembers = pm->nmembers;
@@ -98,6 +100,7 @@ sift_spm_member_lower_bound(const SiftScopePairMap *pm, int64 member)
 {
 	uint32		lo = 0, hi = pm->nmembers;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, spm_member_lower_bound_visits, count));
 	if (pm->probe && pm->probe->lower_bound)
 		return pm->probe->lower_bound(pm->probe->arg, member);
 	while (lo < hi)
@@ -126,6 +129,7 @@ sift_spm_key_ordinal(const SiftScopePairMap *pm, int64 key)
 	uint32		lo = 0,
 				hi = pm->nkeys;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, spm_key_ordinal_visits, count));
 	if (pm->base != NULL)
 	{
 		int32		ord = sift_spm_key_ordinal(pm->base, key);
@@ -243,6 +247,7 @@ sift_spm_next(SiftScopeOwners *it, uint32 *ord)
 {
 	const SiftScopePairMap *pm = it->pm;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, spm_next_visits, count));
 	while (it->pos < it->end)
 	{
 		*ord = sift_spm_ordinal_at(pm, it->pos++);

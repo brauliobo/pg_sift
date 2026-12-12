@@ -1,0 +1,36 @@
+{
+  "operation": "col.tid",
+  "feature": "point lookup",
+  "variant": "point lookup",
+  "entry": "col/f2/locate.c@visit_candidates",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "locate",
+  "phase": "locate",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/locate.c@tid_index_build",
+    "col/f2/tid/interval.h@tid_index_matches"
+  ],
+  "windows": 1,
+  "inputs": {
+    "segments": "segments"
+  },
+  "measured": {},
+  "site": "col/f2/locate.c@visit_candidates",
+  "sites": {
+    "tid_index_build.visits": "col/f2/locate.c@tid_index_build",
+    "tid_index_matches.visits": "col/f2/tid/interval.h@tid_index_matches"
+  },
+  "resources": [
+    ["tid_index_build.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_candidates.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tid_index_matches.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_tid/locate",
+  "fixture": "test/sql/col/f2/point_v2.sql",
+  "path": "point lookup",
+  "oracle": "matching tuples",
+  "axis": "segments",
+  "pass": "one visit per owner invocation"
+}

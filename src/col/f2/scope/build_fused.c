@@ -10,6 +10,7 @@
  * members, map measures the first phase cannot infer) is built after the parts by the participants of a parallel build, alone.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "common/int.h"
 #include "storage/buffile.h"
@@ -941,6 +942,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 static void
 fuse_close(SiftF2ScopeFuse *fz, bool unwind)
 {
+	sift_phase_visit(sift_resource_id(scope_build_project, fuse_close_visits, count));
 	sift_par_barrier_leave(&fz->phase3);
 	builders_close(fz, unwind);
 	for (int i = 0; fz->fs == NULL && i < fz->h->nscopes * fz->h->max_participants; i++)

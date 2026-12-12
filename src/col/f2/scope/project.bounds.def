@@ -1,0 +1,48 @@
+{
+  "operation": "scope.build",
+  "feature": "claimed granules",
+  "variant": "claimed granules",
+  "entry": "col/f2/scope/slot.c@sift_f2s_slot_granule_cols",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "project",
+  "phase": "project",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/build_fused.c@fuse_close",
+    "col/f2/scope/ent.c@decode_sel",
+    "col/f2/scope/slot.c@batch_alloc",
+    "col/f2/scope/slot.c@read_headers",
+    "col/f2/scope/slot.c@sift_f2s_build_view",
+    "col/f2/scope/slot.c@sift_f2s_project"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/slot.c@sift_f2s_slot_granule_cols",
+  "sites": {
+    "fuse_close.visits": "col/f2/scope/build_fused.c@fuse_close",
+    "decode_sel.visits": "col/f2/scope/ent.c@decode_sel",
+    "batch_alloc.visits": "col/f2/scope/slot.c@batch_alloc",
+    "read_headers.visits": "col/f2/scope/slot.c@read_headers",
+    "f2s_build_view.visits": "col/f2/scope/slot.c@sift_f2s_build_view",
+    "f2s_project.visits": "col/f2/scope/slot.c@sift_f2s_project"
+  },
+  "resources": [
+    ["fuse_close.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["decode_sel.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["batch_alloc.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_headers.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_build_view.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_project.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_slot_granule_cols.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/project",
+  "fixture": "test/t/col/f2/build_granule_spans.sh",
+  "path": "claimed granules",
+  "oracle": "projected rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

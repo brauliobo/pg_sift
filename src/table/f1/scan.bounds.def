@@ -1,0 +1,48 @@
+{
+  "operation": "table.segment",
+  "feature": "parallel index build",
+  "variant": "parallel index build",
+  "entry": "table/f1/scan.c@scan_open_state",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "scan",
+  "phase": "scan",
+  "participants": "per backend",
+  "owners": [
+    "table/f1/scan.c@par_image_build",
+    "table/f1/scan.c@scan_load_ordinal",
+    "table/f1/scan.c@scan_load_vblock",
+    "table/f1/scan.c@scan_next_unit",
+    "table/f1/scan.c@sift_tbl_parallelscan_initialize",
+    "table/f1/scan.c@snapshot_segments"
+  ],
+  "windows": 1,
+  "inputs": {
+    "segments": "segments"
+  },
+  "measured": {},
+  "site": "table/f1/scan.c@scan_open_state",
+  "sites": {
+    "par_image_build.visits": "table/f1/scan.c@par_image_build",
+    "scan_load_ordinal.visits": "table/f1/scan.c@scan_load_ordinal",
+    "scan_load_vblock.visits": "table/f1/scan.c@scan_load_vblock",
+    "scan_next_unit.visits": "table/f1/scan.c@scan_next_unit",
+    "tbl_parallelscan_initialize.visits": "table/f1/scan.c@sift_tbl_parallelscan_initialize",
+    "snapshot_segments.visits": "table/f1/scan.c@snapshot_segments"
+  },
+  "resources": [
+    ["par_image_build.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_load_ordinal.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_load_vblock.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_next_unit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_open_state.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tbl_parallelscan_initialize.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["snapshot_segments.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_segment/scan",
+  "fixture": "test/sql/table/par_build_scan_end.sql",
+  "path": "parallel index build",
+  "oracle": "table rows",
+  "axis": "segments",
+  "pass": "one visit per owner invocation"
+}

@@ -1,0 +1,45 @@
+{
+  "operation": "col.stage",
+  "feature": "partitioned insert",
+  "variant": "partitioned insert",
+  "entry": "col/f2/l0/stage_flush.c@write_stage",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "flush",
+  "phase": "flush",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/l0/stage_flush.c@delete_run",
+    "col/f2/l0/stage_flush.c@drop_done_deletes",
+    "col/f2/l0/stage_flush.c@flush_parts",
+    "col/f2/l0/stage_flush.c@reroute",
+    "col/f2/l0/stage_flush.c@write_deletes"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/l0/stage_flush.c@write_stage",
+  "sites": {
+    "delete_run.visits": "col/f2/l0/stage_flush.c@delete_run",
+    "drop_done_deletes.visits": "col/f2/l0/stage_flush.c@drop_done_deletes",
+    "flush_parts.visits": "col/f2/l0/stage_flush.c@flush_parts",
+    "reroute.visits": "col/f2/l0/stage_flush.c@reroute",
+    "write_deletes.visits": "col/f2/l0/stage_flush.c@write_deletes"
+  },
+  "resources": [
+    ["delete_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["drop_done_deletes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flush_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reroute.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_deletes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_stage.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_stage/flush",
+  "fixture": "test/sql/col/f2/stage_multiflush_partitions.sql",
+  "path": "partitioned insert",
+  "oracle": "heap twin",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

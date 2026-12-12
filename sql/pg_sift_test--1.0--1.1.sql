@@ -381,4 +381,4 @@ CREATE FUNCTION sift._test_mem_admitted() RETURNS int8 AS 'MODULE_PATHNAME', 'si
 CREATE FUNCTION sift._test_maint_step_spent(tier int4, written_kb int4, budget_bytes int4, lock_rel oid DEFAULT 0) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_maint_step_spent' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_phases(inputs jsonb DEFAULT '{}', OUT schema_version int4, OUT schema_digest text,
 	OUT phase_id text, OUT resource_id text, OUT unit text, OUT kind text, OUT test_id text, OUT bound numeric,
-	OUT explanation jsonb) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_phases' LANGUAGE C STRICT;
+	OUT explanation jsonb, OUT backend_visits bigint) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_phases' LANGUAGE C STRICT;

@@ -1,0 +1,33 @@
+{
+  "operation": "table.sample",
+  "feature": "ANALYZE",
+  "variant": "ANALYZE",
+  "entry": "table/f1/analyze.c@sift_tbl_scan_analyze_next_block",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "analyze",
+  "phase": "analyze",
+  "participants": "per backend",
+  "owners": [
+    "table/f1/analyze.c@analyze_start"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "table/f1/analyze.c@sift_tbl_scan_analyze_next_block",
+  "sites": {
+    "analyze_start.visits": "table/f1/analyze.c@analyze_start"
+  },
+  "resources": [
+    ["analyze_start.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tbl_scan_analyze_next_block.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_sample/analyze",
+  "fixture": "test/sql/table/analyze_thin.sql",
+  "path": "ANALYZE",
+  "oracle": "heap statistics",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

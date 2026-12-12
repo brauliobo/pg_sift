@@ -1,0 +1,30 @@
+{
+  "operation": "agg.join",
+  "feature": "Sift Join Key Aggregate",
+  "variant": "Sift Join Key Aggregate",
+  "entry": "agg/join/push.c@small_side",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "collect",
+  "phase": "collect",
+  "participants": "per backend",
+  "owners": [
+    "agg/join/push.c@small_side"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "agg/join/push.c@small_side",
+  "sites": {},
+  "resources": [
+    ["small_side.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_join/collect",
+  "fixture": "test/sql/agg/push_semi_keys.sql",
+  "path": "Sift Join Key Aggregate",
+  "oracle": "native semi join",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

@@ -1,0 +1,60 @@
+{
+  "operation": "col.build",
+  "feature": "staged build",
+  "variant": "staged build",
+  "entry": "col/f2/build/stage.c@sift_f2_stage_flush_work",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "stage",
+  "phase": "stage",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/build/commit.c@range_reserve",
+    "col/f2/build/commit.c@sift_f2_build_stage_begin",
+    "col/f2/build/stage.c@epoch_window_rows",
+    "col/f2/build/stage.c@run_deletes",
+    "col/f2/build/stage.c@sift_f2_stage_collect_slices",
+    "col/f2/build/stage.c@sift_stage_next",
+    "col/f2/build/stage.c@store_run",
+    "col/f2/build/stage_merge.c@epoch_runs",
+    "col/f2/build/stage_merge.c@merge_parts",
+    "col/f2/build/stage_merge.c@read_runs"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/build/stage.c@sift_f2_stage_flush_work",
+  "sites": {
+    "range_reserve.visits": "col/f2/build/commit.c@range_reserve",
+    "f2_build_stage_begin.visits": "col/f2/build/commit.c@sift_f2_build_stage_begin",
+    "epoch_window_rows.visits": "col/f2/build/stage.c@epoch_window_rows",
+    "run_deletes.visits": "col/f2/build/stage.c@run_deletes",
+    "f2_stage_collect_slices.visits": "col/f2/build/stage.c@sift_f2_stage_collect_slices",
+    "stage_next.visits": "col/f2/build/stage.c@sift_stage_next",
+    "store_run.visits": "col/f2/build/stage.c@store_run",
+    "epoch_runs.visits": "col/f2/build/stage_merge.c@epoch_runs",
+    "merge_parts.visits": "col/f2/build/stage_merge.c@merge_parts",
+    "read_runs.visits": "col/f2/build/stage_merge.c@read_runs"
+  },
+  "resources": [
+    ["range_reserve.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_build_stage_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["epoch_window_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["run_deletes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_stage_collect_slices.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_stage_flush_work.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage_next.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["store_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["epoch_runs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_runs.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_build/stage",
+  "fixture": "test/sql/col/f2/build_stage_temp_epochs.sql",
+  "path": "staged build",
+  "oracle": "ordered index rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

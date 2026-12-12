@@ -3,6 +3,7 @@
  * the part that holds a leaf of the cubes.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -173,6 +174,7 @@ sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 static char *
 batch_alloc(SiftF2ScopeParts *p, MemoryContext cx, Size size)
 {
+	sift_phase_visit(sift_resource_id(scope_build_project, batch_alloc_visits, count));
 	if (p->batch_mem == NULL)
 		return MemoryContextAlloc(cx, size);
 	if (sift_mem_would_exceed(p->batch_mem, size))
@@ -193,6 +195,7 @@ read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 	Size		room = SLOT_BATCH_MAX_BYTES;
 	uint32		n = 0;
 
+	sift_phase_visit(sift_resource_id(scope_build_project, read_headers_visits, count));
 	MemoryContextReset(cx);
 	if (p->batch_mem != NULL)
 	{
@@ -235,6 +238,7 @@ sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranu
 	const char *rec;
 	SiftGranuleView v;
 
+	sift_phase_visit(sift_resource_id(scope_build_project, f2s_build_view_visits, count));
 	if (p->batch_slot != s - p->s || g < p->batch_g0 || g >= p->batch_g1)
 		read_headers(p, s, g, hdrlen);
 	*gd = sift_f2s_slot_gdir(p, s)[g];
@@ -267,6 +271,7 @@ sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleV
 	Size		bytes = 0;
 	int			n = 0;
 
+	sift_phase_visit(sift_resource_id(scope_build_project, f2s_project_visits, count));
 	for (int c = 1; c < h->nchunks; c++)
 	{
 		const SiftChunkRef *ref = &h->chunks[c];
@@ -309,6 +314,7 @@ sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, co
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	char	   *rec;
 
+	sift_phase_visit(sift_resource_id(scope_build_project, f2s_slot_granule_cols_visits, count));
 	*gd = sift_f2s_slot_gdir(p, s)[g];
 	/* check-memory: allow bounded to one granule record */
 	rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);

@@ -3,6 +3,7 @@
  * and per-partition cache-resident loser-tree merge for Format 2 builds.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "common/int.h"
 #include "lib/stringinfo.h"
@@ -114,6 +115,7 @@ epoch_window_rows(const SiftPartSpec *spec, Size budget)
 	Size		available = budget - sift_epoch_stream_target(budget) - budget / 4;
 	int			rows = SIFT_STAGE_CHUNK_ROWS / 2;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, epoch_window_rows_visits, count));
 	while (rows > 1)
 	{
 		Size		raw = (Size) rows * (sizeof(uint64) + spec->ncols * sizeof(int64));
@@ -554,6 +556,7 @@ run_deletes(SiftF2Stage *st, const SiftRowBuf *rb, const StageDelHash *dh, const
 {
 	int			ndels = 0;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, run_deletes_visits, count));
 	if (dh->slots != NULL)
 	{
 		for (int k = 0; k < n; k++)
@@ -604,6 +607,7 @@ store_run(SiftF2Stage *st, const SiftRowBuf *rb, const StageDelHash *dh, int par
 	const int  *payload = keys;
 	SiftF2StageSlice slice = {.part_idx = (uint32) part,.worker_id = (uint32) st->worker_id,.nrows = (uint32) n};
 
+	sift_phase_visit(sift_resource_id(col_build_stage, store_run_visits, count));
 	if (epochs)
 	{
 		EpochOrder	order = {st, rb, keys};
@@ -636,6 +640,7 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 	int			cur_lo = 0;
 	int		   *epoch_perm = NULL;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, f2_stage_flush_work_visits, count));
 	if (rb->n == 0)
 	{
 		MemoryContextSwitchTo(old);
@@ -842,6 +847,7 @@ sift_stage_slices(const SiftF2Stage *st, int part)
 const SiftF2StageSlice *
 sift_stage_next(const SiftF2Stage *st, StageSliceIter *it)
 {
+	sift_phase_visit(sift_resource_id(col_build_stage, stage_next_visits, count));
 	if (!st->parallel)
 	{
 		const StageLocalSlice *entry;
@@ -879,6 +885,7 @@ sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSli
 	const SiftF2StageSlice *s;
 	int			n = 0;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, f2_stage_collect_slices_visits, count));
 	*total_rows_out = *est_bytes_out = 0;
 	while ((s = sift_stage_next(st, &it)) != NULL)
 	{

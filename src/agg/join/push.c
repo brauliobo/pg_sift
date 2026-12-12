@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the statement and the values of the small side of the join, which the planner bounded */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -663,6 +664,7 @@ small_side(PushState *st, SiftMemTracker *mt, int *n)
 	int64	   *v = sift_mem_alloc(mt, mt->root_cx, cap * sizeof(*v));
 	int			sorted = 0;
 
+	sift_phase_visit(sift_resource_id(agg_join_collect, small_side_visits, count));
 	*n = 0;
 	for (;;)
 	{

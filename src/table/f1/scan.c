@@ -8,6 +8,7 @@
  * (visibility, index build verdict) is the caller's.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/tableam.h"
 #include "access/xact.h"
@@ -72,6 +73,7 @@ snapshot_segments(Relation rel, const SiftTblRel *st, SiftTblScanSeg *segs, Sift
 	uint32		pages = 0;
 
 	/* Leave the first page table ready for a forward scan. */
+	sift_phase_visit(sift_resource_id(table_segment_scan, snapshot_segments_visits, count));
 	for (int i = st->nwbuf - 1; i >= 0; i--)
 	{
 		const SiftTblSeg *w = &st->wbuf[i];
@@ -94,6 +96,7 @@ par_image_build(Relation rel)
 	SiftTblScanSeg *seg;
 	SiftTblSeg	map = {0};
 
+	sift_phase_visit(sift_resource_id(table_segment_scan, par_image_build_visits, count));
 	sift_tbl_refresh(rel, st);
 	sift_xact_touch();
 	if (!par_hooked)
@@ -135,6 +138,7 @@ sift_tbl_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 	SiftTblParallel *par = (SiftTblParallel *) pscan;
 	Size		len = 0;
 
+	sift_phase_visit(sift_resource_id(table_segment_scan, tbl_parallelscan_initialize_visits, count));
 	foreach_ptr(ParImage, im, par_images)
 		if (im->relid == RelationGetRelid(rel))
 		{
@@ -179,6 +183,7 @@ scan_open_state(Relation rel, SiftTblScan *s)
 {
 	SiftTblRel *st = s->st;
 
+	sift_phase_visit(sift_resource_id(table_segment_scan, scan_open_state_visits, count));
 	sift_tbl_refresh(rel, st);
 	if (s->par)
 	{
@@ -319,6 +324,7 @@ scan_load_vblock(SiftTblScan *s, BlockNumber vblock, uint64 *gen)
 	int			lo = 0,
 				hi = s->nseg;
 
+	sift_phase_visit(sift_resource_id(table_segment_scan, scan_load_vblock_visits, count));
 	while (lo < hi)
 	{
 		int			mid = (lo + hi) / 2;
@@ -372,6 +378,7 @@ scan_load_ordinal(SiftTblScan *s, uint32 ordinal)
 	const SiftTblScanSeg *seg;
 	uint32		idx;
 
+	sift_phase_visit(sift_resource_id(table_segment_scan, scan_load_ordinal_visits, count));
 	c->comparisons += 2;
 	while (ordinal < c->first)
 	{
@@ -394,6 +401,7 @@ scan_load_ordinal(SiftTblScan *s, uint32 ordinal)
 static ScanUnit
 scan_next_unit(Relation rel, SiftTblScan *s)
 {
+	sift_phase_visit(sift_resource_id(table_segment_scan, scan_next_unit_visits, count));
 	for (;;)
 	{
 		uint32		ordinal;

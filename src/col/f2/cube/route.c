@@ -9,6 +9,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the entities of one scope, which the build holds by design (16 bytes a run, 12 an entity) */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "core/cmp.h"
 #include "core/span.h"
@@ -366,6 +367,7 @@ route_member(void *arg, uint32 at)
 	uint64		first = v->refs / sizeof(uint32) + at;
 	uint32		count = 1;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, route_member_visits, count));
 	if (ref & SIFT_ENT_ROUTE_MULTI)
 	{
 		uint32		off = ref & ~SIFT_ENT_ROUTE_MULTI;
@@ -384,6 +386,7 @@ route_ordinal(void *arg, uint64 pos)
 	const RouteView *v = arg;
 	uint32		k = get_u32(v->s, pos * sizeof(uint32), 0);
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, route_ordinal_visits, count));
 	SIFT_INVARIANT(k < v->h.nhome_keys, "scope route: a home that is not among the keys");
 	return k;
 }
@@ -393,6 +396,7 @@ route_key(void *arg, uint32 pos)
 {
 	const RouteView *v = arg;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, route_key_visits, count));
 	return get_i64(v->s, v->keys, pos);
 }
 
@@ -486,6 +490,7 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 	uint32		overflow = 0;
 
 	h.nfences = (h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
+	sift_phase_visit(sift_resource_id(scope_pair_probe, ent_route_write_pairs_visits, count));
 	for (uint32 m = 0; m < pm->nmembers; m++)
 	{
 		uint32		n = pair_keys(pm, m);
@@ -612,6 +617,7 @@ view_expand(const RouteView *v, SiftEntHome **out, uint64 *n, uint64 *cap)
 static void
 route_close(void *arg)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, route_close_visits, count));
 	pfree(arg);
 }
 
@@ -624,6 +630,7 @@ sift_scope_member_pairmap(const SiftScopeMeta *m)
 	SiftScopePairMap *pm;
 	SiftScopePairProbe *probe;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, scope_member_pairmap_visits, count));
 	if (!view_open(&m->member_keys, &v))
 		return NULL;
 	pm = palloc0(sizeof(*pm));

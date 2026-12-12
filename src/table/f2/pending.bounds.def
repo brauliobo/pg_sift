@@ -1,0 +1,30 @@
+{
+  "operation": "table.visibility",
+  "feature": "staged delete",
+  "variant": "staged delete",
+  "entry": "table/f2/mvcc.c@pending_dead",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "pending",
+  "phase": "pending",
+  "participants": "per backend",
+  "owners": [
+    "table/f2/mvcc.c@pending_dead"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "table/f2/mvcc.c@pending_dead",
+  "sites": {},
+  "resources": [
+    ["pending_dead.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_visibility/pending",
+  "fixture": "test/sql/table/f2/key_order_staged_delete.sql",
+  "path": "staged delete",
+  "oracle": "surviving rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

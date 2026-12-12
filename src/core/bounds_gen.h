@@ -3,16 +3,26 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "ed0a852d0e6387a31b690d6b9468b5ef753e5734cf1cacc853505b1416f56f10"
+#define SIFT_BOUNDS_DIGEST "320b811d6d7c935af1b2b6aa57f284a07c36cbae1117129e565a421d4850e337"
 
 #define SIFT_OPERATIONS(X) \
+	X(agg_join_collect, "agg.join.collect", SIFT_BUDGET_WORK_MEM, 1, "agg.join", "collect", "work_mem", "agg_join/collect", "test/sql/agg/push_semi_keys.sql", "agg/join/push.c@small_side", "agg/join/push.c@small_side", "keys", "Sift Join Key Aggregate", "per backend", "collect", "one visit per owner invocation", "agg/join/push.c@small_side") \
 	X(agg_group_hash_admit, "agg.group.hash.admit", SIFT_BUDGET_HASH_MEM, 1, "agg.group.hash", "admit", "get_hash_memory_limit", "read_agg_group_unique_int/grouped", "test/sql/agg/par/twolevel_spill_budget.sql", "agg/par/node.c@sift_agg_par_node_estimate", "agg/par/scan.c@sift_agg_par_worker_budget", "budget,shared,leader,active,consumers,participants", "parallel.grouped", "leader+workers", "admit scan merge release", "once per concurrent grant", "agg/par/scan.c@sift_agg_par_share,agg/par/group_fold.c@local_make") \
 	X(agg_topn_f2_expand, "agg.topn.f2.expand", SIFT_BUDGET_WORK_MEM, 1, "agg.topn.f2", "expand", "work_mem", "read_agg_order_limit_and_full/topn", "test/sql/col/f2/agg_bridge_topn_mem.sql", "agg/topn/node.c@topn_tournament", "agg/topn/tourn.c@sched_add", "limit_rows,offset_rows,granules,scanned", "cpu.unsorted.local", "leader", "seed expand offer fetch", "one expansion per descriptor", "col/f2/agg/topn.c@top_expand") \
 	X(bm25_merge_step_select, "bm25.merge.step.select", SIFT_BUDGET_MAINT_MEM, 1, "bm25.merge.step", "select", "maintenance_work_mem", "maint_bm25_merge/policy", "test/sql/bm25/merge/fanin.sql", "bm25/step.c@merge_once", "bm25/merge/merge.c@immutables", "fanin,feasible_readers,generations", "nonforce.same_tier", "leader", "select claim merge publish recycle", "one directory load per stable generation", "bm25/merge/merge.c@sift_merge_pick") \
+	X(col_build_stage, "col.build.stage", SIFT_BUDGET_MAINT_MEM, 1, "col.build", "stage", "maintenance_work_mem", "col_build/stage", "test/sql/col/f2/build_stage_temp_epochs.sql", "col/f2/build/stage.c@sift_f2_stage_flush_work", "col/f2/build/stage.c@sift_f2_stage_flush_work", "rows", "staged build", "per backend", "stage", "one visit per owner invocation", "col/f2/build/commit.c@range_reserve,col/f2/build/commit.c@sift_f2_build_stage_begin,col/f2/build/stage.c@epoch_window_rows,col/f2/build/stage.c@run_deletes,col/f2/build/stage.c@sift_f2_stage_collect_slices,col/f2/build/stage.c@sift_stage_next,col/f2/build/stage.c@store_run,col/f2/build/stage_merge.c@epoch_runs,col/f2/build/stage_merge.c@merge_parts,col/f2/build/stage_merge.c@read_runs") \
+	X(col_stage_flush, "col.stage.flush", SIFT_BUDGET_WORK_MEM, 1, "col.stage", "flush", "work_mem", "col_stage/flush", "test/sql/col/f2/stage_multiflush_partitions.sql", "col/f2/l0/stage_flush.c@write_stage", "col/f2/l0/stage_flush.c@write_stage", "rows", "partitioned insert", "per backend", "flush", "one visit per owner invocation", "col/f2/l0/stage_flush.c@delete_run,col/f2/l0/stage_flush.c@drop_done_deletes,col/f2/l0/stage_flush.c@flush_parts,col/f2/l0/stage_flush.c@reroute,col/f2/l0/stage_flush.c@write_deletes") \
+	X(col_tid_locate, "col.tid.locate", SIFT_BUDGET_WORK_MEM, 1, "col.tid", "locate", "work_mem", "col_tid/locate", "test/sql/col/f2/point_v2.sql", "col/f2/locate.c@visit_candidates", "col/f2/locate.c@visit_candidates", "segments", "point lookup", "per backend", "locate", "one visit per owner invocation", "col/f2/locate.c@tid_index_build,col/f2/tid/interval.h@tid_index_matches") \
 	X(scope_cic_fold, "scope.cic.fold", SIFT_BUDGET_MAINT_MEM, 1, "scope.cic", "fold", "maintenance_work_mem", "create_f2_col_cic/scope", "test/t/col/f2/scope_cic_memory.sh", "col/f2/derived/am_base.c@concurrent_scan", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "claim_end,cursor,batch_grant,pool_grant,required_granules,projected_bytes", "sync.sift_scope", "leader+workers", "prepare discover? fold handoff publish validate", "once per required granule in pass two", "col/f2/scope/build_par.c@build_claimed,col/f2/scope/build.c@build_serial") \
-	X(col_index_drop_cleanup, "col.index.drop.cleanup", SIFT_BUDGET_MAINT_MEM, 1, "col.index.drop", "cleanup", "maintenance_work_mem", "drop_col_index/cleanup", "test/sql/col/keystore_prepared_drop.sql", "core/ops.c@sift_object_access", "col/keystore/rel.c@clean_heaps", "drop_count,surviving_heaps,encoded_bytes,initial_runs", "ordinary.concurrent", "leader", "classify defer? collect cleanup release", "one cleanup per surviving heap, binary merge of sorted event pages", "col/f1/track/drop.c@gone_xact,col/keystore/rel.c@sift_keystore_finish_drops")
+	X(scope_pair_probe, "scope.pair.probe", SIFT_BUDGET_MAINT_MEM, 1, "scope.pair", "probe", "maintenance_work_mem", "scope_pair/probe", "test/t/col/f2/scope_pair_map.sh", "col/f2/scope/probe.c@sift_f2s_pair_pages", "col/f2/scope/probe.c@sift_f2s_pair_pages", "keys", "paged pairs", "per backend", "probe", "one visit per owner invocation", "col/f2/cube/pairmap.c@sift_spm_key_ordinal,col/f2/cube/pairmap.c@sift_spm_member_lower_bound,col/f2/cube/pairmap.c@sift_spm_next,col/f2/cube/pairmap.c@sift_spm_probed_subset,col/f2/cube/route.c@route_close,col/f2/cube/route.c@route_key,col/f2/cube/route.c@route_member,col/f2/cube/route.c@route_ordinal,col/f2/cube/route.c@sift_ent_route_write_pairs,col/f2/cube/route.c@sift_scope_member_pairmap,col/f2/scope/probe.c@close_pages,col/f2/scope/probe.c@drop_files,col/f2/scope/probe.c@finish_pages,col/f2/scope/probe.c@index_layout,col/f2/scope/probe.c@key_at,col/f2/scope/probe.c@lower_bound,col/f2/scope/probe.c@member_at,col/f2/scope/probe.c@new_pages,col/f2/scope/probe.c@ordinal_at,col/f2/scope/probe.c@read_block,col/f2/scope/probe.c@sift_f2s_pair_attach,col/f2/scope/probe.c@sift_f2s_pair_share,col/f2/scope/probe.c@view,col/f2/scope/probe.c@write_block,col/f2/scope/spool.c@load_page,col/f2/scope/spool.c@merge_runs,col/f2/scope/spool.c@sift_scope_spool_next,col/f2/scope/spool.c@sift_scope_spool_sort,col/f2/scope/spool.c@spill") \
+	X(scope_build_project, "scope.build.project", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "project", "maintenance_work_mem", "scope_build/project", "test/t/col/f2/build_granule_spans.sh", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "granules", "claimed granules", "per backend", "project", "one visit per owner invocation", "col/f2/scope/build_fused.c@fuse_close,col/f2/scope/ent.c@decode_sel,col/f2/scope/slot.c@batch_alloc,col/f2/scope/slot.c@read_headers,col/f2/scope/slot.c@sift_f2s_build_view,col/f2/scope/slot.c@sift_f2s_project") \
+	X(col_index_drop_cleanup, "col.index.drop.cleanup", SIFT_BUDGET_MAINT_MEM, 1, "col.index.drop", "cleanup", "maintenance_work_mem", "drop_col_index/cleanup", "test/sql/col/keystore_prepared_drop.sql", "core/ops.c@sift_object_access", "col/keystore/rel.c@clean_heaps", "drop_count,surviving_heaps,encoded_bytes,initial_runs", "ordinary.concurrent", "leader", "classify defer? collect cleanup release", "one cleanup per surviving heap, binary merge of sorted event pages", "col/f1/track/drop.c@gone_xact,col/keystore/rel.c@sift_keystore_finish_drops") \
+	X(table_sample_analyze, "table.sample.analyze", SIFT_BUDGET_MAINT_MEM, 1, "table.sample", "analyze", "maintenance_work_mem", "table_sample/analyze", "test/sql/table/analyze_thin.sql", "table/f1/analyze.c@sift_tbl_scan_analyze_next_block", "table/f1/analyze.c@sift_tbl_scan_analyze_next_block", "rows", "ANALYZE", "per backend", "analyze", "one visit per owner invocation", "table/f1/analyze.c@analyze_start") \
+	X(table_segment_scan, "table.segment.scan", SIFT_BUDGET_WORK_MEM, 1, "table.segment", "scan", "work_mem", "table_segment/scan", "test/sql/table/par_build_scan_end.sql", "table/f1/scan.c@scan_open_state", "table/f1/scan.c@scan_open_state", "segments", "parallel index build", "per backend", "scan", "one visit per owner invocation", "table/f1/scan.c@par_image_build,table/f1/scan.c@scan_load_ordinal,table/f1/scan.c@scan_load_vblock,table/f1/scan.c@scan_next_unit,table/f1/scan.c@sift_tbl_parallelscan_initialize,table/f1/scan.c@snapshot_segments") \
+	X(table_visibility_pending, "table.visibility.pending", SIFT_BUDGET_WORK_MEM, 1, "table.visibility", "pending", "work_mem", "table_visibility/pending", "test/sql/table/f2/key_order_staged_delete.sql", "table/f2/mvcc.c@pending_dead", "table/f2/mvcc.c@pending_dead", "rows", "staged delete", "per backend", "pending", "one visit per owner invocation", "table/f2/mvcc.c@pending_dead")
 
 #define SIFT_RESOURCES(X) \
+	X(agg_join_collect_small_side_visits, agg_join_collect, count, observed, sum, visit, "small_side.visits", NULL, "report", "agg/join/push.c@small_side", "") \
 	X(agg_group_hash_admit_grant_bytes, agg_group_hash_admit, bytes, hard, gauge, admission, "grant.bytes", "floor_div(sub(sub(sub(budget, shared), leader), active), consumers)", "reduce concurrency or decline", "agg/par/group_fold.c@local_make", "") \
 	X(agg_group_hash_admit_participants_admitted, agg_group_hash_admit, count, model, sum, work, "participants.admitted", "participants", "report", "agg/par/scan.c@sift_agg_par_worker_budget", "") \
 	X(agg_group_hash_admit_temp_bytes, agg_group_hash_admit, bytes, model, sum, io, "temp.bytes", "zero(bytes)", "report", "agg/par/scan.c@sift_agg_par_worker_budget", "") \
@@ -23,17 +33,84 @@
 	X(bm25_merge_step_select_candidate_visits, bm25_merge_step_select, segments, observed, sum, work, "candidate.visits", NULL, "report", "bm25/merge/merge.c@immutables", "") \
 	X(bm25_merge_step_select_inputs_segments, bm25_merge_step_select, segments, hard, gauge, admission, "inputs.segments", "min(mul(2, fanin), min(L(bm25_merge_inputs), feasible_readers))", "split selection", "bm25/merge/merge.c@sift_merge_pick", "bm25_merge_inputs") \
 	X(bm25_merge_step_select_directory_loads, bm25_merge_step_select, count, model, sum, io, "directory.loads", "generations", "report", "bm25/step.c@merge_once", "") \
+	X(col_build_stage_range_reserve_visits, col_build_stage, count, observed, sum, visit, "range_reserve.visits", NULL, "report", "col/f2/build/commit.c@range_reserve", "") \
+	X(col_build_stage_f2_build_stage_begin_visits, col_build_stage, count, observed, sum, visit, "f2_build_stage_begin.visits", NULL, "report", "col/f2/build/commit.c@sift_f2_build_stage_begin", "") \
+	X(col_build_stage_epoch_window_rows_visits, col_build_stage, count, observed, sum, visit, "epoch_window_rows.visits", NULL, "report", "col/f2/build/stage.c@epoch_window_rows", "") \
+	X(col_build_stage_run_deletes_visits, col_build_stage, count, observed, sum, visit, "run_deletes.visits", NULL, "report", "col/f2/build/stage.c@run_deletes", "") \
+	X(col_build_stage_f2_stage_collect_slices_visits, col_build_stage, count, observed, sum, visit, "f2_stage_collect_slices.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_collect_slices", "") \
+	X(col_build_stage_f2_stage_flush_work_visits, col_build_stage, count, observed, sum, visit, "f2_stage_flush_work.visits", NULL, "report", "col/f2/build/stage.c@sift_f2_stage_flush_work", "") \
+	X(col_build_stage_stage_next_visits, col_build_stage, count, observed, sum, visit, "stage_next.visits", NULL, "report", "col/f2/build/stage.c@sift_stage_next", "") \
+	X(col_build_stage_store_run_visits, col_build_stage, count, observed, sum, visit, "store_run.visits", NULL, "report", "col/f2/build/stage.c@store_run", "") \
+	X(col_build_stage_epoch_runs_visits, col_build_stage, count, observed, sum, visit, "epoch_runs.visits", NULL, "report", "col/f2/build/stage_merge.c@epoch_runs", "") \
+	X(col_build_stage_merge_parts_visits, col_build_stage, count, observed, sum, visit, "merge_parts.visits", NULL, "report", "col/f2/build/stage_merge.c@merge_parts", "") \
+	X(col_build_stage_read_runs_visits, col_build_stage, count, observed, sum, visit, "read_runs.visits", NULL, "report", "col/f2/build/stage_merge.c@read_runs", "") \
+	X(col_stage_flush_delete_run_visits, col_stage_flush, count, observed, sum, visit, "delete_run.visits", NULL, "report", "col/f2/l0/stage_flush.c@delete_run", "") \
+	X(col_stage_flush_drop_done_deletes_visits, col_stage_flush, count, observed, sum, visit, "drop_done_deletes.visits", NULL, "report", "col/f2/l0/stage_flush.c@drop_done_deletes", "") \
+	X(col_stage_flush_flush_parts_visits, col_stage_flush, count, observed, sum, visit, "flush_parts.visits", NULL, "report", "col/f2/l0/stage_flush.c@flush_parts", "") \
+	X(col_stage_flush_reroute_visits, col_stage_flush, count, observed, sum, visit, "reroute.visits", NULL, "report", "col/f2/l0/stage_flush.c@reroute", "") \
+	X(col_stage_flush_write_deletes_visits, col_stage_flush, count, observed, sum, visit, "write_deletes.visits", NULL, "report", "col/f2/l0/stage_flush.c@write_deletes", "") \
+	X(col_stage_flush_write_stage_visits, col_stage_flush, count, observed, sum, visit, "write_stage.visits", NULL, "report", "col/f2/l0/stage_flush.c@write_stage", "") \
+	X(col_tid_locate_tid_index_build_visits, col_tid_locate, count, observed, sum, visit, "tid_index_build.visits", NULL, "report", "col/f2/locate.c@tid_index_build", "") \
+	X(col_tid_locate_visit_candidates_visits, col_tid_locate, count, observed, sum, visit, "visit_candidates.visits", NULL, "report", "col/f2/locate.c@visit_candidates", "") \
+	X(col_tid_locate_tid_index_matches_visits, col_tid_locate, count, observed, sum, visit, "tid_index_matches.visits", NULL, "report", "col/f2/tid/interval.h@tid_index_matches", "") \
 	X(scope_cic_fold_payload_loads, scope_cic_fold, granules, model, sum, work, "payload.loads", "required_granules", "report", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "") \
 	X(scope_cic_fold_payload_bytes, scope_cic_fold, bytes, model, sum, io, "payload.bytes", "projected_bytes", "report", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "") \
 	X(scope_cic_fold_batch_granules, scope_cic_fold, granules, hard, gauge, admission, "batch.granules", "min(L(scope_batch_granules), sub(claim_end, cursor))", "split", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "scope_batch_granules") \
 	X(scope_cic_fold_batch_bytes, scope_cic_fold, bytes, hard, gauge, admission, "batch.bytes", "min(L(scope_batch_bytes), batch_grant)", "stream", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "scope_batch_bytes") \
 	X(scope_cic_fold_pool_bytes, scope_cic_fold, bytes, hard, gauge, admission, "pool.bytes", "min(L(scope_pool_inline), pool_grant)", "spill", "col/f2/scope/build_par.c@build_claimed", "scope_pool_inline") \
+	X(scope_pair_probe_spm_key_ordinal_visits, scope_pair_probe, count, observed, sum, visit, "spm_key_ordinal.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_key_ordinal", "") \
+	X(scope_pair_probe_spm_member_lower_bound_visits, scope_pair_probe, count, observed, sum, visit, "spm_member_lower_bound.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_member_lower_bound", "") \
+	X(scope_pair_probe_spm_next_visits, scope_pair_probe, count, observed, sum, visit, "spm_next.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_next", "") \
+	X(scope_pair_probe_spm_probed_subset_visits, scope_pair_probe, count, observed, sum, visit, "spm_probed_subset.visits", NULL, "report", "col/f2/cube/pairmap.c@sift_spm_probed_subset", "") \
+	X(scope_pair_probe_route_close_visits, scope_pair_probe, count, observed, sum, visit, "route_close.visits", NULL, "report", "col/f2/cube/route.c@route_close", "") \
+	X(scope_pair_probe_route_key_visits, scope_pair_probe, count, observed, sum, visit, "route_key.visits", NULL, "report", "col/f2/cube/route.c@route_key", "") \
+	X(scope_pair_probe_route_member_visits, scope_pair_probe, count, observed, sum, visit, "route_member.visits", NULL, "report", "col/f2/cube/route.c@route_member", "") \
+	X(scope_pair_probe_route_ordinal_visits, scope_pair_probe, count, observed, sum, visit, "route_ordinal.visits", NULL, "report", "col/f2/cube/route.c@route_ordinal", "") \
+	X(scope_pair_probe_ent_route_write_pairs_visits, scope_pair_probe, count, observed, sum, visit, "ent_route_write_pairs.visits", NULL, "report", "col/f2/cube/route.c@sift_ent_route_write_pairs", "") \
+	X(scope_pair_probe_scope_member_pairmap_visits, scope_pair_probe, count, observed, sum, visit, "scope_member_pairmap.visits", NULL, "report", "col/f2/cube/route.c@sift_scope_member_pairmap", "") \
+	X(scope_pair_probe_close_pages_visits, scope_pair_probe, count, observed, sum, visit, "close_pages.visits", NULL, "report", "col/f2/scope/probe.c@close_pages", "") \
+	X(scope_pair_probe_drop_files_visits, scope_pair_probe, count, observed, sum, visit, "drop_files.visits", NULL, "report", "col/f2/scope/probe.c@drop_files", "") \
+	X(scope_pair_probe_finish_pages_visits, scope_pair_probe, count, observed, sum, visit, "finish_pages.visits", NULL, "report", "col/f2/scope/probe.c@finish_pages", "") \
+	X(scope_pair_probe_index_layout_visits, scope_pair_probe, count, observed, sum, visit, "index_layout.visits", NULL, "report", "col/f2/scope/probe.c@index_layout", "") \
+	X(scope_pair_probe_key_at_visits, scope_pair_probe, count, observed, sum, visit, "key_at.visits", NULL, "report", "col/f2/scope/probe.c@key_at", "") \
+	X(scope_pair_probe_lower_bound_visits, scope_pair_probe, count, observed, sum, visit, "lower_bound.visits", NULL, "report", "col/f2/scope/probe.c@lower_bound", "") \
+	X(scope_pair_probe_member_at_visits, scope_pair_probe, count, observed, sum, visit, "member_at.visits", NULL, "report", "col/f2/scope/probe.c@member_at", "") \
+	X(scope_pair_probe_new_pages_visits, scope_pair_probe, count, observed, sum, visit, "new_pages.visits", NULL, "report", "col/f2/scope/probe.c@new_pages", "") \
+	X(scope_pair_probe_ordinal_at_visits, scope_pair_probe, count, observed, sum, visit, "ordinal_at.visits", NULL, "report", "col/f2/scope/probe.c@ordinal_at", "") \
+	X(scope_pair_probe_read_block_visits, scope_pair_probe, count, observed, sum, visit, "read_block.visits", NULL, "report", "col/f2/scope/probe.c@read_block", "") \
+	X(scope_pair_probe_f2s_pair_attach_visits, scope_pair_probe, count, observed, sum, visit, "f2s_pair_attach.visits", NULL, "report", "col/f2/scope/probe.c@sift_f2s_pair_attach", "") \
+	X(scope_pair_probe_f2s_pair_pages_visits, scope_pair_probe, count, observed, sum, visit, "f2s_pair_pages.visits", NULL, "report", "col/f2/scope/probe.c@sift_f2s_pair_pages", "") \
+	X(scope_pair_probe_f2s_pair_share_visits, scope_pair_probe, count, observed, sum, visit, "f2s_pair_share.visits", NULL, "report", "col/f2/scope/probe.c@sift_f2s_pair_share", "") \
+	X(scope_pair_probe_view_visits, scope_pair_probe, count, observed, sum, visit, "view.visits", NULL, "report", "col/f2/scope/probe.c@view", "") \
+	X(scope_pair_probe_write_block_visits, scope_pair_probe, count, observed, sum, visit, "write_block.visits", NULL, "report", "col/f2/scope/probe.c@write_block", "") \
+	X(scope_pair_probe_load_page_visits, scope_pair_probe, count, observed, sum, visit, "load_page.visits", NULL, "report", "col/f2/scope/spool.c@load_page", "") \
+	X(scope_pair_probe_merge_runs_visits, scope_pair_probe, count, observed, sum, visit, "merge_runs.visits", NULL, "report", "col/f2/scope/spool.c@merge_runs", "") \
+	X(scope_pair_probe_scope_spool_next_visits, scope_pair_probe, count, observed, sum, visit, "scope_spool_next.visits", NULL, "report", "col/f2/scope/spool.c@sift_scope_spool_next", "") \
+	X(scope_pair_probe_scope_spool_sort_visits, scope_pair_probe, count, observed, sum, visit, "scope_spool_sort.visits", NULL, "report", "col/f2/scope/spool.c@sift_scope_spool_sort", "") \
+	X(scope_pair_probe_spill_visits, scope_pair_probe, count, observed, sum, visit, "spill.visits", NULL, "report", "col/f2/scope/spool.c@spill", "") \
+	X(scope_build_project_fuse_close_visits, scope_build_project, count, observed, sum, visit, "fuse_close.visits", NULL, "report", "col/f2/scope/build_fused.c@fuse_close", "") \
+	X(scope_build_project_decode_sel_visits, scope_build_project, count, observed, sum, visit, "decode_sel.visits", NULL, "report", "col/f2/scope/ent.c@decode_sel", "") \
+	X(scope_build_project_batch_alloc_visits, scope_build_project, count, observed, sum, visit, "batch_alloc.visits", NULL, "report", "col/f2/scope/slot.c@batch_alloc", "") \
+	X(scope_build_project_read_headers_visits, scope_build_project, count, observed, sum, visit, "read_headers.visits", NULL, "report", "col/f2/scope/slot.c@read_headers", "") \
+	X(scope_build_project_f2s_build_view_visits, scope_build_project, count, observed, sum, visit, "f2s_build_view.visits", NULL, "report", "col/f2/scope/slot.c@sift_f2s_build_view", "") \
+	X(scope_build_project_f2s_project_visits, scope_build_project, count, observed, sum, visit, "f2s_project.visits", NULL, "report", "col/f2/scope/slot.c@sift_f2s_project", "") \
+	X(scope_build_project_f2s_slot_granule_cols_visits, scope_build_project, count, observed, sum, visit, "f2s_slot_granule_cols.visits", NULL, "report", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "") \
 	X(col_index_drop_cleanup_page_events, col_index_drop_cleanup, count, hard, gauge, admission, "page.events", "L(drop_events)", "spill", "col/keystore/rel.c@new_drops", "drop_events") \
 	X(col_index_drop_cleanup_owner_lookups, col_index_drop_cleanup, count, model, sum, work, "owner.lookups", "drop_count", "report", "core/ops.c@sift_object_access", "") \
 	X(col_index_drop_cleanup_deferred_indexes, col_index_drop_cleanup, count, observed, sum, work, "deferred.indexes", NULL, "report", "col/f1/track/drop.c@sift_col_track_dropping", "") \
 	X(col_index_drop_cleanup_heap_cleanups, col_index_drop_cleanup, count, model, sum, work, "heap.cleanups", "surviving_heaps", "report", "col/keystore/rel.c@clean_heaps", "") \
 	X(col_index_drop_cleanup_temp_read, col_index_drop_cleanup, bytes, model, sum, io, "temp.read", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report", "col/keystore/rel.c@read_page", "") \
-	X(col_index_drop_cleanup_temp_written, col_index_drop_cleanup, bytes, model, sum, io, "temp.written", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report", "col/keystore/rel.c@write_page", "")
+	X(col_index_drop_cleanup_temp_written, col_index_drop_cleanup, bytes, model, sum, io, "temp.written", "mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)", "report", "col/keystore/rel.c@write_page", "") \
+	X(table_sample_analyze_analyze_start_visits, table_sample_analyze, count, observed, sum, visit, "analyze_start.visits", NULL, "report", "table/f1/analyze.c@analyze_start", "") \
+	X(table_sample_analyze_tbl_scan_analyze_next_block_visits, table_sample_analyze, count, observed, sum, visit, "tbl_scan_analyze_next_block.visits", NULL, "report", "table/f1/analyze.c@sift_tbl_scan_analyze_next_block", "") \
+	X(table_segment_scan_par_image_build_visits, table_segment_scan, count, observed, sum, visit, "par_image_build.visits", NULL, "report", "table/f1/scan.c@par_image_build", "") \
+	X(table_segment_scan_scan_load_ordinal_visits, table_segment_scan, count, observed, sum, visit, "scan_load_ordinal.visits", NULL, "report", "table/f1/scan.c@scan_load_ordinal", "") \
+	X(table_segment_scan_scan_load_vblock_visits, table_segment_scan, count, observed, sum, visit, "scan_load_vblock.visits", NULL, "report", "table/f1/scan.c@scan_load_vblock", "") \
+	X(table_segment_scan_scan_next_unit_visits, table_segment_scan, count, observed, sum, visit, "scan_next_unit.visits", NULL, "report", "table/f1/scan.c@scan_next_unit", "") \
+	X(table_segment_scan_scan_open_state_visits, table_segment_scan, count, observed, sum, visit, "scan_open_state.visits", NULL, "report", "table/f1/scan.c@scan_open_state", "") \
+	X(table_segment_scan_tbl_parallelscan_initialize_visits, table_segment_scan, count, observed, sum, visit, "tbl_parallelscan_initialize.visits", NULL, "report", "table/f1/scan.c@sift_tbl_parallelscan_initialize", "") \
+	X(table_segment_scan_snapshot_segments_visits, table_segment_scan, count, observed, sum, visit, "snapshot_segments.visits", NULL, "report", "table/f1/scan.c@snapshot_segments", "") \
+	X(table_visibility_pending_pending_dead_visits, table_visibility_pending, count, observed, sum, visit, "pending_dead.visits", NULL, "report", "table/f2/mvcc.c@pending_dead", "")
 
 typedef enum SiftBoundUnit
 {
@@ -69,6 +146,7 @@ typedef enum SiftBoundRole
 	SIFT_ROLE_admission,
 	SIFT_ROLE_work,
 	SIFT_ROLE_io,
+	SIFT_ROLE_visit,
 } SiftBoundRole;
 
 #define SIFT_BOUND_INPUTS(X) \
@@ -85,6 +163,7 @@ typedef enum SiftBoundRole
 	X(generations) \
 	X(granules) \
 	X(initial_runs) \
+	X(keys) \
 	X(leader) \
 	X(limit_rows) \
 	X(offset_rows) \
@@ -92,7 +171,9 @@ typedef enum SiftBoundRole
 	X(pool_grant) \
 	X(projected_bytes) \
 	X(required_granules) \
+	X(rows) \
 	X(scanned) \
+	X(segments) \
 	X(shared) \
 	X(surviving_heaps)
 

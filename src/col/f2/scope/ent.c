@@ -3,6 +3,7 @@
  * (deletion vectors, strides, cubes of whole granules, the rings of the order leaves).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -156,6 +157,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	RowSel		sel;
 
 	want[sc->member_leaf] |= (need & SIFT_F2S_NEED_MEMBER) != 0;
+	sift_phase_visit(sift_resource_id(scope_build_project, decode_sel_visits, count));
 	if (sc->time_leaf >= 0)
 		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	if (excl_phys >= 0)

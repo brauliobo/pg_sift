@@ -2,6 +2,7 @@
  * table/f1/analyze.c - ANALYZE sampling and CREATE INDEX of a sift_table: the scans that feed statistics and indexes
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/htup_details.h"
 #include "access/tableam.h"
@@ -43,6 +44,7 @@ analyze_start(SiftTblScan *s)
 	uint64		next = SIFT_TBL_NEXT_VBLOCK(&s->dir->meta),
 				at = 0;
 
+	sift_phase_visit(sift_resource_id(table_sample_analyze, analyze_start_visits, count));
 	s->an_started = true;
 	s->an_p = RelationGetNumberOfBlocks(rel);
 	s->an_m = Min(s->an_p, 300 * (uint64) default_statistics_target);
@@ -133,6 +135,7 @@ sift_tbl_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
 	Buffer		buf = read_stream_next_buffer(stream, NULL);
 	uint64		b;
 
+	sift_phase_visit(sift_resource_id(table_sample_analyze, tbl_scan_analyze_next_block_visits, count));
 	if (!BufferIsValid(buf))
 		return false;
 	ReleaseBuffer(buf);

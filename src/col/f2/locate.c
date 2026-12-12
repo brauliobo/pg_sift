@@ -5,6 +5,7 @@
  * check-memory: allow-allocs every array follows the parts of one manifest or the granules of one part, and the cache around them is bounded by its budget
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/damage.h"
 
@@ -260,6 +261,7 @@ tid_index_build(const SiftPlanSnapshot *v, MemoryContext parent)
 	TidIndex	ix = {.locator = v->locator,.manifest_version = v->manifest_version,.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 tid index")};
 	int			total = 0;
 	uint64	   *maxes;
+	sift_phase_visit(sift_resource_id(col_tid_locate, tid_index_build_visits, count));
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate)
 		elog(DEBUG1, "sift locate index build");
@@ -807,6 +809,7 @@ visit_candidates(VisitPart *vp)
 {
 	const SiftPlanSnapshot *view = vp->view;
 
+	sift_phase_visit(sift_resource_id(col_tid_locate, visit_candidates_visits, count));
 	for (int i = 0; i < view->npartitions; i++)
 	{
 		const SiftPlanPartList *list = &view->partlists[i];

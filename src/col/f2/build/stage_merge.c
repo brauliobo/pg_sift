@@ -3,6 +3,7 @@
  * epoch-splitting streaming writers (time_slice), and abort extent cleanup.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
@@ -394,6 +395,7 @@ merge_parts(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller
 {
 	StagePartSink *es = MemoryContextAlloc(merge_cx, sizeof(StagePartSink));
 
+	sift_phase_visit(sift_resource_id(col_build_stage, merge_parts_visits, count));
 	if (st->cut.epoch_kind != SIFT_EPOCH_NONE)
 	{
 		total_rows = Max(total_rows / 4, UINT64CONST(1));
@@ -477,6 +479,7 @@ read_runs(StageRunStream *stream, int level, uint64 span, int n, SiftF2StageSlic
 {
 	int			k = 0;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, read_runs_visits, count));
 	if (level == 0)
 	{
 		for (int i = 0; i < n; i++)
@@ -521,6 +524,7 @@ epoch_runs(SiftF2Stage *st, int part, MemoryContext cx, const bool *parents, Sta
 	int			level = 0;
 	uint64		span = 1;
 
+	sift_phase_visit(sift_resource_id(col_build_stage, epoch_runs_visits, count));
 	while ((s = sift_stage_next(st, &it)) != NULL)
 	{
 		SiftF2StageSlice run = *s;

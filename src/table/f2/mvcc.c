@@ -7,6 +7,7 @@
  * writer.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "access/xact.h"
@@ -137,6 +138,7 @@ pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 captured_ver
 	uint64		succ;
 	const SiftPendDelLog *log;
 
+	sift_phase_visit(sift_resource_id(table_visibility_pending, pending_dead_visits, count));
 	if (v->snap->snapshot_type == SNAPSHOT_ANY)
 		return false;
 	if (sift_stage_find_delete(v->rel, tid, &xmax, &cmax, &has_succ, &succ) && change_visible(v, xmax, cmax, false))

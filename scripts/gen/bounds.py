@@ -11,7 +11,7 @@ VERSION = 1
 UNITS = ('bytes', 'granules', 'tokens', 'rows', 'segments', 'count', 'pages', 'comparisons', 'keys', 'windows')
 KINDS = ('hard', 'model', 'observed', 'unbounded')
 REDUCTIONS = ('sum', 'gauge', 'peak')
-ROLES = ('admission', 'work', 'io')
+ROLES = ('admission', 'work', 'io', 'visit')
 MAX = (1 << 64) - 1
 OPS = dict(add=lambda a, b: a + b, sub=lambda a, b: a - b, mul=lambda a, b: a * b, min=min, max=max,
            floor_div=lambda a, b: a // b, ceil_div=lambda a, b: -(-a // b),
@@ -105,7 +105,11 @@ def compile_phase(p, limits, sources, fixture):
             require(unit == actual, 'unit mismatch for ' + name)
         resources[key] = dict(id=name, unit=unit, kind=kind, reduction=reduction, role=role, expression=expr,
                               action=action, site=p['sites'].get(name, p['site']), limits=sorted(used), tree=tree, code=code)
-    require({'work', 'io'} <= {r['role'] for r in resources.values()}, 'missing phase rule')
+    roles = {r['role'] for r in resources.values()}
+    require({'work', 'io'} <= roles or roles == {'visit'}, 'missing phase rule')
+    for r in resources.values():
+        if r['role'] == 'visit':
+            require((r['kind'], r['unit'], r['reduction']) == ('observed', 'count', 'sum'), 'invalid visit')
     require(any(r['role'] == 'admission' for r in resources.values()) or
             all(r['kind'] == 'observed' for r in resources.values()), 'missing admission rule')
     return dict(p, id=phase, resources=resources)

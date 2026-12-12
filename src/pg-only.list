@@ -586,6 +586,7 @@ col/f2/build/p1_summary.c
 col/f2/build/p1_summary.h
 col/f2/build/par.c
 col/f2/build/par.h
+col/f2/build/stage.bounds.def
 col/f2/build/validate.c
 col/f2/build/stage.c
 col/f2/build/stage.h
@@ -791,6 +792,7 @@ col/f2/kll/kll.h
 col/f2/kll/sql.c
 col/f2/l0/batch_codec.c
 col/f2/l0/batch_codec.h
+col/f2/l0/flush.bounds.def
 col/f2/l0/group_commit.c
 col/f2/l0/group_commit.h
 col/f2/l0/href.c
@@ -813,6 +815,7 @@ col/f2/l0/stage_part.c
 col/f2/l0/stage_test.c
 col/f2/l0/stats_test.c
 col/f2/l0/xlog.c
+col/f2/locate.bounds.def
 col/f2/locate.c
 col/f2/maint.c
 col/f2/marks.c
@@ -1000,9 +1003,11 @@ col/f2/scope/pack.c
 col/f2/scope/pack_par.c
 col/f2/scope/pairs.c
 col/f2/scope/prebuilt.c
+col/f2/scope/probe.bounds.def
 col/f2/scope/probe.c
 col/f2/scope/probe.h
 col/f2/scope/probe_cache.c
+col/f2/scope/project.bounds.def
 col/f2/scope/refresh.c
 col/f2/scope/refresh_policy.h
 col/f2/scope/route.c

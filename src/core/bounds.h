@@ -30,6 +30,13 @@ enum
 
 #define sift_resource_id(phase, resource, unit) ((SiftResourceId) SIFT_TYPED_##phase##_##resource##_##unit)
 
+#ifdef SIFT_TESTING
+extern uint64_t sift_backend_visits[SIFT_RESOURCE_COUNT];
+#define sift_phase_visit(id) ((void) ++sift_backend_visits[id])
+#else
+#define sift_phase_visit(id) ((void) 0)
+#endif
+
 typedef struct SiftBoundValue
 {
 	uint64_t	value;

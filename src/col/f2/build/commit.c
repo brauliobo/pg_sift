@@ -3,6 +3,7 @@
  * single batched manifest commit for streaming F2 builds.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "utils/memutils.h"
 
@@ -54,6 +55,7 @@ sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Siz
 {
 	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
+	sift_phase_visit(sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count));
 	if (!parallel)
 		bs->range_out = palloc0_array(SiftF2BuildRangeOut, bs->ranges);
 	bs->stage = sift_f2_stage_begin(bs->index, bs->f, bs->splits, bs->ranges, bs->budget, parallel,
@@ -136,6 +138,7 @@ sift_f2_build_worker_budget(const SiftF2Build *bs)
 static void *
 range_reserve(SiftF2Build *bs, dsa_area *dsa, void **local, dsa_pointer *dp, Size *cap, Size used, Size need)
 {
+	sift_phase_visit(sift_resource_id(col_build_stage, range_reserve_visits, count));
 	if (need > *cap)
 	{
 		Size		bytes = sift_alloc_grow(*cap, need, "staged build output");

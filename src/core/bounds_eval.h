@@ -18,6 +18,8 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 {
 	switch (id)
 	{
+		case SIFT_RESOURCE_agg_join_collect_small_side_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_group_hash_admit_grant_bytes:
 			return sift_bound_floor_div(sift_bound_sub(sift_bound_sub(sift_bound_sub(in->budget, in->shared), in->leader), in->active), in->consumers);
 		case SIFT_RESOURCE_agg_group_hash_admit_participants_admitted:
@@ -38,6 +40,46 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_min(sift_bound_mul(sift_bound_value(UINT64_C(2)), in->fanin), sift_bound_min(in->lim_bm25_merge_inputs, in->feasible_readers));
 		case SIFT_RESOURCE_bm25_merge_step_select_directory_loads:
 			return in->generations;
+		case SIFT_RESOURCE_col_build_stage_range_reserve_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_f2_build_stage_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_epoch_window_rows_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_run_deletes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_f2_stage_collect_slices_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_f2_stage_flush_work_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_stage_next_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_store_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_epoch_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_merge_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_read_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_delete_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_drop_done_deletes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_flush_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_reroute_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_write_deletes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_stage_flush_write_stage_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tid_locate_tid_index_build_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tid_locate_visit_candidates_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tid_locate_tid_index_matches_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cic_fold_payload_loads:
 			return in->required_granules;
 		case SIFT_RESOURCE_scope_cic_fold_payload_bytes:
@@ -48,6 +90,80 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_min(in->lim_scope_batch_bytes, in->batch_grant);
 		case SIFT_RESOURCE_scope_cic_fold_pool_bytes:
 			return sift_bound_min(in->lim_scope_pool_inline, in->pool_grant);
+		case SIFT_RESOURCE_scope_pair_probe_spm_key_ordinal_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_spm_member_lower_bound_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_spm_next_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_spm_probed_subset_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_route_close_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_route_key_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_route_member_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_route_ordinal_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_ent_route_write_pairs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_scope_member_pairmap_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_close_pages_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_drop_files_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_finish_pages_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_index_layout_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_key_at_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_lower_bound_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_member_at_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_new_pages_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_ordinal_at_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_read_block_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_f2s_pair_attach_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_f2s_pair_pages_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_f2s_pair_share_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_view_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_write_block_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_load_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_merge_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_scope_spool_next_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_scope_spool_sort_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_pair_probe_spill_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_fuse_close_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_decode_sel_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_batch_alloc_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_read_headers_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_f2s_build_view_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_f2s_project_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_f2s_slot_granule_cols_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_drop_cleanup_page_events:
 			return in->lim_drop_events;
 		case SIFT_RESOURCE_col_index_drop_cleanup_owner_lookups:
@@ -60,6 +176,26 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
 		case SIFT_RESOURCE_col_index_drop_cleanup_temp_written:
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
+		case SIFT_RESOURCE_table_sample_analyze_analyze_start_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_sample_analyze_tbl_scan_analyze_next_block_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_par_image_build_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_scan_load_ordinal_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_scan_load_vblock_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_scan_next_unit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_scan_open_state_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_tbl_parallelscan_initialize_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_segment_scan_snapshot_segments_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_visibility_pending_pending_dead_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_COUNT:
 			break;
 	}

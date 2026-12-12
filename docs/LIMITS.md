@@ -219,7 +219,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `ed0a852d0e6387a31b690d6b9468b5ef753e5734cf1cacc853505b1416f56f10`.
+Schema 1, `320b811d6d7c935af1b2b6aa57f284a07c36cbae1117129e565a421d4850e337`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -229,6 +229,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 
 | Phase | Resource | Unit | Kind | Rule | Action | Owner | Test |
 |---|---|---|---|---|---|---|---|
+| `agg.join.collect` | `small_side.visits` | `count` | `observed` | `—` | `report` | `agg/join/push.c@small_side` | `agg_join/collect` |
 | `agg.group.hash.admit` | `grant.bytes` | `bytes` | `hard` | `floor_div(sub(sub(sub(budget, shared), leader), active), consumers)` | `reduce concurrency or decline` | `agg/par/group_fold.c@local_make` | `read_agg_group_unique_int/grouped` |
 | `agg.group.hash.admit` | `participants.admitted` | `count` | `model` | `participants` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
 | `agg.group.hash.admit` | `temp.bytes` | `bytes` | `model` | `zero(bytes)` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
@@ -239,14 +240,81 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `bm25.merge.step.select` | `candidate.visits` | `segments` | `observed` | `—` | `report` | `bm25/merge/merge.c@immutables` | `maint_bm25_merge/policy` |
 | `bm25.merge.step.select` | `inputs.segments` | `segments` | `hard` | `min(mul(2, fanin), min(L(bm25_merge_inputs), feasible_readers))` | `split selection` | `bm25/merge/merge.c@sift_merge_pick` | `maint_bm25_merge/policy` |
 | `bm25.merge.step.select` | `directory.loads` | `count` | `model` | `generations` | `report` | `bm25/step.c@merge_once` | `maint_bm25_merge/policy` |
+| `col.build.stage` | `range_reserve.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@range_reserve` | `col_build/stage` |
+| `col.build.stage` | `f2_build_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@sift_f2_build_stage_begin` | `col_build/stage` |
+| `col.build.stage` | `epoch_window_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@epoch_window_rows` | `col_build/stage` |
+| `col.build.stage` | `run_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@run_deletes` | `col_build/stage` |
+| `col.build.stage` | `f2_stage_collect_slices.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_collect_slices` | `col_build/stage` |
+| `col.build.stage` | `f2_stage_flush_work.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_flush_work` | `col_build/stage` |
+| `col.build.stage` | `stage_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_stage_next` | `col_build/stage` |
+| `col.build.stage` | `store_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@store_run` | `col_build/stage` |
+| `col.build.stage` | `epoch_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@epoch_runs` | `col_build/stage` |
+| `col.build.stage` | `merge_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@merge_parts` | `col_build/stage` |
+| `col.build.stage` | `read_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@read_runs` | `col_build/stage` |
+| `col.stage.flush` | `delete_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@delete_run` | `col_stage/flush` |
+| `col.stage.flush` | `drop_done_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@drop_done_deletes` | `col_stage/flush` |
+| `col.stage.flush` | `flush_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@flush_parts` | `col_stage/flush` |
+| `col.stage.flush` | `reroute.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@reroute` | `col_stage/flush` |
+| `col.stage.flush` | `write_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@write_deletes` | `col_stage/flush` |
+| `col.stage.flush` | `write_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@write_stage` | `col_stage/flush` |
+| `col.tid.locate` | `tid_index_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@tid_index_build` | `col_tid/locate` |
+| `col.tid.locate` | `visit_candidates.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@visit_candidates` | `col_tid/locate` |
+| `col.tid.locate` | `tid_index_matches.visits` | `count` | `observed` | `—` | `report` | `col/f2/tid/interval.h@tid_index_matches` | `col_tid/locate` |
 | `scope.cic.fold` | `payload.loads` | `granules` | `model` | `required_granules` | `report` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `payload.bytes` | `bytes` | `model` | `projected_bytes` | `report` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `batch.granules` | `granules` | `hard` | `min(L(scope_batch_granules), sub(claim_end, cursor))` | `split` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `batch.bytes` | `bytes` | `hard` | `min(L(scope_batch_bytes), batch_grant)` | `stream` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `pool.bytes` | `bytes` | `hard` | `min(L(scope_pool_inline), pool_grant)` | `spill` | `col/f2/scope/build_par.c@build_claimed` | `create_f2_col_cic/scope` |
+| `scope.pair.probe` | `spm_key_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_key_ordinal` | `scope_pair/probe` |
+| `scope.pair.probe` | `spm_member_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_member_lower_bound` | `scope_pair/probe` |
+| `scope.pair.probe` | `spm_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_next` | `scope_pair/probe` |
+| `scope.pair.probe` | `spm_probed_subset.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_probed_subset` | `scope_pair/probe` |
+| `scope.pair.probe` | `route_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_close` | `scope_pair/probe` |
+| `scope.pair.probe` | `route_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_key` | `scope_pair/probe` |
+| `scope.pair.probe` | `route_member.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_member` | `scope_pair/probe` |
+| `scope.pair.probe` | `route_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_ordinal` | `scope_pair/probe` |
+| `scope.pair.probe` | `ent_route_write_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@sift_ent_route_write_pairs` | `scope_pair/probe` |
+| `scope.pair.probe` | `scope_member_pairmap.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@sift_scope_member_pairmap` | `scope_pair/probe` |
+| `scope.pair.probe` | `close_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@close_pages` | `scope_pair/probe` |
+| `scope.pair.probe` | `drop_files.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@drop_files` | `scope_pair/probe` |
+| `scope.pair.probe` | `finish_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@finish_pages` | `scope_pair/probe` |
+| `scope.pair.probe` | `index_layout.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@index_layout` | `scope_pair/probe` |
+| `scope.pair.probe` | `key_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@key_at` | `scope_pair/probe` |
+| `scope.pair.probe` | `lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@lower_bound` | `scope_pair/probe` |
+| `scope.pair.probe` | `member_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@member_at` | `scope_pair/probe` |
+| `scope.pair.probe` | `new_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@new_pages` | `scope_pair/probe` |
+| `scope.pair.probe` | `ordinal_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@ordinal_at` | `scope_pair/probe` |
+| `scope.pair.probe` | `read_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@read_block` | `scope_pair/probe` |
+| `scope.pair.probe` | `f2s_pair_attach.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@sift_f2s_pair_attach` | `scope_pair/probe` |
+| `scope.pair.probe` | `f2s_pair_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@sift_f2s_pair_pages` | `scope_pair/probe` |
+| `scope.pair.probe` | `f2s_pair_share.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@sift_f2s_pair_share` | `scope_pair/probe` |
+| `scope.pair.probe` | `view.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@view` | `scope_pair/probe` |
+| `scope.pair.probe` | `write_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@write_block` | `scope_pair/probe` |
+| `scope.pair.probe` | `load_page.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spool.c@load_page` | `scope_pair/probe` |
+| `scope.pair.probe` | `merge_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spool.c@merge_runs` | `scope_pair/probe` |
+| `scope.pair.probe` | `scope_spool_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spool.c@sift_scope_spool_next` | `scope_pair/probe` |
+| `scope.pair.probe` | `scope_spool_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spool.c@sift_scope_spool_sort` | `scope_pair/probe` |
+| `scope.pair.probe` | `spill.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spool.c@spill` | `scope_pair/probe` |
+| `scope.build.project` | `fuse_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_fused.c@fuse_close` | `scope_build/project` |
+| `scope.build.project` | `decode_sel.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@decode_sel` | `scope_build/project` |
+| `scope.build.project` | `batch_alloc.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@batch_alloc` | `scope_build/project` |
+| `scope.build.project` | `read_headers.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@read_headers` | `scope_build/project` |
+| `scope.build.project` | `f2s_build_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@sift_f2s_build_view` | `scope_build/project` |
+| `scope.build.project` | `f2s_project.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@sift_f2s_project` | `scope_build/project` |
+| `scope.build.project` | `f2s_slot_granule_cols.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `scope_build/project` |
 | `col.index.drop.cleanup` | `page.events` | `count` | `hard` | `L(drop_events)` | `spill` | `col/keystore/rel.c@new_drops` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `owner.lookups` | `count` | `model` | `drop_count` | `report` | `core/ops.c@sift_object_access` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `deferred.indexes` | `count` | `observed` | `—` | `report` | `col/f1/track/drop.c@sift_col_track_dropping` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `heap.cleanups` | `count` | `model` | `surviving_heaps` | `report` | `col/keystore/rel.c@clean_heaps` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.read` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@read_page` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.written` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@write_page` | `drop_col_index/cleanup` |
+| `table.sample.analyze` | `analyze_start.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@analyze_start` | `table_sample/analyze` |
+| `table.sample.analyze` | `tbl_scan_analyze_next_block.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@sift_tbl_scan_analyze_next_block` | `table_sample/analyze` |
+| `table.segment.scan` | `par_image_build.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@par_image_build` | `table_segment/scan` |
+| `table.segment.scan` | `scan_load_ordinal.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@scan_load_ordinal` | `table_segment/scan` |
+| `table.segment.scan` | `scan_load_vblock.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@scan_load_vblock` | `table_segment/scan` |
+| `table.segment.scan` | `scan_next_unit.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@scan_next_unit` | `table_segment/scan` |
+| `table.segment.scan` | `scan_open_state.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@scan_open_state` | `table_segment/scan` |
+| `table.segment.scan` | `tbl_parallelscan_initialize.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@sift_tbl_parallelscan_initialize` | `table_segment/scan` |
+| `table.segment.scan` | `snapshot_segments.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@snapshot_segments` | `table_segment/scan` |
+| `table.visibility.pending` | `pending_dead.visits` | `count` | `observed` | `—` | `report` | `table/f2/mvcc.c@pending_dead` | `table_visibility/pending` |

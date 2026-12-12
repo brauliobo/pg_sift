@@ -2,6 +2,7 @@
  * col/f2/l0/stage_flush.c - primitive 1: the rows and the deletes a transaction staged (col/f2/l0/stage.c) are written for the partitions they belong to.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "core/derived.h"
 #include "col/granule/granule.h"
@@ -145,6 +146,7 @@ delete_run(DelSet ds, int from, const uint8 *lo, const uint8 *hi)
 {
 	DelRun		run = {.from = from,.to = from};
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, delete_run_visits, count));
 	while (run.to < ds.n && sift_manifest_contains(lo, hi, ds.v[run.to].key))
 		run.nupdates += ds.v[run.to++].is_update;
 	return run;
@@ -177,6 +179,7 @@ write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 {
 	DelSet		ds = sorted_deletes(st, at_end);
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, write_deletes_visits, count));
 	for (int i = 0; i < ds.n;)
 	{
 		const uint8 *key = ds.v[i].key;
@@ -267,6 +270,7 @@ drop_done_deletes(SiftTxnStage *st)
 {
 	int			kept = 0;
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, drop_done_deletes_visits, count));
 	for (int i = 0; i < st->ndels; i++)
 		if (!st->dels[i].written)
 			st->dels[kept++] = st->dels[i];
@@ -700,6 +704,7 @@ reroute(Relation rel, SiftTxnStage *st)
 	int volatile nold = st->nparts;
 	MemoryContext prev;
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, reroute_visits, count));
 	st->parts = NULL;
 	st->nparts = 0;
 	st->cap_parts = 0;
@@ -779,6 +784,7 @@ flush_parts(Relation rel, SiftTxnStage *st, bool at_end, FlushedPart **flushed, 
 {
 	const bool maintain = sift_maint_here_available();
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, flush_parts_visits, count));
 	for (int i = 0; i < st->nparts; i++)
 	{
 		SiftStagePart *p = &st->parts[i];
@@ -812,6 +818,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	int			nflushed = 0,
 				cap = 0;
 
+	sift_phase_visit(sift_resource_id(col_stage_flush, write_stage_visits, count));
 	if (st->nparts == 0)
 		return;
 	if (at_end)

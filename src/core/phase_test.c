@@ -9,6 +9,8 @@
 #include "core/compat.h"
 #include "core/phase.h"
 
+uint64_t sift_backend_visits[SIFT_RESOURCE_COUNT];
+
 static SiftBoundValue
 input_value(Jsonb *inputs, const char *key)
 {
@@ -63,8 +65,8 @@ sift_test_phases(PG_FUNCTION_ARGS)
 		const SiftResource *r = &sift_resources[i];
 		const SiftPhase *p = &sift_phases[r->phase];
 		SiftBoundValue	bound = sift_resource_bound(i, &in);
-		Datum		values[9];
-		bool		nulls[9] = {false};
+		Datum		values[10];
+		bool		nulls[10] = {false};
 
 		values[0] = Int32GetDatum(SIFT_BOUNDS_VERSION);
 		values[1] = CStringGetTextDatum(SIFT_BOUNDS_DIGEST);
@@ -77,6 +79,8 @@ sift_test_phases(PG_FUNCTION_ARGS)
 		if (bound.known)
 			values[7] = DirectFunctionCall3(numeric_in, CStringGetDatum(psprintf(UINT64_FORMAT, bound.value)), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 		values[8] = explain_identity(i);
+		nulls[9] = r->role != SIFT_ROLE_visit;
+		values[9] = Int64GetDatum(sift_backend_visits[i]);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
 	}
 	PG_RETURN_NULL();

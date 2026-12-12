@@ -2,6 +2,7 @@
 #define SIFT_F2_TID_INTERVAL_H
 
 #include "col/f2/cache.h"
+#include "core/bounds.h"
 #include "col/f2/gbuf/int.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
@@ -139,6 +140,7 @@ typedef struct TidIndex
 static bool
 tid_index_matches(const TidIndex *ix, const SiftPlanSnapshot *v)
 {
+	sift_phase_visit(sift_resource_id(col_tid_locate, tid_index_matches_visits, count));
 	if (ix->manifest_version == UINT64_MAX || ix->npartitions != v->npartitions)
 		return false;
 	for (int i = 0; i < v->npartitions; i++)

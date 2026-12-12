@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "storage/buffile.h"
@@ -109,6 +110,7 @@ write_run(SiftScopeSpool *s, Row *rows, uint32 n)
 static void
 spill(SiftScopeSpool *s)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, spill_visits, count));
 	write_run(s, s->rows, s->n);
 	if (s->keys != NULL)
 	{
@@ -145,6 +147,7 @@ load_page(SiftScopeSpool *s, Run *r)
 {
 	const uint32 count = Min(s->page_rows, r->end - r->at);
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, load_page_visits, count));
 	CHECK_FOR_INTERRUPTS();
 	if (BufFileSeek(s->file, 0, r->at * sizeof(Row), SEEK_SET) != 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek to scope pair run: %m")));
@@ -159,6 +162,7 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 {
 	uint32		n = 0;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, merge_runs_visits, count));
 	for (uint64 i = start; i < s->total && n < FAN_IN; i += width)
 	{
 		run[n].at = i;
@@ -221,6 +225,7 @@ merge_passes(SiftScopeSpool *s, uint32 run_rows)
 SiftScopeSpool *
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, scope_spool_sort_visits, count));
 	if (s->file == NULL)
 	{
 		qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
@@ -247,6 +252,7 @@ sift_scope_spool_next(SiftScopeSpool *s, int64 *a, int64 *b)
 {
 	Row			row;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, scope_spool_next_visits, count));
 	if (s->at == s->total)
 		return false;
 	if (s->file == NULL)

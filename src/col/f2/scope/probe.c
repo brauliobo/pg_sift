@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -83,6 +84,7 @@ typedef struct PairPages
 static void
 write_block(PairPages *p, Column *c, const PairBlock *data)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, write_block_visits, count));
 	CHECK_FOR_INTERRUPTS();
 	if (FileWrite(c->file, (void *) data, sizeof(*data), c->block * sizeof(*data), WAIT_EVENT_BUFFILE_WRITE) != sizeof(*data))
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write scope pair page: %m")));
@@ -95,6 +97,7 @@ write_block(PairPages *p, Column *c, const PairBlock *data)
 static void
 read_block(PairPages *p, Column *c, uint64 block, uint64 *last, PairBlock *data)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, read_block_visits, count));
 #ifdef SIFT_TESTING
 	p->requests++;
 #endif
@@ -123,6 +126,7 @@ member_at(void *arg, uint32 pos)
 	PairPages  *p = arg;
 	Column	   *c = &p->members;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, member_at_visits, count));
 	if (p->packed)
 	{
 		SiftSpan	in = packed_at(p, p->ref.nkeys + pos);
@@ -143,6 +147,7 @@ key_at(void *arg, uint32 pos)
 	PairPages  *p = arg;
 	Column	   *c = &p->keys;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, key_at_visits, count));
 	if (p->packed)
 	{
 		SiftSpan	in = packed_at(p, pos);
@@ -159,6 +164,7 @@ ordinal_at(void *arg, uint64 pos)
 	PairPages  *p = arg;
 	Column	   *c = &p->ordinals;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, ordinal_at_visits, count));
 #ifdef SIFT_TESTING
 	p->ords++;
 #endif
@@ -178,6 +184,7 @@ lower_bound(void *arg, int64 member)
 #ifdef SIFT_TESTING
 	const uint64 start = p->requests;
 #endif
+	sift_phase_visit(sift_resource_id(scope_pair_probe, lower_bound_visits, count));
 	for (int level = p->top; level >= 0; level--)
 	{
 		PairBlock  *page = level ? &p->fences[level] : &p->members.data;
@@ -210,6 +217,7 @@ static void
 index_layout(PairPages *p)
 {
 	p->count[0] = p->ref.nmembers;
+	sift_phase_visit(sift_resource_id(scope_pair_probe, index_layout_visits, count));
 	while (p->count[p->top] > FANOUT)
 	{
 		int			l = ++p->top;
@@ -225,6 +233,7 @@ finish_pages(PairPages *p)
 {
 	Column	   *m = &p->members;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, finish_pages_visits, count));
 	if (p->ref.nmembers % FANOUT)
 		write_block(p, m, &m->data);
 	if (p->ref.npairs % lengthof(p->ordinals.data.ords))
@@ -324,6 +333,7 @@ close_pages(void *arg)
 {
 	PairPages  *p = arg;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, close_pages_visits, count));
 #ifdef SIFT_TESTING
 	elog(DEBUG1, "scope pair view: pid=%d lookups=" UINT64_FORMAT " ordinals=" UINT64_FORMAT
 		 " requests=" UINT64_FORMAT " reads=" UINT64_FORMAT " writes=" UINT64_FORMAT " max_pages=%u",
@@ -343,6 +353,7 @@ view(PairPages *p)
 {
 	SiftPairRef *r = &p->ref;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, view_visits, count));
 	p->probe = (SiftScopePairProbe) {.arg = p,.lower_bound = p->packed ? NULL : lower_bound,.member_at = member_at,
 		.key_at = key_at,.ordinal_at = ordinal_at,.close = close_pages,.nsingle = r->nsingle,
 		.repeat = r->repeat,.has_multi = r->has_multi,.first_multi = r->first_multi};
@@ -353,6 +364,7 @@ view(PairPages *p)
 static void
 drop_files(void *arg)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_probe, drop_files_visits, count));
 	HOLD_INTERRUPTS();
 	FileSetDeleteAll(arg);
 	RESUME_INTERRUPTS();
@@ -364,6 +376,7 @@ new_pages(void)
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "scope pair pages");
 	PairPages  *p = MemoryContextAllocZero(cx, sizeof(*p));
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, new_pages_visits, count));
 	FileSetInit(&p->ref.files);
 	p->cleanup = (MemoryContextCallback) {.func = drop_files,.arg = &p->ref.files};
 	MemoryContextRegisterResetCallback(cx, &p->cleanup);
@@ -379,6 +392,7 @@ sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "scope pair reader");
 	PairPages  *p = MemoryContextAllocZero(cx, sizeof(*p));
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, f2s_pair_attach_visits, count));
 	p->ref = *ref;
 	if (ref->packed)
 	{
@@ -409,6 +423,7 @@ sift_f2s_pair_share(const SiftScopePairMap *pm, void *page)
 {
 	SiftPairRef ref;
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, f2s_pair_share_visits, count));
 	if (pm->probe != NULL)
 		ref = ((PairPages *) pm->probe->arg)->ref;
 	else
@@ -453,6 +468,7 @@ sift_f2s_pair_pages(SiftScopeSpool *pairs, SiftScopeSpool *keys, bool multiset)
 	int64		id, key, prev = 0;
 	Span		span = {0};
 
+	sift_phase_visit(sift_resource_id(scope_pair_probe, f2s_pair_pages_visits, count));
 	while (sift_scope_spool_next(keys, &key, &id))
 	{
 		if (!p->ref.nkeys || prev != key)
