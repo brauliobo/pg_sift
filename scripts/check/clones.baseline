@@ -139,8 +139,8 @@ src/agg/window.c	10
 src/bm25/attr.h	11
 src/bm25/bounds.c	9
 src/bm25/dict/fst_nfa.c	54
-src/bm25/facet/f2_facet.c	24
-src/bm25/facet/facet.c	24
+src/bm25/facet/f2_facet.c	12
+src/bm25/facet/facet.c	12
 src/bm25/kernels/avx2.c	22
 src/bm25/kernels/avx512.c	8
 src/bm25/kernels/neon.c	14

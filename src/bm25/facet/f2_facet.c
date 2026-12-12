@@ -34,6 +34,7 @@
 #include "bm25/doc.h"
 #include "bm25/eval/eval.h"
 #include "bm25/facet/f2_facet.h"
+#include "bm25/facet/recheck.h"
 #include "bm25/facet/rls.h"
 #include "col/am.h"
 #include "core/cmp.h"
@@ -90,11 +91,7 @@ typedef struct F2FacetCtx
 	Tuplesortstate *agg;
 	TupleDesc	desc;
 	TupleTableSlot *in_slot;
-	/* visibility / phrase recheck / unsure-row fallback */
-	SiftVis		vis;
-	IndexInfo  *iinfo;
-	TupleTableSlot *slot;
-	EState	   *estate;
+	SiftFacetRecheck rc;		/* visibility / phrase recheck / unsure-row fallback */
 	SiftFacetRls *rls;
 } F2FacetCtx;
 
@@ -251,24 +248,6 @@ add_value(F2FacetCtx *c, const char *str, int len)
 }
 
 static bool
-f2_facet_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
-{
-	F2FacetCtx *c = arg;
-	Datum		values[INDEX_MAX_KEYS];
-	bool		isnull[INDEX_MAX_KEYS];
-
-	if (!sift_vis_fetch(&c->vis, tid, c->slot))
-		return false;
-	if (!want_doc)
-		return true;
-	ResetPerTupleExprContext(c->estate);
-	GetPerTupleExprContext(c->estate)->ecxt_scantuple = c->slot;
-	FormIndexDatum(c->iinfo, c->slot, c->estate, values, isnull);
-	*doc = sift_bm25_assemble_doc(c->index, values, isnull, CurrentMemoryContext);
-	return *doc != NULL;
-}
-
-static bool
 f2_add_page(void *arg, BlockNumber blk, const uint64 *offmask)
 {
 	F2FacetCtx *c = arg;
@@ -341,9 +320,9 @@ f2_facet_sink(void *arg, const SiftHybridBatch *b)
 				Datum		d;
 
 				sift_f2_tid_set(&tid, b->tid[r]);
-				if (sift_vis_fetch(&c->vis, &tid, c->slot))
+				if (sift_vis_fetch(&c->rc.vis, &tid, c->rc.slot))
 				{
-					d = slot_getattr(c->slot, c->attno, &isnull);
+					d = slot_getattr(c->rc.slot, c->attno, &isnull);
 					if (!isnull)
 					{
 						text	   *t = DatumGetTextPP(d);
@@ -511,12 +490,9 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 		c.br = sift_tidbridge_create(c.chunkcx, SIZE_MAX, SIFT_TBR_COMPACT);
 		c.has_sb = false;
 		c.chunk_cut = false;
-		c.estate = CreateExecutorState();
-		c.iinfo = BuildIndexInfo(index);
-		c.slot = table_slot_create(heap, NULL);
-		sift_vis_begin(&c.vis, heap, snapshot, index, sift_plan_dir_version(plan));
+		sift_facet_recheck_begin(&c.rc, heap, index, snapshot, sift_plan_dir_version(plan));
 		c.rls = sift_facet_rls_begin(heap, snapshot, c.chunkcx, f2_add_page, &c);
-		sift_eval_pages_ranges(plan, &c.vis, f2_facet_verify, &c,
+		sift_eval_pages_ranges(plan, &c.rc.vis, sift_facet_recheck_verify, &c.rc,
 							   c.rls ? f2_queue_page : f2_add_page, &c, f2_next_range, &fr);
 		if (c.rls)
 			sift_facet_rls_finish(c.rls);
@@ -535,10 +511,8 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 			};
 			ops->hybrid->scan(&scan, f2_facet_sink, &c);
 		}
-		sift_vis_end(&c.vis);
+		sift_facet_recheck_end(&c.rc);
 		sift_state_close(st);
-		ExecDropSingleTupleTableSlot(c.slot);
-		FreeExecutorState(c.estate);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(c.chunkcx);
 		if (!c.chunk_cut)

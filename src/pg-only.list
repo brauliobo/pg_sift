@@ -260,6 +260,8 @@ bm25/estimate.h
 bm25/facet/f2_facet.c
 bm25/facet/f2_facet.h
 bm25/facet/facet.c
+bm25/facet/recheck.c
+bm25/facet/recheck.h
 bm25/facet/rls.c
 bm25/facet/rls.h
 bm25/funcs.c

@@ -38,6 +38,7 @@
 #include "bm25/eval/eval.h"
 #include "bm25/doc.h"
 #include "bm25/facet/f2_facet.h"
+#include "bm25/facet/recheck.h"
 #include "bm25/facet/rls.h"
 #include "bm25/wbuf.h"
 #include "bm25/segment/segment.h"
@@ -96,11 +97,7 @@ typedef struct Facets
 	int64		lim;
 	uint32		cutoff_sb;		/* first SB left for the next chunk */
 	bool		chunk_cut;
-	/* phrase recheck */
-	SiftVis		vis;
-	IndexInfo  *iinfo;
-	TupleTableSlot *slot;
-	EState	   *estate;
+	SiftFacetRecheck rc;		/* phrase recheck */
 	SiftFacetRls *rls;			/* the matches the caller's row-level security policies show; NULL: no policy */
 } Facets;
 
@@ -193,25 +190,6 @@ queue_page(void *arg, BlockNumber blk, const uint64 *offmask)
 	return sift_facet_rls_page(f->rls, blk, offmask);
 }
 
-/* Visibility and the indexed text of a candidate, for the plan's phrase recheck */
-static bool
-facet_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
-{
-	Facets	   *f = arg;
-	Datum		values[INDEX_MAX_KEYS];
-	bool		isnull[INDEX_MAX_KEYS];
-
-	if (!sift_vis_fetch(&f->vis, tid, f->slot))
-		return false;
-	if (!want_doc)
-		return true;
-	ResetPerTupleExprContext(f->estate);
-	GetPerTupleExprContext(f->estate)->ecxt_scantuple = f->slot;
-	FormIndexDatum(f->iinfo, f->slot, f->estate, values, isnull);
-	*doc = sift_bm25_assemble_doc(f->index, values, isnull, CurrentMemoryContext);
-	return *doc != NULL;
-}
-
 typedef struct FacetRange
 {
 	uint32		lo;
@@ -266,21 +244,16 @@ collect_matches(Facets *f, const char *query, int len, uint32 lo_sb, uint32 hi_s
 	FacetRange	fr = {.lo = lo_sb, .hi = hi_sb};
 
 	PredicateLockRelation(f->heap, snapshot);
-	f->estate = CreateExecutorState();
-	f->iinfo = BuildIndexInfo(f->index);
-	f->slot = table_slot_create(f->heap, NULL);
-	sift_vis_begin(&f->vis, f->heap, snapshot, f->index, sift_plan_dir_version(plan));
+	sift_facet_recheck_begin(&f->rc, f->heap, f->index, snapshot, sift_plan_dir_version(plan));
 	f->rls = sift_facet_rls_begin(f->heap, snapshot, collectcx, add_page, f);
-	f->total = sift_eval_pages_ranges(plan, &f->vis, facet_verify, f, f->rls ? queue_page : add_page, f,
+	f->total = sift_eval_pages_ranges(plan, &f->rc.vis, sift_facet_recheck_verify, &f->rc, f->rls ? queue_page : add_page, f,
 									  next_facet_range, &fr);
 	if (f->rls)
 		f->total = sift_facet_rls_finish(f->rls);
 	if (f->chunk_cut)
 		f->total = count_rows_total(f);
-	sift_vis_end(&f->vis);
+	sift_facet_recheck_end(&f->rc);
 	sift_state_close(st);
-	ExecDropSingleTupleTableSlot(f->slot);
-	FreeExecutorState(f->estate);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(collectcx);
 
